@@ -155,7 +155,7 @@ void WindFrame(float (*p)[4], double tReal) {
     if (!haveBase) { bx = tx; bz = tz; haveBase = true; }
     else { const float k = (float)(std::min)(1.0, dR / 3.0); bx += (tx - bx) * k; bz += (tz - bz) * k; }   // cambio de partido o del menu: gira en ~3 s, sin salto
     const float u0 = sqrtf(bx * bx + bz * bz);
-    const bool rain = c.match.known && c.match.weather == 1;
+    const bool rain = c.match.Precip();   // (28/11) nieve cuenta como lluvia: rachas y turbulencia de temporal, banderin mojado
     const float var = std::clamp(c.live[353][1], 0.0f, 1.0f);   // el mismo "azar" del partido: cuanta racha
     const float kGust = std::clamp(P(502, 0, 1.0f), 0.0f, 3.0f) * pre.gust, kTurb = std::clamp(P(502, 2, 1.0f), 0.0f, 3.0f) * pre.turb,
                 kVeer = std::clamp(P(502, 3, 1.0f), 0.0f, 3.0f) * pre.veer, kDrift = std::clamp(P(501, 3, 0.5f), 0.0f, 1.0f);
@@ -229,7 +229,7 @@ void WindFrame(float (*p)[4], double tReal) {
     // (el pelo toma el rumbo de la fila 494 en sus shaders; la fila 23 x / y queda como la del ini / cloth.ini)
     if (tReal >= nextLog) { nextLog = tReal + 60.0;
         Log("viento unico: base %.2f m/s rumbo %.0f grados | ahora %.2f m/s rumbo %.0f grados, racha %.2f, turbulencia %.2f, recorrido %.0f m, reloj %s%s, afuera %.2f | hora %.1f (x%.2f), estadio %d reparo %.2f tipico %.1f, estacion %d | preajuste %d, rumbo %s, en 2 s %.2f m/s",
-            u0, atan2f(bz, bx) * 57.2958f, U, atan2f(dz, dx) * 57.2958f, (float)e, p[495][1], (float)dist, p[157][3] > 0.5f ? "del juego" : "real", rain ? ", lluvia" : "", expo,
+            u0, atan2f(bz, bx) * 57.2958f, U, atan2f(dz, dx) * 57.2958f, (float)e, p[495][1], (float)dist, p[157][3] > 0.5f ? "del juego" : "real", rain ? (c.match.Snow() ? ", nieve" : ", lluvia") : "", expo,
             g_solClock.valid ? g_solClock.hour : -1.0f, g_solClock.valid ? HourFactor(g_solClock.hour) : 1.0f, c.match.known ? c.match.stadium : -1, sw.shelter, sw.typical, season, preset, fixedDir ? "fijo" : "del partido", p[504][2]); }
 }
 } // namespace fx

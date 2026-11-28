@@ -129,6 +129,10 @@ struct Rule { uint64_t hash = 0; uint64_t vsCond = 0; std::vector<RuleAction> ac
 struct PresetValue { int idx, comp; float value; };
 struct PresetFile { std::string file, name, author; int stadium = -1, timeofday = -1; std::vector<PresetValue> values; };
 struct MatchInfo { bool known = false; int stadium = -1, timeofday = -1, weather = -1, season = -1, tournament = -1;
+    // (28/11 oct0yg) clima de Sider: 0 despejado, 1 lluvia, 2 NIEVE. Antes todo miraba weather == 1 y con nieve el mod hacia como si
+    // estuviera despejado (viento, sudor, ropa mojada, suelo, sol del pasto). Precip() = cae algo del cielo; Snow() = nieve
+    bool Precip() const { return known && (weather == 1 || weather == 2); }
+    bool Snow() const { return known && weather == 2; }
     // (08/11) escudos por equipo (PES21FX_match.lua + modules\PES21FX\escudos.txt): -1 sin dato, 0 impreso, 1 bordado;
     // colores de la camiseta del kit elegido (ShirtColor1 / 2 del kitserver, 0..1 sRGB; < 0 = sin dato)
     int homeTeam = -1, awayTeam = -1, homeCrest = -1, awayCrest = -1;
