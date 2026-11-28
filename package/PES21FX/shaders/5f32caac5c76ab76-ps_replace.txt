@@ -128,6 +128,45 @@ void main(
     float edgeM = smoothstep(0.0, 0.07, uvE.x) * smoothstep(0.0, 0.07, 1.0 - uvE.x) * smoothstep(0.0, 0.09, uvE.y) * smoothstep(0.0, 0.09, 1.0 - uvE.y);
     r1.xyz *= lerp(0.2, 1.0, edgeM);
   }
+  // === PES21 (28/11 yo8viw) 550 LENTE DE CAMARA DE TV (Agustin 22:41: "mejor post procesado"). Lo que agrega el lente y no estaba:
+  //  x550 DESTELLOS EN ESTRELLA: las luces muy fuertes (focos de noche, el sol en el metal, reflejos) dejan rayos finos en 6 puntas, como el
+  //       diafragma de una camara de transmision. Salen del bloom del juego (ya trae solo lo brillante, a baja resolucion: barato), 6 x 6 lecturas.
+  //  y550 largo de los rayos (1 = ~8 % de la pantalla).
+  //  z550 ABERRACION CROMATICA: hacia los bordes de la pantalla el rojo y el azul se corren un poco (lente zoom de TV). 0.5 = apenas.
+  // w550 on. Fila sin cargar (DLL anterior): apagado.
+  {
+    float4 LZ = IniParams.Load(int2(550,0));
+    if (LZ.w > 0.5) {
+      float2 uvL = v1.xy * g_psSystem.m_renderBuffer.zw;
+      float ca = clamp(LZ.z, 0.0, 3.0);
+      if (ca > 0.001) {
+        float2 dC = (uvL - 0.5) * (0.0035 * ca) * dot(uvL - 0.5, uvL - 0.5) * 4.0;
+        float2 uR = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + dC));
+        float2 uB = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL - dC));
+        r2.x = inImage.SampleLevel(g_samplerLinear_Clamp_s, uR, 0).x;
+        r2.z = inImage.SampleLevel(g_samplerLinear_Clamp_s, uB, 0).z;
+      }
+      float kS = clamp(LZ.x, 0.0, 3.0);
+      if (kS > 0.001) {
+        float lenS = 0.08 * clamp(LZ.y > 0.0 ? LZ.y : 1.0, 0.2, 3.0);
+        float asp = g_psSystem.m_renderBuffer.z > 0.0 ? g_psSystem.m_renderBuffer.w / g_psSystem.m_renderBuffer.z : 0.5625;   // alto / ancho
+        float3 st = 0.0;
+        [unroll] for (int d = 0; d < 3; d++) {
+          float a = 0.2618 + d * 1.0472;                                    // 15, 75, 135 grados
+          float2 dir = float2(cos(a) * asp, sin(a));
+          [unroll] for (int i = 1; i <= 6; i++) {
+            float t = i / 6.0, w = (1.0 - t) * (1.0 - t);
+            float2 o = dir * (t * lenS);
+            float3 b1 = inBloom.SampleLevel(g_samplerLinear_Clamp_s, min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + o)), 0).xyz;
+            float3 b2 = inBloom.SampleLevel(g_samplerLinear_Clamp_s, min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL - o)), 0).xyz;
+            float l1 = dot(b1, float3(0.2126, 0.7152, 0.0722)), l2 = dot(b2, float3(0.2126, 0.7152, 0.0722));
+            st += w * (b1 * (l1 / (l1 + 1.0)) + b2 * (l2 / (l2 + 1.0)));   // solo lo muy brillante deja rayo
+          }
+        }
+        r1.xyz += st * (0.06 * kS);
+      }
+    }
+  }
   r0.xyz = (r2.xyz + r1.xyz * bloomInt) * exposure;
   float ecK = IniParams.Load(int2(128,0)).x; ecK = ecK > 0.05 ? ecK : 1.0; r0.xyz *= ecK;   // PES21 (20/10) exposicion estable entre camaras (la calcula la DLL con el medidor de luz)
   float expoK = exposure * ecK;   // (21/10) factor de exposicion total del tonemap (para el cielo fisico)

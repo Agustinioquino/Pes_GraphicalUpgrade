@@ -233,7 +233,10 @@ void main(
       float4 gmB = inGBufferMaterial.SampleLevel(g_samplerPoint_Clamp_s, uvB, 0);
       int tyB = (int)((uint)(inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uvB, 0).z * 1023 + 0.5) & 15);
       if (tyB == 1 && gmB.w > 0.5) {
-        float kCv = gmB.w > 0.85 ? clamp(P443.x, 0.0, 2.0) : 0.6 * clamp(P443.y, 0.0, 2.0);
+        // (28/11 yo8viw, Agustin 22:52: "evita problemas con partes de jugadores viendose transparentadas por el pasto"; video 15.37.51 s22:
+        // la suela del botin mostraba la franja de pasto copiada de abajo, como si el botin fuera transparente) los BOTINES ya no copian el
+        // pasto de abajo (y443 sin efecto): los tapan solo las hojas 3D de verdad. La pelota (x443) sigue igual
+        float kCv = gmB.w > 0.85 ? clamp(P443.x, 0.0, 2.0) : 0.0;
         float zB = PESLinZ(uvB);
         if (kCv > 0.001 && zB > 0.1 && zB < 90.0) {
           float3 upB = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
@@ -1104,6 +1107,46 @@ void main(
           float3 tG5 = lerp(lerp(float3(0.95, 0.85, 0.70), float3(1.0, 0.72, 0.45), setting), float3(1.0, 1.0, 1.0), pesLeafK);
           r2.xyz += PESLeafTrans(sunC, pesAlbG, pesLeafK) * lerp(pow(fwd, 3.0), PESSunLobe(fwd, P512.w), pesLeafK) * lerp(0.6, 1.3, saturate(trCn)) * lowS * 0.05 * clamp(PS4.z, 0.0, 2.0) * tG5 * (1.0 - 0.65 * pesDownK);
         }
+      }
+    }
+  }
+  // === PES21 (28/11 yo8viw) 549 DIA DESPEJADO (Agustin 22:48: "correccion del pasto de dia despejado al maximo"). Su video 16:12 (Getafe, sol
+  // fuerte): de cerca la sombra del pasto quedaba casi negra (sRGB 30 50 17, el 21 % del lado al sol en lineal) y se perdia el detalle, y el
+  // lado al sol tiraba a lima (saturacion 0.54). Una camara de TV con sol fuerte guarda detalle en la sombra del cesped y el verde al sol no
+  // se va a amarillo. Solo cesped (tipo 3), de dia con sol (la misma prueba que 314 / 414) y sin lluvia:
+  //  x549 SOMBRA CON DETALLE: sube la luz de la sombra (la de cielo y ambiente) con su mismo color (x447 sigue mandando en el color). 1 = +35 %.
+  //  y549 SOL SIN LIMA: al sol saca parte del tinte amarillo de la luz (la luminancia no cambia). 1 = la mitad del tinte.
+  //  z549 SOMBRA CON CIELO: la luz de la sombra toma el color del cielo (mas fria, menos saturada). 0.5 = la mitad.
+  // w549 on. Fila sin cargar (DLL anterior): apagado.
+  {
+    float4 DC = IniParams.Load(int2(549,0));
+    if (DC.w > 0.5 && geoOk && tyC == 3 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float4 Qd = IniParams.Load(int2(110,0)), Ld4 = IniParams.Load(int2(114,0));
+      int md = (int)(Qd.z + 0.5);
+      float wetD = (md == 2 || (md == 0 && (int)(Ld4.x + 0.5) == 1)) ? 1.0 : 0.0;
+      float3 scD = max(pLc_color.xyz, 0.0);
+      float warmD = saturate((scD.r / max(scD.b, 1e-4) - 0.85) * 4.0);
+      float3 LdD = normalize(pLc_dir.xyz);
+      float3 upD = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      if (dot(LdD, upD) < 0) upD = -upD;
+      float dayD = smoothstep(0.0, 0.25, saturate(dot(LdD, upD))) * warmD * (1.0 - wetD);
+      if (dayD > 0.01) {
+        const float3 LWd = float3(0.2126, 0.7152, 0.0722);
+        float shD = 1.0 - pesShMx;                                                 // 1 = sombra entera
+        r2.xyz *= 1.0 + 0.35 * clamp(DC.x, 0.0, 2.0) * shD * dayD;
+        // z549 SOMBRA CON CIELO (Agustin 22:54 sobre la sombra del estadio: "algo del color debe ser"; video 15.37.51: la sombra del estadio
+        // salia verde profundo saturado, sat 0.56 y B/G 0.28, igual o mas saturada que el sol). La luz de la sombra es la del cielo: se lleva
+        // su color hacia un blanco frio de cielo (mismo brillo). 0.5 = la mitad del camino; 0 = el color de antes (x447)
+        float kSc = 0.6 * saturate(DC.z) * shD * dayD;
+        if (kSc > 0.001) { float lS = dot(r2.xyz, LWd); float3 cS = r2.xyz / max(lS, 1e-5);
+          float3 tS = float3(0.90, 1.0, 1.14); tS /= dot(tS, LWd);
+          r2.xyz = lerp(cS, tS, kSc) * lS; }
+        float kY = 0.5 * saturate(DC.y) * (1.0 - shD) * dayD;
+        if (kY > 0.001) { float lD = dot(r2.xyz, LWd);
+          float3 nD = r2.xyz / max(lD, 1e-5);                                     // color de la luz (lum 1)
+          float3 gD = float3(nD.r * 0.92, nD.g, max(nD.b, nD.g * 0.80));          // menos rojo, el azul hasta 0.8 del verde
+          gD /= max(dot(gD, LWd), 1e-5);
+          r2.xyz = lerp(nD, gD, kY) * lD; }
       }
     }
   }

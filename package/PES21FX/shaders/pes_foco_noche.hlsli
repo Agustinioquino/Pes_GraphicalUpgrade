@@ -31,6 +31,8 @@ float PesFocoAtt(float3 S, out float3 l)
 #endif
 }
 
+#include "pes_grass_foco.hlsli"   // (28/11 yo8viw) 546: el pasto con cada torre (luz que cruza las hojas, brillo de la carpeta)
+
 #ifdef PES_FOCO_SOMBRA
 // (23/11 ru34vc k) 543 PIEL A CONTRALUZ POR GROSOR REAL EN LOS FOCOS (Agustin 19:24, item 4). De noche no hay atlas de la cabeza (solo
 // se arma con el sol), y la contraluz de la oreja, la nariz y los dedos salia del grosor ESTIMADO por la forma y despues la apagaba la
@@ -129,4 +131,5 @@ void PesFocoNight(float4 v0, float4 v1, float2 px, int mat, float tag, inout flo
     spe = min(spe + max(hz, 0.0), 10000.0);
   }
 #endif
+  PesGrassFoco(P, mat, dif, spe);   // (28/11 yo8viw) 546: solo pasto (mat 3), en pes_grass_foco.hlsli
 }
