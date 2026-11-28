@@ -802,7 +802,7 @@ static void TorsoShirtPresent() {
     s_shN[w] = (std::min)(raw, (int)kShDraws);
     const int rd = (w + 1) % kShStages;
     const int pn = s_shN[rd];
-    bool changed = false;
+    bool changed = false; int got = -1;   // (28/11) personajes leidos en este cuadro (-1 = sin lectura)
     if (!ShirtListOn()) { if (s_shList[1] != 0.0f) { s_shList[0] = s_shList[1] = 0.0f; changed = true; } s_shAge = 1000; }
     else if (pn >= 0) {
         D3D11_MAPPED_SUBRESOURCE m;
@@ -834,6 +834,7 @@ static void TorsoShirtPresent() {
                 }
                 n = (int)kShMax;
             }
+            got = n;
             { static int nfull = 0; if ((found > (int)kShMax || pn >= (int)kShDraws) && nfull++ < 10) Log("torso bajo la camiseta: %d personajes con camiseta en %d dibujos (tope %u personajes / %u dibujos: quedan los mas cerca de la camara)", found, pn, kShMax, kShDraws); }
             if (n > 0) {
                 s_shList[0] = (float)n; s_shList[1] = 1.0f; memcpy(s_shList + 4, L, n * 16); s_shAge = 0; changed = true;
@@ -849,6 +850,19 @@ static void TorsoShirtPresent() {
                 }
             } else if (++s_shAge == 30) { s_shList[0] = 0.0f; s_shList[1] = 0.0f; changed = true; }   // 30 cuadros sin camisetas: vale la fila 320.z
         } else { s_shN[rd] = -1; s_shMiss++; }   // la GPU todavia no termino (o fallo): se pierde ese cuadro, la lista anterior sigue
+    }
+    // (28/11) diagnostico: en los 24 cuadros tras cada corte de camara (hasta 30 cortes) que lista quedo: personajes / dibujos
+    // leidos, '-' = cuadro sin lectura (la GPU no termino: queda la lista anterior). Para ver si la piel asoma por la camiseta al
+    // cambiar de plano porque el personaje falta en la lista
+    {
+        static int cutSeen = -1, cutLogs = 0, cutPos = 0; static char cutLine[600];
+        const int cf = CamLastCutFrame(), age = PresentNo() - cf;
+        if (cf != cutSeen && age >= 0 && age < 4 && cutLogs < 30) { cutSeen = cf; cutPos = snprintf(cutLine, sizeof cutLine, "torso bajo la camiseta tras el corte del cuadro %d (personajes/dibujos por cuadro):", cf); }
+        if (cf == cutSeen && cutPos > 0 && cutPos < (int)sizeof cutLine - 24) {
+            cutPos += got >= 0 ? snprintf(cutLine + cutPos, sizeof cutLine - cutPos, " %d/%d", got, pn)
+                                                                   : snprintf(cutLine + cutPos, sizeof cutLine - cutPos, " -");
+            if (age >= 24) { Log("%s", cutLine); cutPos = 0; cutLogs++; }
+        }
     }
     s_shW.store(rd);
     if (changed) { D3D11_BOX bx = { (kNeed + 1) * 4, 0, 0, (kNeed + 1 + kShTail) * 4, 1, 1 }; g_dev.imm->UpdateSubresource(s_map, 0, &bx, s_shList, 0, 0); }
