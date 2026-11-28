@@ -1119,6 +1119,7 @@ void main(
     }
   }
   // (02/11 paso 7) w177: la pelota y las pisadas HUNDEN las hojas del mod ademas de inclinarlas (con z104 1.6 la pelota quedaba tapada / flotando)
+  float pesFarG = (pesIsExt && !pesBlade && pesPx > 0.0) ? smoothstep(250.0, 450.0, pesPx) : 1.0;   // (28/11) cuanto del rastro de la pelota ve la tarjeta (0 de lejos, 1 de cerca)
   float pesSinkF = 0.0; float4 W177 = IniParams.Load(int2(177, 0));
   float pesMapK = 0.0;   // (13/11) x505: cuanto dobla ya el mapa a la tarjeta (el botin en vivo no empuja otra vez)
   if (pesV5 && Q39.z > 0.001) {
@@ -1128,6 +1129,10 @@ void main(
     // (27/10 n) R = pisadas (se levantan en segundos), G = rastro de la pelota (dura z329 s): las hojas se agachan con el mayor de los dos
     float4 fl4 = PESFlatMap.SampleLevel(g_samplerLinear_Clamp_s, puvF, 0);
     float2 fl2 = fl4.xy;
+    // (28/11, Agustin: "lo mismo", video 16.14.14: de lejos queda una franja lisa y clara detras de la pelota) el rastro G acostaba y hundia
+    // las tarjetas grandes de vista media / lejana y se veia el suelo. Ahi el rastro ya no las toca (las pisadas R si); de cerca (> 450 px/m,
+    // hojas 3D, pasto del juego) queda todo igual (Agustin: "q no se pierda calidad del pasto cercano")
+    fl2.y *= pesFarG;
     float fl0 = max(fl2.x, fl2.y);   // (13/11 tanda 2) el rebote x413 sigue con R / G (sin las pisadas lentas)
     if (IniParams.Load(int2(448, 0)).z > 0.0) fl2.x = max(fl2.x, 0.55 * saturate((fl4.z - 0.012) / 0.988));   // (13/11 tanda 2) z448: + pisadas lentas (B)
     float flP = max(fl2.x, fl2.y);
@@ -1649,7 +1654,7 @@ void main(
       float3 f3 = float3(0.0, 0.0, 0.0);
       if (P329v.w > 0.001 || P448v.x > 0.001) f3 = PESFlatMap.SampleLevel(g_samplerLinear_Clamp_s, pesRoot * cb4[1].xy + cb4[1].zw, 0).xyz;
       float crR = P448v.z > 0.0 ? max(f3.x, 0.55 * saturate((f3.z - 0.012) / 0.988)) : f3.x;   // pisadas: max(R, 0.55 B')
-      if (P329v.w > 0.001) { float2 f2 = float2(crR, f3.y);
+      if (P329v.w > 0.001) { float2 f2 = float2(crR, f3.y * pesFarG);
         float tr = saturate(max(0.35 * f2.y, 0.5 * f2.x) * 1.5) * clamp(P329v.w, 0.0, 2.0);   // (28/11, Agustin: "de lejos alrededor de la pelota el pasto desaparece") el rastro de la pelota aclara el suelo un tercio de antes: dejaba una mancha palida
         o3.xyz = saturate(o3.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.08, 0.94), tr)); }
       if (P448v.x > 0.001) { float3 cL = o3.xyz; float sL = o1.w; float3 Vc = normalize(cb2[20].xyz - r6.xyz);
