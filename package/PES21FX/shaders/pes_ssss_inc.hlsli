@@ -329,7 +329,7 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   if (P64.x > 0.5 && P64.z > 0.0) {
     float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
     float3 Tt = PesSsTransColor(PesSsTransmit(thickM * dens), P34.z);
-    float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
+    float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
     tr = max(tr, Tt * backL * P64.z * 0.8 * silK);   // silK: sin atlas de grosor en el editor, solo cerca de una silueta (entrecejo 04/11)
   }
   dif += col * tr;
@@ -377,7 +377,7 @@ void PesOneLight(float3 L, float3 col, float sh, float3 n, float3 V, bool skin, 
     float thin = saturate(trans * 1.6);
     float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
     float3 Tt = PesSsTransColor(PesSsTransmit(thickM * dens), IniParams.Load(int2(34, 0)).z);
-    float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
+    float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
     float x5 = IniParams.Load(int2(5, 0)).x;
     dif += col * Tt * backL * silK * (P64.z > 0 ? P64.z : 1.0) * 0.8 * (x5 > 0 ? x5 : 1.0);
   }
