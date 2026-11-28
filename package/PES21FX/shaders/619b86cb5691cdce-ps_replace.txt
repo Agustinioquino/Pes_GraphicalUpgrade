@@ -605,7 +605,7 @@ void main(
       float3 ind = (wU > 1e-4 ? accU / wU : nearU) * giK * saturate((zMaxG - zg) / (zMaxG / 3.0));
       if (pesNskOk && wR > 1e-4) ind = lerp(ind, accR / wR * giK * saturate((zMaxG - zg) / (zMaxG / 3.0)), float3(0.85, 0.5, 0.2));   // (04/11 piel)
       { float sat = Q336.w > 0.0 ? Q336.w : 1.0; float lg = dot(ind, float3(0.2126, 0.7152, 0.0722)); ind = max(lerp(lg.xxx, ind, sat), 0.0); }
-      if (skinC) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);
+      if (skinC && !PesSkinV3On()) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // (28/11 s) v4: sin recorte extra
       if (skinC) ind *= Q337.x > 0.0 ? Q337.x : 1.0;
       r2.xyz += ind * PESAmbGain();
       giDbg = ind;
@@ -639,7 +639,7 @@ void main(
           acc += Ls * (cosC * cosS * fall);
         }
         float3 ind = acc * (2.2 / 16.0) * giK * saturate((90.0 - zg) / 30.0);
-        if (skinC) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // PES21 rasgos (20/10): menos relleno en las cuencas de la cara
+        if (skinC && !PesSkinV3On()) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // (28/11 s) v4: sin recorte extra. PES21 rasgos (20/10): menos relleno en las cuencas de la cara
         r2.xyz += ind * PESAmbGain();   // (20/10) luz calibrada
         giDbg = ind;
       }
@@ -1497,6 +1497,9 @@ void main(
     }
   }
   if (skinC) {
+    // (24/11 ru34vc q) DESHECHO el 'z11 = 1' de la v3 (ru34vc m): Agustin 06:34, capturas con y sin SSS: la sombra del pliegue de la
+    // nariz se corria como un manchon sobre el bigote y el labio. La oclusion difundida entera arrastraba lo oscuro de la fosa nasal y
+    // del pliegue ~1 cm sobre la piel al sol. Vuelve su z11 tal cual; el alcance ahora sale del color de la piel (abajo).
     // la luz ambiente del estadio es gris/verdosa: en la piel se calienta un poco
     r2.xyz *= lerp(float3(1,1,1), float3(1.07, 0.985, 0.93), saturate(P11.y));
     // oclusion de la piel con tinte rojizo (la luz rebota dentro del tejido en los pliegues)
@@ -1509,7 +1512,11 @@ void main(
     if (IniParams.Load(int2(95,0)).w > 0.5 && P11.z > 0.0 && !mouthM) {
       float zo = PESLinZ(uvC), zoA = abs(zo);
       float mmPx = 2000.0 * abs(g_psScene.m_projectionParam.x) * zoA * g_psSystem.m_renderBuffer.z;   // mm por pixel
-      float3 dmm = float3(1.5, 0.75, 0.40) * max(IniParams.Load(int2(95,0)).x, 0.3);
+      // (24/11 ru34vc q) alcance como la pasada de SSS real (Christensen-Burley desde el albedo: piel oscura difunde menos) y sin la cola
+      // larga (hasta 3.9 en vez de 5.5 veces): el oscuro de un pliegue no cruza al labio
+      float3 albO = saturate(r7.xyz);
+      float3 sAo = 1.85 - albO + 7.0 * pow(abs(albO - 0.8), 3.0);
+      float3 dmm = ((dot(albO, 1.0) > 0.012) ? float3(1.66, 1.17, 0.80) / max(sAo, 0.5) : float3(1.5, 0.75, 0.40)) * clamp(IniParams.Load(int2(95,0)).x, 0.3, 1.5);
       float nearK = saturate((dmm.r * 3.0 / max(mmPx, 1e-6) - 1.5) / 3.0);
       if (zoA > 0.1 && nearK > 0.0) {
         float4 GTo = IniParams.Load(int2(132,0));
@@ -1520,7 +1527,7 @@ void main(
         float3 ws = 0.2 * dmm.r / dmm;          // centro: el disco de radio 0.1 (2 / d por unidad de radio)
         float3 acc = r0.xxx * ws;
         float rot = 6.2831853 * frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))));
-        [loop] for (int oi = 0; oi < 8; oi++) {
+        [loop] for (int oi = 0; oi < 7; oi++) {
           float rmm = kR[oi] * dmm.r;
           float ang = oi * 2.39996323 + rot;
           float2 uvS = uvC + float2(cos(ang), sin(ang)) * (rmm / max(mmPx, 1e-6)) * g_psSystem.m_renderBuffer.zw;
@@ -1670,6 +1677,12 @@ void main(
   // el multirebote del GTAO aclara la oclusion en superficies claras (en la piel una cuenca de 0.5 pasaba a 0.72), y el SSGI
   // rellena las cuencas. En la piel: oclusion mas honda (potencia) y sin multirebote, segun x124 (0 = como antes).
   float faceK = (cmpOn && skinC) ? saturate(IniParams.Load(int2(124,0)).x) : 0.0;
+  // (28/11 ru34vc s) PIEL v4, UNA SOLA OCLUSION. Agustin: "si la mejora de piel esta mal rehacela" (eligio rehacer todo). En la cara la
+  // oclusion se apilaba 4 veces: SSAO/GTAO x potencia de x124 x el recorte del relleno (SSGI) por x124 x micro sombras, y quedaban
+  // cuencas y costados de la nariz casi negros (capturas 24/11 contra 'sin el mod'). Con v3/v4: la oclusion es la geometrica una
+  // sola vez, difundida bajo la piel (Burley, arriba) y con el multirebote del color de la piel; x124 ya no la ahonda ni recorta el
+  // relleno, y la luz de ambiente en la piel no baja de ~0.4 (rojo) / 0.3: la piel siempre deja entrar algo de luz por los costados.
+  if (skinC && PesSkinV3On()) faceK = 0.0;
   if (faceK > 0.0) { aoRaw = pow(aoRaw, 1.0 + 0.8 * faceK); occRGB = pow(max(occRGB, 1e-4), 1.0 + 0.8 * faceK); }
   if (cmpOn && AOP.w > 0.5) {
     float3 diffC = r7.xyz * r2.xyz;
@@ -1682,8 +1695,12 @@ void main(
     float3 alb = saturate(r7.xyz);
     float3 ma = 2.0404 * alb - 0.3324, mb = -4.7951 * alb + 0.6417, mc = 2.7552 * alb + 0.6903;
     float3 multi = max(aoK.xxx, ((aoK * ma + mb) * aoK + mc) * aoK);
-    float3 aoD = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x) * (1.0 - faceK));
+    // (24/11 ru34vc m) 544 PIEL v3: en la piel el multirebote vuelve, con el color de la piel (Jimenez 2016 por canal): el pliegue
+    // de la nariz y la comisura quedan hondos (x124 los sigue ahondando) pero rojizos, no gris sucio. Sin v3: como antes
+    float4 P544a = IniParams.Load(int2(544,0)); bool v3Skin = skinC && (all(P544a == 0.0) || P544a.x > 0.5);
+    float3 aoD = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x) * (v3Skin ? 1.0 : 1.0 - faceK));
     aoD = min(aoD, 1.0);
+    if (v3Skin) aoD = max(aoD, float3(0.42, 0.32, 0.30));   // (28/11 s) piel v4: piso de la oclusion (ver arriba)
     float aoS = aoK;
     if (geoOk) {
       float ndvS = saturate(dot(Nsk, -Vsk));
