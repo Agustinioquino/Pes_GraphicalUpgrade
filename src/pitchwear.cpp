@@ -256,6 +256,16 @@ static float Rand01();
 //   tipos: 0 manojo arrancado con raiz, 1 terron de tierra, 2 polvo, 3 pedazo de hoja (bandas de textures\pes_debris.dds)
 enum { kClipTuft = 0, kClipClod = 1, kClipDust = 2, kClipBlade = 3 };
 static std::atomic<int> s_strikeN{0}; static std::atomic<int> s_bornN[4];
+// (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") CANCHA SECA DE VERANO: 0..1 = verano, despejado, de dia y con calor
+// (curva de la hora real del sol del motor: pico 15 h, nada antes de las 9 ni despues de las 21). Con eso las pisadas fuertes levantan mas
+// polvo y briznas secas, sobre todo en lo gastado. Respeta z390 (polvo 0 = sin polvo) y el suelo manual de x114 (humedo = nada)
+static float SummerDry() {
+    const MatchInfo& m = g_cfg.match;
+    if (!m.known || m.season != 0 || m.weather != 0 || m.timeofday == 1) return 0.f;
+    if ((int)(g_cfg.live[114][0] + 0.5f) == 1) return 0.f;
+    float h = g_solClock.valid ? g_solClock.hour : 15.f; const float d = (h - 15.f) / 4.f;
+    return std::clamp(expf(-d * d) * 1.15f - 0.1f, 0.f, 1.f);
+}
 static void PushClip(int kind, float x, float y, float z, float vx, float vy, float vz, float size) {
     if ((int)s_clips.size() >= ClipCap()) return;
     Clip c; c.x = x; c.y = y; c.z = z; c.vx = vx; c.vy = vy; c.vz = vz; c.age = 0.f; c.size = size; c.rot = Rand01() * 6.2832f; c.kind = kind;
@@ -271,11 +281,11 @@ static void EmitStrike(float x, float z, float tx, float tz, float inten, bool f
     if ((int)s_clips.size() >= ClipCap() - 4) return;
     s_strikeN++;
     const float amount = C[0] > 0.f ? C[0] : 1.0f, bsz = (C[1] > 0.f ? C[1] : 3.0f) * 0.01f;
-    const float w = WearCpuAt(x, z); const bool dry = g_cfg.live[114][0] > 1.5f, wet = g_cfg.live[114][0] > 0.5f && !dry;
+    const float w = WearCpuAt(x, z), sd = SummerDry(); const bool dry = g_cfg.live[114][0] > 1.5f || sd > 0.5f, wet = g_cfg.live[114][0] > 0.5f && g_cfg.live[114][0] < 1.5f && sd <= 0.f;
     const float px = -tz, pz = tx;   // costado del tiro
     const float I1 = std::min(inten, 1.f);
     // pedazos de hoja sueltos: pocos en el sprint (~0.5 por pisada), muchos en la frenada / el giro fuerte. Abanico mas cerrado con mas fuerza
-    float want = amount * 4.5f * inten; int n = (int)want; if (Rand01() < want - n) n++; n = std::min(n, 14);
+    float want = amount * 4.5f * inten * (1.f + 0.35f * sd); int n = (int)want; if (Rand01() < want - n) n++; n = std::min(n, 14);
     for (int e = 0; e < n; e++) {
         float a = (Rand01() - 0.5f) * (1.6f - 0.7f * I1);
         float dx = tx + px * a, dz = tz + pz * a, l = sqrtf(dx * dx + dz * dz) + 1e-4f; dx /= l; dz /= l;
@@ -292,14 +302,14 @@ static void EmitStrike(float x, float z, float tx, float tz, float inten, bool f
             float a = (Rand01() - 0.5f) * 0.7f; float dx = tx + px * a, dz = tz + pz * a, l = sqrtf(dx * dx + dz * dz) + 1e-4f; dx /= l; dz /= l;
             float hs = (0.8f + 1.6f * inten) * (0.6f + 0.8f * Rand01()), vy = (1.0f + 1.6f * inten) * (0.6f + 0.7f * Rand01());
             PushClip(soil ? kClipClod : kClipTuft, x, 0.02f, z, dx * hs, vy, dz * hs, csz * (0.6f + 0.8f * Rand01()) * (soil ? 0.8f : 1.f));
-            if (dust > 0.001f && (soil || dry) && Rand01() < dust * (dry ? 0.9f : 0.4f))
+            if (dust > 0.001f && (soil || dry) && Rand01() < std::min(1.f, dust * (dry ? 0.9f : 0.4f) * (1.f + 0.6f * sd)))
                 PushClip(kClipDust, x, 0.03f, z, dx * hs * 0.4f, vy * 0.35f, dz * hs * 0.4f, csz * 2.5f * (0.7f + 0.6f * Rand01()));
         }
         // hueco en el desgaste: donde se arranco el pasto queda la tierra
         if (m > 0 && g_cfg.live[115][3] > 0.5f && !WearReal() && SimGate() > 0.5f) { float k = 0.03f * std::min((float)m * 1.5f, 4.f) * (fromBall ? 1.5f : 1.f); s_wearQueue.push_back({ x / 140.f + 0.5f, z / 79.f + 0.5f, k, 0.14f }); WearCpuAdd(x / 140.f + 0.5f, z / 79.f + 0.5f, k, 0.14f); }
     }
     // tierra seca / pelada: polvo aunque no salga terron
-    if (DustAmt() > 0.001f && (dry || w > 0.4f) && Rand01() < DustAmt() * 0.5f * I1)
+    if (DustAmt() > 0.001f && (dry || w > 0.4f) && Rand01() < DustAmt() * 0.5f * I1 * (1.f + (0.8f + 1.2f * w) * sd))
         PushClip(kClipDust, x, 0.03f, z, tx * 0.6f, 0.25f, tz * 0.6f, ClodSize() * 2.5f * (0.7f + 0.6f * Rand01()));
 }
 static ID3D11Buffer* s_clipBuf = nullptr; static ID3D11ShaderResourceView* s_clipSRV = nullptr; static ID3D11VertexShader* s_clipVS = nullptr; static bool s_clipTried = false;
@@ -320,6 +330,9 @@ static void ClipSimAndUpload(float dt) {
         Log("recortes de pasto: shader %s", s_clipVS ? "listo" : "NO compilo (ver errores)"); }
     // viento de las nubes (z84 direccion, y84 velocidad)
     float ang = g_cfg.live[84][2] * 0.0174533f, wsp = std::min(std::max(g_cfg.live[84][1], 0.f), 60.f) * 0.03f;
+    // (28/11 oct0yg) con el viento unico prendido, el polvo y las hojas los lleva ESE viento (rumbo, rachas y m/s reales a ~40 cm del
+    // suelo, x z503 pasto), no el de las nubes: van para el mismo lado que el pasto, la ropa y los banderines
+    if (g_windNow.on && g_windNow.speed > 0.f) { ang = g_windNow.dirDeg * 0.0174533f; wsp = std::min(g_windNow.speed * WindHeightK(g_windHeight, 0.4f), 20.f); }
     float wx = cosf(ang) * wsp, wz = sinf(ang) * wsp;
     // (11/11) RECORTES v2: gravedad real y arrastre del aire por tipo (velocidad terminal: hoja ~1.2 m/s, manojo ~5, terron ~12): la hoja
     // planea y aletea de costado, el terron sigue una parabola y pica. Arrastre implicito (estable con cualquier dt)
@@ -428,6 +441,30 @@ static ID3D11BlendState* s_bsDecay = nullptr; static ID3D11Buffer* s_flatCB = nu
 static ID3D11BlendState* s_bsAddB = nullptr;   // (13/11 tanda 2) z448: huellas al canal B (pisadas que se borran despacio)
 static ID3D11Buffer* s_ballStage[kStages] = {}; static int s_ballStageFrame[kStages] = { -1, -1, -1, -1, -1, -1, -1, -1 }; static int s_ballStamp[kStages] = { -1, -1, -1, -1, -1, -1, -1, -1 }; static int s_ballPres = 0; static std::atomic<int> s_ballW{0}; static std::atomic<int> s_ballNoted{-1};
 static float s_ball[3] = {}, s_ballPrev[3] = {}; static bool s_ballOk = false; static float s_ballSpPrev = 0.f; static int s_flatFrame = 0; static double s_flatT = 0; static int s_flatMatch = -1;
+// (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") EL VIENTO SE VE: con rachas, el viento unico levanta briznas sueltas
+// y pelusas del pasto alrededor de la jugada (donde mira la camara: cerca de la pelota) y las lleva con su rumbo real. Nada en calma
+// (menos de 2.5 m/s a 40 cm del suelo), mucho mas en las rachas y en el verano seco (SummerDry). Sale viento arriba de la pelota para que
+// crucen la toma. Usa los recortes de siempre (x116 cantidad; w116 = 0 los apaga) y el tope de la calidad z390; solo con el partido en marcha
+static void WindDebrisEmit(float dt) {
+    const float* C = g_cfg.live[116]; if (C[3] < 0.5f || dt <= 0.f || !s_ballOk || !g_windNow.on || g_windNow.outside < 0.5f) return;
+    if ((int)(g_cfg.live[114][0] + 0.5f) == 1) return;   // cancha mojada: el pasto suelto no vuela
+    const float U = g_windNow.speed * WindHeightK(g_windHeight, 0.4f); if (U < 2.5f) return;
+    if ((int)s_clips.size() >= ClipCap() * 3 / 4) return;   // deja lugar para lo que arrancan los botines
+    const float amount = C[0] > 0.f ? C[0] : 1.0f, bsz = (C[1] > 0.f ? C[1] : 3.0f) * 0.01f, sd = SummerDry();
+    static float acc = 0.f;
+    acc += dt * amount * (U - 2.5f) * 0.9f * (0.4f + 1.6f * g_windNow.gust) * (1.f + 1.5f * sd);
+    if (acc > 6.f) acc = 6.f;
+    const float a = g_windNow.dirDeg * 0.0174533f, dx = cosf(a), dz = sinf(a), px = -dz, pz = dx;
+    while (acc >= 1.f) {
+        acc -= 1.f;
+        // viento arriba de la pelota, 4 a 22 m, abierto 16 m de costado
+        const float back = 4.f + 18.f * Rand01(), lat = (Rand01() - 0.5f) * 32.f;
+        const float x = s_ball[0] - dx * back + px * lat, z = s_ball[2] - dz * back + pz * lat;
+        if (fabsf(x) > 60.f || fabsf(z) > 36.f) continue;   // dentro de la cancha
+        const float h = 0.05f + 0.9f * Rand01() * Rand01(), Uh = g_windNow.speed * WindHeightK(g_windHeight, (std::max)(h, 0.1f));
+        PushClip(kClipBlade, x, h, z, dx * Uh * (0.7f + 0.3f * Rand01()), 0.6f + 1.4f * Rand01() * g_windNow.gust, dz * Uh * (0.7f + 0.3f * Rand01()), bsz * (0.35f + 0.5f * Rand01()));
+    }
+}
 static void EnsureFlat() {
     if (!g_dev.dev) return;
     if (!s_flatTex) {
@@ -1319,6 +1356,7 @@ void PitchWearPresent(UINT flags) {
       bool mov = false; for (const PlayerPrev& p : s_pl) if (p.trk >= 4 && p.svx * p.svx + p.svz * p.svz > 1.5f) { mov = true; break; }
       if (s_tkSeen && gdt > 0.f && mov && !InReplay()) { const float adv = (t - s_tkChangeT) < 0.25 ? 1.f : 0.f; s_tkTrust += (adv - s_tkTrust) * (1.f - expf(-dtR / 60.f)); } }
     static double s_gAcc = 0.0; s_gAcc += gdt; s_stageG[w] = s_gAcc; s_stageGc[w] = s_gClk;   // (12/11 17:30) reloj del juego de cada lectura (antes: acumulado desde la ultima lectura)
+    WindDebrisEmit(gdt);   // (28/11 oct0yg) briznas que levanta la racha
     ClipSimAndUpload(gdt);
     s_stageW = (w + 1) % kStages;
     // (12/11 17:30) posiciones: la lectura MAS NUEVA ya lista (>= 3 cuadros); las anteriores se descartan (la velocidad sale con el reloj del

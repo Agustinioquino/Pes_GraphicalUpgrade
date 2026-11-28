@@ -100,7 +100,13 @@ float Climate(const float (*p)[4]) {
     const MatchInfo& m = g_cfg.match; float c = 1.0f;
     if (m.known) {
         if (m.season == 0) c *= 1.15f; else if (m.season == 1) c *= 0.85f;          // verano / invierno
-        if (m.timeofday == 0) c *= 1.08f; else if (m.timeofday == 1) c *= 0.92f;    // dia / noche
+        // (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") calor segun la HORA real del partido (reloj del sol del
+        // motor), no solo dia / noche: fresco al amanecer, pico a las 15 h, baja de noche. 8 h 0.93, 12 h 1.06, 15 h 1.12, 19 h 1.03,
+        // 22 h 0.93. Verano estira la curva (x1.5: 15 h 1.18), invierno la achica (x0.6). Sin reloj, el dia / noche de antes
+        if (g_solClock.valid) {
+            const float d = (g_solClock.hour - 15.0f) / 4.5f, sea = m.season == 0 ? 1.5f : m.season == 1 ? 0.6f : 1.0f;
+            c *= 1.0f + (0.90f + 0.22f * expf(-d * d) - 1.0f) * sea;
+        } else if (m.timeofday == 0) c *= 1.08f; else if (m.timeofday == 1) c *= 0.92f;    // dia / noche
         if (m.weather == 1) c *= 0.88f;                                             // lluvia: mas fresco
         else if (m.weather == 2) c *= 0.75f;                                        // (28/11) nieve: frio, se suda menos
     }
