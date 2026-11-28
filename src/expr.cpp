@@ -1723,7 +1723,15 @@ static void HairPhysUpload(ID3D11DeviceContext* imm, const ExprCharPose* ps, int
                 // punto: resorte hacia la cabeza, amortiguado relativo a la cabeza + aire
                 // (28/11 oct0yg) + empuje del viento aparente (viento - velocidad del pelo), cuadratico
                 float ur[3] = { wvi[0] - S.v[0], wvi[1] - S.v[1], wvi[2] - S.v[2] }; const float um = cW > 0.0f ? sqrtf(ur[0] * ur[0] + ur[1] * ur[1] + ur[2] * ur[2]) : 0.0f;
-                for (int k = 0; k < 3; k++) { const float a = kS * (hs[k] - S.p[k]) - cS * (S.v[k] - vh[k]) - air * S.v[k] + cW * um * ur[k]; S.v[k] += a * sdt; S.p[k] += S.v[k] * sdt; }
+                // (28/11, Agustin: "mejora como se aplica el viento cuando el jugador esta quieto") ALETEO POR LA ESTELA de la cabeza: el aire
+                // suelta remolinos alternados detras (Strouhal 0.2, cabeza 0.2 m): empuje de costado a f = U Hz (5 m/s -> 5 Hz), 35 % del
+                // arrastre; quieto el pelo ya no queda solo corrido, tiembla y se mece como con viento de verdad
+                float lat[3] = { 0, 0, 0 };
+                { const float uh = sqrtf(ur[0] * ur[0] + ur[2] * ur[2]);
+                  if (cW > 0.0f && uh > 0.3f) { const float fq = std::clamp(uh, 0.5f, 8.0f), phs = (float)(((uintptr_t)P.skel >> 4) & 1023) * 0.0061f;
+                    const float sh = sinf(6.2831853f * fq * ((float)tW + u * fdt) + phs * 11.0f) * (0.7f + 0.3f * sinf((float)tW * 1.3f + phs * 3.0f));
+                    lat[0] = -ur[2] / uh * sh * 0.35f * cW * um * um; lat[2] = ur[0] / uh * sh * 0.35f * cW * um * um; } }
+                for (int k = 0; k < 3; k++) { const float a = kS * (hs[k] - S.p[k]) - cS * (S.v[k] - vh[k]) - air * S.v[k] + cW * um * ur[k] + lat[k]; S.v[k] += a * sdt; S.p[k] += S.v[k] * sdt; }
                 // giro: error = qs * q^-1 (vector de giro), amortiguado relativo al giro de la cabeza
                 float qc[4] = { -S.q[0], -S.q[1], -S.q[2], S.q[3] }, eq[4], e[3]; HpQMul(qs, qc, eq); HpQLog(eq, e);
                 for (int k = 0; k < 3; k++) { const float a = kS * e[k] - cS * (S.w[k] - wh[k]); S.w[k] += a * sdt; }

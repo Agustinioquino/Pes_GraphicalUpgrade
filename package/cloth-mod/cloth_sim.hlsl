@@ -732,7 +732,7 @@ void predictParticle(uint p, uint s, float h, float3 grav, float3 windBase, floa
     float3 n = rnrm1;
     float3 wind = 0;
     float k = g_airDrag, kW = 0.0, pesWs = 0.0;
-    float3 pesSlow = 0;
+    float3 pesSlow = 0, pesFlut = 0;   // PES21 FX (28/11 oct0yg): aleteo por la estela del cuerpo
     if (any(windBase != 0)) {
         float  ws = length(windBase);
         float3 wd = windBase / ws;
@@ -752,6 +752,13 @@ void predictParticle(uint p, uint s, float h, float3 grav, float3 windBase, floa
         float3 slow = windBase * max(0.0, gust);
         wind = slow + ws * T * (wd * 0.5 * e1 + side * 0.6 * e2 + up * 0.35 * e3);
         if (s_pesWindOn) { kW = g_windResponse; pesWs = ws; pesSlow = slow; } else k += g_windResponse;
+        // PES21 FX (28/11 oct0yg, Agustin: "mejora como se aplica el viento cuando el jugador esta quieto") ALETEO POR LA ESTELA: detras
+        // del torso el aire suelta remolinos alternados (Strouhal 0.2, ancho 0.35 m): empuje de costado a f = 0.2 U / 0.35 que viaja con el
+        // viento por la prenda, mas fuerte en lo suelto y con U^2; con el viento de la DLL (y495 turbulencia ya va en las rachas)
+        const float fr = clamp(0.57 * ws, 0.3, 8.0);
+        const float phF = 6.2831853 * fr * tt - dot(r, wd) * 6.2831853 * fr / max(ws, 0.5) + dot(r, up) * 3.0;
+        const float envF = 0.65 + 0.35 * sin(phF * 0.31 + dot(r, side) * 4.0);
+        pesFlut = s_pesWindOn ? side * (sin(phF) * min(0.1 * ws * ws, 15.0) * envF * saturate(1.0 - pin * 2.0)) : float3(0, 0, 0);
     }
     // PES21 FX: resistencia del aire con la velocidad del cuerpo (correr pega la tela; frenar la deja flamear)
     float pesSpeed = length(vBody);
@@ -781,6 +788,7 @@ void predictParticle(uint p, uint s, float h, float3 grav, float3 windBase, floa
         // del propio viento, que viajan con el. Con menos de 0.3 m/s no hay nada; entra de a poco hasta 1 m/s.
         const float hem = pesHemOf(p, pin) * s_windHem * saturate((pesWs - 0.3) / 0.7);
         if (dn * wn > 0.0) v += n * dn * min(kW * (1.0 + 0.6 * hem) * h, 1.0);
+        v += pesFlut * h;   // PES21 FX (28/11 oct0yg) aleteo por la estela del cuerpo
         if (hem > 0.0) {
             const float3 wt = pesSlow - n * dot(pesSlow, n), vt = v - n * dot(v, n), dt3 = wt - vt;
             if (dot(dt3, wt) > 0.0) v += dt3 * min(0.10 * kW * h, 1.0) * min(hem, 1.0);
