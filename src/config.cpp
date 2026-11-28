@@ -1278,6 +1278,13 @@ void UpdateTimeParams() {
             float pw = (sunny ? 1.f : 0.f) * clear * dayK * seas * std::clamp(hK, 0.f, 1.f) * luxK;
             static float sm = 0.f; sm += (pw - sm) * 0.02f;   // ~1 s de suavizado: sin saltos al cambiar de toma
             p[414][3] = sm;
+            // (28/11 oct0yg) CALIMA (5f32caac, fila 550): calor del aire sobre la cancha 0..1 en la fila 551 (la escribe la DLL, no va al ini).
+            // Sale de la fuerza del sol de arriba (despejado, de dia, sol alto) pero SOLO en verano (primavera / otono 0.35, invierno 0), con la
+            // hora (pico 13-16 h) y menos con viento fuerte (mezcla el aire: desde 3 m/s baja, a 9 m/s queda en 0.3)
+            { const int se = known ? g_cfg.match.season : -1; float hz = sm * (se == 0 ? 1.f : se == 1 ? 0.f : 0.35f);
+              if (clk) { const float dh = (g_solClock.hour - 14.5f) / 3.5f; hz *= std::clamp(expf(-dh * dh) * 1.3f, 0.f, 1.f); }
+              if (g_windNow.on) hz *= std::clamp(1.f - (g_windNow.speed - 3.f) / 8.57f, 0.3f, 1.f);
+              static float hzS = 0.f; hzS += (hz - hzS) * 0.01f; p[551][0] = hzS; p[551][1] = p[551][2] = p[551][3] = 0.f; }
             // (08/11 ac, Agustin: "al atardecer el cielo se pinta de otro color ... al igual si es amanecer no es lo mismo") sol bajo: entre 2 y
             // 20 grados (maximo a 8), despejado y de dia: el pasto toma el tono de esa luz (naranja al atardecer, rosado / frio al amanecer) y
             // la transmision es menor. w415 (0..1); z415 dice si sube o baja
