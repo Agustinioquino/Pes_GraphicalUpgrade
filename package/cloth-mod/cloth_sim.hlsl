@@ -1596,6 +1596,16 @@ void main(uint gi : SV_GroupIndex, uint3 gid : SV_GroupID)
             if (pesWOn) { const float kC = pesEffOk ? pesEff.y : IniParams.Load(int2(503, 0)).w; pesWU.z = min(pesWU.z * kC, 40.0);
                           windBase = mul(transpose(W), float3(pesWU.x * pesWU.z, clamp(IniParams.Load(int2(511, 0)).x * kC, -15.0, 15.0), pesWU.y * pesWU.z));
                           s_windLen = 2.0; }
+            // PES21 FX (28/11 oct0yg) VIENTO APARENTE: la tela se simula en el espacio del modelo, asi que trasladarse por la cancha no le
+            // hacia viento. Con el viento unico se le resta al viento la velocidad del jugador en el mundo (traslacion entre el cuadro
+            // anterior y este, x PES_RUN_WIND): al correr se pega adelante y flamea atras. Tope 10 m/s; mas que 12 = corte de camara = nada
+            if (pesWOn && !(s_flags & 32)) {
+                const float dtA = max(h * float(s_substeps), 1e-4);
+                float3 vTr = float3(s_W[0].w - s_Wp[0].w, s_W[1].w - s_Wp[1].w, s_W[2].w - s_Wp[2].w) / dtA;
+                const float vl = length(vTr);
+                if (vl > 12.0) vTr = 0; else if (vl > 10.0) vTr *= 10.0 / vl;
+                windBase -= mul(transpose(W), vTr) * 0.7;   // PES_RUN_WIND
+            }
             s_pesWindOn = pesWOn; s_windHem = pesEffOk ? pesEff.z : 1.0;
             if (s_menu && PES_MENU_BREEZE > 0.0 && length(windBase) < 0.1) {   // (15/11 b) brisa leve de los menus, con rachas lentas
                 windBase = mul(transpose(W), float3(0.92, 0.0, 0.39)) * (PES_MENU_BREEZE * (PES_IS_BIBW ? 0.8 * sin(g_time * 0.9) * (0.6 + 0.4 * sin(g_time * 0.37 + 1.0))   // (16/11) pecheras: va y viene
