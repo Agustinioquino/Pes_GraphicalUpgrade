@@ -586,6 +586,13 @@ static void PitchFlatPresent() {
         }
         float dx = s_ball[0] - s_ballPrev[0], dz = s_ball[2] - s_ballPrev[2]; float dist = sqrtf(dx * dx + dz * dz);
         if (dist > 4.0f) dist = 0.0f;   // salto de camara / saque
+        // (29/11 yo8viw, Agustin: "en vista normal o bajando un poco la camara lenta se nota el borrado del pasto"; "en super camara lenta de
+        // cerca funciona bien, vista mediana no") la pelota solo se lee cuando el juego dibuja SU pasto (cb4 del VS de las hojas): en la vista
+        // media y en las camaras de juego eso pasa a ratos (log 29/11: "pasto v3: llamadas 0" en 455 de 713 lineas), y entre dos lecturas
+        // separadas por muchos cuadros el tramo se estampaba como una linea RECTA (hasta 4 m) con la fuerza x6 de z446: la franja borrada
+        // detras de la pelota rapida (en camara lenta el tramo es corto y no se nota). Ahora el tramo solo se estampa si la lectura anterior
+        // es de hace 4 Presents o menos y si la pelota no recorrio mas de lo que se puede en ese tiempo (35 m/s a 30 cuadros por segundo)
+        if (ballNewN > 4 || dist > 1.2f * (float)std::max(ballNewN, 1)) dist = 0.0f;
         int steps = std::clamp((int)(dist / 0.08f) + 1, 1, 15);
         // (13/11 tanda 2) z446: el tramo se estampa UNA vez por lectura nueva (antes en cada Present hasta la lectura siguiente: lo marcado
         // dependia de cuantas lecturas llegaban y el rastro se saturaba), con la fuerza x los Presents desde la lectura anterior (hasta 6); la

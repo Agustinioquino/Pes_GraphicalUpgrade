@@ -365,7 +365,10 @@ float2 PESBallDeform(float2 p, float hW0, float2 rootB, float3 bA, float3 bB, fl
         float2 dsp = normalize(dU + dirB * 0.8) * (0.85 * kBow) + dirB * (0.80 * kWake * cWk + 0.55 * kAir) + latB * (sign(lt) * 0.25 * kAir);
         dsp = float2(dsp.x * csJ.x - dsp.y * csJ.y, dsp.x * csJ.y + dsp.y * csJ.x);   // desvio propio de la hoja
         q += dsp * (kBall * hW * gBb * stB * 1.1);
-        sinkF = max(sinkF, saturate((0.30 * kBow + 0.60 * kWake) * kBall * wetB));
+        // (29/11) la estela HUNDE solo en los primeros ~35 cm detras de la pelota; mas atras las hojas siguen acostadas (dsp) pero no se
+        // entierran: con x442 = 2 y la pelota rapida la estela larga (0.25 s de juego, 3 m a 13 m/s) se hundia entera y se veia pasto borrado
+        float sinkWk = v2 ? exp(-max(-als, 0.0) / 0.35) : 1.0;
+        sinkF = max(sinkF, saturate((0.30 * kBow + 0.60 * kWake * sinkWk) * kBall * wetB));
       }
       float kPq = clamp(P442.w, 0.0, 2.0) * smoothstep(0.010, 0.035, vY) * smoothstep(0.65, 0.20, bA.y);
       if (kPq > 0.001 && dL < 0.8 * sZ) {
@@ -448,6 +451,10 @@ void main(
   float4 P446 = IniParams.Load(int2(446, 0));
   float pesKV2 = saturate(P446.y), pesSZ = pesKV2 > 0.5 ? clamp(P446.x, 1.0, 2.0) : 1.0, pesIS = 1.0 / pesSZ;
   float2 pesDirB; float3 pesBK = PESBallKin(pesBA, pesBB, pesDtB, pesDirB);   // x recorrido del cuadro, y m/s de juego, z rodando
+  // (29/11) capsula de la pelota de 1/60 s (ver el empuje del juego, abajo): pesBBp = punta de atras, pesDtBp = s de juego de ese tramo
+  float pesCapK = min(1.0, 0.016667 / max(pesDtR, 0.016667));
+  float3 pesBBp = pesBA - (pesBA - pesBB) * pesCapK;
+  float pesDtBp = pesDtB * pesCapK;
   // (13/11) x505 botines en el pasto: cuantos pies trae pes_feet (0 = apagado, DLL vieja, sin enlazar u otra cosa en t10: como antes)
   float4 P505 = IniParams.Load(int2(505, 0));
   int pesFtNL = 0, pesFtNG = 0; float pesFtS = 0.0;
@@ -697,12 +704,12 @@ void main(
         // afuera de la pelota (la estela: hacia donde va), no segun el mapa. 0 = solo el mapa, como antes
         float kLv = 0.0; float2 dLv = float2(0.0, 0.0);
         { float zLv = clamp(P446.z, 0.0, 2.0);
-          float2 dRb = rootW - pesBA.xz; float rG = max(1.6 * pesSZ, length(pesBB.xz - pesBA.xz) + 0.12);   // (13/11) solo cerca de la pelota (mismo resultado)
+          float2 dRb = rootW - pesBA.xz; float rG = max(1.6 * pesSZ, length(pesBBp.xz - pesBA.xz) + 0.12);   // (13/11) solo cerca de la pelota (mismo resultado)
           if (zLv > 0.001 && pesBA.y < 0.35 && pesBLive && dot(dRb, dRb) < rG * rG) {
            float4 W177b = IniParams.Load(int2(177, 0));
            if (W177b.w > 0.001) {
             const float RbL = 0.115;
-            float2 cCl; float yCl; PESBallCap(rootW, pesBA, pesBB, cCl, yCl);
+            float2 cCl; float yCl; PESBallCap(rootW, pesBA, pesBBp, cCl, yCl);   // (29/11) capsula de 1/60 s
             int tyL = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
             float hRL = max(PES_NAT_CUT * 0.06 * (tyL == 2 ? 1.45 : (tyL == 0 ? 0.9 : 1.0)), 0.005);   // alto de la hoja 3D (el hRef de la pelota, con el tipo y104)
             float dBl = length(rootW - cCl);
@@ -1181,9 +1188,12 @@ void main(
   // Ahora la capsula es la de 1/60 s (la punta vieja se acerca a la pelota) y el corrimiento tiene tope de 12 cm (el maximo a 60 FPS).
   // Agustin: "sin tocar lo demas del pasto, solo eso": solo las tarjetas del mod de vista media / lejana (< 400 px/m); de cerca (hojas 3D,
   // tarjetas pegadas a la camara, pasto del juego) queda todo como estaba
+  // (29/11 yo8viw, Agustin: "el pasto moviendose con la pelota sigue fallando, supongo que es por los fps, la velocidad o algo") lo mismo
+  // de cerca: con 8-24 FPS en los primeros planos la capsula de un cuadro media 2-7 veces lo de 60 FPS, asi que la huella, el nido y la
+  // proa se estiraban en una zanja detras de la pelota y el empuje del juego tiraba las hojas lejos. Ahora la capsula es la de 1/60 s en
+  // todo el pasto (cerca y lejos) y la pelota del mod (PESBallDeform) la usa con el tiempo de juego de ese tramo: la misma velocidad,
+  // pero el recorrido por cuadro queda como a 60 FPS. El rastro largo lo sigue poniendo el mapa pes_flat
   bool pesFarFix = pesIsExt && !pesBlade && pesPx > 0.0 && pesPx < 400.0;
-  float pesCapK = pesFarFix ? min(1.0, 0.016667 / max(pesDtR, 0.016667)) : 1.0;
-  float3 pesBBp = pesBA - (pesBA - pesBB) * pesCapK;
   r0.x = v0.y + 10.0;
   r0.yzw = (pesBA - pesBBp) * float3(pesIS, 1.0, pesIS);
   r0.y = dot(r0.yzw, r0.yzw);
@@ -1247,10 +1257,10 @@ void main(
   float pesCrK = 0.0; float2 pesR1n = r1.xz, pesBallD = float2(0.0, 0.0);
   if (pesBLive) {
     float2 pesRootB = pesIsExt ? pesCardRoot : pesRoot;   // raiz de la tarjeta / hoja 3D (igual en todos sus vertices)
-    float2 bdN = PESBallDeform(r1.xz, v0.y, pesRootB, pesBA, pesBB, pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtB, pesSinkF, pesCrK);
+    float2 bdN = PESBallDeform(r1.xz, v0.y, pesRootB, pesBA, pesBBp, pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtBp, pesSinkF, pesCrK);   // (29/11) capsula de 1/60 s
     if (P446.w > 0.5 && (pesIsExt || pesNatV) && length(r1.xz - pesBA.xz) < 1.7 * pesSZ) {
       float skP = 0.0, crP = 0.0;
-      pesBallD = PESBallDeform(r1.xz, v0.y, pesRootB, pesBB, 2.0 * pesBB - pesBA, pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtB, skP, crP) - bdN;
+      pesBallD = PESBallDeform(r1.xz, v0.y, pesRootB, pesBB, pesBB - (pesBA - pesBBp), pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtBp, skP, crP) - bdN;
     }
     r1.xz += bdN;
   }
@@ -1281,7 +1291,7 @@ void main(
   r0.yz = pesBA.xz + pesBBp.xz;
   r0.yz = -r0.yz * 0.5 + (pesKV2 > 0.5 ? pesR1n : r1.xz);   // (13/11 tanda 2) y446: el empuje del juego desde la hoja sin la pelota (no se apila)
   r0.xz = r0.yz * r0.xx;
-  if (pesFarFix) { float pesPushL = length(r0.xz); if (pesPushL > 0.12) r0.xz *= 0.12 / pesPushL; }   // (23/11) tope del empuje del juego
+  { float pesPushL = length(r0.xz); if (pesPushL > 0.12) r0.xz *= 0.12 / pesPushL; }   // (23/11) tope del empuje del juego; (29/11) tambien de cerca
   r2.xy = r1.xz * cb4[1].xy + cb4[1].zw;
   float2 pesUV = r2.xy;   // PES21: uv de la cancha en este vertice (la misma v1.xy de la base)
   r3 = g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, r2.xy, 0);
