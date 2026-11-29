@@ -169,8 +169,14 @@ void main(
         float2 dC = (uvL - 0.5) * (0.0035 * ca) * dot(uvL - 0.5, uvL - 0.5) * 4.0;
         float2 uR = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + pesHazeD + dC));
         float2 uB = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + pesHazeD - dC));
-        r2.x = inImage.SampleLevel(g_samplerLinear_Clamp_s, uR, 0).x;
-        r2.z = inImage.SampleLevel(g_samplerLinear_Clamp_s, uB, 0).z;
+        // (29/11 oct0yg, Agustin: "bordes del pelo y redes a veces violetas") en una linea fina (hebra de pelo, hilo de la red) el rojo y
+        // el azul se salian los dos de la linea hacia el mismo lado del color y quedaba violeta (o verde). La aberracion de verdad pinta
+        // rojo de un lado y azul del otro: se quita solo la parte en que rojo y azul se corren juntos (y la diferencia lineal / punto de la calima).
+        float dR = inImage.SampleLevel(g_samplerLinear_Clamp_s, uR, 0).x - r2.x;
+        float dB = inImage.SampleLevel(g_samplerLinear_Clamp_s, uB, 0).z - r2.z;
+        float mRB = dR * dB > 0.0 ? sign(dR) * min(abs(dR), abs(dB)) : 0.0;
+        r2.x += dR - mRB;
+        r2.z += dB - mRB;
       }
       float kS = clamp(LZ.x, 0.0, 3.0);
       if (kS > 0.001) {
