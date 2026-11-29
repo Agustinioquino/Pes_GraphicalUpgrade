@@ -99,13 +99,19 @@ static std::vector<float> s_mapCpu;
 // (31/10 b) camiseta por jugador: en cada dibujo de la camiseta se copian m_view (b2 filas 8..11) y m_viewWorld (b5 filas 0..2) a un
 // staging (anillo de 3, como el desgaste de la cancha); 2 cuadros despues la DLL saca el origen de cada personaje con camiseta y
 // lo deja detras del mapa (t124): pes_skintone.hlsli PesCharHasShirt
-static const UINT kShMax = 32, kShTail = 4 + 4 * kShMax, kShSlot = 128, kShDraws = 128, kShStages = 3;
+// (28/11) Agustin, video de la previa: el arquero de espaldas con la piel de la espalda saliendo por agujeros grandes de la camiseta
+// y otro jugador con una mancha de piel en el pecho. Con la banca de suplentes reales hay mas de 40 personajes con camiseta: el tope
+// de 128 dibujos por cuadro (~4 por camiseta: cuello, cuerpo, mangas, ruedo) y el de 32 personajes dejaban afuera a algunos segun
+// el orden de dibujo; ese personaje figuraba "sin camiseta" (sin x320, cuello hundido 5 mm en vez de z352, x349) y el torso
+// atravesaba la tela. Ahora entran 512 dibujos y, si hay mas de 32 personajes (lo que lee el shader), quedan los 32 mas cerca de
+// la camara (de lejos no se ve)
+static const UINT kShMax = 32, kShTail = 4 + 4 * kShMax, kShSlot = 128, kShDraws = 512, kShStages = 3, kShCand = 128;
 static ID3D11Buffer* s_shStage[kShStages] = {};
 static std::atomic<int> s_shW{0}, s_shCount{0};
 static int s_shN[kShStages] = { -1, -1, -1 };
 static uint8_t s_shKind[kShStages][kShDraws];
 static uint32_t s_shIdx[kShStages][kShDraws];   // (16/11) indices de cada dibujo de kit (para separar camiseta de short / medias en el registro)
-static float s_shList[kShTail]; static int s_shAge = 1000; static double s_shLog = 0;
+static float s_shList[kShTail]; static int s_shAge = 1000, s_shMiss = 0; static double s_shLog = 0;
 static bool s_mapDirty = false;
 static std::wstring MapPath() { return g_cfg.baseDir + L"torso_camiseta.bin"; }
 static bool Measuring() { return g_cfg.live[327][3] > 0.5f; }
@@ -792,16 +798,17 @@ static void TorsoShirtPresent() {
     KitClsPresent();
     if (!s_map || !s_shStage[0]) return;
     const int w = s_shW.load();
-    s_shN[w] = (std::min)(s_shCount.exchange(0), (int)kShDraws);
+    const int raw = s_shCount.exchange(0);   // (28/11) puede pasar el tope (se cuentan aunque no entren)
+    s_shN[w] = (std::min)(raw, (int)kShDraws);
     const int rd = (w + 1) % kShStages;
     const int pn = s_shN[rd];
-    bool changed = false;
+    bool changed = false; int got = -1;   // (28/11) personajes leidos en este cuadro (-1 = sin lectura)
     if (!ShirtListOn()) { if (s_shList[1] != 0.0f) { s_shList[0] = s_shList[1] = 0.0f; changed = true; } s_shAge = 1000; }
     else if (pn >= 0) {
         D3D11_MAPPED_SUBRESOURCE m;
         HRESULT hr = g_dev.imm->Map(s_shStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
         if (SUCCEEDED(hr)) {
-            float L[kShMax][4]; int n = 0;
+            static float L[kShCand][4], D[kShCand]; int n = 0;
             for (int i = 0; i < pn; i++) {
                 const float* q = (const float*)((const uint8_t*)m.pData + i * kShSlot);
                 const float d[3] = { q[19] - q[3], q[23] - q[7], q[27] - q[11] };   // traslacion de m_viewWorld - traslacion de m_view (vista)
@@ -812,11 +819,23 @@ static void TorsoShirtPresent() {
                 bool dup = false;
                 for (int k = 0; k < n; k++) if (fabsf(L[k][0] - o[0]) < 0.05f && fabsf(L[k][1] - o[1]) < 0.05f && fabsf(L[k][2] - o[2]) < 0.05f) {
                     dup = true; if ((s_shKind[rd][i] & 4) && L[k][3] < 3.5f) L[k][3] += 4.0f; break; }   // (01/11) alguna parte ajustada: el personaje lleva ajustada
-                if (dup || n >= (int)kShMax) continue;
-                L[n][0] = o[0]; L[n][1] = o[1]; L[n][2] = o[2]; L[n][3] = (float)s_shKind[rd][i]; n++;
+                if (dup || n >= (int)kShCand) continue;
+                L[n][0] = o[0]; L[n][1] = o[1]; L[n][2] = o[2]; L[n][3] = (float)s_shKind[rd][i];
+                D[n] = q[19] * q[19] + q[23] * q[23] + q[27] * q[27];   // (28/11) distancia a la camara al cuadrado (traslacion de m_viewWorld)
+                n++;
             }
             g_dev.imm->Unmap(s_shStage[rd], 0);
             s_shN[rd] = -1;
+            const int found = n;
+            if (n > (int)kShMax) {   // (28/11) quedan los 32 mas cerca de la camara (orden por seleccion: n <= 128)
+                for (int a = 0; a < (int)kShMax; a++) {
+                    int b = a; for (int k = a + 1; k < n; k++) if (D[k] < D[b]) b = k;
+                    if (b != a) { float t[4]; memcpy(t, L[a], 16); memcpy(L[a], L[b], 16); memcpy(L[b], t, 16); std::swap(D[a], D[b]); }
+                }
+                n = (int)kShMax;
+            }
+            got = n;
+            { static int nfull = 0; if ((found > (int)kShMax || pn >= (int)kShDraws) && nfull++ < 10) Log("torso bajo la camiseta: %d personajes con camiseta en %d dibujos (tope %u personajes / %u dibujos: quedan los mas cerca de la camara)", found, pn, kShMax, kShDraws); }
             if (n > 0) {
                 s_shList[0] = (float)n; s_shList[1] = 1.0f; memcpy(s_shList + 4, L, n * 16); s_shAge = 0; changed = true;
                 const double t = Now();
@@ -827,10 +846,23 @@ static void TorsoShirtPresent() {
                     // Se anotan los indices de los primeros dibujos para elegir como separarlos
                     char idx[400]; int li = 0; idx[0] = 0;
                     for (int i = 0; i < pn && i < 24 && li < 380; i++) li += snprintf(idx + li, sizeof idx - li, " %u", s_shIdx[rd][i]);
-                    Log("torso bajo la camiseta: %d personajes con camiseta (de %d dibujos):%s | indices:%s", n, pn, line, idx);
+                    Log("torso bajo la camiseta: %d personajes con camiseta (de %d encontrados en %d dibujos, %d lecturas perdidas):%s | indices:%s", n, found, pn, s_shMiss, line, idx); s_shMiss = 0;
                 }
             } else if (++s_shAge == 30) { s_shList[0] = 0.0f; s_shList[1] = 0.0f; changed = true; }   // 30 cuadros sin camisetas: vale la fila 320.z
-        } else s_shN[rd] = -1;   // la GPU todavia no termino (o fallo): se pierde ese cuadro, la lista anterior sigue
+        } else { s_shN[rd] = -1; s_shMiss++; }   // la GPU todavia no termino (o fallo): se pierde ese cuadro, la lista anterior sigue
+    }
+    // (28/11) diagnostico: en los 24 cuadros tras cada corte de camara (hasta 30 cortes) que lista quedo: personajes / dibujos
+    // leidos, '-' = cuadro sin lectura (la GPU no termino: queda la lista anterior). Para ver si la piel asoma por la camiseta al
+    // cambiar de plano porque el personaje falta en la lista
+    {
+        static int cutSeen = -1, cutLogs = 0, cutPos = 0; static char cutLine[600];
+        const int cf = CamLastCutFrame(), age = PresentNo() - cf;
+        if (cf != cutSeen && age >= 0 && age < 4 && cutLogs < 30) { cutSeen = cf; cutPos = snprintf(cutLine, sizeof cutLine, "torso bajo la camiseta tras el corte del cuadro %d (personajes/dibujos por cuadro):", cf); }
+        if (cf == cutSeen && cutPos > 0 && cutPos < (int)sizeof cutLine - 24) {
+            cutPos += got >= 0 ? snprintf(cutLine + cutPos, sizeof cutLine - cutPos, " %d/%d", got, pn)
+                                                                   : snprintf(cutLine + cutPos, sizeof cutLine - cutPos, " -");
+            if (age >= 24) { Log("%s", cutLine); cutPos = 0; cutLogs++; }
+        }
     }
     s_shW.store(rd);
     if (changed) { D3D11_BOX bx = { (kNeed + 1) * 4, 0, 0, (kNeed + 1 + kShTail) * 4, 1, 1 }; g_dev.imm->UpdateSubresource(s_map, 0, &bx, s_shList, 0, 0); }
