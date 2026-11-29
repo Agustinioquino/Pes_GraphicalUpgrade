@@ -214,7 +214,7 @@ float2 PESWaterAt(float2 xz)
     float zone = saturate(1.0 - length(xz / float2(52.0, 34.0)));                       // el medio de la cancha mas gastado
     float goal = saturate(1.0 - length(float2(abs(xz.x) - 46.0, xz.y) / float2(9.0, 12.0)));   // las areas
     float th = 1.0 - 0.30 * saturate(wet * clamp(C.x, 0.0, 2.0)) * (0.55 + 0.45 * max(zone, goal));
-    r.y = smoothstep(th, th + 0.05, n) * saturate(wet * 1.5);
+    r.y = smoothstep(th, th + 0.12, n) * saturate(wet * 1.5);   // (29/11) borde mas suave (antes 0.05: corte duro que "borraba" el pasto)
   }
   float4 R = IniParams.Load(int2(548, 0));
   if (R.w > 0.5 && R.x > 0.0 && wet < 0.05) {

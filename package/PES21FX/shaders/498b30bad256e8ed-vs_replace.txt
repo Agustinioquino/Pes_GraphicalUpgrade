@@ -1253,7 +1253,9 @@ void main(
   // (13/11 tanda 2) la huella, el nido (o la corona de y446) y la fila 442 estan en PESBallDeform (misma cuenta, ver arriba del main). w446: se
   // calcula otra vez con la pelota del cuadro anterior (B, 2B - A: la misma velocidad) y la diferencia va al vector de velocidad del TAA (r6p,
   // abajo), como el viento (2/11): el TAA ve moverse las hojas que empuja la pelota y no las promedia (mancha borrosa). Solo cerca de la pelota
-  pesSinkF = max(pesSinkF, 0.8 * pesWA.y);
+  // (29/11, Agustin: "esta mal los efectos de charco, borra") el charco hundia las hojas al 80 %: dentro del charco no quedaba pasto, solo la
+  // mancha oscura. Agua de lluvia en la cancha = 1-2 cm: las hojas siguen asomando. Ahora se hunden apenas (25 %) y el agua queda abajo
+  pesSinkF = max(pesSinkF, 0.25 * pesWA.y);
   float pesCrK = 0.0; float2 pesR1n = r1.xz, pesBallD = float2(0.0, 0.0);
   if (pesBLive) {
     float2 pesRootB = pesIsExt ? pesCardRoot : pesRoot;   // raiz de la tarjeta / hoja 3D (igual en todos sus vertices)
