@@ -61,7 +61,7 @@ float PESHeadShadowAt2(float3 Pv, float nDotL, SamplerState smp, out float inBox
       // labio, ceja sobre el parpado) da penumbra mas ancha (desde 1.2 cm) y no deja la piel en sombra plena: la luz que entra por el
       // borde se difunde bajo la piel y el cielo rellena. Las sombras grandes (menton sobre el cuello, la cabeza entera) no cambian.
       float nearF = 1.0 - smoothstep(0.02, 0.06, dBlk);
-      float rM = clamp(soft * (0.006 + 0.06 * dBlk), 0.004 + 0.008 * nearF, 0.03);
+      float rM = clamp(soft * (0.006 + 0.06 * dBlk), 0.004 + max(0.008 * nearF, 0.004 * (1.0 - smoothstep(0.06, 0.20, dBlk))), 0.03);
       lit = 0.0;
       [unroll] for (int k = 0; k < 16; k++) {
         float2 o = kPD[k]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x);
@@ -70,7 +70,11 @@ float PESHeadShadowAt2(float3 Pv, float nDotL, SamplerState smp, out float inBox
         lit += (s + bias > z) ? 1.0 : 0.0;
       }
       lit /= 16.0;
-      lit = lerp(lit, 1.0, 0.45 * nearF);   // rasgo pegado: como mucho 55 % de oscuridad
+      // (29/11 ru34vc u) Agustin 29/11 01:01 (capturas original / mod): la sombra del pelo sobre la frente y la del menton sobre el cuello
+      // salian mucho mas oscuras y duras que en el original. Toda sombra de la propia cabeza (oclusor a menos de 6-20 cm) deja pasar
+      // un 25 % (la luz que entra por el borde viaja bajo la piel y el pelo es ralo) y su penumbra arranca en 8 mm en vez de 4.
+      float farF = 1.0 - smoothstep(0.06, 0.20, dBlk);
+      lit = lerp(lit, 1.0, max(0.45 * nearF, 0.25 * farF));   // rasgo pegado: como mucho 55 % de oscuridad; resto de la cabeza 75 %
     }
     // (02/11) fundido largo (60 % a 100 % del medio lado): entre el atlas y el mapa del estadio no queda corte en el cuello
     float edge = 1.0 - saturate((max(abs(x), abs(y)) - 0.6) / 0.4);

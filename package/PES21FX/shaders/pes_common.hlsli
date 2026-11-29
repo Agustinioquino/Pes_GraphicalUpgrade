@@ -349,6 +349,8 @@ float3 PESShadowAlign(float3 p, float4x4 mv, float on) {
 // el grosor medido ahi es el aire entre el pelo y la piel. Con v3/v4 la contraluz solo pasa por las zonas finas del mapa de SSS
 // (orejas, aletas de la nariz, labios, parpados): en las gruesas (frente, sien, mejilla) el peso es 0 en vez de 0.35 (5 pasadas del
 // sol, pes_skinlight, pes_ssss_inc).
+// (29/11 ru34vc u) Agustin: 'la contraluz no es notoria'. Con v3/v4 la transmision por las zonas finas empieza con el sol de costado
+// (dot(L,-n) desde -0.3 en vez de 0): el borde de la oreja y la aleta de la nariz se encienden rojizos con el sol lateral, no solo de atras.
 // (28/11 ru34vc s) 544 piel v3/v4 prendida (fila sin cargar = si)
 bool PesSkinV3On() { float4 p = IniParams.Load(int2(544,0)); return all(p == 0.0) || p.x > 0.5; }
 float PesV3Trans(float z64) { float4 p = IniParams.Load(int2(544,0)); return (all(p == 0.0) || p.x > 0.5) ? max(z64, 0.6) : z64; }   // (28/11 r) 1 -> 0.6: con 1 las manchas naranjas de grosor mal medido (sien bajo el pelo) se triplicaban
