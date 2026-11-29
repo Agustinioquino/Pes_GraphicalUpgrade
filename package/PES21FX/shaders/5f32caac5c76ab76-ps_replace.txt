@@ -119,6 +119,32 @@ void main(
   r1.x = inBloom.Sample(g_samplerLinear_Clamp_s, r0.xy).x;
   r0.xy = g_psSystem.m_renderBuffer.zw * v1.xy;
   r0.zw = max(float2(0,0), r0.xy);
+  float2 pesHazeD = 0;   // (28/11 oct0yg) corrimiento de la calima (lo usa tambien la aberracion de la lente, fila 550)
+  {
+    // PES21 (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") CALIMA: con calor de verano, despejado y sol alto el aire
+    // tiembla sobre lo lejano (la cancha del fondo, las tribunas bajas). Solo desplaza de donde se lee la imagen, nada de color.
+    // 551 (ini): x on, y fuerza (px a 1080), z desde que distancia (m). 552 (la escribe la DLL): x calor 0..1 (verano, despejado, sol
+    // alto, hora con calor, menos con viento fuerte que mezcla el aire). Sin cielo; no arrastra a lo que esta mas cerca (jugadores)
+    float4 HZ = IniParams.Load(int2(551,0)), HK = IniParams.Load(int2(552,0));
+    float hk = HZ.x > 0.5 ? saturate(HK.x) * (HZ.y > 0.0 ? HZ.y : 1.0) : 0.0;
+    if (hk > 0.01 && abs(pS_projParam.z) > 1e-6) {
+      float dH0 = PESDepth.SampleLevel(g_samplerPoint_Wrap_s, r0.xy, 0).x;
+      if (dH0 > 1e-6) {
+        float zH = abs(pS_projParam.z / (dH0 - pS_projParam.w)), z0 = HZ.z > 1.0 ? HZ.z : 35.0;
+        float wH = smoothstep(z0, z0 * 2.5, zH) * (1.0 - smoothstep(z0 * 12.0, z0 * 20.0, zH));
+        if (wH > 0.01) {
+          float tH = frac(g_psSystem.m_timeParam.z / 512.0) * 512.0;
+          float2 q = r0.xy * float2(1.0, g_psSystem.m_renderBuffer.y / max(g_psSystem.m_renderBuffer.x, 1.0));
+          // dos ondas que suben y se cruzan: el aire caliente asciende
+          float nx = sin(q.y * 310.0 + tH * 5.3 + sin(q.x * 95.0 - tH * 1.7) * 2.1) * 0.6 + sin(q.y * 730.0 + q.x * 180.0 + tH * 9.1) * 0.4;
+          float ny = sin(q.y * 260.0 + tH * 6.1 + sin(q.x * 120.0 + tH * 1.3) * 1.8) * 0.6 + sin(q.y * 610.0 - q.x * 150.0 + tH * 8.3) * 0.4;
+          float2 uvH = r0.xy + float2(nx, ny * 0.6) * (hk * wH * g_psSystem.m_renderBuffer.y / 1080.0) * g_psSystem.m_renderBuffer.zw;
+          float dH1 = PESDepth.SampleLevel(g_samplerPoint_Wrap_s, uvH, 0).x;
+          if (dH1 > 1e-6 && abs(pS_projParam.z / (dH1 - pS_projParam.w)) > zH * 0.8) { pesHazeD = uvH - r0.xy; r0.xy = uvH; }
+        }
+      }
+    }
+  }
   r2.xyzw = inImage.Sample(g_samplerPoint_Wrap_s, r0.xy).xyzw;
   r0.xy = min(g_psObject.m_localParam[2].zw, r0.zw);
   r1.y = inBloom.Sample(g_samplerLinear_Clamp_s, r0.xy).y;
@@ -141,8 +167,8 @@ void main(
       float ca = clamp(LZ.z, 0.0, 3.0);
       if (ca > 0.001) {
         float2 dC = (uvL - 0.5) * (0.0035 * ca) * dot(uvL - 0.5, uvL - 0.5) * 4.0;
-        float2 uR = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + dC));
-        float2 uB = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL - dC));
+        float2 uR = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + pesHazeD + dC));
+        float2 uB = min(g_psObject.m_localParam[2].zw, max(float2(0,0), uvL + pesHazeD - dC));
         r2.x = inImage.SampleLevel(g_samplerLinear_Clamp_s, uR, 0).x;
         r2.z = inImage.SampleLevel(g_samplerLinear_Clamp_s, uB, 0).z;
       }

@@ -618,7 +618,7 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
     unsigned long long h = seed ^ (0x9E3779B97F4A7C15ull * (unsigned long long)(m.stadium + 7)) ^ ((unsigned long long)(m.timeofday + 3) << 40) ^ ((unsigned long long)(m.weather + 5) << 48);
     auto rnd = [&]() { h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33; return (double)(h >> 11) * (1.0 / 9007199254740992.0); };
     const float var = std::clamp(c.live[353][1], 0.0f, 1.0f), sc = std::clamp(c.live[353][0], 0.0f, 3.0f);
-    float k = (m.timeofday == 1 ? 0.7f : 1.0f) * (m.weather == 1 ? 1.6f : 1.0f) * (m.season == 1 ? 1.25f : m.season == 0 ? 0.9f : 1.0f);
+    float k = (m.timeofday == 1 ? 0.7f : 1.0f) * (m.weather == 1 ? 1.6f : m.weather == 2 ? 1.3f : 1.0f) * (m.season == 1 ? 1.25f : m.season == 0 ? 0.9f : 1.0f);
     const double r1 = rnd(), r2 = rnd(), r3 = rnd();
     k *= (float)(1.0 + var * (r1 * 1.3 - 0.55));   // 0.45 .. 1.75 con var = 1
     k *= sc;
@@ -636,17 +636,17 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
     if (unico) {
         if (repaired) SaveCloth();
         Log("viento del partido: estadio %d, %s, %s, %s -> fuerza x%.2f, rumbo %.0f grados, %.2f m/s (viento unico: cloth.ini no se toca)",
-            m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 0 ? "despejado" : "clima ?",
+            m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?",
             m.season == 1 ? "invierno" : m.season == 0 ? "verano" : "estacion ?", k, ang * 57.2958f, sp);
         return;
     }
-    const float gust = kBaseGust * (m.weather == 1 ? 1.4f : 1.0f) * (float)(1.0 + var * (r3 * 0.6 - 0.3));
+    const float gust = kBaseGust * ((m.weather == 1 || m.weather == 2) ? 1.4f : 1.0f) * (float)(1.0 + var * (r3 * 0.6 - 0.3));
     c.clothVals["sim.wind_x"] = roundf(sp * cosf(ang) * 100.0f) / 100.0f;
     c.clothVals["sim.wind_z"] = roundf(sp * sinf(ang) * 100.0f) / 100.0f;
     c.clothVals["sim.wind_gust"] = roundf(gust * 100.0f) / 100.0f;
     SaveCloth();
     Log("viento del partido: estadio %d, %s, %s, %s -> fuerza x%.2f, rumbo %.0f grados (wind_x %.2f, wind_z %.2f, rafagas %.2f; wind_y no se toca)",
-        m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 0 ? "despejado" : "clima ?",
+        m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?",
         m.season == 1 ? "invierno" : m.season == 0 ? "verano" : "estacion ?", k, ang * 57.2958f, c.clothVals["sim.wind_x"], c.clothVals["sim.wind_z"], c.clothVals["sim.wind_gust"]);
 }
 
@@ -1272,22 +1272,29 @@ void UpdateTimeParams() {
             // de altura del sol (atardecer / manana temprano), rampa hasta 1 a los 45 grados (mediodia de verano ~70)
             float hK = std::clamp((elev - 22.f) / 23.f, 0.f, 1.f);
             bool known = g_cfg.match.known;
-            float clear = (known && g_cfg.match.weather == 1) ? 0.08f : 1.f;
+            float clear = g_cfg.match.Precip() ? 0.08f : 1.f;   // (28/11) nieve igual que lluvia: sin sol que pinte el pasto
             float dayK = (known && g_cfg.match.timeofday == 1) ? 0.f : 1.f;
             float seas = !known ? 0.9f : (g_cfg.match.season == 0 ? 1.f : g_cfg.match.season == 1 ? 0.7f : 0.85f);
             float pw = (sunny ? 1.f : 0.f) * clear * dayK * seas * std::clamp(hK, 0.f, 1.f) * luxK;
             static float sm = 0.f; sm += (pw - sm) * 0.02f;   // ~1 s de suavizado: sin saltos al cambiar de toma
             p[414][3] = sm;
+            // (28/11 oct0yg) CALIMA (5f32caac, fila 551): calor del aire sobre la cancha 0..1 en la fila 552 (la escribe la DLL, no va al ini).
+            // Sale de la fuerza del sol de arriba (despejado, de dia, sol alto) pero SOLO en verano (primavera / otono 0.35, invierno 0), con la
+            // hora (pico 13-16 h) y menos con viento fuerte (mezcla el aire: desde 3 m/s baja, a 9 m/s queda en 0.3)
+            { const int se = known ? g_cfg.match.season : -1; float hz = sm * (se == 0 ? 1.f : se == 1 ? 0.f : 0.35f);
+              if (clk) { const float dh = (g_solClock.hour - 14.5f) / 3.5f; hz *= std::clamp(expf(-dh * dh) * 1.3f, 0.f, 1.f); }
+              if (g_windNow.on) hz *= std::clamp(1.f - (g_windNow.speed - 3.f) / 8.57f, 0.3f, 1.f);
+              static float hzS = 0.f; hzS += (hz - hzS) * 0.01f; p[552][0] = hzS; p[552][1] = p[552][2] = p[552][3] = 0.f; }
             // (08/11 ac, Agustin: "al atardecer el cielo se pinta de otro color ... al igual si es amanecer no es lo mismo") sol bajo: entre 2 y
             // 20 grados (maximo a 8), despejado y de dia: el pasto toma el tono de esa luz (naranja al atardecer, rosado / frio al amanecer) y
             // la transmision es menor. w415 (0..1); z415 dice si sube o baja
             lowSun = (sunny ? 1.f : 0.f) * clear * dayK * luxK * std::clamp((elev - 2.f) / 6.f, 0.f, 1.f) * std::clamp((20.f - elev) / 8.f, 0.f, 1.f);
             static float smL = 0.f; smL += (lowSun - smL) * 0.02f; p[415][3] = smL;
             static double nl = 0.0; if (t >= nl) { nl = t + 60.0; Log("pasto: fuerza del sol %.2f, sol bajo %.2f (sol a %.1f grados%s, luz %.0f, hora %.2f, %s, %s, %s, %s, %s)", sm, smL, elev, clk ? " (reloj del motor)" : "", lum112, p[415][0], clk ? (g_solClock.rising > 0 ? "sube" : "baja") : "sube/baja ?", sunny ? "sol real" : "sin sol",
-                known ? (g_cfg.match.weather == 1 ? "lluvia" : "despejado") : "clima ?", known ? (g_cfg.match.timeofday == 1 ? "noche" : "dia") : "hora ?",
+                known ? (g_cfg.match.weather == 1 ? "lluvia" : g_cfg.match.weather == 2 ? "nieve" : "despejado") : "clima ?", known ? (g_cfg.match.timeofday == 1 ? "noche" : "dia") : "hora ?",
                 known ? (g_cfg.match.season == 0 ? "verano" : g_cfg.match.season == 1 ? "invierno" : "otra estacion") : "estacion ?"); } }
       }
-      int ground = 0; if (g_cfg.match.known && g_cfg.match.weather == 1) ground = 1;
+      int ground = 0; if (g_cfg.match.Precip()) ground = 1;   // (28/11) con nieve la cancha tambien esta humeda
       p[114][0] = (float)ground; p[114][2] = g_cfg.match.known ? (float)g_cfg.match.season : -1.0f; }
     WindFrame(p, t);       // (13/11 sk9ema) viento unico: filas 494 / 495 (usa el reloj del juego de la fila 157)
     SolLibreFrame(p, t);   // (12/11 hefeaf) sol libre: filas 452 / 453 y la direccion para el motor
@@ -1310,7 +1317,7 @@ void UpdateClothWet(double t) {
     float sweat = (p[8][3] > 0.5 && t1 > t0 && p[24][1] > 0.5) ? std::clamp((tmin - t0) / (t1 - t0), 0.0f, 1.0f) : 0.0f;
     if (p[457][0] > 0.5f) sweat = p[24][1] > 0.5 ? std::clamp(SudorMedio() * (p[458][3] > 0.0f ? 1.0f : 0.0f), 0.0f, 1.0f) : 0.0f;   // (13/11) sudor 2: el sudor medio de los jugadores, no el reloj
     float wet = sweat * std::clamp(p[70][0], 0.0f, 1.0f);
-    if (g_cfg.match.known && g_cfg.match.weather == 1) wet = std::max(wet, std::clamp(p[70][1], 0.0f, 1.0f));
+    if (g_cfg.match.Precip()) wet = std::max(wet, std::clamp(p[70][1], 0.0f, 1.0f) * (g_cfg.match.Snow() ? 0.6f : 1.0f));   // (28/11) la nieve moja menos que la lluvia
     if (last >= 0 && fabsf(wet - last) < 0.08) return;
     std::wstring path = g_cfg.baseDir + L"..\\cloth-mod\\shaders\\cloth_sim.hlsl";
     std::ifstream f(path, std::ios::binary); if (!f) return;
@@ -1325,7 +1332,7 @@ void UpdateClothWet(double t) {
     if (t < 45.0) { next = 45.0; last = -1.0f; return; }   // nunca en el arranque del juego (el mod esta creando sus recursos)
     std::ofstream o(path, std::ios::binary | std::ios::trunc); if (!o) return;
     o << src; o.close();
-    Log("ropa: tela mojada = %.2f (sudor %.2f, lluvia %s)", wet, sweat, (g_cfg.match.known && g_cfg.match.weather == 1) ? "si" : "no");
+    Log("ropa: tela mojada = %.2f (sudor %.2f, lluvia %s)", wet, sweat, g_cfg.match.Precip() ? (g_cfg.match.Snow() ? "nieve" : "si") : "no");
 }
 
 // ---------------------------------------------------------------- ajuste al fisico -> shader del mod de ropa

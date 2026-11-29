@@ -1672,6 +1672,17 @@ static void HairPhysUpload(ID3D11DeviceContext* imm, const ExprCharPose* ps, int
     const float inert = (std::max)(H[0], 0.05f), lim = (std::max)(H[1], 0.1f) * 0.01f;
     const float om = 6.2831853f * 2.6f / sqrtf(inert), kS = om * om, cS = 2.0f * 0.5f * om, air = 0.35f;   // 2.6 Hz, amortiguado 0.5 (un rebote chico y se asienta)
     const float tMax = lim * 1.6f, aMax = 0.55f;   // tope del resorte: 1.6 x el de las puntas, 31 grados
+    // (28/11 oct0yg, Agustin: "haz que el pelo y la ropa se vean afectadas por el viento de verdad") VIENTO EN EL RESORTE: el aire que le pega
+    // al pelo es el viento unico a la altura de la cabeza (1.75 m, rumbo, rachas, vertical de la fila 511) MENOS la velocidad de la cabeza
+    // (viento aparente: al correr el pelo se va para atras aunque no sople nada; corriendo contra el viento, mas). Empuje cuadratico como el
+    // arrastre real (cW U|U|): 3 m/s lo corre ~0.5 cm, 6 m/s ~2 cm, un pique contra 5 m/s llega al tope. La turbulencia (y495) le suma
+    // un temblor chico y distinto por jugador. x24 = fuerza del viento del pelo (la misma del menu Pelo > Viento en el pelo)
+    float wv[3] = { 0, 0, 0 }, cW = 0.0f, turbW = 0.0f; const double tW = g_cfg.live[495][2];
+    if (g_windNow.on) {
+        const float U = g_windNow.speed * WindHeightK(g_windHeight, 1.75f), a = g_windNow.dirDeg * 0.0174533f;
+        wv[0] = cosf(a) * U; wv[2] = sinf(a) * U; wv[1] = g_cfg.live[511][0];
+        cW = 0.16f * std::clamp(g_cfg.live[24][0] > 0.0f ? g_cfg.live[24][0] / 0.6f : 1.0f, 0.0f, 3.0f); turbW = std::clamp(g_windNow.turb, 0.0f, 1.0f);
+    }
     static std::vector<float> f; f.assign((size_t)kHpF4 * 4, 0.0f);
     int n = 0; static unsigned stamp = 0; stamp++;
     for (int i = 0; on && i < np && n < kHpChars; i++) {
@@ -1683,6 +1694,11 @@ static void HairPhysUpload(ID3D11DeviceContext* imm, const ExprCharPose* ps, int
         float qt[4]; HpQFromM(R, qt);
         float h[3]; AffPoint(W, P.headT, h);
         HairSpring& S = s_hp[P.skel]; S.seen = stamp;
+        // temblor de la turbulencia, propio de cada jugador (fase por esqueleto): +-35 % del viento, rapido (1.5 a 4 Hz)
+        float wvi[3] = { wv[0], wv[1], wv[2] };
+        if (turbW > 0.0f) { const float ph = (float)(((uintptr_t)P.skel >> 4) & 1023) * 0.0061f;
+            const float j = 1.0f + 0.35f * turbW * (0.6f * sinf((float)tW * 9.4f + ph * 7.0f) + 0.4f * sinf((float)tW * 23.0f + ph * 13.0f));
+            wvi[0] *= j; wvi[2] *= j; wvi[1] += 0.25f * turbW * sinf((float)tW * 15.0f + ph * 5.0f) * sqrtf(wv[0] * wv[0] + wv[2] * wv[2]); }
         double dt = clk - S.clock;
         bool reset = !S.init || dt < 0.0 || dt > 0.5;
         if (!reset && S.hasPrev) {
@@ -1705,7 +1721,17 @@ static void HairPhysUpload(ID3D11DeviceContext* imm, const ExprCharPose* ps, int
                 float hs[3]; for (int k = 0; k < 3; k++) hs[k] = S.hPrev[k] + (h[k] - S.hPrev[k]) * u;
                 float rs[3] = { rv[0] * u, rv[1] * u, rv[2] * u }, ds[4], qs[4]; HpQExp(rs, ds); HpQMul(ds, S.qPrev, qs); HpQNorm(qs);
                 // punto: resorte hacia la cabeza, amortiguado relativo a la cabeza + aire
-                for (int k = 0; k < 3; k++) { const float a = kS * (hs[k] - S.p[k]) - cS * (S.v[k] - vh[k]) - air * S.v[k]; S.v[k] += a * sdt; S.p[k] += S.v[k] * sdt; }
+                // (28/11 oct0yg) + empuje del viento aparente (viento - velocidad del pelo), cuadratico
+                float ur[3] = { wvi[0] - S.v[0], wvi[1] - S.v[1], wvi[2] - S.v[2] }; const float um = cW > 0.0f ? sqrtf(ur[0] * ur[0] + ur[1] * ur[1] + ur[2] * ur[2]) : 0.0f;
+                // (28/11, Agustin: "mejora como se aplica el viento cuando el jugador esta quieto") ALETEO POR LA ESTELA de la cabeza: el aire
+                // suelta remolinos alternados detras (Strouhal 0.2, cabeza 0.2 m): empuje de costado a f = U Hz (5 m/s -> 5 Hz), 35 % del
+                // arrastre; quieto el pelo ya no queda solo corrido, tiembla y se mece como con viento de verdad
+                float lat[3] = { 0, 0, 0 };
+                { const float uh = sqrtf(ur[0] * ur[0] + ur[2] * ur[2]);
+                  if (cW > 0.0f && uh > 0.3f) { const float fq = std::clamp(uh, 0.5f, 8.0f), phs = (float)(((uintptr_t)P.skel >> 4) & 1023) * 0.0061f;
+                    const float sh = sinf(6.2831853f * fq * ((float)tW + u * fdt) + phs * 11.0f) * (0.7f + 0.3f * sinf((float)tW * 1.3f + phs * 3.0f));
+                    lat[0] = -ur[2] / uh * sh * 0.35f * cW * um * um; lat[2] = ur[0] / uh * sh * 0.35f * cW * um * um; } }
+                for (int k = 0; k < 3; k++) { const float a = kS * (hs[k] - S.p[k]) - cS * (S.v[k] - vh[k]) - air * S.v[k] + cW * um * ur[k] + lat[k]; S.v[k] += a * sdt; S.p[k] += S.v[k] * sdt; }
                 // giro: error = qs * q^-1 (vector de giro), amortiguado relativo al giro de la cabeza
                 float qc[4] = { -S.q[0], -S.q[1], -S.q[2], S.q[3] }, eq[4], e[3]; HpQMul(qs, qc, eq); HpQLog(eq, e);
                 for (int k = 0; k < 3; k++) { const float a = kS * e[k] - cS * (S.w[k] - wh[k]); S.w[k] += a * sdt; }

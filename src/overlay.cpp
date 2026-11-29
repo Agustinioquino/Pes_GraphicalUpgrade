@@ -1506,7 +1506,7 @@ static void DrawPresetsTab() {
         ImGui::TextDisabled("%s", TRS("Todavia no empezo un partido (sin estadio)."));
     } else {
         ImGui::Text(TRS("Estadio actual: id %d"), m.stadium);
-        ImGui::SameLine(); ImGui::TextDisabled("  %s  |  %s", TRS(m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?"), TRS(m.weather == 1 ? "lluvia" : m.weather == 0 ? "despejado" : "clima ?"));
+        ImGui::SameLine(); ImGui::TextDisabled("  %s  |  %s", TRS(m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?"), TRS(m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?"));
     }
     if (!g_cfg.presetActive.file.empty()) {
         ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.55f, 1), TRS("Preset activo: %s"), g_cfg.presetActive.name.empty() ? g_cfg.presetActive.file.c_str() : g_cfg.presetActive.name.c_str());
