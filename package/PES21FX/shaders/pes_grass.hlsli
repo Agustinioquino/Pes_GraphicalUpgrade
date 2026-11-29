@@ -246,7 +246,10 @@ void PESWaterLook(inout float3 c, inout float spec, inout float rough, float2 w)
 {
   if (w.x > 0.001) PESGroundLook(c, spec, rough, float2(w.x, 0.0));
   if (w.y > 0.001) { float kb = clamp(IniParams.Load(int2(547, 0)).y, 0.0, 2.0);
-    c = lerp(c, c * 0.38, w.y); spec = lerp(spec, saturate(0.55 + 0.45 * kb), w.y); rough = lerp(rough, 0.03, w.y); }
+    // (29/11, Agustin: "el efecto de reflejo esta mal") el charco era un espejo (rugosidad 0.03): el motor solo tiene el cielo para reflejar
+    // (no hay reflejo en pantalla), asi que se veia una mancha celeste sin el estadio. Ahora es pasto empapado: mas oscuro, brillo mojado
+    // suave y ancho, sin espejo
+    c = lerp(c, c * 0.55, w.y); spec = lerp(spec, saturate(0.30 + 0.20 * kb), w.y); rough = lerp(rough, 0.22, w.y); }
 }
 // (13/11 tanda 2) x448 PISADAS VISIBLES DE LEJOS: el pasto pisado (crush = mapa pes_flat, 0..1) se ve desde la camara de juego: seco = hojas
 // acostadas que muestran el enves (mas claro y con mas brillo, mas en rasante), mojado = mas oscuro y mate. Mas fuerte de lejos (donde no hay
