@@ -61,6 +61,7 @@ Texture2D<float4> inDepth : register(t11);
 Texture2D<float4> inFogVolume : register(t12);
 Texture2D<float4> inOcclusion : register(t13);
 Texture2D<float4> inShadow : register(t14);
+Texture2D<float4> PESSkyVis : register(t50);   // PES21 (23/11 ru34vc) 534: visibilidad del cielo de lejos de la DLL (media res.: rgb normal doblada, a visibilidad)
 Texture2D<float4> PESGtao : register(t27);   // PES21 (20/10): GTAO de la DLL (1 = sin oclusion); se mezcla con el SSAO del juego (y132)
 Texture2DArray<float4> PESSkyEnv : register(t28);   // PES21 (21/10): panorama del cielo fisico para los reflejos (DLL, pes_skyenv): capa 0 nitida, 1 desenfocada
 Texture2D<float4> PESSsgi : register(t26);
@@ -97,6 +98,50 @@ cbuffer PESLightCopyC : register(b13)
 #include "pes_vista_motor.hlsli"   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429)
 // PES21 (12/11 20:50, fila 445): azar y ruido fijos al mundo (sin seno: estables lejos del centro de la cancha) y luz del sol en un
 // punto del aire (espacio de vista; shadow map del sol con la misma cuenta que la luz volumetrica 335)
+// === PES21 (23/11 ru34vc) CIELO COMO LUZ (fila 525; 527..533 los escribe la DLL): la luz que da el cielo segun hacia donde mira la
+// superficie, como 9 armonicos esfericos convolucionados con el coseno (Ramamoorthi y Hanrahan 2001), sacados del mismo modelo de
+// atmosfera que el cielo fisico (150) + la cancha que rebota abajo + las tribunas que tapan el horizonte. Marco atado al sol: y arriba,
+// x hacia el sol por el piso, z al costado. Devuelve el color RELATIVO al sol (multiplicar por el color del sol del juego).
+// Lo que mira al sol recibe mas cielo (el cielo alrededor del sol brilla mas), de espaldas menos, abajo el verde de la cancha.
+bool PESSkySHOn() { return IniParams.Load(int2(525,0)).x > 0.5 && IniParams.Load(int2(533,0)).w > 0.5; }
+float3 PESSkySH(float3 n, float3 up, float3 Ld) {
+  float3 h = Ld - up * dot(Ld, up);
+  h = dot(h, h) > 1e-8 ? normalize(h) : normalize(cross(up, abs(up.x) < 0.9 ? float3(1, 0, 0) : float3(0, 0, 1)));
+  float3 sd = cross(up, h);
+  float x = dot(n, h), y = dot(n, up), z = dot(n, sd);
+  float4 a = IniParams.Load(int2(527,0)), b = IniParams.Load(int2(528,0)), c = IniParams.Load(int2(529,0)), d = IniParams.Load(int2(530,0));
+  float4 e = IniParams.Load(int2(531,0)), f = IniParams.Load(int2(532,0)), g = IniParams.Load(int2(533,0));
+  float3 E = a.xyz * 0.282095
+           + float3(a.w, b.x, b.y) * (0.488603 * y) + float3(b.z, b.w, c.x) * (0.488603 * z) + float3(c.y, c.z, c.w) * (0.488603 * x)
+           + d.xyz * (1.092548 * x * y) + float3(d.w, e.x, e.y) * (1.092548 * y * z) + float3(e.z, e.w, f.x) * (0.315392 * (3.0 * y * y - 1.0))
+           + float3(f.y, f.z, f.w) * (1.092548 * x * z) + g.xyz * (0.546274 * (x * x - z * z));
+  return max(E, 0.0);
+}
+// el color de la luz de cielo para la normal n, con brillo 1 en lo que mira para arriba (asi cada efecto conserva su fuerza de siempre)
+// (23/11 ru34vc) 534 visibilidad del cielo de lejos: techos, gradas, el fondo del banco de suplentes (gtao.cpp, pes_skyvis_ps).
+// Subida de media resolucion con 4 vecinos pesados por profundidad (sin halos en los bordes). xyz = normal doblada (0 si no hay), w = visibilidad.
+float4 PESSkyVisAt(float2 uv, float zc) {
+  if (IniParams.Load(int2(534,0)).x < 0.5 && IniParams.Load(int2(536,0)).x < 0.5) return float4(0, 0, 0, 1);
+  float W, H; PESSkyVis.GetDimensions(W, H);
+  if (W < 2.0) return float4(0, 0, 0, 1);
+  float2 tc = uv * float2(W, H) - 0.5; float2 f = frac(tc); float2 b0 = (floor(tc) + 0.5) / float2(W, H); float2 tx = 1.0 / float2(W, H);
+  float4 acc = 0; float ws = 0;
+  [unroll] for (int k = 0; k < 4; k++) {
+    float2 o = float2(k & 1, k >> 1);
+    float2 uvT = b0 + o * tx;
+    float wB = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+    float zT = PESLinZ(uvT);
+    float w = (wB + 1e-3) * exp(-abs(zT - zc) / (0.03 * zc + 0.05));
+    acc += PESSkyVis.SampleLevel(g_samplerPoint_Clamp_s, uvT, 0) * w; ws += w;
+  }
+  acc /= max(ws, 1e-5);
+  float3 bn = acc.xyz * 2.0 - 1.0;
+  return float4(dot(bn, bn) > 0.04 ? normalize(bn) : float3(0, 0, 0), saturate(acc.w));
+}
+float3 PESSkySHRel(float3 n, float3 up, float3 Ld, float3 sunN) {
+  float lu = max(dot(PESSkySH(up, up, Ld), float3(0.3, 0.5, 0.2)), 1e-4);
+  return sunN * PESSkySH(n, up, Ld) / lu;
+}
 float PES445H(float2 c) { float2 q = frac(c * float2(0.1031, 0.1030)); q += dot(q, q.yx + 33.33); return frac((q.x + q.y) * q.x); }
 float PES445N(float2 p) {
   float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
@@ -188,7 +233,10 @@ void main(
       float4 gmB = inGBufferMaterial.SampleLevel(g_samplerPoint_Clamp_s, uvB, 0);
       int tyB = (int)((uint)(inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uvB, 0).z * 1023 + 0.5) & 15);
       if (tyB == 1 && gmB.w > 0.5) {
-        float kCv = gmB.w > 0.85 ? clamp(P443.x, 0.0, 2.0) : 0.6 * clamp(P443.y, 0.0, 2.0);
+        // (28/11 yo8viw, Agustin 22:52: "evita problemas con partes de jugadores viendose transparentadas por el pasto"; video 15.37.51 s22:
+        // la suela del botin mostraba la franja de pasto copiada de abajo, como si el botin fuera transparente) los BOTINES ya no copian el
+        // pasto de abajo (y443 sin efecto): los tapan solo las hojas 3D de verdad. La pelota (x443) sigue igual
+        float kCv = gmB.w > 0.85 ? clamp(P443.x, 0.0, 2.0) : 0.0;
         float zB = PESLinZ(uvB);
         if (kCv > 0.001 && zB > 0.1 && zB < 90.0) {
           float3 upB = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
@@ -560,7 +608,7 @@ void main(
       float3 ind = (wU > 1e-4 ? accU / wU : nearU) * giK * saturate((zMaxG - zg) / (zMaxG / 3.0));
       if (pesNskOk && wR > 1e-4) ind = lerp(ind, accR / wR * giK * saturate((zMaxG - zg) / (zMaxG / 3.0)), float3(0.85, 0.5, 0.2));   // (04/11 piel)
       { float sat = Q336.w > 0.0 ? Q336.w : 1.0; float lg = dot(ind, float3(0.2126, 0.7152, 0.0722)); ind = max(lerp(lg.xxx, ind, sat), 0.0); }
-      if (skinC) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);
+      if (skinC && !PesSkinV3On()) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // (28/11 s) v4: sin recorte extra
       if (skinC) ind *= Q337.x > 0.0 ? Q337.x : 1.0;
       r2.xyz += ind * PESAmbGain();
       giDbg = ind;
@@ -594,7 +642,7 @@ void main(
           acc += Ls * (cosC * cosS * fall);
         }
         float3 ind = acc * (2.2 / 16.0) * giK * saturate((90.0 - zg) / 30.0);
-        if (skinC) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // PES21 rasgos (20/10): menos relleno en las cuencas de la cara
+        if (skinC && !PesSkinV3On()) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // (28/11 s) v4: sin recorte extra. PES21 rasgos (20/10): menos relleno en las cuencas de la cara
         r2.xyz += ind * PESAmbGain();   // (20/10) luz calibrada
         giDbg = ind;
       }
@@ -749,6 +797,10 @@ void main(
   // lo que mira al costado la mitad; cambia con la altura del sol (mas azul de dia, violaceo al atardecer, nada de noche).
   // x47 fuerza, y47 cuanto azul (0 = gris), w47 on/off [Alt+Shift+C]
   float3 Nsk = 0; float3 Vsk = 0; float zsk = PESLinZ(uvC); bool geoOk = false;
+  // (23/11 ru34vc) 534: visibilidad del cielo de lejos de este pixel (no en el pasto) y cuanto pesa en la luz de cielo / reflejos (z534)
+  float4 pesSV = float4(0, 0, 0, 1);
+  [branch] if (cmpOn && tyC != 3) pesSV = PESSkyVisAt(uvC, zsk);
+  float pesSVk = lerp(1.0, pesSV.w, saturate(IniParams.Load(int2(534,0)).z));
   float pesDownK = 0.0;   // (14/11) z512, ver abajo
   // (14/11) x512 / w512 contraluz con el color de la hoja (PESLeafTrans / PESSunLobe); el albedo del pasto sin tocar (r3 cambia mas abajo)
   float4 P512 = IniParams.Load(int2(512,0));
@@ -813,7 +865,19 @@ void main(
         // (07/11) y109: hemisferio coseno. Una superficie de costado recibe la MITAD del cielo, no un cuarto (fSky^2 apagaba el lado
         // en sombra de los jugadores: 'cuando estan en la sombra no se ve casi nada'). 0 = como antes, 1 = fisico.
         float3 fSkW = lerp(fSk3 * fSk3, fSk3, saturate(IniParams.Load(int2(109,0)).y));
-        r2.xyz += lum * tint * fSkW * max(SKY.x, 0.0) * 0.12 * day * aoSky * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * (tyC == 1 ? pesBallSkyK : 1.0);
+        // (23/11 ru34vc) x525: con el cielo como luz, el color y la caida segun la normal salen de los armonicos del cielo (cada
+        // canal de la piel con su normal, como fSk3); el brillo hacia arriba queda igual que antes. "Cuanto azul" (y47) sigue mandando.
+        if (PESSkySHOn()) {
+          float3 snk = sunC / max(lum, 1e-4);
+          float3 NskB = Nsk;   // (23/11 ru34vc) 534: fuera de la piel, el cielo se mira por la normal doblada (el pedazo de cielo que se ve)
+          if (!skinC && dot(pesSV.xyz, pesSV.xyz) > 0.5) NskB = normalize(lerp(Nsk, pesSV.xyz, 0.7 * saturate(IniParams.Load(int2(534,0)).z)));
+          float3 eS = PESSkySHRel(NskB, upV, Ld, snk);
+          if (skinC) { float3 nG = normalize(NskR + Nsk);
+            eS = float3(PESSkySHRel(NskR, upV, Ld, snk).r, PESSkySHRel(nG, upV, Ld, snk).g, eS.b); }
+          float eL = dot(eS, float3(0.3, 0.5, 0.2));
+          tint = 1.0; fSkW = lerp(eL.xxx, eS, saturate(SKY.y > 0 ? SKY.y : 1.0));
+        }
+        r2.xyz += lum * tint * fSkW * max(SKY.x, 0.0) * 0.12 * day * aoSky * pesSVk * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * (tyC == 1 ? pesBallSkyK : 1.0);   // (23/11) pesSVk: techos y gradas
       }
     }
   }
@@ -840,6 +904,7 @@ void main(
           if (SKt.y > 0.01) { float3 t = (sunT / max(lumT, 1e-4)) * SKt.xyz; skyT = t / max(dot(t, float3(0.3, 0.5, 0.2)), 1e-4); }
           else { float3 hor = max(g_psScene.m_fogColor.xyz, 0.0); float lh = dot(hor, float3(0.3, 0.5, 0.2));
                  if (lh > 1e-4) skyT = normalize(hor / lh * float3(0.75, 0.9, 1.25)) * 1.7; } }
+        if (PESSkySHOn()) skyT = PESSkySHRel(Nsk, upT, LdT, sunT / max(lumT, 1e-4));   // (23/11 ru34vc) x525: el color del cielo para esta normal
         float shT = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
         // (27/10) capturas de 69df3d5: la sombra de cerca quedaba casi negra y mas oscura que la del medio (26 contra 51 de verde
         // en sRGB): el AO de pantalla sobre las hojas 3D densas de cerca la apagaba. El AO pesa poco aca y la luz sube (0.14 -> 0.2)
@@ -873,6 +938,7 @@ void main(
                  if (lh > 1e-4) { skyG = hor / lh * float3(0.85, 0.95, 1.15); skyG /= max(dot(skyG, float3(0.3, 0.5, 0.2)), 1e-4); } } }
         float upF = saturate(0.5 + 0.5 * dot(Nsk, upG));
         float aoG = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.5);
+        if (PESSkySHOn()) { skyG = PESSkySHRel(Nsk, upG, LdG, sunG / max(lumG, 1e-4)); upF = 1.0; }   // (23/11 ru34vc) x525: color y caida de los armonicos
         sky436 = lumG * skyG * 0.045 * kSkG * upF * upF * dayG * aoG * saturate((400.0 - zsk) / 120.0) * PESAmbGain();
         r2.xyz += sky436;
       }
@@ -1041,6 +1107,46 @@ void main(
           float3 tG5 = lerp(lerp(float3(0.95, 0.85, 0.70), float3(1.0, 0.72, 0.45), setting), float3(1.0, 1.0, 1.0), pesLeafK);
           r2.xyz += PESLeafTrans(sunC, pesAlbG, pesLeafK) * lerp(pow(fwd, 3.0), PESSunLobe(fwd, P512.w), pesLeafK) * lerp(0.6, 1.3, saturate(trCn)) * lowS * 0.05 * clamp(PS4.z, 0.0, 2.0) * tG5 * (1.0 - 0.65 * pesDownK);
         }
+      }
+    }
+  }
+  // === PES21 (28/11 yo8viw) 549 DIA DESPEJADO (Agustin 22:48: "correccion del pasto de dia despejado al maximo"). Su video 16:12 (Getafe, sol
+  // fuerte): de cerca la sombra del pasto quedaba casi negra (sRGB 30 50 17, el 21 % del lado al sol en lineal) y se perdia el detalle, y el
+  // lado al sol tiraba a lima (saturacion 0.54). Una camara de TV con sol fuerte guarda detalle en la sombra del cesped y el verde al sol no
+  // se va a amarillo. Solo cesped (tipo 3), de dia con sol (la misma prueba que 314 / 414) y sin lluvia:
+  //  x549 SOMBRA CON DETALLE: sube la luz de la sombra (la de cielo y ambiente) con su mismo color (x447 sigue mandando en el color). 1 = +35 %.
+  //  y549 SOL SIN LIMA: al sol saca parte del tinte amarillo de la luz (la luminancia no cambia). 1 = la mitad del tinte.
+  //  z549 SOMBRA CON CIELO: la luz de la sombra toma el color del cielo (mas fria, menos saturada). 0.5 = la mitad.
+  // w549 on. Fila sin cargar (DLL anterior): apagado.
+  {
+    float4 DC = IniParams.Load(int2(549,0));
+    if (DC.w > 0.5 && geoOk && tyC == 3 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float4 Qd = IniParams.Load(int2(110,0)), Ld4 = IniParams.Load(int2(114,0));
+      int md = (int)(Qd.z + 0.5);
+      float wetD = (md == 2 || (md == 0 && (int)(Ld4.x + 0.5) == 1)) ? 1.0 : 0.0;
+      float3 scD = max(pLc_color.xyz, 0.0);
+      float warmD = saturate((scD.r / max(scD.b, 1e-4) - 0.85) * 4.0);
+      float3 LdD = normalize(pLc_dir.xyz);
+      float3 upD = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      if (dot(LdD, upD) < 0) upD = -upD;
+      float dayD = smoothstep(0.0, 0.25, saturate(dot(LdD, upD))) * warmD * (1.0 - wetD);
+      if (dayD > 0.01) {
+        const float3 LWd = float3(0.2126, 0.7152, 0.0722);
+        float shD = 1.0 - pesShMx;                                                 // 1 = sombra entera
+        r2.xyz *= 1.0 + 0.35 * clamp(DC.x, 0.0, 2.0) * shD * dayD;
+        // z549 SOMBRA CON CIELO (Agustin 22:54 sobre la sombra del estadio: "algo del color debe ser"; video 15.37.51: la sombra del estadio
+        // salia verde profundo saturado, sat 0.56 y B/G 0.28, igual o mas saturada que el sol). La luz de la sombra es la del cielo: se lleva
+        // su color hacia un blanco frio de cielo (mismo brillo). 0.5 = la mitad del camino; 0 = el color de antes (x447)
+        float kSc = 0.6 * saturate(DC.z) * shD * dayD;
+        if (kSc > 0.001) { float lS = dot(r2.xyz, LWd); float3 cS = r2.xyz / max(lS, 1e-5);
+          float3 tS = float3(0.90, 1.0, 1.14); tS /= dot(tS, LWd);
+          r2.xyz = lerp(cS, tS, kSc) * lS; }
+        float kY = 0.5 * saturate(DC.y) * (1.0 - shD) * dayD;
+        if (kY > 0.001) { float lD = dot(r2.xyz, LWd);
+          float3 nD = r2.xyz / max(lD, 1e-5);                                     // color de la luz (lum 1)
+          float3 gD = float3(nD.r * 0.92, nD.g, max(nD.b, nD.g * 0.80));          // menos rojo, el azul hasta 0.8 del verde
+          gD /= max(dot(gD, LWd), 1e-5);
+          r2.xyz = lerp(nD, gD, kY) * lD; }
       }
     }
   }
@@ -1359,6 +1465,15 @@ void main(
       float k = saturate(1.0 - GA.x * lerp(1.0, 0.5, r3D));   // solo la mitad del SSAO del motor vuelve, y solo en la zona de hojas 3D
       aoRaw = lerp(1.0, aoRaw, k); occRGB = lerp(float3(1,1,1), occRGB, k); }
   }
+  { // (23/11 ru34vc d) 536 SOMBRA DE LOS PIES EN EL PASTO: despues del alivio de x108, lo que tapan solo los jugadores, la pelota y lo que
+    // no es pasto (pes_skyvis_ps, .a del pasto en t50). Oscurece toda la luz ahi (debajo del botin tampoco entra el sol). z536 fuerza
+    float4 PF = IniParams.Load(int2(536,0));
+    [branch] if (cmpOn && tyC == 3 && PF.x > 0.5 && PF.z > 0.001) {
+      float vF = PESSkyVisAt(uvC, PESLinZ(uvC)).w;
+      vF = lerp(1.0, vF, saturate(PF.z));
+      aoRaw *= vF; occRGB *= vF;
+    }
+  }
   { // === PES21 piel en la sombra (02/11, 259) ===
     // Agustin (02/11): con parche 0 o 1 la piel en sombra salia casi negra, gris y plana (cuello bajo el menton). Dos cosas reales
     // que faltaban, solo en la piel:
@@ -1425,6 +1540,9 @@ void main(
     }
   }
   if (skinC) {
+    // (24/11 ru34vc q) DESHECHO el 'z11 = 1' de la v3 (ru34vc m): Agustin 06:34, capturas con y sin SSS: la sombra del pliegue de la
+    // nariz se corria como un manchon sobre el bigote y el labio. La oclusion difundida entera arrastraba lo oscuro de la fosa nasal y
+    // del pliegue ~1 cm sobre la piel al sol. Vuelve su z11 tal cual; el alcance ahora sale del color de la piel (abajo).
     // la luz ambiente del estadio es gris/verdosa: en la piel se calienta un poco
     r2.xyz *= lerp(float3(1,1,1), float3(1.07, 0.985, 0.93), saturate(P11.y));
     // oclusion de la piel con tinte rojizo (la luz rebota dentro del tejido en los pliegues)
@@ -1437,7 +1555,11 @@ void main(
     if (IniParams.Load(int2(95,0)).w > 0.5 && P11.z > 0.0 && !mouthM) {
       float zo = PESLinZ(uvC), zoA = abs(zo);
       float mmPx = 2000.0 * abs(g_psScene.m_projectionParam.x) * zoA * g_psSystem.m_renderBuffer.z;   // mm por pixel
-      float3 dmm = float3(1.5, 0.75, 0.40) * max(IniParams.Load(int2(95,0)).x, 0.3);
+      // (24/11 ru34vc q) alcance como la pasada de SSS real (Christensen-Burley desde el albedo: piel oscura difunde menos) y sin la cola
+      // larga (hasta 3.9 en vez de 5.5 veces): el oscuro de un pliegue no cruza al labio
+      float3 albO = saturate(r7.xyz);
+      float3 sAo = 1.85 - albO + 7.0 * pow(abs(albO - 0.8), 3.0);
+      float3 dmm = ((dot(albO, 1.0) > 0.012) ? float3(1.66, 1.17, 0.80) / max(sAo, 0.5) : float3(1.5, 0.75, 0.40)) * clamp(IniParams.Load(int2(95,0)).x, 0.3, 1.5);
       float nearK = saturate((dmm.r * 3.0 / max(mmPx, 1e-6) - 1.5) / 3.0);
       if (zoA > 0.1 && nearK > 0.0) {
         float4 GTo = IniParams.Load(int2(132,0));
@@ -1448,7 +1570,7 @@ void main(
         float3 ws = 0.2 * dmm.r / dmm;          // centro: el disco de radio 0.1 (2 / d por unidad de radio)
         float3 acc = r0.xxx * ws;
         float rot = 6.2831853 * frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))));
-        [loop] for (int oi = 0; oi < 8; oi++) {
+        [loop] for (int oi = 0; oi < 7; oi++) {
           float rmm = kR[oi] * dmm.r;
           float ang = oi * 2.39996323 + rot;
           float2 uvS = uvC + float2(cos(ang), sin(ang)) * (rmm / max(mmPx, 1e-6)) * g_psSystem.m_renderBuffer.zw;
@@ -1598,6 +1720,12 @@ void main(
   // el multirebote del GTAO aclara la oclusion en superficies claras (en la piel una cuenca de 0.5 pasaba a 0.72), y el SSGI
   // rellena las cuencas. En la piel: oclusion mas honda (potencia) y sin multirebote, segun x124 (0 = como antes).
   float faceK = (cmpOn && skinC) ? saturate(IniParams.Load(int2(124,0)).x) : 0.0;
+  // (28/11 ru34vc s) PIEL v4, UNA SOLA OCLUSION. Agustin: "si la mejora de piel esta mal rehacela" (eligio rehacer todo). En la cara la
+  // oclusion se apilaba 4 veces: SSAO/GTAO x potencia de x124 x el recorte del relleno (SSGI) por x124 x micro sombras, y quedaban
+  // cuencas y costados de la nariz casi negros (capturas 24/11 contra 'sin el mod'). Con v3/v4: la oclusion es la geometrica una
+  // sola vez, difundida bajo la piel (Burley, arriba) y con el multirebote del color de la piel; x124 ya no la ahonda ni recorta el
+  // relleno, y la luz de ambiente en la piel no baja de ~0.4 (rojo) / 0.3: la piel siempre deja entrar algo de luz por los costados.
+  if (skinC && PesSkinV3On()) faceK = 0.0;
   if (faceK > 0.0) { aoRaw = pow(aoRaw, 1.0 + 0.8 * faceK); occRGB = pow(max(occRGB, 1e-4), 1.0 + 0.8 * faceK); }
   if (cmpOn && AOP.w > 0.5) {
     float3 diffC = r7.xyz * r2.xyz;
@@ -1610,8 +1738,12 @@ void main(
     float3 alb = saturate(r7.xyz);
     float3 ma = 2.0404 * alb - 0.3324, mb = -4.7951 * alb + 0.6417, mc = 2.7552 * alb + 0.6903;
     float3 multi = max(aoK.xxx, ((aoK * ma + mb) * aoK + mc) * aoK);
-    float3 aoD = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x) * (1.0 - faceK));
+    // (24/11 ru34vc m) 544 PIEL v3: en la piel el multirebote vuelve, con el color de la piel (Jimenez 2016 por canal): el pliegue
+    // de la nariz y la comisura quedan hondos (x124 los sigue ahondando) pero rojizos, no gris sucio. Sin v3: como antes
+    float4 P544a = IniParams.Load(int2(544,0)); bool v3Skin = skinC && (all(P544a == 0.0) || P544a.x > 0.5);
+    float3 aoD = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x) * (v3Skin ? 1.0 : 1.0 - faceK));
     aoD = min(aoD, 1.0);
+    if (v3Skin) aoD = max(aoD, float3(0.42, 0.32, 0.30));   // (28/11 s) piel v4: piso de la oclusion (ver arriba)
     float aoS = aoK;
     if (geoOk) {
       float ndvS = saturate(dot(Nsk, -Vsk));
@@ -1773,8 +1905,32 @@ void main(
           hzK = saturate(1.0 + 1.1 * dot(Rv, Ng)); hzK *= hzK;
         } }
       float soK = lerp(1.0, soL * lerp(1.0, aoE, 0.5) * hzK, RS.z > 0 ? saturate(RS.z) : 1.0);
+      soK *= pesSVk * pesSVk;   // (23/11 ru34vc) 534: bajo el techo / la grada el cielo que se refleja es mucho menos
       float sunLe = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
       r0.xyw += env * sunLe * specE * soK * (skinC ? 0.1 : max(RS.y, 0.0)) * (tyC == 1 ? min(pesBallSkyK, 1.0) : 1.0);
+      // (23/11 ru34vc) 535 LACA DE LA PELOTA: una pelota de partido tiene una capa de poliuretano brillante encima del panel impreso.
+      // Esa capa refleja el cielo nitido (capa nitida del panorama) con su propio Fresnel (F0 0.04), sin importar lo aspero del panel
+      float4 BC = IniParams.Load(int2(535,0));
+      if (BC.w > 0.5 && tyC == 1 && gmC.w > 0.85 && BC.z > 0.001) {
+        float Fc = 0.04 + 0.96 * pow(1.0 - NdVe, 5.0);
+        float3 envC = lerp(eS, gnd, saturate(-Rw.y * 10.0));
+        r0.xyw += envC * sunLe * Fc * soK * saturate(BC.z) * saturate(BC.x) * 0.5;
+      }
+    }
+  }
+  { // (23/11 ru34vc) 535 LACA DE LA PELOTA, el sol: brillo chico y nitido del sol sobre la capa (GGX con la rugosidad de la laca, y535),
+    // ademas del brillo ancho del panel que ya pone el juego. Solo en la pelota (la marca la DLL: RT2.w = 1), solo donde le da el sol.
+    float4 BC = IniParams.Load(int2(535,0));
+    if (cmpOn && geoOk && BC.w > 0.5 && BC.x > 0.001 && tyC == 1 && gmC.w > 0.85 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float3 LdB = normalize(pLc_dir.xyz);
+      float3 HB = normalize(LdB - Vsk);
+      float nlB = saturate(dot(Nsk, LdB)), nhB = saturate(dot(Nsk, HB)), lhB = saturate(dot(LdB, HB));
+      float rB = clamp(BC.y > 0.0 ? BC.y : 0.07, 0.03, 0.4); float aB = rB * rB;
+      float dB = aB * aB / (3.14159265 * pow(nhB * nhB * (aB * aB - 1.0) + 1.0, 2.0));
+      float FB = 0.04 + 0.96 * pow(1.0 - lhB, 5.0);
+      float specB = dB * FB * 0.25 / max(lhB * lhB, 0.1);   // Kelemen: visibilidad simple de una capa lisa
+      float3 sunB = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
+      r0.xyw += sunB * min(specB, 60.0) * nlB * pesShMn * saturate(BC.x);
     }
   }
   { // === PES21 (12/11) y436 b) BRILLO DEL CIELO EN EL CESPED: 151 salta el pasto (tipo 3). La cera de las hojas refleja el cielo en angulo
