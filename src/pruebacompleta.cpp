@@ -76,7 +76,7 @@ static void HomeFwd(float f[3]) { f[0] = sinf(s_sub.hyaw) * cosf(s_sub.hpitch); 
 static void Flat(const float* v, float o[3]) { o[0] = v[0]; o[1] = 0; o[2] = v[2]; float l = Len3(o); if (l < 1e-4f) { o[0] = 0; o[2] = 1; l = 1; } o[0] /= l; o[2] /= l; }
 static float FovNow() { float f = FreeCamFovNow(); if (f > 3.2f && f < 180.0f) f *= 0.0174533f;   // la camara del partido lo da en grados
     return (f > 0.005f && f < 3.0f) ? f : 0.6f; }
-static float DistFor(float halfH) { return std::clamp(halfH / tanf(0.5f * FovNow()), 0.25f, 120.0f); }
+static float DistFor(float halfH) { return std::clamp(halfH / tanf(0.5f * FovNow()), 1.2f, 120.0f); }   // (30/11) minimo 1.2 m: el plano cercano del juego esta a ~0.9 m
 static void LookAt(const float* pos, const float* tgt) {
     float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; float l = Len3(d); if (l < 1e-4f) { d[2] = 1; l = 1; }
     FreeCamSetPose(pos, atan2f(d[0], d[2]), asinf(std::clamp(d[1] / l, -1.0f, 1.0f)));
@@ -130,7 +130,9 @@ static bool CamApply(int i, const char** why) {
         LookAt(p, t); return true; }
     case kCPasto: {
         if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
-        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 1.6f; } t[1] = 0.03f; p[1] = 0.16f;
+        // (30/11 06:3x, foto 07_pasto de Agustin: la mitad de abajo mostraba lo que hay debajo de la cancha) el plano cercano del juego esta a
+        // ~0.9 m: a 0.16 m de alto el piso cercano quedaba cortado. Ahora 0.35 m de alto y 4 m atras: el piso visible empieza a ~1.6 m
+        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 4.0f; } t[1] = 0.0f; p[1] = 0.35f;
         LookAt(p, t); return true; }
     }
     *why = "camara desconocida"; return false;
@@ -181,7 +183,7 @@ enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kS
 struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label;
     bool sweep = false; int tIdx = -1, tComp = 0; float tv = -1.0f; };   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
 struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {};
-    bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; };
+    bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; float lum = 0; int nonFinite = 0; };   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
 struct PcCamRes { bool ok = false; std::string why; float noise = 0; std::vector<float> base; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; std::string prof;
     bool sok = false; float snoise = 0; std::vector<float> sbase; PerfRun spr; double sgpuMs = 0; };   // s*: la base del recorrido de opciones
 struct PcTouch { int idx, comp; float orig; };
@@ -267,6 +269,7 @@ static std::string CsvEsc(const std::string& s) { std::string o = "\""; for (cha
 static void CsvRow(const PcShot& s) {
     char b[700]; const PerfRun& r = s.pr;
     if (s.measured) snprintf(b, sizeof b, ",%.5f,%.2f,%.3f,%.3f,%.3f,%.1f,%.1f,%.0f,%.0f,%.0f,%.2f\r\n", s.diff, r.fps, r.frameMs, s.gpuMs, r.waitMs, r.procCpu, r.gpu3d, r.wsMB, r.privMB, r.vramMB, r.rdMBs + r.wrMBs);
+    else if (s.gpuMs > 0) snprintf(b, sizeof b, ",%.5f,,,%.3f,,,,,,,\r\n", s.diff, s.gpuMs);
     else snprintf(b, sizeof b, ",%.5f,,,,,,,,,,\r\n", s.diff);
     static const char* const kK[] = { "camara", "base", "perfil", "estado", "categoria_apagada", "categoria_sola", "vista", "opcion", "tarjeta", "opcion" };
     AppendFile(DataDir() + L"datos.csv", CsvEsc(kCamSlug[s.cam]) + "," + kK[std::clamp(s.kind, 0, 9)] + "," + CsvEsc(s.label) + "," + CsvEsc(s.file) + b);
@@ -279,7 +282,8 @@ static std::string SystemsText(int cam) {
     { float pos[3], yaw, pitch; FreeCamGetPose(pos, &yaw, &pitch);
       snprintf(b, sizeof b, "CAMARA: posicion (%.2f, %.2f, %.2f), giro %.1f, altura %.1f grados, campo de vision %.4f rad (%.1f grados), zoom z344 %.2f\r\n", pos[0], pos[1], pos[2], yaw * 57.2958f, pitch * 57.2958f, FovNow(), FovNow() * 57.2958f, g_cfg.live[344][2]); o += b; }
     snprintf(b, sizeof b, "JUGADOR SEGUIDO: %s cara (%.2f, %.2f, %.2f) frente (%.2f, %.2f, %.2f) arriba (%.2f, %.2f, %.2f)\r\n", s_sub.face ? "si," : "NO", s_sub.c[0], s_sub.c[1], s_sub.c[2], s_sub.fw[0], s_sub.fw[1], s_sub.fw[2], s_sub.up[0], s_sub.up[1], s_sub.up[2]); o += b;
-    snprintf(b, sizeof b, "PELOTA: %s (%.2f, %.2f, %.2f)\r\n\r\n", s_sub.ball ? "si" : "NO", s_sub.b[0], s_sub.b[1], s_sub.b[2]); o += b;
+    snprintf(b, sizeof b, "PELOTA: %s (%.2f, %.2f, %.2f)%s\r\n\r\n", s_sub.ball ? "si" : "NO", s_sub.b[0], s_sub.b[1], s_sub.b[2],
+        s_sub.ball ? "" : " (la posicion sale del pasto del mod: si el pasto del mod no se dibuja, o la repeticion volvio atras el reloj, no hay pelota)"); o += b;
     {   const MatchInfo& m = g_cfg.match;
         snprintf(b, sizeof b, "PARTIDO: %s estadio %d, %s, clima %d (0 despejado, 1 lluvia, 2 nieve), estacion %d, torneo %d | repeticion: %s | partido n %d | tick %d\r\n",
             m.known ? "" : "(sin match.ini)", m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather, m.season, m.tournament, ReplayNow() ? "SI" : "no", g_matchGen.load(), g_simTick.load()); o += b; }
@@ -294,7 +298,8 @@ static std::string SystemsText(int cam) {
             g.calls, g.emits, g.patches, g.sparse, g.sparseLast, g.lost, g.ring[0], g.ring[1], g.ring[2], g.lod, g.rtW, g.cam ? "si" : "no", g.ex, g.ez, g.why ? ", motivo: " : "", g.why ? g.why : ""); o += b; }
     snprintf(b, sizeof b, "SHADERS: %d propios activos, %d fallidos\r\n", g_replacedCount.load(), g_failedCount.load()); o += b;
     {   static ExprCharPose ps[24]; const int n = ExprBonesPoses(ps, 24);
-        snprintf(b, sizeof b, "\r\nEXPRESIONES (huesos de la cara que el mod cambia, por personaje: diferencia mod - juego): %d personajes\r\n", n); o += b;
+        snprintf(b, sizeof b, "\r\nEXPRESIONES (huesos de la cara que el mod cambia, por personaje: diferencia mod - juego): %d personajes | gestos por huesos x340 = %.2f, x350 = %.0f%s, alcance z391 = %.0f m\r\n",
+            n, g_cfg.live[340][0], g_cfg.live[350][0], (g_cfg.live[340][0] > 0.5f && g_cfg.live[350][0] > 0.5f) ? "" : " (APAGADOS: el mod no mueve ningun hueso de la cara)", g_cfg.live[391][2]); o += b;
         for (int i = 0; i < n; i++) { const ExprCharPose& p = ps[i]; if (!p.ok) continue;
             int has = 0, moved = 0; float maxDeg = 0, maxMm = 0, sumDeg = 0; int maxBone = -1; std::string top;
             for (int k = 0; k < kExprBones; k++) { const auto& bn = p.b[k]; if (!bn.has) continue; has++; if (bn.moved) moved++;
@@ -427,7 +432,8 @@ static bool StepMeasured(const PcStep& sp) { return sp.kind == kSBase || sp.kind
 static std::vector<int> SweepPref(const std::string& s) {
     if (s.rfind("Cara", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Sudor", 0) == 0 || s.rfind("Pelo", 0) == 0) return { kCCara, kCFrente, kCJuego };
     if (s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Ropa", 0) == 0 || s.rfind("Viento", 0) == 0) return { kCFrente, kCJuego };
-    if (s.rfind("Pasto", 0) == 0 || s.rfind("Cancha", 0) == 0) return { kCPasto, kCLejos, kCJuego };
+    if (s.rfind("Cancha", 0) == 0) return { kCJuego, kCLejos };   // (30/11) cielo y reflejos: desde el piso no se ve el cielo (0 de 4 tarjetas cambiaban)
+    if (s.rfind("Pasto", 0) == 0) return { kCPasto, kCLejos, kCJuego };
     return { kCJuego, kCLejos, kCFrente };
 }
 static bool IsViewParam(int idx, int comp) { for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (d.idx == idx && d.comp == comp) return true; } return false; }
@@ -531,13 +537,14 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSCatSolo: for (int k = 0; k < (int)s_p.cats.size(); k++) if (k != sp.cat) CatOff(s_p.touched, s_p.cats[k]); settle = 30; break;
         case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 12; break;
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
-        case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10; break;
+        case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
+            GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); break;   // (30/11) ms de la placa mientras se asienta la opcion (sin medicion larga)
         }
         s_p.phase = 1; s_p.wait = settle; return; }
     case 1:   // medir
         if (sp.kind == kSCam) { s_p.si++; s_p.phase = 0; return; }   // la camara ya se asento
         if (sp.kind == kSState) { CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + L"sistemas.txt", SystemsText(sp.cam)); s_p.si++; s_p.phase = 0; return; }
-        if (StepMeasured(sp)) { MeasBegin(); s_p.measEnd = Now() + (sp.kind == kSBase ? 3.0 : sp.kind == kSCard ? 1.2 : 2.0); s_p.phase = 2; return; }
+        if (StepMeasured(sp)) { MeasBegin(); s_p.measEnd = Now() + (sp.kind == kSBase ? 3.0 : sp.kind == kSCard ? 2.0 : 2.0); s_p.phase = 2; return; }
         s_p.phase = 3; return;
     case 2: if (Now() < s_p.measEnd) return;
         s_p.phase = 3; return;
@@ -545,6 +552,8 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         PcShot sh; sh.cam = sp.cam; sh.kind = sp.kind; sh.cat = sp.cat; sh.label = sp.label; sh.sweep = sp.sweep; sh.gi = sp.gi; sh.si = sp.si; sh.val = sp.val; sh.tv = sp.tv;
         if (StepMeasured(sp)) { MeasEnd(sh.pr, sh.gpuMs, sh.zone); sh.measured = true; }
         std::vector<float> cap; MenuTestGrab(sc, cap);
+        { double sum = 0; int n = 0; for (float v : cap) { if (!std::isfinite(v)) { sh.nonFinite++; continue; } sum += v; n++; } sh.lum = n ? (float)(sum / n) : 0.0f; }
+        if (sp.kind == kSOpt) { double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z); if (gn > s_p.g0N) sh.gpuMs = (g - s_p.g0) / (gn - s_p.g0N); }
         bool photo = true;
         if (sp.kind != kSBase) {
             if (sp.sweep) {   // contra la base del recorrido; las opciones de una tarjeta que estaba apagada, contra la foto con la tarjeta prendida
@@ -638,7 +647,18 @@ static void WriteReport(bool cancelled) {
             s_p.date, s_p.scene.c_str(), s_p.extSkipped); op += c2;
         o += "\r\nRECORRIDO DE TODAS LAS OPCIONES (cada tarjeta prendida / apagada y cada opcion; todo el detalle en opciones.txt)\r\n";
         if (!s_p.sweepBuilt) o += "  no se llego (la prueba se corto antes)\r\n";
-        struct Cost { float ms; std::string t; }; std::vector<Cost> costs; std::string noCard;
+        struct Cost { float ms; std::string t; }; std::vector<Cost> costs; std::string noCard, sus; int nSus = 0;
+        float medFrame[kCamN] = {};
+        for (int c = 0; c < kCamN; c++) { std::vector<float> f; for (auto& sh : s_p.shots) if (sh.sweep && sh.kind == kSCard && sh.cam == c && sh.measured && sh.pr.frames > 0) f.push_back(sh.pr.frameMs);
+            if (!f.empty()) { std::nth_element(f.begin(), f.begin() + f.size() / 2, f.end()); medFrame[c] = f[f.size() / 2]; } }
+        // (30/11) SOSPECHOSAS: foto negra / blanca / con NaN, cambio enorme de la imagen, o la placa sube mas de 2 ms al poner la opcion
+        for (auto& sh : s_p.shots) { if (!sh.sweep || (sh.kind != kSCard && sh.kind != kSOpt)) continue; const PcCamRes& cr = s_p.cam[sh.cam]; std::string why;
+            if (sh.nonFinite > 0) why += " NaN en la imagen;";
+            if (sh.lum < 0.02f) why += " imagen NEGRA;"; else if (sh.lum > 0.95f) why += " imagen BLANCA;";
+            if (sh.diff > 0.25f) why += " cambia muchisimo la imagen;";
+            if (sh.kind == kSOpt && sh.gpuMs > 0 && cr.sgpuMs > 0 && sh.gpuMs > cr.sgpuMs + 2.0) { char t3[80]; snprintf(t3, sizeof t3, " placa %+.1f ms;", sh.gpuMs - cr.sgpuMs); why += t3; }
+            if (why.empty()) continue; nSus++;
+            if (nSus <= 60) { char t3[700]; snprintf(t3, sizeof t3, "  %-60.60s %s (luz media %.3f, diferencia %.4f) %s\r\n", (s_p.sweepSecs[sh.cat] + " > " + sh.label).c_str(), why.c_str(), sh.lum, sh.diff, sh.file.c_str()); sus += t3; } }
         for (size_t k = 0; k < s_p.sweepSecs.size(); k++) {
             const int c = s_p.sweepCam[k]; int nT = 0, nTok = 0, nO = 0, nOok = 0;
             op += "\r\n== " + s_p.sweepSecs[k] + " == (camara: " + std::string(c >= 0 ? kCamName[c] : "ninguna") + ")\r\n";
@@ -649,22 +669,29 @@ static void WriteReport(bool cancelled) {
                 if (sh.kind == kSCard) { curGi = sh.gi; nT++; if (ch) { nTok++; tOk++; } else { tNo++; noCard += "  " + s_p.sweepSecs[k] + " > " + sh.label + "\r\n"; }
                     std::string cost = "sin medir";
                     if (sh.measured && cr.spr.frames > 0 && sh.pr.frames > 0) {
-                        const bool off = sh.val < 0.5f; const float ms = off ? cr.spr.frameMs - sh.pr.frameMs : sh.pr.frameMs - cr.spr.frameMs;
-                        const double gms = off ? cr.sgpuMs - sh.gpuMs : sh.gpuMs - cr.sgpuMs;
-                        const float cpu = off ? cr.spr.procCpu - sh.pr.procCpu : sh.pr.procCpu - cr.spr.procCpu, ram = off ? cr.spr.wsMB - sh.pr.wsMB : sh.pr.wsMB - cr.spr.wsMB;
-                        snprintf(c2, sizeof c2, "cuesta %+.2f ms del cuadro (placa %+.2f ms, CPU %+.0f %%, RAM %+.0f MB) | %.1f FPS con la tarjeta %s", ms, gms, cpu, ram, sh.pr.fps, off ? "apagada" : "prendida");
-                        cost = c2; costs.push_back({ ms, s_p.sweepSecs[k] + " > " + g_cfg.groups[sh.gi].title });
+                        // (30/11, prueba 03:07: todas las tarjetas daban +8.5 ms) la base del recorrido salio con 8 ms de mas en el cuadro (el
+                        // procesador, la placa igual): el costo ahora es el de la PLACA (la placa limita al 94 %) y el cuadro contra la mediana
+                        // de las tarjetas de la misma camara. CPU y RAM solo si las dos mediciones tienen muestra (si no: 'sin dato')
+                        const bool off = sh.val < 0.5f; const double gms = off ? cr.sgpuMs - sh.gpuMs : sh.gpuMs - cr.sgpuMs;
+                        const float med = medFrame[sh.cam] > 0 ? medFrame[sh.cam] : cr.spr.frameMs;
+                        const float ms = off ? med - sh.pr.frameMs : sh.pr.frameMs - med;
+                        std::string cr2 = "CPU y RAM sin dato";
+                        if (sh.pr.wsMB > 1.0f && cr.spr.wsMB > 1.0f) { char t3[96]; snprintf(t3, sizeof t3, "CPU %+.0f %%, RAM %+.0f MB", off ? cr.spr.procCpu - sh.pr.procCpu : sh.pr.procCpu - cr.spr.procCpu, off ? cr.spr.wsMB - sh.pr.wsMB : sh.pr.wsMB - cr.spr.wsMB); cr2 = t3; }
+                        snprintf(c2, sizeof c2, "cuesta %+.2f ms de placa (cuadro %+.2f ms contra la mediana, %s) | %.1f FPS con la tarjeta %s", gms, ms, cr2.c_str(), sh.pr.fps, off ? "apagada" : "prendida");
+                        cost = c2; costs.push_back({ (float)gms, s_p.sweepSecs[k] + " > " + g_cfg.groups[sh.gi].title + (off ? "" : " (estaba apagada)") });
                     }
                     snprintf(c2, sizeof c2, "  [%s] %-10s %.4f | %s | %s\r\n", sh.label.c_str(), ch ? "CAMBIA" : "NO CAMBIA", sh.diff, cost.c_str(), sh.file.c_str()); op += c2;
                 } else { nO++; if (ch) { nOok++; oOk++; } else oNo++;
-                    snprintf(c2, sizeof c2, "      %-7s %.4f  %-110.110s %s\r\n", ch ? "cambia" : "nada", sh.diff, sh.label.c_str(), sh.file.empty() ? "(sin foto: no cambia)" : sh.file.c_str()); op += c2; }
+                    snprintf(c2, sizeof c2, "      %-7s %.4f  placa %5.2f ms  luz %.3f  %-110.110s %s\r\n", ch ? "cambia" : "nada", sh.diff, sh.gpuMs, sh.lum, sh.label.c_str(), sh.file.empty() ? "(sin foto: no cambia)" : sh.file.c_str()); op += c2; }
             }
             snprintf(c2, sizeof c2, "  %-24s %-26.26s tarjetas %3d (cambian %3d, NO CAMBIAN %3d) | opciones %4d (cambian %4d, nada %4d)\r\n",
                 s_p.sweepSecs[k].c_str(), c >= 0 ? kCamSlug[c] : "-", nT, nTok, nT - nTok, nO, nOok, nO - nOok); o += c2;
         }
         o += "\r\n  TARJETAS QUE NO CAMBIAN NADA EN SU CAMARA (revisar: fallo, o no hay nada de eso a la vista):\r\n" + (noCard.empty() ? std::string("  ninguna\r\n") : noCard);
         std::sort(costs.begin(), costs.end(), [](const Cost& a, const Cost& b2) { return a.ms > b2.ms; });
-        o += "\r\n  LAS TARJETAS QUE MAS CUESTAN (ms del cuadro):\r\n";
+        snprintf(b, sizeof b, "\r\n  SOSPECHOSAS (%d): opciones o tarjetas que dejan la imagen negra / blanca / con NaN, la cambian muchisimo (> 0.25), o suben la placa mas de 2 ms:\r\n", nSus); o += b;
+        o += sus.empty() ? std::string("  ninguna\r\n") : sus;
+        o += "\r\n  LAS TARJETAS QUE MAS CUESTAN (ms de la placa):\r\n";
         for (size_t i = 0; i < costs.size() && i < 20; i++) { snprintf(b, sizeof b, "  %+6.2f ms  %s\r\n", costs[i].ms, costs[i].t.c_str()); o += b; }
         if (s_p.hangSkipped || !s_p.hangList.empty()) {
             snprintf(b, sizeof b, "\r\n  SALTEADAS: %d (colgaron el juego en una prueba anterior; lista en diagnostico\\opciones_que_cuelgan.txt, borrarla para probarlas de nuevo):\r\n", s_p.hangSkipped); o += b;
@@ -680,6 +707,12 @@ static void WriteReport(bool cancelled) {
     WriteFile(DataDir() + L"log_durante_la_prueba.txt", logPart);
     { size_t p = 0; while (p < logPart.size()) { size_t e = logPart.find('\n', p); if (e == std::string::npos) e = logPart.size();
         std::string ln = logPart.substr(p, e - p); std::string lc = ln; for (auto& ch : lc) ch = (char)tolower((unsigned char)ch);
+        // (30/11) los resumenes periodicos dicen "0 fallos", "fallidos 0", "no se pudo crear la copia 0": no son errores (eran 166 falsos)
+        for (const char* z : { " 0 fallos", "fallos 0", "fallidos 0", "fallido 0", "fallo 0", "fallos: 0", "no se pudo crear la copia 0", " 0 errores", "errores 0", "error 0", "con error 0", " 0 con error" }) {
+            size_t q = 0; const size_t zl = strlen(z);
+            while ((q = lc.find(z, q)) != std::string::npos) { const char nx = q + zl < lc.size() ? lc[q + zl] : ' ';
+                if (nx == 'x' || nx == '.' || isdigit((unsigned char)nx)) { q += zl; continue; }   // "fallo 0xc0000005" o "fallos 0.5" si cuentan
+                lc.erase(q, zl); } }
         if (lc.find("error") != std::string::npos || lc.find("fallo") != std::string::npos || lc.find("no se pudo") != std::string::npos || lc.find("reiniciada") != std::string::npos) { if (nErr < 80) errs += "  " + ln + "\n"; nErr++; }
         p = e + 1; } }
     { std::lock_guard<std::mutex> lk(g_errMutex); for (auto& e : g_compileErrors) { errs += "  error de shader: " + e + "\r\n"; nErr++; } }
