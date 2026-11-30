@@ -523,6 +523,7 @@ FreeCamPadInfo FreeCamPadState();
 int FreeCamReplayDpad();
 void FreeCamDofToggle(const char* how);
 void FreeCamMblurToggle(const char* how);   // (15/11) desenfoque de movimiento con la camara libre si / no (camara_sin_desenfoque_mov)
+void FreeCamClockOverride(float v);   // (30/11 sg9jj5) >= 0: reloj del juego fijo para la prueba completa; < 0: lo de siempre
 void FreeCamPhotoPause(bool on);   // (14/11 i) R3 / B                          // (14/11 g) cruceta izq. / der. mantenida volando con el mando: -1 / 0 / 1
 void FreeCamPadTake();                            // la tarjeta prendio el mando: si se lo habia devuelto al juego, lo vuelve a tomar
 // (31/10) camara lenta (tiempo.cpp): gancho al reloj de juego del motor (0x14035dcb0), 343 (ini: x velocidad, y prendida; DLL: z, w)

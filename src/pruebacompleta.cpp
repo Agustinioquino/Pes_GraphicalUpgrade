@@ -84,6 +84,16 @@ static void LookAt(const float* pos, const float* tgt) {
     float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; float l = Len3(d); if (l < 1e-4f) { d[2] = 1; l = 1; }
     FreeCamSetPose(pos, atan2f(d[0], d[2]), asinf(std::clamp(d[1] / l, -1.0f, 1.0f)));
 }
+// (30/11 07:59, Agustin: "asegurate que las camaras se coloquen correctamente y que no atraviesen el pasto; mas de una vista para cada parte")
+// s_alt: vista alternativa (0 = la de siempre, 1 = girada 40 grados a un lado, 2 = al otro) alrededor de lo que se mira; la camara nunca baja de
+// 0.35 m (con el plano cercano del juego a ~0.9 m, mas abajo el piso cercano se corta y se ve por debajo del pasto).
+static int s_alt = 0;
+static void Place(float* p, const float* t) {
+    if (s_alt) { const float a = (s_alt == 1 ? 40.0f : -40.0f) * 0.0174533f, c = cosf(a), sn = sinf(a);
+        const float dx = p[0] - t[0], dz = p[2] - t[2]; p[0] = t[0] + dx * c - dz * sn; p[2] = t[2] + dx * sn + dz * c; }
+    if (p[1] < 0.35f) p[1] = 0.35f;
+    LookAt(p, t);
+}
 // actualiza la cara (mismo jugador: lock) y la pelota; con la camara libre en la pose del juego
 static void SubjectRefresh() {
     float pos[3], yaw = 0, pitch = 0; FreeCamGetPose(pos, &yaw, &pitch);
@@ -113,7 +123,7 @@ static bool CamApply(int i, const char** why) {
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
         const float d = DistFor(0.24f);
         for (int k = 0; k < 3; k++) { p[k] = s_sub.c[k] + s_sub.fw[k] * d + s_sub.up[k] * 0.02f; t[k] = s_sub.c[k]; }
-        LookAt(p, t); return true; }
+        Place(p, t); return true; }
     case kCFrente: case kCCostado: case kCEspalda: {
         if (!s_sub.face) { *why = "no hay ningun jugador a la vista"; return false; }
         float f[3]; Flat(s_sub.fw, f); const float r[3] = { f[2], 0.0f, -f[0] };
@@ -121,16 +131,17 @@ static bool CamApply(int i, const char** why) {
         const float* dir = i == kCFrente ? f : r; const float sg = i == kCEspalda ? -1.0f : 1.0f;
         t[0] = s_sub.c[0]; t[1] = cy; t[2] = s_sub.c[2];
         for (int k = 0; k < 3; k++) p[k] = t[k] + dir[k] * d * sg;
-        p[1] = cy + 0.15f; LookAt(p, t); return true; }
+        p[1] = cy + 0.15f; Place(p, t); return true; }
     case kCLejos: {
         if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
-        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 28.0f; } t[1] = 0.0f; p[1] = 12.0f;
-        LookAt(p, t); return true; }
+        const float d = std::max(28.0f, DistFor(14.0f));   // (30/11 07:59) con el zoom de la repeticion 28 m quedaban en las piernas: la distancia sale del FOV
+        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * d; } t[1] = 0.0f; p[1] = std::clamp(d * 0.42f, 12.0f, 45.0f);
+        Place(p, t); return true; }
     case kCPelota: {
         if (!s_sub.ball) { *why = "no se encontro la pelota (solo en el partido, con el pasto del mod)"; return false; }
         const float d = DistFor(0.35f);
         for (int k = 0; k < 3; k++) { t[k] = s_sub.b[k]; p[k] = s_sub.b[k] - hfl[k] * d; } p[1] = s_sub.b[1] + std::min(0.35f, d * 0.4f);
-        LookAt(p, t); return true; }
+        Place(p, t); return true; }
     case kCOjos: case kCPelo: case kCTorso: case kCPies: {   // (30/11) planos cercanos: salen de la cara del jugador seguido
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
         float f[3]; Flat(s_sub.fw, f); const float r[3] = { f[2], 0.0f, -f[0] };
@@ -141,21 +152,21 @@ static bool CamApply(int i, const char** why) {
         else if (i == kCTorso) { const float d = DistFor(0.32f);
             t[0] = s_sub.c[0]; t[1] = std::max(0.6f, s_sub.c[1] - 0.38f); t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; }
         else { const float d = DistFor(0.32f);
-            t[0] = s_sub.c[0]; t[1] = 0.18f; t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; p[1] = 0.3f; }
-        LookAt(p, t); return true; }
+            t[0] = s_sub.c[0]; t[1] = 0.2f; t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; p[1] = 0.45f; }
+        Place(p, t); return true; }
     case kCRed: {   // (30/11 07:5x, Agustin: "revisa las redes") la red simulada mas cerca de la jugada, desde la cancha, a 5.5 m
         const float* ref = s_sub.ball ? s_sub.b : s_sub.face ? s_sub.c : s_sub.hp; float n[3];
         if (!RedesNetPos(ref, n) || !FinitePt(n)) { *why = "ninguna red de arco simulada en los ultimos 10 s (red quieta o fuera de la escena)"; return false; }
         const float inw[3] = { -n[0], 0.0f, -n[2] }; float d[3]; Flat(inw, d);
         t[0] = n[0]; t[1] = std::clamp(n[1], 0.6f, 1.6f); t[2] = n[2];
         for (int k = 0; k < 3; k++) p[k] = t[k] + d[k] * 5.5f; p[1] = 1.7f;
-        LookAt(p, t); return true; }
+        Place(p, t); return true; }
     case kCPasto: {
         if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
         // (30/11 06:3x, foto 07_pasto de Agustin: la mitad de abajo mostraba lo que hay debajo de la cancha) el plano cercano del juego esta a
         // ~0.9 m: a 0.16 m de alto el piso cercano quedaba cortado. Ahora 0.35 m de alto y 4 m atras: el piso visible empieza a ~1.6 m
         for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 4.0f; } t[1] = 0.0f; p[1] = 0.35f;
-        LookAt(p, t); return true; }
+        Place(p, t); return true; }
     }
     *why = "camara desconocida"; return false;
 }
@@ -204,13 +215,13 @@ static std::vector<PcCat> BuildCats() {
 }
 
 // ---------------------------------------------------------------- estado
-enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt, kSShList, kSShOff, kSShHi, kSClip };   // (30/11 06:35) shaders uno por uno y grabaciones del viento   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
+enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt, kSShList, kSShOff, kSShHi, kSClip, kSSun };   // (30/11 07:58) kSSun: sol libre   // (30/11 06:35) shaders uno por uno y grabaciones del viento   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
 struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label;
     bool sweep = false; int tIdx = -1, tComp = 0; float tv = -1.0f;
-    bool clip = false; uint64_t sh = 0; char shType = 0; };   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
+    bool clip = false; uint64_t sh = 0; char shType = 0; int alt = 0; };   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
 struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {};
     bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; float lum = 0; int nonFinite = 0;
-    uint64_t sh = 0; char shType = 0; float cover = 0, motion = 0, motionMax = 0; double gpuBase = 0; };   // cover: parte de la pantalla donde dibuja el shader; motion: movimiento medio entre cuadros de la grabacion   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
+    uint64_t sh = 0; char shType = 0; float cover = 0, motion = 0, motionMax = 0; double gpuBase = 0; int alt = 0; };   // cover: parte de la pantalla donde dibuja el shader; motion: movimiento medio entre cuadros de la grabacion   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
 struct PcCamRes { bool ok = false; std::string why; float noise = 0; std::vector<float> base; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; std::string prof;
     bool sok = false; float snoise = 0; std::vector<float> sbase; PerfRun spr; double sgpuMs = 0; };   // s*: la base del recorrido de opciones
 struct PcTouch { int idx, comp; float orig; };
@@ -223,13 +234,14 @@ struct PcState {
     std::wstring dir; char date[32] = {}; std::string status, scene; FILE* prog = nullptr; long long logOff = 0; size_t nGroups = 0;
     PerfWin pw; double t0 = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0; double measEnd = 0; int profRuns0 = 0; double profT0 = 0;
     std::vector<float> grabA; double startT = 0;
-    bool all = true, sweepBuilt = false; size_t sweepFirst = 0; int extSkipped = 0, hangSkipped = 0;
+    bool sunBuilt = false, all = true, sweepBuilt = false; size_t sweepFirst = 0; int extSkipped = 0, hangSkipped = 0;
     std::vector<std::string> sweepSecs; int sweepCam[64] = {};
     std::vector<float> cardRef; int cardRefGi = -1;     // foto de la tarjeta recien prendida: referencia de sus opciones
     std::set<std::string> hang; std::vector<std::string> hangList;
     bool clipsBuilt = false; size_t clipFirst = 0; int shMouthSkip = 0;
     // grabacion en curso
     int recN = 0, recFrame = 0; double recEnd = 0, recSum = 0, recMax = 0; std::vector<float> recPrev; std::wstring recDir;
+    std::vector<float> recFirst;   // (30/11 07:58) primer cuadro de la grabacion (desgaste)
     std::vector<float> pre;   // (30/11 07:5x) foto de referencia justo antes del cambio (recorrido y shaders)
 };
 static PcState s_p;
@@ -302,8 +314,8 @@ static void CsvRow(const PcShot& s) {
     if (s.measured) snprintf(b, sizeof b, ",%.5f,%.2f,%.3f,%.3f,%.3f,%.1f,%.1f,%.0f,%.0f,%.0f,%.2f\r\n", s.diff, r.fps, r.frameMs, s.gpuMs, r.waitMs, r.procCpu, r.gpu3d, r.wsMB, r.privMB, r.vramMB, r.rdMBs + r.wrMBs);
     else if (s.gpuMs > 0) snprintf(b, sizeof b, ",%.5f,,,%.3f,,,,,,,\r\n", s.diff, s.gpuMs);
     else snprintf(b, sizeof b, ",%.5f,,,,,,,,,,\r\n", s.diff);
-    static const char* const kK[] = { "camara", "base", "perfil", "estado", "categoria_apagada", "categoria_sola", "vista", "opcion", "tarjeta", "opcion", "lista_shaders", "shader_apagado", "shader_donde_dibuja", "grabacion" };
-    AppendFile(DataDir() + L"datos.csv", CsvEsc(kCamSlug[s.cam]) + "," + kK[std::clamp(s.kind, 0, 13)] + "," + CsvEsc(s.label) + "," + CsvEsc(s.file) + b);
+    static const char* const kK[] = { "camara", "base", "perfil", "estado", "categoria_apagada", "categoria_sola", "vista", "opcion", "tarjeta", "opcion", "lista_shaders", "shader_apagado", "shader_donde_dibuja", "grabacion", "sol_libre" };
+    AppendFile(DataDir() + L"datos.csv", CsvEsc(kCamSlug[s.cam]) + "," + kK[std::clamp(s.kind, 0, 14)] + "," + CsvEsc(s.label) + "," + CsvEsc(s.file) + b);
 }
 
 // ---------------------------------------------------------------- informe de los sistemas (por camara)
@@ -437,7 +449,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
 static void WriteReport(bool cancelled);
 static void Finish(bool cancelled) {
     Undo(s_p.touched);
-    FreeCamPhotoPause(false); g_shaderOff = 0; g_shaderHi = 0;
+    FreeCamPhotoPause(false); FreeCamClockOverride(-1.0f); g_shaderOff = 0; g_shaderHi = 0;
     g_cfg.live[344][2] = s_p.fcSaved[2]; g_cfg.live[346][0] = s_p.followSaved;
     if (s_p.fcWasOn) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
     g_cfg.live[344][0] = s_p.fcSaved[0];
@@ -572,14 +584,36 @@ static std::vector<PcStep> ShaderSteps(int cam) {
 // "efectos del viento"). Al final, en cada camara cercana: 3 s con el viento normal, en calma (x510 = 5) y en tormenta (x510 = 3), con el reloj
 // del juego en pausa (el pelo, la ropa, el pasto y la red siguen con el viento): fotos cada 15 cuadros (capturas\grabaciones\) y una linea
 // por cuadro medido en grabaciones.csv (viento, rachas, lo que llega al pasto y a la ropa, y cuanto se mueve la imagen).
-static const int kClipCams[] = { kCRed, kCCara, kCPelo, kCTorso, kCFrente, kCPies, kCPasto, kCJuego };
-static const float kClipVar[3] = { 0.0f, 5.0f, 3.0f };
-static const char* const kClipName[3] = { "viento normal", "calma total", "tormenta maxima" };
+static const int kClipCams[] = { kCRed, kCCara, kCPelo, kCTorso, kCFrente, kCPies, kCPasto, kCJuego, kCLejos };
+// (30/11 07:58, Agustin: "que pruebe el cesped realmente en camara lenta y camara normal, para probar el desgaste y todo el cesped") en
+// las camaras del pasto, ademas: camara lenta (reloj 0.25, 5 s) y desgaste acelerado (w437 = 20 y x441 = 1 para que marque en la repeticion, 5 s)
+struct ClipVar { const char* name; float wind, clock, secs; bool wear; };
+static const ClipVar kCV[] = { { "viento normal", 0.0f, 1.0f, 3.0f, false }, { "calma total", 5.0f, 1.0f, 3.0f, false }, { "tormenta maxima", 3.0f, 1.0f, 3.0f, false },
+                               { "camara lenta", 0.0f, 0.25f, 5.0f, false }, { "desgaste acelerado", 0.0f, 1.0f, 5.0f, true },
+                               { "reproductor en pausa", 0.0f, 0.02f, 3.0f, false } };   // (30/11 07:59) "con el reproductor en pausa y normal por unos segundos"
+constexpr int kCVN = (int)(sizeof kCV / sizeof kCV[0]);
+// (30/11 07:58, Agustin: "experimentar con el sol libre para probar como afecta la luz a la piel y a todo") el sol libre con las sombras
+// siguiendolo, en 4 lados x 3 alturas, en las camaras de cara, pelo, cuerpo, juego y pasto: una foto por posicion (capturas\sol_libre\)
+static const float kSunAz[] = { 0.0f, 90.0f, 180.0f, 270.0f }, kSunEl[] = { 8.0f, 35.0f, 75.0f };
+static const int kSunCams[] = { kCCara, kCPelo, kCFrente, kCJuego, kCPasto };
+static void BuildSun() {
+    s_p.sunBuilt = true; const size_t first = s_p.steps.size();
+    for (int c : kSunCams) { if (!(s_p.camMask & (1u << c)) || !s_p.cam[c].ok) continue;
+        PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.label = std::string(kCamName[c]) + " (sol libre)"; s_p.steps.push_back(sc);
+        int n = 0; for (float el : kSunEl) for (float az : kSunAz) { PcStep r; r.kind = kSSun; r.cam = c; r.val = az; r.tv = el; r.si = n++;
+            char l[64]; snprintf(l, sizeof l, "sol libre: lado %.0f, altura %.0f", az, el); r.label = l; s_p.steps.push_back(r); } }
+    Prog("sol libre: %d pasos", (int)(s_p.steps.size() - first));
+}
+static bool GrassCam(int c) { return c == kCPasto || c == kCPies || c == kCJuego || c == kCLejos; }
 static void BuildClips() {
     s_p.clipsBuilt = true; s_p.clipFirst = s_p.steps.size();
     for (int c : kClipCams) { if (!(s_p.camMask & (1u << c)) || !s_p.cam[c].ok) continue;
-        PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.label = std::string(kCamName[c]) + " (grabaciones del viento)"; s_p.steps.push_back(sc);
-        for (int v = 0; v < 3; v++) { PcStep r; r.kind = kSClip; r.cam = c; r.clip = true; r.idx = 510; r.comp = 0; r.val = kClipVar[v]; r.si = v; r.label = std::string("grabacion: ") + kClipName[v]; s_p.steps.push_back(r); } }
+        for (int alt = 0; alt < (c == kCJuego ? 1 : 3); alt++) {   // (30/11 07:59) tres vistas por parte: la de siempre y giradas 40 grados a cada lado
+            PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.alt = alt; sc.label = std::string(kCamName[c]) + (alt ? (alt == 1 ? " (vista girada a un lado)" : " (vista girada al otro lado)") : " (grabaciones)"); s_p.steps.push_back(sc);
+            for (int v = 0; v < kCVN; v++) {
+                const bool want = v == 0 || v == 5 || (alt == 0 && (v <= 2 || (GrassCam(c) && (v == 3 || v == 4))));
+                if (!want) continue;
+                PcStep r; r.kind = kSClip; r.cam = c; r.clip = true; r.alt = alt; r.idx = 510; r.comp = 0; r.val = kCV[v].wind; r.si = v; r.label = std::string("grabacion: ") + kCV[v].name; s_p.steps.push_back(r); } } }
     WriteFile(DataDir() + L"grabaciones.csv", "camara,variante,cuadro,segundos,viento_m_s,rumbo,racha,turbulencia,afuera,pasto_509x,ropa_509y,movimiento_imagen\r\n");
     Prog("grabaciones del viento: %d pasos", (int)(s_p.steps.size() - s_p.clipFirst));
 }
@@ -605,6 +639,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     }
     if (s_p.si >= s_p.steps.size()) {
         if (s_p.all && !s_p.sweepBuilt) { BuildSweep(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
+        if (!s_p.sunBuilt) { BuildSun(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
         if (!s_p.clipsBuilt) { BuildClips(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
         Finish(false); return; }
     PcStep& sp = s_p.steps[s_p.si];
@@ -621,12 +656,12 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         // (30/11 07:5x, pruebas de Agustin: con el reloj casi parado la escena igual se corre; en 20 min de recorrido la foto base quedaba
         // ~0.006 lejos de todo y se comia los cambios chicos -> 1456 opciones "no hacen nada") foto de referencia justo antes de cada cambio
         s_p.pre.clear();
-        if ((sp.sweep && (sp.kind == kSCard || sp.kind == kSOpt)) || sp.kind == kSShOff) MenuTestGrab(sc, s_p.pre);
+        if ((sp.sweep && (sp.kind == kSCard || sp.kind == kSOpt)) || sp.kind == kSShOff || sp.kind == kSSun) MenuTestGrab(sc, s_p.pre);
         switch (sp.kind) {
         case kSCam: {
             if (!s_sub.face || !s_sub.ball) SubjectRefresh();   // la cara o la pelota pueden aparecer desde la camara anterior
             if (sp.cam == kCJuego || !s_sub.face) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); }
-            const char* why = ""; const bool ok = CamApply(sp.cam, &why);
+            const char* why = ""; s_alt = sp.alt; const bool ok = CamApply(sp.cam, &why); s_alt = 0;
             if (!sp.sweep && !sp.clip) { cr.ok = ok; cr.why = why; }   // la del recorrido no pisa el resultado de la camara
             if (!ok) { Prog("  camara saltada: %s", why); SkipCam(sp.cam); s_p.si++; return; }
             if (s_gGuess > 0.0f && (sp.cam == kCLejos || sp.cam == kCPasto)) Prog("  sin pelota ni cara: apunta al piso a %.1f m adelante de la camara del juego", s_gGuess);
@@ -641,8 +676,11 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             s_p.steps.insert(s_p.steps.begin() + (s_p.si + 1), add.begin(), add.end()); s_p.si++; return; }   // (sp ya no vale despues del insert)
         case kSShOff: ShHangMark(sp); g_shaderOff = sp.sh; GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); settle = 8; break;
         case kSShHi: if (!s_hiPS) { s_p.si++; return; } g_shaderHi = sp.sh; settle = 4; break;
-        case kSClip: SetVal(s_p.touched, 510, 0, sp.val); settle = 75;
-            FreeCamPhotoPause(false); break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
+        case kSClip: { const ClipVar& cv = kCV[std::clamp(sp.si, 0, kCVN - 1)]; SetVal(s_p.touched, 510, 0, cv.wind); settle = 75;
+            if (cv.wear) { SetVal(s_p.touched, 437, 3, 20.0f); SetVal(s_p.touched, 441, 0, 1.0f); settle = 20; }
+            FreeCamClockOverride(cv.clock); break; }
+        case kSSun: SetVal(s_p.touched, 101, 0, 1.0f); SetVal(s_p.touched, 450, 0, 1.0f); SetVal(s_p.touched, 450, 1, 0.0f); SetVal(s_p.touched, 450, 3, 0.0f);
+            SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30; break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
             GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); break;   // (30/11) ms de la placa mientras se asienta la opcion (sin medicion larga)
@@ -652,8 +690,9 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (sp.kind == kSCam) { s_p.si++; s_p.phase = 0; return; }   // la camara ya se asento
         if (sp.kind == kSState) { CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + L"sistemas.txt", SystemsText(sp.cam)); s_p.si++; s_p.phase = 0; return; }
         if (sp.kind == kSClip) {   // empieza a grabar
-            s_p.recN = 0; s_p.recFrame = 0; s_p.recSum = 0; s_p.recMax = 0; s_p.recPrev.clear(); s_p.recEnd = Now() + 3.0;
-            wchar_t n[64]; swprintf(n, 64, L"%02d_%hs_%d\\", sp.cam, kCamSlug[sp.cam], sp.si);
+            s_p.recN = 0; s_p.recFrame = 0; s_p.recSum = 0; s_p.recMax = 0; s_p.recPrev.clear(); s_p.recEnd = Now() + kCV[std::clamp(sp.si, 0, kCVN - 1)].secs;
+            s_p.recFirst.clear(); MenuTestGrab(sc, s_p.recFirst);
+            wchar_t n[64]; swprintf(n, 64, L"%02d_%hs_vista%d_%d\\", sp.cam, kCamSlug[sp.cam], sp.alt, sp.si);
             s_p.recDir = s_p.dir + L"capturas\\grabaciones\\" + n; CreateDirectoryW((s_p.dir + L"capturas\\grabaciones").c_str(), nullptr); CreateDirectoryW(s_p.recDir.c_str(), nullptr);
             s_p.phase = 8; return; }
         if (StepMeasured(sp)) { MeasBegin(); s_p.measEnd = Now() + (sp.kind == kSBase ? 3.0 : sp.kind == kSCard ? 2.0 : 2.0); s_p.phase = 2; return; }
@@ -676,7 +715,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
                 sh.diff = MenuTestDiff(useCard ? s_p.cardRef : usePre ? s_p.pre : cr.sbase, cap);
                 if (sp.kind == kSCard) { if (sp.val >= 0.5f) { s_p.cardRef = cap; s_p.cardRefGi = sp.gi; } else { s_p.cardRef.clear(); s_p.cardRefGi = -1; } }
                 if (sp.kind == kSOpt) photo = sh.diff > std::max(0.0025f, cr.snoise * 3.0f);   // de las opciones, solo las que cambian algo
-            } else sh.diff = MenuTestDiff((sp.kind == kSShOff && s_p.pre.size() == cap.size() && !cap.empty()) ? s_p.pre : cr.base, cap);
+            } else sh.diff = MenuTestDiff(((sp.kind == kSShOff || sp.kind == kSSun) && s_p.pre.size() == cap.size() && !cap.empty()) ? s_p.pre : cr.base, cap);
             if (sp.kind == kSShOff) photo = sh.diff > Thr(cr);
             if (sp.kind == kSShHi) photo = sh.cover > 0.0005f;
         }
@@ -684,6 +723,8 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (sp.sweep && (sp.kind == kSCard || sp.kind == kSOpt)) { dir = SweepShotDir(sp.cat); swprintf(nm, 120, L"%04d_%ls.jpg", (int)(s_p.si - s_p.sweepFirst), Slug(sp.label, 60).c_str()); }
         else if (sp.kind == kSShOff || sp.kind == kSShHi) { dir = DataDir() + L"shaders\\" + CamSub(sp.cam); CreateDirectoryW((DataDir() + L"shaders").c_str(), nullptr);
             swprintf(nm, 120, L"%016llx_%ls.jpg", (unsigned long long)sp.sh, sp.kind == kSShOff ? L"apagado" : L"donde_dibuja"); }
+        else if (sp.kind == kSSun) { dir = s_p.dir + L"capturas\\sol_libre\\" + CamSub(sp.cam); CreateDirectoryW((s_p.dir + L"capturas\\sol_libre").c_str(), nullptr);
+            swprintf(nm, 120, L"lado%03.0f_altura%02.0f.jpg", sp.val, sp.tv); }
         else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 26).c_str(), sp.val);
         else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
         if (photo) { EnsureComInit();
@@ -702,13 +743,14 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         s_p.phase = 4; return; }
     case 4:   // volver atras
         Undo(s_p.touched); g_shaderOff = 0; g_shaderHi = 0; s_p.si++; s_p.phase = 0;
-        if (sp.kind == kSClip) { FreeCamPhotoPause(true); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
+        if (sp.kind == kSClip) { FreeCamClockOverride(-1.0f); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
         if (sp.kind == kSShOff || sp.kind == kSShHi) { s_p.wait = 3; return; }
         s_p.wait = (sp.kind == kSCatSolo || sp.kind == kSCatOff || sp.kind == kSCard) ? 12 : sp.kind == kSOpt ? 3 : 4; return;
     case 8: {   // grabando (clip del viento)
         if (Now() >= s_p.recEnd) {
-            PcShot sh; sh.cam = sp.cam; sh.kind = kSClip; sh.label = sp.label; sh.si = sp.si; sh.val = sp.val;
+            PcShot sh; sh.cam = sp.cam; sh.kind = kSClip; sh.label = sp.label; sh.si = sp.si; sh.val = sp.val; sh.alt = sp.alt;
             sh.motion = s_p.recN ? (float)(s_p.recSum / s_p.recN) : 0.0f; sh.motionMax = (float)s_p.recMax; sh.file = W2A(s_p.recDir.substr(s_p.dir.size()));
+            { std::vector<float> last; MenuTestGrab(sc, last); if (last.size() == s_p.recFirst.size() && !last.empty()) sh.cover = MenuTestDiff(s_p.recFirst, last); }   // cambio total del primer al ultimo cuadro (desgaste que queda)
             s_p.shots.push_back(sh); CsvRow(sh);
             Prog("  %s: movimiento medio %.5f (maximo %.5f, %d cuadros)", sp.label.c_str(), sh.motion, sh.motionMax, s_p.recN);
             s_p.phase = 4; return; }
@@ -717,7 +759,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (s_p.recFrame % 2 == 0) { std::vector<float> cap; MenuTestGrab(sc, cap);
             if (!s_p.recPrev.empty() && cap.size() == s_p.recPrev.size()) { const float m = MenuTestDiff(s_p.recPrev, cap); s_p.recSum += m; s_p.recMax = std::max(s_p.recMax, (double)m); s_p.recN++;
                 const WindNow& w = g_windNow; char l[400];
-                snprintf(l, sizeof l, "%s,%s,%d,%.3f,%.2f,%.0f,%.2f,%.2f,%.2f,%.3f,%.3f,%.5f\r\n", kCamSlug[sp.cam], kClipName[std::clamp(sp.si, 0, 2)], s_p.recFrame, 3.0 - (s_p.recEnd - Now()),
+                snprintf(l, sizeof l, "%s,%s,%d,%.3f,%.2f,%.0f,%.2f,%.2f,%.2f,%.3f,%.3f,%.5f\r\n", kCamSlug[sp.cam], (std::string(kCV[std::clamp(sp.si, 0, kCVN - 1)].name) + (sp.alt ? (sp.alt == 1 ? " vista 1" : " vista 2") : "")).c_str(), s_p.recFrame, kCV[std::clamp(sp.si, 0, kCVN - 1)].secs - (s_p.recEnd - Now()),
                     w.speed, w.dirDeg, w.gust, w.turb, w.outside, g_cfg.live[509][0], g_cfg.live[509][1], m);
                 AppendFile(DataDir() + L"grabaciones.csv", l); }
             s_p.recPrev.swap(cap); }
@@ -854,10 +896,23 @@ static void WriteReport(bool cancelled) {
         std::vector<std::pair<float, uint64_t>> cs; for (auto& kv : maxCost) cs.push_back({ kv.second, kv.first }); std::sort(cs.rbegin(), cs.rend());
         o += "  los nuestros que mas cuestan de placa (contra el original del juego):\r\n";
         for (size_t i = 0; i < cs.size() && i < 12; i++) { snprintf(b, sizeof b, "    %+5.2f ms  %s\r\n", cs[i].first, title[cs[i].second].c_str()); o += b; } }
+    // (30/11 07:58) sol libre
+    {   bool head = false;
+        for (int c : kSunCams) { std::string line; float mn = 9, mx = -1, dmx = 0; int n = 0, nan = 0;
+            for (auto& sh : s_p.shots) if (sh.kind == kSSun && sh.cam == c) { n++; mn = std::min(mn, sh.lum); mx = std::max(mx, sh.lum); dmx = std::max(dmx, sh.diff); nan += sh.nonFinite;
+                char q[96]; snprintf(q, sizeof q, " %.0f/%.0f:%.2f", sh.val, sh.tv, sh.lum); line += q; }
+            if (!n) continue;
+            if (!head) { o += "\r\nSOL LIBRE (sombras siguiendo al sol; lado/altura:luz media; fotos en capturas\\sol_libre)\r\n"; head = true; }
+            snprintf(b, sizeof b, "  %-26s luz de %.2f a %.2f, cambio maximo %.3f%s%s\r\n    ", kCamName[c], mn, mx, dmx,
+                dmx < 0.01f ? " -> el sol libre NO cambia esta camara (revisar x101 / x450)" : "", nan ? " -> HAY NaN" : ""); o += b + line + "\r\n"; } }
     // (30/11) grabaciones del viento
-    {   o += "\r\nGRABACIONES DEL VIENTO (3 s por variante, reloj del juego normal; movimiento = diferencia media entre cuadros; detalle por cuadro en grabaciones.csv)\r\n";
-        for (int c : kClipCams) { float m[3] = { -1, -1, -1 }; std::string dir;
-            for (auto& sh : s_p.shots) if (sh.kind == kSClip && sh.cam == c && sh.si >= 0 && sh.si < 3) { m[sh.si] = sh.motion; dir = sh.file; }
+    {   o += "\r\nGRABACIONES DEL VIENTO Y DEL PASTO (3 s por variante del viento con el reloj normal; en las camaras del pasto ademas camara lenta 0.25 y desgaste acelerado, 5 s;\r\n  movimiento = diferencia media entre cuadros; cambio total = primer cuadro contra el ultimo; detalle por cuadro en grabaciones.csv)\r\n";
+        for (int c : kClipCams) { float m[kCVN], tot[kCVN]; for (int v = 0; v < kCVN; v++) m[v] = tot[v] = -1; std::string dir;
+            for (auto& sh : s_p.shots) if (sh.kind == kSClip && sh.cam == c && sh.alt == 0 && sh.si >= 0 && sh.si < kCVN) { m[sh.si] = sh.motion; tot[sh.si] = sh.cover; dir = sh.file; }
+            {   std::string va; for (auto& sh : s_p.shots) if (sh.kind == kSClip && sh.cam == c && (sh.si == 0 || sh.si == 5)) { char q[80]; snprintf(q, sizeof q, " | vista %d %s %.5f", sh.alt, sh.si == 5 ? "pausa" : "normal", sh.motion); va += q; }
+                if (!va.empty()) { snprintf(b, sizeof b, "  %-26s pausa contra normal:", kCamName[c]); o += b + va + "\r\n"; } }
+            if (m[3] >= 0 || m[4] >= 0) { snprintf(b, sizeof b, "  %-26s camara lenta: movimiento %.5f (normal %.5f) | desgaste acelerado: movimiento %.5f, cambio total %.4f (normal %.4f) -> %s\r\n", kCamName[c],
+                m[3], m[0], m[4], tot[4], tot[0], (tot[4] > tot[0] * 1.5f && tot[4] - tot[0] > 0.002f) ? "el desgaste SE VE crecer" : "el desgaste NO se ve crecer en 5 s (revisar: pasto del mod en la repeticion, x441, pisadas)"); o += b; }
             if (m[0] < 0 && m[1] < 0 && m[2] < 0) continue;
             const bool moves = m[2] > 0 && m[1] >= 0 && m[2] > m[1] * 1.5f && m[2] - m[1] > 0.0004f;
             snprintf(b, sizeof b, "  %-26s normal %.5f | calma %.5f | tormenta %.5f -> %s\r\n", kCamName[c], m[0], m[1], m[2],

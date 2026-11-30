@@ -140,8 +140,11 @@ bool FreeCamPadWanted() {
     return lroundf(g_cfg.live[344][0]) != 2;   // "sin bloquear el teclado": el juego sigue con todo, el mando no vuela
 }
 // reloj del juego pedido por el modo foto (-1 = no pide nada: queda lo del menu)
+static std::atomic<float> s_clockOv{-1.0f};   // (30/11 sg9jj5) reloj pedido por la prueba completa (grabaciones: normal / camara lenta)
+void FreeCamClockOverride(float v) { s_clockOv = v; }
 float FreeCamPhotoScale() {
     if (!FreeCamActive()) return -1.0f;
+    if (const float ov = s_clockOv.load(); ov >= 0.0f) return ov;
     const int st = s_phStep.load();
     if (st < 0 || st >= kPhotoN) return -1.0f;
     const float sp = kPhotoSteps[st];
