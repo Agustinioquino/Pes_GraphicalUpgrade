@@ -640,6 +640,7 @@ bool CharNodeToWorld(void* node, const float p[3], float out[3], bool point);   
 bool CharNodeMatrix(void* node, float out[12]);   // (08/11) la matriz entera modelo -> mundo del nodo, 3x4 fila mayor: mundo[r] = out[r*4+0..2] . p + out[r*4+3]
 bool ExprFaceCycle(const float* camPos, const float* camFwd, const void** lock, int dir);   // (14/11 g) cambiar de cara seguida
 bool ExprFaceAny(); bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
+bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge);   // (30/11) con antiguedad maxima
 void SkinTonePresent();                           // guardado diferido + tabla de jugadores con tono propio (194..254)
 bool SkinToneParams(int gameIdx, const SkinToneProf& q, float k, float out[3], float outBody[3]);   // (24/10 c) (kL, m0, m1) en Oklab para pes_skintone.hlsli
 int SkinToneGame(uint32_t id);                    // color de piel del juego guardado para ese jugador (0 = no se sabe)
@@ -774,7 +775,7 @@ size_t MenuTestResults(); bool MenuTestResult_(size_t i, std::string& group, std
 float MenuTestProgress(); const std::wstring& MenuTestDir();
 // (30/11 sg9jj5) PRUEBA COMPLETA (pruebacompleta.cpp): un boton recorre camaras (juego, cara, cuerpo frente / costado / espalda, lejos, pelota, pasto),
 // categorias del menu apagadas / solas, vistas de depuracion y opciones del cuerpo; fotos en diagnostico\completa_<fecha>\capturas, datos en datos_para_claude
-void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
+bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
 const std::string& PruebaStatus(); float PruebaProgress(); int PruebaCamCount(); const char* PruebaCamName(int i); void PruebaCamGo(int i);
 void PruebaFotoNow(); void PruebaFotoPresent(ID3D11Texture2D* frame); const std::string& PruebaFotoMsg();
 std::vector<std::string> PruebaCats(); void PruebaIsolate(const std::string& cat, int mode); int PruebaIsolateMode(); const std::string& PruebaIsolateName();

@@ -1838,15 +1838,17 @@ static void DrawSectionExtras(const std::string& sname) {
             ImGui::TextUnformatted(IcoL(kIcoCamera, TRS("Prueba completa (un boton)")).c_str());
             if (s_fontBold) ImGui::PopFont();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("%s", TRS("Pone el reloj en pausa y recorre sola las camaras: la del juego, la cara de cerca, el cuerpo de frente, de costado y de espalda, lejos, la pelota y el pasto a ras. En cada una apaga cada categoria del menu, mide (FPS, ms, procesador, placa, RAM, memoria de video) y saca una foto; despues prende cada vista de depuracion y, con el cuerpo de frente, prueba cada opcion de cuerpo, kits, piel y ropa en su minimo y su maximo. Las fotos quedan en PES21FX\\diagnostico\\completa_<fecha>\\capturas; los datos, aparte. Para probar la repeticion, apretalo con la repeticion abierta (y en el editor, con el jugador en pantalla). Tarda de 10 a 20 minutos segun los FPS; Esc la corta y deja todo como estaba."));
+            ImGui::TextWrapped("%s", TRS("Pone el reloj en pausa y recorre sola las camaras: la del juego, la cara de cerca, el cuerpo de frente, de costado y de espalda, lejos, la pelota y el pasto a ras. En cada una apaga cada categoria del menu, mide (FPS, ms, procesador, placa, RAM, memoria de video) y saca una foto; despues prende cada vista de depuracion. Al final recorre TODAS las opciones: cada tarjeta de cada categoria prendida y apagada (con su costo) y cada opcion en cada valor, en la camara que le toca (la cara de cerca para la cara, el cuerpo de frente para el cuerpo, el pasto a ras para el pasto). Las fotos quedan en PES21FX\\diagnostico\\completa_<fecha>\\capturas (las del recorrido en capturas\\opciones); los datos, aparte. Para probar la repeticion, apretalo con la repeticion abierta (y en el editor, con el jugador en pantalla). Con el recorrido tarda de 20 a 40 minutos segun los FPS; Esc la corta y deja todo como estaba. Si una opcion cierra el juego, la proxima prueba la saltea."));
             ImGui::PopStyleColor();
-            static bool s_pcSolo = false; static bool s_pcCam[16] = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };
+            static bool s_pcSolo = false, s_pcAll = true; static bool s_pcCam[16] = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };
             if (!PruebaRunning()) {
                 if (ImGui::Button(IcoL(kIcoCamera, TRS("Empezar la prueba completa")).c_str())) {
                     unsigned m = 0; for (int i = 0; i < PruebaCamCount() && i < 16; i++) if (s_pcCam[i]) m |= 1u << i;
-                    g_menuOpen = false; PruebaStart(s_pcSolo, m); }
+                    g_menuOpen = false; PruebaStart(s_pcSolo, m, s_pcAll); }
                 ImGui::SameLine(); ImGui::Checkbox(TRS("Tambien cada categoria sola"), &s_pcSolo);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Ademas de apagar cada categoria, la deja sola (las demas apagadas) y saca otra foto. Duplica el tiempo."));
+                ImGui::SameLine(); ImGui::Checkbox(TRS("Recorrer todas las opciones"), &s_pcAll);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Al final prende y apaga cada tarjeta y pone cada opcion en cada valor, con foto de lo que cambia. Es lo mas largo de la prueba."));
                 if (ImGui::TreeNode(TRS("Camaras que recorre"))) {
                     for (int i = 0; i < PruebaCamCount() && i < 16; i++) ImGui::Checkbox(TRS(PruebaCamName(i)), &s_pcCam[i]);
                     ImGui::TreePop(); }
