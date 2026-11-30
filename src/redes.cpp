@@ -135,7 +135,7 @@ void Install() {
 
 bool RedesNetPos(const float* ref, float out[3]) {
     const int now = PresentNo(); int best = -1; float bd = 1e30f;
-    for (int k = 0; k < 2; k++) { if (!s_netSeen[k] || now - s_netSeen[k] > 600) continue;
+    for (int k = 0; k < 2; k++) { if (!s_netSeen[k]) continue;   // (30/11 16:0x) la ultima vez que se simulo, aunque haga rato (en la repeticion la red puede estar dormida)
         const float dx = s_netPos[k][0] - ref[0], dz = s_netPos[k][2] - ref[2], d = dx * dx + dz * dz; if (d < bd) { bd = d; best = k; } }
     if (best < 0) return false; memcpy(out, s_netPos[best], 12); return true;
 }

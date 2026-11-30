@@ -43,7 +43,7 @@
 namespace fx {
 
 void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);   // gpumeter.cpp
-bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out);       // menutest.cpp (grilla de 48x27 luminancias)
+bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out);       // menutest.cpp (grilla de 128x72 luminancias; 30/11 16:0x)
 float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b);
 bool PitchBallPos(float out[3]);                                      // pitchwear.cpp
 
@@ -156,7 +156,7 @@ static bool CamApply(int i, const char** why) {
         Place(p, t); return true; }
     case kCRed: {   // (30/11 07:5x, Agustin: "revisa las redes") la red simulada mas cerca de la jugada, desde la cancha, a 5.5 m
         const float* ref = s_sub.ball ? s_sub.b : s_sub.face ? s_sub.c : s_sub.hp; float n[3];
-        if (!RedesNetPos(ref, n) || !FinitePt(n)) { *why = "ninguna red de arco simulada en los ultimos 10 s (red quieta o fuera de la escena)"; return false; }
+        if (!RedesNetPos(ref, n) || !FinitePt(n)) { *why = "ninguna red de arco se simulo en este partido (red dormida desde que cargo, o redes.cpp sin engancharse: ver el log)"; return false; }
         const float inw[3] = { -n[0], 0.0f, -n[2] }; float d[3]; Flat(inw, d);
         t[0] = n[0]; t[1] = std::clamp(n[1], 0.6f, 1.6f); t[2] = n[2];
         for (int k = 0; k < 3; k++) p[k] = t[k] + d[k] * 5.5f; p[1] = 1.7f;
@@ -678,7 +678,8 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSShHi: if (!s_hiPS) { s_p.si++; return; } g_shaderHi = sp.sh; settle = 4; break;
         case kSClip: { const ClipVar& cv = kCV[std::clamp(sp.si, 0, kCVN - 1)]; SetVal(s_p.touched, 510, 0, cv.wind); settle = 75;
             if (cv.wear) { SetVal(s_p.touched, 437, 3, 20.0f); SetVal(s_p.touched, 441, 0, 1.0f); settle = 20; }
-            FreeCamClockOverride(cv.clock); break; }
+            FreeCamClockOverride(cv.clock);
+            FreeCamPhotoPause(cv.clock < 0.03f); break; }   // (30/11 16:0x, prueba de verano: "normal" y "pausa" daban lo mismo) en la repeticion la pausa del modo foto manda antes que el reloj: se saca mientras graba
         case kSSun: SetVal(s_p.touched, 101, 0, 1.0f); SetVal(s_p.touched, 450, 0, 1.0f); SetVal(s_p.touched, 450, 1, 0.0f); SetVal(s_p.touched, 450, 3, 0.0f);
             SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30; break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
@@ -743,7 +744,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         s_p.phase = 4; return; }
     case 4:   // volver atras
         Undo(s_p.touched); g_shaderOff = 0; g_shaderHi = 0; s_p.si++; s_p.phase = 0;
-        if (sp.kind == kSClip) { FreeCamClockOverride(-1.0f); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
+        if (sp.kind == kSClip) { FreeCamClockOverride(-1.0f); FreeCamPhotoPause(true); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
         if (sp.kind == kSShOff || sp.kind == kSShHi) { s_p.wait = 3; return; }
         s_p.wait = (sp.kind == kSCatSolo || sp.kind == kSCatOff || sp.kind == kSCard) ? 12 : sp.kind == kSOpt ? 3 : 4; return;
     case 8: {   // grabando (clip del viento)

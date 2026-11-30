@@ -239,7 +239,7 @@ static float Half(unsigned short h) {
 }
 
 // muestrea la imagen en una grilla de 48x27 luminancias
-static bool Capture(IDXGISwapChain* sc, std::vector<float>& out) {
+static bool Capture(IDXGISwapChain* sc, std::vector<float>& out, int GW = 48, int GH = 27) {
     if (!g_dev.dev || !g_dev.imm) return false;
     ID3D11Texture2D* bb = nullptr;
     if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb)) || !bb) return false;
@@ -254,7 +254,6 @@ static bool Capture(IDXGISwapChain* sc, std::vector<float>& out) {
     bb->Release();
     D3D11_MAPPED_SUBRESOURCE m;
     if (FAILED(g_dev.imm->Map(s_stage, 0, D3D11_MAP_READ, 0, &m))) return false;
-    const int GW = 48, GH = 27;
     out.assign(GW * GH, 0.f);
     bool bgr = (d.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS);
     bool rgb8 = (d.Format == DXGI_FORMAT_R8G8B8A8_UNORM || d.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS);
@@ -286,8 +285,17 @@ static float Diff(const std::vector<float>& a, const std::vector<float>& b) {
 }
 
 // (30/11 sg9jj5) para la prueba completa (pruebacompleta.cpp)
-bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out) { return Capture(sc, out); }
-float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b) { return Diff(a, b); }
+// (30/11 16:0x, prueba de verano: casi todas las opciones de la cara salian "no cambia" con 0.001-0.002) la grilla de 48x27 solo miraba 4x4
+// pixeles en el centro de cada celda de 40x40 (1 % de la imagen) y el promedio diluia un cambio en la cara. Ahora 128x72 y la diferencia es
+// la mayor entre el promedio y un cuarto del percentil 98 (un cambio fuerte en una parte chica de la imagen tambien cuenta).
+bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out) { return Capture(sc, out, 128, 72); }
+float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b) {
+    if (a.size() != b.size() || a.empty()) return 0;
+    std::vector<float> d(a.size()); double s = 0;
+    for (size_t i = 0; i < a.size(); i++) { d[i] = fabsf(a[i] - b[i]); if (!std::isfinite(d[i])) d[i] = 1.0f; s += d[i]; }
+    const size_t k = (size_t)(0.98 * (d.size() - 1)); std::nth_element(d.begin(), d.begin() + k, d.end());
+    return std::max((float)(s / a.size()), 0.25f * d[k]);
+}
 
 // aplica el cambio de prueba al grupo gi (devuelve false si no se puede probar)
 static bool Apply(int gi) {
