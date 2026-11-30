@@ -643,7 +643,7 @@ bool CharNodeToWorld(void* node, const float p[3], float out[3], bool point);   
 bool CharNodeMatrix(void* node, float out[12]);   // (08/11) la matriz entera modelo -> mundo del nodo, 3x4 fila mayor: mundo[r] = out[r*4+0..2] . p + out[r*4+3]
 bool ExprFaceCycle(const float* camPos, const float* camFwd, const void** lock, int dir);   // (14/11 g) cambiar de cara seguida
 bool ExprFaceAny(); bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
-bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge);   // (30/11) con antiguedad maxima
+bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge, bool onPitch = false);   // (30/11 17:0x) onPitch: prefiere caras dentro de la cancha   // (30/11) con antiguedad maxima
 void SkinTonePresent();                           // guardado diferido + tabla de jugadores con tono propio (194..254)
 bool SkinToneParams(int gameIdx, const SkinToneProf& q, float k, float out[3], float outBody[3]);   // (24/10 c) (kL, m0, m1) en Oklab para pes_skintone.hlsli
 int SkinToneGame(uint32_t id);                    // color de piel del juego guardado para ese jugador (0 = no se sabe)

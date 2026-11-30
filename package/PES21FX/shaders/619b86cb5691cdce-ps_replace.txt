@@ -287,6 +287,36 @@ void main(
   // atraviesa la hoja (y57, x414 / z436, sol bajo) va con la mitad de su contraste alrededor de 0.5. 0 = como antes
   float trCn = lerp(trC, lerp(0.5, trC, 0.5), saturate(IniParams.Load(int2(496,0)).x));
   bool skinC = cmpOn && (tyC == 0) && (abs(gmC.z - 0.98039) < 0.003);
+  // (30/11 sg9jj5, Agustin: "arreglar esos cortes en caras genericas") En las caras genericas el borde del pelo (headshell: la franja escalonada
+  // de la frente, con la marca de pelo) y la union cara / cuello (linea de 1-2 px) tienen el color de la piel pero no su marca: la composicion les
+  // daba otra luz (sin el piso de oclusion de la piel, sin el tono ni la v3) y se veia el corte (con 619b apagado desaparece). Si el pixel tiene
+  // color de piel y a menos de 3 cm sobre la superficie hay piel marcada a la misma profundidad y del mismo color, se trata como piel.
+  // Solo hasta 40 m; el pelo oscuro, la camiseta y el pasto no pasan el filtro de color (sin lecturas extra).
+  if (cmpOn && !skinC && tyC == 0 && !mouthM) {
+    float3 aP = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
+    float sP = dot(aP, 1.0); float3 cP = aP / max(sP, 1e-4);
+    if (sP > 0.25 && cP.r > cP.g && cP.g > cP.b && cP.r > 0.36 && cP.r < 0.56 && cP.b > 0.10 && cP.b < 0.30) {
+      float zP = PESLinZ(uvC);
+      if (zP > 0.1 && zP < 40.0) {
+        float mmPx = max(2000.0 * abs(g_psScene.m_projectionParam.x) * zP * g_psSystem.m_renderBuffer.z, 1e-4);   // mm por pixel
+        bool hit = false;
+        [loop] for (int rI = 0; rI < 3 && !hit; rI++) {
+          float rPx = clamp((rI == 0 ? 4.0 : (rI == 1 ? 12.0 : 30.0)) / mmPx, 1.5 + rI, 48.0);
+          [loop] for (int dI = 0; dI < 8 && !hit; dI++) {
+            float aD = dI * 0.7853982 + rI * 0.3926991;
+            float2 uvN = uvC + float2(cos(aD), sin(aD)) * rPx * g_psSystem.m_renderBuffer.zw;
+            if (any(uvN < 0.0) || any(uvN > 1.0)) continue;
+            if (abs(inGBufferMaterial.SampleLevel(g_samplerPoint_Clamp_s, uvN, 0).z - 0.98039) >= 0.003) continue;
+            if (abs(PESLinZ(uvN) - zP) > 0.03 + 0.002 * zP) continue;
+            float3 aN = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvN, 0).xyz; float sN = dot(aN, 1.0);
+            float3 dC = aN / max(sN, 1e-4) - cP;
+            hit = dot(dC, dC) < 0.0009 && sP > 0.6 * sN && sP < 1.6 * sN;   // mismo color (3 % en rgb normalizado) y brillo parecido
+          }
+        }
+        skinC = hit;
+      }
+    }
+  }
   // (12/11, Agustin: "a la pelota le falta tener una luz de el cielo tambien un poco") la pelota y los botines son tipo 1 (como los carteles)
   // y el tipo 1 no recibia la luz de cielo (x47) ni el reflejo del cielo (151). El PS de la pelota / botines (aadffecf) marca RT2.w = 1 (el
   // tipo 1 no usa ese canal: ni la luz del sol ni la composicion lo leen). z440 = cuanto cielo reciben (0 = como antes, sin cielo)

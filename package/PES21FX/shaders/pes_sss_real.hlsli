@@ -88,7 +88,9 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float3 Ps = PesSssPos(uvS, m_projectionParam.z / (dRaw - m_projectionParam.w));
     float r3 = max(length(Ps - P0) * 1000.0, rmm);          // distancia real entre los dos puntos de la piel, mm
     float pdf = dot(PesSssR(rmm / capS, dmm), 1.0 / 3.0);          // con que densidad se eligio este punto (mezcla de los tres canales)
-    float3 w = PesSssR(r3, dmm) / max(pdf, 1e-9) * skS;
+    // (30/11 sg9jj5) de muy cerca (capS < 1) el disco se encoge entero: el peso va con la distancia real en la misma escala que el
+    // muestreo (r3 / capS). Antes se pesaba con r3 sin escalar: el centro pesaba de mas y en los primeros planos la piel casi no difundia
+    float3 w = PesSssR(r3 / capS, dmm) / max(pdf, 1e-9) * skS;
     acc += w * inLight.SampleLevel(sPoint, uvS, 0).xyz;
     wsum += w;
   }

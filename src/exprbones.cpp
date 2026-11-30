@@ -1283,18 +1283,20 @@ bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, 
 }
 // (30/11 sg9jj5) igual, con la antiguedad maxima a elegir: la prueba completa pone el reloj en pausa y el juego puede dejar de evaluar
 // los esqueletos (la cara queda donde estaba: el dato viejo sirve)
-bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge) {
+bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge, bool onPitch) {
     std::lock_guard<std::mutex> lk(s_hpMx);
     const double now = Now();
     int best = -1;
-    if (lock && *lock) for (int i = 0; i < kHpN; i++) if (s_hp[i].node == *lock && now - s_hp[i].t < (std::max)(3.0, maxAge)) { best = i; break; }   // el fijado sigue aunque no llegue un rato
+    // (30/11 17:0x) dentro de la cancha (x largo 52.5, z ancho 34, como pitchwear): la banca y los alcanzapelotas quedan afuera
+    auto inPitch = [&](int i) { return fabsf(s_hp[i].c[0]) < 52.5f && fabsf(s_hp[i].c[2]) < 34.0f; };
+    if (lock && *lock) for (int i = 0; i < kHpN; i++) if (s_hp[i].node == *lock && now - s_hp[i].t < (std::max)(3.0, maxAge) && (!onPitch || inPitch(i))) { best = i; break; }   // el fijado sigue aunque no llegue un rato
     if (best < 0) {
         float bs = -1e9f;
         for (int i = 0; i < kHpN; i++) {
             if (!s_hp[i].node || now - s_hp[i].t >= maxAge) continue;
             float d[3] = { s_hp[i].c[0] - camPos[0], s_hp[i].c[1] - camPos[1], s_hp[i].c[2] - camPos[2] };
             const float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            const float sc = (l > 1e-3f ? (d[0] * camFwd[0] + d[1] * camFwd[1] + d[2] * camFwd[2]) / l : 1.0f) - 0.002f * l;   // al centro y, a igualdad, cerca
+            const float sc = (l > 1e-3f ? (d[0] * camFwd[0] + d[1] * camFwd[1] + d[2] * camFwd[2]) / l : 1.0f) - 0.002f * l - ((onPitch && !inPitch(i)) ? 10.0f : 0.0f);   // al centro y, a igualdad, cerca; con onPitch los de afuera solo si no hay otro
             if (sc > bs) { bs = sc; best = i; }
         }
         if (best < 0) return false;

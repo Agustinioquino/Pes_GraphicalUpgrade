@@ -100,7 +100,8 @@ static void SubjectRefresh() {
     float fwd[3] = { sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch) };
     float c[3], fw[3], up[3]; double age = 0;
     // (30/11) con el reloj en pausa el juego puede dejar de evaluar los esqueletos: sirve el ultimo dato (hasta 60 s)
-    if (ExprFaceFrameAge(pos, fwd, &s_sub.lock, c, fw, up, &age, 60.0) && FinitePt(c) && Len3(fw) > 0.5f) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; }
+    // (30/11 17:0x, Agustin: "enfoca un jugador real que este en el partido") la cara de la prueba es la de un jugador DENTRO de la cancha, no un suplente de la banca
+    if (ExprFaceFrameAge(pos, fwd, &s_sub.lock, c, fw, up, &age, 60.0, true) && FinitePt(c) && Len3(fw) > 0.5f) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; }
     float b[3]; if (PitchBallPos(b) && FinitePt(b)) { memcpy(s_sub.b, b, 12); s_sub.ball = true; }
 }
 // pone la camara i; false si no hay con que (sin cara a la vista, sin pelota). why = motivo
@@ -426,6 +427,8 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
         for (int k = 0; k < (int)s_p.cats.size(); k++) { const PcCat& ct = s_p.cats[k]; if (!(ct.cams & (1u << c)) || ct.toggles.empty()) continue;
             PcStep sf; sf.kind = kSCatOff; sf.cam = c; sf.cat = k; sf.label = "sin " + ct.name; s_p.steps.push_back(sf);
             if (solo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = k; so.label = "solo " + ct.name; s_p.steps.push_back(so); } }
+        // (30/11 17:0x, Agustin: "comparaste con la vista original?") una foto con TODAS las categorias apagadas: lo mas cerca del juego sin el mod
+        if (c == kCJuego || c == kCCara || c == kCFrente || c == kCOjos || c == kCPelo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = -1; so.label = "sin el mod (todas las categorias apagadas)"; s_p.steps.push_back(so); }
         for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!(ViewCams(d) & (1u << c))) continue;
             for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
         // (30/11) las opciones de cada tarjeta van en el recorrido de todas las opciones (BuildSweep, al terminar las camaras)
@@ -808,7 +811,7 @@ static void WriteReport(bool cancelled) {
         snprintf(b, sizeof b, "  %-24s %s (%d tarjetas prendidas)\r\n      imagen: %s\r\n      costo: %s\r\n      tarjetas:", ct.name.c_str(), seen ? "FUNCIONA" : "NO SE VE EN NINGUNA CAMARA (revisar: fallo o no hay nada de eso a la vista)",
             (int)ct.toggles.size(), where.c_str(), cost.empty() ? "sin medir" : cost.c_str()); o += b;
         for (int gi : ct.toggles) o += " " + g_cfg.groups[gi].title + ";"; o += "\r\n"; }
-    if (s_p.solo) { o += "\r\nCADA CATEGORIA SOLA (las demas apagadas)\r\n";
+    if (s_p.solo || std::any_of(s_p.shots.begin(), s_p.shots.end(), [](const PcShot& x) { return x.kind == kSCatSolo; })) { o += "\r\nCADA CATEGORIA SOLA (las demas apagadas) Y SIN EL MOD (todas apagadas)\r\n";
         for (auto& sh : s_p.shots) if (sh.kind == kSCatSolo) { const PcCamRes& cr = s_p.cam[sh.cam];
             snprintf(b, sizeof b, "  %-18s %-30s imagen %.4f | %s | %s\r\n", kCamSlug[sh.cam], sh.label.c_str(), sh.diff, sh.measured ? PerfLine(sh.pr, sh.gpuMs, nullptr).c_str() : "", sh.file.c_str()); o += b; (void)cr; } }
     // vistas
