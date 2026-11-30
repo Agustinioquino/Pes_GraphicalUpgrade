@@ -43,6 +43,8 @@ bool PitchBallPos(float out[3]);                                      // pitchwe
 static const char* const kZoneNm2[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha",
     "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus" };
 
+// (30/11) OJO: los tipos llevan el prefijo Pc: menutest.cpp ya tiene un fx::Step y banca.cpp un fx::State con otra forma; con el mismo
+// nombre el enlazador usa UNA sola copia de vector<Step>::... y la prueba completa se colgaba al empezar (cierre 23:24, d3d11+0x18696).
 // ---------------------------------------------------------------- camaras
 enum { kCJuego, kCCara, kCFrente, kCCostado, kCEspalda, kCLejos, kCPelota, kCPasto, kCamN };
 static const char* const kCamName[kCamN] = { "juego (la camara al empezar)", "cara de cerca", "cuerpo de frente", "cuerpo de costado", "cuerpo de espalda",
@@ -54,14 +56,14 @@ const char* PruebaCamName(int i) { return kCamName[std::clamp(i, 0, kCamN - 1)];
 static float Len3(const float* v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
 static bool FinitePt(const float* v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && fabsf(v[0]) < 5000.f && fabsf(v[1]) < 5000.f && fabsf(v[2]) < 5000.f; }
 
-struct Subject {
+struct PcSubject {
     bool face = false, ball = false, home = false;
     float c[3] = {}, fw[3] = { 0, 0, 1 }, up[3] = { 0, 1, 0 };   // cara
     float b[3] = {};                                               // pelota
     float hp[3] = {}, hyaw = 0, hpitch = 0;                       // camara del juego (pose de la camara libre al prenderse)
     const void* lock = nullptr;
 };
-static Subject s_sub;
+static PcSubject s_sub;
 
 static void HomeFwd(float f[3]) { f[0] = sinf(s_sub.hyaw) * cosf(s_sub.hpitch); f[1] = sinf(s_sub.hpitch); f[2] = cosf(s_sub.hyaw) * cosf(s_sub.hpitch); }
 static void Flat(const float* v, float o[3]) { o[0] = v[0]; o[1] = 0; o[2] = v[2]; float l = Len3(o); if (l < 1e-4f) { o[0] = 0; o[2] = 1; l = 1; } o[0] /= l; o[2] /= l; }
@@ -149,13 +151,13 @@ static unsigned ViewCams(const DebugParam& d) {
 }
 static bool SweepCat(const std::string& s) { return s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Ropa", 0) == 0; }
 
-struct Cat { std::string name; std::vector<int> groups; std::vector<int> toggles; unsigned cams = 0; };
-static std::vector<Cat> BuildCats() {
-    std::vector<Cat> v;
+struct PcCat { std::string name; std::vector<int> groups; std::vector<int> toggles; unsigned cams = 0; };
+static std::vector<PcCat> BuildCats() {
+    std::vector<PcCat> v;
     for (int i = 0; i < (int)g_cfg.groups.size(); i++) {
         const MenuGroup& g = g_cfg.groups[i]; if (CatSkip(g.section)) continue;
-        Cat* c = nullptr; for (auto& x : v) if (x.name == g.section) { c = &x; break; }
-        if (!c) { v.push_back(Cat()); c = &v.back(); c->name = g.section; c->cams = CatCams(g.section); }
+        PcCat* c = nullptr; for (auto& x : v) if (x.name == g.section) { c = &x; break; }
+        if (!c) { v.push_back(PcCat()); c = &v.back(); c->name = g.section; c->cams = CatCams(g.section); }
         c->groups.push_back(i);
         if (g.tIdx >= 0 && g.tIdx < kParamCount && g_cfg.live[g.tIdx][g.tComp] >= 0.5f) c->toggles.push_back(i);
     }
@@ -164,24 +166,24 @@ static std::vector<Cat> BuildCats() {
 
 // ---------------------------------------------------------------- estado
 enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider };
-struct Step { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label; };
-struct Shot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; };
-struct CamRes { bool ok = false; std::string why; float noise = 0; std::vector<float> base; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; std::string prof; };
-struct Touch { int idx, comp; float orig; };
-struct State {
-    bool active = false; std::vector<Step> steps; size_t si = 0; int phase = 0, wait = 0;
-    std::vector<Cat> cats; CamRes cam[kCamN]; std::vector<Shot> shots; std::vector<std::string> camShots[kCamN];
-    std::vector<Touch> touched;          // lo que cambio el paso en curso (se vuelve atras al terminarlo)
+struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label; };
+struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; };
+struct PcCamRes { bool ok = false; std::string why; float noise = 0; std::vector<float> base; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; std::string prof; };
+struct PcTouch { int idx, comp; float orig; };
+struct PcState {
+    bool active = false; std::vector<PcStep> steps; size_t si = 0; int phase = 0, wait = 0;
+    std::vector<PcCat> cats; PcCamRes cam[kCamN]; std::vector<PcShot> shots; std::vector<std::string> camShots[kCamN];
+    std::vector<PcTouch> touched;          // lo que cambio el paso en curso (se vuelve atras al terminarlo)
     float fcSaved[4] = {}, followSaved = 0, meterSaved = 0; bool fcWasOn = false; float fcPos[3] = {}, fcYaw = 0, fcPitch = 0;
     bool solo = false; unsigned camMask = 0xFFFF;
     std::wstring dir; char date[32] = {}; std::string status, scene; FILE* prog = nullptr; long long logOff = 0; size_t nGroups = 0;
     PerfWin pw; double t0 = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0; double measEnd = 0; int profRuns0 = 0; double profT0 = 0;
     std::vector<float> grabA; double startT = 0;
 };
-static State s_p;
+static PcState s_p;
 
 // aislamiento manual (PruebaIsolate)
-static std::vector<Touch> s_iso; static int s_isoCat = -1, s_isoMode = 0; static std::string s_isoName;
+static std::vector<PcTouch> s_iso; static int s_isoCat = -1, s_isoMode = 0; static std::string s_isoName;
 bool PruebaActive() { return s_p.active || !s_iso.empty(); }
 bool PruebaRunning() { return s_p.active; }
 const std::string& PruebaStatus() { return s_p.status; }
@@ -191,14 +193,14 @@ static void Prog(const char* fmt, ...) {
     char b[900]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     if (s_p.prog) { SYSTEMTIME st; GetLocalTime(&st); fprintf(s_p.prog, "[%02d:%02d:%02d.%03d] %s\r\n", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, b); fflush(s_p.prog); }
 }
-static void SetVal(std::vector<Touch>& t, int idx, int comp, float v) {
+static void SetVal(std::vector<PcTouch>& t, int idx, int comp, float v) {
     if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3) return;
     bool seen = false; for (auto& x : t) if (x.idx == idx && x.comp == comp) { seen = true; break; }
     if (!seen) t.push_back({ idx, comp, g_cfg.live[idx][comp] });
     g_cfg.live[idx][comp] = v;
 }
-static void Undo(std::vector<Touch>& t) { for (auto it = t.rbegin(); it != t.rend(); ++it) g_cfg.live[it->idx][it->comp] = it->orig; t.clear(); }
-static void CatOff(std::vector<Touch>& t, const Cat& c) { for (int gi : c.toggles) { const MenuGroup& g = g_cfg.groups[gi]; SetVal(t, g.tIdx, g.tComp, 0.0f); } }
+static void Undo(std::vector<PcTouch>& t) { for (auto it = t.rbegin(); it != t.rend(); ++it) g_cfg.live[it->idx][it->comp] = it->orig; t.clear(); }
+static void CatOff(std::vector<PcTouch>& t, const PcCat& c) { for (int gi : c.toggles) { const MenuGroup& g = g_cfg.groups[gi]; SetVal(t, g.tIdx, g.tComp, 0.0f); } }
 
 static std::wstring Slug(const std::string& s, size_t max = 30) {
     std::wstring o; for (unsigned char ch : s) { if (o.size() >= max) break; if (isalnum(ch)) o += (wchar_t)tolower(ch); else if (!o.empty() && o.back() != L'_') o += L'_'; }
@@ -224,7 +226,7 @@ static std::string PerfLine(const PerfRun& r, double gpuMs, const double* zone) 
     return o;
 }
 static std::string CsvEsc(const std::string& s) { std::string o = "\""; for (char c : s) { if (c == '"') o += "\"\""; else if (c == '\r' || c == '\n') o += ' '; else o += c; } return o + "\""; }
-static void CsvRow(const Shot& s) {
+static void CsvRow(const PcShot& s) {
     char b[700]; const PerfRun& r = s.pr;
     if (s.measured) snprintf(b, sizeof b, ",%.5f,%.2f,%.3f,%.3f,%.3f,%.1f,%.1f,%.0f,%.0f,%.0f,%.2f\r\n", s.diff, r.fps, r.frameMs, s.gpuMs, r.waitMs, r.procCpu, r.gpu3d, r.wsMB, r.privMB, r.vramMB, r.rdMBs + r.wrMBs);
     else snprintf(b, sizeof b, ",%.5f,,,,,,,,,,\r\n", s.diff);
@@ -314,7 +316,7 @@ void PruebaStart(bool solo, unsigned camMask) {
     if (s_p.active) return;
     if (!s_iso.empty()) { Undo(s_iso); s_isoCat = -1; s_isoMode = 0; s_isoName.clear(); }
     if (MenuTestActive()) return;   // la prueba automatica o la busqueda del cuelgue en curso
-    s_p = State();
+    s_p = PcState();
     s_p.solo = solo; s_p.camMask = camMask ? camMask : 0xFFFF; s_p.scene = SceneNow(); s_p.startT = Now();
     SYSTEMTIME st; GetLocalTime(&st); wchar_t n[48];
     swprintf(n, 48, L"completa_%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
@@ -330,21 +332,21 @@ void PruebaStart(bool solo, unsigned camMask) {
     // pasos
     for (int c = 0; c < kCamN; c++) {
         if (!(s_p.camMask & (1u << c))) continue;
-        Step sc; sc.kind = kSCam; sc.cam = c; sc.label = kCamName[c]; s_p.steps.push_back(sc);
-        Step sb; sb.kind = kSBase; sb.cam = c; sb.label = "base"; s_p.steps.push_back(sb);
-        if (c == kCJuego || c == kCCara || c == kCFrente || c == kCLejos || c == kCPasto) { Step sp; sp.kind = kSProf; sp.cam = c; sp.label = "perfil de la placa por shader"; s_p.steps.push_back(sp); }
-        Step ss; ss.kind = kSState; ss.cam = c; ss.label = "estado de los sistemas"; s_p.steps.push_back(ss);
-        for (int k = 0; k < (int)s_p.cats.size(); k++) { const Cat& ct = s_p.cats[k]; if (!(ct.cams & (1u << c)) || ct.toggles.empty()) continue;
-            Step sf; sf.kind = kSCatOff; sf.cam = c; sf.cat = k; sf.label = "sin " + ct.name; s_p.steps.push_back(sf);
-            if (solo) { Step so; so.kind = kSCatSolo; so.cam = c; so.cat = k; so.label = "solo " + ct.name; s_p.steps.push_back(so); } }
+        PcStep sc; sc.kind = kSCam; sc.cam = c; sc.label = kCamName[c]; s_p.steps.push_back(sc);
+        PcStep sb; sb.kind = kSBase; sb.cam = c; sb.label = "base"; s_p.steps.push_back(sb);
+        if (c == kCJuego || c == kCCara || c == kCFrente || c == kCLejos || c == kCPasto) { PcStep sp; sp.kind = kSProf; sp.cam = c; sp.label = "perfil de la placa por shader"; s_p.steps.push_back(sp); }
+        PcStep ss; ss.kind = kSState; ss.cam = c; ss.label = "estado de los sistemas"; s_p.steps.push_back(ss);
+        for (int k = 0; k < (int)s_p.cats.size(); k++) { const PcCat& ct = s_p.cats[k]; if (!(ct.cams & (1u << c)) || ct.toggles.empty()) continue;
+            PcStep sf; sf.kind = kSCatOff; sf.cam = c; sf.cat = k; sf.label = "sin " + ct.name; s_p.steps.push_back(sf);
+            if (solo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = k; so.label = "solo " + ct.name; s_p.steps.push_back(so); } }
         for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!(ViewCams(d) & (1u << c))) continue;
-            for (int k = 0; k < d.nViews; k++) { Step sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
+            for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
         if (c == kCFrente) for (int gi = 0; gi < (int)g_cfg.groups.size(); gi++) { const MenuGroup& g = g_cfg.groups[gi]; if (!SweepCat(g.section)) continue;
             if (g.tIdx >= 0 && g.tIdx < kParamCount && g_cfg.live[g.tIdx][g.tComp] < 0.5f) continue;   // tarjeta apagada: sus opciones no hacen nada
             for (int si = 0; si < (int)g.sliders.size(); si++) { const MenuSlider& sl = g.sliders[si];
                 if (!sl.ext.empty() || sl.idx < 0 || sl.idx >= kParamCount || (sl.idx == g.tIdx && sl.comp == g.tComp)) continue;
                 float lo = sl.lo, hi = sl.hi; if (!sl.optVals.empty()) { lo = sl.optVals.front(); hi = sl.optVals.back(); } else if (!sl.options.empty()) { lo = 0; hi = (float)(sl.options.size() - 1); }
-                for (int e = 0; e < 2; e++) { Step sw; sw.kind = kSSlider; sw.cam = c; sw.gi = gi; sw.si = si; sw.idx = sl.idx; sw.comp = sl.comp; sw.val = e ? hi : lo;
+                for (int e = 0; e < 2; e++) { PcStep sw; sw.kind = kSSlider; sw.cam = c; sw.gi = gi; sw.si = si; sw.idx = sl.idx; sw.comp = sl.comp; sw.val = e ? hi : lo;
                     sw.label = g.title + " > " + sl.label + (e ? " (maximo)" : " (minimo)"); s_p.steps.push_back(sw); } } }
     }
     // la camara libre y el reloj: se guardan y se pone la camara libre (bloquea el teclado del juego) sin seguir la cara, zoom 1
@@ -353,7 +355,7 @@ void PruebaStart(bool solo, unsigned camMask) {
     g_cfg.live[346][0] = 0.0f; g_cfg.live[344][2] = 1.0f; if (!s_p.fcWasOn) g_cfg.live[344][0] = 1.0f;
     s_p.meterSaved = g_cfg.live[375][0]; g_cfg.live[375][0] = 1.0f;
     PerfUse(true); GpuShaderProfHold(true);
-    s_sub = Subject();
+    s_sub = PcSubject();
     s_p.nGroups = g_cfg.groups.size();
     s_p.active = true; s_p.si = 0; s_p.phase = 0; s_p.wait = 30;   // la camara libre se prende y toma la pose del juego
     s_p.status = "Prueba completa: preparando (no toques nada; Esc corta)";
@@ -383,7 +385,7 @@ static void MeasEnd(PerfRun& r, double& gpuMs, double* zone) {
     const int n = gn - s_p.g0N; gpuMs = n > 0 ? (g - s_p.g0) / n : 0;
     const int fr = r.frames > 0 ? r.frames : 1; for (int k = 0; k < kGpuZoneN; k++) zone[k] = (z[k] - s_p.z0[k]) / fr;
 }
-static bool StepMeasured(const Step& sp) { return sp.kind == kSBase || sp.kind == kSCatOff || sp.kind == kSCatSolo; }
+static bool StepMeasured(const PcStep& sp) { return sp.kind == kSBase || sp.kind == kSCatOff || sp.kind == kSCatSolo; }
 static void SkipCam(int cam) { while (s_p.si + 1 < s_p.steps.size() && s_p.steps[s_p.si + 1].cam == cam && s_p.steps[s_p.si + 1].kind != kSCam) s_p.si++; }
 
 void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
@@ -401,8 +403,8 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         s_p.wait = 10; return;
     }
     if (s_p.si >= s_p.steps.size()) { Finish(false); return; }
-    Step& sp = s_p.steps[s_p.si];
-    CamRes& cr = s_p.cam[sp.cam];
+    PcStep& sp = s_p.steps[s_p.si];
+    PcCamRes& cr = s_p.cam[sp.cam];
     char b[400];
     switch (s_p.phase) {
     case 0: {   // aplicar
@@ -431,7 +433,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     case 2: if (Now() < s_p.measEnd) return;
         s_p.phase = 3; return;
     case 3: {   // foto (+ medicion)
-        Shot sh; sh.cam = sp.cam; sh.kind = sp.kind; sh.cat = sp.cat; sh.label = sp.label;
+        PcShot sh; sh.cam = sp.cam; sh.kind = sp.kind; sh.cat = sp.cat; sh.label = sp.label;
         if (StepMeasured(sp)) { MeasEnd(sh.pr, sh.gpuMs, sh.zone); sh.measured = true; }
         std::vector<float> cap; MenuTestGrab(sc, cap);
         wchar_t nm[120];
@@ -463,7 +465,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
 }
 
 // ---------------------------------------------------------------- informe
-static float Thr(const CamRes& c) { return std::max(0.0025f, c.noise * 3.0f); }
+static float Thr(const PcCamRes& c) { return std::max(0.0025f, c.noise * 3.0f); }
 static void WriteReport(bool cancelled) {
     if (s_p.dir.empty()) return;
     std::string o, perf; char b[1500];
@@ -471,17 +473,17 @@ static void WriteReport(bool cancelled) {
     o += "Diferencia de imagen: promedio de luminancia (0..1) en una grilla de 48x27 contra la base de la misma camara. Cuenta como 'cambia' si supera 3 veces el ruido de la escena (minimo 0.0025).\r\n";
     o += "Costo = lo que gana el cuadro con la categoria apagada (ms del cuadro de la base - ms sin ella). Todo con el reloj del juego en pausa.\r\n\r\n";
     o += "CAMARAS\r\n";
-    for (int c = 0; c < kCamN; c++) { const CamRes& cr = s_p.cam[c]; if (!(s_p.camMask & (1u << c))) continue;
+    for (int c = 0; c < kCamN; c++) { const PcCamRes& cr = s_p.cam[c]; if (!(s_p.camMask & (1u << c))) continue;
         if (!cr.ok) snprintf(b, sizeof b, "  %-28s SALTADA: %s\r\n", kCamName[c], cr.why.empty() ? "no llego" : cr.why.c_str());
         else snprintf(b, sizeof b, "  %-28s %.1f FPS, %.2f ms, ruido %.4f\r\n", kCamName[c], cr.pr.fps, cr.pr.frameMs, cr.noise);
         o += b; }
     // categorias
     o += "\r\nCATEGORIAS DEL MENU (apagando sus interruptores prendidos)\r\n";
     int nOk = 0, nNo = 0;
-    for (int k = 0; k < (int)s_p.cats.size(); k++) { const Cat& ct = s_p.cats[k];
+    for (int k = 0; k < (int)s_p.cats.size(); k++) { const PcCat& ct = s_p.cats[k];
         if (ct.toggles.empty()) { snprintf(b, sizeof b, "  %-24s sin tarjetas prendidas con interruptor (%d tarjetas): no se prueba\r\n", ct.name.c_str(), (int)ct.groups.size()); o += b; continue; }
         bool seen = false, tested = false; std::string where, cost;
-        for (auto& sh : s_p.shots) { if (sh.cat != k || sh.kind != kSCatOff) continue; const CamRes& cr = s_p.cam[sh.cam]; tested = true;
+        for (auto& sh : s_p.shots) { if (sh.cat != k || sh.kind != kSCatOff) continue; const PcCamRes& cr = s_p.cam[sh.cam]; tested = true;
             const bool ch = sh.diff > Thr(cr); seen = seen || ch;
             snprintf(b, sizeof b, "%s%s %s (%.4f)", where.empty() ? "" : ", ", kCamSlug[sh.cam], ch ? "se ve" : "no se ve", sh.diff); where += b;
             if (sh.measured && cr.pr.frames > 0 && sh.pr.frames > 0) {
@@ -494,7 +496,7 @@ static void WriteReport(bool cancelled) {
             (int)ct.toggles.size(), where.c_str(), cost.empty() ? "sin medir" : cost.c_str()); o += b;
         for (int gi : ct.toggles) o += " " + g_cfg.groups[gi].title + ";"; o += "\r\n"; }
     if (s_p.solo) { o += "\r\nCADA CATEGORIA SOLA (las demas apagadas)\r\n";
-        for (auto& sh : s_p.shots) if (sh.kind == kSCatSolo) { const CamRes& cr = s_p.cam[sh.cam];
+        for (auto& sh : s_p.shots) if (sh.kind == kSCatSolo) { const PcCamRes& cr = s_p.cam[sh.cam];
             snprintf(b, sizeof b, "  %-18s %-30s imagen %.4f | %s | %s\r\n", kCamSlug[sh.cam], sh.label.c_str(), sh.diff, sh.measured ? PerfLine(sh.pr, sh.gpuMs, nullptr).c_str() : "", sh.file.c_str()); o += b; (void)cr; } }
     // vistas
     o += "\r\nVISTAS DE DEPURACION (funciona = cambia la imagen en esa camara)\r\n";
@@ -529,7 +531,7 @@ static void WriteReport(bool cancelled) {
     // rendimiento
     snprintf(b, sizeof b, "RENDIMIENTO - PRUEBA COMPLETA - %s - escena: %s\r\n", s_p.date, s_p.scene.c_str()); perf += b;
     perf += PerfHardwareText() + "\r\n";
-    for (int c = 0; c < kCamN; c++) { const CamRes& cr = s_p.cam[c]; if (!cr.ok) continue;
+    for (int c = 0; c < kCamN; c++) { const PcCamRes& cr = s_p.cam[c]; if (!cr.ok) continue;
         perf += "==================== " + std::string(kCamName[c]) + " ====================\r\n";
         perf += PerfStatsText(cr.pr, "BASE (todo como lo tenes, 3 s, reloj en pausa)");
         perf += "  " + PerfLine(cr.pr, cr.gpuMs, cr.zone) + "\r\n\r\n";
@@ -558,8 +560,8 @@ static int s_camReq = -1; static double s_camReqT = 0;
 void PruebaCamGo(int i) {
     if (s_p.active) return;
     if (i < 0) {   // soltar: vuelve la camara del juego
-        s_camReq = -1; g_cfg.live[344][0] = 0.0f; s_sub = Subject(); s_p.status = "Camara: vuelve la del juego"; return; }
-    if (!FreeCamActive()) { g_cfg.live[344][0] = 1.0f; g_cfg.live[346][0] = 0.0f; s_sub = Subject(); }
+        s_camReq = -1; g_cfg.live[344][0] = 0.0f; s_sub = PcSubject(); s_p.status = "Camara: vuelve la del juego"; return; }
+    if (!FreeCamActive()) { g_cfg.live[344][0] = 1.0f; g_cfg.live[346][0] = 0.0f; s_sub = PcSubject(); }
     s_camReq = std::clamp(i, 0, kCamN - 1); s_camReqT = Now();   // se pone en el proximo cuadro con la camara libre andando (PruebaFotoPresent)
 }
 static void CamReqPresent() {
@@ -600,7 +602,7 @@ void PruebaIsolate(const std::string& cat, int mode) {
     if (s_p.active) return;
     Undo(s_iso); s_isoMode = 0; s_isoName.clear();
     if (mode == 0) { Log("probar una categoria: vuelve todo como estaba"); return; }
-    std::vector<Cat> cats = BuildCats();
+    std::vector<PcCat> cats = BuildCats();
     for (auto& c : cats) { const bool same = c.name == cat; if ((mode == 1 && !same) || (mode == 2 && same)) CatOff(s_iso, c); }
     if (s_iso.empty()) { s_p.status = "Probar una categoria: no hay nada que apagar"; return; }
     s_isoMode = mode; s_isoName = cat;
