@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <set>
+#include <map>
 
 namespace fx {
 
@@ -52,10 +53,12 @@ static const char* const kZoneNm2[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "m
 // (30/11) OJO: los tipos llevan el prefijo Pc: menutest.cpp ya tiene un fx::Step y banca.cpp un fx::State con otra forma; con el mismo
 // nombre el enlazador usa UNA sola copia de vector<Step>::... y la prueba completa se colgaba al empezar (cierre 23:24, d3d11+0x18696).
 // ---------------------------------------------------------------- camaras
-enum { kCJuego, kCCara, kCFrente, kCCostado, kCEspalda, kCLejos, kCPelota, kCPasto, kCamN };
+// (30/11 06:35, Agustin: "hacer planos mas cercanos") + ojos, pelo de costado, torso y botines
+enum { kCJuego, kCCara, kCFrente, kCCostado, kCEspalda, kCLejos, kCPelota, kCPasto, kCOjos, kCPelo, kCTorso, kCPies, kCamN };
 static const char* const kCamName[kCamN] = { "juego (la camara al empezar)", "cara de cerca", "cuerpo de frente", "cuerpo de costado", "cuerpo de espalda",
-    "lejos (vista de la cancha)", "pelota de cerca", "pasto a ras del piso" };
-static const char* const kCamSlug[kCamN] = { "juego", "cara", "cuerpo_frente", "cuerpo_costado", "cuerpo_espalda", "lejos", "pelota", "pasto" };
+    "lejos (vista de la cancha)", "pelota de cerca", "pasto a ras del piso",
+    "ojos (muy de cerca)", "pelo y oreja de costado", "torso y camiseta", "piernas y botines" };
+static const char* const kCamSlug[kCamN] = { "juego", "cara", "cuerpo_frente", "cuerpo_costado", "cuerpo_espalda", "lejos", "pelota", "pasto", "ojos", "pelo", "torso", "pies" };
 int PruebaCamCount() { return kCamN; }
 const char* PruebaCamName(int i) { return kCamName[std::clamp(i, 0, kCamN - 1)]; }
 
@@ -128,6 +131,18 @@ static bool CamApply(int i, const char** why) {
         const float d = DistFor(0.35f);
         for (int k = 0; k < 3; k++) { t[k] = s_sub.b[k]; p[k] = s_sub.b[k] - hfl[k] * d; } p[1] = s_sub.b[1] + std::min(0.35f, d * 0.4f);
         LookAt(p, t); return true; }
+    case kCOjos: case kCPelo: case kCTorso: case kCPies: {   // (30/11) planos cercanos: salen de la cara del jugador seguido
+        if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
+        float f[3]; Flat(s_sub.fw, f); const float r[3] = { f[2], 0.0f, -f[0] };
+        if (i == kCOjos) { const float d = DistFor(0.06f);
+            for (int k = 0; k < 3; k++) { t[k] = s_sub.c[k] + s_sub.up[k] * 0.035f; p[k] = t[k] + s_sub.fw[k] * d; } }
+        else if (i == kCPelo) { const float d = DistFor(0.17f);
+            for (int k = 0; k < 3; k++) { t[k] = s_sub.c[k] + s_sub.up[k] * 0.07f; p[k] = t[k] + r[k] * d; } p[1] += 0.05f; }
+        else if (i == kCTorso) { const float d = DistFor(0.32f);
+            t[0] = s_sub.c[0]; t[1] = std::max(0.6f, s_sub.c[1] - 0.38f); t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; }
+        else { const float d = DistFor(0.32f);
+            t[0] = s_sub.c[0]; t[1] = 0.18f; t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; p[1] = 0.3f; }
+        LookAt(p, t); return true; }
     case kCPasto: {
         if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
         // (30/11 06:3x, foto 07_pasto de Agustin: la mitad de abajo mostraba lo que hay debajo de la cancha) el plano cercano del juego esta a
@@ -147,19 +162,22 @@ static bool Has(const std::string& s, const char* k) { return s.find(k) != std::
 static unsigned CatCams(const std::string& s) {
     const unsigned all = (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente) | (1u << kCLejos) | (1u << kCPelota);
     const unsigned body = (1u << kCJuego) | (1u << kCFrente) | (1u << kCCostado) | (1u << kCEspalda);
-    if (s.rfind("Cara", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Sudor", 0) == 0 || s.rfind("Pelo", 0) == 0) return (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente);
-    if (s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Ropa", 0) == 0) return body;
-    if (s.rfind("Pasto", 0) == 0 || s.rfind("Cancha", 0) == 0) return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto);
-    if (s.rfind("Viento", 0) == 0) return (1u << kCJuego) | (1u << kCFrente) | (1u << kCLejos);
-    if (Has(s, "Ilumin") || s.rfind("Sombras", 0) == 0 || s.rfind("Post", 0) == 0 || s.rfind("Color", 0) == 0 || s.rfind("Estadio", 0) == 0) return all;
+    if (s.rfind("Cara", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Sudor", 0) == 0) return (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente) | (1u << kCOjos);
+    if (s.rfind("Pelo", 0) == 0) return (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente) | (1u << kCPelo);
+    if (s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Ropa", 0) == 0) return body | (1u << kCTorso);
+    if (s.rfind("Pasto", 0) == 0) return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto) | (1u << kCPies);
+    if (s.rfind("Cancha", 0) == 0) return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto);
+    if (s.rfind("Viento", 0) == 0) return (1u << kCJuego) | (1u << kCFrente) | (1u << kCLejos) | (1u << kCPelo) | (1u << kCTorso);
+    if (s.rfind("Estadio", 0) == 0) return all | (1u << kCPies);
+    if (Has(s, "Ilumin") || s.rfind("Sombras", 0) == 0 || s.rfind("Post", 0) == 0 || s.rfind("Color", 0) == 0) return all;
     return (1u << kCJuego) | (1u << kCFrente) | (1u << kCLejos);
 }
 static unsigned ViewCams(const DebugParam& d) {
     const std::string s = d.section;
-    if (s == "Piel" || s == "Boca" || s == "Cejas") return (1u << kCCara) | (1u << kCFrente);
-    if (s == "Ropa") return (1u << kCFrente) | (1u << kCCostado) | (1u << kCEspalda);
-    if (s == "Pasto") return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto);
-    if (s == "Viento") return (1u << kCFrente);
+    if (s == "Piel" || s == "Boca" || s == "Cejas") return (1u << kCCara) | (1u << kCFrente) | (1u << kCOjos);
+    if (s == "Ropa") return (1u << kCFrente) | (1u << kCCostado) | (1u << kCEspalda) | (1u << kCTorso);
+    if (s == "Pasto") return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto) | (1u << kCPies);
+    if (s == "Viento") return (1u << kCFrente) | (1u << kCPelo) | (1u << kCTorso);
     if (s == "Editor") return 0;   // solo tienen sentido en el visor del editor (se prueban en la prueba automatica)
     if (d.idx == 426) return (1u << kCFrente) | (1u << kCCara);   // esqueleto
     return (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente) | (1u << kCLejos) | (1u << kCPasto);   // vista de diagnostico y vista del motor
@@ -179,11 +197,13 @@ static std::vector<PcCat> BuildCats() {
 }
 
 // ---------------------------------------------------------------- estado
-enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt };   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
+enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt, kSShList, kSShOff, kSShHi, kSClip };   // (30/11 06:35) shaders uno por uno y grabaciones del viento   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
 struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label;
-    bool sweep = false; int tIdx = -1, tComp = 0; float tv = -1.0f; };   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
+    bool sweep = false; int tIdx = -1, tComp = 0; float tv = -1.0f;
+    bool clip = false; uint64_t sh = 0; char shType = 0; };   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
 struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {};
-    bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; float lum = 0; int nonFinite = 0; };   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
+    bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; float lum = 0; int nonFinite = 0;
+    uint64_t sh = 0; char shType = 0; float cover = 0, motion = 0, motionMax = 0; double gpuBase = 0; };   // cover: parte de la pantalla donde dibuja el shader; motion: movimiento medio entre cuadros de la grabacion   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
 struct PcCamRes { bool ok = false; std::string why; float noise = 0; std::vector<float> base; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; std::string prof;
     bool sok = false; float snoise = 0; std::vector<float> sbase; PerfRun spr; double sgpuMs = 0; };   // s*: la base del recorrido de opciones
 struct PcTouch { int idx, comp; float orig; };
@@ -200,6 +220,9 @@ struct PcState {
     std::vector<std::string> sweepSecs; int sweepCam[64] = {};
     std::vector<float> cardRef; int cardRefGi = -1;     // foto de la tarjeta recien prendida: referencia de sus opciones
     std::set<std::string> hang; std::vector<std::string> hangList;
+    bool clipsBuilt = false; size_t clipFirst = 0; int shMouthSkip = 0;
+    // grabacion en curso
+    int recN = 0, recFrame = 0; double recEnd = 0, recSum = 0, recMax = 0; std::vector<float> recPrev; std::wstring recDir;
 };
 static PcState s_p;
 
@@ -271,8 +294,8 @@ static void CsvRow(const PcShot& s) {
     if (s.measured) snprintf(b, sizeof b, ",%.5f,%.2f,%.3f,%.3f,%.3f,%.1f,%.1f,%.0f,%.0f,%.0f,%.2f\r\n", s.diff, r.fps, r.frameMs, s.gpuMs, r.waitMs, r.procCpu, r.gpu3d, r.wsMB, r.privMB, r.vramMB, r.rdMBs + r.wrMBs);
     else if (s.gpuMs > 0) snprintf(b, sizeof b, ",%.5f,,,%.3f,,,,,,,\r\n", s.diff, s.gpuMs);
     else snprintf(b, sizeof b, ",%.5f,,,,,,,,,,\r\n", s.diff);
-    static const char* const kK[] = { "camara", "base", "perfil", "estado", "categoria_apagada", "categoria_sola", "vista", "opcion", "tarjeta", "opcion" };
-    AppendFile(DataDir() + L"datos.csv", CsvEsc(kCamSlug[s.cam]) + "," + kK[std::clamp(s.kind, 0, 9)] + "," + CsvEsc(s.label) + "," + CsvEsc(s.file) + b);
+    static const char* const kK[] = { "camara", "base", "perfil", "estado", "categoria_apagada", "categoria_sola", "vista", "opcion", "tarjeta", "opcion", "lista_shaders", "shader_apagado", "shader_donde_dibuja", "grabacion" };
+    AppendFile(DataDir() + L"datos.csv", CsvEsc(kCamSlug[s.cam]) + "," + kK[std::clamp(s.kind, 0, 13)] + "," + CsvEsc(s.label) + "," + CsvEsc(s.file) + b);
 }
 
 // ---------------------------------------------------------------- informe de los sistemas (por camara)
@@ -386,6 +409,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
         for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!(ViewCams(d) & (1u << c))) continue;
             for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
         // (30/11) las opciones de cada tarjeta van en el recorrido de todas las opciones (BuildSweep, al terminar las camaras)
+        if (c == kCJuego || c == kCCara || c == kCFrente || c == kCPasto || c == kCTorso) { PcStep sl; sl.kind = kSShList; sl.cam = c; sl.label = "shaders del mod uno por uno"; s_p.steps.push_back(sl); }
     }
     // la camara libre y el reloj: se guardan y se pone la camara libre (bloquea el teclado del juego) sin seguir la cara, zoom 1
     memcpy(s_p.fcSaved, g_cfg.live[344], 16); s_p.followSaved = g_cfg.live[346][0]; s_p.fcWasOn = FreeCamActive();
@@ -405,7 +429,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
 static void WriteReport(bool cancelled);
 static void Finish(bool cancelled) {
     Undo(s_p.touched);
-    FreeCamPhotoPause(false);
+    FreeCamPhotoPause(false); g_shaderOff = 0; g_shaderHi = 0;
     g_cfg.live[344][2] = s_p.fcSaved[2]; g_cfg.live[346][0] = s_p.followSaved;
     if (s_p.fcWasOn) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
     g_cfg.live[344][0] = s_p.fcSaved[0];
@@ -425,12 +449,14 @@ static void MeasEnd(PerfRun& r, double& gpuMs, double* zone) {
     const int n = gn - s_p.g0N; gpuMs = n > 0 ? (g - s_p.g0) / n : 0;
     const int fr = r.frames > 0 ? r.frames : 1; for (int k = 0; k < kGpuZoneN; k++) zone[k] = (z[k] - s_p.z0[k]) / fr;
 }
+static float Thr(const PcCamRes& c) { return std::max(0.0025f, c.noise * 3.0f); }
 static bool StepMeasured(const PcStep& sp) { return sp.kind == kSBase || sp.kind == kSCatOff || sp.kind == kSCatSolo || sp.kind == kSCard; }
 
 // ---------------------------------------------------------------- recorrido de todas las opciones (30/11 05:34)
 // camara de cada categoria, en orden de preferencia (la primera que anduvo)
 static std::vector<int> SweepPref(const std::string& s) {
-    if (s.rfind("Cara", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Sudor", 0) == 0 || s.rfind("Pelo", 0) == 0) return { kCCara, kCFrente, kCJuego };
+    if (s.rfind("Pelo", 0) == 0) return { kCPelo, kCCara, kCFrente, kCJuego };
+    if (s.rfind("Cara", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Sudor", 0) == 0) return { kCCara, kCFrente, kCJuego };
     if (s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Ropa", 0) == 0 || s.rfind("Viento", 0) == 0) return { kCFrente, kCJuego };
     if (s.rfind("Cancha", 0) == 0) return { kCJuego, kCLejos };   // (30/11) cielo y reflejos: desde el piso no se ve el cielo (0 de 4 tarjetas cambiaban)
     if (s.rfind("Pasto", 0) == 0) return { kCPasto, kCLejos, kCJuego };
@@ -489,6 +515,65 @@ static void BuildSweep() {
     Prog("recorrido de todas las opciones: %d pasos (%d salteados porque colgaron el juego en una prueba anterior, %d opciones de cloth.ini sin probar)",
         (int)(s_p.steps.size() - s_p.sweepFirst), s_p.hangSkipped, s_p.extSkipped);
 }
+// ---------------------------------------------------------------- shaders del mod uno por uno (30/11 06:35, Agustin: "probar mas a fondo lo
+// presente en el shader", "agregar vistas debug a los shaders"). En cada camara principal: cada shader del mod que se dibujo en los ultimos
+// cuadros se APAGA (el juego usa el suyo: diferencia, costo de la placa y foto si cambia) y se PINTA DE MAGENTA (pes_insp_ps.hlsl, el del
+// inspector: foto de donde dibuja y que parte de la pantalla ocupa). Los de la boca no se tocan (regla fija). Fotos en datos_para_claude\shaders.
+std::atomic<uint64_t> g_shaderOff{0}, g_shaderHi{0};
+static ID3D11PixelShader* s_hiPS = nullptr; static bool s_hiTried = false;
+ID3D11PixelShader* PruebaHighlightPS() { return s_hiPS; }
+static void HiEnsure() {
+    if (s_hiTried || !g_dev.dev) return; s_hiTried = true;
+    if (ID3DBlob* b = CompileNamedShader(L"pes_insp_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hiPS); b->Release(); }
+    Prog("shader para pintar de magenta: %s", s_hiPS ? "listo" : "NO compilo pes_insp_ps.hlsl (sin fotos de donde dibuja cada shader)");
+}
+// titulo del shader: la 2a linea del archivo vivo (shaders\<hash>-ps_replace.txt), sin el "// "
+static std::string ShaderTitle(uint64_t h, char type) {
+    static std::map<uint64_t, std::string> cache; auto it = cache.find(h); if (it != cache.end()) return it->second;
+    wchar_t n[96]; swprintf(n, 96, L"shaders\\%016llx-%cs_replace.txt", (unsigned long long)h, type == 'v' ? L'v' : L'p');
+    std::string t;
+    if (FILE* f = _wfopen((g_cfg.baseDir + n).c_str(), L"rb")) { char ln[400];
+        for (int k = 0; k < 4 && fgets(ln, sizeof ln, f); k++) { std::string l = ln; while (!l.empty() && (l.back() == '\r' || l.back() == '\n')) l.pop_back();
+            if (l.rfind("// ----", 0) == 0 || l.size() < 4) continue; if (l.rfind("//", 0) == 0) { l = l.substr(2); while (!l.empty() && l[0] == ' ') l.erase(0, 1); } t = l; break; }
+        fclose(f); }
+    if (t.empty()) t = "(sin descripcion)";
+    if (t.size() > 110) t = t.substr(0, 110);
+    cache[h] = t; return t;
+}
+static bool MouthShader(const std::string& t) { std::string l = t; for (auto& ch : l) ch = (char)tolower((unsigned char)ch);
+    for (const char* k : { "boca", "mouth", "diente", "lengua", "encia", "oral" }) if (l.find(k) != std::string::npos) return true; return false; }
+static std::string ShKey(uint64_t h) { char b[40]; snprintf(b, sizeof b, "sh%016llx", (unsigned long long)h); return b; }
+static void ShHangMark(const PcStep& sp) { if (FILE* f = _wfopen(HangFile().c_str(), L"wb")) { fprintf(f, "%s | %s\r\n", ShKey(sp.sh).c_str(), sp.label.c_str()); fclose(f); } }
+// pasos de los shaders que se vieron en esta camara (se insertan despues del paso actual)
+static std::vector<PcStep> ShaderSteps(int cam) {
+    std::vector<PcStep> v; std::set<uint64_t> done; const int now = PresentNo();
+    for (const ShaderEntry* e : AllShaders()) {
+        if (!e || !e->repl || e->clothSim || (e->type != 'p' && e->type != 'v') || e->seen == 0 || now - e->seen > 90 || done.count(e->hash)) continue;
+        done.insert(e->hash);
+        const std::string t = ShaderTitle(e->hash, e->type);
+        if (MouthShader(t)) { s_p.shMouthSkip++; continue; }
+        if (s_p.hang.count(ShKey(e->hash))) { s_p.hangSkipped++; continue; }
+        char hb[24]; snprintf(hb, sizeof hb, "%s %06llx", e->type == 'v' ? "VS" : "PS", (unsigned long long)(e->hash >> 40));
+        PcStep a; a.kind = kSShOff; a.cam = cam; a.sh = e->hash; a.shType = e->type; a.label = std::string(hb) + " " + t; v.push_back(a);
+        if (e->type == 'p') { PcStep h = a; h.kind = kSShHi; v.push_back(h); }
+    }
+    return v;
+}
+// ---------------------------------------------------------------- grabaciones del viento (30/11 06:35, Agustin: "grabar momentos especificos",
+// "efectos del viento"). Al final, en cada camara cercana: 3 s con el viento normal, en calma (x510 = 5) y en tormenta (x510 = 3), con el reloj
+// del juego en pausa (el pelo, la ropa, el pasto y la red siguen con el viento): fotos cada 15 cuadros (capturas\grabaciones\) y una linea
+// por cuadro medido en grabaciones.csv (viento, rachas, lo que llega al pasto y a la ropa, y cuanto se mueve la imagen).
+static const int kClipCams[] = { kCCara, kCPelo, kCTorso, kCFrente, kCPies, kCPasto, kCJuego };
+static const float kClipVar[3] = { 0.0f, 5.0f, 3.0f };
+static const char* const kClipName[3] = { "viento normal", "calma total", "tormenta maxima" };
+static void BuildClips() {
+    s_p.clipsBuilt = true; s_p.clipFirst = s_p.steps.size();
+    for (int c : kClipCams) { if (!(s_p.camMask & (1u << c)) || !s_p.cam[c].ok) continue;
+        PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.label = std::string(kCamName[c]) + " (grabaciones del viento)"; s_p.steps.push_back(sc);
+        for (int v = 0; v < 3; v++) { PcStep r; r.kind = kSClip; r.cam = c; r.clip = true; r.idx = 510; r.comp = 0; r.val = kClipVar[v]; r.si = v; r.label = std::string("grabacion: ") + kClipName[v]; s_p.steps.push_back(r); } }
+    WriteFile(DataDir() + L"grabaciones.csv", "camara,variante,cuadro,segundos,viento_m_s,rumbo,racha,turbulencia,afuera,pasto_509x,ropa_509y,movimiento_imagen\r\n");
+    Prog("grabaciones del viento: %d pasos", (int)(s_p.steps.size() - s_p.clipFirst));
+}
 static std::wstring SweepShotDir(int k) {
     wchar_t n[16]; swprintf(n, 16, L"%02d_", k);
     return s_p.dir + L"capturas\\opciones\\" + n + Slug(k >= 0 && k < (int)s_p.sweepSecs.size() ? s_p.sweepSecs[k] : std::string("x"), 24) + L"\\";
@@ -511,13 +596,15 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     }
     if (s_p.si >= s_p.steps.size()) {
         if (s_p.all && !s_p.sweepBuilt) { BuildSweep(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
+        if (!s_p.clipsBuilt) { BuildClips(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
         Finish(false); return; }
     PcStep& sp = s_p.steps[s_p.si];
     PcCamRes& cr = s_p.cam[sp.cam];
     char b[400];
     switch (s_p.phase) {
     case 0: {   // aplicar
-        if (sp.sweep) snprintf(b, sizeof b, "Prueba completa - recorrido de todas las opciones %d/%d - %s (Esc corta)", (int)(s_p.si - s_p.sweepFirst) + 1, (int)(s_p.steps.size() - s_p.sweepFirst), sp.label.c_str());
+        if (sp.clip) snprintf(b, sizeof b, "Prueba completa - grabaciones del viento %d/%d - %s: %s (Esc corta)", (int)(s_p.si - s_p.clipFirst) + 1, (int)(s_p.steps.size() - s_p.clipFirst), kCamName[sp.cam], sp.label.c_str());
+        else if (sp.sweep) snprintf(b, sizeof b, "Prueba completa - recorrido de todas las opciones %d/%d - %s (Esc corta)", (int)(s_p.si - s_p.sweepFirst) + 1, (int)(s_p.steps.size() - s_p.sweepFirst), sp.label.c_str());
         else snprintf(b, sizeof b, "Prueba completa %d/%d - %s: %s (Esc corta)", (int)s_p.si + 1, (int)s_p.steps.size(), kCamName[sp.cam], sp.label.c_str());
         s_p.status = b;
         Prog("paso %d: %s | %s%s", (int)s_p.si, kCamName[sp.cam], sp.label.c_str(), sp.idx >= 0 ? (" (" + std::string(1, "xyzw"[sp.comp & 3]) + std::to_string(sp.idx) + " = " + std::to_string(sp.val) + ")").c_str() : "");
@@ -527,7 +614,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (!s_sub.face || !s_sub.ball) SubjectRefresh();   // la cara o la pelota pueden aparecer desde la camara anterior
             if (sp.cam == kCJuego || !s_sub.face) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); }
             const char* why = ""; const bool ok = CamApply(sp.cam, &why);
-            if (!sp.sweep) { cr.ok = ok; cr.why = why; }   // la del recorrido no pisa el resultado de la camara
+            if (!sp.sweep && !sp.clip) { cr.ok = ok; cr.why = why; }   // la del recorrido no pisa el resultado de la camara
             if (!ok) { Prog("  camara saltada: %s", why); SkipCam(sp.cam); s_p.si++; return; }
             if (s_gGuess > 0.0f && (sp.cam == kCLejos || sp.cam == kCPasto)) Prog("  sin pelota ni cara: apunta al piso a %.1f m adelante de la camara del juego", s_gGuess);
             settle = 45; break; }
@@ -536,6 +623,12 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSCatOff: CatOff(s_p.touched, s_p.cats[sp.cat]); settle = 24; break;
         case kSCatSolo: for (int k = 0; k < (int)s_p.cats.size(); k++) if (k != sp.cat) CatOff(s_p.touched, s_p.cats[k]); settle = 30; break;
         case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 12; break;
+        case kSShList: { HiEnsure(); const int cam = sp.cam; std::vector<PcStep> add = ShaderSteps(cam);
+            Prog("  shaders del mod en pantalla en %s: %d pasos (%d de la boca sin tocar)", kCamName[cam], (int)add.size(), s_p.shMouthSkip);
+            s_p.steps.insert(s_p.steps.begin() + (s_p.si + 1), add.begin(), add.end()); s_p.si++; return; }   // (sp ya no vale despues del insert)
+        case kSShOff: ShHangMark(sp); g_shaderOff = sp.sh; GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); settle = 8; break;
+        case kSShHi: if (!s_hiPS) { s_p.si++; return; } g_shaderHi = sp.sh; settle = 4; break;
+        case kSClip: SetVal(s_p.touched, 510, 0, sp.val); settle = 75; break;   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
             GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); break;   // (30/11) ms de la placa mientras se asienta la opcion (sin medicion larga)
@@ -544,6 +637,11 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     case 1:   // medir
         if (sp.kind == kSCam) { s_p.si++; s_p.phase = 0; return; }   // la camara ya se asento
         if (sp.kind == kSState) { CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + L"sistemas.txt", SystemsText(sp.cam)); s_p.si++; s_p.phase = 0; return; }
+        if (sp.kind == kSClip) {   // empieza a grabar
+            s_p.recN = 0; s_p.recFrame = 0; s_p.recSum = 0; s_p.recMax = 0; s_p.recPrev.clear(); s_p.recEnd = Now() + 3.0;
+            wchar_t n[64]; swprintf(n, 64, L"%02d_%hs_%d\\", sp.cam, kCamSlug[sp.cam], sp.si);
+            s_p.recDir = s_p.dir + L"capturas\\grabaciones\\" + n; CreateDirectoryW((s_p.dir + L"capturas\\grabaciones").c_str(), nullptr); CreateDirectoryW(s_p.recDir.c_str(), nullptr);
+            s_p.phase = 8; return; }
         if (StepMeasured(sp)) { MeasBegin(); s_p.measEnd = Now() + (sp.kind == kSBase ? 3.0 : sp.kind == kSCard ? 2.0 : 2.0); s_p.phase = 2; return; }
         s_p.phase = 3; return;
     case 2: if (Now() < s_p.measEnd) return;
@@ -553,7 +651,9 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (StepMeasured(sp)) { MeasEnd(sh.pr, sh.gpuMs, sh.zone); sh.measured = true; }
         std::vector<float> cap; MenuTestGrab(sc, cap);
         { double sum = 0; int n = 0; for (float v : cap) { if (!std::isfinite(v)) { sh.nonFinite++; continue; } sum += v; n++; } sh.lum = n ? (float)(sum / n) : 0.0f; }
-        if (sp.kind == kSOpt) { double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z); if (gn > s_p.g0N) sh.gpuMs = (g - s_p.g0) / (gn - s_p.g0N); }
+        if (sp.kind == kSOpt || sp.kind == kSShOff) { double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z); if (gn > s_p.g0N) sh.gpuMs = (g - s_p.g0) / (gn - s_p.g0N); }
+        sh.sh = sp.sh; sh.shType = sp.shType; sh.gpuBase = cr.gpuMs;
+        if (sp.kind == kSShHi && cap.size() == cr.base.size() && !cap.empty()) { int nc = 0; for (size_t q = 0; q < cap.size(); q++) if (fabsf(cap[q] - cr.base[q]) > 0.08f) nc++; sh.cover = (float)nc / (float)cap.size(); }
         bool photo = true;
         if (sp.kind != kSBase) {
             if (sp.sweep) {   // contra la base del recorrido; las opciones de una tarjeta que estaba apagada, contra la foto con la tarjeta prendida
@@ -562,9 +662,13 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
                 if (sp.kind == kSCard) { if (sp.val >= 0.5f) { s_p.cardRef = cap; s_p.cardRefGi = sp.gi; } else { s_p.cardRef.clear(); s_p.cardRefGi = -1; } }
                 if (sp.kind == kSOpt) photo = sh.diff > std::max(0.0025f, cr.snoise * 3.0f);   // de las opciones, solo las que cambian algo
             } else sh.diff = MenuTestDiff(cr.base, cap);
+            if (sp.kind == kSShOff) photo = sh.diff > Thr(cr);
+            if (sp.kind == kSShHi) photo = sh.cover > 0.0005f;
         }
         wchar_t nm[120]; std::wstring dir = ShotDir(sp.cam);
         if (sp.sweep && (sp.kind == kSCard || sp.kind == kSOpt)) { dir = SweepShotDir(sp.cat); swprintf(nm, 120, L"%04d_%ls.jpg", (int)(s_p.si - s_p.sweepFirst), Slug(sp.label, 60).c_str()); }
+        else if (sp.kind == kSShOff || sp.kind == kSShHi) { dir = DataDir() + L"shaders\\" + CamSub(sp.cam); CreateDirectoryW((DataDir() + L"shaders").c_str(), nullptr);
+            swprintf(nm, 120, L"%016llx_%ls.jpg", (unsigned long long)sp.sh, sp.kind == kSShOff ? L"apagado" : L"donde_dibuja"); }
         else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 26).c_str(), sp.val);
         else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
         if (photo) { EnsureComInit();
@@ -582,8 +686,27 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             s_p.camShots[sp.cam].push_back(line); }
         s_p.phase = 4; return; }
     case 4:   // volver atras
-        Undo(s_p.touched); s_p.si++; s_p.phase = 0;
+        Undo(s_p.touched); g_shaderOff = 0; g_shaderHi = 0; s_p.si++; s_p.phase = 0;
+        if (sp.kind == kSClip) { s_p.wait = 45; return; }   // vuelve el viento de antes
+        if (sp.kind == kSShOff || sp.kind == kSShHi) { s_p.wait = 3; return; }
         s_p.wait = (sp.kind == kSCatSolo || sp.kind == kSCatOff || sp.kind == kSCard) ? 12 : sp.kind == kSOpt ? 3 : 4; return;
+    case 8: {   // grabando (clip del viento)
+        if (Now() >= s_p.recEnd) {
+            PcShot sh; sh.cam = sp.cam; sh.kind = kSClip; sh.label = sp.label; sh.si = sp.si; sh.val = sp.val;
+            sh.motion = s_p.recN ? (float)(s_p.recSum / s_p.recN) : 0.0f; sh.motionMax = (float)s_p.recMax; sh.file = W2A(s_p.recDir.substr(s_p.dir.size()));
+            s_p.shots.push_back(sh); CsvRow(sh);
+            Prog("  %s: movimiento medio %.5f (maximo %.5f, %d cuadros)", sp.label.c_str(), sh.motion, sh.motionMax, s_p.recN);
+            s_p.phase = 4; return; }
+        s_p.recFrame++;
+        if (frame && s_p.recFrame % 15 == 1) { EnsureComInit(); wchar_t n[32]; swprintf(n, 32, L"%03d.jpg", s_p.recFrame); AsyncShot(frame, s_p.recDir + n); }
+        if (s_p.recFrame % 2 == 0) { std::vector<float> cap; MenuTestGrab(sc, cap);
+            if (!s_p.recPrev.empty() && cap.size() == s_p.recPrev.size()) { const float m = MenuTestDiff(s_p.recPrev, cap); s_p.recSum += m; s_p.recMax = std::max(s_p.recMax, (double)m); s_p.recN++;
+                const WindNow& w = g_windNow; char l[400];
+                snprintf(l, sizeof l, "%s,%s,%d,%.3f,%.2f,%.0f,%.2f,%.2f,%.2f,%.3f,%.3f,%.5f\r\n", kCamSlug[sp.cam], kClipName[std::clamp(sp.si, 0, 2)], s_p.recFrame, 3.0 - (s_p.recEnd - Now()),
+                    w.speed, w.dirDeg, w.gust, w.turb, w.outside, g_cfg.live[509][0], g_cfg.live[509][1], m);
+                AppendFile(DataDir() + L"grabaciones.csv", l); }
+            s_p.recPrev.swap(cap); }
+        return; }
     case 6:   // perfil por shader
         if (GpuShaderProfRuns() > s_p.profRuns0 || Now() - s_p.profT0 > 30.0) {
             cr.prof = GpuShaderProfRuns() > s_p.profRuns0 ? GpuShaderProfReport() : std::string("(el perfil por shader no termino en 30 s: hace falta [PES21FX] medidor = 1 en el ini)\r\n");
@@ -598,7 +721,6 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
 }
 
 // ---------------------------------------------------------------- informe
-static float Thr(const PcCamRes& c) { return std::max(0.0025f, c.noise * 3.0f); }
 static void WriteReport(bool cancelled) {
     if (s_p.dir.empty()) return;
     std::string o, perf; char b[1500];
@@ -698,6 +820,33 @@ static void WriteReport(bool cancelled) {
             for (auto& h : s_p.hangList) o += "    " + h + "\r\n"; }
         WriteFile(DataDir() + L"opciones.txt", op);
     }
+    // (30/11) shaders del mod uno por uno
+    {   std::string st = "SHADERS DEL MOD UNO POR UNO - " + std::string(s_p.date) + "\r\n"
+            "apagado = el juego usa su shader original en vez del nuestro (diferencia con la base, ms de la placa con y sin el nuestro);\r\n"
+            "donde dibuja = nuestro shader pintado de magenta (parte de la pantalla que ocupa). Fotos en datos_para_claude\\shaders\\NN_camara\\.\r\n";
+        std::map<uint64_t, std::string> title; std::map<uint64_t, bool> anyCh; std::map<uint64_t, float> maxCost; int nOff = 0;
+        for (int c = 0; c < kCamN; c++) { bool head = false;
+            for (auto& sh : s_p.shots) { if (sh.cam != c || (sh.kind != kSShOff && sh.kind != kSShHi)) continue;
+                if (!head) { st += "\r\n== " + std::string(kCamName[c]) + " ==\r\n"; head = true; }
+                if (sh.kind == kSShOff) { nOff++; const bool ch = sh.diff > Thr(s_p.cam[c]); title[sh.sh] = sh.label; anyCh[sh.sh] = anyCh[sh.sh] || ch;
+                    const float cost = (sh.gpuMs > 0 && sh.gpuBase > 0) ? (float)(sh.gpuBase - sh.gpuMs) : 0.0f; maxCost[sh.sh] = std::max(maxCost[sh.sh], cost);
+                    snprintf(b, sizeof b, "  %-9s %.4f  el nuestro cuesta %+5.2f ms de placa  %-120.120s %s\r\n", ch ? "CAMBIA" : "no cambia", sh.diff, cost, sh.label.c_str(), sh.file.c_str()); st += b; }
+                else { snprintf(b, sizeof b, "      donde dibuja: %5.1f %% de la pantalla  %s\r\n", sh.cover * 100.0f, sh.file.c_str()); st += b; } } }
+        WriteFile(DataDir() + L"shaders.txt", st);
+        snprintf(b, sizeof b, "\r\nSHADERS DEL MOD UNO POR UNO (detalle en shaders.txt; %d pruebas, %d shaders de la boca sin tocar)\r\n", nOff, s_p.shMouthSkip); o += b;
+        std::string nc; int nNc = 0; for (auto& kv : anyCh) if (!kv.second) { nNc++; if (nNc <= 30) nc += "    " + title[kv.first] + "\r\n"; }
+        snprintf(b, sizeof b, "  %d shaders distintos; %d no cambian la imagen en ninguna camara (reemplazo sin efecto visible aca):\r\n", (int)anyCh.size(), nNc); o += b; o += nc;
+        std::vector<std::pair<float, uint64_t>> cs; for (auto& kv : maxCost) cs.push_back({ kv.second, kv.first }); std::sort(cs.rbegin(), cs.rend());
+        o += "  los nuestros que mas cuestan de placa (contra el original del juego):\r\n";
+        for (size_t i = 0; i < cs.size() && i < 12; i++) { snprintf(b, sizeof b, "    %+5.2f ms  %s\r\n", cs[i].first, title[cs[i].second].c_str()); o += b; } }
+    // (30/11) grabaciones del viento
+    {   o += "\r\nGRABACIONES DEL VIENTO (3 s por variante, reloj en pausa; movimiento = diferencia media entre cuadros; detalle por cuadro en grabaciones.csv)\r\n";
+        for (int c : kClipCams) { float m[3] = { -1, -1, -1 }; std::string dir;
+            for (auto& sh : s_p.shots) if (sh.kind == kSClip && sh.cam == c && sh.si >= 0 && sh.si < 3) { m[sh.si] = sh.motion; dir = sh.file; }
+            if (m[0] < 0 && m[1] < 0 && m[2] < 0) continue;
+            const bool moves = m[2] > 0 && m[1] >= 0 && m[2] > m[1] * 1.5f && m[2] - m[1] > 0.0004f;
+            snprintf(b, sizeof b, "  %-26s normal %.5f | calma %.5f | tormenta %.5f -> %s\r\n", kCamName[c], m[0], m[1], m[2],
+                moves ? "el viento SE VE (tormenta mueve mas que la calma)" : "el viento NO se ve en esta camara (revisar si deberia: pelo, ropa, pasto)"); o += b; } }
     // errores del log durante la prueba
     std::string logPart, errs; int nErr = 0;
     if (FILE* f = _wfopen((g_cfg.baseDir + L"PES21FX.log").c_str(), L"rb")) {
@@ -720,7 +869,7 @@ static void WriteReport(bool cancelled) {
     o += "\r\nREVISION DEL MOD\r\n" + DiagReportText() + "\r\n";
     snprintf(b, sizeof b, "\r\nEN CORTO: %d categorias funcionan, %d no se ven; %d vistas funcionan, %d no cambian; %d tarjetas cambian la imagen, %d no; %d opciones cambian, %d no hacen nada en esta escena; %d errores en el log.\r\n",
         nOk, nNo, vOk, vNo, tOk, tNo, oOk, oNo, nErr); o += b;
-    o += "ARCHIVOS: opciones.txt (cada tarjeta y cada opcion del recorrido), rendimiento.txt (todo lo medido por camara), datos.csv (una linea por foto), config.txt (valores de cada categoria), filas.txt (la tabla entera),\r\n"
+    o += "ARCHIVOS: shaders.txt (cada shader del mod apagado y pintado), grabaciones.csv (viento cuadro a cuadro), opciones.txt (cada tarjeta y cada opcion del recorrido), rendimiento.txt (todo lo medido por camara), datos.csv (una linea por foto), config.txt (valores de cada categoria), filas.txt (la tabla entera),\r\n"
          "capturas\\NN_nombre\\ = solo las fotos (capturas\\opciones\\NN_categoria\\ las del recorrido); datos_para_claude\\camaras\\NN_nombre\\ (fotos.txt con los datos de cada foto, sistemas.txt con el estado de la luz, el viento, el pasto y las expresiones),\r\n"
          "log_durante_la_prueba.txt, PES21FX.ini, progreso.txt (si la placa se reinicio, el ultimo paso anotado es el culpable).\r\n";
     WriteFile(DataDir() + L"LEEME.txt", o);

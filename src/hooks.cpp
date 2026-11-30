@@ -1033,13 +1033,15 @@ static inline ID3D11ShaderResourceView* ParamSRVFor(const ShaderEntry* e) {
 template<int V> static void STDMETHODCALLTYPE hk_SetPS(ID3D11DeviceContext* c, ID3D11PixelShader* s, ID3D11ClassInstance* const* ci, UINT n) { PerfDrawScope pds_(c, false);
     const ShaderEntry* e = FindShader(s);
     Ctx(c).ps = e;
-    if (e && e->repl && !g_cfg.bypass) { o_SetPS[V](c, (ID3D11PixelShader*)e->repl, ci, n); return; }
+    if (e && e->repl) e->seen = PresentNo();   // (30/11) la prueba completa lista los shaders del mod que estan en pantalla
+    if (e && e->repl && !g_cfg.bypass && e->hash != g_shaderOff.load(std::memory_order_relaxed)) { o_SetPS[V](c, (ID3D11PixelShader*)e->repl, ci, n); return; }
     o_SetPS[V](c, s, ci, n);
 }
 template<int V> static void STDMETHODCALLTYPE hk_SetVS(ID3D11DeviceContext* c, ID3D11VertexShader* s, ID3D11ClassInstance* const* ci, UINT n) { PerfDrawScope pds_(c, false);
     const ShaderEntry* e = FindShader(s);
     Ctx(c).vs = e;
-    if (e && e->repl && !g_cfg.bypass) { o_SetVS[V](c, (ID3D11VertexShader*)e->repl, ci, n); return; }
+    if (e && e->repl) e->seen = PresentNo();
+    if (e && e->repl && !g_cfg.bypass && e->hash != g_shaderOff.load(std::memory_order_relaxed)) { o_SetVS[V](c, (ID3D11VertexShader*)e->repl, ci, n); return; }
     o_SetVS[V](c, s, ci, n);
 }
 // (25/10) pasto v3: la DLL enlaza los shaders de un dibujo del juego (entradas + objetos tal como estaban puestos) desde otro
@@ -1514,6 +1516,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
       if (ID3D11ShaderResourceView* bg_ = EditorBgFor(c, ps ? ps->hash : 0, &edge_)) { Remember(c, d, true, true, 8); c->PSSetShaderResources(8, 1, &bg_); }
       else if (!edge_ && MotorUiSkipGameDraw(c, ps ? ps->hash : 0)) { d.skip = true; return d.n > 0; }   // (15/11 b) menu propio del Motor: sin la interfaz del juego
       if (edge_ && !d.restorePS) { c->PSGetShader(&d.restorePS, nullptr, nullptr); c->PSSetShader(edge_, nullptr, 0); } }   // (10/11 m042wp) borde del jugador sin el gris del fondo del juego   // (08/11 qk2yxa) x424: fondo del visor del editor negro / imagen propia
+    // (30/11 sg9jj5) prueba completa: el shader del mod que se esta probando se pinta de magenta (donde dibuja en la pantalla)
+    if (ps && ps->hash == g_shaderHi.load(std::memory_order_relaxed)) if (ID3D11PixelShader* hp = PruebaHighlightPS()) { if (!d.restorePS) c->PSGetShader(&d.restorePS, nullptr, nullptr); c->PSSetShader(hp, nullptr, 0); }
     GlassBeforeDraw(c, ps ? ps->hash : 0, vs ? vs->hash : 0, t_drawVerts, d.glass);   // (24/10) vidrio de los menus: GS + PS propios (se devuelven en FX_DRAW)
     RingBeforeDraw(c, ps ? ps->hash : 0, vs ? vs->hash : 0, d.ring);   // (24/10 c) aro del musculo: variante de la piel / dibujo extra encima del jugador
     // 19/10: PS sin registrar (lo creo otra DLL, p.ej. cloth-mod): si el ini lo declara "como = <hash>", se trata como ese shader

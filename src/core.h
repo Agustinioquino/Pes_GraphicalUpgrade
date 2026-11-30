@@ -288,6 +288,7 @@ struct ShaderEntry {
     ID3D11Device* dev = nullptr;         // dispositivo que lo creo
     std::shared_ptr<std::vector<uint8_t>> code;   // bytecode original (para el catalogo: reflexion)
     bool clothSim = false;               // (25/10) simulador del mod de ropa (cloth_sim.hlsl): se le enlazan t120 / t121
+    mutable int seen = 0;                // (30/11 sg9jj5) ultimo cuadro (PresentNo) en que el juego lo puso con nuestro reemplazo (prueba completa)
 };
 std::vector<const ShaderEntry*> AllShaders();
 
@@ -775,6 +776,7 @@ size_t MenuTestResults(); bool MenuTestResult_(size_t i, std::string& group, std
 float MenuTestProgress(); const std::wstring& MenuTestDir();
 // (30/11 sg9jj5) PRUEBA COMPLETA (pruebacompleta.cpp): un boton recorre camaras (juego, cara, cuerpo frente / costado / espalda, lejos, pelota, pasto),
 // categorias del menu apagadas / solas, vistas de depuracion y opciones del cuerpo; fotos en diagnostico\completa_<fecha>\capturas, datos en datos_para_claude
+extern std::atomic<uint64_t> g_shaderOff, g_shaderHi; ID3D11PixelShader* PruebaHighlightPS();   // (30/11) prueba completa: apagar un shader del mod / pintarlo de blanco
 bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
 const std::string& PruebaStatus(); float PruebaProgress(); int PruebaCamCount(); const char* PruebaCamName(int i); void PruebaCamGo(int i);
 void PruebaFotoNow(); void PruebaFotoPresent(ID3D11Texture2D* frame); const std::string& PruebaFotoMsg();
