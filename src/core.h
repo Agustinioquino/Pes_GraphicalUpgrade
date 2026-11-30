@@ -469,6 +469,7 @@ void SolLibreShadow(void* plugin);   // PluginShadow::vf7 despues del original
 void SolLibreSun();                  // PluginSunlight::vf8 antes del original
 void BancaPresent();   // (16/11 8z607v) banco de suplentes paso 1 (banca.cpp, fila 516)
 void BanderinPresent(); ID3D11ShaderResourceView* BanderinSRVFor(uint64_t vsHash);   // (14/11 sk9ema) banderin del corner: tela propia con el viento unico (banderin.cpp, fila 514; buffer pes_flag en t111 de los VS ca62006b9e91c070 / ad793f5286a2e699)
+bool RedesNetPos(const float* ref, float out[3]);   // (30/11 sg9jj5) centro de la red simulada mas cerca de ref (ultimos 600 cuadros)
 void RedesPresent();   // (13/11 sk9ema) redes de los arcos: viento en cada punto, despertar con viento, mas vida en el gol (redes.cpp, filas 499 / 500)
 extern std::atomic<int> g_grassSeenFrame;   // (13/11 sk9ema) ultimo cuadro con el pasto de la cancha (grass.cpp; wind.cpp lo usa para bajo techo)
 // (13/11 etapa 2b) el viento de este cuadro para el panel "Viento ahora" del menu (lo llena WindFrame)
