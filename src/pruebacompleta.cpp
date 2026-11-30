@@ -411,6 +411,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         int settle = 12;
         switch (sp.kind) {
         case kSCam: {
+            if (!s_sub.face || !s_sub.ball) SubjectRefresh();   // la cara o la pelota pueden aparecer desde la camara anterior
             if (sp.cam == kCJuego || !s_sub.face) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); }
             const char* why = ""; cr.ok = CamApply(sp.cam, &why); cr.why = why;
             if (!cr.ok) { Prog("  camara saltada: %s", why); SkipCam(sp.cam); s_p.si++; return; }
@@ -423,8 +424,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         }
         s_p.phase = 1; s_p.wait = settle; return; }
     case 1:   // medir
-        if (sp.kind == kSCam) {   // la cara y la pelota de nuevo desde aca (la cara puede haber quedado fuera de cuadro desde la camara del juego)
-            s_p.si++; s_p.phase = 0; return; }
+        if (sp.kind == kSCam) { s_p.si++; s_p.phase = 0; return; }   // la camara ya se asento
         if (sp.kind == kSState) { CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + L"sistemas.txt", SystemsText(sp.cam)); s_p.si++; s_p.phase = 0; return; }
         if (StepMeasured(sp)) { MeasBegin(); s_p.measEnd = Now() + (sp.kind == kSBase ? 3.0 : 2.0); s_p.phase = 2; return; }
         s_p.phase = 3; return;
