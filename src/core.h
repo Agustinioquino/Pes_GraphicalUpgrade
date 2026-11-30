@@ -772,6 +772,12 @@ void MenuTestStart(int scene = 0, bool withBypass = false); void MenuTestStop();
 int MenuTestCount(int what); float MenuTestNoise(); const std::string& MenuTestStatus();
 size_t MenuTestResults(); bool MenuTestResult_(size_t i, std::string& group, std::string& section, float& diff, int& state, float& cpuMs, float& gpuMs);
 float MenuTestProgress(); const std::wstring& MenuTestDir();
+// (30/11 sg9jj5) PRUEBA COMPLETA (pruebacompleta.cpp): un boton recorre camaras (juego, cara, cuerpo frente / costado / espalda, lejos, pelota, pasto),
+// categorias del menu apagadas / solas, vistas de depuracion y opciones del cuerpo; fotos en diagnostico\completa_<fecha>\capturas, datos en datos_para_claude
+void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
+const std::string& PruebaStatus(); float PruebaProgress(); int PruebaCamCount(); const char* PruebaCamName(int i); void PruebaCamGo(int i);
+void PruebaFotoNow(); void PruebaFotoPresent(ID3D11Texture2D* frame); const std::string& PruebaFotoMsg();
+std::vector<std::string> PruebaCats(); void PruebaIsolate(const std::string& cat, int mode); int PruebaIsolateMode(); const std::string& PruebaIsolateName();
 std::string DiagReportText();   // (08/11) la revision automatica del menu en texto (overlay.cpp; toma g_cfgMutex)
 // (08/11) vistas de depuracion (config.cpp): nunca se guardan prendidas ni arrancan prendidas (como la camara libre);
 // "Apagar todo el debug" las vuelve a su valor normal. views = valores que la prueba automatica fotografia uno por uno

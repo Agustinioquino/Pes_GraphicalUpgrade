@@ -1832,6 +1832,51 @@ static void DrawSectionExtras(const std::string& sname) {
             }
             ImGui::Spacing();
         }
+        {   // (30/11 sg9jj5) PRUEBA COMPLETA (pruebacompleta.cpp): Agustin: "quiero que apriete un boton y se guarden las capturas y vaya probando una a
+            // una las pruebas correspondientes", "que recorran por categorias del menu y hagan pruebas de debug para ver si funcionan o no"
+            if (s_fontBold) ImGui::PushFont(s_fontBold);
+            ImGui::TextUnformatted(IcoL(kIcoCamera, TRS("Prueba completa (un boton)")).c_str());
+            if (s_fontBold) ImGui::PopFont();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("%s", TRS("Pone el reloj en pausa y recorre sola las camaras: la del juego, la cara de cerca, el cuerpo de frente, de costado y de espalda, lejos, la pelota y el pasto a ras. En cada una apaga cada categoria del menu, mide (FPS, ms, procesador, placa, RAM, memoria de video) y saca una foto; despues prende cada vista de depuracion y, con el cuerpo de frente, prueba cada opcion de cuerpo, kits, piel y ropa en su minimo y su maximo. Las fotos quedan en PES21FX\\diagnostico\\completa_<fecha>\\capturas; los datos, aparte. Para probar la repeticion, apretalo con la repeticion abierta (y en el editor, con el jugador en pantalla). Tarda de 10 a 20 minutos segun los FPS; Esc la corta y deja todo como estaba."));
+            ImGui::PopStyleColor();
+            static bool s_pcSolo = false; static bool s_pcCam[16] = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };
+            if (!PruebaRunning()) {
+                if (ImGui::Button(IcoL(kIcoCamera, TRS("Empezar la prueba completa")).c_str())) {
+                    unsigned m = 0; for (int i = 0; i < PruebaCamCount() && i < 16; i++) if (s_pcCam[i]) m |= 1u << i;
+                    g_menuOpen = false; PruebaStart(s_pcSolo, m); }
+                ImGui::SameLine(); ImGui::Checkbox(TRS("Tambien cada categoria sola"), &s_pcSolo);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Ademas de apagar cada categoria, la deja sola (las demas apagadas) y saca otra foto. Duplica el tiempo."));
+                if (ImGui::TreeNode(TRS("Camaras que recorre"))) {
+                    for (int i = 0; i < PruebaCamCount() && i < 16; i++) ImGui::Checkbox(TRS(PruebaCamName(i)), &s_pcCam[i]);
+                    ImGui::TreePop(); }
+            } else {
+                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba completa")).c_str())) PruebaStop();
+                ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));
+            }
+            if (!PruebaStatus().empty()) { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(Utf8(PruebaStatus()).c_str()); ImGui::PopTextWrapPos(); }
+            if (!PruebaRunning()) {
+                // camaras sueltas, foto con datos y una categoria sola
+                ImGui::TextUnformatted(TRS("Camaras de prueba:"));
+                for (int i = 0; i < PruebaCamCount(); i++) { if (i) ImGui::SameLine(); char id[40]; snprintf(id, sizeof id, "%d##pcam%d", i + 1, i);
+                    if (ImGui::SmallButton(id)) PruebaCamGo(i);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS(PruebaCamName(i))); }
+                ImGui::SameLine(); if (ImGui::SmallButton(TRS("Soltar"))) PruebaCamGo(-1);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Apaga la camara libre: vuelve la camara del juego"));
+                if (ImGui::Button(IcoL(kIcoCamera, TRS("Foto con datos")).c_str())) PruebaFotoNow();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Mide 2 segundos y saca una foto (sin el menu). La foto va a PES21FX\\diagnostico\\fotos y los datos a fotos\\datos_para_claude."));
+                if (!PruebaFotoMsg().empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", Utf8(PruebaFotoMsg()).c_str()); }
+                static int s_pcCat = 0; const std::vector<std::string> cats = PruebaCats();
+                if (!cats.empty()) { if (s_pcCat >= (int)cats.size()) s_pcCat = 0;
+                    ImGui::SetNextItemWidth(200.0f * UIK());
+                    if (ImGui::BeginCombo(TRS("Categoria"), Utf8(cats[s_pcCat]).c_str())) { for (int i = 0; i < (int)cats.size(); i++) if (ImGui::Selectable(Utf8(cats[i]).c_str(), i == s_pcCat)) s_pcCat = i; ImGui::EndCombo(); }
+                    ImGui::SameLine(); if (ImGui::SmallButton(TRS("Solo esta"))) PruebaIsolate(cats[s_pcCat], 1);
+                    ImGui::SameLine(); if (ImGui::SmallButton(TRS("Todo menos esta"))) PruebaIsolate(cats[s_pcCat], 2);
+                    if (PruebaIsolateMode()) { ImGui::SameLine(); if (ImGui::SmallButton(TRS("Normal"))) PruebaIsolate("", 0);
+                        ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.35f, 1), "%s %s %s", TRS(PruebaIsolateMode() == 1 ? "Probando: solo" : "Probando: todo menos"), Utf8(PruebaIsolateName()).c_str(), TRS("(no se guarda nada en el ini hasta volver a Normal)")); } }
+            }
+            ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
+        }
         if (s_fontBold) ImGui::PushFont(s_fontBold);
         ImGui::TextUnformatted(IcoL(kIcoDiag, TRS("Prueba automatica")).c_str());
         if (s_fontBold) ImGui::PopFont();

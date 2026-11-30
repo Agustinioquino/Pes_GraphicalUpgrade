@@ -1,0 +1,610 @@
+// PES21 FX - PRUEBA COMPLETA (30/11, hilo sg9jj5). Agustin: "en la vista de diagnostico necesito opciones para probar grupos especificos,
+// que se guarden capturas con estadisticas de rendimiento, y asi probar la piel de cerca, medio y lejano, en repeticion, vista en gameplay,
+// primer plano de balon, de cesped"; "vistas debug que se guarden para vos, de como funcionan las expresiones, el viento, la luz, etc, todo
+// muy extenso"; "yo quiero que apriete un boton y se guarden las capturas y vaya probando una a una las pruebas correspondientes"; "que las
+// pruebas recorran por categorias del menu y hagan pruebas de debug para ver si funcionan o no"; "mide lo que ocupa en memoria ram, uso de
+// cpu, uso de gpu"; "una vista para probar los kits, el torso y las partes del cuerpo, con sus opciones de musculos".
+//
+// UN BOTON (Diagnostico > Prueba completa). Con el reloj del juego en pausa (modo foto de la camara libre) recorre:
+//   CAMARAS: juego (la que habia al apretar), cara de cerca, cuerpo de frente / de costado / de espalda, lejos, pelota de cerca, pasto a ras.
+//     La camara libre (freecam.cpp FreeCamSetPose) se pone sola: la cara y el cuerpo salen del esqueleto del jugador que estaba mas al centro
+//     (exprbones.cpp ExprFaceFrame, el mismo para todas las camaras), la pelota del pasto (pitchwear.cpp PitchBallPos). La distancia sale del
+//     campo de vision (lo que se ve de alto: cara 0.24 m, cuerpo 1.15 m, pelota 0.35 m), asi anda igual en el partido y en el editor.
+//   EN CADA CAMARA: base (3 s medidos + 2 fotos para el ruido), perfil de la placa por shader (en las camaras principales), el estado de los
+//     sistemas (sistemas.txt), y por cada CATEGORIA del menu que importa en esa camara: se apagan sus interruptores, se mide y se fotografia
+//     (opcional: tambien la categoria sola, con las demas apagadas). Despues cada VISTA DE DEPURACION que corresponde (config.cpp kDebugParams).
+//   CUERPO DE FRENTE: ademas cada opcion de Cuerpo / Kits / Piel / Ropa (las de la fila del ini, no las de cloth.ini) en su minimo y su maximo.
+// Medicion: perfrec.cpp (FPS, ms del cuadro, espera a la placa, CPU del proceso, placa 3D %, RAM, VRAM, disco) + gpumeter.cpp (ms por efecto).
+// Veredicto por categoria: "FUNCIONA" si apagarla cambia la imagen en alguna de sus camaras; "NO SE VE" si no cambia en ninguna (posible fallo,
+// o no hay nada de eso a la vista). Vistas: "funciona" si cambia la imagen. Opciones: "cambia" / "no hace nada aca".
+// Salida PES21FX\diagnostico\completa_<fecha>\: capturas\NN_camara\ = SOLO las fotos (lo que mira Agustin); datos_para_claude\ = LEEME.txt
+// (resumen y veredictos), rendimiento.txt, datos.csv (una linea por foto), config.txt (todas las categorias con sus valores), filas.txt (la tabla
+// entera), camaras\NN_camara\ (fotos.txt con los datos de cada foto + sistemas.txt), log_durante_la_prueba.txt, PES21FX.ini, progreso.txt (con fflush ANTES de cada paso: si la placa se reinicia, el ultimo paso
+// es el culpable). No guarda nada en el ini (MenuTestActive() es true mientras dura). Esc o Cancelar la cortan y dejan todo como estaba.
+//
+// SUELTOS (mismo archivo): PruebaCamGo (botones de camara), PruebaFotoNow (foto con datos -> diagnostico\fotos\), PruebaIsolate (una
+// categoria sola / todo menos ella, hasta volver a Normal; tampoco se guarda en el ini mientras tanto).
+#include "core.h"
+#include <d3d11_1.h>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <algorithm>
+#include <cstdarg>
+#include <set>
+
+namespace fx {
+
+void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);   // gpumeter.cpp
+bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out);       // menutest.cpp (grilla de 48x27 luminancias)
+float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b);
+bool PitchBallPos(float out[3]);                                      // pitchwear.cpp
+
+static const char* const kZoneNm2[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha",
+    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus" };
+
+// ---------------------------------------------------------------- camaras
+enum { kCJuego, kCCara, kCFrente, kCCostado, kCEspalda, kCLejos, kCPelota, kCPasto, kCamN };
+static const char* const kCamName[kCamN] = { "juego (la camara al empezar)", "cara de cerca", "cuerpo de frente", "cuerpo de costado", "cuerpo de espalda",
+    "lejos (vista de la cancha)", "pelota de cerca", "pasto a ras del piso" };
+static const char* const kCamSlug[kCamN] = { "juego", "cara", "cuerpo_frente", "cuerpo_costado", "cuerpo_espalda", "lejos", "pelota", "pasto" };
+int PruebaCamCount() { return kCamN; }
+const char* PruebaCamName(int i) { return kCamName[std::clamp(i, 0, kCamN - 1)]; }
+
+static float Len3(const float* v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+static bool FinitePt(const float* v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && fabsf(v[0]) < 5000.f && fabsf(v[1]) < 5000.f && fabsf(v[2]) < 5000.f; }
+
+struct Subject {
+    bool face = false, ball = false, home = false;
+    float c[3] = {}, fw[3] = { 0, 0, 1 }, up[3] = { 0, 1, 0 };   // cara
+    float b[3] = {};                                               // pelota
+    float hp[3] = {}, hyaw = 0, hpitch = 0;                       // camara del juego (pose de la camara libre al prenderse)
+    const void* lock = nullptr;
+};
+static Subject s_sub;
+
+static void HomeFwd(float f[3]) { f[0] = sinf(s_sub.hyaw) * cosf(s_sub.hpitch); f[1] = sinf(s_sub.hpitch); f[2] = cosf(s_sub.hyaw) * cosf(s_sub.hpitch); }
+static void Flat(const float* v, float o[3]) { o[0] = v[0]; o[1] = 0; o[2] = v[2]; float l = Len3(o); if (l < 1e-4f) { o[0] = 0; o[2] = 1; l = 1; } o[0] /= l; o[2] /= l; }
+static float FovNow() { float f = FreeCamFovNow(); if (f > 3.2f && f < 180.0f) f *= 0.0174533f;   // la camara del partido lo da en grados
+    return (f > 0.005f && f < 3.0f) ? f : 0.6f; }
+static float DistFor(float halfH) { return std::clamp(halfH / tanf(0.5f * FovNow()), 0.25f, 120.0f); }
+static void LookAt(const float* pos, const float* tgt) {
+    float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; float l = Len3(d); if (l < 1e-4f) { d[2] = 1; l = 1; }
+    FreeCamSetPose(pos, atan2f(d[0], d[2]), asinf(std::clamp(d[1] / l, -1.0f, 1.0f)));
+}
+// actualiza la cara (mismo jugador: lock) y la pelota; con la camara libre en la pose del juego
+static void SubjectRefresh() {
+    float pos[3], yaw = 0, pitch = 0; FreeCamGetPose(pos, &yaw, &pitch);
+    float fwd[3] = { sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch) };
+    float c[3], fw[3], up[3]; double age = 0;
+    if (ExprFaceFrame(pos, fwd, &s_sub.lock, c, fw, up, &age) && FinitePt(c) && Len3(fw) > 0.5f) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; }
+    float b[3]; if (PitchBallPos(b) && FinitePt(b)) { memcpy(s_sub.b, b, 12); s_sub.ball = true; }
+}
+// pone la camara i; false si no hay con que (sin cara a la vista, sin pelota). why = motivo
+static bool CamApply(int i, const char** why) {
+    *why = "";
+    float p[3], t[3];
+    float hf[3]; HomeFwd(hf); float hfl[3]; Flat(hf, hfl);
+    // punto del piso de referencia: la pelota o, sin pelota, los pies del jugador
+    float g[3] = { 0, 0, 0 }; bool gOk = false;
+    if (s_sub.ball) { memcpy(g, s_sub.b, 12); gOk = true; }
+    else if (s_sub.face) { g[0] = s_sub.c[0]; g[1] = 0.0f; g[2] = s_sub.c[2]; gOk = true; }
+    switch (i) {
+    case kCJuego: if (!s_sub.home) { *why = "no se tomo la camara del juego"; return false; } FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); return true;
+    case kCCara: {
+        if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
+        const float d = DistFor(0.24f);
+        for (int k = 0; k < 3; k++) { p[k] = s_sub.c[k] + s_sub.fw[k] * d + s_sub.up[k] * 0.02f; t[k] = s_sub.c[k]; }
+        LookAt(p, t); return true; }
+    case kCFrente: case kCCostado: case kCEspalda: {
+        if (!s_sub.face) { *why = "no hay ningun jugador a la vista"; return false; }
+        float f[3]; Flat(s_sub.fw, f); const float r[3] = { f[2], 0.0f, -f[0] };
+        const float d = DistFor(1.15f), cy = std::clamp(s_sub.c[1] * 0.55f, 0.5f, 1.3f);   // centro del cuerpo: un poco mas de la mitad de la altura de la cara
+        const float* dir = i == kCFrente ? f : r; const float sg = i == kCEspalda ? -1.0f : 1.0f;
+        t[0] = s_sub.c[0]; t[1] = cy; t[2] = s_sub.c[2];
+        for (int k = 0; k < 3; k++) p[k] = t[k] + dir[k] * d * sg;
+        p[1] = cy + 0.15f; LookAt(p, t); return true; }
+    case kCLejos: {
+        if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
+        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 28.0f; } t[1] = 0.0f; p[1] = 12.0f;
+        LookAt(p, t); return true; }
+    case kCPelota: {
+        if (!s_sub.ball) { *why = "no se encontro la pelota (solo en el partido, con el pasto del mod)"; return false; }
+        const float d = DistFor(0.35f);
+        for (int k = 0; k < 3; k++) { t[k] = s_sub.b[k]; p[k] = s_sub.b[k] - hfl[k] * d; } p[1] = s_sub.b[1] + std::min(0.35f, d * 0.4f);
+        LookAt(p, t); return true; }
+    case kCPasto: {
+        if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
+        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 1.6f; } t[1] = 0.03f; p[1] = 0.16f;
+        LookAt(p, t); return true; }
+    }
+    *why = "camara desconocida"; return false;
+}
+
+// ---------------------------------------------------------------- categorias
+static bool CatSkip(const std::string& s) {
+    return s.rfind("Diagn", 0) == 0 || s.rfind("C\xe1mara", 0) == 0 || s.rfind("Camara", 0) == 0 || s.rfind("Ajustes", 0) == 0 || s.rfind("Debug", 0) == 0 || s.rfind("Men", 0) == 0;
+}
+static bool Has(const std::string& s, const char* k) { return s.find(k) != std::string::npos; }
+// camaras en las que importa cada categoria (bits de kC*)
+static unsigned CatCams(const std::string& s) {
+    const unsigned all = (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente) | (1u << kCLejos) | (1u << kCPelota);
+    const unsigned body = (1u << kCJuego) | (1u << kCFrente) | (1u << kCCostado) | (1u << kCEspalda);
+    if (s.rfind("Cara", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Sudor", 0) == 0 || s.rfind("Pelo", 0) == 0) return (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente);
+    if (s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Ropa", 0) == 0) return body;
+    if (s.rfind("Pasto", 0) == 0 || s.rfind("Cancha", 0) == 0) return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto);
+    if (s.rfind("Viento", 0) == 0) return (1u << kCJuego) | (1u << kCFrente) | (1u << kCLejos);
+    if (Has(s, "Ilumin") || s.rfind("Sombras", 0) == 0 || s.rfind("Post", 0) == 0 || s.rfind("Color", 0) == 0 || s.rfind("Estadio", 0) == 0) return all;
+    return (1u << kCJuego) | (1u << kCFrente) | (1u << kCLejos);
+}
+static unsigned ViewCams(const DebugParam& d) {
+    const std::string s = d.section;
+    if (s == "Piel" || s == "Boca" || s == "Cejas") return (1u << kCCara) | (1u << kCFrente);
+    if (s == "Ropa") return (1u << kCFrente) | (1u << kCCostado) | (1u << kCEspalda);
+    if (s == "Pasto") return (1u << kCJuego) | (1u << kCLejos) | (1u << kCPelota) | (1u << kCPasto);
+    if (s == "Viento") return (1u << kCFrente);
+    if (s == "Editor") return 0;   // solo tienen sentido en el visor del editor (se prueban en la prueba automatica)
+    if (d.idx == 426) return (1u << kCFrente) | (1u << kCCara);   // esqueleto
+    return (1u << kCJuego) | (1u << kCCara) | (1u << kCFrente) | (1u << kCLejos) | (1u << kCPasto);   // vista de diagnostico y vista del motor
+}
+static bool SweepCat(const std::string& s) { return s.rfind("Cuerpo", 0) == 0 || s.rfind("Kits", 0) == 0 || s.rfind("Piel", 0) == 0 || s.rfind("Ropa", 0) == 0; }
+
+struct Cat { std::string name; std::vector<int> groups; std::vector<int> toggles; unsigned cams = 0; };
+static std::vector<Cat> BuildCats() {
+    std::vector<Cat> v;
+    for (int i = 0; i < (int)g_cfg.groups.size(); i++) {
+        const MenuGroup& g = g_cfg.groups[i]; if (CatSkip(g.section)) continue;
+        Cat* c = nullptr; for (auto& x : v) if (x.name == g.section) { c = &x; break; }
+        if (!c) { v.push_back(Cat()); c = &v.back(); c->name = g.section; c->cams = CatCams(g.section); }
+        c->groups.push_back(i);
+        if (g.tIdx >= 0 && g.tIdx < kParamCount && g_cfg.live[g.tIdx][g.tComp] >= 0.5f) c->toggles.push_back(i);
+    }
+    return v;
+}
+
+// ---------------------------------------------------------------- estado
+enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider };
+struct Step { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label; };
+struct Shot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; };
+struct CamRes { bool ok = false; std::string why; float noise = 0; std::vector<float> base; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {}; std::string prof; };
+struct Touch { int idx, comp; float orig; };
+struct State {
+    bool active = false; std::vector<Step> steps; size_t si = 0; int phase = 0, wait = 0;
+    std::vector<Cat> cats; CamRes cam[kCamN]; std::vector<Shot> shots; std::vector<std::string> camShots[kCamN];
+    std::vector<Touch> touched;          // lo que cambio el paso en curso (se vuelve atras al terminarlo)
+    float fcSaved[4] = {}, followSaved = 0, meterSaved = 0; bool fcWasOn = false; float fcPos[3] = {}, fcYaw = 0, fcPitch = 0;
+    bool solo = false; unsigned camMask = 0xFFFF;
+    std::wstring dir; char date[32] = {}; std::string status, scene; FILE* prog = nullptr; long long logOff = 0; size_t nGroups = 0;
+    PerfWin pw; double t0 = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0; double measEnd = 0; int profRuns0 = 0; double profT0 = 0;
+    std::vector<float> grabA; double startT = 0;
+};
+static State s_p;
+
+// aislamiento manual (PruebaIsolate)
+static std::vector<Touch> s_iso; static int s_isoCat = -1, s_isoMode = 0; static std::string s_isoName;
+bool PruebaActive() { return s_p.active || !s_iso.empty(); }
+bool PruebaRunning() { return s_p.active; }
+const std::string& PruebaStatus() { return s_p.status; }
+float PruebaProgress() { return s_p.steps.empty() ? 0.f : (float)s_p.si / (float)s_p.steps.size(); }
+
+static void Prog(const char* fmt, ...) {
+    char b[900]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    if (s_p.prog) { SYSTEMTIME st; GetLocalTime(&st); fprintf(s_p.prog, "[%02d:%02d:%02d.%03d] %s\r\n", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, b); fflush(s_p.prog); }
+}
+static void SetVal(std::vector<Touch>& t, int idx, int comp, float v) {
+    if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3) return;
+    bool seen = false; for (auto& x : t) if (x.idx == idx && x.comp == comp) { seen = true; break; }
+    if (!seen) t.push_back({ idx, comp, g_cfg.live[idx][comp] });
+    g_cfg.live[idx][comp] = v;
+}
+static void Undo(std::vector<Touch>& t) { for (auto it = t.rbegin(); it != t.rend(); ++it) g_cfg.live[it->idx][it->comp] = it->orig; t.clear(); }
+static void CatOff(std::vector<Touch>& t, const Cat& c) { for (int gi : c.toggles) { const MenuGroup& g = g_cfg.groups[gi]; SetVal(t, g.tIdx, g.tComp, 0.0f); } }
+
+static std::wstring Slug(const std::string& s, size_t max = 30) {
+    std::wstring o; for (unsigned char ch : s) { if (o.size() >= max) break; if (isalnum(ch)) o += (wchar_t)tolower(ch); else if (!o.empty() && o.back() != L'_') o += L'_'; }
+    while (!o.empty() && o.back() == L'_') o.pop_back(); return o.empty() ? L"x" : o;
+}
+static std::string W2A(const std::wstring& w) { std::string o; for (wchar_t c : w) o += (c < 128 ? (char)c : '_'); return o; }
+static void WriteFile(const std::wstring& p, const std::string& s) { if (FILE* f = _wfopen(p.c_str(), L"wb")) { fwrite(s.data(), 1, s.size(), f); fclose(f); } }
+static void AppendFile(const std::wstring& p, const std::string& s) { if (FILE* f = _wfopen(p.c_str(), L"ab")) { fwrite(s.data(), 1, s.size(), f); fclose(f); } }
+static std::wstring CamSub(int c) { wchar_t n[64]; swprintf(n, 64, L"%02d_%hs\\", c, kCamSlug[c]); return n; }
+static std::wstring DataDir() { return s_p.dir + L"datos_para_claude\\"; }                      // (30/11 01:20, Agustin: "a mi solo me importan las capturas en una carpeta, fuera de eso todo lo que te sirva a vos")
+static std::wstring ShotDir(int c) { return s_p.dir + L"capturas\\" + CamSub(c); }            // solo las fotos
+static std::wstring CamDir(int c) { return DataDir() + L"camaras\\" + CamSub(c); }            // los datos de cada camara
+static long long FileSize(const std::wstring& p) { WIN32_FILE_ATTRIBUTE_DATA a; if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a)) return 0; return ((long long)a.nFileSizeHigh << 32) | a.nFileSizeLow; }
+
+// linea corta de rendimiento de una medicion
+static std::string PerfLine(const PerfRun& r, double gpuMs, const double* zone) {
+    char b[700];
+    snprintf(b, sizeof b, "%.1f FPS (%.2f ms; p95 %.1f; peor %.1f) | espera a la placa %.2f ms | mod en dibujos %.2f ms | juego %.2f ms | CPU del juego %.0f %% (de %.0f nucleos) | placa 3D %s | RAM %.0f MB (privada %.0f) | VRAM %.0f MB | disco %.1f MB/s | cuadro en la placa %.2f ms",
+        r.fps, r.frameMs, r.p95, r.maxMs, r.waitMs, r.modImmMs + r.modDefMs + r.hookImmMs + r.hookDefMs, r.gameRtMs, r.procCpu, r.cores,
+        r.gpu3d >= 0 ? (std::to_string((int)lroundf(r.gpu3d)) + " %").c_str() : "sin dato", r.wsMB, r.privMB, r.vramMB, r.rdMBs + r.wrMBs, gpuMs);
+    std::string o = b;
+    if (zone) { std::string z; for (int k = 0; k < kGpuZoneN; k++) if (zone[k] > 0.02) { snprintf(b, sizeof b, "%s %s %.2f", z.empty() ? "" : ";", kZoneNm2[k], zone[k]); z += b; } if (!z.empty()) o += " | efectos:" + z; }
+    return o;
+}
+static std::string CsvEsc(const std::string& s) { std::string o = "\""; for (char c : s) { if (c == '"') o += "\"\""; else if (c == '\r' || c == '\n') o += ' '; else o += c; } return o + "\""; }
+static void CsvRow(const Shot& s) {
+    char b[700]; const PerfRun& r = s.pr;
+    if (s.measured) snprintf(b, sizeof b, ",%.5f,%.2f,%.3f,%.3f,%.3f,%.1f,%.1f,%.0f,%.0f,%.0f,%.2f\r\n", s.diff, r.fps, r.frameMs, s.gpuMs, r.waitMs, r.procCpu, r.gpu3d, r.wsMB, r.privMB, r.vramMB, r.rdMBs + r.wrMBs);
+    else snprintf(b, sizeof b, ",%.5f,,,,,,,,,,\r\n", s.diff);
+    static const char* const kK[] = { "camara", "base", "perfil", "estado", "categoria_apagada", "categoria_sola", "vista", "opcion" };
+    AppendFile(DataDir() + L"datos.csv", CsvEsc(kCamSlug[s.cam]) + "," + kK[std::clamp(s.kind, 0, 7)] + "," + CsvEsc(s.label) + "," + CsvEsc(s.file) + b);
+}
+
+// ---------------------------------------------------------------- informe de los sistemas (por camara)
+static std::string SystemsText(int cam) {
+    std::string o; char b[1200];
+    snprintf(b, sizeof b, "SISTEMAS - camara: %s - escena: %s\r\n\r\n", kCamName[cam], s_p.scene.c_str()); o += b;
+    { float pos[3], yaw, pitch; FreeCamGetPose(pos, &yaw, &pitch);
+      snprintf(b, sizeof b, "CAMARA: posicion (%.2f, %.2f, %.2f), giro %.1f, altura %.1f grados, campo de vision %.4f rad (%.1f grados), zoom z344 %.2f\r\n", pos[0], pos[1], pos[2], yaw * 57.2958f, pitch * 57.2958f, FovNow(), FovNow() * 57.2958f, g_cfg.live[344][2]); o += b; }
+    snprintf(b, sizeof b, "JUGADOR SEGUIDO: %s cara (%.2f, %.2f, %.2f) frente (%.2f, %.2f, %.2f) arriba (%.2f, %.2f, %.2f)\r\n", s_sub.face ? "si," : "NO", s_sub.c[0], s_sub.c[1], s_sub.c[2], s_sub.fw[0], s_sub.fw[1], s_sub.fw[2], s_sub.up[0], s_sub.up[1], s_sub.up[2]); o += b;
+    snprintf(b, sizeof b, "PELOTA: %s (%.2f, %.2f, %.2f)\r\n\r\n", s_sub.ball ? "si" : "NO", s_sub.b[0], s_sub.b[1], s_sub.b[2]); o += b;
+    {   const MatchInfo& m = g_cfg.match;
+        snprintf(b, sizeof b, "PARTIDO: %s estadio %d, %s, clima %d (0 despejado, 1 lluvia, 2 nieve), estacion %d, torneo %d | repeticion: %s | partido n %d | tick %d\r\n",
+            m.known ? "" : "(sin match.ini)", m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather, m.season, m.tournament, ReplayNow() ? "SI" : "no", g_matchGen.load(), g_simTick.load()); o += b; }
+    {   const WindNow& w = g_windNow;
+        snprintf(b, sizeof b, "VIENTO: %s fuerza %.2f m/s, rumbo %.0f grados, racha %.2f, turbulencia %.2f, afuera %.2f, base %.2f, reparo %.2f%s, dentro de poco %.2f m/s a %.0f grados, hora %.1f, preset %d, estadio %d, estacion %d, origen %d, prueba %d, vertical %.2f, pasto x%.2f, ropa x%.2f%s%s%s\r\n",
+            w.on ? "prendido," : "APAGADO,", w.speed, w.dirDeg, w.gust, w.turb, w.outside, w.base, w.shelter, w.shelterManual ? " (a mano)" : "", w.soonSpeed, w.soonDirDeg, w.hour, w.preset, w.stadium, w.season, w.src, w.test, w.up, w.grassK, w.clothK,
+            w.fixedDir ? ", rumbo fijo" : "", w.rain ? ", lluvia" : "", w.fromCloth ? ", desde cloth.ini" : ""); o += b;
+        snprintf(b, sizeof b, "  perfil por altura: %.2f, piso %.2f, tope %.2f m, referencia %.2f m (a 0.2 m x%.2f, a 1 m x%.2f, a 2 m x%.2f)\r\n", g_windHeight.prof, g_windHeight.ground, g_windHeight.top, g_windHeight.ref,
+            WindHeightK(g_windHeight, 0.2f), WindHeightK(g_windHeight, 1.0f), WindHeightK(g_windHeight, 2.0f)); o += b; }
+    {   const GrassDbg& g = g_grassDbg;
+        snprintf(b, sizeof b, "PASTO DEL MOD: %d llamadas, %d emisiones, %d parcelas, ralas %d (ultimo %d), perdidas %d, anillos %d / %d / %d, lod %u, rt %u, camara %s, extension %.1f x %.1f%s%s\r\n",
+            g.calls, g.emits, g.patches, g.sparse, g.sparseLast, g.lost, g.ring[0], g.ring[1], g.ring[2], g.lod, g.rtW, g.cam ? "si" : "no", g.ex, g.ez, g.why ? ", motivo: " : "", g.why ? g.why : ""); o += b; }
+    snprintf(b, sizeof b, "SHADERS: %d propios activos, %d fallidos\r\n", g_replacedCount.load(), g_failedCount.load()); o += b;
+    {   static ExprCharPose ps[24]; const int n = ExprBonesPoses(ps, 24);
+        snprintf(b, sizeof b, "\r\nEXPRESIONES (huesos de la cara que el mod cambia, por personaje: diferencia mod - juego): %d personajes\r\n", n); o += b;
+        for (int i = 0; i < n; i++) { const ExprCharPose& p = ps[i]; if (!p.ok) continue;
+            int has = 0, moved = 0; float maxDeg = 0, maxMm = 0, sumDeg = 0; int maxBone = -1; std::string top;
+            for (int k = 0; k < kExprBones; k++) { const auto& bn = p.b[k]; if (!bn.has) continue; has++; if (bn.moved) moved++;
+                const float dq = fabsf(bn.bq[0] * bn.nq[0] + bn.bq[1] * bn.nq[1] + bn.bq[2] * bn.nq[2] + bn.bq[3] * bn.nq[3]);
+                const float deg = 2.0f * acosf(std::clamp(dq, 0.0f, 1.0f)) * 57.2958f;
+                const float dt[3] = { bn.nt[0] - bn.bt[0], bn.nt[1] - bn.bt[1], bn.nt[2] - bn.bt[2] }; const float mm = Len3(dt) * 1000.0f;
+                sumDeg += deg; if (deg > maxDeg) { maxDeg = deg; maxBone = k; } maxMm = std::max(maxMm, mm);
+                if (deg > 0.5f || mm > 0.5f) { snprintf(b, sizeof b, " h%d %.1fg/%.1fmm", k, deg, mm); top += b; } }
+            snprintf(b, sizeof b, "  personaje %d (id %u, cuadro %u): %d huesos, %d movidos, giro maximo %.2f grados (hueso %d), suma %.1f, corrimiento maximo %.2f mm |%s\r\n",
+                i, p.pid, p.frame, has, moved, maxDeg, maxBone, sumDeg, maxMm, top.empty() ? " (sin cambios)" : top.c_str()); o += b; } }
+    // las filas que escribe la DLL (sol, viento, calor, camara, sudor...) con su comentario del ini
+    o += "\r\nFILAS QUE ESCRIBE LA DLL (estado en vivo):\r\n";
+    for (int i = 0; i < kParamCount; i++) {
+        const std::string& c0 = g_cfg.info[i][0].comment; std::string lc = c0; for (auto& ch : lc) ch = (char)tolower((unsigned char)ch);
+        if (lc.find("escribe la dll") == std::string::npos && lc.find("la escribe") == std::string::npos) continue;
+        const float* v = g_cfg.live[i];
+        snprintf(b, sizeof b, "  %3d: %10.4f %10.4f %10.4f %10.4f   %.150s\r\n", i, v[0], v[1], v[2], v[3], c0.c_str()); o += b;
+    }
+    o += "\r\n" + LightMeterSummary() + "\r\n" + GpuMeterSummary() + "\r\n";
+    return o;
+}
+static std::string ConfigText() {
+    std::string o; char b[900];
+    o += "CONFIGURACION AL EMPEZAR (categorias del menu, cada tarjeta con su interruptor y sus opciones; valor en vivo [ini si difiere])\r\n";
+    std::vector<std::string> secs; for (auto& g : g_cfg.groups) if (std::find(secs.begin(), secs.end(), g.section) == secs.end()) secs.push_back(g.section);
+    for (auto& s : secs) {
+        o += "\r\n== " + s + " ==\r\n";
+        for (auto& g : g_cfg.groups) { if (g.section != s) continue;
+            if (g.tIdx >= 0 && g.tIdx < kParamCount) snprintf(b, sizeof b, "  [%s] %s (%c%d = %g)\r\n", g_cfg.live[g.tIdx][g.tComp] >= 0.5f ? "PRENDIDA" : "apagada", g.title.c_str(), "xyzw"[g.tComp & 3], g.tIdx, g_cfg.live[g.tIdx][g.tComp]);
+            else snprintf(b, sizeof b, "  [sin interruptor] %s%s\r\n", g.title.c_str(), g.special.empty() ? "" : (" (tarjeta " + g.special + ")").c_str());
+            o += b;
+            for (auto& sl : g.sliders) {
+                if (!sl.ext.empty()) { snprintf(b, sizeof b, "      %-50.50s cloth.ini %s\r\n", sl.label.c_str(), sl.ext.c_str()); o += b; continue; }
+                if (sl.idx < 0 || sl.idx >= kParamCount) continue;
+                const float v = g_cfg.live[sl.idx][sl.comp], bs = g_cfg.base[sl.idx][sl.comp];
+                char ib[48] = ""; if (fabsf(v - bs) > 1e-5f) snprintf(ib, sizeof ib, " [ini %g]", bs);
+                snprintf(b, sizeof b, "      %-50.50s %c%-3d = %-9g%s (de %g a %g)\r\n", sl.label.c_str(), "xyzw"[sl.comp & 3], sl.idx, v, ib, sl.lo, sl.hi); o += b; } }
+    }
+    return o;
+}
+static std::string RowsText() {
+    std::string o = "TABLA ENTERA (fila: x y z w en vivo | ini | comentario del ini)\r\n"; char b[600];
+    for (int i = 0; i < kParamCount; i++) { const float* v = g_cfg.live[i]; const float* bs = g_cfg.base[i];
+        if (!g_cfg.info[i][0].defined && !g_cfg.info[i][1].defined && !g_cfg.info[i][2].defined && !g_cfg.info[i][3].defined && v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0) continue;
+        snprintf(b, sizeof b, "%3d: %9.4g %9.4g %9.4g %9.4g | %9.4g %9.4g %9.4g %9.4g | %.200s\r\n", i, v[0], v[1], v[2], v[3], bs[0], bs[1], bs[2], bs[3], g_cfg.info[i][0].comment.c_str()); o += b; }
+    return o;
+}
+
+// ---------------------------------------------------------------- inicio / fin
+static std::string SceneNow() {
+    if (MotorPageActive()) return "Motor (editor)";
+    if (ReplayNow() || ReplayViewerCalled()) return "repeticion";
+    if (g_simTick.load() >= 0) return "partido";
+    return "menu / editor";
+}
+void PruebaStart(bool solo, unsigned camMask) {
+    if (s_p.active) return;
+    if (!s_iso.empty()) { Undo(s_iso); s_isoCat = -1; s_isoMode = 0; s_isoName.clear(); }
+    if (MenuTestActive()) return;   // la prueba automatica o la busqueda del cuelgue en curso
+    s_p = State();
+    s_p.solo = solo; s_p.camMask = camMask ? camMask : 0xFFFF; s_p.scene = SceneNow(); s_p.startT = Now();
+    SYSTEMTIME st; GetLocalTime(&st); wchar_t n[48];
+    swprintf(n, 48, L"completa_%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    snprintf(s_p.date, sizeof s_p.date, "%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    const std::wstring root = g_cfg.baseDir + L"diagnostico\\"; CreateDirectoryW(root.c_str(), nullptr);
+    s_p.dir = root + n + L"\\"; CreateDirectoryW(s_p.dir.c_str(), nullptr); CreateDirectoryW(DataDir().c_str(), nullptr); CreateDirectoryW((DataDir() + L"camaras").c_str(), nullptr); CreateDirectoryW((s_p.dir + L"capturas").c_str(), nullptr);
+    s_p.prog = _wfopen((DataDir() + L"progreso.txt").c_str(), L"wb");
+    s_p.logOff = FileSize(g_cfg.baseDir + L"PES21FX.log");
+    WriteFile(DataDir() + L"config.txt", ConfigText());
+    WriteFile(DataDir() + L"filas.txt", RowsText());
+    WriteFile(DataDir() + L"datos.csv", "camara,tipo,que,foto,diferencia_imagen,fps,ms_cuadro,ms_placa,ms_espera_placa,cpu_juego_pct,placa_3d_pct,ram_mb,ram_privada_mb,vram_mb,disco_mb_s\r\n");
+    s_p.cats = BuildCats();
+    // pasos
+    for (int c = 0; c < kCamN; c++) {
+        if (!(s_p.camMask & (1u << c))) continue;
+        Step sc; sc.kind = kSCam; sc.cam = c; sc.label = kCamName[c]; s_p.steps.push_back(sc);
+        Step sb; sb.kind = kSBase; sb.cam = c; sb.label = "base"; s_p.steps.push_back(sb);
+        if (c == kCJuego || c == kCCara || c == kCFrente || c == kCLejos || c == kCPasto) { Step sp; sp.kind = kSProf; sp.cam = c; sp.label = "perfil de la placa por shader"; s_p.steps.push_back(sp); }
+        Step ss; ss.kind = kSState; ss.cam = c; ss.label = "estado de los sistemas"; s_p.steps.push_back(ss);
+        for (int k = 0; k < (int)s_p.cats.size(); k++) { const Cat& ct = s_p.cats[k]; if (!(ct.cams & (1u << c)) || ct.toggles.empty()) continue;
+            Step sf; sf.kind = kSCatOff; sf.cam = c; sf.cat = k; sf.label = "sin " + ct.name; s_p.steps.push_back(sf);
+            if (solo) { Step so; so.kind = kSCatSolo; so.cam = c; so.cat = k; so.label = "solo " + ct.name; s_p.steps.push_back(so); } }
+        for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!(ViewCams(d) & (1u << c))) continue;
+            for (int k = 0; k < d.nViews; k++) { Step sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
+        if (c == kCFrente) for (int gi = 0; gi < (int)g_cfg.groups.size(); gi++) { const MenuGroup& g = g_cfg.groups[gi]; if (!SweepCat(g.section)) continue;
+            if (g.tIdx >= 0 && g.tIdx < kParamCount && g_cfg.live[g.tIdx][g.tComp] < 0.5f) continue;   // tarjeta apagada: sus opciones no hacen nada
+            for (int si = 0; si < (int)g.sliders.size(); si++) { const MenuSlider& sl = g.sliders[si];
+                if (!sl.ext.empty() || sl.idx < 0 || sl.idx >= kParamCount || (sl.idx == g.tIdx && sl.comp == g.tComp)) continue;
+                float lo = sl.lo, hi = sl.hi; if (!sl.optVals.empty()) { lo = sl.optVals.front(); hi = sl.optVals.back(); } else if (!sl.options.empty()) { lo = 0; hi = (float)(sl.options.size() - 1); }
+                for (int e = 0; e < 2; e++) { Step sw; sw.kind = kSSlider; sw.cam = c; sw.gi = gi; sw.si = si; sw.idx = sl.idx; sw.comp = sl.comp; sw.val = e ? hi : lo;
+                    sw.label = g.title + " > " + sl.label + (e ? " (maximo)" : " (minimo)"); s_p.steps.push_back(sw); } } }
+    }
+    // la camara libre y el reloj: se guardan y se pone la camara libre (bloquea el teclado del juego) sin seguir la cara, zoom 1
+    memcpy(s_p.fcSaved, g_cfg.live[344], 16); s_p.followSaved = g_cfg.live[346][0]; s_p.fcWasOn = FreeCamActive();
+    if (s_p.fcWasOn) FreeCamGetPose(s_p.fcPos, &s_p.fcYaw, &s_p.fcPitch);
+    g_cfg.live[346][0] = 0.0f; g_cfg.live[344][2] = 1.0f; if (!s_p.fcWasOn) g_cfg.live[344][0] = 1.0f;
+    s_p.meterSaved = g_cfg.live[375][0]; g_cfg.live[375][0] = 1.0f;
+    PerfUse(true); GpuShaderProfHold(true);
+    s_sub = Subject();
+    s_p.nGroups = g_cfg.groups.size();
+    s_p.active = true; s_p.si = 0; s_p.phase = 0; s_p.wait = 30;   // la camara libre se prende y toma la pose del juego
+    s_p.status = "Prueba completa: preparando (no toques nada; Esc corta)";
+    Prog("inicio: %d pasos, %d categorias, escena %s, %s", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(), solo ? "con cada categoria sola" : "sin categorias solas");
+    Log("prueba completa: inicio (%d pasos, %d categorias, escena %s, carpeta diagnostico\\%ls)", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(), n);
+}
+
+static void WriteReport(bool cancelled);
+static void Finish(bool cancelled) {
+    Undo(s_p.touched);
+    FreeCamPhotoPause(false);
+    g_cfg.live[344][2] = s_p.fcSaved[2]; g_cfg.live[346][0] = s_p.followSaved;
+    if (s_p.fcWasOn) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
+    g_cfg.live[344][0] = s_p.fcSaved[0];
+    g_cfg.live[375][0] = s_p.meterSaved;
+    PerfUse(false); GpuShaderProfHold(false);
+    s_p.active = false;
+    WriteReport(cancelled);
+    if (s_p.prog) { Prog("fin%s", cancelled ? " (cortada)" : ""); fclose(s_p.prog); s_p.prog = nullptr; }
+}
+void PruebaStop() { if (s_p.active) { Finish(true); Log("prueba completa: cortada"); } }
+
+static void MeasBegin() { s_p.pw = PerfBegin(); s_p.t0 = Now(); GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); }
+static void MeasEnd(PerfRun& r, double& gpuMs, double* zone) {
+    PerfEnd(s_p.pw); r = PerfCompute(s_p.pw);
+    double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z);
+    const int n = gn - s_p.g0N; gpuMs = n > 0 ? (g - s_p.g0) / n : 0;
+    const int fr = r.frames > 0 ? r.frames : 1; for (int k = 0; k < kGpuZoneN; k++) zone[k] = (z[k] - s_p.z0[k]) / fr;
+}
+static bool StepMeasured(const Step& sp) { return sp.kind == kSBase || sp.kind == kSCatOff || sp.kind == kSCatSolo; }
+static void SkipCam(int cam) { while (s_p.si + 1 < s_p.steps.size() && s_p.steps[s_p.si + 1].cam == cam && s_p.steps[s_p.si + 1].kind != kSCam) s_p.si++; }
+
+void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
+    if (!s_p.active) return;
+    if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) { PruebaStop(); s_p.status = "Prueba completa cortada con Esc. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
+    if (g_cfg.groups.size() != s_p.nGroups) { Finish(true); s_p.status = "Prueba completa cortada: se recargo la configuracion"; return; }
+    if (s_p.wait > 0) { s_p.wait--; return; }
+    if (!s_sub.home) {   // primera vez: la camara libre ya tomo la pose del juego
+        float hp[3], hy = 0, hpt = 0;
+        if (!FreeCamActive() || !FreeCamGetPose(hp, &hy, &hpt)) { s_p.wait = 5;   // el juego todavia no pidio una camara con la camara libre prendida
+            if (Now() - s_p.startT > 8.0) { Finish(true); s_p.status = "Prueba completa: la camara libre no arranco (apretalo con el partido, la repeticion o el jugador del editor en pantalla)"; } return; }
+        memcpy(s_sub.hp, hp, 12); s_sub.hyaw = hy; s_sub.hpitch = hpt; s_sub.home = true;
+        SubjectRefresh(); FreeCamPhotoPause(true);
+        Prog("camara del juego (%.2f, %.2f, %.2f) giro %.0f; cara %s, pelota %s", s_sub.hp[0], s_sub.hp[1], s_sub.hp[2], s_sub.hyaw * 57.2958f, s_sub.face ? "si" : "no", s_sub.ball ? "si" : "no");
+        s_p.wait = 10; return;
+    }
+    if (s_p.si >= s_p.steps.size()) { Finish(false); return; }
+    Step& sp = s_p.steps[s_p.si];
+    CamRes& cr = s_p.cam[sp.cam];
+    char b[400];
+    switch (s_p.phase) {
+    case 0: {   // aplicar
+        snprintf(b, sizeof b, "Prueba completa %d/%d - %s: %s (Esc corta)", (int)s_p.si + 1, (int)s_p.steps.size(), kCamName[sp.cam], sp.label.c_str()); s_p.status = b;
+        Prog("paso %d: %s | %s%s", (int)s_p.si, kCamName[sp.cam], sp.label.c_str(), sp.idx >= 0 ? (" (" + std::string(1, "xyzw"[sp.comp & 3]) + std::to_string(sp.idx) + " = " + std::to_string(sp.val) + ")").c_str() : "");
+        int settle = 12;
+        switch (sp.kind) {
+        case kSCam: {
+            if (sp.cam == kCJuego || !s_sub.face) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); }
+            const char* why = ""; cr.ok = CamApply(sp.cam, &why); cr.why = why;
+            if (!cr.ok) { Prog("  camara saltada: %s", why); SkipCam(sp.cam); s_p.si++; return; }
+            settle = 45; break; }
+        case kSBase: case kSState: break;
+        case kSProf: s_p.profRuns0 = GpuShaderProfRuns(); GpuShaderProfKick(); s_p.profT0 = Now(); s_p.phase = 6; return;
+        case kSCatOff: CatOff(s_p.touched, s_p.cats[sp.cat]); settle = 24; break;
+        case kSCatSolo: for (int k = 0; k < (int)s_p.cats.size(); k++) if (k != sp.cat) CatOff(s_p.touched, s_p.cats[k]); settle = 30; break;
+        case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 12; break;
+        }
+        s_p.phase = 1; s_p.wait = settle; return; }
+    case 1:   // medir
+        if (sp.kind == kSCam) {   // la cara y la pelota de nuevo desde aca (la cara puede haber quedado fuera de cuadro desde la camara del juego)
+            s_p.si++; s_p.phase = 0; return; }
+        if (sp.kind == kSState) { CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + L"sistemas.txt", SystemsText(sp.cam)); s_p.si++; s_p.phase = 0; return; }
+        if (StepMeasured(sp)) { MeasBegin(); s_p.measEnd = Now() + (sp.kind == kSBase ? 3.0 : 2.0); s_p.phase = 2; return; }
+        s_p.phase = 3; return;
+    case 2: if (Now() < s_p.measEnd) return;
+        s_p.phase = 3; return;
+    case 3: {   // foto (+ medicion)
+        Shot sh; sh.cam = sp.cam; sh.kind = sp.kind; sh.cat = sp.cat; sh.label = sp.label;
+        if (StepMeasured(sp)) { MeasEnd(sh.pr, sh.gpuMs, sh.zone); sh.measured = true; }
+        std::vector<float> cap; MenuTestGrab(sc, cap);
+        wchar_t nm[120];
+        if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 26).c_str(), sp.val);
+        else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
+        EnsureComInit(); if (frame) { CreateDirectoryW(ShotDir(sp.cam).c_str(), nullptr); AsyncShot(frame, ShotDir(sp.cam) + nm); }
+        sh.file = W2A(nm);
+        if (sp.kind == kSBase) {
+            if (s_p.grabA.empty()) { cr.base = cap; s_p.grabA = cap; cr.pr = sh.pr; cr.gpuMs = sh.gpuMs; memcpy(cr.zone, sh.zone, sizeof cr.zone); s_p.wait = 15; s_p.phase = 7; s_p.shots.push_back(sh); CsvRow(sh); return; }
+        } else sh.diff = MenuTestDiff(cr.base, cap);
+        s_p.shots.push_back(sh); CsvRow(sh);
+        {   std::string line = sh.file + " | " + sh.label; char d[64]; snprintf(d, sizeof d, " | diferencia con la base %.4f", sh.diff); line += d;
+            if (sh.measured) line += "\r\n      " + PerfLine(sh.pr, sh.gpuMs, sh.zone);
+            s_p.camShots[sp.cam].push_back(line); }
+        s_p.phase = 4; return; }
+    case 4:   // volver atras
+        Undo(s_p.touched); s_p.si++; s_p.phase = 0;
+        s_p.wait = (sp.kind == kSCatSolo || sp.kind == kSCatOff) ? 12 : 4; return;
+    case 6:   // perfil por shader
+        if (GpuShaderProfRuns() > s_p.profRuns0 || Now() - s_p.profT0 > 30.0) {
+            cr.prof = GpuShaderProfRuns() > s_p.profRuns0 ? GpuShaderProfReport() : std::string("(el perfil por shader no termino en 30 s: hace falta [PES21FX] medidor = 1 en el ini)\r\n");
+            s_p.si++; s_p.phase = 0; s_p.wait = 4; }
+        return;
+    case 7: {   // segunda foto de la base: ruido de la escena (viento, ropa, publico se mueven aunque el reloj este en pausa)
+        std::vector<float> cap; MenuTestGrab(sc, cap); cr.noise = MenuTestDiff(s_p.grabA, cap); s_p.grabA.clear();
+        { std::string line = s_p.shots.back().file + " | base\r\n      " + PerfLine(cr.pr, cr.gpuMs, cr.zone); char d[96]; snprintf(d, sizeof d, "\r\n      ruido de la escena (dos fotos seguidas): %.4f", cr.noise); line += d; s_p.camShots[sp.cam].push_back(line); }
+        s_p.si++; s_p.phase = 0; s_p.wait = 4; return; }
+    }
+}
+
+// ---------------------------------------------------------------- informe
+static float Thr(const CamRes& c) { return std::max(0.0025f, c.noise * 3.0f); }
+static void WriteReport(bool cancelled) {
+    if (s_p.dir.empty()) return;
+    std::string o, perf; char b[1500];
+    snprintf(b, sizeof b, "PRUEBA COMPLETA%s - %s - escena: %s - %d pasos de %d - duro %.0f s\r\n", cancelled ? " (CORTADA)" : "", s_p.date, s_p.scene.c_str(), (int)s_p.si, (int)s_p.steps.size(), Now() - s_p.startT); o += b;
+    o += "Diferencia de imagen: promedio de luminancia (0..1) en una grilla de 48x27 contra la base de la misma camara. Cuenta como 'cambia' si supera 3 veces el ruido de la escena (minimo 0.0025).\r\n";
+    o += "Costo = lo que gana el cuadro con la categoria apagada (ms del cuadro de la base - ms sin ella). Todo con el reloj del juego en pausa.\r\n\r\n";
+    o += "CAMARAS\r\n";
+    for (int c = 0; c < kCamN; c++) { const CamRes& cr = s_p.cam[c]; if (!(s_p.camMask & (1u << c))) continue;
+        if (!cr.ok) snprintf(b, sizeof b, "  %-28s SALTADA: %s\r\n", kCamName[c], cr.why.empty() ? "no llego" : cr.why.c_str());
+        else snprintf(b, sizeof b, "  %-28s %.1f FPS, %.2f ms, ruido %.4f\r\n", kCamName[c], cr.pr.fps, cr.pr.frameMs, cr.noise);
+        o += b; }
+    // categorias
+    o += "\r\nCATEGORIAS DEL MENU (apagando sus interruptores prendidos)\r\n";
+    int nOk = 0, nNo = 0;
+    for (int k = 0; k < (int)s_p.cats.size(); k++) { const Cat& ct = s_p.cats[k];
+        if (ct.toggles.empty()) { snprintf(b, sizeof b, "  %-24s sin tarjetas prendidas con interruptor (%d tarjetas): no se prueba\r\n", ct.name.c_str(), (int)ct.groups.size()); o += b; continue; }
+        bool seen = false, tested = false; std::string where, cost;
+        for (auto& sh : s_p.shots) { if (sh.cat != k || sh.kind != kSCatOff) continue; const CamRes& cr = s_p.cam[sh.cam]; tested = true;
+            const bool ch = sh.diff > Thr(cr); seen = seen || ch;
+            snprintf(b, sizeof b, "%s%s %s (%.4f)", where.empty() ? "" : ", ", kCamSlug[sh.cam], ch ? "se ve" : "no se ve", sh.diff); where += b;
+            if (sh.measured && cr.pr.frames > 0 && sh.pr.frames > 0) {
+                snprintf(b, sizeof b, "%s%s %+.2f ms (placa %+.2f, CPU %+.0f %%, placa 3D %+.0f %%, RAM %+.0f MB, VRAM %+.0f MB)", cost.empty() ? "" : "; ", kCamSlug[sh.cam],
+                    cr.pr.frameMs - sh.pr.frameMs, cr.gpuMs - sh.gpuMs, cr.pr.procCpu - sh.pr.procCpu, (cr.pr.gpu3d >= 0 && sh.pr.gpu3d >= 0) ? cr.pr.gpu3d - sh.pr.gpu3d : 0.0f, cr.pr.wsMB - sh.pr.wsMB, cr.pr.vramMB - sh.pr.vramMB);
+                cost += b; } }
+        if (!tested) { snprintf(b, sizeof b, "  %-24s no se llego a probar\r\n", ct.name.c_str()); o += b; continue; }
+        if (seen) nOk++; else nNo++;
+        snprintf(b, sizeof b, "  %-24s %s (%d tarjetas prendidas)\r\n      imagen: %s\r\n      costo: %s\r\n      tarjetas:", ct.name.c_str(), seen ? "FUNCIONA" : "NO SE VE EN NINGUNA CAMARA (revisar: fallo o no hay nada de eso a la vista)",
+            (int)ct.toggles.size(), where.c_str(), cost.empty() ? "sin medir" : cost.c_str()); o += b;
+        for (int gi : ct.toggles) o += " " + g_cfg.groups[gi].title + ";"; o += "\r\n"; }
+    if (s_p.solo) { o += "\r\nCADA CATEGORIA SOLA (las demas apagadas)\r\n";
+        for (auto& sh : s_p.shots) if (sh.kind == kSCatSolo) { const CamRes& cr = s_p.cam[sh.cam];
+            snprintf(b, sizeof b, "  %-18s %-30s imagen %.4f | %s | %s\r\n", kCamSlug[sh.cam], sh.label.c_str(), sh.diff, sh.measured ? PerfLine(sh.pr, sh.gpuMs, nullptr).c_str() : "", sh.file.c_str()); o += b; (void)cr; } }
+    // vistas
+    o += "\r\nVISTAS DE DEPURACION (funciona = cambia la imagen en esa camara)\r\n";
+    int vOk = 0, vNo = 0;
+    for (auto& sh : s_p.shots) if (sh.kind == kSView) { const bool ch = sh.diff > Thr(s_p.cam[sh.cam]); if (ch) vOk++; else vNo++;
+        snprintf(b, sizeof b, "  %-15s %-12s %.4f  %-70.70s %s\r\n", kCamSlug[sh.cam], ch ? "funciona" : "NO CAMBIA", sh.diff, sh.label.c_str(), sh.file.c_str()); o += b; }
+    // opciones
+    o += "\r\nOPCIONES DE CUERPO, KITS, PIEL Y ROPA (camara de frente, cada una en su minimo y su maximo)\r\n";
+    int oOk = 0, oNo = 0;
+    for (auto& sh : s_p.shots) if (sh.kind == kSSlider) { const bool ch = sh.diff > Thr(s_p.cam[sh.cam]); if (ch) oOk++; else oNo++;
+        snprintf(b, sizeof b, "  %-10s %.4f  %-90.90s %s\r\n", ch ? "cambia" : "nada", sh.diff, sh.label.c_str(), sh.file.c_str()); o += b; }
+    // errores del log durante la prueba
+    std::string logPart, errs; int nErr = 0;
+    if (FILE* f = _wfopen((g_cfg.baseDir + L"PES21FX.log").c_str(), L"rb")) {
+        _fseeki64(f, s_p.logOff, SEEK_SET); std::vector<char> buf(1 << 16); size_t n;
+        while ((n = fread(buf.data(), 1, buf.size(), f)) > 0 && logPart.size() < (24u << 20)) logPart.append(buf.data(), n);
+        fclose(f); }
+    WriteFile(DataDir() + L"log_durante_la_prueba.txt", logPart);
+    { size_t p = 0; while (p < logPart.size()) { size_t e = logPart.find('\n', p); if (e == std::string::npos) e = logPart.size();
+        std::string ln = logPart.substr(p, e - p); std::string lc = ln; for (auto& ch : lc) ch = (char)tolower((unsigned char)ch);
+        if (lc.find("error") != std::string::npos || lc.find("fallo") != std::string::npos || lc.find("no se pudo") != std::string::npos || lc.find("reiniciada") != std::string::npos) { if (nErr < 80) errs += "  " + ln + "\n"; nErr++; }
+        p = e + 1; } }
+    { std::lock_guard<std::mutex> lk(g_errMutex); for (auto& e : g_compileErrors) { errs += "  error de shader: " + e + "\r\n"; nErr++; } }
+    snprintf(b, sizeof b, "\r\nERRORES Y AVISOS DEL LOG DURANTE LA PRUEBA: %d\r\n", nErr); o += b; o += errs.empty() ? "  ninguno\r\n" : errs;
+    o += "\r\nREVISION DEL MOD\r\n" + DiagReportText() + "\r\n";
+    snprintf(b, sizeof b, "\r\nEN CORTO: %d categorias funcionan, %d no se ven; %d vistas funcionan, %d no cambian; %d opciones cambian, %d no hacen nada en esta escena; %d errores en el log.\r\n",
+        nOk, nNo, vOk, vNo, oOk, oNo, nErr); o += b;
+    o += "ARCHIVOS: rendimiento.txt (todo lo medido por camara), datos.csv (una linea por foto), config.txt (valores de cada categoria), filas.txt (la tabla entera),\r\n"
+         "capturas\\NN_nombre\\ = solo las fotos; datos_para_claude\\camaras\\NN_nombre\\ (fotos.txt con los datos de cada foto, sistemas.txt con el estado de la luz, el viento, el pasto y las expresiones),\r\n"
+         "log_durante_la_prueba.txt, PES21FX.ini, progreso.txt (si la placa se reinicio, el ultimo paso anotado es el culpable).\r\n";
+    WriteFile(DataDir() + L"LEEME.txt", o);
+    // rendimiento
+    snprintf(b, sizeof b, "RENDIMIENTO - PRUEBA COMPLETA - %s - escena: %s\r\n", s_p.date, s_p.scene.c_str()); perf += b;
+    perf += PerfHardwareText() + "\r\n";
+    for (int c = 0; c < kCamN; c++) { const CamRes& cr = s_p.cam[c]; if (!cr.ok) continue;
+        perf += "==================== " + std::string(kCamName[c]) + " ====================\r\n";
+        perf += PerfStatsText(cr.pr, "BASE (todo como lo tenes, 3 s, reloj en pausa)");
+        perf += "  " + PerfLine(cr.pr, cr.gpuMs, cr.zone) + "\r\n\r\n";
+        if (!cr.prof.empty()) perf += cr.prof + "\r\n";
+        perf += "CATEGORIAS APAGADAS / SOLAS EN ESTA CAMARA:\r\n";
+        for (auto& sh : s_p.shots) if (sh.cam == c && sh.measured && sh.kind != kSBase) {
+            snprintf(b, sizeof b, "  %-30.30s ahorra %+6.2f ms del cuadro (%5.1f -> %5.1f FPS) | placa %+6.2f ms | CPU %+5.1f %% | placa 3D %s | RAM %+.0f MB | VRAM %+.0f MB | imagen %.4f\r\n",
+                sh.label.c_str(), cr.pr.frameMs - sh.pr.frameMs, cr.pr.fps, sh.pr.fps, cr.gpuMs - sh.gpuMs, cr.pr.procCpu - sh.pr.procCpu,
+                (cr.pr.gpu3d >= 0 && sh.pr.gpu3d >= 0) ? (std::to_string((int)lroundf(cr.pr.gpu3d)) + " -> " + std::to_string((int)lroundf(sh.pr.gpu3d)) + " %").c_str() : "sin dato",
+                cr.pr.wsMB - sh.pr.wsMB, cr.pr.vramMB - sh.pr.vramMB, sh.diff); perf += b; }
+        perf += "\r\n";
+        std::string ft; for (auto& l : s_p.camShots[c]) ft += l + "\r\n";
+        CreateDirectoryW(CamDir(c).c_str(), nullptr); WriteFile(CamDir(c) + L"fotos.txt", "FOTOS DE LA CAMARA: " + std::string(kCamName[c]) + "\r\n\r\n" + ft);
+    }
+    perf += "COMO LEERLO: 'espera a la placa' alta = la placa no da abasto. 'juego' alto con la placa baja = el limite es el procesador.\r\n";
+    WriteFile(DataDir() + L"rendimiento.txt", perf);
+    CopyFileW((g_cfg.baseDir + L"PES21FX.ini").c_str(), (DataDir() + L"PES21FX.ini").c_str(), FALSE);
+    snprintf(b, sizeof b, "%s: %d categorias funcionan, %d no se ven; %d vistas andan, %d no cambian; %d opciones cambian, %d no; %d errores. Fotos en PES21FX\\diagnostico\\%scapturas",
+        cancelled ? "Prueba completa cortada" : "Prueba completa lista", nOk, nNo, vOk, vNo, oOk, oNo, nErr, W2A(s_p.dir.substr(g_cfg.baseDir.size() + 12)).c_str());
+    s_p.status = b;
+    Log("prueba completa: %s", b);
+}
+
+// ---------------------------------------------------------------- sueltos: camara, foto con datos, una categoria
+static int s_camReq = -1; static double s_camReqT = 0;
+void PruebaCamGo(int i) {
+    if (s_p.active) return;
+    if (i < 0) {   // soltar: vuelve la camara del juego
+        s_camReq = -1; g_cfg.live[344][0] = 0.0f; s_sub = Subject(); s_p.status = "Camara: vuelve la del juego"; return; }
+    if (!FreeCamActive()) { g_cfg.live[344][0] = 1.0f; g_cfg.live[346][0] = 0.0f; s_sub = Subject(); }
+    s_camReq = std::clamp(i, 0, kCamN - 1); s_camReqT = Now();   // se pone en el proximo cuadro con la camara libre andando (PruebaFotoPresent)
+}
+static void CamReqPresent() {
+    if (s_camReq < 0 || s_p.active) return;
+    float p[3], y = 0, pt = 0;
+    if (!FreeCamActive() || !FreeCamGetPose(p, &y, &pt)) { if (Now() - s_camReqT > 5.0) { s_p.status = "Camara: la camara libre no arranco"; s_camReq = -1; } return; }
+    if (!s_sub.home) { memcpy(s_sub.hp, p, 12); s_sub.hyaw = y; s_sub.hpitch = pt; s_sub.home = true; }
+    SubjectRefresh();
+    const char* why = ""; s_p.status = CamApply(s_camReq, &why) ? std::string("Camara: ") + kCamName[s_camReq] : std::string("Camara ") + kCamName[s_camReq] + ": " + why;
+    s_camReq = -1;
+}
+static int s_fotoReq = 0; static PerfWin s_fotoPw; static double s_fotoEnd = 0, s_fotoG0 = 0, s_fotoZ0[kGpuZoneN] = {}; static int s_fotoG0N = 0; static std::string s_fotoMsg;
+void PruebaFotoNow() { if (s_fotoReq == 0 && !s_p.active) s_fotoReq = 1; }
+const std::string& PruebaFotoMsg() { return s_fotoMsg; }
+void PruebaFotoPresent(ID3D11Texture2D* frame) {
+    CamReqPresent();
+    if (s_fotoReq == 1) { PerfUse(true); s_fotoPw = PerfBegin(); GpuMeterTotals(s_fotoG0, s_fotoG0N, s_fotoZ0); s_fotoEnd = Now() + 2.0; s_fotoReq = 2; s_fotoMsg = "Foto con datos: midiendo 2 s..."; return; }
+    if (s_fotoReq != 2 || Now() < s_fotoEnd) return;
+    PerfEnd(s_fotoPw); PerfRun r = PerfCompute(s_fotoPw); PerfUse(false);
+    double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z); const int n = gn - s_fotoG0N; const double gpuMs = n > 0 ? (g - s_fotoG0) / n : 0;
+    const int fr = r.frames > 0 ? r.frames : 1; for (int k = 0; k < kGpuZoneN; k++) z[k] = (z[k] - s_fotoZ0[k]) / fr;
+    const std::wstring root = g_cfg.baseDir + L"diagnostico\\"; CreateDirectoryW(root.c_str(), nullptr); CreateDirectoryW((root + L"fotos").c_str(), nullptr);
+    SYSTEMTIME st; GetLocalTime(&st); wchar_t nm[64]; swprintf(nm, 64, L"foto_%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    const std::wstring base = root + L"fotos\\" + nm;
+    EnsureComInit(); if (frame) AsyncShot(frame, base + L".jpg");
+    std::string t = "FOTO CON DATOS - escena: " + SceneNow() + (s_isoMode ? (" - " + std::string(s_isoMode == 1 ? "solo " : "sin ") + s_isoName) : std::string()) + "\r\n\r\n";
+    t += PerfStatsText(r, "2 s antes de la foto") + "\r\n  " + PerfLine(r, gpuMs, z) + "\r\n\r\n";
+    s_sub.face = s_sub.ball = false; SubjectRefresh(); t += SystemsText(kCJuego);
+    CreateDirectoryW((root + L"fotos\\datos_para_claude").c_str(), nullptr); WriteFile(root + L"fotos\\datos_para_claude\\" + nm + L".txt", t);
+    char b[300]; snprintf(b, sizeof b, "Foto con datos: %.1f FPS, %.2f ms -> PES21FX\\diagnostico\\fotos\\%s.jpg (datos en fotos\\datos_para_claude)", r.fps, r.frameMs, W2A(nm).c_str()); s_fotoMsg = b;
+    Log("prueba: %s", b); s_fotoReq = 0;
+}
+// mode 0 normal, 1 solo esta categoria, 2 todo menos esta
+std::vector<std::string> PruebaCats() { std::vector<std::string> v; for (auto& c : BuildCats()) v.push_back(c.name); return v; }
+int PruebaIsolateMode() { return s_isoMode; }
+const std::string& PruebaIsolateName() { return s_isoName; }
+void PruebaIsolate(const std::string& cat, int mode) {
+    if (s_p.active) return;
+    Undo(s_iso); s_isoMode = 0; s_isoName.clear();
+    if (mode == 0) { Log("probar una categoria: vuelve todo como estaba"); return; }
+    std::vector<Cat> cats = BuildCats();
+    for (auto& c : cats) { const bool same = c.name == cat; if ((mode == 1 && !same) || (mode == 2 && same)) CatOff(s_iso, c); }
+    if (s_iso.empty()) { s_p.status = "Probar una categoria: no hay nada que apagar"; return; }
+    s_isoMode = mode; s_isoName = cat;
+    Log("probar una categoria: %s %s (%d interruptores apagados, no se guarda en el ini hasta volver a Normal)", mode == 1 ? "solo" : "todo menos", cat.c_str(), (int)s_iso.size());
+}
+
+} // namespace fx

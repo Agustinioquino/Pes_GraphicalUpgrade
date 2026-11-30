@@ -498,6 +498,8 @@ static void EnsureFlat() {
     }
 }
 // desde GrassOnDraw (una vez por cuadro): la capsula de la pelota (cb4[3], cb4[4] del VS de las hojas) al staging
+// (30/11 sg9jj5) camaras de la prueba completa (pruebacompleta.cpp): ultima posicion conocida de la pelota
+bool PitchBallPos(float out[3]) { if (!s_ballOk) return false; out[0] = s_ball[0]; out[1] = s_ball[1]; out[2] = s_ball[2]; return true; }
 void PitchBallNote(ID3D11DeviceContext* c, int frame) {
     if (!g_dev.dev || (g_cfg.live[136][0] < 0.5f && !(g_cfg.live[139][0] > 0.5f && g_cfg.live[139][2] > 0.001f))) return;
     s_ballNoted = frame;   // (26/10 d) una vez por grabacion (lo decide GrassOnDraw)

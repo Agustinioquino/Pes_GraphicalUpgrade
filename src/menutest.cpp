@@ -161,7 +161,8 @@ void MenuHangStartGroup(int tIdx, int tComp) {
 }
 bool MenuHangActive() { return s_h.active; }
 
-bool MenuTestActive() { return s_t.active || s_h.active; }
+bool PruebaActive();   // (30/11 sg9jj5) pruebacompleta.cpp: prueba completa o "probar una categoria" en curso (tampoco se guarda el ini)
+bool MenuTestActive() { return s_t.active || s_h.active || PruebaActive(); }
 int  MenuTestCount(int what) { return what == 0 ? s_t.tested : what == 1 ? s_t.changed : s_t.skipped; }
 float MenuTestNoise() { return s_t.noise; }
 const std::string& MenuTestStatus() { return s_t.status; }
@@ -228,7 +229,7 @@ static void Finish(bool cancelled) {
     PerfUse(false); GpuShaderProfHold(false);
     WriteReport(cancelled);
 }
-void MenuTestStop() { if (s_h.active) { HangFinish("cortada con Cancelar"); s_t.status = "Busqueda del cuelgue cortada. Todo quedo como estaba."; return; } if (s_t.active) Finish(true); }
+void MenuTestStop() { if (PruebaRunning()) { PruebaStop(); return; } if (s_h.active) { HangFinish("cortada con Cancelar"); s_t.status = "Busqueda del cuelgue cortada. Todo quedo como estaba."; return; } if (s_t.active) Finish(true); }
 
 static float Lum8(const unsigned char* p, bool bgr) { return bgr ? (0.0722f * p[0] + 0.7152f * p[1] + 0.2126f * p[2]) / 255.f : (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.f; }
 static float Half(unsigned short h) {
@@ -283,6 +284,10 @@ static float Diff(const std::vector<float>& a, const std::vector<float>& b) {
     double s = 0; for (size_t i = 0; i < a.size(); i++) s += fabs(a[i] - b[i]);
     return (float)(s / a.size());
 }
+
+// (30/11 sg9jj5) para la prueba completa (pruebacompleta.cpp)
+bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out) { return Capture(sc, out); }
+float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b) { return Diff(a, b); }
 
 // aplica el cambio de prueba al grupo gi (devuelve false si no se puede probar)
 static bool Apply(int gi) {
