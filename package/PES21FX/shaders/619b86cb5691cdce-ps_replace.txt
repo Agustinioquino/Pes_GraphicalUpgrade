@@ -1933,6 +1933,78 @@ void main(
       r0.xyw += sunB * min(specB, 60.0) * nlB * pesShMn * saturate(BC.x);
     }
   }
+  { // === (29/11 cara, ideas de GTA 6) 554 PELUSA DE LA PIEL A CONTRALUZ + LINEA DE AGUA DEL OJO. Agustin: "centremonos en la cara".
+    // 1) La piel tiene pelusa (vello fino) que dispersa la luz rasante: con el sol de costado o detras, el borde de la cara (mejilla,
+    //    menton, frente, orejas) se ilumina suave y blanquecino. El brillo de tela ("sheen" Charlie, x26) estaba solo en la ropa.
+    //    Aca: lobulo Charlie (Estevez-Kulla 2017) + visibilidad de Neubelt-Pettineo, con una envoltura chica (la pelusa sobresale del
+    //    terminador), solo con sol, solo piel, NUNCA en el interior de la boca (mascara t43: mouthM). La piel mojada / con sudor
+    //    (rugosidad baja en el G-buffer) la apaga: el vello mojado se pega.
+    // 2) Linea de agua del ojo: entre el globo y el parpado de abajo hay un menisco de lagrima que brilla con el cielo y el sol (lo que
+    //    hace ver vivo un ojo de cerca). En el ojo (marca 0.99608, con x122 > 0) se busca en pantalla, hacia abajo, el borde con el
+    //    parpado (piel mas cerca de la camara); en ~0.6 mm desde ese borde se suma un reflejo nitido del cielo y un punto del sol con la
+    //    normal girada hacia arriba (la cara curva del menisco). Con menos de ~0.7 px de ancho se apaga (de lejos no se ve).
+    // 554: x pelusa (1), y aspereza de la pelusa (0.5), z linea de agua (1), w on. Fila vacia (DLL vieja) = todo prendido por defecto.
+    float4 P554 = IniParams.Load(int2(554,0));
+    bool d554 = all(P554 == 0.0);
+    bool on554 = d554 || P554.w > 0.5;
+    float fzK = d554 ? 1.0 : max(P554.x, 0.0), fzR = d554 ? 0.5 : P554.y, tlK = d554 ? 1.0 : max(P554.z, 0.0);
+    float3 upF = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+    float3 LdF = pLc_dir.xyz; bool sunF = dot(LdF, LdF) > 1e-6; if (sunF) LdF = normalize(LdF);
+    if (sunF && dot(LdF, upF) < 0) upF = -upF;
+    float3 sunF3 = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
+    [branch] if (on554 && fzK > 0.001 && skinC && !mouthM && geoOk && sunF && zsk < 40.0) {
+      float3 Vc = -Vsk;                                   // hacia la camara
+      float nlF = dot(Nsk, LdF), nvF = saturate(dot(Nsk, Vc));
+      float nlW = saturate((nlF + 0.25) / 1.25);          // la pelusa sobresale: pasa un poco el terminador
+      float3 HF = normalize(LdF + Vc);
+      float nhF = saturate(dot(Nsk, HF));
+      float aF = clamp(fzR > 0.0 ? fzR : 0.5, 0.2, 1.0), invF = 1.0 / aF;
+      float s2F = max(1.0 - nhF * nhF, 0.0078125);
+      float DF = (2.0 + invF) * pow(s2F, 0.5 * invF) * 0.15915494;
+      float VF = 1.0 / (4.0 * (nlW + nvF - nlW * nvF) + 1e-3);
+      float wetF = smoothstep(0.22, 0.42, saturate(gmC.x));
+      float3 tintF = lerp(float3(1.0, 1.0, 1.0), saturate(r7.xyz) * 2.2, 0.35);
+      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zsk) / 20.0);
+      r0.xyw += fz * sunF3 * tintF;
+    }
+    bool eyeF = cmpOn && (tyC == 0) && (abs(gmC.z - 0.99608) < 0.0015);
+    [branch] if (on554 && tlK > 0.001 && eyeF && geoOk && zsk < 6.0 && abs(upF.x) + abs(upF.y) > 0.2) {
+      float pxmF = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
+      float wPx = 0.0006 * pxmF;                          // ancho del menisco en px
+      if (wPx > 0.7) {
+        float2 dnUV = -normalize(float2(upF.x, -upF.y)) * g_psSystem.m_renderBuffer.zw;   // hacia abajo en pantalla (1 px)
+        float stepF = max(wPx / 3.0, 1.0); float dF = 1e4;
+        [loop] for (int ti = 1; ti <= 8; ti++) {
+          float2 uvT = uvC + dnUV * (stepF * ti);
+          float4 gT = inGBufferMaterial.SampleLevel(g_samplerPoint_Clamp_s, uvT, 0);
+          if (abs(gT.z - 0.99608) >= 0.0015) { if (PESLinZ(uvT) < zsk + 0.002) dF = stepF * ti; break; }
+          if (stepF * ti > 3.0 * wPx) break;
+        }
+        float kT = (dF < 1e3) ? 1.0 - smoothstep(0.3 * wPx, wPx + 0.5, dF) : 0.0;
+        if (kT > 0.001) {
+          float3 Nm = normalize(Nsk + upF * 0.9);
+          float3 Rv = reflect(Vsk, Nm);
+          float3 vXr = float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02);
+          float3 vYr = float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12);
+          float3 vZr = float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22);
+          float3 Rw = normalize(float3(dot(Rv, vXr), dot(Rv, vYr), dot(Rv, vZr)));
+          float uE = atan2(Rw.z, Rw.x) * 0.15915494 + 0.5;
+          float vE = clamp(sqrt(saturate(asin(saturate(Rw.y)) / 1.5707963)), 0.5 / 16.0, 1.0 - 0.5 / 16.0);
+          float3 envT = PESSkyEnv.SampleLevel(g_samplerLinear_Wrap_s, float3(uE, vE, 0), 0).xyz;
+          float sunLT = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
+          float FT = 0.02 + 0.98 * pow(1.0 - saturate(dot(Nm, -Vsk)), 5.0);
+          float3 addT = envT * sunLT * max(FT, 0.12) * 0.6 * pesSVk;
+          if (sunF) {   // punto del sol sobre el agua (GGX liso)
+            float3 HT = normalize(LdF - Vsk);
+            float nhT = saturate(dot(Nm, HT)); float aT = 0.012;
+            float dT = aT / (3.14159265 * pow(nhT * nhT * (aT - 1.0) + 1.0, 2.0));
+            addT += sunF3 * min(dT * 0.02 * 0.25, 8.0) * saturate(dot(Nm, LdF)) * pesShMn;
+          }
+          r0.xyw += addT * kT * min(tlK, 2.0);
+        }
+      }
+    }
+  }
   { // === PES21 (12/11) y436 b) BRILLO DEL CIELO EN EL CESPED: 151 salta el pasto (tipo 3). La cera de las hojas refleja el cielo en angulo
     // rasante: la cancha de lejos se ve un poco plateada / celeste con cielo azul, calida al atardecer. Panorama fisico desenfocado (150 /
     // pes_skyenv), Fresnel de la cera (F0 0.035) con la rugosidad del G-buffer; a la sombra del estadio menos (se ve menos cielo)
