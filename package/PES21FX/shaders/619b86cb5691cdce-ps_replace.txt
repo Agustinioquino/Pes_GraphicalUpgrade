@@ -2195,6 +2195,15 @@ void main(
         float jit = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.6180339);
         const int VN = 16;
         float dt = dE / VN, acc = 0.0;
+        // (01/12 sg9jj5, Agustin: "luz volumetrica, luz solar") 555.x RAYOS DEL SOL ENTRE LAS TRIBUNAS: el shadow map del sol solo tiene a los
+        // jugadores, la pelota y el arco; el techo y las tribunas hacen su sombra aparte (mapa del techo de los shaders de luz), asi que el aire
+        // del estadio quedaba todo al sol y no habia rayos. Ahora cada punto del rayo de vista se lleva por la direccion del sol hasta la cancha
+        // (el punto del piso cuya luz pasa por el) y si ese punto se ve en pantalla se usa su visibilidad del sol limpia (RT2.w de la pasada
+        // del sol: techo, tribunas, nubes): si el piso esta a la sombra del techo, el aire encima tambien. Si en ese punto del piso la sombra
+        // es de un jugador (shadow map) no cuenta: el jugador esta abajo, no tapa el aire de arriba. x555 cuanto (fila vacia = 1), w555 on
+        float4 V55 = IniParams.Load(int2(555,0));
+        float vsK = all(V55 == 0.0) ? 1.0 : (V55.w > 0.5 ? saturate(V55.x) : 0.0);
+        float luV = dot(Ld, upV);
         [loop] for (int vi = 0; vi < VN; vi++) {
           float t = (vi + jit) * dt;
           float3 Q = Vd * t;
@@ -2215,6 +2224,20 @@ void main(
                 float dS = PESShadowMap.Load(int3(min(uvM * float2(smW, smH), float2(smW, smH) - 1.0), 0)).x;
                 lit = dS > zr ? 0.0 : 1.0;
                 done = true;
+              }
+            }
+          }
+          [branch] if (vsK > 0.001 && lit > 0.5 && luV > 0.03) {
+            float3 G = Q - Ld * (max(hQ, 0.0) / luV);                         // el punto de la cancha bajo Q, siguiendo el sol
+            if (G.z > 0.3) {
+              float2 uvG2 = (G.xy / (G.z * g_psScene.m_projectionParam.xy) + g_psScene.m_cameraCenterOffset.xy) * float2(0.5, -0.5) + 0.5;
+              if (all(uvG2 > 0.002) && all(uvG2 < 0.998)) {
+                float zG2 = PESLinZ(uvG2);
+                // el piso se ve ahi (no hay un jugador delante; las hojas del pasto estan a pocos cm) y no es sombra de un jugador
+                if (abs(zG2 - G.z) < 0.03 * G.z + 0.35 && PES445Lit(G + upV * 0.15) > 0.5) {
+                  float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
+                  lit = min(lit, lerp(1.0, smoothstep(0.1, 0.9, vG), vsK));
+                }
               }
             }
           }
