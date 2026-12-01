@@ -13,6 +13,11 @@ Texture2D<float4> inAlb   : register(t2);
 Texture2D<float4> inDif   : register(t3);
 Texture2D<float4> inMat   : register(t4);   // (23/11 ru34vc i) material del G-buffer (carteles LED), lo enlaza la DLL; sin enlazar = 0
 Texture1D<float4> IniParams : register(t120);
+// (01/12 sg9jj5, Agustin: "la iluminacion global al maximo") 553 REBOTE DE VARIOS SALTOS: la historia del rebote (el resultado acumulado
+// del cuadro anterior, pes_ssgi_tp_ps) y la camara de ese cuadro; la DLL las enlaza desde el 01/12 (sin enlazar = ceros = un solo salto)
+Texture2D<float4> inHist  : register(t5);
+cbuffer cPrevMB : register(b3) { float4 qP[30]; };
+static float g_mbK = 0.0;
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
 
@@ -93,12 +98,29 @@ float4 SampleV2(float2 uv, float2 uvS, float3 Pc, float3 Nc, float areaPx, bool 
       if (abs(gm.x - 0.99215686) < 0.0025 && abs(gm.y - 0.00392157) < 0.0018 && gm.z < 0.002)
         Ls += albS * ((LD.y > 0.0 ? LD.y : 1.0) * 2500.0 * c[23].z) * saturate(P541.x);
     } }
+  // (01/12 sg9jj5) 553: la superficie que rebota no solo devuelve la luz directa que le llega: tambien la que ya le llego rebotada (la
+  // historia del rebote en ese punto, reproyectada con la camara del cuadro anterior). Asi el rebote da dos, tres saltos con el costo de
+  // uno: el verde del pasto al sol que sube por las piernas llega tambien a la cara y a la camiseta del lado de la sombra, la tribuna
+  // iluminada aclara la sombra del fondo. Converge solo (cada salto x albedo x factor de forma < 1). x553 cuanto (1 = fisico), w on
+  if (g_mbK > 0.0) {
+    float3 pW = c[20].xyz + float3(dot(Ps, float3(c[8].x, c[9].x, c[10].x)), dot(Ps, float3(c[8].y, c[9].y, c[10].y)), dot(Ps, float3(c[8].z, c[9].z, c[10].z)));
+    float4 hp = float4(pW, 1.0); float cw = dot(qP[3], hp);
+    if (cw > 0.05) {
+      float2 uvP = (float2(dot(qP[0], hp), dot(qP[1], hp)) / cw + qP[28].xy) * float2(0.5, -0.5) + 0.5;
+      if (all(uvP > 0.002) && all(uvP < 0.998)) {
+        float4 h = inHist.SampleLevel(sLinear, uvP, 0);
+        if (h.w > 0.0 && abs(h.w - cw) < 0.04 * cw + 0.05) Ls += albS * min(max(h.rgb, 0.0), 4.0 * max(inDif.SampleLevel(sPoint, uvS, 0).xyz, 0.05)) * g_mbK;
+      }
+    }
+  }
   ff = min(ff, g_ffCap);                                               // una sola muestra nunca aporta mas de un tercio
   return float4(Ls * ff, ff);
 }
 
 float4 mainV2(float4 pos, float2 uv, float z0, float Rg, float fr0, float rot, float pxm) {
   float4 P315 = IniParams.Load(int2(315, 0)), P42 = IniParams.Load(int2(42, 0));
+  { float4 P553 = IniParams.Load(int2(553, 0)); float mb = all(P553 == 0.0) ? 1.0 : (P553.w > 0.5 ? clamp(P553.x, 0.0, 2.0) : 0.0);
+    g_mbK = (qP[21].z != 0.0 && IniParams.Load(int2(155, 0)).x > 0.5) ? 0.9 * mb : 0.0; }   // sin historia (corte, primer cuadro): un salto
   float3 Pc = PosV(uv, z0);
   float3 Nc = DecN(uv);
   // (01/11) superficies finas de dos caras (red del arco, carteles, pelo): el G-buffer trae la normal de la cara de atras

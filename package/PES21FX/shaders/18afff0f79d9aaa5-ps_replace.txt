@@ -660,7 +660,10 @@ void main(
   r0.x = dot(v4.xyz, v4.xyz);
   r0.x = rsqrt(r0.x);
   r0.xyz = v4.xyz * r0.xxx;
-  if (pesV3 && Q6.w > 0.001 && !pesFar && !pesBladeM) {   // (1/11) lejos nm = 0: la normal queda la del suelo; (11/11) hojas 3D: la normal ya es la de la hoja
+  // (01/12 sg9jj5, prueba de verano: briznas y polvo que levanta el viento casi negros) los recortes (pesClipP) leen el atlas de particulas
+  // (pes_debris) y su canal de normal no es el de las hojas: la normal salia torcida (vista 3 del motor: rosa / violeta, mirando al costado
+  // y abajo) y el sol casi no los iluminaba (vista 8). Los recortes quedan con la normal de su VS (arriba y hacia la camara)
+  if (pesV3 && Q6.w > 0.001 && !pesFar && !pesBladeM && !pesClipP) {   // (1/11) lejos nm = 0: la normal queda la del suelo; (11/11) hojas 3D: la normal ya es la de la hoja
     // normal por hoja: la normal del juego es la de la cancha (hacia arriba): todas las hojas se iluminan igual.
     // Se le suma la normal del atlas en un marco con "a lo ancho" = la derecha de la camara proyectada, asi cada hoja
     // se ve cilindrica (clara de un lado, oscura del otro) y el sol da brillos por hoja.
