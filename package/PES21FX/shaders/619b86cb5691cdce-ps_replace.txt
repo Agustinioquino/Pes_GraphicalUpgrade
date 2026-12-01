@@ -171,6 +171,32 @@ float PES445Lit(float3 Q) {
   }
   return lit;
 }
+// (01/12 sg9jj5) 555.x EL SOL EN EL AIRE CON EL TECHO Y LAS TRIBUNAS: el shadow map solo tiene jugadores, pelota y arco; la sombra del techo
+// y las tribunas se hace aparte en los shaders de luz. Para un punto Q del aire (vista, desde el ojo) se baja por la direccion del sol hasta
+// la cancha (el punto del piso cuya luz pasa por Q) y, si ese punto se ve en pantalla, se usa su visibilidad del sol limpia (RT2.w de la
+// pasada del sol: techo, tribunas, nubes). Si ahi la sombra es de un jugador (shadow map) no cuenta: el jugador esta abajo, no tapa el
+// aire de arriba. Devuelve 1 si no se sabe (piso tapado o fuera de pantalla). k = cuanto (x555)
+float PESAirK() { float4 V55 = IniParams.Load(int2(555,0)); return all(V55 == 0.0) ? 1.0 : (V55.w > 0.5 ? saturate(V55.x) : 0.0); }
+float PESAirGroundVis(float3 Q, float k) {
+  float3 Ld = pLc_dir.xyz;
+  if (k <= 0.001 || dot(Ld, Ld) < 1e-6) return 1.0;
+  Ld = normalize(Ld);
+  float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+  if (dot(Ld, upV) < 0) upV = -upV;                                     // como el resto: el sol siempre arriba
+  float luV = dot(Ld, upV);
+  if (luV <= 0.03) return 1.0;
+  float hQ = g_psScene.m_eyepos.y + dot(Q, upV);
+  float3 G = Q - Ld * (max(hQ, 0.0) / luV);                             // el punto de la cancha bajo Q, siguiendo el sol
+  if (G.z <= 0.3) return 1.0;
+  float2 uvG2 = (G.xy / (G.z * g_psScene.m_projectionParam.xy) + g_psScene.m_cameraCenterOffset.xy) * float2(0.5, -0.5) + 0.5;
+  if (any(uvG2 <= 0.002) || any(uvG2 >= 0.998)) return 1.0;
+  float zG2 = PESLinZ(uvG2);
+  // el piso se ve ahi (no hay un jugador delante; las hojas del pasto estan a pocos cm) y no es sombra de un jugador
+  if (abs(zG2 - G.z) >= 0.03 * G.z + 0.35 || PES445Lit(G + upV * 0.15) < 0.5) return 1.0;
+  float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
+  return lerp(1.0, smoothstep(0.1, 0.9, vG), k);
+}
+float PESAirSunVis(float3 Q) { float l = PES445Lit(Q); return l > 0.5 ? min(l, PESAirGroundVis(Q, PESAirK())) : l; }
 // PES21 (14/11, Agustin: "pq aveces el pasto se pone rojo, y no toma bien el color de el sol en las puntas para la translucidez") x512
 // CONTRALUZ CON EL COLOR DE LA HOJA: la luz que atraviesa una hoja sale del color de la hoja (la clorofila se come el rojo y el azul), no del
 // color del sol. La luz que sumaban y57, x414 y x415 a contraluz era el color del sol (a las 15 h R/G x1.29) por el albedo amarillo verdoso:
@@ -2195,15 +2221,10 @@ void main(
         float jit = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.6180339);
         const int VN = 16;
         float dt = dE / VN, acc = 0.0;
-        // (01/12 sg9jj5, Agustin: "luz volumetrica, luz solar") 555.x RAYOS DEL SOL ENTRE LAS TRIBUNAS: el shadow map del sol solo tiene a los
-        // jugadores, la pelota y el arco; el techo y las tribunas hacen su sombra aparte (mapa del techo de los shaders de luz), asi que el aire
-        // del estadio quedaba todo al sol y no habia rayos. Ahora cada punto del rayo de vista se lleva por la direccion del sol hasta la cancha
-        // (el punto del piso cuya luz pasa por el) y si ese punto se ve en pantalla se usa su visibilidad del sol limpia (RT2.w de la pasada
-        // del sol: techo, tribunas, nubes): si el piso esta a la sombra del techo, el aire encima tambien. Si en ese punto del piso la sombra
-        // es de un jugador (shadow map) no cuenta: el jugador esta abajo, no tapa el aire de arriba. x555 cuanto (fila vacia = 1), w555 on
-        float4 V55 = IniParams.Load(int2(555,0));
-        float vsK = all(V55 == 0.0) ? 1.0 : (V55.w > 0.5 ? saturate(V55.x) : 0.0);
-        float luV = dot(Ld, upV);
+        // (01/12 sg9jj5, Agustin: "luz volumetrica, luz solar") 555.x RAYOS DEL SOL ENTRE LAS TRIBUNAS: el aire del estadio quedaba todo al
+        // sol (el shadow map no tiene el techo ni las tribunas) y no habia rayos. Ahora cada paso toma tambien la sombra del techo y las
+        // tribunas por el piso (PESAirGroundVis): bajo el techo el aire queda a la sombra y la luz entra en rayos por los huecos
+        float vsK = PESAirK();
         [loop] for (int vi = 0; vi < VN; vi++) {
           float t = (vi + jit) * dt;
           float3 Q = Vd * t;
@@ -2227,20 +2248,7 @@ void main(
               }
             }
           }
-          [branch] if (vsK > 0.001 && lit > 0.5 && luV > 0.03) {
-            float3 G = Q - Ld * (max(hQ, 0.0) / luV);                         // el punto de la cancha bajo Q, siguiendo el sol
-            if (G.z > 0.3) {
-              float2 uvG2 = (G.xy / (G.z * g_psScene.m_projectionParam.xy) + g_psScene.m_cameraCenterOffset.xy) * float2(0.5, -0.5) + 0.5;
-              if (all(uvG2 > 0.002) && all(uvG2 < 0.998)) {
-                float zG2 = PESLinZ(uvG2);
-                // el piso se ve ahi (no hay un jugador delante; las hojas del pasto estan a pocos cm) y no es sombra de un jugador
-                if (abs(zG2 - G.z) < 0.03 * G.z + 0.35 && PES445Lit(G + upV * 0.15) > 0.5) {
-                  float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
-                  lit = min(lit, lerp(1.0, smoothstep(0.1, 0.9, vG), vsK));
-                }
-              }
-            }
-          }
+          [branch] if (vsK > 0.001 && lit > 0.5) lit = min(lit, PESAirGroundVis(Q, vsK));
           acc += lit * dens;
         }
         float3 sunV = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
@@ -2323,7 +2331,7 @@ void main(
                       float life = 0.5 - 0.5 * cos(6.2832 * (twM * 0.07 * (0.6 + r3m) + r1m));   // aparece y se va despacio
                       float twk = 0.65 + 0.35 * sin(twM * (2.0 + 3.0 * r2m) + r1m * 20.0);       // titila al girar
                       float3 colM = lerp(float3(1.0, 0.86, 0.55), float3(0.95, 0.98, 1.0), saturate(dewM * (0.6 + 0.4 * r2m)));   // polen dorado / gotita blanca
-                      if (edF > 0.001) accM += colM * (Im * life * twk * edF * PES445Lit(Mv));
+                      if (edF > 0.001) accM += colM * (Im * life * twk * edF * PESAirSunVis(Mv));   // (01/12 sg9jj5) 555: bajo el techo no brillan, solo en los rayos
                     }
                   }
                 }
