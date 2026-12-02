@@ -338,6 +338,16 @@ static std::atomic<int> s_ballStale1{0}, s_ballStaleN{0}, s_capEarly{0};   // (1
 // (27/10 l) tanda 9a: con que estados salieron las hojas (log cada 3 s): stencil de la base, RT4 sin escribir, color del suelo (copia de RT0),
 // sin ninguno (RT4 = 0: la hoja pierde la luz difusa del estadio); y dibujos del pasto del juego que no emitieron por no tener la base debajo (x299)
 static std::atomic<int> s_emitSt{0}, s_emitRt4{0}, s_emitSnap{0}, s_emitBare{0}, s_skipNoBase{0};
+// (02/12 c) x299 tambien con y290 = 0: Present en que se vio la base de la cancha en el G-buffer, Present de la ultima emision desde la base que
+// salio bien y Present desde el que el pasto del juego espera a la base sin que la base emita (-1 = no espera)
+static std::atomic<int> s_baseSeenPres{-100000}, s_baseEmitPres{-100000}, s_baseWaitPres{-1};
+static bool BaseWillEmit() {
+    const int f = s_frame.load();
+    if (f - s_baseSeenPres.load() > 3) { s_baseWaitPres = -1; return false; }   // la base no se dibuja en estas camaras: emite el pasto del juego
+    if (f - s_baseEmitPres.load() <= 3) { s_baseWaitPres = -1; return true; }    // la base viene emitiendo
+    int w = s_baseWaitPres.load(); if (w < 0) { s_baseWaitPres = f; return true; }
+    return f - w <= 6;   // la base se ve pero no emite desde hace 6 Presents: como antes (no se pierde el pasto)
+}
 // (25/10 b) copia propia de la escena (cb2 del VS, 21 float4) para el compute: se copia en la GPU desde la ventana que el juego
 // tiene puesta (offset en constantes) en vez de enlazar el buffer del juego con offset al CS.
 static ID3D11Buffer* s_sceneCb = nullptr;
@@ -1674,7 +1684,11 @@ void GrassOnDraw(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntr
     // (27/10 l) tanda 9a, x299: si en esta grabacion la base de la cancha todavia no se dibujo, no se emite desde el pasto del juego: esas hojas
     // salian sin RT4 protegido (escribian 0 = sin la luz difusa / horneada del estadio) y sin el color del suelo (no hay copia de RT0), y si la GPU
     // las ejecutaba primero se quedaban con el cuadro. La emision desde la base (w294, despues del ultimo dibujo de la base) las dibuja bien
-    if (g_cfg.live[299][0] > 0.5f && g_cfg.live[290][1] > 0.5f && !RecHas(c, &GRec::base)) { s_skipNoBase++; Why("pasto del juego sin la base debajo: emite la base (x299)"); return; }
+    // (02/12 c, video 12.37.47: "al mover la camara se pierde cantidad y la pintura de la cancha") la condicion pedia y290 = 1 y con y290 = 0
+    // (su ini desde el 11/11) no corria: segun como el juego repartia los dibujos entre sus grabaciones, las hojas salian desde el pasto del
+    // juego antes que la base: sin la copia de RT0 (color del suelo: cal, franjas, desgaste; y330 / x291 / z299) y sin la de RT4 (o4 = 0: sin la
+    // luz del estadio), y al cuadro siguiente desde la base con todo. Ahora con y290 = 0 tambien espera a la base si la base se esta viendo
+    if (g_cfg.live[299][0] > 0.5f && !RecHas(c, &GRec::base) && (g_cfg.live[290][1] > 0.5f || BaseWillEmit())) { s_skipNoBase++; Why("pasto del juego sin la base debajo: emite la base (x299)"); return; }
     if (!RecClaim(c, &GRec::emitted)) return;
     if (!GrassEmit(c, true)) { RecUnclaim(c, &GRec::emitted); return; }
     if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++;
@@ -1704,6 +1718,7 @@ void GrassOnBaseDraw(ID3D11DeviceContext* c) {
     const int nrtB = RtvCount(c);
     if (nrtB < 2) { s_baseRej[3]++; return; }   // (26/10 d) solo el G-buffer (una pasada auxiliar del mismo tamano se quedaria con el cuadro)
     if (!BaseMainPass(c, nrtB)) return;   // (28/11) antes MainPass solo (mismo ancho que la pantalla)
+    s_baseSeenPres = s_frame.load();
     // (26/10 f) stencil de la base para las hojas (x290) y "la base ya esta dibujada" (mezcla con el suelo, x291)
     ID3D11DepthStencilState* d = nullptr; UINT r = 0; c->OMGetDepthStencilState(&d, &r);
     { std::lock_guard<std::mutex> lk(s_bsMx);
@@ -1718,6 +1733,7 @@ void GrassOnBaseDraw(ID3D11DeviceContext* c) {
         if (d) d->Release();
         if (!RecClaim(c, &GRec::emitted)) return;
         if (!GrassEmit(c, false)) { RecUnclaim(c, &GRec::emitted); return; }
+        s_baseEmitPres = s_frame.load();
         if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++;
         return;
     }
@@ -1781,7 +1797,7 @@ void GrassBaseFlush(ID3D11DeviceContext* c, int why, uint64_t psHash, UINT nRtv,
     if (p.nvp) c->RSSetViewports(p.nvp, p.vp);
     c->RSSetScissorRects(p.nsc, p.nsc ? p.sc : nullptr);
     if (p.b2) c->VSSetConstantBuffers(2, 1, &s_cpVs2);   // la camara de la base, congelada al dibujarla
-    if (GrassEmit(c, false, &p)) { if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++; if (why >= 0 && why < 6) s_flushWhy[why]++; }
+    if (GrassEmit(c, false, &p)) { s_baseEmitPres = s_frame.load(); if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++; if (why >= 0 && why < 6) s_flushWhy[why]++; }
     else RecUnclaim(c, &GRec::emitted);
     if (c1 && svB2 && svN2) c1->VSSetConstantBuffers1(2, 1, &svB2, &svF2, &svN2); else c->VSSetConstantBuffers(2, 1, &svB2);
     if (svB2) svB2->Release(); if (c1) c1->Release();
