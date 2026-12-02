@@ -247,6 +247,68 @@ float PESConeSO(float3 B, float3 N, float vis, float3 R, float rough) {
   float ref = PESConeI(N, 1.5707963, R, aS);
   return saturate(cur / max(ref, 1e-3));
 }
+// (02/12 sg9jj5) 557 REFLEJOS EN PANTALLA v2 (Agustin: "mejoras de ... reflejos"). El SSR viejo (bloque de abajo) estaba apagado
+// porque titilaba: rayo con un solo largo, sin refinar y sin mirar si el impacto era la cara de atras de algo. Este: rayo en el
+// espacio de la vista con pasos que crecen, impacto refinado (4 biseccion), grosor segun la distancia, se descarta lo que se ve de
+// atras y el cielo (eso ya lo da el panorama), y se funde con el borde de la pantalla y el final del recorrido. La rugosidad abre el
+// rayo dentro del lobulo con ruido que cambia cada cuadro (el TAA lo junta). La luz de lo reflejado = color x (luz directa + rebote
+// SSGI + algo de cielo) + brillo, en las mismas unidades que la composicion. Solo en lo liso que no es piel ni tela (pelota, botines,
+// postes, carteles, vidrios) y en la cancha MOJADA (lluvia): los jugadores y los focos se reflejan en el agua del pasto, como en TV.
+//   557: x fuerza (1) | y distancia maxima en m (30) | z cancha mojada (1) | w on. Fila vacia = prendido.
+float4 PESSsrRow() { float4 C = IniParams.Load(int2(557,0)); return all(C == 0.0) ? float4(1.0, 30.0, 1.0, 1.0) : C; }
+float2 PESSsrUV(float3 Q) { float2 s = Q.xy / (Q.z * g_psScene.m_projectionParam.xy) + g_psScene.m_cameraCenterOffset.xy; return s * float2(0.5, -0.5) + 0.5; }
+float3 PESSsrPv(float2 uv, float z) { float2 s = uv * float2(2, -2) + float2(-1, 1); return float3((s - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * z, z); }
+// P posicion en la vista (z adelante), N normal (misma convencion que Nsk), R direccion; ambK luz de cielo aproximada para lo reflejado.
+// Devuelve rgb = luz de lo que se ve en el reflejo, a = confianza (0 = no hay impacto: usar el panorama del cielo)
+float4 PESSsrTrace(float3 P, float3 N, float3 R, float rough, float jit, float jit2, float ambK, int nSt) {
+  // la rugosidad abre el rayo dentro del lobulo (cono de ~rough^2), con ruido por pixel y por cuadro
+  if (rough > 0.02) {
+    float3 T = normalize(cross(R, abs(R.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0)));
+    float3 B = cross(R, T);
+    float ang = 6.2831853 * jit2, rr = rough * rough * 0.9 * sqrt(jit);
+    float3 R2 = normalize(R + (T * cos(ang) + B * sin(ang)) * rr);
+    if (dot(R2, N) > 0.02) R = R2;
+  }
+  float z0 = P.z;
+  float stepL = 0.05 + z0 * 0.012;
+  float3 Q = P + N * (0.01 + z0 * 0.0015) + R * stepL * jit;
+  float3 Qp = Q;
+  float hit = 0;
+  [loop] for (int i = 0; i < nSt; i++) {
+    Qp = Q; Q += R * stepL; stepL *= 1.16;
+    if (Q.z < 0.15) break;
+    float2 uvQ = PESSsrUV(Q);
+    if (any(uvQ < 0.0) || any(uvQ > 1.0)) break;
+    float zQ = PESLinZ(uvQ);
+    float dz = Q.z - zQ;
+    float thk = max(stepL * 1.2, 0.04 + zQ * 0.015);
+    if (dz > 0.0 && dz < thk) { hit = 1; break; }
+  }
+  if (hit < 0.5) return 0;
+  // refinar entre el ultimo punto libre y el primero adentro
+  [unroll] for (int b = 0; b < 4; b++) {
+    float3 M = 0.5 * (Qp + Q);
+    float dzM = M.z - PESLinZ(PESSsrUV(M));
+    if (dzM > 0.0) Q = M; else Qp = M;
+  }
+  float2 uvH = PESSsrUV(Q);
+  float zH = PESLinZ(uvH);
+  if (zH > 2500.0) return 0;   // cielo: lo pone el panorama
+  float3 NH = PESDecN(uvH); NH.z = -NH.z;
+  if (dot(NH, R) > 0.25) return 0;   // se ve la cara de atras de algo: no es un reflejo valido
+  float2 eM = saturate(min(uvH, 1.0 - uvH) * 10.0);
+  float conf = eM.x * eM.y;
+  conf *= saturate(1.0 - length(Q - P) / max(z0 * 2.0 + 8.0, 1.0) * 0.5);   // lo muy lejos del recorrido pesa menos
+  float3 alb = inAlbedo.SampleLevel(g_samplerLinear_Clamp_s, uvH, 0).xyz;
+  float3 Ld = inLightDiffuse.SampleLevel(g_samplerLinear_Clamp_s, uvH, 0).xyz;
+  float3 Ls = inLightSpecular.SampleLevel(g_samplerLinear_Clamp_s, uvH, 0).xyz;
+  float3 gi = PESSsgi.SampleLevel(g_samplerLinear_Clamp_s, uvH, 0).xyz;
+  float3 L = alb * (Ld + max(gi, 0.0) + ambK) + Ls;
+  // sin chispas: lo muy brillante (brillo del sol en un auto, un foco) se acota para que el TAA no lo haga parpadear
+  float lL = dot(L, float3(0.2126, 0.7152, 0.0722)), lMax = 8.0 * max(dot(alb * (Ld + ambK) + 1e-3, float3(0.2126, 0.7152, 0.0722)), 0.05) + 2.0;
+  if (lL > lMax) L *= lMax / lL;
+  return float4(max(L, 0.0), conf);
+}
 float PESAirSunVis(float3 Q) { float l = PES445Lit(Q); return l > 0.5 ? min(l, PESAirGroundVis(Q, PESAirK())) : l; }
 // PES21 (14/11, Agustin: "pq aveces el pasto se pone rojo, y no toma bien el color de el sol en las puntas para la translucidez") x512
 // CONTRALUZ CON EL COLOR DE LA HOJA: la luz que atraviesa una hoja sale del color de la hoja (la clorofila se come el rojo y el azul), no del
@@ -2031,7 +2093,20 @@ void main(
       soK *= pesSVk * pesSVk;   // (23/11 ru34vc) 534: bajo el techo / la grada el cielo que se refleja es mucho menos
       if (pesLBok && pesSOk > 0.001) soK *= lerp(1.0, PESConeSO(pesLB.xyz, Nsk, min(pesLB.w, aoE), Rv, roughE), pesSOk);   // (02/12) 556: reflejo del cielo tapado por conos (ojos bajo la ceja, pliegues)
       float sunLe = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
-      r0.xyw += env * sunLe * specE * soK * (skinC ? 0.1 : max(RS.y, 0.0)) * (tyC == 1 ? min(pesBallSkyK, 1.0) : 1.0);
+      float3 envR = env * sunLe * soK;
+      { // (02/12 sg9jj5) 557 REFLEJOS EN PANTALLA v2: donde el rayo choca algo de la imagen, se refleja eso en vez del cielo. Lo
+        // que tapa el cielo ES lo reflejado, asi que ahi no va la oclusion del cielo (soK), solo la de pliegues (Lagarde, horizonte)
+        float4 SR = PESSsrRow();
+        if (SR.w > 0.5 && SR.x > 0.001 && !skinC && !kitE && !mouthM && roughE < 0.55 && zsk < (SR.y > 0.0 ? SR.y : 30.0)) {
+          float jA = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + frac(g_psSystem.m_timeParam.z * 7.31));
+          float jB = frac(jA * 1.618034 + 0.31);
+          float ambS = sunLe * 0.06 * max(IniParams.Load(int2(47,0)).x, 0.0);
+          float4 hS = PESSsrTrace(PESSsrPv(uvC, zsk), Nsk, Rv, roughE, jA, jB, ambS, 22);
+          float wS = hS.a * smoothstep(0.55, 0.3, roughE) * saturate(SR.x);
+          if (wS > 0.001) envR = lerp(envR, hS.rgb * saturate(soL * hzK + 0.25) * max(SR.x, 1.0), wS);
+        }
+      }
+      r0.xyw += envR * specE * (skinC ? 0.1 : max(RS.y, 0.0)) * (tyC == 1 ? min(pesBallSkyK, 1.0) : 1.0);
       // (23/11 ru34vc) 535 LACA DE LA PELOTA: una pelota de partido tiene una capa de poliuretano brillante encima del panel impreso.
       // Esa capa refleja el cielo nitido (capa nitida del panorama) con su propio Fresnel (F0 0.04), sin importar lo aspero del panel
       float4 BC = IniParams.Load(int2(535,0));
@@ -2151,6 +2226,27 @@ void main(
       float shG2 = lerp(0.4, 1.0, saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x));
       float sunLg = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
       r0.xyw += envG * sunLg * specG * shG2 * saturate(aoRaw) * 0.5 * kSk2;
+    }
+  }
+  { // (02/12 sg9jj5) z557 CANCHA MOJADA QUE REFLEJA: con lluvia (suelo mojado de la DLL, fila 114) la pelicula de agua sobre el pasto
+    // refleja los jugadores, la pelota, los carteles y las tribunas iluminadas, mas en angulo rasante (Fresnel del agua, F0 0.02),
+    // como en TV. Normal = la del piso con un poco de la hoja (el agua no es un espejo: queda borroso y cortado por las hojas).
+    float4 SR = PESSsrRow();
+    if (cmpOn && geoOk && SR.w > 0.5 && SR.z > 0.001 && tyC == 3 && zsk < (SR.y > 0.0 ? SR.y : 30.0)) {
+      float wetW = abs(IniParams.Load(int2(114,0)).x - 1.0) < 0.5 ? 1.0 : 0.0;
+      if (wetW > 0.5) {
+        float3 upW = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        if (dot(upW, -Vsk) < 0.0) upW = -upW;   // la camara siempre esta sobre la cancha
+        float3 Nw = normalize(lerp(upW, Nsk, 0.2));
+        float3 Rw2 = reflect(Vsk, Nw);
+        float NdVw = saturate(dot(Nw, -Vsk));
+        float Fw = 0.02 + 0.98 * pow(1.0 - NdVw, 5.0);
+        float jA = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + frac(g_psSystem.m_timeParam.z * 7.31));
+        float jB = frac(jA * 1.618034 + 0.31);
+        float sunLw = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
+        float4 hW = PESSsrTrace(PESSsrPv(uvC, zsk), Nw, Rw2, 0.3, jA, jB, sunLw * 0.06 * max(IniParams.Load(int2(47,0)).x, 0.0), 16);
+        r0.xyw += hW.rgb * (Fw * hW.a * min(SR.z, 2.0) * 0.6 * saturate(aoRaw + 0.3));
+      }
     }
   }
   { // PES21 carteles LED (20/10, 141): los shaders de los carteles marcan el pixel (rugosidad 253/255, especular 1/255, metal 0).
