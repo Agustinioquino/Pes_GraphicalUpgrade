@@ -36,7 +36,10 @@ namespace fx {
 
 static const UINT kCells = 8192, kTabStride = 16 + kCells, kTables = 128;
 static const UINT kRing = 1u << 20;      // vertices deformados por cuadro (maximo)
-static const UINT kStatic = 1u << 20;    // vertices de las mallas registradas ((27/10 d) 256 K se llenaba con 20 jugadores: torsos sin registrar = la ropa no choca)
+static const UINT kStatic = 1u << 21;    // vertices de las mallas registradas ((27/10 d) 256 K se llenaba con 20 jugadores: torsos sin registrar = la ropa no choca)
+                                         // (02/12 sg9jj5) 1 M tambien se llenaba con la banca real: ~49 personajes x ~21.7 K vertices (torso izq / der, abdomen,
+                                         // brazos) = log 30/11 10:49 "copia propia llena" -> torsos sin registrar todo el partido = la camiseta los atraviesa. 2 M
+                                         // (64 MB) y ademas, si igual se llena, se sueltan las mallas que no se dibujan hace 4 s y la malla vuelve a probar
 static const UINT kMeshMax = 12288;      // vertices por malla
 static const UINT kShirtMax = 24576;     // (27/10 d) camisetas (medicion, fila 327.w)
 static const UINT kMeas = 64;            // medicion: 8 zonas x 8
@@ -56,6 +59,7 @@ struct BodyMesh {
     int state = 0;                        // 0 nueva, 1 copiando indices, 2 copiando vertices, 3 lista, 4 descartada
     ID3D11Buffer* stIB = nullptr; ID3D11Buffer* stVB[4] = {};
     int tries = 0, id = 0, lastFrame = 0, kind = 0;   // kind: 0 piel, 1 camiseta (solo para medir, no entra en la tabla)
+    int retryFrame = 0;                   // (02/12) copia llena: vuelve a probar desde este cuadro (no se descarta para siempre)
     UINT vmin = 0, vmax = 0, nv = 0, sBase = 0;
     float bmin[3] = { 0, 0, 0 }, bmax[3] = { 0, 0, 0 };
     std::string why;
@@ -71,6 +75,9 @@ static std::vector<Rec> s_execRecs;                                             
 static UINT s_slotNext = 0;
 static int s_nextId = 1;
 static std::vector<std::pair<UINT, UINT>> s_free;              // huecos de la copia propia (inicio, cantidad)
+static bool s_staticFull = false;   // (02/12) la copia propia se lleno: en el proximo Present se sueltan las mallas que no se dibujan hace 4 s
+static int s_curFrame = 0;          // (02/12) cuadro del Present en curso (para StepMesh)
+static int s_fullRetries = 0;       // (02/12) cuantas veces una malla espero lugar (para el registro)
 static std::atomic<int> s_simSeen{-100000};
 static std::atomic<int> s_skipWin{0};
 static int s_logRecs = 0, s_logFrames = 0, s_logVerts = 0, s_logBatches = 0, s_dropRec = 0, s_dropRing = 0, s_dropList = 0;
@@ -568,11 +575,21 @@ static void StepMesh(ID3D11DeviceContext* imm, BodyMesh* m) {
         if (!ok) { Reject(m, "formato de vertice no soportado"); return; }
         memcpy(m->bmin, bmin, sizeof(bmin)); memcpy(m->bmax, bmax, sizeof(bmax));
         // solo lo que puede tocar la camiseta: torso, brazos y cuello (en reposo, de 0.9 a 1.85 m); piernas y pies afuera
-        if (bmax[1] < 0.95f || bmin[1] > 1.85f) { Reject(m, "fuera de la zona de la camiseta"); return; }
+        // (02/12 sg9jj5) y558: tambien los MUSLOS (reposo 0.49..0.85 m): el short choca con el muslo real (cloth_sim parcheado con
+        // tools/patch_cloth_sim_short_muslos.py). Captura 30/11: sentados en la banca, el short se metia en el muslo. Pantorrillas y pies no
+        const float* P558 = g_cfg.live[558];
+        const bool thighs = (P558[0] == 0.0f && P558[1] == 0.0f && P558[2] == 0.0f && P558[3] == 0.0f) || (P558[3] > 0.5f && P558[1] > 0.5f);
+        if (bmax[1] < (thighs && m->kind == 0 ? 0.45f : 0.95f) || bmin[1] > 1.85f) { Reject(m, "fuera de la zona de la camiseta"); return; }
         // (25/10 e) las manos (al costado, lejos del eje: x 0.57..0.73 en el reposo de TorsoBody) tampoco: la manga no llega
         if (bmin[0] > 0.45f || bmax[0] < -0.45f) { Reject(m, "mano (la manga no llega)"); return; }
         UINT sb = 0;
-        if (!AllocStatic(m->nv, &sb)) { Reject(m, "copia propia llena"); return; }
+        if (!AllocStatic(m->nv, &sb)) {
+            // (02/12) antes se descartaba para siempre (ese torso no chocaba en todo el partido). Ahora espera 1 s y vuelve a probar;
+            // mientras, el Present suelta las mallas que no se dibujan hace 4 s (jugadores que ya no estan, modelos viejos)
+            s_staticFull = true; m->state = 0; m->tries = 0; m->retryFrame = s_curFrame + 60;
+            if (s_fullRetries++ < 20) Log("cuerpo: %s %d espera lugar en la copia propia (%u vertices): se sueltan mallas viejas y se vuelve a probar", m->kind ? "camiseta" : "malla", m->id, m->nv);
+            return;
+        }
         m->sBase = sb;
         D3D11_BOX bx = { sb * 32, 0, 0, (sb + m->nv) * 32, 1, 1 };
         imm->UpdateSubresource(s_static, 0, &bx, out.data(), 0, 0);
@@ -886,18 +903,24 @@ void BodyPresent() {
         recs.swap(s_execRecs);
         // mallas nuevas: hasta 3 pasos por cuadro (cada malla tarda 3 cuadros: indices, vertices, subida)
         int steps = 0;
+        s_curFrame = frame;
         for (size_t i = 0; i < s_pending.size() && steps < 3;) {
-            BodyMesh* m = s_pending[i]; StepMesh(g_dev.imm, m); steps++;
+            BodyMesh* m = s_pending[i];
+            if (m->retryFrame > frame) { i++; continue; }   // (02/12) esperando lugar en la copia propia
+            StepMesh(g_dev.imm, m); steps++;
             if (m->state >= 3) s_pending.erase(s_pending.begin() + i); else i++;
         }
         // mallas que no se dibujan hace 30 s: se sueltan (el juego cambio de modelos)
-        if ((frame & 63) == 0) for (auto it = s_meshes.begin(); it != s_meshes.end();) {
+        // (02/12) con la copia llena: las que no se dibujan hace 4 s (120 cuadros)
+        const int idleMax = s_staticFull ? 120 : 1800;
+        if ((frame & 63) == 0 || s_staticFull) for (auto it = s_meshes.begin(); it != s_meshes.end();) {
             BodyMesh* m = it->second;
-            if (frame - m->lastFrame > 1800 && m->state >= 3) {
+            if (frame - m->lastFrame > idleMax && m->state >= 3) {
                 if (m->state == 3) FreeStatic(m->sBase, m->nv);
                 ReleaseMesh(m); dead.push_back(m); it = s_meshes.erase(it);
             } else ++it;
         }
+        s_staticFull = false;
     }
     for (auto* m : dead) delete m;
     s_logFrames++;

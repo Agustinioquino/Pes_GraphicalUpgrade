@@ -752,6 +752,20 @@ void main(
   r0.xy = (uint2)r0.xy >> int2(1,1);
   r0.xyw = (uint3)r0.xyz;
   o1.xyw = float3(0.000977517106,0.000977517106,0.333333343) * r0.xyw;
+  { // (02/12 sg9jj5) x558 MANOS CON PIEL FINA (Agustin: "mejorar las manos ... su sombreado, el sss en las manos"). El mapa de
+    // translucidez del juego casi no tiene nada en la mano de TorsoBody y los dedos salian opacos como el antebrazo: a contraluz
+    // un dedo (1.5-2 cm) deja pasar luz roja como una oreja. Aca la mano (el VS manda 520 + cierre en v1.z) pide un piso de
+    // translucidez; el grosor lo sigue dando la forma en las pasadas del sol (dedos finos, dorso y palma gruesos: casi nada) y el
+    // atlas de grosor real donde lo hay. Con el puno cerrado menos (los dedos apretados se tapan entre si).
+    float4 H558 = IniParams.Load(int2(558, 0));
+    bool h558 = all(H558 == 0.0) || H558.w > 0.5;
+    float kH558 = all(H558 == 0.0) ? 1.0 : saturate(H558.x);
+    float jQh = round((v1.z - 7.0) * 1200.0);
+    if (h558 && kH558 > 0.001 && jQh > 515.5 && jQh < 527.5) {
+      float jBh = saturate((jQh - 520.0) / 7.0);
+      hpTrans = lerp(hpTrans, max(hpTrans, lerp(0.55, 0.35, jBh)), kH558);
+    }
+  }
   r0.x = hpTrans * lerp(1.0, 0.78, lrTense);   // (08/11) sobre el musculo tenso pasa menos luz (trm)
   r0.x = r0.x * 63 + 0.5;
   r0.x = (uint)r0.x;

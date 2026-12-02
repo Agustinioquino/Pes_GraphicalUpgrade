@@ -851,7 +851,7 @@ void pesBodyVertex(uint v, out float3 y, out float3 n, out float3 u)
 void pesBodyQuery(uint p, uint k, float3 x, float3 xr)
 {
     s_bv[k][0] = uint2(0, 0); s_bv[k][1] = uint2(0, 0);
-    if (s_bodyTab == 0xffffffffu || g_legCount > 0) return;
+    if (s_bodyTab == 0xffffffffu) return;   // (02/12 sg9jj5) el short tambien busca la piel (s_bodyWant decide, y558)
     ParticleRest r = g_rest[p];
     float3x4 A = skinC(r.skin.z, r.skin.x, r.skin.y);
     float det;
@@ -1630,7 +1630,9 @@ void main(uint gi : SV_GroupIndex, uint3 gid : SV_GroupID)
             if (gi < P && pinOf(gi) < 0.5) InterlockedMin(gHemLow, asuint(g_rest[gi].posPin.y + 10.0));
             if (gi + THREADS < P && pinOf(gi + THREADS) < 0.5) InterlockedMin(gHemLow, asuint(g_rest[gi + THREADS].posPin.y + 10.0));
             uint bodyKey = 0;
-            s_bodyWant = PES_BODY && s_bodyPrm.x > 0.5 && g_legCount == 0;
+            { float4 P558s = IniParams.Load(int2(558, 0));   // (02/12 sg9jj5) y558: el short choca con los muslos reales (cuerpo.cpp los registra)
+              bool pesShortBody = all(P558s == 0.0) || (P558s.w > 0.5 && P558s.y > 0.5);
+              s_bodyWant = PES_BODY && s_bodyPrm.x > 0.5 && (g_legCount == 0 || pesShortBody); }
             if (s_bodyWant && gi < PES_BODY_TABLES) {
                 uint S = (uint)(IniParams.Load(int2(257, 0)).x + 0.5);
                 uint tb = gi * PES_BODY_STRIDE;
