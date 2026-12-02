@@ -879,7 +879,12 @@ void main(
     else if (dbg == 3) o0.xyz = pesN.xyz;
     else if (dbg == 4) o0.xyz = float3(1.0 - pesCf, pesCf, pesFB ? 1.0 : 0.0);   // (26/10 f) rojo = lejos (color del suelo), verde = cerca; azul = mezcla activa
     else if (dbg == 5) o0.xyz = pesSunV.xxx;   // (12/11 23:45) w447: lo que las hojas leen de la sombra del cuadro anterior
-    if (dbg >= 1 && dbg <= 5) o0.w = 1.0;
+    // (02/12 f) 6 = reaccion (rojo aplastado, verde inclinado; lo arma el VS), 7 = el suelo que copia la hoja (magenta = sin copia del suelo:
+    // esa hoja no recibe lineas, franjas ni desgaste), 8 = pintura (rojo = hoja pintada de cal, azul = lejos)
+    else if (dbg == 6) o0.xyz = float3(v8.x, v8.y, 0.0);
+    else if (dbg == 7) o0.xyz = pesFB ? pesGnd : float3(1.0, 0.0, 1.0);
+    else if (dbg == 8) o0.xyz = float3(saturate(-v5.w), 0.15, 1.0 - pesCf);
+    if (dbg >= 1 && dbg <= 8) o0.w = 1.0;
   }
   return;
 }

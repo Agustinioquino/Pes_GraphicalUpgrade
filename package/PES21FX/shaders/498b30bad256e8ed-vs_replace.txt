@@ -1866,5 +1866,7 @@ void main(
     else o1.z = min(o1.z, kB);   // (12/11) con la sombra plana: la mas oscura de las dos (o1.z multiplica el color de la hoja en el PS)
   }
   o8 = float4(pesWear.x * (pesWShort ? 0.6 : 1.0), pesIsExt ? pesClumpAO : 1.0, (min(floor(pesYaw * 32.0), 31.0) + frac(pesHv * 37.1 + 0.13) * 0.999) / 32.0, pesV3 ? 1.0 + pesBand + ((pesFl & 2) != 0 ? 8.0 : 0.0) + (pesBlade ? (pesNarV ? 48.0 : 16.0) : 0.0) : 0.0);   // z (27/10 h) valor al azar por hoja (antes pesH, el PS no lo leia); (04/11) z = (sector de 32 del giro + azar) / 32; w = 1 + banda del atlas (0 = sin v3) + 8 si se mezcla con el suelo (igual en todo el dibujo) + 16 hojas 3D (11/11)
+  // (02/12 f) depuracion w107 = 6 "Reaccion": rojo = cuanto aplastan la pelota / el rastro / las pisadas, verde = inclinacion de la hoja
+  if ((int)(IniParams.Load(int2(107, 0)).w + 0.5) == 6) o8.xy = float2(saturate(pesSinkF), saturate(length(pesBend) / max(pesYY, 0.004)));
   if (pesKill) o0 = float4(0.0, 0.0, -2.0, 1.0);   // todos los vertices iguales: triangulos nulos, no se rasteriza
 }
