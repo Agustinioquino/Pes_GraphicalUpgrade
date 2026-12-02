@@ -1001,6 +1001,12 @@ void main(
           pesLB = PESLocalBent(uvC, Pgeo, Nsk, zsk, rB, jB);
           float fB = saturate((8.0 - zsk) / 3.0);                       // se apaga suave entre 5 y 8 m
           pesLBok = true; pesDB = (pesLB.xyz - Nsk) * kB * fB;
+          // (02/12 b, video de Agustin: "al acercarse ... las sombras en la cara") la normal doblada bajo la ceja se inclinaba hacia el
+          // pasto y le sacaba el cielo a la cuenca del ojo ENCIMA de lo que ya apaga la oclusion de pantalla (GTAO): cuencas casi negras
+          // de cerca. Ahora se dobla de costado (nariz, dedos) pero hacia abajo casi nada: lo hondo lo sigue poniendo la GTAO
+          { float3 upB = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+            if (dot(Ld, upB) < 0) upB = -upB;
+            float dU = dot(pesDB, upB); if (dU < -0.03) pesDB -= upB * (dU + 0.03); }
           pesSOk = (all(P556 == 0.0) ? 1.0 : saturate(P556.y)) * fB;
         } }
       // (02/11, 259) dispersion de la luz de ambiente en la piel: la luz del cielo y del rebote entra y viaja bajo la piel; el rojo
@@ -1934,7 +1940,7 @@ void main(
       float so = saturate(pow(max(ndvS + aoK, 1e-4), exp2(-16.0 * roughS - 1.0)) - 1.0 + aoK);
       aoS = lerp(aoK, so, saturate(AOP.y));
       // (02/12) 556 y: oclusion especular por conos con la normal doblada de cerca
-      if (pesLBok && pesSOk > 0.001) aoS *= lerp(1.0, PESConeSO(pesLB.xyz, Nsk, min(pesLB.w, aoK), reflect(Vsk, Nsk), roughS), pesSOk);
+      if (pesLBok && pesSOk > 0.001) aoS *= lerp(1.0, max(PESConeSO(pesLB.xyz, Nsk, pesLB.w, reflect(Vsk, Nsk), roughS), (abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : 0.5), pesSOk);   // (02/12 b) sin volver a contar la GTAO (aoS ya la trae) y con piso: el ojo no pierde el brillo
     }
     // PES21 micro-sombras (18/10, Naughty Dog "micro-shadowing"): los poros, pliegues y la trama de la tela se hacen
     // sombra a si mismos con la luz rasante del sol. La apertura la da la oclusion ambiental; solo del lado iluminado.
@@ -2091,7 +2097,7 @@ void main(
         } }
       float soK = lerp(1.0, soL * lerp(1.0, aoE, 0.5) * hzK, RS.z > 0 ? saturate(RS.z) : 1.0);
       soK *= pesSVk * pesSVk;   // (23/11 ru34vc) 534: bajo el techo / la grada el cielo que se refleja es mucho menos
-      if (pesLBok && pesSOk > 0.001) soK *= lerp(1.0, PESConeSO(pesLB.xyz, Nsk, min(pesLB.w, aoE), Rv, roughE), pesSOk);   // (02/12) 556: reflejo del cielo tapado por conos (ojos bajo la ceja, pliegues)
+      if (pesLBok && pesSOk > 0.001) soK *= lerp(1.0, max(PESConeSO(pesLB.xyz, Nsk, pesLB.w, Rv, roughE), (abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : 0.5), pesSOk);   // (02/12 b) soK ya trae aoE; piso 0.5 (ojo 0.8)   // (02/12) 556: reflejo del cielo tapado por conos (ojos bajo la ceja, pliegues)
       float sunLe = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
       float3 envR = env * sunLe * soK;
       { // (02/12 sg9jj5) 557 REFLEJOS EN PANTALLA v2: donde el rayo choca algo de la imagen, se refleja eso en vez del cielo. Lo
