@@ -121,13 +121,24 @@ void main(uint3 id : SV_DispatchThreadID)
     float pB = abs(cb2[5].y) * gP1.x / wB;
     float thr = gPad[5].x > 1.0 ? gPad[5].x : 1200.0;
     float kB = gPad[4].x > 0.5 ? 1.0 - smoothstep(1.2, 1.6, length(float2(xB, zB))) : smoothstep(thr * 0.8, thr * 1.25, pB);
-    if (kB < 0.01) return;
+    // (02/12 e, Agustin: "aumentar la distancia de renderizado del pasto 3d cercano 8 metros mas") w441 (gPad[6].w, metros): ANILLO de hojas
+    // 3D sueltas mas alla del umbral, hasta esa distancia. Lo de adentro del umbral no cambia (relleno, cantidad, hojas angostas). En el
+    // anillo la cantidad sigue desde el 35 % del umbral y baja con el tamano en pantalla (px/m)^1.5: las hojas asoman entre las tarjetas,
+    // que ahi quedan con todo su alto. El VS las ensancha para que no midan menos de ~1.5 px
+    float kExtB = 0.0;
+    if (gPad[6].w > 0.01 && gPad[4].x < 0.5 && pB < thr * 1.25) {
+      float dEndB = abs(cb2[5].y) * gP1.x / thr + gPad[6].w;
+      float rExtB = min(pB / thr, 1.0);
+      kExtB = 0.35 * rExtB * sqrt(rExtB) * (1.0 - smoothstep(dEndB * 0.8, dEndB, wB));
+    }
+    if (kB < 0.01 && kExtB < 0.002) return;
     float pxB = (abs(cb2[4].x) + abs(cb2[4].z)) * radB, pyB = (abs(cb2[5].y) + abs(cb2[5].z)) * radB;
     if (ccB.x < -wB - pxB || ccB.x > wB + pxB || ccB.y < -wB - pyB || ccB.y > wB + pyB) return;
     // (11/11 n, Agustin: "dejarme subir la distancia" + "partes donde los manojos 3D no llegan a tapar") las celdas pegadas a la camara
     // (>= 3x el umbral) llevan todas las hojas; hacia el umbral bajan hasta 35 %: al alejar las hojas 3D no se ralean las de adelante
     float NvB = kB * max(gPad[5].y, 1.0);
     if (gPad[4].x < 0.5) NvB *= lerp(0.35, 1.0, smoothstep(thr, thr * 3.0, pB));
+    NvB = max(NvB, kExtB * max(gPad[5].y, 1.0));   // (02/12 e) anillo w441
     float kN = (gPad[6].x > 1.0 && gPad[4].x < 0.5) ? smoothstep(gPad[6].x * 0.8, gPad[6].x * 1.25, pB) : 0.0;
     float nMul = gPad[6].y > 0.05 ? gPad[6].y : 1.0;
     float n0 = NvB * kN * nMul, n1 = NvB * (1.0 - kN);   // angostas / comunes
