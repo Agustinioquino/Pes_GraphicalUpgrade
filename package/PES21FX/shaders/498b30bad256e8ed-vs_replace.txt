@@ -368,14 +368,18 @@ float2 PESBallDeform(float2 p, float hW0, float2 rootB, float3 bA, float3 bB, fl
         // (29/11) la estela HUNDE solo en los primeros ~35 cm detras de la pelota; mas atras las hojas siguen acostadas (dsp) pero no se
         // entierran: con x442 = 2 y la pelota rapida la estela larga (0.25 s de juego, 3 m a 13 m/s) se hundia entera y se veia pasto borrado
         float sinkWk = v2 ? exp(-max(-als, 0.0) / 0.35) : 1.0;
-        sinkF = max(sinkF, saturate((0.30 * kBow + 0.60 * kWake * sinkWk) * kBall * wetB));
+        // (02/12 c, Agustin: "el problema del balon hundiendo el pasto sigue pasando", video 12.37.47 s28.9-29.3: plato liso detras de la
+        // pelota a media distancia) la estela y la proa enterraban la hoja aunque el hundimiento estuviera apagado (su w177 = 0) y con
+        // x442 = 2 el hundimiento se duplicaba hasta 1 (hoja de alto 0 = pasto borrado). Ahora respeta w177, no crece con x442 > 1 y como
+        // mucho baja la hoja a la mitad: la pelota que rueda dobla el pasto (dsp, sin cambio), no lo entierra
+        sinkF = max(sinkF, min(saturate((0.30 * kBow + 0.60 * kWake * sinkWk) * min(kBall, 1.0) * wetB), 0.5) * saturate(W177.w));
       }
       float kPq = clamp(P442.w, 0.0, 2.0) * smoothstep(0.010, 0.035, vY) * smoothstep(0.65, 0.20, bA.y);
       if (kPq > 0.001 && dL < 0.8 * sZ) {
         float rr = 0.12 + 0.9 * max(bA.y - 0.11, 0.0);
         float ring = exp(-((dLs - rr) * (dLs - rr)) / 0.005);
         q += dU * (ring * kPq * 1.2 * hW * gBb * stB);
-        sinkF = max(sinkF, saturate(0.40 * ring * kPq));
+        sinkF = max(sinkF, saturate(0.40 * ring * min(kPq, 1.0)) * saturate(W177.w));   // (02/12 c) el pique tambien respeta w177
       }
     }
   }
