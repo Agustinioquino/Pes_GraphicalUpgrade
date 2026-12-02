@@ -2257,9 +2257,70 @@ static std::wstring SlugW(const std::string& t) {
     std::wstring o; for (unsigned char ch : t) { if (o.size() >= 28) break; if (isalnum(ch)) o += (wchar_t)tolower(ch); else if (ch == ' ' || ch == '_' || ch == '-') { if (!o.empty() && o.back() != L'_') o += L'_'; } }
     while (!o.empty() && o.back() == L'_') o.pop_back(); return o.empty() ? L"grupo" : o;
 }
+// (02/12 g, Agustin: "las vistas debugs y la prueba automatica es pobre y no te ayuda a mejorar") SERIE DE COMPARACION: lo que sirvio de
+// verdad fueron dos fotos automaticas de la misma escena con una opcion prendida y apagada (el las habia tocado a mano con la camara
+// quieta). Ahora lo hace el mod: con auto_captura_ab = 1 y una lista en capturas\comparar.txt (una variante por linea:
+//   nombre | w95=0, x94=2
+// ), despues de cada captura automatica aplica cada variante 10 cuadros (linea 'cuadros | N'; el TAA del juego necesita varios), guarda
+// capturas\ab\HHMMSS_NN_nombre.jpg, devuelve los valores y sigue con la proxima; al final HHMMSS_99_igual.jpg (igual a la normal
+// si la camara no se movio). La foto normal HHMMSS_solNN.jpg es la referencia. No arranca con el menu abierto (no se guardan valores
+// de prueba en el ini) y la lista reemplaza al ciclo por grupos de la captura A/B de antes.
+struct SerieSet { int idx, comp; float val; };
+struct SerieVar { std::string name; std::vector<SerieSet> set; };
+static std::vector<SerieVar> s_serie; static bool s_serieLoaded = false; static int s_serieWait = 10;   // cuadros por variante (linea 'cuadros | N' de la lista)
+struct SerieRun { bool on = false, applied = false; size_t i = 0; int frames = 0, tries = 0; std::wstring base; std::vector<float> prev; };
+static SerieRun s_sr;
+static void SerieLoad() {
+    if (s_serieLoaded) return; s_serieLoaded = true;
+    FILE* f = _wfopen((g_cfg.baseDir + L"capturas\\comparar.txt").c_str(), L"rb"); if (!f) return;
+    char ln[512];
+    while (fgets(ln, sizeof ln, f) && s_serie.size() < 24) {
+        char* bar = strchr(ln, '|'); if (!bar || ln[0] == ';' || ln[0] == '#') continue;
+        SerieVar v; v.name.assign(ln, (size_t)(bar - ln)); while (!v.name.empty() && (v.name.back() == ' ' || v.name.back() == '\t')) v.name.pop_back();
+        if (v.name == "cuadros") { s_serieWait = (std::min)((std::max)(atoi(bar + 1), 3), 60); continue; }
+        for (char* q = bar + 1; *q; ) {
+            while (*q == ' ' || *q == ',' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+            if (!*q) break;
+            const char c0 = (char)tolower((unsigned char)*q); const int comp = c0 == 'x' ? 0 : c0 == 'y' ? 1 : c0 == 'z' ? 2 : c0 == 'w' ? 3 : -1;
+            if (comp < 0) break;
+            char* e = nullptr; long idx = strtol(q + 1, &e, 10); if (e == q + 1) break;
+            while (*e == ' ') e++;
+            if (*e != '=') break;
+            char* e2 = nullptr; float val = strtof(e + 1, &e2); if (e2 == e + 1) break;
+            if (idx >= 0 && idx < kParamCount) v.set.push_back({ (int)idx, comp, val });
+            q = e2;
+        }
+        if (!v.name.empty() && !v.set.empty()) s_serie.push_back(v);
+    }
+    fclose(f);
+    Log("captura en serie: %d variantes en capturas\\comparar.txt%s", (int)s_serie.size(), g_cfg.autoCapAB ? "" : " (auto_captura_ab = 0: no se usan)");
+}
+static bool SerieStep(ID3D11Texture2D* frame) {   // true = la serie esta en curso (no se hace nada mas en este Present)
+    if (!s_sr.on) return false;
+    const int kWait = s_serieWait;
+    if (!s_sr.applied) {
+        const SerieVar& v = s_serie[s_sr.i]; s_sr.prev.clear();
+        for (const SerieSet& a : v.set) { s_sr.prev.push_back(g_cfg.live[a.idx][a.comp]); g_cfg.live[a.idx][a.comp] = a.val; }
+        s_sr.applied = true; s_sr.frames = 0; return true;
+    }
+    if (++s_sr.frames < kWait) return true;
+    EnsureComInit();
+    if (s_sr.i < s_serie.size()) {
+        const SerieVar& v = s_serie[s_sr.i];
+        wchar_t nn[16]; swprintf(nn, 16, L"_%02d_", (int)s_sr.i + 1);
+        if (!AsyncShot(frame, s_sr.base + nn + SlugW(v.name) + L".jpg") && ++s_sr.tries <= 10) { s_sr.frames = kWait - 2; return true; }   // sin lugar: se reintenta en 2 cuadros (10 veces)
+        for (size_t k = 0; k < v.set.size() && k < s_sr.prev.size(); k++) g_cfg.live[v.set[k].idx][v.set[k].comp] = s_sr.prev[k];
+        s_sr.prev.clear(); s_sr.i++; s_sr.frames = 0; s_sr.tries = 0;
+        s_sr.applied = s_sr.i >= s_serie.size();   // la ultima: solo esperar y sacar la de control
+        return true;
+    }
+    AsyncShot(frame, s_sr.base + L"_99_igual.jpg");
+    s_sr = SerieRun(); return true;
+}
 void AutoCapturePresent(ID3D11Texture2D* frame) {
     static double last = 0; static int count = 0; static bool dirOk = false;
     if (!g_cfg.autoCap || !frame || !g_dev.imm) return;
+    if (SerieStep(frame)) return;
     if (s_ab.on) {   // (20/10) A -> B (grupo apagado 3 cuadros) -> A2 (prendido de nuevo 3 cuadros): si A y A2 difieren, la camara se movio
         if (++s_ab.frames >= 3) {
             EnsureComInit(); s_ab.frames = 0;
@@ -2280,7 +2341,8 @@ void AutoCapturePresent(ID3D11Texture2D* frame) {
     if (count >= g_cfg.autoCapMax) return;
     std::wstring dir = g_cfg.baseDir + L"capturas"; if (!dirOk) { CreateDirectoryW(dir.c_str(), nullptr); CreateDirectoryW((dir + L"\\ab").c_str(), nullptr); dirOk = true; }
     static int cycle = 0; cycle++;
-    if (g_cfg.autoCapAB && (cycle & 1) && !g_cfg.groups.empty()) {   // un ciclo si, uno no: la captura normal (con luz.txt) sigue
+    SerieLoad();
+    if (g_cfg.autoCapAB && s_serie.empty() && (cycle & 1) && !g_cfg.groups.empty()) {   // un ciclo si, uno no: la captura normal (con luz.txt) sigue
         // siguiente grupo con interruptor prendido (no diagnostico, no ropa: esa necesita recompilar)
         // orden: primero Iluminacion, despues Cara / Piel / Cancha, despues el resto
         static std::vector<int> order; if (order.size() != g_cfg.groups.size()) { order.clear();
@@ -2324,6 +2386,10 @@ void AutoCapturePresent(ID3D11Texture2D* frame) {
         fclose(f);
     }
     if (count == 1) Log("captura automatica: primera imagen en capturas\\ (cada %.0f s, maximo %d)", g_cfg.autoCapSec, g_cfg.autoCapMax);
+    if (g_cfg.autoCapAB && !s_serie.empty() && !g_menuOpen.load()) {   // (02/12 g) la serie de comparacion de esta captura
+        wchar_t nm[32]; swprintf(nm, 32, L"\\ab\\%02d%02d%02d", st.wHour, st.wMinute, st.wSecond);
+        s_sr = SerieRun(); s_sr.on = true; s_sr.base = dir + nm;
+    }
 }
 static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT flags) {
     const uint64_t pfT0 = __rdtsc();   // (13/11) rendimiento: tiempo del mod en Present y espera dentro del Present original (perfrec.cpp)
