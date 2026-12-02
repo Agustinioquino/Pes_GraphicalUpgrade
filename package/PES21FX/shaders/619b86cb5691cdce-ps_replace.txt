@@ -196,6 +196,57 @@ float PESAirGroundVis(float3 Q, float k) {
   float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
   return lerp(1.0, smoothstep(0.1, 0.9, vG), k);
 }
+// (02/12 sg9jj5, Agustin: "las sombras de oclusion mejoralas, las sombras del rostro, de los ojos y las manos") 556 OCLUSION DIRECCIONAL.
+// La oclusion de pantalla (GTAO) da UN numero por pixel: apaga igual la luz del cielo que viene de arriba y el rebote del pasto que viene
+// de abajo. En la cara no es asi: la ceja tapa el cielo sobre el ojo pero no el rebote, la nariz tapa el costado de la mejilla, el menton
+// el cuello desde arriba; en la mano los dedos tapan la palma desde un lado. Aca, en lo que esta cerca (piel, ojos, manos, ropa a menos de
+// 8 m), se busca el horizonte en 8 direcciones a 3 distancias (hasta z556 cm) y se arma la NORMAL DOBLADA: la direccion promedio por la
+// que el punto todavia ve el cielo (se inclina lejos de lo que tapa, la mitad del angulo del horizonte de cada lado). Con ella se mira el
+// cielo (armonicos) y el hemisferio cielo / pasto de la piel, y el brillo del cielo se tapa por CONOS (Jimenez 2016, GTSO): el cono de lo
+// visible alrededor de la normal doblada contra el cono del reflejo segun la rugosidad: el reflejo del cielo en el ojo bajo la ceja o en el
+// pliegue de los dedos se apaga, el de la frente no. N y P en vista (z hacia adelante). Devuelve (normal doblada, visibilidad 0..1)
+float4 PESLocalBent(float2 uv, float3 P, float3 N, float z, float rMaxM, float jit) {
+  float mpp = max(2.0 * abs(g_psScene.m_projectionParam.x) * z * g_psSystem.m_renderBuffer.z, 1e-6);   // metros por pixel
+  float3 sumT = 0; float occ = 0.0;
+  [unroll] for (int i = 0; i < 8; i++) {
+    float a = (i + jit) * 0.78539816;
+    float2 d = float2(cos(a), sin(a));
+    float hMax = 0.0; float3 hT = 0;
+    [unroll] for (int k = 0; k < 3; k++) {
+      float rM = rMaxM * (k == 0 ? 0.2 : (k == 1 ? 0.5 : 1.0));
+      float2 uA = uv + d * max(rM / mpp, 1.0 + k) * g_psSystem.m_renderBuffer.zw;
+      if (any(uA < 0.0) || any(uA > 1.0)) continue;
+      float zA = PESLinZ(uA);
+      float3 PA = float3(((uA * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zA, zA);
+      float3 D = PA - P; float L = length(D);
+      if (L < 1e-4 || L > 2.0 * rMaxM) continue;                       // lo que esta lejos (fondo, otro jugador) no tapa
+      float h = dot(D, N) / L;                                          // seno de la altura sobre el plano tangente
+      if (h > hMax) { hMax = h; hT = D / L; }
+    }
+    occ += hMax * hMax;                                                 // coseno: lo que tapa cerca del horizonte pesa poco
+    float3 tg = hT - N * dot(hT, N);
+    if (hMax > 0.02 && dot(tg, tg) > 1e-8) sumT += normalize(tg) * (0.5 * asin(saturate(hMax)));
+  }
+  float3 B = normalize(N - sumT * 0.25);                                // 8 direcciones = 4 ejes; cada lado inclina la mitad de su horizonte
+  return float4(B, saturate(1.0 - occ / 8.0));
+}
+// cuanto del lobulo del reflejo (cono de medio angulo segun la rugosidad, alrededor de R) cae dentro del cono de lo visible (alrededor de la
+// normal doblada B, medio angulo con sin^2 = visibilidad): aproximacion de la interseccion de dos casquetes (como UE4 / Jimenez 2016).
+// Relativo a la misma superficie sin nada que la tape (B = N, todo el hemisferio): lo que cae bajo el horizonte de la propia superficie
+// ya lo apaga la oclusion de horizonte (hzK); aca solo cuenta lo que tapan la ceja, la nariz o los dedos
+float PESConeI(float3 B, float aV, float3 R, float aS) {
+  float dA = acos(clamp(dot(B, R), -1.0, 1.0));
+  float aD = abs(aV - aS);
+  float inter = smoothstep(0.0, 1.0, 1.0 - saturate((dA - aD) / max(aV + aS - aD, 1e-4)));
+  float ratio = aS > aV ? saturate((1.0 - cos(aV)) / max(1.0 - cos(aS), 1e-4)) : 1.0;   // el cono visible es mas chico que el lobulo
+  return inter * ratio;
+}
+float PESConeSO(float3 B, float3 N, float vis, float3 R, float rough) {
+  float aS = clamp(rough, 0.05, 1.0) * 1.5707963 + 0.05;
+  float cur = PESConeI(B, asin(sqrt(saturate(vis))), R, aS);
+  float ref = PESConeI(N, 1.5707963, R, aS);
+  return saturate(cur / max(ref, 1e-3));
+}
 float PESAirSunVis(float3 Q) { float l = PES445Lit(Q); return l > 0.5 ? min(l, PESAirGroundVis(Q, PESAirK())) : l; }
 // PES21 (14/11, Agustin: "pq aveces el pasto se pone rojo, y no toma bien el color de el sol en las puntas para la translucidez") x512
 // CONTRALUZ CON EL COLOR DE LA HOJA: la luz que atraviesa una hoja sale del color de la hoja (la clorofila se come el rojo y el azul), no del
@@ -863,6 +914,7 @@ void main(
   float pesLeafK = (cmpOn && tyC == 3) ? saturate(P512.x) : 0.0;
   float3 pesAlbG = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
   float3 NskR = 0;   // (02/11) piel: normal suavizada para el canal rojo de la luz de ambiente (dispersion)
+  float4 pesLB = float4(0, 0, 0, 1); bool pesLBok = false; float3 pesDB = 0; float pesSOk = 0.0;   // (02/12) 556 oclusion direccional
   // (31/10) normal geometrica desde la profundidad (fuera de todo if: las derivadas de pantalla necesitan el cuadrado entero):
   // relieve de las micro-sombras (z88) sin depender de la oclusion de pantalla, que cambia con la camara
   float3 Pgeo = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zsk, zsk);
@@ -878,6 +930,17 @@ void main(
       geoOk = true;
       Nsk = PESDecN(uvC); Nsk.z = -Nsk.z;
       NskR = Nsk;
+      // (02/12 sg9jj5) 556 OCLUSION DIRECCIONAL (PESLocalBent): piel, ojos, manos y ropa de cerca; la boca por dentro no (regla)
+      { float4 P556 = IniParams.Load(int2(556,0)); bool on556 = all(P556 == 0.0) || P556.w > 0.5;
+        float kB = all(P556 == 0.0) ? 1.0 : saturate(P556.x);
+        [branch] if (on556 && tyC == 0 && !mouthM && zsk < 8.0 && (kB > 0.001 || P556.y > 0.001 || all(P556 == 0.0))) {
+          float rB = clamp((P556.z > 0.5 ? P556.z : 6.0) * 0.01, 0.02, 0.15);
+          float jB = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.618034);
+          pesLB = PESLocalBent(uvC, Pgeo, Nsk, zsk, rB, jB);
+          float fB = saturate((8.0 - zsk) / 3.0);                       // se apaga suave entre 5 y 8 m
+          pesLBok = true; pesDB = (pesLB.xyz - Nsk) * kB * fB;
+          pesSOk = (all(P556 == 0.0) ? 1.0 : saturate(P556.y)) * fB;
+        } }
       // (02/11, 259) dispersion de la luz de ambiente en la piel: la luz del cielo y del rebote entra y viaja bajo la piel; el rojo
       // llega mas lejos, asi que para el rojo los poros, pliegues finos y el borde de las formas se borran (normal promedio de un
       // anillo de ~8 mm del mundo) y el azul ve la normal de detalle (Jimenez/Activision: normales por canal). La luz de ambiente
@@ -917,7 +980,8 @@ void main(
           } }
         float aoSky = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.7 * saturate(SKY.z));
         float3 fSk3 = fSky.xxx;
-        if (skinC) { float3 nG = normalize(NskR + Nsk); fSk3 = saturate(0.5 + 0.5 * float3(dot(NskR, upV), dot(nG, upV), dot(Nsk, upV))); }   // (02/11) rojo con la normal suavizada
+        if (pesLBok) fSk3 = saturate(0.5 + 0.5 * dot(normalize(Nsk + pesDB), upV)).xxx;   // (02/12) 556
+        if (skinC) { float3 nG = normalize(NskR + Nsk + 2.0 * pesDB); fSk3 = saturate(0.5 + 0.5 * float3(dot(normalize(NskR + pesDB), upV), dot(nG, upV), dot(normalize(Nsk + pesDB), upV))); }   // (02/11) rojo con la normal suavizada
         // (07/11) y109: hemisferio coseno. Una superficie de costado recibe la MITAD del cielo, no un cuarto (fSky^2 apagaba el lado
         // en sombra de los jugadores: 'cuando estan en la sombra no se ve casi nada'). 0 = como antes, 1 = fisico.
         float3 fSkW = lerp(fSk3 * fSk3, fSk3, saturate(IniParams.Load(int2(109,0)).y));
@@ -927,9 +991,10 @@ void main(
           float3 snk = sunC / max(lum, 1e-4);
           float3 NskB = Nsk;   // (23/11 ru34vc) 534: fuera de la piel, el cielo se mira por la normal doblada (el pedazo de cielo que se ve)
           if (!skinC && dot(pesSV.xyz, pesSV.xyz) > 0.5) NskB = normalize(lerp(Nsk, pesSV.xyz, 0.7 * saturate(IniParams.Load(int2(534,0)).z)));
+          if (pesLBok) NskB = normalize(NskB + pesDB);   // (02/12) 556: el cielo por la normal doblada de cerca (ceja, nariz, dedos)
           float3 eS = PESSkySHRel(NskB, upV, Ld, snk);
-          if (skinC) { float3 nG = normalize(NskR + Nsk);
-            eS = float3(PESSkySHRel(NskR, upV, Ld, snk).r, PESSkySHRel(nG, upV, Ld, snk).g, eS.b); }
+          if (skinC) { float3 nG = normalize(NskR + Nsk + 2.0 * pesDB);
+            eS = float3(PESSkySHRel(normalize(NskR + pesDB), upV, Ld, snk).r, PESSkySHRel(nG, upV, Ld, snk).g, eS.b); }
           float eL = dot(eS, float3(0.3, 0.5, 0.2));
           tint = 1.0; fSkW = lerp(eL.xxx, eS, saturate(SKY.y > 0 ? SKY.y : 1.0));
         }
@@ -1557,7 +1622,7 @@ void main(
         // a) hemisferio
         float kA = (SA.x > 0.0 ? SA.x : 1.0);
         float kG = (SA.z > 0.0 ? SA.z : 1.0);
-        float3 upN = float3(dot(NskR, upA), dot(normalize(NskR + Nsk), upA), dot(Nsk, upA));   // rojo con la normal suavizada
+        float3 upN = float3(dot(normalize(NskR + pesDB), upA), dot(normalize(NskR + Nsk + 2.0 * pesDB), upA), dot(normalize(Nsk + pesDB), upA));   // rojo con la normal suavizada; (02/12) 556 doblada
         float3 fUp = saturate(0.5 + 0.5 * upN), fDn = saturate(0.5 - 0.5 * upN);
         float3 skyA = float3(0.80, 0.93, 1.18);
         { float4 SKa = IniParams.Load(int2(150,0));
@@ -1806,6 +1871,8 @@ void main(
       float roughS = saturate(gmC.x);
       float so = saturate(pow(max(ndvS + aoK, 1e-4), exp2(-16.0 * roughS - 1.0)) - 1.0 + aoK);
       aoS = lerp(aoK, so, saturate(AOP.y));
+      // (02/12) 556 y: oclusion especular por conos con la normal doblada de cerca
+      if (pesLBok && pesSOk > 0.001) aoS *= lerp(1.0, PESConeSO(pesLB.xyz, Nsk, min(pesLB.w, aoK), reflect(Vsk, Nsk), roughS), pesSOk);
     }
     // PES21 micro-sombras (18/10, Naughty Dog "micro-shadowing"): los poros, pliegues y la trama de la tela se hacen
     // sombra a si mismos con la luz rasante del sol. La apertura la da la oclusion ambiental; solo del lado iluminado.
@@ -1962,6 +2029,7 @@ void main(
         } }
       float soK = lerp(1.0, soL * lerp(1.0, aoE, 0.5) * hzK, RS.z > 0 ? saturate(RS.z) : 1.0);
       soK *= pesSVk * pesSVk;   // (23/11 ru34vc) 534: bajo el techo / la grada el cielo que se refleja es mucho menos
+      if (pesLBok && pesSOk > 0.001) soK *= lerp(1.0, PESConeSO(pesLB.xyz, Nsk, min(pesLB.w, aoE), Rv, roughE), pesSOk);   // (02/12) 556: reflejo del cielo tapado por conos (ojos bajo la ceja, pliegues)
       float sunLe = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
       r0.xyw += env * sunLe * specE * soK * (skinC ? 0.1 : max(RS.y, 0.0)) * (tyC == 1 ? min(pesBallSkyK, 1.0) : 1.0);
       // (23/11 ru34vc) 535 LACA DE LA PELOTA: una pelota de partido tiene una capa de poliuretano brillante encima del panel impreso.
