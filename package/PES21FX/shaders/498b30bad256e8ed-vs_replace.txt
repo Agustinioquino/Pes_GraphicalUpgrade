@@ -707,7 +707,13 @@ void main(
         // esfera (kLv, abajo) siguen tumbando como antes
         { float3 fRw = PESFlatMap.SampleLevel(g_samplerLinear_Clamp_s, uvRt, 0).xyz; float rPw = fRw.x;
           if (IniParams.Load(int2(448, 0)).z > 0.0) rPw = max(fRw.x, 0.55 * saturate((fRw.z - 0.012) / 0.988));
-          flB2 = float2(max(fRw.x, 0.40 * fRw.y), max(rPw, 0.40 * fRw.y)); }   // (13/11 tanda 2) x = el mapa de antes (R / G: el rebote z442), y = con las pisadas lentas (z448)
+          // (02/12 g, Agustin: "se hunde", "lo de la franja hace dias que esta asi"; foto 175901) el rastro G dura z329 s (57 suyo) y con 0.40
+          // del mapa TODA su franja quedaba en el modelo de BORDE (hoja quebrada, punta colgando: copa al 55 % del alto) durante ese minuto:
+          // una zanja oscura de 25 cm detras de la pelota (la oclusion la oscurece mas). Una pelota que rueda no deja un surco: la hoja se
+          // dobla debajo y vuelve. El rastro que dura ya no elige modelo: apenas peina (seco 0.06 = copa -2 %, mojado 0.12); debajo de la
+          // pelota y justo detras sigue la pelota en vivo (kLv, abajo), y las pisadas (R / B) como antes
+          float pesTrG = lerp(0.06, 0.12, PESGround().x);
+          flB2 = float2(max(fRw.x, pesTrG * fRw.y), max(rPw, pesTrG * fRw.y)); }   // (13/11 tanda 2) x = el mapa de antes (R / G: el rebote z442), y = con las pisadas lentas (z448)
         float flB = saturate(flB2.y * clamp(Q39b.z, 0.0, 2.0) * (0.75 + 0.5 * PESBu(sB, 29u)));
         float flR = saturate(flB2.x * clamp(Q39b.z, 0.0, 2.0) * (0.75 + 0.5 * PESBu(sB, 29u)));
         // (13/11 tanda 2) z446 HOJAS 3D HUNDIDAS CON LA PELOTA: el mapa llega 4-7 cuadros tarde (lectura de la DLL) y a pasos de 20-25 cm: delante
@@ -737,13 +743,14 @@ void main(
               float alR = dot(dPr, pesDirB) * pesIS, ltR = dot(dPr, float2(-pesDirB.y, pesDirB.x)) * pesIS;
               float gndR = IniParams.Load(int2(114, 0)).x;
               float wetR = (abs(gndR - 1.0) < 0.5 ? 1.2 : (abs(gndR - 2.0) < 0.5 ? 0.9 : 1.0)) * (1.0 + 0.15 * saturate(IniParams.Load(int2(407, 0)).y));
-              float tauR = 0.25 * wetR * (IniParams.Load(int2(407, 0)).x > 0.5 ? 0.7 : 1.0);
+              float tauR = 0.25 * wetR * (IniParams.Load(int2(407, 0)).x > 0.5 ? 0.7 : 1.0) * lerp(0.5, 1.0, PESGround().x);   // (02/12 g) seco: la hoja vuelve en la mitad del tiempo
               float ageR = max(-alR, 0.0) / max(pesBK.y, 0.05);
               kWkR = smoothstep(0.13, 0.05, abs(ltR)) * smoothstep(0.02, -0.03, alR) * exp(-ageR / tauR) * pesBK.z * smoothstep(1.6, 1.3, length(dPr) * pesIS);
             }
-            kLv = zLv * (kSph + 0.6 * kWkR);
+            float kWkA = lerp(0.35, 0.6, PESGround().x);   // (02/12 g) la estela en vivo detras de la pelota: seco doblada (sin tumbar) y corta
+            kLv = zLv * (kSph + kWkA * kWkR);
             float2 dOl = dBl > 1e-4 ? (rootW - cCl) / dBl : pesDirB;
-            dLv = kSph * dOl + (0.6 * kWkR) * pesDirB;
+            dLv = kSph * dOl + (kWkA * kWkR) * pesDirB;
            }
           }
         }
