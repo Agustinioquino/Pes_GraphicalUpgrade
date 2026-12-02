@@ -737,7 +737,7 @@ void main(
     // 18/10 v2: rojo solo en la PENUMBRA (borde de la sombra), la sombra plena queda neutra.
     // Antes pow(sh,0.55) en el rojo dejaba toda la sombra de la cara naranja.
     float pen = sh * (1.0 - sh) * 4.0;   // 1 en el medio del borde, 0 en luz plena y en sombra plena
-    float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));
+    float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - 0.5 * pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));   // (02/12 g, Agustin: "el sss no se ve muy pegado a la luz"; fotos 180041-180121: sombra gris sobre la piel, sin borde rojizo) de cerca la SSSS real solo difunde ~2 mm: el rojo del borde de la sombra del sol ya no se apaga entero con ella, queda la mitad (z76 lo regula)
     shadowRGB = lerp(sh.xxx, shC, saturate(saturate(trans * 2.0) * sssBleed));
   }
   o0.xyz = r3.xyz * shadowRGB;
