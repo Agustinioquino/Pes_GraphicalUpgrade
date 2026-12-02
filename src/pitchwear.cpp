@@ -285,7 +285,10 @@ static void EmitStrike(float x, float z, float tx, float tz, float inten, bool f
     const float px = -tz, pz = tx;   // costado del tiro
     const float I1 = std::min(inten, 1.f);
     // pedazos de hoja sueltos: pocos en el sprint (~0.5 por pisada), muchos en la frenada / el giro fuerte. Abanico mas cerrado con mas fuerza
-    float want = amount * 4.5f * inten * (1.f + 0.35f * sd); int n = (int)want; if (Rand01() < want - n) n++; n = std::min(n, 14);
+    // (02/12 f, Agustin: "el pasto no salta como en la vida real tan seguido ... en un clima despejado de dia") cancha que no esta mojada: las
+    // pisadas flojas (sprint, impulso suave) casi no arrancan hojas; recien la frenada / el giro fuerte (inten > ~0.7) saca la cantidad de antes
+    const float hardK = wet ? 1.f : 0.12f + 0.88f * std::clamp((inten - 0.25f) / 0.45f, 0.f, 1.f);
+    float want = amount * 4.5f * inten * (1.f + 0.35f * sd) * hardK; int n = (int)want; if (Rand01() < want - n) n++; n = std::min(n, 14);
     for (int e = 0; e < n; e++) {
         float a = (Rand01() - 0.5f) * (1.6f - 0.7f * I1);
         float dx = tx + px * a, dz = tz + pz * a, l = sqrtf(dx * dx + dz * dz) + 1e-4f; dx /= l; dz /= l;
@@ -294,8 +297,10 @@ static void EmitStrike(float x, float z, float tx, float tz, float inten, bool f
     }
     // manojos con raiz y terrones (el "divot"): solo acciones fuertes y con x389 z > 0; en lo pelado sale tierra, con cancha humeda mas
     const float clodA = ClodAmt();
-    if (clodA > 0.001f && inten > 0.45f) {
-        float wantC = clodA * (inten - 0.45f) * (wet ? 3.0f : 2.0f); int m = (int)wantC; if (Rand01() < wantC - m) m++; m = std::min(m, 4);
+    // (02/12 f) sin cancha mojada el terron sale solo en lo muy fuerte (barrida, frenada a fondo, remate): umbral 0.70 y menos cantidad
+    const float clodT = wet ? 0.45f : 0.70f;
+    if (clodA > 0.001f && inten > clodT) {
+        float wantC = clodA * (inten - clodT) * (wet ? 3.0f : 1.3f); int m = (int)wantC; if (Rand01() < wantC - m) m++; m = std::min(m, wet ? 4 : 2);
         const float csz = ClodSize(), dust = DustAmt();
         for (int e = 0; e < m; e++) {
             bool soil = (w > 0.25f && Rand01() < w) || Rand01() < 0.25f;
@@ -1108,10 +1113,13 @@ static void BootDirtUpdate(const std::vector<PlayerPrev>& pl, float dt) {
         const float run = (sp > 1.2f && !p.air) ? sp * dt : 0.f;                       // metros corridos (caminar despacio o en el aire no ensucia)
         const float bare = std::clamp(WearCpuAt(p.x, p.z), 0.f, 1.f);                  // cancha pelada bajo sus pies (desgaste del partido)
         const float act = 1.f + 2.5f * std::clamp(p.skid, 0.f, 1.f);                    // frenadas, giros y arranques clavan el botin
-        b.dirt  += run / 1500.f * amt * (0.25f + 0.75f * bare) * act * (1.f + 1.3f * wet) * (1.f - 0.35f * dry) * (1.f - 0.5f * b.dirt);
+        // (02/12 f, Agustin: "ni mancha al jugador de forma real en un clima despejado de dia") cancha seca: sobre pasto sano casi no se pega
+        // tierra (0.06 en vez de 0.25; mojada como antes); la tierra sale de lo pelado. El verde de la barrida no cambia
+        const float soil0 = 0.06f + 0.19f * std::clamp(wet, 0.f, 1.f), soilS = 0.10f + 0.30f * std::clamp(wet, 0.f, 1.f);
+        b.dirt  += run / 1500.f * amt * (soil0 + (1.f - soil0) * bare) * act * (1.f + 1.3f * wet) * (1.f - 0.35f * dry) * (1.f - 0.5f * b.dirt);
         b.grass += run / 1400.f * amt * (1.f - 0.6f * bare) * (0.6f + 0.4f * act) * (1.f + 0.6f * wet) * (1.f - 0.5f * dry) * (1.f - 0.6f * b.grass);
         if (p.slide) {   // barrida: el botin y el costado se arrastran por el pasto (~1 s de barrida = +0.12 de tierra, +0.15 de pasto)
-            b.dirt  += dt * 0.12f * amt * (0.4f + 0.6f * bare) * (1.f + 1.2f * wet) * (1.f - 0.4f * b.dirt);
+            b.dirt  += dt * 0.12f * amt * (soilS + (1.f - soilS) * bare) * (1.f + 1.2f * wet) * (1.f - 0.4f * b.dirt);
             b.grass += dt * 0.15f * amt * (1.f - 0.5f * bare) * (1.f + 0.5f * wet) * (1.f - 0.4f * b.grass); s_bootSlideT += dt; }
         if (p.land) {    // caida de un salto: los tapones se clavan
             b.dirt  += 0.025f * amt * (0.3f + 0.7f * bare) * (1.f + 1.2f * wet); b.grass += 0.02f * amt * (1.f - 0.5f * bare); s_bootLandN++; }

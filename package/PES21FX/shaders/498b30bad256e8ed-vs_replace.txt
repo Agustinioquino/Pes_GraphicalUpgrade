@@ -1387,13 +1387,18 @@ void main(
   r6.y = r0.y - 0.06;
   if (!pesIsExt && pesNatV && pesSinkF > 0.001) r6.y = max(r6.y, 0.0) * (1.0 - pesSinkF) + min(r6.y, 0.0);   // (11/11 h) natural: pelota, rastro y pisadas en el pasto del juego
   float pesSinkE = 0.0;
+  // (02/12 f, Agustin: "ya hicimos un modelo de pasto aplastado, usalo" / "hoy se hundia el cesped") las TARJETAS del mod ya no se achican bajo
+  // la pelota, el rastro y las pisadas (se veia el pasto hundido): se ACUESTAN como la hoja TUMBADA de las hojas 3D. Del hundimiento solo queda
+  // el 30 % en el alto; el resto pasa a inclinar la tarjeta entera con su largo (mas abajo, en el largo constante)
+  bool pesLayC = pesIsExt && !pesBlade;
+  float pesSinkH = pesLayC ? 0.3 * pesSinkF : pesSinkF;
   if (pesIsExt) {
     // parcelas extendidas: altura = la de la hoja, tope 6 cm x alto
     // (2/11 d) el tope escala con el alto elegido (z104 / tipo / matas), como en el pasto del juego (0.06 * pesH mas arriba): con z104 = 1.6
     // el tope fijo de 6 cm recortaba la tarjeta a 2/3 y la hoja de cerca perdia la punta (quedaba chata, 'aplastada')
     // (12/11) las hojas 3D traen su alto exacto (w296, x439 hojas sueltas mas altas): el tope de 6 cm x alto (pensado para las tarjetas) les
     // aplanaba la punta a las mas altas; para ellas solo un tope holgado de 25 cm
-    r6.y = min(v0.y, pesBlade ? 0.25 : 0.06 * max(pesH, 0.2) * pesTallE) * (1.0 - pesSinkF);   // (02/11 paso 7) hundimiento bajo pelota / pisadas (antes del largo constante: la hoja sigue doblandose)
+    r6.y = min(v0.y, pesBlade ? 0.25 : 0.06 * max(pesH, 0.2) * pesTallE) * (1.0 - pesSinkH);   // (02/11 paso 7) hundimiento bajo pelota / pisadas (antes del largo constante: la hoja sigue doblandose)
     // (26/10 f) x292: el hundimiento del juego tambien en las hojas del mod (las del juego se entierran donde la textura del estadio marca
     // lineas, areas gastadas o sin pasto; las del mod tapaban todo eso) y su tope de alto (mask.w); y292 entierra ademas las hojas sobre
     // la pintura de las lineas. Se resta despues del largo constante (v5) para que queden bajo el suelo y no como astillas encima
@@ -1428,9 +1433,19 @@ void main(
     // Las parcelas lejanas del juego (pesFarK) no: ahi el corrimiento es la escala de la celda
     pesBendU = pesBend;
     if ((pesCrK > 0.001 || pesZ447 || pesFtHit) && pesFarK <= 0.0) {
-      float yyL = yy / max(1.0 - pesSinkF, 0.25);   // alto antes del hundimiento (r6.y ya trae * (1 - pesSinkF))
+      float yyL = yy / max(1.0 - pesSinkH, 0.25);   // alto antes del hundimiento (r6.y ya trae * (1 - pesSinkF))
       float limB = lerp(0.968, 0.66, pesCrK) * yyL, bl = length(pesBend); pesLimB = limB;
       if (bl > limB && bl > 1e-6) { float2 nb = pesBend * (limB / bl); r6.xz += nb - pesBend; pesBend = nb; } }
+    // (02/12 f) tarjeta acostada: la inclinacion minima deja la punta al alto que antes daba el hundimiento (1 - 0.85 x hundido), sin acortar
+    // la hoja. Hacia donde ya la empujan la pelota / la pisada; si nada la empuja, un lado al azar fijo por tarjeta
+    if (pesLayC && pesSinkF > 0.003 && pesFarK <= 0.0) {
+      float sL = 1.0 - 0.85 * saturate(pesSinkF), tl = yy * sqrt(saturate(1.0 - sL * sL)), blL = length(pesBend);
+      if (blL < tl) {
+        float aL = 6.2832 * PESGh21(float2((float)pesCard * 0.0517 + pesExtOrg.x * 0.37, pesExtOrg.y * 0.61 + (float)pesRot * 0.29) + 0.71);
+        float2 dL = blL > 0.15 * tl ? pesBend / blL : normalize(lerp(float2(cos(aL), sin(aL)), pesBend / max(blL, 1e-5), saturate(blL / max(0.15 * tl, 1e-5))) + 1e-5);
+        float2 nbL = dL * tl; r6.xz += nbL - pesBend; pesBend = nbL;
+      }
+    }
     float bb = min(dot(pesBend, pesBend), yy * yy * 0.9375);
     r6.y = sqrt(max(yy * yy - bb, 0.0));
     pesYY = yy; pesBentY = r6.y;
