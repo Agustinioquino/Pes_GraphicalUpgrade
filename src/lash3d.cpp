@@ -14,6 +14,8 @@
 // Fila 562: x capas extra (0..3), y curva (1 = normal), z cuanto tapan en el atlas (0 = sin sombra), w on. Fila vacia = apagado.
 #include "core.h"
 
+namespace fx {
+
 static ID3D11Buffer* s_cb[2] = {};                 // capa base 0 (el dibujo del juego) / 1 (las capas extra)
 static ID3D11GeometryShader* s_atGS = nullptr;
 static ID3D11PixelShader* s_atPS = nullptr;
@@ -70,3 +72,5 @@ ID3D11PixelShader* Lash3DAtlasPS() { return s_atPS; }
 ID3D11SamplerState* Lash3DAtlasSampler() { return s_smp; }
 ID3D11Buffer* Lash3DCB(int i) { return s_cb[i & 1]; }
 void Lash3DAtlasNote(int heads) { if (s_atDraws.fetch_add(1) == 0) Log("pestanas 3D: primera sombra en el atlas (%d cabezas)", heads); }
+
+} // namespace fx
