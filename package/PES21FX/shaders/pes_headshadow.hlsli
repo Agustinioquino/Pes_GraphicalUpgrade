@@ -9,75 +9,179 @@
 #define PES_HEADSHADOW_HLSLI
 Texture2D<float> PESHeadShadow : register(t30);
 
-// (02/11) vis = visibilidad del atlas; inBox = 1 dentro de la caja de alguna cabeza (con el fundido del borde). Dentro de la caja la
-// sombra del mapa del estadio se REEMPLAZA por la del atlas (PESHeadShadowMix): el mapa tiene 2 cm por texel y con sombra_parche 0
-// gira con la camara, y en los primeros planos dejaba bloques oscuros corridos en el menton y el cuello (capturas de Agustin 02/11)
-float PESHeadShadowAt2(float3 Pv, float nDotL, SamplerState smp, out float inBox) {
+// (03/12 sg9jj5) SOMBRA POR PERSONAJE. Agustin: "mejorar las sombras de jugador sobre los kits y sobre el estadio", "sombras mas duras o
+// con mas penumbras dependiendo su distancia", "revisa las sombras ... cuando el jugador se encuentra en una zona donde hay sombra",
+// "metodos de renderizado de motor moderno como unreal". Con la DLL nueva (fila 560.w = 2) las cajas son del CUERPO ENTERO de los 4
+// jugadores mas cercanos (2.4 m, 2048 px, 1.17 mm por texel; frente 560.x m hacia el sol, fondo 560.y m hacia atras: llega al piso).
+// Tres clases de receptor:
+//   0 = piel y pelo: cerca de la CABEZA (filas 563..566, a menos de ~25 cm del centro de la cara) las reglas de la cara de siempre
+//       (penumbra ancha, deja pasar 25-45 % de luz, fuerza y309); en brazos, piernas y cuello bajo, sombra entera como la tela
+//       (Agustin: "el kit debe dar una sombra mas real sobre el cuerpo con respecto a el angulo de la luz o el sol")
+//   1 = tela y resto del personaje: sombra entera, penumbra fisica (2 mm en el contacto, + 1.2 cm por metro hasta el oclusor), sesgo de 2 cm
+//   2 = piso y todo lo demas: igual que 1, sin sesgo de tela
+// Arreglos de fondo (valen para las tres):
+//   - caja vacia (el jugador no entro en la cascada que la DLL repite): la caja no cuenta. Antes borraba la sombra del mapa
+//   - un personaje que no esta dibujado en el atlas (otra cascada) no pierde su sombra del mapa
+//   - la caja refina solo la sombra dinamica (PESCharShadowEarly, antes de nubes / techo / mascara): antes pisaba la sombra del
+//     techo y la de las nubes y el jugador parado en la sombra del estadio quedaba con la cabeza y el pecho al sol
+//   559 (ini): x on (fila vacia = on), y penumbra (1 = fisica), z tope de dibujos (DLL), w sombra fina en el piso
+static const float2 kPesHsPD[16] = { float2(-0.613, 0.617), float2(0.170, -0.040), float2(-0.299, 0.791), float2(0.645, 0.493),
+    float2(-0.651, 0.718), float2(0.421, 0.027), float2(-0.817, -0.271), float2(-0.705, -0.668), float2(0.977, -0.108),
+    float2(0.063, -0.966), float2(0.507, -0.856), float2(0.402, 0.744), float2(-0.329, -0.115), float2(-0.051, 0.358),
+    float2(0.743, -0.415), float2(-0.290, -0.640) };
+// dPx / dPy = derivadas de pantalla de Pv (plano del receptor; 0 = sin corregir). inBox = peso de la caja (1 adentro, con el fundido)
+// peso de las reglas de la cara para un punto de piel / pelo: 1 cerca de la cabeza de algun jugador con caja, 0 en el resto del cuerpo.
+// Con la DLL vieja (cajas de cabeza) siempre 1
+float PESCharFaceW(float3 Pv) {
+  if (IniParams.Load(int2(560, 0)).w < 1.5) return 1.0;
+  int n = (int)(IniParams.Load(int2(310, 0)).x + 0.5);
+  int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);
+  Pv *= float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0);
+  float w = 0.0, any = 0.0;
+  [unroll] for (int i = 0; i < 4; i++) {
+    float4 H = IniParams.Load(int2(563 + i, 0));
+    if (i < n && H.w > 0.5) { any = 1.0; w = max(w, 1.0 - smoothstep(0.21, 0.30, length(Pv - H.xyz))); }
+  }
+  return any > 0.5 ? w : 1.0;
+}
+float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, float faceW, float3 dPx, float3 dPy, out float inBox) {
   inBox = 0.0;
   float4 U = IniParams.Load(int2(309, 0));
   float4 I = IniParams.Load(int2(310, 0));
   int n = (int)(I.x + 0.5);
   if (U.x < 0.5 || n <= 0) return 1.0;
   float4 A = IniParams.Load(int2(316, 0));
-  int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);   // bit 0 z invertida, bits 1 / 2: signo de P0 / P5 de m_projection
-  Pv.x *= (hsFl & 2) ? -1.0 : 1.0; Pv.y *= (hsFl & 4) ? -1.0 : 1.0;
+  float4 G = IniParams.Load(int2(560, 0));
+  bool v2 = G.w > 1.5;                                            // DLL nueva: cajas de cuerpo entero
+  float4 V2 = IniParams.Load(int2(559, 0));
+  float penK = (all(V2 == 0.0) || V2.y <= 0.0) ? 1.0 : V2.y;
+  int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);         // bit 0 z invertida, bits 1 / 2: signo de P0 / P5 de m_projection
+  float3 sg = float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0);
+  Pv *= sg; dPx *= sg; dPy *= sg;
   float3 L = normalize(I.yzw), R = normalize(A.xyz); float hf = max(A.w, 0.1);
-  float3 Up = cross(L, R) * ((hsFl & 8) ? -1.0 : 1.0);   // (27/10 f) bit 8: la vista es un reflejo, el producto cruz sale al reves
-  // (02/11) penumbra en metros (antes 4x4 en grilla fija de ~1 texel = 1.8 mm: borde duro y escalonado en barba, mandibula y frente,
-  // capturas de Agustin): busqueda del oclusor + PCF de 16 muestras en disco de Poisson girado por pixel y por cuadro (el TAA las junta).
-  // Radio = z309 x (6 mm + 6 % de la distancia al oclusor), entre 4 mm y 3 cm: z309 = 1 -> ~1.2 cm con el menton a 10 cm del cuello.
+  float3 Up = cross(L, R) * ((hsFl & 8) ? -1.0 : 1.0);            // (27/10 f) bit 8: la vista es un reflejo, el producto cruz sale al reves
+  float front = v2 ? max(G.x, 0.1) : hf, back = v2 ? max(G.y, 0.1) : hf, range = front + back;
+  float slotPx = v2 ? max(G.z, 256.0) : 1024.0, atlasTx = 0.5 / slotPx;   // un texel del atlas en uv
+  float uvPerM = 0.25 / hf;                                        // la caja (2 hf metros) ocupa medio atlas
+  bool rev = (hsFl & 1) != 0;
+  // pendiente del receptor en la caja: metros de profundidad por metro en x / y (Isidoro 2006). Tela, piso y piel del cuerpo; en la
+  // cara no (faceW = 1: queda como siempre)
+  float2 gR = 0.0;
+  {
+    float3 a = float3(dot(dPx, R), dot(dPx, Up), dot(dPx, -L)), b = float3(dot(dPy, R), dot(dPy, Up), dot(dPy, -L));
+    float det = a.x * b.y - a.y * b.x;
+    if (abs(det) > 1e-12) gR = clamp(float2(a.z * b.y - b.z * a.y, b.z * a.x - a.z * b.x) / det, -4.0, 4.0);
+    if (kind == 0) gR *= 1.0 - faceW;
+  }
   float soft = max(U.z, 0.0);
-  float bias = max(U.w, 0.0) / 1024.0 * (0.5 + 1.5 * (1.0 - saturate(nDotL)));   // sesgo: mas en angulo rasante
-  float uvPerM = 0.25 / hf;                                                     // la caja (2 hf metros) ocupa medio atlas
+  float slope = 0.5 + 1.5 * (1.0 - saturate(nDotL));
+  // sesgo en METROS (antes en fracciones de una caja de 1.8 m: w309 x 1.76 mm). Tela: + 2 cm: la ropa que se ve esta simulada
+  // (cloth-mod) y la de la pasada de sombras no, pueden estar a mas de 1 cm una de otra y la camiseta se manchaba sola. La sombra
+  // del brazo sobre el torso o del menton sobre el pecho (a mas de 2 cm) no cambia
+  float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? 0.020 : 0.0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
   float2 cs = float2(cos(rot), sin(rot));
-  static const float2 kPD[16] = { float2(-0.613, 0.617), float2(0.170, -0.040), float2(-0.299, 0.791), float2(0.645, 0.493),
-    float2(-0.651, 0.718), float2(0.421, 0.027), float2(-0.817, -0.271), float2(-0.705, -0.668), float2(0.977, -0.108),
-    float2(0.063, -0.966), float2(0.507, -0.856), float2(0.402, 0.744), float2(-0.329, -0.115), float2(-0.051, 0.358),
-    float2(0.743, -0.415), float2(-0.290, -0.640) };
+  float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
   float vis = 1.0;
-  [unroll] for (int i = 0; i < 3; i++) {
-    if (i >= n) break;
-    float4 C = IniParams.Load(int2(317 + i, 0));
+  [unroll] for (int i = 0; i < 4; i++) {
+    if (i >= n || (!v2 && i >= 3)) break;
+    float4 C = IniParams.Load(int2(i < 3 ? 317 + i : 561, 0));
     float3 d = Pv - C.xyz;
-    float x = dot(d, R) / hf, y = dot(d, Up) / hf, z = dot(d, -L) / (2.0 * hf) + 0.5;
+    float x = dot(d, R) / hf, y = dot(d, Up) / hf, zM = dot(d, -L), z = (zM + front) / range;
     if (abs(x) > 1.0 || abs(y) > 1.0 || z < 0.0 || z > 1.0) continue;
-    float2 uv = float2((x * 0.5 + 0.5) * 0.5 + (i & 1) * 0.5, (0.5 - y * 0.5) * 0.5 + (i >> 1) * 0.5);
-    float2 lo = float2((i & 1) * 0.5, (i >> 1) * 0.5) + 1.0 / 2048.0, hi = lo + 0.5 - 2.0 / 2048.0;   // sin salir del cuadro de esta cabeza
-    bool rev = (hsFl & 1) != 0;
-    // 1) oclusor medio en un disco de 3 cm (el radio maximo del filtro)
-    float bSum = 0.0, bN = 0.0;
-    [unroll] for (int b = 0; b < 8; b++) {
-      float2 o = kPD[b * 2]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x);
-      float s = PESHeadShadow.SampleLevel(smp, clamp(uv + o * 0.03 * uvPerM, lo, hi), 0);
+    float2 q = float2(i & 1, i >> 1) * 0.5;
+    float2 uv = float2((x * 0.5 + 0.5) * 0.5, (0.5 - y * 0.5) * 0.5) + q;
+    float2 lo = q + atlasTx, hi = q + 0.5 - atlasTx;               // sin salir del cuadro de esta caja
+    // 0) la caja tiene algo dibujado? (9 muestras: el centro, 4 a 20 cm y 4 a 42 cm: de pie, agachado o tirado). Vacia = el jugador no entro en la cascada repetida
+    float sC = 1.0;
+    { float2 uc = q + 0.25;
+      [unroll] for (int c9 = 0; c9 < 9; c9++) {
+        float2 o9 = c9 == 0 ? float2(0, 0) : (c9 < 5 ? 0.14 * float2((c9 & 1) ? 1.0 : -1.0, (c9 & 2) ? 1.0 : -1.0) : 0.42 * float2(c9 == 5 ? 1.0 : (c9 == 6 ? -1.0 : 0.0), c9 == 7 ? 1.0 : (c9 == 8 ? -1.0 : 0.0)));
+        float s9 = PESHeadShadow.SampleLevel(smp, uc + o9 * uvPerM, 0); if (rev) s9 = 1.0 - s9; sC = min(sC, s9); } }
+    if (sC > 0.9999) continue;
+    // 1) oclusor medio y el mas cercano al sol en el disco de busqueda
+    float bSum = 0.0, bN = 0.0, sMin = 1.0;
+    [unroll] for (int b8 = 0; b8 < 8; b8++) {
+      float2 o = kPesHsPD[b8 * 2]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x) * searchM;
+      float s = PESHeadShadow.SampleLevel(smp, clamp(uv + float2(o.x, -o.y) * uvPerM, lo, hi), 0);
       if (rev) s = 1.0 - s;
-      if (s + bias < z) { bSum += s; bN += 1.0; }
+      float sM = s * range - front;                                // metros desde el centro de la caja, hacia atras
+      sMin = min(sMin, sM);
+      float zR = zM + clamp(dot(gR, o), -0.12, 0.12);
+      if (sM + biasM < zR) { bSum += sM; bN += 1.0; }
+    }
+    // un personaje que no esta en el atlas (ni el ni nada delante suyo): esta caja no sabe nada de el
+    if (kind != 2) {
+      float s0 = PESHeadShadow.SampleLevel(smp, clamp(uv, lo, hi), 0); if (rev) s0 = 1.0 - s0;
+      if (min(sMin, s0 * range - front) > zM + 0.25) continue;
     }
     float lit = 1.0;
     if (bN > 0.0) {
-      float dBlk = max(z - bSum / bN, 0.0) * 2.0 * hf;                         // metros entre la piel y lo que la tapa
-      float rM = clamp(soft * (0.006 + 0.06 * dBlk), 0.004, 0.03);
+      float dBlk = max(zM - bSum / bN, 0.0);                       // metros entre el receptor y lo que lo tapa
+      float rM, nearF = 0.0, farF = 0.0;
+      if (kind == 0) {
+        // (28/11 ru34vc r) rasgo pegado (nariz sobre el labio, ceja sobre el parpado): penumbra mas ancha y sin sombra plena
+        nearF = 1.0 - smoothstep(0.02, 0.06, dBlk);
+        rM = clamp(soft * (0.006 + 0.06 * dBlk), 0.004 + max(0.008 * nearF, 0.004 * (1.0 - smoothstep(0.06, 0.20, dBlk))), 0.03);
+        farF = 1.0 - smoothstep(0.06, 0.20, dBlk);
+        // piel del cuerpo (brazos, piernas): penumbra fisica como la tela, apenas mas blanda en el contacto (la luz se difunde en la piel)
+        rM = lerp(clamp(penK * (0.003 + 0.012 * dBlk), 0.003, searchM), rM, faceW);
+      } else {
+        // penumbra fisica del sol (0.53 grados = 0.9 cm por metro) con algo de bruma: dura en el contacto, abierta lejos
+        rM = clamp(penK * (0.0015 + 0.012 * dBlk), 0.002, searchM);
+      }
       lit = 0.0;
       [unroll] for (int k = 0; k < 16; k++) {
-        float2 o = kPD[k]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x);
-        float s = PESHeadShadow.SampleLevel(smp, clamp(uv + o * rM * uvPerM, lo, hi), 0);
+        float2 o = kPesHsPD[k]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x) * rM;
+        float s = PESHeadShadow.SampleLevel(smp, clamp(uv + float2(o.x, -o.y) * uvPerM, lo, hi), 0);
         if (rev) s = 1.0 - s;
-        lit += (s + bias > z) ? 1.0 : 0.0;
+        float zR = zM + clamp(dot(gR, o), -0.12, 0.12);
+        lit += (s * range - front + biasM > zR) ? 1.0 : 0.0;
       }
       lit /= 16.0;
+      // (29/11 ru34vc u) solo piel y pelo: la sombra de la propia cabeza deja pasar luz (se difunde bajo la piel, el pelo es ralo)
+      if (kind == 0) lit = lerp(lit, 1.0, faceW * max(0.45 * nearF, 0.25 * farF));
     }
-    // (02/11) fundido largo (60 % a 100 % del medio lado): entre el atlas y el mapa del estadio no queda corte en el cuello
-    float edge = 1.0 - saturate((max(abs(x), abs(y)) - 0.6) / 0.4);
+    // fundido del borde: cajas de cabeza 60-100 % del medio lado (como siempre); cajas de cuerpo 88-100 % y 30 cm antes del fondo
+    float m = max(abs(x), abs(y));
+    float edge = v2 ? (1.0 - saturate((m - 0.88) / 0.12)) * saturate((1.0 - z) * range / 0.3) : 1.0 - saturate((m - 0.6) / 0.4);
     vis = min(vis, lerp(1.0, lit, edge));
     inBox = max(inBox, edge);
   }
-  return lerp(1.0, vis, saturate(U.y));
+  return kind == 0 ? lerp(1.0, vis, lerp(1.0, saturate(U.y), faceW)) : vis;
 }
+// (02/11) vis = visibilidad del atlas; inBox = 1 dentro de la caja de alguna cabeza (con el fundido del borde)
+float PESHeadShadowAt2(float3 Pv, float nDotL, SamplerState smp, out float inBox) { return PESCharShadowCore(Pv, nDotL, smp, 0, PESCharFaceW(Pv), 0.0, 0.0, inBox); }
 float PESHeadShadowAt(float3 Pv, float nDotL, SamplerState smp) { float ib; return PESHeadShadowAt2(Pv, nDotL, smp, ib); }
-// sombra final del sol (rgb) a partir de la del mapa del estadio: fuera de la caja mapa x atlas, dentro solo el atlas
+// sombra final del sol (rgb) a partir de la del mapa del estadio: fuera de la caja mapa x atlas, dentro solo el atlas.
+// Queda para las pasadas sin filtro propio (1f62, 230d); las otras cinco usan PESCharShadowEarly
 float3 PESHeadShadowMix(float3 mapShadow, float3 Pv, float nDotL, SamplerState smp) {
   float ib; float v = PESHeadShadowAt2(Pv, nDotL, smp, ib);
-  float k = ib * saturate(IniParams.Load(int2(309, 0)).y);
+  // (03/12) "dentro de la caja manda el atlas" solo cerca de la cabeza; en el resto de la caja de cuerpo entero, mapa x atlas
+  float k = ib * saturate(IniParams.Load(int2(309, 0)).y) * PESCharFaceW(Pv);
   return lerp(mapShadow * v, v.xxx, k);
+}
+// (03/12) refina la sombra DINAMICA del juego (xMap = visibilidad del shadow map ya filtrada, antes del cuadrado del juego, de las
+// nubes, del techo y de la mascara). El juego eleva esa visibilidad al cuadrado: aca se devuelve la raiz de la visibilidad final
+// buscada. blkM = metros hasta el oclusor mas lejano que vio el filtro del mapa (-1 = no se sabe): si esta mas alla del frente de la
+// caja (otra cascada, algo fuera del atlas) manda el minimo de los dos. keepK = cuanto de la sombra de contacto se descarta despues
+// (piel y pelo, como hacia la mezcla vieja)
+float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, int kind, float blkM, float3 dPx, float3 dPy, out float keepK) {
+  keepK = 0.0;
+  float4 U = IniParams.Load(int2(309, 0));
+  if (U.x < 0.5 || IniParams.Load(int2(310, 0)).x < 0.5) return xMap;
+  float4 V2 = IniParams.Load(int2(559, 0)); bool v2e = all(V2 == 0.0);
+  float4 G = IniParams.Load(int2(560, 0));
+  bool fine = (v2e || V2.x > 0.5) && G.w > 1.5;                    // reglas de tela / piso: solo con las cajas de cuerpo entero
+  if (!fine) kind = 0;
+  else if (kind == 2 && !v2e && V2.w < 0.5) return xMap;           // w559 = 0: el piso se queda con la sombra del mapa
+  float fW = (kind == 0 && fine) ? PESCharFaceW(Pv) : 1.0;
+  float ib; float v = PESCharShadowCore(Pv, nDotL, smp, kind, fW, dPx, dPy, ib);
+  float m2 = xMap * xMap;
+  float front = G.w > 1.5 ? max(G.x, 0.1) : max(IniParams.Load(int2(316, 0)).w, 0.1);
+  float farK = blkM > 0.0 ? saturate((blkM - front) / 0.5) : 0.0;
+  float k = kind == 0 ? ib * lerp(1.0, saturate(U.y), fW) : ib;
+  keepK = kind == 0 ? fW * k : 0.0;
+  return sqrt(saturate(lerp(m2 * v, lerp(v, min(v, m2), farK), k)));
 }
 #endif

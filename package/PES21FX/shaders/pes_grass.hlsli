@@ -194,6 +194,63 @@ void PESGroundLook(inout float3 c, inout float spec, inout float rough, float2 g
   if (g.x > 0.001) { c = lerp(c, pow(max(c, 1e-4), 1.25) * 0.72, g.x); spec = lerp(spec, saturate(spec * 2.2 + 0.25), g.x); rough = lerp(rough, max(0.14, rough * 0.6), g.x); }
   if (g.y > 0.001) { c = PESDryTint(c, g.y * 0.4); spec = lerp(spec, spec * 0.7, g.y); }
 }
+// (28/11 yo8viw) AGUA EN LA CANCHA (Agustin 22:41: "agrega mas efectos"). Devuelve x = humedad extra del RIEGO (0..1), y = CHARCO (0..1)
+// para el punto xz (metros del mundo, centro de la cancha en 0).
+//  547 CHARCOS con lluvia: el agua se junta en los bajos (ruido suave de ~z547 m, mas en el medio y en las areas, donde la cancha se
+//      gasta). Solo con el suelo mojado (lluvia, PESGround().x): mas lluvia = mas charcos. x cantidad, y brillo del agua, z tamano m, w on.
+//  548 RIEGO antes del partido: arcos mojados de los aspersores (en grilla, ~22 m), oscuros y brillantes, que se secan con los minutos
+//      reales de partido (fila 10 x, la escribe la DLL). Solo sin lluvia. x cantidad, y minutos hasta secarse, w on.
+// Fila sin cargar (DLL anterior): todo 0 = apagado.
+float PESWn(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
+  return lerp(lerp(PESGh21(i), PESGh21(i + float2(1, 0)), f.x), lerp(PESGh21(i + float2(0, 1)), PESGh21(i + float2(1, 1)), f.x), f.y); }
+float2 PESWaterAt(float2 xz)
+{
+  float2 r = 0.0;
+  float wet = PESGround().x;
+  float4 C = IniParams.Load(int2(547, 0));
+  if (C.w > 0.5 && wet > 0.001 && C.x > 0.0) {
+    float sz = clamp(C.z > 0.0 ? C.z : 3.0, 0.5, 20.0);
+    float n = 0.65 * PESWn(xz / sz + 17.3) + 0.35 * PESWn(xz / (0.37 * sz) - 5.1);
+    float zone = saturate(1.0 - length(xz / float2(52.0, 34.0)));                       // el medio de la cancha mas gastado
+    float goal = saturate(1.0 - length(float2(abs(xz.x) - 46.0, xz.y) / float2(9.0, 12.0)));   // las areas
+    float th = 1.0 - 0.30 * saturate(wet * clamp(C.x, 0.0, 2.0)) * (0.55 + 0.45 * max(zone, goal));
+    r.y = smoothstep(th, th + 0.12, n) * saturate(wet * 1.5);   // (29/11) borde mas suave (antes 0.05: corte duro que "borraba" el pasto)
+  }
+  float4 R = IniParams.Load(int2(548, 0));
+  if (R.w > 0.5 && R.x > 0.0 && wet < 0.05) {
+    float mins = max(IniParams.Load(int2(10, 0)).x, 0.0);
+    float dryM = clamp(R.y > 0.0 ? R.y : 8.0, 0.5, 120.0);
+    float left = exp(-mins / dryM);
+    if (left > 0.01) {
+      const float sp = 22.0, rad = 13.0;
+      float2 c = (floor(xz / sp) + 0.5) * sp;
+      float m = 0.0;
+      [unroll] for (int j = 0; j < 4; j++) {                              // los 4 aspersores mas cercanos
+        float2 o = float2((j & 1) ? 0.5 : -0.5, (j & 2) ? 0.5 : -0.5) * sp;
+        float2 q = c + o - sign(o) * 0.0;
+        float2 dq = xz - (floor(q / sp) * sp + 0.5 * sp * 0.0 + q - floor(q / sp) * sp);
+        float d = length(xz - q);
+        float ang = atan2(xz.y - q.y, xz.x - q.x);
+        float reach = rad * (0.82 + 0.18 * PESWn(float2(ang * 2.0, q.x * 0.13 + q.y * 0.07)));   // borde irregular (viento al regar)
+        float ring = smoothstep(reach, reach - 2.5, d) * (0.55 + 0.45 * smoothstep(0.2 * reach, 0.75 * reach, d));   // mas agua lejos del pico
+        m = max(m, ring);
+      }
+      m *= 0.75 + 0.25 * PESWn(xz * 0.6);
+      r.x = saturate(m * clamp(R.x, 0.0, 2.0) * left);
+    }
+  }
+  return r;
+}
+// Aplica el agua (riego como suelo mojado, charco como espejo oscuro) al albedo / brillo / rugosidad de la base o de la hoja
+void PESWaterLook(inout float3 c, inout float spec, inout float rough, float2 w)
+{
+  if (w.x > 0.001) PESGroundLook(c, spec, rough, float2(w.x, 0.0));
+  if (w.y > 0.001) { float kb = clamp(IniParams.Load(int2(547, 0)).y, 0.0, 2.0);
+    // (29/11, Agustin: "el efecto de reflejo esta mal") el charco era un espejo (rugosidad 0.03): el motor solo tiene el cielo para reflejar
+    // (no hay reflejo en pantalla), asi que se veia una mancha celeste sin el estadio. Ahora es pasto empapado: mas oscuro, brillo mojado
+    // suave y ancho, sin espejo
+    c = lerp(c, c * 0.55, w.y); spec = lerp(spec, saturate(0.30 + 0.20 * kb), w.y); rough = lerp(rough, 0.22, w.y); }
+}
 // (13/11 tanda 2) x448 PISADAS VISIBLES DE LEJOS: el pasto pisado (crush = mapa pes_flat, 0..1) se ve desde la camara de juego: seco = hojas
 // acostadas que muestran el enves (mas claro y con mas brillo, mas en rasante), mojado = mas oscuro y mate. Mas fuerte de lejos (donde no hay
 // hojas 3D que lo muestren). col = albedo, spec = brillo (o2.y en los PS), pxm = px/m del punto, graz = 0 desde arriba .. 1 rasante,
