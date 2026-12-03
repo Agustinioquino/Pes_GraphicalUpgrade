@@ -376,8 +376,10 @@ float3 PESLeafTrans(float3 sunC, float3 alb, float k) {
   if (k <= 0.001 || lS <= 1e-6) return sunC;
   float3 a = alb / max(alb.g, 1e-4);
   a = clamp(a, float3(0.35, 1.0, 0.10), float3(0.95, 1.0, 0.60));
-  float3 t = lerp(float3(1.0, 1.0, 1.0), a, 0.5) * lerp(float3(1.0, 1.0, 1.0), sunC / lS, 0.25);
-  t *= lS / max(dot(t, LWt), 1e-6);
+  // (03/12, Agustin: "mejora la luz pasante, absorbida") ABSORCION DE LA HOJA (Beer-Lambert): la luz que cruza la hoja pasa dos veces por la
+  // clorofila (a * a: el rojo y el azul se van mucho mas que el verde) y PIERDE brillo (antes se le devolvia todo el brillo del sol: el
+  // verde quedaba por encima del sol y la contraluz salia lima clara). Ahora sale verde esmeralda, ~20 % mas oscura en el verde medio
+  float3 t = (a * a) * lerp(float3(1.0, 1.0, 1.0), sunC / lS, 0.25) * lS;
   return lerp(sunC, t, saturate(k));
 }
 // x512 el halo del sol: la hoja se enciende en un lobulo suave alrededor del sol (mas ancho con w512) en vez de una potencia fija del angulo

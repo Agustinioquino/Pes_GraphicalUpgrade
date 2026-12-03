@@ -96,7 +96,10 @@ float PESLineWearK(float2 wxz, float live) {
 float3 PESTrampleGrain(float3 g, float2 wxz, float live) {
   float k = clamp(IniParams.Load(int2(443, 0)).w, 0.0, 2.0);
   if (k < 0.001 || live < 1e-4 || !PESWearLiveOn(IniParams.Load(int2(115, 0)))) return g;
-  float t = saturate(k * smoothstep(0.03, 0.50, PESWearLiveCurve(live)));
+  // (03/12, Agustin: "el desgaste en vista gameplay real") el pasto pisado se acuesta desde las primeras pasadas: con la curva vieja hacian
+  // falta ~15 pasadas por el mismo lugar (live 0.12) y en la camara de juego no se veia nada hasta el final del partido. Ahora 50 % con ~4
+  // pasadas (live ~0.04) y entero con ~12. Es lo primero que se ve de lejos en una cancha real: las franjas se rompen donde se juega
+  float t = saturate(k * max(smoothstep(0.03, 0.50, PESWearLiveCurve(live)), smoothstep(0.008, 0.11, live)));
   if (t < 0.001) return g;
   float an = (PESGnoise(wxz * 2.2 + 4.1) * 0.65 + PESGnoise(wxz * 6.3 + 1.7) * 0.35) * 12.566;
   float L = length(g.xz) * (0.75 + 0.5 * PESGnoise(wxz * 3.7 + 9.3));
@@ -135,6 +138,9 @@ float2 PESWear(float2 pm, float2 wxz, float wear, float areas, float bald, float
       float n5 = PESGnoise(wxz * 9.0 + 1.9), n6 = PESGnoise(wxz * 37.0 + 5.3);
       float lvR = saturate(PESWearLiveCurve(live) * (0.60 + 0.50 * n4 + 0.40 * n5));
       col = saturate(col + smoothstep(0.25, 0.85, lvR) * 0.45 * wearK);
+      // (03/12) pisoteo temprano: el pasto pisado queda un poco mas palido y apagado (algo de paja) antes de secarse del todo;
+      // parejo por zona (sin el ruido de 10 cm, que de lejos se promedia), asi los carriles donde se juega se leen desde la camara de juego
+      col = saturate(col + 0.16 * smoothstep(0.008, 0.12, live) * (0.7 + 0.6 * n4));
       bare = max(bare, smoothstep(0.88 / wearK, 1.0, lvR) * smoothstep(0.35, 0.65, n6) * 0.7 * saturate(LW.z));
     } else {
     col = saturate(col + lv * 0.6 * wearK);   // (02/11 paso 6) 0.9 -> 0.6: con live ~0.1 ya habia 70 % de paja
