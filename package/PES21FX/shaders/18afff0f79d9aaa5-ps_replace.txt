@@ -569,7 +569,15 @@ void main(
   if (!pesFar && !(pesV3 && pesNat)) { float3 cg = o0.xyz; PESGrassColorGradeApply(pesCG, cg); o0.xyz = saturate(cg); }   // (25/10 b) color del pasto (112), igual que la base (natural: antes de los detalles, 12/11 20:50)
   if (pesV3 && !pesFar && pesPaintF > 0.001) {   // (27/10 h) hoja pintada: conserva el sombreado (raiz, claridad, sombra plana) pero no el seco, el amarillo,
     // el tinte ni el color del pasto (112: "Verde" la ponia lima). (27/10 j) despues del grade
-    o0.xyz = lerp(o0.xyz, saturate(PESNatShoulder(v1.zzz * r1.xyz * clar * pesNatG)), pesPaintF);
+    // (03/12, Agustin: "mejora el aspecto visual, y la oclusion" de las lineas) la cal es casi blanca: la luz que entra entre las hojas
+    // rebota en la pintura y la sombra entre hojas / raiz queda mucho mas clara que en el verde (rebote multiple de la oclusion, aproximacion
+    // de Jimenez 2016 con el albedo de la hoja). Antes la hoja pintada tomaba la misma oclusion que el verde y la linea se veia gris.
+    // La veta del atlas (clar) a la mitad: la pintura tapa el nervio
+    float pesOccP = saturate(dot(r1.xyz, 0.33333) / max(dot(v3.xyz, 0.33333), 0.05));
+    float3 pesAlbP = saturate(v3.xyz);
+    float3 pesMbP = max(pesOccP.xxx, (((2.0404 * pesAlbP - 0.3324) * pesOccP + (0.6417 - 4.7951 * pesAlbP)) * pesOccP + (2.7552 * pesAlbP + 0.6903)) * pesOccP);
+    float3 pesPc = v1.zzz * r1.xyz * min(pesMbP / max(pesOccP, 0.05), 1.8) * lerp(1.0, clar, 0.5) * pesNatG;
+    o0.xyz = lerp(o0.xyz, saturate(PESNatShoulder(pesPc)), pesPaintF);
   }
   if (v5.w > 0.5) o0.xyz = float3(1.0, 0.0, 1.0);   // PES21 depuracion: parcelas extendidas en magenta (z59)
   float pesGlossF = lerp(0.6, pesGloss, pesCf);   // (26/10 f) lejos el brillo medio

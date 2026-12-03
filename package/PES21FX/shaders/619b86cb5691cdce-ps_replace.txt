@@ -1970,7 +1970,10 @@ void main(
       g7.r = min(g7.r, g7.g * 0.82);
       g7.b = min(g7.b, g7.g * 0.45);
       g7 *= l7 / max(dot(g7, float3(0.2126, 0.7152, 0.0722)), 1e-6);
-      r7.xyz = lerp(r7.xyz, g7, 0.7 * pesDownK);
+      // (03/12, lineas de cal "visibles desde cualquier angulo") la cal es blanca, sin color: no pasarla a verde. Con z512 0.6 la camara alta
+      // (mirando para abajo) llevaba la linea hasta 42 % hacia (0.82, 1, 0.45) y se veia verde amarillenta. Solo el albedo con color (pasto, paja)
+      float cr7 = (max(r7.x, max(r7.y, r7.z)) - min(r7.x, min(r7.y, r7.z))) / max(max(r7.x, max(r7.y, r7.z)), 1e-4);
+      r7.xyz = lerp(r7.xyz, g7, 0.7 * pesDownK * smoothstep(0.12, 0.30, cr7));
     }
   }
   // === PES21 oclusion ambiental mejorada (17/10) ===
