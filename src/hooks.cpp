@@ -2389,6 +2389,7 @@ static bool SerieStep(ID3D11Texture2D* frame) {   // true = la serie esta en cur
 void AutoCapturePresent(ID3D11Texture2D* frame) {
     static double last = 0; static int count = 0; static bool dirOk = false;
     if (!g_cfg.autoCap || !frame || !g_dev.imm) return;
+    if (PruebaRunning() && !s_sr.on && !s_ab.on) return;   // (03/12 sg9jj5) durante la prueba completa / por tema no hay fotos automaticas ni series: cambian valores en medio de una medicion
     if (SerieStep(frame)) return;
     if (s_ab.on) {   // (20/10) A -> B (grupo apagado 3 cuadros) -> A2 (prendido de nuevo 3 cuadros): si A y A2 difieren, la camara se movio
         if (++s_ab.frames >= 3) {

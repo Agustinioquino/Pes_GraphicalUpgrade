@@ -689,7 +689,7 @@ unsigned CharTableGen();                          // sube cada vez que cambia la
 bool CamCutPeek(int seen);                        // hay un corte nuevo para este consumidor (sin consumirlo)
 void ZeroBuffer(ID3D11DeviceContext* c, ID3D11Buffer* b);   // pone en cero un buffer DEFAULT (cbuffer "anterior" -> sin historia)
 extern std::atomic<int> g_cutUse[3];              // cortes usados: 0 SSGI, 1 GTAO, 2 medidor (exposicion)
-bool AsyncShot(ID3D11Texture2D* frame, const std::wstring& path); void AsyncShotPresent();   // (20/10) capturas JPEG sin frenar el juego (asyncshot.cpp)   // (20/10) volcado de las secciones del exe desempaquetado en memoria (exedump.cpp)
+bool AsyncShot(ID3D11Texture2D* frame, const std::wstring& path); void AsyncShotPresent(); void AsyncShotQuality(float q);   // (20/10) capturas JPEG sin frenar el juego (asyncshot.cpp)   // (20/10) volcado de las secciones del exe desempaquetado en memoria (exedump.cpp)
 // (20/10) medidor de luz y luz ambiente calibrada (lightmeter.cpp): 125 = salida (x ganancia ambiente), 126 = controles
 extern std::atomic<bool> g_meterHook;
 ID3D11ShaderResourceView* GTAOBeforeComposition(ID3D11DeviceContext* c, int frame); ID3D11ShaderResourceView* GTAONeutralSRV(); void GTAOReloadShaders(); extern std::atomic<int> g_gtaoDraws; ID3D11ShaderResourceView* SkyVisSRV(int frame); ID3D11ShaderResourceView* SkyEnvSRV(); extern std::atomic<int> g_skyVisDraws;   // (20/10) GTAO (gtao.cpp) -> t27
@@ -787,7 +787,7 @@ float MenuTestProgress(); const std::wstring& MenuTestDir();
 // (30/11 sg9jj5) PRUEBA COMPLETA (pruebacompleta.cpp): un boton recorre camaras (juego, cara, cuerpo frente / costado / espalda, lejos, pelota, pasto),
 // categorias del menu apagadas / solas, vistas de depuracion y opciones del cuerpo; fotos en diagnostico\completa_<fecha>\capturas, datos en datos_para_claude
 extern std::atomic<uint64_t> g_shaderOff, g_shaderHi; ID3D11PixelShader* PruebaHighlightPS();   // (30/11) prueba completa: apagar un shader del mod / pintarlo de blanco
-bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
+bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all, int tema = -1); int PruebaTemaCount(); const char* PruebaTemaName(int i); int PruebaTemaCards(int i); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
 const std::string& PruebaStatus(); float PruebaProgress(); int PruebaCamCount(); const char* PruebaCamName(int i); void PruebaCamGo(int i);
 void PruebaFotoNow(); void PruebaFotoPresent(ID3D11Texture2D* frame); const std::string& PruebaFotoMsg();
 std::vector<std::string> PruebaCats(); void PruebaIsolate(const std::string& cat, int mode); int PruebaIsolateMode(); const std::string& PruebaIsolateName();
