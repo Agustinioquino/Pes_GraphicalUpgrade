@@ -88,7 +88,8 @@ Texture2D<float4> pesSkinB     : register(t24);   //           translucidez, rub
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_skintone.hlsli"
-#include "pes_pores.hlsli"   // (27/10 c) poros triplanares sobre la posicion de reposo
+#include "pes_pores.hlsli"
+#include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)   // (27/10 c) poros triplanares sobre la posicion de reposo
 #include "pes_variants.hlsli"   // (26/10) variantes robusto / atletico (valor del jugador)
 #include "pes_nailfix.hlsli"   // (26/10, v12.6) unas de los jugadores con textura de brazo propia (x304)
 #include "pes_limb_relief.hlsli"   // (08/11) relieve 3D de manos y piernas
@@ -126,13 +127,14 @@ void main(
   // ---- PES21 piel del cuerpo v2 (16/10): brazos, piernas y cuello reciben las mismas mejoras que la cara ----
   // w = mejoras de piel (Ctrl+Alt+F7), w43 = on/off solo cuerpo [Alt+Shift+B]; x32/y32 nitidez, x35 cavidades, z = especular
   float4 P0b = IniParams.Load(int2(0,0));
+  bool pesV5b = PesSkinV5(); if (pesV5b) P0b.w = 0.0;   // (03/12 08uxdh) piel v5: material de Konami sin retoques, la piel la pone la luz (marca abajo)
   float4 P32b = IniParams.Load(int2(32,0));
   float4 P35b = IniParams.Load(int2(35,0));
   float4 P43b = IniParams.Load(int2(43,0));
   bool bodyOn = (P0b.w > 0.5) && (P43b.w > 0.5);
   bool sk2 = (P0b.w > 0.5) && PesSk2On();   // (12/11) piel v2
   // (13/11) SUDOR 2: sudor, calor y lluvia de ESTE jugador (tabla de la DLL, pes_sweat2.hlsli)
-  bool sw2 = (P0b.w > 0.5) && PesSwOn();
+  bool sw2 = (P0b.w > 0.5 || pesV5b) && PesSwOn();
   float4 sw2P = float4(0, 0, 0, 0);
   if (sw2) sw2P = PesSwPlayer(v0, v3.xyz);
   float sw2Fp = max(length(ddx(v2.xy)), length(ddy(v2.xy)));
@@ -795,7 +797,7 @@ void main(
   // quedan mojados: menos rugosidad y mas brillo, como la pelicula de sudor de la cara
   { float rv = IniParams.Load(int2(114,0)).x;
     float rK = (!sw2 && rv > 0.5 && rv < 1.5 && (bodyOn || headPiece)) ? saturate(IniParams.Load(int2(12,0)).z) * 0.85 : 0.0;
-    if (sw2 && (bodyOn || headPiece)) {   // (13/11) SUDOR 2 en brazos, piernas y cuello: suda mas tarde que la frente; la lluvia moja parejo
+    if (sw2 && (bodyOn || headPiece || pesV5b)) {   // (13/11) SUDOR 2 en brazos, piernas y cuello: suda mas tarde que la frente; la lluvia moja parejo
       rK = PesSwSkin(sw2P, v2.xy, 0.45, sw2Up, sw2Fp, 1.0, 0.0, false).film * (1.0 - hpK);
       float swDbg = IniParams.Load(int2(459, 0)).z;
       if (swDbg > 0.5) o0.xyz = lerp(o0.xyz, float3(sw2P.y, 0.5 * sw2P.w, sw2P.x), 0.85);
@@ -813,7 +815,7 @@ void main(
   r0.y = r0.y * r0.x + 0.271276593;
   r0.y = r0.y * r0.x + 0.271276593;
   o2.x = r0.y * r0.x + 0.150000006;
-  o2.z = (bodyOn || headPiece) ? 0.98039 : 1;   // marca de piel: los shaders de luz le aplican SSS, transmision y brillo de piel
+  o2.z = (bodyOn || headPiece || (pesV5b && P43b.w > 0.5)) ? 0.98039 : 1;   // marca de piel: los shaders de luz le aplican SSS, transmision y brillo de piel
   o2.w = g_psMaterial.m_materials[0].x;
   r0.xyzw = v7.xyzw / w2.xxyy;   // arreglo del decompilador
   r0.xyzw = r0.xyzw * float4(0.5,0.5,0.5,0.5) + float4(0.5,0.5,0.5,0.5);

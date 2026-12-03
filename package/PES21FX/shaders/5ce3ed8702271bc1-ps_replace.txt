@@ -144,6 +144,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_skin2.hlsli"     // (12/11) PIEL v2 (w124): color, sangre, cavidades, rugosidad y brillo rehechos
 #define PES_SW_HAS_SCENE
 #include "pes_vello_cerca.hlsli"   // (03/12 t9v02e) vello de cerca: pelos finos en la ceja / barba pintadas (fila 611)
+#include "pes_skin5.hlsli"     // (03/12 08uxdh) piel v5 (fila 616): material de Konami sin retoques + la luz de piel
 #include "pes_sweat2.hlsli"    // (13/11) SUDOR 2 (x457): sudor por jugador + lluvia aparte; reemplaza al del juego
 #ifdef PES_HL_ACC
 RWByteAddressBuffer gHlAcc : register(u7);   // (24/10 e) medicion del color de la cara (ring.cpp / skintone.cpp; u5 / u6 son las semillas de las cejas)
@@ -257,9 +258,13 @@ void main(
   float faceCap = P32.z;
   float tmin = IniParams.Load(int2(10,0)).x;   // minutos reales de partido (los calcula d3dx.ini)
   float sweatProg = saturate((tmin - P9.x) / max(P9.y - P9.x, 0.1));
-  bool  enhance      = P0.w > 0.5;
+  // (03/12 08uxdh) piel v5: con la v5 el material queda el de Konami (textura, normal, rugosidad, brillo y translucidez sin retocar) pero la cara
+  // SIGUE marcada como piel (o2.z): el SSS, la contraluz y el brillo de piel los pone la luz. Antes apagar "Mejoras de piel" se
+  // llevaba tambien la marca y con ella toda la luz de piel. El sudor 2 sigue (tiene su tarjeta)
+  bool  pesV5        = PesSkinV5();
+  bool  enhance      = P0.w > 0.5 && !pesV5;
   // (13/11) SUDOR 2: sudor, calor y lluvia de ESTE jugador (tabla de la DLL). El rubor (x12) sigue al calor del jugador, no al reloj
-  bool  sw2 = enhance && PesSwOn();
+  bool  sw2 = (enhance || pesV5) && PesSwOn();
   float4 sw2P = float4(0, 0, 0, 0);
   if (sw2) { sw2P = PesSwPlayer(v0, v3.xyz); sweatProg = saturate(sw2P.y * 1.2 - 0.14); }
   bool  sk2          = enhance && PesSk2On();   // (12/11) piel v2 (pes_skin2.hlsli); 0 = la de antes
@@ -1203,7 +1208,7 @@ void main(
   o0.w = 1;
   if (pesMicroDbg.x >= 0) o0.xyz = pesMicroDbg;
   o2.y = r0.z;
-  o2.z = enhance ? 0.98039 : 1;   // marca de piel para los shaders de luz (250/255)
+  o2.z = (enhance || pesV5) ? 0.98039 : 1;   // marca de piel para los shaders de luz (250/255)
   o2.w = g_psMaterial.m_materials[0].x;
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);

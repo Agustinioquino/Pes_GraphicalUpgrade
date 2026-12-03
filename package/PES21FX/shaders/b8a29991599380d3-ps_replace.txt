@@ -705,7 +705,8 @@ void main(
       float mppS = max(zS0 * abs(g_psScene.m_projectionParam.x) * 2.0 / max(g_psScene.m_viewportSize.x, 1.0), 1e-6);
       float rPx = 0.006 * max(IniParams.Load(int2(95,0)).x, 0.3) / mppS;   // radio de la SSSS en pixeles (6 mm x ancho)
       pesSsssK = saturate((rPx - 1.0) / 5.0) * ((pesUni || IniParams.Load(int2(146,0)).x > 0.5) ? 1.0 : 0.0);
-      w *= 1.0 - 0.85 * pesSsssK;   // (27/10 f) antes 0.85: el terminador quedaba duro con la SSSS
+      if (PesSkinV5()) pesSsssK = PesV5NearK(mppS);   // (03/12 08uxdh) piel v5: la misma medida que la pasada de Burley (antes a media distancia se sumaban las dos)
+      w *= 1.0 - (PesSkinV5() ? 1.0 : 0.85) * pesSsssK;   // (27/10 f) antes 0.85: el terminador quedaba duro con la SSSS
     }
     if (!sssOn) w = 0.03;                 // 18/10: ancho del borde acotado (antes envolvia la cara y corria la luz)
     float3 d = saturate(PESSoftTerm(rawNdotL, w));
@@ -719,6 +720,7 @@ void main(
   r2.y = max(0.0199999996, r2.y);
   r2.y = r2.y * r2.y;
   if (P64.x > 0.5 && P64.y > 0.0) { float eS; r2.y = PESSunWidenAlpha(r2.y, P64.y, eS); pesSunE = eS; }   // PES21: el sol no es un punto
+  float pesAlphaV5 = r2.y;   // (03/12 08uxdh) piel v5: alfa del brillo del juego (doble lobulo)
   r4.x = 0.5 * r2.y;
   r4.y = r2.y * r2.y;
   r1.z = r1.z * r1.z;
@@ -855,7 +857,7 @@ void main(
     // 18/10 v2: rojo solo en la PENUMBRA (borde de la sombra), la sombra plena queda neutra.
     // Antes pow(sh,0.55) en el rojo dejaba toda la sombra de la cara naranja.
     float pen = sh * (1.0 - sh) * 4.0;   // 1 en el medio del borde, 0 en luz plena y en sombra plena
-    float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - 0.5 * pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));   // (02/12 g, Agustin: "el sss no se ve muy pegado a la luz"; fotos 180041-180121: sombra gris sobre la piel, sin borde rojizo) de cerca la SSSS real solo difunde ~2 mm: el rojo del borde de la sombra del sol ya no se apaga entero con ella, queda la mitad (z76 lo regula)
+    float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - (PesSkinV5() ? 1.0 : 0.5) * pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));   // (02/12 g, Agustin: "el sss no se ve muy pegado a la luz"; fotos 180041-180121: sombra gris sobre la piel, sin borde rojizo) de cerca la SSSS real solo difunde ~2 mm: el rojo del borde de la sombra del sol ya no se apaga entero con ella, queda la mitad (z76 lo regula)
     shadowRGB = lerp(sh.xxx, shC, saturate(saturate(trans * 2.0) * sssBleed));
   }
   o0.xyz = r3.xyz * shadowRGB;
@@ -1129,7 +1131,7 @@ void main(
         float3 sunN = PESSunColor(); float sl = max(dot(sunN, float3(0.3, 0.59, 0.11)), 1e-4); sunN /= sl;
         float lumS = dot(r1.xyz, float3(0.3, 0.59, 0.11));
         r1.xyz = lerp(r1.xyz, lumS * sunN, saturate(Q103.x));
-        r1.xyz *= lerp(1.0, lerp(0.55, 1.7, rim), saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
+        r1.xyz *= lerp(1.0, lerp(0.55, 1.7, rim), PesSkinV5() ? 0.0 : saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
       } }
     // lobulo fino (pelicula de grasa/sudor): GGX, rugosidad del pixel por zona (w5, 0 = 0.18 fija)
     float w5k = IniParams.Load(int2(5,0)).w; float rS = PESSkinSharpRough(g_SpecularTexture.Sample(g_samplerPoint_Wrap_s, uvG).x, w5k); float a2 = rS * rS; float eF = 1.0;
@@ -1140,6 +1142,10 @@ void main(
     float D2 = a4 / (3.14159 * dd * dd);
     float F2 = 0.028 + 0.972 * pow(1 - saturate(dot(V2, H2)), 5);
     float sharp = D2 * F2 * nl2 * PESSkinVis(nl2, saturate(dot(n2, V2)), a4) * P5.y * eF;
+    if (PesSkinV5()) {   // (03/12 08uxdh) piel v5: doble lobulo (UE5 / MetaHuman) en vez del lobulo fino sumado encima: misma energia, centro fino y cola ancha
+      sharp = 0.0;
+      r1.xyz *= PesV5DualRatio(saturate(dot(n2, H2)), nl2, saturate(dot(n2, V2)), pesAlphaV5);
+    }
     r1.xyz += sharp * PESSunColor() * g_psScene.m_exposure.zzz * shadowScalar * PESSkinSharpOcc(specInt, w5k);
   }
   // diagnostico w12 = 3 sobre piel: magenta = es piel pero no se midio el grosor (sin cascada / transmision apagada);
