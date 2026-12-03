@@ -153,6 +153,11 @@ def unir(cuerpo, arm, forma, salida, tono, fundido_cm=3.0, franja_cm=4.5, log=pr
     malla = e.cnt(3); reg = bytearray(A.b0[3][0:0x30]); struct.pack_into("<HHHH", reg, 4, inst, grupo, fmt, na); struct.pack_into("<IIQ", reg, 0x10, prim_ind, fcA, e.cnt(17))
     e.b0[3] += reg; e.b0[17] += struct.pack("<II", 0, fcA)
     g = list(struct.unpack_from("<IHHHH", e.b0[2], 0)); assert g[2] == malla and g[3] == 0; g[2] += 1; struct.pack_into("<IHHHH", e.b0[2], 0, *g)
+    # la caja del grupo (la usa el motor para decidir si dibuja) tiene que abarcar tambien los brazos
+    _, _, _, _, cajaA = struct.unpack_from("<IHHHH", A.b0[2], 0); c1 = np.frombuffer(bytes(e.b0[13][0x20 * g[4]: 0x20 * (g[4] + 1)]), np.float32).reshape(2, 4); c2 = np.frombuffer(bytes(A.b0[13][0x20 * cajaA: 0x20 * (cajaA + 1)]), np.float32).reshape(2, 4)
+    assert (c1[0, :3] >= c1[1, :3]).all() and (c2[0, :3] >= c2[1, :3]).all(), "caja: se esperaba maximo y despues minimo"
+    c = np.stack([np.maximum(c1[0], c2[0]), np.minimum(c1[1], c2[1])]).astype(np.float32); c[:, 3] = c1[:, 3]; e.b0[13][0x20 * g[4]: 0x20 * (g[4] + 1)] = c.tobytes()
+    log("caja del grupo: x %.3f..%.3f, y %.3f..%.3f, z %.3f..%.3f" % (c[1, 0], c[0, 0], c[1, 1], c[0, 1], c[1, 2], c[0, 2]))
     e.save(salida)
     # ---------------- comprobacion: releer con el lector de siempre
     f2 = Fmdl(salida); M2 = meshes(f2); assert len(M2) == 5
