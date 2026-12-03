@@ -143,6 +143,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_wrdepth.hlsli"   // (09/11 g) arrugas por gesto con profundidad (t45 / t46, x15 = 2) y edad del jugador
 #include "pes_skin2.hlsli"     // (12/11) PIEL v2 (w124): color, sangre, cavidades, rugosidad y brillo rehechos
 #define PES_SW_HAS_SCENE
+#include "pes_vello_cerca.hlsli"   // (03/12 t9v02e) vello de cerca: pelos finos en la ceja / barba pintadas (fila 611)
 #include "pes_sweat2.hlsli"    // (13/11) SUDOR 2 (x457): sudor por jugador + lluvia aparte; reemplaza al del juego
 #ifdef PES_HL_ACC
 RWByteAddressBuffer gHlAcc : register(u7);   // (24/10 e) medicion del color de la cara (ring.cpp / skintone.cpp; u5 / u6 son las semillas de las cejas)
@@ -670,6 +671,9 @@ void main(
   float rainK = (enhance && !sw2 && pesRainV > 0.5 && pesRainV < 1.5) ? saturate(P12.z) : 0.0;   // (13/11) con el sudor 2 la lluvia va aparte (pes_sweat2)
   filmWet = max(filmWet, rainK * 0.85);
   sweatProgZ = max(sweatProgZ, rainK * 0.6);
+  // (03/12 t9v02e) de cerca la cuadricula fija del relieve de pelitos (celdas de 1500 x 520 por uv) se veia como bloques: se apaga
+  // a medida que entra el vello de cerca (pes_vello_cerca.hlsli), que dibuja pelos con direccion
+  float vcJit = 1.0 - saturate((PesVcMag(g_tex_diffuse, g_samplerAnisotropic_Clamp_s, uvD) - 1.2) / 1.8) * PesVcParams().x;
   if (enhance && P9.z > 0) {
     // vello facial pintado (barba, cejas, bigote): mascara por color oscuro y poco saturado
     float3 albE = g_tex_diffuse.Sample(g_samplerAnisotropic_Clamp_s, uvD).xyz;
@@ -685,7 +689,7 @@ void main(
       // relieve de pelitos: ruido fino y alargado -> textura de barba/cejas en vez de pintura plana
       float2 hc = floor(v2.xy * float2(1500.0, 520.0));
       float2 jit = float2(h21(hc), h21(hc + 7.3)) - 0.5;
-      r1.xy += jit * 0.55 * fhMask;
+      r1.xy += jit * 0.55 * fhMask * vcJit;
       r1.xyz = normalize(r1.xyz);
     }
   }
@@ -804,6 +808,9 @@ void main(
           } }
       }
     } }
+  // (03/12 t9v02e, Agustin: cejas y barba en manchas de bloques de cerca) vello de cerca: sobre la ceja / barba PINTADAS, pelos finos
+  // con la direccion del trazo que promedian el color pintado (de lejos igual); fila 611. Fuera de ramas: usa derivadas
+  { float vcW; float3 vcA = PesVcFace(g_tex_diffuse, g_samplerAnisotropic_Clamp_s, uvD, r2.xyz, enhance ? fhMask : 0.0, vcW); r2.xyz = vcA; }
   // (27/10) marcas de la piel (y124): lunares, pecas, manchas y venitas que ya estan pintadas en la textura de la cara se
   // pierden (la textura es chica y se ve lavada). Se realza el detalle fino del albedo: la luminancia de este punto contra el
   // promedio de su zona (2.5 niveles de mip mas arriba), solo en la piel (no en barba ni pelo pintados) y solo de cerca.
