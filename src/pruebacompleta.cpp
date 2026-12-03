@@ -79,30 +79,49 @@ static void HomeFwd(float f[3]) { f[0] = sinf(s_sub.hyaw) * cosf(s_sub.hpitch); 
 static void Flat(const float* v, float o[3]) { o[0] = v[0]; o[1] = 0; o[2] = v[2]; float l = Len3(o); if (l < 1e-4f) { o[0] = 0; o[2] = 1; l = 1; } o[0] /= l; o[2] /= l; }
 static float FovNow() { float f = FreeCamFovNow(); if (f > 3.2f && f < 180.0f) f *= 0.0174533f;   // la camara del partido lo da en grados
     return (f > 0.005f && f < 3.0f) ? f : 0.6f; }
-static float DistFor(float halfH) { return std::clamp(halfH / tanf(0.5f * FovNow()), 1.2f, 120.0f); }   // (30/11) minimo 1.2 m: el plano cercano del juego esta a ~0.9 m
+// (03/12, prueba de Agustin en la repeticion: "la camara que apunta al pasto es pobre, y transpasa el piso ademas, la camara de la red, y todas")
+// la repeticion tenia un teleobjetivo (campo de vision 0.033 rad, plano cercano a 3.6 m) y las camaras lo heredaban: la cara a 14 m, el cuerpo
+// a 69 m (con la banca y el alambrado en el medio), la red a 5.5 m mostrando 18 cm de malla, el pasto cortado por el plano cercano. Ahora todas
+// las camaras de la prueba (menos "juego") usan un LENTE PROPIO: campo de vision 0.6 rad (34 grados, como una toma cercana de TV) y plano
+// cercano 0.1 m (freecam.cpp FreeCamTestLens); "juego" vuelve al lente del juego
+static const float kTestFov = 0.60f, kTestNear = 0.10f;
+static float DistFor(float halfH) { return std::clamp(halfH / tanf(0.5f * kTestFov), 0.25f, 120.0f); }
+static float s_camSet[5] = {};   // (03/12) la ultima pose pedida (posicion, giro, altura) para el progreso
+static void SetPoseLog(const float* pos, float yaw, float pitch) { memcpy(s_camSet, pos, 12); s_camSet[3] = yaw; s_camSet[4] = pitch; FreeCamSetPose(pos, yaw, pitch); }
 static void LookAt(const float* pos, const float* tgt) {
     float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; float l = Len3(d); if (l < 1e-4f) { d[2] = 1; l = 1; }
-    FreeCamSetPose(pos, atan2f(d[0], d[2]), asinf(std::clamp(d[1] / l, -1.0f, 1.0f)));
+    SetPoseLog(pos, atan2f(d[0], d[2]), asinf(std::clamp(d[1] / l, -1.0f, 1.0f)));
 }
 // (30/11 07:59, Agustin: "asegurate que las camaras se coloquen correctamente y que no atraviesen el pasto; mas de una vista para cada parte")
 // s_alt: vista alternativa (0 = la de siempre, 1 = girada 40 grados a un lado, 2 = al otro) alrededor de lo que se mira; la camara nunca baja de
 // 0.35 m (con el plano cercano del juego a ~0.9 m, mas abajo el piso cercano se corta y se ve por debajo del pasto).
 static int s_alt = 0;
-static void Place(float* p, const float* t) {
+// (03/12) la camara queda dentro del estadio: si cae afuera de la cancha y su franja (largo 56 m, ancho 38 m: la banca esta a ~49 m y el
+// alambrado / los carteles antes), se pone del otro lado de lo que mira, a la misma distancia; nunca por debajo de minY
+static void Place(float* p, const float* t, float minY = 0.25f) {
     if (s_alt) { const float a = (s_alt == 1 ? 40.0f : -40.0f) * 0.0174533f, c = cosf(a), sn = sinf(a);
         const float dx = p[0] - t[0], dz = p[2] - t[2]; p[0] = t[0] + dx * c - dz * sn; p[2] = t[2] + dx * sn + dz * c; }
-    if (p[1] < 0.35f) p[1] = 0.35f;
+    if ((fabsf(p[0]) > 56.0f || fabsf(p[2]) > 38.0f) && fabsf(t[0]) < 56.0f && fabsf(t[2]) < 38.0f) {
+        const float m[3] = { 2.0f * t[0] - p[0], p[1], 2.0f * t[2] - p[2] };
+        if (fabsf(m[0]) <= 56.0f && fabsf(m[2]) <= 38.0f) memcpy(p, m, 12);
+    }
+    if (p[1] < minY) p[1] = minY;
     LookAt(p, t);
 }
-// actualiza la cara (mismo jugador: lock) y la pelota; con la camara libre en la pose del juego
+// actualiza la pelota y la cara (mismo jugador: lock). (03/12, Agustin: "no en jugadores reales del partido si no la banca") la cara es SOLO
+// la de un jugador o arquero dentro de la cancha (exprbones.cpp ExprFacePlayer), el mas cerca de la pelota (o del punto que mira la camara
+// del juego); un suplente de la banca, el publico o el arbitro nunca. Se llama antes de cada camara: si la repeticion avanzo (grabaciones)
+// la camara sigue al mismo jugador; si no hay dato nuevo queda el ultimo
 static void SubjectRefresh() {
-    float pos[3], yaw = 0, pitch = 0; FreeCamGetPose(pos, &yaw, &pitch);
-    float fwd[3] = { sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch) };
-    float c[3], fw[3], up[3]; double age = 0;
-    // (30/11) con el reloj en pausa el juego puede dejar de evaluar los esqueletos: sirve el ultimo dato (hasta 60 s)
-    // (30/11 17:0x, Agustin: "enfoca un jugador real que este en el partido") la cara de la prueba es la de un jugador DENTRO de la cancha, no un suplente de la banca
-    if (ExprFaceFrameAge(pos, fwd, &s_sub.lock, c, fw, up, &age, 60.0, true) && FinitePt(c) && Len3(fw) > 0.5f) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; }
-    float b[3]; if (PitchBallPos(b) && FinitePt(b)) { memcpy(s_sub.b, b, 12); s_sub.ball = true; }
+    float b[3]; if (PitchBallPos(b) && FinitePt(b) && fabsf(b[0]) < 60.0f && fabsf(b[2]) < 45.0f && b[1] > -0.5f && b[1] < 30.0f) { memcpy(s_sub.b, b, 12); s_sub.ball = true; }
+    float ref[3] = { 0, 0, 0 };
+    if (s_sub.ball) memcpy(ref, s_sub.b, 12);
+    else if (s_sub.home) {   // sin pelota: el punto del piso que mira la camara del juego
+        float hf[3]; HomeFwd(hf); float d = 15.0f; if (hf[1] < -0.03f && s_sub.hp[1] > 0.1f) d = std::clamp(s_sub.hp[1] / -hf[1], 2.0f, 60.0f);
+        for (int k = 0; k < 3; k++) ref[k] = s_sub.hp[k] + hf[k] * d;
+    }
+    float c[3], fw[3], up[3];
+    if (ExprFacePlayer(ref, &s_sub.lock, c, fw, up, 60.0) && FinitePt(c) && Len3(fw) > 0.5f) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; }
 }
 // pone la camara i; false si no hay con que (sin cara a la vista, sin pelota). why = motivo
 static bool CamApply(int i, const char** why) {
@@ -118,8 +137,9 @@ static bool CamApply(int i, const char** why) {
         float d = 15.0f; if (hf[1] < -0.03f && s_sub.hp[1] > 0.1f) d = std::clamp(s_sub.hp[1] / -hf[1], 2.0f, 60.0f);
         g[0] = s_sub.hp[0] + hf[0] * d; g[1] = 0.0f; g[2] = s_sub.hp[2] + hf[2] * d; gOk = true; s_gGuess = d;
     }
+    if (i == kCJuego) FreeCamTestLens(-1.0f, -1.0f); else FreeCamTestLens(kTestFov, kTestNear);   // (03/12) lente propio (ver DistFor)
     switch (i) {
-    case kCJuego: if (!s_sub.home) { *why = "no se tomo la camara del juego"; return false; } FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); return true;
+    case kCJuego: if (!s_sub.home) { *why = "no se tomo la camara del juego"; return false; } SetPoseLog(s_sub.hp, s_sub.hyaw, s_sub.hpitch); return true;
     case kCCara: {
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
         const float d = DistFor(0.24f);
@@ -141,7 +161,7 @@ static bool CamApply(int i, const char** why) {
     case kCPelota: {
         if (!s_sub.ball) { *why = "no se encontro la pelota (solo en el partido, con el pasto del mod)"; return false; }
         const float d = DistFor(0.35f);
-        for (int k = 0; k < 3; k++) { t[k] = s_sub.b[k]; p[k] = s_sub.b[k] - hfl[k] * d; } p[1] = s_sub.b[1] + std::min(0.35f, d * 0.4f);
+        for (int k = 0; k < 3; k++) { t[k] = s_sub.b[k]; p[k] = s_sub.b[k] - hfl[k] * d; } p[1] = (std::max)(0.0f, s_sub.b[1]) + 0.45f;   // (03/12) mirando un poco desde arriba (a ras del piso las hojas tapaban la pelota)
         Place(p, t); return true; }
     case kCOjos: case kCPelo: case kCTorso: case kCPies: {   // (30/11) planos cercanos: salen de la cara del jugador seguido
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
@@ -160,14 +180,16 @@ static bool CamApply(int i, const char** why) {
         if (!RedesNetPos(ref, n) || !FinitePt(n)) { *why = "ninguna red de arco se simulo en este partido (red dormida desde que cargo, o redes.cpp sin engancharse: ver el log)"; return false; }
         const float inw[3] = { -n[0], 0.0f, -n[2] }; float d[3]; Flat(inw, d);
         t[0] = n[0]; t[1] = std::clamp(n[1], 0.6f, 1.6f); t[2] = n[2];
-        for (int k = 0; k < 3; k++) p[k] = t[k] + d[k] * 5.5f; p[1] = 1.7f;
+        for (int k = 0; k < 3; k++) p[k] = t[k] + d[k] * 5.0f; p[1] = 1.5f;   // (03/12) con el lente propio entra el arco entero (antes 18 cm de malla)
         Place(p, t); return true; }
     case kCPasto: {
         if (!gOk) { *why = "sin pelota ni jugador para apuntar"; return false; }
         // (30/11 06:3x, foto 07_pasto de Agustin: la mitad de abajo mostraba lo que hay debajo de la cancha) el plano cercano del juego esta a
         // ~0.9 m: a 0.16 m de alto el piso cercano quedaba cortado. Ahora 0.35 m de alto y 4 m atras: el piso visible empieza a ~1.6 m
-        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 4.0f; } t[1] = 0.0f; p[1] = 0.35f;
-        Place(p, t); return true; }
+        // (03/12) con el lente propio (plano cercano 0.1 m): a 0.3 m de alto y 2.2 m atras el borde de abajo de la foto toca el piso a ~0.65 m
+        // (antes, con el plano cercano de la repeticion a 3.6 m, el piso cercano se cortaba y se veia lo de abajo de la cancha en blanco)
+        for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * 2.2f; } t[1] = 0.0f; p[1] = 0.30f;
+        Place(p, t, 0.30f); return true; }
     }
     *why = "camara desconocida"; return false;
 }
@@ -234,7 +256,7 @@ struct PcState {
     bool solo = false; unsigned camMask = 0xFFFF;
     std::wstring dir; char date[32] = {}; std::string status, scene; FILE* prog = nullptr; long long logOff = 0; size_t nGroups = 0;
     PerfWin pw; double t0 = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0; double measEnd = 0; int profRuns0 = 0; double profT0 = 0;
-    std::vector<float> grabA; double startT = 0;
+    std::vector<float> grabA; double startT = 0; int faceTries = 0;
     bool sunBuilt = false, all = true, sweepBuilt = false; size_t sweepFirst = 0; int extSkipped = 0, hangSkipped = 0;
     std::vector<std::string> sweepSecs; int sweepCam[64] = {};
     std::vector<float> cardRef; int cardRefGi = -1;     // foto de la tarjeta recien prendida: referencia de sus opciones
@@ -452,7 +474,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
 static void WriteReport(bool cancelled);
 static void Finish(bool cancelled) {
     Undo(s_p.touched);
-    FreeCamPhotoPause(false); FreeCamClockOverride(-1.0f); g_shaderOff = 0; g_shaderHi = 0;
+    FreeCamPhotoPause(false); FreeCamClockOverride(-1.0f); FreeCamTestLens(-1.0f, -1.0f); g_shaderOff = 0; g_shaderHi = 0;
     g_cfg.live[344][2] = s_p.fcSaved[2]; g_cfg.live[346][0] = s_p.followSaved;
     if (s_p.fcWasOn) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
     g_cfg.live[344][0] = s_p.fcSaved[0];
@@ -640,6 +662,11 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         Prog("camara del juego (%.2f, %.2f, %.2f) giro %.0f; cara %s, pelota %s", s_sub.hp[0], s_sub.hp[1], s_sub.hp[2], s_sub.hyaw * 57.2958f, s_sub.face ? "si" : "no", s_sub.ball ? "si" : "no");
         s_p.wait = 10; return;
     }
+    // (03/12) al primer cuadro de la repeticion puede no haber todavia ninguna cara de la cancha: se espera hasta ~5 s a un jugador del partido
+    if (!s_sub.face && s_p.faceTries < 20) { s_p.faceTries++; SubjectRefresh(); s_p.wait = 15;
+        if (s_sub.face) Prog("jugador de la cancha encontrado en (%.2f, %.2f, %.2f)", s_sub.c[0], s_sub.c[1], s_sub.c[2]);
+        else if (s_p.faceTries == 20) Prog("ningun jugador de la cancha a la vista: las camaras de la cara y el cuerpo se saltan");
+        return; }
     if (s_p.si >= s_p.steps.size()) {
         if (s_p.all && !s_p.sweepBuilt) { BuildSweep(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
         if (!s_p.sunBuilt) { BuildSun(); s_p.wait = 4; if (s_p.si < s_p.steps.size()) return; }
@@ -662,12 +689,15 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if ((sp.sweep && (sp.kind == kSCard || sp.kind == kSOpt)) || sp.kind == kSShOff || sp.kind == kSSun) MenuTestGrab(sc, s_p.pre);
         switch (sp.kind) {
         case kSCam: {
-            if (!s_sub.face || !s_sub.ball) SubjectRefresh();   // la cara o la pelota pueden aparecer desde la camara anterior
+            SubjectRefresh();   // (03/12) siempre: la repeticion puede haber avanzado (grabaciones); el jugador fijado es el mismo
             if (sp.cam == kCJuego || !s_sub.face) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); }
             const char* why = ""; s_alt = sp.alt; const bool ok = CamApply(sp.cam, &why); s_alt = 0;
             if (!sp.sweep && !sp.clip) { cr.ok = ok; cr.why = why; }   // la del recorrido no pisa el resultado de la camara
             if (!ok) { Prog("  camara saltada: %s", why); SkipCam(sp.cam); s_p.si++; return; }
             if (s_gGuess > 0.0f && (sp.cam == kCLejos || sp.cam == kCPasto)) Prog("  sin pelota ni cara: apunta al piso a %.1f m adelante de la camara del juego", s_gGuess);
+            { const float* cp = s_camSet; const float cy = s_camSet[3], cpt = s_camSet[4];   // (03/12) para ver en el informe a quien y desde donde
+              Prog("  camara en (%.2f, %.2f, %.2f) giro %.0f / %.0f%s | jugador %s (%.2f, %.2f, %.2f) | pelota %s (%.2f, %.2f, %.2f)", cp[0], cp[1], cp[2], cy * 57.2958f, cpt * 57.2958f,
+                  sp.cam == kCJuego ? " (lente del juego)" : " (lente de la prueba 0.60 rad, cerca 0.10 m)", s_sub.face ? "si" : "no", s_sub.c[0], s_sub.c[1], s_sub.c[2], s_sub.ball ? "si" : "no", s_sub.b[0], s_sub.b[1], s_sub.b[2]); }
             settle = 45; break; }
         case kSBase: case kSState: break;
         case kSProf: s_p.profRuns0 = GpuShaderProfRuns(); GpuShaderProfKick(); s_p.profT0 = Now(); s_p.phase = 6; return;
@@ -981,7 +1011,7 @@ bool PruebaWantsHead() { return s_p.active || s_camReq >= 0 || g_menuOpen.load(s
 void PruebaCamGo(int i) {
     if (s_p.active) return;
     if (i < 0) {   // soltar: vuelve la camara del juego
-        s_camReq = -1; g_cfg.live[344][0] = 0.0f; s_sub = PcSubject(); s_p.status = "Camara: vuelve la del juego"; return; }
+        s_camReq = -1; g_cfg.live[344][0] = 0.0f; FreeCamTestLens(-1.0f, -1.0f); s_sub = PcSubject(); s_p.status = "Camara: vuelve la del juego"; return; }
     if (!FreeCamActive()) { g_cfg.live[344][0] = 1.0f; g_cfg.live[346][0] = 0.0f; s_sub = PcSubject(); }
     s_camReq = std::clamp(i, 0, kCamN - 1); s_camReqT = Now();   // se pone en el proximo cuadro con la camara libre andando (PruebaFotoPresent)
 }

@@ -904,7 +904,10 @@ void GrassPresent() {
       { static double nextBd = 0.0; if (!useN && tn >= nextBd) { nextBd = tn + 0.5; s_bladeAd.store((std::min)(1.0f, s_bladeAd.load() * 1.06f)); } }
       const bool bladesHere = useN && s_bladeLast.load() && s_bladeSum.load() > 20000;
       const float bdFloor = g_cfg.live[410][1] > 0.05f ? std::clamp(g_cfg.live[410][1], 0.2f, 1.0f) : 0.35f;
-      if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
+      // (03/12, prueba de Agustin: "esto cambia en otras camaras") durante la prueba completa la adaptativa queda quieta al 100 %: si no, cada
+      // foto salia con otra cantidad de pasto (hojas 3D x1.00 -> x0.27 -> x1.00 en el log) y las comparaciones con la base median eso
+      if (PruebaRunning()) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0; }
+      else if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
           if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 30.0; Log("pasto adaptativo: apagado (x333 = %.0f; hace falta 20 o mas)", target); } }
       else if (tn >= nextAdj && ema > 0.0f) { nextAdj = tn + 0.5;
           float fps = 1.0f / ema; float a = s_adapt.load();

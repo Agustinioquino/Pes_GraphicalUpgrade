@@ -37,6 +37,18 @@ static bool s_on = false;
 static const float kZoomMin = 0.05f;   // (08/11 e) Agustin no quiere zoom minimo: queda el de siempre
 static float s_zoomTarget = 1.0f; static std::atomic<int> s_wheel{0};
 static float s_fovBase = 0.0f, s_fovWritten = -1.0f;   // fov del juego sin zoom / ultimo fov escrito
+// (03/12, prueba de Agustin en la repeticion: la camara del juego tenia campo de vision 0.033 rad (teleobjetivo) y plano cercano a 3.6 m;
+// las camaras de la prueba completa heredaban ese lente: la cara a 14 m, el cuerpo a 69 m, la red a 5.5 m mostrando 18 cm de malla y el
+// pasto a ras del piso cortado por el plano cercano (se veia lo de abajo de la cancha). LENTE DE LA PRUEBA: campo de vision propio
+// (radianes, vertical) y plano cercano maximo (m); < 0 = el del juego. Solo lo pone pruebacompleta.cpp mientras corre
+static std::atomic<float> s_lensFov{-1.0f}, s_lensNear{-1.0f};
+void FreeCamTestLens(float fovRad, float nearM) { s_lensFov.store(fovRad); s_lensNear.store(nearM); }
+static void LensNear(float* nearP) {   // baja el plano cercano al de la prueba (nunca lo sube)
+    const float ln = s_lensNear.load(); if (!(ln > 0.0f)) return;
+    const float n = *nearP; if (!(n == n) || n <= ln) return;
+    *nearP = ln;
+    static float s_lastLog = -1.0f; if (fabsf(n - s_lastLog) > 0.01f) { s_lastLog = n; Log("camara libre (prueba completa): plano cercano %.3f -> %.3f m", n, ln); }
+}
 // "seguir la cara" (x346). (1/11) v1: la camara orbitaba alrededor de la cabeza sacada de la matriz de sk_head del dibujo de la
 // cara (b6, expr.cpp): llegaba casi en cero e intermitente y no andaba. (02/11, Agustin: "una camara cercana a la cara que la siga
 // en las animaciones, una camara fija centrada en el rostro") v2: la cara sale del ESQUELETO (exprbones.cpp ExprFaceFrame: centro
@@ -576,7 +588,9 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         // se escribe base x zoom; si el valor que llega no es el que escribimos, es que el juego lo cambio: nuevo base.
         if (*fov == *fov && *fov > 0.0f && *fov < 180.0f) {
             if (*fov != s_fovWritten) s_fovBase = *fov;
-            *fov = s_fovBase * z; s_fovWritten = *fov; fovApplied = *fov;
+            *fov = s_fovBase * z;
+            { const float lf = s_lensFov.load(); if (lf > 0.0f) *fov = s_fovBase > 3.2f ? lf * 57.2958f : lf; }   // (03/12) lente de la prueba (en grados si el juego lo da en grados)
+            s_fovWritten = *fov; fovApplied = *fov;
         }
         // (15/11 q) ortografica: alejar a lo largo de la mirada y cerrar el angulo en la misma proporcion (tan), con el pivote quieto
         const float want = (motor && !s_follow && s_pivotOk && s_orthoWant.load()) ? 1.0f : 0.0f;
@@ -611,6 +625,7 @@ void FreeCamApply(unsigned char* b) {
     memcpy(&extra[0], b + 0x24, 4); memcpy(&extra[1], b + 0x28, 4); memcpy(&extra[2], b + 0x34, 4);
     if (!Update(pos, tgt, up, &fov, proj, "partido", extra)) return;
     memcpy(b, pos, 12); memcpy(b + 0x0c, tgt, 12); memcpy(b + 0x18, up, 12); memcpy(b + 0x30, &fov, 4);
+    if (proj == 0) { float nr; memcpy(&nr, b + 0x24, 4); const float n0 = nr; LensNear(&nr); if (nr != n0) memcpy(b + 0x24, &nr, 4); }   // (03/12) +0x24 = cerca (log "cerca / lejos / aspecto")
     b[0x48] = 1;   // continua: sin reinicio de la historia temporal (TAA del juego, SSGI, GTAO) en cada cuadro
 }
 
@@ -658,7 +673,7 @@ static void hk_SetCam(void* rt, unsigned char* cam) {
         float* pos = (float*)(cam + 0x10); float* tgt = (float*)(cam + 0x1c); float* up = (float*)(cam + 0x28); float* fov = (float*)(cam + 0x40);
         int proj; memcpy(&proj, cam + 0x3c, 4);
         float extra[3]; memcpy(&extra[0], cam + 0x34, 4); memcpy(&extra[1], cam + 0x38, 4); memcpy(&extra[2], cam + 0x44, 4);
-        if (Update(pos, tgt, up, fov, proj, "editor", extra)) s_editorApplied++;
+        if (Update(pos, tgt, up, fov, proj, "editor", extra)) { s_editorApplied++; if (proj == 0 && !MotorPageActive()) LensNear((float*)(cam + 0x34)); }   // (03/12) lente de la prueba
     } else if (!FreeCamActive() && s_on) {
         Update(nullptr, nullptr, nullptr, nullptr, 0, "editor", nullptr);   // solo anota "apagada"
     }

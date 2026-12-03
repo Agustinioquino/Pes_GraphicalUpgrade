@@ -1224,11 +1224,11 @@ static void Secondary(Skel& S, const float* hr, float sm, float open) {
 // esqueleto (el mismo que mueve la boca por huesos, revalidado cada cuadro): sk_head actual (espacio del modelo) -> centro de la
 // cara (entre los ojos y la boca, un poco adelante) y los ejes frente / arriba de la cabeza -> mundo con la matriz del nodo.
 namespace {
-struct HeadPub { const void* node = nullptr; float c[3] = {}, fw[3] = {}, up[3] = {}; double t = 0; };
+struct HeadPub { const void* node = nullptr; float c[3] = {}, fw[3] = {}, up[3] = {}; double t = 0; int ptype = -1; };   // (03/12) + tipo (0 / 2 jugadores, 1 / 3 arqueros, 4 arbitro, 5 jueces)
 // (14/11 k, Agustin: "seguir rostro esta rota, no elije un solo sujeto y va cambiando") antes 8 lugares para 22+ personajes: el de la
 // cara seguida se pisaba con otro y la camara elegia otra cara. Ahora 32 lugares, el seguido nunca se pisa, y si deja de llegar un
 // rato (fuera del cuadro, LOD, pausa) se espera 3 s antes de elegir otra
-constexpr int kHpN = 32;
+constexpr int kHpN = 64;   // (03/12, prueba de Agustin: 49 personajes con los 24 suplentes de la banca) 32 -> 64: con mas personajes que lugares se pisaban entre si
 std::mutex s_hpMx; HeadPub s_hp[kHpN]; const void* s_hpKeep = nullptr;
 std::atomic<int> s_hpOk{0}, s_hpFail{0};
 }
@@ -1250,7 +1250,7 @@ static void PublishHead(const Skel& S) {
     static const float kOff[3] = { 0.0f, 0.030f, 0.080f }, Z[3] = { 0.0f, 0.0f, 1.0f }, Y[3] = { 0.0f, 1.0f, 0.0f };
     float o[3], fm[3], um[3]; QRot(hr, kOff, o); QRot(hr, Z, fm); QRot(hr, Y, um);
     const float pm[3] = { hc.t[0] + o[0], hc.t[1] + o[1], hc.t[2] + o[2] };
-    HeadPub h; h.node = S.node;
+    HeadPub h; h.node = S.node; h.ptype = S.ptype;
     void* nd = const_cast<void*>(S.node);
     if (!CharNodeToWorld(nd, pm, h.c, true) || !CharNodeToWorld(nd, fm, h.fw, false) || !CharNodeToWorld(nd, um, h.up, false) || !Norm3(h.fw) || !Norm3(h.up)) {
         s_hpFail.fetch_add(1, std::memory_order_relaxed); return;
@@ -1305,6 +1305,32 @@ bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** loc
     s_hpKeep = s_hp[best].node;
     memcpy(c, s_hp[best].c, 12); memcpy(fw, s_hp[best].fw, 12); memcpy(up, s_hp[best].up, 12);
     if (age) *age = now - s_hp[best].t;
+    return true;
+}
+// (03/12, Agustin: "la prueba automatica apunta a cualquier lado y no en jugadores reales del partido si no la banca") la cara de la prueba
+// completa: SOLO un jugador o arquero (tipo 0..3) dentro de la cancha (largo 53 m, ancho 34.5 m: la banca, el publico, el arbitro y los jueces
+// nunca), de pie (cabeza arriba de 1.3 m) si hay alguno. El fijado (*lock) sigue mientras este en la cancha aunque su dato sea viejo (con la
+// repeticion en pausa el juego puede dejar de evaluar los esqueletos); si no, el mas cerca de pt (la pelota). Antes la camara de la repeticion
+// no tenia caras de la cancha al primer cuadro y se quedaba con un suplente sentado para toda la prueba
+bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge) {
+    std::lock_guard<std::mutex> lk(s_hpMx);
+    const double now = Now();
+    auto ok = [&](int i) { const HeadPub& h = s_hp[i]; return h.node && h.ptype >= 0 && h.ptype <= 3 && fabsf(h.c[0]) < 53.0f && fabsf(h.c[2]) < 34.5f && h.c[1] > 0.3f && h.c[1] < 2.4f; };
+    int best = -1;
+    if (lock && *lock) for (int i = 0; i < kHpN; i++) if (s_hp[i].node == *lock && ok(i)) { best = i; break; }
+    if (best < 0) {
+        float bs = 1e30f;
+        for (int i = 0; i < kHpN; i++) {
+            if (!ok(i) || now - s_hp[i].t >= maxAge) continue;
+            const float dx = s_hp[i].c[0] - pt[0], dz = s_hp[i].c[2] - pt[2];
+            const float sc = sqrtf(dx * dx + dz * dz) + (s_hp[i].c[1] < 1.3f ? 30.0f : 0.0f) + ((s_hp[i].ptype & 1) ? 8.0f : 0.0f);   // de pie y de campo antes que tirado o arquero
+            if (sc < bs) { bs = sc; best = i; }
+        }
+        if (best < 0) return false;
+        if (lock) *lock = s_hp[best].node;
+    }
+    s_hpKeep = s_hp[best].node;
+    memcpy(c, s_hp[best].c, 12); memcpy(fw, s_hp[best].fw, 12); memcpy(up, s_hp[best].up, 12);
     return true;
 }
 
