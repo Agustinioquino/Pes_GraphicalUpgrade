@@ -4,7 +4,12 @@
 # el ensanche empiece mas abajo: cada lado sale por x una fraccion de lo que le falta para la recta entre su ancho en 1.16 y en
 # 1.32 m (maximo MAXMM), solo en la parte de afuera del costado, con el desplazamiento promediado (sin quiebres). Quedan EXACTOS
 # los bordes (anillos del brazo, cuello, cintura), todo debajo de 1.16 y arriba de 1.30; con la ajustada (c) maximo 2 mm. Pesos (Konami), UV y caras iguales.
-# Uso: python3 torso_dorsales.py <carpeta cuerpo_x_N> <salida> [fraccion=0.6] [maximo_mm=5]
+# v2 (03/12, Agustin: 'evita deformaciones de los brazos, sigue mejor la forma de los musculos'): el relleno ya no es una mancha
+# pareja que corre el costado en x: es el DORSAL ANCHO. Sale por la normal de la piel, centrado detras de la linea media del costado
+# (angulo alrededor del torso: 0 frente, 90 costado, 180 columna): sube rapido en su borde de afuera (linea axilar posterior,
+# 106 grados bajo la axila -> 122 en 1.12 m) y se afina hacia la columna, como un abanico; grueso bajo la axila, fino abajo. Frente (serrato), columna y
+# axila quedan iguales; la axila (lo mas cerca del brazo bajado) no se toca: el brazo no choca mas que en el Konami original.
+# Uso: python3 torso_dorsales.py <carpeta cuerpo_x_N> <salida> [v1: fraccion=0.6 maximo_mm=5 | v2: musculo maximo_mm=4.5]
 import sys, os, shutil, zlib, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'pelvis')]
 from torso_mesh import load_parts, gauss_matrix, vertex_normals, rotate_min
@@ -46,10 +51,48 @@ def dorsales(cdir, fn, dst, frac, maxmm):
             if x.get(key) is not None: assert np.array_equal(x[key], z[key]), key
     amt = np.linalg.norm(D, axis=1) * 1000
     return amt, zlib.crc32(open(dst, "rb").read())
+def g(x): return np.exp(-0.5 * x * x)
+def dorsal_ancho(cdir, fn, dst, maxmm):
+    T = load_parts(cdir, [(fn, i) for i in (1, 2, 3)]); P0 = T["Pw"]; F = T["Fw"]
+    N = vertex_normals(P0, F); C = P0 - [0, 0, 0.06]; C[:, 1] = 0
+    if np.mean(np.einsum('ij,ij->i', N, C)) < 0: N = -N                 # normales hacia afuera
+    y = P0[:, 1]; ys = np.arange(1.10, 1.36, 0.005)
+    zc = np.array([np.mean([P0[np.abs(y - v) < 0.004, 2].max(), P0[np.abs(y - v) < 0.004, 2].min()]) for v in ys])
+    hz = np.array([(P0[np.abs(y - v) < 0.004, 2].max() - P0[np.abs(y - v) < 0.004, 2].min()) / 2 for v in ys])
+    D = np.zeros_like(P0)
+    for s in (1.0, -1.0):
+        hx = np.array([max((s * P0[(np.abs(y - v) < 0.004), 0]).max(), 0.05) for v in ys])
+        X = s * P0[:, 0] / np.interp(y, ys, hx); Z = (P0[:, 2] - np.interp(y, ys, zc)) / np.interp(y, ys, hz)
+        phi = np.degrees(np.arctan2(X, Z))                                   # 0 frente, 90 costado, 180 columna
+        t = np.clip((1.29 - y) / 0.17, 0, 1); pb = 106 + 16 * t               # borde de afuera del dorsal (linea axilar posterior)
+        h = ss(pb - 14, pb + 10, phi) * (1 - ss(pb + 18, 174, phi))          # sube rapido en el borde, se afina hacia la columna
+        env = ss(1.11, 1.24, y) * (1 - ss(1.262, 1.295, y))                  # grueso bajo la axila, fino abajo; la axila no se toca
+        w = h * env * (s * P0[:, 0] > 0) * (phi > 60)
+        D += N * (maxmm / 1000 * w)[:, None]
+    G = gauss_matrix(P0, F, 0.012)
+    for _ in range(2): D = G @ D
+    fijo = np.zeros(len(P0), bool); fijo[T["boundary"]] = True; fijo |= (y < 1.09) | (y > 1.31)
+    D[fijo] = 0
+    P = P0 + D; N0 = vertex_normals(P0, F); N1 = vertex_normals(P, F)
+    shutil.copyfile(os.path.join(cdir, fn + ".fmdl"), dst)
+    for p in T["parts"]:
+        wd = T["inv"][p["off"]:p["off"] + p["nvert"]]
+        nrm4 = np.concatenate([rotate_min(N0[wd], N1[wd], p["nrm"]), np.zeros((p["nvert"], 1))], 1)
+        tan = p["tan"].copy(); tan[:, :3] = rotate_min(N0[wd], N1[wd], tan[:, :3])
+        write_mesh_geom(dst, dst, p["index"], P[wd], nrm4, tan)
+    a, b = meshes(Fmdl(os.path.join(cdir, fn + ".fmdl"))), meshes(Fmdl(dst))
+    for x, z in zip(a, b):
+        for key in ("faces", "uv", "w", "idx"):
+            if x.get(key) is not None: assert np.array_equal(x[key], z[key]), key
+    amt = np.linalg.norm(D, axis=1) * 1000
+    return amt, zlib.crc32(open(dst, "rb").read())
 if __name__ == "__main__":
-    cdir, out = sys.argv[1:3]; frac = float(sys.argv[3]) if len(sys.argv) > 3 else 0.6; mx = float(sys.argv[4]) if len(sys.argv) > 4 else 5.0
+    cdir, out = sys.argv[1:3]; v2 = len(sys.argv) > 3 and sys.argv[3] == "musculo"
+    frac = 0.6 if v2 or len(sys.argv) <= 3 else float(sys.argv[3])
+    mx = float(sys.argv[4]) if len(sys.argv) > 4 else (4.5 if v2 else 5.0)
     os.makedirs(out, exist_ok=True)
     for f in sorted(os.listdir(cdir)):
         if f.startswith("cuerpo_") and f.endswith(".fmdl"):
-            amt, crc = dorsales(cdir, f[:-5], os.path.join(out, f), frac, min(mx, MAXC) if f[7] == "c" else mx)
+            m = min(mx, MAXC) if f[7] == "c" else mx
+            amt, crc = dorsal_ancho(cdir, f[:-5], os.path.join(out, f), m) if v2 else dorsales(cdir, f[:-5], os.path.join(out, f), frac, m)
             print("%s: %d vertices movidos, maximo %.1f mm, medio %.2f mm | CRC %08X" % (f, (amt > 0.01).sum(), amt.max(), amt[amt > 0.01].mean(), crc))
