@@ -3,8 +3,8 @@
 # mientras el normal map (torsob_nrm) ya trae el grano de la piel. Aca el detalle se saca de ESE relieve, para que color, brillo
 # y relieve coincidan:
 #   1) altura del normal map (integrada por Fourier, Frankot-Chellappa), solo la parte fina (0.3..2 mm): poros y surquitos
-#   2) color: los huecos un poco mas oscuros y apenas mas rojizos (sombra y sangre bajo la piel fina), y un moteado fino de 1-4 mm
-#      (melanina / capilares) muy suave; multiplicativo, asi cada tono (1..6) conserva su color medio
+#   2) color: SOLO un moteado fino de 1-4 mm (melanina / capilares) muy suave; los poros NO se oscurecen (Agustin: 'los poros no
+#      son negros'); multiplicativo, asi cada tono (1..6) conserva su color medio
 #   3) brillo (torsob_srm, R brillo / G rugosidad): los huecos un poco menos brillantes y mas asperos (cortan el reflejo)
 # Solo adentro de las islas UV del torso (mallas 1-3 del cuerpo); lo demas de la textura queda igual. El normal map NO cambia.
 # Uso: python3 torso_textura_detalle.py <carpeta #windx11 con torso_N_bsm / torsob_nrm / torsob_srm .ftex> <cuerpo_a_1.fmdl> <salida>
@@ -17,7 +17,7 @@ from scipy.ndimage import gaussian_filter, binary_dilation
 from PIL import Image, ImageDraw
 import etcpak
 
-CAV_COLOR, CAV_RED, MOTTLE, CAV_SPEC, CAV_ROUGH = 0.075, 0.25, 0.012, 0.10, 0.06
+CAV_COLOR, CAV_RED, MOTTLE, CAV_SPEC, CAV_ROUGH = 0.0, 0.0, 0.012, 0.10, 0.06   # 03/12 Agustin: 'los poros no son negros' -> el color NO se oscurece en los huecos
 
 def mascara(fmdl, W, H):
     im = Image.new("L", (W, H), 0); dr = ImageDraw.Draw(im)
