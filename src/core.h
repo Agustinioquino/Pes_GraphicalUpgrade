@@ -523,7 +523,7 @@ FreeCamPadInfo FreeCamPadState();
 int FreeCamReplayDpad();
 void FreeCamDofToggle(const char* how);
 void FreeCamMblurToggle(const char* how);   // (15/11) desenfoque de movimiento con la camara libre si / no (camara_sin_desenfoque_mov)
-void FreeCamTestLens(float fovRad, float nearM);   // (03/12) prueba completa: campo de vision y plano cercano propios (< 0 = los del juego)
+void FreeCamTestLens(float fovRad, float nearM); float FreeCamGameNear();   // (03/12) prueba completa: campo de vision y plano cercano propios (< 0 = los del juego); plano cercano que pide el juego (-1 = sin dato)
 void FreeCamClockOverride(float v);   // (30/11 sg9jj5) >= 0: reloj del juego fijo para la prueba completa; < 0: lo de siempre
 void FreeCamPhotoPause(bool on);   // (14/11 i) R3 / B                          // (14/11 g) cruceta izq. / der. mantenida volando con el mando: -1 / 0 / 1
 void FreeCamPadTake();                            // la tarjeta prendio el mando: si se lo habia devuelto al juego, lo vuelve a tomar

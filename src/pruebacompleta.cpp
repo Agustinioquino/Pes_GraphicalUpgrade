@@ -87,6 +87,17 @@ static float FovNow() { float f = FreeCamFovNow(); if (f > 3.2f && f < 180.0f) f
 // cercano 0.1 m (freecam.cpp FreeCamTestLens); "juego" vuelve al lente del juego
 static const float kTestFov = 0.60f, kTestNear = 0.10f;
 static float DistFor(float halfH) { return std::clamp(halfH / tanf(0.5f * kTestFov), 0.25f, 120.0f); }
+// (03/12 08:2x, prueba de Agustin en la Bombonera: "cara" a 0.76 m y "ojos" a 0.25 m de frente salieron SIN el jugador, tambien sin el mod y en
+// alambre: el juego no dibuja al jugador con la camara tan cerca de frente; "torso" a 1.03 m si salio) las camaras del jugador quedan a 1.3 m
+// como minimo y el encuadre se logra cerrando el lente (cara 0.37 rad, ojos 0.09 rad). Si el juego pide un plano cercano mas lejos (1.5 m en
+// esta repeticion, 3.6 m en la del 03/12 01:30) el minimo es ese + 0.3 m: puede que el juego descarte al jugador con su propio recorte
+static float s_lens = kTestFov;
+static float CloseDist(float halfH) {
+    float minD = 1.3f; { const float gn = FreeCamGameNear(); if (gn > 0.0f && gn < 20.0f) minD = (std::max)(minD, gn + 0.3f); }
+    const float d = halfH / tanf(0.5f * kTestFov);
+    if (d >= minD) { s_lens = kTestFov; return d; }
+    s_lens = 2.0f * atanf(halfH / minD); return minD;
+}
 static float s_camSet[5] = {};   // (03/12) la ultima pose pedida (posicion, giro, altura) para el progreso
 static void SetPoseLog(const float* pos, float yaw, float pitch) { memcpy(s_camSet, pos, 12); s_camSet[3] = yaw; s_camSet[4] = pitch; FreeCamSetPose(pos, yaw, pitch); }
 static void LookAt(const float* pos, const float* tgt) {
@@ -107,6 +118,7 @@ static void Place(float* p, const float* t, float minY = 0.25f) {
         if (fabsf(m[0]) <= 56.0f && fabsf(m[2]) <= 38.0f) memcpy(p, m, 12);
     }
     if (p[1] < minY) p[1] = minY;
+    FreeCamTestLens(s_lens, kTestNear);   // (03/12) el lente de esta camara (CloseDist lo cierra en las cercanas)
     LookAt(p, t);
 }
 // actualiza la pelota y la cara (mismo jugador: lock). (03/12, Agustin: "no en jugadores reales del partido si no la banca") la cara es SOLO
@@ -139,12 +151,13 @@ static bool CamApply(int i, const char** why) {
         float d = 15.0f; if (hf[1] < -0.03f && s_sub.hp[1] > 0.1f) d = std::clamp(s_sub.hp[1] / -hf[1], 2.0f, 60.0f);
         g[0] = s_sub.hp[0] + hf[0] * d; g[1] = 0.0f; g[2] = s_sub.hp[2] + hf[2] * d; gOk = true; s_gGuess = d;
     }
+    s_lens = kTestFov;
     if (i == kCJuego) FreeCamTestLens(-1.0f, -1.0f); else FreeCamTestLens(kTestFov, kTestNear);   // (03/12) lente propio (ver DistFor)
     switch (i) {
     case kCJuego: if (!s_sub.home) { *why = "no se tomo la camara del juego"; return false; } SetPoseLog(s_sub.hp, s_sub.hyaw, s_sub.hpitch); return true;
     case kCCara: {
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
-        const float d = DistFor(0.24f);
+        const float d = CloseDist(0.24f);
         for (int k = 0; k < 3; k++) { p[k] = s_sub.c[k] + s_sub.fw[k] * d + s_sub.up[k] * 0.02f; t[k] = s_sub.c[k]; }
         Place(p, t); return true; }
     case kCFrente: case kCCostado: case kCEspalda: {
@@ -168,13 +181,13 @@ static bool CamApply(int i, const char** why) {
     case kCOjos: case kCPelo: case kCTorso: case kCPies: {   // (30/11) planos cercanos: salen de la cara del jugador seguido
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
         float f[3]; Flat(s_sub.fw, f); const float r[3] = { f[2], 0.0f, -f[0] };
-        if (i == kCOjos) { const float d = DistFor(0.06f);
+        if (i == kCOjos) { const float d = CloseDist(0.06f);
             for (int k = 0; k < 3; k++) { t[k] = s_sub.c[k] + s_sub.up[k] * 0.035f; p[k] = t[k] + s_sub.fw[k] * d; } }
-        else if (i == kCPelo) { const float d = DistFor(0.17f);
+        else if (i == kCPelo) { const float d = CloseDist(0.17f);
             for (int k = 0; k < 3; k++) { t[k] = s_sub.c[k] + s_sub.up[k] * 0.07f; p[k] = t[k] + r[k] * d; } p[1] += 0.05f; }
-        else if (i == kCTorso) { const float d = DistFor(0.32f);
+        else if (i == kCTorso) { const float d = CloseDist(0.32f);
             t[0] = s_sub.c[0]; t[1] = std::max(0.6f, s_sub.c[1] - 0.38f); t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; }
-        else { const float d = DistFor(0.32f);
+        else { const float d = CloseDist(0.32f);
             t[0] = s_sub.c[0]; t[1] = 0.2f; t[2] = s_sub.c[2]; for (int k = 0; k < 3; k++) p[k] = t[k] + f[k] * d; p[1] = 0.45f; }
         Place(p, t); return true; }
     case kCRed: {   // (30/11 07:5x, Agustin: "revisa las redes") la red simulada mas cerca de la jugada, desde la cancha, a 5.5 m
@@ -699,7 +712,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (s_gGuess > 0.0f && (sp.cam == kCLejos || sp.cam == kCPasto)) Prog("  sin pelota ni cara: apunta al piso a %.1f m adelante de la camara del juego", s_gGuess);
             { const float* cp = s_camSet; const float cy = s_camSet[3], cpt = s_camSet[4];   // (03/12) para ver en el informe a quien y desde donde
               Prog("  camara en (%.2f, %.2f, %.2f) giro %.0f / %.0f%s | jugador %s (%.2f, %.2f, %.2f) | pelota %s (%.2f, %.2f, %.2f)", cp[0], cp[1], cp[2], cy * 57.2958f, cpt * 57.2958f,
-                  sp.cam == kCJuego ? " (lente del juego)" : " (lente de la prueba 0.60 rad, cerca 0.10 m)", s_sub.face ? "si" : "no", s_sub.c[0], s_sub.c[1], s_sub.c[2], s_sub.ball ? "si" : "no", s_sub.b[0], s_sub.b[1], s_sub.b[2]); }
+                  sp.cam == kCJuego ? " (lente del juego)" : (" (lente de la prueba " + std::to_string(s_lens).substr(0, 5) + " rad, cerca 0.10 m)").c_str(), s_sub.face ? "si" : "no", s_sub.c[0], s_sub.c[1], s_sub.c[2], s_sub.ball ? "si" : "no", s_sub.b[0], s_sub.b[1], s_sub.b[2]); }
             settle = 45; break; }
         case kSBase: case kSState: break;
         case kSProf: s_p.profRuns0 = GpuShaderProfRuns(); GpuShaderProfKick(); s_p.profT0 = Now(); s_p.phase = 6; return;

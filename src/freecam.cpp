@@ -43,7 +43,10 @@ static float s_fovBase = 0.0f, s_fovWritten = -1.0f;   // fov del juego sin zoom
 // (radianes, vertical) y plano cercano maximo (m); < 0 = el del juego. Solo lo pone pruebacompleta.cpp mientras corre
 static std::atomic<float> s_lensFov{-1.0f}, s_lensNear{-1.0f};
 void FreeCamTestLens(float fovRad, float nearM) { s_lensFov.store(fovRad); s_lensNear.store(nearM); }
+static std::atomic<float> s_gameNear{-1.0f};   // (03/12) el plano cercano que pidio el juego (antes de bajarlo)
+float FreeCamGameNear() { return s_gameNear.load(); }
 static void LensNear(float* nearP) {   // baja el plano cercano al de la prueba (nunca lo sube)
+    if (*nearP == *nearP && *nearP > 0.0f && *nearP < 50.0f) s_gameNear.store(*nearP);
     const float ln = s_lensNear.load(); if (!(ln > 0.0f)) return;
     const float n = *nearP; if (!(n == n) || n <= ln) return;
     *nearP = ln;
