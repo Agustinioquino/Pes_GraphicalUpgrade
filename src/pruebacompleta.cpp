@@ -315,6 +315,17 @@ static bool TemaHasView(int tema, const DebugParam& d) {
     if (sec == "diagnostico") return !(d.idx == 429 && d.comp == 1);   // vista de diagnostico y vista del motor: en todos (el alambre no)
     return KeyHit(sec, kTemas[tema].views, false);
 }
+// nombre de cada vista para la foto (615 y 429 tienen una vista por valor)
+static std::string ViewLabel(const DebugParam& d, float v) {
+    static const char* const k615[] = { "", "oclusion final", "luz de ambiente (blanco) o de sol (negro)", "oclusion de entrada", "oclusion del juego", "GTAO sola", "capsulas", "micro sombras",
+        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo" };
+    static const char* const k429[] = { "", "luz difusa", "luz especular", "normales", "normales de mundo", "albedo", "profundidad", "oclusion", "sombra del sol", "solo luz", "material" };
+    const int i = (int)lroundf(v);
+    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 12) return std::string("luz real ") + k615[i];
+    if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
+    if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
+    return d.name;
+}
 int PruebaTemaCount() { return kTemaN; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
 int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
@@ -547,7 +558,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
         // (30/11 17:0x, Agustin: "comparaste con la vista original?") una foto con TODAS las categorias apagadas: lo mas cerca del juego sin el mod
         if (c == kCJuego || c == kCCara || c == kCFrente || c == kCOjos || c == kCPelo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = -1; so.label = "sin el mod (todas las categorias apagadas)"; s_p.steps.push_back(so); }
         for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (tema >= 0 ? !TemaHasView(tema, d) : !(ViewCams(d) & (1u << c))) continue;
-            for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
+            for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = ViewLabel(d, d.views[k]); s_p.steps.push_back(sv); } }
         // (30/11) las opciones de cada tarjeta van en el recorrido de todas las opciones (BuildSweep, al terminar las camaras)
         if (tema >= 0 ? kTemas[tema].shaders : (c == kCJuego || c == kCCara || c == kCFrente || c == kCPasto || c == kCTorso || c == kCRed)) { PcStep sl; sl.kind = kSShList; sl.cam = c; sl.label = "shaders del mod uno por uno"; s_p.steps.push_back(sl); }
     }
@@ -857,7 +868,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             swprintf(nm, 120, L"%016llx_%ls.jpg", (unsigned long long)sp.sh, sp.kind == kSShOff ? L"apagado" : L"donde_dibuja"); }
         else if (sp.kind == kSSun) { dir = s_p.dir + L"capturas\\sol_libre\\" + CamSub(sp.cam); CreateDirectoryW((s_p.dir + L"capturas\\sol_libre").c_str(), nullptr);
             swprintf(nm, 120, L"lado%03.0f_altura%02.0f.jpg", sp.val, sp.tv); }
-        else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 26).c_str(), sp.val);
+        else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 44).c_str(), sp.val);
         else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
         if (photo) { EnsureComInit();
             if (frame) { CreateDirectoryW((s_p.dir + L"capturas\\opciones").c_str(), nullptr); CreateDirectoryW(dir.c_str(), nullptr); AsyncShot(frame, dir + nm); }
