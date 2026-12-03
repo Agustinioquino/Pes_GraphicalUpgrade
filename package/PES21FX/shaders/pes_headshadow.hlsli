@@ -177,7 +177,10 @@ float3 PESHeadShadowMix(float3 mapShadow, float3 Pv, float nDotL, SamplerState s
 float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, int kind, float blkM, float3 dPx, float3 dPy, out float keepK) {
   keepK = 0.0;
   float4 U = IniParams.Load(int2(309, 0));
-  if (U.x < 0.5 || IniParams.Load(int2(310, 0)).x < 0.5) return xMap;
+  // (03/12 b) diagnostico: franjas de 25 cm de profundidad en todo lo que NO usa una caja (prueba que el modo llega al shader)
+  bool hsDbg = IniParams.Load(int2(614, 0)).x > 0.5;
+  float hsBand = hsDbg ? (frac(Pv.z * 2.0) < 0.5 ? 0.80 : 1.0) : 1.0;
+  if (U.x < 0.5 || IniParams.Load(int2(310, 0)).x < 0.5) return xMap * hsBand;
   float4 V2 = IniParams.Load(int2(559, 0)); bool v2e = all(V2 == 0.0);
   float4 G = IniParams.Load(int2(560, 0));
   bool fine = (v2e || V2.x > 0.5) && G.w > 1.5;                    // reglas de tela / piso: solo con las cajas de cuerpo entero
@@ -185,11 +188,16 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   else if (kind == 2 && !v2e && V2.w < 0.5) return xMap;           // w559 = 0: el piso se queda con la sombra del mapa
   float fW = (kind == 0 && fine) ? PESCharFaceW(Pv) : 1.0;
   float ib; float v = PESCharShadowCore(Pv, nDotL, smp, kind, fW, dPx, dPy, ib);
-  if (IniParams.Load(int2(614, 0)).x > 0.5) {                      // (03/12) diagnostico (ver arriba)
-    if (g_pesHsDbg > 2.5) return sqrt(saturate(v));
-    if (g_pesHsDbg > 1.5) return frac(Pv.x * 25.0) < 0.5 ? 0.0 : 1.0;
-    if (g_pesHsDbg > 0.5) return frac(Pv.y * 25.0) < 0.5 ? 0.0 : 1.0;
-    return xMap;
+  if (hsDbg) {                                                     // (03/12) diagnostico (ver arriba)
+    if (g_pesHsDbg > 2.5) {                                        // usa el atlas: damero de 2 cm; rayas diagonales si manda el oclusor lejano del mapa (farK)
+      float frD = G.w > 1.5 ? max(G.x, 0.1) : max(IniParams.Load(int2(316, 0)).w, 0.1);
+      bool farD = blkM > 0.0 && (blkM - frD) / 0.5 > 0.5;
+      bool cel = farD ? (frac((Pv.x + Pv.y) * 25.0) < 0.5) : ((frac(Pv.x * 25.0) < 0.5) != (frac(Pv.y * 25.0) < 0.5));
+      return sqrt(saturate(v)) * (cel ? 0.6 : 1.0);
+    }
+    if (g_pesHsDbg > 1.5) return frac(Pv.x * 12.5) < 0.5 ? 0.0 : 1.0;   // el atlas no tiene a este receptor: rayas verticales de 8 cm
+    if (g_pesHsDbg > 0.5) return frac(Pv.y * 12.5) < 0.5 ? 0.0 : 1.0;   // cuadro del atlas vacio: rayas horizontales de 8 cm
+    return xMap * hsBand;                                          // fuera de toda caja: franjas de profundidad
   }
   float m2 = xMap * xMap;
   float front = G.w > 1.5 ? max(G.x, 0.1) : max(IniParams.Load(int2(316, 0)).w, 0.1);
