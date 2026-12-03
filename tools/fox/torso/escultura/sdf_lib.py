@@ -52,7 +52,7 @@ class Grilla:
     """mitad x >= 0 del cuerpo (se espeja al final). paso en metros."""
     def __init__(s, lo=(0.0, 0.93, -0.14), hi=(0.36, 1.68, 0.23), paso=0.002):
         s.lo = np.array(lo, float); s.paso = paso; s.n = np.ceil((np.array(hi) - s.lo) / paso).astype(int) + 1
-        s.D = np.full(s.n, 1.0, np.float32)
+        s.D = np.full(s.n, 1.0, np.float32); s.warp = None
     def _caja(s, prim, margen):
         lo, hi = prim.caja(); lo = lo.copy(); hi = hi.copy()
         if lo[0] < 0.06: lo[0] = min(lo[0], -hi[0])
@@ -62,7 +62,9 @@ class Grilla:
         ax = [s.lo[k] + s.paso * np.arange(i0[k], i1[k]) for k in range(3)]
         return np.stack(np.meshgrid(*ax, indexing="ij"), -1)
     def _sim(s, prim, i0, i1):
-        P = s._pts(i0, i1); d = prim(P)
+        P = s._pts(i0, i1)
+        if s.warp is not None: P = s.warp(P)
+        d = prim(P)
         if prim.caja()[0][0] < 0.06: d = np.minimum(d, prim(P * [-1, 1, 1]))     # cerca del medio: tambien la copia espejada
         return d.astype(np.float32)
     def sumar(s, prim, k):
