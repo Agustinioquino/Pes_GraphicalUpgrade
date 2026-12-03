@@ -20,6 +20,11 @@ cbuffer cPrevMB : register(b3) { float4 qP[30]; };
 static float g_mbK = 0.0;
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
+// (03/12 sg9jj5, paso 3) CACHE DEL ESTADIO (pes_stcache.hlsli): panorama del estadio guardado en el mundo; lo enlaza la DLL (ssgi.cpp)
+Texture2D<float4> inStRad  : register(t6);   // rgb = luz x confianza, a = confianza
+Texture2D<float4> inStDist : register(t7);   // x = distancia x confianza, y = confianza
+#define PES_STCACHE_LOOKUP 1
+#include "pes_stcache.hlsli"
 
 float LinZ(float2 uv) { return c[21].z / (inDepth.SampleLevel(sPoint, uv, 0).x - c[21].w); }
 float3 PosV(float2 uv, float z) {
@@ -159,6 +164,32 @@ float4 mainV2(float4 pos, float2 uv, float z0, float Rg, float fr0, float rot, f
   // (01/11) conservacion de energia: los factores de forma de todo el hemisferio suman 1 como maximo. En pantalla las muestras
   // del fondo (lejos y grandes) se solapan vistas desde el pixel y la suma pasaba de 2 (la red saturaba a blanco).
   acc.rgb /= max(acc.a, 1.0);
+  // (03/12 sg9jj5, paso 3) REBOTE TIPO LUMEN: lo que el trazado en pantalla no cubrio del hemisferio (1 - la suma de los factores de
+  // forma) se le pregunta al cache del estadio con 2 rayos repartidos por coseno (la historia los promedia): las tribunas, el techo
+  // y los carteles iluminados le devuelven luz al jugador y a la cancha aunque esten fuera del cuadro o lejos del radio del rebote.
+  // La cancha no (ya la pone w42) ni el cielo (luz de cielo). 569: x on, y fuerza (0 = 0.7). Fila vacia = prendido
+  { float4 P569 = IniParams.Load(int2(569, 0)); bool on9 = all(P569 == 0.0) || P569.x > 0.5;
+    float missG = 1.0 - saturate(acc.a);
+    if (on9 && IniParams.Load(int2(610, 0)).x > 0.5 && missG > 0.02) {
+      float4 bx, by, bz; PESStBasis(bx, by, bz);
+      float3 pW = PESStToWorld(Pc, bx, by, bz);
+      float3 nW = PESStDirToWorld(Nc, bx, by, bz);
+      if (abs(pW.x) < 62.0 && abs(pW.z) < 43.0 && pW.y > -1.0 && pW.y < 30.0 && dot(nW, nW) > 1e-6) {   // en la cancha y sus bordes
+        nW = normalize(nW);
+        float3 t1 = normalize(cross(nW, abs(nW.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), t2 = cross(nW, t1);
+        float hN = rot * 0.15915494;
+        float3 sumS = 0;
+        [unroll] for (int rs = 0; rs < 2; rs++) {
+          float u1 = frac(hN * 7.31 + (rs + 0.5) * 0.5), u2 = frac(hN + rs * 0.5 + fr0 * 0.37);
+          float rr = sqrt(u1), ph = 6.2831853 * u2;
+          float3 dW = normalize(t1 * (rr * cos(ph)) + t2 * (rr * sin(ph)) + nW * sqrt(max(1.0 - u1, 0.0)));
+          sumS += PESStRadiance(pW + nW * 0.05, dW);
+        }
+        float kS = (all(P569 == 0.0) || P569.y <= 0.0) ? 0.7 : min(P569.y, 3.0);
+        acc.rgb += missG * 0.5 * kS * sumS * max(c[23].z * 2500.0, 0.0);
+      }
+    }
+  }
   return float4(acc.rgb, z0);
 }
 

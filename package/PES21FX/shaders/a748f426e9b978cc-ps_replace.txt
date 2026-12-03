@@ -129,6 +129,7 @@ float3 PESSunColor() {
 // === PES21 SOMBRAS v2 (Claude, 15/10): filtro estable de 16 muestras + sombras de contacto (PCSS) ===
 // y20: 0 = filtro original del juego, 1 = estable 16 muestras, 2 = PCSS (nitida al pie, mas suave lejos)
 // z20 radio en texeles | x21 escala PCSS, y21 radio maximo, z21 radio de busqueda | w21 = 1 rotar por frame (DLSS/TAA)
+static float g_pesBlkM = -1.0;   // (03/12) metros hasta el oclusor mas lejano que vio el filtro del mapa (-1 = no se sabe); lo usa la sombra por personaje
 static float g_pesDynMinR = 0.0;   // PES21 sol dinamico: radio minimo del filtro (lo fija main)
 float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, float rscale, float2 dzduv)
 {
@@ -153,7 +154,7 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
   float casS = cas < 0.5 ? 1.0 : (cas < 1.5 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
   if (SH.y > 1.5) {
     float searchR = max(SQ.z * rsN, 1.0);
-    float bsum = 0, bcnt = 0;
+    float bsum = 0, bcnt = 0, bmaxP = 0;
     [unroll] for (int j = 0; j < 8; j++) {
       float rj = sqrt((j + 0.5) / 8.0);
       float aj = j * 2.39996323 + rot;
@@ -161,9 +162,10 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
       float2 suj = clamp(uv + offj, lo, hi);
       float refj = ref + (rpb ? clamp(dot(offj, dzduv), -limT * rj * searchR, limT * rj * searchR) : 0.0);
       float d = g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, suj, 0).x;
-      if (d > refj) { bsum += d - refj; bcnt += 1; }
+      if (d > refj) { bsum += d - refj; bcnt += 1; bmaxP = max(bmaxP, d - refj); }
     }
     if (bcnt < 0.5) return 1.0;
+    g_pesBlkM = max(g_pesBlkM, bmaxP / max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casS), 1e-6));
     float avgB = bsum / bcnt;
     float4 P64s = IniParams.Load(int2(64,0));
     if (PH.z > 0.5 && P64s.x > 0.5 && P64s.y > 0.0) {
@@ -277,6 +279,7 @@ void main(
   r1.x = dot(r4.xyz, r4.xyz);
   r1.x = rsqrt(r1.x);
   r3.xyz = r4.xyz * r1.xxx;
+  float pesNlEarly = dot(normalize(pesLDir.xyz), float3(r3.x, r3.y, -r3.z));   // (03/12) N.L antes de la sombra (sombra por personaje)
   r1.x = r1.z * 1023 + 0.5;
   r1.x = (uint)r1.x;
   r1.y = (int)r1.x & 15;
@@ -487,6 +490,19 @@ void main(
   { float4 SH = IniParams.Load(int2(20,0));   // PES21 (Claude): definicion de sombras, x20 fuerza, w20 on/off
     if (SH.w > 0.5 && pesShScale < 1.01) { float sd = saturate(SH.x) * 1.0; float lo = 0.3 * sd;
       r0.x = lerp(r0.x, smoothstep(lo, 1.0 - lo, r0.x), sd); } }   // solo la penumbra (0 y 1 no cambian)
+  // (03/12 sg9jj5) SOMBRA POR PERSONAJE (pes_headshadow.hlsli, t30): el atlas de cuerpo entero de los jugadores cercanos refina ACA la
+  // sombra dinamica del mapa (jugadores, pelota, arco), antes de las nubes, del techo y de la mascara del estadio. Antes se mezclaba al
+  // final y pisaba todo eso: el jugador parado en la sombra del estadio quedaba con la cabeza y el pecho al sol. Tela y piso: sombra
+  // entera con penumbra segun la distancia; piel y pelo: las reglas de la cara de siempre
+  float pesHsKeep = 0.0;
+  { float2 hsS0 = v0.xy / v0.ww, hsU0 = v1.xy / v1.ww;
+    float hsD0 = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, hsU0, 0).x;
+    float hsZ0 = g_psScene.m_projectionParam.z / (hsD0 - g_psScene.m_projectionParam.w);
+    float3 hsP0 = float3((hsS0 - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * hsZ0, hsZ0);
+    float hsZs0 = hsZ0 < 0.0 ? -1.0 : 1.0;
+    hsP0 *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs0, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs0, hsZs0);
+    int hsKind = (matType == 0) ? ((abs(skinTag - 0.98039) < 0.003 || abs(skinTag - 0.98823529) < 0.0015) ? 0 : 1) : 2;
+    r0.x = PESCharShadowEarly(r0.x, hsP0, pesNlEarly, g_samplerLinear_Clamp_s, hsKind, g_pesBlkM, ddx(hsP0), ddy(hsP0), pesHsKeep); }
   // === PES21 sombra de nubes (18/10): la misma capa de nubes del cielo tapa el sol en la cancha (z85 = fuerza) ===
   { PESCloudParams CPs = PESCloudLoad(g_psSystem.m_timeParam.z); float cK = saturate(CPs.shK);   // (21/10) z85 con nubes volumetricas, z152 con solo sombras
     if (CPs.sh > 0.5 && cK > 0.001) {
@@ -711,7 +727,7 @@ void main(
       float cs = 1.0 - saturate(occ * fade * csK * eM.x * eM.y);
       csDbg = cs;
       if (isSkin) cs = lerp(1.0, cs, 0.85);                        // en la piel la luz se difunde: sombra mas suave
-      r0.xyz *= cs;
+      r0.xyz *= lerp(cs, 1.0, pesHsKeep);   // (03/12) piel y pelo dentro de la caja: como hacia la mezcla vieja del atlas
     }
   }
   // (23/11 ru34vc) SOMBRAS DE CONTACTO v3 (x526 = 1, pes_contact3.hlsli): rayo medido en pixeles, profundidad correcta con la perspectiva,
@@ -728,7 +744,7 @@ void main(
       float cs3 = PESContactShadow3(sC3, uC3, Am3, Bm3, pxU3, normalize(pesLDir.xyz), matType, skinTag, jit3);
       csDbg = cs3;
       if (isSkin) cs3 = lerp(1.0, cs3, 0.85);       // en la piel la luz se difunde: sombra mas suave (como la v2)
-      r0.xyz *= cs3;
+      r0.xyz *= lerp(cs3, 1.0, pesHsKeep);
     } }
   // (27/10) sombras entre hojas (x313): la sombra de cada hoja sobre las de atras, hacia el sol
   { float2 sT = v0.xy / v0.ww, uT = v1.xy / v1.ww;
@@ -747,7 +763,7 @@ void main(
     float hsZs = hsZ < 0.0 ? -1.0 : 1.0;   // (27/10 d) a la vista de la proyeccion (z positiva hacia adelante), como la DLL
     hsP *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs, hsZs);
     pesHsP = hsP;
-    r0.xyz = PESHeadShadowMix(r0.xyz, hsP, rawNdotL, g_samplerLinear_Clamp_s); }   // (02/11) dentro de la caja de la cabeza manda el atlas
+    }   // (03/12) la mezcla del atlas se hace antes (PESCharShadowEarly, junto al filtro del mapa)
   float3 shadowRGB = r0.xyz;
   shadowScalar = saturate(r0.x);
   if (isSkin) {

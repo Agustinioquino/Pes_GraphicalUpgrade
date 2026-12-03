@@ -1312,6 +1312,17 @@ bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** loc
 // nunca), de pie (cabeza arriba de 1.3 m) si hay alguno. El fijado (*lock) sigue mientras este en la cancha aunque su dato sea viejo (con la
 // repeticion en pausa el juego puede dejar de evaluar los esqueletos); si no, el mas cerca de pt (la pelota). Antes la camara de la repeticion
 // no tenia caras de la cancha al primer cuadro y se quedaba con un suplente sentado para toda la prueba
+// (03/12 sg9jj5) la cabeza (centro de la cara) de UN personaje por su nodo, si se publico hace menos de maxAge segundos: la usan la
+// sombra por personaje (reglas de la cara solo cerca de la cabeza) y las capsulas de luz de ambiente (headshadow.cpp)
+bool ExprHeadOfNode(const void* node, float c[3], double maxAge) {
+    if (!node) return false;
+    std::lock_guard<std::mutex> lk(s_hpMx);
+    const double now = Now();
+    for (int i = 0; i < kHpN; i++) if (s_hp[i].node == node) {
+        if (now - s_hp[i].t >= maxAge) return false;
+        memcpy(c, s_hp[i].c, 12); return true; }
+    return false;
+}
 bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge) {
     std::lock_guard<std::mutex> lk(s_hpMx);
     const double now = Now();
@@ -1467,7 +1478,7 @@ static void FrameBody(const void* skel) {
                 const float on = S->farOff ? lim * 0.9f : lim * 1.1f;   // histeresis +-10 %: no se prende y apaga en el borde
                 S->farOff = dist > on;
                 if (S->farOff) { for (int d = 0; d < kND; d++) if (S->wHave[d]) Release(*S, d); s_far.fetch_add(1, std::memory_order_relaxed);
-                    if (PruebaWantsHead()) { ProfResolve(*S, fr); PublishHead(*S); }   // (30/11 sg9jj5) la prueba completa busca la cara tambien de los lejanos (repeticion con tele: todos lejos); quien es sale de ProfResolve
+                    if (PruebaWantsHead() || CapsWantsHead()) { ProfResolve(*S, fr); PublishHead(*S); }   // (03/12) + capsulas / sombra por personaje   // (30/11 sg9jj5) la prueba completa busca la cara tambien de los lejanos (repeticion con tele: todos lejos); quien es sale de ProfResolve
                     return; }
             }
         } else S->farOff = false;
@@ -1676,7 +1687,7 @@ static void FrameBody(const void* skel) {
         if (nt || nb) { s_ganiLid[0] = nt ? -(at / nt - 0.43633f) * gW : 0.0f; s_ganiLid[1] = nb ? -(ab2 / nb + 0.08727f) * gW : 0.0f; s_ganiLidOn = true; }
     }
     s_poseG[0] = pNeu; s_poseG[1] = pAng; s_poseG[2] = pSmi; s_poseG[3] = pSur; s_poseG[4] = pGri; s_poseG[5] = pPuc; s_poseProf = PF;
-    if ((FreeCamActive() && g_cfg.live[346][0] > 0.5f) || MenuViewCamWantsHead() || PruebaWantsHead()) PublishHead(*S);   // (30/11 sg9jj5) + la prueba completa (antes sin 'seguir la cara' no habia ninguna cara: 'no hay ninguna cara a la vista')   // (02/11) camara libre "seguir la cara"; (15/11) doble clic por zonas del visor de Apariencia (menumouse.cpp)
+    if ((FreeCamActive() && g_cfg.live[346][0] > 0.5f) || MenuViewCamWantsHead() || PruebaWantsHead() || CapsWantsHead()) PublishHead(*S);   // (30/11 sg9jj5) + la prueba completa (antes sin 'seguir la cara' no habia ninguna cara: 'no hay ninguna cara a la vista')   // (02/11) camara libre "seguir la cara"; (15/11) doble clic por zonas del visor de Apariencia (menumouse.cpp)
     float deg = 0.0f; if (JawAngle(*S, jc, &deg)) { S->angMin = (std::min)(S->angMin, deg); S->angMax = (std::max)(S->angMax, deg); S->angN++; }
     // (03/11, Agustin: con x340 = 0 "no cambia nada") al apagar, lo ultimo escrito quedaba puesto: el juego no reescribe todos los
     // huesos de la cara en cada cuadro (editor quieto), asi que la cara seguia deformada. Ahora al apagar se devuelve la base del juego
