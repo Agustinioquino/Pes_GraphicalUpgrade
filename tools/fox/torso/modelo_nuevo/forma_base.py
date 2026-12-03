@@ -74,9 +74,13 @@ def forma_base(fmdl, ref_npz, arm_fmdl, neck_fmdl=None, camisetas=(), vueltas=8)
         obj = tr * w_ref[:, None] + Pp * (1 - w_ref[:, None])
         P = P + (G @ (obj - P)) * w_fijo[:, None]
     if len(camisetas):                                                                  # entrar bajo las camisetas del juego
-        tope = tope_camisetas(K, N0, camisetas)
-        for it in range(4):
-            h = ((P - K) * N0).sum(1); sobra = np.maximum(h - tope, 0); P = P - N0 * (G @ sobra if it < 2 else sobra)[:, None] * w_fijo[:, None]
+        tope = tope_camisetas(K, N0, camisetas); tope = np.minimum(G @ (G @ tope), tope + 0.002)      # tope suave (la tela tiene pliegues); margen real >= 2 mm
+        for it in range(3):
+            h = ((P - K) * N0).sum(1); P = P - N0 * (G @ np.maximum(h - tope, 0))[:, None] * w_fijo[:, None]
+        h = ((P - K) * N0).sum(1); P = P - N0 * np.maximum(h - tope - 0.0015, 0)[:, None] * w_fijo[:, None]
+    for s_ in (1, -1):                                                                  # tetillas: se mueven enteras con la piel de alrededor
+        r = np.linalg.norm(K - TM.TETILLA * [s_, 1, 1], axis=1); aro = (r > 0.011) & (r < 0.018); w = 1 - TM.ss(0.007, 0.011, r)
+        if aro.any(): P = P + w[:, None] * ((P - K)[aro].mean(0) - (P - K))
     # union con el brazo: el anillo de la manga va sobre el anillo del brazo; el corrimiento se reparte en los ultimos 5 cm
     dm, im = cKDTree(K[manga]).query(K); cae = 1 - TM.ss(0.0, 0.05, dm)
     for it in range(3):
