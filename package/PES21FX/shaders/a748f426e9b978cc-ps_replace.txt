@@ -722,7 +722,9 @@ void main(
     dS3 = (abs(dS3) < 1e-9) ? 1e-9 : dS3;
     float2 Am3 = dU3 / dS3, Bm3 = uC3 - Am3 * sC3;
     if (IniParams.Load(int2(526,0)).x > 0.5 && IniParams.Load(int2(52,0)).w > 0.5 && rawNdotL > 0.02 && r0.x > 0.03) {
-      float jit3 = frac(52.9829189 * frac(dot(v2.xy, float2(0.06711056, 0.00583715))) + frac(g_psSystem.m_timeParam.z * 7.31));
+      // (03/12, Agustin: "las sombras de los jugadores sobre el pasto perdieron calidad, antialiasing"; hilo de luz: el ruido por cuadro cuenta con
+      // que el TAA lo promedie y a 10-12 FPS el borde de la sombra larga 538 salia granulado y titilando) en el pasto el ruido queda fijo por pixel
+      float jit3 = frac(52.9829189 * frac(dot(v2.xy, float2(0.06711056, 0.00583715))) + (matType == 3 ? 0.0 : frac(g_psSystem.m_timeParam.z * 7.31)));
       float cs3 = PESContactShadow3(sC3, uC3, Am3, Bm3, pxU3, normalize(pesLDir.xyz), matType, skinTag, jit3);
       csDbg = cs3;
       if (isSkin) cs3 = lerp(1.0, cs3, 0.85);       // en la piel la luz se difunde: sombra mas suave (como la v2)
