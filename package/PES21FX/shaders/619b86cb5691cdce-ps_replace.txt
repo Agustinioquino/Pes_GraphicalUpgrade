@@ -1700,12 +1700,17 @@ void main(
   // volumen (frente y pomulos claros; bajo las cejas, la nariz y el menton mas oscuro). x on (fila vacia = on), y hondura de la oclusion
   // a la sombra (0 = 1.3), z volumen (0 = 1), w cuantas veces mas fuerte es el sol que el ambiente (0 = 3)
   float4 PAN = IniParams.Load(int2(611,0)); bool pesAmbN = cmpOn && (all(PAN == 0.0) || PAN.x > 0.5);
+  bool pesEngN; { float4 P612c = IniParams.Load(int2(612,0)); pesEngN = all(P612c == 0.0) || P612c.x > 0.5; }   // 612: oclusion del motor rehecha (c7d0518d)
   { // PES21 GTAO (20/10): oclusion por horizontes de la DLL mezclada con el SSAO del juego (y132: 0 solo juego .. 1 solo GTAO).
     // (24/10 g) se lee en uvC: r0.x ya tiene la oclusion del juego (antes se leia en (oclusion, v): una columna equivocada)
     float4 GT = IniParams.Load(int2(132,0));
     // (03/12 sg9jj5) 611 OCLUSION NUEVA: fuera del pasto (jugadores, pelota, estadio, publico) la oclusion del juego (SSAO borroso, de baja resolucion) deja de mezclarse
     // cruda: manda la GTAO entera (la del juego solo queda como tope suave). Con 611 apagado: la mezcla de y132 como siempre
-    if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x; r0.x = lerp(r0.x, min(r0.x * 0.35 + 0.65, g), (pesAmbN && tyC != 3) ? 1.0 : saturate(GT.y)); }
+    // (03/12 b) con 612 (el pase de oclusion del motor rehecho en c7d0518d: formas grandes, radio ~1.2 m) las dos escalas se multiplican:
+    // GTAO (detalle fino, 60 cm) x raiz de la del motor (lo que se pisan entre las dos no se cuenta doble)
+    if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x;
+      if (pesAmbN && pesEngN && tyC != 3) r0.x = g * sqrt(saturate(r0.x));
+      else r0.x = lerp(r0.x, min(r0.x * 0.35 + 0.65, g), (pesAmbN && tyC != 3) ? 1.0 : saturate(GT.y)); }
   }
   float aoRaw = saturate(r0.x);
   float3 occRGB = r0.xxx;
@@ -1861,7 +1866,7 @@ void main(
           float r3 = sqrt(rmm * rmm + dzmm * dzmm);
           float3 w = (exp(-r3 / dmm) + exp(-r3 / (3.0 * dmm))) / dmm * (kW[oi] * dmm.r) * (rmm / max(r3, 1e-4));
           float aS = inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvS, 0).x;
-          if (gOn) aS = lerp(aS, min(aS * 0.35 + 0.65, PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvS, 0).x), pesAmbN ? 1.0 : saturate(GTo.y));
+          if (gOn) { float gS = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvS, 0).x; aS = (pesAmbN && pesEngN) ? gS * sqrt(saturate(aS)) : lerp(aS, min(aS * 0.35 + 0.65, gS), pesAmbN ? 1.0 : saturate(GTo.y)); }
           acc += w * aS; ws += w;
         }
         occRGB = lerp(occRGB, acc / max(ws, 1e-6), saturate(P11.z) * nearK);
