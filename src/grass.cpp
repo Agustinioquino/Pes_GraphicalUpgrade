@@ -154,6 +154,11 @@ static inline uint16_t F16(float v) {   // float -> half (sin NaN/inf)
 }
 static std::atomic<float> s_adapt{1.0f};   // (27/10 o) densidad adaptativa por FPS (fila 333)
 static float s_adaptV[2] = { 1.0f, 1.0f };  // (08/11 z) densidad adaptativa guardada por vista: [0] lejos (x333 / y333), [1] cerca (x410 / y410)
+// (03/12) adaptativa v3: parte del tope total de hojas 3D (gPad[5].z). Log 03/12 00:34-00:36: hojas 3D en el tope 819k = pasto de cerca
+// 45-60 ms de 85-95 ms del cuadro; la v2 bajaba solo las tarjetas (x0.60), los FPS no se movian (11 -> 11) y se rendia ("el limite es
+// otro"). Ahora en vistas cercanas baja primero las hojas 3D (hasta y410, que la v2 ignoraba con su piso fijo 0.6) y despues las tarjetas;
+// el compute reparte el tope por turnos (primer plano primero), asi que se ralea primero el anillo y la media distancia
+static std::atomic<float> s_bladeAd{1.0f};
 static float Halton(int i, int b) { float f = 1.0f, r = 0.0f; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
 static void DenseRelease() { auto rel = [](DenseLevel& L) { if (L.pos) L.pos->Release(); if (L.uv) L.uv->Release(); if (L.ib) L.ib->Release(); L = DenseLevel(); }; for (auto& L : s_dense) rel(L); for (auto& L : s_denseExt) rel(L); s_denseBuilt = false; }
 static void BuildDense(float curv) {
@@ -895,6 +900,10 @@ void GrassPresent() {
       // (08/11 y, Agustin: "esas opciones no optimizan nada") con Calidad Ultra (x61 = 4) la adaptativa quedaba apagada sin avisar: el log no
       // tenia ninguna linea "pasto adaptativo" y mover x333 no cambiaba nada. Ahora vale en todas las calidades (x333 < 20 = apagada) y se anota
       s_adaptTm.store(target >= 20.0f, std::memory_order_relaxed);
+      // (03/12) hojas 3D: fuera de las vistas cercanas (o con la adaptativa apagada) vuelven al 100 % de a poco (sin saltos al cambiar de toma)
+      { static double nextBd = 0.0; if (!useN && tn >= nextBd) { nextBd = tn + 0.5; s_bladeAd.store((std::min)(1.0f, s_bladeAd.load() * 1.06f)); } }
+      const bool bladesHere = useN && s_bladeLast.load() && s_bladeSum.load() > 20000;
+      const float bdFloor = g_cfg.live[410][1] > 0.05f ? std::clamp(g_cfg.live[410][1], 0.2f, 1.0f) : 0.35f;
       if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
           if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 30.0; Log("pasto adaptativo: apagado (x333 = %.0f; hace falta 20 o mas)", target); } }
       else if (tn >= nextAdj && ema > 0.0f) { nextAdj = tn + 0.5;
@@ -902,7 +911,8 @@ void GrassPresent() {
           // (11/11 l, Agustin: "la densidad automatica no funciona correctamente para ganar fps", captura a 15 FPS con x333 = 59: el pasto
           // quedo al minimo x0.61 y los FPS siguieron en 15) si bajar el pasto no sube los FPS el cuello de botella es otro (la luz, el
           // SSGI, la CPU): se vuelve al 100 % y la adaptativa descansa 60 s. Se mide desde que empieza a bajar (fps0 con a0)
-          static float fps0 = 0.0f, a0 = 1.0f; static double t0 = 0.0, restUntil = 0.0;
+          static float fps0 = 0.0f, a0 = 1.0f, bd0 = 1.0f; static double t0 = 0.0, restUntil = 0.0;
+          float bd = s_bladeAd.load();
           // (13/11, Agustin: "la densidad adaptativa no funciona, se pierde calidad igual ... el pasto mas lejano carga una version de poca
           // cantidad") ADAPTATIVA v2. Su log: el pasto medio y lejano cuesta 0.1-0.4 ms y el de cerca 2-15 ms con el cuadro en 46-75 ms; la v1
           // recortaba SOLO el medio y el lejano (lo barato y lo que mas se ve ralo) y nunca el de cerca. Ahora: el medio y el lejano siempre al
@@ -911,24 +921,26 @@ void GrassPresent() {
           floorA = (std::max)(floorA, 0.6f);
           const float gMs = s_grassMsEma.load(), frMs = ema * 1000.0f, share = (gMs >= 0.0f && frMs > 0.0f) ? gMs / frMs : -1.0f;
           static double nextLogS = 0.0;
-          if (tn < restUntil) { a = (std::min)(1.0f, a * 1.06f); }
+          if (tn < restUntil) { a = (std::min)(1.0f, a * 1.06f); bd = (std::min)(1.0f, bd * 1.06f); }
           else if (fps < target * 0.97f && share >= 0.0f && share < 0.25f) {
-            a = (std::min)(1.0f, a * 1.06f); fps0 = 0.0f;
+            a = (std::min)(1.0f, a * 1.06f); bd = (std::min)(1.0f, bd * 1.06f); fps0 = 0.0f;
             if (tn >= nextLogS && g_cfg.live[58][3] > 0.5f) { nextLogS = tn + 10.0; Log("pasto adaptativo v2: FPS %.0f (objetivo %.0f) pero el pasto es %.1f ms de %.1f ms del cuadro (%.0f %%): sacar pasto no llega, no se recorta", fps, target, gMs, frMs, 100.0f * share); }
           }
           else {
             if (fps < target * 0.97f) {
-              if (a >= 0.999f || fps0 <= 0.0f) { fps0 = fps; a0 = a; t0 = tn; }
-              a = (std::max)(floorA, a * 0.93f);
+              if ((a >= 0.999f && bd >= 0.999f) || fps0 <= 0.0f) { fps0 = fps; a0 = a; bd0 = bd; t0 = tn; }
+              // (03/12) primero las hojas 3D (lo mas caro), despues las tarjetas de cerca
+              if (bladesHere && bd > bdFloor + 1e-3f) bd = (std::max)(bdFloor, bd * 0.88f); else a = (std::max)(floorA, a * 0.93f);
+              const bool atFloor = a <= floorA + 1e-3f && (!bladesHere || bd <= bdFloor + 1e-3f);
               // a los 6 s de bajar (o en el minimo) se compara: menos del 30 % de pasto sacado con menos de 5 % de FPS ganados = inutil
-              if (tn - t0 > 6.0 && (a <= floorA + 1e-3f || a < a0 * 0.75f) && fps < fps0 * 1.05f) {
-                  Log("pasto adaptativo: bajar el pasto no sube los FPS (%.0f con x%.2f -> %.0f con x%.2f): el limite es otro, vuelve al 100 %% y descansa 60 s", fps0, a0, fps, a);
-                  a = 1.0f; restUntil = tn + 60.0; fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
+              if (tn - t0 > 6.0 && (atFloor || a * bd < a0 * bd0 * 0.75f) && fps < fps0 * 1.05f) {
+                  Log("pasto adaptativo: bajar el pasto no sube los FPS (%.0f con x%.2f / hojas 3D x%.2f -> %.0f con x%.2f / x%.2f): el limite es otro, vuelve al 100 %% y descansa 60 s", fps0, a0, bd0, fps, a, bd);
+                  a = 1.0f; bd = 1.0f; restUntil = tn + 60.0; fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
               }
-            } else { fps0 = 0.0f; if (fps > target * 1.10f) a = (std::min)(1.0f, a * 1.06f); }   // (27/10 q) 1.03 -> 1.06: volvia al 100 % en 15 s, ahora en 8
+            } else { fps0 = 0.0f; if (fps > target * 1.10f) { if (a < 0.999f) a = (std::min)(1.0f, a * 1.06f); else bd = (std::min)(1.0f, bd * 1.06f); } }   // (27/10 q) 1.03 -> 1.06: volvia al 100 % en 15 s, ahora en 8; (03/12) primero las tarjetas, despues las hojas 3D
           }
-          s_adapt = a; s_adaptV[useN ? 1 : 0] = a;
-          if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 10.0; Log("pasto adaptativo v2 (%s): FPS %.0f (objetivo %.0f), pasto %.1f ms (%.0f %% del cuadro) -> cerca x%.2f, medio y lejos al 100 %% (minimo %.2f, calidad %d, parcelas %d/%d/%d)", useN ? "vista cercana, fila 410" : "general, fila 333", fps, target, gMs, share >= 0.0f ? 100.0f * share : -1.0f, a, floorA, (int)(g_cfg.live[61][0] + 0.5f), g_grassDbg.ring[0], g_grassDbg.ring[1], g_grassDbg.ring[2]); } } }
+          s_adapt = a; s_adaptV[useN ? 1 : 0] = a; if (useN) s_bladeAd.store(bd);
+          if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 10.0; Log("pasto adaptativo v3 (%s): FPS %.0f (objetivo %.0f), pasto %.1f ms (%.0f %% del cuadro) -> hojas 3D x%.2f (minimo %.2f, y410), cerca x%.2f, medio y lejos al 100 %% (minimo %.2f, calidad %d, parcelas %d/%d/%d)", useN ? "vista cercana, fila 410" : "general, fila 333", fps, target, gMs, share >= 0.0f ? 100.0f * share : -1.0f, s_bladeAd.load(), bdFloor, a, floorA, (int)(g_cfg.live[61][0] + 0.5f), g_grassDbg.ring[0], g_grassDbg.ring[1], g_grassDbg.ring[2]); } } }
     if (s_vbState.load() == 1 && s_vbStage && g_dev.imm) {
         D3D11_MAPPED_SUBRESOURCE m;
         if (SUCCEEDED(g_dev.imm->Map(s_vbStage, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) {
@@ -1340,7 +1352,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // (11/11 m) gPad[4].y: relleno del atlas bajo las hojas 3D (y403); gPad[5] (hojas 3D) ya en los niveles 0..2: el nivel 0 cuenta sus
         // tarjetas con el alto del relleno donde hay hojas 3D (antes gPad[5] se llenaba despues y en los niveles 0..2 valia 0)
         cull[37] = bladeOn ? NatFill() : 0.0f;
-        cull[40] = bladeOn ? bladeThr : 0.0f; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt; cull[43] = (float)kBladeIpb;
+        cull[40] = bladeOn ? bladeThr : 0.0f; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt * s_bladeAd.load(); cull[43] = (float)kBladeIpb;   // (03/12) x adaptativa v3
         cull[44] = narrowThr; cull[45] = narrowMul; cull[46] = (float)kBladeIpbN;
         cull[47] = bladeOn ? std::clamp(g_cfg.live[441][3], 0.0f, 30.0f) : 0.0f;   // (02/12 e) w441: metros de hojas 3D sueltas mas alla del umbral w410 (gPad[6].w)
         // (26/10 d) reclamo del cuadro: la primera emision que la GPU ejecuta despues del Present se queda con el cuadro (Count[18] = 1);
@@ -1364,7 +1376,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         }
         // (11/11, Agustin: "solo de cerca siiiii", "para primerisimos primer plano nada mas") HOJAS 3D (z410, solo el natural): celdas de 0.5 m
         // que miden >= w410 px/m (1200 si 0); z408 cantidad (hojas por celda hasta 4096 x z408 y un tope total de 200000 x z408 x adaptativa, minimo 0.6)
-        /* (11/11 m) cull[40..43] se llenan arriba, antes de los niveles 0..2 */ cull[40] = bladeThr; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt;   /* (11/11 l) sin adaptativa */   // (11/11 g) 60000 -> 200000: en la captura 13.54 habia 219 hojas por celda de 0.5 m (se veia el suelo negro entre las hojas); la adaptativa no baja de 0.6 (solo primerisimos planos) cull[43] = (float)kBladeIpb;
+        /* (11/11 m) cull[40..43] se llenan arriba, antes de los niveles 0..2 */ cull[40] = bladeThr; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt * s_bladeAd.load();   /* (11/11 l) sin adaptativa; (03/12) con la v3 */   // (11/11 g) 60000 -> 200000: en la captura 13.54 habia 219 hojas por celda de 0.5 m (se veia el suelo negro entre las hojas); la adaptativa no baja de 0.6 (solo primerisimos planos) cull[43] = (float)kBladeIpb;
         if (bladeOn && !(lvOff & 8)) {
             UINT gw = (UINT)ceilf(2.0f * halfL / 0.5f), gh = (UINT)ceilf(2.0f * halfW / 0.5f);
             cull[0] = 5.0f; cull[1] = 0.5f; cull[7] = (float)gw; cull[8] = (float)gh;
