@@ -1691,7 +1691,7 @@ void main(
     }
   }
   r0.x = inOcclusion.Sample(g_samplerLinear_Clamp_s, r0.xy).x;
-  // === PES21 (03/12 sg9jj5) 611 OCLUSION AMBIENTAL NUEVA. Agustin (capturas 12:19-12:26 con cada opcion apagada): "parece que muchas
+  // === PES21 (03/12 sg9jj5) 613 OCLUSION AMBIENTAL NUEVA. Agustin (capturas 12:19-12:26 con cada opcion apagada): "parece que muchas
   // funciones no hacen nada, hay que rehacer la oclusion ambiental", "habria que re hacer la oclusion del juego". Medido en sus capturas:
   // a la sombra casi ninguna opcion cambiaba la imagen. La oclusion multiplicaba TODA la luz difusa (la del sol tambien), por eso se le
   // fueron poniendo pisos y mezclas que la aplanaron. 15:43 "la oclusion ambiental en general ... de todos los aspectos del juego". Ahora (todo menos el pasto, que tiene su propio alivio x108; el volumen del punto 3 solo en personajes y pelota): 1) la oclusion apaga solo la parte de la luz que es de
@@ -1699,13 +1699,13 @@ void main(
   // de la mezcla con el SSAO del juego; 3) el ambiente tiene direccion: llega mas de arriba (cielo) que de abajo, asi la sombra tiene
   // volumen (frente y pomulos claros; bajo las cejas, la nariz y el menton mas oscuro). x on (fila vacia = on), y hondura de la oclusion
   // a la sombra (0 = 1.3), z volumen (0 = 1), w cuantas veces mas fuerte es el sol que el ambiente (0 = 3)
-  float4 PAN = IniParams.Load(int2(611,0)); bool pesAmbN = cmpOn && !mouthM && (all(PAN == 0.0) || PAN.x > 0.5);   // nunca en el interior de la boca (regla)
+  float4 PAN = IniParams.Load(int2(613,0)); bool pesAmbN = cmpOn && !mouthM && (all(PAN == 0.0) || PAN.x > 0.5);   // nunca en el interior de la boca (regla)
   bool pesEngN; { float4 P612c = IniParams.Load(int2(612,0)); pesEngN = all(P612c == 0.0) || P612c.x > 0.5; }   // 612: oclusion del motor rehecha (c7d0518d)
   { // PES21 GTAO (20/10): oclusion por horizontes de la DLL mezclada con el SSAO del juego (y132: 0 solo juego .. 1 solo GTAO).
     // (24/10 g) se lee en uvC: r0.x ya tiene la oclusion del juego (antes se leia en (oclusion, v): una columna equivocada)
     float4 GT = IniParams.Load(int2(132,0));
-    // (03/12 sg9jj5) 611 OCLUSION NUEVA: fuera del pasto (jugadores, pelota, estadio, publico) la oclusion del juego (SSAO borroso, de baja resolucion) deja de mezclarse
-    // cruda: manda la GTAO entera (la del juego solo queda como tope suave). Con 611 apagado: la mezcla de y132 como siempre
+    // (03/12 sg9jj5) 613 OCLUSION NUEVA: fuera del pasto (jugadores, pelota, estadio, publico) la oclusion del juego (SSAO borroso, de baja resolucion) deja de mezclarse
+    // cruda: manda la GTAO entera (la del juego solo queda como tope suave). Con 613 apagado: la mezcla de y132 como siempre
     // (03/12 b) con 612 (el pase de oclusion del motor rehecho en c7d0518d: formas grandes, radio ~1.2 m) las dos escalas se multiplican:
     // GTAO (detalle fino, 60 cm) x raiz de la del motor (lo que se pisan entre las dos no se cuenta doble)
     if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x;
@@ -1754,7 +1754,7 @@ void main(
         float3 LdK = pLc_dir.xyz; float nlK = 0.0;
         if (dot(LdK, LdK) > 1e-6) { float3 LWk = PESViewDirToWorld(normalize(LdK), kx, ky, kz); nlK = saturate(dot(nWk, normalize(LWk + 1e-6))); }
         float sunK = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
-        float ambK = (pesAmbN && tyC != 3) ? 1.0 : 1.0 / (1.0 + (PK.z > 0.01 ? PK.z : 4.0) * sunK * nlK);   // (03/12) con 611 el reparto sol / ambiente lo hace la oclusion nueva (abajo)
+        float ambK = (pesAmbN && tyC != 3) ? 1.0 : 1.0 / (1.0 + (PK.z > 0.01 ? PK.z : 4.0) * sunK * nlK);   // (03/12) con 613 el reparto sol / ambiente lo hace la oclusion nueva (abajo)
         float vK = saturate(1.0 - min(occK, 0.7) * ((all(PK == 0.0) || PK.y <= 0.0) ? 1.0 : min(PK.y, 2.0)) * ambK);
         aoRaw *= vK; occRGB *= vK;
       }
@@ -2139,18 +2139,18 @@ void main(
           }
         }
       } }
-    { // (03/12 sg9jj5) 611 OCLUSION AMBIENTAL NUEVA (ver arriba): la oclusion sobre la parte de ambiente y con direccion
+    { // (03/12 sg9jj5) 613 OCLUSION AMBIENTAL NUEVA (ver arriba): la oclusion sobre la parte de ambiente y con direccion
       [branch] if (pesAmbN && tyC != 3 && zsk > 0.1 && zsk < 400.0) {
         // todo en espacio de vista, con las mismas cuentas del bloque 259 (arriba del mundo = fila 1 de m_view, del lado del sol)
         float3 nN = PESDecN(uvC); nN.z = -nN.z;
         if (geoOk) nN = normalize(Nsk + pesDB);                                                          // 556: normal doblada de cerca
-        float nlN = 0.0, upN611 = 0.0; float3 LdN = pLc_dir.xyz;
+        float nlN = 0.0, upN613 = 0.0; float3 LdN = pLc_dir.xyz;
         if (dot(LdN, LdN) > 1e-6 && dot(nN, nN) > 1e-6) {
           LdN = normalize(LdN); nN = normalize(nN);
           nlN = saturate(dot(nN, LdN));
           float3 upN3 = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
           if (dot(LdN, upN3) < 0) upN3 = -upN3;
-          upN611 = dot(nN, upN3) * smoothstep(0.0, 0.2, dot(LdN, upN3));                                 // de noche (sin sol arriba) no hay cielo que mande
+          upN613 = dot(nN, upN3) * smoothstep(0.0, 0.2, dot(LdN, upN3));                                 // de noche (sin sol arriba) no hay cielo que mande
         }
         float shN = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shN *= shN;        // el juego usa la visibilidad al cuadrado
         float ambN = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shN * nlN);                  // parte de la luz difusa que es de ambiente
@@ -2158,7 +2158,7 @@ void main(
         { float eN = PAN.y > 0.01 ? min(PAN.y, 2.5) : 1.3; vN = pow(clamp(vN, 0.03, 1.0), tyC <= 1 ? eN : 0.5 * eN + 0.5); }   // estadio y publico: la mitad de la hondura extra
         if (skinC) vN = max(vN, float3(0.20, 0.13, 0.12));                                               // la piel siempre deja pasar algo de luz por los costados
         float kvN = (tyC > 1 || PAN.z < 0.0) ? 0.0 : (PAN.z > 0.01 ? min(PAN.z, 2.0) : 1.0) * lerp(0.42, 0.14, shN);   // a la sombra el piso cercano tambien esta a la sombra: manda el cielo
-        float sN = clamp(1.0 + kvN * upN611, 0.45, 1.6);
+        float sN = clamp(1.0 + kvN * upN613, 0.45, 1.6);
         aoD = lerp(1.0, vN * sN, ambN);
       }
     }
