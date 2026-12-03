@@ -17,7 +17,7 @@ Texture2D<float> PESHeadShadow : register(t30);
 //   0 = piel y pelo: cerca de la CABEZA (filas 563..566, a menos de ~25 cm del centro de la cara) las reglas de la cara de siempre
 //       (penumbra ancha, deja pasar 25-45 % de luz, fuerza y309); en brazos, piernas y cuello bajo, sombra entera como la tela
 //       (Agustin: "el kit debe dar una sombra mas real sobre el cuerpo con respecto a el angulo de la luz o el sol")
-//   1 = tela y resto del personaje: sombra entera, penumbra fisica (2 mm en el contacto, + 1.2 cm por metro hasta el oclusor)
+//   1 = tela y resto del personaje: sombra entera, penumbra fisica (2 mm en el contacto, + 1.2 cm por metro hasta el oclusor), sesgo de 2 cm
 //   2 = piso y todo lo demas: igual que 1, sin sesgo de tela
 // Arreglos de fondo (valen para las tres):
 //   - caja vacia (el jugador no entro en la cascada que la DLL repite): la caja no cuenta. Antes borraba la sombra del mapa
@@ -64,17 +64,21 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   float slotPx = v2 ? max(G.z, 256.0) : 1024.0, atlasTx = 0.5 / slotPx;   // un texel del atlas en uv
   float uvPerM = 0.25 / hf;                                        // la caja (2 hf metros) ocupa medio atlas
   bool rev = (hsFl & 1) != 0;
-  // pendiente del receptor en la caja: metros de profundidad por metro en x / y (Isidoro 2006). Solo tela y piso
+  // pendiente del receptor en la caja: metros de profundidad por metro en x / y (Isidoro 2006). Tela, piso y piel del cuerpo; en la
+  // cara no (faceW = 1: queda como siempre)
   float2 gR = 0.0;
-  if (kind != 0) {
+  {
     float3 a = float3(dot(dPx, R), dot(dPx, Up), dot(dPx, -L)), b = float3(dot(dPy, R), dot(dPy, Up), dot(dPy, -L));
     float det = a.x * b.y - a.y * b.x;
     if (abs(det) > 1e-12) gR = clamp(float2(a.z * b.y - b.z * a.y, b.z * a.x - a.z * b.x) / det, -4.0, 4.0);
+    if (kind == 0) gR *= 1.0 - faceW;
   }
   float soft = max(U.z, 0.0);
   float slope = 0.5 + 1.5 * (1.0 - saturate(nDotL));
-  // sesgo en METROS (antes en fracciones de una caja de 1.8 m: w309 x 1.76 mm). Tela: + 8 mm (la ropa simulada no es la de la sombra)
-  float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? 0.008 : 0.0);
+  // sesgo en METROS (antes en fracciones de una caja de 1.8 m: w309 x 1.76 mm). Tela: + 2 cm: la ropa que se ve esta simulada
+  // (cloth-mod) y la de la pasada de sombras no, pueden estar a mas de 1 cm una de otra y la camiseta se manchaba sola. La sombra
+  // del brazo sobre el torso o del menton sobre el pecho (a mas de 2 cm) no cambia
+  float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? 0.020 : 0.0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
   float2 cs = float2(cos(rot), sin(rot));
   float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
@@ -153,7 +157,8 @@ float PESHeadShadowAt(float3 Pv, float nDotL, SamplerState smp) { float ib; retu
 // Queda para las pasadas sin filtro propio (1f62, 230d); las otras cinco usan PESCharShadowEarly
 float3 PESHeadShadowMix(float3 mapShadow, float3 Pv, float nDotL, SamplerState smp) {
   float ib; float v = PESHeadShadowAt2(Pv, nDotL, smp, ib);
-  float k = ib * lerp(1.0, saturate(IniParams.Load(int2(309, 0)).y), PESCharFaceW(Pv));
+  // (03/12) "dentro de la caja manda el atlas" solo cerca de la cabeza; en el resto de la caja de cuerpo entero, mapa x atlas
+  float k = ib * saturate(IniParams.Load(int2(309, 0)).y) * PESCharFaceW(Pv);
   return lerp(mapShadow * v, v.xxx, k);
 }
 // (03/12) refina la sombra DINAMICA del juego (xMap = visibilidad del shadow map ya filtrada, antes del cuadrado del juego, de las
