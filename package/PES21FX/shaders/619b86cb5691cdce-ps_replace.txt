@@ -2156,9 +2156,11 @@ void main(
         float ambN = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shN * nlN);                  // parte de la luz difusa que es de ambiente
         float3 vN = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x));                    // multirebote con el color de la superficie, sin piso
         { float eN = PAN.y > 0.01 ? min(PAN.y, 2.5) : 1.3; vN = pow(clamp(vN, 0.03, 1.0), tyC <= 1 ? eN : 0.5 * eN + 0.5); }   // estadio y publico: la mitad de la hondura extra
-        if (skinC) vN = max(vN, float3(0.20, 0.13, 0.12));                                               // la piel siempre deja pasar algo de luz por los costados
+        if (skinC) vN = max(vN, float3(0.28, 0.19, 0.17));   // (03/12 b, fotos 17:54: cara a contraluz muy oscura) era 0.20 / 0.13 / 0.12
+        if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vN = max(vN, 0.45);   // (03/12 b) el ojo no se hunde con la cuenca: el blanco se tiene que ver
+        //                                               // la piel siempre deja pasar algo de luz por los costados
         float kvN = (tyC > 1 || PAN.z < 0.0) ? 0.0 : (PAN.z > 0.01 ? min(PAN.z, 2.0) : 1.0) * lerp(0.42, 0.14, shN);   // a la sombra el piso cercano tambien esta a la sombra: manda el cielo
-        float sN = clamp(1.0 + kvN * upN613, 0.45, 1.6);
+        float sN = clamp(1.0 + kvN * upN613, 0.62, 1.6);   // (03/12 b) piso 0.45 -> 0.62: la cara mirando al piso a la sombra quedaba negra
         aoD = lerp(1.0, vN * sN, ambN);
       }
     }
