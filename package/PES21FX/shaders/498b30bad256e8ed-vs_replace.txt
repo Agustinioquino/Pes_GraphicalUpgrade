@@ -1159,7 +1159,11 @@ void main(
   // tarjetas: una zanja recta, lisa y clara del ancho de la pelota que dura segundos, y la pelota rodaba adentro con la base tapada. Ahora
   // el rastro G no toca ninguna tarjeta (ni hunde, ni acuesta, ni aclara); la pelota en vivo (capsula, corona, estela 442) y las pisadas R
   // siguen igual, y las hojas 3D de cerca siguen con su modelo de BORDE (ver arriba)
-  float pesFarG = (pesIsExt && !pesBlade) ? 0.0 : 1.0;   // (28/11) cuanto del rastro de la pelota ve la tarjeta; (02/12) las tarjetas nada
+  // (03/12, Agustin: "el pasto se hunde con la pelota otra vez"; foto 003443: carril oscuro y liso de varios metros detras de la pelota, en la
+  // vista Reaccion verde = doblado) el rastro G dura z329 s (57 suyo) y con 1.0 doblaba el PASTO DEL JUEGO (dOut x 1.2 x kF), aclaraba su
+  // color (w329) y hacia rebotar las hojas 3D durante un minuto: una pelota que rueda no deja un carril. Ahora todo el pasto toma el rastro
+  // como las hojas 3D desde el 02/12: apenas peina (seco 0.06, mojado 0.12). La pelota en vivo y las pisadas R siguen igual
+  float pesFarG = (pesIsExt && !pesBlade) ? 0.0 : lerp(0.06, 0.12, PESGround().x);   // (28/11) cuanto del rastro de la pelota ve la tarjeta; (02/12) las tarjetas nada
   float2 pesWA = PESWaterAt(pesRoot);   // (28/11 yo8viw) x = riego (548), y = charco (547): en el charco las hojas quedan bajo el agua
   float pesSinkF = 0.0; float4 W177 = IniParams.Load(int2(177, 0));
   float pesMapK = 0.0;   // (13/11) x505: cuanto dobla ya el mapa a la tarjeta (el botin en vivo no empuja otra vez)

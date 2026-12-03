@@ -138,18 +138,35 @@ void main(uint3 id : SV_DispatchThreadID)
     // (>= 3x el umbral) llevan todas las hojas; hacia el umbral bajan hasta 35 %: al alejar las hojas 3D no se ralean las de adelante
     float NvB = kB * max(gPad[5].y, 1.0);
     if (gPad[4].x < 0.5) NvB *= lerp(0.35, 1.0, smoothstep(thr, thr * 3.0, pB));
-    NvB = max(NvB, kExtB * max(gPad[5].y, 1.0));   // (02/12 e) anillo w441
+    // (03/12, Agustin: "el pasto se hunde", "las sombras de los jugadores perdieron calidad, antialiasing y resolucion todo quedo peor"; log
+    // 00:31-00:37: hojas 3D en el tope de 819k casi 2 minutos, pasto cerca 45-60 ms por cuadro, 10-12 FPS) el tope total se repartia IGUAL
+    // entre todas las celdas: el anillo w441 (y las camaras de tele, m11 20-25, con el umbral a 16 m) sumaba tantas hojas que las celdas
+    // pegadas a la camara quedaban con una fraccion de las suyas, mientras el VS seguia bajando las tarjetas del relleno y403 = el pozo del
+    // 16/11 (pasto ralo y bajo de cerca). Ahora el tope se reparte POR TURNOS: 1) las celdas de primer plano (>= 2x el umbral), 2) el resto de
+    // adentro del umbral (con al menos 30 % del tope guardado), 3) el anillo, solo con lo que sobra y como mucho un cuarto del tope. Contadores: [23] primer plano, [25] resto, [26] anillo
+    float NvR = max(kExtB * max(gPad[5].y, 1.0) - NvB, 0.0);   // (02/12 e) anillo w441: lo que suma por encima de lo de adentro
+    float wA = gPad[4].x > 0.5 ? 1.0 : smoothstep(thr * 1.7, thr * 2.3, pB);
     float kN = (gPad[6].x > 1.0 && gPad[4].x < 0.5) ? smoothstep(gPad[6].x * 0.8, gPad[6].x * 1.25, pB) : 0.0;
     float nMul = gPad[6].y > 0.05 ? gPad[6].y : 1.0;
-    float n0 = NvB * kN * nMul, n1 = NvB * (1.0 - kN);   // angostas / comunes
-    if (lvl == 5) {   // pasada de suma (x16: cuarto de hoja, entero)
-      uint dS; Count.InterlockedAdd(92, (uint)((n0 + n1) * 16.0 + 0.5), dS);
+    float uB = kN * nMul + (1.0 - kN);   // hojas (angostas + comunes) por hoja pedida
+    if (lvl == 5) {   // pasada de suma (x16: cuarto de hoja, entero), por turno
+      uint dS;
+      Count.InterlockedAdd(92, (uint)(NvB * wA * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(100, (uint)(NvB * (1.0 - wA) * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(104, (uint)(NvR * uB * 16.0 + 0.5), dS);
       return;
     }
-    // escala al tope total, la misma para todas las celdas del cuadro (sin demora)
-    float sumB = (float)Count.Load(92) / 16.0;
-    float scB = sumB > gPad[5].z ? gPad[5].z / sumB : 1.0;
-    n0 *= scB; n1 *= scB;
+    // escala al tope total por turnos, la misma para todas las celdas de cada turno (sin demora)
+    float totB = gPad[5].z;
+    float sA = (float)Count.Load(92) / 16.0, sM = (float)Count.Load(100) / 16.0, sR = (float)Count.Load(104) / 16.0;
+    float budA = totB - min(sM, 0.3 * totB);   // al resto de adentro le queda al menos un 30 % del tope (si no, ahi el relleno bajaba sin hojas)
+    float scA = sA > budA ? budA / sA : 1.0;
+    float remA = max(totB - sA * scA, 0.0);
+    float scM = sM > remA ? (sM > 0.001 ? remA / sM : 1.0) : 1.0;
+    float remM = min(max(remA - sM * scM, 0.0), 0.25 * totB);
+    float scR = sR > remM ? (sR > 0.001 ? remM / sR : 1.0) : 1.0;
+    float NvT = NvB * (wA * scA + (1.0 - wA) * scM) + NvR * scR;
+    float n0 = NvT * kN * nMul, n1 = NvT * (1.0 - kN);   // angostas / comunes
     uint capB = (uint)(gP1.y + 0.5), dumB;
     uint rotB = ((id.x * 7u + id.y * 13u) ^ (id.x * id.y)) & 3u;
     Count.InterlockedAdd(84, 1u, dumB);
