@@ -505,6 +505,16 @@ static void EnsureFlat() {
 // desde GrassOnDraw (una vez por cuadro): la capsula de la pelota (cb4[3], cb4[4] del VS de las hojas) al staging
 // (30/11 sg9jj5) camaras de la prueba completa (pruebacompleta.cpp): ultima posicion conocida de la pelota
 bool PitchBallPos(float out[3]) { if (!s_ballOk) return false; out[0] = s_ball[0]; out[1] = s_ball[1]; out[2] = s_ball[2]; return true; }
+// (03/12, prueba de Agustin: la camara "pelota de cerca" mostraba pasto sin pelota) la pelota sale del pasto 3D del juego (cb4), que solo se
+// dibuja en las tomas cercanas (sonda del nodo: estado 9 un instante, despues 10); la ultima lectura podia ser de segundos antes de la pausa.
+// Con la hora del juego de esa lectura: true solo si es de hace maxGameAge s de juego o menos (con la repeticion en pausa el reloj no avanza)
+static double s_ballG = -1e9;
+bool PitchBallPosFresh(float out[3], double maxGameAge) {
+    if (!PitchBallPos(out)) return false;
+    if (g_cfg.live[157][3] < 0.5f || s_ballG < -1e8) return false;
+    const double a = (double)g_cfg.live[157][0] - s_ballG;
+    return a >= -0.5 && a <= maxGameAge;
+}
 void PitchBallNote(ID3D11DeviceContext* c, int frame) {
     if (!g_dev.dev || (g_cfg.live[136][0] < 0.5f && !(g_cfg.live[139][0] > 0.5f && g_cfg.live[139][2] > 0.001f))) return;
     s_ballNoted = frame;   // (26/10 d) una vez por grabacion (lo decide GrassOnDraw)
@@ -592,6 +602,7 @@ static void PitchFlatPresent() {
               bool ok = fabsf(q[0]) < 70.f && fabsf(q[2]) < 45.f && q[1] > -0.5f && q[1] < 20.f && (fabsf(q[0]) + fabsf(q[2]) > 0.01f);
               if (ok) { if (s_ballOk) { s_ballPrev[0] = s_ball[0]; s_ballPrev[1] = s_ball[1]; s_ballPrev[2] = s_ball[2]; } else { s_ballPrev[0] = q[0]; s_ballPrev[1] = q[1]; s_ballPrev[2] = q[2]; }
                         s_ball[0] = q[0]; s_ball[1] = q[1]; s_ball[2] = q[2]; s_ballOk = true; ballNewN = s_ballPresN; s_ballPresN = 0; s_cb4Fresh++;   // (03/12) para la sonda del nodo
+                        s_ballG = g_cfg.live[157][3] > 0.5f ? (double)g_cfg.live[157][0] : -1e9;   // (03/12) hora del juego de la lectura (PitchBallPosFresh)
                         // (13/11 tanda 2) una vez, con la primera pelota que rueda: cb4[3] (este cuadro) contra cb4[4] (el anterior) y el paso de
                         // juego de un cuadro. Una velocidad razonable (1-30 m/s) confirma que cb4[4] es el cuadro anterior dibujado (prueba 8)
                         { static bool s_kinLog = false; const float ex = q[0] - q[4], ez = q[2] - q[6], dd = sqrtf(ex * ex + ez * ez);

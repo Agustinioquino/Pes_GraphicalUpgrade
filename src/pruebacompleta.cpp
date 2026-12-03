@@ -46,6 +46,7 @@ void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);   // gpumeter
 bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out);       // menutest.cpp (grilla de 128x72 luminancias; 30/11 16:0x)
 float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b);
 bool PitchBallPos(float out[3]);                                      // pitchwear.cpp
+bool PitchBallPosFresh(float out[3], double maxGameAge);              // pitchwear.cpp (03/12): solo si la lectura es de ahora
 
 static const char* const kZoneNm2[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha",
     "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus" };
@@ -113,7 +114,8 @@ static void Place(float* p, const float* t, float minY = 0.25f) {
 // del juego); un suplente de la banca, el publico o el arbitro nunca. Se llama antes de cada camara: si la repeticion avanzo (grabaciones)
 // la camara sigue al mismo jugador; si no hay dato nuevo queda el ultimo
 static void SubjectRefresh() {
-    float b[3]; if (PitchBallPos(b) && FinitePt(b) && fabsf(b[0]) < 60.0f && fabsf(b[2]) < 45.0f && b[1] > -0.5f && b[1] < 30.0f) { memcpy(s_sub.b, b, 12); s_sub.ball = true; }
+    // (03/12) solo una pelota de AHORA (1 s de juego): la ultima que dio el pasto 3D del juego podia ser de antes de la pausa (otra jugada)
+    float b[3]; if (PitchBallPosFresh(b, 1.0) && FinitePt(b) && fabsf(b[0]) < 60.0f && fabsf(b[2]) < 45.0f && b[1] > -0.5f && b[1] < 30.0f) { memcpy(s_sub.b, b, 12); s_sub.ball = true; } else s_sub.ball = false;
     float ref[3] = { 0, 0, 0 };
     if (s_sub.ball) memcpy(ref, s_sub.b, 12);
     else if (s_sub.home) {   // sin pelota: el punto del piso que mira la camara del juego
@@ -159,7 +161,7 @@ static bool CamApply(int i, const char** why) {
         for (int k = 0; k < 3; k++) { t[k] = g[k]; p[k] = g[k] - hfl[k] * d; } t[1] = 0.0f; p[1] = std::clamp(d * 0.42f, 12.0f, 45.0f);
         Place(p, t); return true; }
     case kCPelota: {
-        if (!s_sub.ball) { *why = "no se encontro la pelota (solo en el partido, con el pasto del mod)"; return false; }
+        if (!s_sub.ball) { *why = "sin la pelota de este momento (el juego la da solo cuando dibuja su pasto 3D, en las tomas cercanas: pausar la repeticion en una toma cercana)"; return false; }
         const float d = DistFor(0.35f);
         for (int k = 0; k < 3; k++) { t[k] = s_sub.b[k]; p[k] = s_sub.b[k] - hfl[k] * d; } p[1] = (std::max)(0.0f, s_sub.b[1]) + 0.45f;   // (03/12) mirando un poco desde arriba (a ras del piso las hojas tapaban la pelota)
         Place(p, t); return true; }
