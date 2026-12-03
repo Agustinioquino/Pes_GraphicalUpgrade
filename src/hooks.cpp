@@ -1084,7 +1084,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1772,6 +1772,11 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         }
         for (auto* v : chk) if (v) v->Release();
     }
+    // (03/12 55gg2s) pestanas 3D (lash3d.cpp, fila 562): la tira de pestanas lleva su marca en b13 del VS (curva + capas)
+    if (t_drawKind == 1 && vs && ps && !g_cfg.bypass && Lash3DIsLash(vs->hash, ps->hash) && Lash3DOn()) {
+        Remember(c, d, false, false, 13);
+        if (Lash3DBefore(c)) { d.lash3d = true; d.lCnt = t_drawVerts; d.lStart = t_drawStart; d.lBase = t_drawBase; }
+    }
     // (04/11 i) pestanas con hebras: la tira de pestanas (VS 66917213 / PS f0d74b9c) se repite con el GS de pestanas al terminar
     if (t_drawKind == 1 && vs && ps && !g_cfg.bypass && !d.brow.browVS && LashWanted(c, vs->hash, ps->hash)) {
         d.brow = FaceGenExtra(); d.brow.browVS = vs->hash; d.brow.browCount = t_drawVerts; d.brow.browStart = t_drawStart; d.brow.browBase = t_drawBase;
@@ -1788,6 +1793,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
+    if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
 // (26/10 g) antes de cada dibujo que no sea de la base de la cancha: la emision pendiente del pasto del mod (ver GrassBaseFlush)
 #define GRASS_FLUSH(c) if (g_grassPendN.load(std::memory_order_relaxed) > 0) { CtxState& cf_ = Ctx(c); GrassBaseFlush(c, 0, cf_.ps ? cf_.ps->hash : 0); }
@@ -1945,6 +1951,65 @@ template<int V> static void BrowAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
     c->RSSetState(oldRS); c->OMSetDepthStencilState(oldDSS, oldRef);
     for (auto* r : rt) if (r) r->Release(); if (oldDsv) oldDsv->Release(); if (oldPS) oldPS->Release(); if (oldGS) oldGS->Release(); if (oldB12) oldB12->Release();
     if (oldRS) oldRS->Release(); if (oldDSS) oldDSS->Release();
+}
+// (03/12 55gg2s) PESTANAS 3D (lash3d.cpp): 1) capas extra de la tira con DrawIndexedInstanced (b13 = capa 1, el VS suma
+// SV_InstanceID); 2) la tira con todas sus capas en el atlas de sombra de cada cabeza (GS / PS propios, como las cejas en BrowAtlas)
+template<int V> static void Lash3DDraw(ID3D11DeviceContext* c, DrawScope& ds, UINT inst) {
+    if (ds.lod.count) { LodIA sv; LodBind(c, ds.lod, sv); o_DrawIdxInst[V](c, ds.lod.count, inst, ds.lod.start, ds.lod.base, 0); LodRestore(c, sv, ds.lod); }
+    else o_DrawIdxInst[V](c, ds.lCnt, inst, ds.lStart, ds.lBase, 0);
+}
+template<int V> static void Lash3DLayers(ID3D11DeviceContext* c, DrawScope& ds) {
+    const int n = Lash3DExtraLayers();
+    if (n <= 0 || !Lash3DLayersBegin(c)) return;
+    Lash3DDraw<V>(c, ds, (UINT)n);
+}
+template<int V> static void LashAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
+    if (g_cfg.live[309][0] < 0.5f || !Lash3DAtlasReady()) return;
+    const int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV();
+    if (n <= 0 || !dsv || !HeadShadowClearedThisFrame()) return;
+    ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
+    UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
+    ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
+    ID3D11GeometryShader* oldGS = nullptr; c->GSGetShader(&oldGS, nullptr, nullptr);
+    ID3D11Buffer* oldGB2 = nullptr; c->GSGetConstantBuffers(2, 1, &oldGB2);
+    ID3D11Buffer* oldGB12 = nullptr; c->GSGetConstantBuffers(12, 1, &oldGB12);
+    ID3D11Buffer* vb2 = nullptr; c->VSGetConstantBuffers(2, 1, &vb2);
+    ID3D11SamplerState* oldS15 = nullptr; c->PSGetSamplers(15, 1, &oldS15);
+    ID3D11ShaderResourceView* oldT120 = nullptr; c->PSGetShaderResources(120, 1, &oldT120);
+    D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
+    D3D11_RECT scs[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nsc = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetScissorRects(&nsc, scs);
+    ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);
+    ID3D11DepthStencilState* oldDSS = nullptr; UINT oldRef = 0; c->OMGetDepthStencilState(&oldDSS, &oldRef);
+    ID3D11BlendState* oldBS = nullptr; float oldBF[4] = {}; UINT oldSM = 0; c->OMGetBlendState(&oldBS, oldBF, &oldSM);
+    o_OMSetRT[V](c, 0, nullptr, dsv);
+    o_SetPS[V](c, Lash3DAtlasPS(), nullptr, 0);
+    c->GSSetShader(Lash3DAtlasGS(), nullptr, 0);
+    c->GSSetConstantBuffers(2, 1, &vb2);
+    { ID3D11SamplerState* sm = Lash3DAtlasSampler(); c->PSSetSamplers(15, 1, &sm); }
+    { ID3D11ShaderResourceView* pv = g_dev.paramSRV; c->PSSetShaderResources(120, 1, &pv); }
+    { ID3D11Buffer* b0 = Lash3DCB(0); c->VSSetConstantBuffers(13, 1, &b0); }   // todas las capas: instancias 0..extra
+    if (ID3D11RasterizerState* rs = HeadShadowAtlasRS(oldRS)) c->RSSetState(rs);
+    if (ID3D11DepthStencilState* dss = HeadShadowAtlasDSS()) c->OMSetDepthStencilState(dss, 0);
+    c->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+    const UINT inst = 1u + (UINT)Lash3DExtraLayers();
+    for (int i = 0; i < n; i++) {
+        ID3D11Buffer* cb = HeadShadowCB(i); if (!cb) continue;
+        D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
+        D3D11_RECT rc{ (LONG)vp.TopLeftX, (LONG)vp.TopLeftY, (LONG)(vp.TopLeftX + vp.Width), (LONG)(vp.TopLeftY + vp.Height) };
+        c->RSSetViewports(1, &vp); c->RSSetScissorRects(1, &rc);
+        c->GSSetConstantBuffers(12, 1, &cb);
+        Lash3DDraw<V>(c, ds, inst);
+    }
+    Lash3DAtlasNote(n);
+    o_OMSetRT[V](c, nrt, rt, oldDsv);
+    o_SetPS[V](c, oldPS, nullptr, 0);
+    c->GSSetShader(oldGS, nullptr, 0); c->GSSetConstantBuffers(2, 1, &oldGB2); c->GSSetConstantBuffers(12, 1, &oldGB12);
+    c->PSSetSamplers(15, 1, &oldS15); c->PSSetShaderResources(120, 1, &oldT120);
+    if (nvp) c->RSSetViewports(nvp, vps); if (nsc) c->RSSetScissorRects(nsc, scs);
+    c->RSSetState(oldRS); c->OMSetDepthStencilState(oldDSS, oldRef); c->OMSetBlendState(oldBS, oldBF, oldSM);
+    for (auto* r : rt) if (r) r->Release(); if (oldDsv) oldDsv->Release(); if (oldPS) oldPS->Release(); if (oldGS) oldGS->Release();
+    if (oldGB2) oldGB2->Release(); if (oldGB12) oldGB12->Release(); if (vb2) vb2->Release(); if (oldS15) oldS15->Release(); if (oldT120) oldT120->Release();
+    if (oldRS) oldRS->Release(); if (oldDSS) oldDSS->Release(); if (oldBS) oldBS->Release();
 }
 template<int V> static void BrowStrands(ID3D11DeviceContext* c, DrawScope& ds) {
     if (!BrowStrandsBegin(c, &ds.brow, ds.brow.browVS)) return;

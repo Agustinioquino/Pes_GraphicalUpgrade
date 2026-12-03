@@ -301,6 +301,7 @@ void FaceGenClear() {
     s_reqs.clear();
 }
 void FaceGenReloadShaders() {
+    Lash3DReload();   // (03/12 55gg2s)
     std::lock_guard<std::mutex> lk(s_mx);
     if (s_vs) { s_vs->Release(); s_vs = nullptr; }
     if (s_ps) { s_ps->Release(); s_ps = nullptr; }
@@ -860,6 +861,7 @@ bool BrowWanted(ID3D11DeviceContext* c, const FaceGenExtra& ex, uint64_t vsHash)
 // juego f0d74b9c; fila 368.x prende. Se repite con pes_lash_gs y el PS de las hebras (BrowStrandsBegin con vsHash = kVSLash)
 bool LashWanted(ID3D11DeviceContext* c, uint64_t vsHash, uint64_t psHash) {
     if (vsHash != kVSLash || psHash != 0xf0d74b9c069f3ee3ULL || g_cfg.live[368][0] < 0.5f) return false;
+    if (Lash3DOn()) return false;   // (03/12 55gg2s, Agustin: "las cejas con hebras funcionan mal") las pestanas 3D (562) reemplazan a las hebras
     if (!s_lashGS || !s_browPS) return false;   // los shaders se compilan en Present (EnsureBrowShaders)
     return LashPick(c);   // (12/11) solo las pestanas de las caras elegidas
 }
