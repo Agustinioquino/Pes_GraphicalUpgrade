@@ -118,6 +118,60 @@ float3 PESSkySH(float3 n, float3 up, float3 Ld) {
   return max(E, 0.0);
 }
 // el color de la luz de cielo para la normal n, con brillo 1 en lo que mira para arriba (asi cada efecto conserva su fuerza de siempre)
+// === PES21 (03/12 sg9jj5) CAPSULAS DE LUZ DE AMBIENTE (paso 2; filas 567 / 568 / 570..609, headshadow.cpp CapsulesPresent) ===
+// Agustin: "metodos de renderizado de motor moderno como unreal", "una oclusion ambiental de ray tracing", "sombras sobre el piso, sobre
+// las partes del cuerpo ... cuando el jugador se encuentra en una zona donde hay sombra". Unreal le da a cada personaje una sombra
+// INDIRECTA con capsulas (capsule indirect shadows): la luz que no viene del sol (el cielo, el rebote) tambien queda tapada por el
+// cuerpo, y eso es lo que apoya al jugador en el piso cuando esta a la sombra del estadio, nublado o de noche. La oclusion de pantalla
+// (GTAO, 536) solo ve lo que hay a 50-60 cm y en la imagen; aca cada personaje cercano es una capsula en el MUNDO (de los pies a la
+// cabeza del esqueleto) y se calcula exacto cuanto del hemisferio le tapa a cada punto: sin ruido, igual con cualquier camara y
+// tambien cuando el que tapa quedo fuera del cuadro. Solo baja la luz de ambiente: al sol casi no se nota (ahi manda la sombra del sol).
+// vista de PosV <- mundo con la camara de ESTE cuadro (la misma cuenta de headshadow.cpp y PesAtlasClip: V = P^-1 PV)
+void PESViewBasis(out float4 cx, out float4 cy, out float4 cz) {
+  float4x4 PV = g_psScene.m_projectionView, P = g_psScene.m_projection;
+  cz = float4(PV[0][3], PV[1][3], PV[2][3], PV[3][3]);
+  cx = (float4(PV[0][0], PV[1][0], PV[2][0], PV[3][0]) - P[2][0] * cz - float4(0, 0, 0, P[3][0])) / (abs(P[0][0]) > 1e-6 ? P[0][0] : 1e-6);
+  cy = (float4(PV[0][1], PV[1][1], PV[2][1], PV[3][1]) - P[2][1] * cz - float4(0, 0, 0, P[3][1])) / (abs(P[1][1]) > 1e-6 ? P[1][1] : 1e-6);
+  if (g_psScene.m_projectionParam.x * P[0][0] < 0.0) cx = -cx;   // PosV arma x / y con m_projectionParam: mismo eje, quiza otro signo
+  if (g_psScene.m_projectionParam.y * P[1][1] < 0.0) cy = -cy;
+}
+float3 PESViewDirToWorld(float3 v, float4 cx, float4 cy, float4 cz) {
+  float3 c0 = cross(cy.xyz, cz.xyz), c1 = cross(cz.xyz, cx.xyz), c2 = cross(cx.xyz, cy.xyz);
+  float det = dot(cx.xyz, c0); det = abs(det) > 1e-8 ? det : 1e-8;
+  return (c0 * v.x + c1 * v.y + c2 * v.z) / det;
+}
+float3 PESViewToWorld(float3 pv, float4 cx, float4 cy, float4 cz) { return PESViewDirToWorld(pv - float3(cx.w, cy.w, cz.w), cx, cy, cz); }
+// fraccion del hemisferio (pesada por el coseno) que una capsula a-b de radio r le tapa al punto p con normal n: la capsula como una
+// fila de esferas (cada una tapa r^2 cos / d^2), integrada a lo largo del eje en forma cerrada y recortada al lado de afuera de la
+// superficie. selfK = 1: el punto es de un personaje (su propia capsula, pegada al eje, no cuenta)
+float PESCapsOne(float3 p, float3 n, float3 a, float3 b, float r, float selfK) {
+  float3 u = b - a; float len = length(u); if (len < 1e-3) return 0.0; u /= len;
+  float3 q = a - p;
+  float nq = dot(n, q), nu = dot(n, u);
+  float s0 = 0.0, s1 = len;
+  if (abs(nu) > 1e-5) { float sc = -nq / nu; if (nu > 0.0) s0 = max(s0, sc); else s1 = min(s1, sc); }
+  else if (nq <= 0.0) return 0.0;
+  if (s1 <= s0) return 0.0;
+  float bq = dot(q, u), k = max(dot(q, q) - bq * bq, 0.0);
+  float npq = nq - nu * bq;                                   // n . (parte de q perpendicular al eje)
+  float kS = max(k, 0.25 * r * r);
+  float e1 = s1 + bq, e0 = s0 + bq;
+  float i1 = (-nu + npq * e1 / kS) / sqrt(e1 * e1 + k + 1e-6), i0 = (-nu + npq * e0 / kS) / sqrt(e0 * e0 + k + 1e-6);
+  float o = max(0.5 * r * (i1 - i0), 0.0);
+  if (selfK > 0.5) o *= smoothstep(1.1 * r, 2.2 * r, sqrt(k));
+  return o;
+}
+float PESCapsOcc(float3 pW, float3 nW, float selfK) {
+  int n = (int)(IniParams.Load(int2(567, 0)).x + 0.5);
+  float occ = 0.0;
+  [loop] for (int i = 0; i < 20; i++) {
+    if (i >= n) break;
+    float4 A = IniParams.Load(int2(570 + 2 * i, 0)); float3 B = IniParams.Load(int2(571 + 2 * i, 0)).xyz;
+    float3 m = 0.5 * (A.xyz + B) - pW;
+    if (dot(m, m) < 16.0) occ += PESCapsOne(pW, nW, A.xyz, B, max(A.w, 0.05), selfK);
+  }
+  return occ;
+}
 // (23/11 ru34vc) 534 visibilidad del cielo de lejos: techos, gradas, el fondo del banco de suplentes (gtao.cpp, pes_skyvis_ps).
 // Subida de media resolucion con 4 vecinos pesados por profundidad (sin halos en los bordes). xyz = normal doblada (0 si no hay), w = visibilidad.
 float4 PESSkyVisAt(float2 uv, float zc) {
@@ -1661,6 +1715,26 @@ void main(
       float vF = PESSkyVisAt(uvC, PESLinZ(uvC)).w;
       vF = lerp(1.0, vF, saturate(PF.z));
       aoRaw *= vF; occRGB *= vF;
+    }
+  }
+  { // === PES21 (03/12 sg9jj5) 568 CAPSULAS DE LUZ DE AMBIENTE (PESCapsOcc): x on, y fuerza (0 = 1), z cuantas veces mas fuerte es el
+    // sol que el ambiente (0 = 4): al sol la capsula solo baja la parte de la luz que es de ambiente, a la sombra toda. Fila vacia = on
+    float4 PK = IniParams.Load(int2(568,0)); bool onK = all(PK == 0.0) || PK.x > 0.5;
+    [branch] if (cmpOn && onK && IniParams.Load(int2(567,0)).x > 0.5 && zsk > 0.1 && zsk < 150.0) {
+      float4 kx, ky, kz; PESViewBasis(kx, ky, kz);
+      float3 pWk = PESViewToWorld(Pgeo, kx, ky, kz);
+      float3 nVk = PESDecN(uvC); nVk.z = -nVk.z;
+      float3 nWk = PESViewDirToWorld(nVk, kx, ky, kz);
+      nWk = (tyC == 3 || dot(nWk, nWk) < 1e-6) ? float3(0, 1, 0) : normalize(nWk);   // la cancha: plana hacia arriba (las hojas no sirven a esta escala)
+      float occK = PESCapsOcc(pWk, nWk, tyC == 0 ? 1.0 : 0.0);
+      if (occK > 0.0005) {
+        float3 LdK = pLc_dir.xyz; float nlK = 0.0;
+        if (dot(LdK, LdK) > 1e-6) { float3 LWk = PESViewDirToWorld(normalize(LdK), kx, ky, kz); nlK = saturate(dot(nWk, normalize(LWk + 1e-6))); }
+        float sunK = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float ambK = 1.0 / (1.0 + (PK.z > 0.01 ? PK.z : 4.0) * sunK * nlK);
+        float vK = saturate(1.0 - min(occK, 0.7) * ((all(PK == 0.0) || PK.y <= 0.0) ? 1.0 : min(PK.y, 2.0)) * ambK);
+        aoRaw *= vK; occRGB *= vK;
+      }
     }
   }
   { // === PES21 piel en la sombra (02/11, 259) ===
