@@ -127,7 +127,7 @@ void main(
   // ---- PES21 piel del cuerpo v2 (16/10): brazos, piernas y cuello reciben las mismas mejoras que la cara ----
   // w = mejoras de piel (Ctrl+Alt+F7), w43 = on/off solo cuerpo [Alt+Shift+B]; x32/y32 nitidez, x35 cavidades, z = especular
   float4 P0b = IniParams.Load(int2(0,0));
-  bool pesV5b = PesSkinV5(); if (pesV5b) P0b.w = 0.0;   // (03/12 08uxdh) piel v5: material de Konami sin retoques, la piel la pone la luz (marca abajo)
+  bool pesV5b = PesSkinV5(); P0b.w = 0.0;   // "Mejoras de piel" borrada   // (03/12 08uxdh) piel v5: material de Konami sin retoques, la piel la pone la luz (marca abajo)
   float4 P32b = IniParams.Load(int2(32,0));
   float4 P35b = IniParams.Load(int2(35,0));
   float4 P43b = IniParams.Load(int2(43,0));

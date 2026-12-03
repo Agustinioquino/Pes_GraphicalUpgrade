@@ -262,7 +262,7 @@ void main(
   // SIGUE marcada como piel (o2.z): el SSS, la contraluz y el brillo de piel los pone la luz. Antes apagar "Mejoras de piel" se
   // llevaba tambien la marca y con ella toda la luz de piel. El sudor 2 sigue (tiene su tarjeta)
   bool  pesV5        = PesSkinV5();
-  bool  enhance      = P0.w > 0.5 && !pesV5;
+  bool  enhance      = false;   // (03/12 08uxdh) "Mejoras de piel" BORRADA (Agustin: "borra la mejora de la piel"): sus retoques ya no corren
   // (13/11) SUDOR 2: sudor, calor y lluvia de ESTE jugador (tabla de la DLL). El rubor (x12) sigue al calor del jugador, no al reloj
   bool  sw2 = (enhance || pesV5) && PesSwOn();
   float4 sw2P = float4(0, 0, 0, 0);
