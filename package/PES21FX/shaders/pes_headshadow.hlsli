@@ -44,8 +44,13 @@ float PESCharFaceW(float3 Pv) {
   }
   return any > 0.5 ? w : 1.0;
 }
+// (03/12 sg9jj5) 614 DIAGNOSTICO de la sombra por personaje (x614 = 1; lo prende solo la serie de fotos automaticas, capturas\comparar.txt):
+// que camino toma cada pixel. 0 = fuera de toda caja, 1 = dentro de una caja con el cuadro del atlas vacio, 2 = el atlas tiene algo pero
+// no a este receptor (mas de 25 cm delante de lo dibujado), 3 = usa el atlas. PESCharShadowEarly lo pinta: 1 rayas horizontales de 4 cm,
+// 2 rayas verticales, 3 solo la sombra del atlas (sin el mapa del juego), 0 como siempre.
+static float g_pesHsDbg = 0.0;
 float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, float faceW, float3 dPx, float3 dPy, out float inBox) {
-  inBox = 0.0;
+  inBox = 0.0; g_pesHsDbg = 0.0;
   float4 U = IniParams.Load(int2(309, 0));
   float4 I = IniParams.Load(int2(310, 0));
   int n = (int)(I.x + 0.5);
@@ -89,6 +94,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
     float3 d = Pv - C.xyz;
     float x = dot(d, R) / hf, y = dot(d, Up) / hf, zM = dot(d, -L), z = (zM + front) / range;
     if (abs(x) > 1.0 || abs(y) > 1.0 || z < 0.0 || z > 1.0) continue;
+    g_pesHsDbg = max(g_pesHsDbg, 1.0);
     float2 q = float2(i & 1, i >> 1) * 0.5;
     float2 uv = float2((x * 0.5 + 0.5) * 0.5, (0.5 - y * 0.5) * 0.5) + q;
     float2 lo = q + atlasTx, hi = q + 0.5 - atlasTx;               // sin salir del cuadro de esta caja
@@ -99,6 +105,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         float2 o9 = c9 == 0 ? float2(0, 0) : (c9 < 5 ? 0.14 * float2((c9 & 1) ? 1.0 : -1.0, (c9 & 2) ? 1.0 : -1.0) : 0.42 * float2(c9 == 5 ? 1.0 : (c9 == 6 ? -1.0 : 0.0), c9 == 7 ? 1.0 : (c9 == 8 ? -1.0 : 0.0)));
         float s9 = PESHeadShadow.SampleLevel(smp, uc + o9 * uvPerM, 0); if (rev) s9 = 1.0 - s9; sC = min(sC, s9); } }
     if (sC > 0.9999) continue;
+    g_pesHsDbg = max(g_pesHsDbg, 2.0);
     // 1) oclusor medio y el mas cercano al sol en el disco de busqueda
     float bSum = 0.0, bN = 0.0, sMin = 1.0;
     [unroll] for (int b8 = 0; b8 < 8; b8++) {
@@ -115,6 +122,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
       float s0 = PESHeadShadow.SampleLevel(smp, clamp(uv, lo, hi), 0); if (rev) s0 = 1.0 - s0;
       if (min(sMin, s0 * range - front) > zM + 0.25) continue;
     }
+    g_pesHsDbg = 3.0;
     float lit = 1.0;
     if (bN > 0.0) {
       float dBlk = max(zM - bSum / bN, 0.0);                       // metros entre el receptor y lo que lo tapa
@@ -177,6 +185,12 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   else if (kind == 2 && !v2e && V2.w < 0.5) return xMap;           // w559 = 0: el piso se queda con la sombra del mapa
   float fW = (kind == 0 && fine) ? PESCharFaceW(Pv) : 1.0;
   float ib; float v = PESCharShadowCore(Pv, nDotL, smp, kind, fW, dPx, dPy, ib);
+  if (IniParams.Load(int2(614, 0)).x > 0.5) {                      // (03/12) diagnostico (ver arriba)
+    if (g_pesHsDbg > 2.5) return sqrt(saturate(v));
+    if (g_pesHsDbg > 1.5) return frac(Pv.x * 25.0) < 0.5 ? 0.0 : 1.0;
+    if (g_pesHsDbg > 0.5) return frac(Pv.y * 25.0) < 0.5 ? 0.0 : 1.0;
+    return xMap;
+  }
   float m2 = xMap * xMap;
   float front = G.w > 1.5 ? max(G.x, 0.1) : max(IniParams.Load(int2(316, 0)).w, 0.1);
   float farK = blkM > 0.0 ? saturate((blkM - front) / 0.5) : 0.0;
