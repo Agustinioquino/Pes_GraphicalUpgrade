@@ -90,7 +90,7 @@ float PesEngAO(int2 q0, float3 P, float2 sz, float R, float jit) {
   if (dot(N, V) < 0.0) N = -N;
   float rPx0 = R * sz.y * 0.5 / max(abs(g_psScene.m_projectionParam.y) * P.z, 1e-4);   // radio en pixeles de este pase
   if (rPx0 < 2.0) return 1.0;
-  float rPx = min(rPx0, 110.0), Rm = R * rPx / rPx0;
+  float rPx = min(rPx0, 180.0), Rm = R * rPx / rPx0;   // tope de 180 px de este pase: en un primer plano el radio en metros se achica solo
   float2 sg = float2(g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0, g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0);
   float vis = 0.0;
   [unroll] for (int s = 0; s < 2; s++) {
@@ -113,6 +113,7 @@ float PesEngAO(int2 q0, float3 P, float2 sz, float R, float jit) {
           float3 S1 = PesEngP(q0 + off, sz) - P, S2 = PesEngP(q0 - off, sz) - P;
           float l1 = length(S1), l2 = length(S2);
           float w1 = saturate(2.0 - 2.0 * l1 / Rm), w2 = saturate(2.0 - 2.0 * l2 / Rm);   // entero hasta medio radio, a cero en el radio
+          if (off.x == 0 && off.y == 0) { w1 = 0.0; w2 = 0.0; }                             // muy lejos el paso cae en el mismo pixel: no cuenta
           c1 = max(c1, lerp(-1.0, dot(S1, V) / max(l1, 1e-5), w1));
           c2 = max(c2, lerp(-1.0, dot(S2, V) / max(l2, 1e-5), w2));
         }
