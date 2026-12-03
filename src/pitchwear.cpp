@@ -530,6 +530,40 @@ static float GameStep(double& lastG, double& lastR) {
     return (float)std::clamp(dG, 0.0, 0.1);
 }
 static int s_plGen = 0;   // (11/11) actualizaciones de s_pl: la huella de cada pisada se estampa una sola vez aunque el seguimiento se saltee cuadros (pausa)
+// (03/12) SONDA del nodo de pasto 3D del juego (decompilacion 03/12, SceneTurf3dNodeImpl / SceneBallNode::vf12 -> FUN_141a39f00): el nodo
+// vive en *(0x1437dc028) (estado +0x80: 9 = dibuja) y guarda la pelota en un anillo de 2 (+0x15c indice, +0x160 + i * 0x10). Hoy la pelota
+// del pasto sale del cb4 del shader del pasto del juego, que en vista media no se dibuja (el pasto no reacciona ahi). SOLO LOG: se compara con
+// el cb4 antes de usarla. Tambien anota cuando cambia el estado del nodo (el pasto del mod tarda en aparecer al saque)
+static bool TurfSafeCopy(void* dst, const void* src, size_t n) { __try { memcpy(dst, src, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static std::atomic<int> s_cb4Fresh{0};   // Presents con lectura nueva del cb4 (PitchFlatPresent)
+static void TurfNodeProbe() {
+    static int s_ok = -1;
+    if (s_ok < 0) { HMODULE mod = GetModuleHandleW(nullptr); s_ok = 0;
+        if ((uintptr_t)mod == 0x140000000ull) { const IMAGE_DOS_HEADER* dh = (const IMAGE_DOS_HEADER*)mod; const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)((const char*)mod + dh->e_lfanew);
+            s_ok = nt->FileHeader.TimeDateStamp == 0x62787C6Au ? 1 : 0; }
+        Log("pasto 3D del juego (nodo): sonda %s", s_ok ? "prendida (solo log, cada 10 s)" : "apagada (exe distinto)"); }
+    if (!s_ok) return;
+    static int s_lastSt = -2, s_moves = 0, s_both = 0, s_nodeOnly = 0, s_n = 0; static float s_sumD = 0.0f, s_maxD = 0.0f, s_prev[4] = {};
+    static double s_nextLog = 0.0;
+    uintptr_t node = 0; int st = -1, idx = 0; float bp[4] = {};
+    if (TurfSafeCopy(&node, (const void*)0x1437dc028ull, sizeof node) && node >= 0x10000) {
+        if (!TurfSafeCopy(&st, (const void*)(node + 0x80), sizeof st)) st = -1;
+        if (TurfSafeCopy(&idx, (const void*)(node + 0x15c), sizeof idx)) { idx &= 1; if (!TurfSafeCopy(bp, (const void*)(node + 0x160 + (uintptr_t)idx * 0x10), sizeof bp)) bp[0] = bp[1] = bp[2] = bp[3] = 0.0f; }
+    } else node = 0;
+    if (st != s_lastSt) { Log("pasto 3D del juego (nodo): estado %d -> %d%s", s_lastSt, st, st == 9 ? " (dibuja)" : node ? "" : " (sin nodo)"); s_lastSt = st; }
+    if (node && st == 9) { s_n++;
+        const bool moved = fabsf(bp[0] - s_prev[0]) + fabsf(bp[1] - s_prev[1]) + fabsf(bp[2] - s_prev[2]) > 1e-4f; if (moved) s_moves++;
+        memcpy(s_prev, bp, sizeof bp);
+        if (s_cb4Fresh.exchange(0) > 0 && s_ballOk) { s_both++;
+            const float dx = bp[0] - s_ball[0], dy = bp[1] - s_ball[1], dz = bp[2] - s_ball[2], d = sqrtf(dx * dx + dy * dy + dz * dz);
+            s_sumD += d; if (d > s_maxD) s_maxD = d; }
+        else if (moved) s_nodeOnly++; }
+    const double tn = Now();
+    if (tn >= s_nextLog) { s_nextLog = tn + 10.0;
+        if (node && s_n > 0) Log("pasto 3D del juego (nodo): estado %d, pelota del nodo (%.2f, %.2f, %.2f, %.2f) indice %d, se movio en %d de %d cuadros | cb4 %s (%.2f, %.2f, %.2f), comparadas %d: diferencia media %.3f m, max %.3f m | cuadros con pelota del nodo que se mueve y sin cb4 nuevo %d",
+            st, bp[0], bp[1], bp[2], bp[3], idx, s_moves, s_n, s_ballOk ? "si" : "no", s_ball[0], s_ball[1], s_ball[2], s_both, s_both ? s_sumD / s_both : 0.0f, s_maxD, s_nodeOnly);
+        s_moves = s_both = s_nodeOnly = s_n = 0; s_sumD = s_maxD = 0.0f; }
+}
 static void PitchFlatPresent() {
     const float* F = g_cfg.live[136];
     bool v5 = g_cfg.live[139][0] > 0.5f && g_cfg.live[139][2] > 0.001f;   // (20/10) pasto v5: las hojas se doblan con el mapa
@@ -557,7 +591,7 @@ static void PitchFlatPresent() {
               const float* q = (const float*)m.pData;
               bool ok = fabsf(q[0]) < 70.f && fabsf(q[2]) < 45.f && q[1] > -0.5f && q[1] < 20.f && (fabsf(q[0]) + fabsf(q[2]) > 0.01f);
               if (ok) { if (s_ballOk) { s_ballPrev[0] = s_ball[0]; s_ballPrev[1] = s_ball[1]; s_ballPrev[2] = s_ball[2]; } else { s_ballPrev[0] = q[0]; s_ballPrev[1] = q[1]; s_ballPrev[2] = q[2]; }
-                        s_ball[0] = q[0]; s_ball[1] = q[1]; s_ball[2] = q[2]; s_ballOk = true; ballNewN = s_ballPresN; s_ballPresN = 0;
+                        s_ball[0] = q[0]; s_ball[1] = q[1]; s_ball[2] = q[2]; s_ballOk = true; ballNewN = s_ballPresN; s_ballPresN = 0; s_cb4Fresh++;   // (03/12) para la sonda del nodo
                         // (13/11 tanda 2) una vez, con la primera pelota que rueda: cb4[3] (este cuadro) contra cb4[4] (el anterior) y el paso de
                         // juego de un cuadro. Una velocidad razonable (1-30 m/s) confirma que cb4[4] es el cuadro anterior dibujado (prueba 8)
                         { static bool s_kinLog = false; const float ex = q[0] - q[4], ez = q[2] - q[6], dd = sqrtf(ex * ex + ez * ez);
@@ -1327,6 +1361,7 @@ void PitchWearPresent(UINT flags) {
     { static double s_cG = -1e9, s_cR = -1.0; s_gClk += GameStep(s_cG, s_cR); }   // (13/11 tanda 2) reloj del juego comun (pisadas v2)
     ReplayV2Present();    // (13/11 tanda 2) y448 detector de repeticiones v2
     EnsureRes();
+    TurfNodeProbe();      // (03/12) solo log: nodo de pasto 3D del juego (estado y pelota) contra el cb4
     PitchFlatPresent();   // (20/10) pasto aplastado temporal (jugadores + pelota)
     BallDrawPresent();    // (2/11) reconocer el dibujo de la pelota y publicar sus manchas
     BootColPresent(flags);   // (13/11) x505 botines en el pasto: pies cerca de la camara para el VS del pasto (t10)
