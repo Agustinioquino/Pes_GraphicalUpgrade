@@ -1495,6 +1495,25 @@ void main(
     // (26/10 d) el ensanche se afina hacia la punta como la malla (antes era constante y anulaba el afinado: cintas)
     r6.xyz += camRight * ((pesUV1.x - 0.5) * wid * (pesIsExt ? (1.0 - 0.3 * saturate((0.995 - pesUV1.y) / 0.985)) : 1.0));
   }
+  // (04/12 yo8viw, Agustin: "pasto atravesando la pelota", capturas 18.41.54 / 18.41.57) con w177 = 0 (sin hundimiento, "que solo se doble")
+  // nada apartaba las hojas que nacen debajo de la pelota (la huella, la corona y el anillo x507 van dentro de "if W177.w"): quedaban paradas
+  // DENTRO de la esfera y asomaban por su cara de adelante. Como su raiz queda tapada por la pelota, la copia del suelo (y330) les daba el color
+  // de la pelota: franjas de hojas sobre la pelota y la mitad de abajo "transparente". Ahora, SIEMPRE y sin hundir: el vertice que queda dentro
+  // de la pelota (radio 11.5 cm + 6 mm) se lleva a su superficie (la hoja se dobla contra la pelota); si eso lo deja bajo el suelo, queda
+  // acostado en el suelo justo afuera del contacto. Solo cambia lo que estaba adentro de la pelota (no se veia o la atravesaba)
+  if (pesBLive && pesBA.y < 0.4 && pesFarK <= 0.0) {
+    const float RbC = 0.121;
+    float3 dC = r6.xyz - pesBA;
+    if (dot(dC, dC) < RbC * RbC) {
+      float lC = length(dC);
+      float3 pC = pesBA + (lC > 1e-5 ? dC / lC : float3(0.0, -1.0, 0.0)) * RbC;
+      pC.y = max(pC.y, 0.002);
+      float dyC = pC.y - pesBA.y, rHC = sqrt(max(RbC * RbC - dyC * dyC, 0.0));
+      float2 hV = pC.xz - pesBA.xz; float hC = length(hV);
+      if (hC < rHC) pC.xz = pesBA.xz + (hC > 1e-5 ? hV / hC : normalize(dC.xz + 1e-5)) * rHC;
+      r6.xyz = pC;
+    }
+  }
   // --- proyeccion ---
   r8.x = dot(r6, cb2[8]);
   r8.y = dot(r6, cb2[9]);
