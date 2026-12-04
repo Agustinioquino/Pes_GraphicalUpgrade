@@ -43,4 +43,14 @@ float PesV5DualRatio(float nh, float nl, float nv, float a) {
 }
 // (04/12 08uxdh, Agustin: "piel grasa") cuanto sebo tiene la piel: w616 (0 = el material de Konami tal cual, 1 = bien grasa)
 float PesV5Oil() { return saturate(IniParams.Load(int2(616, 0)).w); }
+// (04/12 08uxdh, Agustin: "sol de calidad da brillos raros": manchas naranjas rayadas en el lagrimal, el borde de la nariz y el labio)
+// contraluz por grosor MEDIDO (atlas / shadow map) con la piel v5. Antes la densidad era w64 x (1.25 - mapa fino): en las zonas pintadas
+// como finas quedaba en 7.5 por metro = 2 cm de carne dejaban pasar el 70 % del rojo, o sea el grosor medido no contaba y todo lo fino de
+// espaldas al sol se encendia. Ahora el grosor manda: w64 x 20 por metro (30 = 2 mm pasa 25 % del rojo, 4 mm 6 %, 1 cm nada); el mapa
+// pintado solo dice DONDE puede haber contraluz. Los numeros son de ajuste propio (Jimenez 2010 no da unidades), sin probar en el juego.
+float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 20.0 : w64 * (1.25 - thin); }
+// el mapa mide mal el grosor donde la piel esta casi de canto a la luz (rayas): ahi se suma el error probable (0.6 mm x pendiente, tope 6 mm)
+float PesV5TransThick(float thickM, float cBack) { if (!PesSkinV5()) return thickM; float c = clamp(cBack, 0.1, 1.0); return thickM + min(0.0006 * sqrt(1.0 - c * c) / c, 0.006); }
+// la luz que atraviesa sale solo por la piel de espaldas a la luz (del lado iluminado el grosor medido es 0 y daba el maximo)
+float PesV5BackLo(float lo) { return PesSkinV5() ? 0.0 : lo; }
 #endif

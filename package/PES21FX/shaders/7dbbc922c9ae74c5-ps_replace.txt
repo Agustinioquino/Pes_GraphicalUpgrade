@@ -306,7 +306,7 @@ void main(
     float4 skP64 = IniParams.Load(int2(64, 0));
     if (skP64.x > 0.5 && skP64.z > 0.0) {
       skTrD = max(skTrD, PesSkTransThick(PesSkThickCurv(r4.y, skCurvT), skN, skL, skNL, r4.y) * lerp(0.25, 1.0, saturate(r6.x)));
-      if (skIn > 0.0) skTrD = lerp(skTrD, max(PesSkTransThick(skThk, skN, skL, skNL, r4.y), skTrD * 0.5), skIn);
+      if (skIn > 0.0) { float3 skTm = PesSkTransThickM(skThk, skN, skL, skNL, r4.y); skTrD = lerp(skTrD, PesSkinV5() ? skTm : max(skTm, skTrD * 0.5), skIn); }   // (04/12 08uxdh) piel v5: donde hay grosor medido manda solo el
     }
     o0.xyz += skTrD * r1.xyw;
     r0.xyz = PesSkSpec(r0.xyz, skN, skV, skL, skRough, skSpecI, r1.xyw, saturate(r2.w)) * skFS;
