@@ -829,6 +829,10 @@ void main(
     float3 flatC = saturate(v1.zzz * v3.xyz * pesNatG);
     if (pesNat) { PESNatX29(flatC); float3 cg = flatC / max(pesNatG, 1e-3); PESGrassColorGradeApply(pesCG, cg); flatC = saturate(cg * pesNatG); }   // (12/11 20:50) como la hoja: color antes de la ganancia; (13/11 tanda 2) y x29 como la hoja
     else { float3 cg = flatC; PESGrassColorGradeApply(pesCG, cg); flatC = saturate(cg); }
+    // (04/12 b, lineas desde cualquier angulo) la hoja PINTADA ya trae la cal en su color plano (v3 del VS, leida en la raiz sin mip): el suelo
+    // copiado no la oscurece. Con la camara baja la copia de la base en la raiz podia ser la cal promediada con el pasto (gris verdosa) y la
+    // linea pintada en las hojas se apagaba segun el angulo. Toma el mas claro de los dos (la base bien blanca sigue mandando)
+    gnd = lerp(gnd, max(gnd, flatC), saturate(pesPaintF));
     float3 rel = clamp(o0.xyz / max(flatC, 0.02), 0.0, 1.6);
     o0.xyz = lerp(o0.xyz, saturate(gnd * rel), saturate(P330.y));
   }
