@@ -37,7 +37,8 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float z0 = LinZ(uv);
   float2 rb; { uint lw, lh; inLight.GetDimensions(lw, lh); rb = 1.0 / float2(max(lw, 1u), max(lh, 1u)); }
   float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * abs(z0) * m_renderBuffer.z, 1e-5);   // pixeles por metro a esta distancia
-  if (P.x >= 2.95) return float4(0, saturate(6.0 * 0.001 * pxm / 40.0), 0, 1);   // diagnostico: por donde pasa
+  // (04/12 08uxdh) aca habia una vista de diagnostico con el ancho en 2.95 o mas (la cara salia VERDE): el deslizador llega a 6 y su
+  // texto recomienda 2 a 3, asi que subir el ancho rompia la piel. El diagnostico es z616
   // alcance por canal desde el albedo (mm)
   float widthScale = (P.x > 0 ? P.x : 1.0);
   uint tq = (uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5);
@@ -66,9 +67,11 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // por canal
   if (v5) {
     float dv = 0.0; float3 cm = max(c0, 1e-4);
-    [unroll] for (int e = 0; e < 8; e++) {
-      float a = e * 0.7853982 + 0.3926991;
-      float rr = min(dmm.r * (e < 4 ? 1.2 : 3.0) * mmToPx, 110.0);
+    // (04/12 08uxdh) ERROR propio del 03/12: con 'e < 4' el anillo de cerca miraba solo media vuelta y el de lejos la otra media (un borde
+    // de sombra arriba del pixel a 2 alcances no se veia). Ahora 4 lecturas a 1.2 alcances y 8 a 4.5 (la cola roja llega mas lejos), toda la vuelta
+    [unroll] for (int e = 0; e < 12; e++) {
+      float a = (e < 4 ? e * 1.5707963 : e * 0.7853982) + 0.3926991;
+      float rr = min(dmm.r * (e < 4 ? 1.2 : 4.5) * mmToPx, 160.0);
       float2 uvE = saturate(uv + float2(cos(a), sin(a)) * rr * rb);
       float3 d3 = abs(inLight.SampleLevel(sPoint, uvE, 0).xyz - c0) / cm;
       dv = max(dv, max(d3.r, max(d3.g, d3.b)) * (IsSkin(uvE) ? 1.0 : 0.0));
@@ -112,6 +115,30 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     wsum += w;
   }
   float3 sss = acc / max(wsum, 1e-6);
+  // (04/12 08uxdh, Agustin: "el sss se ve pobre") LA COLA DEL PERFIL. El disco de arriba corta el perfil en 4.5 d (83 % de la energia) y al
+  // normalizar devuelve el 17 % que falta al mismo lugar: la luz roja no pasaba de ~4.5 mm y en sus fotos prender / apagar el SSS casi no
+  // cambiaba la cara. Ese 17 % es justo el rojo que viaja lejos (hasta ~1.2 cm, la distancia visible que da Epic para piel clara) y el que
+  // entibia las sombras pegadas a la luz. Cinco lecturas mas, solo para el rojo, en los cuantiles 0.85 a 0.98 del mismo perfil de Burley
+  // (r / d = 3 ln(0.75 / (1 - q))), cada una con la masa de su tramo; la energia se conserva (lo que no cae en piel queda en el lugar).
+  if (v5) {
+    static const float kTx[5] = { 4.83, 5.76, 7.11, 8.79, 10.87 };
+    static const float kTm[5] = { 0.04, 0.04, 0.04, 0.02, 0.02 };
+    float aT = 0.0, wT = 0.0;
+    [unroll] for (int j = 0; j < 5; j++) {
+      float rmm = min(kTx[j] * dmm.r * capS, 220.0 / max(mmToPx, 1e-4));
+      float a = rot + 1.0471976 + j * 2.3999632;
+      float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * mmToPx) * rb;
+      if (any(uvS < 0.0) || any(uvS > 1.0) || !IsSkin(uvS)) continue;
+      float skS = PesSkinK(uvS); if (skS <= 0.0) continue;
+      float dRaw = inDepth.SampleLevel(sPoint, uvS, 0).x;
+      if (mmW2 > 0) { float mz = inMouth.Load(int3(min((uint2)(uvS / rb), uint2(mmW2 - 1, mmH2 - 1)), 0)); if (mz > 0.0 && abs(mz - dRaw) <= 1e-6 + 2e-4 * abs(dRaw)) continue; }
+      float3 Ps = PesSssPos(uvS, m_projectionParam.z / (dRaw - m_projectionParam.w));
+      float r3 = max(length(Ps - P0) * 1000.0, rmm);
+      float g = PesSssR(r3 / capS, dmm.rrr).x / max(PesSssR(rmm / capS, dmm.rrr).x, 1e-9) * skS * kTm[j];   // distancia real contra la del disco: <= 1
+      aT += g * inLight.SampleLevel(sPoint, uvS, 0).r; wT += g;
+    }
+    sss.r = (0.83 * sss.r + aT) / (0.83 + wT);
+  }
   // (24/11 ru34vc o) v3 VISUAL: SEGUNDA CAPA, la dermis profunda (d'Eon y Luebke 2007: la piel son varias capas; la profunda, con
   // sangre, solo devuelve rojo y lo lleva ~3 veces mas lejos). Seis lecturas mas, solo para el rojo, con el perfil a 3 veces el alcance:
   // un resplandor rojo suave alrededor de los bordes de sombra (nariz sobre la mejilla, menton sobre el cuello) y en las orejas, que la
