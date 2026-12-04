@@ -298,6 +298,7 @@ float3 PesMtSoftTerm(float nl, float3 w) {
   float3 s = (x + w) * (x + w) / (4.0 * w);
   return x >= w ? x : (x > -w ? s : 0.0);
 }
+#include "pes_skin5.hlsli"   // (04/12 08uxdh) piel v5 tambien en la luz de prueba del editor (antes solo en el partido)
 void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float rough, float trans, float thickM, float silK, inout float3 dif, inout float3 spec) {
   float rawNL = dot(n, L);
   float4 P3 = IniParams.Load(int2(3, 0)), P5 = IniParams.Load(int2(5, 0)), P34 = IniParams.Load(int2(34, 0)), P64 = IniParams.Load(int2(64, 0));
@@ -308,7 +309,9 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   float3 w = saturate(trans) * wd * float3(1.0, 0.6, 0.45);
   { float4 Q62 = IniParams.Load(int2(62, 0)); if (Q62.x > 0.5 && Q62.w > 0.0) w *= lerp(1.0, 0.45 + 1.4 * g_skCurv, saturate(Q62.w)); }
   w = min(w * 0.12, float3(0.22, 0.11, 0.07));
-  if (uni) { float rPx = 0.006 * max(P95.x, 0.3) / max(g_skMpp, 1e-6); w *= 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0); }
+  bool v5 = PesSkinV5();   // (04/12 08uxdh, Agustin: "muchas fallas en el modo editar") la luz de prueba seguia con la piel de antes de la v5
+  // (rojo de cerca sumado al de Burley, y76, borde Q103.y y lobulo fino sumado, con deslizadores que ya no estan en el menu): ahora igual que el partido
+  if (uni) { float rPx = 0.006 * max(P95.x, 0.3) / max(g_skMpp, 1e-6); w *= v5 ? 1.0 - PesV5NearK(g_skMpp) : 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0); }
   float3 d = saturate(PesMtSoftTerm(rawNL, w));
   float shT = lerp(1.0, sh, smoothstep(0.02, 0.12, rawNL));   // la sombra trazada solo existe con N.L > 0.02: sin escalon
   dif += col * d * shT;
@@ -331,7 +334,7 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
     float3 Tr = exp(-(1.35 - thin) * sigT) * thin;
     // (09/11 g, Agustin: capturas "Desde atras": la oreja casi no se enciende) 0.45..0.85 -> 0.30..0.75: la oreja entera (no solo el
     // borde mas fino) deja pasar la luz roja; la mejilla (trm bajo) sigue sin transmitir
-    float thinGate = lerp(smoothstep(0.30, 0.75, thin), 1.0, saturate(P76.y));
+    float thinGate = lerp(smoothstep(0.30, 0.75, thin), 1.0, v5 ? 0.0 : saturate(P76.y));
     float exitK = back * (0.6 + 0.6 * fwd) * smoothstep(-0.05, 0.25, dot(L, -V)) * lerp(0.2, 1.0, silK);
     // (09/11 c, Agustin eligio "las tres": borde rojizo, poros y mas luz en orejas y nariz a contraluz) x1.6 -> x2.3
     tr = PesSsTransColor(Tr * exitK * thinGate * P5.x * 2.3 * (P76.x > 0.0 ? P76.x : 1.0), P34.z);
@@ -353,7 +356,8 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   float k = (rough + 1) * (rough + 1) / 8.0;
   float G = (nv / (nv * (1 - k) + k)) * (nl / (nl * (1 - k) + k));
   float3 sp = col * (D * F * G / max(4.0 * nv * nl, 1e-3)) * nl * sh * (P3.w > 0 ? P3.w : 1.0);
-  if (Q103.w > 0.5) { float rim = pow(1.0 - nv, 4.0); sp *= lerp(1.0, lerp(0.55, 1.7, rim), saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0); }
+  if (Q103.w > 0.5) { float rim = pow(1.0 - nv, 4.0); sp *= lerp(1.0, lerp(0.55, 1.7, rim), v5 ? 0.0 : saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0); }
+  if (v5) { spec += sp * PesV5DualRatio(nh, nl, nv, rough * rough); return; }   // doble lobulo sobre el brillo, sin el lobulo fino sumado (como pes_skinlight)
   float rS = lerp(0.18, clamp(rough * 0.45, 0.12, 0.32), saturate(P5.w)); float a2s = rS * rS; a2s *= a2s;
   float dds = nh * nh * (a2s - 1) + 1;
   sp += col * (a2s / (3.14159 * dds * dds)) * F * nl * 0.25 * P5.y * sh;
