@@ -77,6 +77,15 @@ float3 PesSkTransThick(float thickM, float3 n, float3 L, float rawNdotL, float t
   float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
   return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
 }
+// (04/12 08uxdh) la misma con el grosor MEDIDO en el atlas: con la piel v5 el grosor manda (PesV5TransDens / Thick / BackLo en pes_skin5.hlsli)
+float3 PesSkTransThickM(float thickM, float3 n, float3 L, float rawNdotL, float trans) {
+  float4 P64 = IniParams.Load(int2(64, 0));
+  float thin = saturate(trans * 1.6);
+  float dens = PesV5TransDens(P64.w > 0 ? P64.w : 30.0, thin);
+  float3 Tt = PESTransColor(PESSkinTransmittance(PesV5TransThick(thickM, dot(L, -n)) * dens), IniParams.Load(int2(34, 0)).z);
+  float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
+  return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
+}
 
 // (04/11 entrecejo) curvatura CONVEXA para el grosor de la contraluz: Agustin vio una linea dura del entrecejo por la nariz, en el
 // editor y en el partido, con la luz de atras. PesSkCurv no tiene signo y el pliegue entre la nariz y la mejilla (concavo) contaba

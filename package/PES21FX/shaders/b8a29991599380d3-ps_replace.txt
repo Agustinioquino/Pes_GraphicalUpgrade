@@ -1068,9 +1068,11 @@ void main(
     // (04/11) grosor REAL: dentro de la caja de una cabeza cercana (cara, cuello, hombros, brazos, torso) sale del atlas propio del
     // mod (t30, misma luz que esta pasada: vale con cualquier sol_parche / sombra_parche); afuera, del shadow map del juego solo si
     // esta alineado con la luz (pesShMis apagado: x258 / y258), si no la transmision direccional.
-    bool pesSmOK = P64.x > 0.5 && P64.z > 0.0 && pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis;   // sol libre: el shadow map es del sol real, no sirve para medir grosor
+    // (04/12 08uxdh) piel v5: la contraluz por grosor medido ya no depende de la tarjeta "Sol de calidad" (x64). Con x64 apagada quedaba la
+    // direccional inventada: la punta de la nariz y los labios se encendian de naranja mirando hacia el sol (fotos 191556). La apaga z64 = 0
+    bool pesSmOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis;   // sol libre: el shadow map es del sol real, no sirve para medir grosor
     float pesHsIn = 0.0; float pesHsThk = PESSkinThickAtlas(pesHsP, g_samplerPoint_Clamp_s, pesHsIn);
-    bool pesHsOK = P64.x > 0.5 && P64.z > 0.0 && !pesFreeSun && pesHsIn > 0.0;
+    bool pesHsOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && !pesFreeSun && pesHsIn > 0.0;
     if (pesSmOK || pesHsOK) {
       tookSM = true;
       float thickM = 0.08;
@@ -1089,13 +1091,13 @@ void main(
       thickM = max(thickM / wTk, 0.002);   // 18/10: distancia sin asumir el sentido del eje Z del shadow map
       }
       if (pesHsOK) thickM = pesSmOK ? lerp(thickM, pesHsThk, pesHsIn) : pesHsThk;   // el atlas manda dentro de la caja
-      float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);   // el mapa de SSS afina: orejas/nariz dejan pasar mas luz
-      float3 Tt = PESSkinTransmittance(thickM * dens);
+      float dens = PesV5TransDens(P64.w > 0 ? P64.w : 30.0, thin);   // el mapa de SSS afina: orejas/nariz dejan pasar mas luz
+      float3 Tt = PESSkinTransmittance(PesV5TransThick(thickM, dot(L, -n)) * dens);
       Tt = PESTransColor(Tt, IniParams.Load(int2(34,0)).z);
       // (04/11) la luz solo atraviesa tejido si entra por el otro lado: piel de espaldas al sol. Antes 0.3 + dot dejaba pasar
       // la piel de frente en la sombra de la nariz / ceja / pelo, donde el 'grosor' medido es el aire entre los dos -> manchas
       // naranjas con el borde de esa sombra. Las zonas gruesas (mejilla, frente) pesan menos segun el mapa de SSS del juego.
-      float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
+      float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
       float3 transSM = Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
       float3 pesTrM = PesSkinV5() ? transSM : max(transSM, transm * visT * 0.5);   // (04/12 08uxdh) piel v5: donde se mide el grosor real manda solo el (la direccional inventada queda para cuando no hay medida)   // sin perder el contraluz direccional cuando el mapa no alcanza
       o0.xyz += (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // borde de la caja del atlas: fundido con la direccional
