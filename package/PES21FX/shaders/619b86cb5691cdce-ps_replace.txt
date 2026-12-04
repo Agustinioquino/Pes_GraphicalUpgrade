@@ -2558,7 +2558,12 @@ void main(
           acc += lit * dens;
         }
         float3 sunV = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
-        vlDbg = sunV * (ph * VL.x * 1e-3 * acc * dt);
+        // (04/12 sg9jj5, Agustin: "creo que el sol esta mal, en general"; prueba por tema del 04/12 04:20: con el sol bajo de frente la
+        // tribuna quedaba bajo una niebla amarilla) ENERGIA: la luz que el aire manda a la camara es sigma x E x p(fase) x largo, con la fase
+        // normalizada (isotropa = 1 / 4 pi) y E = pi x pLc_color (el juego ilumina la difusa con color x N.L, sin el 1 / pi). Aca ph vale 1
+        // en isotropo (fase x 4 pi), asi que faltaba pi / 4 pi = 1 / 4: el velo salia 4 veces mas fuerte. De costado casi no se notaba
+        // (fase 0.55) pero mirando hacia el sol bajo la fase llega a 5-8 y era niebla a 30 m. Misma densidad x335, misma forma de los rayos
+        vlDbg = sunV * (ph * VL.x * 1e-3 * acc * dt * 0.25);
         r0.xyz += vlDbg;
       }
     }
