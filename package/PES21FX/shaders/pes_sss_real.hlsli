@@ -27,8 +27,9 @@
 //  3) LUZ DENTRO DE POROS Y ARRUGAS (y95 con la piel v5; 0 = apagado). Las texturas de las caras traen los poros, las arrugas y los
 //     pliegues pintados oscuros, y como la textura se multiplica al final quedaban grises y duros con cualquier luz. En la piel
 //     real ese oscuro es luz que no entra en el surco, y la luz de al lado lo rellena por debajo: un pliegue se ve rojizo y blando,
-//     no gris. Lo que la textura tiene mas oscuro que su alrededor (hasta la mitad) se trata como luz que no entra ANTES de
-//     difundir, no como pigmento: el rojo rellena el surco, el verde a medias, el azul casi nada. Solo de cerca.
+//     no gris. Lo que la textura tiene algo mas oscuro que su alrededor (10 a 40 %) se trata como luz que no entra ANTES de
+//     difundir, no como pigmento: el rojo rellena el surco, el verde a medias, el azul casi nada. Solo de cerca. Lo muy oscuro
+//     (pestanas pintadas, lunares, tatuajes) no se toca.
 // Fila 95: w on, x ancho (1 = piel real), y luz dentro de poros y arrugas. y100 = lo fino difunde algo mas ancho. x331 = giro por cuadro.
 
 #include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
@@ -111,14 +112,18 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
       if (gi >= 3) { float lk = skS * saturate(eW * 4.0); lSum += sL[i] * lk; lW += lk; }   // el tono de alrededor sale de las capas anchas (0.75 a 2.7 mm), sin lo que esta del otro lado de un borde
     }
   }
-  // cuanto mas oscura que su alrededor es la textura en cada punto (0.92 = margen: una mejilla pareja no cuenta; piso 0.5: un lunar
-  // o un tatuaje no se borran), llevado a "cuanta luz entra ahi"
+  // cuanto mas oscura que su alrededor es la textura en cada punto, llevado a "cuanta luz entra ahi". 0.92 = margen: una mejilla
+  // pareja no cuenta. Un poro o una arruga oscurecen de 10 a 40 %: eso es surco. Lo MUY oscuro (menos de 0.6 de su alrededor, y
+  // nada por debajo de 0.35) es pigmento o pelo pintado (la linea de las pestanas, un lunar, un tatuaje, el fondo de la nariz) y
+  // queda como esta: no se aclara ni se enrojece
   float lRef = max(lSum / lW, 1e-3) * 0.92;
-  float cav0 = 1.0 - kCav * skin0 * (1.0 - clamp(L0 / lRef, 0.5, 1.0));
+  float q0 = L0 / lRef;
+  float cav0 = 1.0 - kCav * skin0 * smoothstep(0.35, 0.6, q0) * (1.0 - clamp(q0, 0.6, 1.0));
   float3 acc = wC * c0 * cav0, wsum = wC;
   [unroll] for (int j = 0; j < 26; j++) {
     float3 w = kSkW[kSmG[j]] * sW[j];
-    acc += w * sE[j] * (1.0 - kCav * (1.0 - clamp(sL[j] / lRef, 0.5, 1.0)));
+    float qj = sL[j] / lRef;
+    acc += w * sE[j] * (1.0 - kCav * smoothstep(0.35, 0.6, qj) * (1.0 - clamp(qj, 0.6, 1.0)));
     wsum += w;
   }
   // la composicion multiplica despues por la textura entera (pigmento x surco): se le saca el surco de este pixel, que ya se conto al entrar
