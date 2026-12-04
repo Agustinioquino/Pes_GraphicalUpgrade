@@ -703,6 +703,7 @@ void main(
   // (31/10) vello / nacimiento del pelo de la quinta textura con el borde FUNDIDO: el canal A es un umbral por texel y su borde
   // dentado se veia como una escalera palida en la patilla y la sien de las genericas (donde fhMask = 1 la piel queda mate, sin
   // brillo ni translucidez). Mip 3 (8x8 texeles, ~8 mm) = transicion suave; el resto de la quinta textura sigue fino.
+  float fhPaint = fhMask * (1.0 - lipM);   // (04/12 08uxdh) solo el pelo PINTADO (color oscuro de la textura): ver el vello de cerca abajo
   if (fgOk) fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w));
   fhMask *= 1.0 - lipM;   // PES21 zonas: los labios no son barba
   // (08/11) barba / bigote PINTADOS: las arrugas casi no se ven a traves del pelo: se quita el 75 % de la inclinacion de la normal
@@ -815,9 +816,11 @@ void main(
           } }
       }
     } }
+  // (04/12 08uxdh, prueba por tema Cara 04:33: la frente y la oreja salian rayadas de pelitos) el vello de cerca va SOLO donde la textura
+  // pinta pelo (fhPaint); la mascara A de la quinta textura marca de mas (frente entera, oreja) y ahi dibujaba trazos sobre piel lisa
   // (03/12 t9v02e, Agustin: cejas y barba en manchas de bloques de cerca) vello de cerca: sobre la ceja / barba PINTADAS, pelos finos
   // con la direccion del trazo que promedian el color pintado (de lejos igual); fila 611. Fuera de ramas: usa derivadas
-  { float vcW; float3 vcA = PesVcFace(g_tex_diffuse, g_samplerAnisotropic_Clamp_s, uvD, r2.xyz, (enhance || pesV5) ? fhMask : 0.0, vcW); r2.xyz = vcA; }
+  { float vcW; float3 vcA = PesVcFace(g_tex_diffuse, g_samplerAnisotropic_Clamp_s, uvD, r2.xyz, (enhance || pesV5) ? fhPaint : 0.0, vcW); r2.xyz = vcA; }
   // (27/10) marcas de la piel (y124): lunares, pecas, manchas y venitas que ya estan pintadas en la textura de la cara se
   // pierden (la textura es chica y se ve lavada). Se realza el detalle fino del albedo: la luminancia de este punto contra el
   // promedio de su zona (2.5 niveles de mip mas arriba), solo en la piel (no en barba ni pelo pintados) y solo de cerca.
