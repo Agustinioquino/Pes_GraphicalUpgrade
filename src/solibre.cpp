@@ -31,7 +31,10 @@ static const uintptr_t kSetDir = 0x14169f3c0ull;
 static std::mutex s_mx;
 static bool s_wantOn = false; static float s_want[3] = { 0, 1, 0 };   // mundo, hacia el sol
 static void* s_light = nullptr; static double s_lightT = -1.0;          // ultima luz de la sombra (hk_shadow)
-static void* s_realLight = nullptr; static float s_real[4] = {}; static bool s_haveReal = false;
+// (04/12 sg9jj5) FUN_14169f3c0 empieza con movaps xmm0, [rdx]: la direccion TIENE que estar alineada a 16 bytes. El log de Agustin del
+// 04/12 03:43 tenia 2510 fallos (excepcion en PES2021.exe+0x169f3c0, RDX = ...9F8) y "SIN luz del motor: solo shader": el sol libre
+// nunca movio el sol del motor, solo giraba la luz en los shaders y las sombras quedaban del sol real (luz y sombra no coincidian)
+static void* s_realLight = nullptr; alignas(16) static float s_real[4] = {}; static bool s_haveReal = false;
 static float s_wrote[4] = {}; static bool s_active = false;
 static double s_appliedT = -1.0;
 static int s_writes = 0, s_reals = 0, s_fails = 0;
@@ -65,7 +68,7 @@ static void Apply(void* light) {
     if (!ours) { for (int k = 0; k < 4; k++) s_real[k] = cur[k]; s_haveReal = true; s_realLight = light; if (s_active) s_reals++; }
     if (s_wantOn) {
         float sg = s_real[1] < -0.05f ? -1.0f : s_real[1] > 0.05f ? 1.0f : (g_cfg.solEditorDirSigno < 0 ? -1.0f : 1.0f);
-        float t[4] = { s_want[0] * sg, s_want[1] * sg, s_want[2] * sg, s_real[3] };
+        alignas(16) float t[4] = { s_want[0] * sg, s_want[1] * sg, s_want[2] * sg, s_real[3] };
         if (fabsf(cur[0] - t[0]) + fabsf(cur[1] - t[1]) + fabsf(cur[2] - t[2]) > 1e-5f) {
             if (CallSet(light, t)) s_writes++; else { s_fails++; return; }
         }
