@@ -60,7 +60,7 @@ float3 PesSkTrans(float3 n, float3 V, float3 L, float trans) {
     float back = saturate(dot(-n, L));
     float3 sigT = float3(1.0, 3.6, 6.5) * (P34.y > 0 ? P34.y : 1.0);
     float3 Tr = exp(-(1.15 - thin) * sigT) * thin;
-    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, saturate(P76.y));
+    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, PesSkinV5() ? 0.0 : saturate(P76.y));   // (04/12 08uxdh) piel v5: la piel gruesa no deja pasar luz (sin el naranja de y76)
     return PESTransColor(Tr * fwd * (0.6 + 0.4 * back) * thinGate * P5.x * 1.6 * sssV2, P34.z);
   }
   float3 tO = thin * smoothstep(0.45, 0.85, thin) * pow(saturate(dot(V, -Lt)), 3.0) * float3(1.0, 0.24, 0.10) * P5.x;
@@ -111,6 +111,9 @@ float3 PesSkSpec(float3 specGame, float3 n, float3 V, float3 L, float roughG, fl
   }
   float3 H = normalize(L + V);
   float nl = saturate(dot(n, L));
+  // (04/12 08uxdh) piel v5: doble lobulo sobre el brillo del juego, igual que en las pasadas del sol (sin el lobulo fino sumado). Si la pasada no
+  // trae brillo del juego (specGame 0) queda el lobulo fino de antes, si no la piel se quedaria sin brillo
+  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG); }
   float rS = PESSkinSharpRough(roughG, P5.w); float a2 = rS * rS; float a4 = a2 * a2;
   float nh = saturate(dot(n, H));
   float dd = nh * nh * (a4 - 1) + 1;

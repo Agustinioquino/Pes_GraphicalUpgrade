@@ -139,8 +139,8 @@ void main(
   if (sw2) sw2P = PesSwPlayer(v0, v3.xyz);
   float sw2Fp = max(length(ddx(v2.xy)), length(ddy(v2.xy)));
   float sw2Up = 0.3; { float4 swUp = IniParams.Load(int2(435, 0)); if (swUp.w > 0.5) sw2Up = dot(normalize(v6.xyz), swUp.xyz); }
-  float bBD = (bodyOn && P32b.w > 0.5) ? P32b.x : 0.0;
-  float bBN = (bodyOn && P32b.w > 0.5) ? P32b.y : 0.0;
+  float bBD = ((bodyOn || (pesV5b && P43b.w > 0.5)) && P32b.w > 0.5) ? P32b.x : 0.0;   // (04/12 08uxdh) piel v5: el detalle de textura sigue en el cuerpo
+  float bBN = ((bodyOn || (pesV5b && P43b.w > 0.5)) && P32b.w > 0.5) ? P32b.y : 0.0;
   // cabeza de una cara generica: la DLL enlazo el mapa de SSS de la cara (1024x1024) en t22
   uint hpW = 0, hpH = 0; pesSSSMap.GetDimensions(hpW, hpH);
   bool headPiece = (P0b.w > 0.5) && IniParams.Load(int2(147,0)).x > 0.5 && hpW == 1024 && hpH == 1024;
