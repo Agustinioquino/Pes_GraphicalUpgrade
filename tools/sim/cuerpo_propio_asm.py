@@ -112,7 +112,8 @@ return o1, o2, o3, bloque.ini, (reg.key_down and reg.overlay_on) and 1 or 0
 o1, o2, o3, base, regs = r
 for l in logs: print('  log:', l.decode() if isinstance(l, bytes) else l)
 print(o1.decode()); print(o2.decode()); print(o3.decode())
-assert regs == 1 and b"activo" in o1 and b"PRENDIDO" in o1 and b"apagado" in o2 and b"PRENDIDO" in o3 and o1.count(b"\n") == 2 and b"tono 0" in o1
+assert regs == 1 and b"activo" in o1 and b"PRENDIDO" in o1 and b"apagado" in o2 and b"PRENDIDO" in o3 and o1.count(b"\n") == 3 and b"tono 0" in o1
+assert b"color y brazo [0.4]: si" in o1, o1
 base = int(base)
 import ctypes
 mem = lambda off, n: ctypes.string_at(base + off, n)
@@ -120,7 +121,16 @@ mem = lambda off, n: ctypes.string_at(base + off, n)
 SITIO = 0x141ecd521
 new = juego(SITIO, 5)
 assert new[0] == 0xE8 and SITIO + 5 + struct.unpack('<i', new[1:])[0] == base, 'el call no apunta al bloque'
-assert set(parche) == {SITIO + 1, SITIO + 2, SITIO + 3, SITIO + 4}, 'se escribio fuera del call'
+# (0.4) color: 3 call que ahora van al bloque y la entrada de FUN_141a921f0 con un jmp al bloque
+sys.path.insert(0, HERE); import cuerpo_propio_color_asm as CA
+ccod, cent, _ = CA.armar()
+for s_, dest in ((0x141a929fb, cent['brazo']), (0x141a932de, cent['brazo']), (0x141a9ca61, cent['partes'])):
+    b_ = juego(s_, 5); assert b_[0] == 0xE8 and s_ + 5 + struct.unpack('<i', b_[1:])[0] == base + dest, hex(s_)
+b_ = juego(0x141a921f0, 8); assert b_[0] == 0xE9 and 0x141a921f5 + struct.unpack('<i', b_[1:5])[0] == base + cent['vis'] and b_[5:] == b'\x90\x90\x90'
+color_esc = set(range(0x141a929fb, 0x141a929fb + 5)) | set(range(0x141a932de, 0x141a932de + 5)) | set(range(0x141a9ca61, 0x141a9ca61 + 5)) | set(range(0x141a921f0, 0x141a921f8))
+assert set(parche) == {SITIO + 1, SITIO + 2, SITIO + 3, SITIO + 4} | color_esc, 'se escribio fuera de los lugares previstos'
+assert mem(CA.ORG, len(ccod)) == ccod and mem(CA.VEC, 256) == CA.vectores() and mem(CA.UNOS, 16) == struct.pack('<4f', 1, 1, 1, 1)
+print('color 0.4: 3 call + entrada de FUN_141a921f0 apuntan al bloque; codigo, vectores y unos en su lugar')
 cod = bytes(m.codigo(base))
 assert mem(0, len(cod)) == cod and len(cod) < 0x800
 on, defecto = struct.unpack('<II', mem(0x800, 8))
@@ -163,7 +173,7 @@ ctypes.memmove(0x1419ab080, busca, len(busca))
 anota = b'\x48\x89\xC8\x48\xA3' + struct.pack('<Q', ANOTA) + b'\x48\x89\xD0\x48\xA3' + struct.pack('<Q', ANOTA + 8) + b'\xC3'
 ctypes.memmove(0x141a09fe0, anota, len(anota))
 ctypes.memmove(0x141ea44d0, b'\xB8\x34\x12\x00\x00\xC3', 6)
-TRAMPA = base + 0xA00    # push rbp / push r15 / push rbx / mov rbp, rdi / mov r15, rsi / call rdx / pop rbx / pop r15 / pop rbp / ret
+TRAMPA = base + 0xE00    # push rbp / push r15 / push rbx / mov rbp, rdi / mov r15, rsi / call rdx / pop rbx / pop r15 / pop rbp / ret
 tr = b'\x55\x41\x57\x53\x48\x89\xFD\x49\x89\xF7\xFF\xD2\x5B\x41\x5F\x5D\xC3'
 ctypes.memmove(TRAMPA, tr, len(tr))
 llamar = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(TRAMPA)
