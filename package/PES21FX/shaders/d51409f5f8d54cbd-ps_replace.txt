@@ -966,9 +966,11 @@ void main(
     // (04/11) grosor REAL: dentro de la caja de una cabeza cercana (cara, cuello, hombros, brazos, torso) sale del atlas propio del
     // mod (t30, misma luz que esta pasada: vale con cualquier sol_parche / sombra_parche); afuera, del shadow map del juego solo si
     // esta alineado con la luz (pesShMis apagado: x258 / y258), si no la transmision direccional.
-    bool pesSmOK = P64.x > 0.5 && P64.z > 0.0 && pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis;   // sol libre: el shadow map es del sol real, no sirve para medir grosor
+    // (04/12 08uxdh) piel v5: la contraluz por grosor medido ya no depende de la tarjeta "Sol de calidad" (x64). Con x64 apagada quedaba la
+    // direccional inventada: la punta de la nariz y los labios se encendian de naranja mirando hacia el sol (fotos 191556). La apaga z64 = 0
+    bool pesSmOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis;   // sol libre: el shadow map es del sol real, no sirve para medir grosor
     float pesHsIn = 0.0; float pesHsThk = PESSkinThickAtlas(pesHsP, g_samplerPoint_Clamp_s, pesHsIn);
-    bool pesHsOK = P64.x > 0.5 && P64.z > 0.0 && !pesFreeSun && pesHsIn > 0.0;
+    bool pesHsOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && !pesFreeSun && pesHsIn > 0.0;
     if (pesSmOK || pesHsOK) {
       tookSM = true;
       float thickM = 0.08;
