@@ -704,7 +704,12 @@ void main(
   // dentado se veia como una escalera palida en la patilla y la sien de las genericas (donde fhMask = 1 la piel queda mate, sin
   // brillo ni translucidez). Mip 3 (8x8 texeles, ~8 mm) = transicion suave; el resto de la quinta textura sigue fino.
   float fhPaint = fhMask * (1.0 - lipM);   // (04/12 08uxdh) solo el pelo PINTADO (color oscuro de la textura): ver el vello de cerca abajo
-  if (fgOk) fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w));
+  // (04/12 08uxdh, prueba Cara 04:33) la mascara A de la quinta textura marcaba como pelo la frente entera y la oreja: ahi la piel
+  // quedaba mate (sin el brillo del juego) y con trazos de pelitos. Ahora cuenta solo donde la textura pinta algo mas oscuro que su
+  // zona (pelo pintado: nacimiento del pelo, patilla); sobre piel lisa no
+  if (fgOk) { float3 qaE = g_tex_diffuse.Sample(g_samplerAnisotropic_Clamp_s, uvD).xyz, qaA = g_tex_diffuse.SampleLevel(g_samplerAnisotropic_Clamp_s, uvD, 5.0).xyz;
+    float qaR = dot(qaE, float3(0.2126, 0.7152, 0.0722)) / max(dot(qaA, float3(0.2126, 0.7152, 0.0722)), 0.005);
+    fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w) * smoothstep(0.9, 0.6, qaR)); }
   fhMask *= 1.0 - lipM;   // PES21 zonas: los labios no son barba
   // (08/11) barba / bigote PINTADOS: las arrugas casi no se ven a traves del pelo: se quita el 75 % de la inclinacion de la normal
   // que metieron las arrugas y se bajan igual los surcos / crestas (brillo, SSS, sombra del surco). Las barbas 3D (pes_beard) no
