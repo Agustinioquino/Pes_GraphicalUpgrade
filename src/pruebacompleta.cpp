@@ -252,6 +252,84 @@ static std::vector<PcCat> BuildCats() {
     return v;
 }
 
+// ---------------------------------------------------------------- PRUEBA POR TEMA, SIN MOVER LA CAMARA (03/12 sg9jj5)
+// Agustin 03/12 18:39: "haceme una vista debug para probar todas las sombras en la prueba automatica... una que solo ejecute capturas activando y
+// desactivando y modificando parametros, sin mover la camara y yo te pongo distintas camaras ... las capturas guardalas en una carpeta para mi y
+// en alta calidad"; 18:40: "incluye vistas debug reales para la luz y todo lo visto en el shader", "no solo de las sombras, de todo (el dx11
+// entero)"; 18:41: "centra la vista en diagnostico con un selector: vista de piel, sombras, sss, detalles faciales, expresiones, redes, viento,
+// kits, torso".
+// Es la misma maquina de la prueba completa con UNA sola camara: la que hay en pantalla al apretar el boton (la del partido, la de la repeticion
+// o la camara libre donde la dejo Agustin; solo se pone el reloj en pausa). Del tema elegido: la base medida, el perfil de la placa por shader,
+// el tema entero apagado (cuanto cuesta y cuanto cambia), el juego sin el mod, cada vista de depuracion (las reales de la luz, fila 615, y la
+// de la sombra por personaje, 614, van en todos los temas), y despues cada tarjeta del tema dada vuelta (medida 2 s) y cada opcion en cada valor
+// (foto de las que cambian la imagen). Carpeta PES21FX\diagnostico\tema_<tema>_<fecha>\capturas (fotos JPG calidad 0.98 sin reducir el color).
+// Una tarjeta entra en el tema si su categoria empieza con una clave de secs o su titulo contiene una de titles (y ninguna de nots); todo en
+// minusculas y sin acentos. views = secciones de kDebugParams que se fotografian.
+struct PcTema { const char* name; const char* slug; const char* secs; const char* titles; const char* nots; const char* views; bool sun, clips, shaders; };
+static const PcTema kTemas[] = {
+    { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades", "", "pasto", true, false, false },
+    { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
+    { "Piel", "piel", "piel|sudor", "piel|tono", "", "piel", false, false, false },
+    { "SSS (luz dentro de la piel)", "sss", "", "sss|dispersi|ambiente sobre la piel|brillo de piel|contraluz|rubor|piel fina", "", "piel", true, false, false },
+    { "Detalles faciales", "cara", "cara", "cavidades|detalle de textura de la cara|caras genericas", "gesto|expresi|animaci|clips|editor|fisica de la", "piel|cejas|boca", false, false, false },
+    { "Expresiones y gestos", "expresiones", "", "gesto|expresi|animaci|clips|rubor", "", "esqueleto", false, false, false },
+    { "Redes de los arcos", "redes", "", "redes|banderas y red", "", "viento", false, true, false },
+    { "Viento", "viento", "viento", "viento|inercia|banderin", "", "viento", false, true, false },
+    { "Kits y ropa", "kits", "kits|ropa", "kits|tela|camiseta|dorsal", "", "ropa", false, false, false },
+    { "Torso y cuerpo", "torso", "cuerpo", "torso|cuerpo|musculatura|cuello", "", "piel|esqueleto", false, false, false },
+    { "Pelo, cejas y vello", "pelo", "pelo", "pelo|ceja|vello|pesta|barba", "", "cejas", false, false, false },
+    { "Pasto y cancha", "pasto", "pasto|cancha", "pasto", "", "pasto", false, false, false },
+    { "Estadio y publico", "estadio", "estadio", "publico|estadio|carteles", "", "", false, false, false },
+    { "Color y post-procesado", "post", "color|post", "", "", "", false, false, false },
+    { "Todo el mod (largo)", "todo", "*", "", "", "*", true, true, true },
+};
+constexpr int kTemaN = (int)(sizeof kTemas / sizeof kTemas[0]);
+// minusculas y sin acentos (el menu esta en latin-1; por las dudas tambien UTF-8)
+static std::string Norm(const std::string& s) {
+    std::string o; o.reserve(s.size());
+    for (size_t i = 0; i < s.size(); i++) { unsigned char c = (unsigned char)s[i];
+        if (c == 0xc3 && i + 1 < s.size() && (unsigned char)s[i + 1] >= 0x80 && (unsigned char)s[i + 1] < 0xc0) { c = (unsigned char)((unsigned char)s[++i] + 0x40); }
+        switch (c) { case 0xe1: case 0xc1: c = 'a'; break; case 0xe9: case 0xc9: c = 'e'; break; case 0xed: case 0xcd: c = 'i'; break; case 0xf3: case 0xd3: c = 'o'; break;
+            case 0xfa: case 0xda: case 0xfc: case 0xdc: c = 'u'; break; case 0xf1: case 0xd1: c = 'n'; break; default: c = (unsigned char)tolower(c); }
+        o += (char)c; }
+    return o;
+}
+static bool KeyHit(const std::string& t, const char* keys, bool prefix) {
+    if (!keys || !*keys) return false; if (keys[0] == '*') return true;
+    for (const char* p = keys; *p; ) { const char* e = strchr(p, '|'); const size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (n) { const size_t at = t.find(std::string(p, n)); if (prefix ? at == 0 : at != std::string::npos) return true; }
+        if (!e) break; p = e + 1; }
+    return false;
+}
+static bool TemaHasGroup(int tema, const MenuGroup& g) {
+    if (tema < 0 || tema >= kTemaN || CatSkip(g.section)) return false;
+    const PcTema& t = kTemas[tema]; const std::string ti = Norm(g.title);
+    if (KeyHit(ti, t.nots, false)) return false;
+    return KeyHit(Norm(g.section), t.secs, true) || KeyHit(ti, t.titles, false);
+}
+static bool TemaHasView(int tema, const DebugParam& d) {
+    if (tema < 0 || tema >= kTemaN) return false;
+    const std::string sec = Norm(d.section); if (sec == "editor") return false;
+    if (sec == "luz") return true;                                   // 614 (sombra por personaje) y 615 (vista real de la luz): en todos los temas
+    if (d.idx == 426) return KeyHit("esqueleto", kTemas[tema].views, false);
+    if (sec == "diagnostico") return !(d.idx == 429 && d.comp == 1);   // vista de diagnostico y vista del motor: en todos (el alambre no)
+    return KeyHit(sec, kTemas[tema].views, false);
+}
+// nombre de cada vista para la foto (615 y 429 tienen una vista por valor)
+static std::string ViewLabel(const DebugParam& d, float v) {
+    static const char* const k615[] = { "", "oclusion final", "luz de ambiente (blanco) o de sol (negro)", "oclusion de entrada", "oclusion del juego", "GTAO sola", "capsulas", "micro sombras",
+        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo" };
+    static const char* const k429[] = { "", "luz difusa", "luz especular", "normales", "normales de mundo", "albedo", "profundidad", "oclusion", "sombra del sol", "solo luz", "material" };
+    const int i = (int)lroundf(v);
+    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 12) return std::string("luz real ") + k615[i];
+    if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
+    if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
+    return d.name;
+}
+int PruebaTemaCount() { return kTemaN; }
+const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
+int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
+
 // ---------------------------------------------------------------- estado
 enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt, kSShList, kSShOff, kSShHi, kSClip, kSSun };   // (30/11 07:58) kSSun: sol libre   // (30/11 06:35) shaders uno por uno y grabaciones del viento   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
 struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label;
@@ -268,7 +346,7 @@ struct PcState {
     std::vector<PcCat> cats; PcCamRes cam[kCamN]; std::vector<PcShot> shots; std::vector<std::string> camShots[kCamN];
     std::vector<PcTouch> touched;          // lo que cambio el paso en curso (se vuelve atras al terminarlo)
     float fcSaved[4] = {}, followSaved = 0, meterSaved = 0; bool fcWasOn = false; float fcPos[3] = {}, fcYaw = 0, fcPitch = 0;
-    bool solo = false; unsigned camMask = 0xFFFF;
+    bool solo = false; unsigned camMask = 0xFFFF; int tema = -1;   // tema >= 0: prueba por tema, sin mover la camara (kTemas)
     std::wstring dir; char date[32] = {}; std::string status, scene; FILE* prog = nullptr; long long logOff = 0; size_t nGroups = 0;
     PerfWin pw; double t0 = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0; double measEnd = 0; int profRuns0 = 0; double profT0 = 0;
     std::vector<float> grabA; double startT = 0; int faceTries = 0;
@@ -436,14 +514,18 @@ static std::string SceneNow() {
     if (g_simTick.load() >= 0) return "partido";
     return "menu / editor";
 }
-void PruebaStart(bool solo, unsigned camMask, bool all) {
+void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     if (s_p.active) return;
     if (!s_iso.empty()) { Undo(s_iso); s_isoCat = -1; s_isoMode = 0; s_isoName.clear(); }
     if (MenuTestActive()) return;   // la prueba automatica o la busqueda del cuelgue en curso
     s_p = PcState();
+    if (tema >= kTemaN) tema = -1;
+    if (tema >= 0) { solo = false; all = true; camMask = 1u << kCJuego; }   // (03/12) por tema: solo la camara que hay en pantalla
+    s_p.tema = tema;
     s_p.solo = solo; s_p.all = all; s_p.camMask = camMask ? camMask : 0xFFFF; s_p.scene = SceneNow(); s_p.startT = Now();
     SYSTEMTIME st; GetLocalTime(&st); wchar_t n[48];
-    swprintf(n, 48, L"completa_%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    if (tema >= 0) swprintf(n, 48, L"tema_%hs_%04d%02d%02d_%02d%02d%02d", kTemas[tema].slug, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    else swprintf(n, 48, L"completa_%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     snprintf(s_p.date, sizeof s_p.date, "%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     const std::wstring root = g_cfg.baseDir + L"diagnostico\\"; CreateDirectoryW(root.c_str(), nullptr);
     s_p.dir = root + n + L"\\"; CreateDirectoryW(s_p.dir.c_str(), nullptr); CreateDirectoryW(DataDir().c_str(), nullptr); CreateDirectoryW((DataDir() + L"camaras").c_str(), nullptr); CreateDirectoryW((s_p.dir + L"capturas").c_str(), nullptr);
@@ -454,6 +536,15 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
     WriteFile(DataDir() + L"filas.txt", RowsText());
     WriteFile(DataDir() + L"datos.csv", "camara,tipo,que,foto,diferencia_imagen,fps,ms_cuadro,ms_placa,ms_espera_placa,cpu_juego_pct,placa_3d_pct,ram_mb,ram_privada_mb,vram_mb,disco_mb_s\r\n");
     s_p.cats = BuildCats();
+    const bool temaAll = tema >= 0 && kTemas[tema].secs[0] == '*';
+    if (tema >= 0 && !temaAll) {   // una sola "categoria": las tarjetas del tema (las del menu no se apagan de a una)
+        for (auto& c : s_p.cats) c.cams = 0;
+        PcCat tc; tc.name = std::string("TEMA ") + kTemas[tema].name; tc.cams = 1u << kCJuego;
+        for (int i = 0; i < (int)g_cfg.groups.size(); i++) { const MenuGroup& g = g_cfg.groups[i]; if (!TemaHasGroup(tema, g)) continue;
+            tc.groups.push_back(i); if (g.tIdx >= 0 && g.tIdx < kParamCount && g_cfg.live[g.tIdx][g.tComp] >= 0.5f) tc.toggles.push_back(i); }
+        s_p.cats.push_back(tc);
+    }
+    AsyncShotQuality(0.98f);   // (03/12, Agustin: "en alta calidad") todas las fotos de la prueba
     // pasos
     for (int c = 0; c < kCamN; c++) {
         if (!(s_p.camMask & (1u << c))) continue;
@@ -462,25 +553,28 @@ void PruebaStart(bool solo, unsigned camMask, bool all) {
         if (c == kCJuego || c == kCCara || c == kCFrente || c == kCLejos || c == kCPasto) { PcStep sp; sp.kind = kSProf; sp.cam = c; sp.label = "perfil de la placa por shader"; s_p.steps.push_back(sp); }
         PcStep ss; ss.kind = kSState; ss.cam = c; ss.label = "estado de los sistemas"; s_p.steps.push_back(ss);
         for (int k = 0; k < (int)s_p.cats.size(); k++) { const PcCat& ct = s_p.cats[k]; if (!(ct.cams & (1u << c)) || ct.toggles.empty()) continue;
-            PcStep sf; sf.kind = kSCatOff; sf.cam = c; sf.cat = k; sf.label = "sin " + ct.name; s_p.steps.push_back(sf);
+            PcStep sf; sf.kind = kSCatOff; sf.cam = c; sf.cat = k; sf.label = "sin " + ct.name + ((tema >= 0 && !temaAll) ? " (todas sus tarjetas apagadas)" : ""); s_p.steps.push_back(sf);
             if (solo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = k; so.label = "solo " + ct.name; s_p.steps.push_back(so); } }
         // (30/11 17:0x, Agustin: "comparaste con la vista original?") una foto con TODAS las categorias apagadas: lo mas cerca del juego sin el mod
         if (c == kCJuego || c == kCCara || c == kCFrente || c == kCOjos || c == kCPelo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = -1; so.label = "sin el mod (todas las categorias apagadas)"; s_p.steps.push_back(so); }
-        for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!(ViewCams(d) & (1u << c))) continue;
-            for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = d.name; s_p.steps.push_back(sv); } }
+        for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (tema >= 0 ? !TemaHasView(tema, d) : !(ViewCams(d) & (1u << c))) continue;
+            for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = ViewLabel(d, d.views[k]); s_p.steps.push_back(sv); } }
         // (30/11) las opciones de cada tarjeta van en el recorrido de todas las opciones (BuildSweep, al terminar las camaras)
-        if (c == kCJuego || c == kCCara || c == kCFrente || c == kCPasto || c == kCTorso || c == kCRed) { PcStep sl; sl.kind = kSShList; sl.cam = c; sl.label = "shaders del mod uno por uno"; s_p.steps.push_back(sl); }
+        if (tema >= 0 ? kTemas[tema].shaders : (c == kCJuego || c == kCCara || c == kCFrente || c == kCPasto || c == kCTorso || c == kCRed)) { PcStep sl; sl.kind = kSShList; sl.cam = c; sl.label = "shaders del mod uno por uno"; s_p.steps.push_back(sl); }
     }
     // la camara libre y el reloj: se guardan y se pone la camara libre (bloquea el teclado del juego) sin seguir la cara, zoom 1
     memcpy(s_p.fcSaved, g_cfg.live[344], 16); s_p.followSaved = g_cfg.live[346][0]; s_p.fcWasOn = FreeCamActive();
     if (s_p.fcWasOn) FreeCamGetPose(s_p.fcPos, &s_p.fcYaw, &s_p.fcPitch);
-    g_cfg.live[346][0] = 0.0f; g_cfg.live[344][2] = 1.0f; if (!s_p.fcWasOn) g_cfg.live[344][0] = 1.0f;
+    if (tema < 0 || !s_p.fcWasOn) { g_cfg.live[346][0] = 0.0f; g_cfg.live[344][2] = 1.0f; }   // (03/12) por tema, con la camara libre ya puesta por Agustin: ni el zoom ni el seguimiento se tocan
+    if (!s_p.fcWasOn) g_cfg.live[344][0] = 1.0f;
     s_p.meterSaved = g_cfg.live[375][0]; g_cfg.live[375][0] = 1.0f;
     PerfUse(true); GpuShaderProfHold(true);
     s_sub = PcSubject();
     s_p.nGroups = g_cfg.groups.size();
     s_p.active = true; s_p.si = 0; s_p.phase = 0; s_p.wait = 30;   // la camara libre se prende y toma la pose del juego
     s_p.status = "Prueba completa: preparando (no toques nada; Esc corta)";
+    if (tema >= 0) { s_p.sunBuilt = !kTemas[tema].sun; s_p.clipsBuilt = !kTemas[tema].clips;
+        Prog("PRUEBA POR TEMA: %s (%d tarjetas, %d prendidas); una sola camara: la que hay en pantalla, sin moverla", kTemas[tema].name, PruebaTemaCards(tema), (tema >= 0 && !temaAll) ? (int)s_p.cats.back().toggles.size() : -1); }
     Prog("inicio: %d pasos de camaras, %d categorias, escena %s, %s, %s; %d opciones salteadas por colgar el juego antes", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(),
         solo ? "con cada categoria sola" : "sin categorias solas", all ? "despues el recorrido de todas las opciones" : "sin el recorrido de opciones", (int)s_p.hang.size());
     Log("prueba completa: inicio (%d pasos, %d categorias, escena %s, carpeta diagnostico\\%ls)", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(), n);
@@ -494,7 +588,7 @@ static void Finish(bool cancelled) {
     if (s_p.fcWasOn) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
     g_cfg.live[344][0] = s_p.fcSaved[0];
     g_cfg.live[375][0] = s_p.meterSaved;
-    PerfUse(false); GpuShaderProfHold(false);
+    PerfUse(false); GpuShaderProfHold(false); AsyncShotQuality(0.9f);
     s_p.active = false;
     DeleteFileW(HangFile().c_str());   // termino (o la corto Agustin): ninguna opcion colgo el juego
     WriteReport(cancelled);
@@ -546,7 +640,7 @@ static std::string ValLabel(const MenuSlider& sl, float v) {
 static void BuildSweep() {
     s_p.sweepBuilt = true; s_p.sweepFirst = s_p.steps.size();
     std::vector<std::string>& secs = s_p.sweepSecs; secs.clear();
-    for (auto& g : g_cfg.groups) if (!CatSkip(g.section) && std::find(secs.begin(), secs.end(), g.section) == secs.end() && secs.size() < 64) secs.push_back(g.section);
+    for (auto& g : g_cfg.groups) if (!CatSkip(g.section) && (s_p.tema < 0 || TemaHasGroup(s_p.tema, g)) && std::find(secs.begin(), secs.end(), g.section) == secs.end() && secs.size() < 64) secs.push_back(g.section);
     for (size_t k = 0; k < secs.size(); k++) { s_p.sweepCam[k] = -1;
         for (int c : SweepPref(secs[k])) if ((s_p.camMask & (1u << c)) && s_p.cam[c].ok) { s_p.sweepCam[k] = c; break; }
         if (s_p.sweepCam[k] < 0) for (int c = 0; c < kCamN; c++) if (s_p.cam[c].ok) { s_p.sweepCam[k] = c; break; } }
@@ -556,7 +650,7 @@ static void BuildSweep() {
         PcStep sc; sc.kind = kSCam; sc.cam = c; sc.sweep = true; sc.label = std::string(kCamName[c]) + " (recorrido de opciones)"; s_p.steps.push_back(sc);
         PcStep sb; sb.kind = kSBase; sb.cam = c; sb.sweep = true; sb.label = "base del recorrido de opciones"; s_p.steps.push_back(sb);
         for (size_t k = 0; k < secs.size(); k++) { if (s_p.sweepCam[k] != c) continue;
-            for (int gi = 0; gi < (int)g_cfg.groups.size(); gi++) { const MenuGroup& g = g_cfg.groups[gi]; if (g.section != secs[k]) continue;
+            for (int gi = 0; gi < (int)g_cfg.groups.size(); gi++) { const MenuGroup& g = g_cfg.groups[gi]; if (g.section != secs[k] || (s_p.tema >= 0 && !TemaHasGroup(s_p.tema, g))) continue;
                 const bool hasT = g.tIdx >= 0 && g.tIdx < kParamCount && g.tComp >= 0 && g.tComp <= 3;
                 const bool on = hasT && g_cfg.live[g.tIdx][g.tComp] >= 0.5f;
                 const float onVal = g.tLast >= 0.5f ? g.tLast : 1.0f;
@@ -678,7 +772,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         s_p.wait = 10; return;
     }
     // (03/12) al primer cuadro de la repeticion puede no haber todavia ninguna cara de la cancha: se espera hasta ~5 s a un jugador del partido
-    if (!s_sub.face && s_p.faceTries < 20) { s_p.faceTries++; SubjectRefresh(); s_p.wait = 15;
+    if (s_p.tema < 0 && !s_sub.face && s_p.faceTries < 20) { s_p.faceTries++; SubjectRefresh(); s_p.wait = 15;
         if (s_sub.face) Prog("jugador de la cancha encontrado en (%.2f, %.2f, %.2f)", s_sub.c[0], s_sub.c[1], s_sub.c[2]);
         else if (s_p.faceTries == 20) Prog("ningun jugador de la cancha a la vista: las camaras de la cara y el cuerpo se saltan");
         return; }
@@ -774,7 +868,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             swprintf(nm, 120, L"%016llx_%ls.jpg", (unsigned long long)sp.sh, sp.kind == kSShOff ? L"apagado" : L"donde_dibuja"); }
         else if (sp.kind == kSSun) { dir = s_p.dir + L"capturas\\sol_libre\\" + CamSub(sp.cam); CreateDirectoryW((s_p.dir + L"capturas\\sol_libre").c_str(), nullptr);
             swprintf(nm, 120, L"lado%03.0f_altura%02.0f.jpg", sp.val, sp.tv); }
-        else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 26).c_str(), sp.val);
+        else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 44).c_str(), sp.val);
         else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
         if (photo) { EnsureComInit();
             if (frame) { CreateDirectoryW((s_p.dir + L"capturas\\opciones").c_str(), nullptr); CreateDirectoryW(dir.c_str(), nullptr); AsyncShot(frame, dir + nm); }
@@ -830,6 +924,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
 static void WriteReport(bool cancelled) {
     if (s_p.dir.empty()) return;
     std::string o, perf; char b[1500];
+    if (s_p.tema >= 0) { snprintf(b, sizeof b, "PRUEBA POR TEMA: %s. Una sola camara (la que habia en pantalla al apretar el boton), sin moverla. Fotos JPG calidad 0.98.\r\n", kTemas[s_p.tema].name); o += b; }
     snprintf(b, sizeof b, "PRUEBA COMPLETA%s - %s - escena: %s - %d pasos de %d - duro %.0f s\r\n", cancelled ? " (CORTADA)" : "", s_p.date, s_p.scene.c_str(), (int)s_p.si, (int)s_p.steps.size(), Now() - s_p.startT); o += b;
     o += "Diferencia de imagen: promedio de luminancia (0..1) en una grilla de 48x27 contra la base de la misma camara. Cuenta como 'cambia' si supera 3 veces el ruido de la escena (minimo 0.0025).\r\n";
     o += "Costo = lo que gana el cuadro con la categoria apagada (ms del cuadro de la base - ms sin ella). Todo con el reloj del juego en pausa.\r\n\r\n";

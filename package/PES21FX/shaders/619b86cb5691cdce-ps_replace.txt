@@ -790,6 +790,14 @@ void main(
     } }
   // === PES21 iluminacion global en pantalla (SSGI): un rebote de luz difusa en tiempo real ===
   float3 giDbg = 0;
+  // (03/12 sg9jj5) 615 VISTA REAL DE LA LUZ. Agustin: "incluye vistas debug reales para la luz y todo lo visto en el shader". Los valores que
+  // esta composicion USA de verdad en cada pixel (no una cuenta aparte): se guardan donde se calculan y se muestran al final. x615 = 1 oclusion
+  // final (lo que multiplica la luz difusa), 2 parte de la luz que es de ambiente (blanco) o de sol (negro), 3 oclusion de entrada (GTAO x la
+  // del motor, con capsulas y pies), 4 oclusion del juego (el pase del motor), 5 GTAO sola, 6 capsulas de los jugadores, 7 micro sombras,
+  // 8 oclusion del brillo, 9 materiales (piel salmon, ojo blanco, pelo marron, interior de la boca rojo, resto del jugador gris azulado, 1
+  // amarillo, 2 celeste, pasto verde), 10 sombra del sol que llega (con la sombra por personaje), 11 luz difusa sin texturas, 12 brillo solo.
+  // Nunca se guarda (kDebugParams); la prueba por tema las fotografia todas
+  float3 pesVAoD = 1.0, pesVDif = 0.0, pesVSpc = 0.0; float pesVAmb = 0.0, pesVRaw = 1.0, pesVEng = 1.0, pesVGt = 1.0, pesVCap = 1.0, pesVMic = 1.0, pesVAoS = 1.0;
   {
     float4 P9g = IniParams.Load(int2(9,0));
     float4 P10g = IniParams.Load(int2(10,0));
@@ -1701,6 +1709,7 @@ void main(
   // a la sombra (0 = 1.3), z volumen (0 = 1), w cuantas veces mas fuerte es el sol que el ambiente (0 = 3)
   float4 PAN = IniParams.Load(int2(613,0)); bool pesAmbN = cmpOn && !mouthM && (all(PAN == 0.0) || PAN.x > 0.5);   // nunca en el interior de la boca (regla)
   bool pesEngN; { float4 P612c = IniParams.Load(int2(612,0)); pesEngN = all(P612c == 0.0) || P612c.x > 0.5; }   // 612: oclusion del motor rehecha (c7d0518d)
+  pesVEng = saturate(r0.x);   // 615: la oclusion del pase del motor, como llega
   { // PES21 GTAO (20/10): oclusion por horizontes de la DLL mezclada con el SSAO del juego (y132: 0 solo juego .. 1 solo GTAO).
     // (24/10 g) se lee en uvC: r0.x ya tiene la oclusion del juego (antes se leia en (oclusion, v): una columna equivocada)
     float4 GT = IniParams.Load(int2(132,0));
@@ -1708,7 +1717,7 @@ void main(
     // cruda: manda la GTAO entera (la del juego solo queda como tope suave). Con 613 apagado: la mezcla de y132 como siempre
     // (03/12 b) con 612 (el pase de oclusion del motor rehecho en c7d0518d: formas grandes, radio ~1.2 m) las dos escalas se multiplican:
     // GTAO (detalle fino, 60 cm) x raiz de la del motor (lo que se pisan entre las dos no se cuenta doble)
-    if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x;
+    if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x; pesVGt = g;
       if (pesAmbN && pesEngN && tyC != 3) r0.x = g * sqrt(saturate(r0.x));
       else r0.x = lerp(r0.x, min(r0.x * 0.35 + 0.65, g), (pesAmbN && tyC != 3) ? 1.0 : saturate(GT.y)); }
   }
@@ -1756,7 +1765,7 @@ void main(
         float sunK = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
         float ambK = (pesAmbN && tyC != 3) ? 1.0 : 1.0 / (1.0 + (PK.z > 0.01 ? PK.z : 4.0) * sunK * nlK);   // (03/12) con 613 el reparto sol / ambiente lo hace la oclusion nueva (abajo)
         float vK = saturate(1.0 - min(occK, 0.7) * ((all(PK == 0.0) || PK.y <= 0.0) ? 1.0 : min(PK.y, 2.0)) * ambK);
-        aoRaw *= vK; occRGB *= vK;
+        aoRaw *= vK; occRGB *= vK; pesVCap = vK;
       }
     }
   }
@@ -2133,6 +2142,7 @@ void main(
               // seca a ~0.2 mojada): con la piel mojada la sombra del poro se acorta hasta un 60 %; arrugas y pliegues grandes quedan
               float wetM = skinC ? saturate((0.38 - saturate(gmC.x)) / 0.18) : 0.0;
               float kM = saturate(MS.x) * farK * sunF * (1.0 - 0.6 * wetM);
+              pesVMic = lerp(1.0, visM, kM);
               diffC *= lerp(1.0, lerp(floorM, 1.0, visM), kM);
               specC *= lerp(1.0, lerp(0.25, 1.0, visM), kM);
             }
@@ -2161,9 +2171,10 @@ void main(
         //                                               // la piel siempre deja pasar algo de luz por los costados
         float kvN = (tyC > 1 || PAN.z < 0.0) ? 0.0 : (PAN.z > 0.01 ? min(PAN.z, 2.0) : 1.0) * lerp(0.42, 0.14, shN);   // a la sombra el piso cercano tambien esta a la sombra: manda el cielo
         float sN = clamp(1.0 + kvN * upN613, 0.62, 1.6);   // (03/12 b) piso 0.45 -> 0.62: la cara mirando al piso a la sombra quedaba negra
-        aoD = lerp(1.0, vN * sN, ambN);
+        aoD = lerp(1.0, vN * sN, ambN); pesVAmb = ambN;
       }
     }
+    pesVAoD = aoD; pesVAoS = aoS; pesVRaw = aoRaw; pesVDif = r2.xyz * aoD; pesVSpc = specC * aoS;   // 615
     r0.xyw = diffC * aoD + specC * aoS;
   } else {
     r1.xyz = r7.xyz * r2.xyz + r1.xyz;
@@ -2482,18 +2493,25 @@ void main(
   // niebla/bruma del estadio: es lo que "lava" la imagen; x11 = cuanto se aplica (1 = original)
   float fogK = cmpOn ? saturate(P11.x) : 1.0;
   r0.xyz = r0.xyw * lerp(1.0, r1.w, fogK) + r1.xyz * fogK;
-  // === PES21 (31/10) luz volumetrica (335): rayos de sol en el aire del estadio. Se marcha por el rayo de vista desde la
-  // camara hasta el pixel (o hasta y335 m) en 16 pasos con ruido que cambia por cuadro (lo limpia el TAA del juego); cada paso
-  // prueba el SHADOW MAP DEL SOL igual que los shaders de luz (misma matriz y cascadas), asi la luz entra por los huecos del
-  // techo y los jugadores la cortan. Fase Henyey-Greenstein (z335: mas = mas brillo mirando hacia el sol), aire mas denso
-  // abajo (w335 m de altura de escala sobre la cancha). x335 = densidad (0 = apagado). w12 = 4 muestra solo esta luz.
+  // === PES21 (04/12 sg9jj5) LUZ VOLUMETRICA v2 (335). Agustin: "me cansa la luz vieja del fox engine, la luz volumetrica esta mal".
+  // La v1 (31/10) sumaba sigma x color del sol x fase x largo SIN el 1/4 de la normalizacion (fase x 4 pi y el sol del juego = E / pi):
+  // con el sol bajo de frente la tribuna quedaba bajo niebla amarilla. Ademas marchaba en 16 pasos parejos hasta 150 m (pasos de 9 m:
+  // los rayos de cerca, que son los que se ven grandes, salian borrosos) y no oscurecia lo que esta detras del aire.
+  // v2, como el aire de UE5 / Frostbite pero en un solo pase:
+  //  - pasos repartidos al cuadrado (mas juntos cerca de la camara: el primer metro tiene varios pasos, el ultimo tramo uno largo)
+  //  - integral de cada tramo con su transmitancia (la luz que entra lejos llega atenuada por el aire de adelante)
+  //  - sol: sigma_s x (pi C) x fase / 4 pi, fase = 0.8 Henyey-Greenstein(z335) + 0.2 hacia atras (g -0.25): un poco de brillo de espaldas
+  //  - cielo: sigma_s x radiancia media del cielo como luz (armonicos 527, relativos al sol; 0 si la tarjeta del cielo esta apagada):
+  //    el aire lejano toma el color del cielo (celeste / gris), no el amarillo del sol
+  //  - lo de atras se apaga con la transmitancia (sigma_t = 1.1 sigma_s)
+  // Misma fila: x335 densidad (1 = 1e-3 por metro), y335 distancia maxima, z335 hacia el sol, w335 altura de la bruma; x555 rayos entre
+  // las tribunas. w12 = 4 muestra solo esta luz.
   float3 vlDbg = 0;
   {
     float4 VL = IniParams.Load(int2(335,0));
     float3 Ld = pLc_dir.xyz;
     if (cmpOn && VL.x > 0.0 && dot(Ld, Ld) > 1e-6) {
       Ld = normalize(Ld);
-      // (31/10) la fase apunta al sol de la LUZ (Agustin: 'prefiero que los rayos sean del sol de la luz'), el mismo de las sombras
       float maxD = VL.y > 1.0 ? VL.y : 150.0;
       float zP = min(PESLinZ(uvC), maxD * 8.0);
       float2 sCv = uvC * float2(2, -2) + float2(-1, 1);
@@ -2505,23 +2523,26 @@ void main(
         float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
         if (dot(Ld, upV) < 0) upV = -upV;                                  // como el rebote del pasto: el sol siempre arriba
         float cosT = dot(Vd, Ld);
-        float g = clamp(VL.z, -0.9, 0.95);
-        float hg = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-4), 1.5);   // HG x 4 pi (isotropo = 1)
-        float ph = lerp(1.0, hg, 0.8);
+        float g = clamp(VL.z, 0.0, 0.95);
+        float hgF = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-4), 1.5);   // HG x 4 pi (isotropo = 1)
+        const float gB = -0.25;
+        float hgB = (1.0 - gB * gB) / pow(1.0 + gB * gB - 2.0 * gB * cosT, 1.5);
+        float ph = 0.8 * hgF + 0.2 * hgB;
+        float sigS = VL.x * 1e-3, sigT = sigS * 1.1;
+        float3 skyL = max(IniParams.Load(int2(527,0)).xyz * 0.282095, 0.0);   // radiancia media del cielo / color del sol (0 sin cielo como luz)
         float Hs = VL.w > 1.0 ? VL.w : 40.0;
         float resS = g_psScene.m_shadowMapResolutions.x;
         float smW = 0, smH = 0; PESShadowMap.GetDimensions(smW, smH);
         bool smOk = resS > 1.0 && smW > 1.0 && smH > 2.5 * smW;
         float bnd = 1.0 - 8.0 / max(resS, 16.0);
         float jit = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.6180339);
-        const int VN = 16;
-        float dt = dE / VN, acc = 0.0;
-        // (01/12 sg9jj5, Agustin: "luz volumetrica, luz solar") 555.x RAYOS DEL SOL ENTRE LAS TRIBUNAS: el aire del estadio quedaba todo al
-        // sol (el shadow map no tiene el techo ni las tribunas) y no habia rayos. Ahora cada paso toma tambien la sombra del techo y las
-        // tribunas por el piso (PESAirGroundVis): bajo el techo el aire queda a la sombra y la luz entra en rayos por los huecos
+        const int VN = 20;
+        float accS = 0.0, accK = 0.0, od = 0.0, tPrev = 0.0;
         float vsK = PESAirK();
         [loop] for (int vi = 0; vi < VN; vi++) {
-          float t = (vi + jit) * dt;
+          float u1 = (vi + 1.0) / VN, uj = (vi + jit) / VN;
+          float t1 = dE * u1 * u1, t = dE * uj * uj;
+          float dtI = t1 - tPrev; tPrev = t1;
           float3 Q = Vd * t;
           float hQ = g_psScene.m_eyepos.y + dot(Q, upV);
           float dens = exp(-max(hQ, 0.0) / Hs);
@@ -2544,11 +2565,13 @@ void main(
             }
           }
           [branch] if (vsK > 0.001 && lit > 0.5) lit = min(lit, PESAirGroundVis(Q, vsK));
-          acc += lit * dens;
+          float seg = sigT * dens * dtI;                                    // espesor optico del tramo
+          float w = dens * dtI * exp(-sigT * od) * (seg > 1e-5 ? (1.0 - exp(-seg)) / seg : 1.0);
+          accS += lit * w; accK += w; od += dens * dtI;
         }
         float3 sunV = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
-        vlDbg = sunV * (ph * VL.x * 1e-3 * acc * dt);
-        r0.xyz += vlDbg;
+        vlDbg = sunV * sigS * (ph * 0.25 * accS + skyL * accK);
+        r0.xyz = r0.xyz * exp(-sigT * od) + vlDbg;
       }
     }
   }
@@ -2652,6 +2675,34 @@ void main(
       float3 c89 = alb89 * (0.35 + 0.65 * nv) * lv;
       if (P89.z > 0.5) c89 += pow(nv, 24.0) * 0.08 * lv;
       o0.xyz = c89;
+    } }
+  { int v615 = (int)(IniParams.Load(int2(615,0)).x + 0.5);   // (03/12 sg9jj5) 615 vista real de la luz (ver arriba)
+    if (v615 >= 1 && v615 <= 12) {
+      float3 c615 = 0.0;
+      if (v615 == 1) c615 = pesVAoD;
+      else if (v615 == 2) c615 = pesVAmb;
+      else if (v615 == 3) c615 = pesVRaw;
+      else if (v615 == 4) c615 = pesVEng;
+      else if (v615 == 5) c615 = pesVGt;
+      else if (v615 == 6) c615 = pesVCap;
+      else if (v615 == 7) c615 = pesVMic;
+      else if (v615 == 8) c615 = pesVAoS;
+      else if (v615 == 9) {
+        if (mouthM) c615 = float3(0.85, 0.05, 0.05);
+        else if (skinC) c615 = float3(0.95, 0.60, 0.50);
+        else if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) c615 = float3(1.0, 1.0, 1.0);
+        else if (tyC == 0 && abs(gmC.z - 0.98823) < 0.0015) c615 = float3(0.45, 0.28, 0.12);
+        else if (tyC == 0) c615 = float3(0.35, 0.40, 0.55);
+        else if (tyC == 1) c615 = float3(0.90, 0.80, 0.20);
+        else if (tyC == 2) c615 = float3(0.20, 0.75, 0.90);
+        else if (tyC == 3) c615 = float3(0.15, 0.60, 0.15);
+        else c615 = float3(0.70, 0.20, 0.80);
+        c615 *= 0.35 + 0.65 * saturate(pesVRaw);   // con algo de forma para que se lea
+      }
+      else if (v615 == 10) c615 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      else if (v615 == 11) c615 = pesVDif;
+      else c615 = pesVSpc;
+      o0.xyz = max(c615, 0.0);
     } }
   { float dbg = IniParams.Load(int2(12,0)).w;
     if (dbg > 1.5 && dbg < 2.5) o0.xyz = giDbg * 3.0;   // w12 = 2: ver solo el rebote de luz

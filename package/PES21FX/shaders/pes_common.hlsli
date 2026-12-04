@@ -320,6 +320,7 @@ float3 PESSkinLocus(float3 alb, float k) {
   float3 o = lerp(c, tgt, w) * sum;
   return o * (L / max(dot(o, float3(0.2126, 0.7152, 0.0722)), 1e-4));
 }
+#include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
 #endif
 
 // (31/10) sombra alineada por shader (w337): el motor arma m_shadowProjection con la vista -> mundo al reves ([R | c] en vez

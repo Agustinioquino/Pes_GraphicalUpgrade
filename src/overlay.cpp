@@ -1804,6 +1804,36 @@ static void DrawDiagPanel() {   // con g_cfgMutex tomado
 static void DrawSectionExtras(const std::string& sname) {
     if (sname.rfind("Ropa", 0) == 0 && !g_cfg.clothStatus.empty()) { ImGui::TextDisabled("%s", g_cfg.clothStatus.c_str()); ImGui::Spacing(); }
     if (sname.rfind("Diagn", 0) == 0) {
+        {   // (03/12 sg9jj5) PRUEBA POR TEMA, sin mover la camara (pruebacompleta.cpp kTemas). Agustin 18:39-18:41: "una que solo ejecute capturas
+            // activando y desactivando y modificando parametros, sin mover la camara y yo te pongo distintas camaras", "centra la vista en diagnostico
+            // con un selector: vista de piel, sombras, sss, detalles faciales, expresiones, redes, viento, kits, torso". Va primero en Diagnostico
+            if (s_fontBold) ImGui::PushFont(s_fontBold);
+            ImGui::TextUnformatted(IcoL(kIcoCamera, TRS("Prueba por tema (no mueve la camara)")).c_str());
+            if (s_fontBold) ImGui::PopFont();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("%s", TRS("Pone la camara que quieras (la del partido, una repeticion en pausa o la camara libre), elegi el tema y apreta el boton. No mueve la camara: pone el reloj en pausa, apaga el tema entero, saca cada vista de depuracion (las reales de la luz y de la sombra incluidas), da vuelta cada tarjeta del tema midiendo cuanto cuesta y prueba cada opcion en cada valor. Las fotos van en alta calidad a PES21FX\\diagnostico\\tema_<tema>_<fecha>\\capturas. No guarda nada en el ini; Esc la corta. Repetila con otra camara las veces que quieras."));
+            ImGui::PopStyleColor();
+            static int s_tema = 0; if (s_tema >= PruebaTemaCount()) s_tema = 0;
+            if (!PruebaRunning()) {
+                ImGui::SetNextItemWidth(260.0f * UIK());
+                if (ImGui::BeginCombo(TRS("Tema"), TRS(PruebaTemaName(s_tema)))) { for (int i = 0; i < PruebaTemaCount(); i++) if (ImGui::Selectable(TRS(PruebaTemaName(i)), i == s_tema)) s_tema = i; ImGui::EndCombo(); }
+                ImGui::SameLine(); ImGui::TextDisabled("%d %s", PruebaTemaCards(s_tema), TRS("tarjetas"));
+                if (ImGui::Button(IcoL(kIcoCamera, TRS("Probar este tema con esta camara")).c_str())) { g_menuOpen = false; PruebaStart(false, 0, true, s_tema); }
+            } else {
+                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStop();
+                ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));
+            }
+            {   // 615: los valores que la composicion usa de verdad (619b), a mano
+                static const char* kVl[] = { "Normal", "Oclusion final (la que se usa)", "Luz de ambiente (blanco) o de sol (negro)", "Oclusion de entrada (GTAO x motor x capsulas)", "Oclusion del juego (pase del motor)", "GTAO sola",
+                    "Capsulas de los jugadores", "Micro sombras", "Oclusion del brillo", "Materiales (piel, ojo, pelo, boca, tela, pasto)", "Sombra del sol que llega", "Luz difusa sin texturas", "Brillo solo" };
+                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 12) vl = 0;
+                ImGui::SetNextItemWidth(260.0f * UIK());
+                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 12; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
+                bool hs = g_cfg.live[614][0] > 0.5f; ImGui::SameLine(); if (ImGui::Checkbox(TRS("Ver la sombra por personaje"), &hs)) g_cfg.live[614][0] = hs ? 1.0f : 0.0f;
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Damero chico = el pixel usa el atlas de la sombra por personaje (rayas diagonales: manda el oclusor lejano). Rayas verticales = esta en una caja pero no entra en el atlas. Rayas horizontales = el cuadro del atlas esta vacio. Franjas de 25 cm de profundidad = fuera de todas las cajas (o sin cajas: camara de juego)."));
+            }
+            ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
+        }
         DrawDiagPanel();
         // (08/11) depuracion: las vistas prendidas y un boton para apagarlas todas (nunca se guardan prendidas)
         {   const int nOn = DebugActiveCount();
