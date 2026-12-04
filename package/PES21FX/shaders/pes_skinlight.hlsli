@@ -43,7 +43,7 @@ float3 PesSkDiffuse(float rawNdotL, float trans, float transFloor, float zView, 
   if (uni) {
     float mpp = max(abs(zView) * abs(g_psScene.m_projectionParam.x) * 2.0 / max(g_psScene.m_viewportSize.x, 1.0), 1e-6);
     float rPx = 0.006 * max(IniParams.Load(int2(95,0)).x, 0.3) / mpp;
-    w *= 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0);
+    w *= PesSkinV5() ? 1.0 - PesV5NearK(mpp) : 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0);   // (03/12 08uxdh) piel v5: la misma medida que la pasada de Burley
   }
   float3 d = saturate(PesSkSoftTerm(rawNdotL, w));
   return max(d, min(transFloor, 0.03).xxx);
@@ -60,7 +60,7 @@ float3 PesSkTrans(float3 n, float3 V, float3 L, float trans) {
     float back = saturate(dot(-n, L));
     float3 sigT = float3(1.0, 3.6, 6.5) * (P34.y > 0 ? P34.y : 1.0);
     float3 Tr = exp(-(1.15 - thin) * sigT) * thin;
-    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, saturate(P76.y));
+    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, PesSkinV5() ? 0.0 : saturate(P76.y));   // (04/12 08uxdh) piel v5: la piel gruesa no deja pasar luz (sin el naranja de y76)
     return PESTransColor(Tr * fwd * (0.6 + 0.4 * back) * thinGate * P5.x * 1.6 * sssV2, P34.z);
   }
   float3 tO = thin * smoothstep(0.45, 0.85, thin) * pow(saturate(dot(V, -Lt)), 3.0) * float3(1.0, 0.24, 0.10) * P5.x;
@@ -74,8 +74,8 @@ float3 PesSkTransThick(float thickM, float3 n, float3 L, float rawNdotL, float t
   float thin = saturate(trans * 1.6);
   float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
   float3 Tt = PESTransColor(PESSkinTransmittance(thickM * dens), IniParams.Load(int2(34, 0)).z);
-  float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
-  return Tt * backL * P64.z * 0.8;
+  float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
+  return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
 }
 
 // (04/11 entrecejo) curvatura CONVEXA para el grosor de la contraluz: Agustin vio una linea dura del entrecejo por la nariz, en el
@@ -107,10 +107,13 @@ float3 PesSkSpec(float3 specGame, float3 n, float3 V, float3 L, float roughG, fl
     float3 sunN = PESSunColor(); float sl = max(dot(sunN, float3(0.3, 0.59, 0.11)), 1e-4); sunN /= sl;
     float lumS = dot(r1, float3(0.3, 0.59, 0.11));
     r1 = lerp(r1, lumS * sunN, saturate(Q103.x));
-    r1 *= lerp(1.0, lerp(0.55, 1.7, rim), saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
+    r1 *= lerp(1.0, lerp(0.55, 1.7, rim), PesSkinV5() ? 0.0 : saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
   }
   float3 H = normalize(L + V);
   float nl = saturate(dot(n, L));
+  // (04/12 08uxdh) piel v5: doble lobulo sobre el brillo del juego, igual que en las pasadas del sol (sin el lobulo fino sumado). Si la pasada no
+  // trae brillo del juego (specGame 0) queda el lobulo fino de antes, si no la piel se quedaria sin brillo
+  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG); }
   float rS = PESSkinSharpRough(roughG, P5.w); float a2 = rS * rS; float a4 = a2 * a2;
   float nh = saturate(dot(n, H));
   float dd = nh * nh * (a4 - 1) + 1;

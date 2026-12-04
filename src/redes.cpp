@@ -67,8 +67,18 @@ constexpr float kNetRef = 6.0f;   // (14/11) referencia del arrastre del aire (e
 struct NetWind { float ax, az, ay, dx, dz, D, turb, on, up; WindHeight hp; };   // (14/11) up = empuje desde abajo, hp = perfil por altura
 NetWind s_w{};
 
+// (30/11 sg9jj5, prueba completa: "revisa las redes") donde estan las redes: suma de los puntos que se simularon este cuadro, por arco
+// (lado por el signo de la coordenada mas larga). La lee RedesNetPos para la camara "red del arco". Solo el hilo del juego escribe.
+float s_netAcc[2][4] = {}; float s_netPos[2][3] = {}; int s_netSeen[2] = {};
+void NetNote(const float* pos) {
+    if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2]) || fabsf(pos[0]) > 200.f || fabsf(pos[2]) > 200.f) return;
+    const int side = (fabsf(pos[0]) > fabsf(pos[2]) ? pos[0] : pos[2]) > 0.0f ? 1 : 0;
+    s_netAcc[side][0] += pos[0]; s_netAcc[side][1] += pos[1]; s_netAcc[side][2] += pos[2]; s_netAcc[side][3] += 1.0f;
+}
+
 void __fastcall hk_Point(void* pt, void* acc, float dt, uintptr_t a4) {
     o_point(pt, acc, dt, a4);
+    if (const uintptr_t nd = *(const uintptr_t*)pt) { const unsigned ix = *(const unsigned*)(nd + 0x94); NetNote((const float*)(nd + ((uintptr_t)ix + 5) * 0x10)); }
     const NetWind w = s_w;
     if (w.on < 0.5f || dt <= 0.0f || *((const char*)pt + 0x5c) != 0) return;   // punto fijo (atado al arco)
     const uintptr_t node = *(const uintptr_t*)pt; if (!node) return;
@@ -123,9 +133,18 @@ void Install() {
 }
 } // namespace
 
+bool RedesNetPos(const float* ref, float out[3]) {
+    const int now = PresentNo(); int best = -1; float bd = 1e30f;
+    for (int k = 0; k < 2; k++) { if (!s_netSeen[k]) continue;   // (30/11 16:0x) la ultima vez que se simulo, aunque haga rato (en la repeticion la red puede estar dormida)
+        const float dx = s_netPos[k][0] - ref[0], dz = s_netPos[k][2] - ref[2], d = dx * dx + dz * dz; if (d < bd) { bd = d; best = k; } }
+    if (best < 0) return false; memcpy(out, s_netPos[best], 12); return true;
+}
+
 void RedesPresent() {
     if (!s_tried) Install();
     if (!s_ok) return;
+    for (int k = 0; k < 2; k++) { if (s_netAcc[k][3] >= 8.0f) { for (int j = 0; j < 3; j++) s_netPos[k][j] = s_netAcc[k][j] / s_netAcc[k][3]; s_netSeen[k] = PresentNo(); }
+        s_netAcc[k][0] = s_netAcc[k][1] = s_netAcc[k][2] = s_netAcc[k][3] = 0.0f; }
     const float (*p)[4] = g_cfg.live;
     // 1) viento de la red: fila 494 (ya trae rachas, hora, estadio y bajo techo)
     const float k = std::clamp(p[499][0], 0.0f, 3.0f), v = p[494][2];

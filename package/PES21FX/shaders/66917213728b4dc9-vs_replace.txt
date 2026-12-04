@@ -66,6 +66,37 @@ Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_skintone.hlsli"
 #include "pes_expr.hlsli"     // PesShapeDelta / PesExprApply / PesBlinkApply (b12 de la malla: expr.cpp)
+// (03/12 55gg2s) PESTANAS 3D (lash3d.cpp, fila 562). La DLL marca SOLO la tira de pestanas (PS f0d74b9c) con b13 = 'LASH'; el resto
+// de los dibujos con este VS (estadio, carteles) no la tienen y quedan exactos. UV de la tira (igual en todas las caras medidas:
+// 111009, 15957, 46373, 161548): arriba raiz v 0.0155 -> punta v 0.370; abajo raiz v 0.390 -> punta v 0.620 (malla leida 03/12).
+cbuffer PESLash : register(b13) { uint4 g_pesLash; }   // x 0x4C415348, y primera capa (0 = el dibujo del juego, 1 = capas extra)
+static const float kLashUp0 = 0.0155, kLashUp1 = 0.3699, kLashLo0 = 0.3899, kLashLo1 = 0.6196;
+// t (0 raiz .. 1 punta) y lado (+1 arriba, -1 abajo) desde la UV
+float PesLashT(float2 uv, out float side) {
+  if (uv.y < 0.38) { side = 1.0; return saturate((uv.y - kLashUp0) / (kLashUp1 - kLashUp0)); }
+  side = -1.0; return saturate((uv.y - kLashLo0) / (kLashLo1 - kLashLo0));
+}
+// curva y capas en el espacio del modelo (antes de los huesos: el parpadeo y los gestos la acompanan, y el cuadro anterior tambien)
+//  - curva: la punta sube (arriba) / baja (abajo) como una pestana arqueada de verdad; la raiz queda quieta en el parpado
+//  - capa k: corrida a lo largo del parpado en la textura (otros pelos de la MISMA textura de esa cara), un poco mas adentro en la
+//    raiz (no se ve doble borde), con su propia curva y apenas mas corta / larga
+float3 PesLashOffset(float2 uv, float3 nrm, uint layer, out float2 uvOff) {
+  uvOff = 0;
+  float4 P = IniParams.Load(int2(562, 0));
+  float side; float t = PesLashT(uv, side);
+  float len = side > 0 ? 0.0077 : 0.0047;                 // largo medido de la tira (m): 7.7 mm arriba, 4.7 mm abajo
+  float k = (float)layer;
+  float curlL = layer == 0 ? 1.0 : (layer == 1 ? 1.25 : (layer == 2 ? 0.8 : 1.1));
+  float curl = clamp(P.y, 0.0, 3.0) * (side > 0 ? 0.26 : 0.18) * len * curlL;
+  float3 d = float3(0, side * curl * t * t, 0);          // y del modelo = arriba de la cabeza
+  if (layer > 0) {
+    uvOff.x = (layer == 1 ? 0.031 : (layer == 2 ? -0.047 : 0.019));   // otra parte de la textura de pestanas (no la misma fila)
+    float3 n = normalize(nrm + 1e-6);
+    d -= n * (0.00025 * k * (1.0 - 0.6 * t));             // capas un poco detras de la primera (el alfa tramado no titila)
+    d.y += side * len * 0.06 * k * t;                      // y un poco mas abiertas: volumen
+  }
+  return d;
+}
 
 
 void main(
@@ -79,6 +110,7 @@ void main(
   float2 v7 : TEXCOORD2,
   float2 v8 : TEXCOORD3,
   uint pesVid : SV_VertexID,
+  uint pesInst : SV_InstanceID,
   out float4 o0 : SV_Position0,
   out float4 o1 : COLOR0,
   out float2 o2 : TEXCOORD0,
@@ -91,6 +123,9 @@ void main(
   float4 r0,r1,r2,r3,r4,r5,r6;
   float3 v0r = v0.xyz;
   v0.xyz += PesShapeDelta(pesVid);
+  float2 pesLashUV = 0;   // (03/12 55gg2s) pestanas 3D: curva + capa (solo la tira marcada y con huesos)
+  if (g_pesLash.x == 0x4C415348u && g_vsObject.m_useWeightCount.x != 0 && IniParams.Load(int2(562, 0)).w > 0.5)
+    v0.xyz += PesLashOffset(v5.xy, v1.xyz, g_pesLash.y + pesInst, pesLashUV);
   if (g_vsObject.m_useWeightCount.x != 0) {
     r1.xyzw = g_vsBone.m_boneMatrices[v3.y]._m00_m10_m20_m30 * v4.yyyy;
     r2.xyzw = g_vsBone.m_boneMatrices[v3.y]._m01_m11_m21_m31 * v4.yyyy;
@@ -173,7 +208,7 @@ void main(
   o1.xyz = float3(1, 1, 1);
   o1.w = g_vsObject.m_useWeightCount.w;
   o6.xy = r3.xy;
-  o2.xy = v5.xy;
+  o2.xy = v5.xy + pesLashUV;
   p2.x = r3.w;
   return;
 }

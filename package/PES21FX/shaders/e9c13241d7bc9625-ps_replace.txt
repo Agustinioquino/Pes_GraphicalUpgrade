@@ -99,6 +99,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_common.hlsli"   // PES21 (18/10): curva del dia, transmision de piel, tamano del sol
 #include "pes_sunturf.hlsli"   // (27/10) el sol sobre el pasto (313)
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)
+#include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
 #include "pes_skinthick.hlsli"   // (04/11) grosor real de la piel con el atlas de la cabeza (t30)
 
 
@@ -131,6 +132,7 @@ float3 PESSunColor() {
 // === PES21 SOMBRAS v2 (Claude, 15/10): filtro estable de 16 muestras + sombras de contacto (PCSS) ===
 // y20: 0 = filtro original del juego, 1 = estable 16 muestras, 2 = PCSS (nitida al pie, mas suave lejos)
 // z20 radio en texeles | x21 escala PCSS, y21 radio maximo, z21 radio de busqueda | w21 = 1 rotar por frame (DLSS/TAA)
+static float g_pesBlkM = -1.0;   // (03/12) metros hasta el oclusor mas lejano que vio el filtro del mapa (-1 = no se sabe); lo usa la sombra por personaje
 static float g_pesDynMinR = 0.0;   // PES21 sol dinamico: radio minimo del filtro (lo fija main)
 float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, float rscale, float2 dzduv)
 {
@@ -155,7 +157,7 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
   float casS = cas < 0.5 ? 1.0 : (cas < 1.5 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
   if (SH.y > 1.5) {
     float searchR = max(SQ.z * rsN, 1.0);
-    float bsum = 0, bcnt = 0;
+    float bsum = 0, bcnt = 0, bmaxP = 0;
     [unroll] for (int j = 0; j < 8; j++) {
       float rj = sqrt((j + 0.5) / 8.0);
       float aj = j * 2.39996323 + rot;
@@ -163,9 +165,10 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
       float2 suj = clamp(uv + offj, lo, hi);
       float refj = ref + (rpb ? clamp(dot(offj, dzduv), -limT * rj * searchR, limT * rj * searchR) : 0.0);
       float d = g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, suj, 0).x;
-      if (d > refj) { bsum += d - refj; bcnt += 1; }
+      if (d > refj) { bsum += d - refj; bcnt += 1; bmaxP = max(bmaxP, d - refj); }
     }
     if (bcnt < 0.5) return 1.0;
+    g_pesBlkM = max(g_pesBlkM, bmaxP / max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casS), 1e-6));
     float avgB = bsum / bcnt;
     float4 P64s = IniParams.Load(int2(64,0));
     if (PH.z > 0.5 && P64s.x > 0.5 && P64s.y > 0.0) {
@@ -279,6 +282,7 @@ void main(
   r1.x = dot(r4.xyz, r4.xyz);
   r1.x = rsqrt(r1.x);
   r3.xyz = r4.xyz * r1.xxx;
+  float pesNlEarly = dot(normalize(pesLDir.xyz), float3(r3.x, r3.y, -r3.z));   // (03/12) N.L antes de la sombra (sombra por personaje)
   r1.x = r1.z * 1023 + 0.5;
   r1.x = (uint)r1.x;
   r1.y = (int)r1.x & 15;
@@ -509,6 +513,19 @@ void main(
   { float4 SH = IniParams.Load(int2(20,0));   // PES21 (Claude): definicion de sombras, x20 fuerza, w20 on/off
     if (SH.w > 0.5 && pesShScale < 1.01) { float sd = saturate(SH.x) * 1.0; float lo = 0.3 * sd;
       r0.x = lerp(r0.x, smoothstep(lo, 1.0 - lo, r0.x), sd); } }   // solo la penumbra (0 y 1 no cambian)
+  // (03/12 sg9jj5) SOMBRA POR PERSONAJE (pes_headshadow.hlsli, t30): el atlas de cuerpo entero de los jugadores cercanos refina ACA la
+  // sombra dinamica del mapa (jugadores, pelota, arco), antes de las nubes, del techo y de la mascara del estadio. Antes se mezclaba al
+  // final y pisaba todo eso: el jugador parado en la sombra del estadio quedaba con la cabeza y el pecho al sol. Tela y piso: sombra
+  // entera con penumbra segun la distancia; piel y pelo: las reglas de la cara de siempre
+  float pesHsKeep = 0.0;
+  { float2 hsS0 = v0.xy / v0.ww, hsU0 = v1.xy / v1.ww;
+    float hsD0 = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, hsU0, 0).x;
+    float hsZ0 = g_psScene.m_projectionParam.z / (hsD0 - g_psScene.m_projectionParam.w);
+    float3 hsP0 = float3((hsS0 - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * hsZ0, hsZ0);
+    float hsZs0 = hsZ0 < 0.0 ? -1.0 : 1.0;
+    hsP0 *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs0, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs0, hsZs0);
+    int hsKind = (matType == 0) ? ((abs(skinTag - 0.98039) < 0.003 || abs(skinTag - 0.98823529) < 0.0015) ? 0 : 1) : 2;
+    r0.x = PESCharShadowEarly(r0.x, hsP0, pesNlEarly, g_samplerLinear_Clamp_s, hsKind, g_pesBlkM, ddx(hsP0), ddy(hsP0), pesHsKeep); }
   // === PES21 sombra de nubes (18/10): la misma capa de nubes del cielo tapa el sol en la cancha (z85 = fuerza) ===
   { PESCloudParams CPs = PESCloudLoad(g_psSystem.m_timeParam.z); float cK = saturate(CPs.shK);   // (21/10) z85 con nubes volumetricas, z152 con solo sombras
     if (CPs.sh > 0.5 && cK > 0.001) {
@@ -704,7 +721,8 @@ void main(
       float mppS = max(zS0 * abs(g_psScene.m_projectionParam.x) * 2.0 / max(g_psScene.m_viewportSize.x, 1.0), 1e-6);
       float rPx = 0.006 * max(IniParams.Load(int2(95,0)).x, 0.3) / mppS;   // radio de la SSSS en pixeles (6 mm x ancho)
       pesSsssK = saturate((rPx - 1.0) / 5.0) * ((pesUni || IniParams.Load(int2(146,0)).x > 0.5) ? 1.0 : 0.0);
-      w *= 1.0 - 0.85 * pesSsssK;   // (27/10 f) antes 0.85: el terminador quedaba duro con la SSSS
+      if (PesSkinV5()) pesSsssK = PesV5NearK(mppS);   // (03/12 08uxdh) piel v5: la misma medida que la pasada de Burley (antes a media distancia se sumaban las dos)
+      w *= 1.0 - (PesSkinV5() ? 1.0 : 0.85) * pesSsssK;   // (27/10 f) antes 0.85: el terminador quedaba duro con la SSSS
     }
     if (!sssOn) w = 0.03;                 // 18/10: ancho del borde acotado (antes envolvia la cara y corria la luz)
     float3 d = saturate(PESSoftTerm(rawNdotL, w));
@@ -718,6 +736,7 @@ void main(
   r2.y = max(0.0199999996, r2.y);
   r2.y = r2.y * r2.y;
   if (P64.x > 0.5 && P64.y > 0.0) { float eS; r2.y = PESSunWidenAlpha(r2.y, P64.y, eS); pesSunE = eS; }   // PES21: el sol no es un punto
+  float pesAlphaV5 = r2.y;   // (03/12 08uxdh) piel v5: alfa del brillo del juego (doble lobulo)
   r4.x = 0.5 * r2.y;
   r4.y = r2.y * r2.y;
   r1.z = r1.z * r1.z;
@@ -767,7 +786,8 @@ void main(
     // 18/10 c: el espacio de vista del motor tiene z NEGATIVA hacia adelante: con "zC > 0.1" el trazado no corria nunca
     // (por eso el interruptor "no hacia nada"). Ahora todo va con el signo de zC.
     float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
-    if (CS.w > 0.5 && csK > 0 && zA > 0.1 && zA < 60.0 && rawNdotL > 0.02 && r0.x > 0.03) {
+    bool pesCS3 = IniParams.Load(int2(526,0)).x > 0.5;   // (23/11 ru34vc) v3 reemplaza a esta
+    if (!pesCS3 && CS.w > 0.5 && csK > 0 && zA > 0.1 && zA < 60.0 && rawNdotL > 0.02 && r0.x > 0.03) {
       float3 Pv = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
       float3 Lc = normalize(pesLDir.xyz);
       float ign = frac(52.9829189 * frac(dot(v2.xy, float2(0.06711056, 0.00583715))) + frac(g_psSystem.m_timeParam.z * 7.31));
@@ -807,9 +827,25 @@ void main(
       float cs = 1.0 - saturate(occ * fade * csK * eM.x * eM.y);
       csDbg = cs;
       if (isSkin) cs = lerp(1.0, cs, 0.85);                        // en la piel la luz se difunde: sombra mas suave
-      r0.xyz *= cs;
+      r0.xyz *= lerp(cs, 1.0, pesHsKeep);   // (03/12) piel y pelo dentro de la caja: como hacia la mezcla vieja del atlas
     }
   }
+  // (23/11 ru34vc) SOMBRAS DE CONTACTO v3 (x526 = 1, pes_contact3.hlsli): rayo medido en pixeles, profundidad correcta con la perspectiva,
+  // la oclusion mas fuerte del recorrido y borde suave del grosor. Misma fila 52 (fuerza, largo, suavidad, on)
+  { float2 sC3 = v0.xy / v0.ww, uC3 = v1.xy / v1.ww;
+    float2 dS3 = float2(ddx(sC3.x), ddy(sC3.y)), dU3 = float2(ddx(uC3.x), ddy(uC3.y));
+    float2 pxU3 = abs(dU3);
+    dS3 = (abs(dS3) < 1e-9) ? 1e-9 : dS3;
+    float2 Am3 = dU3 / dS3, Bm3 = uC3 - Am3 * sC3;
+    if (IniParams.Load(int2(526,0)).x > 0.5 && IniParams.Load(int2(52,0)).w > 0.5 && rawNdotL > 0.02 && r0.x > 0.03) {
+      // (03/12, Agustin: "las sombras de los jugadores sobre el pasto perdieron calidad, antialiasing"; hilo de luz: el ruido por cuadro cuenta con
+      // que el TAA lo promedie y a 10-12 FPS el borde de la sombra larga 538 salia granulado y titilando) en el pasto el ruido queda fijo por pixel
+      float jit3 = frac(52.9829189 * frac(dot(v2.xy, float2(0.06711056, 0.00583715))) + (matType == 3 ? 0.0 : frac(g_psSystem.m_timeParam.z * 7.31)));
+      float cs3 = PESContactShadow3(sC3, uC3, Am3, Bm3, pxU3, normalize(pesLDir.xyz), matType, skinTag, jit3);
+      csDbg = cs3;
+      if (isSkin) cs3 = lerp(1.0, cs3, 0.85);       // en la piel la luz se difunde: sombra mas suave (como la v2)
+      r0.xyz *= lerp(cs3, 1.0, pesHsKeep);
+    } }
   // (27/10) sombras entre hojas (x313): la sombra de cada hoja sobre las de atras, hacia el sol
   { float2 sT = v0.xy / v0.ww, uT = v1.xy / v1.ww;
     float2 dST = float2(ddx(sT.x), ddy(sT.y)), dUT = float2(ddx(uT.x), ddy(uT.y));
@@ -827,7 +863,7 @@ void main(
     float hsZs = hsZ < 0.0 ? -1.0 : 1.0;   // (27/10 d) a la vista de la proyeccion (z positiva hacia adelante), como la DLL
     hsP *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs, hsZs);
     pesHsP = hsP;
-    r0.xyz = PESHeadShadowMix(r0.xyz, hsP, rawNdotL, g_samplerLinear_Clamp_s); }   // (02/11) dentro de la caja de la cabeza manda el atlas
+    }   // (03/12) la mezcla del atlas se hace antes (PESCharShadowEarly, junto al filtro del mapa)
   float3 shadowRGB = r0.xyz;
   shadowScalar = saturate(r0.x);
   if (isSkin) {
@@ -837,7 +873,7 @@ void main(
     // 18/10 v2: rojo solo en la PENUMBRA (borde de la sombra), la sombra plena queda neutra.
     // Antes pow(sh,0.55) en el rojo dejaba toda la sombra de la cara naranja.
     float pen = sh * (1.0 - sh) * 4.0;   // 1 en el medio del borde, 0 en luz plena y en sombra plena
-    float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));
+    float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - (PesSkinV5() ? 1.0 : 0.5) * pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));   // (02/12 g, Agustin: "el sss no se ve muy pegado a la luz"; fotos 180041-180121: sombra gris sobre la piel, sin borde rojizo) de cerca la SSSS real solo difunde ~2 mm: el rojo del borde de la sombra del sol ya no se apaga entero con ella, queda la mitad (z76 lo regula)
     shadowRGB = lerp(sh.xxx, shC, saturate(saturate(trans * 2.0) * sssBleed));
   }
   o0.xyz = r3.xyz * shadowRGB;
@@ -1040,7 +1076,7 @@ void main(
     float visT = pesFreeSun ? 1.0 : lerp(0.25, 1.0, saturate(r0.x));   // la luz entra por el lado de atras aunque el frente este en sombra (sol libre: sin la sombra real)
     // 18/10 v2: solo donde la piel es fina de verdad (orejas, aletas, labios) y el sol esta detras; sin el
     // termino 'de atras' amplio que encendia de naranja todo el lado en sombra de la cara
-    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, saturate(P76.y));   // y76: 0 = solo orejas/nariz/labios, 1 = toda la piel (como antes)
+    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, PesSkinV5() ? 0.0 : saturate(P76.y));   // (04/12 08uxdh) piel v5: la piel gruesa no deja pasar luz (sin el naranja de y76)   // y76: 0 = solo orejas/nariz/labios, 1 = toda la piel (como antes)
     float3 transm = Tr * fwd * (0.6 + 0.4 * back) * thinGate * P5.x * 1.6 * sssV2;
     transm = PESTransColor(transm, IniParams.Load(int2(34,0)).z);   // (25/10) z34 color de la contraluz
     // PES21 transmision por shadow map (18/10, Jimenez 2010): el grosor real que atraviesa la luz = distancia entre lo
@@ -1075,9 +1111,9 @@ void main(
       // (04/11) la luz solo atraviesa tejido si entra por el otro lado: piel de espaldas al sol. Antes 0.3 + dot dejaba pasar
       // la piel de frente en la sombra de la nariz / ceja / pelo, donde el 'grosor' medido es el aire entre los dos -> manchas
       // naranjas con el borde de esa sombra. Las zonas gruesas (mejilla, frente) pesan menos segun el mapa de SSS del juego.
-      float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
-      float3 transSM = Tt * backL * P64.z * 0.8;
-      float3 pesTrM = max(transSM, transm * visT * 0.5);   // sin perder el contraluz direccional cuando el mapa no alcanza
+      float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
+      float3 transSM = Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
+      float3 pesTrM = PesSkinV5() ? transSM : max(transSM, transm * visT * 0.5);   // (04/12 08uxdh) piel v5: donde se mide el grosor real manda solo el (la direccional inventada queda para cuando no hay medida)   // sin perder el contraluz direccional cuando el mapa no alcanza
       o0.xyz += (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // borde de la caja del atlas: fundido con la direccional
       // diagnostico w12 = 3: rojo = grosor medido (10 cm = 1), verde = de espaldas al sol, azul = en sombra segun el shadow map
       if (dbgT) o0.xyz = float3(saturate(thickM / 0.10), saturate(dot(L, -n)), r0.x < 0.5 ? 0.6 : 0.0) * 4.0;
@@ -1111,7 +1147,7 @@ void main(
         float3 sunN = PESSunColor(); float sl = max(dot(sunN, float3(0.3, 0.59, 0.11)), 1e-4); sunN /= sl;
         float lumS = dot(r1.xyz, float3(0.3, 0.59, 0.11));
         r1.xyz = lerp(r1.xyz, lumS * sunN, saturate(Q103.x));
-        r1.xyz *= lerp(1.0, lerp(0.55, 1.7, rim), saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
+        r1.xyz *= lerp(1.0, lerp(0.55, 1.7, rim), PesSkinV5() ? 0.0 : saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
       } }
     // lobulo fino (pelicula de grasa/sudor): GGX, rugosidad del pixel por zona (w5, 0 = 0.18 fija)
     float w5k = IniParams.Load(int2(5,0)).w; float rS = PESSkinSharpRough(g_SpecularTexture.Sample(g_samplerPoint_Wrap_s, uvG).x, w5k); float a2 = rS * rS; float eF = 1.0;
@@ -1122,6 +1158,10 @@ void main(
     float D2 = a4 / (3.14159 * dd * dd);
     float F2 = 0.028 + 0.972 * pow(1 - saturate(dot(V2, H2)), 5);
     float sharp = D2 * F2 * nl2 * PESSkinVis(nl2, saturate(dot(n2, V2)), a4) * P5.y * eF;
+    if (PesSkinV5()) {   // (03/12 08uxdh) piel v5: doble lobulo (UE5 / MetaHuman) en vez del lobulo fino sumado encima: misma energia, centro fino y cola ancha
+      sharp = 0.0;
+      r1.xyz *= PesV5DualRatio(saturate(dot(n2, H2)), nl2, saturate(dot(n2, V2)), pesAlphaV5);
+    }
     r1.xyz += sharp * PESSunColor() * g_psScene.m_exposure.zzz * shadowScalar * PESSkinSharpOcc(specInt, w5k);
   }
   // diagnostico w12 = 3 sobre piel: magenta = es piel pero no se midio el grosor (sin cascada / transmision apagada);

@@ -31,7 +31,10 @@ static const uintptr_t kSetDir = 0x14169f3c0ull;
 static std::mutex s_mx;
 static bool s_wantOn = false; static float s_want[3] = { 0, 1, 0 };   // mundo, hacia el sol
 static void* s_light = nullptr; static double s_lightT = -1.0;          // ultima luz de la sombra (hk_shadow)
-static void* s_realLight = nullptr; static float s_real[4] = {}; static bool s_haveReal = false;
+// (04/12 sg9jj5) FUN_14169f3c0 empieza con movaps xmm0, [rdx]: la direccion TIENE que estar alineada a 16 bytes. El log de Agustin del
+// 04/12 03:43 tenia 2510 fallos (excepcion en PES2021.exe+0x169f3c0, RDX = ...9F8) y "SIN luz del motor: solo shader": el sol libre
+// nunca movio el sol del motor, solo giraba la luz en los shaders y las sombras quedaban del sol real (luz y sombra no coincidian)
+static void* s_realLight = nullptr; alignas(16) static float s_real[4] = {}; static bool s_haveReal = false;
 static float s_wrote[4] = {}; static bool s_active = false;
 static double s_appliedT = -1.0;
 static int s_writes = 0, s_reals = 0, s_fails = 0;
@@ -65,7 +68,7 @@ static void Apply(void* light) {
     if (!ours) { for (int k = 0; k < 4; k++) s_real[k] = cur[k]; s_haveReal = true; s_realLight = light; if (s_active) s_reals++; }
     if (s_wantOn) {
         float sg = s_real[1] < -0.05f ? -1.0f : s_real[1] > 0.05f ? 1.0f : (g_cfg.solEditorDirSigno < 0 ? -1.0f : 1.0f);
-        float t[4] = { s_want[0] * sg, s_want[1] * sg, s_want[2] * sg, s_real[3] };
+        alignas(16) float t[4] = { s_want[0] * sg, s_want[1] * sg, s_want[2] * sg, s_real[3] };
         if (fabsf(cur[0] - t[0]) + fabsf(cur[1] - t[1]) + fabsf(cur[2] - t[2]) > 1e-5f) {
             if (CallSet(light, t)) s_writes++; else { s_fails++; return; }
         }
@@ -171,7 +174,11 @@ void SolLibreFrame(float (*p)[4], double t) {
         useT = true;
     }
     p[453][0] = c[0]; p[453][1] = c[1]; p[453][2] = c[2]; p[453][3] = useT ? 1.0f : 0.0f;
-    if (on && t - logT >= 30.0) { logT = t; int wr, re, fa; { std::lock_guard<std::mutex> lk(s_mx); wr = s_writes; re = s_reals; fa = s_fails; }
+    // (04/12 sg9jj5) el log salia en el primer cuadro con el sol libre prendido, antes de que la DLL alcanzara a escribir en el motor, y
+    // decia "SIN luz del motor" aunque despues si se movia (fotos de la prueba por tema del 04/12: las sombras siguen al sol libre).
+    // Ahora espera 1 s con la tarjeta prendida
+    static double onT = -1.0; if (!eng) onT = -1.0; else if (onT < 0.0) onT = t;
+    if (on && t - logT >= 30.0 && (!eng || t - onT >= 1.0)) { logT = t; int wr, re, fa; { std::lock_guard<std::mutex> lk(s_mx); wr = s_writes; re = s_reals; fa = s_fails; }
         Log("sol libre: azimut %.0f elevacion %.0f | sombras %s (%s) | sol real %s az %.0f el %.0f | escrituras %d, la atmosfera lo piso %d, fallos %d",
             az * 57.29578f, el * 57.29578f, eng ? "siguen" : "del sol real", eng ? (inEng ? "motor movido" : "SIN luz del motor: solo shader") : "-",
             rOk ? "ok" : "?", azR, elR, wr, re, fa); }

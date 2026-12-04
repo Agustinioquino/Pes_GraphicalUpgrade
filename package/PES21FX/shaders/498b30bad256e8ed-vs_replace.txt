@@ -365,14 +365,21 @@ float2 PESBallDeform(float2 p, float hW0, float2 rootB, float3 bA, float3 bB, fl
         float2 dsp = normalize(dU + dirB * 0.8) * (0.85 * kBow) + dirB * (0.80 * kWake * cWk + 0.55 * kAir) + latB * (sign(lt) * 0.25 * kAir);
         dsp = float2(dsp.x * csJ.x - dsp.y * csJ.y, dsp.x * csJ.y + dsp.y * csJ.x);   // desvio propio de la hoja
         q += dsp * (kBall * hW * gBb * stB * 1.1);
-        sinkF = max(sinkF, saturate((0.30 * kBow + 0.60 * kWake) * kBall * wetB));
+        // (29/11) la estela HUNDE solo en los primeros ~35 cm detras de la pelota; mas atras las hojas siguen acostadas (dsp) pero no se
+        // entierran: con x442 = 2 y la pelota rapida la estela larga (0.25 s de juego, 3 m a 13 m/s) se hundia entera y se veia pasto borrado
+        float sinkWk = v2 ? exp(-max(-als, 0.0) / 0.35) : 1.0;
+        // (02/12 c, Agustin: "el problema del balon hundiendo el pasto sigue pasando", video 12.37.47 s28.9-29.3: plato liso detras de la
+        // pelota a media distancia) la estela y la proa enterraban la hoja aunque el hundimiento estuviera apagado (su w177 = 0) y con
+        // x442 = 2 el hundimiento se duplicaba hasta 1 (hoja de alto 0 = pasto borrado). Ahora respeta w177, no crece con x442 > 1 y como
+        // mucho baja la hoja a la mitad: la pelota que rueda dobla el pasto (dsp, sin cambio), no lo entierra
+        sinkF = max(sinkF, min(saturate((0.30 * kBow + 0.60 * kWake * sinkWk) * min(kBall, 1.0) * wetB), 0.5) * saturate(W177.w));
       }
       float kPq = clamp(P442.w, 0.0, 2.0) * smoothstep(0.010, 0.035, vY) * smoothstep(0.65, 0.20, bA.y);
       if (kPq > 0.001 && dL < 0.8 * sZ) {
         float rr = 0.12 + 0.9 * max(bA.y - 0.11, 0.0);
         float ring = exp(-((dLs - rr) * (dLs - rr)) / 0.005);
         q += dU * (ring * kPq * 1.2 * hW * gBb * stB);
-        sinkF = max(sinkF, saturate(0.40 * ring * kPq));
+        sinkF = max(sinkF, saturate(0.40 * ring * min(kPq, 1.0)) * saturate(W177.w));   // (02/12 c) el pique tambien respeta w177
       }
     }
   }
@@ -448,6 +455,10 @@ void main(
   float4 P446 = IniParams.Load(int2(446, 0));
   float pesKV2 = saturate(P446.y), pesSZ = pesKV2 > 0.5 ? clamp(P446.x, 1.0, 2.0) : 1.0, pesIS = 1.0 / pesSZ;
   float2 pesDirB; float3 pesBK = PESBallKin(pesBA, pesBB, pesDtB, pesDirB);   // x recorrido del cuadro, y m/s de juego, z rodando
+  // (29/11) capsula de la pelota de 1/60 s (ver el empuje del juego, abajo): pesBBp = punta de atras, pesDtBp = s de juego de ese tramo
+  float pesCapK = min(1.0, 0.016667 / max(pesDtR, 0.016667));
+  float3 pesBBp = pesBA - (pesBA - pesBB) * pesCapK;
+  float pesDtBp = pesDtB * pesCapK;
   // (13/11) x505 botines en el pasto: cuantos pies trae pes_feet (0 = apagado, DLL vieja, sin enlazar u otra cosa en t10: como antes)
   float4 P505 = IniParams.Load(int2(505, 0));
   int pesFtNL = 0, pesFtNG = 0; float pesFtS = 0.0;
@@ -564,6 +575,15 @@ void main(
       float h = PES_NAT_CUT * (cutB ? 0.058 * (1.0 - (0.08 - 0.065 * kEvB) * PESBu(sB, 4u)) : 0.058 * lerp(0.42 + 0.50 * PESBu(sB, 4u), 0.30 + 0.40 * PESBu(sB, 4u), kEvB));   // (11/11 k) x w296 / 60 mm (0.058 = la hoja de antes, ~6 cm)
       float wB = 0.0029 * (0.65 + 0.70 * PESBu(sB, 5u)) * pow(min(PES_NAT_CUT, 1.0), -0.4);   // (11/11 l) pasto bajo: hojas algo mas anchas (28 mm: x1.36) para que no se vea pelado
       if (!pesNar && PESBu(sB, 6u) < saturate(IniParams.Load(int2(412, 0)).x)) wB *= 1.55;   // x412: parte de hojas anchas
+      // (02/12 e) w441, anillo de hojas 3D mas alla del umbral w410: ahi la hoja de 4 mm mide menos de 1 px de ancho (titila): se ensancha
+      // con la distancia (hasta x3) para quedar en ~1.5-2 px; adentro del umbral no cambia
+      if (IniParams.Load(int2(441, 0)).w > 0.01) {
+        float4 PcE = float4(ins.x, 0.0, ins.y, 1.0);
+        float4 cvE = float4(dot(PcE, cb2[8]), dot(PcE, cb2[9]), dot(PcE, cb2[10]), dot(PcE, cb2[11]));
+        float pE = abs(cb2[5].y) * IniParams.Load(int2(63, 0)).z / max(dot(cvE, cb2[7]), 0.05);
+        float4 P410e = IniParams.Load(int2(410, 0)); float thrE = P410e.w >= 100.0 ? clamp(P410e.w, 100.0, 6000.0) : 1200.0;
+        if (pE < thrE) wB *= clamp(pow(thrE / max(pE, 1.0), 0.7), 1.0, 3.0);
+      }
       float4 P432 = IniParams.Load(int2(432, 0));
       if (pesNar) wB *= (P432.y > 0.05 ? clamp(P432.y, 0.2, 1.0) : 0.45) * (0.8 + 0.4 * PESBu(sB, 6u));   // (12/11) y432 ancho de la hoja angosta
       if (pesWideMix) { float zW = IniParams.Load(int2(438, 0)).z; wB *= zW > 0.05 ? clamp(zW, 0.5, 2.0) : 1.0; }   // (12/11) z438 ancho de las anchas mezcladas
@@ -679,7 +699,21 @@ void main(
       // Al levantarse el mapa la hoja vuelve por los mismos modelos (y el vaiven de x413). Cada hoja con su respuesta
       float4 Q39b = IniParams.Load(int2(139, 0));
       if (Q39b.x > 0.5 && Q39b.z > 0.001 && pesBIrr < 0.5) {
-        float2 flB2 = PESFlatAt2(uvRt);   // (13/11 tanda 2) x = el mapa de antes (R / G: el rebote z442), y = con las pisadas lentas (z448)
+        float2 flB2 = PESFlatAt2(uvRt);
+        // (28/11 yo8viw, Agustin: "el cesped en primerisimo primer plano es el que mas calidad debe tener"; video 16.12.41 s37-40) el rastro
+        // de la pelota (G) planchaba las hojas 3D (modelo TUMBADO) en toda su franja: de cerca, con la camara al ras, eran rayas horizontales
+        // lisas detras de la pelota. Una pelota que rueda no plancha el cesped: dobla las hojas y siguen. El rastro ahora llega como mucho al
+        // 40 % del mapa (el modelo de BORDE, hojas dobladas hacia afuera, sin tumbar); las pisadas (R / B) y la pelota en vivo debajo de la
+        // esfera (kLv, abajo) siguen tumbando como antes
+        { float3 fRw = PESFlatMap.SampleLevel(g_samplerLinear_Clamp_s, uvRt, 0).xyz; float rPw = fRw.x;
+          if (IniParams.Load(int2(448, 0)).z > 0.0) rPw = max(fRw.x, 0.55 * saturate((fRw.z - 0.012) / 0.988));
+          // (02/12 g, Agustin: "se hunde", "lo de la franja hace dias que esta asi"; foto 175901) el rastro G dura z329 s (57 suyo) y con 0.40
+          // del mapa TODA su franja quedaba en el modelo de BORDE (hoja quebrada, punta colgando: copa al 55 % del alto) durante ese minuto:
+          // una zanja oscura de 25 cm detras de la pelota (la oclusion la oscurece mas). Una pelota que rueda no deja un surco: la hoja se
+          // dobla debajo y vuelve. El rastro que dura ya no elige modelo: apenas peina (seco 0.06 = copa -2 %, mojado 0.12); debajo de la
+          // pelota y justo detras sigue la pelota en vivo (kLv, abajo), y las pisadas (R / B) como antes
+          float pesTrG = lerp(0.06, 0.12, PESGround().x);
+          flB2 = float2(max(fRw.x, pesTrG * fRw.y), max(rPw, pesTrG * fRw.y)); }   // (13/11 tanda 2) x = el mapa de antes (R / G: el rebote z442), y = con las pisadas lentas (z448)
         float flB = saturate(flB2.y * clamp(Q39b.z, 0.0, 2.0) * (0.75 + 0.5 * PESBu(sB, 29u)));
         float flR = saturate(flB2.x * clamp(Q39b.z, 0.0, 2.0) * (0.75 + 0.5 * PESBu(sB, 29u)));
         // (13/11 tanda 2) z446 HOJAS 3D HUNDIDAS CON LA PELOTA: el mapa llega 4-7 cuadros tarde (lectura de la DLL) y a pasos de 20-25 cm: delante
@@ -689,12 +723,12 @@ void main(
         // afuera de la pelota (la estela: hacia donde va), no segun el mapa. 0 = solo el mapa, como antes
         float kLv = 0.0; float2 dLv = float2(0.0, 0.0);
         { float zLv = clamp(P446.z, 0.0, 2.0);
-          float2 dRb = rootW - pesBA.xz; float rG = max(1.6 * pesSZ, length(pesBB.xz - pesBA.xz) + 0.12);   // (13/11) solo cerca de la pelota (mismo resultado)
+          float2 dRb = rootW - pesBA.xz; float rG = max(1.6 * pesSZ, length(pesBBp.xz - pesBA.xz) + 0.12);   // (13/11) solo cerca de la pelota (mismo resultado)
           if (zLv > 0.001 && pesBA.y < 0.35 && pesBLive && dot(dRb, dRb) < rG * rG) {
            float4 W177b = IniParams.Load(int2(177, 0));
            if (W177b.w > 0.001) {
             const float RbL = 0.115;
-            float2 cCl; float yCl; PESBallCap(rootW, pesBA, pesBB, cCl, yCl);
+            float2 cCl; float yCl; PESBallCap(rootW, pesBA, pesBBp, cCl, yCl);   // (29/11) capsula de 1/60 s
             int tyL = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
             float hRL = max(PES_NAT_CUT * 0.06 * (tyL == 2 ? 1.45 : (tyL == 0 ? 0.9 : 1.0)), 0.005);   // alto de la hoja 3D (el hRef de la pelota, con el tipo y104)
             float dBl = length(rootW - cCl);
@@ -709,13 +743,14 @@ void main(
               float alR = dot(dPr, pesDirB) * pesIS, ltR = dot(dPr, float2(-pesDirB.y, pesDirB.x)) * pesIS;
               float gndR = IniParams.Load(int2(114, 0)).x;
               float wetR = (abs(gndR - 1.0) < 0.5 ? 1.2 : (abs(gndR - 2.0) < 0.5 ? 0.9 : 1.0)) * (1.0 + 0.15 * saturate(IniParams.Load(int2(407, 0)).y));
-              float tauR = 0.25 * wetR * (IniParams.Load(int2(407, 0)).x > 0.5 ? 0.7 : 1.0);
+              float tauR = 0.25 * wetR * (IniParams.Load(int2(407, 0)).x > 0.5 ? 0.7 : 1.0) * lerp(0.5, 1.0, PESGround().x);   // (02/12 g) seco: la hoja vuelve en la mitad del tiempo
               float ageR = max(-alR, 0.0) / max(pesBK.y, 0.05);
               kWkR = smoothstep(0.13, 0.05, abs(ltR)) * smoothstep(0.02, -0.03, alR) * exp(-ageR / tauR) * pesBK.z * smoothstep(1.6, 1.3, length(dPr) * pesIS);
             }
-            kLv = zLv * (kSph + 0.6 * kWkR);
+            float kWkA = lerp(0.35, 0.6, PESGround().x);   // (02/12 g) la estela en vivo detras de la pelota: seco doblada (sin tumbar) y corta
+            kLv = zLv * (kSph + kWkA * kWkR);
             float2 dOl = dBl > 1e-4 ? (rootW - cCl) / dBl : pesDirB;
-            dLv = kSph * dOl + (0.6 * kWkR) * pesDirB;
+            dLv = kSph * dOl + (kWkA * kWkR) * pesDirB;
            }
           }
         }
@@ -1035,7 +1070,9 @@ void main(
           float4 cvr = float4(dot(Pr, cb2[8]), dot(Pr, cb2[9]), dot(Pr, cb2[10]), dot(Pr, cb2[11]));
           pF = abs(cb2[5].y) * IniParams.Load(int2(63, 0)).z / max(dot(cvr, cb2[7]), 0.05);
         }
-        float kZ = smoothstep(thrF * 0.8, thrF * 1.25, pF) * kF;
+        // (16/11, Agustin: "el pasto se hunde al alejar la camara") el relleno baja solo lo que hay de hojas 3D: el CS pone 35 % de las hojas en el umbral
+        // y 100 % a 3x el umbral; antes las tarjetas bajaban enteras ya en 1.25x y entre 1x y 3x quedaba el pasto ralo y bajo (un pozo al alejar)
+        float kZ = smoothstep(thrF * 0.8, thrF * 1.25, pF) * lerp(0.35, 1.0, smoothstep(thrF, thrF * 3.0, pF)) * kF;
         pesH *= lerp(1.0, 0.48 + 0.42 * frac(pesHv * 7.31 + 0.27), kZ);
         pesWmul *= lerp(1.0, 1.18, kZ);
         float aF = frac(pesHv * 4.13 + 0.61) * 6.2832;
@@ -1117,6 +1154,17 @@ void main(
     }
   }
   // (02/11 paso 7) w177: la pelota y las pisadas HUNDEN las hojas del mod ademas de inclinarlas (con z104 1.6 la pelota quedaba tapada / flotando)
+  // (02/12 sg9jj5, video de Agustin 00.21.49 s19-25: "el cesped problemas con la pelota atravesando en media distancia y el hundimiento") a
+  // media distancia (camara baja, 3-6 m: mas de 450 px/m pero todavia tarjetas, no hojas 3D) el rastro G seguia hundiendo y acostando las
+  // tarjetas: una zanja recta, lisa y clara del ancho de la pelota que dura segundos, y la pelota rodaba adentro con la base tapada. Ahora
+  // el rastro G no toca ninguna tarjeta (ni hunde, ni acuesta, ni aclara); la pelota en vivo (capsula, corona, estela 442) y las pisadas R
+  // siguen igual, y las hojas 3D de cerca siguen con su modelo de BORDE (ver arriba)
+  // (03/12, Agustin: "el pasto se hunde con la pelota otra vez"; foto 003443: carril oscuro y liso de varios metros detras de la pelota, en la
+  // vista Reaccion verde = doblado) el rastro G dura z329 s (57 suyo) y con 1.0 doblaba el PASTO DEL JUEGO (dOut x 1.2 x kF), aclaraba su
+  // color (w329) y hacia rebotar las hojas 3D durante un minuto: una pelota que rueda no deja un carril. Ahora todo el pasto toma el rastro
+  // como las hojas 3D desde el 02/12: apenas peina (seco 0.06, mojado 0.12). La pelota en vivo y las pisadas R siguen igual
+  float pesFarG = (pesIsExt && !pesBlade) ? 0.0 : lerp(0.06, 0.12, PESGround().x);   // (28/11) cuanto del rastro de la pelota ve la tarjeta; (02/12) las tarjetas nada
+  float2 pesWA = PESWaterAt(pesRoot);   // (28/11 yo8viw) x = riego (548), y = charco (547): en el charco las hojas quedan bajo el agua
   float pesSinkF = 0.0; float4 W177 = IniParams.Load(int2(177, 0));
   float pesMapK = 0.0;   // (13/11) x505: cuanto dobla ya el mapa a la tarjeta (el botin en vivo no empuja otra vez)
   if (pesV5 && Q39.z > 0.001) {
@@ -1126,6 +1174,10 @@ void main(
     // (27/10 n) R = pisadas (se levantan en segundos), G = rastro de la pelota (dura z329 s): las hojas se agachan con el mayor de los dos
     float4 fl4 = PESFlatMap.SampleLevel(g_samplerLinear_Clamp_s, puvF, 0);
     float2 fl2 = fl4.xy;
+    // (28/11, Agustin: "lo mismo", video 16.14.14: de lejos queda una franja lisa y clara detras de la pelota) el rastro G acostaba y hundia
+    // las tarjetas grandes de vista media / lejana y se veia el suelo. Ahi el rastro ya no las toca (las pisadas R si); de cerca (> 450 px/m,
+    // hojas 3D, pasto del juego) queda todo igual (Agustin: "q no se pierda calidad del pasto cercano")
+    fl2.y *= pesFarG;
     float fl0 = max(fl2.x, fl2.y);   // (13/11 tanda 2) el rebote x413 sigue con R / G (sin las pisadas lentas)
     if (IniParams.Load(int2(448, 0)).z > 0.0) fl2.x = max(fl2.x, 0.55 * saturate((fl4.z - 0.012) / 0.988));   // (13/11 tanda 2) z448: + pisadas lentas (B)
     float flP = max(fl2.x, fl2.y);
@@ -1158,8 +1210,21 @@ void main(
   // --- posicion en el mundo y doblado por jugador / pelota ---
   // (13/11 tanda 2) la pelota es pesBA / pesBB (cb4[3] / cb4[4], extrapolada si la copia del mod es vieja, arriba); x446 agranda tambien el
   // empuje del juego (solo en xz: el alto que alcanza no cambia). S = 1: la misma cuenta
+  // (23/11, Agustin: "en la vista lejana el pasto sigue desapareciendo con el movimiento del balon, solo en la vista lejana o media") el empuje
+  // del juego mide la capsula entre la pelota de este cuadro y la del anterior y su radio crece con el recorrido (0.3 x L^2): el juego lo pensaba
+  // a 60 FPS. A 20-24 FPS la pelota rapida recorre 2-3 veces mas por cuadro: el radio llegaba a 17-20 cm y el empuje (d x exceso x 160) tiraba los
+  // vertices hasta 30 cm afuera: una franja vacia detras de cada pase, que en las tarjetas grandes de lejos se veia como pasto que desaparece.
+  // Ahora la capsula es la de 1/60 s (la punta vieja se acerca a la pelota) y el corrimiento tiene tope de 12 cm (el maximo a 60 FPS).
+  // Agustin: "sin tocar lo demas del pasto, solo eso": solo las tarjetas del mod de vista media / lejana (< 400 px/m); de cerca (hojas 3D,
+  // tarjetas pegadas a la camara, pasto del juego) queda todo como estaba
+  // (29/11 yo8viw, Agustin: "el pasto moviendose con la pelota sigue fallando, supongo que es por los fps, la velocidad o algo") lo mismo
+  // de cerca: con 8-24 FPS en los primeros planos la capsula de un cuadro media 2-7 veces lo de 60 FPS, asi que la huella, el nido y la
+  // proa se estiraban en una zanja detras de la pelota y el empuje del juego tiraba las hojas lejos. Ahora la capsula es la de 1/60 s en
+  // todo el pasto (cerca y lejos) y la pelota del mod (PESBallDeform) la usa con el tiempo de juego de ese tramo: la misma velocidad,
+  // pero el recorrido por cuadro queda como a 60 FPS. El rastro largo lo sigue poniendo el mapa pes_flat
+  bool pesFarFix = pesIsExt && !pesBlade && pesPx > 0.0 && pesPx < 400.0;
   r0.x = v0.y + 10.0;
-  r0.yzw = (pesBA - pesBB) * float3(pesIS, 1.0, pesIS);
+  r0.yzw = (pesBA - pesBBp) * float3(pesIS, 1.0, pesIS);
   r0.y = dot(r0.yzw, r0.yzw);
   r0.y = r0.y * 0.3 + 0.012544;
   r1.y = dot(v0, cb5[5]);
@@ -1176,7 +1241,7 @@ void main(
   r1.xz += pesLean * v0.y * saturate(v0.y * 25.0);   // PES21 pasto v3: la hoja se curva (mas en la punta) por el corte y el viento
   r2.xyz = (r1.xyz - pesBA) * float3(pesIS, 1.0, pesIS);
   r0.z = dot(r2.xyz, r2.xyz);
-  r2.xyz = (r1.xyz - pesBB) * float3(pesIS, 1.0, pesIS);
+  r2.xyz = (r1.xyz - pesBBp) * float3(pesIS, 1.0, pesIS);
   r0.w = dot(r2.xyz, r2.xyz);
   r0.z = r0.w + r0.z;
   r0.y = -r0.z * 0.5 + r0.y;
@@ -1217,13 +1282,16 @@ void main(
   // (13/11 tanda 2) la huella, el nido (o la corona de y446) y la fila 442 estan en PESBallDeform (misma cuenta, ver arriba del main). w446: se
   // calcula otra vez con la pelota del cuadro anterior (B, 2B - A: la misma velocidad) y la diferencia va al vector de velocidad del TAA (r6p,
   // abajo), como el viento (2/11): el TAA ve moverse las hojas que empuja la pelota y no las promedia (mancha borrosa). Solo cerca de la pelota
+  // (29/11, Agustin: "esta mal los efectos de charco, borra") el charco hundia las hojas al 80 %: dentro del charco no quedaba pasto, solo la
+  // mancha oscura. Agua de lluvia en la cancha = 1-2 cm: las hojas siguen asomando. Ahora se hunden apenas (25 %) y el agua queda abajo
+  pesSinkF = max(pesSinkF, 0.25 * pesWA.y);
   float pesCrK = 0.0; float2 pesR1n = r1.xz, pesBallD = float2(0.0, 0.0);
   if (pesBLive) {
     float2 pesRootB = pesIsExt ? pesCardRoot : pesRoot;   // raiz de la tarjeta / hoja 3D (igual en todos sus vertices)
-    float2 bdN = PESBallDeform(r1.xz, v0.y, pesRootB, pesBA, pesBB, pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtB, pesSinkF, pesCrK);
+    float2 bdN = PESBallDeform(r1.xz, v0.y, pesRootB, pesBA, pesBBp, pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtBp, pesSinkF, pesCrK);   // (29/11) capsula de 1/60 s
     if (P446.w > 0.5 && (pesIsExt || pesNatV) && length(r1.xz - pesBA.xz) < 1.7 * pesSZ) {
       float skP = 0.0, crP = 0.0;
-      pesBallD = PESBallDeform(r1.xz, v0.y, pesRootB, pesBB, 2.0 * pesBB - pesBA, pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtB, skP, crP) - bdN;
+      pesBallD = PESBallDeform(r1.xz, v0.y, pesRootB, pesBB, pesBB - (pesBA - pesBBp), pesHref, pesBlade, pesNatV, pesIsExt, PES_NAT_CUT, pesHv, pesKV2, pesSZ, pesDtBp, skP, crP) - bdN;
     }
     r1.xz += bdN;
   }
@@ -1251,9 +1319,10 @@ void main(
       pesBallD += offP - offN;
     }
   }
-  r0.yz = pesBA.xz + pesBB.xz;
+  r0.yz = pesBA.xz + pesBBp.xz;
   r0.yz = -r0.yz * 0.5 + (pesKV2 > 0.5 ? pesR1n : r1.xz);   // (13/11 tanda 2) y446: el empuje del juego desde la hoja sin la pelota (no se apila)
   r0.xz = r0.yz * r0.xx;
+  { float pesPushL = length(r0.xz); if (pesPushL > 0.12) r0.xz *= 0.12 / pesPushL; }   // (23/11) tope del empuje del juego; (29/11) tambien de cerca
   r2.xy = r1.xz * cb4[1].xy + cb4[1].zw;
   float2 pesUV = r2.xy;   // PES21: uv de la cancha en este vertice (la misma v1.xy de la base)
   r3 = g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, r2.xy, 0);
@@ -1295,11 +1364,22 @@ void main(
     // del trazo o dejan entrar el verde (ruido de ~10 cm sobre la cobertura) y un borde mas ancho de hojas a medio pintar (el PS les pinta
     // la punta y deja la base verde)
     if (pesNatV) covR = saturate(covR + (PESGnoise(pesRoot * 9.0 + 0.71) - 0.5) * 0.30 * saturate(covR * 4.0) * saturate((1.0 - covR) * 4.0 + 0.25));
+    // (03/12 yo8viw, Agustin: "que las lineas de cal sean visibles desde cualquier angulo con una incorporacion mas natural"; fotos 003242 /
+    // 003623: a media distancia la linea del medio y el area salian cortadas en rayitas) a 30-200 px/m la linea mide 1-3 px y las hojas sin
+    // pintar paradas delante la tapan a pedazos. Las tarjetas del mod miran la cal tambien a ~1.5 px de su raiz (4 puntos): las que estan
+    // pegadas al trazo se pintan y lo tapan con blanco en vez de verde, asi la linea queda continua y del ancho que se ve en la tele
+    if (pesIsExt && pesPx > 0.0 && pesPx < 200.0) {
+      float dR = min(1.5 / max(pesPx, 1.0), 0.06) * smoothstep(200.0, 120.0, pesPx);
+      float2 uR = pesRoot * cb4[1].xy + cb4[1].zw, dU = dR * cb4[1].xy;
+      float cD = max(max(g_tex_mask.SampleLevel(g_samplerLinear_Clamp_s, uR + float2(dU.x, 0.0), 0).x, g_tex_mask.SampleLevel(g_samplerLinear_Clamp_s, uR - float2(dU.x, 0.0), 0).x),
+                     max(g_tex_mask.SampleLevel(g_samplerLinear_Clamp_s, uR + float2(0.0, dU.y), 0).x, g_tex_mask.SampleLevel(g_samplerLinear_Clamp_s, uR - float2(0.0, dU.y), 0).x));
+      covR = max(covR, 0.85 * cD);
+    }
     covR *= PESLineWearK(pesRoot, pesLiveW);   // (12/11 20:30) z443 lineas gastadas: las hojas del raspon quedan verdes, como la base
     pesPaint = saturate((covR - thr) * (pesNatV ? 4.5 : 8.0) + 0.5) * (hP > (pesNatV ? 0.97 : 0.93) ? 0.2 : 1.0);
     // (27/10 j) solo de cerca / media distancia (>= 60-90 px/m): lejos las hojas pintadas, paradas y sueltas sobre la linea, la dejaban punteada;
     // ahi vuelven a hundirse (y292) y la linea la pinta el suelo
-    if (pesIsExt) pesPaint *= smoothstep(55.0, 90.0, pesPx);
+    if (pesIsExt) pesPaint *= smoothstep(30.0, 60.0, pesPx);   // (03/12) antes 55-90: con el borde ensanchado de arriba la linea pintada llega mas lejos sin quedar punteada
   }
   r5 = r4.zzwz * float4(0.5, 1.0, 0.01, 0.5);
   r1.w = max(r3.y, r4.y);
@@ -1329,13 +1409,18 @@ void main(
   r6.y = r0.y - 0.06;
   if (!pesIsExt && pesNatV && pesSinkF > 0.001) r6.y = max(r6.y, 0.0) * (1.0 - pesSinkF) + min(r6.y, 0.0);   // (11/11 h) natural: pelota, rastro y pisadas en el pasto del juego
   float pesSinkE = 0.0;
+  // (02/12 f, Agustin: "ya hicimos un modelo de pasto aplastado, usalo" / "hoy se hundia el cesped") las TARJETAS del mod ya no se achican bajo
+  // la pelota, el rastro y las pisadas (se veia el pasto hundido): se ACUESTAN como la hoja TUMBADA de las hojas 3D. Del hundimiento solo queda
+  // el 30 % en el alto; el resto pasa a inclinar la tarjeta entera con su largo (mas abajo, en el largo constante)
+  bool pesLayC = pesIsExt && !pesBlade;
+  float pesSinkH = pesLayC ? 0.3 * pesSinkF : pesSinkF;
   if (pesIsExt) {
     // parcelas extendidas: altura = la de la hoja, tope 6 cm x alto
     // (2/11 d) el tope escala con el alto elegido (z104 / tipo / matas), como en el pasto del juego (0.06 * pesH mas arriba): con z104 = 1.6
     // el tope fijo de 6 cm recortaba la tarjeta a 2/3 y la hoja de cerca perdia la punta (quedaba chata, 'aplastada')
     // (12/11) las hojas 3D traen su alto exacto (w296, x439 hojas sueltas mas altas): el tope de 6 cm x alto (pensado para las tarjetas) les
     // aplanaba la punta a las mas altas; para ellas solo un tope holgado de 25 cm
-    r6.y = min(v0.y, pesBlade ? 0.25 : 0.06 * max(pesH, 0.2) * pesTallE) * (1.0 - pesSinkF);   // (02/11 paso 7) hundimiento bajo pelota / pisadas (antes del largo constante: la hoja sigue doblandose)
+    r6.y = min(v0.y, pesBlade ? 0.25 : 0.06 * max(pesH, 0.2) * pesTallE) * (1.0 - pesSinkH);   // (02/11 paso 7) hundimiento bajo pelota / pisadas (antes del largo constante: la hoja sigue doblandose)
     // (26/10 f) x292: el hundimiento del juego tambien en las hojas del mod (las del juego se entierran donde la textura del estadio marca
     // lineas, areas gastadas o sin pasto; las del mod tapaban todo eso) y su tope de alto (mask.w); y292 entierra ademas las hojas sobre
     // la pintura de las lineas. Se resta despues del largo constante (v5) para que queden bajo el suelo y no como astillas encima
@@ -1370,9 +1455,19 @@ void main(
     // Las parcelas lejanas del juego (pesFarK) no: ahi el corrimiento es la escala de la celda
     pesBendU = pesBend;
     if ((pesCrK > 0.001 || pesZ447 || pesFtHit) && pesFarK <= 0.0) {
-      float yyL = yy / max(1.0 - pesSinkF, 0.25);   // alto antes del hundimiento (r6.y ya trae * (1 - pesSinkF))
+      float yyL = yy / max(1.0 - pesSinkH, 0.25);   // alto antes del hundimiento (r6.y ya trae * (1 - pesSinkF))
       float limB = lerp(0.968, 0.66, pesCrK) * yyL, bl = length(pesBend); pesLimB = limB;
       if (bl > limB && bl > 1e-6) { float2 nb = pesBend * (limB / bl); r6.xz += nb - pesBend; pesBend = nb; } }
+    // (02/12 f) tarjeta acostada: la inclinacion minima deja la punta al alto que antes daba el hundimiento (1 - 0.85 x hundido), sin acortar
+    // la hoja. Hacia donde ya la empujan la pelota / la pisada; si nada la empuja, un lado al azar fijo por tarjeta
+    if (pesLayC && pesSinkF > 0.003 && pesFarK <= 0.0) {
+      float sL = 1.0 - 0.85 * saturate(pesSinkF), tl = yy * sqrt(saturate(1.0 - sL * sL)), blL = length(pesBend);
+      if (blL < tl) {
+        float aL = 6.2832 * PESGh21(float2((float)pesCard * 0.0517 + pesExtOrg.x * 0.37, pesExtOrg.y * 0.61 + (float)pesRot * 0.29) + 0.71);
+        float2 dL = blL > 0.15 * tl ? pesBend / blL : normalize(lerp(float2(cos(aL), sin(aL)), pesBend / max(blL, 1e-5), saturate(blL / max(0.15 * tl, 1e-5))) + 1e-5);
+        float2 nbL = dL * tl; r6.xz += nbL - pesBend; pesBend = nbL;
+      }
+    }
     float bb = min(dot(pesBend, pesBend), yy * yy * 0.9375);
     r6.y = sqrt(max(yy * yy - bb, 0.0));
     pesYY = yy; pesBentY = r6.y;
@@ -1636,9 +1731,10 @@ void main(
       float3 f3 = float3(0.0, 0.0, 0.0);
       if (P329v.w > 0.001 || P448v.x > 0.001) f3 = PESFlatMap.SampleLevel(g_samplerLinear_Clamp_s, pesRoot * cb4[1].xy + cb4[1].zw, 0).xyz;
       float crR = P448v.z > 0.0 ? max(f3.x, 0.55 * saturate((f3.z - 0.012) / 0.988)) : f3.x;   // pisadas: max(R, 0.55 B')
-      if (P329v.w > 0.001) { float2 f2 = float2(crR, f3.y);
-        float tr = saturate(max(f2.y, 0.5 * f2.x) * 1.5) * clamp(P329v.w, 0.0, 2.0);
+      if (P329v.w > 0.001) { float2 f2 = float2(crR, f3.y * pesFarG);
+        float tr = saturate(max(0.35 * f2.y, 0.5 * f2.x) * 1.5) * clamp(P329v.w, 0.0, 2.0);   // (28/11, Agustin: "de lejos alrededor de la pelota el pasto desaparece") el rastro de la pelota aclara el suelo un tercio de antes: dejaba una mancha palida
         o3.xyz = saturate(o3.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.08, 0.94), tr)); }
+      if (pesWA.x + pesWA.y > 0.001) { float3 cW = o3.xyz; float sW = o1.w, rW = 0.5; PESWaterLook(cW, sW, rW, float2(pesWA.x, 0.6 * pesWA.y)); o3.xyz = saturate(cW); o1.w = saturate(sW); }   // (28/11 yo8viw) 547 / 548
       if (P448v.x > 0.001) { float3 cL = o3.xyz; float sL = o1.w; float3 Vc = normalize(cb2[20].xyz - r6.xyz);
         PESCrushLook(cL, sL, crR, abs(o4.w), 1.0 - abs(Vc.y), saturate(PESGround().x + 0.4 * IniParams.Load(int2(407, 0)).y));   // px/m del vertice (o4.w), rasante, mojado
         o3.xyz = saturate(cL); o1.w = saturate(sL); } }
@@ -1792,5 +1888,7 @@ void main(
     else o1.z = min(o1.z, kB);   // (12/11) con la sombra plana: la mas oscura de las dos (o1.z multiplica el color de la hoja en el PS)
   }
   o8 = float4(pesWear.x * (pesWShort ? 0.6 : 1.0), pesIsExt ? pesClumpAO : 1.0, (min(floor(pesYaw * 32.0), 31.0) + frac(pesHv * 37.1 + 0.13) * 0.999) / 32.0, pesV3 ? 1.0 + pesBand + ((pesFl & 2) != 0 ? 8.0 : 0.0) + (pesBlade ? (pesNarV ? 48.0 : 16.0) : 0.0) : 0.0);   // z (27/10 h) valor al azar por hoja (antes pesH, el PS no lo leia); (04/11) z = (sector de 32 del giro + azar) / 32; w = 1 + banda del atlas (0 = sin v3) + 8 si se mezcla con el suelo (igual en todo el dibujo) + 16 hojas 3D (11/11)
+  // (02/12 f) depuracion w107 = 6 "Reaccion": rojo = cuanto aplastan la pelota / el rastro / las pisadas, verde = inclinacion de la hoja
+  if ((int)(IniParams.Load(int2(107, 0)).w + 0.5) == 6) o8.xy = float2(saturate(pesSinkF), saturate(length(pesBend) / max(pesYY, 0.004)));
   if (pesKill) o0 = float4(0.0, 0.0, -2.0, 1.0);   // todos los vertices iguales: triangulos nulos, no se rasteriza
 }
