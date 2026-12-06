@@ -174,7 +174,11 @@ void SolLibreFrame(float (*p)[4], double t) {
         useT = true;
     }
     p[453][0] = c[0]; p[453][1] = c[1]; p[453][2] = c[2]; p[453][3] = useT ? 1.0f : 0.0f;
-    if (on && t - logT >= 30.0) { logT = t; int wr, re, fa; { std::lock_guard<std::mutex> lk(s_mx); wr = s_writes; re = s_reals; fa = s_fails; }
+    // (04/12 sg9jj5) el log salia en el primer cuadro con el sol libre prendido, antes de que la DLL alcanzara a escribir en el motor, y
+    // decia "SIN luz del motor" aunque despues si se movia (fotos de la prueba por tema del 04/12: las sombras siguen al sol libre).
+    // Ahora espera 1 s con la tarjeta prendida
+    static double onT = -1.0; if (!eng) onT = -1.0; else if (onT < 0.0) onT = t;
+    if (on && t - logT >= 30.0 && (!eng || t - onT >= 1.0)) { logT = t; int wr, re, fa; { std::lock_guard<std::mutex> lk(s_mx); wr = s_writes; re = s_reals; fa = s_fails; }
         Log("sol libre: azimut %.0f elevacion %.0f | sombras %s (%s) | sol real %s az %.0f el %.0f | escrituras %d, la atmosfera lo piso %d, fallos %d",
             az * 57.29578f, el * 57.29578f, eng ? "siguen" : "del sol real", eng ? (inEng ? "motor movido" : "SIN luz del motor: solo shader") : "-",
             rOk ? "ok" : "?", azR, elR, wr, re, fa); }

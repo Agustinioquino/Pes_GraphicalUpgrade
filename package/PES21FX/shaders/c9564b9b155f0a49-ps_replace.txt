@@ -216,6 +216,26 @@ void main(
   r8.yz = saturate(r3.yz * g_psMaterial.m_materials[5].yz + g_psMaterial.m_materials[6].xy);
   r3.xyz = r8.xyz + -r7.xyz;
   r8.xyz = g_tex_mask.Sample(g_sampler_mask_s, v1.xy).xyz;
+  // (04/12, Agustin: "las lineas de la cancha no se perciben desde lejos, medio y lejos, deberian funcionar similar") de lejos la cal
+  // (12 cm) mide 1-3 px y el mip de la mascara la promedia con el pasto: la cobertura bajaba a 0.3-0.6 y la linea quedaba gris verdosa y
+  // cortada. Lejos (< 150 px/m, pleno < 50, la misma rampa que pesMipB) la linea toma la cobertura de los 4 vecinos a 0.6 px (no se
+  // corta) y se compensa lo que el mip le saco (x1.8 tope 1): blanca como de cerca. De cerca sin cambio
+  { float kFL = saturate(-pesMipB / 0.75);
+    if (kFL > 0.001) { float2 dLx = ddx(v1.xy), dLy = ddy(v1.xy), oL1 = 0.6 * (dLx + dLy), oL2 = 0.6 * (dLx - dLy);
+      float cLD = max(max(g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy + oL1, dLx, dLy).x, g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy - oL1, dLx, dLy).x),
+                      max(g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy + oL2, dLx, dLy).x, g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy - oL2, dLx, dLy).x));
+      r8.x = lerp(r8.x, saturate(max(r8.x, 0.85 * cLD) * 1.8), kFL); } }
+  // (04/12 b, Agustin: "las lineas de cal de cerca tambien solo se ven desde cierto angulo", "eso no deberia ser asi") con la camara baja la
+  // linea que cruza la vista (horizontal en pantalla) se aplasta en 1-3 px a lo largo de la profundidad y el mip de la mascara (que elige el
+  // nivel por el eje LARGO de la huella del pixel) la promediaba con el pasto: gris verdosa o cortada; la misma linea vista a lo largo (o de
+  // arriba) quedaba blanca. Ahora, cuando la huella es alargada (> 1.8:1, plena desde 3.5:1, a cualquier distancia), la cobertura se lee con
+  // el nivel del eje CORTO en 4 puntos a lo largo del eje largo y se toma el mayor: como un filtro anisotropico, la linea queda blanca desde
+  // cualquier angulo. Huella pareja (camara alta) sin cambio
+  { float2 aX = ddx(v1.xy), aY = ddy(v1.xy); float lX = dot(aX, aX), lY = dot(aY, aY);
+    float rA = sqrt(max(lX, lY) / max(min(lX, lY), 1e-16)), kA = smoothstep(1.8, 3.5, rA);
+    if (kA > 0.001) { float2 dMj = lX > lY ? aX : aY, gMn = (lX > lY ? aY : aX) * 1.2; float cA = 0.0;
+      [unroll] for (int qA = 0; qA < 4; qA++) cA = max(cA, g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy + dMj * (((float)qA + 0.5) * 0.25 - 0.5), gMn, gMn).x);
+      r8.x = lerp(r8.x, max(r8.x, cA), kA); } }
   r2.xy = max(r8.xy, r2.wy);
   r2.x *= PESLineWearK(v8.xz, pesLiveB);   // (12/11 20:30) z443 lineas gastadas: los tapones raspan la cal donde se juega mucho
   float pesLine = saturate(r2.x);   // (26/10) cobertura de las lineas pintadas (mascara + alfa de la difusa): el cesped lejano no las pisa
