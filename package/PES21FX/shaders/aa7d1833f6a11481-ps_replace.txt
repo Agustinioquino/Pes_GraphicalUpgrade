@@ -88,7 +88,8 @@ Texture2D<float4> pesSkinB     : register(t24);   //           translucidez, rub
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_skintone.hlsli"
-#include "pes_pores.hlsli"   // (27/10 c) poros triplanares sobre la posicion de reposo
+#include "pes_pores.hlsli"
+#include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)   // (27/10 c) poros triplanares sobre la posicion de reposo
 #include "pes_variants.hlsli"   // (26/10) variantes robusto / atletico (valor del jugador)
 #include "pes_nailfix.hlsli"   // (26/10, v12.6) unas de los jugadores con textura de brazo propia (x304)
 #include "pes_limb_relief.hlsli"   // (08/11) relieve 3D de manos y piernas
@@ -126,19 +127,20 @@ void main(
   // ---- PES21 piel del cuerpo v2 (16/10): brazos, piernas y cuello reciben las mismas mejoras que la cara ----
   // w = mejoras de piel (Ctrl+Alt+F7), w43 = on/off solo cuerpo [Alt+Shift+B]; x32/y32 nitidez, x35 cavidades, z = especular
   float4 P0b = IniParams.Load(int2(0,0));
+  bool pesV5b = PesSkinV5(); P0b.w = 0.0;   // "Mejoras de piel" borrada   // (03/12 08uxdh) piel v5: material de Konami sin retoques, la piel la pone la luz (marca abajo)
   float4 P32b = IniParams.Load(int2(32,0));
   float4 P35b = IniParams.Load(int2(35,0));
   float4 P43b = IniParams.Load(int2(43,0));
   bool bodyOn = (P0b.w > 0.5) && (P43b.w > 0.5);
   bool sk2 = (P0b.w > 0.5) && PesSk2On();   // (12/11) piel v2
   // (13/11) SUDOR 2: sudor, calor y lluvia de ESTE jugador (tabla de la DLL, pes_sweat2.hlsli)
-  bool sw2 = (P0b.w > 0.5) && PesSwOn();
+  bool sw2 = (P0b.w > 0.5 || pesV5b) && PesSwOn();
   float4 sw2P = float4(0, 0, 0, 0);
   if (sw2) sw2P = PesSwPlayer(v0, v3.xyz);
   float sw2Fp = max(length(ddx(v2.xy)), length(ddy(v2.xy)));
   float sw2Up = 0.3; { float4 swUp = IniParams.Load(int2(435, 0)); if (swUp.w > 0.5) sw2Up = dot(normalize(v6.xyz), swUp.xyz); }
-  float bBD = (bodyOn && P32b.w > 0.5) ? P32b.x : 0.0;
-  float bBN = (bodyOn && P32b.w > 0.5) ? P32b.y : 0.0;
+  float bBD = ((bodyOn || (pesV5b && P43b.w > 0.5)) && P32b.w > 0.5) ? P32b.x : 0.0;   // (04/12 08uxdh) piel v5: el detalle de textura sigue en el cuerpo
+  float bBN = ((bodyOn || (pesV5b && P43b.w > 0.5)) && P32b.w > 0.5) ? P32b.y : 0.0;
   // cabeza de una cara generica: la DLL enlazo el mapa de SSS de la cara (1024x1024) en t22
   uint hpW = 0, hpH = 0; pesSSSMap.GetDimensions(hpW, hpH);
   bool headPiece = (P0b.w > 0.5) && IniParams.Load(int2(147,0)).x > 0.5 && hpW == 1024 && hpH == 1024;
@@ -215,7 +217,10 @@ void main(
   // definicion y los poros extra no entran (el pezon queda como lo dibujo TorsoBody; tools/fox/torso: nipple_mask)
   float nipM = 0.0;
   if (vrTm > 0.5 && !pel) {
-    float2 q1 = (v2.xy - float2(0.2944, 0.2329)) / float2(0.0075, 0.0068), q2 = (v2.xy - float2(0.2056, 0.2319)) / float2(0.0075, 0.0068);
+    // (06/12 r6b39o) donde la textura viva de TorsoBody dibuja el pezon (torso_1..6_bsm y torsob_nrm 4096, medido: u 0.3218 / 0.1764,
+    // v 0.1926 / 0.1915 = 3D (+-0.10, 1.36, 0.155)). Antes u 0.2944 / 0.2056, v 0.233 (6 cm mas abajo y 4 cm mas al centro, donde
+    // la textura no tiene nada): sobre el pezon real se sumaban definicion, poros y zonas de piel (rosca)
+    float2 q1 = (v2.xy - float2(0.3218, 0.1926)) / float2(0.0075, 0.0068), q2 = (v2.xy - float2(0.1764, 0.1915)) / float2(0.0075, 0.0068);
     nipM = max(exp(-0.5 * dot(q1, q1)), exp(-0.5 * dot(q2, q2)));
   }
   float shW = 0.0;   // (27/10) costura del hombro (x326; era 312, que el sol estable escribe cada cuadro): a los dos lados (torso y brazo) la misma funcion de la posicion de reposo
@@ -240,7 +245,16 @@ void main(
     uint bfW = 0, bfH = 0; pesBaseFix.GetDimensions(bfW, bfH);
     bool bfArm = bfW > 0 && bfH == bfW;   // la del brazo cubre todo su atlas; la del torso, v 0..0.5 (2:1)
     if (vrBody && bfW > 0 && (pel || ((bfArm || v2.y < 0.5) && IniParams.Load(int2(289,0)).x > 0.5))) {
-      r2.xy += pesBaseFix.SampleBias(g_samplerLinear_Clamp_s, pel ? pelUV : (bfArm ? v2.xy : float2(v2.x, v2.y * 2.0)), bBN).xy;
+      // (06/12 r6b39o) torso del modelo unico (PesSkinVarMiss: el VS no le pudo poner la base esculpida porque los datos son de
+      // TorsoBody): la textura le sacaba al normal map pectorales, abdominales y espalda que la malla no recibio (torso sin detalle).
+      // Ahi solo queda junto al anillo del hombro (la costura de torso_seam.py: 4.5 cm, el mismo micro relieve que el brazo)
+      float bfK = 1.0;
+      if (!pel && !bfArm && PesSkinVarMiss(v6.w)) {
+        const float3 bfC = float3(0.2631, 1.3704, 0.0195), bfN = float3(0.7611, -0.6432, -0.0839);
+        float3 bfQ = float3(abs(pR.x), pR.y, pR.z) - bfC; float bfS = dot(bfQ, bfN), bfR = length(bfQ - bfS * bfN);
+        bfK = (1.0 - smoothstep(0.045, 0.075, abs(bfS))) * (1.0 - smoothstep(0.11, 0.14, bfR));
+      }
+      r2.xy += bfK * pesBaseFix.SampleBias(g_samplerLinear_Clamp_s, pel ? pelUV : (bfArm ? v2.xy : float2(v2.x, v2.y * 2.0)), bBN).xy;
       float l2 = dot(r2.xy, r2.xy); if (l2 > 0.94) r2.xy *= rsqrt(l2 / 0.94);
     }
   }
@@ -752,6 +766,20 @@ void main(
   r0.xy = (uint2)r0.xy >> int2(1,1);
   r0.xyw = (uint3)r0.xyz;
   o1.xyw = float3(0.000977517106,0.000977517106,0.333333343) * r0.xyw;
+  { // (02/12 sg9jj5) x558 MANOS CON PIEL FINA (Agustin: "mejorar las manos ... su sombreado, el sss en las manos"). El mapa de
+    // translucidez del juego casi no tiene nada en la mano de TorsoBody y los dedos salian opacos como el antebrazo: a contraluz
+    // un dedo (1.5-2 cm) deja pasar luz roja como una oreja. Aca la mano (el VS manda 520 + cierre en v1.z) pide un piso de
+    // translucidez; el grosor lo sigue dando la forma en las pasadas del sol (dedos finos, dorso y palma gruesos: casi nada) y el
+    // atlas de grosor real donde lo hay. Con el puno cerrado menos (los dedos apretados se tapan entre si).
+    float4 H558 = IniParams.Load(int2(558, 0));
+    bool h558 = all(H558 == 0.0) || H558.w > 0.5;
+    float kH558 = all(H558 == 0.0) ? 1.0 : saturate(H558.x);
+    float jQh = round((v1.z - 7.0) * 1200.0);
+    if (h558 && kH558 > 0.001 && jQh > 515.5 && jQh < 527.5) {
+      float jBh = saturate((jQh - 520.0) / 7.0);
+      hpTrans = lerp(hpTrans, max(hpTrans, lerp(0.55, 0.35, jBh)), kH558);
+    }
+  }
   r0.x = hpTrans * lerp(1.0, 0.78, lrTense);   // (08/11) sobre el musculo tenso pasa menos luz (trm)
   r0.x = r0.x * 63 + 0.5;
   r0.x = (uint)r0.x;
@@ -781,7 +809,7 @@ void main(
   // quedan mojados: menos rugosidad y mas brillo, como la pelicula de sudor de la cara
   { float rv = IniParams.Load(int2(114,0)).x;
     float rK = (!sw2 && rv > 0.5 && rv < 1.5 && (bodyOn || headPiece)) ? saturate(IniParams.Load(int2(12,0)).z) * 0.85 : 0.0;
-    if (sw2 && (bodyOn || headPiece)) {   // (13/11) SUDOR 2 en brazos, piernas y cuello: suda mas tarde que la frente; la lluvia moja parejo
+    if (sw2 && (bodyOn || headPiece || pesV5b)) {   // (13/11) SUDOR 2 en brazos, piernas y cuello: suda mas tarde que la frente; la lluvia moja parejo
       rK = PesSwSkin(sw2P, v2.xy, 0.45, sw2Up, sw2Fp, 1.0, 0.0, false).film * (1.0 - hpK);
       float swDbg = IniParams.Load(int2(459, 0)).z;
       if (swDbg > 0.5) o0.xyz = lerp(o0.xyz, float3(sw2P.y, 0.5 * sw2P.w, sw2P.x), 0.85);
@@ -799,7 +827,7 @@ void main(
   r0.y = r0.y * r0.x + 0.271276593;
   r0.y = r0.y * r0.x + 0.271276593;
   o2.x = r0.y * r0.x + 0.150000006;
-  o2.z = (bodyOn || headPiece) ? 0.98039 : 1;   // marca de piel: los shaders de luz le aplican SSS, transmision y brillo de piel
+  o2.z = (bodyOn || headPiece || (pesV5b && P43b.w > 0.5)) ? 0.98039 : 1;   // marca de piel: los shaders de luz le aplican SSS, transmision y brillo de piel
   o2.w = g_psMaterial.m_materials[0].x;
   r0.xyzw = v7.xyzw / w2.xxyy;   // arreglo del decompilador
   r0.xyzw = r0.xyzw * float4(0.5,0.5,0.5,0.5) + float4(0.5,0.5,0.5,0.5);
