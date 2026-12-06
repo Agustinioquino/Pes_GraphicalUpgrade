@@ -379,6 +379,7 @@ void main(
     { float gsK = IniParams.Load(int2(10,0)).y; r0.y = max(0.0, 1.0 - (1.0 - r0.y) * (1.0 + 0.45 * saturate(gsK))); }   // PES21 v2: sombreado entre hojas mas marcado (y10)
   }
   r1.xyz = v3.xyz * r0.yyy;
+  const float3 pesPreOcc = r1.xyz;   // (06/12) el color antes de las sombras de la mata (lo usa la oclusion que responde al sol, abajo)
   if (pesV3 && pxA > 0.0 && !pesFar) {   // (27/10 p) tambien las parcelas del juego pegadas a la camara (v4.w < 0)
     // (26/10 d) hojas del mod: sombra raiz -> punta por la altura en la hoja (estable con la distancia; la del atlas se funde con el
     // mip y de 1.5 a 6 px de ancho quedaba en 14-58%): "sombra entre las hojas" que no depende del filtro de sombras ni del SSAO
@@ -419,6 +420,16 @@ void main(
       if (kDp > 0.001) { float dD = (1.0 - smoothstep(0.0, 0.40, relH)) * (0.5 + 0.5 * saturate((1.0 - r0.y) * 2.0)) * pesCf * (1.0 - pesPaintF);
         r1.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.86, 0.68), saturate(0.5 * kDp * dD)); } }
     if (pesBladeM) r1.xyz *= lerp(1.0, lerp(0.62, 1.0, smoothstep(0.0, 0.45, relH)), saturate(IniParams.Load(int2(496,0)).z) * pesCf);   // (13/11 tanda 2) z496: raiz de la hoja 3D, neutra (sin verde azulado ni oliva)
+    // (06/12, Agustin: "el pasto mas cercano se ve como apagado como si la luz no lo alcanzara", "un mejor ambient occlusion que responda
+    // en tiempo real") OCLUSION DE LA MATA SEGUN EL SOL. Las sombras de arriba (raiz, entre hojas, verde profundo, hondura, raiz de la hoja 3D)
+    // son fijas y se multiplican entre si: la raiz queda en ~0.2 y la media hoja en ~0.6 con cualquier luz, y de lejos no existen (por eso de
+    // cerca la cancha media la mitad de brillo). Esa cuenta vale para la luz del cielo (llega de todos lados y las hojas vecinas la tapan);
+    // el sol directo entra por arriba: cuanto mas alto, mas hondo llega, y mas en la cara de la hoja que lo mira. Con sol alto y el pixel al
+    // sol (w447) la oclusion junta se abre hasta su raiz cuadrada; a la sombra, nublado, de noche o con el sol rasante queda entera
+    { float sideO = saturate(0.5 + 0.5 * dot(normalize(float3(pesN.x * 2.0 - 1.0, 0.0, pesN.y * 2.0 - 1.0) + 1e-4), normalize(float3(pesSky.x, 0.0, pesSky.z) + 1e-4)));
+      float kOpen = pesDayK * pesSunV * smoothstep(0.10, 0.70, sunUpC) * lerp(0.55, 1.0, sideO) * pesCf;
+      float3 ratO = saturate(r1.xyz / max(pesPreOcc, 1e-5));
+      r1.xyz = pesPreOcc * pow(max(ratO, 1e-4), lerp(1.0, 0.5, kOpen)); }
   }
   o0.xyz = v1.zzz * r1.xyz;
   float clar = 1.0;   // (27/10 j) claridad del atlas, la usa tambien la hoja pintada despues del grade
@@ -829,6 +840,10 @@ void main(
     float3 flatC = saturate(v1.zzz * v3.xyz * pesNatG);
     if (pesNat) { PESNatX29(flatC); float3 cg = flatC / max(pesNatG, 1e-3); PESGrassColorGradeApply(pesCG, cg); flatC = saturate(cg * pesNatG); }   // (12/11 20:50) como la hoja: color antes de la ganancia; (13/11 tanda 2) y x29 como la hoja
     else { float3 cg = flatC; PESGrassColorGradeApply(pesCG, cg); flatC = saturate(cg); }
+    // (04/12 b, lineas desde cualquier angulo) la hoja PINTADA ya trae la cal en su color plano (v3 del VS, leida en la raiz sin mip): el suelo
+    // copiado no la oscurece. Con la camara baja la copia de la base en la raiz podia ser la cal promediada con el pasto (gris verdosa) y la
+    // linea pintada en las hojas se apagaba segun el angulo. Toma el mas claro de los dos (la base bien blanca sigue mandando)
+    gnd = lerp(gnd, max(gnd, flatC), saturate(pesPaintF));
     float3 rel = clamp(o0.xyz / max(flatC, 0.02), 0.0, 1.6);
     o0.xyz = lerp(o0.xyz, saturate(gnd * rel), saturate(P330.y));
   }
@@ -849,6 +864,23 @@ void main(
     float satF = max(pnF.x, max(pnF.y, pnF.z)) - min(pnF.x, min(pnF.y, pnF.z));
     bool calF = satF < 0.14 && dot(pesGndP, float3(0.333,0.333,0.333)) > 1.15 * dot(pesGnd, float3(0.333,0.333,0.333));
     bool grsF = dot(pnF - gnF, pnF - gnF) < 0.02;
+    // (04/12 yo8viw, Agustin: "pasto atravesando la pelota ... al alejarla en el pasto medio y lejano", "tiene que ver con tomar el color") el
+    // blanco de detras tambien puede ser la PELOTA (o una media): la hoja de delante tomaba su color y se veia a traves (el arreglo del 04/11
+    // que el 02/12 d habia dejado como riesgo). Una linea es FINA en el suelo; la pelota mide 22 cm de alto. Se mira la copia del suelo 10 cm
+    // y 30 cm mas arriba y 14 cm a cada lado (en px con los px/m de la hoja): es cal si 10 cm arriba ya no hay blanco (linea cruzada) o si
+    // sigue blanco a 30 cm y a los lados no (linea que se aleja). Blanco arriba que se corta antes de 30 cm = pelota: la hoja no la copia
+    if (calF) {
+      float pmF = clamp(abs(v4.w), 20.0, 600.0); float lrF = dot(pesGnd, float3(0.333,0.333,0.333));
+      uint bwF, bhF; PESBaseRT0.GetDimensions(bwF, bhF); float2 mxF = float2(bwF, bhF) - 1.0;
+      float3 u1 = PESBaseRT0.Load(int3(int2(clamp(v0.xy + float2(0.0, -max(0.10 * pmF, 3.0)), 0.0, mxF)), 0)).xyz;
+      float3 u3 = PESBaseRT0.Load(int3(int2(clamp(v0.xy + float2(0.0, -max(0.30 * pmF, 6.0)), 0.0, mxF)), 0)).xyz;
+      float3 sL = PESBaseRT0.Load(int3(int2(clamp(v0.xy + float2(-max(0.14 * pmF, 4.0), 0.0), 0.0, mxF)), 0)).xyz;
+      float3 sR = PESBaseRT0.Load(int3(int2(clamp(v0.xy + float2( max(0.14 * pmF, 4.0), 0.0), 0.0, mxF)), 0)).xyz;
+      #define PES_WH(c) ((max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z))) / max(dot(c, float3(1,1,1)), 0.03) < 0.14 && dot(c, float3(0.333,0.333,0.333)) > 1.15 * lrF)
+      bool w1 = PES_WH(u1), w3 = PES_WH(u3), wL = PES_WH(sL), wR = PES_WH(sR);
+      #undef PES_WH
+      calF = !w1 || (w3 && !wL && !wR);
+    }
     if (calF || grsF) gSelF = lerp(pesGnd, pesGndP, (1.0 - saturate(pesCf)) * (1.0 - pkF));
     if (calF && P299.z > 0.5) {
       float kLnF = (1.0 - pesCf * pesCfN) * (1.0 - pkF);

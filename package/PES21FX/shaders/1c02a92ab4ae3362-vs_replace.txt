@@ -136,6 +136,7 @@ void main(
   bool handDone = (r0.x != 0) && PesHandSkin(vid, mP, mN, mT, v4, v5, hP, hN, hT, hPP, hDbg);
   if (handDone) {
     r4.xyz = hP; r5.xyz = hN; r1.xyz = hT; r2.xyz = hPP;
+    { float hb = PesHandBulge(v0.xyz, mN); if (hb != 0.0) { float3 hbN = normalize(hN); r4.xyz += hb * hbN; r2.xyz += hb * hbN; } }   // (06/12) musculos de la mano (tenar, hipotenar, interoseo)
   } else if (r0.x != 0) {
     r0.xyzw = (int4)v4.xyzw * int4(3,3,3,3);
     r1.xyzw = g_vsBone.m_boneMatrices[v4.y]._m00_m10_m20_m30 * v5.yyyy;
@@ -276,6 +277,8 @@ void main(
       if (nm > 1) { float4 M1 = IniParams.Load(int2(188, 0)); pm1 = sideS * (1.0 - smoothstep(0.55, 1.0, length(hp - M1.xyz) / max(M1.w, 1e-3))); }
     }
     o4.w = pm0; o5.w = pm1;
+    // (06/12 r6b39o) pecho y espalda bajo la camiseta: no se dibujan (PS: v5.w > 3 -> discard). o5.w = marca del musculo (-1..1)
+    o5.w += 4.0 * PesTorsoHide(v0.xyz, v1.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));
   }
   {   // (24/10 c) tono de piel por jugador: un punto del dibujo en el mundo (pes_skintone.hlsli) -> entrada mas cercana (se, arriba)
       // (24/10 g) + cuanto de torso; (26/10) tambien sin entrada (999 + ...): el PS lo usa para las variantes del torso

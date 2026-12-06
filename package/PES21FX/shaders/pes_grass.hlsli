@@ -299,17 +299,24 @@ float PESSunVisGate(Texture2D<float4> t, float2 px, float2 mv, float2 rb, float 
   if (rb.x < 1.0 || rb.y < 1.0) rb = d;
   float2 p = (px - mv) * (d / rb);
   if (any(p < 0.0) || any(p >= d)) return 1.0;   // fuera de la pantalla en el cuadro anterior: como antes
-  float m = t.Load(int3(p, 0)).w;
+  // (06/12) la copia puede ser de UN canal (R8: el juego guarda ahi la sombra del sol; leida como float4 da y = z = 0 y w = 1 en todos
+  // lados): entonces la visibilidad es .x. Con cuatro canales sigue siendo .w (la visibilidad limpia que escriben los PS del sol)
+  float4 m4 = t.Load(int3(p, 0));
+  bool one = m4.y == 0.0 && m4.z == 0.0 && m4.w >= 0.999;
+  float m = one ? m4.x : m4.w;
   if (m < 0.999) {
     float hb = IniParams.Load(int2(63, 0)).z;   // media altura de la pantalla (px), la de los px/m
     float rS = 0.21 * max(pxm, 0.0) * d.y / (hb > 1.0 ? 2.0 * hb : 1080.0);   // px/m de la pantalla -> px de la copia
     float r = clamp(max(1.5 * d.y / 1080.0, rS), 1.0, 64.0);
     float2 hi = d - 1.0;
-    float mx = max(t.Load(int3(clamp(p + float2(r, 0.0), 0.0, hi), 0)).w, t.Load(int3(clamp(p - float2(r, 0.0), 0.0, hi), 0)).w);
-    float my = max(t.Load(int3(clamp(p + float2(0.0, r), 0.0, hi), 0)).w, t.Load(int3(clamp(p - float2(0.0, r), 0.0, hi), 0)).w);
+    float4 qa = t.Load(int3(clamp(p + float2(r, 0.0), 0.0, hi), 0)), qb = t.Load(int3(clamp(p - float2(r, 0.0), 0.0, hi), 0));
+    float mx = one ? max(qa.x, qb.x) : max(qa.w, qb.w);
+    float4 qc = t.Load(int3(clamp(p + float2(0.0, r), 0.0, hi), 0)), qd = t.Load(int3(clamp(p - float2(0.0, r), 0.0, hi), 0));
+    float my = one ? max(qc.x, qd.x) : max(qc.w, qd.w);
     m = max(m, max(mx, my));
   }
-  return lerp(1.0, smoothstep(0.1, 0.9, saturate(m)), k);
+  // un canal: .x trae tambien la sombra entre hojas del sol (x313, 0.6-1 a pleno sol) y el piso de x440: al sol entero desde 0.6
+  return lerp(1.0, smoothstep(0.1, one ? 0.6 : 0.9, saturate(m)), k);
 }
 // (12/11, Agustin: "los efectos de translucidez y de mojado en algunas puntas se mantienen hasta cierta distancia y se actualizan lo mas en
 // vivo posible") lo que las hojas de cerca suman por hoja (la luz del sol que atraviesa la lamina a contraluz, las puntas encendidas, el

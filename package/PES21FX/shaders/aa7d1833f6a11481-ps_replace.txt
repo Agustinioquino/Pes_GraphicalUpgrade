@@ -67,6 +67,9 @@ Texture2D<float4> pesArmAnatN  : register(t26);   // (02/11) separaciones de los
 Texture2D<float4> pesTorsoArm  : register(t46);   // (16/11) torso_N del jugador en los brazos de cara real (brazos.cpp, x327 = 2): franja de union
 Texture2D<float4> pesArmAnatC  : register(t30);   // (02/11) cavidad de esos surcos (1 = nada)
 Texture2D<float4> pesArmAnatG  : register(t36);   // (02/11) grupo de cada texel: x deltoides, y biceps + braquial, z triceps, w antebrazo
+Texture2D<float4> pesLimbMicroD : register(t51);  // (06/12 azl302) microdetalle de brazos y manos (pes_limb_micro.hlsli): dorso
+Texture2D<float4> pesLimbMicroV : register(t52);  //   palma (crestas). La DLL enlaza t51..t53 solo en los brazos y las manos
+Texture2D<float4> pesLimbMicroM : register(t53);  //   mascara en el atlas de Konami: R dorso, G palma, B una
 Texture2D<float4> pesVeins     : register(t29);   // (26/10, v12.7) venas de brazos y manos (la DLL la enlaza solo en esos dibujos)
 Texture2D<float4> pesVarRob    : register(t16);   // (26/10) variantes del torso: normal delta del robusto (BC5 SNORM, v 0..0.5 del torso)
 Texture2D<float4> pesVarAtl    : register(t17);   //         normal delta del atletico
@@ -89,6 +92,7 @@ Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_skintone.hlsli"
 #include "pes_pores.hlsli"
+#include "pes_limb_micro.hlsli"   // (06/12 azl302) microdetalle de brazos y manos
 #include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)   // (27/10 c) poros triplanares sobre la posicion de reposo
 #include "pes_variants.hlsli"   // (26/10) variantes robusto / atletico (valor del jugador)
 #include "pes_nailfix.hlsli"   // (26/10, v12.6) unas de los jugadores con textura de brazo propia (x304)
@@ -200,13 +204,17 @@ void main(
   float vrArm = vrBody ? saturate((abs(pR.x) - 0.20) / 0.05) * step(1.0, pR.y) * (1.0 - vrTm) : 0.0;
   float4 dbgC = PesDbgCuerpo();   // (16/11) x519: el torso se ve a traves (pes_debug_cuerpo.hlsli)
   if (vrTm > 0.5 && PesDbgSeeThrough(dbgC, v0.xy)) discard;
+  if (vrBody && v5.w > 3.0) discard;   // (06/12 r6b39o) pecho / espalda tapados por la camiseta (VS: o5.w + 4 * PesTorsoHide)
   float vrDefK = P285.z > 0.0 ? P285.z : 1.0, vrTexK = P285.y > 0.0 ? P285.y : 1.0;
   // (26/10) los normal maps propios de TorsoBody (4096: torsob_nrm, arm_nrm, thigh_nrm) tienen el verde al reves para el juego:
   // la vista del juego es de mano izquierda y B = cross(N, T) * w queda invertida respecto de la textura (el relieve se veia
   // iluminado desde abajo: biceps y espalda "hacia adentro", sobre todo con la definicion alta). x286 = 1 lo corrige al final
   // (base, definicion, mapas de las variantes y venas estan todos en la convencion de la textura)
   uint tbW = 0, tbH = 0; g_tex_normal.GetDimensions(tbW, tbH);
-  bool tbFlip = vrBody && tbW >= 4096 && IniParams.Load(int2(286,0)).x > 0.5;
+  // (06/12 azl302) brazos y manos nuevos: sus texturas van a 2048 (Agustin: 4096 es mucho para su PC). Lo que se prendia solo con
+  // el normal de 4096 de TorsoBody (piel real, costura del hombro, union, inclinacion) sigue igual en los brazos con el de 2048
+  bool tbBig = tbW >= 4096 || (tbW >= 2048 && vrArm > 0.5);
+  bool tbFlip = vrBody && tbBig && IniParams.Load(int2(286,0)).x > 0.5;
   // (26/10 c) pelvis "sin short" (SinCamiseta, tecla 4): la DLL enlaza t23 solo en ese dibujo; sus texturas (t20, t21, t23, t24)
   // cubren el cuadrante libre de abajo a la derecha de la textura del torso (u, v 0.5..1), reescalado a 0..1
   uint paW = 0, paH = 0; pesPelvisAlb.GetDimensions(paW, paH);
@@ -226,13 +234,13 @@ void main(
   float shW = 0.0;   // (27/10) costura del hombro (x326; era 312, que el sol estable escribe cada cuadro): a los dos lados (torso y brazo) la misma funcion de la posicion de reposo
   {                  // -> el detalle propio de cada textura se va junto a la costura (normal y color fino): solo queda la malla
     float4 P312 = IniParams.Load(int2(326,0));
-    if (P312.x > 0.5 && vrBody && tbW >= 4096 && !pel && abs(pR.x) > 0.18 && pR.y > 1.15) {
+    if (P312.x > 0.5 && vrBody && tbBig && !pel && abs(pR.x) > 0.18 && pR.y > 1.15) {
       float sS = dot(float3(abs(pR.x), pR.y, 0.02) - float3(0.2631, 1.3704, 0.0195), float3(0.7611, -0.6432, -0.0839));
       shW = (1.0 - smoothstep(0.002, P312.y > 0.001 ? P312.y : 0.03, abs(sS))) * (P312.z > 0.001 ? saturate(P312.z) : 0.85);
     }
   }
   float armBand = 0.0;
-  if (vrBody && tbW >= 4096 && vrTm < 0.5 && P293.w > 0.5) {
+  if (vrBody && tbBig && vrTm < 0.5 && P293.w > 0.5) {
     // (26/10 b) union del brazo con el torso (w293). (26/10 e) El relieve ya va cosido en las texturas (torso_seam.py: el mismo
     // micro relieve 3D a los dos lados del hombro, en pes_var_*_base_n). Lo que queda aca: el albedo de arm_bsm es un 4 % mas
     // claro en los 1 .. 6 cm junto a la costura (una franja clara en el hombro): se baja al tono del torso
@@ -281,7 +289,7 @@ void main(
       float4 stH = IniParams.Load(int2(194,0)); int stI = (int)round(v6.w) - 1000;
       if (stH.y > 0.5 && stI >= 0 && stI < min((int)(stH.x + 0.5), 20)) { float dP = IniParams.Load(int2(195 + 3 * stI, 0)).w; if (dP > 0.01) defM = clamp(dP, 0.0, 3.0); }
     }
-    defM += lbDef;   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi
+    { float lbQ6 = round((v1.z - 7.0) * 1200.0); if (!(lbQ6 > 515.5 && lbQ6 < 527.5)) defM += lbDef; }   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi (06/12: en la mano x = cierre del dedo, no definicion)
     // (26/10) variantes: torso 1 - 0.75 robusto; brazos 1 + 0.10 atletico - 0.50 robusto (el atletico ya marca con la malla y los
     // mapas delta; con mas definicion las sombras del normal map se veian manchadas). (26/10 d) torso atletico +0.15 -> 0 y brazo
     // +0.20 -> +0.10: sumado a la malla y a la definicion del jugador llegaba a 80 grados en el esternon (manchas negras)
@@ -335,6 +343,29 @@ void main(
       float jQ = round((v1.z - 7.0) * 1200.0);
       bool jHand = jQ > 515.5 && jQ < 527.5;   // (08/11) 528.. = piernas (pes_limb_relief.hlsli)
       float jB = jHand ? saturate((jQ - 520.0) / 7.0) : fmod(jQ, 8.0) / 7.0;
+      if (jHand) {
+        // (06/12, Agustin: "perfecto pasemoslo al juego") arrugas de flexion de la mano: w de pesVeins en la mano = ALTURA con signo de
+        // las arrugas del escaneo por articulacion (tools/fox/manos/make_hand_wrinkle_w.py: (w - 0.5) x 6 = texeles, 1 texel ~0.35 mm).
+        // Cada vertice trae el cierre de SU dedo en v1.x (pes_limbs.hlsli PesLimbOut). Palma: en reposo los pliegues quedan a 0.69 de lo
+        // que trae el escaneo (Agustin 16:17: "el relajado deberia tener estas arrugas menos notorias") y al cerrar suben hasta x2;
+        // dorso: la piel se estira sobre los nudillos y las arrugas se aplanan (x0.4 con el dedo cerrado).
+        float jc = saturate(v1.x);
+        float jPal = 0.0; { uint mW_ = 0, mH_ = 0; pesLimbMicroM.GetDimensions(mW_, mH_); if (mW_ > 0) { float4 mk_ = pesLimbMicroM.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0); jPal = saturate(mk_.y / max(mk_.x + mk_.y, 1e-3)); } }
+        float jg = lerp(-0.6 * jc, jc * 1.31 - 0.31, jPal);
+        float2 jd = float2(1.0 / jvW, 1.0 / jvH);
+        float4 jw = float4(pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(jd.x, 0.0), 0).w,
+                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(jd.x, 0.0), 0).w,
+                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(0.0, jd.y), 0).w,
+                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(0.0, jd.y), 0).w) - 0.5;
+        float4 jh = jw * 6.0;   // altura en texeles
+        float2 jTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy);
+        float2 js = -float2((jh.x - jh.y) * jTS.x, (jh.z - jh.w) * jTS.y) * (0.5 * jg);
+        r2.xy += clamp(js, -0.45, 0.45);
+        float l2h = dot(r2.xy, r2.xy); if (l2h > 0.94) r2.xy *= rsqrt(l2h / 0.94);
+        float jh0 = (pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).w - 0.5) * 6.0 * 0.345;   // mm
+        jsCav = saturate(-jh0 / 0.45) * saturate(jg) * 0.8;   // fondo del pliegue mas oscuro (el color del preview: rojizo)
+        jsLift = (1.0 - jPal) * jc * saturate(jh0 / 0.05 + 0.6) * 0.6;   // dorso sobre el nudillo con el dedo cerrado: piel estirada, mas clara
+      } else {
       float jK = jHand ? 1.0 : clamp(IniParams.Load(int2(166,0)).w, 0.7, 1.5);
       // (03/11) Agustin: "el brazo esta estirado no deberian verse arrugas, al doblarse si y el codo al doblarse tambien": en el codo
       // los dos lados aparecen con el doblez (estirado casi nada); la mano sigue como estaba (dorso con los dedos estirados)
@@ -354,6 +385,7 @@ void main(
       jsCav = saturate(0.25 * dot(jh, float4(1, 1, 1, 1)) / (2.0 * 2.0) * 2.2);   // fondo del pliegue: mas oscuro
       float jl = pesVeins.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN + 5.0).w - 0.5;
       jsLift = jHand ? saturate(jl * 14.0) * jB : 0.0;   // puno cerrado: la piel estirada sobre los nudillos mas clara (el codo ya no: arruga al doblar)
+      }
     }
   }
   float lrCav = 0.0, lrCr = 0.0, lrTense = 0.0;
@@ -362,20 +394,29 @@ void main(
       // y pliegues de la rodilla segun la pose. El VS manda la mano en 520 + cierre (0..7) y la pierna en 528 + rodilla (0..7) +
       // 8 x esfuerzo (0..7). Fuerza y305 (0.7 = 1) por la definicion general x172.
     float lrQ = round((v1.z - 7.0) * 1200.0);
-    int lrK = !lbOn ? 0 : (lrQ > 515.5 && lrQ < 527.5) ? 1 : (lrQ > 527.5 && lrQ < 599.5) ? 2 : 0;
+    int lrK = !lbOn ? 0 : (lrQ > 515.5 && lrQ < 527.5) ? 1 : (lrQ > 527.5 && lrQ < 599.5) ? 2 : (lrQ > -0.5 && lrQ < 511.5) ? 3 : 0;   // (06/12) 3 = brazo
     if (lrK > 0) {
       float dGl = IniParams.Load(int2(172,0)).x; dGl = dGl > 0.01 ? clamp(dGl, 0.0, 3.0) : 1.0;
       // (08/11 m) con el relieve del cuerpo en la teselacion (w376, x4 de la altura real) la luz sigue a la forma: hasta x3
       // (08/11 n) en la mano solo x1.5 (con x3 los surcos del dorso salian como cortes oscuros) y por el relieve de la mano z417
       float lrW = saturate(IniParams.Load(int2(376,0)).w);
       float4 hO = IniParams.Load(int2(417,0)); float hRel = dot(abs(hO), float4(1,1,1,1)) < 1e-4 ? 1.0 : clamp(hO.z, 0.0, 3.0);
-      float lrGain = clamp(P305.y / 0.7, 0.0, 2.0) * dGl * (lrK == 1 ? (1.0 + 0.5 * lrW) * hRel : (1.0 + 2.0 * lrW));
+      float lrGain = clamp(P305.y / 0.7, 0.0, 2.0) * dGl * (lrK == 1 ? (1.0 + 0.5 * lrW) * hRel : lrK == 3 ? 1.0 : (1.0 + 2.0 * lrW));
       float la = lrK == 1 ? saturate((lrQ - 520.0) / 7.0) : fmod(lrQ - 528.0, 8.0) / 7.0;
       // (08/11) pierna: tension de cada grupo (pes_limbs.hlsli PesLegAct) en v1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
       float na = round((v1.y - 2.0) * 1024.0);
       float3 lact = (lrK == 2 && v1.y > 1.99 && v1.y < 2.6) ? saturate(float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0) : float3(0.3, 0.3, 0.3);
+      if (lrK == 3) {   // (06/12) brazo: normal de tension. El VS manda codo (0..7) + 8 x brazo arriba + 64 x esfuerzo; la tension de cada
+        // grupo se arma igual que en el VS sin la tabla de la DLL (pes_limbs.hlsli PesArmBulge): biceps con el codo, antebrazo y
+        // triceps con el esfuerzo. x263 (contraccion con el movimiento) la gradua, como al volumen.
+        float aFl = smoothstep(0.15, 0.9, fmod(lrQ, 8.0) / 7.0), aUp = fmod(floor(lrQ / 8.0), 8.0) / 7.0, aEf = floor(lrQ / 64.0) / 7.0;
+        float aFury = smoothstep(0.25, 0.8, aEf) * saturate(0.4 + 0.6 * max(aFl, aUp));
+        float aB = aFl * (0.75 + 0.25 * aEf), aFx = max(aEf, aFury), aTr = max((1.0 - aFl) * aEf, 0.6 * aFury);
+        lact = float3(aB, saturate(max(aTr, 0.5 * aB * aFx)), saturate(max(aFx, 0.6 * aFl)));
+        lrGain *= clamp(IniParams.Load(int2(263,0)).x, 0.0, 2.0);
+      }
       float2 lc = PesLimbRelief(lrK, pR.xyz, la, lact, hpDPx, hpDPy, hpDUx, hpDUy, lrGain, r2.xy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy));
-      lrCav = lc.x * (lrK == 1 ? 0.5 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
+      lrCav = lc.x * (lrK == 1 ? 0.5 : lrK == 3 ? 0.35 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
       if (lrK == 2) lrTense = PesLegTense(float3(abs(pR.x), pR.y, pR.z), lact) * saturate(lrGain);
     }
   }
@@ -430,6 +471,7 @@ void main(
       hpMicroVar = pp.var * saturate(P94h.x * 0.7) * skinM;
     }
   }
+  float lmCav = 0.0, lmVar = 0.0, lmNail = 0.0, lmClose = 0.0;
   {   // (26/10 d) tope del relieve (x307 prendido, y307 inclinacion maxima en grados) en el cuerpo de TorsoBody: malla esculpida +
       // normal map + definicion se sumaban (atletico con definicion alta: hasta 80 grados en el esternon, el borde del pectoral, la
       // linea alba y el pliegue del codo, que en el juego se veian como manchas negras). Se suma la inclinacion de la malla
@@ -437,7 +479,7 @@ void main(
       // una curva suave desde el 60 % del tope y se le vuelve a restar la de la malla. Sin esos mapas (piernas, manos, pelvis)
       // se limita solo la textura
     float4 P307 = IniParams.Load(int2(307,0));
-    if (vrBody && tbW >= 4096 && P307.x > 0.5) {
+    if (vrBody && tbBig && P307.x > 0.5) {
       float Ls = sin(radians(clamp(P307.y > 1.0 ? P307.y : 49.0, 20.0, 85.0))), Ks = 0.6 * Ls;
       float2 mt = float2(0.0, 0.0);
       uint tlW = 0, tlH = 0; pesTiltB.GetDimensions(tlW, tlH);
@@ -460,6 +502,32 @@ void main(
   }
   if (shW > 0.001) r2.xy *= 1.0 - shW;   // (27/10) costura del hombro: sin el relieve propio de cada lado
   if (tbFlip) r2.y = -r2.y;   // (26/10) TorsoBody: verde a la convencion del juego (x286)
+  {   // (06/12 azl302) MICRODETALLE DE BRAZOS Y MANOS (Agustin: "mas texturas ... inspirarte en Unreal ... texturas agregadas ...
+      // modificar como el normal afecta"): relieve fino de tamano real (dorso: surcos en rombos, foliculos y poros; palma: crestas
+      // de las huellas) proyectado sobre la posicion de reposo como los poros de la cara, mezclado con RNM sobre el normal del atlas.
+      // Lo que el pixel ya no resuelve pasa a rugosidad (Toksvig) y la cavidad baja el brillo (abajo, en o2.y / r0.x). La una (B de
+      // la mascara) queda sin micro y con brillo liso. z558: 0 = completo, 1 = sin microdetalle (la fila es la de las manos)
+    uint lmW = 0, lmH = 0; pesLimbMicroM.GetDimensions(lmW, lmH);
+    float lmK = 1.0 - saturate(IniParams.Load(int2(558,0)).z);
+    if (lmW > 0 && vrBody && vrArm > 0.5 && pR.w > 0.5 && pR.w < 1.5) {
+      float4 lmM = pesLimbMicroM.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0);
+      lmNail = saturate(lmM.z);
+      // (06/12 b, Agustin: "se marcan mucho las marcas de las falanges ... jugar con el sss, la luz, el ambient occlusion, el rebote de
+      // luz"): el normal de la mano ahora sale de un escaneo real (pliegues suaves) y la oclusion de esos pliegues viene horneada en
+      // el alfa de la mascara. Entra por bCav: con la piel v2 el fondo del pliegue no se oscurece a gris sino que toma el rebote
+      // calido de la piel de enfrente y pierde brillo (oclusion especular); la cavidad sacada de la pendiente del normal baja a la
+      // mitad en brazos y manos (era la que dejaba las falanges marcadas con lineas oscuras)
+      bCav = lerp(1.0, bCav, 0.5) * lerp(1.0, saturate(lmM.w), 0.85);
+      PesLimbMicro lm = PesTriLimb(pesLimbMicroD, pesLimbMicroV, g_samplerLinear_Clamp_s, hpPM, hpDPx, hpDPy, hpDUx, hpDUy,
+                                   lmM.x * lmK, lmM.y * lmK * 0.6);   // las huellas de la palma, mas suaves (a 30 cm casi no se ven)
+      if (lm.near > 0.001) {
+        float2 lmTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy);
+        float3 lmNb = PesRNM(float3(r2.xy, sqrt(saturate(1.0 - dot(r2.xy, r2.xy)))), normalize(float3(lm.dT * lmTS * lm.near, 1.0)));
+        r2.xy = lmNb.xy;
+        lmCav = lm.cav * lm.near; lmClose = lm.close; lmVar = lm.var;
+      }
+    }
+  }
   r1.xyz = r2.yyy * r1.xyz;
   r0.xyz = r0.xyz * r2.xxx + r1.xyz;
   r0.w = dot(v6.xyz, v6.xyz);
@@ -492,7 +560,7 @@ void main(
   // translucidez mayor en la carne y menor sobre hueso; un poco de rubor). (26/10 c) Brazos: pes_var_arm_skin_a/b (codo, adentro
   // del brazo, muneca, antebrazo de afuera, hombro). Afuera del torso y los brazos: los valores del borde del torso
   float skTrans = -1.0, skRed = 0.0;
-  if (vrBody && tbW >= 4096 && P293.x > 0.5) {
+  if (vrBody && tbBig && P293.x > 0.5) {
     float4 skA = float4(0.80, 0.66, 0.30, 0.5);   // brillo, rugosidad, translucidez, rubor (= torso_skin.DEF). (26/10 d) rugosidad
                                                   // 0.45 -> 0.66 (la de TorsoBody es 0.70): con 0.45 el sol y los reflejos del
                                                   // cielo daban piel mojada en todo el cuerpo
@@ -503,6 +571,9 @@ void main(
       skA.xy = pesSkinA.SampleBias(g_samplerLinear_Clamp_s, suv, bBD).xy;
       skA.zw = pesSkinB.SampleBias(g_samplerLinear_Clamp_s, suv, bBD).xy;
     }
+    // (06/12 azl302) manos nuevas con unas en la malla: brillo y rugosidad de la textura srm (piel 0.80 / 0.66 = el valor de arriba,
+    // palma y yemas mas mates, unas brillantes y lisas). La mano se reconoce por el codigo que manda su VS (v1.z = 7 + (520 + cierre) / 1200)
+    { float hQs = round((v1.z - 7.0) * 1200.0); if (saW == 0 && hQs > 515.5 && hQs < 527.5) skA.xy = r1.xy; }
     float3 nbS = g_tex_normal.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN + 2.5).xyw;
     float hf = saturate(length(nBase0 - (float2(nbS.x * nbS.z, nbS.y) * 2.0 - 1.0)) / 0.12) * (1.0 - nipM);   // poros y lineas finas (26/10 e: no en el pezon)
     r1.x = saturate(skA.x * (1.0 - 0.35 * hf) * (P293.y > 0.0 ? P293.y : 1.0));
@@ -560,7 +631,7 @@ void main(
       // la luz de arriba horneada como en el torso_1 propio, sobre el cambio de relieve de la variante; 0.5 = nada); z311 = el alfa
       // del bsm del torso (detalle fino del relieve; 0.5 = nada; se puede retocar a mano). factor = 1 + (v - 0.5) * 0.8
     float4 P311 = IniParams.Load(int2(311,0));
-    if (P311.x > 0.5 && vrTm > 0.5 && !pel && v2.y < 0.5 && tbW >= 4096) {
+    if (P311.x > 0.5 && vrTm > 0.5 && !pel && v2.y < 0.5 && tbBig) {
       if (P311.z > 0.001) {
         float da = g_tex_diffuse.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBD).w;
         r2.yzw *= max(1.0 + (da - 0.5) * 0.8 * P311.z, 0.0);
@@ -720,7 +791,7 @@ void main(
 #ifdef PES_HL_ACC
     // (24/10 c) donde quedo cada marca en la pantalla: suma de las posiciones de los pixeles cerca de la marca (por lado)
     if (hlOk && HL.x > 0.001) {
-      float w0 = abs(v4.w), w1 = abs(v5.w);
+      float w0 = abs(v4.w), w1 = v5.w > 1.5 ? 0.0 : abs(v5.w);   // (06/12) o5.w + 4 = pecho bajo la camiseta
       uint slot = 99;
       if (w0 > 0.5) slot = v4.w >= 0 ? 0 : 1;
       else if (w1 > 0.5) slot = v5.w >= 0 ? 2 : 3;
@@ -777,7 +848,11 @@ void main(
     float jQh = round((v1.z - 7.0) * 1200.0);
     if (h558 && kH558 > 0.001 && jQh > 515.5 && jQh < 527.5) {
       float jBh = saturate((jQh - 520.0) / 7.0);
-      hpTrans = lerp(hpTrans, max(hpTrans, lerp(0.55, 0.35, jBh)), kH558);
+      // (06/12 b azl302) con las texturas nuevas el trm trae el grosor real de la mano (dedos ~14 mm, membranas 4 mm, palma 30 mm):
+      // el piso deja de ser parejo: completo en dedos y membranas, menos de la mitad en la palma y el dorso (absorben mas)
+      uint lmW8 = 0, lmH8 = 0; pesLimbMicroM.GetDimensions(lmW8, lmH8);
+      float jThk = lmW8 > 0 ? saturate(g_tex_translucent.Sample(g_samplerLinear_Clamp_s, v2.xy).y / 0.27) : 1.0;
+      hpTrans = lerp(hpTrans, max(hpTrans, lerp(0.55, 0.35, jBh) * jThk), kH558);
     }
   }
   r0.x = hpTrans * lerp(1.0, 0.78, lrTense);   // (08/11) sobre el musculo tenso pasa menos luz (trm)
@@ -819,6 +894,13 @@ void main(
   if (lrTense > 0.001) {   // (08/11) musculo tenso (brazos / piernas): la piel queda tirante: menos rugosa y algo mas de brillo
     r0.x *= lerp(1.0, 0.84, lrTense);
     o2.y = saturate(o2.y * lerp(1.0, 1.15, lrTense));
+  }
+  if (lmNail > 0.001 || lmVar > 0.0 || lmCav > 0.0) {   // (06/12 azl302) microdetalle de brazos y manos (ver arriba)
+    r0.x = lerp(r0.x, min(r0.x, 0.30), lmNail);           // una: placa de queratina lisa y brillante
+    o2.y = lerp(o2.y, max(o2.y, 0.75), lmNail);
+    float lmA = r0.x * r0.x; lmA = sqrt(saturate(lmA * lmA + 0.10 * lmVar)); r0.x = sqrt(lmA);   // Toksvig en alfa^2, como la cara
+    r0.x = saturate(r0.x + 0.08 * lmCav * lmClose);        // fondo del surco: mas rugoso (solo con el surco resuelto)
+    o2.y *= 1.0 - lmCav * (0.15 + 0.30 * lmClose);         // y menos brillo
   }
   if (sk2) o2.y *= PesSk2SpecOcc(bNoV, bCav, r0.x);   // (12/11) v2: oclusion especular de las cavidades (codo, rodilla, nudillos, orejas)
   { float aaA = r0.x * r0.x; aaA = aaA * aaA; r0.x = sqrt(sqrt(saturate(aaA + aaVb))); }   // AA especular (02/11)

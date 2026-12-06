@@ -125,6 +125,7 @@ float PesArmTwistPush(uint vid, uint4 bi, float4 bw, bool cur) {
 // con el codo doblado, flexores del antebrazo con el esfuerzo, triceps con el brazo estirado y esfuerzo, deltoides con el brazo
 // levantado. Centros medidos en arm.fmdl de TorsoBody en reposo (brazo izquierdo; el derecho se espeja en x), campana alargada
 // a lo largo del brazo. Empuja por la normal ya deformada (no toca el skinning). Tope 7 mm por unidad de x263 contraccion (0 = apagado).
+#include "pes_arm_musc.hlsli"
 float PesBulge(float3 r, float3 c, float3 ax, float sa, float sp) {
     float3 d = r - c; float al = dot(d, ax); float3 pp = d - al * ax;
     return exp(-(al * al) / (sa * sa) - dot(pp, pp) / (sp * sp));
@@ -166,11 +167,12 @@ float PesArmBulge(uint vid, float3 rest) {
     float kFx = dOk ? da.w : max(eff, fury);
     float kTr = dOk ? da.y : max((1.0 - fl) * eff, 0.6 * fury);
     float kDe = dOk ? max(0.6 * up, da.z) : max(up, fury);
-    float gB = PesBulge(rp, float3(0.3305, 1.3058, 0.0668), ax, 0.040, 0.032);
-    float b = (0.0055 * kBi * gB + 0.0018 * fl) * saturate(2.0 * Wv.x);                                         // biceps: pico + mas ancho
-    b += (0.0030 * fl * PesBulge(rp, float3(0.4473, 1.2628, 0.0608), ax, 0.035, 0.025) + 0.0012 * fl) * saturate(2.0 * Wv.y);         // antebrazo: braquiorradial + mas ancho
-    b += 0.0030 * kFx * saturate(2.0 * Wv.y) * PesBulge(rp, float3(0.4194, 1.2052, 0.0586), ax, 0.040, 0.022);             // flexores (apretar)
-    b += 0.0028 * kTr * PesBulge(rp, float3(0.3295, 1.3274, -0.0145), ax, 0.038, 0.024);                // triceps
+    // (06/12, Agustin: "el sistema de musculos deformes del shader ... es poco preciso ... y con baja calidad") biceps, triceps y
+    // antebrazo ya no son un bulto redondo por zona: campo por musculo de pes_arm_musc.hlsli (el vientre del biceps sube y se junta
+    // al acortarse, herradura del triceps, braquiorradial / flexores / extensores). El triceps tambien acompana al apretar con el
+    // codo doblado (co-contraccion). Deltoides, punta del codo y pliegue quedan como estaban.
+    float tB = kBi, tT = saturate(max(kTr, 0.5 * kBi * kFx)), tF = saturate(max(kFx, 0.6 * fl));
+    float b = PesArmMusc(rp, tB, tT, tF, 0.0);
     b += 0.0030 * kDe * PesBulge(rp, float3(0.3168, 1.3769, 0.0157), ax, 0.032, 0.032);                                     // deltoides (brazo arriba o furia)
     // (02/11 f, Agustin: "al doblarse el antebrazo hacia el biceps el codo deberia notarse mas") el olecranon (la punta del codo)
     // sobresale con la flexion (la piel se estira sobre el hueso) y el pliegue de adentro del codo se hunde un poco
@@ -302,6 +304,9 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         float cv = 0.25 * (PesFingerCurl(1) + PesFingerCurl(2) + PesFingerCurl(3) + PesFingerCurl(4));
         veinB = smoothstep(0.55, 0.95, cv) * max(L5.w, 0.0);
         actCode = 520.0 + round(saturate(cv) * 7.0);   // (02/11 g) mano: 520 + cierre medio de los 4 dedos (0..7); el brazo usa 0..511
+        // (06/12) x = cierre del dedo de ESTE vertice (fila 0 z de la tabla de la mano: 0 pulgar .. 4 menique; la palma trae el mas
+        // cercano): el PS gradua con eso las arrugas del escaneo dedo por dedo (antes x = 0 en la mano)
+        if (h >= 8 && vid < w) { float4 h0 = g_handData.Load(int3(vid, 0, 0)); if (h0.x > 0.5) defB = PesFingerCurl((int)round(h0.z)); }
         return true;
     }
     if (h != 2 || vid >= w) return false;
@@ -338,5 +343,25 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
     }
     defB *= max(L5.y, 0.0); veinB *= max(L5.z, 0.0);
     return true;
+}
+// (06/12, Agustin: "perfecto pasemoslo al juego") musculos de la MANO: la eminencia tenar (base del pulgar) abulta cuando el pulgar
+// cierra o se aprieta el puno, la hipotenar (canto del menique) con el puno, y el primer interoseo dorsal (entre pulgar e indice)
+// cuando el pulgar aprieta. Bultos sobre la posicion de reposo (mano izquierda; la derecha es el espejo), solo del lado que
+// corresponde (palma / dorso por la normal de reposo), nada en la muneca (la union con el brazo no se mueve). x263 lo gradua.
+float PesHandBulge(float3 rest, float3 nrest) {
+    float4 L5 = IniParams.Load(int2(305, 0));
+    float kc = clamp(IniParams.Load(int2(263, 0)).x, 0.0, 2.0);
+    if (L5.x < 0.5 || kc <= 0.0) return 0.0;
+    float3 p = float3(abs(rest.x), rest.y, rest.z), n = float3(rest.x < 0.0 ? -nrest.x : nrest.x, nrest.y, nrest.z);
+    const float3 PALM = float3(-0.7590, -0.6381, 0.1295), UPH = float3(0.6494, -0.7564, 0.0786), WR = float3(0.5869, 1.0879, 0.0567);
+    float nP = dot(normalize(n), PALM);
+    float palmar = saturate((nP + 0.2) / 0.6), dorsal = saturate((0.1 - nP) / 0.6);
+    float fist = 0.25 * (PesFingerCurl(1) + PesFingerCurl(2) + PesFingerCurl(3) + PesFingerCurl(4)), thf = PesFingerCurl(0);
+    float3 d;
+    d = p - float3(0.6139, 1.0342, 0.1169); float ten = exp(-0.5 * dot(d, d) / (0.013 * 0.013));
+    d = p - float3(0.6148, 1.0443, 0.0438); float hip = exp(-0.5 * dot(d, d) / (0.013 * 0.013));
+    d = p - float3(0.6472, 1.0167, 0.1150); float ito = exp(-0.5 * dot(d, d) / (0.010 * 0.010));
+    float b = 0.0030 * ten * palmar * max(thf, 0.6 * fist) + 0.0022 * hip * palmar * fist + 0.0022 * ito * dorsal * thf;
+    return b * kc * smoothstep(0.012, 0.030, dot(p - WR, UPH));
 }
 #endif
