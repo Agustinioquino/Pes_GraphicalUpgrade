@@ -339,7 +339,10 @@ void PesNeckSink(inout float3 mP, float3 mN, float3 rest, float3 org) {
   mP -= mN * rsqrt(max(dot(mN, mN), 1e-8)) * (mm * nk * 0.001);
 }
 // el VS del cuerpo la manda en la parte fraccionaria del codigo del jugador (o6.w = 1000 + i + 0.4 * torso)
-float PesSkinTorso(float code) { return saturate((code - round(code)) / 0.4); }
+// (06/12 r6b39o) parte fraccionaria negativa (-0.02 - 0.4 * torso): el VS no pudo ponerle la base esculpida a este vertice (otra
+// malla con la misma cantidad de indices que TorsoBody: el modelo unico). round() sigue dando el jugador (|frac| <= 0.42)
+float PesSkinTorso(float code) { float f = code - round(code); return saturate((f < 0.0 ? -f - 0.02 : f) / 0.4); }
+bool PesSkinVarMiss(float code) { return code - round(code) < -0.01; }
 // (24/10 e) medicion del color de la piel (variantes con PES_HL_ACC, solo en el menu Fisico): suma de albedo en punto fijo
 // (x 4095) y cantidad de pixeles, por lugar del buffer (slot * 16: r, g, b, n)
 #ifdef PES_HL_ACC

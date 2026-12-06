@@ -16,6 +16,7 @@ from detalle import MM, LUN, FING, ss, vnoise3
 from scipy.spatial import cKDTree
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 W = '/home/user/w/tex/'; OUT = sys.argv[1]; TONES = sys.argv[2] if len(sys.argv) > 2 else '123456'
+NAILS = os.environ.get('UNAS', '0') == '1'   # (06/12 13:46 Agustin: 'regresalas a como estaban') 0 = sin placa: la una pintada de TorsoBody
 os.makedirs(OUT, exist_ok=True)
 S = 4096
 Z = np.load(W + 'bake4k.npz'); C = np.load(W + 'hc.npz'); X = np.load(W + 'tb_xfer.npz'); K = np.load(W + 'det_cache.npz'); PL = np.load(W + 'plates.npz')
@@ -134,7 +135,7 @@ for t in TONES:
         # color de piel de referencia de cada dedo (anillo de 2-4 mm alrededor de la una, en el dorso)
         ring = (H['d'] > 2 * MM) & (H['d'] < 4 * MM) & (H['pal'] < 0.3)
         ref = np.array([np.median(c[ring & (H['fi'] == k)], 0) if (ring & (H['fi'] == k)).sum() > 20 else np.median(c[ring], 0) for k in range(5)])
-        c = nail_paint(c, H, ref, dark, P[sel[H['ip']]])
+        if NAILS: c = nail_paint(c, H, ref, dark, P[sel[H['ip']]])
         img[ys[sel], xs[sel]] = c.astype(np.float32)
         print('tono %s mano %d: oscuridad %.2f, palma / dorso %.2f -> %.2f' % (t, o, dark, lp / ld, lp / ld * gain))
     # codo
@@ -164,7 +165,7 @@ for o in (1, 2):
     # relieve propio de los pliegues (60 %: la textura de TorsoBody ya trae los suyos)
     nx += -0.6 * H['hT']; ny += -0.6 * H['hB']
     # placa de la una: lisa
-    nx[H['ip']] = 0; ny[H['ip']] = 0; nz[H['ip']] = 1
+    if NAILS: nx[H['ip']] = 0; ny[H['ip']] = 0; nz[H['ip']] = 1
     v = np.stack([nx, ny, nz], 1); v /= np.linalg.norm(v, axis=1, keepdims=True)
     NM[ys[sel], xs[sel]] = v.astype(np.float32)
 for sd in 'lr':
@@ -187,14 +188,14 @@ for o in (1, 2):
     mate = np.maximum(ss((H['pal'] - 0.4) / 0.4), H['tip'] * 0.8)
     br -= 0.10 * mate; ro += 0.07 * mate
     ro += 0.05 * np.clip(-H['h'] / (0.2 * MM), 0, 1)                 # adentro de los pliegues, mas mate
-    ip = H['ip']; v = H['pv'][ip].astype(float)
+    ip = H['ip'] if NAILS else np.zeros(n, bool); v = H['pv'][ip].astype(float)
     fr = ss((v - 0.94) / 0.03)
     br[ip] = 0.95 - 0.15 * fr; ro[ip] = 0.36 + 0.20 * fr
-    rim = (~ip) & (H['d'] < 0.7 * MM); ro[rim] += 0.04
+    if NAILS: rim = (~ip) & (H['d'] < 0.7 * MM); ro[rim] += 0.04
     srm[ys[sel], xs[sel], 0] = br; srm[ys[sel], xs[sel], 1] = ro; srm[ys[sel], xs[sel], 2] = 0
     tr = bil(trm_tb[..., 1:2], X['uv%d' % o])[:, 0]
     k = 1 + 0.25 * ss((H['fw'] - 0.4) / 0.4) + 0.40 * H['web'] - 0.15 * ss((H['pal'] - 0.5) / 0.3) * (1 - ss((H['fw'] - 0.2) / 0.3)) + 0.10 * H['tip']
-    k[ip] = 0.9
+    if NAILS: k[ip] = 0.9
     tr = np.clip(tr * k, 0, 1)
     trm[ys[sel], xs[sel], 0] = tr; trm[ys[sel], xs[sel], 1] = tr; trm[ys[sel], xs[sel], 2] = tr
 srm = dilate(srm); trm = dilate(trm)

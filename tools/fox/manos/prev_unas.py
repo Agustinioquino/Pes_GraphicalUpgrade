@@ -22,7 +22,7 @@ def views(hand_path):
     def nail_view(M, ms, ks, tilt):
         P, N, T = ms.posed(M)
         if plates is None:
-            ref = Mesh(HAND, 0); Pr, Nr, _ = ref.posed(M if ms is hs else M)
+            ref = Mesh(os.environ.get('FRAME', HAND), 0); Pr, Nr, _ = ref.posed(M if ms is hs else M)
             sel = np.concatenate([plates_ref[k] for k in ks]); P0 = Pr[sel]; n = Nr[sel].mean(0)
         else:
             sel = np.concatenate([plates[k] for k in ks]); P0 = P[sel]; n = N[sel].mean(0)
@@ -41,7 +41,7 @@ def plate_idx(path):
     # placa de arriba de cada una (filas de la placa + borde libre = 63 vertices en la v2), sacada de los metadatos de unas.py
     if not os.path.exists(path + '.unas.pkl'): return None
     return [np.arange(e['start'], e['start'] + int((e['faces'].max() + 1) * 63 / 99)) for e in pickle.load(open(path + '.unas.pkl', 'rb'))]
-plates_ref = plate_idx(HAND)
+plates_ref = plate_idx(os.environ.get('FRAME', HAND))
 cols = views(HAND)
 rows = [('nueva: arcilla', HAND, True), ('nueva: textura de Konami 2048', HAND, False)]
 TEX = {}
