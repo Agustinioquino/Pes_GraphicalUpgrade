@@ -204,6 +204,7 @@ void main(
   float vrArm = vrBody ? saturate((abs(pR.x) - 0.20) / 0.05) * step(1.0, pR.y) * (1.0 - vrTm) : 0.0;
   float4 dbgC = PesDbgCuerpo();   // (16/11) x519: el torso se ve a traves (pes_debug_cuerpo.hlsli)
   if (vrTm > 0.5 && PesDbgSeeThrough(dbgC, v0.xy)) discard;
+  if (vrBody && v5.w > 3.0) discard;   // (06/12 r6b39o) pecho / espalda tapados por la camiseta (VS: o5.w + 4 * PesTorsoHide)
   float vrDefK = P285.z > 0.0 ? P285.z : 1.0, vrTexK = P285.y > 0.0 ? P285.y : 1.0;
   // (26/10) los normal maps propios de TorsoBody (4096: torsob_nrm, arm_nrm, thigh_nrm) tienen el verde al reves para el juego:
   // la vista del juego es de mano izquierda y B = cross(N, T) * w queda invertida respecto de la textura (el relieve se veia
@@ -794,7 +795,7 @@ void main(
 #ifdef PES_HL_ACC
     // (24/10 c) donde quedo cada marca en la pantalla: suma de las posiciones de los pixeles cerca de la marca (por lado)
     if (hlOk && HL.x > 0.001) {
-      float w0 = abs(v4.w), w1 = abs(v5.w);
+      float w0 = abs(v4.w), w1 = v5.w > 1.5 ? 0.0 : abs(v5.w);   // (06/12) o5.w + 4 = pecho bajo la camiseta
       uint slot = 99;
       if (w0 > 0.5) slot = v4.w >= 0 ? 0 : 1;
       else if (w1 > 0.5) slot = v5.w >= 0 ? 2 : 3;
