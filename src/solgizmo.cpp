@@ -24,9 +24,10 @@
 #include <cstdio>
 #include <atomic>
 
+extern std::atomic<unsigned> g_camSeq; extern std::atomic<float> g_camPV[16]; extern std::atomic<double> g_camT;   // config.cpp CamaraFrame
+
 namespace fx {
 
-extern std::atomic<unsigned> g_camSeq; extern std::atomic<float> g_camPV[16]; extern std::atomic<double> g_camT;   // config.cpp CamaraFrame
 // m_projectionView de la escena (cuadro anterior; la misma lectura que banca.cpp CamPV), false si es vieja
 static bool SceneCam(float M[16]) {
     for (int tries = 0; tries < 3; tries++) {
