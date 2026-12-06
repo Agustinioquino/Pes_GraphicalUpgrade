@@ -569,7 +569,15 @@ void main(
   if (!pesFar && !(pesV3 && pesNat)) { float3 cg = o0.xyz; PESGrassColorGradeApply(pesCG, cg); o0.xyz = saturate(cg); }   // (25/10 b) color del pasto (112), igual que la base (natural: antes de los detalles, 12/11 20:50)
   if (pesV3 && !pesFar && pesPaintF > 0.001) {   // (27/10 h) hoja pintada: conserva el sombreado (raiz, claridad, sombra plana) pero no el seco, el amarillo,
     // el tinte ni el color del pasto (112: "Verde" la ponia lima). (27/10 j) despues del grade
-    o0.xyz = lerp(o0.xyz, saturate(PESNatShoulder(v1.zzz * r1.xyz * clar * pesNatG)), pesPaintF);
+    // (03/12, Agustin: "mejora el aspecto visual, y la oclusion" de las lineas) la cal es casi blanca: la luz que entra entre las hojas
+    // rebota en la pintura y la sombra entre hojas / raiz queda mucho mas clara que en el verde (rebote multiple de la oclusion, aproximacion
+    // de Jimenez 2016 con el albedo de la hoja). Antes la hoja pintada tomaba la misma oclusion que el verde y la linea se veia gris.
+    // La veta del atlas (clar) a la mitad: la pintura tapa el nervio
+    float pesOccP = saturate(dot(r1.xyz, 0.33333) / max(dot(v3.xyz, 0.33333), 0.05));
+    float3 pesAlbP = saturate(v3.xyz);
+    float3 pesMbP = max(pesOccP.xxx, (((2.0404 * pesAlbP - 0.3324) * pesOccP + (0.6417 - 4.7951 * pesAlbP)) * pesOccP + (2.7552 * pesAlbP + 0.6903)) * pesOccP);
+    float3 pesPc = v1.zzz * r1.xyz * min(pesMbP / max(pesOccP, 0.05), 1.8) * lerp(1.0, clar, 0.5) * pesNatG;
+    o0.xyz = lerp(o0.xyz, saturate(PESNatShoulder(pesPc)), pesPaintF);
   }
   if (v5.w > 0.5) o0.xyz = float3(1.0, 0.0, 1.0);   // PES21 depuracion: parcelas extendidas en magenta (z59)
   float pesGlossF = lerp(0.6, pesGloss, pesCf);   // (26/10 f) lejos el brillo medio
@@ -660,7 +668,10 @@ void main(
   r0.x = dot(v4.xyz, v4.xyz);
   r0.x = rsqrt(r0.x);
   r0.xyz = v4.xyz * r0.xxx;
-  if (pesV3 && Q6.w > 0.001 && !pesFar && !pesBladeM) {   // (1/11) lejos nm = 0: la normal queda la del suelo; (11/11) hojas 3D: la normal ya es la de la hoja
+  // (01/12 sg9jj5, prueba de verano: briznas y polvo que levanta el viento casi negros) los recortes (pesClipP) leen el atlas de particulas
+  // (pes_debris) y su canal de normal no es el de las hojas: la normal salia torcida (vista 3 del motor: rosa / violeta, mirando al costado
+  // y abajo) y el sol casi no los iluminaba (vista 8). Los recortes quedan con la normal de su VS (arriba y hacia la camara)
+  if (pesV3 && Q6.w > 0.001 && !pesFar && !pesBladeM && !pesClipP) {   // (1/11) lejos nm = 0: la normal queda la del suelo; (11/11) hojas 3D: la normal ya es la de la hoja
     // normal por hoja: la normal del juego es la de la cancha (hacia arriba): todas las hojas se iluminan igual.
     // Se le suma la normal del atlas en un marco con "a lo ancho" = la derecha de la camara proyectada, asi cada hoja
     // se ve cilindrica (clara de un lado, oscura del otro) y el sol da brillos por hoja.
@@ -796,9 +807,10 @@ void main(
   // puntas asoman por encima: tomaban el color del botin, pinches rosas / blancos) y el pixel puede tener el botin DETRAS (hoja delante: se
   // veia transparente). Se usa la que mas se parece al color plano de la propia hoja (las dos son suelo cuando no hay nadie: misma eleccion
   // que antes, con preferencia por la raiz)
-  float3 pesGnd = 0;
+  float3 pesGnd = 0, pesGndP = 0;   // (02/12 d) pesGndP = el suelo detras de este pixel
   if (pesFB && v5.w < 0.5) {
     float3 gP = PESBaseRT0.Load(int3(v0.xy, 0)).xyz, gR = gP;
+    pesGndP = gP;
     if (all(abs(v7.zw) < 1.0)) {
       float2 rb = g_psSystem.m_renderBuffer.xy;
       if (rb.x < 1.0) { uint bw, bh; PESBaseRT0.GetDimensions(bw, bh); rb = float2(bw, bh); }
@@ -821,7 +833,29 @@ void main(
     o0.xyz = lerp(o0.xyz, saturate(gnd * rel), saturate(P330.y));
   }
   float pesCfB = (pesPaintF > 0.001 && P299.z > 0.5) ? lerp(pesCf, pesCf * pesCfN, pesPaintF) : pesCf;
-  if (pesFB && v5.w < 0.5) o0.xyz = lerp(pesGnd, o0.xyz, pesCfB);
+  // (02/12 d, Agustin: "perdida de lineas de pintura en la cancha a partir de la vista mediana, de cerca se ve bien") desde el 04/11 el suelo
+  // se lee en la RAIZ de la hoja (para el color de cerca y330: botines detras de la hoja). Para la mezcla de lejos eso borra las lineas: las
+  // hojas paradas delante de una linea toman el verde de su raiz y la tapan (a 50 px/m la linea mide ~1.3-2.5 px de alto en pantalla y la
+  // hoja 1.5-2; con la camara baja de la repeticion la tapan entera), y las que estan encima ya no se pintan por debajo de 55-90 px/m. Ahora:
+  //  - lejos (por debajo de y291 / z291) la hoja sin pintar vuelve a tomar el suelo que tiene DETRAS en su pixel (como el 26/10 g), si ahi
+  //    hay pasto (tono como el de su raiz) o cal (claro y sin color); un cartel o una media de color no (la hoja se veria transparente)
+  //  - a media distancia (hasta 2.2 x z291 px/m, la misma rampa que z299) la hoja sin pintar que tiene cal detras deja ver la cal
+  // De cerca (por encima de esa rampa) no cambia nada; la hoja pintada sigue con la cal de su raiz
+  if (pesFB && v5.w < 0.5) {
+    float pkF = saturate(-v5.w);
+    float kGndF = 1.0 - pesCfB;
+    float3 gSelF = pesGnd;
+    float3 pnF = pesGndP / max(dot(pesGndP, float3(1,1,1)), 0.03), gnF = pesGnd / max(dot(pesGnd, float3(1,1,1)), 0.03);
+    float satF = max(pnF.x, max(pnF.y, pnF.z)) - min(pnF.x, min(pnF.y, pnF.z));
+    bool calF = satF < 0.14 && dot(pesGndP, float3(0.333,0.333,0.333)) > 1.15 * dot(pesGnd, float3(0.333,0.333,0.333));
+    bool grsF = dot(pnF - gnF, pnF - gnF) < 0.02;
+    if (calF || grsF) gSelF = lerp(pesGnd, pesGndP, (1.0 - saturate(pesCf)) * (1.0 - pkF));
+    if (calF && P299.z > 0.5) {
+      float kLnF = (1.0 - pesCf * pesCfN) * (1.0 - pkF);
+      if (kLnF > kGndF) { gSelF = lerp(gSelF, pesGndP, saturate((kLnF - kGndF) / max(kLnF, 1e-3))); kGndF = kLnF; }
+    }
+    o0.xyz = lerp(o0.xyz, gSelF, kGndF);
+  }
   // (27/10 m) tanda 10, z328: oclusion entre matas. v8.y la manda el VS por hoja (0.5..1): las matas bajas, los bordes de cada mata y las hojas
   // cortas reciben menos luz que las altas que asoman; mas en la raiz que en la punta. Va DESPUES de la mezcla con el suelo para que a media
   // distancia (30-110 px/m), donde la hoja ya toma el color del suelo, el pasto siga leyendose como matas de 12 cm (claras / oscuras,
@@ -853,7 +887,12 @@ void main(
     else if (dbg == 3) o0.xyz = pesN.xyz;
     else if (dbg == 4) o0.xyz = float3(1.0 - pesCf, pesCf, pesFB ? 1.0 : 0.0);   // (26/10 f) rojo = lejos (color del suelo), verde = cerca; azul = mezcla activa
     else if (dbg == 5) o0.xyz = pesSunV.xxx;   // (12/11 23:45) w447: lo que las hojas leen de la sombra del cuadro anterior
-    if (dbg >= 1 && dbg <= 5) o0.w = 1.0;
+    // (02/12 f) 6 = reaccion (rojo aplastado, verde inclinado; lo arma el VS), 7 = el suelo que copia la hoja (magenta = sin copia del suelo:
+    // esa hoja no recibe lineas, franjas ni desgaste), 8 = pintura (rojo = hoja pintada de cal, azul = lejos)
+    else if (dbg == 6) o0.xyz = float3(v8.x, v8.y, 0.0);
+    else if (dbg == 7) o0.xyz = pesFB ? pesGnd : float3(1.0, 0.0, 1.0);
+    else if (dbg == 8) o0.xyz = float3(saturate(-v5.w), 0.15, 1.0 - pesCf);
+    if (dbg >= 1 && dbg <= 8) o0.w = 1.0;
   }
   return;
 }

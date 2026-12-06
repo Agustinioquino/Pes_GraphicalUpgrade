@@ -9,6 +9,7 @@
 //  - se queda con la oclusion MAS FUERTE del recorrido y con un borde suave del grosor (sin siluetas fantasma)
 //  - grosor que crece con la distancia (w526 escala), arranque separado segun la precision de la profundidad
 // Devuelve 1 = al sol, 0 = sombra plena. Am / Bm (ndc -> uv) y pxUV (tamano de un pixel en uv) los calcula quien llama FUERA de ramas.
+static float g_cs3Steps = 0.0;   // (24/11 ru34vc n) > 0: pasos fijos para quien llama (focos de noche: 8, barato)
 float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, int matType, float skinTag, float jit)
 {
   float4 CS = IniParams.Load(int2(52,0)), C3 = IniParams.Load(int2(526,0));
@@ -16,7 +17,7 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   if (csK <= 0.0) return 1.0;
   float lenM = clamp(CS.y > 0 ? CS.y : 0.35, 0.05, 1.5);
   float soft = saturate(CS.z);
-  float nSt = clamp(C3.y > 0 ? C3.y : 16.0, 8.0, 32.0);
+  float nSt = g_cs3Steps > 0.0 ? g_cs3Steps : clamp(C3.y > 0 ? C3.y : 16.0, 8.0, 32.0);
   float maxPx = clamp(C3.z > 0 ? C3.z : 96.0, 16.0, 256.0);
   float thkK = C3.w > 0 ? C3.w : 1.0;
   float4 pp = g_psScene.m_projectionParam; float2 cco = g_psScene.m_cameraCenterOffset.xy;
@@ -51,6 +52,14 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     if (skinK <= 0.001) return 1.0;
   }
   bool turfSkip = matType == 3 && (IniParams.Load(int2(299,0)).w > 0.5 || longT);
+  // (01/12 sg9jj5) 555.y LOS RECORTES Y EL POLVO HACEN SOMBRA EN EL PASTO: los recortes que vuelan (pes_clip_vs, PS de las hojas 18afff)
+  // quedan en el G-buffer como cancha (tipo 3) y el salto de arriba los ignoraba como a las hojas: el manojo que salta no dejaba sombra
+  // en el pasto del mod (captura del 30/11: con el pasto del juego si). Ahora solo se ignora lo de tipo 3 que esta a la altura de las
+  // hojas (hasta 30 cm sobre la cancha); lo que esta mas arriba tapa. Fila vacia = prendido, w555 = 0 o y555 = 0 = como antes
+  float4 C55 = IniParams.Load(int2(555,0));
+  bool clipOcc = turfSkip && (all(C55 == 0.0) || (C55.w > 0.5 && C55.y > 0.5));
+  float3 upC = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+  if (dot(upC, Lc) < 0.0) upC = -upC;                                   // como el resto: la luz siempre arriba
   float3 Pv = float3((sC - cco) * pp.xy * zC, zC);
   float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA);
   float3 P1 = P0 + Lc * len;
@@ -77,7 +86,12 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     if (dz > bias && dz < thick && (zC - zS) * zSgn > 0.02 + 0.0015 * zA) {
       [branch] if (turfSkip) {                     // (como la v2) en la cancha las hojas no tapan la cancha
         uint mtS = (uint)(g_NormalTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z * 1023 + 0.5) & 15;
-        if (mtS == 3) continue;
+        if (mtS == 3) {
+          if (!clipOcc) continue;
+          float2 nS = (uv - Bm) / (abs(Am) > 1e-9 ? Am : 1e-9);                                         // de vuelta a pantalla (ndc) para la altura del oclusor
+          float3 PvS = float3((nS - cco) * pp.xy * zS, zS);
+          if (g_psScene.m_eyepos.y + dot(PvS, upC) < 0.30) continue;          // hojas y recortes en el piso: no tapan
+        }
       }
       float inA = saturate((dz - bias) / max(0.2 * thick, 1e-4));     // entra suave detras del borde visible
       float outA = saturate((thick - dz) / max(0.35 * thick, 1e-4));  // y se va suave al final del grosor (sin silueta fantasma)

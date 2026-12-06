@@ -176,14 +176,21 @@ void main(
   r0.x = exp2(r0.x);
   r1.y = exp2(r1.y);
   r1.zw = g_psMaterial.m_materials[2].xy * v1.xy;
-  r3.xyzw = g_tex_base.Sample(g_sampler_base_s, r1.zw).xyzw;
+  // (03/12, Agustin: "mejora la definicion de lejos") sesgo de mip negativo SOLO en el relieve / detalle del cesped que se repite (base,
+  // normal del juego y pes_turf_n), solo lejos (< 150 px/m; pleno < 50): de lejos esos mosaicos caian 1-2 mips de golpe y la cancha se veia
+  // lavada, como una nube. Con el anisotropico x16 ya forzado y el TAA del juego, -0.75 mip vuelve el grano sin titileo. De cerca igual
+  float pesMipB;
+  { float pesDm = max(length(g_psScene.m_eyepos.xyz - v9.xyz), 0.05), hhM = IniParams.Load(int2(63,0)).z;
+    float pxmM = abs(g_psScene.m_projection._m11) * (hhM > 1.0 ? hhM : 540.0) / pesDm;
+    pesMipB = -0.75 * smoothstep(150.0, 50.0, pxmM); }
+  r3.xyzw = g_tex_base.SampleBias(g_sampler_base_s, r1.zw, pesMipB).xyzw;
   float hK = pow(saturate(r3.w), 0.4545);
-  r4.xyz = g_tex_normal.Sample(g_sampler_normal_s, r1.zw).xyw;
+  r4.xyz = g_tex_normal.SampleBias(g_sampler_normal_s, r1.zw, pesMipB).xyw;
   { // PES21 pasto v3 (20/10): relieve propio del cesped (textures\pes_turf_n.dds en t17): matas vistas desde arriba, en vez del
     // mosaico de 512 px del juego. x110 fuerza (0 = el del juego), y110 repeticiones extra del mosaico
     float4 Q10 = IniParams.Load(int2(110,0));
     if (Q10.x > 0.001) {
-      float4 tn = PESTurfN.Sample(g_sampler_normal_s, r1.zw * max(Q10.y, 0.25));
+      float4 tn = PESTurfN.SampleBias(g_sampler_normal_s, r1.zw * max(Q10.y, 0.25), pesMipB);
       float3 nn = float3(tn.xy * 2.0 - 1.0, 1.0);
       float3 ng = float3(r4.xy * 2.0 - 1.0, 1.0);
       // r4.xyw del juego: x*z y y van a 2*v-1 mas abajo; se mezcla en ese mismo espacio
@@ -428,6 +435,7 @@ void main(
           float tr = saturate(max(0.35 * f2.y, 0.5 * f2.x) * 1.5) * clamp(P329.w, 0.0, 2.0);   // (28/11, Agustin: "de lejos alrededor de la pelota el pasto desaparece") el rastro de la pelota aclara el suelo un tercio de antes: dejaba una mancha palida
           o0.xyz = saturate(o0.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.08, 0.94), tr)); o2.y = saturate(o2.y + 0.08 * tr); } }
       { float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESGroundLook(cg, sp, rg, PESGround()); o0.xyz = cg; o2.y = sp; o2.x = rg; }   // suelo humedo / seco
+      { float2 wA = PESWaterAt(v9.xz); if (wA.x + wA.y > 0.001) { float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESWaterLook(cg, sp, rg, wA); o0.xyz = cg; o2.y = sp; o2.x = rg; } }   // (28/11 yo8viw) 547 charcos / 548 riego
       if (Q7.w > 1.5 && Q7.w < 2.5) o0.xyz = float3(wr.x, wr.y, 0.0);   // depuracion: desgaste
     }
   }

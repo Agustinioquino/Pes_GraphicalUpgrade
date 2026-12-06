@@ -143,6 +143,8 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_wrdepth.hlsli"   // (09/11 g) arrugas por gesto con profundidad (t45 / t46, x15 = 2) y edad del jugador
 #include "pes_skin2.hlsli"     // (12/11) PIEL v2 (w124): color, sangre, cavidades, rugosidad y brillo rehechos
 #define PES_SW_HAS_SCENE
+#include "pes_vello_cerca.hlsli"   // (03/12 t9v02e) vello de cerca: pelos finos en la ceja / barba pintadas (fila 611)
+#include "pes_skin5.hlsli"     // (03/12 08uxdh) piel v5 (fila 616): material de Konami sin retoques + la luz de piel
 #include "pes_sweat2.hlsli"    // (13/11) SUDOR 2 (x457): sudor por jugador + lluvia aparte; reemplaza al del juego
 #ifdef PES_HL_ACC
 RWByteAddressBuffer gHlAcc : register(u7);   // (24/10 e) medicion del color de la cara (ring.cpp / skintone.cpp; u5 / u6 son las semillas de las cejas)
@@ -256,9 +258,15 @@ void main(
   float faceCap = P32.z;
   float tmin = IniParams.Load(int2(10,0)).x;   // minutos reales de partido (los calcula d3dx.ini)
   float sweatProg = saturate((tmin - P9.x) / max(P9.y - P9.x, 0.1));
-  bool  enhance      = P0.w > 0.5;
+  // (03/12 08uxdh) piel v5: con la v5 el material queda el de Konami (textura, normal, rugosidad, brillo y translucidez sin retocar) pero la cara
+  // SIGUE marcada como piel (o2.z): el SSS, la contraluz y el brillo de piel los pone la luz. Antes apagar "Mejoras de piel" se
+  // llevaba tambien la marca y con ella toda la luz de piel. El sudor 2 sigue (tiene su tarjeta)
+  bool  pesV5        = PesSkinV5();
+  bool  enhance      = false;   // con la v5 vuelven los DETALLES que no retocan el material (cejas con hebras, vello, barba pintada fuera
+  // del SSS, arrugas con relieve, poros en el normal, quinta textura para mascaras, labios): pedido 04/12 "y las partes de piel tambien"
+    // (03/12 08uxdh) "Mejoras de piel" BORRADA (Agustin: "borra la mejora de la piel"): sus retoques ya no corren
   // (13/11) SUDOR 2: sudor, calor y lluvia de ESTE jugador (tabla de la DLL). El rubor (x12) sigue al calor del jugador, no al reloj
-  bool  sw2 = enhance && PesSwOn();
+  bool  sw2 = (enhance || pesV5) && PesSwOn();
   float4 sw2P = float4(0, 0, 0, 0);
   if (sw2) { sw2P = PesSwPlayer(v0, v3.xyz); sweatProg = saturate(sw2P.y * 1.2 - 0.14); }
   bool  sk2          = enhance && PesSk2On();   // (12/11) piel v2 (pes_skin2.hlsli); 0 = la de antes
@@ -485,7 +493,7 @@ void main(
   float2 pesWrN = r2.xy;   // (07/11) direccion de la arruga en el espacio tangente (la normal se inclina a traves del surco): la usan los poros
   // (04/11 i, Agustin: "el nrm de arrugas no es muy notorio junto a sus texturas") z365 = relieve de las arrugas (normal del gesto
   // y esculpida) por encima del detalle de la textura de la cara; 1 = como antes
-  float wrRelief = enhance ? clamp(IniParams.Load(int2(365, 0)).z, 0.0, 3.0) : 1.0;
+  float wrRelief = (enhance || pesV5) ? clamp(IniParams.Load(int2(365, 0)).z, 0.0, 3.0) : 1.0;
   if (wrRelief <= 0.0) wrRelief = 1.0;
   // (09/11 c, Agustin: "en el caso de messi deberias subir la intensidad un poco solo para messi") cara con arrugas horneadas
   // propias (Messi, con perfiles 356.w): relieve de las arrugas del juego x1.5
@@ -540,7 +548,7 @@ void main(
   float3 pesPM = pR.xyz;
   float3 pesDPx = ddx(pesPM), pesDPy = ddy(pesPM);
   float2 pesDUx = ddx(v2.xy), pesDUy = ddy(v2.xy);
-  { if (enhance && P94.w > 0.5) {
+  { if ((enhance || pesV5) && P94.w > 0.5) {
       // (04/11 poros v5) seis micro relieves por zona a TAMANO REAL fijo (pes_pores.hlsli PesTriPores5): mejillas, nariz / menton,
       // frente / sobre las cejas, parpados (arruguitas), labios y cuello; y94 ya no cambia el tamano. Mezcla con la normal de la cara
       // por RNM (como UE5 / HDRP) y con el signo del marco tangente del juego verificado en cada pixel
@@ -552,7 +560,7 @@ void main(
       // la piel se estira: los poros se abren a traves, mas chatos y lisos. La posicion de reposo que muestrea el mosaico se comprime
       // o estira a lo largo de la direccion de la arruga (dp/du, dp/dv del reposo). Nada en los labios (FZ.g)
       float3 pesPMw = pesPM, pesDPxw = pesDPx, pesDPyw = pesDPy; float pesWrF = 0.0, pesWrR = 0.0;
-      { float pwK = enhance ? saturate(clamp(IniParams.Load(int2(365, 0)).y, 0.0, 2.0)) : 0.0;
+      { float pwK = (enhance || pesV5) ? saturate(clamp(IniParams.Load(int2(365, 0)).y, 0.0, 2.0)) : 0.0;
         float lipK = 1.0 - saturate(2.0 * pesFZp.g);
         pesWrF = saturate((wrOn ? max(wrFold, wrFoldW) : 0.0) + max(shFold, shFoldW)) * pwK * lipK;
         pesWrR = saturate((wrOn ? max(wrRidgeF, wrRidgeW) : 0.0) + shRidge) * pwK * lipK;
@@ -626,7 +634,7 @@ void main(
   // x68 on | y68 cavidades | z68 grosor | w68 vello/pelo
   float4 P68 = IniParams.Load(int2(68,0));
   float4 FB = pesFaceB.Sample(g_samplerLinear_Clamp_s, v2.xy);
-  bool fgOk = enhance && P68.x > 0.5 && FB.a > 0.5;
+  bool fgOk = (enhance || pesV5) && P68.x > 0.5 && FB.a > 0.5;
   float4 FA = fgOk ? pesFaceA.Sample(g_samplerLinear_Clamp_s, v2.xy) : float4(0, 0.5, 0, 0);
   // === PES21 (20/10) caras genericas sin corte (x147): la cara generica de Konami es un MONTAJE (textura FaceSKIN pegada en
   // el rectangulo u 0.148..0.852, v 0.152..0.856 del plano de la cabeza; medido registrando las texturas) y el resto de la
@@ -641,7 +649,7 @@ void main(
     // montaje ya pegado en el plano de la cabeza), sin pieza aparte para el cuello. Fundir el borde aca le sacaba la mascara de
     // pelo de la quinta textura al cuero cabelludo (el pelo rapado se veia gris y brilloso). Solo aplica a ce188 (dos UV).
 #ifdef PES_FACE_UV2
-    bool gen = enhance && P147.x > 0.5 && any(abs(uvD - v2) > 0.003);   // dos UV distintos = montaje generico (la difusa va en el uv del montaje)
+    bool gen = (enhance || pesV5) && P147.x > 0.5 && any(abs(uvD - v2) > 0.003);   // dos UV distintos = montaje generico (la difusa va en el uv del montaje)
     float2 gr = uvD;
 #else
     bool gen = false;
@@ -657,7 +665,7 @@ void main(
   float4 P72 = IniParams.Load(int2(72,0));
   float4 P73 = IniParams.Load(int2(73,0));
   float4 FZ = pesZones.Sample(g_samplerLinear_Clamp_s, v2.xy);
-  bool zonesOn = enhance && P72.w > 0.5;
+  bool zonesOn = (enhance || pesV5) && P72.w > 0.5;
   float zoneSw = zonesOn ? lerp(1.0, saturate(FZ.r * 1.25), saturate(P72.y)) : 1.0;   // propension al sudor de esta zona
   float lipM = zonesOn ? FZ.g : 0.0;
   // no toda la cara suda a la vez: la frente, las sienes y la nariz arrancan antes; mandibula y mejillas despues
@@ -670,7 +678,10 @@ void main(
   float rainK = (enhance && !sw2 && pesRainV > 0.5 && pesRainV < 1.5) ? saturate(P12.z) : 0.0;   // (13/11) con el sudor 2 la lluvia va aparte (pes_sweat2)
   filmWet = max(filmWet, rainK * 0.85);
   sweatProgZ = max(sweatProgZ, rainK * 0.6);
-  if (enhance && P9.z > 0) {
+  // (03/12 t9v02e) de cerca la cuadricula fija del relieve de pelitos (celdas de 1500 x 520 por uv) se veia como bloques: se apaga
+  // a medida que entra el vello de cerca (pes_vello_cerca.hlsli), que dibuja pelos con direccion
+  float vcJit = 1.0 - saturate((PesVcMag(g_tex_diffuse, g_samplerAnisotropic_Clamp_s, uvD) - 1.2) / 1.8) * PesVcParams().x;
+  if ((enhance || pesV5) && P9.z > 0) {
     // vello facial pintado (barba, cejas, bigote): mascara por color oscuro y poco saturado
     float3 albE = g_tex_diffuse.Sample(g_samplerAnisotropic_Clamp_s, uvD).xyz;
     float lumE = dot(albE, float3(0.2126, 0.7152, 0.0722));
@@ -685,14 +696,20 @@ void main(
       // relieve de pelitos: ruido fino y alargado -> textura de barba/cejas en vez de pintura plana
       float2 hc = floor(v2.xy * float2(1500.0, 520.0));
       float2 jit = float2(h21(hc), h21(hc + 7.3)) - 0.5;
-      r1.xy += jit * 0.55 * fhMask;
+      r1.xy += jit * 0.55 * fhMask * vcJit;
       r1.xyz = normalize(r1.xyz);
     }
   }
   // (31/10) vello / nacimiento del pelo de la quinta textura con el borde FUNDIDO: el canal A es un umbral por texel y su borde
   // dentado se veia como una escalera palida en la patilla y la sien de las genericas (donde fhMask = 1 la piel queda mate, sin
   // brillo ni translucidez). Mip 3 (8x8 texeles, ~8 mm) = transicion suave; el resto de la quinta textura sigue fino.
-  if (fgOk) fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w));
+  float fhPaint = fhMask * (1.0 - lipM);   // (04/12 08uxdh) solo el pelo PINTADO (color oscuro de la textura): ver el vello de cerca abajo
+  // (04/12 08uxdh, prueba Cara 04:33) la mascara A de la quinta textura marcaba como pelo la frente entera y la oreja: ahi la piel
+  // quedaba mate (sin el brillo del juego) y con trazos de pelitos. Ahora cuenta solo donde la textura pinta algo mas oscuro que su
+  // zona (pelo pintado: nacimiento del pelo, patilla); sobre piel lisa no
+  if (fgOk) { float3 qaE = g_tex_diffuse.Sample(g_samplerAnisotropic_Clamp_s, uvD).xyz, qaA = g_tex_diffuse.SampleLevel(g_samplerAnisotropic_Clamp_s, uvD, 5.0).xyz;
+    float qaR = dot(qaE, float3(0.2126, 0.7152, 0.0722)) / max(dot(qaA, float3(0.2126, 0.7152, 0.0722)), 0.005);
+    fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w) * smoothstep(0.9, 0.6, qaR)); }
   fhMask *= 1.0 - lipM;   // PES21 zonas: los labios no son barba
   // (08/11) barba / bigote PINTADOS: las arrugas casi no se ven a traves del pelo: se quita el 75 % de la inclinacion de la normal
   // que metieron las arrugas y se bajan igual los surcos / crestas (brillo, SSS, sombra del surco). Las barbas 3D (pes_beard) no
@@ -804,6 +821,11 @@ void main(
           } }
       }
     } }
+  // (04/12 08uxdh, prueba por tema Cara 04:33: la frente y la oreja salian rayadas de pelitos) el vello de cerca va SOLO donde la textura
+  // pinta pelo (fhPaint); la mascara A de la quinta textura marca de mas (frente entera, oreja) y ahi dibujaba trazos sobre piel lisa
+  // (03/12 t9v02e, Agustin: cejas y barba en manchas de bloques de cerca) vello de cerca: sobre la ceja / barba PINTADAS, pelos finos
+  // con la direccion del trazo que promedian el color pintado (de lejos igual); fila 611. Fuera de ramas: usa derivadas
+  { float vcW; float3 vcA = PesVcFace(g_tex_diffuse, g_samplerAnisotropic_Clamp_s, uvD, r2.xyz, (enhance || pesV5) ? fhPaint : 0.0, vcW); r2.xyz = vcA; }
   // (27/10) marcas de la piel (y124): lunares, pecas, manchas y venitas que ya estan pintadas en la textura de la cara se
   // pierden (la textura es chica y se ve lavada). Se realza el detalle fino del albedo: la luminancia de este punto contra el
   // promedio de su zona (2.5 niveles de mip mas arriba), solo en la piel (no en barba ni pelo pintados) y solo de cerca.
@@ -854,8 +876,8 @@ void main(
   }
   // 18/10 v2: solo sube la translucidez donde el grosor generado dice 'fino' (orejas, aletas, labios, parpados);
   // antes la subia en casi toda la cara y el SSS se veia ceroso y naranja
-  if (fgOk) r1.w = max(r1.w, FA.b * saturate(P68.z));   // 18/10: grosor de la quinta textura tal cual (la version con umbral no gusto)
-  r1.w = max(r1.w, 0.85 * lipM * saturate(P72.z));         // PES21 zonas: los labios son finos e irrigados (mas luz adentro)
+  if (fgOk) r1.w = max(r1.w, FA.b * saturate(P68.z));   // (04/12 08uxdh, Agustin: "sss real a contraluz con cartilago") vuelve con la v5: el grosor horneado de cada cara (orejas, aletas de la nariz) es lo que dibuja el cartilago a contraluz   // (04/12 08uxdh) v5: detalle, no retoque: la translucidez queda la del juego   // 18/10: grosor de la quinta textura tal cual (la version con umbral no gusto)
+  if (!pesV5) r1.w = max(r1.w, 0.85 * lipM * saturate(P72.z));         // PES21 zonas: los labios son finos e irrigados (mas luz adentro)
   float thin = r1.w;
 
   // ---- dithering de LOD / fade ----
@@ -898,7 +920,7 @@ void main(
     // PES21 zonas (18/10): color de labios propio (rosado natural .. rojo), conservando la textura del juego
     { float3 lipTint = lerp(float3(1.10, 0.84, 0.86), float3(1.16, 0.70, 0.72), saturate(P73.y));
       r2.xyz = lerp(r2.xyz, r2.xyz * lipTint, lipM * saturate(P72.z)); }
-    if (fgOk) {   // PES21 quinta textura: cavidades (pliegues, alas de nariz, comisuras) mas oscuras y rojizas, y mas mates
+    if (fgOk && !pesV5) {   // (04/12 08uxdh) v5: detalle, no retoque (la v5 no oscurece el color de Konami)  PES21 quinta textura: cavidades (pliegues, alas de nariz, comisuras) mas oscuras y rojizas, y mas mates
       float cavK = FA.r * saturate(P68.y);
       r2.xyz *= lerp(float3(1,1,1), float3(0.80, 0.76, 0.75), cavK);   // (04/11) mas definicion en los pliegues (antes 0.88 0.83 0.81)   // 21/10: casi neutro (con el rojo-marron fuerte la cara quedaba naranja y manchada; el AO ya oscurece el hueco)
       r0.w = lerp(r0.w, max(r0.w, 0.7), cavK * 0.4);
@@ -953,7 +975,7 @@ void main(
   // cambia brillo (SRM) y translucidez (TRM), no solo la normal: en el fondo del surco la piel brilla menos (oclusion del
   // especular), es mas aspera y deja pasar menos luz (piel apretada); en la cresta estirada la piel es mas lisa, brilla un poco
   // mas y el SSS se ve un poco mas. y365 = cuanto (0 = como antes). Nada en los labios ni en la boca (regla de Agustin).
-  { float srmK = enhance ? clamp(IniParams.Load(int2(365, 0)).y, 0.0, 2.0) : 0.0;
+  { float srmK = (enhance || pesV5) ? clamp(IniParams.Load(int2(365, 0)).y, 0.0, 2.0) : 0.0;
     srmK *= 1.0 - saturate(2.0 * FZ.g);
     float fF = saturate((wrOn ? wrFold * max(wrCrease, 0.5) : 0.0) + shFold) * srmK;
     float fR = saturate((wrOn ? wrRidgeF : 0.0) + shRidge) * srmK;
@@ -1025,6 +1047,14 @@ void main(
     r0.z = lerp(r0.z, max(r0.z, 0.75), sweatWet);
     r2.xyz *= lerp(1.0, 0.9, sweatWet);
   }
+  // (04/12 08uxdh, Agustin: "piel grasa") PIEL GRASA de la v5 (w616): el sebo es una pelicula fina sobre la piel (indice ~1.47, F0 ~0.036
+  // contra 0.028 de la piel seca) que alisa la superficie. Mas en la zona T (frente, nariz, bigote: el mapa de zonas que ya usa el
+  // sudor) y menos en las mejillas; nada en barba / cejas pintadas ni en los labios; dentro del poro no (el brillo se rompe en puntitos
+  // como en la piel real). El sudor 2 suma su pelicula encima a medida que el jugador se calienta
+  if (pesV5) { float oilZ = zonesOn ? saturate(FZ.r * 1.25) : 0.6;
+    float oil = PesV5Oil() * lerp(0.35, 1.0, oilZ) * (1.0 - fhMask) * (1.0 - lipM) * (1.0 - 0.6 * saturate(pesPoreC));
+    r0.w = saturate(r0.w * (1.0 - 0.45 * oil));
+    r0.z = saturate(r0.z * (1.0 + 0.30 * oil)); }
   // 4) Translucidez: la pasada de luz del motor usa este valor para el
   //    scattering subsuperficial. Subirlo da piel con luz "dentro",
   //    terminador rojizo y sombras menos duras.
@@ -1105,8 +1135,8 @@ void main(
   // x74 on/off | w75 = -1 invierte la direccion (si las cejas crecen al reves)
   { float4 P74 = IniParams.Load(int2(74,0));
     { float dbgT = IniParams.Load(int2(75,0)).z;   // diagnostico 2, prueba de paso: verde = el shader llega hasta aca pero el bloque de cejas no entra
-      if (dbgT > 1.5 && dbgT < 2.5 && !(enhance && P74.x > 0.5)) o0.xyz = float3(0.0, 1.0, 0.0); }
-    if (enhance && P74.x > 0.5) {
+      if (dbgT > 1.5 && dbgT < 2.5 && !((enhance || pesV5) && P74.x > 0.5)) o0.xyz = float3(0.0, 1.0, 0.0); }
+    if ((enhance || pesV5) && P74.x > 0.5) {
       // mapa de pelo (automatico o hair\<id>.png del usuario): R densidad, G largo, B angulo de peinado, A zona (1 = ceja)
       float2 cell = floor(v2.xy * 256.0);
       float4 sm = pesSeedMap.SampleLevel(g_samplerLinear_Clamp_s, (cell + 0.5) / 256.0, 0);   // (s11: el s8 del juego puede no estar enlazado en este dibujo)
@@ -1158,7 +1188,7 @@ void main(
   // surco de la arruga fina, la ancha y la esculpida): con la luz rasante (de costado, de arriba) el fondo del pliegue queda tapado
   // por sus paredes y se oscurece hondo; de frente casi no cambia (ahi manda el tono rojizo del surco). Profundidad por el relieve
   // z365 (1.5 = 0.85). Nada en labios / boca (FZ.g)
-  if (enhance) {
+  if ((enhance || pesV5)) {
     float wrDepth = saturate((wrOn ? max(wrFold, wrFoldW) : 0.0) + max(shFold, shFoldW)) * (1.0 - saturate(2.0 * FZ.g));
     float zK = saturate(clamp(IniParams.Load(int2(365, 0)).z, 0.0, 3.0) / 1.5) * 0.85;
     float3 Lw = g_psSystem.m_dominantLightDir.xyz;
@@ -1196,7 +1226,7 @@ void main(
   o0.w = 1;
   if (pesMicroDbg.x >= 0) o0.xyz = pesMicroDbg;
   o2.y = r0.z;
-  o2.z = enhance ? 0.98039 : 1;   // marca de piel para los shaders de luz (250/255)
+  o2.z = (enhance || pesV5) ? 0.98039 : 1;   // marca de piel para los shaders de luz (250/255)
   o2.w = g_psMaterial.m_materials[0].x;
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);

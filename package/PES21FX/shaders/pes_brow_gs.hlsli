@@ -244,7 +244,8 @@ float3 PesAtlasLightV() {
 }
 float PesAtlasTexelM() {   // tamano de un texel del atlas en metros (columna 0 = R / mitad de la caja; cuadrante de 1024 px)
   float invHalf = max(length(float3(g_pesAtlasPV[0][0], g_pesAtlasPV[1][0], g_pesAtlasPV[2][0])), 1e-4);
-  return 2.0 / (invHalf * 1024.0);
+  float4 G560 = IniParams.Load(int2(560, 0));   // (03/12) cajas de cuerpo entero: px de cada caja en 560.z (antes 1024 fijo)
+  return 2.0 / (invHalf * (G560.w > 1.5 ? max(G560.z, 256.0) : 1024.0));
 }
 #endif
 

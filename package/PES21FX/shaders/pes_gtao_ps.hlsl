@@ -77,7 +77,12 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float frT = G156.y > 0.5 ? IniParams.Load(int2(155, 0)).y : 0.0;
   float noiseDir = frac(52.9829189 * frac(dot(ip, float2(0.06711056, 0.00583715))) + frT * 0.618034);
   float noiseOff = frac(dot(ip, float2(0.25, 0.5)) + frT * 0.381966);
-  const int kSlices = 3, kSteps = 6;
+  const int kSteps = 6;
+  // (02/12 sg9jj5, Agustin: "las sombras de oclusion mejoralas ... del rostro, de los ojos y las manos") 556: de cerca (menos de 6 m: caras,
+  // manos y ropa en primeros planos) 4 rebanadas en vez de 3: horizontes en 8 direcciones de pantalla en vez de 6, menos grano en los
+  // pliegues chicos (parpado, aletas de la nariz, entre los dedos). Lejos igual que antes. Fila vacia = prendido, w556 = 0 como antes
+  float4 P556 = IniParams.Load(int2(556, 0));
+  int kSlices = ((all(P556 == 0.0) || P556.w > 0.5) && z0 < 6.0) ? 4 : 3;
   // (08/11) OCLUSION DE CORTO ALCANCE (fila 387). El barrido de arriba usa un radio de 60 cm y 6 pasos con t^2: a un
   // centimetro de la superficie quedan una o dos muestras, asi que los huecos chicos (la rendija de los labios y la cavidad
   // de la boca, los huecos entre dientes del modelo 3D, las fosas nasales, el pliegue del parpado, donde el pelo nace, el
@@ -90,7 +95,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float rNear = clamp((PN.y > 0.0 ? PN.y : 3.0) * 0.01, 0.004, 0.25);
   float nearSum = 0.0, nearCnt = 0.0;
   float vis = 0.0;
-  [unroll] for (int s = 0; s < kSlices; s++) {
+  [loop] for (int s = 0; s < kSlices; s++) {
     float phi = (s + noiseDir) * (3.14159265 / kSlices);
     float2 dir = float2(cos(phi), sin(phi));
     // (21/10) direccion de la rebanada en espacio de vista: un paso en pantalla mueve la posicion en (du * 2 pp.x, -dv * 2 pp.y)
@@ -160,7 +165,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float a = 0.25 * (-cos(2.0 * h0 - n) + cos(n) + 2.0 * h0 * sin(n)) + 0.25 * (-cos(2.0 * h1 - n) + cos(n) + 2.0 * h1 * sin(n));
     vis += projLen * a;
   }
-  vis = saturate(vis / kSlices);
+  vis = saturate(vis / (float)kSlices);
   float strength = P.w > 0.05 ? P.w : 1.0;
   float ao = pow(vis, strength);
   // (08/11) oclusion de corto alcance: promedio de lo que tapan los vecinos cercanos, con su fuerza (z387)
