@@ -1,0 +1,12 @@
+
+==== aa7d1833f6a11481-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\aa7d1833f6a11481-ps_replace.txt(92,10-26): error X1507: failed to open source file: 'pes_skin5.hlsli'
+
+compilation failed; no code produced
+
+==== pes_skin_hl_ps.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\aa7d1833f6a11481-ps_replace.txt(92,10-26): error X1507: failed to open source file: 'pes_skin5.hlsli'
+
+compilation failed; no code produced
+
+shaders: 166, con errores: 2 (fxc: C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe)
