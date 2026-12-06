@@ -42,6 +42,10 @@ float PesHandFade(float3 p) { return smoothstep(0.002, 0.014, dot(p - PLR_W, PLR
 
 float PesHandH(float3 p, float curl, out float crease) {
     crease = 0.0;
+    // (06/12, Agustin con capturas: "problemas de costuras y con las manos deformes") la mano nueva (Konami + escaneo Artec) ya trae en
+    // su normal los tendones, los nudillos y los pliegues reales de la muneca: este relieve dibujado (hecho para la mano de TorsoBody)
+    // se sumaba encima y salian lineas oscuras por el dorso y una banda en la muneca. Apagado (PS y teselacion).
+    return 0.0;
     float3 q = p - PLR_W;
     float sm = dot(q, PLR_A), cm = dot(q, PLR_C), d = dot(q, PLR_D);   // m
     float dors = smoothstep(0.004, 0.012, d);       // dorso: d +0.013..+0.020; palma: -0.010..-0.031

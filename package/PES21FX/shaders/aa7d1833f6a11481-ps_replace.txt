@@ -350,7 +350,10 @@ void main(
         // dorso: la piel se estira sobre los nudillos y las arrugas se aplanan (x0.4 con el dedo cerrado).
         float jc = saturate(v1.x);
         float jPal = 0.0; { uint mW_ = 0, mH_ = 0; pesLimbMicroM.GetDimensions(mW_, mH_); if (mW_ > 0) { float4 mk_ = pesLimbMicroM.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0); jPal = saturate(mk_.y / max(mk_.x + mk_.y, 1e-3)); } }
-        float jg = lerp(-0.6 * jc, jc * 1.31 - 0.31, jPal);
+        // (06/12 b) solo del lado de la palma y los dedos por dentro (en el dorso el escaneo ya alcanza; con -0.6 se invertia), x0.7, y nada
+        // en los ultimos 2.5 cm hacia la muneca (union con el brazo)
+        float jWr = smoothstep(0.010, 0.025, dot(float3(abs(pR.x), pR.y, pR.z) - float3(0.5869, 1.0879, 0.0567), float3(0.6494, -0.7564, 0.0786)));
+        float jg = (jc * 1.31 - 0.31) * jPal * 0.7 * jWr;
         float2 jd = float2(1.0 / jvW, 1.0 / jvH);
         float4 jw = float4(pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(jd.x, 0.0), 0).w,
                            pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(jd.x, 0.0), 0).w,
@@ -363,7 +366,7 @@ void main(
         float l2h = dot(r2.xy, r2.xy); if (l2h > 0.94) r2.xy *= rsqrt(l2h / 0.94);
         float jh0 = (pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).w - 0.5) * 6.0 * 0.345;   // mm
         jsCav = saturate(-jh0 / 0.45) * saturate(jg) * 0.8;   // fondo del pliegue mas oscuro (el color del preview: rojizo)
-        jsLift = (1.0 - jPal) * jc * saturate(jh0 / 0.05 + 0.6) * 0.6;   // dorso sobre el nudillo con el dedo cerrado: piel estirada, mas clara
+        jsLift = (1.0 - jPal) * jc * saturate(jh0 / 0.05 + 0.6) * 0.3 * jWr;   // dorso sobre el nudillo con el dedo cerrado: piel estirada, mas clara
       } else {
       float jK = jHand ? 1.0 : clamp(IniParams.Load(int2(166,0)).w, 0.7, 1.5);
       // (03/11) Agustin: "el brazo esta estirado no deberian verse arrugas, al doblarse si y el codo al doblarse tambien": en el codo
