@@ -379,6 +379,7 @@ void main(
     { float gsK = IniParams.Load(int2(10,0)).y; r0.y = max(0.0, 1.0 - (1.0 - r0.y) * (1.0 + 0.45 * saturate(gsK))); }   // PES21 v2: sombreado entre hojas mas marcado (y10)
   }
   r1.xyz = v3.xyz * r0.yyy;
+  const float3 pesPreOcc = r1.xyz;   // (06/12) el color antes de las sombras de la mata (lo usa la oclusion que responde al sol, abajo)
   if (pesV3 && pxA > 0.0 && !pesFar) {   // (27/10 p) tambien las parcelas del juego pegadas a la camara (v4.w < 0)
     // (26/10 d) hojas del mod: sombra raiz -> punta por la altura en la hoja (estable con la distancia; la del atlas se funde con el
     // mip y de 1.5 a 6 px de ancho quedaba en 14-58%): "sombra entre las hojas" que no depende del filtro de sombras ni del SSAO
@@ -419,6 +420,16 @@ void main(
       if (kDp > 0.001) { float dD = (1.0 - smoothstep(0.0, 0.40, relH)) * (0.5 + 0.5 * saturate((1.0 - r0.y) * 2.0)) * pesCf * (1.0 - pesPaintF);
         r1.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.86, 0.68), saturate(0.5 * kDp * dD)); } }
     if (pesBladeM) r1.xyz *= lerp(1.0, lerp(0.62, 1.0, smoothstep(0.0, 0.45, relH)), saturate(IniParams.Load(int2(496,0)).z) * pesCf);   // (13/11 tanda 2) z496: raiz de la hoja 3D, neutra (sin verde azulado ni oliva)
+    // (06/12, Agustin: "el pasto mas cercano se ve como apagado como si la luz no lo alcanzara", "un mejor ambient occlusion que responda
+    // en tiempo real") OCLUSION DE LA MATA SEGUN EL SOL. Las sombras de arriba (raiz, entre hojas, verde profundo, hondura, raiz de la hoja 3D)
+    // son fijas y se multiplican entre si: la raiz queda en ~0.2 y la media hoja en ~0.6 con cualquier luz, y de lejos no existen (por eso de
+    // cerca la cancha media la mitad de brillo). Esa cuenta vale para la luz del cielo (llega de todos lados y las hojas vecinas la tapan);
+    // el sol directo entra por arriba: cuanto mas alto, mas hondo llega, y mas en la cara de la hoja que lo mira. Con sol alto y el pixel al
+    // sol (w447) la oclusion junta se abre hasta su raiz cuadrada; a la sombra, nublado, de noche o con el sol rasante queda entera
+    { float sideO = saturate(0.5 + 0.5 * dot(normalize(float3(pesN.x * 2.0 - 1.0, 0.0, pesN.y * 2.0 - 1.0) + 1e-4), normalize(float3(pesSky.x, 0.0, pesSky.z) + 1e-4)));
+      float kOpen = pesDayK * pesSunV * smoothstep(0.10, 0.70, sunUpC) * lerp(0.55, 1.0, sideO) * pesCf;
+      float3 ratO = saturate(r1.xyz / max(pesPreOcc, 1e-5));
+      r1.xyz = pesPreOcc * pow(max(ratO, 1e-4), lerp(1.0, 0.5, kOpen)); }
   }
   o0.xyz = v1.zzz * r1.xyz;
   float clar = 1.0;   // (27/10 j) claridad del atlas, la usa tambien la hoja pintada despues del grade
