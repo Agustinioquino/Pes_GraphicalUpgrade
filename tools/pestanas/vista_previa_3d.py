@@ -58,13 +58,13 @@ def make_hairs(V, seed=5):
         for j in range(k):
             Lmm = Lc * rng.uniform(0.7, 1.12)
             tip = add(up, u + j * 0.004 + rng.uniform(-0.003, 0.003), Lmm, +1, rng.uniform(0.09, 0.12), rng.uniform(0, 0.35), lean, tip)
-        u += rng.uniform(0.012, 0.026) * (1.5 if u > 0.82 else 1.0)
+        u += rng.uniform(0.0095, 0.019) * (1.4 if u > 0.82 else 1.0)
     # ABAJO ~45: cortas, finas, ralas
     u = 0.05
     while u < 0.88:
         Lmm = (1.5 + 1.3 * math.sin(math.pi * min(1.0, u + 0.1)) ** 0.7) * rng.uniform(0.8, 1.1)
         add(lo, u + rng.uniform(-0.004, 0.004), Lmm, -1, rng.uniform(0.06, 0.08), rng.uniform(0, 0.15), 0.6 * (1 - u) ** 2 + rng.uniform(-0.1, 0.1))
-        u += rng.uniform(0.016, 0.036)
+        u += rng.uniform(0.012, 0.027)
     return hairs
 
 def render_hairs(hairs, R, W, H, center, scale, Lw, base=(0.035, 0.026, 0.022), alpha_only=False):
