@@ -471,6 +471,7 @@ void SolEditorPresent();
 // (12/11 hefeaf) sol libre v2 (solibre.cpp): mueve el sol del motor (x450) para que las sombras lo sigan
 void SolLibreShadow(void* plugin);   // PluginShadow::vf7 despues del original
 void SolLibreSun();                  // PluginSunlight::vf8 antes del original
+void SolGizmoDraw(bool front);       // (06/12 rsuxni) solgizmo.cpp: colocar el sol con L desde la camara libre + icono tipo luz de Blender
 void BancaPresent();   // (16/11 8z607v) banco de suplentes paso 1 (banca.cpp, fila 516)
 void BanderinPresent(); ID3D11ShaderResourceView* BanderinSRVFor(uint64_t vsHash);   // (14/11 sk9ema) banderin del corner: tela propia con el viento unico (banderin.cpp, fila 514; buffer pes_flag en t111 de los VS ca62006b9e91c070 / ad793f5286a2e699)
 bool RedesNetPos(const float* ref, float out[3]);   // (30/11 sg9jj5) centro de la red simulada mas cerca de ref (la ultima vez que se simulo)

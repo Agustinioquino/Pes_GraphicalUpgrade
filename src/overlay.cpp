@@ -3248,6 +3248,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
             MvPhotoHud(ImGui::GetForegroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), h);
         }
     }
+    if (camFree) SolGizmoDraw(GetForegroundWindow() == s_hwnd && !g_menuTyping);   // (06/12 rsuxni) sol libre: L lo coloca desde la camara libre, icono tipo luz de Blender
     if (lightIcons) DrawEditorLightIcons();
     if (sunCompass && !g_menuOpen) DrawSunCompass();
     if (g_cfg.live[426][0] > 0.5f) DrawSkeletonView();   // (09/11 f) vista del esqueleto (Diagnostico)
