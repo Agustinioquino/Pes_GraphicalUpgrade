@@ -221,9 +221,11 @@ cbuffer PESAtlasBox : register(b12) { float4x4 g_pesAtlasPV; }
 void PesAtlasBasis(out float4 cx, out float4 cy, out float4 cw) {
   float4 PV0 = m_projectionView[0], PV1 = m_projectionView[1], PV2 = m_projectionView[2], PV3 = m_projectionView[3];
   float4 P0 = m_projection[0], P2 = m_projection[2], P3 = m_projection[3], P1 = m_projection[1];
-  cw = float4(PV0.w, PV1.w, PV2.w, PV3.w);
-  cx = (float4(PV0.x, PV1.x, PV2.x, PV3.x) - P2.x * cw - float4(0, 0, 0, P3.x)) / (abs(P0.x) > 1e-6 ? P0.x : 1e-6);
-  cy = (float4(PV0.y, PV1.y, PV2.y, PV3.y) - P2.y * cw - float4(0, 0, 0, P3.y)) / (abs(P1.y) > 1e-6 ? P1.y : 1e-6);
+  // (06/12 a4dd8m) antes estaba TRASPUESTA (columna .w de cada registro): devolvia un punto basura a cientos de metros con escala
+  // hasta x360 (cintas gigantes en el atlas = sombra mal y posible TDR). Igual que pes_face_tess.hlsli (registro k = fila k del clip)
+  cw = PV3;
+  cx = (PV0 - P0.z * cw - float4(0, 0, 0, P0.w)) / (abs(P0.x) > 1e-6 ? P0.x : 1e-6);
+  cy = (PV1 - P1.z * cw - float4(0, 0, 0, P1.w)) / (abs(P1.y) > 1e-6 ? P1.y : 1e-6);
 }
 float4 PesAtlasClip(float3 pv) {
   float4 cx, cy, cw; PesAtlasBasis(cx, cy, cw);
@@ -296,6 +298,12 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float3 P0 = v[0].pV.xyz, P1 = v[1].pV.xyz, P2 = v[2].pV.xyz;
   float zc = (P0.z + P1.z + P2.z) / 3.0;
   if (zc < 0.05) return;
+#ifdef PES_ATLAS
+  // (06/12 a4dd8m) la DLL repite este dibujo en CADA ranura del atlas (una por cabeza): solo sigue la ranura cuya caja contiene esta
+  // cara (caja ortogonal: clip en -1..1, z 0..1, margen de ~5 cm para el largo de la hebra). Las demas cabezas salen sin hacer nada
+  { float4 cc = PesAtlasClip((P0 + P1 + P2) / 3.0);
+    if (abs(cc.x) > 1.05 * cc.w || abs(cc.y) > 1.05 * cc.w || cc.z < -0.05 * cc.w || cc.z > 1.05 * cc.w) return; }
+#endif
   float vpH = m_viewportSize.y > 16.0 ? m_viewportSize.y : 1080.0;
   float ppm = abs(m_projection[1].y) * vpH * 0.5 / zc;
   float ppmMin = 1.73 * 540.0 / max(P75.y, 0.5);

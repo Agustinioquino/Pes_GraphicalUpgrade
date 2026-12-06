@@ -138,6 +138,14 @@ static void ReleaseEntry(FaceEntry& e) {
     if (e.argsUAV) e.argsUAV->Release(); if (e.args) e.args->Release(); e.argsUAV = nullptr; e.args = nullptr;
     if (e.hairCB) e.hairCB->Release(); e.hairCB = nullptr;
 }
+// (06/12 a4dd8m, Agustin: "las cejas con hebras provocan crash") LIBERACION DIFERIDA: FaceGenClear corre en el hilo que dibuja la
+// cancha (OnTurfDrawn, al entrar al partido) mientras otros hilos del juego ya tienen en la mano los punteros de la cache (texturas de
+// la cara, mapa de la ceja, cbuffer b11) entre FaceGenLookup y el dibujo de las hebras, SIN AddRef: se liberaban en el medio y el
+// driver leia memoria liberada (el mismo cuelgue que el b11 del 19/10). Ahora lo que se saca de la cache se suelta 4 cuadros despues,
+// en Present (contexto inmediato), cuando ningun dibujo de ese cuadro puede seguir usandolo
+static std::vector<std::pair<int, FaceEntry>> s_grave;   // protegido por s_mx
+static std::atomic<int> s_graveFrame{0};
+static void BuryEntry(FaceEntry& e) { if (e.a || e.b || e.c || e.d || e.seeds || e.seedsUAV || e.seedsSRV || e.args || e.argsUAV || e.hairCB) s_grave.push_back({ s_graveFrame.load(), e }); e = FaceEntry(); }
 // hebras de ceja: shaders propios (se compilan en Present, no en los hilos del juego)
 // (04/11) v2: GS sobre la malla de la cara (pes_brow_a_gs = VS faab87ee, pes_brow_b_gs = VS 455eb97b) + el mismo PS de la v1
 static ID3D11VertexShader* s_browVS = nullptr; static ID3D11PixelShader* s_browPS = nullptr; static bool s_browTried = false; static ID3D11RasterizerState* s_browRS = nullptr;
@@ -295,7 +303,7 @@ bool BrowReady() { return s_browPS && (s_browGS[0] || s_browGS[1]); }
 void FaceGenClear() {
     CarasHdClearKeys();   // (04/11 b) pelo en alta: las direcciones de las texturas se reutilizan en el partido nuevo
     std::lock_guard<std::mutex> lk(s_mx);
-    for (auto& kv : s_cache) ReleaseEntry(kv.second);
+    for (auto& kv : s_cache) BuryEntry(kv.second);   // (06/12) diferido: otros hilos pueden estar dibujando con estos punteros
     s_cache.clear();
     for (auto& r : s_reqs) for (int i = 0; i < 4; i++) if (r.in[i]) r.in[i]->Release();
     s_reqs.clear();
@@ -321,7 +329,7 @@ void FaceGenReloadShaders() {
     if (s_shPS) { s_shPS->Release(); s_shPS = nullptr; }
     s_browTried = false;
     // lo ya generado se rehace con el shader nuevo
-    for (auto& kv : s_cache) ReleaseEntry(kv.second);
+    for (auto& kv : s_cache) BuryEntry(kv.second);   // (06/12) diferido: otros hilos pueden estar dibujando con estos punteros
     s_cache.clear();
 }
 
@@ -477,6 +485,11 @@ static std::atomic<int> s_browFaces{0};   // caras con hebras dibujadas en este 
 static void BrowSelPresent(); static void BrowFadeApply();
 void FaceGenPresent() {
     s_browFaces.store(0);
+    {   // (06/12 a4dd8m) soltar lo sacado de la cache hace 4 cuadros o mas
+        const int gf = s_graveFrame.fetch_add(1) + 1;
+        std::lock_guard<std::mutex> lk(s_mx);
+        for (size_t i = 0; i < s_grave.size();) { if (gf - s_grave[i].first >= 4) { ReleaseEntry(s_grave[i].second); s_grave[i] = s_grave.back(); s_grave.pop_back(); } else ++i; }
+    }
     BrowSelPresent();   // (12/11) caras con hebras por cercania
     BrowFadeApply();    // (12/11) aparicion de a poco: rehace el cbuffer de las caras que cambiaron
     s_hfFrame.fetch_add(1);
@@ -640,7 +653,7 @@ void FaceGenPresent() {
             if (ra) ra->Release(); if (rb) rb->Release(); if (rc) rc->Release(); if (rd) rd->Release(); if (ta) ta->Release(); if (tb) tb->Release(); if (tc) tc->Release(); if (td) td->Release();
         } else e.failed = true;
         e.pending = false;
-        { std::lock_guard<std::mutex> lk(s_mx); auto it = s_cache.find(r.key); if (it != s_cache.end()) { ReleaseEntry(it->second); it->second = e; } else ReleaseEntry(e); }
+        { std::lock_guard<std::mutex> lk(s_mx); auto it = s_cache.find(r.key); if (it != s_cache.end()) { BuryEntry(it->second); it->second = e; } else BuryEntry(e); }
         for (int i = 0; i < 4; i++) if (r.in[i]) r.in[i]->Release();
     }
     // --- restaurar estado ---

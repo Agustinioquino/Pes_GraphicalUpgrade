@@ -45,9 +45,11 @@ float3 UnprojV(float4 c) {   // clip de la camara -> vista (filas x, y, w de la 
 void PesAtlasBasis(out float4 cx, out float4 cy, out float4 cw) {   // igual que pes_brow_gs.hlsli
   float4 PV0 = m_projectionView[0], PV1 = m_projectionView[1], PV2 = m_projectionView[2], PV3 = m_projectionView[3];
   float4 P0 = m_projection[0], P2 = m_projection[2], P3 = m_projection[3], P1 = m_projection[1];
-  cw = float4(PV0.w, PV1.w, PV2.w, PV3.w);
-  cx = (float4(PV0.x, PV1.x, PV2.x, PV3.x) - P2.x * cw - float4(0, 0, 0, P3.x)) / (abs(P0.x) > 1e-6 ? P0.x : 1e-6);
-  cy = (float4(PV0.y, PV1.y, PV2.y, PV3.y) - P2.y * cw - float4(0, 0, 0, P3.y)) / (abs(P1.y) > 1e-6 ? P1.y : 1e-6);
+  // (06/12 a4dd8m) antes estaba TRASPUESTA (columna .w de cada registro): devolvia un punto basura a cientos de metros con escala
+  // hasta x360 (cintas gigantes en el atlas = sombra mal y posible TDR). Igual que pes_face_tess.hlsli (registro k = fila k del clip)
+  cw = PV3;
+  cx = (PV0 - P0.z * cw - float4(0, 0, 0, P0.w)) / (abs(P0.x) > 1e-6 ? P0.x : 1e-6);
+  cy = (PV1 - P1.z * cw - float4(0, 0, 0, P1.w)) / (abs(P1.y) > 1e-6 ? P1.y : 1e-6);
 }
 float4 PesAtlasClip(float3 pv) {
   float4 cx, cy, cw; PesAtlasBasis(cx, cy, cw);
