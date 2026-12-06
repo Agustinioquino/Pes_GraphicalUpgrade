@@ -3,17 +3,19 @@
 // Pedido de Agustin: "modificar el sol libre para permitirme colocarlo en una parte de la camara libre al moverme y en la camara libre
 // verlo como si fuera una luz de blender con su rayo a donde apunta".
 //
-//  * Con la camara libre prendida (partido, repeticion o Editar; no en la pagina del Motor) y la ventana del juego al frente:
-//      L mantenido = el sol apunta hacia donde mira la camara (la luz viaja como la mirada: mirando de arriba hacia el piso el sol queda
-//                    alto detras de la camara). Se ve en vivo: luz y sombras siguen la mirada mientras L esta apretado.
-//      soltar L    = el sol queda ahi, y su icono queda en el lugar donde estaba la camara.
+//  * (06/12 b, Agustin: "quiero que el icono sea el sol real de la escena moviendolo cerca al punto exacto") EL ICONO ES EL SOL: el sol
+//    de la escena (direccional) siempre viene desde el icono hacia un PUNTO fijado; mover el icono mueve la luz y las sombras.
+//    Con la camara libre prendida (partido, repeticion o Editar; no en la pagina del Motor) y la ventana del juego al frente:
+//      J           = fijar el punto: donde la mira del centro de la pantalla toca el piso (o a 10 m si se mira al cielo).
+//      L mantenido = el sol se pone donde esta la camara: la luz sale de la camara hacia el punto (moverse alrededor con L apretado
+//                    = arrastrar el sol). Sin punto fijado, el punto es donde se mira al apretar L.
+//      soltar L    = el sol queda ahi; el icono queda en ese lugar (a la misma distancia del punto).
 //      K           = esconder / mostrar el icono (no cambia la luz).
-//    solibre.cpp SolLibreFrame pasa la mirada a los sliders del sol libre (x101 prendido, x450 sombras que siguen, y450 = 0 absoluto,
+//    El icono se dibuja siempre en punto + (direccion hacia el sol) x distancia: si el sol cambia por el menu (Azimut, Elevacion, giro,
+//    recorrido del dia) o es el sol del partido (sol libre apagado: fila 111), el icono se mueve con el.
+//    solibre.cpp SolLibreFrame pasa la direccion a los sliders del sol libre (x101 prendido, x450 sombras que siguen, y450 = 0 absoluto,
 //    Azimut y101 / Elevacion z101) y apaga el recorrido del dia (y455). Elevacion entre 2 y 89.5 grados.
-//  * ICONO (como la luz "Sol" de Blender): circulo con 8 rayos cortos en el lugar donde se coloco, y una linea punteada en la direccion
-//    de la luz hasta el piso (y = 0, hasta 80 m) con un circulo donde pega. Si el sol nunca se coloco en esta sesion, el icono va 25 m
-//    hacia el sol desde el centro de la cancha (la linea cae en el centro). Mientras L esta apretado: mira en el centro de la pantalla y
-//    el punto del piso al que apunta la luz.
+//  * Icono como la luz "Sol" de Blender: circulo con 8 rayos, linea punteada hasta el punto y circulo en el piso donde pega.
 //  * Proyeccion: la camara con la que el juego dibujo la escena (m_projectionView de SceneCB, config.cpp CamaraFrame -> banca.cpp CamPV,
 //    la misma que esconde a los suplentes fuera de cuadro); si no hay una reciente, la pose de la camara libre y su campo de vision.
 //  Solo dibuja en la capa de ImGui: no toca shaders, modelos ni texturas (la boca no se toca).
@@ -75,8 +77,9 @@ bool EyeFromPV(const float* M, float eye[3], float fw[3]) {
     return std::isfinite(eye[0]) && std::isfinite(eye[1]) && std::isfinite(eye[2]);
 }
 
-bool s_anchorOk = false; float s_anchor[3] = {};   // donde se coloco el sol (posicion de la camara al soltar L)
-bool s_hide = false, s_kWas = false, s_lWas = false;
+float s_tgt[3] = {}; bool s_tgtOk = false;   // punto al que apunta el sol (J, o donde se miraba al apretar L)
+float s_dist = 25.0f;                          // distancia del icono al punto
+bool s_hide = false, s_kWas = false, s_lWas = false, s_jWas = false;
 
 ImU32 Col(float r, float g, float b, float a) { return IM_COL32((int)(r * 255), (int)(g * 255), (int)(b * 255), (int)(std::clamp(a, 0.0f, 1.0f) * 255)); }
 
@@ -115,32 +118,41 @@ void SolGizmoDraw(bool front) {
         }
     }
 
-    // --- colocar con L ---
-    if (lDown && eyeOk) {
-        const float az = atan2f(-fw[0], -fw[2]) * 57.29578f, el = asinf(std::clamp(-fw[1], -1.0f, 1.0f)) * 57.29578f;
-        SolLibrePlace(az, el, false);
-        for (int k = 0; k < 3; k++) s_anchor[k] = eye[k]; s_anchorOk = true;
-    }
-    if (!lDown && s_lWas && eyeOk) {
-        const float az = atan2f(-fw[0], -fw[2]) * 57.29578f, el = asinf(std::clamp(-fw[1], -1.0f, 1.0f)) * 57.29578f;
-        SolLibrePlace(az, el, true);
-        for (int k = 0; k < 3; k++) s_anchor[k] = eye[k]; s_anchorOk = true;
+    // --- J fija el punto, L pone el sol donde esta la camara ---
+    const bool jDown = front && (GetAsyncKeyState('J') & 0x8000) != 0;
+    auto groundHit = [&](float out[3]) {   // donde la mira toca el piso (o 10 m adelante si se mira al cielo)
+        if (fw[1] < -0.01f) { const float t = -eye[1] / fw[1]; if (t > 0.0f && t < 300.0f) { for (int c = 0; c < 3; c++) out[c] = eye[c] + fw[c] * t; out[1] = 0.0f; return; } }
+        for (int c = 0; c < 3; c++) out[c] = eye[c] + fw[c] * 10.0f;
+    };
+    if (jDown && !s_jWas && eyeOk) { groundHit(s_tgt); s_tgtOk = true; Log("sol libre: punto del sol fijado en (%.1f, %.1f, %.1f) (J)", s_tgt[0], s_tgt[1], s_tgt[2]); }
+    s_jWas = jDown;
+    if (lDown && !s_lWas && eyeOk && !s_tgtOk) { groundHit(s_tgt); s_tgtOk = true; }
+    if ((lDown || s_lWas) && eyeOk && s_tgtOk) {   // mantenido, y el cuadro en que se suelta
+        float d[3] = { eye[0] - s_tgt[0], eye[1] - s_tgt[1], eye[2] - s_tgt[2] };
+        const float n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (n > 0.05f) {
+            for (float& c : d) c /= n;
+            SolLibrePlace(atan2f(d[0], d[2]) * 57.29578f, asinf(std::clamp(d[1], -1.0f, 1.0f)) * 57.29578f, !lDown);
+            s_dist = n;
+        }
     }
     s_lWas = lDown;
 
     float toSun[3]; const bool on = SolLibreWant(toSun);
-    if (s_hide || (!on && !lDown)) return;
+    if (!on) for (int c = 0; c < 3; c++) toSun[c] = g_cfg.live[111][c];   // sol libre apagado: el sol del partido
+    if (s_hide) return;
     { const float n = sqrtf(toSun[0] * toSun[0] + toSun[1] * toSun[1] + toSun[2] * toSun[2]); if (!(n > 0.5f)) return; for (float& c : toSun) c /= n; }
-    float d[3] = { -toSun[0], -toSun[1], -toSun[2] };   // hacia donde viaja la luz
-    if (lDown && eyeOk) for (int k = 0; k < 3; k++) d[k] = fw[k];   // mientras se apunta, la mirada (el sol del motor llega un cuadro despues)
-
-    float A[3];
-    if (s_anchorOk) for (int k = 0; k < 3; k++) A[k] = s_anchor[k];
-    else for (int k = 0; k < 3; k++) A[k] = toSun[k] * 25.0f;   // nunca colocado: 25 m hacia el sol desde el centro de la cancha
-
-    // punto del piso al que apunta la luz
-    float len = 80.0f; bool hits = false;
-    if (d[1] < -1e-3f && A[1] > 0.0f) { const float t = -A[1] / d[1]; if (t < len) { len = t; hits = true; } }
+    const float T[3] = { s_tgtOk ? s_tgt[0] : 0.0f, s_tgtOk ? s_tgt[1] : 0.0f, s_tgtOk ? s_tgt[2] : 0.0f };   // sin punto: centro de la cancha
+    float A[3], d[3];
+    if (lDown && eyeOk) {   // arrastrando: el sol esta en la camara (el motor recibe la direccion un cuadro despues)
+        for (int c = 0; c < 3; c++) A[c] = eye[c];
+        const float n = sqrtf((T[0] - A[0]) * (T[0] - A[0]) + (T[1] - A[1]) * (T[1] - A[1]) + (T[2] - A[2]) * (T[2] - A[2]));
+        for (int c = 0; c < 3; c++) d[c] = n > 1e-3f ? (T[c] - A[c]) / n : fw[c];
+    } else { for (int c = 0; c < 3; c++) { A[c] = T[c] + toSun[c] * s_dist; d[c] = -toSun[c]; } }
+    // el rayo llega al punto; si el punto esta en el aire, sigue hasta el piso (hasta 80 m en total)
+    float len = sqrtf((T[0] - A[0]) * (T[0] - A[0]) + (T[1] - A[1]) * (T[1] - A[1]) + (T[2] - A[2]) * (T[2] - A[2]));
+    bool hits = T[1] < 0.05f;
+    if (!hits && d[1] < -1e-3f && A[1] > 0.0f) { const float t = -A[1] / d[1]; if (t < 80.0f) { len = t; hits = true; } }
     float B[3]; for (int k = 0; k < 3; k++) B[k] = A[k] + d[k] * len;
 
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -168,17 +180,18 @@ void SolGizmoDraw(bool front) {
     ImVec2 pc;
     if (!lDown && v.Proj(A, pc)) {
         SunIcon(dl, pc, 9.0f * k, yel, sh, 1.8f * k);
-        char buf[96]; snprintf(buf, sizeof buf, TRS("Sol  %.0f / %.0f"), g_cfg.live[101][1], g_cfg.live[101][2]);
+        char buf[96]; if (on) snprintf(buf, sizeof buf, TRS("Sol  %.0f / %.0f  |  %.1f m del punto"), g_cfg.live[101][1], g_cfg.live[101][2], s_dist);
+        else snprintf(buf, sizeof buf, "%s", TRS("Sol del partido  |  L: moverlo, J: fijar el punto"));
         const ImVec2 ts = ImGui::CalcTextSize(buf), tp(pc.x + 24.0f * k, pc.y - ts.y * 0.5f);
         dl->AddRectFilled(ImVec2(tp.x - 4 * k, tp.y - 2 * k), ImVec2(tp.x + ts.x + 4 * k, tp.y + ts.y + 2 * k), Col(0, 0, 0, 0.45f), 3.0f * k);
         dl->AddText(tp, yel, buf);
     }
-    if (lDown) {   // apuntando: mira en el centro y aviso abajo
-        const ImVec2 c(v.o.x + v.s.x * 0.5f, v.o.y + v.s.y * 0.5f);
-        SunIcon(dl, c, 7.0f * k, yel, sh, 1.6f * k);
-        const float el = asinf(std::clamp(-fw[1], -1.0f, 1.0f)) * 57.29578f;
-        const char* msg = el < 2.0f ? TRS("Sol: mira mas hacia abajo (la luz va hacia donde miras)  |  suelta L para dejarlo") : TRS("Sol: la luz va hacia donde miras  |  suelta L para dejarlo aqui");
-        const ImVec2 ts = ImGui::CalcTextSize(msg), tp(c.x - ts.x * 0.5f, v.o.y + v.s.y * 0.80f);
+    if (lDown) {   // arrastrando: aviso abajo con la distancia y la altura
+        char msg[160]; const float el = asinf(std::clamp(-d[1], -1.0f, 1.0f)) * 57.29578f;
+        if (el < 2.0f) snprintf(msg, sizeof msg, "%s", TRS("Sol: subi la camara por encima del punto (la luz sale de la camara hacia el punto)"));
+        else snprintf(msg, sizeof msg, TRS("Sol en la camara: %.1f m del punto, altura %.0f grados  |  suelta L para dejarlo"), len, el);
+        const ImVec2 c(v.o.x + v.s.x * 0.5f, v.o.y + v.s.y * 0.5f); (void)c;
+        const ImVec2 ts = ImGui::CalcTextSize(msg), tp(v.o.x + (v.s.x - ts.x) * 0.5f, v.o.y + v.s.y * 0.80f);
         dl->AddRectFilled(ImVec2(tp.x - 8 * k, tp.y - 4 * k), ImVec2(tp.x + ts.x + 8 * k, tp.y + ts.y + 4 * k), Col(0, 0, 0, 0.55f), 4.0f * k);
         dl->AddText(tp, yel, msg);
     }
