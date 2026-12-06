@@ -68,18 +68,18 @@ float3 PesV5OccColor(float vis, float3 alb) {
 }
 // (06/12 08uxdh, Agustin con referencias: dedos y orejas a contraluz, "le falta detalle") la luz que atraviesa algo fino no sale
 // pareja para todos lados: sigue mas o menos hacia donde iba (piel: g de 0.3 a 0.5 para poca carne). Mirando hacia el sol a traves de
-// una oreja o de los dedos se ve mucho mas que de costado (Henyey-Greenstein, g = 0.35 x x617 en lo fino). Y en el BORDE de lo fino
+// una oreja o de los dedos se ve mucho mas que de costado (Henyey-Greenstein, g = 0.35 x z95 en lo fino). Y en el BORDE de lo fino
 // (la silueta del dedo o de la oreja con el sol detras) la luz cruza muy poca carne: ahi sale un filo claro amarillo-naranja, como en
-// la foto de la mano. Ese filo usa 0.35 del grosor medido y su fuerza es y617. Fila 617 vacia = los dos en 1
+// la foto de la mano. Ese filo usa 0.35 del grosor medido. Los dos con z95 (0 = apagado; la DLL lee hasta la fila 616)
 #ifdef PES_COMMON_HLSLI   // usa el perfil de transmision de pes_common (las pasadas del sol); la cara y el SSS no la necesitan
 float3 PesV5TransFwd(float3 Tt, float sD, float3 V, float3 L, float3 n, float thin, float rawNdotL, float backL) {
   if (!PesSkinV5()) return Tt * backL;
-  float4 p = IniParams.Load(int2(617, 0)); bool d = all(p == 0.0);
+  float k = saturate(IniParams.Load(int2(95, 0)).z);
   float c = dot(V, -L);
-  float g = 0.35 * (d ? 1.0 : saturate(p.x)) * smoothstep(0.3, 0.8, thin);
+  float g = 0.35 * k * smoothstep(0.3, 0.8, thin);
   float hg = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
   float e = 1.0 - saturate(abs(dot(n, V))); e *= e; e *= e;
-  float rim = (d ? 1.0 : saturate(p.y)) * e * smoothstep(0.2, 0.8, c) * (1.0 - saturate(rawNdotL * 2.0)) * smoothstep(0.4, 0.9, thin) * PesV5TransZone(thin);
+  float rim = k * e * smoothstep(0.2, 0.8, c) * (1.0 - saturate(rawNdotL * 2.0)) * smoothstep(0.4, 0.9, thin) * PesV5TransZone(thin);
   return Tt * backL * hg + PESTransColor(PESSkinTransmittance(sD * 0.35), IniParams.Load(int2(34, 0)).z) * rim;
 }
 #endif
