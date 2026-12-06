@@ -563,7 +563,10 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       float3 V = normalize(-p);
 #endif
       float3 tanR = normalize(dd + n * liftS * (0.35 * 3.14159 * cos(t * 3.14159) + 0.1));
-      float3 sideV = normalize(cross(dd, V) + 1e-6);
+      // (06/12 a4dd8m) cuando el pelo apunta a la camara cross(dd, V) se anula y la cinta quedaba de ancho 0 (la hebra desaparecia):
+      // se pasa de a poco al costado sobre la piel
+      float3 sxV = cross(dd, V); float sxL = length(sxV);
+      float3 sideV = normalize(lerp(cross(n, dd), sxV / max(sxL, 1e-6), saturate(sxL * 4.0)) + 1e-6);
       [unroll] for (int s = -1; s <= 1; s += 2) {
         GSOut o;
         float side = (float)s;
