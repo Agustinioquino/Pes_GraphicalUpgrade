@@ -12,24 +12,40 @@ for sd in 'lr':
     B = np.load('/home/user/w/scan/bake_%s.npz' % sd); ys = B['ys'].astype(int); xs = B['xs'].astype(int); n = B['n'].astype(np.float64); v = B['valid']
     cov[ys, xs] = True
     wsum[ys[v], xs[v]] = 1.0; nx[ys[v], xs[v]] = n[v, 0] / np.maximum(n[v, 2], 0.2); ny[ys[v], xs[v]] = n[v, 1] / np.maximum(n[v, 2], 0.2); hh[ys[v], xs[v]] = B['h'][v]
-# peso suave: 1 adentro de lo valido, cae a 0 en ~6 texeles hacia lo no valido (muneca cortada del escaneo)
-wv = np.clip(gaussian_filter(wsum, 3.0) * 2.0 - 1.0, 0, 1) * wsum
-# relleno hacia afuera de las islas (bordes del UV) con lo propio
+# peso suave del escaneo. v2 (06/12 14:5x, Agustin: "cortes en la malla visibles", "texturas de unas desplazadas"):
+#  - el suavizado se normaliza por la cobertura: antes caia a 0 tambien en el BORDE de cada isla y dejaba ahi una franja del normal
+#    viejo (la costura que se veia en la base de los dedos y el costado de la mano); ahora solo cae junto a lo no valido (muneca)
+#  - cerca de las unas vuelve el normal anterior (el de TorsoBody, que coincide con la una pintada): la una del escaneo cae en otro
+#    lugar y es mas grande; 0 hasta NAIL0 texeles del borde de la una pintada, completo a NAIL1
 from scipy.ndimage import distance_transform_edt
-_, (fy, fx) = distance_transform_edt(wsum < 0.5, return_indices=True)
-near = (distance_transform_edt(wsum < 0.5) < 6) & ~cov
-for arr in (nx, ny, hh): arr[near] = arr[fy[near], fx[near]]
-wv[near] = 1.0
+NAIL0, NAIL1 = 10.0, 28.0
+covf = cov.astype(np.float64)
+rr = gaussian_filter(wsum, 3.0) / np.maximum(gaussian_filter(covf, 3.0), 1e-6)
+wv = np.clip(rr * 2.0 - 1.0, 0, 1) * wsum
+Mk = np.load(MASK).astype(np.float64) / 255.0
+nail = np.kron(Mk[..., 2] > 0.5, np.ones((2, 2), bool)) & cov
+dn = distance_transform_edt(~nail); tn = np.clip((dn - NAIL0) / (NAIL1 - NAIL0), 0, 1); wn = tn * tn * (3 - 2 * tn)
+wv *= wn
+# en el anillo alrededor de la una (entre la una pintada y donde vuelve el escaneo) el normal anterior va atenuado: sin eso volvian
+# ahi las arrugas marcadas de la falange; dentro de la una y la cuticula (4 texeles) queda entero
+tf = np.clip((dn - 4.0) / 6.0, 0, 1); fb = 1.0 - 0.65 * tf * tf * (3 - 2 * tf); fb = np.where(cov, fb, 1.0)
+sx = sx * fb; sy = sy * fb
 ox = sx * (1 - wv) + K * nx * wv; oy = sy * (1 - wv) + K * ny * wv
+# relleno hacia afuera de las islas de la mano con el resultado final (32 texeles: sirve hasta el mip 4), sin pisar el brazo
+Z4 = np.load('/home/user/w/tex/bake4k.npz'); anyc = np.zeros((4096, 4096), bool); anyc[Z4['ys'].astype(np.int64), Z4['xs'].astype(np.int64)] = True
+anyc = anyc.reshape(S, 2, S, 2).any((1, 3)) | cov
+dd_, (fy, fx) = distance_transform_edt(~cov, return_indices=True)
+near = (dd_ < 32) & ~anyc
+for arr in (ox, oy, hh, wv): arr[near] = arr[fy[near], fx[near]]
 n = np.stack([ox, oy, np.ones_like(ox)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
 out = a.copy(); out[..., 0] = np.round((n[..., 0] * 0.5 + 0.5) * 255); out[..., 1] = np.round((n[..., 1] * 0.5 + 0.5) * 255)
-np.save(OUT, out)
+np.save(OUT, out); np.save(OUT.replace('.npy', '_wv.npy'), wv.astype(np.float32))
 hand = wv > 0.5
 print('manos: pendiente media antes %.3f, ahora %.3f' % (np.hypot(sx, sy)[hand].mean(), np.hypot(ox, oy)[hand].mean()))
 # oclusion: pliegue hundido (mm) -> 1 abierto .. 0.35 fondo del pliegue; suave (sigma 1 texel de 2048)
 cav = np.clip(-hh / 0.30, 0, 1) * wv; ao = 1.0 - 0.65 * gaussian_filter(cav, 1.0)
 ao1 = ao.reshape(1024, 2, 1024, 2).mean((1, 3))
-M = np.load(MASK).astype(np.float64) / 255.0
+M = Mk
 img = np.concatenate([M[..., :3], ao1[..., None]], 2); mips = []
 while True:
     mips.append(img)

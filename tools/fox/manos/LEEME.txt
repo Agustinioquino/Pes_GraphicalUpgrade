@@ -21,3 +21,10 @@ final: manos del escaneo, brazo de nrm_split.py; oclusion en el alfa de pes_limb
 formas_escaneo.py <hand entrada> <bake.npz> <salida> [k=0.5] [tope=1.8]: pasa "un poco" la forma del escaneo a la malla de la mano
 (D de bake_scan.py suavizado y pesado por la confianza, tope suave, caida a 0 hacia la muneca: el anillo no se mueve). Mismos
 vertices, indices, UV y pesos: los datos pes_hand_*.dds y x302 / y302 siguen valiendo.
+
+06/12 (c) costuras y unas (Agustin 11:48-11:52 "texturas de unas desplazadas", "cortes en la malla visibles", "evita costuras en las
+texturas evita desplazamientos"): run_v2.sh = compose.py v2 (el peso del escaneo ya no cae en el borde de cada isla; cerca de la una
+pintada vuelve el normal anterior, atenuado en el anillo) -> seam_fix.py (iguala en 3D los dos lados de cada borde de isla: normal en
+espacio del modelo, color de los 6 tonos, srm, trm y oclusion; relleno de 32 texeles hacia afuera) -> write_mask.py. costuras.py mide
+los 388 pares de costura de cada mano: normal de sombreado 3.5 -> 1.0 grados, color 2.4 -> 1.0 / 255. La malla ya era continua
+(6310 posiciones unicas, normal identica a los dos lados y en la malla de suciedad, unico borde abierto = anillo de la muneca).
