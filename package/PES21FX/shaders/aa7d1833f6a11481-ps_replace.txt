@@ -445,6 +445,7 @@ void main(
                            saturate(0.75 * acE + 0.3 * acF));                 // antebrazo
       float gK = 0.45 + 1.1 * dot(gW, gAct) + 0.45 * (1.0 - saturate(dot(gW, float4(1, 1, 1, 1))));   // tono base 0.45 (codo y bordes: fijo)
       float aK = saturate(0.55 * dG) * gK * (1.0 + 0.5 * vrWa - 0.6 * vrWr) * (1.0 + 1.2 * saturate(IniParams.Load(int2(376,0)).w));   // (08/11 m) como el relieve teselado
+      { float aT, aTh; PesArmFrame(float3(abs(pR.x), pR.y, pR.z), aT, aTh); aK *= 1.0 - PesArSS(0.385, 0.415, aT); }   // (06/12 b) el brazo nuevo es mas corto: los grupos horneados sobre TorsoBody llegaban al borde de la muneca (linea con la mano)
       r2.xy += aK * pesArmAnatN.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN).xy;
       float l2 = dot(r2.xy, r2.xy); if (l2 > 0.94) r2.xy *= rsqrt(l2 / 0.94);
       anatCav = saturate(aK) * (1.0 - pesArmAnatC.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN).x);

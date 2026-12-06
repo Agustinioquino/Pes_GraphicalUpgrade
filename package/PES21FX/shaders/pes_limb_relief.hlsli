@@ -264,11 +264,14 @@ float2 PesArLine(float t, float th, float ta, float tha, float tb, float thb, fl
 float PesArB(float t, float th, float t0, float th0, float st, float sth) { return PesArG((t - t0) / st) * PesArG(PesLrDth(th, th0) / sth); }
 // altura (m) del detalle muscular del brazo, + = bulto (sin pose: las separaciones de base)
 // (08/11 l) el apagado del relieve del brazo en el hombro y la muneca (igual que en PesArmH)
-float PesArmReliefKeep(float3 p) { float t, th; PesArmFrame(p, t, th); return PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.41, 0.43, t)); }
+// (06/12 b, Agustin: "si viene de lo de hoy" la linea fina de la muneca) el brazo nuevo termina en t 0.422..0.436 (el de TorsoBody
+// en 0.43+): la rampa 0.41..0.43 dejaba la base del relieve teselado (0.8 mm x4) en 0.13..0.37 junto al borde, que esta fijo -> labio en la
+// union con la mano. Ahora llega a 0 en t 0.415, antes del borde.
+float PesArmReliefKeep(float3 p) { float t, th; PesArmFrame(p, t, th); return PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.385, 0.415, t)); }
 
 float PesArmH(float3 p) {
     float t, th; PesArmFrame(p, t, th);
-    float keep = PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.41, 0.43, t));   // nada en la costura del hombro ni en la mano
+    float keep = PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.385, 0.415, t));   // nada en la costura del hombro ni en la mano
     if (keep <= 0.0) return 0.0;
     float h = 0.0;
     [unroll] for (int i = 0; i < 15; i++) {
