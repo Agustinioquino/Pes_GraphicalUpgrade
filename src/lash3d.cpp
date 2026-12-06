@@ -12,6 +12,10 @@
 // El VS sabe que dibujo es por su b13 (PESLash: x = 0x4C415348 'LASH', y = primera capa); cualquier otro dibujo con ese VS (el
 // estadio usa el mismo VS 66917213) no tiene esa marca y queda exacto como antes.
 // Fila 562: x capas extra (0..3), y curva (1 = normal), z cuanto tapan en el atlas (0 = sin sombra), w on. Fila vacia = apagado.
+// (06/12, Agustin: "se ve mal, muchos pelos muy comprimido baja resolucion, pelo muy largo" + "podrias darle volumen 3d?" -> vista
+// previa con hebras "perfecto") w562 = 2: HEBRAS 3D (pes_lashhair_gs.hlsl): el dibujo de la tira se repite con ese GS y el PS de las
+// hebras de ceja (facegen.cpp, BrowStrandsBegin) y la tira plana del juego se dibuja con un PS que descarta (no se ve). En ese modo
+// x562 = cantidad (0 = la de la vista previa, +25 % por punto), y = curva, z > 0 = sombra de contacto sobre el ojo / parpado.
 #include "core.h"
 
 namespace fx {
@@ -20,6 +24,9 @@ static ID3D11Buffer* s_cb[2] = {};                 // capa base 0 (el dibujo del
 static ID3D11GeometryShader* s_atGS = nullptr;
 static ID3D11PixelShader* s_atPS = nullptr;
 static ID3D11SamplerState* s_smp = nullptr;
+static ID3D11GeometryShader* s_hairGS = nullptr;     // (06/12) w562 = 2: hebras 3D
+static ID3D11GeometryShader* s_hairShGS = nullptr;   // su sombra de contacto
+static ID3D11PixelShader* s_hidePS = nullptr;        // la tira plana del juego no se ve
 static bool s_tried = false;
 static std::atomic<int> s_draws{0}, s_atDraws{0};
 
@@ -38,16 +45,29 @@ static void Ensure() {
     if (ID3DBlob* b = CompileNamedShader(L"pes_lashat_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_atPS); b->Release(); }
     { D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
       if (FAILED(g_dev.dev->CreateSamplerState(&sd, &s_smp))) s_smp = nullptr; }
-    Log("pestanas 3D (562): marcas %s %s, atlas GS %s PS %s, sampler %s", s_cb[0] ? "si" : "NO", s_cb[1] ? "si" : "NO", s_atGS ? "si" : "NO", s_atPS ? "si" : "NO", s_smp ? "si" : "NO");
+    if (ID3DBlob* b = CompileNamedShader(L"pes_lashhair_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hairGS); b->Release(); }
+    if (ID3DBlob* b = CompileNamedShader(L"pes_lashhairsh_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hairShGS); b->Release(); }
+    if (ID3DBlob* b = CompileNamedShader(L"pes_lashhide_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hidePS); b->Release(); }
+    Log("pestanas 3D (562): marcas %s %s, atlas GS %s PS %s, sampler %s; hebras 3D (w562 = 2): GS %s, sombra %s, tira oculta %s", s_cb[0] ? "si" : "NO", s_cb[1] ? "si" : "NO", s_atGS ? "si" : "NO", s_atPS ? "si" : "NO", s_smp ? "si" : "NO",
+        s_hairGS ? "si" : "NO", s_hairShGS ? "si" : "NO", s_hidePS ? "si" : "NO");
 }
 void Lash3DReload() {
     for (auto*& b : s_cb) if (b) { b->Release(); b = nullptr; }
     if (s_atGS) { s_atGS->Release(); s_atGS = nullptr; }
     if (s_atPS) { s_atPS->Release(); s_atPS = nullptr; }
     if (s_smp) { s_smp->Release(); s_smp = nullptr; }
+    if (s_hairGS) { s_hairGS->Release(); s_hairGS = nullptr; }
+    if (s_hairShGS) { s_hairShGS->Release(); s_hairShGS = nullptr; }
+    if (s_hidePS) { s_hidePS->Release(); s_hidePS = nullptr; }
     s_tried = false;
 }
-bool Lash3DOn() { return g_cfg.live[562][3] > 0.5f; }
+bool Lash3DOn() { return g_cfg.live[562][3] > 0.5f && g_cfg.live[562][3] < 1.5f; }   // tira 3D (curva + capas); w562 = 2 = hebras
+bool Lash3DHair() { return g_cfg.live[562][3] >= 1.5f; }
+bool Lash3DHairReady() { if (!Lash3DHair()) return false; Ensure(); return s_hairGS && s_hidePS && s_smp; }
+ID3D11GeometryShader* Lash3DHairGS() { return s_hairGS; }
+ID3D11GeometryShader* Lash3DHairShGS() { return g_cfg.live[562][2] > 0.001f ? s_hairShGS : nullptr; }
+ID3D11PixelShader* Lash3DHidePS() { return s_hidePS; }
+void Lash3DHairNote() { static std::atomic<int> n{0}; if (n.fetch_add(1) == 0) Log("pestanas 3D: primer dibujo con hebras 3D (tira plana oculta)"); }
 bool Lash3DIsLash(uint64_t vsHash, uint64_t psHash) { return vsHash == kVSLash3D && psHash == kPSLash3D; }
 // antes del dibujo de la tira: la marca con la capa 0 en b13 del VS (la DLL guarda y devuelve el b13 anterior)
 bool Lash3DBefore(ID3D11DeviceContext* c) {

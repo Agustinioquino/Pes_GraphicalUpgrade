@@ -860,7 +860,13 @@ bool BrowWanted(ID3D11DeviceContext* c, const FaceGenExtra& ex, uint64_t vsHash)
 // (04/11 i, Agustin: "puedes darle hebras a las pestanas?") la tira de pestanas: VS 66917213 (reemplazo de expresiones) + PS del
 // juego f0d74b9c; fila 368.x prende. Se repite con pes_lash_gs y el PS de las hebras (BrowStrandsBegin con vsHash = kVSLash)
 bool LashWanted(ID3D11DeviceContext* c, uint64_t vsHash, uint64_t psHash) {
-    if (vsHash != kVSLash || psHash != 0xf0d74b9c069f3ee3ULL || g_cfg.live[368][0] < 0.5f) return false;
+    if (vsHash != kVSLash || psHash != 0xf0d74b9c069f3ee3ULL) return false;
+    if (Lash3DHair()) {   // (06/12 55gg2s) w562 = 2: hebras 3D (pes_lashhair_gs) con el PS de las hebras; no depende de la fila 368
+        EnsureBrowShaders();
+        if (!Lash3DHairReady() || !s_browPS || !s_browRS) return false;
+        return LashPick(c);   // solo las caras elegidas (x77 mas cercanas a menos de y75 m); las demas quedan con la tira del juego
+    }
+    if (g_cfg.live[368][0] < 0.5f) return false;
     if (Lash3DOn()) return false;   // (03/12 55gg2s, Agustin: "las cejas con hebras funcionan mal") las pestanas 3D (562) reemplazan a las hebras
     if (!s_lashGS || !s_browPS) return false;   // los shaders se compilan en Present (EnsureBrowShaders)
     return LashPick(c);   // (12/11) solo las pestanas de las caras elegidas
@@ -869,7 +875,8 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     const bool lash = vsHash == kVSLash;
     if (!s_browPS || !s_browRS) return false;
     if (!lash && (!ex || !ex->seedMap || !ex->browMap)) return false;
-    ID3D11GeometryShader* gs = lash ? s_lashGS : s_browGS[vsHash == kVSFaceAnim ? 1 : 0];
+    const bool lashHair = lash && Lash3DHair();   // (06/12 55gg2s) hebras 3D de pestanas
+    ID3D11GeometryShader* gs = lash ? (lashHair ? Lash3DHairGS() : s_lashGS) : s_browGS[vsHash == kVSFaceAnim ? 1 : 0];
     if (!lash && HairFwdWanted() && s_browGSso[vsHash == kVSFaceAnim ? 1 : 0] && s_hfSO) gs = s_browGSso[vsHash == kVSFaceAnim ? 1 : 0];   // (08/11 v)
     if (!gs) return false;
     // (12/11) el tope de caras ya lo decide BrowWanted (las x77 mas cercanas); aca queda solo un tope de seguridad de dibujos por
@@ -900,7 +907,8 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     }
     static std::atomic<int> s_logged{0};
     static std::atomic<int> s_lashLogged{0};
-    if (lash) { if (s_lashLogged.fetch_add(1) < 2) Log("pestanas: dibujo de hebras sobre la tira (%u indices)", ex ? ex->browCount : 0u); }
+    if (lashHair) Lash3DHairNote();
+    else if (lash) { if (s_lashLogged.fetch_add(1) < 2) Log("pestanas: dibujo de hebras sobre la tira (%u indices)", ex ? ex->browCount : 0u); }
     else if (s_logged.fetch_add(1) < 2) Log("cejas v2: primer dibujo de hebras (VS %s, profundidad del juego func %d, %s, cara %s)", vsHash == kVSFaceAnim ? "455eb97b" : "faab87ee", (int)origFunc, reversed ? "invertida" : "normal", ex->id.empty() ? "?" : ex->id.c_str());
     // el VS (reemplazo del mod) queda como esta: sus salidas son la entrada del GS. Teselacion fuera (el GS va despues del VS).
     c->HSSetShader(nullptr, nullptr, 0); c->DSSetShader(nullptr, nullptr, 0);
@@ -913,7 +921,7 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     ID3D11ShaderResourceView* hm = lash ? nullptr : ex->seedMap; c->GSSetShaderResources(26, 1, &hm);
     ID3D11ShaderResourceView* bm = lash ? nullptr : ex->browMap; c->GSSetShaderResources(27, 1, &bm);
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->GSSetShaderResources(120, 1, &prm); c->PSSetShaderResources(120, 1, &prm);
-    c->GSSetSamplers(0, 1, &s_samp);
+    { ID3D11SamplerState* sm = lashHair ? Lash3DAtlasSampler() : s_samp; c->GSSetSamplers(0, 1, &sm); }   // (06/12) lineal con borde fijo (la raiz se busca arriba de la banda)
     // (04/11 e, Agustin: "las cejas no salen desde el modelo del rostro o se ven separadas") si este dibujo de la cara esta teselado
     // (hay DS puesto), el GS repite el corrimiento del DS en la raiz: t121 = parametros (solo como aviso "teselado"), t23 / t24 =
     // las texturas del relieve que la teselacion le dio al DS. Sin teselacion t121 queda vacio y la raiz va sobre el triangulo.
@@ -928,7 +936,7 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     c->RSSetState(s_browRS);   // sin culling (cintas vistas de ambos lados)
     if (useDSS) c->OMSetDepthStencilState(useDSS, s.ref);
     s.strandDSS = useDSS; s.strandGS = gs;
-    s.shadowGS = s_shGS[lash ? 2 : (vsHash == kVSFaceAnim ? 1 : 0)];
+    s.shadowGS = lashHair ? Lash3DHairShGS() : s_shGS[lash ? 2 : (vsHash == kVSFaceAnim ? 1 : 0)];
     if (!lash && HairFwdWanted() && HairFwdActive() && s_hfSO2 && s_hsPS && s_shGSso[vsHash == kVSFaceAnim ? 1 : 0]) { s.shadowGS = s_shGSso[vsHash == kVSFaceAnim ? 1 : 0]; s.shadowFwd = true; }   // (08/11 v)
     c->OMGetBlendState(&s.blend, s.blendF, &s.blendM);
     s_stDraw++;
