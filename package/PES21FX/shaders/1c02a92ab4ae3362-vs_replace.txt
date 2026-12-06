@@ -277,8 +277,8 @@ void main(
       if (nm > 1) { float4 M1 = IniParams.Load(int2(188, 0)); pm1 = sideS * (1.0 - smoothstep(0.55, 1.0, length(hp - M1.xyz) / max(M1.w, 1e-3))); }
     }
     o4.w = pm0; o5.w = pm1;
-    // (06/12 r6b39o) pecho y espalda bajo la camiseta: no se dibujan (PS: v5.w > 3 -> discard). o5.w = marca del musculo (-1..1)
-    o5.w += 4.0 * PesTorsoHide(v0.xyz, v1.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));
+    // (06/12 r6b39o) pecho, espalda y union del cuello bajo la camiseta: no se dibujan (PS: v5.w > 3 -> discard). o5.w = marca del musculo (-1..1)
+    o5.w += 4.0 * PesTorsoHide(v0.xyz, v1.xyz, PesVariantKnown(), PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));
   }
   {   // (24/10 c) tono de piel por jugador: un punto del dibujo en el mundo (pes_skintone.hlsli) -> entrada mas cercana (se, arriba)
       // (24/10 g) + cuanto de torso; (26/10) tambien sin entrada (999 + ...): el PS lo usa para las variantes del torso

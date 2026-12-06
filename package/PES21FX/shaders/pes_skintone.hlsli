@@ -193,13 +193,20 @@ float PesCharShirtType(float3 org) {
   }
   return -1.0;
 }
-// (06/12 r6b39o) Agustin: "que el torso en el pecho no se renderice al tener la remera, para evitar que se traspase". Cuanto
-// del pecho / espalda de este vertice (reposo) se deja de dibujar (el PS lo descarta con > 0.75) si el personaje lleva camiseta.
-// Fila 595: x on, y cm debajo del anillo del cuello adelante (8: el cuello de shirt_* llega a 5.8), z cm atras (5: llega a 3.7), w cintura m (1.10:
-// lo que asoma si la camiseta se levanta queda). Solo lo que mira adelante o atras (los costados y la axila se ven por la manga),
-// lejos del hombro (10 cm). El personaje tiene que estar en la lista de camisetas a menos de 30 cm (la lista de PesCharHasShirt
-// acepta 60 cm por el atraso de 2-3 cuadros; aca menos, para no vaciar el pecho de uno sin camiseta abrazado a otro)
-float PesTorsoHide(float3 rest, float3 n, float3 org) {
+// (06/12 r6b39o) Agustin: "que el torso en el pecho no se renderice al tener la remera, para evitar que se traspase"; despues
+// "la union del cuello tampoco se dibuja con la remera puesta", "sin el torso dibujado con la camisa no se ve el hueco" y "no
+// todo, la parte de abajo si, y los hombros". Con camiseta no se dibujan: el pecho y la espalda (lo que mira adelante o atras) y
+// la union con el cuello de la cara, toda la vuelta (el pedacito del torso que sube 2 cm sobre el anillo y hasta y595 cm abajo).
+// Se siguen dibujando la parte de abajo (debajo de w595 m), los hombros (10 cm desde la costura) y los costados. Medido: el cuello
+// de la cara (face_high malla 0) baja hasta el borde del cuello de shirt_* (adelante 5.8 cm bajo el anillo, costados 1.1-1.9,
+// atras 3.1): lo que deja ver la camiseta lo tapa el cuello de la cara, como en el juego original. Devuelve cuanto de este
+// vertice (reposo) se deja de dibujar (el PS lo descarta con > 0.75). Solo en mallas que la DLL conoce (known = t127 con datos:
+// torso de TorsoBody o del modelo unico; un cuello suelto como neck.fmdl no tiene datos y no se toca); |x| < 30 cm (manos fuera).
+// Fila 595: x on, y cm de la union bajo el anillo (4), w cintura en m (1.10); z sin uso. El personaje tiene que estar en la lista
+// de camisetas a menos de 30 cm (la lista de PesCharHasShirt acepta 60 cm por el atraso de 2-3 cuadros; aca menos, para no
+// vaciar el torso de uno sin camiseta abrazado a otro)
+float PesTorsoHide(float3 rest, float3 n, bool known, float3 org) {
+  if (!known) return 0.0;
   float4 H = IniParams.Load(int2(595, 0));
   if (H.x < 0.5) return 0.0;
   if (IniParams.Load(int2(320, 0)).z < 0.5) return 0.0;   // la DLL: no hay camisetas en escena
@@ -215,16 +222,16 @@ float PesTorsoHide(float3 rest, float3 n, float3 org) {
   if (dmin > 0.09) return 0.0;
   float3 p = float3(abs(rest.x), rest.y, rest.z);
   n *= rsqrt(max(dot(n, n), 1e-8));
-  float fb = PesSS(0.30, 0.60, abs(n.z));
-  float arm = PesArmPart(rest, -0.10, -0.06);
+  float fb = PesSS(0.30, 0.60, abs(n.z));                     // pecho / espalda (los costados quedan)
   const float3 cN = float3(0.0, 1.5223, 0.0552), nN = float3(0.0, 0.8564, 0.5163), e2 = float3(0.0, 0.5163, -0.8564);
   float3 qn = p - cN; float sN = dot(qn, nN); float3 wn = qn - sN * nN;
   float lw = max(length(wn), 1e-5); float ct = dot(wn, e2) / lw;           // -1 adelante, +1 atras
-  float hN = 0.00037 - 0.00183 * ct - 0.01279 * (2.0 * ct * ct - 1.0);
-  float dN = lerp(H.y > 0.0 ? H.y : 8.0, H.z > 0.0 ? H.z : 5.0, saturate(ct * 0.5 + 0.5)) * 0.01;
-  float neck = PesSS(-dN, -dN + 0.025, sN - hN);
+  float hN = 0.00037 - 0.00183 * ct - 0.01279 * (2.0 * ct * ct - 1.0);    // altura del anillo del cuello en ese angulo
+  float dU = (H.y > 0.0 ? H.y : 4.0) * 0.01;
+  float uni = PesSS(-dU - 0.01, -dU, sN - hN) * (1.0 - PesSS(0.12, 0.15, lw));   // union con el cuello, toda la vuelta
   float wy = H.w > 0.5 ? H.w : 1.10;
-  return fb * (1.0 - arm) * (1.0 - neck) * PesSS(wy, wy + 0.05, p.y) * PesTorsoMask(rest);
+  float tor = (1.0 - PesArmPart(rest, -0.004, 0.004)) * (1.0 - PesSS(0.30, 0.33, p.x));
+  return tor * max(fb * (1.0 - PesArmPart(rest, -0.10, -0.06)) * PesSS(wy, wy + 0.05, p.y), uni);
 }
 // (02/11) y351 / z351: brazos de tamano original. Agustin: con el achicado del fpk (2 mm + el corrimiento del hombro) y los insets
 // de las filas 320 / 351 el brazo que se ve debajo de la manga queda angosto. Desde z351 cm del hombro (fundido de 6 cm antes) el

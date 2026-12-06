@@ -46,6 +46,8 @@ float PesVarNeckKeep(float3 rest) {
   return smoothstep(0.0, 0.06, sqrt(dy * dy + dr * dr));
 }
 Texture2D<float4> g_varData : register(t127);
+// (06/12 r6b39o) la DLL dio datos para esta malla (torso / brazos / manos conocidos por cantidad de indices)
+bool PesVariantKnown() { uint w = 0, h = 0; g_varData.GetDimensions(w, h); return w > 0; }
 // mezcla la variante tv sobre la posicion / normal / tangente de reposo del vertice vid (solo si t127 tiene los datos de esta
 // malla y la posicion de reposo coincide con alguna version: si no, no toca nada).
 // (26/10 b) datos de 10 filas por version: 0 reposo, 1..3 robusto, 4..6 atletico, 7..9 BASE (el relieve del normal map de
