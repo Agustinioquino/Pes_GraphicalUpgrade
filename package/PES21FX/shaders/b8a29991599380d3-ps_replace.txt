@@ -1097,7 +1097,7 @@ void main(
       // (04/11) la luz solo atraviesa tejido si entra por el otro lado: piel de espaldas al sol. Antes 0.3 + dot dejaba pasar
       // la piel de frente en la sombra de la nariz / ceja / pelo, donde el 'grosor' medido es el aire entre los dos -> manchas
       // naranjas con el borde de esa sombra. Las zonas gruesas (mejilla, frente) pesan menos segun el mapa de SSS del juego.
-      float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
+      float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin)) * PesV5TransZone(thin);   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
       float3 transSM = Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
       float3 pesTrM = PesSkinV5() ? transSM : max(transSM, transm * visT * 0.5);   // (04/12 08uxdh) piel v5: donde se mide el grosor real manda solo el (la direccional inventada queda para cuando no hay medida)   // sin perder el contraluz direccional cuando el mapa no alcanza
       o0.xyz += (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // borde de la caja del atlas: fundido con la direccional

@@ -53,4 +53,17 @@ float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 20.0 : 
 float PesV5TransThick(float thickM, float cBack) { if (!PesSkinV5()) return thickM; float c = clamp(cBack, 0.1, 1.0); return thickM + min(0.0006 * sqrt(1.0 - c * c) / c, 0.006); }
 // la luz que atraviesa sale solo por la piel de espaldas a la luz (del lado iluminado el grosor medido es 0 y daba el maximo)
 float PesV5BackLo(float lo) { return PesSkinV5() ? 0.0 : lo; }
+// (06/12 08uxdh, capturas de Agustin de las 08:40: el borde de adentro del parpado de abajo, el lagrimal, la comisura y el fondo de la
+// nariz brillaban naranja) con la v5 la contraluz por grosor medido sale solo donde la piel esta marcada bien fina (orejas, aletas de la
+// nariz): entra desde 0.30 de "fino" y a 0.60 esta entera (las orejas pasan de 0.6). Lo marcado a medias se enciende mucho menos. La cara
+// (5ce3) deja parpados y labios en 0.15 (sin contraluz) porque detras estan el ojo y los dientes: ahi la luz no atraviesa (el atlas de
+// grosor de la cabeza no ve el ojo y media 2 mm)
+float PesV5TransZone(float thin) { return PesSkinV5() ? smoothstep(0.30, 0.60, thin) : 1.0; }
+// (06/12 08uxdh, Agustin: "y a las sombras", "a la absorcion de la piel") oclusion de color: en un pliegue o un poro la luz que llega
+// al fondo rebota antes en las paredes, que son piel, y cada rebote se queda con el verde y el azul; por eso el fondo de una arruga de
+// verdad es rojizo y no gris. Formula de varios rebotes de Jimenez 2016 (GTAO, la que usa Unreal) con el color de la propia piel
+float3 PesV5OccColor(float vis, float3 alb) {
+  float3 a = 2.0404 * alb - 0.3324, b = -4.7951 * alb + 0.6417, c = 2.7552 * alb + 0.6903;
+  return max(vis, ((vis * a + b) * vis + c) * vis);
+}
 #endif

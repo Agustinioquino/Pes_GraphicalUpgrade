@@ -87,10 +87,12 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))) + (IniParams.Load(int2(331, 0)).x > 0.5 ? frac(m_timeParam.z * 7.31) : 0.0));
   float3 sE[26]; float sW[26]; float sL[26];
   float lSum = L0, lW = 1.0;
+  float nTry = 0.0, nOk = 0.0;   // (06/12) lecturas anchas que caen en piel / que se intentaron: al lado del ojo, de la boca o del pelo faltan
   [unroll] for (int i = 0; i < 26; i++) {
     sE[i] = 0.0; sW[i] = 0.0; sL[i] = L0;
     int gi = kSmG[i];
     if (fG[gi] <= 0.0) continue;
+    if (gi >= 3) nTry += 1.0;
     float rmm = kSmQ[i] * kSkS[gi];   // milimetros del perfil
     float a = rot + i * 2.3999632;
     float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * sPx) * rb;
@@ -100,6 +102,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float dRaw = inDepth.SampleLevel(sPoint, uvS, 0).x;   // una sola lectura de profundidad: posicion y prueba de boca visible
     if (mmW2 > 0) { float mz = inMouth.Load(int3(min((uint2)(uvS / rb), uint2(mmW2 - 1, mmH2 - 1)), 0)); if (mz > 0.0 && abs(mz - dRaw) <= 1e-6 + 2e-4 * abs(dRaw)) continue; }
     float3 Ps = PesSssPos(uvS, m_projectionParam.z / (dRaw - m_projectionParam.w));
+    if (gi >= 3) nOk += 1.0;
     // distancia real entre los dos puntos de la piel, en milimetros del perfil. La lectura se eligio a rmm sobre la pantalla: si de
     // verdad esta mas lejos (piel de costado, otro lado de un borde) pesa menos, lo que diga su gaussiana
     float r3 = length(Ps - P0) * 1000.0 / (wS * capS);
@@ -117,6 +120,10 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // nada por debajo de 0.35) es pigmento o pelo pintado (la linea de las pestanas, un lunar, un tatuaje, el fondo de la nariz) y
   // queda como esta: no se aclara ni se enrojece
   float lRef = max(lSum / lW, 1e-3) * 0.92;
+  // (06/12 08uxdh, capturas de Agustin: el borde de adentro del parpado de abajo brillaba) al lado del ojo, de la boca o del pelo el
+  // "alrededor" sale solo del lado de la piel, que es mas claro que el borde mojado y rojo del parpado: lo tomaba por surco y lo
+  // aclaraba. Con menos de 90 % de las lecturas anchas en piel la luz dentro del surco se apaga de a poco (nada con 60 % o menos)
+  kCav *= nTry > 0.0 ? smoothstep(0.6, 0.9, nOk / nTry) : 1.0;
   float q0 = L0 / lRef;
   float cav0 = 1.0 - kCav * skin0 * smoothstep(0.35, 0.6, q0) * (1.0 - clamp(q0, 0.6, 1.0));
   float3 acc = wC * c0 * cav0, wsum = wC;
