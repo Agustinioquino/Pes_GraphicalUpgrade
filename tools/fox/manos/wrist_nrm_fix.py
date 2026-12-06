@@ -52,6 +52,32 @@ o = img.astype(np.float32).copy()
 MODE = int(sys.argv[8]) if len(sys.argv) > 8 else 1   # 1 = deja la forma suave (borroso sigma 4) y saca el detalle fino; 0 = plano
 base = 127.5 + 0 * o[..., :2]
 if MODE: base = np.dstack([ndimage.gaussian_filter(o[..., c], 4) for c in range(2)])
-o[..., :2] = base + (o[..., :2] - base) * k[..., None]
+if MODE == 2:
+    # (Agustin 23:53: "que no quede como borrado, llena ese espacio de manera organica") la franja queda sin el relieve de la linea
+    # (forma plana) pero con el detalle fino (poros, pliegues chicos) copiado de la piel de al lado: para cada texel de la franja se
+    # toma el paso alto (n - gauss 3) del texel corrido SHIFT mm hacia adentro de su isla, siguiendo el gradiente de la distancia.
+    SH_H, SH_A = 7.0e-3, 4.5e-3
+    dd = np.where(cov, dist, np.nan); dfill = np.where(cov, dist, dist[idx[0], idx[1]]) if False else np.where(np.isfinite(dist), dist, 0.0)
+    dsm = ndimage.gaussian_filter(np.where(cov, dist, 0.0), 3); wsm = ndimage.gaussian_filter(cov.astype(float), 3)
+    dsm = dsm / np.maximum(wsm, 1e-6); dsm[wsm < 0.05] = np.nan
+    gy, gx = np.gradient(dsm); gm = np.hypot(gx, gy)
+    band = (k < 0.999) & np.isfinite(gm) & (gm > 1e-6)
+    hp = o[..., :2] - np.dstack([ndimage.gaussian_filter(o[..., c], 3) for c in range(2)])
+    ys, xs = np.nonzero(band)
+    near_, idx_ = ndimage.distance_transform_edt(~band, return_indices=True)
+    sh = np.where(isH[ys, xs] | isH[idx[0][ys, xs], idx[1][ys, xs]], SH_H, SH_A)
+    stp = sh / gm[ys, xs]; ux = gx[ys, xs] / gm[ys, xs]; uy = gy[ys, xs] / gm[ys, xs]
+    sx = xs + ux * stp; sy = ys + uy * stp
+    src = np.dstack([ndimage.map_coordinates(hp[..., c], [sy, sx], order=1, mode='nearest') for c in range(2)])[0]
+    # sanity: el origen debe caer en piel sin tocar (k ~ 1); si no, se usa el detalle propio atenuado
+    ksrc = ndimage.map_coordinates(k, [sy, sx], order=1, mode='nearest')
+    good = ksrc > 0.95
+    det = np.where(good[:, None], src, hp[ys, xs] * 0.0)
+    kk = k[ys, xs][:, None]
+    o[ys, xs, :2] = 127.5 + (o[ys, xs, :2] - 127.5) * kk + det * (1 - kk)
+    print('franja %d texeles, con detalle copiado %.1f %%' % (len(ys), 100 * good.mean()))
+    np.savez(out.replace('.npy', '_franja.npz'), ys=ys, xs=xs, sy=sy, sx=sx, k=k[ys, xs], good=good)   # para wrist_color_fix.py
+else:
+    o[..., :2] = base + (o[..., :2] - base) * k[..., None]
 np.save(out.replace('.npy', '_dist.npy'), np.where(cov, dist, np.inf).astype(np.float32)); np.save(out, np.clip(np.round(o), 0, 255).astype(np.uint8)); np.save(out.replace('.npy', '_k.npy'), k.astype(np.float32))
 print('texeles tocados %d (k < 0.99), cubiertos %d, relleno %d' % ((k < 0.99).sum(), (cov & (k < 0.99)).sum(), fill.sum()))
