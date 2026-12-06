@@ -27,6 +27,9 @@
 namespace fx {
 std::atomic<int> g_grassLevelOff{0};   // (13/11) prueba automatica (menutest.cpp): bits 0..2 niveles, bit 3 hojas 3D
 std::atomic<int> g_grassSeenFrame{-1000000};   // (13/11 sk9ema) ultimo cuadro con el pasto de la cancha (wind.cpp: bajo techo)
+// (21/11 3icxbh) laboratorio de animaciones en el Editar (motorlab.cpp): el pasto del editor (x393) empieza en este z (m) y no entra al
+// foso del banco del estadio puesto en la escena. 1e9 = sin corte
+std::atomic<float> g_grassEdCutZ{1.0e9f};
 
 static const uint64_t kGrassVS = 0x498b30bad256e8edULL;
 static const uint64_t kGrassPS = 0x18afff0f79d9aaa5ULL;   // PS de las hojas (G-buffer): solo desde ese dibujo se guarda estado y se emite
@@ -115,6 +118,7 @@ GrassDbg g_grassDbg;
 static std::atomic<int> s_preLast{0};   // (2/11 paso 10) niveles con prepasada de profundidad en la ultima emision (para el log)
 static void Why(const char* w) { g_grassDbg.why = w; }
 UINT g_bbW = 0, g_bbH = 0;
+static std::atomic<unsigned> s_passH{0};   // (28/11) alto del G-buffer cuando la base se acepto a otra resolucion (0 = la pantalla)
 
 static std::mutex s_cbMx;
 static void EnsureBuffers() {
@@ -1256,7 +1260,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
     const float narrowK = GrassLive(432, 0);
     const float narrowThr = (bladeOn && narrowK >= 0.5f) ? bladeThr * std::clamp(narrowK, 1.0f, 6.0f) : 0.0f;
     const float narrowMul = GrassLive(432, 2) > 0.05f ? std::clamp(GrassLive(432, 2), 0.5f, 3.0f) : 1.6f;
-    const float halfL = 52.5f + 3.0f, halfW = 34.0f + 3.0f, halfH = 0.5f * (float)(g_bbH ? g_bbH : 1080);
+    const float halfL = 52.5f + 3.0f, halfW = 34.0f + 3.0f, halfH = 0.5f * (float)(s_passH.load() ? s_passH.load() : (g_bbH ? g_bbH : 1080));
     ID3D11DeviceContext1* c1 = nullptr; c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1);
     // estado del contexto que se toca (se devuelve al final)
     GrassState prev; ShaderBind oldSh = {};
@@ -1321,6 +1325,8 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // pasa de 1000 px/m (T0, donde empieza el pasto del juego) y el nivel 0 no emitia nada: en el editor no hay pasto del juego, asi
         // que el nivel 0 va sin tope; y el alcance se mide desde el jugador (origen), no desde la camara, que con zoom queda a 15-40 m
         if (t_editor) cull[36] = 1.0f;
+        // (21/11) gPad[4].z = 1: corte en z (gPad[4].w): celdas por debajo de ese z no se emiten (laboratorio: el borde del foso del banco)
+        if (t_editor) { const float zc = g_grassEdCutZ.load(std::memory_order_relaxed); if (zc < 1.0e8f) { cull[38] = 1.0f; cull[39] = zc; } }
         // (11/11 m) gPad[4].y: relleno del atlas bajo las hojas 3D (y403); gPad[5] (hojas 3D) ya en los niveles 0..2: el nivel 0 cuenta sus
         // tarjetas con el alto del relleno donde hay hojas 3D (antes gPad[5] se llenaba despues y en los niveles 0..2 valia 0)
         cull[37] = bladeOn ? NatFill() : 0.0f;
@@ -1516,7 +1522,9 @@ static int RtvCount(ID3D11DeviceContext* c);
 static std::atomic<int> s_edFrame{-1}, s_edLog{0}, s_edOk{0};
 void GrassEditorAfterFace(ID3D11DeviceContext* c) {
     if (g_cfg.bypass || !g_dev.dev || g_cfg.live[393][0] < 0.5f) return;
-    if (g_cfg.live[255][3] < 0.5f || g_cfg.live[44][3] > 0.5f) return;   // misma condicion que la luz de prueba: escena de menu sin el sol del partido
+    // misma condicion que la luz de prueba: escena de menu sin el sol del partido; (21/11) con el laboratorio de animaciones (corte puesto) basta
+    // con que no sea un partido: el Motor puede tener el sol del editor
+    if (g_cfg.live[255][3] < 0.5f || (g_cfg.live[44][3] > 0.5f && g_grassEdCutZ.load(std::memory_order_relaxed) >= 1.0e8f)) return;
     const int f = s_frame.load();
     if (s_edFrame.load() == f) return;   // (08/11 j) ya emitido este cuadro: barato, antes de mirar los targets (ahora se llama tambien por el cuerpo)
     if (RtvCount(c) < 2) return;   // solo el G-buffer del visor (la cara tambien se dibuja en prepasadas)
@@ -1546,6 +1554,35 @@ static bool MainPass(ID3D11DeviceContext* c) {
     if (res) res->Release();
     g_grassDbg.rtW = w;
     return w == g_bbW;
+}
+// (28/11, Agustin: "el pasto no se ve de lejos", log 28/11: en el partido en vivo "pasto v3: llamadas 0, emisiones 0 (desde la base 0)" y
+// "base: hasta 0 dibujos por grabacion", pero la base 5e92 se dibuja con 5 targets; en la repeticion si emite. Desde el 16/11 11:38 ningun
+// partido tuvo pasto del mod en juego) la base de la cancha se acepta tambien si es el G-buffer (5 targets o mas) con la MISMA forma que la
+// pantalla aunque mida distinto (el juego dibuja la cancha a otra resolucion que el backbuffer). Cada rechazo se anota con sus medidas
+static std::atomic<int> s_baseRej[4], s_baseOkScaled{0};
+static std::atomic<unsigned> s_baseRejW{0}, s_baseRejH{0};
+static bool BaseMainPass(ID3D11DeviceContext* c, int nrt) {
+    if (MainPass(c)) return true;
+    ID3D11RenderTargetView* rtv = nullptr; c->OMGetRenderTargets(1, &rtv, nullptr);
+    if (!rtv) { s_baseRej[1]++; return false; }
+    ID3D11Resource* res = nullptr; rtv->GetResource(&res); rtv->Release();
+    ID3D11Texture2D* t = nullptr; UINT w = 0, h = 0;
+    if (res && SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t)) && t) { D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); w = d.Width; h = d.Height; t->Release(); }
+    if (res) res->Release();
+    s_baseRejW.store(w); s_baseRejH.store(h);
+    const bool sameShape = w >= 640 && h >= 360 && g_bbW && g_bbH && std::fabs((double)w * g_bbH - (double)h * g_bbW) <= 0.01 * (double)w * g_bbH;
+    if (nrt >= 5 && sameShape) { s_baseOkScaled++; s_passH.store(h); return true; }
+    s_baseRej[2]++;
+    return false;
+}
+static void BaseDiagLog() {
+    static double next = 0.0; const double tn = Now();
+    if (tn < next) return; next = tn + 10.0;
+    const int r0 = s_baseRej[0].exchange(0), r1 = s_baseRej[1].exchange(0), r2 = s_baseRej[2].exchange(0), r3 = s_baseRej[3].exchange(0), ok = s_baseOkScaled.exchange(0);
+    if (r0 + r1 + r2 + r3 + ok == 0) return;
+    static int nLog = 0; if (nLog++ >= 60) return;
+    Log("pasto base (10 s): aceptada a otra resolucion %d | descartada: pasto apagado (w58) %d, sin target %d, otro tamano %d (ultimo %ux%u, pantalla %ux%u), menos de 2 targets %d",
+        ok, r0, r1, r2, s_baseRejW.load(), s_baseRejH.load(), g_bbW, g_bbH, r3);
 }
 // (12/11 23:45) w447: la copia de la sombra del sol del cuadro anterior para la base de la cancha (BeforeDraw de 5e92 / c956, t48: la copa
 // del suelo en la sombra sin lo que es solo del sol), solo en la pasada principal (la de las hojas) y con y433. Con referencia; null = como antes
@@ -1661,9 +1698,12 @@ void GrassCaptureEarly(ID3D11DeviceContext* c, const ShaderEntry* vs, const Shad
 // (26/10 g) con w294 = 1 la emision espera al siguiente dibujo que no sea de la base (ver BasePend / GrassBaseFlush)
 static bool IsTurfPS(uint64_t h) { return h == 0x5e92f2343848915aULL || h == 0xc9564b9b155f0a49ULL || h == 0x8d8f4e5fc80fc684ULL || h == 0x91d1b2f17d4f7671ULL; }
 void GrassOnBaseDraw(ID3D11DeviceContext* c) {
-    if (g_cfg.bypass || !g_dev.dev || g_cfg.live[58][3] < 0.5f) return;
-    if (!MainPass(c)) return;
-    if (RtvCount(c) < 2) return;   // (26/10 d) solo el G-buffer (una pasada auxiliar del mismo tamano se quedaria con el cuadro)
+    if (g_cfg.bypass || !g_dev.dev) return;
+    BaseDiagLog();
+    if (g_cfg.live[58][3] < 0.5f) { s_baseRej[0]++; return; }
+    const int nrtB = RtvCount(c);
+    if (nrtB < 2) { s_baseRej[3]++; return; }   // (26/10 d) solo el G-buffer (una pasada auxiliar del mismo tamano se quedaria con el cuadro)
+    if (!BaseMainPass(c, nrtB)) return;   // (28/11) antes MainPass solo (mismo ancho que la pantalla)
     // (26/10 f) stencil de la base para las hojas (x290) y "la base ya esta dibujada" (mezcla con el suelo, x291)
     ID3D11DepthStencilState* d = nullptr; UINT r = 0; c->OMGetDepthStencilState(&d, &r);
     { std::lock_guard<std::mutex> lk(s_bsMx);
