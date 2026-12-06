@@ -304,6 +304,9 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         float cv = 0.25 * (PesFingerCurl(1) + PesFingerCurl(2) + PesFingerCurl(3) + PesFingerCurl(4));
         veinB = smoothstep(0.55, 0.95, cv) * max(L5.w, 0.0);
         actCode = 520.0 + round(saturate(cv) * 7.0);   // (02/11 g) mano: 520 + cierre medio de los 4 dedos (0..7); el brazo usa 0..511
+        // (06/12) x = cierre del dedo de ESTE vertice (fila 0 z de la tabla de la mano: 0 pulgar .. 4 menique; la palma trae el mas
+        // cercano): el PS gradua con eso las arrugas del escaneo dedo por dedo (antes x = 0 en la mano)
+        if (h >= 8 && vid < w) { float4 h0 = g_handData.Load(int3(vid, 0, 0)); if (h0.x > 0.5) defB = PesFingerCurl((int)round(h0.z)); }
         return true;
     }
     if (h != 2 || vid >= w) return false;
@@ -340,5 +343,25 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
     }
     defB *= max(L5.y, 0.0); veinB *= max(L5.z, 0.0);
     return true;
+}
+// (06/12, Agustin: "perfecto pasemoslo al juego") musculos de la MANO: la eminencia tenar (base del pulgar) abulta cuando el pulgar
+// cierra o se aprieta el puno, la hipotenar (canto del menique) con el puno, y el primer interoseo dorsal (entre pulgar e indice)
+// cuando el pulgar aprieta. Bultos sobre la posicion de reposo (mano izquierda; la derecha es el espejo), solo del lado que
+// corresponde (palma / dorso por la normal de reposo), nada en la muneca (la union con el brazo no se mueve). x263 lo gradua.
+float PesHandBulge(float3 rest, float3 nrest) {
+    float4 L5 = IniParams.Load(int2(305, 0));
+    float kc = clamp(IniParams.Load(int2(263, 0)).x, 0.0, 2.0);
+    if (L5.x < 0.5 || kc <= 0.0) return 0.0;
+    float3 p = float3(abs(rest.x), rest.y, rest.z), n = float3(rest.x < 0.0 ? -nrest.x : nrest.x, nrest.y, nrest.z);
+    const float3 PALM = float3(-0.7590, -0.6381, 0.1295), UPH = float3(0.6494, -0.7564, 0.0786), WR = float3(0.5869, 1.0879, 0.0567);
+    float nP = dot(normalize(n), PALM);
+    float palmar = saturate((nP + 0.2) / 0.6), dorsal = saturate((0.1 - nP) / 0.6);
+    float fist = 0.25 * (PesFingerCurl(1) + PesFingerCurl(2) + PesFingerCurl(3) + PesFingerCurl(4)), thf = PesFingerCurl(0);
+    float3 d;
+    d = p - float3(0.6139, 1.0342, 0.1169); float ten = exp(-0.5 * dot(d, d) / (0.013 * 0.013));
+    d = p - float3(0.6148, 1.0443, 0.0438); float hip = exp(-0.5 * dot(d, d) / (0.013 * 0.013));
+    d = p - float3(0.6472, 1.0167, 0.1150); float ito = exp(-0.5 * dot(d, d) / (0.010 * 0.010));
+    float b = 0.0030 * ten * palmar * max(thf, 0.6 * fist) + 0.0022 * hip * palmar * fist + 0.0022 * ito * dorsal * thf;
+    return b * kc * smoothstep(0.012, 0.030, dot(p - WR, UPH));
 }
 #endif

@@ -136,6 +136,7 @@ void main(
   bool handDone = (r0.x != 0) && PesHandSkin(vid, mP, mN, mT, v4, v5, hP, hN, hT, hPP, hDbg);
   if (handDone) {
     r4.xyz = hP; r5.xyz = hN; r1.xyz = hT; r2.xyz = hPP;
+    { float hb = PesHandBulge(v0.xyz, mN); if (hb != 0.0) { float3 hbN = normalize(hN); r4.xyz += hb * hbN; r2.xyz += hb * hbN; } }   // (06/12) musculos de la mano (tenar, hipotenar, interoseo)
   } else if (r0.x != 0) {
     r0.xyzw = (int4)v4.xyzw * int4(3,3,3,3);
     r1.xyzw = g_vsBone.m_boneMatrices[v4.y]._m00_m10_m20_m30 * v5.yyyy;

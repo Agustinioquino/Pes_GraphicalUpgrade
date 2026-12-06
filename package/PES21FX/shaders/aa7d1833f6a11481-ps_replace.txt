@@ -288,7 +288,7 @@ void main(
       float4 stH = IniParams.Load(int2(194,0)); int stI = (int)round(v6.w) - 1000;
       if (stH.y > 0.5 && stI >= 0 && stI < min((int)(stH.x + 0.5), 20)) { float dP = IniParams.Load(int2(195 + 3 * stI, 0)).w; if (dP > 0.01) defM = clamp(dP, 0.0, 3.0); }
     }
-    defM += lbDef;   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi
+    { float lbQ6 = round((v1.z - 7.0) * 1200.0); if (!(lbQ6 > 515.5 && lbQ6 < 527.5)) defM += lbDef; }   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi (06/12: en la mano x = cierre del dedo, no definicion)
     // (26/10) variantes: torso 1 - 0.75 robusto; brazos 1 + 0.10 atletico - 0.50 robusto (el atletico ya marca con la malla y los
     // mapas delta; con mas definicion las sombras del normal map se veian manchadas). (26/10 d) torso atletico +0.15 -> 0 y brazo
     // +0.20 -> +0.10: sumado a la malla y a la definicion del jugador llegaba a 80 grados en el esternon (manchas negras)
@@ -342,6 +342,29 @@ void main(
       float jQ = round((v1.z - 7.0) * 1200.0);
       bool jHand = jQ > 515.5 && jQ < 527.5;   // (08/11) 528.. = piernas (pes_limb_relief.hlsli)
       float jB = jHand ? saturate((jQ - 520.0) / 7.0) : fmod(jQ, 8.0) / 7.0;
+      if (jHand) {
+        // (06/12, Agustin: "perfecto pasemoslo al juego") arrugas de flexion de la mano: w de pesVeins en la mano = ALTURA con signo de
+        // las arrugas del escaneo por articulacion (tools/fox/manos/make_hand_wrinkle_w.py: (w - 0.5) x 6 = texeles, 1 texel ~0.35 mm).
+        // Cada vertice trae el cierre de SU dedo en v1.x (pes_limbs.hlsli PesLimbOut). Palma: en reposo los pliegues quedan a 0.69 de lo
+        // que trae el escaneo (Agustin 16:17: "el relajado deberia tener estas arrugas menos notorias") y al cerrar suben hasta x2;
+        // dorso: la piel se estira sobre los nudillos y las arrugas se aplanan (x0.4 con el dedo cerrado).
+        float jc = saturate(v1.x);
+        float jPal = 0.0; { uint mW_ = 0, mH_ = 0; pesLimbMicroM.GetDimensions(mW_, mH_); if (mW_ > 0) { float4 mk_ = pesLimbMicroM.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0); jPal = saturate(mk_.y / max(mk_.x + mk_.y, 1e-3)); } }
+        float jg = lerp(-0.6 * jc, jc * 1.31 - 0.31, jPal);
+        float2 jd = float2(1.0 / jvW, 1.0 / jvH);
+        float4 jw = float4(pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(jd.x, 0.0), 0).w,
+                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(jd.x, 0.0), 0).w,
+                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(0.0, jd.y), 0).w,
+                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(0.0, jd.y), 0).w) - 0.5;
+        float4 jh = jw * 6.0;   // altura en texeles
+        float2 jTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy);
+        float2 js = -float2((jh.x - jh.y) * jTS.x, (jh.z - jh.w) * jTS.y) * (0.5 * jg);
+        r2.xy += clamp(js, -0.45, 0.45);
+        float l2h = dot(r2.xy, r2.xy); if (l2h > 0.94) r2.xy *= rsqrt(l2h / 0.94);
+        float jh0 = (pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).w - 0.5) * 6.0 * 0.345;   // mm
+        jsCav = saturate(-jh0 / 0.45) * saturate(jg) * 0.8;   // fondo del pliegue mas oscuro (el color del preview: rojizo)
+        jsLift = (1.0 - jPal) * jc * saturate(jh0 / 0.05 + 0.6) * 0.6;   // dorso sobre el nudillo con el dedo cerrado: piel estirada, mas clara
+      } else {
       float jK = jHand ? 1.0 : clamp(IniParams.Load(int2(166,0)).w, 0.7, 1.5);
       // (03/11) Agustin: "el brazo esta estirado no deberian verse arrugas, al doblarse si y el codo al doblarse tambien": en el codo
       // los dos lados aparecen con el doblez (estirado casi nada); la mano sigue como estaba (dorso con los dedos estirados)
@@ -361,6 +384,7 @@ void main(
       jsCav = saturate(0.25 * dot(jh, float4(1, 1, 1, 1)) / (2.0 * 2.0) * 2.2);   // fondo del pliegue: mas oscuro
       float jl = pesVeins.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN + 5.0).w - 0.5;
       jsLift = jHand ? saturate(jl * 14.0) * jB : 0.0;   // puno cerrado: la piel estirada sobre los nudillos mas clara (el codo ya no: arruga al doblar)
+      }
     }
   }
   float lrCav = 0.0, lrCr = 0.0, lrTense = 0.0;
