@@ -369,20 +369,29 @@ void main(
       // y pliegues de la rodilla segun la pose. El VS manda la mano en 520 + cierre (0..7) y la pierna en 528 + rodilla (0..7) +
       // 8 x esfuerzo (0..7). Fuerza y305 (0.7 = 1) por la definicion general x172.
     float lrQ = round((v1.z - 7.0) * 1200.0);
-    int lrK = !lbOn ? 0 : (lrQ > 515.5 && lrQ < 527.5) ? 1 : (lrQ > 527.5 && lrQ < 599.5) ? 2 : 0;
+    int lrK = !lbOn ? 0 : (lrQ > 515.5 && lrQ < 527.5) ? 1 : (lrQ > 527.5 && lrQ < 599.5) ? 2 : (lrQ > -0.5 && lrQ < 511.5) ? 3 : 0;   // (06/12) 3 = brazo
     if (lrK > 0) {
       float dGl = IniParams.Load(int2(172,0)).x; dGl = dGl > 0.01 ? clamp(dGl, 0.0, 3.0) : 1.0;
       // (08/11 m) con el relieve del cuerpo en la teselacion (w376, x4 de la altura real) la luz sigue a la forma: hasta x3
       // (08/11 n) en la mano solo x1.5 (con x3 los surcos del dorso salian como cortes oscuros) y por el relieve de la mano z417
       float lrW = saturate(IniParams.Load(int2(376,0)).w);
       float4 hO = IniParams.Load(int2(417,0)); float hRel = dot(abs(hO), float4(1,1,1,1)) < 1e-4 ? 1.0 : clamp(hO.z, 0.0, 3.0);
-      float lrGain = clamp(P305.y / 0.7, 0.0, 2.0) * dGl * (lrK == 1 ? (1.0 + 0.5 * lrW) * hRel : (1.0 + 2.0 * lrW));
+      float lrGain = clamp(P305.y / 0.7, 0.0, 2.0) * dGl * (lrK == 1 ? (1.0 + 0.5 * lrW) * hRel : lrK == 3 ? 1.0 : (1.0 + 2.0 * lrW));
       float la = lrK == 1 ? saturate((lrQ - 520.0) / 7.0) : fmod(lrQ - 528.0, 8.0) / 7.0;
       // (08/11) pierna: tension de cada grupo (pes_limbs.hlsli PesLegAct) en v1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
       float na = round((v1.y - 2.0) * 1024.0);
       float3 lact = (lrK == 2 && v1.y > 1.99 && v1.y < 2.6) ? saturate(float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0) : float3(0.3, 0.3, 0.3);
+      if (lrK == 3) {   // (06/12) brazo: normal de tension. El VS manda codo (0..7) + 8 x brazo arriba + 64 x esfuerzo; la tension de cada
+        // grupo se arma igual que en el VS sin la tabla de la DLL (pes_limbs.hlsli PesArmBulge): biceps con el codo, antebrazo y
+        // triceps con el esfuerzo. x263 (contraccion con el movimiento) la gradua, como al volumen.
+        float aFl = smoothstep(0.15, 0.9, fmod(lrQ, 8.0) / 7.0), aUp = fmod(floor(lrQ / 8.0), 8.0) / 7.0, aEf = floor(lrQ / 64.0) / 7.0;
+        float aFury = smoothstep(0.25, 0.8, aEf) * saturate(0.4 + 0.6 * max(aFl, aUp));
+        float aB = aFl * (0.75 + 0.25 * aEf), aFx = max(aEf, aFury), aTr = max((1.0 - aFl) * aEf, 0.6 * aFury);
+        lact = float3(aB, saturate(max(aTr, 0.5 * aB * aFx)), saturate(max(aFx, 0.6 * aFl)));
+        lrGain *= clamp(IniParams.Load(int2(263,0)).x, 0.0, 2.0);
+      }
       float2 lc = PesLimbRelief(lrK, pR.xyz, la, lact, hpDPx, hpDPy, hpDUx, hpDUy, lrGain, r2.xy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy));
-      lrCav = lc.x * (lrK == 1 ? 0.5 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
+      lrCav = lc.x * (lrK == 1 ? 0.5 : lrK == 3 ? 0.35 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
       if (lrK == 2) lrTense = PesLegTense(float3(abs(pR.x), pR.y, pR.z), lact) * saturate(lrGain);
     }
   }
