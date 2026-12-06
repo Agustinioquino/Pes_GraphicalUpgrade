@@ -22,10 +22,20 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
+#include <atomic>
 
 namespace fx {
 
-bool CamPV(float M[16]);   // banca.cpp: m_projectionView de la escena (cuadro anterior), false si es vieja
+extern std::atomic<unsigned> g_camSeq; extern std::atomic<float> g_camPV[16]; extern std::atomic<double> g_camT;   // config.cpp CamaraFrame
+// m_projectionView de la escena (cuadro anterior; la misma lectura que banca.cpp CamPV), false si es vieja
+static bool SceneCam(float M[16]) {
+    for (int tries = 0; tries < 3; tries++) {
+        const unsigned a = g_camSeq.load(std::memory_order_acquire); if (a & 1u) continue;
+        for (int i = 0; i < 16; i++) M[i] = g_camPV[i].load(std::memory_order_relaxed);
+        if (g_camSeq.load(std::memory_order_acquire) == a) return a != 0 && Now() - g_camT.load(std::memory_order_relaxed) < 0.5;
+    }
+    return false;
+}
 float FreeCamFovNow();     // freecam.cpp: campo de vision vertical de la camara libre (rad)
 void SolLibrePlace(float azDeg, float elDeg, bool final);   // solibre.cpp
 bool SolLibreWant(float w[3]);
@@ -91,7 +101,7 @@ void SolGizmoDraw(bool front) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     View v; v.o = vp->Pos; v.s = vp->Size;
     float eye[3] = {}, fw[3] = { 0, 0, 1 }; bool eyeOk = false;
-    if (CamPV(v.M) && EyeFromPV(v.M, eye, fw)) { v.pv = true; eyeOk = true; }
+    if (SceneCam(v.M) && EyeFromPV(v.M, eye, fw)) { v.pv = true; eyeOk = true; }
     else {
         float yaw = 0, pitch = 0;
         if (FreeCamGetPose(v.pos, &yaw, &pitch)) {
