@@ -23,13 +23,18 @@ covf = cov.astype(np.float64)
 rr = gaussian_filter(wsum, 3.0) / np.maximum(gaussian_filter(covf, 3.0), 1e-6)
 wv = np.clip(rr * 2.0 - 1.0, 0, 1) * wsum
 Mk = np.load(MASK).astype(np.float64) / 255.0
-nail = np.kron(Mk[..., 2] > 0.5, np.ones((2, 2), bool)) & cov
+# v3 (06/12 15:2x): unas pintadas de nuevo (unas_pint.py): la zona de la una, su relieve y la mascara B salen de la misma forma 3D
+import os
+UN = np.load(os.environ.get('UNAS', '/home/user/w/unas/out/unas_2k.npz')); DIN = UN['din'].astype(np.float64)
+Mk[..., 2] = np.load(os.path.dirname(os.environ.get('UNAS', '/home/user/w/unas/out/unas_2k.npz')) + '/unas_b1024.npy') / 255.0
+nail = (DIN < 0) & cov
 dn = distance_transform_edt(~nail); tn = np.clip((dn - NAIL0) / (NAIL1 - NAIL0), 0, 1); wn = tn * tn * (3 - 2 * tn)
 wv *= wn
 # en el anillo alrededor de la una (entre la una pintada y donde vuelve el escaneo) el normal anterior va atenuado: sin eso volvian
 # ahi las arrugas marcadas de la falange; dentro de la una y la cuticula (4 texeles) queda entero
-tf = np.clip((dn - 4.0) / 6.0, 0, 1); fb = 1.0 - 0.65 * tf * tf * (3 - 2 * tf); fb = np.where(cov, fb, 1.0)
-sx = sx * fb; sy = sy * fb
+# el normal anterior (TorsoBody) trae el relieve de SU una, corrida: 0 dentro de la una nueva y hasta 1 mm, 0.35 desde 2.4 mm
+tf = np.clip((DIN - 0.0010) / 0.0014, 0, 1); fb = 0.35 * tf * tf * (3 - 2 * tf); fb = np.where(cov, fb, 1.0)
+sx = sx * fb + UN['sx']; sy = sy * fb + UN['sy']
 ox = sx * (1 - wv) + K * nx * wv; oy = sy * (1 - wv) + K * ny * wv
 # relleno hacia afuera de las islas de la mano con el resultado final (32 texeles: sirve hasta el mip 4), sin pisar el brazo
 Z4 = np.load('/home/user/w/tex/bake4k.npz'); anyc = np.zeros((4096, 4096), bool); anyc[Z4['ys'].astype(np.int64), Z4['xs'].astype(np.int64)] = True
