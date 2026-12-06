@@ -17,7 +17,17 @@ def pose_mats(H, amount=1.0, angles=FIST):
     for f in FING:
         ids = J[f]['ids']; js = J[f]['joints']; segs = J[f]['segs']
         Rc = np.eye(3); tc = np.zeros(3)
+        js = J[f]['joints']
         angs = angles[f]
+        if f == 'thumb' and (angles.get('op') or angles.get('abd', {}).get('thumb')):
+            # (06/12) base del pulgar (trapecio-metacarpiano): 'op' = oposicion (el pulgar barre hacia la palma, eje largo de la mano),
+            # abd = se abre del indice (eje normal de la palma). Mueve el metacarpiano (ids[0]) y todo lo que cuelga.
+            wr = H['wrist'] + 0.025 * H['lat'] - js[0]; cmc = js[0] + 0.045 * wr / np.linalg.norm(wr); dm = js[0] - cmc
+            Ro = rodrigues(H['up'], np.radians(angles.get('op', 0.0) * amount))
+            if ((Ro @ dm - dm) @ palm) < 0: Ro = Ro.T
+            Ra = rodrigues(palm, np.radians(angles.get('abd', {}).get('thumb', 0.0) * amount))
+            if ((Ra @ dm - dm) @ (js[0] - J['index']['joints'][0])) < 0: Ra = Ra.T
+            Rc = Ro @ Ra; tc = cmc - Rc @ cmc; M[ids[0]] = (Rc.copy(), tc.copy())
         for k, jid in enumerate(ids[1:]):
             jpos = js[k]
             # eje de flexion: perpendicular al dedo y a la normal de la palma
@@ -32,6 +42,16 @@ def pose_mats(H, amount=1.0, angles=FIST):
             jw = Rc @ jpos + tc
             axw = Rc @ ax
             Rk = rodrigues(axw, np.radians(angs[k] * amount))
+            if k == 0 and f != 'thumb' and isinstance(angles, dict) and angles.get('abd'):
+                # (06/12) poses reales: abduccion (grados, + = se separa del dedo medio; pulgar: + = se abre de la palma) alrededor de la
+                # normal de la palma, y oposicion del pulgar ('op', + = cruza hacia la palma) alrededor del eje de la mano
+                ab = angles.get('abd', {}).get(f, 0.0) * amount
+                if ab:
+                    o = (js[0] - J['middle']['joints'][0]) if f != 'thumb' else (J['thumb']['joints'][0] - J['index']['joints'][0])
+                    if f == 'middle': o = H['lat']
+                    Ra = rodrigues(Rc @ palm, np.radians(ab))
+                    if ((Ra @ d - d) @ o) < 0: Ra = rodrigues(Rc @ palm, np.radians(-ab))
+                    Rk = Rk @ Ra
             Rc = Rk @ Rc; tc = Rk @ (tc - jw) + jw
             M[jid] = (Rc.copy(), tc.copy())
     return M

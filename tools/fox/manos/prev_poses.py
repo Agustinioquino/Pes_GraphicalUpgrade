@@ -64,6 +64,15 @@ def arr_map(ang):
 if os.environ.get('TRANS'):
     FULL = {'index': (80, 95, 65), 'middle': (85, 98, 65), 'ring': (88, 100, 62), 'pinky': (92, 100, 60), 'thumb': (25, 55)}
     POSES = [('%s (%d %%)' % (n_, int(a_ * 100)), {k: tuple(x * a_ for x in v) for k, v in FULL.items()}, 'palma') for n_, a_ in (('reposo', 0.0), ('empieza a cerrar', 0.3), ('medio', 0.6), ('apretado', 1.0))]
+if os.environ.get('REALES'):   # (06/12 21:43 Agustin: "poses mas reales de las manos y su deformacion") cada dedo con su angulo, separacion y pulgar en oposicion
+    POSES = [('colgando al correr', {'index': (14, 24, 12), 'middle': (22, 32, 16), 'ring': (29, 37, 19), 'pinky': (36, 40, 22), 'thumb': (10, 16), 'abd': {'index': 3, 'pinky': 5}, 'op': 12}, 'dorso'),
+             ('sosteniendo la pelota', {'index': (26, 30, 18), 'middle': (30, 33, 19), 'ring': (30, 33, 19), 'pinky': (30, 30, 18), 'thumb': (4, 14), 'abd': {'index': 13, 'ring': 9, 'pinky': 20, 'thumb': 22}, 'op': 18}, 'palma'),
+             ('pidiendo la pelota (abierta)', {'index': (-6, 4, 2), 'middle': (-9, 3, 2), 'ring': (-7, 5, 3), 'pinky': (-4, 8, 4), 'thumb': (-6, -4), 'abd': {'index': 15, 'ring': 11, 'pinky': 24, 'thumb': 26}}, 'palma'),
+             ('pulgar arriba', {'index': (82, 96, 64), 'middle': (86, 98, 65), 'ring': (88, 100, 62), 'pinky': (92, 100, 60), 'thumb': (-8, -6), 'abd': {'thumb': 16}}, 'dorso'),
+             ('senalando', {'index': (4, 6, 2), 'middle': (72, 88, 52), 'ring': (78, 92, 54), 'pinky': (82, 92, 52), 'thumb': (24, 46), 'op': 42}, 'costado'),
+             ('apoyada (empujando)', {'index': (-28, 6, -8), 'middle': (-30, 6, -8), 'ring': (-27, 7, -8), 'pinky': (-22, 9, -6), 'thumb': (-10, -8), 'abd': {'index': 10, 'ring': 7, 'pinky': 16, 'thumb': 20}}, 'dorso'),
+             ('pinza (acomodando la media)', {'index': (48, 52, 30), 'middle': (34, 40, 22), 'ring': (36, 42, 22), 'pinky': (40, 42, 24), 'thumb': (16, 30), 'abd': {'pinky': 6}, 'op': 52}, 'costado'),
+             ('puno de festejo', {'index': (84, 98, 66), 'middle': (88, 100, 66), 'ring': (90, 102, 62), 'pinky': (94, 102, 60), 'thumb': (30, 60), 'op': 46}, 'palma')]
 if os.environ.get('SOLO'): POSES = [POSES[int(i)] for i in os.environ['SOLO'].split(',')]
 ZOOM = float(os.environ.get('ZOOM', '1'))
 # ---------------------------------------------------------------- deformacion y musculos (DEF=1)
@@ -114,6 +123,8 @@ rel = relaxed(HP, '/mnt/project-files/manos/datos_shader/pes_hand_l.dds', 0.55)
 dom = hs.W.argmax(1)
 cols = []
 for title, ang, view in POSES:
+    view = os.environ.get('VISTA', view)
+    if ang is not None and os.environ.get('OPK'): ang = dict(ang, op=ang.get('op', 0) * float(os.environ['OPK']) + float(os.environ.get('OPA', '0')))
     Mn = rel if ang is None else {names[k]: v for k, v in pose_mats(H, 1.0, ang).items()}
     Pp, Np, Tp = hs.posed(Mn); s = strain(Pp)
     CA = arr_map(ang)
