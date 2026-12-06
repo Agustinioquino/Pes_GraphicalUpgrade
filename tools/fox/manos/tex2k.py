@@ -16,6 +16,7 @@ from detalle import MM, LUN, FING, ss, vnoise3
 from scipy.spatial import cKDTree
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 W = '/home/user/w/tex/'; OUT = sys.argv[1]; TONES = sys.argv[2] if len(sys.argv) > 2 else '123456'
+PLIEGUE = float(os.environ.get('PLIEGUE', '0.10')); LINEAS = float(os.environ.get('LINEAS', '0.45'))
 NAILS = os.environ.get('UNAS', '0') == '1'   # (06/12 13:46 Agustin: 'regresalas a como estaban') 0 = sin placa: la una pintada de TorsoBody
 os.makedirs(OUT, exist_ok=True)
 S = 4096
@@ -131,13 +132,23 @@ for t in TONES:
         # yemas mas rosadas
         c *= (1 - H['tip'][:, None] * np.array([0.0, 0.07, 0.06]))
         # pliegues: mas oscuros en la parte honda (h < 0) y un poco en las arrugas del dorso
-        c *= np.clip(1 + 0.42 * H['h'] / MM, 0.72, 1.03)[:, None]
+        # (06/12 b, Agustin: 'se marcan mucho las marcas de las falanges ... y en la palma tambien') casi nada: el pliegue lo da el
+        # normal del escaneo y la oclusion con rebote del shader, no una linea oscura pintada
+        c *= np.clip(1 + PLIEGUE * H['h'] / MM, 0.92, 1.02)[:, None]
         # color de piel de referencia de cada dedo (anillo de 2-4 mm alrededor de la una, en el dorso)
         ring = (H['d'] > 2 * MM) & (H['d'] < 4 * MM) & (H['pal'] < 0.3)
         ref = np.array([np.median(c[ring & (H['fi'] == k)], 0) if (ring & (H['fi'] == k)).sum() > 20 else np.median(c[ring], 0) for k in range(5)])
         if NAILS: c = nail_paint(c, H, ref, dark, P[sel[H['ip']]])
         img[ys[sel], xs[sel]] = c.astype(np.float32)
         print('tono %s mano %d: oscuridad %.2f, palma / dorso %.2f -> %.2f' % (t, o, dark, lp / ld, lp / ld * gain))
+    # (06/12 b) lineas oscuras finas pintadas en la textura de TorsoBody (pliegues de las falanges y de la palma): se aclaran. Se mide
+    # la luminancia contra su promedio local (~1.2 mm, sin mezclar con lo de afuera de la isla) y lo mas oscuro que el entorno queda
+    # a LINEAS de su contraste (0.45 = algo menos de la mitad); lo claro y el tono general no cambian
+    hm = HANDMASK.astype(np.float32); L_ = (img @ np.array([0.2126, 0.7152, 0.0722], np.float32)) * hm
+    lp_ = gaussian_filter(L_, 12.0) / np.maximum(gaussian_filter(hm, 12.0), 1e-4)
+    r_ = np.where(HANDMASK, L_ / np.maximum(lp_, 1e-4), 1.0); fac = np.where(r_ < 1.0, np.maximum(r_, 0.3) ** (LINEAS - 1.0), 1.0)
+    fac = np.where(HANDMASK, gaussian_filter(fac.astype(np.float32), 0.8), 1.0)
+    img *= fac[..., None].astype(np.float32); del L_, lp_, r_, fac, hm
     # codo
     for sd in 'lr':
         es, eh, ehT, ehB, ep = ESEL[sd]
@@ -180,6 +191,7 @@ print('normal listo')
 
 # ---------------------------------------------------------------- SRM / TRM
 srm = np.load(W + 'tb_arm_srm.npy').astype(np.float32) / 255.0
+GR = np.load('/home/user/w/scan/grosor.npz')
 trm_tb = np.load(W + 'tb_arm_trm.npy').astype(np.float32) / 255.0
 trm = np.repeat(np.repeat(trm_tb, 2, 0), 2, 1)
 for o in (1, 2):
@@ -194,7 +206,11 @@ for o in (1, 2):
     if NAILS: rim = (~ip) & (H['d'] < 0.7 * MM); ro[rim] += 0.04
     srm[ys[sel], xs[sel], 0] = br; srm[ys[sel], xs[sel], 1] = ro; srm[ys[sel], xs[sel], 2] = 0
     tr = bil(trm_tb[..., 1:2], X['uv%d' % o])[:, 0]
-    k = 1 + 0.25 * ss((H['fw'] - 0.4) / 0.4) + 0.40 * H['web'] - 0.15 * ss((H['pal'] - 0.5) / 0.3) * (1 - ss((H['fw'] - 0.2) / 0.3)) + 0.10 * H['tip']
+    # (06/12 b) grosor real (scan/grosor.py: rayo hacia adentro en la malla): dedos ~15 mm pasan el doble de luz, palma y dorso
+    # (25-35 mm) menos; las membranas entre los dedos, lo que mas. El PS (x558) usa esto para el piso de translucidez de la mano
+    sd_ = 'l' if o == 1 else 'r'; dq, iq = cKDTree(GR['P' + sd_]).query(P[sel], k=3); wq = 1 / (dq ** 2 + 1e-8); wq /= wq.sum(1, keepdims=True)
+    th = (GR['T' + sd_][iq] * wq).sum(1)
+    k = 2.0 - 1.3 * ss((th - 12 * MM) / (22 * MM)) + 0.5 * H['web'] + 0.10 * H['tip']; k = np.clip(k, 0.6, 2.6)
     if NAILS: k[ip] = 0.9
     tr = np.clip(tr * k, 0, 1)
     trm[ys[sel], xs[sel], 0] = tr; trm[ys[sel], xs[sel], 1] = tr; trm[ys[sel], xs[sel], 2] = tr

@@ -438,26 +438,6 @@ void main(
     }
   }
   float lmCav = 0.0, lmVar = 0.0, lmNail = 0.0, lmClose = 0.0;
-  {   // (06/12 azl302) MICRODETALLE DE BRAZOS Y MANOS (Agustin: "mas texturas ... inspirarte en Unreal ... texturas agregadas ...
-      // modificar como el normal afecta"): relieve fino de tamano real (dorso: surcos en rombos, foliculos y poros; palma: crestas
-      // de las huellas) proyectado sobre la posicion de reposo como los poros de la cara, mezclado con RNM sobre el normal del atlas.
-      // Lo que el pixel ya no resuelve pasa a rugosidad (Toksvig) y la cavidad baja el brillo (abajo, en o2.y / r0.x). La una (B de
-      // la mascara) queda sin micro y con brillo liso. z558: 0 = completo, 1 = sin microdetalle (la fila es la de las manos)
-    uint lmW = 0, lmH = 0; pesLimbMicroM.GetDimensions(lmW, lmH);
-    float lmK = 1.0 - saturate(IniParams.Load(int2(558,0)).z);
-    if (lmW > 0 && vrBody && vrArm > 0.5 && pR.w > 0.5 && pR.w < 1.5) {
-      float3 lmM = pesLimbMicroM.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).xyz;
-      lmNail = saturate(lmM.z);
-      PesLimbMicro lm = PesTriLimb(pesLimbMicroD, pesLimbMicroV, g_samplerLinear_Clamp_s, hpPM, hpDPx, hpDPy, hpDUx, hpDUy,
-                                   lmM.x * lmK, lmM.y * lmK);
-      if (lm.near > 0.001) {
-        float2 lmTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy);
-        float3 lmNb = PesRNM(float3(r2.xy, sqrt(saturate(1.0 - dot(r2.xy, r2.xy)))), normalize(float3(lm.dT * lmTS * lm.near, 1.0)));
-        r2.xy = lmNb.xy;
-        lmCav = lm.cav * lm.near; lmClose = lm.close; lmVar = lm.var;
-      }
-    }
-  }
   {   // (26/10 d) tope del relieve (x307 prendido, y307 inclinacion maxima en grados) en el cuerpo de TorsoBody: malla esculpida +
       // normal map + definicion se sumaban (atletico con definicion alta: hasta 80 grados en el esternon, el borde del pectoral, la
       // linea alba y el pliegue del codo, que en el juego se veian como manchas negras). Se suma la inclinacion de la malla
@@ -488,6 +468,32 @@ void main(
   }
   if (shW > 0.001) r2.xy *= 1.0 - shW;   // (27/10) costura del hombro: sin el relieve propio de cada lado
   if (tbFlip) r2.y = -r2.y;   // (26/10) TorsoBody: verde a la convencion del juego (x286)
+  {   // (06/12 azl302) MICRODETALLE DE BRAZOS Y MANOS (Agustin: "mas texturas ... inspirarte en Unreal ... texturas agregadas ...
+      // modificar como el normal afecta"): relieve fino de tamano real (dorso: surcos en rombos, foliculos y poros; palma: crestas
+      // de las huellas) proyectado sobre la posicion de reposo como los poros de la cara, mezclado con RNM sobre el normal del atlas.
+      // Lo que el pixel ya no resuelve pasa a rugosidad (Toksvig) y la cavidad baja el brillo (abajo, en o2.y / r0.x). La una (B de
+      // la mascara) queda sin micro y con brillo liso. z558: 0 = completo, 1 = sin microdetalle (la fila es la de las manos)
+    uint lmW = 0, lmH = 0; pesLimbMicroM.GetDimensions(lmW, lmH);
+    float lmK = 1.0 - saturate(IniParams.Load(int2(558,0)).z);
+    if (lmW > 0 && vrBody && vrArm > 0.5 && pR.w > 0.5 && pR.w < 1.5) {
+      float4 lmM = pesLimbMicroM.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0);
+      lmNail = saturate(lmM.z);
+      // (06/12 b, Agustin: "se marcan mucho las marcas de las falanges ... jugar con el sss, la luz, el ambient occlusion, el rebote de
+      // luz"): el normal de la mano ahora sale de un escaneo real (pliegues suaves) y la oclusion de esos pliegues viene horneada en
+      // el alfa de la mascara. Entra por bCav: con la piel v2 el fondo del pliegue no se oscurece a gris sino que toma el rebote
+      // calido de la piel de enfrente y pierde brillo (oclusion especular); la cavidad sacada de la pendiente del normal baja a la
+      // mitad en brazos y manos (era la que dejaba las falanges marcadas con lineas oscuras)
+      bCav = lerp(1.0, bCav, 0.5) * lerp(1.0, saturate(lmM.w), 0.85);
+      PesLimbMicro lm = PesTriLimb(pesLimbMicroD, pesLimbMicroV, g_samplerLinear_Clamp_s, hpPM, hpDPx, hpDPy, hpDUx, hpDUy,
+                                   lmM.x * lmK, lmM.y * lmK * 0.6);   // las huellas de la palma, mas suaves (a 30 cm casi no se ven)
+      if (lm.near > 0.001) {
+        float2 lmTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy);
+        float3 lmNb = PesRNM(float3(r2.xy, sqrt(saturate(1.0 - dot(r2.xy, r2.xy)))), normalize(float3(lm.dT * lmTS * lm.near, 1.0)));
+        r2.xy = lmNb.xy;
+        lmCav = lm.cav * lm.near; lmClose = lm.close; lmVar = lm.var;
+      }
+    }
+  }
   r1.xyz = r2.yyy * r1.xyz;
   r0.xyz = r0.xyz * r2.xxx + r1.xyz;
   r0.w = dot(v6.xyz, v6.xyz);
@@ -808,7 +814,11 @@ void main(
     float jQh = round((v1.z - 7.0) * 1200.0);
     if (h558 && kH558 > 0.001 && jQh > 515.5 && jQh < 527.5) {
       float jBh = saturate((jQh - 520.0) / 7.0);
-      hpTrans = lerp(hpTrans, max(hpTrans, lerp(0.55, 0.35, jBh)), kH558);
+      // (06/12 b azl302) con las texturas nuevas el trm trae el grosor real de la mano (dedos ~14 mm, membranas 4 mm, palma 30 mm):
+      // el piso deja de ser parejo: completo en dedos y membranas, menos de la mitad en la palma y el dorso (absorben mas)
+      uint lmW8 = 0, lmH8 = 0; pesLimbMicroM.GetDimensions(lmW8, lmH8);
+      float jThk = lmW8 > 0 ? saturate(g_tex_translucent.Sample(g_samplerLinear_Clamp_s, v2.xy).y / 0.27) : 1.0;
+      hpTrans = lerp(hpTrans, max(hpTrans, lerp(0.55, 0.35, jBh) * jThk), kH558);
     }
   }
   r0.x = hpTrans * lerp(1.0, 0.78, lrTense);   // (08/11) sobre el musculo tenso pasa menos luz (trm)

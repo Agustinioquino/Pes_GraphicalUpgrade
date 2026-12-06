@@ -12,3 +12,8 @@ Orden:
 Vistas: prev_textura.py / prev_manos_textura.py (color, normal map, suciedad), prev_biceps.py.
 Algunos scripts tienen rutas de la sesion (/home/user/w/...): ajustarlas antes de correrlos.
 ini: x302 = 37716, y302 = 37719, x304 = 0 (las unas ya caen bien con la UV de Konami).
+
+06/12 (b) escaneos reales: load_scans.py (Artec 3D: Hand.ply, top_of_hand.obj, arm.stl; CC BY 3.0, "This 3D model by Artec Group inc.
+(www.artec3d.com)") -> fit_hand.py (nuestra mano a la pose del escaneo: similitud + articulaciones + base del pulgar, ICP) ->
+bake_scan.py (normal del escaneo respecto de su normal suavizada, cavidad, diferencia de forma por vertice) -> compose.py (normal 2048
+final: manos del escaneo, brazo de nrm_split.py; oclusion en el alfa de pes_limb_micro_m.dds). grosor.py: grosor real para el trm.

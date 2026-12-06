@@ -169,7 +169,7 @@ for th, k in ((np.deg2rad(90 + 32), 1.0), (np.deg2rad(90 - 38), 0.9), (np.deg2ra
     diam = np.maximum(diam, line_dist(b, 0.030, soft=True) * seg * k)
 fine = voronoi_furrows(rng, 0.42, 0.016) * np.clip(low_noise(rng, 0.4) * 0.8 + 0.45, 0, 1)        # lineas secundarias
 meso = voronoi_furrows(rng, 1.6, 0.06, stretch=1.4) * np.clip(low_noise(rng, 1.2) * 0.5 + 0.6, 0, 1)
-h = -0.034 * diam - 0.010 * fine - 0.012 * meso + surface(rng, 0.0012, 4.0)
+h = -0.040 * diam - 0.010 * fine - 0.026 * meso + surface(rng, 0.0025, 4.0)   # (v2) meso y ondulacion al doble: se ven de 0.2-0.5 mm por pixel
 hv, cv, nv = pore_set(rng, 32, 1.1, 0.032, 0.25, 0.022, 0.05, (0.7, 1.0), 1.3, wall=2.6, collar=0.12)   # foliculos de vello
 hs, cs, ns = pore_set(rng, 150, 0.5, 0.013, 0.2, 0.009, 0.02, (0.5, 0.8), 1.1, wall=2.2)               # poros de sudor
 h = np.minimum(np.minimum(h, hv), hs)
