@@ -37,12 +37,12 @@ float PesArmMusc(float3 p, float tB, float tT, float tF, float fino) {
     // ---- antebrazo: braquiorradial, flexores, extensores, tendones de la muneca
     d = p - PAM_E; al = dot(d, PAM_A2); r = d - al * PAM_A2;
     s = al / PAM_LF; th = degrees(atan2(dot(r, PAM_LA2), dot(r, PAM_AN2)));
-    float lo = PamSS((s - 0.02) / 0.08) * (1.0 - PamSS((s - 0.97) / 0.05));
+    float lo = PamSS((s - 0.02) / 0.08) * (1.0 - PamSS((s - 0.80) / 0.12));   // (06/12) se apaga antes de la muneca: la mano no recibe el campo y quedaba un escalon
     if (lo > 0.0) {
         float hf = 2.2 * PamG((s - 0.18) / 0.14) * PamAng(th, 55.0, 22.0) + 2.0 * PamG((s - 0.25) / 0.16) * PamAng(th, -55.0, 26.0)
                  - 0.9 * PamG((s - 0.25) / 0.18) * PamAng(th, 0.0, 8.0) + 1.4 * PamG((s - 0.25) / 0.15) * PamAng(th, 140.0, 25.0)
                  - 0.7 * PamG((s - 0.40) / 0.25) * PamAng(th, -150.0, 8.0)
-                 + 0.5 * PamG((s - 0.88) / 0.08) * (PamAng(th, -8.0, 4.0) + PamAng(th, 12.0, 4.0));
+                 ;
         hf += fino * (-0.4 * PamG((s - 0.3) / 0.2) * (PamAng(th, 28.0, 3.5) + PamAng(th, -25.0, 3.5) + PamAng(th, 100.0, 3.5)));
         h += tF * hf * lo;
     }

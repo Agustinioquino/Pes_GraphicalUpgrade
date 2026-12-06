@@ -42,6 +42,10 @@ float PesHandFade(float3 p) { return smoothstep(0.002, 0.014, dot(p - PLR_W, PLR
 
 float PesHandH(float3 p, float curl, out float crease) {
     crease = 0.0;
+    // (06/12, Agustin con capturas: "problemas de costuras y con las manos deformes") la mano nueva (Konami + escaneo Artec) ya trae en
+    // su normal los tendones, los nudillos y los pliegues reales de la muneca: este relieve dibujado (hecho para la mano de TorsoBody)
+    // se sumaba encima y salian lineas oscuras por el dorso y una banda en la muneca. Apagado (PS y teselacion).
+    return 0.0;
     float3 q = p - PLR_W;
     float sm = dot(q, PLR_A), cm = dot(q, PLR_C), d = dot(q, PLR_D);   // m
     float dors = smoothstep(0.004, 0.012, d);       // dorso: d +0.013..+0.020; palma: -0.010..-0.031
@@ -260,11 +264,14 @@ float2 PesArLine(float t, float th, float ta, float tha, float tb, float thb, fl
 float PesArB(float t, float th, float t0, float th0, float st, float sth) { return PesArG((t - t0) / st) * PesArG(PesLrDth(th, th0) / sth); }
 // altura (m) del detalle muscular del brazo, + = bulto (sin pose: las separaciones de base)
 // (08/11 l) el apagado del relieve del brazo en el hombro y la muneca (igual que en PesArmH)
-float PesArmReliefKeep(float3 p) { float t, th; PesArmFrame(p, t, th); return PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.41, 0.43, t)); }
+// (06/12 b, Agustin: "si viene de lo de hoy" la linea fina de la muneca) el brazo nuevo termina en t 0.422..0.436 (el de TorsoBody
+// en 0.43+): la rampa 0.41..0.43 dejaba la base del relieve teselado (0.8 mm x4) en 0.13..0.37 junto al borde, que esta fijo -> labio en la
+// union con la mano. Ahora llega a 0 en t 0.415, antes del borde.
+float PesArmReliefKeep(float3 p) { float t, th; PesArmFrame(p, t, th); return PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.385, 0.415, t)); }
 
 float PesArmH(float3 p) {
     float t, th; PesArmFrame(p, t, th);
-    float keep = PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.41, 0.43, t));   // nada en la costura del hombro ni en la mano
+    float keep = PesArSS(-0.005, 0.02, t) * (1.0 - PesArSS(0.385, 0.415, t));   // nada en la costura del hombro ni en la mano
     if (keep <= 0.0) return 0.0;
     float h = 0.0;
     [unroll] for (int i = 0; i < 15; i++) {
