@@ -42,7 +42,7 @@ POSES = [('relajada', None, 'dorso'),
          ('abierta, dedos para atras', {'index': (-25, -5, -10), 'middle': (-25, -5, -10), 'ring': (-22, -5, -10), 'pinky': (-20, -5, -10), 'thumb': (-15, -10)}, 'dorso')]
 AR = np.load('/home/user/w/arrugas/arrugas_2k.npz'); ARM = AR['M'].astype(np.float32); ARF = AR['FI'].astype(int); ACOMP = list(AR['comp'])
 from scipy.ndimage import gaussian_filter
-KARR = float(os.environ.get('KARR', '1.0'))
+KARR = float(os.environ.get('KARR', '1.0')); ATT = float(os.environ.get('REPOSO', '0.5')) / 1.6
 def arr_map(ang):
     """mapa combinado (S, S, 3: h, hT, hB) para los angulos de la pose; peso de cada articulacion: flexion ang / 80, extension -ang / 22"""
     C = np.zeros((2048, 2048, 3), np.float32)
@@ -58,8 +58,58 @@ def arr_map(ang):
             w = wl[ARF + 1]
         elif c == 'palma': w = float(np.clip(np.mean([ang[f][0] for f in FN[1:]]) / 80.0, 0, 1))
         else: w = float(np.clip(ang['thumb'][0] / 25.0, 0, 1)) * 0.8
+        if c[0] != 'e': w = np.asarray(w, np.float32) * (1 + ATT) - ATT   # en reposo los pliegues de flexion quedan a (1 - REPOSO) de lo que trae el escaneo (16:17 Agustin: 'el relajado deberia tener estas arrugas menos notorias')
         C += (ARM[ci] * w).transpose(1, 2, 0) if np.ndim(w) == 0 else (ARM[ci] * w[None]).transpose(1, 2, 0)
     return C * KARR
+if os.environ.get('TRANS'):
+    FULL = {'index': (80, 95, 65), 'middle': (85, 98, 65), 'ring': (88, 100, 62), 'pinky': (92, 100, 60), 'thumb': (25, 55)}
+    POSES = [('%s (%d %%)' % (n_, int(a_ * 100)), {k: tuple(x * a_ for x in v) for k, v in FULL.items()}, 'palma') for n_, a_ in (('reposo', 0.0), ('empieza a cerrar', 0.3), ('medio', 0.6), ('apretado', 1.0))]
+if os.environ.get('SOLO'): POSES = [POSES[int(i)] for i in os.environ['SOLO'].split(',')]
+ZOOM = float(os.environ.get('ZOOM', '1'))
+# ---------------------------------------------------------------- deformacion y musculos (DEF=1)
+DEF = os.environ.get('DEF') == '1'
+nW = int(wid.max()) + 1; Ew = np.unique(np.sort(wid[E], 1), axis=0); Ew = Ew[Ew[:, 0] != Ew[:, 1]]; degw = np.bincount(Ew.ravel(), minlength=nW).astype(float)
+def wavg(A): return np.stack([np.bincount(wid, A[:, i], minlength=nW) for i in range(A.shape[1])], 1) / np.bincount(wid, minlength=nW)[:, None]
+def lap(Pw, it=12, lam=0.6):
+    for _ in range(it):
+        acc = np.zeros_like(Pw); np.add.at(acc, Ew[:, 0], Pw[Ew[:, 1]]); np.add.at(acc, Ew[:, 1], Pw[Ew[:, 0]]); Pw = Pw + lam * (acc / np.maximum(degw, 1)[:, None] - Pw)
+    return Pw
+P0w = wavg(hs.P); D0 = P0w - lap(P0w)                      # detalle de reposo (lo que el suavizado quita)
+def vert_rot(Mn):
+    """rotacion mezclada por vertice (pesos) -> matriz ortonormal por SVD"""
+    M = {hs.nm[k]: v for k, v in Mn.items() if k in hs.nm}; Rv = np.zeros((len(hs.P), 3, 3))
+    for b in range(hs.W.shape[1]):
+        w = hs.W[:, b]
+        if not (w > 0).any(): continue
+        Rv += w[:, None, None] * M.get(b, (np.eye(3), 0))[0][None]
+    U, _, Vt = np.linalg.svd(Rv); return U @ Vt
+def normals(Pv):
+    f = hs.faces; fn = np.cross(Pv[f[:, 1]] - Pv[f[:, 0]], Pv[f[:, 2]] - Pv[f[:, 0]]); nw = np.zeros((nW, 3))
+    for k in range(3): np.add.at(nw, wid[f[:, k]], fn)
+    n = nw[wid]; return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+Jt = H['J']; wr = H['wrist']; nP0 = hs.N @ palm
+def blob(c, sig): return np.exp(-0.5 * (np.linalg.norm(hs.P - c, axis=1) / sig) ** 2)
+tj = Jt['thumb']['joints']; mcp = {f: Jt[f]['joints'][0] for f in ('index', 'middle', 'ring', 'pinky')}
+palmar = np.clip((nP0 + 0.2) / 0.6, 0, 1); dorsal = np.clip((-nP0 + 0.1) / 0.6, 0, 1)
+MUS = dict(tenar=blob(0.5 * (tj[0] + tj[1]) + 0.006 * palm, 0.013) * palmar,
+           hipotenar=blob(wr + 0.5 * (mcp['pinky'] - wr) + 0.004 * palm, 0.013) * palmar,
+           interoseo=blob(0.5 * (tj[1] + mcp['index']) - 0.004 * palm, 0.010) * dorsal)
+# tendones extensores: del centro de la muneca a cada nudillo, del lado del dorso (linea fina)
+def seg_d(a, b):
+    ab = b - a; t = np.clip(((hs.P - a) @ ab) / (ab @ ab), 0.12, 0.92); return np.linalg.norm(hs.P - (a + np.outer(t, ab)), axis=1)
+MUS['tendones'] = np.max([np.exp(-0.5 * (seg_d(wr - 0.004 * palm, mcp[f] - 0.006 * palm) / 0.0028) ** 2) for f in mcp], 0) * dorsal
+def deform(Pp, Np, Mn, ang):
+    if ang is None: ang = {'index': (18, 22, 12), 'middle': (20, 24, 12), 'ring': (22, 26, 12), 'pinky': (24, 26, 12), 'thumb': (8, 12)}
+    # 1. volumen: la malla suavizada + el detalle de reposo girado con el hueso (delta mush): los nudillos no se hunden ni se afinan
+    Pw = wavg(Pp); Rv = vert_rot(Mn); Rw = np.zeros((nW, 3, 3)); np.add.at(Rw, wid, Rv); U, _, Vt = np.linalg.svd(Rw); Rw = U @ Vt
+    Pd = lap(Pw) + np.einsum('nij,nj->ni', Rw, D0)
+    Pn = Pd[wid]; Nn = normals(Pn); sg_ = np.sign((Nn * Np).sum()); Nn = Nn * sg_
+    # 2. musculos: abultan segun la pose
+    fist = float(np.clip(np.mean([ang[f][0] for f in ('index', 'middle', 'ring', 'pinky')]) / 80.0, 0, 1)); thf = float(np.clip(ang['thumb'][0] / 25.0, 0, 1))
+    ext = float(np.clip(-np.mean([ang[f][0] for f in ('index', 'middle', 'ring', 'pinky')]) / 22.0, 0, 1))
+    amt = 0.0030 * MUS['tenar'] * max(thf, 0.6 * fist) + 0.0022 * MUS['hipotenar'] * fist + 0.0022 * MUS['interoseo'] * thf + 0.0011 * MUS['tendones'] * (ext + 0.25 * (1 - fist)) - 0.0005 * MUS['tendones'] * fist
+    g_ = np.bincount(wid, amt, minlength=nW) / np.bincount(wid, minlength=nW)
+    Pn = Pn + Nn * g_[wid][:, None]; return Pn, normals(Pn) * sg_
 rel = relaxed(HP, '/mnt/project-files/manos/datos_shader/pes_hand_l.dds', 0.55)
 dom = hs.W.argmax(1)
 cols = []
@@ -67,17 +117,20 @@ for title, ang, view in POSES:
     Mn = rel if ang is None else {names[k]: v for k, v in pose_mats(H, 1.0, ang).items()}
     Pp, Np, Tp = hs.posed(Mn); s = strain(Pp)
     CA = arr_map(ang)
+    Plbs, Nlbs = Pp, Np
+    if DEF:
+        Pp, Np = deform(Pp, Np, Mn, ang); Tp = np.concatenate([Tp[:, :3] - Np * (Tp[:, :3] * Np).sum(1, keepdims=True), Tp[:, 3:4]], 1)
     # volumen: la malla se mueve con la altura suavizada (los rollos de piel abultan de verdad; lo fino queda en el normal)
     hs_ = gaussian_filter(CA[..., 0], 5.0); hv = sample(hs_[..., None], hs.UV[:, 0], hs.UV[:, 1])[:, 0]
     gv = np.bincount(wid, hv) / np.bincount(wid); Pvol = Pp + Np * gv[wid][:, None] * 1.6
     # peso cerca del borde entre huesos: hay borde si algun vecino tiene otro hueso dominante
     edge = np.zeros(len(hs.P)); d_ = dom[E[:, 0]] != dom[E[:, 1]]; np.add.at(edge, E[d_, 0], 1); np.add.at(edge, E[d_, 1], 1); edge = (edge > 0).astype(float)
-    part = (Pp, Np, Tp, hs.UV, hs.faces, hs.P, hs.N, hs.T); partv = (Pvol, Np, Tp, hs.UV, hs.faces, hs.P, hs.N, hs.T)
+    part = (Plbs, Nlbs, Tp, hs.UV, hs.faces, hs.P, hs.N, hs.T); partv = (Pvol, Np, Tp, hs.UV, hs.faces, hs.P, hs.N, hs.T)
     if view == 'dorso': R = look(palm - 0.2 * up)
     elif view == 'nudillos': R = look(palm * 0.7 - up * 0.7 + lat * 0.2)
     elif view == 'palma': R = look(-palm - 0.3 * up)
     else: R = look(lat * 0.9 + palm * 0.3 - 0.2 * up)
-    q = Pp @ R.T; c = 0.5 * (q.min(0) + q.max(0)); sc = 0.92 * SZ / max(np.ptp(q[:, 0]), np.ptp(q[:, 1]))
+    q = Pp @ R.T; c = 0.5 * (q.min(0) + q.max(0)); sc = 0.92 * SZ / max(np.ptp(q[:, 0]), np.ptp(q[:, 1])) * ZOOM
     L = (-0.6, 0.45, -0.6)
     imgs = []
     for mode in (0, 1, 2):
