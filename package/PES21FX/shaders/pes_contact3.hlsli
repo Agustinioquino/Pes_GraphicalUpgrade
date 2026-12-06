@@ -10,11 +10,107 @@
 //  - grosor que crece con la distancia (w526 escala), arranque separado segun la precision de la profundidad
 // Devuelve 1 = al sol, 0 = sombra plena. Am / Bm (ndc -> uv) y pxUV (tamano de un pixel en uv) los calcula quien llama FUERA de ramas.
 static float g_cs3Steps = 0.0;   // (24/11 ru34vc n) > 0: pasos fijos para quien llama (focos de noche: 8, barato)
+// (06/12 q17n7i) SOMBRAS DE CONTACTO v4 (x526 = 2) SOLO EN LOS PERSONAJES (matType 0); el pasto y lo demas siguen con la v3 igual que antes.
+// Agustin 06/12: "la sombra de contacto hay que mejorarla y afinarla, faltan sombras que el sol proyectaria sobre el cuerpo, usar el sss
+// tambien, dependiendo el material". La v3 elegia el grosor y el largo por el RECEPTOR: en la piel el rayo llegaba a 3 cm (40 % como mucho)
+// y en la tela a 10 cm con 5 cm de grosor: la manga no hacia sombra en el brazo, el brazo no la hacia en el torso, la cabeza no la hacia en
+// el cuello. La v4:
+//  - el rayo llega hasta 30 cm en la piel y 35 cm en la tela (y52 manda si es mas corto)
+//  - el grosor sale del material del OCLUSOR (el que tapa): piel 7 cm, pelo 6 cm, tela 9 cm, otros (pelota, botin) 20 cm
+//  - cada par receptor / oclusor tiene su distancia maxima: piel tapada por piel o pelo = las reglas de la cara (y539 cm, x539 de fuerza:
+//    sin manchas en el rostro); piel tapada por tela (manga, cuello) 25 cm; tela por tela (pliegues) 12 cm; tela por piel (brazo en el
+//    torso) 30 cm; lo demas el largo entero
+//  - pasos mas juntos cerca del punto (t^1.5) y al menos 20 pasos y 128 px
+//  - la penumbra crece con la distancia real al oclusor (en metros, no en fraccion del rayo)
+//  - en la piel, el borde de la sombra toma el tono rojizo de la luz que pasa por debajo de la piel (PESContactTint3, lo aplica quien llama)
+float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, float skinTag, float jit, float4 CS, float4 C3)
+{
+  float csK = max(CS.x, 0.0);
+  float lenM = clamp(CS.y > 0 ? CS.y : 0.35, 0.05, 1.5);
+  float soft = saturate(CS.z);
+  float nSt = g_cs3Steps > 0.0 ? g_cs3Steps : clamp(max(C3.y, 20.0), 8.0, 32.0);
+  float maxPx = clamp(max(C3.z, 128.0), 16.0, 256.0);
+  float thkK = C3.w > 0 ? C3.w : 1.0;
+  float4 pp = g_psScene.m_projectionParam; float2 cco = g_psScene.m_cameraCenterOffset.xy;
+  float dC = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvC, 0).x;
+  float zC = pp.z / (dC - pp.w);
+  float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
+  const float farZ = 80.0;
+  if (zA < 0.1 || zA > farZ) return 1.0;
+  bool clothR = abs(skinTag - 0.9607843) < 0.002;
+  bool skinR  = abs(skinTag - 0.98039) < 0.003;
+  float4 C9 = IniParams.Load(int2(539,0));
+  if (all(C9 == 0.0)) C9 = float4(0.4, 3.0, 0.0, 1.0);
+  bool faceRule = skinR && C9.w > 0.5;
+  float faceLen = clamp(C9.y > 0.2 ? C9.y : 3.0, 0.5, 15.0) * 0.01;
+  float faceK = saturate(C9.x >= 0.0 ? C9.x : 0.4);
+  float len = skinR ? min(lenM, 0.30) : min(lenM, 0.35);
+  float3 Pv = float3((sC - cco) * pp.xy * zC, zC);
+  float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA);
+  float3 P1 = P0 + Lc * len;
+  float z0s = P0.z * zSgn, z1s = P1.z * zSgn;
+  if (z1s < 0.05) { float k = (z0s - 0.05) / max(z0s - z1s, 1e-5); P1 = P0 + (P1 - P0) * saturate(k); }
+  float lenR = length(P1 - P0);
+  float2 u0 = Am * (P0.xy / (P0.z * pp.xy) + cco) + Bm;
+  float2 u1 = Am * (P1.xy / (P1.z * pp.xy) + cco) + Bm;
+  float pxLen = length((u1 - u0) / max(pxUV, 1e-7));
+  if (pxLen < 1.0) return 1.0;
+  float tMax = min(1.0, maxPx / pxLen);
+  float iz0 = 1.0 / P0.z, iz1 = 1.0 / P1.z;
+  float occ = 0.0;
+  [loop] for (float i = 0.0; i < nSt; i += 1.0) {
+    float t = pow((i + jit) / nSt, 1.5) * tMax;
+    float2 uv = lerp(u0, u1, t);
+    if (any(uv < 0.0) || any(uv > 1.0)) break;
+    float zR = 1.0 / lerp(iz0, iz1, t);
+    float zS = pp.z / (g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).x - pp.w);
+    float zSa = abs(zS);
+    float dz = (zR - zS) * zSgn;
+    float bias = 0.002 + 0.0006 * zSa;
+    if (dz <= bias || (zC - zS) * zSgn <= 0.02 + 0.0015 * zA) continue;
+    // material del oclusor
+    uint mtS = (uint)(g_NormalTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z * 1023 + 0.5) & 15;
+    float tagS = g_SpecularTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z;
+    if (mtS == 3) continue;                                   // el pasto no tapa a los jugadores
+    bool skinO  = mtS == 0 && abs(tagS - 0.98039) < 0.003;
+    bool hairO  = mtS == 0 && abs(tagS - 0.98823529) < 0.0015;
+    bool clothO = mtS == 0 && abs(tagS - 0.9607843) < 0.002;
+    float thBase = skinO ? 0.07 : (hairO ? 0.06 : (clothO ? 0.09 : 0.20));
+    float thick = thBase * thkK + 0.004 * zSa;
+    if (dz >= thick) continue;
+    float s = t * iz1 * zR;                                   // fraccion del rayo en el mundo (t es en pantalla)
+    float dist = s * lenR;                                    // metros desde el punto hasta el oclusor
+    float maxD = lenR, wK = 1.0;
+    if (skinR && (skinO || hairO) && faceRule) { maxD = faceLen; wK = faceK; }
+    else if (skinR && clothO) maxD = 0.25;
+    else if (clothR && clothO) maxD = 0.12;
+    else if (clothR && skinO) maxD = 0.30;
+    float dW = saturate((maxD - dist) / max(0.3 * maxD, 1e-4));   // se apaga suave al llegar a la distancia del par
+    if (dW <= 0.0) continue;
+    float inA = saturate((dz - bias) / max(0.2 * thick, 1e-4));
+    float outA = saturate((thick - dz) / max(0.35 * thick, 1e-4));
+    float pen = 1.0 - 0.85 * soft * saturate(dist / 0.30);    // penumbra segun la distancia real al oclusor
+    occ = max(occ, inA * outA * pen * dW * wK);
+    if (occ > 0.98) break;
+  }
+  float fade = saturate((farZ - zA) / (0.25 * farZ));
+  float2 eM = saturate(min(uvC, 1.0 - uvC) * 10.0);
+  return 1.0 - saturate(occ * fade * csK * eM.x * eM.y);
+}
+// (06/12 q17n7i) en la piel, con la v4: el borde de la sombra de contacto se tine de rojo (la luz entra por la piel iluminada y sale del lado
+// a la sombra), lo mas fuerte en la media sombra y nada a pleno sol o en sombra plena. Con la v3 devuelve el mismo valor que antes
+float3 PESContactTint3(float cs, bool skin)
+{
+  if (!skin || IniParams.Load(int2(526,0)).x < 1.5) return cs.xxx;
+  float m = 4.0 * cs * (1.0 - cs);
+  return saturate(cs.xxx + m * float3(0.22, 0.05, 0.0));
+}
 float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, int matType, float skinTag, float jit)
 {
   float4 CS = IniParams.Load(int2(52,0)), C3 = IniParams.Load(int2(526,0));
   float csK = max(CS.x, 0.0);
   if (csK <= 0.0) return 1.0;
+  if (C3.x > 1.5 && matType == 0) return PESContactShadow4(sC, uvC, Am, Bm, pxUV, Lc, skinTag, jit, CS, C3);   // (06/12) v4 en los personajes
   float lenM = clamp(CS.y > 0 ? CS.y : 0.35, 0.05, 1.5);
   float soft = saturate(CS.z);
   float nSt = g_cs3Steps > 0.0 ? g_cs3Steps : clamp(C3.y > 0 ? C3.y : 16.0, 8.0, 32.0);
