@@ -9,7 +9,7 @@
 //   2) brillo de doble lobulo (UE5: rugosidad x0.75 y x1.30, mezcla 0.85) sobre el brillo del juego, sin el Fresnel inventado
 //      del borde (el del juego ya lo trae: el borde salia dos veces mas brillante, efecto cera);
 //   3) contraluz por grosor como hasta ahora.
-// Fila 616: x on (fila vacia = prendida), y peso del lobulo ancho (0.85 = UE5), z diagnostico (1 = verde donde la v5 usa la
+// Fila 616: x on (fila vacia = prendida), y peso del lobulo ancho (0.85 = UE5), w piel grasa (sebo: 0 = el material de Konami), z diagnostico (1 = verde donde la v5 usa la
 // dispersion en pantalla, rojo donde usa la pre-integrada). Con la v5 prendida "Mejoras de piel" (w) no cambia nada.
 #ifndef PES_SKIN5_HLSLI
 #define PES_SKIN5_HLSLI
@@ -41,4 +41,46 @@ float PesV5DualRatio(float nh, float nl, float nv, float a) {
   float dual = m * PesGgxDV(nh, nl, nv, min(a * 1.69, 1.0)) + (1.0 - m) * PesGgxDV(nh, nl, nv, a * 0.5625);
   return clamp(dual / max(base, 1e-6), 0.0, 4.0);
 }
+// (04/12 08uxdh, Agustin: "piel grasa") cuanto sebo tiene la piel: w616 (0 = el material de Konami tal cual, 1 = bien grasa)
+float PesV5Oil() { return saturate(IniParams.Load(int2(616, 0)).w); }
+// (04/12 08uxdh, Agustin: "sol de calidad da brillos raros": manchas naranjas rayadas en el lagrimal, el borde de la nariz y el labio)
+// contraluz por grosor MEDIDO (atlas / shadow map) con la piel v5. Antes la densidad era w64 x (1.25 - mapa fino): en las zonas pintadas
+// como finas quedaba en 7.5 por metro = 2 cm de carne dejaban pasar el 70 % del rojo, o sea el grosor medido no contaba y todo lo fino de
+// espaldas al sol se encendia. Ahora el grosor manda: w64 x 20 por metro (30 = 2 mm pasa 25 % del rojo, 4 mm 6 %, 1 cm nada); el mapa
+// pintado solo dice DONDE puede haber contraluz. Los numeros son de ajuste propio (Jimenez 2010 no da unidades), sin probar en el juego.
+float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 20.0 : w64 * (1.25 - thin); }
+// el mapa mide mal el grosor donde la piel esta casi de canto a la luz (rayas): ahi se suma el error probable (0.6 mm x pendiente, tope 6 mm)
+float PesV5TransThick(float thickM, float cBack) { if (!PesSkinV5()) return thickM; float c = clamp(cBack, 0.1, 1.0); return thickM + min(0.0006 * sqrt(1.0 - c * c) / c, 0.006); }
+// la luz que atraviesa sale solo por la piel de espaldas a la luz (del lado iluminado el grosor medido es 0 y daba el maximo)
+float PesV5BackLo(float lo) { return PesSkinV5() ? 0.0 : lo; }
+// (06/12 08uxdh, capturas de Agustin de las 08:40: el borde de adentro del parpado de abajo, el lagrimal, la comisura y el fondo de la
+// nariz brillaban naranja) con la v5 la contraluz por grosor medido sale solo donde la piel esta marcada bien fina (orejas, aletas de la
+// nariz): entra desde 0.30 de "fino" y a 0.60 esta entera (las orejas pasan de 0.6). Lo marcado a medias se enciende mucho menos. La cara
+// (5ce3) deja parpados y labios en 0.15 (sin contraluz) porque detras estan el ojo y los dientes: ahi la luz no atraviesa (el atlas de
+// grosor de la cabeza no ve el ojo y media 2 mm)
+float PesV5TransZone(float thin) { return PesSkinV5() ? smoothstep(0.30, 0.60, thin) : 1.0; }
+// (06/12 08uxdh, Agustin: "y a las sombras", "a la absorcion de la piel") oclusion de color: en un pliegue o un poro la luz que llega
+// al fondo rebota antes en las paredes, que son piel, y cada rebote se queda con el verde y el azul; por eso el fondo de una arruga de
+// verdad es rojizo y no gris. Formula de varios rebotes de Jimenez 2016 (GTAO, la que usa Unreal) con el color de la propia piel
+float3 PesV5OccColor(float vis, float3 alb) {
+  float3 a = 2.0404 * alb - 0.3324, b = -4.7951 * alb + 0.6417, c = 2.7552 * alb + 0.6903;
+  return max(vis, ((vis * a + b) * vis + c) * vis);
+}
+// (06/12 08uxdh, Agustin con referencias: dedos y orejas a contraluz, "le falta detalle") la luz que atraviesa algo fino no sale
+// pareja para todos lados: sigue mas o menos hacia donde iba (piel: g de 0.3 a 0.5 para poca carne). Mirando hacia el sol a traves de
+// una oreja o de los dedos se ve mucho mas que de costado (Henyey-Greenstein, g = 0.35 x z95 en lo fino). Y en el BORDE de lo fino
+// (la silueta del dedo o de la oreja con el sol detras) la luz cruza muy poca carne: ahi sale un filo claro amarillo-naranja, como en
+// la foto de la mano. Ese filo usa 0.35 del grosor medido. Los dos con z95 (0 = apagado; la DLL lee hasta la fila 616)
+#ifdef PES_COMMON_HLSLI   // usa el perfil de transmision de pes_common (las pasadas del sol); la cara y el SSS no la necesitan
+float3 PesV5TransFwd(float3 Tt, float sD, float3 V, float3 L, float3 n, float thin, float rawNdotL, float backL) {
+  if (!PesSkinV5()) return Tt * backL;
+  float k = saturate(IniParams.Load(int2(95, 0)).z);
+  float c = dot(V, -L);
+  float g = 0.35 * k * smoothstep(0.3, 0.8, thin);
+  float hg = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
+  float e = 1.0 - saturate(abs(dot(n, V))); e *= e; e *= e;
+  float rim = k * e * smoothstep(0.2, 0.8, c) * (1.0 - saturate(rawNdotL * 2.0)) * smoothstep(0.4, 0.9, thin) * PesV5TransZone(thin);
+  return Tt * backL * hg + PESTransColor(PESSkinTransmittance(sD * 0.35), IniParams.Load(int2(34, 0)).z) * rim;
+}
+#endif
 #endif
