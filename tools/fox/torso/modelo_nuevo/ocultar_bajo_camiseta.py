@@ -7,14 +7,14 @@
 # toca la malla del brazo (arm_mat) ni nada fuera del buffer de indices. La version SIN camiseta (content\sin-camiseta\cuerpo,
 # la sirve SinCamiseta.lua) queda entera.
 # Se oculta: pecho, espalda, costados y axilas entre la cintura (W m) y el cuello, y la union con el cuello de la cara toda la
-# vuelta (hasta U cm bajo el anillo + lo que el torso sube sobre el anillo). Queda: la parte de abajo (debajo de W) y el hombro
-# (10 cm desde la costura con el brazo, solo la mitad de arriba: la axila se oculta).
+# vuelta (hasta U cm bajo el anillo + lo que el torso sube sobre el anillo). Queda: la parte de abajo (debajo de W, el abdomen) y
+# el hombro entero (10 cm desde la costura con el brazo, arriba y abajo).
 # Uso: python3 ocultar_bajo_camiseta.py entrada.fmdl salida.fmdl [imagen.png]
 import sys, struct, numpy as np
 sys.path[:0] = [__file__.rsplit('/', 3)[0]]
 from fmdl import Fmdl, meshes
 
-W, U = 1.10, 0.04
+W, U = 1.26, 0.04   # (23:49) Agustin: "el corte del abdomen deberia estar mas arriba" (su linea: ~1.28 m, bajo el pecho)
 cA = np.array([0.2631, 1.3704, 0.0195]); nA = np.array([0.7611, -0.6432, -0.0839])
 cN = np.array([0.0, 1.5223, 0.0552]); nN = np.array([0.0, 0.8564, 0.5163]); e2 = np.array([0.0, 0.5163, -0.8564])
 up = np.array([0.0, 1.0, 0.0]); upA = up - up.dot(nA) * nA; upA /= np.linalg.norm(upA)   # arriba, perpendicular al brazo
@@ -38,7 +38,7 @@ def hide(P):
     lw = np.maximum(np.linalg.norm(wn, axis=1), 1e-5); ct = (wn @ e2) / lw
     hN = 0.00037 - 0.00183 * ct - 0.01279 * (2 * ct * ct - 1)
     uni = SS(-U - 0.01, -U, sN - hN) * (1 - SS(0.12, 0.15, lw))
-    body = (1 - band * top) * SS(W, W + 0.05, p[:, 1])
+    body = (1 - band) * SS(W, W + 0.05, p[:, 1])           # (23:49) "lo pintado deberia estar": el hombro entero, con su parte de abajo
     return (1 - seam) * (1 - SS(0.30, 0.33, p[:, 0])) * np.maximum(body, uni)
 
 
