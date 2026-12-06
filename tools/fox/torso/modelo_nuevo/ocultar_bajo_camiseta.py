@@ -14,7 +14,9 @@ import sys, struct, numpy as np
 sys.path[:0] = [__file__.rsplit('/', 3)[0]]
 from fmdl import Fmdl, meshes
 
-W, U = 1.26, 0.04   # (23:49) Agustin: "el corte del abdomen deberia estar mas arriba" (su linea: ~1.28 m, bajo el pecho)
+W, U = float(__import__("os").environ.get("OC_W", "1.165")), 0.04
+RA = float(__import__("os").environ.get("OC_RA", "0.075"))   # radio del brazo (hombro y biceps)
+# (23:49 / 23:55) Agustin: "el corte del abdomen deberia estar mas arriba", despues "a partir de la linea" (~1.19 m): W = 1.165
 cA = np.array([0.2631, 1.3704, 0.0195]); nA = np.array([0.7611, -0.6432, -0.0839])
 cN = np.array([0.0, 1.5223, 0.0552]); nN = np.array([0.0, 0.8564, 0.5163]); e2 = np.array([0.0, 0.5163, -0.8564])
 up = np.array([0.0, 1.0, 0.0]); upA = up - up.dot(nA) * nA; upA /= np.linalg.norm(upA)   # arriba, perpendicular al brazo
@@ -24,15 +26,16 @@ def SS(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 
-def armpart(p, a0, a1):
+def armpart(p, a0, a1, r0=0.11, r1=0.13):
     qa = p - cA; sA = qa @ nA; rad = qa - sA[:, None] * nA; rA = np.linalg.norm(rad, axis=1)
-    return SS(a0, a1, sA) * (1 - SS(0.11, 0.13, rA)), rad
+    return SS(a0, a1, sA) * (1 - SS(r0, r1, rA)), rad
 
 
 def hide(P):
     p = np.c_[np.abs(P[:, 0]), P[:, 1], P[:, 2]]
     seam, _ = armpart(p, -0.004, 0.004)                      # 1 = brazo pasado la costura
-    band, rad = armpart(p, -0.10, -0.06)                     # 1 = hasta 10 cm del hombro
+    band, rad = armpart(p, -0.10, -0.06, RA - 0.01, RA + 0.01)   # 1 = hombro y biceps: hasta 10 cm de la costura y a menos
+    # de RA del eje del brazo (23:55 Agustin: "parte laterales no, bicep y brazo entero si": el costado bajo la axila queda afuera)
     top = SS(-0.01, 0.02, rad @ upA)                         # mitad de arriba del hombro (la axila no)
     qn = p - cN; sN = qn @ nN; wn = qn - sN[:, None] * nN
     lw = np.maximum(np.linalg.norm(wn, axis=1), 1e-5); ct = (wn @ e2) / lw
