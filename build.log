@@ -1,0 +1,128 @@
+MSBuild version 18.12.3-1.26559.12+8df097b6f for .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/CMakeLists.txt
+  buffer.c
+  hook.c
+  trampoline.c
+  hde64.c
+  Generating Code...
+  minhook.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\Release\minhook.lib
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/CMakeLists.txt
+  Assembling D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\src\d3d11_exports.asm...
+  main.cpp
+  d3d11_proxy.cpp
+  config.cpp
+  hooks.cpp
+  overlay.cpp
+  siderui.cpp
+  lang.cpp
+  presets.cpp
+  catalog.cpp
+  grass.cpp
+  statecache.cpp
+  menutest.cpp
+  pruebacompleta.cpp
+  facegen.cpp
+  lash3d.cpp
+  inspect.cpp
+  ssss.cpp
+  headshadow.cpp
+  pitchwear.cpp
+  wind.cpp
+  Generating Code...
+  Compiling...
+  redes.cpp
+  banderin.cpp
+  banca.cpp
+  lod.cpp
+  lightmeter.cpp
+  gtao.cpp
+  ssgi.cpp
+  exedump.cpp
+  asyncshot.cpp
+  exepatch.cpp
+  camhook.cpp
+  soleditor.cpp
+  solibre.cpp
+  solgizmo.cpp
+  sudor.cpp
+  musculo.cpp
+  musculo_ui.cpp
+  personajes.cpp
+  fisico.cpp
+  codewatch.cpp
+  Generating Code...
+  Compiling...
+  memwatch.cpp
+  skintone.cpp
+  glass.cpp
+  ring.cpp
+  cuerpo.cpp
+  manos.cpp
+  sunwatch.cpp
+  solreloj.cpp
+  grassdist.cpp
+  brazos.cpp
+  inflate.cpp
+  keyblock.cpp
+  expr.cpp
+  exprbones.cpp
+  faceinject.cpp
+  facetess.cpp
+  arrugasjug.cpp
+  bocajug.cpp
+  tiempo.cpp
+  freecam.cpp
+  Generating Code...
+  Compiling...
+  caras_hd.cpp
+  caramalla.cpp
+  mouthmask.cpp
+  gpumeter.cpp
+  gani.cpp
+  panel.cpp
+  cmdlistguard.cpp
+  relwatch.cpp
+  cobertura.cpp
+  rastro.cpp
+  rastro_v4.cpp
+  publico.cpp
+  solluz.cpp
+  motorlink.cpp
+  menumouse.cpp
+  motorpage.cpp
+  motorgizmo.cpp
+  motorgrid.cpp
+  motorextra.cpp
+  motorsound.cpp
+  Generating Code...
+  Compiling...
+  borderless.cpp
+  motorscene.cpp
+  motorvista.cpp
+  motorjug.cpp
+  motorpj.cpp
+  motorlab.cpp
+  perfrec.cpp
+  menuvisual.cpp
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\src\menuvisual.cpp(18,9): warning C4005: 'WIN32_LEAN_AND_MEAN': macro redefinition [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
+      D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\src\menuvisual.cpp(18,9):
+      'WIN32_LEAN_AND_MEAN' previously declared on the command line
+  
+  repeticion.cpp
+  imgui.cpp
+  imgui_draw.cpp
+  imgui_tables.cpp
+  imgui_widgets.cpp
+  imgui_impl_dx11.cpp
+  imgui_impl_win32.cpp
+  DDSTextureLoader.cpp
+  ScreenGrab.cpp
+  WICTextureLoader.cpp
+  Generating Code...
+     Creating library D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/build/Release/d3d11.lib and object D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/build/Release/d3d11.exp
+solgizmo.obj : error LNK2019: unresolved external symbol "struct std::atomic<unsigned int> fx::g_camSeq" (?g_camSeq@fx@@3U?$atomic@I@std@@A) referenced in function "bool __cdecl fx::SceneCam(float * const)" (?SceneCam@fx@@YA_NQEAM@Z) [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
+solgizmo.obj : error LNK2019: unresolved external symbol "struct std::atomic<float> * fx::g_camPV" (?g_camPV@fx@@3PAU?$atomic@M@std@@A) referenced in function "bool __cdecl fx::SceneCam(float * const)" (?SceneCam@fx@@YA_NQEAM@Z) [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
+solgizmo.obj : error LNK2019: unresolved external symbol "struct std::atomic<double> fx::g_camT" (?g_camT@fx@@3U?$atomic@N@std@@A) referenced in function "bool __cdecl fx::SceneCam(float * const)" (?SceneCam@fx@@YA_NQEAM@Z) [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\Release\d3d11.dll : fatal error LNK1120: 3 unresolved externals [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
