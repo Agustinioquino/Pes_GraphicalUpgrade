@@ -125,6 +125,7 @@ void PESHairAniso(inout float3 N, inout float3 alb, float3 T, float3 V, float ji
   // alb += alb * pow(s2, 80.0) * max(HK2.x, 0.0) * lit * fade;
 }
 // === FIN PELO ===
+#include "pes_vello_cerca.hlsli"   // (03/12 t9v02e) de cerca el recorte sigue pelos, no la trama 8x8 (fila 611)
 
 // PES21 (04/11, Agustin: "el taa en pelo sigue estando raro") la trama 8x8 con que el juego recorta los bordes del pelo es FIJA
 // en la pantalla: el TAA no la puede promediar y el borde se ve como una reja de pixeles. Con el TAA del mod prendido (w332) la
@@ -165,6 +166,8 @@ void main(
   float hBiasN = max(hBias, capHN - g_tex_normal.CalculateLevelOfDetail(g_sampler_normal_s, v2.xy));
   float4 pesStR = PESStrand(g_tex_diffuse, v2.xy, HP);   // fuera de un if: usa derivadas (fwidth)
   float4 pesSt = HP.w > 0.5 ? pesStR : float4(1, 0, 0, 1);
+  // (03/12 t9v02e) vello de cerca (pes_vello_cerca.hlsli): campo de pelos del recorte, con las derivadas tomadas aca (fuera de ramas)
+  float2 pesVc = PesVcCard(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesStR.w > 0.5);
 
   r0.x = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);
   r0.x = clamp(r0.x + hBias, capHD, max(5.0, capHD));
@@ -181,6 +184,7 @@ void main(
   r1.xy = float2(0.125,0.125) * r1.xy + PesHairDitherOfs();
   r1.yz = g_tex_mesh.Sample(g_samplerPoint_Wrap_s, r1.xy).xw;
   r1.x = r1.z * r0.z;
+  r1.x = PesVcThresh(pesVc, r1.x, r0.z);   // (03/12 t9v02e) de cerca: campo de pelos en vez de la trama
   r0.y = v1.w;
   r0.xy = -r1.xy + r0.xy;
   r0.xy = cmp(r0.xy < float2(0,0));

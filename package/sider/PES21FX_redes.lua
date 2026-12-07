@@ -14,8 +14,12 @@
 -- Teclas (con el overlay de Sider abierto en este modulo): 7 preset anterior, 8 preset siguiente (hasta el partido siguiente),
 -- 9 releer PES21FX_redes.ini. En el ini: preset general, preset por estadio ([estadios] id = preset), presets propios
 -- ([preset nombre] con base = otro y los valores a cambiar), [personal] y red mojada con lluvia (lluvia = 1).
+-- 1.2 (28/11/2026, Agustin: "mejora la fisica de las redes y su efecto con el clima y viento"): la red cambia con el CLIMA del
+-- partido, ademas de la lluvia: nieve (pesa, se apaga antes), invierno (nylon frio: mas duro, el golpe dura menos), verano (nylon
+-- tibio: mas elastico, la onda viaja mas) y noche (un poco mas fria). Seccion [clima] del ini para cambiar o apagar cada uno.
+-- El viento sigue en la DLL (redes.cpp: empuje del viento unico en cada punto con rachas y altura, y la despierta si se durmio).
 
-local m = { version = "1.1" }
+local m = { version = "1.2" }
 
 -- nombre, desplazamiento desde el comienzo del bloque, valor del juego, "vivo" / "carga", tipo
 local P = {
@@ -64,7 +68,14 @@ local PRESETS = {
 }
 
 local st = { addr = nil, outOk = false, preset = "reactiva", personal = {}, personalBase = "reactiva", last = "", found = "",
-    byStadium = {}, rainOn = true, stadium = -1, weather = -1, active = "reactiva", manual = false }
+    byStadium = {}, rainOn = true, stadium = -1, weather = -1, season = -1, tod = -1, active = "reactiva", manual = false,
+    -- (1.2) clima: multiplicadores por condicion (los cambia la seccion [clima] del ini; climaOn = 0 apaga todo menos la lluvia)
+    climaOn = true,
+    clima = { lluvia_peso = 1.35, lluvia_freno = 0.3, lluvia_golpe = 0.9,
+              nieve_peso = 1.2, nieve_freno = 0.2, nieve_golpe = 0.95,
+              invierno_blandura = 0.8, invierno_golpe = 0.92, invierno_estiramiento = -0.03,
+              verano_blandura = 1.15, verano_estiramiento = 0.03,
+              noche_blandura = 0.95 } }
 
 local function sider_dir(ctx)
     local sd = ctx and ctx.sider_dir and tostring(ctx.sider_dir) or ""
@@ -86,8 +97,25 @@ local function preset_values(name)
     for _, p in ipairs(P) do v[p[1]] = p[3] end
     for k, x in pairs(t) do if v[k] ~= nil then v[k] = x end end
     -- red mojada (lluvia del partido): el nylon empapado pesa mas y frena un poco mas rapido
+    local C = st.clima
     if st.rainOn and st.weather == 1 then
-        v.peso = v.peso * 1.35; v.conservar = v.conservar - (1.0 - v.conservar) * 0.3; v.golpe = v.golpe * 0.9
+        v.peso = v.peso * C.lluvia_peso; v.conservar = v.conservar - (1.0 - v.conservar) * C.lluvia_freno; v.golpe = v.golpe * C.lluvia_golpe
+    end
+    if st.climaOn then
+        -- (1.2) nieve: la red junta nieve humeda (pesa algo menos que empapada) y el golpe se apaga antes
+        if st.weather == 2 then
+            v.peso = v.peso * C.nieve_peso; v.conservar = v.conservar - (1.0 - v.conservar) * C.nieve_freno; v.golpe = v.golpe * C.nieve_golpe
+        end
+        -- (1.2) estacion: el nylon frio es mas duro (la onda viaja menos y el golpe se corta), el tibio mas elastico
+        if st.season == 1 then
+            v.blandura = v.blandura * C.invierno_blandura; v.golpe = v.golpe * C.invierno_golpe; v.estiramiento = v.estiramiento + C.invierno_estiramiento
+        elseif st.season == 0 then
+            v.blandura = v.blandura * C.verano_blandura; v.estiramiento = v.estiramiento + C.verano_estiramiento
+        end
+        if st.tod == 1 then v.blandura = v.blandura * C.noche_blandura end
+        -- topes: nunca fuera de lo que el juego aguanta
+        v.conservar = math.max(0.8, math.min(v.conservar, 0.995)); v.estiramiento = math.max(1.02, math.min(v.estiramiento, 2.0))
+        v.blandura = math.max(0.0001, v.blandura); v.peso = math.max(0.05, v.peso)
     end
     return v
 end
@@ -120,6 +148,9 @@ local function read_ini(ctx)
                 k = k:lower()
                 if sec == "" and k == "preset" then st.preset = v:lower()
                 elseif sec == "" and k == "lluvia" then st.rainOn = tonumber(v) ~= 0
+                elseif sec == "clima" then
+                    local n = tonumber(v)
+                    if k == "on" then st.climaOn = n ~= 0 elseif n and st.clima[k] ~= nil then st.clima[k] = n end
                 elseif sec == "estadios" then local id = tonumber(k); if id then st.byStadium[id] = v:lower() end
                 elseif sec:match("^preset ") then
                     local nm = sec:sub(8):gsub("%s", ""); local n = tonumber(v)
@@ -168,7 +199,7 @@ local function apply(name)
     end
     st.active = name
     log(string.format("PES21FX_redes: preset %s%s (peso %.2f, conservar %.3f, golpe %.2f, holgura %.2f, pasadas %d, estiramiento %.2f)%s",
-        name, (st.rainOn and st.weather == 1) and " mojada" or "", v.peso, v.conservar, v.golpe, v.holgura, math.floor(v.pasadas + 0.5), v.estiramiento, st.outOk and "" or " (pasadas / estiramiento sin tocar)"))
+        name, ((st.rainOn and st.weather == 1) and " mojada" or "") .. (st.climaOn and st.weather == 2 and " con nieve" or "") .. (st.climaOn and st.season == 1 and " (invierno)" or st.climaOn and st.season == 0 and " (verano)" or "") .. (st.climaOn and st.tod == 1 and " (noche)" or ""), v.peso, v.conservar, v.golpe, v.holgura, math.floor(v.pasadas + 0.5), v.estiramiento, st.outOk and "" or " (pasadas / estiramiento sin tocar)"))
 end
 
 local function find_block()
@@ -208,7 +239,7 @@ end
 function m.overlay_on(ctx)
     local v = preset_values(st.active) or {}
     return string.format("PES21FX Redes %s | preset: %s%s%s | peso %.2f, conservar %.3f, golpe %.2f, holgura %.2f | [7] anterior [8] siguiente [9] releer ini%s",
-        m.version, st.active, (st.rainOn and st.weather == 1) and " (mojada)" or "", st.byStadium[st.stadium] and (" (estadio " .. st.stadium .. ")") or "", v.peso or 0, v.conservar or 0, v.golpe or 0, v.holgura or 0, st.addr and "" or " | SIN BLOQUE")
+        m.version, st.active, ((st.rainOn and st.weather == 1) and " mojada" or "") .. (st.climaOn and st.weather == 2 and " con nieve" or "") .. (st.climaOn and st.season == 1 and " (invierno)" or st.climaOn and st.season == 0 and " (verano)" or "") .. (st.climaOn and st.tod == 1 and " (noche)" or ""), st.byStadium[st.stadium] and (" (estadio " .. st.stadium .. ")") or "", v.peso or 0, v.conservar or 0, v.golpe or 0, v.holgura or 0, st.addr and "" or " | SIN BLOQUE")
 end
 
 function m.key_up(ctx, vkey)
@@ -230,7 +261,11 @@ function m.set_stadium(ctx, o)
     st.manual = false; m.pick()
 end
 function m.set_conditions(ctx, o)
-    if type(o) == "table" and o.weather then st.weather = tonumber(o.weather) or -1 end
+    if type(o) == "table" then
+        if o.weather then st.weather = tonumber(o.weather) or -1 end
+        if o.season then st.season = tonumber(o.season) or -1 end
+        if o.timeofday then st.tod = tonumber(o.timeofday) or -1 end
+    end
     if not st.manual then m.pick() end
 end
 
