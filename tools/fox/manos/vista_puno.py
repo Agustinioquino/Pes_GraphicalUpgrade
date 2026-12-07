@@ -10,6 +10,10 @@ src = src.replace("TEX = os.environ.get('TEX', '/home/user/w/tex/out2k_sin/')", 
 src = src.replace("NRM_TB = np.load(TEX + 'arm_nrm_2k_tb.npy').astype(np.float64) / 255.0\n", "")
 src = src.replace("NRM_NEW = np.load(TEX + 'arm_nrm_2k.npy')", "NRM_NEW = np.load(NRMP)")
 src = src.replace("SRM = np.load(TEX + 'arm_srm_2k.npy')", "SRM = np.load('/home/user/w/tex/out2k_sin/arm_srm_2k.npy')")
+src = src.replace("    uv = it(UV)\n", "    uv = it(UV)\n    stp = it(STF[0][:, None])[:, 0] if STF[0] is not None else np.zeros(len(uv))\n", 1)
+src = src.replace("        acc = aD * wD[:, None] + aV * wV[:, None]; cv = cD * wD + cV * wV\n", "        acc = aD * wD[:, None] + aV * wV[:, None]; cv = cD * wD + cV * wV\n        if STF[0] is not None:\n            a2_, c2_ = tri_tap(MD, q * KF + 0.37, wg, lvl + np.log2(KF), 0.0); k2_ = wD * stp * K2\n            acc = acc + a2_ * k2_[:, None]; cv = cv + c2_ * k2_\n", 1)
+assert 'k2_ = wD' in src and 'stp = it(STF' in src
+STF = [None]; K2 = float(os.environ.get('K2', '0.8')); KF = float(os.environ.get('KF', '1.85'))
 exec(compile(src, 'prev_micro', 'exec'))
 exec(open('/home/user/w/scripts/sim_vs_mano.py').read().split("if __name__")[0])
 from render import look
@@ -21,6 +25,10 @@ Tr = m['tan'][:, :3].astype(float); Tw = np.einsum('vk,vkij,vj->vi', BW, Rb[BI],
 Tw = Tw - An * (Tw * An).sum(1, keepdims=True) / (An * An).sum(1, keepdims=True); Tw /= np.linalg.norm(Tw, axis=1, keepdims=True)
 T4 = np.concatenate([Tw, m['tan'][:, 3:4].astype(float)], 1); T04 = m['tan'].astype(float)
 An_ = An / np.linalg.norm(An, axis=1, keepdims=True)
+if os.environ.get('STR'):   # zona de piel estirada (zona_nudillo.py, por vertice soldado) x cierre (puno: 1)
+    from scipy.spatial import cKDTree as _KD
+    zz = np.load('/tmp/zona_nudillo.npz'); sd_ = 'r' if 'hand_r' in os.environ['HAND'] else 'l'
+    _, jj = _KD(zz['P' + sd_]).query(P); STF[0] = zz['t' + sd_][jj]
 part = (A, An_, T4, m['uv'][:, :2].astype(float), m['faces'], P, N, T04)
 palm, up, lat = H['palm'], H['up'], H['lat']
 VW = os.environ.get('VW', 'nudillos')

@@ -193,6 +193,9 @@ void main(
   float4 P305 = IniParams.Load(int2(305,0));
   bool lbOn = P305.x > 0.5 && v1.z > 6.5 && v1.z < 7.5;
   float lbDef = lbOn ? clamp(v1.x, 0.0, 2.0) : 0.0, lbVein = lbOn ? clamp(v1.y, 0.0, 2.0) : 0.0, lbVM = 0.0;
+  // (07/12 azl302) mano: el VS manda 520 + cierre (0..7) en v1.z. En la mano R / G de pesVeins (t29) ya no son relieve de venas
+  // (eran 128 planos): R = zona de piel que se estira sobre los nudillos con el puno cerrado (tools/fox/manos/zona_nudillo.py)
+  bool hkHand = lbOn && abs(round((v1.z - 7.0) * 1200.0) - 521.5) < 6.0;
   { float lbQ = round((v1.z - 7.0) * 1200.0); if (lbQ > 527.5) lbVein = 0.0; }   // (08/11) pierna: v1.y = tension por grupo, no venas
   // (26/10) variante robusto / atletico del jugador: vrT (-1..1), cuanto de torso (VS) y de brazo (posicion de reposo en pR.xy (TEXCOORD10):
   // a mas de 20 cm del centro y arriba de la cadera; manos incluidas); x285 = (prendido, texturas, definicion)
@@ -327,6 +330,7 @@ void main(
     uint lvW = 0, lvH = 0; pesVeins.GetDimensions(lvW, lvH);
     if (lvW > 0) {
       float4 lv = pesVeins.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN);
+      if (hkHand) lv.xy = 0.5;   // (07/12) en la mano R = zona del nudillo, no relieve
       r2.xy += lbVein * (lv.xy * 2.0 - 1.0);
       float l2 = dot(r2.xy, r2.xy); if (l2 > 0.94) r2.xy *= rsqrt(l2 / 0.94);
       lbVM = saturate(lbVein * lv.z);
@@ -529,6 +533,21 @@ void main(
         float3 lmNb = PesRNM(float3(r2.xy, sqrt(saturate(1.0 - dot(r2.xy, r2.xy)))), normalize(float3(lm.dT * lmTS * lm.near, 1.0)));
         r2.xy = lmNb.xy;
         lmCav = lm.cav * lm.near; lmClose = lm.close; lmVar = lm.var;
+        // (07/12 azl302, Agustin: nudillos con el puno cerrado "mejorar la calidad y el equilibrio de color", "no aplanes agrega detalle
+        // de manera natural"): donde la piel se estira sobre los nudillos (R de pesVeins x cierre del dedo en v1.x) el relieve del atlas
+        // y el micro quedan estirados; se suma una segunda capa del micro de dorso a 1.85 veces la frecuencia (corrida 7.4 mm), con su
+        // cavidad en el brillo: la piel tirante conserva grano fino de tamano real en vez de verse corrida
+        float hkSt = 0.0;
+        [branch] if (hkHand) { uint hkW = 0, hkH = 0; pesVeins.GetDimensions(hkW, hkH);
+          if (hkW > 0) hkSt = saturate((pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).x - 0.5) * 2.0) * saturate(v1.x); }
+        [branch] if (hkSt > 0.02 && lmM.x > 0.02) {
+          PesLimbMicro lm2 = PesTriLimb(pesLimbMicroD, pesLimbMicroV, g_samplerLinear_Clamp_s, hpPM * 1.85 + 0.0074, hpDPx * 1.85, hpDPy * 1.85,
+                                        hpDUx, hpDUy, lmM.x * lmK * hkSt * 0.8, 0.0);
+          if (lm2.near > 0.001) {
+            r2.xy = PesRNM(float3(r2.xy, sqrt(saturate(1.0 - dot(r2.xy, r2.xy)))), normalize(float3(lm2.dT * lmTS * lm2.near, 1.0))).xy;
+            lmCav = saturate(lmCav + lm2.cav * lm2.near); lmVar += lm2.var;
+          }
+        }
       }
     }
   }
