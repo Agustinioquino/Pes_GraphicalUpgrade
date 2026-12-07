@@ -84,17 +84,28 @@ float3 UnprojV(float4 c) {
   if (abs(det) < 1e-12) return float3(0, 0, 0);
   return (c0 * b.x + c1 * b.y + c2 * b.z) / det;
 }
-// (07/12, Agustin: "las hebras no siguen donde estan las pestanas originales, entonces no se ven") face_eyelash_alp pesa 88784 B
-// para 512x256 = 0.5 B por pixel (BC1 / BC4): la mascara de pelos puede venir en el ROJO con el alfa en 1. Antes se leia solo .a:
-// con alfa = 1 en toda la textura ningun lado pasaba como fila de raices y no salia ningun pelo (y la tira plana ya estaba oculta).
-// Ahora: si en dos lugares que siempre estan vacios (el hueco entre las bandas y la esquina de abajo) el alfa es 1, la mascara es .r
+// (07/12, Agustin: "las hebras no siguen donde estan las pestanas originales, entonces no se ven") la mascara de pelos esta en el
+// ALFA (BC3, comun 512x256 con mips; la propia de 111009 512x512 con 1 mip, leidas en la PC). Por si alguna cara trae una textura
+// sin alfa (BC1 / BC4: alfa = 1 en toda la textura, y entonces ninguna fila pasaria como raices): si en dos lugares que siempre
+// estan vacios (el hueco entre las bandas y la esquina de abajo) el alfa es 1, la mascara se lee del rojo
 static bool g_useR;
 float LA(float2 uv, float mip) { float4 t = tLash.SampleLevel(sLin, uv, mip); return g_useR ? t.r : t.a; }
-// alfa promedio de la tira en (u0..u1, v) con el mip 2 (lo pintado, sin el detalle de cada pelo)
+// alfa promedio de la tira en (u0..u1, v): lo pintado, sin el detalle de cada pelo. (07/12) la textura PROPIA de las caras reales
+// (111009: 512x512 BC3) trae UN SOLO mip: el mip 2 no existe y 4 muestras puntuales caian entre pelos -> la fila de raices no se
+// encontraba. Ahora 12 muestras a lo ancho x 2 alturas (sirve con o sin mips)
 float BandA(float u0, float u1, float v) {
   float a = 0;
-  [unroll] for (int k = 0; k < 4; k++) a += LA(float2(lerp(u0, u1, (k + 0.5) / 4.0), v), 2);
-  return a * 0.25;
+  [unroll] for (int k = 0; k < 12; k++) {
+    float u = lerp(u0, u1, (k + 0.5) / 12.0);
+    a += LA(float2(u, v - 0.003), 2) + LA(float2(u, v + 0.003), 2);
+  }
+  return a / 24.0;
+}
+// lo mismo alrededor de un pelo (+-0.012 de u)
+float SpotA(float u, float v) {
+  float a = 0;
+  [unroll] for (int k = 0; k < 6; k++) a += LA(float2(u + (k - 2.5) * 0.004, v), 2);
+  return a / 6.0;
 }
 
 [instance(PES_INST)]
@@ -157,7 +168,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float uTex = lerp(uA, uB, uS);
   // perfil a lo largo del parpado: la textura ya pinta mas largas las del centro / afuera; este pelo toma su largo pintado
   float paintHere = 0.0;
-  [loop] for (int s2 = 1; s2 <= 24; s2++) { float vv = vmin + 0.02 * s2; if (LA(float2(uTex, vv), 3) < 0.05) break; paintHere = 0.02 * s2; }
+  [loop] for (int s2 = 1; s2 <= 24; s2++) { float vv = vmin + 0.02 * s2; if (SpotA(uTex, vv) < 0.05) break; paintHere = 0.02 * s2; }
   float baseLen = lerp(paintLen, length(dPdv) * max(paintHere, 0.04), 0.5) * 0.75;   // Agustin: "pelo muy largo" -> 0.75 de lo pintado
   // distancia / LOD por pelo (estable)
   float pxV0 = 2.0 * abs(root0.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);   // metros por pixel
