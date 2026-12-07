@@ -14,7 +14,7 @@ from ftex import Ftex
 from handframe import frame, bone_w
 
 NU, NP = 36, 10                    # segmentos alrededor del dedo / puntos del perfil
-WIDTH = 0.0028                     # ancho de la alianza (foto: 3.5 - 4 mm)
+WIDTH = 0.00322                     # ancho de la alianza (foto: 3.5 - 4 mm)
 THICK = 0.0011                     # espesor
 GAP = 0.00018                      # luz entre la piel y la cara de adentro
 POS = 0.47                         # lugar en la falange (0 = nudillo, 1 = articulacion media): justo arriba de la membrana
