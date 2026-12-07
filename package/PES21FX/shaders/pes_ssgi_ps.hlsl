@@ -11,9 +11,20 @@ Texture2D<float4> inDepth : register(t0);
 Texture2D<float4> inNrm   : register(t1);
 Texture2D<float4> inAlb   : register(t2);
 Texture2D<float4> inDif   : register(t3);
+Texture2D<float4> inMat   : register(t4);   // (23/11 ru34vc i) material del G-buffer (carteles LED), lo enlaza la DLL; sin enlazar = 0
 Texture1D<float4> IniParams : register(t120);
+// (01/12 sg9jj5, Agustin: "la iluminacion global al maximo") 553 REBOTE DE VARIOS SALTOS: la historia del rebote (el resultado acumulado
+// del cuadro anterior, pes_ssgi_tp_ps) y la camara de ese cuadro; la DLL las enlaza desde el 01/12 (sin enlazar = ceros = un solo salto)
+Texture2D<float4> inHist  : register(t5);
+cbuffer cPrevMB : register(b3) { float4 qP[30]; };
+static float g_mbK = 0.0;
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
+// (03/12 sg9jj5, paso 3) CACHE DEL ESTADIO (pes_stcache.hlsli): panorama del estadio guardado en el mundo; lo enlaza la DLL (ssgi.cpp)
+Texture2D<float4> inStRad  : register(t6);   // rgb = luz x confianza, a = confianza
+Texture2D<float4> inStDist : register(t7);   // x = distancia x confianza, y = confianza
+#define PES_STCACHE_LOOKUP 1
+#include "pes_stcache.hlsli"
 
 float LinZ(float2 uv) { return c[21].z / (inDepth.SampleLevel(sPoint, uv, 0).x - c[21].w); }
 float3 PosV(float2 uv, float z) {
@@ -80,13 +91,41 @@ float4 SampleV2(float2 uv, float2 uvS, float3 Pc, float3 Nc, float areaPx, bool 
   float cosV = max(saturate(dot(Ns, -normalize(Ps))), 0.25);
   float area = areaPx * mpp * mpp / cosV;
   float ff = cosC * cosS * area / (3.14159265 * max(dist2, 0.04));
-  float3 Ls = inAlb.SampleLevel(sPoint, uvS, 0).xyz * inDif.SampleLevel(sPoint, uvS, 0).xyz;
+  float3 albS = inAlb.SampleLevel(sPoint, uvS, 0).xyz;
+  float3 Ls = albS * inDif.SampleLevel(sPoint, uvS, 0).xyz;
+  // (23/11 ru34vc i) 541 LOS CARTELES LED REBOTAN: un LED emite (la composicion le suma su luz propia, 141), pero esa luz no estaba en la
+  // luz difusa que lee el rebote: el cartel no teñia a los jugadores ni al pasto de al lado. Aca se suma con la misma cuenta que la
+  // composicion (albedo x brillo y141 x 2500 x exposicion), por x541. De noche y en la sombra es lo que mas se nota.
+  { float4 P541 = IniParams.Load(int2(541, 0)); if (all(P541 == 0.0)) P541 = float4(1, 0, 0, 1);
+    float4 LD = IniParams.Load(int2(141, 0));
+    if (P541.w > 0.5 && P541.x > 0.001 && LD.x > 0.5) {
+      float4 gm = inMat.SampleLevel(sPoint, uvS, 0);
+      if (abs(gm.x - 0.99215686) < 0.0025 && abs(gm.y - 0.00392157) < 0.0018 && gm.z < 0.002)
+        Ls += albS * ((LD.y > 0.0 ? LD.y : 1.0) * 2500.0 * c[23].z) * saturate(P541.x);
+    } }
+  // (01/12 sg9jj5) 553: la superficie que rebota no solo devuelve la luz directa que le llega: tambien la que ya le llego rebotada (la
+  // historia del rebote en ese punto, reproyectada con la camara del cuadro anterior). Asi el rebote da dos, tres saltos con el costo de
+  // uno: el verde del pasto al sol que sube por las piernas llega tambien a la cara y a la camiseta del lado de la sombra, la tribuna
+  // iluminada aclara la sombra del fondo. Converge solo (cada salto x albedo x factor de forma < 1). x553 cuanto (1 = fisico), w on
+  if (g_mbK > 0.0) {
+    float3 pW = c[20].xyz + float3(dot(Ps, float3(c[8].x, c[9].x, c[10].x)), dot(Ps, float3(c[8].y, c[9].y, c[10].y)), dot(Ps, float3(c[8].z, c[9].z, c[10].z)));
+    float4 hp = float4(pW, 1.0); float cw = dot(qP[3], hp);
+    if (cw > 0.05) {
+      float2 uvP = (float2(dot(qP[0], hp), dot(qP[1], hp)) / cw + qP[28].xy) * float2(0.5, -0.5) + 0.5;
+      if (all(uvP > 0.002) && all(uvP < 0.998)) {
+        float4 h = inHist.SampleLevel(sLinear, uvP, 0);
+        if (h.w > 0.0 && abs(h.w - cw) < 0.04 * cw + 0.05) Ls += albS * min(max(h.rgb, 0.0), 4.0 * max(inDif.SampleLevel(sPoint, uvS, 0).xyz, 0.05)) * g_mbK;
+      }
+    }
+  }
   ff = min(ff, g_ffCap);                                               // una sola muestra nunca aporta mas de un tercio
   return float4(Ls * ff, ff);
 }
 
 float4 mainV2(float4 pos, float2 uv, float z0, float Rg, float fr0, float rot, float pxm) {
   float4 P315 = IniParams.Load(int2(315, 0)), P42 = IniParams.Load(int2(42, 0));
+  { float4 P553 = IniParams.Load(int2(553, 0)); float mb = all(P553 == 0.0) ? 1.0 : (P553.w > 0.5 ? clamp(P553.x, 0.0, 2.0) : 0.0);
+    g_mbK = (qP[21].z != 0.0 && IniParams.Load(int2(155, 0)).x > 0.5) ? 0.9 * mb : 0.0; }   // sin historia (corte, primer cuadro): un salto
   float3 Pc = PosV(uv, z0);
   float3 Nc = DecN(uv);
   // (01/11) superficies finas de dos caras (red del arco, carteles, pelo): el G-buffer trae la normal de la cara de atras
@@ -125,6 +164,32 @@ float4 mainV2(float4 pos, float2 uv, float z0, float Rg, float fr0, float rot, f
   // (01/11) conservacion de energia: los factores de forma de todo el hemisferio suman 1 como maximo. En pantalla las muestras
   // del fondo (lejos y grandes) se solapan vistas desde el pixel y la suma pasaba de 2 (la red saturaba a blanco).
   acc.rgb /= max(acc.a, 1.0);
+  // (03/12 sg9jj5, paso 3) REBOTE TIPO LUMEN: lo que el trazado en pantalla no cubrio del hemisferio (1 - la suma de los factores de
+  // forma) se le pregunta al cache del estadio con 2 rayos repartidos por coseno (la historia los promedia): las tribunas, el techo
+  // y los carteles iluminados le devuelven luz al jugador y a la cancha aunque esten fuera del cuadro o lejos del radio del rebote.
+  // La cancha no (ya la pone w42) ni el cielo (luz de cielo). 569: x on, y fuerza (0 = 0.7). Fila vacia = prendido
+  { float4 P569 = IniParams.Load(int2(569, 0)); bool on9 = all(P569 == 0.0) || P569.x > 0.5;
+    float missG = 1.0 - saturate(acc.a);
+    if (on9 && IniParams.Load(int2(610, 0)).x > 0.5 && missG > 0.02) {
+      float4 bx, by, bz; PESStBasis(bx, by, bz);
+      float3 pW = PESStToWorld(Pc, bx, by, bz);
+      float3 nW = PESStDirToWorld(Nc, bx, by, bz);
+      if (abs(pW.x) < 62.0 && abs(pW.z) < 43.0 && pW.y > -1.0 && pW.y < 30.0 && dot(nW, nW) > 1e-6) {   // en la cancha y sus bordes
+        nW = normalize(nW);
+        float3 t1 = normalize(cross(nW, abs(nW.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), t2 = cross(nW, t1);
+        float hN = rot * 0.15915494;
+        float3 sumS = 0;
+        [unroll] for (int rs = 0; rs < 2; rs++) {
+          float u1 = frac(hN * 7.31 + (rs + 0.5) * 0.5), u2 = frac(hN + rs * 0.5 + fr0 * 0.37);
+          float rr = sqrt(u1), ph = 6.2831853 * u2;
+          float3 dW = normalize(t1 * (rr * cos(ph)) + t2 * (rr * sin(ph)) + nW * sqrt(max(1.0 - u1, 0.0)));
+          sumS += PESStRadiance(pW + nW * 0.05, dW);
+        }
+        float kS = (all(P569 == 0.0) || P569.y <= 0.0) ? 0.7 : min(P569.y, 3.0);
+        acc.rgb += missG * 0.5 * kS * sumS * max(c[23].z * 2500.0, 0.0);
+      }
+    }
+  }
   return float4(acc.rgb, z0);
 }
 

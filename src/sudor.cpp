@@ -100,8 +100,15 @@ float Climate(const float (*p)[4]) {
     const MatchInfo& m = g_cfg.match; float c = 1.0f;
     if (m.known) {
         if (m.season == 0) c *= 1.15f; else if (m.season == 1) c *= 0.85f;          // verano / invierno
-        if (m.timeofday == 0) c *= 1.08f; else if (m.timeofday == 1) c *= 0.92f;    // dia / noche
+        // (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") calor segun la HORA real del partido (reloj del sol del
+        // motor), no solo dia / noche: fresco al amanecer, pico a las 15 h, baja de noche. 8 h 0.93, 12 h 1.06, 15 h 1.12, 19 h 1.03,
+        // 22 h 0.93. Verano estira la curva (x1.5: 15 h 1.18), invierno la achica (x0.6). Sin reloj, el dia / noche de antes
+        if (g_solClock.valid) {
+            const float d = (g_solClock.hour - 15.0f) / 4.5f, sea = m.season == 0 ? 1.5f : m.season == 1 ? 0.6f : 1.0f;
+            c *= 1.0f + (0.90f + 0.22f * expf(-d * d) - 1.0f) * sea;
+        } else if (m.timeofday == 0) c *= 1.08f; else if (m.timeofday == 1) c *= 0.92f;    // dia / noche
         if (m.weather == 1) c *= 0.88f;                                             // lluvia: mas fresco
+        else if (m.weather == 2) c *= 0.75f;                                        // (28/11) nieve: frio, se suda menos
     }
     const float k = p[459][3] > 0.0f ? std::clamp(p[459][3], 0.0f, 2.0f) : 1.0f;
     return 1.0f + (c - 1.0f) * k;
@@ -136,7 +143,7 @@ void SudorFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cf
     const bool rain = p[114][0] > 0.5f && p[114][0] < 1.5f;
     const float clima = Climate(p), speed = p[457][3] > 0.0f ? std::clamp(p[457][3], 0.1f, 4.0f) : 1.0f, dry = p[458][0] > 0.0f ? std::clamp(p[458][0], 0.1f, 4.0f) : 1.0f;
     const float tauFill = 210.0f / speed, tauEvap = 470.0f / dry * (rain ? 2.5f : 1.0f);
-    if (dt > 0.0f) s_rain = std::clamp(s_rain + (rain ? dt / 70.0f : -dt / 300.0f), 0.0f, 1.0f);
+    if (dt > 0.0f) s_rain = std::clamp(s_rain + (rain ? dt / (g_cfg.match.Snow() ? 140.0f : 70.0f) : -dt / 300.0f), 0.0f, 1.0f);   // (28/11) la nieve moja la piel a la mitad de ritmo
     // camara (para ordenar): m_view de la copia de SceneCB; sin ella queda el orden de la tabla
     float cam[3] = { 0, 0, 0 }; bool camOk = false;
     { std::vector<float> S; if (NamedCBRead("SceneCB", S, nullptr) && S.size() >= 48) { const float* M = &S[32]; const float T[3] = { M[3], M[7], M[11] };

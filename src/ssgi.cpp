@@ -22,6 +22,39 @@ static int s_ping = 0; static std::atomic<int> s_ranFrame{-100}; static int s_co
 // (01/11) Agustin: 'el SSGI no hace ningun cambio'. Registro cada 30 s: cuantas veces corrio y por que no (motivo de cada salida)
 static std::atomic<int> s_nRan{0}, s_nCalls{0}, s_nEd{0}, s_why[8] = {};   // 0 sin shaders, 1 faltan texturas, 2 tamano, 3 msaa/targets, 4 sin cbuffer, 5 cbuffer chico, 6 prev
 static double s_logT = 0; static int s_logs = 0;
+// (03/12 sg9jj5, paso 3) CACHE DEL ESTADIO (pes_stcache.hlsli): panorama 256 x 128 del estadio visto desde el medio de la cancha,
+// guardado en el mundo. Se llena en cada cuadro con 320 x 180 puntos de la imagen iluminada (pes_stcache_vs / _ps, mezcla por alfa =
+// promedio en el tiempo) y el paso 1 del rebote lo lee (t6 luz, t7 distancia) para la parte del hemisferio que la pantalla no cubre.
+// Se vacia si el rebote estuvo mas de 3 s sin correr (otro partido, menus). 569 (ini): x on (fila vacia = on), y fuerza. 610 (DLL): x al dia
+static const UINT kStW = 256, kStH = 128, kStPts = 320 * 180;
+static ID3D11Texture2D* s_stTex[2] = {}; static ID3D11RenderTargetView* s_stRtv[2] = {}; static ID3D11ShaderResourceView* s_stSrv[2] = {};
+static ID3D11VertexShader* s_stVS = nullptr; static ID3D11PixelShader* s_stPS = nullptr; static ID3D11BlendState* s_stBS = nullptr; static bool s_stFail = false;
+static double s_stLastT = -1e9; static std::atomic<int> s_stFrame{-100}, s_stRuns{0}, s_stClears{0};
+static bool StOn() { const float* K = g_cfg.live[569]; return (K[0] == 0.0f && K[1] == 0.0f && K[2] == 0.0f && K[3] == 0.0f) || K[0] > 0.5f; }
+static bool EnsureStadium() {
+    if (s_stSrv[1] && s_stBS) return true;
+    if (s_stFail || !g_dev.dev) return false;
+    D3D11_TEXTURE2D_DESC td{}; td.Width = kStW; td.Height = kStH; td.MipLevels = 0; td.ArraySize = 1; td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE; td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    bool ok = true;
+    for (int i = 0; i < 2 && ok; i++) {
+        D3D11_RENDER_TARGET_VIEW_DESC rv{}; rv.Format = td.Format; rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D; rv.Texture2D.MipSlice = 0;
+        ok = SUCCEEDED(g_dev.dev->CreateTexture2D(&td, nullptr, &s_stTex[i])) && SUCCEEDED(g_dev.dev->CreateRenderTargetView(s_stTex[i], &rv, &s_stRtv[i]))
+            && SUCCEEDED(g_dev.dev->CreateShaderResourceView(s_stTex[i], nullptr, &s_stSrv[i]));
+    }
+    if (ok) {   // color = nuevo x alfa + anterior x (1 - alfa); la confianza (alfa del target) = alfa + anterior x (1 - alfa)
+        D3D11_BLEND_DESC bd{}; auto& r = bd.RenderTarget[0]; r.BlendEnable = TRUE; r.SrcBlend = D3D11_BLEND_SRC_ALPHA; r.DestBlend = D3D11_BLEND_INV_SRC_ALPHA; r.BlendOp = D3D11_BLEND_OP_ADD;
+        r.SrcBlendAlpha = D3D11_BLEND_ONE; r.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; r.BlendOpAlpha = D3D11_BLEND_OP_ADD; r.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        ok = SUCCEEDED(g_dev.dev->CreateBlendState(&bd, &s_stBS));
+    }
+    if (!ok) {
+        s_stFail = true; Log("cache del estadio: no se pudieron crear las texturas (el rebote sigue como antes)");
+        for (int i = 0; i < 2; i++) { if (s_stSrv[i]) s_stSrv[i]->Release(); if (s_stRtv[i]) s_stRtv[i]->Release(); if (s_stTex[i]) s_stTex[i]->Release(); s_stSrv[i] = nullptr; s_stRtv[i] = nullptr; s_stTex[i] = nullptr; }
+        return false;
+    }
+    Log("cache del estadio: panorama %ux%u RGBA16F con mips, %u puntos por cuadro", kStW, kStH, kStPts);
+    return true;
+}
 // (02/11) medidor de GPU del SSGI (pedido del hilo del sol para el antes/despues de la Completa barata): consultas de tiempo alrededor
 // de los 2 Draw (paso 1 trazado, paso 2 acumulacion/reconstruccion), como el "pasto GPU"; se leen en Present 3 cuadros despues sin esperar
 static const int kSsgiTimers = 6;
@@ -68,6 +101,12 @@ static void EnsureShaders() {
     if (vb) { g_dev.dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, &s_vs); vb->Release(); }
     if (pb) { g_dev.dev->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), nullptr, &s_ps); pb->Release(); }
     if (tb) { g_dev.dev->CreatePixelShader(tb->GetBufferPointer(), tb->GetBufferSize(), nullptr, &s_tp); tb->Release(); }
+    {   // (03/12) cache del estadio: si no compilan, el rebote sigue como antes
+        ID3DBlob* sv = CompileNamedShader(L"pes_stcache_vs.hlsl", "vs_5_0"); ID3DBlob* sp = CompileNamedShader(L"pes_stcache_ps.hlsl", "ps_5_0");
+        if (sv) { g_dev.dev->CreateVertexShader(sv->GetBufferPointer(), sv->GetBufferSize(), nullptr, &s_stVS); sv->Release(); }
+        if (sp) { g_dev.dev->CreatePixelShader(sp->GetBufferPointer(), sp->GetBufferSize(), nullptr, &s_stPS); sp->Release(); }
+        Log("cache del estadio: shaders %s", (s_stVS && s_stPS) ? "listos" : "NO compilaron (ver errores de pes_stcache)");
+    }
     if (!s_sampP) {
         D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
         g_dev.dev->CreateSamplerState(&sd, &s_sampP); sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; g_dev.dev->CreateSamplerState(&sd, &s_sampL);
@@ -79,6 +118,7 @@ static void EnsureShaders() {
 }
 void SSGIReloadShaders() {
     if (s_vs) { s_vs->Release(); s_vs = nullptr; } if (s_ps) { s_ps->Release(); s_ps = nullptr; } if (s_tp) { s_tp->Release(); s_tp = nullptr; }
+    if (s_stVS) { s_stVS->Release(); s_stVS = nullptr; } if (s_stPS) { s_stPS->Release(); s_stPS = nullptr; }
     s_tried = false;
 }
 static bool EnsureTargets(UINT w, UINT h, UINT cw, UINT ch) {
@@ -107,6 +147,8 @@ void SSGIPresent(int presentNo) {
     // a resolucion completa en el paso 2: definicion de Completa con el costo de Media. 155.z = 1 + fase (0 = modo viejo)
     p[2] = (g_cfg.live[337][2] > 0.5f) ? (float)(1 + (s_counter & 3)) : 0.0f;
     if (presentNo - s_edFullFrame.load() <= 2) p[2] = 0.0f;   // (08/11 0qtsss) editor a resolucion completa: sin reconstruccion
+    g_cfg.live[610][0] = (StOn() && presentNo - s_stFrame.load() <= 2) ? 1.0f : 0.0f;   // (03/12) cache del estadio al dia
+    g_cfg.live[610][1] = g_cfg.live[610][2] = g_cfg.live[610][3] = 0.0f;
     SsgiTimersRead(presentNo);
     double t = Now();
     if (s_logs < 40 && t - s_logT >= 30.0) { s_logT = t; s_logs++;
@@ -115,6 +157,7 @@ void SSGIPresent(int presentNo) {
                 s_tmN, s_tmN ? s_tmSum[0] / s_tmN : 0.0, s_tmMax[0], s_tmN ? s_tmSum[1] / s_tmN : 0.0, s_tmMax[1], s_tmN ? (s_tmSum[0] + s_tmSum[1]) / s_tmN : 0.0,
                 g_cfg.live[337][2] > 0.5f ? (g_cfg.live[155][2] > 0.5f ? "Completa reconstruida" : "Completa") : "Media", s_hw, s_hh, s_w, s_h, s_tmDisjoint, s_tmLost);
             s_tmSum[0] = s_tmSum[1] = s_tmMax[0] = s_tmMax[1] = 0; s_tmN = s_tmLost = s_tmDisjoint = 0; }
+        Log("cache del estadio (30 s): %s, llenado en %d cuadros, vaciado %d veces", StOn() ? "prendido" : "apagado", s_stRuns.exchange(0), s_stClears.exchange(0));
         Log("SSGI (30 s): prendido %d, corrio %d de %d llamadas de la composicion (%d en el editor)%s | no corrio: sin shaders %d, faltan texturas %d, tamano %d, msaa/targets %d, sin cbuffer %d, cbuffer chico %d, prev %d | fuerza w153 %.2f, z337 %.0f (%ux%u)",
             g_cfg.live[153][0] > 0.5f ? 1 : 0, s_nRan.exchange(0), s_nCalls.exchange(0), s_nEd.exchange(0), (s_vs && s_ps && s_tp) ? "" : " (SHADERS SIN COMPILAR: ver errores de pes_ssgi)",
             s_why[0].exchange(0), s_why[1].exchange(0), s_why[2].exchange(0), s_why[3].exchange(0), s_why[4].exchange(0), s_why[5].exchange(0), s_why[6].exchange(0),
@@ -178,14 +221,43 @@ ID3D11ShaderResourceView* SSGIBeforeComposition(ID3D11DeviceContext* c, int fram
     c->PSSetConstantBuffers(2, 1, &scb); if (sys) c->PSSetConstantBuffers(0, 1, &sys);
     SsgiTimer* tm = (g_cfg.live[153][0] > 0.5f) ? SsgiTimerClaim(frame) : nullptr;
     if (tm) { c->Begin(tm->dis); c->End(tm->ts[0]); }
+    // 0) (03/12 paso 3) cache del estadio: los puntos de este cuadro al panorama (no en el editor: ahi no hay estadio)
+    bool stOk = false;
+    if (!editor && StOn() && s_stVS && s_stPS && EnsureStadium()) {
+        const double tn = Now();
+        if (tn - s_stLastT > 3.0) { const float z4[4] = {}; c->ClearRenderTargetView(s_stRtv[0], z4); c->ClearRenderTargetView(s_stRtv[1], z4); s_stClears++; }
+        s_stLastT = tn;
+        ID3D11ShaderResourceView* vS[5] = {}; c->VSGetShaderResources(0, 5, vS); ID3D11ShaderResourceView* v120 = nullptr; c->VSGetShaderResources(120, 1, &v120);
+        ID3D11SamplerState* vSm = nullptr; c->VSGetSamplers(0, 1, &vSm); ID3D11Buffer* vB2 = nullptr; c->VSGetConstantBuffers(2, 1, &vB2);
+        ID3D11ShaderResourceView* svV[5] = { depth, nrm, alb, dif, in[1] }; c->VSSetShaderResources(0, 5, svV); c->VSSetShaderResources(120, 1, &prm);
+        c->VSSetSamplers(0, 1, &s_sampP); c->VSSetConstantBuffers(2, 1, &scb);
+        c->VSSetShader(s_stVS, nullptr, 0); c->PSSetShader(s_stPS, nullptr, 0);
+        c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+        c->OMSetRenderTargets(2, s_stRtv, nullptr); c->OMSetBlendState(s_stBS, bf, 0xffffffff);
+        D3D11_VIEWPORT vpS{ 0, 0, (float)kStW, (float)kStH, 0, 1 }; c->RSSetViewports(1, &vpS);
+        c->Draw(kStPts, 0);
+        c->OMSetRenderTargets(0, nullptr, nullptr);
+        c->GenerateMips(s_stSrv[0]); c->GenerateMips(s_stSrv[1]);
+        // de vuelta al estado de los pasos del rebote y lo que el VS del juego tenia
+        c->VSSetShader(s_vs, nullptr, 0); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->OMSetBlendState(s_bs, bf, 0xffffffff); c->RSSetViewports(1, &vp);
+        c->VSSetShaderResources(0, 5, vS); for (auto* v : vS) if (v) v->Release();
+        c->VSSetShaderResources(120, 1, &v120); if (v120) v120->Release();
+        c->VSSetSamplers(0, 1, &vSm); if (vSm) vSm->Release();
+        c->VSSetConstantBuffers(2, 1, &vB2); if (vB2) vB2->Release();
+        s_stFrame = frame; s_stRuns++; stOk = true;
+    }
     // 1) SSGI de este cuadro -> tex0
     c->OMSetRenderTargets(1, &s_rtv[0], nullptr);
-    ID3D11ShaderResourceView* sv0[4] = { depth, nrm, alb, dif }; c->PSSetShaderResources(0, 4, sv0);
+    // (01/12 sg9jj5) 553 rebote de varios saltos: t5 = la historia mas nueva (la que escribio el paso 2 del cuadro anterior) y b3 = la camara
+    // de ese cuadro (s_prev todavia no se piso: se copia al final). No es el target de este paso (tex0) ni el que escribe el paso 2 (hNew)
+    ID3D11ShaderResourceView* sv0[8] = { depth, nrm, alb, dif, in[1], s_srv[1 + (1 - s_ping)], stOk ? s_stSrv[0] : nullptr, stOk ? s_stSrv[1] : nullptr }; c->PSSetShaderResources(0, 8, sv0);   // (03/12) t6 / t7 = cache del estadio   // (23/11 ru34vc i) t4 = material (LED, 541)
+    c->PSSetConstantBuffers(3, 1, &s_prev);
     c->PSSetShader(s_ps, nullptr, 0); c->Draw(3, 0);
     if (tm) c->End(tm->ts[1]);
     // 2) acumulacion: tex0 + historia anterior -> historia nueva
     int hNew = 1 + s_ping, hOld = 1 + (1 - s_ping); s_ping = 1 - s_ping;
-    c->PSSetShaderResources(0, 4, nulls); c->OMSetRenderTargets(1, &s_rtv[hNew], nullptr);
+    { ID3D11ShaderResourceView* n5[8] = {}; c->PSSetShaderResources(0, 8, n5); } c->OMSetRenderTargets(1, &s_rtv[hNew], nullptr);
     D3D11_VIEWPORT vpF{ 0, 0, (float)fw, (float)fh, 0, 1 }; c->RSSetViewports(1, &vpF);
     ID3D11ShaderResourceView* sv1[3] = { s_srv[0], s_srv[hOld], depth }; c->PSSetShaderResources(0, 3, sv1);
     c->PSSetConstantBuffers(3, 1, &s_prev);

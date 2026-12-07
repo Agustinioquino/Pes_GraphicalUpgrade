@@ -125,6 +125,7 @@ void main(
   float3 sb0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
   int se = PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, sb0, sb0b, skW));
   float3 mP = v0.xyz, mN = v1.xyz, mT = v3.xyz;
+  bool vrMiss = PesVariantRestMiss(vid, v0.xyz);   // (06/12 r6b39o) modelo unico: datos de TorsoBody que no son de esta malla
   PesVariantMorph(vid, PesVariantT(se), mP, mN, mT);
   PesTorsoInset(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (27/10) torso bajo la camiseta ajustada (x320)
   PesTorsoRegrow(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (01/11) sin camiseta: torso de tamano original (fila 349)
@@ -278,7 +279,9 @@ void main(
   }
   {   // (24/10 c) tono de piel por jugador: un punto del dibujo en el mundo (pes_skintone.hlsli) -> entrada mas cercana (se, arriba)
       // (24/10 g) + cuanto de torso; (26/10) tambien sin entrada (999 + ...): el PS lo usa para las variantes del torso
-    o6.w = (se >= 0 ? 1000.0 + se : 999.0) + 0.4 * PesTorsoMask(v0.xyz);
+    // (06/12 r6b39o) si los datos de la base esculpida no son de esta malla (vrMiss), la parte fraccionaria va negativa
+    float tmk = 0.4 * PesTorsoMask(v0.xyz);
+    o6.w = (se >= 0 ? 1000.0 + se : 999.0) + (vrMiss ? -(0.02 + tmk) : tmk);
   }
   return;
 }
