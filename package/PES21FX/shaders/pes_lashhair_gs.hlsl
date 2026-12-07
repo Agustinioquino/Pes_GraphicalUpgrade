@@ -12,7 +12,7 @@
 //    cada uno con su angulo; las puntas de un mechon se juntan; largo = 0.75 del largo pintado de esa cara x perfil.
 //  - grosor real (0.10 mm arriba, 0.07 abajo) afinado hasta la punta; mas fino que el pixel = cobertura (sin centelleo).
 // Fila 562: w = 2 hebras | y = curva (1 = la de la vista previa) | x = cantidad (0 = la de la vista previa; 1 = +25 %...) |
-// z = sombra de contacto. Distancia maxima = y75 (la de las cejas). Con PES_SHADOW: la sombra del pelo sobre el ojo / parpado.
+// z = sombra de contacto. (07/12) Se dibujan mientras el ojo mida mas de ~12 px en pantalla (no depende de y75). Con PES_SHADOW: la sombra del pelo sobre el ojo / parpado.
 #define PES_SEG 6
 #define PES_HPI 3            // pelos por instancia: 3 x 14 vertices x 24 escalares = 1008 (tope 1024)
 #define PES_INST 12          // lugares por triangulo (12 x 0.29 mm = 3.5 mm de lado de raiz)
@@ -84,11 +84,28 @@ float3 UnprojV(float4 c) {
   if (abs(det) < 1e-12) return float3(0, 0, 0);
   return (c0 * b.x + c1 * b.y + c2 * b.z) / det;
 }
-// alfa promedio de la tira en (u0..u1, v) con el mip 2 (lo pintado, sin el detalle de cada pelo)
+// (07/12, Agustin: "las hebras no siguen donde estan las pestanas originales, entonces no se ven") la mascara de pelos esta en el
+// ALFA (BC3, comun 512x256 con mips; la propia de 111009 512x512 con 1 mip, leidas en la PC). Por si alguna cara trae una textura
+// sin alfa (BC1 / BC4: alfa = 1 en toda la textura, y entonces ninguna fila pasaria como raices): si en dos lugares que siempre
+// estan vacios (el hueco entre las bandas y la esquina de abajo) el alfa es 1, la mascara se lee del rojo
+static bool g_useR;
+float LA(float2 uv, float mip) { float4 t = tLash.SampleLevel(sLin, uv, mip); return g_useR ? t.r : t.a; }
+// alfa promedio de la tira en (u0..u1, v): lo pintado, sin el detalle de cada pelo. (07/12) la textura PROPIA de las caras reales
+// (111009: 512x512 BC3) trae UN SOLO mip: el mip 2 no existe y 4 muestras puntuales caian entre pelos -> la fila de raices no se
+// encontraba. Ahora 12 muestras a lo ancho x 2 alturas (sirve con o sin mips)
 float BandA(float u0, float u1, float v) {
   float a = 0;
-  [unroll] for (int k = 0; k < 4; k++) a += tLash.SampleLevel(sLin, float2(lerp(u0, u1, (k + 0.5) / 4.0), v), 2).a;
-  return a * 0.25;
+  [unroll] for (int k = 0; k < 12; k++) {
+    float u = lerp(u0, u1, (k + 0.5) / 12.0);
+    a += LA(float2(u, v - 0.003), 2) + LA(float2(u, v + 0.003), 2);
+  }
+  return a / 24.0;
+}
+// lo mismo alrededor de un pelo (+-0.012 de u)
+float SpotA(float u, float v) {
+  float a = 0;
+  [unroll] for (int k = 0; k < 6; k++) a += LA(float2(u + (k - 2.5) * 0.004, v), 2);
+  return a / 6.0;
 }
 
 [instance(PES_INST)]
@@ -99,6 +116,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float4 P75 = IniParams.Load(int2(75, 0));
   if (P.w < 1.5) return;
   // el lado de raices: dos vertices con la v mas chica del triangulo (las bandas de la textura cuelgan desde arriba)
+  g_useR = tLash.SampleLevel(sLin, float2(0.5, 0.379), 2).a > 0.99 && tLash.SampleLevel(sLin, float2(0.97, 0.985), 2).a > 0.99;
   float vmin = min(v[0].uv.y, min(v[1].uv.y, v[2].uv.y));
   uint ia = 3, ib = 3, ic = 3;
   [unroll] for (uint i = 0; i < 3; i++) { if (abs(v[i].uv.y - vmin) < 0.004) { if (ia == 3) ia = i; else ib = i; } else ic = i; }
@@ -114,8 +132,11 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float3 P0 = UnprojV(v[0].pos), P1 = UnprojV(v[1].pos), P2 = UnprojV(v[2].pos);
   float zc = (P0.z + P1.z + P2.z) / 3.0;
   if (zc < 0.03) return;
-  if (zc > max(P75.y, 0.5) && P75.z < 2.5) return;           // no mas lejos que y75 metros (como las cejas)
   float vpH = m_viewportSize.y > 16.0 ? m_viewportSize.y : 1080.0;
+  // (07/12) por TAMANO EN PANTALLA, no por metros: las tomas de TV y las repeticiones ven la cara de cerca con zoom desde mas de
+  // y75 (2 m en su ini) y ahi la tira ya estaba oculta y las hebras se cortaban. Un ojo de menos de ~12 px de ancho no las dibuja
+  float ppm = abs(m_projection[1].y) * vpH * 0.5 / zc;            // pixeles por metro a esa distancia
+  if (ppm * 0.019 < 12.0 && P75.z < 2.5) return;
   // mapa uv -> vista del triangulo
   float2 uv0 = v[0].uv, uv1 = v[1].uv, uv2 = v[2].uv;
   float3 e1 = P1 - P0, e2 = P2 - P0;
@@ -147,7 +168,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float uTex = lerp(uA, uB, uS);
   // perfil a lo largo del parpado: la textura ya pinta mas largas las del centro / afuera; este pelo toma su largo pintado
   float paintHere = 0.0;
-  [loop] for (int s2 = 1; s2 <= 24; s2++) { float vv = vmin + 0.02 * s2; if (tLash.SampleLevel(sLin, float2(uTex, vv), 3).a < 0.05) break; paintHere = 0.02 * s2; }
+  [loop] for (int s2 = 1; s2 <= 24; s2++) { float vv = vmin + 0.02 * s2; if (SpotA(uTex, vv) < 0.05) break; paintHere = 0.02 * s2; }
   float baseLen = lerp(paintLen, length(dPdv) * max(paintHere, 0.04), 0.5) * 0.75;   // Agustin: "pelo muy largo" -> 0.75 de lo pintado
   // distancia / LOD por pelo (estable)
   float pxV0 = 2.0 * abs(root0.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);   // metros por pixel
@@ -158,7 +179,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float lean = PesGauss(seed) * 0.15;
   float3 clumpTip = 0; bool haveTip = false;
   float3 baseCol = float3(0.045, 0.034, 0.028);
-  { float3 tc = tLash.SampleLevel(sLin, float2(uTex, vmin + 0.3 * vPaint), 2).rgb;   // color de la cara si la textura lo trae (si es solo alfa = blanco -> oscuro)
+  if (!g_useR) { float3 tc = tLash.SampleLevel(sLin, float2(uTex, vmin + 0.3 * vPaint), 2).rgb;   // color de la cara si la textura lo trae (con la mascara en .r no hay color)
     float lum = dot(tc, float3(0.2126, 0.7152, 0.0722));
     if (lum > 0.005 && lum < 0.35) baseCol = tc; }
   float4 cp = v[ia].clipCP * (1.0 - uS) + v[ib].clipCP * uS;

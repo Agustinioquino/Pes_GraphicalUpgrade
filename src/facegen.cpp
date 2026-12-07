@@ -752,6 +752,7 @@ static std::map<std::string, int> s_selFallback;                     // sin medi
 // mientras la cara se siga dibujando (30 cuadros de gracia)
 static std::map<std::pair<void*, UINT>, std::string> s_selObj[2];    // bloque b5 (buffer, primer constante) -> cara, cuadro actual y anterior
 static std::atomic<int> s_lashFrameDraws{0};
+static std::atomic<int> s_lashHairDraws{0};   // (07/12) pestanas con hebras 3D: tiras por cuadro
 static int BrowMaxFaces() { int n = (int)(g_cfg.live[77][0] + 0.5f); return n < 1 ? 3 : (n > 22 ? 22 : n); }
 static float BrowMaxDist() { float d = g_cfg.live[75][1]; return d < 0.5f ? 5.0f : d; }
 static ID3D11Buffer* SelVSCB5(ID3D11DeviceContext* c, UINT* first) {
@@ -792,7 +793,7 @@ static bool LashPick(ID3D11DeviceContext* c) {
     return s_lashFrameDraws.fetch_add(1) < 2 * BrowMaxFaces();
 }
 static void BrowSelPresent() {
-    s_lashFrameDraws.store(0);
+    s_lashFrameDraws.store(0); s_lashHairDraws.store(0);
     if (!g_dev.dev || !g_dev.imm) return;
     for (int i = 0; i < kSelRing; i++) if (!s_selStage[i]) {
         D3D11_BUFFER_DESC d = {}; d.ByteWidth = kSelNotes * 16; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -883,7 +884,9 @@ bool LashWanted(ID3D11DeviceContext* c, uint64_t vsHash, uint64_t psHash) {
     if (Lash3DHair()) {   // (06/12 55gg2s) w562 = 2: hebras 3D (pes_lashhair_gs) con el PS de las hebras; no depende de la fila 368
         EnsureBrowShaders();
         if (!Lash3DHairReady() || !s_browPS || !s_browRS) return false;
-        return LashPick(c);   // solo las caras elegidas (x77 mas cercanas a menos de y75 m); las demas quedan con la tira del juego
+        // (07/12) antes LashPick: con las cejas apagadas (x74 = 0) no hay medidas de caras y pasaban solo los 2 primeros dibujos de
+        // pestanas del cuadro, de cualquier jugador. Ahora hasta 12 caras (24 tiras) por cuadro; el GS corta las que se ven chicas
+        return s_lashHairDraws.fetch_add(1) < 24;
     }
     if (g_cfg.live[368][0] < 0.5f) return false;
     if (Lash3DOn()) return false;   // (03/12 55gg2s, Agustin: "las cejas con hebras funcionan mal") las pestanas 3D (562) reemplazan a las hebras
