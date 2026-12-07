@@ -9,7 +9,13 @@
 //  - se queda con la oclusion MAS FUERTE del recorrido y con un borde suave del grosor (sin siluetas fantasma)
 //  - grosor que crece con la distancia (w526 escala), arranque separado segun la precision de la profundidad
 // Devuelve 1 = al sol, 0 = sombra plena. Am / Bm (ndc -> uv) y pxUV (tamano de un pixel en uv) los calcula quien llama FUERA de ramas.
-static float g_cs3Steps = 0.0;   // (24/11 ru34vc n) > 0: pasos fijos para quien llama (focos de noche: 8, barato)
+static float g_cs3Steps = 0.0;
+// (07/12) datos para las vistas de diagnostico x526 = 3..7 (los llena la v4; los lee PESContactDbgColor)
+static float g_cs4Rcv = 0.0;   // receptor: 1 piel, 2 tela, 3 otro personaje, 4 pasto / resto (v3)
+static float g_cs4Occ = 0.0;   // oclusor de la sombra mas fuerte: 1 piel, 2 pelo, 3 tela, 4 otro
+static float g_cs4Dist = 0.0;  // metros hasta ese oclusor
+static float g_cs4State = 0.0; // 1 corrio, 2 rayo de menos de 1 px, 3 lejos de la camara
+static float g_cs4Px = 0.0;    // largo del rayo en pantalla (px)   // (24/11 ru34vc n) > 0: pasos fijos para quien llama (focos de noche: 8, barato)
 // (06/12 q17n7i) SOMBRAS DE CONTACTO v4 (x526 = 2) SOLO EN LOS PERSONAJES (matType 0); el pasto y lo demas siguen con la v3 igual que antes.
 // Agustin 06/12: "la sombra de contacto hay que mejorarla y afinarla, faltan sombras que el sol proyectaria sobre el cuerpo, usar el sss
 // tambien, dependiendo el material". La v3 elegia el grosor y el largo por el RECEPTOR: en la piel el rayo llegaba a 3 cm (40 % como mucho)
@@ -36,9 +42,10 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   float zC = pp.z / (dC - pp.w);
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
   const float farZ = 80.0;
-  if (zA < 0.1 || zA > farZ) return 1.0;
   bool clothR = abs(skinTag - 0.9607843) < 0.002;
   bool skinR  = abs(skinTag - 0.98039) < 0.003;
+  g_cs4Rcv = skinR ? 1.0 : (clothR ? 2.0 : 3.0);
+  if (zA < 0.1 || zA > farZ) { g_cs4State = 3.0; return 1.0; }
   float4 C9 = IniParams.Load(int2(539,0));
   if (all(C9 == 0.0)) C9 = float4(0.4, 3.0, 0.0, 1.0);
   bool faceRule = skinR && C9.w > 0.5;
@@ -54,7 +61,9 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   float2 u0 = Am * (P0.xy / (P0.z * pp.xy) + cco) + Bm;
   float2 u1 = Am * (P1.xy / (P1.z * pp.xy) + cco) + Bm;
   float pxLen = length((u1 - u0) / max(pxUV, 1e-7));
-  if (pxLen < 1.0) return 1.0;
+  g_cs4Px = pxLen;
+  if (pxLen < 1.0) { g_cs4State = 2.0; return 1.0; }
+  g_cs4State = 1.0;
   float tMax = min(1.0, maxPx / pxLen);
   float iz0 = 1.0 / P0.z, iz1 = 1.0 / P1.z;
   float occ = 0.0;
@@ -90,7 +99,8 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     float inA = saturate((dz - bias) / max(0.2 * thick, 1e-4));
     float outA = saturate((thick - dz) / max(0.35 * thick, 1e-4));
     float pen = 1.0 - 0.85 * soft * saturate(dist / 0.30);    // penumbra segun la distancia real al oclusor
-    occ = max(occ, inA * outA * pen * dW * wK);
+    float oN = inA * outA * pen * dW * wK;
+    if (oN > occ) { occ = oN; g_cs4Occ = skinO ? 1.0 : (hairO ? 2.0 : (clothO ? 3.0 : 4.0)); g_cs4Dist = dist; }
     if (occ > 0.98) break;
   }
   float fade = saturate((farZ - zA) / (0.25 * farZ));
@@ -105,11 +115,41 @@ float3 PESContactTint3(float cs, bool skin)
   float m = 4.0 * cs * (1.0 - cs);
   return saturate(cs.xxx + m * float3(0.22, 0.05, 0.0));
 }
+// (07/12 q17n7i) VISTAS DE DIAGNOSTICO de la sombra de contacto (x526 = 3..7 corren la v4 y pintan; w12 = 4 sigue como antes):
+//  3 cuanto oscurece: rojo, mas rojo = mas sombra
+//  4 que la proyecta (material del oclusor): rosa piel, amarillo pelo, azul tela, verde otro (pelota, botin); brillo = cuanto oscurece
+//  5 distancia al oclusor: azul pegado (0 cm), verde 10 cm, amarillo 20 cm, rojo 30 cm o mas; brillo = cuanto oscurece
+//  6 regla que usa cada punto (receptor): rosa piel, azul tela, gris otro del personaje, verde pasto / resto (v3);
+//    magenta = el rayo mide menos de 1 px (lejos, no hace nada), negro = no corrio (a la sombra o sin sol)
+//  7 largo del rayo en pantalla: negro 0 px, blanco 128 px o mas (cuanto detalle puede ver la sombra)
+float3 PESContactDbgColor(float3 base, float cs)
+{
+  float m = IniParams.Load(int2(526,0)).x;
+  float a = saturate((1.0 - cs) * 3.0);
+  if (m < 3.5) return lerp(base, float3(10.0, 0.0, 0.0), a);
+  if (m < 4.5) {
+    float3 c = g_cs4Occ < 1.5 ? float3(1.0, 0.45, 0.6) : (g_cs4Occ < 2.5 ? float3(1.0, 0.9, 0.1) : (g_cs4Occ < 3.5 ? float3(0.15, 0.35, 1.0) : float3(0.2, 1.0, 0.2)));
+    return lerp(base * 0.25, c * 6.0, a);
+  }
+  if (m < 5.5) {
+    float d = saturate(g_cs4Dist / 0.30);
+    float3 c = d < 0.33 ? lerp(float3(0, 0.2, 1), float3(0, 1, 0), d / 0.33) : (d < 0.66 ? lerp(float3(0, 1, 0), float3(1, 1, 0), (d - 0.33) / 0.33) : lerp(float3(1, 1, 0), float3(1, 0, 0), (d - 0.66) / 0.34));
+    return lerp(base * 0.25, c * 6.0, a);
+  }
+  if (m < 6.5) {
+    if (g_cs4State < 0.5) return float3(0.0, 0.0, 0.0);
+    if (g_cs4State > 1.5 && g_cs4State < 2.5) return float3(5.0, 0.0, 5.0);
+    float3 c = g_cs4Rcv < 1.5 ? float3(1.0, 0.45, 0.6) : (g_cs4Rcv < 2.5 ? float3(0.15, 0.35, 1.0) : (g_cs4Rcv < 3.5 ? float3(0.5, 0.5, 0.5) : float3(0.2, 1.0, 0.2)));
+    return c * 4.0 * (1.0 - 0.6 * a);
+  }
+  return saturate(g_cs4Px / 128.0).xxx * 4.0;
+}
 float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, int matType, float skinTag, float jit)
 {
   float4 CS = IniParams.Load(int2(52,0)), C3 = IniParams.Load(int2(526,0));
   float csK = max(CS.x, 0.0);
   if (csK <= 0.0) return 1.0;
+  g_cs4Rcv = 4.0; g_cs4State = 1.0;
   if (C3.x > 1.5 && matType == 0) return PESContactShadow4(sC, uvC, Am, Bm, pxUV, Lc, skinTag, jit, CS, C3);   // (06/12) v4 en los personajes
   float lenM = clamp(CS.y > 0 ? CS.y : 0.35, 0.05, 1.5);
   float soft = saturate(CS.z);
