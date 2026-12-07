@@ -193,7 +193,9 @@ static const D3D11_SO_DECLARATION_ENTRY kV3SO[] = {
 // editor sin composicion 619b salian negras y planas: sin brillo propio ni sombra de contacto)
 bool HairFwdActive() { return Now() - s_hfLastDraw.load() < 0.5; }
 bool HairCovThisFrame() { return s_hfCovFrame.load() == s_hfFrame.load(); }   // (08/11 z) las cejas v3 van solo a la pasada propia este cuadro
-static bool HairFwdWanted() { return g_cfg.live[382][3] > 0.001f && g_cfg.live[74][0] > 0.5f; }
+// (06/12 a4dd8m) APAGADA: TDR 0x887A0005 06/12 22:01:51 a los 10 s de prender w382 (log de cierres 20261206_220151); es la misma
+// sospechosa del 11-12/11. Salida de flujo agregando entre caras de contextos diferidos + DrawAuto. w382 ya no hace nada
+static bool HairFwdWanted() { return false; }
 static void EnsureHairFwd() {
     if (!g_dev.dev) return;
     if (!s_hfSO) { D3D11_BUFFER_DESC bd{}; bd.ByteWidth = kHfBytes; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_VERTEX_BUFFER;
@@ -744,7 +746,10 @@ static std::set<std::string> s_selOn;                                // caras el
 static std::set<std::string> s_selTop;                               // las x77 mas cercanas (sin las que se estan yendo)
 static std::vector<std::pair<std::string, float>> s_fadeDirty;      // caras cuyo cbuffer hay que rehacer (aparicion de a poco)
 static int s_selFrame = 0, s_selValidFrame = -1000;                 // cuadro de Present y ultimo con medidas validas
-static std::set<std::string> s_selFallback;                          // sin medidas: primeras caras distintas del cuadro
+static std::map<std::string, int> s_selFallback;                     // sin medidas: caras elegidas -> ultimo cuadro visto
+// (06/12 a4dd8m, Agustin: "la ceja con hebras cargaba y descargaba") antes este conjunto se vaciaba en CADA Present: sin medidas, la
+// cara que entraba dependia del orden de dibujo de ese cuadro y las hebras saltaban de una cara a otra. Ahora la eleccion se queda
+// mientras la cara se siga dibujando (30 cuadros de gracia)
 static std::map<std::pair<void*, UINT>, std::string> s_selObj[2];    // bloque b5 (buffer, primer constante) -> cara, cuadro actual y anterior
 static std::atomic<int> s_lashFrameDraws{0};
 static int BrowMaxFaces() { int n = (int)(g_cfg.live[77][0] + 0.5f); return n < 1 ? 3 : (n > 22 ? 22 : n); }
@@ -770,9 +775,9 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
     }
     std::lock_guard<std::mutex> lk(s_selMx);
     if (s_selFrame - s_selValidFrame <= 30) return s_selOn.count(id) != 0;
-    if (s_selFallback.count(id)) return true;                          // sin medidas: las primeras x77 caras distintas del cuadro
+    { auto it = s_selFallback.find(id); if (it != s_selFallback.end()) { it->second = s_selFrame; return true; } }   // sin medidas: las x77 caras ya elegidas
     if ((int)s_selFallback.size() >= BrowMaxFaces()) return false;
-    s_selFallback.insert(id); return true;
+    s_selFallback[id] = s_selFrame; return true;
 }
 // pestanas: la cara del mismo objeto (bloque b5) en este cuadro o el anterior; si no se sabe de quien son, pasan (las corta el GS por
 // distancia) pero nunca mas de 2 por cara elegida en el cuadro
@@ -796,7 +801,8 @@ static void BrowSelPresent() {
     s_selN[w] = n; int rd = (w + 1) % kSelRing; int pending = s_selN[rd]; s_selN[rd] = -1; s_selW = rd;
     std::lock_guard<std::mutex> lk(s_selMx);
     s_selFrame++;
-    s_selFallback.clear(); s_selObj[1].swap(s_selObj[0]); s_selObj[0].clear();
+    for (auto it = s_selFallback.begin(); it != s_selFallback.end();) { if (s_selFrame - it->second > 30 || (int)s_selFallback.size() > BrowMaxFaces()) it = s_selFallback.erase(it); else ++it; }
+    s_selObj[1].swap(s_selObj[0]); s_selObj[0].clear();
     if (pending > 0 && s_selStage[rd] && g_eyeValid) {
         D3D11_MAPPED_SUBRESOURCE m;
         if (SUCCEEDED(g_dev.imm->Map(s_selStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) {
@@ -1007,7 +1013,7 @@ void BrowStrandsEnd(ID3D11DeviceContext* c) {
 // (08/11 y) hebras v3: 1) el dibujo de la cara solo deja las raices (sin rasterizar); 2) DrawAuto de las raices con el GS por hebra
 bool BrowV3Roots(ID3D11DeviceContext* c, uint64_t vsHash) {
     BrowSaved& s = t_bs;
-    if (g_cfg.live[416][0] < 0.5f || vsHash == kVSLash || !s.strandGS) return false;
+    if (true || g_cfg.live[416][0] < 0.5f || vsHash == kVSLash || !s.strandGS) return false;   // (06/12 a4dd8m) v3 APAGADA (salida de flujo + DrawAuto, TDR 11-12/11)
     ID3D11GeometryShader* rg = s_v3RootGS[vsHash == kVSFaceAnim ? 1 : 0];
     if (!rg || !s_v3GS || !s_v3VS || !s_v3IL || !s_v3Roots) return false;
     c->GSSetShader(rg, nullptr, 0);

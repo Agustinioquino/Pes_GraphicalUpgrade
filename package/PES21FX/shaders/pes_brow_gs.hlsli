@@ -291,7 +291,7 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
 #ifdef PES_ROOTS
   beardTri = false;   // (08/11 y, Agustin: "por ahora no lo lleves a la barba") hebras v3 solo para las cejas
 #elif !defined(PES_SHADOW) && !defined(PES_ATLAS)
-  if (IniParams.Load(int2(416, 0)).x > 0.5) browTri = false;   // con v3 este GS dibuja solo la barba (las cejas van por pes_strand_gs)
+  // (06/12 a4dd8m) v3 apagada en la DLL: este GS dibuja siempre las cejas (antes con x416 = 1 las dejaba a pes_strand_gs)   // con v3 este GS dibuja solo la barba (las cejas van por pes_strand_gs)
 #endif
   if (!browTri && !beardTri) return;
   // 2) tamano en pantalla (y75 = distancia maxima a zoom normal, medida en pixeles por metro como la v1)
