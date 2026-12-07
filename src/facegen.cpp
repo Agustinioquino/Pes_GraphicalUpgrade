@@ -32,6 +32,7 @@ struct FaceEntry {
     ID3D11Buffer* seeds = nullptr; ID3D11UnorderedAccessView* seedsUAV = nullptr; ID3D11ShaderResourceView* seedsSRV = nullptr;
     ID3D11Buffer* args = nullptr; ID3D11UnorderedAccessView* argsUAV = nullptr;   // 18/10: argumentos de DrawInstancedIndirect (cuenta de semillas que escribe la cara)
     bool pending = false; bool failed = false;
+    int lastUse = 0;   // (06/12) ultimo cuadro en que la uso un dibujo
     // 18/10 pelo: identidad de la cara (hash del mapa de normales), tipo asignado y sus parametros (b11); mapa propio del usuario
     std::string id, type; ID3D11Buffer* hairCB = nullptr; int hairGen = -1; bool userMap = false; UINT w = 0, h = 0;
 };
@@ -351,7 +352,7 @@ bool FaceGenLookup(ID3D11DeviceContext* c, ID3D11ShaderResourceView** outA, ID3D
         if (it != s_cache.end()) {
             if (ex) ex->id = it->second.id;   // (04/11) tambien para la boca por jugador (bocajug.cpp)
             if (it->second.a) { s_stHit++; *outA = it->second.a; *outB = it->second.b; found = true;
-                FaceEntry& fe = it->second;
+                FaceEntry& fe = it->second; fe.lastUse = s_graveFrame.load();
                 if (ex) { ex->seedMap = fe.c; ex->browMap = fe.d; ex->seedsUAV = fe.seedsUAV; ex->seedsSRV = fe.seedsSRV; ex->args = fe.args; ex->argsUAV = fe.argsUAV; ex->hairCB = fe.hairCB; } }
             else s_stPend++;
         } else if (in[0] && in[2] && in[3] && s_cache.size() < 96) {
@@ -655,7 +656,13 @@ void FaceGenPresent() {
             if (ra) ra->Release(); if (rb) rb->Release(); if (rc) rc->Release(); if (rd) rd->Release(); if (ta) ta->Release(); if (tb) tb->Release(); if (tc) tc->Release(); if (td) td->Release();
         } else e.failed = true;
         e.pending = false;
-        { std::lock_guard<std::mutex> lk(s_mx); auto it = s_cache.find(r.key); if (it != s_cache.end()) { BuryEntry(it->second); it->second = e; } else BuryEntry(e); }
+        e.lastUse = s_graveFrame.load();
+        { std::lock_guard<std::mutex> lk(s_mx);
+          // (06/12 a4dd8m) el juego vuelve a crear la textura de una cara (otra direccion = otra llave) y la entrada vieja de la MISMA cara
+          // quedaba para siempre: 99 recargas en 10 min y facegen de 317 a 1235 MB de VRAM. Ahora la vieja se suelta (diferido)
+          if (!e.id.empty() && !e.failed) for (auto jt = s_cache.begin(); jt != s_cache.end();) {
+              if (jt->first != r.key && !jt->second.pending && jt->second.id == e.id && s_graveFrame.load() - jt->second.lastUse > 120) { BuryEntry(jt->second); jt = s_cache.erase(jt); } else ++jt; }
+          auto it = s_cache.find(r.key); if (it != s_cache.end()) { BuryEntry(it->second); it->second = e; } else BuryEntry(e); }
         for (int i = 0; i < 4; i++) if (r.in[i]) r.in[i]->Release();
     }
     // --- restaurar estado ---
