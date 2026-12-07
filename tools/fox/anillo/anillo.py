@@ -98,7 +98,8 @@ def build(G):
     wrap = lambda X: np.concatenate([np.concatenate([X, X[:, :1]], 1), np.concatenate([X[:1], X[:1, :1]], 1)], 0)
     Nn, Tt = wrap(N), wrap(T)
     U = (th + np.pi) / (2 * np.pi); V = np.arange(NP + 1) / NP
-    UV = np.stack(np.meshgrid(U * 4.0, V, indexing='ij'), -1)    # u se repite 4 veces alrededor (textura 512 x 128)
+    # UV dentro del parche de oro del atlas del brazo (el juego pone arm_bsm como color de todo material de la mano)
+    UV = np.stack(np.meshgrid(0.483 + 0.030 * U, 0.585 + 0.028 * V, indexing='ij'), -1)
     nv = NP + 1
     vid = lambda i, j: i * nv + j
     fc = []
@@ -131,7 +132,7 @@ def textures():
     blur = lambda X: (X + np.roll(X, 1, 0) + np.roll(X, -1, 0) + np.roll(X, 1, 1) + np.roll(X, -1, 1)) / 5
     Hs = blur(Hs)
     nz = blur(blur(rng.standard_normal((TH, TW))))
-    H = 0.6 * Hs + 0.15 * nz
+    Hs = Hs * 0; H = 0.08 * nz
     # color: oro amarillo 18k (sRGB). Mas oscuro en los cantos de adentro (V cerca de 0 / 1 es la cara interna)
     gold = np.array([232, 178, 82]) / 255
     inner = np.clip(1 - np.abs(np.sin(V * 2 * np.pi)) * 4, 0, 1) * (np.sin(V * 2 * np.pi) < 0)
