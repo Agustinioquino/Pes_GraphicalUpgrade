@@ -14,9 +14,9 @@ from ftex import Ftex
 from handframe import frame, bone_w
 
 NU, NP = 36, 10                    # segmentos alrededor del dedo / puntos del perfil
-WIDTH = 0.0036                     # ancho de la alianza (foto: 3.5 - 4 mm)
-THICK = 0.0015                     # espesor
-GAP = 0.00025                      # luz entre la piel y la cara de adentro
+WIDTH = 0.0028                     # ancho de la alianza (foto: 3.5 - 4 mm)
+THICK = 0.0011                     # espesor
+GAP = 0.00018                      # luz entre la piel y la cara de adentro
 POS = 0.47                         # lugar en la falange (0 = nudillo, 1 = articulacion media): justo arriba de la membrana
 TW, TH = 512, 128
 
@@ -74,7 +74,7 @@ def build(G):
     rs = radius_at(G['rb'], th[:-1])
     # suavizado circular y medio camino a un circulo (una alianza es redonda; nunca menos que la piel + luz)
     k = np.ones(5) / 5; rsm = np.convolve(np.tile(rs, 3), k, 'same')[NU:2 * NU]
-    rin = np.maximum(0.75 * rsm + 0.25 * rs.mean(), rs) + GAP
+    rin = np.maximum(0.92 * rsm + 0.08 * rs.mean(), rs) + GAP
     rin = np.concatenate([rin, rin[:1]])
     # perfil cerrado (a = a lo ancho, h = radial): afuera media cana, adentro casi plano ("comfort fit")
     t = np.linspace(0, 2 * np.pi, NP + 1)
