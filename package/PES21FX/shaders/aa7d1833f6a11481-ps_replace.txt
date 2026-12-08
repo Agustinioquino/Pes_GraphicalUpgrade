@@ -358,20 +358,27 @@ void main(
         // (06/12 b) solo del lado de la palma y los dedos por dentro (en el dorso el escaneo ya alcanza; con -0.6 se invertia), x0.7, y nada
         // en los ultimos 2.5 cm hacia la muneca (union con el brazo)
         float jWr = smoothstep(0.010, 0.025, dot(float3(abs(pR.x), pR.y, pR.z) - float3(0.5869, 1.0879, 0.0567), float3(0.6494, -0.7564, 0.0786)));
-        float jg = (jc * 1.31 - 0.31) * jPal * 0.7 * jWr;
+        // (08/12 azl302, Agustin: "creemos un normal detallado de relieve de tension de cada dedo, partes de la palma, y nudillos" /
+        // "instalemos en el juego"; las arrugas de flexion aparte no gustaron y salieron) RELIEVE DE TENSION POR PARTES, como el visor:
+        // en la mano pesVeins guarda dos alturas con signo en texeles ((c - 0.5) x 8; tools/fox/manos/tension_al_juego.py):
+        //   w = partes de cada dedo (tendon sobre la falange, nudillos MCP / PIP / DIP, almohadillas, interoseo): con el cierre de SU
+        //       dedo (v1.x);  y = palma (tenar, hipotenar, hueco), tendones extensores del dorso y del pulgar (tabaquera): con el cierre
+        //       medio de la mano (jB). Base 0.15 en reposo. Cuanto: y305 "Definicion al trabajar" (0.7 = como el visor al 100 %).
+        float tG = clamp(P305.y / 0.7, 0.0, 2.0) * jWr;
+        float wF = (0.15 + 0.85 * jc) * tG, wP = (0.15 + 0.85 * jB) * tG;
         float2 jd = float2(1.0 / jvW, 1.0 / jvH);
-        float4 jw = float4(pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(jd.x, 0.0), 0).w,
-                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(jd.x, 0.0), 0).w,
-                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(0.0, jd.y), 0).w,
-                           pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(0.0, jd.y), 0).w) - 0.5;
-        float4 jh = jw * 6.0;   // altura en texeles
+        float4 tx0 = pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(jd.x, 0.0), 0), tx1 = pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(jd.x, 0.0), 0);
+        float4 ty0 = pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy + float2(0.0, jd.y), 0), ty1 = pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy - float2(0.0, jd.y), 0);
+        float4 jh = (float4(tx0.w, tx1.w, ty0.w, ty1.w) - 0.5) * (8.0 * wF) + (float4(tx0.y, tx1.y, ty0.y, ty1.y) - 0.5) * (8.0 * wP);   // altura en texeles
         float2 jTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy);
-        float2 js = -float2((jh.x - jh.y) * jTS.x, (jh.z - jh.w) * jTS.y) * (0.5 * jg);
+        float2 js = -float2((jh.x - jh.y) * jTS.x, (jh.z - jh.w) * jTS.y) * 0.5;
         r2.xy += clamp(js, -0.45, 0.45);
         float l2h = dot(r2.xy, r2.xy); if (l2h > 0.94) r2.xy *= rsqrt(l2h / 0.94);
-        float jh0 = (pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).w - 0.5) * 6.0 * 0.345;   // mm
-        jsCav = saturate(-jh0 / 0.45) * saturate(jg) * 0.8;   // fondo del pliegue mas oscuro (el color del preview: rojizo)
-        jsLift = (1.0 - jPal) * jc * saturate(jh0 / 0.05 + 0.6) * 0.3 * jWr;   // dorso sobre el nudillo con el dedo cerrado: piel estirada, mas clara
+        float4 tc = pesVeins.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0);
+        float jh0 = ((tc.w - 0.5) * wF + (tc.y - 0.5) * wP) * 8.0 * 0.345;   // mm
+        jsCav = saturate(-jh0 / 0.6) * 0.35;   // hueco de la palma / tabaquera: apenas mas oscuro
+        // puno cerrado: la piel tirante sobre los nudillos queda mas clara (la sangre se va), como el visor
+        jsLift = (1.0 - jPal) * jc * saturate(jh0 / 0.30) * 0.35 * jWr;
       } else {
       float jK = jHand ? 1.0 : clamp(IniParams.Load(int2(166,0)).w, 0.7, 1.5);
       // (03/11) Agustin: "el brazo esta estirado no deberian verse arrugas, al doblarse si y el codo al doblarse tambien": en el codo
