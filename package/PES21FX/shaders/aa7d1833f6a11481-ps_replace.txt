@@ -596,7 +596,11 @@ void main(
     }
     // (06/12 azl302) manos nuevas con unas en la malla: brillo y rugosidad de la textura srm (piel 0.80 / 0.66 = el valor de arriba,
     // palma y yemas mas mates, unas brillantes y lisas). La mano se reconoce por el codigo que manda su VS (v1.z = 7 + (520 + cierre) / 1200)
-    { float hQs = round((v1.z - 7.0) * 1200.0); if (saW == 0 && hQs > 515.5 && hQs < 527.5) skA.xy = r1.xy; }
+    // (08/12 azl302, Agustin: "inspirate en el original, el brillo sirve para dar detalle") brazo y mano: el detalle fino del brillo es el
+    // de arm_srm como en el original de Konami (R = 0.887 menos la cavidad del relieve; G = 0.698 con codo / nudillos / unas mas lisos),
+    // sobre el nivel de la piel real (zonas del brazo; mano 0.80 / 0.66). Antes la mano tomaba el srm tal cual y el brazo no lo usaba.
+    { float hQs = round((v1.z - 7.0) * 1200.0); bool hSk = saW == 0 && hQs > 515.5 && hQs < 527.5;
+      if (hSk || (saArm && !pel)) { skA.x *= clamp(r1.x / 0.887, 0.2, 1.15); skA.y = saturate(skA.y + (r1.y - 0.698)); } }
     float3 nbS = g_tex_normal.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN + 2.5).xyw;
     float hf = saturate(length(nBase0 - (float2(nbS.x * nbS.z, nbS.y) * 2.0 - 1.0)) / 0.12) * (1.0 - nipM);   // poros y lineas finas (26/10 e: no en el pezon)
     r1.x = saturate(skA.x * (1.0 - 0.35 * hf) * (P293.y > 0.0 ? P293.y : 1.0));
@@ -922,8 +926,8 @@ void main(
     r0.x = lerp(r0.x, min(r0.x, 0.30), lmNail);           // una: placa de queratina lisa y brillante
     o2.y = lerp(o2.y, max(o2.y, 0.75), lmNail);
     float lmA = r0.x * r0.x; lmA = sqrt(saturate(lmA * lmA + 0.10 * lmVar)); r0.x = sqrt(lmA);   // Toksvig en alfa^2, como la cara
-    r0.x = saturate(r0.x + 0.08 * lmCav * lmClose);        // fondo del surco: mas rugoso (solo con el surco resuelto)
-    o2.y *= 1.0 - lmCav * (0.15 + 0.30 * lmClose);         // y menos brillo
+    // (08/12 azl302, Agustin sobre el rayado en rombos del mosaico en el brillo: "este tipo de brillo no") el surco del microdetalle
+    // ya no toca el brillo ni la rugosidad: el detalle del brillo sale de arm_srm (arriba)
   }
   if (sk2) o2.y *= PesSk2SpecOcc(bNoV, bCav, r0.x);   // (12/11) v2: oclusion especular de las cavidades (codo, rodilla, nudillos, orejas)
   { float aaA = r0.x * r0.x; aaA = aaA * aaA; r0.x = sqrt(sqrt(saturate(aaA + aaVb))); }   // AA especular (02/11)
