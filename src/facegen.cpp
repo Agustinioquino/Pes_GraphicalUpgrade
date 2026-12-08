@@ -753,6 +753,11 @@ static std::set<std::string> s_selOn;                                // caras el
 static std::set<std::string> s_selTop;                               // las x77 mas cercanas (sin las que se estan yendo)
 static std::vector<std::pair<std::string, float>> s_fadeDirty;      // caras cuyo cbuffer hay que rehacer (aparicion de a poco)
 static int s_selFrame = 0, s_selValidFrame = -1000;                 // cuadro de Present y ultimo con medidas validas
+// (08/12 esonaq, Agustin: "cejas con hebras desapareciendo al mover la camara, y desapareciendo todo el tiempo") log 06:38-06:52 PC:
+// 20 de 20 lineas "0 de 0 cerca" y 6 con "SIN MEDIDAS". Con 30 cuadros sin medidas se pasaba al tope por orden (hebras en la primera
+// cara que llegara, cerca o lejos) y al volver las medidas se apagaban: aparecer / desaparecer. Ahora la eleccion medida se mantiene
+// hasta 10 s sin medidas
+static const int kSelGap = 600;
 static std::map<std::string, int> s_selFallback;                     // sin medidas: caras elegidas -> ultimo cuadro visto
 // (06/12 a4dd8m, Agustin: "la ceja con hebras cargaba y descargaba") antes este conjunto se vaciaba en CADA Present: sin medidas, la
 // cara que entraba dependia del orden de dibujo de ese cuadro y las hebras saltaban de una cara a otra. Ahora la eleccion se queda
@@ -786,7 +791,7 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
         cb->Release();
     }
     std::lock_guard<std::mutex> lk(s_selMx);
-    if (s_selFrame - s_selValidFrame <= 30) return s_selOn.count(id) != 0;
+    if (s_selFrame - s_selValidFrame <= kSelGap) return s_selOn.count(id) != 0;
     { auto it = s_selFallback.find(id); if (it != s_selFallback.end()) { it->second = s_selFrame; return true; } }   // sin medidas: las x77 caras ya elegidas
     if ((int)s_selFallback.size() >= BrowMaxFaces()) return false;
     s_selFallback[id] = s_selFrame; return true;
@@ -800,7 +805,7 @@ static bool LashPick(ID3D11DeviceContext* c) {
     if (cb) { std::lock_guard<std::mutex> lk(s_selMx); auto k = std::make_pair((void*)cb, first);
         auto it = s_selObj[0].find(k); if (it != s_selObj[0].end()) id = it->second; else { it = s_selObj[1].find(k); if (it != s_selObj[1].end()) id = it->second; } }
     if (cb) cb->Release();
-    if (!id.empty()) { std::lock_guard<std::mutex> lk(s_selMx); if (s_selFrame - s_selValidFrame <= 30 && !s_selOn.count(id)) return false; }
+    if (!id.empty()) { std::lock_guard<std::mutex> lk(s_selMx); if (s_selFrame - s_selValidFrame <= kSelGap && !s_selOn.count(id)) return false; }
     return s_lashFrameDraws.fetch_add(1) < 2 * BrowMaxFaces();
 }
 static void BrowSelPresent() {
@@ -821,9 +826,13 @@ static void BrowSelPresent() {
             const float* p = (const float*)m.pData; int good = 0;
             for (int i = 0; i < pending; i++) {
                 const std::string& id = s_selNoteId[rd][i]; if (id.empty()) continue;
-                float dx = p[i * 4] - g_eyePos[0], dy = p[i * 4 + 1] - g_eyePos[1], dz = p[i * 4 + 2] - g_eyePos[2];
+                // (08/12 esonaq) la traslacion de m_world es el PIE del modelo (la cara esta ~1.65 m mas arriba: en el Editar, con la camara a
+                // 1 m de la cara, el pie quedaba a 2 m = afuera de y75), y el zoom cuenta: una toma de TV a 15 m con zoom ve la cara grande.
+                // Distancia "a zoom normal" (60 grados, m_projection[1].y = 1.73) a la cara, la misma medida que usa el GS (ppm)
+                float dx = p[i * 4] - g_eyePos[0], dy = p[i * 4 + 1] + 1.65f - g_eyePos[1], dz = p[i * 4 + 2] - g_eyePos[2];
                 float d = sqrtf(dx * dx + dy * dy + dz * dz);
                 if (!(d > 0.01f && d < 500.f)) continue;
+                d *= 1.73f / std::max(g_projY, 0.05f);
                 SelFace& f = s_selDist[id]; if (f.frame != s_selFrame) { f.d = d; f.frame = s_selFrame; } else f.d = std::min(f.d, d);
                 good++;
             }
@@ -836,7 +845,7 @@ static void BrowSelPresent() {
     std::vector<std::pair<float, std::string>> cand;
     for (auto it = s_selDist.begin(); it != s_selDist.end();) {
         if (s_selFrame - it->second.frame > 600) { it = s_selDist.erase(it); continue; }
-        if (s_selFrame - it->second.frame <= 20 && it->second.d <= maxD * (s_selTop.count(it->first) ? 1.05f : 1.0f))
+        if (s_selValidFrame - it->second.frame <= 20 && it->second.d <= maxD * (s_selTop.count(it->first) ? 1.05f : 1.0f))
             cand.push_back({ it->second.d * (s_selTop.count(it->first) ? 0.9f : 1.0f), it->first });
         ++it;
     }
@@ -846,7 +855,7 @@ static void BrowSelPresent() {
     // las x77 mas cercanas, bajando en el ultimo 20 % de y75 (las hebras se van de a una al alejarse), 0 afuera. Se sigue dibujando
     // mientras se va (como mucho x77 + 2 caras a la vez); la ceja pintada vuelve en la misma medida (5ce3 / ce188)
     static double lastT = 0; double tn = Now(); float dt = lastT > 0 ? (float)std::min(tn - lastT, 0.1) : 0.f; lastT = tn;
-    const bool measured = s_selFrame - s_selValidFrame <= 30;
+    const bool measured = s_selFrame - s_selValidFrame <= kSelGap;
     std::vector<std::pair<std::string, float>> changed;
     {   std::lock_guard<std::mutex> lf(s_fadeMx);
         for (const auto& id : top) if (!s_fadeOf.count(id)) s_fadeOf[id] = 0.f;
@@ -873,7 +882,7 @@ static void BrowSelPresent() {
     if (t > next && !s_selDist.empty()) { next = t + 10.0;
         std::string ln; for (int i = 0; i < (int)cand.size() && i < 6; i++) { char b[48]; snprintf(b, sizeof b, "%s%s %.1f m", i ? ", " : "", cand[i].second.substr(0, 6).c_str(), s_selDist[cand[i].second].d); ln += b; }
         Log("cejas: caras con hebras %d de %d cerca (tope %d, hasta %.1f m)%s%s%s", (int)s_selOn.size(), (int)cand.size(), maxN, maxD,
-            s_selFrame - s_selValidFrame <= 30 ? "" : " SIN MEDIDAS: tope por orden", ln.empty() ? "" : ": ", ln.c_str()); }
+            s_selFrame - s_selValidFrame <= kSelGap ? "" : " SIN MEDIDAS: tope por orden", ln.empty() ? "" : ": ", ln.c_str()); }
 }
 static void BrowFadeApply() {
     {   std::vector<std::pair<std::string, float>> dirty; { std::lock_guard<std::mutex> lk(s_selMx); dirty.swap(s_fadeDirty); }

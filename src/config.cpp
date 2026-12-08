@@ -819,6 +819,7 @@ void PollKeys(bool focused) {
 
 std::atomic<int> g_matchGen{0};
 float g_eyePos[4] = {}; bool g_eyeValid = false;
+float g_projY = 1.73f;   // (08/12 esonaq) m_projection[1].y de la vista (zoom de la camara) para elegir las caras con hebras
 void OnTurfDrawn() {
     double t = Now();
     if (t - s_lastTurf > 20.0) { s_matchStart = t; FaceGenClear(); g_matchGen++; }   // cancha sin dibujarse 20 s y vuelve = partido nuevo
@@ -1259,7 +1260,7 @@ void UpdateTimeParams() {
           // (27/10 o) la niebla / exposicion ya NO se publican en la fila 113: ningun shader las leia y la 113 es el slider de reflectores
           // de noche en el cesped (619b, x113 / y113): escribirla cada cuadro los pisaba y el menu guardaba w113 = 0.0001
           p[114][1] = S[81];                                                             // altura de la camara (m_eyepos.y)
-          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true;   // (20/10) para el LOD de caras
+          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true; { float py = fabsf(S[21]); if (py > 0.05f && py < 100.f) g_projY = py; }   // (20/10) para el LOD de caras
           bool sunny = (cr / std::max(cb, 1e-4f)) > 1.06f && lum112 > 600.0f;         // luz calida y fuerte = sol (de noche: torres frias)
           p[114][3] = sunny ? 1.0f : 0.0f;
           // (08/11 ab, Agustin: "esto solo deberia pasar en las canchas despejadas ... de dia, hora pico de la luz del sol, verano") w414 =
