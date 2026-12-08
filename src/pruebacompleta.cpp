@@ -386,6 +386,7 @@ struct PcState {
     std::vector<float> pre;   // (30/11 07:5x) foto de referencia justo antes del cambio (recorrido y shaders)
     // (08/12 xkjcco) seccion Debug
     int probe = 0, maxShots = 0, nPhotos = 0, capped = 0;
+    bool gameCam = false;   // (08/12 xkjcco) por tema / Debug con la camara normal del juego: no se prende la camara libre ni se mueve la camara
     double mvStart = 0; int mvFrames = 0, mvNoBrow = 0, mvNoMeas = 0, mvBlink = 0, mvLastOn = -1; bool mvShot = false; float mvFov0 = -1.0f;
     std::vector<std::string> probeSum;
 };
@@ -579,6 +580,11 @@ static void ProbeRow(const std::string& what, const std::string& photo, float di
 // pasos propios de cada tema de Debug, con la camara de pantalla (despues de las vistas de depuracion)
 static void AddProbeSteps(int c) {
     auto mv = [&](const char* l, float fwd, float yaw, float fov, float secs) { PcStep m; m.kind = kSMove; m.cam = c; m.label = l; m.val = fwd; m.tv = yaw; m.fov = fov; m.secs = secs; s_p.steps.push_back(m); };
+    if (s_p.gameCam) {   // camara del juego: no se mueve; se graba lo que haga el juego (con el partido corriendo la camara se mueve sola)
+        if (s_p.probe == kPrCejas) { mv("camara del juego 10 s (como la mueva el juego)", 0.0f, 0.0f, -1.0f, 10.0f); mv("camara del juego otros 10 s", 0.0f, 0.0f, -1.0f, 10.0f); }
+        else mv("camara del juego 5 s", 0.0f, 0.0f, -1.0f, 5.0f);
+        return;
+    }
     if (s_p.probe == kPrCejas) {   // (08/12 Agustin: "desaparecen al mover la camara y todo el tiempo")
         mv("camara quieta 5 s", 0.0f, 0.0f, -1.0f, 5.0f);
         mv("acercar 1.5 m y volver", 1.5f, 0.0f, -1.0f, 4.0f);
@@ -595,6 +601,11 @@ static void AddProbeSteps(int c) {
         mv("girar 40 grados y volver (sol respecto de la camara)", 0.0f, 40.0f, -1.0f, 5.0f);
     }
 }
+// (08/12 19:16 Agustin: "permite que en la vista de diagnostico usar la camara normal del juego y no la camara libre") casilla del menu; vale
+// para la prueba por tema y la seccion Debug (la prueba completa necesita mover la camara)
+static bool s_useGameCam = true;
+void PruebaSetGameCam(bool on) { s_useGameCam = on; }
+bool PruebaGameCam() { return s_useGameCam; }
 void PruebaDebugStart(int i) { PruebaStart(false, 0, true, kDbgFirst + std::clamp(i, 0, kDbgN - 1)); }
 
 void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
@@ -618,7 +629,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     WriteFile(DataDir() + L"config.txt", ConfigText());
     WriteFile(DataDir() + L"filas.txt", RowsText());
     WriteFile(DataDir() + L"datos.csv", "camara,tipo,que,foto,diferencia_imagen,fps,ms_cuadro,ms_placa,ms_espera_placa,cpu_juego_pct,placa_3d_pct,ram_mb,ram_privada_mb,vram_mb,disco_mb_s\r\n");
-    if (tema >= 0) { s_p.probe = kTemas[tema].probe; s_p.maxShots = kTemas[tema].maxShots; }
+    if (tema >= 0) { s_p.probe = kTemas[tema].probe; s_p.maxShots = kTemas[tema].maxShots; s_p.gameCam = s_useGameCam && !FreeCamActive(); }
     if (s_p.probe != kPrNone) WriteFile(ProbeFile(), std::string(ProbeHeader(s_p.probe)) + "\r\n");
     s_p.cats = BuildCats();
     const bool temaAll = tema >= 0 && kTemas[tema].secs[0] == '*';
@@ -651,8 +662,9 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     // la camara libre y el reloj: se guardan y se pone la camara libre (bloquea el teclado del juego) sin seguir la cara, zoom 1
     memcpy(s_p.fcSaved, g_cfg.live[344], 16); s_p.followSaved = g_cfg.live[346][0]; s_p.fcWasOn = FreeCamActive();
     if (s_p.fcWasOn) FreeCamGetPose(s_p.fcPos, &s_p.fcYaw, &s_p.fcPitch);
+    if (!s_p.gameCam) {   // (08/12) con la camara del juego no se toca nada de la camara libre
     if (tema < 0 || !s_p.fcWasOn) { g_cfg.live[346][0] = 0.0f; g_cfg.live[344][2] = 1.0f; }   // (03/12) por tema, con la camara libre ya puesta por Agustin: ni el zoom ni el seguimiento se tocan
-    if (!s_p.fcWasOn) g_cfg.live[344][0] = 1.0f;
+    if (!s_p.fcWasOn) g_cfg.live[344][0] = 1.0f; }
     s_p.meterSaved = g_cfg.live[375][0]; g_cfg.live[375][0] = 1.0f;
     PerfUse(true); GpuShaderProfHold(true);
     s_sub = PcSubject();
@@ -660,6 +672,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     s_p.active = true; s_p.si = 0; s_p.phase = 0; s_p.wait = 30;   // la camara libre se prende y toma la pose del juego
     s_p.status = "Prueba completa: preparando (no toques nada; Esc corta)";
     if (tema >= 0) { s_p.sunBuilt = !kTemas[tema].sun; s_p.clipsBuilt = !kTemas[tema].clips;
+        if (s_p.gameCam) Prog("CAMARA NORMAL DEL JUEGO: sin camara libre; el reloj del juego no se pone en pausa (cada cambio se compara con una foto tomada justo antes)");
         Prog("PRUEBA POR TEMA: %s (%d tarjetas, %d prendidas); una sola camara: la que hay en pantalla, sin moverla", kTemas[tema].name, PruebaTemaCards(tema), (tema >= 0 && !temaAll) ? (int)s_p.cats.back().toggles.size() : -1); }
     Prog("inicio: %d pasos de camaras, %d categorias, escena %s, %s, %s; %d opciones salteadas por colgar el juego antes", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(),
         solo ? "con cada categoria sola" : "sin categorias solas", all ? "despues el recorrido de todas las opciones" : "sin el recorrido de opciones", (int)s_p.hang.size());
@@ -671,7 +684,7 @@ static void Finish(bool cancelled) {
     Undo(s_p.touched);
     FreeCamPhotoPause(false); FreeCamClockOverride(-1.0f); FreeCamTestLens(-1.0f, -1.0f); g_shaderOff = 0; g_shaderHi = 0;
     g_cfg.live[344][2] = s_p.fcSaved[2]; g_cfg.live[346][0] = s_p.followSaved;
-    if (s_p.fcWasOn) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
+    if (s_p.fcWasOn && !s_p.gameCam) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
     g_cfg.live[344][0] = s_p.fcSaved[0];
     g_cfg.live[375][0] = s_p.meterSaved;
     PerfUse(false); GpuShaderProfHold(false); AsyncShotQuality(0.9f);
@@ -854,6 +867,11 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) { PruebaStop(); s_p.status = "Prueba completa cortada con Esc. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
     if (g_cfg.groups.size() != s_p.nGroups) { Finish(true); s_p.status = "Prueba completa cortada: se recargo la configuracion"; return; }
     if (s_p.wait > 0) { s_p.wait--; return; }
+    if (!s_sub.home && s_p.gameCam) {   // (08/12) camara del juego: no hay pose que tomar ni pausa del modo foto
+        s_sub.home = true; SubjectRefresh();
+        Prog("camara normal del juego (sin camara libre); cara %s, pelota %s", s_sub.face ? "si" : "no", s_sub.ball ? "si" : "no");
+        s_p.wait = 10; return;
+    }
     if (!s_sub.home) {   // primera vez: la camara libre ya tomo la pose del juego
         float hp[3], hy = 0, hpt = 0;
         if (!FreeCamActive() || !FreeCamGetPose(hp, &hy, &hpt)) { s_p.wait = 5;   // el juego todavia no pidio una camara con la camara libre prendida
@@ -890,6 +908,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if ((sp.sweep && (sp.kind == kSCard || sp.kind == kSOpt)) || sp.kind == kSShOff || sp.kind == kSSun) MenuTestGrab(sc, s_p.pre);
         switch (sp.kind) {
         case kSCam: {
+            if (s_p.gameCam) { SubjectRefresh(); if (!sp.sweep && !sp.clip) { cr.ok = true; cr.why = ""; } Prog("  camara normal del juego (no se mueve)"); settle = 10; break; }
             SubjectRefresh();   // (03/12) siempre: la repeticion puede haber avanzado (grabaciones); el jugador fijado es el mismo
             if (sp.cam == kCJuego || !s_sub.face) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); }
             const char* why = ""; s_alt = sp.alt; const bool ok = CamApply(sp.cam, &why); s_alt = 0;
@@ -918,7 +937,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30; break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
         case kSMove: s_p.mvStart = Now(); s_p.mvFrames = 0; s_p.mvNoBrow = 0; s_p.mvNoMeas = 0; s_p.mvBlink = 0; s_p.mvLastOn = -1; s_p.mvShot = false;
-            s_p.mvFov0 = FovNow(); FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
+            s_p.mvFov0 = FovNow(); if (!s_p.gameCam) FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
             GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); break;   // (30/11) ms de la placa mientras se asienta la opcion (sin medicion larga)
         }
@@ -982,7 +1001,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         s_p.phase = 4; return; }
     case 4:   // volver atras
         Undo(s_p.touched); g_shaderOff = 0; g_shaderHi = 0; s_p.si++; s_p.phase = 0;
-        if (sp.kind == kSClip) { FreeCamClockOverride(-1.0f); FreeCamPhotoPause(true); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
+        if (sp.kind == kSClip) { FreeCamClockOverride(-1.0f); FreeCamPhotoPause(!s_p.gameCam); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
         if (sp.kind == kSShOff || sp.kind == kSShHi) { s_p.wait = 3; return; }
         s_p.wait = (sp.kind == kSCatSolo || sp.kind == kSCatOff || sp.kind == kSCard) ? 12 : sp.kind == kSOpt ? 3 : 4; return;
     case 8: {   // grabando (clip del viento)
@@ -1006,10 +1025,10 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     case 9: {   // (08/12 xkjcco) camara en movimiento (seccion Debug): va, se queda y vuelve; la sonda anota cada cuadro
         const double t = Now() - s_p.mvStart, dur = std::max(1.0f, sp.secs);
         const float u = (float)(t < 0.45 * dur ? t / (0.45 * dur) : t < 0.65 * dur ? 1.0 : std::max(0.0, 1.0 - (t - 0.65 * dur) / (0.35 * dur)));
-        float f[3]; HomeFwd(f);
-        const float p[3] = { s_sub.hp[0] + f[0] * sp.val * u, std::max(0.3f, s_sub.hp[1] + f[1] * sp.val * u), s_sub.hp[2] + f[2] * sp.val * u };
-        SetPoseLog(p, s_sub.hyaw + sp.tv * u * 0.0174533f, s_sub.hpitch);
-        if (sp.fov > 1.0f) FreeCamTestLens(s_p.mvFov0 / (1.0f + (sp.fov - 1.0f) * u), -1.0f);
+        if (!s_p.gameCam) { float f[3]; HomeFwd(f);
+            const float p[3] = { s_sub.hp[0] + f[0] * sp.val * u, std::max(0.3f, s_sub.hp[1] + f[1] * sp.val * u), s_sub.hp[2] + f[2] * sp.val * u };
+            SetPoseLog(p, s_sub.hyaw + sp.tv * u * 0.0174533f, s_sub.hpitch);
+            if (sp.fov > 1.0f) FreeCamTestLens(s_p.mvFov0 / (1.0f + (sp.fov - 1.0f) * u), -1.0f); }
         s_p.mvFrames++;
         int on = 0, cand = 0, draws = 0; bool meas = true; std::string photo;
         if (!s_p.mvShot && u >= 1.0f && t > 0.5 * dur) {   // una foto en el punto mas lejos del recorrido
@@ -1021,7 +1040,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (s_p.probe == kPrCejas) { if (!meas) s_p.mvNoMeas++; if (cand > 0 && draws == 0) s_p.mvNoBrow++;
                 const int now = draws > 0 ? 1 : 0; if (s_p.mvLastOn >= 0 && now != s_p.mvLastOn) s_p.mvBlink++; s_p.mvLastOn = now; } }
         if (t < dur) return;
-        FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); if (sp.fov > 1.0f) FreeCamTestLens(-1.0f, -1.0f);
+        if (!s_p.gameCam) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); if (sp.fov > 1.0f) FreeCamTestLens(-1.0f, -1.0f); }
         char l[400];
         if (s_p.probe == kPrCejas) snprintf(l, sizeof l, "%s: %d cuadros; %d con caras cerca y SIN dibujar cejas con hebras; %d sin medidas; %d veces aparecen / desaparecen%s", sp.label.c_str(), s_p.mvFrames, s_p.mvNoBrow, s_p.mvNoMeas, s_p.mvBlink,
             (s_p.mvNoBrow == 0 && s_p.mvBlink == 0) ? " -> BIEN" : " -> FALLA");

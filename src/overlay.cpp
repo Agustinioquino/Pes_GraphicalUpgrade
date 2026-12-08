@@ -1818,6 +1818,9 @@ static void DrawSectionExtras(const std::string& sname) {
                 ImGui::SetNextItemWidth(260.0f * UIK());
                 if (ImGui::BeginCombo(TRS("Tema"), TRS(PruebaTemaName(s_tema)))) { for (int i = 0; i < PruebaTemaCount(); i++) if (ImGui::Selectable(TRS(PruebaTemaName(i)), i == s_tema)) s_tema = i; ImGui::EndCombo(); }
                 ImGui::SameLine(); ImGui::TextDisabled("%d %s", PruebaTemaCards(s_tema), TRS("tarjetas"));
+                {   bool gc = PruebaGameCam();   // (08/12 Agustin: "usar la camara normal del juego y no la camara libre")
+                    if (ImGui::Checkbox(TRS("Usar la camara normal del juego (sin camara libre)"), &gc)) PruebaSetGameCam(gc);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("La prueba no prende la camara libre ni mueve la camara: usa la del partido o la repeticion tal como esta. El reloj no se pone en pausa; si queres la imagen quieta, pausa la repeticion. Si la camara libre ya esta prendida, se usa esa.")); }
                 if (ImGui::Button(IcoL(kIcoCamera, TRS("Probar este tema con esta camara")).c_str())) { g_menuOpen = false; PruebaStart(false, 0, true, s_tema); }
                 // (08/12 xkjcco, Agustin: "una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los detalles del kit") sondas con datos
                 // propios para verificar un cambio sin probar a mano: fotos con tope (60) + datos_para_claude\sonda.csv
