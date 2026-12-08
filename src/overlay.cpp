@@ -1819,6 +1819,19 @@ static void DrawSectionExtras(const std::string& sname) {
                 if (ImGui::BeginCombo(TRS("Tema"), TRS(PruebaTemaName(s_tema)))) { for (int i = 0; i < PruebaTemaCount(); i++) if (ImGui::Selectable(TRS(PruebaTemaName(i)), i == s_tema)) s_tema = i; ImGui::EndCombo(); }
                 ImGui::SameLine(); ImGui::TextDisabled("%d %s", PruebaTemaCards(s_tema), TRS("tarjetas"));
                 if (ImGui::Button(IcoL(kIcoCamera, TRS("Probar este tema con esta camara")).c_str())) { g_menuOpen = false; PruebaStart(false, 0, true, s_tema); }
+                // (08/12 xkjcco, Agustin: "una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los detalles del kit") sondas con datos
+                // propios para verificar un cambio sin probar a mano: fotos con tope (60) + datos_para_claude\sonda.csv
+                ImGui::Spacing();
+                if (s_fontBold) ImGui::PushFont(s_fontBold);
+                ImGui::TextUnformatted(TRS("Debug (verificar cambios con fotos y datos)"));
+                if (s_fontBold) ImGui::PopFont();
+                for (int i = 0; i < PruebaDebugCount(); i++) {
+                    ImGui::PushID(9100 + i);
+                    if (ImGui::Button(TRS(PruebaDebugName(i)), ImVec2(200.0f * UIK(), 0))) { g_menuOpen = false; PruebaDebugStart(i); }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS(PruebaDebugHelp(i)));
+                    ImGui::PopID();
+                    if (i % 2 == 0 && i + 1 < PruebaDebugCount()) ImGui::SameLine();
+                }
             } else {
                 if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStop();
                 ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));

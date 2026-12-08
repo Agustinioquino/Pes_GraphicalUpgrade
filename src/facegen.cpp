@@ -765,6 +765,7 @@ static std::map<std::string, int> s_selFallback;                     // sin medi
 static std::map<std::pair<void*, UINT>, std::string> s_selObj[2];    // bloque b5 (buffer, primer constante) -> cara, cuadro actual y anterior
 static std::atomic<int> s_lashFrameDraws{0};
 static std::atomic<int> s_lashHairDraws{0};   // (07/12) pestanas con hebras 3D: tiras por cuadro
+static std::atomic<int> s_browDraws{0}; static int s_browDrawsLast = 0, s_lashHairLast = 0;   // (08/12 xkjcco) dibujos de cejas con hebras del ultimo cuadro (seccion Debug)
 static int BrowMaxFaces() { int n = (int)(g_cfg.live[77][0] + 0.5f); return n < 1 ? 3 : (n > 22 ? 22 : n); }
 static float BrowMaxDist() { float d = g_cfg.live[75][1]; return d < 0.5f ? 5.0f : d; }
 static ID3D11Buffer* SelVSCB5(ID3D11DeviceContext* c, UINT* first) {
@@ -809,6 +810,7 @@ static bool LashPick(ID3D11DeviceContext* c) {
     return s_lashFrameDraws.fetch_add(1) < 2 * BrowMaxFaces();
 }
 static void BrowSelPresent() {
+    s_lashHairLast = s_lashHairDraws.load(); s_browDrawsLast = s_browDraws.exchange(0);
     s_lashFrameDraws.store(0); s_lashHairDraws.store(0);
     if (!g_dev.dev || !g_dev.imm) return;
     for (int i = 0; i < kSelRing; i++) if (!s_selStage[i]) {
@@ -895,7 +897,30 @@ bool BrowWanted(ID3D11DeviceContext* c, const FaceGenExtra& ex, uint64_t vsHash)
     if (vsHash != kVSHead && vsHash != kVSFaceAnim) return false;
     // y77 = 0: como la v1, solo en partido (y24 lo pone PollMatch al ver el pasto)
     if (g_cfg.live[77][1] < 0.5f && g_cfg.live[93][3] < 0.5f) return false;
-    return BrowPick(c, ex.id.empty() ? "k" + std::to_string((uintptr_t)ex.key) : ex.id);   // (12/11) solo las x77 caras mas cercanas a menos de y75 m
+    const bool on = BrowPick(c, ex.id.empty() ? "k" + std::to_string((uintptr_t)ex.key) : ex.id);   // (12/11) solo las x77 caras mas cercanas a menos de y75 m
+    if (on) s_browDraws.fetch_add(1);
+    return on;
+}
+// (08/12 xkjcco, seccion Debug de la prueba por tema) estado de la eleccion del ultimo cuadro: medidas, candidatas, elegidas, dibujos y las
+// 4 caras mas cercanas con su distancia (a zoom normal) y su parte de hebras. Lo lee pruebacompleta.cpp en Present
+std::string BrowProbeText(int* onOut, int* candOut, int* drawsOut, bool* measuredOut) {
+    std::lock_guard<std::mutex> lk(s_selMx);
+    const bool measured = s_selFrame - s_selValidFrame <= kSelGap; const float maxD = BrowMaxDist();
+    std::vector<std::pair<float, std::string>> nr;   // (no 'near': es una macro de windows.h)
+    for (auto& kv : s_selDist) if (s_selFrame - kv.second.frame <= 20) nr.push_back({ kv.second.d, kv.first });
+    std::sort(nr.begin(), nr.end());
+    int cand = 0; for (auto& n : nr) if (n.first <= maxD) cand++;
+    std::string o; char b[160];
+    snprintf(b, sizeof b, "%s,%d,%d,%d,%d,%d,%d,%.2f,%d,%d,%.4f", measured ? "si" : "no", s_selFrame - s_selValidFrame, (int)nr.size(), cand, (int)s_selTop.size(), (int)s_selOn.size(),
+        BrowMaxFaces(), maxD, s_browDrawsLast, s_lashHairLast, g_projY);
+    o = b;
+    for (int i = 0; i < 4; i++) {
+        if (i < (int)nr.size()) { float f = -1.0f; { std::lock_guard<std::mutex> lf(s_fadeMx); auto it = s_fadeOf.find(nr[i].second); if (it != s_fadeOf.end()) f = it->second; }
+            snprintf(b, sizeof b, ",%s,%.2f,%s,%.2f", nr[i].second.substr(0, 10).c_str(), nr[i].first, s_selOn.count(nr[i].second) ? "si" : "no", f); }
+        else snprintf(b, sizeof b, ",,,,");
+        o += b; }
+    if (onOut) *onOut = (int)s_selOn.size(); if (candOut) *candOut = cand; if (drawsOut) *drawsOut = s_browDrawsLast; if (measuredOut) *measuredOut = measured;
+    return o;
 }
 // (04/11 i, Agustin: "puedes darle hebras a las pestanas?") la tira de pestanas: VS 66917213 (reemplazo de expresiones) + PS del
 // juego f0d74b9c; fila 368.x prende. Se repite con pes_lash_gs y el PS de las hebras (BrowStrandsBegin con vsHash = kVSLash)

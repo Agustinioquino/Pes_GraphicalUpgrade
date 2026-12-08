@@ -265,7 +265,10 @@ static std::vector<PcCat> BuildCats() {
 // (foto de las que cambian la imagen). Carpeta PES21FX\diagnostico\tema_<tema>_<fecha>\capturas (fotos JPG calidad 0.98 sin reducir el color).
 // Una tarjeta entra en el tema si su categoria empieza con una clave de secs o su titulo contiene una de titles (y ninguna de nots); todo en
 // minusculas y sin acentos. views = secciones de kDebugParams que se fotografian.
-struct PcTema { const char* name; const char* slug; const char* secs; const char* titles; const char* nots; const char* views; bool sun, clips, shaders; };
+struct PcTema { const char* name; const char* slug; const char* secs; const char* titles; const char* nots; const char* views; bool sun, clips, shaders;
+    const char* notSecs; int probe; int maxShots; };   // (08/12 xkjcco) notSecs: categorias que no entran; probe: datos propios cuadro a cuadro (kPr*); maxShots: tope de fotos (0 = sin tope)
+// (08/12 xkjcco) seccion Debug: sondas de datos de cada tema (datos_para_claude\sonda.csv)
+enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit };
 static const PcTema kTemas[] = {
     { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades", "", "pasto", true, false, false },
     { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
@@ -282,8 +285,19 @@ static const PcTema kTemas[] = {
     { "Estadio y publico", "estadio", "estadio", "publico|estadio|carteles", "", "", false, false, false },
     { "Color y post-procesado", "post", "color|post", "", "", "", false, false, false },
     { "Todo el mod (largo)", "todo", "*", "", "", "*", true, true, true },
+    // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
+    // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
+    // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya
+    // pasa 1,2 GB
+    { "Debug: cejas con hebras", "debug_cejas", "", "ceja|pesta", "gesto", "cejas", false, false, false, "", kPrCejas, 60 },
+    { "Debug: sol", "debug_sol", "", "sol realista|sol de calidad|sol libre|curva del dia|sol dinamico|daylight|sol fisico|atmosfera|sombra del sol|sombras fisicas|filtro de sombras|definicion de sombras|sol visible",
+        "volumetric|rayos|god rays|pasto|nubes", "pasto", true, false, false, "", kPrSol, 60 },
+    { "Debug: luz volumetrica", "debug_volumetrica", "", "volumetric|rayos de sol|god rays|niebla|bruma", "nubes", "pasto", true, false, false, "", kPrVol, 60 },
+    { "Debug: detalles del kit", "debug_kit", "kits", "camiseta|short|dorsal|estampad|sponsor|pliegue|arrugas din|tela|medias|sombra limpia sobre los kits",
+        "editor y los menus|redes|viento|simulacion|distancia y rendimiento|comparar|sin short|ocultar la camiseta|torso original", "ropa", false, false, false, "ropa (fisica)|cuerpo|sudor", kPrKit, 60 },
 };
 constexpr int kTemaN = (int)(sizeof kTemas / sizeof kTemas[0]);
+constexpr int kDbgN = 4, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
 // minusculas y sin acentos (el menu esta en latin-1; por las dudas tambien UTF-8)
 static std::string Norm(const std::string& s) {
     std::string o; o.reserve(s.size());
@@ -305,6 +319,7 @@ static bool TemaHasGroup(int tema, const MenuGroup& g) {
     if (tema < 0 || tema >= kTemaN || CatSkip(g.section)) return false;
     const PcTema& t = kTemas[tema]; const std::string ti = Norm(g.title);
     if (KeyHit(ti, t.nots, false)) return false;
+    if (t.notSecs && KeyHit(Norm(g.section), t.notSecs, true)) return false;
     return KeyHit(Norm(g.section), t.secs, true) || KeyHit(ti, t.titles, false);
 }
 static bool TemaHasView(int tema, const DebugParam& d) {
@@ -326,15 +341,25 @@ static std::string ViewLabel(const DebugParam& d, float v) {
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
     return d.name;
 }
-int PruebaTemaCount() { return kTemaN; }
+int PruebaTemaCount() { return kDbgFirst; }   // (08/12) el selector de temas no muestra los de Debug (tienen sus botones)
+int PruebaDebugCount() { return kDbgN; }
+const char* PruebaDebugName(int i) { return kTemas[kDbgFirst + std::clamp(i, 0, kDbgN - 1)].name + 7; }   // sin "Debug: "
+const char* PruebaDebugHelp(int i) {
+    static const char* const k[kDbgN] = {
+        "Que cara elige, a que distancia, si se dibujan; quieta 5 s, acercando, alejando y girando la camara (cuenta cuadros sin cejas y parpadeos)",
+        "Direccion y altura del sol (juego y cielo), color, exposicion, pasadas del sol; sol libre en 12 posiciones y cada tarjeta del sol",
+        "Rayos de sol: cada tarjeta y opcion, el sol en 12 posiciones (los rayos dependen del sol) y la luminancia de cada foto",
+        "Camiseta, short, estampados, pliegues y tela: cada tarjeta y opcion, mas fotos con zoom x2 y x4 al centro de la pantalla" };
+    return k[std::clamp(i, 0, kDbgN - 1)]; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
 int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
 
 // ---------------------------------------------------------------- estado
-enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt, kSShList, kSShOff, kSShHi, kSClip, kSSun };   // (30/11 07:58) kSSun: sol libre   // (30/11 06:35) shaders uno por uno y grabaciones del viento   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
+enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kSCard, kSOpt, kSShList, kSShOff, kSShHi, kSClip, kSSun, kSMove };   // (08/12 xkjcco) kSMove: la camara se mueve (o se queda quieta) unos segundos mientras la sonda anota cada cuadro   // (30/11 07:58) kSSun: sol libre   // (30/11 06:35) shaders uno por uno y grabaciones del viento   // kSSlider ya no se usa (lo reemplaza el recorrido kSCard / kSOpt)
 struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label;
     bool sweep = false; int tIdx = -1, tComp = 0; float tv = -1.0f;
-    bool clip = false; uint64_t sh = 0; char shType = 0; int alt = 0; };   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
+    bool clip = false; uint64_t sh = 0; char shType = 0; int alt = 0;
+    float fov = -1.0f, secs = 0.0f; };   // (08/12 xkjcco) kSMove: fov = factor de zoom del lente (< 0 = sin cambio), secs = duracion; val = metros hacia adelante, tv = grados de giro   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
 struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {};
     bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; float lum = 0; int nonFinite = 0;
     uint64_t sh = 0; char shType = 0; float cover = 0, motion = 0, motionMax = 0; double gpuBase = 0; int alt = 0; };   // cover: parte de la pantalla donde dibuja el shader; motion: movimiento medio entre cuadros de la grabacion   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
@@ -359,6 +384,10 @@ struct PcState {
     int recN = 0, recFrame = 0; double recEnd = 0, recSum = 0, recMax = 0; std::vector<float> recPrev; std::wstring recDir;
     std::vector<float> recFirst;   // (30/11 07:58) primer cuadro de la grabacion (desgaste)
     std::vector<float> pre;   // (30/11 07:5x) foto de referencia justo antes del cambio (recorrido y shaders)
+    // (08/12 xkjcco) seccion Debug
+    int probe = 0, maxShots = 0, nPhotos = 0, capped = 0;
+    double mvStart = 0; int mvFrames = 0, mvNoBrow = 0, mvNoMeas = 0, mvBlink = 0, mvLastOn = -1; bool mvShot = false; float mvFov0 = -1.0f;
+    std::vector<std::string> probeSum;
 };
 static PcState s_p;
 
@@ -514,6 +543,60 @@ static std::string SceneNow() {
     if (g_simTick.load() >= 0) return "partido";
     return "menu / editor";
 }
+// ---------------------------------------------------------------- seccion Debug: sonda de datos (08/12 xkjcco)
+// datos_para_claude\sonda.csv: una fila por foto y, mientras la camara se mueve (kSMove), una por cuadro (cejas) o cada 5 cuadros (el resto)
+static std::wstring ProbeFile() { return DataDir() + L"sonda.csv"; }
+static const char* ProbeHeader(int pr) {
+    switch (pr) {
+    case kPrCejas: return "seg,paso,que,foto,diferencia,luminancia,medidas,cuadros_sin_medir,caras_vistas,candidatas_y75,mas_cercanas,elegidas,tope_x77,distancia_y75,dibujos_cejas_hebras,tiras_pestanas_hebras,projY,"
+                          "cara1,dist1,elegida1,hebras1,cara2,dist2,elegida2,hebras2,cara3,dist3,elegida3,hebras3,cara4,dist4,elegida4,hebras4";
+    case kPrSol: return "seg,paso,que,foto,diferencia,luminancia,sol_medido_hace_s,luz_x,luz_y,luz_z,altura,rumbo,cielo_altura,cielo_rumbo,diferencia_luz_cielo,camara_rumbo,color_r,color_g,color_b,color_i,"
+                        "expo_x,expo_y,expo_z,expo_w,pasadas_sol_mascara,sol_libre_x101,sol_libre_lado_y101,sol_libre_altura_z101";
+    case kPrVol: return "seg,paso,que,foto,diferencia,luminancia,sol_medido_hace_s,altura,rumbo,diferencia_luz_cielo,color_i,x335,y335,z335,w335,x555,y555,z555,w555,sol_libre_lado_y101,sol_libre_altura_z101";
+    case kPrKit: return "seg,paso,que,foto,diferencia,luminancia,campo_vision_rad,distancia_al_jugador_m,altura_sol,x524,y524,z524,w524";
+    }
+    return "";
+}
+static std::string Csv(const std::string& t) { std::string o; for (char ch : t) o += (ch == ',' || ch == '\r' || ch == '\n') ? ';' : ch; return o; }
+static void ProbeRow(const std::string& what, const std::string& photo, float diff, float lum, int* browOn = nullptr, int* browCand = nullptr, int* browDraws = nullptr, bool* browMeas = nullptr) {
+    if (s_p.probe == kPrNone) return;
+    std::string o; char b[700];
+    snprintf(b, sizeof b, "%.2f,%d,%s,%s,", Now() - s_p.startT, (int)s_p.si, Csv(what).c_str(), Csv(photo).c_str()); o = b;
+    if (diff >= 0.0f) { snprintf(b, sizeof b, "%.5f,%.4f,", diff, lum); o += b; } else o += ",,";
+    const SunProbe sp = g_sunProbe; const float age = sp.ok ? (float)(Now() - sp.t) : -1.0f;
+    switch (s_p.probe) {
+    case kPrCejas: o += BrowProbeText(browOn, browCand, browDraws, browMeas); break;
+    case kPrSol: snprintf(b, sizeof b, "%.2f,%.3f,%.3f,%.3f,%.1f,%.0f,%.1f,%.0f,%.1f,%.0f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,0x%03x,%.2f,%.1f,%.1f", age, sp.w[0], sp.w[1], sp.w[2], sp.alt, sp.az, sp.skyAlt, sp.skyAz,
+            sp.dev, sp.cam, sp.col[0], sp.col[1], sp.col[2], sp.col[3], sp.ex[0], sp.ex[1], sp.ex[2], sp.ex[3], sp.mask, g_cfg.live[101][0], g_cfg.live[101][1], g_cfg.live[101][2]); o += b; break;
+    case kPrVol: snprintf(b, sizeof b, "%.2f,%.1f,%.0f,%.1f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.1f", age, sp.alt, sp.az, sp.dev, sp.col[3], g_cfg.live[335][0], g_cfg.live[335][1], g_cfg.live[335][2], g_cfg.live[335][3],
+            g_cfg.live[555][0], g_cfg.live[555][1], g_cfg.live[555][2], g_cfg.live[555][3], g_cfg.live[101][1], g_cfg.live[101][2]); o += b; break;
+    case kPrKit: { float cp[3] = {}, y = 0, pt = 0; float dj = -1.0f;
+        if (FreeCamGetPose(cp, &y, &pt) && s_sub.face) { const float d[3] = { s_sub.c[0] - cp[0], s_sub.c[1] - cp[1], s_sub.c[2] - cp[2] }; dj = Len3(d); }
+        snprintf(b, sizeof b, "%.4f,%.2f,%.1f,%.3f,%.3f,%.3f,%.3f", FovNow(), dj, sp.alt, g_cfg.live[524][0], g_cfg.live[524][1], g_cfg.live[524][2], g_cfg.live[524][3]); o += b; break; }
+    }
+    AppendFile(ProbeFile(), o + "\r\n");
+}
+// pasos propios de cada tema de Debug, con la camara de pantalla (despues de las vistas de depuracion)
+static void AddProbeSteps(int c) {
+    auto mv = [&](const char* l, float fwd, float yaw, float fov, float secs) { PcStep m; m.kind = kSMove; m.cam = c; m.label = l; m.val = fwd; m.tv = yaw; m.fov = fov; m.secs = secs; s_p.steps.push_back(m); };
+    if (s_p.probe == kPrCejas) {   // (08/12 Agustin: "desaparecen al mover la camara y todo el tiempo")
+        mv("camara quieta 5 s", 0.0f, 0.0f, -1.0f, 5.0f);
+        mv("acercar 1.5 m y volver", 1.5f, 0.0f, -1.0f, 4.0f);
+        mv("alejar 4 m y volver", -4.0f, 0.0f, -1.0f, 4.0f);
+        mv("alejar 10 m y volver", -10.0f, 0.0f, -1.0f, 5.0f);
+        mv("girar 25 grados y volver", 0.0f, 25.0f, -1.0f, 4.0f);
+        mv("girar 25 grados al otro lado y volver", 0.0f, -25.0f, -1.0f, 4.0f);
+        mv("zoom x3 y volver (sin mover la camara)", 0.0f, 0.0f, 3.0f, 4.0f);
+    } else if (s_p.probe == kPrKit) {
+        mv("zoom x2 al centro de la pantalla", 0.0f, 0.0f, 2.0f, 3.0f);
+        mv("zoom x4 al centro de la pantalla", 0.0f, 0.0f, 4.0f, 3.0f);
+    } else if (s_p.probe == kPrSol || s_p.probe == kPrVol) {
+        mv("camara quieta 3 s (el sol cuadro a cuadro)", 0.0f, 0.0f, -1.0f, 3.0f);
+        mv("girar 40 grados y volver (sol respecto de la camara)", 0.0f, 40.0f, -1.0f, 5.0f);
+    }
+}
+void PruebaDebugStart(int i) { PruebaStart(false, 0, true, kDbgFirst + std::clamp(i, 0, kDbgN - 1)); }
+
 void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     if (s_p.active) return;
     if (!s_iso.empty()) { Undo(s_iso); s_isoCat = -1; s_isoMode = 0; s_isoName.clear(); }
@@ -535,6 +618,8 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     WriteFile(DataDir() + L"config.txt", ConfigText());
     WriteFile(DataDir() + L"filas.txt", RowsText());
     WriteFile(DataDir() + L"datos.csv", "camara,tipo,que,foto,diferencia_imagen,fps,ms_cuadro,ms_placa,ms_espera_placa,cpu_juego_pct,placa_3d_pct,ram_mb,ram_privada_mb,vram_mb,disco_mb_s\r\n");
+    if (tema >= 0) { s_p.probe = kTemas[tema].probe; s_p.maxShots = kTemas[tema].maxShots; }
+    if (s_p.probe != kPrNone) WriteFile(ProbeFile(), std::string(ProbeHeader(s_p.probe)) + "\r\n");
     s_p.cats = BuildCats();
     const bool temaAll = tema >= 0 && kTemas[tema].secs[0] == '*';
     if (tema >= 0 && !temaAll) {   // una sola "categoria": las tarjetas del tema (las del menu no se apagan de a una)
@@ -559,6 +644,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
         if (c == kCJuego || c == kCCara || c == kCFrente || c == kCOjos || c == kCPelo) { PcStep so; so.kind = kSCatSolo; so.cam = c; so.cat = -1; so.label = "sin el mod (todas las categorias apagadas)"; s_p.steps.push_back(so); }
         for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (tema >= 0 ? !TemaHasView(tema, d) : !(ViewCams(d) & (1u << c))) continue;
             for (int k = 0; k < d.nViews; k++) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = d.idx; sv.comp = d.comp; sv.val = d.views[k]; sv.label = ViewLabel(d, d.views[k]); s_p.steps.push_back(sv); } }
+        if (s_p.probe != kPrNone && c == kCJuego) AddProbeSteps(c);   // (08/12 xkjcco) seccion Debug
         // (30/11) las opciones de cada tarjeta van en el recorrido de todas las opciones (BuildSweep, al terminar las camaras)
         if (tema >= 0 ? kTemas[tema].shaders : (c == kCJuego || c == kCCara || c == kCFrente || c == kCPasto || c == kCTorso || c == kCRed)) { PcStep sl; sl.kind = kSShList; sl.cam = c; sl.label = "shaders del mod uno por uno"; s_p.steps.push_back(sl); }
     }
@@ -591,6 +677,12 @@ static void Finish(bool cancelled) {
     PerfUse(false); GpuShaderProfHold(false); AsyncShotQuality(0.9f);
     s_p.active = false;
     DeleteFileW(HangFile().c_str());   // termino (o la corto Agustin): ninguna opcion colgo el juego
+    if (s_p.probe != kPrNone) {   // (08/12 xkjcco) resumen de la sonda
+        std::string o = std::string("Seccion Debug: ") + (s_p.tema >= 0 ? kTemas[s_p.tema].name : "") + (cancelled ? " (cortada)" : "") + "\r\n";
+        char b[200]; snprintf(b, sizeof b, "fotos guardadas %d (tope %d; %d sin guardar por el tope; los datos de esas igual estan en sonda.csv y datos.csv)\r\n\r\n", s_p.nPhotos, s_p.maxShots, s_p.capped); o += b;
+        for (auto& l : s_p.probeSum) o += l + "\r\n";
+        WriteFile(DataDir() + L"sonda_resumen.txt", o);
+    }
     WriteReport(cancelled);
     if (s_p.prog) { Prog("fin%s", cancelled ? " (cortada)" : ""); fclose(s_p.prog); s_p.prog = nullptr; }
 }
@@ -825,6 +917,8 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSSun: SetVal(s_p.touched, 101, 0, 1.0f); SetVal(s_p.touched, 450, 0, 1.0f); SetVal(s_p.touched, 450, 1, 0.0f); SetVal(s_p.touched, 450, 3, 0.0f);
             SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30; break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
+        case kSMove: s_p.mvStart = Now(); s_p.mvFrames = 0; s_p.mvNoBrow = 0; s_p.mvNoMeas = 0; s_p.mvBlink = 0; s_p.mvLastOn = -1; s_p.mvShot = false;
+            s_p.mvFov0 = FovNow(); FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
             GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); break;   // (30/11) ms de la placa mientras se asienta la opcion (sin medicion larga)
         }
@@ -870,9 +964,11 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             swprintf(nm, 120, L"lado%03.0f_altura%02.0f.jpg", sp.val, sp.tv); }
         else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 44).c_str(), sp.val);
         else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
+        if (photo && sp.kind != kSBase && s_p.maxShots > 0 && s_p.nPhotos >= s_p.maxShots && sp.kind != kSShOff && sp.kind != kSShHi && sp.kind != kSSun) { photo = false; s_p.capped++; }   // el sol libre (12 fotos) no entra en el tope   // (08/12 xkjcco) tope de fotos de la seccion Debug
         if (photo) { EnsureComInit();
             if (frame) { CreateDirectoryW((s_p.dir + L"capturas\\opciones").c_str(), nullptr); CreateDirectoryW(dir.c_str(), nullptr); AsyncShot(frame, dir + nm); }
-            sh.file = W2A(nm); }
+            sh.file = W2A(nm); if (sp.kind != kSShOff && sp.kind != kSShHi) s_p.nPhotos++; }
+        ProbeRow(sp.label, sh.file, sh.diff, sh.lum);
         if (sp.kind == kSBase) {
             if (s_p.grabA.empty()) {
                 if (sp.sweep) { cr.sbase = cap; cr.spr = sh.pr; cr.sgpuMs = sh.gpuMs; cr.sok = true; }
@@ -907,6 +1003,32 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
                 AppendFile(DataDir() + L"grabaciones.csv", l); }
             s_p.recPrev.swap(cap); }
         return; }
+    case 9: {   // (08/12 xkjcco) camara en movimiento (seccion Debug): va, se queda y vuelve; la sonda anota cada cuadro
+        const double t = Now() - s_p.mvStart, dur = std::max(1.0f, sp.secs);
+        const float u = (float)(t < 0.45 * dur ? t / (0.45 * dur) : t < 0.65 * dur ? 1.0 : std::max(0.0, 1.0 - (t - 0.65 * dur) / (0.35 * dur)));
+        float f[3]; HomeFwd(f);
+        const float p[3] = { s_sub.hp[0] + f[0] * sp.val * u, std::max(0.3f, s_sub.hp[1] + f[1] * sp.val * u), s_sub.hp[2] + f[2] * sp.val * u };
+        SetPoseLog(p, s_sub.hyaw + sp.tv * u * 0.0174533f, s_sub.hpitch);
+        if (sp.fov > 1.0f) FreeCamTestLens(s_p.mvFov0 / (1.0f + (sp.fov - 1.0f) * u), -1.0f);
+        s_p.mvFrames++;
+        int on = 0, cand = 0, draws = 0; bool meas = true; std::string photo;
+        if (!s_p.mvShot && u >= 1.0f && t > 0.5 * dur) {   // una foto en el punto mas lejos del recorrido
+            s_p.mvShot = true; wchar_t nm[120]; swprintf(nm, 120, L"%03d_debug_%ls.jpg", (int)s_p.si, Slug(sp.label, 50).c_str());
+            if (frame) { EnsureComInit(); CreateDirectoryW(ShotDir(sp.cam).c_str(), nullptr); AsyncShot(frame, ShotDir(sp.cam) + nm); s_p.nPhotos++; photo = W2A(nm); } }
+        if (s_p.probe == kPrCejas || !photo.empty() || s_p.mvFrames % 5 == 1) {
+            char l[96]; snprintf(l, sizeof l, "%s (%.0f %%)", sp.label.c_str(), u * 100.0f);
+            ProbeRow(l, photo, -1.0f, 0.0f, &on, &cand, &draws, &meas);
+            if (s_p.probe == kPrCejas) { if (!meas) s_p.mvNoMeas++; if (cand > 0 && draws == 0) s_p.mvNoBrow++;
+                const int now = draws > 0 ? 1 : 0; if (s_p.mvLastOn >= 0 && now != s_p.mvLastOn) s_p.mvBlink++; s_p.mvLastOn = now; } }
+        if (t < dur) return;
+        FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); if (sp.fov > 1.0f) FreeCamTestLens(-1.0f, -1.0f);
+        char l[400];
+        if (s_p.probe == kPrCejas) snprintf(l, sizeof l, "%s: %d cuadros; %d con caras cerca y SIN dibujar cejas con hebras; %d sin medidas; %d veces aparecen / desaparecen%s", sp.label.c_str(), s_p.mvFrames, s_p.mvNoBrow, s_p.mvNoMeas, s_p.mvBlink,
+            (s_p.mvNoBrow == 0 && s_p.mvBlink == 0) ? " -> BIEN" : " -> FALLA");
+        else snprintf(l, sizeof l, "%s: %d cuadros", sp.label.c_str(), s_p.mvFrames);
+        s_p.probeSum.push_back(l); Prog("  %s", l);
+        { PcShot sh; sh.cam = sp.cam; sh.kind = kSMove; sh.label = sp.label; sh.file = photo; s_p.shots.push_back(sh); s_p.camShots[sp.cam].push_back((photo.empty() ? std::string("(sin foto)") : photo) + " | " + l); }
+        s_p.phase = 4; s_p.wait = 20; return; }
     case 6:   // perfil por shader
         if (GpuShaderProfRuns() > s_p.profRuns0 || Now() - s_p.profT0 > 30.0) {
             cr.prof = GpuShaderProfRuns() > s_p.profRuns0 ? GpuShaderProfReport() : std::string("(el perfil por shader no termino en 30 s: hace falta [PES21FX] medidor = 1 en el ini)\r\n");
@@ -1086,6 +1208,7 @@ static void WriteReport(bool cancelled) {
     o += "ARCHIVOS: shaders.txt (cada shader del mod apagado y pintado), grabaciones.csv (viento cuadro a cuadro), opciones.txt (cada tarjeta y cada opcion del recorrido), rendimiento.txt (todo lo medido por camara), datos.csv (una linea por foto), config.txt (valores de cada categoria), filas.txt (la tabla entera),\r\n"
          "capturas\\NN_nombre\\ = solo las fotos (capturas\\opciones\\NN_categoria\\ las del recorrido); datos_para_claude\\camaras\\NN_nombre\\ (fotos.txt con los datos de cada foto, sistemas.txt con el estado de la luz, el viento, el pasto y las expresiones),\r\n"
          "log_durante_la_prueba.txt, PES21FX.ini, progreso.txt (si la placa se reinicio, el ultimo paso anotado es el culpable).\r\n";
+    if (s_p.probe != kPrNone) o += "SECCION DEBUG: sonda.csv (datos propios del tema por foto y cuadro a cuadro mientras la camara se mueve) y sonda_resumen.txt (cuadros sin cejas, parpadeos, fotos y tope).\r\n";
     WriteFile(DataDir() + L"LEEME.txt", o);
     // rendimiento
     snprintf(b, sizeof b, "RENDIMIENTO - PRUEBA COMPLETA - %s - escena: %s\r\n", s_p.date, s_p.scene.c_str()); perf += b;

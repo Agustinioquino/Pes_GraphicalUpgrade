@@ -351,6 +351,7 @@ static const uint64_t kSunPass[21] = {
     0x03b955fa0df6521bULL, 0x142c18270479a113ULL, 0x16c135a014d253b2ULL, 0x2a809f328b164023ULL, 0x5ae81b14fd75960eULL,
     0x68d58aa84c0256f5ULL, 0x7bd80690738f243fULL, 0x9ce9d8463800b399ULL, 0xc33576f12dd818bfULL, 0xca8a31c98b1584acULL,
     0xd5037e255559ea13ULL, 0xf9f5dc3e044ba823ULL };
+SunProbe g_sunProbe;
 static std::atomic<int> s_sunDraws[21];
 static inline void SunPassNote(uint64_t h) {
     for (int i = 0; i < 21; i++) if (kSunPass[i] == h) { s_sunDraws[i].fetch_add(1, std::memory_order_relaxed); return; }
@@ -445,6 +446,10 @@ static void SunPassPresent() {
               if (dFrames > 0 && acosf(std::clamp(w[0] * dPrev[0] + w[1] * dPrev[1] + w[2] * dPrev[2], -1.0f, 1.0f)) * 57.2958f > 3.0f) dJumps++;
               for (int i = 0; i < 3; i++) dPrev[i] = w[i];
               SunWatchFrame(w, dev, lf);
+              {   SunProbe& sp = g_sunProbe; sp.ok = true; sp.frame = lf; sp.t = Now(); for (int i = 0; i < 3; i++) { sp.w[i] = w[i]; sp.k[i] = k[i]; }   // (08/12 xkjcco) para la seccion Debug
+                  sp.alt = asinf(std::clamp(w[1], -1.0f, 1.0f)) * 57.2958f; sp.az = az; sp.skyAlt = asinf(std::clamp(k[1], -1.0f, 1.0f)) * 57.2958f; sp.skyAz = atan2f(k[2], k[0]) * 57.2958f;
+                  sp.dev = dev; sp.cam = cam; sp.mask = mask & 0x1ffu;
+                  for (int i = 0; i < 4; i++) { sp.col[i] = L.size() >= 8 ? L[4 + i] : 0.0f; sp.ex[i] = S.size() >= 80 ? S[76 + i] : 0.0f; } }
               // (27/10) registro del sol: estado una vez por segundo (pedido de Agustin: todo lo del sol y la luz en un txt)
               { static double nextSt = 0; double tn = Now();
                 if (tn >= nextSt) { nextSt = tn + 1.0;
