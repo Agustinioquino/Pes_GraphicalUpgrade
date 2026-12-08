@@ -60,6 +60,15 @@ void PESNatX29(inout float3 c) {
     c *= GVn.y > 0 ? GVn.y : 1.0;
   }
 }
+// (08/12 mlg551, rendimiento) PES_EARLYZ = 1: variantes pes_grass_cards_ez_ps / pes_grass_blade3d_ez_ps que la DLL pone SOLO en la pasada de
+// color que sigue a la prepasada de profundidad (w325), con el estado que no escribe profundidad. Ahi la prueba de profundidad se hace ANTES
+// del shader: las hojas tapadas no corren las ~3000 instrucciones. Mismo resultado: sin escritura de profundidad, el discard solo cancela el color
+#ifndef PES_EARLYZ
+#define PES_EARLYZ 0
+#endif
+#if PES_EARLYZ
+[earlydepthstencil]
+#endif
 void main(
   float4 v0 : SV_Position0,
   float4 v1 : TEXCOORD0,

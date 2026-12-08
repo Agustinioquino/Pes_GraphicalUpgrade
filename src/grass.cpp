@@ -301,6 +301,9 @@ static ID3D11ComputeShader* s_cs = nullptr; static bool s_csTried = false;
 static ID3D11PixelShader* s_depthPS = nullptr; static bool s_depthTried = false;
 // (14/11, paso 2 del plan) variante del PS de las hojas (18afff con PES_BLADE3D = 1) para la pasada de color de las hojas 3D (ranuras 18 / 19)
 static ID3D11PixelShader* s_blade3dPS = nullptr; static bool s_blade3dTried = false;
+// (08/12 mlg551) variantes con [earlydepthstencil] para la pasada de color que sigue a la prepasada (tarjetas y hojas 3D)
+static ID3D11PixelShader* s_cardsEzPS = nullptr; static ID3D11PixelShader* s_blade3dEzPS = nullptr; static bool s_ezTried = false;
+static std::atomic<int> s_ezUse{0};
 struct PreDss { ID3D11DepthStencilState *src = nullptr, *out = nullptr; }; static PreDss s_preD[4]; static int s_preNext = 0; static std::mutex s_preMx;
 static ID3D11DepthStencilState* PrepassDSS2(ID3D11DepthStencilState* cur) {   // devuelve con referencia (o nullptr = usar el mismo)
     if (!g_dev.dev) return nullptr;
@@ -452,6 +455,12 @@ static bool EnsureGPU() {
             b->Release();
         }
         Log("pasto: %s", s_blade3dPS ? "variante de las hojas 3D lista (paso 2: PS 18afff sin el atlas de tarjetas en las hojas 3D)" : "sin variante de las hojas 3D (shaders\\pes_grass_blade3d_ps.hlsl no esta o no compilo): las hojas 3D siguen con 18afff");
+    }
+    if (!s_ezTried) {
+        s_ezTried = true;
+        if (ID3DBlob* b = CompileNamedShader(L"pes_grass_cards_ez_ps.hlsl", "ps_5_0")) { if (FAILED(g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_cardsEzPS))) s_cardsEzPS = nullptr; b->Release(); }
+        if (ID3DBlob* b = CompileNamedShader(L"pes_grass_blade3d_ez_ps.hlsl", "ps_5_0")) { if (FAILED(g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_blade3dEzPS))) s_blade3dEzPS = nullptr; b->Release(); }
+        Log("pasto: prueba de profundidad antes del shader tras la prepasada: tarjetas %s, hojas 3D %s", s_cardsEzPS ? "lista" : "NO compilo", s_blade3dEzPS ? "lista" : "NO compilo");
     }
     if (!s_bladeTried) {
         // (11/11) malla de las hojas 3D: solo el orden de los triangulos (4 filas x borde / nervio / borde por hoja); la posicion y la uv las
@@ -998,7 +1007,7 @@ void GrassPresent() {
             s_ballStale1.exchange(0), s_ballStaleN.exchange(0), s_capEarly.exchange(0));
         { const int cp = s_r4Copies.exchange(0), bd = s_r4Binds.exchange(0);   // (11/11 j)
           Log("pasto luz del estadio en las hojas (y290 = %.0f): copias de RT4 %d, dibujos con la copia %d%s", g_cfg.live[290][1], cp, bd, s_r4Failed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
-        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load());
+        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces, profundidad antes del shader %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load(), s_ezUse.load());
         g_grassDbg.calls = 0; g_grassDbg.emits = 0; g_grassDbg.sparseLast = g_grassDbg.sparse; g_grassDbg.sparse = 0; }
 }
 
@@ -1461,6 +1470,9 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         }
         s_preLast.store(preLevels);
         ShaderBind preSaved = {}; bool preBound = false;
+        ShaderBind ezSaved = {}; bool ezBound = false;   // (08/12 mlg551) PS original mientras corren las variantes early-z
+        auto ezRestore = [&]() { if (!ezBound) return; ShaderBind tmp = BindShadersRaw(c, ezSaved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
+            if (ezSaved.vsObj) ezSaved.vsObj->Release(); if (ezSaved.psObj) ezSaved.psObj->Release(); ezSaved = {}; ezBound = false; };
         for (int pass = preLevels ? 0 : 1; pass < 2; pass++) {
           if (pass == 0) {   // PS de profundidad con el mismo VS (las entradas del dibujo siguen siendo las de 18afff: reglas y t120 iguales)
             preSaved = BindShadersRaw(c, ShaderBind{}); ShaderBind pre = preSaved; pre.psObj = s_depthPS; ShaderBind tmp = BindShadersRaw(c, pre);
@@ -1469,6 +1481,9 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             ShaderBind tmp = BindShadersRaw(c, preSaved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
             if (preSaved.vsObj) preSaved.vsObj->Release(); if (preSaved.psObj) preSaved.psObj->Release(); preSaved = {}; preBound = false;
             if (preDss2) c->OMSetDepthStencilState(preDss2, preRef);
+            // (08/12 mlg551) solo con el estado que NO escribe profundidad: ahi la prueba antes del shader da el mismo resultado
+            if (preDss2 && s_cardsEzPS && [&]{ D3D11_DEPTH_STENCIL_DESC q = DssDesc(preDss2); return !q.StencilEnable || q.StencilWriteMask == 0; }()) { ezSaved = BindShadersRaw(c, ShaderBind{}); ShaderBind e = ezSaved; e.psObj = s_cardsEzPS; ShaderBind tmp = BindShadersRaw(c, e);
+                if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release(); ezBound = true; s_ezUse++; }
           }
         if (pass == 1 && tm) c->End(tm->ts[5]);   // (07/12 mlg551) fin de la prepasada (sin prepasada: igual al fin del compute)
         for (int sl = 0; sl < kSlots; sl++) {
@@ -1476,7 +1491,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             if (pass == 0 && i >= preLevels) break;
             // (14/11, Agustin: "noto que no carga el pasto completo" con el paso 1) los niveles SIN prepasada (w325 = 1: el 1 y el 2) iban con
             // la variante sin escritura de profundidad ni de stencil: sin profundidad propia y sin la marca de la base. Vuelven al estado del juego
-            if (pass == 1 && preDss2 && preCur && i == preLevels && sl % kBins == 0) c->OMSetDepthStencilState(preCur, preRef);
+            if (pass == 1 && preDss2 && preCur && i == preLevels && sl % kBins == 0) { c->OMSetDepthStencilState(preCur, preRef); ezRestore(); }
             if (boundMesh != i) { ID3D11Buffer* vbs[4] = { mPos[i], svVb[1], svVb[2], mUv[i] }; UINT sts[4] = { 12, svSt[1], svSt[2], 4 }, ofs2[4] = { 0, svOf[1], svOf[2], 0 };
                 c->IASetVertexBuffers(0, 4, vbs, sts, ofs2); c->IASetIndexBuffer(mIb[i], DXGI_FORMAT_R32_UINT, 0); boundMesh = i; }
             for (int k = 0; k < 72; k++) cbq[k] = 0.f;
@@ -1505,7 +1520,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             if (sl == kBins - 1 && bladeOn) {   // (11/11) hojas 3D (ranura 18) despues del nivel 0, con sus mismos estados; en la prepasada tambien
                 // (14/11, paso 2) en la pasada de color las hojas 3D usan la variante de 18afff (misma cuenta, sin lo que en ellas no corre)
                 ShaderBind b3Saved = {}; const bool b3 = pass == 1 && s_blade3dPS != nullptr;
-                if (b3) { b3Saved = BindShadersRaw(c, ShaderBind{}); ShaderBind v3 = b3Saved; v3.psObj = s_blade3dPS; ShaderBind tmp = BindShadersRaw(c, v3);
+                if (b3) { b3Saved = BindShadersRaw(c, ShaderBind{}); ShaderBind v3 = b3Saved; v3.psObj = (ezBound && s_blade3dEzPS) ? s_blade3dEzPS : s_blade3dPS; ShaderBind tmp = BindShadersRaw(c, v3);
                           if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release(); s_b3Draws++; }
                 ID3D11Buffer* bvb[4] = { s_bladePos, svVb[1], svVb[2], s_bladeUv }; UINT bst[4] = { 12, svSt[1], svSt[2], 4 }, bof[4] = { 0, svOf[1], svOf[2], 0 };
                 c->IASetVertexBuffers(0, 4, bvb, bst, bof); c->IASetIndexBuffer(s_bladeIb, DXGI_FORMAT_R32_UINT, 0); boundMesh = -2;
@@ -1527,6 +1542,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             if (pass == 1 && tm && sl % kBins == kBins - 1) c->End(tm->ts[2 + i]);   // fin del nivel i (la prepasada cuenta dentro del nivel)
         }
         }
+        ezRestore();
         if (preDss2) { c->OMSetDepthStencilState(preCur, preRef); preDss2->Release(); }
         if (preCur) preCur->Release();
         if (tm) c->End(tm->dis);
