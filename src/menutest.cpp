@@ -229,7 +229,8 @@ static void Finish(bool cancelled) {
     PerfUse(false); GpuShaderProfHold(false);
     WriteReport(cancelled);
 }
-void MenuTestStop() { if (PruebaRunning()) { PruebaStop(); return; } if (s_h.active) { HangFinish("cortada con Cancelar"); s_t.status = "Busqueda del cuelgue cortada. Todo quedo como estaba."; return; } if (s_t.active) Finish(true); }
+void MenuTestStop() { if (PruebaRunning()) { PruebaStopRequest(); return; }   // (08/12) se corta en el proximo Present, sin g_cfgMutex
+    if (s_h.active) { HangFinish("cortada con Cancelar"); s_t.status = "Busqueda del cuelgue cortada. Todo quedo como estaba."; return; } if (s_t.active) Finish(true); }
 
 static float Lum8(const unsigned char* p, bool bgr) { return bgr ? (0.0722f * p[0] + 0.7152f * p[1] + 0.2126f * p[2]) / 255.f : (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.f; }
 static float Half(unsigned short h) {

@@ -1836,7 +1836,7 @@ static void DrawSectionExtras(const std::string& sname) {
                     if (i % 2 == 0 && i + 1 < PruebaDebugCount()) ImGui::SameLine();
                 }
             } else {
-                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStop();
+                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStopRequest();   // (08/12) fuera de g_cfgMutex (ver pruebacompleta.cpp)
                 ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));
             }
             {   // 615: los valores que la composicion usa de verdad (619b), a mano
@@ -1899,7 +1899,7 @@ static void DrawSectionExtras(const std::string& sname) {
                     for (int i = 0; i < PruebaCamCount() && i < 16; i++) ImGui::Checkbox(TRS(PruebaCamName(i)), &s_pcCam[i]);
                     ImGui::TreePop(); }
             } else {
-                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba completa")).c_str())) PruebaStop();
+                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba completa")).c_str())) PruebaStopRequest();   // (08/12) fuera de g_cfgMutex (ver pruebacompleta.cpp)
                 ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));
             }
             if (!PruebaStatus().empty()) { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(Utf8(PruebaStatus()).c_str()); ImGui::PopTextWrapPos(); }

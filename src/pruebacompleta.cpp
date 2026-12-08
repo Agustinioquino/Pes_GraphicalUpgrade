@@ -39,6 +39,7 @@
 #include <cstdarg>
 #include <set>
 #include <map>
+#include <atomic>
 
 namespace fx {
 
@@ -700,6 +701,11 @@ static void Finish(bool cancelled) {
     if (s_p.prog) { Prog("fin%s", cancelled ? " (cortada)" : ""); fclose(s_p.prog); s_p.prog = nullptr; }
 }
 void PruebaStop() { if (s_p.active) { Finish(true); Log("prueba completa: cortada"); } }
+// (08/12 xkjcco) cierre 16:15 PC (0xe06d7363, std::_Throw_Cpp_error en DiagReportText <- WriteReport): el boton "Cortar la prueba" del menu
+// llamaba a PruebaStop con g_cfgMutex tomado y el informe vuelve a tomar ese mutex (bloqueo del mismo hilo = excepcion). Ahora el menu
+// solo lo pide y se corta en el proximo Present, fuera del mutex
+static std::atomic<bool> s_stopReq{false};
+void PruebaStopRequest() { s_stopReq = true; }
 
 static void MeasBegin() { s_p.pw = PerfBegin(); s_p.t0 = Now(); GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); }
 static void MeasEnd(PerfRun& r, double& gpuMs, double* zone) {
@@ -863,6 +869,7 @@ static std::wstring SweepShotDir(int k) {
 static void SkipCam(int cam) { while (s_p.si + 1 < s_p.steps.size() && s_p.steps[s_p.si + 1].cam == cam && s_p.steps[s_p.si + 1].kind != kSCam) s_p.si++; }
 
 void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
+    if (s_stopReq.exchange(false) && s_p.active) { PruebaStop(); s_p.status = "Prueba cortada desde el menu. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
     if (!s_p.active) return;
     if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) { PruebaStop(); s_p.status = "Prueba completa cortada con Esc. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
     if (g_cfg.groups.size() != s_p.nGroups) { Finish(true); s_p.status = "Prueba completa cortada: se recargo la configuracion"; return; }
