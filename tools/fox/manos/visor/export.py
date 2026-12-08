@@ -1,0 +1,122 @@
+"""(08/12 azl302) Exporta el visor HTML 3D: torso + brazos (cuerpo_u) + manos (out7) con sus texturas instaladas, 6 tonos,
+huesos para posar en el navegador (hombro, codo, poses de mano). uso: python3 export.py <salida.html>"""
+import sys, os, io, json, base64
+sys.path.insert(0, '/home/user/w/scripts'); sys.path.insert(0, '/home/user/repo/tools/fox'); sys.path.insert(0, '/home/user/repo/tools'); sys.path.insert(0, '/home/user/w/tools'); sys.path.insert(0, '/home/user/w/sg/tools/fox/torso')
+import types; sys.modules.setdefault('make_fpk_sin_short', types.SimpleNamespace(entries=None))
+import numpy as np
+from PIL import Image
+from prev_textura import Mesh, relaxed, elbow, rodrigues
+from handframe import frame
+from pose_mano import pose_mats, FIST
+from texio import load_ftex
+OUT = sys.argv[1]; BSM = os.environ.get('BSM', '/tmp/hd7'); SRMN = os.environ.get('SRM', '/tmp/srm_new.npy'); AON = os.environ.get('AO', '/tmp/ao_new2k.npy')
+TB = '/mnt/user-data/uploads/Dream Patch Sider/livecpk/TorsoBody/Asset/model/character/common/sourceimages/#windx11/'
+PK = '/mnt/project-files/instalar/20261207_manos_calidad_cortes/nuevo/'
+ms = [Mesh('/home/user/w/cu_new/cuerpo_u_1.fmdl', i) for i in (1, 2, 3, 4)]; arm4 = ms[3]
+hl = Mesh('/home/user/w/out7/hand_l.fmdl', 0); hr = Mesh('/home/user/w/out7/hand_r.fmdl', 0); HF = frame('/home/user/w/out7/hand_l.fmdl')
+allm = ms + [hl, hr]
+# ---- huesos (union por nombre)
+names = []
+for m in allm:
+    used = np.nonzero(m.W.sum(0) > 0)[0]; inm = {i: n for n, i in m.nm.items()}
+    for b in used:
+        if inm[b] not in names: names.append(inm[b])
+gid = {n: i for i, n in enumerate(names)}
+# ---- codo y hombro (lado izquierdo; el derecho se espeja en el navegador)
+Me, E, axE = elbow(arm4, 1.0)
+fE = {n: (1.0 if (n.startswith('skh_') or n in ('sk_forearm_l', 'sk_hand_l', 'dsk_forearm_t_l', 'dsk_forearm_l', 'dsk_wrist_l')) else (0.5 if n == 'dsk_elbow_l' else 0.0)) for n in names if n.endswith('_l')}
+nm = arm4.nm; W = arm4.W; left = arm4.P[:, 0] > 0
+U = W[:, nm['sk_upperarm_l']] + W[:, nm['dsk_upperarm_skin_l']] + W[:, nm['dsk_upperarm_skin_t_l']]
+S_ = np.array([0.2631, 1.3704, 0.0195])   # hombro (PLR_AS de pes_limb_relief.hlsli)
+print('codo', E, axE, 'hombro', S_)
+fS = {}
+for n in names:
+    if not n.endswith('_l'): continue
+    if fE.get(n, 0) > 0 or n in ('sk_upperarm_l', 'dsk_upperarm_skin_l', 'dsk_upperarm_skin_t_l', 'dsk_upperarm_l', 'dsk_sleeve_l'): fS[n] = 1.0
+    elif n == 'dsk_deltoid_l': fS[n] = 0.5
+    elif n == 'dsk_underarm_l': fS[n] = 0.5
+    elif n == 'dsk_underarm_ba_l': fS[n] = 0.35
+    else: fS[n] = 0.0
+print('huesos', len(names), [n for n in names if n.endswith('_l') and fS[n] == 0][:20])
+# ---- poses de la mano (izquierda), {nombre: (R, t)}
+inm = {i: n for n, i in hl.nm.items()}
+H = HF; palm = HF['palm']
+src = open('/home/user/w/scripts/prev_poses.py').read(); a = src.index('def thumb_solve'); b = src.index('\nrel = relaxed', a); exec(src[a:b])
+def named(M): return {inm[k]: v for k, v in M.items()}
+REALES = [('Colgando al correr', {'index': (14, 24, 12), 'middle': (22, 32, 16), 'ring': (29, 37, 19), 'pinky': (36, 40, 22), 'thumb': (10, 16), 'abd': {'index': 3, 'pinky': 5}, 'op': 12}),
+          ('Sosteniendo la pelota', {'index': (26, 30, 18), 'middle': (30, 33, 19), 'ring': (30, 33, 19), 'pinky': (30, 30, 18), 'thumb': (4, 14), 'abd': {'index': 13, 'ring': 9, 'pinky': 20, 'thumb': 22}, 'op': 18}),
+          ('Abierta (pidiendo la pelota)', {'index': (-6, 4, 2), 'middle': (-9, 3, 2), 'ring': (-7, 5, 3), 'pinky': (-4, 8, 4), 'thumb': (6, 12), 'abd': {'index': 15, 'ring': 11, 'pinky': 24, 'thumb': 16}, 'op': 12}),
+          ('Pulgar arriba', {'index': (82, 96, 64), 'middle': (86, 98, 65), 'ring': (88, 100, 62), 'pinky': (92, 100, 60), 'thumb': (-4, -6), 'abd': {'thumb': 10}, 'op': 8}),
+          ('Señalando', {'index': (4, 6, 2), 'middle': (72, 88, 52), 'ring': (78, 92, 54), 'pinky': (82, 92, 52), 'thumb': (24, 46), 'op': 42, 'thumb_to': 'middle'}),
+          ('Apoyada (empujando)', {'index': (-28, 6, -8), 'middle': (-30, 6, -8), 'ring': (-27, 7, -8), 'pinky': (-22, 9, -6), 'thumb': (2, 8), 'abd': {'index': 10, 'ring': 7, 'pinky': 16, 'thumb': 16}, 'op': 6}),
+          ('Pinza', {'index': (48, 52, 30), 'middle': (34, 40, 22), 'ring': (36, 42, 22), 'pinky': (40, 42, 24), 'thumb': (16, 30), 'abd': {'pinky': 6}, 'op': 52, 'thumb_to': 'index_tip'}),
+          ('Puño', {'index': (84, 98, 66), 'middle': (88, 100, 66), 'ring': (90, 102, 62), 'pinky': (94, 102, 60), 'thumb': (30, 60), 'op': 46, 'thumb_to': 'fist'})]
+poses = [('Relajada', relaxed('/home/user/w/out7/hand_l.fmdl', '/mnt/project-files/manos/datos_shader/pes_hand_l.dds', 0.55)), ('Modelo (reposo)', {})]
+for n_, ang in REALES: poses.append((n_, named(pose_mats(HF, 1.0, thumb_solve(ang)))))
+def quat(R):
+    t = np.trace(R)
+    if t > 0: s = np.sqrt(t + 1) * 2; q = np.array([(R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s, .25 * s])
+    else:
+        i = int(np.argmax(np.diag(R))); j, k = (i + 1) % 3, (i + 2) % 3; s = np.sqrt(1 + R[i, i] - R[j, j] - R[k, k]) * 2; q = np.zeros(4)
+        q[i] = .25 * s; q[j] = (R[i, j] + R[j, i]) / s; q[k] = (R[i, k] + R[k, i]) / s; q[3] = (R[k, j] - R[j, k]) / s
+    return q if q[3] >= 0 else -q
+PJ = []
+for n_, M in poses:
+    arr = np.zeros((len(names), 7)); arr[:, 3] = 1
+    for bn, (R, t) in M.items():
+        if bn in gid: arr[gid[bn], :4] = quat(np.asarray(R)); arr[gid[bn], 4:] = t
+    PJ.append({'n': n_, 'd': np.round(arr, 6).ravel().tolist()})
+hand_bone = [1 if (n.startswith('skh_') and n.endswith('_l')) else 0 for n in names]
+# ---- vertices
+def top4(m):
+    inm_ = {i: n for n, i in m.nm.items()}; Wm = m.W; o = np.argsort(-Wm, 1)[:, :4]; w = np.take_along_axis(Wm, o, 1); w /= w.sum(1, keepdims=True)
+    g = np.vectorize(lambda b: gid.get(inm_[b], 0))(o); return g.astype(np.uint8), np.round(w * 255).astype(np.uint8)
+bufs = {k: [] for k in 'P N T UV BI BW'.split()}; idx = []; base = 0; groups = []
+for k, m in enumerate(allm):
+    bi, bw = top4(m); T4 = m.T if m.T.shape[1] == 4 else np.c_[m.T, np.ones(len(m.T))]
+    bufs['P'].append(m.P.astype(np.float32)); bufs['N'].append(np.round(m.N / np.linalg.norm(m.N, axis=1, keepdims=True) * 127).astype(np.int8))
+    t3 = T4[:, :3] / np.maximum(np.linalg.norm(T4[:, :3], axis=1, keepdims=True), 1e-9)
+    bufs['T'].append(np.c_[np.round(t3 * 127), np.where(T4[:, 3] < 0, -127, 127)].astype(np.int8))
+    bufs['UV'].append(m.UV.astype(np.float32)); bufs['BI'].append(bi); bufs['BW'].append(bw)
+    idx.append((m.faces + base).astype(np.uint32)); base += len(m.P)
+nt = sum(len(x) for x in idx[:3]) * 3; nl = sum(len(x) for x in idx[3:]) * 3
+def b64(a): return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
+data = {k: b64(np.concatenate(v)) for k, v in bufs.items()}; data['I'] = b64(np.concatenate(idx).ravel())
+# ---- texturas
+def jpg(a, size, q=88):
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)[..., :3]).resize((size, size), Image.LANCZOS); bio = io.BytesIO(); im.save(bio, 'JPEG', quality=q, subsampling=0)
+    return 'data:image/jpeg;base64,' + base64.b64encode(bio.getvalue()).decode()
+def png(a, size):
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)[..., :3]).resize((size, size), Image.LANCZOS); bio = io.BytesIO(); im.save(bio, 'PNG', optimize=True)
+    return 'data:image/png;base64,' + base64.b64encode(bio.getvalue()).decode()
+def ld(p):
+    a = load_ftex(p); a = np.asarray(a, np.float64); return a * 255.0 if a.max() <= 1.001 else a
+tex = {}
+for t in range(1, 7):
+    tex['arm%d' % t] = jpg(np.load(BSM + '/arm_%d_bsm_2k.npy' % t).astype(np.float64), 2048, 86); tex['torso%d' % t] = jpg(ld(TB + 'torso_%d_bsm.ftex' % t), 1024, 86); print('tono', t)
+tex['armN'] = jpg(ld(PK + 'sourceimages/arm_nrm.ftex'), 2048, 93); tex['torsoN'] = jpg(ld(TB + 'torsob_nrm.ftex'), 2048, 92)
+srm = np.load(SRMN).astype(np.float64)
+raw = open(PK + 'textures/pes_limb_micro_m.dds', 'rb').read(); hdr = 148 if raw[84:88] == b'DX10' else 128
+wM = int.from_bytes(raw[16:20], 'little'); mm = np.frombuffer(raw, np.uint8, count=wM * wM * 4, offset=hdr).reshape(wM, wM, 4).astype(np.float64)
+aon = np.load(AON).astype(np.float64); aon = aon * 255.0 if aon.max() <= 1.001 else aon
+mmr = np.stack([np.asarray(Image.fromarray(mm[..., 2].astype(np.uint8)).resize((1024, 1024), Image.BILINEAR)).astype(np.float64), np.asarray(Image.fromarray(aon.astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)).astype(np.float64)], -1)   # una, AO
+s1 = np.asarray(Image.fromarray(srm[..., :3].astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)).astype(np.float64)
+tex['armS'] = jpg(np.stack([s1[..., 0], s1[..., 1], mmr[..., 1]], -1), 1024, 90)     # R brillo, G rugosidad, B oclusion
+tex['armX'] = jpg(np.stack([mmr[..., 0]] * 3, -1), 1024, 90)                          # una
+# relieve de tension: brazo = musculo marcado (campo de pes_arm_musc) + banda de venas / tendones; mano = arrugas de flexion (w de pes_veins_arm)
+mz = np.load('/home/user/w/arrugas/arm_musc_2k.npz'); bd = np.load('/home/user/w/arrugas/arm_tenso_band.npy').astype(np.float64)
+tsx = 0.5 * mz['sx'].astype(np.float64) + 1.3 * bd[0]; tsy = 0.5 * mz['sy'].astype(np.float64) + 1.3 * bd[1]
+rv = open(PK + 'textures/pes_veins_arm.dds', 'rb').read(); hv = 148 if rv[84:88] == b'DX10' else 128
+vw = np.frombuffer(rv, np.uint8, count=2048 * 2048 * 4, offset=hv).reshape(2048, 2048, 4)[..., 3].astype(np.float64) / 255.0
+hh = (vw - 0.5) * 6.0; gx = np.zeros_like(hh); gy = np.zeros_like(hh); gx[:, 1:-1] = (hh[:, 2:] - hh[:, :-2]) * 0.5; gy[1:-1] = (hh[2:] - hh[:-2]) * 0.5
+Zb = np.load('/home/user/w/tex/bake4k_o7.npz'); hmk = np.zeros((2048, 2048), bool); mh_ = Zb['owner'] != 3; hmk[Zb['ys'][mh_].astype(int) // 2, Zb['xs'][mh_].astype(int) // 2] = True
+tsx = np.where(hmk, -gx, tsx); tsy = np.where(hmk, -gy, tsy); print('tension: pendiente max brazo %.2f mano %.2f' % (np.abs(tsx[~hmk]).max(), np.abs(tsx[hmk]).max()))
+tex['armT'] = jpg(np.stack([127.5 + tsx / 1.2 * 127.5, 127.5 + tsy / 1.2 * 127.5, hmk * 255.0], -1), 2048, 93)
+ts = ld(TB + 'torsob_srm.ftex'); tex['torsoS'] = jpg(np.stack([ts[..., 0], ts[..., 1], np.full(ts.shape[:2], 255.0)], -1), 1024, 90)
+meta = dict(nv=base, nt=nt, nl=nl, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
+            fS=[fS.get(n, fS.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
+            side=[1 if n.endswith('_l') else (-1 if n.endswith('_r') else 0) for n in names], mirror=[gid.get(n[:-2] + '_l', -1) if n.endswith('_r') else -1 for n in names],
+            hand=[1 if n.startswith('skh_') else 0 for n in names], handRoot=gid['sk_hand_l'], E=E.tolist(), axE=axE.tolist(), S=S_.tolist(), poses=PJ)
+html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'visor_tpl.html'), encoding='utf-8').read()
+html = html.replace('/*META*/', json.dumps(meta, ensure_ascii=False)).replace('/*DATA*/', json.dumps(data)).replace('/*TEX*/', json.dumps(tex))
+open(OUT, 'w', encoding='utf-8').write(html); print('ok', OUT, len(html) // 1024, 'KB', 'verts', base)

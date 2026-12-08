@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Visor 3D: manos, brazos y torso</title>
+<meta name="claude:search" content="Visor 3D interactivo de un modelo de torso, brazos y manos con sus texturas de piel. Se gira, acerca y desplaza la cámara, se elige entre seis tonos de piel, se posan hombro, codo y manos, y se cambia la luz. Permite ver por separado color, relieve, brillo, rugosidad y oclusión. Visor de modelo, model viewer, material preview.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#17181c;color:#e8e6e1;font:13px/1.35 system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#ui{position:absolute;top:0;left:0;bottom:0;width:250px;overflow-y:auto;background:rgba(24,25,30,.88);border-right:1px solid #33353c;padding:10px 12px;box-sizing:border-box}
+#ui h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#f0c987;margin:14px 0 6px;font-weight:600}
+#ui h2:first-child{margin-top:2px}
+.row{display:flex;flex-wrap:wrap;gap:4px}
+button{background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;border-radius:5px;padding:5px 8px;font:inherit;cursor:pointer}
+button:hover{background:#353842}
+button.on{background:#f0c987;color:#1b1b1f;border-color:#f0c987}
+.tone{width:30px;height:30px;padding:0;border-radius:50%;border:2px solid #3d4049}
+.tone.on{border-color:#fff;box-shadow:0 0 0 2px #f0c987}
+label{display:block;margin:7px 0 1px;color:#b9b7b1}
+label span{float:right;color:#e8e6e1;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;margin:0;accent-color:#f0c987}
+select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;border-radius:5px;padding:5px;font:inherit}
+#hint{position:absolute;right:10px;bottom:8px;color:#8d8c88;font-size:12px;text-align:right;pointer-events:none}
+#tog{display:none;position:absolute;top:8px;left:8px;z-index:3}
+#msg{position:absolute;left:270px;top:12px;color:#f0c987}
+@media (max-width:700px){#ui{width:210px;transform:translateX(-100%);transition:transform .2s;z-index:2}#ui.open{transform:none}#tog{display:block}#msg{left:60px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="tog">Controles</button>
+<div id="ui">
+  <h2>Tono de piel</h2><div class="row" id="tones"></div>
+  <h2>Qué se ve</h2><div class="row" id="modes"></div>
+  <label><input type="checkbox" id="nm" checked> Relieve (normal map)</label>
+  <h2>Cámara</h2><div class="row" id="views"></div>
+  <h2>Pose de los brazos</h2>
+  <label>Hombro (bajar el brazo) <span id="vS"></span></label><input type="range" id="sS" min="0" max="80" value="35">
+  <label>Codo <span id="vE"></span></label><input type="range" id="sE" min="0" max="130" value="25">
+  <label><input type="checkbox" id="sym" checked> Los dos brazos iguales</label>
+  <div id="rightArm" style="display:none">
+  <label>Hombro derecho <span id="vS2"></span></label><input type="range" id="sS2" min="0" max="80" value="35">
+  <label>Codo derecho <span id="vE2"></span></label><input type="range" id="sE2" min="0" max="130" value="25">
+  </div>
+  <h2>Tensión</h2>
+  <label>Músculo marcado del brazo <span id="vTe"></span></label><input type="range" id="sTe" min="0" max="100" value="0">
+  <label>Arrugas de flexión de la mano <span id="vWr"></span></label><input type="range" id="sWr" min="0" max="100" value="0">
+  <h2>Pose de las manos</h2>
+  <label>Mano izquierda</label><select id="pL"></select>
+  <label>Mano derecha</label><select id="pR"></select>
+  <h2>Luz</h2>
+  <label>Giro <span id="vLa"></span></label><input type="range" id="sLa" min="-180" max="180" value="-40">
+  <label>Altura <span id="vLe"></span></label><input type="range" id="sLe" min="-20" max="85" value="30">
+  <label>Fuerza <span id="vLi"></span></label><input type="range" id="sLi" min="20" max="250" value="120">
+  <label>Luz ambiente <span id="vAm"></span></label><input type="range" id="sAm" min="0" max="100" value="30">
+  <p style="color:#8d8c88;margin-top:14px">Texturas nuevas del 08/12 (color sin marcas en los nudillos, oclusión desde la malla, brillo de la mano igualado al brazo). Posado con el skinning lineal del juego, sin los shaders del mod (músculos, microdetalle y SSS de pantalla no se ven acá).</p>
+</div>
+<div id="msg"></div>
+<div id="hint">Arrastrar: girar · Rueda: acercar · Botón derecho o Mayús + arrastrar: mover</div>
+<script>
+const META=/*META*/;
+const DATA=/*DATA*/;
+const TEX=/*TEX*/;
+(function(){
+const $=id=>document.getElementById(id), cv=$('c'), msg=$('msg');
+const gl=cv.getContext('webgl2',{antialias:true});
+if(!gl){msg.textContent='Este navegador no tiene WebGL2.';return;}
+function b64(s,T){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer);}
+const VS=`#version 300 es
+precision highp float;
+layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aT; layout(location=3) in vec2 aUV;
+layout(location=4) in vec4 aBI; layout(location=5) in vec4 aBW;
+uniform sampler2D uBones; uniform mat4 uVP;
+out vec3 vP; out vec3 vN; out vec4 vT; out vec2 vUV;
+mat4 bone(float i){int r=int(i+0.5);return mat4(texelFetch(uBones,ivec2(0,r),0),texelFetch(uBones,ivec2(1,r),0),texelFetch(uBones,ivec2(2,r),0),texelFetch(uBones,ivec2(3,r),0));}
+void main(){
+  vec4 w=aBW/max(aBW.x+aBW.y+aBW.z+aBW.w,1e-5);
+  mat4 M=bone(aBI.x)*w.x+bone(aBI.y)*w.y+bone(aBI.z)*w.z+bone(aBI.w)*w.w;
+  vec4 p=M*vec4(aP,1.0); vP=p.xyz; vN=mat3(M)*aN.xyz; vT=vec4(mat3(M)*aT.xyz,aT.w); vUV=aUV;
+  gl_Position=uVP*p;
+}`;
+const FS=`#version 300 es
+precision highp float;
+in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUV;
+uniform sampler2D uAlb,uNrm,uSrm,uX,uTn; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode;
+out vec4 o;
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+void main(){
+  vec3 n=normalize(vN);
+  vec3 t=normalize(vT.xyz-n*dot(vT.xyz,n)); vec3 b=cross(n,t)*(vT.w<0.0?-1.0:1.0);
+  vec2 nt=texture(uNrm,vUV).xy*2.0-1.0; nt*=uNm; vec3 nb=vec3(nt,sqrt(clamp(1.0-dot(nt,nt),0.0,1.0)));
+  vec3 tn=texture(uTn,vUV).rgb; vec2 tsl=(tn.rg-0.5)*2.4*uLimb; float tk=mix(uTen,uWr,step(0.5,tn.b));
+  if(uMode==7){ nb=normalize(vec3(tsl*max(tk,1.0),1.0)); } else if(tk>0.0){ nb=normalize(vec3(nb.xy/max(nb.z,0.2)+tsl*tk,1.0)); }
+  vec3 N=normalize(nb.x*t+nb.y*b+nb.z*n);
+  vec3 alb=lin(texture(uAlb,vUV).rgb); vec3 s=texture(uSrm,vUV).rgb; alb*=mix(vec3(1.0),vec3(1.0,0.90,0.86),(1.0-s.b)*uLimb);
+  float nail=uLimb*texture(uX,vUV).r, ao=mix(1.0,s.b,0.6*uLimb);
+  float spk=mix(s.r,max(s.r,0.75),nail), rough=mix(min(s.g,0.62),min(s.g,0.30),nail);
+  vec3 V=normalize(uCam-vP), L=normalize(uL), H=normalize(L+V);
+  float ndl=dot(N,L), nl=clamp(ndl,0.0,1.0);
+  // piel: difusa con dispersion (el rojo pasa mas alla del borde de la sombra)
+  vec3 wrap=vec3(0.42,0.20,0.12); vec3 dif=pow(clamp((ndl+wrap)/(1.0+wrap),0.0,1.0),vec3(1.35));
+  float a=max(rough*rough,0.03), a2=a*a, nh=clamp(dot(N,H),0.0,1.0), d=nh*nh*(a2-1.0)+1.0;
+  float D=a2/(3.14159*d*d), vh=clamp(dot(V,H),0.0,1.0), F=0.028+0.972*pow(1.0-vh,5.0);
+  float nv=clamp(dot(N,V),0.0,1.0)+1e-4, k=a*0.5, G=1.0/((nl*(1.0-k)+k)*(nv*(1.0-k)+k)+1e-4)*0.25;
+  float spec=spk*D*F*G*nl*1.6;
+  vec3 amb=uAm*mix(vec3(0.34,0.29,0.26),vec3(0.66,0.66,0.68),N.y*0.5+0.5)*ao;
+  vec3 fill=0.14*uLi*vec3(0.95,0.96,1.0)*clamp(dot(N,normalize(vec3(-L.x,0.3,-L.z)))*0.5+0.5,0.0,1.0)*ao;
+  float rim=pow(max(1.0-nv,0.0),4.0)*0.06*uLi;
+  vec3 c=alb*(amb+fill+uLi*vec3(1.0,0.97,0.92)*dif*mix(1.0,ao,0.5))+vec3(spec*uLi)+rim*spk*ao;
+  float lu=max(dot(c,vec3(0.3,0.59,0.11)),1e-4); c*=(1.0-exp(-1.35*lu))/lu; c=pow(clamp(c,0.0,1.0),vec3(1.0/2.2));
+  if(uMode==1) c=texture(uAlb,vUV).rgb;
+  else if(uMode==2||uMode==7) c=N*0.5+0.5;
+  else if(uMode==3) c=vec3(spk);
+  else if(uMode==4) c=vec3(rough);
+  else if(uMode==5) c=vec3(ao);
+  else if(uMode==6) c=vec3(pow(clamp(0.25+0.75*dif.g*uLi*0.8+spec*uLi,0.0,1.0),1.0/2.2));
+  o=vec4(c,1.0);
+}`;
+function sh(t,s){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS)){msg.textContent=gl.getShaderInfoLog(x);throw 0;}return x;}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);
+if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){msg.textContent=gl.getProgramInfoLog(pr);return;}
+gl.useProgram(pr);const U=n=>gl.getUniformLocation(pr,n);
+const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+function attr(loc,arr,n,type,norm){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,type,norm,0,0);}
+attr(0,b64(DATA.P,Float32Array),3,gl.FLOAT,false);attr(1,b64(DATA.N,Int8Array),3,gl.BYTE,true);attr(2,b64(DATA.T,Int8Array),4,gl.BYTE,true);
+attr(3,b64(DATA.UV,Float32Array),2,gl.FLOAT,false);attr(4,b64(DATA.BI,Uint8Array),4,gl.UNSIGNED_BYTE,false);attr(5,b64(DATA.BW,Uint8Array),4,gl.UNSIGNED_BYTE,false);
+const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,b64(DATA.I,Uint32Array),gl.STATIC_DRAW);
+// ---- texturas
+const aniso=gl.getExtension('EXT_texture_filter_anisotropic');let pending=0;
+function tex(key){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,255]));
+  const im=new Image();pending++;im.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,8);pending--;msg.textContent=pending?'Cargando texturas…':'';dirty=true;};
+  im.src=TEX[key];return t;}
+const T={};function getT(k){return T[k]||(T[k]=tex(k));}
+const boneTex=gl.createTexture();const NB=META.names.length;const BD=new Float32Array(NB*16);
+gl.bindTexture(gl.TEXTURE_2D,boneTex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+// ---- matematica: transformacion rigida = {R (9, por filas), t (3)}
+const I3=[1,0,0,0,1,0,0,0,1];
+function mulR(A,B){const o=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++)o[i*3+j]=A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j];return o;}
+function mv(A,v){return[A[0]*v[0]+A[1]*v[1]+A[2]*v[2],A[3]*v[0]+A[4]*v[1]+A[5]*v[2],A[6]*v[0]+A[7]*v[1]+A[8]*v[2]];}
+function comp(a,b){const t=mv(a.R,b.t);return{R:mulR(a.R,b.R),t:[t[0]+a.t[0],t[1]+a.t[1],t[2]+a.t[2]]};}
+function rot(ax,ang,piv){const l=Math.hypot(ax[0],ax[1],ax[2]),x=ax[0]/l,y=ax[1]/l,z=ax[2]/l,c=Math.cos(ang),s=Math.sin(ang),C=1-c;
+  const R=[c+x*x*C,x*y*C-z*s,x*z*C+y*s,y*x*C+z*s,c+y*y*C,y*z*C-x*s,z*x*C-y*s,z*y*C+x*s,c+z*z*C];const p=mv(R,piv);return{R,t:[piv[0]-p[0],piv[1]-p[1],piv[2]-p[2]]};}
+function qR(q){const x=q[0],y=q[1],z=q[2],w=q[3];return[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)];}
+function mirror(m){const R=m.R;return{R:[R[0],-R[1],-R[2],-R[3],R[4],R[5],-R[6],R[7],R[8]],t:[-m.t[0],m.t[1],m.t[2]]};}
+// pose de mano: mezcla entre dos poses guardadas (cuaternion + traslacion por hueso)
+const hand={L:{a:0,b:0,k:1},R:{a:0,b:0,k:1}};
+function inv(m){const R=m.R,Rt=[R[0],R[3],R[6],R[1],R[4],R[7],R[2],R[5],R[8]],t=mv(Rt,m.t);return{R:Rt,t:[-t[0],-t[1],-t[2]]};}
+function poseXf(pi,bi){const d=META.poses[pi].d,o=bi*7;return{R:qR([d[o],d[o+1],d[o+2],d[o+3]]),t:[d[o+4],d[o+5],d[o+6]]};}
+// de la pose A a la B girando alrededor del eje fijo del movimiento (asi el dedo no se estira a mitad de camino)
+function handXf(side,bi){const h=hand[side],A=poseXf(h.a,bi);if(h.a===h.b)return A;const B=poseXf(h.b,bi),k=h.k*h.k*(3-2*h.k);if(k>=1)return B;
+  const D=comp(B,inv(A)),R=D.R,tr=R[0]+R[4]+R[8],th=Math.acos(Math.max(-1,Math.min(1,(tr-1)/2)));
+  if(th<1e-4)return comp({R:I3,t:[D.t[0]*k,D.t[1]*k,D.t[2]*k]},A);
+  let u=[R[7]-R[5],R[2]-R[6],R[3]-R[1]];const l=Math.hypot(u[0],u[1],u[2])||1;u=u.map(v=>v/l);
+  const dl=u[0]*D.t[0]+u[1]*D.t[1]+u[2]*D.t[2],tp=[D.t[0]-dl*u[0],D.t[1]-dl*u[1],D.t[2]-dl*u[2]],ct=1/Math.tan(th/2);
+  const cx=[u[1]*tp[2]-u[2]*tp[1],u[2]*tp[0]-u[0]*tp[2],u[0]*tp[1]-u[1]*tp[0]],c=[0.5*(tp[0]+ct*cx[0]),0.5*(tp[1]+ct*cx[1]),0.5*(tp[2]+ct*cx[2])];
+  const Dk=rot(u,k*th,c);Dk.t=[Dk.t[0]+k*dl*u[0],Dk.t[1]+k*dl*u[1],Dk.t[2]+k*dl*u[2]];return comp(Dk,A);}
+const st={S:35,E:25,S2:35,E2:25};
+function bones(){
+  const rad=Math.PI/180;
+  for(let b=0;b<NB;b++){
+    const side=META.side[b];let m={R:I3,t:[0,0,0]};
+    if(side!==0){
+      const lb=side>0?b:META.mirror[b];const sym=$('sym').checked;const S=(side>0||sym)?st.S:st.S2,E=(side>0||sym)?st.E:st.E2;
+      if(lb>=0){
+        const fE=META.fE[lb],fS=META.fS[lb];
+        if(META.hand[lb]) m=handXf(side>0?'L':'R',lb);
+        if(fE>0) m=comp(rot(META.axE,E*fE*rad,META.E),m);
+        if(fS>0) m=comp(rot([0,0,1],-S*fS*rad,META.S),m);
+        if(side<0) m=mirror(m);
+      }
+    }
+    const R=m.R,t=m.t,o=b*16;
+    BD[o]=R[0];BD[o+1]=R[3];BD[o+2]=R[6];BD[o+3]=0;BD[o+4]=R[1];BD[o+5]=R[4];BD[o+6]=R[7];BD[o+7]=0;BD[o+8]=R[2];BD[o+9]=R[5];BD[o+10]=R[8];BD[o+11]=0;BD[o+12]=t[0];BD[o+13]=t[1];BD[o+14]=t[2];BD[o+15]=1;
+  }
+  gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,boneTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,4,NB,0,gl.RGBA,gl.FLOAT,BD);
+}
+function bonePoint(name,p){const b=META.names.indexOf(name);if(b<0)return p;const o=b*16;return[BD[o]*p[0]+BD[o+4]*p[1]+BD[o+8]*p[2]+BD[o+12],BD[o+1]*p[0]+BD[o+5]*p[1]+BD[o+9]*p[2]+BD[o+13],BD[o+2]*p[0]+BD[o+6]*p[1]+BD[o+10]*p[2]+BD[o+14]];}
+// ---- camara orbital
+const cam={tg:[0,1.25,0.03],az:0.35,el:0.08,d:1.9};let dirty=true;
+function persp(f,a,n,fa){const t=1/Math.tan(f/2);return[t/a,0,0,0,0,t,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0];}
+function look(e,c){let z=[e[0]-c[0],e[1]-c[1],e[2]-c[2]];let l=Math.hypot(...z);z=z.map(v=>v/l);let x=[z[2],0,-z[0]];l=Math.hypot(...x)||1;x=x.map(v=>v/l);
+  const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+  return{m:[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-(x[0]*e[0]+x[1]*e[1]+x[2]*e[2]),-(y[0]*e[0]+y[1]*e[1]+y[2]*e[2]),-(z[0]*e[0]+z[1]*e[1]+z[2]*e[2]),1],x,y};}
+function mm4(a,b){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;}
+function eye(){const ce=Math.cos(cam.el);return[cam.tg[0]+cam.d*ce*Math.sin(cam.az),cam.tg[1]+cam.d*Math.sin(cam.el),cam.tg[2]+cam.d*ce*Math.cos(cam.az)];}
+let axes={x:[1,0,0],y:[0,1,0]};
+let tone=1,mode=0;
+function draw(){
+  const dpr=Math.min(window.devicePixelRatio||1,2),w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
+  gl.viewport(0,0,w,h);gl.clearColor(0.085,0.09,0.105,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+  bones();
+  const e=eye(),lk=look(e,cam.tg);axes=lk;
+  const ui=window.innerWidth>700?250*dpr:0;   // el modelo se centra en la parte libre de la pantalla
+  let P=persp(0.52,w/h,Math.max(0.01,cam.d*0.05),cam.d+6);P[8]=-ui/w;
+  gl.uniformMatrix4fv(U('uVP'),false,mm4(P,lk.m));gl.uniform3fv(U('uCam'),e);
+  const la=+$('sLa').value*Math.PI/180,le=+$('sLe').value*Math.PI/180;
+  // la luz gira con la camara: asi siempre se ve el lado iluminado que uno eligio
+  const az=cam.az+la;gl.uniform3f(U('uL'),Math.cos(le)*Math.sin(az),Math.sin(le),Math.cos(le)*Math.cos(az));
+  gl.uniform1f(U('uLi'),+$('sLi').value/100*2.2);gl.uniform1f(U('uAm'),+$('sAm').value/100);gl.uniform1f(U('uNm'),$('nm').checked?1:0);gl.uniform1i(U('uMode'),mode);
+  gl.uniform1i(U('uBones'),5);gl.uniform1i(U('uAlb'),0);gl.uniform1i(U('uNrm'),1);gl.uniform1i(U('uSrm'),2);gl.uniform1i(U('uX'),3);gl.uniform1i(U('uTn'),4);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,getT('armT'));gl.uniform1f(U('uTen'),+$('sTe').value/100);gl.uniform1f(U('uWr'),+$('sWr').value/100);
+  function bind(a,n,s,x){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,getT(a));gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,getT(n));gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,getT(s));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,getT(x));}
+  gl.bindVertexArray(vao);
+  bind('torso'+tone,'torsoN','torsoS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nt,gl.UNSIGNED_INT,0);
+  bind('arm'+tone,'armN','armS','armX');gl.uniform1f(U('uLimb'),1);gl.drawElements(gl.TRIANGLES,META.nl,gl.UNSIGNED_INT,META.nt*4);
+}
+let last=performance.now();function loop(){const now=performance.now(),dt=Math.min(0.1,(now-last)/1000);last=now;let anim=false;for(const s of['L','R']){const h=hand[s];if(h.k<1){h.k=Math.min(1,h.k+dt/0.6);anim=true;if(h.k>=1)h.a=h.b;}}
+  if(dirty||anim){dirty=false;draw();}requestAnimationFrame(loop);}
+// ---- controles
+const toneCol=['#e9c4a8','#dcae8c','#c9966f','#a87650','#7d5234','#553623'];
+toneCol.forEach((c,i)=>{const b=document.createElement('button');b.className='tone'+(i===0?' on':'');b.style.background=c;b.title='Tono '+(i+1);b.setAttribute('aria-label','Tono '+(i+1));
+  b.onclick=()=>{tone=i+1;[...$('tones').children].forEach(x=>x.classList.remove('on'));b.classList.add('on');dirty=true;};$('tones').appendChild(b);});
+['Final','Color','Relieve','Brillo','Rugosidad','Oclusión','Sin color','Relieve de tensión'].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;if(i===0)b.className='on';
+  b.onclick=()=>{mode=i;[...$('modes').children].forEach(x=>x.classList.remove('on'));b.classList.add('on');dirty=true;};$('modes').appendChild(b);});
+const HC=[0.655,1.02,0.07];
+const views={'Cuerpo':()=>({tg:[0,1.22,0.03],d:1.9,az:0.35,el:0.08}),
+ 'Torso':()=>({tg:[0,1.3,0.05],d:1.05,az:0.2,el:0.05}),
+ 'Brazo izq.':()=>({tg:bonePoint('sk_forearm_l',[0.42,1.24,0.04]),d:0.75,az:0.9,el:0.1}),
+ 'Mano izq.':()=>({tg:bonePoint('sk_hand_l',HC),d:0.34,az:1.2,el:0.45}),
+ 'Mano der.':()=>({tg:bonePoint('sk_hand_r',[-HC[0],HC[1],HC[2]]),d:0.34,az:-1.2,el:0.45}),
+ 'Espalda':()=>({tg:[0,1.25,0.0],d:1.7,az:Math.PI,el:0.08})};
+Object.keys(views).forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{bones();Object.assign(cam,views[n]());dirty=true;};$('views').appendChild(b);});
+function sl(id,vid,key,suf){const f=()=>{if(key)st[key]=+$(id).value;$(vid).textContent=$(id).value+(suf||'');dirty=true;};$(id).addEventListener('input',f);f();}
+sl('sS','vS','S','°');sl('sE','vE','E','°');sl('sS2','vS2','S2','°');sl('sE2','vE2','E2','°');sl('sLa','vLa',null,'°');sl('sLe','vLe',null,'°');sl('sLi','vLi',null,' %');sl('sAm','vAm',null,' %');sl('sTe','vTe',null,' %');sl('sWr','vWr',null,' %');
+$('nm').onchange=()=>dirty=true;$('sym').onchange=()=>{$('rightArm').style.display=$('sym').checked?'none':'block';dirty=true;};
+for(const[s,id]of[['L','pL'],['R','pR']]){META.poses.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.n;$(id).appendChild(o);});
+  $(id).onchange=()=>{const h=hand[s];if(h.k<1)h.a=h.b;h.b=+$(id).value;h.k=0;};}
+$('tog').onclick=()=>$('ui').classList.toggle('open');
+let drag=null;const pts=new Map();let pinch=0;
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);drag={x:e.clientX,y:e.clientY,pan:e.button===2||e.button===1||e.shiftKey};cv.style.cursor='grabbing';
+  if(pts.size===2){const p=[...pts.values()];pinch=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);}});
+cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const prev=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2){const p=[...pts.values()],d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);if(pinch>0){cam.d=Math.min(6,Math.max(0.06,cam.d*pinch/d));}
+    const k=cam.d*0.52/cv.clientHeight*0.5,dx=e.clientX-prev[0],dy=e.clientY-prev[1];for(let i=0;i<3;i++)cam.tg[i]+=(-axes.x[i]*dx+axes.y[i]*dy)*k;pinch=d;dirty=true;return;}
+  if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
+  if(drag.pan){const k=cam.d*0.52/cv.clientHeight*1.05;for(let i=0;i<3;i++)cam.tg[i]+=(-axes.x[i]*dx+axes.y[i]*dy)*k;}
+  else{cam.az-=dx*0.006;cam.el=Math.max(-1.5,Math.min(1.5,cam.el+dy*0.006));}dirty=true;});
+const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=0;if(pts.size===0){drag=null;cv.style.cursor='grab';}else{const p=[...pts.values()][0];drag={x:p[0],y:p[1],pan:false};}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.d=Math.min(6,Math.max(0.06,cam.d*Math.exp(e.deltaY*0.0012)));dirty=true;},{passive:false});
+window.addEventListener('resize',()=>dirty=true);
+loop();
+})();
+</script>
+</body>
+</html>
