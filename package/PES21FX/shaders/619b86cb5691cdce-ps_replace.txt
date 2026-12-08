@@ -2406,6 +2406,26 @@ void main(
       float3 tintF = lerp(float3(1.0, 1.0, 1.0), saturate(r7.xyz) * 2.2, 0.35);
       float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
       r0.xyw += fz * sunF3 * tintF;
+      // (08/12 vn3y3i, paso 4 del rehacer de la piel: "brillo y vello a contraluz") LUZ QUE ATRAVIESA LA PELUSA. El lobulo de arriba es
+      // el brillo de la superficie de los pelos (blanquecino, de costado). Con el sol DETRAS del jugador la pelusa del borde (mejilla,
+      // mandibula, orejas, nuca) se enciende por otra cosa: cada pelo es queratina translucida y la luz lo cruza hacia adelante (como
+      // en las fotos de contraluz: un halo fino dorado sobre la silueta, que la piel sola no da). Tres partes:
+      //  - fase hacia adelante (Henyey-Greenstein g 0.55): fuerte mirando hacia el sol a traves del borde, nada con el sol de frente;
+      //  - de canto: en la silueta la mirada cruza muchos pelos juntos ((1 - N.V)^2); de frente casi ninguno;
+      //  - la pelusa sobresale ~1 mm: se enciende aunque la piel ya este de espaldas al sol (hasta N.L -0.45), no en la cara que mira
+      //    a la camara con el sol detras (N.L -1).
+      // Color: lo que deja pasar un pelo segun su melanina (Aliaga y Jarabo 2026: la melanina acorta el camino de la luz). La melanina
+      // se estima del tono de la piel: piel clara = pelusa rubia, halo dorado claro; piel oscura = pelusa oscura, halo tenue y cobrizo.
+      // Fuerza con x554 (la misma de la pelusa). Solo sol, solo piel, nunca la boca (mouthM), apagado con la piel mojada (wetF)
+      { float cF = dot(-LdF, Vc);                                     // angulo de dispersion: 1 = la camara mira al sol a traves del pelo
+        float gF = 0.55;
+        float hgF = (1.0 - gF * gF) / (12.566371 * pow(max(1.0 + gF * gF - 2.0 * gF * cF, 1e-3), 1.5));
+        float eF = 1.0 - nvF; eF *= eF;
+        float wbF = saturate((nlF + 0.45) / 0.45) * saturate(1.0 - nlF * 2.0);   // del terminador hacia atras, no del lado al sol
+        float melF = PESMelanin(saturate(r7.xyz));                    // 0 piel muy clara .. 1 muy oscura (pes_common, la misma del rubor)
+        float3 thF = exp(-(0.35 + 3.0 * melF) * float3(0.35, 0.65, 1.0));
+        float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
+        r0.xyw += fzB * sunF3 * thF; }
     }
     bool eyeF = cmpOn && (tyC == 0) && (abs(gmC.z - 0.99608) < 0.0015);
     [branch] if (on554 && tlK > 0.001 && eyeF && geoOk && zskD < 6.0 && abs(upF.x) + abs(upF.y) > 0.2) {
