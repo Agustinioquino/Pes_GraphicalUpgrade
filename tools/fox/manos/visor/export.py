@@ -139,7 +139,8 @@ nb_ = np.load(os.environ.get('NRM2K', '/tmp/wf/arm_nrm_2k.npy')).astype(np.float
 nz_ = np.sqrt(np.clip(1 - nx_ ** 2 - ny_ ** 2, 0.04, 1)); hf_ = hmk.astype(np.float64)
 def _bp(a): return (_gf(a * hf_, 4) / np.maximum(_gf(hf_, 4), 1e-3) - _gf(a * hf_, 24) / np.maximum(_gf(hf_, 24), 1e-3)) * hf_
 dor_ = np.asarray(Image.fromarray(mm[..., 0].astype(np.uint8)).resize((2048, 2048), Image.BILINEAR)).astype(np.float64); pal_ = np.asarray(Image.fromarray(mm[..., 1].astype(np.uint8)).resize((2048, 2048), Image.BILINEAR)).astype(np.float64)
-dw_ = dor_ / np.maximum(dor_ + pal_, 1.0)
+nl_ = np.asarray(Image.fromarray(mm[..., 2].astype(np.uint8)).resize((2048, 2048), Image.BILINEAR)).astype(np.float64) / 255
+dw_ = (1.0 - nl_) * hf_    # (08/12 d, Agustin: "falta marcar la palma") dorso y palma; solo las unas quedan afuera
 Wp_ = np.array([0.5958, 1.0782, 0.0630]); Ap_ = np.array([0.6661, -0.7404, 0.0902]); Ph_ = Zb['P'][mh_].astype(np.float64); sw_ = np.zeros((2048, 2048)); sw_[hy_, hx_] = (np.c_[np.abs(Ph_[:, 0]), Ph_[:, 1:]] - Wp_) @ Ap_
 fw_ = np.clip(sw_ / 0.03, 0, 1); KT = float(os.environ.get('KTH', '3.0'))
 hsx = KT * _bp(nx_ / nz_) * dw_ * fw_; hsy = KT * _bp(ny_ / nz_) * dw_ * fw_
