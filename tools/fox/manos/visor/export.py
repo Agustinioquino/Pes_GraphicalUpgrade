@@ -117,9 +117,11 @@ def bc5s(path, n=2048):
 ska = bc5s('/home/user/repo/package/PES21FX/textures/pes_var_arm_skin_a.dds'); Zh = np.load('/home/user/w/tex/bake4k_o7.npz'); hmk0 = np.zeros((2048, 2048), bool); mh0 = Zh['owner'] != 3; hmk0[Zh['ys'][mh0].astype(int) // 2, Zh['xs'][mh0].astype(int) // 2] = True
 from scipy.ndimage import binary_dilation
 hmk0 = binary_dilation(hmk0, iterations=10); print('brazo en el juego: brillo %.2f rugosidad %.2f' % (ska[~hmk0][:, 0].mean(), ska[~hmk0][:, 1].mean()))
-srm[..., 0] = np.where(hmk0, srm[..., 0], ska[..., 0] * 255); srm[..., 1] = np.where(hmk0, srm[..., 1], ska[..., 1] * 255)
-s1 = np.asarray(Image.fromarray(srm[..., :3].astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)).astype(np.float64)
-tex['armS'] = jpg(np.stack([s1[..., 0], s1[..., 1], mmr[..., 1]], -1), 1024, 90)     # R brillo, G rugosidad, B oclusion
+# (08/12 b) como aa7d: nivel de la piel real (zonas del brazo; mano 0.80 / 0.66) x detalle de arm_srm (R / 0.887, G - 0.698)
+dR = np.clip(srm[..., 0] / 255.0 / 0.887, 0.2, 1.15); dG = srm[..., 1] / 255.0 - 0.698
+srm[..., 0] = np.clip(np.where(hmk0, 0.80, ska[..., 0]) * dR, 0, 1) * 255; srm[..., 1] = np.clip(np.where(hmk0, 0.66, ska[..., 1]) + dG, 0, 1) * 255
+s1 = srm[..., :3]
+tex['armS'] = jpg(np.stack([s1[..., 0], s1[..., 1], np.asarray(Image.fromarray(aon.astype(np.uint8))).astype(np.float64)], -1), 2048, 92)     # R brillo, G rugosidad, B oclusion
 mk3 = np.asarray(Image.fromarray(mm[..., :3].astype(np.uint8)).resize((1024, 1024), Image.BILINEAR)).astype(np.float64)
 tex['armX'] = jpg(mk3, 1024, 90)                                                       # R dorso, G palma, B una (mascara del microdetalle)
 for nm_, key_ in (('pes_limb_micro_d.dds', 'micD'), ('pes_limb_micro_v.dds', 'micV')):  # mosaicos de 20 mm del juego: RG normal, B cavidad

@@ -34,7 +34,7 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <h2>Tono de piel</h2><div class="row" id="tones"></div>
   <h2>Qué se ve</h2><div class="row" id="modes"></div>
   <label><input type="checkbox" id="nm" checked> Relieve (normal map)</label>
-  <label>Microdetalle de la piel (como en el juego) <span id="vMi"></span></label><input type="range" id="sMi" min="0" max="150" value="100">
+  <label>Microdetalle del relieve (mosaico del juego) <span id="vMi"></span></label><input type="range" id="sMi" min="0" max="150" value="100">
   <h2>Cámara</h2><div class="row" id="views"></div>
   <h2>Pose de los brazos</h2>
   <label>Hombro (bajar el brazo) <span id="vS"></span></label><input type="range" id="sS" min="0" max="80" value="35">
@@ -55,7 +55,7 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <label>Altura <span id="vLe"></span></label><input type="range" id="sLe" min="-20" max="85" value="30">
   <label>Fuerza <span id="vLi"></span></label><input type="range" id="sLi" min="20" max="250" value="120">
   <label>Luz ambiente <span id="vAm"></span></label><input type="range" id="sAm" min="0" max="100" value="30">
-  <p style="color:#8d8c88;margin-top:14px">Texturas nuevas del 08/12 (brillo de la mano por zonas, arrugas de flexión rehechas, oclusión sin la línea de la muñeca). El brillo del brazo es el que usa el juego (zonas de piel real) y el microdetalle es el mosaico del juego. Posado con el skinning lineal, sin el resto de los shaders del mod (músculos y SSS de pantalla no se ven acá).</p>
+  <p style="color:#8d8c88;margin-top:14px">Texturas del 08/12. El brillo sigue la receta del original de Konami: el nivel de la piel menos la cavidad del relieve fino (poros, líneas y pliegues del propio normal map), en brazo y mano. Posado con el skinning lineal, sin el resto de los shaders del mod (músculos y SSS de pantalla no se ven acá).</p>
 </div>
 <div id="msg"></div>
 <div id="hint">Arrastrar: girar · Rueda: acercar · Botón derecho o Mayús + arrastrar: mover</div>
@@ -114,7 +114,7 @@ void main(){
   float nail=uLimb*mk.b, ao=mix(1.0,s.b,0.6*uLimb);
   // como el PS de la piel del juego: los poros y las lineas finas del normal map cortan el brillo (mas rugoso, menos brillo)
   vec2 ntB=texture(uNrm,vUV,2.5).xy*2.0-1.0; float hf=clamp(length(nt-ntB*uNm)/0.12,0.0,1.0)*(1.0-nail);
-  float spk=s.r*(1.0-0.35*hf)*(1.0-mCav*(0.15+0.30*mClose)), rough=clamp(s.g+0.10*hf+0.08*mCav*mClose,0.0,1.0);
+  float spk=mix(s.r*(1.0-0.35*hf),s.r,nail), rough=clamp(s.g+0.10*hf,0.0,1.0);
   vec3 V=normalize(uCam-vP), L=normalize(uL), H=normalize(L+V);
   float ndl=dot(N,L), nl=clamp(ndl,0.0,1.0);
   // piel: difusa con dispersion (el rojo pasa mas alla del borde de la sombra)
