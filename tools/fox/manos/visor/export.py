@@ -94,7 +94,7 @@ def ld(p):
 tex = {}
 for t in range(1, 7):
     tex['arm%d' % t] = jpg(np.load(BSM + '/arm_%d_bsm_2k.npy' % t).astype(np.float64), 2048, 86); tex['torso%d' % t] = jpg(ld(TB + 'torso_%d_bsm.ftex' % t), 1024, 86); print('tono', t)
-tex['armN'] = jpg(ld(PK + 'sourceimages/arm_nrm.ftex'), 2048, 93); tex['torsoN'] = jpg(ld(TB + 'torsob_nrm.ftex'), 2048, 92)
+tex['armN'] = jpg(np.load(os.environ['NRMV']).astype(np.float64) if os.environ.get('NRMV') else ld(PK + 'sourceimages/arm_nrm.ftex'), 2048, 93); tex['torsoN'] = jpg(ld(TB + 'torsob_nrm.ftex'), 2048, 92)   # NRMV: normal de prueba (npy 2048)
 srm = np.load(SRMN).astype(np.float64)
 raw = open(PK + 'textures/pes_limb_micro_m.dds', 'rb').read(); hdr = 148 if raw[84:88] == b'DX10' else 128
 wM = int.from_bytes(raw[16:20], 'little'); mm = np.frombuffer(raw, np.uint8, count=wM * wM * 4, offset=hdr).reshape(wM, wM, 4).astype(np.float64)

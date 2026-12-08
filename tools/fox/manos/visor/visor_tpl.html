@@ -248,6 +248,7 @@ const views={'Cuerpo':()=>({tg:[0,1.22,0.03],d:1.9,az:0.35,el:0.08}),
  'Torso':()=>({tg:[0,1.3,0.05],d:1.05,az:0.2,el:0.05}),
  'Brazo izq.':()=>({tg:bonePoint('sk_forearm_l',[0.42,1.24,0.04]),d:0.75,az:0.9,el:0.1}),
  'Mano izq.':()=>({tg:bonePoint('sk_hand_l',HC),d:0.34,az:1.2,el:0.45}),
+ 'Uñas izq.':()=>({tg:bonePoint('skh_middle_dip_l',[0.722,0.940,0.098]),d:0.075,az:1.58,el:0.66}),
  'Mano der.':()=>({tg:bonePoint('sk_hand_r',[-HC[0],HC[1],HC[2]]),d:0.34,az:-1.2,el:0.45}),
  'Espalda':()=>({tg:[0,1.25,0.0],d:1.7,az:Math.PI,el:0.08})};
 Object.keys(views).forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{bones();Object.assign(cam,views[n]());dirty=true;};$('views').appendChild(b);});
