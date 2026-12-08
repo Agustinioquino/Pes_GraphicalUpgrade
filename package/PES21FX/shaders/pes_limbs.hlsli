@@ -119,6 +119,15 @@ float PesArmTwistPush(uint vid, uint4 bi, float4 bw, bool cur) {
     return min(0.03 * (1.0 / sh - 1.0) * saturate(P0.y), 0.006);
 }
 
+// (08/12 azl302) Agustin (capturas): linea negra en la union de la mano con el brazo. La mano (PesHandSkin) nunca recibe el empuje
+// del giro del antebrazo y el borde del brazo si (0.1 a 0.7 mm con la muneca doblada / girada): quedaba un escalon abierto. El
+// empuje llega a 0 antes del borde (borde del brazo: 10 a 19 mm antes de la muneca en el eje de la mano, medido en cuerpo_u).
+float PesWristRimKeep(float3 rest) {
+    float3 rp = float3(abs(rest.x), rest.y, rest.z);
+    float s = dot(rp - float3(0.5958, 1.0782, 0.0630), float3(0.6661, -0.7404, 0.0902));
+    return 1.0 - smoothstep(-0.050, -0.022, s);
+}
+
 // (02/11 c) Agustin: "que los brazos se deformen un poco al doblarse por los musculos, como en la vida real". La musculatura viva
 // (musculo.cpp, x263) ya engorda parejo los huesos del brazo con el codo; esto agrega la FORMA: el vientre del musculo que trabaja
 // se levanta en un bulto localizado (no todo el brazo): biceps con el codo doblado (pico), braquiorradial arriba del antebrazo
