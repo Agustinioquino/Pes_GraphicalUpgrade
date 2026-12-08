@@ -231,6 +231,11 @@ float PES445Lit(float3 Q) {
 // pasada del sol: techo, tribunas, nubes). Si ahi la sombra es de un jugador (shadow map) no cuenta: el jugador esta abajo, no tapa el
 // aire de arriba. Devuelve 1 si no se sabe (piso tapado o fuera de pantalla). k = cuanto (x555)
 float PESAirK() { float4 V55 = IniParams.Load(int2(555,0)); return all(V55 == 0.0) ? 1.0 : (V55.w > 0.5 ? saturate(V55.x) : 0.0); }
+// (08/12 yo8viw, registro de Agustin del 06/12: el t14 de la composicion es R8_UNORM, un canal) leido como float4 da .y = .z = 0 y
+// .w = 1 en toda la pantalla: la visibilidad limpia del sol (.w, w447) quedaba en 1 y todo lo que actua solo en la sombra (x447 sombra
+// con el mismo verde, 513.z, la sombra de los jugadores en el pasto) no hacia nada. Con un canal se usa .x (lleva la micro sombra de
+// x313, 0.6-1 a pleno sol, y el piso de x440: al sol entero desde 0.6, como en PESSunVisGate del pasto)
+bool PESShOne(float4 s4) { return s4.y == 0.0 && s4.z == 0.0 && s4.w >= 0.999; }
 float PESAirGroundVis(float3 Q, float k) {
   float3 Ld = pLc_dir.xyz;
   if (k <= 0.001 || dot(Ld, Ld) < 1e-6) return 1.0;
@@ -247,7 +252,8 @@ float PESAirGroundVis(float3 Q, float k) {
   float zG2 = PESLinZ(uvG2);
   // el piso se ve ahi (no hay un jugador delante; las hojas del pasto estan a pocos cm) y no es sombra de un jugador
   if (abs(zG2 - G.z) >= 0.03 * G.z + 0.35 || PES445Lit(G + upV * 0.15) < 0.5) return 1.0;
-  float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
+  float4 vG4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0);
+  float vG = saturate(PESShOne(vG4) ? smoothstep(0.1, 0.6, vG4.x) : vG4.w);   // (08/12 yo8viw) t14 de un canal: ver PESShOne
   return lerp(1.0, smoothstep(0.1, 0.9, vG), k);
 }
 // (02/12 sg9jj5, Agustin: "las sombras de oclusion mejoralas, las sombras del rostro, de los ojos y las manos") 556 OCLUSION DIRECCIONAL.
@@ -529,6 +535,7 @@ void main(
   // (al sol nada que recolorear aunque haya micro sombra en .x; en la sombra como antes). w447 0 = como antes (.x)
   float kSGc = saturate(IniParams.Load(int2(447,0)).w);
   float4 pesS4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
+  if (PESShOne(pesS4)) pesS4.w = smoothstep(0.1, 0.6, saturate(pesS4.x));   // (08/12 yo8viw) t14 de un canal: ver PESShOne
   float pesShMn = lerp(saturate(pesS4.x), min(saturate(pesS4.x), saturate(pesS4.w)), kSGc);   // y57, x414, brillo SH
   float pesShMx = lerp(saturate(pesS4.x), max(saturate(pesS4.x), saturate(pesS4.w)), kSGc);   // x447
   r3.xyz = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, r0.xy, 0).xyz;
