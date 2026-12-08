@@ -2002,6 +2002,27 @@ void main(
         float fres3 = 0.04 + 0.96 * pow(graz3, 5.0);
         r1.xyz += sc3 * g_psScene.m_exposure.zzz * pow(nh3, 6.0) * fres3 * saturate(dot(Nsk, Ld3) * 3.0) * kW3 * 0.035 * saturate((300.0 - zsk) / 120.0);
       }
+      // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") w513 de cerca: la cera hace una FRANJA a lo largo de cada hoja,
+      // no un punto (la hoja es un cilindro chato: brillo de Kajiya-Kay con la direccion de la hoja, como el pelo). Se mueve por la hoja con
+      // el sol y la camara. Solo hojas casi verticales (las 3D y las tarjetas de cerca), hasta 6 m, al sol (shS3) y de dia. Misma opcion w513
+      float kA3 = kW3 * saturate((6.0 - zsk) / 3.0);
+      if (kA3 > 0.001) {
+        float3 upS = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12));   // arriba en el espacio de Nsk (z dada vuelta)
+        if (dot(upS, Ld3) < 0.0) upS = -upS;   // el sol siempre arriba (como upB)
+        float nU3 = dot(Nsk, upS);
+        float vert3 = saturate((1.0 - abs(nU3)) * 2.0);   // 0 en el suelo y en las tarjetas planas
+        float3 T3 = upS - Nsk * nU3; float tl3 = dot(T3, T3);
+        if (vert3 > 0.001 && tl3 > 1e-4) {
+          T3 *= rsqrt(tl3);
+          float3 Ha3 = normalize(Ld3 - Vsk);
+          float th3 = dot(T3, Ha3), sTH3 = sqrt(saturate(1.0 - th3 * th3));
+          float s8 = sTH3 * sTH3; s8 *= s8; s8 *= s8; float s16 = s8 * s8, s64 = s16 * s16; s64 *= s64;   // sin^8, sin^16, sin^64
+          float band3 = s64 + 0.18 * s8;   // franja fina de la cera + su halo
+          float fA3 = 0.04 + 0.96 * pow(saturate(1.0 - saturate(dot(Vsk * -1.0, Ha3))), 5.0);
+          float side3 = saturate(abs(dot(Nsk, Ld3)) * 2.0 + 0.2);   // las dos caras tienen cera
+          r1.xyz += sc3 * g_psScene.m_exposure.zzz * band3 * fA3 * side3 * vert3 * kA3 * 0.10;
+        }
+      }
     }
     if (pesDownK > 0.001 && tyC == 3) {
       float l7 = dot(r7.xyz, float3(0.2126, 0.7152, 0.0722));
