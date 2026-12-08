@@ -154,6 +154,7 @@ def _png4(A):
     im = Image.fromarray(np.clip(np.round(128 + A / 1.5 * 127), 0, 255).astype(np.uint8), 'RGBA'); bio = io.BytesIO(); im.save(bio, 'PNG', optimize=True)
     return 'data:image/png;base64,' + base64.b64encode(bio.getvalue()).decode()
 tex['hT1'] = _png4(np.stack([TM[0], TM[1], TM[2], TM[3]], -1)); tex['hT2'] = _png4(np.stack([TM[4], TM[5], TM[6], TM[7]], -1))
+tex['hT3'] = _png4(np.stack([TM[8], TM[9], TM[10] * 1.5, np.zeros_like(TM[8])], -1)) if len(TM) > 8 else _png4(np.zeros((2048, 2048, 4)))   # tendones, pulgar, zona tirante (0..1 -> 0..1.5)
 print('tension por partes: %d KB' % ((len(tex['hT1']) + len(tex['hT2'])) // 1024))
 # cierre de cada dedo por pose (suma de los angulos de sus articulaciones respecto del hueso anterior)
 def _ang(Ra, Rb): R = np.asarray(Rb) @ np.asarray(Ra).T; return np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
@@ -164,7 +165,17 @@ for pj, (n_, M) in zip(PJ, poses):
         Rs = [np.asarray(M[b][0]) if b in M else np.eye(3) for b in ch]
         cl.append(float(np.clip(sum(_ang(Rs[i], Rs[i + 1]) for i in range(len(Rs) - 1)) / full, 0, 1)))
     pj['c'] = [round(v, 3) for v in cl]
-print('cierre por pose:', [(p['n'], p['c']) for p in PJ])
+    # (08/12 09:1x) esfuerzo de extension por dedo (los tendones del dorso se marcan con los dedos estirados / separados):
+    # MCP en hiperextension (angulo < 0) y separacion; pulgar estirado (angulos < 0) o abierto
+    ang = dict(REALES).get(n_)
+    ex = [0.0] * 5
+    if ang:
+        ab = ang.get('abd', {})
+        ex[0] = float(np.clip(max(0.0, -ang['thumb'][0]) / 5.0 + max(0.0, -ang['thumb'][1]) / 8.0 + ab.get('thumb', 0) / 24.0, 0, 1))
+        for i_, f in enumerate(('index', 'middle', 'ring', 'pinky')):
+            ex[i_ + 1] = float(np.clip(max(0.0, -ang[f][0]) / 18.0 + ab.get(f, 0) / 30.0, 0, 1))
+    pj['e'] = [round(v, 3) for v in ex]
+print('cierre por pose:', [(p['n'], p['c'], p['e']) for p in PJ])
 tex['armT'] = jpg(np.stack([127.5 + tsx / 1.2 * 127.5, 127.5 + tsy / 1.2 * 127.5, hmk * 255.0], -1), 2048, 93)
 ts = ld(TB + 'torsob_srm.ftex'); tex['torsoS'] = jpg(np.stack([ts[..., 0], ts[..., 1], np.full(ts.shape[:2], 255.0)], -1), 1024, 90)
 meta = dict(nv=base, nt=nt, nl=nl, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
