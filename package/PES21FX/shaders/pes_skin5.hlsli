@@ -15,6 +15,15 @@
 #define PES_SKIN5_HLSLI
 
 bool PesSkinV5() { float4 p = IniParams.Load(int2(616, 0)); return all(p == 0.0) || p.x > 0.5; }
+// (08/12 vn3y3i, Agustin: "aumenta la distancia de renderizado de detalles de sss, sombras y demas") FILA 570 DISTANCIA DEL DETALLE:
+// multiplica la distancia hasta la que corren los detalles de cerca que se cortaban por metros (oclusion direccional 556 de 8 m,
+// micro sombras 88 de 25 m y su largo maximo, pliegues 524 de 30 m, pelusa 554 de 40 m, linea de agua del ojo de 6 m, sombra fina y
+// micro sombra de los focos sobre la cara de 6-8 m). x = cuantas veces (1 = como antes, 2 = el doble; 1..4), w on. Fila vacia = 2.
+// Las distancias son las equivalentes (corregidas por el zoom de las repeticiones). El SSS en pantalla no cambia: se corta donde
+// su perfil (3 mm) queda mas chico que medio pixel, y ahi sigue la piel pre-integrada.
+float PesDetMul() { float4 D = IniParams.Load(int2(570, 0)); if (all(D == 0.0)) return 2.0; if (D.w < 0.5) return 1.0; return clamp(D.x, 1.0, 4.0); }
+// distancia equivalente (lente de transmision normal, medio campo 0.30) dividida por la fila 570
+float PesDetDist(float zA, float projY) { return zA * min(1.0, abs(projY) / 0.30) / PesDetMul(); }
 
 // cuanto de la difusion de la piel resuelve la pasada de Burley en pantalla (0 = nada: pre-integrada; 1 = toda).
 // mpp = metros por pixel a esa distancia. Alcance = 3 veces el camino libre del rojo de una piel media (1.25 mm) x ancho (x95)

@@ -249,12 +249,12 @@ float3 PesSkDecN(float2 uv) {
 float PesSkMicroShadow(float4 AB, float4 clipP, float2 pos, float zC, float3 L, float nl, float3 lightC) {
   float4 MS = IniParams.Load(int2(88,0));
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
-  if (MS.y < 0.5 || MS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zA > 6.0 || dot(lightC, 0.3333.xxx) * nl < 0.01) return 1.0;
+  if (MS.y < 0.5 || MS.x <= 0.0 || nl < 0.03 || zA < 0.1 || PesDetDist(zA, g_psScene.m_projectionParam.y) > 6.0 || dot(lightC, 0.3333.xxx) * nl < 0.01) return 1.0;   // (08/12) 570
   if (PesSkMouthPx(pos)) return 1.0;
   float pxm = g_psScene.m_viewportSize.x / max(2.0 * abs(g_psScene.m_projectionParam.x) * zA, 1e-5);   // pixeles por metro
   float rBase = 0.006 * (MS.w > 0.001 ? clamp(MS.w, 0.25, 4.0) : 1.0);
   float R = max(rBase, 5.0 / pxm);
-  float farK = saturate((3.0 * rBase - R) / (1.5 * rBase) + 1.0);
+  float farK = saturate((3.0 * PesDetMul() * rBase - R) / (1.5 * PesDetMul() * rBase) + 1.0);   // (08/12) 570: hasta 3 x 570 largos
   if (farK < 0.01) return 1.0;
   float2 sC = clipP.xy / clipP.w;
   float3 P0 = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
@@ -307,7 +307,8 @@ float PesSkFaceShadow0(float4 AB, float4 clipP, float2 pos, float zC, float3 L, 
   float4 CS = IniParams.Load(int2(52,0));
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
   // solo donde hay luz que quitar (con 26 a 48 focos por cuadro en el editor, los que casi no aportan no trazan)
-  if (CS.w < 0.5 || CS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zA > 8.0 || dot(lightC, 0.3333.xxx) * nl < 0.004) return 1.0;   // (10/11 b) 76 focos en el editor: solo trazan los que se ven
+  float zDf = PesDetDist(zA, g_psScene.m_projectionParam.y);   // (08/12) 570: distancia del detalle
+  if (CS.w < 0.5 || CS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zDf > 8.0 || dot(lightC, 0.3333.xxx) * nl < 0.004) return 1.0;   // (10/11 b) 76 focos en el editor: solo trazan los que se ven
   if (PesSkMouthPx(pos)) return 1.0;
   float2 sC = clipP.xy / clipP.w;
   float3 Pv = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
@@ -338,7 +339,7 @@ float PesSkFaceShadow0(float4 AB, float4 clipP, float2 pos, float zC, float3 L, 
     }
   }
   // junto al terminador la sombra la da la propia forma (y la difunde la SSSS): el trazado entra de a poco, sin escalones
-  occ *= smoothstep(0.03, 0.22, nl) * saturate((8.0 - zA) / 3.0);
+  occ *= smoothstep(0.03, 0.22, nl) * saturate((8.0 - zDf) / 3.0);
   return 1.0 - saturate(occ * CS.x);
 }
 #endif
