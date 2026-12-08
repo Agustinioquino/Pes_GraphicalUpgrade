@@ -27,6 +27,9 @@
 namespace fx {
 std::atomic<int> g_grassLevelOff{0};   // (13/11) prueba automatica (menutest.cpp): bits 0..2 niveles, bit 3 hojas 3D
 std::atomic<int> g_grassSeenFrame{-1000000};   // (13/11 sk9ema) ultimo cuadro con el pasto de la cancha (wind.cpp: bajo techo)
+// (21/11 3icxbh) laboratorio de animaciones en el Editar (motorlab.cpp): el pasto del editor (x393) empieza en este z (m) y no entra al
+// foso del banco del estadio puesto en la escena. 1e9 = sin corte
+std::atomic<float> g_grassEdCutZ{1.0e9f};
 
 static const uint64_t kGrassVS = 0x498b30bad256e8edULL;
 static const uint64_t kGrassPS = 0x18afff0f79d9aaa5ULL;   // PS de las hojas (G-buffer): solo desde ese dibujo se guarda estado y se emite
@@ -115,6 +118,7 @@ GrassDbg g_grassDbg;
 static std::atomic<int> s_preLast{0};   // (2/11 paso 10) niveles con prepasada de profundidad en la ultima emision (para el log)
 static void Why(const char* w) { g_grassDbg.why = w; }
 UINT g_bbW = 0, g_bbH = 0;
+static std::atomic<unsigned> s_passH{0};   // (28/11) alto del G-buffer cuando la base se acepto a otra resolucion (0 = la pantalla)
 
 static std::mutex s_cbMx;
 static void EnsureBuffers() {
@@ -150,6 +154,11 @@ static inline uint16_t F16(float v) {   // float -> half (sin NaN/inf)
 }
 static std::atomic<float> s_adapt{1.0f};   // (27/10 o) densidad adaptativa por FPS (fila 333)
 static float s_adaptV[2] = { 1.0f, 1.0f };  // (08/11 z) densidad adaptativa guardada por vista: [0] lejos (x333 / y333), [1] cerca (x410 / y410)
+// (03/12) adaptativa v3: parte del tope total de hojas 3D (gPad[5].z). Log 03/12 00:34-00:36: hojas 3D en el tope 819k = pasto de cerca
+// 45-60 ms de 85-95 ms del cuadro; la v2 bajaba solo las tarjetas (x0.60), los FPS no se movian (11 -> 11) y se rendia ("el limite es
+// otro"). Ahora en vistas cercanas baja primero las hojas 3D (hasta y410, que la v2 ignoraba con su piso fijo 0.6) y despues las tarjetas;
+// el compute reparte el tope por turnos (primer plano primero), asi que se ralea primero el anillo y la media distancia
+static std::atomic<float> s_bladeAd{1.0f};
 static float Halton(int i, int b) { float f = 1.0f, r = 0.0f; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
 static void DenseRelease() { auto rel = [](DenseLevel& L) { if (L.pos) L.pos->Release(); if (L.uv) L.uv->Release(); if (L.ib) L.ib->Release(); L = DenseLevel(); }; for (auto& L : s_dense) rel(L); for (auto& L : s_denseExt) rel(L); s_denseBuilt = false; }
 static void BuildDense(float curv) {
@@ -292,6 +301,9 @@ static ID3D11ComputeShader* s_cs = nullptr; static bool s_csTried = false;
 static ID3D11PixelShader* s_depthPS = nullptr; static bool s_depthTried = false;
 // (14/11, paso 2 del plan) variante del PS de las hojas (18afff con PES_BLADE3D = 1) para la pasada de color de las hojas 3D (ranuras 18 / 19)
 static ID3D11PixelShader* s_blade3dPS = nullptr; static bool s_blade3dTried = false;
+// (08/12 mlg551) variantes con [earlydepthstencil] para la pasada de color que sigue a la prepasada (tarjetas y hojas 3D)
+static ID3D11PixelShader* s_cardsEzPS = nullptr; static ID3D11PixelShader* s_blade3dEzPS = nullptr; static bool s_ezTried = false;
+static std::atomic<int> s_ezUse{0};
 struct PreDss { ID3D11DepthStencilState *src = nullptr, *out = nullptr; }; static PreDss s_preD[4]; static int s_preNext = 0; static std::mutex s_preMx;
 static ID3D11DepthStencilState* PrepassDSS2(ID3D11DepthStencilState* cur) {   // devuelve con referencia (o nullptr = usar el mismo)
     if (!g_dev.dev) return nullptr;
@@ -334,6 +346,16 @@ static std::atomic<int> s_ballStale1{0}, s_ballStaleN{0}, s_capEarly{0};   // (1
 // (27/10 l) tanda 9a: con que estados salieron las hojas (log cada 3 s): stencil de la base, RT4 sin escribir, color del suelo (copia de RT0),
 // sin ninguno (RT4 = 0: la hoja pierde la luz difusa del estadio); y dibujos del pasto del juego que no emitieron por no tener la base debajo (x299)
 static std::atomic<int> s_emitSt{0}, s_emitRt4{0}, s_emitSnap{0}, s_emitBare{0}, s_skipNoBase{0};
+// (02/12 c) x299 tambien con y290 = 0: Present en que se vio la base de la cancha en el G-buffer, Present de la ultima emision desde la base que
+// salio bien y Present desde el que el pasto del juego espera a la base sin que la base emita (-1 = no espera)
+static std::atomic<int> s_baseSeenPres{-100000}, s_baseEmitPres{-100000}, s_baseWaitPres{-1};
+static bool BaseWillEmit() {
+    const int f = s_frame.load();
+    if (f - s_baseSeenPres.load() > 3) { s_baseWaitPres = -1; return false; }   // la base no se dibuja en estas camaras: emite el pasto del juego
+    if (f - s_baseEmitPres.load() <= 3) { s_baseWaitPres = -1; return true; }    // la base viene emitiendo
+    int w = s_baseWaitPres.load(); if (w < 0) { s_baseWaitPres = f; return true; }
+    return f - w <= 6;   // la base se ve pero no emite desde hace 6 Presents: como antes (no se pierde el pasto)
+}
 // (25/10 b) copia propia de la escena (cb2 del VS, 21 float4) para el compute: se copia en la GPU desde la ventana que el juego
 // tiene puesta (offset en constantes) en vez de enlazar el buffer del juego con offset al CS.
 static ID3D11Buffer* s_sceneCb = nullptr;
@@ -348,9 +370,11 @@ static std::atomic<bool> s_missing{true}; static int s_zeroRun = 0, s_okRun = 0,
 // 6-11 / 12-17). Las consultas se graban en el contexto que emite (diferido o no) y se leen en el inmediato 3 Presents despues, sin esperar.
 // Da los ms reales de GPU de cada nivel: con eso se ve cuanto gana cada paso de la optimizacion (shader liviano de lejos, prepasada, Hi-Z).
 static const int kTimers = 8;
-struct GpuTimer { ID3D11Query* dis = nullptr; ID3D11Query* ts[5] = {}; std::atomic<int> tag{-1}; };   // tag: -1 libre, >= 0 cuadro en que se grabo
+// (07/12 mlg551) ts[5] fin de la prepasada de profundidad, ts[6] / ts[7] antes / despues de las hojas 3D en la pasada de color:
+// separa lo que cuesta recortar por alfa (prepasada) de lo que cuesta pintar (PS completo) y de las hojas 3D
+struct GpuTimer { ID3D11Query* dis = nullptr; ID3D11Query* ts[8] = {}; std::atomic<int> tag{-1}; };   // tag: -1 libre, >= 0 cuadro en que se grabo
 static GpuTimer s_tm[kTimers];
-static double s_tmSum[4] = {}, s_tmMax[4] = {}; static int s_tmN = 0, s_tmDisjoint = 0, s_tmLost = 0;   // compute, nivel 0, 1, 2 (ms)
+static double s_tmSum[4] = {}, s_tmMax[4] = {}, s_tmXSum[2] = {}, s_tmXMax[2] = {}; static int s_tmN = 0, s_tmDisjoint = 0, s_tmLost = 0;   // compute, nivel 0, 1, 2 (ms)
 static std::atomic<int> s_tmState{0};   // 0 sin crear, 1 listas, 2 fallaron (sin medidor)
 static std::atomic<float> s_grassMsEma{-1.0f};   // (13/11) ms de GPU del pasto por emision (compute + 3 niveles), promedio movil: lo usa la adaptativa v2
 static std::atomic<bool> s_adaptTm{false};       // (13/11) la adaptativa v2 necesita los tiempos aunque el registro (w58) este apagado
@@ -370,7 +394,7 @@ static bool TimersReady() {   // (1/11 b) bajo llave y todo-o-nada: GrassEmit co
 }
 static GpuTimer* TimerClaim(int frame) {
     for (auto& t : s_tm) { int e = -1; if (t.tag.compare_exchange_strong(e, frame)) {
-        if (!t.dis || !t.ts[0] || !t.ts[1] || !t.ts[2] || !t.ts[3] || !t.ts[4]) { t.tag = -1; return nullptr; }   // (1/11 b) nunca End/Begin sobre una consulta nula (cierre 19:27 PC: d3d11 del sistema con rdx = 0)
+        { bool bad = !t.dis; for (auto* q : t.ts) if (!q) bad = true; if (bad) { t.tag = -1; return nullptr; } }   // (1/11 b) nunca End/Begin sobre una consulta nula (cierre 19:27 PC: d3d11 del sistema con rdx = 0)
         return &t; } }
     return nullptr;
 }
@@ -379,13 +403,16 @@ static void TimersRead(int f) {   // contexto inmediato
         if (f - tg > 90) { t.tag = -1; s_tmLost++; continue; }   // lista diferida que nunca se ejecuto
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d = {}; HRESULT hr = g_dev.imm->GetData(t.dis, &d, sizeof d, D3D11_ASYNC_GETDATA_DONOTFLUSH);
         if (hr != S_OK) continue;
-        UINT64 v[5] = {}; bool all = true;
-        for (int i = 0; i < 5 && all; i++) if (g_dev.imm->GetData(t.ts[i], &v[i], 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) all = false;
+        UINT64 v[8] = {}; bool all = true;
+        for (int i = 0; i < 8 && all; i++) if (g_dev.imm->GetData(t.ts[i], &v[i], 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) all = false;
         if (!all) continue;
         t.tag = -1;
         if (d.Disjoint || d.Frequency == 0) { s_tmDisjoint++; continue; }
         double tot = 0.0;
         for (int i = 0; i < 4; i++) { double ms = v[i + 1] >= v[i] ? (double)(v[i + 1] - v[i]) * 1000.0 / (double)d.Frequency : 0.0; s_tmSum[i] += ms; if (ms > s_tmMax[i]) s_tmMax[i] = ms; tot += ms; }
+        { auto dms = [&](int a, int b) { return v[b] >= v[a] ? (double)(v[b] - v[a]) * 1000.0 / (double)d.Frequency : 0.0; };
+          const double x[2] = { dms(1, 5), dms(6, 7) };   // prepasada (todos sus niveles), hojas 3D en la pasada de color
+          for (int k = 0; k < 2; k++) { s_tmXSum[k] += x[k]; if (x[k] > s_tmXMax[k]) s_tmXMax[k] = x[k]; } }
         { const float e = s_grassMsEma.load(); s_grassMsEma.store(e < 0.0f ? (float)tot : e + ((float)tot - e) * 0.2f); }
         s_tmN++;
     }
@@ -428,6 +455,12 @@ static bool EnsureGPU() {
             b->Release();
         }
         Log("pasto: %s", s_blade3dPS ? "variante de las hojas 3D lista (paso 2: PS 18afff sin el atlas de tarjetas en las hojas 3D)" : "sin variante de las hojas 3D (shaders\\pes_grass_blade3d_ps.hlsl no esta o no compilo): las hojas 3D siguen con 18afff");
+    }
+    if (!s_ezTried) {
+        s_ezTried = true;
+        if (ID3DBlob* b = CompileNamedShader(L"pes_grass_cards_ez_ps.hlsl", "ps_5_0")) { if (FAILED(g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_cardsEzPS))) s_cardsEzPS = nullptr; b->Release(); }
+        if (ID3DBlob* b = CompileNamedShader(L"pes_grass_blade3d_ez_ps.hlsl", "ps_5_0")) { if (FAILED(g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_blade3dEzPS))) s_blade3dEzPS = nullptr; b->Release(); }
+        Log("pasto: prueba de profundidad antes del shader tras la prepasada: tarjetas %s, hojas 3D %s", s_cardsEzPS ? "lista" : "NO compilo", s_blade3dEzPS ? "lista" : "NO compilo");
     }
     if (!s_bladeTried) {
         // (11/11) malla de las hojas 3D: solo el orden de los triangulos (4 filas x borde / nervio / borde por hoja); la posicion y la uv las
@@ -881,14 +914,22 @@ void GrassPresent() {
       // (08/11 y, Agustin: "esas opciones no optimizan nada") con Calidad Ultra (x61 = 4) la adaptativa quedaba apagada sin avisar: el log no
       // tenia ninguna linea "pasto adaptativo" y mover x333 no cambiaba nada. Ahora vale en todas las calidades (x333 < 20 = apagada) y se anota
       s_adaptTm.store(target >= 20.0f, std::memory_order_relaxed);
-      if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
+      // (03/12) hojas 3D: fuera de las vistas cercanas (o con la adaptativa apagada) vuelven al 100 % de a poco (sin saltos al cambiar de toma)
+      { static double nextBd = 0.0; if (!useN && tn >= nextBd) { nextBd = tn + 0.5; s_bladeAd.store((std::min)(1.0f, s_bladeAd.load() * 1.06f)); } }
+      const bool bladesHere = useN && s_bladeLast.load() && s_bladeSum.load() > 20000;
+      const float bdFloor = g_cfg.live[410][1] > 0.05f ? std::clamp(g_cfg.live[410][1], 0.2f, 1.0f) : 0.35f;
+      // (03/12, prueba de Agustin: "esto cambia en otras camaras") durante la prueba completa la adaptativa queda quieta al 100 %: si no, cada
+      // foto salia con otra cantidad de pasto (hojas 3D x1.00 -> x0.27 -> x1.00 en el log) y las comparaciones con la base median eso
+      if (PruebaRunning()) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0; }
+      else if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
           if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 30.0; Log("pasto adaptativo: apagado (x333 = %.0f; hace falta 20 o mas)", target); } }
       else if (tn >= nextAdj && ema > 0.0f) { nextAdj = tn + 0.5;
           float fps = 1.0f / ema; float a = s_adapt.load();
           // (11/11 l, Agustin: "la densidad automatica no funciona correctamente para ganar fps", captura a 15 FPS con x333 = 59: el pasto
           // quedo al minimo x0.61 y los FPS siguieron en 15) si bajar el pasto no sube los FPS el cuello de botella es otro (la luz, el
           // SSGI, la CPU): se vuelve al 100 % y la adaptativa descansa 60 s. Se mide desde que empieza a bajar (fps0 con a0)
-          static float fps0 = 0.0f, a0 = 1.0f; static double t0 = 0.0, restUntil = 0.0;
+          static float fps0 = 0.0f, a0 = 1.0f, bd0 = 1.0f; static double t0 = 0.0, restUntil = 0.0;
+          float bd = s_bladeAd.load();
           // (13/11, Agustin: "la densidad adaptativa no funciona, se pierde calidad igual ... el pasto mas lejano carga una version de poca
           // cantidad") ADAPTATIVA v2. Su log: el pasto medio y lejano cuesta 0.1-0.4 ms y el de cerca 2-15 ms con el cuadro en 46-75 ms; la v1
           // recortaba SOLO el medio y el lejano (lo barato y lo que mas se ve ralo) y nunca el de cerca. Ahora: el medio y el lejano siempre al
@@ -897,24 +938,30 @@ void GrassPresent() {
           floorA = (std::max)(floorA, 0.6f);
           const float gMs = s_grassMsEma.load(), frMs = ema * 1000.0f, share = (gMs >= 0.0f && frMs > 0.0f) ? gMs / frMs : -1.0f;
           static double nextLogS = 0.0;
-          if (tn < restUntil) { a = (std::min)(1.0f, a * 1.06f); }
+          if (tn < restUntil) { a = (std::min)(1.0f, a * 1.06f); bd = (std::min)(1.0f, bd * 1.06f); }
           else if (fps < target * 0.97f && share >= 0.0f && share < 0.25f) {
-            a = (std::min)(1.0f, a * 1.06f); fps0 = 0.0f;
+            a = (std::min)(1.0f, a * 1.06f); bd = (std::min)(1.0f, bd * 1.06f); fps0 = 0.0f;
             if (tn >= nextLogS && g_cfg.live[58][3] > 0.5f) { nextLogS = tn + 10.0; Log("pasto adaptativo v2: FPS %.0f (objetivo %.0f) pero el pasto es %.1f ms de %.1f ms del cuadro (%.0f %%): sacar pasto no llega, no se recorta", fps, target, gMs, frMs, 100.0f * share); }
           }
           else {
             if (fps < target * 0.97f) {
-              if (a >= 0.999f || fps0 <= 0.0f) { fps0 = fps; a0 = a; t0 = tn; }
-              a = (std::max)(floorA, a * 0.93f);
+              if ((a >= 0.999f && bd >= 0.999f) || fps0 <= 0.0f) { fps0 = fps; a0 = a; bd0 = bd; t0 = tn; }
+              // (03/12) primero las hojas 3D (lo mas caro), despues las tarjetas de cerca
+              if (bladesHere && bd > bdFloor + 1e-3f) bd = (std::max)(bdFloor, bd * 0.88f); else a = (std::max)(floorA, a * 0.93f);
+              const bool atFloor = a <= floorA + 1e-3f && (!bladesHere || bd <= bdFloor + 1e-3f);
               // a los 6 s de bajar (o en el minimo) se compara: menos del 30 % de pasto sacado con menos de 5 % de FPS ganados = inutil
-              if (tn - t0 > 6.0 && (a <= floorA + 1e-3f || a < a0 * 0.75f) && fps < fps0 * 1.05f) {
-                  Log("pasto adaptativo: bajar el pasto no sube los FPS (%.0f con x%.2f -> %.0f con x%.2f): el limite es otro, vuelve al 100 %% y descansa 60 s", fps0, a0, fps, a);
-                  a = 1.0f; restUntil = tn + 60.0; fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
+              // (06/12, Agustin: "las vistas con fps adaptativos no funcionan, y solo hace que se vea peor pero no se gana mas rendimiento"; su
+              // registro: FPS 12-14 con objetivo 54, hojas 3D en el minimo x0.27 y cerca x0.60 durante minutos, pasto 27 ms de un cuadro de 75)
+              // en el minimo y todavia por debajo de la mitad del objetivo = el recorte ya no puede alcanzarlo: tambien vuelve al 100 %
+              const bool farOff = atFloor && fps < target * 0.5f;
+              if (tn - t0 > 6.0 && (farOff || ((atFloor || a * bd < a0 * bd0 * 0.75f) && fps < fps0 * 1.05f))) {
+                  Log("pasto adaptativo: bajar el pasto no %s (%.0f con x%.2f / hojas 3D x%.2f -> %.0f con x%.2f / x%.2f, objetivo %.0f): el limite es otro, vuelve al 100 %% y descansa %d s", farOff ? "alcanza ni la mitad del objetivo" : "sube los FPS", fps0, a0, bd0, fps, a, bd, target, farOff ? 300 : 60);
+                  a = 1.0f; bd = 1.0f; restUntil = tn + (farOff ? 300.0 : 60.0); fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
               }
-            } else { fps0 = 0.0f; if (fps > target * 1.10f) a = (std::min)(1.0f, a * 1.06f); }   // (27/10 q) 1.03 -> 1.06: volvia al 100 % en 15 s, ahora en 8
+            } else { fps0 = 0.0f; if (fps > target * 1.10f) { if (a < 0.999f) a = (std::min)(1.0f, a * 1.06f); else bd = (std::min)(1.0f, bd * 1.06f); } }   // (27/10 q) 1.03 -> 1.06: volvia al 100 % en 15 s, ahora en 8; (03/12) primero las tarjetas, despues las hojas 3D
           }
-          s_adapt = a; s_adaptV[useN ? 1 : 0] = a;
-          if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 10.0; Log("pasto adaptativo v2 (%s): FPS %.0f (objetivo %.0f), pasto %.1f ms (%.0f %% del cuadro) -> cerca x%.2f, medio y lejos al 100 %% (minimo %.2f, calidad %d, parcelas %d/%d/%d)", useN ? "vista cercana, fila 410" : "general, fila 333", fps, target, gMs, share >= 0.0f ? 100.0f * share : -1.0f, a, floorA, (int)(g_cfg.live[61][0] + 0.5f), g_grassDbg.ring[0], g_grassDbg.ring[1], g_grassDbg.ring[2]); } } }
+          s_adapt = a; s_adaptV[useN ? 1 : 0] = a; if (useN) s_bladeAd.store(bd);
+          if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 10.0; Log("pasto adaptativo v3 (%s): FPS %.0f (objetivo %.0f), pasto %.1f ms (%.0f %% del cuadro) -> hojas 3D x%.2f (minimo %.2f, y410), cerca x%.2f, medio y lejos al 100 %% (minimo %.2f, calidad %d, parcelas %d/%d/%d)", useN ? "vista cercana, fila 410" : "general, fila 333", fps, target, gMs, share >= 0.0f ? 100.0f * share : -1.0f, s_bladeAd.load(), bdFloor, a, floorA, (int)(g_cfg.live[61][0] + 0.5f), g_grassDbg.ring[0], g_grassDbg.ring[1], g_grassDbg.ring[2]); } } }
     if (s_vbState.load() == 1 && s_vbStage && g_dev.imm) {
         D3D11_MAPPED_SUBRESOURCE m;
         if (SUCCEEDED(g_dev.imm->Map(s_vbStage, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) {
@@ -944,6 +991,9 @@ void GrassPresent() {
             double n = (std::max)(1, s_tmN);
             Log("pasto GPU (3 s): %d emisiones medidas | compute %.2f ms (max %.2f) | nivel 0 cerca %.2f (max %.2f) | nivel 1 medio %.2f (max %.2f) | nivel 2 lejos %.2f (max %.2f) | total %.2f ms por cuadro | descartadas: reloj %d, listas sin ejecutar %d",
                 s_tmN, s_tmSum[0] / n, s_tmMax[0], s_tmSum[1] / n, s_tmMax[1], s_tmSum[2] / n, s_tmMax[2], s_tmSum[3] / n, s_tmMax[3], (s_tmSum[0] + s_tmSum[1] + s_tmSum[2] + s_tmSum[3]) / n, s_tmDisjoint, s_tmLost);
+            Log("pasto GPU (3 s) detalle: prepasada de profundidad (todos sus niveles, dentro del nivel 0) %.2f ms (max %.2f) | hojas 3D en la pasada de color %.2f (max %.2f) | resto del nivel 0 (tarjetas cercanas pintadas) %.2f",
+                s_tmXSum[0] / n, s_tmXMax[0], s_tmXSum[1] / n, s_tmXMax[1], (std::max)(0.0, (s_tmSum[1] - s_tmXSum[0] - s_tmXSum[1]) / n));
+            for (int k = 0; k < 2; k++) { s_tmXSum[k] = 0; s_tmXMax[k] = 0; }
             for (int k = 0; k < 4; k++) { s_tmSum[k] = 0; s_tmMax[k] = 0; } s_tmN = 0; s_tmDisjoint = 0; s_tmLost = 0; }
         Log("pasto v3: llamadas %d, emisiones grabadas %d (desde la base %d, desde el pasto del juego %d; en contextos diferidos %d, inmediato %d) | GPU: %d Presents, %d cuadros leidos, emisiones ejecutadas por cuadro 0:%d 1:%d 2+:%d (cuadros sin pasto del mod %d), grabacion->ejecucion 0:%d 1:%d 2+:%d Presents, x63 %s | parcelas %d (niveles %d/%d/%d, perdidas por ranura llena %d, prepasada %d niveles), malla cercana %u idx, estado: %s | v4: %d dibujos con manojos curvos | camara del compute: m11 %.2f ojo (%.1f %.1f %.1f) cb2 off %u n %u de %u B, umbrales %.0f/%.0f/%.0f px/m, dibujos del pasto sin PS de hojas %d, en pasadas de otro tamano %d (DSV %ux%u, RTVs %u) | estado guardado hace %d Presents, t5 igual %d / distinta %d | base: hasta %d dibujos por grabacion, %d despues de las hojas; emision diferida por dibujo %d / targets %d / limpieza %d / fin %d / ejecucion %d / ClearState %d, con otros targets %d, perdidas %d | estados de las hojas: stencil base %d, sin RT4 %d, color suelo %d, sin nada %d; pasto del juego sin base debajo (x299) %d | pelota vieja en la base: de hace 1-2 Presents %d, mas %d (capturas antes de la emision pendiente %d)",
             g_grassDbg.calls, g_grassDbg.emits, s_emitBase.exchange(0), s_emitGame.exchange(0), s_recDeferred.exchange(0), s_recImmediate.exchange(0),
@@ -957,7 +1007,7 @@ void GrassPresent() {
             s_ballStale1.exchange(0), s_ballStaleN.exchange(0), s_capEarly.exchange(0));
         { const int cp = s_r4Copies.exchange(0), bd = s_r4Binds.exchange(0);   // (11/11 j)
           Log("pasto luz del estadio en las hojas (y290 = %.0f): copias de RT4 %d, dibujos con la copia %d%s", g_cfg.live[290][1], cp, bd, s_r4Failed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
-        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load());
+        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces, profundidad antes del shader %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load(), s_ezUse.load());
         g_grassDbg.calls = 0; g_grassDbg.emits = 0; g_grassDbg.sparseLast = g_grassDbg.sparse; g_grassDbg.sparse = 0; }
 }
 
@@ -980,6 +1030,10 @@ static bool SunVisFmtOk(DXGI_FORMAT f, bool& coarse) {
     switch (f) {
     case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
     case DXGI_FORMAT_R16G16B16A16_FLOAT: case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R32G32B32A32_FLOAT: case DXGI_FORMAT_R10G10B10A2_UNORM:
+        return true;
+    // (06/12) registro de Agustin: el t14 de la composicion es R8 (formato 60, vista 61) = la sombra del sol en un solo canal, y la copia
+    // no se hacia nunca ("formato 405" cada 30 s): las hojas y la base creian estar siempre al sol. Un canal vale: PESSunVisGate lee .x
+    case DXGI_FORMAT_R8_UNORM: case DXGI_FORMAT_R16_UNORM: case DXGI_FORMAT_R16_FLOAT: case DXGI_FORMAT_R32_FLOAT:
         return true;
     default: return false;
     }
@@ -1047,7 +1101,7 @@ void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
         Log("pasto w447 sombra real en las puntas: t14 de la composicion %ux%u, formato %d (vista %d, dimension %d, muestras %u, capas %u), %s%s",
             td.Width, td.Height, (int)td.Format, (int)vd.Format, (int)vd.ViewDimension, td.SampleDesc.Count, td.ArraySize,
             isRt2 > 0 ? "es el RT2 de la pasada del sol" : (isRt2 == 0 ? "NO es el RT2 de la pasada del sol: no se copia (las puntas quedan como antes)" : "sin RT2 de la pasada del sol anotado para comparar"),
-            !fmtOk ? " | formato sin alfa suficiente: no se copia (las puntas quedan como antes)"
+            !fmtOk ? " | formato sin canal de sombra legible: no se copia (las puntas quedan como antes)"
                 : (!dimOk ? " | no es una textura 2D simple: no se copia (las puntas quedan como antes)"
                 : ((ok && coarse) ? " | alfa de 2 bits (R10G10B10A2): la penumbra queda en 4 escalones" : ""))); }
     if (!ok) { t->Release(); if (fmtOk && dimOk) s_svNotRt2++; else s_svBadFmt++; return; }
@@ -1256,7 +1310,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
     const float narrowK = GrassLive(432, 0);
     const float narrowThr = (bladeOn && narrowK >= 0.5f) ? bladeThr * std::clamp(narrowK, 1.0f, 6.0f) : 0.0f;
     const float narrowMul = GrassLive(432, 2) > 0.05f ? std::clamp(GrassLive(432, 2), 0.5f, 3.0f) : 1.6f;
-    const float halfL = 52.5f + 3.0f, halfW = 34.0f + 3.0f, halfH = 0.5f * (float)(g_bbH ? g_bbH : 1080);
+    const float halfL = 52.5f + 3.0f, halfW = 34.0f + 3.0f, halfH = 0.5f * (float)(s_passH.load() ? s_passH.load() : (g_bbH ? g_bbH : 1080));
     ID3D11DeviceContext1* c1 = nullptr; c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1);
     // estado del contexto que se toca (se devuelve al final)
     GrassState prev; ShaderBind oldSh = {};
@@ -1321,11 +1375,14 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // pasa de 1000 px/m (T0, donde empieza el pasto del juego) y el nivel 0 no emitia nada: en el editor no hay pasto del juego, asi
         // que el nivel 0 va sin tope; y el alcance se mide desde el jugador (origen), no desde la camara, que con zoom queda a 15-40 m
         if (t_editor) cull[36] = 1.0f;
+        // (21/11) gPad[4].z = 1: corte en z (gPad[4].w): celdas por debajo de ese z no se emiten (laboratorio: el borde del foso del banco)
+        if (t_editor) { const float zc = g_grassEdCutZ.load(std::memory_order_relaxed); if (zc < 1.0e8f) { cull[38] = 1.0f; cull[39] = zc; } }
         // (11/11 m) gPad[4].y: relleno del atlas bajo las hojas 3D (y403); gPad[5] (hojas 3D) ya en los niveles 0..2: el nivel 0 cuenta sus
         // tarjetas con el alto del relleno donde hay hojas 3D (antes gPad[5] se llenaba despues y en los niveles 0..2 valia 0)
         cull[37] = bladeOn ? NatFill() : 0.0f;
-        cull[40] = bladeOn ? bladeThr : 0.0f; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt; cull[43] = (float)kBladeIpb;
+        cull[40] = bladeOn ? bladeThr : 0.0f; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt * s_bladeAd.load(); cull[43] = (float)kBladeIpb;   // (03/12) x adaptativa v3
         cull[44] = narrowThr; cull[45] = narrowMul; cull[46] = (float)kBladeIpbN;
+        cull[47] = bladeOn ? std::clamp(g_cfg.live[441][3], 0.0f, 30.0f) : 0.0f;   // (02/12 e) w441: metros de hojas 3D sueltas mas alla del umbral w410 (gPad[6].w)
         // (26/10 d) reclamo del cuadro: la primera emision que la GPU ejecuta despues del Present se queda con el cuadro (Count[18] = 1);
         // las demas pasan por las celdas sin anotar nada y dibujan 0 instancias
         GpuTimer* tm = ((p58[3] > 0.5f || s_adaptTm.load(std::memory_order_relaxed)) && TimersReady()) ? TimerClaim(s_frame.load()) : nullptr;   // (1/11) medidor de GPU (con el registro prendido; (13/11) o con la adaptativa)
@@ -1347,7 +1404,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         }
         // (11/11, Agustin: "solo de cerca siiiii", "para primerisimos primer plano nada mas") HOJAS 3D (z410, solo el natural): celdas de 0.5 m
         // que miden >= w410 px/m (1200 si 0); z408 cantidad (hojas por celda hasta 4096 x z408 y un tope total de 200000 x z408 x adaptativa, minimo 0.6)
-        /* (11/11 m) cull[40..43] se llenan arriba, antes de los niveles 0..2 */ cull[40] = bladeThr; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt;   /* (11/11 l) sin adaptativa */   // (11/11 g) 60000 -> 200000: en la captura 13.54 habia 219 hojas por celda de 0.5 m (se veia el suelo negro entre las hojas); la adaptativa no baja de 0.6 (solo primerisimos planos) cull[43] = (float)kBladeIpb;
+        /* (11/11 m) cull[40..43] se llenan arriba, antes de los niveles 0..2 */ cull[40] = bladeThr; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt * s_bladeAd.load();   /* (11/11 l) sin adaptativa; (03/12) con la v3 */   // (11/11 g) 60000 -> 200000: en la captura 13.54 habia 219 hojas por celda de 0.5 m (se veia el suelo negro entre las hojas); la adaptativa no baja de 0.6 (solo primerisimos planos) cull[43] = (float)kBladeIpb;
         if (bladeOn && !(lvOff & 8)) {
             UINT gw = (UINT)ceilf(2.0f * halfL / 0.5f), gh = (UINT)ceilf(2.0f * halfW / 0.5f);
             cull[0] = 5.0f; cull[1] = 0.5f; cull[7] = (float)gw; cull[8] = (float)gh;
@@ -1413,6 +1470,9 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         }
         s_preLast.store(preLevels);
         ShaderBind preSaved = {}; bool preBound = false;
+        ShaderBind ezSaved = {}; bool ezBound = false;   // (08/12 mlg551) PS original mientras corren las variantes early-z
+        auto ezRestore = [&]() { if (!ezBound) return; ShaderBind tmp = BindShadersRaw(c, ezSaved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
+            if (ezSaved.vsObj) ezSaved.vsObj->Release(); if (ezSaved.psObj) ezSaved.psObj->Release(); ezSaved = {}; ezBound = false; };
         for (int pass = preLevels ? 0 : 1; pass < 2; pass++) {
           if (pass == 0) {   // PS de profundidad con el mismo VS (las entradas del dibujo siguen siendo las de 18afff: reglas y t120 iguales)
             preSaved = BindShadersRaw(c, ShaderBind{}); ShaderBind pre = preSaved; pre.psObj = s_depthPS; ShaderBind tmp = BindShadersRaw(c, pre);
@@ -1421,13 +1481,17 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             ShaderBind tmp = BindShadersRaw(c, preSaved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
             if (preSaved.vsObj) preSaved.vsObj->Release(); if (preSaved.psObj) preSaved.psObj->Release(); preSaved = {}; preBound = false;
             if (preDss2) c->OMSetDepthStencilState(preDss2, preRef);
+            // (08/12 mlg551) solo con el estado que NO escribe profundidad: ahi la prueba antes del shader da el mismo resultado
+            if (preDss2 && s_cardsEzPS && [&]{ D3D11_DEPTH_STENCIL_DESC q = DssDesc(preDss2); return !q.StencilEnable || q.StencilWriteMask == 0; }()) { ezSaved = BindShadersRaw(c, ShaderBind{}); ShaderBind e = ezSaved; e.psObj = s_cardsEzPS; ShaderBind tmp = BindShadersRaw(c, e);
+                if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release(); ezBound = true; s_ezUse++; }
           }
+        if (pass == 1 && tm) c->End(tm->ts[5]);   // (07/12 mlg551) fin de la prepasada (sin prepasada: igual al fin del compute)
         for (int sl = 0; sl < kSlots; sl++) {
             int i = sl / kBins;
             if (pass == 0 && i >= preLevels) break;
             // (14/11, Agustin: "noto que no carga el pasto completo" con el paso 1) los niveles SIN prepasada (w325 = 1: el 1 y el 2) iban con
             // la variante sin escritura de profundidad ni de stencil: sin profundidad propia y sin la marca de la base. Vuelven al estado del juego
-            if (pass == 1 && preDss2 && preCur && i == preLevels && sl % kBins == 0) c->OMSetDepthStencilState(preCur, preRef);
+            if (pass == 1 && preDss2 && preCur && i == preLevels && sl % kBins == 0) { c->OMSetDepthStencilState(preCur, preRef); ezRestore(); }
             if (boundMesh != i) { ID3D11Buffer* vbs[4] = { mPos[i], svVb[1], svVb[2], mUv[i] }; UINT sts[4] = { 12, svSt[1], svSt[2], 4 }, ofs2[4] = { 0, svOf[1], svOf[2], 0 };
                 c->IASetVertexBuffers(0, 4, vbs, sts, ofs2); c->IASetIndexBuffer(mIb[i], DXGI_FORMAT_R32_UINT, 0); boundMesh = i; }
             for (int k = 0; k < 72; k++) cbq[k] = 0.f;
@@ -1452,10 +1516,11 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             c->UpdateSubresource(s_cb, 0, nullptr, cbq, 0, 0);
             c->VSSetConstantBuffers(5, 1, &s_cb);
             c->DrawIndexedInstancedIndirect(s_args, (UINT)sl * 20);
+            if (pass == 1 && tm && sl == kBins - 1) c->End(tm->ts[6]);
             if (sl == kBins - 1 && bladeOn) {   // (11/11) hojas 3D (ranura 18) despues del nivel 0, con sus mismos estados; en la prepasada tambien
                 // (14/11, paso 2) en la pasada de color las hojas 3D usan la variante de 18afff (misma cuenta, sin lo que en ellas no corre)
                 ShaderBind b3Saved = {}; const bool b3 = pass == 1 && s_blade3dPS != nullptr;
-                if (b3) { b3Saved = BindShadersRaw(c, ShaderBind{}); ShaderBind v3 = b3Saved; v3.psObj = s_blade3dPS; ShaderBind tmp = BindShadersRaw(c, v3);
+                if (b3) { b3Saved = BindShadersRaw(c, ShaderBind{}); ShaderBind v3 = b3Saved; v3.psObj = (ezBound && s_blade3dEzPS) ? s_blade3dEzPS : s_blade3dPS; ShaderBind tmp = BindShadersRaw(c, v3);
                           if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release(); s_b3Draws++; }
                 ID3D11Buffer* bvb[4] = { s_bladePos, svVb[1], svVb[2], s_bladeUv }; UINT bst[4] = { 12, svSt[1], svSt[2], 4 }, bof[4] = { 0, svOf[1], svOf[2], 0 };
                 c->IASetVertexBuffers(0, 4, bvb, bst, bof); c->IASetIndexBuffer(s_bladeIb, DXGI_FORMAT_R32_UINT, 0); boundMesh = -2;
@@ -1473,9 +1538,11 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
                 if (b3) { ShaderBind tmp = BindShadersRaw(c, b3Saved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
                           if (b3Saved.vsObj) b3Saved.vsObj->Release(); if (b3Saved.psObj) b3Saved.psObj->Release(); }
             }
+            if (pass == 1 && tm && sl == kBins - 1) c->End(tm->ts[7]);
             if (pass == 1 && tm && sl % kBins == kBins - 1) c->End(tm->ts[2 + i]);   // fin del nivel i (la prepasada cuenta dentro del nivel)
         }
         }
+        ezRestore();
         if (preDss2) { c->OMSetDepthStencilState(preCur, preRef); preDss2->Release(); }
         if (preCur) preCur->Release();
         if (tm) c->End(tm->dis);
@@ -1516,7 +1583,9 @@ static int RtvCount(ID3D11DeviceContext* c);
 static std::atomic<int> s_edFrame{-1}, s_edLog{0}, s_edOk{0};
 void GrassEditorAfterFace(ID3D11DeviceContext* c) {
     if (g_cfg.bypass || !g_dev.dev || g_cfg.live[393][0] < 0.5f) return;
-    if (g_cfg.live[255][3] < 0.5f || g_cfg.live[44][3] > 0.5f) return;   // misma condicion que la luz de prueba: escena de menu sin el sol del partido
+    // misma condicion que la luz de prueba: escena de menu sin el sol del partido; (21/11) con el laboratorio de animaciones (corte puesto) basta
+    // con que no sea un partido: el Motor puede tener el sol del editor
+    if (g_cfg.live[255][3] < 0.5f || (g_cfg.live[44][3] > 0.5f && g_grassEdCutZ.load(std::memory_order_relaxed) >= 1.0e8f)) return;
     const int f = s_frame.load();
     if (s_edFrame.load() == f) return;   // (08/11 j) ya emitido este cuadro: barato, antes de mirar los targets (ahora se llama tambien por el cuerpo)
     if (RtvCount(c) < 2) return;   // solo el G-buffer del visor (la cara tambien se dibuja en prepasadas)
@@ -1546,6 +1615,35 @@ static bool MainPass(ID3D11DeviceContext* c) {
     if (res) res->Release();
     g_grassDbg.rtW = w;
     return w == g_bbW;
+}
+// (28/11, Agustin: "el pasto no se ve de lejos", log 28/11: en el partido en vivo "pasto v3: llamadas 0, emisiones 0 (desde la base 0)" y
+// "base: hasta 0 dibujos por grabacion", pero la base 5e92 se dibuja con 5 targets; en la repeticion si emite. Desde el 16/11 11:38 ningun
+// partido tuvo pasto del mod en juego) la base de la cancha se acepta tambien si es el G-buffer (5 targets o mas) con la MISMA forma que la
+// pantalla aunque mida distinto (el juego dibuja la cancha a otra resolucion que el backbuffer). Cada rechazo se anota con sus medidas
+static std::atomic<int> s_baseRej[4], s_baseOkScaled{0};
+static std::atomic<unsigned> s_baseRejW{0}, s_baseRejH{0};
+static bool BaseMainPass(ID3D11DeviceContext* c, int nrt) {
+    if (MainPass(c)) return true;
+    ID3D11RenderTargetView* rtv = nullptr; c->OMGetRenderTargets(1, &rtv, nullptr);
+    if (!rtv) { s_baseRej[1]++; return false; }
+    ID3D11Resource* res = nullptr; rtv->GetResource(&res); rtv->Release();
+    ID3D11Texture2D* t = nullptr; UINT w = 0, h = 0;
+    if (res && SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t)) && t) { D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); w = d.Width; h = d.Height; t->Release(); }
+    if (res) res->Release();
+    s_baseRejW.store(w); s_baseRejH.store(h);
+    const bool sameShape = w >= 640 && h >= 360 && g_bbW && g_bbH && std::fabs((double)w * g_bbH - (double)h * g_bbW) <= 0.01 * (double)w * g_bbH;
+    if (nrt >= 5 && sameShape) { s_baseOkScaled++; s_passH.store(h); return true; }
+    s_baseRej[2]++;
+    return false;
+}
+static void BaseDiagLog() {
+    static double next = 0.0; const double tn = Now();
+    if (tn < next) return; next = tn + 10.0;
+    const int r0 = s_baseRej[0].exchange(0), r1 = s_baseRej[1].exchange(0), r2 = s_baseRej[2].exchange(0), r3 = s_baseRej[3].exchange(0), ok = s_baseOkScaled.exchange(0);
+    if (r0 + r1 + r2 + r3 + ok == 0) return;
+    static int nLog = 0; if (nLog++ >= 60) return;
+    Log("pasto base (10 s): aceptada a otra resolucion %d | descartada: pasto apagado (w58) %d, sin target %d, otro tamano %d (ultimo %ux%u, pantalla %ux%u), menos de 2 targets %d",
+        ok, r0, r1, r2, s_baseRejW.load(), s_baseRejH.load(), g_bbW, g_bbH, r3);
 }
 // (12/11 23:45) w447: la copia de la sombra del sol del cuadro anterior para la base de la cancha (BeforeDraw de 5e92 / c956, t48: la copa
 // del suelo en la sombra sin lo que es solo del sol), solo en la pasada principal (la de las hojas) y con y433. Con referencia; null = como antes
@@ -1637,7 +1735,11 @@ void GrassOnDraw(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntr
     // (27/10 l) tanda 9a, x299: si en esta grabacion la base de la cancha todavia no se dibujo, no se emite desde el pasto del juego: esas hojas
     // salian sin RT4 protegido (escribian 0 = sin la luz difusa / horneada del estadio) y sin el color del suelo (no hay copia de RT0), y si la GPU
     // las ejecutaba primero se quedaban con el cuadro. La emision desde la base (w294, despues del ultimo dibujo de la base) las dibuja bien
-    if (g_cfg.live[299][0] > 0.5f && g_cfg.live[290][1] > 0.5f && !RecHas(c, &GRec::base)) { s_skipNoBase++; Why("pasto del juego sin la base debajo: emite la base (x299)"); return; }
+    // (02/12 c, video 12.37.47: "al mover la camara se pierde cantidad y la pintura de la cancha") la condicion pedia y290 = 1 y con y290 = 0
+    // (su ini desde el 11/11) no corria: segun como el juego repartia los dibujos entre sus grabaciones, las hojas salian desde el pasto del
+    // juego antes que la base: sin la copia de RT0 (color del suelo: cal, franjas, desgaste; y330 / x291 / z299) y sin la de RT4 (o4 = 0: sin la
+    // luz del estadio), y al cuadro siguiente desde la base con todo. Ahora con y290 = 0 tambien espera a la base si la base se esta viendo
+    if (g_cfg.live[299][0] > 0.5f && !RecHas(c, &GRec::base) && (g_cfg.live[290][1] > 0.5f || BaseWillEmit())) { s_skipNoBase++; Why("pasto del juego sin la base debajo: emite la base (x299)"); return; }
     if (!RecClaim(c, &GRec::emitted)) return;
     if (!GrassEmit(c, true)) { RecUnclaim(c, &GRec::emitted); return; }
     if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++;
@@ -1661,9 +1763,13 @@ void GrassCaptureEarly(ID3D11DeviceContext* c, const ShaderEntry* vs, const Shad
 // (26/10 g) con w294 = 1 la emision espera al siguiente dibujo que no sea de la base (ver BasePend / GrassBaseFlush)
 static bool IsTurfPS(uint64_t h) { return h == 0x5e92f2343848915aULL || h == 0xc9564b9b155f0a49ULL || h == 0x8d8f4e5fc80fc684ULL || h == 0x91d1b2f17d4f7671ULL; }
 void GrassOnBaseDraw(ID3D11DeviceContext* c) {
-    if (g_cfg.bypass || !g_dev.dev || g_cfg.live[58][3] < 0.5f) return;
-    if (!MainPass(c)) return;
-    if (RtvCount(c) < 2) return;   // (26/10 d) solo el G-buffer (una pasada auxiliar del mismo tamano se quedaria con el cuadro)
+    if (g_cfg.bypass || !g_dev.dev) return;
+    BaseDiagLog();
+    if (g_cfg.live[58][3] < 0.5f) { s_baseRej[0]++; return; }
+    const int nrtB = RtvCount(c);
+    if (nrtB < 2) { s_baseRej[3]++; return; }   // (26/10 d) solo el G-buffer (una pasada auxiliar del mismo tamano se quedaria con el cuadro)
+    if (!BaseMainPass(c, nrtB)) return;   // (28/11) antes MainPass solo (mismo ancho que la pantalla)
+    s_baseSeenPres = s_frame.load();
     // (26/10 f) stencil de la base para las hojas (x290) y "la base ya esta dibujada" (mezcla con el suelo, x291)
     ID3D11DepthStencilState* d = nullptr; UINT r = 0; c->OMGetDepthStencilState(&d, &r);
     { std::lock_guard<std::mutex> lk(s_bsMx);
@@ -1678,6 +1784,7 @@ void GrassOnBaseDraw(ID3D11DeviceContext* c) {
         if (d) d->Release();
         if (!RecClaim(c, &GRec::emitted)) return;
         if (!GrassEmit(c, false)) { RecUnclaim(c, &GRec::emitted); return; }
+        s_baseEmitPres = s_frame.load();
         if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++;
         return;
     }
@@ -1741,7 +1848,7 @@ void GrassBaseFlush(ID3D11DeviceContext* c, int why, uint64_t psHash, UINT nRtv,
     if (p.nvp) c->RSSetViewports(p.nvp, p.vp);
     c->RSSetScissorRects(p.nsc, p.nsc ? p.sc : nullptr);
     if (p.b2) c->VSSetConstantBuffers(2, 1, &s_cpVs2);   // la camara de la base, congelada al dibujarla
-    if (GrassEmit(c, false, &p)) { if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++; if (why >= 0 && why < 6) s_flushWhy[why]++; }
+    if (GrassEmit(c, false, &p)) { s_baseEmitPres = s_frame.load(); if (c == g_dev.imm) s_recImmediate++; else s_recDeferred++; if (why >= 0 && why < 6) s_flushWhy[why]++; }
     else RecUnclaim(c, &GRec::emitted);
     if (c1 && svB2 && svN2) c1->VSSetConstantBuffers1(2, 1, &svB2, &svF2, &svN2); else c->VSSetConstantBuffers(2, 1, &svB2);
     if (svB2) svB2->Release(); if (c1) c1->Release();
