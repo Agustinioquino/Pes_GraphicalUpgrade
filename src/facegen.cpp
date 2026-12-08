@@ -32,6 +32,7 @@ struct FaceEntry {
     ID3D11Buffer* seeds = nullptr; ID3D11UnorderedAccessView* seedsUAV = nullptr; ID3D11ShaderResourceView* seedsSRV = nullptr;
     ID3D11Buffer* args = nullptr; ID3D11UnorderedAccessView* argsUAV = nullptr;   // 18/10: argumentos de DrawInstancedIndirect (cuenta de semillas que escribe la cara)
     bool pending = false; bool failed = false;
+    int lastUse = 0;   // (06/12) ultimo cuadro en que la uso un dibujo
     // 18/10 pelo: identidad de la cara (hash del mapa de normales), tipo asignado y sus parametros (b11); mapa propio del usuario
     std::string id, type; ID3D11Buffer* hairCB = nullptr; int hairGen = -1; bool userMap = false; UINT w = 0, h = 0;
 };
@@ -138,6 +139,14 @@ static void ReleaseEntry(FaceEntry& e) {
     if (e.argsUAV) e.argsUAV->Release(); if (e.args) e.args->Release(); e.argsUAV = nullptr; e.args = nullptr;
     if (e.hairCB) e.hairCB->Release(); e.hairCB = nullptr;
 }
+// (06/12 a4dd8m, Agustin: "las cejas con hebras provocan crash") LIBERACION DIFERIDA: FaceGenClear corre en el hilo que dibuja la
+// cancha (OnTurfDrawn, al entrar al partido) mientras otros hilos del juego ya tienen en la mano los punteros de la cache (texturas de
+// la cara, mapa de la ceja, cbuffer b11) entre FaceGenLookup y el dibujo de las hebras, SIN AddRef: se liberaban en el medio y el
+// driver leia memoria liberada (el mismo cuelgue que el b11 del 19/10). Ahora lo que se saca de la cache se suelta 4 cuadros despues,
+// en Present (contexto inmediato), cuando ningun dibujo de ese cuadro puede seguir usandolo
+static std::vector<std::pair<int, FaceEntry>> s_grave;   // protegido por s_mx
+static std::atomic<int> s_graveFrame{0};
+static void BuryEntry(FaceEntry& e) { if (e.a || e.b || e.c || e.d || e.seeds || e.seedsUAV || e.seedsSRV || e.args || e.argsUAV || e.hairCB) s_grave.push_back({ s_graveFrame.load(), e }); e = FaceEntry(); }
 // hebras de ceja: shaders propios (se compilan en Present, no en los hilos del juego)
 // (04/11) v2: GS sobre la malla de la cara (pes_brow_a_gs = VS faab87ee, pes_brow_b_gs = VS 455eb97b) + el mismo PS de la v1
 static ID3D11VertexShader* s_browVS = nullptr; static ID3D11PixelShader* s_browPS = nullptr; static bool s_browTried = false; static ID3D11RasterizerState* s_browRS = nullptr;
@@ -185,7 +194,9 @@ static const D3D11_SO_DECLARATION_ENTRY kV3SO[] = {
 // editor sin composicion 619b salian negras y planas: sin brillo propio ni sombra de contacto)
 bool HairFwdActive() { return Now() - s_hfLastDraw.load() < 0.5; }
 bool HairCovThisFrame() { return s_hfCovFrame.load() == s_hfFrame.load(); }   // (08/11 z) las cejas v3 van solo a la pasada propia este cuadro
-static bool HairFwdWanted() { return g_cfg.live[382][3] > 0.001f && g_cfg.live[74][0] > 0.5f; }
+// (06/12 a4dd8m) APAGADA: TDR 0x887A0005 06/12 22:01:51 a los 10 s de prender w382 (log de cierres 20261206_220151); es la misma
+// sospechosa del 11-12/11. Salida de flujo agregando entre caras de contextos diferidos + DrawAuto. w382 ya no hace nada
+static bool HairFwdWanted() { return false; }
 static void EnsureHairFwd() {
     if (!g_dev.dev) return;
     if (!s_hfSO) { D3D11_BUFFER_DESC bd{}; bd.ByteWidth = kHfBytes; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_VERTEX_BUFFER;
@@ -295,12 +306,13 @@ bool BrowReady() { return s_browPS && (s_browGS[0] || s_browGS[1]); }
 void FaceGenClear() {
     CarasHdClearKeys();   // (04/11 b) pelo en alta: las direcciones de las texturas se reutilizan en el partido nuevo
     std::lock_guard<std::mutex> lk(s_mx);
-    for (auto& kv : s_cache) ReleaseEntry(kv.second);
+    for (auto& kv : s_cache) BuryEntry(kv.second);   // (06/12) diferido: otros hilos pueden estar dibujando con estos punteros
     s_cache.clear();
     for (auto& r : s_reqs) for (int i = 0; i < 4; i++) if (r.in[i]) r.in[i]->Release();
     s_reqs.clear();
 }
 void FaceGenReloadShaders() {
+    Lash3DReload();   // (03/12 55gg2s)
     std::lock_guard<std::mutex> lk(s_mx);
     if (s_vs) { s_vs->Release(); s_vs = nullptr; }
     if (s_ps) { s_ps->Release(); s_ps = nullptr; }
@@ -320,7 +332,7 @@ void FaceGenReloadShaders() {
     if (s_shPS) { s_shPS->Release(); s_shPS = nullptr; }
     s_browTried = false;
     // lo ya generado se rehace con el shader nuevo
-    for (auto& kv : s_cache) ReleaseEntry(kv.second);
+    for (auto& kv : s_cache) BuryEntry(kv.second);   // (06/12) diferido: otros hilos pueden estar dibujando con estos punteros
     s_cache.clear();
 }
 
@@ -340,7 +352,7 @@ bool FaceGenLookup(ID3D11DeviceContext* c, ID3D11ShaderResourceView** outA, ID3D
         if (it != s_cache.end()) {
             if (ex) ex->id = it->second.id;   // (04/11) tambien para la boca por jugador (bocajug.cpp)
             if (it->second.a) { s_stHit++; *outA = it->second.a; *outB = it->second.b; found = true;
-                FaceEntry& fe = it->second;
+                FaceEntry& fe = it->second; fe.lastUse = s_graveFrame.load();
                 if (ex) { ex->seedMap = fe.c; ex->browMap = fe.d; ex->seedsUAV = fe.seedsUAV; ex->seedsSRV = fe.seedsSRV; ex->args = fe.args; ex->argsUAV = fe.argsUAV; ex->hairCB = fe.hairCB; } }
             else s_stPend++;
         } else if (in[0] && in[2] && in[3] && s_cache.size() < 96) {
@@ -476,6 +488,11 @@ static std::atomic<int> s_browFaces{0};   // caras con hebras dibujadas en este 
 static void BrowSelPresent(); static void BrowFadeApply();
 void FaceGenPresent() {
     s_browFaces.store(0);
+    {   // (06/12 a4dd8m) soltar lo sacado de la cache hace 4 cuadros o mas
+        const int gf = s_graveFrame.fetch_add(1) + 1;
+        std::lock_guard<std::mutex> lk(s_mx);
+        for (size_t i = 0; i < s_grave.size();) { if (gf - s_grave[i].first >= 4) { ReleaseEntry(s_grave[i].second); s_grave[i] = s_grave.back(); s_grave.pop_back(); } else ++i; }
+    }
     BrowSelPresent();   // (12/11) caras con hebras por cercania
     BrowFadeApply();    // (12/11) aparicion de a poco: rehace el cbuffer de las caras que cambiaron
     s_hfFrame.fetch_add(1);
@@ -639,7 +656,13 @@ void FaceGenPresent() {
             if (ra) ra->Release(); if (rb) rb->Release(); if (rc) rc->Release(); if (rd) rd->Release(); if (ta) ta->Release(); if (tb) tb->Release(); if (tc) tc->Release(); if (td) td->Release();
         } else e.failed = true;
         e.pending = false;
-        { std::lock_guard<std::mutex> lk(s_mx); auto it = s_cache.find(r.key); if (it != s_cache.end()) { ReleaseEntry(it->second); it->second = e; } else ReleaseEntry(e); }
+        e.lastUse = s_graveFrame.load();
+        { std::lock_guard<std::mutex> lk(s_mx);
+          // (06/12 a4dd8m) el juego vuelve a crear la textura de una cara (otra direccion = otra llave) y la entrada vieja de la MISMA cara
+          // quedaba para siempre: 99 recargas en 10 min y facegen de 317 a 1235 MB de VRAM. Ahora la vieja se suelta (diferido)
+          if (!e.id.empty() && !e.failed) for (auto jt = s_cache.begin(); jt != s_cache.end();) {
+              if (jt->first != r.key && !jt->second.pending && jt->second.id == e.id && s_graveFrame.load() - jt->second.lastUse > 120) { BuryEntry(jt->second); jt = s_cache.erase(jt); } else ++jt; }
+          auto it = s_cache.find(r.key); if (it != s_cache.end()) { BuryEntry(it->second); it->second = e; } else BuryEntry(e); }
         for (int i = 0; i < 4; i++) if (r.in[i]) r.in[i]->Release();
     }
     // --- restaurar estado ---
@@ -730,9 +753,13 @@ static std::set<std::string> s_selOn;                                // caras el
 static std::set<std::string> s_selTop;                               // las x77 mas cercanas (sin las que se estan yendo)
 static std::vector<std::pair<std::string, float>> s_fadeDirty;      // caras cuyo cbuffer hay que rehacer (aparicion de a poco)
 static int s_selFrame = 0, s_selValidFrame = -1000;                 // cuadro de Present y ultimo con medidas validas
-static std::set<std::string> s_selFallback;                          // sin medidas: primeras caras distintas del cuadro
+static std::map<std::string, int> s_selFallback;                     // sin medidas: caras elegidas -> ultimo cuadro visto
+// (06/12 a4dd8m, Agustin: "la ceja con hebras cargaba y descargaba") antes este conjunto se vaciaba en CADA Present: sin medidas, la
+// cara que entraba dependia del orden de dibujo de ese cuadro y las hebras saltaban de una cara a otra. Ahora la eleccion se queda
+// mientras la cara se siga dibujando (30 cuadros de gracia)
 static std::map<std::pair<void*, UINT>, std::string> s_selObj[2];    // bloque b5 (buffer, primer constante) -> cara, cuadro actual y anterior
 static std::atomic<int> s_lashFrameDraws{0};
+static std::atomic<int> s_lashHairDraws{0};   // (07/12) pestanas con hebras 3D: tiras por cuadro
 static int BrowMaxFaces() { int n = (int)(g_cfg.live[77][0] + 0.5f); return n < 1 ? 3 : (n > 22 ? 22 : n); }
 static float BrowMaxDist() { float d = g_cfg.live[75][1]; return d < 0.5f ? 5.0f : d; }
 static ID3D11Buffer* SelVSCB5(ID3D11DeviceContext* c, UINT* first) {
@@ -745,20 +772,24 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
     if (g_cfg.live[75][2] > 2.5f) return true;   // diagnostico "todas" (z75 = 3): sin tope
     UINT first = 0; ID3D11Buffer* cb = SelVSCB5(c, &first);
     if (cb) {
-        int w = s_selW; int i = s_selStage[w] ? s_selCount.fetch_add(1) : kSelNotes;
         D3D11_BUFFER_DESC d; cb->GetDesc(&d); UINT off = first * 16 + 112;
+        // (08/12 yu3j1e) cierre 03:38 PC en BrowSelPresent (s_selDist[id], tabla rota): las cejas se dibujan desde VARIOS hilos a la vez
+        // y la anotacion (ranura w, indice, texto de la cara) se escribia sin llave mientras Present cambiaba de ranura y leia esos
+        // textos. Ahora ranura + indice + texto bajo s_selMx, igual que en Present
+        std::lock_guard<std::mutex> lk(s_selMx);
+        int w = s_selW; int i = s_selStage[w] ? s_selCount.fetch_add(1) : kSelNotes;
         if (i < kSelNotes) {
             if (d.ByteWidth >= off + 16) { D3D11_BOX bx = { off, 0, 0, off + 16, 1, 1 }; c->CopySubresourceRegion(s_selStage[w], 0, (UINT)i * 16, 0, 0, cb, 0, &bx); s_selNoteId[w][i] = id; }
             else s_selNoteId[w][i].clear();
         }
-        { std::lock_guard<std::mutex> lk(s_selMx); s_selObj[0][{ (void*)cb, first }] = id; }
+        s_selObj[0][{ (void*)cb, first }] = id;
         cb->Release();
     }
     std::lock_guard<std::mutex> lk(s_selMx);
     if (s_selFrame - s_selValidFrame <= 30) return s_selOn.count(id) != 0;
-    if (s_selFallback.count(id)) return true;                          // sin medidas: las primeras x77 caras distintas del cuadro
+    { auto it = s_selFallback.find(id); if (it != s_selFallback.end()) { it->second = s_selFrame; return true; } }   // sin medidas: las x77 caras ya elegidas
     if ((int)s_selFallback.size() >= BrowMaxFaces()) return false;
-    s_selFallback.insert(id); return true;
+    s_selFallback[id] = s_selFrame; return true;
 }
 // pestanas: la cara del mismo objeto (bloque b5) en este cuadro o el anterior; si no se sabe de quien son, pasan (las corta el GS por
 // distancia) pero nunca mas de 2 por cara elegida en el cuadro
@@ -773,16 +804,17 @@ static bool LashPick(ID3D11DeviceContext* c) {
     return s_lashFrameDraws.fetch_add(1) < 2 * BrowMaxFaces();
 }
 static void BrowSelPresent() {
-    s_lashFrameDraws.store(0);
+    s_lashFrameDraws.store(0); s_lashHairDraws.store(0);
     if (!g_dev.dev || !g_dev.imm) return;
     for (int i = 0; i < kSelRing; i++) if (!s_selStage[i]) {
         D3D11_BUFFER_DESC d = {}; d.ByteWidth = kSelNotes * 16; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         g_dev.dev->CreateBuffer(&d, nullptr, &s_selStage[i]); }
+    std::lock_guard<std::mutex> lk(s_selMx);   // (08/12 yu3j1e) antes de cambiar de ranura (ver BrowPick)
     int w = s_selW; int n = std::min(s_selCount.exchange(0), kSelNotes);
     s_selN[w] = n; int rd = (w + 1) % kSelRing; int pending = s_selN[rd]; s_selN[rd] = -1; s_selW = rd;
-    std::lock_guard<std::mutex> lk(s_selMx);
     s_selFrame++;
-    s_selFallback.clear(); s_selObj[1].swap(s_selObj[0]); s_selObj[0].clear();
+    for (auto it = s_selFallback.begin(); it != s_selFallback.end();) { if (s_selFrame - it->second > 30 || (int)s_selFallback.size() > BrowMaxFaces()) it = s_selFallback.erase(it); else ++it; }
+    s_selObj[1].swap(s_selObj[0]); s_selObj[0].clear();
     if (pending > 0 && s_selStage[rd] && g_eyeValid) {
         D3D11_MAPPED_SUBRESOURCE m;
         if (SUCCEEDED(g_dev.imm->Map(s_selStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) {
@@ -859,7 +891,16 @@ bool BrowWanted(ID3D11DeviceContext* c, const FaceGenExtra& ex, uint64_t vsHash)
 // (04/11 i, Agustin: "puedes darle hebras a las pestanas?") la tira de pestanas: VS 66917213 (reemplazo de expresiones) + PS del
 // juego f0d74b9c; fila 368.x prende. Se repite con pes_lash_gs y el PS de las hebras (BrowStrandsBegin con vsHash = kVSLash)
 bool LashWanted(ID3D11DeviceContext* c, uint64_t vsHash, uint64_t psHash) {
-    if (vsHash != kVSLash || psHash != 0xf0d74b9c069f3ee3ULL || g_cfg.live[368][0] < 0.5f) return false;
+    if (vsHash != kVSLash || psHash != 0xf0d74b9c069f3ee3ULL) return false;
+    if (Lash3DHair()) {   // (06/12 55gg2s) w562 = 2: hebras 3D (pes_lashhair_gs) con el PS de las hebras; no depende de la fila 368
+        EnsureBrowShaders();
+        if (!Lash3DHairReady() || !s_browPS || !s_browRS) return false;
+        // (07/12) antes LashPick: con las cejas apagadas (x74 = 0) no hay medidas de caras y pasaban solo los 2 primeros dibujos de
+        // pestanas del cuadro, de cualquier jugador. Ahora hasta 12 caras (24 tiras) por cuadro; el GS corta las que se ven chicas
+        return s_lashHairDraws.fetch_add(1) < 24;
+    }
+    if (g_cfg.live[368][0] < 0.5f) return false;
+    if (Lash3DOn()) return false;   // (03/12 55gg2s, Agustin: "las cejas con hebras funcionan mal") las pestanas 3D (562) reemplazan a las hebras
     if (!s_lashGS || !s_browPS) return false;   // los shaders se compilan en Present (EnsureBrowShaders)
     return LashPick(c);   // (12/11) solo las pestanas de las caras elegidas
 }
@@ -867,7 +908,8 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     const bool lash = vsHash == kVSLash;
     if (!s_browPS || !s_browRS) return false;
     if (!lash && (!ex || !ex->seedMap || !ex->browMap)) return false;
-    ID3D11GeometryShader* gs = lash ? s_lashGS : s_browGS[vsHash == kVSFaceAnim ? 1 : 0];
+    const bool lashHair = lash && Lash3DHair();   // (06/12 55gg2s) hebras 3D de pestanas
+    ID3D11GeometryShader* gs = lash ? (lashHair ? Lash3DHairGS() : s_lashGS) : s_browGS[vsHash == kVSFaceAnim ? 1 : 0];
     if (!lash && HairFwdWanted() && s_browGSso[vsHash == kVSFaceAnim ? 1 : 0] && s_hfSO) gs = s_browGSso[vsHash == kVSFaceAnim ? 1 : 0];   // (08/11 v)
     if (!gs) return false;
     // (12/11) el tope de caras ya lo decide BrowWanted (las x77 mas cercanas); aca queda solo un tope de seguridad de dibujos por
@@ -898,7 +940,8 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     }
     static std::atomic<int> s_logged{0};
     static std::atomic<int> s_lashLogged{0};
-    if (lash) { if (s_lashLogged.fetch_add(1) < 2) Log("pestanas: dibujo de hebras sobre la tira (%u indices)", ex ? ex->browCount : 0u); }
+    if (lashHair) Lash3DHairNote();
+    else if (lash) { if (s_lashLogged.fetch_add(1) < 2) Log("pestanas: dibujo de hebras sobre la tira (%u indices)", ex ? ex->browCount : 0u); }
     else if (s_logged.fetch_add(1) < 2) Log("cejas v2: primer dibujo de hebras (VS %s, profundidad del juego func %d, %s, cara %s)", vsHash == kVSFaceAnim ? "455eb97b" : "faab87ee", (int)origFunc, reversed ? "invertida" : "normal", ex->id.empty() ? "?" : ex->id.c_str());
     // el VS (reemplazo del mod) queda como esta: sus salidas son la entrada del GS. Teselacion fuera (el GS va despues del VS).
     c->HSSetShader(nullptr, nullptr, 0); c->DSSetShader(nullptr, nullptr, 0);
@@ -911,7 +954,7 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     ID3D11ShaderResourceView* hm = lash ? nullptr : ex->seedMap; c->GSSetShaderResources(26, 1, &hm);
     ID3D11ShaderResourceView* bm = lash ? nullptr : ex->browMap; c->GSSetShaderResources(27, 1, &bm);
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->GSSetShaderResources(120, 1, &prm); c->PSSetShaderResources(120, 1, &prm);
-    c->GSSetSamplers(0, 1, &s_samp);
+    { ID3D11SamplerState* sm = lashHair ? Lash3DAtlasSampler() : s_samp; c->GSSetSamplers(0, 1, &sm); }   // (06/12) lineal con borde fijo (la raiz se busca arriba de la banda)
     // (04/11 e, Agustin: "las cejas no salen desde el modelo del rostro o se ven separadas") si este dibujo de la cara esta teselado
     // (hay DS puesto), el GS repite el corrimiento del DS en la raiz: t121 = parametros (solo como aviso "teselado"), t23 / t24 =
     // las texturas del relieve que la teselacion le dio al DS. Sin teselacion t121 queda vacio y la raiz va sobre el triangulo.
@@ -926,7 +969,7 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     c->RSSetState(s_browRS);   // sin culling (cintas vistas de ambos lados)
     if (useDSS) c->OMSetDepthStencilState(useDSS, s.ref);
     s.strandDSS = useDSS; s.strandGS = gs;
-    s.shadowGS = s_shGS[lash ? 2 : (vsHash == kVSFaceAnim ? 1 : 0)];
+    s.shadowGS = lashHair ? Lash3DHairShGS() : s_shGS[lash ? 2 : (vsHash == kVSFaceAnim ? 1 : 0)];
     if (!lash && HairFwdWanted() && HairFwdActive() && s_hfSO2 && s_hsPS && s_shGSso[vsHash == kVSFaceAnim ? 1 : 0]) { s.shadowGS = s_shGSso[vsHash == kVSFaceAnim ? 1 : 0]; s.shadowFwd = true; }   // (08/11 v)
     c->OMGetBlendState(&s.blend, s.blendF, &s.blendM);
     s_stDraw++;
@@ -984,7 +1027,7 @@ void BrowStrandsEnd(ID3D11DeviceContext* c) {
 // (08/11 y) hebras v3: 1) el dibujo de la cara solo deja las raices (sin rasterizar); 2) DrawAuto de las raices con el GS por hebra
 bool BrowV3Roots(ID3D11DeviceContext* c, uint64_t vsHash) {
     BrowSaved& s = t_bs;
-    if (g_cfg.live[416][0] < 0.5f || vsHash == kVSLash || !s.strandGS) return false;
+    if (true || g_cfg.live[416][0] < 0.5f || vsHash == kVSLash || !s.strandGS) return false;   // (06/12 a4dd8m) v3 APAGADA (salida de flujo + DrawAuto, TDR 11-12/11)
     ID3D11GeometryShader* rg = s_v3RootGS[vsHash == kVSFaceAnim ? 1 : 0];
     if (!rg || !s_v3GS || !s_v3VS || !s_v3IL || !s_v3Roots) return false;
     c->GSSetShader(rg, nullptr, 0);

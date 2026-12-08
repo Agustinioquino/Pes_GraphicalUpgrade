@@ -17,7 +17,18 @@ Texture1D<float4> IniParams : register(t120);
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
 
+#ifdef GTAO_LZ
+// (07/12 mlg551, rendimiento) profundidad lineal y marca de pasto calculadas UNA vez por pixel en pes_gtao_lz_ps (R32F + R8):
+// cada muestra lee 4 bytes ya divididos en vez de la profundidad D32S8 (8 bytes) + la division, y la marca de pasto de 1 byte
+// en vez del G-buffer de normales. Mismos numeros: la division es la misma instruccion y el R32F guarda el float tal cual
+Texture2D<float> inLZ   : register(t2);
+Texture2D<float> inTurf : register(t3);
+float LinZ(float2 uv) { return inLZ.SampleLevel(sPoint, uv, 0); }
+bool TurfAt(float2 uv) { return inTurf.SampleLevel(sPoint, uv, 0) > 0.5; }
+#else
 float LinZ(float2 uv) { return m_projectionParam.z / (inDepth.SampleLevel(sPoint, uv, 0).x - m_projectionParam.w); }
+bool TurfAt(float2 uv) { return (((uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5)) & 15u) == 3u; }
+#endif
 float3 PosV(float2 uv, float z) {
   float2 sC = uv * float2(2, -2) + float2(-1, 1);
   return float3((sC - m_cameraCenterOffset.xy) * m_projectionParam.xy * z, z);
@@ -43,7 +54,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // (11/11 g, Agustin: "a veces la pelota se ve a traves" del pasto) una hoja de pasto es FINA: el horizonte la tomaba como un muro
   // infinito y las hojas que estan DELANTE de la pelota / botines (mas cerca de la camara) le dejaban franjas oscuras con su forma.
   // En lo que no es pasto, una muestra de pasto que esta mas de thinT delante no tapa (hoja pegada si). El pasto entre si, igual que antes
-  bool rcvTurf = (((uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5)) & 15u) == 3u;
+  bool rcvTurf = TurfAt(uv);
   float thinT = 0.035 + 0.002 * z0;
   // (21/10 c) normal GEOMETRICA reconstruida de la profundidad (32 bits float: limpia), no la del G-buffer: la del G-buffer
   // trae los mapas de normales (poros, arrugas, trama y estampados de la tela) y el GTAO, que compara esa normal con la
@@ -77,7 +88,12 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float frT = G156.y > 0.5 ? IniParams.Load(int2(155, 0)).y : 0.0;
   float noiseDir = frac(52.9829189 * frac(dot(ip, float2(0.06711056, 0.00583715))) + frT * 0.618034);
   float noiseOff = frac(dot(ip, float2(0.25, 0.5)) + frT * 0.381966);
-  const int kSlices = 3, kSteps = 6;
+  const int kSteps = 6;
+  // (02/12 sg9jj5, Agustin: "las sombras de oclusion mejoralas ... del rostro, de los ojos y las manos") 556: de cerca (menos de 6 m: caras,
+  // manos y ropa en primeros planos) 4 rebanadas en vez de 3: horizontes en 8 direcciones de pantalla en vez de 6, menos grano en los
+  // pliegues chicos (parpado, aletas de la nariz, entre los dedos). Lejos igual que antes. Fila vacia = prendido, w556 = 0 como antes
+  float4 P556 = IniParams.Load(int2(556, 0));
+  int kSlices = ((all(P556 == 0.0) || P556.w > 0.5) && z0 < 6.0) ? 4 : 3;
   // (08/11) OCLUSION DE CORTO ALCANCE (fila 387). El barrido de arriba usa un radio de 60 cm y 6 pasos con t^2: a un
   // centimetro de la superficie quedan una o dos muestras, asi que los huecos chicos (la rendija de los labios y la cavidad
   // de la boca, los huecos entre dientes del modelo 3D, las fosas nasales, el pliegue del parpado, donde el pelo nace, el
@@ -90,7 +106,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float rNear = clamp((PN.y > 0.0 ? PN.y : 3.0) * 0.01, 0.004, 0.25);
   float nearSum = 0.0, nearCnt = 0.0;
   float vis = 0.0;
-  [unroll] for (int s = 0; s < kSlices; s++) {
+  [loop] for (int s = 0; s < kSlices; s++) {
     float phi = (s + noiseDir) * (3.14159265 / kSlices);
     float2 dir = float2(cos(phi), sin(phi));
     // (21/10) direccion de la rebanada en espacio de vista: un paso en pantalla mueve la posicion en (du * 2 pp.x, -dv * 2 pp.y)
@@ -116,7 +132,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
         float zS = LinZ(uvS);
         // (11/11 l) el && de HLSL no corta: la lectura del G-buffer se hacia en CADA muestra (GTAO 2.4-4.6 -> 12.7 ms en el log de Agustin).
         // Ahora solo se lee con una muestra delante de verdad, en una rama real
-        [branch] if (!rcvTurf && z0 - zS > thinT) { if ((((uint)(inNrm.SampleLevel(sPoint, uvS, 0).z * 1023.0 + 0.5)) & 15u) == 3u) continue; }   // (11/11 g) hoja delante
+        [branch] if (!rcvTurf && z0 - zS > thinT) { if (TurfAt(uvS)) continue; }   // (11/11 g) hoja delante
         float3 Ps = PosV(uvS, zS);
         float3 dS = Ps - Pc; float lenS = length(dS);
         if (lenS < 1e-4) continue;
@@ -139,7 +155,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
           if (any(uvS < 0.0) || any(uvS > 1.0)) break;
           float zS = LinZ(uvS);
           if (zS < 0.05 || zS > 300.0) continue;
-          [branch] if (!rcvTurf && z0 - zS > thinT) { if ((((uint)(inNrm.SampleLevel(sPoint, uvS, 0).z * 1023.0 + 0.5)) & 15u) == 3u) continue; }   // (11/11 g, l)
+          [branch] if (!rcvTurf && z0 - zS > thinT) { if (TurfAt(uvS)) continue; }   // (11/11 g, l)
           float3 dS = PosV(uvS, zS) - Pc; float lenS = length(dS);
           if (lenS < 1e-5) continue;
           float hN = dot(dS, N);
@@ -160,7 +176,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float a = 0.25 * (-cos(2.0 * h0 - n) + cos(n) + 2.0 * h0 * sin(n)) + 0.25 * (-cos(2.0 * h1 - n) + cos(n) + 2.0 * h1 * sin(n));
     vis += projLen * a;
   }
-  vis = saturate(vis / kSlices);
+  vis = saturate(vis / (float)kSlices);
   float strength = P.w > 0.05 ? P.w : 1.0;
   float ao = pow(vis, strength);
   // (08/11) oclusion de corto alcance: promedio de lo que tapan los vecinos cercanos, con su fuerza (z387)
