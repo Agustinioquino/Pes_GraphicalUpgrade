@@ -2226,6 +2226,37 @@ void main(
         if (skinC) vN = max(vN, float3(0.28, 0.19, 0.17));   // (03/12 b, fotos 17:54: cara a contraluz muy oscura) era 0.20 / 0.13 / 0.12
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vN = max(vN, 0.45);   // (03/12 b) el ojo no se hunde con la cuenca: el blanco se tiene que ver
         //                                               // la piel siempre deja pasar algo de luz por los costados
+        // (08/12 vn3y3i, Agustin: fotos 04:27-04:35 ARG "camiseta lisa sin pliegues") 524 PLIEGUES DE LA ROPA A LA SOMBRA. Los pliegues de la
+        // camiseta y el short estan solo en el mapa de normales: la oclusion de pantalla (GTAO) mira la profundidad y no los ve, y la
+        // micro sombra (fila 88) solo actua al sol. Aca la hondura del pliegue sale de las mismas normales: donde las normales de los dos
+        // lados se juntan (el fondo de un pliegue, una arruga, la costura) la superficie es concava y le llega menos luz de ambiente;
+        // donde se separan (la cresta) llega toda. Divergencia de la normal en un cruz de ~1.5 cm del mundo, solo vecinos del mismo
+        // plano (sin bordes de silueta). Solo ropa del jugador (tipo 0, no piel, no boca). x524 fuerza (0 = 1), y524 ancho en cm (0 = 1.5), w on
+        { float4 P524 = IniParams.Load(int2(524,0)); bool d524 = all(P524 == 0.0);
+          [branch] if ((d524 || P524.w > 0.5) && tyC == 0 && !skinC && !mouthM && geoOk && zskE < 30.0) {
+            float pxm524 = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
+            float r524 = clamp(((d524 || P524.y <= 0.0) ? 1.5 : clamp(P524.y, 0.5, 5.0)) * 0.01 * pxm524, 1.5, 20.0);
+            float2 tx524 = g_psSystem.m_renderBuffer.zw * r524;
+            float2 o524[4] = { float2(tx524.x, 0), float2(-tx524.x, 0), float2(0, tx524.y), float2(0, -tx524.y) };
+            float3 n524[4], p524[4];
+            [unroll] for (int i524 = 0; i524 < 4; i524++) {
+              float2 uvK = uvC + o524[i524]; float zK = PESLinZ(uvK);
+              n524[i524] = PESDecN(uvK); n524[i524].z = -n524[i524].z;                    // mismo espacio que Nsk / Pgeo
+              p524[i524] = float3(((uvK * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zK, zK);
+            }
+            float tol524 = 0.03 + 0.004 * zsk;
+            float okX = (abs(p524[0].z - zsk) < tol524 && abs(p524[1].z - zsk) < tol524) ? 1.0 : 0.0;
+            float okY = (abs(p524[2].z - zsk) < tol524 && abs(p524[3].z - zsk) < tol524) ? 1.0 : 0.0;
+            // divergencia de la normal sin depender del signo de los ejes de la vista: convexo = las normales se abren en el sentido en que
+            // se abren las posiciones ((nA - nB) . (pA - pB) > 0); concavo (fondo del pliegue) = se cierran. Por metro de distancia
+            float3 dpX = p524[0] - p524[1], dpY = p524[2] - p524[3];
+            float div524 = 0.02 * (okX * dot(n524[0] - n524[1], dpX) / max(dot(dpX, dpX), 1e-6) + okY * dot(n524[2] - n524[3], dpY) / max(dot(dpY, dpY), 1e-6));
+            div524 *= (d524 || P524.y <= 0.0) ? 1.5 : clamp(P524.y, 0.5, 5.0);   // en unidades del ancho elegido (1 = pliegue tipico)
+            float cav524 = saturate(-div524 * 1.2);                                          // 0 cresta / plano, 1 fondo de pliegue hondo
+            float k524 = (d524 || P524.x <= 0.0) ? 1.0 : min(P524.x, 2.5);
+            float fd524 = saturate((30.0 - zskE) / 10.0);                                     // se apaga suave entre 20 y 30 m equivalentes
+            vN *= lerp(1.0, 1.0 - 0.55 * cav524, saturate(k524 * fd524)) * lerp(1.0, 1.0 + 0.12 * saturate(div524 * 1.2), saturate(k524 * fd524));   // la cresta apenas mas clara
+          } }
         float kvN = (tyC > 1 || PAN.z < 0.0) ? 0.0 : (PAN.z > 0.01 ? min(PAN.z, 2.0) : 1.0) * lerp(0.42, 0.14, shN);   // a la sombra el piso cercano tambien esta a la sombra: manda el cielo
         // (08/12 vn3y3i, Agustin: fotos 04:27-04:35 ARG "cara plana a la sombra del estadio") 523 VOLUMEN EN LA SOMBRA DEL ESTADIO. A la
         // sombra de la tribuna la luz no llega pareja: la tribuna que tapa el sol tapa tambien el cielo de ESE lado; lo que queda abierto es
