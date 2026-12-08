@@ -67,7 +67,15 @@ float PesV5Oil() { return saturate(IniParams.Load(int2(616, 0)).w); }
 // como finas quedaba en 7.5 por metro = 2 cm de carne dejaban pasar el 70 % del rojo, o sea el grosor medido no contaba y todo lo fino de
 // espaldas al sol se encendia. Ahora el grosor manda: w64 x 20 por metro (30 = 2 mm pasa 25 % del rojo, 4 mm 6 %, 1 cm nada); el mapa
 // pintado solo dice DONDE puede haber contraluz. Los numeros son de ajuste propio (Jimenez 2010 no da unidades), sin probar en el juego.
-float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 20.0 : w64 * (1.25 - thin); }
+// (08/12 vn3y3i, Agustin con referencias: oreja a contraluz roja-naranja encendida, "mejorar la contraluz del sss y el efecto rojizo")
+// 20 -> 8 por metro: con 20 una oreja de 4 mm dejaba pasar 6 % del rojo y casi no se veia; la piel real a 650 nm se apaga ~0.25 por mm
+// (mu_eff de tejido), o sea 4 mm de oreja dejan pasar ~35 % del rojo. Con 8: 2 mm 50 %, 4 mm 32 %, 1 cm 6 %, la mejilla (2 cm o mas) nada.
+// Verde y azul siguen muriendo en el primer milimetro: la oreja sale roja-naranja, no blanca
+float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 8.0 : w64 * (1.25 - thin); }
+// (08/12) "fino" con el grosor MEDIDO: el mapa pintado de cada cara no siempre marca la oreja (con la cara de Messi la oreja no se encendia
+// con el sol detras). Donde el atlas mide menos de 5-14 mm cuenta como fina aunque el mapa no lo diga. Parpados y labios (5ce3 los deja en
+// 0.15: detras estan el ojo y los dientes) siguen sin contraluz
+float PesV5ThinT(float thin, float thickM) { if (!PesSkinV5()) return thin; return max(thin, (thin > 0.17 ? 0.75 : 0.0) * smoothstep(0.014, 0.005, thickM)); }
 // el mapa mide mal el grosor donde la piel esta casi de canto a la luz (rayas): ahi se suma el error probable (0.6 mm x pendiente, tope 6 mm)
 float PesV5TransThick(float thickM, float cBack) { if (!PesSkinV5()) return thickM; float c = clamp(cBack, 0.1, 1.0); return thickM + min(0.0006 * sqrt(1.0 - c * c) / c, 0.006); }
 // la luz que atraviesa sale solo por la piel de espaldas a la luz (del lado iluminado el grosor medido es 0 y daba el maximo)
