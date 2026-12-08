@@ -772,13 +772,17 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
     if (g_cfg.live[75][2] > 2.5f) return true;   // diagnostico "todas" (z75 = 3): sin tope
     UINT first = 0; ID3D11Buffer* cb = SelVSCB5(c, &first);
     if (cb) {
-        int w = s_selW; int i = s_selStage[w] ? s_selCount.fetch_add(1) : kSelNotes;
         D3D11_BUFFER_DESC d; cb->GetDesc(&d); UINT off = first * 16 + 112;
+        // (08/12 yu3j1e) cierre 03:38 PC en BrowSelPresent (s_selDist[id], tabla rota): las cejas se dibujan desde VARIOS hilos a la vez
+        // y la anotacion (ranura w, indice, texto de la cara) se escribia sin llave mientras Present cambiaba de ranura y leia esos
+        // textos. Ahora ranura + indice + texto bajo s_selMx, igual que en Present
+        std::lock_guard<std::mutex> lk(s_selMx);
+        int w = s_selW; int i = s_selStage[w] ? s_selCount.fetch_add(1) : kSelNotes;
         if (i < kSelNotes) {
             if (d.ByteWidth >= off + 16) { D3D11_BOX bx = { off, 0, 0, off + 16, 1, 1 }; c->CopySubresourceRegion(s_selStage[w], 0, (UINT)i * 16, 0, 0, cb, 0, &bx); s_selNoteId[w][i] = id; }
             else s_selNoteId[w][i].clear();
         }
-        { std::lock_guard<std::mutex> lk(s_selMx); s_selObj[0][{ (void*)cb, first }] = id; }
+        s_selObj[0][{ (void*)cb, first }] = id;
         cb->Release();
     }
     std::lock_guard<std::mutex> lk(s_selMx);
@@ -805,9 +809,9 @@ static void BrowSelPresent() {
     for (int i = 0; i < kSelRing; i++) if (!s_selStage[i]) {
         D3D11_BUFFER_DESC d = {}; d.ByteWidth = kSelNotes * 16; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         g_dev.dev->CreateBuffer(&d, nullptr, &s_selStage[i]); }
+    std::lock_guard<std::mutex> lk(s_selMx);   // (08/12 yu3j1e) antes de cambiar de ranura (ver BrowPick)
     int w = s_selW; int n = std::min(s_selCount.exchange(0), kSelNotes);
     s_selN[w] = n; int rd = (w + 1) % kSelRing; int pending = s_selN[rd]; s_selN[rd] = -1; s_selW = rd;
-    std::lock_guard<std::mutex> lk(s_selMx);
     s_selFrame++;
     for (auto it = s_selFallback.begin(); it != s_selFallback.end();) { if (s_selFrame - it->second > 30 || (int)s_selFallback.size() > BrowMaxFaces()) it = s_selFallback.erase(it); else ++it; }
     s_selObj[1].swap(s_selObj[0]); s_selObj[0].clear();
