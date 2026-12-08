@@ -100,13 +100,35 @@ raw = open(PK + 'textures/pes_limb_micro_m.dds', 'rb').read(); hdr = 148 if raw[
 wM = int.from_bytes(raw[16:20], 'little'); mm = np.frombuffer(raw, np.uint8, count=wM * wM * 4, offset=hdr).reshape(wM, wM, 4).astype(np.float64)
 aon = np.load(AON).astype(np.float64); aon = aon * 255.0 if aon.max() <= 1.001 else aon
 mmr = np.stack([np.asarray(Image.fromarray(mm[..., 2].astype(np.uint8)).resize((1024, 1024), Image.BILINEAR)).astype(np.float64), np.asarray(Image.fromarray(aon.astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)).astype(np.float64)], -1)   # una, AO
+# (08/12) el brazo en el juego (piel real, x293) no usa arm_srm sino las zonas de pes_var_arm_skin_a (BC5_SNORM): se muestran esas
+def bc5s(path, n=2048):
+    r = np.frombuffer(open(path, 'rb').read(), np.uint8, count=n * n, offset=148).reshape(n // 4, n // 4, 16); out = np.zeros((n, n, 2))
+    for c in range(2):
+        b = r[..., 8 * c:8 * c + 8]; e0 = b[..., 0].astype(np.int8).astype(np.float64); e1 = b[..., 1].astype(np.int8).astype(np.float64)
+        bits = np.zeros(b.shape[:2], np.uint64)
+        for i in range(6): bits |= b[..., 2 + i].astype(np.uint64) << np.uint64(8 * i)
+        pal = np.zeros(b.shape[:2] + (8,)); pal[..., 0] = e0; pal[..., 1] = e1; gt = e0 > e1
+        for i in range(1, 7): pal[..., i + 1] = np.where(gt, ((7 - i) * e0 + i * e1) / 7, ((5 - i) * e0 + i * e1) / 5 if i < 5 else (-127 if i == 5 else 127))
+        for py in range(4):
+            for px in range(4):
+                ix = ((bits >> np.uint64(3 * (py * 4 + px))) & np.uint64(7)).astype(np.int64)
+                out[py::4, px::4, c] = np.take_along_axis(pal, ix[..., None], -1)[..., 0] / 127.0
+    return np.clip(out, 0, 1)
+ska = bc5s('/home/user/repo/package/PES21FX/textures/pes_var_arm_skin_a.dds'); Zh = np.load('/home/user/w/tex/bake4k_o7.npz'); hmk0 = np.zeros((2048, 2048), bool); mh0 = Zh['owner'] != 3; hmk0[Zh['ys'][mh0].astype(int) // 2, Zh['xs'][mh0].astype(int) // 2] = True
+from scipy.ndimage import binary_dilation
+hmk0 = binary_dilation(hmk0, iterations=10); print('brazo en el juego: brillo %.2f rugosidad %.2f' % (ska[~hmk0][:, 0].mean(), ska[~hmk0][:, 1].mean()))
+srm[..., 0] = np.where(hmk0, srm[..., 0], ska[..., 0] * 255); srm[..., 1] = np.where(hmk0, srm[..., 1], ska[..., 1] * 255)
 s1 = np.asarray(Image.fromarray(srm[..., :3].astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)).astype(np.float64)
 tex['armS'] = jpg(np.stack([s1[..., 0], s1[..., 1], mmr[..., 1]], -1), 1024, 90)     # R brillo, G rugosidad, B oclusion
-tex['armX'] = jpg(np.stack([mmr[..., 0]] * 3, -1), 1024, 90)                          # una
+mk3 = np.asarray(Image.fromarray(mm[..., :3].astype(np.uint8)).resize((1024, 1024), Image.BILINEAR)).astype(np.float64)
+tex['armX'] = jpg(mk3, 1024, 90)                                                       # R dorso, G palma, B una (mascara del microdetalle)
+for nm_, key_ in (('pes_limb_micro_d.dds', 'micD'), ('pes_limb_micro_v.dds', 'micV')):  # mosaicos de 20 mm del juego: RG normal, B cavidad
+    rm = open('/home/user/repo/package/PES21FX/textures/' + nm_, 'rb').read(); am = np.frombuffer(rm, np.uint8, count=1024 * 1024 * 4, offset=128).reshape(1024, 1024, 4).astype(np.float64)
+    tex[key_] = jpg(np.stack([am[..., 0], am[..., 1], am[..., 3]], -1), 1024, 92)
 # relieve de tension: brazo = musculo marcado (campo de pes_arm_musc) + banda de venas / tendones; mano = arrugas de flexion (w de pes_veins_arm)
 mz = np.load('/home/user/w/arrugas/arm_musc_2k.npz'); bd = np.load('/home/user/w/arrugas/arm_tenso_band.npy').astype(np.float64)
 tsx = 0.5 * mz['sx'].astype(np.float64) + 1.3 * bd[0]; tsy = 0.5 * mz['sy'].astype(np.float64) + 1.3 * bd[1]
-rv = open(PK + 'textures/pes_veins_arm.dds', 'rb').read(); hv = 148 if rv[84:88] == b'DX10' else 128
+rv = open(os.environ.get('VEINS', PK + 'textures/pes_veins_arm.dds'), 'rb').read(); hv = 148 if rv[84:88] == b'DX10' else 128
 vw = np.frombuffer(rv, np.uint8, count=2048 * 2048 * 4, offset=hv).reshape(2048, 2048, 4)[..., 3].astype(np.float64) / 255.0
 hh = (vw - 0.5) * 6.0; gx = np.zeros_like(hh); gy = np.zeros_like(hh); gx[:, 1:-1] = (hh[:, 2:] - hh[:, :-2]) * 0.5; gy[1:-1] = (hh[2:] - hh[:-2]) * 0.5
 Zb = np.load('/home/user/w/tex/bake4k_o7.npz'); hmk = np.zeros((2048, 2048), bool); mh_ = Zb['owner'] != 3; hmk[Zb['ys'][mh_].astype(int) // 2, Zb['xs'][mh_].astype(int) // 2] = True

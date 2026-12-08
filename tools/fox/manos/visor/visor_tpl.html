@@ -34,6 +34,7 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <h2>Tono de piel</h2><div class="row" id="tones"></div>
   <h2>Qué se ve</h2><div class="row" id="modes"></div>
   <label><input type="checkbox" id="nm" checked> Relieve (normal map)</label>
+  <label>Microdetalle de la piel (como en el juego) <span id="vMi"></span></label><input type="range" id="sMi" min="0" max="150" value="100">
   <h2>Cámara</h2><div class="row" id="views"></div>
   <h2>Pose de los brazos</h2>
   <label>Hombro (bajar el brazo) <span id="vS"></span></label><input type="range" id="sS" min="0" max="80" value="35">
@@ -54,7 +55,7 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <label>Altura <span id="vLe"></span></label><input type="range" id="sLe" min="-20" max="85" value="30">
   <label>Fuerza <span id="vLi"></span></label><input type="range" id="sLi" min="20" max="250" value="120">
   <label>Luz ambiente <span id="vAm"></span></label><input type="range" id="sAm" min="0" max="100" value="30">
-  <p style="color:#8d8c88;margin-top:14px">Texturas nuevas del 08/12 (color sin marcas en los nudillos, oclusión desde la malla, brillo de la mano igualado al brazo). Posado con el skinning lineal del juego, sin los shaders del mod (músculos, microdetalle y SSS de pantalla no se ven acá).</p>
+  <p style="color:#8d8c88;margin-top:14px">Texturas nuevas del 08/12 (brillo de la mano por zonas, arrugas de flexión rehechas, oclusión sin la línea de la muñeca). El brillo del brazo es el que usa el juego (zonas de piel real) y el microdetalle es el mosaico del juego. Posado con el skinning lineal, sin el resto de los shaders del mod (músculos y SSS de pantalla no se ven acá).</p>
 </div>
 <div id="msg"></div>
 <div id="hint">Arrastrar: girar · Rueda: acercar · Botón derecho o Mayús + arrastrar: mover</div>
@@ -72,18 +73,18 @@ precision highp float;
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aT; layout(location=3) in vec2 aUV;
 layout(location=4) in vec4 aBI; layout(location=5) in vec4 aBW;
 uniform sampler2D uBones; uniform mat4 uVP;
-out vec3 vP; out vec3 vN; out vec4 vT; out vec2 vUV;
+out vec3 vP; out vec3 vN; out vec4 vT; out vec2 vUV; out vec3 vR; out vec3 vRN; out vec3 vRT;
 mat4 bone(float i){int r=int(i+0.5);return mat4(texelFetch(uBones,ivec2(0,r),0),texelFetch(uBones,ivec2(1,r),0),texelFetch(uBones,ivec2(2,r),0),texelFetch(uBones,ivec2(3,r),0));}
 void main(){
   vec4 w=aBW/max(aBW.x+aBW.y+aBW.z+aBW.w,1e-5);
   mat4 M=bone(aBI.x)*w.x+bone(aBI.y)*w.y+bone(aBI.z)*w.z+bone(aBI.w)*w.w;
-  vec4 p=M*vec4(aP,1.0); vP=p.xyz; vN=mat3(M)*aN.xyz; vT=vec4(mat3(M)*aT.xyz,aT.w); vUV=aUV;
+  vec4 p=M*vec4(aP,1.0); vP=p.xyz; vN=mat3(M)*aN.xyz; vT=vec4(mat3(M)*aT.xyz,aT.w); vUV=aUV; vR=aP; vRN=aN.xyz; vRT=aT.xyz;
   gl_Position=uVP*p;
 }`;
 const FS=`#version 300 es
 precision highp float;
-in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUV;
-uniform sampler2D uAlb,uNrm,uSrm,uX,uTn; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode;
+in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUV; in vec3 vR; in vec3 vRN; in vec3 vRT;
+uniform sampler2D uAlb,uNrm,uSrm,uX,uTn,uMicD,uMicV; uniform float uMic; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode;
 out vec4 o;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
@@ -92,10 +93,28 @@ void main(){
   vec2 nt=texture(uNrm,vUV).xy*2.0-1.0; nt*=uNm; vec3 nb=vec3(nt,sqrt(clamp(1.0-dot(nt,nt),0.0,1.0)));
   vec3 tn=texture(uTn,vUV).rgb; vec2 tsl=(tn.rg-0.5)*2.4*uLimb; float tk=mix(uTen,uWr,step(0.5,tn.b));
   if(uMode==7){ nb=normalize(vec3(tsl*max(tk,1.0),1.0)); } else if(tk>0.0){ nb=normalize(vec3(nb.xy/max(nb.z,0.2)+tsl*tk,1.0)); }
+  // microdetalle del juego (pes_limb_micro.hlsli): mosaico de 20 mm de piel proyectado desde los tres ejes de la posicion de reposo;
+  // dorso (surcos en rombos, poros) y palma (crestas); el fondo del surco baja el brillo y sube la rugosidad
+  vec3 mk=texture(uX,vUV).rgb; float mCav=0.0, mClose=0.0;
+  if(uLimb>0.5&&uMic>0.0&&uMode!=7){
+    float mmPx=sqrt(length(dFdx(vR))*length(dFdy(vR)))*1000.0; float near=clamp((2.0-mmPx)/1.2,0.0,1.0); mClose=clamp((0.4-mmPx)/0.25,0.0,1.0);
+    vec3 rn=normalize(vRN), rt=normalize(vRT-rn*dot(vRT,rn)), rb=cross(rn,rt)*(vT.w<0.0?-1.0:1.0);
+    vec3 wg=pow(abs(rn),vec3(4.0)); wg/=max(wg.x+wg.y+wg.z,1e-6); vec3 q=vR/0.020;
+    vec3 acc=vec3(0.0); float cav=0.0; float wD=mk.r, wV=mk.g*0.6;
+    for(int i=0;i<2;i++){ float wt=i==0?wD:wV; float of=i==0?0.0:0.41; vec3 qs=q+of;
+      vec3 mX=i==0?texture(uMicD,qs.zy+vec2(0.0,0.31)).rgb:texture(uMicV,qs.zy+vec2(0.0,0.31)).rgb;
+      vec3 mY=i==0?texture(uMicD,qs.xz+vec2(0.57,0.13)).rgb:texture(uMicV,qs.xz+vec2(0.57,0.13)).rgb;
+      vec3 mZ=i==0?texture(uMicD,qs.xy).rgb:texture(uMicV,qs.xy).rgb;
+      vec2 tX=mX.rg*2.0-1.0,tY=mY.rg*2.0-1.0,tZ=mZ.rg*2.0-1.0;
+      acc+=wt*vec3(wg.y*tY.x+wg.z*tZ.x, wg.x*tX.y+wg.z*tZ.y, wg.x*tX.x+wg.y*tY.y); cav+=wt*(wg.x*mX.b+wg.y*mY.b+wg.z*mZ.b); }
+    vec3 dN=acc-rn*dot(acc,rn); nb=normalize(vec3(nb.xy/max(nb.z,0.2)+vec2(dot(dN,rt),dot(dN,rb))*near*uMic*uNm,1.0)); mCav=cav*near*uMic;
+  }
   vec3 N=normalize(nb.x*t+nb.y*b+nb.z*n);
   vec3 alb=lin(texture(uAlb,vUV).rgb); vec3 s=texture(uSrm,vUV).rgb; alb*=mix(vec3(1.0),vec3(1.0,0.90,0.86),(1.0-s.b)*uLimb);
-  float nail=uLimb*texture(uX,vUV).r, ao=mix(1.0,s.b,0.6*uLimb);
-  float spk=mix(s.r,max(s.r,0.75),nail), rough=mix(min(s.g,0.62),min(s.g,0.30),nail);
+  float nail=uLimb*mk.b, ao=mix(1.0,s.b,0.6*uLimb);
+  // como el PS de la piel del juego: los poros y las lineas finas del normal map cortan el brillo (mas rugoso, menos brillo)
+  vec2 ntB=texture(uNrm,vUV,2.5).xy*2.0-1.0; float hf=clamp(length(nt-ntB*uNm)/0.12,0.0,1.0)*(1.0-nail);
+  float spk=s.r*(1.0-0.35*hf)*(1.0-mCav*(0.15+0.30*mClose)), rough=clamp(s.g+0.10*hf+0.08*mCav*mClose,0.0,1.0);
   vec3 V=normalize(uCam-vP), L=normalize(uL), H=normalize(L+V);
   float ndl=dot(N,L), nl=clamp(ndl,0.0,1.0);
   // piel: difusa con dispersion (el rojo pasa mas alla del borde de la sombra)
@@ -200,7 +219,7 @@ function draw(){
   // la luz gira con la camara: asi siempre se ve el lado iluminado que uno eligio
   const az=cam.az+la;gl.uniform3f(U('uL'),Math.cos(le)*Math.sin(az),Math.sin(le),Math.cos(le)*Math.cos(az));
   gl.uniform1f(U('uLi'),+$('sLi').value/100*2.2);gl.uniform1f(U('uAm'),+$('sAm').value/100);gl.uniform1f(U('uNm'),$('nm').checked?1:0);gl.uniform1i(U('uMode'),mode);
-  gl.uniform1i(U('uBones'),5);gl.uniform1i(U('uAlb'),0);gl.uniform1i(U('uNrm'),1);gl.uniform1i(U('uSrm'),2);gl.uniform1i(U('uX'),3);gl.uniform1i(U('uTn'),4);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,getT('armT'));gl.uniform1f(U('uTen'),+$('sTe').value/100);gl.uniform1f(U('uWr'),+$('sWr').value/100);
+  gl.uniform1i(U('uBones'),5);gl.uniform1i(U('uAlb'),0);gl.uniform1i(U('uNrm'),1);gl.uniform1i(U('uSrm'),2);gl.uniform1i(U('uX'),3);gl.uniform1i(U('uTn'),4);gl.uniform1i(U('uMicD'),6);gl.uniform1i(U('uMicV'),7);gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,getT('micD'));gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,getT('micV'));gl.uniform1f(U('uMic'),+$('sMi').value/100);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,getT('armT'));gl.uniform1f(U('uTen'),+$('sTe').value/100);gl.uniform1f(U('uWr'),+$('sWr').value/100);
   function bind(a,n,s,x){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,getT(a));gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,getT(n));gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,getT(s));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,getT(x));}
   gl.bindVertexArray(vao);
   bind('torso'+tone,'torsoN','torsoS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nt,gl.UNSIGNED_INT,0);
@@ -223,7 +242,7 @@ const views={'Cuerpo':()=>({tg:[0,1.22,0.03],d:1.9,az:0.35,el:0.08}),
  'Espalda':()=>({tg:[0,1.25,0.0],d:1.7,az:Math.PI,el:0.08})};
 Object.keys(views).forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{bones();Object.assign(cam,views[n]());dirty=true;};$('views').appendChild(b);});
 function sl(id,vid,key,suf){const f=()=>{if(key)st[key]=+$(id).value;$(vid).textContent=$(id).value+(suf||'');dirty=true;};$(id).addEventListener('input',f);f();}
-sl('sS','vS','S','°');sl('sE','vE','E','°');sl('sS2','vS2','S2','°');sl('sE2','vE2','E2','°');sl('sLa','vLa',null,'°');sl('sLe','vLe',null,'°');sl('sLi','vLi',null,' %');sl('sAm','vAm',null,' %');sl('sTe','vTe',null,' %');sl('sWr','vWr',null,' %');
+sl('sS','vS','S','°');sl('sE','vE','E','°');sl('sS2','vS2','S2','°');sl('sE2','vE2','E2','°');sl('sLa','vLa',null,'°');sl('sLe','vLe',null,'°');sl('sLi','vLi',null,' %');sl('sAm','vAm',null,' %');sl('sTe','vTe',null,' %');sl('sWr','vWr',null,' %');sl('sMi','vMi',null,' %');
 $('nm').onchange=()=>dirty=true;$('sym').onchange=()=>{$('rightArm').style.display=$('sym').checked?'none':'block';dirty=true;};
 for(const[s,id]of[['L','pL'],['R','pR']]){META.poses.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.n;$(id).appendChild(o);});
   $(id).onchange=()=>{const h=hand[s];if(h.k<1)h.a=h.b;h.b=+$(id).value;h.k=0;};}
