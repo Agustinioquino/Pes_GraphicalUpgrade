@@ -2023,6 +2023,32 @@ void main(
           r1.xyz += sc3 * g_psScene.m_exposure.zzz * band3 * fA3 * side3 * vert3 * kA3 * 0.10;
         }
       }
+      // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") REBOTE DE LA CAL: la linea blanca al sol devuelve ~80 % de la luz
+      // (el pasto ~20 %) y las hojas pegadas a ella reciben esa luz de costado y de abajo: un halo claro de pocos cm a cada lado de la linea,
+      // que sigue al sol (sin sol o a la sombra no hay). Se buscan pixeles de cal (blancos, poco saturados, a la misma distancia) en un
+      // anillo de 10 cm alrededor; mas cerca = mas luz. Hasta 25 m. Va con y513 (sombreado del pasto)
+      float kL3 = saturate(P513.y) * day3 * saturate((25.0 - zsk) / 8.0);
+      if (kL3 > 0.001 && shS3 > 0.05) {
+        float mppL = max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-6);
+        float rL = clamp(0.10 / mppL, 2.0, 48.0);   // 10 cm en px
+        float jL = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.618034) * 6.2831853;
+        float chalk = 0.0;
+        [unroll] for (int iL = 0; iL < 6; iL++) {
+          float aL = jL + iL * 1.0471976, fL = (iL & 1) ? 0.45 : 1.0;   // dos radios: 4.5 y 10 cm
+          float2 uvL = uvC + float2(cos(aL), sin(aL)) * rL * fL * g_psSystem.m_renderBuffer.zw;
+          if (any(uvL <= 0.0) || any(uvL >= 1.0)) continue;
+          float3 cL = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvL, 0).xyz;
+          float lL = dot(cL, LW3), satL = max(cL.r, max(cL.g, cL.b)) - min(cL.r, min(cL.g, cL.b));
+          float wL = smoothstep(0.45, 0.70, lL) * (1.0 - smoothstep(0.10, 0.25, satL));   // blanco de cal, no verde claro
+          if (wL > 0.0 && abs(PESLinZ(uvL) - zsk) < 0.02 * zsk + 0.15) chalk = max(chalk, wL * lL * lerp(0.55, 1.0, 1.0 - fL + 0.45));
+        }
+        if (chalk > 0.001) {
+          float3 upL = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12)); if (dot(upL, Ld3) < 0.0) upL = -upL;
+          float eL = saturate(dot(upL, Ld3));   // la linea es horizontal: recibe el sol por su seno de altura
+          float vL = saturate(1.0 - abs(dot(Nsk, upL)));   // las hojas verticales la reciben de costado; el suelo plano casi nada
+          r2.xyz += sc3 * g_psScene.m_exposure.zzz * eL * chalk * shS3 * (0.06 + 0.22 * vL) * kL3;
+        }
+      }
     }
     if (pesDownK > 0.001 && tyC == 3) {
       float l7 = dot(r7.xyz, float3(0.2126, 0.7152, 0.0722));
