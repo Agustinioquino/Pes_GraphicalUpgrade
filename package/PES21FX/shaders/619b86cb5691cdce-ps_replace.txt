@@ -2208,13 +2208,16 @@ void main(
         // todo en espacio de vista, con las mismas cuentas del bloque 259 (arriba del mundo = fila 1 de m_view, del lado del sol)
         float3 nN = PESDecN(uvC); nN.z = -nN.z;
         if (geoOk) nN = normalize(Nsk + pesDB);                                                          // 556: normal doblada de cerca
-        float nlN = 0.0, upN613 = 0.0; float3 LdN = pLc_dir.xyz;
+        float nlN = 0.0, upN613 = 0.0, hN523 = 0.0; float3 LdN = pLc_dir.xyz;
         if (dot(LdN, LdN) > 1e-6 && dot(nN, nN) > 1e-6) {
           LdN = normalize(LdN); nN = normalize(nN);
           nlN = saturate(dot(nN, LdN));
           float3 upN3 = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
           if (dot(LdN, upN3) < 0) upN3 = -upN3;
           upN613 = dot(nN, upN3) * smoothstep(0.0, 0.2, dot(LdN, upN3));                                 // de noche (sin sol arriba) no hay cielo que mande
+          // (08/12 vn3y3i) 523: el lado abierto de la sombra del estadio = el contrario al sol (ver abajo)
+          float3 hS523 = LdN - upN3 * dot(LdN, upN3);
+          if (dot(hS523, hS523) > 1e-4) hN523 = -dot(nN, normalize(hS523)) * smoothstep(0.0, 0.2, dot(LdN, upN3));
         }
         float shN = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shN *= shN;        // el juego usa la visibilidad al cuadrado
         float ambN = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shN * nlN);                  // parte de la luz difusa que es de ambiente
@@ -2224,7 +2227,17 @@ void main(
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vN = max(vN, 0.45);   // (03/12 b) el ojo no se hunde con la cuenca: el blanco se tiene que ver
         //                                               // la piel siempre deja pasar algo de luz por los costados
         float kvN = (tyC > 1 || PAN.z < 0.0) ? 0.0 : (PAN.z > 0.01 ? min(PAN.z, 2.0) : 1.0) * lerp(0.42, 0.14, shN);   // a la sombra el piso cercano tambien esta a la sombra: manda el cielo
-        float sN = clamp(1.0 + kvN * upN613, 0.62, 1.6);   // (03/12 b) piso 0.45 -> 0.62: la cara mirando al piso a la sombra quedaba negra
+        // (08/12 vn3y3i, Agustin: fotos 04:27-04:35 ARG "cara plana a la sombra del estadio") 523 VOLUMEN EN LA SOMBRA DEL ESTADIO. A la
+        // sombra de la tribuna la luz no llega pareja: la tribuna que tapa el sol tapa tambien el cielo de ESE lado; lo que queda abierto es
+        // el lado contrario al sol (la cancha al sol y el cielo sobre ella), que hace de una ventana grande y suave. Una cara a la sombra
+        // tiene un lado mas claro (hacia la cancha) y otro mas oscuro (hacia la tribuna), como en las fotos de partidos de dia. Antes solo
+        // mandaba arriba / abajo (z613) y de frente la cara quedaba plana. Solo personajes, nunca el interior de la boca (regla), solo en la
+        // sombra del sol (al sol manda el sol), de dia. El promedio de luz no cambia: un lado sube lo que el otro baja.
+        // x523 fuerza del lado abierto (0 = 1), y523 luz minima del lado de la tribuna (0 = 0.55), w523 on. Fila vacia = prendido
+        float4 P523 = IniParams.Load(int2(523,0)); bool d523 = all(P523 == 0.0);
+        float kh523 = ((d523 || P523.w > 0.5) && tyC == 0 && !mouthM) ? (d523 || P523.x <= 0.0 ? 1.0 : min(P523.x, 2.5)) * 0.38 * (1.0 - shN) : 0.0;
+        float fl523 = kh523 > 0.0 ? lerp(0.62, (d523 || P523.y <= 0.0) ? 0.55 : clamp(P523.y, 0.3, 0.9), saturate(kh523 / 0.38)) : 0.62;
+        float sN = clamp(1.0 + kvN * upN613 + kh523 * hN523, fl523, 1.6);   // (03/12 b) piso 0.45 -> 0.62: la cara mirando al piso a la sombra quedaba negra
         aoD = lerp(1.0, vN * sN, ambN); pesVAmb = ambN;
       }
     }
