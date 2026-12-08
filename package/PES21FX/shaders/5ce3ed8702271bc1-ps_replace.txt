@@ -1083,7 +1083,15 @@ void main(
     float zoneV = saturate(0.30 + 1.10 * blV + 0.45 * saturate(thin));
     float melV = saturate(log2(0.47 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-3)) / 2.85);
     float flV = sweatProg * P12.x * lerp(1.0, 1.6 * zoneV * (1.0 - 0.7 * melV), saturate(P12.y)) * (1.0 - fhMask) * (1.0 - pesEdgeAll);
-    r2.xyz *= exp(-flV * float3(0.15, 1.7, 1.3));
+    // (08/12 hilo maestro cara, fotos de Agustin 04:27-04:35: mejilla con saturacion 0.53 y oreja 0.58 contra 0.35-0.42 de la piel real al
+    // sol, "el naranja") REHECHO con el modelo de color de Jimenez 2010 (practical appearance model for dynamic facial color): el esfuerzo
+    // sube la hemoglobina de la dermis ~30-50 % en mejillas / orejas y eso mueve el color unos 5-8 puntos de a* (Lab), no 15-20. Los
+    // coeficientes de antes (0.15, 1.7, 1.3) a la mitad del partido bajaban el verde al 75 %: la cara entera se iba a naranja. Ahora la
+    // absorcion por canal es la de la oxihemoglobina escalada a ese rango (0.05, 0.55, 0.42) y se devuelve la mitad del brillo que se
+    // come (la sangre cambia el tono, la piel no se oscurece entera)
+    float lumV0 = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
+    r2.xyz *= exp(-flV * float3(0.05, 0.55, 0.42));
+    r2.xyz *= lerp(1.0, lumV0 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4), 0.5);
   }
   // ===================================================
 
