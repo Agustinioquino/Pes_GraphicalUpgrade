@@ -400,7 +400,7 @@ void main(
       float cs3 = PESContactShadow3(sC3, uC3, Am3, Bm3, pxU3, normalize(pesLDir.xyz), matType, skinTag, jit3);
       csDbg = cs3;
       if (isSkin) cs3 = lerp(1.0, cs3, 0.85);       // en la piel la luz se difunde: sombra mas suave (como la v2)
-      r6.xyz *= cs3;
+      r6.xyz *= PESContactTint3(cs3, isSkin);   // (08/12) v4: borde rojizo en la piel
     } }
   // (27/10 c) sombra propia de la cabeza: el atlas de alta resolucion de las cabezas cercanas (t30) multiplica la sombra del sol
   { float2 hsS = v0.xy / v0.ww, hsU = v1.xy / v1.ww;
@@ -508,7 +508,8 @@ void main(
     }
     r0.xyz += sharp * PESSunColor() * g_psScene.m_exposure.zzz * shadowScalar * PESSkinSharpOcc(specInt, w5k);
   }
-  { float dbgW12 = IniParams.Load(int2(12,0)).w; if (dbgW12 > 3.5 && dbgW12 < 4.5) { float lum = dot(o0.xyz, float3(0.2126, 0.7152, 0.0722)); o0.xyz = lerp(o0.xyz, float3(10.0, 0.0, 0.0), saturate((1.0 - csDbg) * 3.0)); r0.xyz = 0; } }   // diagnostico 4: sombras de contacto
+  { float dbgW12 = IniParams.Load(int2(12,0)).w; if (dbgW12 > 3.5 && dbgW12 < 4.5) { float lum = dot(o0.xyz, float3(0.2126, 0.7152, 0.0722)); o0.xyz = lerp(o0.xyz, float3(10.0, 0.0, 0.0), saturate((1.0 - csDbg) * 3.0)); r0.xyz = 0; }
+    else if (IniParams.Load(int2(526,0)).x > 2.5) { o0.xyz = PESContactDbgColor(o0.xyz, csDbg); r0.xyz = 0; } }   // diagnostico 4 y vistas x526 = 3..7 (08/12)
   if (IniParams.Load(int2(12,0)).w > 2.5 && IniParams.Load(int2(12,0)).w < 3.5 && abs(skinTag - 0.98039) < 0.003) { o0.xyz = float3(4.0, 2.0, 0.0); r0.xyz = 0; }   // diagnostico: naranja = esta variante (sin shadow map) ilumina la piel
   o1.xyz = min(float3(10000,10000,10000), r0.xyz);
   o0.w = 1;
