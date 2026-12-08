@@ -41,6 +41,25 @@ float PesV5DualRatio(float nh, float nl, float nv, float a) {
   float dual = m * PesGgxDV(nh, nl, nv, min(a * 1.69, 1.0)) + (1.0 - m) * PesGgxDV(nh, nl, nv, a * 0.5625);
   return clamp(dual / max(base, 1e-6), 0.0, 4.0);
 }
+// (08/12 hilo maestro cara, Agustin: "renovar el aspecto"; eligio "brillo de piel de dos capas") CAPA DE SEBO APARTE. Con la v5 el
+// doble lobulo solo REPARTE el brillo del juego (misma energia) y la grasa de w616 solo baja la rugosidad del material: la piel grasa
+// no tenia el reflejo fino y vivo de la pelicula de aceite / sudor que flota ENCIMA de la piel (dos interfaces: aire-sebo y sebo-piel).
+// Esta es esa segunda capa: un GGX propio, liso (rugosidad 0.16), con el Fresnel del sebo (indice 1.47 -> F0 0.036), que se suma al
+// brillo de la piel. Donde hay sebo lo dice la propia rugosidad del G-buffer: la zona T con grasa (w616) y el sudor la bajan de ~0.42
+// (piel seca) a 0.24 o menos; ahi la capa esta entera, en la mejilla seca casi nada. Fila 522 (vacia = prendida): x fuerza (1),
+// y rugosidad de la capa (0.16). Devuelve el brillo sin el color de la luz (lo pone quien llama, como el lobulo fino de antes)
+float PesV5Coat(float3 n, float3 V, float3 H, float nl, float alphaG) {
+  float4 Q = IniParams.Load(int2(522, 0)); bool def = all(Q == 0.0);
+  float k = def ? 1.0 : saturate(Q.x);
+  if (!PesSkinV5() || k <= 0.0 || nl <= 0.0) return 0.0;
+  float rC = def || Q.y <= 0.0 ? 0.16 : clamp(Q.y, 0.06, 0.45);
+  float rG = sqrt(max(alphaG, 1e-6));
+  float oil = smoothstep(0.42, 0.24, rG);
+  if (oil <= 0.0) return 0.0;
+  float aC = rC * rC;
+  float F = 0.036 + 0.964 * pow(1.0 - saturate(dot(V, H)), 5.0);
+  return PesGgxDV(saturate(dot(n, H)), nl, saturate(dot(n, V)), aC) * F * nl * oil * 0.5 * k;
+}
 // (04/12 08uxdh, Agustin: "piel grasa") cuanto sebo tiene la piel: w616 (0 = el material de Konami tal cual, 1 = bien grasa)
 float PesV5Oil() { return saturate(IniParams.Load(int2(616, 0)).w); }
 // (04/12 08uxdh, Agustin: "sol de calidad da brillos raros": manchas naranjas rayadas en el lagrimal, el borde de la nariz y el labio)

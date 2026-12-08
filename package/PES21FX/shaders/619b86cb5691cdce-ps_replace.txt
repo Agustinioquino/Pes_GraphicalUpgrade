@@ -231,6 +231,11 @@ float PES445Lit(float3 Q) {
 // pasada del sol: techo, tribunas, nubes). Si ahi la sombra es de un jugador (shadow map) no cuenta: el jugador esta abajo, no tapa el
 // aire de arriba. Devuelve 1 si no se sabe (piso tapado o fuera de pantalla). k = cuanto (x555)
 float PESAirK() { float4 V55 = IniParams.Load(int2(555,0)); return all(V55 == 0.0) ? 1.0 : (V55.w > 0.5 ? saturate(V55.x) : 0.0); }
+// (08/12 yo8viw, registro de Agustin del 06/12: el t14 de la composicion es R8_UNORM, un canal) leido como float4 da .y = .z = 0 y
+// .w = 1 en toda la pantalla: la visibilidad limpia del sol (.w, w447) quedaba en 1 y todo lo que actua solo en la sombra (x447 sombra
+// con el mismo verde, 513.z, la sombra de los jugadores en el pasto) no hacia nada. Con un canal se usa .x (lleva la micro sombra de
+// x313, 0.6-1 a pleno sol, y el piso de x440: al sol entero desde 0.6, como en PESSunVisGate del pasto)
+bool PESShOne(float4 s4) { return s4.y == 0.0 && s4.z == 0.0 && s4.w >= 0.999; }
 float PESAirGroundVis(float3 Q, float k) {
   float3 Ld = pLc_dir.xyz;
   if (k <= 0.001 || dot(Ld, Ld) < 1e-6) return 1.0;
@@ -247,7 +252,8 @@ float PESAirGroundVis(float3 Q, float k) {
   float zG2 = PESLinZ(uvG2);
   // el piso se ve ahi (no hay un jugador delante; las hojas del pasto estan a pocos cm) y no es sombra de un jugador
   if (abs(zG2 - G.z) >= 0.03 * G.z + 0.35 || PES445Lit(G + upV * 0.15) < 0.5) return 1.0;
-  float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
+  float4 vG4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0);
+  float vG = saturate(PESShOne(vG4) ? smoothstep(0.1, 0.6, vG4.x) : vG4.w);   // (08/12 yo8viw) t14 de un canal: ver PESShOne
   return lerp(1.0, smoothstep(0.1, 0.9, vG), k);
 }
 // (02/12 sg9jj5, Agustin: "las sombras de oclusion mejoralas, las sombras del rostro, de los ojos y las manos") 556 OCLUSION DIRECCIONAL.
@@ -529,6 +535,7 @@ void main(
   // (al sol nada que recolorear aunque haya micro sombra en .x; en la sombra como antes). w447 0 = como antes (.x)
   float kSGc = saturate(IniParams.Load(int2(447,0)).w);
   float4 pesS4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
+  if (PESShOne(pesS4)) pesS4.w = smoothstep(0.1, 0.6, saturate(pesS4.x));   // (08/12 yo8viw) t14 de un canal: ver PESShOne
   float pesShMn = lerp(saturate(pesS4.x), min(saturate(pesS4.x), saturate(pesS4.w)), kSGc);   // y57, x414, brillo SH
   float pesShMx = lerp(saturate(pesS4.x), max(saturate(pesS4.x), saturate(pesS4.w)), kSGc);   // x447
   r3.xyz = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, r0.xy, 0).xyz;
@@ -1994,6 +2001,53 @@ void main(
         float graz3 = 1.0 - saturate(dot(Nsk, -Vsk));
         float fres3 = 0.04 + 0.96 * pow(graz3, 5.0);
         r1.xyz += sc3 * g_psScene.m_exposure.zzz * pow(nh3, 6.0) * fres3 * saturate(dot(Nsk, Ld3) * 3.0) * kW3 * 0.035 * saturate((300.0 - zsk) / 120.0);
+      }
+      // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") w513 de cerca: la cera hace una FRANJA a lo largo de cada hoja,
+      // no un punto (la hoja es un cilindro chato: brillo de Kajiya-Kay con la direccion de la hoja, como el pelo). Se mueve por la hoja con
+      // el sol y la camara. Solo hojas casi verticales (las 3D y las tarjetas de cerca), hasta 6 m, al sol (shS3) y de dia. Misma opcion w513
+      float kA3 = kW3 * saturate((6.0 - zsk) / 3.0);
+      if (kA3 > 0.001) {
+        float3 upS = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12));   // arriba en el espacio de Nsk (z dada vuelta)
+        if (dot(upS, Ld3) < 0.0) upS = -upS;   // el sol siempre arriba (como upB)
+        float nU3 = dot(Nsk, upS);
+        float vert3 = saturate((1.0 - abs(nU3)) * 2.0);   // 0 en el suelo y en las tarjetas planas
+        float3 T3 = upS - Nsk * nU3; float tl3 = dot(T3, T3);
+        if (vert3 > 0.001 && tl3 > 1e-4) {
+          T3 *= rsqrt(tl3);
+          float3 Ha3 = normalize(Ld3 - Vsk);
+          float th3 = dot(T3, Ha3), sTH3 = sqrt(saturate(1.0 - th3 * th3));
+          float s8 = sTH3 * sTH3; s8 *= s8; s8 *= s8; float s16 = s8 * s8, s64 = s16 * s16; s64 *= s64;   // sin^8, sin^16, sin^64
+          float band3 = s64 + 0.18 * s8;   // franja fina de la cera + su halo
+          float fA3 = 0.04 + 0.96 * pow(saturate(1.0 - saturate(dot(Vsk * -1.0, Ha3))), 5.0);
+          float side3 = saturate(abs(dot(Nsk, Ld3)) * 2.0 + 0.2);   // las dos caras tienen cera
+          r1.xyz += sc3 * g_psScene.m_exposure.zzz * band3 * fA3 * side3 * vert3 * kA3 * 0.10;
+        }
+      }
+      // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") REBOTE DE LA CAL: la linea blanca al sol devuelve ~80 % de la luz
+      // (el pasto ~20 %) y las hojas pegadas a ella reciben esa luz de costado y de abajo: un halo claro de pocos cm a cada lado de la linea,
+      // que sigue al sol (sin sol o a la sombra no hay). Se buscan pixeles de cal (blancos, poco saturados, a la misma distancia) en un
+      // anillo de 10 cm alrededor; mas cerca = mas luz. Hasta 25 m. Va con y513 (sombreado del pasto)
+      float kL3 = saturate(P513.y) * day3 * saturate((25.0 - zsk) / 8.0);
+      if (kL3 > 0.001 && shS3 > 0.05) {
+        float mppL = max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-6);
+        float rL = clamp(0.10 / mppL, 2.0, 48.0);   // 10 cm en px
+        float jL = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.618034) * 6.2831853;
+        float chalk = 0.0;
+        [unroll] for (int iL = 0; iL < 6; iL++) {
+          float aL = jL + iL * 1.0471976, fL = (iL & 1) ? 0.45 : 1.0;   // dos radios: 4.5 y 10 cm
+          float2 uvL = uvC + float2(cos(aL), sin(aL)) * rL * fL * g_psSystem.m_renderBuffer.zw;
+          if (any(uvL <= 0.0) || any(uvL >= 1.0)) continue;
+          float3 cL = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvL, 0).xyz;
+          float lL = dot(cL, LW3), satL = max(cL.r, max(cL.g, cL.b)) - min(cL.r, min(cL.g, cL.b));
+          float wL = smoothstep(0.45, 0.70, lL) * (1.0 - smoothstep(0.10, 0.25, satL));   // blanco de cal, no verde claro
+          if (wL > 0.0 && abs(PESLinZ(uvL) - zsk) < 0.02 * zsk + 0.15) chalk = max(chalk, wL * lL * lerp(0.55, 1.0, 1.0 - fL + 0.45));
+        }
+        if (chalk > 0.001) {
+          float3 upL = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12)); if (dot(upL, Ld3) < 0.0) upL = -upL;
+          float eL = saturate(dot(upL, Ld3));   // la linea es horizontal: recibe el sol por su seno de altura
+          float vL = saturate(1.0 - abs(dot(Nsk, upL)));   // las hojas verticales la reciben de costado; el suelo plano casi nada
+          r2.xyz += sc3 * g_psScene.m_exposure.zzz * eL * chalk * shS3 * (0.06 + 0.22 * vL) * kL3;
+        }
       }
     }
     if (pesDownK > 0.001 && tyC == 3) {

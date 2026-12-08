@@ -127,7 +127,7 @@ float3 PesSkSpec(float3 specGame, float3 n, float3 V, float3 L, float roughG, fl
   float nl = saturate(dot(n, L));
   // (04/12 08uxdh) piel v5: doble lobulo sobre el brillo del juego, igual que en las pasadas del sol (sin el lobulo fino sumado). Si la pasada no
   // trae brillo del juego (specGame 0) queda el lobulo fino de antes, si no la piel se quedaria sin brillo
-  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG); }
+  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG) + PesV5Coat(n, V, H, nl, aG * aG) * lightC * shadow; }   // (08/12) + capa de sebo
   float rS = PESSkinSharpRough(roughG, P5.w); float a2 = rS * rS; float a4 = a2 * a2;
   float nh = saturate(dot(n, H));
   float dd = nh * nh * (a4 - 1) + 1;

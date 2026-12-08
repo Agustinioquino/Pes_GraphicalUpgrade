@@ -615,7 +615,7 @@ void main(
     float F2 = 0.028 + 0.972 * pow(1 - saturate(dot(V2, H2)), 5);
     float sharp = D2 * F2 * nl2 * PESSkinVis(nl2, saturate(dot(n2, V2)), a4) * P5.y;
     if (PesSkinV5()) {   // (03/12 08uxdh) piel v5: doble lobulo (UE5 / MetaHuman) en vez del lobulo fino sumado encima: misma energia, centro fino y cola ancha
-      sharp = 0.0;
+      sharp = PesV5Coat(n2, V2, H2, nl2, pesAlphaV5);   // (08/12) capa de sebo aparte (pes_skin5, fila 522)
       { float4 Q5 = IniParams.Load(int2(103,0)); if (Q5.w > 0.5) { float3 sN = PESSunColor(); sN /= max(dot(sN, float3(0.3, 0.59, 0.11)), 1e-4); r0.xyz = lerp(r0.xyz, dot(r0.xyz, float3(0.3, 0.59, 0.11)) * sN, saturate(Q5.x)) * (Q5.z > 0 ? Q5.z : 1.0); } }   // el bloque de arriba (x103) cambiaba r1 en esta pasada: el brillo es r0
       r0.xyz *= PesV5DualRatio(saturate(dot(n2, H2)), nl2, saturate(dot(n2, V2)), pesAlphaV5);
     }
