@@ -145,6 +145,26 @@ Wp_ = np.array([0.5958, 1.0782, 0.0630]); Ap_ = np.array([0.6661, -0.7404, 0.090
 fw_ = np.clip(sw_ / 0.03, 0, 1); KT = float(os.environ.get('KTH', '3.0'))
 hsx = KT * _bp(nx_ / nz_) * dw_ * fw_; hsy = KT * _bp(ny_ / nz_) * dw_ * fw_
 tsx = np.where(hmk, hsx, tsx); tsy = np.where(hmk, hsy, tsy); print('tension: pendiente max brazo %.2f mano %.2f (p99 %.2f)' % (np.abs(tsx[~hmk]).max(), np.abs(tsx[hmk]).max(), np.percentile(np.abs(hsx[hmk]), 99)))
+# (08/12 e, Agustin: "un normal detallado de relieve de tension de cada dedo, partes de la palma y nudillos") alturas por parte
+# (tension/tension_mano.py): RGBA 1 = pulgar, indice, medio, anular; RGBA 2 = menique, tenar, hipotenar, hueco. 128 + mm / 1.5 x 127
+from scipy.ndimage import distance_transform_edt as _edt
+TM = np.load(os.environ.get('TMANO', '/tmp/tension_mano.npz'))['H'].astype(np.float64)
+_c = np.zeros((2048, 2048), bool); _c[hy_, hx_] = True; _ix = _edt(~_c, return_distances=False, return_indices=True); TM = TM[:, _ix[0], _ix[1]]
+def _png4(A):
+    im = Image.fromarray(np.clip(np.round(128 + A / 1.5 * 127), 0, 255).astype(np.uint8), 'RGBA'); bio = io.BytesIO(); im.save(bio, 'PNG', optimize=True)
+    return 'data:image/png;base64,' + base64.b64encode(bio.getvalue()).decode()
+tex['hT1'] = _png4(np.stack([TM[0], TM[1], TM[2], TM[3]], -1)); tex['hT2'] = _png4(np.stack([TM[4], TM[5], TM[6], TM[7]], -1))
+print('tension por partes: %d KB' % ((len(tex['hT1']) + len(tex['hT2'])) // 1024))
+# cierre de cada dedo por pose (suma de los angulos de sus articulaciones respecto del hueso anterior)
+def _ang(Ra, Rb): R = np.asarray(Rb) @ np.asarray(Ra).T; return np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
+for pj, (n_, M) in zip(PJ, poses):
+    cl = []
+    for f, full in (('thumb', 110.0), ('index', 200.0), ('middle', 200.0), ('ring', 200.0), ('pinky', 200.0)):
+        ch = ['skh_%s_mata_l' % f, 'skh_%s_mcp_l' % f, 'skh_%s_pip_l' % f] + ([] if f == 'thumb' else ['skh_%s_dip_l' % f])
+        Rs = [np.asarray(M[b][0]) if b in M else np.eye(3) for b in ch]
+        cl.append(float(np.clip(sum(_ang(Rs[i], Rs[i + 1]) for i in range(len(Rs) - 1)) / full, 0, 1)))
+    pj['c'] = [round(v, 3) for v in cl]
+print('cierre por pose:', [(p['n'], p['c']) for p in PJ])
 tex['armT'] = jpg(np.stack([127.5 + tsx / 1.2 * 127.5, 127.5 + tsy / 1.2 * 127.5, hmk * 255.0], -1), 2048, 93)
 ts = ld(TB + 'torsob_srm.ftex'); tex['torsoS'] = jpg(np.stack([ts[..., 0], ts[..., 1], np.full(ts.shape[:2], 255.0)], -1), 1024, 90)
 meta = dict(nv=base, nt=nt, nl=nl, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],

@@ -84,7 +84,7 @@ void main(){
 const FS=`#version 300 es
 precision highp float;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUV; in vec3 vR; in vec3 vRN; in vec3 vRT;
-uniform sampler2D uAlb,uNrm,uSrm,uX,uTn,uMicD,uMicV; uniform float uMic; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode;
+uniform sampler2D uAlb,uNrm,uSrm,uX,uTn,uMicD,uMicV,uH1,uH2; uniform float uMic; uniform vec4 uCL1,uCL2,uCR1,uCR2; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode;
 out vec4 o;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
@@ -92,6 +92,13 @@ void main(){
   vec3 t=normalize(vT.xyz-n*dot(vT.xyz,n)); vec3 b=cross(n,t)*(vT.w<0.0?-1.0:1.0);
   vec2 nt=texture(uNrm,vUV).xy*2.0-1.0; nt*=uNm; vec3 nb=vec3(nt,sqrt(clamp(1.0-dot(nt,nt),0.0,1.0)));
   vec3 tn=texture(uTn,vUV).rgb; vec2 tsl=(tn.rg-0.5)*2.4*uLimb; float tk=uTen;
+  if(uLimb>0.5&&tn.b>0.5){   // mano: relieve de tension por partes, cada una con el cierre de su dedo
+    vec4 c1=vUV.x>0.5?uCL1:uCR1, c2=vUV.x>0.5?uCL2:uCR2; c1=0.15+0.85*c1; c2=0.15+0.85*c2;
+    vec2 px=vec2(1.0/2048.0,0.0), py=vec2(0.0,1.0/2048.0);
+    #define HT(o) (dot(texture(uH1,vUV+(o))-0.5,c1)+dot(texture(uH2,vUV+(o))-0.5,c2))
+    float hx=HT(px)-HT(-px), hy=HT(py)-HT(-py);
+    tsl=-vec2(hx,hy)*0.5*(1.5*255.0/127.0)/0.345*uLimb;
+  }
   if(uMode==7){ nb=normalize(vec3(tsl*max(tk,1.0),1.0)); } else if(tk>0.0){ nb=normalize(vec3(nb.xy/max(nb.z,0.2)+tsl*tk,1.0)); }
   // microdetalle del juego (pes_limb_micro.hlsli): mosaico de 20 mm de piel proyectado desde los tres ejes de la posicion de reposo;
   // dorso (surcos en rombos, poros) y palma (crestas); el fondo del surco baja el brillo y sube la rugosidad
@@ -219,7 +226,10 @@ function draw(){
   // la luz gira con la camara: asi siempre se ve el lado iluminado que uno eligio
   const az=cam.az+la;gl.uniform3f(U('uL'),Math.cos(le)*Math.sin(az),Math.sin(le),Math.cos(le)*Math.cos(az));
   gl.uniform1f(U('uLi'),+$('sLi').value/100*2.2);gl.uniform1f(U('uAm'),+$('sAm').value/100);gl.uniform1f(U('uNm'),$('nm').checked?1:0);gl.uniform1i(U('uMode'),mode);
-  gl.uniform1i(U('uBones'),5);gl.uniform1i(U('uAlb'),0);gl.uniform1i(U('uNrm'),1);gl.uniform1i(U('uSrm'),2);gl.uniform1i(U('uX'),3);gl.uniform1i(U('uTn'),4);gl.uniform1i(U('uMicD'),6);gl.uniform1i(U('uMicV'),7);gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,getT('micD'));gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,getT('micV'));gl.uniform1f(U('uMic'),+$('sMi').value/100);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,getT('armT'));gl.uniform1f(U('uTen'),+$('sTe').value/100);gl.uniform1f(U('uWr'),+$('sWr').value/100);
+  gl.uniform1i(U('uBones'),5);gl.uniform1i(U('uAlb'),0);gl.uniform1i(U('uNrm'),1);gl.uniform1i(U('uSrm'),2);gl.uniform1i(U('uX'),3);gl.uniform1i(U('uTn'),4);gl.uniform1i(U('uH1'),8);gl.uniform1i(U('uH2'),9);gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,getT('hT1'));gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,getT('hT2'));
+  for(const[s,nm]of[['L','uCL'],['R','uCR']]){const h=hand[s],k=h.k*h.k*(3-2*h.k),ca=META.poses[h.a].c,cb=META.poses[h.b].c,c=ca.map((v,i)=>v+(cb[i]-v)*k);
+    const m=(c[1]+c[2]+c[3]+c[4])/4;gl.uniform4f(U(nm+'1'),c[0],c[1],c[2],c[3]);gl.uniform4f(U(nm+'2'),c[4],Math.max(c[0],0.5*m),Math.max(c[4],0.7*m),m);}
+  gl.uniform1i(U('uMicD'),6);gl.uniform1i(U('uMicV'),7);gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,getT('micD'));gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,getT('micV'));gl.uniform1f(U('uMic'),+$('sMi').value/100);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,getT('armT'));gl.uniform1f(U('uTen'),+$('sTe').value/100);gl.uniform1f(U('uWr'),+$('sWr').value/100);
   function bind(a,n,s,x){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,getT(a));gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,getT(n));gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,getT(s));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,getT(x));}
   gl.bindVertexArray(vao);
   bind('torso'+tone,'torsoN','torsoS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nt,gl.UNSIGNED_INT,0);
