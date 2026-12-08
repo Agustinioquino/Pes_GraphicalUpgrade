@@ -76,7 +76,9 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     float zSa = abs(zS);
     float dz = (zR - zS) * zSgn;
     float bias = 0.002 + 0.0006 * zSa;
-    if (dz <= bias || (zC - zS) * zSgn <= 0.02 + 0.0015 * zA) continue;
+    // (08/12, Agustin: "en el rostro marcar mas las sombras, agregar definicion y detalle") en la piel basta con que el oclusor este 6 mm
+    // mas cerca de la camara (antes 2 cm: la aleta de la nariz, el labio, el parpado y las arrugas hondas no llegaban a tapar)
+    if (dz <= bias || (zC - zS) * zSgn <= (skinR ? 0.006 + 0.0010 * zA : 0.02 + 0.0015 * zA)) continue;
     // material del oclusor
     uint mtS = (uint)(g_NormalTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z * 1023 + 0.5) & 15;
     float tagS = g_SpecularTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z;
@@ -84,7 +86,7 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     bool skinO  = mtS == 0 && abs(tagS - 0.98039) < 0.003;
     bool hairO  = mtS == 0 && abs(tagS - 0.98823529) < 0.0015;
     bool clothO = mtS == 0 && abs(tagS - 0.9607843) < 0.002;
-    float thBase = skinO ? 0.07 : (hairO ? 0.06 : (clothO ? 0.09 : 0.20));
+    float thBase = skinO ? (skinR ? 0.045 : 0.07) : (hairO ? 0.06 : (clothO ? 0.09 : 0.20));   // (08/12) piel sobre piel: mas fino = rasgos mas definidos, sin parches
     float thick = thBase * thkK + 0.004 * zSa;
     if (dz >= thick) continue;
     float s = t * iz1 * zR;                                   // fraccion del rayo en el mundo (t es en pantalla)
