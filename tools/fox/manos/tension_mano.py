@@ -73,6 +73,15 @@ for o, sd in ((1, 'l'), (2, 'r')):
             for j in range(len(L)):
                 h += 0.30 * g((s - (jn[j] + 0.5 * L[j])) / (0.30 * L[j])) * onf * palm_ * (1 - nl)
         hgt[k] = h
+    # (08/12 referencias de anatomia de superficie) juncturae tendinum: bandas oblicuas que unen el tendon del anular con el del medio
+    # y el del menique, cerca de los nudillos (canal del anular); primer interoseo dorsal: el abultamiento del dorso entre el pulgar y
+    # el indice al cerrar el pulgar contra el indice (canal del pulgar)
+    def tline(f, t): m_ = np.asarray(H['J'][f]['joints'][0]); w_ = wr + 0.35 * (((m_ - wr) @ H['lat']) * H['lat']); return w_ + t * (m_ - w_)
+    for f2, t1, t2 in (('middle', 0.74, 0.80), ('pinky', 0.74, 0.82)):
+        dt, tt = seg_dist(Pq, tline('ring', t1), tline(f2, t2), dor)
+        hgt[3] += 0.30 * g(dt / (1.1 * MM)) * ss(tt / 0.15) * ss((1 - tt) / 0.15) * dw * (facing > 0.2)
+    tb = np.asarray(H['segs']['thumb'][0]); im_ = np.asarray(H['J']['index']['joints'][0]); c_ = tb + 0.38 * (im_ - tb)
+    hgt[0] += 1.0 * dome(Pq, c_, dor, 8.0 * MM) * np.clip(dw + 0.3, 0, 1) * (1 - nl)
     # palma (coordenadas del plano de la palma en mm; u: menique -> indice, v: muneca -> nudillos)
     uv = hd.palm_uv(Pq); ui, um, ur, up_ = hd.mcp_uv[:, 0]; vi, vm, vr, vp = hd.mcp_uv[:, 1]; sp = (ui - up_) / 3.0
     def ell(cu, cv, ru, rv): return g(np.sqrt(((uv[:, 0] - cu) / ru) ** 2 + ((uv[:, 1] - cv) / rv) ** 2))
