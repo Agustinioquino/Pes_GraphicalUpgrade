@@ -130,11 +130,20 @@ for nm_, key_ in (('pes_limb_micro_d.dds', 'micD'), ('pes_limb_micro_v.dds', 'mi
 # relieve de tension: brazo = musculo marcado (campo de pes_arm_musc) + banda de venas / tendones; mano = arrugas de flexion (w de pes_veins_arm)
 mz = np.load('/home/user/w/arrugas/arm_musc_2k.npz'); bd = np.load('/home/user/w/arrugas/arm_tenso_band.npy').astype(np.float64)
 tsx = 0.5 * mz['sx'].astype(np.float64) + 1.3 * bd[0]; tsy = 0.5 * mz['sy'].astype(np.float64) + 1.3 * bd[1]
-rv = open(os.environ.get('VEINS', PK + 'textures/pes_veins_arm.dds'), 'rb').read(); hv = 148 if rv[84:88] == b'DX10' else 128
-vw = np.frombuffer(rv, np.uint8, count=2048 * 2048 * 4, offset=hv).reshape(2048, 2048, 4)[..., 3].astype(np.float64) / 255.0
-hh = (vw - 0.5) * 6.0; gx = np.zeros_like(hh); gy = np.zeros_like(hh); gx[:, 1:-1] = (hh[:, 2:] - hh[:, :-2]) * 0.5; gy[1:-1] = (hh[2:] - hh[:-2]) * 0.5
-Zb = np.load('/home/user/w/tex/bake4k_o7.npz'); hmk = np.zeros((2048, 2048), bool); mh_ = Zb['owner'] != 3; hmk[Zb['ys'][mh_].astype(int) // 2, Zb['xs'][mh_].astype(int) // 2] = True
-tsx = np.where(hmk, -gx, tsx); tsy = np.where(hmk, -gy, tsy); print('tension: pendiente max brazo %.2f mano %.2f' % (np.abs(tsx[~hmk]).max(), np.abs(tsx[hmk]).max()))
+# (08/12 c, Agustin: "las arrugas son de baja calidad y feas" + "el musculo marcado deberia marcar la mano tambien") sin arrugas de
+# flexion aparte. Mano tensa = lo que el relieve de la mano YA trae a escala de tendones / nudillos / venas (pendientes del normal
+# entre 1.4 y 8 mm), mas marcado, en el dorso; entra de a poco desde la muneca. Va con el mismo control que el musculo del brazo.
+from scipy.ndimage import gaussian_filter as _gf
+Zb = np.load('/home/user/w/tex/bake4k_o7.npz'); hmk = np.zeros((2048, 2048), bool); mh_ = Zb['owner'] != 3; hy_ = Zb['ys'][mh_].astype(int) // 2; hx_ = Zb['xs'][mh_].astype(int) // 2; hmk[hy_, hx_] = True
+nb_ = np.load(os.environ.get('NRM2K', '/tmp/wf/arm_nrm_2k.npy')).astype(np.float64); nx_ = (nb_[..., 0] - 127.5) / 127.5; ny_ = (nb_[..., 1] - 127.5) / 127.5
+nz_ = np.sqrt(np.clip(1 - nx_ ** 2 - ny_ ** 2, 0.04, 1)); hf_ = hmk.astype(np.float64)
+def _bp(a): return (_gf(a * hf_, 4) / np.maximum(_gf(hf_, 4), 1e-3) - _gf(a * hf_, 24) / np.maximum(_gf(hf_, 24), 1e-3)) * hf_
+dor_ = np.asarray(Image.fromarray(mm[..., 0].astype(np.uint8)).resize((2048, 2048), Image.BILINEAR)).astype(np.float64); pal_ = np.asarray(Image.fromarray(mm[..., 1].astype(np.uint8)).resize((2048, 2048), Image.BILINEAR)).astype(np.float64)
+dw_ = dor_ / np.maximum(dor_ + pal_, 1.0)
+Wp_ = np.array([0.5958, 1.0782, 0.0630]); Ap_ = np.array([0.6661, -0.7404, 0.0902]); Ph_ = Zb['P'][mh_].astype(np.float64); sw_ = np.zeros((2048, 2048)); sw_[hy_, hx_] = (np.c_[np.abs(Ph_[:, 0]), Ph_[:, 1:]] - Wp_) @ Ap_
+fw_ = np.clip(sw_ / 0.03, 0, 1); KT = float(os.environ.get('KTH', '3.0'))
+hsx = KT * _bp(nx_ / nz_) * dw_ * fw_; hsy = KT * _bp(ny_ / nz_) * dw_ * fw_
+tsx = np.where(hmk, hsx, tsx); tsy = np.where(hmk, hsy, tsy); print('tension: pendiente max brazo %.2f mano %.2f (p99 %.2f)' % (np.abs(tsx[~hmk]).max(), np.abs(tsx[hmk]).max(), np.percentile(np.abs(hsx[hmk]), 99)))
 tex['armT'] = jpg(np.stack([127.5 + tsx / 1.2 * 127.5, 127.5 + tsy / 1.2 * 127.5, hmk * 255.0], -1), 2048, 93)
 ts = ld(TB + 'torsob_srm.ftex'); tex['torsoS'] = jpg(np.stack([ts[..., 0], ts[..., 1], np.full(ts.shape[:2], 255.0)], -1), 1024, 90)
 meta = dict(nv=base, nt=nt, nl=nl, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],

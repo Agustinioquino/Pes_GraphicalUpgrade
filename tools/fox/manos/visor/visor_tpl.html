@@ -34,7 +34,7 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <h2>Tono de piel</h2><div class="row" id="tones"></div>
   <h2>Qué se ve</h2><div class="row" id="modes"></div>
   <label><input type="checkbox" id="nm" checked> Relieve (normal map)</label>
-  <label>Microdetalle del relieve (mosaico del juego) <span id="vMi"></span></label><input type="range" id="sMi" min="0" max="150" value="100">
+  <label>Microdetalle del relieve (mosaico del juego) <span id="vMi"></span></label><input type="range" id="sMi" min="0" max="150" value="0">
   <h2>Cámara</h2><div class="row" id="views"></div>
   <h2>Pose de los brazos</h2>
   <label>Hombro (bajar el brazo) <span id="vS"></span></label><input type="range" id="sS" min="0" max="80" value="35">
@@ -45,8 +45,8 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <label>Codo derecho <span id="vE2"></span></label><input type="range" id="sE2" min="0" max="130" value="25">
   </div>
   <h2>Tensión</h2>
-  <label>Músculo marcado del brazo <span id="vTe"></span></label><input type="range" id="sTe" min="0" max="100" value="0">
-  <label>Arrugas de flexión de la mano <span id="vWr"></span></label><input type="range" id="sWr" min="0" max="100" value="0">
+  <label>Músculo marcado (brazo y mano) <span id="vTe"></span></label><input type="range" id="sTe" min="0" max="100" value="0">
+  <div style="display:none"><label><span id="vWr"></span></label><input type="range" id="sWr" min="0" max="100" value="0"></div>
   <h2>Pose de las manos</h2>
   <label>Mano izquierda</label><select id="pL"></select>
   <label>Mano derecha</label><select id="pR"></select>
@@ -91,7 +91,7 @@ void main(){
   vec3 n=normalize(vN);
   vec3 t=normalize(vT.xyz-n*dot(vT.xyz,n)); vec3 b=cross(n,t)*(vT.w<0.0?-1.0:1.0);
   vec2 nt=texture(uNrm,vUV).xy*2.0-1.0; nt*=uNm; vec3 nb=vec3(nt,sqrt(clamp(1.0-dot(nt,nt),0.0,1.0)));
-  vec3 tn=texture(uTn,vUV).rgb; vec2 tsl=(tn.rg-0.5)*2.4*uLimb; float tk=mix(uTen,uWr,step(0.5,tn.b));
+  vec3 tn=texture(uTn,vUV).rgb; vec2 tsl=(tn.rg-0.5)*2.4*uLimb; float tk=uTen;
   if(uMode==7){ nb=normalize(vec3(tsl*max(tk,1.0),1.0)); } else if(tk>0.0){ nb=normalize(vec3(nb.xy/max(nb.z,0.2)+tsl*tk,1.0)); }
   // microdetalle del juego (pes_limb_micro.hlsli): mosaico de 20 mm de piel proyectado desde los tres ejes de la posicion de reposo;
   // dorso (surcos en rombos, poros) y palma (crestas); el fondo del surco baja el brillo y sube la rugosidad
