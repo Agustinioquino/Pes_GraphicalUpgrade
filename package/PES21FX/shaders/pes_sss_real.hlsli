@@ -17,6 +17,7 @@
 //  Muestreo: 30 muestras por pixel (10 por canal) repartidas segun el propio perfil (importancia), giradas por pixel y, con x331, por
 //  cuadro (el TAA las junta). Fila 95: w on, x ancho (1 = real), y fuerza (1 = real). y100 = lo fino difunde algo mas ancho.
 
+#include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
 // perfil de Burley sin constantes: R(r) = (e^(-r/d) + e^(-r/3d)) / (d r)
 float3 PesSssR(float r, float3 d) { r = max(r, 1e-3); return (exp(-r / d) + exp(-r / (3.0 * d))) / (d * r); }
 float3 PesSssPos(float2 uv, float z) {
@@ -48,8 +49,39 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   dmm = max(dmm * widthScale, 0.05);
   float mmToPx = 0.001 * pxm;
   float reach = dmm.r * 3.0 * mmToPx;
-  if (reach < 0.6) return float4(c0, 1);   // de lejos el disco no llega a un pixel: lo resuelve la piel pre-integrada de las luces
-  float nearK = smoothstep(0.6, 1.6, reach);
+  float4 P544 = IniParams.Load(int2(544,0));
+  bool sssV3 = all(P544 == 0.0) || P544.x > 0.5;
+  // (24/11 ru34vc o) v3: arranca antes (media distancia: la cara de la tele ya tiene SSS, antes salia plastica hasta ocupar el doble)
+  float reachMin = sssV3 ? 0.4 : 0.6;
+  bool v5 = PesSkinV5();
+  float nearK5 = PesV5NearK(1.0 / max(pxm, 1e-5));   // (03/12 08uxdh) piel v5: la MISMA medida con la que las pasadas del sol apagan la pre-integrada
+  if (v5 && IniParams.Load(int2(616, 0)).z > 0.5) return float4(lerp(float3(0.5, 0, 0), float3(0, 0.5, 0), nearK5) * (0.3 + Lum(c0)), 1);   // diagnostico z616
+  if (v5 ? nearK5 <= 0.0 : reach < reachMin) return float4(c0, 1);   // de lejos el disco no llega a un pixel: lo resuelve la piel pre-integrada de las luces
+  float nearK = v5 ? nearK5 : smoothstep(reachMin, sssV3 ? 1.2 : 1.6, reach);
+  // (24/11 ru34vc o) v3 FUNCIONAMIENTO: donde la luz que llega es pareja alrededor (mejilla al sol, frente a la sombra entera) difundir no
+  // cambia nada (los pesos conservan la energia): 4 lecturas al alcance del rojo y, si nada se aparta mas de 2 %, se sale. Las 21 + 6
+  // lecturas quedan para los bordes de sombra, los pliegues y los rasgos: la mayor parte de la piel en pantalla no paga el disco.
+  // (03/12 08uxdh) piel v5: la salida rapida miraba solo a 1.5 veces el alcance del rojo, pero mas de la mitad del perfil (51 %) queda mas lejos:
+  // un pixel a 2-3 alcances de un borde de sombra salia sin difundir y el de al lado si (escalon). Ahora 8 lecturas a 1.2 y 3 alcances,
+  // por canal
+  if (v5) {
+    float dv = 0.0; float3 cm = max(c0, 1e-4);
+    [unroll] for (int e = 0; e < 8; e++) {
+      float a = e * 0.7853982 + 0.3926991;
+      float rr = min(dmm.r * (e < 4 ? 1.2 : 3.0) * mmToPx, 110.0);
+      float2 uvE = saturate(uv + float2(cos(a), sin(a)) * rr * rb);
+      float3 d3 = abs(inLight.SampleLevel(sPoint, uvE, 0).xyz - c0) / cm;
+      dv = max(dv, max(d3.r, max(d3.g, d3.b)) * (IsSkin(uvE) ? 1.0 : 0.0));
+    }
+    if (dv <= 0.02) return float4(c0, 1);
+  } else if (sssV3) {
+    float l0 = Lum(c0), dv = 0.0; float rr = dmm.r * 1.5 * mmToPx;
+    [unroll] for (int e = 0; e < 4; e++) {
+      float2 o = float2(e == 0 ? 1 : (e == 1 ? -1 : 0), e == 2 ? 1 : (e == 3 ? -1 : 0)) * rr * rb;
+      dv = max(dv, abs(Lum(inLight.SampleLevel(sPoint, saturate(uv + o), 0).xyz) - l0));
+    }
+    if (dv <= 0.02 * max(l0, 1e-4)) return float4(c0, 1);
+  }
   float3 P0 = PesSssPos(uv, z0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))) + (IniParams.Load(int2(331, 0)).x > 0.5 ? frac(m_timeParam.z * 7.31) : 0.0));
   // el pixel del centro: una muestra a la distancia de medio pixel (el perfil diverge en 0)
@@ -73,12 +105,41 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float3 Ps = PesSssPos(uvS, m_projectionParam.z / (dRaw - m_projectionParam.w));
     float r3 = max(length(Ps - P0) * 1000.0, rmm);          // distancia real entre los dos puntos de la piel, mm
     float pdf = dot(PesSssR(rmm / capS, dmm), 1.0 / 3.0);          // con que densidad se eligio este punto (mezcla de los tres canales)
-    float3 w = PesSssR(r3, dmm) / max(pdf, 1e-9) * skS;
+    // (30/11 sg9jj5) de muy cerca (capS < 1) el disco se encoge entero: el peso va con la distancia real en la misma escala que el
+    // muestreo (r3 / capS). Antes se pesaba con r3 sin escalar: el centro pesaba de mas y en los primeros planos la piel casi no difundia
+    float3 w = PesSssR(r3 / capS, dmm) / max(pdf, 1e-9) * skS;
     acc += w * inLight.SampleLevel(sPoint, uvS, 0).xyz;
     wsum += w;
   }
   float3 sss = acc / max(wsum, 1e-6);
-  float k = saturate(P.y) * nearK * skin0;
+  // (24/11 ru34vc o) v3 VISUAL: SEGUNDA CAPA, la dermis profunda (d'Eon y Luebke 2007: la piel son varias capas; la profunda, con
+  // sangre, solo devuelve rojo y lo lleva ~3 veces mas lejos). Seis lecturas mas, solo para el rojo, con el perfil a 3 veces el alcance:
+  // un resplandor rojo suave alrededor de los bordes de sombra (nariz sobre la mejilla, menton sobre el cuello) y en las orejas, que la
+  // capa de arriba sola no da. Pesa 22 % del rojo (z544, 0.22); el verde y el azul no cambian.
+  if (sssV3 && !v5) {   // (03/12 08uxdh) piel v5: sin la capa roja extra (la dispersion de Burley por canal ya lleva el rojo mas lejos)
+    float deepK = (P544.z > 0.0 ? saturate(P544.z) : 0.15);   // (24/11 q) 0.22 -> 0.15
+    float dR = dmm.r * 2.0 * capS;   // (24/11 q) 3 -> 2 veces: la capa profunda no arrastra la sombra de la nariz al labio
+    float aR = 0.0, wR = 0.0;
+    { float wc = PesSssR(rC, dR.xxx).x; aR = wc * c0.r; wR = wc; }
+    [unroll] for (int j = 0; j < 6; j++) {
+      float rmm = kSssX[j] * dR;
+      float a = rot + 1.0471976 + j * 2.3999632;
+      float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * mmToPx) * rb;
+      if (any(uvS < 0.0) || any(uvS > 1.0) || !IsSkin(uvS)) continue;
+      float skS = PesSkinK(uvS); if (skS <= 0.0) continue;
+      float dRaw = inDepth.SampleLevel(sPoint, uvS, 0).x;
+      if (mmW2 > 0) { float mz = inMouth.Load(int3(min((uint2)(uvS / rb), uint2(mmW2 - 1, mmH2 - 1)), 0)); if (mz > 0.0 && abs(mz - dRaw) <= 1e-6 + 2e-4 * abs(dRaw)) continue; }
+      float3 Ps = PesSssPos(uvS, m_projectionParam.z / (dRaw - m_projectionParam.w));
+      float r3 = max(length(Ps - P0) * 1000.0, rmm);
+      float w = PesSssR(r3, dR.xxx).x / max(PesSssR(rmm, dR.xxx).x, 1e-9) * skS;
+      aR += w * inLight.SampleLevel(sPoint, uvS, 0).r; wR += w;
+    }
+    sss.r = lerp(sss.r, aR / max(wR, 1e-6), deepK * saturate(wR / max(wR + 1e-3, 1e-6)));
+  }
+  // (24/11 ru34vc m) 544 PIEL v3. Agustin 05:53: "mejora el sss y el trabajo de las sombras de la cara, un 200%". Con y95 < 1 quedaba
+  // mezclada la luz sin difundir (borde de sombra nitido y gris encima del difuso): con v3 la dispersion va ENTERA, como la piel real
+  // (los pesos ya conservan la energia: no aclara ni oscurece, solo mueve la luz). y95 vale solo con v3 apagada. Fila sin cargar = v3 on
+  float k = ((sssV3 || v5) ? 1.0 : saturate(P.y)) * nearK * skin0;
   float3 o = lerp(c0, sss, k);
   if (any(isnan(o)) || any(isinf(o))) o = c0;
   return float4(o, 1);

@@ -71,6 +71,23 @@ float3 PESSunTintFinal(float3 c, float warm, float sinElev, float kSun)
   float3 t = c * Tn * (dot(c, LW) / max(dot(c * Tn, LW), 1e-4));
   return lerp(c, t, saturate(AT.z > 0.0 ? AT.z : 1.0) * saturate(kSun));
 }
+// (12/11 23:50, Agustin: "en las sombras que no cambie el color a otro") color del sol tal como lo deja PESSunColor en las pasadas del
+// sol, solo los pasos de color (z4 realismo con el sol bajo, calidez de la curva del dia, atmosfera fisica x121; la intensidad no) y con
+// luminancia 1. c = color del archivo de luz (m_lightColor0, en la composicion pLc_color), sinE = seno de la altura del sol. Lo usa la
+// composicion (619, x447: la sombra del pasto con el mismo verde que al sol). Si cambia el color en PESSunColor, cambiarlo aca tambien
+float3 PESSunChroma(float3 c, float sinE)
+{
+  const float3 LW = float3(0.2126, 0.7152, 0.0722);
+  float4 S4c = IniParams.Load(int2(4,0));
+  float kSc = saturate((c.r / max(c.b, 1e-4) - 0.85) * 4.0);              // sol real (luz calida); de noche las torres casi no cambian
+  float lowC = 1.0 - smoothstep(0.10, 0.60, sinE);
+  float3 tintC = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), lowC);
+  float kC = (S4c.z > 0 ? saturate(S4c.z) : 0.0) * kSc;
+  float3 rC = lerp(c, dot(c, LW) * tintC / dot(tintC, LW), kC);
+  PESDay dyC = PESDayCurve(sinE, kSc);
+  rC = PESSunTintFinal(rC, dyC.warm, sinE, kSc);
+  return rC / max(dot(rC, LW), 1e-5);
+}
 // tinte azulado de la luz ambiente en la hora azul
 float3 PESBlueTint(float3 c, float blue)
 {
@@ -167,6 +184,15 @@ float PESSkinSharpRough(float roughG, float k)
 {
   float r = clamp(roughG * 0.45, 0.12, 0.32);
   return lerp(0.18, r, saturate(k));
+}
+// (12/11, piel v2 w124) visibilidad de Smith-GGX correlacionada (Heitz 2014, la de UE5 / Filament) del lobulo fino. Sin v2 queda el
+// 0.25 fijo de antes, que es el valor justo solo de frente: con luz rasante y en el borde de la cara el brillo quedaba corto. La
+// usan las 7 pasadas del sol y pes_skinlight (focos), asi el brillo fino es el mismo con cualquier luz
+float PESSkinVis(float nl, float nv, float a4)
+{
+  if (IniParams.Load(int2(124, 0)).w < 0.5) return 0.25;
+  nl = max(nl, 1e-3); nv = max(nv, 1e-3);
+  return min(0.5 / max(nl * sqrt(nv * nv * (1.0 - a4) + a4) + nv * sqrt(nl * nl * (1.0 - a4) + a4), 1e-4), 1.0);
 }
 // oclusion del lobulo fino: el piso de 0.3 hacia brillar el fondo de pliegues y comisuras aunque la cara bajara ahi la
 // intensidad especular (cavidades x35 / t23). Con k = 1 el piso se apaga solo donde la intensidad cae casi a cero.
@@ -294,6 +320,7 @@ float3 PESSkinLocus(float3 alb, float k) {
   float3 o = lerp(c, tgt, w) * sum;
   return o * (L / max(dot(o, float3(0.2126, 0.7152, 0.0722)), 1e-4));
 }
+#include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
 #endif
 
 // (31/10) sombra alineada por shader (w337): el motor arma m_shadowProjection con la vista -> mundo al reves ([R | c] en vez
@@ -316,3 +343,15 @@ float3 PESShadowAlign(float3 p, float4x4 mv, float on) {
   q.z = (V0.z * V0.x + V1.z * V0.y + V2.z * V0.z) * p.x + (V0.z * V1.x + V1.z * V1.y + V2.z * V1.z) * p.y + (V0.z * V2.x + V1.z * V2.y + V2.z * V2.z) * p.z;
   return sgn * q;
 }
+// (24/11 ru34vc p) 544 PIEL v3: contraluz con fuerza real. Agustin 05:56: "falta el detalle de contraluz con el sss tambien". Con z64 bajo
+// la luz que cruza orejas, nariz y dedos casi no se veia; con v3 la transmision por el grosor medido va al menos a 1 (la real) y, como
+// se suma a la luz difusa antes de la pasada de SSS, sale difundida con las dos capas (roja profunda incluida). Sin v3: z64 tal cual
+// (28/11 ru34vc t) Agustin 19:15 video: con la contraluz al maximo (z64 2.5) la sien bajo el pelo y la frente se ponian naranjas:
+// el grosor medido ahi es el aire entre el pelo y la piel. Con v3/v4 la contraluz solo pasa por las zonas finas del mapa de SSS
+// (orejas, aletas de la nariz, labios, parpados): en las gruesas (frente, sien, mejilla) el peso es 0 en vez de 0.35 (5 pasadas del
+// sol, pes_skinlight, pes_ssss_inc).
+// (29/11 ru34vc u) Agustin: 'la contraluz no es notoria'. Con v3/v4 la transmision por las zonas finas empieza con el sol de costado
+// (dot(L,-n) desde -0.3 en vez de 0): el borde de la oreja y la aleta de la nariz se encienden rojizos con el sol lateral, no solo de atras.
+// (28/11 ru34vc s) 544 piel v3/v4 prendida (fila sin cargar = si)
+bool PesSkinV3On() { float4 p = IniParams.Load(int2(544,0)); return all(p == 0.0) || p.x > 0.5; }
+float PesV3Trans(float z64) { float4 p = IniParams.Load(int2(544,0)); return (all(p == 0.0) || p.x > 0.5) ? max(z64, 0.6) : z64; }   // (28/11 r) 1 -> 0.6: con 1 las manchas naranjas de grosor mal medido (sien bajo el pelo) se triplicaban
