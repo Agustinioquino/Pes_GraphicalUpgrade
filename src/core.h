@@ -361,7 +361,7 @@ extern std::atomic<int> g_depthClearZero, g_depthClearOne;
 bool FaceGenLookup(ID3D11DeviceContext* c, ID3D11ShaderResourceView** outA, ID3D11ShaderResourceView** outB, FaceGenExtra* ex);
 // (04/11) cejas con hebras v2: repetir el dibujo de la cara con el GS de hebras (facegen.cpp; el dibujo lo hace hooks.cpp)
 // (03/12 55gg2s) pestanas 3D (lash3d.cpp, fila 562)
-bool Lash3DHair(); bool Lash3DHairReady(); ID3D11GeometryShader* Lash3DHairGS(); ID3D11GeometryShader* Lash3DHairShGS(); ID3D11PixelShader* Lash3DHidePS(); void Lash3DHairNote();   // (06/12 55gg2s) w562 = 2 hebras 3D
+bool Lash3DHair(); bool Lash3DHairReady(); ID3D11GeometryShader* Lash3DHairGS(); ID3D11GeometryShader* Lash3DHairShGS(); ID3D11PixelShader* Lash3DHidePS(); void Lash3DHairNote(); bool Lash3DPassBegin(ID3D11DeviceContext* c); void Lash3DPassEnd(ID3D11DeviceContext* c);   // (06/12 55gg2s) w562 = 2 hebras 3D
 bool Lash3DOn(); bool Lash3DIsLash(uint64_t vsHash, uint64_t psHash); bool Lash3DBefore(ID3D11DeviceContext* c); int Lash3DExtraLayers(); bool Lash3DLayersBegin(ID3D11DeviceContext* c);
 bool Lash3DAtlasReady(); ID3D11GeometryShader* Lash3DAtlasGS(); ID3D11PixelShader* Lash3DAtlasPS(); ID3D11SamplerState* Lash3DAtlasSampler(); ID3D11Buffer* Lash3DCB(int i); void Lash3DAtlasNote(int heads); void Lash3DReload();
 ID3D11GeometryShader* BrowAtlasGS(uint64_t vsHash);   // (07/11 c) GS de las hebras para el atlas de sombra de las cabezas (nullptr = no compilo / pestanas)

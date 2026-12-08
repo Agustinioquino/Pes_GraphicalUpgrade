@@ -12,7 +12,7 @@
 //    cada uno con su angulo; las puntas de un mechon se juntan; largo = 0.75 del largo pintado de esa cara x perfil.
 //  - grosor real (0.10 mm arriba, 0.07 abajo) afinado hasta la punta; mas fino que el pixel = cobertura (sin centelleo).
 // Fila 562: w = 2 hebras | y = curva (1 = la de la vista previa) | x = cantidad (0 = la de la vista previa; 1 = +25 %...) |
-// z = sombra de contacto. (07/12) Se dibujan mientras el ojo mida mas de ~12 px en pantalla (no depende de y75). Con PES_SHADOW: la sombra del pelo sobre el ojo / parpado.
+// z = sombra de contacto. (08/12) Se dibujan con el ojo de 30 px o mas en pantalla; mas chico se ve la tira del juego (pes_lashhair_near.hlsli). Con PES_SHADOW: la sombra del pelo sobre el ojo / parpado.
 #define PES_SEG 6
 #define PES_HPI 3            // pelos por instancia: 3 x 14 vertices x 24 escalares = 1008 (tope 1024)
 #define PES_INST 12          // lugares por triangulo (12 x 0.29 mm = 3.5 mm de lado de raiz)
@@ -33,6 +33,7 @@ cbuffer cVSScene : register(b2)
   float4 m_shadowMapResolutions;
 }
 Texture1D<float4> IniParams : register(t120);
+#include "pes_lashhair_near.hlsli"
 #ifdef PES_SHADOW
 cbuffer cPSSystem : register(b0)
 {
@@ -135,8 +136,8 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float vpH = m_viewportSize.y > 16.0 ? m_viewportSize.y : 1080.0;
   // (07/12) por TAMANO EN PANTALLA, no por metros: las tomas de TV y las repeticiones ven la cara de cerca con zoom desde mas de
   // y75 (2 m en su ini) y ahi la tira ya estaba oculta y las hebras se cortaban. Un ojo de menos de ~12 px de ancho no las dibuja
-  float ppm = abs(m_projection[1].y) * vpH * 0.5 / zc;            // pixeles por metro a esa distancia
-  if (ppm * 0.019 < 12.0 && P75.z < 2.5) return;
+  // (08/12 esonaq) la regla es la misma que deja ver la tira original (pes_lashhair_near.hlsli): donde no hay hebras esta la tira
+  if (!PesLashHairNear(zc, P75.z)) return;
   // mapa uv -> vista del triangulo
   float2 uv0 = v[0].uv, uv1 = v[1].uv, uv2 = v[2].uv;
   float3 e1 = P1 - P0, e2 = P2 - P0;

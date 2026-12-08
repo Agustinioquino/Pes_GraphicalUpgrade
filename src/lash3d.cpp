@@ -27,6 +27,7 @@ static ID3D11SamplerState* s_smp = nullptr;
 static ID3D11GeometryShader* s_hairGS = nullptr;     // (06/12) w562 = 2: hebras 3D
 static ID3D11GeometryShader* s_hairShGS = nullptr;   // su sombra de contacto
 static ID3D11PixelShader* s_hidePS = nullptr;        // la tira plana del juego no se ve
+static ID3D11GeometryShader* s_passGS = nullptr;     // (08/12 esonaq) la tira del juego pasa salvo donde van las hebras
 static bool s_tried = false;
 static std::atomic<int> s_draws{0}, s_atDraws{0};
 
@@ -48,8 +49,9 @@ static void Ensure() {
     if (ID3DBlob* b = CompileNamedShader(L"pes_lashhair_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hairGS); b->Release(); }
     if (ID3DBlob* b = CompileNamedShader(L"pes_lashhairsh_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hairShGS); b->Release(); }
     if (ID3DBlob* b = CompileNamedShader(L"pes_lashhide_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_hidePS); b->Release(); }
-    Log("pestanas 3D (562): marcas %s %s, atlas GS %s PS %s, sampler %s; hebras 3D (w562 = 2): GS %s, sombra %s, tira oculta %s", s_cb[0] ? "si" : "NO", s_cb[1] ? "si" : "NO", s_atGS ? "si" : "NO", s_atPS ? "si" : "NO", s_smp ? "si" : "NO",
-        s_hairGS ? "si" : "NO", s_hairShGS ? "si" : "NO", s_hidePS ? "si" : "NO");
+    if (ID3DBlob* b = CompileNamedShader(L"pes_lashpass_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_passGS); b->Release(); }
+    Log("pestanas 3D (562): marcas %s %s, atlas GS %s PS %s, sampler %s; hebras 3D (w562 = 2): GS %s, sombra %s, tira oculta %s, tira de lejos (GS) %s", s_cb[0] ? "si" : "NO", s_cb[1] ? "si" : "NO", s_atGS ? "si" : "NO", s_atPS ? "si" : "NO", s_smp ? "si" : "NO",
+        s_hairGS ? "si" : "NO", s_hairShGS ? "si" : "NO", s_hidePS ? "si" : "NO", s_passGS ? "si" : "NO");
 }
 void Lash3DReload() {
     for (auto*& b : s_cb) if (b) { b->Release(); b = nullptr; }
@@ -59,6 +61,7 @@ void Lash3DReload() {
     if (s_hairGS) { s_hairGS->Release(); s_hairGS = nullptr; }
     if (s_hairShGS) { s_hairShGS->Release(); s_hairShGS = nullptr; }
     if (s_hidePS) { s_hidePS->Release(); s_hidePS = nullptr; }
+    if (s_passGS) { s_passGS->Release(); s_passGS = nullptr; }
     s_tried = false;
 }
 bool Lash3DOn() { return g_cfg.live[562][3] > 0.5f && g_cfg.live[562][3] < 1.5f; }   // tira 3D (curva + capas); w562 = 2 = hebras
@@ -67,6 +70,28 @@ bool Lash3DHairReady() { if (!Lash3DHair()) return false; Ensure(); return s_hai
 ID3D11GeometryShader* Lash3DHairGS() { return s_hairGS; }
 ID3D11GeometryShader* Lash3DHairShGS() { return g_cfg.live[562][2] > 0.001f ? s_hairShGS : nullptr; }
 ID3D11PixelShader* Lash3DHidePS() { return s_hidePS; }
+// (08/12 esonaq, Agustin: "por ahora las pestanas no se ven" / "las pestanas con hebras") la tira del juego ya no se oculta entera:
+// en su dibujo va pes_lashpass_gs, que la deja pasar tal cual salvo donde el GS de las hebras dibuja (ojo de 30 px o mas). El GS y
+// lo que lee (b2 = el del VS, t120 = parametros) se devuelven despues del dibujo (Lash3DPassEnd, mismo hilo).
+struct PassSaved { bool on = false; ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* b2 = nullptr; ID3D11ShaderResourceView* t120 = nullptr; };
+static thread_local PassSaved t_pass;
+bool Lash3DPassBegin(ID3D11DeviceContext* c) {
+    if (t_pass.on || !s_passGS || !g_dev.paramSRV) return false;
+    PassSaved& p = t_pass;
+    c->GSGetShader(&p.gs, nullptr, nullptr); c->GSGetConstantBuffers(2, 1, &p.b2); c->GSGetShaderResources(120, 1, &p.t120);
+    ID3D11Buffer* vb2 = nullptr; c->VSGetConstantBuffers(2, 1, &vb2); c->GSSetConstantBuffers(2, 1, &vb2); if (vb2) vb2->Release();
+    ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->GSSetShaderResources(120, 1, &prm);
+    c->GSSetShader(s_passGS, nullptr, 0);
+    p.on = true;
+    static std::atomic<int> n{0}; if (n.fetch_add(1) == 0) Log("pestanas 3D: primer dibujo de la tira con el GS de lejos (tira del juego hasta 30 px de ojo, hebras desde ahi)");
+    return true;
+}
+void Lash3DPassEnd(ID3D11DeviceContext* c) {
+    PassSaved& p = t_pass; if (!p.on) return;
+    c->GSSetShader(p.gs, nullptr, 0); c->GSSetConstantBuffers(2, 1, &p.b2); c->GSSetShaderResources(120, 1, &p.t120);
+    if (p.gs) p.gs->Release(); if (p.b2) p.b2->Release(); if (p.t120) p.t120->Release();
+    p = PassSaved();
+}
 void Lash3DHairNote() { static std::atomic<int> n{0}; if (n.fetch_add(1) == 0) Log("pestanas 3D: primer dibujo con hebras 3D (tira plana oculta)"); }
 bool Lash3DIsLash(uint64_t vsHash, uint64_t psHash) { return vsHash == kVSLash3D && psHash == kPSLash3D; }
 // antes del dibujo de la tira: la marca con la capa 0 en b13 del VS (la DLL guarda y devuelve el b13 anterior)
