@@ -704,7 +704,12 @@ void main(
   // dentado se veia como una escalera palida en la patilla y la sien de las genericas (donde fhMask = 1 la piel queda mate, sin
   // brillo ni translucidez). Mip 3 (8x8 texeles, ~8 mm) = transicion suave; el resto de la quinta textura sigue fino.
   float fhPaint = fhMask * (1.0 - lipM);   // (04/12 08uxdh) solo el pelo PINTADO (color oscuro de la textura): ver el vello de cerca abajo
-  if (fgOk) fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w));
+  // (04/12 08uxdh, prueba Cara 04:33) la mascara A de la quinta textura marcaba como pelo la frente entera y la oreja: ahi la piel
+  // quedaba mate (sin el brillo del juego) y con trazos de pelitos. Ahora cuenta solo donde la textura pinta algo mas oscuro que su
+  // zona (pelo pintado: nacimiento del pelo, patilla); sobre piel lisa no
+  if (fgOk) { float3 qaE = g_tex_diffuse.Sample(g_samplerAnisotropic_Clamp_s, uvD).xyz, qaA = g_tex_diffuse.SampleLevel(g_samplerAnisotropic_Clamp_s, uvD, 5.0).xyz;
+    float qaR = dot(qaE, float3(0.2126, 0.7152, 0.0722)) / max(dot(qaA, float3(0.2126, 0.7152, 0.0722)), 0.005);
+    fhMask = max(fhMask, saturate(pesFaceA.SampleBias(g_samplerLinear_Clamp_s, v2.xy, 3.0).a * 1.15) * saturate(P68.w) * smoothstep(0.9, 0.6, qaR)); }
   fhMask *= 1.0 - lipM;   // PES21 zonas: los labios no son barba
   // (08/11) barba / bigote PINTADOS: las arrugas casi no se ven a traves del pelo: se quita el 75 % de la inclinacion de la normal
   // que metieron las arrugas y se bajan igual los surcos / crestas (brillo, SSS, sombra del surco). Las barbas 3D (pes_beard) no
@@ -871,7 +876,7 @@ void main(
   }
   // 18/10 v2: solo sube la translucidez donde el grosor generado dice 'fino' (orejas, aletas, labios, parpados);
   // antes la subia en casi toda la cara y el SSS se veia ceroso y naranja
-  if (fgOk && !pesV5) r1.w = max(r1.w, FA.b * saturate(P68.z));   // (04/12 08uxdh) v5: detalle, no retoque: la translucidez queda la del juego   // 18/10: grosor de la quinta textura tal cual (la version con umbral no gusto)
+  if (fgOk) r1.w = max(r1.w, FA.b * saturate(P68.z));   // (04/12 08uxdh, Agustin: "sss real a contraluz con cartilago") vuelve con la v5: el grosor horneado de cada cara (orejas, aletas de la nariz) es lo que dibuja el cartilago a contraluz   // (04/12 08uxdh) v5: detalle, no retoque: la translucidez queda la del juego   // 18/10: grosor de la quinta textura tal cual (la version con umbral no gusto)
   if (!pesV5) r1.w = max(r1.w, 0.85 * lipM * saturate(P72.z));         // PES21 zonas: los labios son finos e irrigados (mas luz adentro)
   float thin = r1.w;
 
@@ -1042,6 +1047,14 @@ void main(
     r0.z = lerp(r0.z, max(r0.z, 0.75), sweatWet);
     r2.xyz *= lerp(1.0, 0.9, sweatWet);
   }
+  // (04/12 08uxdh, Agustin: "piel grasa") PIEL GRASA de la v5 (w616): el sebo es una pelicula fina sobre la piel (indice ~1.47, F0 ~0.036
+  // contra 0.028 de la piel seca) que alisa la superficie. Mas en la zona T (frente, nariz, bigote: el mapa de zonas que ya usa el
+  // sudor) y menos en las mejillas; nada en barba / cejas pintadas ni en los labios; dentro del poro no (el brillo se rompe en puntitos
+  // como en la piel real). El sudor 2 suma su pelicula encima a medida que el jugador se calienta
+  if (pesV5) { float oilZ = zonesOn ? saturate(FZ.r * 1.25) : 0.6;
+    float oil = PesV5Oil() * lerp(0.35, 1.0, oilZ) * (1.0 - fhMask) * (1.0 - lipM) * (1.0 - 0.6 * saturate(pesPoreC));
+    r0.w = saturate(r0.w * (1.0 - 0.45 * oil));
+    r0.z = saturate(r0.z * (1.0 + 0.30 * oil)); }
   // 4) Translucidez: la pasada de luz del motor usa este valor para el
   //    scattering subsuperficial. Subirlo da piel con luz "dentro",
   //    terminador rojizo y sombras menos duras.

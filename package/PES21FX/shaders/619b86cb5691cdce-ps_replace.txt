@@ -2493,25 +2493,18 @@ void main(
   // niebla/bruma del estadio: es lo que "lava" la imagen; x11 = cuanto se aplica (1 = original)
   float fogK = cmpOn ? saturate(P11.x) : 1.0;
   r0.xyz = r0.xyw * lerp(1.0, r1.w, fogK) + r1.xyz * fogK;
-  // === PES21 (04/12 sg9jj5) LUZ VOLUMETRICA v2 (335). Agustin: "me cansa la luz vieja del fox engine, la luz volumetrica esta mal".
-  // La v1 (31/10) sumaba sigma x color del sol x fase x largo SIN el 1/4 de la normalizacion (fase x 4 pi y el sol del juego = E / pi):
-  // con el sol bajo de frente la tribuna quedaba bajo niebla amarilla. Ademas marchaba en 16 pasos parejos hasta 150 m (pasos de 9 m:
-  // los rayos de cerca, que son los que se ven grandes, salian borrosos) y no oscurecia lo que esta detras del aire.
-  // v2, como el aire de UE5 / Frostbite pero en un solo pase:
-  //  - pasos repartidos al cuadrado (mas juntos cerca de la camara: el primer metro tiene varios pasos, el ultimo tramo uno largo)
-  //  - integral de cada tramo con su transmitancia (la luz que entra lejos llega atenuada por el aire de adelante)
-  //  - sol: sigma_s x (pi C) x fase / 4 pi, fase = 0.8 Henyey-Greenstein(z335) + 0.2 hacia atras (g -0.25): un poco de brillo de espaldas
-  //  - cielo: sigma_s x radiancia media del cielo como luz (armonicos 527, relativos al sol; 0 si la tarjeta del cielo esta apagada):
-  //    el aire lejano toma el color del cielo (celeste / gris), no el amarillo del sol
-  //  - lo de atras se apaga con la transmitancia (sigma_t = 1.1 sigma_s)
-  // Misma fila: x335 densidad (1 = 1e-3 por metro), y335 distancia maxima, z335 hacia el sol, w335 altura de la bruma; x555 rayos entre
-  // las tribunas. w12 = 4 muestra solo esta luz.
+  // === PES21 (31/10) luz volumetrica (335): rayos de sol en el aire del estadio. Se marcha por el rayo de vista desde la
+  // camara hasta el pixel (o hasta y335 m) en 16 pasos con ruido que cambia por cuadro (lo limpia el TAA del juego); cada paso
+  // prueba el SHADOW MAP DEL SOL igual que los shaders de luz (misma matriz y cascadas), asi la luz entra por los huecos del
+  // techo y los jugadores la cortan. Fase Henyey-Greenstein (z335: mas = mas brillo mirando hacia el sol), aire mas denso
+  // abajo (w335 m de altura de escala sobre la cancha). x335 = densidad (0 = apagado). w12 = 4 muestra solo esta luz.
   float3 vlDbg = 0;
   {
     float4 VL = IniParams.Load(int2(335,0));
     float3 Ld = pLc_dir.xyz;
     if (cmpOn && VL.x > 0.0 && dot(Ld, Ld) > 1e-6) {
       Ld = normalize(Ld);
+      // (31/10) la fase apunta al sol de la LUZ (Agustin: 'prefiero que los rayos sean del sol de la luz'), el mismo de las sombras
       float maxD = VL.y > 1.0 ? VL.y : 150.0;
       float zP = min(PESLinZ(uvC), maxD * 8.0);
       float2 sCv = uvC * float2(2, -2) + float2(-1, 1);
@@ -2523,26 +2516,23 @@ void main(
         float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
         if (dot(Ld, upV) < 0) upV = -upV;                                  // como el rebote del pasto: el sol siempre arriba
         float cosT = dot(Vd, Ld);
-        float g = clamp(VL.z, 0.0, 0.95);
-        float hgF = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-4), 1.5);   // HG x 4 pi (isotropo = 1)
-        const float gB = -0.25;
-        float hgB = (1.0 - gB * gB) / pow(1.0 + gB * gB - 2.0 * gB * cosT, 1.5);
-        float ph = 0.8 * hgF + 0.2 * hgB;
-        float sigS = VL.x * 1e-3, sigT = sigS * 1.1;
-        float3 skyL = max(IniParams.Load(int2(527,0)).xyz * 0.282095, 0.0);   // radiancia media del cielo / color del sol (0 sin cielo como luz)
+        float g = clamp(VL.z, -0.9, 0.95);
+        float hg = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-4), 1.5);   // HG x 4 pi (isotropo = 1)
+        float ph = lerp(1.0, hg, 0.8);
         float Hs = VL.w > 1.0 ? VL.w : 40.0;
         float resS = g_psScene.m_shadowMapResolutions.x;
         float smW = 0, smH = 0; PESShadowMap.GetDimensions(smW, smH);
         bool smOk = resS > 1.0 && smW > 1.0 && smH > 2.5 * smW;
         float bnd = 1.0 - 8.0 / max(resS, 16.0);
         float jit = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.6180339);
-        const int VN = 20;
-        float accS = 0.0, accK = 0.0, od = 0.0, tPrev = 0.0;
+        const int VN = 16;
+        float dt = dE / VN, acc = 0.0;
+        // (01/12 sg9jj5, Agustin: "luz volumetrica, luz solar") 555.x RAYOS DEL SOL ENTRE LAS TRIBUNAS: el aire del estadio quedaba todo al
+        // sol (el shadow map no tiene el techo ni las tribunas) y no habia rayos. Ahora cada paso toma tambien la sombra del techo y las
+        // tribunas por el piso (PESAirGroundVis): bajo el techo el aire queda a la sombra y la luz entra en rayos por los huecos
         float vsK = PESAirK();
         [loop] for (int vi = 0; vi < VN; vi++) {
-          float u1 = (vi + 1.0) / VN, uj = (vi + jit) / VN;
-          float t1 = dE * u1 * u1, t = dE * uj * uj;
-          float dtI = t1 - tPrev; tPrev = t1;
+          float t = (vi + jit) * dt;
           float3 Q = Vd * t;
           float hQ = g_psScene.m_eyepos.y + dot(Q, upV);
           float dens = exp(-max(hQ, 0.0) / Hs);
@@ -2565,13 +2555,11 @@ void main(
             }
           }
           [branch] if (vsK > 0.001 && lit > 0.5) lit = min(lit, PESAirGroundVis(Q, vsK));
-          float seg = sigT * dens * dtI;                                    // espesor optico del tramo
-          float w = dens * dtI * exp(-sigT * od) * (seg > 1e-5 ? (1.0 - exp(-seg)) / seg : 1.0);
-          accS += lit * w; accK += w; od += dens * dtI;
+          acc += lit * dens;
         }
         float3 sunV = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
-        vlDbg = sunV * sigS * (ph * 0.25 * accS + skyL * accK);
-        r0.xyz = r0.xyz * exp(-sigT * od) + vlDbg;
+        vlDbg = sunV * (ph * VL.x * 1e-3 * acc * dt);
+        r0.xyz += vlDbg;
       }
     }
   }

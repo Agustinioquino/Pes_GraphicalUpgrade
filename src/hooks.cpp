@@ -1611,6 +1611,13 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (arm && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* ev = MuscleEffortSRV()) { Remember(c, d, false, true, 123); c->VSSetShaderResources(123, 1, &ev); }   // (02/11) venas por esfuerzo
         // (26/10, v12.7) venas: textura en t29 del PS de la piel para los brazos y las manos (no en la sombra)
         if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* vt = VeinTexture()) { Remember(c, d, true, true, 29); c->PSSetShaderResources(29, 1, &vt); }
+        // (06/12 azl302) microdetalle de brazos y manos (pes_limb_micro.hlsli): dorso, palma y mascara del atlas de Konami en t51..t53
+        // del PS de la piel, solo en esos dibujos (sin las tres texturas no se enlaza nada y el PS no lo usa)
+        if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) {
+            ID3D11ShaderResourceView* lm[3] = { FileTextureAny("file:textures\\pes_limb_micro_d.dds"), FileTextureAny("file:textures\\pes_limb_micro_v.dds"),
+                                                FileTextureAny("file:textures\\pes_limb_micro_m.dds") };
+            if (lm[0] && lm[1] && lm[2]) { Remember(c, d, true, true, 51); Remember(c, d, true, true, 52); Remember(c, d, true, true, 53); c->PSSetShaderResources(51, 3, lm); }
+        }
         // (27/10) brazos, manos y muslos de TorsoBody para las caras reales: ArmsTextureFor al principio de BeforeDraw
         // (26/10) variantes robusto / atletico de TorsoBody (manos.cpp + pes_variants.hlsli): datos por vertice del torso y de los
         // brazos en t127 del VS (piel y sombras); en el torso, los mapas del PS de la piel en t16 / t17 / t18

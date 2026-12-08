@@ -936,9 +936,13 @@ void GrassPresent() {
               if (bladesHere && bd > bdFloor + 1e-3f) bd = (std::max)(bdFloor, bd * 0.88f); else a = (std::max)(floorA, a * 0.93f);
               const bool atFloor = a <= floorA + 1e-3f && (!bladesHere || bd <= bdFloor + 1e-3f);
               // a los 6 s de bajar (o en el minimo) se compara: menos del 30 % de pasto sacado con menos de 5 % de FPS ganados = inutil
-              if (tn - t0 > 6.0 && (atFloor || a * bd < a0 * bd0 * 0.75f) && fps < fps0 * 1.05f) {
-                  Log("pasto adaptativo: bajar el pasto no sube los FPS (%.0f con x%.2f / hojas 3D x%.2f -> %.0f con x%.2f / x%.2f): el limite es otro, vuelve al 100 %% y descansa 60 s", fps0, a0, bd0, fps, a, bd);
-                  a = 1.0f; bd = 1.0f; restUntil = tn + 60.0; fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
+              // (06/12, Agustin: "las vistas con fps adaptativos no funcionan, y solo hace que se vea peor pero no se gana mas rendimiento"; su
+              // registro: FPS 12-14 con objetivo 54, hojas 3D en el minimo x0.27 y cerca x0.60 durante minutos, pasto 27 ms de un cuadro de 75)
+              // en el minimo y todavia por debajo de la mitad del objetivo = el recorte ya no puede alcanzarlo: tambien vuelve al 100 %
+              const bool farOff = atFloor && fps < target * 0.5f;
+              if (tn - t0 > 6.0 && (farOff || ((atFloor || a * bd < a0 * bd0 * 0.75f) && fps < fps0 * 1.05f))) {
+                  Log("pasto adaptativo: bajar el pasto no %s (%.0f con x%.2f / hojas 3D x%.2f -> %.0f con x%.2f / x%.2f, objetivo %.0f): el limite es otro, vuelve al 100 %% y descansa %d s", farOff ? "alcanza ni la mitad del objetivo" : "sube los FPS", fps0, a0, bd0, fps, a, bd, target, farOff ? 300 : 60);
+                  a = 1.0f; bd = 1.0f; restUntil = tn + (farOff ? 300.0 : 60.0); fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
               }
             } else { fps0 = 0.0f; if (fps > target * 1.10f) { if (a < 0.999f) a = (std::min)(1.0f, a * 1.06f); else bd = (std::min)(1.0f, bd * 1.06f); } }   // (27/10 q) 1.03 -> 1.06: volvia al 100 % en 15 s, ahora en 8; (03/12) primero las tarjetas, despues las hojas 3D
           }
@@ -1010,6 +1014,10 @@ static bool SunVisFmtOk(DXGI_FORMAT f, bool& coarse) {
     case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
     case DXGI_FORMAT_R16G16B16A16_FLOAT: case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R32G32B32A32_FLOAT: case DXGI_FORMAT_R10G10B10A2_UNORM:
         return true;
+    // (06/12) registro de Agustin: el t14 de la composicion es R8 (formato 60, vista 61) = la sombra del sol en un solo canal, y la copia
+    // no se hacia nunca ("formato 405" cada 30 s): las hojas y la base creian estar siempre al sol. Un canal vale: PESSunVisGate lee .x
+    case DXGI_FORMAT_R8_UNORM: case DXGI_FORMAT_R16_UNORM: case DXGI_FORMAT_R16_FLOAT: case DXGI_FORMAT_R32_FLOAT:
+        return true;
     default: return false;
     }
 }
@@ -1076,7 +1084,7 @@ void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
         Log("pasto w447 sombra real en las puntas: t14 de la composicion %ux%u, formato %d (vista %d, dimension %d, muestras %u, capas %u), %s%s",
             td.Width, td.Height, (int)td.Format, (int)vd.Format, (int)vd.ViewDimension, td.SampleDesc.Count, td.ArraySize,
             isRt2 > 0 ? "es el RT2 de la pasada del sol" : (isRt2 == 0 ? "NO es el RT2 de la pasada del sol: no se copia (las puntas quedan como antes)" : "sin RT2 de la pasada del sol anotado para comparar"),
-            !fmtOk ? " | formato sin alfa suficiente: no se copia (las puntas quedan como antes)"
+            !fmtOk ? " | formato sin canal de sombra legible: no se copia (las puntas quedan como antes)"
                 : (!dimOk ? " | no es una textura 2D simple: no se copia (las puntas quedan como antes)"
                 : ((ok && coarse) ? " | alfa de 2 bits (R10G10B10A2): la penumbra queda en 4 escalones" : ""))); }
     if (!ok) { t->Release(); if (fmtOk && dimOk) s_svNotRt2++; else s_svBadFmt++; return; }
