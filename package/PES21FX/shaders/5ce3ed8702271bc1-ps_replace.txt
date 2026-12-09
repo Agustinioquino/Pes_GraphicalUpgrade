@@ -1065,6 +1065,34 @@ void main(
     r0.w = lerp(r0.w, pesRough0, pesEdgeAll);
     r1.w = lerp(r1.w, pesTrans0, pesEdgeAll);
   }
+  // (06/12 08uxdh, capturas de Agustin: el borde de adentro del parpado de abajo, el lagrimal y la comisura brillaban naranja) con la
+  // v5 la contraluz por grosor medido sale donde este valor es alto. Detras del parpado esta el ojo y detras del labio los dientes: la
+  // luz del sol no atraviesa (el atlas de grosor de la cabeza no ve el ojo y ahi media 2 mm). Parpados y labios quedan en 0.15 = sin
+  // contraluz (PesV5TransZone en las pasadas del sol); orejas y aletas de la nariz siguen igual. Zonas del UV de la cara (make_face_pores.py)
+  if (pesV5) {
+    float2 eU = float2(0.5 - abs(v2.x - 0.5), v2.y);   // los dos ojos en uno
+    float dEye = min(length((eU - float2(0.37, 0.355)) / float2(0.085, 0.035)), length((eU - float2(0.37, 0.39)) / float2(0.075, 0.025)));
+    float dLip = length((v2.xy - float2(0.5, 0.62)) / float2(0.075, 0.042));
+    r1.w = lerp(r1.w, min(r1.w, 0.15), saturate(1.0 - (min(dEye, dLip) - 1.0) / 0.10));
+  }
+  // (06/12 08uxdh, Agustin: "el tono rojizo en la piel", "mejora, agrega") rubor del esfuerzo con la v5 (antes solo con Mejoras de piel):
+  // mas sangre en la dermis = la hemoglobina se come el verde y el azul (absorbe fuerte entre 540 y 580 nm), el rojo casi no cambia.
+  // Mismo reloj (sudor del jugador), cantidad x12 y zonas y12 (mejillas, nariz, orejas; menos en piel oscura) de la tarjeta Rubor
+  if (pesV5 && P12.x > 0.0) {
+    float blV = sssMap.w > 0.01 ? sssMap.z * sssMap.w : 0.5;
+    float zoneV = saturate(0.30 + 1.10 * blV + 0.45 * saturate(thin));
+    float melV = saturate(log2(0.47 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-3)) / 2.85);
+    float flV = sweatProg * P12.x * lerp(1.0, 1.6 * zoneV * (1.0 - 0.7 * melV), saturate(P12.y)) * (1.0 - fhMask) * (1.0 - pesEdgeAll);
+    // (08/12 hilo maestro cara, fotos de Agustin 04:27-04:35: mejilla con saturacion 0.53 y oreja 0.58 contra 0.35-0.42 de la piel real al
+    // sol, "el naranja") REHECHO con el modelo de color de Jimenez 2010 (practical appearance model for dynamic facial color): el esfuerzo
+    // sube la hemoglobina de la dermis ~30-50 % en mejillas / orejas y eso mueve el color unos 5-8 puntos de a* (Lab), no 15-20. Los
+    // coeficientes de antes (0.15, 1.7, 1.3) a la mitad del partido bajaban el verde al 75 %: la cara entera se iba a naranja. Ahora la
+    // absorcion por canal es la de la oxihemoglobina escalada a ese rango (0.05, 0.55, 0.42) y se devuelve la mitad del brillo que se
+    // come (la sangre cambia el tono, la piel no se oscurece entera)
+    float lumV0 = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
+    r2.xyz *= exp(-flV * float3(0.05, 0.55, 0.42));
+    r2.xyz *= lerp(1.0, lumV0 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4), 0.5);
+  }
   // ===================================================
 
   // ---- velo de borde (fresnel) del material ----
@@ -1197,7 +1225,15 @@ void main(
       float3 Lv = normalize(float3(dot(Lw, g_psScene.m_view._m00_m10_m20), dot(Lw, g_psScene.m_view._m01_m11_m21), dot(Lw, g_psScene.m_view._m02_m12_m22)));
       float wAo = 1.0 - 0.5 * wrDepth * zK;   // (08/11, Agustin: "se ven feas") oclusion 0.57..1: con 0.15 el surco entero quedaba negro
       float wVis = saturate(abs(dot(normalize(r1.xyz), Lv)) + 2.0 * wAo * wAo - 1.0);
-      o0.xyz *= lerp(1.0, max(wVis, 0.45), 0.40);   // (09/11, "se ven oscuras") con luz rasante el surco llegaba a negro (wVis 0, 60 %): ahora nunca baja de ~78 %
+      float wOcc = lerp(1.0, max(wVis, 0.45), 0.40);   // (09/11, "se ven oscuras") con luz rasante el surco llegaba a negro (wVis 0, 60 %): ahora nunca baja de ~78 %
+      // (06/12 08uxdh, Agustin: "y a las sombras", "a la absorcion de la piel") con la v5 el fondo del pliegue toma el color de la piel
+      // (luz que rebota en las paredes del surco: el verde y el azul se absorben, el rojo sigue), en vez de gris. y95 = 0 lo deja gris
+      float3 wOccC = wOcc.xxx;
+      if (pesV5) wOccC = lerp(wOccC, PesV5OccColor(wOcc, saturate(o0.xyz * o0.xyz)), saturate(IniParams.Load(int2(95, 0)).y));
+      o0.xyz *= wOccC;
+      // (06/12 08uxdh, Agustin: "mejora, agrega") oclusion del brillo: el fondo de la arruga casi no ve el cielo ni el sol, asi que tampoco
+      // los refleja (Unreal la saca de la oclusion). Antes el fondo del pliegue brillaba como la piel lisa: piel seca y cuarteada
+      if (pesV5) r0.z *= lerp(1.0, wAo * wAo, saturate(IniParams.Load(int2(95, 0)).y));
     } }
   // ---- empaquetado normal octaedrica + translucidez ----
   r0.x = r1.w * 63 + 0.5;

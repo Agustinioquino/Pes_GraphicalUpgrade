@@ -87,6 +87,14 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
   float2 cs = float2(cos(rot), sin(rot));
   float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
+  // (08/12 vn3y3i, prueba automatica de Agustin 07:00 ARG: en "sombra del sol que llega" la cara de Messi sale toda blanca: nariz, cejas y
+  // pelo no proyectaban nada; con el SSS apagado la imagen cambiaba < 1 %) SOMBRA PROPIA DE LA CARA FISICA. Las reglas de la cara (penumbra
+  // de 1.2 cm en lo pegado, 25-45 % de luz que pasa, fuerza y309) se pusieron el 28-29/11 porque la sombra salia negra y dura: hacian a mano
+  // lo que hace la piel. Desde piel v5 el SSS en pantalla (pes_sss_real, perfil medido de 6 capas) difunde la luz del borde de la sombra de
+  // verdad (rojo hasta ~2-3 mm, verde y azul menos de 1 mm): sumar las dos cosas borraba la sombra. Con v5: sombra entera, penumbra
+  // fisica del sol (la misma de la tela, apenas mas ancha por el texel del atlas) y el borde blando y rojizo lo pone el SSS.
+  // z523 0 = fisica (fila vacia), 1 = como antes
+  bool facePhys = kind == 0 && IniParams.Load(int2(523, 0)).z < 0.5 && (all(IniParams.Load(int2(616, 0)) == 0.0) || IniParams.Load(int2(616, 0)).x > 0.5);
   float vis = 1.0;
   [unroll] for (int i = 0; i < 4; i++) {
     if (i >= n || (!v2 && i >= 3)) break;
@@ -134,6 +142,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         farF = 1.0 - smoothstep(0.06, 0.20, dBlk);
         // piel del cuerpo (brazos, piernas): penumbra fisica como la tela, apenas mas blanda en el contacto (la luz se difunde en la piel)
         rM = lerp(clamp(penK * (0.003 + 0.012 * dBlk), 0.003, searchM), rM, faceW);
+        if (facePhys) { rM = clamp(penK * (0.002 + 0.012 * dBlk), 0.0025, searchM); nearF = 0.0; farF = 0.0; }   // (08/12) sin luz que pasa: la pone el SSS
       } else {
         // penumbra fisica del sol (0.53 grados = 0.9 cm por metro) con algo de bruma: dura en el contacto, abierta lejos
         rM = clamp(penK * (0.0015 + 0.012 * dBlk), 0.002, searchM);
@@ -156,7 +165,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
     vis = min(vis, lerp(1.0, lit, edge));
     inBox = max(inBox, edge);
   }
-  return kind == 0 ? lerp(1.0, vis, lerp(1.0, saturate(U.y), faceW)) : vis;
+  return kind == 0 ? lerp(1.0, vis, facePhys ? 1.0 : lerp(1.0, saturate(U.y), faceW)) : vis;
 }
 // (02/11) vis = visibilidad del atlas; inBox = 1 dentro de la caja de alguna cabeza (con el fundido del borde)
 float PESHeadShadowAt2(float3 Pv, float nDotL, SamplerState smp, out float inBox) { return PESCharShadowCore(Pv, nDotL, smp, 0, PESCharFaceW(Pv), 0.0, 0.0, inBox); }

@@ -15,6 +15,15 @@
 #define PES_SKIN5_HLSLI
 
 bool PesSkinV5() { float4 p = IniParams.Load(int2(616, 0)); return all(p == 0.0) || p.x > 0.5; }
+// (08/12 vn3y3i, Agustin: "aumenta la distancia de renderizado de detalles de sss, sombras y demas") FILA 570 DISTANCIA DEL DETALLE:
+// multiplica la distancia hasta la que corren los detalles de cerca que se cortaban por metros (oclusion direccional 556 de 8 m,
+// micro sombras 88 de 25 m y su largo maximo, pliegues 524 de 30 m, pelusa 554 de 40 m, linea de agua del ojo de 6 m, sombra fina y
+// micro sombra de los focos sobre la cara de 6-8 m). x = cuantas veces (1 = como antes, 2 = el doble; 1..4), w on. Fila vacia = 2.
+// Las distancias son las equivalentes (corregidas por el zoom de las repeticiones). El SSS en pantalla no cambia: se corta donde
+// su perfil (3 mm) queda mas chico que medio pixel, y ahi sigue la piel pre-integrada.
+float PesDetMul() { float4 D = IniParams.Load(int2(570, 0)); if (all(D == 0.0)) return 2.0; if (D.w < 0.5) return 1.0; return clamp(D.x, 1.0, 4.0); }
+// distancia equivalente (lente de transmision normal, medio campo 0.30) dividida por la fila 570
+float PesDetDist(float zA, float projY) { return zA * min(1.0, abs(projY) / 0.30) / PesDetMul(); }
 
 // cuanto de la difusion de la piel resuelve la pasada de Burley en pantalla (0 = nada: pre-integrada; 1 = toda).
 // mpp = metros por pixel a esa distancia. Alcance = 3 veces el camino libre del rojo de una piel media (1.25 mm) x ancho (x95)
@@ -41,6 +50,25 @@ float PesV5DualRatio(float nh, float nl, float nv, float a) {
   float dual = m * PesGgxDV(nh, nl, nv, min(a * 1.69, 1.0)) + (1.0 - m) * PesGgxDV(nh, nl, nv, a * 0.5625);
   return clamp(dual / max(base, 1e-6), 0.0, 4.0);
 }
+// (08/12 hilo maestro cara, Agustin: "renovar el aspecto"; eligio "brillo de piel de dos capas") CAPA DE SEBO APARTE. Con la v5 el
+// doble lobulo solo REPARTE el brillo del juego (misma energia) y la grasa de w616 solo baja la rugosidad del material: la piel grasa
+// no tenia el reflejo fino y vivo de la pelicula de aceite / sudor que flota ENCIMA de la piel (dos interfaces: aire-sebo y sebo-piel).
+// Esta es esa segunda capa: un GGX propio, liso (rugosidad 0.16), con el Fresnel del sebo (indice 1.47 -> F0 0.036), que se suma al
+// brillo de la piel. Donde hay sebo lo dice la propia rugosidad del G-buffer: la zona T con grasa (w616) y el sudor la bajan de ~0.42
+// (piel seca) a 0.24 o menos; ahi la capa esta entera, en la mejilla seca casi nada. Fila 522 (vacia = prendida): x fuerza (1),
+// y rugosidad de la capa (0.16). Devuelve el brillo sin el color de la luz (lo pone quien llama, como el lobulo fino de antes)
+float PesV5Coat(float3 n, float3 V, float3 H, float nl, float alphaG) {
+  float4 Q = IniParams.Load(int2(522, 0)); bool def = all(Q == 0.0);
+  float k = def ? 1.0 : saturate(Q.x);
+  if (!PesSkinV5() || k <= 0.0 || nl <= 0.0) return 0.0;
+  float rC = def || Q.y <= 0.0 ? 0.16 : clamp(Q.y, 0.06, 0.45);
+  float rG = sqrt(max(alphaG, 1e-6));
+  float oil = smoothstep(0.42, 0.24, rG);
+  if (oil <= 0.0) return 0.0;
+  float aC = rC * rC;
+  float F = 0.036 + 0.964 * pow(1.0 - saturate(dot(V, H)), 5.0);
+  return PesGgxDV(saturate(dot(n, H)), nl, saturate(dot(n, V)), aC) * F * nl * oil * 0.5 * k;
+}
 // (04/12 08uxdh, Agustin: "piel grasa") cuanto sebo tiene la piel: w616 (0 = el material de Konami tal cual, 1 = bien grasa)
 float PesV5Oil() { return saturate(IniParams.Load(int2(616, 0)).w); }
 // (04/12 08uxdh, Agustin: "sol de calidad da brillos raros": manchas naranjas rayadas en el lagrimal, el borde de la nariz y el labio)
@@ -48,7 +76,18 @@ float PesV5Oil() { return saturate(IniParams.Load(int2(616, 0)).w); }
 // como finas quedaba en 7.5 por metro = 2 cm de carne dejaban pasar el 70 % del rojo, o sea el grosor medido no contaba y todo lo fino de
 // espaldas al sol se encendia. Ahora el grosor manda: w64 x 20 por metro (30 = 2 mm pasa 25 % del rojo, 4 mm 6 %, 1 cm nada); el mapa
 // pintado solo dice DONDE puede haber contraluz. Los numeros son de ajuste propio (Jimenez 2010 no da unidades), sin probar en el juego.
-float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 20.0 : w64 * (1.25 - thin); }
+// (08/12 vn3y3i, Agustin con referencias: oreja a contraluz roja-naranja encendida, "mejorar la contraluz del sss y el efecto rojizo")
+// 20 -> 8 por metro: con 20 una oreja de 4 mm dejaba pasar 6 % del rojo y casi no se veia; la piel real a 650 nm se apaga ~0.25 por mm
+// (mu_eff de tejido), o sea 4 mm de oreja dejan pasar ~35 % del rojo. Con 8: 2 mm 50 %, 4 mm 32 %, 1 cm 6 %, la mejilla (2 cm o mas) nada.
+// Verde y azul siguen muriendo en el primer milimetro: la oreja sale roja-naranja, no blanca
+float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 8.0 : w64 * (1.25 - thin); }
+// (08/12) "fino" con el grosor MEDIDO: el mapa pintado de cada cara no siempre marca la oreja (con la cara de Messi la oreja no se encendia
+// con el sol detras). Donde el atlas mide menos de 5-14 mm cuenta como fina aunque el mapa no lo diga. Parpados y labios (5ce3 los deja en
+// 0.15: detras estan el ojo y los dientes) siguen sin contraluz
+// (09/12, video de Agustin 04:16: motas rojas en la oreja del arquero con el sol detras) el corte "thin > 0.17" era un escalon sobre
+// el valor pintado del mapa, que en la oreja ronda ese numero con el ruido de la compresion: pixel si / pixel no = motas. Ahora entra
+// en rampa (0.10 a 0.30) y el grosor medido tambien en rampa
+float PesV5ThinT(float thin, float thickM) { if (!PesSkinV5()) return thin; return max(thin, 0.75 * smoothstep(0.10, 0.30, thin) * smoothstep(0.014, 0.005, thickM)); }
 // el mapa mide mal el grosor donde la piel esta casi de canto a la luz (rayas): ahi se suma el error probable (0.6 mm x pendiente, tope 6 mm)
 float PesV5TransThick(float thickM, float cBack) { if (!PesSkinV5()) return thickM; float c = clamp(cBack, 0.1, 1.0); return thickM + min(0.0006 * sqrt(1.0 - c * c) / c, 0.006); }
 // la luz que atraviesa sale solo por la piel de espaldas a la luz (del lado iluminado el grosor medido es 0 y daba el maximo)

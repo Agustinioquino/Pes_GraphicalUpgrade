@@ -114,6 +114,9 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
 float3 PESContactTint3(float cs, bool skin)
 {
   if (!skin || IniParams.Load(int2(526,0)).x < 1.5) return cs.xxx;
+  // (08/12 hilo maestro cara: "el naranja es del sss") con la piel v5 el borde rojizo lo pone la difusion medida (pes_sss_real) sobre esta
+  // misma sombra: sumar aca otro tinte rojo era contarlo dos veces (borde naranja ancho en nariz, mandibula y cuello)
+  if (PesSkinV5()) return cs.xxx;
   float m = 4.0 * cs * (1.0 - cs);
   return saturate(cs.xxx + m * float3(0.22, 0.05, 0.0));
 }

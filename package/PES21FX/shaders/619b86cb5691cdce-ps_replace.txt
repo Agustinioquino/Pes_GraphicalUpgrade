@@ -231,6 +231,11 @@ float PES445Lit(float3 Q) {
 // pasada del sol: techo, tribunas, nubes). Si ahi la sombra es de un jugador (shadow map) no cuenta: el jugador esta abajo, no tapa el
 // aire de arriba. Devuelve 1 si no se sabe (piso tapado o fuera de pantalla). k = cuanto (x555)
 float PESAirK() { float4 V55 = IniParams.Load(int2(555,0)); return all(V55 == 0.0) ? 1.0 : (V55.w > 0.5 ? saturate(V55.x) : 0.0); }
+// (08/12 yo8viw, registro de Agustin del 06/12: el t14 de la composicion es R8_UNORM, un canal) leido como float4 da .y = .z = 0 y
+// .w = 1 en toda la pantalla: la visibilidad limpia del sol (.w, w447) quedaba en 1 y todo lo que actua solo en la sombra (x447 sombra
+// con el mismo verde, 513.z, la sombra de los jugadores en el pasto) no hacia nada. Con un canal se usa .x (lleva la micro sombra de
+// x313, 0.6-1 a pleno sol, y el piso de x440: al sol entero desde 0.6, como en PESSunVisGate del pasto)
+bool PESShOne(float4 s4) { return s4.y == 0.0 && s4.z == 0.0 && s4.w >= 0.999; }
 float PESAirGroundVis(float3 Q, float k) {
   float3 Ld = pLc_dir.xyz;
   if (k <= 0.001 || dot(Ld, Ld) < 1e-6) return 1.0;
@@ -247,7 +252,8 @@ float PESAirGroundVis(float3 Q, float k) {
   float zG2 = PESLinZ(uvG2);
   // el piso se ve ahi (no hay un jugador delante; las hojas del pasto estan a pocos cm) y no es sombra de un jugador
   if (abs(zG2 - G.z) >= 0.03 * G.z + 0.35 || PES445Lit(G + upV * 0.15) < 0.5) return 1.0;
-  float vG = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0).w);
+  float4 vG4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0);
+  float vG = saturate(PESShOne(vG4) ? smoothstep(0.1, 0.6, vG4.x) : vG4.w);   // (08/12 yo8viw) t14 de un canal: ver PESShOne
   return lerp(1.0, smoothstep(0.1, 0.9, vG), k);
 }
 // (02/12 sg9jj5, Agustin: "las sombras de oclusion mejoralas, las sombras del rostro, de los ojos y las manos") 556 OCLUSION DIRECCIONAL.
@@ -529,6 +535,7 @@ void main(
   // (al sol nada que recolorear aunque haya micro sombra en .x; en la sombra como antes). w447 0 = como antes (.x)
   float kSGc = saturate(IniParams.Load(int2(447,0)).w);
   float4 pesS4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
+  if (PESShOne(pesS4)) pesS4.w = smoothstep(0.1, 0.6, saturate(pesS4.x));   // (08/12 yo8viw) t14 de un canal: ver PESShOne
   float pesShMn = lerp(saturate(pesS4.x), min(saturate(pesS4.x), saturate(pesS4.w)), kSGc);   // y57, x414, brillo SH
   float pesShMx = lerp(saturate(pesS4.x), max(saturate(pesS4.x), saturate(pesS4.w)), kSGc);   // x447
   r3.xyz = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, r0.xy, 0).xyz;
@@ -1035,6 +1042,7 @@ void main(
   // direccional 556, micro-sombras, pelusa y linea de agua del ojo 554) no se veia justo en los primeros planos. zskE = la distancia a
   // la que se veria igual de grande con un lente normal (tangente de medio campo vertical 0.30); nunca mayor que la real
   float zskE = zsk * min(1.0, abs(g_psScene.m_projectionParam.y) / 0.30);
+  float pesDetM = PesDetMul(); float zskD = zskE / pesDetM;   // (08/12) fila 570: distancia del detalle (2 = los cortes de abajo al doble)
   // (23/11 ru34vc) 534: visibilidad del cielo de lejos de este pixel (no en el pasto) y cuanto pesa en la luz de cielo / reflejos (z534)
   float4 pesSV = float4(0, 0, 0, 1);
   [branch] if (cmpOn && tyC != 3) pesSV = PESSkyVisAt(uvC, zsk);
@@ -1064,11 +1072,11 @@ void main(
       // (02/12 sg9jj5) 556 OCLUSION DIRECCIONAL (PESLocalBent): piel, ojos, manos y ropa de cerca; la boca por dentro no (regla)
       { float4 P556 = IniParams.Load(int2(556,0)); bool on556 = all(P556 == 0.0) || P556.w > 0.5;
         float kB = all(P556 == 0.0) ? 1.0 : saturate(P556.x);
-        [branch] if (on556 && tyC == 0 && !mouthM && zskE < 8.0 && (kB > 0.001 || P556.y > 0.001 || all(P556 == 0.0))) {
+        [branch] if (on556 && tyC == 0 && !mouthM && zskD < 8.0 && (kB > 0.001 || P556.y > 0.001 || all(P556 == 0.0))) {
           float rB = clamp((P556.z > 0.5 ? P556.z : 6.0) * 0.01, 0.02, 0.15);
           float jB = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.618034);
           pesLB = PESLocalBent(uvC, Pgeo, Nsk, zsk, rB, jB);
-          float fB = saturate((8.0 - zskE) / 3.0);                       // se apaga suave entre 5 y 8 m
+          float fB = saturate((8.0 - zskD) / 3.0);                       // se apaga suave entre 5 y 8 m
           pesLBok = true; pesDB = (pesLB.xyz - Nsk) * kB * fB;
           // (02/12 b, video de Agustin: "al acercarse ... las sombras en la cara") la normal doblada bajo la ceja se inclinaba hacia el
           // pasto y le sacaba el cielo a la cuenca del ojo ENCIMA de lo que ya apaga la oclusion de pantalla (GTAO): cuencas casi negras
@@ -1995,6 +2003,53 @@ void main(
         float fres3 = 0.04 + 0.96 * pow(graz3, 5.0);
         r1.xyz += sc3 * g_psScene.m_exposure.zzz * pow(nh3, 6.0) * fres3 * saturate(dot(Nsk, Ld3) * 3.0) * kW3 * 0.035 * saturate((300.0 - zsk) / 120.0);
       }
+      // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") w513 de cerca: la cera hace una FRANJA a lo largo de cada hoja,
+      // no un punto (la hoja es un cilindro chato: brillo de Kajiya-Kay con la direccion de la hoja, como el pelo). Se mueve por la hoja con
+      // el sol y la camara. Solo hojas casi verticales (las 3D y las tarjetas de cerca), hasta 6 m, al sol (shS3) y de dia. Misma opcion w513
+      float kA3 = kW3 * saturate((6.0 - zsk) / 3.0);
+      if (kA3 > 0.001) {
+        float3 upS = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12));   // arriba en el espacio de Nsk (z dada vuelta)
+        if (dot(upS, Ld3) < 0.0) upS = -upS;   // el sol siempre arriba (como upB)
+        float nU3 = dot(Nsk, upS);
+        float vert3 = saturate((1.0 - abs(nU3)) * 2.0);   // 0 en el suelo y en las tarjetas planas
+        float3 T3 = upS - Nsk * nU3; float tl3 = dot(T3, T3);
+        if (vert3 > 0.001 && tl3 > 1e-4) {
+          T3 *= rsqrt(tl3);
+          float3 Ha3 = normalize(Ld3 - Vsk);
+          float th3 = dot(T3, Ha3), sTH3 = sqrt(saturate(1.0 - th3 * th3));
+          float s8 = sTH3 * sTH3; s8 *= s8; s8 *= s8; float s16 = s8 * s8, s64 = s16 * s16; s64 *= s64;   // sin^8, sin^16, sin^64
+          float band3 = s64 + 0.18 * s8;   // franja fina de la cera + su halo
+          float fA3 = 0.04 + 0.96 * pow(saturate(1.0 - saturate(dot(Vsk * -1.0, Ha3))), 5.0);
+          float side3 = saturate(abs(dot(Nsk, Ld3)) * 2.0 + 0.2);   // las dos caras tienen cera
+          r1.xyz += sc3 * g_psScene.m_exposure.zzz * band3 * fA3 * side3 * vert3 * kA3 * 0.10;
+        }
+      }
+      // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") REBOTE DE LA CAL: la linea blanca al sol devuelve ~80 % de la luz
+      // (el pasto ~20 %) y las hojas pegadas a ella reciben esa luz de costado y de abajo: un halo claro de pocos cm a cada lado de la linea,
+      // que sigue al sol (sin sol o a la sombra no hay). Se buscan pixeles de cal (blancos, poco saturados, a la misma distancia) en un
+      // anillo de 10 cm alrededor; mas cerca = mas luz. Hasta 25 m. Va con y513 (sombreado del pasto)
+      float kL3 = saturate(P513.y) * day3 * saturate((25.0 - zsk) / 8.0);
+      if (kL3 > 0.001 && shS3 > 0.05) {
+        float mppL = max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-6);
+        float rL = clamp(0.10 / mppL, 2.0, 48.0);   // 10 cm en px
+        float jL = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.618034) * 6.2831853;
+        float chalk = 0.0;
+        [unroll] for (int iL = 0; iL < 6; iL++) {
+          float aL = jL + iL * 1.0471976, fL = (iL & 1) ? 0.45 : 1.0;   // dos radios: 4.5 y 10 cm
+          float2 uvL = uvC + float2(cos(aL), sin(aL)) * rL * fL * g_psSystem.m_renderBuffer.zw;
+          if (any(uvL <= 0.0) || any(uvL >= 1.0)) continue;
+          float3 cL = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvL, 0).xyz;
+          float lL = dot(cL, LW3), satL = max(cL.r, max(cL.g, cL.b)) - min(cL.r, min(cL.g, cL.b));
+          float wL = smoothstep(0.45, 0.70, lL) * (1.0 - smoothstep(0.10, 0.25, satL));   // blanco de cal, no verde claro
+          if (wL > 0.0 && abs(PESLinZ(uvL) - zsk) < 0.02 * zsk + 0.15) chalk = max(chalk, wL * lL * lerp(0.55, 1.0, 1.0 - fL + 0.45));
+        }
+        if (chalk > 0.001) {
+          float3 upL = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12)); if (dot(upL, Ld3) < 0.0) upL = -upL;
+          float eL = saturate(dot(upL, Ld3));   // la linea es horizontal: recibe el sol por su seno de altura
+          float vL = saturate(1.0 - abs(dot(Nsk, upL)));   // las hojas verticales la reciben de costado; el suelo plano casi nada
+          r2.xyz += sc3 * g_psScene.m_exposure.zzz * eL * chalk * shS3 * (0.06 + 0.22 * vL) * kL3;
+        }
+      }
     }
     if (pesDownK > 0.001 && tyC == 3) {
       float l7 = dot(r7.xyz, float3(0.2126, 0.7152, 0.0722));
@@ -2105,7 +2160,7 @@ void main(
     // pliegues y costuras, sin puntos sueltos; pasados 3 largos se apaga. Piso por material: en la piel la sombra chica nunca es
     // negra y deja pasar rojo (la luz cruza un poro por debajo), en la tela baja pareja
     { float4 MS = IniParams.Load(int2(88,0));
-      if (MS.y > 0.5 && MS.x > 0.0 && geoOk && tyC == 0 && !mouthM && zskE < 25.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {   // (13/11) nada en la boca (regla)
+      if (MS.y > 0.5 && MS.x > 0.0 && geoOk && tyC == 0 && !mouthM && zskD < 25.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {   // (13/11) nada en la boca (regla)
         float3 LdS = normalize(pLc_dir.xyz);
         float ndlM = dot(Nsk, LdS);
         float sunSh = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
@@ -2115,7 +2170,7 @@ void main(
           float pxmM = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // pixeles por metro
           float rBase = (skinC ? 0.006 : 0.015) * (MS.w > 0.001 ? clamp(MS.w, 0.25, 4.0) : 1.0);
           float rM = max(rBase, 5.0 / pxmM);
-          float farK = saturate((3.0 * rBase - rM) / (1.5 * rBase) + 1.0) * saturate((25.0 - zskE) / 5.0);
+          float farK = saturate((3.0 * pesDetM * rBase - rM) / (1.5 * pesDetM * rBase) + 1.0) * saturate((25.0 - zskD) / 5.0);   // (08/12) 570: hasta 3 x 570 largos
           if (farK > 0.01) {
             // forma lisa: promedio de las normales en un anillo del largo del camino, solo vecinos sobre el plano del pixel
             float3 Nc0 = PESDecN(uvC);
@@ -2154,13 +2209,16 @@ void main(
         // todo en espacio de vista, con las mismas cuentas del bloque 259 (arriba del mundo = fila 1 de m_view, del lado del sol)
         float3 nN = PESDecN(uvC); nN.z = -nN.z;
         if (geoOk) nN = normalize(Nsk + pesDB);                                                          // 556: normal doblada de cerca
-        float nlN = 0.0, upN613 = 0.0; float3 LdN = pLc_dir.xyz;
+        float nlN = 0.0, upN613 = 0.0, hN523 = 0.0; float3 LdN = pLc_dir.xyz;
         if (dot(LdN, LdN) > 1e-6 && dot(nN, nN) > 1e-6) {
           LdN = normalize(LdN); nN = normalize(nN);
           nlN = saturate(dot(nN, LdN));
           float3 upN3 = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
           if (dot(LdN, upN3) < 0) upN3 = -upN3;
           upN613 = dot(nN, upN3) * smoothstep(0.0, 0.2, dot(LdN, upN3));                                 // de noche (sin sol arriba) no hay cielo que mande
+          // (08/12 vn3y3i) 523: el lado abierto de la sombra del estadio = el contrario al sol (ver abajo)
+          float3 hS523 = LdN - upN3 * dot(LdN, upN3);
+          if (dot(hS523, hS523) > 1e-4) hN523 = -dot(nN, normalize(hS523)) * smoothstep(0.0, 0.2, dot(LdN, upN3));
         }
         float shN = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shN *= shN;        // el juego usa la visibilidad al cuadrado
         float ambN = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shN * nlN);                  // parte de la luz difusa que es de ambiente
@@ -2169,8 +2227,49 @@ void main(
         if (skinC) vN = max(vN, float3(0.28, 0.19, 0.17));   // (03/12 b, fotos 17:54: cara a contraluz muy oscura) era 0.20 / 0.13 / 0.12
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vN = max(vN, 0.45);   // (03/12 b) el ojo no se hunde con la cuenca: el blanco se tiene que ver
         //                                               // la piel siempre deja pasar algo de luz por los costados
+        // (08/12 vn3y3i, Agustin: fotos 04:27-04:35 ARG "camiseta lisa sin pliegues") 524 PLIEGUES DE LA ROPA A LA SOMBRA. Los pliegues de la
+        // camiseta y el short estan solo en el mapa de normales: la oclusion de pantalla (GTAO) mira la profundidad y no los ve, y la
+        // micro sombra (fila 88) solo actua al sol. Aca la hondura del pliegue sale de las mismas normales: donde las normales de los dos
+        // lados se juntan (el fondo de un pliegue, una arruga, la costura) la superficie es concava y le llega menos luz de ambiente;
+        // donde se separan (la cresta) llega toda. Divergencia de la normal en un cruz de ~1.5 cm del mundo, solo vecinos del mismo
+        // plano (sin bordes de silueta). Solo ropa del jugador (tipo 0, no piel, no boca). x524 fuerza (0 = 1), y524 ancho en cm (0 = 1.5), w on
+        { float4 P524 = IniParams.Load(int2(524,0)); bool d524 = all(P524 == 0.0);
+          [branch] if ((d524 || P524.w > 0.5) && tyC == 0 && !skinC && !mouthM && geoOk && zskD < 30.0) {
+            float pxm524 = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
+            float r524 = clamp(((d524 || P524.y <= 0.0) ? 1.5 : clamp(P524.y, 0.5, 5.0)) * 0.01 * pxm524, 1.5, 20.0);
+            float2 tx524 = g_psSystem.m_renderBuffer.zw * r524;
+            float2 o524[4] = { float2(tx524.x, 0), float2(-tx524.x, 0), float2(0, tx524.y), float2(0, -tx524.y) };
+            float3 n524[4], p524[4];
+            [unroll] for (int i524 = 0; i524 < 4; i524++) {
+              float2 uvK = uvC + o524[i524]; float zK = PESLinZ(uvK);
+              n524[i524] = PESDecN(uvK); n524[i524].z = -n524[i524].z;                    // mismo espacio que Nsk / Pgeo
+              p524[i524] = float3(((uvK * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zK, zK);
+            }
+            float tol524 = 0.03 + 0.004 * zsk;
+            float okX = (abs(p524[0].z - zsk) < tol524 && abs(p524[1].z - zsk) < tol524) ? 1.0 : 0.0;
+            float okY = (abs(p524[2].z - zsk) < tol524 && abs(p524[3].z - zsk) < tol524) ? 1.0 : 0.0;
+            // divergencia de la normal sin depender del signo de los ejes de la vista: convexo = las normales se abren en el sentido en que
+            // se abren las posiciones ((nA - nB) . (pA - pB) > 0); concavo (fondo del pliegue) = se cierran. Por metro de distancia
+            float3 dpX = p524[0] - p524[1], dpY = p524[2] - p524[3];
+            float div524 = 0.02 * (okX * dot(n524[0] - n524[1], dpX) / max(dot(dpX, dpX), 1e-6) + okY * dot(n524[2] - n524[3], dpY) / max(dot(dpY, dpY), 1e-6));
+            div524 *= (d524 || P524.y <= 0.0) ? 1.5 : clamp(P524.y, 0.5, 5.0);   // en unidades del ancho elegido (1 = pliegue tipico)
+            float cav524 = saturate(-div524 * 1.2);                                          // 0 cresta / plano, 1 fondo de pliegue hondo
+            float k524 = (d524 || P524.x <= 0.0) ? 1.0 : min(P524.x, 2.5);
+            float fd524 = saturate((30.0 - zskD) / 10.0);                                     // se apaga suave entre 20 y 30 m equivalentes
+            vN *= lerp(1.0, 1.0 - 0.55 * cav524, saturate(k524 * fd524)) * lerp(1.0, 1.0 + 0.12 * saturate(div524 * 1.2), saturate(k524 * fd524));   // la cresta apenas mas clara
+          } }
         float kvN = (tyC > 1 || PAN.z < 0.0) ? 0.0 : (PAN.z > 0.01 ? min(PAN.z, 2.0) : 1.0) * lerp(0.42, 0.14, shN);   // a la sombra el piso cercano tambien esta a la sombra: manda el cielo
-        float sN = clamp(1.0 + kvN * upN613, 0.62, 1.6);   // (03/12 b) piso 0.45 -> 0.62: la cara mirando al piso a la sombra quedaba negra
+        // (08/12 vn3y3i, Agustin: fotos 04:27-04:35 ARG "cara plana a la sombra del estadio") 523 VOLUMEN EN LA SOMBRA DEL ESTADIO. A la
+        // sombra de la tribuna la luz no llega pareja: la tribuna que tapa el sol tapa tambien el cielo de ESE lado; lo que queda abierto es
+        // el lado contrario al sol (la cancha al sol y el cielo sobre ella), que hace de una ventana grande y suave. Una cara a la sombra
+        // tiene un lado mas claro (hacia la cancha) y otro mas oscuro (hacia la tribuna), como en las fotos de partidos de dia. Antes solo
+        // mandaba arriba / abajo (z613) y de frente la cara quedaba plana. Solo personajes, nunca el interior de la boca (regla), solo en la
+        // sombra del sol (al sol manda el sol), de dia. El promedio de luz no cambia: un lado sube lo que el otro baja.
+        // x523 fuerza del lado abierto (0 = 1), y523 luz minima del lado de la tribuna (0 = 0.55), w523 on. Fila vacia = prendido
+        float4 P523 = IniParams.Load(int2(523,0)); bool d523 = all(P523 == 0.0);
+        float kh523 = ((d523 || P523.w > 0.5) && tyC == 0 && !mouthM) ? (d523 || P523.x <= 0.0 ? 1.0 : min(P523.x, 2.5)) * 0.38 * (1.0 - shN) : 0.0;
+        float fl523 = kh523 > 0.0 ? lerp(0.62, (d523 || P523.y <= 0.0) ? 0.55 : clamp(P523.y, 0.3, 0.9), saturate(kh523 / 0.38)) : 0.62;
+        float sN = clamp(1.0 + kvN * upN613 + kh523 * hN523, fl523, 1.6);   // (03/12 b) piso 0.45 -> 0.62: la cara mirando al piso a la sombra quedaba negra
         aoD = lerp(1.0, vN * sN, ambN); pesVAmb = ambN;
       }
     }
@@ -2293,7 +2392,7 @@ void main(
     float3 LdF = pLc_dir.xyz; bool sunF = dot(LdF, LdF) > 1e-6; if (sunF) LdF = normalize(LdF);
     if (sunF && dot(LdF, upF) < 0) upF = -upF;
     float3 sunF3 = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
-    [branch] if (on554 && fzK > 0.001 && skinC && !mouthM && geoOk && sunF && zskE < 40.0) {
+    [branch] if (on554 && fzK > 0.001 && skinC && !mouthM && geoOk && sunF && zskD < 40.0) {
       float3 Vc = -Vsk;                                   // hacia la camara
       float nlF = dot(Nsk, LdF), nvF = saturate(dot(Nsk, Vc));
       float nlW = saturate((nlF + 0.25) / 1.25);          // la pelusa sobresale: pasa un poco el terminador
@@ -2305,11 +2404,50 @@ void main(
       float VF = 1.0 / (4.0 * (nlW + nvF - nlW * nvF) + 1e-3);
       float wetF = smoothstep(0.22, 0.42, saturate(gmC.x));
       float3 tintF = lerp(float3(1.0, 1.0, 1.0), saturate(r7.xyz) * 2.2, 0.35);
-      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskE) / 20.0);
+      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
       r0.xyw += fz * sunF3 * tintF;
+      // (08/12 vn3y3i, paso 4 del rehacer de la piel: "brillo y vello a contraluz") LUZ QUE ATRAVIESA LA PELUSA. El lobulo de arriba es
+      // el brillo de la superficie de los pelos (blanquecino, de costado). Con el sol DETRAS del jugador la pelusa del borde (mejilla,
+      // mandibula, orejas, nuca) se enciende por otra cosa: cada pelo es queratina translucida y la luz lo cruza hacia adelante (como
+      // en las fotos de contraluz: un halo fino dorado sobre la silueta, que la piel sola no da). Tres partes:
+      //  - fase hacia adelante (Henyey-Greenstein g 0.55): fuerte mirando hacia el sol a traves del borde, nada con el sol de frente;
+      //  - de canto: en la silueta la mirada cruza muchos pelos juntos ((1 - N.V)^2); de frente casi ninguno;
+      //  - la pelusa sobresale ~1 mm: se enciende aunque la piel ya este de espaldas al sol (hasta N.L -0.45), no en la cara que mira
+      //    a la camara con el sol detras (N.L -1).
+      // Color: lo que deja pasar un pelo segun su melanina (Aliaga y Jarabo 2026: la melanina acorta el camino de la luz). La melanina
+      // se estima del tono de la piel: piel clara = pelusa rubia, halo dorado claro; piel oscura = pelusa oscura, halo tenue y cobrizo.
+      // Fuerza con x554 (la misma de la pelusa). Solo sol, solo piel, nunca la boca (mouthM), apagado con la piel mojada (wetF)
+      // (09/12, video de Agustin 04:16, arquero con el sol detras: motas naranjas en cejas, barba y frente) con la normal del G-buffer
+      // (la del mapa de normales: pelos pintados, poros, las hebras de las cejas) cada pixel de pelo "miraba de canto" por su cuenta y
+      // se encendia suelto. La silueta es de la FORMA: normal geometrica sacada de la profundidad (4 vecinos a ~3 mm, de cada lado el
+      // mas parecido en profundidad, asi en el borde de la silueta usa el lado que es cara), y solo donde el mapa de normales no se
+      // aparta mucho de ella (pelo pintado / hebras sueltas afuera)
+      { float pxmG = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);
+        float2 txG = g_psSystem.m_renderBuffer.zw * clamp(0.003 * pxmG, 1.5, 6.0);
+        float3 pG[4];
+        [unroll] for (int iG = 0; iG < 4; iG++) {
+          float2 uvK = uvC + (iG == 0 ? float2(txG.x, 0) : (iG == 1 ? float2(-txG.x, 0) : (iG == 2 ? float2(0, txG.y) : float2(0, -txG.y))));
+          float zK = PESLinZ(uvK);
+          pG[iG] = float3(((uvK * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zK, zK);
+        }
+        float3 dXG = abs(pG[0].z - zsk) < abs(pG[1].z - zsk) ? pG[0] - Pgeo : Pgeo - pG[1];
+        float3 dYG = abs(pG[2].z - zsk) < abs(pG[3].z - zsk) ? pG[2] - Pgeo : Pgeo - pG[3];
+        float3 nG = cross(dXG, dYG); nG = dot(nG, nG) > 1e-12 ? normalize(nG) : Nsk;
+        if (dot(nG, Vc) < 0.0) nG = -nG;
+        float agG = smoothstep(0.55, 0.85, dot(nG, Nsk));
+        float nvG = saturate(dot(nG, Vc)), nlG = dot(nG, LdF);
+        float cF = dot(-LdF, Vc);                                     // angulo de dispersion: 1 = la camara mira al sol a traves del pelo
+        float gF = 0.55;
+        float hgF = (1.0 - gF * gF) / (12.566371 * pow(max(1.0 + gF * gF - 2.0 * gF * cF, 1e-3), 1.5));
+        float eF = 1.0 - nvG; eF *= eF * agG;
+        float wbF = saturate((nlG + 0.45) / 0.45) * saturate(1.0 - nlG * 2.0);   // del terminador hacia atras, no del lado al sol
+        float melF = PESMelanin(saturate(r7.xyz));                    // 0 piel muy clara .. 1 muy oscura (pes_common, la misma del rubor)
+        float3 thF = exp(-(0.35 + 3.0 * melF) * float3(0.35, 0.65, 1.0));
+        float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
+        r0.xyw += fzB * sunF3 * thF; }
     }
     bool eyeF = cmpOn && (tyC == 0) && (abs(gmC.z - 0.99608) < 0.0015);
-    [branch] if (on554 && tlK > 0.001 && eyeF && geoOk && zskE < 6.0 && abs(upF.x) + abs(upF.y) > 0.2) {
+    [branch] if (on554 && tlK > 0.001 && eyeF && geoOk && zskD < 6.0 && abs(upF.x) + abs(upF.y) > 0.2) {
       float pxmF = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
       float wPx = 0.0006 * pxmF;                          // ancho del menisco en px
       if (wPx > 0.7) {

@@ -73,7 +73,7 @@ float3 PesSkTransThickM(float thickM, float3 n, float3 L, float rawNdotL, float 
   float thin = saturate(trans * 1.6);
   float dens = PesV5TransDens(P64.w > 0 ? P64.w : 30.0, thin);
   float3 Tt = PESTransColor(PESSkinTransmittance(PesV5TransThick(thickM, dot(L, -n)) * dens), IniParams.Load(int2(34, 0)).z);
-  float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin)) * PesV5TransZone(thin);   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
+  float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, PesV5ThinT(thin, thickM))) * PesV5TransZone(PesV5ThinT(thin, thickM));   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
   return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
 }
 // (04/11 b) contraluz por GROSOR (la de las 5 grandes del sol): densidad del mapa de SSS, perfil de Jimenez, color z34, y solo la
@@ -88,7 +88,7 @@ float3 PesSkTransThick(float thickM, float3 n, float3 L, float rawNdotL, float t
   float thin = saturate(trans * 1.6);
   float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
   float3 Tt = PESTransColor(PESSkinTransmittance(thickM * dens), IniParams.Load(int2(34, 0)).z);
-  float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin)) * PesV5TransZone(thin);   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
+  float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, PesV5ThinT(thin, thickM))) * PesV5TransZone(PesV5ThinT(thin, thickM));   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
   return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
 }
 
@@ -127,7 +127,7 @@ float3 PesSkSpec(float3 specGame, float3 n, float3 V, float3 L, float roughG, fl
   float nl = saturate(dot(n, L));
   // (04/12 08uxdh) piel v5: doble lobulo sobre el brillo del juego, igual que en las pasadas del sol (sin el lobulo fino sumado). Si la pasada no
   // trae brillo del juego (specGame 0) queda el lobulo fino de antes, si no la piel se quedaria sin brillo
-  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG); }
+  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG) + PesV5Coat(n, V, H, nl, aG * aG) * lightC * shadow; }   // (08/12) + capa de sebo
   float rS = PESSkinSharpRough(roughG, P5.w); float a2 = rS * rS; float a4 = a2 * a2;
   float nh = saturate(dot(n, H));
   float dd = nh * nh * (a4 - 1) + 1;
@@ -249,12 +249,12 @@ float3 PesSkDecN(float2 uv) {
 float PesSkMicroShadow(float4 AB, float4 clipP, float2 pos, float zC, float3 L, float nl, float3 lightC) {
   float4 MS = IniParams.Load(int2(88,0));
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
-  if (MS.y < 0.5 || MS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zA > 6.0 || dot(lightC, 0.3333.xxx) * nl < 0.01) return 1.0;
+  if (MS.y < 0.5 || MS.x <= 0.0 || nl < 0.03 || zA < 0.1 || PesDetDist(zA, g_psScene.m_projectionParam.y) > 6.0 || dot(lightC, 0.3333.xxx) * nl < 0.01) return 1.0;   // (08/12) 570
   if (PesSkMouthPx(pos)) return 1.0;
   float pxm = g_psScene.m_viewportSize.x / max(2.0 * abs(g_psScene.m_projectionParam.x) * zA, 1e-5);   // pixeles por metro
   float rBase = 0.006 * (MS.w > 0.001 ? clamp(MS.w, 0.25, 4.0) : 1.0);
   float R = max(rBase, 5.0 / pxm);
-  float farK = saturate((3.0 * rBase - R) / (1.5 * rBase) + 1.0);
+  float farK = saturate((3.0 * PesDetMul() * rBase - R) / (1.5 * PesDetMul() * rBase) + 1.0);   // (08/12) 570: hasta 3 x 570 largos
   if (farK < 0.01) return 1.0;
   float2 sC = clipP.xy / clipP.w;
   float3 P0 = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
@@ -307,7 +307,8 @@ float PesSkFaceShadow0(float4 AB, float4 clipP, float2 pos, float zC, float3 L, 
   float4 CS = IniParams.Load(int2(52,0));
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
   // solo donde hay luz que quitar (con 26 a 48 focos por cuadro en el editor, los que casi no aportan no trazan)
-  if (CS.w < 0.5 || CS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zA > 8.0 || dot(lightC, 0.3333.xxx) * nl < 0.004) return 1.0;   // (10/11 b) 76 focos en el editor: solo trazan los que se ven
+  float zDf = PesDetDist(zA, g_psScene.m_projectionParam.y);   // (08/12) 570: distancia del detalle
+  if (CS.w < 0.5 || CS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zDf > 8.0 || dot(lightC, 0.3333.xxx) * nl < 0.004) return 1.0;   // (10/11 b) 76 focos en el editor: solo trazan los que se ven
   if (PesSkMouthPx(pos)) return 1.0;
   float2 sC = clipP.xy / clipP.w;
   float3 Pv = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
@@ -338,7 +339,7 @@ float PesSkFaceShadow0(float4 AB, float4 clipP, float2 pos, float zC, float3 L, 
     }
   }
   // junto al terminador la sombra la da la propia forma (y la difunde la SSSS): el trazado entra de a poco, sin escalones
-  occ *= smoothstep(0.03, 0.22, nl) * saturate((8.0 - zA) / 3.0);
+  occ *= smoothstep(0.03, 0.22, nl) * saturate((8.0 - zDf) / 3.0);
   return 1.0 - saturate(occ * CS.x);
 }
 #endif
