@@ -1094,7 +1094,7 @@ void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
                 isRt2 > 0 ? "= RT2 de la pasada del sol" : (isRt2 == 0 ? "DISTINTO del RT2 de la pasada del sol" : "sin comparar"), s_svFailed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
             Log("pasto w447 v2 sombra en el mundo (30 s): pasadas del sol copiadas %d, composiciones copiadas %d, dibujos de hojas %d, dibujos de la base %d | sin: texturas t3/t4 %d, cbuffer %d, composicion sin pasada del sol del cuadro %d, vieja %d | x617 %.2f y617 %.2f w617 %.2f",
                 s_swSunN.exchange(0), s_swCompN.exchange(0), s_swBindN.exchange(0), s_swBindBaseN.exchange(0), s_swNoTex.exchange(0), s_swNoCb.exchange(0), s_swNoComp.exchange(0), s_swStale.exchange(0),
-                g_cfg.live[617][0], g_cfg.live[617][1], g_cfg.live[617][3]); } } }
+                g_cfg.live[617][0], g_cfg.live[617][1], g_cfg.live[617][3]); } }
     if ((g_cfg.live[104][0] < 0.5f && g_cfg.live[139][0] < 0.5f) || g_cfg.live[114][3] < 0.5f) return;   // sin el pasto v3 (x139 lo prende en la GPU) o de noche (114.w = dia soleado) las hojas no la leen
     if (s_svFrame.load() == f) return;   // una por cuadro
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
