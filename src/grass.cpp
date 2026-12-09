@@ -562,6 +562,13 @@ static std::atomic<int> s_svNotRt2{0}, s_svNoBlend{0};   // (13/11) composicione
 static int s_svCutSeen = 0;   // corte de camara visto por la ultima copia (bajo s_bsMx)
 static std::atomic<void*> s_svSunRT2{nullptr};   // RT2 de la ultima pasada del sol (solo se compara con el t14 de la composicion, sin referencia; distinto = no se copia)
 static std::atomic<int> s_svBlendOk{-1};   // (13/11) mezcla del RT2 de la ultima pasada del sol: 1 = el .w queda tal cual, 0 = no (no se copia), -1 = sin ver
+// (09/12 wn91iz) w447 v2 SOMBRA DEL SOL EN EL MUNDO (ver SunWorld* mas abajo): copias en la GPU de b2 / b5 de la pasada del sol y de b2 de la
+// composicion (74 registros) y las texturas de sombra de esa pasada (t3 cascadas, t4 sombra precalculada del estadio, t5 su mascara)
+static const UINT kSwRegs = 74;
+static ID3D11Buffer* s_swCb = nullptr; static ID3D11ShaderResourceView* s_swSrv[3] = {};
+static int s_swSunF = -100, s_swCompF = -100, s_swLastOkF = -100;   // bajo s_bsMx
+static std::atomic<int> s_swSunN{0}, s_swCompN{0}, s_swBindN{0}, s_swBindBaseN{0}, s_swNoTex{0}, s_swNoCb{0}, s_swStale{0}, s_swNoComp{0};
+static void SwNoteSun(ID3D11DeviceContext* c); static void SwNoteComp(ID3D11DeviceContext* c);
 // (26/10 g) emision diferida: las hojas se dibujan despues del ULTIMO dibujo de la base de la grabacion (antes: despues del primero; si la
 // cancha viene en varios dibujos, las partes dibujadas despues quedaban debajo de las hojas sin escribir RT0 / RT4 = suelo sin color ni luz).
 // Se guarda la pasada (targets, viewports, stencil de la base y una copia de la escena del VS b2) y se emite antes del siguiente dibujo que
@@ -587,6 +594,7 @@ static void HyDropLocked() {
     s_r0Desc = s_r4Desc = D3D11_TEXTURE2D_DESC();   // (13/11) sin esto SnapshotRT veia la misma descripcion y no volvia a crear las copias en el dispositivo nuevo
     if (s_svSrv) s_svSrv->Release(); if (s_svTex) s_svTex->Release(); s_svSrv = nullptr; s_svTex = nullptr; s_svFailed = false;   // (12/11 23:45) w447
     s_svDesc = D3D11_TEXTURE2D_DESC(); s_svFmt = DXGI_FORMAT_UNKNOWN; s_svMip = 0; s_svFrame = -100;   // la proxima composicion la vuelve a crear
+    if (s_swCb) s_swCb->Release(); s_swCb = nullptr; for (auto*& v : s_swSrv) { if (v) v->Release(); v = nullptr; } s_swSunF = s_swCompF = s_swLastOkF = -100;   // (09/12 wn91iz) w447 v2
 }
 static D3D11_DEPTH_STENCIL_DESC DssDesc(ID3D11DepthStencilState* s) {
     D3D11_DEPTH_STENCIL_DESC d = {};
@@ -1048,6 +1056,7 @@ void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
     if (g_cfg.bypass || GrassLive(447, 3) < 0.001f) return;
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
+    SwNoteSun(c);   // (09/12 wn91iz) w447 v2: matrices y texturas de la sombra del sol para el pasto del cuadro siguiente
     ID3D11RenderTargetView* rt[3] = {}; c->OMGetRenderTargets(3, rt, nullptr);
     const bool has2 = rt[2] != nullptr;
     if (rt[2]) { ID3D11Resource* r = nullptr; rt[2]->GetResource(&r); if (r) { s_svSunRT2.store((void*)r); r->Release(); } }
@@ -1074,6 +1083,7 @@ void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
 // despues del dibujo de la composicion (619b86cb, FX_DRAW de hooks.cpp; puede ser un contexto diferido): copia de t14 una vez por cuadro
 void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
     if (g_cfg.bypass || !g_dev.dev || GrassLive(447, 3) < 0.001f) return;
+    SwNoteComp(c);   // (09/12 wn91iz) w447 v2: la camara de este cuadro (b2 de la composicion)
     const int f = PresentNo();
     { static std::atomic<double> next{0.0}; const double tn = Now();   // registro cada 30 s (13/11: atomico, la composicion puede grabarse en varios hilos)
       double nx = next.load();
@@ -1081,7 +1091,10 @@ void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
         if (!first) { const int isRt2 = s_svIsRt2.load();
             Log("pasto w447 sombra real en las puntas (30 s): copias de la sombra %d, emisiones / dibujos de hojas con la copia %d, dibujos de la base con la copia %d | sin copia: vieja %d, corte de camara %d | composiciones sin copiar: vista chica %d, sin t14 %d, formato %d, t14 no es el RT2 del sol %d, mezcla del RT2 %d | t14 %s%s",
                 s_svCopies.exchange(0), s_svBinds.exchange(0), s_svBindsBase.exchange(0), s_svStale.exchange(0), s_svCut.exchange(0), s_svSmall.exchange(0), s_svNoT14.exchange(0), s_svBadFmt.exchange(0), s_svNotRt2.exchange(0), s_svNoBlend.exchange(0),
-                isRt2 > 0 ? "= RT2 de la pasada del sol" : (isRt2 == 0 ? "DISTINTO del RT2 de la pasada del sol" : "sin comparar"), s_svFailed ? " | NO SE PUDO CREAR LA COPIA" : ""); } } }
+                isRt2 > 0 ? "= RT2 de la pasada del sol" : (isRt2 == 0 ? "DISTINTO del RT2 de la pasada del sol" : "sin comparar"), s_svFailed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
+            Log("pasto w447 v2 sombra en el mundo (30 s): pasadas del sol copiadas %d, composiciones copiadas %d, dibujos de hojas %d, dibujos de la base %d | sin: texturas t3/t4 %d, cbuffer %d, composicion sin pasada del sol del cuadro %d, vieja %d | x617 %.2f y617 %.2f w617 %.2f",
+                s_swSunN.exchange(0), s_swCompN.exchange(0), s_swBindN.exchange(0), s_swBindBaseN.exchange(0), s_swNoTex.exchange(0), s_swNoCb.exchange(0), s_swNoComp.exchange(0), s_swStale.exchange(0),
+                g_cfg.live[617][0], g_cfg.live[617][1], g_cfg.live[617][3]); } } }
     if ((g_cfg.live[104][0] < 0.5f && g_cfg.live[139][0] < 0.5f) || g_cfg.live[114][3] < 0.5f) return;   // sin el pasto v3 (x139 lo prende en la GPU) o de noche (114.w = dia soleado) las hojas no la leen
     if (s_svFrame.load() == f) return;   // una por cuadro
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
@@ -1145,6 +1158,99 @@ static ID3D11ShaderResourceView* SunVisForBlades() {
     if (CamCutPeek(s_svCutSeen)) { s_svCut++; return nullptr; }
     if (s_svFailed || !s_svSrv || s_hyDev != g_dev.dev) return nullptr;
     s_svSrv->AddRef(); return s_svSrv;
+}
+// ===== (09/12 wn91iz) w447 v2: SOMBRA DEL SOL EN EL MUNDO PARA EL PASTO =====
+// Agustin 09/12: "la sombra real no funciona como deberia", "las sombras del pasto del estadio se ven con delay y lag al rotar camaras".
+// Su registro (04:15-04:34) muestra la copia de pantalla de arriba andando (1100-1300 copias / 30 s), o sea el atraso es del metodo: la
+// copia es del cuadro ANTERIOR y se corre con la velocidad (o3.xy) de cada pixel; al girar la camara la sombra del estadio queda corrida
+// y de 1-2 cuadros de antes. Ahora las hojas y la base leen la sombra DONDE ESTAN EN EL MUNDO, con las mismas texturas del sol del juego:
+//  - cascadas (t3 de la pasada del sol, atlas 1 x 3 con m_shadowProjection / m_shadowProjection2 de su b2): jugadores, pelota, arco
+//  - sombra precalculada del estadio (t4 momentos + t5 mascara, proyeccion b5 m_localParam[0..4]): tribunas y techo
+//  - camara de ese cuadro: b2 de la composicion 619b (V = P^-1 PV, la misma cuenta de las capsulas, PESViewBasis)
+// Orden del cuadro (decompilacion 09/12, gr_init_dx11.lua): GEOMETRY_PASS (el pasto) va antes de SUN_SHADOW 30 / SUNLIGHT 40, asi que
+// cuando se dibuja el pasto el atlas todavia tiene las cascadas del cuadro anterior: las mismas de las matrices copiadas. Todo en la GPU
+// (contextos diferidos: CopySubresourceRegion, nada se lee en la CPU). Sin copias del mismo cuadro o viejas: como antes (copia de pantalla)
+static bool SwOn() {
+    if (t_editor || g_cfg.bypass || !g_dev.dev || GrassLive(447, 3) < 0.001f) return false;
+    const float* r = g_cfg.live[617];
+    return (r[0] == 0.f && r[1] == 0.f && r[2] == 0.f && r[3] == 0.f) || r[3] > 0.5f;   // fila vacia = prendido
+}
+static bool SwEnsureCbLocked() {
+    if (s_swCb) return true;
+    D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = kSwRegs * 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    std::vector<float> z(kSwRegs * 4, 0.0f); D3D11_SUBRESOURCE_DATA sd = { z.data(), 0, 0 };
+    if (FAILED(g_dev.dev->CreateBuffer(&bd, &sd, &s_swCb))) s_swCb = nullptr;
+    return s_swCb != nullptr;
+}
+// copia nReg registros del cbuffer del PS en 'slot' (con su desplazamiento de SetConstantBuffers1) al registro dstReg de s_swCb
+static bool SwCopyCbLocked(ID3D11DeviceContext* c, UINT slot, UINT dstReg, UINT nReg) {
+    ID3D11Buffer* b = nullptr; UINT f = 0, n = 0;
+    ID3D11DeviceContext1* c1 = nullptr; c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1);
+    if (c1) { c1->PSGetConstantBuffers1(slot, 1, &b, &f, &n); c1->Release(); } else c->PSGetConstantBuffers(slot, 1, &b);
+    if (!b) return false;
+    D3D11_BUFFER_DESC bd = {}; b->GetDesc(&bd);
+    const UINT off = n ? f * 16 : 0, bytes = nReg * 16;
+    const bool ok = (bd.BindFlags & D3D11_BIND_CONSTANT_BUFFER) && off + bytes <= bd.ByteWidth && dstReg + nReg <= kSwRegs;
+    if (ok) { D3D11_BOX bx = { off, 0, 0, off + bytes, 1, 1 }; c->CopySubresourceRegion(s_swCb, 0, dstReg * 16, 0, 0, b, 0, &bx); }
+    b->Release(); return ok;
+}
+// BeforeDraw de la pasada del sol de pantalla completa (la primera del cuadro): b2 (30 registros: hasta m_shadowMapResolutions), b5 (14:
+// hasta m_localParam[4]) y t3 / t4 / t5
+static void SwNoteSun(ID3D11DeviceContext* c) {
+    if (!SwOn()) return;
+    const int f = PresentNo();
+    { std::lock_guard<std::mutex> lk(s_bsMx); if (s_swSunF == f) return; }
+    ID3D11ShaderResourceView* v[3] = {}; c->PSGetShaderResources(3, 3, v);
+    if (!v[0] || !v[1]) { s_swNoTex++; for (auto* x : v) if (x) x->Release(); return; }
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    if (s_hyDev != g_dev.dev) { HyDropLocked(); s_hyDev = g_dev.dev; }
+    if (!SwEnsureCbLocked() || !SwCopyCbLocked(c, 2, 0, 30) || !SwCopyCbLocked(c, 5, 30, 14)) { s_swNoCb++; for (auto* x : v) if (x) x->Release(); return; }
+    for (int i = 0; i < 3; i++) { if (s_swSrv[i]) s_swSrv[i]->Release(); s_swSrv[i] = v[i]; }
+    s_swSunF = f; s_swSunN++;
+    { static std::atomic<int> lg{0}; if (lg.fetch_add(1) == 0) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC d[3] = {}; UINT w[3] = {}, h[3] = {};
+        for (int i = 0; i < 3; i++) if (v[i]) { v[i]->GetDesc(&d[i]); ID3D11Resource* r = nullptr; v[i]->GetResource(&r); ID3D11Texture2D* t = nullptr; if (r) { r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t); r->Release(); }
+            if (t) { D3D11_TEXTURE2D_DESC td; t->GetDesc(&td); w[i] = td.Width; h[i] = td.Height; t->Release(); } }
+        Log("pasto w447 v2 (sombra en el mundo): texturas de la pasada del sol: cascadas t3 %ux%u formato %d, estadio t4 %ux%u formato %d, mascara t5 %ux%u formato %d",
+            w[0], h[0], (int)d[0].Format, w[1], h[1], (int)d[1].Format, w[2], h[2], (int)d[2].Format); } }
+}
+// despues de la composicion (619b, b2 todavia enlazado): la camara de ESE cuadro, solo si la pasada del sol de ese cuadro ya se copio
+static void SwNoteComp(ID3D11DeviceContext* c) {
+    if (!SwOn()) return;
+    const int f = PresentNo();
+    if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    if (s_swCompF == f) return;
+    if (s_swSunF != f || !s_swCb || s_hyDev != g_dev.dev) { s_swNoComp++; return; }
+    if (!SwCopyCbLocked(c, 2, 44, 30)) { s_swNoCb++; return; }
+    s_swCompF = f; s_swLastOkF = f; s_swCompN++;
+}
+// para las hojas y la base del cuadro siguiente: cbuffer + 3 texturas con referencias (false = como antes)
+bool GrassSunWorldGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]) {
+    *cb = nullptr; srv[0] = srv[1] = srv[2] = nullptr;
+    if (!SwOn()) return false;
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    const int age = PresentNo() - s_swLastOkF;
+    if (age < 0 || age > 2 || !s_swCb || s_hyDev != g_dev.dev || !s_swSrv[0] || !s_swSrv[1]) { s_swStale++; return false; }
+    *cb = s_swCb; s_swCb->AddRef();
+    for (int i = 0; i < 3; i++) { srv[i] = s_swSrv[i]; if (srv[i]) srv[i]->AddRef(); }
+    return true;
+}
+// enlaza b10 / t37..t39 en el PS de las hojas guardando lo que habia (GrassStScope: swSet, b10, t37[3])
+static void SwBindSave(ID3D11DeviceContext* c, GrassStScope& s) {
+    ID3D11Buffer* cb = nullptr; ID3D11ShaderResourceView* v[3] = {};
+    if (!GrassSunWorldGet(&cb, v)) return;
+    c->PSGetConstantBuffers(10, 1, &s.b10); c->PSGetShaderResources(37, 3, s.t37);
+    c->PSSetConstantBuffers(10, 1, &cb); c->PSSetShaderResources(37, 3, v);
+    cb->Release(); for (auto* x : v) if (x) x->Release();
+    s.swSet = true; s_swBindN++;
+}
+static void SwRestore(ID3D11DeviceContext* c, GrassStScope& s) {
+    if (!s.swSet) return;
+    c->PSSetConstantBuffers(10, 1, &s.b10); c->PSSetShaderResources(37, 3, s.t37);
+    if (s.b10) s.b10->Release(); for (auto*& x : s.t37) { if (x) x->Release(); x = nullptr; }
+    s.b10 = nullptr; s.swSet = false;
 }
 // (08/11 d, Agustin: "no puedes cargar sin haber cargado un partido antes?") ESTADO PROPIO para el editor: sin partido visto no hay
 // estado del pasto del juego (shaders, texturas de la cancha, cbuffers), asi que se arma uno equivalente una sola vez: los shaders del
@@ -1442,11 +1548,13 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         ID3D11ShaderResourceView* snap = nullptr; ID3D11ShaderResourceView* oldT10 = nullptr; bool t10Set = false;
         ID3D11ShaderResourceView* r4 = nullptr; ID3D11ShaderResourceView* oldT44 = nullptr; bool t44Set = false;   // (11/11 j) luz del estadio (y290 = 0)
         ID3D11ShaderResourceView* svv = nullptr; ID3D11ShaderResourceView* oldT48 = nullptr; bool t48Set = false;   // (12/11 23:45) w447: sombra del sol del cuadro anterior (t48)
+        GrassStScope swS;   // (09/12 wn91iz) w447 v2: solo sus campos sw*
         { int bm = 0; const bool baseUnder = !t_editor && (!bound || RecHas(c, &GRec::base));   // (08/11 c) editor: sin RT4 ni copia del suelo (no hay cancha)   // sin la base dibujada antes no hay suelo con que mezclar ni luz en RT4
           if (g_cfg.live[290][1] > 0.5f && baseUnder) bm |= 1;
           if (g_cfg.live[291][0] > 0.5f && baseUnder && (snap = SnapshotRT(c, 0)) != nullptr) bm |= 2;   // (26/10 g) sin la copia del suelo no hay mezcla
           if ((r4 = BaseRT4ForBlades(c, baseUnder)) != nullptr) { c->PSGetShaderResources(44, 1, &oldT44); c->PSSetShaderResources(44, 1, &r4); t44Set = true; s_r4Binds++; }
           if ((svv = SunVisForBlades()) != nullptr) { c->PSGetShaderResources(48, 1, &oldT48); c->PSSetShaderResources(48, 1, &svv); t48Set = true; s_svBinds++; }   // (12/11 23:45) w447
+          SwBindSave(c, swS);   // (09/12 wn91iz) w447 v2: sombra del sol en el mundo (b10, t37..t39)
           if (bm) if (ID3D11BlendState* nb = BladeBlend(svBs, bm)) { c->OMSetBlendState(nb, svBf, svBm); nb->Release(); farBl = (bm & 2) != 0; bmSet = bm; }
           if (farBl) { c->PSGetShaderResources(10, 1, &oldT10); c->PSSetShaderResources(10, 1, &snap); t10Set = true; } }
         if (stRoute) s_emitSt++; if (bmSet & 1) s_emitRt4++; if (bmSet & 2) s_emitSnap++; if (!stRoute && !bmSet) s_emitBare++;
@@ -1561,6 +1669,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         if (oldT44) oldT44->Release(); if (r4) r4->Release();
         if (t48Set) c->PSSetShaderResources(48, 1, &oldT48);
         if (oldT48) oldT48->Release(); if (svv) svv->Release();
+        SwRestore(c, swS);   // (09/12 wn91iz) w447 v2
         emitted = true;
         Why(bound ? "emitiendo (desde el pasto del juego)" : "emitiendo (desde la base de la cancha)");
     }
@@ -1658,6 +1767,14 @@ ID3D11ShaderResourceView* GrassSunVisSRV(ID3D11DeviceContext* c) {
     ID3D11ShaderResourceView* v = SunVisForBlades();
     if (v) s_svBindsBase++;
     return v;
+}
+// (09/12 wn91iz) w447 v2: la sombra del sol en el mundo para la base (mismas condiciones que la copia de pantalla de arriba)
+bool GrassSunWorldForBase(ID3D11DeviceContext* c, ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]) {
+    *cb = nullptr; srv[0] = srv[1] = srv[2] = nullptr;
+    if (g_cfg.bypass || !g_dev.dev || (g_cfg.live[104][0] < 0.5f && g_cfg.live[139][0] < 0.5f) || GrassLive(433, 1) < 0.001f) return false;
+    if (!MainPass(c)) return false;
+    if (!GrassSunWorldGet(cb, srv)) return false;
+    s_swBindBaseN++; return true;
 }
 
 void GrassOnDraw(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntry* ps, UINT count, UINT start, INT base) {
@@ -1882,8 +1999,10 @@ void GrassGameStates(ID3D11DeviceContext* c, GrassStScope& s) {
     const bool st = g_cfg.live[290][0] > 0.5f, rt4 = g_cfg.live[290][1] > 0.5f && baseHere;   // RT4 solo con la base ya debajo
     ID3D11ShaderResourceView* r4 = BaseRT4ForBlades(c, baseHere);   // (11/11 j) y290 = 0: la luz del estadio de la base para escribir en RT4
     ID3D11ShaderResourceView* sv = SunVisForBlades();   // (12/11 23:45) w447: sombra del sol del cuadro anterior (t48)
-    if (!st && !rt4 && !r4 && !sv) return;
+    const bool sw = SwOn();   // (09/12 wn91iz) w447 v2
+    if (!st && !rt4 && !r4 && !sv && !sw) return;
     c->OMGetDepthStencilState(&s.dss, &s.ref); c->OMGetBlendState(&s.bs, s.bf, &s.bm); s.on = true;
+    if (sw) SwBindSave(c, s);
     if (r4) { c->PSGetShaderResources(44, 1, &s.t44); c->PSSetShaderResources(44, 1, &r4); r4->Release(); s.t44Set = true; s_r4Binds++; }
     if (sv) { c->PSGetShaderResources(48, 1, &s.t48); c->PSSetShaderResources(48, 1, &sv); sv->Release(); s.t48Set = true; s_svBinds++; }
     bool stOk = false;
@@ -1915,6 +2034,7 @@ void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s) {
     if (s.b12) { c->VSSetConstantBuffers(12, 1, &s.vsB12); if (s.vsB12) s.vsB12->Release(); }
     if (s.t44Set) { c->PSSetShaderResources(44, 1, &s.t44); if (s.t44) s.t44->Release(); }
     if (s.t48Set) { c->PSSetShaderResources(48, 1, &s.t48); if (s.t48) s.t48->Release(); }   // (12/11 23:45) w447
+    SwRestore(c, s);   // (09/12 wn91iz) w447 v2
     if (s.dss) s.dss->Release(); if (s.bs) s.bs->Release();
     s = GrassStScope();
 }

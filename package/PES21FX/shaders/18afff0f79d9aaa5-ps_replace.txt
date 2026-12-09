@@ -33,6 +33,7 @@ Texture2D<float4> PESSunVisPrev : register(t48);    // PES21 (12/11 23:45): w447
 #define cmp -
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
+#define PES_SUNWORLD 1   // (09/12 wn91iz) w447 v2: sombra del sol en el mundo (b10, t37..t39)
 #include "pes_grass.hlsli"
 // (14/11, paso 2 del plan de optimizacion) PES_BLADE3D = 1: VARIANTE DE LAS HOJAS 3D (shaders\pes_grass_blade3d_ps.hlsl incluye este archivo).
 // La DLL la pone solo en los dibujos de las hojas 3D (ranuras 18 / 19, cb5[13].y = 1), donde todas las hojas son 3D (v8.w > 16.5) y el
@@ -296,7 +297,7 @@ void main(
   r0.w = -0.300000012 + r0.w;
   r0.w = cmp(r0.w < 0);
   if (r0.w != 0) discard;
-  if (pesV3 && !pesFar && pesDayK > 0.5) pesSunV = PESSunVisGate(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, abs(v4.w));   // (12/11 23:45) w447
+  if (pesV3 && !pesFar && pesDayK > 0.5) pesSunV = PESSunVisGateW(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, abs(v4.w), v2.xyz);   // (12/11 23:45) w447
   float pesLight = r0.x;                     // claridad (0.5 neutro) del atlas propio
   if (pesNat && pesMir) pesN.x = 1.0 - pesN.x;   // (11/11 d) tarjeta espejada: la normal a lo ancho cambia de lado
   if (pesNat && !pesFar) {   // (11/11) y412 detalle: nervio, venas, fibras y manchas de la hoja (claridad y relieve de la normal)

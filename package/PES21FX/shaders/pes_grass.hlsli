@@ -318,6 +318,129 @@ float PESSunVisGate(Texture2D<float4> t, float2 px, float2 mv, float2 rb, float 
   // un canal: .x trae tambien la sombra entre hojas del sol (x313, 0.6-1 a pleno sol) y el piso de x440: al sol entero desde 0.6
   return lerp(1.0, smoothstep(0.1, one ? 0.6 : 0.9, saturate(m)), k);
 }
+#ifdef PES_SUNWORLD
+// ===== (09/12 wn91iz) w447 v2: SOMBRA DEL SOL EN EL MUNDO (fila 617: x radio del filtro en texeles, 0 = 1.5; y altura del pie en cm, 0 = 1;
+// w on; fila vacia = prendido) =====
+// Agustin 09/12: "las sombras del pasto del estadio se ven con delay y lag al rotar camaras". PESSunVisGate lee la sombra de PANTALLA del
+// cuadro anterior corrida con la velocidad: al girar queda atrasada. Aca el punto del pasto se lleva a la vista de la ultima composicion
+// (b2 de 619b copiado por la DLL, V = P^-1 PV como PESViewBasis / las capsulas) y se mira en las MISMAS texturas de la pasada del sol del
+// juego (b8a2): cascadas (t3, m_shadowProjection / m_shadowProjection2, profundidad invertida: guardado > referencia = tapado) y sombra
+// precalculada del estadio (t4 momentos de Chebyshev + t5 mascara, proyeccion b5 m_localParam). Como el mapa y las matrices son del mismo
+// cuadro, la sombra queda pegada al piso con cualquier giro de camara. Sin datos validos devuelve -1 y queda la copia de pantalla.
+cbuffer PESSunWorldCB : register(b10) { float4 g_pesSW[74]; }   // [0..29] b2 de la pasada del sol, [30..43] su b5, [44..73] b2 de 619b
+Texture2D<float> PESSWCas : register(t37);     // t3 de la pasada del sol (atlas 1 x 3 de cascadas)
+Texture2D<float4> PESSWRoof : register(t38);   // t4 (momentos de la sombra precalculada del estadio)
+Texture2D<float4> PESSWMask : register(t39);   // t5 (mascara de esa sombra)
+bool PESSWBasis(out float4 cx, out float4 cy, out float4 cz) {
+  float4 c0 = g_pesSW[44], c1 = g_pesSW[45], c3 = g_pesSW[47];
+  float4 p0 = g_pesSW[48], p1 = g_pesSW[49];   // columnas 0 y 1 de m_projection
+  cz = c3;
+  cx = (c0 - p0.z * cz - float4(0, 0, 0, p0.w)) / (abs(p0.x) > 1e-6 ? p0.x : 1e-6);
+  cy = (c1 - p1.z * cz - float4(0, 0, 0, p1.w)) / (abs(p1.y) > 1e-6 ? p1.y : 1e-6);
+  float4 pp = g_pesSW[65];   // m_projectionParam de la composicion
+  if (pp.x * p0.x < 0.0) cx = -cx;
+  if (pp.y * p1.y < 0.0) cy = -cy;
+  float3 L = float3(dot(cx.xyz, cx.xyz), dot(cy.xyz, cy.xyz), dot(cz.xyz, cz.xyz));
+  float3 D = abs(float3(dot(cx.xyz, cy.xyz), dot(cx.xyz, cz.xyz), dot(cy.xyz, cz.xyz)));
+  bool sameCam = all(abs(g_pesSW[21] - pp) <= 1e-3 * (abs(pp) + 1.0));   // la pasada del sol y la composicion con la misma camara
+  return all(abs(L - 1.0) < 0.06) && all(D < 0.06) && sameCam;
+}
+float4 PESSWBil(Texture2D<float4> t, float2 uv, uint w, uint h) {
+  float2 tc = uv * float2(w, h) - 0.5; float2 fl = floor(tc); float2 f = tc - fl; int2 i0 = (int2)fl, lim = int2(w - 1, h - 1);
+  float4 a = t.Load(int3(clamp(i0, 0, lim), 0)), b = t.Load(int3(clamp(i0 + int2(1, 0), 0, lim), 0));
+  float4 c = t.Load(int3(clamp(i0 + int2(0, 1), 0, lim), 0)), d = t.Load(int3(clamp(i0 + int2(1, 1), 0, lim), 0));
+  return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+// fraccion TAPADA de un filtro bilineal de 2 x 2 (como SampleCmpLevelZero LESS lineal: referencia < guardado = tapado)
+float PESSWCmp(float2 tc, float ref, int2 lo, int2 hi) {
+  float2 fl = floor(tc); float2 f = tc - fl; int2 i0 = (int2)fl;
+  float4 d = float4(PESSWCas.Load(int3(clamp(i0, lo, hi), 0)), PESSWCas.Load(int3(clamp(i0 + int2(1, 0), lo, hi), 0)),
+                    PESSWCas.Load(int3(clamp(i0 + int2(0, 1), lo, hi), 0)), PESSWCas.Load(int3(clamp(i0 + int2(1, 1), lo, hi), 0)));
+  float4 o = float4(ref < d.x, ref < d.y, ref < d.z, ref < d.w);
+  return lerp(lerp(o.x, o.y, f.x), lerp(o.z, o.w, f.x), f.y);
+}
+// cascadas, igual que b8a2: eleccion de la cascada, uv del atlas y referencia; visibilidad = (1 - tapado)^2 como el juego
+float PESSWCascades(float3 pv, float radT) {
+  uint w = 0, h = 0; PESSWCas.GetDimensions(w, h);
+  float res = g_pesSW[29].x;
+  if (w == 0 || h == 0 || res < 1.0) return 1.0;
+  float4 p = float4(pv, 1.0);
+  float3 b = float3(dot(p, g_pesSW[12]), dot(p, g_pesSW[13]), dot(p, g_pesSW[14]));
+  float4 Q0 = g_pesSW[16], Q1 = g_pesSW[17], Q2 = g_pesSW[18], Q3 = g_pesSW[19];   // columnas de m_shadowProjection2
+  float bound = 1.0 - 9.0 / res;
+  float3 c0 = float3(b.xy, Q0.w * (1.0 + b.z));
+  float3 c1 = float3(b.xy * Q3.x + float2(Q0.x, Q1.x), Q0.w * (1.0 + b.z * Q3.x + Q2.x));
+  float3 c2 = float3(b.xy * Q3.y + float2(Q0.y, Q1.y), Q0.w * (1.0 + b.z * Q3.y + Q2.y));
+  bool in0 = all(abs(c0.xy) <= bound) && c0.z >= 0.0, in1 = all(abs(c1.xy) <= bound) && c1.z >= 0.0, in2 = all(abs(c2.xy) <= bound) && c2.z >= 0.0;
+  if (!in0 && !in1 && !in2) return 1.0;
+  float k = in0 ? 0.0 : (in1 ? 1.0 : 2.0);
+  float3 q = in0 ? c0 : (in1 ? c1 : c2);
+  float2 ht = float2(0.5 / res, 0.5 / (3.0 * res));
+  float2 uv = float2(min(1.0 - 2.0 * ht.x, q.x * 0.5 + 0.5) + ht.x, k / 3.0 + min(1.0 - 2.0 * ht.y, (1.0 - (q.y * 0.5 + 0.5)) / 3.0) + ht.y);
+  float ref = max(q.z, 1e-6);
+  float2 tc = uv * float2(w, h) - 0.5;
+  int ch = (int)(h / 3);
+  int2 lo = int2(0, (int)k * ch), hi = int2((int)w - 1, (int)k * ch + ch - 1);   // sin pasar a la cascada vecina
+  float r = radT > 0.0 ? clamp(radT, 0.5, 4.0) : 1.5;
+  float occ = 0.25 * (PESSWCmp(tc + float2(-0.5, -0.5) * r, ref, lo, hi) + PESSWCmp(tc + float2(0.5, -0.5) * r, ref, lo, hi)
+                    + PESSWCmp(tc + float2(-0.5, 0.5) * r, ref, lo, hi) + PESSWCmp(tc + float2(0.5, 0.5) * r, ref, lo, hi));
+  float x = 1.0 - occ;
+  return x * x;
+}
+// sombra precalculada del estadio, igual que b8a2 (pesRoofN: sin su piso), con la alineacion de w337 (PESShadowAlign) y el m_view de la pasada del sol
+float PESSWRoofVis(float3 pv) {
+  uint w = 0, h = 0; PESSWRoof.GetDimensions(w, h);
+  if (w < 2 || h < 2) return 1.0;
+  float on = IniParams.Load(int2(337, 0)).w; float3 pa = pv;
+  if (on > 0.5) {
+    float sg = on > 1.5 ? -1.0 : 1.0;
+    float3 V0 = g_pesSW[8].xyz, V1 = g_pesSW[9].xyz, V2 = g_pesSW[10].xyz;   // (mv._m00, _m10, _m20) ... como PESShadowAlign
+    float3 qa;
+    qa.x = (V0.x * V0.x + V1.x * V0.y + V2.x * V0.z) * pv.x + (V0.x * V1.x + V1.x * V1.y + V2.x * V1.z) * pv.y + (V0.x * V2.x + V1.x * V2.y + V2.x * V2.z) * pv.z;
+    qa.y = (V0.y * V0.x + V1.y * V0.y + V2.y * V0.z) * pv.x + (V0.y * V1.x + V1.y * V1.y + V2.y * V1.z) * pv.y + (V0.y * V2.x + V1.y * V2.y + V2.y * V2.z) * pv.z;
+    qa.z = (V0.z * V0.x + V1.z * V0.y + V2.z * V0.z) * pv.x + (V0.z * V1.x + V1.z * V1.y + V2.z * V1.z) * pv.y + (V0.z * V2.x + V1.z * V2.y + V2.z * V2.z) * pv.z;
+    pa = sg * qa;
+  }
+  float4 L4 = g_pesSW[43];
+  float4 r7 = pa.x * g_pesSW[39] + pa.y * g_pesSW[40] + pa.z * g_pesSW[41] + g_pesSW[42];
+  if (abs(r7.w) < 1e-6) return 1.0;
+  float3 q = r7.xyz / r7.w;
+  float2 uv = saturate(float2(0.5 * q.x + 0.5, -0.5 * q.y + 0.5));
+  float2 m = PESSWBil(PESSWRoof, uv, w, h).xy;
+  float d = exp2(28.8539009 * (1.0 - (L4.z + q.z)));
+  float v = 1.0;
+  if (m.x < d) { float var = max(m.y - m.x * m.x, 0.0); float dd = d - m.x; v = var / max(dd * dd + var, 1e-12); v = saturate((v - 0.001 - L4.w) / max(1.0 - L4.w, 1e-4)); }
+  uint mw = 0, mh = 0; PESSWMask.GetDimensions(mw, mh);
+  float mk = (mw > 0 && mh > 0) ? PESSWBil(PESSWMask, uv, mw, mh).x : 1.0;
+  return v * mk;
+}
+// visibilidad del sol en el punto Pw (mundo) o -1 = sin datos (la llamada usa la copia de pantalla de antes)
+float PESSunVisWorld(float3 Pw) {
+  float4 R = IniParams.Load(int2(617, 0));
+  if (!(all(R == 0.0) || R.w > 0.5)) return -1.0;
+  uint w = 0, h = 0; PESSWCas.GetDimensions(w, h);
+  if (w == 0 || h == 0) return -1.0;
+  float4 cx, cy, cz;
+  if (!PESSWBasis(cx, cy, cz)) return -1.0;
+  float3 Pf = Pw;
+  if (Pf.y < 0.30) Pf.y = R.y > 0.0 ? R.y * 0.01 : 0.01;   // al pie, como z314 de b8a2: la hoja recibe la sombra del suelo bajo ella
+  float3 pv = float3(dot(cx.xyz, Pf) + cx.w, dot(cy.xyz, Pf) + cy.w, dot(cz.xyz, Pf) + cz.w);
+  if (pv.z < 0.05) return -1.0;
+  float roof = PESSWRoofVis(pv);
+  float m33 = g_pesSW[19].w;   // sesgo del motor (m_shadowProjection2._m33): corrimiento por la normal del piso y en z, como b8a2
+  float3 up = normalize(float3(cx.y, cy.y, cz.y) + 1e-6);
+  float3 pb = pv + up * (-m33 * 0.5); pb.z += m33;
+  return min(PESSWCascades(pb, R.x), roof);
+}
+// como PESSunVisGate pero primero con la sombra en el mundo (Pw = punto del pasto en el mundo)
+float PESSunVisGateW(Texture2D<float4> t, float2 px, float2 mv, float2 rb, float pxm, float3 Pw) {
+  float k = saturate(IniParams.Load(int2(447, 0)).w);
+  if (k < 0.001 || IniParams.Load(int2(114, 0)).w < 0.5) return 1.0;
+  float m = PESSunVisWorld(Pw);
+  if (m < 0.0) return PESSunVisGate(t, px, mv, rb, pxm);
+  return lerp(1.0, smoothstep(0.05, 0.95, saturate(m)), k);
+}
+#endif
 // (12/11, Agustin: "los efectos de translucidez y de mojado en algunas puntas se mantienen hasta cierta distancia y se actualizan lo mas en
 // vivo posible") lo que las hojas de cerca suman por hoja (la luz del sol que atraviesa la lamina a contraluz, las puntas encendidas, el
 // brillo humedo de algunas puntas) el suelo lo lleva como PROMEDIO de la copa: mismo tono de cerca y de lejos, calculado en cada cuadro con
