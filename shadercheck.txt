@@ -1,0 +1,37 @@
+
+==== 1f623dbab7ee8019-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\1f623dbab7ee8019-ps_replace.txt(517,17-44): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+==== 230d92c927f58da3-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\230d92c927f58da3-ps_replace.txt(404,17-44): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+==== a748f426e9b978cc-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\a748f426e9b978cc-ps_replace.txt(750,22-49): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+==== b8a29991599380d3-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\b8a29991599380d3-ps_replace.txt(832,22-49): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+==== d51409f5f8d54cbd-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\d51409f5f8d54cbd-ps_replace.txt(732,22-49): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+==== de643fcb8d6a6bea-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\de643fcb8d6a6bea-ps_replace.txt(738,22-49): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+==== e9c13241d7bc9625-ps_replace.txt
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\e9c13241d7bc9625-ps_replace.txt(848,22-49): error X3004: undeclared identifier 'PESContactTint3'
+
+compilation failed; no code produced
+
+shaders: 180, con errores: 7 (fxc: C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe)
