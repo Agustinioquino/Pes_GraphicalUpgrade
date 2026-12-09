@@ -35,7 +35,7 @@ static const uint64_t kGrassVS = 0x498b30bad256e8edULL;
 static const uint64_t kGrassPS = 0x18afff0f79d9aaa5ULL;   // PS de las hojas (G-buffer): solo desde ese dibujo se guarda estado y se emite
 // (25/10 c) 3 niveles x 6 subniveles de densidad (tarjetas por parcela: 9248 >> b), 8192 parcelas por ranura (con la
 // camara cenital todas las celdas de un nivel caen en la misma ranura: a 4K el nivel 0 llega a ~4800 celdas)
-static const int kSlotCap = 8192, kBins = 6, kSlots = 18;
+static const int kSlotCap = 16384,   /* (09/12) 8192 -> 16384: con la ranura llena se perdian celdas distintas segun la camara */ kBins = 6, kSlots = 18;
 // (11/11) ranura 18 = HOJAS 3D de primerisimo plano (celdas de 0.5 m pegadas a la camara, malla de hojas sueltas, forma armada en el VS)
 static const int kBladeSlot = kSlots;
 // (12/11) ranura 19 = HOJAS ANGOSTAS (escalon de primerisimo plano, x432): malla de 5 filas; la 18 queda con las hojas de siempre en 3 filas
@@ -508,7 +508,7 @@ static bool EnsureGPU() {
         if (FAILED(g_dev.dev->CreateUnorderedAccessView(nb, &ud, &nu)) || !nu) { nb->Release(); return; }
         *b = nb; *u = nu;
     };
-    raw(128, 0, &s_count, &s_countUAV);   // (11/11) 80 -> 96: [20] celdas con hojas 3D
+    raw(256, 0, &s_count, &s_countUAV);   // (09/12) 128 -> 256: [32..63] lo pedido de hojas 3D por franja de distancia   // (11/11) 80 -> 96: [20] celdas con hojas 3D
     raw((kSlots + 2) * 20, D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS, &s_args, &s_argsUAV);   // (11/11) + ranura 18 (hojas 3D)
     raw(128, 0, &s_claim, &s_claimUAV);   // (11/11) 96 -> 112: [24] celdas y [25] hojas por celda de las hojas 3D; (11/11 n) 128: [26] total, [27] trozos, [28] tope usado
     for (auto& st : s_claimStage) if (!st) { D3D11_BUFFER_DESC d = {}; d.ByteWidth = 128; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; ID3D11Buffer* nb = nullptr; if (SUCCEEDED(g_dev.dev->CreateBuffer(&d, nullptr, &nb)) && nb) st = nb; }
@@ -920,7 +920,12 @@ void GrassPresent() {
       const float bdFloor = g_cfg.live[410][1] > 0.05f ? std::clamp(g_cfg.live[410][1], 0.2f, 1.0f) : 0.35f;
       // (03/12, prueba de Agustin: "esto cambia en otras camaras") durante la prueba completa la adaptativa queda quieta al 100 %: si no, cada
       // foto salia con otra cantidad de pasto (hojas 3D x1.00 -> x0.27 -> x1.00 en el log) y las comparaciones con la base median eso
-      if (PruebaRunning()) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0; }
+      // (09/12, Agustin: "evita que el pasto cambie al rotar la camara o al cambiar la camara, para no perder cantidad de pasto"; el 06/12: "las
+      // vistas con fps adaptativos no funcionan") la adaptativa queda siempre quieta al 100 %: cambiaba la cantidad de pasto segun la toma
+      // (vista cercana / general por el conteo de parcelas, que cambia al girar) y no daba FPS
+      if (true) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0;
+          if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f && target >= 20.0f) { nextLogA = tn + 60.0; Log("pasto adaptativo: quieto al 100 %% siempre (09/12: la cantidad de pasto no cambia con la camara; x333 / x410 no se usan)"); } }
+      else if (PruebaRunning()) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0; }
       else if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
           if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 30.0; Log("pasto adaptativo: apagado (x333 = %.0f; hace falta 20 o mas)", target); } }
       else if (tn >= nextAdj && ema > 0.0f) { nextAdj = tn + 0.5;
@@ -1345,7 +1350,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             c->CSSetConstantBuffers(2, 1, &s_sceneCb);
         }
         c->CSSetConstantBuffers(0, 1, &s_cullCb);
-        UINT zeros[32] = {}; c->UpdateSubresource(s_count, 0, nullptr, zeros, 0, 0);
+        UINT zeros[64] = {}; c->UpdateSubresource(s_count, 0, nullptr, zeros, 0, 0);
         ID3D11UnorderedAccessView* uavs[4] = { s_instGUAV, s_countUAV, s_argsUAV, s_claimUAV }; UINT ini[4] = { (UINT)-1, (UINT)-1, (UINT)-1, (UINT)-1 };
         c->CSSetUnorderedAccessViews(0, 4, uavs, ini);
         // gP0 (nivel, celda, pLo, pHi) gP1 (mitad alto, tope por ranura, primera ranura del nivel, celdas a lo largo)
