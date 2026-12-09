@@ -746,7 +746,7 @@ static thread_local BrowSaved t_bs;
 static const int kSelNotes = 128, kSelRing = 3;
 static ID3D11Buffer* s_selStage[kSelRing] = {}; static int s_selW = 0; static int s_selN[kSelRing] = { -1, -1, -1 };
 static std::string s_selNoteId[kSelRing][kSelNotes]; static std::atomic<int> s_selCount{0};
-struct SelFace { float d = -1; int frame = -1; };
+struct SelFace { float d = -1; int frame = -1; float p[3] = {}; };   // (09/12 esonaq) p = posicion medida (pie del modelo) para juntar las partes de una misma cabeza
 static std::mutex s_selMx;
 static std::unordered_map<std::string, SelFace> s_selDist;          // ultima distancia medida por cara
 static std::set<std::string> s_selOn;                                // caras elegidas para este cuadro
@@ -836,6 +836,7 @@ static void BrowSelPresent() {
                 if (!(d > 0.01f && d < 500.f)) continue;
                 d *= 1.73f / std::max(g_projY, 0.05f);
                 SelFace& f = s_selDist[id]; if (f.frame != s_selFrame) { f.d = d; f.frame = s_selFrame; } else f.d = std::min(f.d, d);
+                f.p[0] = p[i * 4]; f.p[1] = p[i * 4 + 1]; f.p[2] = p[i * 4 + 2];
                 good++;
             }
             g_dev.imm->Unmap(s_selStage[rd], 0);
@@ -852,7 +853,18 @@ static void BrowSelPresent() {
         ++it;
     }
     std::sort(cand.begin(), cand.end());
-    std::set<std::string> top; for (int i = 0; i < (int)cand.size() && i < maxN; i++) top.insert(cand[i].second);
+    // (09/12 esonaq) prueba Debug 09/12 03:02 PC (sonda.csv, "girar 25 grados"): la MISMA cabeza llega con 2-3 caras distintas (partes /
+    // entradas del cache: 966b8f46d9, 4f4a2d62e4, d7c614c3bb, todas a 1.38 m en el mismo lugar). Con x77 = 1 se elegia una sola y al girar
+    // el juego dibujaba la cabeza con otra: 0 dibujos de cejas con la cara "elegida" y despues la otra aparecia de a poco (0.03, 0.07...).
+    // Ahora el tope x77 cuenta CABEZAS: toda cara medida a menos de 15 cm de una elegida entra con ella y arranca con su misma aparicion
+    std::set<std::string> top; std::vector<const SelFace*> heads;
+    for (int i = 0; i < (int)cand.size() && (int)heads.size() < maxN; i++) { top.insert(cand[i].second); heads.push_back(&s_selDist[cand[i].second]); }
+    std::map<std::string, const SelFace*> joinOf;   // cara agregada -> cabeza elegida
+    for (const auto& kv : s_selDist) {
+        if (top.count(kv.first) || s_selValidFrame - kv.second.frame > 20) continue;
+        for (const SelFace* h : heads) { float dx = kv.second.p[0] - h->p[0], dy = kv.second.p[1] - h->p[1], dz = kv.second.p[2] - h->p[2];
+            if (dx * dx + dy * dy + dz * dz < 0.15f * 0.15f) { top.insert(kv.first); joinOf[kv.first] = h; break; } }
+    }
     // (12/11, Agustin: "me gusta que vayan de a poco") cada cara sube o baja su parte de hebras en ~0.6 s hacia su objetivo: 1 dentro de
     // las x77 mas cercanas, bajando en el ultimo 20 % de y75 (las hebras se van de a una al alejarse), 0 afuera. Se sigue dibujando
     // mientras se va (como mucho x77 + 2 caras a la vez); la ceja pintada vuelve en la misma medida (5ce3 / ce188)
@@ -860,7 +872,14 @@ static void BrowSelPresent() {
     const bool measured = s_selFrame - s_selValidFrame <= kSelGap;
     std::vector<std::pair<std::string, float>> changed;
     {   std::lock_guard<std::mutex> lf(s_fadeMx);
-        for (const auto& id : top) if (!s_fadeOf.count(id)) s_fadeOf[id] = 0.f;
+        for (const auto& id : top) if (!s_fadeOf.count(id)) {
+            // (09/12 esonaq) una cara nueva de una cabeza que ya tenia hebras (otra parte / entrada del cache en el mismo lugar) arranca
+            // con lo que lleva esa cabeza, no de 0
+            float f0 = 0.f; auto me = s_selDist.find(id);
+            if (me != s_selDist.end()) for (const auto& fo : s_fadeOf) { auto o = s_selDist.find(fo.first); if (o == s_selDist.end()) continue;
+                float dx = o->second.p[0] - me->second.p[0], dy = o->second.p[1] - me->second.p[1], dz = o->second.p[2] - me->second.p[2];
+                if (dx * dx + dy * dy + dz * dz < 0.15f * 0.15f) f0 = std::max(f0, fo.second); }
+            s_fadeOf[id] = f0; }
         std::vector<std::pair<float, std::string>> leaving;
         for (auto it = s_fadeOf.begin(); it != s_fadeOf.end();) {
             float tgt = 0.f;
