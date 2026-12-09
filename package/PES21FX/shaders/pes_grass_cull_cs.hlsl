@@ -149,23 +149,30 @@ void main(uint3 id : SV_DispatchThreadID)
     float kN = (gPad[6].x > 1.0 && gPad[4].x < 0.5) ? smoothstep(gPad[6].x * 0.8, gPad[6].x * 1.25, pB) : 0.0;
     float nMul = gPad[6].y > 0.05 ? gPad[6].y : 1.0;
     float uB = kN * nMul + (1.0 - kN);   // hojas (angostas + comunes) por hoja pedida
-    if (lvl == 5) {   // pasada de suma (x16: cuarto de hoja, entero), por turno
+    // (09/12, Agustin: "evita que el pasto cambie al rotar la camara o al cambiar la camara, para no perder cantidad de pasto") REPARTO POR
+    // DISTANCIA: antes, al pasarse del tope, TODAS las celdas de un turno bajaban por el mismo factor, que dependia de cuantas celdas entraban
+    // en pantalla: al girar la camara el mismo pedazo de cancha ganaba o perdia hojas. Ahora cada celda pide siempre lo mismo (segun su
+    // distancia) y el tope se llena de la mas cercana a la mas lejana: si no alcanza, solo las celdas del borde lejano pasan a tarjetas.
+    // Histograma de lo pedido en 32 franjas de px/m (log2 de pB / umbral entre -4 y +4, ~19 % de distancia por franja) en Count[32..63]
+    uint binB = (uint)clamp((log2(max(pB, 1.0) / thr) + 4.0) * 4.0, 0.0, 31.0);
+    if (lvl == 5) {   // pasada de suma (x16: cuarto de hoja, entero), por turno (para el registro) y por franja de distancia
       uint dS;
       Count.InterlockedAdd(92, (uint)(NvB * wA * uB * 16.0 + 0.5), dS);
       Count.InterlockedAdd(100, (uint)(NvB * (1.0 - wA) * uB * 16.0 + 0.5), dS);
       Count.InterlockedAdd(104, (uint)(NvR * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(128 + binB * 4, (uint)((NvB + NvR) * uB * 16.0 + 0.5), dS);
       return;
     }
     // escala al tope total por turnos, la misma para todas las celdas de cada turno (sin demora)
+    // (09/12) reparto por distancia: lo pedido por las franjas mas cercanas que la de esta celda va primero; esta celda lleva todo lo suyo si
+    // queda tope, una parte si su franja es la del borde, o nada (solo tarjetas) si el tope ya se lleno mas cerca
     float totB = gPad[5].z;
-    float sA = (float)Count.Load(92) / 16.0, sM = (float)Count.Load(100) / 16.0, sR = (float)Count.Load(104) / 16.0;
-    float budA = totB - min(sM, 0.3 * totB);   // al resto de adentro le queda al menos un 30 % del tope (si no, ahi el relleno bajaba sin hojas)
-    float scA = sA > budA ? budA / sA : 1.0;
-    float remA = max(totB - sA * scA, 0.0);
-    float scM = sM > remA ? (sM > 0.001 ? remA / sM : 1.0) : 1.0;
-    float remM = min(max(remA - sM * scM, 0.0), 0.25 * totB);
-    float scR = sR > remM ? (sR > 0.001 ? remM / sR : 1.0) : 1.0;
-    float NvT = NvB * (wA * scA + (1.0 - wA) * scM) + NvR * scR;
+    float nearer = 0.0;
+    [loop] for (uint qb = binB + 1u; qb < 32u; qb++) nearer += (float)Count.Load(128 + qb * 4) / 16.0;
+    float mineB = (float)Count.Load(128 + binB * 4) / 16.0;
+    float remB = totB - nearer;
+    float scD = remB <= 0.0 ? 0.0 : (mineB > remB ? remB / max(mineB, 0.001) : 1.0);
+    float NvT = (NvB + NvR) * scD;
     float n0 = NvT * kN * nMul, n1 = NvT * (1.0 - kN);   // angostas / comunes
     uint capB = (uint)(gP1.y + 0.5), dumB;
     uint rotB = ((id.x * 7u + id.y * 13u) ^ (id.x * id.y)) & 3u;
