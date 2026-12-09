@@ -146,9 +146,12 @@ void main(
   r0.w = dot(r0.xyz, r0.xyz);
   r0.w = rsqrt(r0.w);
   r0.xyz = r0.xyz * r0.www;
-  r2.x = dot(r0.xyz, g_psScene.m_view._m00_m10_m20);
-  r2.y = dot(r0.xyz, g_psScene.m_view._m01_m11_m21);
-  r0.x = dot(r0.xyz, g_psScene.m_view._m02_m12_m22);
+  // PES21 (09/12) normal de la cancha de mundo a vista con las FILAS HLSL de m_view (= M^T n, la vista fisica que usan la sombra
+  // y la luz del juego sin sol_parche). El original usaba las columnas (M n): la normal giraba con la camara y la luz del pasto
+  // cambiaba al rotarla aunque el sol estuviera quieto.
+  r2.x = dot(r0.xyz, g_psScene.m_view._m00_m01_m02);
+  r2.y = dot(r0.xyz, g_psScene.m_view._m10_m11_m12);
+  r0.x = dot(r0.xyz, g_psScene.m_view._m20_m21_m22);
   r0.y = abs(r2.x) + abs(r2.y);
   r0.y = r0.y + abs(r0.x);
   r0.x = cmp(0 < -r0.x);
