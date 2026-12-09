@@ -287,7 +287,10 @@ void HeadShadowPresent() {
         if (c.d > 60.0f) { cFar++; continue; }
         // (14/11 0kygek) optimizacion: cabeza de menos de 32 px de alto en pantalla (camara del partido) = la sombra fina ocupa menos
         // de un pixel: se queda con la del estadio (como las de mas de 60 m) y no se repite la cascada para ella
-        if (g_bbH && 0.25f * fabsf(P[5]) / (hFront ? hc[3] : clip[3]) * 0.5f * (float)g_bbH < 32.0f) { cFar++; continue; }
+        // (09/12 wn91iz, Agustin: "faltan sombras del kit sobre el cuerpo completo"; 09/12 06:3x: "las opciones de rendimiento quitalas,
+        // todo se ve peor") ese corte dejaba la camara del partido SIEMPRE sin cajas (log 03/12: 0 cajas jugando): la manga no sombreaba
+        // el brazo ni el short la rodilla, solo el mapa del estadio de 2-5 cm por texel. Ahora el corte es de 8 px (mas lejos que los 60 m)
+        if (g_bbH && 0.25f * fabsf(P[5]) / (hFront ? hc[3] : clip[3]) * 0.5f * (float)g_bbH < 8.0f) { cFar++; continue; }
         cand.push_back(c);
     }
     s_cAlive = cAlive; s_cNoPos = cNoPos; s_cBehind = cBehind; s_cOff = cOff; s_cFar = cFar; s_cOk = (int)cand.size();
@@ -303,7 +306,7 @@ void HeadShadowPresent() {
     // (03/12) cada jugador con la cascada del juego que lo contiene; tope de dibujos repetidos por cuadro (los de la cascada de
     // cada caja, contados en el cuadro anterior): el mas cercano entra siempre que no pase 3 veces el tope
     const float* V2 = g_cfg.live[kHsRowV2];
-    const int budget = V2[2] > 0.5f ? (int)V2[2] : 320;
+    const int budget = (std::max)(V2[2] > 0.5f ? (int)V2[2] : 0, 1000);   // (09/12 wn91iz) minimo 1000 (antes 320, el valor del ini de Agustin): con la camara del partido entran las 4 cajas (cada una repite su cascada); z559 solo lo sube
     int n = 0, used = 0, noCas = 0, overB = 0; Cand sel[kHsSlots];
     for (size_t ci2 = 0; ci2 < cand.size() && n < kHsSlots; ci2++) {
         Cand c = cand[ci2];
