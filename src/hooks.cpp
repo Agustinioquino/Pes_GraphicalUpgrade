@@ -432,7 +432,10 @@ static void SunPassPresent() {
           && NamedAge("SkyMatCB") >= 0 && NamedAge("SkyMatCB") <= 30 && NamedCBRead("SkyMatCB", K) && K.size() >= 16) {
           dLastF = lf;
           const float* M = &S[32]; float w[3], k[3] = { K[12], K[13], K[14] };
-          for (int i = 0; i < 3; i++) w[i] = L[0] * M[i] + L[1] * M[4 + i] + L[2] * M[8 + i];
+          // (09/12) vista -> mundo es M v (filas de m_view por v): las columnas de la 3x3 son los ejes de la camara (la columna 0 sale
+          // horizontal, sin giro). Antes se usaba M^T v y eso inventaba el 'sol que gira 2x con la camara': el b2 de la pasada de sombras
+          // (fila 2 = -sol del cielo) y m_shadowProjection pasados con M v dan exacto el sol del cielo con sol_parche 0.
+          for (int i = 0; i < 3; i++) w[i] = M[4 * i] * L[0] + M[4 * i + 1] * L[1] + M[4 * i + 2] * L[2];
           float wn = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]), kn = sqrtf(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);
           if (wn > 1e-6f && kn > 1e-6f) {
               for (int i = 0; i < 3; i++) { w[i] /= wn; k[i] /= kn; }
@@ -493,7 +496,7 @@ static void SunPassPresent() {
               if (nrm(l) > 1e-8f && nrm(d) > 1e-8f) {
                   float c = fabsf(l[0] * d[0] + l[1] * d[1] + l[2] * d[2]); float ang = acosf((std::min)(c, 1.0f)) * 57.2958f;
                   const float* M = &S[32];
-                  auto toW = [&](const float* v, float* w) { for (int i = 0; i < 3; i++) w[i] = v[0] * M[i] + v[1] * M[4 + i] + v[2] * M[8 + i]; if (w[1] < 0) { w[0] = -w[0]; w[1] = -w[1]; w[2] = -w[2]; } };
+                  auto toW = [&](const float* v, float* w) { for (int i = 0; i < 3; i++) w[i] = M[4 * i] * v[0] + M[4 * i + 1] * v[1] + M[4 * i + 2] * v[2]; if (w[1] < 0) { w[0] = -w[0]; w[1] = -w[1]; w[2] = -w[2]; } };
                   float lw[3], dw[3]; toW(l, lw); toW(d, dw);
                   Log("luz del sol: direccion de la luz (vista %.3f %.3f %.3f | mundo %.3f %.3f %.3f) y del shadow map (mundo %.3f %.3f %.3f): %.1f grados entre las dos",
                       l[0], l[1], l[2], lw[0], lw[1], lw[2], dw[0], dw[1], dw[2], ang);
