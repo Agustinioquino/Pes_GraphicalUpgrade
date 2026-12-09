@@ -385,7 +385,8 @@ void main(
   // SSS v3 (18/10): la piel SIEMPRE usa el terminador suave, con el SSS apagado queda casi duro. Antes, con el SSS
   // apagado, la formula del motor envolvia la cara con la translucidez (que el mapa de SSS sube) y la luz no seguia al sol.
   if (isSkinGeo) {
-    float3 w = saturate(trans) * sssWidth * float3(1.0, 0.42, 0.28);
+    float3 w = PesSkScatT(trans) * sssWidth * float3(   // (09/12 wn91iz) fila 618: piso de piel, el cuerpo difunde como la cara
+   1.0, 0.42, 0.28);
     w = min(w * 0.12, float3(0.22, 0.11, 0.07));   // SSS v3: borde angosto (antes 0.35 / tope 0.40: la luz entraba 24 grados en la sombra)
     // (20/10) sin doble SSS: con la dispersion separable (w95) prendida, de cerca la difusion la hace esa pasada en milimetros reales
     // sobre la luz real; aca solo queda la parte mas chica que un pixel (piel pre-integrada para lo que no se resuelve en pantalla).
@@ -513,7 +514,7 @@ void main(
       float cs3 = PESContactShadow3(sC3, uC3, Am3, Bm3, pxU3, normalize(pesLDir.xyz), matType, skinTag, jit3);
       csDbg = cs3;
       if (isSkin) cs3 = lerp(1.0, cs3, 0.85);       // en la piel la luz se difunde: sombra mas suave (como la v2)
-      r6.xyz *= cs3;
+      r6.xyz *= PESContactTint3(cs3, isSkin);   // (08/12) v4: borde rojizo en la piel
     } }
   // (27/10 c) sombra propia de la cabeza: el atlas de alta resolucion de las cabezas cercanas (t30) multiplica la sombra del sol
   { float2 hsS = v0.xy / v0.ww, hsU = v1.xy / v1.ww;
@@ -615,13 +616,14 @@ void main(
     float F2 = 0.028 + 0.972 * pow(1 - saturate(dot(V2, H2)), 5);
     float sharp = D2 * F2 * nl2 * PESSkinVis(nl2, saturate(dot(n2, V2)), a4) * P5.y;
     if (PesSkinV5()) {   // (03/12 08uxdh) piel v5: doble lobulo (UE5 / MetaHuman) en vez del lobulo fino sumado encima: misma energia, centro fino y cola ancha
-      sharp = 0.0;
+      sharp = PesV5Coat(n2, V2, H2, nl2, pesAlphaV5);   // (08/12) capa de sebo aparte (pes_skin5, fila 522)
       { float4 Q5 = IniParams.Load(int2(103,0)); if (Q5.w > 0.5) { float3 sN = PESSunColor(); sN /= max(dot(sN, float3(0.3, 0.59, 0.11)), 1e-4); r0.xyz = lerp(r0.xyz, dot(r0.xyz, float3(0.3, 0.59, 0.11)) * sN, saturate(Q5.x)) * (Q5.z > 0 ? Q5.z : 1.0); } }   // el bloque de arriba (x103) cambiaba r1 en esta pasada: el brillo es r0
       r0.xyz *= PesV5DualRatio(saturate(dot(n2, H2)), nl2, saturate(dot(n2, V2)), pesAlphaV5);
     }
     r0.xyz += sharp * PESSunColor() * g_psScene.m_exposure.zzz * shadowScalar * PESSkinSharpOcc(specInt, w5k);
   }
-  { float dbgW12 = IniParams.Load(int2(12,0)).w; if (dbgW12 > 3.5 && dbgW12 < 4.5) { float lum = dot(o0.xyz, float3(0.2126, 0.7152, 0.0722)); o0.xyz = lerp(o0.xyz, float3(10.0, 0.0, 0.0), saturate((1.0 - csDbg) * 3.0)); r0.xyz = 0; } }   // diagnostico 4: sombras de contacto
+  { float dbgW12 = IniParams.Load(int2(12,0)).w; if (dbgW12 > 3.5 && dbgW12 < 4.5) { float lum = dot(o0.xyz, float3(0.2126, 0.7152, 0.0722)); o0.xyz = lerp(o0.xyz, float3(10.0, 0.0, 0.0), saturate((1.0 - csDbg) * 3.0)); r0.xyz = 0; }
+    else if (IniParams.Load(int2(526,0)).x > 2.5) { o0.xyz = PESContactDbgColor(o0.xyz, csDbg); r0.xyz = 0; } }   // diagnostico 4 y vistas x526 = 3..7 (08/12)
   if (IniParams.Load(int2(12,0)).w > 2.5 && IniParams.Load(int2(12,0)).w < 3.5 && abs(skinTag - 0.98039) < 0.003) { o0.xyz = float3(4.0, 2.0, 0.0); r0.xyz = 0; }   // diagnostico: naranja = esta variante (sin shadow map) ilumina la piel
   o1.xyz = min(float3(10000,10000,10000), r0.xyz);
   o0.w = 1;
