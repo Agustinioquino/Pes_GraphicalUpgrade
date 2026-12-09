@@ -84,7 +84,10 @@ float PesV5TransDens(float w64, float thin) { return PesSkinV5() ? w64 * 8.0 : w
 // (08/12) "fino" con el grosor MEDIDO: el mapa pintado de cada cara no siempre marca la oreja (con la cara de Messi la oreja no se encendia
 // con el sol detras). Donde el atlas mide menos de 5-14 mm cuenta como fina aunque el mapa no lo diga. Parpados y labios (5ce3 los deja en
 // 0.15: detras estan el ojo y los dientes) siguen sin contraluz
-float PesV5ThinT(float thin, float thickM) { if (!PesSkinV5()) return thin; return max(thin, (thin > 0.17 ? 0.75 : 0.0) * smoothstep(0.014, 0.005, thickM)); }
+// (09/12, video de Agustin 04:16: motas rojas en la oreja del arquero con el sol detras) el corte "thin > 0.17" era un escalon sobre
+// el valor pintado del mapa, que en la oreja ronda ese numero con el ruido de la compresion: pixel si / pixel no = motas. Ahora entra
+// en rampa (0.10 a 0.30) y el grosor medido tambien en rampa
+float PesV5ThinT(float thin, float thickM) { if (!PesSkinV5()) return thin; return max(thin, 0.75 * smoothstep(0.10, 0.30, thin) * smoothstep(0.014, 0.005, thickM)); }
 // el mapa mide mal el grosor donde la piel esta casi de canto a la luz (rayas): ahi se suma el error probable (0.6 mm x pendiente, tope 6 mm)
 float PesV5TransThick(float thickM, float cBack) { if (!PesSkinV5()) return thickM; float c = clamp(cBack, 0.1, 1.0); return thickM + min(0.0006 * sqrt(1.0 - c * c) / c, 0.006); }
 // la luz que atraviesa sale solo por la piel de espaldas a la luz (del lado iluminado el grosor medido es 0 y daba el maximo)

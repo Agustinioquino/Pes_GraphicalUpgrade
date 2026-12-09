@@ -2417,11 +2417,30 @@ void main(
       // Color: lo que deja pasar un pelo segun su melanina (Aliaga y Jarabo 2026: la melanina acorta el camino de la luz). La melanina
       // se estima del tono de la piel: piel clara = pelusa rubia, halo dorado claro; piel oscura = pelusa oscura, halo tenue y cobrizo.
       // Fuerza con x554 (la misma de la pelusa). Solo sol, solo piel, nunca la boca (mouthM), apagado con la piel mojada (wetF)
-      { float cF = dot(-LdF, Vc);                                     // angulo de dispersion: 1 = la camara mira al sol a traves del pelo
+      // (09/12, video de Agustin 04:16, arquero con el sol detras: motas naranjas en cejas, barba y frente) con la normal del G-buffer
+      // (la del mapa de normales: pelos pintados, poros, las hebras de las cejas) cada pixel de pelo "miraba de canto" por su cuenta y
+      // se encendia suelto. La silueta es de la FORMA: normal geometrica sacada de la profundidad (4 vecinos a ~3 mm, de cada lado el
+      // mas parecido en profundidad, asi en el borde de la silueta usa el lado que es cara), y solo donde el mapa de normales no se
+      // aparta mucho de ella (pelo pintado / hebras sueltas afuera)
+      { float pxmG = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);
+        float2 txG = g_psSystem.m_renderBuffer.zw * clamp(0.003 * pxmG, 1.5, 6.0);
+        float3 pG[4];
+        [unroll] for (int iG = 0; iG < 4; iG++) {
+          float2 uvK = uvC + (iG == 0 ? float2(txG.x, 0) : (iG == 1 ? float2(-txG.x, 0) : (iG == 2 ? float2(0, txG.y) : float2(0, -txG.y))));
+          float zK = PESLinZ(uvK);
+          pG[iG] = float3(((uvK * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zK, zK);
+        }
+        float3 dXG = abs(pG[0].z - zsk) < abs(pG[1].z - zsk) ? pG[0] - Pgeo : Pgeo - pG[1];
+        float3 dYG = abs(pG[2].z - zsk) < abs(pG[3].z - zsk) ? pG[2] - Pgeo : Pgeo - pG[3];
+        float3 nG = cross(dXG, dYG); nG = dot(nG, nG) > 1e-12 ? normalize(nG) : Nsk;
+        if (dot(nG, Vc) < 0.0) nG = -nG;
+        float agG = smoothstep(0.55, 0.85, dot(nG, Nsk));
+        float nvG = saturate(dot(nG, Vc)), nlG = dot(nG, LdF);
+        float cF = dot(-LdF, Vc);                                     // angulo de dispersion: 1 = la camara mira al sol a traves del pelo
         float gF = 0.55;
         float hgF = (1.0 - gF * gF) / (12.566371 * pow(max(1.0 + gF * gF - 2.0 * gF * cF, 1e-3), 1.5));
-        float eF = 1.0 - nvF; eF *= eF;
-        float wbF = saturate((nlF + 0.45) / 0.45) * saturate(1.0 - nlF * 2.0);   // del terminador hacia atras, no del lado al sol
+        float eF = 1.0 - nvG; eF *= eF * agG;
+        float wbF = saturate((nlG + 0.45) / 0.45) * saturate(1.0 - nlG * 2.0);   // del terminador hacia atras, no del lado al sol
         float melF = PESMelanin(saturate(r7.xyz));                    // 0 piel muy clara .. 1 muy oscura (pes_common, la misma del rubor)
         float3 thF = exp(-(0.35 + 3.0 * melF) * float3(0.35, 0.65, 1.0));
         float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
