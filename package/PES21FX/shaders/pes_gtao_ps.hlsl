@@ -106,6 +106,18 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float rNear = clamp((PN.y > 0.0 ? PN.y : 3.0) * 0.01, 0.004, 0.25);
   float nearSum = 0.0, nearCnt = 0.0;
   float vis = 0.0;
+  // (10/12 wn91iz, Agustin: "rehace la oclusion de ambiente para que sea mas realista", "un SSAO real y un sistema de oclusion mejor")
+  // FILA 619 OCLUSION CON GROSOR (mascara de visibilidad, Therrien, Guertin y Hebert 2023; la de los motores de 2024-2025). El GTAO de
+  // arriba toma cada cosa que asoma como un MURO INFINITO hacia atras: el brazo delante del torso, la pierna delante de la otra, la
+  // pelota, el palo del arco o una baranda tapaban todo el cielo de atras y dejaban un halo oscuro con su forma en lo que esta detras
+  // (la luz real pasa por los costados y por detras de un brazo). Aca cada muestra tapa solo el tramo de angulos entre su cara de adelante
+  // y su cara de atras (la de adelante corrida hacia atras el grosor de un cuerpo: x619 m, 0 = 0.18 m + 0.4 cm por metro de distancia),
+  // marcado en 32 sectores de la rebanada repartidos segun el coseno (iguales en sen). Lo que queda libre de los 32 es la luz que entra,
+  // aunque este de los dos lados de un objeto fino. Mismo radio, pasos, ruido y fuerza (fila 132) y la oclusion de cerca (387) igual.
+  // w619 = 0: el GTAO de antes (horizonte unico). Fila vacia = prendida
+  float4 P619 = IniParams.Load(int2(619, 0));
+  bool vbOn = all(P619 == 0.0) || P619.w > 0.5;
+  float vbThick = P619.x > 0.0 ? clamp(P619.x, 0.02, 2.0) : 0.18 + 0.004 * z0;
   [loop] for (int s = 0; s < kSlices; s++) {
     float phi = (s + noiseDir) * (3.14159265 / kSlices);
     float2 dir = float2(cos(phi), sin(phi));
@@ -122,6 +134,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float cosN = clamp(dot(projN, V) / max(projLen, 1e-4), -1, 1);
     float n = sign(dot(orthoDir, projN)) * acos(cosN);   // XeGTAO
     float2 h = float2(-1, -1);   // cos de los horizontes a ambos lados
+    uint vbMask = 0u;   // (10/12) fila 619: sectores tapados de esta rebanada
     [unroll] for (int side = 0; side < 2; side++) {
       float sgn = side == 0 ? 1.0 : -1.0;
       float cosH = -1.0;
@@ -143,6 +156,19 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
         if (dot(dS, N) < depthEps) cosS = -1.0;
         // atenuacion con la distancia (falloff): lo muy lejano en profundidad no tapa
         float w = saturate(1.0 - (lenS / (radiusM * 1.5)) * (lenS / (radiusM * 1.5)));
+        // (10/12) fila 619: tramo de la rebanada que tapa esta muestra, de su cara de adelante a la de atras (grosor), en 32 sectores
+        // iguales en sen(angulo - n) (reparto por coseno); lo que esta fuera del radio (w = 0) o bajo el plano tangente no tapa
+        if (vbOn && cosS > -1.0 && w > 0.0) {
+          float3 dB = dS + normalize(Ps) * (vbThick * w);   // cara de atras: el punto corrido hacia el fondo (con w, lo lejano adelgaza)
+          float aF = sgn * acos(clamp(cosS, -1.0, 1.0)) - n;
+          float aB = sgn * acos(clamp(dot(dB, V) / max(length(dB), 1e-5), -1.0, 1.0)) - n;
+          float uF = 0.5 + 0.5 * sin(clamp(aF, -1.5707963, 1.5707963));
+          float uB = 0.5 + 0.5 * sin(clamp(aB, -1.5707963, 1.5707963));
+          uint b0 = (uint)(saturate(min(uF, uB)) * 32.0);
+          uint nb = (uint)ceil(saturate(abs(uF - uB)) * 32.0);
+          b0 = min(b0, 31u); nb = min(nb, 32u - b0);
+          if (nb > 0u) vbMask |= (nb >= 32u ? 0xffffffffu : ((1u << nb) - 1u)) << b0;
+        }
         cosS = lerp(-1.0, cosS, w);
         cosH = max(cosH, cosS);
       }
@@ -165,6 +191,16 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
             float o = saturate(hN / lenS) * saturate(1.0 - (lenS / rNear) * (lenS / rNear));
             nearSum += o;
             cosH = max(cosH, dot(dS, V) / lenS);
+            if (vbOn) {   // (10/12) fila 619: lo pegado tapa su tramo (grosor = el alcance cercano)
+              float3 dB = dS + normalize(PosV(uvS, zS)) * rNear;
+              float aF = sgn * acos(clamp(dot(dS, V) / lenS, -1.0, 1.0)) - n;
+              float aB = sgn * acos(clamp(dot(dB, V) / max(length(dB), 1e-5), -1.0, 1.0)) - n;
+              float uF = 0.5 + 0.5 * sin(clamp(aF, -1.5707963, 1.5707963));
+              float uB = 0.5 + 0.5 * sin(clamp(aB, -1.5707963, 1.5707963));
+              uint b0 = min((uint)(saturate(min(uF, uB)) * 32.0), 31u);
+              uint nb = min((uint)ceil(saturate(abs(uF - uB)) * 32.0), 32u - b0);
+              if (nb > 0u) vbMask |= (nb >= 32u ? 0xffffffffu : ((1u << nb) - 1u)) << b0;
+            }
           }
         }
       }
@@ -174,6 +210,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     h0 = n + max(h0 - n, -1.5707963); h1 = n + min(h1 - n, 1.5707963);
     // integral analitica de la visibilidad pesada por coseno
     float a = 0.25 * (-cos(2.0 * h0 - n) + cos(n) + 2.0 * h0 * sin(n)) + 0.25 * (-cos(2.0 * h1 - n) + cos(n) + 2.0 * h1 * sin(n));
+    if (vbOn) a = 1.0 - (float)countbits(vbMask) / 32.0;   // (10/12) fila 619: lo que queda libre de la rebanada (abierta = 1, como a)
     vis += projLen * a;
   }
   vis = saturate(vis / (float)kSlices);
