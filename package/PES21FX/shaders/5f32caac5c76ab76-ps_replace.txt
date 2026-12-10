@@ -44,6 +44,11 @@ Texture2D<float4> inImage : register(t0);
 Texture3D<float4> g_CubeLut : register(t6);
 Texture2D<float4> inBloom : register(t7);
 Texture2D<float4> PESDepth : register(t21);   // PES21: profundidad copiada del shader de composicion (para detectar el cielo)
+// (10/12 wn91iz) fila 620: TABLA DE COLOR DEL MOTOR rehecha por la DLL (filmtone.cpp). La DLL lee del exe la curva filmica y el balance de blancos
+// que Konami pone por estadio y hora (PluginTonemap: pendiente, pie, hombro, recortes, temperatura) y que en el partido NO llegaban a la pantalla
+// (el partido usa una tabla 33^3 horneada). Con esos numeros arma una tabla 33^3 nueva con la misma entrada que la del motor (PQ de BT.2020 x 0.01)
+// y salida ya lista para la pantalla (gamma 2.2). Sin tabla (ancho 0) todo queda como antes.
+Texture3D<float4> PESFilmLut : register(t40);
 
 
 // 3Dmigoto declarations
@@ -106,6 +111,12 @@ void main(
   float contrast = grade ? P1.z : 0.0;
   float bloomInt = (grade && P2.z > 0) ? P2.z : 1.0;
   float shadows  = grade ? P2.w : 0.0;
+  float4 FT = IniParams.Load(int2(620,0));
+  bool filmOn = all(FT == 0.0) || FT.w > 0.5;
+  if (filmOn) { uint fw, fh, fd; PESFilmLut.GetDimensions(fw, fh, fd); filmOn = fw > 1; }
+  float filmOld = filmOn ? saturate(FT.x) : 1.0;   // x620: cuanto queda de la curva vieja (0 = solo la del motor)
+  // la curva filmica ya tiene su S y su pie: el contraste en S (z1) y levantar sombras (w2) quedan solo en la parte vieja
+  contrast *= filmOld; shadows *= filmOld;
 
   r0.xy = g_psSystem.m_renderBuffer.zw * g_psObject.m_localParam[1].yy;
   r0.xy = float2(8,8) * r0.xy;
@@ -565,6 +576,7 @@ void main(
   r0.xyz = exp2(r0.xyz);
   r0.xyz = r0.xyz * float3(32,32,32) + float3(0.5,0.5,0.5);
   r0.xyz = float3(0.0303030312,0.0303030312,0.0303030312) * r0.xyz;
+  float3 filmRes = filmOn ? PESFilmLut.SampleLevel(g_samplerLinear_Clamp_s, r0.xyz, 0).xyz : 0;   // misma coordenada que la tabla del motor
   r0.xyz = g_CubeLut.SampleLevel(g_samplerLinear_Clamp_s, r0.xyz, 0).xyz;
   r1.xyz = -g_psObject.m_localParam[5].yyy + r0.xyz;
   r0.w = g_psObject.m_localParam[5].w + -g_psObject.m_localParam[5].y;
@@ -643,6 +655,8 @@ void main(
       r0.xyz = lerp(saturate(Vc), r0.xyz, saturate(TV.y));
     }
   }
+  // (10/12 wn91iz) fila 620: la curva y el balance de blancos del motor (tabla de la DLL) reemplazan a la LUT horneada + look de TV
+  if (filmOn) r0.xyz = lerp(saturate(filmRes), r0.xyz, filmOld);
   // ================= GRADACION =================
   if (grade) {
     float3 c = saturate(r0.xyz);

@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 620;   // (10/12 wn91iz) 619 = oclusion con grosor (mascara de visibilidad en pes_gtao_ps: x grosor m 0 = 0.18 + 0.4 cm/m, w on; fila vacia = prendido)
+constexpr int kParamCount = 622;   // (10/12 wn91iz) 620 = tabla de color con la curva filmica y el balance de blancos DEL MOTOR (x cuanto queda del look viejo, y blanco K 0 = 7000, z EV, w on; fila vacia = prendido; filmtone.cpp, 5f32caac t40); 621 = pie / hombro / pendiente / recorte de blancos (0 = los del motor para ese estadio y hora)
+// antes: constexpr int kParamCount = 620;   // (10/12 wn91iz) 619 = oclusion con grosor (mascara de visibilidad en pes_gtao_ps: x grosor m 0 = 0.18 + 0.4 cm/m, w on; fila vacia = prendido)
 // antes: constexpr int kParamCount = 619;   // (09/12 wn91iz b) 618 = la misma piel en todo el cuerpo (x piso del ancho de la pre-integrada 0 = 0.30, y perfil por melanina de cerca 0 = 1, w on; fila vacia = prendido; pes_skin5 PesSkScatT / PesSk618On, pes_sss_real)
 // antes: constexpr int kParamCount = 618;   // (09/12 wn91iz) 617 = sombra del pasto en el mundo (w447 v2: x radio del filtro en texeles 0 = 1.5, y altura del pie cm 0 = 1, w on; fila vacia = prendido; grass.cpp SunWorld*, pes_grass.hlsli PESSunVisWorld)
 // antes: constexpr int kParamCount = 617;   // (03/12 08uxdh) 616 = piel v5 (x on, y peso del lobulo ancho del brillo 0.85, z diagnostico verde = SSS en pantalla / rojo = pre-integrada; pes_skin5.hlsli; fila vacia = prendido); (03/12 55gg2s) 562 = pestanas 3D (x capas extra 0..3, y curva, z sombra en el atlas, w on; lash3d.cpp, VS 66917213, pes_lashat_*; fila vacia = apagado; 559..561 = sg9jj5); (03/12 sg9jj5 pasos 2 y 3) 562 = pestanas 3D (hilo de pestanas); 563..566 cabeza de cada caja de sombra (DLL); 567 / 570..609 capsulas de luz de ambiente (DLL), 568 sus controles (ini); 569 rebote del estadio (ini), 610 su estado (DLL); 611..615 libres
@@ -508,6 +509,7 @@ void SolEditorHoraLibre();            // vuelve a la hora del archivo
 void SolEditorExposicion(bool on, float comp, float minEV, float maxEV, float initEV);
 bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1 + exposicion del estadio -14..-7; off: luz 0 y
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
+void FilmTonePresent();                           // (10/12 wn91iz) filmtone.cpp: lee el tonemap del motor (PluginTonemap::vf8) y arma la tabla 33^3 "pes_filmlut" (fila 620)
 void CamHookPresent();                            // ganchos (primer Present), 160 = cuadros desde el corte / cortes / TAA / ok
 // (31/10) camara libre (freecam.cpp): pisa el parametro de la camara del motor desde el gancho de camhook.cpp; 344 (ini) / 345 (DLL)
 void FreeCamApply(unsigned char* param);
