@@ -182,7 +182,16 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   o2.y = 0.32 * lerp(0.65, 1.35, frac(sJ * 5.3)) * lerp(0.75, 1.0, t) * (pesHairMisc.x > 0.5 ? saturate(pesHairB.z) / 0.6 : 1.0);   // (07/11) brillo distinto por hebra (unas brillan mas), la raiz tapada brilla menos   // brillo del tipo de pelo (0.6 = natural)
   o2.y *= clamp(IniParams.Load(int2(406, 0)).x, 0.0, 3.0);   // (08/11 x) x406 brillo primario
   if (fwd) o2.y *= 0.7;   // (08/11 w) la luz de la escena tiene que seguir viendose en las cejas (antes x0.25 = sin brillo)
-  o2.z = IniParams.Load(int2(339,0)).w > 0.5 ? 0.98823529 : 1.0;   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
+  // (09/12 esonaq, video de Agustin 09/12 04:16 seg 15: arquero de frente con el sol DETRAS de la cabeza -> cejas naranjas brillantes)
+  // la marca de pelo hace que las pasadas del sol le den a la hebra el CONTRALUZ del pelo (fila 339: la luz que pasa entre las hebras).
+  // Una ceja / pestana esta pegada a la piel: con el sol detras de la cabeza la luz tendria que cruzar el craneo y no llega. Si el sol
+  // esta del lado de atras de la piel de abajo (normal de la piel . sol < -0.2) la hebra va sin marca de pelo (luz normal, sin contraluz)
+  bool hairMk = IniParams.Load(int2(339,0)).w > 0.5;
+  if (hairMk && P75.z < 0.5) {
+    float3 Lk = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
+    if (dot(Lk, Lk) > 0.25 && dot(normalize(i.nrmV), Lk) < -0.2) hairMk = false;
+  }
+  o2.z = hairMk ? 0.98823529 : 1.0;   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
   o2.w = g_psMaterial.m_materials[0].x;
   o3.xy = g_psSystem.m_renderBuffer.xy * i.motion;
   o3.zw = 0;

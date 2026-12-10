@@ -19,6 +19,7 @@ cbuffer PESGrassCull : register(b0) {
                     // [1]: x margen del fundido en pHi | y, z, w indices por tarjeta de los niveles 0 / 1 / 2
                     // [2]: (nivel 0) x ancho de la hoja en camaras de juego (m) | y ancho con la camara al ras (m) | z, w rampa en px/m
                     // [4]: x 1 = editor | (11/11 m) y relleno del atlas bajo las hojas 3D (y403; la DLL lo manda solo con las hojas 3D prendidas)
+                    //      (21/11) z 1 = corte en z del editor | w ese z (m): la celda que queda por debajo de ese z no se emite (laboratorio de animaciones: foso del banco)
                     // [5]: (11/11) HOJAS 3D: x umbral (px/m; 0 = hojas 3D apagadas en los niveles 0..2) | y hojas de la celda mas cercana (la DLL lo ajusta al total) | z tope total de hojas | w indices por hoja
                     // [6]: (12/11) HOJAS ANGOSTAS de primerisimo plano (x432): x umbral (px/m; 0 = sin escalon angosto) | y hojas angostas por hoja comun | z indices por hoja angosta
 }
@@ -114,29 +115,65 @@ void main(uint3 id : SV_DispatchThreadID)
     float4 cvB = float4(dot(PB, cb2[8]), dot(PB, cb2[9]), dot(PB, cb2[10]), dot(PB, cb2[11]));
     float4 ccB = float4(dot(cvB, cb2[4]), dot(cvB, cb2[5]), dot(cvB, cb2[6]), dot(cvB, cb2[7]));
     float radB = cellB * 0.7071 + 0.15;
+    if (gPad[4].x > 0.5 && gPad[4].z > 0.5 && zB - cellB * 0.5 < gPad[4].w - 0.01) return;   // (21/11) corte del editor
     if (ccB.w < -radB) return;
     float wB = max(ccB.w, 0.05);
     float pB = abs(cb2[5].y) * gP1.x / wB;
     float thr = gPad[5].x > 1.0 ? gPad[5].x : 1200.0;
     float kB = gPad[4].x > 0.5 ? 1.0 - smoothstep(1.2, 1.6, length(float2(xB, zB))) : smoothstep(thr * 0.8, thr * 1.25, pB);
-    if (kB < 0.01) return;
+    // (02/12 e, Agustin: "aumentar la distancia de renderizado del pasto 3d cercano 8 metros mas") w441 (gPad[6].w, metros): ANILLO de hojas
+    // 3D sueltas mas alla del umbral, hasta esa distancia. Lo de adentro del umbral no cambia (relleno, cantidad, hojas angostas). En el
+    // anillo la cantidad sigue desde el 35 % del umbral y baja con el tamano en pantalla (px/m)^1.5: las hojas asoman entre las tarjetas,
+    // que ahi quedan con todo su alto. El VS las ensancha para que no midan menos de ~1.5 px
+    float kExtB = 0.0;
+    if (gPad[6].w > 0.01 && gPad[4].x < 0.5 && pB < thr * 1.25) {
+      float dEndB = abs(cb2[5].y) * gP1.x / thr + gPad[6].w;
+      float rExtB = min(pB / thr, 1.0);
+      kExtB = 0.35 * rExtB * sqrt(rExtB) * (1.0 - smoothstep(dEndB * 0.8, dEndB, wB));
+    }
+    if (kB < 0.01 && kExtB < 0.002) return;
     float pxB = (abs(cb2[4].x) + abs(cb2[4].z)) * radB, pyB = (abs(cb2[5].y) + abs(cb2[5].z)) * radB;
     if (ccB.x < -wB - pxB || ccB.x > wB + pxB || ccB.y < -wB - pyB || ccB.y > wB + pyB) return;
     // (11/11 n, Agustin: "dejarme subir la distancia" + "partes donde los manojos 3D no llegan a tapar") las celdas pegadas a la camara
     // (>= 3x el umbral) llevan todas las hojas; hacia el umbral bajan hasta 35 %: al alejar las hojas 3D no se ralean las de adelante
     float NvB = kB * max(gPad[5].y, 1.0);
     if (gPad[4].x < 0.5) NvB *= lerp(0.35, 1.0, smoothstep(thr, thr * 3.0, pB));
+    // (03/12, Agustin: "el pasto se hunde", "las sombras de los jugadores perdieron calidad, antialiasing y resolucion todo quedo peor"; log
+    // 00:31-00:37: hojas 3D en el tope de 819k casi 2 minutos, pasto cerca 45-60 ms por cuadro, 10-12 FPS) el tope total se repartia IGUAL
+    // entre todas las celdas: el anillo w441 (y las camaras de tele, m11 20-25, con el umbral a 16 m) sumaba tantas hojas que las celdas
+    // pegadas a la camara quedaban con una fraccion de las suyas, mientras el VS seguia bajando las tarjetas del relleno y403 = el pozo del
+    // 16/11 (pasto ralo y bajo de cerca). Ahora el tope se reparte POR TURNOS: 1) las celdas de primer plano (>= 2x el umbral), 2) el resto de
+    // adentro del umbral (con al menos 30 % del tope guardado), 3) el anillo, solo con lo que sobra y como mucho un cuarto del tope. Contadores: [23] primer plano, [25] resto, [26] anillo
+    float NvR = max(kExtB * max(gPad[5].y, 1.0) - NvB, 0.0);   // (02/12 e) anillo w441: lo que suma por encima de lo de adentro
+    float wA = gPad[4].x > 0.5 ? 1.0 : smoothstep(thr * 1.7, thr * 2.3, pB);
     float kN = (gPad[6].x > 1.0 && gPad[4].x < 0.5) ? smoothstep(gPad[6].x * 0.8, gPad[6].x * 1.25, pB) : 0.0;
     float nMul = gPad[6].y > 0.05 ? gPad[6].y : 1.0;
-    float n0 = NvB * kN * nMul, n1 = NvB * (1.0 - kN);   // angostas / comunes
-    if (lvl == 5) {   // pasada de suma (x16: cuarto de hoja, entero)
-      uint dS; Count.InterlockedAdd(92, (uint)((n0 + n1) * 16.0 + 0.5), dS);
+    float uB = kN * nMul + (1.0 - kN);   // hojas (angostas + comunes) por hoja pedida
+    // (09/12, Agustin: "evita que el pasto cambie al rotar la camara o al cambiar la camara, para no perder cantidad de pasto") REPARTO POR
+    // DISTANCIA: antes, al pasarse del tope, TODAS las celdas de un turno bajaban por el mismo factor, que dependia de cuantas celdas entraban
+    // en pantalla: al girar la camara el mismo pedazo de cancha ganaba o perdia hojas. Ahora cada celda pide siempre lo mismo (segun su
+    // distancia) y el tope se llena de la mas cercana a la mas lejana: si no alcanza, solo las celdas del borde lejano pasan a tarjetas.
+    // Histograma de lo pedido en 32 franjas de px/m (log2 de pB / umbral entre -4 y +4, ~19 % de distancia por franja) en Count[32..63]
+    uint binB = (uint)clamp((log2(max(pB, 1.0) / thr) + 4.0) * 4.0, 0.0, 31.0);
+    if (lvl == 5) {   // pasada de suma (x16: cuarto de hoja, entero), por turno (para el registro) y por franja de distancia
+      uint dS;
+      Count.InterlockedAdd(92, (uint)(NvB * wA * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(100, (uint)(NvB * (1.0 - wA) * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(104, (uint)(NvR * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(128 + binB * 4, (uint)((NvB + NvR) * uB * 16.0 + 0.5), dS);
       return;
     }
-    // escala al tope total, la misma para todas las celdas del cuadro (sin demora)
-    float sumB = (float)Count.Load(92) / 16.0;
-    float scB = sumB > gPad[5].z ? gPad[5].z / sumB : 1.0;
-    n0 *= scB; n1 *= scB;
+    // escala al tope total por turnos, la misma para todas las celdas de cada turno (sin demora)
+    // (09/12) reparto por distancia: lo pedido por las franjas mas cercanas que la de esta celda va primero; esta celda lleva todo lo suyo si
+    // queda tope, una parte si su franja es la del borde, o nada (solo tarjetas) si el tope ya se lleno mas cerca
+    float totB = gPad[5].z;
+    float nearer = 0.0;
+    [loop] for (uint qb = binB + 1u; qb < 32u; qb++) nearer += (float)Count.Load(128 + qb * 4) / 16.0;
+    float mineB = (float)Count.Load(128 + binB * 4) / 16.0;
+    float remB = totB - nearer;
+    float scD = remB <= 0.0 ? 0.0 : (mineB > remB ? remB / max(mineB, 0.001) : 1.0);
+    float NvT = (NvB + NvR) * scD;
+    float n0 = NvT * kN * nMul, n1 = NvT * (1.0 - kN);   // angostas / comunes
     uint capB = (uint)(gP1.y + 0.5), dumB;
     uint rotB = ((id.x * 7u + id.y * 13u) ^ (id.x * id.y)) & 3u;
     Count.InterlockedAdd(84, 1u, dumB);
@@ -162,6 +199,7 @@ void main(uint3 id : SV_DispatchThreadID)
   float4 cv = float4(dot(P, cb2[8]), dot(P, cb2[9]), dot(P, cb2[10]), dot(P, cb2[11]));
   float4 cc = float4(dot(cv, cb2[4]), dot(cv, cb2[5]), dot(cv, cb2[6]), dot(cv, cb2[7]));
   float rad = cell * 0.7071 + 0.15;
+  if (gPad[4].x > 0.5 && gPad[4].z > 0.5 && z - cell * 0.5 < gPad[4].w - 0.01) return;   // (21/11) corte del editor (foso del banco)
   if (cc.w < -rad) return;                         // detras de la camara
   float w = max(cc.w, 0.05);
   // tamano en pantalla: pixeles por metro en el centro de la celda (el VS funde con el mismo criterio)
@@ -202,7 +240,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // (11/11 m) nivel 0 en la zona de las hojas 3D: el VS 498b30 deja las tarjetas como relleno al 48-90 % del alto (y403): se cuentan con
     // ese alto (69 % en promedio) para que cubran lo mismo (mas tarjetas, mas bajas)
     if (lvl == 0 && gPad[5].x > 1.0 && gPad[4].y > 0.001 && gPad[4].x < 0.5)
-      hM *= lerp(1.0, 0.69, smoothstep(gPad[5].x * 0.8, gPad[5].x * 1.25, pc) * saturate(gPad[4].y));
+      hM *= lerp(1.0, 0.69, smoothstep(gPad[5].x * 0.8, gPad[5].x * 1.25, pc) * lerp(0.35, 1.0, smoothstep(gPad[5].x, gPad[5].x * 3.0, pc)) * saturate(gPad[4].y));   // (16/11) como el VS: segun cuantas hojas 3D hay
     float hpx = max(hM * pc, 1.0);
     // (02/11 paso 4) recorte por alto en pantalla (gPad[3].y / .z px, por defecto 1.2 / 3.0): una hoja de < 1.2 px de alto no se dibuja,
     // entre 1.2 y 3 px se ralea en rampa; lejos queda el cesped plano de la base (PESFarTurf), que empalma con su kFar

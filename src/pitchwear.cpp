@@ -106,6 +106,8 @@ static bool WearTestsOn() { return !RpV2() || (ReplayMode() && InReplay()); }
 // (14/11 g) para la camara libre / lenta en la repeticion: el cursor del visor avanzando hace < 0.3 s, con o sin y448 (antes pedia y448 y el
 // gancho del desgaste real: sin eso nunca daba repeticion)
 extern std::atomic<unsigned long long> g_replayMoveMs;
+extern std::atomic<unsigned long long> g_replayCallMs;
+bool ReplayViewerCalled() { const unsigned long long t = g_replayCallMs.load(std::memory_order_relaxed); return t != 0 && GetTickCount64() - t < 300; }   // (14/11 l)
 bool ReplayNow() { const unsigned long long t = g_replayMoveMs.load(std::memory_order_relaxed); return t != 0 && GetTickCount64() - t < 300; }
 static inline bool FootOn() { return g_cfg.live[441][1] > 0.5f && g_cfg.live[115][3] > 0.5f; }
 // (12/11 16:55, Agustin: "un slider para exagerar esas pisadas") z441 EXAGERAR LAS PISADAS (0 o 1 = normal, hasta 10): cada huella marca mas
@@ -254,6 +256,16 @@ static float Rand01();
 //   tipos: 0 manojo arrancado con raiz, 1 terron de tierra, 2 polvo, 3 pedazo de hoja (bandas de textures\pes_debris.dds)
 enum { kClipTuft = 0, kClipClod = 1, kClipDust = 2, kClipBlade = 3 };
 static std::atomic<int> s_strikeN{0}; static std::atomic<int> s_bornN[4];
+// (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") CANCHA SECA DE VERANO: 0..1 = verano, despejado, de dia y con calor
+// (curva de la hora real del sol del motor: pico 15 h, nada antes de las 9 ni despues de las 21). Con eso las pisadas fuertes levantan mas
+// polvo y briznas secas, sobre todo en lo gastado. Respeta z390 (polvo 0 = sin polvo) y el suelo manual de x114 (humedo = nada)
+static float SummerDry() {
+    const MatchInfo& m = g_cfg.match;
+    if (!m.known || m.season != 0 || m.weather != 0 || m.timeofday == 1) return 0.f;
+    if ((int)(g_cfg.live[114][0] + 0.5f) == 1) return 0.f;
+    float h = g_solClock.valid ? g_solClock.hour : 15.f; const float d = (h - 15.f) / 4.f;
+    return std::clamp(expf(-d * d) * 1.15f - 0.1f, 0.f, 1.f);
+}
 static void PushClip(int kind, float x, float y, float z, float vx, float vy, float vz, float size) {
     if ((int)s_clips.size() >= ClipCap()) return;
     Clip c; c.x = x; c.y = y; c.z = z; c.vx = vx; c.vy = vy; c.vz = vz; c.age = 0.f; c.size = size; c.rot = Rand01() * 6.2832f; c.kind = kind;
@@ -269,11 +281,14 @@ static void EmitStrike(float x, float z, float tx, float tz, float inten, bool f
     if ((int)s_clips.size() >= ClipCap() - 4) return;
     s_strikeN++;
     const float amount = C[0] > 0.f ? C[0] : 1.0f, bsz = (C[1] > 0.f ? C[1] : 3.0f) * 0.01f;
-    const float w = WearCpuAt(x, z); const bool dry = g_cfg.live[114][0] > 1.5f, wet = g_cfg.live[114][0] > 0.5f && !dry;
+    const float w = WearCpuAt(x, z), sd = SummerDry(); const bool dry = g_cfg.live[114][0] > 1.5f || sd > 0.5f, wet = g_cfg.live[114][0] > 0.5f && g_cfg.live[114][0] < 1.5f && sd <= 0.f;
     const float px = -tz, pz = tx;   // costado del tiro
     const float I1 = std::min(inten, 1.f);
     // pedazos de hoja sueltos: pocos en el sprint (~0.5 por pisada), muchos en la frenada / el giro fuerte. Abanico mas cerrado con mas fuerza
-    float want = amount * 4.5f * inten; int n = (int)want; if (Rand01() < want - n) n++; n = std::min(n, 14);
+    // (02/12 f, Agustin: "el pasto no salta como en la vida real tan seguido ... en un clima despejado de dia") cancha que no esta mojada: las
+    // pisadas flojas (sprint, impulso suave) casi no arrancan hojas; recien la frenada / el giro fuerte (inten > ~0.7) saca la cantidad de antes
+    const float hardK = wet ? 1.f : 0.12f + 0.88f * std::clamp((inten - 0.25f) / 0.45f, 0.f, 1.f);
+    float want = amount * 4.5f * inten * (1.f + 0.35f * sd) * hardK; int n = (int)want; if (Rand01() < want - n) n++; n = std::min(n, 14);
     for (int e = 0; e < n; e++) {
         float a = (Rand01() - 0.5f) * (1.6f - 0.7f * I1);
         float dx = tx + px * a, dz = tz + pz * a, l = sqrtf(dx * dx + dz * dz) + 1e-4f; dx /= l; dz /= l;
@@ -282,22 +297,24 @@ static void EmitStrike(float x, float z, float tx, float tz, float inten, bool f
     }
     // manojos con raiz y terrones (el "divot"): solo acciones fuertes y con x389 z > 0; en lo pelado sale tierra, con cancha humeda mas
     const float clodA = ClodAmt();
-    if (clodA > 0.001f && inten > 0.45f) {
-        float wantC = clodA * (inten - 0.45f) * (wet ? 3.0f : 2.0f); int m = (int)wantC; if (Rand01() < wantC - m) m++; m = std::min(m, 4);
+    // (02/12 f) sin cancha mojada el terron sale solo en lo muy fuerte (barrida, frenada a fondo, remate): umbral 0.70 y menos cantidad
+    const float clodT = wet ? 0.45f : 0.70f;
+    if (clodA > 0.001f && inten > clodT) {
+        float wantC = clodA * (inten - clodT) * (wet ? 3.0f : 1.3f); int m = (int)wantC; if (Rand01() < wantC - m) m++; m = std::min(m, wet ? 4 : 2);
         const float csz = ClodSize(), dust = DustAmt();
         for (int e = 0; e < m; e++) {
             bool soil = (w > 0.25f && Rand01() < w) || Rand01() < 0.25f;
             float a = (Rand01() - 0.5f) * 0.7f; float dx = tx + px * a, dz = tz + pz * a, l = sqrtf(dx * dx + dz * dz) + 1e-4f; dx /= l; dz /= l;
             float hs = (0.8f + 1.6f * inten) * (0.6f + 0.8f * Rand01()), vy = (1.0f + 1.6f * inten) * (0.6f + 0.7f * Rand01());
             PushClip(soil ? kClipClod : kClipTuft, x, 0.02f, z, dx * hs, vy, dz * hs, csz * (0.6f + 0.8f * Rand01()) * (soil ? 0.8f : 1.f));
-            if (dust > 0.001f && (soil || dry) && Rand01() < dust * (dry ? 0.9f : 0.4f))
+            if (dust > 0.001f && (soil || dry) && Rand01() < std::min(1.f, dust * (dry ? 0.9f : 0.4f) * (1.f + 0.6f * sd)))
                 PushClip(kClipDust, x, 0.03f, z, dx * hs * 0.4f, vy * 0.35f, dz * hs * 0.4f, csz * 2.5f * (0.7f + 0.6f * Rand01()));
         }
         // hueco en el desgaste: donde se arranco el pasto queda la tierra
         if (m > 0 && g_cfg.live[115][3] > 0.5f && !WearReal() && SimGate() > 0.5f) { float k = 0.03f * std::min((float)m * 1.5f, 4.f) * (fromBall ? 1.5f : 1.f); s_wearQueue.push_back({ x / 140.f + 0.5f, z / 79.f + 0.5f, k, 0.14f }); WearCpuAdd(x / 140.f + 0.5f, z / 79.f + 0.5f, k, 0.14f); }
     }
     // tierra seca / pelada: polvo aunque no salga terron
-    if (DustAmt() > 0.001f && (dry || w > 0.4f) && Rand01() < DustAmt() * 0.5f * I1)
+    if (DustAmt() > 0.001f && (dry || w > 0.4f) && Rand01() < DustAmt() * 0.5f * I1 * (1.f + (0.8f + 1.2f * w) * sd))
         PushClip(kClipDust, x, 0.03f, z, tx * 0.6f, 0.25f, tz * 0.6f, ClodSize() * 2.5f * (0.7f + 0.6f * Rand01()));
 }
 static ID3D11Buffer* s_clipBuf = nullptr; static ID3D11ShaderResourceView* s_clipSRV = nullptr; static ID3D11VertexShader* s_clipVS = nullptr; static bool s_clipTried = false;
@@ -318,6 +335,9 @@ static void ClipSimAndUpload(float dt) {
         Log("recortes de pasto: shader %s", s_clipVS ? "listo" : "NO compilo (ver errores)"); }
     // viento de las nubes (z84 direccion, y84 velocidad)
     float ang = g_cfg.live[84][2] * 0.0174533f, wsp = std::min(std::max(g_cfg.live[84][1], 0.f), 60.f) * 0.03f;
+    // (28/11 oct0yg) con el viento unico prendido, el polvo y las hojas los lleva ESE viento (rumbo, rachas y m/s reales a ~40 cm del
+    // suelo, x z503 pasto), no el de las nubes: van para el mismo lado que el pasto, la ropa y los banderines
+    if (g_windNow.on && g_windNow.speed > 0.f) { ang = g_windNow.dirDeg * 0.0174533f; wsp = std::min(g_windNow.speed * WindHeightK(g_windHeight, 0.4f), 20.f); }
     float wx = cosf(ang) * wsp, wz = sinf(ang) * wsp;
     // (11/11) RECORTES v2: gravedad real y arrastre del aire por tipo (velocidad terminal: hoja ~1.2 m/s, manojo ~5, terron ~12): la hoja
     // planea y aletea de costado, el terron sigue una parabola y pica. Arrastre implicito (estable con cualquier dt)
@@ -426,6 +446,30 @@ static ID3D11BlendState* s_bsDecay = nullptr; static ID3D11Buffer* s_flatCB = nu
 static ID3D11BlendState* s_bsAddB = nullptr;   // (13/11 tanda 2) z448: huellas al canal B (pisadas que se borran despacio)
 static ID3D11Buffer* s_ballStage[kStages] = {}; static int s_ballStageFrame[kStages] = { -1, -1, -1, -1, -1, -1, -1, -1 }; static int s_ballStamp[kStages] = { -1, -1, -1, -1, -1, -1, -1, -1 }; static int s_ballPres = 0; static std::atomic<int> s_ballW{0}; static std::atomic<int> s_ballNoted{-1};
 static float s_ball[3] = {}, s_ballPrev[3] = {}; static bool s_ballOk = false; static float s_ballSpPrev = 0.f; static int s_flatFrame = 0; static double s_flatT = 0; static int s_flatMatch = -1;
+// (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") EL VIENTO SE VE: con rachas, el viento unico levanta briznas sueltas
+// y pelusas del pasto alrededor de la jugada (donde mira la camara: cerca de la pelota) y las lleva con su rumbo real. Nada en calma
+// (menos de 2.5 m/s a 40 cm del suelo), mucho mas en las rachas y en el verano seco (SummerDry). Sale viento arriba de la pelota para que
+// crucen la toma. Usa los recortes de siempre (x116 cantidad; w116 = 0 los apaga) y el tope de la calidad z390; solo con el partido en marcha
+static void WindDebrisEmit(float dt) {
+    const float* C = g_cfg.live[116]; if (C[3] < 0.5f || dt <= 0.f || !s_ballOk || !g_windNow.on || g_windNow.outside < 0.5f) return;
+    if ((int)(g_cfg.live[114][0] + 0.5f) == 1) return;   // cancha mojada: el pasto suelto no vuela
+    const float U = g_windNow.speed * WindHeightK(g_windHeight, 0.4f); if (U < 2.5f) return;
+    if ((int)s_clips.size() >= ClipCap() * 3 / 4) return;   // deja lugar para lo que arrancan los botines
+    const float amount = C[0] > 0.f ? C[0] : 1.0f, bsz = (C[1] > 0.f ? C[1] : 3.0f) * 0.01f, sd = SummerDry();
+    static float acc = 0.f;
+    acc += dt * amount * (U - 2.5f) * 0.9f * (0.4f + 1.6f * g_windNow.gust) * (1.f + 1.5f * sd);
+    if (acc > 6.f) acc = 6.f;
+    const float a = g_windNow.dirDeg * 0.0174533f, dx = cosf(a), dz = sinf(a), px = -dz, pz = dx;
+    while (acc >= 1.f) {
+        acc -= 1.f;
+        // viento arriba de la pelota, 4 a 22 m, abierto 16 m de costado
+        const float back = 4.f + 18.f * Rand01(), lat = (Rand01() - 0.5f) * 32.f;
+        const float x = s_ball[0] - dx * back + px * lat, z = s_ball[2] - dz * back + pz * lat;
+        if (fabsf(x) > 60.f || fabsf(z) > 36.f) continue;   // dentro de la cancha
+        const float h = 0.05f + 0.9f * Rand01() * Rand01(), Uh = g_windNow.speed * WindHeightK(g_windHeight, (std::max)(h, 0.1f));
+        PushClip(kClipBlade, x, h, z, dx * Uh * (0.7f + 0.3f * Rand01()), 0.6f + 1.4f * Rand01() * g_windNow.gust, dz * Uh * (0.7f + 0.3f * Rand01()), bsz * (0.35f + 0.5f * Rand01()));
+    }
+}
 static void EnsureFlat() {
     if (!g_dev.dev) return;
     if (!s_flatTex) {
@@ -459,6 +503,18 @@ static void EnsureFlat() {
     }
 }
 // desde GrassOnDraw (una vez por cuadro): la capsula de la pelota (cb4[3], cb4[4] del VS de las hojas) al staging
+// (30/11 sg9jj5) camaras de la prueba completa (pruebacompleta.cpp): ultima posicion conocida de la pelota
+bool PitchBallPos(float out[3]) { if (!s_ballOk) return false; out[0] = s_ball[0]; out[1] = s_ball[1]; out[2] = s_ball[2]; return true; }
+// (03/12, prueba de Agustin: la camara "pelota de cerca" mostraba pasto sin pelota) la pelota sale del pasto 3D del juego (cb4), que solo se
+// dibuja en las tomas cercanas (sonda del nodo: estado 9 un instante, despues 10); la ultima lectura podia ser de segundos antes de la pausa.
+// Con la hora del juego de esa lectura: true solo si es de hace maxGameAge s de juego o menos (con la repeticion en pausa el reloj no avanza)
+static double s_ballG = -1e9;
+bool PitchBallPosFresh(float out[3], double maxGameAge) {
+    if (!PitchBallPos(out)) return false;
+    if (g_cfg.live[157][3] < 0.5f || s_ballG < -1e8) return false;
+    const double a = (double)g_cfg.live[157][0] - s_ballG;
+    return a >= -0.5 && a <= maxGameAge;
+}
 void PitchBallNote(ID3D11DeviceContext* c, int frame) {
     if (!g_dev.dev || (g_cfg.live[136][0] < 0.5f && !(g_cfg.live[139][0] > 0.5f && g_cfg.live[139][2] > 0.001f))) return;
     s_ballNoted = frame;   // (26/10 d) una vez por grabacion (lo decide GrassOnDraw)
@@ -484,6 +540,40 @@ static float GameStep(double& lastG, double& lastR) {
     return (float)std::clamp(dG, 0.0, 0.1);
 }
 static int s_plGen = 0;   // (11/11) actualizaciones de s_pl: la huella de cada pisada se estampa una sola vez aunque el seguimiento se saltee cuadros (pausa)
+// (03/12) SONDA del nodo de pasto 3D del juego (decompilacion 03/12, SceneTurf3dNodeImpl / SceneBallNode::vf12 -> FUN_141a39f00): el nodo
+// vive en *(0x1437dc028) (estado +0x80: 9 = dibuja) y guarda la pelota en un anillo de 2 (+0x15c indice, +0x160 + i * 0x10). Hoy la pelota
+// del pasto sale del cb4 del shader del pasto del juego, que en vista media no se dibuja (el pasto no reacciona ahi). SOLO LOG: se compara con
+// el cb4 antes de usarla. Tambien anota cuando cambia el estado del nodo (el pasto del mod tarda en aparecer al saque)
+static bool TurfSafeCopy(void* dst, const void* src, size_t n) { __try { memcpy(dst, src, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static std::atomic<int> s_cb4Fresh{0};   // Presents con lectura nueva del cb4 (PitchFlatPresent)
+static void TurfNodeProbe() {
+    static int s_ok = -1;
+    if (s_ok < 0) { HMODULE mod = GetModuleHandleW(nullptr); s_ok = 0;
+        if ((uintptr_t)mod == 0x140000000ull) { const IMAGE_DOS_HEADER* dh = (const IMAGE_DOS_HEADER*)mod; const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)((const char*)mod + dh->e_lfanew);
+            s_ok = nt->FileHeader.TimeDateStamp == 0x62787C6Au ? 1 : 0; }
+        Log("pasto 3D del juego (nodo): sonda %s", s_ok ? "prendida (solo log, cada 10 s)" : "apagada (exe distinto)"); }
+    if (!s_ok) return;
+    static int s_lastSt = -2, s_moves = 0, s_both = 0, s_nodeOnly = 0, s_n = 0; static float s_sumD = 0.0f, s_maxD = 0.0f, s_prev[4] = {};
+    static double s_nextLog = 0.0;
+    uintptr_t node = 0; int st = -1, idx = 0; float bp[4] = {};
+    if (TurfSafeCopy(&node, (const void*)0x1437dc028ull, sizeof node) && node >= 0x10000) {
+        if (!TurfSafeCopy(&st, (const void*)(node + 0x80), sizeof st)) st = -1;
+        if (TurfSafeCopy(&idx, (const void*)(node + 0x15c), sizeof idx)) { idx &= 1; if (!TurfSafeCopy(bp, (const void*)(node + 0x160 + (uintptr_t)idx * 0x10), sizeof bp)) bp[0] = bp[1] = bp[2] = bp[3] = 0.0f; }
+    } else node = 0;
+    if (st != s_lastSt) { Log("pasto 3D del juego (nodo): estado %d -> %d%s", s_lastSt, st, st == 9 ? " (dibuja)" : node ? "" : " (sin nodo)"); s_lastSt = st; }
+    if (node && st == 9) { s_n++;
+        const bool moved = fabsf(bp[0] - s_prev[0]) + fabsf(bp[1] - s_prev[1]) + fabsf(bp[2] - s_prev[2]) > 1e-4f; if (moved) s_moves++;
+        memcpy(s_prev, bp, sizeof bp);
+        if (s_cb4Fresh.exchange(0) > 0 && s_ballOk) { s_both++;
+            const float dx = bp[0] - s_ball[0], dy = bp[1] - s_ball[1], dz = bp[2] - s_ball[2], d = sqrtf(dx * dx + dy * dy + dz * dz);
+            s_sumD += d; if (d > s_maxD) s_maxD = d; }
+        else if (moved) s_nodeOnly++; }
+    const double tn = Now();
+    if (tn >= s_nextLog) { s_nextLog = tn + 10.0;
+        if (node && s_n > 0) Log("pasto 3D del juego (nodo): estado %d, pelota del nodo (%.2f, %.2f, %.2f, %.2f) indice %d, se movio en %d de %d cuadros | cb4 %s (%.2f, %.2f, %.2f), comparadas %d: diferencia media %.3f m, max %.3f m | cuadros con pelota del nodo que se mueve y sin cb4 nuevo %d",
+            st, bp[0], bp[1], bp[2], bp[3], idx, s_moves, s_n, s_ballOk ? "si" : "no", s_ball[0], s_ball[1], s_ball[2], s_both, s_both ? s_sumD / s_both : 0.0f, s_maxD, s_nodeOnly);
+        s_moves = s_both = s_nodeOnly = s_n = 0; s_sumD = s_maxD = 0.0f; }
+}
 static void PitchFlatPresent() {
     const float* F = g_cfg.live[136];
     bool v5 = g_cfg.live[139][0] > 0.5f && g_cfg.live[139][2] > 0.001f;   // (20/10) pasto v5: las hojas se doblan con el mapa
@@ -492,6 +582,13 @@ static void PitchFlatPresent() {
     static double s_fG = -1e9, s_fR = -1.0; float dt = GameStep(s_fG, s_fR); s_flatT = Now(); s_flatFrame++;   // (11/11) reloj del juego
     static int s_flatPlGen = -1; const bool newPl = s_plGen != s_flatPlGen; s_flatPlGen = s_plGen;
     if (g_matchGen.load() != s_flatMatch) { s_flatMatch = g_matchGen.load(); float z[4] = {}; g_dev.imm->ClearRenderTargetView(s_flatRTV, z); s_ballOk = false; }
+    // (16/11, video de Agustin 00.20.27: el pasto alrededor de la pelota se hunde de golpe al empezar la repeticion) el reloj del juego que
+    // vuelve atras (empieza la repeticion o se rebobina) es un salto: la pelota anterior es de otro momento. Sin esto, la primera lectura de
+    // la repeticion se comparaba con la ultima del partido (en el aire = "pique" en el piso, o un tramo de hasta 4 m) y estampaba un disco
+    { static double s_gJump = -1e9; const double gNow = (double)g_cfg.live[157][0];
+      if (g_cfg.live[157][3] > 0.5f && s_gJump > -1e8 && gNow < s_gJump - 0.05 && gNow > s_gJump - 50000.0) {
+          s_ballOk = false; static int s_jLog = 0; if (s_jLog < 4) { s_jLog++; Log("pasto aplastado: el reloj del juego volvio %.2f s (repeticion): la pelota empieza de cero", s_gJump - gNow); } }
+      s_gJump = gNow; }
     // pelota: el staging mas viejo ya listo (anillo de 8, ver kStageMinAge)
     static int s_ballPresN = 0; int ballNewN = 0; s_ballPresN = std::min(s_ballPresN + 1, 1000);   // (13/11 tanda 2) z446: Presents desde la lectura anterior (0 = sin lectura nueva)
     { int w = s_ballW.load(); s_ballStamp[w] = s_ballStageFrame[w] >= 0 ? s_ballPres : -1; s_ballStageFrame[w] = -1; s_ballPres++;
@@ -504,7 +601,8 @@ static void PitchFlatPresent() {
               const float* q = (const float*)m.pData;
               bool ok = fabsf(q[0]) < 70.f && fabsf(q[2]) < 45.f && q[1] > -0.5f && q[1] < 20.f && (fabsf(q[0]) + fabsf(q[2]) > 0.01f);
               if (ok) { if (s_ballOk) { s_ballPrev[0] = s_ball[0]; s_ballPrev[1] = s_ball[1]; s_ballPrev[2] = s_ball[2]; } else { s_ballPrev[0] = q[0]; s_ballPrev[1] = q[1]; s_ballPrev[2] = q[2]; }
-                        s_ball[0] = q[0]; s_ball[1] = q[1]; s_ball[2] = q[2]; s_ballOk = true; ballNewN = s_ballPresN; s_ballPresN = 0;
+                        s_ball[0] = q[0]; s_ball[1] = q[1]; s_ball[2] = q[2]; s_ballOk = true; ballNewN = s_ballPresN; s_ballPresN = 0; s_cb4Fresh++;   // (03/12) para la sonda del nodo
+                        s_ballG = g_cfg.live[157][3] > 0.5f ? (double)g_cfg.live[157][0] : -1e9;   // (03/12) hora del juego de la lectura (PitchBallPosFresh)
                         // (13/11 tanda 2) una vez, con la primera pelota que rueda: cb4[3] (este cuadro) contra cb4[4] (el anterior) y el paso de
                         // juego de un cuadro. Una velocidad razonable (1-30 m/s) confirma que cb4[4] es el cuadro anterior dibujado (prueba 8)
                         { static bool s_kinLog = false; const float ex = q[0] - q[4], ez = q[2] - q[6], dd = sqrtf(ex * ex + ez * ez);
@@ -564,17 +662,39 @@ static void PitchFlatPresent() {
         // que el BORDE del mapa siga a la zona viva del VS de las hojas. El reconocimiento de la pelota (0.3 m, 6 cm) y la prueba del piso no cambian
         const float zS = GrassLive(446, 1) > 0.5f ? std::clamp(GrassLive(446, 0), 1.f, 2.f) : 1.f;
         // (27/10 n) pique: la pelota venia del aire (> 40 cm) y toca el piso: marca redonda mas fuerte
-        if (onGround > 0.5f && s_ballPrev[1] > 0.4f && nb < kMaxPlayers) {
+        // (15/11, Agustin: el aro sin pasto alrededor de la pelota "solo pasa cuando la camara esta en pausa") con el reloj del juego quieto
+        // (pausa, repeticion en pausa) llegaban lecturas nuevas de la pelota quieta y cada cuadro estampaba el rastro con la fuerza fija
+        // 0.04 (no dependia de dt) mientras el mapa no se recupera (fB = exp(-dt / tau) = 1): el disco aplastado crecia hasta saturar.
+        // Ahora sin tiempo de juego la pelota no marca nada (ni rastro ni pique), como los jugadores
+        const bool ballClk = dt > 1e-5f;
+        // (16/11) el pique se estampa UNA vez, con la lectura nueva que lo muestra (antes en cada cuadro hasta la lectura siguiente, 3-4 veces)
+        // y solo si la lectura anterior es reciente (una pelota que no se vio un rato no "cae" de donde estaba)
+        static int s_lastBallGap = 0; if (ballNewN > 0) s_lastBallGap = ballNewN;
+        if (ballClk && ballNewN > 0 && s_lastBallGap <= 12 && onGround > 0.5f && s_ballPrev[1] > 0.4f && nb < kMaxPlayers) {
             brush[nb][0] = s_ball[0] / 140.f + 0.5f; brush[nb][1] = s_ball[2] / 79.f + 0.5f; brush[nb][2] = 0.6f * k * (F[3] > 0.f ? F[3] : 1.0f) / zS; brush[nb][3] = 0.26f * zS; nb++;
         }
         float dx = s_ball[0] - s_ballPrev[0], dz = s_ball[2] - s_ballPrev[2]; float dist = sqrtf(dx * dx + dz * dz);
         if (dist > 4.0f) dist = 0.0f;   // salto de camara / saque
+        // (29/11 yo8viw, Agustin: "en vista normal o bajando un poco la camara lenta se nota el borrado del pasto"; "en super camara lenta de
+        // cerca funciona bien, vista mediana no") la pelota solo se lee cuando el juego dibuja SU pasto (cb4 del VS de las hojas): en la vista
+        // media y en las camaras de juego eso pasa a ratos (log 29/11: "pasto v3: llamadas 0" en 455 de 713 lineas), y entre dos lecturas
+        // separadas por muchos cuadros el tramo se estampaba como una linea RECTA (hasta 4 m) con la fuerza x6 de z446: la franja borrada
+        // detras de la pelota rapida (en camara lenta el tramo es corto y no se nota). Ahora el tramo solo se estampa si la lectura anterior
+        // es de hace 4 Presents o menos y si la pelota no recorrio mas de lo que se puede en ese tiempo (35 m/s a 30 cuadros por segundo)
+        if (ballNewN > 4 || dist > 1.2f * (float)std::max(ballNewN, 1)) dist = 0.0f;
         int steps = std::clamp((int)(dist / 0.08f) + 1, 1, 15);
         // (13/11 tanda 2) z446: el tramo se estampa UNA vez por lectura nueva (antes en cada Present hasta la lectura siguiente: lo marcado
         // dependia de cuantas lecturas llegaban y el rastro se saturaba), con la fuerza x los Presents desde la lectura anterior (hasta 6); la
         // pelota quieta (< 1 cm) x0.25, asi el disco aplastado deja de crecer. 0 = como antes
         const bool segOnce = GrassLive(446, 2) > 0.f; const int segN = std::min(ballNewN, 6);
-        const float segK = !segOnce ? 1.f : (segN > 0 ? (float)segN * (dist < 0.01f ? 0.25f : 1.f) : 0.f);
+        // (15/11, videos de Agustin en pausa / camara libre: disco pelado de ~80 cm con borde duro alrededor de la pelota quieta) la pelota
+        // quieta (< 1 cm por lectura) ya no estampa: con x0.25 por lectura seguia sumando mas rapido de lo que el mapa se recupera (tau 30 s)
+        // y el disco se saturaba hasta el corte del pincel (1.5 x radio). La pelota apoyada la hace el VS (corona / asiento), no el mapa
+        // (16/11, mismo video: pelota rodando MUY despacio en el saque) con un solo paso cada lectura estampaba la fuerza entera en casi el mismo
+        // lugar: la pelota lenta aplastaba mucho mas por metro que la rapida y armaba el disco igual. Ahora el paso unico pesa lo que avanzo
+        // contra el paso normal de 8 cm: por metro recorrido marca lo mismo a cualquier velocidad
+        const float slowK = std::clamp(dist / 0.08f, 0.f, 1.f);
+        const float segK = (dist < 0.01f) ? 0.f : (!segOnce ? 1.f : (segN > 0 ? (float)segN : 0.f)) * slowK;
         const float dtSp = (segOnce && segN > 0) ? dt * (float)segN : dt;   // z446: la velocidad sobre el tiempo del tramo entero
         float kb = (F[3] > 0.f ? F[3] : 1.0f) * k * onGround;
         { const float kv = std::clamp(g_cfg.live[177][2], 0.f, 2.f); float spd = dtSp > 0.002f ? std::min(dist / dtSp / 12.f, 1.5f) : 0.f;   // (2/11) rapida: aplasta mas; lenta: menos
@@ -599,7 +719,7 @@ static void PitchFlatPresent() {
               if (mins < 0.01f) { wearEma *= 0.99f; lineEma *= 0.99f; }
               for (float& v : s_stain) v = std::clamp(v, 0.f, 1.f);
           } else s_stain[0] = s_stain[1] = s_stain[2] = 0.f; }
-        for (int sIdx = 0; sIdx < steps && nb < kMaxPlayers && segK > 0.f; sIdx++) {
+        for (int sIdx = 0; ballClk && sIdx < steps && nb < kMaxPlayers && segK > 0.f; sIdx++) {
             float a = steps > 1 ? (float)sIdx / (steps - 1) : 1.0f;
             float bx = s_ballPrev[0] + dx * a, bz = s_ballPrev[2] + dz * a;
             brush[nb][0] = bx / 140.f + 0.5f; brush[nb][1] = bz / 79.f + 0.5f; brush[nb][2] = std::min(0.2f, 0.04f + 2.5f * dt) * kb * segK / zS; brush[nb][3] = 0.21f * zS; nb++;   // (2/11) Agustin: que marque mas al rodar. (2/11 c) antes 0.12 + 9 dt (~0.27 por cuadro): saturaba el rastro y el pasto quedaba 'aplastado todo el tiempo'
@@ -1038,10 +1158,13 @@ static void BootDirtUpdate(const std::vector<PlayerPrev>& pl, float dt) {
         const float run = (sp > 1.2f && !p.air) ? sp * dt : 0.f;                       // metros corridos (caminar despacio o en el aire no ensucia)
         const float bare = std::clamp(WearCpuAt(p.x, p.z), 0.f, 1.f);                  // cancha pelada bajo sus pies (desgaste del partido)
         const float act = 1.f + 2.5f * std::clamp(p.skid, 0.f, 1.f);                    // frenadas, giros y arranques clavan el botin
-        b.dirt  += run / 1500.f * amt * (0.25f + 0.75f * bare) * act * (1.f + 1.3f * wet) * (1.f - 0.35f * dry) * (1.f - 0.5f * b.dirt);
+        // (02/12 f, Agustin: "ni mancha al jugador de forma real en un clima despejado de dia") cancha seca: sobre pasto sano casi no se pega
+        // tierra (0.06 en vez de 0.25; mojada como antes); la tierra sale de lo pelado. El verde de la barrida no cambia
+        const float soil0 = 0.06f + 0.19f * std::clamp(wet, 0.f, 1.f), soilS = 0.10f + 0.30f * std::clamp(wet, 0.f, 1.f);
+        b.dirt  += run / 1500.f * amt * (soil0 + (1.f - soil0) * bare) * act * (1.f + 1.3f * wet) * (1.f - 0.35f * dry) * (1.f - 0.5f * b.dirt);
         b.grass += run / 1400.f * amt * (1.f - 0.6f * bare) * (0.6f + 0.4f * act) * (1.f + 0.6f * wet) * (1.f - 0.5f * dry) * (1.f - 0.6f * b.grass);
         if (p.slide) {   // barrida: el botin y el costado se arrastran por el pasto (~1 s de barrida = +0.12 de tierra, +0.15 de pasto)
-            b.dirt  += dt * 0.12f * amt * (0.4f + 0.6f * bare) * (1.f + 1.2f * wet) * (1.f - 0.4f * b.dirt);
+            b.dirt  += dt * 0.12f * amt * (soilS + (1.f - soilS) * bare) * (1.f + 1.2f * wet) * (1.f - 0.4f * b.dirt);
             b.grass += dt * 0.15f * amt * (1.f - 0.5f * bare) * (1.f + 0.5f * wet) * (1.f - 0.4f * b.grass); s_bootSlideT += dt; }
         if (p.land) {    // caida de un salto: los tapones se clavan
             b.dirt  += 0.025f * amt * (0.3f + 0.7f * bare) * (1.f + 1.2f * wet); b.grass += 0.02f * amt * (1.f - 0.5f * bare); s_bootLandN++; }
@@ -1249,6 +1372,7 @@ void PitchWearPresent(UINT flags) {
     { static double s_cG = -1e9, s_cR = -1.0; s_gClk += GameStep(s_cG, s_cR); }   // (13/11 tanda 2) reloj del juego comun (pisadas v2)
     ReplayV2Present();    // (13/11 tanda 2) y448 detector de repeticiones v2
     EnsureRes();
+    TurfNodeProbe();      // (03/12) solo log: nodo de pasto 3D del juego (estado y pelota) contra el cb4
     PitchFlatPresent();   // (20/10) pasto aplastado temporal (jugadores + pelota)
     BallDrawPresent();    // (2/11) reconocer el dibujo de la pelota y publicar sus manchas
     BootColPresent(flags);   // (13/11) x505 botines en el pasto: pies cerca de la camara para el VS del pasto (t10)
@@ -1295,6 +1419,7 @@ void PitchWearPresent(UINT flags) {
       bool mov = false; for (const PlayerPrev& p : s_pl) if (p.trk >= 4 && p.svx * p.svx + p.svz * p.svz > 1.5f) { mov = true; break; }
       if (s_tkSeen && gdt > 0.f && mov && !InReplay()) { const float adv = (t - s_tkChangeT) < 0.25 ? 1.f : 0.f; s_tkTrust += (adv - s_tkTrust) * (1.f - expf(-dtR / 60.f)); } }
     static double s_gAcc = 0.0; s_gAcc += gdt; s_stageG[w] = s_gAcc; s_stageGc[w] = s_gClk;   // (12/11 17:30) reloj del juego de cada lectura (antes: acumulado desde la ultima lectura)
+    WindDebrisEmit(gdt);   // (28/11 oct0yg) briznas que levanta la racha
     ClipSimAndUpload(gdt);
     s_stageW = (w + 1) % kStages;
     // (12/11 17:30) posiciones: la lectura MAS NUEVA ya lista (>= 3 cuadros); las anteriores se descartan (la velocidad sale con el reloj del
