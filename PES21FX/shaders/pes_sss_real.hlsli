@@ -1,0 +1,158 @@
+// PES21 FX (04/12 08uxdh) - SSS NUEVO: LA PIEL POR CAPAS, CON EL PERFIL MEDIDO DE PIEL REAL.
+// Agustin: "ve el sss como un sistema nuevo, refinado y detallado", "toma lo que ya funciona del sss y lo aprendido", "realista de next
+// gen, propio de un motor nuevo". Pasada 2 de ssss.cpp (la DLL no cambia): entra la luz difusa que llega a cada pixel (t9, con las
+// sombras adentro y sin la textura) y sale la misma luz despues de viajar bajo la piel.
+//
+// QUE QUEDA de la version del 10/11 (lo que funcionaba):
+//  - QUE ES PIEL: la marca del G-buffer, sin el pelo pintado en la textura (PesSkinK) y sin el interior de la boca (mascara con
+//    profundidad; regla de la boca: ni el centro ni las muestras lo tocan).
+//  - LA LUZ VIAJA EN 3D: cada muestra se pesa con la distancia real en milimetros entre los dos puntos de la piel (posiciones
+//    reconstruidas con la profundidad). Lo que esta lejos de verdad (el cuello bajo el menton, la oreja detras de la mejilla) no presta.
+//  - ENERGIA: los pesos se normalizan por color: no aclara ni oscurece, solo mueve la luz. La textura se multiplica despues (nitida).
+//  - De lejos manda la piel pre-integrada de las pasadas del sol, repartidas con LA MISMA medida (PesV5NearK): nunca las dos juntas.
+//
+// QUE ES NUEVO:
+//  1) EL PERFIL. Antes era el de Burley con el alcance sacado del color de la textura: medido contra la piel real quedaba ancho y
+//     poco separado por color (a 1 mm de un borde de sombra dejaba 25 % de rojo, 17 % de verde y 9 % de azul: un borde borroso y
+//     grisaceo, piel de cera, y una peca oscura difundia menos que la mejilla de al lado). Ahora es el perfil MEDIDO de la piel de
+//     tres capas (Donner y Jensen 2005; ajuste de d'Eon y Luebke 2007, el mismo que ya usa la contraluz): seis gaussianas, de la
+//     epidermis (0.08 y 0.22 mm) a la dermis con sangre (1.4 y 2.7 mm). El azul casi no viaja (65 % sale donde entro), el verde
+//     viaja decimas de milimetro y el rojo varios milimetros: a 1 mm del borde quedan 12 % de rojo y nada de verde ni azul. El borde
+//     de la sombra queda NITIDO con un halo rojo de sangre, y los poros y arrugas no se lavan.
+//     El alcance ya no depende del color de la textura: la melanina esta en la epidermis (es la textura, que se multiplica al salir);
+//     la dermis difunde igual en todas las pieles.
+//  2) UNA CAPA, UN GRUPO DE MUESTRAS. 26 lecturas repartidas por capa segun su propia gaussiana (4 a 8 por capa, radios por
+//     cuantiles), giradas por pixel y por cuadro. La capa que no llega a medio pixel a esa distancia no se lee (su luz queda en el
+//     lugar): de lejos son 6 a 14 lecturas, de cerca 26.
+//  3) LUZ DENTRO DE POROS Y ARRUGAS (y95 con la piel v5; 0 = apagado). Las texturas de las caras traen los poros, las arrugas y los
+//     pliegues pintados oscuros, y como la textura se multiplica al final quedaban grises y duros con cualquier luz. En la piel
+//     real ese oscuro es luz que no entra en el surco, y la luz de al lado lo rellena por debajo: un pliegue se ve rojizo y blando,
+//     no gris. Lo que la textura tiene algo mas oscuro que su alrededor (10 a 40 %) se trata como luz que no entra ANTES de
+//     difundir, no como pigmento: el rojo rellena el surco, el verde a medias, el azul casi nada. Solo de cerca. Lo muy oscuro
+//     (pestanas pintadas, lunares, tatuajes) no se toca.
+// Fila 95: w on, x ancho (1 = piel real), y luz dentro de poros y arrugas. y100 = lo fino difunde algo mas ancho. x331 = giro por cuadro.
+// Fila 618 (09/12): y perfil por tono de piel (melanina; 0 = 1), w on (vacia = prendida). x618 = piso de la pre-integrada (pes_skin5).
+
+#include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
+float3 PesSssPos(float2 uv, float z) {
+  float2 pp = ((uv * float2(2, -2) + float2(-1, 1)) - m_cameraCenterOffset.xy) * m_projectionParam.xy;
+  return float3(pp * z, z);
+}
+// las seis capas: varianza (mm2), desvio (mm) y cuanto de cada color lleva cada una (cada color suma 1)
+static const float  kSkV[6] = { 0.0064, 0.0484, 0.187, 0.567, 1.99, 7.41 };
+static const float  kSkS[6] = { 0.08, 0.22, 0.43243, 0.75299, 1.41067, 2.72213 };
+static const float3 kSkW[6] = { float3(0.233, 0.455, 0.649), float3(0.100, 0.336, 0.344), float3(0.118, 0.198, 0.000),
+                                float3(0.113, 0.007, 0.007), float3(0.358, 0.004, 0.000), float3(0.078, 0.000, 0.000) };
+static const float  kSkN[6] = { 1.0, 4.0, 4.0, 4.0, 8.0, 6.0 };   // lecturas de cada capa (la primera, 0.08 mm, queda siempre en el pixel)
+// las 26 lecturas: de que capa es cada una y a cuantos desvios cae (cuantiles de la gaussiana 2D: r = sqrt(-2 ln(1 - u)))
+static const int   kSmG[26] = { 5, 5, 5, 5, 5, 5,  4, 4, 4, 4, 4, 4, 4, 4,  3, 3, 3, 3,  2, 2, 2, 2,  1, 1, 1, 1 };
+static const float kSmQ[26] = { 0.4172, 0.7585, 1.0383, 1.3232, 1.6651, 2.2293,
+                                0.3593, 0.6444, 0.8657, 1.0727, 1.2858, 1.5252, 1.8297, 2.3548,
+                                0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393 };
+
+float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
+  float4 P = IniParams.Load(int2(95,0));
+  float3 c0 = inLight.SampleLevel(sPoint, uv, 0).xyz;
+  if (P.w < 0.5 || !IsSkin(uv)) return float4(c0, 1);
+  uint mmW2 = 0, mmH2 = 0; inMouth.GetDimensions(mmW2, mmH2);
+  if (PesMouthAt(pos.xy, mmW2, mmH2)) return float4(c0, 1);   // el interior de la boca queda como sin SSS (regla de la boca)
+  float skin0 = PesSkinK(uv);
+  if (skin0 <= 0.0) return float4(c0, 1);
+  float z0 = LinZ(uv);
+  float2 rb; { uint lw, lh; inLight.GetDimensions(lw, lh); rb = 1.0 / float2(max(lw, 1u), max(lh, 1u)); }
+  float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * abs(z0) * m_renderBuffer.z, 1e-5);   // pixeles por metro a esta distancia
+  float mmToPx = 0.001 * pxm;
+  bool v5 = PesSkinV5();
+  float nearK = PesV5NearK(1.0 / max(pxm, 1e-5));   // la MISMA medida con la que las pasadas del sol apagan la pre-integrada
+  if (v5 && IniParams.Load(int2(616, 0)).z > 0.5) return float4(lerp(float3(0.5, 0, 0), float3(0, 0.5, 0), nearK) * (0.3 + Lum(c0)), 1);   // diagnostico z616
+  if (nearK <= 0.0) return float4(c0, 1);   // de lejos el perfil no llega a un pixel: lo resuelve la piel pre-integrada de las luces
+  // ancho: x95 (1 = piel real) y, con y100, lo fino (orejas, nariz, labios) algo mas ancho
+  float wS = (P.x > 0 ? P.x : 1.0);
+  uint tq = (uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5);
+  float thinK = smoothstep(0.08, 0.70, (float)(tq >> 4) / 63.0);
+  wS *= lerp(1.0, lerp(0.9, 1.25, thinK), saturate(IniParams.Load(int2(100,0)).y));
+  wS = max(wS, 0.05);
+  // de muy cerca (camara libre con zoom) la lectura mas lejana (2.23 desvios de la capa de 2.7 mm) no pasa de 110 px: mas cerca que
+  // eso se encoge todo junto, con la misma forma (cada lectura lejos de la anterior es lo caro)
+  float capS = min(1.0, 110.0 / max(6.0684 * wS * mmToPx, 1e-4));
+  float sPx = wS * capS * mmToPx;   // pixeles por milimetro del perfil
+  // que capas se resuelven a esta distancia (desvio de 0.25 a 0.5 px: entra de a poco); lo que no, queda en el pixel
+  float fG[6]; fG[0] = 0.0;
+  // (09/12 wn91iz, Agustin: "mejora el perfil del sss para ser mas preciso", "opciones no presentes en el sss anterior") PERFIL POR TONO
+  // DE PIEL (fila 618, y = fuerza, 0 = 1). La melanina esta en la epidermis, arriba de todo: la luz que viaja lejos por la dermis (las
+  // capas de 0.75 a 2.7 mm) la cruza dos veces, al entrar y al salir, y en una piel oscura vuelve mucha menos (Aliaga / Jarabo 2026: la
+  // melanina acorta el camino que se ve). Sale mas cerca de donde entro: borde de sombra mas nitido y sin halo rojo-naranja en las pieles
+  // oscuras; en las claras casi nada cambia. Lo que no viaja queda en el pixel (cada color sigue sumando 1: no aclara ni oscurece).
+  float3 kW[6];
+  [unroll] for (int g0 = 0; g0 < 6; g0++) kW[g0] = kSkW[g0];
+  if (PesSk618On()) {
+    float yM = IniParams.Load(int2(618, 0)).y;
+    float3 aM = saturate(inAlb.SampleLevel(sPoint, uv, 0).xyz);
+    float mel = saturate(log2(0.47 / max(Lum(aM), 1e-3)) / 2.85) * (yM > 0.0 ? saturate(yM) : 1.0);   // = PESMelanin (pes_common)
+    float3 keep = 1.0 - mel * float3(0.40, 0.30, 0.0);
+    float3 moved = 0.0;
+    [unroll] for (int g1 = 3; g1 < 6; g1++) { moved += kW[g1] * (1.0 - keep); kW[g1] *= keep; }
+    kW[0] += moved;
+  }
+  float3 wC = kW[0];
+  [unroll] for (int g = 1; g < 6; g++) { fG[g] = saturate((kSkS[g] * sPx - 0.25) * 4.0); wC += (1.0 - fG[g]) * kW[g]; }
+  // luz dentro de poros y arrugas: solo con la piel v5 y solo de cerca (cuando la capa de 0.43 mm ya se resuelve)
+  float kCav = (v5 ? saturate(P.y) : 0.0) * fG[2];
+  float L0 = 1.0;
+  if (kCav > 0.0) L0 = max(Lum(saturate(inAlb.SampleLevel(sPoint, uv, 0).xyz)), 1e-3);
+  float3 P0 = PesSssPos(uv, z0);
+  float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))) + (IniParams.Load(int2(331, 0)).x > 0.5 ? frac(m_timeParam.z * 7.31) : 0.0));
+  float3 sE[26]; float sW[26]; float sL[26];
+  float lSum = L0, lW = 1.0;
+  float nTry = 0.0, nOk = 0.0;   // (06/12) lecturas anchas que caen en piel / que se intentaron: al lado del ojo, de la boca o del pelo faltan
+  [unroll] for (int i = 0; i < 26; i++) {
+    sE[i] = 0.0; sW[i] = 0.0; sL[i] = L0;
+    int gi = kSmG[i];
+    if (fG[gi] <= 0.0) continue;
+    if (gi >= 3) nTry += 1.0;
+    float rmm = kSmQ[i] * kSkS[gi];   // milimetros del perfil
+    float a = rot + i * 2.3999632;
+    float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * sPx) * rb;
+    if (any(uvS < 0.0) || any(uvS > 1.0) || !IsSkin(uvS)) continue;
+    float skS = PesSkinK(uvS);
+    if (skS <= 0.0) continue;
+    float dRaw = inDepth.SampleLevel(sPoint, uvS, 0).x;   // una sola lectura de profundidad: posicion y prueba de boca visible
+    if (mmW2 > 0) { float mz = inMouth.Load(int3(min((uint2)(uvS / rb), uint2(mmW2 - 1, mmH2 - 1)), 0)); if (mz > 0.0 && abs(mz - dRaw) <= 1e-6 + 2e-4 * abs(dRaw)) continue; }
+    float3 Ps = PesSssPos(uvS, m_projectionParam.z / (dRaw - m_projectionParam.w));
+    if (gi >= 3) nOk += 1.0;
+    // distancia real entre los dos puntos de la piel, en milimetros del perfil. La lectura se eligio a rmm sobre la pantalla: si de
+    // verdad esta mas lejos (piel de costado, otro lado de un borde) pesa menos, lo que diga su gaussiana
+    float r3 = length(Ps - P0) * 1000.0 / (wS * capS);
+    // (tope 1.6: la lectura cae en el centro de un pixel, que puede quedar algo mas cerca que rmm; sin tope, una que cae casi en el centro pesaria 8 veces)
+    float eW = min(exp(-(r3 * r3 - rmm * rmm) / (2.0 * kSkV[gi])), 1.6);
+    sW[i] = eW * skS * fG[gi] / kSkN[gi];
+    sE[i] = inLight.SampleLevel(sPoint, uvS, 0).xyz;
+    if (kCav > 0.0) {
+      sL[i] = Lum(saturate(inAlb.SampleLevel(sPoint, uvS, 0).xyz));
+      if (gi >= 3) { float lk = skS * saturate(eW * 4.0); lSum += sL[i] * lk; lW += lk; }   // el tono de alrededor sale de las capas anchas (0.75 a 2.7 mm), sin lo que esta del otro lado de un borde
+    }
+  }
+  // cuanto mas oscura que su alrededor es la textura en cada punto, llevado a "cuanta luz entra ahi". 0.92 = margen: una mejilla
+  // pareja no cuenta. Un poro o una arruga oscurecen de 10 a 40 %: eso es surco. Lo MUY oscuro (menos de 0.6 de su alrededor, y
+  // nada por debajo de 0.35) es pigmento o pelo pintado (la linea de las pestanas, un lunar, un tatuaje, el fondo de la nariz) y
+  // queda como esta: no se aclara ni se enrojece
+  float lRef = max(lSum / lW, 1e-3) * 0.92;
+  // (06/12 08uxdh, capturas de Agustin: el borde de adentro del parpado de abajo brillaba) al lado del ojo, de la boca o del pelo el
+  // "alrededor" sale solo del lado de la piel, que es mas claro que el borde mojado y rojo del parpado: lo tomaba por surco y lo
+  // aclaraba. Con menos de 90 % de las lecturas anchas en piel la luz dentro del surco se apaga de a poco (nada con 60 % o menos)
+  kCav *= nTry > 0.0 ? smoothstep(0.6, 0.9, nOk / nTry) : 1.0;
+  float q0 = L0 / lRef;
+  float cav0 = 1.0 - kCav * skin0 * smoothstep(0.35, 0.6, q0) * (1.0 - clamp(q0, 0.6, 1.0));
+  float3 acc = wC * c0 * cav0, wsum = wC;
+  [unroll] for (int j = 0; j < 26; j++) {
+    float3 w = kW[kSmG[j]] * sW[j];
+    float qj = sL[j] / lRef;
+    acc += w * sE[j] * (1.0 - kCav * smoothstep(0.35, 0.6, qj) * (1.0 - clamp(qj, 0.6, 1.0)));
+    wsum += w;
+  }
+  // la composicion multiplica despues por la textura entera (pigmento x surco): se le saca el surco de este pixel, que ya se conto al entrar
+  float3 sss = acc / max(wsum, 1e-6) / cav0;
+  float3 o = lerp(c0, sss, nearK * skin0);
+  if (any(isnan(o)) || any(isinf(o))) o = c0;
+  return float4(o, 1);
+}
