@@ -87,6 +87,22 @@ bool PesVariantMorph(uint vid, float tv, inout float3 p, inout float3 n, inout f
   float tl = dot(tg, tg); tg = tl > 1e-10 ? tg * rsqrt(tl) : tg;
   return true;
 }
+// (06/12 r6b39o) modelo unico (cuerpo_u de CuerpoPropio): sus mallas del torso tienen la MISMA cantidad de indices que las de
+// TorsoBody (26634 / 27201 / 34683) y la DLL les enlaza estos datos, pero el orden de los vertices es otro (mismo indice: mediana
+// 176 mm, 0 % a menos de 1 mm), asi que PesVariantMorph no les pone la base esculpida. true = hay datos para este dibujo, la base
+// esculpida (x289) esta prendida y el reposo de este vertice no coincide con ninguna version: el VS lo avisa al PS en o6.w
+// (pes_skintone.hlsli: PesSkinVarMiss) para que no le saque al normal map el relieve que la malla no recibio
+bool PesVariantRestMiss(uint vid, float3 p) {
+  uint w = 0, h = 0; g_varData.GetDimensions(w, h);
+  if (w == 0) return false;
+  uint R = (h % 10u == 0u) ? 10u : 7u;
+  if (R != 10u || h < R || IniParams.Load(int2(289, 0)).x <= 0.5) return false;
+  if (vid >= w) return true;
+  uint nv = min(h / R, 8u);
+  float bd = 1e9;
+  [loop] for (uint k = 0; k < nv; k++) { float3 b = g_varData.Load(int3(vid, R * k, 0)).xyz - p; bd = min(bd, dot(b, b)); }
+  return bd > 1e-6;
+}
 #endif
 
 // ---- forma grande del torso (m) para un punto de reposo p (= field() de tools/fox/torso/torso_variants.py)

@@ -275,7 +275,7 @@ float PesTorsoShrinkMM(float3 rest, float3 n) {
   float rr = 0.07043 - 0.00015 * c1 - 0.01002 * c2 + 0.00154 * c3 + 0.00102 * c4;
   float yy = 1.53524 - 0.01994 * c1 - 0.01021 * c2 + 0.00642 * c3 - 0.00158 * c4;
   float dn = length(float2(max(rho - rr, 0.0), min(p.y - yy, 0.0)));
-  float n0 = R.z > 0.5 ? R.z * 0.01 : 0.0, n1 = R.z > 0.5 ? n0 + 0.03 : 0.025;
+  float n0 = R.z > 0.5 ? R.z * 0.01 : 0.0, n1 = R.z > 0.5 ? n0 + 0.09 : 0.025;   // (16/11) 0.03 -> 0.09: el torso nuevo (cuerpo_a/b/c, torso_shrink_suave.py) funde el cuello de 3 a 11 cm; medido con z349 1.8: media 0.2 mm, sobra max 1.7 mm (antes 7.9)
   float t = (base + (14.0 - base) * wx) * belly * PesShrinkSS((dn - n0) / (n1 - n0));
   float sA = dot(p - float3(0.2631, 1.3704, 0.0195), float3(0.7611, -0.6432, -0.0839));   // a lo largo del brazo desde el hombro
   if (sA > 0.0) { float own = 2.0 * (1.0 - PesShrinkSS((sA - 0.15) / 0.07)); t = lerp(t, own, PesShrinkSS(sA / 0.025)); }
@@ -286,9 +286,27 @@ void PesTorsoRegrow(inout float3 mP, float3 mN, float3 rest, float3 org) {
   float4 R = IniParams.Load(int2(349, 0));
   if (R.w < 0.5) return;
   // con camiseta (o sin lista): solo el brazo debajo de la manga (y351 / z351); sin camiseta: todo x349
-  float k = PesCharHasShirt(org) > 0.5 ? PesArmRestore(rest) : max(saturate(R.x), PesArmRestore(rest));
-  float mm = PesTorsoShrinkMM(rest, mN) * k;
-  if (mm <= 0.0) return;
+  // (15/11, Agustin: "evita que se deforme el torso y los brazos") z327: tambien CON camiseta el torso vuelve a su tamano original
+  // (la tela simulada se aparta de la piel real al dibujarse, x256 = 2). La camiseta ajustada no se simula: ahi queda el achicado.
+  // (28/11) Agustin: la espalda del arquero atravesaba la camiseta en la previa ("que no atraviese, sin deformaciones notorias").
+  // Medido: en reposo el torso nuevo entra en todas las camisetas (13-16 mm de holgura), pero entre los omoplatos y en el pecho
+  // alto un tercio de la piel sigue a otros huesos que la tela: al llevar los hombros adelante se separan. Ahi, CON camiseta
+  // (no ajustada), z327 ya no devuelve el tamano original (queda el achicado: 5 mm espalda, 9 pecho) y se mete 3 mm mas.
+  // Mascara de pecho y espalda (PesTorsoChestBack: lejos del cuello, de la axila y del hombro) desde 1.24 m: todo bajo la tela
+  float hasShirt = PesCharHasShirt(org), shType = PesCharShirtType(org);
+  float up = (hasShirt > 0.5 && shType >= 0.0 && shType < 3.5) ? PesTorsoChestBack(rest, mN) * PesSS(1.24, 1.32, rest.y) : 0.0;
+  float kS = PesArmRestore(rest);
+  // (16/11, Agustin: manchas oscuras en la remera con la luz normal del Editar; con z327 = 0 se van) el torso de tamano completo queda
+  // pegado a la tela y la sombra fina de los focos del Editar lo toma como si tapara la remera. En la pasada de SOMBRA (VS c6ef0c75,
+  // PES_SHADOW_VS) y solo en escena de menu (w255) el torso con camiseta proyecta achicado; lo que se ve no cambia. Partido igual
+  bool pesShNoZ327 = false;
+#ifdef PES_SHADOW_VS
+  pesShNoZ327 = IniParams.Load(int2(255, 0)).w > 0.5;
+#endif
+  { float z327 = IniParams.Load(int2(327, 0)).z; if (z327 > 0.0 && !pesShNoZ327 && shType < 3.5) kS = max(kS, saturate(z327) * (1.0 - up)); }
+  float k = hasShirt > 0.5 ? kS : max(saturate(R.x), PesArmRestore(rest));
+  float mm = PesTorsoShrinkMM(rest, mN) * k - 3.0 * up;
+  if (mm == 0.0) return;
   mP += mN * rsqrt(max(dot(mN, mN), 1e-8)) * (mm * 0.001);
 }
 // (02/11 c) z352: CUELLO COMPLETO DE LA CARA (Agustin: "respetar el cuello completo, asi nos ahorramos problemas de costura").
@@ -311,11 +329,20 @@ void PesNeckSink(inout float3 mP, float3 mN, float3 rest, float3 org) {
   float4 T = IniParams.Load(int2(320, 0));
   bool shirt = T.z > 0.5 && PesCharHasShirt(org) > 0.5;
   float full = min(K.z, 25.0);
+  // (16/11, Agustin: en el escote en V el cuello se ve en parches claros y oscuros SOLO con la luz del editor) con z352 = 9 el torso
+  // y el cuello de la cara (1-18 mm adentro del torso) quedan cruzados en el escote. Con la luz normal del menu (plana, de frente)
+  // no se nota; la luz de prueba viene de arriba y rasante y las dos pieles, que miran distinto, quedan una clara y otra oscura.
+  // Solo en escena de menu (w255) con la luz de prueba prendida (x297) y con camiseta: el torso se hunde 20 mm, queda todo debajo
+  // del cuello de la cara y no hay cruce. En partido y con la luz apagada, z352 tal cual
+  if (shirt && IniParams.Load(int2(255, 0)).w > 0.5 && IniParams.Load(int2(297, 0)).x > 0.5) full = max(full, 20.0);
   float mm = shirt ? full * (1.0 - PesSS(0.06, 0.12, hb)) : min(full, 5.0) * (1.0 - PesSS(0.005, 0.025, hb));
   mP -= mN * rsqrt(max(dot(mN, mN), 1e-8)) * (mm * nk * 0.001);
 }
 // el VS del cuerpo la manda en la parte fraccionaria del codigo del jugador (o6.w = 1000 + i + 0.4 * torso)
-float PesSkinTorso(float code) { return saturate((code - round(code)) / 0.4); }
+// (06/12 r6b39o) parte fraccionaria negativa (-0.02 - 0.4 * torso): el VS no pudo ponerle la base esculpida a este vertice (otra
+// malla con la misma cantidad de indices que TorsoBody: el modelo unico). round() sigue dando el jugador (|frac| <= 0.42)
+float PesSkinTorso(float code) { float f = code - round(code); return saturate((f < 0.0 ? -f - 0.02 : f) / 0.4); }
+bool PesSkinVarMiss(float code) { return code - round(code) < -0.01; }
 // (24/10 e) medicion del color de la piel (variantes con PES_HL_ACC, solo en el menu Fisico): suma de albedo en punto fijo
 // (x 4095) y cantidad de pixeles, por lugar del buffer (slot * 16: r, g, b, n)
 #ifdef PES_HL_ACC

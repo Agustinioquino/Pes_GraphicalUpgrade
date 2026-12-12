@@ -47,6 +47,8 @@ static const LimbEntry kLimbs[] = {
     { 50340, "file:textures\\pes_limb_thigh_short.dds", false },   { 33102, "file:textures\\pes_limb_thigh_middle.dds", false },
     { 21690, "file:textures\\pes_limb_thigh_long.dds", false },    { 51876, "file:textures\\pes_limb_thigh_short_classic.dds", false },
     { 24525, "file:textures\\pes_limb_thigh_middle_classic.dds", false }, { 15996, "file:textures\\pes_limb_thigh_long_classic.dds", false },
+    // (06/12) brazo nuevo del modelo unico (cuerpo_u_1..6, malla 4: brazo de Konami subdividido y esculpido, 6524 vertices)
+    { 37752, "file:textures\\pes_limb_arm_u.dds", true },
 };
 static std::atomic<int> s_limbLogs{0};
 
@@ -98,6 +100,7 @@ static const VarEntry kVars[] = {
     { 34272, "file:textures\\pes_var_arm_glove.dds", false }, { 34278, "file:textures\\pes_var_arm_glove_cap.dds", false },
     { 36366, "file:textures\\pes_var_arm_dirt.dds", false },  { 34275, "file:textures\\pes_var_arm_glove_dirt.dds", false },
     { 32898, "file:textures\\pes_var_arm_glove_cap_dirt.dds", false },
+    { 37752, "file:textures\\pes_var_arm_u.dds", false },   // (06/12) brazo nuevo del modelo unico (cuerpo_u, malla 4)
 };
 static std::atomic<int> s_varLogs{0};
 static bool VariantsInUse() {

@@ -13,11 +13,15 @@
 
 namespace fx {
 
-struct ShotJob { std::wstring path; UINT w = 0, h = 0; std::vector<unsigned char> bgr; };
-struct ShotSlot { ID3D11Texture2D* st = nullptr; UINT w = 0, h = 0; DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; std::wstring path; int frame = -1; bool busy = false; };
+struct ShotJob { std::wstring path; UINT w = 0, h = 0; std::vector<unsigned char> bgr; float q = 0.9f; };
+struct ShotSlot { ID3D11Texture2D* st = nullptr; UINT w = 0, h = 0; DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; std::wstring path; int frame = -1; bool busy = false; float q = 0.9f; };
 static ShotSlot s_slots[3];
 static std::mutex s_qmx; static std::condition_variable s_qcv; static std::deque<ShotJob> s_queue; static bool s_worker = false;
 static int s_frame = 0;
+// (03/12 sg9jj5, Agustin: "las capturas guardalas en una carpeta para mi y en alta calidad") calidad de las proximas capturas: 0.9 = la de
+// siempre; desde 0.94 ademas el color va sin reducir (4:4:4): sin los bordes de color corridos del JPEG comun. La prueba completa la sube a 0.98
+static float s_quality = 0.9f;
+void AsyncShotQuality(float q) { s_quality = (q >= 0.5f && q <= 1.0f) ? q : 0.9f; }
 
 static void EncodeJpeg(const ShotJob& j) {
     IWICImagingFactory* f = nullptr;
@@ -26,7 +30,10 @@ static void EncodeJpeg(const ShotJob& j) {
     bool ok = SUCCEEDED(f->CreateStream(&s)) && SUCCEEDED(s->InitializeFromFilename(j.path.c_str(), GENERIC_WRITE))
            && SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &e)) && SUCCEEDED(e->Initialize(s, WICBitmapEncoderNoCache))
            && SUCCEEDED(e->CreateNewFrame(&fr, &props));
-    if (ok && props) { PROPBAG2 opt = {}; opt.pstrName = (LPOLESTR)L"ImageQuality"; VARIANT v; VariantInit(&v); v.vt = VT_R4; v.fltVal = 0.9f; props->Write(1, &opt, &v); }
+    if (ok && props) { PROPBAG2 opt[2] = {}; VARIANT v[2]; VariantInit(&v[0]); VariantInit(&v[1]);
+        opt[0].pstrName = (LPOLESTR)L"ImageQuality"; v[0].vt = VT_R4; v[0].fltVal = j.q;
+        opt[1].pstrName = (LPOLESTR)L"JpegYCrCbSubsampling"; v[1].vt = VT_UI1; v[1].bVal = 3;   // WICJpegYCrCbSubsampling444
+        props->Write(j.q >= 0.94f ? 2 : 1, opt, v); }
     if (ok) {
         WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
         ok = SUCCEEDED(fr->Initialize(props)) && SUCCEEDED(fr->SetSize(j.w, j.h)) && SUCCEEDED(fr->SetPixelFormat(&pf))
@@ -58,7 +65,7 @@ bool AsyncShot(ID3D11Texture2D* frame, const std::wstring& path) {
             sl.w = d.Width; sl.h = d.Height; sl.fmt = d.Format;
         }
         g_dev.imm->CopyResource(sl.st, frame);
-        sl.path = path; sl.frame = s_frame; sl.busy = true;
+        sl.path = path; sl.frame = s_frame; sl.busy = true; sl.q = s_quality;
         return true;
     }
     return false;
@@ -73,7 +80,7 @@ void AsyncShotPresent() {
         if (!sl.busy || s_frame - sl.frame < 2) continue;
         D3D11_MAPPED_SUBRESOURCE m;
         if (FAILED(g_dev.imm->Map(sl.st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) { if (s_frame - sl.frame > 30) sl.busy = false; continue; }
-        ShotJob j; j.path = sl.path; j.w = sl.w; j.h = sl.h; j.bgr.resize((size_t)sl.w * sl.h * 3);
+        ShotJob j; j.path = sl.path; j.q = sl.q; j.w = sl.w; j.h = sl.h; j.bgr.resize((size_t)sl.w * sl.h * 3);
         for (UINT y = 0; y < sl.h; y++) {
             const unsigned char* row = (const unsigned char*)m.pData + (size_t)y * m.RowPitch;
             unsigned char* o = j.bgr.data() + (size_t)y * sl.w * 3;
