@@ -49,6 +49,9 @@ float PESCharFaceW(float3 Pv) {
 // no a este receptor (mas de 25 cm delante de lo dibujado), 3 = usa el atlas. PESCharShadowEarly lo pinta: 1 rayas horizontales de 4 cm,
 // 2 rayas verticales, 3 solo la sombra del atlas (sin el mapa del juego), 0 como siempre.
 static float g_pesHsDbg = 0.0;
+// (12/12 tc7k1c) cuanto sol recibe el lado iluminado del personaje de este pixel: 1 salvo que lo que tapa el sol en el mapa del juego
+// este lejos (techo, tribuna): ahi el otro lado de la oreja tampoco recibe sol. Lo usa pes_skintsm (la luz que cruza la piel)
+static float g_pesTsmSun = 1.0;
 float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, float faceW, float3 dPx, float3 dPy, out float inBox) {
   inBox = 0.0; g_pesHsDbg = 0.0;
   float4 U = IniParams.Load(int2(309, 0));
@@ -211,6 +214,7 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   float m2 = xMap * xMap;
   float front = G.w > 1.5 ? max(G.x, 0.1) : max(IniParams.Load(int2(316, 0)).w, 0.1);
   float farK = blkM > 0.0 ? saturate((blkM - front) / 0.5) : 0.0;
+  g_pesTsmSun = lerp(1.0, m2, farK);
   float k = kind == 0 ? ib * lerp(1.0, saturate(U.y), fW) : ib;
   keepK = kind == 0 ? fW * k : 0.0;
   return sqrt(saturate(lerp(m2 * v, lerp(v, min(v, m2), farK), k)));

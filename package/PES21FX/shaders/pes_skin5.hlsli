@@ -130,7 +130,8 @@ float3 PesV5TransFwd(float3 Tt, float sD, float3 V, float3 L, float3 n, float th
 // el: la contraluz (cuanta luz cruza lo fino) y, de cerca, el ancho extra de lo fino (y100). Aca el ancho de la pre-integrada tiene
 // un piso de piel (x618, 0 = 0.30 = el valor del cuerpo de TorsoBody); la barba y el pelo pintados (translucidez 0) siguen sin piel.
 // Fila 618 (vacia = prendida): x piso (0 = 0.30), y melanina en el perfil de cerca (0 = 1; pes_sss_real), w on.
-bool PesSk618On() { float4 Q = IniParams.Load(int2(618, 0)); return PesSkinV5() && (all(Q == 0.0) || Q.w > 0.5); }
+// (12/12 tc7k1c) z618 = metodo de la contraluz (0 = medida en el modelo, pes_skintsm; 1 = el anterior): no cuenta para "fila vacia"
+bool PesSk618On() { float4 Q = IniParams.Load(int2(618, 0)); return PesSkinV5() && (all(Q.xyw == 0.0) || Q.w > 0.5); }
 float PesSkScatT(float trans) {
   float t = saturate(trans);
   if (!PesSk618On()) return t;
