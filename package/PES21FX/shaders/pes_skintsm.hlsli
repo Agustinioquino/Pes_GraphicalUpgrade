@@ -33,6 +33,17 @@
 #define PES_SKINTSM_HLSLI
 #include "pes_skin5.hlsli"
 
+// REGLA de la boca (Agustin 02/11): el interior de la boca no cambia. La DLL pone en t43 la mascara del interior de la boca (mouthmask.cpp:
+// profundidad del dibujo de la boca; hooks.cpp la da a las 5 pasadas del sol desde el 12/12). Sin la mascara (DLL anterior, x374 = 0) o
+// donde marca boca visible, queda la contraluz de antes, identica. Necesita g_DepthTexture declarada antes de incluir
+Texture2D<float> pesTsmMouth : register(t43);
+bool PesTsmMouthPx(float2 pos) {
+  uint mmW = 0, mmH = 0; pesTsmMouth.GetDimensions(mmW, mmH);
+  if (mmW == 0) return true;
+  uint2 mmP = min((uint2)pos, uint2(mmW - 1, mmH - 1));
+  float mmZ = pesTsmMouth.Load(int3(mmP, 0)), mmD = g_DepthTexture.Load(int3(mmP, 0)).x;
+  return mmZ > 0.0 && abs(mmZ - mmD) <= 1e-6 + 2e-4 * abs(mmD);
+}
 bool PesTsmOn() { return PesSkinV5() && IniParams.Load(int2(618, 0)).z < 0.5 && IniParams.Load(int2(560, 0)).w > 1.5; }
 
 // las cuatro capas: desvio en METROS, peso por color (las tres primeras son las capas 4, 5 y 6 del perfil medido; la cuarta es la
