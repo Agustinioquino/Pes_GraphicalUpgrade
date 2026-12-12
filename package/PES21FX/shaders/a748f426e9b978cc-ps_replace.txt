@@ -201,6 +201,7 @@ float3 PESSoftTerm(float nl, float3 w) {
   float3 s = (x + w) * (x + w) / (4.0 * w);
   return x >= w ? x : (x > -w ? s : 0.0);
 }
+#include "pes_skindiffn.hlsli"   // (12/12 tc7k1c) relieve fino fuera de la luz difusa de la piel (fila 622; usa PESSoftTerm)
 void main(
   float4 v0 : TEXCOORD0,
   float4 v1 : TEXCOORD1,
@@ -630,6 +631,7 @@ void main(
     }
     if (!sssOn) w = 0.03;                 // 18/10: ancho del borde acotado (antes envolvia la cara y corria la luz)
     float3 d = saturate(PESSoftTerm(rawNdotL, w));
+    if (PesDiffNOn()) d = PesSkDiffDetail(d, uvG, rawNdotL, w, normalize(pesLDir.xyz), pesSsssK, g_psScene.m_projectionParam, g_psScene.m_viewportSize.x, g_samplerPoint_Wrap_s);   // (12/12 tc7k1c) fila 622: sin las rayas del relieve fino en la difusa
     d = max(d, min(transFloor, 0.03).xxx);   // SSS v3: piso casi nulo (el lado de atras queda en sombra)                     // piso de translucidez del motor, acotado (no ilumina el lado de atras)
     r3.xyz = d * r8.xyz;
   }

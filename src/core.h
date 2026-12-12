@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 622;   // (10/12 wn91iz) 620 = tabla de color con la curva filmica y el balance de blancos DEL MOTOR (x cuanto queda del look viejo, y blanco K 0 = 7000, z EV, w on; fila vacia = prendido; filmtone.cpp, 5f32caac t40); 621 = pie / hombro / pendiente / recorte de blancos (0 = los del motor para ese estadio y hora)
+constexpr int kParamCount = 623;   // (12/12 tc7k1c) 622 = relieve fino fuera de la luz difusa de la piel (x fuerza 0 = 1, y radio mm 0 = 2, w on; fila vacia = prendido; pes_skindiffn.hlsli en las 5 pasadas del sol)
+// antes: constexpr int kParamCount = 622;   // (10/12 wn91iz) 620 = tabla de color con la curva filmica y el balance de blancos DEL MOTOR (x cuanto queda del look viejo, y blanco K 0 = 7000, z EV, w on; fila vacia = prendido; filmtone.cpp, 5f32caac t40); 621 = pie / hombro / pendiente / recorte de blancos (0 = los del motor para ese estadio y hora)
 // antes: constexpr int kParamCount = 620;   // (10/12 wn91iz) 619 = oclusion con grosor (mascara de visibilidad en pes_gtao_ps: x grosor m 0 = 0.18 + 0.4 cm/m, w on; fila vacia = prendido)
 // antes: constexpr int kParamCount = 619;   // (09/12 wn91iz b) 618 = la misma piel en todo el cuerpo (x piso del ancho de la pre-integrada 0 = 0.30, y perfil por melanina de cerca 0 = 1, w on; fila vacia = prendido; pes_skin5 PesSkScatT / PesSk618On, pes_sss_real)
 // antes: constexpr int kParamCount = 618;   // (09/12 wn91iz) 617 = sombra del pasto en el mundo (w447 v2: x radio del filtro en texeles 0 = 1.5, y altura del pie cm 0 = 1, w on; fila vacia = prendido; grass.cpp SunWorld*, pes_grass.hlsli PESSunVisWorld)
