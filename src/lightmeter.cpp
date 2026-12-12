@@ -8,6 +8,14 @@
 //    ambiente (volumen del motor + rellenos del mod) para que la relacion medida en el pasto llegue a la del cielo real
 //    para esa altura del sol, de a poco y solo de dia con sol. Publica la ganancia en 125.x (la leen los shaders).
 //   126: x on | y fuerza (0..1) | z contraste objetivo (1 = TV, 1.6 = fisico) | w cielo tapado por el estadio (0..1)
+// 3) (12/12 tc7k1c, Agustin: "la luz de dia se ve plana, sin sombras diurnas ... le falta vida a las sombras y a la piel") PIEL:
+//    el pasto calibra el ambiente de todo, pero la piel recibe ademas rellenos propios (rebote bajo la piel, cielo, SSGI) y el
+//    volumen del estadio casi parejo en todas direcciones: medido en su prueba (12/12, de costado, sol a 43 grados) bajo la
+//    mandibula llegaba 0.78 de la luz de la mejilla al sol. El medidor ahora separa la piel por su normal (al sol N.L > 0.6 sin
+//    sombra / de espaldas N.L < -0.2) y calibra una ganancia del ambiente SOLO de la piel (623.x, la leen fda6 y 619b) para que
+//    la relacion llegue a la de un cielo despejado para una cara (sol de frente contra la cara de espaldas, con el cielo, el
+//    rebote del pasto y lo que tapa el estadio), comprimida igual que la del pasto (z126). 623: x ganancia aplicada, y relacion
+//    medida (normalizada a sol de frente), z objetivo (la escribe la DLL, no tocar). 624: x = 1 apaga (0 o fila vacia = calibrada).
 #include "core.h"
 #include <d3d11_1.h>
 #include <atomic>
@@ -25,11 +33,12 @@ static const int kRing = 3;
 static ID3D11Buffer* s_stage[kRing] = {}; static std::atomic<int> s_stageFrame[kRing]; static std::atomic<int> s_ringW{0};
 static std::atomic<int> s_frame{0}; static std::atomic<int> s_lastRun{-100};
 static std::mutex s_srvMx; static std::map<ID3D11Resource*, ID3D11ShaderResourceView*> s_colorSRV;
-struct MeterRes { float n[6] = {}, lum[6] = {}, r[6] = {}, g[6] = {}, b[6] = {}; float tn = 0, ta[3] = {}, tl = 0; bool valid = false; };   // (21/10) cancha: muestras, albedo, fraccion al sol
+struct MeterRes { float n[6] = {}, lum[6] = {}, r[6] = {}, g[6] = {}, b[6] = {}; float tn = 0, ta[3] = {}, tl = 0, skNdl = 0; bool valid = false; };   // (21/10) cancha: muestras, albedo, fraccion al sol
 // (21/10) rebote del pasto: albedo promedio del pasto al sol y fraccion del pasto visible al sol, suavizados -> 158
 static float s_turf[3] = {}, s_turfLit = 0.0f; static bool s_turfOk = false, s_turfSnap = true; static int s_turfMatch = -1; static double s_turfT = 0, s_turfSince = 0;
 static MeterRes s_res;                       // ultima lectura (promedios)
 static float s_gain = 1.0f, s_target = 0.0f, s_ratio[3] = {}, s_tintSh = 0.0f, s_tintLit = 0.0f;
+static float s_skGain = 1.0f, s_skTarget = 0.0f, s_skRatio = 0.0f, s_skNdl = 0.0f;   // (12/12 tc7k1c) piel: ganancia propia del ambiente
 static double s_lastUpd = 0;
 // (20/10) exposicion estable: brillo del pasto al sol (despues de la exposicion del motor) promediado corto y largo
 static float s_eShort = 0.0f, s_eLong = 0.0f, s_expC = 1.0f; static int s_expMatch = -1; static double s_lastExp = 0;
@@ -156,10 +165,31 @@ static float TargetRatio(float elevDeg) {
     return std::clamp(r, 1.5f, 9.0f);
 }
 
+// (12/12 tc7k1c) relacion de un cielo despejado para una CARA: piel mirando al sol (sol entero + el cielo y el rebote que ve)
+// contra piel de espaldas al sol (solo cielo y rebote del pasto). Mismo modelo que TargetRatio (ASHRAE: difusa horizontal = C x
+// directa normal; el estadio tapa w126 del cielo); la normal al sol mira hacia arriba sin(h), la de espaldas hacia abajo. Rebote:
+// albedo del pasto medido (158) o 0.2. Se comprime como la del pasto (z126: 1 = TV)
+static float SkinTargetRatio(float elevDeg, float turfAlb) {
+    const float* P = g_cfg.live[126];
+    float turb = g_cfg.live[121][1] > 0.5f ? g_cfg.live[121][1] : 2.5f;
+    float C = 0.09f + 0.015f * std::clamp(turb - 2.0f, 0.0f, 6.0f);
+    float s = sinf(std::clamp(elevDeg, 2.0f, 90.0f) * 0.0174533f);
+    float k = std::clamp(P[2] > 0.05f ? P[2] : 1.0f, 0.3f, 2.0f) * 0.5f;
+    float occl = std::clamp(P[3], 0.0f, 0.8f);
+    float sky = C * (1.0f - 0.5f * occl);                       // cielo (difusa horizontal / directa normal)
+    float rho = (turfAlb > 0.03f && turfAlb < 0.6f) ? turfAlb : 0.2f;
+    float ground = rho * (s + sky);                              // lo que devuelve el pasto
+    float lit = 1.0f + sky * 0.5f * (1.0f + s) + ground * 0.5f * (1.0f - s);
+    float back = sky * 0.5f * (1.0f - s) + ground * 0.5f * (1.0f + s);
+    float rPhys = lit / (std::max)(back, 1e-3f);
+    return std::clamp(1.0f + k * (rPhys - 1.0f), 1.5f, 9.0f);
+}
+
 void LightMeterPresent() {
     float* p125 = g_cfg.live[125];
     s_frame++;
-    if (!MeterOn()) { g_meterHook = false; s_gain += (1.0f - s_gain) * 0.05f; p125[0] = s_gain; g_cfg.live[128][0] = 1.0f; for (int c = 0; c < 4; c++) g_cfg.live[158][c] = 0.0f; return; }
+    if (!MeterOn()) { g_meterHook = false; s_gain += (1.0f - s_gain) * 0.05f; p125[0] = s_gain; g_cfg.live[128][0] = 1.0f; for (int c = 0; c < 4; c++) g_cfg.live[158][c] = 0.0f;
+        s_skGain += (1.0f - s_skGain) * 0.05f; g_cfg.live[623][0] = s_skGain; return; }
     if (!g_dev.imm) return;
     // lectura: el staging mas viejo ya listo
     int best = -1, bestF = 1 << 30;
@@ -171,6 +201,7 @@ void LightMeterPresent() {
             for (int k = 0; k < 6; k++) { float n = (float)u[k * 5]; r.n[k] = n; if (n > 0) { r.lum[k] = u[k * 5 + 1] / 128.0f / n; r.r[k] = u[k * 5 + 2] / 128.0f / n; r.g[k] = u[k * 5 + 3] / 128.0f / n; r.b[k] = u[k * 5 + 4] / 128.0f / n; } }
             r.tn = (float)u[30];
             if (r.tn > 0) { for (int c = 0; c < 3; c++) r.ta[c] = u[31 + c] / 1024.0f / r.tn; r.tl = u[34] / 1024.0f / r.tn; }
+            if (r.n[2] > 0) r.skNdl = u[35] / 1024.0f / r.n[2];   // (12/12) N.L medio de la piel al sol
             r.valid = true; s_res = r;
             { // (21/10) rebote del pasto: promedio de miles de puntos de la cancha (hasta 150 m), suavizado en el tiempo.
               // (23/10) el verde del pasto no cambia en el partido: los primeros 10 s se ajusta rapido (~2 s) y despues casi
@@ -194,6 +225,9 @@ void LightMeterPresent() {
             for (int c = 0; c < 3; c++) s_ratio[c] = (r.n[c * 2] > 150 && r.n[c * 2 + 1] > 150 && r.lum[c * 2 + 1] > 1e-4f) ? r.lum[c * 2] / r.lum[c * 2 + 1] : 0.0f;
             auto tint = [&](int k) { return r.n[k] > 150 ? r.b[k] / (std::max)(r.r[k], 1e-4f) : 0.0f; };
             s_tintLit = tint(0); s_tintSh = tint(1);
+            // (12/12) piel: relacion normalizada a sol de frente: E_sol = S N.L + A -> (R - 1) / N.L + 1
+            s_skNdl = r.skNdl;
+            s_skRatio = (r.n[2] > 150 && r.n[3] > 150 && r.lum[3] > 1e-4f && r.skNdl > 0.3f) ? 1.0f + (r.lum[2] / r.lum[3] - 1.0f) / r.skNdl : 0.0f;
         }
     }
     // calibracion (cada ~0.25 s): de dia, con sol real, con pasto al sol y a la sombra en pantalla
@@ -219,9 +253,25 @@ void LightMeterPresent() {
         float a = (float)(1.0 - exp(-dt / 2.5));
         s_gain += (gFull - s_gain) * a;
         s_gain = std::clamp(s_gain, 0.2f, 1.8f);
+        // (12/12 tc7k1c) piel: la misma cuenta con su propia ganancia (relativa a la del pasto). Sin medida util (sin piel de los
+        // dos lados en pantalla) se mantiene; de noche, sin sol o con 624 apagada vuelve a 1
+        const float* Q624 = g_cfg.live[624];
+        bool skOn = Q624[0] < 0.5f;   // x624: 0 (o fila vacia) = calibrada, 1 = como antes
+        s_skTarget = SkinTargetRatio(elev, s_turfOk ? 0.2126f * s_turf[0] + 0.7152f * s_turf[1] + 0.0722f * s_turf[2] : 0.0f);
+        float gSk = s_skGain;
+        if (!skOn || !sunny || elev <= 4.0f) gSk = 1.0f;
+        else if (s_skRatio > 1.05f) {
+            float gApp = g_cfg.live[623][0] > 0.05f ? g_cfg.live[623][0] : 1.0f;
+            float gWant = gApp * (s_skRatio - 1.0f) / (s_skTarget - 1.0f);
+            gSk = k > 0.05f ? 1.0f + (gWant - 1.0f) / k : 1.0f;
+        }
+        gSk = std::clamp(gSk, 0.3f, 1.5f);
+        s_skGain += (gSk - s_skGain) * a;
+        s_skGain = std::clamp(s_skGain, 0.3f, 1.5f);
     }
     p125[0] = 1.0f + (s_gain - 1.0f) * k;
     p125[1] = s_ratio[0]; p125[2] = s_target; p125[3] = s_tintSh;
+    { float* p623 = g_cfg.live[623]; p623[0] = 1.0f + (s_skGain - 1.0f) * k; p623[1] = s_skRatio; p623[2] = s_skTarget; p623[3] = s_skNdl; }   // (12/12) piel
     { float* t158 = g_cfg.live[158];
       if (s_turfOk) { t158[0] = s_turf[0]; t158[1] = s_turf[1]; t158[2] = s_turf[2]; t158[3] = s_turfLit; } else for (int c = 0; c < 4; c++) t158[c] = 0.0f; }
     // exposicion estable entre camaras (129: x on, y fuerza, z segundos de memoria): el motor cambia la exposicion en cada
@@ -251,10 +301,10 @@ void LightMeterPresent() {
 }
 
 std::string LightMeterSummary() {
-    char b[320];
+    char b[420];
     if (!s_res.valid) return "medidor: sin datos";
-    snprintf(b, sizeof b, "medidor: pasto sol/sombra %.2f (objetivo %.2f) | piel %.2f | camisetas %.2f | sombra b/r %.2f (sol %.2f) | ganancia ambiente %.2f | exposicion %.2f | muestras pasto %.0f/%.0f",
-        s_ratio[0], s_target, s_ratio[1], s_ratio[2], s_tintSh, s_tintLit, g_cfg.live[125][0], g_cfg.live[128][0], s_res.n[0], s_res.n[1]);
+    snprintf(b, sizeof b, "medidor: pasto sol/sombra %.2f (objetivo %.2f) | piel al sol/de espaldas %.2f (objetivo %.2f, N.L %.2f, ganancia piel %.2f, muestras %.0f/%.0f) | camisetas %.2f | sombra b/r %.2f (sol %.2f) | ganancia ambiente %.2f | exposicion %.2f | muestras pasto %.0f/%.0f",
+        s_ratio[0], s_target, s_skRatio, s_skTarget, s_skNdl, g_cfg.live[623][0], s_res.n[2], s_res.n[3], s_ratio[2], s_tintSh, s_tintLit, g_cfg.live[125][0], g_cfg.live[128][0], s_res.n[0], s_res.n[1]);
     return b;
 }
 

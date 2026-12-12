@@ -54,6 +54,7 @@ Texture2D<float4> inAmbientOcclusionTexture : register(t7);
 Texture2D<float4> PESGtao : register(t27);   // PES21 (20/10): GTAO de la DLL
 Texture2D<float4> PESSkyVis : register(t50);   // PES21 (23/11 ru34vc) 534: visibilidad del cielo de lejos (media res.: rgb normal doblada, a visibilidad)
 Texture1D<float4> IniParams : register(t120);
+Texture2D<float4> pesGbSpec : register(t9);   // (12/12 tc7k1c) G-buffer de material (lo guardan las pasadas del sol: ref_srv 1 GbSpec): marca de piel 250/255 en .z
 #include "pes_common.hlsli"   // PES21 (18/10): curva del dia
 // PES21 (18/10): copia del cbuffer de luz del sol (regla cb = 13 LightCB); si no hay sol queda en cero
 cbuffer PESLightCopyC : register(b13)
@@ -164,6 +165,10 @@ void main(float4 v0 : SV_Position0, out float4 o0 : SV_Target0, out float4 o1 : 
       if (dy.on > 0.0) { irr *= dy.amb; irr = PESBlueTint(irr, dy.blue); }
       irr *= PESDayAmbMul(kSun);   // PES21 contraste de dia (x109)
       irr *= PESAmbGain();         // PES21 (20/10) luz calibrada: ganancia que ajusta el medidor de luz (126)
+      // (12/12 tc7k1c) piel: ganancia propia del ambiente (623.x, lightmeter.cpp): la cara de espaldas al sol llegaba casi tan clara como
+      // la que mira al sol. Solo piel (material 0 con la marca 250/255 del G-buffer); sin el G-buffer guardado (primer cuadro) nada
+      { uint gsW = 0, gsH = 0; pesGbSpec.GetDimensions(gsW, gsH);
+        if (gsW > 0 && (((uint)(nb.z * 1023 + 0.5)) & 15) == 0 && abs(pesGbSpec.Load(int3(min((uint2)px.xy, uint2(gsW - 1, gsH - 1)), 0)).z - 0.98039) < 0.003) irr *= PESSkinAmbGain(); }
       // PES21 (20/10) sombra con color de cielo: lo que no ve el sol lo ilumina el cielo, que es mas azul que el sol
       // (~11000 K contra ~5500 K). Se cambia el COLOR de la luz ambiente (no su cantidad) hacia el del cielo relativo al
       // color del sol de este estadio, mas en lo que mira hacia arriba (lo que mira al piso recibe el rebote del pasto).

@@ -482,6 +482,7 @@ void main(
   // atraviesa la hoja (y57, x414 / z436, sol bajo) va con la mitad de su contraste alrededor de 0.5. 0 = como antes
   float trCn = lerp(trC, lerp(0.5, trC, 0.5), saturate(IniParams.Load(int2(496,0)).x));
   bool skinC = cmpOn && (tyC == 0) && (abs(gmC.z - 0.98039) < 0.003);
+  float pesSkAmbK = skinC ? PESSkinAmbGain() : 1.0;   // (12/12 tc7k1c) ambiente propio de la piel calibrado por el medidor (623; 1 = sin cambio)
   // (30/11 sg9jj5, Agustin: "arreglar esos cortes en caras genericas") En las caras genericas el borde del pelo (headshell: la franja escalonada
   // de la frente, con la marca de pelo) y la union cara / cuello (linea de 1-2 px) tienen el color de la piel pero no su marca: la composicion les
   // daba otra luz (sin el piso de oclusion de la piel, sin el tono ni la v3) y se veia el corte (con 619b apagado desaparece). Si el pixel tiene
@@ -843,7 +844,7 @@ void main(
       { float sat = Q336.w > 0.0 ? Q336.w : 1.0; float lg = dot(ind, float3(0.2126, 0.7152, 0.0722)); ind = max(lerp(lg.xxx, ind, sat), 0.0); }
       if (skinC && !PesSkinV3On()) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // (28/11 s) v4: sin recorte extra
       if (skinC) ind *= Q337.x > 0.0 ? Q337.x : 1.0;
-      r2.xyz += ind * PESAmbGain();
+      r2.xyz += ind * PESAmbGain() * pesSkAmbK;
       giDbg = ind;
       }
     } else
@@ -876,7 +877,7 @@ void main(
         }
         float3 ind = acc * (2.2 / 16.0) * giK * saturate((90.0 - zg) / 30.0);
         if (skinC && !PesSkinV3On()) ind *= 1.0 - 0.5 * saturate(IniParams.Load(int2(124,0)).x);   // (28/11 s) v4: sin recorte extra. PES21 rasgos (20/10): menos relleno en las cuencas de la cara
-        r2.xyz += ind * PESAmbGain();   // (20/10) luz calibrada
+        r2.xyz += ind * PESAmbGain() * pesSkAmbK;   // (20/10) luz calibrada
         giDbg = ind;
       }
     }
@@ -985,7 +986,7 @@ void main(
           tgN = lerp(float3(1.0, 1.0, 1.0), tgN, 0.75);
           float kT7 = saturate(0.55 * kL) * saturate(0.35 + 0.9 * fGround) * (1.0 - dir7) * lerp(0.45, 1.0, shadeB) * smoothstep(0.0, 0.15, sunUp);
           r2.xyz *= lerp(float3(1.0, 1.0, 1.0), tgN, kT7); } }
-      r2.xyz += sunC * sunUp * turf * shadeB * skyTint * fGround3 * max(BG.x, 0.0) * saturate((120.0 - zb) / 40.0) * PESAmbGain();
+      r2.xyz += sunC * sunUp * turf * shadeB * skyTint * fGround3 * max(BG.x, 0.0) * saturate((120.0 - zb) / 40.0) * PESAmbGain() * pesSkAmbK;
     }
   }
   // === PES21 (12/11, Agustin: "que la pelota reaccione de mejor manera en la luz con el pasto, y sus sombras") w436 PELOTA EN EL PASTO: lo
@@ -1135,7 +1136,7 @@ void main(
           float eL = dot(eS, float3(0.3, 0.5, 0.2));
           tint = 1.0; fSkW = lerp(eL.xxx, eS, saturate(SKY.y > 0 ? SKY.y : 1.0));
         }
-        r2.xyz += lum * tint * fSkW * max(SKY.x, 0.0) * 0.12 * day * aoSky * pesSVk * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * (tyC == 1 ? pesBallSkyK : 1.0);   // (23/11) pesSVk: techos y gradas
+        r2.xyz += lum * tint * fSkW * max(SKY.x, 0.0) * 0.12 * day * aoSky * pesSVk * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK * (tyC == 1 ? pesBallSkyK : 1.0);   // (23/11) pesSVk: techos y gradas
       }
     }
   }
@@ -1168,8 +1169,8 @@ void main(
         // en sRGB): el AO de pantalla sobre las hojas 3D densas de cerca la apagaba. El AO pesa poco aca y la luz sube (0.14 -> 0.2)
         float aoT = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.25);
         float kT = max(TS.x, 0.0) * 0.2 * lerp(saturate(TS.y), 1.0, 1.0 - shT);
-        r2.xyz += lumT * skyT * kT * dayT * aoT * saturate((400.0 - zsk) / 120.0) * PESAmbGain();
-        sky314 = lumT * skyT * 0.2 * max(TS.x, 0.0) * dayT * aoT * saturate((400.0 - zsk) / 120.0) * PESAmbGain();
+        r2.xyz += lumT * skyT * kT * dayT * aoT * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
+        sky314 = lumT * skyT * 0.2 * max(TS.x, 0.0) * dayT * aoT * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
       }
     }
   }
@@ -1197,7 +1198,7 @@ void main(
         float upF = saturate(0.5 + 0.5 * dot(Nsk, upG));
         float aoG = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.5);
         if (PESSkySHOn()) { skyG = PESSkySHRel(Nsk, upG, LdG, sunG / max(lumG, 1e-4)); upF = 1.0; }   // (23/11 ru34vc) x525: color y caida de los armonicos
-        sky436 = lumG * skyG * 0.045 * kSkG * upF * upF * dayG * aoG * saturate((400.0 - zsk) / 120.0) * PESAmbGain();
+        sky436 = lumG * skyG * 0.045 * kSkG * upF * upF * dayG * aoG * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
         r2.xyz += sky436;
       }
     }
@@ -1792,7 +1793,7 @@ void main(
         float mel = saturate(PESMelanin(saturate(r7.xyz)));
         float3 sssT = lerp(float3(1.10, 0.95, 0.86), float3(1.06, 0.97, 0.92), mel);   // la luz que sale de adentro, rojiza
         float shA = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
-        float fadeA = dayA * saturate((60.0 - zsk) / 20.0) * PESAmbGain();
+        float fadeA = dayA * saturate((60.0 - zsk) / 20.0) * PESAmbGain() * pesSkAmbK;   // (12/12) + ganancia propia de la piel (623)
         // a) hemisferio
         float kA = (SA.x > 0.0 ? SA.x : 1.0);
         float kG = (SA.z > 0.0 ? SA.z : 1.0);
@@ -1829,7 +1830,7 @@ void main(
           float bR = wR > 0.5 ? sR / wR : shA, bG = wG > 0.5 ? sG / wG : shA;
           float3 leak = max(float3(bR, bG, bG) - shA, 0.0) * float3(1.0, 0.45, 0.30);
           float ndlE = saturate((dot(Nsk, LdA) + 0.35) / 1.35);                    // envolvente: tambien un poco pasado el terminador
-          r2.xyz += sunA * leak * ndlE * 0.5 * kE * lerp(1.0, 0.7, mel) * fadeA / max(PESAmbGain(), 1e-3);
+          r2.xyz += sunA * leak * ndlE * 0.5 * kE * lerp(1.0, 0.7, mel) * fadeA / max(PESAmbGain() * pesSkAmbK, 1e-3);   // (12/12) la luz del sol que se filtra no es ambiente
         }
       }
     }
