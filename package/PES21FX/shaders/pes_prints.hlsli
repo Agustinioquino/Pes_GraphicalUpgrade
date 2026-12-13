@@ -87,7 +87,11 @@ float PesPrHeight(float2 uv, float2 dx, float2 dy, float emb, float guard, float
   float4 d = g_tex_diffuse.SampleGrad(g_sampler_diffuse_s, uv, dx, dy);
   float  adB = g_tex_diffuse.SampleGrad(g_sampler_diffuse_s, uv, dx * 4.0, dy * 4.0).w;   // alfa borroso (2 mips mas)
   float2 m = PesPrAtlas(uv, dx, dy);
-  am = m.y; ad = d.w;
+  // (13/12) los atlas de numeros y muchos kits traen un alfa muy bajo (placa de 2-8 %) alrededor de cada digito o de la
+  // zona del dorsal: su borde armaba un "marco" redondeado visible alrededor del 10 (prueba tema_kits 13/12, solo con
+  // w38 prendido). Por debajo del 12 % no hay estampado: se corta antes de armar alturas, cantos y aplanado.
+  am = saturate((m.y - 0.12) / 0.88); ad = saturate((d.w - 0.12) / 0.88);
+  adB = saturate((adB - 0.12) / 0.88);
 #if defined(PES_PRINT_BADGE)
   float innerM = 0.6;    // parche bordado
 #else
