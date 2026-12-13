@@ -173,17 +173,127 @@ def catalog(root):
     return names
 
 
+# ------------------------------------------------------------------ carpetas por equipo y kit (pedido de Agustin 13/12)
+def parse_match(txt):
+    d = {}
+    for part in txt.split('|'):
+        if '=' in part:
+            k, v = part.split('=', 1); d[k.strip()] = v.strip()
+    return d
+
+
+def hexcol(s):
+    s = (s or '').lstrip('#')
+    if len(s) < 6: return None
+    try: return np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255.0
+    except ValueError: return None
+
+
+def link(src, dst):
+    if not os.path.exists(src): return False
+    if os.path.exists(dst): os.remove(dst)
+    try: os.link(src, dst)               # mismo disco: no ocupa lugar de mas
+    except OSError:
+        import shutil; shutil.copyfile(src, dst)
+    return True
+
+
+def organize(root):
+    """kits_hd\\equipos\\<id equipo> <nombre>\\kit<N> <KitFile> (jugador|arquero)\\: kit, srm, normales, material, escudo y dorsal
+    con nombres claros + ficha.txt con todos los ids. De que equipo y kit es cada huella sale del catalogo (Sider) y del color del
+    pecho del kit contra ShirtColor1/2 de cada lado y del arquero; el dorsal sale de la pareja kit + atlas vista en el mismo dibujo."""
+    org = os.path.join(root, 'originales'); p = os.path.join(org, 'catalogo.txt')
+    if not os.path.exists(p): print('sin catalogo.txt: nada que ordenar'); return
+    kits, pairs = {}, {}
+    for line in open(p, encoding='latin-1'):
+        f = [x.strip() for x in line.split(';')]
+        if len(f) >= 6 and f[1] == 'kit': kits.setdefault(f[2], parse_match(f[-1]))
+        elif len(f) >= 4 and f[1] == 'pareja':
+            a = f[2].split(' usa el atlas ')
+            if len(a) == 2: pairs.setdefault(a[0], a[1])
+    crests = {}
+    ep = os.path.join(root, '..', '..', 'Dream Patch Sider', 'modules', 'PES21FX_escudos.txt')
+    for kid, m in kits.items():
+        bp = os.path.join(org, kid + '_bsm.dds')
+        if not os.path.exists(bp): continue
+        b = read_dds(bp)[0].astype(np.float32) / 255.0
+        h, w = b.shape[:2]
+        chest = np.concatenate([b[int(h * .25):int(h * .35), int(w * .2):int(w * .3), :3].reshape(-1, 3),
+                                b[int(h * .25):int(h * .35), int(w * .7):int(w * .8), :3].reshape(-1, 3)]).mean(0)
+        best = None
+        for side in ('home', 'away'):
+            for role, k1, k2 in (('jugador', side + '_color1', side + '_color2'), ('arquero', side + '_gk_color1', side + '_gk_color2')):
+                for k in (k1, k2):
+                    c = hexcol(m.get(k))
+                    if c is None: continue
+                    dist = float(np.linalg.norm(chest - c))
+                    if best is None or dist < best[0]: best = (dist, side, role)
+        if best is None: print('%s: sin datos de Sider para ubicarlo' % kid); continue
+        _, side, role = best
+        tid = m.get(side, '?'); name = (m.get(side + '_name') or 'sin nombre').replace('\\', '_').replace('/', '_')
+        kfile = m.get(side + ('_gk_kitfile' if role == 'arquero' else '_kitfile'), '')
+        knum = m.get(side + '_kit', '?') if role == 'jugador' else 'gk'
+        d = os.path.join(root, 'equipos', '%s %s' % (tid, name), 'kit%s %s (%s)' % (knum, kfile or kid, role))
+        os.makedirs(d, exist_ok=True)
+        got = []
+        for src, dst in ((os.path.join(org, kid + '_bsm.dds'), 'kit.dds'), (os.path.join(root, kid + '_bsm_4k.dds'), 'kit_4k.dds'),
+                         (os.path.join(org, kid + '_srm.dds'), 'srm.dds'), (os.path.join(root, kid + '_srm_4k.dds'), 'srm_4k.dds'),
+                         (os.path.join(org, kid + '_trama_nrm.dds'), 'normal_trama_del_juego.dds'),
+                         (os.path.join(root, kid + '_escudo.dds'), 'normal_escudo.dds'), (os.path.join(root, kid + '_detalle.dds'), 'normal_detalles.dds'),
+                         (os.path.join(root, kid + '_mat.dds'), 'material.dds')):
+            if link(src, os.path.join(d, dst)): got.append(dst)
+        for nm, dst in (('_escudo', 'normal_escudo'), ('_detalle', 'normal_detalles'), ('_mat', 'material')):
+            link(os.path.join(root, 'vistas', kid + nm + '.png'), os.path.join(d, dst + '.png'))
+            link(os.path.join(root, 'fox', kid + nm + '.ftex'), os.path.join(d, dst + '.ftex'))
+        Image.fromarray((np.clip(b, 0, 1) * 255).astype(np.uint8)).save(os.path.join(d, 'kit.png'))
+        # escudo del equipo: recorte de la mancha que el generador tomo como escudo
+        try:
+            esc = read_dds(os.path.join(root, kid + '_escudo.dds'))[0]
+            cov = esc[..., 3] > 40
+            if cov.any():
+                ys, xs = np.where(cov); s2 = esc.shape[0] / h
+                y0, y1, x0, x1 = int(ys.min() / s2), int(ys.max() / s2) + 1, int(xs.min() / s2), int(xs.max() / s2) + 1
+                Image.fromarray((b[y0:y1, x0:x1] * 255).astype(np.uint8)).save(os.path.join(d, 'escudo.png')); got.append('escudo.png')
+        except Exception:
+            pass
+        aid = pairs.get(kid, '')
+        if aid:
+            for src, dst in ((os.path.join(org, aid + '_atlas.dds'), 'dorsal_atlas.dds'), (os.path.join(root, aid + '_nrm.dds'), 'normal_dorsal.dds'),
+                             (os.path.join(root, aid + '_mat.dds'), 'material_dorsal.dds'), (os.path.join(root, 'vistas', aid + '_nrm.png'), 'normal_dorsal.png'),
+                             (os.path.join(root, 'fox', aid + '_nrm.ftex'), 'normal_dorsal.ftex')):
+                if link(src, os.path.join(d, dst)): got.append(dst)
+            try: Image.fromarray(read_dds(os.path.join(org, aid + '_atlas.dds'))[0]).save(os.path.join(d, 'dorsal_atlas.png'))
+            except Exception: pass
+        crest = m.get(side + '_crest', '-1')
+        ficha = ['FICHA DEL KIT (tools/kits_hd.py, datos de Sider + huellas de la DLL)',
+                 'equipo: id %s, %s (%s)' % (tid, m.get(side + '_name', ''), 'local' if side == 'home' else 'visitante'),
+                 'kit: numero %s de kitserver, %s, KitFile %s' % (knum, role, kfile),
+                 'dorsales: espalda %s, pecho %s, pierna / nombre %s' % (m.get(side + ('_gk_backnumbers' if role == 'arquero' else '_backnumbers'), ''),
+                                                                       m.get(side + '_chestnumbers', ''), m.get(side + '_namefont', '')),
+                 'escudo del equipo: %s' % {'1': 'bordado', '0': 'impreso / termoaplicado'}.get(crest, 'sin dato'),
+                 'colores: camiseta %s / %s, arquero %s / %s, short %s' % (m.get(side + '_color1', ''), m.get(side + '_color2', ''),
+                                                                      m.get(side + '_gk_color1', ''), m.get(side + '_gk_color2', ''), m.get(side + '_shorts_color', '')),
+                 'huella del kit (archivos que carga la DLL en kits_hd\\): %s   atlas del dorsal: %s' % (kid, aid or 'no visto todavia'),
+                 'archivos: ' + ', '.join(got),
+                 'Para cambiar algo: editar el .dds de kits_hd\\ con el nombre de la huella (estos son enlaces / copias para ver).']
+        open(os.path.join(d, 'ficha.txt'), 'w', encoding='utf-8').write('\r\n'.join(ficha) + '\r\n')
+        print('ordenado: %s' % d)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('root'); ap.add_argument('--solo', default=''); ap.add_argument('--rehacer', action='store_true')
     ap.add_argument('--modelo', default=''); ap.add_argument('--tile', type=int, default=256); ap.add_argument('--sin-4k', action='store_true')
     ap.add_argument('--escudo', default='', help='x0,y0,x1,y1 (0..1) zona del escudo, para --solo con un kit')
+    ap.add_argument('--solo-ordenar', action='store_true', help='solo arma las carpetas por equipo y kit')
     o = ap.parse_args()
     org = os.path.join(o.root, 'originales'); os.makedirs(os.path.join(o.root, 'vistas'), exist_ok=True)
     solo = set(x for x in o.solo.split(',') if x)
     box = tuple(float(v) for v in o.escudo.split(',')) if o.escudo else None
     ia = Ia(o.modelo, o.tile) if o.modelo else None
     cat = catalog(o.root)
+    if o.solo_ordenar:
+        organize(o.root); return
     out = lambda name: os.path.join(o.root, name)
     for f in sorted(os.listdir(org)):
         if f.endswith('_bsm.dds') and f.startswith('k'):
@@ -223,6 +333,9 @@ def main():
             write_dds(out(aid + '_mat.dds'), mips(mat), 98)
             png(o.root, aid + '_nrm', nrm); png(o.root, aid + '_mat', mat); fox(o.root, aid + '_nrm', nrm); fox(o.root, aid + '_mat', mat)
             print('%s  atlas %dx%d  %s' % (aid, atl.shape[1], atl.shape[0], cat.get(aid, '')))
+
+
+    organize(o.root)
 
 
 if __name__ == '__main__':

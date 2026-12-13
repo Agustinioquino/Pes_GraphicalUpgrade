@@ -1583,8 +1583,9 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         ID3D11ShaderResourceView* hd[4]; CarasHdHair(c, ps->hash, hd);
         for (int i = 0; i < 4; i++) if (hd[i]) { Remember(c, d, true, true, i); c->PSSetShaderResources(i, 1, &hd[i]); } }
     // (13/12 359zia) kits en alta y normales propios por separado (kits_hd.cpp): t0 / t2 en 4K si hay archivo, t40 escudo, t41 detalles,
-    // t42 material del kit, t43 normal del dorsal, t44 material del dorsal (vacios si no hay archivo)
-    if (ps && (ps->hash == 0x7e647d9c43b453f9ULL || ps->hash == 0xc7ae89b63e889007ULL || ps->hash == 0xa41e7343f874154fULL) && !g_cfg.bypass) {
+    // t42 material del kit, t43 normal del dorsal, t44 material del dorsal (vacios si no hay archivo). 5529 = short: volcado y 4K (sus
+    // numeros de pierna van como atlas; el PS del short todavia no lee t40..t44)
+    if (ps && (ps->hash == 0x7e647d9c43b453f9ULL || ps->hash == 0xc7ae89b63e889007ULL || ps->hash == 0xa41e7343f874154fULL || ps->hash == 0x55297925e0c66085ULL) && !g_cfg.bypass) {
         int ks[8]; ID3D11ShaderResourceView* kv[8]; int kn = KitsHdDraw(c, ps->hash, ks, kv);
         for (int i = 0; i < kn; i++) { Remember(c, d, true, true, ks[i]); c->PSSetShaderResources(ks[i], 1, &kv[i]); } }
     if (ps && ps->hash == 0x63fab7735eee149cULL) MouthCheck(c, ps);

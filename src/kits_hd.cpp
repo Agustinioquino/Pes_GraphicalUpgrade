@@ -64,7 +64,7 @@ static std::mutex s_mx;
 static std::unordered_map<std::string, KEntry> s_ent;            // id -> texturas
 struct KKey { std::string id; };                                 // id vacio = huella pendiente
 static std::unordered_map<ID3D11Resource*, KKey> s_keys;          // recurso del juego (t0 del kit o t6 del atlas) -> id
-struct KReq { ID3D11Resource* key; char kind; ID3D11ShaderResourceView* in[3]; uint64_t ps; };   // kind 'k' kit (in = t0, t2), 'n' / 'b' atlas (in = t6)
+struct KReq { ID3D11Resource* key; char kind; ID3D11ShaderResourceView* in[5]; uint64_t ps; };   // kind 'k' kit (in = t0, t2), 'n' / 'b' atlas (in = t6)
 static std::vector<KReq> s_reqs;
 static std::vector<std::pair<int, ID3D11ShaderResourceView*>> s_grave;
 static std::set<std::string> s_dumped;
@@ -78,6 +78,7 @@ static std::wstring Dir() { return g_cfg.baseDir + L"kits_hd\\"; }
 static std::wstring W(const std::string& a) { return std::wstring(a.begin(), a.end()); }
 static bool Exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
+static void LoadCatalog();   // mas abajo (catalogo)
 static void ReadIni() {
     std::wstring ini = Dir() + L"kits_hd.ini";
     if (!Exists(ini)) {
@@ -94,6 +95,7 @@ static void ReadIni() {
             fclose(f);
         }
     }
+    { std::lock_guard<std::mutex> lk(s_mx); LoadCatalog(); }
     s_on = GetPrivateProfileIntW(L"kits_hd", L"activo", 1, ini.c_str()) != 0;
     s_dump = GetPrivateProfileIntW(L"kits_hd", L"volcar", 1, ini.c_str()) != 0;
     s_alta = GetPrivateProfileIntW(L"kits_hd", L"alta", 1, ini.c_str()) != 0;
@@ -230,11 +232,31 @@ static void CatalogLine(const std::string& text) {
 }
 static const char* PsName(uint64_t h) {
     return h == 0x7e647d9c43b453f9ULL ? "7e64 camiseta con dorsal" : h == 0xc7ae89b63e889007ULL ? "c7ae camiseta con dorsal (b)" :
-           h == 0xa41e7343f874154fULL ? "a41e sin dorsal (parches)" : "otro";
+           h == 0xa41e7343f874154fULL ? "a41e sin dorsal (parches)" : h == 0x55297925e0c66085ULL ? "5529 short (numero de pierna)" : "otro";
 }
 struct KPair { std::string kit, atl; uint64_t ps; };
 static std::set<std::string> s_pairSeen;     // "kit+atlas" ya anotados
 static std::vector<KPair> s_pairNew;         // con s_mx
+
+// (13/12, Agustin: "que el volcado no se haga dos veces por el mismo kit y equipo") al arrancar se lee el catalogo: los kits, atlas y
+// parejas ya anotados no se vuelven a volcar ni a anotar (la huella de la textura es la misma para el mismo kit de un equipo)
+static std::set<std::string> s_catKnown;
+static void LoadCatalog() {
+    static bool done = false; if (done) return; done = true;
+    FILE* f = _wfopen((Dir() + L"originales\\catalogo.txt").c_str(), L"rb"); if (!f) return;
+    char line[2048]; int n = 0;
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line; std::vector<std::string> p; size_t a = 0;
+        for (;;) { size_t b = l.find(';', a); std::string x = l.substr(a, b == std::string::npos ? std::string::npos : b - a);
+            while (!x.empty() && (x[0] == ' ')) x.erase(0, 1); while (!x.empty() && (x.back() == ' ' || x.back() == '\r' || x.back() == '\n')) x.pop_back();
+            p.push_back(x); if (b == std::string::npos) break; a = b + 1; }
+        if (p.size() < 3) continue;
+        if (p[1] == "pareja") { size_t u = p[2].find(" usa el atlas "); if (u != std::string::npos) { s_pairSeen.insert(p[2].substr(0, u) + "+" + p[2].substr(u + 14)); n++; } }
+        else if (p[1] == "kit" || p[1] == "atlas de dorsales" || p[1] == "atlas de parches") { s_catKnown.insert(p[2]); s_dumped.insert(p[2]); n++; }
+    }
+    fclose(f);
+    Log("kits hd: catalogo con %d lineas ya anotadas (no se vuelven a volcar)", n);
+}
 
 static void Register(ID3D11DeviceContext* c, KReq& r) {   // fuera de s_mx: huella, volcado y alta de la entrada
     ID3D11ShaderResourceView* v0 = r.in[0];
@@ -243,7 +265,7 @@ static void Register(ID3D11DeviceContext* c, KReq& r) {   // fuera de s_mx: huel
     if (h.empty()) return;
     std::string id = std::string(1, r.kind) + h;
     D3D11_SHADER_RESOURCE_VIEW_DESC vd; v0->GetDesc(&vd);
-    bool doDump;
+    bool doDump, isNewCat;
     {
         std::lock_guard<std::mutex> lk(s_mx);
         auto kt = s_keys.find(r.key); if (kt != s_keys.end()) kt->second.id = id;
@@ -252,15 +274,16 @@ static void Register(ID3D11DeviceContext* c, KReq& r) {   // fuera de s_mx: huel
         Scan(id, e);
         e.lastFrame = s_frame;
         doDump = s_dump && s_dumped.insert(id).second;
+        isNewCat = s_catKnown.insert(id).second;
     }
     Log("kits hd: %s %s registrado (%s)", r.kind == 'k' ? "kit" : "atlas", id.c_str(), doDump ? "volcando originales" : "ya volcado");
-    { ID3D11Resource* rr = nullptr; v0->GetResource(&rr); UINT w = 0, h2 = 0, mips = 0;
+    if (isNewCat) { ID3D11Resource* rr = nullptr; v0->GetResource(&rr); UINT w = 0, h2 = 0, mips = 0;
       if (rr) { D3D11_RESOURCE_DIMENSION dim; rr->GetType(&dim); if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC d; ((ID3D11Texture2D*)rr)->GetDesc(&d); w = d.Width; h2 = d.Height; mips = d.MipLevels; } rr->Release(); }
       char b[256]; snprintf(b, sizeof b, "%s ; %s ; %s ; %ux%u %u mips formato %d", r.kind == 'k' ? "kit" : r.kind == 'n' ? "atlas de dorsales" : "atlas de parches",
                             id.c_str(), PsName(r.ps), w, h2, mips, (int)vd.Format);
       CatalogLine(std::string(b) + " ; " + MatchSummary()); }
     if (doDump) {
-        if (r.kind == 'k') { static const char* nm[2] = { "bsm", "srm" }; Dump(c, id, r.in, 2, nm); }
+        if (r.kind == 'k') { static const char* nm[5] = { "bsm", "srm", "trama_nrm", "stain", "stainmask" }; Dump(c, id, r.in, 5, nm); }   // t0 kit, t2 brillo, t1 trama (array del juego), t4 / t5 barro y su mascara
         else { static const char* nm[1] = { "atlas" }; Dump(c, id, r.in, 1, nm); }
     }
 }
@@ -281,13 +304,14 @@ int KitsHdDraw(ID3D11DeviceContext* c, uint64_t psHash, int slots[8], ID3D11Shad
     ID3D11ShaderResourceView* kit[kKitN] = {}; ID3D11ShaderResourceView* atl[kAtlN] = {};
     {
         std::lock_guard<std::mutex> lk(s_mx);
-        auto look = [&](ID3D11Resource* key, char kind, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b) -> KEntry* {
+        auto look = [&](ID3D11Resource* key, char kind, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, ID3D11ShaderResourceView* c3 = nullptr,
+                        ID3D11ShaderResourceView* c4 = nullptr, ID3D11ShaderResourceView* c5 = nullptr) -> KEntry* {
             if (!key) return nullptr;
             auto it = s_keys.find(key);
             if (it == s_keys.end()) {
                 if (s_keys.size() < 512 && s_reqs.size() < 16) {
                     s_keys[key] = KKey();
-                    KReq q{ key, kind, { a, b, nullptr }, psHash }; if (a) a->AddRef(); if (b) b->AddRef();
+                    KReq q{ key, kind, { a, b, c3, c4, c5 }, psHash }; for (auto* v : q.in) if (v) v->AddRef();
                     s_reqs.push_back(q);
                 }
                 return nullptr;
@@ -297,7 +321,7 @@ int KitsHdDraw(ID3D11DeviceContext* c, uint64_t psHash, int slots[8], ID3D11Shad
             et->second.lastFrame = s_frame;
             return &et->second;
         };
-        KEntry* ek = look(r0, 'k', in[0], in[2]);
+        KEntry* ek = look(r0, 'k', in[0], in[2], in[1], in[4], in[5]);
         KEntry* ea = look(r6, badge ? 'b' : 'n', in[6], nullptr);
         if (r0 && r6) { auto k0 = s_keys.find(r0), k6 = s_keys.find(r6);
             if (k0 != s_keys.end() && k6 != s_keys.end() && !k0->second.id.empty() && !k6->second.id.empty()) {
