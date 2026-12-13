@@ -111,7 +111,10 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
     float3 cs = saturate(col);
     // (04/11 o, Agustin: "no me gusta como pasa la luz ni el color poco natural") mucho mas suave: el realce anterior (^0.8, sat x1.15)
     // sumado al de browmap dejaba las cejas naranjas y como iluminadas desde adentro
-    float3 ms = pow(cs + 1e-4, 0.85);   // (05/11) mas claras con luz de frente, sin subir la saturacion (no vuelve el naranja)
+    // (13/12 hilo cejas naranjas, prueba automatica 13/12 19:26 Messi al sol: hebras naranja quemado y planas) el aclarado ^0.85 sumado
+    // al piso de brillo de browmap dejaba la hebra 2-3 veces mas clara que la ceja pintada: al sol pleno se quemaba. Las cejas (b11)
+    // van con el color del mapa tal cual; las pestanas (sin b11) como antes
+    float3 ms = pesHairMisc.x > 0.5 ? cs : pow(cs + 1e-4, 0.85);   // (05/11) mas claras con luz de frente, sin subir la saturacion (no vuelve el naranja)
     float ml = dot(ms, float3(0.2126, 0.7152, 0.0722));
     col = max(ml + (ms - ml) * 1.0, 0.0);
   }
@@ -153,6 +156,26 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // solo la luz difusa: normal de la piel (sin doblar hacia el brillo), poco especular y sin la marca de pelo (no se suma dos veces)
   bool fwd = IniParams.Load(int2(382, 0)).w > 0.001 && IniParams.Load(int2(406, 0)).w > 0.5 && pesHairMisc.x > 0.5;   // (08/11 y) w406 (DLL) = la pasada propia dibujo de verdad
   if (!fwd) n = PesBrowAniso(n, i.tanV, normalize(i.viewV), t, (sJ - 0.5) * 0.16, res);
+  // (13/12 hilo cejas naranjas) TOPE DE LUZ DE LA PIEL DE ABAJO: la normal de tubo + la de Kajiya-Kay (que mira al medio camino
+  // luz-camara) daban a cada hebra N.L ~ 1 y N.H ~ 1 aunque la piel de abajo recibiera el sol de costado: la difusa del sol, la luz
+  // envolvente y el segundo brillo (TRT x51 de las pasadas del sol, pow(N.H, 24)) caian enteros en todas las hebras = ceja plana,
+  // quemada y naranja (en la vista "luz difusa" las hebras salian blancas saturadas y la piel no). Una ceja esta pegada a la piel:
+  // 1) la normal final no se aparta mas de ~22 grados de la de la piel (no depende de la direccion de la luz)
+  // 2) con la luz valida, la hebra no recibe mas sol que la piel de abajo + 0.12 (N.L) -> la banda de brillo sigue, el plano quemado no
+  // Solo cejas (b11); pestanas y diagnosticos como antes
+  if (pesHairMisc.x > 0.5 && P75.z < 0.5) {
+    float3 nS = normalize(i.nrmV);
+    float cA = dot(n, nS);
+    if (cA < 0.927) {                                                  // cos 22
+      float3 tg = n - nS * cA; float tl = length(tg);
+      n = tl > 1e-4 ? normalize(nS * 0.927 + (tg / tl) * 0.375) : nS;
+    }
+    float3 Lc = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
+    if (dot(Lc, Lc) > 0.25) {
+      float nlS = dot(nS, Lc), nlH = dot(n, Lc), top = max(nlS, 0.0) + 0.12;
+      if (nlH > top && nlH - nlS > 1e-3) n = normalize(lerp(n, nS, saturate((nlH - top) / (nlH - nlS))));
+    }
+  }
   // (04/11) la luz pasa por el pelo: translucidez alta (la punta mas que la raiz) + marca de PELO 252/255 (o2.z, abajo) para
   // que las pasadas del sol le apliquen el contraluz del pelo (fila 339), como el pelo de la cabeza
   float trans = fwd ? 0.1 : lerp(0.18, 0.4, t);   // (04/11 o) menos luz atravesando: la ceja ya no brilla como pelo fino de la cabeza a contraluz   // (04/11 e) un poco mas de luz atravesando el pelo (la raiz tambien es fina)
