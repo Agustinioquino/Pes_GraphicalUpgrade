@@ -173,14 +173,14 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
     g_pesBlkM = max(g_pesBlkM, bmaxP / max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casS), 1e-6));
     float avgB = bsum / bcnt;
     float4 P64s = IniParams.Load(int2(64,0));
-    if (PH.z > 0.5 && P64s.x > 0.5 && P64s.y > 0.0) {
+    if (PH.z > 0.5) {
       // penumbra fisica: ancho = distancia receptor-oclusor x tan(diametro angular del sol), pasado a texeles de esta cascada
       // (27/10) con y64 hasta 1 grado (0.9 por defecto, pensado para los brillos) la sombra usa el sol real de 0.53: mas dura junto al
       // oclusor, que es donde Agustin la quiere mas oscura; con sol de bruma (> 1) se sigue usando y64
       float refPerM = max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casS), 1e-6);
       float texPerM = length(g_psScene.m_shadowProjection._m00_m10_m20) * abs(casS) * res * 0.5;
       float distM = avgB / refPerM;
-      float penTex = distM * tan(radians(P64s.y > 1.0 ? P64s.y : 0.53)) * texPerM * (SQ.x > 0 ? SQ.x / 200.0 : 1.0);   // x21 = 200 -> 1:1 fisico
+      float penTex = distM * tan(radians((P64s.x > 0.5 && P64s.y > 1.0) ? P64s.y : 0.53)) * texPerM * (SQ.x > 0 ? SQ.x / 200.0 : 1.0);   // x21 = 200 -> 1:1 fisico
       radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
     } else radius = clamp(avgB * SQ.x * rsN * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);
   }
@@ -740,7 +740,7 @@ void main(
   r1.y = saturate(r1.y);
   r2.y = max(0.0199999996, r2.y);
   r2.y = r2.y * r2.y;
-  if (P64.x > 0.5 && P64.y > 0.0) { float eS; r2.y = PESSunWidenAlpha(r2.y, P64.y, eS); pesSunE = eS; }   // PES21: el sol no es un punto
+  { float eS; r2.y = PESSunWidenAlpha(r2.y, (P64.x > 0.5 && P64.y > 0.0) ? P64.y : 0.53, eS); pesSunE = eS; }   // (13/12) sin Sol de calidad: el disco real (0.53 grados), nunca un punto   // PES21: el sol no es un punto
   float pesAlphaV5 = r2.y;   // (03/12 08uxdh) piel v5: alfa del brillo del juego (doble lobulo)
   r4.x = 0.5 * r2.y;
   r4.y = r2.y * r2.y;
@@ -1165,7 +1165,7 @@ void main(
       } }
     // lobulo fino (pelicula de grasa/sudor): GGX, rugosidad del pixel por zona (w5, 0 = 0.18 fija)
     float w5k = IniParams.Load(int2(5,0)).w; float rS = PESSkinSharpRough(g_SpecularTexture.Sample(g_samplerPoint_Wrap_s, uvG).x, w5k); float a2 = rS * rS; float eF = 1.0;
-    if (P64.x > 0.5 && P64.y > 0.0) a2 = PESSunWidenAlpha(a2, P64.y, eF);   // PES21 sol de calidad
+    a2 = PESSunWidenAlpha(a2, (P64.x > 0.5 && P64.y > 0.0) ? P64.y : 0.53, eF);   // (13/12) disco real por defecto   // PES21 sol de calidad
     float a4 = a2 * a2;
     float nh = saturate(dot(n2, H2));
     float dd = nh * nh * (a4 - 1) + 1;
