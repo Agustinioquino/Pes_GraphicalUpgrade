@@ -66,7 +66,7 @@ static bool ReadTone(void* plugin, void* view, EngTone& t) {
 // pasa de cancha al sol a camiseta, piel y sombra: el promedio baja, el EV sube y la escena entera se quema; al alejar vuelve.
 // Una camara de TV expone para la cancha y casi no se mueve al hacer zoom. La fila 129 (lightmeter) solo corregia mientras
 // se veia pasto al sol: en el primer plano mantenia la ultima correccion mientras el motor seguia subiendo.
-// Arreglo: se guarda el EV del motor en las tomas abiertas (mas de la mitad de la pantalla es pasto, segun el medidor de luz),
+// Arreglo: se guarda el EV del motor en las tomas abiertas (30 % o mas de la pantalla es pasto, segun el medidor de luz),
 // promediado en ~20 s, y en cada cuadro se le pasa al motor un minimo / maximo de EV (vista +0x4c8 / +0x4cc, que la
 // adaptacion copia y usa para limitar) de ese EV +- 0.3. Los valores del estadio se devuelven apenas termina vf8.
 // Si no se ve pasto por mas de 25 s (cinematicas, tunel, menus) o es otro partido, el motor queda libre como antes.
@@ -87,7 +87,7 @@ static void EvTrack(void* view, float ev) {   // despues de la adaptacion del mo
     if (mg != s_evMatch) { s_evMatch = mg; s_evOk = false; s_evStart = t; s_evWide = -100.0; s_evView = nullptr; }
     if (s_evView && view != s_evView) return;   // solo la vista principal (la que mide el medidor de luz)
     float gf = LightMeterGrassFrac();
-    if (!std::isfinite(ev) || gf < 0.5f) return;
+    if (!std::isfinite(ev) || gf < 0.3f) return;   // toma abierta: 30 % o mas de pasto (primer plano = 0, luz.txt 12/12)
     bool stale = t - s_evWide > 25.0; s_evWide = t;
     if (!s_evOk || stale) { s_evRef = ev; s_evOk = true; s_evView = view; return; }   // vuelve la cancha despues de un rato: parte del EV de ahora (sin salto)
     float tau = P[2] > 1.0f ? std::clamp(P[2], 2.0f, 300.0f) : 20.0f;
