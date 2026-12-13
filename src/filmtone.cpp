@@ -272,18 +272,28 @@ void FilmTonePresent() {
     // la misma curva del motor como cambia la luz real: con lluvia el cielo cubierto da luz difusa y fria (menos contraste, sombras mas
     // abiertas, menos color, blanco mas frio); con nieve igual y mas luminoso y frio. x631 fuerza (0 = 1), w on (fila vacia = prendido).
     // El color de la LUT del estadio (y631) lo mezcla el 5f32 encima (solo el tono, la luz la pone esta curva).
+    // Referencias (13/12): la luz de dia va de ~5500 K (sol de mediodia) a ~7000 K (cubierto); el camara de TV hace balance de blancos a
+    // la escena, asi que lo cubierto NO sale azul: queda un resto frio, menos contraste (luz difusa, sin sombra dura) y menos color.
+    // De noche los focos LED de estadio van de 4200 a 6200 K (guia UEFA 2023) y la camara se balancea a ellos: imagen neutra, contraste
+    // alto (cielo negro, cancha muy iluminada). Con sol el look calido de 7000 K que eligio Agustin queda igual.
     double sat = 1.0; int wth = -1;
     { const float* W = g_cfg.live[631]; const bool wEmpty = W[0] == 0 && W[1] == 0 && W[2] == 0 && W[3] == 0;
-      if ((wEmpty || W[3] > 0.5f) && g_cfg.match.known && (g_cfg.match.weather == 1 || g_cfg.match.weather == 2)) {
+      const double k = W[0] > 0 ? std::fmin((double)W[0], 2.0) : 1.0;
+      const bool wOn = (wEmpty || W[3] > 0.5f) && g_cfg.match.known;
+      if (wOn && (g_cfg.match.weather == 1 || g_cfg.match.weather == 2)) {   // lluvia / nieve = cielo cubierto
           wth = g_cfg.match.weather;
-          const double k = W[0] > 0 ? std::fmin((double)W[0], 2.0) : 1.0;
           const bool snow = wth == 2;
-          fp.slope = std::fmax(fp.slope * (1.0 - k * (snow ? 0.06 : 0.09)), 0.3);
-          fp.toe = std::fmin(std::fmax(fp.toe * (1.0 - k * (snow ? 0.08 : 0.06)), 0.05), 0.95);
+          fp.slope = std::fmax(fp.slope * (1.0 - k * (snow ? 0.05 : 0.08)), 0.3);
+          fp.toe = std::fmin(std::fmax(fp.toe * (1.0 - k * (snow ? 0.08 : 0.05)), 0.05), 0.95);
           fp.shoulder = std::fmin(fp.shoulder * (1.0 + k * 0.15), 0.95);   // luces mas suaves (sin sol directo)
-          sat = std::fmax(1.0 - k * (snow ? 0.20 : 0.14), 0.3);
-          if (!(Q[1] > 1000.0f)) tempK = std::fmax(tempK - k * (snow ? 900.0 : 700.0), 3000.0);   // menos calido que el sol despejado
+          sat = std::fmax(1.0 - k * (snow ? 0.16 : 0.10), 0.3);
+          if (!(Q[1] > 1000.0f)) tempK = std::fmax(tempK - k * (snow ? 600.0 : 450.0), 3000.0);   // resto frio despues del balance
           ev += k * (snow ? 0.15 : 0.0);
+      }
+      if (wOn && g_cfg.match.timeofday == 1) {   // noche con focos: neutro y con mas contraste
+          if (wth < 0) wth = 10;
+          if (!(Q[1] > 1000.0f)) tempK = tempK + (6500.0 - tempK) * std::fmin(k, 1.0);
+          fp.slope = std::fmin(fp.slope * (1.0 + k * 0.04), 3.0);
       } }
     float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, 0 };
     double now = GetTickCount64() / 1000.0;
