@@ -68,7 +68,12 @@ float3 PESSkinSunScatter(float3 Pv, SamplerState smp, float nl, float cVL, float
   float kBack = smoothstep(0.15, -0.05, nl);          // solo la piel de espaldas al sol
   if (kBack <= 0.0) return 0.0;
   float faceW = PESCharFaceW(Pv);                      // 1 cerca de una cabeza (ahi valen las zonas de parpados y labios)
-  float zone = lerp(1.0, smoothstep(0.24, 0.32, thin), faceW);
+  // (13/12) el grosor lo mide el modelo: en la cara 5ce3 deja par el valor de translucidez donde el atlas ve todo lo que hay detras y
+  // impar en parpados y labios (ojo y dientes fuera del atlas). Par = cruza segun el grosor medido, sin importar el TRM; impar = como antes
+  float zF = smoothstep(0.24, 0.32, thin);
+  { float4 Q625 = IniParams.Load(int2(625, 0));
+    if (thin < 0.999 && (all(Q625 == 0.0) || Q625.y < 0.5) && ((uint)(thin * (63.0 / 1.6) + 0.5) & 1u) == 0u) zF = 1.0; }
+  float zone = lerp(1.0, zF, faceW);
   if (zone <= 0.0) return 0.0;
   float4 A = IniParams.Load(int2(316, 0));
   int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);
