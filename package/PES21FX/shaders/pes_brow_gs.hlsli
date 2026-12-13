@@ -357,7 +357,8 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     float fill = hb ? saturate((pesHairBrow.y - 1.0) * 0.6) : 0.0;
     // (04/11 l, Agustin: "no me gusta la cantidad de pelo y como respeta la textura") la densidad sigue la pintura: tupido donde la
     // ceja pintada es oscura y llena, ralo en el borde claro (antes casi pareja en toda la ceja)
-    bool born = ph >= lerp(0.35, 0.12, fill) && rk < keepBase * saturate(m.r + fill + 0.3) * saturate((ph - 0.2) * 2.5 + fill * 1.5) * lerp(0.5, 1.4, strk);   // (07/11 b) umbrales mas blandos: mas pelo
+    float bornF = saturate(m.r + fill + 0.3) * saturate((ph - 0.2) * 2.5 + fill * 1.5) * lerp(0.5, 1.4, strk);
+    bool born = ph >= lerp(0.35, 0.12, fill) && rk < keepBase * bornF;   // (07/11 b) umbrales mas blandos: mas pelo
     // (04/11 l, Agustin: "permitirme cargar 400 hebras mas por jugador") x370 = hebras EXTRA en total (las dos cejas, ~0.016 de area UV
     // cada una): nacen sobre todo donde la ceja pintada es rala (rellenan huecos), nunca fuera de la ceja pintada
     float pX = hb ? fadeK * uvArea * max(pesBrowX.x, 0.0) * 31.0 / (float)(PES_INST * PES_PER_INST) * saturate(1.3 - ph) * 1.6 : 0.0;
@@ -440,7 +441,21 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // suave / ralo = pelo fino, 0.55..1.25 del grosor elegido). Y el grosor ya no decide cuantas hebras quedan ni su largo (abajo)
     float widRef = (isB ? 0.25 : 0.35) * 0.001 * 0.32;   // grosor de referencia: el LOD cuenta hebras con este, no con el elegido
     if (!isB && IniParams.Load(int2(403, 0)).x > 0.5) widB *= lerp(0.5, 1.0, saturate(strk * 0.6 + ph * 0.6));   // (08/11 y, Agustin: "no me gusta el grosor") nunca mas grueso que el elegido (antes hasta x1.25)
-    if (isX) widB *= 0.75;   // (08/11 y) las extra mas finas   // (07/11 b) 0.25 -> 0.32: con la normal de tubo cada pelo se lee como cilindro   // (04/11 b) mas finas: 0.35 -> ~0.09 mm de ancho real
+    if (isX) widB *= 0.75;
+    // (13/12 hilo cejas; prueba tema_cara 13/12 19:29: "las hebras mucho mas gruesas y oscuras que la ceja pintada, una alfombra encima
+    // de la piel"; Agustin: "no me gusta el grosor", "el grosor real") CANTIDAD SEGUN LA CEJA PINTADA DE CADA CARA: la pintura dice que
+    // fraccion de la piel tapa el pelo en cada punto (texel = a x pelo + (1 - a) x piel, a = 1 - brillo / piel de alrededor, 55 % mas
+    // oscuro = todo pelo, como pes_browmap). Las hebras tapan 1 - exp(-densidad x ancho real x largo): si con la densidad elegida
+    // taparian mas que la pintura, esta hebra queda con la probabilidad justa. Messi (ceja fina y clara) = menos pelo; ceja tupida igual.
+    // y628 = 1 lo apaga (cantidad como antes)
+    if (!isB && hb && IniParams.Load(int2(628, 0)).y < 0.5) {
+      float skA = 0.01;
+      [unroll] for (int ka = 0; ka < 4; ka++) { float aa = ka * 1.5707963 + 0.785398; skA = max(skA, PesLum(uv + float2(cos(aa) * 0.034, sin(aa) * 0.026), 3.0)); }
+      float alP = saturate((1.0 - PesLum(uv, 1.0) / skA) / 0.55);
+      float covExp = dens * fadeK * max(bornF, 0.05) * 2.0 * widB * len / max(mPerUV * mPerUV, 1e-12);
+      float want = -log(1.0 - min(alP * 1.15, 0.97));
+      if (covExp > want && frac(r2 * 91.7 + r0 * 13.1 + rk * 7.3) > want / covExp) continue;
+    }   // (08/11 y) las extra mas finas   // (07/11 b) 0.25 -> 0.32: con la normal de tubo cada pelo se lee como cilindro   // (04/11 b) mas finas: 0.35 -> ~0.09 mm de ancho real
 #ifndef PES_ATLAS
     // (08/11 v, Agustin: "no me gusta su definicion con el antialiasing") LOD POR HEBRA en vez de tramado por pixel: una hebra mas fina
     // que un pixel se dibujaba a 0.9 px y el PS borraba pixeles con un tramado fijo en PANTALLA; al moverse la cara el tramado no la
