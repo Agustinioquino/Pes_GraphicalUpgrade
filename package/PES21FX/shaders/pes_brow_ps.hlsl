@@ -187,11 +187,16 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // Una ceja / pestana esta pegada a la piel: con el sol detras de la cabeza la luz tendria que cruzar el craneo y no llega. Si el sol
   // esta del lado de atras de la piel de abajo (normal de la piel . sol < -0.2) la hebra va sin marca de pelo (luz normal, sin contraluz)
   bool hairMk = IniParams.Load(int2(339,0)).w > 0.5;
+  bool browBk = false;
   if (hairMk && P75.z < 0.5) {
     float3 Lk = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
-    if (dot(Lk, Lk) > 0.25 && dot(normalize(i.nrmV), Lk) < -0.2) hairMk = false;
+    if (dot(Lk, Lk) > 0.25 && dot(normalize(i.nrmV), Lk) < -0.2) browBk = true;
   }
-  o2.z = hairMk ? 0.98823529 : 1.0;   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
+  // (13/12 tc7k1c, Agustin: "las cejas con hebras no siguen la camara como puede hacer el sss") con el sol detras la hebra quedaba sin
+  // marca (1.0): ni contraluz ni nada que cambie con la camara, mientras la piel de abajo ahora si cambia (pes_skintsm). Marca propia
+  // 251/255 = CEJA A CONTRALUZ: las pasadas del sol le dan solo la luz que cruza el pelo MEDIDA en el atlas de la cabeza (sin el
+  // contraluz direccional ni el del shadow map, que eran las motas naranjas del 09/12) con el lobulo hacia la camara. Craneo detras = nada
+  o2.z = browBk ? 0.98431373 : (hairMk ? 0.98823529 : 1.0);   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
   o2.w = g_psMaterial.m_materials[0].x;
   o3.xy = g_psSystem.m_renderBuffer.xy * i.motion;
   o3.zw = 0;

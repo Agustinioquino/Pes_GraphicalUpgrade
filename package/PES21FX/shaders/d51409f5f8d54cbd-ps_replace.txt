@@ -868,7 +868,9 @@ void main(
   // pasa nada; en el contorno quedan unos cm de pelo), y lo que mide la textura de translucidez del pelo (trans) afina. El
   // color lo pone el albedo del pelo en la composicion (rubio = dorado, castano = cobrizo). x339 fuerza, y339 densidad (1/m),
   // z339 grosor maximo (cm), w339 on. Sin shadow map (sol libre): solo el termino direccional.
-  bool isHair = !isSkin && (matType == 0) && (abs(skinTag - 0.98823529) < 0.0015);
+  // (13/12 tc7k1c) 251/255 = ceja / pestana con hebras con el sol detras (pes_brow_ps): solo la luz que cruza el pelo medida en el atlas
+  bool isBrowBk = !isSkin && (matType == 0) && (abs(skinTag - 0.98431373) < 0.0015);
+  bool isHair = !isSkin && (matType == 0) && ((abs(skinTag - 0.98823529) < 0.0015) || isBrowBk);
   if (isHair) {
     // (04/11 piel, Agustin: "revisa como el pelo toma la luz del sol") 1) el segundo brillo del pelo (TRT: el que toma el color del
     // pelo, x51) se pintaba en el albedo en el G-buffer (02f1d510 / c75f6047) y se veia tambien en el pelo a la sombra: ahora va aca,
@@ -898,7 +900,8 @@ void main(
       float fwdH = pow(saturate(dot(VH, -LH)), 2.0);
       float thinH = 0.35 + 0.65 * saturate(trans * 1.6);
       float transH = backH * (0.4 + 0.6 * fwdH) * thinH * 0.5;                  // direccional (sin grosor)
-      if (pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis) {
+      if (isBrowBk) transH = 0.0;                                                 // (13/12) ceja a contraluz: sin el direccional (motas naranjas 09/12)
+      if (pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis && !isBrowBk) {
         float casH = pesShCas < 0.5 ? 1.0 : (pesShCas < 1.5 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
         float rpmH = max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casH), 1e-5);
         float resH = g_psScene.m_shadowMapResolutions.x;
