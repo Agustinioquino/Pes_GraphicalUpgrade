@@ -290,6 +290,10 @@ void FilmTonePresent() {
           if (!(Q[1] > 1000.0f)) tempK = std::fmax(tempK - k * (snow ? 600.0 : 450.0), 3000.0);   // resto frio despues del balance
           ev += k * (snow ? 0.15 : 0.0);
       }
+      // (13/12 hpl6ke, Agustin: "el brillo excesivo y la falta de color") z631 = color de transmision: las camaras de TV de futbol salen
+      // con la matriz de color un poco por encima de lo neutro (pasto y camisetas vivos); fila vacia / 0 = 1.10. Va en la misma tabla
+      // (antes de la curva: lo saturado no se va a neon, la curva lo comprime) y el clima lo baja encima.
+      if (wEmpty || W[3] > 0.5f) sat *= (W[2] > 0.0f ? std::fmin(std::fmax((double)W[2], 0.5), 1.6) : 1.10);
       if (wOn && g_cfg.match.timeofday == 1) {   // noche con focos: neutro y con mas contraste
           if (wth < 0) wth = 10;
           if (!(Q[1] > 1000.0f)) tempK = tempK + (6500.0 - tempK) * std::fmin(k, 1.0);

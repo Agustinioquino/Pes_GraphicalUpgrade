@@ -27,7 +27,7 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 632;   // (13/12 hpl6ke) 631 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (filmtone.cpp + 5f32caac: x fuerza del clima 0 = 1, y color de la LUT del estadio 0..1 (fila vacia = 0.35), w on; fila vacia = prendido)
+constexpr int kParamCount = 632;   // (13/12 hpl6ke) 631 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (filmtone.cpp + 5f32caac: x fuerza del clima 0 = 1, y color de la LUT del estadio 0..1 (fila vacia = 0.35), z color de transmision (saturacion de la tabla, 0 = 1.10), w on; fila vacia = prendido)
 // antes: constexpr int kParamCount = 631;   // (13/12 hpl6ke) 630 = LENTE (628 / 629 quedan para tc7k1c: camara real y sol en el mundo) DEL MOTOR para el bokeh (dof.cpp, la escribe la DLL, no va al ini: x K = f / (N (fd - f)), y enfoque m, z numero f, w 1 = dato fresco)
 // antes: constexpr int kParamCount = 630;   // (13/12 tc7k1c e) 628 = CAMARA REAL en la composicion (x = 1 vuelve a la cuenta de antes; 619b y medidor de luz: vista -> mundo con las columnas de m_view, medido en el log "cielo:"); 629 = sol en el MUNDO real (la escribe la DLL: xyz, w altura en grados; la 111 queda como estaba para las cejas)
 // antes: constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
