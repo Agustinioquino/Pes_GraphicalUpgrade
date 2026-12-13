@@ -70,7 +70,15 @@ def profile(alpha):
             j = pk[np.argmin(np.abs(pk - x))]
             off = (j - x) / PW
             B[y, x] = 0.5 + np.clip(off * 16, -0.5, 0.5) if abs(off) < 0.031 else 0.5
-    return np.stack([R, np.clip(G, 0, 1), B, np.ones_like(a)], -1)
+    # A = 1 - distancia en v hasta el borde de arriba de la banda pintada (0 fuera de banda): ahi van las raices
+    D = np.zeros_like(a)
+    Rw = box(a, 24, 2)                     # banda = pintado a lo ancho (un hueco entre dos pelos no corta la banda)
+    for x in range(PW):
+        run = 0
+        for y in range(PH):
+            run = run + 1 if Rw[y, x] > 0.02 else 0
+            D[y, x] = (run - 0.5) / PH if run else 0.0
+    return np.stack([R, np.clip(G, 0, 1), B, 1.0 - np.minimum(D, 0.49)], -1)
 
 
 def samp(P, u, v):
@@ -94,12 +102,19 @@ class Rng:   # mismo hash que el GS (PesHash)
 def nrm(v): return v / (np.linalg.norm(v) + 1e-12)
 
 
+KSLOT = 267.0   # lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
+
+
 def hairs_v3(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0, curlK=0.74):
-    """la cuenta del GS v3 por triangulo de la tira; devuelve [(puntos Nx3, medio ancho por punto N, cobertura por punto N)]"""
+    """la cuenta del GS v3. (13/12, Agustin: "que las pestanas nuevas respeten la posicion y orientacion de los vertices de los eye
+    lash originales") cada pelo es una curva en el espacio UV de la tira del juego y se dibuja SOBRE la tira: cada celda de la malla
+    (triangulo con 2 vertices en su fila de arriba) dibuja el tramo de cada pelo que pasa por sus filas, con su propio mapa UV ->
+    posicion. Asi el pelo copia la posicion, la inclinacion y los quiebres de la malla original de esa cara.
+    Devuelve [(puntos Nx3, medio ancho N, cobertura N, abajo)] (un tramo por celda)"""
     out = []
-    for pid, tri in enumerate(T):
+    for tri in T:
         v = [V[i] for i in tri]
-        uv = [x[6:8] for x in v]; Pp = [x[:3] for x in v]; Nn = [x[3:6] for x in v]
+        uv = [x[6:8] for x in v]; Pp = [x[:3] for x in v]
         vmin = min(x[1] for x in uv)
         top = [i for i in range(3) if abs(uv[i][1] - vmin) < 0.004]
         if len(top) != 2: continue
@@ -109,68 +124,56 @@ def hairs_v3(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0, curlK=0.74):
         u0, u1 = min(uA, uB), max(uA, uB)
         dvT = uv[ic][1] - vmin
         if dvT < 0.02: continue
-        # raiz de verdad: arriba vacio, abajo pintado (2 lecturas del perfil en lugar de 48 de la textura)
-        um = 0.5 * (u0 + u1)
-        if samp(P, um, vmin - 0.012)[0] > 0.12 or samp(P, um, vmin + 0.25 * dvT)[0] < 0.08: continue
+        vBot = vmin + dvT
         e1, e2 = Pp[1] - Pp[0], Pp[2] - Pp[0]
         d1, d2 = uv[1] - uv[0], uv[2] - uv[0]
         det = d1[0] * d2[1] - d2[0] * d1[1]
         dPdu = (e1 * d2[1] - e2 * d1[1]) / det; dPdv = (e2 * d1[0] - e1 * d2[0]) / det
-        lenRoot = np.linalg.norm(dPdu) * (u1 - u0)
-        dS = nrm(dPdv)
-        lower = float(dS @ up) < -0.15
-        alongU = nrm(dPdu)                                 # hacia u = 1 (lagrimal en el trazado del juego)
-        # cuantos: pelos por mm segun la anatomia x la cobertura pintada de la original en esta parte del parpado
-        cov = samp(P, um, vmin + 0.035)[0]
-        perMm = (5.2 if not lower else 3.6) * float(np.clip(cov / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0))
-        perMm *= 1.0 - 0.6 * float(np.clip((um - 0.78) / 0.2, 0, 1))  # lagrimal: mas ralas (anatomia; las originales tambien)
-        N = int(np.clip(round(lenRoot * 1000 * perMm), 1, 36))
-        for i in range(N):
-            seed = Rng(Rng.h(pid * 7919 + i * 104729 + 17))
-            uS = (i + 0.5 + (seed.r() - 0.5) * 0.8) / N
-            uS = min(max(uS, 0.0), 1.0)
-            root0 = Pp[ia] * (1 - uS) + Pp[ib] * uS
-            n = nrm(Nn[ia] * (1 - uS) + Nn[ib] * uS)
-            uTex = uA * (1 - uS) + uB * uS
-            pr = samp(P, uTex, vmin + 0.01)
-            Lp = max(pr[1] * 0.5, 0.04) * np.linalg.norm(dPdv)        # largo pintado (m)
-            off = (pr[2] - 0.5) / 16.0                                 # al pico del mechon (u)
-            stray = seed.r() < 0.08                                    # pelos sueltos que se cruzan (como en las originales)
-            # semilla del mechon: los pelos del mismo mechon comparten curva y largo base
-            cl = Rng(Rng.h(int(round((uTex + off) * 400)) * 31 + (1 if lower else 0)))
-            curlC = (0.75 + 0.5 * cl.r()) * (0.45 if lower else 1.0) * curlK
-            lenC = 0.85 + 0.3 * cl.r()
-            medial = float(np.clip((uTex - 0.75) / 0.25, 0, 1))
-            L = (1.0 - 0.45 * medial) * Lp * 1.0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)
-            wB = (0.000037 if lower else 0.000055) * (0.8 + 0.4 * seed.r())     # medio ancho (diametro 0.075 / 0.11 mm)
-            depth = (seed.r() ** 0.8) * (0.00025 if lower else 0.0005)        # filas: 3-4 abajo, 5-6 arriba (hacia el ojo)
-            root = root0 - n * depth + dS * 0.00015
-            sideHead = nrm(dS - n * float(dS @ n))
-            fanS = (uTex - 0.5) * 2.0                                  # -1 rabillo .. +1 lagrimal
-            fan = math.copysign(abs(fanS) ** 1.4, fanS) * 0.55
-            jit = seed.g() * (0.16 if not stray else 0.35)
-            twist = seed.g() * (0.14 if not stray else 0.45)
-            lift = 0.22 + 0.08 * seed.g()                              # sale ~70-80 grados de la piel (hacia afuera de la cara)
-            SEG = 8
-            p = root.copy(); pts = [root.copy()]
-            tipOff = alongU * (off * np.linalg.norm(dPdu))             # corrimiento a lo largo del parpado hasta el pico
-            for k in range(SEG):
-                t = (k + 0.5) / SEG
-                d = dS + n * (lift * (1 - t) ** 1.5 + jit * 0.3) + sideHead * (curlC * 0.95 * t ** 1.7) \
-                    + alongU * (fan * (0.25 + t) + twist * (0.3 + t))
-                d = nrm(d)
-                p = p + d * L / SEG
-                if not stray:   # mechon: las puntas se juntan hacia el pico pintado de la original
-                    s = 0.75 + 0.25 * cl.r()
-                    w = s * (min(max((t - 0.3) / 0.7, 0.0), 1.0) ** 2) * (3 - 2 * min(max((t - 0.3) / 0.7, 0.0), 1.0))
-                    p = p + tipOff * (w * 1.0 / SEG) * 2.2
-                pts.append(p.copy())
-            pts = np.array(pts)
-            ts = np.linspace(0, 1, SEG + 1)
-            wid = wB * np.clip((1 - ts) / 0.4, 0, 1) ** 0.7 * (1 - 0.12 * ts)
-            wid = np.maximum(wid, 0.000004)
-            covp = 1 - 0.55 * ts ** 2                                   # punta translucida
-            out.append((pts, wid, covp, lower))
+        lenU, lenV = np.linalg.norm(dPdu), np.linalg.norm(dPdv)
+        fn = nrm(np.cross(dPdu, dPdv))                                   # normal de la celda (para el poco volumen fuera de la tira)
+        lower = float(nrm(dPdv) @ up) < -0.15
+        pos = lambda u, vv: Pp[0] + dPdu * (u - uv[0][0]) + dPdv * (vv - uv[0][1])
+        k0, k1 = int(math.ceil(u0 * KSLOT)), int(math.ceil(u1 * KSLOT))
+        for k in range(k0, k1):
+            seed = Rng(Rng.h(k * 7919 + (104729 if lower else 0) + 17))
+            uR = (k + 0.5 + (seed.r() - 0.5) * 0.8) / KSLOT
+            vS = vmin + 0.5 * dvT
+            pr = samp(P, uR, vS)
+            dist = 1.0 - pr[3]
+            if dist <= 0.0: continue
+            vTop = vS - dist                                             # fila de raices de la banda (igual desde cualquier celda)
+            pt = samp(P, uR, vTop + 0.03)
+            keep = (1.0 if not lower else 1.05) * float(np.clip(pt[0] / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0)) / 2.7
+            keep *= 1.0 - 0.6 * float(np.clip((uR - 0.78) / 0.2, 0, 1))  # lagrimal: mas ralas
+            if seed.r() > keep: continue
+            vLen0 = max(pt[1] * 0.5 + 0.02, 0.04)                        # largo pintado de la original (v)
+            off = (pt[2] - 0.5) / 16.0                                   # al pico del mechon (u)
+            stray = seed.r() < 0.08
+            cl = Rng(Rng.h(int(round((uR + off) * 400)) * 31 + (1 if lower else 0)))
+            lenC = 0.85 + 0.3 * cl.r(); clumpS = 0.45 + 0.2 * cl.r()
+            medial = float(np.clip((uR - 0.75) / 0.25, 0, 1))
+            vLen = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)
+            wB = (0.000037 if lower else 0.000055) * (0.8 + 0.4 * seed.r())
+            fanS = (uR - 0.5) * 2.0
+            fan = math.copysign(abs(fanS) ** 1.4, fanS) * 0.30
+            twist = seed.g() * (0.12 if not stray else 0.3)
+            jit = seed.g() * (0.05 if not stray else 0.12)
+            lift = 0.00012 * seed.r()                                    # filas: algunas raices apenas mas afuera de la tira
+            tA = min(max((vmin - vTop) / vLen, 0.0), 1.0); tB = min(max((vBot - vTop) / vLen, 0.0), 1.0)
+            if vmin - vTop < 0.012: tA = 0.0                             # la celda de la raiz dibuja desde la raiz
+            if tB - tA < 1e-3: continue
+            asp = lenV / max(lenU, 1e-9)                                 # de v a u con la misma distancia en la tira
+            SEGC = 4
+            pts = []; ts = []
+            for j in range(SEGC + 1):
+                t = tA + (tB - tA) * j / SEGC
+                s = min(max((t - 0.3) / 0.7, 0.0), 1.0); sm = s * s * (3 - 2 * s)
+                du = vLen * asp * (fan * (0.25 * t + 0.5 * t * t) + twist * (0.3 * t + 0.5 * t * t))
+                if not stray: du += off * clumpS * sm
+                pts.append(pos(uR + du, vTop + t * vLen) + fn * (lift + jit * t * vLen * lenV)); ts.append(t)
+            pts = np.array(pts); ts = np.array(ts)
+            wid = np.maximum(wB * np.clip((1 - ts) / 0.4, 0, 1) ** 0.7 * (1 - 0.12 * ts), 0.000004)
+            out.append((pts, wid, 0.92 - 0.6 * ts ** 1.5, lower))
     return out
 
 

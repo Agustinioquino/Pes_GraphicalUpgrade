@@ -130,7 +130,7 @@ void Lash3DAtlasNote(int heads) { if (s_atDraws.fetch_add(1) == 0) Log("pestanas
 //  DO_NOT_WAIT) la lee y decodifica el alfa (BC1/BC2/BC3/BC4/BC5/RGBA8/R8/A8; BC7 y otros: sin perfil, el GS hace lo de antes);
 //  3) arma el perfil 256 x 128 RGBA8 en el espacio UV de la textura (sirve para cualquier trazado) = misma cuenta que
 //  tools/pestanas/lash_v3.py profile(): R = cobertura pintada (caja +-6 px en u, +-1 en v), G = largo pintado hacia abajo (v / 0.5),
-//  B = 0.5 + 16 x (u del pico de mechon mas cercano - u), A = 1 ("hay perfil"). El GS lo lee en t26.
+//  B = 0.5 + 16 x (u del pico de mechon mas cercano - u), A = 1 - distancia en v a la fila de raices de la banda. El GS lo lee en t26.
 // Tope 64 texturas (las mas viejas se sueltan). Fila 562.w = 2 como siempre; y629 = 1 apaga el perfil (el GS vuelve a leer la textura).
 namespace {
 constexpr int kPW = 256, kPH = 128;
@@ -264,7 +264,12 @@ void BuildProfile(const std::vector<float>& src, UINT w, UINT h, std::vector<uin
     }
     out.resize((size_t)kPW * kPH * 4);
     auto q = [](float v) { return (uint8_t)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f); };
-    for (size_t i = 0; i < (size_t)kPW * kPH; i++) { out[i * 4] = q(R[i]); out[i * 4 + 1] = q(G[i]); out[i * 4 + 2] = q(B[i]); out[i * 4 + 3] = 255; }
+    // A = 1 - distancia en v hasta el borde de arriba de la banda pintada (ahi van las raices); banda = pintado a lo ancho (caja
+    // +-24 px: un hueco entre dos pelos no corta la banda). Siempre >= 0.51: A > 0.25 tambien quiere decir "hay perfil"
+    std::vector<float> Rw = a; Box(Rw, 24, 2);
+    std::vector<float> D((size_t)kPW * kPH, 0.0f);
+    for (int x = 0; x < kPW; x++) { int run = 0; for (int y = 0; y < kPH; y++) { run = Rw[y * kPW + x] > 0.02f ? run + 1 : 0; D[y * kPW + x] = run ? (run - 0.5f) / kPH : 0.0f; } }
+    for (size_t i = 0; i < (size_t)kPW * kPH; i++) { out[i * 4] = q(R[i]); out[i * 4 + 1] = q(G[i]); out[i * 4 + 2] = q(B[i]); out[i * 4 + 3] = q(1.0f - std::min(D[i], 0.49f)); }
 }
 } // namespace
 

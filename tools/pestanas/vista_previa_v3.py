@@ -11,13 +11,14 @@ import vista_previa2 as vp2
 import lash_v3 as L3
 
 
-def render(hairs, R, W, H, center, scale, Lw, alpha_only=False):
+def render(hairs, R, W, H, center, scale, Lw, alpha_only=False, natural=True):
     img = np.zeros((H, W, 3), np.float32); A = np.zeros((H, W), np.float32)
     Vd = R.T @ np.array([0, 0, 1.0]); Hh = (Lw + Vd); Hh /= np.linalg.norm(Hh)
     segs = []
     for (pts, wid, cov, lower) in hairs:
         q = (pts - center) @ R.T
-        base = np.array([0.030, 0.022, 0.018]) if not lower else np.array([0.038, 0.029, 0.024])
+        base = np.array([0.070, 0.047, 0.036]) if not lower else np.array([0.085, 0.058, 0.045])   # castano oscuro (no negro puro)
+        if not natural: base = np.array([0.030, 0.022, 0.018]) if not lower else np.array([0.038, 0.029, 0.024])   # lo instalado: casi negro
         for k in range(len(pts) - 1):
             T = pts[k + 1] - pts[k]; T /= (np.linalg.norm(T) + 1e-12)
             t = (k + 0.5) / (len(pts) - 1)
@@ -42,7 +43,7 @@ def render(hairs, R, W, H, center, scale, Lw, alpha_only=False):
         TL = float(T @ Lw); TH = float(T @ Hh)
         diff = math.sqrt(max(1 - TL * TL, 0)); spec = math.sqrt(max(1 - TH * TH, 0)) ** 90
         spec2 = math.sqrt(max(1 - (TH - 0.12) ** 2, 0)) ** 30
-        tipc = base * (1 + 0.9 * t)                                  # punta castana, raiz casi negra
+        tipc = base * (0.8 + 1.3 * t)                                  # punta castana, raiz casi negra
         lit = tipc * (0.35 + 0.9 * diff * (0.45 + 0.55 * nz)) + (0.5 * spec * nz ** 6 + 0.12 * spec2 * nz ** 3) * np.array([1, 0.95, 0.9])
         img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - c[..., None]) + lit * c[..., None]
         A[y0:y1, x0:x1] = 1 - (1 - A[y0:y1, x0:x1]) * (1 - c)
@@ -64,12 +65,12 @@ def shadow(hairs, R, W, H, center, scale, Lw):
     return 1.0 - 0.55 * occ[sy, sx]
 
 
-def panel(hairs, yaw, pitch, Lw, W, H, scale, SS=3):
+def panel(hairs, yaw, pitch, Lw, W, H, scale, SS=3, natural=True):
     center = np.array([-0.0268, 1.6975, 0.158]); R = vp.rot(yaw, pitch)
     Ws, Hs, sc = W * SS, H * SS, scale * SS
     sh = shadow(hairs, R, Ws, Hs, center, sc, Lw)
     bg = vp.eye_bg(Ws, Hs, R, center, sc, sh)
-    col, A = render(hairs, R, Ws, Hs, center, sc, Lw)
+    col, A = render(hairs, R, Ws, Hs, center, sc, Lw, natural=natural)
     img = bg * (1 - A[..., None]) + col
     img = img.reshape(H, SS, W, SS, 3).mean((1, 3))
     return (np.clip(img, 0, 1) ** (1 / 1.1) * 255).astype(np.uint8)
@@ -91,7 +92,7 @@ if __name__ == "__main__":
     sep = np.full((H, 6, 3), 255, np.uint8); rows = []
     for (y, p, s, name) in views:
         o = vp2.panel(V, T, A0, [0, 0, 0, 1], y, p, Lw, W, H, s)
-        rows.append(np.concatenate([o, sep, panel(h2, y, p, Lw, W, H, s), sep, panel(h3, y, p, Lw, W, H, s)], 1))
+        rows.append(np.concatenate([o, sep, panel(h2, y, p, Lw, W, H, s, natural=False), sep, panel(h3, y, p, Lw, W, H, s)], 1))
     im = Image.fromarray(np.concatenate(sum([[r, np.full((6, r.shape[1], 3), 255, np.uint8)] for r in rows], [])[:-1], 0))
     dr = ImageDraw.Draw(im)
     for i, (_, _, _, name) in enumerate(views):
