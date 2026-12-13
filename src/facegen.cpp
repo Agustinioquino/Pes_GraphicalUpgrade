@@ -304,7 +304,7 @@ static void EnsureBrowShaders() {
 bool BrowReady() { return s_browPS && (s_browGS[0] || s_browGS[1]); }
 
 void FaceGenClear() {
-    CarasHdClearKeys();   // (04/11 b) pelo en alta: las direcciones de las texturas se reutilizan en el partido nuevo
+    CarasHdClearKeys(); KitsHdClearKeys();   // (13/12) kits en alta: idem   // (04/11 b) pelo en alta: las direcciones de las texturas se reutilizan en el partido nuevo
     std::lock_guard<std::mutex> lk(s_mx);
     for (auto& kv : s_cache) BuryEntry(kv.second);   // (06/12) diferido: otros hilos pueden estar dibujando con estos punteros
     s_cache.clear();

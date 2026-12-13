@@ -75,6 +75,50 @@ local function kit_colors(ctx, side)
     return tostring(c1), tostring(c2)
 end
 
+-- (13/12 359zia, kits en alta) nombres de los equipos del kitserver: content\kit-server\map.txt ("id, \"ARG\\A\\Boca\""). Se lee una vez
+-- al iniciar. La DLL los usa para nombrar exacto cada kit que vuelca (kits_hd\originales\catalogo.txt).
+local teamname = {}
+local function load_map(ctx)
+    local sd = ctx and ctx.sider_dir and tostring(ctx.sider_dir) or ""
+    if sd ~= "" and sd:sub(-1) ~= "\\" and sd:sub(-1) ~= "/" then sd = sd .. "\\" end
+    local f = io.open(sd .. "content\\kit-server\\map.txt", "rb")
+    if not f then return end
+    local n = 0
+    for line in f:lines() do
+        local id, path = line:match('^%s*(%d+)%s*,%s*"([^"]+)"')
+        if id then teamname[tonumber(id)] = path:gsub("[;\r\n]", ""); n = n + 1 end
+    end
+    f:close()
+    log(string.format("PES21FX_match: %d equipos con nombre del kitserver", n))
+end
+
+-- (13/12) datos exactos del kit elegido de cada lado y del arquero: id de kit, archivos de textura y colores (kit config de Sider)
+local function clean(v) if v == nil then return "" end return (tostring(v):gsub("[\r\n]", "")) end
+local function kit_lines(ctx, side, pre)
+    local out = {}
+    local team = side == 0 and ctx.home_team or ctx.away_team
+    table.insert(out, string.format("%s_name = %s", pre, clean(team and teamname[tonumber(team)] or "")))
+    if team == nil or type(ctx.kits) ~= "table" then return table.concat(out, "\r\n") .. "\r\n" end
+    local kid = type(ctx.kits.get_current_kit_id) == "function" and ctx.kits.get_current_kit_id(side) or nil
+    table.insert(out, string.format("%s_kit = %s", pre, clean(kid)))
+    local cfg = (kid ~= nil and type(ctx.kits.get) == "function") and ctx.kits.get(team, kid) or nil
+    if type(cfg) == "table" then
+        table.insert(out, string.format("%s_kitfile = %s", pre, clean(cfg.KitFile)))
+        table.insert(out, string.format("%s_backnumbers = %s", pre, clean(cfg.BackNumbersFile)))
+        table.insert(out, string.format("%s_chestnumbers = %s", pre, clean(cfg.ChestNumbersFile)))
+        table.insert(out, string.format("%s_namefont = %s", pre, clean(cfg.NameFontFile)))
+        table.insert(out, string.format("%s_shorts_color = %s", pre, clean(cfg.ShortsColor)))
+    end
+    local gk = type(ctx.kits.get_gk) == "function" and ctx.kits.get_gk(team) or nil
+    if type(gk) == "table" then
+        table.insert(out, string.format("%s_gk_kitfile = %s", pre, clean(gk.KitFile)))
+        table.insert(out, string.format("%s_gk_color1 = %s", pre, clean(gk.ShirtColor1 or gk.UniColor_Color1)))
+        table.insert(out, string.format("%s_gk_color2 = %s", pre, clean(gk.ShirtColor2 or gk.UniColor_Color2)))
+        table.insert(out, string.format("%s_gk_backnumbers = %s", pre, clean(gk.BackNumbersFile)))
+    end
+    return table.concat(out, "\r\n") .. "\r\n"
+end
+
 local function num(v, def)
     local n = tonumber(v)
     if n == nil then return def end
@@ -102,6 +146,7 @@ local function write_match(ctx, o)
         "home_crest = %d\r\naway_crest = %d\r\nhome_color1 = %s\r\nhome_color2 = %s\r\naway_color1 = %s\r\naway_color2 = %s\r\n",
         stadium, tod, weather, season, tid, home, away,
         crest[home] or -1, crest[away] or -1, h1, h2, a1, a2)
+        .. kit_lines(ctx, 0, "home") .. kit_lines(ctx, 1, "away")
     if text == last then return end
     -- Sider solo deja escribir dentro de su propia carpeta: se escribe ahi (PES21FX_match.ini) y el mod la busca
     -- (busca la carpeta que tenga sider.ini al lado del juego). Las otras rutas quedan por si alguna version lo permite.
@@ -156,6 +201,7 @@ end
 
 function m.init(ctx)
     load_crests(ctx)
+    load_map(ctx)
     ctx.register("set_kits", m.set_kits)
     ctx.register("set_stadium", m.set_stadium)
     ctx.register("set_conditions", m.set_conditions)
