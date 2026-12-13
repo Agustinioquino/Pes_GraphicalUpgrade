@@ -1567,6 +1567,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (c->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) g_stFaceCtxDef++;
     }
     if (ps) SunPassNote(ps->hash);   // (25/10) variantes de la luz del sol por cuadro (log)
+    if (ps && InEngineAA()) NoteEngineAAPs(ps->hash);   // (13/12 hpl6ke) que PS dibuja el TAA del juego (resumen en camhook.cpp)
     if (ps && ps->hash == 0x1a7534929602c747ULL && s_tvArm.load(std::memory_order_relaxed)) TaaVelProbeDraw(c);   // (13/11 tanda 2) prueba de la fila 498 (cada 10 s)
     if (ps) GrassDiagState(c, ps->hash);   // (26/10 f) stencil de las pasadas del sol y de la base (log, 3 veces cada una)
     if (!g_cfg.optRules) { RingFaceBind(c, d.ring); return false; }
@@ -2576,6 +2577,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     BancaPresent();     // (16/11 8z607v) banco de suplentes paso 1: ganchos en el primer Present, registro
     RedesPresent();     // (13/11 sk9ema) redes de los arcos con el viento unico (ganchos en el primer Present)
     BanderinPresent();  // (14/11 sk9ema) banderin del corner: simula la tela y sube pes_flag (despues de UpdateTimeParams: filas 494 / 157 de este cuadro)
+    DofPresent();        // (13/12 hpl6ke) lente del desenfoque de profundidad del motor (fila 630) para el bokeh
     FilmTonePresent();   // (10/12 wn91iz) tabla de color con la curva filmica del motor (fila 620)
     CamHookPresent();   // (23/10) camara del motor: ganchos (primer Present), cortes de camara -> 160, log
     MotorPagePresent();   // (11/11) Motor en tiempo real: filas nativas en el estudio 3D (motorpage.cpp)
