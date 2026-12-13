@@ -11,8 +11,8 @@
 //     las caras) y se guardan los originales en PES21FX\kits_hd\originales\: k<huella>_bsm.dds (t0), k<huella>_srm.dds (t2),
 //     n<huella>_atlas.dds (t6 numeros) o b<huella>_atlas.dds (t6 parches) + _info.txt. Una vez por textura.
 //  2) Archivos que se cargan (los arma tools/kits_hd.py desde los originales, o los pone Agustin a mano):
-//       kit   k<huella>_bsm_4k.dds   kit en alta            -> reemplaza t0
-//             k<huella>_srm_4k.dds   brillo en alta         -> reemplaza t2
+//       kit   k<huella>_bsm_4k.dds   kit en alta            -> t45 (el PS lo mezcla con t0 solo cerca, fila 628)
+//             k<huella>_srm_4k.dds   brillo en alta         -> t46 (idem con t2)
 //             k<huella>_escudo.dds   normal del ESCUDO      -> t40 (UV del kit, RG = normal de tangente, A = cuanto manda sobre la trama)
 //             k<huella>_detalle.dds  normal de los DETALLES -> t41 (sponsor, marca, costuras, ribetes; mismo formato)
 //             k<huella>_mat.dds      material por texel     -> t42 (R rugosidad, G especular, B tipo, A cuanto reemplaza al del juego)
@@ -47,7 +47,7 @@ enum { kKBsm = 0, kKSrm, kKEscudo, kKDetalle, kKMat, kKitN };
 static const char* kKitFile[kKitN] = { "bsm_4k", "srm_4k", "escudo", "detalle", "mat" };
 enum { kANrm = 0, kAMat, kAtlN };
 static const char* kAtlFile[kAtlN] = { "nrm", "mat" };
-static const int kKitSlot[kKitN] = { 0, 2, 40, 41, 42 };
+static const int kKitSlot[kKitN] = { 45, 46, 40, 41, 42 };   // (13/12) la 4K ya no pisa t0 / t2: el PS la mezcla solo cerca (fila 628)
 static const int kAtlSlot[kAtlN] = { 43, 44 };
 
 struct KTex { ID3D11ShaderResourceView* srv = nullptr; UINT size = 0; };
@@ -72,6 +72,8 @@ static int s_frame = 0;
 static std::atomic<int> s_stDraws{0}, s_stBound{0}, s_stHd{0}, s_stNrm{0};
 
 static std::atomic<bool> s_on{true}, s_dump{true}, s_alta{true};
+static std::atomic<int> s_pl4k{4};        // (13/12, Agustin: "a un maximo de jugadores y distancia") jugadores mas cercanos con el kit en alta
+static std::atomic<float> s_dist4k{8.0f};  // distancia maxima (m "a zoom normal", la de las cejas) del kit en alta
 static std::atomic<int> s_max4k{6};   // (13/12, Agustin: "evita que esto llene la memoria") kits con kit y brillo en 4K a la vez (~45 MB de video cada uno)
 static double s_iniNext = 0;
 
@@ -95,7 +97,12 @@ static void ReadIni() {
                   "alta = 1\r\n"
                   "; cuantos kits en 4K a la vez como maximo (cada uno ~45 MB de video: kit + brillo con mips); el resto queda como el juego.\r\n"
                   "; Un partido usa 4 o 5 (local, visitante, 2 arqueros, arbitro). Los que no se dibujan hace 1 minuto se sueltan.\r\n"
-                  "kits_4k = 6\r\n", f);
+                  "kits_4k = 6\r\n"
+                  "; el kit en alta y sus partes (normales y material propios) solo en los N jugadores mas cercanos a la camara...\r\n"
+                  "jugadores_4k = 4\r\n"
+                  "; ...y nunca mas lejos que esta distancia en metros, medida \"a zoom normal\" (una toma de TV con zoom cuenta como cerca).\r\n"
+                  "; Los demas usan la textura del juego. Para sacar el limite: jugadores_4k = 22 y distancia_4k = 500\r\n"
+                  "distancia_4k = 8\r\n", f);
             fclose(f);
         }
     }
@@ -104,6 +111,9 @@ static void ReadIni() {
     s_dump = GetPrivateProfileIntW(L"kits_hd", L"volcar", 1, ini.c_str()) != 0;
     s_alta = GetPrivateProfileIntW(L"kits_hd", L"alta", 1, ini.c_str()) != 0;
     s_max4k = (std::max)(0, (std::min)(16, (int)GetPrivateProfileIntW(L"kits_hd", L"kits_4k", 6, ini.c_str())));
+    s_pl4k = (std::max)(0, (std::min)(22, (int)GetPrivateProfileIntW(L"kits_hd", L"jugadores_4k", 4, ini.c_str())));
+    { wchar_t b[32] = {}; GetPrivateProfileStringW(L"kits_hd", L"distancia_4k", L"8", b, 32, ini.c_str());
+      float v = (float)_wtof(b); s_dist4k = (v > 0.5f && v < 1000.f) ? v : 8.0f; }
 }
 
 static const char* FileName(const std::string& id, int i) { return id[0] == 'k' ? kKitFile[i] : kAtlFile[i]; }
@@ -340,9 +350,7 @@ int KitsHdDraw(ID3D11DeviceContext* c, uint64_t psHash, int slots[8], ID3D11Shad
     if (r0) r0->Release(); if (r6) r6->Release();
     for (auto* v : in) if (v) v->Release();
     if (!s_on) return 0;
-    if (kit[kKBsm]) put(0, kit[kKBsm]);
-    if (kit[kKSrm]) put(2, kit[kKSrm]);
-    for (int i = kKEscudo; i < kKitN; i++) put(kKitSlot[i], kit[i]);
+    for (int i = 0; i < kKitN; i++) put(kKitSlot[i], kit[i]);   // 4K en t45 / t46 (vacias si no hay): el PS decide por distancia
     for (int i = 0; i < kAtlN; i++) put(kAtlSlot[i], atl[i]);
     bool any = false; for (int i = 0; i < n; i++) any |= out[i] != nullptr;
     if (any) s_stBound.fetch_add(1, std::memory_order_relaxed);
@@ -371,6 +379,18 @@ void KitsHdPresent() {
     }
     { std::vector<KPair> pn; { std::lock_guard<std::mutex> lk(s_mx); pn.swap(s_pairNew); }
       for (auto& p : pn) CatalogLine("pareja ; " + p.kit + " usa el atlas " + p.atl + " ; " + PsName(p.ps) + " ; " + MatchSummary()); }
+    // (13/12) fila 628: hasta que distancia real se usa la 4K y las partes propias = la cabeza numero jugadores_4k mas cercana (las que
+    // miden las cejas, facegen.cpp), con 10 % + 30 cm de margen, nunca mas lejos que distancia_4k. Sin medidas: solo distancia_4k.
+    static float s_limCur = -1.f; static int s_inN = -1;
+    { float dz[32]; int nh = FaceHeadDists(dz, 32); const int k = s_pl4k.load(); float lim = s_dist4k.load(); int inN = -1;
+      if (k <= 0) lim = 0.f;
+      else if (nh >= 0) { if (nh >= k) lim = (std::min)(lim, dz[k - 1] * 1.1f + 0.3f);
+          inN = 0; for (int i = 0; i < nh; i++) if (dz[i] <= lim) inN++; }
+      const float py = (g_projY > 0.05f && g_projY < 50.f) ? g_projY : 1.73f;
+      const float real = lim * py / 1.73f;                      // "a zoom normal" -> metros reales a la camara (lo que mide el PS)
+      if (s_limCur < 0.f) s_limCur = real; else s_limCur += (real - s_limCur) * 0.15f;   // sin saltos cuando se cruzan dos jugadores
+      s_inN = inN;
+      float* R = g_cfg.live[628]; R[0] = s_limCur; R[1] = (std::max)(0.3f, s_limCur * 0.12f); R[2] = (float)inN; R[3] = 1.0f; }
     static double scanNext = 0, logNext = 0;
     static bool lastOn = true, lastAlta = true;
     std::lock_guard<std::mutex> lk(s_mx);
@@ -399,8 +419,8 @@ void KitsHdPresent() {
     s_grave.resize(k);
     if (t > logNext) { logNext = t + 15.0;
         int nk = 0, na = 0, nl = 0; for (auto& kv : s_ent) { (kv.first[0] == 'k' ? nk : na)++; for (int i = 0; i < kv.second.n; i++) if (kv.second.t[i].srv) { nl++; break; } }
-        if (s_stDraws.load()) Log("kits hd: 15 s: %d dibujos de kit, %d con texturas propias (%d con el kit en 4K, %d con normales propias) | kits %d, atlas %d, con archivos cargados %d | %s",
-            s_stDraws.load(), s_stBound.load(), s_stHd.load(), s_stNrm.load(), nk, na, nl, s_on ? "activo" : "APAGADO (kits_hd.ini activo = 0)");
+        if (s_stDraws.load()) Log("kits hd: 15 s: %d dibujos de kit, %d con texturas propias (%d con el kit en 4K, %d con normales propias) | kits %d, atlas %d, con archivos cargados %d | alta hasta %.1f m reales (%d jugadores, tope %d / %.0f m) | %s",
+            s_stDraws.load(), s_stBound.load(), s_stHd.load(), s_stNrm.load(), nk, na, nl, s_limCur, s_inN, s_pl4k.load(), s_dist4k.load(), s_on ? "activo" : "APAGADO (kits_hd.ini activo = 0)");
         s_stDraws = 0; s_stBound = 0; s_stHd = 0; s_stNrm = 0; }
 }
 

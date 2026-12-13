@@ -36,6 +36,7 @@ Texture2D<float4> pesKitDetalle : register(t41);   // normal de sponsor, marca, 
 Texture2D<float4> pesKitMat     : register(t42);   // material del kit (UV del kit)
 Texture2D<float4> pesDorsalNrm  : register(t43);   // normal del dorsal (UV del atlas de numeros / nombre, o de parches en a41e)
 Texture2D<float4> pesDorsalMat  : register(t44);   // material del dorsal (UV del atlas)
+#include "pes_kithd.hlsli"   // (13/12) kit en 4K solo cerca (t45 / t46, fila 628) y pesKitNear
 static bool pesHdKitN = false, pesHdAtlN = false;   // hay normal propia: el relieve calculado no arma esa parte
 bool PesHdHas(Texture2D<float4> t) { float w, h; t.GetDimensions(w, h); return w > 1.5; }
 
@@ -162,7 +163,7 @@ void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, floa
     tilt += (a.xy * 2.0 - 1.0) * aw;
     cover = max(cover, a.w * aw);
   }
-  tilt *= float2(su, sv) * k;
+  tilt *= float2(su, sv) * k; cover *= saturate(k);   // k = pesKitNear: lejos no hay normal propia
   n = normalize(float3(n.xy * (1.0 - 0.9 * cover) + tilt, max(n.z, 0.001)));
   cav *= 1.0 - 0.35 * saturate(length(tilt)) * (1.0 - cover);   // sombra al pie del canto
 }
@@ -171,9 +172,9 @@ void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, floa
 // los multiplica (0.5 = igual) segun su alfa: la luz del motor (sol, focos, reflejos) reacciona sola.
 void PesKitHdMaterial(float2 uv, float2 dxu, float2 dyu, inout float rough, inout float spec)
 {
-  if (PesHdHas(pesKitMat)) { float4 m = pesKitMat.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu);
+  if (PesHdHas(pesKitMat)) { float4 m = pesKitMat.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu); m.w *= pesKitNear;
     rough = lerp(rough, saturate(rough * m.x * 2.0), m.w); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w); }
-  if (PesHdHas(pesDorsalMat)) { float aw; float4 m = PesPrAtlasOther(pesDorsalMat, uv, dxu, dyu, aw);
+  if (PesHdHas(pesDorsalMat)) { float aw; float4 m = PesPrAtlasOther(pesDorsalMat, uv, dxu, dyu, aw); aw *= pesKitNear;
     rough = lerp(rough, saturate(rough * m.x * 2.0), m.w * aw); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w * aw); }
 }
 

@@ -146,7 +146,8 @@ void main(
   r1.x = r1.x * r1.w;
   r3.w = r3.w * r1.x;
   r1.xyzw = r3.xyzw * r3.wwww + r2.xyzw;
-  r2.xyzw = g_tex_diffuse.SampleBias(g_sampler_diffuse_s, v2.xy, pesBD).xyzw;
+  pesKitNear = PesKitHdNear(v3.xyz);   // (13/12) kits_hd: 4K y partes propias solo cerca (fila 628)
+  r2.xyzw = PesKitDiffuse(g_tex_diffuse, g_sampler_diffuse_s, v2.xy, pesBD);
   r1.xyz = -r2.xyz + r1.xyz;
   r1.xyz = r1.www * r1.xyz + r2.xyz;
   r2.x = max(r2.w, r1.w);
@@ -283,8 +284,8 @@ void main(
     pesSu = dot(dPdu, v4.xyz) >= 0 ? 1 : -1;
     pesSv = dot(dPdv, v5.xyz) >= 0 ? 1 : -1; }
   // (13/12 359zia) normales propias del escudo, los detalles y el dorsal que carga la DLL (kits_hd.cpp; vacio = como antes)
-  pesHdKitN = PesHdHas(pesKitEscudo) || PesHdHas(pesKitDetalle); pesHdAtlN = PesHdHas(pesDorsalNrm);
-  if (pesHdKitN || pesHdAtlN) PesKitHdNormals(v2.xy, dxu, dyu, pesSu, pesSv, 1.0, r0.xyz, pesKitCav);
+  pesHdKitN = pesKitNear > 0.001 && (PesHdHas(pesKitEscudo) || PesHdHas(pesKitDetalle)); pesHdAtlN = pesKitNear > 0.001 && PesHdHas(pesDorsalNrm);
+  if (pesHdKitN || pesHdAtlN) PesKitHdNormals(v2.xy, dxu, dyu, pesSu, pesSv, pesKitNear, r0.xyz, pesKitCav);
   { float4 PR = IniParams.Load(int2(38,0));
     // (08/11) tambien sin sol (editor, menus 3D): el canto y las capas son de escala gruesa; el hilo fino solo con sol
     if (PR.w > 0.5) PesPrintRelief(v2.xy, dxu, dyu, pesSu, pesSv, PR, pesPrint, pesFine, r0.xyz, pesKitCav); }
@@ -409,7 +410,7 @@ void main(
   r0.xyw = (uint3)r0.xyz;
   o1.xyw = float3(0.000977517106,0.000977517106,0.333333343) * r0.xyw;
   o1.z = 0.0938416421;
-  r0.xy = g_tex_srm.SampleBias(g_sampler_srm_s, v2.xy, pesBD).xy;
+  r0.xy = PesKitSrm(g_tex_srm, g_sampler_srm_s, v2.xy, pesBD);   // (13/12) kits_hd: brillo en 4K solo cerca
   r0.zw = float2(0.270000011,0.629000008) + -r0.xy;
   r0.xy = r1.ww * r0.zw + r0.xy;
   r3.w = g_psMaterial.m_materials[1].z * 2 + 1;

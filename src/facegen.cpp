@@ -803,6 +803,23 @@ bool FaceSelInfo(const std::string& id, float* d, float p[3]) {
     auto it = s_selDist.find(id); if (it == s_selDist.end() || s_selFrame - it->second.frame > 20 || it->second.d < 0.f) return false;
     *d = it->second.d; p[0] = it->second.p[0]; p[1] = it->second.p[1]; p[2] = it->second.p[2]; return true;
 }
+// (13/12 359zia) kits_hd: cuantas cabezas hay cerca y a que distancia (para el kit en 4K solo en los N jugadores mas cercanos)
+int FaceHeadDists(float* out, int maxN) {
+    std::lock_guard<std::mutex> lk(s_selMx);
+    if (s_selFrame - s_selValidFrame > 20) return -1;
+    struct Hd { float d, p[3]; }; std::vector<Hd> hs;
+    for (const auto& kv : s_selDist) {
+        const SelFace& f = kv.second; if (s_selValidFrame - f.frame > 20 || f.d < 0.f) continue;
+        bool joined = false;
+        for (auto& h : hs) { float dx = f.p[0] - h.p[0], dy = f.p[1] - h.p[1], dz = f.p[2] - h.p[2];
+            if (dx * dx + dy * dy + dz * dz < 0.15f * 0.15f) { h.d = std::min(h.d, f.d); joined = true; break; } }
+        if (!joined && hs.size() < 256) hs.push_back({ f.d, { f.p[0], f.p[1], f.p[2] } });
+    }
+    std::sort(hs.begin(), hs.end(), [](const Hd& a, const Hd& b) { return a.d < b.d; });
+    int n = (int)std::min<size_t>(hs.size(), (size_t)maxN);
+    for (int i = 0; i < n; i++) out[i] = hs[i].d;
+    return n;
+}
 // pestanas: la cara del mismo objeto (bloque b5) en este cuadro o el anterior; si no se sabe de quien son, pasan (las corta el GS por
 // distancia) pero nunca mas de 2 por cara elegida en el cuadro
 static bool LashPick(ID3D11DeviceContext* c) {
