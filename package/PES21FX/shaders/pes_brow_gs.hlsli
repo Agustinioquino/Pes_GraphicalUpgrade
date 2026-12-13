@@ -449,7 +449,11 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // La sombra de contacto (PES_SHADOW) usa el mismo hash: sombrean exactamente las hebras que se ven
     if (P75.z < 0.5) {
       float pxR = 2.0 * abs(root.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);
-      float pk = clamp(max(widB, widRef) / max(pxR * 0.9, 1e-9) * 1.6, 0.4, 1.0);   // (08/11 w) mas fino ya no = menos hebras
+      // (13/12 hilo cejas, Agustin: "no me gusta el grosor", "mira como otros juegos usan el grosor real", "mejora el rendimiento") la cuenta
+      // de antes (x1.6 y piso 0.4) dejaba 2-4 veces mas pelo del real en pantalla de media distancia: cada hebra se dibuja de 0.45-0.8 px
+      // y opaca, asi que la ceja se veia gruesa y oscura. Como UE / Frostbite: queda la fraccion = ancho REAL / ancho DIBUJADO (el mismo
+      // minimo en pixeles de abajo), con piso 0.25 lejos. De cerca (pelo de 1 px o mas) quedan todas; lejos menos hebras = menos costo
+      float pk = clamp(widB / max(pxR * lerp(0.45, 0.8, saturate(widB / widRef)), 1e-9), 0.25, 1.0);
       if (frac(r1 * 31.71 + r3 * 17.33 + re * 5.97) > pk) continue;
     }
 #endif
@@ -458,7 +462,9 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // dibujaba de ~1 mm: la ceja tapaba el sol como una placa solida (mancha negra en la piel y en las hebras de abajo). Ahora solo
     // entra al atlas la fraccion de pelos que da la cobertura real (ancho real / ancho dibujado): el PCF promedia y la sombra de la
     // ceja sobre la piel y entre capas queda con la opacidad de los pelos de verdad
+#ifndef PES_DOM   // (13/12) mapa de opacidad: entran TODOS los pelos, cada uno con su fraccion de cobertura (abajo)
     if (frac(r0 * 17.31 + r1 * 7.13 + rk * 3.7) > saturate(widB * 1.4 / (PesAtlasTexelM() * 1.1))) continue;
+#endif
 #endif
     // color: el de la ceja pintada en ese punto (raiz) y la punta un poco mas clara, o el del tipo de pelo
     float3 painted = tBrow.SampleLevel(sLin, uv, 0).rgb;   // (04/11 d) el color de los pelos pintados de esa zona (no la piel de al lado)
@@ -558,7 +564,17 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
 #endif
 #ifdef PES_ATLAS
       float3 V = PesAtlasLightV();                                              // (07/11 c) la cinta mira al sol
+#ifdef PES_DOM
+      // (13/12 hilo cejas, Agustin: "no tienen translucidez") MAPA DE OPACIDAD DE LAS CEJAS (headshadow.cpp, a media resolucion del atlas):
+      // la cinta cubre al menos un texel del mapa y lleva la fraccion de pelo real que hay en ese ancho (fibra de ~0.1 mm en texeles de
+      // 2.3 mm); el PS la SUMA (mezcla aditiva) como densidad optica. Un pelo deja pasar algo de luz por la fibra: los claros mas
+      float lumF = dot(cR, float3(0.2126, 0.7152, 0.0722));
+      float wDom = max(wid, PesAtlasTexelM() * 1.1);
+      float covD = saturate(wReal / wDom) * lerp(0.92, 0.6, saturate(lumF * 2.5));
+      wid = wDom;
+#else
       wid = max(wid, PesAtlasTexelM() * 0.55);                                  // y no mas fina que medio texel del atlas
+#endif
 #else
       float3 V = normalize(-p);
 #endif
@@ -585,6 +601,9 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
         float3 nH = normalize(n * lerp(1.0, 0.8, lay) + dd * (liftS * 0.6 * t));
         o.nrmV = nH;
         o.col = cR; o.col2 = cT;
+#ifdef PES_DOM
+        o.col = float3(-log(1.0 - min(covD, 0.95)), 0.0, 0.0);                   // densidad optica de esta hebra (la suma el PS)
+#endif
         o.tw = float3(t, side, clamp(cov, 0.02, 0.98) + 2.0 * (floor(frac(r2 * 7.77 + r3 * 3.33) * 8.0) + 8.0 * floor(lay * 3.999)));   // (08/11) + 16 x capa (0..3) para la sombra entre capas del PS   // (07/11) z = cobertura + 2 x (0..7) tono de brillo de la hebra
         o.motion = motion;
         o.viewV = V;

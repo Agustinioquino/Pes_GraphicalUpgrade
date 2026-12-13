@@ -151,6 +151,7 @@ static void BuryEntry(FaceEntry& e) { if (e.a || e.b || e.c || e.d || e.seeds ||
 // (04/11) v2: GS sobre la malla de la cara (pes_brow_a_gs = VS faab87ee, pes_brow_b_gs = VS 455eb97b) + el mismo PS de la v1
 static ID3D11VertexShader* s_browVS = nullptr; static ID3D11PixelShader* s_browPS = nullptr; static bool s_browTried = false; static ID3D11RasterizerState* s_browRS = nullptr;
 static ID3D11GeometryShader* s_browGS[2] = {};
+static ID3D11GeometryShader* s_domGS[2] = {}; static ID3D11PixelShader* s_domPS = nullptr;   // (13/12) mapa de opacidad de las cejas (pes_browdom_*)
 static ID3D11GeometryShader* s_atGS[2] = {};   // (07/11 c) hebras en el atlas de sombra de las cabezas (pes_browat_*_gs.hlsl, PES_ATLAS)
 static ID3D11GeometryShader* s_lashGS = nullptr;
 // (08/11 v, Agustin: "como se plasman los pelos de hebras en juegos modernos" / "todos los puntos") PASADA PROPIA DEL PELO: el GS de las
@@ -296,6 +297,10 @@ static void EnsureBrowShaders() {
     { const wchar_t* atf[2] = { L"pes_browat_a_gs.hlsl", L"pes_browat_b_gs.hlsl" };
       for (int i = 0; i < 2; i++) if (ID3DBlob* gb = CompileNamedShader(atf[i], "gs_5_0")) { g_dev.dev->CreateGeometryShader(gb->GetBufferPointer(), gb->GetBufferSize(), nullptr, &s_atGS[i]); gb->Release(); }
       Log("cejas: hebras en el atlas de sombra de las cabezas: GS %s %s", s_atGS[0] ? "si" : "NO", s_atGS[1] ? "si" : "NO"); }
+    { const wchar_t* dmf[2] = { L"pes_browdom_a_gs.hlsl", L"pes_browdom_b_gs.hlsl" };
+      for (int i = 0; i < 2; i++) if (ID3DBlob* gb = CompileNamedShader(dmf[i], "gs_5_0")) { g_dev.dev->CreateGeometryShader(gb->GetBufferPointer(), gb->GetBufferSize(), nullptr, &s_domGS[i]); gb->Release(); }
+      if (ID3DBlob* pb2 = CompileNamedShader(L"pes_browdom_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(pb2->GetBufferPointer(), pb2->GetBufferSize(), nullptr, &s_domPS); pb2->Release(); }
+      Log("cejas: mapa de opacidad: GS %s %s, PS %s", s_domGS[0] ? "si" : "NO", s_domGS[1] ? "si" : "NO", s_domPS ? "si" : "NO"); }
     if (ID3DBlob* lb = CompileNamedShader(L"pes_lash_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(lb->GetBufferPointer(), lb->GetBufferSize(), nullptr, &s_lashGS); lb->Release(); }
     Log("pestanas: hebras (sobre la tira de pestanas): GS %s", s_lashGS ? "si" : "NO (ver errores)");
     if (!s_browRS) { D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; g_dev.dev->CreateRasterizerState(&rd, &s_browRS); }
@@ -327,6 +332,7 @@ void FaceGenReloadShaders() {
     if (s_hfVS) { s_hfVS->Release(); s_hfVS = nullptr; } if (s_hfPS) { s_hfPS->Release(); s_hfPS = nullptr; } if (s_hfcPS) { s_hfcPS->Release(); s_hfcPS = nullptr; } if (s_hfIL) { s_hfIL->Release(); s_hfIL = nullptr; }
     s_hfStreamed = 0;
     for (auto*& g : s_atGS) if (g) { g->Release(); g = nullptr; }
+    for (auto*& g : s_domGS) if (g) { g->Release(); g = nullptr; } if (s_domPS) { s_domPS->Release(); s_domPS = nullptr; }   // (13/12)
     if (s_lashGS) { s_lashGS->Release(); s_lashGS = nullptr; }
     for (auto*& g : s_shGS) if (g) { g->Release(); g = nullptr; }
     if (s_shPS) { s_shPS->Release(); s_shPS = nullptr; }
@@ -722,6 +728,8 @@ int FaceGenExportHair(std::string& status) {
 // v1 (18/10) usaba semillas que el PS de la cara escribia cada cuadro en un UAV: solo nacian donde la cara tenia pixeles
 // (aparecian y desaparecian con la distancia) y en el editor salian cintas gigantes; por eso estaba solo en partido.
 static constexpr uint64_t kVSHead = 0xfaab87ee4ef8b783ULL, kVSFaceAnim = 0x455eb97bc2c3a958ULL, kVSLash = 0x66917213728b4dc9ULL;
+ID3D11GeometryShader* BrowDomGS(uint64_t vsHash) { return (vsHash == kVSLash || !s_domPS) ? nullptr : s_domGS[vsHash == kVSFaceAnim ? 1 : 0]; }   // (13/12) mapa de opacidad
+ID3D11PixelShader* BrowDomPS() { return s_domPS; }
 ID3D11GeometryShader* BrowAtlasGS(uint64_t vsHash) { return vsHash == kVSLash ? nullptr : s_atGS[vsHash == kVSFaceAnim ? 1 : 0]; }   // (07/11 c) hebras en el atlas de sombra
 struct BrowSaved {
     ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr; ID3D11GeometryShader* gs = nullptr; ID3D11HullShader* hs = nullptr; ID3D11DomainShader* ds = nullptr;

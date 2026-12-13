@@ -56,6 +56,8 @@ static float s_casPV[3][16] = {}; static bool s_casOk[3] = {}; static int s_casF
 static std::atomic<int> s_slotCas[kHsSlots];
 static int s_cNoCas = 0, s_cBudget = 0;
 static ID3D11Texture2D* s_tex = nullptr; static ID3D11DepthStencilView* s_dsv = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
+// (13/12) mapa de opacidad de las cejas (ver EnsureDom)
+static ID3D11Texture2D* s_domTex = nullptr; static ID3D11RenderTargetView* s_domRTV = nullptr; static ID3D11ShaderResourceView* s_domSRV = nullptr;
 static ID3D11Buffer* s_cb[kHsSlots] = {};
 static int s_count = 0;                    // cabezas con caja este cuadro
 static bool s_body = false;                // (04/11 piel) caja de las piernas del mas cercano este cuadro
@@ -216,6 +218,8 @@ void HeadShadowPresent() {
     for (int i = 0; i < kHsSlots; i++) g_cfg.live[kHsRowHead + i][3] = 0.0f;
     CascadeRead();
     CapsulesPresent();
+    { static int s_domLogF = 0; const int pf = PresentNo();   // (13/12) mapa de opacidad de las cejas: dibujos cada ~10 s
+      if (pf - s_domLogF >= 600) { const int dn = HeadDomTakeDraws(); if (dn > 0 || s_domRTV) Log("cejas: mapa de opacidad: %d dibujos en %d cuadros (%.1f por cuadro), x628 %.0f", dn, pf - s_domLogF, s_domLogF ? (float)dn / (float)(pf - s_domLogF) : 0.0f, g_cfg.live[628][0]); s_domLogF = pf; } }
     if (U[0] < 0.5f || (g_cfg.live[101][0] > 0.5f && g_cfg.live[452][3] < 1.5f)) return;   // apagado, o "sol libre" solo en el shader (la luz no es la del LightCB); con w452 = 2 el motor ya tiene el sol libre
     if (!Ensure() || !g_dev.imm) return;
     std::vector<float> L, S; int lf = -1, sf = -1;
@@ -402,6 +406,44 @@ ID3D11RasterizerState* HeadShadowNoCullRS(ID3D11RasterizerState* orig) {
 // (el del juego en esa pasada, con su sesgo de profundidad, sin descarte de caras) y profundidad "menor o igual" (o "mayor o igual"
 // con la profundidad invertida del shadow map), escribiendo. El dibujo se hace solo si el atlas ya se limpio en este cuadro.
 static ID3D11DepthStencilState* s_atlasDSS[2] = {};
+// (13/12 hilo cejas, Agustin: "las cejas con hebras no tienen translucidez", "mejora con la dll", "mejora el rendimiento") MAPA DE OPACIDAD
+// DE LAS CEJAS: R16F a media resolucion del atlas (2048 x 2048 = 8 MB; misma uv). BrowAtlas (hooks.cpp) dibuja ahi las hebras con
+// pes_browdom_ps (mezcla aditiva: densidad optica) en lugar de meterlas en la profundidad del atlas a 4096; las pasadas del sol lo leen
+// en t60 (pes_headshadow.hlsli). Se limpia con el atlas. x628 = 1 vuelve al metodo viejo (hebras en la profundidad)
+static ID3D11BlendState* s_domBlend = nullptr; static bool s_domTried = false;
+static std::atomic<int> s_domDraws{0};
+static std::mutex s_domMx;   // se llama desde los dibujos de cualquier contexto (hilos del juego)
+static std::atomic<bool> s_domReady{false};
+static bool EnsureDom() {
+    if (s_domReady.load(std::memory_order_acquire)) return true;
+    std::lock_guard<std::mutex> lk(s_domMx);
+    if (s_domTried) return s_domReady.load();
+    s_domTried = true;
+    if (!g_dev.dev) return false;
+    D3D11_TEXTURE2D_DESC td{}; td.Width = kHsAtlas / 2; td.Height = kHsAtlas / 2; td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_R16_FLOAT;
+    td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(g_dev.dev->CreateTexture2D(&td, nullptr, &s_domTex)) || FAILED(g_dev.dev->CreateRenderTargetView(s_domTex, nullptr, &s_domRTV)) ||
+        FAILED(g_dev.dev->CreateShaderResourceView(s_domTex, nullptr, &s_domSRV))) {
+        Log("cejas: no se pudo crear el mapa de opacidad");
+        if (s_domSRV) s_domSRV->Release(); if (s_domRTV) s_domRTV->Release(); if (s_domTex) s_domTex->Release(); s_domSRV = nullptr; s_domRTV = nullptr; s_domTex = nullptr;
+        return false;
+    }
+    D3D11_BLEND_DESC bd{}; bd.RenderTarget[0].BlendEnable = TRUE;
+    bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE; bd.RenderTarget[0].DestBlend = D3D11_BLEND_ONE; bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE; bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE; bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED;
+    g_dev.dev->CreateBlendState(&bd, &s_domBlend);
+    Log("cejas: mapa de opacidad %dx%d R16F (8 MB) %s", kHsAtlas / 2, kHsAtlas / 2, s_domBlend ? "listo" : "SIN mezcla");
+    s_domReady.store(s_domBlend != nullptr, std::memory_order_release);
+    return s_domBlend != nullptr;
+}
+bool HeadDomActive() { return g_cfg.live[628][0] < 0.5f && s_dsv && EnsureDom(); }
+ID3D11RenderTargetView* HeadDomRTV() { return s_domRTV; }
+ID3D11BlendState* HeadDomBlend() { return s_domBlend; }
+ID3D11ShaderResourceView* HeadDomSRV() { return (s_count > 0 && g_cfg.live[628][0] < 0.5f) ? s_domSRV : nullptr; }
+ID3D11ShaderResourceView* HeadShadowDepthSRV() { return s_srv; }
+void HeadDomNoteDraw() { s_domDraws.fetch_add(1, std::memory_order_relaxed); }
+int HeadDomTakeDraws() { return s_domDraws.exchange(0); }
 bool HeadShadowClearedThisFrame() { return s_clearFrame == PresentNo(); }
 void HeadShadowTessNote(int what) { (what == 0 ? s_tessDraws : what == 1 ? s_tessEarly : s_tessNoDS).fetch_add(1, std::memory_order_relaxed); }
 ID3D11RasterizerState* HeadShadowAtlasRS(ID3D11RasterizerState* cur) {
@@ -456,6 +498,7 @@ void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float 
     s_clearFrame = f;
     s_cascadeDSV.store(nullptr);
     c->ClearDepthStencilView(s_dsv, D3D11_CLEAR_DEPTH, depth, 0);
+    if (s_domRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_domRTV, z4); }   // (13/12) mapa de opacidad de las cejas
 }
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind) { return HeadShadowCascadeProbe(c, dsv, kind) == 0; }   // (03/12) queda por compatibilidad
 void HeadShadowRelease() {
@@ -463,6 +506,8 @@ void HeadShadowRelease() {
     for (int i = 0; i < kHsSlots; i++) { if (s_cb[i]) s_cb[i]->Release(); s_cb[i] = nullptr; }
     { std::lock_guard<std::mutex> lk(s_casMx); for (int i = 0; i < 3; i++) { if (s_casStage[i]) s_casStage[i]->Release(); s_casStage[i] = nullptr; s_casStageSize[i] = 0; } }
     if (s_srv) s_srv->Release(); if (s_dsv) s_dsv->Release(); if (s_tex) s_tex->Release(); s_srv = nullptr; s_dsv = nullptr; s_tex = nullptr;
+    if (s_domBlend) s_domBlend->Release(); if (s_domSRV) s_domSRV->Release(); if (s_domRTV) s_domRTV->Release(); if (s_domTex) s_domTex->Release();
+    s_domReady.store(false); s_domBlend = nullptr; s_domSRV = nullptr; s_domRTV = nullptr; s_domTex = nullptr; s_domTried = false;
 }
 
 } // namespace fx

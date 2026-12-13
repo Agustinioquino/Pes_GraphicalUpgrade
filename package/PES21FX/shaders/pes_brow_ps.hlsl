@@ -134,7 +134,8 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // las de abajo; cuanto mas rasante el sol sobre la piel, mas pelo atraviesa (Beer-Lambert). Las de arriba y las puntas levantadas
   // quedan a la luz, las de abajo y las raices mas oscuras: la ceja se lee como un volumen de pelos y no como una calcomania.
   // Solo cejas (b11 enlazado); las pestanas y los diagnosticos quedan igual. El atlas da la sombra grande (frente, nariz, otras capas)
-  if (P75.z < 0.5 && pesHairMisc.x > 0.5) {
+  // (13/12 hilo cejas) con el mapa de opacidad (x628 = 0, la DLL nueva) la luz que cruza las capas la mide la pasada del sol: esto se apaga
+  if (P75.z < 0.5 && pesHairMisc.x > 0.5 && IniParams.Load(int2(628, 0)).x > 0.5) {
     float3 Lb = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
     if (dot(Lb, Lb) > 0.25) {
       float nlS = dot(normalize(i.nrmV), Lb);
