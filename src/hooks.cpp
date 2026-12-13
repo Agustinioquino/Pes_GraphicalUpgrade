@@ -1670,7 +1670,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     // variacion de dientes/encias por jugador
     if (ps && ps->hash == 0x63fab7735eee149cULL && ps->repl && s.lastHairCB) { Remember(c, d, true, false, 11); c->PSSetConstantBuffers(11, 1, &s.lastHairCB); }
     // (27/10 c) sombra de la cabeza: el atlas propio (t30) a los 7 shaders del sol reemplazados
-    if (ps && ps->repl) { int si = SunPassIndex(ps->hash); if (si >= 0 && si != 7) if (ID3D11ShaderResourceView* hs = HeadShadowSRV()) { Remember(c, d, true, true, 30); c->PSSetShaderResources(30, 1, &hs); } }
+    if (ps && ps->repl) { int si = SunPassIndex(ps->hash); if (si >= 0 && si != 7) if (ID3D11ShaderResourceView* hs = HeadShadowSRV()) { Remember(c, d, true, true, 30); c->PSSetShaderResources(30, 1, &hs);
+        if (ID3D11ShaderResourceView* dm = HeadDomSRV()) { Remember(c, d, true, true, 60); c->PSSetShaderResources(60, 1, &dm); } } }   // (13/12) + mapa de opacidad de las cejas (t60)
     // (12/11 23:45) w447 sombra real en las puntas: el RT2 de las pasadas del sol (el log comprueba que es el t14 de la composicion que se copia)
     // y, en la base de la cancha (5e92 / c956), la copia de esa sombra del cuadro anterior en t48 (la copa del suelo en la sombra, PESSunVisGate)
     if (ps && SunPassIndex(ps->hash) >= 0) GrassSunVisNoteSunPass(c);
@@ -1968,6 +1969,14 @@ template<int V> static void BrowAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
     const int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV();
     if (n <= 0 || !dsv || !HeadShadowClearedThisFrame()) return;
     ID3D11GeometryShader* ags = BrowAtlasGS(ds.brow.browVS); if (!ags) return;
+    // (13/12 hilo cejas, Agustin: "no tienen translucidez", "mejora con la dll", "mejora el rendimiento") MAPA DE OPACIDAD: en vez de la
+    // profundidad del atlas (4096, 1/3 de los pelos al azar = sombra todo o nada), todas las hebras a media resolucion con su densidad
+    // optica sumada (pes_browdom_ps lee la profundidad del atlas, sin hebras, para no sumar lo que esta detras de la piel). x630 = 1 apaga
+    ID3D11GeometryShader* dgs = HeadDomActive() ? BrowDomGS(ds.brow.browVS) : nullptr;
+    ID3D11PixelShader* dps = dgs ? BrowDomPS() : nullptr;
+    ID3D11ShaderResourceView* adSRV = dps ? HeadShadowDepthSRV() : nullptr;
+    const bool dom = adSRV && HeadDomRTV() && HeadDomBlend();
+    if (dom) ags = dgs;
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
     UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
     ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
@@ -1977,22 +1986,35 @@ template<int V> static void BrowAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
     D3D11_RECT scs[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nsc = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetScissorRects(&nsc, scs);
     ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);
     ID3D11DepthStencilState* oldDSS = nullptr; UINT oldRef = 0; c->OMGetDepthStencilState(&oldDSS, &oldRef);
+    ID3D11BlendState* oldBS = nullptr; FLOAT oldBF[4] = {}; UINT oldSM = 0; ID3D11ShaderResourceView* oldT0 = nullptr;
+    if (dom) {
+        c->OMGetBlendState(&oldBS, oldBF, &oldSM); c->PSGetShaderResources(0, 1, &oldT0);
+        ID3D11RenderTargetView* drt = HeadDomRTV();
+        o_OMSetRT[V](c, 1, &drt, nullptr);                   // sin profundidad: la piel la lee el PS (t0)
+        o_SetPS[V](c, dps, nullptr, 0);
+        c->PSSetShaderResources(0, 1, &adSRV);
+        const FLOAT bf[4] = { 0, 0, 0, 0 }; c->OMSetBlendState(HeadDomBlend(), bf, 0xffffffff);
+    } else {
     o_OMSetRT[V](c, 0, nullptr, dsv);
     o_SetPS[V](c, nullptr, nullptr, 0);   // sin PS: solo profundidad
+    }
     c->GSSetShader(ags, nullptr, 0);
     // sin culling (cintas de ambos lados): el RS de la pasada de sombras del juego lleva el sesgo del juego; el de las hebras no
     if (ID3D11RasterizerState* rs = HeadShadowAtlasRS(oldRS)) c->RSSetState(rs);
-    if (ID3D11DepthStencilState* dss = HeadShadowAtlasDSS()) c->OMSetDepthStencilState(dss, 0);
+    if (dom) c->OMSetDepthStencilState(nullptr, 0);
+    else if (ID3D11DepthStencilState* dss = HeadShadowAtlasDSS()) c->OMSetDepthStencilState(dss, 0);
     static std::atomic<int> s_logged{0};
-    if (s_logged.fetch_add(1) < 1) Log("cejas: hebras en el atlas de sombra (%d cabezas, VS %s)", n, ds.brow.browVS == 0x455eb97bc2c3a958ULL ? "455eb97b" : "faab87ee");
+    if (s_logged.fetch_add(1) < 1) Log("cejas: hebras en el %s (%d cabezas, VS %s)", dom ? "MAPA DE OPACIDAD" : "atlas de sombra", n, ds.brow.browVS == 0x455eb97bc2c3a958ULL ? "455eb97b" : "faab87ee");
     for (int i = 0; i < n; i++) {
         ID3D11Buffer* cb = HeadShadowCB(i); if (!cb) continue;
         D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
+        if (dom) { vp.TopLeftX *= 0.5f; vp.TopLeftY *= 0.5f; vp.Width *= 0.5f; vp.Height *= 0.5f; HeadDomNoteDraw(); }   // el mapa es la mitad del atlas
         D3D11_RECT rc{ (LONG)vp.TopLeftX, (LONG)vp.TopLeftY, (LONG)(vp.TopLeftX + vp.Width), (LONG)(vp.TopLeftY + vp.Height) };
         c->RSSetViewports(1, &vp); c->RSSetScissorRects(1, &rc);
         c->GSSetConstantBuffers(12, 1, &cb);
         if (ds.lod.count && !ds.hdMesh) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.brow.browCount, ds.brow.browStart, ds.brow.browBase);
     }
+    if (dom) { c->PSSetShaderResources(0, 1, &oldT0); c->OMSetBlendState(oldBS, oldBF, oldSM); if (oldT0) oldT0->Release(); if (oldBS) oldBS->Release(); }
     o_OMSetRT[V](c, nrt, rt, oldDsv);
     o_SetPS[V](c, oldPS, nullptr, 0);
     c->GSSetShader(oldGS, nullptr, 0); c->GSSetConstantBuffers(12, 1, &oldB12);

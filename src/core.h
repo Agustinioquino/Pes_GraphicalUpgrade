@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 630;   // (13/12 tc7k1c e) 628 = CAMARA REAL en la composicion (x = 1 vuelve a la cuenta de antes; 619b y medidor de luz: vista -> mundo con las columnas de m_view, medido en el log "cielo:"); 629 = sol en el MUNDO real (la escribe la DLL: xyz, w altura en grados; la 111 queda como estaba para las cejas)
+constexpr int kParamCount = 631;   // (13/12 hilo cejas) 630 = MAPA (era 628 en su rama; renumerada al juntar con la camara real 628 / sol 629) DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
+// antes: constexpr int kParamCount = 630;   // (13/12 tc7k1c e) 628 = CAMARA REAL en la composicion (x = 1 vuelve a la cuenta de antes; 619b y medidor de luz: vista -> mundo con las columnas de m_view, medido en el log "cielo:"); 629 = sol en el MUNDO real (la escribe la DLL: xyz, w altura en grados; la 111 queda como estaba para las cejas)
 // antes: constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
 // antes: constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
 // antes: constexpr int kParamCount = 625;   // (12/12 tc7k1c b) 623 = ganancia del ambiente SOLO de la piel (la escribe lightmeter.cpp: x ganancia, y relacion al sol / de espaldas medida, z objetivo, w N.L; fda6 y 619b); 624.x = 1 apaga esa calibracion (0 / fila vacia = calibrada)
@@ -795,6 +796,8 @@ ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* Nam
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
+bool HeadDomActive(); ID3D11RenderTargetView* HeadDomRTV(); ID3D11BlendState* HeadDomBlend(); ID3D11ShaderResourceView* HeadDomSRV(); ID3D11ShaderResourceView* HeadShadowDepthSRV(); void HeadDomNoteDraw(); int HeadDomTakeDraws();   // (13/12) mapa de opacidad de las cejas
+ID3D11GeometryShader* BrowDomGS(uint64_t vsHash); ID3D11PixelShader* BrowDomPS();   // (13/12) facegen.cpp
 void HeadShadowRelease(); extern std::atomic<int> g_headShadowReplays; ID3D11RasterizerState* HeadShadowNoCullRS(ID3D11RasterizerState* orig);
 ID3D11Resource* NamedSRVResource(const std::string& name);   // hooks.cpp: recurso detras de un SRV guardado por regla (sin referencia)
 ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c); ID3D11ShaderResourceView* SSSSSpecSRV(); void SSSSReloadShaders(); double SSSSEditorLightAge(); void SSSSRenderSize(unsigned& w, unsigned& h); extern std::atomic<int> g_ssssDraws;   // ssss.cpp

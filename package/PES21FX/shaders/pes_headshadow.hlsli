@@ -8,6 +8,9 @@
 #ifndef PES_HEADSHADOW_HLSLI
 #define PES_HEADSHADOW_HLSLI
 Texture2D<float> PESHeadShadow : register(t30);
+// (13/12 hilo cejas) MAPA DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp + pes_browdom_ps, media resolucion del atlas, misma uv):
+// densidad optica de los pelos que cruza la luz del sol. Sin enlazar vale 0 (= como antes)
+Texture2D<float> PESHeadDOM : register(t60);
 
 // (03/12 sg9jj5) SOMBRA POR PERSONAJE. Agustin: "mejorar las sombras de jugador sobre los kits y sobre el estadio", "sombras mas duras o
 // con mas penumbras dependiendo su distancia", "revisa las sombras ... cuando el jugador se encuentra en una zona donde hay sombra",
@@ -164,6 +167,19 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
       // (13/12 tc7k1c) linea dura en la frente y el costado de la nariz: en el terminador (N.L cerca de 0) lo que tapa es la propia piel a pocos mm;
       // ahi la caida la da la curva de la piel (luz que se dispersa), no un corte de sombra. w626 = 1 vuelve al corte.
       if (facePhys && IniParams.Load(int2(626, 0)).w < 0.5) lit = lerp(lit, 1.0, (1.0 - smoothstep(0.004, 0.020, dBlk)) * (1.0 - smoothstep(0.05, 0.30, nDotL)));
+    }
+    // (13/12 hilo cejas, Agustin: "las cejas con hebras no tienen translucidez") la luz que CRUZA los pelos de la ceja: exp(-densidad del
+    // mapa de opacidad). La piel de abajo recibe toda la atenuacion; una hebra (delante de la piel del atlas, que ya no tiene hebras)
+    // la mitad: en promedio la mitad de los pelos estan encima de ella. 5 lecturas en un disco de 2 mm (borde blando de la fibra)
+    if (kind == 0) {
+      float s0d = PESHeadShadow.SampleLevel(smp, clamp(uv, lo, hi), 0); if (rev) s0d = 1.0 - s0d;
+      float kD = (zM < s0d * range - front - 0.0015) ? 0.5 : 1.0;
+      float dD = 0.0;
+      [unroll] for (int kd = 0; kd < 5; kd++) {
+        float2 o = kd == 0 ? float2(0, 0) : kPesHsPD[kd * 3]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x) * 0.002;
+        dD += PESHeadDOM.SampleLevel(smp, clamp(uv + float2(o.x, -o.y) * uvPerM, lo, hi), 0);
+      }
+      lit *= exp(-max(dD * 0.2, 0.0) * kD);
     }
     // fundido del borde: cajas de cabeza 60-100 % del medio lado (como siempre); cajas de cuerpo 88-100 % y 30 cm antes del fondo
     float m = max(abs(x), abs(y));
