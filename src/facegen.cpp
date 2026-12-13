@@ -1018,7 +1018,8 @@ bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t v
     if (!lash && ex->hairCB) { c->GSSetConstantBuffers(11, 1, &ex->hairCB); c->PSSetConstantBuffers(11, 1, &ex->hairCB); }
     else if (lash) { ID3D11Buffer* nb = nullptr; c->PSSetConstantBuffers(11, 1, &nb); }   // sin tipo de pelo: valores por defecto del PS
     ID3D11ShaderResourceView* t0 = nullptr; c->PSGetShaderResources(0, 1, &t0); c->GSSetShaderResources(0, 1, &t0); if (t0) t0->Release();
-    ID3D11ShaderResourceView* hm = lash ? nullptr : ex->seedMap; c->GSSetShaderResources(26, 1, &hm);
+    // (13/12 68b8mw) hebras v3: t26 = perfil de la textura de pestanas original de esta cara (lash3d.cpp; nullptr = el GS la lee directo)
+    ID3D11ShaderResourceView* hm = lash ? (lashHair ? Lash3DProfileFor(c, t0) : nullptr) : ex->seedMap; c->GSSetShaderResources(26, 1, &hm);
     ID3D11ShaderResourceView* bm = lash ? nullptr : ex->browMap; c->GSSetShaderResources(27, 1, &bm);
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->GSSetShaderResources(120, 1, &prm); c->PSSetShaderResources(120, 1, &prm);
     { ID3D11SamplerState* sm = lashHair ? Lash3DAtlasSampler() : s_samp; c->GSSetSamplers(0, 1, &sm); }   // (06/12) lineal con borde fijo (la raiz se busca arriba de la banda)
