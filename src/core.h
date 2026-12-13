@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 631;   // (13/12 hilo cejas) 630 = MAPA (era 628 en su rama; renumerada al juntar con la camara real 628 / sol 629) DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
+constexpr int kParamCount = 632;   // (13/12 tc7k1c f) 631 = rebote del pasto con forma (x = 1 como antes: caida lineal y verde entero; 619b)
+// antes: constexpr int kParamCount = 631;   // (13/12 hilo cejas) 630 = MAPA (era 628 en su rama; renumerada al juntar con la camara real 628 / sol 629) DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
 // antes: constexpr int kParamCount = 630;   // (13/12 tc7k1c e) 628 = CAMARA REAL en la composicion (x = 1 vuelve a la cuenta de antes; 619b y medidor de luz: vista -> mundo con las columnas de m_view, medido en el log "cielo:"); 629 = sol en el MUNDO real (la escribe la DLL: xyz, w altura en grados; la 111 queda como estaba para las cejas)
 // antes: constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
 // antes: constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)

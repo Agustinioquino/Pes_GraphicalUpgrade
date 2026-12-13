@@ -1002,6 +1002,11 @@ void main(
           tgN = lerp(float3(1.0, 1.0, 1.0), tgN, 0.75);
           float kT7 = saturate(0.55 * kL) * saturate(0.35 + 0.9 * fGround) * (1.0 - dir7) * lerp(0.45, 1.0, shadeB) * smoothstep(0.0, 0.15, sunUp);
           r2.xyz *= lerp(float3(1.0, 1.0, 1.0), tgN, kT7); } }
+      // (13/12 tc7k1c f, Agustin: "la luz de rebote del pasto se ve muy plana y muy fuerte") fila 631 (x = 1 como antes): el pasto refleja
+      // como un piso grande pero el propio cuerpo tapa buena parte del piso que ve un costado (pecho, brazos): la caida con la normal pasa
+      // de lineal a ^1.6 (abajo 1, costado 0.5 -> 0.33, arriba 0) y el verde se mide contra el gris de la luz (60 % del color): queda en
+      // el menton, la parte de abajo de los brazos, el short y las piernas, y deja de lavar de verde el frente de la camiseta.
+      if (IniParams.Load(int2(631, 0)).x < 0.5) { fGround3 = pow(max(fGround3, 0.0), 1.6); float lT = dot(turf, float3(0.2126, 0.7152, 0.0722)); turf = lerp(lT.xxx, turf, 0.6); }
       r2.xyz += sunC * sunUp * turf * shadeB * skyTint * fGround3 * max(BG.x, 0.0) * saturate((120.0 - zb) / 40.0) * PESAmbGain() * pesSkAmbK;
     }
   }
