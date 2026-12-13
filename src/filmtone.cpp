@@ -23,6 +23,7 @@
 // Reconstruccion nuestra de la cuenta de Unreal 4 / ACES; no es el fuente de Konami.
 #include "core.h"
 #include <MinHook.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -58,7 +59,52 @@ static bool ReadTone(void* plugin, void* view, EngTone& t) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// ------------------------------------------------------------------ (13/12 tc7k1c) exposicion estable al acercar / alejar la camara
+// Agustin (13/12): "el tono de color que se cambia al acercar o alejar la camara, esa sobre exposicion".
+// La exposicion automatica del motor (FUN_1416cd420, llamada desde este mismo vf8) mide el promedio log de TODA la pantalla
+// (tabla de luminancia 32x32) y sigue esa medida con tonemapSpeed 30 (rapido). Al acercar la camara a un jugador la pantalla
+// pasa de cancha al sol a camiseta, piel y sombra: el promedio baja, el EV sube y la escena entera se quema; al alejar vuelve.
+// Una camara de TV expone para la cancha y casi no se mueve al hacer zoom. La fila 129 (lightmeter) solo corregia mientras
+// se veia pasto al sol: en el primer plano mantenia la ultima correccion mientras el motor seguia subiendo.
+// Arreglo: se guarda el EV del motor en las tomas abiertas (mas de la mitad de la pantalla es pasto, segun el medidor de luz),
+// promediado en ~20 s, y en cada cuadro se le pasa al motor un minimo / maximo de EV (vista +0x4c8 / +0x4cc, que la
+// adaptacion copia y usa para limitar) de ese EV +- 0.3. Los valores del estadio se devuelven apenas termina vf8.
+// Si no se ve pasto por mas de 25 s (cinematicas, tunel, menus) o es otro partido, el motor queda libre como antes.
+// 627: x = 1 apaga | y margen EV (0 = 0.3) | z segundos de memoria (0 = 20) | w (DLL) 1 = limite puesto.
+static float s_evRef = 0.0f; static bool s_evOk = false; static double s_evT = 0.0, s_evWide = -100.0, s_evStart = -100.0; static int s_evMatch = -1; static void* s_evView = nullptr;
+static bool ReadEv(void* view, float& ev, float& mn, float& mx) {
+    __try { const char* v = (const char*)view; ev = *(volatile float*)(v + 0x4c4); mn = *(volatile float*)(v + 0x4c8); mx = *(volatile float*)(v + 0x4cc); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static bool WriteMinMax(void* view, float mn, float mx) {
+    __try { char* v = (char*)view; *(volatile float*)(v + 0x4c8) = mn; *(volatile float*)(v + 0x4cc) = mx; return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static void EvTrack(void* view, float ev) {   // despues de la adaptacion del motor: EV de las tomas abiertas
+    const float* P = g_cfg.live[627];
+    double t = Now(); double dt = std::clamp(t - s_evT, 0.0, 0.5); s_evT = t;
+    int mg = g_matchGen.load();
+    if (mg != s_evMatch) { s_evMatch = mg; s_evOk = false; s_evStart = t; s_evWide = -100.0; s_evView = nullptr; }
+    if (s_evView && view != s_evView) return;   // solo la vista principal (la que mide el medidor de luz)
+    float gf = LightMeterGrassFrac();
+    if (!std::isfinite(ev) || gf < 0.5f) return;
+    bool stale = t - s_evWide > 25.0; s_evWide = t;
+    if (!s_evOk || stale) { s_evRef = ev; s_evOk = true; s_evView = view; return; }   // vuelve la cancha despues de un rato: parte del EV de ahora (sin salto)
+    float tau = P[2] > 1.0f ? std::clamp(P[2], 2.0f, 300.0f) : 20.0f;
+    if (t - s_evStart < 6.0) tau = 1.0f;   // primeros segundos del partido: se acomoda rapido
+    s_evRef += (ev - s_evRef) * (float)(1.0 - std::exp(-dt / tau));
+}
 static void __fastcall hk_vf8(void* plugin, void* a2, void* view) {
+    float ev0 = 0, mn0 = 0, mx0 = 0; bool lim = false;
+    float* P627 = g_cfg.live[627];
+    if (view && P627[0] < 0.5f && ReadEv(view, ev0, mn0, mx0) && std::isfinite(mn0) && std::isfinite(mx0) && mn0 <= mx0 &&
+        s_evOk && view == s_evView && Now() - s_evWide < 25.0) {
+        float r = P627[1] > 0.0f ? std::clamp(P627[1], 0.05f, 3.0f) : 0.3f;
+        float lo = (std::max)(mn0, s_evRef - r), hi = (std::min)(mx0, s_evRef + r);
+        if (lo <= hi) lim = WriteMinMax(view, lo, hi);
+    }
+    P627[3] = lim ? 1.0f : 0.0f;
+
     EngTone t;
     if (ReadTone(plugin, view, t)) {
         // solo valores con sentido (si otra cosa usa la vista, no se toma)
@@ -68,6 +114,8 @@ static void __fastcall hk_vf8(void* plugin, void* a2, void* view) {
         s_engCalls.fetch_add(1, std::memory_order_relaxed);
     }
     o_vf8(plugin, a2, view);
+    if (lim) WriteMinMax(view, mn0, mx0);   // los del estadio, como estaban
+    { float ev, mn, mx; if (view && ReadEv(view, ev, mn, mx)) EvTrack(view, ev); }
 }
 static void Install() {
     s_tried = true;

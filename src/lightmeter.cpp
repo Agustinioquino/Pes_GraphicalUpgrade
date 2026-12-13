@@ -37,6 +37,7 @@ struct MeterRes { float n[6] = {}, lum[6] = {}, r[6] = {}, g[6] = {}, b[6] = {};
 // (21/10) rebote del pasto: albedo promedio del pasto al sol y fraccion del pasto visible al sol, suavizados -> 158
 static float s_turf[3] = {}, s_turfLit = 0.0f; static bool s_turfOk = false, s_turfSnap = true; static int s_turfMatch = -1; static double s_turfT = 0, s_turfSince = 0;
 static MeterRes s_res;                       // ultima lectura (promedios)
+static UINT s_mW = 0, s_mH = 0; static double s_resT = -100.0;   // (13/12 tc7k1c) tamano medido y hora de la ultima lectura (exposicion estable, filmtone.cpp)
 static float s_gain = 1.0f, s_target = 0.0f, s_ratio[3] = {}, s_tintSh = 0.0f, s_tintLit = 0.0f;
 static float s_skGain = 1.0f, s_skTarget = 0.0f, s_skRatio = 0.0f, s_skNdl = 0.0f;   // (12/12 tc7k1c) piel: ganancia propia del ambiente
 static double s_lastUpd = 0;
@@ -45,6 +46,13 @@ static float s_eShort = 0.0f, s_eLong = 0.0f, s_expC = 1.0f; static int s_expMat
 // (23/10) cortes de camara del motor (camhook.cpp): la medida tomada despues de un corte es la primera de la toma nueva
 static bool s_stageCut[kRing] = {}; static int s_meterCutSeen = 0; static bool s_expSnap = false;
 
+// (13/12 tc7k1c) fraccion de la pantalla que es pasto (hasta 150 m), de la ultima lectura de menos de 1 s; -1 = sin dato.
+// El pasto de la muestra de la cancha es 1 de cada 4 puntos de una grilla de paso 2 (pes_lightmeter_cs.hlsl turfS).
+float LightMeterGrassFrac() {
+    if (!s_res.valid || s_mW < 64 || s_mH < 64 || Now() - s_resT > 1.0) return -1.0f;
+    double tot = (double)(s_mW / 2) * (double)(s_mH / 2) / 4.0;
+    return (float)std::clamp(s_res.tn / tot, 0.0, 1.0);
+}
 static bool MeterOn() { return g_cfg.live[126][0] > 0.5f; }   // y126 = 0: solo mide (sin calibrar)
 std::atomic<bool> g_meterHook{false};
 
@@ -134,6 +142,7 @@ void LightMeterAfterComposition(ID3D11DeviceContext* c) {
         c->CSSetConstantBuffers(0, 1, &s_cb); c->CSSetConstantBuffers(2, 1, &scb);
         c->CSSetConstantBuffers(1, 1, &sysPS); { ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->CSSetShaderResources(120, 1, &prm); }
         c->Dispatch((W / stride + 15) / 16, (H / stride + 15) / 16, 1);
+        s_mW = W; s_mH = H;
         // restaurar
         ID3D11ShaderResourceView* nul[6] = {}; c->CSSetShaderResources(0, 6, nul);
         ID3D11UnorderedAccessView* nuav = nullptr; c->CSSetUnorderedAccessViews(0, 1, &nuav, nullptr);
@@ -202,7 +211,7 @@ void LightMeterPresent() {
             r.tn = (float)u[30];
             if (r.tn > 0) { for (int c = 0; c < 3; c++) r.ta[c] = u[31 + c] / 1024.0f / r.tn; r.tl = u[34] / 1024.0f / r.tn; }
             if (r.n[2] > 0) r.skNdl = u[35] / 1024.0f / r.n[2];   // (12/12) N.L medio de la piel al sol
-            r.valid = true; s_res = r;
+            r.valid = true; s_res = r; s_resT = Now();
             { // (21/10) rebote del pasto: promedio de miles de puntos de la cancha (hasta 150 m), suavizado en el tiempo.
               // (23/10) el verde del pasto no cambia en el partido: los primeros 10 s se ajusta rapido (~2 s) y despues casi
               // nada (~60 s), asi un corte de camara (rayas del corte, primer plano) no lo hace "recalcular". La sombra del

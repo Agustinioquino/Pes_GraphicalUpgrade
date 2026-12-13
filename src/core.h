@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
+constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
+// antes: constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
 // antes: constexpr int kParamCount = 625;   // (12/12 tc7k1c b) 623 = ganancia del ambiente SOLO de la piel (la escribe lightmeter.cpp: x ganancia, y relacion al sol / de espaldas medida, z objetivo, w N.L; fda6 y 619b); 624.x = 1 apaga esa calibracion (0 / fila vacia = calibrada)
 // antes: constexpr int kParamCount = 623;   // (12/12 tc7k1c) 622 = relieve fino fuera de la luz difusa de la piel (x fuerza 0 = 1, y radio mm 0 = 2, w on; fila vacia = prendido; pes_skindiffn.hlsli en las 5 pasadas del sol)
 // antes: constexpr int kParamCount = 622;   // (10/12 wn91iz) 620 = tabla de color con la curva filmica y el balance de blancos DEL MOTOR (x cuanto queda del look viejo, y blanco K 0 = 7000, z EV, w on; fila vacia = prendido; filmtone.cpp, 5f32caac t40); 621 = pie / hombro / pendiente / recorte de blancos (0 = los del motor para ese estadio y hora)
@@ -264,6 +265,7 @@ void OnTurfDrawn();
 void UpdateClothWet(double t);
 void UpdateClothFit(double t);
 double Now();
+float LightMeterGrassFrac();                      // (13/12 tc7k1c) lightmeter.cpp: fraccion de pantalla con pasto (-1 = sin dato)
 // presets por estadio (presets.cpp)
 bool ReadPreset(const std::wstring& path, PresetFile& out);
 bool ApplyPresetFile(const std::string& file);
