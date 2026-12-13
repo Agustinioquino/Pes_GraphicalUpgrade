@@ -72,6 +72,7 @@ static int s_frame = 0;
 static std::atomic<int> s_stDraws{0}, s_stBound{0}, s_stHd{0}, s_stNrm{0};
 
 static std::atomic<bool> s_on{true}, s_dump{true}, s_alta{true};
+static std::atomic<int> s_max4k{6};   // (13/12, Agustin: "evita que esto llene la memoria") kits con kit y brillo en 4K a la vez (~45 MB de video cada uno)
 static double s_iniNext = 0;
 
 static std::wstring Dir() { return g_cfg.baseDir + L"kits_hd\\"; }
@@ -91,7 +92,10 @@ static void ReadIni() {
                   "; 1 = guardar los originales de cada kit y atlas de dorsales nuevo en originales\\ (una vez por textura)\r\n"
                   "volcar = 1\r\n"
                   "; 1 = cargar tambien el kit y el brillo en 4K (_bsm_4k / _srm_4k); 0 = solo normales y material\r\n"
-                  "alta = 1\r\n", f);
+                  "alta = 1\r\n"
+                  "; cuantos kits en 4K a la vez como maximo (cada uno ~45 MB de video: kit + brillo con mips); el resto queda como el juego.\r\n"
+                  "; Un partido usa 4 o 5 (local, visitante, 2 arqueros, arbitro). Los que no se dibujan hace 1 minuto se sueltan.\r\n"
+                  "kits_4k = 6\r\n", f);
             fclose(f);
         }
     }
@@ -99,6 +103,7 @@ static void ReadIni() {
     s_on = GetPrivateProfileIntW(L"kits_hd", L"activo", 1, ini.c_str()) != 0;
     s_dump = GetPrivateProfileIntW(L"kits_hd", L"volcar", 1, ini.c_str()) != 0;
     s_alta = GetPrivateProfileIntW(L"kits_hd", L"alta", 1, ini.c_str()) != 0;
+    s_max4k = (std::max)(0, (std::min)(16, (int)GetPrivateProfileIntW(L"kits_hd", L"kits_4k", 6, ini.c_str())));
 }
 
 static const char* FileName(const std::string& id, int i) { return id[0] == 'k' ? kKitFile[i] : kAtlFile[i]; }
@@ -133,7 +138,9 @@ static void Worker() {
         bool want[kKitN] = {}; int n = 0;
         { std::lock_guard<std::mutex> lk(s_mx); auto it = s_ent.find(id); if (it == s_ent.end()) continue;
           n = it->second.n; for (int i = 0; i < n; i++) want[i] = it->second.has[i]; }
-        if (id[0] == 'k' && !s_alta) { want[kKBsm] = false; want[kKSrm] = false; }
+        if (id[0] == 'k') {   // tope de 4K: contar los que ya tienen el kit grande cargado
+            int n4 = 0; { std::lock_guard<std::mutex> lk(s_mx); for (auto& kv : s_ent) if (kv.first != id && kv.second.t[kKBsm].srv) n4++; }
+            if (!s_alta || n4 >= s_max4k.load()) { want[kKBsm] = false; want[kKSrm] = false; } }
         ReadyJob r; r.id = id;
         for (int i = 0; i < n; i++) if (want[i]) {
             std::wstring p = Dir() + W(id) + L"_" + W(FileName(id, i)) + L".dds";
@@ -309,7 +316,7 @@ int KitsHdDraw(ID3D11DeviceContext* c, uint64_t psHash, int slots[8], ID3D11Shad
             if (!key) return nullptr;
             auto it = s_keys.find(key);
             if (it == s_keys.end()) {
-                if (s_keys.size() < 512 && s_reqs.size() < 16) {
+                if (s_keys.size() < 512 && s_reqs.size() < 16 && s_ent.size() < 400) {
                     s_keys[key] = KKey();
                     KReq q{ key, kind, { a, b, c3, c4, c5 }, psHash }; for (auto* v : q.in) if (v) v->AddRef();
                     s_reqs.push_back(q);
@@ -377,11 +384,16 @@ void KitsHdPresent() {
     for (auto& kv : s_ent) {
         KEntry& e = kv.second;
         if (s_on && !e.tried && !e.loading && AnyFile(e) && s_frame - e.lastFrame <= 2) { e.tried = true; e.loading = true; Queue(kv.first); }
-        if (s_frame - e.lastFrame > 7200 && e.tried && !e.loading) {   // ~2 min sin dibujarse: soltar
+        if (s_frame - e.lastFrame > 1800 && e.tried && !e.loading) {   // ~1 min sin dibujarse (a 30 cuadros/s): soltar
             for (int i = 0; i < e.n; i++) if (e.t[i].srv) { s_grave.push_back({ s_frame, e.t[i].srv }); e.t[i] = KTex(); }
             e.tried = false;
         }
     }
+    // por encima del tope de 4K (se bajo kits_4k con el juego abierto): soltar la 4K de los menos recientes
+    { std::vector<std::pair<int, KEntry*>> big; for (auto& kv : s_ent) if (kv.second.t[kKBsm].srv && !kv.second.loading) big.push_back({ kv.second.lastFrame, &kv.second });
+      if ((int)big.size() > s_max4k.load()) { std::sort(big.begin(), big.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        for (size_t i = (size_t)s_max4k.load(); i < big.size(); i++) for (int j : { (int)kKBsm, (int)kKSrm }) if (big[i].second->t[j].srv) {
+            s_grave.push_back({ s_frame, big[i].second->t[j].srv }); big[i].second->t[j] = KTex(); } } }
     size_t k = 0;
     for (auto& g : s_grave) { if (s_frame - g.first > 240) DeferRelease(g.second); else s_grave[k++] = g; }
     s_grave.resize(k);
