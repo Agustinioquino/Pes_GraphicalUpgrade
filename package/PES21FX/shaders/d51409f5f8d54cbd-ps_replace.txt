@@ -765,7 +765,7 @@ void main(
     float pen = sh * (1.0 - sh) * 4.0;   // 1 en el medio del borde, 0 en luz plena y en sombra plena
     float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - (PesSkinV5() ? 1.0 : 0.5) * pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));   // (02/12 g, Agustin: "el sss no se ve muy pegado a la luz"; fotos 180041-180121: sombra gris sobre la piel, sin borde rojizo) de cerca la SSSS real solo difunde ~2 mm: el rojo del borde de la sombra del sol ya no se apaga entero con ella, queda la mitad (z76 lo regula)
     shadowRGB = lerp(sh.xxx, shC, saturate(saturate(trans * 2.0) * sssBleed));
-    if (PesSkinV5() && PesPenScOn()) shadowRGB = PesPenumbraScatter(saturate(r0.x), pesShG, abs(pesHsP.z), g_psScene.m_viewportSize.x, g_psScene.m_projectionParam.x);   // (13/12) borde de la sombra con la difusion medida
+    if (PesSkinV5() && PesPenScOn()) shadowRGB = PesPenumbraScatter(saturate(r0.x), pesShG, abs(pesHsP.z), g_psScene.m_viewportSize.x, g_psScene.m_projectionParam.x, trans);   // (13/12) borde de la sombra con la difusion medida
   }
   o0.xyz = r3.xyz * shadowRGB;
   // === PES21 tela v2 (Claude, 16/10): iluminacion de tela para los kits ===

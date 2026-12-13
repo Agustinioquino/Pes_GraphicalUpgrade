@@ -17,9 +17,11 @@ bool PesPenScOn() { float4 Q = IniParams.Load(int2(625, 0)); return all(Q == 0.0
 float PesPenScLog(float x, float s) { return 1.0 / (1.0 + exp(-x / max(s, 1e-6))); }
 // sh = sombra del sol del pixel (0..1), shG = largo del gradiente de sh en pantalla (por pixel, calculado fuera de las ramas),
 // zV = distancia en vista (m), vpW = ancho de la vista en px, prjX = m_projectionParam.x
-float3 PesPenumbraScatter(float sh, float shG, float zV, float vpW, float prjX) {
+// trans = translucidez del G-buffer (la de cada piel, ya con el nivel corregido en la cara): "no todas las pieles son iguales" (Agustin
+// 13/12). Piel oscura = mas melanina = la luz recorre menos (Aliaga y Jarabo 2026): el borde rojizo se angosta; piel clara, mas ancho
+float3 PesPenumbraScatter(float sh, float shG, float zV, float vpW, float prjX, float trans) {
   float4 Q = IniParams.Load(int2(625, 0));
-  float k = (all(Q == 0.0) || Q.x <= 0.0) ? 1.0 : min(Q.x, 2.0);
+  float k = ((all(Q == 0.0) || Q.x <= 0.0) ? 1.0 : min(Q.x, 2.0)) * clamp(0.6 + 3.0 * trans, 0.6, 1.3);
   float t = clamp(sh, 1e-3, 1.0 - 1e-3);
   float mpp = 2.0 * abs(prjX) * max(zV, 0.05) / max(vpW, 1.0);           // metros por pixel a esta distancia
   float slope = shG / max(mpp, 1e-6);                                       // cambio de la sombra por metro

@@ -862,16 +862,20 @@ void main(
   // ---- translucidez (mapa de grosor de la piel) ----
   r1.w = g_tex_translucent.Sample(g_samplerLinear_Clamp_s, v2.xy).y;
   // (13/12 tc7k1c, Agustin: "revisa como se aplica el sss en caras convertidas" / "se apoya en el trm aunque el resultado deja de ser
-  // preciso por eso") el NIVEL del mapa de translucidez cambia de cara a cara: las de Konami promedian 0.12 (medido en face_trm de la
-  // 55649), una convertida lo trae negro (SSS nulo, piel de plastico), blanco parejo o mucho mas claro (naranja ceroso). Se lleva cada
-  // mapa al nivel de piel real con su promedio (el mip mas chico): queda el DIBUJO del mapa (donde es mas fina o mas gruesa) y la
-  // cantidad de luz que entra es la misma para todas; el grosor real lo mide el modelo (pes_skintsm). Mapa negro = 0.12 pareja.
-  // z625: 0 (o fila vacia) = nivel normalizado, 1 = como antes
+  // preciso por eso" / "no todas las pieles son iguales") el NIVEL del mapa de translucidez: las caras de Konami traen un nivel de piel
+  // real (promedio 0.12 en face_trm de la 55649) y cada una el suyo; una convertida suele traerlo negro (SSS nulo, piel de plastico),
+  // blanco parejo o mucho mas claro (naranja ceroso). Si el promedio del mapa (mip mas chico) esta entre 0.04 y 0.30 se respeta tal cual
+  // (la piel de ese jugador). Fuera de eso se lleva al nivel que corresponde a SU piel: la melanina del albedo de este pixel decide
+  // cuanta luz entra (piel clara 0.16, muy oscura 0.06: la melanina absorbe y acorta el camino de la luz); el dibujo del mapa queda.
+  // El grosor real lo mide el modelo (pes_skintsm). z625: 0 (o fila vacia) = corregido, 1 = como antes
   { float4 Q625 = IniParams.Load(int2(625, 0));
     uint tW = 0, tH = 0, tM = 0; g_tex_translucent.GetDimensions(0, tW, tH, tM);
     if (tM >= 4 && (all(Q625 == 0.0) || Q625.z < 0.5)) {
       float tAvg = g_tex_translucent.SampleLevel(g_samplerLinear_Clamp_s, float2(0.5, 0.5), (float)tM - 1.0).y;
-      r1.w = tAvg < 0.01 ? 0.12 : saturate(r1.w * clamp(0.12 / tAvg, 0.25, 4.0)); } }
+      if (tAvg < 0.04 || tAvg > 0.30) {
+        float melT = saturate(log2(0.47 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-3)) / 2.85);   // PESMelanin
+        float tgtT = lerp(0.16, 0.06, melT);
+        r1.w = tAvg < 0.01 ? tgtT : saturate(r1.w * tgtT / tAvg); } } }
   float pesTrans0 = r1.w;
   // === PES21 mapa de SSS (18/10): generado a partir de 5 caras reales del juego (orejas, nariz, labios, parpados).
   // x62 on | y62 cuanto sube la translucidez en las zonas finas | z62 sangre (tinte rojizo donde la piel es fina) | w62 reservado
