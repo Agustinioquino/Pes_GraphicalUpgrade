@@ -101,7 +101,8 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)
 #include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
 #include "pes_skinthick.hlsli"   // (04/11) grosor real de la piel con el atlas de la cabeza (t30)
-#include "pes_skintsm.hlsli"   // (12/12 tc7k1c) luz del sol que cruza la piel, medida en el modelo (t30)
+#include "pes_skintsm.hlsli"
+#include "pes_skinpen.hlsli"   // (12/12 tc7k1c) luz del sol que cruza la piel, medida en el modelo (t30)
 
 
 // === PES21 SOL: color del sol segun su altura (calido al atardecer, blanco calido al mediodia) ===
@@ -852,6 +853,7 @@ void main(
     hsP *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs, hsZs);
     pesHsP = hsP;
     }   // (03/12) la mezcla del atlas se hace antes (PESCharShadowEarly, junto al filtro del mapa)
+  float pesShG = length(float2(ddx(r0.x), ddy(r0.x)));   // (13/12) pendiente de la sombra en pantalla (fuera de ramas), para pes_skinpen
   float3 shadowRGB = r0.xyz;
   shadowScalar = saturate(r0.x);
   if (isSkin) {
@@ -863,6 +865,7 @@ void main(
     float pen = sh * (1.0 - sh) * 4.0;   // 1 en el medio del borde, 0 en luz plena y en sombra plena
     float3 shC = saturate(sh.xxx + pen * float3(0.10, -0.02, -0.04) * (1.0 - (PesSkinV5() ? 1.0 : 0.5) * pesSsssK) * sssV2 * (P76.z > 0.0 ? P76.z : 1.0));   // (02/12 g, Agustin: "el sss no se ve muy pegado a la luz"; fotos 180041-180121: sombra gris sobre la piel, sin borde rojizo) de cerca la SSSS real solo difunde ~2 mm: el rojo del borde de la sombra del sol ya no se apaga entero con ella, queda la mitad (z76 lo regula)
     shadowRGB = lerp(sh.xxx, shC, saturate(saturate(trans * 2.0) * sssBleed));
+    if (PesSkinV5() && PesPenScOn()) shadowRGB = PesPenumbraScatter(saturate(r0.x), pesShG, abs(pesHsP.z), g_psScene.m_viewportSize.x, g_psScene.m_projectionParam.x);   // (13/12) borde de la sombra con la difusion medida
   }
   o0.xyz = r3.xyz * shadowRGB;
   if (matType == 3 && TS3.z > 1.5) o0.xyz = pesFoot ? float3(2, 0, 0) : float3(0, 2, 0);   // (02/11) z314 = 2: rojo = hojas al pie, verde = suelo
