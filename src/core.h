@@ -27,8 +27,11 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 632;   // (13/12 tc7k1c f) 631 = rebote del pasto con forma (x = 1 como antes: caida lineal y verde entero; 619b)
+constexpr int kParamCount = 634;   // (13/12 juntado en tc7k1c) 632 = LENTE DEL MOTOR para el bokeh (hpl6ke, era 630; la escribe la DLL, dof.cpp); 633 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (hpl6ke, era 631: x fuerza del clima, y color de la LUT 0.35, w on)
+// antes: constexpr int kParamCount = 632;   // (13/12 tc7k1c f) 631 = rebote del pasto con forma (x = 1 como antes: caida lineal y verde entero; 619b)
 // antes: constexpr int kParamCount = 631;   // (13/12 hilo cejas) 630 = MAPA (era 628 en su rama; renumerada al juntar con la camara real 628 / sol 629) DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
+// rama hpl6ke: constexpr int kParamCount = 632;   // (13/12 hpl6ke) 631 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (filmtone.cpp + 5f32caac: x fuerza del clima 0 = 1, y color de la LUT del estadio 0..1 (fila vacia = 0.35), w on; fila vacia = prendido)
+// rama hpl6ke: // antes: constexpr int kParamCount = 631;   // (13/12 hpl6ke) 630 = LENTE (628 / 629 quedan para tc7k1c: camara real y sol en el mundo) DEL MOTOR para el bokeh (dof.cpp, la escribe la DLL, no va al ini: x K = f / (N (fd - f)), y enfoque m, z numero f, w 1 = dato fresco)
 // antes: constexpr int kParamCount = 630;   // (13/12 tc7k1c e) 628 = CAMARA REAL en la composicion (x = 1 vuelve a la cuenta de antes; 619b y medidor de luz: vista -> mundo con las columnas de m_view, medido en el log "cielo:"); 629 = sol en el MUNDO real (la escribe la DLL: xyz, w altura en grados; la 111 queda como estaba para las cejas)
 // antes: constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
 // antes: constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
@@ -517,6 +520,8 @@ void SolEditorHoraLibre();            // vuelve a la hora del archivo
 void SolEditorExposicion(bool on, float comp, float minEV, float maxEV, float initEV);
 bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1 + exposicion del estadio -14..-7; off: luz 0 y
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
+bool InEngineAA(); void NoteEngineAAPs(unsigned long long h);   // (13/12 hpl6ke) camhook.cpp: dentro del TAA del juego / anota su PS
+void DofPresent();                              // (13/12 hpl6ke) dof.cpp: lee la lente de PluginDepthOfField::vf8 y publica la fila 630 (bokeh con la lente del juego)
 void FilmTonePresent();                           // (10/12 wn91iz) filmtone.cpp: lee el tonemap del motor (PluginTonemap::vf8) y arma la tabla 33^3 "pes_filmlut" (fila 620)
 void CamHookPresent();                            // ganchos (primer Present), 160 = cuadros desde el corte / cortes / TAA / ok
 // (31/10) camara libre (freecam.cpp): pisa el parametro de la camara del motor desde el gancho de camhook.cpp; 344 (ini) / 345 (DLL)
