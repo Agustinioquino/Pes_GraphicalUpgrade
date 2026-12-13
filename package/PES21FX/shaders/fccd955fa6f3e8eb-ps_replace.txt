@@ -143,7 +143,11 @@ void main(
     float s1 = length(eyeVt.xy);
     float st = s1 / 1.336, ct = sqrt(max(1.0 - st * st, 0.04));
     float2 dir = s1 > 1e-4 ? eyeVt.xy / s1 : float2(0, 0);
-    r0.xy = lerp(r0.xy, v2.xy - dir * (st / ct) * 0.086 * (0.6 + 0.4 * eyeH) * eyeIris, eyeNear);   // de lejos queda el paralaje del juego
+    // (13/12 23:50, Agustin: "evita el problema del iris desplazado") la refraccion es un corrimiento CHICO sumado al paralaje que
+    // ya trae el juego (no lo reemplaza) y con tope de 0.012 UV (~3 % del iris): el iris no puede salirse de su lugar.
+    float2 refOff = -dir * (st / ct) * 0.030 * (0.6 + 0.4 * eyeH) * eyeIris;
+    float refL = length(refOff); refOff *= min(1.0, 0.012 / max(refL, 1e-5));
+    r0.xy += refOff * eyeNear;   // de lejos queda solo el paralaje del juego
   }
   { float dep = clamp(IniParams.Load(int2(318,0)).y, 0.0, 2.0);
     if (dep > 0.001 && !eyeV2) {
@@ -410,7 +414,12 @@ void main(
       cres *= smoothstep(0.36, 0.55, irisR) * (1.0 - smoothstep(0.80, 1.0, irisR));          // media luna entre la pupila y el limbo
       float ndl3 = saturate(dot(Lv3, eyeNc)) * 0.6 + 0.4;
       float li = dot(base, float3(0.2126, 0.7152, 0.0722));
-      float3 irisC = lerp(li.xxx, base, 1.2) * (1.0 + 0.45 * ndl3 + 0.9 * cres * ndl3 * eyeNear);   // claridad segun la luz que le llega; la media luna solo de cerca
+      // (13/12 23:50, Agustin: "revisa los colores de iris ya presentes en el juego") medidos en eye_color_sub_*: castano oscuro
+      // luminancia media 0.06, castano claro 0.12, verde 0.17, celeste 0.19. La ganancia es mayor cuanto mas oscuro el pixel
+      // (el castano oscuro casi negro gana hasta 1.45x; el celeste casi nada) y se corta en 0.5 para no quemar los claros.
+      float dark = 1.0 - smoothstep(0.08, 0.30, li);
+      float3 irisC = lerp(li.xxx, base, 1.15) * (1.0 + (0.45 * ndl3 + 0.9 * cres * ndl3 * eyeNear) * lerp(0.25, 1.0, dark));
+      irisC = min(irisC, 0.5);
       base = lerp(base, max(irisC, 0.0), irisK2);
       // (d) SOMBRA DEL PARPADO CON FORMA: la parte del globo que mira hacia arriba queda bajo el parpado de arriba y la que mira a
       // los costados se mete en las comisuras. Se mide con la normal del globo (sin relieve) contra el "arriba" del mundo, asi no
@@ -420,15 +429,14 @@ void main(
       float upN = dot(Ng, upV);
       float lidK = clamp(P630.y < 0.001 ? 1.0 : P630.y, 0.0, 2.0);
       float sunUp = saturate(dot(Lv3, upV)) * 0.5 + 0.5;
-      float shUp = smoothstep(0.10, 0.62, upN) * sunUp;
-      float3 sideV3 = normalize(cross(upV, float3(0, 0, 1)) + float3(1e-5, 0, 0));
-      float shSide = smoothstep(0.45, 0.85, abs(dot(Ng, sideV3))) * 0.6;
-      float shLow = smoothstep(0.35, 0.75, -upN) * 0.35;
-      float sh = saturate(max(shUp, max(shSide, shLow)) * lidK);
+      // (13/12 23:50, Agustin: "evita el problema de la sombra") solo queda la sombra del parpado de ARRIBA (la unica segura con
+      // la normal del globo), suave (35 %) y recien desde que el globo mira bien hacia arriba; sin sombra de comisuras ni de abajo.
+      float shUp = smoothstep(0.30, 0.75, upN) * sunUp;
+      float sh = saturate(shUp * lidK) * 0.35;
       float sclK2 = saturate(1.0 - irisIn);
-      float3 shTint = lerp(float3(1, 1, 1), float3(1.0, 0.86, 0.80), sclK2 * 0.7);          // blanco en sombra: calido, no gris
-      base *= lerp(float3(1, 1, 1), shTint * (1.0 - 0.55), sh);
-      refl *= 1.0 - 0.7 * sh;
+      float3 shTint = lerp(float3(1, 1, 1), float3(1.0, 0.90, 0.86), sclK2 * 0.7);          // blanco en sombra: calido, no gris
+      base *= lerp(float3(1, 1, 1), shTint, sh) * (1.0 - sh);
+      refl *= 1.0 - 0.5 * sh;
     }
     o0.xyz = base + refl;
     // brillo del sol/focos sobre la cornea: rugosidad baja donde hay cornea (lo resuelve la luz diferida del juego).
