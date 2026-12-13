@@ -29,7 +29,8 @@ float PesPrLum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
 // (13/12 359zia) texturas propias por kit que carga la DLL (kits_hd.cpp; PES21FX\kits_hd\). Sin archivo el slot llega vacio (0 x 0) y
 // todo queda como antes. Normales: RG = normal de tangente (0.5 = plano, +u / +v del kit), B libre, A = cobertura (cuanto tapa la trama).
-// Material: R = rugosidad (como el canal G del srm del juego), G = especular (como el canal R), B tipo, A = cuanto reemplaza al del juego.
+// Material: R = factor del valor 1 del G-buffer (o2.x), G = factor del valor 2 (o2.y): 0.5 = igual que el juego, 0 = nada, 1 = doble;
+// B tipo (0 tela, 1/3 vinilo, 2/3 silicona, 1 bordado; informativo), A = cuanto se aplica.
 Texture2D<float4> pesKitEscudo  : register(t40);   // normal del escudo (UV del kit)
 Texture2D<float4> pesKitDetalle : register(t41);   // normal de sponsor, marca, costuras y ribetes (UV del kit)
 Texture2D<float4> pesKitMat     : register(t42);   // material del kit (UV del kit)
@@ -166,14 +167,14 @@ void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, floa
   cav *= 1.0 - 0.35 * saturate(length(tilt)) * (1.0 - cover);   // sombra al pie del canto
 }
 
-// (13/12) material propio (rugosidad / especular) del kit y del dorsal: rough / spec son los valores que el juego escribe en RT2
-// (o2.x / o2.y). Lo que trae el archivo reemplaza segun su alfa: la luz del motor (sol, focos, reflejos) reacciona sola.
+// (13/12) material propio del kit y del dorsal: rough / spec son los valores que el juego escribe en RT2 (o2.x / o2.y); el archivo
+// los multiplica (0.5 = igual) segun su alfa: la luz del motor (sol, focos, reflejos) reacciona sola.
 void PesKitHdMaterial(float2 uv, float2 dxu, float2 dyu, inout float rough, inout float spec)
 {
   if (PesHdHas(pesKitMat)) { float4 m = pesKitMat.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu);
-    rough = lerp(rough, m.x, m.w); spec = lerp(spec, m.y, m.w); }
+    rough = lerp(rough, saturate(rough * m.x * 2.0), m.w); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w); }
   if (PesHdHas(pesDorsalMat)) { float aw; float4 m = PesPrAtlasOther(pesDorsalMat, uv, dxu, dyu, aw);
-    rough = lerp(rough, m.x, m.w * aw); spec = lerp(spec, m.y, m.w * aw); }
+    rough = lerp(rough, saturate(rough * m.x * 2.0), m.w * aw); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w * aw); }
 }
 
 // altura del estampado en uv. am = alfa del atlas (vinilo en 7e64/c7ae, parche en a41e), ad = alfa del diffuse

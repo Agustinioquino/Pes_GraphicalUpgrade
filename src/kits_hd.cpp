@@ -160,9 +160,12 @@ static void CreateReady() {   // Present, con s_mx: crea las texturas de UNA ent
         HRESULT hr = DirectX::CreateDDSTextureFromMemoryEx(g_dev.dev, r.data[i].data(), r.data[i].size(), 0, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0,
                                                            forceSrgb ? DirectX::DDS_LOADER_FORCE_SRGB : DirectX::DDS_LOADER_DEFAULT, &res, &srv);
         if (FAILED(hr)) { Log("kits hd: no se pudo crear %s_%s (0x%08x)", r.id.c_str(), FileName(r.id, i), (unsigned)hr); continue; }
-        UINT w = 0; D3D11_RESOURCE_DIMENSION dim; res->GetType(&dim);
-        if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC d; ((ID3D11Texture2D*)res)->GetDesc(&d); w = d.Width; }
+        UINT w = 0; bool ok2d = false; D3D11_RESOURCE_DIMENSION dim; res->GetType(&dim);
+        if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC d; ((ID3D11Texture2D*)res)->GetDesc(&d); w = d.Width;
+            ok2d = d.ArraySize == 1 && !(d.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) && d.Width >= 4 && d.Width <= 8192 && d.Height >= 4 && d.Height <= 8192; }
         res->Release();
+        // (anti-cierre) solo texturas 2D simples: un cubo, un array o algo gigante en un slot Texture2D del PS no se enlaza nunca
+        if (!ok2d) { Log("kits hd: %s_%s descartada (no es una textura 2D simple de 4 a 8192 px)", r.id.c_str(), FileName(r.id, i)); DeferRelease(srv); continue; }
         e.t[i].srv = srv; e.t[i].size = w; n++;
     }
     e.loading = false;
