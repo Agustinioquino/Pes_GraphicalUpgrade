@@ -128,8 +128,21 @@ void main(
   // mirado de costado se corre bajo la cornea y la pupila se ve hundida. El juego ya hace un paralaje chico con la altura (arriba);
   // esto suma el corrimiento refractado (angulo de Snell) hasta 0.10 de la textura (~2.5 mm, con el iris de 0.245 = 6 mm) por la
   // altura del ojo, solo dentro de la cornea. 0 = como el juego.
+  // (13/12 68b8mw, Agustin: "ya tenemos un shader para eso pero no es tan avanzado ni preciso") OJOS v2, fila 630 (x = 1 apaga; fila
+  // vacia = prendido; y fuerza de la sombra del parpado 0 = 1; z claridad del iris 0 = 1). Captura de partido 13/12 (ojo de 55 px):
+  // iris casi negro y sin detalle, ojo sin sombra con forma. Con v2: (a) REFRACCION con las medidas del ojo (humor acuoso n = 1.336,
+  // camara anterior 2.1 mm sobre un iris de 6 mm de radio = 0.086 de la textura con el iris en 0.245) EN LUGAR del paralaje del
+  // juego + y318 (no se suman); (b) un solo oscurecido del limbo; (c) iris con luz propia y caustica; (d) sombra del parpado con forma.
+  float4 P630 = IniParams.Load(int2(630,0));
+  bool eyeV2 = P630.x < 0.5;
+  if (eyeV2) {
+    float s1 = length(eyeVt.xy);
+    float st = s1 / 1.336, ct = sqrt(max(1.0 - st * st, 0.04));
+    float2 dir = s1 > 1e-4 ? eyeVt.xy / s1 : float2(0, 0);
+    r0.xy = v2.xy - dir * (st / ct) * 0.086 * (0.6 + 0.4 * eyeH) * eyeIris;
+  }
   { float dep = clamp(IniParams.Load(int2(318,0)).y, 0.0, 2.0);
-    if (dep > 0.001) {
+    if (dep > 0.001 && !eyeV2) {
       float s1 = length(eyeVt.xy);
       float st = s1 / 1.376, ct = sqrt(max(1.0 - st * st, 0.04));
       float2 dir = s1 > 1e-4 ? eyeVt.xy / s1 : float2(0, 0);
@@ -299,7 +312,7 @@ void main(
   if (P90.w > 0.5) {
     float irisM = irisIn;
     // sombra del parpado/limbo sobre el iris (ambient occlusion suave en el borde)
-    float3 base = eyeBase * lerp(1.0, 1.0 - 0.18 * saturate(P91.z) / 0.5, smoothstep(0.85, 1.0, irisR) * irisOn);
+    float3 base = eyeBase * lerp(1.0, 1.0 - (eyeV2 ? 0.0 : 0.18 * saturate(P91.z) / 0.5), smoothstep(0.85, 1.0, irisR) * irisOn);   // v2: el limbo se oscurece una sola vez (abajo)
     // cornea: Fresnel de Schlick (n = 1.376 -> F0 = 0.025), mas fuerte de costado
     float ndv = saturate(dot(eyeNc, eyeV));
     float F = 0.025 + 0.975 * pow(1 - ndv, 5);
@@ -366,6 +379,7 @@ void main(
     // en la esclerotica, solo lejos del iris y apagadas donde serian mas chicas que un pixel; (3) sombra suave hacia los
     // lagrimales y las comisuras del ojo (el globo se mete bajo los parpados). 0 = como antes
     { float bo = clamp(IniParams.Load(int2(318,0)).z, 0.0, 1.5);
+      if (eyeV2) bo = min(bo, 1.0);   // v2: su ini tiene 1.5 (maximo) y el borde del iris quedaba negro
       if (bo > 0.001) {
         float ndv2 = saturate(dot(eyeNc, eyeV));
         float limb = smoothstep(0.85, 1.0, irisR) * (1.0 - smoothstep(1.05, 1.3, irisR));
@@ -378,6 +392,40 @@ void main(
         base *= lerp(float3(1, 1, 1), float3(0.97, 0.80, 0.80), saturate(bo * 0.35 * vein));
         base *= 1.0 - bo * 0.22 * smoothstep(2.3, 3.4, irisR);
       } }
+    if (eyeV2) {
+      float3 Lw3 = g_psSystem.m_dominantLightDir.xyz;
+      float3 Lv3 = normalize(float3(dot(Lw3, g_psScene.m_view._m00_m10_m20), dot(Lw3, g_psScene.m_view._m01_m11_m21), dot(Lw3, g_psScene.m_view._m02_m12_m22)) + float3(1e-5, 2e-5, 1e-5));
+      float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12) + float3(0, 1e-5, 0));   // arriba del mundo, en vista
+      // (c) IRIS CON LUZ: el iris del juego es muy oscuro; un iris real refleja 10-25 % y la cornea le concentra la luz del lado
+      // opuesto al sol (caustica en media luna). Visible a tamano de partido: gana hasta ~2x en la media luna, ~1.3x en el resto.
+      float irisK2 = saturate(irisIn) * clamp(P630.z < 0.001 ? 1.0 : P630.z, 0.0, 2.0);
+      float2 lt3 = float2(dot(Lv3, r3.xyz), dot(Lv3, r2.xyz));
+      float ltl3 = length(lt3); float2 ltd3 = ltl3 > 1e-4 ? lt3 / ltl3 : float2(0, 1);
+      float2 rad3 = normalize(irisD + 1e-5);
+      float cres = saturate(dot(rad3, -ltd3)) * saturate(ltl3 * 2.5);
+      cres *= smoothstep(0.36, 0.55, irisR) * (1.0 - smoothstep(0.80, 1.0, irisR));          // media luna entre la pupila y el limbo
+      float ndl3 = saturate(dot(Lv3, eyeNc)) * 0.6 + 0.4;
+      float li = dot(base, float3(0.2126, 0.7152, 0.0722));
+      float3 irisC = lerp(li.xxx, base, 1.2) * (1.3 + 0.9 * cres * ndl3);
+      base = lerp(base, max(irisC, 0.0), irisK2);
+      // (d) SOMBRA DEL PARPADO CON FORMA: la parte del globo que mira hacia arriba queda bajo el parpado de arriba y la que mira a
+      // los costados se mete en las comisuras. Se mide con la normal del globo (sin relieve) contra el "arriba" del mundo, asi no
+      // depende del trazado de UV de cada ojo. Mas fuerte con el sol alto. La sombra del blanco tira a rojizo (la luz que entra al
+      // globo sale mas calida: esclerotica translucida). Aproximada: no ve el parpadeo ni la forma exacta de cada parpado.
+      float3 Ng = r4.xyz;
+      float upN = dot(Ng, upV);
+      float lidK = clamp(P630.y < 0.001 ? 1.0 : P630.y, 0.0, 2.0);
+      float sunUp = saturate(dot(Lv3, upV)) * 0.5 + 0.5;
+      float shUp = smoothstep(0.10, 0.62, upN) * sunUp;
+      float3 sideV3 = normalize(cross(upV, float3(0, 0, 1)) + float3(1e-5, 0, 0));
+      float shSide = smoothstep(0.45, 0.85, abs(dot(Ng, sideV3))) * 0.6;
+      float shLow = smoothstep(0.35, 0.75, -upN) * 0.35;
+      float sh = saturate(max(shUp, max(shSide, shLow)) * lidK);
+      float sclK2 = saturate(1.0 - irisIn);
+      float3 shTint = lerp(float3(1, 1, 1), float3(1.0, 0.86, 0.80), sclK2 * 0.7);          // blanco en sombra: calido, no gris
+      base *= lerp(float3(1, 1, 1), shTint * (1.0 - 0.55), sh);
+      refl *= 1.0 - 0.7 * sh;
+    }
     o0.xyz = base + refl;
     // brillo del sol/focos sobre la cornea: rugosidad baja donde hay cornea (lo resuelve la luz diferida del juego).
     // o2.x es la rugosidad CODIFICADA del juego (minimo valido ~0.13: por debajo la pasada de luz devuelve negro;

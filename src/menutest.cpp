@@ -294,8 +294,22 @@ float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b) {
     if (a.size() != b.size() || a.empty()) return 0;
     std::vector<float> d(a.size()); double s = 0;
     for (size_t i = 0; i < a.size(); i++) { d[i] = fabsf(a[i] - b[i]); if (!std::isfinite(d[i])) d[i] = 1.0f; s += d[i]; }
+    // (13/12 68b8mw, prueba tema_cara: "Ojos", "Ojos realistas" y pestanas salian "no cambia" con el ojo de 55 px cambiando 3.3 / 255
+    // de media) un cambio en una zona CHICA (un ojo = ~4 x 2 celdas de 9216) no entra ni en el promedio ni en el percentil 98: se
+    // suma la zona de 6 x 4 celdas (90 x 60 px a 1080p) que mas cambia, a la mitad. El ruido de la escena se mide con la misma cuenta.
+    float blk = 0.0f;
+    if (a.size() == 128u * 72u) {
+        const int W = 128, H = 72, bw = 6, bh = 4;
+        std::vector<double> ii((size_t)(W + 1) * (H + 1), 0.0);   // imagen integral
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+            ii[(size_t)(y + 1) * (W + 1) + x + 1] = d[(size_t)y * W + x] + ii[(size_t)y * (W + 1) + x + 1] + ii[(size_t)(y + 1) * (W + 1) + x] - ii[(size_t)y * (W + 1) + x];
+        for (int y = 0; y + bh <= H; y++) for (int x = 0; x + bw <= W; x++) {
+            const double v = ii[(size_t)(y + bh) * (W + 1) + x + bw] - ii[(size_t)y * (W + 1) + x + bw] - ii[(size_t)(y + bh) * (W + 1) + x] + ii[(size_t)y * (W + 1) + x];
+            blk = std::max(blk, (float)(v / (bw * bh)));
+        }
+    }
     const size_t k = (size_t)(0.98 * (d.size() - 1)); std::nth_element(d.begin(), d.begin() + k, d.end());
-    return std::max((float)(s / a.size()), 0.25f * d[k]);
+    return std::max(std::max((float)(s / a.size()), 0.25f * d[k]), 0.5f * blk);
 }
 
 // aplica el cambio de prueba al grupo gi (devuelve false si no se puede probar)

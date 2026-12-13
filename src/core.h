@@ -27,7 +27,7 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 630;   // (13/12 68b8mw) 629 = PESTANAS v3: y = 1 apaga el perfil de la original que arma la DLL (lash3d.cpp; el GS vuelve a leer la textura); fila vacia = perfil prendido
+constexpr int kParamCount = 631;   // (13/12 68b8mw) 630 = OJOS v2 (solo shader fccd955f: x = 1 apaga, y sombra del parpado 0 = 1, z claridad del iris 0 = 1; fila vacia = prendido); 629 = PESTANAS v3: y = 1 apaga el perfil de la original que arma la DLL (lash3d.cpp; el GS vuelve a leer la textura); fila vacia = perfil prendido
 // antes: constexpr int kParamCount = 629;   // (13/12 hilo cejas) 628 = MAPA DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
 // antes: constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
 // antes: constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
