@@ -261,6 +261,9 @@ void NamedSetSRV(const std::string& name, ID3D11ShaderResourceView* v) {
     if (r.srv == v) return; if (v) v->AddRef(); if (r.srv) r.srv->Release(); r.srv = v; r.failed = false;
 }
 // (27/10 c) recurso detras de un SRV guardado por regla (ref_srv): la sombra de la cabeza compara el DSV de la pasada de sombras con "ShadowMap"
+// (13/12 tc7k1c) SSS en la textura: el cbuffer de la luz del sol (copia propia) y el shadow map del estadio, con AddRef
+ID3D11Buffer* NamedCBGet(const std::string& name) { std::lock_guard<std::mutex> lk(s_namedMutex); auto it = s_named.find(name); if (it == s_named.end() || !it->second.buf) return nullptr; it->second.buf->AddRef(); return it->second.buf; }
+ID3D11ShaderResourceView* NamedSRVGet(const std::string& name) { std::lock_guard<std::mutex> lk(s_namedMutex); auto it = s_named.find(name); if (it == s_named.end() || !it->second.srv) return nullptr; it->second.srv->AddRef(); return it->second.srv; }
 ID3D11Resource* NamedSRVResource(const std::string& name) {
     ID3D11ShaderResourceView* v = nullptr;
     { std::lock_guard<std::mutex> lk(s_namedMutex); auto it = s_named.find(name); if (it == s_named.end() || !it->second.srv) return nullptr; v = it->second.srv; v->AddRef(); }
@@ -1089,7 +1092,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1278,6 +1281,15 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                 if (ex.hairCB) { Remember(c, d, true, false, 11); c->PSSetConstantBuffers(11, 1, &ex.hairCB); }
                 // cejas con hebras v2 (04/11): el mapa de pelo en t26 (lo usa el diagnostico "semillas sobre la cara") y se anota este
                 // dibujo para repetirlo con el GS de hebras apenas termine (BrowStrands). Ya no se enlaza el UAV de semillas de la v1.
+                // (13/12 tc7k1c, Agustin: "hace el sss en textura") SSS en la textura (skintex.cpp): b8 = cuadro de esta cara en el atlas, t48 / t49 =
+                // luz difundida / sin difundir del cuadro anterior; y se anota el dibujo para repetirlo desplegado en su UV apenas termine
+                { const ShaderEntry* svs = Ctx(c).vs;
+                  if (t_drawKind == 1 && !g_cfg.bypass && svs && svs->repl && (svs->hash == 0xfaab87ee4ef8b783ULL || svs->hash == 0x455eb97bc2c3a958ULL) && (hash == 0x5ce3ed8702271bc1ULL || hash == 0xce188ae110354aeaULL)) {
+                    ID3D11Buffer* scb = nullptr; ID3D11ShaderResourceView* sb = nullptr; ID3D11ShaderResourceView* se = nullptr;
+                    const int sl = SkinTexPick(ex.id, &scb, &sb, &se);
+                    if (scb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &scb); }
+                    if (sl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &sb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &se);
+                      d.stSlot = sl; d.stVsB = svs->hash == 0x455eb97bc2c3a958ULL; d.stCnt = t_drawVerts; d.stStart = t_drawStart; d.stBase = t_drawBase; } } }
                 const ShaderEntry* bvs = Ctx(c).vs;
                 if (t_drawKind == 1 && bvs && bvs->repl && !g_cfg.bypass && BrowWanted(c, ex, bvs->hash)) {
                     Remember(c, d, true, true, 26); c->PSSetShaderResources(26, 1, &ex.seedMap);
@@ -1820,6 +1832,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
+    if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
     if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
 // (26/10 g) antes de cada dibujo que no sea de la base de la cancha: la emision pendiente del pasto del mod (ver GrassBaseFlush)
 #define GRASS_FLUSH(c) if (g_grassPendN.load(std::memory_order_relaxed) > 0) { CtxState& cf_ = Ctx(c); GrassBaseFlush(c, 0, cf_.ps ? cf_.ps->hash : 0); }
@@ -1913,6 +1926,12 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
 }
 // (20/10) LOD0 forzado: el dibujo sale con los buffers/cuentas de la malla de mas detalle y se devuelve el estado del juego
 template<int V> static void LodDrawSub(ID3D11DeviceContext* c, DrawScope& ds) { LodIA sv; LodBind(c, ds.lod, sv); o_DrawIdx[V](c, ds.lod.count, ds.lod.start, ds.lod.base); LodRestore(c, sv, ds.lod); }
+// (13/12 tc7k1c) SSS en la textura: el mismo dibujo de la piel de la cara, desplegado en su UV sobre el atlas (skintex.cpp)
+template<int V> static void SkinTexDraw(ID3D11DeviceContext* c, DrawScope& ds) {
+    if (!SkinTexBegin(c, ds.stSlot, ds.stVsB)) return;
+    if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.stCnt, ds.stStart, ds.stBase);   // igual que el dibujo del G-buffer
+    SkinTexEnd(c);
+}
 // (04/11 boca) mascara del interior de la boca (mouthmask.cpp): el mismo DrawIndexed de la boca otra vez, con el PS de la mascara
 // sobre la textura R8, la profundidad del juego sin escribir y sin mezcla; despues vuelve todo como estaba. Funciones originales.
 template<int V> static void MouthMaskReplay(ID3D11DeviceContext* c, DrawScope& ds) {
@@ -2588,6 +2607,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       if (on != g_cfg.live[320][2]) Log("torso bajo la camiseta: %s", on > 0.5f ? "hay camisetas en escena (el torso se mete x320 mm)" : fis ? "menu Fisico (torso entero)" : "sin camisetas en escena (torso entero)");
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
+    SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
@@ -2680,6 +2700,7 @@ void ReloadShaders() {
     PitchWearReloadShaders();
     LightMeterReloadShaders();
     GTAOReloadShaders();
+    SkinTexReload();   // (13/12 tc7k1c)
     FaceTessReloadShaders();
     GlassReloadShaders();
     RingReloadShaders();

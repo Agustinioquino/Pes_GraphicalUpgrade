@@ -101,6 +101,11 @@ Texture2D<float4> pesFaceB    : register(t24);   //   R poros, G zona de brillo,
 struct PesSeed { float4 posV; float4 nrmV; float4 dirV; float4 col; };
 Texture2D<float4> pesSeedMap  : register(t26);
 Texture2D<float4> pesBrowMap  : register(t44);   // (07/11) mapa de la ceja de esta cara (facegen, pes_browmap_ps): A = ceja pintada; para borrarla bajo las hebras
+// (13/12 tc7k1c) SSS EN LA TEXTURA (skintex.cpp, pes_skintex_*): b8 = cuadro de este jugador en el atlas (xy origen, z escala, w valido),
+// t48 = luz del sol difundida en mm reales, t49 = la misma luz sin difundir (las dos del cuadro anterior)
+cbuffer PESSkinTexSlot : register(b8) { float4 g_stSlot; }
+Texture2D<float4> pesSkTexB : register(t48);
+Texture2D<float4> pesSkTexE : register(t49);
 Texture2D<float4> pesSkinMicro : register(t27);   // (04/11 poros v4) poros redondos (pes_skin_pores_round.dds)
 Texture2D<float4> pesSkinCrepe : register(t37);   // (04/11) arruguitas cruzadas (pes_skin_crepe.dds)
 Texture2D<float4> pesSkinLips  : register(t38);   // (04/11) estrias de los labios (pes_skin_lips.dds)
@@ -1289,5 +1294,22 @@ void main(
   o2.w = g_psMaterial.m_materials[0].x;
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);
+  // (13/12 tc7k1c, Agustin: "hace el sss en textura") SSS EN LA TEXTURA (GPU Gems 3 cap. 14): la luz del sol de esta piel se guardo en su UV
+  // y se difundio con los 6 perfiles de la piel en milimetros reales. Lo que la difusion lleva a donde el sol no llega (la penumbra
+  // del terminador, el borde de la sombra de la nariz y del pelo, la sombra del estadio) entra como luz propia del material (RT4,
+  // la misma textura que la luz difusa: la composicion la multiplica por el albedo como al sol). Igual de cerca que de lejos.
+  // y626 cuanto (0 = 1); x626 = 1 lo apaga en la DLL
+  if (pesV5 && g_stSlot.w > 0.5) {
+    float2 stP = (g_stSlot.xy + saturate(v2.xy) * g_stSlot.z) * 1024.0 - 0.5;
+    int2 st0 = int2(floor(stP)); float2 stF = stP - (float2)st0;
+    int2 stLo = int2(floor(g_stSlot.xy * 1024.0 + 0.5)), stHi = stLo + int2(511, 511);
+    float3 sB = 0.0, sE = 0.0; float sW = 0.0;
+    [unroll] for (int stK = 0; stK < 4; stK++) {
+      int2 so = int2(stK & 1, stK >> 1); int2 q = clamp(st0 + so, stLo, stHi);
+      float4 e = pesSkTexE.Load(int3(q, 0)); if (e.a <= 0.0) continue;
+      float w = (so.x ? stF.x : 1.0 - stF.x) * (so.y ? stF.y : 1.0 - stF.y) + 1e-4;
+      sB += w * pesSkTexB.Load(int3(q, 0)).rgb; sE += w * e.rgb; sW += w; }
+    if (sW > 0.0) { float y626 = IniParams.Load(int2(626, 0)).y;
+      o4.xyz = max(sB - sE, 0.0) / sW * (y626 > 0.0 ? y626 : 1.0) * (1.0 - fhMask) * (1.0 - pesEdgeAll); } }
   return;
 }

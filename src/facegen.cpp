@@ -797,6 +797,12 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
     if ((int)s_selFallback.size() >= BrowMaxFaces()) return false;
     s_selFallback[id] = s_selFrame; return true;
 }
+// (13/12 tc7k1c) SSS en la textura (skintex.cpp): distancia medida de una cara (vista en los ultimos 20 cuadros) y su posicion
+bool FaceSelInfo(const std::string& id, float* d, float p[3]) {
+    std::lock_guard<std::mutex> lk(s_selMx);
+    auto it = s_selDist.find(id); if (it == s_selDist.end() || s_selFrame - it->second.frame > 20 || it->second.d < 0.f) return false;
+    *d = it->second.d; p[0] = it->second.p[0]; p[1] = it->second.p[1]; p[2] = it->second.p[2]; return true;
+}
 // pestanas: la cara del mismo objeto (bloque b5) en este cuadro o el anterior; si no se sabe de quien son, pasan (las corta el GS por
 // distancia) pero nunca mas de 2 por cara elegida en el cuadro
 static bool LashPick(ID3D11DeviceContext* c) {

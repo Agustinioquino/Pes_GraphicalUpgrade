@@ -14,6 +14,9 @@
 #ifndef PES_SKINPEN_HLSLI
 #define PES_SKINPEN_HLSLI
 bool PesPenScOn() { float4 Q = IniParams.Load(int2(625, 0)); return all(Q == 0.0) || Q.w > 0.5; }
+// (13/12) con el SSS en la textura activo (z626 = cuadros en uso, lo pone la DLL) la cara ya trae la difusion del borde de la sombra:
+// cerca de esas cabezas no se suma la de pantalla (contaria dos veces)
+bool PesSkTexActive() { return IniParams.Load(int2(626, 0)).z > 0.5; }
 float PesPenScLog(float x, float s) { return 1.0 / (1.0 + exp(-x / max(s, 1e-6))); }
 // sh = sombra del sol del pixel (0..1), shG = largo del gradiente de sh en pantalla (por pixel, calculado fuera de las ramas),
 // zV = distancia en vista (m), vpW = ancho de la vista en px, prjX = m_projectionParam.x

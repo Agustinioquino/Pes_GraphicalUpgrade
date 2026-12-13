@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 625;   // (12/12 tc7k1c b) 623 = ganancia del ambiente SOLO de la piel (la escribe lightmeter.cpp: x ganancia, y relacion al sol / de espaldas medida, z objetivo, w N.L; fda6 y 619b); 624.x = 1 apaga esa calibracion (0 / fila vacia = calibrada)
+constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
+// antes: constexpr int kParamCount = 625;   // (12/12 tc7k1c b) 623 = ganancia del ambiente SOLO de la piel (la escribe lightmeter.cpp: x ganancia, y relacion al sol / de espaldas medida, z objetivo, w N.L; fda6 y 619b); 624.x = 1 apaga esa calibracion (0 / fila vacia = calibrada)
 // antes: constexpr int kParamCount = 623;   // (12/12 tc7k1c) 622 = relieve fino fuera de la luz difusa de la piel (x fuerza 0 = 1, y radio mm 0 = 2, w on; fila vacia = prendido; pes_skindiffn.hlsli en las 5 pasadas del sol)
 // antes: constexpr int kParamCount = 622;   // (10/12 wn91iz) 620 = tabla de color con la curva filmica y el balance de blancos DEL MOTOR (x cuanto queda del look viejo, y blanco K 0 = 7000, z EV, w on; fila vacia = prendido; filmtone.cpp, 5f32caac t40); 621 = pie / hombro / pendiente / recorte de blancos (0 = los del motor para ese estadio y hora)
 // antes: constexpr int kParamCount = 620;   // (10/12 wn91iz) 619 = oclusion con grosor (mascara de visibilidad en pes_gtao_ps: x grosor m 0 = 0.18 + 0.4 cm/m, w on; fila vacia = prendido)
@@ -784,6 +785,10 @@ struct PerfDrawScope { uint64_t t0 = 0, c0 = 0; bool imm = false, in = false, dr
     explicit PerfDrawScope(ID3D11DeviceContext* c, bool isDraw = true) { if (g_perfOn.load(std::memory_order_relaxed)) { in = true; if (t_perfDepth++ == 0) { t0 = __rdtsc(); c0 = t_perfCall; imm = c == g_dev.imm; draw = isDraw; } } }
     ~PerfDrawScope() { if (in) { --t_perfDepth; if (t0) PerfDrawDone(t0, c0, imm, draw); } } };
 int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind); int HeadShadowCascadeMask(); int HeadShadowSlotCascade(int i);   // (03/12) sombra por personaje: cascada de cada dibujo / de cada caja
+// (13/12 tc7k1c) SSS en la textura de la piel (skintex.cpp)
+int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
+bool FaceSelInfo(const std::string& id, float* d, float p[3]);   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
+ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
