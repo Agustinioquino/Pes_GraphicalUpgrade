@@ -171,8 +171,13 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
   float spread = clamp(P.y, 0.0, 3.0) / 0.74;                      // y562 (su ini: 0.74) = cuanto se abren en abanico / se cruzan
 #ifdef PES_SHADOW
   float3 Ls = PesShadowL(zc);
-  float nl = abs(dot(Ls, nV));
-  if (dot(Ls, Ls) < 0.5 || nl < 0.08) return;
+  // (13/12 23:53, Agustin: "que tome bien el sol y no se mezcle mal con otras sombras") la sombra solo cae donde el parpado MIRA a
+  // la luz (lado visible, nL): si el parpado le da la espalda al sol ya esta en sombra y no se oscurece dos veces. Entra suave desde
+  // que la luz roza la piel (0.10) hasta 0.45 de N.L.
+  float nlS = dot(Ls, nL);
+  float nl = max(nlS, 0.0);
+  float sunK = smoothstep(0.10, 0.45, nlS);
+  if (dot(Ls, Ls) < 0.5 || nlS < 0.10) return;
 #endif
   // movimiento de pantalla de la celda (para el TAA / desenfoque)
   float4 cp = (v[0].clipCP + v[1].clipCP + v[2].clipCP) / 3.0;
@@ -187,7 +192,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     uint seed = PesHash((uint)k * 7919u + (lower ? 104729u : 0u) + 17u);   // el mismo pelo desde cualquier celda
     float uR = (k + 0.5 + (PesRnd(seed) - 0.5) * 0.8) / PES_KSLOT;
     float vS = vmin + 0.5 * dvT;
-    float vTop = vmin; float cov = 0.32; float vLen0; float off = 0.0;
+    float vTop = vmin; float cov = 0.32; float vLen0 = 0.04; float off = 0.0;
     if (prof) {
       float dist = 1.0 - tProf.SampleLevel(sLin, float2(uR, vS), 0).a;
       if (dist <= 0.0) continue;                                   // fuera de las bandas pintadas
@@ -247,7 +252,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       wid = max(wid, pxV * (P75.z > 0.5 ? 1.25 : 0.6));   // medio ancho: minimo ~1.2 px (el TAA lo afina)
 #ifdef PES_SHADOW
       { float hgt = 0.0004 + t * vLen * lenV * 0.35;               // la sombra cae sobre el ojo / parpado, corrida segun la luz
-        pp = pp - Ls * (hgt / max(nl, 0.25)); wid = wid * 1.8 + hgt * 0.05; }
+        pp = pp - Ls * (hgt / max(nl, 0.25)); wid = wid * 1.4 + hgt * 0.04; }   // (13/12) menos ancha: antes 1.8 (se apilaban)
 #endif
       float3 V = normalize(-pp);
       float3 sideV = normalize(cross(tanR, V) + 1e-6);
@@ -258,7 +263,9 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
         o.nrmV = nL;
         o.col = baseCol * 0.8; o.col2 = baseCol * float3(2.1, 1.95, 1.8);   // raiz oscura, punta castana clara
 #ifdef PES_SHADOW
-        o.tw = float3(t, side, 0.6);
+        // (13/12 23:53, Agustin: "sombras de las pestanas sin mucha opacidad") 100 + fuerza: pes_browsh_ps toma esta rama solo para
+        // pestanas (las cejas siguen igual). Fuerza = sol sobre el parpado x cobertura del pelo (uno fino tapa menos luz).
+        o.tw = float3(t, side, 100.0 + saturate(sunK * (0.35 + 0.65 * saturate(wB / max(pxV * 0.75, 1e-9)))));
 #else
         o.tw = float3(t, side, clamp(cv, 0.02, 0.98) + 2.0 * tone);
 #endif
