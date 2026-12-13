@@ -1188,16 +1188,16 @@ void UpdateTimeParams() {
               // (13/12 tc7k1c) prueba decisiva de la cuenta del sol en mundo (09/12: la decompilacion dice que en la composicion m_view es
               // camara -> mundo, o sea mundo = M l con M por filas; la fila 111 usa M^T l). Con la misma luz y la misma camara se anotan
               // las dos: la que coincida con el sol del archivo del cielo en el juego normal (sin cinematicas) es la correcta.
-              float alt = -1.0f, cx = 0, cy = 0, cz = 0;
+              float alt = -1.0f, cx = 0, cy = 0, cz = 0; float m1 = 0, m4 = 0;   // (13/12 e) sin rolido el eje derecho de la camara no tiene altura: M[4] ~ 0 si las columnas son los ejes (camara real), M[1] ~ 0 si son las filas
               { std::vector<float> L2, S2; int lf2 = -1, sf2 = -2;
                 if (NamedCBRead("LightCB", L2, &lf2) && L2.size() >= 4 && NamedCBRead("SceneCB", S2, &sf2) && S2.size() >= 44 && lf2 == sf2) {
-                    float lx = L2[0], ly = L2[1], lz = L2[2]; const float* M = &S2[32];
+                    float lx = L2[0], ly = L2[1], lz = L2[2]; const float* M = &S2[32]; m1 = M[1]; m4 = M[4];
                     cx = M[0] * lx + M[1] * ly + M[2] * lz; cy = M[4] * lx + M[5] * ly + M[6] * lz; cz = M[8] * lx + M[9] * ly + M[10] * lz;
                     float cn = sqrtf(cx * cx + cy * cy + cz * cz);
                     if (cn > 1e-6f) { cx /= cn; cy /= cn; cz /= cn; if (cy < 0) { cx = -cx; cy = -cy; cz = -cz; }
                         if (na > 1e-4f) alt = acosf(std::clamp((ax * cx + ay * cy + az * cz) / na, -1.0f, 1.0f)) * 57.2958f; } } }
-              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados | con M por filas (%.3f, %.3f, %.3f) diferencia %.1f grados%s",
-                  ax, ay, az, bx, by, bz, ang, cx, cy, cz, alt, alt < 0.0f ? " (sin la misma luz y camara)" : "");
+              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados | con M por filas (%.3f, %.3f, %.3f) diferencia %.1f grados | camara M[1] %.3f M[4] %.3f%s",
+                  ax, ay, az, bx, by, bz, ang, cx, cy, cz, alt, m1, m4, alt < 0.0f ? " (sin la misma luz y camara)" : "");
           } } }
       // (23/11 8z607v v7d) relojes crudos para los suplentes (banca.cpp, hilo del juego): x de la composicion y x de la piel de la cara
       // (SysCBP), con el numero de cuadro de la copia; en la repeticion el de la composicion quedo quieto (log 23/11 06:50)
