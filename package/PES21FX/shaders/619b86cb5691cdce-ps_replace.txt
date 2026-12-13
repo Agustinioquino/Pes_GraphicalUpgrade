@@ -73,6 +73,15 @@ Texture2D<float4> PESShadowMap : register(t29);   // PES21 (23/10): atlas del sh
 #define cmp -
 Texture1D<float4> IniParams : register(t120);
 #include "pes_common.hlsli"   // PES21 (18/10): curva del dia
+// (13/12 tc7k1c e) fila 628: en esta pasada (composicion) m_view es camara -> mundo por filas de memoria, o sea en HLSL los ejes del mundo
+// vistos desde la camara (vista -> mundo, "arriba" del mundo en la vista) son las COLUMNAS. Medido en el log "cielo:" del 13/12: con esta
+// cuenta la luz del cuadro da el sol del cielo con 0.0 grados; con las filas (lo de antes, x628 = 1) 3 a 22 grados segun la camara.
+float3 PesMvAx(int i) {
+  bool viejo = IniParams.Load(int2(628, 0)).x > 0.5;
+  float3 r = i == 0 ? float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02) : (i == 1 ? float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12) : float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22));
+  float3 c = i == 0 ? float3(g_psScene.m_view._m00, g_psScene.m_view._m10, g_psScene.m_view._m20) : (i == 1 ? float3(g_psScene.m_view._m01, g_psScene.m_view._m11, g_psScene.m_view._m21) : float3(g_psScene.m_view._m02, g_psScene.m_view._m12, g_psScene.m_view._m22));
+  return viejo ? r : c;
+}
 Texture2D<float4> StereoParams : register(t125);
 
 
@@ -240,7 +249,7 @@ float PESAirGroundVis(float3 Q, float k) {
   float3 Ld = pLc_dir.xyz;
   if (k <= 0.001 || dot(Ld, Ld) < 1e-6) return 1.0;
   Ld = normalize(Ld);
-  float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+  float3 upV = normalize(PesMvAx(1));
   if (dot(Ld, upV) < 0) upV = -upV;                                     // como el resto: el sol siempre arriba
   float luV = dot(Ld, upV);
   if (luV <= 0.03) return 1.0;
@@ -440,7 +449,7 @@ void main(
         float kCv = gmB.w > 0.85 ? clamp(P443.x, 0.0, 2.0) : 0.0;
         float zB = PESLinZ(uvB);
         if (kCv > 0.001 && zB > 0.1 && zB < 90.0) {
-          float3 upB = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+          float3 upB = normalize(PesMvAx(1));
           { float3 LdB = pLc_dir.xyz; if (dot(LdB, LdB) > 1e-6 && dot(LdB, upB) < 0) upB = -upB; }
           float3 PB = float3(((uvB * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zB, zB);
           float hB = g_psScene.m_eyepos.y + dot(PB, upB);                        // altura del pixel sobre la cancha (m)
@@ -450,7 +459,7 @@ void main(
           float topB = mmB * hTyB * 0.001 * kCv * smoothstep(0.0007, 0.0016, pxB);
           float3 NB = PESDecN(uvB); NB.z = -NB.z;
           if (topB > 0.002 && hB > -0.03 && hB < topB && dot(NB, upB) < 0.6) {
-            float3 vXB = float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02), vZB = float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22);
+            float3 vXB = PesMvAx(0), vZB = PesMvAx(2);
             float2 wB = g_psScene.m_eyepos.xz + float2(dot(PB, vXB), dot(PB, vZB));
             float2 cB = floor(wB * 250.0);
             float2 qB = frac(cB * float2(0.1031, 0.1030)); qB += dot(qB, qB.yx + 33.33);
@@ -900,7 +909,7 @@ void main(
     // hojas salia como puntitos sueltos (12 lecturas del shadow map por pixel en toda la cancha, caras de cada hoja)
     if (cmpOn && BG.w > 0.5 && zb > 0.1 && zb < 120.0 && dot(Ld, Ld) > 1e-6 && tyC != 3) {
       Ld = normalize(Ld);
-      float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upV = normalize(PesMvAx(1));
       if (dot(Ld, upV) < 0) upV = -upV;                          // el sol (o las torres) siempre estan arriba
       float3 Nb = PESDecN(uvC); Nb.z = -Nb.z;
       float fGround = saturate(0.5 - 0.5 * dot(Nb, upV));         // abajo = 1, costado = 0.5, arriba = 0
@@ -1003,7 +1012,7 @@ void main(
   { float kBp = clamp(IniParams.Load(int2(436,0)).w, 0.0, 2.0);
     float zbp = PESLinZ(uvC);
     if (cmpOn && kBp > 0.001 && tyC != 3 && zbp > 0.1 && zbp < 60.0 && IniParams.Load(int2(104,0)).x > 0.5 && IniParams.Load(int2(407,0)).x < 0.5) {
-      float3 upP = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upP = normalize(PesMvAx(1));
       { float3 LdP = pLc_dir.xyz; if (dot(LdP, LdP) > 1e-6 && dot(LdP, upP) < 0) upP = -upP; }
       float2 sP = uvC * float2(2, -2) + float2(-1, 1);
       float3 Pp = float3((sP - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zbp, zbp);
@@ -1082,7 +1091,7 @@ void main(
           // (02/12 b, video de Agustin: "al acercarse ... las sombras en la cara") la normal doblada bajo la ceja se inclinaba hacia el
           // pasto y le sacaba el cielo a la cuenca del ojo ENCIMA de lo que ya apaga la oclusion de pantalla (GTAO): cuencas casi negras
           // de cerca. Ahora se dobla de costado (nariz, dedos) pero hacia abajo casi nada: lo hondo lo sigue poniendo la GTAO
-          { float3 upB = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+          { float3 upB = normalize(PesMvAx(1));
             if (dot(Ld, upB) < 0) upB = -upB;
             float dU = dot(pesDB, upB); if (dU < -0.03) pesDB -= upB * (dU + 0.03); }
           pesSOk = (all(P556 == 0.0) ? 1.0 : saturate(P556.y)) * fB;
@@ -1095,12 +1104,12 @@ void main(
       float2 sC = uvC * float2(2, -2) + float2(-1, 1);
       Vsk = normalize(float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zsk, zsk));
       // (14/11) z512: cuanto mira la camara para abajo en este pixel (0 de costado / al horizonte, 1 recto para abajo)
-      if (tyC == 3) { float3 upD = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      if (tyC == 3) { float3 upD = normalize(PesMvAx(1));
         float3 LdD = normalize(pLc_dir.xyz); if (dot(LdD, upD) < 0) upD = -upD;
         pesDownK = saturate(IniParams.Load(int2(512,0)).z) * smoothstep(0.55, 0.95, saturate(dot(Vsk, -upD))); }
       if (SKY.w > 0.5 && (tyC != 1 || pesBallSkyK > 0.001) && tyC != 3) {
         Ld = normalize(Ld);
-        float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        float3 upV = normalize(PesMvAx(1));
         if (dot(Ld, upV) < 0) upV = -upV;
         float sunUp = saturate(dot(Ld, upV));                          // 0 = horizonte, 1 = cenit
         float day = smoothstep(0.0, 0.25, sunUp);                      // de noche (torres) casi nada
@@ -1160,7 +1169,7 @@ void main(
       float3 sc = max(pLc_color.xyz, 0.0);
       float warmD = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);   // de dia con sol (de noche las torres son frias)
       float3 LdT = normalize(pLc_dir.xyz);
-      float3 upT = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upT = normalize(PesMvAx(1));
       if (dot(LdT, upT) < 0) upT = -upT;
       float dayT = smoothstep(0.0, 0.25, saturate(dot(LdT, upT))) * warmD;
       if (dayT > 0.01) {
@@ -1192,7 +1201,7 @@ void main(
       float3 scG = max(pLc_color.xyz, 0.0);
       float warmG = saturate((scG.r / max(scG.b, 1e-4) - 0.85) * 4.0);
       float3 LdG = normalize(pLc_dir.xyz);
-      float3 upG = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upG = normalize(PesMvAx(1));
       if (dot(LdG, upG) < 0) upG = -upG;
       float dayG = smoothstep(0.0, 0.25, saturate(dot(LdG, upG))) * warmG;
       if (dayG > 0.01) {
@@ -1231,7 +1240,7 @@ void main(
       float fwd = saturate(dot(Ld, Vsk));                                // mirando hacia el sol
       float tr = pow(fwd, 3.0) * 0.8 + pow(fwd, 12.0) * 0.6;
       tr = lerp(tr, PESSunLobe(fwd, P512.w), pesLeafK);   // (14/11) x512: lobulo suave alrededor del sol (w512 ancho)
-      float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upV = normalize(PesMvAx(1));
       if (dot(Ld, upV) < 0) upV = -upV;
       float low = 1.0 - saturate(dot(Ld, upV));                          // mas fuerte con el sol bajo
       float shG = pesShMn;   // (13/11 tanda 2) w447: sin la aclarada de x440 en la sombra entera
@@ -1280,7 +1289,7 @@ void main(
       float3 scH = max(pLc_color.xyz, 0.0);
       float warmH = saturate((scH.r / max(scH.b, 1e-4) - 0.85) * 4.0);   // de dia con sol (de noche las torres son frias)
       float3 LdH = normalize(pLc_dir.xyz);
-      float3 upH = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upH = normalize(PesMvAx(1));
       if (dot(LdH, upH) < 0) upH = -upH;
       float sinEH = saturate(dot(LdH, upH));
       pesHueK = kH7 * smoothstep(0.0, 0.25, sinEH) * warmH;
@@ -1316,7 +1325,7 @@ void main(
       float day = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);
       if (day > 0.01) {
         float3 Ld = normalize(pLc_dir.xyz);
-        float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        float3 upV = normalize(PesMvAx(1));
         if (dot(Ld, upV) < 0) upV = -upV;
         float sunUp = saturate(dot(Ld, upV));
         float shG = pesShMn;   // (13/11 tanda 2) w447: sin la aclarada de x440 en la sombra entera
@@ -1394,7 +1403,7 @@ void main(
       float3 scD = max(pLc_color.xyz, 0.0);
       float warmD = saturate((scD.r / max(scD.b, 1e-4) - 0.85) * 4.0);
       float3 LdD = normalize(pLc_dir.xyz);
-      float3 upD = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upD = normalize(PesMvAx(1));
       if (dot(LdD, upD) < 0) upD = -upD;
       float dayD = smoothstep(0.0, 0.25, saturate(dot(LdD, upD))) * warmD * (1.0 - wetD);
       if (dayD > 0.01) {
@@ -1450,7 +1459,7 @@ void main(
       float kNight = 1.0 - saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);
       if (kNight > 0.01) {
         Lf = normalize(Lf);
-        float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        float3 upV = normalize(PesMvAx(1));
         if (dot(Lf, upV) < 0) upV = -upV;
         float3 lightC = sc * g_psScene.m_exposure.zzz;
         float graz = 1.0 - saturate(dot(Nsk, -Vsk));
@@ -1497,7 +1506,7 @@ void main(
       float3 sc5 = max(pLc_color.xyz, 0.0);
       float4 S114 = IniParams.Load(int2(114,0)), S415 = IniParams.Load(int2(415,0));
       float day5 = saturate((sc5.r / max(sc5.b, 1e-4) - 0.85) * 4.0) * (S114.w > 0.5 ? 1.0 : 0.35);   // sol real (luz calida); sin sol fuerte, poco
-      float3 up5 = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 up5 = normalize(PesMvAx(1));
       if (dot(Ld5, up5) < 0) up5 = -up5;
       float sinE = saturate(dot(Ld5, up5));
       if (day5 > 0.01 && sinE > 0.02) {
@@ -1517,8 +1526,8 @@ void main(
         float aC = art5 ? 0.04 : 0.30 * clmp5 * (1.0 - 0.6 * even5) * (1.0 + 0.2 * hum5) * seas5;   // matas (12 cm)
         float aT = art5 ? 0.10 : 0.35 * (1.0 - 0.4 * even5) * (1.0 + 0.1 * dryG) * seas5;          // manojos (3.5 cm)
         float tw5 = IniParams.Load(int2(23,0)).z;
-        float3 vX5 = normalize(float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02));
-        float3 vZ5 = normalize(float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22));
+        float3 vX5 = normalize(PesMvAx(0));
+        float3 vZ5 = normalize(PesMvAx(2));
         float hC5 = g_psScene.m_eyepos.y + dot(Pgeo, up5);                     // altura del pixel sobre la cancha (m)
         float2 w5 = g_psScene.m_eyepos.xz + float2(dot(Pgeo, vX5), dot(Pgeo, vZ5));
         float2 L5 = float2(dot(Ld5, vX5), dot(Ld5, vZ5)); L5 = dot(L5, L5) > 1e-8 ? normalize(L5) : float2(1.0, 0.0);
@@ -1679,7 +1688,7 @@ void main(
       float kNight = 1.0 - saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);   // 1 = luz fria de torres
       if (kNight > 0.01) {
         Ld0 = normalize(Ld0);
-        float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        float3 upV = normalize(PesMvAx(1));
         if (dot(Ld0, upV) < 0) upV = -upV;
         float3 lightC = sc * g_psScene.m_exposure.zzz;
         float roughT = saturate(gmC.x);
@@ -1791,7 +1800,7 @@ void main(
       float3 sc = max(pLc_color.xyz, 0.0);
       float warmD = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);
       float3 LdA = normalize(pLc_dir.xyz);
-      float3 upA = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upA = normalize(PesMvAx(1));
       if (dot(LdA, upA) < 0) upA = -upA;
       float sunUpA = saturate(dot(LdA, upA));
       float dayA = smoothstep(0.0, 0.25, sunUpA) * warmD;
@@ -2009,7 +2018,7 @@ void main(
       // el sol y la camara. Solo hojas casi verticales (las 3D y las tarjetas de cerca), hasta 6 m, al sol (shS3) y de dia. Misma opcion w513
       float kA3 = kW3 * saturate((6.0 - zsk) / 3.0);
       if (kA3 > 0.001) {
-        float3 upS = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12));   // arriba en el espacio de Nsk (z dada vuelta)
+        float3 upS = normalize((PesMvAx(1) * float3(1.0, 1.0, -1.0)));   // arriba en el espacio de Nsk (z dada vuelta)
         if (dot(upS, Ld3) < 0.0) upS = -upS;   // el sol siempre arriba (como upB)
         float nU3 = dot(Nsk, upS);
         float vert3 = saturate((1.0 - abs(nU3)) * 2.0);   // 0 en el suelo y en las tarjetas planas
@@ -2045,7 +2054,7 @@ void main(
           if (wL > 0.0 && abs(PESLinZ(uvL) - zsk) < 0.02 * zsk + 0.15) chalk = max(chalk, wL * lL * lerp(0.55, 1.0, 1.0 - fL + 0.45));
         }
         if (chalk > 0.001) {
-          float3 upL = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, -g_psScene.m_view._m12)); if (dot(upL, Ld3) < 0.0) upL = -upL;
+          float3 upL = normalize((PesMvAx(1) * float3(1.0, 1.0, -1.0))); if (dot(upL, Ld3) < 0.0) upL = -upL;
           float eL = saturate(dot(upL, Ld3));   // la linea es horizontal: recibe el sol por su seno de altura
           float vL = saturate(1.0 - abs(dot(Nsk, upL)));   // las hojas verticales la reciben de costado; el suelo plano casi nada
           r2.xyz += sc3 * g_psScene.m_exposure.zzz * eL * chalk * shS3 * (0.06 + 0.22 * vL) * kL3;
@@ -2214,7 +2223,7 @@ void main(
         if (dot(LdN, LdN) > 1e-6 && dot(nN, nN) > 1e-6) {
           LdN = normalize(LdN); nN = normalize(nN);
           nlN = saturate(dot(nN, LdN));
-          float3 upN3 = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+          float3 upN3 = normalize(PesMvAx(1));
           if (dot(LdN, upN3) < 0) upN3 = -upN3;
           upN613 = dot(nN, upN3) * smoothstep(0.0, 0.2, dot(LdN, upN3));                                 // de noche (sin sol arriba) no hay cielo que mande
           // (08/12 vn3y3i) 523: el lado abierto de la sombra del estadio = el contrario al sol (ver abajo)
@@ -2289,9 +2298,9 @@ void main(
     float4 RS = IniParams.Load(int2(151,0)), SKr = IniParams.Load(int2(150,0));
     if (cmpOn && RS.x > 0.5 && geoOk && SKr.y > 0.01 && (tyC != 1 || pesBallSkyK > 0.001) && tyC != 3 && gmC.y > 0.004 && zsk < 300.0) {
       float3 Rv = reflect(Vsk, Nsk);
-      float3 vXr = float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02);
-      float3 vYr = float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12);
-      float3 vZr = float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22);
+      float3 vXr = PesMvAx(0);
+      float3 vYr = PesMvAx(1);
+      float3 vZr = PesMvAx(2);
       float3 Rw = normalize(float3(dot(Rv, vXr), dot(Rv, vYr), dot(Rv, vZr)));
       float roughE = saturate(gmC.x);
       float uE = atan2(Rw.z, Rw.x) * 0.15915494 + 0.5;
@@ -2300,7 +2309,7 @@ void main(
       float3 eB = PESSkyEnv.SampleLevel(g_samplerLinear_Wrap_s, float3(uE, vE, 1), 0).xyz;
       float3 env = lerp(eS, eB, saturate(roughE * 1.7));
       // hacia abajo: el pasto al sol (albedo tipico x (sol + cielo)); lo aspero ya lo trae la capa desenfocada
-      float4 SW = IniParams.Load(int2(111,0));
+      float4 SW = IniParams.Load(int2(111,0)); { float4 SR = IniParams.Load(int2(629,0)); if (IniParams.Load(int2(628,0)).x < 0.5 && dot(SR.xyz, SR.xyz) > 0.5) SW = SR; }
       float3 gnd = float3(0.10, 0.17, 0.05) * (saturate(SW.y) + SKr.w) * (RS.w > 0 ? saturate(RS.w) : 1.0);
       env = lerp(env, lerp(gnd, eB, saturate(roughE * 1.2)), saturate(-Rw.y * 10.0));
       // BRDF de entorno (aprox. analitica de Karis): especular del G-buffer 0.5 = F0 0.04
@@ -2393,7 +2402,7 @@ void main(
     bool d554 = all(P554 == 0.0);
     bool on554 = d554 || P554.w > 0.5;
     float fzK = d554 ? 1.0 : max(P554.x, 0.0), fzR = d554 ? 0.5 : P554.y, tlK = d554 ? 1.0 : max(P554.z, 0.0);
-    float3 upF = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+    float3 upF = normalize(PesMvAx(1));
     float3 LdF = pLc_dir.xyz; bool sunF = dot(LdF, LdF) > 1e-6; if (sunF) LdF = normalize(LdF);
     if (sunF && dot(LdF, upF) < 0) upF = -upF;
     float3 sunF3 = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
@@ -2468,9 +2477,9 @@ void main(
         if (kT > 0.001) {
           float3 Nm = normalize(Nsk + upF * 0.9);
           float3 Rv = reflect(Vsk, Nm);
-          float3 vXr = float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02);
-          float3 vYr = float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12);
-          float3 vZr = float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22);
+          float3 vXr = PesMvAx(0);
+          float3 vYr = PesMvAx(1);
+          float3 vZr = PesMvAx(2);
           float3 Rw = normalize(float3(dot(Rv, vXr), dot(Rv, vYr), dot(Rv, vZr)));
           float uE = atan2(Rw.z, Rw.x) * 0.15915494 + 0.5;
           float vE = clamp(sqrt(saturate(asin(saturate(Rw.y)) / 1.5707963)), 0.5 / 16.0, 1.0 - 0.5 / 16.0);
@@ -2495,9 +2504,9 @@ void main(
     float4 SKg2 = IniParams.Load(int2(150,0)); float kSk2 = clamp(IniParams.Load(int2(436,0)).y, 0.0, 2.0);
     if (cmpOn && geoOk && kSk2 > 0.001 && tyC == 3 && SKg2.y > 0.01 && zsk < 400.0) {
       float3 RvG = reflect(Vsk, Nsk);
-      float3 RwG = normalize(float3(dot(RvG, float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02)),
-                                    dot(RvG, float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12)),
-                                    dot(RvG, float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22))));
+      float3 RwG = normalize(float3(dot(RvG, PesMvAx(0)),
+                                    dot(RvG, PesMvAx(1)),
+                                    dot(RvG, PesMvAx(2))));
       float rgG = saturate(gmC.x);
       float uSkG = atan2(RwG.z, RwG.x) * 0.15915494 + 0.5;
       float vSkG = clamp(sqrt(saturate(asin(saturate(RwG.y)) / 1.5707963)), 0.5 / 16.0, 1.0 - 0.5 / 16.0);
@@ -2520,7 +2529,7 @@ void main(
     if (cmpOn && geoOk && SR.w > 0.5 && SR.z > 0.001 && tyC == 3 && zsk < (SR.y > 0.0 ? SR.y : 30.0)) {
       float wetW = abs(IniParams.Load(int2(114,0)).x - 1.0) < 0.5 ? 1.0 : 0.0;
       if (wetW > 0.5) {
-        float3 upW = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        float3 upW = normalize(PesMvAx(1));
         if (dot(upW, -Vsk) < 0.0) upW = -upW;   // la camara siempre esta sobre la cancha
         float3 Nw = normalize(lerp(upW, Nsk, 0.2));
         float3 Rw2 = reflect(Vsk, Nw);
@@ -2603,7 +2612,7 @@ void main(
     float3 Ld = pLc_dir.xyz;
     if (cmpOn && ATM.w > 0.5 && dot(Ld, Ld) > 1e-6) {
       Ld = normalize(Ld);
-      float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upV = normalize(PesMvAx(1));
       float sunUp = saturate(abs(dot(Ld, upV)));
       float3 sc = max(pLc_color.xyz, 0.0);
       float kSun = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);          // sol de verdad vs. luz fria de torres
@@ -2620,7 +2629,7 @@ void main(
     float3 Ld = pLc_dir.xyz;
     if (cmpOn && dot(Ld, Ld) > 1e-6) {
       Ld = normalize(Ld);
-      float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upV = normalize(PesMvAx(1));
       float3 sc = max(pLc_color.xyz, 0.0);
       float kSun = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);
       PESDay dy = PESDayCurve(saturate(abs(dot(Ld, upV))), kSun);
@@ -2663,7 +2672,7 @@ void main(
       if (dP > 0.05) {
         float3 Vd = Pv / dP;
         float dE = min(dP, maxD);
-        float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+        float3 upV = normalize(PesMvAx(1));
         if (dot(Ld, upV) < 0) upV = -upV;                                  // como el rebote del pasto: el sol siempre arriba
         float cosT = dot(Vd, Ld);
         float g = clamp(VL.z, 0.0, 0.95);
@@ -2741,7 +2750,7 @@ void main(
       float pollen = artM ? 0.15 : clamp(mmM / 28.0, 0.7, 1.8) * seasM;
       float dust = (0.25 + 0.6 * wearM + (artM ? 0.4 : 0.0)) * (1.0 + 0.8 * dryM);
       float densM = kM * dayM * (1.0 - rainM) * saturate((pollen + dust) * (1.0 + 0.4 * dewM) * 0.6);
-      float3 upM = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upM = normalize(PesMvAx(1));
       if (dot(LdM, upM) < 0) upM = -upM;
       float zM = PESLinZ(uvC); if (!(zM > 0.0) || !(zM < 1e5)) zM = 1e5;
       float3 PvM = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zM, zM);
@@ -2751,8 +2760,8 @@ void main(
       float vyM = dot(VdM, upM);
       if (densM > 0.002 && fwM > 0.2 && abs(vyM) > 1e-4) {
         float ph = pow(saturate(fwM), 5.0) * 1.2 + pow(saturate(fwM), 40.0) * 4.0;   // la luz que pasa casi derecho (polen, gotitas)
-        float3 vXM = normalize(float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02));
-        float3 vZM = normalize(float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22));
+        float3 vXM = normalize(PesMvAx(0));
+        float3 vZM = normalize(PesMvAx(2));
         float twM = IniParams.Load(int2(23,0)).z;
         float aW = radians(IniParams.Load(int2(84,0)).z);
         float2 wdM = float2(cos(aW), sin(aW));
@@ -2869,7 +2878,7 @@ void main(
       if (along > 0 && along < R * sl && perp < 2.5) o0.xyz = col;                           // linea hacia el sol
       if (length(d - sdn * R * sl) < 7.0) o0.xyz = col;                                      // punto = el sol
       if (r < 3.0) o0.xyz = float3(1, 0, 0);                                                 // centro = camara
-      float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+      float3 upV = normalize(PesMvAx(1));
       float elev = saturate(abs(dot(Ld, upV)));
       float2 b = v0.xy - float2(C.x - R, C.y + R * 1.25);
       if (b.y > 0 && b.y < 6.0 && b.x > 0 && b.x < 2.0 * R) o0.xyz = (b.x < 2.0 * R * elev) ? float3(1.0, 0.6, 0.1) : float3(0.25, 0.25, 0.25);

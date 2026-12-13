@@ -66,7 +66,8 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
           float ndlSk = 0.0;
           if (cat == 1 && nearM) {
             float4 SWk = IniParams.Load(int2(111, 0));
-            bool skyK = false; { float4 SSk = IniParams.Load(int2(312, 0)); if (SSk.w > 0.5 && SSk.y > 0.0) { SWk.xyz = SSk.xyz; skyK = true; } }
+            bool skyK = false; { float4 SRk = IniParams.Load(int2(629, 0)); if (IniParams.Load(int2(628, 0)).x < 0.5 && dot(SRk.xyz, SRk.xyz) > 0.5) { SWk.xyz = SRk.xyz; skyK = true; } }   // (13/12 e) sol en el mundo real
+            { float4 SSk = IniParams.Load(int2(312, 0)); if (SSk.w > 0.5 && SSk.y > 0.0) { SWk.xyz = SSk.xyz; skyK = true; } }
             float3 nV = DecN(nb); nV.z = -nV.z;   // convencion de la posicion en vista (z hacia adelante)
             // (13/12 tc7k1c) vista -> mundo: con las COLUMNAS de m_view. El log del 13/12 ("cielo:") lo midio: con esta cuenta la luz del cuadro da el sol
             // del archivo del cielo con 0.0 grados de diferencia en todo el partido; con las filas (lo de antes) 3 a 22 grados segun la camara,
