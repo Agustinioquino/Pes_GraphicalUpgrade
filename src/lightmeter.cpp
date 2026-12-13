@@ -15,7 +15,7 @@
 //    sombra / de espaldas N.L < -0.2) y calibra una ganancia del ambiente SOLO de la piel (623.x, la leen fda6 y 619b) para que
 //    la relacion llegue a la de un cielo despejado para una cara (sol de frente contra la cara de espaldas, con el cielo, el
 //    rebote del pasto y lo que tapa el estadio), comprimida igual que la del pasto (z126). 623: x ganancia aplicada, y relacion
-//    medida (normalizada a sol de frente), z objetivo (la escribe la DLL, no tocar). 624: x = 1 apaga (0 o fila vacia = calibrada).
+//    medida (normalizada a sol de frente), z objetivo (la escribe la DLL, no tocar). 624: x = 1 apaga (0 o fila vacia = calibrada); y = 1 calibracion rapida de antes (13/12: ahora estable entre camaras).
 #include "core.h"
 #include <d3d11_1.h>
 #include <atomic>
@@ -41,6 +41,7 @@ static UINT s_mW = 0, s_mH = 0; static double s_resT = -100.0;   // (13/12 tc7k1
 static float s_gain = 1.0f, s_target = 0.0f, s_ratio[3] = {}, s_tintSh = 0.0f, s_tintLit = 0.0f;
 static float s_skGain = 1.0f, s_skTarget = 0.0f, s_skRatio = 0.0f, s_skNdl = 0.0f;   // (12/12 tc7k1c) piel: ganancia propia del ambiente
 static double s_lastUpd = 0;
+static int s_calMatch = -1; static double s_calStart = 0;   // (13/12 tc7k1c) calibracion estable entre camaras
 // (20/10) exposicion estable: brillo del pasto al sol (despues de la exposicion del motor) promediado corto y largo
 static float s_eShort = 0.0f, s_eLong = 0.0f, s_expC = 1.0f; static int s_expMatch = -1; static double s_lastExp = 0;
 // (23/10) cortes de camara del motor (camhook.cpp): la medida tomada despues de un corte es la primera de la toma nueva
@@ -259,8 +260,22 @@ void LightMeterPresent() {
         // (02/11) piso 0.45 -> 0.2: en Villarreal (40 grados) la ganancia quedaba clavada en el piso con el pasto a 2.1 contra 4.9
         // del objetivo ("chato"); el modelo pedia ~0.16
         gFull = std::clamp(gFull, 0.2f, 1.8f);
+        // (13/12 tc7k1c) ESTABILIDAD: en su luz.txt del 12/12 la ganancia saltaba 0.36 <-> 1.56 entre tomas (pasto sol/sombra 3.5 a 11
+        // segun la camara: hojas 3D de cerca, pocas muestras de sombra) y la sombra de dia se aclaraba u oscurecia al cambiar de camara.
+        // La luz del cielo no depende de la camara: solo cuentan medidas con bastante pasto al sol Y a la sombra, y despues de los
+        // primeros 15 s del partido la ganancia se mueve en ~30 s (en escala log y con cada paso limitado). 624.y = 1 vuelve a lo de antes.
+        bool calOld = g_cfg.live[624][1] > 0.5f;
+        if (g_matchGen.load() != s_calMatch) { s_calMatch = g_matchGen.load(); s_calStart = t; }
+        bool settle = t - s_calStart < 15.0;
+        bool good = s_res.valid && s_res.n[0] >= 3000.0f && s_res.n[1] >= 3000.0f;
         float a = (float)(1.0 - exp(-dt / 2.5));
-        s_gain += (gFull - s_gain) * a;
+        if (calOld) s_gain += (gFull - s_gain) * a;
+        else if (!sunny || elev <= 4.0f) s_gain += (gFull - s_gain) * a;
+        else if (good) {
+            float aS = settle ? a : (float)(1.0 - exp(-dt / 30.0));
+            float d = std::clamp(std::log(gFull / (std::max)(s_gain, 0.05f)), -0.7f, 0.7f);
+            s_gain *= std::exp(d * aS);
+        }
         s_gain = std::clamp(s_gain, 0.2f, 1.8f);
         // (12/12 tc7k1c) piel: la misma cuenta con su propia ganancia (relativa a la del pasto). Sin medida util (sin piel de los
         // dos lados en pantalla) se mantiene; de noche, sin sol o con 624 apagada vuelve a 1
@@ -275,7 +290,13 @@ void LightMeterPresent() {
             gSk = k > 0.05f ? 1.0f + (gWant - 1.0f) / k : 1.0f;
         }
         gSk = std::clamp(gSk, 0.3f, 1.5f);
-        s_skGain += (gSk - s_skGain) * a;
+        bool goodSk = s_res.valid && s_res.n[2] >= 1500.0f && s_res.n[3] >= 1500.0f;
+        if (calOld || !skOn || !sunny || elev <= 4.0f) s_skGain += (gSk - s_skGain) * a;
+        else if (goodSk) {   // (13/12) la piel tambien saltaba 0.44 <-> 1.38 entre tomas: mismas reglas que el pasto
+            float aS = settle ? a : (float)(1.0 - exp(-dt / 30.0));
+            float d = std::clamp(std::log(gSk / (std::max)(s_skGain, 0.05f)), -0.7f, 0.7f);
+            s_skGain *= std::exp(d * aS);
+        }
         s_skGain = std::clamp(s_skGain, 0.3f, 1.5f);
     }
     p125[0] = 1.0f + (s_gain - 1.0f) * k;
