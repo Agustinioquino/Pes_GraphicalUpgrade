@@ -36,9 +36,9 @@
 
 Texture1D<float4> IniParams : register(t120);
 #include "pes_face_tess_player.hlsli"   // (04/11 m) multiplicadores por jugador (b10)
+#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello: la union soldada con el torso
 #if PES_TESS_BODY
 #include "pes_limb_relief.hlsli"   // (08/11) relieve de manos, brazos y piernas (w376): alturas en 3D sobre el reposo
-#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello: la union soldada con el torso
 // (08/11 n, Agustin: "agrega opciones de teselacion para las manos ... por partes tambien ... en especial en los dedos") opciones POR
 // PARTE del cuerpo, multiplicadores sobre lo general (fila 364 / y357 / w376): 417 manos, 419 brazos, 420 piernas (x teselar 1/0,
 // y densidad, z relieve, w redondeo); 418 dedos dentro de la mano (x densidad, y redondeo, z forma 0 Phong .. 1 curva cubica PN,

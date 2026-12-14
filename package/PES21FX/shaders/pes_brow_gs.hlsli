@@ -42,6 +42,7 @@ cbuffer PESHair : register(b11)
 }
 Texture1D<float4> IniParams : register(t120);
 #include "pes_face_tess_player.hlsli"   // (04/11 m) teselacion por jugador: la DLL copia el b10 del DS de la cara al GS
+#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello
 #ifdef PES_SHADOW
 // (04/11 k) modo SOMBRA DE CONTACTO (pes_browsh_*_gs): la luz principal del dibujo (b0 del PS, la DLL la pasa al GS)
 cbuffer cPSSystem : register(b0)
@@ -50,7 +51,6 @@ cbuffer cPSSystem : register(b0)
 }
 // direccion HACIA la luz en la vista (como PesBrowAniso del PS: fila 50.z = 0 -> la luz viene en el mundo)
 #include "pes_brow_light.hlsli"
-#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello
 float3 PesShadowL(float vz) {   // (04/11 o) la luz real (pes_brow_light.hlsli)
   return PesBrowLightDir(m_view[0].xyz, m_view[1].xyz, m_view[2].xyz, g_psSystem.m_dominantLightDir.xyz, vz);
 }

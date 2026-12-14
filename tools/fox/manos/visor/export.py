@@ -88,8 +88,18 @@ def b64(a): return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 # (14/12, Agustin: "agrega una vista wireframe quiero ver la union") aristas de cada grupo (torso, brazos + manos, cabeza) despues de los
 # triangulos: interiores y de borde (abiertas, 1 triangulo) por separado, para pintar los bordes de otro color
 wire = []; lines = []; off = sum(x.size for x in idx)
-for g, sl in ((0, slice(0, 3)), (1, slice(3, 6)), (2, slice(6, None))):
+# CUERPO_ORIG: cuerpo de antes de soldar el cuello -> los triangulos nuevos (usan vertices agregados) van en su propio grupo (3, celeste)
+_orig = [Mesh(os.environ['CUERPO_ORIG'], i).P.shape[0] for i in (1, 2)] if os.environ.get('CUERPO_ORIG') else None
+_starts = np.cumsum([0] + [len(m.P) for m in allm])
+def _grp(g, sl):
     F_ = np.concatenate(idx[sl]) if idx[sl] else np.zeros((0, 3), np.uint32)
+    if _orig is None or g not in (0, 3): return F_
+    newm = np.zeros(len(F_), bool); o = 0
+    for k in range(2):
+        f = idx[k]; newm[o:o + len(f)] = (f >= _starts[k] + _orig[k]).any(1); o += len(f)
+    return F_[~newm] if g == 0 else F_[newm]
+for g, sl in ((0, slice(0, 3)), (1, slice(3, 6)), (2, slice(6, None)), (3, slice(0, 3))):
+    F_ = _grp(g, sl)
     if not len(F_): continue
     e = np.sort(np.concatenate([F_[:, [0, 1]], F_[:, [1, 2]], F_[:, [2, 0]]]), 1); u, c = np.unique(e, axis=0, return_counts=True)
     for kind, sel in ((0, c > 1), (1, c == 1)):
