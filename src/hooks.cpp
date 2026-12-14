@@ -2001,6 +2001,7 @@ template<int V> static void HairGeoReplay(ID3D11DeviceContext* c, DrawScope& ds)
       if (!ok) return; }   // solo en el G-buffer
     if (!HairGeoBegin(c)) return;
     if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
+    HairGeoDrawn(c);   // (14/12) cierra el contador de la placa: solo los pelos
     HairStrandReplay<V>(c, ds);
     HairGeoEnd(c);
 }

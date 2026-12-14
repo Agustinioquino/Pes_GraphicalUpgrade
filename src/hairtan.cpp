@@ -27,6 +27,14 @@ static std::atomic<bool> s_dirty{false}, s_clean{false};
 static std::atomic<int> s_draws{0}, s_fail{0};
 static double s_logT = 0;
 static std::atomic<int> s_geoDraws{0};   // hebras reales desde las tarjetas (fila 640)
+// (14/12 18:5x, Agustin: "seguro que se renderiza? no note ningun cambio") CONTADOR REAL DE LA PLACA: cada dibujo repetido va
+// dentro de una consulta de estadisticas del pipeline (D3D11_QUERY_PIPELINE_STATISTICS): cuantos triangulos solto el GS, cuantos
+// quedaron en pantalla y cuantos pixeles pinto el PS. Se lee en Present sin esperar (DO_NOT_FLUSH) y va al log cada 30 s.
+static constexpr int kGeoQ = 16;
+static ID3D11Query* s_geoQ[kGeoQ] = {}; static int s_geoQSt[kGeoQ] = {};   // 0 libre, 1 grabando, 2 esperando el resultado
+static bool s_geoQTried = false;
+static thread_local int t_geoQ = -1;
+static uint64_t s_geoGsTri = 0, s_geoRasTri = 0, s_geoPix = 0, s_geoIn = 0; static int s_geoQRead = 0;
 
 // Igual que la mascara de la boca (cierre CFG del 05/11): nada se libera mientras el juego corre; lo viejo queda guardado
 static std::vector<IUnknown*> s_retired;
@@ -94,12 +102,28 @@ void HairStrandPresent() {
     }
     // fila 639 (no va al ini): x = 1 el buffer existe y esta limpio -> los PS del pelo dejan de torcer la normal y el sol usa las hebras
     { float* R = g_cfg.live[639]; R[0] = (HairStrandOn() && s_clean.load() && s_ps[0] && s_ps[1]) ? 1.0f : 0.0f; R[1] = R[2] = R[3] = 0.0f; }
+    if (g_dev.imm) {   // resultados de la placa del contador de pelos (fila 640)
+        std::lock_guard<std::mutex> lk(s_mx);
+        for (int i = 0; i < kGeoQ; i++) if (s_geoQ[i] && s_geoQSt[i] == 2) {
+            D3D11_QUERY_DATA_PIPELINE_STATISTICS st{};
+            if (g_dev.imm->GetData(s_geoQ[i], &st, sizeof(st), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK) {
+                s_geoIn += st.IAPrimitives; s_geoGsTri += st.GSPrimitives; s_geoRasTri += st.CPrimitives; s_geoPix += st.PSInvocations; s_geoQRead++;
+                s_geoQSt[i] = 0;
+            }
+        }
+    }
     double t = Now();
     if (t - s_logT > 30.0) {
         s_logT = t;
         int d = s_draws.exchange(0), f = s_fail.exchange(0);
         if (d || f) Log("pelo con hebras (30 s): %d dibujos de pelo con su direccion de hebra guardada, %d sin poder (buffer %ux%u)", d, f, s_w, s_h);
-        if (int g = s_geoDraws.load()) { if (g > 1) { s_geoDraws = 1; Log("pelo, hebras reales (640) (30 s): %d dibujos de tarjetas con hebras", g - 1); } }
+        if (int g = s_geoDraws.load()) { if (g > 1) { s_geoDraws = 1;
+            std::lock_guard<std::mutex> lk(s_mx);
+            Log("pelo, hebras reales (640) (30 s): %d dibujos de tarjetas con hebras | placa (%d dibujos medidos): %llu triangulos de tarjeta entraron, "
+                "el GS solto %llu triangulos (%llu pelos), %llu quedaron en pantalla, %llu pixeles pintados%s", g - 1, s_geoQRead,
+                (unsigned long long)s_geoIn, (unsigned long long)s_geoGsTri, (unsigned long long)(s_geoGsTri / 2), (unsigned long long)s_geoRasTri,
+                (unsigned long long)s_geoPix, s_geoQRead == 0 ? " (SIN MEDIDAS: la placa no devolvio resultados)" : (s_geoGsTri == 0 ? " -> NO SALE NINGUN PELO" : ""));
+            s_geoGsTri = s_geoRasTri = s_geoPix = s_geoIn = 0; s_geoQRead = 0; } }
     }
 }
 
@@ -152,11 +176,28 @@ bool HairGeoBegin(ID3D11DeviceContext* c) {
     if (s_geoRS) c->RSSetState(s_geoRS);
     c->GSSetShader(s_geoGS, nullptr, 0);
     p.on = true;
+    {
+        std::lock_guard<std::mutex> lk(s_mx);
+        if (!s_geoQTried) {
+            s_geoQTried = true;
+            D3D11_QUERY_DESC qd{}; qd.Query = D3D11_QUERY_PIPELINE_STATISTICS;
+            for (auto& q : s_geoQ) if (FAILED(g_dev.dev->CreateQuery(&qd, &q))) q = nullptr;
+        }
+        t_geoQ = -1;
+        for (int i = 0; i < kGeoQ; i++) if (s_geoQ[i] && s_geoQSt[i] == 0) { s_geoQSt[i] = 1; t_geoQ = i; break; }
+    }
+    if (t_geoQ >= 0) c->Begin(s_geoQ[t_geoQ]);
     if (s_geoDraws.fetch_add(1) == 0) Log("pelo, hebras reales (640): primer dibujo de tarjetas repetido con el GS de hebras");
     return true;
 }
+// justo despues del dibujo de los pelos (antes de la copia al buffer de hebras, que no se cuenta)
+void HairGeoDrawn(ID3D11DeviceContext* c) {
+    if (t_geoQ < 0) return;
+    c->End(s_geoQ[t_geoQ]); std::lock_guard<std::mutex> lk(s_mx); s_geoQSt[t_geoQ] = 2; t_geoQ = -1;
+}
 void HairGeoEnd(ID3D11DeviceContext* c) {
     GeoSaved& p = t_geo; if (!p.on) return;
+    HairGeoDrawn(c);
     c->GSSetShader(nullptr, nullptr, 0);
     c->GSSetConstantBuffers(2, 1, &p.b2); c->GSSetShaderResources(120, 1, &p.t120); c->GSSetShaderResources(0, 1, &p.t0); c->GSSetSamplers(0, 1, &p.s0);
     c->RSSetState(p.rs);

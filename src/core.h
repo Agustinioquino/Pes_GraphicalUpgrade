@@ -776,7 +776,7 @@ ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMas
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): direccion real de cada hebra para la luz del sol (t61 de las pasadas del sol)
 bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
-bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
+bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c); void HairGeoDrawn(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
 enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGpuZoneN };
 void GpuMeterHookDevice(ID3D11Device* d); void GpuMeterPresent(); std::string GpuMeterSummary(); void GpuMeterCrashInfo(FILE* f, EXCEPTION_POINTERS* ep);
