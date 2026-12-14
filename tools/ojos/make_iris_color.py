@@ -121,6 +121,8 @@ def gb2(a, sg):
     return np.fft.irfft2(F * H, s=a.shape[:2], axes=(0, 1)).astype(np.float32)
 
 
+SHADE_KEEP = 0.40    # (14/12 00:59, Agustin: "un poco de esa sombra pintada no esta mal, lo hace ver mas realista") parte de la luz pintada que queda
+EDGE_A, EDGE_B = 0.74, 0.96   # (01:00, "en el original el detalle se va perdiendo en los bordes") el iris que se ve termina en 0.87
 R_PUP = 0.375       # borde de la pupila de las originales, en radios de iris (0.092 UV; es el mismo en las 11)
 
 
@@ -188,7 +190,8 @@ def remake(img, name, seed, info=None):
     px_t = (1 / 256.0) / (0.65 * R_IRIS) / (2 * np.pi) * NT               # y en columnas (a 0.65 del radio del iris)
     b1 = gblur(P, 0.9 * px_r, 0.9 * px_t); b3 = gblur(P, 3.0 * px_r, 3.0 * px_t)
     zone = smooth(rp + 0.005, rp + 0.06, rho)
-    P = P + (0.75 * (P - b1) + 0.35 * (b1 - b3)) * (zone * (1 - 0.7 * smooth(0.95, 1.08, rho)))[..., None]
+    efade = 1 - 0.70 * smooth(EDGE_A, EDGE_B, rho)                         # hacia el borde el detalle se pierde, como en la original
+    P = P + (0.75 * (P - b1) + 0.35 * (b1 - b3)) * (zone * efade)[..., None]
     # --- 4. detalle que a 256 no entraba, guiado por el dibujo original (donde hay fibras se suman hebras; donde es liso, casi nada)
     Lb = np.maximum(gblur(L, 2.5 * px_r, 2.5 * px_t), 1e-4)
     env = np.sqrt(np.maximum(gblur((L / Lb - 1) ** 2, 5 * px_r, 5 * px_t), 0))        # contraste local del original
@@ -206,11 +209,14 @@ def remake(img, name, seed, info=None):
     # surcos de contraccion: 3 o 4 arcos finos concentricos en la zona ciliar (se ven en casi todo iris real, mas en los oscuros)
     ph = rho * 8.5 + 0.35 * bandnoise(rng, 0, 5, 2.0)
     fur = np.exp(-((ph % 1.0) - 0.5) ** 2 / 0.012) * smooth(0.58, 0.68, rho) * (1 - smooth(0.88, 0.96, rho)) * smooth(-0.2, 0.9, bandnoise(rng, 0, 4, 1.5))
-    det = (0.085 * fine * clump * (0.45 + 0.55 * env) + 0.06 * lace * colz * env + 0.020 * grain - 0.045 * fur) * amt * zone * limb
+    det = (0.085 * fine * clump * (0.45 + 0.55 * env) + 0.06 * lace * colz * env + 0.020 * grain - 0.045 * fur) * amt * zone * limb * efade
     # las hebras claras tiran a blanquecinas y los huecos al color saturado del fondo (capas semitransparentes)
     Lp = (P @ LUM)[..., None]
     up_ = np.clip(det, 0, None)[..., None]; dn = np.clip(-det, 0, None)[..., None]
     P = P * (1 - 0.9 * dn) + (0.55 * P + 0.45 * Lp) * 1.9 * up_
+    # borde difuminado: el dibujo se va velando hacia el limbo (no termina en un corte nitido)
+    soft = gblur(P, 2.2 * px_r, 2.2 * px_t)
+    P = P + (soft - P) * (0.60 * smooth(EDGE_A + 0.04, EDGE_B + 0.06, rho))[..., None]
     # --- 5. pupila redonda del mismo tamano + ribete pupilar
     n_r = bandnoise(rng, 0, 40, 0.01)[0:1, :]
     ruffw = 0.010 + 0.004 * n_r
@@ -239,7 +245,7 @@ if __name__ == "__main__":
         name = "eye_color_sub_" + nm
         if only and nm[:2] not in only: continue
         tpl = tpls[nm]; info = {}
-        pol = remake(clean[nm], nm, 9100 + 37 * i, info)
+        pol = remake(clean[nm] * (Smap ** SHADE_KEEP)[..., None], nm, 9100 + 37 * i, info)
         img = polar_to_cart(pol, S)
         rng = np.random.default_rng(5 + i)
         q = np.clip(img * 255 + rng.uniform(-0.5, 0.5, img.shape), 0, 255).round().astype(np.uint8)   # tramado: sin bandas en lo oscuro
