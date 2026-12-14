@@ -653,12 +653,13 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // (08/11) vistas de depuracion: Agustin: "opciones de diagnostico y debug de opciones avanzadas, sombras, efectos". Se juntan aca
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
-static const float kV12[] = { 2, 3, 4, 5, 6, 7, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };   // (03/12 sg9jj5) vista real de la luz (619b)
+static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
+static const float kV3[] = { 1, 2, 3 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const DebugParam kDebugParams[] = {
     { 510, 0, 0.5f, 0.0f, "Viento: prueba (leve de costado, desde abajo, tormenta maxima, racha cada 3 s, calma, a mano)", "Viento", kV510, 6 },   // (14/11 sk9ema) wind.cpp
-    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, resolucion)", "Diagnostico", kV12, 7 },
+    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, resolucion)", "Diagnostico", kV12, 13 },
     { 380, 3, 0.5f, 0.0f, "Vista de prueba de la luz del editor", "Editor", kV380, 5 },
     { 393, 0, 0.5f, 0.0f, "Pasto del mod bajo el jugador (editor, experimento)", "Editor", kV1, 1 },
     { 392, 0, 0.5f, 0.0f, "Menus del juego ocultos (vista completa del editor)", "Editor", kV1, 1 },
@@ -666,7 +667,11 @@ static const DebugParam kDebugParams[] = {
     { 429, 0, 0.5f, 0.0f, "Vista del motor (luz, normales, albedo, profundidad, oclusion, sombra, material)", "Diagnostico", kV429, 10 },   // (11/11 3icxbh) pes_vista_motor.hlsli
     { 429, 1, 0.5f, 0.0f, "Vista del motor: alambre", "Diagnostico", kV1, 1 },
     // (03/12 sg9jj5, Agustin: "incluye vistas debug reales para la luz y todo lo visto en el shader") los valores que la composicion 619b USA de verdad
-    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 12 },
+    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 13 },
+    // (14/12 tc7k1c, Agustin: "faltan vistas de diagnosticos para otras cosas como los ojos, ... pelos con hebras") fila 641, nunca se guarda
+    { 641, 0, 0.5f, 0.0f, "Ojos: iris y pupila / luz que recibe cada ojo / sombra del parpado", "Ojos", kV3, 3 },   // fccd955f (hilo de ojos)
+    { 641, 1, 0.5f, 0.0f, "Pelo con hebras: direccion de cada hebra / pigmento / luz por hebra", "Pelo", kV3, 3 },   // pasadas del sol (hilo de pelo)
+    { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
     { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
     { 27, 2, 0.5f, 0.0f, "Transpiracion: zonas / UV", "Piel", kV27, 2 },
@@ -819,6 +824,7 @@ void PollKeys(bool focused) {
 
 std::atomic<int> g_matchGen{0};
 float g_eyePos[4] = {}; bool g_eyeValid = false;
+float g_projY = 1.73f;   // (08/12 esonaq) m_projection[1].y de la vista (zoom de la camara) para elegir las caras con hebras
 void OnTurfDrawn() {
     double t = Now();
     if (t - s_lastTurf > 20.0) { s_matchStart = t; FaceGenClear(); g_matchGen++; }   // cancha sin dibujarse 20 s y vuelve = partido nuevo
@@ -1184,7 +1190,19 @@ void UpdateTimeParams() {
               float ax = K[12], ay = K[13], az = K[14], bx = p[111][0], by = p[111][1], bz = p[111][2];
               float na = sqrtf(ax * ax + ay * ay + az * az), nb = sqrtf(bx * bx + by * by + bz * bz);
               float ang = (na > 1e-4f && nb > 1e-4f) ? acosf(std::clamp((ax * bx + ay * by + az * bz) / (na * nb), -1.0f, 1.0f)) * 57.2958f : -1.0f;
-              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados", ax, ay, az, bx, by, bz, ang);
+              // (13/12 tc7k1c) prueba decisiva de la cuenta del sol en mundo (09/12: la decompilacion dice que en la composicion m_view es
+              // camara -> mundo, o sea mundo = M l con M por filas; la fila 111 usa M^T l). Con la misma luz y la misma camara se anotan
+              // las dos: la que coincida con el sol del archivo del cielo en el juego normal (sin cinematicas) es la correcta.
+              float alt = -1.0f, cx = 0, cy = 0, cz = 0; float m1 = 0, m4 = 0;   // (13/12 e) sin rolido el eje derecho de la camara no tiene altura: M[4] ~ 0 si las columnas son los ejes (camara real), M[1] ~ 0 si son las filas
+              { std::vector<float> L2, S2; int lf2 = -1, sf2 = -2;
+                if (NamedCBRead("LightCB", L2, &lf2) && L2.size() >= 4 && NamedCBRead("SceneCB", S2, &sf2) && S2.size() >= 44 && lf2 == sf2) {
+                    float lx = L2[0], ly = L2[1], lz = L2[2]; const float* M = &S2[32]; m1 = M[1]; m4 = M[4];
+                    cx = M[0] * lx + M[1] * ly + M[2] * lz; cy = M[4] * lx + M[5] * ly + M[6] * lz; cz = M[8] * lx + M[9] * ly + M[10] * lz;
+                    float cn = sqrtf(cx * cx + cy * cy + cz * cz);
+                    if (cn > 1e-6f) { cx /= cn; cy /= cn; cz /= cn; if (cy < 0) { cx = -cx; cy = -cy; cz = -cz; }
+                        if (na > 1e-4f) alt = acosf(std::clamp((ax * cx + ay * cy + az * cz) / na, -1.0f, 1.0f)) * 57.2958f; } } }
+              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados | con M por filas (%.3f, %.3f, %.3f) diferencia %.1f grados | camara M[1] %.3f M[4] %.3f%s",
+                  ax, ay, az, bx, by, bz, ang, cx, cy, cz, alt, m1, m4, alt < 0.0f ? " (sin la misma luz y camara)" : "");
           } } }
       // (23/11 8z607v v7d) relojes crudos para los suplentes (banca.cpp, hilo del juego): x de la composicion y x de la piel de la cara
       // (SysCBP), con el numero de cuadro de la copia; en la repeticion el de la composicion quedo quieto (log 23/11 06:50)
@@ -1201,17 +1219,26 @@ void UpdateTimeParams() {
     { extern float g_ownSmileEng; p[391][3] = std::clamp(g_ownSmileEng, 0.0f, 1.0f); }   // (09/11 e) sonrisa medida de la cara esculpida (exprbones.cpp); w391 la escribe la DLL   // (09/11 d) lengua contra el paladar (exprbones.cpp); z396 reservada, nunca se guarda
     // 19/10: pupila reactiva: brillo de la escena por la luz del sol/focos (m_lightColor0 de cPSLight), adaptado en el tiempo
     // como una pupila real (se contrae rapido, ~0.4 s; se dilata lento, ~3 s). x93 brillo adaptado 0 (noche) .. 1 (sol pleno)
-    { static double lastT = t; static float adapt = 0.7f; std::vector<float> L;
+    { static double lastT = t; static float adapt = 0.7f; std::vector<float> L; static float s_pupLum = 0.0f, s_pupSun = -1.0f, s_pupB = 0.0f;
       float dt = (float)std::clamp(t - lastT, 0.0, 0.5); lastT = t;
       if (NamedCBRead("LightCB", L) && L.size() >= 8) {
           float lum = 0.2126f * L[4] + 0.7152f * L[5] + 0.0722f * L[6];
           if (lum > 1.0f) {
               float b = std::clamp((log10f(lum) - 2.3f) / 1.6f, 0.0f, 1.0f);   // ~200 (focos) -> 0, ~8000 (sol) -> 1
+              // (14/12 68b8mw, Agustin: "la pupila reactiva creo que no detecta bien las luces") la luz del sol / foco principal es
+              // la de toda la escena: un jugador a la sombra de la tribuna tenia la pupila de sol pleno. Ahora cuenta cuanta piel
+              // visible esta de verdad a esa luz (medidor, mascara de sombra real): toda a la sombra = ~45 % de la luz (cielo y
+              // rebote), toda al sol = la luz entera. Sin dato del medidor (menos de 300 puntos de piel) queda como antes.
+              float sf = LightMeterSkinSunFrac(); s_pupSun = sf;
+              if (sf >= 0.0f) b *= 0.45f + 0.55f * sf;
+              s_pupLum = lum; s_pupB = b;
               float tau = b > adapt ? 0.4f : 3.0f;
               adapt += (b - adapt) * std::min(1.0f, dt / tau);
           }
       }
-      p[93][0] = adapt; }
+      p[93][0] = adapt;
+      static double plog = -100.0;
+      if (t - plog >= 30.0) { plog = t; Log("pupila: luz principal %.0f, piel a esa luz %s%.0f %%, objetivo %.2f, x93 %.2f (en partido %d)", s_pupLum, s_pupSun < 0.0f ? "sin dato " : "", s_pupSun < 0.0f ? 0.0f : s_pupSun * 100.0f, s_pupB, adapt, p[93][3] > 0.5f ? 1 : 0); } }
     // (20/10) inyeccion de luz: la DLL publica cada cuadro, para todos los shaders, el sol en espacio MUNDO (111: xyz + altura
     // en grados) y el estado de la escena (114: x suelo automatico 0 normal / 1 humedo (lluvia) / 2 seco, y altura
     // de la camara, z estacion, w 1 = de dia con sol real). Antes cada shader lo derivaba a mano de m_view.
@@ -1228,6 +1255,12 @@ void UpdateTimeParams() {
               float wn = sqrtf(wx * wx + wy * wy + wz * wz); if (wn > 1e-6f) { wx /= wn; wy /= wn; wz /= wn; }
               if (wy < 0) { wx = -wx; wy = -wy; wz = -wz; }   // siempre "hacia el sol"
               p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (13/12 tc7k1c e) fila 629: el sol en el mundo REAL. El log "cielo:" del 13/12 lo midio en todo un partido: con M por filas la luz
+              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta de la 111 (M^T) se va 3 a 22 grados segun la camara. La 111
+              // no se toca (las cejas la devuelven a la vista con la misma cuenta); la 629 la leen 619b y el medidor de luz.
+              { float rx = M[0] * lx + M[1] * ly + M[2] * lz, ry = M[4] * lx + M[5] * ly + M[6] * lz, rz = M[8] * lx + M[9] * ly + M[10] * lz;
+                float rn = sqrtf(rx * rx + ry * ry + rz * rz); if (rn > 1e-6f) { rx /= rn; ry /= rn; rz /= rn; if (ry < 0) { rx = -rx; ry = -ry; rz = -rz; }
+                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f; } }
               p[435][0] = M[1]; p[435][1] = M[5]; p[435][2] = M[9]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
               // (26/10) sol estable (312) para el cielo, el disco del sol, los rayos y las sombras de nubes: en la previa y en las
               // repeticiones el motor gira la luz de toma en toma (log de 7894072) y con la luz de cada toma el sol del cielo
@@ -1259,7 +1292,7 @@ void UpdateTimeParams() {
           // (27/10 o) la niebla / exposicion ya NO se publican en la fila 113: ningun shader las leia y la 113 es el slider de reflectores
           // de noche en el cesped (619b, x113 / y113): escribirla cada cuadro los pisaba y el menu guardaba w113 = 0.0001
           p[114][1] = S[81];                                                             // altura de la camara (m_eyepos.y)
-          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true;   // (20/10) para el LOD de caras
+          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true; { float py = fabsf(S[21]); if (py > 0.05f && py < 100.f) g_projY = py; }   // (20/10) para el LOD de caras
           bool sunny = (cr / std::max(cb, 1e-4f)) > 1.06f && lum112 > 600.0f;         // luz calida y fuerte = sol (de noche: torres frias)
           p[114][3] = sunny ? 1.0f : 0.0f;
           // (08/11 ab, Agustin: "esto solo deberia pasar en las canchas despejadas ... de dia, hora pico de la luz del sol, verano") w414 =

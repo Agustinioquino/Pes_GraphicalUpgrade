@@ -39,6 +39,12 @@ PESDay PESDayCurve(float sinElev, float dayK)
 float PESDaySunMul(float kSun) { float k = saturate(IniParams.Load(int2(109,0)).x) * saturate(kSun); return 1.0 + 0.5 * k; }
 // (20/10) ganancia de la luz ambiente calibrada por el medidor de luz de la DLL (125.x; 1 = sin cambio)
 float PESAmbGain() { float g = IniParams.Load(int2(125,0)).x; return g > 0.05 ? g : 1.0; }
+// (12/12 tc7k1c) ganancia del ambiente SOLO de la piel (lightmeter.cpp, 623.x): la piel de espaldas al sol llegaba casi tan clara
+// como la que mira al sol (cara plana de dia). 1 = sin cambio; la fila la escribe la DLL (sin DLL nueva queda en 0 -> 1)
+// (13/12 tc7k1c, Agustin: "los colores de la piel a veces se ven apagados y los brazos mucho mas apagados") el medidor pedia un
+// objetivo de cara fisica (9 : 1) y bajaba el ambiente de la piel hasta 0.44 (luz.txt 12/12 20:00-20:12): la piel a la sombra
+// quedaba gris y saltaba entre 0.44 y 1.29 segun la toma. Ahora es solo un retoque: entre 0.85 y 1.1
+float PESSkinAmbGain() { float g = IniParams.Load(int2(623,0)).x; return g > 0.05 ? clamp(g, 0.85, 1.1) : 1.0; }
 float PESDayAmbMul(float kSun) { float k = saturate(IniParams.Load(int2(109,0)).x) * saturate(kSun); return 1.0 - 0.4 * k; }
 
 // tinte calido del sol: 0 = blanco calido, 1 = naranja de atardecer (conserva la luminancia)

@@ -25,6 +25,7 @@ Texture2D<float4> inSpec  : register(t5);   // (27/10 b) luz especular del juego
 Texture2D<float4> inRef   : register(t6);
 Texture2D<float>  inMouth : register(t7);   // (04/11 boca) mascara del interior de la boca de la DLL (mouthmask.cpp): 1 = boca   // (01/11) referencia de intensidad de la luz de prueba (1x1, suavizada)
 Texture1D<float4> IniParams : register(t120);
+#include "pes_skinthk.hlsli"   // (14/12 tc7k1c v2) grosor y curvatura horneados de cada cara (t62, lo pone ssss.cpp en la pasada 1)
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
 
@@ -629,7 +630,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
       }
     }
     float oPx = clamp(0.010 / mpp, 1.0, 32.0);
-    float curv = 0.0;
+    float curv = 0.0, curvMin = 1e3;
     [unroll] for (int ax = 0; ax < 2; ax++) {
       float2 dpx = (ax == 0 ? float2(oPx, 0) : float2(0, oPx)) / float2(W, H);
       float3 nA = n, nB = n, pA = Pv, pB = Pv;
@@ -643,12 +644,22 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
         if (sd == 0) { nA = DecodeN(uvS); pA = PS; } else { nB = DecodeN(uvS); pB = PS; }
       }
       float dl = length(pA - pB);
-      if (dl > 0.002) curv = max(curv, 0.02 * max(dot(nA - nB, pA - pB), 0.0) / (dl * dl));   // solo convexo
+      float cAx = dl > 0.002 ? 0.02 * max(dot(nA - nB, pA - pB), 0.0) / (dl * dl) : 0.0;   // solo convexo
+      curv = max(curv, cAx); curvMin = min(curvMin, cAx);
     }
     curv = saturate(curv);
-    g_skCurv = curv; g_skMpp = mpp;   // (08/11 0qtsss) para la piel como en el partido (w411)
+    // (14/12 tc7k1c, fotos de Agustin en el Editar con la luz desde atras: la PUNTA de la nariz encendida naranja-roja) la punta es
+    // una bola de carne y cartilago de ~1.5-2 cm: curva en las DOS direcciones. El borde de la oreja y las aletas son laminas: curvas
+    // en una sola. Si las dos curvaturas son parecidas (bola) el grosor es el diametro, no el radio: x2.5. Oreja y aletas sin cambio
+    float blobK = curv > 0.05 ? smoothstep(0.45, 0.85, saturate(curvMin) / curv) : 0.0;
+    g_skCurv = PesThkCurv(uv, curv); g_skMpp = mpp;   // (08/11 0qtsss) para la piel como en el partido (w411)   // (14/12 v2) curvatura horneada (z642)
     float thinT = saturate(trans * 1.6);
-    thickM = clamp(0.02 / max(curv, 0.15) * lerp(1.2, 0.35, smoothstep(0.45, 0.9, thinT)), 0.004, 0.08);
+    thickM = clamp(0.02 / max(curv, 0.15) * lerp(1.2, 0.35, smoothstep(0.45, 0.9, thinT)) * lerp(1.0, 2.5, blobK), 0.004, 0.08);
+    // (14/12 tc7k1c v2, Agustin: "que el resultado sea preciso distintivo, con grosor real") en el Editar el grosor salia adivinado por
+    // la curvatura de pantalla. Si la DLL ya tiene el grosor horneado de ESTA cara (skinthk / skinbake, buffer t62 del G-buffer) se usa
+    // ese, en mm reales (oreja 3-6, aleta 5, labios 10, mejilla 30). La cercania a la silueta (silK, abajo) sigue decidiendo si la luz de
+    // atras llega: una nariz de frente tiene el craneo detras. y642 negativo = como antes
+    { float thB = PesThkThick(uv); if (thB > 0.0 && IniParams.Load(int2(642, 0)).y >= 0.0) thickM = clamp(thB, 0.0015, 0.08); }
     // cercania a una silueta: fondo (5 cm o mas por detras, o sin geometria) a 4..16 mm en alguna de 8 direcciones
     [unroll] for (int si = 0; si < 8; si++) {
       float a = si * 0.78539816 + 0.3926991;

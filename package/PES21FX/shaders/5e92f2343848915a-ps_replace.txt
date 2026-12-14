@@ -75,6 +75,7 @@ Texture2D<float4> PESFlatMap : register(t19);   // (27/10 n) pasto aplastado (pe
 Texture2D<float4> PESSunVisPrev : register(t48);   // (12/11 23:45) w447: copia de la DLL de RT2 de la pasada del sol del cuadro anterior (.w = visibilidad del sol; sin enlazar = 0 x 0)
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
+#define PES_SUNWORLD 1   // (09/12 wn91iz) w447 v2: sombra del sol en el mundo (b10, t37..t39)
 #include "pes_grass.hlsli"   // PES21 pasto v3 (19/10): patrones de corte, desgaste y zonas (compartido con las hojas)
 
 
@@ -467,7 +468,7 @@ void main(
     float3 cc = o0.xyz; float spc = o2.y, rgc = o2.x;
     // (12/11 23:45) w447: en la sombra del estadio o de los jugadores (RT2.w del cuadro anterior, PESSunVisGate) la copa sin lo que es solo del sol
     float pesSvC = 1.0;
-    if (IniParams.Load(int2(433,0)).y > 0.001 && PESNatOn()) pesSvC = PESSunVisGate(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, pxc);
+    if (IniParams.Load(int2(433,0)).y > 0.001 && PESNatOn()) pesSvC = PESSunVisGateW(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, pxc, v9.xyz);
     float3 cc0 = cc; float spc0 = spc, rgc0 = rgc;   // (13/11 tanda 2) z496: la base sin la copa debajo de las hojas 3D
     PESNatCanopy(cc, spc, rgc, pesEc / pesDc, pxc, pesSvC);
     // (13/11 tanda 2) z496 PROFUNDIDAD DE CERCA: donde la DLL dibuja hojas 3D (misma regla que grass.cpp: bladeNat + z410, desde w410 px/m) las

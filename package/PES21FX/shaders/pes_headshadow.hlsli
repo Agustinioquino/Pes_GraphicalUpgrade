@@ -8,6 +8,9 @@
 #ifndef PES_HEADSHADOW_HLSLI
 #define PES_HEADSHADOW_HLSLI
 Texture2D<float> PESHeadShadow : register(t30);
+// (13/12 hilo cejas) MAPA DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp + pes_browdom_ps, media resolucion del atlas, misma uv):
+// densidad optica de los pelos que cruza la luz del sol. Sin enlazar vale 0 (= como antes)
+Texture2D<float> PESHeadDOM : register(t60);
 
 // (03/12 sg9jj5) SOMBRA POR PERSONAJE. Agustin: "mejorar las sombras de jugador sobre los kits y sobre el estadio", "sombras mas duras o
 // con mas penumbras dependiendo su distancia", "revisa las sombras ... cuando el jugador se encuentra en una zona donde hay sombra",
@@ -49,6 +52,9 @@ float PESCharFaceW(float3 Pv) {
 // no a este receptor (mas de 25 cm delante de lo dibujado), 3 = usa el atlas. PESCharShadowEarly lo pinta: 1 rayas horizontales de 4 cm,
 // 2 rayas verticales, 3 solo la sombra del atlas (sin el mapa del juego), 0 como siempre.
 static float g_pesHsDbg = 0.0;
+// (12/12 tc7k1c) cuanto sol recibe el lado iluminado del personaje de este pixel: 1 salvo que lo que tapa el sol en el mapa del juego
+// este lejos (techo, tribuna): ahi el otro lado de la oreja tampoco recibe sol. Lo usa pes_skintsm (la luz que cruza la piel)
+static float g_pesTsmSun = 1.0;
 float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, float faceW, float3 dPx, float3 dPy, out float inBox) {
   inBox = 0.0; g_pesHsDbg = 0.0;
   float4 U = IniParams.Load(int2(309, 0));
@@ -87,6 +93,14 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
   float2 cs = float2(cos(rot), sin(rot));
   float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
+  // (08/12 vn3y3i, prueba automatica de Agustin 07:00 ARG: en "sombra del sol que llega" la cara de Messi sale toda blanca: nariz, cejas y
+  // pelo no proyectaban nada; con el SSS apagado la imagen cambiaba < 1 %) SOMBRA PROPIA DE LA CARA FISICA. Las reglas de la cara (penumbra
+  // de 1.2 cm en lo pegado, 25-45 % de luz que pasa, fuerza y309) se pusieron el 28-29/11 porque la sombra salia negra y dura: hacian a mano
+  // lo que hace la piel. Desde piel v5 el SSS en pantalla (pes_sss_real, perfil medido de 6 capas) difunde la luz del borde de la sombra de
+  // verdad (rojo hasta ~2-3 mm, verde y azul menos de 1 mm): sumar las dos cosas borraba la sombra. Con v5: sombra entera, penumbra
+  // fisica del sol (la misma de la tela, apenas mas ancha por el texel del atlas) y el borde blando y rojizo lo pone el SSS.
+  // z523 0 = fisica (fila vacia), 1 = como antes
+  bool facePhys = kind == 0 && IniParams.Load(int2(523, 0)).z < 0.5 && (all(IniParams.Load(int2(616, 0)) == 0.0) || IniParams.Load(int2(616, 0)).x > 0.5);
   float vis = 1.0;
   [unroll] for (int i = 0; i < 4; i++) {
     if (i >= n || (!v2 && i >= 3)) break;
@@ -134,6 +148,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         farF = 1.0 - smoothstep(0.06, 0.20, dBlk);
         // piel del cuerpo (brazos, piernas): penumbra fisica como la tela, apenas mas blanda en el contacto (la luz se difunde en la piel)
         rM = lerp(clamp(penK * (0.003 + 0.012 * dBlk), 0.003, searchM), rM, faceW);
+        if (facePhys) { rM = clamp(penK * (0.002 + 0.012 * dBlk), 0.0025, searchM); nearF = 0.0; farF = 0.0; }   // (08/12) sin luz que pasa: la pone el SSS
       } else {
         // penumbra fisica del sol (0.53 grados = 0.9 cm por metro) con algo de bruma: dura en el contacto, abierta lejos
         rM = clamp(penK * (0.0015 + 0.012 * dBlk), 0.002, searchM);
@@ -149,6 +164,22 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
       lit /= 16.0;
       // (29/11 ru34vc u) solo piel y pelo: la sombra de la propia cabeza deja pasar luz (se difunde bajo la piel, el pelo es ralo)
       if (kind == 0) lit = lerp(lit, 1.0, faceW * max(0.45 * nearF, 0.25 * farF));
+      // (13/12 tc7k1c) linea dura en la frente y el costado de la nariz: en el terminador (N.L cerca de 0) lo que tapa es la propia piel a pocos mm;
+      // ahi la caida la da la curva de la piel (luz que se dispersa), no un corte de sombra. w626 = 1 vuelve al corte.
+      if (facePhys && IniParams.Load(int2(626, 0)).w < 0.5) lit = lerp(lit, 1.0, (1.0 - smoothstep(0.004, 0.020, dBlk)) * (1.0 - smoothstep(0.05, 0.30, nDotL)));
+    }
+    // (13/12 hilo cejas, Agustin: "las cejas con hebras no tienen translucidez") la luz que CRUZA los pelos de la ceja: exp(-densidad del
+    // mapa de opacidad). La piel de abajo recibe toda la atenuacion; una hebra (delante de la piel del atlas, que ya no tiene hebras)
+    // la mitad: en promedio la mitad de los pelos estan encima de ella. 5 lecturas en un disco de 2 mm (borde blando de la fibra)
+    if (kind == 0) {
+      float s0d = PESHeadShadow.SampleLevel(smp, clamp(uv, lo, hi), 0); if (rev) s0d = 1.0 - s0d;
+      float kD = (zM < s0d * range - front - 0.0015) ? 0.5 : 1.0;
+      float dD = 0.0;
+      [unroll] for (int kd = 0; kd < 5; kd++) {
+        float2 o = kd == 0 ? float2(0, 0) : kPesHsPD[kd * 3]; o = float2(o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x) * 0.002;
+        dD += PESHeadDOM.SampleLevel(smp, clamp(uv + float2(o.x, -o.y) * uvPerM, lo, hi), 0);
+      }
+      lit *= exp(-max(dD * 0.2, 0.0) * kD);
     }
     // fundido del borde: cajas de cabeza 60-100 % del medio lado (como siempre); cajas de cuerpo 88-100 % y 30 cm antes del fondo
     float m = max(abs(x), abs(y));
@@ -156,7 +187,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
     vis = min(vis, lerp(1.0, lit, edge));
     inBox = max(inBox, edge);
   }
-  return kind == 0 ? lerp(1.0, vis, lerp(1.0, saturate(U.y), faceW)) : vis;
+  return kind == 0 ? lerp(1.0, vis, facePhys ? 1.0 : lerp(1.0, saturate(U.y), faceW)) : vis;
 }
 // (02/11) vis = visibilidad del atlas; inBox = 1 dentro de la caja de alguna cabeza (con el fundido del borde)
 float PESHeadShadowAt2(float3 Pv, float nDotL, SamplerState smp, out float inBox) { return PESCharShadowCore(Pv, nDotL, smp, 0, PESCharFaceW(Pv), 0.0, 0.0, inBox); }
@@ -202,6 +233,7 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   float m2 = xMap * xMap;
   float front = G.w > 1.5 ? max(G.x, 0.1) : max(IniParams.Load(int2(316, 0)).w, 0.1);
   float farK = blkM > 0.0 ? saturate((blkM - front) / 0.5) : 0.0;
+  g_pesTsmSun = lerp(1.0, m2, farK);
   float k = kind == 0 ? ib * lerp(1.0, saturate(U.y), fW) : ib;
   keepK = kind == 0 ? fW * k : 0.0;
   return sqrt(saturate(lerp(m2 * v, lerp(v, min(v, m2), farK), k)));

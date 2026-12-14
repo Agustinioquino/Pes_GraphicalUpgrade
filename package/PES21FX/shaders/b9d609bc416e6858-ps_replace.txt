@@ -38,6 +38,16 @@ Texture2D<float4> inImageFar : register(t2);
 // 3Dmigoto declarations
 #define cmp -
 Texture1D<float4> IniParams : register(t120);
+// (13/12 hpl6ke) bokeh con la lente del motor: profundidad de la composicion (regla srv = 3 Depth; Z invertida, 0 = cielo) y copia del
+// cbuffer de escena (regla cb = 12 SceneCB: c21 projParam; z = |projParam.z / (d - projParam.w)| m, projParam.y = tan(fovY / 2)).
+// Sin alguna de las dos (GetDimensions 0 / projParam 0) o sin la fila 630 fresca: el radio a mano de antes (y137).
+Texture2D<float4> PesDofDepth : register(t3);
+cbuffer PESSceneCopy : register(b12)
+{
+  float4x4 pS_mat[5];
+  float4 pS_eye;
+  float4 pS_projParam;
+}
 Texture2D<float4> StereoParams : register(t125);
 
 
@@ -77,11 +87,13 @@ float4 PESBicubic(Texture2D<float4> tex, float2 uv, float2 hi)
 // (el filtro lineal promedia 2x2: el disco se cubre entero), la espiral gira distinto en cada pixel (ruido fino en vez de
 // anillos) y cada muestra pesa 1/(1+brillo/4): las luces siguen formando discos pero sin puntos sueltos que titilan;
 // z137 realza las luces fuertes igual que antes.
-float3 PESBokehFar(float2 uv, float2 pos, float4 c0, float maxPx, float boost) {
-  float R0 = saturate((c0.w - 0.5) * 2.0) * maxPx;
+// (13/12 hpl6ke) R0 = radio de este pixel (px); maxPx escala la CoC del juego (alfa) para el peso de cada muestra. Con la lente del motor
+// R0 sale de la profundidad real y la lente delgada, y maxPx = el radio de la lente en el infinito (K / (4 tan(fovY/2)) * alto).
+// Optimizado: 12..128 muestras segun el radio (antes 32..160: la mayoria del fondo de una toma de TV tiene 3-6 px y gastaba 32).
+float3 PESBokehFar(float2 uv, float2 pos, float4 c0, float maxPx, float boost, float R0) {
   if (R0 < 0.6) return c0.xyz;
   float2 px = g_psSystem.m_renderBuffer.zw;
-  int n = (int)clamp(ceil(R0 * R0 * 0.5), 32.0, 160.0);
+  int n = (int)clamp(ceil(R0 * R0 * 0.5), 12.0, 128.0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos, float2(0.06711056, 0.00583715))));   // ruido de gradiente intercalado
   float3 col0 = min(c0.xyz, 64.0);
   float w0 = 1.0 / (1.0 + 0.25 * dot(col0, float3(0.2126, 0.7152, 0.0722)));
@@ -138,9 +150,23 @@ void main(
   }
   float4 BK = IniParams.Load(int2(137,0));
   if (BK.x > 0.5) {
-    float maxPx = clamp(BK.y > 0.5 ? BK.y : 12.0, 2.0, 32.0) * (1.0 / max(g_psSystem.m_renderBuffer.w * 1080.0, 1e-3));
+    const float hPx = 1.0 / max(g_psSystem.m_renderBuffer.w, 1e-6);   // alto del area dibujada en px
+    float maxPx = clamp(BK.y > 0.5 ? BK.y : 12.0, 2.0, 32.0) * (hPx / 1080.0);   // y137: a mano = el radio; con el motor = el tope
     float2 uvF = g_psSystem.m_renderBuffer.zw * v0.xy;
-    float3 g = PESBokehFar(uvF, v0.xy, inImage.SampleLevel(g_samplerPoint_Clamp_s, uvF, 0), maxPx, max(BK.z, 0.0));
+    float4 c0 = inImage.SampleLevel(g_samplerPoint_Clamp_s, uvF, 0);
+    float R0 = saturate((c0.w - 0.5) * 2.0) * maxPx, Rw = maxPx;
+    // (13/12 hpl6ke, Agustin: "el bokeh deberia funcionar con el desenfoque real del juego") w137 = 0: la lente de la camara del juego
+    float4 LN = IniParams.Load(int2(632,0));
+    uint dW = 0, dH = 0; PesDofDepth.GetDimensions(dW, dH);
+    if (BK.w < 0.5 && LN.w > 0.5 && LN.x > 0.0 && dW > 0 && abs(pS_projParam.y) > 1e-5 && abs(pS_projParam.z) > 1e-7) {
+      const float rInf = LN.x / (4.0 * abs(pS_projParam.y)) * hPx;   // radio en px de lo infinitamente lejano
+      const float d = PesDofDepth.SampleLevel(g_samplerPoint_Clamp_s, uvF, 0).x;
+      const float z = d > 1e-7 ? abs(pS_projParam.z / (d - pS_projParam.w)) : 1e5;   // cielo = infinito
+      const float rz = z > LN.y ? rInf * (z - LN.y) / z : 0.0;   // solo detras del enfoque (lo de adelante lo hace la capa cercana del juego)
+      R0 = min(rz, maxPx);
+      Rw = min(rInf, maxPx);   // las muestras pesan con la CoC del juego (alfa) escalada a esta lente
+    }
+    float3 g = PESBokehFar(uvF, v0.xy, c0, Rw, max(BK.z, 0.0), R0);
     r1.xyz = g; r2.yzw = g;
   }
   r3.x = dot(float3(0.212599993,0.715200007,0.0722000003), r2.yzw);

@@ -446,7 +446,7 @@ static BOOL CALLBACK FindGameWnd(HWND w, LPARAM lp) {
     return TRUE;
 }
 static DWORD WINAPI HangWatch(LPVOID) {
-    int last = -1; ULONGLONG since = GetTickCount64(); bool dumped = false, reported = false;
+    int last = -1; ULONGLONG since = GetTickCount64(); bool dumped = false, reported = false, initReported = false;
     for (;;) {
         Sleep(1000);
         const int secs = g_cfg.optHangSec;
@@ -456,6 +456,11 @@ static DWORD WINAPI HangWatch(LPVOID) {
             if (reported && last > 0) Log("vigia: el juego volvio a dibujar despues de %.1f s congelado", (now - since) / 1000.0);
             last = n; since = now; reported = false; continue;
         }
+        // (14/12 tc7k1c) arranque trabado dentro de un enganche (MinHook): el paso no cambia en 25 s -> aviso + volcado (una vez)
+        if (n < 300 && !initReported) { const char* st = g_initStep.load(); const unsigned long long t0 = g_initStepT.load();
+            if (st && t0 && now - t0 > 25000) { initReported = true;
+                Log("ARRANQUE TRABADO: el enganche '%s' no termina hace %.0f s (hilos vivos abajo en el volcado). Cerrar PES2021.exe y abrir de nuevo", st, (now - t0) / 1000.0);
+                if (!dumped && g_cfg.optCrashDump > 0 && !g_cfg.baseDir.empty()) { dumped = true; WriteDumpTo(nullptr, true); Log("vigia: volcado del arranque trabado listo (PES21FX\\cierres\\<fecha>_congelado)"); } } }
         if (secs <= 0 || n < 300) continue;   // apagado, o todavia arrancando (pantallas de carga)
         HWND w = nullptr; EnumWindows(FindGameWnd, (LPARAM)&w);
         if (!w || IsIconic(w)) { since = now; continue; }   // minimizado: no dibuja y esta bien

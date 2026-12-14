@@ -17,6 +17,10 @@
 //              en el motor (el shader no gira nada y deja las sombras reales encendidas)
 //        453 = (la escribe la DLL) xyz tinte: temperatura (luminancia 1) x color segun la altura x nubes, w 1 = usarlo
 //        455 = x color segun la altura del sol, y recorrido del dia (grados de arco/s), z nubes que pasan (0..1)
+// (06/12 rsuxni) COLOCAR EL SOL DESDE LA CAMARA LIBRE (solgizmo.cpp): con L mantenido el sol apunta hacia donde mira la camara libre
+// (la luz viaja como la mirada); SolLibrePlace deja el pedido y SolLibreFrame lo pasa a los sliders: prende el sol libre (x101) con
+// sombras que lo siguen (x450), azimut absoluto (y450 = 0), Azimut / Elevacion = los de la mirada, y corta el recorrido del dia (y455),
+// que lo moveria enseguida. El giro (w450) sigue desde la posicion colocada.
 #include "core.h"
 #include <atomic>
 #include <mutex>
@@ -30,6 +34,7 @@ static const uintptr_t kSetDir = 0x14169f3c0ull;
 
 static std::mutex s_mx;
 static bool s_wantOn = false; static float s_want[3] = { 0, 1, 0 };   // mundo, hacia el sol
+static bool s_on = false;   // (06/12) x101 prendido (para el icono del sol en la camara libre)
 static void* s_light = nullptr; static double s_lightT = -1.0;          // ultima luz de la sombra (hk_shadow)
 // (04/12 sg9jj5) FUN_14169f3c0 empieza con movaps xmm0, [rdx]: la direccion TIENE que estar alineada a 16 bytes. El log de Agustin del
 // 04/12 03:43 tenia 2510 fallos (excepcion en PES2021.exe+0x169f3c0, RDX = ...9F8) y "SIN luz del motor: solo shader": el sol libre
@@ -38,6 +43,13 @@ static void* s_realLight = nullptr; alignas(16) static float s_real[4] = {}; sta
 static float s_wrote[4] = {}; static bool s_active = false;
 static double s_appliedT = -1.0;
 static int s_writes = 0, s_reals = 0, s_fails = 0;
+static bool s_placeReq = false; static float s_placeAz = 0, s_placeEl = 45; static bool s_placeLog = false;   // (06/12 rsuxni)
+void SolLibrePlace(float azDeg, float elDeg, bool final) {
+    std::lock_guard<std::mutex> lk(s_mx); s_placeReq = true; s_placeAz = azDeg; s_placeEl = elDeg; s_placeLog |= final;
+}
+bool SolLibreWant(float w[3]) {   // direccion final que se pide (mundo, hacia el sol) y si el sol libre esta prendido
+    std::lock_guard<std::mutex> lk(s_mx); for (int k = 0; k < 3; k++) w[k] = s_want[k]; return s_on;
+}
 
 static bool Readable(const void* p, size_t n) {
     MEMORY_BASIC_INFORMATION mi{};
@@ -139,6 +151,18 @@ void SolLibreFrame(float (*p)[4], double t) {
         if (rOk) { p[101][1] = rel ? 0.0f : azR; p[101][2] = std::clamp(elR, -5.0f, 90.0f); spin = 0.0f; }
         Log("sol libre: copiar el sol del partido %s (azimut %.0f, elevacion %.0f)", rOk ? "ok" : "sin dato", azR, elR);
     }
+    {   // (06/12 rsuxni) sol colocado desde la camara libre (L)
+        bool req, lg; float az, el; { std::lock_guard<std::mutex> lk(s_mx); req = s_placeReq; lg = s_placeLog; az = s_placeAz; el = s_placeEl; s_placeReq = false; s_placeLog = false; }
+        if (req) {
+            const bool dayWas = p[455][1] > 1e-4f;
+            p[101][0] = 1.0f; p[450][0] = 1.0f; p[450][1] = 0.0f; p[455][1] = 0.0f; spin = 0.0f;
+            az = fmodf(az, 360.0f); if (az < 0) az += 360.0f;
+            p[101][1] = az; p[101][2] = std::clamp(el, 2.0f, 89.5f);
+            on = true; eng = true; rel = false;
+            if (lg) Log("sol libre: colocado desde la camara libre (azimut %.0f, elevacion %.0f%s)%s", az, p[101][2], el < 2.0f ? ", la mirada iba hacia arriba: elevacion minima 2" : "",
+                        dayWas ? " | recorrido del dia (y455) apagado" : "");
+        }
+    }
     if (on && fabsf(p[450][3]) > 1e-4f) { spin = fmodf(spin + p[450][3] * (float)dt, 360.0f); }
     float azD = p[101][1] + spin + (rel && rOk ? azR : 0.0f), elD = std::clamp(p[101][2], -10.0f, 90.0f);
     // (12/11 b) y455 recorrido del dia: el sol sale a 90 grados del Azimut, sube hasta la Elevacion (z101) y se pone del otro lado;
@@ -150,7 +174,7 @@ void SolLibreFrame(float (*p)[4], double t) {
     } else dayPh = 0.0f;
     float az = azD * 0.01745329f, el = elD * 0.01745329f;
     float w[3] = { cosf(el) * sinf(az), sinf(el), cosf(el) * cosf(az) };
-    { std::lock_guard<std::mutex> lk(s_mx); s_wantOn = eng; for (int k = 0; k < 3; k++) s_want[k] = w[k]; }
+    { std::lock_guard<std::mutex> lk(s_mx); s_on = on; s_wantOn = eng; for (int k = 0; k < 3; k++) s_want[k] = w[k]; }
     bool inEng = eng && t - appliedT < 0.25;
     p[452][0] = w[0]; p[452][1] = w[1]; p[452][2] = w[2]; p[452][3] = !on ? 0.0f : inEng ? 2.0f : 1.0f;
     float K = p[450][2], c[3] = { 1, 1, 1 }; bool useT = false;

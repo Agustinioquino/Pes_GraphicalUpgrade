@@ -124,7 +124,7 @@ void main(
   float3 v0r = v0.xyz;
   v0.xyz += PesShapeDelta(pesVid);
   float2 pesLashUV = 0;   // (03/12 55gg2s) pestanas 3D: curva + capa (solo la tira marcada y con huesos)
-  if (g_pesLash.x == 0x4C415348u && g_vsObject.m_useWeightCount.x != 0 && IniParams.Load(int2(562, 0)).w > 0.5)
+  if (g_pesLash.x == 0x4C415348u && g_vsObject.m_useWeightCount.x != 0 && IniParams.Load(int2(562, 0)).w > 0.5 && IniParams.Load(int2(562, 0)).w < 1.5)   // (06/12) w562 = 2 hebras: la tira queda como el juego
     v0.xyz += PesLashOffset(v5.xy, v1.xyz, g_pesLash.y + pesInst, pesLashUV);
   if (g_vsObject.m_useWeightCount.x != 0) {
     r1.xyzw = g_vsBone.m_boneMatrices[v3.y]._m00_m10_m20_m30 * v4.yyyy;
