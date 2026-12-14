@@ -286,6 +286,10 @@ static const PcTema kTemas[] = {
     { "Estadio y publico", "estadio", "estadio", "publico|estadio|carteles", "", "", false, false, false },
     { "Color y post-procesado", "post", "color|post", "", "", "", false, false, false },
     { "Todo el mod (largo)", "todo", "*", "", "", "*", true, true, true },
+    // (14/12 68b8mw, Agustin: "realice una prueba de diagnostico de los ojos ... pero no hay una prueba para eso") ojos y pestanas: cada
+    // tarjeta de ojos / iris / pupila / pestanas dada vuelta y cada opcion, con el sol en varias posiciones (la luz del iris, la pupila).
+    // Va despues de "Todo el mod" para no correr los numeros de los temas que ya estan elegidos en el menu
+    { "Ojos y pestanas", "ojos", "", "ojos|iris|pupila|pesta", "gesto|expresi|cerrar / abrir", "cejas", true, false, false },
     // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
     // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
     // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya

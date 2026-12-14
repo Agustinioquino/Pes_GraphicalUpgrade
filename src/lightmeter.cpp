@@ -54,6 +54,14 @@ float LightMeterGrassFrac() {
     double tot = (double)(s_mW / 2) * (double)(s_mH / 2) / 4.0;
     return (float)std::clamp(s_res.tn / tot, 0.0, 1.0);
 }
+// (14/12 68b8mw, Agustin: "la pupila reactiva creo que no detecta bien las luces") fraccion de la piel visible que esta AL SOL / a la luz
+// principal (n[2] piel al sol, n[3] piel en sombra, con la mascara de sombra real). -1 = sin dato (menos de 300 puntos de piel o
+// lectura de hace mas de 1 s). La usa la pupila (config.cpp, fila 93): un jugador a la sombra del estadio abre la pupila.
+float LightMeterSkinSunFrac() {
+    if (!s_res.valid || Now() - s_resT > 1.0) return -1.0f;
+    float n = s_res.n[2] + s_res.n[3];
+    return n >= 300.0f ? s_res.n[2] / n : -1.0f;
+}
 static bool MeterOn() { return g_cfg.live[126][0] > 0.5f; }   // y126 = 0: solo mide (sin calibrar)
 std::atomic<bool> g_meterHook{false};
 

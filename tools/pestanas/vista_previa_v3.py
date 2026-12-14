@@ -11,7 +11,7 @@ import vista_previa2 as vp2
 import lash_v3 as L3
 
 
-def render(hairs, R, W, H, center, scale, Lw, alpha_only=False, natural=True):
+def render(hairs, R, W, H, center, scale, Lw, alpha_only=False, natural=True, trans=False):
     img = np.zeros((H, W, 3), np.float32); A = np.zeros((H, W), np.float32)
     Vd = R.T @ np.array([0, 0, 1.0]); Hh = (Lw + Vd); Hh /= np.linalg.norm(Hh)
     segs = []
@@ -45,6 +45,10 @@ def render(hairs, R, W, H, center, scale, Lw, alpha_only=False, natural=True):
         spec2 = math.sqrt(max(1 - (TH - 0.12) ** 2, 0)) ** 30
         tipc = base * (0.8 + 1.3 * t)                                  # punta castana, raiz casi negra
         lit = tipc * (0.35 + 0.9 * diff * (0.45 + 0.55 * nz)) + (0.5 * spec * nz ** 6 + 0.12 * spec2 * nz ** 3) * np.array([1, 0.95, 0.9])
+        if trans:   # (14/12) pes_brow_ps: la luz atraviesa la pestana (camara mirando hacia la luz), la punta mas que la raiz
+            back = float(np.clip(-(Lw @ Vd) / 0.85, 0, 1)); back = back * back * (3 - 2 * back)
+            cT = np.clip(np.clip(tipc, 0, 1) ** 0.55 * np.array([1.30, 1.02, 0.80]), 0, 1)
+            lit = lit + (cT * 0.85 - lit) * (0.6 * back * (0.35 + 0.65 * t * t))
         img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - c[..., None]) + lit * c[..., None]
         A[y0:y1, x0:x1] = 1 - (1 - A[y0:y1, x0:x1]) * (1 - c)
     return img, A
@@ -65,12 +69,12 @@ def shadow(hairs, R, W, H, center, scale, Lw):
     return 1.0 - 0.55 * occ[sy, sx]
 
 
-def panel(hairs, yaw, pitch, Lw, W, H, scale, SS=3, natural=True):
+def panel(hairs, yaw, pitch, Lw, W, H, scale, SS=3, natural=True, trans=False):
     center = np.array([-0.0268, 1.6975, 0.158]); R = vp.rot(yaw, pitch)
     Ws, Hs, sc = W * SS, H * SS, scale * SS
     sh = shadow(hairs, R, Ws, Hs, center, sc, Lw)
     bg = vp.eye_bg(Ws, Hs, R, center, sc, sh)
-    col, A = render(hairs, R, Ws, Hs, center, sc, Lw, natural=natural)
+    col, A = render(hairs, R, Ws, Hs, center, sc, Lw, natural=natural, trans=trans)
     img = bg * (1 - A[..., None]) + col
     img = img.reshape(H, SS, W, SS, 3).mean((1, 3))
     return (np.clip(img, 0, 1) ** (1 / 1.1) * 255).astype(np.uint8)
@@ -82,22 +86,29 @@ if __name__ == "__main__":
     T = np.array([t for t in T if (V[list(t), 0] < 0).all()])
     A0 = np.asarray(Image.open(fa).convert("L")).astype(float) / 255.0
     P = L3.profile(A0)
-    h2 = L3.hairs_v2(V, T, A0); h3 = L3.hairs_v3(V, T, P)
+    v4 = len(sys.argv) > 4 and sys.argv[4] == "v4"   # (14/12) original | v3d instalada (plana sobre la tira) | v4 tubos 3D
+    if v4: _e = L3.LASH_EXT_UP; L3.LASH_EXT_UP = 1.08   # la v3d instalada usaba 1.08
+    h2 = L3.hairs_v3(V, T, P) if v4 else L3.hairs_v2(V, T, A0)
+    if v4: L3.LASH_EXT_UP = _e
+    h3 = L3.hairs_v4(V, T, P) if v4 else L3.hairs_v3(V, T, P)
     cnt = lambda h: (sum(1 for x in h if not x[3]), sum(1 for x in h if x[3]))
     print("instalado arriba/abajo", cnt(h2), "nuevo", cnt(h3))
     Lw = np.array([0.35, 0.85, 0.4]); Lw /= np.linalg.norm(Lw)
     W, H = 560, 315
     views = [(0.0, 0.0, 17500.0, "de frente"), (-0.6, 0.25, 17500.0, "tres cuartos"), (-1.35, 0.05, 19000.0, "de costado"),
              (-0.35, -0.35, 23000.0, "de cerca, desde abajo")]
+    if v4: views.append((-0.25, 0.05, 19000.0, "a contraluz (sol atras, la luz cruza el pelo)"))
     sep = np.full((H, 6, 3), 255, np.uint8); rows = []
     for (y, p, s, name) in views:
-        o = vp2.panel(V, T, A0, [0, 0, 0, 1], y, p, Lw, W, H, s)
-        rows.append(np.concatenate([o, sep, panel(h2, y, p, Lw, W, H, s, natural=False), sep, panel(h3, y, p, Lw, W, H, s)], 1))
+        Lv = Lw
+        if "contraluz" in name: Lv = np.array([0.25, 0.35, -0.90]); Lv = Lv / np.linalg.norm(Lv)
+        o = vp2.panel(V, T, A0, [0, 0, 0, 1], y, p, Lv, W, H, s)
+        rows.append(np.concatenate([o, sep, panel(h2, y, p, Lv, W, H, s, natural=v4), sep, panel(h3, y, p, Lv, W, H, s, trans=v4)], 1))
     im = Image.fromarray(np.concatenate(sum([[r, np.full((6, r.shape[1], 3), 255, np.uint8)] for r in rows], [])[:-1], 0))
     dr = ImageDraw.Draw(im)
     for i, (_, _, _, name) in enumerate(views):
         y0 = i * (H + 6) + 4
         dr.text((8, y0), "ORIGINAL del juego: " + name, fill=(0, 0, 0))
-        dr.text((W + 14, y0), "INSTALADO (hebras 06/12): " + name, fill=(0, 0, 0))
-        dr.text((2 * W + 20, y0), "NUEVO v3: " + name, fill=(0, 0, 0))
+        dr.text((W + 14, y0), ("INSTALADO v3d (sobre la tira): " if v4 else "INSTALADO (hebras 06/12): ") + name, fill=(0, 0, 0))
+        dr.text((2 * W + 20, y0), ("NUEVO v4 (pelos 3D): " if v4 else "NUEVO v3: ") + name, fill=(0, 0, 0))
     im.save(out)
