@@ -16,7 +16,12 @@ import sys, os, numpy as np, trimesh
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "fox"))
 import fmdl
 
-RES = 1024; NRAY = 64; TMAX = 0.030; LREF = 0.006; CURV_MAX = 100.0
+RES = 1024; NRAY = 96; TMAX = 0.030; LREF = 0.006; CURV_MAX = 100.0
+# (v2, 14/12) Probado y DESCARTADO: una esfera por ojo (eye.fmdl va aparte) como obstaculo dejaba los parpados en 1-4 mm, pero el
+# grosor se usa para la luz que CRUZA la piel desde atras, y detras del parpado esta el globo del ojo (tejido, no aire): un parpado
+# no se trasluce a contraluz. Sin esfera la cuenca da 10-25 mm, que es lo correcto para la contraluz.
+# (v2) 96 rayos (antes 64) y solo las caras de la plantilla de Konami (56216, 52836 modelo_v1): la 111009 tiene otra malla.
+# Las caras que no son de la plantilla se hornean EN EL JUEGO con su propia malla (src/skinbake.cpp, mismo metodo por vertice).
 
 def skin_mesh(path):
     f = fmdl.Fmdl(path); ms = fmdl.meshes(f)

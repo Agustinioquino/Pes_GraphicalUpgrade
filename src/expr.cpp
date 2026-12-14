@@ -33,7 +33,8 @@ struct FaceMesh {
     int id = 0, state = 0, tries = 0;   // 0 copiar indices, 1 leer indices / copiar vertices, 2 leer vertices, 3 listo, 4 descartada
     ID3D11Buffer* ib = nullptr; DXGI_FORMAT ibFmt = DXGI_FORMAT_UNKNOWN; UINT ibOff = 0, start = 0, count = 0; INT base = 0;
     ID3D11Buffer* vb[4] = {}; UINT stride[4] = {}, off[4] = {};
-    Elem pos, idx, wgt, uv, nrm;   // (07/11) nrm: NORMAL0, para suavizar las costuras de textura (SeamWeights)
+    Elem pos, idx, wgt, uv, nrm, uv1;   // (07/11) nrm: NORMAL0, para suavizar las costuras de textura (SeamWeights)
+      // (14/12 tc7k1c) uv y uv1 (TEXCOORD0 / 1) se leen siempre en la piel: grosor horneado por cara (skinbake.cpp; ce188 usa uv1)
       // (04/11) uv: TEXCOORD0, solo para el volcado
     bool dump = false; std::vector<uint32_t> tri;   // (04/11) volcar esta malla a OBJ (w354 = 1) y sus indices (relativos a vmin)
     ID3D11Buffer* stIB = nullptr; ID3D11Buffer* stVB[4] = {};
@@ -177,6 +178,7 @@ void Reject(FaceMesh* m, const char* why) {
 // Sirve para esculpir en Blender las formas de cada gesto (blendshapes) sobre la malla exacta.
 std::atomic<UINT> s_dumpUntil{0};
 void FreeMesh(FaceMesh* m) {   // (04/11 b) todo lo de una malla que sale de la tabla
+    SkinBakeForget(m->id);   // (14/12 tc7k1c) grosor por cara: la pieza guardada se suelta (los mapas ya horneados quedan)
     ReleaseIA(m); if (m->cb) m->cb->Release(); if (m->cbTess) m->cbTess->Release();
     if (m->seamSrv) m->seamSrv->Release(); if (m->seamBuf) m->seamBuf->Release();
     for (auto* b : m->wrSt) if (b) b->Release(); if (m->wrCb) m->wrCb->Release();   // (08/11) pesos de arrugas
@@ -664,7 +666,8 @@ void Step(ID3D11DeviceContext* imm, FaceMesh* m) {
         if (hi < lo) { Reject(m, "sin indices"); return; }
         m->vmin = lo; m->nv = hi - lo + 1;
         if (m->nv > 65536) { Reject(m, "demasiados vertices"); return; }
-        for (int s : { m->pos.slot, m->idx.slot, m->wgt.slot, m->nrm.slot, m->dump ? m->uv.slot : -1 }) {
+        const bool wantUv = m->dump || (!m->body && !m->beard);   // (14/12 tc7k1c) UV para el grosor horneado por cara (skinbake.cpp)
+        for (int s : { m->pos.slot, m->idx.slot, m->wgt.slot, m->nrm.slot, wantUv ? m->uv.slot : -1, wantUv ? m->uv1.slot : -1 }) {
             if (s < 0 || !m->vb[s] || m->stVB[s]) continue;
             D3D11_BUFFER_DESC d; m->vb[s]->GetDesc(&d);
             UINT used = 1;
@@ -672,7 +675,8 @@ void Step(ID3D11DeviceContext* imm, FaceMesh* m) {
             if (m->idx.slot == s) used = (std::max)(used, m->idx.off + FmtBytes(m->idx.fmt));
             if (m->wgt.slot == s) used = (std::max)(used, m->wgt.off + FmtBytes(m->wgt.fmt));
             if (m->nrm.slot == s) used = (std::max)(used, m->nrm.off + FmtBytes(m->nrm.fmt));
-            if (m->dump && m->uv.slot == s) used = (std::max)(used, m->uv.off + FmtBytes(m->uv.fmt));
+            if (wantUv && m->uv.slot == s) used = (std::max)(used, m->uv.off + FmtBytes(m->uv.fmt));
+            if (wantUv && m->uv1.slot == s) used = (std::max)(used, m->uv1.off + FmtBytes(m->uv1.fmt));
             used = (std::min)(used, m->stride[s] ? m->stride[s] : 1u);
             const UINT64 a = (UINT64)m->off[s] + (UINT64)((INT64)m->base + lo) * m->stride[s], b = a + (UINT64)(m->nv - 1) * m->stride[s] + used;
             if (!m->stride[s] || b > d.ByteWidth) { Reject(m, "vertices fuera del buffer"); return; }
@@ -719,10 +723,14 @@ void Step(ID3D11DeviceContext* imm, FaceMesh* m) {
                 if (w > wmax[b]) { wmax[b] = w; px[b] = xs[v]; py[b] = ys[v]; pz[b] = zs[v]; }
             }
         }
-        std::vector<float> uvs;   // (04/11) volcado: uv de cada vertice
-        if (ok && m->dump && m->uv.slot >= 0 && mapped[m->uv.slot]) {
+        std::vector<float> uvs, uvs1;   // (04/11) volcado: uv de cada vertice   // (14/12 tc7k1c) y grosor horneado por cara (uv1 = TEXCOORD1)
+        if (ok && m->uv.slot >= 0 && mapped[m->uv.slot]) {
             uvs.resize((size_t)m->nv * 2);
-            for (UINT v = 0; v < m->nv; v++) ReadUV((const uint8_t*)mp[m->uv.slot].pData + (size_t)v * m->stride[m->uv.slot] + m->uv.off, m->uv.fmt, &uvs[(size_t)v * 2]);
+            for (UINT v = 0; v < m->nv; v++) if (!ReadUV((const uint8_t*)mp[m->uv.slot].pData + (size_t)v * m->stride[m->uv.slot] + m->uv.off, m->uv.fmt, &uvs[(size_t)v * 2])) { uvs.clear(); break; }
+        }
+        if (ok && m->uv1.slot >= 0 && mapped[m->uv1.slot]) {
+            uvs1.resize((size_t)m->nv * 2);
+            for (UINT v = 0; v < m->nv; v++) if (!ReadUV((const uint8_t*)mp[m->uv1.slot].pData + (size_t)v * m->stride[m->uv1.slot] + m->uv1.off, m->uv1.fmt, &uvs1[(size_t)v * 2])) { uvs1.clear(); break; }
         }
         // (07/11) normales del modelo: las costuras de textura con la misma normal y los mismos huesos se redondean igual de los dos lados
         std::vector<float> nrv;
@@ -950,6 +958,10 @@ void Step(ID3D11DeviceContext* imm, FaceMesh* m) {
                 if (FAILED(g_dev.dev->CreateShaderResourceView(m->seamBuf, &vd, &m->seamSrv))) { m->seamBuf->Release(); m->seamBuf = nullptr; m->seamSrv = nullptr; }
             } else m->seamBuf = nullptr;
         }
+        // (14/12 tc7k1c) GROSOR HORNEADO POR CARA (skinbake.cpp): la piel de la cara (no ojo ni boca) se guarda con sus UV; la DLL junta
+        // las piezas de cada cabeza cuando se dibujan con la piel (5ce3 / ce188) y hornea su grosor y curvatura en un hilo aparte
+        if (hd <= 31 && !eye && !mouth && uvs.size() == (size_t)m->nv * 2)
+            SkinBakeAddPiece(m->id, ps.data(), m->nv, m->tri.data(), m->tri.size(), m->vmin, uvs.data(), uvs1.size() == uvs.size() ? uvs1.data() : nullptr, nrv.size() == (size_t)m->nv * 3 ? nrv.data() : nullptr);
         m->tri.clear(); m->tri.shrink_to_fit();
         ReleaseIA(m);
         if (!m->cb) { m->state = 4; m->why = "sin cbuffer"; s_hist[3]++; return; }
@@ -1035,7 +1047,10 @@ bool BeardForDraw(ID3D11DeviceContext* c, UINT count, UINT start, INT base, ID3D
     *cb = b; *pool = s_poolSrv; *bind = s_beardSrv;
     return s_poolSrv && s_beardSrv;
 }
+static thread_local int t_exprLastMesh = 0;   // (14/12 tc7k1c) malla (ya leida) del ultimo ExprBufferForDraw de este hilo: grosor por cara
+int ExprLastMeshId() { return t_exprLastMesh; }
 ID3D11Buffer* ExprBufferForDraw(ID3D11DeviceContext* c, UINT count, UINT start, INT base, const float** headCentroid, int* headIdx, ID3D11ShaderResourceView** shapeSrv, ID3D11ShaderResourceView** shapeWr, ID3D11ShaderResourceView** tessSeam, bool body, ID3D11Buffer** wrCb, bool skinPs) {
+    t_exprLastMesh = 0;
     if (headCentroid) *headCentroid = nullptr;
     if (tessSeam) *tessSeam = nullptr;
     if (shapeSrv) *shapeSrv = nullptr;
@@ -1059,6 +1074,7 @@ ID3D11Buffer* ExprBufferForDraw(ID3D11DeviceContext* c, UINT count, UINT start, 
     auto it = s_meshes.find(key);
     if (it != s_meshes.end()) {
         rel(); FaceMesh* m = it->second; m->lastFrame = s_frame;
+        if (m->state == 3 && !m->beard && !m->body) t_exprLastMesh = m->id;
         if (m->beard) { m->seqAt = s_drawSeq; if (exprOff) return s_none; if (m->state == 3 && m->cb) { s_beardDraws++; return m->cb; } return nullptr; }
         if (exprOff) {
             if (m->state == 3 && m->seamSrv && tessSeam) {
@@ -1164,6 +1180,7 @@ ID3D11Buffer* ExprBufferForDraw(ID3D11DeviceContext* c, UINT count, UINT start, 
             else if (e.idx == 0 && !_stricmp(e.sem.c_str(), "BLENDWEIGHT")) t = &m->wgt;
             else if (e.idx == 0 && !_stricmp(e.sem.c_str(), "NORMAL")) t = &m->nrm;
             else if (e.idx == 0 && !_stricmp(e.sem.c_str(), "TEXCOORD")) t = &m->uv;
+            else if (e.idx == 1 && !_stricmp(e.sem.c_str(), "TEXCOORD")) t = &m->uv1;   // (14/12 tc7k1c) ce188: la UV de la cara (.zw)
             if (t && e.slot < 4) { t->slot = (int)e.slot; t->off = o; t->fmt = (DXGI_FORMAT)e.fmt; }
         }
         if (m->pos.slot < 0 || m->idx.slot < 0 || m->wgt.slot < 0) { m->state = 4; m->why = "sin POSITION / BLENDINDICES / BLENDWEIGHT"; }

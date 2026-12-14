@@ -1092,7 +1092,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1311,6 +1311,7 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                     d.lod = L; d.hdMesh = true; if (hp) { Remember(c, d, false, true, 114); c->VSSetShaderResources(114, 1, &hp); } }
             }
             if (ID3D11Buffer* b = ExprBufferForDraw(c, t_drawKind == 1 ? t_drawVerts : 0, t_drawStart, t_drawBase, &hc, &hd, &shp, &shw, &seam, false, &wrb, skinPs0)) { Remember(c, d, false, false, a.slot); c->VSSetConstantBuffers(a.slot, 1, &b); }
+            if (skinPs0) d.kMesh = ExprLastMeshId();   // (14/12 tc7k1c) grosor horneado por cara (skinbake.cpp): que malla de la piel es
             ID3D11Buffer* wrPl = skinPs0 ? WrPlayerBuffer(d.faceId) : nullptr;   // (10/11) arrugas por jugador (PS b13 / DS b9); sin valores: nulo = como todos
             if (skinPs0) { Remember(c, d, true, false, 13); c->PSSetConstantBuffers(13, 1, &wrPl); }
             if (wrb) { Remember(c, d, true, false, 12); c->PSSetConstantBuffers(12, 1, &wrb); }   // (08/11) pesos de arrugas del juego suavizados (PS b12 PESWrSmooth)
@@ -2002,11 +2003,18 @@ template<int V> static void SkinThkReplay(ID3D11DeviceContext* c, DrawScope& ds)
     UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
     ID3D11PixelShader* kps = nullptr; ID3D11DepthStencilState* kdss = nullptr; ID3D11ShaderResourceView* kmap = nullptr;
     ID3D11RenderTargetView* krtv = (dsv && rt[0] && nrt >= 3) ? SkinThkBegin(rt[0], ds.skinThkB, &kps, &kdss, &kmap) : nullptr;   // solo en el G-buffer
+    ID3D11ShaderResourceView* oldT0 = nullptr; if (krtv) c->PSGetShaderResources(0, 1, &oldT0);
+    // (14/12 tc7k1c) el mapa horneado con la malla de ESTA cara (skinbake.cpp) si ya esta; si no, el generico de la plantilla de Konami.
+    // La cabeza se reconoce por la textura de la cara (t0) y el buffer de indices que se dibujan juntos en el cuadro
+    if (krtv && kps && kdss) {
+        ID3D11Buffer* kib = nullptr; DXGI_FORMAT kif = DXGI_FORMAT_UNKNOWN; UINT kio = 0; c->IAGetIndexBuffer(&kib, &kif, &kio);
+        if (ID3D11ShaderResourceView* own = SkinBakeForDraw(ds.kMesh, oldT0, kib, ds.skinThkB)) kmap = own;
+        if (kib) kib->Release();
+    }
     if (krtv && kps && kdss && kmap) {
         ID3D11DepthStencilState* oldDSS = nullptr; UINT oldRef = 0; c->OMGetDepthStencilState(&oldDSS, &oldRef);
         ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
         ID3D11BlendState* oldBS = nullptr; float oldBF[4] = {}; UINT oldSM = 0; c->OMGetBlendState(&oldBS, oldBF, &oldSM);
-        ID3D11ShaderResourceView* oldT0 = nullptr; c->PSGetShaderResources(0, 1, &oldT0);
         o_OMSetRT[V](c, 1, &krtv, dsv);
         o_SetPS[V](c, kps, nullptr, 0);
         c->PSSetShaderResources(0, 1, &kmap);
@@ -2015,10 +2023,11 @@ template<int V> static void SkinThkReplay(ID3D11DeviceContext* c, DrawScope& ds)
         if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.kCnt, ds.kStart, ds.kBase);
         o_OMSetRT[V](c, nrt, rt, dsv);
         o_SetPS[V](c, oldPS, nullptr, 0); if (oldPS) oldPS->Release();
-        c->PSSetShaderResources(0, 1, &oldT0); if (oldT0) oldT0->Release();
+        c->PSSetShaderResources(0, 1, &oldT0);
         c->OMSetBlendState(oldBS, oldBF, oldSM); if (oldBS) oldBS->Release();
         c->OMSetDepthStencilState(oldDSS, oldRef); if (oldDSS) oldDSS->Release();
     }
+    if (oldT0) oldT0->Release();
     for (auto* r : rt) if (r) r->Release(); if (dsv) dsv->Release();
 }
 // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640): el dibujo de las tarjetas otra vez con pes_hairstrand_gs y el MISMO PS
@@ -2708,7 +2717,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     FaceTessPresent();     // (04/11 b) teselacion de la cara: resumen
     { GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
     MouthMaskPresent();    // (04/11 boca) mascara del interior de la boca: limpiar para el cuadro siguiente
-    SkinThkPresent();      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
+    SkinThkPresent(); SkinBakePresent();      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
     HairStrandPresent();   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
     ArmsPresent();         // (27/10) brazos de TorsoBody para las caras reales: huellas de los torsos del juego, claves del cuadro
     { static unsigned s_noShirt = 1000; s_noShirt = g_shirtSeen.exchange(false) ? 0 : (std::min)(s_noShirt + 1, 1000u);   // (27/10 c) fila 320.z: camisetas en los ultimos 30 Present

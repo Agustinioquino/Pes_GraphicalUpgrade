@@ -782,6 +782,7 @@ ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMas
 bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
 extern std::atomic<const char*> g_initStep; extern std::atomic<unsigned long long> g_initStepT;   // (14/12 tc7k1c) paso de enganche en curso (hooks.cpp), lo mira el vigia
+bool SkinBakeOn(); void SkinBakeAddPiece(int id, const float* ps, UINT nv, const uint32_t* tri, size_t nIdx, UINT vmin, const float* uv0, const float* uv1, const float* nrm); void SkinBakeForget(int id); ID3D11ShaderResourceView* SkinBakeForDraw(int meshId, const void* tex, const void* ib, bool uv1); void SkinBakePresent(); int ExprLastMeshId();   // (14/12 tc7k1c) skinbake.cpp: grosor y curvatura horneados por cara en el juego
 bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, bool uv2, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)

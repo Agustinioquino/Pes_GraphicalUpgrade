@@ -7,7 +7,9 @@
 // Sirve donde el grosor medido con la luz (shadow map / atlas de cabezas) no llega: sol libre, Editar, fuera de la caja de la cabeza
 // (la vista de grosor w12 = 3 lo marcaba en magenta) y para que la medida no salte al mover la camara.
 // Fila 642: x = 1 apaga, y = mezcla con la medida del sol cuando hay (0 = 0.5; negativo = solo la medida), z = curvatura horneada en
-// vez de la de pantalla (0 = 1; negativo = la de pantalla), w reservado.
+// vez de la de pantalla (0 = 1; negativo = la de pantalla), w = 1 sin el horneado de cada cara (la DLL usa solo el mapa de la plantilla).
+// (14/12 v2) skinbake.cpp hornea en el juego cada cara con SU malla (mismo metodo, por vertice) y la DLL pone ese mapa en t0 de la
+// repeticion en vez del generico: el buffer de pantalla (t62) ya trae el grosor de esa cara. Este archivo no cambia por eso.
 #ifndef PES_SKINTHK_HLSLI
 #define PES_SKINTHK_HLSLI
 Texture2D<float4> g_PesSkinThk : register(t62);

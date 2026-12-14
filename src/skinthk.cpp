@@ -6,6 +6,8 @@
 // pes_skinthk_ps / pes_skinthkb_ps sobre una textura RGBA8 del tamano del G-buffer, profundidad del juego en modo IGUAL sin escribirla
 // (solo la piel que se ve), el mapa en t0 (el del juego vuelve despues). Las 5 pasadas del sol la leen en t62 (pes_skinthk.hlsli).
 // Se limpia en cada Present. Fila 642: x = 1 apaga (la DLL no repite nada y los shaders vuelven a la medida sola).
+// (14/12 v2) Cada cara con su propio mapa, horneado en el juego con su malla (skinbake.cpp): hooks.cpp SkinThkReplay lo pone en t0 en
+// vez del generico cuando ya esta (w642 = 1 = solo el generico).
 #include "core.h"
 #include <d3d11.h>
 #include <mutex>
@@ -50,9 +52,9 @@ ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, bool uv2, ID3D
         s_mapTried = true;
         const std::wstring p = g_cfg.baseDir + L"textures\\pes_skin_thick.dds";
         if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES || FAILED(DirectX::CreateDDSTextureFromFile(g_dev.dev, p.c_str(), nullptr, &s_map))) s_map = nullptr;
-        Log("piel, grosor horneado (642): textures\\pes_skin_thick.dds %s", s_map ? "cargado" : "NO esta o no se pudo leer: apagado");
+        Log("piel, grosor horneado (642): textures\\pes_skin_thick.dds %s", s_map ? "cargado" : "NO esta o no se pudo leer: solo las caras horneadas en el juego (skinbake.cpp)");
     }
-    if (!s_ps[0] || !s_ps[1] || !s_map) return nullptr;
+    if (!s_ps[0] || !s_ps[1]) return nullptr;   // (14/12) sin el generico igual sirve el horneado de cada cara (skinbake.cpp)
     if (s_w != td.Width || s_h != td.Height) {
         ReleaseTex();
         D3D11_TEXTURE2D_DESC md{}; md.Width = td.Width; md.Height = td.Height; md.MipLevels = 1; md.ArraySize = 1; md.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
