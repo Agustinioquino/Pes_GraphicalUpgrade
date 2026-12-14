@@ -276,6 +276,7 @@ void UpdateClothWet(double t);
 void UpdateClothFit(double t);
 double Now();
 float LightMeterGrassFrac();                      // (13/12 tc7k1c) lightmeter.cpp: fraccion de pantalla con pasto (-1 = sin dato)
+float LightMeterSkinSunFrac();                   // (14/12 68b8mw) lightmeter.cpp: fraccion de la piel visible al sol / luz principal (-1 = sin dato)
 // presets por estadio (presets.cpp)
 bool ReadPreset(const std::wstring& path, PresetFile& out);
 bool ApplyPresetFile(const std::string& file);

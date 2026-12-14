@@ -1214,17 +1214,26 @@ void UpdateTimeParams() {
     { extern float g_ownSmileEng; p[391][3] = std::clamp(g_ownSmileEng, 0.0f, 1.0f); }   // (09/11 e) sonrisa medida de la cara esculpida (exprbones.cpp); w391 la escribe la DLL   // (09/11 d) lengua contra el paladar (exprbones.cpp); z396 reservada, nunca se guarda
     // 19/10: pupila reactiva: brillo de la escena por la luz del sol/focos (m_lightColor0 de cPSLight), adaptado en el tiempo
     // como una pupila real (se contrae rapido, ~0.4 s; se dilata lento, ~3 s). x93 brillo adaptado 0 (noche) .. 1 (sol pleno)
-    { static double lastT = t; static float adapt = 0.7f; std::vector<float> L;
+    { static double lastT = t; static float adapt = 0.7f; std::vector<float> L; static float s_pupLum = 0.0f, s_pupSun = -1.0f, s_pupB = 0.0f;
       float dt = (float)std::clamp(t - lastT, 0.0, 0.5); lastT = t;
       if (NamedCBRead("LightCB", L) && L.size() >= 8) {
           float lum = 0.2126f * L[4] + 0.7152f * L[5] + 0.0722f * L[6];
           if (lum > 1.0f) {
               float b = std::clamp((log10f(lum) - 2.3f) / 1.6f, 0.0f, 1.0f);   // ~200 (focos) -> 0, ~8000 (sol) -> 1
+              // (14/12 68b8mw, Agustin: "la pupila reactiva creo que no detecta bien las luces") la luz del sol / foco principal es
+              // la de toda la escena: un jugador a la sombra de la tribuna tenia la pupila de sol pleno. Ahora cuenta cuanta piel
+              // visible esta de verdad a esa luz (medidor, mascara de sombra real): toda a la sombra = ~45 % de la luz (cielo y
+              // rebote), toda al sol = la luz entera. Sin dato del medidor (menos de 300 puntos de piel) queda como antes.
+              float sf = LightMeterSkinSunFrac(); s_pupSun = sf;
+              if (sf >= 0.0f) b *= 0.45f + 0.55f * sf;
+              s_pupLum = lum; s_pupB = b;
               float tau = b > adapt ? 0.4f : 3.0f;
               adapt += (b - adapt) * std::min(1.0f, dt / tau);
           }
       }
-      p[93][0] = adapt; }
+      p[93][0] = adapt;
+      static double plog = -100.0;
+      if (t - plog >= 30.0) { plog = t; Log("pupila: luz principal %.0f, piel a esa luz %s%.0f %%, objetivo %.2f, x93 %.2f (en partido %d)", s_pupLum, s_pupSun < 0.0f ? "sin dato " : "", s_pupSun < 0.0f ? 0.0f : s_pupSun * 100.0f, s_pupB, adapt, p[93][3] > 0.5f ? 1 : 0); } }
     // (20/10) inyeccion de luz: la DLL publica cada cuadro, para todos los shaders, el sol en espacio MUNDO (111: xyz + altura
     // en grados) y el estado de la escena (114: x suelo automatico 0 normal / 1 humedo (lluvia) / 2 seco, y altura
     // de la camara, z estacion, w 1 = de dia con sol real). Antes cada shader lo derivaba a mano de m_view.

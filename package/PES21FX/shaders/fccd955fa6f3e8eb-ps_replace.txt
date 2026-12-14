@@ -219,7 +219,9 @@ void main(
       // pupila con sol ~2.8 mm (0.24 del radio del iris), con focos de noche ~5.6 mm (0.48); la del juego es 0.36 (~4.2 mm).
       // Solo se mueve el agujero: el borde de afuera del iris queda donde esta (el remapeo de abajo deja rn = 1 en su lugar).
       // z93 sigue siendo cuanto reacciona (su ini 0.64 -> casi todo el rango). Ambos ojos igual (reflejo consensual).
-      if (eyeV2 && P93.w > 0.5) {
+      // (14/12, Agustin: "la pupila reactiva creo que no detecta bien las luces") v2 tambien fuera del partido (editor, Motor, luces de
+      // prueba): x93 la escribe la DLL siempre; ahora mide la luz que le llega a la piel visible (sol / sombra real), no la de la escena
+      if (eyeV2) {
         // luz que le llega a ESE ojo: brillo de la escena (x93, adaptado en el tiempo por la DLL) x cuanto mira el ojo hacia la luz.
         // El frente del globo sale de la normal de la malla corrida al centro del iris (el iris de 0.245 UV ocupa ~30 grados del
         // globo); asi la pupila es la misma en todos sus pixeles. De espaldas al sol queda un 35 % mas abierta que de frente.
@@ -262,7 +264,7 @@ void main(
   // fuera de partido 0.6) x cuanto mira el ojo hacia la luz. Color medio = la misma textura 3 mips mas arriba (8 veces mas chica).
   float detLit = 1.0;
   { float3 gNd = normalize(v7.xyz);
-    float lux = (P93.w > 0.5) ? saturate(P93.x) : 0.6;
+    float lux = (P93.w > 0.5 || eyeV2) ? saturate(P93.x) : 0.6;   // (14/12) v2: tambien en el editor
     float facing = smoothstep(-0.2, 0.6, dot(eyeL, gNd)) * (dot(eyeL, eyeL) > 0.5 ? 1.0 : 0.7);
     if (eyeV2) detLit = lerp(0.30, 1.0, saturate(lux * lerp(0.45, 1.0, facing) * 1.3)); }
   float3 irisMean = g_tex_base2.SampleBias(g_sampler_base2_s, r0.xy, 3.0).xyz;
