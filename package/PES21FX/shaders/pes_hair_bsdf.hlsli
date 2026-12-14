@@ -63,7 +63,7 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float visTT;
   if (atThk >= 0.0) {
     float tk = max(atThk - 0.002, 0.0);
-    visS = max(visS, shadowEng * exp(-tk * 140.0 * dark * densK));
+    visS = max(visS, shadowEng * exp(-tk * 420.0 * dark * densK));
     visTT = exp(-tk * 300.0 * (1.2 - 0.5 * thin) * dark * densK) * (1.0 - smoothstep(0.03, 0.06, atThk)) * own;
   } else if (smThk >= 0.0) {
     visTT = exp(-smThk * 25.0 * densK * (1.3 - 0.6 * thin) * dark) * own;
@@ -100,14 +100,14 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float relTRT = clamp(pow(lum, 0.8 / cD - 1.0), 0.5, 2.5);
 
   // --- luz dispersada entre fibras: envuelve mas en el pelo claro y sigue la direccion de las hebras (Kajiya) ---
-  float w = 0.3 + 0.4 * h.pig;
+  float w = 0.10 + 0.20 * h.pig;   // (2a vuelta, Agustin: "antes no se veia mejor?") menos envolvente: el peinado conserva su volumen
   float wrapN = saturate((dot(N, L) + w) / (1.0 + w));
   float kaj = sqrt(saturate(1.0 - sL * sL));
-  float Dms = wrapN * lerp(1.0, kaj, 0.45);
+  float Dms = wrapN * lerp(1.0, kaj, 0.45) * (0.80 + 0.40 * h.jit);   // hebras claras y oscuras mezcladas
 
   float tt = PES_HB_PI * TT * relTT * visTT * gT;
   tt = tt / (1.0 + 0.35 * tt);                                             // a contraluz perfecto no quema: el color del pelo se sigue viendo
   dif = lightC * (Dms * visS + PES_HB_PI * TRT * relTRT * visS * gR + tt);
-  spc = lightC * (PES_HB_PI * R * visS * gR);
+  spc = lightC * (PES_HB_PI * R * visS * gR * 1.6);
 }
 #endif
