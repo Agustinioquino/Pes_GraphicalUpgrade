@@ -10,6 +10,11 @@
 //  - flotan entre 0.3 y 2 mm sobre la tarjeta, con onda propia: paralaje real, pelos sueltos en el borde y sombra entre ellos
 // La tarjeta sigue dibujada debajo (relleno del peinado). COSTO ACOTADO: solo sale con la cabeza cerca (menos de 0.9 mm por pixel),
 // la cantidad baja sola al alejarse (un pelo nunca mide menos de 1.6 px de separacion) y hay un tope de 48 pelos por triangulo.
+// (14/12 18:5x UTC, Agustin: "lo tengo prendido ahora y no cambia nada") v2: el log decia que el GS corria; las cintas tomaban el MISMO
+// color de la tarjeta en el MISMO lugar, a 1 px y a 0.3-2 mm: no se distinguian. Ahora: cada pelo lee la textura corrido a traves
+// (toma el tono de un vecino: pelos claros y oscuros sobre la tarjeta), flota 1-4 mm con las puntas paradas (pelos sueltos que rompen
+// el borde), normal propia mas distinta (brillo propio) y sale hasta 2.5 mm por pixel (antes 0.9: en Editar quedaba afuera).
+// x640 = 2 = PRUEBA EXAGERADA: pelos 3 veces mas anchos y 4 veces mas altos, sin limite de distancia (para ver que salen).
 // Fila 640: x = 1 prende (fila vacia = apagado), y cantidad (0 = 1), z eje (0 = medir, 1 = a lo largo de v, 2 = a lo largo de u),
 // w altura sobre la tarjeta (0 = 1).
 cbuffer cVSScene : register(b2)
@@ -90,7 +95,8 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<H
   // milimetros que mide un pixel a la distancia de este triangulo
   float wc = (v[0].pos.w + v[1].pos.w + v[2].pos.w) / 3.0;
   float pxMM = wc * 2.0 / max(abs(m_projection[1].y) * vp.y, 1e-3) * 1000.0;
-  if (pxMM > 0.9) return;                                    // lejos: quedan solo las tarjetas
+  const bool dbg = P.x > 1.5;
+  if (pxMM > 2.5 && !dbg) return;                            // lejos: quedan solo las tarjetas
 
   uint tw, th; g_tex_diffuse.GetDimensions(tw, th);
   float2 ts = float2(max(tw, 1u), max(th, 1u));
@@ -126,8 +132,8 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<H
   const float kMaxN = PES_HS_PER * PES_HS_INST;
   if (nAll > kMaxN) sp *= nAll / kMaxN;
   float k0 = ceil(aMin / sp);
-  float widMM = max(0.09, 1.15 * pxMM);
-  float liftK = P.w > 0.0 ? P.w : 1.0;
+  float widMM = max(0.09, 1.15 * pxMM) * (dbg ? 3.0 : 1.0);
+  float liftK = (P.w > 0.0 ? P.w : 1.0) * (dbg ? 4.0 : 1.0);
 
   // normal de la tarjeta hacia la camara y marco real de la textura sobre la tarjeta (dP/du, dP/dv)
   float3 Ng = normalize(cross(Q1 - Q0, Q2 - Q0));
@@ -155,16 +161,22 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<H
     if (AlphaAt((uvA + uvB) * 0.5, 1.0) < 0.3) continue;
 
     HairV e[2]; e[0] = Mix(v, bA); e[1] = Mix(v, bB);
+    // tono de un vecino: el pelo lee la textura corrido a traves entre 1 y 4 texeles (de un lado o del otro)
+    float2 shU = (alongV ? float2(1.0 / ts.x, 0.0) : float2(0.0, 1.0 / ts.y)) * ((hk3 - 0.5) * 2.0) * max(4.0, sp * 0.6);
+    e[0].uv += shU; e[1].uv += shU;
     float3 pe[2]; float le[2] = { lA, lB };
     for (int s = 0; s < 2; s++) {
       float3 q = Q0 * (s == 0 ? bA.x : bB.x) + Q1 * (s == 0 ? bA.y : bB.y) + Q2 * (s == 0 ? bA.z : bB.z);
       float ph = le[s] * mmL;                                 // milimetros a lo largo de la hebra
       float wave = 0.55 + 0.45 * sin(ph * (0.25 + 0.35 * hk2) + hk3 * 6.2832);
-      float lift = (0.3 + 1.7 * hk * hk * wave) * liftK * 0.001;
+      // borde del mechon pintado (alfa que cae a lo largo): la punta se para (pelo suelto)
+      float2 uvS = s == 0 ? uvA : uvB;
+      float edge = 1.0 - saturate(AlphaAt(uvS, 1.5) * 1.6);
+      float lift = (1.0 + 3.0 * hk * hk * wave + 3.0 * edge * hk2) * liftK * 0.001;
       float side = sin(ph * (0.18 + 0.2 * hk3) + hk2 * 6.2832) * 0.25 * spMM * 0.001;
       pe[s] = q + Ng * lift + normalize(dPda) * side;
       e[s].tng.xyz = Tu; e[s].btg.xyz = Bv;
-      e[s].nrm.xyz = normalize(e[s].nrm.xyz + normalize(dPda) * (hk2 - 0.5) * 0.5);   // cada pelo mira un poco distinto
+      e[s].nrm.xyz = normalize(e[s].nrm.xyz + normalize(dPda) * (hk2 - 0.5) * 1.1 + Ng * edge * 0.4);   // cada pelo mira un poco distinto
     }
     float4 cA = ProjV(pe[0]), cB = ProjV(pe[1]);
     if (cA.w < 0.02 || cB.w < 0.02) continue;
