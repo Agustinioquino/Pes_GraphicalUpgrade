@@ -135,7 +135,11 @@ ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c) {
     c->OMSetRenderTargets(1, &s_rtv[1], nullptr);
     ID3D11ShaderResourceView* sv1[6] = { preNeeded ? s_srv[0] : light, depth, mat, nrm, in[8], nullptr }; c->PSSetShaderResources(0, 6, sv1);
     { ID3D11ShaderResourceView* r7 = MouthMaskSRV(); c->PSSetShaderResources(7, 1, &r7); }   // (09/11) la pasada 2 tambien: no difumina la boca con los labios
+    // (14/12) t62 = grosor y curvatura horneados de cada cara tambien en la pasada 2: alcance por zona (pes_sss_real.hlsli, z643)
+    ID3D11ShaderResourceView* oT62b = nullptr; c->PSGetShaderResources(62, 1, &oT62b);
+    { ID3D11ShaderResourceView* tk = SkinThkSRV(); c->PSSetShaderResources(62, 1, &tk); }
     c->PSSetShader(s_psV, nullptr, 0); c->Draw(3, 0);
+    c->PSSetShaderResources(62, 1, &oT62b); if (oT62b) oT62b->Release();
     // (14/12 tc7k1c) cuantas veces corrio la SSS de pantalla (Agustin: "el sss no funciona como deberia"): para saber desde el registro
     // si en el partido corre de verdad o se queda en la pre-integrada de las pasadas del sol
     {
@@ -144,7 +148,7 @@ ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c) {
         const double t = Now();
         if (s_tLog == 0.0) s_tLog = t;
         if (t - s_tLog >= 30.0) {
-            Log("ssss (30 s): pasada 2 corrio %d veces (%d con pasada 1, %d con luz de prueba) | x95 ancho %.2f, x643 textura antes/despues %.2f", s_nRun, s_nPre, s_nEd, g_cfg.live[95][0], g_cfg.live[643][0]);
+            Log("ssss (30 s): pasada 2 corrio %d veces (%d con pasada 1, %d con luz de prueba) | x95 ancho %.2f, textura antes/despues %s (y643 %.2f), alcance por zona %s (z643 %.2f), grosor horneado %s", s_nRun, s_nPre, s_nEd, g_cfg.live[95][0], g_cfg.live[643][0] > 0.5f ? "no" : "si", g_cfg.live[643][1], g_cfg.live[643][3] > 0.5f ? "no" : "si", g_cfg.live[643][2], SkinThkSRV() ? "si" : "no");
             s_nRun = s_nPre = s_nEd = 0; s_tLog = t;
         }
     }

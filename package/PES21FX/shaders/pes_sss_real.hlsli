@@ -30,7 +30,8 @@
 //     no gris. Lo que la textura tiene algo mas oscuro que su alrededor (10 a 40 %) se trata como luz que no entra ANTES de
 //     difundir, no como pigmento: el rojo rellena el surco, el verde a medias, el azul casi nada. Solo de cerca. Lo muy oscuro
 //     (pestanas pintadas, lunares, tatuajes) no se toca.
-// Fila 643 (14/12): x textura antes y despues de difundir (0 = 0.5; negativo = solo despues, como antes).
+// Fila 643 (14/12): x = 1 apaga la textura antes y despues de difundir (solo despues, como antes), y mezcla (0 = 0.5), z fuerza del
+// alcance por zona con el grosor y la curvatura horneados (0 = 1), w = 1 apaga el alcance por zona.
 // Fila 95: w on, x ancho (1 = piel real), y luz dentro de poros y arrugas. y100 = lo fino difunde algo mas ancho. x331 = giro por cuadro.
 // Fila 618 (09/12): y perfil por tono de piel (melanina; 0 = 1), w on (vacia = prendida). x618 = piso de la pre-integrada (pes_skin5).
 
@@ -71,6 +72,18 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float wS = (P.x > 0 ? P.x : 1.0);
   uint tq = (uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5);
   float thinK = smoothstep(0.08, 0.70, (float)(tq >> 4) / 63.0);
+  // (14/12 tc7k1c, Agustin: PDFs de RenderMan y Evergine) MAPA DE ALCANCE POR ZONA (el "DMFP map" pintado de RenderMan, el "SSS Scatter
+  // Texture" de Evergine), sacado del grosor y la curvatura horneados de cada cara (t62): el cartilago fino (oreja, aleta de la nariz)
+  // difunde mas (piel "gomosa" a contraluz) y lo que esta pegado al hueso (tabique, ceja, menton, pomulo: curvatura convexa fuerte)
+  // difunde menos y queda mas nitido. Fila 643: w = 1 apaga (como antes, el grosor del G-buffer con y100), z fuerza (0 = 1).
+  float zD = IniParams.Load(int2(643, 0)).z;
+  float thB = IniParams.Load(int2(643, 0)).w < 0.5 ? PesThkThick(uv) : 0.0;
+  if (thB > 0.0) {
+    float cvB = (PesThkLoad(uv).y * 2.0 - 1.0) * 100.0;              // curvatura media en 1/m (convexo > 0)
+    float thinB = 1.0 - smoothstep(0.004, 0.018, thB);               // oreja 3-6 mm = 1, labios ~10 mm = 0.6, mejilla = 0
+    float boneB = saturate((cvB - 20.0) / 60.0);                     // radio de 5 cm o menos convexo: hueso cerca
+    wS *= lerp(1.0, (1.0 + 0.35 * thinB) * (1.0 - 0.22 * boneB), zD > 0.0 ? saturate(zD) : 1.0);
+  } else
   wS *= lerp(1.0, lerp(0.9, 1.25, thinK), saturate(IniParams.Load(int2(100,0)).y));
   wS = max(wS, 0.05);
   // de muy cerca (camara libre con zoom) la lectura mas lejana (2.23 desvios de la capa de 2.7 mm) no pasa de 110 px: mas cerca que
@@ -107,8 +120,8 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // mezcla m la luz entra multiplicada por textura^m, viaja, y la composicion pone el resto (textura^(1-m)): m = 0.5 es una capa
   // fina arriba que la luz cruza dos veces, al entrar y al salir (Weyrich 2006). El tono final de la piel no cambia; cambia que el
   // color se corre con la luz y los detalles chicos (manchas, rojeces) se ablandan como en la piel real.
-  float mixP = IniParams.Load(int2(643, 0)).x;
-  mixP = mixP < 0.0 ? 0.0 : (mixP > 0.0 ? saturate(mixP) : 0.5);
+  float4 P643 = IniParams.Load(int2(643, 0));
+  float mixP = P643.x > 0.5 ? 0.0 : (P643.y > 0.0 ? saturate(P643.y) : 0.5);
   float3 pre0 = mixP > 0.0 ? pow(clamp(inAlb.SampleLevel(sPoint, uv, 0).xyz, 0.02, 1.0), mixP) : 1.0;
   float3 P0 = PesSssPos(uv, z0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))) + (IniParams.Load(int2(331, 0)).x > 0.5 ? frac(m_timeParam.z * 7.31) : 0.0));
