@@ -14,7 +14,7 @@
 // El pigmento (t61.z) manda cuanto absorbe: el pelo negro casi no deja pasar luz, el rubio se enciende.
 // Salidas en las unidades de la pasada del sol: dif va al buffer de luz difusa (la composicion lo multiplica por el color del pelo),
 // spc al de brillo (blanco). Fila 638: x = 1 apaga (pelo como antes), y brillo (0 = 1), z luz que atraviesa (0 = 1).
-// Fila 339 (contraluz del pelo, la de siempre): x fuerza, y densidad, z grosor maximo en cm, w on.
+// Fila 339 (contraluz del pelo, la de siempre): x fuerza, y densidad, z grosor maximo en cm, w on. Fila 645.w = 1: sin la translucidez real (14/12).
 Texture2D<float4> g_PesHairStrand : register(t61);
 
 struct PesHairS { float3 T; float pig; float jit; bool ok; };
@@ -61,12 +61,15 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float own = smThk >= 0.0 ? 1.0 - smoothstep(maxThk * 0.6, maxThk, smThk) : 1.0;   // lo que tapa el sol esta lejos (tribuna, otro jugador): no es pelo
   float visS = shadowAll;
   float visTT;
+  float od = -1.0, odK = 0.0;          // profundidad optica del pelo que cruzo la luz hasta este punto (-1 = sin medir) y cuanto vale esa medida
   if (atThk >= 0.0) {
     float tk = max(atThk - 0.002, 0.0);
     visS = max(visS, shadowEng * exp(-tk * 420.0 * dark * densK));
-    visTT = exp(-tk * 300.0 * (1.2 - 0.5 * thin) * dark * densK) * (1.0 - smoothstep(0.03, 0.06, atThk)) * own;
+    od = tk * 300.0 * (1.2 - 0.5 * thin) * dark * densK; odK = (1.0 - smoothstep(0.03, 0.06, atThk)) * own;
+    visTT = exp(-od) * odK;
   } else if (smThk >= 0.0) {
-    visTT = exp(-smThk * 25.0 * densK * (1.3 - 0.6 * thin) * dark) * own;
+    od = smThk * 25.0 * densK * (1.3 - 0.6 * thin) * dark; odK = own;
+    visTT = exp(-od) * odK;
   } else {
     visTT = 0.3 * thin;
   }
@@ -106,8 +109,27 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float Dms = wrapN * lerp(1.0, kaj, 0.45) * (0.80 + 0.40 * h.jit);   // hebras claras y oscuras mezcladas
 
   float tt = PES_HB_PI * TT * relTT * visTT * gT;
+  // (14/12, Agustin: "podes aplicarle translucidez real de la luz ... al pelo de la cabeza?") TRANSLUCIDEZ REAL DEL PELO. Hasta aca la luz
+  // que cruza era solo la que pasa DERECHO por una fibra (TT): un halo fino con el sol justo detras, y del mismo color que el pelo de
+  // frente. En el pelo real pasan dos cosas mas (Zinke 2008 "dual scattering", lo que usan Unreal Groom y Frostbite):
+  //   1. la luz que choca con una fibra no se pierde: una parte sigue hacia adelante, mas abierta, y vuelve a chocar. Despues de varias
+  //      fibras llega como un resplandor ANCHO que enciende el mechon entero del lado contrario al sol, no solo el contorno;
+  //   2. cada fibra que cruza le saca mas azul que rojo (melanina): lo que sale es mas CALIDO y saturado que el color del pelo
+  //      (el borde dorado / cobrizo del pelo castano a contraluz). Cuanto mas pelo cruzo, mas calido y mas apagado.
+  // Usa la misma medida de pelo cruzado (atlas de la cabeza t30 o shadow map del juego) que la sombra en volumen. w645 = 1: como antes.
+  float3 ttC = 1.0;
+  if (IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
+    float nf = min(od, 3.0);
+    float af = 0.22 + 0.55 * h.pig * h.pig;                                // parte de la luz que sigue hacia adelante en cada fibra (pelo claro: mucha)
+    float visMS = (exp(-od * (1.0 - af)) - exp(-od)) * odK;                // llega dispersada (la directa ya esta en visTT)
+    float Bm = sqrt(B1 * B1 + 0.05 * nf);                                  // cada fibra abre mas el lobulo
+    float Nm = saturate(0.5 - 0.5 * cPhi);                                 // del lado contrario al sol alrededor de la fibra
+    tt += PES_HB_PI * 0.35 * PesHbG(Bm, sL + sV - a1) * Nm * Nm * relTT * visMS * gT;
+    float3 sig = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);   // absorcion relativa al verde: eumelanina (oscuro) .. feomelanina (claro)
+    ttC = exp(-sig * (0.18 + 0.24 * nf));
+  }
   tt = tt / (1.0 + 0.35 * tt);                                             // a contraluz perfecto no quema: el color del pelo se sigue viendo
-  dif = lightC * (Dms * visS + PES_HB_PI * TRT * relTRT * visS * gR + tt);
+  dif = lightC * (Dms * visS + PES_HB_PI * TRT * relTRT * visS * gR + tt * ttC);
   spc = lightC * (PES_HB_PI * R * visS * gR * 1.6);
   // (14/12, pedido del hilo padre para las pruebas por tema) VISTAS DE DIAGNOSTICO, fila 641.y: 1 = direccion de cada hebra en color
   // (vista de la pasada de luz, 0.5 + 0.5 T), 2 = pigmento (rojo) y numero de hebra (verde), 3 = solo la luz de fibras (R + TT + TRT,
@@ -116,7 +138,7 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   if (dbgV > 0.5) {
     if (dbgV < 1.5) { dif = T * 0.5 + 0.5; spc = 0.0; }
     else if (dbgV < 2.5) { dif = float3(h.pig, h.jit, 0.0); spc = 0.0; }
-    else { dif = lightC * (PES_HB_PI * TRT * relTRT * visS * gR + tt); }
+    else { dif = lightC * (PES_HB_PI * TRT * relTRT * visS * gR + tt * ttC); }
   }
 }
 #endif
