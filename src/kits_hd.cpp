@@ -124,9 +124,12 @@ static void Scan(const std::string& id, KEntry& e) {
 static bool AnyFile(const KEntry& e) { for (int i = 0; i < e.n; i++) if (e.has[i]) return true; return false; }
 
 // ---------------------------------------------------------------- carga: el hilo lee los archivos, el Present crea las texturas
-struct ReadyJob { std::string id; std::vector<uint8_t> data[kKitN]; };
+// (14/12) nombre propio: caras_hd.cpp tiene otro fx::ReadyJob (id, big, data[kTexN]). Con el mismo nombre el enlazador usaba UNA sola
+// version de sus funciones (mover, destruir, std::deque) para las dos: la de caras corria campos 8 bytes -> el vector del kit 4K quedaba
+// roto (cierre 14/12 15:40 al cargar k0daaa6a85279: E_FAIL y 0xc0000005 al soltarlo, 0xc0000374 en el hilo de lectura)
+struct KitReadyJob { std::string id; std::vector<uint8_t> data[kKitN]; };
 static std::deque<std::string> s_jobs;
-static std::deque<ReadyJob> s_ready;
+static std::deque<KitReadyJob> s_ready;
 static std::condition_variable s_cv;
 static bool s_threadOn = false;
 
@@ -151,7 +154,7 @@ static void Worker() {
         if (id[0] == 'k') {   // tope de 4K: contar los que ya tienen el kit grande cargado
             int n4 = 0; { std::lock_guard<std::mutex> lk(s_mx); for (auto& kv : s_ent) if (kv.first != id && kv.second.t[kKBsm].srv) n4++; }
             if (!s_alta || n4 >= s_max4k.load()) { want[kKBsm] = false; want[kKSrm] = false; } }
-        ReadyJob r; r.id = id;
+        KitReadyJob r; r.id = id;
         for (int i = 0; i < n; i++) if (want[i]) {
             std::wstring p = Dir() + W(id) + L"_" + W(FileName(id, i)) + L".dds";
             if (!ReadFileAll(p, r.data[i])) Log("kits hd: no se pudo leer %ls", p.c_str());
@@ -167,7 +170,7 @@ static void Queue(const std::string& id) {   // con s_mx tomado
 static bool IsSrgb(DXGI_FORMAT x) { return x == DXGI_FORMAT_BC1_UNORM_SRGB || x == DXGI_FORMAT_BC2_UNORM_SRGB || x == DXGI_FORMAT_BC3_UNORM_SRGB || x == DXGI_FORMAT_BC7_UNORM_SRGB || x == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || x == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; }
 static void CreateReady() {   // Present, con s_mx: crea las texturas de UNA entrada leida
     if (s_ready.empty() || !g_dev.dev) return;
-    ReadyJob r = std::move(s_ready.front()); s_ready.pop_front();
+    KitReadyJob r = std::move(s_ready.front()); s_ready.pop_front();
     auto it = s_ent.find(r.id); if (it == s_ent.end()) return;
     KEntry& e = it->second; int n = 0;
     for (int i = 0; i < e.n; i++) {

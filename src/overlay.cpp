@@ -1841,10 +1841,10 @@ static void DrawSectionExtras(const std::string& sname) {
             }
             {   // 615: los valores que la composicion usa de verdad (619b), a mano
                 static const char* kVl[] = { "Normal", "Oclusion final (la que se usa)", "Luz de ambiente (blanco) o de sol (negro)", "Oclusion de entrada (GTAO x motor x capsulas)", "Oclusion del juego (pase del motor)", "GTAO sola",
-                    "Capsulas de los jugadores", "Micro sombras", "Oclusion del brillo", "Materiales (piel, ojo, pelo, boca, tela, pasto)", "Sombra del sol que llega", "Luz difusa sin texturas", "Brillo solo" };
-                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 12) vl = 0;
+                    "Capsulas de los jugadores", "Micro sombras", "Oclusion del brillo", "Materiales (piel, ojo, pelo, boca, tela, pasto)", "Sombra del sol que llega", "Luz difusa sin texturas", "Brillo solo", "Sombra del juego contra la del mapa" };
+                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 13) vl = 0;
                 ImGui::SetNextItemWidth(260.0f * UIK());
-                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 12; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
+                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 13; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
                 bool hs = g_cfg.live[614][0] > 0.5f; ImGui::SameLine(); if (ImGui::Checkbox(TRS("Ver la sombra por personaje"), &hs)) g_cfg.live[614][0] = hs ? 1.0f : 0.0f;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Damero chico = el pixel usa el atlas de la sombra por personaje (rayas diagonales: manda el oclusor lejano). Rayas verticales = esta en una caja pero no entra en el atlas. Rayas horizontales = el cuadro del atlas esta vacio. Franjas de 25 cm de profundidad = fuera de todas las cajas (o sin cajas: camara de juego)."));
             }
@@ -3084,7 +3084,8 @@ void OverlayPresent(IDXGISwapChain* sc) {
         const bool want = mmCur && g_cfg.mouseHint && g_cfg.menuCursor != 0;
         s_mh = std::clamp(s_mh + (want ? dt / 0.20f : -dt / 0.40f), 0.0f, 1.0f); mouseHintA = s_mh * s_mh * (3.0f - 2.0f * s_mh);
     }
-    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+    const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
@@ -3267,6 +3268,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
     if (camFree) SolGizmoDraw(GetForegroundWindow() == s_hwnd && !g_menuTyping);   // (06/12 rsuxni) sol libre: L lo coloca desde la camara libre, icono tipo luz de Blender
     if (lightIcons) DrawEditorLightIcons();
     if (sunCompass && !g_menuOpen) DrawSunCompass();
+    if (dbgVista) DebugVistaDraw(g_menuOpen.load());   // (14/12 tc7k1c) leyenda, numeros y porcentajes de la vista prendida; tabla de huesos de la cara
     if (g_cfg.live[426][0] > 0.5f) DrawSkeletonView();   // (09/11 f) vista del esqueleto (Diagnostico)
     {   // (15/11) boton "Salir del juego" del menu principal (menumouse.cpp MenuExitButton: lugar, mouse encima, primer clic)
         float bx, by, bw, bh; int st = 0;

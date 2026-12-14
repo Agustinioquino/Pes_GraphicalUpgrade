@@ -29,7 +29,7 @@ T = {
   "slider = z635 | Luz que atravessa os cílios | -1 | 2 | Contra a luz o pelo deixa a luz passar (ponta mais clara e quente). 0 ou 1 = normal, negativo = desligado. | %.2f", ""],
 }
 fn, lang = sys.argv[1], sys.argv[2]
-b = open(fn, 'rb').read(); nl = b"\r\n" if b"\r\n" in b else b"\n"; L = b.split(nl)
+b = open(fn, 'rb').read(); nl = b"\r\n" if b.count(b"\r\n") * 2 > b.count(b"\n") else b"\n"; L = b.split(nl)   # (14/12) los menu_en / pt vivos son LF con alguna linea CRLF suelta
 if any(l.strip() == b"[MenuEyesV2]" for l in L): print("ya estaba"); sys.exit(0)
 i0 = [i for i, l in enumerate(L) if l.strip() == b"[MenuBrows]"]; assert len(i0) == 1, "sin [MenuBrows]"
 L[i0[0]:i0[0]] = [x.encode("latin1") for x in T[lang]]

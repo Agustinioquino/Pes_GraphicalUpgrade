@@ -81,6 +81,7 @@ Texture2D<float4> g_MaterialTexture : register(t10);
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_common.hlsli"
+#include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)   // PES21 (18/10): curva del dia, transmision de piel, tamano del sol
 #include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
 
@@ -622,9 +623,12 @@ void main(
     }
     r0.xyz += sharp * PESSunColor() * g_psScene.m_exposure.zzz * shadowScalar * PESSkinSharpOcc(specInt, w5k);
   }
-  { float dbgW12 = IniParams.Load(int2(12,0)).w; if (dbgW12 > 3.5 && dbgW12 < 4.5) { float lum = dot(o0.xyz, float3(0.2126, 0.7152, 0.0722)); o0.xyz = lerp(o0.xyz, float3(10.0, 0.0, 0.0), saturate((1.0 - csDbg) * 3.0)); r0.xyz = 0; }
-    else if (IniParams.Load(int2(526,0)).x > 2.5) { o0.xyz = PESContactDbgColor(o0.xyz, csDbg); r0.xyz = 0; } }   // diagnostico 4 y vistas x526 = 3..7 (08/12)
-  if (IniParams.Load(int2(12,0)).w > 2.5 && IniParams.Load(int2(12,0)).w < 3.5 && abs(skinTag - 0.98039) < 0.003) { o0.xyz = float3(4.0, 2.0, 0.0); r0.xyz = 0; }   // diagnostico: naranja = esta variante (sin shadow map) ilumina la piel
+  { float dbgW12 = IniParams.Load(int2(12,0)).w;
+    if (!(dbgW12 > 3.5 && dbgW12 < 4.5) && IniParams.Load(int2(526,0)).x > 2.5) { o0.xyz = PESContactDbgColor(o0.xyz, csDbg); r0.xyz = 0; }   // vistas x526 = 3..7 (08/12)
+    // (14/12 tc7k1c) vistas de diagnostico v3 (pes_dbgview.hlsli): esta variante no tiene mapa de sombras -> cascada "fuera" (gris) y, en la
+    // vista 3, la piel en NARANJA = la ilumina esta variante sin mapa de sombras (no se puede medir el grosor)
+    float3 pesDbgCol = PesDbgSunPass(dbgW12, o0.xyz, abs(skinTag - 0.98039) < 0.003, true, false, -1.0, float3(0.0, 0.0, 0.0), csDbg, -1.0, shadowScalar, rawNdotL, float2(0.0, 0.0), float2(1.0, 1.0));
+    if (PesDbgLightView(dbgW12)) { o0.xyz = pesDbgCol * PES_DBG_K; r0.xyz = 0; } }
   o1.xyz = min(float3(10000,10000,10000), r0.xyz);
   o0.w = 1;
   o1.w = 1;

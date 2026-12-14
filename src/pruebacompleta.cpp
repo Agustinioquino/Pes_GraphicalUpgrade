@@ -269,7 +269,7 @@ static std::vector<PcCat> BuildCats() {
 struct PcTema { const char* name; const char* slug; const char* secs; const char* titles; const char* nots; const char* views; bool sun, clips, shaders;
     const char* notSecs; int probe; int maxShots; };   // (08/12 xkjcco) notSecs: categorias que no entran; probe: datos propios cuadro a cuadro (kPr*); maxShots: tope de fotos (0 = sin tope)
 // (08/12 xkjcco) seccion Debug: sondas de datos de cada tema (datos_para_claude\sonda.csv)
-enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit };
+enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr };   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
 static const PcTema kTemas[] = {
     { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades", "", "pasto", true, false, false },
     { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
@@ -307,9 +307,14 @@ static const PcTema kTemas[] = {
     { "Debug: luz volumetrica", "debug_volumetrica", "", "volumetric|rayos de sol|god rays|niebla|bruma", "nubes", "pasto", true, false, false, "", kPrVol, 60 },
     { "Debug: detalles del kit", "debug_kit", "kits", "camiseta|short|dorsal|estampad|sponsor|pliegue|arrugas din|tela|medias|sombra limpia sobre los kits",
         "editor y los menus|redes|viento|simulacion|distancia y rendimiento|comparar|sin short|ocultar la camiseta|torso original", "ropa", false, false, false, "ropa (fisica)|cuerpo|sudor", kPrKit, 60 },
+    // (14/12 tc7k1c, Agustin: "las expresiones en debug deberian probar cada expresion, los huesos, los movimientos, los limites, parpados, etc",
+    // "con textos") cada gesto del mod de a uno (a fondo y, los que tienen dos sentidos, para los dos lados), una foto de cada uno y en
+    // sonda.csv cuanto mueve cada hueso de la cara el juego y cuanto le suma el mod (mm y grados), el tope y los huesos al tope
+    // (debugvista.cpp). Mientras corre, la tabla de huesos se ve en pantalla.
+    { "Debug: expresiones", "debug_expresiones", "", "gesto|expresiones mas marcadas|parpad", "arrugas|fisica de la|publico", "esqueleto|expresiones", false, false, false, "", kPrExpr, 90 },
 };
 constexpr int kTemaN = (int)(sizeof kTemas / sizeof kTemas[0]);
-constexpr int kDbgN = 4, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
+constexpr int kDbgN = 5, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
 // minusculas y sin acentos (el menu esta en latin-1; por las dudas tambien UTF-8)
 static std::string Norm(const std::string& s) {
     std::string o; o.reserve(s.size());
@@ -351,6 +356,11 @@ static std::string ViewLabel(const DebugParam& d, float v) {
     if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 13) return std::string("luz real ") + k615[i];
     if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
+    if (d.idx == 12 && d.comp == 3) {   // (14/12 tc7k1c) cada vista de diagnostico con su nombre (antes todas salian con el mismo)
+        static const struct { int v; const char* n; } k12[] = { { 2, "solo rebote de luz" }, { 3, "sol y grosor de piel" }, { 4, "sombras de contacto" }, { 5, "nubes" }, { 6, "cascadas del sol" },
+            { 7, "sombra del sol con penumbra" }, { 8, "angulo del sol" }, { 9, "luz que cruza la piel" }, { 10, "luz del sol sin texturas" }, { 11, "luz volumetrica sola" }, { 12, "cobertura de sombras" },
+            { 13, "cobertura de piel" }, { -3, "pixeles por texel del mapa de sombras" } };
+        for (auto& e : k12) if (e.v == i) return std::string("diagnostico ") + e.n; }
     return d.name;
 }
 int PruebaTemaCount() { return kDbgFirst; }   // (08/12) el selector de temas no muestra los de Debug (tienen sus botones)
@@ -361,7 +371,8 @@ const char* PruebaDebugHelp(int i) {
         "Que cara elige, a que distancia, si se dibujan; quieta 5 s, acercando, alejando y girando la camara (cuenta cuadros sin cejas y parpadeos)",
         "Direccion y altura del sol (juego y cielo), color, exposicion, pasadas del sol; sol libre en 12 posiciones y cada tarjeta del sol",
         "Rayos de sol: cada tarjeta y opcion, el sol en 12 posiciones (los rayos dependen del sol) y la luminancia de cada foto",
-        "Camiseta, short, estampados, pliegues y tela: cada tarjeta y opcion, mas fotos con zoom x2 y x4 al centro de la pantalla" };
+        "Camiseta, short, estampados, pliegues y tela: cada tarjeta y opcion, mas fotos con zoom x2 y x4 al centro de la pantalla",
+        "Cada gesto del mod de a uno (enojo, sonrisa, asombro, hablar, grito, puchero, cejas, mordida, parpados, lengua...): foto y, por hueso de la cara, cuanto lo mueve el juego y el mod, el tope y cuales llegan al tope" };
     return k[std::clamp(i, 0, kDbgN - 1)]; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
 int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
@@ -408,6 +419,7 @@ static PcState s_p;
 static std::vector<PcTouch> s_iso; static int s_isoCat = -1, s_isoMode = 0; static std::string s_isoName;
 bool PruebaActive() { return s_p.active || !s_iso.empty(); }
 bool PruebaRunning() { return s_p.active; }
+bool PruebaProbeIsExpr() { return s_p.active && s_p.probe == kPrExpr; }   // (14/12 tc7k1c) debugvista.cpp: muestra la tabla de huesos de la cara
 const std::string& PruebaStatus() { return s_p.status; }
 float PruebaProgress() { return s_p.steps.empty() ? 0.f : (float)s_p.si / (float)s_p.steps.size(); }
 
@@ -567,6 +579,7 @@ static const char* ProbeHeader(int pr) {
                         "expo_x,expo_y,expo_z,expo_w,pasadas_sol_mascara,sol_libre_x101,sol_libre_lado_y101,sol_libre_altura_z101";
     case kPrVol: return "seg,paso,que,foto,diferencia,luminancia,sol_medido_hace_s,altura,rumbo,diferencia_luz_cielo,color_i,x335,y335,z335,w335,x555,y555,z555,w555,sol_libre_lado_y101,sol_libre_altura_z101";
     case kPrKit: return "seg,paso,que,foto,diferencia,luminancia,campo_vision_rad,distancia_al_jugador_m,altura_sol,x524,y524,z524,w524";
+    case kPrExpr: { static std::string h; h = "seg,paso,que,foto,diferencia,luminancia," + DebugVistaExprHeader(); return h.c_str(); }
     }
     return "";
 }
@@ -586,12 +599,27 @@ static void ProbeRow(const std::string& what, const std::string& photo, float di
     case kPrKit: { float cp[3] = {}, y = 0, pt = 0; float dj = -1.0f;
         if (FreeCamGetPose(cp, &y, &pt) && s_sub.face) { const float d[3] = { s_sub.c[0] - cp[0], s_sub.c[1] - cp[1], s_sub.c[2] - cp[2] }; dj = Len3(d); }
         snprintf(b, sizeof b, "%.4f,%.2f,%.1f,%.3f,%.3f,%.3f,%.3f", FovNow(), dj, sp.alt, g_cfg.live[524][0], g_cfg.live[524][1], g_cfg.live[524][2], g_cfg.live[524][3]); o += b; break; }
+    case kPrExpr: o += DebugVistaExprRow(); break;
     }
     AppendFile(ProbeFile(), o + "\r\n");
 }
 // pasos propios de cada tema de Debug, con la camara de pantalla (despues de las vistas de depuracion)
 static void AddProbeSteps(int c) {
     auto mv = [&](const char* l, float fwd, float yaw, float fov, float secs) { PcStep m; m.kind = kSMove; m.cam = c; m.label = l; m.val = fwd; m.tv = yaw; m.fov = fov; m.secs = secs; s_p.steps.push_back(m); };
+    if (s_p.probe == kPrExpr) {   // (14/12 tc7k1c) los gestos del juego 5 s cuadro a cuadro y despues cada gesto del mod de a uno
+        mv("gestos del juego 5 s (sin gestos del mod)", 0.0f, 0.0f, -1.0f, 5.0f);
+        static const struct { int idx, comp; float v; const char* n; } kG[] = {
+            { 355, 0, 1.5f, "gesto enojo a fondo" }, { 355, 1, 1.5f, "gesto sonrisa a fondo" }, { 355, 2, 1.5f, "gesto asombro a fondo" }, { 355, 3, 1.5f, "gesto hablar a fondo" },
+            { 356, 0, 1.5f, "gesto grito a fondo" }, { 356, 1, 1.5f, "gesto puchero a fondo" }, { 355, 0, 0.75f, "gesto enojo a la mitad" }, { 355, 1, 0.75f, "gesto sonrisa a la mitad" },
+            { 361, 0, 1.5f, "cejas arriba" }, { 361, 0, -1.5f, "cejas abajo" }, { 362, 3, 1.5f, "una ceja izquierda" }, { 362, 3, -1.5f, "una ceja derecha" },
+            { 391, 0, 1.0f, "parpados ojos cerrados" }, { 391, 0, 0.5f, "parpados ojos entrecerrados" }, { 391, 0, -1.0f, "parpados ojos abiertos de mas" },
+            { 347, 0, 1.0f, "boca abierta a fondo" }, { 347, 0, 0.5f, "boca abierta a la mitad" }, { 361, 1, 1.5f, "mordida apretada" }, { 361, 1, -1.5f, "mordida suelta" },
+            { 361, 2, 1.5f, "mandibula a la izquierda" }, { 361, 2, -1.5f, "mandibula a la derecha" }, { 361, 3, 1.5f, "media sonrisa izquierda" }, { 361, 3, -1.5f, "media sonrisa derecha" },
+            { 362, 0, 1.5f, "cachetes inflados" }, { 362, 0, -1.5f, "cachetes chupados" }, { 362, 1, 1.5f, "beso" }, { 362, 1, -1.5f, "labios estirados" },
+            { 362, 2, 1.5f, "desprecio izquierda" }, { 362, 2, -1.5f, "desprecio derecha" }, { 350, 2, 1.0f, "lengua afuera" } };
+        for (auto& g : kG) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = g.idx; sv.comp = g.comp; sv.val = g.v; sv.label = g.n; sv.secs = 1.2f; s_p.steps.push_back(sv); }   // 1.2 s: la transicion de los gestos (w395)
+        return;
+    }
     if (s_p.gameCam) {   // camara del juego: no se mueve; se graba lo que haga el juego (con el partido corriendo la camara se mueve sola)
         if (s_p.probe == kPrCejas) { mv("camara del juego 10 s (como la mueva el juego)", 0.0f, 0.0f, -1.0f, 10.0f); mv("camara del juego otros 10 s", 0.0f, 0.0f, -1.0f, 10.0f); }
         else mv("camara del juego 5 s", 0.0f, 0.0f, -1.0f, 5.0f);
@@ -941,7 +969,10 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSProf: s_p.profRuns0 = GpuShaderProfRuns(); GpuShaderProfKick(); s_p.profT0 = Now(); s_p.phase = 6; return;
         case kSCatOff: CatOff(s_p.touched, s_p.cats[sp.cat]); settle = 24; break;
         case kSCatSolo: for (int k = 0; k < (int)s_p.cats.size(); k++) if (k != sp.cat) CatOff(s_p.touched, s_p.cats[k]); settle = 30; break;
-        case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 12; break;
+        case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val);
+            // (14/12 tc7k1c) los gestos de "Debug: expresiones" esperan su transicion (secs); las vistas con leyenda esperan a que
+            // debugvista.cpp cuente que parte de la pantalla ocupa cada color (lee el cuadro cada 10)
+            settle = sp.secs > 0.0f ? (int)(sp.secs * 60.0f) : ((sp.idx == 12 || sp.idx == 615) ? 30 : 12); break;
         case kSShList: { HiEnsure(); const int cam = sp.cam; std::vector<PcStep> add = ShaderSteps(cam);
             Prog("  shaders del mod en pantalla en %s: %d pasos (%d de la boca sin tocar)", kCamName[cam], (int)add.size(), s_p.shMouthSkip);
             s_p.steps.insert(s_p.steps.begin() + (s_p.si + 1), add.begin(), add.end()); s_p.si++; return; }   // (sp ya no vale despues del insert)
@@ -1006,6 +1037,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (frame) { CreateDirectoryW((s_p.dir + L"capturas\\opciones").c_str(), nullptr); CreateDirectoryW(dir.c_str(), nullptr); AsyncShot(frame, dir + nm); }
             sh.file = W2A(nm); if (sp.kind != kSShOff && sp.kind != kSShHi) s_p.nPhotos++; }
         ProbeRow(sp.label, sh.file, sh.diff, sh.lum);
+        if (sp.kind == kSView && (sp.idx == 12 || sp.idx == 615)) { const std::string lg = DebugVistaText(); if (!lg.empty()) Prog("  leyenda y parte de la pantalla: %s", lg.c_str()); }   // (14/12 tc7k1c)
         if (sp.kind == kSBase) {
             if (s_p.grabA.empty()) {
                 if (sp.sweep) { cr.sbase = cap; cr.spr = sh.pr; cr.sgpuMs = sh.gpuMs; cr.sok = true; }

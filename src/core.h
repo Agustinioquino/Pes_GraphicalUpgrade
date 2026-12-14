@@ -27,7 +27,9 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 642;   // (14/12 tc7k1c) 641 = VISTAS DE DIAGNOSTICO (nunca se guarda): x ojos (1 iris y pupila, 2 luz de cada ojo, 3 sombra del parpado; fccd955f), y pelo con hebras (1 direccion, 2 pigmento, 3 luz por hebra; pasadas del sol); 640 = pelo hebras desde tarjetas (q6o44g)
+constexpr int kParamCount = 644;   // (14/12 tc7k1c) 643 = SSS DE PANTALLA (pes_sss_real.hlsli): x = 1 apaga la textura antes y despues de difundir, y mezcla 0 = 0.5; w = 1 apaga el alcance por zona (grosor y curvatura horneados), z fuerza 0 = 1
+// antes: constexpr int kParamCount = 643;   // (14/12 tc7k1c) 642 = GROSOR Y CURVATURA HORNEADOS DE LA PIEL (skinthk.cpp + pes_skinthk.hlsli: x = 1 apaga, y mezcla con la medida del sol 0 = 0.5 / negativo = solo la medida, z curvatura horneada 0 = 1 / negativo = la de pantalla)
+// antes: constexpr int kParamCount = 642;   // (14/12 tc7k1c) 641 = VISTAS DE DIAGNOSTICO (nunca se guarda): x ojos (1 iris y pupila, 2 luz de cada ojo, 3 sombra del parpado; fccd955f), y pelo con hebras (1 direccion, 2 pigmento, 3 luz por hebra; pasadas del sol); 640 = pelo hebras desde tarjetas (q6o44g)
 // antes: constexpr int kParamCount = 641;   // (14/12 q6o44g) 640 = PELO, HEBRAS REALES DESDE LAS TARJETAS (x = 1 prende; y cantidad 0 = 1; z eje 0 medir / 1 a lo largo de v / 2 de u; w altura 0 = 1; fila vacia = apagado); 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
 // antes: constexpr int kParamCount = 640;   // (14/12 q6o44g) 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
 // antes: constexpr int kParamCount = 638;   // (14/12 tc7k1c) 637 = SSS EN TEXTURA CON DISPERSION REAL (5ce3: x = 1 vuelve a solo sumar la luz de la penumbra)
@@ -639,7 +641,11 @@ struct ExprCharPose {
     float headT[3] = {}, headQ[4] = {}, headRestT[3] = {}, headRestQ[4] = {};   // sk_head actual y de reposo (espacio del modelo)
     struct Bone { bool has = false, moved = false, hasZ = false; float bq[4] = {}, bt[3] = {}, nq[4] = {}, nt[3] = {}, rq[4] = {}, rt[3] = {}, zq[4] = {}, zt[3] = {}; } b[kExprBones];   // base (juego) / nuevo (mod) / reposo / (08/11 g) cara neutra de este jugador llevada a la cabeza de ahora (hasZ)
 };
-int ExprBonesPoses(ExprCharPose* out, int max);   // copia de los personajes publicados en los ultimos cuadros (expr.cpp, Present)
+int ExprBonesPoses(ExprCharPose* out, int max);
+const char* ExprBoneName(int d);   // (14/12 tc7k1c) exprbones.cpp
+// (14/12 tc7k1c) debugvista.cpp: cartel con texto de las vistas de depuracion (leyenda, numeros del cuadro, % de pantalla de cada color) y tabla de los huesos de la cara
+bool DebugVistaWanted(); void DebugVistaDraw(bool menuOpen); void DebugVistaPresent(ID3D11Texture2D* frame); std::string DebugVistaText(); std::string DebugVistaExprHeader(); std::string DebugVistaExprRow();
+bool PruebaProbeIsExpr();   // pruebacompleta.cpp: la prueba "Debug: expresiones" esta corriendo   // copia de los personajes publicados en los ultimos cuadros (expr.cpp, Present)
 int ExprZoneScale(int d, const float* bq, const float* bt, float* nq, float* nt);   // (08/11 e) ganancia por zona y tope por hueso (filas 421 / 422), expr.cpp
 ID3D11ShaderResourceView* ExprBoneDeltaSrv();   // (08/11) t115: tabla de diferencias por personaje para el VS (nullptr = nada)
    // hooks.cpp: elementos anotados al crearse el layout
@@ -776,6 +782,9 @@ ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMas
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): direccion real de cada hebra para la luz del sol (t61 de las pasadas del sol)
 bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
+extern std::atomic<const char*> g_initStep; extern std::atomic<unsigned long long> g_initStepT;   // (14/12 tc7k1c) paso de enganche en curso (hooks.cpp), lo mira el vigia
+bool SkinBakeOn(); void SkinBakeAddPiece(int id, const float* ps, UINT nv, const uint32_t* tri, size_t nIdx, UINT vmin, const float* uv0, const float* uv1, const float* nrm); void SkinBakeForget(int id); ID3D11ShaderResourceView* SkinBakeForDraw(int meshId, const void* tex, const void* ib, bool uv1); void SkinBakePresent(); int ExprLastMeshId();   // (14/12 tc7k1c) skinbake.cpp: grosor y curvatura horneados por cara en el juego
+bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, bool uv2, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c); void HairGeoDrawn(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
 enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGpuZoneN };
