@@ -638,7 +638,11 @@ struct ExprCharPose {
     float headT[3] = {}, headQ[4] = {}, headRestT[3] = {}, headRestQ[4] = {};   // sk_head actual y de reposo (espacio del modelo)
     struct Bone { bool has = false, moved = false, hasZ = false; float bq[4] = {}, bt[3] = {}, nq[4] = {}, nt[3] = {}, rq[4] = {}, rt[3] = {}, zq[4] = {}, zt[3] = {}; } b[kExprBones];   // base (juego) / nuevo (mod) / reposo / (08/11 g) cara neutra de este jugador llevada a la cabeza de ahora (hasZ)
 };
-int ExprBonesPoses(ExprCharPose* out, int max);   // copia de los personajes publicados en los ultimos cuadros (expr.cpp, Present)
+int ExprBonesPoses(ExprCharPose* out, int max);
+const char* ExprBoneName(int d);   // (14/12 tc7k1c) exprbones.cpp
+// (14/12 tc7k1c) debugvista.cpp: cartel con texto de las vistas de depuracion (leyenda, numeros del cuadro, % de pantalla de cada color) y tabla de los huesos de la cara
+bool DebugVistaWanted(); void DebugVistaDraw(bool menuOpen); void DebugVistaPresent(ID3D11Texture2D* frame); std::string DebugVistaText(); std::string DebugVistaExprHeader(); std::string DebugVistaExprRow();
+bool PruebaProbeIsExpr();   // pruebacompleta.cpp: la prueba "Debug: expresiones" esta corriendo   // copia de los personajes publicados en los ultimos cuadros (expr.cpp, Present)
 int ExprZoneScale(int d, const float* bq, const float* bt, float* nq, float* nt);   // (08/11 e) ganancia por zona y tope por hueso (filas 421 / 422), expr.cpp
 ID3D11ShaderResourceView* ExprBoneDeltaSrv();   // (08/11) t115: tabla de diferencias por personaje para el VS (nullptr = nada)
    // hooks.cpp: elementos anotados al crearse el layout

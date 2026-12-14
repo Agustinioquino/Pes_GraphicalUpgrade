@@ -1,0 +1,403 @@
+// PES21 FX (14/12, hilo tc7k1c) - VISTAS DE DIAGNOSTICO CON TEXTO.
+//
+// Pedido de Agustin (14/12 08:58): "las vistas debug deberian ser extensas, informativas con texto, mostrar bien lo que deberia mostrar";
+// (09:04) "para cada vista de categoria deberias incluir una vista extra por categoria mostrando el porcentaje de uso de cada efecto en
+// pantalla"; (08:59) "las expresiones en debug deberian probar cada expresion, los huesos, los movimientos, los limites, parpados, etc" /
+// "con textos".
+//
+// Que hace (solo dibuja en la capa de ImGui y lee una copia del cuadro; no toca shaders, modelos ni texturas):
+//  * Con cualquier vista de depuracion prendida (kDebugParams de config.cpp) dibuja un cartel con: el nombre de la vista, que muestra, la
+//    LEYENDA (un cuadrito del color y que significa) y los NUMEROS DEL CUADRO que le tocan (sol, mapa de sombras y cascadas, por que no se
+//    mide el grosor de la piel, fuerza del rebote...).
+//  * PORCENTAJES: cada ~20 cuadros copia la imagen del juego (la de antes del menu) a una textura de lectura, toma una grilla de 192 x 108
+//    puntos y cuenta cuantos caen en cada color de la leyenda (por tono, saturacion y brillo: la curva de color del post cambia un poco los
+//    colores, por eso es aproximado). Al lado de cada renglon de la leyenda sale el % de la pantalla.
+//  * EXPRESIONES (z641 = 1, o la prueba "Debug: expresiones" corriendo): tabla de los huesos de la cara del personaje mas cercano a la
+//    camara: cuanto lo mueve EL JUEGO respecto del reposo (mm y grados, en el espacio de la cabeza), cuanto le SUMA EL MOD, el tope que
+//    aplica el mod (filas 421 / 422 con "control total"; 40 grados y 2 cm con el blindaje) y cuales estan AL TOPE. La misma cuenta va a
+//    sonda.csv en la prueba (DebugVistaExprHeader / DebugVistaExprRow).
+#include "core.h"
+#include <imgui.h>
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <cstdarg>
+#include <algorithm>
+#include <string>
+#include <vector>
+#include <initializer_list>
+
+namespace fx {
+
+const char* ExprBoneName(int d);   // exprbones.cpp
+bool PruebaProbeIsExpr();          // pruebacompleta.cpp
+
+namespace {
+// ---------------------------------------------------------------- tablas de las vistas
+// color = 0xRRGGBB tal como lo escribe el shader (lineal); -1 = renglon solo de texto; kGrayAny = cualquier gris (la "arcilla")
+constexpr int kGrayAny = -2;
+struct Key { int col; const char* txt; };
+struct View { int idx, comp, val; const char* title; const char* what; Key k[10]; };
+constexpr int C(int r, int g, int b) { return (r << 16) | (g << 8) | b; }
+static const View kViews[] = {
+    { 12, 3, 2, "Solo el rebote de luz (SSGI)", "La luz que rebota de una superficie a otra, sola y multiplicada por 10. El color es el de la luz rebotada (pasto = verdoso, camiseta = su color).",
+        { { C(13, 13, 13), "gris oscuro parejo = sin rebote (fuera de alcance, cielo o rebote apagado)" }, { -1, "mas claro = mas luz rebotada" } } },
+    { 12, 3, 3, "Sol y grosor de la piel", "Sobre la piel, el grosor que el mod midio para la luz que la atraviesa. El resto, en gris segun la luz. Arriba, la brujula del sol.",
+        { { C(26, 51, 242), "azul = 0 a 1 cm (muy fina: oreja, aleta de la nariz)" }, { C(26, 217, 242), "celeste = 2 cm" }, { C(38, 230, 51), "verde = 4 cm" }, { C(255, 235, 38), "amarillo = 6 cm" },
+          { C(242, 31, 26), "rojo = 8 cm o mas (gruesa: no pasa luz)" }, { C(255, 0, 255), "magenta = piel SIN medir (motivo abajo)" }, { C(255, 128, 0), "naranja = piel iluminada por una pasada sin mapa de sombras" },
+          { C(0, 255, 255), "cian = marcada como piel pero con el SSS apagado" }, { kGrayAny, "gris = no es piel" }, { -1, "linea oscura = cada 1 cm de grosor" } } },
+    { 12, 3, 4, "Sombras de contacto", "Donde el mod agrega sombra de contacto (rendijas, cuello de la camiseta, dedos, botin contra el pasto).",
+        { { C(255, 10, 10), "rojo = sombra de contacto (mas rojo = mas oscura)" }, { kGrayAny, "gris = sin sombra de contacto (el brillo es la luz que recibe)" } } },
+    { 12, 3, 5, "Nubes (ejes y opacidad)", "Los ejes del cielo y cuanta nube hay en cada direccion.", { { -1, "se ve sobre el cielo" } } },
+    { 12, 3, 6, "Cascadas del sol", "Que cascada del mapa de sombras usa cada pixel. Cada cascada cubre mas metros con menos detalle.",
+        { { C(255, 38, 38), "rojo = cascada 1 (cerca, la mas fina)" }, { C(38, 255, 38), "verde = cascada 2 (media)" }, { C(51, 102, 255), "azul = cascada 3 (lejos)" }, { C(77, 77, 77), "gris = fuera del mapa de sombras" },
+          { -1, "mas oscuro = en sombra" }, { -1, "rejilla blanca = borde de cada texel (sale cuando un texel mide 3 px o mas)" } } },
+    { 12, 3, 7, "Solo la sombra del sol (con penumbra)", "La sombra del sol ya filtrada, sin texturas. El ancho de la franja naranja / amarilla es el borde real de la sombra.",
+        { { C(255, 255, 255), "blanco = al sol" }, { C(8, 13, 56), "azul oscuro = sombra entera" }, { C(255, 64, 0), "naranja = penumbra, casi sombra" }, { C(255, 242, 64), "amarillo = penumbra, casi sol" },
+          { -1, "rejilla celeste = texeles del mapa (si se ve, el borde sale en escalones)" } } },
+    { 12, 3, 8, "Angulo del sol sobre cada superficie", "Cuanto mira cada superficie al sol. Sirve para ver si la luz viene de donde tiene que venir.",
+        { { C(255, 255, 235), "blanco = de frente al sol (0 grados)" }, { C(255, 115, 13), "naranja = rasante (90 grados)" }, { C(140, 51, 191), "violeta = apenas de espaldas" }, { C(10, 13, 77), "azul oscuro = de espaldas al sol" },
+          { -1, "linea negra = terminador (donde empieza la sombra propia)" }, { -1, "lineas finas = cada 15 grados; mas oscuro = sombra proyectada" } } },
+    { 12, 3, 9, "Luz que cruza la piel", "Solo la luz del sol que atraviesa la piel (orejas, nariz, dedos a contraluz). El resto, gris oscuro.",
+        { { C(255, 140, 60), "claro / anaranjado = luz que cruza" }, { kGrayAny, "gris oscuro = sin luz que cruce" } } },
+    { 12, 3, 10, "Luz del sol sin texturas", "La luz directa del sol tal como llega a cada pixel (con su color, la sombra y el SSS), sin albedo ni oclusion.", { { -1, "mas claro = mas luz" } } },
+    { 12, 3, 11, "Solo la luz volumetrica", "Los rayos y la bruma iluminada por el sol, solos.", { { -1, "negro = sin luz volumetrica" } } },
+    { 12, 3, 12, "COBERTURA: sombras", "Colores planos para contar que parte de la pantalla ocupa cada tipo de sombra.",
+        { { C(242, 20, 20), "rojo = sombra de contacto" }, { C(140, 51, 204), "violeta = de espaldas al sol (sombra propia)" }, { C(13, 31, 153), "azul = sombra proyectada entera" },
+          { C(255, 224, 26), "amarillo = penumbra" }, { C(235, 235, 235), "blanco = al sol" }, { C(82, 82, 82), "gris = fuera del mapa de sombras" } } },
+    { 12, 3, 13, "COBERTURA: piel", "Colores planos para contar que parte de la pantalla es piel y como la trata el SSS.",
+        { { C(38, 217, 51), "verde = piel con el grosor medido" }, { C(255, 128, 0), "naranja = piel medida que ademas cruza luz del sol" }, { C(242, 0, 242), "magenta = piel sin medir" },
+          { C(0, 230, 242), "cian = piel con el SSS apagado" }, { C(56, 56, 56), "gris = no es piel" } } },
+    { 12, 3, -3, "Resolucion de sombras: pixeles por texel", "Cuantos pixeles de pantalla ocupa cada texel del mapa de sombras. Mas de 3 px = el borde de la sombra sale en escalones.",
+        { { C(38, 217, 51), "verde = 1 px o menos (nitido)" }, { C(255, 235, 38), "amarillo = 2 px" }, { C(255, 128, 13), "naranja = 4 px" }, { C(230, 20, 20), "rojo = 8 px o mas (serrucho)" },
+          { C(77, 77, 77), "gris = fuera del mapa" }, { -1, "rejilla negra = borde de cada texel; mas oscuro = en sombra" } } },
+    { 615, 0, 1, "Luz real: oclusion final", "Lo que multiplica la luz difusa de cada pixel en la composicion.", { { -1, "blanco = sin oclusion, negro = tapado del todo" } } },
+    { 615, 0, 2, "Luz real: ambiente o sol", "Que parte de la luz del pixel es de ambiente.", { { -1, "blanco = todo ambiente, negro = todo sol" } } },
+    { 615, 0, 3, "Luz real: oclusion de entrada", "GTAO x oclusion del motor x capsulas, antes de los retoques.", { { -1, "blanco = sin oclusion" } } },
+    { 615, 0, 4, "Luz real: oclusion del juego", "El pase de oclusion del motor, solo.", { { -1, "blanco = sin oclusion" } } },
+    { 615, 0, 5, "Luz real: GTAO sola", "La oclusion del mod (GTAO), sola.", { { -1, "blanco = sin oclusion" } } },
+    { 615, 0, 6, "Luz real: capsulas de los jugadores", "La sombra blanda de cada jugador sobre lo que tiene cerca.", { { -1, "blanco = sin sombra de capsulas" } } },
+    { 615, 0, 7, "Luz real: micro sombras", "La sombra del relieve fino (poros, pliegues, costuras).", { { -1, "blanco = sin micro sombra; gris = oscurece" } } },
+    { 615, 0, 8, "Luz real: oclusion del brillo", "Lo que multiplica el brillo especular.", { { -1, "blanco = sin oclusion" } } },
+    { 615, 0, 9, "COBERTURA: materiales", "Que material es cada pixel (colores planos, con algo de forma).",
+        { { C(242, 153, 128), "rosa = piel" }, { C(217, 13, 13), "rojo = boca" }, { C(255, 255, 255), "blanco = ojo" }, { C(115, 71, 31), "marron = pelo" }, { C(89, 102, 140), "gris azulado = tela y resto del jugador" },
+          { C(38, 153, 38), "verde = pasto" }, { C(230, 204, 51), "amarillo = material tipo 1" }, { C(51, 191, 230), "celeste = material tipo 2" }, { C(179, 51, 204), "violeta = otros" } } },
+    { 615, 0, 10, "Luz real: sombra del sol que llega", "La mascara de sombra del juego que recibe la composicion.", { { -1, "blanco = al sol, negro = sombra" } } },
+    { 615, 0, 11, "Luz real: luz difusa sin texturas", "Toda la luz difusa (sol + ambiente + rebote) por la oclusion, sin albedo.", { { -1, "mas claro = mas luz" } } },
+    { 615, 0, 12, "Luz real: brillo solo", "Solo el brillo especular.", { { -1, "negro = sin brillo" } } },
+    { 615, 0, 13, "Sombra del juego contra la del mapa", "Compara la mascara de sombra del juego con el mapa de sombras del sol. Donde no coinciden, una sombra queda corrida.",
+        { { C(242, 26, 26), "rojo = el juego da sombra y el mapa dice sol" }, { C(26, 77, 242), "azul = el mapa da sombra y el juego dice sol" }, { kGrayAny, "gris = coinciden (claro al sol, oscuro en sombra)" } } },
+    { 614, 0, 1, "Sombra por personaje", "Que camino toma cada pixel para la sombra por personaje.",
+        { { -1, "damero chico = usa el atlas (rayas diagonales: manda el oclusor lejano)" }, { -1, "rayas verticales = esta en una caja pero no entra en el atlas" }, { -1, "rayas horizontales = el cuadro del atlas esta vacio" },
+          { -1, "franjas de 25 cm = fuera de todas las cajas" } } },
+    { 641, 0, 1, "Ojos: iris y pupila", "Vista del shader del ojo.", { { -1, "ver la tarjeta de ojos" } } },
+    { 641, 0, 2, "Ojos: luz que recibe cada ojo", "Vista del shader del ojo.", { { -1, "ver la tarjeta de ojos" } } },
+    { 641, 0, 3, "Ojos: sombra del parpado", "Vista del shader del ojo.", { { -1, "ver la tarjeta de ojos" } } },
+    { 641, 1, 1, "Pelo con hebras: direccion de cada hebra", "El color es la direccion de la hebra en pantalla.", { { -1, "sin color = pelo sin hebras medidas" } } },
+    { 641, 1, 2, "Pelo con hebras: pigmento y hebra", "Rojo = pigmento, verde = numero de hebra.", { { -1, "negro = pelo sin hebras medidas" } } },
+    { 641, 1, 3, "Pelo con hebras: solo la luz de fibras", "Solo la luz que agrega el modelo de fibras.", { { -1, "negro = sin luz de fibras" } } },
+};
+constexpr int kViewN = (int)(sizeof kViews / sizeof kViews[0]);
+static int KeyCount(const View& v) { int n = 0; while (n < 10 && v.k[n].txt) n++; return n; }
+
+// ---------------------------------------------------------------- lectura del cuadro y porcentajes
+static ID3D11Texture2D* s_st = nullptr; static UINT s_stW = 0, s_stH = 0; static DXGI_FORMAT s_stF = DXGI_FORMAT_UNKNOWN;
+static int s_pending = 0, s_tick = 0; static const View* s_pendView = nullptr;
+static const View* s_shareView = nullptr; static float s_share[11] = {}; static bool s_shareOk = false; static double s_shareT = 0;
+static const View* s_active = nullptr;   // la vista con leyenda de este cuadro (la elige Present)
+
+static void Hsv(float r, float g, float b, float& h, float& s, float& v) {
+    const float mx = (std::max)(r, (std::max)(g, b)), mn = (std::min)(r, (std::min)(g, b)), d = mx - mn;
+    v = mx; s = mx > 1e-5f ? d / mx : 0.0f; h = 0.0f;
+    if (d > 1e-5f) { if (mx == r) h = 60.0f * fmodf((g - b) / d, 6.0f); else if (mx == g) h = 60.0f * ((b - r) / d + 2.0f); else h = 60.0f * ((r - g) / d + 4.0f); if (h < 0) h += 360.0f; }
+}
+static float Enc(int c8) { return powf(c8 / 255.0f, 1.0f / 2.2f); }   // lineal del shader -> lo que se ve (aprox.)
+static inline float HalfF(uint16_t h) { const uint32_t s = (h >> 15) & 1, e = (h >> 10) & 31, m = h & 1023; const float v = e == 0 ? ldexpf((float)m, -24) : e == 31 ? 1.0f : ldexpf((float)(m | 1024), (int)e - 25); return s ? -v : v; }
+
+// a que renglon de la leyenda pertenece un pixel (-1 = ninguno)
+static int Classify(const View& vw, int nk, const float* kh, const float* ks, const float* kv, float r, float g, float b) {
+    float h, s, v; Hsv(r, g, b, h, s, v);
+    int best = -1; float bd = 1e9f; int anyGray = -1;
+    for (int i = 0; i < nk; i++) { if (vw.k[i].col == kGrayAny) { anyGray = i; continue; } if (vw.k[i].col < 0) continue;
+        const bool kGray = ks[i] < 0.20f, pGray = s < 0.20f;
+        if (kGray != pGray) continue;
+        float d;
+        if (kGray) d = fabsf(v - kv[i]) * 3.0f;                               // grises: por brillo
+        else { float dh = fabsf(h - kh[i]); if (dh > 180.0f) dh = 360.0f - dh; if (dh > 35.0f) continue; d = dh / 35.0f + 0.5f * fabsf(v - kv[i]) + 0.3f * fabsf(s - ks[i]); }
+        if (d < bd) { bd = d; best = i; } }
+    if (s < 0.20f) { if (best >= 0 && bd < 0.45f) return best; return anyGray; }
+    return best;
+}
+static void ReadShare(const View& vw, const D3D11_MAPPED_SUBRESOURCE& m) {
+    const int nk = KeyCount(vw); float kh[10], ks[10], kv[10];
+    for (int i = 0; i < nk; i++) { const int c = vw.k[i].col; if (c < 0) { kh[i] = ks[i] = kv[i] = 0; continue; } Hsv(Enc((c >> 16) & 255), Enc((c >> 8) & 255), Enc(c & 255), kh[i], ks[i], kv[i]); }
+    int cnt[11] = {}; int tot = 0;
+    const int GW = 192, GH = 108;
+    for (int gy = 0; gy < GH; gy++) { const UINT y = (UINT)((gy + 0.5f) * s_stH / GH); const unsigned char* row = (const unsigned char*)m.pData + (size_t)y * m.RowPitch;
+        for (int gx = 0; gx < GW; gx++) { const UINT x = (UINT)((gx + 0.5f) * s_stW / GW); float r, g, b;
+            switch (s_stF) {
+            case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: case DXGI_FORMAT_B8G8R8A8_TYPELESS: case DXGI_FORMAT_B8G8R8X8_UNORM:
+                b = row[x * 4] / 255.0f; g = row[x * 4 + 1] / 255.0f; r = row[x * 4 + 2] / 255.0f; break;
+            case DXGI_FORMAT_R10G10B10A2_UNORM: case DXGI_FORMAT_R10G10B10A2_TYPELESS: { const uint32_t p = ((const uint32_t*)row)[x]; r = (p & 1023) / 1023.0f; g = ((p >> 10) & 1023) / 1023.0f; b = ((p >> 20) & 1023) / 1023.0f; break; }
+            case DXGI_FORMAT_R16G16B16A16_FLOAT: case DXGI_FORMAT_R16G16B16A16_TYPELESS: { const uint16_t* q = (const uint16_t*)row + x * 4; r = std::clamp(HalfF(q[0]), 0.0f, 1.0f); g = std::clamp(HalfF(q[1]), 0.0f, 1.0f); b = std::clamp(HalfF(q[2]), 0.0f, 1.0f); break; }
+            default: r = row[x * 4] / 255.0f; g = row[x * 4 + 1] / 255.0f; b = row[x * 4 + 2] / 255.0f; break;
+            }
+            const int k = Classify(vw, nk, kh, ks, kv, r, g, b); cnt[k < 0 ? 10 : k]++; tot++; } }
+    if (tot <= 0) return;
+    const bool fresh = s_shareView != &vw || !s_shareOk;
+    for (int i = 0; i < 11; i++) { const float p = 100.0f * cnt[i] / tot; s_share[i] = fresh ? p : s_share[i] + (p - s_share[i]) * 0.5f; }
+    s_shareView = &vw; s_shareOk = true; s_shareT = Now();
+}
+
+// la vista con leyenda que esta prendida (la primera de la tabla; 12 antes que 615)
+static const View* ActiveView() {
+    for (int i = 0; i < kViewN; i++) { const View& v = kViews[i]; if (v.idx >= kParamCount) continue; if ((int)lroundf(g_cfg.live[v.idx][v.comp]) == v.val && v.val != 0) return &v; }
+    return nullptr;
+}
+static bool ExprWanted() { return g_cfg.live[641][2] > 0.5f || PruebaProbeIsExpr(); }
+
+// ---------------------------------------------------------------- numeros del cuadro
+static void Line(const char* fmt, ...) { char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); ImGui::TextUnformatted(b); }
+static void LineC(ImVec4 c, const char* fmt, ...) { char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); ImGui::TextColored(c, "%s", b); }
+static const ImVec4 kOk(0.50f, 0.92f, 0.58f, 1.0f), kBad(1.0f, 0.45f, 0.40f, 1.0f), kDim(0.72f, 0.74f, 0.78f, 1.0f), kHead(1.0f, 0.86f, 0.45f, 1.0f);
+
+static void SunLines() {
+    const SunProbe sp = g_sunProbe;
+    if (sp.ok && Now() - sp.t < 5.0) {
+        Line(TRS("Sol (luz del juego): altura %.1f grados, rumbo %.0f grados"), sp.alt, sp.az);
+        Line(TRS("Sol del cielo: altura %.1f, rumbo %.0f  |  diferencia entre los dos: %.1f grados"), sp.skyAlt, sp.skyAz, sp.dev);
+        if (sp.dev > 8.0f) LineC(kBad, "%s", TRS("  la luz y el sol del cielo NO apuntan igual: sombras que no siguen al sol"));
+    } else LineC(kDim, "%s", TRS("Sol: sin medida en este cuadro (de noche, menu o sin pasada del sol)"));
+    const bool free = g_cfg.live[101][0] > 0.5f; const float w452 = g_cfg.live[452][3];
+    if (free) LineC(w452 > 1.5f ? kOk : kBad, TRS("Sol libre PRENDIDO: %s"), TRS(w452 > 1.5f ? "el sol del motor se movio (las sombras lo siguen)" : "solo gira la luz en el shader (las sombras siguen siendo las del sol real)"));
+    else Line("%s", TRS("Sol libre: apagado (sol del partido)"));
+}
+static void ShadowLines() {
+    std::vector<float> S; if (!NamedCBRead("SceneCB", S) || S.size() < 120) { LineC(kDim, "%s", TRS("Mapa de sombras: sin datos de la escena")); return; }
+    const float res = S[116]; const float len0 = sqrtf(S[48] * S[48] + S[49] * S[49] + S[50] * S[50]);
+    if (res < 2.0f || len0 < 1e-6f) { LineC(kBad, TRS("Mapa de sombras: no hay (resolucion %.0f)"), res); return; }
+    Line(TRS("Mapa de sombras del sol: %.0f x %.0f px por cascada"), res, res);
+    const float cs[3] = { 1.0f, S[76], S[77] }; static const char* const kN[3] = { "Cascada 1 (cerca)", "Cascada 2 (media)", "Cascada 3 (lejos)" };
+    for (int i = 0; i < 3; i++) { const float k = len0 * fabsf(cs[i]); if (k < 1e-6f) continue; const float wM = 2.0f / k;
+        Line(TRS("  %s: cubre %.1f m de ancho, %.1f cm por texel"), TRS(kN[i]), wM, wM / res * 100.0f); }
+    Line(TRS("Filtro: borde sobre la cara x34 = %.2f  |  definicion y20 = %.0f"), g_cfg.live[34][0], g_cfg.live[20][1]);
+}
+static void ThickLines() {
+    ImGui::Spacing(); LineC(kHead, "%s", TRS("Para medir el grosor hacen falta TODAS estas:"));
+    std::vector<float> S; const bool sOk = NamedCBRead("SceneCB", S) && S.size() >= 120; const float res = sOk ? S[116] : 0.0f;
+    const float* P64 = g_cfg.live[64]; const bool freeSh = g_cfg.live[101][0] > 0.5f && g_cfg.live[452][3] < 1.5f; const bool mis = g_cfg.live[258][0] > 0.5f || g_cfg.live[258][1] > 0.5f;
+    auto it = [](bool ok, const char* fmt, ...) { char b[300]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); ImGui::TextColored(ok ? kOk : kBad, "  %s %s", ok ? "[si]" : "[NO]", b); };
+    it(P64[2] > 0.0f, TRS("luz que atraviesa la piel prendida (z64 = %.2f)"), P64[2]);
+    it(res > 1.0f, TRS("mapa de sombras del juego (%.0f px)"), res);
+    it(!freeSh, "%s", TRS(freeSh ? "sol libre girando solo la luz: el mapa es del sol real, no sirve" : "el mapa de sombras es del mismo sol que la luz"));
+    it(!mis, TRS("sin parche del sol que desalinee el mapa (x258 = %.0f, y258 = %.0f)"), g_cfg.live[258][0], g_cfg.live[258][1]);
+    LineC(kDim, "%s", TRS("  y que el pixel caiga en una cascada (vista Cascadas: gris = fuera) o en el atlas de la cabeza"));
+    Line(TRS("Sombra propia de la cabeza x309 = %.0f  |  SSS de pantalla w95 = %.0f  |  densidad w64 = %.0f"), g_cfg.live[309][0], g_cfg.live[95][3], P64[3]);
+}
+static void BounceLines() {
+    const float w9 = g_cfg.live[9][3], w10 = g_cfg.live[10][3];
+    if (w9 < 0.0f) LineC(kBad, "%s", TRS("Rebote APAGADO (w9 negativo)"));
+    else Line(TRS("Rebote: fuerza %.2f (w9), alcance %.1f m (w10)"), w9 > 0.0f ? w9 : 1.0f, w10 > 0.0f ? w10 : 1.6f);
+    Line(TRS("Rebote en la piel x337 = %.2f  |  saturacion w336 = %.2f"), g_cfg.live[337][0], g_cfg.live[336][3]);
+    LineC(kDim, "%s", TRS("Solo junta luz de lo que esta en pantalla y a menos de ese alcance."));
+}
+static void ViewLines(const View& v) {
+    const bool w12 = v.idx == 12;
+    if (w12 && v.val == 2) BounceLines();
+    if ((w12 && (v.val == 3 || v.val == 6 || v.val == 7 || v.val == 8 || v.val == 10 || v.val == 12 || v.val == 13 || v.val == -3)) || (v.idx == 615 && (v.val == 10 || v.val == 13))) SunLines();
+    if ((w12 && (v.val == 6 || v.val == 7 || v.val == 12 || v.val == -3)) || (v.idx == 615 && v.val == 13)) ShadowLines();
+    if (w12 && (v.val == 3 || v.val == 9 || v.val == 13)) ThickLines();
+    if (w12 && v.val == 4) Line(TRS("Sombras de contacto: version x526 = %.0f, fuerza y526 = %.2f"), g_cfg.live[526][0], g_cfg.live[526][1]);
+    if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
+        Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);
+        if (g_cfg.live[48][3] < 0.5f) LineC(kDim, "%s", TRS("  con w48 apagada la oclusion es la del juego; las micro sombras siguen si y88 = 1")); }
+}
+
+// ---------------------------------------------------------------- expresiones: huesos de la cara
+struct BoneRow { bool has = false; float gMm = 0, gDeg = 0, mMm = 0, mDeg = 0; bool capR = false, capT = false; };
+static void QConj(const float* q, float* o) { o[0] = -q[0]; o[1] = -q[1]; o[2] = -q[2]; o[3] = q[3]; }
+static void QMul(const float* a, const float* b, float* o) {
+    const float x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    const float z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+    o[0] = x; o[1] = y; o[2] = z; o[3] = w; }
+static void QRot(const float* q, const float* v, float* o) { float p[4] = { v[0], v[1], v[2], 0 }, c[4], t[4], r[4]; QConj(q, c); QMul(q, p, t); QMul(t, c, r); o[0] = r[0]; o[1] = r[1]; o[2] = r[2]; }
+static float QAng(const float* a, const float* b) { const float d = fabsf(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]); return 2.0f * acosf((std::min)(1.0f, d)) * 57.29578f; }
+static bool QOk(const float* q) { const float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]; return n > 0.5f && n < 2.0f; }
+static void ExprCaps(float& capDeg, float& capMm, const char*& capWhy) {
+    if (g_cfg.live[350][0] > 2.5f) { capDeg = std::clamp(g_cfg.live[422][2], 5.0f, 90.0f); capMm = std::clamp(g_cfg.live[422][3], 1.0f, 50.0f); capWhy = "control total: z422 / w422"; }
+    else if (g_cfg.optExprBlindaje) { capDeg = 40.1f; capMm = 20.0f; capWhy = "blindaje de la paleta"; }
+    else { capDeg = 0.0f; capMm = 0.0f; capWhy = "sin tope (ni control total ni blindaje)"; }
+}
+// el personaje con la cabeza mas cerca de la camara; n = cuantos personajes publicados
+static bool ExprNearest(ExprCharPose& out, int& n, float& distM) {
+    static ExprCharPose P[24]; n = ExprBonesPoses(P, 24); if (n <= 0) return false;
+    std::vector<float> S; const bool sOk = NamedCBRead("SceneCB", S) && S.size() >= 84;
+    int best = 0; float bd = 1e18f;
+    for (int i = 0; i < n; i++) { if (!P[i].worldOk || !sOk) continue; float w[3];
+        for (int k = 0; k < 3; k++) w[k] = P[i].W[k * 4 + 0] * P[i].headT[0] + P[i].W[k * 4 + 1] * P[i].headT[1] + P[i].W[k * 4 + 2] * P[i].headT[2] + P[i].W[k * 4 + 3];
+        const float d = (w[0] - S[80]) * (w[0] - S[80]) + (w[1] - S[81]) * (w[1] - S[81]) + (w[2] - S[82]) * (w[2] - S[82]); if (d < bd) { bd = d; best = i; } }
+    out = P[best]; distM = bd < 1e17f ? sqrtf(bd) : -1.0f; return true;
+}
+static void ExprRows(const ExprCharPose& P, BoneRow* R, float capDeg, float capMm) {
+    const bool hOk = QOk(P.headQ) && QOk(P.headRestQ); float hc[4], hrc[4]; QConj(P.headQ, hc); QConj(P.headRestQ, hrc);
+    for (int d = 0; d < kExprBones; d++) { const ExprCharPose::Bone& b = P.b[d]; BoneRow& r = R[d]; r = BoneRow(); if (!b.has || !hOk || !QOk(b.bq) || !QOk(b.rq)) continue;
+        r.has = true;
+        float v[3], pg[3], pr[3], pm[3], qg[4], qr[4];
+        for (int k = 0; k < 3; k++) v[k] = b.bt[k] - P.headT[k]; QRot(hc, v, pg);
+        for (int k = 0; k < 3; k++) v[k] = b.rt[k] - P.headRestT[k]; QRot(hrc, v, pr);
+        r.gMm = 1000.0f * sqrtf((pg[0] - pr[0]) * (pg[0] - pr[0]) + (pg[1] - pr[1]) * (pg[1] - pr[1]) + (pg[2] - pr[2]) * (pg[2] - pr[2]));
+        QMul(hc, b.bq, qg); QMul(hrc, b.rq, qr); r.gDeg = QAng(qg, qr);
+        if (b.moved && QOk(b.nq)) {
+            for (int k = 0; k < 3; k++) v[k] = b.nt[k] - P.headT[k]; QRot(hc, v, pm);
+            r.mMm = 1000.0f * sqrtf((pm[0] - pg[0]) * (pm[0] - pg[0]) + (pm[1] - pg[1]) * (pm[1] - pg[1]) + (pm[2] - pg[2]) * (pm[2] - pg[2]));
+            r.mDeg = QAng(b.nq, b.bq);
+            if (capDeg > 0.0f) { r.capR = r.mDeg >= capDeg * 0.97f; r.capT = r.mMm >= (capMm + 120.0f * (std::min)(r.mDeg, capDeg) / 57.29578f) * 0.97f; }
+        } }
+}
+static const char* BoneEs(const char* n, char* out, size_t sz) {
+    static const struct { const char* k; const char* es; } kT[] = { { "skf_jaw", "mandibula" }, { "skf_lip_b", "labio de abajo" }, { "skf_lip_t", "labio de arriba" }, { "skf_lip_s", "comisura" },
+        { "skf_lip_volume", "volumen del labio" }, { "skf_cheek_s", "mejilla baja" }, { "skf_cheek", "pomulo" }, { "skf_doublechin", "papada" }, { "skf_nosewing", "ala de la nariz" },
+        { "skf_nose", "nariz" }, { "skf_nasolabialfold", "surco nasolabial" }, { "skf_orbicularisoculi", "ojera" }, { "skf_eyelid_t", "parpado de arriba" }, { "skf_eyelid_b", "parpado de abajo" },
+        { "skf_brow_i", "ceja (adentro)" }, { "skf_brow_o", "ceja (afuera)" }, { "skf_glabella", "entrecejo" }, { "skf_eye", "globo del ojo" } };
+    const char* es = n; size_t bl = 0;
+    for (auto& t : kT) { const size_t l = strlen(t.k); if (!strncmp(n, t.k, l) && l > bl) { es = t.es; bl = l; } }
+    const size_t L = strlen(n); const char* side = (L > 2 && n[L - 2] == '_') ? (n[L - 1] == 'l' ? " izq." : n[L - 1] == 'r' ? " der." : n[L - 1] == 'c' ? " centro" : "") : "";
+    snprintf(out, sz, "%s%s", TRS(es), TRS(side)); return out;
+}
+static const struct { int idx, comp; const char* name; } kGest[] = {
+    { 355, 0, "enojo" }, { 355, 1, "sonrisa" }, { 355, 2, "asombro" }, { 355, 3, "hablar" }, { 356, 0, "grito" }, { 356, 1, "puchero" }, { 361, 0, "cejas" }, { 361, 1, "mordida" },
+    { 361, 2, "mandibula de costado" }, { 361, 3, "media sonrisa" }, { 362, 0, "cachetes" }, { 362, 1, "beso" }, { 362, 2, "desprecio" }, { 362, 3, "una ceja" }, { 347, 0, "abrir la boca" },
+    { 391, 0, "ojos cerrar / abrir" }, { 350, 2, "lengua afuera" } };
+
+static void ExprPanel() {
+    ExprCharPose P; int n = 0; float dist = -1.0f;
+    LineC(kHead, "%s", TRS("EXPRESIONES: huesos de la cara"));
+    static const char* const kHow[] = { "por shader", "por huesos", "por huesos + parpados", "por huesos: control total" };
+    Line(TRS("Gestos mas marcados x340 = %.0f (ganancia y340 = %.2f)  |  modo x350 = %s"), g_cfg.live[340][0], g_cfg.live[340][1], TRS(kHow[std::clamp((int)lroundf(g_cfg.live[350][0]), 0, 3)]));
+    if (g_cfg.live[340][0] < 0.5f || g_cfg.live[350][0] < 0.5f) LineC(kBad, "%s", TRS("  los gestos por huesos del mod estan APAGADOS (hace falta x340 = Si y x350 = Por huesos)"));
+    { std::string g; char b[64]; for (auto& k : kGest) { const float v = g_cfg.live[k.idx][k.comp]; if (fabsf(v) < 0.005f) continue; snprintf(b, sizeof b, "%s%s %.2f", g.empty() ? "" : ", ", TRS(k.name), v); g += b; }
+      Line(TRS("Gestos del mod puestos: %s"), g.empty() ? TRS("ninguno (solo lo que hace el juego)") : g.c_str()); }
+    if (!ExprNearest(P, n, dist)) { LineC(kBad, "%s", TRS("No hay ningun personaje con la cara publicada (acercar la camara a un jugador)")); return; }
+    float capDeg, capMm; const char* why; ExprCaps(capDeg, capMm, why);
+    if (dist >= 0.0f) Line(TRS("Personajes con cara: %d  |  se muestra el mas cercano (a %.1f m, jugador %u)"), n, dist, P.pid); else Line(TRS("Personajes con cara: %d"), n);
+    if (capDeg > 0.0f) Line(TRS("Tope del mod por hueso: %.0f grados y %.0f mm (%s)"), capDeg, capMm, TRS(why)); else LineC(kDim, TRS("Tope del mod por hueso: %s"), TRS(why));
+    BoneRow R[kExprBones]; ExprRows(P, R, capDeg, capMm);
+    int atCap = 0, moved = 0; for (auto& r : R) { if (r.capR || r.capT) atCap++; if (r.has && (r.mMm > 0.05f || r.mDeg > 0.05f)) moved++; }
+    LineC(atCap ? kBad : kOk, TRS("Huesos que mueve el mod: %d  |  al tope: %d"), moved, atCap);
+    if (ImGui::BeginTable("##dvexpr", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn(TRS("hueso")); ImGui::TableSetupColumn(TRS("juego mm")); ImGui::TableSetupColumn(TRS("juego grados")); ImGui::TableSetupColumn(TRS("mod mm")); ImGui::TableSetupColumn(TRS("mod grados")); ImGui::TableSetupColumn(TRS("limite"));
+        ImGui::TableHeadersRow();
+        for (int d = 0; d < kExprBones; d++) { const BoneRow& r = R[d]; if (!r.has) continue; char nb[64];
+            const bool cap = r.capR || r.capT, act = r.gMm > 0.3f || r.gDeg > 0.5f || r.mMm > 0.05f || r.mDeg > 0.05f;
+            ImGui::TableNextRow(); const ImVec4 c = cap ? kBad : (act ? ImVec4(1, 1, 1, 1) : kDim);
+            ImGui::TableNextColumn(); ImGui::TextColored(c, "%s", BoneEs(ExprBoneName(d), nb, sizeof nb));
+            ImGui::TableNextColumn(); ImGui::TextColored(c, "%5.1f", r.gMm); ImGui::TableNextColumn(); ImGui::TextColored(c, "%5.1f", r.gDeg);
+            ImGui::TableNextColumn(); ImGui::TextColored(c, "%5.1f", r.mMm); ImGui::TableNextColumn(); ImGui::TextColored(c, "%5.1f", r.mDeg);
+            ImGui::TableNextColumn(); ImGui::TextColored(c, "%s", cap ? TRS(r.capR && r.capT ? "TOPE giro y corrimiento" : r.capR ? "TOPE de giro" : "TOPE de corrimiento") : ""); }
+        ImGui::EndTable(); }
+    LineC(kDim, "%s", TRS("juego = lo que mueve la animacion del juego respecto del reposo; mod = lo que suma el mod encima"));
+    LineC(kDim, "%s", TRS("parpados: giro del parpado de arriba = cuanto cierra el ojo; mandibula: giro = cuanto abre la boca"));
+}
+} // namespace
+
+// ---------------------------------------------------------------- API
+bool DebugVistaWanted() { return DebugActiveCount() > 0 || ExprWanted(); }
+
+// hooks.cpp (Present, con la copia del cuadro de antes del menu): lectura para los porcentajes
+void DebugVistaPresent(ID3D11Texture2D* frame) {
+    s_active = ActiveView();
+    if (!g_dev.dev || !g_dev.imm) return;
+    if (s_pending > 0) {   // la copia de hace unos cuadros: se lee sin esperar a la placa
+        if (++s_pending < 3) return;
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (s_st && SUCCEEDED(g_dev.imm->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) { if (s_pendView && s_pendView == s_active) ReadShare(*s_pendView, m); g_dev.imm->Unmap(s_st, 0); s_pending = 0; }
+        else if (s_pending > 40) s_pending = 0;
+        return;
+    }
+    if (!s_active || !frame) { s_shareOk = false; return; }
+    bool anyCol = false; for (int i = 0; i < KeyCount(*s_active); i++) if (s_active->k[i].col >= 0) anyCol = true;
+    if (!anyCol || ++s_tick % 10) return;
+    D3D11_TEXTURE2D_DESC d; frame->GetDesc(&d);
+    if (!s_st || s_stW != d.Width || s_stH != d.Height || s_stF != d.Format) {
+        if (s_st) { s_st->Release(); s_st = nullptr; }
+        D3D11_TEXTURE2D_DESC sd = d; sd.Usage = D3D11_USAGE_STAGING; sd.BindFlags = 0; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; sd.MiscFlags = 0; sd.MipLevels = 1; sd.ArraySize = 1; sd.SampleDesc.Count = 1; sd.SampleDesc.Quality = 0;
+        if (d.MipLevels != 1 || d.SampleDesc.Count != 1 || FAILED(g_dev.dev->CreateTexture2D(&sd, nullptr, &s_st))) { s_st = nullptr; return; }
+        s_stW = d.Width; s_stH = d.Height; s_stF = d.Format;
+    }
+    g_dev.imm->CopyResource(s_st, frame); s_pending = 1; s_pendView = s_active;
+}
+
+// overlay.cpp (dentro del cuadro de ImGui): el cartel
+void DebugVistaDraw(bool menuOpen) {
+    const View* v = ActiveView(); const bool expr = ExprWanted();
+    // vistas sin leyenda propia: al menos el nombre
+    std::vector<const DebugParam*> other;
+    for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!DebugIsOn(d, g_cfg.live[d.idx][d.comp])) continue;
+        if (v && d.idx == v->idx && d.comp == v->comp) continue; if (d.idx == 641 && d.comp == 2) continue; other.push_back(&d); }
+    if (!v && !expr && other.empty()) return;
+    const ImGuiViewport* vp = ImGui::GetMainViewport(); const float k = (std::max)(0.6f, vp->Size.y / 1080.0f);
+    ImGui::SetNextWindowPos(ImVec2(menuOpen ? vp->Pos.x + vp->Size.x - 14.0f * k : vp->Pos.x + 14.0f * k, vp->Pos.y + 14.0f * k), ImGuiCond_Always, ImVec2(menuOpen ? 1.0f : 0.0f, 0.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(360.0f * k, 0), ImVec2(640.0f * k, vp->Size.y - 28.0f * k));
+    ImGui::SetNextWindowBgAlpha(0.74f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f * k); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * k, 3.0f * k));
+    if (ImGui::Begin("##pes21fx_debugvista", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::SetWindowFontScale(0.92f);
+        ImGui::PushTextWrapPos(620.0f * k);
+        if (v) {
+            ImGui::SetWindowFontScale(1.15f); LineC(kHead, "%s", TRS(v->title)); ImGui::SetWindowFontScale(0.92f);
+            ImGui::TextWrapped("%s", TRS(v->what));
+            ImGui::Spacing();
+            const int nk = KeyCount(*v); const bool pct = s_shareOk && s_shareView == v && Now() - s_shareT < 3.0; bool anyCol = false;
+            const float sw = ImGui::GetTextLineHeight();
+            for (int i = 0; i < nk; i++) { const Key& ky = v->k[i];
+                if (ky.col == -1) { LineC(kDim, "     %s", TRS(ky.txt)); continue; }
+                anyCol = true;
+                const ImVec2 p = ImGui::GetCursorScreenPos(); ImDrawList* dl = ImGui::GetWindowDrawList();
+                if (ky.col == kGrayAny) { dl->AddRectFilledMultiColor(p, ImVec2(p.x + sw, p.y + sw), IM_COL32(40, 40, 40, 255), IM_COL32(200, 200, 200, 255), IM_COL32(200, 200, 200, 255), IM_COL32(40, 40, 40, 255)); }
+                else dl->AddRectFilled(p, ImVec2(p.x + sw, p.y + sw), IM_COL32((int)(Enc((ky.col >> 16) & 255) * 255), (int)(Enc((ky.col >> 8) & 255) * 255), (int)(Enc(ky.col & 255) * 255), 255));
+                dl->AddRect(p, ImVec2(p.x + sw, p.y + sw), IM_COL32(255, 255, 255, 110));
+                ImGui::Dummy(ImVec2(sw, sw)); ImGui::SameLine();
+                if (pct) { ImGui::Text("%4.1f %%", s_share[i]); ImGui::SameLine(); }
+                ImGui::TextUnformatted(TRS(ky.txt)); }
+            if (anyCol && pct && s_share[10] > 0.5f) LineC(kDim, TRS("     %4.1f %%  otros colores (mezclas, bordes, cielo)"), s_share[10]);
+            if (anyCol) LineC(kDim, "%s", TRS(pct ? "% = parte de la pantalla con ese color (aproximado)" : "midiendo que parte de la pantalla ocupa cada color..."));
+            ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
+            ViewLines(*v);
+        }
+        if (!other.empty()) { if (v) { ImGui::Spacing(); ImGui::Separator(); }
+            for (auto* d : other) LineC(kHead, TRS("Vista prendida: %s (%c%d = %g)"), TRS(d->name), "xyzw"[d->comp], d->idx, g_cfg.live[d->idx][d->comp]); }
+        if (expr) { if (v || !other.empty()) { ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing(); } ExprPanel(); }
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::End(); ImGui::PopStyleVar(2);
+}
+
+// la leyenda con los porcentajes en texto (pruebacompleta.cpp la guarda con los datos de cada foto de una vista)
+std::string DebugVistaText() {
+    const View* v = s_active ? s_active : ActiveView(); if (!v) return std::string();
+    std::string o = std::string(v->title) + ": "; char b[200]; const bool pct = s_shareOk && s_shareView == v && Now() - s_shareT < 3.0; const int nk = KeyCount(*v);
+    for (int i = 0; i < nk; i++) { if (v->k[i].col == -1) continue; if (pct) snprintf(b, sizeof b, "%.1f %% %s; ", s_share[i], v->k[i].txt); else snprintf(b, sizeof b, "%s; ", v->k[i].txt); o += b; }
+    if (pct) { snprintf(b, sizeof b, "%.1f %% otros", s_share[10]); o += b; }
+    return o;
+}
+
+// sonda.csv de la prueba "Debug: expresiones": por hueso, juego mm / juego grados / mod mm / mod grados
+std::string DebugVistaExprHeader() {
+    std::string o = "personajes,distancia_m,jugador,x340,x350,tope_giro_grados,tope_corrimiento_mm,huesos_que_mueve_el_mod,huesos_al_tope,lista_al_tope";
+    for (int d = 0; d < kExprBones; d++) { const char* n = ExprBoneName(d); for (const char* s : { "_juego_mm", "_juego_grados", "_mod_mm", "_mod_grados" }) { o += ","; o += n; o += s; } }
+    return o;
+}
+std::string DebugVistaExprRow() {
+    ExprCharPose P; int n = 0; float dist = -1.0f; char b[160]; std::string o;
+    float capDeg, capMm; const char* why; ExprCaps(capDeg, capMm, why);
+    if (!ExprNearest(P, n, dist)) { snprintf(b, sizeof b, "0,,,%.0f,%.0f,%.0f,%.0f,,,", g_cfg.live[340][0], g_cfg.live[350][0], capDeg, capMm); return b; }
+    BoneRow R[kExprBones]; ExprRows(P, R, capDeg, capMm);
+    int atCap = 0, moved = 0; std::string caps;
+    for (int d = 0; d < kExprBones; d++) { const BoneRow& r = R[d]; if (r.capR || r.capT) { atCap++; if (!caps.empty()) caps += " "; caps += ExprBoneName(d); } if (r.has && (r.mMm > 0.05f || r.mDeg > 0.05f)) moved++; }
+    snprintf(b, sizeof b, "%d,%.2f,%u,%.0f,%.0f,%.0f,%.0f,%d,%d,", n, dist, P.pid, g_cfg.live[340][0], g_cfg.live[350][0], capDeg, capMm, moved, atCap); o = b; o += caps;
+    for (int d = 0; d < kExprBones; d++) { const BoneRow& r = R[d]; if (!r.has) { o += ",,,,"; continue; } snprintf(b, sizeof b, ",%.2f,%.2f,%.2f,%.2f", r.gMm, r.gDeg, r.mMm, r.mDeg); o += b; }
+    return o;
+}
+
+} // namespace fx
