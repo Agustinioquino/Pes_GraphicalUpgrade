@@ -2095,13 +2095,18 @@ void main(
   // relleno, y la luz de ambiente en la piel no baja de ~0.4 (rojo) / 0.3: la piel siempre deja entrar algo de luz por los costados.
   if (skinC && PesSkinV3On()) faceK = 0.0;
   if (faceK > 0.0) { aoRaw = pow(aoRaw, 1.0 + 0.8 * faceK); occRGB = pow(max(occRGB, 1e-4), 1.0 + 0.8 * faceK); }
-  if (cmpOn && AOP.w > 0.5) {
+  // (14/12 tc7k1c, Agustin: "las micro sombras no son casi notables") las micro-sombras (fila 88) estaban DENTRO de este bloque: con
+  // "Oclusion ambiental mejorada" (w48) apagada no hacian nada aunque su tarjeta estuviera prendida. Ahora el bloque corre si esta
+  // prendida cualquiera de las dos; con w48 apagada la oclusion queda como la del juego (occRGB, igual que la rama de abajo)
+  bool pesAoOn = AOP.w > 0.5;
+  bool pesMicOn = IniParams.Load(int2(88,0)).y > 0.5 && IniParams.Load(int2(88,0)).x > 0.0;
+  if (cmpOn && (pesAoOn || pesMicOn)) {
     float3 diffC = r7.xyz * r2.xyz;
     float3 specC = r1.xyz;
     // (02/11) pasto a la sombra del estadio: el reflejo del cielo en las gotas y puntas (rocio x334 / x329 bajan la rugosidad en el
     // G-buffer) no se atenuaba y quedaban puntos blancos dentro de la sombra (captura de Agustin 10:25 PC). Bajo el techo o la tribuna
     // se ve mucho menos cielo: el reflejo baja al 40 % donde no da el sol
-    if (tyC == 3) specC *= lerp(0.4, 1.0, saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x));
+    if (pesAoOn && tyC == 3) specC *= lerp(0.4, 1.0, saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x));
     float aoK = lerp(1.0, aoRaw, saturate(AOP.z));
     float3 alb = saturate(r7.xyz);
     float3 ma = 2.0404 * alb - 0.3324, mb = -4.7951 * alb + 0.6417, mc = 2.7552 * alb + 0.6903;
@@ -2121,6 +2126,7 @@ void main(
       // (02/12) 556 y: oclusion especular por conos con la normal doblada de cerca
       if (pesLBok && pesSOk > 0.001) aoS *= lerp(1.0, max(PESConeSO(pesLB.xyz, Nsk, pesLB.w, reflect(Vsk, Nsk), roughS), (abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : 0.5), pesSOk);   // (02/12 b) sin volver a contar la GTAO (aoS ya la trae) y con piso: el ojo no pierde el brillo
     }
+    if (!pesAoOn) { aoD = occRGB; aoS = 1.0; specC *= occRGB; }   // (14/12) w48 apagada: oclusion del juego, como la rama de abajo
     // PES21 micro-sombras (18/10, Naughty Dog "micro-shadowing"): los poros, pliegues y la trama de la tela se hacen
     // sombra a si mismos con la luz rasante del sol. La apertura la da la oclusion ambiental; solo del lado iluminado.
     // x88 fuerza, y88 on/off, z88 apertura: 0 = oclusion de pantalla (cambia con la camara), 1 = relieve (31/10): el angulo
@@ -2207,7 +2213,7 @@ void main(
               float jitM = IniParams.Load(int2(454,0)).x > 0.5 ? frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715)))) : 0.5;
               float softM = MS.z > 0.001 ? clamp(MS.z, 0.25, 3.0) : 1.0;   // z88 suavidad de la penumbra (0 = 1)
               float visM = PESMicroShadowDir(uvC, Pgeo, Nsk, NsM, LdS, rM, jitM, softM);
-              float3 floorM = skinC ? float3(0.62, 0.44, 0.40) : float3(0.35, 0.35, 0.35);
+              float3 floorM = skinC ? float3(0.45, 0.30, 0.27) : float3(0.30, 0.30, 0.30);   // (14/12) piso mas bajo (era 0.62/0.44/0.40 y 0.35): no se notaba
               // REACTIVO al sudor / lluvia: la pelicula de agua llena el poro y alisa la piel (la rugosidad del G-buffer baja de ~0.42
               // seca a ~0.2 mojada): con la piel mojada la sombra del poro se acorta hasta un 60 %; arrugas y pliegues grandes quedan
               float wetM = skinC ? saturate((0.38 - saturate(gmC.x)) / 0.18) : 0.0;
@@ -2220,7 +2226,7 @@ void main(
         }
       } }
     { // (03/12 sg9jj5) 613 OCLUSION AMBIENTAL NUEVA (ver arriba): la oclusion sobre la parte de ambiente y con direccion
-      [branch] if (pesAmbN && tyC != 3 && zsk > 0.1 && zsk < 400.0) {
+      [branch] if (pesAoOn && pesAmbN && tyC != 3 && zsk > 0.1 && zsk < 400.0) {
         // todo en espacio de vista, con las mismas cuentas del bloque 259 (arriba del mundo = fila 1 de m_view, del lado del sol)
         float3 nN = PESDecN(uvC); nN.z = -nN.z;
         if (geoOk) nN = normalize(Nsk + pesDB);                                                          // 556: normal doblada de cerca
