@@ -90,9 +90,13 @@ static const View kViews[] = {
     { 614, 0, 1, "Sombra por personaje", "Que camino toma cada pixel para la sombra por personaje.",
         { { -1, "damero chico = usa el atlas (rayas diagonales: manda el oclusor lejano)" }, { -1, "rayas verticales = esta en una caja pero no entra en el atlas" }, { -1, "rayas horizontales = el cuadro del atlas esta vacio" },
           { -1, "franjas de 25 cm = fuera de todas las cajas" } } },
-    { 641, 0, 1, "Ojos: iris y pupila", "Vista del shader del ojo.", { { -1, "ver la tarjeta de ojos" } } },
-    { 641, 0, 2, "Ojos: luz que recibe cada ojo", "Vista del shader del ojo.", { { -1, "ver la tarjeta de ojos" } } },
-    { 641, 0, 3, "Ojos: sombra del parpado", "Vista del shader del ojo.", { { -1, "ver la tarjeta de ojos" } } },
+    { 641, 0, 1, "Ojos: pupila e iris", "Sobre el ojo: donde quedan la pupila (la reactiva de verdad) y el iris.",
+        { { C(255, 0, 0), "rojo = la pupila que se ve" }, { C(0, 255, 0), "verde = iris (aros cada cuarto del radio)" }, { C(0, 0, 255), "azul = blanco del ojo" }, { -1, "linea blanca = borde del iris" },
+          { -1, "si la pupila no cambia entre sol y sombra, mirar la vista 'luz de cada ojo'" } } },
+    { 641, 0, 2, "Ojos: luz de cada ojo", "Sobre el ojo, tres datos en los tres canales del color.",
+        { { -1, "rojo = luz de la escena que la DLL le pasa al ojo (x93)" }, { -1, "verde = cuanto se marca el detalle del iris" }, { -1, "azul = cuanto mira ese ojo hacia la luz" } } },
+    { 641, 0, 3, "Ojos: sombra del parpado de arriba", "La sombra que el parpado de arriba echa sobre el ojo, multiplicada por 4.",
+        { { C(255, 255, 255), "blanco = sin sombra" }, { C(255, 0, 0), "rojo = sombra del parpado" }, { -1, "con 'Ojos realistas' (w90) apagado queda todo blanco: ese bloque no corre" } } },
     { 641, 1, 1, "Pelo con hebras: direccion de cada hebra", "El color es la direccion de la hebra en pantalla.", { { -1, "sin color = pelo sin hebras medidas" } } },
     { 641, 1, 2, "Pelo con hebras: pigmento y hebra", "Rojo = pigmento, verde = numero de hebra.", { { -1, "negro = pelo sin hebras medidas" } } },
     { 641, 1, 3, "Pelo con hebras: solo la luz de fibras", "Solo la luz que agrega el modelo de fibras.", { { -1, "negro = sin luz de fibras" } } },
@@ -207,6 +211,7 @@ static void ViewLines(const View& v) {
     if ((w12 && (v.val == 3 || v.val == 6 || v.val == 7 || v.val == 8 || v.val == 10 || v.val == 12 || v.val == 13 || v.val == -3)) || (v.idx == 615 && (v.val == 10 || v.val == 13))) SunLines();
     if ((w12 && (v.val == 6 || v.val == 7 || v.val == 12 || v.val == -3)) || (v.idx == 615 && v.val == 13)) ShadowLines();
     if (w12 && (v.val == 3 || v.val == 9 || v.val == 13)) ThickLines();
+    if (v.idx == 641 && v.comp == 0) Line(TRS("Luz de la escena para la pupila x93 = %.2f  |  pupila reactiva w93 = %.0f, cuanto z93 = %.2f  |  ojos realistas w90 = %.0f"), g_cfg.live[93][0], g_cfg.live[93][3], g_cfg.live[93][2], g_cfg.live[90][3]);
     if (w12 && v.val == 4) Line(TRS("Sombras de contacto: version x526 = %.0f, fuerza y526 = %.2f"), g_cfg.live[526][0], g_cfg.live[526][1]);
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);
