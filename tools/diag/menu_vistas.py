@@ -24,7 +24,7 @@ T = {
   "choice = z641 | Expressões: ossos do rosto em texto | Não;Sim | Tabela na tela do personagem mais próximo da câmera: quanto o jogo move cada osso do rosto, quanto o mod soma (mm e graus), o limite e quais chegaram ao limite (pálpebras, mandíbula, sobrancelhas, lábios). Nunca fica salva ligada.", ""],
 }
 fn, lang = sys.argv[1], sys.argv[2]
-b = open(fn, 'rb').read(); nl = b"\r\n" if b"\r\n" in b else b"\n"; L = b.split(nl)
+b = open(fn, 'rb').read(); nl = b"\r\n" if b.count(b"\r\n") * 2 > b.count(b"\n") else b"\n"; L = b.split(nl)   # (14/12) los menu_en / pt vivos son LF con alguna linea CRLF suelta
 i0 = [i for i, l in enumerate(L) if l.strip() == b"[MenuDebugView]"]; assert len(i0) == 1, "sin [MenuDebugView] (o repetida)"
 j = i0[0] + 1
 while j < len(L) and not L[j].strip().startswith(b"["): j += 1
