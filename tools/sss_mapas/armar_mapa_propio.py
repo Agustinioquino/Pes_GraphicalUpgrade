@@ -3,7 +3,7 @@
 # R = raiz(grosor / 30 mm), G = curvatura, B = oclusion (0 abierto .. 1 tapado) = 1 - oclusion x micro sombra, A = 0.75 donde hay piel.
 # <id> = huella del mapa de normales de la cara como la calcula la DLL (HashFaceTexture): se saca aca de face_nrm.ftex.
 # Uso: python3 armar_mapa_propio.py carpeta_de_los_png face_nrm.ftex salida_dir
-import sys, os, numpy as np
+import sys, os, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import ftex, hornear_grosor_curvatura as hg
 from PIL import Image
@@ -20,6 +20,9 @@ if __name__ == "__main__":
     src, nrm, out = sys.argv[1:4]; os.makedirs(out, exist_ok=True)
     T = np.asarray(Image.open(os.path.join(src, 'pes_skin_thick.png')).convert('RGBA')).astype(np.float32) / 255
     O = np.asarray(Image.open(os.path.join(src, 'cara_oclusion.png')).convert('RGBA')).astype(np.float32) / 255
+    R = int(os.environ.get('PES_OUT', 1024))      # el grosor puede venir horneado a 2048: el archivo del juego queda en 1024 (promedio de area)
+    if T.shape[0] != R: T = cv2.resize(T, (R, R), interpolation=cv2.INTER_AREA)
+    if O.shape[0] != R: O = cv2.resize(O, (R, R), interpolation=cv2.INTER_AREA)
     occ = np.clip(1.0 - O[..., 0] * (0.5 + 0.5 * O[..., 1]), 0, 1)
     img = np.stack([T[..., 0], T[..., 1], occ, 0.75 * (T[..., 3] > 0.5)], -1)
     fid = face_id(nrm); hg.write_dds(os.path.join(out, fid + '.dds'), img)

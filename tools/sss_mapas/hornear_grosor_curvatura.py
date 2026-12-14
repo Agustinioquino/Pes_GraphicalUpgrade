@@ -16,7 +16,8 @@ import sys, os, numpy as np, trimesh
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "fox"))
 import fmdl
 
-RES = 1024; NRAY = 96; TMAX = 0.030; LREF = 0.006; CURV_MAX = 100.0
+RES = int(os.environ.get('PES_RES', 1024)); NRAY = int(os.environ.get('PES_NRAY', 96));   # (14/12 q6o44g) PES_RES=2048 PES_NRAY=160 para el mapa propio de una cara
+_ = 0; TMAX = 0.030; LREF = 0.006; CURV_MAX = 100.0
 # (v2, 14/12) Probado y DESCARTADO: una esfera por ojo (eye.fmdl va aparte) como obstaculo dejaba los parpados en 1-4 mm, pero el
 # grosor se usa para la luz que CRUZA la piel desde atras, y detras del parpado esta el globo del ojo (tejido, no aire): un parpado
 # no se trasluce a contraluz. Sin esfera la cuenca da 10-25 mm, que es lo correcto para la contraluz.
