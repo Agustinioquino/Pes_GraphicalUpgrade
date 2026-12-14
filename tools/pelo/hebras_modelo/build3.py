@@ -22,7 +22,9 @@ while c<nv:
     if e<nv:
         while main['sid'][e]==main['sid'][e-1]: e-=1
     jobs.append((main,c,e,0)); c=e
-jobs.append((brow,0,len(brow['V']),1)); nextra=len(jobs)-1
+jobs.append((brow,0,len(brow['V']),1))
+if (kb==3).any(): lashm=sub(B,kb==3,loc(B['W'][kb==3],2)); jobs.append((lashm,0,len(lashm['V']),2))
+nextra=len(jobs)-1
 E=fed.Fed(open(SRC,'rb').read()); b=E.b0
 e1=bytes(b[3][0x30*MI:0x30*MI+0x30]); fidx=struct.unpack_from('<H',e1,8)[0]; lod=struct.unpack_from('<Q',e1,0x18)[0]
 nmf,nvf,x1,x2,fmf,fvf=struct.unpack_from('<BBBBHH',b[9],8*fidx); nl=struct.unpack_from('<I',b[16],0)[0]

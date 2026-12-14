@@ -106,5 +106,5 @@ if __name__=='__main__':
         a=render(A,W=W,H=H,**kw); b=render(B,W=W,H=H,**kw); rows.append(np.hstack([a,np.full((H,8,3),255,np.uint8),b]))
     im=Image.fromarray(np.vstack([np.vstack([r,np.full((8,r.shape[1],3),255,np.uint8)]) for r in rows])); d=ImageDraw.Draw(im); fn=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',22)
     for i,(name,kw) in enumerate(views):
-        y=i*(H+8)+10; d.text((12,y),'HOY (tarjetas y barba pintada) - '+name,fill=(255,255,255),font=fn,stroke_width=2,stroke_fill=(0,0,0)); d.text((W+20,y),'NUEVO (hebras, relleno, cejas) - '+name,fill=(255,255,255),font=fn,stroke_width=2,stroke_fill=(0,0,0))
+        y=i*(H+8)+10; d.text((12,y),'HOY (tarjetas y barba pintada) - '+name,fill=(255,255,255),font=fn,stroke_width=2,stroke_fill=(0,0,0)); d.text((W+20,y),'NUEVO (hebras, relleno, cejas, pestañas) - '+name,fill=(255,255,255),font=fn,stroke_width=2,stroke_fill=(0,0,0))
     im.save(out); print(out,im.size)
