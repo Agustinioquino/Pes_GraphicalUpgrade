@@ -1092,7 +1092,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1589,6 +1589,10 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && (ps->hash == 0x7e647d9c43b453f9ULL || ps->hash == 0xc7ae89b63e889007ULL || ps->hash == 0xa41e7343f874154fULL || ps->hash == 0x55297925e0c66085ULL) && !g_cfg.bypass) {
         int ks[8]; ID3D11ShaderResourceView* kv[8]; int kn = KitsHdDraw(c, ps->hash, ks, kv);
         for (int i = 0; i < kn; i++) { Remember(c, d, true, true, ks[i]); c->PSSetShaderResources(ks[i], 1, &kv[i]); } }
+    // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): el mismo dibujo del pelo se repite despues con pes_hairtan_ps (HairStrandReplay)
+    if (ps && ps->repl && (ps->hash == 0xc75f6047d5817df9ULL || ps->hash == 0x02f1d51037669342ULL) && t_drawKind == 1 && !g_cfg.bypass && HairStrandOn()) { d.hairTan = true; d.hairShell = ps->hash == 0xc75f6047d5817df9ULL; d.hCnt = t_drawVerts; d.hStart = t_drawStart; d.hBase = t_drawBase; }
+    // y las 5 pasadas del sol lo leen en t61 (pes_hair_bsdf.hlsli); sin buffer va vacio y el pelo se ilumina como antes
+    if (ps && ps->repl && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL)) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); }
     if (ps && ps->hash == 0x63fab7735eee149cULL) MouthCheck(c, ps);
     // (04/11 boca) mascara del interior de la boca: el mismo dibujo se repite despues con el PS de la mascara (MouthMaskReplay)
     if (ps && ps->hash == 0x63fab7735eee149cULL && t_drawKind == 1 && MouthMaskOn()) { d.mouth = true; d.mCnt = t_drawVerts; d.mStart = t_drawStart; d.mBase = t_drawBase; }   // (03/11) la boca tiene sus 4 texturas del mod? (log 'recursos por dibujo')
@@ -1839,6 +1843,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
+    if (ds.hairTan && !ds.skip) HairStrandReplay<V>(c, ds); \
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
     if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
@@ -1962,6 +1967,29 @@ template<int V> static void MouthMaskReplay(ID3D11DeviceContext* c, DrawScope& d
         c->OMSetDepthStencilState(oldDSS, oldRef);
     }
     if (oldDSS) oldDSS->Release();
+    for (auto* r : rt) if (r) r->Release(); if (dsv) dsv->Release();
+}
+// (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): el mismo DrawIndexed del pelo otra vez con pes_hairtan_ps sobre la textura
+// propia, profundidad del juego en modo IGUAL sin escribir y sin mezcla; despues vuelve todo como estaba. Funciones originales.
+template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& ds) {
+    ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* dsv = nullptr; c->OMGetRenderTargets(8, rt, &dsv);
+    UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
+    ID3D11PixelShader* hps = nullptr; ID3D11DepthStencilState* hdss = nullptr;
+    ID3D11RenderTargetView* hrtv = (dsv && rt[0] && nrt >= 3) ? HairStrandBegin(rt[0], ds.hairShell, &hps, &hdss) : nullptr;   // solo en el G-buffer (3+ salidas)
+    if (hrtv && hps && hdss) {
+        ID3D11DepthStencilState* oldDSS = nullptr; UINT oldRef = 0; c->OMGetDepthStencilState(&oldDSS, &oldRef);
+        ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
+        ID3D11BlendState* oldBS = nullptr; float oldBF[4] = {}; UINT oldSM = 0; c->OMGetBlendState(&oldBS, oldBF, &oldSM);
+        o_OMSetRT[V](c, 1, &hrtv, dsv);
+        o_SetPS[V](c, hps, nullptr, 0);
+        c->OMSetDepthStencilState(hdss, 0);
+        c->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+        if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
+        o_OMSetRT[V](c, nrt, rt, dsv);
+        o_SetPS[V](c, oldPS, nullptr, 0); if (oldPS) oldPS->Release();
+        c->OMSetBlendState(oldBS, oldBF, oldSM); if (oldBS) oldBS->Release();
+        c->OMSetDepthStencilState(oldDSS, oldRef); if (oldDSS) oldDSS->Release();
+    }
     for (auto* r : rt) if (r) r->Release(); if (dsv) dsv->Release();
 }
 // (04/11) cejas con hebras v2: el mismo DrawIndexed de la cara otra vez, con el GS de hebras (facegen.cpp), ANTES de devolver el
@@ -2628,6 +2656,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     FaceTessPresent();     // (04/11 b) teselacion de la cara: resumen
     { GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
     MouthMaskPresent();    // (04/11 boca) mascara del interior de la boca: limpiar para el cuadro siguiente
+    HairStrandPresent();   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
     ArmsPresent();         // (27/10) brazos de TorsoBody para las caras reales: huellas de los torsos del juego, claves del cuadro
     { static unsigned s_noShirt = 1000; s_noShirt = g_shirtSeen.exchange(false) ? 0 : (std::min)(s_noShirt + 1, 1000u);   // (27/10 c) fila 320.z: camisetas en los ultimos 30 Present
       // (27/10 d) en el menu Fisico el jugador se ve sin camiseta: aunque haya camisetas de otros modelos, el torso va entero
@@ -2728,6 +2757,7 @@ void ReloadShaders() {
     FaceGenReloadShaders();
     SSSSReloadShaders();
     MouthMaskReloadShaders();
+    HairStrandReloadShaders();
     PitchWearReloadShaders();
     LightMeterReloadShaders();
     GTAOReloadShaders();

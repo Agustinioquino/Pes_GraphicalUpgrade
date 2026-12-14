@@ -89,6 +89,7 @@ float4 PESStrand(Texture2D<float4> tex, float2 uv, float4 HP)
   float v = saturate(HP.y);
   return float4(1.0 + (r1 - 0.5) * 2.0 * v * fade, (r2 - 0.5) * 1.5 * v * fade, fade, acrossU ? 1.0 : 0.0);
 }
+#include "pes_hair_detail.hlsli"   // (14/12 q6o44g) pelo con hebras reales (fila 638): relieve y contraste de cada hebra pintada
 // === PES21 brillo de pelo anisotropico (17/10) ===
 // En el pelo real el brillo es una banda perpendicular a las hebras (Kajiya-Kay / Marschner), no un punto.
 // El motor ilumina en diferido con GGX sobre la normal: si en el G-buffer se escribe la normal que, para esta hebra,
@@ -106,6 +107,7 @@ void PESHairAniso(inout float3 N, inout float3 alb, float3 T, float3 V, float ji
   float4 HK = IniParams.Load(int2(50,0));
   float4 HK2 = IniParams.Load(int2(51,0));
   if (HK.w < 0.5) return;
+  if (PesHairNewOn()) return;   // (14/12 q6o44g) con las hebras reales la banda de brillo la hace la pasada del sol con la direccion de cada hebra: la normal no se tuerce
   float3 L = PESLightV(HK);
   float3 H = normalize(L + V);
   T = normalize(T);
@@ -168,6 +170,7 @@ void main(
   float4 pesSt = HP.w > 0.5 ? pesStR : float4(1, 0, 0, 1);
   // (03/12 t9v02e) vello de cerca (pes_vello_cerca.hlsli): campo de pelos del recorte, con las derivadas tomadas aca (fuera de ramas)
   float2 pesVc = PesVcCard(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesStR.w > 0.5);
+  float pesLodH = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);   // (14/12 q6o44g) para el relieve de hebra (fuera de ramas)
 
   r0.x = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);
   r0.x = clamp(r0.x + hBias, capHD, max(5.0, capHD));
@@ -246,6 +249,7 @@ void main(
   r0.w = r1.x * r0.w;
   r0.w = r0.w * r4.x;
   r0.xyz *= pesSt.x;
+  { float3 nD = r2.xyz; float3 aD = r0.xyz; PesHairDetail(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesLodH, pesStR.w > 0.5, v4.xyz, v5.xyz, nD, aD); r2.xyz = nD; r0.xyz = aD; }   // (14/12 q6o44g)
   { float3 nH = r2.xyz; float3 aH = r0.xyz; PESHairAniso(nH, aH, pesSt.w > 0.5 ? v4.xyz : v5.xyz, normalize(v3.xyz), pesSt.y, HP.w > 0.5 ? pesSt.z : 1.0); r2.xyz = nH; r0.xyz = aH; }
   o0.xyz = r0.www * g_psMaterial.m_materials[0].zzz + r0.xyz;
   r0.x = g_psMaterial.m_materials[0].z * r0.w;
@@ -280,7 +284,7 @@ void main(
   r0.x = r0.x * r4.y + 0.271276593;
   r0.x = r0.x * r4.y + 0.271276593;
   o2.x = r0.x * r4.y + 0.150000006;
-  o2.z = IniParams.Load(int2(339,0)).w > 0.5 ? 0.98823529 : saturate(1 + -r4.z);
+  o2.z = (IniParams.Load(int2(339,0)).w > 0.5 || PesHairNewOn()) ? 0.98823529 : saturate(1 + -r4.z);
   // PES21 (31/10): marca de pelo 252/255 para el contraluz de los shaders del sol (fila 339); el pelo casi nunca es metalico, asi que el valor original era ~1
   o2.w = g_psMaterial.m_materials[0].x;
   r0.xyzw = v7.xyzw / v8.xxyy;
