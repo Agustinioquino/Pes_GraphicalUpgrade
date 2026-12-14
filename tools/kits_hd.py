@@ -33,13 +33,15 @@ from caras_hd import read_dds, write_dds, lanczos, blur, up_alpha, Ia, up_rgb   
 
 def mips(img):
     """float32 HxWx4 0..1 -> lista uint8 hasta 1x1; la normal (RG) se promedia tal cual (BC7 RGBA)"""
-    out, cur = [], img
+    # (14/12) float32 siempre: con float64 (normales de ndimage) Image.fromarray(..., 'F') leia mal los bytes y los mips 1+ salian
+    # basura (normal torcida al alejarse: kit gris y con bloques de luz)
+    out, cur = [], np.ascontiguousarray(img, np.float32)
     while True:
         out.append((np.clip(np.nan_to_num(cur), 0, 1) * 255 + 0.5).astype(np.uint8))
         if cur.shape[0] == 1 and cur.shape[1] == 1:
             return out
         s = (max(1, cur.shape[1] // 2), max(1, cur.shape[0] // 2))
-        cur = np.stack([np.asarray(Image.fromarray(cur[..., c], 'F').resize(s, Image.BOX)) for c in range(4)], -1)
+        cur = np.stack([np.asarray(Image.fromarray(np.ascontiguousarray(cur[..., c], np.float32), 'F').resize(s, Image.BOX)) for c in range(4)], -1)
 
 
 def normal_from_height(h, strength):
@@ -101,8 +103,9 @@ def kit_maps(bsm, scale, escudo_box):
     ex, ey = normal_from_height(hc, 6.0); dx, dy = normal_from_height(hd, 5.0)
     cov_c = ndimage.gaussian_filter(crest.astype(np.float32), 0.7) * 0.9
     cov_d = ndimage.gaussian_filter(rest.astype(np.float32), 0.7) * 0.85
-    esc = np.stack([ex, ey, np.zeros_like(ex), cov_c], -1)
-    det = np.stack([dx, dy, np.zeros_like(dx), cov_d], -1)
+    # (14/12) B = altura (mapa de desplazamiento, fila 644 del shader): 0 tela, 1 = 1.2 de altura de aca (igual que kits_hd_altura.py)
+    esc = np.stack([ex, ey, np.clip(hc / 1.2, 0, 1) * crest, cov_c], -1)
+    det = np.stack([dx, dy, np.clip(hd / 1.2, 0, 1) * rest, cov_d], -1)
     # material: bordado aspero y sin brillo; impreso / silicona algo mas liso y con brillo; tela sin cambio (A = 0)
     m = np.zeros((h, w, 4), np.float32); m[..., 0] = 0.5; m[..., 1] = 0.5
     m[crest, 0] = 0.62; m[crest, 1] = 0.30; m[crest, 2] = 1.0; m[crest, 3] = 0.9
@@ -122,7 +125,7 @@ def atlas_maps(atl):
     hgt = ndimage.gaussian_filter(hgt, 0.6)
     nx, ny = normal_from_height(hgt, 5.0)
     cov = ndimage.gaussian_filter(mask.astype(np.float32), 0.7) * 0.95
-    nrm = np.stack([nx, ny, np.zeros_like(nx), cov], -1)
+    nrm = np.stack([nx, ny, np.clip(hgt / 1.2, 0, 1) * mask, cov], -1)   # (14/12) B = altura
     m = np.zeros(atl.shape[:2] + (4,), np.float32); m[..., 0] = 0.5; m[..., 1] = 0.5
     m[mask, 0] = 0.40; m[mask, 1] = 0.75; m[mask, 2] = 0.33; m[mask, 3] = 0.9   # vinilo
     return nrm, m

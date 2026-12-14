@@ -28,7 +28,7 @@
 float PesPrLum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
 // (13/12 359zia) texturas propias por kit que carga la DLL (kits_hd.cpp; PES21FX\kits_hd\). Sin archivo el slot llega vacio (0 x 0) y
-// todo queda como antes. Normales: RG = normal de tangente (0.5 = plano, +u / +v del kit), B libre, A = cobertura (cuanto tapa la trama).
+// todo queda como antes. Normales: RG = normal de tangente (0.5 = plano, +u / +v del kit), B altura (14/12, fila 644), A = cobertura (cuanto tapa la trama).
 // Material: R = factor del valor 1 del G-buffer (o2.x), G = factor del valor 2 (o2.y): 0.5 = igual que el juego, 0 = nada, 1 = doble;
 // B tipo (0 tela, 1/3 vinilo, 2/3 silicona, 1 bordado; informativo), A = cuanto se aplica.
 Texture2D<float4> pesKitEscudo  : register(t40);   // normal del escudo (UV del kit)
@@ -149,19 +149,71 @@ float4 PesPrAtlasOther(Texture2D<float4> T, float2 uv, float2 dx, float2 dy, out
 
 // (13/12) normales propias del dorsal, escudo y detalles (archivos de kits_hd): se suman a la normal de la tela; su alfa tapa la trama
 // (vinilo / bordado liso) y marca la sombra al pie. k = fuerza (x38 escala igual que el relieve calculado). Antes de PesPrintRelief.
+// (14/12) FILA 644 (Agustin: "mapas de desplazamiento a los detalles del kit nuevos" + "cambiar la intensidad de estas partes"):
+//   x = fuerza del ESCUDO, y = DETALLES (sponsor, marca, parches, ribetes), z = DORSAL (numero y nombre): multiplican su normal propia
+//       y su altura (1 = como venia, 0 = esa parte sin relieve propio: tela del juego, 2 = doble)
+//   w = profundidad del DESPLAZAMIENTO en mm (altura del estampado mas alto con fuerza 1; 0 = sin desplazamiento)
+//   fila entera en 0 (ini sin la fila) = 1, 1, 1, 1.5 mm
+// La altura va en el canal B de las normales de kits_hd (tools/kits_hd_altura.py; 0 = tela, 1 = lo mas alto). El desplazamiento es
+// parallax occlusion mapping (el mismo que usan los motores para relieve sin subdividir): corre la UV de TODO el kit en ese pixel
+// (color, atlas, normal, brillo) como si el estampado estuviera levantado; la malla de la camiseta no cambia (sin teselado).
+static float4 pesKitPart = float4(1, 1, 1, 1.5);
+static float2 pesUvDx = 0, pesUvDy = 0;   // derivadas de la UV SIN desplazar (las del desplazado saltan en el borde del estampado)
+void PesKitPartLoad() { float4 R = IniParams.Load(int2(644, 0)); if (any(R != 0)) pesKitPart = float4(max(R.xyz, 0), max(R.w, 0)); }
+float PesKitHdH(float2 uv, float2 dxu, float2 dyu, bool hE, bool hD, bool hA)
+{
+  float h = 0;
+  if (hE) h = max(h, pesKitEscudo.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu).z * pesKitPart.x);
+  if (hD) h = max(h, pesKitDetalle.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu).z * pesKitPart.y);
+  if (hA) { float aw; float4 a = PesPrAtlasOther(pesDorsalNrm, uv, dxu, dyu, aw); h = max(h, a.z * aw * pesKitPart.z); }
+  return h;
+}
+// uv = v2.xy del kit, toEye = v3.xyz (vista). Llamar al principio de main, fuera de ramas (usa ddx / ddy). Devuelve la UV corrida.
+float2 PesKitHdParallax(float2 uv, float3 toEye)
+{
+  PesKitPartLoad();
+  float2 dxu = ddx(uv), dyu = ddy(uv); pesUvDx = dxu; pesUvDy = dyu;
+  float3 pvx = -ddx(toEye), pvy = -ddy(toEye);
+  float dt = dxu.x * dyu.y - dxu.y * dyu.x;
+  float hm = max(max(pesKitPart.x, pesKitPart.y), pesKitPart.z);
+  float depth = pesKitPart.w * 0.001 * hm * pesKitNear;   // m del estampado mas alto
+  bool hE = PesHdHas(pesKitEscudo), hD = PesHdHas(pesKitDetalle), hA = PesHdHas(pesDorsalNrm);
+  [branch] if (depth < 1e-6 || abs(dt) < 1e-14 || !(hE || hD || hA)) return uv;
+  float3 dPdu = (pvx * dyu.y - pvy * dxu.y) / dt, dPdv = (pvy * dxu.x - pvx * dyu.x) / dt;   // m por unidad de UV
+  float3 V = normalize(toEye), N = normalize(cross(dPdu, dPdv));
+  float vn = dot(N, V); if (vn < 0) { N = -N; vn = -vn; }
+  float3 Vt = V - N * vn;
+  float a = dot(dPdu, dPdu), b = dot(dPdu, dPdv), c = dot(dPdv, dPdv), g = a * c - b * b;
+  [branch] if (g < 1e-20) return uv;
+  float2 S = float2(c * dot(dPdu, Vt) - b * dot(dPdv, Vt), a * dot(dPdv, Vt) - b * dot(dPdu, Vt)) / g * (depth / max(vn, 0.3));
+  float sl = length(S); if (sl > 0.02) S *= 0.02 / sl;   // tope (rasante)
+  // marcha desde la altura maxima (uv + S) hasta la tela (uv): primer punto donde el estampado tapa el rayo
+  float rayPrev = 1, hPrev = PesKitHdH(uv + S, dxu, dyu, hE, hD, hA) / hm;
+  [branch] if (hPrev >= 1) return uv + S;
+  float2 uvPrev = uv + S, hit = uv;
+  [loop] for (int i = 1; i <= 8; i++) {
+    float t = 1.0 - i / 8.0; float2 p = uv + S * t;
+    float h = PesKitHdH(p, dxu, dyu, hE, hD, hA) / hm;
+    if (h >= t) { float da = rayPrev - hPrev, db = h - t; hit = lerp(uvPrev, p, saturate(da / max(da + db, 1e-5))); break; }
+    rayPrev = t; hPrev = h; uvPrev = p;
+  }
+  return hit;
+}
+
 void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, float k, inout float3 n, inout float cav)
 {
+  PesKitPartLoad();
   float2 tilt = 0; float cover = 0;
   if (pesHdKitN) {
     float4 e = PesHdHas(pesKitEscudo)  ? pesKitEscudo.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu)  : float4(0.5, 0.5, 0, 0);
     float4 d = PesHdHas(pesKitDetalle) ? pesKitDetalle.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu) : float4(0.5, 0.5, 0, 0);
-    tilt += (e.xy * 2.0 - 1.0) + (d.xy * 2.0 - 1.0);
-    cover = max(e.w, d.w);
+    tilt += (e.xy * 2.0 - 1.0) * pesKitPart.x + (d.xy * 2.0 - 1.0) * pesKitPart.y;   // (14/12) fuerza por parte (fila 644)
+    cover = max(e.w * saturate(pesKitPart.x), d.w * saturate(pesKitPart.y));
   }
   if (pesHdAtlN) {
     float aw; float4 a = PesPrAtlasOther(pesDorsalNrm, uv, dxu, dyu, aw);
-    tilt += (a.xy * 2.0 - 1.0) * aw;
-    cover = max(cover, a.w * aw);
+    tilt += (a.xy * 2.0 - 1.0) * aw * pesKitPart.z;
+    cover = max(cover, a.w * aw * saturate(pesKitPart.z));
   }
   tilt *= float2(su, sv) * k; cover *= saturate(k);   // k = pesKitNear: lejos no hay normal propia
   n = normalize(float3(n.xy * (1.0 - 0.9 * cover) + tilt, max(n.z, 0.001)));

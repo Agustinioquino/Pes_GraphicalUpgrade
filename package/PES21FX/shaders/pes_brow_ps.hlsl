@@ -219,7 +219,9 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   float rc = rough * 0.0361702144 + 0.0904255286;
   rc = rc * rough + 0.180851057; rc = rc * rough + 0.271276593; rc = rc * rough + 0.271276593;
   o2.x = rc * rough + 0.150000006;
-  o2.y = 0.32 * lerp(0.65, 1.35, frac(sJ * 5.3)) * lerp(0.75, 1.0, t) * (pesHairMisc.x > 0.5 ? saturate(pesHairB.z) / 0.6 : 1.0);   // (07/11) brillo distinto por hebra (unas brillan mas), la raiz tapada brilla menos   // brillo del tipo de pelo (0.6 = natural)
+  // (14/12 tc7k1c, prueba de Agustin 17:23: cejas BLANCAS / gris azulado) 0.32 era brillo de pelo largo: en la ceja reflejaba el cielo
+  // entero (vista de brillo: la ceja en sombra salia blanca). 0.12 = brillo fino de pelo corto pegado a la piel
+  o2.y = 0.12 * lerp(0.65, 1.35, frac(sJ * 5.3)) * lerp(0.75, 1.0, t) * (pesHairMisc.x > 0.5 ? saturate(pesHairB.z) / 0.6 : 1.0);   // (07/11) brillo distinto por hebra (unas brillan mas), la raiz tapada brilla menos   // brillo del tipo de pelo (0.6 = natural)
   o2.y *= clamp(IniParams.Load(int2(406, 0)).x, 0.0, 3.0);   // (08/11 x) x406 brillo primario
   if (fwd) o2.y *= 0.7;   // (08/11 w) la luz de la escena tiene que seguir viendose en las cejas (antes x0.25 = sin brillo)
   // (09/12 esonaq, video de Agustin 09/12 04:16 seg 15: arquero de frente con el sol DETRAS de la cabeza -> cejas naranjas brillantes)
@@ -236,7 +238,10 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // marca (1.0): ni contraluz ni nada que cambie con la camara, mientras la piel de abajo ahora si cambia (pes_skintsm). Marca propia
   // 251/255 = CEJA A CONTRALUZ: las pasadas del sol le dan solo la luz que cruza el pelo MEDIDA en el atlas de la cabeza (sin el
   // contraluz direccional ni el del shadow map, que eran las motas naranjas del 09/12) con el lobulo hacia la camara. Craneo detras = nada
-  o2.z = browBk ? 0.98431373 : (hairMk ? 0.98823529 : 1.0);   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
+  // (14/12 tc7k1c) de frente al sol la ceja ya NO lleva la marca de pelo (252): las pasadas del sol le sumaban la luz envolvente y el
+  // segundo brillo del pelo largo (TRT x51) encima del N.L, y la ceja al sol salia blanca / naranja quemado (pruebas 13/12 y 14/12).
+  // Ahora se ilumina como la piel de abajo; con el sol detras sigue la marca 251 (luz que cruza la ceja medida en el atlas)
+  o2.z = browBk ? 0.98431373 : 1.0;   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
   o2.w = g_psMaterial.m_materials[0].x;
   o3.xy = g_psSystem.m_renderBuffer.xy * i.motion;
   o3.zw = 0;
