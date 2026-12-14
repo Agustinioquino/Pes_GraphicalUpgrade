@@ -95,6 +95,8 @@ def render(T, yaw, new, mode=None, lux=None, det=True):
         limb = sm(0.85, 1.0, irisR) * (1 - sm(1.05, 1.3, irisR))
         base = base * (1 - limb * (0.02 + 0.10 * (1 - ndv)))[..., None]
         base = base * (1 - 0.22 * sm(2.3, 3.4, irisR))[..., None]                 # hacia las comisuras
+        ringL = np.exp(-((irisR - 0.98) / 0.10) ** 2) * 1.0                         # anillo limbico (14/12)
+        base = base * (1 - np.clip(0.22 * ringL, 0, 1))[..., None] * (1 + (np.array([0.92, 0.94, 0.97]) - 1) * ringL[..., None])
         upN = N[..., 1]; shUp = sm(0.12, 0.40, upN) * 0.35                        # sombra del parpado de arriba (35 %)
         base = base * (1 - shUp[..., None]) * (1 - shUp[..., None] * (1 - np.array([1, 0.90, 0.86])))
     if mode >= 2:

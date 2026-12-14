@@ -470,6 +470,15 @@ void main(
         base *= lerp(float3(1, 1, 1), float3(0.97, 0.80, 0.80), saturate(bo * 0.35 * vein));
         base *= 1.0 - bo * 0.22 * smoothstep(2.3, 3.4, irisR);
       } }
+    // (14/12 06:58, propuesta 3 aceptada para probar) v2: ANILLO LIMBICO. En un ojo real el borde del iris es un aro oscuro difuso (el
+    // limbo, mas marcado en gente joven) que define el iris y le da profundidad; a tamano de partido es lo que mas se lee. Ancho y suave
+    // (gaussiana de 0.10 del radio, pico -22 % justo en el borde, un poco mas de lejos), no el aro duro del 16/11 que no gusto.
+    // w636: fuerza (0 = 1, 2 = el doble, negativo = apagado).
+    if (eyeV2 && P636.w >= 0.0) {
+      float lk = P636.w < 0.001 ? 1.0 : min(P636.w, 3.0);
+      float ringL = exp(-pow((irisR - 0.98) / 0.10, 2.0)) * lerp(1.25, 1.0, eyeNear);
+      float3 ringC = lerp(float3(1, 1, 1), float3(0.92, 0.94, 0.97), saturate(ringL));   // apenas frio: el limbo tira a gris azulado
+      base *= ringC * (1.0 - saturate(0.22 * lk * ringL)); }
     if (eyeV2) {
       float3 Lw3 = g_psSystem.m_dominantLightDir.xyz;
       float3 Lv3 = dot(eyeL, eyeL) > 0.5 ? eyeL : -normalize(float3(dot(Lw3, g_psScene.m_view._m00_m10_m20), dot(Lw3, g_psScene.m_view._m01_m11_m21), dot(Lw3, g_psScene.m_view._m02_m12_m22)) + float3(1e-5, 2e-5, 1e-5));
