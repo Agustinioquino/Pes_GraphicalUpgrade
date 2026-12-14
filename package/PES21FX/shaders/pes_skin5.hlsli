@@ -61,7 +61,9 @@ float PesV5Coat(float3 n, float3 V, float3 H, float nl, float alphaG) {
   float4 Q = IniParams.Load(int2(522, 0)); bool def = all(Q == 0.0);
   float k = def ? 1.0 : saturate(Q.x);
   if (!PesSkinV5() || k <= 0.0 || nl <= 0.0) return 0.0;
-  float rC = def || Q.y <= 0.0 ? 0.16 : clamp(Q.y, 0.06, 0.45);
+  // (14/12 tc7k1c, prueba de cara 13/12: frente y nariz con rayas de brillo de mas) 0.16 -> 0.24: la pelicula de sebo real no es un espejo
+  // (los poros y la grasa irregular la abren: ~0.2-0.3 en las medidas de piel grasa); el pico baja a la mitad y el brillo se reparte
+  float rC = def || Q.y <= 0.0 ? 0.24 : clamp(Q.y, 0.06, 0.45);
   float rG = sqrt(max(alphaG, 1e-6));
   float oil = smoothstep(0.42, 0.24, rG);
   if (oil <= 0.0) return 0.0;
