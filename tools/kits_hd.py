@@ -33,13 +33,15 @@ from caras_hd import read_dds, write_dds, lanczos, blur, up_alpha, Ia, up_rgb   
 
 def mips(img):
     """float32 HxWx4 0..1 -> lista uint8 hasta 1x1; la normal (RG) se promedia tal cual (BC7 RGBA)"""
-    out, cur = [], img
+    # (14/12) float32 siempre: con float64 (normales de ndimage) Image.fromarray(..., 'F') leia mal los bytes y los mips 1+ salian
+    # basura (normal torcida al alejarse: kit gris y con bloques de luz)
+    out, cur = [], np.ascontiguousarray(img, np.float32)
     while True:
         out.append((np.clip(np.nan_to_num(cur), 0, 1) * 255 + 0.5).astype(np.uint8))
         if cur.shape[0] == 1 and cur.shape[1] == 1:
             return out
         s = (max(1, cur.shape[1] // 2), max(1, cur.shape[0] // 2))
-        cur = np.stack([np.asarray(Image.fromarray(cur[..., c], 'F').resize(s, Image.BOX)) for c in range(4)], -1)
+        cur = np.stack([np.asarray(Image.fromarray(np.ascontiguousarray(cur[..., c], np.float32), 'F').resize(s, Image.BOX)) for c in range(4)], -1)
 
 
 def normal_from_height(h, strength):
