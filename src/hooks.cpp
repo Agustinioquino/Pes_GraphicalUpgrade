@@ -1092,7 +1092,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1590,7 +1590,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         int ks[8]; ID3D11ShaderResourceView* kv[8]; int kn = KitsHdDraw(c, ps->hash, ks, kv);
         for (int i = 0; i < kn; i++) { Remember(c, d, true, true, ks[i]); c->PSSetShaderResources(ks[i], 1, &kv[i]); } }
     // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): el mismo dibujo del pelo se repite despues con pes_hairtan_ps (HairStrandReplay)
-    if (ps && ps->repl && (ps->hash == 0xc75f6047d5817df9ULL || ps->hash == 0x02f1d51037669342ULL) && t_drawKind == 1 && !g_cfg.bypass && HairStrandOn()) { d.hairTan = true; d.hairShell = ps->hash == 0xc75f6047d5817df9ULL; d.hCnt = t_drawVerts; d.hStart = t_drawStart; d.hBase = t_drawBase; }
+    if (ps && ps->repl && (ps->hash == 0xc75f6047d5817df9ULL || ps->hash == 0x02f1d51037669342ULL) && t_drawKind == 1 && !g_cfg.bypass && (HairStrandOn() || HairGeoOn())) { d.hairTan = true; d.hairShell = ps->hash == 0xc75f6047d5817df9ULL; d.hairGeo = !d.hairShell && HairGeoOn() && Ctx(c).vs && Ctx(c).vs->hash == 0x2f1af4854fb6f6ffULL; d.hCnt = t_drawVerts; d.hStart = t_drawStart; d.hBase = t_drawBase; }
     // y las 5 pasadas del sol lo leen en t61 (pes_hair_bsdf.hlsli); sin buffer va vacio y el pelo se ilumina como antes
     if (ps && ps->repl && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL)) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); }
     if (ps && ps->hash == 0x63fab7735eee149cULL) MouthCheck(c, ps);
@@ -1843,7 +1843,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
-    if (ds.hairTan && !ds.skip) HairStrandReplay<V>(c, ds); \
+    if (ds.hairTan && !ds.skip) { HairStrandReplay<V>(c, ds); if (ds.hairGeo) HairGeoReplay<V>(c, ds); } \
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
     if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
@@ -1991,6 +1991,18 @@ template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& 
         c->OMSetDepthStencilState(oldDSS, oldRef); if (oldDSS) oldDSS->Release();
     }
     for (auto* r : rt) if (r) r->Release(); if (dsv) dsv->Release();
+}
+// (14/12 q6o44g) hebras reales desde las tarjetas (fila 640): el dibujo de las tarjetas otra vez con pes_hairstrand_gs y el MISMO PS
+// del juego (G-buffer, material y tramado iguales), y despues las mismas cintas al buffer de hebras (su direccion para la luz)
+template<int V> static void HairGeoReplay(ID3D11DeviceContext* c, DrawScope& ds) {
+    { ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* dsv = nullptr; c->OMGetRenderTargets(8, rt, &dsv);
+      UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) { nrt = i + 1; rt[i]->Release(); }
+      const bool ok = dsv && nrt >= 3; if (dsv) dsv->Release();
+      if (!ok) return; }   // solo en el G-buffer
+    if (!HairGeoBegin(c)) return;
+    if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
+    HairStrandReplay<V>(c, ds);
+    HairGeoEnd(c);
 }
 // (04/11) cejas con hebras v2: el mismo DrawIndexed de la cara otra vez, con el GS de hebras (facegen.cpp), ANTES de devolver el
 // estado (huesos, gestos, expresiones y render targets de la cara siguen enlazados). Llama la funcion original (sin hooks).
