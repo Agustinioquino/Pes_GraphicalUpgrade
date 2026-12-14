@@ -183,7 +183,9 @@ def main():
     Uw, inv = weld(P); Fw_all = inv[FF]
     Uw0 = np.zeros_like(Uw); Uw0[inv] = P0
     g0 = vnormals(Uw0, Fw_all); g1 = vnormals(Uw, Fw_all)
-    N = ALL[2].copy(); n3 = N[:, :3] + (g1 - g0)[inv] * (w > 0)[:, None]; N[:, :3] = unit(n3)
+    N = ALL[2].copy()
+    sg = 1.0 if (g0[inv] * N[:, :3]).sum() > 0 else -1.0   # los triangulos van al reves: la normal geometrica sale hacia adentro
+    n3 = N[:, :3] + sg * (g1 - g0)[inv] * (w > 0)[:, None]; N[:, :3] = unit(n3)
     GN = g1                                            # normal geometrica (soldada) para caminar por la piel
     s_orig = np.sign(np.sign((np.cross(P[FF[:, 1]] - P[FF[:, 0]], P[FF[:, 2]] - P[FF[:, 0]]) * N[FF[:, 0], :3]).sum(1)).mean())
     tree = cKDTree(P[FF].mean(1))

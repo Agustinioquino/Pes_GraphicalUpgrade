@@ -213,7 +213,7 @@ function bones(){
 }
 function bonePoint(name,p){const b=META.names.indexOf(name);if(b<0)return p;const o=b*16;return[BD[o]*p[0]+BD[o+4]*p[1]+BD[o+8]*p[2]+BD[o+12],BD[o+1]*p[0]+BD[o+5]*p[1]+BD[o+9]*p[2]+BD[o+13],BD[o+2]*p[0]+BD[o+6]*p[1]+BD[o+10]*p[2]+BD[o+14]];}
 // ---- camara orbital
-const cam={tg:[0,1.25,0.03],az:0.35,el:0.08,d:1.9};let dirty=true;
+const cam={tg:[0,1.25,0.03],az:0.35,el:0.08,d:1.9};let dirty=true;window.setCam=v=>{Object.assign(cam,v);dirty=true;};
 function persp(f,a,n,fa){const t=1/Math.tan(f/2);return[t/a,0,0,0,0,t,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0];}
 function look(e,c){let z=[e[0]-c[0],e[1]-c[1],e[2]-c[2]];let l=Math.hypot(...z);z=z.map(v=>v/l);let x=[z[2],0,-z[0]];l=Math.hypot(...x)||1;x=x.map(v=>v/l);
   const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];

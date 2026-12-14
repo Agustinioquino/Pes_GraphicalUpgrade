@@ -41,7 +41,7 @@ def main(tb, var, limb, cu, out, fade_hombro=0.035, fade_muneca=0.02):
     dh = cKDTree(Pa[sh]).query(Pa)[0]; dw = cKDTree(Pa[wr_]).query(Pa)[0]
     f = ss(dh / fade_hombro) * ss(dw / fade_muneca)
     O = np.zeros((10, nv, 4), np.float32)
-    O[0, :, :3] = Pa
+    O[0, :, :3] = Pa; O[0, :, 3] = V[0, 0, 3]   # w de la fila de reposo como TorsoBody (1; los vivos del 06/12 la tienen)
     ns_i = unit(ip(Ns))
     for r in (1, 4, 7):
         O[r, :, :3] = ip(V[r, :, :3]) * f[:, None]
