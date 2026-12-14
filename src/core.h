@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 635;   // (14/12 juntado en tc7k1c) 634 = KIT EN 4K SOLO CERCA (359zia, era 628; la escribe kits_hd.cpp, no va al ini)
+constexpr int kParamCount = 637;   // (14/12 68b8mw, filas dadas por el hilo padre tc7k1c) 635 = PESTANAS v3: y = 1 apaga el perfil de la textura original que arma la DLL (lash3d.cpp; era 629 en la rama 68b8mw); 636 = OJOS v2 (solo shader fccd955f: x = 1 apaga, y sombra del parpado 0 = 1, z claridad del iris 0 = 1; fila vacia = prendido; era 630)
+// antes: constexpr int kParamCount = 635;   // (14/12 juntado en tc7k1c) 634 = KIT EN 4K SOLO CERCA (359zia, era 628; la escribe kits_hd.cpp, no va al ini)
 // antes: constexpr int kParamCount = 634;   // (13/12 juntado en tc7k1c) 632 = LENTE DEL MOTOR para el bokeh (hpl6ke, era 630; la escribe la DLL, dof.cpp); 633 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (hpl6ke, era 631: x fuerza del clima, y color de la LUT 0.35, w on)
 // antes: constexpr int kParamCount = 632;   // (13/12 tc7k1c f) 631 = rebote del pasto con forma (x = 1 como antes: caida lineal y verde entero; 619b)
 // antes: constexpr int kParamCount = 631;   // (13/12 hilo cejas) 630 = MAPA (era 628 en su rama; renumerada al juntar con la camara real 628 / sol 629) DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
@@ -384,6 +385,7 @@ bool FaceGenLookup(ID3D11DeviceContext* c, ID3D11ShaderResourceView** outA, ID3D
 bool Lash3DHair(); bool Lash3DHairReady(); ID3D11GeometryShader* Lash3DHairGS(); ID3D11GeometryShader* Lash3DHairShGS(); ID3D11PixelShader* Lash3DHidePS(); void Lash3DHairNote(); bool Lash3DPassBegin(ID3D11DeviceContext* c); void Lash3DPassEnd(ID3D11DeviceContext* c);   // (06/12 55gg2s) w562 = 2 hebras 3D
 bool Lash3DOn(); bool Lash3DIsLash(uint64_t vsHash, uint64_t psHash); bool Lash3DBefore(ID3D11DeviceContext* c); int Lash3DExtraLayers(); bool Lash3DLayersBegin(ID3D11DeviceContext* c);
 bool Lash3DAtlasReady(); ID3D11GeometryShader* Lash3DAtlasGS(); ID3D11PixelShader* Lash3DAtlasPS(); ID3D11SamplerState* Lash3DAtlasSampler(); ID3D11Buffer* Lash3DCB(int i); void Lash3DAtlasNote(int heads); void Lash3DReload();
+ID3D11ShaderResourceView* Lash3DProfileFor(ID3D11DeviceContext* c, ID3D11ShaderResourceView* tex); void Lash3DProfileClear();   // (13/12 68b8mw) perfil de las pestanas originales (t26 del GS v3)
 ID3D11GeometryShader* BrowAtlasGS(uint64_t vsHash);   // (07/11 c) GS de las hebras para el atlas de sombra de las cabezas (nullptr = no compilo / pestanas)
 bool BrowV3Roots(ID3D11DeviceContext* c, uint64_t vsHash); void BrowV3Strands(ID3D11DeviceContext* c); bool BrowSOOn(ID3D11DeviceContext* c); void BrowSOOff(ID3D11DeviceContext* c); void HairFwdAfterComposition(ID3D11DeviceContext* c); bool HairFwdActive(); bool HairCovThisFrame();   // (08/11 v) pasada propia del pelo
 bool BrowWanted(ID3D11DeviceContext* c, const FaceGenExtra& ex, uint64_t vsHash); bool LashWanted(ID3D11DeviceContext* c, uint64_t vsHash, uint64_t psHash); bool BrowShadowOn(ID3D11DeviceContext* c); void BrowShadowOff(ID3D11DeviceContext* c); bool BrowStrandsBegin(ID3D11DeviceContext* c, const FaceGenExtra* ex, uint64_t vsHash); void BrowStrandsEnd(ID3D11DeviceContext* c);

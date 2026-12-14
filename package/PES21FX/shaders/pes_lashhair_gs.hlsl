@@ -1,21 +1,33 @@
-// PES21 FX (06/12 55gg2s) - PESTANAS CON HEBRAS 3D (w562 = 2). Agustin sobre la tira 3D del 03/12: "se ve mal, muchos pelos muy
-// comprimido baja resolucion, pelo muy largo" -> "podrias darle volumen 3d?" -> vista previa con hebras (157 pelos) "perfecto".
-// Distinto de las hebras del 04/11 (pes_lash_gs, fila 368, seguian el trazo PINTADO de la textura densa): aca la textura solo sirve
-// para encontrar la RAIZ de cada banda y el largo pintado; cada pelo es una hebra procedural (tools/pestanas/vista_previa_3d.py):
+// PES21 FX (06/12 55gg2s) - PESTANAS CON HEBRAS 3D (w562 = 2). v3 13/12 (hilo 68b8mw), Agustin: "esas texturas y modelo 3d nuevo
+// tenes que acomodarlo para que se sienta mas natural en caida cantidad. reactividad. grosor" + "toma mas de inspiracion las
+// pestanas originales del juego y investiga en la web modelos 3d de ojos con pestana". Misma cuenta que tools/pestanas/lash_v3.py
+// (vista previa comparativa). Lo nuevo:
+//  - PERFIL DE LA ORIGINAL (t26, lo arma la DLL una sola vez por textura, lash3d.cpp LashProfile): R = cobertura pintada, G = largo
+//    pintado hacia abajo, B = corrimiento al pico de MECHON pintado mas cercano. Asi cada cara copia sus pestanas originales: los
+//    mechones caen donde el juego pinta mechones, hay mas o menos pelos segun lo pintado y miden lo pintado. Sin perfil (todavia no
+//    leido o formato raro) se usa la textura directo como antes (sin mechones de la original).
+//  - CAIDA (13/12 23:39, Agustin: "que las pestanas nuevas respeten la posicion y orientacion de los vertices de los eye lash
+//    originales"): cada pelo es una curva en el espacio UV de la tira del juego y se dibuja SOBRE la tira. Cada celda de la malla
+//    (triangulo con 2 vertices en su fila de arriba) dibuja el tramo de cada pelo que cruza sus filas con su propio mapa UV ->
+//    posicion: el pelo copia la posicion, la inclinacion y los quiebres de la malla original de esa cara (y su parpadeo y gestos).
+//    Dentro de la tira: abanico hacia la sien en el rabillo y hacia la nariz en el lagrimal; las puntas de un mechon se acercan al
+//    mechon pintado; ~8 % de pelos sueltos que se cruzan. Fuera de la tira solo 0.1 mm de volumen. A = 1 - distancia en v a la fila
+//    de raices de la banda (canal nuevo del perfil).
+//  - COLOR (13/12 23:42, Agustin: "el color un poco mas natural"): castano oscuro en lugar de casi negro, punta mas clara y translucida.
+//  - CANTIDAD: arriba ~5.2 por mm, abajo ~3.6 (anatomia: 90-160 arriba en 5-6 filas, 75-80 abajo en 3-4) x lo pintado de la
+//    original en ese lugar; mas ralas en el lagrimal. Filas: raices hasta 0.5 mm hacia el ojo (arriba) / 0.25 mm (abajo).
+//  - GROSOR: tallo de 0.11 mm arriba / 0.075 mm abajo, parejo hasta el 60 % y punta muy afinada en el ultimo 40 %.
+// Distinto de las hebras del 04/11 (pes_lash_gs, fila 368, seguian el trazo PINTADO de la textura densa).
 //  - la DLL dibuja la tira de pestanas del juego (VS 66917213: parpadeo y gestos; sigue los huesos) con este GS y el PS de las hebras
-//    (pes_brow_ps: G-buffer de la cara con normal de tubo, brillo de pelo, marca de pelo = luz, sombras y contraluz del juego);
-//    la tira plana original NO se ve (la DLL la dibuja con un PS que descarta).
+//    (pes_brow_ps: G-buffer de la cara con normal de tubo, brillo de pelo, marca de pelo = luz, sombras y contraluz del juego).
 //  - cada triangulo que tiene un lado en la fila de RAICES de su banda (arriba del lado no hay pelo pintado, abajo si) planta pelos
-//    a lo largo de ese lado: arriba ~1 lugar cada 0.29 mm con mechones de 1-3, abajo 1 cada 0.42 mm (casi siempre de a uno).
-//    Asi sirve para cualquier trazado de UV de cualquier cara (cada cara trae su face_eyelash_alp propia).
-//  - el pelo sale como la tira, se aleja un poco de la cara y se curva hacia arriba (abajo: hacia abajo) en el plano de la tira;
-//    cada uno con su angulo; las puntas de un mechon se juntan; largo = 0.75 del largo pintado de esa cara x perfil.
-//  - grosor real (0.10 mm arriba, 0.07 abajo) afinado hasta la punta; mas fino que el pixel = cobertura (sin centelleo).
+//    a lo largo de ese lado. Sirve para cualquier trazado de UV de cualquier cara (cada cara trae su face_eyelash_alp propia).
 // Fila 562: w = 2 hebras | y = curva (1 = la de la vista previa) | x = cantidad (0 = la de la vista previa; 1 = +25 %...) |
 // z = sombra de contacto. (08/12) Se dibujan con el ojo de 30 px o mas en pantalla; mas chico se ve la tira del juego (pes_lashhair_near.hlsli). Con PES_SHADOW: la sombra del pelo sobre el ojo / parpado.
-#define PES_SEG 6
-#define PES_HPI 3            // pelos por instancia: 3 x 14 vertices x 24 escalares = 1008 (tope 1024)
-#define PES_INST 12          // lugares por triangulo (12 x 0.29 mm = 3.5 mm de lado de raiz)
+#define PES_SEGC 4           // tramos del pelo por celda de la tira (la tira del juego tiene 2 filas de celdas: 8 por pelo)
+#define PES_HPI 3            // pelos por instancia: 3 x 10 vertices x 24 escalares = 720 (tope 1024)
+#define PES_INST 12          // hasta 36 lugares de pelo por celda
+#define PES_KSLOT 267.0      // lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
 cbuffer cVSScene : register(b2)
 {
   float4 m_projectionView[4];
@@ -45,6 +57,7 @@ float3 PesShadowL(float vz) {
 }
 #endif
 Texture2D<float4> tLash : register(t0);      // la textura de pestanas de ESTA cara (solo para hallar raices y largo)
+Texture2D<float4> tProf : register(t26);     // (13/12) perfil de esa textura armado por la DLL (R cobertura, G largo, B mechon, A = 1 - distancia a la fila de raices)
 SamplerState sLin : register(s0);
 
 struct LashV {   // salida del VS 66917213 (en este orden)
@@ -110,139 +123,151 @@ float SpotA(float u, float v) {
 }
 
 [instance(PES_INST)]
-[maxvertexcount(PES_HPI * (PES_SEG + 1) * 2)]
+[maxvertexcount(PES_HPI * (PES_SEGC + 1) * 2)]
 void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInstanceID, inout TriangleStream<GSOut> outS)
 {
   float4 P = IniParams.Load(int2(562, 0));
   float4 P75 = IniParams.Load(int2(75, 0));
   if (P.w < 1.5) return;
-  // el lado de raices: dos vertices con la v mas chica del triangulo (las bandas de la textura cuelgan desde arriba)
+  bool prof = tProf.SampleLevel(sLin, float2(0.5, 0.5), 0).a > 0.25;   // con perfil A >= 0.51; sin textura puesta = 0
   g_useR = tLash.SampleLevel(sLin, float2(0.5, 0.379), 2).a > 0.99 && tLash.SampleLevel(sLin, float2(0.97, 0.985), 2).a > 0.99;
+  // la celda: triangulo con dos vertices en su fila de arriba (las bandas de la textura cuelgan desde arriba)
   float vmin = min(v[0].uv.y, min(v[1].uv.y, v[2].uv.y));
   uint ia = 3, ib = 3, ic = 3;
   [unroll] for (uint i = 0; i < 3; i++) { if (abs(v[i].uv.y - vmin) < 0.004) { if (ia == 3) ia = i; else ib = i; } else ic = i; }
-  if (ib == 3 || ic == 3) return;                                  // un solo vertice arriba: no es lado de raices
+  if (ib == 3 || ic == 3) return;
   float uA = v[ia].uv.x, uB = v[ib].uv.x;
   if (abs(uB - uA) < 1e-4) return;
   float u0 = min(uA, uB), u1 = max(uA, uB);
-  float vTip = v[ic].uv.y;
-  float dvT = vTip - vmin;
+  float dvT = v[ic].uv.y - vmin;
   if (dvT < 0.02) return;
-  // raiz de verdad: arriba del lado no hay pelo pintado y abajo si (si arriba hay pelo, es una fila del medio de la tira)
-  if (BandA(u0, u1, vmin - 0.012) > 0.12 || BandA(u0, u1, vmin + 0.25 * dvT) < 0.08) return;
+  float vBot = vmin + dvT;
+  // sin perfil (textura todavia no leida por la DLL o formato raro): solo las celdas de la raiz, como antes (arriba vacio, abajo pintado)
+  if (!prof && (BandA(u0, u1, vmin - 0.012) > 0.12 || BandA(u0, u1, vmin + 0.25 * dvT) < 0.08)) return;
   float3 P0 = UnprojV(v[0].pos), P1 = UnprojV(v[1].pos), P2 = UnprojV(v[2].pos);
   float zc = (P0.z + P1.z + P2.z) / 3.0;
   if (zc < 0.03) return;
   float vpH = m_viewportSize.y > 16.0 ? m_viewportSize.y : 1080.0;
-  // (07/12) por TAMANO EN PANTALLA, no por metros: las tomas de TV y las repeticiones ven la cara de cerca con zoom desde mas de
-  // y75 (2 m en su ini) y ahi la tira ya estaba oculta y las hebras se cortaban. Un ojo de menos de ~12 px de ancho no las dibuja
   // (08/12 esonaq) la regla es la misma que deja ver la tira original (pes_lashhair_near.hlsli): donde no hay hebras esta la tira
   if (!PesLashHairNear(zc, P75.z)) return;
-  // mapa uv -> vista del triangulo
-  float2 uv0 = v[0].uv, uv1 = v[1].uv, uv2 = v[2].uv;
+  // mapa uv -> vista de la celda
+  float2 uv0 = v[0].uv;
   float3 e1 = P1 - P0, e2 = P2 - P0;
-  float2 d1 = uv1 - uv0, d2 = uv2 - uv0;
+  float2 d1 = v[1].uv - uv0, d2 = v[2].uv - uv0;
   float det = d1.x * d2.y - d2.x * d1.y;
   if (abs(det) < 1e-10) return;
   float3 dPdu = (e1 * d2.y - e2 * d1.y) / det;
   float3 dPdv = (e2 * d1.x - e1 * d2.x) / det;
-  float lenRoot = length(dPdu) * (u1 - u0);                        // metros de lado de raiz
-  float3 PA = (ia == 0 ? P0 : (ia == 1 ? P1 : P2)), PB = (ib == 0 ? P0 : (ib == 1 ? P1 : P2));
-  float3 nA = v[ia].nrm, nB = v[ib].nrm;
-  // largo pintado (en v) de esta parte de la tira: hasta donde el alfa promedio se corta
-  float vPaint = 0.0;
-  [loop] for (int s = 1; s <= 24; s++) { float vv = vmin + 0.02 * s; if (BandA(u0, u1, vv) < 0.06) break; vPaint = 0.02 * s; }
-  vPaint = max(vPaint, 0.04);
-  float paintLen = length(dPdv) * vPaint;                          // metros
-  // arriba o abajo: la tira sale hacia arriba de la cabeza (arriba de la vista) o hacia abajo
+  float lenU = length(dPdu), lenV = length(dPdv);
+  float3 fn = normalize(cross(dPdu, dPdv));                        // normal de la celda (el poco volumen fuera de la tira)
   float3 upV = float3(m_view[0].y, m_view[1].y, m_view[2].y);
-  float3 dS = normalize(dPdv);
-  bool lower = dot(dS, upV) < -0.15;
-  float spacing = lower ? 0.00042 : 0.00029;
-  spacing /= clamp(1.0 + 0.25 * P.x, 0.5, 2.0);                    // x562 = cantidad
-  uint nSlots = (uint)clamp(round(lenRoot / spacing), 1.0, (float)PES_INST);
-  if (inst >= nSlots) return;
-  uint seed = PesHash(pid * 7919u + inst * 104729u + 17u);
-  float uS = (inst + 0.5 + (PesRnd(seed) - 0.5) * 0.7) / (float)nSlots;   // 0..1 a lo largo del lado
-  float3 root0 = lerp(PA, PB, uS);
-  float3 n = normalize(lerp(nA, nB, uS));                          // normal de la malla (hacia afuera de la cara)
-  float uTex = lerp(uA, uB, uS);
-  // perfil a lo largo del parpado: la textura ya pinta mas largas las del centro / afuera; este pelo toma su largo pintado
-  float paintHere = 0.0;
-  [loop] for (int s2 = 1; s2 <= 24; s2++) { float vv = vmin + 0.02 * s2; if (SpotA(uTex, vv) < 0.05) break; paintHere = 0.02 * s2; }
-  float baseLen = lerp(paintLen, length(dPdv) * max(paintHere, 0.04), 0.5) * 0.75;   // Agustin: "pelo muy largo" -> 0.75 de lo pintado
-  // distancia / LOD por pelo (estable)
-  float pxV0 = 2.0 * abs(root0.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);   // metros por pixel
-  float3 dirLid = normalize((ia < ib ? 1.0 : -1.0) * (PB - PA));  // a lo largo del parpado (signo cualquiera; solo para el angulo)
-  float3 sideHead = normalize(dS - n * dot(dS, n));                // "arriba" del parpado en el plano de la cara (abajo para las de abajo)
-  uint nH = 1;
-  { float r = PesRnd(seed); nH = lower ? (r < 0.25 ? 2u : 1u) : (r < 0.4 ? 1u : (r < 0.8 ? 2u : 3u)); }
-  float lean = PesGauss(seed) * 0.15;
-  float3 clumpTip = 0; bool haveTip = false;
-  float3 baseCol = float3(0.045, 0.034, 0.028);
-  if (!g_useR) { float3 tc = tLash.SampleLevel(sLin, float2(uTex, vmin + 0.3 * vPaint), 2).rgb;   // color de la cara si la textura lo trae (con la mascara en .r no hay color)
-    float lum = dot(tc, float3(0.2126, 0.7152, 0.0722));
-    if (lum > 0.005 && lum < 0.35) baseCol = tc; }
-  float4 cp = v[ia].clipCP * (1.0 - uS) + v[ib].clipCP * uS;
-  float2 ww = v[ia].ww * (1.0 - uS) + v[ib].ww * uS;
+  bool lower = dot(dPdv / max(lenV, 1e-9), upV) < -0.15;           // la tira de abajo cuelga hacia abajo de la cabeza
+  float3 nV = normalize(v[0].nrm + v[1].nrm + v[2].nrm);           // normal de la malla (la luz de las hebras, como la tira)
+  float3 nL = dot(nV, -P0) < 0.0 ? -nV : nV;                       // del lado de la camara (si no, sale negra)
+  float asp = lenV / max(lenU, 1e-9);                              // de v a u con la misma distancia sobre la tira
+  int k0 = (int)ceil(u0 * PES_KSLOT), k1 = (int)ceil(u1 * PES_KSLOT);
+  float pxV0 = 2.0 * abs(zc) / (max(abs(m_projection[1].y), 1e-4) * vpH);   // metros por pixel
+  float amount = clamp(1.0 + 0.25 * P.x, 0.5, 2.0);
+  float spread = clamp(P.y, 0.0, 3.0) / 0.74;                      // y562 (su ini: 0.74) = cuanto se abren en abanico / se cruzan
+#ifdef PES_SHADOW
+  float3 Ls = PesShadowL(zc);
+  // (13/12 23:53, Agustin: "que tome bien el sol y no se mezcle mal con otras sombras") la sombra solo cae donde el parpado MIRA a
+  // la luz (lado visible, nL): si el parpado le da la espalda al sol ya esta en sombra y no se oscurece dos veces. Entra suave desde
+  // que la luz roza la piel (0.10) hasta 0.45 de N.L.
+  float nlS = dot(Ls, nL);
+  float nl = max(nlS, 0.0);
+  float sunK = smoothstep(0.10, 0.45, nlS);
+  if (dot(Ls, Ls) < 0.5 || nlS < 0.10) return;
+#endif
+  // movimiento de pantalla de la celda (para el TAA / desenfoque)
+  float4 cp = (v[0].clipCP + v[1].clipCP + v[2].clipCP) / 3.0;
+  float2 ww = (v[0].ww + v[1].ww + v[2].ww) / 3.0;
   float4 q = cp / ww.xxyy;
   q = q * 0.5 + 0.5;
   q = q.zwxy * float4(1, -1, 1, -1) + float4(0, 1, 0, 1);
   float2 motion = q.zw - q.xy;
-  float curlK = clamp(P.y, 0.0, 3.0);
-#ifdef PES_SHADOW
-  float3 Ls = PesShadowL(root0.z);
-  float nl = abs(dot(Ls, n));
-  if (dot(Ls, Ls) < 0.5 || nl < 0.08) return;
-#endif
-  [loop] for (uint h = 0; h < nH; h++) {
-    float L = baseLen * lerp(0.7, 1.12, PesRnd(seed)) * (lower ? 1.0 : 1.0);
-    float wB = (lower ? 0.000035 : 0.0000525) * lerp(0.85, 1.15, PesRnd(seed));   // medio ancho en la raiz (0.07 / 0.105 mm)
-    float depth = PesRnd(seed) * (lower ? 0.00015 : 0.00035);       // filas de raices: un poco hacia adentro del parpado
-    float3 root = root0 + dirLid * (h * 0.4 * spacing) - n * depth + dS * 0.0002;
-    float jit = PesGauss(seed) * 0.22, twist = PesGauss(seed) * 0.18;
-    float curl = lerp(0.55, 1.05, PesRnd(seed)) * (lower ? 0.5 : 1.0) * curlK;
+  [loop] for (uint h = 0; h < PES_HPI; h++) {
+    int k = k0 + (int)(inst * PES_HPI + h);
+    if (k >= k1) break;
+    uint seed = PesHash((uint)k * 7919u + (lower ? 104729u : 0u) + 17u);   // el mismo pelo desde cualquier celda
+    float uR = (k + 0.5 + (PesRnd(seed) - 0.5) * 0.8) / PES_KSLOT;
+    float vS = vmin + 0.5 * dvT;
+    float vTop = vmin; float cov = 0.32; float vLen0 = 0.04; float off = 0.0;
+    if (prof) {
+      float dist = 1.0 - tProf.SampleLevel(sLin, float2(uR, vS), 0).a;
+      if (dist <= 0.0) continue;                                   // fuera de las bandas pintadas
+      vTop = vS - dist;                                            // fila de raices de la banda
+      float4 pt = tProf.SampleLevel(sLin, float2(uR, vTop + 0.03), 0);
+      cov = pt.r; vLen0 = max(pt.g * 0.5 + 0.02, 0.04); off = (pt.b - 0.5) / 16.0;
+    } else {
+      cov = SpotA(uR, vmin + 0.035);
+      float ph = 0.0;
+      [loop] for (int s2 = 1; s2 <= 24; s2++) { if (SpotA(uR, vmin + 0.02 * s2) < 0.05) break; ph = 0.02 * s2; }
+      vLen0 = max(ph, 0.04);
+    }
+    float keep = (lower ? 1.05 : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / 2.7;
+    keep *= 1.0 - 0.6 * saturate((uR - 0.78) / 0.2);               // lagrimal: mas ralas
+    if (PesRnd(seed) > keep) continue;
+    bool stray = PesRnd(seed) < 0.08;                              // pelos sueltos que se cruzan
+    uint cs = PesHash((uint)round((uR + off) * 400.0) * 31u + (lower ? 1u : 0u));   // semilla del mechon
+    float lenC = 0.85 + 0.3 * PesRnd(cs);
+    float clumpS = 0.45 + 0.2 * PesRnd(cs);
+    float medial = saturate((uR - 0.75) / 0.25);
+    float vLen = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);
+    float wB = (lower ? 0.000037 : 0.000055) * (0.8 + 0.4 * PesRnd(seed));   // medio ancho en la raiz (0.075 / 0.11 mm)
+    float fanS = (uR - 0.5) * 2.0;                                 // -1 rabillo .. +1 lagrimal
+    float fan = sign(fanS) * pow(abs(fanS), 1.4) * 0.30 * spread;
+    float twist = PesGauss(seed) * (stray ? 0.3 : 0.12) * spread;
+    float jit = PesGauss(seed) * (stray ? 0.12 : 0.05);
+    float lift = 0.00012 * PesRnd(seed);                           // filas: algunas raices apenas mas afuera
     float tone = floor(PesRnd(seed) * 8.0);
     // LOD estable: un pelo mas fino que el minimo (~1.2 px) queda solo con probabilidad de su ancho (los que quedan engordan)
     if (P75.z < 0.5 && PesRnd(seed) > clamp(wB / max(pxV0 * 0.6, 1e-9) * 1.6, 0.4, 1.0)) continue;
-    float3 p = root, dPrev = dS;
-    float3 pts[PES_SEG + 1]; float3 tans[PES_SEG + 1];
-    pts[0] = root;
-    [unroll] for (uint k = 0; k < PES_SEG; k++) {
-      float t = (k + 0.5) / PES_SEG;
-      float3 d = dS + sideHead * (curl * 0.9 * pow(t, 1.6)) + n * (0.3 * t + jit * 0.35) + dirLid * (lean * t + twist * (0.4 + t));
-      d = normalize(d);
-      p += d * L / PES_SEG;
-      if (haveTip && t > 0.45) p += (clumpTip - p) * 0.06 * (t - 0.45) * PES_SEG / 6.0;
-      pts[k + 1] = p; tans[k] = d;
+    float tA = saturate((vmin - vTop) / vLen), tB = prof ? saturate((vBot - vTop) / vLen) : 1.0;
+    if (vmin - vTop < 0.012) tA = 0.0;                             // la celda de la raiz dibuja desde la raiz
+    if (tB - tA < 1e-3) continue;
+    // color: castano oscuro; el de la textura de la cara si lo trae (con la mascara en .r no hay color)
+    float3 baseCol = float3(0.085, 0.058, 0.044);
+    if (!g_useR) { float3 tc = tLash.SampleLevel(sLin, float2(uR, vTop + 0.06), 2).rgb;
+      float lum = dot(tc, float3(0.2126, 0.7152, 0.0722));
+      if (lum > 0.005 && lum < 0.35) baseCol = lerp(baseCol, tc, 0.6); }
+    float3 pts[PES_SEGC + 1]; float tt[PES_SEGC + 1];
+    [unroll] for (uint j = 0; j <= PES_SEGC; j++) {
+      float t = lerp(tA, tB, (float)j / PES_SEGC);
+      float sm = smoothstep(0.3, 1.0, t);
+      float du = vLen * asp * (fan * (0.25 * t + 0.5 * t * t) + twist * (0.3 * t + 0.5 * t * t));
+      if (!stray) du += off * clumpS * sm;
+      float2 uvh = float2(uR + du, vTop + t * vLen);
+      pts[j] = P0 + dPdu * (uvh.x - uv0.x) + dPdv * (uvh.y - uv0.y) + fn * (lift + jit * t * vLen * lenV);
+      tt[j] = t;
     }
-    tans[PES_SEG] = tans[PES_SEG - 1];
-    if (!haveTip) { clumpTip = pts[PES_SEG]; haveTip = true; }
-    float3 nL = dot(n, -root) < 0.0 ? -n : n;                      // normal del lado de la camara (si no, sale negra)
-    [unroll] for (uint ring = 0; ring <= PES_SEG; ring++) {
-      float t = (float)ring / (float)PES_SEG;
+    [unroll] for (uint ring = 0; ring <= PES_SEGC; ring++) {
+      float t = tt[ring];
       float3 pp = pts[ring];
-      float wid = max(wB * pow(1.0 - t, 0.85), 0.000006);
+      float3 tanR = normalize(pts[min(ring + 1, PES_SEGC)] - pts[ring > 0 ? ring - 1 : 0]);
+      // tallo parejo hasta el 60 % y punta muy afinada (ultimo 40 %)
+      float wid = max(wB * pow(saturate((1.0 - t) / 0.4), 0.7) * (1.0 - 0.12 * t), 0.000004);
       float pxV = 2.0 * abs(pp.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);
-      float cov = P75.z > 0.5 ? 1.0 : saturate(wid / max(pxV * 0.75, 1e-9));
+      float cv = P75.z > 0.5 ? 1.0 : saturate(wid / max(pxV * 0.75, 1e-9));
       wid = max(wid, pxV * (P75.z > 0.5 ? 1.25 : 0.6));   // medio ancho: minimo ~1.2 px (el TAA lo afina)
 #ifdef PES_SHADOW
-      { float hgt = abs(dot(pp - root, n)) + L * 0.04 * t;         // la sombra cae sobre el ojo / parpado, corrida segun la luz
-        pp = pp - Ls * (hgt / max(nl, 0.25)); wid = wid * 1.8 + hgt * 0.05; }
+      { float hgt = 0.0004 + t * vLen * lenV * 0.35;               // la sombra cae sobre el ojo / parpado, corrida segun la luz
+        pp = pp - Ls * (hgt / max(nl, 0.25)); wid = wid * 1.4 + hgt * 0.04; }   // (13/12) menos ancha: antes 1.8 (se apilaban)
 #endif
       float3 V = normalize(-pp);
-      float3 tanR = ring < PES_SEG ? tans[ring] : tans[PES_SEG - 1];
       float3 sideV = normalize(cross(tanR, V) + 1e-6);
       [unroll] for (int sd = -1; sd <= 1; sd += 2) {
         GSOut o;
         float side = (float)sd;
         o.pos = ProjV(pp + sideV * wid * side);
         o.nrmV = nL;
-        o.col = baseCol * 0.9; o.col2 = baseCol * float3(1.6, 1.45, 1.35);   // raiz casi negra, punta castano oscuro
+        o.col = baseCol * 0.8; o.col2 = baseCol * float3(2.1, 1.95, 1.8);   // raiz oscura, punta castana clara
 #ifdef PES_SHADOW
-        o.tw = float3(t, side, 0.6);
+        // (13/12 23:53, Agustin: "sombras de las pestanas sin mucha opacidad") 100 + fuerza: pes_browsh_ps toma esta rama solo para
+        // pestanas (las cejas siguen igual). Fuerza = sol sobre el parpado x cobertura del pelo (uno fino tapa menos luz).
+        o.tw = float3(t, side, 100.0 + saturate(sunK * (0.35 + 0.65 * saturate(wB / max(pxV * 0.75, 1e-9)))));
 #else
-        o.tw = float3(t, side, clamp(cov, 0.02, 0.98) + 2.0 * tone);
+        o.tw = float3(t, side, clamp(cv, 0.02, 0.98) + 2.0 * tone);
 #endif
         o.motion = motion;
         o.viewV = V;
