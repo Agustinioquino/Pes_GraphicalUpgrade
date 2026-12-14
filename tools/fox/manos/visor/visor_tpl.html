@@ -34,6 +34,8 @@ select{width:100%;background:#2a2c33;color:#e8e6e1;border:1px solid #3d4049;bord
   <h2>Tono de piel</h2><div class="row" id="tones"></div>
   <h2>Qué se ve</h2><div class="row" id="modes"></div>
   <label><input type="checkbox" id="nm" checked> Relieve (normal map)</label>
+  <label><input type="checkbox" id="head" checked> Cabeza (cara 52836)</label>
+  <label><input type="checkbox" id="wire"> Alambre (wireframe): torso azul, brazos verde, cabeza naranja, bordes abiertos amarillo</label>
   <label>Microdetalle del relieve (mosaico del juego) <span id="vMi"></span></label><input type="range" id="sMi" min="0" max="150" value="0">
   <h2>Cámara</h2><div class="row" id="views"></div>
   <h2>Pose de los brazos</h2>
@@ -84,7 +86,7 @@ void main(){
 const FS=`#version 300 es
 precision highp float;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUV; in vec3 vR; in vec3 vRN; in vec3 vRT;
-uniform sampler2D uAlb,uNrm,uSrm,uX,uTn,uMicD,uMicV,uH1,uH2,uH3; uniform float uMic; uniform vec4 uCL1,uCL2,uCR1,uCR2,uCL3,uCR3; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode;
+uniform sampler2D uAlb,uNrm,uSrm,uX,uTn,uMicD,uMicV,uH1,uH2,uH3; uniform float uMic; uniform vec4 uCL1,uCL2,uCR1,uCR2,uCL3,uCR3; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode; uniform vec4 uWire;
 out vec4 o;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
@@ -146,7 +148,7 @@ void main(){
   else if(uMode==4) c=vec3(rough);
   else if(uMode==5) c=vec3(ao);
   else if(uMode==6) c=vec3(pow(clamp(0.25+0.75*dif.g*uLi*0.8+spec*uLi,0.0,1.0),1.0/2.2));
-  o=vec4(c,1.0);
+  o=vec4(c,1.0); if(uWire.a>0.5) o=vec4(uWire.rgb,1.0);
 }`;
 function sh(t,s){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS)){msg.textContent=gl.getShaderInfoLog(x);throw 0;}return x;}
 const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);
@@ -239,9 +241,14 @@ function draw(){
   gl.uniform1i(U('uH3'),10);gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,getT('hT3'));
   gl.uniform1i(U('uMicD'),6);gl.uniform1i(U('uMicV'),7);gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,getT('micD'));gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,getT('micV'));gl.uniform1f(U('uMic'),+$('sMi').value/100);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,getT('armT'));gl.uniform1f(U('uTen'),+$('sTe').value/100);gl.uniform1f(U('uWr'),+$('sWr').value/100);
   function bind(a,n,s,x){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,getT(a));gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,getT(n));gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,getT(s));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,getT(x));}
-  gl.bindVertexArray(vao);
+  gl.bindVertexArray(vao);gl.uniform4f(U('uWire'),0,0,0,0);const wf=$('wire').checked;
+  if(wf){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,2.0);}else gl.disable(gl.POLYGON_OFFSET_FILL);
   bind('torso'+tone,'torsoN','torsoS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nt,gl.UNSIGNED_INT,0);
   bind('arm'+tone,'armN','armS','armX');gl.uniform1f(U('uLimb'),1);gl.drawElements(gl.TRIANGLES,META.nl,gl.UNSIGNED_INT,META.nt*4);
+  if(META.nf&&$('head').checked){bind('faceA','faceN','faceS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nf,gl.UNSIGNED_INT,(META.nt+META.nl)*4);}
+  if(wf&&META.wire){const col=[[0.25,0.55,1.0],[0.3,0.9,0.4],[1.0,0.55,0.15]];
+    for(const[off,n,g,kind]of META.wire){if(g===2&&!$('head').checked)continue;const c=kind?[1.0,0.95,0.1]:col[g];gl.uniform4f(U('uWire'),c[0],c[1],c[2],1);gl.drawElements(gl.LINES,n,gl.UNSIGNED_INT,off*4);}
+    gl.uniform4f(U('uWire'),0,0,0,0);gl.disable(gl.POLYGON_OFFSET_FILL);}
 }
 let last=performance.now();function loop(){const now=performance.now(),dt=Math.min(0.1,(now-last)/1000);last=now;let anim=false;for(const s of['L','R']){const h=hand[s];if(h.k<1){h.k=Math.min(1,h.k+dt/0.6);anim=true;if(h.k>=1)h.a=h.b;}}
   if(dirty||anim){dirty=false;draw();}requestAnimationFrame(loop);}
@@ -253,6 +260,9 @@ toneCol.forEach((c,i)=>{const b=document.createElement('button');b.className='to
   b.onclick=()=>{mode=i;[...$('modes').children].forEach(x=>x.classList.remove('on'));b.classList.add('on');dirty=true;};$('modes').appendChild(b);});
 const HC=[0.655,1.02,0.07];
 const views={'Cuerpo':()=>({tg:[0,1.22,0.03],d:1.9,az:0.35,el:0.08}),
+ 'Cuello frente':()=>({tg:[0,1.50,0.05],d:0.42,az:0.0,el:0.12}),
+ 'Cuello lado':()=>({tg:[0,1.50,0.03],d:0.42,az:1.57,el:0.08}),
+ 'Cuello atrás':()=>({tg:[0,1.50,0.0],d:0.42,az:3.14,el:0.12}),
  'Torso':()=>({tg:[0,1.3,0.05],d:1.05,az:0.2,el:0.05}),
  'Brazo izq.':()=>({tg:bonePoint('sk_forearm_l',[0.42,1.24,0.04]),d:0.75,az:0.9,el:0.1}),
  'Mano izq.':()=>({tg:bonePoint('sk_hand_l',HC),d:0.34,az:1.2,el:0.45}),
@@ -262,7 +272,7 @@ const views={'Cuerpo':()=>({tg:[0,1.22,0.03],d:1.9,az:0.35,el:0.08}),
 Object.keys(views).forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{bones();Object.assign(cam,views[n]());dirty=true;};$('views').appendChild(b);});
 function sl(id,vid,key,suf){const f=()=>{if(key)st[key]=+$(id).value;$(vid).textContent=$(id).value+(suf||'');dirty=true;};$(id).addEventListener('input',f);f();}
 sl('sS','vS','S','°');sl('sE','vE','E','°');sl('sS2','vS2','S2','°');sl('sE2','vE2','E2','°');sl('sLa','vLa',null,'°');sl('sLe','vLe',null,'°');sl('sLi','vLi',null,' %');sl('sAm','vAm',null,' %');sl('sTe','vTe',null,' %');sl('sWr','vWr',null,' %');sl('sMi','vMi',null,' %');
-$('nm').onchange=()=>dirty=true;$('sym').onchange=()=>{$('rightArm').style.display=$('sym').checked?'none':'block';dirty=true;};
+$('nm').onchange=()=>dirty=true;$('head').onchange=()=>dirty=true;$('wire').onchange=()=>dirty=true;$('sym').onchange=()=>{$('rightArm').style.display=$('sym').checked?'none':'block';dirty=true;};
 for(const[s,id]of[['L','pL'],['R','pR']]){META.poses.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.n;$(id).appendChild(o);});
   $(id).onchange=()=>{const h=hand[s];if(h.k<1)h.a=h.b;h.b=+$(id).value;h.k=0;};}
 $('tog').onclick=()=>$('ui').classList.toggle('open');

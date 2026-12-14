@@ -14,7 +14,11 @@ TB = '/mnt/user-data/uploads/Dream Patch Sider/livecpk/TorsoBody/Asset/model/cha
 PK = '/mnt/project-files/instalar/20261207_manos_calidad_cortes/nuevo/'
 ms = [Mesh('/home/user/w/cu_new/cuerpo_u_1.fmdl', i) for i in (1, 2, 3, 4)]; arm4 = ms[3]
 hl = Mesh('/home/user/w/out7/hand_l.fmdl', 0); hr = Mesh('/home/user/w/out7/hand_r.fmdl', 0); HF = frame('/home/user/w/out7/hand_l.fmdl')
-allm = ms + [hl, hr]
+# (14/12, Agustin: "puedes mostrame la union con un head?") cabeza = cara real 52836 v10 (cuello de la cara, cara, cuero cabelludo);
+# las mallas de la cara ya estan en el espacio del cuerpo. Sin pelo (tarjetas con alfa), ojos ni boca: solo para ver la union del cuello
+FD = os.environ.get('FACE', '/mnt/project-files/cara_textura/carpeta_52836_v10/52836/')
+fm = [Mesh(FD + '#Win/face_fpk/face_high.fmdl', 0), Mesh(FD + '#Win/face_fpk/face_high.fmdl', 2), Mesh(FD + '#Win/face_fpk/hair_high.fmdl', 0)] if FD else []
+allm = ms + [hl, hr] + fm
 # ---- huesos (union por nombre)
 names = []
 for m in allm:
@@ -79,9 +83,19 @@ for k, m in enumerate(allm):
     bufs['T'].append(np.c_[np.round(t3 * 127), np.where(T4[:, 3] < 0, -127, 127)].astype(np.int8))
     bufs['UV'].append(m.UV.astype(np.float32)); bufs['BI'].append(bi); bufs['BW'].append(bw)
     idx.append((m.faces + base).astype(np.uint32)); base += len(m.P)
-nt = sum(len(x) for x in idx[:3]) * 3; nl = sum(len(x) for x in idx[3:]) * 3
+nt = sum(len(x) for x in idx[:3]) * 3; nl = sum(len(x) for x in idx[3:6]) * 3; nf = sum(len(x) for x in idx[6:]) * 3
 def b64(a): return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
-data = {k: b64(np.concatenate(v)) for k, v in bufs.items()}; data['I'] = b64(np.concatenate(idx).ravel())
+# (14/12, Agustin: "agrega una vista wireframe quiero ver la union") aristas de cada grupo (torso, brazos + manos, cabeza) despues de los
+# triangulos: interiores y de borde (abiertas, 1 triangulo) por separado, para pintar los bordes de otro color
+wire = []; lines = []; off = sum(x.size for x in idx)
+for g, sl in ((0, slice(0, 3)), (1, slice(3, 6)), (2, slice(6, None))):
+    F_ = np.concatenate(idx[sl]) if idx[sl] else np.zeros((0, 3), np.uint32)
+    if not len(F_): continue
+    e = np.sort(np.concatenate([F_[:, [0, 1]], F_[:, [1, 2]], F_[:, [2, 0]]]), 1); u, c = np.unique(e, axis=0, return_counts=True)
+    for kind, sel in ((0, c > 1), (1, c == 1)):
+        L = u[sel].astype(np.uint32).ravel(); wire.append([off, len(L), g, kind]); lines.append(L); off += len(L)
+print('alambre', [(w[2], w[3], w[1] // 2) for w in wire])
+data = {k: b64(np.concatenate(v)) for k, v in bufs.items()}; data['I'] = b64(np.concatenate([np.concatenate(idx).ravel()] + lines))
 # ---- texturas
 def jpg(a, size, q=88):
     im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)[..., :3]).resize((size, size), Image.LANCZOS); bio = io.BytesIO(); im.save(bio, 'JPEG', quality=q, subsampling=0)
@@ -178,7 +192,13 @@ for pj, (n_, M) in zip(PJ, poses):
 print('cierre por pose:', [(p['n'], p['c'], p['e']) for p in PJ])
 tex['armT'] = jpg(np.stack([127.5 + tsx / 1.2 * 127.5, 127.5 + tsy / 1.2 * 127.5, hmk * 255.0], -1), 2048, 93)
 ts = ld(TB + 'torsob_srm.ftex'); tex['torsoS'] = jpg(np.stack([ts[..., 0], ts[..., 1], np.full(ts.shape[:2], 255.0)], -1), 1024, 90)
-meta = dict(nv=base, nt=nt, nl=nl, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
+if fm:
+    FT = FD + 'sourceimages/#windx11/'
+    def _dds(f): return np.asarray(Image.open(FT + f).convert('RGBA')).astype(np.float64)
+    tex['faceA'] = jpg(_dds('face_bsm_alp.dds'), 2048, 88); tex['faceN'] = jpg(_dds('face_nrm.dds'), 2048, 93)
+    _fs = _dds('face_srm.dds'); tex['faceS'] = jpg(np.stack([_fs[..., 0], _fs[..., 1], np.full(_fs.shape[:2], 255.0)], -1), 1024, 90)
+print('huesos totales', len(names)); assert len(names) < 256
+meta = dict(nv=base, nt=nt, nl=nl, nf=nf, wire=wire, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
             fS=[fS.get(n, fS.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
             side=[1 if n.endswith('_l') else (-1 if n.endswith('_r') else 0) for n in names], mirror=[gid.get(n[:-2] + '_l', -1) if n.endswith('_r') else -1 for n in names],
             hand=[1 if n.startswith('skh_') else 0 for n in names], handRoot=gid['sk_hand_l'], E=E.tolist(), axE=axE.tolist(), S=S_.tolist(), poses=PJ)
