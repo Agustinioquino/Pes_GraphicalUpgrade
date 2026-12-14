@@ -104,7 +104,7 @@ def nrm(v): return v / (np.linalg.norm(v) + 1e-12)
 
 # (14/12 07:02, Agustin: "las pestanas no me convencen, se ven pobres, pequenas, de baja calidad y poca cantidad") v3b:
 LASH_DENS = 2.4                  # 07:05 "el largo y la cantidad es mucho, la original es mejor": entre la v3 (2.7) y la v3c (1.7)
-LASH_EXT_UP, LASH_EXT_LO = 1.08, 1.00   # largo sobre el pintado: la tira del juego corta las puntas
+LASH_EXT_UP, LASH_EXT_LO = 1.00, 1.00   # largo sobre el pintado: la tira del juego corta las puntas
 LASH_W_UP, LASH_W_LO = 0.000085, 0.000055   # medio ancho en la raiz: mas grueso para que se lea de frente (v3 0.055 / 0.037 mm)
 LASH_CURL_UP, LASH_CURL_LO = 0.18, 0.08      # cuanto se despega la punta de la tira
 KSLOT = 267.0   # lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
@@ -251,4 +251,93 @@ def hairs_v2(V, T, A, up=np.array([0, 1.0, 0]), amount=2.0, curlK=0.74):
                 if tip is None: tip = pts[-1]
                 pts = np.array(pts); ts = np.linspace(0, 1, 7)
                 out.append((pts, np.maximum(wB * (1 - ts) ** 0.85, 0.000006), np.ones(7), lower))
+    return out
+
+
+# (14/12 07:43, Agustin: "que sea un modelo 3d real y no un plano en textura, fijate que algunos pelos quedaron flotando") v4:
+# la v3 dibujaba cada pelo POR TRAMOS sobre cada celda de la tira (el plano de la textura), y cada celda usaba solo su triangulo de
+# arriba extrapolado: entre fila y fila el tramo no empalmaba (pelos cortados / flotando) y todos quedaban en la sabana de la tira.
+# Ahora cada pelo es un tubo 3D ENTERO que sale de la celda de su raiz: raiz pegada al borde de la tira (el borde del parpado, no
+# fuera de la malla), sale en la direccion de la tira original en ese lugar (asi respeta posicion y orientacion de la original y
+# sigue el parpadeo), cada pelo con su propio angulo de salida (filas a distinta altura), abanico, y se curva en 3D hacia arriba
+# (abajo: hacia abajo) cada vez mas hacia la punta. Las otras celdas no dibujan nada.
+LASH_ANG_UP, LASH_ANG_LO = 0.45, 0.30   # cuanto gira la punta (radianes en todo el largo: ~26 / ~17 grados)
+LASH_ELEV_UP, LASH_ELEV_LO = 0.12, 0.08 # desvio del angulo de salida entre pelos (filas)
+LASH_SEG4 = 8
+
+
+def hairs_v4(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0):
+    out = []; slots = []
+    for tri in T:
+        v = [V[i] for i in tri]
+        uv = [x[6:8] for x in v]; Pp = [x[:3] for x in v]
+        vmin = min(x[1] for x in uv)
+        top = [i for i in range(3) if abs(uv[i][1] - vmin) < 0.004]
+        if len(top) != 2: continue
+        ia, ib = top; ic = 3 - ia - ib
+        uA, uB = uv[ia][0], uv[ib][0]
+        if abs(uB - uA) < 1e-4: continue
+        u0, u1 = min(uA, uB), max(uA, uB)
+        dvT = uv[ic][1] - vmin
+        if dvT < 0.02: continue
+        vBot = vmin + dvT
+        e1, e2 = Pp[1] - Pp[0], Pp[2] - Pp[0]
+        d1, d2 = uv[1] - uv[0], uv[2] - uv[0]
+        det = d1[0] * d2[1] - d2[0] * d1[1]
+        dPdu = (e1 * d2[1] - e2 * d1[1]) / det; dPdv = (e2 * d1[0] - e1 * d2[0]) / det
+        lenU, lenV = np.linalg.norm(dPdu), np.linalg.norm(dPdv)
+        tL = dPdu / lenU; d0 = dPdv / lenV
+        fn = nrm(np.cross(dPdu, dPdv))
+        lower = float(d0 @ up) < -0.15
+        pos = lambda u, vv: Pp[0] + dPdu * (u - uv[0][0]) + dPdv * (vv - uv[0][1])
+        k0, k1 = int(math.ceil(u0 * KSLOT)), int(math.ceil(u1 * KSLOT))
+        n = 0
+        for k in range(k0, k1):
+            seed = Rng(Rng.h(k * 7919 + (104729 if lower else 0) + 17))
+            uR = (k + 0.5 + (seed.r() - 0.5) * 0.8) / KSLOT
+            vS = vmin + 0.5 * dvT
+            dist = 1.0 - samp(P, uR, vS)[3]
+            if dist <= 0.0: continue
+            vTop = vS - dist
+            if not (vTop <= vmin + 0.03 and vmin - vTop < 0.06): continue   # solo la celda de la raiz dibuja el pelo entero
+            # y solo bandas que empiezan en el BORDE de la tira (el parpado): arriba de la raiz tiene que haber hueco sin pintar. Una banda
+            # que arranca en medio de otra (huecos pintados en la 2a fila de la tira, p. ej. el lagrimal) = pelos flotando: fuera
+            if vTop > 0.04 and samp(P, uR, vTop - 0.04)[0] > 0.10: continue
+            n += 1
+            pt = samp(P, uR, vTop + 0.03)
+            keep = (1.0 if not lower else 0.85) * float(np.clip(pt[0] / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0)) / LASH_DENS
+            keep *= 1.0 - 0.6 * float(np.clip((uR - 0.78) / 0.2, 0, 1))
+            if seed.r() > keep: continue
+            vLen0 = max(pt[1] * 0.5 + 0.02, 0.04)
+            off = (pt[2] - 0.5) / 16.0
+            stray = seed.r() < 0.08
+            cl = Rng(Rng.h(int(round((uR + off) * 400)) * 31 + (1 if lower else 0)))
+            lenC = 0.85 + 0.3 * cl.r(); clumpS = 0.45 + 0.2 * cl.r()
+            medial = float(np.clip((uR - 0.75) / 0.25, 0, 1))
+            vLenS = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)
+            Lm = vLenS * (LASH_EXT_LO if lower else LASH_EXT_UP) * lenV         # largo en metros
+            wB = (LASH_W_LO if lower else LASH_W_UP) * (0.8 + 0.4 * seed.r())
+            fanS = (uR - 0.5) * 2.0
+            fan = math.copysign(abs(fanS) ** 1.4, fanS) * 0.30
+            twist = seed.g() * (0.12 if not stray else 0.3)
+            elev = seed.g() * (LASH_ELEV_LO if lower else LASH_ELEV_UP) * (2.0 if stray else 1.0)
+            ang = (LASH_ANG_LO if lower else LASH_ANG_UP) * (0.75 + 0.5 * seed.r())
+            depth = seed.r() * (0.00025 if lower else 0.0004)             # filas: raices un poco mas adentro del borde
+            root = pos(uR, max(vTop, vmin)) - fn * (0.3 * depth)
+            d = nrm(d0 * math.cos(elev) + fn * math.sin(elev) + tL * (0.55 * fan + 0.45 * twist))
+            cdir = -up if lower else up
+            cdir = nrm(cdir - d * float(cdir @ d))
+            pull = tL * (off * clumpS * lenU) if not stray else np.zeros(3)
+            p = root.copy(); pts = [root.copy()]; ts = [0.0]
+            for j in range(1, LASH_SEG4 + 1):
+                tm = (j - 0.5) / LASH_SEG4; t = j / LASH_SEG4
+                a = ang * tm ** 1.5
+                p = p + nrm(d * math.cos(a) + cdir * math.sin(a)) * (Lm / LASH_SEG4)
+                s = min(max((t - 0.3) / 0.7, 0.0), 1.0)
+                pts.append(p + pull * (s * s * (3 - 2 * s))); ts.append(t)
+            pts = np.array(pts); ts = np.array(ts)
+            wid = np.maximum(wB * np.clip((1 - ts) / 0.4, 0, 1) ** 0.7 * (1 - 0.12 * ts), 0.000004)
+            out.append((pts, wid, 0.92 - 0.6 * ts ** 1.5, lower))
+        slots.append(k1 - k0)
+    hairs_v4.max_slots = max(slots) if slots else 0
     return out
