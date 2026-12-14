@@ -134,9 +134,10 @@ void HairStrandPresent() {
 // El GS lee: b2 = el del VS (proyeccion, pantalla), t120 = parametros, t0 = la textura del pelo que tiene puesta el PS.
 // Sin recorte de caras (las cintas miran a la camara con cualquier orden de vertices). Todo se devuelve despues (mismo hilo).
 static ID3D11GeometryShader* s_geoGS = nullptr; static bool s_geoTried = false;
+static ID3D11PixelShader* s_geoPS = nullptr;   // (v3) el PS de las cejas con hebras (pes_brow_ps.hlsl): luz como las cejas
 static ID3D11SamplerState* s_geoSmp = nullptr;
 static ID3D11RasterizerState* s_geoRS = nullptr;
-struct GeoSaved { bool on = false; ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* b2 = nullptr; ID3D11ShaderResourceView* t120 = nullptr; ID3D11ShaderResourceView* t0 = nullptr;
+struct GeoSaved { bool on = false; ID3D11PixelShader* ps = nullptr; ID3D11Buffer* psB11 = nullptr; ID3D11Buffer* gsB4 = nullptr; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* b2 = nullptr; ID3D11ShaderResourceView* t120 = nullptr; ID3D11ShaderResourceView* t0 = nullptr;
                   ID3D11SamplerState* s0 = nullptr; ID3D11RasterizerState* rs = nullptr; };
 static thread_local GeoSaved t_geo;
 
@@ -149,17 +150,20 @@ bool HairGeoBegin(ID3D11DeviceContext* c) {
         if (!s_geoTried) {
             s_geoTried = true;
             if (ID3DBlob* b = CompileNamedShader(L"pes_hairstrand_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_geoGS); b->Release(); }
+            if (ID3DBlob* b = CompileNamedShader(L"pes_brow_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_geoPS); b->Release(); }
             D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
             if (FAILED(g_dev.dev->CreateSamplerState(&sd, &s_geoSmp))) s_geoSmp = nullptr;
-            Log("pelo, hebras reales desde las tarjetas (640): GS %s, sampler %s", s_geoGS ? "listo" : "NO compilo (ver errores)", s_geoSmp ? "si" : "NO");
+            Log("pelo, hebras reales desde las tarjetas (640): GS %s, PS de las cejas %s, sampler %s", s_geoGS ? "listo" : "NO compilo (ver errores)", s_geoPS ? "listo" : "NO compilo", s_geoSmp ? "si" : "NO");
         }
-        if (!s_geoGS || !s_geoSmp) return false;
+        if (!s_geoGS || !s_geoPS || !s_geoSmp) return false;
     }
     GeoSaved& p = t_geo;
     c->GSGetShader(&p.gs, nullptr, nullptr);
     if (p.gs) { p.gs->Release(); p.gs = nullptr; return false; }   // el dibujo ya trae un GS (no deberia): no se toca
     c->GSGetConstantBuffers(2, 1, &p.b2); c->GSGetShaderResources(120, 1, &p.t120); c->GSGetShaderResources(0, 1, &p.t0); c->GSGetSamplers(0, 1, &p.s0);
     c->RSGetState(&p.rs);
+    c->PSGetShader(&p.ps, nullptr, nullptr); c->PSGetConstantBuffers(11, 1, &p.psB11); c->GSGetConstantBuffers(4, 1, &p.gsB4);
+    c->OMGetDepthStencilState(&p.dss, &p.ref);
     {
         std::lock_guard<std::mutex> lk(s_mx);
         if (!s_geoRS) {
@@ -175,6 +179,22 @@ bool HairGeoBegin(ID3D11DeviceContext* c) {
     c->GSSetSamplers(0, 1, &s_geoSmp);
     if (s_geoRS) c->RSSetState(s_geoRS);
     c->GSSetShader(s_geoGS, nullptr, 0);
+    // (v3) PS de las cejas con hebras; b11 vacio (sin tipo de pelo de ceja: valores por defecto); el material del pelo (b4) al GS
+    c->PSSetShader(s_geoPS, nullptr, 0);
+    { ID3D11Buffer* nb = nullptr; c->PSSetConstantBuffers(11, 1, &nb); }
+    { ID3D11Buffer* m4 = nullptr; c->PSGetConstantBuffers(4, 1, &m4); c->GSSetConstantBuffers(4, 1, &m4); if (m4) m4->Release(); }
+    {   // profundidad: "menor o igual" escribiendo (o "mayor o igual" si es invertida), como las cejas con hebras
+        D3D11_DEPTH_STENCIL_DESC dd{};
+        if (p.dss) p.dss->GetDesc(&dd); else { dd.DepthEnable = TRUE; dd.StencilEnable = FALSE; }
+        const D3D11_COMPARISON_FUNC f = dd.DepthFunc;
+        bool reversed;
+        if (f == D3D11_COMPARISON_GREATER || f == D3D11_COMPARISON_GREATER_EQUAL) reversed = true;
+        else if (f == D3D11_COMPARISON_LESS || f == D3D11_COMPARISON_LESS_EQUAL) reversed = false;
+        else reversed = g_depthClearZero.load() > g_depthClearOne.load();
+        dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        dd.DepthFunc = reversed ? D3D11_COMPARISON_GREATER_EQUAL : D3D11_COMPARISON_LESS_EQUAL;
+        if (ID3D11DepthStencilState* ds = CachedDSS(dd)) c->OMSetDepthStencilState(ds, p.ref);
+    }
     p.on = true;
     {
         std::lock_guard<std::mutex> lk(s_mx);
@@ -201,13 +221,15 @@ void HairGeoEnd(ID3D11DeviceContext* c) {
     c->GSSetShader(nullptr, nullptr, 0);
     c->GSSetConstantBuffers(2, 1, &p.b2); c->GSSetShaderResources(120, 1, &p.t120); c->GSSetShaderResources(0, 1, &p.t0); c->GSSetSamplers(0, 1, &p.s0);
     c->RSSetState(p.rs);
+    c->PSSetShader(p.ps, nullptr, 0); c->PSSetConstantBuffers(11, 1, &p.psB11); c->GSSetConstantBuffers(4, 1, &p.gsB4); c->OMSetDepthStencilState(p.dss, p.ref);
+    if (p.ps) p.ps->Release(); if (p.psB11) p.psB11->Release(); if (p.gsB4) p.gsB4->Release(); if (p.dss) p.dss->Release();
     if (p.b2) p.b2->Release(); if (p.t120) p.t120->Release(); if (p.t0) p.t0->Release(); if (p.s0) p.s0->Release(); if (p.rs) p.rs->Release();
     p = GeoSaved();
 }
 
 void HairStrandReloadShaders() {
     std::lock_guard<std::mutex> lk(s_mx);
-    Retire(s_geoGS); s_geoGS = nullptr; s_geoTried = false;
+    Retire(s_geoGS); s_geoGS = nullptr; Retire(s_geoPS); s_geoPS = nullptr; s_geoTried = false;
     Retire(s_ps[0]); Retire(s_ps[1]); s_ps[0] = s_ps[1] = nullptr; s_psTried = false;
 }
 

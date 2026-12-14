@@ -2002,8 +2002,7 @@ template<int V> static void HairGeoReplay(ID3D11DeviceContext* c, DrawScope& ds)
     if (!HairGeoBegin(c)) return;
     if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
     HairGeoDrawn(c);   // (14/12) cierra el contador de la placa: solo los pelos
-    HairStrandReplay<V>(c, ds);
-    HairGeoEnd(c);
+    HairGeoEnd(c);   // (v3) los pelos van con el PS de las cejas: no pasan al buffer de hebras (su luz la da el PS de las cejas + el sol)
 }
 // (04/11) cejas con hebras v2: el mismo DrawIndexed de la cara otra vez, con el GS de hebras (facegen.cpp), ANTES de devolver el
 // estado (huesos, gestos, expresiones y render targets de la cara siguen enlazados). Llama la funcion original (sin hooks).

@@ -15,6 +15,12 @@
 // (toma el tono de un vecino: pelos claros y oscuros sobre la tarjeta), flota 1-4 mm con las puntas paradas (pelos sueltos que rompen
 // el borde), normal propia mas distinta (brillo propio) y sale hasta 2.5 mm por pixel (antes 0.9: en Editar quedaba afuera).
 // x640 = 2 = PRUEBA EXAGERADA: pelos 3 veces mas anchos y 4 veces mas altos, sin limite de distancia (para ver que salen).
+// (14/12 19:0x UTC, Agustin: "asegurate de que el pelo se renderice y respete la luz como suele hacerlo las cejas") v3: los pelos ya
+// NO usan el PS del juego (salian con el color y el lugar de la tarjeta: invisibles) sino el MISMO PS de las cejas con hebras
+// (pes_brow_ps.hlsl, como las pestanas v3): color propio por pelo (raiz mas oscura, punta mas clara), normal de tubo, brillo en banda
+// propio, translucidez y marca de pelo para la luz del sol. El color sale de la textura de la tarjeta con el tinte del material del
+// juego (m_materials[3..5], el color de pelo elegido en Editar). La DLL pone profundidad "menor o igual" escribiendo (las tarjetas
+// pueden ir con "igual" de una pre-pasada: eso descartaba todos los pelos levantados).
 // Fila 640: x = 1 prende (fila vacia = apagado), y cantidad (0 = 1), z eje (0 = medir, 1 = a lo largo de v, 2 = a lo largo de u),
 // w altura sobre la tarjeta (0 = 1).
 cbuffer cVSScene : register(b2)
@@ -33,6 +39,10 @@ cbuffer cVSScene : register(b2)
   float4 m_cameraCenterOffset;
   float4 m_shadowMapResolutions;
 }
+cbuffer cPSMaterial : register(b4)   // el del PS del pelo del juego (la DLL lo pasa al GS): tinte del color de pelo
+{
+  float4 m_materials[8];
+}
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> g_tex_diffuse : register(t0);
 SamplerState g_smp : register(s0);
@@ -49,6 +59,24 @@ struct HairV {   // salida del VS 2f1af4854fb6f6ff (en este orden) = entrada del
   float4 vel : TEXCOORD5;
 };
 
+struct GSOut {   // igual que la entrada de pes_brow_ps.hlsl
+  float4 pos : SV_Position;
+  float3 nrmV : TEXCOORD0;
+  float3 col : TEXCOORD1;
+  float3 tw : TEXCOORD2;
+  float2 motion : TEXCOORD3;
+  float3 viewV : TEXCOORD4;
+  float3 col2 : TEXCOORD5;
+  float3 tanV : TEXCOORD6;
+};
+// color del pelo como lo arma el PS 02f1 del juego: textura + tinte del material (superposicion con m_materials[3], x m_materials[5])
+float3 HairTint(float3 c) {
+  if (m_materials[3].w != 0.0) return c;
+  float3 r4 = m_materials[4].xyz + c - c * m_materials[4].xyz;
+  float3 k = m_materials[3].xyz;
+  float3 o = r4 < 0.5 ? 2.0 * r4 * k : 1.0 - 2.0 * (1.0 - r4) * (1.0 - k);
+  return m_materials[5].xyz * o;
+}
 float4 ProjV(float3 p) {
   float4 h = float4(p, 1);
   return float4(dot(h, m_projection[0]), dot(h, m_projection[1]), dot(h, m_projection[2]), dot(h, m_projection[3]));
@@ -84,7 +112,7 @@ HairV Mix(HairV v[3], float3 b)
 
 [instance(PES_HS_INST)]
 [maxvertexcount(PES_HS_PER * 4)]
-void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<HairV> outS)
+void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<GSOut> outS)
 {
   float4 P = IniParams.Load(int2(640, 0));
   if (P.x < 0.5) return;
@@ -139,6 +167,10 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<H
   float3 Ng = normalize(cross(Q1 - Q0, Q2 - Q0));
   if (dot(Ng, Qc) > 0.0) Ng = -Ng;                           // la camara esta en el origen de la vista
   float3 Tu = normalize(alongV ? dPda : dPdl), Bv = normalize(alongV ? dPdl : dPda);
+  // movimiento de pantalla (igual que el PS del juego: TEXCOORD5 / TEXCOORD6)
+  float2 motion;
+  { float4 cp = (v[0].vel + v[1].vel + v[2].vel) / 3.0; float2 ww = (v[0].ww + v[1].ww + v[2].ww) / 3.0;
+    float4 q = cp / ww.xxyy; q = q * 0.5 + 0.5; q = q.zwxy * float4(1, -1, 1, -1) + float4(0, 1, 0, 1); motion = q.zw - q.xy; }
 
   for (int j = 0; j < PES_HS_PER; j++) {
     float k = k0 + (float)(gi * PES_HS_PER + j);
@@ -184,11 +216,29 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<H
     float dl = length(d);
     if (dl < 0.5) continue;                                   // el pelo se ve de punta
     float2 perp = float2(-d.y, d.x) / dl * (widMM / pxMM) / vp;   // medio ancho en NDC (NDC mide 2 por pantalla)
-    HairV o;
-    o = e[0]; o.pos = cA + float4(perp * cA.w, 0, 0); outS.Append(o);
-    o = e[0]; o.pos = cA - float4(perp * cA.w, 0, 0); outS.Append(o);
-    o = e[1]; o.pos = cB + float4(perp * cB.w, 0, 0); outS.Append(o);
-    o = e[1]; o.pos = cB - float4(perp * cB.w, 0, 0); outS.Append(o);
+    // color: textura (con el corrimiento del pelo) + tinte del material; raiz = el extremo con mas alfa
+    float4 tA = g_tex_diffuse.SampleLevel(g_smp, e[0].uv, 1.0), tB = g_tex_diffuse.SampleLevel(g_smp, e[1].uv, 1.0);
+    bool aRoot = tA.w >= tB.w;
+    float3 cR = HairTint((aRoot ? tA : tB).xyz), cT = HairTint((aRoot ? tB : tA).xyz);
+    float vary = 0.82 + 0.36 * hk2;                                  // pelos mas claros y mas oscuros
+    cR *= vary * 0.9; cT *= vary * 1.08;
+    float res = saturate((widMM / pxMM) / 1.5);
+    float tone = floor(hk3 * 7.99);
+    float twz = min(res, 0.98) + 2.0 * (tone + 8.0 * 3.0);          // capa 3 (arriba), tono propio
+    float3 tanR = normalize(pe[1] - pe[0]);
+    GSOut o;
+    o.motion = motion; o.tanV = tanR; o.col = cR; o.col2 = cT;
+    [unroll] for (int w = 0; w < 4; w++) {
+      int s2 = w >> 1; float sd = (w & 1) ? -1.0 : 1.0;
+      float4 cc = s2 == 0 ? cA : cB;
+      o.pos = cc + float4(perp * cc.w * sd, 0, 0);
+      float3 nn = normalize(e[s2].nrm.xyz);
+      o.nrmV = dot(nn, -pe[s2]) < 0.0 ? -nn : nn;                    // del lado de la camara
+      o.viewV = normalize(-pe[s2]);
+      float tt = (s2 == 0) == aRoot ? 0.0 : 1.0;
+      o.tw = float3(tt, sd, twz);
+      outS.Append(o);
+    }
     outS.RestartStrip();
   }
 }
