@@ -29,13 +29,13 @@
 #define PES_INST 12          // hasta 36 lugares de pelo por celda
 // (14/12 07:02, Agustin: "se ven pobres, pequenas, de baja calidad y poca cantidad") v3b: mas pelos, mas largos (pasan el borde de
 // la tira, que cortaba las puntas), mas gruesos y con la punta despegada de la tira (volumen). Misma cuenta en tools/pestanas/lash_v3.py.
-#define PES_DENS 1.7         // antes 2.7
-#define PES_EXT_UP 1.35
-#define PES_EXT_LO 1.20
-#define PES_W_UP 0.000075    // medio ancho en la raiz (antes 0.000055)
-#define PES_W_LO 0.000050    // (antes 0.000037)
-#define PES_CURL_UP 0.22
-#define PES_CURL_LO 0.12
+#define PES_DENS 2.4         // v3d 07:05 "la original es mejor": entre v3 (2.7) y v3c (1.7)
+#define PES_EXT_UP 1.08
+#define PES_EXT_LO 1.00
+#define PES_W_UP 0.000085    // medio ancho en la raiz: se lee de frente (v3 0.000055)
+#define PES_W_LO 0.000055    // (v3 0.000037)
+#define PES_CURL_UP 0.18
+#define PES_CURL_LO 0.08
 #define PES_KSLOT 267.0      // lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
 cbuffer cVSScene : register(b2)
 {

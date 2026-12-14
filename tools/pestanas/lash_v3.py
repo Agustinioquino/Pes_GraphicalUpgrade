@@ -103,10 +103,10 @@ def nrm(v): return v / (np.linalg.norm(v) + 1e-12)
 
 
 # (14/12 07:02, Agustin: "las pestanas no me convencen, se ven pobres, pequenas, de baja calidad y poca cantidad") v3b:
-LASH_DENS = 1.7                  # antes 2.7: ~60 % mas pelos arriba (abajo 0.85 de eso)
-LASH_EXT_UP, LASH_EXT_LO = 1.35, 1.20   # largo sobre el pintado: la tira del juego corta las puntas
-LASH_W_UP, LASH_W_LO = 0.000075, 0.000050   # medio ancho en la raiz (antes 0.055 / 0.037 mm)
-LASH_CURL_UP, LASH_CURL_LO = 0.22, 0.12      # cuanto se despega la punta de la tira
+LASH_DENS = 2.4                  # 07:05 "el largo y la cantidad es mucho, la original es mejor": entre la v3 (2.7) y la v3c (1.7)
+LASH_EXT_UP, LASH_EXT_LO = 1.08, 1.00   # largo sobre el pintado: la tira del juego corta las puntas
+LASH_W_UP, LASH_W_LO = 0.000085, 0.000055   # medio ancho en la raiz: mas grueso para que se lea de frente (v3 0.055 / 0.037 mm)
+LASH_CURL_UP, LASH_CURL_LO = 0.18, 0.08      # cuanto se despega la punta de la tira
 KSLOT = 267.0   # lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
 
 
