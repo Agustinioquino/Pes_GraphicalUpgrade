@@ -1310,6 +1310,15 @@ void main(
       float w = (so.x ? stF.x : 1.0 - stF.x) * (so.y ? stF.y : 1.0 - stF.y) + 1e-4;
       sB += w * pesSkTexB.Load(int3(q, 0)).rgb; sE += w * e.rgb; sW += w; }
     if (sW > 0.0) { float y626 = IniParams.Load(int2(626, 0)).y;
-      o4.xyz = max(sB - sE, 0.0) / sW * (y626 > 0.0 ? y626 : 1.0) * (1.0 - fhMask) * (1.0 - pesEdgeAll); } }
+      // (14/12 tc7k1c, Agustin: "sigue mejorando la luz sombras y sss piel") DISPERSION REAL: la luz que la difusion lleva a la sombra
+      // SALE del lado iluminado (la energia se conserva). Antes solo se sumaba max(B - E, 0) = luz de mas en la penumbra y el lado del sol
+      // igual de duro = contraste de mas en la mejilla (prueba de cara 13/12: p10 46 contra 55 sin el mod, p90 144 contra 115). Ahora se
+      // escribe B - E con signo: la pasada del sol suma E a pantalla completa, asi que el total del lado iluminado queda ~B (difundido).
+      // Lo que se quita tiene tope: 45 % de E (si el sol de pantalla trae una sombra fina que el atlas no ve, nunca queda negativo).
+      // Si RT4 no guarda negativos el resultado es el de antes. x637 = 1 vuelve a solo sumar
+      float3 sD = (sB - sE) / sW;
+      if (IniParams.Load(int2(637, 0)).x > 0.5) sD = max(sD, 0.0);
+      else sD = max(sD, -0.45 * sE / sW);
+      o4.xyz = sD * (y626 > 0.0 ? y626 : 1.0) * (1.0 - fhMask) * (1.0 - pesEdgeAll); } }
   return;
 }
