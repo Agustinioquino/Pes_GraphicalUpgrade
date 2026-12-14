@@ -132,7 +132,7 @@ if __name__ == "__main__":
     # copias legibles: grosor en color (azul fino .. rojo grueso, linea blanca cada 5 mm) y curvatura en gris
     t = np.clip(T * 1000 / 30, 0, 1)
     heat = np.stack([np.clip(1.5 - np.abs(4 * t - 3), 0, 1), np.clip(1.5 - np.abs(4 * t - 2), 0, 1), np.clip(1.5 - np.abs(4 * t - 1), 0, 1)], -1)
-    heat[np.abs(T * 1000 / 5 - np.round(T * 1000 / 5)) < 0.04] = 1; heat[~m2] = 0
+    heat[(np.abs(T * 1000 / 5 - np.round(T * 1000 / 5)) < 0.04) & (T * 1000 < 29)] = 1; heat[~m2] = 0
     Image.fromarray((heat * 255).astype(np.uint8)).save(os.path.join(out, 'grosor_mm_colores.png'))
     Image.fromarray((np.stack([G] * 3, -1) * 255).astype(np.uint8)).save(os.path.join(out, 'curvatura_gris.png'))
     print('listo', out)
