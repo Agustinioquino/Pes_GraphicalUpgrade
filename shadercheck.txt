@@ -1,0 +1,7 @@
+
+==== pes_hairstrand_gs.hlsl
+internal error: flattened side effect
+
+compilation failed; no code produced
+
+shaders: 192, con errores: 1 (fxc: C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe)
