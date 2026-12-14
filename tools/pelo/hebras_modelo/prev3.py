@@ -45,21 +45,26 @@ def mblur(img,mask,sg):
 # aca leido como si tuviera sus 1.17 mm por texel), lx / ly / lz = este punto en esa vista, nl = N.L, cVL = dot(V, -L).
 TS_S=[0.00075299,0.00141067,0.00272213,0.0050]; TS_W=np.array([(0.113,0.007,0.007),(0.358,0.004,0.0),(0.078,0.0,0.0),(0.100,0.012,0.0)],np.float32); TS_N=[2.0,5.0,6.0,6.0]
 TS_G=[0,0,1,1,1,1,1,2,2,2,2,2,2,3,3,3,3,3,3]; TS_Q=[0.7585,1.6651,0.4590,0.8446,1.1774,1.5518,2.1460,0.4172,0.7585,1.0383,1.3232,1.6651,2.2293,0.4172,0.7585,1.0383,1.3232,1.6651,2.2293]
-def sun_scatter(zl,lx,ly,lz,nl,cVL,sfp,kS=1.4,z95=1.0,tex=0.00117,nrot=4,cosw=False):
-    kB=np.clip((0.15-nl)/0.20,0,1); kB=kB*kB*(3-2*kB); M=np.zeros(nl.shape+(3,),np.float32); st=tex*sfp
+def sun_scatter(zl,lx,ly,lz,nl,cVL,sfp,kS=1.4,z95=1.0,tex=0.00117,nrot=4,fix=False):
+    kB=np.clip((0.15-nl)/0.20,0,1); kB=kB*kB*(3-2*kB); M=np.zeros(nl.shape+(3,),np.float32); st=tex*sfp; n=int(zl.shape[0]/st)
+    cx=((np.arange(n)+0.5)*st).astype(np.float32); mx,my=np.meshgrid(cx,cx); Z=cv2.remap(zl,mx,my,cv2.INTER_NEAREST); Z=np.where(Z>-1e8,Z,np.nan).astype(np.float32)   # el atlas del mod: 1.17 mm por texel, profundidad del centro
+    D2=None
+    if fix:       # (14/12, motas rojas en el borde de la sombra) un texel del atlas sobre piel de refilon al sol cubre centimetros de profundidad pero guarda
+        # una sola: la lectura acertaba o erraba de a saltos = motas. Cada lectura reparte su luz en la profundidad que cubre su texel (dz por texel,
+        # diferencia del lado mas suave para no confundir un borde con una pendiente): gaussiana ensanchada con la misma energia.
+        def lado(a,ax): return np.fmin(np.abs(np.roll(a,-1,ax)-a),np.abs(a-np.roll(a,1,ax)))
+        with np.errstate(all='ignore'): dx=np.nan_to_num(lado(Z,1)); dy=np.nan_to_num(lado(Z,0))
+        D2=((dx*dx+dy*dy)/12.0).astype(np.float32)
+        cT=tex/np.sqrt(tex*tex+12.0*D2); gt=np.clip((cT-0.12)/0.33,0,1); GT=(gt*gt*(3-2*gt)).astype(np.float32)   # y la piel que el sol apenas roza (menos de ~25 grados) no cuenta como entrada: ese borde ya lo hace la dispersion en pantalla
     rot=np.random.default_rng(7).uniform(0,2*np.pi,nl.shape).astype(np.float32); lx=lx.astype(np.float32); ly=ly.astype(np.float32); lz=lz.astype(np.float32)
-    cm=None
-    if cosw:      # PROPUESTA (no esta en el mod): cada punto iluminado pesa por cuanto lo mira el sol (pendiente de la profundidad del atlas); de refilon casi no entra luz
-        k=max(int(round(st)),1); zs=cv2.resize(np.where(zl>-1e8,zl,np.nan).astype(np.float32),None,fx=1.0/k,fy=1.0/k,interpolation=cv2.INTER_NEAREST)
-        gy,gx=np.gradient(zs,tex); cm=1.0/np.sqrt(1+gx*gx+gy*gy); cm=cv2.resize(np.nan_to_num(cm,nan=0.0).astype(np.float32),(zl.shape[1],zl.shape[0]),interpolation=cv2.INTER_NEAREST)
     for r in range(nrot):
         for j in range(19):
-            g=TS_G[j]; a=rot+j*2.3999632+r*2*np.pi/nrot; k=TS_Q[j]*TS_S[g]*sfp
-            sx=(np.floor((lx+np.cos(a)*k)/st)+0.5)*st; sy=(np.floor((ly-np.sin(a)*k)/st)+0.5)*st
-            zz=cv2.remap(zl,sx,sy,cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT,borderValue=-1e9)
-            dz=np.maximum(np.abs(zz-lz)-0.0005,0); w=np.where(zz>-1e8,np.exp(-dz*dz/(2*TS_S[g]**2))/TS_N[g],0).astype(np.float32)
-            if cm is not None: w=w*cv2.remap(cm,sx,sy,cv2.INTER_NEAREST)
-            M+=w[...,None]*TS_W[g]
+            g=TS_G[j]; a=rot+j*2.3999632+r*2*np.pi/nrot; k=TS_Q[j]*TS_S[g]*sfp; s2=TS_S[g]**2
+            ix=np.floor((lx+np.cos(a)*k)/st).astype(np.int32); iy=np.floor((ly-np.sin(a)*k)/st).astype(np.int32); ok=(ix>=0)&(ix<n)&(iy>=0)&(iy<n); ix=np.clip(ix,0,n-1); iy=np.clip(iy,0,n-1)
+            zz=Z[iy,ix]; ok&=~np.isnan(zz); dz=np.maximum(np.abs(np.nan_to_num(zz)-lz)-0.0005,0)
+            if D2 is None: w=np.exp(-dz*dz/(2*s2))/TS_N[g]
+            else: v=s2+D2[iy,ix]; w=np.exp(-dz*dz/(2*v))*np.sqrt(s2/v)/TS_N[g]*GT[iy,ix]
+            M+=np.where(ok,w,0).astype(np.float32)[...,None]*TS_W[g]
     gF=0.35*z95; hg=(1-gF*gF)/np.maximum(1+gF*gF-2*gF*np.clip(cVL,-1,1),1e-4)**1.5
     return M/nrot*(kB*hg*kS)[...,None].astype(np.float32)
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.0,amb=0.34):
@@ -92,7 +97,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     # (14/12, Agustin: "parece como se ilumina cuando hay sombra y que no sale de donde corresponde") la cuenta de antes encendia todo el
     # lado en sombra segun el grosor del mapa, sin mirar por donde entra el sol. Ahora es la MISMA cuenta del mod en el partido
     # (pes_skintsm.hlsli, PESSkinSunScatter): 19 puntos del lado que SI recibe el sol, cada uno con su distancia real por dentro.
-    trans=sun_scatter(zl,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,cosw=getattr(sc,'cosw',False))*sunc
+    trans=sun_scatter(zl,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=getattr(sc,'tsfix',False))*sunc
     trans=np.stack([mblur(trans[...,i],isskin.astype(np.float32),0.8/mmpx) for i in range(3)],-1)
     a=0.38; D=a*a/(np.pi*(nh*nh*(a*a-1)+1)**2); fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5
     spS=(D*fr*np.clip(nl,0,1)*sh)[...,None]*sunc*0.35

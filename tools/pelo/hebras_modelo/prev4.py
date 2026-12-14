@@ -1,0 +1,117 @@
+"""Vista previa "lo mas real posible" del Messi del juego (pedido de Agustin 14/12 20:19): luz global trazada con rayos (cielo + rebote verde
+del pasto + rebote de la propia cara), oclusion real, sol con su tamano real (sombra dura en el contacto y penumbra que crece con la
+distancia), piel con dispersion antes / despues de la textura y luz que la cruza (cuenta de pes_skintsm corregida), pelo de hebras con
+brillo doble y contraluz, ojos del mod. Render propio en CPU con el modelo y las texturas del juego: es el OBJETIVO, no una captura."""
+import sys, numpy as np, cv2, trimesh
+sys.path.insert(0,'/tmp/mr/scr'); sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/pelo/hebras_modelo')
+from prev3 import Scene, sun_scatter, mblur, EYE, ER
+from prev2 import rast, nz, bil, rotm
+SUNANG=0.00465                                           # radio angular del sol (0.2665 grados), en radianes
+SKYZ=np.array([0.13,0.23,0.46],np.float32); SKYH=np.array([0.40,0.45,0.52],np.float32); GRASS=np.array([0.055,0.10,0.04],np.float32); STANDS=np.array([0.34,0.32,0.30],np.float32)
+def sky_rad(d):
+    h=(np.clip(1-d[...,1],0,1)**3)[...,None]; k=np.clip((d[...,1:2]-0.10)/0.18,0,1); k=k*k*(3-2*k); return (SKYZ*(1-h)+SKYH*h)*k+STANDS*(1-k)      # tribuna hasta ~15 grados sobre el horizonte
+def env_rad(d,Lg):                                    # entorno para reflejos asperos: el horizonte no es un corte
+    k=np.clip((d[...,1:2]+0.22)/0.44,0,1); k=k*k*(3-2*k); return sky_rad(np.concatenate([d[...,:1],np.maximum(d[...,1:2],0.0),d[...,2:]],-1))*k+Lg*(1-k)
+def prep(sc):
+    from trimesh.ray.ray_pyembree import RayMeshIntersector
+    keep=np.nonzero(sc.K!=2)[0]; F=sc.F[keep]; sc.gm=trimesh.Trimesh(sc.V,F,process=False); sc.gr=RayMeshIntersector(sc.gm)
+    cu=sc.UV[F].mean(1).astype(np.float32); cu2=sc.UV2[F].mean(1).astype(np.float32); M=sc.M[keep]
+    px=lambda T,u:T[np.clip((u[:,1]*T.shape[0]).astype(int),0,T.shape[0]-1),np.clip((u[:,0]*T.shape[1]).astype(int),0,T.shape[1]-1),:3]; a0=px(sc.face,cu); a1=px(sc.hair2,cu2)
+    alb=(np.where((M==1)[:,None],a1,a0).astype(np.float32)/255)**2.2; alb[M==2]=(0.55,0.50,0.46)
+    sc.gAlb=alb; sc.gN=nz(sc.N[F].mean(1)).astype(np.float32); sc.gC=sc.V[F].mean(1); sc.gH=(M==1)
+def vogel(i,n): return np.float32(np.sqrt((i+0.5)/n)), np.float32(i*2.3999632)
+def rmn(zl,x,y): return cv2.remap(zl,x.astype(np.float32),y.astype(np.float32),cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT,borderValue=-1e9)
+def pcss(zl,lx,ly,lz,nl,sfp,rot):
+    bias=(0.0009+0.0016*(1-np.clip(nl,0,1))).astype(np.float32); zs=np.zeros(lz.shape,np.float32); cn=np.zeros(lz.shape,np.float32)
+    for i in range(12):                                   # 1: a que distancia esta lo que tapa el sol
+        r,a=vogel(i,12); zz=rmn(zl,lx+np.cos(rot+a)*r*10,ly+np.sin(rot+a)*r*10); b=zz>lz+bias; zs+=np.where(b,zz,0); cn+=b
+    d=np.where(cn>0,zs/np.maximum(cn,1)-lz,0); w=np.clip(d*SUNANG*sfp,0.75,18).astype(np.float32); sh=np.zeros(lz.shape,np.float32)
+    for i in range(20):                                   # 2: penumbra = distancia x tamano del sol
+        r,a=vogel(i,20); zz=rmn(zl,lx+np.cos(rot+a+1.3)*r*w,ly+np.sin(rot+a+1.3)*r*w); sh+=(zz<=lz+bias)
+    return sh/20
+def gi(sc,P,N,msk,L,sunc,sunEl,litf,nray=48):
+    idx=np.nonzero(msk.ravel())[0]; p=P.reshape(-1,3)[idx]; n=N.reshape(-1,3)[idx]; K=len(idx); E=np.zeros((K,3),np.float32); rng=np.random.default_rng(3)
+    a=np.where(np.abs(n[:,1:2])<0.9,np.array([[0,1.0,0]]),np.array([[1.0,0,0]])); t=nz(np.cross(a,n)); b=np.cross(n,t)
+    eup=0.5*(SKYZ+SKYH)*0.8; Lg=GRASS*(sunc*np.sin(np.deg2rad(sunEl))+eup); ambh=eup*0.5; o=p+n*0.0008; ph0=rng.random(K)
+    for r in range(nray):
+        u1=(r+rng.random(K))/nray; ph=2*np.pi*(ph0+r*0.6180339887); rr=np.sqrt(u1); d=t*(rr*np.cos(ph))[:,None]+b*(rr*np.sin(ph))[:,None]+n*np.sqrt(1-u1)[:,None]
+        tri=sc.gr.intersects_first(o,d); hit=tri>=0
+        Lr=np.where(d[:,1:2]>=0,sky_rad(d),Lg).astype(np.float32)
+        if hit.any():
+            h=tri[hit]; c=sc.gC[h]; nh=sc.gN[h]@L; nh=np.where(sc.gH[h],np.abs(nh)*0.6,np.clip(nh,0,1)); Lr[hit]=sc.gAlb[h]*(sunc*(nh*litf(c))[:,None]+ambh)
+        E+=Lr
+    out=np.zeros(msk.shape+(3,),np.float32); out.reshape(-1,3)[idx]=E/nray; return out
+def aces(x): return np.clip(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14),0,1)
+def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True):
+    W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([0,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
+    S=sc.proj(R,C,dist,fpx,W,H); zb,tid,bc=rast(S[F,0],S[F,1],S[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,H,0.35)
+    b=np.concatenate([bc,1-bc.sum(2,keepdims=True)],2); t=np.maximum(tid,0); f=F[t]
+    itp=lambda A:A[f[...,0]]*b[...,0:1]+A[f[...,1]]*b[...,1:2]+A[f[...,2]]*b[...,2:3]
+    uv=itp(sc.UV).astype(np.float32); uv2=itp(sc.UV2).astype(np.float32); N=nz(itp(sc.N)); P=itp(sc.V); m=tid>=0
+    ishair=(sc.K[t]==1)&m; iseye=(sc.M[t]==2)&m; isskin=m&~ishair&~iseye; skf=isskin.astype(np.float32)
+    alb=(np.where((sc.M[t]==1)[...,None],bil(sc.hair2,uv2[...,0],uv2[...,1])[...,:3],bil(sc.face,uv[...,0],uv[...,1])[...,:3]).astype(np.float32)/255)**2.2
+    az=np.deg2rad(sunAz);el=np.deg2rad(sunEl); L=np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
+    up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); yy=np.cross(L,xx); RL=np.stack([xx,yy,L]); SW=3000; sfp=SW/0.36
+    SL=sc.proj(RL,C,1.0,sfp,SW,SW,ortho=True); zl,ltid,_=rast(SL[F,0],SL[F,1],SL[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,SW,SW,0.35)
+    zsk=np.where((ltid>=0)&(sc.K[np.maximum(ltid,0)]!=1),zl,-1e9).astype(np.float32)      # para la luz que cruza la piel solo cuenta piel que ve el sol (el pelo iluminado no es entrada)
+    q=(P-C)@RL.T; lx=(sfp*q[...,0]+SW/2).astype(np.float32); ly=(-sfp*q[...,1]+SW/2).astype(np.float32); lz=(-(1.0-q[...,2])).astype(np.float32)
+    eye=C+R.T@np.array([0,0,dist]); Vw=nz(eye-P); nl=(N*L).sum(-1).astype(np.float32); nv=np.clip((N*Vw).sum(-1),0,1); Hh=nz(Vw+L); nh=np.clip((N*Hh).sum(-1),0,1)
+    rot=np.random.default_rng(11).uniform(0,2*np.pi,m.shape).astype(np.float32); sh=pcss(zl,lx,ly,lz,nl,sfp,rot)
+    zc=cv2.remap(cv2.GaussianBlur(np.where(zl>-1e8,zl,0).astype(np.float32),(0,0),2),lx,ly,cv2.INTER_LINEAR); thick=np.clip(zc-lz,0,0.2)
+    sunc=np.array([1.0,0.95,0.86],np.float32)*sun
+    # ---- luz global: rayos desde cada punto (a 1/ss de resolucion), por clase (pelo / resto) para no mezclar al agrandar
+    def litf(c):
+        qq=(c-C)@RL.T; ix=np.clip((sfp*qq[:,0]+SW/2).astype(int),0,SW-1); iy=np.clip((-sfp*qq[:,1]+SW/2).astype(int),0,SW-1); return (zl[iy,ix]<=-(1.0-qq[:,2])+0.002).astype(np.float32)
+    o=ss//2; Pl=P[o::ss,o::ss]; Nl=N[o::ss,o::ss]; ml=m[o::ss,o::ss]; hl=ishair[o::ss,o::ss]
+    if gion:
+        El=gi(sc,Pl,Nl,ml,L,sunc,sunEl,litf); Ea=np.zeros(m.shape+(3,),np.float32)
+        for cls,full in ((hl,ishair),(ml&~hl,m&~ishair)):
+            wq=cv2.GaussianBlur(cls.astype(np.float32),(0,0),1.2); e=np.stack([cv2.GaussianBlur(El[...,i]*cls,(0,0),1.2)/np.maximum(wq,1e-3) for i in range(3)],-1)
+            Ea=np.where(full[...,None],cv2.resize(e,(W,H),interpolation=cv2.INTER_LINEAR),Ea)
+    else: Ea=(np.array([0.55,0.68,0.95],np.float32)*0.34*(0.6+0.4*N[...,1:2])).astype(np.float32)
+    # ---- piel
+    E=(np.clip(nl,0,1)*sh)[...,None]*sunc
+    if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
+    trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True)*sunc; trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
+    a2=np.sqrt(alb); X=(E+Ea+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
+    Xs=np.stack([sum(w*mblur(X[...,i],skf,sg/mmpx) for w,sg in prof[i]) for i in range(3)],-1); dif=a2*(0.35*X+0.65*Xs)
+    fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5; D=lambda a:a*a/(np.pi*(nh*nh*(a*a-1)+1)**2)
+    spS=((0.7*D(0.42)+0.3*D(0.24))*fr*np.clip(nl,0,1)*sh)[...,None]*sunc*0.34
+    Rf=2*(N*Vw).sum(-1,keepdims=True)*N-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
+    spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55          # reflejo del cielo en la piel de canto, tapado por la oclusion
+    colS=dif+spS+spE
+    # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
+    Tn=sc.Pv[t]; tl=(Tn*L).sum(-1); tv=(Tn*Vw).sum(-1); sTL=np.sqrt(np.clip(1-tl*tl,0,1)); sTV=np.sqrt(np.clip(1-tv*tv,0,1)); cR=np.clip(sTL*sTV-tl*tv,0,1); shh=sh[...,None]
+    difH=(np.clip(0.2+0.8*sTL,0,1)*np.clip(nl*0.55+0.45,0,1))[...,None]*shh; hc=np.clip(alb*2.2,0,1)
+    TT=(np.clip(-(L*Vw).sum(-1),0,1)**3)[...,None]*np.exp(-thick[...,None]*300)*np.sqrt(hc)*1.6
+    colH=hc*(difH*sunc*0.9+Ea*1.6)+(0.045*cR[...,None]**70+0.30*hc*cR[...,None]**12)*shh*sunc+TT*sunc
+    col=np.where(ishair[...,None],colH,colS)
+    for c in EYE:
+        d=nz(P-c); me=iseye&(np.linalg.norm(P-c,axis=-1)<ER*1.05)
+        if not me.any(): continue
+        g=nz(np.array([0.0,-0.03,1.0])); ct=(d*g).sum(-1); ex=d[...,0]-g[0]*ct; ey=d[...,1]-g[1]*ct; rr=np.sqrt(ex*ex+ey*ey)/0.49
+        ir=bil(sc.iris,(0.5+ex/0.49*0.235).astype(np.float32),(0.5-ey/0.49*0.235).astype(np.float32)).astype(np.float32)/255
+        ir=ir**2.2*1.6; scl=np.array([0.80,0.74,0.70],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
+        ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
+        ce=base*((0.25+0.75*ne)[...,None]*shh*sunc*0.8+Ea*1.25)+(he**900*6+he**120*0.25)[...,None]*shh*sunc+0.03*env_rad(re,GRASS*sunc*np.sin(el))
+        col=np.where(me[...,None],ce,col)
+    # ---- fondo: cancha y tribuna fuera de foco
+    gy,gx=np.mgrid[0:H0,0:W0].astype(np.float32); dc=np.stack([(gx+0.5-W0/2)/(fpx/ss),(H0/2-gy-0.5)/(fpx/ss),-np.ones_like(gx)],-1); dw=nz(dc@R); y=dw[...,1:2]
+    nzg=cv2.GaussianBlur(np.random.default_rng(5).random((H0,W0)).astype(np.float32),(0,0),3)[...,None]
+    bg=np.where(y>0.16,sky_rad(dw)*1.15,np.where(y>0.0,np.array([0.16,0.17,0.20],np.float32)*(0.5+1.2*nzg),np.array([0.05,0.105,0.035],np.float32)*(sunc*np.sin(el)+0.4)*(0.75+0.5*nzg)))
+    bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bg=cv2.resize(bg,(W,H),interpolation=cv2.INTER_LINEAR)
+    col=np.where(m[...,None],col,bg); col=aces(col*expo)**(1/2.2)
+    return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
+VIEWS={'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=1800,cy=1.69,cz=0.05),
+       'contraluz':dict(yaw=24,pitch=-3,sunAz=152,sunEl=30,fpx=1800,cy=1.69,cz=0.05,expo=0.85),
+       'ojos_y_cejas_sol_alto':dict(yaw=12,pitch=-2,sunAz=-38,sunEl=56,fpx=3800,cy=1.705,cz=0.12),
+       'perfil_sol_bajo':dict(yaw=-74,pitch=-2,sunAz=-128,sunEl=16,fpx=1900,cy=1.685,cz=0.04,expo=0.6)}
+if __name__=='__main__':
+    import os; from PIL import Image
+    out=sys.argv[1]; name=sys.argv[2]; gion=(len(sys.argv)<4 or sys.argv[3]!='plano')
+    sc=Scene(['/tmp/mr/strands_full.npz','/tmp/mr/fill.npz'],'/tmp/mr/out/tex/face_bsm_alp.png'); own=np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
+    sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prep(sc)
+    pw=int(os.environ.get('PW','760')); kw=dict(VIEWS[name]); kw['fpx']=kw['fpx']*pw/760
+    Image.fromarray(render(sc,W=pw,H=pw,gion=gion,**kw)).save(out); print(out)
