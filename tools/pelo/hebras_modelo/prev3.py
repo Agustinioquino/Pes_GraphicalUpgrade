@@ -47,8 +47,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     b=np.concatenate([bc,1-bc.sum(2,keepdims=True)],2); t=np.maximum(tid,0); f=F[t]
     itp=lambda A:A[f[...,0]]*b[...,0:1]+A[f[...,1]]*b[...,1:2]+A[f[...,2]]*b[...,2:3]
     uv=itp(sc.UV).astype(np.float32); uv2=itp(sc.UV2).astype(np.float32); N=nz(itp(sc.N)); P=itp(sc.V); m=tid>=0
-    ishair=(sc.K[t]==1)&m; iseye=(sc.M[t]==2)&m; isskin=m&~ishair&~iseye
+    ishair=(sc.K[t]==1)&m; iseye=(sc.M[t]==2)&m; isskin=m&~ishair&~iseye&(sc.M[t]<3)
     alb=np.where((sc.M[t]==1)[...,None],bil(sc.hair2,uv2[...,0],uv2[...,1])[...,:3],bil(sc.face,uv[...,0],uv[...,1])[...,:3]).astype(np.float32)/255
+    if getattr(sc,'oral',None) is not None: alb=np.where((sc.M[t]==4)[...,None],bil(sc.oral,uv[...,0],uv[...,1])[...,:3].astype(np.float32)/255,alb)
     alb=alb**2.2
     az=np.deg2rad(sunAz);el=np.deg2rad(sunEl); L=np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
     up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); yy=np.cross(L,xx); RL=np.stack([xx,yy,L]); SW=3000; sfp=SW/0.36
@@ -64,6 +65,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     sky=np.array([0.55,0.68,0.95],np.float32)*amb*(0.6+0.4*N[...,1:2]); sunc=np.array([1.0,0.93,0.82],np.float32)*sun
     # ---- piel: difusa -> dispersion en pantalla (rojo llega mas lejos) + luz que atraviesa lo fino (orejas, aletas de la nariz)
     E=(np.clip(nl,0,1)*sh)[...,None]*sunc; sk=isskin.astype(np.float32)[...,None]
+    if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
     Es=np.concatenate([mblur(E[...,i:i+1]*1.0,sk,sg/mmpx)[...,None] if False else mblur(E[...,i],isskin.astype(np.float32),sg/mmpx)[...,None] for i,sg in ((0,3.6),(1,1.5),(2,0.8))],-1)
     Es=0.45*E+0.55*Es
     trans=np.exp(-thick[...,None]/np.array([0.0075,0.0028,0.0018]))*(np.clip(0.3-nl,0,1)*(1-sh)*np.clip((thick-0.0015)/0.003,0,1))[...,None]*sunc*0.30
@@ -71,6 +73,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     a=0.38; D=a*a/(np.pi*(nh*nh*(a*a-1)+1)**2); fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5
     spS=(D*fr*np.clip(nl,0,1)*sh)[...,None]*sunc*0.35
     colS=alb*(Es+trans+sky)+spS
+    if getattr(sc,'oral',None) is not None:        # interior de la boca: sombra real de labios y dientes (mapa de sombras) + oclusion de la cavidad hacia la garganta
+        ism=(sc.M[t]==4)&m; cav=np.clip((P[...,2]-sc.mz[0])/(sc.mz[1]-sc.mz[0]),0,1); k=sc.mfx
+        dM=E*(1-k+k*(0.40+0.60*cav))[...,None] if k>0 else (np.clip(nl,0,1))[...,None]*sunc
+        aM=sky*(1-k+k*(0.12+0.88*cav**1.6))[...,None]
+        a2=0.16; D2=a2*a2/(np.pi*(nh*nh*(a2*a2-1)+1)**2); sp2=(D2*fr*np.clip(nl,0,1)*(sh if k>0 else 1))[...,None]*sunc*0.5*(0.3+0.7*cav)[...,None]
+        colS=np.where(ism[...,None],alb*(dM+aM)+sp2,colS)
     # ---- pelo: Marschner simplificado (R, TRT con color, TT a contraluz) + sombra en volumen
     Tn=sc.Pv[t]; tl=(Tn*L).sum(-1); tv=(Tn*Vw).sum(-1); sTL=np.sqrt(np.clip(1-tl*tl,0,1)); sTV=np.sqrt(np.clip(1-tv*tv,0,1))
     cR=np.clip(sTL*sTV-tl*tv,0,1); vol=np.exp(-thick*420)[...,None]; shh=np.maximum(sh[...,None],0.0)
@@ -90,6 +98,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1)
         ce=base*((0.25+0.75*ne)[...,None]*sh[...,None]*sunc*0.8+sky*1.1)+(he**900*6+he**120*0.25)[...,None]*sh[...,None]*sunc
         col=np.where(me[...,None],ce,col)
+    col=np.where(((sc.M[t]==3)&m)[...,None],np.array([0.035,0.012,0.012],np.float32)*(0.4+0.6*sh[...,None]),col)      # fondo oscuro de la boca (sin modelo de boca)
     bgv=np.linspace(0,1,H)[:,None,None]; bg=np.array([0.20,0.27,0.36],np.float32)*(1-bgv)+np.array([0.10,0.13,0.12],np.float32)*bgv
     col=np.where(m[...,None],col,bg); col=col/(1+col*0.35); col=np.clip(col,0,1)**(1/2.2)
     col=cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA)
