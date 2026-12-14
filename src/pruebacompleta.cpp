@@ -281,11 +281,22 @@ static const PcTema kTemas[] = {
     { "Viento", "viento", "viento", "viento|inercia|banderin", "", "viento", false, true, false },
     { "Kits y ropa", "kits", "kits|ropa", "kits|tela|camiseta|dorsal", "", "ropa", false, false, false },
     { "Torso y cuerpo", "torso", "cuerpo", "torso|cuerpo|musculatura|cuello", "", "piel|esqueleto", false, false, false },
-    { "Pelo, cejas y vello", "pelo", "pelo", "pelo|ceja|vello|pesta|barba", "", "cejas", false, false, false },
+    { "Pelo, cejas y vello", "pelo", "pelo", "pelo|ceja|vello|pesta|barba", "", "cejas|pelo", true, false, false },
     { "Pasto y cancha", "pasto", "pasto|cancha", "pasto", "", "pasto", false, false, false },
     { "Estadio y publico", "estadio", "estadio", "publico|estadio|carteles", "", "", false, false, false },
     { "Color y post-procesado", "post", "color|post", "", "", "", false, false, false },
     { "Todo el mod (largo)", "todo", "*", "", "", "*", true, true, true },
+    // (14/12 68b8mw, Agustin: "realice una prueba de diagnostico de los ojos ... pero no hay una prueba para eso") ojos y pestanas: cada
+    // tarjeta de ojos / iris / pupila / pestanas dada vuelta y cada opcion, con el sol en varias posiciones (la luz del iris, la pupila).
+    // Va despues de "Todo el mod" para no correr los numeros de los temas que ya estan elegidos en el menu
+    { "Ojos y pestanas", "ojos", "", "ojos|iris|pupila|pesta", "gesto|expresi|cerrar / abrir", "cejas|ojos", true, false, false },
+    // (14/12 tc7k1c, Agustin: "una prueba de diagnostico como hacemos ahora con la camara normal, quitando las opciones de cuerpo musculatura y
+    // enfocandolo en lo visual y la luz sombras, reactividad detalles piel, kits, detalles ropa, pelo") todo lo visual de una vez, sin el cuerpo
+    // (musculatura, fisica, animaciones, gestos), con el sol en varias posiciones; y la boca por separado
+    { "Visual: luz, sombras, piel, kits y pelo", "visual", "iluminaci|sombras|cancha y cielo|piel|sudor|cara|kits|ropa|pelo|color|post",
+        "", "musculatura|fisica|simulacion|animaci|clips|gesto|expresi|editor|esqueleto|teselacion|inflar|ver a traves|cuadricula|rendimiento|comparar|sin short|ocultar",
+        "piel|cejas|ojos|pelo|ropa|boca", true, false, false, "cuerpo|viento|estadio" },
+    { "Boca y dientes", "boca", "", "boca|diente|encia|lengua|labio", "gesto|expresi", "boca", false, false, false },
     // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
     // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
     // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya
@@ -334,10 +345,10 @@ static bool TemaHasView(int tema, const DebugParam& d) {
 // nombre de cada vista para la foto (615 y 429 tienen una vista por valor)
 static std::string ViewLabel(const DebugParam& d, float v) {
     static const char* const k615[] = { "", "oclusion final", "luz de ambiente (blanco) o de sol (negro)", "oclusion de entrada", "oclusion del juego", "GTAO sola", "capsulas", "micro sombras",
-        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo" };
+        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo", "sombra del juego contra la del mapa" };
     static const char* const k429[] = { "", "luz difusa", "luz especular", "normales", "normales de mundo", "albedo", "profundidad", "oclusion", "sombra del sol", "solo luz", "material" };
     const int i = (int)lroundf(v);
-    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 12) return std::string("luz real ") + k615[i];
+    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 13) return std::string("luz real ") + k615[i];
     if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
     return d.name;

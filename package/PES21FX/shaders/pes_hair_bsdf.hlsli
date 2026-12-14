@@ -109,5 +109,14 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   tt = tt / (1.0 + 0.35 * tt);                                             // a contraluz perfecto no quema: el color del pelo se sigue viendo
   dif = lightC * (Dms * visS + PES_HB_PI * TRT * relTRT * visS * gR + tt);
   spc = lightC * (PES_HB_PI * R * visS * gR * 1.6);
+  // (14/12, pedido del hilo padre para las pruebas por tema) VISTAS DE DIAGNOSTICO, fila 641.y: 1 = direccion de cada hebra en color
+  // (vista de la pasada de luz, 0.5 + 0.5 T), 2 = pigmento (rojo) y numero de hebra (verde), 3 = solo la luz de fibras (R + TT + TRT,
+  // sin la difusa entre fibras). Van al buffer de luz difusa (la composicion las multiplica por el color del pelo) y sin brillo.
+  float dbgV = IniParams.Load(int2(641, 0)).y;
+  if (dbgV > 0.5) {
+    if (dbgV < 1.5) { dif = T * 0.5 + 0.5; spc = 0.0; }
+    else if (dbgV < 2.5) { dif = float3(h.pig, h.jit, 0.0); spc = 0.0; }
+    else { dif = lightC * (PES_HB_PI * TRT * relTRT * visS * gR + tt); }
+  }
 }
 #endif

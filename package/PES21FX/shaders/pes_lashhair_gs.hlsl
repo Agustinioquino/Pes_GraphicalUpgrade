@@ -24,16 +24,32 @@
 //    a lo largo de ese lado. Sirve para cualquier trazado de UV de cualquier cara (cada cara trae su face_eyelash_alp propia).
 // Fila 562: w = 2 hebras | y = curva (1 = la de la vista previa) | x = cantidad (0 = la de la vista previa; 1 = +25 %...) |
 // z = sombra de contacto. (08/12) Se dibujan con el ojo de 30 px o mas en pantalla; mas chico se ve la tira del juego (pes_lashhair_near.hlsli). Con PES_SHADOW: la sombra del pelo sobre el ojo / parpado.
-#define PES_SEGC 4           // tramos del pelo por celda de la tira (la tira del juego tiene 2 filas de celdas: 8 por pelo)
-#define PES_HPI 3            // pelos por instancia: 3 x 10 vertices x 24 escalares = 720 (tope 1024)
-#define PES_INST 12          // hasta 36 lugares de pelo por celda
+// (14/12 07:43, Agustin: "que sea un modelo 3d real y no un plano en textura, fijate que algunos pelos quedaron flotando") v4:
+// la v3 dibujaba cada pelo por tramos SOBRE cada celda de la tira (el plano de la textura) y cada celda extrapolaba solo su
+// triangulo de arriba: entre filas el tramo no empalmaba (pelos cortados / flotando) y todos quedaban en la sabana de la tira.
+// Ahora cada pelo es un TUBO 3D ENTERO que dibuja solo la celda de su raiz: raiz pegada al borde de la tira (el borde del parpado),
+// sale en la direccion de la tira original en ese lugar (respeta posicion / orientacion de la original y sigue parpadeo y gestos),
+// cada pelo con su propio angulo de salida (filas a distinta altura) y abanico, y se curva en 3D hacia arriba (abajo: hacia abajo)
+// cada vez mas hacia la punta. Bandas pintadas que empiezan en medio de la tira (pelos flotando de la original) no plantan pelos.
+#define PES_SEG4 8           // tramos por pelo (el pelo entero en una celda)
+#define PES_HPI 2            // pelos por instancia: 2 x 18 vertices x 24 escalares = 864 (tope 1024)
+#define PES_INST 17          // hasta 34 lugares de pelo por celda (111009: 33 como mucho)
+#define PES_ANG_UP 0.45      // cuanto gira la punta en todo el largo (radianes: ~26 grados arriba, ~17 abajo)
+#define PES_ANG_LO 0.35
+// (14/12 07:55, Agustin: "las pestanas de abajo no me convencen, mira las originales y adaptalas al 3d tomando eso como inspiracion")
+// las de abajo originales: mechones en cuna (4-7 pelos que se juntan en la punta) cada ~1.5 mm, inclinados hacia la sien, tupidas
+#define PES_LO_KEEP 1.6      // cantidad abajo (antes 0.85)
+#define PES_LO_CLUMP 0.35    // se suma a la fuerza del mechon (0.45..0.65 -> 0.80..0.95)
+#define PES_LO_SLANT 0.35    // inclinacion hacia la sien (u = 0)
+#define PES_ELEV_UP 0.12     // desvio del angulo de salida entre pelos (filas)
+#define PES_ELEV_LO 0.08
 // (14/12 07:02, Agustin: "se ven pobres, pequenas, de baja calidad y poca cantidad") v3b: mas pelos, mas largos (pasan el borde de
 // la tira, que cortaba las puntas), mas gruesos y con la punta despegada de la tira (volumen). Misma cuenta en tools/pestanas/lash_v3.py.
 #define PES_DENS 2.4         // v3d 07:05 "la original es mejor": entre v3 (2.7) y v3c (1.7)
-#define PES_EXT_UP 1.08
-#define PES_EXT_LO 1.00
+#define PES_EXT_UP 1.00      // (v4) de frente el tubo 3D curvado hacia arriba se ve mas largo que el plano
+#define PES_EXT_LO 1.15      // (14/12 07:55) abajo como la original: mas largas, en mechones y tupidas
 #define PES_W_UP 0.000085    // medio ancho en la raiz: se lee de frente (v3 0.000055)
-#define PES_W_LO 0.000055    // (v3 0.000037)
+#define PES_W_LO 0.000065    // (v3 0.000037)
 #define PES_CURL_UP 0.18
 #define PES_CURL_LO 0.08
 #define PES_KSLOT 267.0      // lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
@@ -132,7 +148,7 @@ float SpotA(float u, float v) {
 }
 
 [instance(PES_INST)]
-[maxvertexcount(PES_HPI * (PES_SEGC + 1) * 2)]
+[maxvertexcount(PES_HPI * (PES_SEG4 + 1) * 2)]
 void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInstanceID, inout TriangleStream<GSOut> outS)
 {
   float4 P = IniParams.Load(int2(562, 0));
@@ -206,6 +222,9 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       float dist = 1.0 - tProf.SampleLevel(sLin, float2(uR, vS), 0).a;
       if (dist <= 0.0) continue;                                   // fuera de las bandas pintadas
       vTop = vS - dist;                                            // fila de raices de la banda
+      if (!(vTop <= vmin + 0.03 && vmin - vTop < 0.06)) continue;  // (v4) solo la celda de la raiz dibuja (el pelo entero)
+      // y solo bandas que empiezan en el BORDE de la tira (parpado): arriba de la raiz tiene que haber hueco sin pintar
+      if (vTop > 0.04 && tProf.SampleLevel(sLin, float2(uR, vTop - 0.04), 0).r > 0.10) continue;
       float4 pt = tProf.SampleLevel(sLin, float2(uR, vTop + 0.03), 0);
       cov = pt.r; vLen0 = max(pt.g * 0.5 + 0.02, 0.04); off = (pt.b - 0.5) / 16.0;
     } else {
@@ -214,57 +233,61 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       [loop] for (int s2 = 1; s2 <= 24; s2++) { if (SpotA(uR, vmin + 0.02 * s2) < 0.05) break; ph = 0.02 * s2; }
       vLen0 = max(ph, 0.04);
     }
-    float keep = (lower ? 0.85 : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / PES_DENS;
-    keep *= 1.0 - 0.6 * saturate((uR - 0.78) / 0.2);               // lagrimal: mas ralas
+    float keep = (lower ? PES_LO_KEEP : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / PES_DENS;
+    keep *= 1.0 - (lower ? 0.3 : 0.6) * saturate((uR - 0.78) / 0.2);   // lagrimal: mas ralas (abajo menos: la original sigue con mechones)
     if (PesRnd(seed) > keep) continue;
     bool stray = PesRnd(seed) < 0.08;                              // pelos sueltos que se cruzan
     uint cs = PesHash((uint)round((uR + off) * 400.0) * 31u + (lower ? 1u : 0u));   // semilla del mechon
     float lenC = 0.85 + 0.3 * PesRnd(cs);
     float clumpS = 0.45 + 0.2 * PesRnd(cs);
+    if (lower) clumpS = min(clumpS + PES_LO_CLUMP, 0.95);           // abajo: mechones en cuna como la original
     float medial = saturate((uR - 0.75) / 0.25);
-    float vLenS = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);   // largo pintado
-    float vLen = vLenS * (lower ? PES_EXT_LO : PES_EXT_UP);
-    float wB = (lower ? PES_W_LO : PES_W_UP) * (0.8 + 0.4 * PesRnd(seed));   // medio ancho en la raiz (0.075 / 0.11 mm)
+    float vLenS = (1.0 - (lower ? 0.25 : 0.45) * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);   // largo pintado
+    float Lm = vLenS * (lower ? PES_EXT_LO : PES_EXT_UP) * lenV;   // largo en metros
+    float wB = (lower ? PES_W_LO : PES_W_UP) * (0.8 + 0.4 * PesRnd(seed));   // medio ancho en la raiz
+    wB *= clamp(Lm / 0.003, 0.5, 1.0);                              // los cortos (lagrimal) tambien mas finos: no quedan puntos
     float fanS = (uR - 0.5) * 2.0;                                 // -1 rabillo .. +1 lagrimal
     float fan = sign(fanS) * pow(abs(fanS), 1.4) * 0.30 * spread;
     float twist = PesGauss(seed) * (stray ? 0.3 : 0.12) * spread;
-    float jit = PesGauss(seed) * (stray ? 0.12 : 0.05);
-    float lift = 0.00012 * PesRnd(seed);                           // filas: algunas raices apenas mas afuera
+    float elev = PesGauss(seed) * (lower ? PES_ELEV_LO : PES_ELEV_UP) * (stray ? 2.0 : 1.0);
+    float ang = (lower ? PES_ANG_LO : PES_ANG_UP) * (0.75 + 0.5 * PesRnd(seed)) * clamp(P.y / 0.74, 0.5, 2.0);
+    float depth = PesRnd(seed) * (lower ? 0.00025 : 0.0004);       // filas: raices un poco mas adentro del borde
     float tone = floor(PesRnd(seed) * 8.0);
     // LOD estable: un pelo mas fino que el minimo (~1.2 px) queda solo con probabilidad de su ancho (los que quedan engordan)
     if (P75.z < 0.5 && PesRnd(seed) > clamp(wB / max(pxV0 * 0.6, 1e-9) * 1.6, 0.4, 1.0)) continue;
-    if (prof && vmin - vTop >= 0.98 * vLenS) continue;             // despues de la punta pintada: la dibuja la celda de la punta
-    float tA = saturate((vmin - vTop) / vLen), tB = prof ? saturate((vBot - vTop) / vLen) : 1.0;
-    if (vBot - vTop >= 0.98 * vLenS) tB = 1.0;                     // celda de la punta: sigue derecho fuera de la tira
-    if (vmin - vTop < 0.012) tA = 0.0;                             // la celda de la raiz dibuja desde la raiz
-    if (tB - tA < 1e-3) continue;
     // color: castano oscuro; el de la textura de la cara si lo trae (con la mascara en .r no hay color)
     float3 baseCol = float3(0.085, 0.058, 0.044);
     if (!g_useR) { float3 tc = tLash.SampleLevel(sLin, float2(uR, vTop + 0.06), 2).rgb;
       float lum = dot(tc, float3(0.2126, 0.7152, 0.0722));
       if (lum > 0.005 && lum < 0.35) baseCol = lerp(baseCol, tc, 0.6); }
-    float3 pts[PES_SEGC + 1]; float tt[PES_SEGC + 1];
-    [unroll] for (uint j = 0; j <= PES_SEGC; j++) {
-      float t = lerp(tA, tB, (float)j / PES_SEGC);
-      float sm = smoothstep(0.3, 1.0, t);
-      float du = vLen * asp * (fan * (0.25 * t + 0.5 * t * t) + twist * (0.3 * t + 0.5 * t * t));
-      if (!stray) du += off * clumpS * sm;
-      float2 uvh = float2(uR + du, vTop + t * vLen);
-      float curlO = (lower ? PES_CURL_LO : PES_CURL_UP) * t * t * vLen * lenV;   // la punta se curva hacia arriba (abajo: hacia abajo)
-      pts[j] = P0 + dPdu * (uvh.x - uv0.x) + dPdv * (uvh.y - uv0.y) + fn * (lift + jit * t * vLen * lenV) + (lower ? -upV : upV) * curlO;
-      tt[j] = t;
+    // el tubo: raiz en el borde de la tira, sale con la direccion de la tira (dPdv) + su angulo propio, gira en 3D hacia cdir
+    float3 tL = dPdu / max(lenU, 1e-9), d0 = dPdv / max(lenV, 1e-9);
+    float3 dir0 = normalize(d0 * cos(elev) + fn * sin(elev) + tL * (0.55 * fan + 0.45 * twist - (lower ? PES_LO_SLANT : 0.0)));
+    float3 cdir = lower ? -upV : upV;
+    cdir = cdir - dir0 * dot(cdir, dir0);
+    cdir = dot(cdir, cdir) > 1e-6 ? normalize(cdir) : fn;
+    float3 pull = stray ? float3(0, 0, 0) : tL * (off * clumpS * lenU);   // las puntas de un mechon se juntan
+    float3 root = P0 + dPdu * (uR - uv0.x) + dPdv * (max(vTop, vmin) - uv0.y) - fn * (0.3 * depth);
+    float3 pts[PES_SEG4 + 1];
+    pts[0] = root;
+    float3 pc = root;
+    [unroll] for (uint j = 1; j <= PES_SEG4; j++) {
+      float tm = ((float)j - 0.5) / PES_SEG4, t = (float)j / PES_SEG4;
+      float a = ang * pow(tm, 1.5);
+      pc += normalize(dir0 * cos(a) + cdir * sin(a)) * (Lm / PES_SEG4);
+      pts[j] = pc + pull * smoothstep(0.3, 1.0, t);
     }
-    [unroll] for (uint ring = 0; ring <= PES_SEGC; ring++) {
-      float t = tt[ring];
+    [unroll] for (uint ring = 0; ring <= PES_SEG4; ring++) {
+      float t = (float)ring / PES_SEG4;
       float3 pp = pts[ring];
-      float3 tanR = normalize(pts[min(ring + 1, PES_SEGC)] - pts[ring > 0 ? ring - 1 : 0]);
+      float3 tanR = normalize(pts[min(ring + 1, PES_SEG4)] - pts[ring > 0 ? ring - 1 : 0]);
       // tallo parejo hasta el 60 % y punta muy afinada (ultimo 40 %)
       float wid = max(wB * pow(saturate((1.0 - t) / 0.4), 0.7) * (1.0 - 0.12 * t), 0.000004);
       float pxV = 2.0 * abs(pp.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);
       float cv = P75.z > 0.5 ? 1.0 : saturate(wid / max(pxV * 0.75, 1e-9));
       wid = max(wid, pxV * (P75.z > 0.5 ? 1.25 : 0.6));   // medio ancho: minimo ~1.2 px (el TAA lo afina)
 #ifdef PES_SHADOW
-      { float hgt = 0.0004 + t * vLen * lenV * 0.35;               // la sombra cae sobre el ojo / parpado, corrida segun la luz
+      { float hgt = 0.0004 + t * Lm * 0.35;                        // la sombra cae sobre el ojo / parpado, corrida segun la luz
         pp = pp - Ls * (hgt / max(nl, 0.25)); wid = wid * 1.4 + hgt * 0.04; }   // (13/12) menos ancha: antes 1.8 (se apilaban)
 #endif
       float3 V = normalize(-pp);
@@ -280,7 +303,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
         // pestanas (las cejas siguen igual). Fuerza = sol sobre el parpado x cobertura del pelo (uno fino tapa menos luz).
         o.tw = float3(t, side, 100.0 + saturate(sunK * (0.35 + 0.65 * saturate(wB / max(pxV * 0.75, 1e-9)))));
 #else
-        o.tw = float3(t, side, clamp(cv, 0.02, 0.98) + 2.0 * tone);
+        o.tw = float3(t, side, clamp(cv, 0.02, 0.98) + 2.0 * tone + 64.0);   // (14/12) + 64 = capa 4: marca de PESTANA para pes_brow_ps (transmision)
 #endif
         o.motion = motion;
         o.viewV = V;

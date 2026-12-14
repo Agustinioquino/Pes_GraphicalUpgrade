@@ -2840,7 +2840,7 @@ void main(
       o0.xyz = c89;
     } }
   { int v615 = (int)(IniParams.Load(int2(615,0)).x + 0.5);   // (03/12 sg9jj5) 615 vista real de la luz (ver arriba)
-    if (v615 >= 1 && v615 <= 12) {
+    if (v615 >= 1 && v615 <= 13) {
       float3 c615 = 0.0;
       if (v615 == 1) c615 = pesVAoD;
       else if (v615 == 2) c615 = pesVAmb;
@@ -2864,6 +2864,16 @@ void main(
       }
       else if (v615 == 10) c615 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
       else if (v615 == 11) c615 = pesVDif;
+      // (14/12 tc7k1c, Agustin: "algunas sombras se ven desplazadas") 13 = SOMBRA DEL JUEGO CONTRA LA DEL MAPA DE SOMBRAS: gris = coinciden,
+      // ROJO = la mascara del juego (t14) dice sombra y el mapa de sombras del sol dice luz (techo / tribuna, que no estan en el mapa, o sombra
+      // corrida), AZUL = el mapa dice sombra y la mascara luz. Lo que use t14 (oclusion nueva 613, micro-sombras) oscurece donde se ve rojo
+      else if (v615 == 13) {
+        float4 s13 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
+        float m13 = PESShOne(s13) ? smoothstep(0.1, 0.6, saturate(s13.x)) : saturate(s13.x);
+        float l13 = (zsk > 0.05 && zsk < 400.0) ? PES445Lit(Pgeo * 0.997) : 1.0;
+        float g13 = 0.25 + 0.5 * saturate(pesVRaw);
+        c615 = (m13 < 0.5 && l13 > 0.5) ? float3(0.95, 0.10, 0.10) : ((m13 > 0.5 && l13 < 0.5) ? float3(0.10, 0.30, 0.95) : g13.xxx * (m13 > 0.5 ? 1.0 : 0.45));
+      }
       else c615 = pesVSpc;
       o0.xyz = max(c615, 0.0);
     } }

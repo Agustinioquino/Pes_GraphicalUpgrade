@@ -87,6 +87,8 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // (07/11) tw.z = cobertura + 2 x tono de la hebra (0..7, igual en toda la hebra)
   float sK = floor(i.tw.z * 0.5), covZ = i.tw.z - 2.0 * sK;
   float sL = floor(sK / 8.0), sJ = (sK - 8.0 * sL) / 7.0, layQ = sL / 3.0;   // (08/11) tono 0..7 + capa 0..3 (pestanas: capa 0)
+  bool isLash = sL > 3.5;   // (14/12) capa 4 = pestana v4 (pes_lashhair_gs); las cejas nunca pasan de la capa 3
+  if (isLash) { sL = 0.0; layQ = 0.0; }
   // (08/11 v, Agustin: "su definicion con el antialiasing") SIN tramado por pixel: el GS ya descarta hebras enteras (LOD estable)
   // y las que llegan son opacas. tw.z (covZ) es ahora la RESOLUCION de la hebra (1 = 1.5 px o mas de ancho real, 0 = mucho mas fina)
   float res = saturate(covZ);
@@ -128,6 +130,19 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
       float kb = smoothstep(0.05, 0.75, dot(-L, normalize(i.viewV))) * saturate(pesBrowBack.w);
       float3 cb = saturate(pesBrowBack.rgb) * lerp(1.0, 1.15, t);   // la punta deja pasar mas luz
       col = lerp(col, cb, kb);
+    }
+  }
+  // (14/12 07:45, Agustin: "al ser 3d permitir que la luz lo atraviese como pelo real") PESTANAS (sin b11): un pelo real deja
+  // pasar la luz (TT de Marschner): con la luz DETRAS del pelo (la camara mira hacia la luz) la pestana se ve mas clara y calida
+  // (castano rojizo, no negra) y la punta fina mas que la raiz. Solo pestanas (marca capa 4 del GS). Fila 635 z = cuanto (0 = 1; negativo = apagado como antes)
+  if (P75.z < 0.5 && isLash && IniParams.Load(int2(635, 0)).z >= 0.0) {
+    float kT = IniParams.Load(int2(635, 0)).z; kT = kT < 0.001 ? 1.0 : min(kT, 2.0);
+    float3 Lt = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
+    if (dot(Lt, Lt) > 0.25) {
+      float back = smoothstep(0.0, 0.85, dot(-Lt, normalize(i.viewV)));   // 1 = la luz de frente a la camara, del otro lado del pelo
+      float thin = lerp(0.35, 1.0, t * t);                                // la punta fina deja pasar mas que la raiz
+      float3 cT = saturate(pow(saturate(col) + 1e-4, 0.55) * float3(1.30, 1.02, 0.80));   // color del pelo atravesado: claro y calido
+      col = lerp(col, cT, saturate(0.6 * kT * back * thin));
     }
   }
   // (08/11, Agustin: "no tiene el volumen exacto") sombra ENTRE CAPAS segun la luz real: la luz cruza las capas de arriba para llegar a
@@ -180,6 +195,7 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // (04/11) la luz pasa por el pelo: translucidez alta (la punta mas que la raiz) + marca de PELO 252/255 (o2.z, abajo) para
   // que las pasadas del sol le apliquen el contraluz del pelo (fila 339), como el pelo de la cabeza
   float trans = fwd ? 0.1 : lerp(0.18, 0.4, t);   // (04/11 o) menos luz atravesando: la ceja ya no brilla como pelo fino de la cabeza a contraluz   // (04/11 e) un poco mas de luz atravesando el pelo (la raiz tambien es fina)
+  if (isLash && IniParams.Load(int2(635, 0)).z >= 0.0) trans = lerp(0.25, 0.6, t);   // (14/12) pestanas: la luz cruza el pelo fino (punta mas)
   float3 r1 = n; float r1w = trans;
   float4 r0;
   r0.x = r1w * 63 + 0.5;
