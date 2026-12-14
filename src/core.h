@@ -781,6 +781,7 @@ ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMas
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): direccion real de cada hebra para la luz del sol (t61 de las pasadas del sol)
 bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
+extern std::atomic<const char*> g_initStep; extern std::atomic<unsigned long long> g_initStepT;   // (14/12 tc7k1c) paso de enganche en curso (hooks.cpp), lo mira el vigia
 bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, bool uv2, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)

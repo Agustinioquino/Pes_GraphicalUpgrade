@@ -2259,11 +2259,20 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawInst(ID3D11DeviceContext* c
 static std::set<void*> s_hookedFns;
 struct HookRec { const char* name; void* target; void** orig; };
 static std::vector<HookRec> s_hookList;
-static bool Hook(void* target, void* detour, void** orig, const char* name) {
+// (14/12 tc7k1c) ARRANQUE TRABADO 07:07 (log cortado en "gancho DrawIndexedInstancedIndirect" del contexto variante 1, el siguiente
+// MH_CreateHook / MH_EnableHook nunca volvio; el hilo de memoria siguio escribiendo). Cada MH_EnableHook congela TODOS los hilos del
+// juego para escribir el salto: 17 congelamientos seguidos por contexto, justo mientras Steam / NVIDIA tambien enganchan DXGI. Ahora:
+// 1) los ganchos de un contexto se encolan (MH_QueueEnableHook) y se aplican juntos (MH_ApplyQueued = un solo congelamiento);
+// 2) el paso en curso queda en g_initStep y el vigia (main.cpp) avisa y guarda un volcado si el arranque se traba > 25 s.
+std::atomic<const char*> g_initStep{nullptr}; std::atomic<unsigned long long> g_initStepT{0};
+static void InitStep(const char* s) { g_initStep.store(s); g_initStepT.store(GetTickCount64()); }
+static bool Hook(void* target, void* detour, void** orig, const char* name, bool queued = false) {
     if (!target || s_hookedFns.count(target)) return false;     // ya enganchada (contextos que comparten codigo)
+    InitStep(name);
     MH_STATUS s = MH_CreateHook(target, detour, orig);
-    if (s != MH_OK) { Log("no se pudo enganchar %s (%d)", name, (int)s); return false; }
-    MH_EnableHook(target);
+    if (s != MH_OK) { Log("no se pudo enganchar %s (%d)", name, (int)s); InitStep(nullptr); return false; }
+    if (queued) MH_QueueEnableHook(target); else MH_EnableHook(target);
+    InitStep(nullptr);
     s_hookedFns.insert(target);
     s_hookList.push_back({name, target, orig});
     Log("gancho %s: %s (trampolin %p)", name, ModOff(target).c_str(), orig ? *orig : nullptr);
@@ -2277,27 +2286,29 @@ template<int V> static void HookContextV(ID3D11DeviceContext* c) {
     if (!g_cfg.optCtx) return;
     void** vt = VT(c);
     int n = 0;
-    n += Hook(vt[9], (void*)&hk_SetPS<V>, (void**)&o_SetPS[V], "PSSetShader");
-    n += Hook(vt[11], (void*)&hk_SetVS<V>, (void**)&o_SetVS[V], "VSSetShader");
-    n += Hook(vt[12], (void*)&hk_DrawIdx<V>, (void**)&o_DrawIdx[V], "DrawIndexed");
-    n += Hook(vt[13], (void*)&hk_Draw<V>, (void**)&o_Draw[V], "Draw");
-    n += Hook(vt[20], (void*)&hk_DrawIdxInst<V>, (void**)&o_DrawIdxInst[V], "DrawIndexedInstanced");
-    n += Hook(vt[21], (void*)&hk_DrawInst<V>, (void**)&o_DrawInst[V], "DrawInstanced");
-    n += Hook(vt[39], (void*)&hk_DrawIdxInstInd<V>, (void**)&o_DrawIdxInstInd[V], "DrawIndexedInstancedIndirect");
-    n += Hook(vt[69], (void*)&hk_SetCS<V>, (void**)&o_SetCS[V], "CSSetShader");
-    n += Hook(vt[53], (void*)&hk_ClearDSV<V>, (void**)&o_ClearDSV[V], "ClearDepthStencilView");
-    n += Hook(vt[41], (void*)&hk_Dispatch<V>, (void**)&o_Dispatch[V], "Dispatch");
-    n += Hook(vt[58], (void*)&hk_ExecCL<V>, (void**)&o_ExecCL[V], "ExecuteCommandList");
-    n += Hook(vt[114], (void*)&hk_FinishCL<V>, (void**)&o_FinishCL[V], "FinishCommandList");
-    n += Hook(vt[33], (void*)&hk_OMSetRT<V>, (void**)&o_OMSetRT[V], "OMSetRenderTargets");   // (26/10 g) pasto: emision pendiente
-    n += Hook(vt[34], (void*)&hk_OMSetRTU<V>, (void**)&o_OMSetRTU[V], "OMSetRenderTargetsAndUnorderedAccessViews");
-    n += Hook(vt[110], (void*)&hk_ClearState<V>, (void**)&o_ClearState[V], "ClearState");
+    n += Hook(vt[9], (void*)&hk_SetPS<V>, (void**)&o_SetPS[V], "PSSetShader", true);
+    n += Hook(vt[11], (void*)&hk_SetVS<V>, (void**)&o_SetVS[V], "VSSetShader", true);
+    n += Hook(vt[12], (void*)&hk_DrawIdx<V>, (void**)&o_DrawIdx[V], "DrawIndexed", true);
+    n += Hook(vt[13], (void*)&hk_Draw<V>, (void**)&o_Draw[V], "Draw", true);
+    n += Hook(vt[20], (void*)&hk_DrawIdxInst<V>, (void**)&o_DrawIdxInst[V], "DrawIndexedInstanced", true);
+    n += Hook(vt[21], (void*)&hk_DrawInst<V>, (void**)&o_DrawInst[V], "DrawInstanced", true);
+    n += Hook(vt[39], (void*)&hk_DrawIdxInstInd<V>, (void**)&o_DrawIdxInstInd[V], "DrawIndexedInstancedIndirect", true);
+    n += Hook(vt[69], (void*)&hk_SetCS<V>, (void**)&o_SetCS[V], "CSSetShader", true);
+    n += Hook(vt[53], (void*)&hk_ClearDSV<V>, (void**)&o_ClearDSV[V], "ClearDepthStencilView", true);
+    n += Hook(vt[41], (void*)&hk_Dispatch<V>, (void**)&o_Dispatch[V], "Dispatch", true);
+    n += Hook(vt[58], (void*)&hk_ExecCL<V>, (void**)&o_ExecCL[V], "ExecuteCommandList", true);
+    n += Hook(vt[114], (void*)&hk_FinishCL<V>, (void**)&o_FinishCL[V], "FinishCommandList", true);
+    n += Hook(vt[33], (void*)&hk_OMSetRT<V>, (void**)&o_OMSetRT[V], "OMSetRenderTargets", true);   // (26/10 g) pasto: emision pendiente
+    n += Hook(vt[34], (void*)&hk_OMSetRTU<V>, (void**)&o_OMSetRTU[V], "OMSetRenderTargetsAndUnorderedAccessViews", true);
+    n += Hook(vt[110], (void*)&hk_ClearState<V>, (void**)&o_ClearState[V], "ClearState", true);
     if (g_cfg.lightTrace) {   // (27/10) quien llena el cbuffer de la luz
-        n += Hook(vt[14], (void*)&hk_Map<V>, (void**)&o_Map[V], "Map");
-        n += Hook(vt[15], (void*)&hk_Unmap<V>, (void**)&o_Unmap[V], "Unmap");
-        n += Hook(vt[48], (void*)&hk_UpdSub<V>, (void**)&o_UpdSub[V], "UpdateSubresource");
+        n += Hook(vt[14], (void*)&hk_Map<V>, (void**)&o_Map[V], "Map", true);
+        n += Hook(vt[15], (void*)&hk_Unmap<V>, (void**)&o_Unmap[V], "Unmap", true);
+        n += Hook(vt[48], (void*)&hk_UpdSub<V>, (void**)&o_UpdSub[V], "UpdateSubresource", true);
     }
-    if (n) Log("contexto enganchado (variante %d, %d funciones)", V, n);
+    if (n) { InitStep("MH_ApplyQueued (contexto)"); const MH_STATUS st = MH_ApplyQueued(); InitStep(nullptr);   // un solo congelamiento de hilos para todo el contexto
+        if (st != MH_OK) Log("contexto: MH_ApplyQueued devolvio %d", (int)st); }
+    if (n) Log("contexto enganchado (variante %d, %d funciones, activados juntos)", V, n);
 }
 static void HookContext(ID3D11DeviceContext* c, int v) {
     if (v == 0) HookContextV<0>(c); else HookContextV<1>(c);
