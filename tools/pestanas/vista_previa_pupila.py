@@ -14,7 +14,8 @@ def frame(pbase, name):
     rs = np.where(rn < pb, rn * (0.36 / pb), 0.36 + (1 - 0.36) * (rn - pb) / (1 - pb))
     rs = np.where(rn >= 1, rn, rs)
     uv = 0.5 + d * 0.245 * (rs / np.maximum(rn, 1e-5))[..., None]
-    u = np.clip(uv[..., 0] * 255, 0, 255).astype(int); v = np.clip(uv[..., 1] * 255, 0, 255).astype(int)
+    N = tex.shape[0] - 1
+    u = np.clip(uv[..., 0] * N, 0, N).astype(int); v = np.clip(uv[..., 1] * N, 0, N).astype(int)
     c = tex[v, u]
     scl = np.array([0.86, 0.84, 0.82]); m = np.clip((rn - 0.98) / 0.05, 0, 1)[..., None]
     c = c * (1 - m) + scl * m
