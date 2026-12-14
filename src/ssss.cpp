@@ -136,6 +136,18 @@ ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c) {
     ID3D11ShaderResourceView* sv1[6] = { preNeeded ? s_srv[0] : light, depth, mat, nrm, in[8], nullptr }; c->PSSetShaderResources(0, 6, sv1);
     { ID3D11ShaderResourceView* r7 = MouthMaskSRV(); c->PSSetShaderResources(7, 1, &r7); }   // (09/11) la pasada 2 tambien: no difumina la boca con los labios
     c->PSSetShader(s_psV, nullptr, 0); c->Draw(3, 0);
+    // (14/12 tc7k1c) cuantas veces corrio la SSS de pantalla (Agustin: "el sss no funciona como deberia"): para saber desde el registro
+    // si en el partido corre de verdad o se queda en la pre-integrada de las pasadas del sol
+    {
+        static int s_nRun = 0, s_nPre = 0, s_nEd = 0; static double s_tLog = 0.0;
+        s_nRun++; if (preNeeded) s_nPre++; if (editorLight) s_nEd++;
+        const double t = Now();
+        if (s_tLog == 0.0) s_tLog = t;
+        if (t - s_tLog >= 30.0) {
+            Log("ssss (30 s): pasada 2 corrio %d veces (%d con pasada 1, %d con luz de prueba) | x95 ancho %.2f, x643 textura antes/despues %.2f", s_nRun, s_nPre, s_nEd, g_cfg.live[95][0], g_cfg.live[643][0]);
+            s_nRun = s_nPre = s_nEd = 0; s_tLog = t;
+        }
+    }
     c->PSSetShaderResources(0, 6, nulls); { ID3D11ShaderResourceView* n6[2] = {}; c->PSSetShaderResources(6, 2, n6); }
     if (editorLight) { s_specOut = s_srv[2]; s_edLightT.store(Now()); }
     // restaurar
