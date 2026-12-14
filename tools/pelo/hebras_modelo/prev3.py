@@ -70,6 +70,11 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     Es=0.45*E+0.55*Es
     trans=np.exp(-thick[...,None]/np.array([0.0075,0.0028,0.0018]))*(np.clip(0.3-nl,0,1)*(1-sh)*np.clip((thick-0.0015)/0.003,0,1))[...,None]*sunc*0.30
     trans=np.stack([mblur(trans[...,i],isskin.astype(np.float32),1.2/mmpx) for i in range(3)],-1)
+    if getattr(sc,'thk',None) is not None:      # grosor del mapa propio de la cara (R = raiz(grosor / 30 mm)): luz que cruza orejas, aletas y punta de la nariz
+        tr=cv2.remap(sc.thk,uv[...,0]*sc.thk.shape[1]-0.5,uv[...,1]*sc.thk.shape[0]-0.5,cv2.INTER_LINEAR); tm=np.maximum(tr*tr*0.030,0.0015); tm=0.5*tm+0.5*np.minimum(thick,0.2)      # mitad horneado, mitad medido con la sombra del sol (como y642 = 0.5): labios y parpados no se encienden con la cabeza detras
+        back=np.clip(0.35-nl,0,1)*np.clip(-(L*Vw).sum(-1)*0.6+0.7,0.25,1)
+        tr2=np.exp(-tm[...,None]/np.array([0.0060,0.0022,0.0014]))*back[...,None]*sunc*0.85
+        trans=np.maximum(trans,np.stack([mblur(tr2[...,i],isskin.astype(np.float32),1.0/mmpx) for i in range(3)],-1))
     a=0.38; D=a*a/(np.pi*(nh*nh*(a*a-1)+1)**2); fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5
     spS=(D*fr*np.clip(nl,0,1)*sh)[...,None]*sunc*0.35
     colS=alb*(Es+trans+sky)+spS
