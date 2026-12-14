@@ -1,0 +1,87 @@
+
+==== pes_brow_a_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_brow_b_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_brow_roots_a_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_brow_roots_b_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_browat_a_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_browat_b_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_browdom_a_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_browdom_b_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_a_atlas_ds.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(575,44-74): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_a_ccw_hs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(214,11-35): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_a_cw_hs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(214,11-35): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_a_ds.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(575,44-74): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_b_atlas_ds.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(575,44-74): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_b_ccw_hs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(214,11-35): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_b_cw_hs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(214,11-35): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_face_tess_b_ds.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_face_tess.hlsli(575,44-74): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+==== pes_strand_gs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_brow_gs.hlsli(191,44-59): error X3004: undeclared identifier 'PesNeckRingH'
+
+compilation failed; no code produced
+
+shaders: 192, con errores: 17 (fxc: C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe)
