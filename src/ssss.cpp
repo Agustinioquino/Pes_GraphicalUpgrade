@@ -68,6 +68,9 @@ void SSSSRenderSize(unsigned& w, unsigned& h) { w = s_w; h = s_h; }
 ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c) {
     s_specOut = nullptr;
     if (!g_dev.dev || g_cfg.live[95][3] < 0.5f) return nullptr;
+    // (14/12 tc7k1c) vistas de diagnostico v3 (pes_dbgview.hlsli): con una vista que pinta la pasada del sol (w12 = 3, 4, 6..10, 12, 13, -3) el
+    // buffer de luz lleva los colores de la vista; la SSS de pantalla no los debe difuminar sobre la piel
+    { const float w12 = g_cfg.live[12][3]; if ((w12 > 2.5f && w12 < 4.5f) || (w12 > 5.5f && w12 < 10.5f) || (w12 > 11.5f && w12 < 13.5f) || w12 < -0.5f) return nullptr; }
     EnsureShaders(); if (!s_vs || !s_psH || !s_psV) return nullptr;
     ID3D11ShaderResourceView* in[12] = {}; c->PSGetShaderResources(0, 12, in);
     auto rel = [&]() { for (auto* v : in) if (v) v->Release(); };

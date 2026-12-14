@@ -105,6 +105,7 @@ cbuffer PESLightCopyC : register(b13)
 
 #include "pes_microsh.hlsli"   // PES21 (13/11): micro sombras v4, sombra de relieve con direccion
 #include "pes_vista_motor.hlsli"   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429)
+#include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
 // PES21 (12/11 20:50, fila 445): azar y ruido fijos al mundo (sin seno: estables lejos del centro de la cancha) y luz del sol en un
 // punto del aire (espacio de vista; shadow map del sol con la misma cuenta que la luz volumetrica 335)
 // === PES21 (23/11 ru34vc) CIELO COMO LUZ (fila 525; 527..533 los escribe la DLL): la luz que da el cielo segun hacia donde mira la
@@ -2877,9 +2878,22 @@ void main(
       else c615 = pesVSpc;
       o0.xyz = max(c615, 0.0);
     } }
-  { float dbg = IniParams.Load(int2(12,0)).w;
-    if (dbg > 1.5 && dbg < 2.5) o0.xyz = giDbg * 3.0;   // w12 = 2: ver solo el rebote de luz
-    if (dbg > 3.5 && dbg < 4.5) o0.xyz = vlDbg * 4.0;   // w12 = 4: ver solo la luz volumetrica (335)
+  // (14/12 tc7k1c) VISTAS DE DIAGNOSTICO v3 (pes_dbgview.hlsli). Las vistas que pinta la pasada del sol (3 grosor de piel, 4 contacto,
+  // 6 cascadas, 7 sombra con penumbra, 8 angulo del sol, 9 luz que cruza la piel, 10 luz del sol sin texturas, 12 cobertura de sombras,
+  // 13 cobertura de piel, -3 pixeles por texel) se muestran TAL CUAL: buffer de luz / 16, sin albedo, oclusion ni niebla (antes se
+  // multiplicaban por la textura: "solo la sombra del sol" se veia como la imagen normal). Donde ninguna pasada del sol pinto (cielo,
+  // noche) queda la imagen normal al 20 %.
+  { float dbgV = IniParams.Load(int2(12,0)).w;
+    if (PesDbgLightView(dbgV)) {
+      float3 ldV = inLightDiffuse.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz / PES_DBG_K;
+      o0.xyz = max(max(ldV.x, ldV.y), ldV.z) < 0.012 ? o0.xyz * 0.2 : saturate(ldV);
+    }
+    // w12 = 2 SOLO EL REBOTE: antes giDbg x 3 (oscuro, no se leia). Ahora 1 - exp(-rebote x 10) sobre gris oscuro: el color es el de la
+    // luz rebotada y el gris parejo (0.05) = pixel sin rebote (fuera de alcance, cielo o rebote apagado)
+    if (dbgV > 1.5 && dbgV < 2.5) o0.xyz = 0.05 + 0.95 * (1.0 - exp(-max(giDbg, 0.0) * 10.0));
+    // w12 = 11 SOLO LA LUZ VOLUMETRICA (335). Estaba en w12 = 4 y pisaba la vista de sombras de contacto (por eso se veia una silueta oscura)
+    if (dbgV > 10.5 && dbgV < 11.5) o0.xyz = 1.0 - exp(-max(vlDbg, 0.0) * 4.0);
+    float dbg = dbgV;
     // w12 = 3 (Ctrl+Alt+F11): brujula del sol arriba al centro. Linea = hacia donde esta el sol en pantalla;
     // punto AMARILLO = el sol esta adelante de la camara (contraluz), CELESTE = detras de la camara (luz frontal);
     // barra inferior = altura del sol sobre el horizonte (llena = cenit). Si no hay sol (noche) no se dibuja.
@@ -2904,16 +2918,7 @@ void main(
       float2 b = v0.xy - float2(C.x - R, C.y + R * 1.25);
       if (b.y > 0 && b.y < 6.0 && b.x > 0 && b.x < 2.0 * R) o0.xyz = (b.x < 2.0 * R * elev) ? float3(1.0, 0.6, 0.1) : float3(0.25, 0.25, 0.25);
     } }
-  if (IniParams.Load(int2(12,0)).w < -0.5) {   // PES21 debug: bits de m_shadowMapResolutions y m_exposure en la esquina
-    int bx = (int)(v0.x / 24.0), by = (int)((v0.y - 300.0) / 24.0);
-    if (v0.y >= 300.0 && by < 8 && bx < 32) {
-      float4 vals0 = g_psScene.m_shadowMapResolutions;
-      float4 vals1 = g_psScene.m_exposure;
-      float val = by < 4 ? vals0[by] : vals1[by - 4];
-      uint bits = asuint(val);
-      o0.xyz = ((bits >> (31 - bx)) & 1) ? float3(0.5, 0.5, 0.5) : float3(0, 0, 0);
-    }
-  }
+  // (14/12) w12 = -3 ya no dibuja los bits de m_shadowMapResolutions: los numeros los escribe la DLL en texto (debugvista.cpp)
   PESVistaMotor(o0, v0.xy, 0.01);   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429); va ultima para ganarle a las otras vistas de prueba
   return;
 }

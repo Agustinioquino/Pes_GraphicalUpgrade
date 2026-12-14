@@ -81,6 +81,7 @@ Texture2D<float4> g_MaterialTexture : register(t10);
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_common.hlsli"   // PES21 (18/10): curva del dia, transmision de piel, tamano del sol
+#include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3: colores exactos, la composicion las muestra sin albedo
 #include "pes_sunturf.hlsli"   // (27/10) el sol sobre el pasto (313)
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)
 #include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
@@ -244,6 +245,7 @@ void main(
   float pesSunE = 1.0;   // PES21 sol de calidad (18/10): normalizacion de energia por el tamano del disco solar
   float dbgW12 = IniParams.Load(int2(12,0)).w;
   bool dbgT = dbgW12 > 2.5 && dbgW12 < 3.5; bool tookSM = false;   // diagnostico de transmision
+  float pesDbgThk = 0.0; float3 pesDbgTr = 0.0;   // (14/12) vistas v3: grosor medido y luz que cruza la piel de este pixel
   bool dbgC = dbgW12 > 3.5 && dbgW12 < 4.5;   // diagnostico 4: sombras de contacto en rojo
   float4 P64 = IniParams.Load(int2(64,0));   // x64 on | y64 diametro del sol (grados) | z64 transmision por shadow map | w64 densidad de la piel
 
@@ -1015,7 +1017,7 @@ void main(
       if (PesTsmOn() && pesHsOK && !PesTsmMouthPx(v2.xy)) pesTrM = PESTransColor(PESSkinSunScatter(pesHsP, g_samplerPoint_Clamp_s, rawNdotL, dot(V, -L), thin), IniParams.Load(int2(34,0)).z) * g_pesTsmSun;
       o0.xyz += (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // borde de la caja del atlas: fundido con la direccional
       // diagnostico w12 = 3: rojo = grosor medido (10 cm = 1), verde = de espaldas al sol, azul = en sombra segun el shadow map
-      if (dbgT) o0.xyz = float3(saturate(thickM / 0.10), saturate(dot(L, -n)), r0.x < 0.5 ? 0.6 : 0.0) * 4.0;
+      pesDbgThk = thickM; pesDbgTr = (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // (14/12) vistas v3 (w12 = 3 grosor, 9 luz que cruza)
     } else if (P34.w > 0.5) o0.xyz += transm * lightC * visT;
     else {
       float3 transmO = thin * smoothstep(0.45, 0.85, thin) * pow(saturate(dot(V, -Lt)), 3.0) * float3(1.0, 0.24, 0.10) * P5.x;
@@ -1097,17 +1099,15 @@ void main(
     }
     r1.xyz += sharp * PESSunColor() * g_psScene.m_exposure.zzz * shadowScalar * PESSkinSharpOcc(specInt, w5k);
   }
-  // diagnostico w12 = 3 sobre piel: magenta = es piel pero no se midio el grosor (sin cascada / transmision apagada);
-  // cian = marcada como piel pero el SSS esta apagado o sin translucidez (isSkin falso)
-  if (dbgT && abs(skinTag - 0.98039) < 0.003 && !tookSM) { o0.xyz = isSkin ? float3(4.0, 0.0, 4.0) : float3(0.0, 4.0, 4.0); r1.xyz = 0; }
-  // diagnostico w12 = 4: la escena en gris y las sombras de contacto en rojo (mas rojo = mas oscura)
-  if (dbgC) { o0.xyz = lerp(o0.xyz, float3(10.0, 0.0, 0.0), saturate((1.0 - csDbg) * 3.0)); r1.xyz = 0; }
-  else if (IniParams.Load(int2(526,0)).x > 2.5) { o0.xyz = PESContactDbgColor(o0.xyz, csDbg); r1.xyz = 0; }   // (07/12) x526 = 3: v4 y se ve en rojo
-    // 18/10 d: rojo donde hay sombra de contacto (el gris no se veia: esta salida es irradiancia, el color lo pone el albedo despues)
-  // (08/11) diagnostico w12 = 6: cascadas del sol en colores (rojo = cerca, verde = media, azul = lejos, gris = fuera); mas oscuro = en sombra
-  if (dbgW12 > 5.5 && dbgW12 < 6.5) { float3 pesCc = pesShCas < -0.5 ? float3(0.3, 0.3, 0.3) : (pesShCas < 0.5 ? float3(1.0, 0.15, 0.15) : (pesShCas < 1.5 ? float3(0.15, 1.0, 0.15) : float3(0.2, 0.4, 1.0))); o0.xyz = pesCc * (0.25 + 0.75 * shadowScalar) * 4.0; r1.xyz = 0; }
-  // (08/11) w12 = 7: solo la sombra del sol (blanco = al sol, negro = en sombra), sin color ni luz
-  if (dbgW12 > 6.5 && dbgW12 < 7.5) { o0.xyz = shadowScalar.xxx * 4.0; r1.xyz = 0; }
+  if (!dbgC && IniParams.Load(int2(526,0)).x > 2.5) { o0.xyz = PESContactDbgColor(o0.xyz, csDbg); r1.xyz = 0; }   // (07/12) x526 = 3: v4 y se ve en rojo
+  // === VISTAS DE DIAGNOSTICO v3 (14/12 tc7k1c; pes_dbgview.hlsli). Agustin: "haz que las vistas de rebote de luz y sol y grosor, sombras,
+  // cascadas, angulos de sol, resolucion de sombras sean mas precisas", "incluye mas vistas", "mostrar bien lo que deberia mostrar".
+  // w12 = 3 grosor de la piel medido (azul 0 -> rojo 8 cm, linea cada 1 cm; magenta = piel sin medir; cian = piel con el SSS apagado),
+  // 4 sombras de contacto en rojo sobre arcilla, 6 cascadas (rojo / verde / azul) con la rejilla de texeles, 7 sombra con la penumbra
+  // en naranja -> amarillo, 8 angulo del sol sobre cada superficie (linea negra = terminador), 9 solo la luz que cruza la piel,
+  // 10 luz del sol sin texturas, -3 pixeles por texel del mapa de sombras. La composicion (619b / f807) muestra este buffer / 16 sin albedo.
+  { float3 pesDbgCol = PesDbgSunPass(dbgW12, o0.xyz, abs(skinTag - 0.98039) < 0.003, isSkin, tookSM, pesDbgThk, pesDbgTr, csDbg, pesShCas, shadowScalar, rawNdotL, pesShUV, pesHalfTx);
+    if (PesDbgLightView(dbgW12)) { o0.xyz = pesDbgCol * PES_DBG_K; r1.xyz = 0; } }
   o1.xyz = min(float3(10000,10000,10000), r1.xyz);
   o0.w = 1;
   o1.w = 1;
