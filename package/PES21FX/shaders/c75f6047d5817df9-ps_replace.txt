@@ -170,11 +170,10 @@ void main(
   float4 pesSt = HP.w > 0.5 ? pesStR : float4(1, 0, 0, 1);
   // (03/12 t9v02e) vello de cerca (pes_vello_cerca.hlsli): campo de pelos del recorte, con las derivadas tomadas aca (fuera de ramas)
   float2 pesVc = PesVcCard(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesStR.w > 0.5);
-  float pesLodH = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);   // (14/12 q6o44g) para el relieve de hebra (fuera de ramas)
+  PesHairGeo pesHG = PesHairGeom(g_tex_diffuse, v2.xy, v3.xyz, v0.z, g_psScene.m_projectionParam, pesStR.w > 0.5, v4.xyz, v5.xyz);   // (14/12 q6o44g) hebras reales: ejes y escala de la textura sobre la tarjeta (fuera de ramas)
 
   r0.x = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);
-  r0.x = clamp(r0.x + hBias, capHD, max(5.0, capHD));
-  r0.x = g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, r0.x).w;
+  r0.x = PesHairTex(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesHG, r0.x, hBias, capHD, max(5.0, capHD)).w;   // (14/12 q6o44g) con hebras reales: alfa sin emborronar; sin ellas, la lectura de siempre
   // (04/11 l, Agustin: "el headshell tiene su alfa abajo que hace clipping en las cejas") con las cejas en hebras (x74) el borde casi
   // transparente del headshell (alfa < 0.25) ya no tapa con su tramado las hebras de la ceja que se dibujaron antes
   if (IniParams.Load(int2(74,0)).x > 0.5 && r0.x < 0.25) discard;
@@ -249,7 +248,7 @@ void main(
   r0.w = r1.x * r0.w;
   r0.w = r0.w * r4.x;
   r0.xyz *= pesSt.x;
-  { float3 nD = r2.xyz; float3 aD = r0.xyz; PesHairDetail(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesLodH, pesStR.w > 0.5, v4.xyz, v5.xyz, nD, aD); r2.xyz = nD; r0.xyz = aD; }   // (14/12 q6o44g)
+  { float3 nD = r2.xyz; float3 aD = r0.xyz; PesHairDetail(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesHG, pesStR.w > 0.5, nD, aD); r2.xyz = nD; r0.xyz = aD; }   // (14/12 q6o44g)
   { float3 nH = r2.xyz; float3 aH = r0.xyz; PESHairAniso(nH, aH, pesSt.w > 0.5 ? v4.xyz : v5.xyz, normalize(v3.xyz), pesSt.y, HP.w > 0.5 ? pesSt.z : 1.0); r2.xyz = nH; r0.xyz = aH; }
   o0.xyz = r0.www * g_psMaterial.m_materials[0].zzz + r0.xyz;
   r0.x = g_psMaterial.m_materials[0].z * r0.w;

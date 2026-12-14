@@ -83,11 +83,13 @@ float4 main(
   float2 uv = v2.xy;
   uint tw, th; g_tex_diffuse.GetDimensions(tw, th);
   float2 ts = float2(max(tw, 1u), max(th, 1u));
-  float lod = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, uv);
+  // nivel de la textura por su eje FINO (las tarjetas van estiradas: por el eje estirado los pelos pintados se borran)
+  float2 dxT = ddx(uv) * ts, dyT = ddy(uv) * ts;
+  float lod = log2(max(min(length(float2(dxT.x, dyT.x)), length(float2(dxT.y, dyT.y))), 1e-4));
   float det = IniParams.Load(int2(638, 0)).w; det = det > 0.0 ? det : 1.0;
 
   // --- hacia donde corren los pelos pintados: tensor de estructura con 9 muestras (4 gradientes de 2x2) ---
-  float lodS = clamp(lod + 0.5, 1.0, 6.0);
+  float lodS = clamp(lod + 0.5, 0.5, 7.0);
   float2 o = exp2(lodS) / ts;
   float f00 = PesHtF(uv + float2(-o.x, -o.y), lodS), f10 = PesHtF(uv + float2(0, -o.y), lodS), f20 = PesHtF(uv + float2(o.x, -o.y), lodS);
   float f01 = PesHtF(uv + float2(-o.x, 0), lodS),    f11 = PesHtF(uv, lodS),                   f21 = PesHtF(uv + float2(o.x, 0), lodS);

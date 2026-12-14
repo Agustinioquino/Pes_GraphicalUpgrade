@@ -169,7 +169,7 @@ void main(
   float4 pesSt = HP.w > 0.5 ? pesStR : float4(1, 0, 0, 1);
   // (03/12 t9v02e) vello de cerca (pes_vello_cerca.hlsli): campo de pelos del recorte, con las derivadas tomadas aca (fuera de ramas)
   float2 pesVc = PesVcCard(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesStR.w > 0.5);
-  float pesLodH = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);   // (14/12 q6o44g) para el relieve de hebra (fuera de ramas)
+  PesHairGeo pesHG = PesHairGeom(g_tex_diffuse, v2.xy, v3.xyz, v0.z, g_psScene.m_projectionParam, pesStR.w > 0.5, v4.xyz, v5.xyz);   // (14/12 q6o44g) hebras reales: ejes y escala de la textura sobre la tarjeta (fuera de ramas)
 
   r0.xy = float2(-0.5,-0.5) + v0.xy;
   r1.xyzw = v7.xyzw / w2.xxyy;   // arreglo del decompilador (w2.xzww no compila)
@@ -204,8 +204,7 @@ void main(
   if (HP.w > 0.5) r1.xyz = normalize(r1.xyz + normalize(pesSt.w > 0.5 ? v4.xyz : v5.xyz) * pesSt.y);
   r2.xyz = g_tex_srm_hair.Sample(g_samplerLinear_Clamp_s, v2.xy).xyz;
   r0.z = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);
-  r0.z = clamp(r0.z + hBias, capHD, max(5.0, capHD));
-  r3.xyzw = g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, r0.z).xyzw;
+  r3.xyzw = PesHairTex(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesHG, r0.z, hBias, capHD, max(5.0, capHD));   // (14/12 q6o44g) con hebras reales: sin emborronar las tarjetas estiradas; sin ellas, la lectura de siempre
   r0.z = cmp(g_psMaterial.m_materials[3].w == 0.000000);
   if (r0.z != 0) {
     r4.xyz = g_psMaterial.m_materials[4].xyz + r3.xyz;
@@ -290,7 +289,7 @@ void main(
   r2.xzw = r6.xyz + -r3.xyz;
   r2.xzw = r0.xxx * r2.xzw + r3.xyz;
   r2.xzw *= pesSt.x;
-  { float3 nD = r1.xyz; float3 aD = r2.xzw; PesHairDetail(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesLodH, pesStR.w > 0.5, v4.xyz, v5.xyz, nD, aD); r1.xyz = nD; r2.xzw = aD; }   // (14/12 q6o44g)
+  { float3 nD = r1.xyz; float3 aD = r2.xzw; PesHairDetail(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesHG, pesStR.w > 0.5, nD, aD); r1.xyz = nD; r2.xzw = aD; }   // (14/12 q6o44g)
   { float3 nH = r1.xyz; float3 aH = r2.xzw; PESHairAniso(nH, aH, pesSt.w > 0.5 ? v4.xyz : v5.xyz, r5.xyz, pesSt.y, HP.w > 0.5 ? pesSt.z : 1.0); r1.xyz = nH; r2.xzw = aH; }
   o0.xyz = r0.www * g_psMaterial.m_materials[0].zzz + r2.xzw;
   r0.x = r2.y * 0.0361702144 + 0.0904255286;
