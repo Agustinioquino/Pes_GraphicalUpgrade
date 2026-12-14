@@ -41,6 +41,27 @@ class Scene:
         return np.stack([k*q[:,0]+W/2,-k*q[:,1]+H/2,-zc],1)
 def mblur(img,mask,sg):
     w=cv2.GaussianBlur(mask.astype(np.float32),(0,0),sg); return cv2.GaussianBlur(img*mask,(0,0),sg)/np.maximum(w,1e-4)
+# luz del sol que cruza la piel: copia de PESSkinSunScatter (pes_skintsm.hlsli). zl = profundidad vista desde el sol (el "atlas" del mod,
+# aca leido como si tuviera sus 1.17 mm por texel), lx / ly / lz = este punto en esa vista, nl = N.L, cVL = dot(V, -L).
+TS_S=[0.00075299,0.00141067,0.00272213,0.0050]; TS_W=np.array([(0.113,0.007,0.007),(0.358,0.004,0.0),(0.078,0.0,0.0),(0.100,0.012,0.0)],np.float32); TS_N=[2.0,5.0,6.0,6.0]
+TS_G=[0,0,1,1,1,1,1,2,2,2,2,2,2,3,3,3,3,3,3]; TS_Q=[0.7585,1.6651,0.4590,0.8446,1.1774,1.5518,2.1460,0.4172,0.7585,1.0383,1.3232,1.6651,2.2293,0.4172,0.7585,1.0383,1.3232,1.6651,2.2293]
+def sun_scatter(zl,lx,ly,lz,nl,cVL,sfp,kS=1.4,z95=1.0,tex=0.00117,nrot=4,cosw=False):
+    kB=np.clip((0.15-nl)/0.20,0,1); kB=kB*kB*(3-2*kB); M=np.zeros(nl.shape+(3,),np.float32); st=tex*sfp
+    rot=np.random.default_rng(7).uniform(0,2*np.pi,nl.shape).astype(np.float32); lx=lx.astype(np.float32); ly=ly.astype(np.float32); lz=lz.astype(np.float32)
+    cm=None
+    if cosw:      # PROPUESTA (no esta en el mod): cada punto iluminado pesa por cuanto lo mira el sol (pendiente de la profundidad del atlas); de refilon casi no entra luz
+        k=max(int(round(st)),1); zs=cv2.resize(np.where(zl>-1e8,zl,np.nan).astype(np.float32),None,fx=1.0/k,fy=1.0/k,interpolation=cv2.INTER_NEAREST)
+        gy,gx=np.gradient(zs,tex); cm=1.0/np.sqrt(1+gx*gx+gy*gy); cm=cv2.resize(np.nan_to_num(cm,nan=0.0).astype(np.float32),(zl.shape[1],zl.shape[0]),interpolation=cv2.INTER_NEAREST)
+    for r in range(nrot):
+        for j in range(19):
+            g=TS_G[j]; a=rot+j*2.3999632+r*2*np.pi/nrot; k=TS_Q[j]*TS_S[g]*sfp
+            sx=(np.floor((lx+np.cos(a)*k)/st)+0.5)*st; sy=(np.floor((ly-np.sin(a)*k)/st)+0.5)*st
+            zz=cv2.remap(zl,sx,sy,cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT,borderValue=-1e9)
+            dz=np.maximum(np.abs(zz-lz)-0.0005,0); w=np.where(zz>-1e8,np.exp(-dz*dz/(2*TS_S[g]**2))/TS_N[g],0).astype(np.float32)
+            if cm is not None: w=w*cv2.remap(cm,sx,sy,cv2.INTER_NEAREST)
+            M+=w[...,None]*TS_W[g]
+    gF=0.35*z95; hg=(1-gF*gF)/np.maximum(1+gF*gF-2*gF*np.clip(cVL,-1,1),1e-4)**1.5
+    return M/nrot*(kB*hg*kS)[...,None].astype(np.float32)
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.0,amb=0.34):
     W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([0,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
     S=sc.proj(R,C,dist,fpx,W,H); zb,tid,bc=rast(S[F,0],S[F,1],S[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,H,0.35)
@@ -68,13 +89,11 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
     Es=np.concatenate([mblur(E[...,i:i+1]*1.0,sk,sg/mmpx)[...,None] if False else mblur(E[...,i],isskin.astype(np.float32),sg/mmpx)[...,None] for i,sg in ((0,3.6),(1,1.5),(2,0.8))],-1)
     Es=0.45*E+0.55*Es
-    trans=np.exp(-thick[...,None]/np.array([0.0075,0.0028,0.0018]))*(np.clip(0.3-nl,0,1)*(1-sh)*np.clip((thick-0.0015)/0.003,0,1))[...,None]*sunc*0.30
-    trans=np.stack([mblur(trans[...,i],isskin.astype(np.float32),1.2/mmpx) for i in range(3)],-1)
-    if getattr(sc,'thk',None) is not None:      # grosor del mapa propio de la cara (R = raiz(grosor / 30 mm)): luz que cruza orejas, aletas y punta de la nariz
-        tr=cv2.remap(sc.thk,uv[...,0]*sc.thk.shape[1]-0.5,uv[...,1]*sc.thk.shape[0]-0.5,cv2.INTER_LINEAR); tm=np.maximum(tr*tr*0.030,0.0015); tm=0.5*tm+0.5*np.minimum(thick,0.2)      # mitad horneado, mitad medido con la sombra del sol (como y642 = 0.5): labios y parpados no se encienden con la cabeza detras
-        back=np.clip(0.35-nl,0,1)*np.clip(-(L*Vw).sum(-1)*0.6+0.7,0.25,1)
-        tr2=np.exp(-tm[...,None]/np.array([0.0060,0.0022,0.0014]))*back[...,None]*sunc*0.85
-        trans=np.maximum(trans,np.stack([mblur(tr2[...,i],isskin.astype(np.float32),1.0/mmpx) for i in range(3)],-1))
+    # (14/12, Agustin: "parece como se ilumina cuando hay sombra y que no sale de donde corresponde") la cuenta de antes encendia todo el
+    # lado en sombra segun el grosor del mapa, sin mirar por donde entra el sol. Ahora es la MISMA cuenta del mod en el partido
+    # (pes_skintsm.hlsli, PESSkinSunScatter): 19 puntos del lado que SI recibe el sol, cada uno con su distancia real por dentro.
+    trans=sun_scatter(zl,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,cosw=getattr(sc,'cosw',False))*sunc
+    trans=np.stack([mblur(trans[...,i],isskin.astype(np.float32),0.8/mmpx) for i in range(3)],-1)
     a=0.38; D=a*a/(np.pi*(nh*nh*(a*a-1)+1)**2); fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5
     spS=(D*fr*np.clip(nl,0,1)*sh)[...,None]*sunc*0.35
     colS=alb*(Es+trans+sky)+spS
