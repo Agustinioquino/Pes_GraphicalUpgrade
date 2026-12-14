@@ -104,8 +104,8 @@ def nrm(v): return v / (np.linalg.norm(v) + 1e-12)
 
 # (14/12 07:02, Agustin: "las pestanas no me convencen, se ven pobres, pequenas, de baja calidad y poca cantidad") v3b:
 LASH_DENS = 2.4                  # 07:05 "el largo y la cantidad es mucho, la original es mejor": entre la v3 (2.7) y la v3c (1.7)
-LASH_EXT_UP, LASH_EXT_LO = 1.00, 1.00   # largo sobre el pintado: la tira del juego corta las puntas
-LASH_W_UP, LASH_W_LO = 0.000085, 0.000055   # medio ancho en la raiz: mas grueso para que se lea de frente (v3 0.055 / 0.037 mm)
+LASH_EXT_UP, LASH_EXT_LO = 1.00, 1.15   # largo sobre el pintado: la tira del juego corta las puntas
+LASH_W_UP, LASH_W_LO = 0.000085, 0.000065   # medio ancho en la raiz: mas grueso para que se lea de frente (v3 0.055 / 0.037 mm)
 LASH_CURL_UP, LASH_CURL_LO = 0.18, 0.08      # cuanto se despega la punta de la tira
 KSLOT = 267.0   # lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
 
@@ -261,9 +261,15 @@ def hairs_v2(V, T, A, up=np.array([0, 1.0, 0]), amount=2.0, curlK=0.74):
 # fuera de la malla), sale en la direccion de la tira original en ese lugar (asi respeta posicion y orientacion de la original y
 # sigue el parpadeo), cada pelo con su propio angulo de salida (filas a distinta altura), abanico, y se curva en 3D hacia arriba
 # (abajo: hacia abajo) cada vez mas hacia la punta. Las otras celdas no dibujan nada.
-LASH_ANG_UP, LASH_ANG_LO = 0.45, 0.30   # cuanto gira la punta (radianes en todo el largo: ~26 / ~17 grados)
+LASH_ANG_UP, LASH_ANG_LO = 0.45, 0.35   # cuanto gira la punta (radianes en todo el largo: ~26 / ~17 grados)
 LASH_ELEV_UP, LASH_ELEV_LO = 0.12, 0.08 # desvio del angulo de salida entre pelos (filas)
 LASH_SEG4 = 8
+# (14/12 07:55, Agustin: "las pestanas de abajo no me convencen, mira las originales y adaptalas al 3d tomando eso como inspiracion")
+# las de abajo originales: mechones en cuna (4-7 pelos que se juntan en la punta) cada ~1.5 mm, todos inclinados hacia la sien,
+# mas tupidas y oscuras; las v4 salian ralas, sueltas y paradas
+LASH_LO_KEEP = 1.6      # cantidad abajo (antes 0.85)
+LASH_LO_CLUMP = 0.35    # se suma a la fuerza del mechon (0.45..0.65 -> 0.80..0.95)
+LASH_LO_SLANT = 0.35    # inclinacion hacia la sien (u = 0)
 
 
 def hairs_v4(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0):
@@ -305,18 +311,20 @@ def hairs_v4(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0):
             if vTop > 0.04 and samp(P, uR, vTop - 0.04)[0] > 0.10: continue
             n += 1
             pt = samp(P, uR, vTop + 0.03)
-            keep = (1.0 if not lower else 0.85) * float(np.clip(pt[0] / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0)) / LASH_DENS
-            keep *= 1.0 - 0.6 * float(np.clip((uR - 0.78) / 0.2, 0, 1))
+            keep = (1.0 if not lower else LASH_LO_KEEP) * float(np.clip(pt[0] / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0)) / LASH_DENS
+            keep *= 1.0 - (0.3 if lower else 0.6) * float(np.clip((uR - 0.78) / 0.2, 0, 1))   # lagrimal: mas ralas (abajo menos: la original sigue con mechones)
             if seed.r() > keep: continue
             vLen0 = max(pt[1] * 0.5 + 0.02, 0.04)
             off = (pt[2] - 0.5) / 16.0
             stray = seed.r() < 0.08
             cl = Rng(Rng.h(int(round((uR + off) * 400)) * 31 + (1 if lower else 0)))
             lenC = 0.85 + 0.3 * cl.r(); clumpS = 0.45 + 0.2 * cl.r()
+            if lower: clumpS = min(clumpS + LASH_LO_CLUMP, 0.95)         # abajo: mechones en cuna como la original
             medial = float(np.clip((uR - 0.75) / 0.25, 0, 1))
-            vLenS = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)
+            vLenS = (1.0 - (0.25 if lower else 0.45) * medial) * vLen0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)
             Lm = vLenS * (LASH_EXT_LO if lower else LASH_EXT_UP) * lenV         # largo en metros
             wB = (LASH_W_LO if lower else LASH_W_UP) * (0.8 + 0.4 * seed.r())
+            wB *= float(np.clip(Lm / 0.003, 0.5, 1.0))                    # los cortos (lagrimal) tambien mas finos: no quedan puntos
             fanS = (uR - 0.5) * 2.0
             fan = math.copysign(abs(fanS) ** 1.4, fanS) * 0.30
             twist = seed.g() * (0.12 if not stray else 0.3)
@@ -324,7 +332,7 @@ def hairs_v4(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0):
             ang = (LASH_ANG_LO if lower else LASH_ANG_UP) * (0.75 + 0.5 * seed.r())
             depth = seed.r() * (0.00025 if lower else 0.0004)             # filas: raices un poco mas adentro del borde
             root = pos(uR, max(vTop, vmin)) - fn * (0.3 * depth)
-            d = nrm(d0 * math.cos(elev) + fn * math.sin(elev) + tL * (0.55 * fan + 0.45 * twist))
+            d = nrm(d0 * math.cos(elev) + fn * math.sin(elev) + tL * (0.55 * fan + 0.45 * twist - (LASH_LO_SLANT if lower else 0.0)))
             cdir = -up if lower else up
             cdir = nrm(cdir - d * float(cdir @ d))
             pull = tL * (off * clumpS * lenU) if not stray else np.zeros(3)

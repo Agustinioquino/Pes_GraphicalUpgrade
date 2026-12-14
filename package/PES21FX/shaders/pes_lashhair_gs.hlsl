@@ -35,16 +35,21 @@
 #define PES_HPI 2            // pelos por instancia: 2 x 18 vertices x 24 escalares = 864 (tope 1024)
 #define PES_INST 17          // hasta 34 lugares de pelo por celda (111009: 33 como mucho)
 #define PES_ANG_UP 0.45      // cuanto gira la punta en todo el largo (radianes: ~26 grados arriba, ~17 abajo)
-#define PES_ANG_LO 0.30
+#define PES_ANG_LO 0.35
+// (14/12 07:55, Agustin: "las pestanas de abajo no me convencen, mira las originales y adaptalas al 3d tomando eso como inspiracion")
+// las de abajo originales: mechones en cuna (4-7 pelos que se juntan en la punta) cada ~1.5 mm, inclinados hacia la sien, tupidas
+#define PES_LO_KEEP 1.6      // cantidad abajo (antes 0.85)
+#define PES_LO_CLUMP 0.35    // se suma a la fuerza del mechon (0.45..0.65 -> 0.80..0.95)
+#define PES_LO_SLANT 0.35    // inclinacion hacia la sien (u = 0)
 #define PES_ELEV_UP 0.12     // desvio del angulo de salida entre pelos (filas)
 #define PES_ELEV_LO 0.08
 // (14/12 07:02, Agustin: "se ven pobres, pequenas, de baja calidad y poca cantidad") v3b: mas pelos, mas largos (pasan el borde de
 // la tira, que cortaba las puntas), mas gruesos y con la punta despegada de la tira (volumen). Misma cuenta en tools/pestanas/lash_v3.py.
 #define PES_DENS 2.4         // v3d 07:05 "la original es mejor": entre v3 (2.7) y v3c (1.7)
 #define PES_EXT_UP 1.00      // (v4) de frente el tubo 3D curvado hacia arriba se ve mas largo que el plano
-#define PES_EXT_LO 1.00
+#define PES_EXT_LO 1.15      // (14/12 07:55) abajo como la original: mas largas, en mechones y tupidas
 #define PES_W_UP 0.000085    // medio ancho en la raiz: se lee de frente (v3 0.000055)
-#define PES_W_LO 0.000055    // (v3 0.000037)
+#define PES_W_LO 0.000065    // (v3 0.000037)
 #define PES_CURL_UP 0.18
 #define PES_CURL_LO 0.08
 #define PES_KSLOT 267.0      // lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
@@ -228,17 +233,19 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       [loop] for (int s2 = 1; s2 <= 24; s2++) { if (SpotA(uR, vmin + 0.02 * s2) < 0.05) break; ph = 0.02 * s2; }
       vLen0 = max(ph, 0.04);
     }
-    float keep = (lower ? 0.85 : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / PES_DENS;
-    keep *= 1.0 - 0.6 * saturate((uR - 0.78) / 0.2);               // lagrimal: mas ralas
+    float keep = (lower ? PES_LO_KEEP : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / PES_DENS;
+    keep *= 1.0 - (lower ? 0.3 : 0.6) * saturate((uR - 0.78) / 0.2);   // lagrimal: mas ralas (abajo menos: la original sigue con mechones)
     if (PesRnd(seed) > keep) continue;
     bool stray = PesRnd(seed) < 0.08;                              // pelos sueltos que se cruzan
     uint cs = PesHash((uint)round((uR + off) * 400.0) * 31u + (lower ? 1u : 0u));   // semilla del mechon
     float lenC = 0.85 + 0.3 * PesRnd(cs);
     float clumpS = 0.45 + 0.2 * PesRnd(cs);
+    if (lower) clumpS = min(clumpS + PES_LO_CLUMP, 0.95);           // abajo: mechones en cuna como la original
     float medial = saturate((uR - 0.75) / 0.25);
-    float vLenS = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);   // largo pintado
+    float vLenS = (1.0 - (lower ? 0.25 : 0.45) * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);   // largo pintado
     float Lm = vLenS * (lower ? PES_EXT_LO : PES_EXT_UP) * lenV;   // largo en metros
     float wB = (lower ? PES_W_LO : PES_W_UP) * (0.8 + 0.4 * PesRnd(seed));   // medio ancho en la raiz
+    wB *= clamp(Lm / 0.003, 0.5, 1.0);                              // los cortos (lagrimal) tambien mas finos: no quedan puntos
     float fanS = (uR - 0.5) * 2.0;                                 // -1 rabillo .. +1 lagrimal
     float fan = sign(fanS) * pow(abs(fanS), 1.4) * 0.30 * spread;
     float twist = PesGauss(seed) * (stray ? 0.3 : 0.12) * spread;
@@ -255,7 +262,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       if (lum > 0.005 && lum < 0.35) baseCol = lerp(baseCol, tc, 0.6); }
     // el tubo: raiz en el borde de la tira, sale con la direccion de la tira (dPdv) + su angulo propio, gira en 3D hacia cdir
     float3 tL = dPdu / max(lenU, 1e-9), d0 = dPdv / max(lenV, 1e-9);
-    float3 dir0 = normalize(d0 * cos(elev) + fn * sin(elev) + tL * (0.55 * fan + 0.45 * twist));
+    float3 dir0 = normalize(d0 * cos(elev) + fn * sin(elev) + tL * (0.55 * fan + 0.45 * twist - (lower ? PES_LO_SLANT : 0.0)));
     float3 cdir = lower ? -upV : upV;
     cdir = cdir - dir0 * dot(cdir, dir0);
     cdir = dot(cdir, cdir) > 1e-6 ? normalize(cdir) : fn;
