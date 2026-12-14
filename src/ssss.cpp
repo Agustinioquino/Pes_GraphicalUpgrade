@@ -125,7 +125,10 @@ ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c) {
     if (preNeeded) {
         ID3D11RenderTargetView* rt0[2] = { s_rtv[0], editorLight ? s_rtv[2] : nullptr }; c->OMSetRenderTargets(2, rt0, nullptr);
         ID3D11ShaderResourceView* sv0[6] = { light, depth, mat, nrm, in[8], spec }; c->PSSetShaderResources(0, 6, sv0); { ID3D11ShaderResourceView* r6[2] = { s_refSRV, MouthMaskSRV() }; c->PSSetShaderResources(6, 2, r6); }   // (04/11 boca) t7 = mascara del interior de la boca   // t4 = albedo (tono de piel), t5 = brillo
+        ID3D11ShaderResourceView* oT62 = nullptr; c->PSGetShaderResources(62, 1, &oT62);
+        { ID3D11ShaderResourceView* tk = SkinThkSRV(); c->PSSetShaderResources(62, 1, &tk); }   // (14/12 tc7k1c v2) grosor horneado de cada cara (pes_skinthk.hlsli)
         c->PSSetShader(s_psH, nullptr, 0); c->Draw(3, 0);
+        c->PSSetShaderResources(62, 1, &oT62); if (oT62) oT62->Release();
     }
     // pasada 2: disco de Burley, tex0 -> tex1
     c->PSSetShaderResources(0, 6, nulls);
