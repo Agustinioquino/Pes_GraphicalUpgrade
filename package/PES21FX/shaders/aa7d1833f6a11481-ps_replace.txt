@@ -606,8 +606,11 @@ void main(
     // (08/12 azl302, Agustin: "inspirate en el original, el brillo sirve para dar detalle") brazo y mano: el detalle fino del brillo es el
     // de arm_srm como en el original de Konami (R = 0.887 menos la cavidad del relieve; G = 0.698 con codo / nudillos / unas mas lisos),
     // sobre el nivel de la piel real (zonas del brazo; mano 0.80 / 0.66). Antes la mano tomaba el srm tal cual y el brazo no lo usaba.
+    // (14/12 azl302, Agustin: "el brillo del torso es plano, el del brazo tiene poros") torso: torsob_srm nuevo con los poros reales
+    // del brazo de Konami (mismo nivel 0.887 / 0.698): el torso toma el detalle igual que el brazo y la union del hombro no se corta
     { float hQs = round((v1.z - 7.0) * 1200.0); bool hSk = saW == 0 && hQs > 515.5 && hQs < 527.5;
-      if (hSk || (saArm && !pel)) { skA.x *= clamp(r1.x / 0.887, 0.2, 1.15); skA.y = saturate(skA.y + (r1.y - 0.698)); } }
+      bool tSk = vrTm > 0.5 && !pel && !saArm && saW > 0 && v2.y < 0.5;
+      if (hSk || (saArm && !pel) || tSk) { skA.x *= clamp(r1.x / 0.887, 0.2, 1.15); skA.y = saturate(skA.y + (r1.y - 0.698)); } }
     float3 nbS = g_tex_normal.SampleBias(g_samplerLinear_Clamp_s, v2.xy, bBN + 2.5).xyw;
     float hf = saturate(length(nBase0 - (float2(nbS.x * nbS.z, nbS.y) * 2.0 - 1.0)) / 0.12) * (1.0 - nipM);   // poros y lineas finas (26/10 e: no en el pezon)
     r1.x = saturate(skA.x * (1.0 - 0.35 * hf) * (P293.y > 0.0 ? P293.y : 1.0));
