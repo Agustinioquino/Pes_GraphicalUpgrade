@@ -103,8 +103,9 @@ def kit_maps(bsm, scale, escudo_box):
     ex, ey = normal_from_height(hc, 6.0); dx, dy = normal_from_height(hd, 5.0)
     cov_c = ndimage.gaussian_filter(crest.astype(np.float32), 0.7) * 0.9
     cov_d = ndimage.gaussian_filter(rest.astype(np.float32), 0.7) * 0.85
-    esc = np.stack([ex, ey, np.zeros_like(ex), cov_c], -1)
-    det = np.stack([dx, dy, np.zeros_like(dx), cov_d], -1)
+    # (14/12) B = altura (mapa de desplazamiento, fila 644 del shader): 0 tela, 1 = 1.2 de altura de aca (igual que kits_hd_altura.py)
+    esc = np.stack([ex, ey, np.clip(hc / 1.2, 0, 1) * crest, cov_c], -1)
+    det = np.stack([dx, dy, np.clip(hd / 1.2, 0, 1) * rest, cov_d], -1)
     # material: bordado aspero y sin brillo; impreso / silicona algo mas liso y con brillo; tela sin cambio (A = 0)
     m = np.zeros((h, w, 4), np.float32); m[..., 0] = 0.5; m[..., 1] = 0.5
     m[crest, 0] = 0.62; m[crest, 1] = 0.30; m[crest, 2] = 1.0; m[crest, 3] = 0.9
@@ -124,7 +125,7 @@ def atlas_maps(atl):
     hgt = ndimage.gaussian_filter(hgt, 0.6)
     nx, ny = normal_from_height(hgt, 5.0)
     cov = ndimage.gaussian_filter(mask.astype(np.float32), 0.7) * 0.95
-    nrm = np.stack([nx, ny, np.zeros_like(nx), cov], -1)
+    nrm = np.stack([nx, ny, np.clip(hgt / 1.2, 0, 1) * mask, cov], -1)   # (14/12) B = altura
     m = np.zeros(atl.shape[:2] + (4,), np.float32); m[..., 0] = 0.5; m[..., 1] = 0.5
     m[mask, 0] = 0.40; m[mask, 1] = 0.75; m[mask, 2] = 0.33; m[mask, 3] = 0.9   # vinilo
     return nrm, m
