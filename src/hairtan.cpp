@@ -26,6 +26,7 @@ static ID3D11DepthStencilState* s_dss = nullptr;
 static std::atomic<bool> s_dirty{false}, s_clean{false};
 static std::atomic<int> s_draws{0}, s_fail{0};
 static double s_logT = 0;
+static std::atomic<int> s_geoDraws{0};   // hebras reales desde las tarjetas (fila 640)
 
 // Igual que la mascara de la boca (cierre CFG del 05/11): nada se libera mientras el juego corre; lo viejo queda guardado
 static std::vector<IUnknown*> s_retired;
@@ -98,11 +99,74 @@ void HairStrandPresent() {
         s_logT = t;
         int d = s_draws.exchange(0), f = s_fail.exchange(0);
         if (d || f) Log("pelo con hebras (30 s): %d dibujos de pelo con su direccion de hebra guardada, %d sin poder (buffer %ux%u)", d, f, s_w, s_h);
+        if (int g = s_geoDraws.load()) { if (g > 1) { s_geoDraws = 1; Log("pelo, hebras reales (640) (30 s): %d dibujos de tarjetas con hebras", g - 1); } }
     }
+}
+
+// ============================================================================================================================
+// (14/12 q6o44g) HEBRAS REALES A PARTIR DE LAS TARJETAS (fila 640; pes_hairstrand_gs.hlsl). Agustin: "convertir esos pelos en hebras
+// reales respetando las formas tamanos angulos colores ... sin consumir toda mi pc" + "una sola cabeza ... en modo editar primero
+// para ver rendimiento". El dibujo de las tarjetas (PS 02f1 + VS 2f1af485) se repite con el GS: el PS sigue siendo el del juego.
+// El GS lee: b2 = el del VS (proyeccion, pantalla), t120 = parametros, t0 = la textura del pelo que tiene puesta el PS.
+// Sin recorte de caras (las cintas miran a la camara con cualquier orden de vertices). Todo se devuelve despues (mismo hilo).
+static ID3D11GeometryShader* s_geoGS = nullptr; static bool s_geoTried = false;
+static ID3D11SamplerState* s_geoSmp = nullptr;
+static ID3D11RasterizerState* s_geoRS = nullptr;
+struct GeoSaved { bool on = false; ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* b2 = nullptr; ID3D11ShaderResourceView* t120 = nullptr; ID3D11ShaderResourceView* t0 = nullptr;
+                  ID3D11SamplerState* s0 = nullptr; ID3D11RasterizerState* rs = nullptr; };
+static thread_local GeoSaved t_geo;
+
+bool HairGeoOn() { return g_cfg.live[640][0] > 0.5f; }
+
+bool HairGeoBegin(ID3D11DeviceContext* c) {
+    if (!HairGeoOn() || t_geo.on || !g_dev.dev || !g_dev.paramSRV) return false;
+    {
+        std::lock_guard<std::mutex> lk(s_mx);
+        if (!s_geoTried) {
+            s_geoTried = true;
+            if (ID3DBlob* b = CompileNamedShader(L"pes_hairstrand_gs.hlsl", "gs_5_0")) { g_dev.dev->CreateGeometryShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_geoGS); b->Release(); }
+            D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
+            if (FAILED(g_dev.dev->CreateSamplerState(&sd, &s_geoSmp))) s_geoSmp = nullptr;
+            Log("pelo, hebras reales desde las tarjetas (640): GS %s, sampler %s", s_geoGS ? "listo" : "NO compilo (ver errores)", s_geoSmp ? "si" : "NO");
+        }
+        if (!s_geoGS || !s_geoSmp) return false;
+    }
+    GeoSaved& p = t_geo;
+    c->GSGetShader(&p.gs, nullptr, nullptr);
+    if (p.gs) { p.gs->Release(); p.gs = nullptr; return false; }   // el dibujo ya trae un GS (no deberia): no se toca
+    c->GSGetConstantBuffers(2, 1, &p.b2); c->GSGetShaderResources(120, 1, &p.t120); c->GSGetShaderResources(0, 1, &p.t0); c->GSGetSamplers(0, 1, &p.s0);
+    c->RSGetState(&p.rs);
+    {
+        std::lock_guard<std::mutex> lk(s_mx);
+        if (!s_geoRS) {
+            D3D11_RASTERIZER_DESC rd{};
+            if (p.rs) p.rs->GetDesc(&rd); else { rd.FillMode = D3D11_FILL_SOLID; rd.DepthClipEnable = TRUE; }
+            rd.CullMode = D3D11_CULL_NONE;
+            if (FAILED(g_dev.dev->CreateRasterizerState(&rd, &s_geoRS))) s_geoRS = nullptr;
+        }
+    }
+    ID3D11Buffer* vb2 = nullptr; c->VSGetConstantBuffers(2, 1, &vb2); c->GSSetConstantBuffers(2, 1, &vb2); if (vb2) vb2->Release();
+    ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->GSSetShaderResources(120, 1, &prm);
+    ID3D11ShaderResourceView* tex = nullptr; c->PSGetShaderResources(0, 1, &tex); c->GSSetShaderResources(0, 1, &tex); if (tex) tex->Release();
+    c->GSSetSamplers(0, 1, &s_geoSmp);
+    if (s_geoRS) c->RSSetState(s_geoRS);
+    c->GSSetShader(s_geoGS, nullptr, 0);
+    p.on = true;
+    if (s_geoDraws.fetch_add(1) == 0) Log("pelo, hebras reales (640): primer dibujo de tarjetas repetido con el GS de hebras");
+    return true;
+}
+void HairGeoEnd(ID3D11DeviceContext* c) {
+    GeoSaved& p = t_geo; if (!p.on) return;
+    c->GSSetShader(nullptr, nullptr, 0);
+    c->GSSetConstantBuffers(2, 1, &p.b2); c->GSSetShaderResources(120, 1, &p.t120); c->GSSetShaderResources(0, 1, &p.t0); c->GSSetSamplers(0, 1, &p.s0);
+    c->RSSetState(p.rs);
+    if (p.b2) p.b2->Release(); if (p.t120) p.t120->Release(); if (p.t0) p.t0->Release(); if (p.s0) p.s0->Release(); if (p.rs) p.rs->Release();
+    p = GeoSaved();
 }
 
 void HairStrandReloadShaders() {
     std::lock_guard<std::mutex> lk(s_mx);
+    Retire(s_geoGS); s_geoGS = nullptr; s_geoTried = false;
     Retire(s_ps[0]); Retire(s_ps[1]); s_ps[0] = s_ps[1] = nullptr; s_psTried = false;
 }
 
