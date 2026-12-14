@@ -50,6 +50,7 @@ cbuffer cPSSystem : register(b0)
 }
 // direccion HACIA la luz en la vista (como PesBrowAniso del PS: fila 50.z = 0 -> la luz viene en el mundo)
 #include "pes_brow_light.hlsli"
+#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello
 float3 PesShadowL(float vz) {   // (04/11 o) la luz real (pes_brow_light.hlsli)
   return PesBrowLightDir(m_view[0].xyz, m_view[1].xyz, m_view[2].xyz, g_psSystem.m_dominantLightDir.xyz, vz);
 }
@@ -186,8 +187,8 @@ float3 PesTessDisp(FaceV v[3], float3 b, float2 uvT)
   seam = saturate(dot(b, wPh));
   float seamR = saturate(dot(b, saturate(wv) * (1.0 - isEye - isSoft)));
   { float nh = clamp(IniParams.Load(int2(360, 0)).z, 0.0, 15.0) * 0.01;
-    float ry = b.x * v[0].pR.y + b.y * v[1].pR.y + b.z * v[2].pR.y;
-    seam *= smoothstep(1.53, 1.53 + max(nh, 0.01), ry); }
+    float3 rr = b.x * v[0].pR.xyz + b.y * v[1].pR.xyz + b.z * v[2].pR.xyz;
+    seam *= smoothstep(0.0, max(nh, 0.01), PesNeckRingH(rr)); }   // (14/12 azl302) desde el ultimo anillo del cuello (antes y 1.53)
   float fade = 1.0 - smoothstep(U.x - max(U.y, 0.01), U.x, length(pl));
   float3 d = (pp - pl) * (saturate(T.y) * seam * fade * (T.x > 0.5 ? 1.0 : 0.0));
   float dl = length(d), tope = lerp(max(U.z, 0.0), clamp(EB.y, 0.0, max(U.z, 0.0)), saturate(eyeMix * 2.0)) * 0.001;
