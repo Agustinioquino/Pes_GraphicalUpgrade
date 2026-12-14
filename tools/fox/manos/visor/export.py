@@ -12,7 +12,7 @@ from texio import load_ftex
 OUT = sys.argv[1]; BSM = os.environ.get('BSM', '/tmp/hd7'); SRMN = os.environ.get('SRM', '/tmp/srm_new.npy'); AON = os.environ.get('AO', '/tmp/ao_new2k.npy')
 TB = '/mnt/user-data/uploads/Dream Patch Sider/livecpk/TorsoBody/Asset/model/character/common/sourceimages/#windx11/'
 PK = '/mnt/project-files/instalar/20261207_manos_calidad_cortes/nuevo/'
-ms = [Mesh('/home/user/w/cu_new/cuerpo_u_1.fmdl', i) for i in (1, 2, 3, 4)]; arm4 = ms[3]
+ms = [Mesh(os.environ.get('CUERPO', '/home/user/w/cu_new/cuerpo_u_1.fmdl'), i) for i in (1, 2, 3, 4)]; arm4 = ms[3]
 hl = Mesh('/home/user/w/out7/hand_l.fmdl', 0); hr = Mesh('/home/user/w/out7/hand_r.fmdl', 0); HF = frame('/home/user/w/out7/hand_l.fmdl')
 # (14/12, Agustin: "puedes mostrame la union con un head?") cabeza = cara real 52836 v10 (cuello de la cara, cara, cuero cabelludo);
 # las mallas de la cara ya estan en el espacio del cuerpo. Sin pelo (tarjetas con alfa), ojos ni boca: solo para ver la union del cuello
@@ -197,8 +197,22 @@ if fm:
     def _dds(f): return np.asarray(Image.open(FT + f).convert('RGBA')).astype(np.float64)
     tex['faceA'] = jpg(_dds('face_bsm_alp.dds'), 2048, 88); tex['faceN'] = jpg(_dds('face_nrm.dds'), 2048, 93)
     _fs = _dds('face_srm.dds'); tex['faceS'] = jpg(np.stack([_fs[..., 0], _fs[..., 1], np.full(_fs.shape[:2], 255.0)], -1), 1024, 90)
+    # (14/12) color aproximado como en el juego: el shader de tono (pes_skintone) acerca el torso a la piel de la cara; aca, un factor
+    # por canal (lineal) = color medio del cuello de la cara / color medio del torso junto al cuello, por tono
+    def _smp(img, uv):
+        h_, w_ = img.shape[:2]; x_ = np.clip((uv[:, 0] % 1) * w_, 0, w_ - 1).astype(int); y_ = np.clip((uv[:, 1] % 1) * h_, 0, h_ - 1).astype(int); return img[y_, x_, :3]
+    _lin = lambda c: (c / 255.0) ** 2.2
+    _fa = _dds('face_bsm_alp.dds'); _fm = fm[0]; _sel = _fm.P[:, 1] < 1.56
+    _cf = _lin(_smp(_fa, _fm.UV[_sel])).mean(0)
+    _tv = np.concatenate([m.P for m in ms[:2]]); _tu = np.concatenate([m.UV for m in ms[:2]]); _near = np.abs(_tv[:, 0]) < 0.12
+    _near &= (_tv[:, 1] > 1.40) & (_tv[:, 1] < 1.56)
+    tint = []
+    for t in range(1, 7):
+        _ct = _lin(_smp(ld(TB + 'torso_%d_bsm.ftex' % t), _tu[_near])).mean(0); tint.append(np.round(_cf / _ct, 3).tolist())
+    print('color cuello cara', np.round(_cf, 3), 'factor por tono', tint)
+else: tint = [[1, 1, 1]] * 6
 print('huesos totales', len(names)); assert len(names) < 256
-meta = dict(nv=base, nt=nt, nl=nl, nf=nf, wire=wire, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
+meta = dict(nv=base, nt=nt, nl=nl, nf=nf, wire=wire, tint=tint, names=names, fE=[fE.get(n, fE.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
             fS=[fS.get(n, fS.get(n[:-2] + '_l', 0.0)) if n.endswith(('_l', '_r')) else 0.0 for n in names],
             side=[1 if n.endswith('_l') else (-1 if n.endswith('_r') else 0) for n in names], mirror=[gid.get(n[:-2] + '_l', -1) if n.endswith('_r') else -1 for n in names],
             hand=[1 if n.startswith('skh_') else 0 for n in names], handRoot=gid['sk_hand_l'], E=E.tolist(), axE=axE.tolist(), S=S_.tolist(), poses=PJ)
