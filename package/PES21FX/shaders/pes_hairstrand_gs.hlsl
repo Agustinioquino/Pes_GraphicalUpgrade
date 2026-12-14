@@ -224,27 +224,30 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<G
     bool aRoot = (aN[0] + aN[1]) >= (aN[PES_HS_SEG] + aN[PES_HS_SEG - 1]);
     GSOut o;
     o.motion = motion;
-    bool open = false;
     [unroll] for (int m = 0; m <= PES_HS_SEG; m++) {
       // un nodo entra si el o un vecino tienen pelo pintado y el tramo hacia el siguiente / anterior tambien (corta en lo transparente)
       bool inN = aN[m] >= 0.5;
       bool nxt = m < PES_HS_SEG && aN[min(m + 1, PES_HS_SEG)] >= 0.5;
       bool prv = m > 0 && aN[max(m - 1, 0)] >= 0.5;
-      if (!(inN && (nxt || prv)) || hN[m].w < 0.02) { if (open) { outS.RestartStrip(); open = false; } continue; }
       int m2 = m < PES_HS_SEG ? m + 1 : m - 1;
-      float2 d = (hN[max(m, m2)].xy / hN[max(m, m2)].w - hN[min(m, m2)].xy / hN[min(m, m2)].w) * vp;
+      int mA = min(m, m2), mB = max(m, m2);
+      float2 d = (hN[mB].xy / max(hN[mB].w, 0.02) - hN[mA].xy / max(hN[mA].w, 0.02)) * vp;
       float dl = length(d);
-      if (dl < 0.25) { if (open) { outS.RestartStrip(); open = false; } continue; }
-      float2 perp = float2(-d.y, d.x) / dl * (widMM / pxMM) / vp;   // medio ancho en NDC
-      float tt = aRoot ? (float)m / PES_HS_SEG : 1.0 - (float)m / PES_HS_SEG;
-      float3 cc = cN[m] * lerp(0.9, 1.08, tt);
-      o.col = cc; o.col2 = cc;
-      o.tanV = normalize(pN[max(m, m2)] - pN[min(m, m2)]);
-      o.nrmV = dot(nN[m], -pN[m]) < 0.0 ? -nN[m] : nN[m];      // del lado de la camara
-      o.viewV = normalize(-pN[m]);
-      o.pos = hN[m] + float4(perp * hN[m].w, 0, 0); o.tw = float3(tt, 1.0, twz); outS.Append(o);
-      o.pos = hN[m] - float4(perp * hN[m].w, 0, 0); o.tw = float3(tt, -1.0, twz); outS.Append(o);
-      open = true;
+      bool ok = inN && (nxt || prv) && hN[m].w >= 0.02 && dl >= 0.25;
+      // (v4b) sin continue ni if anidados alrededor de Append / RestartStrip: fxc daba "flattened side effect"
+      [branch] if (ok) {
+        float2 perp = float2(-d.y, d.x) / max(dl, 0.25) * (widMM / pxMM) / vp;   // medio ancho en NDC
+        float tt = aRoot ? (float)m / PES_HS_SEG : 1.0 - (float)m / PES_HS_SEG;
+        float3 cc = cN[m] * lerp(0.9, 1.08, tt);
+        o.col = cc; o.col2 = cc;
+        o.tanV = normalize(pN[mB] - pN[mA]);
+        o.nrmV = dot(nN[m], -pN[m]) < 0.0 ? -nN[m] : nN[m];      // del lado de la camara
+        o.viewV = normalize(-pN[m]);
+        o.pos = hN[m] + float4(perp * hN[m].w, 0, 0); o.tw = float3(tt, 1.0, twz); outS.Append(o);
+        o.pos = hN[m] - float4(perp * hN[m].w, 0, 0); o.tw = float3(tt, -1.0, twz); outS.Append(o);
+      } else {
+        outS.RestartStrip();
+      }
     }
     outS.RestartStrip();
   }
