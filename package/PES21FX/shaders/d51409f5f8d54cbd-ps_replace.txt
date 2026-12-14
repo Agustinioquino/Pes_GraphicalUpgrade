@@ -585,7 +585,7 @@ void main(
                               g_psScene.m_cameraCenterOffset.xy, g_psSystem.m_renderBuffer.x, pesLT, rawS, trans, pesPG); }
   // PES21 (18/10): curvatura en pantalla (cuanto gira la normal por metro); fuera de los if para poder usar derivadas
   float pesCurv = 0.0;
-  { float3 nC = normalize(r3.xyw);
+  { float3 nC = normalize(pesNT);   // (14/12 tc7k1c) era r3.xyw: aca r3.xyz ya es la luz; la curvatura salia de la luz, no de la normal
     float dzC = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvG, 0).x;
     float zLC = abs(g_psScene.m_projectionParam.z / (dzC - g_psScene.m_projectionParam.w));
     float mpp = max(zLC * abs(g_psScene.m_projectionParam.x) * 2.0 / max(g_psSystem.m_renderBuffer.x, 1.0), 1e-6);   // (20/10) abs: el parametro es negativo (antes la curvatura daba siempre 1)
@@ -778,7 +778,7 @@ void main(
   if (isKit) {
     float4 KC = IniParams.Load(int2(26,0));
     if (KC.w > 0.5) {
-      float3 nK = normalize(r3.xyw);
+      float3 nK = normalize(pesNT);   // (14/12 tc7k1c) idem: la normal de verdad para la tela de los kits
       float2 ppK = (v0.xy / v0.ww - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy;
       float3 VK = -normalize(float3(ppK, 1));
       float3 LK = normalize(pesLDir.xyz);
