@@ -105,6 +105,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_skintsm.hlsli"
 #include "pes_skinpen.hlsli"   // (12/12 tc7k1c) luz del sol que cruza la piel, medida en el modelo (t30)
 #include "pes_hair_bsdf.hlsli"   // (14/12 q6o44g) pelo con hebras reales: los tres brillos de la fibra y la luz que la atraviesa (t61)
+#include "pes_skinthk.hlsli"   // (14/12 tc7k1c) grosor y curvatura horneados de la piel de la cara (t62, skinthk.cpp)
 
 
 // === PES21 SOL: color del sol segun su altura (calido al atardecer, blanco calido al mediodia) ===
@@ -708,6 +709,7 @@ void main(
     float zLC = abs(g_psScene.m_projectionParam.z / (dzC - g_psScene.m_projectionParam.w));
     float mpp = max(zLC * abs(g_psScene.m_projectionParam.x) * 2.0 / max(g_psSystem.m_renderBuffer.x, 1.0), 1e-6);   // (20/10) abs: el parametro es negativo (antes la curvatura daba siempre 1)
     pesCurv = saturate(length(fwidth(nC)) / mpp * 0.02); }   // radio de 2 cm = 1, frente (radio 10 cm) = 0.2
+  pesCurv = PesThkCurv(uvG, pesCurv);   // (14/12 tc7k1c) curvatura horneada del modelo donde hay (z642)
   float pesSsssK = 0.0;   // (20/10) cuanto de la difusion de la piel ya resuelve la SSSS en pantalla (0 = nada, 1 = todo)
   bool isSkinGeo = (matType == 0) && (trans > 0.004) && (abs(skinTag - 0.98039) < 0.003);
   bool isSkin = sssOn && isSkinGeo;
@@ -1104,7 +1106,9 @@ void main(
     bool pesSmOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis;   // sol libre: el shadow map es del sol real, no sirve para medir grosor
     float pesHsIn = 0.0; float pesHsThk = PESSkinThickAtlas(pesHsP, g_samplerPoint_Clamp_s, pesHsIn);
     bool pesHsOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && !pesFreeSun && pesHsIn > 0.0;
-    if (pesSmOK || pesHsOK) {
+    // (14/12 tc7k1c) grosor horneado del modelo (fila 642): vale tambien con sol libre y fuera de la caja de la cabeza
+    float pesThkB = PesThkThick(uvG); bool pesThkOK = (P64.x > 0.5 || PesSkinV5()) && P64.z > 0.0 && pesThkB > 0.0;
+    if (pesSmOK || pesHsOK || pesThkOK) {
       tookSM = true;
       float thickM = 0.08;
       if (pesSmOK) {
@@ -1122,6 +1126,7 @@ void main(
       thickM = max(thickM / wTk, 0.002);   // 18/10: distancia sin asumir el sentido del eje Z del shadow map
       }
       if (pesHsOK) thickM = pesSmOK ? lerp(thickM, pesHsThk, pesHsIn) : pesHsThk;   // el atlas manda dentro de la caja
+      if (pesThkOK) thickM = (pesSmOK || pesHsOK) ? lerp(thickM, pesThkB, PesThkMix()) : pesThkB;   // (14/12 tc7k1c) horneado: estable al mover la camara
       float dens = PesV5TransDens(P64.w > 0 ? P64.w : 30.0, thin);   // el mapa de SSS afina: orejas/nariz dejan pasar mas luz
       float3 Tt = PESSkinTransmittance(PesV5TransThick(thickM, dot(L, -n)) * dens);
       Tt = PESTransColor(Tt, IniParams.Load(int2(34,0)).z);
@@ -1133,9 +1138,9 @@ void main(
       float3 pesTrM = PesSkinV5() ? transSM : max(transSM, transm * visT * 0.5);   // (04/12 08uxdh) piel v5: donde se mide el grosor real manda solo el (la direccional inventada queda para cuando no hay medida)   // sin perder el contraluz direccional cuando el mapa no alcanza
       // (12/12 tc7k1c) la luz que cruza la piel se mide en el modelo: 19 puntos del lado iluminado (atlas del sol), cada uno con su distancia real por dentro (pes_skintsm). z618 = 1: como antes
       if (PesTsmOn() && pesHsOK && !PesTsmMouthPx(v2.xy)) pesTrM = PESTransColor(PESSkinSunScatter(pesHsP, g_samplerPoint_Clamp_s, rawNdotL, dot(V, -L), thin), IniParams.Load(int2(34,0)).z) * g_pesTsmSun;
-      o0.xyz += (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // borde de la caja del atlas: fundido con la direccional
+      o0.xyz += (pesSmOK ? pesTrM : lerp(transm * visT, pesHsOK ? pesTrM : pesTrM * visT, max(pesHsIn, pesThkOK ? 1.0 : 0.0))) * lightC;   // borde de la caja del atlas: fundido con la direccional
       // diagnostico w12 = 3: rojo = grosor medido (10 cm = 1), verde = de espaldas al sol, azul = en sombra segun el shadow map
-      pesDbgThk = thickM; pesDbgTr = (pesSmOK ? pesTrM : lerp(transm * visT, pesTrM, pesHsIn)) * lightC;   // (14/12) vistas v3 (w12 = 3 grosor, 9 luz que cruza)
+      pesDbgThk = thickM; pesDbgTr = (pesSmOK ? pesTrM : lerp(transm * visT, pesHsOK ? pesTrM : pesTrM * visT, max(pesHsIn, pesThkOK ? 1.0 : 0.0))) * lightC;   // (14/12) vistas v3 (w12 = 3 grosor, 9 luz que cruza)
     } else if (P34.w > 0.5) o0.xyz += transm * lightC * visT;
     else {
       float3 transmO = thin * smoothstep(0.45, 0.85, thin) * pow(saturate(dot(V, -Lt)), 3.0) * float3(1.0, 0.24, 0.10) * P5.x;

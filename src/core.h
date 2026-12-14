@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 642;   // (14/12 tc7k1c) 641 = VISTAS DE DIAGNOSTICO (nunca se guarda): x ojos (1 iris y pupila, 2 luz de cada ojo, 3 sombra del parpado; fccd955f), y pelo con hebras (1 direccion, 2 pigmento, 3 luz por hebra; pasadas del sol); 640 = pelo hebras desde tarjetas (q6o44g)
+constexpr int kParamCount = 643;   // (14/12 tc7k1c) 642 = GROSOR Y CURVATURA HORNEADOS DE LA PIEL (skinthk.cpp + pes_skinthk.hlsli: x = 1 apaga, y mezcla con la medida del sol 0 = 0.5 / negativo = solo la medida, z curvatura horneada 0 = 1 / negativo = la de pantalla)
+// antes: constexpr int kParamCount = 642;   // (14/12 tc7k1c) 641 = VISTAS DE DIAGNOSTICO (nunca se guarda): x ojos (1 iris y pupila, 2 luz de cada ojo, 3 sombra del parpado; fccd955f), y pelo con hebras (1 direccion, 2 pigmento, 3 luz por hebra; pasadas del sol); 640 = pelo hebras desde tarjetas (q6o44g)
 // antes: constexpr int kParamCount = 641;   // (14/12 q6o44g) 640 = PELO, HEBRAS REALES DESDE LAS TARJETAS (x = 1 prende; y cantidad 0 = 1; z eje 0 medir / 1 a lo largo de v / 2 de u; w altura 0 = 1; fila vacia = apagado); 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
 // antes: constexpr int kParamCount = 640;   // (14/12 q6o44g) 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
 // antes: constexpr int kParamCount = 638;   // (14/12 tc7k1c) 637 = SSS EN TEXTURA CON DISPERSION REAL (5ce3: x = 1 vuelve a solo sumar la luz de la penumbra)
@@ -780,6 +781,7 @@ ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMas
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): direccion real de cada hebra para la luz del sol (t61 de las pasadas del sol)
 bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
+bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, bool uv2, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
 enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGpuZoneN };
