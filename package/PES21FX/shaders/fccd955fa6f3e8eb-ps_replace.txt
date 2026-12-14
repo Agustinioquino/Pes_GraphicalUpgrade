@@ -186,6 +186,10 @@ void main(
     }
     if (found > 0.0) irisRad = clamp(found, 0.12, 0.30); }
   float irisR = length(irisD) / irisRad;
+  // (14/12) v2: borde de la pupila de la textura del juego = 0.092 UV (medido en las 11 eye_color_sub; es el mismo en todas), o sea
+  // 0.43 del iris que se VE (irisRad ~0.214 con la altura comun), no 0.36: con 0.36 el ancla quedaba dentro de lo negro y la
+  // pupila reactiva se movia menos de lo pedido (con sol quedaba en 0.32 del iris en vez de 0.24).
+  float pupF = eyeV2 ? clamp(0.092 / irisRad, 0.30, 0.55) : 0.36;
   // PUPILA REACTIVA (04/11 b, Agustin: "la idea de la pupila reactiva no es cambiar el tamano si no modificar la forma"; "va asi"):
   // como un ojo real, el agujero del medio se abre o se cierra y el iris se estira (luz fuerte: fibras finas y largas) o se arruga
   // (poca luz: fibras juntas), el borde de afuera del iris no se mueve. Se remapea en radio la UV con la que se lee la textura del
@@ -211,28 +215,32 @@ void main(
         float3 eyeFwd = normalize(gN - (gT * irisD.x + gB * irisD.y) * 2.04);
         float face = smoothstep(-0.25, 0.55, dot(eyeL, eyeFwd));
         float eyeLux = saturate(P93.x) * lerp(0.65, 1.0, face) * (dot(eyeL, eyeL) > 0.5 ? 1.0 : 0.8);
-        k = lerp(1.0, lerp(0.48, 0.24, eyeLux) / 0.36, saturate(P93.z * 1.5));
+        k = lerp(1.0, lerp(0.48, 0.24, eyeLux) / pupF, saturate(P93.z * 1.5));
       }
       float t = IniParams.Load(int2(157, 0)).x;
       k *= 1.0 + 0.012 * sin(t * 1.7) * sin(t * 0.63 + 1.3);                                  // hippus: temblor de decimas de mm
       float shp = 1.0 + 0.025 * cos(2.0 * th) + 0.018 * sin(5.0 * th + 0.7) + 0.012 * sin(9.0 * th + 2.1);   // ovalada e irregular
-      float pb = 0.36 * k * shp;                                                              // borde de la pupila que se ve
-      rs = rn < pb ? rn * (0.36 / pb) : lerp(0.36, 1.0, (rn - pb) / max(1.0 - pb, 1e-3));
+      float pb = pupF * k * shp;                                                              // borde de la pupila que se ve
+      rs = rn < pb ? rn * (pupF / pb) : lerp(pupF, 1.0, (rn - pb) / max(1.0 - pb, 1e-3));
       r0.xy = 0.5 + irisD * (rs / max(rn, 1e-5));
     }
     irisR = rs; }
   float irisTh = atan2(irisD.y, irisD.x) * 0.15915494 + 0.5;
-  float irisVt = saturate((irisR - 0.36) / 0.64);                    // 0 = borde de la pupila, 1 = borde del iris
-  float irisIn = (1 - smoothstep(0.97, 1.03, irisR)) * smoothstep(0.30, 0.37, irisR);   // 1 dentro del iris (sin pupila)
+  float irisVt = saturate((irisR - pupF) / (1.0 - pupF));                    // 0 = borde de la pupila, 1 = borde del iris
+  float irisIn = (1 - smoothstep(0.97, 1.03, irisR)) * smoothstep(pupF - 0.06, pupF + 0.01, irisR);   // 1 dentro del iris (sin pupila)
   float2 irisPuv = float2(irisTh, irisVt);
   float4 irisDet = pesIrisPolar.SampleGrad(g_samplerLinear_Wrap_s, irisPuv, float2(ddx(irisTh), ddx(irisVt)) , float2(ddy(irisTh), ddy(irisVt)));
   float3 irisNt = pesIrisPolarN.Sample(g_samplerLinear_Wrap_s, irisPuv).xyz * 2 - 1;
   float irisOn = (P90.w > 0.5) ? irisIn * saturate(P90.x) : 0.0;
+  // (14/12) v2: las texturas de color de iris nuevas (eye_color_sub de 1024) ya traen las fibras, el collarete y los surcos del
+  // dibujo original; el detalle polar del mod encima les dibujaba OTRAS fibras. Si la textura de color es grande, baja al 35 %.
+  float irisDetK = 1.0;
+  if (eyeV2) { float bw, bh; g_tex_base2.GetDimensions(bw, bh); if (bw >= 512.0) irisDetK = 0.35; }
   r0.xyz = g_tex_base2.Sample(g_sampler_base2_s, r0.xy).xyz;
   // detalle de albedo: fibras, criptas, collarete y surcos multiplican el color del juego
   { float3 d = irisDet.xyz * 2.0;
     d = lerp(1.0, d, saturate(P91.y));                     // criptas / contraste del detalle
-    r0.xyz *= lerp(1.0, d, irisOn);
+    r0.xyz *= lerp(1.0, d, irisOn * irisDetK);
     // saturacion y brillo del iris (sobre el color del juego)
     float l = dot(r0.xyz, float3(0.2126, 0.7152, 0.0722));
     r0.xyz = lerp(r0.xyz, lerp(l.xxx, r0.xyz, max(P92.z, 0.0)) * max(P92.w, 0.0), irisOn); }
@@ -290,7 +298,7 @@ void main(
   { // relieve del iris (fibras y criptas) sobre la normal del G-buffer: del marco polar al marco UV
     float2 rad = normalize(irisD + 1e-5), tng = float2(-rad.y, rad.x);
     float2 nUV = irisNt.x * tng + irisNt.y * rad;
-    r0.xy += nUV * 0.6 * saturate(P91.x) * irisOn; }
+    r0.xy += nUV * 0.6 * saturate(P91.x) * irisOn * lerp(1.0, irisDetK, 0.5); }
   r1.xyz = r2.xyz * r0.yyy;
   r1.xyz = r3.xyz * r0.xxx + r1.xyz;
   r0.x = -r0.x * r0.x + 1;
@@ -434,7 +442,7 @@ void main(
       float ltl3 = length(lt3); float2 ltd3 = ltl3 > 1e-4 ? lt3 / ltl3 : float2(0, 1);
       float2 rad3 = normalize(irisD + 1e-5);
       float cres = saturate(dot(rad3, -ltd3)) * saturate(ltl3 * 2.5);
-      cres *= smoothstep(0.36, 0.55, irisR) * (1.0 - smoothstep(0.80, 1.0, irisR));          // media luna entre la pupila y el limbo
+      cres *= smoothstep(pupF, pupF + 0.19, irisR) * (1.0 - smoothstep(0.80, 1.0, irisR));          // media luna entre la pupila y el limbo
       float ndl3 = saturate(dot(Lv3, eyeNc)) * 0.6 + 0.4;
       float li = dot(base, float3(0.2126, 0.7152, 0.0722));
       // (13/12 23:50, Agustin: "revisa los colores de iris ya presentes en el juego") medidos en eye_color_sub_*: castano oscuro
