@@ -38,6 +38,7 @@ static std::string s_slotHead[kStSlots];            // cabeza (cara representati
 static std::map<std::string, int> s_idSlot;         // cara -> cuadro (este cuadro)
 static std::set<std::string> s_seen;                // caras de piel dibujadas en este cuadro
 static bool s_valid[kStSlots] = {}; static std::atomic<int> s_drawn[kStSlots];
+static std::atomic<int> s_skipped{0}, s_noSel{0}, s_validN{0};   // (14/12) diagnostico del log
 static std::atomic<int> s_draws{0}, s_logged{0};
 
 static bool StOn() { return g_cfg.live[626][0] < 0.5f; }
@@ -216,6 +217,15 @@ void SkinTexPresent() {
     if (!StReady()) { g_cfg.live[626][2] = 0.0f; return; }
     ID3D11DeviceContext* c = g_dev.imm;
     bool any = false; bool drawn[kStSlots];
+    // (14/12 tc7k1c, log del partido de Agustin: "0 cabezas con cuadro valido, 3962 dibujos de piel en el atlas") con dibujos en cada
+    // cuadro ninguna cabeza quedaba valida. Si llega mas de un Present por cuadro del juego (otra cadena de intercambio, overlay), el
+    // segundo no tenia dibujos: marcaba todo invalido, cambiaba de E y la limpiaba (se perdia la luz del cuadro). Ahora un Present sin
+    // dibujos, con cuadros ya repartidos y dibujos hace poco, no toca nada (ni E, ni la validez, ni el reparto)
+    static int s_idle = 0;
+    bool anyNow = false; for (int i = 0; i < kStSlots; i++) anyNow = anyNow || s_drawn[i].load() != 0;
+    { std::lock_guard<std::mutex> lk0(s_mx);
+      if (!anyNow && !s_idSlot.empty() && s_idle < 6) { s_idle++; s_skipped++; return; } }
+    s_idle = 0;
     for (int i = 0; i < kStSlots; i++) { drawn[i] = s_drawn[i].exchange(0) != 0; any = any || drawn[i]; }
     if (any) RunBlur(c);
     // cuadros del cuadro siguiente: las caras vistas, juntadas por cabeza (15 cm), las 4 cabezas mas cercanas (las que ya tenian cuadro,
@@ -225,7 +235,7 @@ void SkinTexPresent() {
     std::vector<H> heads;
     for (const auto& id : s_seen) {
         float d = -1.f, p[3] = {};
-        if (!FaceSelInfo(id, &d, p)) continue;   // sin medida de distancia: no entra (las cejas con hebras miden las caras)
+        if (!FaceSelInfo(id, &d, p)) { s_noSel++; continue; }   // sin medida de distancia: no entra (las cejas con hebras miden las caras)
         if (d > 8.0f) continue;
         bool joined = false;
         for (auto& h : heads) { float dx = p[0] - h.p[0], dy = p[1] - h.p[1], dz = p[2] - h.p[2];
@@ -249,7 +259,7 @@ void SkinTexPresent() {
     for (int s = 0; s < kStSlots; s++) {
         bool same = !newHead[s].empty() && drawn[s];
         if (same) { same = false; for (auto& kv : newIdSlot) if (kv.second == s) { auto it = s_idSlot.find(kv.first); if (it != s_idSlot.end() && it->second == s) { same = true; break; } } }
-        s_valid[s] = same; if (same) active++;
+        s_valid[s] = same; if (same) { active++; s_validN++; }
         float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? 1.0f : 0.0f };
         c->UpdateSubresource(s_slotCB[s], 0, nullptr, v, 0, 0);
     }
@@ -258,7 +268,7 @@ void SkinTexPresent() {
     g_cfg.live[626][2] = (float)active;   // las pasadas del sol: cerca de estas cabezas sin la difusion de pantalla (pes_skinpen)
     // la E del cuadro siguiente, limpia (la de este cuadro queda para que la cara la compare con la difundida)
     s_cur ^= 1; float z[4] = {}; c->ClearRenderTargetView(s_rtv[s_cur], z);
-    static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s)", active, s_draws.exchange(0)); }
+    static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s) | Present sin dibujos saltados %d, caras sin distancia medida %d, cuadros con validez %d", active, s_draws.exchange(0), s_skipped.exchange(0), s_noSel.exchange(0), s_validN.exchange(0)); }
 }
 
 } // namespace fx
