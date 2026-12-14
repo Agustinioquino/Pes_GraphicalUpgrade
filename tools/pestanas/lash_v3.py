@@ -102,6 +102,11 @@ class Rng:   # mismo hash que el GS (PesHash)
 def nrm(v): return v / (np.linalg.norm(v) + 1e-12)
 
 
+# (14/12 07:02, Agustin: "las pestanas no me convencen, se ven pobres, pequenas, de baja calidad y poca cantidad") v3b:
+LASH_DENS = 1.7                  # antes 2.7: ~60 % mas pelos arriba (abajo 0.85 de eso)
+LASH_EXT_UP, LASH_EXT_LO = 1.35, 1.20   # largo sobre el pintado: la tira del juego corta las puntas
+LASH_W_UP, LASH_W_LO = 0.000075, 0.000050   # medio ancho en la raiz (antes 0.055 / 0.037 mm)
+LASH_CURL_UP, LASH_CURL_LO = 0.22, 0.12      # cuanto se despega la punta de la tira
 KSLOT = 267.0   # lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
 
 
@@ -143,7 +148,7 @@ def hairs_v3(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0, curlK=0.74):
             if dist <= 0.0: continue
             vTop = vS - dist                                             # fila de raices de la banda (igual desde cualquier celda)
             pt = samp(P, uR, vTop + 0.03)
-            keep = (1.0 if not lower else 1.05) * float(np.clip(pt[0] / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0)) / 2.7
+            keep = (1.0 if not lower else 0.85) * float(np.clip(pt[0] / 0.32, 0.45, 1.35)) * float(np.clip(1 + 0.25 * amount, 0.5, 2.0)) / LASH_DENS
             keep *= 1.0 - 0.6 * float(np.clip((uR - 0.78) / 0.2, 0, 1))  # lagrimal: mas ralas
             if seed.r() > keep: continue
             vLen0 = max(pt[1] * 0.5 + 0.02, 0.04)                        # largo pintado de la original (v)
@@ -152,14 +157,17 @@ def hairs_v3(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0, curlK=0.74):
             cl = Rng(Rng.h(int(round((uR + off) * 400)) * 31 + (1 if lower else 0)))
             lenC = 0.85 + 0.3 * cl.r(); clumpS = 0.45 + 0.2 * cl.r()
             medial = float(np.clip((uR - 0.75) / 0.25, 0, 1))
-            vLen = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)
-            wB = (0.000037 if lower else 0.000055) * (0.8 + 0.4 * seed.r())
+            vLenS = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * seed.r()) * (0.75 if stray else 1.0)   # largo pintado
+            vLen = vLenS * (LASH_EXT_LO if lower else LASH_EXT_UP)                # (14/12) mas largas: pasan el borde de la tira
+            wB = (LASH_W_LO if lower else LASH_W_UP) * (0.8 + 0.4 * seed.r())
             fanS = (uR - 0.5) * 2.0
             fan = math.copysign(abs(fanS) ** 1.4, fanS) * 0.30
             twist = seed.g() * (0.12 if not stray else 0.3)
             jit = seed.g() * (0.05 if not stray else 0.12)
             lift = 0.00012 * seed.r()                                    # filas: algunas raices apenas mas afuera de la tira
+            if vmin - vTop >= 0.98 * vLenS: continue                     # despues de la punta pintada: lo dibuja la celda de la punta
             tA = min(max((vmin - vTop) / vLen, 0.0), 1.0); tB = min(max((vBot - vTop) / vLen, 0.0), 1.0)
+            if vBot - vTop >= 0.98 * vLenS: tB = 1.0                       # celda de la punta: sigue derecho fuera de la tira
             if vmin - vTop < 0.012: tA = 0.0                             # la celda de la raiz dibuja desde la raiz
             if tB - tA < 1e-3: continue
             asp = lenV / max(lenU, 1e-9)                                 # de v a u con la misma distancia en la tira
@@ -170,7 +178,8 @@ def hairs_v3(V, T, P, up=np.array([0, 1.0, 0]), amount=0.0, curlK=0.74):
                 s = min(max((t - 0.3) / 0.7, 0.0), 1.0); sm = s * s * (3 - 2 * s)
                 du = vLen * asp * (fan * (0.25 * t + 0.5 * t * t) + twist * (0.3 * t + 0.5 * t * t))
                 if not stray: du += off * clumpS * sm
-                pts.append(pos(uR + du, vTop + t * vLen) + fn * (lift + jit * t * vLen * lenV)); ts.append(t)
+                curlO = (LASH_CURL_LO if lower else LASH_CURL_UP) * t * t * vLen * lenV      # la punta se curva hacia arriba (abajo: hacia abajo), como una pestana real
+                pts.append(pos(uR + du, vTop + t * vLen) + fn * (lift + jit * t * vLen * lenV) + (-up if lower else up) * curlO); ts.append(t)
             pts = np.array(pts); ts = np.array(ts)
             wid = np.maximum(wB * np.clip((1 - ts) / 0.4, 0, 1) ** 0.7 * (1 - 0.12 * ts), 0.000004)
             out.append((pts, wid, 0.92 - 0.6 * ts ** 1.5, lower))
