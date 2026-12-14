@@ -27,12 +27,9 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-<<<<<<< HEAD
-constexpr int kParamCount = 641;   // (14/12 q6o44g) 640 = PELO, HEBRAS REALES DESDE LAS TARJETAS (x = 1 prende; y cantidad 0 = 1; z eje 0 medir / 1 a lo largo de v / 2 de u; w altura 0 = 1; fila vacia = apagado); 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
-=======
 constexpr int kParamCount = 642;   // (14/12 tc7k1c) 641 = VISTAS DE DIAGNOSTICO (nunca se guarda): x ojos (1 iris y pupila, 2 luz de cada ojo, 3 sombra del parpado; fccd955f), y pelo con hebras (1 direccion, 2 pigmento, 3 luz por hebra; pasadas del sol); 640 = pelo hebras desde tarjetas (q6o44g)
+// antes: constexpr int kParamCount = 641;   // (14/12 q6o44g) 640 = PELO, HEBRAS REALES DESDE LAS TARJETAS (x = 1 prende; y cantidad 0 = 1; z eje 0 medir / 1 a lo largo de v / 2 de u; w altura 0 = 1; fila vacia = apagado); 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
 // antes: constexpr int kParamCount = 640;   // (14/12 q6o44g) 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
->>>>>>> 22498a5487595603cc8149cdeaf8425cd70561c9
 // antes: constexpr int kParamCount = 638;   // (14/12 tc7k1c) 637 = SSS EN TEXTURA CON DISPERSION REAL (5ce3: x = 1 vuelve a solo sumar la luz de la penumbra)
 // antes: constexpr int kParamCount = 637;   // (14/12 68b8mw, filas dadas por el hilo padre tc7k1c) 635 = PESTANAS v3: y = 1 apaga el perfil de la textura original que arma la DLL (lash3d.cpp; era 629 en la rama 68b8mw); 636 = OJOS v2 (solo shader fccd955f: x = 1 apaga, y sombra del parpado 0 = 1, z claridad del iris 0 = 1; fila vacia = prendido; era 630)
 // antes: constexpr int kParamCount = 635;   // (14/12 juntado en tc7k1c) 634 = KIT EN 4K SOLO CERCA (359zia, era 628; la escribe kits_hd.cpp, no va al ini)
