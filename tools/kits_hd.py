@@ -64,11 +64,39 @@ def color_layers(rgb, mask):
     return q * mask
 
 
+def print_mask_in_box(rgb, box):
+    """estampado sin alfa (kits de Dream Patch: escudo pintado en el color) dentro de la caja --escudo: lo que se separa del color de
+    fondo de alrededor. Sin caja no se adivina: en estos kits la trama y las rayas tienen tanto borde como un escudo (probado 14/12)."""
+    h, w = rgb.shape[:2]
+    x0, y0, x1, y1 = box
+    ys, ye, xs, xe = int(y0 * h), int(y1 * h), int(x0 * w), int(x1 * w)
+    pad = max(8, (ye - ys) // 2)
+    Y0, Y1, X0, X1 = max(0, ys - pad), min(h, ye + pad), max(0, xs - pad), min(w, xe + pad)
+    win = rgb[Y0:Y1, X0:X1]
+    ring = np.ones(win.shape[:2], bool); ring[ys - Y0:ye - Y0, xs - X0:xe - X0] = False
+    sm = np.stack([ndimage.gaussian_filter(win[..., c], 1.5) for c in range(3)], -1)
+    # colores de la tela alrededor (rayas incluidas): 4 centros por k-medias; estampado = lejos de todos
+    pts = sm[ring][:: max(1, int(ring.sum()) // 4000)]
+    cen = pts[np.linspace(0, len(pts) - 1, 4).astype(int)].copy()
+    for _ in range(12):
+        lab = np.argmin(((pts[:, None] - cen[None]) ** 2).sum(-1), 1)
+        for k in range(len(cen)):
+            if (lab == k).any(): cen[k] = pts[lab == k].mean(0)
+    dist = np.sqrt(((sm[..., None, :] - cen[None, None]) ** 2).sum(-1)).min(-1)
+    d = dist > 0.12
+    d = ndimage.binary_closing(ndimage.binary_opening(d, iterations=1), iterations=2)
+    m = np.zeros((h, w), bool); m[Y0:Y1, X0:X1] = d
+    inb = np.zeros((h, w), bool); inb[ys:ye, xs:xe] = True
+    return m & inb
+
+
 def kit_maps(bsm, scale, escudo_box):
     """-> (escudo RGBA, detalle RGBA, material RGBA, vista RGB) en la resolucion de bsm"""
     h, w = bsm.shape[:2]
     a = bsm[..., 3]
     mask = ndimage.binary_opening(a > 0.5, iterations=1)
+    if mask.mean() < 0.0005 and escudo_box:   # (14/12) kits de Dream Patch: alfa vacia, el escudo viene pintado en el color
+        mask = print_mask_in_box(bsm[..., :3], escudo_box)
     lab, n = ndimage.label(mask)
     rgb = bsm[..., :3]
     lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
