@@ -116,9 +116,18 @@ def png(a, size):
 def ld(p):
     a = load_ftex(p); a = np.asarray(a, np.float64); return a * 255.0 if a.max() <= 1.001 else a
 tex = {}
+# (14/12) el torso usa la mitad de arriba del atlas 4096 (v 0..0.473): el visor la manda recortada (el shader multiplica v por 2 en el
+# torso) y en alta: relieve y brillo 4096 x 2048 (los poros se ven), color 2048 x 1024. TORSO_DIR = mapas nuevos (mapas_torso.py, npy)
+TD = os.environ.get('TORSO_DIR')
+def jpgr(a, w, h, q=88):
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)[..., :3]).resize((w, h), Image.LANCZOS); bio = io.BytesIO(); im.save(bio, 'JPEG', quality=q, subsampling=0)
+    return 'data:image/jpeg;base64,' + base64.b64encode(bio.getvalue()).decode()
+def tmap(name):
+    a = np.load(TD + '/' + name + '.npy').astype(np.float64) if TD else ld(TB + name + '.ftex')
+    return a[:a.shape[0] // 2]
 for t in range(1, 7):
-    tex['arm%d' % t] = jpg(np.load(BSM + '/arm_%d_bsm_2k.npy' % t).astype(np.float64), 2048, 86); tex['torso%d' % t] = jpg(ld(TB + 'torso_%d_bsm.ftex' % t), 1024, 86); print('tono', t)
-tex['armN'] = jpg(np.load(os.environ['NRMV']).astype(np.float64) if os.environ.get('NRMV') else ld(PK + 'sourceimages/arm_nrm.ftex'), 2048, 93); tex['torsoN'] = jpg(ld(TB + 'torsob_nrm.ftex'), 2048, 92)   # NRMV: normal de prueba (npy 2048)
+    tex['arm%d' % t] = jpg(np.load(BSM + '/arm_%d_bsm_2k.npy' % t).astype(np.float64), 2048, 86); tex['torso%d' % t] = jpgr(tmap('torso_%d_bsm' % t), 2048, 1024, 86); print('tono', t)
+tex['armN'] = jpg(np.load(os.environ['NRMV']).astype(np.float64) if os.environ.get('NRMV') else ld(PK + 'sourceimages/arm_nrm.ftex'), 2048, 93); tex['torsoN'] = jpgr(tmap('torsob_nrm'), 4096, 2048, 92)   # NRMV: normal de prueba (npy 2048)
 srm = np.load(SRMN).astype(np.float64)
 raw = open(PK + 'textures/pes_limb_micro_m.dds', 'rb').read(); hdr = 148 if raw[84:88] == b'DX10' else 128
 wM = int.from_bytes(raw[16:20], 'little'); mm = np.frombuffer(raw, np.uint8, count=wM * wM * 4, offset=hdr).reshape(wM, wM, 4).astype(np.float64)
@@ -201,7 +210,28 @@ for pj, (n_, M) in zip(PJ, poses):
     pj['e'] = [round(v, 3) for v in ex]
 print('cierre por pose:', [(p['n'], p['c'], p['e']) for p in PJ])
 tex['armT'] = jpg(np.stack([127.5 + tsx / 1.2 * 127.5, 127.5 + tsy / 1.2 * 127.5, hmk * 255.0], -1), 2048, 93)
-ts = ld(TB + 'torsob_srm.ftex'); tex['torsoS'] = jpg(np.stack([ts[..., 0], ts[..., 1], np.full(ts.shape[:2], 255.0)], -1), 1024, 90)
+# (14/12) brillo del torso como en el juego con piel real: zonas de pes_var_torso_skin_a (BC5 SNORM 2048 x 1024 = v 0..0.5); con los
+# mapas nuevos ademas el detalle del srm como en el brazo (R / 0.887, G - 0.698: el cambio de aa7d); con los viejos el juego no lee su srm
+def bc5r(path, w, h):
+    r = np.frombuffer(open(path, 'rb').read(), np.uint8, count=w * h, offset=148).reshape(h // 4, w // 4, 16); out = np.zeros((h, w, 2))
+    for c in range(2):
+        b = r[..., 8 * c:8 * c + 8]; e0 = b[..., 0].astype(np.int8).astype(np.float64); e1 = b[..., 1].astype(np.int8).astype(np.float64)
+        bits = np.zeros(b.shape[:2], np.uint64)
+        for i in range(6): bits |= b[..., 2 + i].astype(np.uint64) << np.uint64(8 * i)
+        pal = np.zeros(b.shape[:2] + (8,)); pal[..., 0] = e0; pal[..., 1] = e1; gt = e0 > e1
+        for i in range(1, 7): pal[..., i + 1] = np.where(gt, ((7 - i) * e0 + i * e1) / 7, ((5 - i) * e0 + i * e1) / 5 if i < 5 else (-127 if i == 5 else 127))
+        for py in range(4):
+            for px in range(4):
+                ix = ((bits >> np.uint64(3 * (py * 4 + px))) & np.uint64(7)).astype(np.int64)
+                out[py::4, px::4, c] = np.take_along_axis(pal, ix[..., None], -1)[..., 0] / 127.0
+    return np.clip(out, 0, 1)
+tsk = bc5r('/home/user/repo/package/PES21FX/textures/pes_var_torso_skin_a.dds', 2048, 1024)
+tsk = np.stack([np.asarray(Image.fromarray((tsk[..., c] * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(np.float64) / 255 for c in range(2)], -1)
+ts = tmap('torsob_srm') / 255.0
+if TD: tR = np.clip(tsk[..., 0] * np.clip(ts[..., 0] / 0.887, 0.2, 1.15), 0, 1); tG = np.clip(tsk[..., 1] + ts[..., 1] - 0.698, 0, 1)
+else: tR, tG = tsk[..., 0], tsk[..., 1]
+print('torso en el juego: brillo %.2f rugosidad %.2f' % (np.median(tR), np.median(tG)))
+tex['torsoS'] = jpgr(np.stack([tR * 255, tG * 255, np.full(tR.shape, 255.0)], -1), 4096, 2048, 92)
 if fm:
     FT = FD + 'sourceimages/#windx11/'
     def _dds(f): return np.asarray(Image.open(FT + f).convert('RGBA')).astype(np.float64)

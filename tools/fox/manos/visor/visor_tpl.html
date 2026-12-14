@@ -86,12 +86,12 @@ void main(){
 }`;
 const FS=`#version 300 es
 precision highp float;
-in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUVi; in vec3 vR; in vec3 vRN; in vec3 vRT; uniform float uFm;
+in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vUVi; in vec3 vR; in vec3 vRN; in vec3 vRT; uniform float uFm, uVs;
 uniform sampler2D uAlb,uNrm,uSrm,uX,uTn,uMicD,uMicV,uH1,uH2,uH3; uniform float uMic; uniform vec4 uCL1,uCL2,uCR1,uCR2,uCL3,uCR3; uniform vec3 uCam,uL; uniform float uLi,uAm,uNm,uLimb,uTen,uWr; uniform int uMode; uniform vec4 uWire; uniform vec3 uTint;
 out vec4 o;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
-  vec2 vUV=vUVi; if(uFm>0.5&&vUV.y>0.98){float vG=smoothstep(1.48,1.45,vR.y)*smoothstep(0.085,0.105,vR.z); vUV.y=mix(vUV.y,0.98-(vUV.y-0.98)*4.0,vG);}   // como el PS de la cara (14/12): punta de la V del cuello
+  vec2 vUV=vec2(vUVi.x,vUVi.y*uVs); if(uFm>0.5&&vUV.y>0.98){float vG=smoothstep(1.48,1.45,vR.y)*smoothstep(0.085,0.105,vR.z); vUV.y=mix(vUV.y,0.98-(vUV.y-0.98)*4.0,vG);}   // como el PS de la cara (14/12): punta de la V del cuello
   vec3 n=normalize(vN);
   vec3 t=normalize(vT.xyz-n*dot(vT.xyz,n)); vec3 b=cross(n,t)*(vT.w<0.0?-1.0:1.0);
   vec2 nt=texture(uNrm,vUV).xy*2.0-1.0; nt*=uNm; vec3 nb=vec3(nt,sqrt(clamp(1.0-dot(nt,nt),0.0,1.0)));
@@ -234,7 +234,7 @@ function draw(){
   const la=+$('sLa').value*Math.PI/180,le=+$('sLe').value*Math.PI/180;
   // la luz gira con la camara: asi siempre se ve el lado iluminado que uno eligio
   const az=cam.az+la;gl.uniform3f(U('uL'),Math.cos(le)*Math.sin(az),Math.sin(le),Math.cos(le)*Math.cos(az));
-  gl.uniform1f(U('uLi'),+$('sLi').value/100*2.2);gl.uniform1f(U('uAm'),+$('sAm').value/100);gl.uniform1f(U('uNm'),$('nm').checked?1:0);gl.uniform1i(U('uMode'),mode);
+  gl.uniform1f(U('uVs'),1);gl.uniform1f(U('uLi'),+$('sLi').value/100*2.2);gl.uniform1f(U('uAm'),+$('sAm').value/100);gl.uniform1f(U('uNm'),$('nm').checked?1:0);gl.uniform1i(U('uMode'),mode);
   gl.uniform1i(U('uBones'),5);gl.uniform1i(U('uAlb'),0);gl.uniform1i(U('uNrm'),1);gl.uniform1i(U('uSrm'),2);gl.uniform1i(U('uX'),3);gl.uniform1i(U('uTn'),4);gl.uniform1i(U('uH1'),8);gl.uniform1i(U('uH2'),9);gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,getT('hT1'));gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,getT('hT2'));
   for(const[s,nm]of[['L','uCL'],['R','uCR']]){const h=hand[s],k=h.k*h.k*(3-2*h.k),ca=META.poses[h.a].c,cb=META.poses[h.b].c,c=ca.map((v,i)=>v+(cb[i]-v)*k);
     const m=(c[1]+c[2]+c[3]+c[4])/4;gl.uniform4f(U(nm+'1'),c[0],c[1],c[2],c[3]);gl.uniform4f(U(nm+'2'),c[4],Math.max(c[0],0.5*m),Math.max(c[4],0.7*m),m);
@@ -246,7 +246,7 @@ function draw(){
   gl.bindVertexArray(vao);gl.uniform4f(U('uWire'),0,0,0,0);const wf=$('wire').checked;
   if(wf){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,2.0);}else gl.disable(gl.POLYGON_OFFSET_FILL);
   const ti=$('tint').checked&&META.tint?META.tint[tone-1]:[1,1,1];gl.uniform3f(U('uTint'),ti[0],ti[1],ti[2]);
-  bind('torso'+tone,'torsoN','torsoS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nt,gl.UNSIGNED_INT,0);
+  gl.uniform1f(U('uVs'),2);bind('torso'+tone,'torsoN','torsoS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nt,gl.UNSIGNED_INT,0);gl.uniform1f(U('uVs'),1);
   bind('arm'+tone,'armN','armS','armX');gl.uniform1f(U('uLimb'),1);gl.drawElements(gl.TRIANGLES,META.nl,gl.UNSIGNED_INT,META.nt*4);
   if(META.nf&&$('head').checked){gl.uniform1f(U('uFm'),1);gl.uniform3f(U('uTint'),1,1,1);bind('faceA','faceN','faceS','armX');gl.uniform1f(U('uLimb'),0);gl.drawElements(gl.TRIANGLES,META.nf,gl.UNSIGNED_INT,(META.nt+META.nl)*4);gl.uniform1f(U('uFm'),0);}
   if(wf&&META.wire){const col=[[0.25,0.55,1.0],[0.3,0.9,0.4],[1.0,0.55,0.15],[0.95,0.2,0.85]];
