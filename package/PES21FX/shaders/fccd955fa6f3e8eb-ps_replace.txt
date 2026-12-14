@@ -431,7 +431,9 @@ void main(
       float sunUp = saturate(dot(Lv3, upV)) * 0.5 + 0.5;
       // (13/12 23:50, Agustin: "evita el problema de la sombra") solo queda la sombra del parpado de ARRIBA (la unica segura con
       // la normal del globo), suave (35 %) y recien desde que el globo mira bien hacia arriba; sin sombra de comisuras ni de abajo.
-      float shUp = smoothstep(0.30, 0.75, upN) * sunUp;
+      // con el ojo abierto (8-9 mm de abertura, globo de 12 mm de radio) la normal visible va de -0.35 a +0.35 contra el arriba del
+      // mundo: la sombra entra desde 0.12 (tercio superior del ojo) y es plena en 0.40 (justo bajo el parpado)
+      float shUp = smoothstep(0.12, 0.40, upN) * sunUp;
       float sh = saturate(shUp * lidK) * 0.35;
       float sclK2 = saturate(1.0 - irisIn);
       float3 shTint = lerp(float3(1, 1, 1), float3(1.0, 0.90, 0.86), sclK2 * 0.7);          // blanco en sombra: calido, no gris
