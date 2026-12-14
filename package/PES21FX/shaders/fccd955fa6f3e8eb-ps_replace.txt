@@ -256,11 +256,28 @@ void main(
   // dibujo original; el detalle polar del mod encima les dibujaba OTRAS fibras. Si la textura de color es grande, baja al 35 %.
   float irisDetK = 1.0;
   if (eyeV2) { float bw, bh; g_tex_base2.GetDimensions(bw, bh); if (bw >= 512.0) irisDetK = 0.35; }
+  // (14/12 06:54, Agustin: "que el color de los detalles cambie dependiendo la luz o poca luz que le llegue, para que no se marque
+  // el detalle siempre") v2: con poca luz el dibujo del iris (fibras, collarete, manchas) se funde con su color medio, como un iris
+  // real en sombra, donde solo se ve el tono; con luz se marca entero. Luz = brillo de la escena que mide la DLL (x93, en partido;
+  // fuera de partido 0.6) x cuanto mira el ojo hacia la luz. Color medio = la misma textura 3 mips mas arriba (8 veces mas chica).
+  float detLit = 1.0;
+  { float3 gNd = normalize(v7.xyz);
+    float lux = (P93.w > 0.5) ? saturate(P93.x) : 0.6;
+    float facing = smoothstep(-0.2, 0.6, dot(eyeL, gNd)) * (dot(eyeL, eyeL) > 0.5 ? 1.0 : 0.7);
+    if (eyeV2) detLit = lerp(0.30, 1.0, saturate(lux * lerp(0.45, 1.0, facing) * 1.3)); }
+  float3 irisMean = g_tex_base2.SampleBias(g_sampler_base2_s, r0.xy, 3.0).xyz;
   r0.xyz = g_tex_base2.Sample(g_sampler_base2_s, r0.xy).xyz;
+  // (14/12 06:56, Agustin con captura: "en el original parece como que la luz esta de sombra y por eso se ve menos nitido en los
+  // costados al mirar al costado") v2: el lado del iris que se ve muy de costado se mira a traves del borde grueso de la cornea y
+  // de la camara anterior: se ve mas borroso y algo mas oscuro. Angulo = vista contra la normal del globo en ese pixel (eyeVt.z).
+  float graze = eyeV2 ? smoothstep(0.15, 0.50, 1.0 - saturate(eyeVt.z)) * saturate(irisIn) : 0.0;
+  detLit *= 1.0 - 0.65 * graze;
+  r0.xyz = lerp(irisMean, r0.xyz, lerp(1.0, detLit, saturate(irisIn)));
+  r0.xyz *= 1.0 - 0.28 * graze;
   // detalle de albedo: fibras, criptas, collarete y surcos multiplican el color del juego
   { float3 d = irisDet.xyz * 2.0;
     d = lerp(1.0, d, saturate(P91.y));                     // criptas / contraste del detalle
-    r0.xyz *= lerp(1.0, d, irisOn * irisDetK);
+    r0.xyz *= lerp(1.0, d, irisOn * irisDetK * detLit);
     // saturacion y brillo del iris (sobre el color del juego)
     float l = dot(r0.xyz, float3(0.2126, 0.7152, 0.0722));
     r0.xyz = lerp(r0.xyz, lerp(l.xxx, r0.xyz, max(P92.z, 0.0)) * max(P92.w, 0.0), irisOn); }

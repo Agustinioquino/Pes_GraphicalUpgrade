@@ -27,7 +27,7 @@ def sample(t, u, v):
     return (t[y0, x0] * (1 - a) + t[y0, x0 + 1] * a) * (1 - b) + (t[y0 + 1, x0] * (1 - a) + t[y0 + 1, x0 + 1] * a) * b
 
 
-def render(T, yaw, new, mode=None):
+def render(T, yaw, new, mode=None, lux=None, det=True):
     mode = (1 if new else 0) if mode is None else mode   # 0 juego, 1 texturas nuevas + shader v2, 2 propuesta (resto del ojo)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32) + 0.5
     X = (xx - W / 2) * MM * 1000 / 1000 * 1.0; Y = -(yy - H / 2) * MM
@@ -58,6 +58,21 @@ def render(T, yaw, new, mode=None):
     mask = 1 - (1 - h) ** 4
     bsm = sample(T["bsm"], u, v)[..., :3] ** 2.2
     iris = sample(T["iris"], ui, vi)[..., :3] ** 2.2
+    if lux is not None and det and mode >= 1:                                     # shader v2: detalle del iris segun la luz que le llega
+        n_ = T["iris"].shape[0]; small = T["iris"][..., :3].reshape(n_ // 8, 8, n_ // 8, 8, 3).mean((1, 3))
+        mean = sample(small, ui, vi) ** 2.2
+        facing = np.clip((np.dot(np.array([0, 0, 1.0]), SUN) + 0.2) / 0.8, 0, 1)
+        detLit = 0.30 + 0.70 * min(1.0, lux * (0.45 + 0.55 * facing) * 1.3)
+        rI = np.hypot(u - 0.5, v - 0.5) / 0.214
+        inI = np.clip((rI - 0.37) / 0.07, 0, 1) * (1 - np.clip((rI - 0.97) / 0.06, 0, 1))
+        iris = mean + (iris - mean) * (1 + (detLit - 1) * inI)[..., None]
+    if mode >= 1:                                                           # shader v2: lado del iris muy de costado, borroso y algo oscuro
+        n_ = T["iris"].shape[0]; small = T["iris"][..., :3].reshape(n_ // 8, 8, n_ // 8, 8, 3).mean((1, 3))
+        mean2 = sample(small, ui, vi) ** 2.2
+        rI = np.hypot(u - 0.5, v - 0.5) / 0.214
+        inI = np.clip((rI - 0.37) / 0.07, 0, 1) * (1 - np.clip((rI - 0.97) / 0.06, 0, 1))
+        gz = np.clip((1 - np.clip(vt[..., 2], 0, 1) - 0.15) / 0.35, 0, 1); gz = gz * gz * (3 - 2 * gz) * inI
+        iris = (mean2 + (iris - mean2) * (1 - 0.65 * gz)[..., None]) * (1 - 0.28 * gz)[..., None]
     base = bsm * (1 - mask[..., None]) + iris * mask[..., None]
     nt = sample(T["nrm"], u, v)
     nx = nt[..., 3] * 2 - 1; ny = nt[..., 1] * 2 - 1; nz = np.sqrt(np.maximum(1 - nx * nx - ny * ny, 0))
@@ -72,7 +87,7 @@ def render(T, yaw, new, mode=None):
         rx_, ry_ = du / (np.hypot(du, dv) + 1e-6), dv / (np.hypot(du, dv) + 1e-6)
         sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
         cres = np.clip(-(rx_ * ltx + ry_ * lty) / ltl, 0, 1) * np.clip(ltl * 2.5, 0, 1) * sm(pupF, pupF + 0.19, irisR) * (1 - sm(0.8, 1.0, irisR))
-        ndl3 = np.clip((SUN * N).sum(-1), 0, 1) * 0.6 + 0.4
+        ndl3 = (np.clip((SUN * N).sum(-1), 0, 1) * 0.6 + 0.4) * (1.0 if lux is None else 0.35 + 0.65 * lux)
         li = base @ np.array([0.2126, 0.7152, 0.0722]); dark = 1 - sm(0.08, 0.30, li)
         irisC = (li[..., None] + (base - li[..., None]) * 1.15) * (1 + (0.45 * ndl3 + 0.9 * cres * ndl3) * (0.25 + 0.75 * dark))[..., None]
         irisC = np.minimum(irisC, 0.5)
@@ -116,9 +131,28 @@ def render(T, yaw, new, mode=None):
     return (np.clip(img, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
 
 
+def sheet_luz(og, nw, out, cols):
+    """iris segun la luz: noche / nublado / sol, texturas nuevas + shader v2, con y sin el detalle segun la luz"""
+    rows = []
+    for c in cols:
+        T = {"hgm": tex(nw, "cm_eye1_lens_hgm"), "bsm": tex(nw, "cm_eyes0_def_bsm"), "nrm": tex(nw, "cm_eyes0_v00_def_nrm"),
+             "occ": tex(nw, "eye_occlusion_alp"), "iris": tex(nw, "eye_color_sub_" + c)}
+        for keep in (False, True):
+            ims = []
+            for lx, nm in ((0.12, "poca luz (noche, focos lejos)"), (0.5, "nublado"), (1.0, "sol")):
+                im = render(T, 0, True, 1, lx, keep)
+                im = (np.asarray(im).astype(np.float32) * (0.12 + 0.88 * lx) ** (1 / 2.2)).astype(np.uint8)   # menos luz = todo mas oscuro
+                im = Image.fromarray(im)
+                ImageDraw.Draw(im).text((8, 6), "%s | %s | %s" % (nm, c, "detalle segun la luz (nuevo)" if keep else "detalle siempre igual"), fill=(255, 255, 255))
+                ims += [np.asarray(im), np.full((H, 6, 3), 255, np.uint8)]
+            rows.append(np.concatenate(ims[:-1], 1)); rows.append(np.full((6, rows[-1].shape[1], 3), 255, np.uint8))
+    Image.fromarray(np.concatenate(rows[:-1], 0)).save(out); print(out)
+
+
 if __name__ == "__main__":
     og, nw, out = sys.argv[1:4]
     cols = sys.argv[4].split(",") if len(sys.argv) > 4 else ["00_darkbrown", "07_blue"]
+    if len(sys.argv) > 5 and sys.argv[5] == "luz": sheet_luz(og, nw, out, cols); sys.exit()
     def texset(folder, fb, iris):
         g = lambda nm: tex(folder, nm) if tex(folder, nm) is not None else tex(fb, nm)
         return {"hgm": g("cm_eye1_lens_hgm"), "bsm": g("cm_eyes0_def_bsm"), "nrm": g("cm_eyes0_v00_def_nrm"),
