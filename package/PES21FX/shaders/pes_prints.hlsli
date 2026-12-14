@@ -27,6 +27,19 @@
 
 float PesPrLum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
+// (13/12 359zia) texturas propias por kit que carga la DLL (kits_hd.cpp; PES21FX\kits_hd\). Sin archivo el slot llega vacio (0 x 0) y
+// todo queda como antes. Normales: RG = normal de tangente (0.5 = plano, +u / +v del kit), B libre, A = cobertura (cuanto tapa la trama).
+// Material: R = factor del valor 1 del G-buffer (o2.x), G = factor del valor 2 (o2.y): 0.5 = igual que el juego, 0 = nada, 1 = doble;
+// B tipo (0 tela, 1/3 vinilo, 2/3 silicona, 1 bordado; informativo), A = cuanto se aplica.
+Texture2D<float4> pesKitEscudo  : register(t40);   // normal del escudo (UV del kit)
+Texture2D<float4> pesKitDetalle : register(t41);   // normal de sponsor, marca, costuras y ribetes (UV del kit)
+Texture2D<float4> pesKitMat     : register(t42);   // material del kit (UV del kit)
+Texture2D<float4> pesDorsalNrm  : register(t43);   // normal del dorsal (UV del atlas de numeros / nombre, o de parches en a41e)
+Texture2D<float4> pesDorsalMat  : register(t44);   // material del dorsal (UV del atlas)
+#include "pes_kithd.hlsli"   // (13/12) kit en 4K solo cerca (t45 / t46, fila 634) y pesKitNear
+static bool pesHdKitN = false, pesHdAtlN = false;   // hay normal propia: el relieve calculado no arma esa parte
+bool PesHdHas(Texture2D<float4> t) { float w, h; t.GetDimensions(w, h); return w > 1.5; }
+
 #if defined(PES_PRINT_MARKING)
 // atlas de numero / nombre (7e64, c7ae): mismas 4 lecturas que el original; devuelve (luminancia del color, alfa)
 float2 PesPrAtlas(float2 uv, float2 dx, float2 dy)
@@ -79,6 +92,92 @@ float2 PesPrAtlas(float2 uv, float2 dx, float2 dy)
 }
 #endif
 
+// (13/12) misma ubicacion que PesPrAtlas pero leyendo otra textura con la disposicion del atlas (normal / material del dorsal):
+// devuelve el promedio pesado por el alfa del atlas del juego (donde hay numero o nombre) y en .w ese alfa
+float4 PesPrAtlasOther(Texture2D<float4> T, float2 uv, float2 dx, float2 dy, out float aw)
+{
+#if defined(PES_PRINT_MARKING)
+  float4 M3 = g_psMaterial.m_materials[3], M4 = g_psMaterial.m_materials[4], M5 = g_psMaterial.m_materials[5];
+  float4 M6 = g_psMaterial.m_materials[6], M7 = g_psMaterial.m_materials[7];
+  dx *= 0.5; dy *= 0.5;
+  float2 a1 = float2(uv.x * M4.x + (0.5 - 0.5 * M4.x), 0.627451003 * M4.y * uv.y + M4.z);
+  float  k1 = all(a1 >= 0.0) && all(a1 <= 1.0) ? 1.0 : 0.0;
+  float2 j1 = float2(0.24 * M4.x, 0.627451003 * M4.y);
+  float2 u1 = saturate(a1) * float2(0.24, 1) + float2(0.64, 0);
+  float2 a2 = float2(uv.x * M5.x + (0.5 - 0.5 * M5.x), uv.y * M5.y + M5.z);
+  float  k2 = all(a2 >= 0.0) && all(a2 <= 1.0) ? 1.0 : 0.0;
+  float2 j2 = float2(0.64 * M5.x, M5.y);
+  float2 u2 = saturate(a2) * float2(0.64, 1);
+  float3 uu = float3(uv, 1);
+  float2 a3 = saturate(float2(dot(M6.xyz, uu), dot(M7.xyz, uu)));
+  float2 g3x = float2(dot(M6.xy, dx), dot(M7.xy, dx)) * float2(0.08, 0.5), g3y = float2(dot(M6.xy, dy), dot(M7.xy, dy)) * float2(0.08, 0.5);
+  float2 u3 = a3 * float2(0.08, 0.5) + float2(0.88, 0.5);
+  float2 a4 = saturate(uv * M3.xy + M3.zw);
+  float2 j4 = M3.xy * float2(0.12, 0.5);
+  float2 u4 = a4 * float2(0.12, 0.5) + float2(0.88, 0);
+  float w1 = g_tex_marking.SampleGrad(g_sampler_number_s, u1, dx * j1, dy * j1).w * k1;
+  float w2 = g_tex_marking.SampleGrad(g_sampler_number_s, u2, dx * j2, dy * j2).w * k2;
+  float w3 = g_tex_marking.SampleGrad(g_sampler_number_s, u3, g3x, g3y).w;
+  float w4 = g_tex_marking.SampleGrad(g_sampler_number_s, u4, dx * j4, dy * j4).w;
+  float4 r = T.SampleGrad(g_sampler_number_s, u1, dx * j1, dy * j1) * w1 + T.SampleGrad(g_sampler_number_s, u2, dx * j2, dy * j2) * w2
+           + T.SampleGrad(g_sampler_number_s, u3, g3x, g3y) * w3 + T.SampleGrad(g_sampler_number_s, u4, dx * j4, dy * j4) * w4;
+  float ws = w1 + w2 + w3 + w4;
+  aw = saturate(max(max(w1, w2), max(w3, w4)));
+  return ws > 1e-3 ? r / ws : float4(0.5, 0.5, 0, 0);
+#elif defined(PES_PRINT_BADGE)
+  float4 M3 = g_psMaterial.m_materials[3], M4 = g_psMaterial.m_materials[4];
+  float4 M5 = g_psMaterial.m_materials[5], M6 = g_psMaterial.m_materials[6];
+  float3 uu = float3(uv, 1);
+  float2 a1 = float2(dot(M5.xyz, uu), dot(M6.xyz, uu));
+  float  k1 = all(a1 >= 0.0) && all(a1 <= 1.0) ? 1.0 : 0.0;
+  float2 g1x = float2(dot(M5.xy, dx), dot(M6.xy, dx)) * float2(0.5, 1), g1y = float2(dot(M5.xy, dy), dot(M6.xy, dy)) * float2(0.5, 1);
+  float2 u1 = saturate(a1) * float2(0.5, 1) + float2(0.5, 0);
+  float2 a2 = float2(dot(M3.xyz, uu), dot(M4.xyz, uu));
+  float  k2 = all(a2 >= 0.0) && all(a2 <= 1.0) ? 1.0 : 0.0;
+  float2 g2x = float2(dot(M3.xy, dx), dot(M4.xy, dx)) * float2(0.5, 1), g2y = float2(dot(M3.xy, dy), dot(M4.xy, dy)) * float2(0.5, 1);
+  float2 u2 = saturate(a2) * float2(0.5, 1);
+  float w1 = g_tex_badge.SampleGrad(g_sampler_badge_s, u1, g1x, g1y).w * k1;
+  float w2 = g_tex_badge.SampleGrad(g_sampler_badge_s, u2, g2x, g2y).w * k2;
+  float4 r = T.SampleGrad(g_sampler_badge_s, u1, g1x, g1y) * w1 + T.SampleGrad(g_sampler_badge_s, u2, g2x, g2y) * w2;
+  float ws = w1 + w2;
+  aw = saturate(max(w1, w2));
+  return ws > 1e-3 ? r / ws : float4(0.5, 0.5, 0, 0);
+#else
+  aw = 0; return float4(0.5, 0.5, 0, 0);
+#endif
+}
+
+// (13/12) normales propias del dorsal, escudo y detalles (archivos de kits_hd): se suman a la normal de la tela; su alfa tapa la trama
+// (vinilo / bordado liso) y marca la sombra al pie. k = fuerza (x38 escala igual que el relieve calculado). Antes de PesPrintRelief.
+void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, float k, inout float3 n, inout float cav)
+{
+  float2 tilt = 0; float cover = 0;
+  if (pesHdKitN) {
+    float4 e = PesHdHas(pesKitEscudo)  ? pesKitEscudo.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu)  : float4(0.5, 0.5, 0, 0);
+    float4 d = PesHdHas(pesKitDetalle) ? pesKitDetalle.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu) : float4(0.5, 0.5, 0, 0);
+    tilt += (e.xy * 2.0 - 1.0) + (d.xy * 2.0 - 1.0);
+    cover = max(e.w, d.w);
+  }
+  if (pesHdAtlN) {
+    float aw; float4 a = PesPrAtlasOther(pesDorsalNrm, uv, dxu, dyu, aw);
+    tilt += (a.xy * 2.0 - 1.0) * aw;
+    cover = max(cover, a.w * aw);
+  }
+  tilt *= float2(su, sv) * k; cover *= saturate(k);   // k = pesKitNear: lejos no hay normal propia
+  n = normalize(float3(n.xy * (1.0 - 0.9 * cover) + tilt, max(n.z, 0.001)));
+  cav *= 1.0 - 0.35 * saturate(length(tilt)) * (1.0 - cover);   // sombra al pie del canto
+}
+
+// (13/12) material propio del kit y del dorsal: rough / spec son los valores que el juego escribe en RT2 (o2.x / o2.y); el archivo
+// los multiplica (0.5 = igual) segun su alfa: la luz del motor (sol, focos, reflejos) reacciona sola.
+void PesKitHdMaterial(float2 uv, float2 dxu, float2 dyu, inout float rough, inout float spec)
+{
+  if (PesHdHas(pesKitMat)) { float4 m = pesKitMat.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu); m.w *= pesKitNear;
+    rough = lerp(rough, saturate(rough * m.x * 2.0), m.w); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w); }
+  if (PesHdHas(pesDorsalMat)) { float aw; float4 m = PesPrAtlasOther(pesDorsalMat, uv, dxu, dyu, aw); aw *= pesKitNear;
+    rough = lerp(rough, saturate(rough * m.x * 2.0), m.w * aw); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w * aw); }
+}
+
 // altura del estampado en uv. am = alfa del atlas (vinilo en 7e64/c7ae, parche en a41e), ad = alfa del diffuse
 // (escudo / sponsor / marca). guard baja el relieve interior del diffuse cuando la zona pintada es grande.
 // e = cuanto de bordado tiene este logo (0 impreso / termoaplicado, 1 bordado), fe = numeros de fieltro cosido (kits retro).
@@ -87,7 +186,12 @@ float PesPrHeight(float2 uv, float2 dx, float2 dy, float emb, float guard, float
   float4 d = g_tex_diffuse.SampleGrad(g_sampler_diffuse_s, uv, dx, dy);
   float  adB = g_tex_diffuse.SampleGrad(g_sampler_diffuse_s, uv, dx * 4.0, dy * 4.0).w;   // alfa borroso (2 mips mas)
   float2 m = PesPrAtlas(uv, dx, dy);
-  am = m.y; ad = d.w;
+  // (13/12) los atlas de numeros y muchos kits traen un alfa muy bajo (placa de 2-8 %) alrededor de cada digito o de la
+  // zona del dorsal: su borde armaba un "marco" redondeado visible alrededor del 10 (prueba tema_kits 13/12, solo con
+  // w38 prendido). Por debajo del 12 % no hay estampado: se corta antes de armar alturas, cantos y aplanado.
+  am = saturate((m.y - 0.12) / 0.88); ad = saturate((d.w - 0.12) / 0.88);
+  if (pesHdAtlN) am = 0; if (pesHdKitN) ad = 0;   // (13/12) con normal propia esa parte la pone el archivo
+  adB = saturate((adB - 0.12) / 0.88);
 #if defined(PES_PRINT_BADGE)
   float innerM = 0.6;    // parche bordado
 #else

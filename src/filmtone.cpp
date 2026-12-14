@@ -20,6 +20,7 @@
 // 620: x cuanto queda del look viejo (0 = solo el motor, 1 = como antes) | y temperatura del blanco K (0 = 7000: sol calido)
 //      | z exposicion EV (0) | w on. Fila vacia = prendido.
 // 621: x pie | y hombro | z pendiente | w recorte de blancos (0 = el valor del motor para ese estadio y hora).
+// (13/12 hpl6ke) con w1 = 1, z1 (contraste) escala la pendiente x(1 + 0.4 z1) y w2 (levantar sombras) el pie x(1 - 2 w2), salvo que 621 los fije.
 // Reconstruccion nuestra de la cuenta de Unreal 4 / ACES; no es el fuente de Konami.
 #include "core.h"
 #include <MinHook.h>
@@ -222,7 +223,7 @@ static const int kN = 33;
 static ID3D11Texture3D* s_tex = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
 static float s_last[10] = { -1 }; static double s_lastT = -100; static bool s_logged = false; static int s_builds = 0;
 
-static void Build(const FilmP& fp, double tempK, double tint, double ev, std::vector<uint16_t>& px) {
+static void Build(const FilmP& fp, double tempK, double tint, double ev, double sat, std::vector<uint16_t>& px) {
     const M3 s2ap1 = Mul(kXYZ2AP1, Mul(kD65toD60, kSRGB2XYZ));
     const M3 ap12s = Inv(s2ap1);
     const M3 ap12ap0 = Mul(kXYZ2AP0, Inv(kXYZ2AP1)), ap02ap1 = Inv(ap12ap0);
@@ -235,6 +236,7 @@ static void Build(const FilmP& fp, double tempK, double tint, double ev, std::ve
         double l2020[3] = { PQDecode(r / (kN - 1.0)) * 100.0, PQDecode(g / (kN - 1.0)) * 100.0, PQDecode(b / (kN - 1.0)) * 100.0 };
         double lin[3]; Ap(to709, l2020, lin); for (double& c : lin) c = (std::max)(c, 0.0) * gain;
         Ap(wb, lin, lin);
+        if (sat != 1.0) { const double Y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]; for (double& c : lin) c = (std::max)(Y + (c - Y) * sat, 0.0); }   // (13/12 hpl6ke) clima
         double o[3]; Film(lin, fp, s2ap1, ap12ap0, ap02ap1, ap12s, ap1Y, o);
         size_t i = (((size_t)b * kN + g) * kN + r) * 4;
         for (int c = 0; c < 3; c++) px[i + c] = ToHalf((float)std::pow(std::fmin(std::fmax(o[c], 0.0), 1.0), 1.0 / 2.2));
@@ -254,14 +256,50 @@ void FilmTonePresent() {
     FilmP fp{ 0.88, 0.55, 0.26, 0.0, 0.04 };   // los defaults del exe (constructor de la vista) = los de Unreal 4
     if (eok) { fp.slope = e.slope; fp.toe = e.toe; fp.shoulder = e.shoulder; fp.black = std::fmin(std::fmax(e.black, 0.0f), 0.5f); fp.white = std::fmin(std::fmax(e.white, 0.0f), 0.5f); }
     if (R[0] > 0) fp.toe = std::fmin(R[0], 0.95f); if (R[1] > 0) fp.shoulder = std::fmin(R[1], 0.95f); if (R[2] > 0) fp.slope = std::fmin(R[2], 3.0f); if (R[3] > 0) fp.white = std::fmin(R[3], 0.5f);
+    // (13/12 hpl6ke) "Gradacion de color" (w1): con la tabla del motor el Contraste (z1) y Levantar sombras (w2) quedaban MUERTOS (el 5f32 los
+    // multiplica por x620 = 0; prueba tema_post 13/12: "nada" en los dos). Ahora mueven la propia curva filmica del motor: el contraste
+    // es la pendiente (FilmSlope de Unreal) y levantar sombras abre el pie (FilmToe mas chico = negros menos aplastados). Fila 621 a mano
+    // gana (si esta puesta, ya piso el valor del motor y se respeta tal cual).
+    { const float* G1 = g_cfg.live[1]; const float* G2 = g_cfg.live[2];
+      if (G1[3] > 0.5f) {
+          if (!(R[2] > 0)) fp.slope = std::fmin(std::fmax(fp.slope * (1.0 + 0.4 * std::fmin(std::fmax((double)G1[2], -0.5), 0.5)), 0.3), 3.0);
+          if (!(R[0] > 0)) fp.toe = std::fmin(std::fmax(fp.toe * (1.0 - 2.0 * std::fmin(std::fmax((double)G2[3], -0.2), 0.2)), 0.05), 0.95);
+      } }
     double tempK = Q[1] > 1000.0f ? Q[1] : 7000.0;   // 0 = 7000 K: mas calido que el 6500 neutro (las fotos de referencia de Agustin)
     double tint = eok ? e.tint : 0.0; tint = std::fmin(std::fmax(tint, -1.0), 1.0);
     double ev = std::fmin(std::fmax((double)Q[2], -4.0), 4.0);
-    float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, 0, 0 };
+    // (13/12 hpl6ke, Agustin: "una mejora en colores dependiendo el clima y el lut de estadio") fila 633 (era 631): el clima del partido (Sider) mueve
+    // la misma curva del motor como cambia la luz real: con lluvia el cielo cubierto da luz difusa y fria (menos contraste, sombras mas
+    // abiertas, menos color, blanco mas frio); con nieve igual y mas luminoso y frio. x633 fuerza (0 = 1), w on (fila vacia = prendido).
+    // El color de la LUT del estadio (y633) lo mezcla el 5f32 encima (solo el tono, la luz la pone esta curva).
+    // Referencias (13/12): la luz de dia va de ~5500 K (sol de mediodia) a ~7000 K (cubierto); el camara de TV hace balance de blancos a
+    // la escena, asi que lo cubierto NO sale azul: queda un resto frio, menos contraste (luz difusa, sin sombra dura) y menos color.
+    // De noche los focos LED de estadio van de 4200 a 6200 K (guia UEFA 2023) y la camara se balancea a ellos: imagen neutra, contraste
+    // alto (cielo negro, cancha muy iluminada). Con sol el look calido de 7000 K que eligio Agustin queda igual.
+    double sat = 1.0; int wth = -1;
+    { const float* W = g_cfg.live[633]; const bool wEmpty = W[0] == 0 && W[1] == 0 && W[2] == 0 && W[3] == 0;
+      const double k = W[0] > 0 ? std::fmin((double)W[0], 2.0) : 1.0;
+      const bool wOn = (wEmpty || W[3] > 0.5f) && g_cfg.match.known;
+      if (wOn && (g_cfg.match.weather == 1 || g_cfg.match.weather == 2)) {   // lluvia / nieve = cielo cubierto
+          wth = g_cfg.match.weather;
+          const bool snow = wth == 2;
+          fp.slope = std::fmax(fp.slope * (1.0 - k * (snow ? 0.05 : 0.08)), 0.3);
+          fp.toe = std::fmin(std::fmax(fp.toe * (1.0 - k * (snow ? 0.08 : 0.05)), 0.05), 0.95);
+          fp.shoulder = std::fmin(fp.shoulder * (1.0 + k * 0.15), 0.95);   // luces mas suaves (sin sol directo)
+          sat = std::fmax(1.0 - k * (snow ? 0.16 : 0.10), 0.3);
+          if (!(Q[1] > 1000.0f)) tempK = std::fmax(tempK - k * (snow ? 600.0 : 450.0), 3000.0);   // resto frio despues del balance
+          ev += k * (snow ? 0.15 : 0.0);
+      }
+      if (wOn && g_cfg.match.timeofday == 1) {   // noche con focos: neutro y con mas contraste
+          if (wth < 0) wth = 10;
+          if (!(Q[1] > 1000.0f)) tempK = tempK + (6500.0 - tempK) * std::fmin(k, 1.0);
+          fp.slope = std::fmin(fp.slope * (1.0 + k * 0.04), 3.0);
+      } }
+    float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, 0 };
     double now = GetTickCount64() / 1000.0;
     bool changed = memcmp(key, s_last, sizeof key) != 0;
     if (s_srv && (!changed || now - s_lastT < 0.5)) return;   // como mucho 2 veces por segundo, solo si algo cambio
-    std::vector<uint16_t> px; Build(fp, tempK, tint, ev, px);
+    std::vector<uint16_t> px; Build(fp, tempK, tint, ev, sat, px);
     if (!s_tex) {
         D3D11_TEXTURE3D_DESC td{}; td.Width = td.Height = td.Depth = kN; td.MipLevels = 1; td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -271,10 +309,10 @@ void FilmTonePresent() {
     } else g_dev.imm->UpdateSubresource(s_tex, 0, nullptr, px.data(), kN * 8, kN * kN * 8);
     NamedSetSRV("pes_filmlut", s_srv);
     memcpy(s_last, key, sizeof key); s_lastT = now; s_builds++;
-    if (!s_logged || s_builds % 50 == 0) {
+    if (!s_logged || s_builds % 50 == 0 || s_builds <= 6) {
         s_logged = true;
-        Log("tonemap del motor (fila 620): tabla 33^3 #%d  pendiente %.3f pie %.3f hombro %.3f negros %.3f blancos %.3f  blanco %.0f K tinte %.3f  EV %+.2f  | %s (modo %.0f, velocidad de la exposicion %.3f, llamadas %d)",
-            s_builds, fp.slope, fp.toe, fp.shoulder, fp.black, fp.white, tempK, tint, ev,
+        Log("tonemap del motor (fila 620): tabla 33^3 #%d  pendiente %.3f pie %.3f hombro %.3f negros %.3f blancos %.3f  blanco %.0f K tinte %.3f  EV %+.2f  color %.2f clima %d | %s (modo %.0f, velocidad de la exposicion %.3f, llamadas %d)",
+            s_builds, fp.slope, fp.toe, fp.shoulder, fp.black, fp.white, tempK, tint, ev, sat, wth,
             eok ? "valores del estadio leidos del motor" : (s_hookOk ? "todavia sin valores del motor: defaults del exe" : "sin gancho: defaults del exe"), e.mode, e.adapt, s_engCalls.load());
     }
 }

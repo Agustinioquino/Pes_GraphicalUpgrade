@@ -1567,6 +1567,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (c->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) g_stFaceCtxDef++;
     }
     if (ps) SunPassNote(ps->hash);   // (25/10) variantes de la luz del sol por cuadro (log)
+    if (ps && InEngineAA()) NoteEngineAAPs(ps->hash);   // (13/12 hpl6ke) que PS dibuja el TAA del juego (resumen en camhook.cpp)
     if (ps && ps->hash == 0x1a7534929602c747ULL && s_tvArm.load(std::memory_order_relaxed)) TaaVelProbeDraw(c);   // (13/11 tanda 2) prueba de la fila 498 (cada 10 s)
     if (ps) GrassDiagState(c, ps->hash);   // (26/10 f) stencil de las pasadas del sol y de la base (log, 3 veces cada una)
     if (!g_cfg.optRules) { RingFaceBind(c, d.ring); return false; }
@@ -1582,6 +1583,12 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && (ps->hash == 0xc75f6047d5817df9ULL || ps->hash == 0x02f1d51037669342ULL || ps->hash == 0x4a8486141c44a44dULL || ps->hash == 0x213f9f126b6af9c4ULL)) {
         ID3D11ShaderResourceView* hd[4]; CarasHdHair(c, ps->hash, hd);
         for (int i = 0; i < 4; i++) if (hd[i]) { Remember(c, d, true, true, i); c->PSSetShaderResources(i, 1, &hd[i]); } }
+    // (13/12 359zia) kits en alta y normales propios por separado (kits_hd.cpp): t0 / t2 en 4K si hay archivo, t40 escudo, t41 detalles,
+    // t42 material del kit, t43 normal del dorsal, t44 material del dorsal (vacios si no hay archivo). 5529 = short: volcado y 4K (sus
+    // numeros de pierna van como atlas; el PS del short todavia no lee t40..t44)
+    if (ps && (ps->hash == 0x7e647d9c43b453f9ULL || ps->hash == 0xc7ae89b63e889007ULL || ps->hash == 0xa41e7343f874154fULL || ps->hash == 0x55297925e0c66085ULL) && !g_cfg.bypass) {
+        int ks[8]; ID3D11ShaderResourceView* kv[8]; int kn = KitsHdDraw(c, ps->hash, ks, kv);
+        for (int i = 0; i < kn; i++) { Remember(c, d, true, true, ks[i]); c->PSSetShaderResources(ks[i], 1, &kv[i]); } }
     if (ps && ps->hash == 0x63fab7735eee149cULL) MouthCheck(c, ps);
     // (04/11 boca) mascara del interior de la boca: el mismo dibujo se repite despues con el PS de la mascara (MouthMaskReplay)
     if (ps && ps->hash == 0x63fab7735eee149cULL && t_drawKind == 1 && MouthMaskOn()) { d.mouth = true; d.mCnt = t_drawVerts; d.mStart = t_drawStart; d.mBase = t_drawBase; }   // (03/11) la boca tiene sus 4 texturas del mod? (log 'recursos por dibujo')
@@ -1971,7 +1978,7 @@ template<int V> static void BrowAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
     ID3D11GeometryShader* ags = BrowAtlasGS(ds.brow.browVS); if (!ags) return;
     // (13/12 hilo cejas, Agustin: "no tienen translucidez", "mejora con la dll", "mejora el rendimiento") MAPA DE OPACIDAD: en vez de la
     // profundidad del atlas (4096, 1/3 de los pelos al azar = sombra todo o nada), todas las hebras a media resolucion con su densidad
-    // optica sumada (pes_browdom_ps lee la profundidad del atlas, sin hebras, para no sumar lo que esta detras de la piel). x628 = 1 apaga
+    // optica sumada (pes_browdom_ps lee la profundidad del atlas, sin hebras, para no sumar lo que esta detras de la piel). x630 = 1 apaga
     ID3D11GeometryShader* dgs = HeadDomActive() ? BrowDomGS(ds.brow.browVS) : nullptr;
     ID3D11PixelShader* dps = dgs ? BrowDomPS() : nullptr;
     ID3D11ShaderResourceView* adSRV = dps ? HeadShadowDepthSRV() : nullptr;
@@ -2598,6 +2605,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     BancaPresent();     // (16/11 8z607v) banco de suplentes paso 1: ganchos en el primer Present, registro
     RedesPresent();     // (13/11 sk9ema) redes de los arcos con el viento unico (ganchos en el primer Present)
     BanderinPresent();  // (14/11 sk9ema) banderin del corner: simula la tela y sube pes_flag (despues de UpdateTimeParams: filas 494 / 157 de este cuadro)
+    DofPresent();        // (13/12 hpl6ke) lente del desenfoque de profundidad del motor (fila 630) para el bokeh
     FilmTonePresent();   // (10/12 wn91iz) tabla de color con la curva filmica del motor (fila 620)
     CamHookPresent();   // (23/10) camara del motor: ganchos (primer Present), cortes de camara -> 160, log
     MotorPagePresent();   // (11/11) Motor en tiempo real: filas nativas en el estudio 3D (motorpage.cpp)
@@ -2644,7 +2652,8 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     PublicoPresent();   // (08/11) gestos del publico: sube el buffer que calcula el hilo de la CPU (fila 394)
     { GpuZoneScope gz_(g_dev.imm, kGzGrass); GrassPresent(); }
     { GpuZoneScope gz_(g_dev.imm, kGzFaceGen); FaceGenPresent(); }
-    { GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }   // (08/11 p) cara con mas poligonos
+    { GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }
+    KitsHdPresent();   // (13/12 359zia) kits en alta: huella, volcado, catalogo y carga   // (08/11 p) cara con mas poligonos
     InspectPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzFrameCopy); FrameCopyPresent(sc); }   // antes del menu, para que el menu no se refleje en los ojos
     AsyncShotPresent();

@@ -27,8 +27,15 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 631;   // (13/12 68b8mw) 630 = OJOS v2 (solo shader fccd955f: x = 1 apaga, y sombra del parpado 0 = 1, z claridad del iris 0 = 1; fila vacia = prendido); 629 = PESTANAS v3: y = 1 apaga el perfil de la original que arma la DLL (lash3d.cpp; el GS vuelve a leer la textura); fila vacia = perfil prendido
-// antes: constexpr int kParamCount = 629;   // (13/12 hilo cejas) 628 = MAPA DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
+constexpr int kParamCount = 637;   // (14/12 68b8mw, filas dadas por el hilo padre tc7k1c) 635 = PESTANAS v3: y = 1 apaga el perfil de la textura original que arma la DLL (lash3d.cpp; era 629 en la rama 68b8mw); 636 = OJOS v2 (solo shader fccd955f: x = 1 apaga, y sombra del parpado 0 = 1, z claridad del iris 0 = 1; fila vacia = prendido; era 630)
+// antes: constexpr int kParamCount = 635;   // (14/12 juntado en tc7k1c) 634 = KIT EN 4K SOLO CERCA (359zia, era 628; la escribe kits_hd.cpp, no va al ini)
+// antes: constexpr int kParamCount = 634;   // (13/12 juntado en tc7k1c) 632 = LENTE DEL MOTOR para el bokeh (hpl6ke, era 630; la escribe la DLL, dof.cpp); 633 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (hpl6ke, era 631: x fuerza del clima, y color de la LUT 0.35, w on)
+// antes: constexpr int kParamCount = 632;   // (13/12 tc7k1c f) 631 = rebote del pasto con forma (x = 1 como antes: caida lineal y verde entero; 619b)
+// antes: constexpr int kParamCount = 631;   // (13/12 hilo cejas) 630 = MAPA (era 628 en su rama; renumerada al juntar con la camara real 628 / sol 629) DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp: x = 1 vuelve a las hebras en la profundidad del atlas; fila vacia = mapa de opacidad)
+// rama hpl6ke: constexpr int kParamCount = 632;   // (13/12 hpl6ke) 631 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (filmtone.cpp + 5f32caac: x fuerza del clima 0 = 1, y color de la LUT del estadio 0..1 (fila vacia = 0.35), w on; fila vacia = prendido)
+// rama hpl6ke: // antes: constexpr int kParamCount = 631;   // (13/12 hpl6ke) 630 = LENTE (628 / 629 quedan para tc7k1c: camara real y sol en el mundo) DEL MOTOR para el bokeh (dof.cpp, la escribe la DLL, no va al ini: x K = f / (N (fd - f)), y enfoque m, z numero f, w 1 = dato fresco)
+// antes: constexpr int kParamCount = 630;   // (13/12 tc7k1c e) 628 = CAMARA REAL en la composicion (x = 1 vuelve a la cuenta de antes; 619b y medidor de luz: vista -> mundo con las columnas de m_view, medido en el log "cielo:"); 629 = sol en el MUNDO real (la escribe la DLL: xyz, w altura en grados; la 111 queda como estaba para las cejas)
+// rama 359zia: constexpr int kParamCount = 629;   // (13/12 359zia) 628 = KIT EN 4K SOLO CERCA (kits_hd.cpp la escribe cada cuadro, no va al ini: x distancia real m hasta donde se usa la 4K y las partes propias, y paso suave m, z jugadores que entran, w = 1 limite activo; pes_kithd.hlsli)
 // antes: constexpr int kParamCount = 628;   // (13/12 tc7k1c d) 627 = EXPOSICION ESTABLE AL ACERCAR / ALEJAR LA CAMARA (filmtone.cpp: x = 1 apaga, y margen EV alrededor de la exposicion de la toma abierta 0 = 0.3, z segundos de memoria 0 = 20; w la escribe la DLL: 1 = limite puesto, 0 = libre)
 // antes: constexpr int kParamCount = 627;   // (13/12 tc7k1c c) 625 = sol de calidad / penumbra / TRM / grosor por modelo (solo shaders: x ancho de la penumbra, y grosor por modelo, z correccion del TRM, w on); 626 = SSS EN LA TEXTURA (skintex.cpp: x = 1 apaga, y cuanto, z cuadros en uso lo escribe la DLL)
 // antes: constexpr int kParamCount = 625;   // (12/12 tc7k1c b) 623 = ganancia del ambiente SOLO de la piel (la escribe lightmeter.cpp: x ganancia, y relacion al sol / de espaldas medida, z objetivo, w N.L; fda6 y 619b); 624.x = 1 apaga esa calibracion (0 / fila vacia = calibrada)
@@ -386,6 +393,10 @@ void FaceGenPresent(); void FaceGenClear(); void FaceGenReloadShaders(); int Fac
 // (04/11) caras en alta desde PES21FX\caras_hd (caras_hd.cpp): volcado de originales, texturas grandes para t0..t3 de la piel
 void CarasHdNewFace(ID3D11DeviceContext* c, const std::string& id, ID3D11ShaderResourceView* const in[4]);
 bool CarasHdGet(const std::string& id, ID3D11ShaderResourceView* out[4]); void CarasHdPresent();
+// (13/12 359zia) kits en alta y normales propios del dorsal, escudo y detalles (kits_hd.cpp)
+int KitsHdDraw(ID3D11DeviceContext* c, uint64_t psHash, int slots[8], ID3D11ShaderResourceView* out[8]);
+void KitsHdPresent(); void KitsHdClearKeys();
+std::wstring MatchIniPath();   // presets.cpp
 ID3D11ShaderResourceView* CarasHdHeight(const std::string& id);   // (08/11 o) altura de la piel (quinta textura hgt) para el DS de la teselacion
 void CarasHdHair(ID3D11DeviceContext* c, uint64_t psHash, ID3D11ShaderResourceView* out[4]); void CarasHdClearKeys();   // (04/11) pelo y barba: texturas grandes por slot
 std::string HashFaceTexture(ID3D11DeviceContext* c, ID3D11Resource* res);   // facegen.cpp: huella de una textura (mip <= 64 px)
@@ -517,6 +528,8 @@ void SolEditorHoraLibre();            // vuelve a la hora del archivo
 void SolEditorExposicion(bool on, float comp, float minEV, float maxEV, float initEV);
 bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1 + exposicion del estadio -14..-7; off: luz 0 y
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
+bool InEngineAA(); void NoteEngineAAPs(unsigned long long h);   // (13/12 hpl6ke) camhook.cpp: dentro del TAA del juego / anota su PS
+void DofPresent();                              // (13/12 hpl6ke) dof.cpp: lee la lente de PluginDepthOfField::vf8 y publica la fila 630 (bokeh con la lente del juego)
 void FilmTonePresent();                           // (10/12 wn91iz) filmtone.cpp: lee el tonemap del motor (PluginTonemap::vf8) y arma la tabla 33^3 "pes_filmlut" (fila 620)
 void CamHookPresent();                            // ganchos (primer Present), 160 = cuadros desde el corte / cortes / TAA / ok
 // (31/10) camara libre (freecam.cpp): pisa el parametro de la camara del motor desde el gancho de camhook.cpp; 344 (ini) / 345 (DLL)
@@ -792,7 +805,8 @@ struct PerfDrawScope { uint64_t t0 = 0, c0 = 0; bool imm = false, in = false, dr
 int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind); int HeadShadowCascadeMask(); int HeadShadowSlotCascade(int i);   // (03/12) sombra por personaje: cascada de cada dibujo / de cada caja
 // (13/12 tc7k1c) SSS en la textura de la piel (skintex.cpp)
 int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
-bool FaceSelInfo(const std::string& id, float* d, float p[3]);   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
+bool FaceSelInfo(const std::string& id, float* d, float p[3]);
+int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);

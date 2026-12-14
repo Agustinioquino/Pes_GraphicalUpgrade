@@ -66,9 +66,15 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
           float ndlSk = 0.0;
           if (cat == 1 && nearM) {
             float4 SWk = IniParams.Load(int2(111, 0));
-            { float4 SSk = IniParams.Load(int2(312, 0)); if (SSk.w > 0.5 && SSk.y > 0.0) SWk.xyz = SSk.xyz; }
+            bool skyK = false; { float4 SRk = IniParams.Load(int2(629, 0)); if (IniParams.Load(int2(628, 0)).x < 0.5 && dot(SRk.xyz, SRk.xyz) > 0.5) { SWk.xyz = SRk.xyz; skyK = true; } }   // (13/12 e) sol en el mundo real
+            { float4 SSk = IniParams.Load(int2(312, 0)); if (SSk.w > 0.5 && SSk.y > 0.0) { SWk.xyz = SSk.xyz; skyK = true; } }
             float3 nV = DecN(nb); nV.z = -nV.z;   // convencion de la posicion en vista (z hacia adelante)
-            float3 nW = normalize(float3(dot(nV, float3(m_view._m00, m_view._m01, m_view._m02)), dot(nV, float3(m_view._m10, m_view._m11, m_view._m12)), dot(nV, float3(m_view._m20, m_view._m21, m_view._m22))));
+            // (13/12 tc7k1c) vista -> mundo: con las COLUMNAS de m_view. El log del 13/12 ("cielo:") lo midio: con esta cuenta la luz del cuadro da el sol
+            // del archivo del cielo con 0.0 grados de diferencia en todo el partido; con las filas (lo de antes) 3 a 22 grados segun la camara,
+            // y esta normal se compara con el sol del cielo (312): el lado del sol de la piel cambiaba con la toma.
+            float3 nWc = float3(dot(nV, float3(m_view._m00, m_view._m10, m_view._m20)), dot(nV, float3(m_view._m01, m_view._m11, m_view._m21)), dot(nV, float3(m_view._m02, m_view._m12, m_view._m22)));
+            float3 nWr = float3(dot(nV, float3(m_view._m00, m_view._m01, m_view._m02)), dot(nV, float3(m_view._m10, m_view._m11, m_view._m12)), dot(nV, float3(m_view._m20, m_view._m21, m_view._m22)));
+            float3 nW = normalize(skyK ? nWc : nWr);   // sin cielo el sol es la fila 111 (hecha con las filas): la misma cuenta, como antes
             ndlSk = dot(nW, normalize(SWk.xyz + 1e-6));
             side = (sh > 0.9 && ndlSk > 0.6) ? 0 : (ndlSk < -0.2 ? 1 : -1);
             if (dot(SWk.xyz, SWk.xyz) < 0.25) side = -1;

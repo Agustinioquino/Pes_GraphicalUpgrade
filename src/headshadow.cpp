@@ -219,7 +219,7 @@ void HeadShadowPresent() {
     CascadeRead();
     CapsulesPresent();
     { static int s_domLogF = 0; const int pf = PresentNo();   // (13/12) mapa de opacidad de las cejas: dibujos cada ~10 s
-      if (pf - s_domLogF >= 600) { const int dn = HeadDomTakeDraws(); if (dn > 0 || s_domRTV) Log("cejas: mapa de opacidad: %d dibujos en %d cuadros (%.1f por cuadro), x628 %.0f", dn, pf - s_domLogF, s_domLogF ? (float)dn / (float)(pf - s_domLogF) : 0.0f, g_cfg.live[628][0]); s_domLogF = pf; } }
+      if (pf - s_domLogF >= 600) { const int dn = HeadDomTakeDraws(); if (dn > 0 || s_domRTV) Log("cejas: mapa de opacidad: %d dibujos en %d cuadros (%.1f por cuadro), x630 %.0f", dn, pf - s_domLogF, s_domLogF ? (float)dn / (float)(pf - s_domLogF) : 0.0f, g_cfg.live[630][0]); s_domLogF = pf; } }
     if (U[0] < 0.5f || (g_cfg.live[101][0] > 0.5f && g_cfg.live[452][3] < 1.5f)) return;   // apagado, o "sol libre" solo en el shader (la luz no es la del LightCB); con w452 = 2 el motor ya tiene el sol libre
     if (!Ensure() || !g_dev.imm) return;
     std::vector<float> L, S; int lf = -1, sf = -1;
@@ -409,7 +409,7 @@ static ID3D11DepthStencilState* s_atlasDSS[2] = {};
 // (13/12 hilo cejas, Agustin: "las cejas con hebras no tienen translucidez", "mejora con la dll", "mejora el rendimiento") MAPA DE OPACIDAD
 // DE LAS CEJAS: R16F a media resolucion del atlas (2048 x 2048 = 8 MB; misma uv). BrowAtlas (hooks.cpp) dibuja ahi las hebras con
 // pes_browdom_ps (mezcla aditiva: densidad optica) en lugar de meterlas en la profundidad del atlas a 4096; las pasadas del sol lo leen
-// en t60 (pes_headshadow.hlsli). Se limpia con el atlas. x628 = 1 vuelve al metodo viejo (hebras en la profundidad)
+// en t60 (pes_headshadow.hlsli). Se limpia con el atlas. x630 = 1 vuelve al metodo viejo (hebras en la profundidad)
 static ID3D11BlendState* s_domBlend = nullptr; static bool s_domTried = false;
 static std::atomic<int> s_domDraws{0};
 static std::mutex s_domMx;   // se llama desde los dibujos de cualquier contexto (hilos del juego)
@@ -437,10 +437,10 @@ static bool EnsureDom() {
     s_domReady.store(s_domBlend != nullptr, std::memory_order_release);
     return s_domBlend != nullptr;
 }
-bool HeadDomActive() { return g_cfg.live[628][0] < 0.5f && s_dsv && EnsureDom(); }
+bool HeadDomActive() { return g_cfg.live[630][0] < 0.5f && s_dsv && EnsureDom(); }
 ID3D11RenderTargetView* HeadDomRTV() { return s_domRTV; }
 ID3D11BlendState* HeadDomBlend() { return s_domBlend; }
-ID3D11ShaderResourceView* HeadDomSRV() { return (s_count > 0 && g_cfg.live[628][0] < 0.5f) ? s_domSRV : nullptr; }
+ID3D11ShaderResourceView* HeadDomSRV() { return (s_count > 0 && g_cfg.live[630][0] < 0.5f) ? s_domSRV : nullptr; }
 ID3D11ShaderResourceView* HeadShadowDepthSRV() { return s_srv; }
 void HeadDomNoteDraw() { s_domDraws.fetch_add(1, std::memory_order_relaxed); }
 int HeadDomTakeDraws() { return s_domDraws.exchange(0); }

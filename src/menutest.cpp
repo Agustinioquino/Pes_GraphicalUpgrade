@@ -264,7 +264,11 @@ static bool Capture(IDXGISwapChain* sc, std::vector<float>& out, int GW = 48, in
         // promedio de 4x4 pixeles alrededor del centro de la celda (menos ruido)
         int cx = (int)((gx + 0.5f) * d.Width / GW), cy = (int)((gy + 0.5f) * d.Height / GH);
         float acc = 0; int n = 0;
-        for (int oy = -2; oy < 2; oy++) for (int ox = -2; ox < 2; ox++) {
+        // (13/12 prueba Cara 19:29: apagar las cejas con hebras daba 0.0030, por debajo del umbral 0.0042) con la grilla fina (prueba
+        // completa, 128x72) se promedia la celda ENTERA y no 4x4 pixeles del centro: un trazo fino (ceja, pestana, borde) caia entre
+        // los puntos y no contaba. La de 48x27 (prueba del menu) queda como estaba.
+        const int hx = GW >= 128 ? std::max(2, (int)(d.Width / GW / 2)) : 2, hy = GW >= 128 ? std::max(2, (int)(d.Height / GH / 2)) : 2;
+        for (int oy = -hy; oy < hy; oy++) for (int ox = -hx; ox < hx; ox++) {
             int x = cx + ox, y = cy + oy; if (x < 0 || y < 0 || x >= (int)d.Width || y >= (int)d.Height) continue;
             const unsigned char* p = (const unsigned char*)m.pData + (size_t)y * m.RowPitch + (size_t)x * (f16 ? 8 : 4);
             float l = 0;
@@ -295,7 +299,15 @@ float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b) {
     std::vector<float> d(a.size()); double s = 0;
     for (size_t i = 0; i < a.size(); i++) { d[i] = fabsf(a[i] - b[i]); if (!std::isfinite(d[i])) d[i] = 1.0f; s += d[i]; }
     const size_t k = (size_t)(0.98 * (d.size() - 1)); std::nth_element(d.begin(), d.begin() + k, d.end());
-    return std::max((float)(s / a.size()), 0.25f * d[k]);
+    const float p98 = d[k];
+    // (13/12 prueba Cara 19:29: apagar las cejas con hebras daba 0.0030 contra un umbral de 0.0042: 309 opciones de la cara "nada")
+    // + la parte mas cambiada de la imagen: promedio de las celdas del 0.1 % que mas cambian (9 de 9216, ~0.1 % de la pantalla) x 0.2.
+    // Medido en sus fotos: cejas apagadas 0.20 -> 0.040; ruido de la escena 0.010 -> 0.002 (debajo del ruido del promedio, 0.0023),
+    // asi que el umbral (3 x ruido, misma cuenta) no sube y un cambio chico y fuerte (ceja, pestana, ojo) cuenta
+    const size_t nTop = std::max<size_t>(4, d.size() / 1000);
+    double top = 0;
+    if (d.size() > nTop) { std::nth_element(d.begin() + k, d.end() - nTop, d.end()); for (size_t i = d.size() - nTop; i < d.size(); i++) top += d[i]; top /= nTop; }
+    return std::max({ (float)(s / a.size()), 0.25f * p98, 0.2f * (float)top });
 }
 
 // aplica el cambio de prueba al grupo gi (devuelve false si no se puede probar)

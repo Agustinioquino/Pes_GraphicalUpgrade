@@ -615,6 +615,7 @@ void main(
   r0.xyz = log2(r0.xyz);
   r0.xyz = float3(0.454545468,0.454545468,0.454545468) * r0.xyz;
   r0.xyz = exp2(r0.xyz);
+  const float3 pesLutCol = saturate(r0.xyz);   // (13/12 hpl6ke) el color de la LUT del estadio (ya en pantalla) para la fila 631
   { // === PES21 curva de tono (20/10): AgX (la curva neutra de los motores actuales: Blender 4 / Godot) en vez de la
     // LUT PQ del estadio. x117: 0 del juego, 1 AgX, 2 AgX con punch; y117 exposicion (EV); z117 cuanto se mezcla con la LUT
     float4 TC = IniParams.Load(int2(117,0));
@@ -663,6 +664,17 @@ void main(
   }
   // (10/12 wn91iz) fila 620: la curva y el balance de blancos del motor (tabla de la DLL) reemplazan a la LUT horneada + look de TV
   if (filmOn) r0.xyz = lerp(saturate(filmRes), r0.xyz, filmOld);
+  // (13/12 hpl6ke, Agustin: "una mejora en colores dependiendo el clima y el lut de estadio") fila 631: con la curva del motor la LUT de cada
+  // estadio (su intencion de color: verde del pasto, tribuna, cielo) se perdia entera. Ahora se le suma SOLO SU TONO: el brillo lo pone la
+  // curva del motor y el color de cada pixel se corre hacia el de la LUT en y633 (fila vacia = 0.35). El clima lo hace la DLL en la tabla.
+  { float4 WC = IniParams.Load(int2(633,0)); bool wEmpty = all(WC == 0.0);
+    float lutK = filmOn && (wEmpty || WC.w > 0.5) ? (wEmpty ? 0.35 : saturate(WC.y)) * (1.0 - filmOld) : 0.0;
+    if (lutK > 0.001) {
+      const float3 LW = float3(0.2126, 0.7152, 0.0722);
+      float lF = dot(r0.xyz, LW), lL = max(dot(pesLutCol, LW), 1e-4);
+      float3 tinted = saturate(lF + (pesLutCol - lL) * min(lF / lL, 3.0));   // croma de la LUT con el brillo de la curva del motor
+      r0.xyz = lerp(r0.xyz, tinted, lutK);
+    } }
   // ================= GRADACION =================
   if (grade) {
     float3 c = saturate(r0.xyz);

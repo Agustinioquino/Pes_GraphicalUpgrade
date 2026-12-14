@@ -447,8 +447,8 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // fraccion de la piel tapa el pelo en cada punto (texel = a x pelo + (1 - a) x piel, a = 1 - brillo / piel de alrededor, 55 % mas
     // oscuro = todo pelo, como pes_browmap). Las hebras tapan 1 - exp(-densidad x ancho real x largo): si con la densidad elegida
     // taparian mas que la pintura, esta hebra queda con la probabilidad justa. Messi (ceja fina y clara) = menos pelo; ceja tupida igual.
-    // y628 = 1 lo apaga (cantidad como antes)
-    if (!isB && hb && IniParams.Load(int2(628, 0)).y < 0.5) {
+    // y630 = 1 lo apaga (cantidad como antes)
+    if (!isB && hb && IniParams.Load(int2(630, 0)).y < 0.5) {
       float skA = 0.01;
       [unroll] for (int ka = 0; ka < 4; ka++) { float aa = ka * 1.5707963 + 0.785398; skA = max(skA, PesLum(uv + float2(cos(aa) * 0.034, sin(aa) * 0.026), 3.0)); }
       float alP = saturate((1.0 - PesLum(uv, 1.0) / skA) / 0.55);

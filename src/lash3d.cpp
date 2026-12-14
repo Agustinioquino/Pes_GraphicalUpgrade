@@ -275,7 +275,7 @@ void BuildProfile(const std::vector<float>& src, UINT w, UINT h, std::vector<uin
 
 // el perfil de la textura de pestanas puesta en t0 del PS de este dibujo, o nullptr (todavia no / no se puede)
 ID3D11ShaderResourceView* Lash3DProfileFor(ID3D11DeviceContext* c, ID3D11ShaderResourceView* tex) {
-    if (!tex || !c || !g_dev.dev || g_cfg.live[629][1] > 0.5f) return nullptr;
+    if (!tex || !c || !g_dev.dev || g_cfg.live[635][1] > 0.5f) return nullptr;   // y635 = 1 apaga (era 629)
     if (c->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE) return nullptr;   // la copia y la lectura solo en el contexto inmediato
     ID3D11Resource* res = nullptr; tex->GetResource(&res);
     if (!res) return nullptr;

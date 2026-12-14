@@ -1188,16 +1188,16 @@ void UpdateTimeParams() {
               // (13/12 tc7k1c) prueba decisiva de la cuenta del sol en mundo (09/12: la decompilacion dice que en la composicion m_view es
               // camara -> mundo, o sea mundo = M l con M por filas; la fila 111 usa M^T l). Con la misma luz y la misma camara se anotan
               // las dos: la que coincida con el sol del archivo del cielo en el juego normal (sin cinematicas) es la correcta.
-              float alt = -1.0f, cx = 0, cy = 0, cz = 0;
+              float alt = -1.0f, cx = 0, cy = 0, cz = 0; float m1 = 0, m4 = 0;   // (13/12 e) sin rolido el eje derecho de la camara no tiene altura: M[4] ~ 0 si las columnas son los ejes (camara real), M[1] ~ 0 si son las filas
               { std::vector<float> L2, S2; int lf2 = -1, sf2 = -2;
                 if (NamedCBRead("LightCB", L2, &lf2) && L2.size() >= 4 && NamedCBRead("SceneCB", S2, &sf2) && S2.size() >= 44 && lf2 == sf2) {
-                    float lx = L2[0], ly = L2[1], lz = L2[2]; const float* M = &S2[32];
+                    float lx = L2[0], ly = L2[1], lz = L2[2]; const float* M = &S2[32]; m1 = M[1]; m4 = M[4];
                     cx = M[0] * lx + M[1] * ly + M[2] * lz; cy = M[4] * lx + M[5] * ly + M[6] * lz; cz = M[8] * lx + M[9] * ly + M[10] * lz;
                     float cn = sqrtf(cx * cx + cy * cy + cz * cz);
                     if (cn > 1e-6f) { cx /= cn; cy /= cn; cz /= cn; if (cy < 0) { cx = -cx; cy = -cy; cz = -cz; }
                         if (na > 1e-4f) alt = acosf(std::clamp((ax * cx + ay * cy + az * cz) / na, -1.0f, 1.0f)) * 57.2958f; } } }
-              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados | con M por filas (%.3f, %.3f, %.3f) diferencia %.1f grados%s",
-                  ax, ay, az, bx, by, bz, ang, cx, cy, cz, alt, alt < 0.0f ? " (sin la misma luz y camara)" : "");
+              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados | con M por filas (%.3f, %.3f, %.3f) diferencia %.1f grados | camara M[1] %.3f M[4] %.3f%s",
+                  ax, ay, az, bx, by, bz, ang, cx, cy, cz, alt, m1, m4, alt < 0.0f ? " (sin la misma luz y camara)" : "");
           } } }
       // (23/11 8z607v v7d) relojes crudos para los suplentes (banca.cpp, hilo del juego): x de la composicion y x de la piel de la cara
       // (SysCBP), con el numero de cuadro de la copia; en la repeticion el de la composicion quedo quieto (log 23/11 06:50)
@@ -1241,6 +1241,12 @@ void UpdateTimeParams() {
               float wn = sqrtf(wx * wx + wy * wy + wz * wz); if (wn > 1e-6f) { wx /= wn; wy /= wn; wz /= wn; }
               if (wy < 0) { wx = -wx; wy = -wy; wz = -wz; }   // siempre "hacia el sol"
               p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (13/12 tc7k1c e) fila 629: el sol en el mundo REAL. El log "cielo:" del 13/12 lo midio en todo un partido: con M por filas la luz
+              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta de la 111 (M^T) se va 3 a 22 grados segun la camara. La 111
+              // no se toca (las cejas la devuelven a la vista con la misma cuenta); la 629 la leen 619b y el medidor de luz.
+              { float rx = M[0] * lx + M[1] * ly + M[2] * lz, ry = M[4] * lx + M[5] * ly + M[6] * lz, rz = M[8] * lx + M[9] * ly + M[10] * lz;
+                float rn = sqrtf(rx * rx + ry * ry + rz * rz); if (rn > 1e-6f) { rx /= rn; ry /= rn; rz /= rn; if (ry < 0) { rx = -rx; ry = -ry; rz = -rz; }
+                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f; } }
               p[435][0] = M[1]; p[435][1] = M[5]; p[435][2] = M[9]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
               // (26/10) sol estable (312) para el cielo, el disco del sol, los rayos y las sombras de nubes: en la previa y en las
               // repeticiones el motor gira la luz de toma en toma (log de 7894072) y con la luz de cada toma el sol del cielo
