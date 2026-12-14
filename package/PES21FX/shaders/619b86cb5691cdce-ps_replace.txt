@@ -2084,6 +2084,21 @@ void main(
   //    no queda gris sucio; en las de color toma el tono de la superficie (camisetas, piel, pasto).
   // 2) oclusion especular (Lagarde): el brillo se apaga en los huecos segun la rugosidad y el angulo de vista,
   //    en vez de oscurecer todo igual. x48 multirebote, y48 oclusion especular, z48 fuerza total, w48 on/off
+  // (14/12 tc7k1c, Agustin 23:37: "que las sombras cuando el sol no da no se vean azules oscuras si no mas como sombras reales mas
+  // negras") z109 NEGATIVO = SOMBRA NEUTRA. Donde no da el sol (shadow map; x447 = la visibilidad limpia), de dia, la luz de ambiente
+  // (cielo 47 / cielo como luz 525 / luz del estadio) pierde el tinte azul: va hacia su gris (apenas calido, para no virar al naranja)
+  // y baja hasta 30 % (sombra mas negra); el brillo del cielo en esa sombra igual (60 % y 20 %). -1 = completo, 0 = como antes,
+  // positivo = la saturacion extra de siempre (bloque de arriba). Al sol no cambia nada; de noche (torres) tampoco.
+  { float zN = IniParams.Load(int2(109,0)).z;
+    if (cmpOn && zN < -0.001 && zsk > 0.1 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float3 scN = max(pLc_color.xyz, 0.0);
+      float dayN = saturate((scN.r / max(scN.b, 1e-4) - 0.85) * 4.0);
+      float kN = saturate(-zN) * (1.0 - pesShMx) * dayN;
+      float3 LWn = float3(0.2126, 0.7152, 0.0722), gN = float3(1.02, 1.0, 0.96);
+      float lDn = dot(r2.xyz, LWn), lSn = dot(r1.xyz, LWn);
+      r2.xyz = max(lerp(r2.xyz, lDn * gN, kN) * (1.0 - 0.30 * kN), 0.0);
+      r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kN) * (1.0 - 0.20 * kN), 0.0);
+    } }
   float4 AOP = IniParams.Load(int2(48,0));
   // PES21 rasgos de la cara (20/10, x124): comparando con el juego original, la cara del mod salia mas clara y "sin rasgos":
   // el multirebote del GTAO aclara la oclusion en superficies claras (en la piel una cuenca de 0.5 pasaba a 0.72), y el SSGI
