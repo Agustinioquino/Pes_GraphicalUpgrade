@@ -266,16 +266,18 @@ void main(
   { float3 gNd = normalize(v7.xyz);
     float lux = (P93.w > 0.5 || eyeV2) ? saturate(P93.x) : 0.6;   // (14/12) v2: tambien en el editor
     float facing = smoothstep(-0.2, 0.6, dot(eyeL, gNd)) * (dot(eyeL, eyeL) > 0.5 ? 1.0 : 0.7);
-    if (eyeV2) detLit = lerp(0.30, 1.0, saturate(lux * lerp(0.45, 1.0, facing) * 1.3)); }
-  float3 irisMean = g_tex_base2.SampleBias(g_sampler_base2_s, r0.xy, 3.0).xyz;
+    // (14/12 08:19, videos de Agustin: "se ven de baja calidad") el piso 0.30 con la media 3 mips arriba dejaba el iris borroso a la
+    // sombra y en el editor: ahora piso 0.60 y la media 1.5 mips arriba (se suaviza, no se borra)
+    if (eyeV2) detLit = lerp(0.60, 1.0, saturate(lux * lerp(0.45, 1.0, facing) * 1.3)); }
+  float3 irisMean = g_tex_base2.SampleBias(g_sampler_base2_s, r0.xy, eyeV2 ? 1.5 : 3.0).xyz;
   r0.xyz = g_tex_base2.Sample(g_sampler_base2_s, r0.xy).xyz;
   // (14/12 06:56, Agustin con captura: "en el original parece como que la luz esta de sombra y por eso se ve menos nitido en los
   // costados al mirar al costado") v2: el lado del iris que se ve muy de costado se mira a traves del borde grueso de la cornea y
   // de la camara anterior: se ve mas borroso y algo mas oscuro. Angulo = vista contra la normal del globo en ese pixel (eyeVt.z).
   float graze = eyeV2 ? smoothstep(0.15, 0.50, 1.0 - saturate(eyeVt.z)) * saturate(irisIn) : 0.0;
-  detLit *= 1.0 - 0.65 * graze;
+  detLit *= 1.0 - 0.35 * graze;   // (14/12 08:19) 0.65 -> 0.35 y oscurecido 0.28 -> 0.15: de costado quedaba borroso
   r0.xyz = lerp(irisMean, r0.xyz, lerp(1.0, detLit, saturate(irisIn)));
-  r0.xyz *= 1.0 - 0.28 * graze;
+  r0.xyz *= 1.0 - 0.15 * graze;
   // detalle de albedo: fibras, criptas, collarete y surcos multiplican el color del juego
   { float3 d = irisDet.xyz * 2.0;
     d = lerp(1.0, d, saturate(P91.y));                     // criptas / contraste del detalle
@@ -417,6 +419,9 @@ void main(
           // solo sobre la cornea del iris (en la esclerotica blanca volvia el ojo lechoso)
           float ssrM = smoothstep(1.35, 1.0, irisR);
           float3 ssr = sc * fres * saturate(P90.y) * 0.3;
+          // (14/12 08:19, videos: velo azul oscuro sobre la mitad de arriba del ojo de cerca) de cerca el rayo a 6 m cae sobre la
+          // propia cara / cejas del cuadro anterior: v2 solo usa el reflejo de pantalla de lejos (estadio) y medio desaturado
+          if (eyeV2) { ssrM *= 1.0 - eyeNear; float sl = dot(ssr, float3(0.2126, 0.7152, 0.0722)); ssr = lerp(sl.xxx, ssr, 0.5); }
           refl = lerp(refl, ssr, edge * saturate(P92.x) * ssrM);
         } } }
     // === (31/10) claridad del ojo (x318): el ojo real es un lente. La cornea enfoca la luz sobre el iris, que es concavo: el lado
@@ -452,7 +457,9 @@ void main(
         if (eyeV2 && dot(eyeL, eyeL) > 0.5) Lv2 = eyeL;
         float ndl = saturate(dot(Lv2, eyeNc));
         float irisK = saturate(irisIn), sclK = saturate(1.0 - irisIn);
-        base *= 1.0 + eyeLit * (irisK * (0.08 + 0.30 * ndl) + sclK * (0.05 + 0.15 * ndl));
+        // (14/12 08:19, videos: iris naranja al darle la luz) o0 es albedo: la luz ya la pone la pasada diferida; subirlo con N.L la
+        // contaba dos veces. v2: un tercio
+        base *= 1.0 + eyeLit * (eyeV2 ? 0.35 : 1.0) * (irisK * (0.08 + 0.30 * ndl) + sclK * (0.05 + 0.15 * ndl));
       } }
     // (04/11, Agustin: "les hace falta una mayor naturalidad a los modelos eye") z318 BORDES DEL OJO: (1) el anillo del limbo se
     // oscurece al mirar el ojo de costado (la cornea es mas gruesa en el borde y el limbo queda en sombra); (2) venitas muy finas
@@ -499,8 +506,13 @@ void main(
       // luminancia media 0.06, castano claro 0.12, verde 0.17, celeste 0.19. La ganancia es mayor cuanto mas oscuro el pixel
       // (el castano oscuro casi negro gana hasta 1.45x; el celeste casi nada) y se corta en 0.5 para no quemar los claros.
       float dark = 1.0 - smoothstep(0.08, 0.30, li);
-      float3 irisC = lerp(li.xxx, base, 1.15) * (1.0 + (0.45 * ndl3 + 0.9 * cres * ndl3 * eyeNear) * lerp(0.25, 1.0, dark));
-      irisC = min(irisC, 0.5);
+      // (14/12 08:19, videos de Agustin: "los colores de los ojos se ven poco natural al darle la luz") era saturacion x1.15 y ganancia
+      // con N.L (hasta x2.35 sobre el albedo, que la luz diferida vuelve a iluminar): naranja brillante al sol. Ahora el albedo sube
+      // parejo (iris real 10-25 %: el castano oscuro del juego 0.06 -> ~0.08) sin tocar la saturacion, y solo la media luna de la
+      // caustica depende de la luz; tope por luminancia (mantiene el tono)
+      float3 irisC = base * (1.0 + (0.30 + 0.45 * cres * ndl3 * eyeNear) * lerp(0.2, 1.0, dark));
+      float lc = dot(irisC, float3(0.2126, 0.7152, 0.0722));
+      irisC *= lc > 0.30 ? 0.30 / lc : 1.0;
       base = lerp(base, max(irisC, 0.0), irisK2);
       // (d) SOMBRA DEL PARPADO CON FORMA: la parte del globo que mira hacia arriba queda bajo el parpado de arriba y la que mira a
       // los costados se mete en las comisuras. Se mide con la normal del globo (sin relieve) contra el "arriba" del mundo, asi no
@@ -515,7 +527,7 @@ void main(
       // con el ojo abierto (8-9 mm de abertura, globo de 12 mm de radio) la normal visible va de -0.35 a +0.35 contra el arriba del
       // mundo: la sombra entra desde 0.12 (tercio superior del ojo) y es plena en 0.40 (justo bajo el parpado)
       float shUp = smoothstep(0.12, 0.40, upN) * sunUp;
-      float sh = saturate(shUp * lidK) * 0.35;
+      float sh = saturate(shUp * lidK) * 0.22;   // (14/12 08:19) 0.35 -> 0.22: con el velo del reflejo la mitad de arriba quedaba muy oscura
       float sclK2 = saturate(1.0 - irisIn);
       float3 shTint = lerp(float3(1, 1, 1), float3(1.0, 0.90, 0.86), sclK2 * 0.7);          // blanco en sombra: calido, no gris
       base *= lerp(float3(1, 1, 1), shTint, sh) * (1.0 - sh);
