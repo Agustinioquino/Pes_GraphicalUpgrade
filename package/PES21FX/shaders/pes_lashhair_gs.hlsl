@@ -27,6 +27,15 @@
 #define PES_SEGC 4           // tramos del pelo por celda de la tira (la tira del juego tiene 2 filas de celdas: 8 por pelo)
 #define PES_HPI 3            // pelos por instancia: 3 x 10 vertices x 24 escalares = 720 (tope 1024)
 #define PES_INST 12          // hasta 36 lugares de pelo por celda
+// (14/12 07:02, Agustin: "se ven pobres, pequenas, de baja calidad y poca cantidad") v3b: mas pelos, mas largos (pasan el borde de
+// la tira, que cortaba las puntas), mas gruesos y con la punta despegada de la tira (volumen). Misma cuenta en tools/pestanas/lash_v3.py.
+#define PES_DENS 2.4         // v3d 07:05 "la original es mejor": entre v3 (2.7) y v3c (1.7)
+#define PES_EXT_UP 1.08
+#define PES_EXT_LO 1.00
+#define PES_W_UP 0.000085    // medio ancho en la raiz: se lee de frente (v3 0.000055)
+#define PES_W_LO 0.000055    // (v3 0.000037)
+#define PES_CURL_UP 0.18
+#define PES_CURL_LO 0.08
 #define PES_KSLOT 267.0      // lugares de pelo por unidad de u (5.2 por mm x ~19 mm de parpado x 1.35 x 2 de margen)
 cbuffer cVSScene : register(b2)
 {
@@ -205,7 +214,7 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       [loop] for (int s2 = 1; s2 <= 24; s2++) { if (SpotA(uR, vmin + 0.02 * s2) < 0.05) break; ph = 0.02 * s2; }
       vLen0 = max(ph, 0.04);
     }
-    float keep = (lower ? 1.05 : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / 2.7;
+    float keep = (lower ? 0.85 : 1.0) * clamp(cov / 0.32, 0.45, 1.35) * amount / PES_DENS;
     keep *= 1.0 - 0.6 * saturate((uR - 0.78) / 0.2);               // lagrimal: mas ralas
     if (PesRnd(seed) > keep) continue;
     bool stray = PesRnd(seed) < 0.08;                              // pelos sueltos que se cruzan
@@ -213,8 +222,9 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     float lenC = 0.85 + 0.3 * PesRnd(cs);
     float clumpS = 0.45 + 0.2 * PesRnd(cs);
     float medial = saturate((uR - 0.75) / 0.25);
-    float vLen = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);
-    float wB = (lower ? 0.000037 : 0.000055) * (0.8 + 0.4 * PesRnd(seed));   // medio ancho en la raiz (0.075 / 0.11 mm)
+    float vLenS = (1.0 - 0.45 * medial) * vLen0 * lenC * (0.78 + 0.3 * PesRnd(seed)) * (stray ? 0.75 : 1.0);   // largo pintado
+    float vLen = vLenS * (lower ? PES_EXT_LO : PES_EXT_UP);
+    float wB = (lower ? PES_W_LO : PES_W_UP) * (0.8 + 0.4 * PesRnd(seed));   // medio ancho en la raiz (0.075 / 0.11 mm)
     float fanS = (uR - 0.5) * 2.0;                                 // -1 rabillo .. +1 lagrimal
     float fan = sign(fanS) * pow(abs(fanS), 1.4) * 0.30 * spread;
     float twist = PesGauss(seed) * (stray ? 0.3 : 0.12) * spread;
@@ -223,7 +233,9 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     float tone = floor(PesRnd(seed) * 8.0);
     // LOD estable: un pelo mas fino que el minimo (~1.2 px) queda solo con probabilidad de su ancho (los que quedan engordan)
     if (P75.z < 0.5 && PesRnd(seed) > clamp(wB / max(pxV0 * 0.6, 1e-9) * 1.6, 0.4, 1.0)) continue;
+    if (prof && vmin - vTop >= 0.98 * vLenS) continue;             // despues de la punta pintada: la dibuja la celda de la punta
     float tA = saturate((vmin - vTop) / vLen), tB = prof ? saturate((vBot - vTop) / vLen) : 1.0;
+    if (vBot - vTop >= 0.98 * vLenS) tB = 1.0;                     // celda de la punta: sigue derecho fuera de la tira
     if (vmin - vTop < 0.012) tA = 0.0;                             // la celda de la raiz dibuja desde la raiz
     if (tB - tA < 1e-3) continue;
     // color: castano oscuro; el de la textura de la cara si lo trae (con la mascara en .r no hay color)
@@ -238,7 +250,8 @@ void main(triangle LashV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
       float du = vLen * asp * (fan * (0.25 * t + 0.5 * t * t) + twist * (0.3 * t + 0.5 * t * t));
       if (!stray) du += off * clumpS * sm;
       float2 uvh = float2(uR + du, vTop + t * vLen);
-      pts[j] = P0 + dPdu * (uvh.x - uv0.x) + dPdv * (uvh.y - uv0.y) + fn * (lift + jit * t * vLen * lenV);
+      float curlO = (lower ? PES_CURL_LO : PES_CURL_UP) * t * t * vLen * lenV;   // la punta se curva hacia arriba (abajo: hacia abajo)
+      pts[j] = P0 + dPdu * (uvh.x - uv0.x) + dPdv * (uvh.y - uv0.y) + fn * (lift + jit * t * vLen * lenV) + (lower ? -upV : upV) * curlO;
       tt[j] = t;
     }
     [unroll] for (uint ring = 0; ring <= PES_SEGC; ring++) {
