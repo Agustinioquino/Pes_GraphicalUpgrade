@@ -21,6 +21,10 @@
 // propio, translucidez y marca de pelo para la luz del sol. El color sale de la textura de la tarjeta con el tinte del material del
 // juego (m_materials[3..5], el color de pelo elegido en Editar). La DLL pone profundidad "menor o igual" escribiendo (las tarjetas
 // pueden ir con "igual" de una pre-pasada: eso descartaba todos los pelos levantados).
+// (14/12 20:1x UTC, video de Agustin con Messi en Editar, "PROBLEMA EN EL PELO": palitos NEGROS rectos sueltos sobre la barba, la
+// patilla, las cejas y la mejilla) v4: el pelo cruzaba la tarjeta entera aunque la textura alli fuera transparente (y negra en RGB).
+// Ahora cada pelo va en 4 tramos y cada nodo mira el alfa de la textura: solo se dibuja donde hay pelo pintado (alfa >= 0.5), con el
+// color de ESE punto (sin corrimiento a un vecino), y se corta donde la textura se vuelve transparente.
 // Fila 640: x = 1 prende (fila vacia = apagado), y cantidad (0 = 1), z eje (0 = medir, 1 = a lo largo de v, 2 = a lo largo de u),
 // w altura sobre la tarjeta (0 = 1).
 cbuffer cVSScene : register(b2)
@@ -107,11 +111,12 @@ HairV Mix(HairV v[3], float3 b)
   return o;
 }
 
-#define PES_HS_PER 8      // pelos por pasada del GS (4 vertices cada uno; 32 escalares por vertice -> 32 vertices como mucho)
-#define PES_HS_INST 6     // pasadas por triangulo
+#define PES_HS_PER 4      // pelos por pasada del GS (hasta 10 vertices cada uno, 24 escalares: 960 de 1024)
+#define PES_HS_INST 12    // pasadas por triangulo (48 pelos como mucho)
+#define PES_HS_SEG 4      // tramos por pelo: cada nodo mira el alfa y el color de la textura
 
 [instance(PES_HS_INST)]
-[maxvertexcount(PES_HS_PER * 4)]
+[maxvertexcount(PES_HS_PER * (PES_HS_SEG + 1) * 2)]
 void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<GSOut> outS)
 {
   float4 P = IniParams.Load(int2(640, 0));
@@ -190,54 +195,56 @@ void main(triangle HairV v[3], uint gi : SV_GSInstanceID, inout TriangleStream<G
     if (abs(lB - lA) * mmL < 0.05) continue;
     // hay pelo pintado en este carril?
     float2 uvA = v[0].uv * bA.x + v[1].uv * bA.y + v[2].uv * bA.z, uvB = v[0].uv * bB.x + v[1].uv * bB.y + v[2].uv * bB.z;
-    if (AlphaAt((uvA + uvB) * 0.5, 1.0) < 0.3) continue;
+    if (max(AlphaAt((uvA + uvB) * 0.5, 1.0), max(AlphaAt(uvA, 1.0), AlphaAt(uvB, 1.0))) < 0.3) continue;
 
-    HairV e[2]; e[0] = Mix(v, bA); e[1] = Mix(v, bB);
-    // tono de un vecino: el pelo lee la textura corrido a traves entre 1 y 4 texeles (de un lado o del otro)
-    float2 shU = (alongV ? float2(1.0 / ts.x, 0.0) : float2(0.0, 1.0 / ts.y)) * ((hk3 - 0.5) * 2.0) * max(4.0, sp * 0.6);
-    e[0].uv += shU; e[1].uv += shU;
-    float3 pe[2]; float le[2] = { lA, lB };
-    for (int s = 0; s < 2; s++) {
-      float3 q = Q0 * (s == 0 ? bA.x : bB.x) + Q1 * (s == 0 ? bA.y : bB.y) + Q2 * (s == 0 ? bA.z : bB.z);
-      float ph = le[s] * mmL;                                 // milimetros a lo largo de la hebra
+    float tone = floor(hk3 * 7.99);
+    float vary = 0.82 + 0.36 * hk2;                                  // pelos mas claros y mas oscuros
+    float res = saturate((widMM / pxMM) / 1.5);
+    float twz = min(res, 0.98) + 2.0 * (tone + 8.0 * 3.0);          // capa 3 (arriba), tono propio
+    // nodos a lo largo del pelo: posicion levantada, alfa y color de la textura en ese punto
+    float3 pN[PES_HS_SEG + 1]; float aN[PES_HS_SEG + 1]; float3 cN[PES_HS_SEG + 1]; float3 nN[PES_HS_SEG + 1]; float4 hN[PES_HS_SEG + 1];
+    [unroll] for (int n = 0; n <= PES_HS_SEG; n++) {
+      float f = (float)n / PES_HS_SEG;
+      float3 b = lerp(bA, bB, f);
+      HairV e = Mix(v, b);
+      float4 tx = g_tex_diffuse.SampleLevel(g_smp, e.uv, 0.5);
+      aN[n] = tx.w;
+      cN[n] = HairTint(tx.xyz) * vary;
+      float3 q = Q0 * b.x + Q1 * b.y + Q2 * b.z;
+      float ph = lerp(lA, lB, f) * mmL;                         // milimetros a lo largo de la hebra
       float wave = 0.55 + 0.45 * sin(ph * (0.25 + 0.35 * hk2) + hk3 * 6.2832);
-      // borde del mechon pintado (alfa que cae a lo largo): la punta se para (pelo suelto)
-      float2 uvS = s == 0 ? uvA : uvB;
-      float edge = 1.0 - saturate(AlphaAt(uvS, 1.5) * 1.6);
+      float edge = 1.0 - saturate(AlphaAt(e.uv, 1.5) * 1.6);   // borde del mechon pintado: la punta se para (pelo suelto)
       float lift = (1.0 + 3.0 * hk * hk * wave + 3.0 * edge * hk2) * liftK * 0.001;
       float side = sin(ph * (0.18 + 0.2 * hk3) + hk2 * 6.2832) * 0.25 * spMM * 0.001;
-      pe[s] = q + Ng * lift + normalize(dPda) * side;
-      e[s].tng.xyz = Tu; e[s].btg.xyz = Bv;
-      e[s].nrm.xyz = normalize(e[s].nrm.xyz + normalize(dPda) * (hk2 - 0.5) * 1.1 + Ng * edge * 0.4);   // cada pelo mira un poco distinto
+      pN[n] = q + Ng * lift + normalize(dPda) * side;
+      nN[n] = normalize(e.nrm.xyz + normalize(dPda) * (hk2 - 0.5) * 1.1 + Ng * edge * 0.4);   // cada pelo mira un poco distinto
+      hN[n] = ProjV(pN[n]);
     }
-    float4 cA = ProjV(pe[0]), cB = ProjV(pe[1]);
-    if (cA.w < 0.02 || cB.w < 0.02) continue;
-    float2 d = (cB.xy / cB.w - cA.xy / cA.w) * vp;
-    float dl = length(d);
-    if (dl < 0.5) continue;                                   // el pelo se ve de punta
-    float2 perp = float2(-d.y, d.x) / dl * (widMM / pxMM) / vp;   // medio ancho en NDC (NDC mide 2 por pantalla)
-    // color: textura (con el corrimiento del pelo) + tinte del material; raiz = el extremo con mas alfa
-    float4 tA = g_tex_diffuse.SampleLevel(g_smp, e[0].uv, 1.0), tB = g_tex_diffuse.SampleLevel(g_smp, e[1].uv, 1.0);
-    bool aRoot = tA.w >= tB.w;
-    float3 cR = HairTint((aRoot ? tA : tB).xyz), cT = HairTint((aRoot ? tB : tA).xyz);
-    float vary = 0.82 + 0.36 * hk2;                                  // pelos mas claros y mas oscuros
-    cR *= vary * 0.9; cT *= vary * 1.08;
-    float res = saturate((widMM / pxMM) / 1.5);
-    float tone = floor(hk3 * 7.99);
-    float twz = min(res, 0.98) + 2.0 * (tone + 8.0 * 3.0);          // capa 3 (arriba), tono propio
-    float3 tanR = normalize(pe[1] - pe[0]);
+    // raiz = el extremo con mas alfa (t = 0), punta = el otro
+    bool aRoot = (aN[0] + aN[1]) >= (aN[PES_HS_SEG] + aN[PES_HS_SEG - 1]);
     GSOut o;
-    o.motion = motion; o.tanV = tanR; o.col = cR; o.col2 = cT;
-    [unroll] for (int w = 0; w < 4; w++) {
-      int s2 = w >> 1; float sd = (w & 1) ? -1.0 : 1.0;
-      float4 cc = s2 == 0 ? cA : cB;
-      o.pos = cc + float4(perp * cc.w * sd, 0, 0);
-      float3 nn = normalize(e[s2].nrm.xyz);
-      o.nrmV = dot(nn, -pe[s2]) < 0.0 ? -nn : nn;                    // del lado de la camara
-      o.viewV = normalize(-pe[s2]);
-      float tt = (s2 == 0) == aRoot ? 0.0 : 1.0;
-      o.tw = float3(tt, sd, twz);
-      outS.Append(o);
+    o.motion = motion;
+    bool open = false;
+    [unroll] for (int m = 0; m <= PES_HS_SEG; m++) {
+      // un nodo entra si el o un vecino tienen pelo pintado y el tramo hacia el siguiente / anterior tambien (corta en lo transparente)
+      bool inN = aN[m] >= 0.5;
+      bool nxt = m < PES_HS_SEG && aN[min(m + 1, PES_HS_SEG)] >= 0.5;
+      bool prv = m > 0 && aN[max(m - 1, 0)] >= 0.5;
+      if (!(inN && (nxt || prv)) || hN[m].w < 0.02) { if (open) { outS.RestartStrip(); open = false; } continue; }
+      int m2 = m < PES_HS_SEG ? m + 1 : m - 1;
+      float2 d = (hN[max(m, m2)].xy / hN[max(m, m2)].w - hN[min(m, m2)].xy / hN[min(m, m2)].w) * vp;
+      float dl = length(d);
+      if (dl < 0.25) { if (open) { outS.RestartStrip(); open = false; } continue; }
+      float2 perp = float2(-d.y, d.x) / dl * (widMM / pxMM) / vp;   // medio ancho en NDC
+      float tt = aRoot ? (float)m / PES_HS_SEG : 1.0 - (float)m / PES_HS_SEG;
+      float3 cc = cN[m] * lerp(0.9, 1.08, tt);
+      o.col = cc; o.col2 = cc;
+      o.tanV = normalize(pN[max(m, m2)] - pN[min(m, m2)]);
+      o.nrmV = dot(nN[m], -pN[m]) < 0.0 ? -nN[m] : nN[m];      // del lado de la camara
+      o.viewV = normalize(-pN[m]);
+      o.pos = hN[m] + float4(perp * hN[m].w, 0, 0); o.tw = float3(tt, 1.0, twz); outS.Append(o);
+      o.pos = hN[m] - float4(perp * hN[m].w, 0, 0); o.tw = float3(tt, -1.0, twz); outS.Append(o);
+      open = true;
     }
     outS.RestartStrip();
   }
