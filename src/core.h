@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 638;   // (14/12 tc7k1c) 637 = SSS EN TEXTURA CON DISPERSION REAL (5ce3: x = 1 vuelve a solo sumar la luz de la penumbra)
+constexpr int kParamCount = 640;   // (14/12 q6o44g) 638 = PELO CON HEBRAS REALES (x = 1 apaga: pelo como antes; y brillo 0 = 1; z luz que atraviesa 0 = 1; w detalle de hebras 0 = 1; fila vacia = prendido); 639 = la escribe la DLL (hairtan.cpp, no va al ini): x = 1 el buffer de hebras esta vivo
+// antes: constexpr int kParamCount = 638;   // (14/12 tc7k1c) 637 = SSS EN TEXTURA CON DISPERSION REAL (5ce3: x = 1 vuelve a solo sumar la luz de la penumbra)
 // antes: constexpr int kParamCount = 637;   // (14/12 68b8mw, filas dadas por el hilo padre tc7k1c) 635 = PESTANAS v3: y = 1 apaga el perfil de la textura original que arma la DLL (lash3d.cpp; era 629 en la rama 68b8mw); 636 = OJOS v2 (solo shader fccd955f: x = 1 apaga, y sombra del parpado 0 = 1, z claridad del iris 0 = 1; fila vacia = prendido; era 630)
 // antes: constexpr int kParamCount = 635;   // (14/12 juntado en tc7k1c) 634 = KIT EN 4K SOLO CERCA (359zia, era 628; la escribe kits_hd.cpp, no va al ini)
 // antes: constexpr int kParamCount = 634;   // (13/12 juntado en tc7k1c) 632 = LENTE DEL MOTOR para el bokeh (hpl6ke, era 630; la escribe la DLL, dof.cpp); 633 = COLOR SEGUN EL CLIMA Y LA LUT DEL ESTADIO (hpl6ke, era 631: x fuerza del clima, y color de la LUT 0.35, w on)
@@ -769,6 +770,9 @@ bool CamHookLast(float* pos, float* tgt, int* id, int* frame);   // camhook.cpp:
 // (04/11 boca) mascara del interior de la boca (mouthmask.cpp): la luz de la piel no cambia la boca
 bool MouthMaskOn(); ID3D11RenderTargetView* MouthMaskBegin(ID3D11RenderTargetView* rt0, ID3D11DepthStencilState* gameDSS, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
 ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMaskReloadShaders();
+// (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): direccion real de cada hebra para la luz del sol (t61 de las pasadas del sol)
+bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
+ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
 enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGpuZoneN };
 void GpuMeterHookDevice(ID3D11Device* d); void GpuMeterPresent(); std::string GpuMeterSummary(); void GpuMeterCrashInfo(FILE* f, EXCEPTION_POINTERS* ep);

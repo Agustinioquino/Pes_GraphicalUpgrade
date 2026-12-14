@@ -87,6 +87,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_skinthick.hlsli"   // (04/11) grosor real de la piel con el atlas de la cabeza (t30)
 #include "pes_skintsm.hlsli"
 #include "pes_skinpen.hlsli"   // (12/12 tc7k1c) luz del sol que cruza la piel, medida en el modelo (t30)
+#include "pes_hair_bsdf.hlsli"   // (14/12 q6o44g) pelo con hebras reales: los tres brillos de la fibra y la luz que la atraviesa (t61)
 
 
 // === PES21 SOL: color del sol segun su altura (calido al atardecer, blanco calido al mediodia) ===
@@ -874,14 +875,16 @@ void main(
   // (13/12 tc7k1c) 251/255 = ceja / pestana con hebras con el sol detras (pes_brow_ps): solo la luz que cruza el pelo medida en el atlas
   bool isBrowBk = !isSkin && (matType == 0) && (abs(skinTag - 0.98431373) < 0.0015);
   bool isHair = !isSkin && (matType == 0) && ((abs(skinTag - 0.98823529) < 0.0015) || isBrowBk);
-  if (isHair) {
+  PesHairS pesHS = PesHairStrandAt(uvG, g_samplerPoint_Clamp_s);   // (14/12 q6o44g) direccion de la hebra que guardo la DLL
+  bool pesHairNew = isHair && !isBrowBk && pesHS.ok;                // con hebra: luz de fibras mas abajo; sin hebra: el bloque de antes
+  if (isHair && !pesHairNew) {
     // (04/11 piel, Agustin: "revisa como el pelo toma la luz del sol") 1) el segundo brillo del pelo (TRT: el que toma el color del
     // pelo, x51) se pintaba en el albedo en el G-buffer (02f1d510 / c75f6047) y se veia tambien en el pelo a la sombra: ahora va aca,
     // con la sombra real del sol (atlas de las cabezas incluido); lobulo ancho sobre la normal del pelo (que ya mira hacia la banda
     // de Kajiya-Kay, x50), el color lo pone el albedo en la composicion. 2) luz difusa envolvente: la luz se dispersa entre las
     // hebras y el pelo no corta en seco en el terminador (pasa al lado oscuro un 35 %)
     { float4 HKs = IniParams.Load(int2(50,0)), HK2s = IniParams.Load(int2(51,0));
-      float3 nHs = normalize(r3.xyw);
+      float3 nHs = normalize(pesNT);   // (14/12 q6o44g) era r3.xyw: a esta altura r3 ya es la luz (xyz) y la LUT del brillo (w), no la normal
       float2 ppHs = (v0.xy / v0.ww - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy;
       float3 VHs = -normalize(float3(ppHs, 1));
       float3 LHs = normalize(pesLDir.xyz);
@@ -894,7 +897,7 @@ void main(
       } }
     float4 HT = IniParams.Load(int2(339,0));
     if (HT.w > 0.5 && HT.x > 0.0) {
-      float3 nH = normalize(r3.xyw);
+      float3 nH = normalize(pesNT);   // (14/12 q6o44g) idem: la normal de verdad
       float2 ppH = (v0.xy / v0.ww - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy;
       float3 VH = -normalize(float3(ppH, 1));
       float3 LH = normalize(pesLDir.xyz);
@@ -1021,6 +1024,40 @@ void main(
     }
   }
   r1.xyz = r1.yzw * r1.xxx;
+  // === PES21 (14/12 q6o44g) PELO CON HEBRAS REALES (fila 638; pes_hair_bsdf.hlsli). Agustin: "quiero que se vea como hair strand real que
+  // reaccione al sol como lo puede hacer el pelo real". Donde la DLL guardo la direccion de la hebra (t61, hairtan.cpp) la luz del sol
+  // sobre el pelo deja de ser la de una superficie lisa (difusa + brillo redondo del juego) y pasa a ser la de fibras: reflejo blanco
+  // en banda (R), segundo reflejo del color del pelo (TRT), luz que lo atraviesa con el sol detras (TT, con el grosor real de pelo
+  // medido en el atlas de la cabeza o en el shadow map) y sombra en volumen entre mechones. Reemplaza la difusa y el brillo de este
+  // pixel; sin buffer de hebras (DLL vieja, x638 = 1) queda el bloque de antes.
+  if (pesHairNew) {
+    float2 ppQ = (v0.xy / v0.ww - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy;
+    float dQ = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvG, 0).x;
+    float zQ = g_psScene.m_projectionParam.z / (dQ - g_psScene.m_projectionParam.w);
+    float3 VQ = -normalize(float3(ppQ * zQ, zQ));                              // hacia la camara, con el signo real de la profundidad
+    float3 LQ = normalize(pesLDir.xyz);
+    float maxQ = (IniParams.Load(int2(339,0)).z > 0.1 ? IniParams.Load(int2(339,0)).z : 12.0) * 0.01;
+    float smQ = -1.0;
+    if (pesShCas > -0.5 && g_psScene.m_shadowMapResolutions.x > 1.0 && !pesFreeSun && !pesShMis) {
+      float casQ = pesShCas < 0.5 ? 1.0 : (pesShCas < 1.5 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
+      float rpmQ = max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casQ), 1e-5);
+      float resQ = g_psScene.m_shadowMapResolutions.x;
+      float2 txQ = float2(1.0 / resQ, 1.0 / (3.0 * resQ));
+      float dQ5 = g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, pesShUV, 0).x;
+      dQ5 += g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, pesShUV + float2( txQ.x, 0), 0).x;
+      dQ5 += g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, pesShUV + float2(-txQ.x, 0), 0).x;
+      dQ5 += g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, pesShUV + float2(0,  txQ.y), 0).x;
+      dQ5 += g_ShadowTexture.SampleLevel(g_samplerPoint_Clamp_s, pesShUV + float2(0, -txQ.y), 0).x;
+      dQ5 *= 0.2;
+      smQ = max(abs(dQ5 - pesShRef) - 0.5 / rpmQ * 0.004, 0.0) / rpmQ;         // metros entre lo que ve el sol y este pixel
+    }
+    float inQ = 0.0; float atQ = PESSkinThickAtlas(pesHsP, g_samplerPoint_Clamp_s, inQ);
+    if (!(inQ > 0.0) || pesFreeSun) atQ = -1.0;
+    float3 difQ, spcQ;
+    PesHairLight(pesHS, normalize(pesNT), VQ, LQ, PESSunColor() * g_psScene.m_exposure.zzz, shadowScalar, saturate(r0.w), trans, sqrt(max(pesAlphaV5, 0.0)),
+                 smQ, maxQ, atQ, difQ, spcQ);
+    o0.xyz = difQ; r1.xyz = spcQ;
+  }
   if (isSkin) {
     r1.xyz *= skinSpec;
     float4 nb2 = g_NormalTexture.Sample(g_samplerPoint_Wrap_s, uvG);
