@@ -131,7 +131,7 @@ void Lash3DAtlasNote(int heads) { if (s_atDraws.fetch_add(1) == 0) Log("pestanas
 //  3) arma el perfil 256 x 128 RGBA8 en el espacio UV de la textura (sirve para cualquier trazado) = misma cuenta que
 //  tools/pestanas/lash_v3.py profile(): R = cobertura pintada (caja +-6 px en u, +-1 en v), G = largo pintado hacia abajo (v / 0.5),
 //  B = 0.5 + 16 x (u del pico de mechon mas cercano - u), A = 1 - distancia en v a la fila de raices de la banda. El GS lo lee en t26.
-// Tope 64 texturas (las mas viejas se sueltan). Fila 562.w = 2 como siempre; y629 = 1 apaga el perfil (el GS vuelve a leer la textura).
+// Tope 64 texturas (las mas viejas se sueltan). Fila 562.w = 2 como siempre; y635 = 1 apaga el perfil (el GS vuelve a leer la textura).
 namespace {
 constexpr int kPW = 256, kPH = 128;
 struct ProfEntry { ID3D11Resource* res = nullptr; ID3D11Texture2D* staging = nullptr; ID3D11ShaderResourceView* srv = nullptr; DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; UINT w = 0, h = 0; int state = 0; uint64_t used = 0; };   // state 0 nuevo, 1 copiado, 2 listo, 3 sin perfil

@@ -72,6 +72,7 @@ Texture2D<float4> pesIrisPolar  : register(t20);   // PES21 (19/10) iris en pola
 Texture2D<float4> pesIrisPolarN : register(t21);   //   normal tangente del iris (x = tangencial, y = radial)
 Texture2D<float4> pesFrame      : register(t22);   //   copia de la imagen final del cuadro anterior (reflejo en pantalla)
 Texture1D<float4> IniParams : register(t120);
+#include "pes_brow_light.hlsli"   // (14/12 68b8mw) ojos v2: la misma luz que cejas y pestanas (hacia la luz, luz real del cuadro / sol / luz de prueba)
 Texture2D<float4> StereoParams : register(t125);
 
 
@@ -128,13 +129,19 @@ void main(
   // mirado de costado se corre bajo la cornea y la pupila se ve hundida. El juego ya hace un paralaje chico con la altura (arriba);
   // esto suma el corrimiento refractado (angulo de Snell) hasta 0.10 de la textura (~2.5 mm, con el iris de 0.245 = 6 mm) por la
   // altura del ojo, solo dentro de la cornea. 0 = como el juego.
-  // (13/12 68b8mw, Agustin: "ya tenemos un shader para eso pero no es tan avanzado ni preciso") OJOS v2, fila 630 (x = 1 apaga; fila
+  // (13/12 68b8mw, Agustin: "ya tenemos un shader para eso pero no es tan avanzado ni preciso") OJOS v2, fila 636 (era 630) (x = 1 apaga; fila
   // vacia = prendido; y fuerza de la sombra del parpado 0 = 1; z claridad del iris 0 = 1). Captura de partido 13/12 (ojo de 55 px):
   // iris casi negro y sin detalle, ojo sin sombra con forma. Con v2: (a) REFRACCION con las medidas del ojo (humor acuoso n = 1.336,
   // camara anterior 2.1 mm sobre un iris de 6 mm de radio = 0.086 de la textura con el iris en 0.245) EN LUGAR del paralaje del
   // juego + y318 (no se suman); (b) un solo oscurecido del limbo; (c) iris con luz propia y caustica; (d) sombra del parpado con forma.
   float4 P636 = IniParams.Load(int2(636,0));
   bool eyeV2 = P636.x < 0.5;
+  // (14/12 00:04, Agustin: "no estoy seguro de que tome bien la direccion de la luz y el movimiento de la camara") v2: la luz del ojo
+  // sale de PesBrowLightDir (pes_brow_light.hlsli), la misma que usan cejas, pestanas y piel: apunta HACIA la luz y es la luz real
+  // del cuadro (fila 111, la que el motor gira en cada toma), el sol del cielo o la luz de prueba del editor. Antes el ojo usaba
+  // m_dominantLightDir tal cual, que apunta hacia donde VA la luz: media luna, claridad y brillo salian del lado contrario.
+  // Todo se cuenta en la vista (luz y normales juntas), asi que mover la camara no cambia el resultado.
+  float3 eyeL = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, 1.0);
   // (13/12 23:49, Agustin: "de lejos que se vea acorde a la luz pero que el detalle maximo cargue de cerca") eyeNear: 1 con el iris de
   // ~24 px o mas de diametro, 0 con 8 px o menos. De lejos el ojo solo responde a la luz (claridad y sombra del parpado, baratas);
   // la refraccion y la media luna de la caustica entran de cerca.
@@ -196,7 +203,16 @@ void main(
       // pupila con sol ~2.8 mm (0.24 del radio del iris), con focos de noche ~5.6 mm (0.48); la del juego es 0.36 (~4.2 mm).
       // Solo se mueve el agujero: el borde de afuera del iris queda donde esta (el remapeo de abajo deja rn = 1 en su lugar).
       // z93 sigue siendo cuanto reacciona (su ini 0.64 -> casi todo el rango). Ambos ojos igual (reflejo consensual).
-      if (eyeV2 && P93.w > 0.5) k = lerp(1.0, lerp(0.48, 0.24, saturate(P93.x)) / 0.36, saturate(P93.z * 1.5));
+      if (eyeV2 && P93.w > 0.5) {
+        // luz que le llega a ESE ojo: brillo de la escena (x93, adaptado en el tiempo por la DLL) x cuanto mira el ojo hacia la luz.
+        // El frente del globo sale de la normal de la malla corrida al centro del iris (el iris de 0.245 UV ocupa ~30 grados del
+        // globo); asi la pupila es la misma en todos sus pixeles. De espaldas al sol queda un 35 % mas abierta que de frente.
+        float3 gN = normalize(v7.xyz), gT = normalize(v5.xyz), gB = normalize(v6.xyz);
+        float3 eyeFwd = normalize(gN - (gT * irisD.x + gB * irisD.y) * 2.04);
+        float face = smoothstep(-0.25, 0.55, dot(eyeL, eyeFwd));
+        float eyeLux = saturate(P93.x) * lerp(0.65, 1.0, face) * (dot(eyeL, eyeL) > 0.5 ? 1.0 : 0.8);
+        k = lerp(1.0, lerp(0.48, 0.24, eyeLux) / 0.36, saturate(P93.z * 1.5));
+      }
       float t = IniParams.Load(int2(157, 0)).x;
       k *= 1.0 + 0.012 * sin(t * 1.7) * sin(t * 0.63 + 1.3);                                  // hippus: temblor de decimas de mm
       float shp = 1.0 + 0.025 * cos(2.0 * th) + 0.018 * sin(5.0 * th + 0.7) + 0.012 * sin(9.0 * th + 2.1);   // ovalada e irregular
@@ -362,6 +378,7 @@ void main(
       if (eyeClr > 0.001) {
         float3 Lw = g_psSystem.m_dominantLightDir.xyz;   // luz dominante (mundo) -> vista, como PESLightV del pelo
         float3 Lv = normalize(float3(dot(Lw, g_psScene.m_view._m00_m10_m20), dot(Lw, g_psScene.m_view._m01_m11_m21), dot(Lw, g_psScene.m_view._m02_m12_m22)) + float3(1e-5, 2e-5, 1e-5));
+        if (eyeV2 && dot(eyeL, eyeL) > 0.5) Lv = eyeL;   // (14/12) v2: hacia la luz real
         float2 lt = float2(dot(Lv, r3.xyz), dot(Lv, r2.xyz));   // parte tangente de la luz en el marco (T = u, B = v) del ojo
         float ltl = length(lt); float2 ltd = ltl > 1e-4 ? lt / ltl : float2(0, 1);
         float2 rad = normalize(irisD + 1e-5);
@@ -383,6 +400,7 @@ void main(
       if (eyeLit > 0.001) {
         float3 Lw2 = g_psSystem.m_dominantLightDir.xyz;
         float3 Lv2 = normalize(float3(dot(Lw2, g_psScene.m_view._m00_m10_m20), dot(Lw2, g_psScene.m_view._m01_m11_m21), dot(Lw2, g_psScene.m_view._m02_m12_m22)) + float3(1e-5, 2e-5, 1e-5));
+        if (eyeV2 && dot(eyeL, eyeL) > 0.5) Lv2 = eyeL;
         float ndl = saturate(dot(Lv2, eyeNc));
         float irisK = saturate(irisIn), sclK = saturate(1.0 - irisIn);
         base *= 1.0 + eyeLit * (irisK * (0.08 + 0.30 * ndl) + sclK * (0.05 + 0.15 * ndl));
@@ -407,7 +425,7 @@ void main(
       } }
     if (eyeV2) {
       float3 Lw3 = g_psSystem.m_dominantLightDir.xyz;
-      float3 Lv3 = normalize(float3(dot(Lw3, g_psScene.m_view._m00_m10_m20), dot(Lw3, g_psScene.m_view._m01_m11_m21), dot(Lw3, g_psScene.m_view._m02_m12_m22)) + float3(1e-5, 2e-5, 1e-5));
+      float3 Lv3 = dot(eyeL, eyeL) > 0.5 ? eyeL : -normalize(float3(dot(Lw3, g_psScene.m_view._m00_m10_m20), dot(Lw3, g_psScene.m_view._m01_m11_m21), dot(Lw3, g_psScene.m_view._m02_m12_m22)) + float3(1e-5, 2e-5, 1e-5));
       float3 upV = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12) + float3(0, 1e-5, 0));   // arriba del mundo, en vista
       // (c) IRIS CON LUZ: el iris del juego es muy oscuro; un iris real refleja 10-25 % y la cornea le concentra la luz del lado
       // opuesto al sol (caustica en media luna). Visible a tamano de partido: gana hasta ~2x en la media luna, ~1.3x en el resto.
