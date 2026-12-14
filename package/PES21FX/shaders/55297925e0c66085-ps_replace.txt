@@ -51,6 +51,8 @@ Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 
 
+#include "pes_kithd.hlsli"   // (13/12) kit en 4K solo cerca (kits_hd, fila 634)
+
 void main(
   float4 v0 : SV_Position0,
   float4 v1 : COLOR0,
@@ -116,7 +118,8 @@ void main(
   r0.xzw = r1.xyz * r0.xxx;
   r1.xy = saturate(v2.xy * g_psMaterial.m_materials[3].xy + g_psMaterial.m_materials[3].zw);
   r1.xyzw = g_tex_number.SampleBias(g_sampler_number_s, r1.xy, pesBD).wxyz;
-  r2.xyzw = g_tex_diffuse.SampleBias(g_sampler_diffuse_s, v2.xy, pesBD).xyzw;
+  pesKitNear = PesKitHdNear(v3.xyz);   // (13/12) kits_hd: 4K y partes propias solo cerca (fila 634)
+  r2.xyzw = PesKitDiffuse(g_tex_diffuse, g_sampler_diffuse_s, v2.xy, pesBD);
   r1.yzw = -r2.xyz + r1.yzw;
   r1.yzw = r1.xxx * r1.yzw + r2.xyz;
   r2.x = max(r2.w, r1.x);
@@ -368,7 +371,7 @@ void main(
   r0.xyw = (uint3)r0.xyz;
   o1.xyw = float3(0.000977517106,0.000977517106,0.333333343) * r0.xyw;
   o1.z = 0.0938416421;
-  r0.xy = g_tex_srm.SampleBias(g_sampler_srm_s, v2.xy, pesBD).xy;
+  r0.xy = PesKitSrm(g_tex_srm, g_sampler_srm_s, v2.xy, pesBD);   // (13/12) kits_hd: brillo en 4K solo cerca
   r0.zw = float2(0.270000011,0.629000008) + -r0.xy;
   r0.xy = r1.xx * r0.zw + r0.xy;
   r3.w = g_psMaterial.m_materials[1].z * 2 + 1;

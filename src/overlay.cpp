@@ -1818,17 +1818,33 @@ static void DrawSectionExtras(const std::string& sname) {
                 ImGui::SetNextItemWidth(260.0f * UIK());
                 if (ImGui::BeginCombo(TRS("Tema"), TRS(PruebaTemaName(s_tema)))) { for (int i = 0; i < PruebaTemaCount(); i++) if (ImGui::Selectable(TRS(PruebaTemaName(i)), i == s_tema)) s_tema = i; ImGui::EndCombo(); }
                 ImGui::SameLine(); ImGui::TextDisabled("%d %s", PruebaTemaCards(s_tema), TRS("tarjetas"));
+                {   bool gc = PruebaGameCam();   // (08/12 Agustin: "usar la camara normal del juego y no la camara libre")
+                    if (ImGui::Checkbox(TRS("Usar la camara normal del juego (sin camara libre)"), &gc)) PruebaSetGameCam(gc);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("La prueba no prende la camara libre ni mueve la camara: usa la del partido o la repeticion tal como esta. El reloj no se pone en pausa; si queres la imagen quieta, pausa la repeticion. Si la camara libre ya esta prendida, se usa esa.")); }
                 if (ImGui::Button(IcoL(kIcoCamera, TRS("Probar este tema con esta camara")).c_str())) { g_menuOpen = false; PruebaStart(false, 0, true, s_tema); }
+                // (08/12 xkjcco, Agustin: "una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los detalles del kit") sondas con datos
+                // propios para verificar un cambio sin probar a mano: fotos con tope (60) + datos_para_claude\sonda.csv
+                ImGui::Spacing();
+                if (s_fontBold) ImGui::PushFont(s_fontBold);
+                ImGui::TextUnformatted(TRS("Debug (verificar cambios con fotos y datos)"));
+                if (s_fontBold) ImGui::PopFont();
+                for (int i = 0; i < PruebaDebugCount(); i++) {
+                    ImGui::PushID(9100 + i);
+                    if (ImGui::Button(TRS(PruebaDebugName(i)), ImVec2(200.0f * UIK(), 0))) { g_menuOpen = false; PruebaDebugStart(i); }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS(PruebaDebugHelp(i)));
+                    ImGui::PopID();
+                    if (i % 2 == 0 && i + 1 < PruebaDebugCount()) ImGui::SameLine();
+                }
             } else {
-                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStop();
+                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStopRequest();   // (08/12) fuera de g_cfgMutex (ver pruebacompleta.cpp)
                 ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));
             }
             {   // 615: los valores que la composicion usa de verdad (619b), a mano
                 static const char* kVl[] = { "Normal", "Oclusion final (la que se usa)", "Luz de ambiente (blanco) o de sol (negro)", "Oclusion de entrada (GTAO x motor x capsulas)", "Oclusion del juego (pase del motor)", "GTAO sola",
-                    "Capsulas de los jugadores", "Micro sombras", "Oclusion del brillo", "Materiales (piel, ojo, pelo, boca, tela, pasto)", "Sombra del sol que llega", "Luz difusa sin texturas", "Brillo solo" };
-                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 12) vl = 0;
+                    "Capsulas de los jugadores", "Micro sombras", "Oclusion del brillo", "Materiales (piel, ojo, pelo, boca, tela, pasto)", "Sombra del sol que llega", "Luz difusa sin texturas", "Brillo solo", "Sombra del juego contra la del mapa" };
+                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 13) vl = 0;
                 ImGui::SetNextItemWidth(260.0f * UIK());
-                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 12; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
+                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 13; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
                 bool hs = g_cfg.live[614][0] > 0.5f; ImGui::SameLine(); if (ImGui::Checkbox(TRS("Ver la sombra por personaje"), &hs)) g_cfg.live[614][0] = hs ? 1.0f : 0.0f;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Damero chico = el pixel usa el atlas de la sombra por personaje (rayas diagonales: manda el oclusor lejano). Rayas verticales = esta en una caja pero no entra en el atlas. Rayas horizontales = el cuadro del atlas esta vacio. Franjas de 25 cm de profundidad = fuera de todas las cajas (o sin cajas: camara de juego)."));
             }
@@ -1883,7 +1899,7 @@ static void DrawSectionExtras(const std::string& sname) {
                     for (int i = 0; i < PruebaCamCount() && i < 16; i++) ImGui::Checkbox(TRS(PruebaCamName(i)), &s_pcCam[i]);
                     ImGui::TreePop(); }
             } else {
-                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba completa")).c_str())) PruebaStop();
+                if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba completa")).c_str())) PruebaStopRequest();   // (08/12) fuera de g_cfgMutex (ver pruebacompleta.cpp)
                 ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));
             }
             if (!PruebaStatus().empty()) { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(Utf8(PruebaStatus()).c_str()); ImGui::PopTextWrapPos(); }
@@ -3068,7 +3084,8 @@ void OverlayPresent(IDXGISwapChain* sc) {
         const bool want = mmCur && g_cfg.mouseHint && g_cfg.menuCursor != 0;
         s_mh = std::clamp(s_mh + (want ? dt / 0.20f : -dt / 0.40f), 0.0f, 1.0f); mouseHintA = s_mh * s_mh * (3.0f - 2.0f * s_mh);
     }
-    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+    const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
@@ -3248,8 +3265,10 @@ void OverlayPresent(IDXGISwapChain* sc) {
             MvPhotoHud(ImGui::GetForegroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), h);
         }
     }
+    if (camFree) SolGizmoDraw(GetForegroundWindow() == s_hwnd && !g_menuTyping);   // (06/12 rsuxni) sol libre: L lo coloca desde la camara libre, icono tipo luz de Blender
     if (lightIcons) DrawEditorLightIcons();
     if (sunCompass && !g_menuOpen) DrawSunCompass();
+    if (dbgVista) DebugVistaDraw(g_menuOpen.load());   // (14/12 tc7k1c) leyenda, numeros y porcentajes de la vista prendida; tabla de huesos de la cara
     if (g_cfg.live[426][0] > 0.5f) DrawSkeletonView();   // (09/11 f) vista del esqueleto (Diagnostico)
     {   // (15/11) boton "Salir del juego" del menu principal (menumouse.cpp MenuExitButton: lugar, mouse encima, primer clic)
         float bx, by, bw, bh; int st = 0;

@@ -24,7 +24,7 @@ cbuffer cPSSystem : register(b1) { float4 m_param; float4 m_renderInfo; float4 m
 Texture1D<float4> IniParams : register(t120);
 #include "pes_common.hlsli"
 
-groupshared uint gs[35];   // 30..34: (21/10) cancha para el rebote del pasto (cuenta, albedo r g b, sol recibido)
+groupshared uint gs[36];   // 30..34: (21/10) cancha para el rebote del pasto (cuenta, albedo r g b, sol recibido); 35: (12/12) N.L de la piel al sol x1024
 
 float3 DecN(float4 nb) {
   uint3 q = (uint3)(float3(1023, 1023, 3) * nb.xyw);
@@ -37,7 +37,7 @@ float3 DecN(float4 nb) {
 [numthreads(16, 16, 1)]
 void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
 {
-  if (gi < 35) gs[gi] = 0;
+  if (gi < 36) gs[gi] = 0;
   GroupMemoryBarrierWithGroupSync();
   uint2 p = tid.xy * gStride + (gStride >> 1);
   if (p.x < gSize.x && p.y < gSize.y) {
@@ -60,6 +60,25 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
         if (cat >= 0 && (nearM || turfS)) {
           float sh = saturate(tShadow.Load(int3(p, 0)).x);
           int side = !nearM ? -1 : (sh > 0.9 ? 0 : (sh < 0.1 ? 1 : -1));
+          // (12/12 tc7k1c) PIEL: el lado del sol y el lado de atras se separan por la normal, no por la mascara de sombra (el lado
+          // de la cara que no mira al sol no es "sombra" en la mascara: antes la piel nunca tenia muestras). Al sol = sin sombra y
+          // mirando al sol (N.L > 0.6); atras = de espaldas al sol (N.L < -0.2): solo recibe cielo, rebote y ambiente.
+          float ndlSk = 0.0;
+          if (cat == 1 && nearM) {
+            float4 SWk = IniParams.Load(int2(111, 0));
+            bool skyK = false; { float4 SRk = IniParams.Load(int2(629, 0)); if (IniParams.Load(int2(628, 0)).x < 0.5 && dot(SRk.xyz, SRk.xyz) > 0.5) { SWk.xyz = SRk.xyz; skyK = true; } }   // (13/12 e) sol en el mundo real
+            { float4 SSk = IniParams.Load(int2(312, 0)); if (SSk.w > 0.5 && SSk.y > 0.0) { SWk.xyz = SSk.xyz; skyK = true; } }
+            float3 nV = DecN(nb); nV.z = -nV.z;   // convencion de la posicion en vista (z hacia adelante)
+            // (13/12 tc7k1c) vista -> mundo: con las COLUMNAS de m_view. El log del 13/12 ("cielo:") lo midio: con esta cuenta la luz del cuadro da el sol
+            // del archivo del cielo con 0.0 grados de diferencia en todo el partido; con las filas (lo de antes) 3 a 22 grados segun la camara,
+            // y esta normal se compara con el sol del cielo (312): el lado del sol de la piel cambiaba con la toma.
+            float3 nWc = float3(dot(nV, float3(m_view._m00, m_view._m10, m_view._m20)), dot(nV, float3(m_view._m01, m_view._m11, m_view._m21)), dot(nV, float3(m_view._m02, m_view._m12, m_view._m22)));
+            float3 nWr = float3(dot(nV, float3(m_view._m00, m_view._m01, m_view._m02)), dot(nV, float3(m_view._m10, m_view._m11, m_view._m12)), dot(nV, float3(m_view._m20, m_view._m21, m_view._m22)));
+            float3 nW = normalize(skyK ? nWc : nWr);   // sin cielo el sol es la fila 111 (hecha con las filas): la misma cuenta, como antes
+            ndlSk = dot(nW, normalize(SWk.xyz + 1e-6));
+            side = (sh > 0.9 && ndlSk > 0.6) ? 0 : (ndlSk < -0.2 ? 1 : -1);
+            if (dot(SWk.xyz, SWk.xyz) < 0.25) side = -1;
+          }
           float cT = 1.0;                                // luz del sol que dejan pasar las nubes en este punto
           if (side == 0 || (turfS && sh > 0.02)) {
             PESCloudParams CPm = PESCloudLoad(m_timeParam.z);
@@ -94,11 +113,12 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
             InterlockedAdd(gs[b + 2], (uint)(E.r * 128.0));
             InterlockedAdd(gs[b + 3], (uint)(E.g * 128.0));
             InterlockedAdd(gs[b + 4], (uint)(E.b * 128.0));
+            if (cat == 1 && side == 0) InterlockedAdd(gs[35], (uint)(saturate(ndlSk) * 1024.0));
           }
         }
       }
     }
   }
   GroupMemoryBarrierWithGroupSync();
-  if (gi < 35 && gs[gi] != 0) uOut.InterlockedAdd(gi * 4, gs[gi]);
+  if (gi < 36 && gs[gi] != 0) uOut.InterlockedAdd(gi * 4, gs[gi]);
 }

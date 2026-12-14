@@ -35,7 +35,7 @@ static const uint64_t kGrassVS = 0x498b30bad256e8edULL;
 static const uint64_t kGrassPS = 0x18afff0f79d9aaa5ULL;   // PS de las hojas (G-buffer): solo desde ese dibujo se guarda estado y se emite
 // (25/10 c) 3 niveles x 6 subniveles de densidad (tarjetas por parcela: 9248 >> b), 8192 parcelas por ranura (con la
 // camara cenital todas las celdas de un nivel caen en la misma ranura: a 4K el nivel 0 llega a ~4800 celdas)
-static const int kSlotCap = 8192, kBins = 6, kSlots = 18;
+static const int kSlotCap = 16384,   /* (09/12) 8192 -> 16384: con la ranura llena se perdian celdas distintas segun la camara */ kBins = 6, kSlots = 18;
 // (11/11) ranura 18 = HOJAS 3D de primerisimo plano (celdas de 0.5 m pegadas a la camara, malla de hojas sueltas, forma armada en el VS)
 static const int kBladeSlot = kSlots;
 // (12/11) ranura 19 = HOJAS ANGOSTAS (escalon de primerisimo plano, x432): malla de 5 filas; la 18 queda con las hojas de siempre en 3 filas
@@ -301,6 +301,9 @@ static ID3D11ComputeShader* s_cs = nullptr; static bool s_csTried = false;
 static ID3D11PixelShader* s_depthPS = nullptr; static bool s_depthTried = false;
 // (14/11, paso 2 del plan) variante del PS de las hojas (18afff con PES_BLADE3D = 1) para la pasada de color de las hojas 3D (ranuras 18 / 19)
 static ID3D11PixelShader* s_blade3dPS = nullptr; static bool s_blade3dTried = false;
+// (08/12 mlg551) variantes con [earlydepthstencil] para la pasada de color que sigue a la prepasada (tarjetas y hojas 3D)
+static ID3D11PixelShader* s_cardsEzPS = nullptr; static ID3D11PixelShader* s_blade3dEzPS = nullptr; static bool s_ezTried = false;
+static std::atomic<int> s_ezUse{0};
 struct PreDss { ID3D11DepthStencilState *src = nullptr, *out = nullptr; }; static PreDss s_preD[4]; static int s_preNext = 0; static std::mutex s_preMx;
 static ID3D11DepthStencilState* PrepassDSS2(ID3D11DepthStencilState* cur) {   // devuelve con referencia (o nullptr = usar el mismo)
     if (!g_dev.dev) return nullptr;
@@ -367,9 +370,11 @@ static std::atomic<bool> s_missing{true}; static int s_zeroRun = 0, s_okRun = 0,
 // 6-11 / 12-17). Las consultas se graban en el contexto que emite (diferido o no) y se leen en el inmediato 3 Presents despues, sin esperar.
 // Da los ms reales de GPU de cada nivel: con eso se ve cuanto gana cada paso de la optimizacion (shader liviano de lejos, prepasada, Hi-Z).
 static const int kTimers = 8;
-struct GpuTimer { ID3D11Query* dis = nullptr; ID3D11Query* ts[5] = {}; std::atomic<int> tag{-1}; };   // tag: -1 libre, >= 0 cuadro en que se grabo
+// (07/12 mlg551) ts[5] fin de la prepasada de profundidad, ts[6] / ts[7] antes / despues de las hojas 3D en la pasada de color:
+// separa lo que cuesta recortar por alfa (prepasada) de lo que cuesta pintar (PS completo) y de las hojas 3D
+struct GpuTimer { ID3D11Query* dis = nullptr; ID3D11Query* ts[8] = {}; std::atomic<int> tag{-1}; };   // tag: -1 libre, >= 0 cuadro en que se grabo
 static GpuTimer s_tm[kTimers];
-static double s_tmSum[4] = {}, s_tmMax[4] = {}; static int s_tmN = 0, s_tmDisjoint = 0, s_tmLost = 0;   // compute, nivel 0, 1, 2 (ms)
+static double s_tmSum[4] = {}, s_tmMax[4] = {}, s_tmXSum[2] = {}, s_tmXMax[2] = {}; static int s_tmN = 0, s_tmDisjoint = 0, s_tmLost = 0;   // compute, nivel 0, 1, 2 (ms)
 static std::atomic<int> s_tmState{0};   // 0 sin crear, 1 listas, 2 fallaron (sin medidor)
 static std::atomic<float> s_grassMsEma{-1.0f};   // (13/11) ms de GPU del pasto por emision (compute + 3 niveles), promedio movil: lo usa la adaptativa v2
 static std::atomic<bool> s_adaptTm{false};       // (13/11) la adaptativa v2 necesita los tiempos aunque el registro (w58) este apagado
@@ -389,7 +394,7 @@ static bool TimersReady() {   // (1/11 b) bajo llave y todo-o-nada: GrassEmit co
 }
 static GpuTimer* TimerClaim(int frame) {
     for (auto& t : s_tm) { int e = -1; if (t.tag.compare_exchange_strong(e, frame)) {
-        if (!t.dis || !t.ts[0] || !t.ts[1] || !t.ts[2] || !t.ts[3] || !t.ts[4]) { t.tag = -1; return nullptr; }   // (1/11 b) nunca End/Begin sobre una consulta nula (cierre 19:27 PC: d3d11 del sistema con rdx = 0)
+        { bool bad = !t.dis; for (auto* q : t.ts) if (!q) bad = true; if (bad) { t.tag = -1; return nullptr; } }   // (1/11 b) nunca End/Begin sobre una consulta nula (cierre 19:27 PC: d3d11 del sistema con rdx = 0)
         return &t; } }
     return nullptr;
 }
@@ -398,13 +403,16 @@ static void TimersRead(int f) {   // contexto inmediato
         if (f - tg > 90) { t.tag = -1; s_tmLost++; continue; }   // lista diferida que nunca se ejecuto
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d = {}; HRESULT hr = g_dev.imm->GetData(t.dis, &d, sizeof d, D3D11_ASYNC_GETDATA_DONOTFLUSH);
         if (hr != S_OK) continue;
-        UINT64 v[5] = {}; bool all = true;
-        for (int i = 0; i < 5 && all; i++) if (g_dev.imm->GetData(t.ts[i], &v[i], 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) all = false;
+        UINT64 v[8] = {}; bool all = true;
+        for (int i = 0; i < 8 && all; i++) if (g_dev.imm->GetData(t.ts[i], &v[i], 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) all = false;
         if (!all) continue;
         t.tag = -1;
         if (d.Disjoint || d.Frequency == 0) { s_tmDisjoint++; continue; }
         double tot = 0.0;
         for (int i = 0; i < 4; i++) { double ms = v[i + 1] >= v[i] ? (double)(v[i + 1] - v[i]) * 1000.0 / (double)d.Frequency : 0.0; s_tmSum[i] += ms; if (ms > s_tmMax[i]) s_tmMax[i] = ms; tot += ms; }
+        { auto dms = [&](int a, int b) { return v[b] >= v[a] ? (double)(v[b] - v[a]) * 1000.0 / (double)d.Frequency : 0.0; };
+          const double x[2] = { dms(1, 5), dms(6, 7) };   // prepasada (todos sus niveles), hojas 3D en la pasada de color
+          for (int k = 0; k < 2; k++) { s_tmXSum[k] += x[k]; if (x[k] > s_tmXMax[k]) s_tmXMax[k] = x[k]; } }
         { const float e = s_grassMsEma.load(); s_grassMsEma.store(e < 0.0f ? (float)tot : e + ((float)tot - e) * 0.2f); }
         s_tmN++;
     }
@@ -447,6 +455,12 @@ static bool EnsureGPU() {
             b->Release();
         }
         Log("pasto: %s", s_blade3dPS ? "variante de las hojas 3D lista (paso 2: PS 18afff sin el atlas de tarjetas en las hojas 3D)" : "sin variante de las hojas 3D (shaders\\pes_grass_blade3d_ps.hlsl no esta o no compilo): las hojas 3D siguen con 18afff");
+    }
+    if (!s_ezTried) {
+        s_ezTried = true;
+        if (ID3DBlob* b = CompileNamedShader(L"pes_grass_cards_ez_ps.hlsl", "ps_5_0")) { if (FAILED(g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_cardsEzPS))) s_cardsEzPS = nullptr; b->Release(); }
+        if (ID3DBlob* b = CompileNamedShader(L"pes_grass_blade3d_ez_ps.hlsl", "ps_5_0")) { if (FAILED(g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_blade3dEzPS))) s_blade3dEzPS = nullptr; b->Release(); }
+        Log("pasto: prueba de profundidad antes del shader tras la prepasada: tarjetas %s, hojas 3D %s", s_cardsEzPS ? "lista" : "NO compilo", s_blade3dEzPS ? "lista" : "NO compilo");
     }
     if (!s_bladeTried) {
         // (11/11) malla de las hojas 3D: solo el orden de los triangulos (4 filas x borde / nervio / borde por hoja); la posicion y la uv las
@@ -494,7 +508,7 @@ static bool EnsureGPU() {
         if (FAILED(g_dev.dev->CreateUnorderedAccessView(nb, &ud, &nu)) || !nu) { nb->Release(); return; }
         *b = nb; *u = nu;
     };
-    raw(128, 0, &s_count, &s_countUAV);   // (11/11) 80 -> 96: [20] celdas con hojas 3D
+    raw(256, 0, &s_count, &s_countUAV);   // (09/12) 128 -> 256: [32..63] lo pedido de hojas 3D por franja de distancia   // (11/11) 80 -> 96: [20] celdas con hojas 3D
     raw((kSlots + 2) * 20, D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS, &s_args, &s_argsUAV);   // (11/11) + ranura 18 (hojas 3D)
     raw(128, 0, &s_claim, &s_claimUAV);   // (11/11) 96 -> 112: [24] celdas y [25] hojas por celda de las hojas 3D; (11/11 n) 128: [26] total, [27] trozos, [28] tope usado
     for (auto& st : s_claimStage) if (!st) { D3D11_BUFFER_DESC d = {}; d.ByteWidth = 128; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; ID3D11Buffer* nb = nullptr; if (SUCCEEDED(g_dev.dev->CreateBuffer(&d, nullptr, &nb)) && nb) st = nb; }
@@ -548,6 +562,13 @@ static std::atomic<int> s_svNotRt2{0}, s_svNoBlend{0};   // (13/11) composicione
 static int s_svCutSeen = 0;   // corte de camara visto por la ultima copia (bajo s_bsMx)
 static std::atomic<void*> s_svSunRT2{nullptr};   // RT2 de la ultima pasada del sol (solo se compara con el t14 de la composicion, sin referencia; distinto = no se copia)
 static std::atomic<int> s_svBlendOk{-1};   // (13/11) mezcla del RT2 de la ultima pasada del sol: 1 = el .w queda tal cual, 0 = no (no se copia), -1 = sin ver
+// (09/12 wn91iz) w447 v2 SOMBRA DEL SOL EN EL MUNDO (ver SunWorld* mas abajo): copias en la GPU de b2 / b5 de la pasada del sol y de b2 de la
+// composicion (74 registros) y las texturas de sombra de esa pasada (t3 cascadas, t4 sombra precalculada del estadio, t5 su mascara)
+static const UINT kSwRegs = 74;
+static ID3D11Buffer* s_swCb = nullptr; static ID3D11ShaderResourceView* s_swSrv[3] = {};
+static int s_swSunF = -100, s_swCompF = -100, s_swLastOkF = -100;   // bajo s_bsMx
+static std::atomic<int> s_swSunN{0}, s_swCompN{0}, s_swBindN{0}, s_swBindBaseN{0}, s_swNoTex{0}, s_swNoCb{0}, s_swStale{0}, s_swNoComp{0};
+static void SwNoteSun(ID3D11DeviceContext* c); static void SwNoteComp(ID3D11DeviceContext* c);
 // (26/10 g) emision diferida: las hojas se dibujan despues del ULTIMO dibujo de la base de la grabacion (antes: despues del primero; si la
 // cancha viene en varios dibujos, las partes dibujadas despues quedaban debajo de las hojas sin escribir RT0 / RT4 = suelo sin color ni luz).
 // Se guarda la pasada (targets, viewports, stencil de la base y una copia de la escena del VS b2) y se emite antes del siguiente dibujo que
@@ -573,6 +594,7 @@ static void HyDropLocked() {
     s_r0Desc = s_r4Desc = D3D11_TEXTURE2D_DESC();   // (13/11) sin esto SnapshotRT veia la misma descripcion y no volvia a crear las copias en el dispositivo nuevo
     if (s_svSrv) s_svSrv->Release(); if (s_svTex) s_svTex->Release(); s_svSrv = nullptr; s_svTex = nullptr; s_svFailed = false;   // (12/11 23:45) w447
     s_svDesc = D3D11_TEXTURE2D_DESC(); s_svFmt = DXGI_FORMAT_UNKNOWN; s_svMip = 0; s_svFrame = -100;   // la proxima composicion la vuelve a crear
+    if (s_swCb) s_swCb->Release(); s_swCb = nullptr; for (auto*& v : s_swSrv) { if (v) v->Release(); v = nullptr; } s_swSunF = s_swCompF = s_swLastOkF = -100;   // (09/12 wn91iz) w447 v2
 }
 static D3D11_DEPTH_STENCIL_DESC DssDesc(ID3D11DepthStencilState* s) {
     D3D11_DEPTH_STENCIL_DESC d = {};
@@ -906,7 +928,12 @@ void GrassPresent() {
       const float bdFloor = g_cfg.live[410][1] > 0.05f ? std::clamp(g_cfg.live[410][1], 0.2f, 1.0f) : 0.35f;
       // (03/12, prueba de Agustin: "esto cambia en otras camaras") durante la prueba completa la adaptativa queda quieta al 100 %: si no, cada
       // foto salia con otra cantidad de pasto (hojas 3D x1.00 -> x0.27 -> x1.00 en el log) y las comparaciones con la base median eso
-      if (PruebaRunning()) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0; }
+      // (09/12, Agustin: "evita que el pasto cambie al rotar la camara o al cambiar la camara, para no perder cantidad de pasto"; el 06/12: "las
+      // vistas con fps adaptativos no funcionan") la adaptativa queda siempre quieta al 100 %: cambiaba la cantidad de pasto segun la toma
+      // (vista cercana / general por el conteo de parcelas, que cambia al girar) y no daba FPS
+      if (true) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0;
+          if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f && target >= 20.0f) { nextLogA = tn + 60.0; Log("pasto adaptativo: quieto al 100 %% siempre (09/12: la cantidad de pasto no cambia con la camara; x333 / x410 no se usan)"); } }
+      else if (PruebaRunning()) { s_adapt = 1.0f; s_bladeAd.store(1.0f); s_adaptV[0] = s_adaptV[1] = 1.0f; nextAdj = tn + 1.0; }
       else if (target < 20.0f) { s_adapt = 1.0f; nextAdj = 0.0;
           if (tn >= nextLogA && g_cfg.live[58][3] > 0.5f) { nextLogA = tn + 30.0; Log("pasto adaptativo: apagado (x333 = %.0f; hace falta 20 o mas)", target); } }
       else if (tn >= nextAdj && ema > 0.0f) { nextAdj = tn + 0.5;
@@ -936,9 +963,13 @@ void GrassPresent() {
               if (bladesHere && bd > bdFloor + 1e-3f) bd = (std::max)(bdFloor, bd * 0.88f); else a = (std::max)(floorA, a * 0.93f);
               const bool atFloor = a <= floorA + 1e-3f && (!bladesHere || bd <= bdFloor + 1e-3f);
               // a los 6 s de bajar (o en el minimo) se compara: menos del 30 % de pasto sacado con menos de 5 % de FPS ganados = inutil
-              if (tn - t0 > 6.0 && (atFloor || a * bd < a0 * bd0 * 0.75f) && fps < fps0 * 1.05f) {
-                  Log("pasto adaptativo: bajar el pasto no sube los FPS (%.0f con x%.2f / hojas 3D x%.2f -> %.0f con x%.2f / x%.2f): el limite es otro, vuelve al 100 %% y descansa 60 s", fps0, a0, bd0, fps, a, bd);
-                  a = 1.0f; bd = 1.0f; restUntil = tn + 60.0; fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
+              // (06/12, Agustin: "las vistas con fps adaptativos no funcionan, y solo hace que se vea peor pero no se gana mas rendimiento"; su
+              // registro: FPS 12-14 con objetivo 54, hojas 3D en el minimo x0.27 y cerca x0.60 durante minutos, pasto 27 ms de un cuadro de 75)
+              // en el minimo y todavia por debajo de la mitad del objetivo = el recorte ya no puede alcanzarlo: tambien vuelve al 100 %
+              const bool farOff = atFloor && fps < target * 0.5f;
+              if (tn - t0 > 6.0 && (farOff || ((atFloor || a * bd < a0 * bd0 * 0.75f) && fps < fps0 * 1.05f))) {
+                  Log("pasto adaptativo: bajar el pasto no %s (%.0f con x%.2f / hojas 3D x%.2f -> %.0f con x%.2f / x%.2f, objetivo %.0f): el limite es otro, vuelve al 100 %% y descansa %d s", farOff ? "alcanza ni la mitad del objetivo" : "sube los FPS", fps0, a0, bd0, fps, a, bd, target, farOff ? 300 : 60);
+                  a = 1.0f; bd = 1.0f; restUntil = tn + (farOff ? 300.0 : 60.0); fps0 = 0.0f; s_adaptV[0] = s_adaptV[1] = 1.0f;
               }
             } else { fps0 = 0.0f; if (fps > target * 1.10f) { if (a < 0.999f) a = (std::min)(1.0f, a * 1.06f); else bd = (std::min)(1.0f, bd * 1.06f); } }   // (27/10 q) 1.03 -> 1.06: volvia al 100 % en 15 s, ahora en 8; (03/12) primero las tarjetas, despues las hojas 3D
           }
@@ -973,6 +1004,9 @@ void GrassPresent() {
             double n = (std::max)(1, s_tmN);
             Log("pasto GPU (3 s): %d emisiones medidas | compute %.2f ms (max %.2f) | nivel 0 cerca %.2f (max %.2f) | nivel 1 medio %.2f (max %.2f) | nivel 2 lejos %.2f (max %.2f) | total %.2f ms por cuadro | descartadas: reloj %d, listas sin ejecutar %d",
                 s_tmN, s_tmSum[0] / n, s_tmMax[0], s_tmSum[1] / n, s_tmMax[1], s_tmSum[2] / n, s_tmMax[2], s_tmSum[3] / n, s_tmMax[3], (s_tmSum[0] + s_tmSum[1] + s_tmSum[2] + s_tmSum[3]) / n, s_tmDisjoint, s_tmLost);
+            Log("pasto GPU (3 s) detalle: prepasada de profundidad (todos sus niveles, dentro del nivel 0) %.2f ms (max %.2f) | hojas 3D en la pasada de color %.2f (max %.2f) | resto del nivel 0 (tarjetas cercanas pintadas) %.2f",
+                s_tmXSum[0] / n, s_tmXMax[0], s_tmXSum[1] / n, s_tmXMax[1], (std::max)(0.0, (s_tmSum[1] - s_tmXSum[0] - s_tmXSum[1]) / n));
+            for (int k = 0; k < 2; k++) { s_tmXSum[k] = 0; s_tmXMax[k] = 0; }
             for (int k = 0; k < 4; k++) { s_tmSum[k] = 0; s_tmMax[k] = 0; } s_tmN = 0; s_tmDisjoint = 0; s_tmLost = 0; }
         Log("pasto v3: llamadas %d, emisiones grabadas %d (desde la base %d, desde el pasto del juego %d; en contextos diferidos %d, inmediato %d) | GPU: %d Presents, %d cuadros leidos, emisiones ejecutadas por cuadro 0:%d 1:%d 2+:%d (cuadros sin pasto del mod %d), grabacion->ejecucion 0:%d 1:%d 2+:%d Presents, x63 %s | parcelas %d (niveles %d/%d/%d, perdidas por ranura llena %d, prepasada %d niveles), malla cercana %u idx, estado: %s | v4: %d dibujos con manojos curvos | camara del compute: m11 %.2f ojo (%.1f %.1f %.1f) cb2 off %u n %u de %u B, umbrales %.0f/%.0f/%.0f px/m, dibujos del pasto sin PS de hojas %d, en pasadas de otro tamano %d (DSV %ux%u, RTVs %u) | estado guardado hace %d Presents, t5 igual %d / distinta %d | base: hasta %d dibujos por grabacion, %d despues de las hojas; emision diferida por dibujo %d / targets %d / limpieza %d / fin %d / ejecucion %d / ClearState %d, con otros targets %d, perdidas %d | estados de las hojas: stencil base %d, sin RT4 %d, color suelo %d, sin nada %d; pasto del juego sin base debajo (x299) %d | pelota vieja en la base: de hace 1-2 Presents %d, mas %d (capturas antes de la emision pendiente %d)",
             g_grassDbg.calls, g_grassDbg.emits, s_emitBase.exchange(0), s_emitGame.exchange(0), s_recDeferred.exchange(0), s_recImmediate.exchange(0),
@@ -986,7 +1020,7 @@ void GrassPresent() {
             s_ballStale1.exchange(0), s_ballStaleN.exchange(0), s_capEarly.exchange(0));
         { const int cp = s_r4Copies.exchange(0), bd = s_r4Binds.exchange(0);   // (11/11 j)
           Log("pasto luz del estadio en las hojas (y290 = %.0f): copias de RT4 %d, dibujos con la copia %d%s", g_cfg.live[290][1], cp, bd, s_r4Failed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
-        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load());
+        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces, profundidad antes del shader %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load(), s_ezUse.load());
         g_grassDbg.calls = 0; g_grassDbg.emits = 0; g_grassDbg.sparseLast = g_grassDbg.sparse; g_grassDbg.sparse = 0; }
 }
 
@@ -1010,6 +1044,10 @@ static bool SunVisFmtOk(DXGI_FORMAT f, bool& coarse) {
     case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
     case DXGI_FORMAT_R16G16B16A16_FLOAT: case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R32G32B32A32_FLOAT: case DXGI_FORMAT_R10G10B10A2_UNORM:
         return true;
+    // (06/12) registro de Agustin: el t14 de la composicion es R8 (formato 60, vista 61) = la sombra del sol en un solo canal, y la copia
+    // no se hacia nunca ("formato 405" cada 30 s): las hojas y la base creian estar siempre al sol. Un canal vale: PESSunVisGate lee .x
+    case DXGI_FORMAT_R8_UNORM: case DXGI_FORMAT_R16_UNORM: case DXGI_FORMAT_R16_FLOAT: case DXGI_FORMAT_R32_FLOAT:
+        return true;
     default: return false;
     }
 }
@@ -1018,6 +1056,7 @@ void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
     if (g_cfg.bypass || GrassLive(447, 3) < 0.001f) return;
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
+    SwNoteSun(c);   // (09/12 wn91iz) w447 v2: matrices y texturas de la sombra del sol para el pasto del cuadro siguiente
     ID3D11RenderTargetView* rt[3] = {}; c->OMGetRenderTargets(3, rt, nullptr);
     const bool has2 = rt[2] != nullptr;
     if (rt[2]) { ID3D11Resource* r = nullptr; rt[2]->GetResource(&r); if (r) { s_svSunRT2.store((void*)r); r->Release(); } }
@@ -1044,6 +1083,7 @@ void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
 // despues del dibujo de la composicion (619b86cb, FX_DRAW de hooks.cpp; puede ser un contexto diferido): copia de t14 una vez por cuadro
 void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
     if (g_cfg.bypass || !g_dev.dev || GrassLive(447, 3) < 0.001f) return;
+    SwNoteComp(c);   // (09/12 wn91iz) w447 v2: la camara de este cuadro (b2 de la composicion)
     const int f = PresentNo();
     { static std::atomic<double> next{0.0}; const double tn = Now();   // registro cada 30 s (13/11: atomico, la composicion puede grabarse en varios hilos)
       double nx = next.load();
@@ -1051,7 +1091,10 @@ void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
         if (!first) { const int isRt2 = s_svIsRt2.load();
             Log("pasto w447 sombra real en las puntas (30 s): copias de la sombra %d, emisiones / dibujos de hojas con la copia %d, dibujos de la base con la copia %d | sin copia: vieja %d, corte de camara %d | composiciones sin copiar: vista chica %d, sin t14 %d, formato %d, t14 no es el RT2 del sol %d, mezcla del RT2 %d | t14 %s%s",
                 s_svCopies.exchange(0), s_svBinds.exchange(0), s_svBindsBase.exchange(0), s_svStale.exchange(0), s_svCut.exchange(0), s_svSmall.exchange(0), s_svNoT14.exchange(0), s_svBadFmt.exchange(0), s_svNotRt2.exchange(0), s_svNoBlend.exchange(0),
-                isRt2 > 0 ? "= RT2 de la pasada del sol" : (isRt2 == 0 ? "DISTINTO del RT2 de la pasada del sol" : "sin comparar"), s_svFailed ? " | NO SE PUDO CREAR LA COPIA" : ""); } } }
+                isRt2 > 0 ? "= RT2 de la pasada del sol" : (isRt2 == 0 ? "DISTINTO del RT2 de la pasada del sol" : "sin comparar"), s_svFailed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
+            Log("pasto w447 v2 sombra en el mundo (30 s): pasadas del sol copiadas %d, composiciones copiadas %d, dibujos de hojas %d, dibujos de la base %d | sin: texturas t3/t4 %d, cbuffer %d, composicion sin pasada del sol del cuadro %d, vieja %d | x617 %.2f y617 %.2f w617 %.2f",
+                s_swSunN.exchange(0), s_swCompN.exchange(0), s_swBindN.exchange(0), s_swBindBaseN.exchange(0), s_swNoTex.exchange(0), s_swNoCb.exchange(0), s_swNoComp.exchange(0), s_swStale.exchange(0),
+                g_cfg.live[617][0], g_cfg.live[617][1], g_cfg.live[617][3]); } }
     if ((g_cfg.live[104][0] < 0.5f && g_cfg.live[139][0] < 0.5f) || g_cfg.live[114][3] < 0.5f) return;   // sin el pasto v3 (x139 lo prende en la GPU) o de noche (114.w = dia soleado) las hojas no la leen
     if (s_svFrame.load() == f) return;   // una por cuadro
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
@@ -1076,7 +1119,7 @@ void GrassSunVisAfterComposition(ID3D11DeviceContext* c) {
         Log("pasto w447 sombra real en las puntas: t14 de la composicion %ux%u, formato %d (vista %d, dimension %d, muestras %u, capas %u), %s%s",
             td.Width, td.Height, (int)td.Format, (int)vd.Format, (int)vd.ViewDimension, td.SampleDesc.Count, td.ArraySize,
             isRt2 > 0 ? "es el RT2 de la pasada del sol" : (isRt2 == 0 ? "NO es el RT2 de la pasada del sol: no se copia (las puntas quedan como antes)" : "sin RT2 de la pasada del sol anotado para comparar"),
-            !fmtOk ? " | formato sin alfa suficiente: no se copia (las puntas quedan como antes)"
+            !fmtOk ? " | formato sin canal de sombra legible: no se copia (las puntas quedan como antes)"
                 : (!dimOk ? " | no es una textura 2D simple: no se copia (las puntas quedan como antes)"
                 : ((ok && coarse) ? " | alfa de 2 bits (R10G10B10A2): la penumbra queda en 4 escalones" : ""))); }
     if (!ok) { t->Release(); if (fmtOk && dimOk) s_svNotRt2++; else s_svBadFmt++; return; }
@@ -1115,6 +1158,99 @@ static ID3D11ShaderResourceView* SunVisForBlades() {
     if (CamCutPeek(s_svCutSeen)) { s_svCut++; return nullptr; }
     if (s_svFailed || !s_svSrv || s_hyDev != g_dev.dev) return nullptr;
     s_svSrv->AddRef(); return s_svSrv;
+}
+// ===== (09/12 wn91iz) w447 v2: SOMBRA DEL SOL EN EL MUNDO PARA EL PASTO =====
+// Agustin 09/12: "la sombra real no funciona como deberia", "las sombras del pasto del estadio se ven con delay y lag al rotar camaras".
+// Su registro (04:15-04:34) muestra la copia de pantalla de arriba andando (1100-1300 copias / 30 s), o sea el atraso es del metodo: la
+// copia es del cuadro ANTERIOR y se corre con la velocidad (o3.xy) de cada pixel; al girar la camara la sombra del estadio queda corrida
+// y de 1-2 cuadros de antes. Ahora las hojas y la base leen la sombra DONDE ESTAN EN EL MUNDO, con las mismas texturas del sol del juego:
+//  - cascadas (t3 de la pasada del sol, atlas 1 x 3 con m_shadowProjection / m_shadowProjection2 de su b2): jugadores, pelota, arco
+//  - sombra precalculada del estadio (t4 momentos + t5 mascara, proyeccion b5 m_localParam[0..4]): tribunas y techo
+//  - camara de ese cuadro: b2 de la composicion 619b (V = P^-1 PV, la misma cuenta de las capsulas, PESViewBasis)
+// Orden del cuadro (decompilacion 09/12, gr_init_dx11.lua): GEOMETRY_PASS (el pasto) va antes de SUN_SHADOW 30 / SUNLIGHT 40, asi que
+// cuando se dibuja el pasto el atlas todavia tiene las cascadas del cuadro anterior: las mismas de las matrices copiadas. Todo en la GPU
+// (contextos diferidos: CopySubresourceRegion, nada se lee en la CPU). Sin copias del mismo cuadro o viejas: como antes (copia de pantalla)
+static bool SwOn() {
+    if (t_editor || g_cfg.bypass || !g_dev.dev || GrassLive(447, 3) < 0.001f) return false;
+    const float* r = g_cfg.live[617];
+    return (r[0] == 0.f && r[1] == 0.f && r[2] == 0.f && r[3] == 0.f) || r[3] > 0.5f;   // fila vacia = prendido
+}
+static bool SwEnsureCbLocked() {
+    if (s_swCb) return true;
+    D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = kSwRegs * 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    std::vector<float> z(kSwRegs * 4, 0.0f); D3D11_SUBRESOURCE_DATA sd = { z.data(), 0, 0 };
+    if (FAILED(g_dev.dev->CreateBuffer(&bd, &sd, &s_swCb))) s_swCb = nullptr;
+    return s_swCb != nullptr;
+}
+// copia nReg registros del cbuffer del PS en 'slot' (con su desplazamiento de SetConstantBuffers1) al registro dstReg de s_swCb
+static bool SwCopyCbLocked(ID3D11DeviceContext* c, UINT slot, UINT dstReg, UINT nReg) {
+    ID3D11Buffer* b = nullptr; UINT f = 0, n = 0;
+    ID3D11DeviceContext1* c1 = nullptr; c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1);
+    if (c1) { c1->PSGetConstantBuffers1(slot, 1, &b, &f, &n); c1->Release(); } else c->PSGetConstantBuffers(slot, 1, &b);
+    if (!b) return false;
+    D3D11_BUFFER_DESC bd = {}; b->GetDesc(&bd);
+    const UINT off = n ? f * 16 : 0, bytes = nReg * 16;
+    const bool ok = (bd.BindFlags & D3D11_BIND_CONSTANT_BUFFER) && off + bytes <= bd.ByteWidth && dstReg + nReg <= kSwRegs;
+    if (ok) { D3D11_BOX bx = { off, 0, 0, off + bytes, 1, 1 }; c->CopySubresourceRegion(s_swCb, 0, dstReg * 16, 0, 0, b, 0, &bx); }
+    b->Release(); return ok;
+}
+// BeforeDraw de la pasada del sol de pantalla completa (la primera del cuadro): b2 (30 registros: hasta m_shadowMapResolutions), b5 (14:
+// hasta m_localParam[4]) y t3 / t4 / t5
+static void SwNoteSun(ID3D11DeviceContext* c) {
+    if (!SwOn()) return;
+    const int f = PresentNo();
+    { std::lock_guard<std::mutex> lk(s_bsMx); if (s_swSunF == f) return; }
+    ID3D11ShaderResourceView* v[3] = {}; c->PSGetShaderResources(3, 3, v);
+    if (!v[0] || !v[1]) { s_swNoTex++; for (auto* x : v) if (x) x->Release(); return; }
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    if (s_hyDev != g_dev.dev) { HyDropLocked(); s_hyDev = g_dev.dev; }
+    if (!SwEnsureCbLocked() || !SwCopyCbLocked(c, 2, 0, 30) || !SwCopyCbLocked(c, 5, 30, 14)) { s_swNoCb++; for (auto* x : v) if (x) x->Release(); return; }
+    for (int i = 0; i < 3; i++) { if (s_swSrv[i]) s_swSrv[i]->Release(); s_swSrv[i] = v[i]; }
+    s_swSunF = f; s_swSunN++;
+    { static std::atomic<int> lg{0}; if (lg.fetch_add(1) == 0) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC d[3] = {}; UINT w[3] = {}, h[3] = {};
+        for (int i = 0; i < 3; i++) if (v[i]) { v[i]->GetDesc(&d[i]); ID3D11Resource* r = nullptr; v[i]->GetResource(&r); ID3D11Texture2D* t = nullptr; if (r) { r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t); r->Release(); }
+            if (t) { D3D11_TEXTURE2D_DESC td; t->GetDesc(&td); w[i] = td.Width; h[i] = td.Height; t->Release(); } }
+        Log("pasto w447 v2 (sombra en el mundo): texturas de la pasada del sol: cascadas t3 %ux%u formato %d, estadio t4 %ux%u formato %d, mascara t5 %ux%u formato %d",
+            w[0], h[0], (int)d[0].Format, w[1], h[1], (int)d[1].Format, w[2], h[2], (int)d[2].Format); } }
+}
+// despues de la composicion (619b, b2 todavia enlazado): la camara de ESE cuadro, solo si la pasada del sol de ese cuadro ya se copio
+static void SwNoteComp(ID3D11DeviceContext* c) {
+    if (!SwOn()) return;
+    const int f = PresentNo();
+    if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    if (s_swCompF == f) return;
+    if (s_swSunF != f || !s_swCb || s_hyDev != g_dev.dev) { s_swNoComp++; return; }
+    if (!SwCopyCbLocked(c, 2, 44, 30)) { s_swNoCb++; return; }
+    s_swCompF = f; s_swLastOkF = f; s_swCompN++;
+}
+// para las hojas y la base del cuadro siguiente: cbuffer + 3 texturas con referencias (false = como antes)
+bool GrassSunWorldGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]) {
+    *cb = nullptr; srv[0] = srv[1] = srv[2] = nullptr;
+    if (!SwOn()) return false;
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    const int age = PresentNo() - s_swLastOkF;
+    if (age < 0 || age > 2 || !s_swCb || s_hyDev != g_dev.dev || !s_swSrv[0] || !s_swSrv[1]) { s_swStale++; return false; }
+    *cb = s_swCb; s_swCb->AddRef();
+    for (int i = 0; i < 3; i++) { srv[i] = s_swSrv[i]; if (srv[i]) srv[i]->AddRef(); }
+    return true;
+}
+// enlaza b10 / t37..t39 en el PS de las hojas guardando lo que habia (GrassStScope: swSet, b10, t37[3])
+static void SwBindSave(ID3D11DeviceContext* c, GrassStScope& s) {
+    ID3D11Buffer* cb = nullptr; ID3D11ShaderResourceView* v[3] = {};
+    if (!GrassSunWorldGet(&cb, v)) return;
+    c->PSGetConstantBuffers(10, 1, &s.b10); c->PSGetShaderResources(37, 3, s.t37);
+    c->PSSetConstantBuffers(10, 1, &cb); c->PSSetShaderResources(37, 3, v);
+    cb->Release(); for (auto* x : v) if (x) x->Release();
+    s.swSet = true; s_swBindN++;
+}
+static void SwRestore(ID3D11DeviceContext* c, GrassStScope& s) {
+    if (!s.swSet) return;
+    c->PSSetConstantBuffers(10, 1, &s.b10); c->PSSetShaderResources(37, 3, s.t37);
+    if (s.b10) s.b10->Release(); for (auto*& x : s.t37) { if (x) x->Release(); x = nullptr; }
+    s.b10 = nullptr; s.swSet = false;
 }
 // (08/11 d, Agustin: "no puedes cargar sin haber cargado un partido antes?") ESTADO PROPIO para el editor: sin partido visto no hay
 // estado del pasto del juego (shaders, texturas de la cancha, cbuffers), asi que se arma uno equivalente una sola vez: los shaders del
@@ -1320,7 +1456,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             c->CSSetConstantBuffers(2, 1, &s_sceneCb);
         }
         c->CSSetConstantBuffers(0, 1, &s_cullCb);
-        UINT zeros[32] = {}; c->UpdateSubresource(s_count, 0, nullptr, zeros, 0, 0);
+        UINT zeros[64] = {}; c->UpdateSubresource(s_count, 0, nullptr, zeros, 0, 0);
         ID3D11UnorderedAccessView* uavs[4] = { s_instGUAV, s_countUAV, s_argsUAV, s_claimUAV }; UINT ini[4] = { (UINT)-1, (UINT)-1, (UINT)-1, (UINT)-1 };
         c->CSSetUnorderedAccessViews(0, 4, uavs, ini);
         // gP0 (nivel, celda, pLo, pHi) gP1 (mitad alto, tope por ranura, primera ranura del nivel, celdas a lo largo)
@@ -1412,11 +1548,13 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         ID3D11ShaderResourceView* snap = nullptr; ID3D11ShaderResourceView* oldT10 = nullptr; bool t10Set = false;
         ID3D11ShaderResourceView* r4 = nullptr; ID3D11ShaderResourceView* oldT44 = nullptr; bool t44Set = false;   // (11/11 j) luz del estadio (y290 = 0)
         ID3D11ShaderResourceView* svv = nullptr; ID3D11ShaderResourceView* oldT48 = nullptr; bool t48Set = false;   // (12/11 23:45) w447: sombra del sol del cuadro anterior (t48)
+        GrassStScope swS;   // (09/12 wn91iz) w447 v2: solo sus campos sw*
         { int bm = 0; const bool baseUnder = !t_editor && (!bound || RecHas(c, &GRec::base));   // (08/11 c) editor: sin RT4 ni copia del suelo (no hay cancha)   // sin la base dibujada antes no hay suelo con que mezclar ni luz en RT4
           if (g_cfg.live[290][1] > 0.5f && baseUnder) bm |= 1;
           if (g_cfg.live[291][0] > 0.5f && baseUnder && (snap = SnapshotRT(c, 0)) != nullptr) bm |= 2;   // (26/10 g) sin la copia del suelo no hay mezcla
           if ((r4 = BaseRT4ForBlades(c, baseUnder)) != nullptr) { c->PSGetShaderResources(44, 1, &oldT44); c->PSSetShaderResources(44, 1, &r4); t44Set = true; s_r4Binds++; }
           if ((svv = SunVisForBlades()) != nullptr) { c->PSGetShaderResources(48, 1, &oldT48); c->PSSetShaderResources(48, 1, &svv); t48Set = true; s_svBinds++; }   // (12/11 23:45) w447
+          SwBindSave(c, swS);   // (09/12 wn91iz) w447 v2: sombra del sol en el mundo (b10, t37..t39)
           if (bm) if (ID3D11BlendState* nb = BladeBlend(svBs, bm)) { c->OMSetBlendState(nb, svBf, svBm); nb->Release(); farBl = (bm & 2) != 0; bmSet = bm; }
           if (farBl) { c->PSGetShaderResources(10, 1, &oldT10); c->PSSetShaderResources(10, 1, &snap); t10Set = true; } }
         if (stRoute) s_emitSt++; if (bmSet & 1) s_emitRt4++; if (bmSet & 2) s_emitSnap++; if (!stRoute && !bmSet) s_emitBare++;
@@ -1445,6 +1583,9 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         }
         s_preLast.store(preLevels);
         ShaderBind preSaved = {}; bool preBound = false;
+        ShaderBind ezSaved = {}; bool ezBound = false;   // (08/12 mlg551) PS original mientras corren las variantes early-z
+        auto ezRestore = [&]() { if (!ezBound) return; ShaderBind tmp = BindShadersRaw(c, ezSaved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
+            if (ezSaved.vsObj) ezSaved.vsObj->Release(); if (ezSaved.psObj) ezSaved.psObj->Release(); ezSaved = {}; ezBound = false; };
         for (int pass = preLevels ? 0 : 1; pass < 2; pass++) {
           if (pass == 0) {   // PS de profundidad con el mismo VS (las entradas del dibujo siguen siendo las de 18afff: reglas y t120 iguales)
             preSaved = BindShadersRaw(c, ShaderBind{}); ShaderBind pre = preSaved; pre.psObj = s_depthPS; ShaderBind tmp = BindShadersRaw(c, pre);
@@ -1453,13 +1594,17 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             ShaderBind tmp = BindShadersRaw(c, preSaved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
             if (preSaved.vsObj) preSaved.vsObj->Release(); if (preSaved.psObj) preSaved.psObj->Release(); preSaved = {}; preBound = false;
             if (preDss2) c->OMSetDepthStencilState(preDss2, preRef);
+            // (08/12 mlg551) solo con el estado que NO escribe profundidad: ahi la prueba antes del shader da el mismo resultado
+            if (preDss2 && s_cardsEzPS && [&]{ D3D11_DEPTH_STENCIL_DESC q = DssDesc(preDss2); return !q.StencilEnable || q.StencilWriteMask == 0; }()) { ezSaved = BindShadersRaw(c, ShaderBind{}); ShaderBind e = ezSaved; e.psObj = s_cardsEzPS; ShaderBind tmp = BindShadersRaw(c, e);
+                if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release(); ezBound = true; s_ezUse++; }
           }
+        if (pass == 1 && tm) c->End(tm->ts[5]);   // (07/12 mlg551) fin de la prepasada (sin prepasada: igual al fin del compute)
         for (int sl = 0; sl < kSlots; sl++) {
             int i = sl / kBins;
             if (pass == 0 && i >= preLevels) break;
             // (14/11, Agustin: "noto que no carga el pasto completo" con el paso 1) los niveles SIN prepasada (w325 = 1: el 1 y el 2) iban con
             // la variante sin escritura de profundidad ni de stencil: sin profundidad propia y sin la marca de la base. Vuelven al estado del juego
-            if (pass == 1 && preDss2 && preCur && i == preLevels && sl % kBins == 0) c->OMSetDepthStencilState(preCur, preRef);
+            if (pass == 1 && preDss2 && preCur && i == preLevels && sl % kBins == 0) { c->OMSetDepthStencilState(preCur, preRef); ezRestore(); }
             if (boundMesh != i) { ID3D11Buffer* vbs[4] = { mPos[i], svVb[1], svVb[2], mUv[i] }; UINT sts[4] = { 12, svSt[1], svSt[2], 4 }, ofs2[4] = { 0, svOf[1], svOf[2], 0 };
                 c->IASetVertexBuffers(0, 4, vbs, sts, ofs2); c->IASetIndexBuffer(mIb[i], DXGI_FORMAT_R32_UINT, 0); boundMesh = i; }
             for (int k = 0; k < 72; k++) cbq[k] = 0.f;
@@ -1484,10 +1629,11 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             c->UpdateSubresource(s_cb, 0, nullptr, cbq, 0, 0);
             c->VSSetConstantBuffers(5, 1, &s_cb);
             c->DrawIndexedInstancedIndirect(s_args, (UINT)sl * 20);
+            if (pass == 1 && tm && sl == kBins - 1) c->End(tm->ts[6]);
             if (sl == kBins - 1 && bladeOn) {   // (11/11) hojas 3D (ranura 18) despues del nivel 0, con sus mismos estados; en la prepasada tambien
                 // (14/11, paso 2) en la pasada de color las hojas 3D usan la variante de 18afff (misma cuenta, sin lo que en ellas no corre)
                 ShaderBind b3Saved = {}; const bool b3 = pass == 1 && s_blade3dPS != nullptr;
-                if (b3) { b3Saved = BindShadersRaw(c, ShaderBind{}); ShaderBind v3 = b3Saved; v3.psObj = s_blade3dPS; ShaderBind tmp = BindShadersRaw(c, v3);
+                if (b3) { b3Saved = BindShadersRaw(c, ShaderBind{}); ShaderBind v3 = b3Saved; v3.psObj = (ezBound && s_blade3dEzPS) ? s_blade3dEzPS : s_blade3dPS; ShaderBind tmp = BindShadersRaw(c, v3);
                           if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release(); s_b3Draws++; }
                 ID3D11Buffer* bvb[4] = { s_bladePos, svVb[1], svVb[2], s_bladeUv }; UINT bst[4] = { 12, svSt[1], svSt[2], 4 }, bof[4] = { 0, svOf[1], svOf[2], 0 };
                 c->IASetVertexBuffers(0, 4, bvb, bst, bof); c->IASetIndexBuffer(s_bladeIb, DXGI_FORMAT_R32_UINT, 0); boundMesh = -2;
@@ -1505,9 +1651,11 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
                 if (b3) { ShaderBind tmp = BindShadersRaw(c, b3Saved); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();
                           if (b3Saved.vsObj) b3Saved.vsObj->Release(); if (b3Saved.psObj) b3Saved.psObj->Release(); }
             }
+            if (pass == 1 && tm && sl == kBins - 1) c->End(tm->ts[7]);
             if (pass == 1 && tm && sl % kBins == kBins - 1) c->End(tm->ts[2 + i]);   // fin del nivel i (la prepasada cuenta dentro del nivel)
         }
         }
+        ezRestore();
         if (preDss2) { c->OMSetDepthStencilState(preCur, preRef); preDss2->Release(); }
         if (preCur) preCur->Release();
         if (tm) c->End(tm->dis);
@@ -1521,6 +1669,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         if (oldT44) oldT44->Release(); if (r4) r4->Release();
         if (t48Set) c->PSSetShaderResources(48, 1, &oldT48);
         if (oldT48) oldT48->Release(); if (svv) svv->Release();
+        SwRestore(c, swS);   // (09/12 wn91iz) w447 v2
         emitted = true;
         Why(bound ? "emitiendo (desde el pasto del juego)" : "emitiendo (desde la base de la cancha)");
     }
@@ -1618,6 +1767,14 @@ ID3D11ShaderResourceView* GrassSunVisSRV(ID3D11DeviceContext* c) {
     ID3D11ShaderResourceView* v = SunVisForBlades();
     if (v) s_svBindsBase++;
     return v;
+}
+// (09/12 wn91iz) w447 v2: la sombra del sol en el mundo para la base (mismas condiciones que la copia de pantalla de arriba)
+bool GrassSunWorldForBase(ID3D11DeviceContext* c, ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]) {
+    *cb = nullptr; srv[0] = srv[1] = srv[2] = nullptr;
+    if (g_cfg.bypass || !g_dev.dev || (g_cfg.live[104][0] < 0.5f && g_cfg.live[139][0] < 0.5f) || GrassLive(433, 1) < 0.001f) return false;
+    if (!MainPass(c)) return false;
+    if (!GrassSunWorldGet(cb, srv)) return false;
+    s_swBindBaseN++; return true;
 }
 
 void GrassOnDraw(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntry* ps, UINT count, UINT start, INT base) {
@@ -1842,8 +1999,10 @@ void GrassGameStates(ID3D11DeviceContext* c, GrassStScope& s) {
     const bool st = g_cfg.live[290][0] > 0.5f, rt4 = g_cfg.live[290][1] > 0.5f && baseHere;   // RT4 solo con la base ya debajo
     ID3D11ShaderResourceView* r4 = BaseRT4ForBlades(c, baseHere);   // (11/11 j) y290 = 0: la luz del estadio de la base para escribir en RT4
     ID3D11ShaderResourceView* sv = SunVisForBlades();   // (12/11 23:45) w447: sombra del sol del cuadro anterior (t48)
-    if (!st && !rt4 && !r4 && !sv) return;
+    const bool sw = SwOn();   // (09/12 wn91iz) w447 v2
+    if (!st && !rt4 && !r4 && !sv && !sw) return;
     c->OMGetDepthStencilState(&s.dss, &s.ref); c->OMGetBlendState(&s.bs, s.bf, &s.bm); s.on = true;
+    if (sw) SwBindSave(c, s);
     if (r4) { c->PSGetShaderResources(44, 1, &s.t44); c->PSSetShaderResources(44, 1, &r4); r4->Release(); s.t44Set = true; s_r4Binds++; }
     if (sv) { c->PSGetShaderResources(48, 1, &s.t48); c->PSSetShaderResources(48, 1, &sv); sv->Release(); s.t48Set = true; s_svBinds++; }
     bool stOk = false;
@@ -1875,6 +2034,7 @@ void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s) {
     if (s.b12) { c->VSSetConstantBuffers(12, 1, &s.vsB12); if (s.vsB12) s.vsB12->Release(); }
     if (s.t44Set) { c->PSSetShaderResources(44, 1, &s.t44); if (s.t44) s.t44->Release(); }
     if (s.t48Set) { c->PSSetShaderResources(48, 1, &s.t48); if (s.t48) s.t48->Release(); }   // (12/11 23:45) w447
+    SwRestore(c, s);   // (09/12 wn91iz) w447 v2
     if (s.dss) s.dss->Release(); if (s.bs) s.bs->Release();
     s = GrassStScope();
 }

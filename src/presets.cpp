@@ -56,6 +56,7 @@ static std::wstring MatchPath() {
     }
     return siderMatch.empty() ? a : siderMatch;
 }
+std::wstring MatchIniPath() { return MatchPath(); }   // (13/12 359zia) kits_hd.cpp: datos exactos del kit elegido para el catalogo
 static std::wstring W(const std::string& s) { std::wstring w; for (unsigned char c : s) w.push_back((wchar_t)c); return w; }
 static std::string A(const std::wstring& s) { std::string a; for (wchar_t c : s) a.push_back(c < 256 ? (char)c : '?'); return a; }
 

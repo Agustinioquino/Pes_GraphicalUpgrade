@@ -2165,6 +2165,8 @@ void ExprBonesFrame(const void* skel) {
     std::lock_guard<std::mutex> lk(s_mx);
     for (int i = 0; i < s_nSk; i++) if (s_sk[i].skel == skel) { if (s_sk[i].jawFound) Publish(s_sk[i], s_frame.load(std::memory_order_relaxed)); else s_sk[i].pub.ok = false; break; }
 }
+// (14/12 tc7k1c) nombre del hueso d de ExprCharPose::b (debugvista.cpp: tabla de expresiones y sonda.csv)
+const char* ExprBoneName(int d) { return (d >= 0 && d < (int)(sizeof kDef / sizeof kDef[0])) ? kDef[d].name : "?"; }
 int ExprBonesPoses(ExprCharPose* out, int max) {
     std::lock_guard<std::mutex> lk(s_mx);
     const unsigned fr = s_frame.load(std::memory_order_relaxed); int n = 0;

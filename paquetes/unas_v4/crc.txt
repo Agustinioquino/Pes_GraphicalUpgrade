@@ -1,0 +1,10 @@
+2ACCF549   3113730 ./sourceimages/arm_1_bsm.ftex
+5ED0E014   3072832 ./sourceimages/arm_2_bsm.ftex
+FEBB3B4A   3034442 ./sourceimages/arm_3_bsm.ftex
+C4C596B3   2981662 ./sourceimages/arm_4_bsm.ftex
+0ADC3460   2902155 ./sourceimages/arm_5_bsm.ftex
+134CF663   2835366 ./sourceimages/arm_6_bsm.ftex
+D8B5AB86   3860729 ./sourceimages/arm_nrm.ftex
+4899C87D   1225650 ./sourceimages/arm_srm.ftex
+D9EA4A76   1032085 ./sourceimages/arm_trm.ftex
+BBFB4B41   5592532 ./textures/pes_limb_micro_m.dds

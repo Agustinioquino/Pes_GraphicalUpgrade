@@ -383,7 +383,13 @@ float2 PESBallDeform(float2 p, float hW0, float2 rootB, float3 bA, float3 bB, fl
       }
     }
   }
-  return q - p;
+  // (03/12, Agustin: "todavia se ve el hundimiento del pasto", eligio "Apagar todo, que solo se doble") con su w177 = 0 nada de esto
+  // baja el alto, pero el corrimiento de costado (proa / estela de la fila 442, su x442 = 2: hasta ~3.5 veces el alto de la hoja) acostaba
+  // la hoja contra el suelo: de lejos se lee como pasto hundido / borrado. Ahora la punta se corre como mucho 0.75 de su alto (~37 grados):
+  // la hoja se dobla y sigue parada. Medido por vertice: la raiz no se mueve, la curva de viga se conserva
+  float2 dqB = q - p; float lqB = length(dqB), mqB = 0.75 * max(hW0, 0.0);
+  if (lqB > mqB) dqB *= mqB / max(lqB, 1e-6);
+  return dqB;
 }
 
 void main(
@@ -1322,7 +1328,8 @@ void main(
   r0.yz = pesBA.xz + pesBBp.xz;
   r0.yz = -r0.yz * 0.5 + (pesKV2 > 0.5 ? pesR1n : r1.xz);   // (13/11 tanda 2) y446: el empuje del juego desde la hoja sin la pelota (no se apila)
   r0.xz = r0.yz * r0.xx;
-  { float pesPushL = length(r0.xz); if (pesPushL > 0.12) r0.xz *= 0.12 / pesPushL; }   // (23/11) tope del empuje del juego; (29/11) tambien de cerca
+  { float pesPushL = length(r0.xz), pesPushM = min(0.12, 0.75 * max(v0.y, 0.0)); if (pesPushL > pesPushM) r0.xz *= pesPushM / max(pesPushL, 1e-6); }   // (23/11) tope del empuje del juego; (29/11) tambien de cerca;
+  // (03/12, "que solo se doble") y nunca mas de 0.75 del alto del vertice: 12 cm de costado en una hoja de 3-6 cm la dejaba acostada (hundida)
   r2.xy = r1.xz * cb4[1].xy + cb4[1].zw;
   float2 pesUV = r2.xy;   // PES21: uv de la cancha en este vertice (la misma v1.xy de la base)
   r3 = g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, r2.xy, 0);
@@ -1487,6 +1494,25 @@ void main(
     if (pesBlade) wid = 0.0;   // (11/11) hojas 3D: el ancho es el de la hoja (geometria), sin ensanche hacia la camara
     // (26/10 d) el ensanche se afina hacia la punta como la malla (antes era constante y anulaba el afinado: cintas)
     r6.xyz += camRight * ((pesUV1.x - 0.5) * wid * (pesIsExt ? (1.0 - 0.3 * saturate((0.995 - pesUV1.y) / 0.985)) : 1.0));
+  }
+  // (04/12 yo8viw, Agustin: "pasto atravesando la pelota", capturas 18.41.54 / 18.41.57) con w177 = 0 (sin hundimiento, "que solo se doble")
+  // nada apartaba las hojas que nacen debajo de la pelota (la huella, la corona y el anillo x507 van dentro de "if W177.w"): quedaban paradas
+  // DENTRO de la esfera y asomaban por su cara de adelante. Como su raiz queda tapada por la pelota, la copia del suelo (y330) les daba el color
+  // de la pelota: franjas de hojas sobre la pelota y la mitad de abajo "transparente". Ahora, SIEMPRE y sin hundir: el vertice que queda dentro
+  // de la pelota (radio 11.5 cm + 6 mm) se lleva a su superficie (la hoja se dobla contra la pelota); si eso lo deja bajo el suelo, queda
+  // acostado en el suelo justo afuera del contacto. Solo cambia lo que estaba adentro de la pelota (no se veia o la atravesaba)
+  if (pesBLive && pesBA.y < 0.4 && pesFarK <= 0.0) {
+    const float RbC = 0.121;
+    float3 dC = r6.xyz - pesBA;
+    if (dot(dC, dC) < RbC * RbC) {
+      float lC = length(dC);
+      float3 pC = pesBA + (lC > 1e-5 ? dC / lC : float3(0.0, -1.0, 0.0)) * RbC;
+      pC.y = max(pC.y, 0.002);
+      float dyC = pC.y - pesBA.y, rHC = sqrt(max(RbC * RbC - dyC * dyC, 0.0));
+      float2 hV = pC.xz - pesBA.xz; float hC = length(hV);
+      if (hC < rHC) pC.xz = pesBA.xz + (hC > 1e-5 ? hV / hC : normalize(dC.xz + 1e-5)) * rHC;
+      r6.xyz = pC;
+    }
   }
   // --- proyeccion ---
   r8.x = dot(r6, cb2[8]);

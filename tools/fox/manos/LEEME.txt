@@ -1,0 +1,30 @@
+Manos y brazo nuevos desde Konami (06/12, hilo "Rehacer modelos de manos y brazos").
+Orden:
+  1. subdiv_mano.py        mano / brazo de Konami: cada triangulo en 4 (UV de Konami, bordes rectos)
+  2. sculpt_mano.py        esculpido de la mano (nudillos, almohadillas, tenar, tendones)
+  3. pesos_suaves.py       pesos de Konami difundidos sobre la malla densa (bordes fijos)
+  4. contar_indices.py     degenerados para que cada mano tenga su cantidad de indices (izq 37716 / 37722, der 37719 / 37725)
+  5. datos_mano.py         pes_hand_l/r.dds (t126) desde los de TorsoBody; despues torso/hand_veins.py rehace la fila 5 y pes_veins_arm.dds
+  6. ajustar_hombro.py     brazo: el anillo del hombro al de TorsoBody (el torso del modelo unico se armo sobre el)
+  7. sculpt_brazo.py       biceps / triceps / braquial (k = 1.8)
+  8. unir_brazos_medios.py modelo unico cuerpo_u_N (= torso/modelo_nuevo/unir_brazos.py + puntos medios de la boca + ARM_GEOM / TAN_DE)
+  9. datos_brazo.py        pes_var_arm_u.dds y pes_limb_arm_u.dds (malla 4 de cuerpo_u: 37752 indices, src/manos.cpp kVars / kLimbs)
+Vistas: prev_textura.py / prev_manos_textura.py (color, normal map, suciedad), prev_biceps.py.
+Algunos scripts tienen rutas de la sesion (/home/user/w/...): ajustarlas antes de correrlos.
+ini: x302 = 37716, y302 = 37719, x304 = 0 (las unas ya caen bien con la UV de Konami).
+
+06/12 (b) escaneos reales: load_scans.py (Artec 3D: Hand.ply, top_of_hand.obj, arm.stl; CC BY 3.0, "This 3D model by Artec Group inc.
+(www.artec3d.com)") -> fit_hand.py (nuestra mano a la pose del escaneo: similitud + articulaciones + base del pulgar, ICP) ->
+bake_scan.py (normal del escaneo respecto de su normal suavizada, cavidad, diferencia de forma por vertice) -> compose.py (normal 2048
+final: manos del escaneo, brazo de nrm_split.py; oclusion en el alfa de pes_limb_micro_m.dds). grosor.py: grosor real para el trm.
+
+formas_escaneo.py <hand entrada> <bake.npz> <salida> [k=0.5] [tope=1.8]: pasa "un poco" la forma del escaneo a la malla de la mano
+(D de bake_scan.py suavizado y pesado por la confianza, tope suave, caida a 0 hacia la muneca: el anillo no se mueve). Mismos
+vertices, indices, UV y pesos: los datos pes_hand_*.dds y x302 / y302 siguen valiendo.
+
+06/12 (c) costuras y unas (Agustin 11:48-11:52 "texturas de unas desplazadas", "cortes en la malla visibles", "evita costuras en las
+texturas evita desplazamientos"): run_v2.sh = compose.py v2 (el peso del escaneo ya no cae en el borde de cada isla; cerca de la una
+pintada vuelve el normal anterior, atenuado en el anillo) -> seam_fix.py (iguala en 3D los dos lados de cada borde de isla: normal en
+espacio del modelo, color de los 6 tonos, srm, trm y oclusion; relleno de 32 texeles hacia afuera) -> write_mask.py. costuras.py mide
+los 388 pares de costura de cada mano: normal de sombreado 3.5 -> 1.0 grados, color 2.4 -> 1.0 / 255. La malla ya era continua
+(6310 posiciones unicas, normal identica a los dos lados y en la malla de suciedad, unico borde abierto = anillo de la muneca).
