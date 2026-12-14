@@ -35,4 +35,14 @@ float PesThkCurv(float2 uvG, float curvScreen) {
   float baked = saturate(abs(t.y * 2.0 - 1.0) * 100.0 / 50.0);
   return lerp(curvScreen, baked, z > 0.0 ? saturate(z) : 1.0);
 }
+// (14/12 q6o44g) OCLUSION HORNEADA de la cara, solo con mapa propio (PES21FX\\mapas_piel\\<id>.dds, skinown.cpp: A = 0.75, B = oclusion
+// 0 abierto .. 1 tapado). Factor para la luz del sol sobre la piel: aletas y base de la nariz, cuenca del ojo, pliegue de la oreja,
+// comisuras. Fila 645: x = 1 apaga, y fuerza (0 = 0.55; negativo = sin oclusion).
+float PesThkOcc(float2 uvG) {
+  float4 Q = IniParams.Load(int2(645,0));
+  if (Q.x > 0.5 || Q.y < 0.0) return 1.0;
+  float4 t = PesThkLoad(uvG);
+  if (t.w < 0.6 || t.w > 0.9) return 1.0;
+  return 1.0 - saturate(t.z) * saturate(Q.y > 0.0 ? Q.y : 0.55);
+}
 #endif

@@ -773,6 +773,7 @@ void main(
     if (PesSkinV5() && PesPenScOn() && !(PesSkTexActive() && PESCharFaceW(pesHsP) > 0.5)) shadowRGB = PesPenumbraScatter(saturate(r0.x), pesShG, abs(pesHsP.z), g_psScene.m_viewportSize.x, g_psScene.m_projectionParam.x, trans);   // (13/12) borde de la sombra con la difusion medida
   }
   o0.xyz = r3.xyz * shadowRGB;
+  if (isSkin) o0.xyz *= PesThkOcc(uvG);   // (14/12 q6o44g) oclusion horneada de la cara con mapa propio (fila 645)
   // === PES21 tela v2 (Claude, 16/10): iluminacion de tela para los kits ===
   // Los kits se reconocen por su id de material en el G-buffer (96 -> indice 6; lo escriben solo los 4 shaders de kits
   // y el de arbitros). x26 brillo de tela (sheen), y26 luz envolvente, z26 rugosidad del sheen, w26 on/off [Ctrl+Alt+Shift+F11... ver pes_mod.ini]

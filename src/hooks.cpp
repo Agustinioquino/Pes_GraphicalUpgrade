@@ -2008,7 +2008,9 @@ template<int V> static void SkinThkReplay(ID3D11DeviceContext* c, DrawScope& ds)
     // La cabeza se reconoce por la textura de la cara (t0) y el buffer de indices que se dibujan juntos en el cuadro
     if (krtv && kps && kdss) {
         ID3D11Buffer* kib = nullptr; DXGI_FORMAT kif = DXGI_FORMAT_UNKNOWN; UINT kio = 0; c->IAGetIndexBuffer(&kib, &kif, &kio);
-        if (ID3D11ShaderResourceView* own = SkinBakeForDraw(ds.kMesh, oldT0, kib, ds.skinThkB)) kmap = own;
+        // (14/12 q6o44g) primero el mapa PROPIO de esta cara (mapas_piel\\<id>.dds, skinown.cpp); si no hay, el horneado automatico
+        if (ID3D11ShaderResourceView* mine = SkinOwnGet(ds.faceId)) kmap = mine;
+        else if (ID3D11ShaderResourceView* own = SkinBakeForDraw(ds.kMesh, oldT0, kib, ds.skinThkB)) kmap = own;
         if (kib) kib->Release();
     }
     if (krtv && kps && kdss && kmap) {
@@ -2821,7 +2823,7 @@ void ReloadShaders() {
     SSSSReloadShaders();
     MouthMaskReloadShaders();
     HairStrandReloadShaders();
-    SkinThkReload();   // (14/12 tc7k1c)
+    SkinThkReload(); SkinOwnReload();   // (14/12 tc7k1c)
     PitchWearReloadShaders();
     LightMeterReloadShaders();
     GTAOReloadShaders();

@@ -28,5 +28,6 @@ void main(
   float2 v2 = v2in.zw;
 #endif
   float4 t = g_PesThkMap.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0);
-  o0 = float4(t.xyz, t.w > 0.5 ? 1.0 : 0.0);
+  // (14/12 q6o44g) A entre 0.6 y 0.9 = mapa PROPIO de la cara (skinown.cpp): B trae la oclusion; se deja pasar como 0.75
+  o0 = float4(t.xyz, t.w > 0.5 ? (t.w < 0.9 ? 0.75 : 1.0) : 0.0);
 }

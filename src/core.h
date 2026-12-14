@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 645;   // (14/12 tc7k1c) 644 = KITS HD POR PARTE (pes_prints.hlsli): x escudo, y detalles, z dorsal (fuerza de su normal y altura, 1 = como venia), w desplazamiento en mm (parallax; fila en 0 = 1, 1, 1, 1.5)
+constexpr int kParamCount = 646;   // (14/12 q6o44g) 645 = MAPAS DE PIEL PROPIOS DE UNA CARA (skinown.cpp, PES21FX\\mapas_piel\\<id>.dds): x = 1 apaga, y fuerza de la oclusion (0 = 0.55; negativo = sin)
+// antes: constexpr int kParamCount = 645;   // (14/12 tc7k1c) 644 = KITS HD POR PARTE (pes_prints.hlsli): x escudo, y detalles, z dorsal (fuerza de su normal y altura, 1 = como venia), w desplazamiento en mm (parallax; fila en 0 = 1, 1, 1, 1.5)
 // antes: constexpr int kParamCount = 644;   // (14/12 tc7k1c) 643 = SSS DE PANTALLA (pes_sss_real.hlsli): x = 1 apaga la textura antes y despues de difundir, y mezcla 0 = 0.5; w = 1 apaga el alcance por zona (grosor y curvatura horneados), z fuerza 0 = 1
 // antes: constexpr int kParamCount = 643;   // (14/12 tc7k1c) 642 = GROSOR Y CURVATURA HORNEADOS DE LA PIEL (skinthk.cpp + pes_skinthk.hlsli: x = 1 apaga, y mezcla con la medida del sol 0 = 0.5 / negativo = solo la medida, z curvatura horneada 0 = 1 / negativo = la de pantalla)
 // antes: constexpr int kParamCount = 642;   // (14/12 tc7k1c) 641 = VISTAS DE DIAGNOSTICO (nunca se guarda): x ojos (1 iris y pupila, 2 luz de cada ojo, 3 sombra del parpado; fccd955f), y pelo con hebras (1 direccion, 2 pigmento, 3 luz por hebra; pasadas del sol); 640 = pelo hebras desde tarjetas (q6o44g)
@@ -785,6 +786,7 @@ bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetV
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
 extern std::atomic<const char*> g_initStep; extern std::atomic<unsigned long long> g_initStepT;   // (14/12 tc7k1c) paso de enganche en curso (hooks.cpp), lo mira el vigia
 bool SkinBakeOn(); void SkinBakeAddPiece(int id, const float* ps, UINT nv, const uint32_t* tri, size_t nIdx, UINT vmin, const float* uv0, const float* uv1, const float* nrm); void SkinBakeForget(int id); ID3D11ShaderResourceView* SkinBakeForDraw(int meshId, const void* tex, const void* ib, bool uv1); void SkinBakePresent(); int ExprLastMeshId();   // (14/12 tc7k1c) skinbake.cpp: grosor y curvatura horneados por cara en el juego
+bool SkinOwnOn(); ID3D11ShaderResourceView* SkinOwnGet(const std::string& id); void SkinOwnReload();   // (14/12 q6o44g) mapas de piel propios de una cara (fila 645)
 bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, bool uv2, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c); void HairGeoDrawn(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
