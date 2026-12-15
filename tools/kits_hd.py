@@ -112,6 +112,49 @@ def paste_photo(rgb, foto, fbox, kbox):
     return out
 
 
+def paste_vector(rgb, png, kbox):
+    """(15/12) estampado REDIBUJADO (png RGBA + <png>_altura.png, ej. tools/parche_copa_2024.py) en el lugar del estampado del kit
+    (kbox): se calza a la caja de la silueta vieja y se pega con su alfa tal cual. Devuelve (rgb, mascara, altura 0..1) del kit 4K.
+    Agustin 15/12: pegar la foto quedaba mal ("el metodo de plasmarlo es bastante malo") -> dibujo limpio + su propia altura."""
+    h, w = rgb.shape[:2]
+    km = print_mask_in_box(rgb, kbox)
+    if km.sum() < 50: print('   dibujo: estampado no encontrado en', kbox); return rgb, None, None
+    ys, xs = np.nonzero(km); ky0, ky1, kx0, kx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    size = (kx1 - kx0, ky1 - ky0)
+    im = Image.open(png).convert('RGBA')
+    art = np.asarray(im.resize(size, Image.LANCZOS), np.float32) / 255
+    hp = png[:-4] + '_altura.png'
+    hg = np.asarray(Image.open(hp).convert('L').resize(size, Image.LANCZOS), np.float32) / 255 if os.path.exists(hp) else art[..., 3] * 0.5
+    al = art[..., 3:4]
+    # tono del kit: el dibujo se lleva al color medio del parche viejo (misma luz / mismo oro que el resto de la textura del kit)
+    # (solo el oro: lo crema queda crema)
+    def sat(c): return (c.max(-1) - c.min(-1)) / np.maximum(c.max(-1), 1e-3)
+    kd = rgb[ky0:ky1, kx0:kx1]
+    sk = km[ky0:ky1, kx0:kx1] & (sat(kd) > 0.3); sa = (al[..., 0] > 0.5) & (sat(art[..., :3]) > 0.3)
+    if sk.sum() > 20 and sa.sum() > 20:
+        g = kd[sk].mean(0) / np.maximum(art[..., :3][sa].mean(0), 1e-3)
+        wgt = np.clip((sat(art[..., :3]) - 0.15) / 0.2, 0, 1)[..., None]
+        art[..., :3] = np.clip(art[..., :3] * (1 + wgt * (0.55 * (g - 1))), 0, 1)
+    P = 4   # margen: el canto del parche viejo puede quedar justo fuera de la caja
+    Y0, Y1, X0, X1 = max(0, ky0 - P), min(h, ky1 + P), max(0, kx0 - P), min(w, kx1 + P)
+    out = rgb.copy(); win = out[Y0:Y1, X0:X1]
+    A = np.zeros(win.shape[:2], np.float32); A[ky0 - Y0:ky1 - Y0, kx0 - X0:kx1 - X0] = al[..., 0]
+    old_all = ndimage.binary_dilation(km, iterations=4)
+    old = old_all[Y0:Y1, X0:X1] & (A < 0.98)
+    # lo que quedaba del estampado viejo fuera de la silueta nueva: tela de alrededor (pixel de tela limpia mas cercano)
+    cl = ~ndimage.binary_dilation(km, iterations=7)[Y0:Y1, X0:X1]
+    if old.any() and cl.any():
+        # misma columna (arriba o abajo, el mas cercano): las rayas del kit son verticales y siguen sin cortes
+        _, (iy, ix) = ndimage.distance_transform_edt(~cl, sampling=(1.0, 50.0), return_indices=True)
+        win[old] = win[iy, ix][old]
+    ART = np.zeros(win.shape, np.float32); ART[ky0 - Y0:ky1 - Y0, kx0 - X0:kx1 - X0] = art[..., :3]
+    out[Y0:Y1, X0:X1] = np.clip(win * (1 - A[..., None]) + ART * A[..., None], 0, 1)
+    m = np.zeros((h, w), bool); m[ky0:ky1, kx0:kx1] = al[..., 0] > 0.5
+    H = np.zeros((h, w), np.float32); H[ky0:ky1, kx0:kx1] = hg * al[..., 0]
+    print('   dibujo pegado en %d x %d px' % size)
+    return out, m, H
+
+
 def print_mask_in_box(rgb, box):
     """estampado sin alfa (kits de Dream Patch: escudo pintado en el color) dentro de la caja --escudo: lo que se separa del color de
     fondo de alrededor. Sin caja no se adivina: en estos kits la trama y las rayas tienen tanto borde como un escudo (probado 14/12)."""
@@ -149,7 +192,7 @@ MAT_TIPO = {   # factor de rugosidad (R), factor de brillo (G): 0.5 = como el ju
     'vinilo': (0.40, 0.75), 'termo': (0.42, 0.68), 'metal': (0.28, 0.95), 'bordado': (0.62, 0.30)}
 
 
-def kit_maps(bsm, scale, escudo_box, zonas=None):
+def kit_maps(bsm, scale, escudo_box, zonas=None, extra=None):
     """-> (escudo RGBA, detalle RGBA, material RGBA, vista RGB) en la resolucion de bsm. zonas = [(tipo, caja)] para kits sin alfa"""
     h, w = bsm.shape[:2]
     a = bsm[..., 3]
@@ -165,6 +208,10 @@ def kit_maps(bsm, scale, escudo_box, zonas=None):
         escudo_box = None
     elif mask.mean() < 0.0005 and escudo_box:   # (14/12) kits de Dream Patch: alfa vacia, el escudo viene pintado en el color
         mask = print_mask_in_box(bsm[..., :3], escudo_box)
+    for t, em, eh in (extra or []):   # (15/12) estampados redibujados: su silueta y su tipo exactos
+        if ztipo is None: ztipo = np.full((h, w), '', object)
+        mask = mask | em; ztipo[em] = t
+        escudo_box = None
     lab, n = ndimage.label(mask)
     rgb = bsm[..., :3]
     lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
@@ -196,6 +243,10 @@ def kit_maps(bsm, scale, escudo_box, zonas=None):
     hc = bevel(crest, 3.0 * scale) * 0.8 + color_layers(rgb, crest) * 0.35 + detail * crest * 2.0
     hd = bevel(rest, 1.5 * scale) * 0.6 + color_layers(rgb, rest) * 0.12
     hc = ndimage.gaussian_filter(hc, 0.6 * scale); hd = ndimage.gaussian_filter(hd, 0.5 * scale)
+    for t, em, eh in (extra or []):   # altura propia del dibujo: cada capa es una almohadilla de hilo (bordado) o un escalon (resto)
+        hh = ndimage.gaussian_filter(eh, 0.9 * scale) * 1.1 + bevel(em, 2.0 * scale) * 0.35
+        if t == 'bordado': hc = np.where(em, hh, hc)
+        else: hd = np.where(em, hh, hd)
     ex, ey = normal_from_height(hc, 6.0); dx, dy = normal_from_height(hd, 5.0)
     cov_c = ndimage.gaussian_filter(crest.astype(np.float32), 0.7) * 0.9
     cov_d = ndimage.gaussian_filter(rest.astype(np.float32), 0.7) * 0.85
@@ -391,12 +442,14 @@ def main():
     ap.add_argument('--zonas', default='', help='tipo:x0,y0,x1,y1;... (tipo = bordado / metal / termo / vinilo), para --solo con un kit')
     ap.add_argument('--foto', default='', help='foto del kit real; --foto-zonas fx0,fy0,fx1,fy1>x0,y0,x1,y1;... (caja en la foto > caja en el kit)')
     ap.add_argument('--foto-zonas', default='')
+    ap.add_argument('--dibujo', default='', help='png>x0,y0,x1,y1>tipo;... estampado redibujado (RGBA + _altura.png) en esa caja del kit')
     o = ap.parse_args()
     org = os.path.join(o.root, 'originales'); os.makedirs(os.path.join(o.root, 'vistas'), exist_ok=True)
     solo = set(x for x in o.solo.split(',') if x)
     box = tuple(float(v) for v in o.escudo.split(',')) if o.escudo else None
     zonas = [(z.split(':')[0], tuple(float(v) for v in z.split(':')[1].split(','))) for z in o.zonas.split(';') if z] or None
     foto = np.asarray(Image.open(o.foto).convert('RGB'), np.float32) / 255 if o.foto else None
+    dib = [tuple(z.split('>')) for z in o.dibujo.split(';') if z]
     fz = [tuple(tuple(float(v) for v in p.split(',')) for p in z.split('>')) for z in o.foto_zonas.split(';') if z]
     ia = Ia(o.modelo, o.tile) if o.modelo else None
     cat = catalog(o.root)
@@ -417,6 +470,10 @@ def main():
                 rgb = up_rgb(b[..., :3], size, ia) if ia else np.clip(lanczos(b[..., :3], size) * 1.25 - blur(lanczos(b[..., :3], size), 1.5) * 0.25, 0, 1)
                 if foto is not None:
                     for fb, kb in fz: rgb = paste_photo(rgb, foto, fb, kb)
+                extra = []
+                for dp, kb, dt in dib:
+                    rgb, em, eh = paste_vector(rgb, dp, tuple(float(v) for v in kb.split(',')))
+                    if em is not None: extra.append((dt, em, eh))
                 big = np.concatenate([rgb, up_alpha(b[..., 3:4], size)], -1)
                 write_dds(out(kid + '_bsm_4k.dds'), mips(big), 99 if srgb else 98)
                 sp = os.path.join(org, kid + '_srm.dds')
@@ -426,7 +483,7 @@ def main():
                 src, scale = big, 2.0
             else:
                 src, scale = b, 1.0
-            esc, det, mat, vista, nc, n = kit_maps(src, scale, box, zonas)
+            esc, det, mat, vista, nc, n = kit_maps(src, scale, box, zonas, extra if not o.sin_4k else None)
             write_dds(out(kid + '_escudo.dds'), mips(esc), 98)
             write_dds(out(kid + '_detalle.dds'), mips(det), 98)
             write_dds(out(kid + '_mat.dds'), mips(mat), 98)
