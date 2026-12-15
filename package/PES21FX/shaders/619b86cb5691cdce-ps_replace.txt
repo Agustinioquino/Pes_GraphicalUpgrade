@@ -1046,8 +1046,14 @@ void main(
         float3 PH = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zH, zH);
         float cA = -dot(normalize(pLc_dir.xyz), normalize(PH));            // 1 = sol a la espalda, -1 = de frente (como dot(Ld, Vsk))
         float shH = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
-        float hot = exp(-(1.0 - cA) * 33.0);                                 // halo de ~14 grados
-        r2.xyz *= 1.0 + kHs * shH * (0.22 * hot + 0.08 * cA);
+        // (15/12 tc7k1c, Agustin con fotos de entrenamiento de tarde: "el pasto le falta el brillo ... con la luz a favor") con el sol
+        // bajo el efecto de oposicion de una cancha es mucho mas fuerte y ancho (cada hoja tapa su sombra en un largo mayor: medido en
+        // pasto, el punto opuesto al sol sale 1.5-2 veces mas claro que de costado con el sol a 15-25 grados). lowH: 0 con el sol
+        // arriba de 60 grados, 1 a 10 grados o menos. Halo de ~14 grados (sol alto) a ~24 (sol bajo); fuerza 0.22 -> 0.60
+        float elH = IniParams.Load(int2(111,0)).w;
+        float lowH = saturate((60.0 - elH) / 50.0);
+        float hot = exp(-(1.0 - cA) * lerp(33.0, 11.0, lowH));
+        r2.xyz *= 1.0 + kHs * shH * ((0.22 + 0.38 * lowH) * hot + (0.08 + 0.17 * lowH) * cA);
       }
     } }
   // === PES21 luz de cielo (17/10): ambiente hemisferico. Lo que mira hacia arriba recibe un poco de azul del cielo,
@@ -2097,8 +2103,13 @@ void main(
       float kN = saturate(-zN) * (1.0 - pesShMx) * dayN;
       float3 LWn = float3(0.2126, 0.7152, 0.0722), gN = float3(1.02, 1.0, 0.96);
       float lDn = dot(r2.xyz, LWn), lSn = dot(r1.xyz, LWn);
-      r2.xyz = max(lerp(r2.xyz, lDn * gN, kN) * (1.0 - 0.30 * kN), 0.0);
-      r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kN) * (1.0 - 0.20 * kN), 0.0);
+      // (15/12 tc7k1c, fotos de referencia de Agustin) el color de la sombra NO es gris: en la piel queda calida (la luz que cruza y el
+      // rebote del pasto) y en el pasto queda algo mas azul que al sol (b/r de la luz 0.75-0.9 en la sombra contra 0.36-0.5 al sol;
+      // en el juego con -0.6 la sombra del pasto habia quedado IGUAL o mas calida que el sol: luz.txt 15/12 0.26-0.36 contra 0.30-0.36).
+      // Ahora se oscurece igual, pero el color: piel conserva el suyo, el resto pierde solo 45 % del tinte del cielo.
+      float kC = kN * (skinC ? 0.0 : 0.45);
+      r2.xyz = max(lerp(r2.xyz, lDn * gN, kC) * (1.0 - 0.30 * kN), 0.0);
+      r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kC) * (1.0 - 0.20 * kN), 0.0);
     } }
   float4 AOP = IniParams.Load(int2(48,0));
   // PES21 rasgos de la cara (20/10, x124): comparando con el juego original, la cara del mod salia mas clara y "sin rasgos":
