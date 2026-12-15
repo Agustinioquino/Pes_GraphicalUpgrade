@@ -304,7 +304,7 @@ static const PcTema kTemas[] = {
     { "Pelo a la luz: tarjetas y hebras", "pelo_luz", "pelo", "pelo|hebra|barba", "ceja|pesta|vello|viento|fisica", "pelo", true, false, false },
     // (15/12 q6o44g, Agustin: "y una para probar las sombras de boca con respecto a la direccion del sol") las mismas tarjetas de "Boca y
     // dientes", pero con el sol en varias posiciones: la sombra de los labios sobre los dientes y la oclusion de adentro segun de donde viene la luz
-    { "Boca: sombras segun el sol", "boca_sol", "", "boca|diente|encia|lengua|labio", "gesto|expresi", "boca", true, false, false },
+    { "Boca: sombras segun el sol (con gestos)", "boca_sol", "", "boca|diente|encia|lengua|labio", "gesto|expresi", "boca", true, false, false },
     // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
     // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
     // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya
@@ -390,7 +390,8 @@ enum { kSCam, kSBase, kSProf, kSState, kSCatOff, kSCatSolo, kSView, kSSlider, kS
 struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, comp = 0; float val = 0; std::string label;
     bool sweep = false; int tIdx = -1, tComp = 0; float tv = -1.0f;
     bool clip = false; uint64_t sh = 0; char shType = 0; int alt = 0;
-    float fov = -1.0f, secs = 0.0f; };   // (08/12 xkjcco) kSMove: fov = factor de zoom del lente (< 0 = sin cambio), secs = duracion; val = metros hacia adelante, tv = grados de giro   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
+    float fov = -1.0f, secs = 0.0f; int gIdx = -1, gComp = 0; float gVal = 0.0f; int lv = 0; };   // (15/12 q6o44g) kSSun de "Boca: sombras segun el sol": gesto que se sostiene (gIdx / gComp / gVal) y vista real de la luz (lv = x615)
+//   // (08/12 xkjcco) kSMove: fov = factor de zoom del lente (< 0 = sin cambio), secs = duracion; val = metros hacia adelante, tv = grados de giro   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
 struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {};
     bool sweep = false; int gi = -1, si = -1; float val = 0, tv = -1.0f; float lum = 0; int nonFinite = 0;
     uint64_t sh = 0; char shType = 0; float cover = 0, motion = 0, motionMax = 0; double gpuBase = 0; int alt = 0; };   // cover: parte de la pantalla donde dibuja el shader; motion: movimiento medio entre cuadros de la grabacion   // lum: luminancia media de la foto (0..1); nonFinite: celdas NaN / infinitas
@@ -890,6 +891,21 @@ static const float kSunAz[] = { 0.0f, 90.0f, 180.0f, 270.0f }, kSunEl[] = { 8.0f
 static const int kSunCams[] = { kCCara, kCPelo, kCFrente, kCJuego, kCPasto };
 static void BuildSun() {
     s_p.sunBuilt = true; const size_t first = s_p.steps.size();
+    // (15/12 q6o44g, Agustin: "una para probar las sombras de boca con respecto a la direccion del sol", "que aproveche de expresiones para
+    // mostrar y al igual que las vistas nuevas con colores y textos legibles") tema boca_sol: con cada gesto del mod que abre la boca sostenido,
+    // el sol en 4 lados x 3 alturas y, en cada posicion, la foto normal + la sombra del sol que llega (x615 = 10) + la luz difusa sin texturas
+    // (x615 = 11); la leyenda y el % de pantalla de cada vista van a progreso.txt (debugvista.cpp)
+    if (s_p.tema >= 0 && !strcmp(kTemas[s_p.tema].slug, "boca_sol")) {
+        static const struct { int idx, comp; float v; const char* n; } kB[] = { { 347, 0, 1.0f, "boca abierta a fondo" }, { 356, 0, 1.5f, "grito" }, { 355, 1, 1.5f, "sonrisa" } };
+        static const struct { int v; const char* n; } kL[] = { { 0, "foto normal" }, { 10, "sombra del sol que llega" }, { 11, "luz difusa sin texturas" } };
+        static const float kEl[] = { 12.0f, 40.0f, 70.0f };
+        for (int c : kSunCams) { if (!(s_p.camMask & (1u << c)) || !s_p.cam[c].ok) continue;
+            PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.label = std::string(kCamName[c]) + " (boca: gestos y sol libre)"; s_p.steps.push_back(sc);
+            int n = 0; for (auto& g : kB) for (float el : kEl) for (float az : kSunAz) for (auto& lv : kL) { PcStep r; r.kind = kSSun; r.cam = c; r.val = az; r.tv = el; r.si = n++;
+                r.gIdx = g.idx; r.gComp = g.comp; r.gVal = g.v; r.lv = lv.v;
+                char l[160]; snprintf(l, sizeof l, "boca %s | sol lado %.0f, altura %.0f | %s", g.n, az, el, lv.n); r.label = l; s_p.steps.push_back(r); } }
+        Prog("boca: gestos con sol libre: %d pasos", (int)(s_p.steps.size() - first)); return;
+    }
     for (int c : kSunCams) { if (!(s_p.camMask & (1u << c)) || !s_p.cam[c].ok) continue;
         PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.label = std::string(kCamName[c]) + " (sol libre)"; s_p.steps.push_back(sc);
         int n = 0; for (float el : kSunEl) for (float az : kSunAz) { PcStep r; r.kind = kSSun; r.cam = c; r.val = az; r.tv = el; r.si = n++;
@@ -980,7 +996,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val);
             // (14/12 tc7k1c) los gestos de "Debug: expresiones" esperan su transicion (secs); las vistas con leyenda esperan a que
             // debugvista.cpp cuente que parte de la pantalla ocupa cada color (lee el cuadro cada 10)
-            settle = sp.secs > 0.0f ? (int)(sp.secs * 60.0f) : ((sp.idx == 12 || sp.idx == 615) ? 30 : 12); break;
+            settle = sp.secs > 0.0f ? (int)(sp.secs * 60.0f) : ((sp.idx == 12 || sp.idx == 615 || sp.idx == 641) ? 30 : 12); break;
         case kSShList: { HiEnsure(); const int cam = sp.cam; std::vector<PcStep> add = ShaderSteps(cam);
             Prog("  shaders del mod en pantalla en %s: %d pasos (%d de la boca sin tocar)", kCamName[cam], (int)add.size(), s_p.shMouthSkip);
             s_p.steps.insert(s_p.steps.begin() + (s_p.si + 1), add.begin(), add.end()); s_p.si++; return; }   // (sp ya no vale despues del insert)
@@ -991,7 +1007,10 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             FreeCamClockOverride(cv.clock);
             FreeCamPhotoPause(cv.clock < 0.03f); break; }   // (30/11 16:0x, prueba de verano: "normal" y "pausa" daban lo mismo) en la repeticion la pausa del modo foto manda antes que el reloj: se saca mientras graba
         case kSSun: SetVal(s_p.touched, 101, 0, 1.0f); SetVal(s_p.touched, 450, 0, 1.0f); SetVal(s_p.touched, 450, 1, 0.0f); SetVal(s_p.touched, 450, 3, 0.0f);
-            SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30; break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
+            SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30;
+            if (sp.gIdx >= 0) { SetVal(s_p.touched, sp.gIdx, sp.gComp, sp.gVal); settle = 80; }   // (15/12 q6o44g) el gesto tarda ~1.2 s en llegar (w395)
+            if (sp.lv > 0) SetVal(s_p.touched, 615, 0, (float)sp.lv);
+            break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
         case kSMove: s_p.mvStart = Now(); s_p.mvFrames = 0; s_p.mvNoBrow = 0; s_p.mvNoMeas = 0; s_p.mvBlink = 0; s_p.mvLastOn = -1; s_p.mvShot = false;
             s_p.mvFov0 = FovNow(); if (!s_p.gameCam) FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
@@ -1037,7 +1056,8 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         else if (sp.kind == kSShOff || sp.kind == kSShHi) { dir = DataDir() + L"shaders\\" + CamSub(sp.cam); CreateDirectoryW((DataDir() + L"shaders").c_str(), nullptr);
             swprintf(nm, 120, L"%016llx_%ls.jpg", (unsigned long long)sp.sh, sp.kind == kSShOff ? L"apagado" : L"donde_dibuja"); }
         else if (sp.kind == kSSun) { dir = s_p.dir + L"capturas\\sol_libre\\" + CamSub(sp.cam); CreateDirectoryW((s_p.dir + L"capturas\\sol_libre").c_str(), nullptr);
-            swprintf(nm, 120, L"lado%03.0f_altura%02.0f.jpg", sp.val, sp.tv); }
+            if (sp.gIdx >= 0) swprintf(nm, 120, L"%03d_%ls.jpg", sp.si, Slug(sp.label, 90).c_str());
+            else swprintf(nm, 120, L"lado%03.0f_altura%02.0f.jpg", sp.val, sp.tv); }
         else if (sp.kind == kSView) swprintf(nm, 120, L"%03d_vista_%ls_%g.jpg", (int)s_p.si, Slug(sp.label, 44).c_str(), sp.val);
         else swprintf(nm, 120, L"%03d_%ls.jpg", (int)s_p.si, Slug(sp.label, 40).c_str());
         if (photo && sp.kind != kSBase && s_p.maxShots > 0 && s_p.nPhotos >= s_p.maxShots && sp.kind != kSShOff && sp.kind != kSShHi && sp.kind != kSSun) { photo = false; s_p.capped++; }   // el sol libre (12 fotos) no entra en el tope   // (08/12 xkjcco) tope de fotos de la seccion Debug
@@ -1045,7 +1065,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (frame) { CreateDirectoryW((s_p.dir + L"capturas\\opciones").c_str(), nullptr); CreateDirectoryW(dir.c_str(), nullptr); AsyncShot(frame, dir + nm); }
             sh.file = W2A(nm); if (sp.kind != kSShOff && sp.kind != kSShHi) s_p.nPhotos++; }
         ProbeRow(sp.label, sh.file, sh.diff, sh.lum);
-        if (sp.kind == kSView && (sp.idx == 12 || sp.idx == 615)) { const std::string lg = DebugVistaText(); if (!lg.empty()) Prog("  leyenda y parte de la pantalla: %s", lg.c_str()); }   // (14/12 tc7k1c)
+        if ((sp.kind == kSView && (sp.idx == 12 || sp.idx == 615 || sp.idx == 641)) || (sp.kind == kSSun && sp.lv > 0)) { const std::string lg = DebugVistaText(); if (!lg.empty()) Prog("  leyenda y parte de la pantalla: %s", lg.c_str()); }   // (14/12 tc7k1c)
         if (sp.kind == kSBase) {
             if (s_p.grabA.empty()) {
                 if (sp.sweep) { cr.sbase = cap; cr.spr = sh.pr; cr.sgpuMs = sh.gpuMs; cr.sok = true; }
