@@ -60,5 +60,5 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   float side = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
   float sgn = side * (along >= 0.0 ? 1.0 : -1.0);
   cp.xy += perp * (push * sgn) / hv * cp.w;
-  return dom ? saturate(trueH / want) : max(saturate(trueH / want), 0.1);   // en el mapa sin piso: es la cobertura que se suma
+  return dom ? saturate(trueH / want) : max(saturate(trueH / want), 0.35);   // piso 0.35 (antes 0.1: trama visible sin TAA); en el mapa sin piso: es la cobertura que se suma
 }

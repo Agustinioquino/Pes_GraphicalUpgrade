@@ -111,6 +111,8 @@ void main(
   // (peso por mechon en el color del vertice: raiz quieta, puntas libres) y le inyecta viento propio.
   // x23/y23 direccion del viento en X/Z (igual que la ropa), z23/w23 tiempo actual/anterior (desde [Present]),
   // x24 fuerza, y24 = 1 en partido (0 en menus), z24 rafagas, w24 on/off, x25 velocidad del balanceo
+  // (15/12 q6o44g, Agustin 19:59 "problema con el pelo": hebras colgando lejos de la cabeza, barba y cejas caidas) las hebras del modelo (color de vertice B = numero de hebra 1..60) usan R para la luz (raiz a punta, pes_hairtan), no para el balanceo: el VS del juego hacia caer la punta hasta 7 cm (gravedad r7) y le sumaba viento y fisica. Para ellas el peso de movimiento vale 0, como en la v7 (R = 0)
+  float pesSwW = (v2.z > 0.002 && v2.z < 0.25) ? 0.0 : v2.x;
   float4 pesM6 = g_vsMaterial.m_materials[6];
   float4 pesM7 = g_vsMaterial.m_materials[7];
   { float4 HW = IniParams.Load(int2(23,0)); float4 HV = IniParams.Load(int2(24,0)); float4 HS = IniParams.Load(int2(25,0));
@@ -185,12 +187,12 @@ void main(
     r4.xyz = v0.xzy;
     r2.xyz = v0.xzy;
   }
-  r0.x = saturate(v2.x);
+  r0.x = saturate(pesSwW);
   r4.w = v0.w;
   // === PES21 fisica del pelo (28/11, pes_hairphys.hlsli): resorte por personaje en el mundo (DLL, t113), el mismo en las 4 pasadas del pelo.
   // Reemplaza la reaccion del 17/10 (corria las puntas segun la pose del cuadro anterior: sin memoria y solo en el G-buffer).
   // x49 inercia, y49 limite en cm, z49 curva raiz->punta (mas alto = solo las puntas), w49 on/off
-  { float3 hp = r4.xzy, hq = r2.xzy; if (PesHairPhysApply(v0.xyz, v2.x, hp, hq)) { r4.xzy = hp; r2.xzy = hq; } }
+  { float3 hp = r4.xzy, hq = r2.xzy; if (PesHairPhysApply(v0.xyz, pesSwW, hp, hq)) { r4.xzy = hp; r2.xzy = hq; } }
   r3.x = dot(r4.xzyw, g_vsObject.m_world._m00_m10_m20_m30);
   r3.y = dot(r4.xzyw, g_vsObject.m_world._m01_m11_m21_m31);
   r3.z = dot(r4.xzyw, g_vsObject.m_world._m02_m12_m22_m32);

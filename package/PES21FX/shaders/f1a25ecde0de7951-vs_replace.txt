@@ -96,6 +96,8 @@ void main(
   // (peso por mechon en el color del vertice: raiz quieta, puntas libres) y le inyecta viento propio.
   // x23/y23 direccion del viento en X/Z (igual que la ropa), z23/w23 tiempo actual/anterior (desde [Present]),
   // x24 fuerza, y24 = 1 en partido (0 en menus), z24 rafagas, w24 on/off, x25 velocidad del balanceo
+  // (15/12 q6o44g, Agustin 19:59 "problema con el pelo": hebras colgando lejos de la cabeza, barba y cejas caidas) las hebras del modelo (color de vertice B = numero de hebra 1..60) usan R para la luz (raiz a punta, pes_hairtan), no para el balanceo: el VS del juego hacia caer la punta hasta 7 cm (gravedad r7) y le sumaba viento y fisica. Para ellas el peso de movimiento vale 0, como en la v7 (R = 0)
+  float pesSwW = (v1.z > 0.002 && v1.z < 0.25) ? 0.0 : v1.x;
   float4 pesM6 = g_vsMaterial.m_materials[6];
   float4 pesM7 = g_vsMaterial.m_materials[7];
   { float4 HW = IniParams.Load(int2(23,0)); float4 HV = IniParams.Load(int2(24,0)); float4 HS = IniParams.Load(int2(25,0));
@@ -145,8 +147,8 @@ void main(
     r1.xyz = v0.xyz;
   }
   // (28/11) fisica del pelo: el MISMO corrimiento que el G-buffer (antes esta pasada dibujaba el pelo sin la reaccion)
-  { float3 hp = r1.xyz; PesHairPhysApplyCur(v0.xyz, v1.x, hp); r1.xyz = hp; }
-  r0.x = saturate(v1.x);
+  { float3 hp = r1.xyz; PesHairPhysApplyCur(v0.xyz, pesSwW, hp); r1.xyz = hp; }
+  r0.x = saturate(pesSwW);
   r1.w = v0.w;
   r2.x = dot(r1.xyzw, g_vsObject.m_world._m00_m10_m20_m30);
   r2.y = dot(r1.xyzw, g_vsObject.m_world._m01_m11_m21_m31);
