@@ -52,6 +52,7 @@ Texture2D<float4> StereoParams : register(t125);
 #define PES_PRINT_BADGE
 #include "pes_prints.hlsli"   // (08/11) normal map propio de los estampados
 #include "pes_sweat2.hlsli"   // (13/11) SUDOR 2 (x457): camiseta transpirada por jugador + lluvia
+#include "pes_shirtpose.hlsli"   // (15/12 vsm0dc) pliegues segun la pose de cada jugador (t47, filas 723..756)
 
 
 void main(
@@ -314,6 +315,7 @@ void main(
     r0.xyz = normalize(float3(r0.xy + kxy, max(r0.z, 0.001)));
     pesKitCav *= lerp(1.0, 0.8 + 0.2 * kn.w, saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint));
   }
+  PesShirtPoseFolds(v2.zw, v0, v3.xyz, g_psMaterial.m_materials[1].z, pesPrint, g_sampler_normal_s, r0.xyz);   // (15/12 vsm0dc) pliegues segun la pose
   // === PES21 arrugas dinamicas (18/10): pliegues que aparecen donde la tela se COMPRIME, en vivo ===
   // La tela simulada llega ya deformada: midiendo cuantos metros de tela hay por unidad de textura en cada direccion
   // (jacobiano UV->posicion con derivadas de pantalla) sale la anisotropia: si en una direccion hay menos tela por UV
