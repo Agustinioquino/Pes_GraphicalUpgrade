@@ -127,7 +127,13 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
 
   // --- luz dispersada entre fibras: envuelve mas en el pelo claro y sigue la direccion de las hebras (Kajiya) ---
   float w = 0.10 + 0.20 * h.pig;   // (2a vuelta, Agustin: "antes no se veia mejor?") menos envolvente: el peinado conserva su volumen
-  float wrapN = saturate((dot(N, L) + w) / (1.0 + w));
+  // (15/12 q6o44g, Agustin 12:20: "toma lo que sirva para el sombreado, la reaccion a la luz") NORMAL DE FIBRA (Karis 2016, pelo de Unreal):
+  // una fibra es un cilindro, no tiene una cara; la luz difusa entre fibras se calcula con la normal que mira a la camara alrededor de la
+  // hebra, no con la de la cinta (que es plana y gira al azar de una hebra a otra: salpicado claro / oscuro, "pelo plano"). En modelos
+  // con hebras reales se mezcla mitad y mitad: la cinta deja de leerse como tira y el volumen del peinado (normal del modelo) se conserva.
+  float3 Nd = N;
+  if (mdl) { float3 Nf = V - T * dot(V, T); Nd = normalize(lerp(N, Nf * rsqrt(max(dot(Nf, Nf), 1e-4)), 0.5)); }
+  float wrapN = saturate((dot(Nd, L) + w) / (1.0 + w));
   float kaj = sqrt(saturate(1.0 - sL * sL));
   float Dms = wrapN * lerp(1.0, kaj, 0.45) * (0.80 + 0.40 * h.jit);   // hebras claras y oscuras mezcladas
 

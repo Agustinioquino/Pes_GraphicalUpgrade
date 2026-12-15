@@ -56,7 +56,10 @@ def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.
     npp=1.19/cD+0.36*cD; hh=cHalf*(1+(1/npp)*(0.6-0.8*cPhi)); f=Fr(cD*np.sqrt(np.clip(1-hh*hh,0,1))); TT=G(B1,sL+sV-a1)*np.exp(-3.65*cPhi-3.98)*(1-f)**2
     f=Fr(cD*0.5); TRT=G(B2,sL+sV-a2)*np.exp(17*cPhi-16.78)*(1-f)**2*f
     relTT=1.4*lum**0.25; relTRT=np.clip(lum**(0.8/cD-1),0.5,2.5)
-    w=0.10+0.20*pig; wrapN=np.clip(((N*L).sum(-1)+w)/(1+w),0,1); Dms=wrapN*(1+0.45*(np.sqrt(np.clip(1-sL*sL,0,1))-1))*(0.8+0.4*jit)
+    Nd=N
+    if real==2 and os.environ.get('NFIB','1')=='1':      # normal de fibra (Karis): mitad normal de la cinta, mitad la que mira a la camara alrededor de la hebra
+        Nf=nz(V-T*(V*T).sum(-1,keepdims=True)); Nd=nz(0.5*N+0.5*Nf)
+    w=0.10+0.20*pig; wrapN=np.clip(((Nd*L).sum(-1)+w)/(1+w),0,1); Dms=wrapN*(1+0.45*(np.sqrt(np.clip(1-sL*sL,0,1))-1))*(0.8+0.4*jit)
     tt=np.pi*TT*relTT*visTT*HTx; ttC=np.ones(T.shape[:-1]+(3,),np.float32)
     if real:
         nf=np.minimum(od,3.0); af=0.22+0.55*pig*pig; visMS=(np.exp(-od*(1-af))-np.exp(-od))*odK; Bm=np.sqrt(B1*B1+0.05*nf); Nm=np.clip(0.5-0.5*cPhi,0,1)
