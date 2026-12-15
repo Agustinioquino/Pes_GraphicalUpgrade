@@ -120,4 +120,5 @@ for i in li[rng.random(len(li)) < 0.05]:
 print('%d pelos nuevos cortos' % nb)
 R = {k: np.concatenate(v) for k, v in out.items()}; R['F'] = np.concatenate(FF); R['cid'] = np.zeros(nid, int)
 print('total %d hebras, %d vertices, %d triangulos (antes %d / %d)' % (nid, len(R['V']), len(R['F']), len(V), len(F)))
+import lados; R, nfx, nsw = lados.arreglar(R); print('lados: %d hebras con costado / direccion arreglados (%d cambiadas de lado)' % (nfx, nsw))   # (15/12) capa de abajo con N / T copiados
 np.savez(dst, **R)

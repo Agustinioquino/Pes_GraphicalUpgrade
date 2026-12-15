@@ -82,6 +82,7 @@ Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_beard.hlsli"   // (04/11 c) barba por los huesos de la cara
 #include "pes_hairphys.hlsli"   // (28/11) fisica del pelo con resorte (t113)
+#include "pes_hairpx.hlsli"   // (15/12 q6o44g) hebras del modelo abiertas a un pixel con transparencia (fila 646 z / w)
 
 
 void main(
@@ -360,9 +361,12 @@ void main(
   o4.xyz = r1.xyz;
   o5.xyz = r2.xyz;
   o6.xyz = r0.xyz;
+  // (15/12 q6o44g) hebras finas a un pixel con transparencia (pes_hairpx.hlsli): r1 = costado de la cinta, r2 = largo de la hebra (vista)
+  float pesCv = 1.0;
+  { float4 pc = float4(r4.x, r4.y, o0.z, r4.w); pesCv = PesHairPxWiden(pc, r1.xyz, r2.xyz, v1.xyz, v3, v2); r4.xy = pc.xy; }
   o0.xyw = r4.xyw;
   o1.xyz = v2.xyz;
-  o1.w = g_vsObject.m_useWeightCount.w;
+  o1.w = g_vsObject.m_useWeightCount.w * pesCv;
   o7.xy = r4.xy;
   o2.xy = v6.xy;
   p2.x = r4.w;
