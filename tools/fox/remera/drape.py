@@ -80,7 +80,16 @@ def reshape(P,N):
         dd,k=tree.query(Q,k=4); sg=np.einsum('nkj,nkj->nk',Q[:,None,:]-BPa[k],BNa[k]); w=1/(dd+1e-4); e=(sg*w).sum(1)/w.sum(1)
         nb=(BNa[k]*w[...,None]).sum(1); nb/=np.linalg.norm(nb,axis=1,keepdims=True)
         Q=Q+nb*np.clip(0.003-e,0,0.01)[:,None]
+    # remera afuera: siempre 5 mm por fuera de la cintura del short (pants_out_sub del common_package vivo)
+    if PANTS is not None:
+        SP,SN=PANTS; ts=cKDTree(SP)
+        for it in range(4):
+            dd,k=ts.query(Q,k=4); sg=np.einsum('nkj,nkj->nk',Q[:,None,:]-SP[k],SN[k]); w=1/(dd+1e-4); e=(sg*w).sum(1)/w.sum(1)
+            nb=(SN[k]*w[...,None]).sum(1); nb/=np.linalg.norm(nb,axis=1,keepdims=True)
+            g=(dd[:,0]<0.06)*(1-ss(1.06,1.12,Q[:,1]))
+            Q=Q+nb*(np.clip(0.005-e,0,0.03)*g)[:,None]
     return Q
+PANTS=None
 NECK=None
 def neck_border(ms):
     from collections import Counter
@@ -98,6 +107,10 @@ if __name__=='__main__':
     import pickle
     res={}
     for nm in ['shirt_out','shirt_in']:
+        if nm=='shirt_out':
+            pm=meshes_all('/home/user/ropa/base/cpkg/pants_out_sub.fmdl')[1][0]; pn=pm['attrs'][2][:,:3]
+            PANTS=(pm['attrs'][0],pn/np.linalg.norm(pn,axis=1,keepdims=True))
+        else: PANTS=None
         ms=load(nm); NECK=neck_border(ms); print(nm,'borde escote',len(NECK),NECK[:,1].min().round(3)); res[nm]=[reshape(m['attrs'][0],m['attrs'][2][:,:3]) for m in ms]
     pickle.dump(res,open('/home/user/ropa/work/drape.pkl','wb'))
     sys.path.insert(0,'/home/user/ropa'); from fit import ease

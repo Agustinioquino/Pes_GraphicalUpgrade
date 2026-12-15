@@ -12,3 +12,10 @@ Orden:
 Vistas: rcmp.py (kit + cuerpo), profile.py (cortes de costado), seams.py (huecos y normales en las uniones).
 Escritura de fmdl: fmw.py (misma cantidad de vertices; solo posicion, normal y tangente).
 Modulo de Sider: package/sider/remera_arg/PES21FX_remera_arg.lua (solo partidos con el equipo 50).
+
+v2 (15/12, 19:3x hora Argentina):
+- drape.py: la remera afuera queda siempre 5 mm por fuera de la cintura del short (pants_out_sub del common_package vivo de TorsoBody).
+- pants.py: short de Argentina (pants_001 / pants_002): pierna apenas en A, union con pants_out_sub intacta.
+- tela_arg.py + arr.py: trama propia uni_pat_arg.ftex (Texture2DArray 256 x 18 BC7; rebanadas 4/5 = ShirtPattern 2).
+- renombrar_trama.py: shirt_out / sleeve_short_001 / collar_038 piden uni_pat_arg.dds (correr DESPUES de build_model.py y collar.py).
+Orden: drape.py -> build_model.py -> collar.py -> renombrar_trama.py; pants.py; tela_arg.py <uni_pattern.ftex> <salida> <vista.png>.

@@ -1,8 +1,9 @@
--- PES21FX (15/12) remera nueva de Argentina, solo en partidos donde juega Argentina (equipo 50).
--- Cambia 3 modelos (shirt_out, manga corta 001, cuello 38; misma malla, UV y pesos de Konami, otra caida) y la textura
--- de pliegues con costuras (shirts_normal / shirts_wet_normal). Fuera de esos partidos el juego carga lo de siempre.
+-- PES21FX (15/12) remera y short nuevos de Argentina, solo en partidos donde juega Argentina (equipo 50).
+-- Cambia 5 modelos (shirt_out, manga corta 001, cuello 38, short 001 y 002; misma malla, UV y pesos de Konami, otra caida)
+-- y la textura de pliegues con costuras (shirts_normal / shirts_wet_normal). Remera, manga y cuello leen la trama propia
+-- uni_pat_arg.ftex (va fija en livecpk TorsoBody: nada mas la usa). Fuera de esos partidos el juego carga lo de siempre.
 -- Archivos: <carpeta de sider>\content\remera-arg\  (los mismos nombres que en el juego)
-local m = { version = "1.0" }
+local m = { version = "1.1" }
 local ARG = 50
 local DIR
 local activo = false
@@ -10,6 +11,8 @@ local ARCHIVOS = {
     ["shirt_out.fmdl"] = "uniform\\nocloth\\",
     ["sleeve_short_001.fmdl"] = "uniform\\nocloth\\",
     ["collar_038.fmdl"] = "uniform\\nocloth\\",
+    ["pants_001.fmdl"] = "uniform\\nocloth\\",
+    ["pants_002.fmdl"] = "uniform\\nocloth\\",
     ["shirts_normal.ftex"] = "common\\sourceimages\\",
     ["shirts_wet_normal.ftex"] = "common\\sourceimages\\",
 }
