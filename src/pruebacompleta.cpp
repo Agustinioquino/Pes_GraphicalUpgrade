@@ -297,6 +297,11 @@ static const PcTema kTemas[] = {
         "", "musculatura|fisica|simulacion|animaci|clips|gesto|expresi|editor|esqueleto|teselacion|inflar|ver a traves|cuadricula|rendimiento|comparar|sin short|ocultar",
         "piel|cejas|ojos|pelo|ropa|boca", true, false, false, "cuerpo|viento|estadio" },
     { "Boca y dientes", "boca", "", "boca|diente|encia|lengua|labio", "gesto|expresi", "boca", false, false, false },
+    // (15/12 q6o44g, Agustin: "una vista de prueba que recorra los pelos en si ademas de las hebras para ver su reaccion a la luz y los efectos
+    // de las tarjetas de pelo") solo el pelo de la cabeza y la barba (tarjetas del modelo y hebras), sin cejas, pestanas, vello ni viento: cada
+    // tarjeta del menu de pelo dada vuelta y cada opcion, con el sol en varias posiciones (contraluz, de costado, de frente) y las vistas de
+    // hebras (direccion, pigmento, solo la luz de fibras). Va antes de la seccion Debug para no correr sus numeros
+    { "Pelo a la luz: tarjetas y hebras", "pelo_luz", "pelo", "pelo|hebra|barba", "ceja|pesta|vello|viento|fisica", "pelo", true, false, false },
     // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
     // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
     // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya
