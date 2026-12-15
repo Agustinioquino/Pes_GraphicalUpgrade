@@ -2037,14 +2037,21 @@ void main(
       float3 Ld3 = normalize(pLc_dir.xyz);
       float shS3 = pesShMn;
       const float3 LW3 = float3(0.2126, 0.7152, 0.0722);
-      float kC3 = clamp(P513.y, 0.0, 2.0) * day3 * saturate((12.0 - zsk) / 4.0);
+      // (15/12 tc7k1c, fotos de Agustin: "faltan sombras entre las hebras del pasto") w647: la sombra de contacto entre hojas sigue al sol:
+      // con el sol bajo el rayo es mas largo (una hoja de 3 cm tapa 3 cm / tan(altura): 13 cm a 13 grados; antes 5 cm fijos), el piso
+      // baja de 0.45 a 0.30 (en las fotos el fondo entre hojas esta al 21 % del medio) y llega hasta 20 m (antes 12). x647 = 1 = como antes
+      float4 P647c = IniParams.Load(int2(647,0));
+      float kD3 = P647c.x < 0.5 ? (P647c.w > 0.001 ? clamp(P647c.w, 0.0, 2.0) : 1.0) : 0.0;
+      float len3 = lerp(0.05, clamp(0.03 / tan(radians(clamp(IniParams.Load(int2(111,0)).w, 5.0, 89.0))), 0.05, 0.13), saturate(kD3));
+      float far3 = lerp(12.0, 20.0, saturate(kD3));
+      float kC3 = clamp(P513.y, 0.0, 2.0) * day3 * saturate((far3 - zsk) / (far3 / 3.0));
       if (kC3 > 0.001 && shS3 > 0.01) {
         float ndl3 = saturate(dot(Nsk, Ld3));
         float3 sunD3 = sc3 * g_psScene.m_exposure.zzz * max(ndl3, 0.25) * shS3;
         float sunF3 = saturate(dot(sunD3, LW3) / max(dot(r2.xyz, LW3), 1e-4));
         float jit3 = IniParams.Load(int2(454,0)).x > 0.5 ? frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715)))) : 0.5;
-        float vis3 = PESGrassContact(Pgeo + Nsk * 0.002, Ld3, 0.05, jit3);
-        r2.xyz *= lerp(1.0, lerp(0.45, 1.0, vis3), saturate(sunF3 * kC3));
+        float vis3 = PESGrassContact(Pgeo + Nsk * 0.002, Ld3, len3, jit3);
+        r2.xyz *= lerp(1.0, lerp(lerp(0.45, 0.15, saturate(0.5 * kD3)), 1.0, vis3), saturate(sunF3 * kC3));
       }
       float kS3 = saturate(P513.z) * day3 * (1.0 - pesShMx);
       if (kS3 > 0.001) {
