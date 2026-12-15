@@ -2912,7 +2912,7 @@ void main(
       o0.xyz = c89;
     } }
   { int v615 = (int)(IniParams.Load(int2(615,0)).x + 0.5);   // (03/12 sg9jj5) 615 vista real de la luz (ver arriba)
-    if (v615 >= 1 && v615 <= 15) {
+    if (v615 >= 1 && v615 <= 25) {
       float3 c615 = 0.0;
       if (v615 == 1) c615 = pesVAoD;
       else if (v615 == 2) c615 = pesVAmb;
@@ -2948,6 +2948,28 @@ void main(
       }
       else if (v615 == 14) c615 = pesVGrC;
       else if (v615 == 15) c615 = pesVGrT;
+      // (15/12 tc7k1c, Agustin: "para el sss tambien mas informacion debug real", "para los materiales tambien") 16..25
+      else if (v615 >= 16 && v615 <= 25) {
+        float cl615 = 0.10 + 0.30 * saturate(pesVRaw);   // "arcilla": lo que no es dato, en gris con algo de forma
+        c615 = cl615.xxx;
+        if (v615 <= 18) {   // 16 alcance por zona, 17 SSS contra luz directa, 18 capas: los pinta la pasada del SSS (pes_sss_real.hlsli) en la luz difusa
+          if (skinC && !mouthM) c615 = IniParams.Load(int2(95,0)).w < 0.5 ? float3(0.0, 0.90, 0.95) : saturate(inLightDiffuse.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz);
+        } else if (v615 <= 21) {   // el mapa horneado de la cara TAL COMO LO LEE el juego (t62, pes_skinthk.hlsli): 19 grosor, 20 curvatura, 21 oclusion propia
+          if (skinC && !mouthM) {
+            float4 tk = PesThkLoad(uvC);
+            if (tk.w < 0.5) c615 = float3(1.0, 0.0, 1.0);   // piel sin dato horneado (brazos, piernas, cara que la DLL no repitio)
+            else if (v615 == 19) { float mm = max(tk.x * tk.x * 30.0, 1.5);
+              c615 = mm < 6.0 ? lerp(float3(0.10, 0.20, 0.95), float3(0.0, 0.90, 0.95), saturate((mm - 3.0) / 3.0)) : (mm < 10.0 ? lerp(float3(0.0, 0.90, 0.95), float3(0.15, 0.85, 0.20), (mm - 6.0) / 4.0)
+                   : (mm < 18.0 ? lerp(float3(0.15, 0.85, 0.20), float3(1.0, 0.92, 0.15), (mm - 10.0) / 8.0) : lerp(float3(1.0, 0.92, 0.15), float3(0.95, 0.12, 0.10), saturate((mm - 18.0) / 10.0)))); }
+            else if (v615 == 20) { float cv = (tk.y * 2.0 - 1.0) * 100.0;   // 1/m: convexo > 0
+              c615 = lerp(float3(0.30, 0.30, 0.30), cv > 0.0 ? float3(0.95, 0.12, 0.10) : float3(0.10, 0.25, 0.95), saturate(abs(cv) / 80.0)); }
+            else c615 = (tk.w < 0.6 || tk.w > 0.9) ? float3(0.10, 0.25, 0.95) : lerp(float3(1.0, 1.0, 1.0), float3(0.95, 0.12, 0.10), saturate((1.0 - PesThkOccAmb(uvC)) * 2.0));   // azul = cara sin mapa propio
+          }
+        } else if (cmpOn) {   // el material como LLEGA en el G-buffer (t1 y los bits altos de t0.z): 22 aspereza, 23 fuerza del brillo, 24 translucidez, 25 canal W
+          float v22 = v615 == 22 ? saturate(gmC.x) : (v615 == 23 ? saturate(gmC.y) : (v615 == 24 ? (float)((uint)(gnZ * 1023 + 0.5) >> 4) / 63.0 : saturate(gmC.w)));
+          c615 = v22.xxx;
+        }
+      }
       else c615 = pesVSpc;
       o0.xyz = max(c615, 0.0);
     } }

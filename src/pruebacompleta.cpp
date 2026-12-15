@@ -305,6 +305,10 @@ static const PcTema kTemas[] = {
     // (15/12 q6o44g, Agustin: "y una para probar las sombras de boca con respecto a la direccion del sol") las mismas tarjetas de "Boca y
     // dientes", pero con el sol en varias posiciones: la sombra de los labios sobre los dientes y la oclusion de adentro segun de donde viene la luz
     { "Boca: sombras segun el sol (con gestos)", "boca_sol", "", "boca|diente|encia|lengua|labio", "gesto|expresi", "boca", true, false, false },
+    // (15/12 tc7k1c, Agustin: "una prueba de antialiasing con vistas debugs reales") cada tarjeta y opcion del antialiasing temporal y de la
+    // nitidez, mas las tres vistas reales del resolve del TAA (w641: bordes, movimiento, mezcla con el cuadro anterior) con sus porcentajes.
+    // OJO: la prueba pone el reloj en pausa, asi que la vista de movimiento sale casi toda "quieto"; para ver el movimiento se prende a mano jugando
+    { "Antialiasing y nitidez", "antialiasing", "", "antialiasing|nitidez|taa", "", "antialiasing", false, false, false },
     // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
     // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
     // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya
@@ -358,12 +362,15 @@ static bool TemaHasView(int tema, const DebugParam& d) {
 // nombre de cada vista para la foto (615 y 429 tienen una vista por valor)
 static std::string ViewLabel(const DebugParam& d, float v) {
     static const char* const k615[] = { "", "oclusion final", "luz de ambiente (blanco) o de sol (negro)", "oclusion de entrada", "oclusion del juego", "GTAO sola", "capsulas", "micro sombras",
-        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo", "sombra del juego contra la del mapa", "pasto: sombra entre hojas (rojo = tapada)", "pasto: luz en las puntas (rojo gana, azul pierde)" };
+        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo", "sombra del juego contra la del mapa", "pasto: sombra entre hojas (rojo = tapada)", "pasto: luz en las puntas (rojo gana, azul pierde)",
+        "SSS alcance por zona", "SSS contra luz directa (rojo gana, azul pierde)", "SSS capas del perfil que se resuelven", "mapa de la cara grosor", "mapa de la cara curvatura", "mapa de la cara oclusion propia",
+        "material aspereza", "material fuerza del brillo", "material translucidez", "material canal W" };
     static const char* const k429[] = { "", "luz difusa", "luz especular", "normales", "normales de mundo", "albedo", "profundidad", "oclusion", "sombra del sol", "solo luz", "material" };
     const int i = (int)lroundf(v);
-    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 15) return std::string("luz real ") + k615[i];
+    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 25) return std::string("luz real ") + k615[i];
     if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
+    if (d.idx == 641 && d.comp == 3 && i >= 1 && i <= 3) { static const char* const kAA[] = { "", "bordes que suaviza", "movimiento de cada pixel", "mezcla con el cuadro anterior" }; return std::string("antialiasing ") + kAA[i]; }
     if (d.idx == 107 && d.comp == 3 && i >= 1 && i <= 8) {   // (15/12 tc7k1c) cada vista del pasto con su nombre
         static const char* const k107[] = { "", "UV del atlas", "desgaste y oclusion de la mata", "normal de la hoja", "lejos (rojo) / cerca (verde)", "sombra real que leen las hojas",
             "reaccion a la pelota y los botines", "suelo que copia cada hoja", "hojas pintadas de cal (lineas)" };
