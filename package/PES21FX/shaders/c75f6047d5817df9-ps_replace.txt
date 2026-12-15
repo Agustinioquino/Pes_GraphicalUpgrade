@@ -176,7 +176,9 @@ void main(
   // CERCA. Las hebras de la barba de Messi (hair_high v8) traen color de vertice G = 1 (las demas hebras 0, las tarjetas del juego B = 0.5):
   // con el pixel mas grande que ~0.25 mm se van apagando con una trama (el TAA la suaviza) y desde ~0.5 mm no se dibujan. La barba 3D
   // del juego y la pintada quedan siempre. Fila 653: x mm por pixel donde empieza (0 = 0.25), y donde terminan (0 = 0.5), w = 1 siempre
-  if (v1.z < 0.25 && v1.y > 0.5) {
+  // (15/12 q6o44g) solo la barba marcada sin numero de hebra (B = 0, hair_high v8): la barba con hebras v9 / v10 (B 1..60) no se apaga
+  // de lejos, porque Messi ya no tiene barba pintada debajo y quedaba lampino
+  if (v1.z < 0.002 && v1.y > 0.5) {
     float4 P653 = IniParams.Load(int2(653, 0));
     if (P653.w < 0.5) {
       float zlB = g_psScene.m_projectionParam.z / (v0.z - g_psScene.m_projectionParam.w);
@@ -204,6 +206,10 @@ void main(
   r1.x = r1.z * r0.z;
   r1.x = PesVcThresh(pesVc, r1.x, r0.z);   // (03/12 t9v02e) de cerca: campo de pelos en vez de la trama
   r0.y = v1.w;
+  // (15/12 q6o44g, Agustin 20:17 "la barba desapareciendo de lejos? y el pelo?") hebras del modelo (B 1..60): la trama 8x8 es la misma
+  // para todas las hebras, asi que hebras encimadas con cobertura c tapaban solo esa fraccion c y de lejos se veia la piel. Cada
+  // hebra corre el umbral segun su numero: encimadas suman cobertura 1 - (1 - c)^n como el pelo real.
+  if (v1.z > 0.002 && v1.z < 0.25) r1.y = frac(r1.y + round(v1.z * 255.0) * 0.618034);
   r0.xy = -r1.xy + r0.xy;
   r0.xy = cmp(r0.xy < float2(0,0));
   r0.x = (int)r0.y | (int)r0.x;
