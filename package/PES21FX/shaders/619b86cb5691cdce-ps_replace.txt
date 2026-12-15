@@ -106,6 +106,7 @@ cbuffer PESLightCopyC : register(b13)
 #include "pes_microsh.hlsli"   // PES21 (13/11): micro sombras v4, sombra de relieve con direccion
 #include "pes_vista_motor.hlsli"   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429)
 #include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
+#include "pes_skinthk.hlsli"   // (15/12 q6o44g) oclusion horneada de la cara sobre la luz de ambiente (t62, lo pone hooks.cpp)
 // PES21 (12/11 20:50, fila 445): azar y ruido fijos al mundo (sin seno: estables lejos del centro de la cancha) y luz del sol en un
 // punto del aire (espacio de vista; shadow map del sol con la misma cuenta que la luz volumetrica 335)
 // === PES21 (23/11 ru34vc) CIELO COMO LUZ (fila 525; 527..533 los escribe la DLL): la luz que da el cielo segun hacia donde mira la
@@ -498,7 +499,7 @@ void main(
   // atraviesa la hoja (y57, x414 / z436, sol bajo) va con la mitad de su contraste alrededor de 0.5. 0 = como antes
   float trCn = lerp(trC, lerp(0.5, trC, 0.5), saturate(IniParams.Load(int2(496,0)).x));
   bool skinC = cmpOn && (tyC == 0) && (abs(gmC.z - 0.98039) < 0.003);
-  float pesSkAmbK = skinC ? PESSkinAmbGain() : 1.0;   // (12/12 tc7k1c) ambiente propio de la piel calibrado por el medidor (623; 1 = sin cambio)
+  float pesSkAmbK = skinC ? PESSkinAmbGain() * PesThkOccAmb(uvC) : 1.0;   // (12/12 tc7k1c) ambiente propio de la piel calibrado por el medidor (623; 1 = sin cambio)
   // (30/11 sg9jj5, Agustin: "arreglar esos cortes en caras genericas") En las caras genericas el borde del pelo (headshell: la franja escalonada
   // de la frente, con la marca de pelo) y la union cara / cuello (linea de 1-2 px) tienen el color de la piel pero no su marca: la composicion les
   // daba otra luz (sin el piso de oclusion de la piel, sin el tono ni la v3) y se veia el corte (con 619b apagado desaparece). Si el pixel tiene

@@ -1,6 +1,6 @@
 # Hebras cortas de relleno: nacen donde la textura de la cara (face_bsm_alp) tiene pelo PINTADO (barba, bigote, cejas, costados y
 # nuca) y hay hueco entre las hebras de las tarjetas; siguen la direccion de los trazos pintados. -> /tmp/mr/fill.npz
-import sys, numpy as np, cv2
+import sys, os, numpy as np, cv2
 sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/fox'); import fmdl
 from scipy.spatial import cKDTree
 from PIL import Image
@@ -30,7 +30,8 @@ a_,b_,c_=V[F[:,0]],V[F[:,1]],V[F[:,2]]; area=0.5*np.linalg.norm(np.cross(b_-a_,c
 q=UV[F]; e1=b_-a_; e2=c_-a_; d1=q[:,1]-q[:,0]; d2=q[:,2]-q[:,0]; det=d1[:,0]*d2[:,1]-d1[:,1]*d2[:,0]; det=np.where(np.abs(det)<1e-14,1e-14,det)
 PU=(e1*d2[:,1:2]-e2*d1[:,1:2])/det[:,None]; PV=(e2*d1[:,0:1]-e1*d2[:,0:1])/det[:,None]
 # ---- hebras de las tarjetas (para medir huecos y tomar direccion, color y huesos)
-S=np.load('/tmp/mr/strands_full.npz'); SV=S['V'].reshape(-1,2,3).mean(1); sid=S['sid'][::2]; SU2=S['UV2'][::2]
+V4=os.environ.get('PES_V4','')=='1'      # v4 (14/12): cejas mas densas, mas largas y mas separadas de la piel
+S=np.load(os.environ.get('PES_STR','/tmp/mr/strands_full.npz')); SV=S['V'].reshape(-1,2,3).mean(1); sid=S['sid'][::2]; SU2=S['UV2'][::2]
 tg=np.zeros_like(SV); same=sid[1:]==sid[:-1]; dd=SV[1:]-SV[:-1]; tg[:-1][same]=dd[same]; tg[1:][same]+=dd[same]; tg=nz(tg); KT=cKDTree(SV)
 tracks=np.load('/tmp/mr/tracks.npy',allow_pickle=True)
 tuft=[t for t in tracks if t[:,1].min()>1150 and len(t)>50]; print('calcos de pelo corto disponibles',len(tuft))
@@ -57,7 +58,7 @@ def pick(sel,nmax,rmin,thr,usegap=True):
     for i,j in sorted(tr.query_pairs(rmin)):
         if keep[i] and keep[j]: keep[j]=False
     return idx[keep][:nmax]
-sets=[('barba',pick(barba,NB_,0.0008,0.22)),('pelo',pick(pelo,NH_,0.0011,0.35)),('cejas',pick(ceja,NC_,0.00042,0.30,False))]
+sets=[('barba',pick(barba,NB_,0.0008,0.22)),('pelo',pick(pelo,NH_,0.0011,0.35)),('cejas',pick(ceja,NC_,0.00028 if V4 else 0.00042,0.30,False))]
 def rot(vv,ax,an):
     c,s=np.cos(an)[:,None],np.sin(an)[:,None]; return vv*c+np.cross(ax,vv)*s+ax*(ax*vv).sum(1,keepdims=True)*(1-c)
 out={k:[] for k in 'V N T UV UV2 W F sid kind'.split()}; nv=0; ns=0; HW=2.2; S2=2048.0
@@ -74,13 +75,14 @@ for kind,(name,idx) in enumerate(sets):
     if name=='cejas': g=nz(0.45*g+0.55*rr); g=nz(rot(g,nn,rng.normal(0,0.08,m)))
     else: g=nz(rot(g,nn,rng.normal(0,0.16,m)))
     if name=='barba': Ln=rng.uniform(0.0035,0.0065,m)*(0.6+0.4*d[idx]); lift=np.radians(rng.uniform(22,48,m)); wid=rng.uniform(0.00009,0.00013,m)
+    elif name=='cejas' and V4: Ln=rng.uniform(0.0046,0.0078,m); lift=np.radians(rng.uniform(13,26,m)); wid=rng.uniform(0.000055,0.000080,m)
     elif name=='cejas': Ln=rng.uniform(0.0030,0.0052,m); lift=np.radians(rng.uniform(5,13,m)); wid=rng.uniform(0.00006,0.00009,m)
     else: Ln=rng.uniform(0.006,0.011,m); lift=np.radians(rng.uniform(14,34,m)); wid=rng.uniform(0.00010,0.00014,m)
-    nd=4; s=np.linspace(0,1,nd)[None,:,None]; droop=rng.uniform(0.25,0.6,m)[:,None,None]
+    nd=6 if (V4 and name=='cejas') else 4; s=np.linspace(0,1,nd)[None,:,None]; droop=rng.uniform(0.25,0.6,m)[:,None,None]; root=0.00035 if (V4 and name=='cejas') else 0.00015
     ca=np.cos(lift)[:,None,None]; sa=np.sin(lift)[:,None,None]
-    P3=pp[:,None,:]+nn[:,None,:]*0.00015+Ln[:,None,None]*(g[:,None,:]*ca*s+nn[:,None,:]*sa*(s-droop*s*s))
+    P3=pp[:,None,:]+nn[:,None,:]*root+Ln[:,None,None]*(g[:,None,:]*ca*s+nn[:,None,:]*sa*(s-droop*s*s))
     side=nz(np.cross(nn,g)); side=nz(rot(side,g,rng.normal(0,0.5,m)))
-    wtap=np.array([1,1,0.85,0.45])[None,:,None]; Lf=P3-side[:,None,:]*wid[:,None,None]*wtap; Rt=P3+side[:,None,:]*wid[:,None,None]*wtap
+    wtap=np.array({4:[1,1,0.85,0.45],5:[1,1,0.9,0.65,0.3],6:[0.9,1,1,0.85,0.6,0.25]}[nd])[None,:,None]; Lf=P3-side[:,None,:]*wid[:,None,None]*wtap; Rt=P3+side[:,None,:]*wid[:,None,None]*wtap
     nr=nz(np.cross(g,side)); nr*=np.sign((nr*nn).sum(1,keepdims=True))
     # uv1: una franja de un pelo corto calcado; uv2: color
     ti=rng.integers(0,len(tuft),m); Lpx=Ln/0.000108
@@ -145,4 +147,4 @@ for sd_ in (-1,1):
     a=lash(sd_,(0.5,0.25,0.016),NL,1.0,0.12); b=lash(sd_,(0.6,0.8,0.984),int(NL*0.55),0.85,-0.05)
     print('pestanas lado %+d: %d arriba (largo medio %.1f mm, max %.1f), %d abajo (%.1f mm)'%(sd_,len(a),a.mean()*1000,a.max()*1000,len(b),b.mean()*1000))
 R={k:np.concatenate(v) for k,v in out.items()}; print('relleno: %d hebras, %d vertices, %d triangulos'%(ns,len(R['V']),len(R['F'])))
-np.savez('/tmp/mr/fill.npz',**R)
+np.savez(os.environ.get('PES_OUT','/tmp/mr/fill.npz'),**R)

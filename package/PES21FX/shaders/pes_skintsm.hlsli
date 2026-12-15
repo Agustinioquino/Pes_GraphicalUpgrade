@@ -28,6 +28,7 @@
 // afuera, como antes. Si lo que tapa el sol esta lejos (techo, tribuna: g_pesTsmSun de pes_headshadow) el lado "iluminado" tampoco
 // recibe sol y no pasa nada.
 // Controles: z64 fuerza (1 = fisica), z34 color, z95 cuanto sigue hacia adelante, z618 = 1 vuelve al metodo anterior (para comparar).
+// (14/12 q6o44g) z645 = 1: sin la correccion de motas del borde de la sombra (ver en el bucle de lecturas).
 // Necesita antes: pes_common.hlsli, pes_headshadow.hlsli (PESHeadShadow, PESCharFaceW, g_pesTsmSun) y pes_skinthick.hlsli.
 #ifndef PES_SKINTSM_HLSLI
 #define PES_SKINTSM_HLSLI
@@ -98,6 +99,8 @@ float3 PESSkinSunScatter(float3 Pv, SamplerState smp, float nl, float cVL, float
   float2 lo = q0 + atlasTx, hi = q0 + 0.5 - atlasTx;
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
   float3 M = 0.0;
+  bool fixT = IniParams.Load(int2(645, 0)).z < 0.5;                    // z645 = 1: la cuenta de antes (para comparar)
+  float txU = 2.0 * atlasTx, texM = txU / uvPerM;                      // un texel del atlas, en uv y en metros
   [unroll] for (int j = 0; j < 19; j++) {
     int g = kTsG[j];
     float a = rot + j * 2.3999632;
@@ -110,7 +113,29 @@ float3 PESSkinSunScatter(float3 Pv, SamplerState smp, float nl, float cVL, float
     // distancia a lo largo del sol entre ese punto iluminado y este (medio milimetro de holgura: la malla de la pasada de sombras)
     float dz = max(abs(zM0 - (s * range - front)) - 0.0005, 0.0);
     // la lectura ya se eligio con la gaussiana de su capa en el plano del sol: solo falta lo que pesa la profundidad
-    M += kTsW[g] * (exp(-dz * dz / (2.0 * kTsS[g] * kTsS[g])) / kTsN[g]);
+    float var = kTsS[g] * kTsS[g], wE = 1.0;
+    if (fixT) {
+      // (14/12 q6o44g, Agustin: "la idea es que no se vean esas motas rojas") MOTAS ROJAS EN EL BORDE DE LA SOMBRA PROPIA (mejilla, sien,
+      // cuello con el sol de atras al costado; vistas en la copia en CPU de esta cuenta, tools/pelo/hebras_modelo/prev3.py). Un texel
+      // del atlas (1.17 mm) sobre piel que el sol roza cubre centimetros de profundidad pero guarda UNA sola: la lectura acertaba o
+      // erraba la profundidad de este punto de a saltos de un texel = motas a pleno rojo cada ~1 cm de piel. Dos cambios por lectura:
+      // 1) reparte su luz en la profundidad que cubre su texel (dzT, diferencia con el vecino del lado mas suave para no confundir un
+      //    borde de silueta con una pendiente): gaussiana ensanchada con la misma energia (varianza + dzT^2 / 12);
+      // 2) la piel que el sol apenas roza (menos de ~25 grados) no cuenta como entrada: ese borde ya lo hace la dispersion en
+      //    pantalla (pes_sss_real) y aca se sumaba dos veces. Orejas, aletas y dedos (el sol les pega de lleno por detras) no cambian.
+      float sxp = PESHeadShadow.SampleLevel(smp, clamp(uvT + float2(txU, 0.0), lo, hi), 0), sxm = PESHeadShadow.SampleLevel(smp, clamp(uvT - float2(txU, 0.0), lo, hi), 0);
+      float syp = PESHeadShadow.SampleLevel(smp, clamp(uvT + float2(0.0, txU), lo, hi), 0), sym = PESHeadShadow.SampleLevel(smp, clamp(uvT - float2(0.0, txU), lo, hi), 0);
+      if (rev) { sxp = 1.0 - sxp; sxm = 1.0 - sxm; syp = 1.0 - syp; sym = 1.0 - sym; }
+      float dxT = min(sxp > 0.9999 ? 1e3 : abs(sxp - s), sxm > 0.9999 ? 1e3 : abs(sxm - s));
+      float dyT = min(syp > 0.9999 ? 1e3 : abs(syp - s), sym > 0.9999 ? 1e3 : abs(sym - s));
+      if (dxT > 100.0) dxT = 0.0;
+      if (dyT > 100.0) dyT = 0.0;
+      float dzT = length(float2(dxT, dyT)) * range;                    // metros de profundidad que cubre este texel
+      float v2 = var + dzT * dzT / 12.0;
+      wE = sqrt(var / v2) * smoothstep(0.12, 0.45, texM / sqrt(texM * texM + dzT * dzT));
+      var = v2;
+    }
+    M += kTsW[g] * (exp(-dz * dz / (2.0 * var)) / kTsN[g] * wE);
   }
   // hacia adelante: lo que cruza poca carne sale mas hacia donde iba
   float gF = 0.35 * saturate(IniParams.Load(int2(95, 0)).z);
