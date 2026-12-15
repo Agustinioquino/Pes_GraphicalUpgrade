@@ -72,6 +72,9 @@ static bool ReadTone(void* plugin, void* view, EngTone& t) {
 // adaptacion copia y usa para limitar) de ese EV +- 0.3. Los valores del estadio se devuelven apenas termina vf8.
 // Si no se ve pasto por mas de 25 s (cinematicas, tunel, menus) o es otro partido, el motor queda libre como antes.
 // 627: x = 1 apaga | y margen EV (0 = 0.3) | z segundos de memoria (0 = 20) | w (DLL) 1 = limite puesto.
+// (15/12 tc7k1c, Agustin: "no me gusta que la exposicion estable se rompa al acercar la camara") el limite se soltaba a los 25 s sin
+// toma abierta (repeticiones y primeros planos largos) y el margen era +-0.3 EV: ahora se mantiene 120 s y el margen es +-0.15.
+static const double kEvHold = 120.0;
 static float s_evRef = 0.0f; static bool s_evOk = false; static double s_evT = 0.0, s_evWide = -100.0, s_evStart = -100.0; static int s_evMatch = -1; static void* s_evView = nullptr;
 static bool ReadEv(void* view, float& ev, float& mn, float& mx) {
     __try { const char* v = (const char*)view; ev = *(volatile float*)(v + 0x4c4); mn = *(volatile float*)(v + 0x4c8); mx = *(volatile float*)(v + 0x4cc); return true; }
@@ -89,7 +92,7 @@ static void EvTrack(void* view, float ev) {   // despues de la adaptacion del mo
     if (s_evView && view != s_evView) return;   // solo la vista principal (la que mide el medidor de luz)
     float gf = LightMeterGrassFrac();
     if (!std::isfinite(ev) || gf < 0.3f) return;   // toma abierta: 30 % o mas de pasto (primer plano = 0, luz.txt 12/12)
-    bool stale = t - s_evWide > 25.0; s_evWide = t;
+    bool stale = t - s_evWide > kEvHold; s_evWide = t;
     if (!s_evOk || stale) { s_evRef = ev; s_evOk = true; s_evView = view; return; }   // vuelve la cancha despues de un rato: parte del EV de ahora (sin salto)
     float tau = P[2] > 1.0f ? std::clamp(P[2], 2.0f, 300.0f) : 20.0f;
     if (t - s_evStart < 6.0) tau = 1.0f;   // primeros segundos del partido: se acomoda rapido
@@ -99,8 +102,8 @@ static void __fastcall hk_vf8(void* plugin, void* a2, void* view) {
     float ev0 = 0, mn0 = 0, mx0 = 0; bool lim = false;
     float* P627 = g_cfg.live[627];
     if (view && P627[0] < 0.5f && ReadEv(view, ev0, mn0, mx0) && std::isfinite(mn0) && std::isfinite(mx0) && mn0 <= mx0 &&
-        s_evOk && view == s_evView && Now() - s_evWide < 25.0) {
-        float r = P627[1] > 0.0f ? std::clamp(P627[1], 0.05f, 3.0f) : 0.3f;
+        s_evOk && view == s_evView && Now() - s_evWide < kEvHold) {
+        float r = P627[1] > 0.0f ? std::clamp(P627[1], 0.05f, 3.0f) : 0.15f;   // (15/12) 0.3 -> 0.15: al acercar la camara se notaba el salto
         float lo = (std::max)(mn0, s_evRef - r), hi = (std::min)(mx0, s_evRef + r);
         if (lo <= hi) lim = WriteMinMax(view, lo, hi);
     }

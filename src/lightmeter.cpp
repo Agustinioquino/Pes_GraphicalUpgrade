@@ -319,7 +319,10 @@ void LightMeterPresent() {
     { const float* E = g_cfg.live[129]; float* o = g_cfg.live[128];
       if (g_matchGen.load() != s_expMatch) { s_expMatch = g_matchGen.load(); s_eShort = s_eLong = 0.0f; s_expC = 1.0f; }
       double dtE = (std::min)(t - s_lastExp, 0.5); s_lastExp = t;
-      bool have = s_res.valid && s_res.n[0] > 300 && s_res.lum[0] > 1e-4f;
+      // (15/12 tc7k1c) solo tomas abiertas (30 % o mas de pasto, como el limite de EV de filmtone.cpp): de cerca quedaban 300 a 3000
+      // puntos de pasto al sol alrededor del jugador (hojas 3D, sombra del cuerpo) y la correccion saltaba al acercar la camara
+      float gfE = LightMeterGrassFrac();
+      bool have = s_res.valid && s_res.n[0] > 300 && s_res.lum[0] > 1e-4f && gfE >= 0.3f;
       if (have) {
           float e = s_res.lum[0];
           if (s_eShort <= 0.0f || s_expSnap) s_eShort = e; if (s_eLong <= 0.0f) s_eLong = e;   // (23/10) toma nueva: su propia medida
