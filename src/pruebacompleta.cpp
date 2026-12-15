@@ -729,8 +729,15 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
 }
 
 static void WriteReport(bool cancelled);
+// (15/12 q6o44g, Agustin: "con opciones activadas y cambiadas") tema boca_sol: la boca queda abierta a fondo (x347) mientras se recorre cada
+// tarjeta y cada opcion de la boca, para que el cambio se vea en los dientes; se devuelve antes del sol libre y al terminar
+static float s_bocaHold = -999.0f;
+static void BocaHold(bool on) {
+    if (on) { if (s_p.tema >= 0 && !strcmp(kTemas[s_p.tema].slug, "boca_sol") && s_bocaHold < -900.0f) { s_bocaHold = g_cfg.live[347][0]; g_cfg.live[347][0] = 1.0f; Prog("boca: abierta a fondo durante el recorrido de opciones"); } }
+    else if (s_bocaHold > -900.0f) { g_cfg.live[347][0] = s_bocaHold; s_bocaHold = -999.0f; }
+}
 static void Finish(bool cancelled) {
-    Undo(s_p.touched);
+    Undo(s_p.touched); BocaHold(false);
     FreeCamPhotoPause(false); FreeCamClockOverride(-1.0f); FreeCamTestLens(-1.0f, -1.0f); g_shaderOff = 0; g_shaderHi = 0;
     g_cfg.live[344][2] = s_p.fcSaved[2]; g_cfg.live[346][0] = s_p.followSaved;
     if (s_p.fcWasOn && !s_p.gameCam) FreeCamSetPose(s_p.fcPos, s_p.fcYaw, s_p.fcPitch);
@@ -797,6 +804,7 @@ static std::string ValLabel(const MenuSlider& sl, float v) {
     char b[32]; snprintf(b, sizeof b, "%g", v); return b;
 }
 static void BuildSweep() {
+    BocaHold(true);
     s_p.sweepBuilt = true; s_p.sweepFirst = s_p.steps.size();
     std::vector<std::string>& secs = s_p.sweepSecs; secs.clear();
     for (auto& g : g_cfg.groups) if (!CatSkip(g.section) && (s_p.tema < 0 || TemaHasGroup(s_p.tema, g)) && std::find(secs.begin(), secs.end(), g.section) == secs.end() && secs.size() < 64) secs.push_back(g.section);
@@ -897,8 +905,9 @@ static void BuildSun() {
     // (x615 = 11); la leyenda y el % de pantalla de cada vista van a progreso.txt (debugvista.cpp)
     if (s_p.tema >= 0 && !strcmp(kTemas[s_p.tema].slug, "boca_sol")) {
         static const struct { int idx, comp; float v; const char* n; } kB[] = { { 347, 0, 1.0f, "boca abierta a fondo" }, { 356, 0, 1.5f, "grito" }, { 355, 1, 1.5f, "sonrisa" } };
-        static const struct { int v; const char* n; } kL[] = { { 0, "foto normal" }, { 10, "sombra del sol que llega" }, { 11, "luz difusa sin texturas" } };
+        static const struct { int v; const char* n; } kL[] = { { 0, "foto normal" }, { -1, "sin el mod (todas las categorias apagadas)" }, { -2, "tarjetas de la boca apagadas" }, { 10, "sombra del sol que llega" }, { 11, "luz difusa sin texturas" } };   // (Agustin 08:18: "comparando con las vistas originales")
         static const float kEl[] = { 12.0f, 40.0f, 70.0f };
+        BocaHold(false);
         for (int c : kSunCams) { if (!(s_p.camMask & (1u << c)) || !s_p.cam[c].ok) continue;
             PcStep sc; sc.kind = kSCam; sc.cam = c; sc.clip = true; sc.label = std::string(kCamName[c]) + " (boca: gestos y sol libre)"; s_p.steps.push_back(sc);
             int n = 0; for (auto& g : kB) for (float el : kEl) for (float az : kSunAz) for (auto& lv : kL) { PcStep r; r.kind = kSSun; r.cam = c; r.val = az; r.tv = el; r.si = n++;
@@ -1006,7 +1015,10 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (cv.wear) { SetVal(s_p.touched, 437, 3, 20.0f); SetVal(s_p.touched, 441, 0, 1.0f); settle = 20; }
             FreeCamClockOverride(cv.clock);
             FreeCamPhotoPause(cv.clock < 0.03f); break; }   // (30/11 16:0x, prueba de verano: "normal" y "pausa" daban lo mismo) en la repeticion la pausa del modo foto manda antes que el reloj: se saca mientras graba
-        case kSSun: SetVal(s_p.touched, 101, 0, 1.0f); SetVal(s_p.touched, 450, 0, 1.0f); SetVal(s_p.touched, 450, 1, 0.0f); SetVal(s_p.touched, 450, 3, 0.0f);
+        case kSSun:
+            if (sp.lv == -1) for (auto& ct : s_p.cats) CatOff(s_p.touched, ct);   // (15/12 q6o44g) lo mas cerca del juego original; el sol libre y el gesto se ponen despues
+            if (sp.lv == -2 && !s_p.cats.empty()) CatOff(s_p.touched, s_p.cats.back());
+            SetVal(s_p.touched, 101, 0, 1.0f); SetVal(s_p.touched, 450, 0, 1.0f); SetVal(s_p.touched, 450, 1, 0.0f); SetVal(s_p.touched, 450, 3, 0.0f);
             SetVal(s_p.touched, 455, 1, 0.0f); SetVal(s_p.touched, 455, 2, 0.0f); SetVal(s_p.touched, 101, 1, sp.val); SetVal(s_p.touched, 101, 2, sp.tv); settle = 30;
             if (sp.gIdx >= 0) { SetVal(s_p.touched, sp.gIdx, sp.gComp, sp.gVal); settle = 80; }   // (15/12 q6o44g) el gesto tarda ~1.2 s en llegar (w395)
             if (sp.lv > 0) SetVal(s_p.touched, 615, 0, (float)sp.lv);
