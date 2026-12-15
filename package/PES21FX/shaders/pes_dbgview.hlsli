@@ -32,7 +32,7 @@ float3 PesDbgHeat(float t) {
   return t < 1.0 ? lerp(c0, c1, t) : (t < 2.0 ? lerp(c1, c2, t - 1.0) : (t < 3.0 ? lerp(c2, c3, t - 2.0) : lerp(c3, c4, t - 3.0)));
 }
 // lineas de nivel: 1 sobre la linea cada "step" unidades de v (ancho en pixeles constante)
-float PesDbgIso(float v, float stepV) { float q = v / stepV; float w = max(fwidth(q), 1e-5); return 1.0 - saturate(abs(frac(q + 0.5) - 0.5) / w - 0.6); }
+float PesDbgIso(float v, float stepV) { float q = v / stepV; float w = max(fwidth(q), 1e-5); return (1.0 - saturate(abs(frac(q + 0.5) - 0.5) / w - 0.6)) * saturate(2.0 - 5.0 * w); }   // (15/12) donde el valor cambia mas de un escalon cada 2.5 px las lineas se apagan (eran rayas apretadas / moire: parecian un error del grosor)
 
 // 3: grosor de la piel medido, en metros: 0 mm azul -> 2 cm celeste -> 4 cm verde -> 6 cm amarillo -> 8 cm o mas rojo; linea negra cada 1 cm
 float3 PesDbgThick(float thickM) { return PesDbgHeat(thickM / 0.08) * (1.0 - 0.75 * PesDbgIso(thickM, 0.01)); }
