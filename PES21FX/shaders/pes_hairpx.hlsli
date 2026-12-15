@@ -1,0 +1,64 @@
+// (15/12 q6o44g) HEBRAS FINAS A UN PIXEL CON TRANSPARENCIA (Agustin 12:2x: "me gusta lo q me propusiste" = primero el ensanche a un
+// pixel). Solo para el pelo con hebras dentro del modelo (color de vertice B = numero de hebra 1..60, build3.py); las tarjetas del juego
+// (B = 0.5) y cualquier otro pelo no cambian.
+// Por que: una hebra real mide 0.3-0.4 mm de ancho; a mas de ~70 cm de la camara es mas fina que un pixel y la rasterizacion la dibuja a
+// saltos (aparece y desaparece entre cuadros = titila, se ve "borrosa" o rota). Como en el pelo de hebras de Frostbite (2019): cada cinta
+// se abre en pantalla hasta un pixel de ancho y la diferencia se paga con transparencia (la trama de alfa que el pelo ya usa: o1.w),
+// asi cada hebra cubre en promedio lo que cubriria de verdad y el TAA la junta sin titilar.
+// De paso, de cerca la cinta vista de canto (que hoy casi desaparece) se abre al ancho real de un pelo redondo.
+// Fila 646: z = 1 apaga (todo como antes), w = ancho minimo en pixeles (0 = 1).
+// Lado de cada vertice: build3 / strands3 / fill ponen el vertice izquierdo en -T con la normal inclinada a -T: lado = signo(N . T).
+// Necesita: g_vsScene (b2, m_projection y m_viewportSize), g_vsObject (b5) e IniParams (t120) declarados antes del include.
+// (15/12) MODO MAPA DE OPACIDAD (m_viewportSize.z = -1, lo pone la DLL en el b2 de la caja de cada cabeza: hooks.cpp HairDomReplay): la
+// proyeccion es la ortografica de la caja (mundo -> atlas) y los ejes de la hebra vienen en la vista de la camara (b5 m_viewWorld): se
+// pasan al mundo con m_world y la inversa de m_viewWorld; cada hebra se abre a un texel del mapa con su cobertura (sin depender de z646).
+
+float2 PesHpxD(float3 d, float4 cp, float2 hv)   // pixeles por metro que se mueve el punto en pantalla si se corre d (vista) un metro
+{
+  float4x4 P = g_vsScene.m_projection;
+  float2 dc = float2(dot(d, P._m00_m10_m20), dot(d, P._m01_m11_m21));
+  float dw = dot(d, P._m03_m13_m23);
+  return (dc - cp.xy / cp.w * dw) / cp.w * hv;
+}
+
+float3x3 PesHpxInv3(float3x3 m) { float3 r0 = cross(m[1], m[2]), r1 = cross(m[2], m[0]), r2 = cross(m[0], m[1]); float d = dot(m[0], r0); return transpose(float3x3(r0, r1, r2)) / (abs(d) > 1e-12 ? d : 1e-12); }
+float3 PesHpxViewToWorld(float3 dV)   // direccion en la vista de la camara -> mundo (convencion fila: v' = v M)
+{
+  float4x4 VW = g_vsObject.m_viewWorld, W = g_vsObject.m_world;
+  float3x3 Mvw = float3x3(VW._m00, VW._m01, VW._m02, VW._m10, VW._m11, VW._m12, VW._m20, VW._m21, VW._m22);
+  float3x3 Mw = float3x3(W._m00, W._m01, W._m02, W._m10, W._m11, W._m12, W._m20, W._m21, W._m22);
+  return normalize(mul(mul(dV, PesHpxInv3(Mvw)), Mw));
+}
+
+// cp = posicion de recorte (x, y, z, w); tV = costado de la cinta (vista), bV = largo de la hebra (vista); devuelve el factor de cobertura
+float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col)
+{
+  if (!(col.z > 0.002 && col.z < 0.25)) return 1.0;
+  float4 P646 = IniParams.Load(int2(646, 0));
+  bool dom = g_vsScene.m_viewportSize.z < -0.5;
+  if ((P646.z > 0.5 && !dom) || cp.w < 0.02) return 1.0;
+  float2 vp = g_vsScene.m_viewportSize.xy;
+  if (vp.x < 16.0 || vp.y < 16.0) vp = float2(1920.0, 1080.0);
+  float2 hv = 0.5 * vp;
+  float ppm = abs(g_vsScene.m_projection._m11) * hv.y / cp.w;   // pixeles por metro a esta distancia
+  if (dom) {
+    tV = PesHpxViewToWorld(tV); bV = PesHpxViewToWorld(bV);
+    float4x4 Pd = g_vsScene.m_projection;
+    ppm = length(float3(Pd._m00, Pd._m10, Pd._m20)) * hv.x;   // texeles por metro de la caja (ortografica)
+  }
+  // medio ancho real estimado: ~0.17 mm (0.38 arriba / 0.29 costados, raiz6 PES_ANCHO 0.72) y la punta afinada (R = raiz a punta)
+  float hw = 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.x)));
+  float2 sB = PesHpxD(bV, cp, hv);
+  float lB = length(sB);
+  if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro
+  float2 perp = float2(-sB.y, sB.x) / lB;
+  float along = dot(PesHpxD(tV, cp, hv), perp);
+  float trueH = hw * ppm;                                   // medio ancho de un pelo redondo en pantalla
+  float tgtH = dom ? 0.5 : 0.5 * (P646.w > 0.0 ? clamp(P646.w, 0.5, 3.0) : 1.0);
+  float want = max(trueH, tgtH);
+  float push = clamp(want - hw * abs(along), 0.0, 2.0);
+  float side = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
+  float sgn = side * (along >= 0.0 ? 1.0 : -1.0);
+  cp.xy += perp * (push * sgn) / hv * cp.w;
+  return dom ? saturate(trueH / want) : max(saturate(trueH / want), 0.35);   // piso 0.35 (antes 0.1: trama visible sin TAA); en el mapa sin piso: es la cobertura que se suma
+}
