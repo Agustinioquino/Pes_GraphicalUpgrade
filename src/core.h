@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 721;   // (15/12 tc7k1c) 655 = LUZ DE AMBIENTE POR JUGADOR (config.cpp UpdatePlayerSkySH + 619b: x fuerza del reparto 0 = 1, y lado de la tribuna 0 = 1, z 1 = deja tambien cielo 47 / pasto 42 / piel 259, w = 1 apaga; fila vacia = prendido); 656..720 = las escribe la DLL (656 info, 657 + 8 i: sonda i = 27 coeficientes + centro)
+constexpr int kParamCount = 722;   // (15/12 q6o44g) 721 = MAPA DE OPACIDAD DE 4 CAPAS DEL PELO CON HEBRAS (headshadow.cpp + hooks.cpp HairDomReplay + pes_hairdom.hlsli, t63: x fuerza 0 = 1, y fondo de la ultima capa en mm 0 = 40, w = 1 apaga)
+// antes: constexpr int kParamCount = 721;   // (15/12 tc7k1c) 655 = LUZ DE AMBIENTE POR JUGADOR (config.cpp UpdatePlayerSkySH + 619b: x fuerza del reparto 0 = 1, y lado de la tribuna 0 = 1, z 1 = deja tambien cielo 47 / pasto 42 / piel 259, w = 1 apaga; fila vacia = prendido); 656..720 = las escribe la DLL (656 info, 657 + 8 i: sonda i = 27 coeficientes + centro)
 // antes: constexpr int kParamCount = 655;   // (15/12 tc7k1c) 654 = PIEL ROJEZ EN REPOSO Y SEBO EN MANCHAS (5ce3: x rojez 0 = 0.35, y manchas de brillo 0 = 1, z corte del brillo en el poro 0 = 1, w = 1 apaga)
 // antes: constexpr int kParamCount = 654;   // (15/12 tc7k1c) 653 = HEBRAS DE LA BARBA SOLO DE CERCA (02f1 / c75f, color de vertice G de hair_high v8 de Messi: x mm por pixel donde empiezan a apagarse 0 = 0.25, y donde terminan 0 = 0.5, w = 1 siempre)
 // antes: constexpr int kParamCount = 653;   // (15/12 tc7k1c) 652 = PELUSA CON PELOS DE VERDAD, pegados a la piel, solo caras con mapa propio (pes_skinthk_ps -> t62.a -> 619b: x pelos por mm2 0 = 4, y largo mm 0 = 1.5, z grueso micras 0 = 30, w = 1 apaga)
@@ -848,6 +849,8 @@ ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
 bool HeadDomActive(); ID3D11RenderTargetView* HeadDomRTV(); ID3D11BlendState* HeadDomBlend(); ID3D11ShaderResourceView* HeadDomSRV(); ID3D11ShaderResourceView* HeadShadowDepthSRV(); void HeadDomNoteDraw(); int HeadDomTakeDraws();   // (13/12) mapa de opacidad de las cejas
 ID3D11GeometryShader* BrowDomGS(uint64_t vsHash); ID3D11PixelShader* BrowDomPS();   // (13/12) facegen.cpp
+bool HeadHairDomActive(); ID3D11RenderTargetView* HeadHairDomRTV(); ID3D11BlendState* HeadHairDomBlend(); ID3D11Buffer* HeadHairDomCB(int i); ID3D11ShaderResourceView* HeadHairDomSRV(); void HeadHairDomNoteDraw(); int HeadHairDomTakeDraws();   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo (headshadow.cpp)
+bool HairStrandIsModel(ID3D11DeviceContext* c, UINT idxCount); ID3D11PixelShader* HairDomPS();   // (15/12 q6o44g) hairtan.cpp
 void HeadShadowRelease(); extern std::atomic<int> g_headShadowReplays; ID3D11RasterizerState* HeadShadowNoCullRS(ID3D11RasterizerState* orig);
 ID3D11Resource* NamedSRVResource(const std::string& name);   // hooks.cpp: recurso detras de un SRV guardado por regla (sin referencia)
 ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c); ID3D11ShaderResourceView* SSSSSpecSRV(); void SSSSReloadShaders(); double SSSSEditorLightAge(); void SSSSRenderSize(unsigned& w, unsigned& h); extern std::atomic<int> g_ssssDraws;   // ssss.cpp

@@ -1062,6 +1062,7 @@ void main(
     float inQ = 0.0; float atQ = PESSkinThickAtlas(pesHsP, g_samplerPoint_Clamp_s, inQ);
     if (!(inQ > 0.0) || pesFreeSun) atQ = -1.0;
     float3 difQ, spcQ;
+    PesHairDomSet(pesHsP);   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo con hebras (t63)
     PesHairLight(pesHS, normalize(pesNT), VQ, LQ, PESSunColor() * g_psScene.m_exposure.zzz, shadowScalar, saturate(r0.w), trans, sqrt(max(pesAlphaV5, 0.0)),
                  smQ, maxQ, atQ, difQ, spcQ);
     o0.xyz = difQ; r1.xyz = spcQ;

@@ -21,6 +21,7 @@ namespace fx {
 static std::mutex s_mx;
 static ID3D11Texture2D* s_tex = nullptr; static ID3D11RenderTargetView* s_rtv = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
 static UINT s_w = 0, s_h = 0;
+static ID3D11PixelShader* s_domPS = nullptr; static bool s_domPSTried = false;   // (15/12 q6o44g) pes_hairdom_ps (mapa de opacidad de 4 capas)
 static ID3D11PixelShader* s_ps[2] = {}; static bool s_psTried = false;   // 0 = tarjetas (02f1d510), 1 = cascara (c75f6047): entradas distintas
 static ID3D11DepthStencilState* s_dss = nullptr;
 static std::atomic<bool> s_dirty{false}, s_clean{false};
@@ -102,6 +103,21 @@ ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount) {
     for (int k = 0; k < 2; k++) if (!s_flagCB[k]) { const float v[4] = { (float)k, 0, 0, 0 }; D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         D3D11_SUBRESOURCE_DATA sd{}; sd.pSysMem = v; if (FAILED(g_dev.dev->CreateBuffer(&bd, &sd, &s_flagCB[k]))) s_flagCB[k] = nullptr; }
     return s_flagCB[model ? 1 : 0];
+}
+
+// (15/12 q6o44g) el dibujo actual es pelo de un modelo con hebras reales? (misma regla que HairStrandModelCB, sin registrar texturas nuevas)
+bool HairStrandIsModel(ID3D11DeviceContext* c, UINT idxCount) {
+    return HairStrandModelCB(c, idxCount) == s_flagCB[1] && s_flagCB[1] != nullptr;
+}
+// (15/12 q6o44g) PS del mapa de opacidad de 4 capas del pelo (headshadow.cpp / hooks.cpp HairDomReplay); se compila la primera vez
+ID3D11PixelShader* HairDomPS() {
+    std::lock_guard<std::mutex> lk(s_mx);
+    if (!s_domPSTried && g_dev.dev) {
+        s_domPSTried = true;
+        if (ID3DBlob* b = CompileNamedShader(L"pes_hairdom_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_domPS); b->Release(); }
+        Log("pelo con hebras: PS del mapa de opacidad de 4 capas %s", s_domPS ? "listo" : "NO compilo (ver errores): la luz que cruza el pelo sigue con la cuenta vieja");
+    }
+    return s_domPS;
 }
 
 // SRV para las pasadas del sol (nullptr si esta apagado o todavia no hay textura limpia)
@@ -248,6 +264,7 @@ void HairStrandReloadShaders() {
     std::lock_guard<std::mutex> lk(s_mx);
     Retire(s_geoGS); s_geoGS = nullptr; Retire(s_geoPS); s_geoPS = nullptr; s_geoTried = false;
     Retire(s_ps[0]); Retire(s_ps[1]); s_ps[0] = s_ps[1] = nullptr; s_psTried = false;
+    Retire(s_domPS); s_domPS = nullptr; s_domPSTried = false;   // (15/12 q6o44g)
 }
 
 }   // namespace fx

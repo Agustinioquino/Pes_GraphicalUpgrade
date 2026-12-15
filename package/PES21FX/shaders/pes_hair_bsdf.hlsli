@@ -1,5 +1,6 @@
 #ifndef PES_HAIR_BSDF_HLSLI
 #define PES_HAIR_BSDF_HLSLI
+#include "pes_hairdom.hlsli"   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo con hebras (t63, fila 721)
 // PES21 FX (14/12, hilo "Mejorar el pelo real de las caras") - LUZ DEL SOL SOBRE EL PELO COMO FIBRAS. Agustin: "quiero que se vea como
 // hair strand real que reaccione al sol como lo puede hacer el pelo real", "al ser 3d permitir que la luz lo atraviese como pelo
 // real", "pensa en los materiales de los pelos, y su reaccion a la luz, mejorando el detalle".
@@ -73,6 +74,19 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     visTT = exp(-od) * odK;
   } else {
     visTT = 0.3 * thin;
+  }
+  // (15/12 q6o44g) MODELO CON HEBRAS + MAPA DE OPACIDAD DE 4 CAPAS (pes_hairdom.hlsli): el pelo que cruza la luz se cuenta hebra por hebra
+  // (huecos, mechones sueltos y capas reales) en lugar de "grosor x densidad fija". 0.17 de cobertura por mm (medido en la v10) x 1.45 =
+  // la misma profundidad optica media que la cuenta de arriba; la sombra propia con 2.47 (= 420 / 1000 / 0.17). odK sigue igual.
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5) {
+    float cvD = PesHairDomCov();
+    if (cvD >= 0.0) {
+      float kD = dark * densK;
+      od = cvD * 1.45 * (1.2 - 0.5 * thin) * kD;
+      if (odK <= 0.0) odK = own;
+      visS = max(shadowAll, shadowEng * exp(-cvD * 2.47 * kD));
+      visTT = exp(-od) * odK;
+    }
   }
   // (15/12 q6o44g, Agustin con el pelo de hebras en el modelo: "no reacciona a la luz como deberia") con hebras de verdad cada fibra le hace
   // sombra a la de abajo y casi todo el peinado quedaba en sombra dura: negro y sin dibujo entre hebras (sin el mod se veia mas claro).

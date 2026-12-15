@@ -59,6 +59,10 @@ static ID3D11Texture2D* s_tex = nullptr; static ID3D11DepthStencilView* s_dsv = 
 // (13/12) mapa de opacidad de las cejas (ver EnsureDom)
 static ID3D11Texture2D* s_domTex = nullptr; static ID3D11RenderTargetView* s_domRTV = nullptr; static ID3D11ShaderResourceView* s_domSRV = nullptr;
 static ID3D11Buffer* s_cb[kHsSlots] = {};
+// (15/12 q6o44g) MAPA DE OPACIDAD DE 4 CAPAS DEL PELO CON HEBRAS (ver EnsureHairDom): RGBA16F a media resolucion del atlas + un b2 por caja
+// igual al de la caja pero con m_viewportSize = (texeles de la caja en el mapa, -1 en z = marca de "mapa de opacidad" para pes_hairpx.hlsli)
+static ID3D11Texture2D* s_hdTex = nullptr; static ID3D11RenderTargetView* s_hdRTV = nullptr; static ID3D11ShaderResourceView* s_hdSRV = nullptr;
+static ID3D11Buffer* s_hdCb[kHsSlots] = {};
 static int s_count = 0;                    // cabezas con caja este cuadro
 static bool s_body = false;                // (04/11 piel) caja de las piernas del mas cercano este cuadro
 static bool s_reversed = false;            // el juego limpia su shadow map a 0 (profundidad invertida)
@@ -88,6 +92,7 @@ static bool Ensure() {
     if (FAILED(g_dev.dev->CreateDepthStencilView(s_tex, &dd, &s_dsv)) || FAILED(g_dev.dev->CreateShaderResourceView(s_tex, &sd, &s_srv))) { Log("sombra cabeza: no se pudieron crear las vistas"); return false; }
     D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 512; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     for (int i = 0; i < kHsSlots; i++) if (FAILED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cb[i]))) { Log("sombra cabeza: no se pudo crear el cbuffer %d", i); return false; }
+    for (int i = 0; i < kHsSlots; i++) if (FAILED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_hdCb[i]))) s_hdCb[i] = nullptr;   // (15/12 q6o44g) mapa del pelo
     Log("sombra por personaje: atlas %dx%d, %d cajas de cuerpo entero de %d px", kHsAtlas, kHsAtlas, kHsSlots, kHsSlotPx);
     return true;
 }
@@ -219,6 +224,7 @@ void HeadShadowPresent() {
     CascadeRead();
     CapsulesPresent();
     { static int s_domLogF = 0; const int pf = PresentNo();   // (13/12) mapa de opacidad de las cejas: dibujos cada ~10 s
+      if (pf - s_domLogF >= 600) { const int hd = HeadHairDomTakeDraws(); if (hd > 0) Log("pelo con hebras: mapa de opacidad de 4 capas: %d dibujos en %d cuadros, x721 %.2f", hd, pf - s_domLogF, g_cfg.live[721][0]); }
       if (pf - s_domLogF >= 600) { const int dn = HeadDomTakeDraws(); if (dn > 0 || s_domRTV) Log("cejas: mapa de opacidad: %d dibujos en %d cuadros (%.1f por cuadro), x630 %.0f", dn, pf - s_domLogF, s_domLogF ? (float)dn / (float)(pf - s_domLogF) : 0.0f, g_cfg.live[630][0]); s_domLogF = pf; } }
     if (U[0] < 0.5f || (g_cfg.live[101][0] > 0.5f && g_cfg.live[452][3] < 1.5f)) return;   // apagado, o "sol libre" solo en el shader (la luz no es la del LightCB); con w452 = 2 el motor ya tiene el sol libre
     if (!Ensure() || !g_dev.imm) return;
@@ -353,6 +359,7 @@ void HeadShadowPresent() {
         for (int k = 0; k < 16; k++) { cb[16 + k] = cb[k]; }   // m_projection igual (por si un VS proyecta en dos pasos con vista identidad)
         cb[32] = cb[37] = cb[42] = cb[47] = 1.0f;              // m_view = identidad
         g_dev.imm->UpdateSubresource(s_cb[i], 0, nullptr, cb, 0, 0);
+        if (s_hdCb[i]) { cb[88] = cb[89] = (float)(kHsSlotPx / 2); cb[90] = -1.0f; cb[91] = 0.0f; g_dev.imm->UpdateSubresource(s_hdCb[i], 0, nullptr, cb, 0, 0); cb[88] = cb[89] = cb[90] = 0.0f; }   // (15/12 q6o44g)
         float* C = g_cfg.live[i < 3 ? kHsRowCenter + i : kHsRowCenter4]; C[0] = c.cv[0]; C[1] = c.cv[1]; C[2] = c.cv[2]; C[3] = (s_reversed ? 1.0f : 0.0f) + (S[16] < 0 ? 2.0f : 0.0f) + (S[21] < 0 ? 4.0f : 0.0f) + (s_vDet < 0 ? 8.0f : 0.0f);   // bit 0 z invertida, 1 / 2 signo de P0 / P5, 3 vista reflejada
     }
     s_casMask.store(mask);
@@ -444,6 +451,43 @@ ID3D11ShaderResourceView* HeadDomSRV() { return (s_count > 0 && g_cfg.live[630][
 ID3D11ShaderResourceView* HeadShadowDepthSRV() { return s_srv; }
 void HeadDomNoteDraw() { s_domDraws.fetch_add(1, std::memory_order_relaxed); }
 int HeadDomTakeDraws() { return s_domDraws.exchange(0); }
+// (15/12 q6o44g, Agustin 12:20 "me gusta lo q me propusiste": ensanche a un pixel, normal doblada y MAPAS DE OPACIDAD DE 4 CAPAS) el pelo
+// marcado como modelo con hebras (hairtan.cpp) se repite sobre este RGBA16F (2048 x 2048 = 32 MB, misma uv que el atlas) con
+// pes_hairdom_ps y mezcla aditiva en las 4 capas; las pasadas del sol lo leen en t63 (pes_hairdom.hlsli). Se limpia con el atlas.
+// Fila 721: x fuerza (0 = 1), y fondo de la ultima capa en mm (0 = 40), w = 1 apaga (vuelve la cuenta de grosor x densidad fija).
+static ID3D11BlendState* s_hdBlend = nullptr; static bool s_hdTried = false; static std::mutex s_hdMx;
+static std::atomic<bool> s_hdReady{false}; static std::atomic<int> s_hdDraws{0};
+static bool EnsureHairDom() {
+    if (s_hdReady.load(std::memory_order_acquire)) return true;
+    std::lock_guard<std::mutex> lk(s_hdMx);
+    if (s_hdTried) return s_hdReady.load();
+    s_hdTried = true;
+    if (!g_dev.dev) return false;
+    D3D11_TEXTURE2D_DESC td{}; td.Width = kHsAtlas / 2; td.Height = kHsAtlas / 2; td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(g_dev.dev->CreateTexture2D(&td, nullptr, &s_hdTex)) || FAILED(g_dev.dev->CreateRenderTargetView(s_hdTex, nullptr, &s_hdRTV)) ||
+        FAILED(g_dev.dev->CreateShaderResourceView(s_hdTex, nullptr, &s_hdSRV))) {
+        Log("pelo con hebras: no se pudo crear el mapa de opacidad de 4 capas");
+        if (s_hdSRV) s_hdSRV->Release(); if (s_hdRTV) s_hdRTV->Release(); if (s_hdTex) s_hdTex->Release(); s_hdSRV = nullptr; s_hdRTV = nullptr; s_hdTex = nullptr;
+        return false;
+    }
+    D3D11_BLEND_DESC bd{}; bd.RenderTarget[0].BlendEnable = TRUE;
+    bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE; bd.RenderTarget[0].DestBlend = D3D11_BLEND_ONE; bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE; bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE; bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    g_dev.dev->CreateBlendState(&bd, &s_hdBlend);
+    bool cbOk = true; for (int i = 0; i < kHsSlots; i++) if (!s_hdCb[i]) cbOk = false;
+    Log("pelo con hebras: mapa de opacidad de 4 capas %dx%d RGBA16F (32 MB) %s", kHsAtlas / 2, kHsAtlas / 2, (s_hdBlend && cbOk) ? "listo" : "SIN mezcla o sin cbuffer");
+    s_hdReady.store(s_hdBlend != nullptr && cbOk, std::memory_order_release);
+    return s_hdReady.load();
+}
+bool HeadHairDomActive() { return g_cfg.live[721][3] < 0.5f && g_cfg.live[309][0] >= 0.5f && s_dsv && EnsureHairDom(); }
+ID3D11RenderTargetView* HeadHairDomRTV() { return s_hdRTV; }
+ID3D11BlendState* HeadHairDomBlend() { return s_hdBlend; }
+ID3D11Buffer* HeadHairDomCB(int i) { return (i >= 0 && i < kHsSlots) ? s_hdCb[i] : nullptr; }
+ID3D11ShaderResourceView* HeadHairDomSRV() { return (s_count > 0 && g_cfg.live[721][3] < 0.5f && s_hdReady.load()) ? s_hdSRV : nullptr; }
+void HeadHairDomNoteDraw() { s_hdDraws.fetch_add(1, std::memory_order_relaxed); }
+int HeadHairDomTakeDraws() { return s_hdDraws.exchange(0); }
 bool HeadShadowClearedThisFrame() { return s_clearFrame == PresentNo(); }
 void HeadShadowTessNote(int what) { (what == 0 ? s_tessDraws : what == 1 ? s_tessEarly : s_tessNoDS).fetch_add(1, std::memory_order_relaxed); }
 ID3D11RasterizerState* HeadShadowAtlasRS(ID3D11RasterizerState* cur) {
@@ -499,6 +543,7 @@ void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float 
     s_cascadeDSV.store(nullptr);
     c->ClearDepthStencilView(s_dsv, D3D11_CLEAR_DEPTH, depth, 0);
     if (s_domRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_domRTV, z4); }   // (13/12) mapa de opacidad de las cejas
+    if (s_hdRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_hdRTV, z4); }   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo
 }
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind) { return HeadShadowCascadeProbe(c, dsv, kind) == 0; }   // (03/12) queda por compatibilidad
 void HeadShadowRelease() {
@@ -508,6 +553,9 @@ void HeadShadowRelease() {
     if (s_srv) s_srv->Release(); if (s_dsv) s_dsv->Release(); if (s_tex) s_tex->Release(); s_srv = nullptr; s_dsv = nullptr; s_tex = nullptr;
     if (s_domBlend) s_domBlend->Release(); if (s_domSRV) s_domSRV->Release(); if (s_domRTV) s_domRTV->Release(); if (s_domTex) s_domTex->Release();
     s_domReady.store(false); s_domBlend = nullptr; s_domSRV = nullptr; s_domRTV = nullptr; s_domTex = nullptr; s_domTried = false;
+    for (int i = 0; i < kHsSlots; i++) { if (s_hdCb[i]) s_hdCb[i]->Release(); s_hdCb[i] = nullptr; }   // (15/12 q6o44g)
+    if (s_hdBlend) s_hdBlend->Release(); if (s_hdSRV) s_hdSRV->Release(); if (s_hdRTV) s_hdRTV->Release(); if (s_hdTex) s_hdTex->Release();
+    s_hdReady.store(false); s_hdBlend = nullptr; s_hdSRV = nullptr; s_hdRTV = nullptr; s_hdTex = nullptr; s_hdTried = false;
 }
 
 } // namespace fx

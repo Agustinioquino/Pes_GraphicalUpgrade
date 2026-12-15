@@ -1687,7 +1687,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->hash == 0x63fab7735eee149cULL && ps->repl && s.lastHairCB) { Remember(c, d, true, false, 11); c->PSSetConstantBuffers(11, 1, &s.lastHairCB); }
     // (27/10 c) sombra de la cabeza: el atlas propio (t30) a los 7 shaders del sol reemplazados
     if (ps && ps->repl) { int si = SunPassIndex(ps->hash); if (si >= 0 && si != 7) if (ID3D11ShaderResourceView* hs = HeadShadowSRV()) { Remember(c, d, true, true, 30); c->PSSetShaderResources(30, 1, &hs);
-        if (ID3D11ShaderResourceView* dm = HeadDomSRV()) { Remember(c, d, true, true, 60); c->PSSetShaderResources(60, 1, &dm); } } }   // (13/12) + mapa de opacidad de las cejas (t60)
+        if (ID3D11ShaderResourceView* dm = HeadDomSRV()) { Remember(c, d, true, true, 60); c->PSSetShaderResources(60, 1, &dm); }   // (13/12) + mapa de opacidad de las cejas (t60)
+        if (ID3D11ShaderResourceView* hm = HeadHairDomSRV()) { Remember(c, d, true, true, 63); c->PSSetShaderResources(63, 1, &hm); } } }   // (15/12 q6o44g) + mapa de opacidad de 4 capas del pelo (t63)
     // (12/11 23:45) w447 sombra real en las puntas: el RT2 de las pasadas del sol (el log comprueba que es el t14 de la composicion que se copia)
     // y, en la base de la cancha (5e92 / c956), la copia de esa sombra del cuadro anterior en t48 (la copa del suelo en la sombra, PESSunVisGate)
     if (ps && SunPassIndex(ps->hash) >= 0) GrassSunVisNoteSunPass(c);
@@ -1848,7 +1849,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
-    if (ds.hairTan && !ds.skip) { HairStrandReplay<V>(c, ds); if (ds.hairGeo) HairGeoReplay<V>(c, ds); } \
+    if (ds.hairTan && !ds.skip) { HairStrandReplay<V>(c, ds); HairDomReplay<V>(c, ds); if (ds.hairGeo) HairGeoReplay<V>(c, ds); } \
     if (ds.skinThk && !ds.skip) SkinThkReplay<V>(c, ds); \
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
@@ -2000,6 +2001,58 @@ template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& 
         c->OMSetDepthStencilState(oldDSS, oldRef); if (oldDSS) oldDSS->Release();
     }
     for (auto* r : rt) if (r) r->Release(); if (dsv) dsv->Release();
+}
+// (15/12 q6o44g, Agustin 12:20 "me gusta lo q me propusiste": 3er paso del pelo) MAPA DE OPACIDAD DE 4 CAPAS DEL PELO CON HEBRAS: el mismo
+// DrawIndexed del pelo marcado como modelo con hebras, otra vez por cada caja del atlas de sombras, con el VS del juego (el del pelo, con
+// viento y fisica: la misma posicion que se ilumina) y el b2 de esa caja (headshadow.cpp HeadHairDomCB: mundo -> atlas, m_viewportSize.z
+// = -1 para que pes_hairpx.hlsli abra cada hebra a un texel con su cobertura), pes_hairdom_ps sobre el RGBA16F a media resolucion, mezcla
+// aditiva, sin profundidad (t0 = profundidad del atlas: el PS reparte en 4 capas segun lo que ve primero el sol). Lo leen las pasadas
+// del sol en t63 (pes_hairdom.hlsli). Solo si el atlas ya se limpio en este cuadro. x721 w = 1 lo apaga.
+template<int V> static void HairDomReplay(ID3D11DeviceContext* c, DrawScope& ds) {
+    if (!HeadHairDomActive()) return;
+    const int n = HeadShadowSlots();
+    if (n <= 0 || !HeadShadowClearedThisFrame()) return;
+    ID3D11PixelShader* dps = HairDomPS(); ID3D11ShaderResourceView* adSRV = HeadShadowDepthSRV();
+    ID3D11RenderTargetView* drt = HeadHairDomRTV(); ID3D11BlendState* dbs = HeadHairDomBlend();
+    if (!dps || !adSRV || !drt || !dbs) return;
+    if (!HairStrandIsModel(c, ds.hCnt)) return;
+    ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
+    UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
+    ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
+    ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
+    D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
+    D3D11_RECT scs[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nsc = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetScissorRects(&nsc, scs);
+    ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);
+    ID3D11DepthStencilState* oldDSS = nullptr; UINT oldRef = 0; c->OMGetDepthStencilState(&oldDSS, &oldRef);
+    ID3D11BlendState* oldBS = nullptr; FLOAT oldBF[4] = {}; UINT oldSM = 0; c->OMGetBlendState(&oldBS, oldBF, &oldSM);
+    ID3D11ShaderResourceView* oldT0 = nullptr; c->PSGetShaderResources(0, 1, &oldT0);
+    o_OMSetRT[V](c, 1, &drt, nullptr);
+    o_SetPS[V](c, dps, nullptr, 0);
+    c->PSSetShaderResources(0, 1, &adSRV);
+    { const FLOAT bf[4] = { 0, 0, 0, 0 }; c->OMSetBlendState(dbs, bf, 0xffffffff); }
+    if (ID3D11RasterizerState* rs = HeadShadowAtlasRS(oldRS)) c->RSSetState(rs);   // sin culling (cintas de los dos lados)
+    c->OMSetDepthStencilState(nullptr, 0);
+    static std::atomic<int> s_logged{0};
+    if (s_logged.fetch_add(1) < 1) Log("pelo con hebras: dibujo en el mapa de opacidad de 4 capas (%d cajas, %u indices)", n, ds.hCnt);
+    for (int i = 0; i < n; i++) {
+        ID3D11Buffer* cb = HeadHairDomCB(i); if (!cb) continue;
+        D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
+        vp.TopLeftX *= 0.5f; vp.TopLeftY *= 0.5f; vp.Width *= 0.5f; vp.Height *= 0.5f;   // el mapa es la mitad del atlas
+        D3D11_RECT rc{ (LONG)vp.TopLeftX, (LONG)vp.TopLeftY, (LONG)(vp.TopLeftX + vp.Width), (LONG)(vp.TopLeftY + vp.Height) };
+        c->RSSetViewports(1, &vp); c->RSSetScissorRects(1, &rc);
+        c->VSSetConstantBuffers(2, 1, &cb);
+        if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
+        HeadHairDomNoteDraw();
+    }
+    c->VSSetConstantBuffers(2, 1, &oldB2); if (oldB2) oldB2->Release();
+    c->PSSetShaderResources(0, 1, &oldT0); if (oldT0) oldT0->Release();
+    c->OMSetBlendState(oldBS, oldBF, oldSM); if (oldBS) oldBS->Release();
+    o_OMSetRT[V](c, nrt, rt, oldDsv);
+    o_SetPS[V](c, oldPS, nullptr, 0); if (oldPS) oldPS->Release();
+    if (nvp) c->RSSetViewports(nvp, vps); if (nsc) c->RSSetScissorRects(nsc, scs);
+    c->RSSetState(oldRS); if (oldRS) oldRS->Release();
+    c->OMSetDepthStencilState(oldDSS, oldRef); if (oldDSS) oldDSS->Release();
+    for (auto* r : rt) if (r) r->Release(); if (oldDsv) oldDsv->Release();
 }
 // (14/12 tc7k1c) grosor y curvatura horneados de la piel de la cara (skinthk.cpp): el mismo DrawIndexed de la piel otra vez con
 // pes_skinthk_ps sobre la textura propia, profundidad del juego en modo IGUAL sin escribir, el mapa horneado en t0; despues vuelve todo.
