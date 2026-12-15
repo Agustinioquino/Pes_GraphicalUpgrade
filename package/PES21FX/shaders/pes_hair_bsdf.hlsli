@@ -80,6 +80,9 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   // sombra propia del pelo cae de a poco con el pelo cruzado (od), no de golpe. Solo cuando lo que tapa el sol es el propio pelo (odK:
   // tribuna u otro jugador siguen dando sombra entera). w645 = 1: como antes.
   // (Agustin 08:34: "por ahora esto solo para la cara de messi", "apoyate del dll") solo en pelo de un modelo con hebras reales
+  // (15/12, visto en mi vista previa: el pelo salia canoso) los REFLEJOS (R, TRT) son luz DIRECTA del sol: usan la sombra sin aflojar (visD).
+  // La sombra gradual de abajo vale solo para la luz dispersada entre fibras (difusa), que es la que de verdad llega a las hebras hundidas.
+  float visD = visS;
   if (h.model && IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
     float afS = 0.22 + 0.55 * h.pig * h.pig;
     // (Agustin 08:30: "se siente como si el pelo fuera plano, no pelos individuales con cambios de traspaso de la luz") cada hebra queda
@@ -102,7 +105,13 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float cPhi = dot(Lp, Vp) * rsqrt(dot(Lp, Lp) * dot(Vp, Vp) + 1e-4);
   float cHalf = sqrt(saturate(0.5 + 0.5 * cPhi));
   float R, TT, TRT;
-  { float Mp = PesHbG(B0 * 1.41421356 * max(cHalf, 0.05), sL + sV - a0);
+  // (15/12 q6o44g, Agustin 12:12 sobre mi vista previa: "parece canoso mas que le este dando la luz real", "lo mismo pasa con las cejas")
+  // El reflejo blanco (R) salia ancho y fuerte: sobre pelo castano deja manchas grises = canas. En el pelo real ese reflejo es una
+  // linea fina y lo que mas se ve es el segundo reflejo, que sale con el color del pelo. En modelos con hebras reales (pelo, barba y
+  // cejas 3D del modelo): R al 60 % del ancho con la misma altura y al 45 % de fuerza, y el segundo reflejo (TRT) x 1.5.
+  bool mdl = h.model && IniParams.Load(int2(645, 0)).w < 0.5;
+  float nwR = mdl ? 0.6 : 1.0;
+  { float Mp = PesHbG(B0 * nwR * 1.41421356 * max(cHalf, 0.05), sL + sV - a0) * nwR;
     R = Mp * 0.25 * cHalf * PesHbF(sqrt(saturate(0.5 + 0.5 * VoL))); }
   { float Mp = PesHbG(B1, sL + sV - a1);
     float np = 1.19 / cD + 0.36 * cD, a = 1.0 / np;
@@ -118,7 +127,13 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
 
   // --- luz dispersada entre fibras: envuelve mas en el pelo claro y sigue la direccion de las hebras (Kajiya) ---
   float w = 0.10 + 0.20 * h.pig;   // (2a vuelta, Agustin: "antes no se veia mejor?") menos envolvente: el peinado conserva su volumen
-  float wrapN = saturate((dot(N, L) + w) / (1.0 + w));
+  // (15/12 q6o44g, Agustin 12:20: "toma lo que sirva para el sombreado, la reaccion a la luz") NORMAL DE FIBRA (Karis 2016, pelo de Unreal):
+  // una fibra es un cilindro, no tiene una cara; la luz difusa entre fibras se calcula con la normal que mira a la camara alrededor de la
+  // hebra, no con la de la cinta (que es plana y gira al azar de una hebra a otra: salpicado claro / oscuro, "pelo plano"). En modelos
+  // con hebras reales se mezcla mitad y mitad: la cinta deja de leerse como tira y el volumen del peinado (normal del modelo) se conserva.
+  float3 Nd = N;
+  if (mdl) { float3 Nf = V - T * dot(V, T); Nd = normalize(lerp(N, Nf * rsqrt(max(dot(Nf, Nf), 1e-4)), 0.5)); }
+  float wrapN = saturate((dot(Nd, L) + w) / (1.0 + w));
   float kaj = sqrt(saturate(1.0 - sL * sL));
   float Dms = wrapN * lerp(1.0, kaj, 0.45) * (0.80 + 0.40 * h.jit);   // hebras claras y oscuras mezcladas
 
@@ -145,9 +160,55 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     float3 sig = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);   // absorcion relativa al verde: eumelanina (oscuro) .. feomelanina (claro)
     ttC = exp(-sig * (0.18 + 0.24 * nf));
   }
+  // (15/12 q6o44g, Agustin 11:56: "un poco de ese estilo de como la luz afecta al pelo en el FC") HALO DE CONTORNO, lo que
+  // mas marca el pelo de hebras de los juegos actuales (pelo de hebras de Frostbite, grooms de Unreal): 1. las hebras del CONTORNO del
+  // peinado (vistas de canto, poco pelo detras) se encienden con el sol de costado o de atras, no solo a contraluz perfecto: un halo
+  // suave que despega la cabeza del fondo.
+  // Solo modelos con hebras reales; w645 = 1: como antes. Fuerzas moderadas (pedido: "un poco").
+  float sheen = 0.0;
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5) {
+    float fr = 1.0 - saturate(abs(dot(N, V))); fr = fr * fr * fr;          // hebra de canto = contorno del peinado
+    float back = saturate(0.5 - 0.5 * VoL);                                // 0 sol detras de la camara .. 1 sol de frente a la camara
+    float visR = od >= 0.0 ? lerp(1.0, exp(-od * 0.5), odK) : 1.0;          // poco pelo entre el sol y la hebra
+    float relH = min(0.8 * rsqrt(lum), 4.5);
+    tt += 0.28 * fr * (0.25 + 0.75 * back) * visR * relH * shadowEng * gT;   // (Agustin 11:57: "no tan notorio") a la mitad
+    // (la banda de brillo ancha se saco: en mi vista previa dejaba el pelo castano canoso; queda solo el halo de contorno)
+  }
   tt = tt / (1.0 + 0.35 * tt);                                             // a contraluz perfecto no quema: el color del pelo se sigue viendo
-  dif = lightC * (Dms * visS + PES_HB_PI * TRT * relTRT * visS * gR + tt * ttC);
-  spc = lightC * (PES_HB_PI * R * visS * gR * 1.6);
+  // (15/12 q6o44g, Agustin 11:52: "un color mas realista con la luz del sol cuando pega en distintas partes del pelo ... donde hay mas pelo
+  // la luz absorbe mas y se oscurece") COLOR SEGUN CUANTO PELO CRUZO EL SOL. La luz que llega a una hebra hundida en el peinado ya choco
+  // con otras: cada choque le saca mas azul que rojo (melanina), asi que ahi el pelo se ve mas oscuro, mas calido y mas saturado. La hebra
+  // que asoma (od cerca de 0: puntas, borde, nacimiento, mechones finos) recibe el sol casi entero: mas clara y con el color del sol.
+  // Misma medida de pelo cruzado (od) que la sombra en volumen. Solo modelos con hebras reales; w645 = 1: como antes.
+  float3 msC = 1.0;
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
+    float nfD = min(od * (0.35 + 1.30 * h.jit), 3.0);
+    float3 sigD = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);
+    // (Agustin 11:53: "me gusta el color igual ahora pero mejorandolo un poco") suave: el color del pelo de la textura sigue mandando
+    msC = exp(-sigD * 0.21 * nfD) * lerp(1.0 + 0.15 * thin, 0.94, saturate(nfD / 2.0));
+    msC = lerp(1.0, msC, odK);
+  }
+  // (Agustin 11:53: "le falta un poco del efecto de la melanina en el pelo") MELANINA POR HEBRA: en una cabeza real no todas las fibras
+  // tienen la misma carga de pigmento: unas salen algo mas claras y calidas, otras mas oscuras y frias. Cada hebra del modelo (h.jit, su
+  // numero propio) corre su color por la misma curva de absorcion de la melanina. Con el promedio en 1: el color del pelo no cambia.
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5) {
+    float3 sigH = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);
+    float mj = (h.jit - 0.5) * 0.55;
+    msC *= exp(-sigH * mj) * (1.0 - 0.35 * mj);
+  }
+  // (Agustin 11:55: "reflejos") LOS DOS REFLEJOS DEL PELO REAL, hebra por hebra. El primero (R) rebota en la cuticula: blanco, del color
+  // del sol. El segundo (TRT) entra a la fibra, rebota adentro y sale corrido hacia la punta: sale TENIDO por la melanina (dorado /
+  // cobrizo en castano) y con destellos, porque cada fibra es un poco eliptica y lo manda a un angulo propio. Con cintas que son
+  // hebras de verdad se le da a cada una su fuerza (destellos) y su tinte; el promedio queda como estaba.
+  float3 trtC = 1.0; float glR = 1.0;
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5) {
+    float3 sigT = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);
+    float g = frac(h.jit * 7.31 + 0.37);                                   // otro numero al azar de la misma hebra
+    trtC = exp(-sigT * 0.45) * (0.55 + 1.5 * g * g) * 1.5;                 // dos pasadas por la fibra: mas calido; destellos; x 1.5 (ver R)
+    glR = (0.80 + 0.40 * h.jit) * 0.45;
+  }
+  dif = lightC * (Dms * visS * msC + PES_HB_PI * TRT * relTRT * visD * gR * trtC + tt * ttC);
+  spc = lightC * (PES_HB_PI * (R * glR + sheen) * visD * gR * 1.6);
   // (14/12, pedido del hilo padre para las pruebas por tema) VISTAS DE DIAGNOSTICO, fila 641.y: 1 = direccion de cada hebra en color
   // (vista de la pasada de luz, 0.5 + 0.5 T), 2 = pigmento (rojo) y numero de hebra (verde), 3 = solo la luz de fibras (R + TT + TRT,
   // sin la difusa entre fibras). Van al buffer de luz difusa (la composicion las multiplica por el color del pelo) y sin brillo.
@@ -155,7 +216,7 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   if (dbgV > 0.5) {
     if (dbgV < 1.5) { dif = T * 0.5 + 0.5; spc = 0.0; }
     else if (dbgV < 2.5) { dif = float3(h.pig, h.jit, 0.0); spc = 0.0; }
-    else { dif = lightC * (PES_HB_PI * TRT * relTRT * visS * gR + tt * ttC); }
+    else { dif = lightC * (PES_HB_PI * TRT * relTRT * visD * gR * trtC + tt * ttC); }
   }
 }
 #endif

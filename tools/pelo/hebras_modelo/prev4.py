@@ -56,14 +56,31 @@ def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.
     npp=1.19/cD+0.36*cD; hh=cHalf*(1+(1/npp)*(0.6-0.8*cPhi)); f=Fr(cD*np.sqrt(np.clip(1-hh*hh,0,1))); TT=G(B1,sL+sV-a1)*np.exp(-3.65*cPhi-3.98)*(1-f)**2
     f=Fr(cD*0.5); TRT=G(B2,sL+sV-a2)*np.exp(17*cPhi-16.78)*(1-f)**2*f
     relTT=1.4*lum**0.25; relTRT=np.clip(lum**(0.8/cD-1),0.5,2.5)
-    w=0.10+0.20*pig; wrapN=np.clip(((N*L).sum(-1)+w)/(1+w),0,1); Dms=wrapN*(1+0.45*(np.sqrt(np.clip(1-sL*sL,0,1))-1))*(0.8+0.4*jit)
+    Nd=N
+    if real==2 and os.environ.get('NFIB','1')=='1':      # normal de fibra (Karis): mitad normal de la cinta, mitad la que mira a la camara alrededor de la hebra
+        Nf=nz(V-T*(V*T).sum(-1,keepdims=True)); Nd=nz(0.5*N+0.5*Nf)
+    w=0.10+0.20*pig; wrapN=np.clip(((Nd*L).sum(-1)+w)/(1+w),0,1); Dms=wrapN*(1+0.45*(np.sqrt(np.clip(1-sL*sL,0,1))-1))*(0.8+0.4*jit)
     tt=np.pi*TT*relTT*visTT*HTx; ttC=np.ones(T.shape[:-1]+(3,),np.float32)
     if real:
         nf=np.minimum(od,3.0); af=0.22+0.55*pig*pig; visMS=(np.exp(-od*(1-af))-np.exp(-od))*odK; Bm=np.sqrt(B1*B1+0.05*nf); Nm=np.clip(0.5-0.5*cPhi,0,1)
         relR=np.maximum(relTT,np.minimum(0.8/np.sqrt(lum),4.5)); tt=tt*(relR/relTT)+np.pi*0.35*G(Bm,sL+sV-a1)*Nm*Nm*relR*visMS*HTx
         sig=np.array([-0.42,0.0,0.95],np.float32)*(1-pig[...,None])+np.array([-0.30,0.0,0.62],np.float32)*pig[...,None]; ttC=np.exp(-sig*(0.18+0.24*nf)[...,None])
-    tt=tt/(1+0.35*tt)
-    return (Dms*visS+np.pi*TRT*relTRT*visS)[...,None]+tt[...,None]*ttC, (np.pi*R*visS*1.6)[...,None]
+    sheen=0.0
+    if real==2:                                          # halo de contorno + banda de brillo ancha (estilo pelo de hebras de los juegos actuales)
+        fr=(1-np.clip(np.abs((N*V).sum(-1)),0,1))**3; back=np.clip(0.5-0.5*VoL,0,1); visR=1+(np.exp(-od*0.5)-1)*odK
+        tt=tt+0.28*fr*(0.25+0.75*back)*visR*np.minimum(0.8/np.sqrt(lum),4.5)*shadowAll*HTx
+    tt=tt/(1+0.35*tt); msC=1.0; visD=visS
+    if real==2:                                          # (15/12) modelo con hebras: sombra propia gradual por hebra + color segun el pelo cruzado (msC)
+        afS=0.22+0.55*pig*pig; odJ=od*(0.35+1.30*jit); visD=visS; visS=np.maximum(visS,odK*np.exp(-odJ*(1-afS))*0.85); nfD=np.minimum(odJ,3.0)
+        sigD=np.array([-0.42,0.0,0.95],np.float32)*(1-pig[...,None])+np.array([-0.30,0.0,0.62],np.float32)*pig[...,None]
+        k=np.clip(nfD/2.0,0,1); msC=np.exp(-sigD*0.21*nfD[...,None])*((1+0.15*thin)*(1-k)+0.94*k)[...,None]; msC=1+(msC-1)*odK[...,None]
+        mj=(jit-0.5)*0.55; msC=msC*np.exp(-sigD*mj[...,None])*(1-0.35*mj)[...,None]            # melanina distinta en cada hebra
+    trtC=1.0; glR=1.0
+    if real==2:                                          # reflejos por hebra: segundo reflejo tenido por la melanina y con destellos
+        g=np.mod(jit*7.31+0.37,1.0); trtC=np.exp(-sigD*0.45)*(0.55+1.5*g*g)[...,None]*float(os.environ.get('TRTK','1.5')); glR=(0.80+0.40*jit)*float(os.environ.get('RK','0.45'))
+        nw=float(os.environ.get('RN','0.6'))                # reflejo blanco mas angosto (x nw el ancho) con la misma altura
+        if nw!=1.0: R=G(B0*nw*1.41421356*np.maximum(cHalf,0.05),sL+sV-a0)*nw*0.25*cHalf*Fr(np.sqrt(np.clip(0.5+0.5*VoL,0,1)))
+    return (Dms*visS)[...,None]*msC+(np.pi*TRT*relTRT*visD)[...,None]*trtC+tt[...,None]*ttC, (np.pi*(R*glR+sheen)*visD*1.6)[...,None]
 def sweat_maps(sc,amount,face_fmdl='/tmp/mr/orig/face_high.fmdl',res=2048,seed=4):
     """Transpiracion como la arma el mod (5ce3 + pes_sweat2): pelicula por zonas (frente, nariz y labio de arriba primero) y perlado de
     gotitas quietas de 0.35 a 0.6 mm, alguna mas grande. Devuelve en la UV de la cara: pelicula 0..1 y altura de las gotas en mm."""
@@ -166,7 +183,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     TT=(np.clip(-(L*Vw).sum(-1),0,1)**3)[...,None]*np.exp(-thick[...,None]*300)*np.sqrt(hc)*1.6
     colH=hc*(difH*sunc*0.9+Ea*1.6)+(0.045*cR[...,None]**70+0.30*hc*cR[...,None]**12)*shh*sunc+TT*sunc
     if getattr(sc,'hmod',0):                             # luz del pelo con la cuenta del mod (pes_hair_bsdf.hlsli PesHairLight); hmod 2 = con la translucidez real (w645)
-        dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,sc.hmod==2)
+        dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
         colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
     col=np.where(ishair[...,None],colH,colS)
     for c in EYE:
@@ -197,7 +214,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bg=cv2.resize(bg,(W,H),interpolation=cv2.INTER_LINEAR)
     col=np.where(m[...,None],col,bg); col=aces(col*expo)**(1/2.2)
     return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
-VIEWS={'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=1800,cy=1.69,cz=0.05),
+VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,cy=1.775,cz=0.10),      # (15/12) linea del nacimiento del pelo en la frente
+       'pelo_luz_sol_de_frente':dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=2100,cy=1.775,cz=0.03),   # (15/12) el mismo pelo con cuatro luces: color
+       'pelo_luz_sol_alto':dict(yaw=-30,pitch=-6,sunAz=-10,sunEl=72,fpx=2100,cy=1.775,cz=0.03),
+       'pelo_luz_sol_bajo_de_costado':dict(yaw=-30,pitch=-6,sunAz=-110,sunEl=11,fpx=2100,cy=1.775,cz=0.03,expo=0.8),
+       'pelo_luz_contraluz':dict(yaw=-30,pitch=-6,sunAz=140,sunEl=26,fpx=2100,cy=1.775,cz=0.03,expo=0.85),
+       'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=1800,cy=1.69,cz=0.05),
        'contraluz':dict(yaw=24,pitch=-3,sunAz=152,sunEl=30,fpx=1800,cy=1.69,cz=0.05,expo=0.85),
        'ojos_y_cejas_sol_alto':dict(yaw=12,pitch=-2,sunAz=-38,sunEl=56,fpx=3800,cy=1.705,cz=0.12),
        'pelo_contraluz':dict(yaw=18,pitch=-6,sunAz=168,sunEl=24,fpx=2500,cy=1.765,cz=0.02,expo=0.9),
