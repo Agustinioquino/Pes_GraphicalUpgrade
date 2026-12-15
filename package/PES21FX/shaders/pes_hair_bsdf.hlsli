@@ -80,7 +80,10 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   // tribuna u otro jugador siguen dando sombra entera). w645 = 1: como antes.
   if (IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
     float afS = 0.22 + 0.55 * h.pig * h.pig;
-    visS = max(visS, odK * exp(-od * (1.0 - afS)) * 0.85);
+    // (Agustin 08:30: "se siente como si el pelo fuera plano, no pelos individuales con cambios de traspaso de la luz") cada hebra queda
+    // a otra hondura del mechon: la que asoma recibe casi todo el sol y la de al lado, mas hundida, bastante menos (h.jit = numero de hebra)
+    float odJ = od * (0.35 + 1.30 * h.jit);
+    visS = max(visS, odK * exp(-odJ * (1.0 - afS)) * 0.85);
   }
 
   // --- los tres lobulos (Marschner con la aproximacion de Karis) ---
