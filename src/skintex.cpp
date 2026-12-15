@@ -372,6 +372,7 @@ static bool BtKeyOf(ID3D11DeviceContext* c, BtKey* k) {
     k->b = b; k->f = f; return true;
 }
 ID3D11Buffer* BodyTexNoneCB() { return s_btNoneCB; }
+int BodyTexPartOf(UINT indexCount) { return BtPartOf(indexCount); }
 
 // dibujo de la piel del cuerpo (hooks.cpp, VS 1c02a92a + PS aa7d1833, DrawIndexed): cuadro de este cuerpo o -1; *cbOut = b8 del PS (siempre),
 // *partOut = parte, *measOut = columna de la medida (-1 = no medir)
