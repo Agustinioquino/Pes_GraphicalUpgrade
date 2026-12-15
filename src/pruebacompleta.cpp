@@ -302,6 +302,9 @@ static const PcTema kTemas[] = {
     // tarjeta del menu de pelo dada vuelta y cada opcion, con el sol en varias posiciones (contraluz, de costado, de frente) y las vistas de
     // hebras (direccion, pigmento, solo la luz de fibras). Va antes de la seccion Debug para no correr sus numeros
     { "Pelo a la luz: tarjetas y hebras", "pelo_luz", "pelo", "pelo|hebra|barba", "ceja|pesta|vello|viento|fisica", "pelo", true, false, false },
+    // (15/12 q6o44g, Agustin: "y una para probar las sombras de boca con respecto a la direccion del sol") las mismas tarjetas de "Boca y
+    // dientes", pero con el sol en varias posiciones: la sombra de los labios sobre los dientes y la oclusion de adentro segun de donde viene la luz
+    { "Boca: sombras segun el sol", "boca_sol", "", "boca|diente|encia|lengua|labio", "gesto|expresi", "boca", true, false, false },
     // (08/12 xkjcco, Agustin: "crea en la seccion de pruebas automaticas una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los
     // detalles del kit") van aparte en el menu (PruebaDebug*): ademas de las tarjetas y las vistas, cada uno guarda datos propios cuadro a cuadro
     // (sonda.csv) para que los hilos verifiquen un cambio con fotos y numeros sin pedirle pruebas a mano. Tope de fotos: la carpeta capturas ya
