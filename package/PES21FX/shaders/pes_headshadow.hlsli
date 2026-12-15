@@ -235,7 +235,11 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   float farK = blkM > 0.0 ? saturate((blkM - front) / 0.5) : 0.0;
   g_pesTsmSun = lerp(1.0, m2, farK);
   float k = kind == 0 ? ib * lerp(1.0, saturate(U.y), fW) : ib;
-  keepK = kind == 0 ? fW * k : 0.0;
+  // (15/12 tc7k1c, prueba tema_sombras 15/12 de Agustin: "la sombra propia de la cabeza no hace nada") con la tarjeta prendida el pelo y la
+  // barba quedaban MAS CLAROS que apagada: dentro de la caja se descartaba entera la sombra de contacto de la piel y el pelo (keepK) y el
+  // atlas, aunque no viera ese detalle fino (nariz sobre la mejilla, mechon sobre la frente), la reemplazaba por luz. Ahora la de contacto se
+  // descarta solo donde el atlas YA da sombra (para no oscurecer dos veces); donde el atlas ve sol, el detalle de contacto se queda
+  keepK = kind == 0 ? fW * k * (1.0 - saturate(v)) : 0.0;
   return sqrt(saturate(lerp(m2 * v, lerp(v, min(v, m2), farK), k)));
 }
 #endif
