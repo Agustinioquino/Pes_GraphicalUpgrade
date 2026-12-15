@@ -167,6 +167,12 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
       // (13/12 tc7k1c) linea dura en la frente y el costado de la nariz: en el terminador (N.L cerca de 0) lo que tapa es la propia piel a pocos mm;
       // ahi la caida la da la curva de la piel (luz que se dispersa), no un corte de sombra. w626 = 1 vuelve al corte.
       if (facePhys && IniParams.Load(int2(626, 0)).w < 0.5) lit = lerp(lit, 1.0, (1.0 - smoothstep(0.004, 0.020, dBlk)) * (1.0 - smoothstep(0.05, 0.30, nDotL)));
+      // (15/12 tc7k1c, Agustin: "el uniforme como tiene pocos poligonos las sombras se ven mal") SOMBRA DEL KIT EN TRIANGULOS: la luz usa la
+      // normal suave de la tela, pero la sombra sale de la malla plana; en el terminador (N.L cerca de 0) cada triangulo de la camiseta que
+      // mira apenas de espaldas al sol se tapa a si mismo y la sombra sale con la forma de los poligonos ("shadow terminator", Hanika 2021).
+      // Lo que tapa a menos de 3-5 cm en esa franja es la propia tela del mismo pliegue: ahi la caida la da la normal suave (N.L), no un
+      // corte. La manga sobre el brazo, el brazo sobre el torso o el menton sobre el pecho (mas de 5 cm) no cambian. w626 = 1 vuelve al corte.
+      if (kind == 1 && IniParams.Load(int2(626, 0)).w < 0.5) lit = lerp(lit, 1.0, (1.0 - smoothstep(0.030, 0.050, dBlk)) * (1.0 - smoothstep(0.08, 0.40, nDotL)));
     }
     // (13/12 hilo cejas, Agustin: "las cejas con hebras no tienen translucidez") la luz que CRUZA los pelos de la ceja: exp(-densidad del
     // mapa de opacidad). La piel de abajo recibe toda la atenuacion; una hebra (delante de la piel del atlas, que ya no tiene hebras)
