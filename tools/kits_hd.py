@@ -118,20 +118,25 @@ def paste_vector(rgb, png, kbox):
     Agustin 15/12: pegar la foto quedaba mal ("el metodo de plasmarlo es bastante malo") -> dibujo limpio + su propia altura."""
     h, w = rgb.shape[:2]
     km = print_mask_in_box(rgb, kbox)
-    if km.sum() < 50: print('   dibujo: estampado no encontrado en', kbox); return rgb, None, None
+    if km.sum() < 50: print('   dibujo: estampado no encontrado en', kbox); return rgb, None, None, None
     ys, xs = np.nonzero(km); ky0, ky1, kx0, kx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     size = (kx1 - kx0, ky1 - ky0)
     im = Image.open(png).convert('RGBA')
+    bb = im.getchannel('A').point(lambda v: 255 if v > 24 else 0).getbbox()   # solo el parche (sin el margen vacio del dibujo)
+    crop = lambda x: x.crop(bb) if bb else x
+    im = crop(im)
     art = np.asarray(im.resize(size, Image.LANCZOS), np.float32) / 255
     hp = png[:-4] + '_altura.png'
-    hg = np.asarray(Image.open(hp).convert('L').resize(size, Image.LANCZOS), np.float32) / 255 if os.path.exists(hp) else art[..., 3] * 0.5
+    hg = np.asarray(crop(Image.open(hp).convert('L')).resize(size, Image.LANCZOS), np.float32) / 255 if os.path.exists(hp) else art[..., 3] * 0.5
+    mp = png[:-4] + '_mat.png'   # material por pixel (formato del _mat: R rough, G spec, B tipo, A peso), si el dibujo lo trae
+    mt = np.asarray(crop(Image.open(mp).convert('RGBA')).resize(size, Image.NEAREST), np.float32) / 255 if os.path.exists(mp) else None
     al = art[..., 3:4]
     # tono del kit: el dibujo se lleva al color medio del parche viejo (misma luz / mismo oro que el resto de la textura del kit)
     # (solo el oro: lo crema queda crema)
     def sat(c): return (c.max(-1) - c.min(-1)) / np.maximum(c.max(-1), 1e-3)
     kd = rgb[ky0:ky1, kx0:kx1]
     sk = km[ky0:ky1, kx0:kx1] & (sat(kd) > 0.3); sa = (al[..., 0] > 0.5) & (sat(art[..., :3]) > 0.3)
-    if sk.sum() > 20 and sa.sum() > 20:
+    if mt is None and sk.sum() > 20 and sa.sum() > 20:   # con material propio el color ya viene medido de la foto
         g = kd[sk].mean(0) / np.maximum(art[..., :3][sa].mean(0), 1e-3)
         wgt = np.clip((sat(art[..., :3]) - 0.15) / 0.2, 0, 1)[..., None]
         art[..., :3] = np.clip(art[..., :3] * (1 + wgt * (0.55 * (g - 1))), 0, 1)
@@ -151,8 +156,10 @@ def paste_vector(rgb, png, kbox):
     out[Y0:Y1, X0:X1] = np.clip(win * (1 - A[..., None]) + ART * A[..., None], 0, 1)
     m = np.zeros((h, w), bool); m[ky0:ky1, kx0:kx1] = al[..., 0] > 0.5
     H = np.zeros((h, w), np.float32); H[ky0:ky1, kx0:kx1] = hg * al[..., 0]
+    M = None
+    if mt is not None: M = np.zeros((h, w, 4), np.float32); M[ky0:ky1, kx0:kx1] = mt
     print('   dibujo pegado en %d x %d px' % size)
-    return out, m, H
+    return out, m, H, M
 
 
 def print_mask_in_box(rgb, box):
@@ -208,7 +215,7 @@ def kit_maps(bsm, scale, escudo_box, zonas=None, extra=None):
         escudo_box = None
     elif mask.mean() < 0.0005 and escudo_box:   # (14/12) kits de Dream Patch: alfa vacia, el escudo viene pintado en el color
         mask = print_mask_in_box(bsm[..., :3], escudo_box)
-    for t, em, eh in (extra or []):   # (15/12) estampados redibujados: su silueta y su tipo exactos
+    for t, em, eh, emt in (extra or []):   # (15/12) estampados redibujados: su silueta y su tipo exactos
         if ztipo is None: ztipo = np.full((h, w), '', object)
         mask = mask | em; ztipo[em] = t
         escudo_box = None
@@ -243,7 +250,7 @@ def kit_maps(bsm, scale, escudo_box, zonas=None, extra=None):
     hc = bevel(crest, 3.0 * scale) * 0.8 + color_layers(rgb, crest) * 0.35 + detail * crest * 2.0
     hd = bevel(rest, 1.5 * scale) * 0.6 + color_layers(rgb, rest) * 0.12
     hc = ndimage.gaussian_filter(hc, 0.6 * scale); hd = ndimage.gaussian_filter(hd, 0.5 * scale)
-    for t, em, eh in (extra or []):   # altura propia del dibujo: cada capa es una almohadilla de hilo (bordado) o un escalon (resto)
+    for t, em, eh, emt in (extra or []):   # altura propia del dibujo: cada capa es una almohadilla de hilo (bordado) o un escalon (resto)
         hh = ndimage.gaussian_filter(eh, 0.9 * scale) * 1.1 + bevel(em, 2.0 * scale) * 0.35
         if t == 'bordado': hc = np.where(em, hh, hc)
         else: hd = np.where(em, hh, hd)
@@ -260,6 +267,8 @@ def kit_maps(bsm, scale, escudo_box, zonas=None, extra=None):
         for t, (r, g) in MAT_TIPO.items():
             zz = ztipo == t
             if zz.any(): m[zz, 0] = r; m[zz, 1] = g; m[zz, 2] = TIPOS[t]; m[zz, 3] = 0.9
+    for t, em, eh, emt in (extra or []):   # material por pixel del dibujo (flock / hilo metalizado...)
+        if emt is not None: m[em] = emt[em]
     m[..., 3] = ndimage.gaussian_filter(m[..., 3], 0.7)
     vista = rgb.copy() * 0.5
     vista[crest] = vista[crest] * 0.4 + np.array([0.9, 0.1, 0.1]) * 0.6
@@ -472,8 +481,8 @@ def main():
                     for fb, kb in fz: rgb = paste_photo(rgb, foto, fb, kb)
                 extra = []
                 for dp, kb, dt in dib:
-                    rgb, em, eh = paste_vector(rgb, dp, tuple(float(v) for v in kb.split(',')))
-                    if em is not None: extra.append((dt, em, eh))
+                    rgb, em, eh, emt = paste_vector(rgb, dp, tuple(float(v) for v in kb.split(',')))
+                    if em is not None: extra.append((dt, em, eh, emt))
                 big = np.concatenate([rgb, up_alpha(b[..., 3:4], size)], -1)
                 write_dds(out(kid + '_bsm_4k.dds'), mips(big), 99 if srgb else 98)
                 sp = os.path.join(org, kid + '_srm.dds')
