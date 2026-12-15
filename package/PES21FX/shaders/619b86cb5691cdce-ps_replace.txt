@@ -2517,6 +2517,7 @@ void main(
     r0.xyw = diffC * aoD + specC * aoS;
   } else {
     r1.xyz = r7.xyz * r2.xyz * f655 + r1.xyz;   // (15/12 c) 655 sin w48 (1 sin sonda)
+    pesVAoD = occRGB * f655; pesVRaw = aoRaw; pesVDif = r2.xyz * occRGB * f655; pesVSpc = r1.xyz - r7.xyz * r2.xyz * f655;   // (15/12 c) 615: las vistas 1 / 11 / 12 tambien sin w48 (antes negras)
     r0.xyw = r1.xyz * occRGB;
   }
   { // === PES21 reflejos del cielo (21/10, 151) ===
