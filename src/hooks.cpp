@@ -2522,6 +2522,7 @@ static void HookFactory(IDXGIFactory* fac) {
 // ---------------------------------------------------------------- Present
 // 19/10: copia de la imagen final de cada cuadro (antes del menu), como recurso con nombre "pes_frame" para las reglas
 // (srv = N pes_frame): la usan los reflejos en espacio de pantalla de los ojos. Se renueva en cada Present.
+static bool s_focusedNow = false;   // (15/12 wa64mk) ventana del juego al frente (teclas de la foto en 2K)
 static ID3D11Texture2D* s_frameTex = nullptr; static UINT s_frameW = 0, s_frameH = 0; static DXGI_FORMAT s_frameFmt = DXGI_FORMAT_UNKNOWN;
 static void FrameCopyPresent(IDXGISwapChain* sc) {
     if (!g_dev.dev || !g_dev.imm || !g_cfg.optPresent) return;
@@ -2742,7 +2743,8 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     }
     DXGI_SWAP_CHAIN_DESC sd; sc->GetDesc(&sd);
     g_bbW = sd.BufferDesc.Width; g_bbH = sd.BufferDesc.Height;
-    PollKeys(GetForegroundWindow() == sd.OutputWindow);
+    s_focusedNow = GetForegroundWindow() == sd.OutputWindow;
+    PollKeys(s_focusedNow);
     // copias de cbuffers de luz que no se renovaron en el ultimo cuadro (menus 3D, editor, pre-partido: no corre la
     // pasada de luz del sol): se ponen en cero para que los efectos que las leen se apaguen en vez de usar el sol
     // del ultimo partido
@@ -2841,7 +2843,8 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     { GpuZoneScope gz_(g_dev.imm, kGzFrameCopy); FrameCopyPresent(sc); }   // antes del menu, para que el menu no se refleje en los ojos
     AsyncShotPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzRing); RingPresent(sc); }       // (24/10 e) aro del musculo sobre la imagen final (antes de las capturas y del menu)
-    AutoCapturePresent(s_frameTex);
+    SuperShotPresent(s_frameTex, s_focusedNow);   // (15/12 wa64mk) foto en 2K (Ctrl + Alt + K)
+    if (!SuperShotBusy()) AutoCapturePresent(s_frameTex);   // durante la foto en 2K no: la serie A/B cambia opciones
     PanelPresent(s_frameTex);   // (08/11) panel en vivo: recargas pedidas por HTTP y capturas (panel.cpp)
     FisicoCapturePresent(s_frameTex);   // (26/10 c) paginas del menu Fisico
     DebugVistaPresent(s_frameTex);   // (14/12 tc7k1c) vistas de depuracion con texto: lee el cuadro para el % de pantalla de cada color (debugvista.cpp)
