@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
+constexpr int kParamCount = 650;   // (15/12 68b8mw) 649 = AJUSTE DEL OJO AL HUECO (VS 69758ab9): x tamano del globo (0 = 1.06), y adelante mm (0 = 0.5), z arriba mm, w = 1 apaga
+// antes: constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
 // antes: constexpr int kParamCount = 648;   // (15/12 tc7k1c) 647 = LUZ EN LAS PUNTAS DEL CESPED (619b): x = 1 apaga, y fuerza (0 = 1), z dorado de la punta (0 = 1)
 // antes: constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
 // antes: constexpr int kParamCount = 646;   // (14/12 q6o44g) 645 = MAPAS DE PIEL PROPIOS DE UNA CARA (skinown.cpp, PES21FX\\mapas_piel\\<id>.dds): x = 1 apaga, y fuerza de la oclusion (0 = 0.55; negativo = sin)
