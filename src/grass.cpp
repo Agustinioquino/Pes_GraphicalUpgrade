@@ -877,7 +877,7 @@ void GrassFrameBoundary(UINT flags) {
     // 3D y abajo solo tarjetas. y = umbral con el que se conto (0 = sin dato: el VS baja las tarjetas como antes). El VS (y403) baja el
     // relleno solo donde las hojas estan de verdad. Sin el pasto del mod: sin dato
     { float* R = g_cfg.live[648]; const bool okE = on && s_cs && s_bladeEdgeThr.load() > 1.0f;
-      R[0] = okE ? s_bladeEdge.load() : 0.0f; R[1] = okE ? s_bladeEdgeThr.load() : 0.0f; R[2] = R[3] = 0.0f; }
+      R[0] = okE ? s_bladeEdge.load() : 0.0f; R[1] = okE ? s_bladeEdgeThr.load() : 0.0f; }   // (15/12) z / w son de filmtone.cpp (exposicion de la cara)
     g_grassPatchesLastFrame = s_lastCount;
 }
 

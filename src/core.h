@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
+constexpr int kParamCount = 652;   // (15/12 tc7k1c) 651 = EXPOSICION DE LA CARA EN PRIMER PLANO (filmtone.cpp: x = 1 apaga, y EV maximo 0 = 0.4, z contraste desde el que actua 0 = 3, w codo de las luces 0 = 1); 649 / 650 reservadas para el hilo de los ojos; 648.z / w los escribe la DLL (EV de la cara aplicado, codo aplicado)
+// antes: constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
 // antes: constexpr int kParamCount = 648;   // (15/12 tc7k1c) 647 = LUZ EN LAS PUNTAS DEL CESPED (619b): x = 1 apaga, y fuerza (0 = 1), z dorado de la punta (0 = 1)
 // antes: constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
 // antes: constexpr int kParamCount = 646;   // (14/12 q6o44g) 645 = MAPAS DE PIEL PROPIOS DE UNA CARA (skinown.cpp, PES21FX\\mapas_piel\\<id>.dds): x = 1 apaga, y fuerza de la oclusion (0 = 0.55; negativo = sin)
@@ -288,6 +289,7 @@ void UpdateClothFit(double t);
 double Now();
 float LightMeterGrassFrac();                      // (13/12 tc7k1c) lightmeter.cpp: fraccion de pantalla con pasto (-1 = sin dato)
 float LightMeterSkinSunFrac();                   // (14/12 68b8mw) lightmeter.cpp: fraccion de la piel visible al sol / luz principal (-1 = sin dato)
+float LightMeterSkinContrast(float* skinPts);     // (15/12 tc7k1c) lightmeter.cpp: piel al sol / piel en sombra (-1 = sin dato); skinPts = puntos de piel medidos
 // presets por estadio (presets.cpp)
 bool ReadPreset(const std::wstring& path, PresetFile& out);
 bool ApplyPresetFile(const std::string& file);

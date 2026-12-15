@@ -62,6 +62,16 @@ float LightMeterSkinSunFrac() {
     float n = s_res.n[2] + s_res.n[3];
     return n >= 300.0f ? s_res.n[2] / n : -1.0f;
 }
+// (15/12 tc7k1c, Agustin: "la exposicion automatica debe ser de cerca cuando las sombras son muy marcadas") contraste de la piel visible:
+// luz que recibe la piel al sol / la de la piel en sombra (irradiancia, sin la textura). -1 = sin dato (menos de 150 puntos de cada lado o
+// lectura de hace mas de 1 s). Junto con cuanta pantalla es piel (puntos de la muestra) para saber si es un primer plano.
+float LightMeterSkinContrast(float* skinPts) {
+    if (skinPts) *skinPts = 0.0f;
+    if (!s_res.valid || Now() - s_resT > 1.0) return -1.0f;
+    if (skinPts) *skinPts = s_res.n[2] + s_res.n[3];
+    if (s_res.n[2] < 150.0f || s_res.n[3] < 150.0f || s_res.lum[3] < 1e-4f) return -1.0f;
+    return s_res.lum[2] / s_res.lum[3];
+}
 static bool MeterOn() { return g_cfg.live[126][0] > 0.5f; }   // y126 = 0: solo mide (sin calibrar)
 std::atomic<bool> g_meterHook{false};
 
