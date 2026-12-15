@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 648;   // (15/12 tc7k1c) 647 = LUZ EN LAS PUNTAS DEL CESPED (619b): x = 1 apaga, y fuerza (0 = 1), z dorado de la punta (0 = 1)
+constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
+// antes: constexpr int kParamCount = 648;   // (15/12 tc7k1c) 647 = LUZ EN LAS PUNTAS DEL CESPED (619b): x = 1 apaga, y fuerza (0 = 1), z dorado de la punta (0 = 1)
 // antes: constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
 // antes: constexpr int kParamCount = 646;   // (14/12 q6o44g) 645 = MAPAS DE PIEL PROPIOS DE UNA CARA (skinown.cpp, PES21FX\\mapas_piel\\<id>.dds): x = 1 apaga, y fuerza de la oclusion (0 = 0.55; negativo = sin)
 // antes: constexpr int kParamCount = 645;   // (14/12 tc7k1c) 644 = KITS HD POR PARTE (pes_prints.hlsli): x escudo, y detalles, z dorsal (fuerza de su normal y altura, 1 = como venia), w desplazamiento en mm (parallax; fila en 0 = 1, 1, 1, 1.5)
@@ -343,7 +344,7 @@ void GrassOnBaseDraw(ID3D11DeviceContext* c);
 void GrassEditorAfterFace(ID3D11DeviceContext* c);   // (08/11 c) x393: pasto del mod bajo el jugador en el editor, tras el dibujo de la cara    // (25/10) v3: al terminar la base de la cancha (PS 5e92 / c956)
 void GrassDiagState(ID3D11DeviceContext* c, uint64_t psHash);   // (26/10 f) log del stencil de las pasadas del sol y de la base de la cancha
 // (26/10 g) pasto del juego en el G-buffer con los estados de las hojas del mod (w290): se ponen antes del dibujo y se devuelven despues
-struct GrassStScope { bool on = false, b12 = false, t44Set = false, t48Set = false; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11BlendState* bs = nullptr; float bf[4] = {}; UINT bm = 0xffffffff; ID3D11Buffer* vsB12 = nullptr; ID3D11ShaderResourceView* t44 = nullptr; ID3D11ShaderResourceView* t48 = nullptr; bool swSet = false; ID3D11Buffer* b10 = nullptr; ID3D11ShaderResourceView* t37[3] = {}; };   // (11/11 j) t44 = copia de RT4 (y290 = 0); (12/11 23:45) t48 = sombra del sol del cuadro anterior (w447)
+struct GrassStScope { bool on = false, b12 = false, t44Set = false, t48Set = false; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11BlendState* bs = nullptr; float bf[4] = {}; UINT bm = 0xffffffff; ID3D11Buffer* vsB12 = nullptr; ID3D11ShaderResourceView* t44 = nullptr; ID3D11ShaderResourceView* t48 = nullptr; bool t10Set = false; ID3D11ShaderResourceView* t10 = nullptr; bool swSet = false; ID3D11Buffer* b10 = nullptr; ID3D11ShaderResourceView* t37[3] = {}; };   // (11/11 j) t44 = copia de RT4 (y290 = 0); (12/11 23:45) t48 = sombra del sol del cuadro anterior (w447)
 void GrassGameStates(ID3D11DeviceContext* c, GrassStScope& s);
 void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s);
 // (12/11 23:45) w447 sombra real en las puntas: copia del t14 de la composicion (RT2 de la pasada del sol, .w = visibilidad limpia del sol)

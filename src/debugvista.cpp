@@ -323,6 +323,10 @@ static void ViewLines(const View& v) {
         Line(TRS("Caja pareja quieta z454 = %.2f  |  sin fantasmas entre hojas x497 = %.2f  |  puntas finas y497 = %.2f  |  nitidez CAS w39 = %.0f, fuerza x39 = %.2f"), P454[2], P497[0], P497[1], g_cfg.live[39][3], g_cfg.live[39][0]); }
     if (v.idx == 107) {
         Line(TRS("Desgaste x107 = %.2f  |  amarillo seco y107 = %.2f  |  pelado z107 = %.2f  |  sombra real en las hojas w447 = %.2f"), g_cfg.live[107][0], g_cfg.live[107][1], g_cfg.live[107][2], g_cfg.live[447][3]);
+        {   // (15/12 tc7k1c) hasta donde llegan de verdad las hojas 3D (CS -> DLL, fila 648): mas alla las tarjetas del relleno (y403) ya no bajan
+            const float e = g_cfg.live[648][0], t = g_cfg.live[648][1];
+            if (t > 1.0f && e > -50.0f && e < 50.0f) Line(TRS("Hojas 3D hasta %.0f px/m (tope lleno: mas lejos solo tarjetas, a su alto entero)  |  umbral w410 = %.0f px/m  |  pasto del juego desde x294 = %.0f px/m"), t * exp2f(e * 0.25f - 4.0f), t, g_cfg.live[294][0]);
+            else Line(TRS("Hojas 3D: %s  |  pasto del juego desde x294 = %.0f px/m"), t <= 1.0f ? TRS("sin dato (CS viejo o pasto del mod apagado)") : (e <= -50.0f ? TRS("todas entran en el tope") : TRS("ninguna en pantalla")), g_cfg.live[294][0]); }
         LineC(kDim, "%s", TRS("Estas vistas solo se ven sobre las hojas del pasto del mod (cerca de la camara).")); }
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);
