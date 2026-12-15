@@ -45,6 +45,13 @@ def zonas(path, res):
                 if v > 0.01: cv2.fillConvexPoly(out[k], pts, v)
     return {k: np.clip(cv2.GaussianBlur(v, (0, 0), res / 1024 * (1.5 if k == 'piel' else 6.0)), 0, 1) for k, v in out.items()}
 
+def desnuda(R0, A, cover):
+    # piel sin pelo / barba / cejas pintados: ahi el brillo original baja mucho y el color es mucho mas oscuro que la piel. cover = donde hay malla de piel
+    res = R0.shape[0]; ref = cover > 0.9
+    Rb = cv2.GaussianBlur(R0, (0, 0), res / 1024 * 4.0); med = float(np.median(Rb[ref]))
+    Lc = cv2.GaussianBlur(A[..., :3] @ np.array([0.3, 0.59, 0.11], np.float32), (0, 0), res / 1024 * 2.5); medL = float(np.median(Lc[ref]))
+    return cv2.GaussianBlur((cover * sm(Rb, med * 0.40, med * 0.62) * (1 - sm(1 - Lc / medL, 0.22, 0.40))).astype(np.float32), (0, 0), res / 1024 * 2.0)
+
 def cavidad(N, alb):
     # del mapa de normales: donde las normales "se juntan" hay un pozo (poro, surco); el signo de cada eje se decide comparando con el color
     # (poros y surcos son mas oscuros en el color de la misma cara), asi no depende de la convencion del mapa
@@ -70,10 +77,7 @@ if __name__ == "__main__":
     print('signo de la cavidad (correlacion con el color): fino %.3f %.3f, medio %.3f %.3f' % (cf + cm))
     R0, G0 = S[..., 0], S[..., 1]
     # piel desnuda: dentro de la malla de piel y sin pelo / ceja / barba pintados (ahi el original baja mucho el brillo)
-    Rb = cv2.GaussianBlur(R0, (0, 0), res / 1024 * 4.0); med = float(np.median(Rb[Z['piel'] > 0.9]))
-    Lc = cv2.GaussianBlur(A[..., :3] @ np.array([0.3, 0.59, 0.11], np.float32), (0, 0), res / 1024 * 2.5); medL = float(np.median(Lc[Z['piel'] > 0.9]))
-    piel = Z['piel'] * sm(Rb, med * 0.40, med * 0.62) * (1 - sm(1 - Lc / medL, 0.22, 0.40))            # pelo / barba / cejas pintados: color mucho mas oscuro que la piel
-    piel = cv2.GaussianBlur(piel, (0, 0), res / 1024 * 2.0)
+    piel = desnuda(R0, A, Z['piel'])
     # zonas grasas y de transpiracion (frente, entrecejo, nariz, labio de arriba y menton) y zonas mates
     labio = sm(Z['labio'], 0.45, 0.85); nariz = sm(Z['nariz'], 0.25, 0.75); frente = Z['frente']; entre = sm(Z['entrecejo'], 0.2, 0.6)
     bozo = sm(Z['labio'], 0.08, 0.3) * (1 - labio); menton = sm(Z['menton'], 0.55, 0.9) * (1 - labio) * (1 - sm(Z['cuello'], 0.1, 0.4))

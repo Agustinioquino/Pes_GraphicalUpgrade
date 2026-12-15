@@ -45,4 +45,14 @@ float PesThkOcc(float2 uvG) {
   if (t.w < 0.6 || t.w > 0.9) return 1.0;
   return 1.0 - saturate(t.z) * saturate(Q.y > 0.0 ? Q.y : 0.55);
 }
+// (15/12 q6o44g, Agustin: "algo que pueda agregar ambient oclusion?") la misma oclusion horneada sobre la LUZ DE AMBIENTE de la piel
+// (composicion 619b: cielo, rebote del pasto, SSGI), que es donde una oclusion de ambiente corresponde de verdad: un hueco tapa mas
+// cielo que sol. Mas fuerte que sobre el sol (x 1.45, tope 1). Solo caras con mapa propio; x645 = 1 o y645 negativo la apagan.
+float PesThkOccAmb(float2 uvG) {
+  float4 Q = IniParams.Load(int2(645,0));
+  if (Q.x > 0.5 || Q.y < 0.0) return 1.0;
+  float4 t = PesThkLoad(uvG);
+  if (t.w < 0.6 || t.w > 0.9) return 1.0;
+  return 1.0 - saturate(t.z) * saturate((Q.y > 0.0 ? Q.y : 0.55) * 1.45);
+}
 #endif

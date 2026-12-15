@@ -64,6 +64,21 @@ def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.
         sig=np.array([-0.42,0.0,0.95],np.float32)*(1-pig[...,None])+np.array([-0.30,0.0,0.62],np.float32)*pig[...,None]; ttC=np.exp(-sig*(0.18+0.24*nf)[...,None])
     tt=tt/(1+0.35*tt)
     return (Dms*visS+np.pi*TRT*relTRT*visS)[...,None]+tt[...,None]*ttC, (np.pi*R*visS*1.6)[...,None]
+def sweat_maps(sc,amount,face_fmdl='/tmp/mr/orig/face_high.fmdl',res=2048,seed=4):
+    """Transpiracion como la arma el mod (5ce3 + pes_sweat2): pelicula por zonas (frente, nariz y labio de arriba primero) y perlado de
+    gotitas quietas de 0.35 a 0.6 mm, alguna mas grande. Devuelve en la UV de la cara: pelicula 0..1 y altura de las gotas en mm."""
+    sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/sss_mapas'); import brillo_aspereza_cara as bz
+    Z=bz.zonas(face_fmdl,1024); sm=bz.sm; lab=sm(Z['labio'],0.45,0.85)
+    zone=np.clip(Z['frente']*1.0+sm(Z['entrecejo'],0.2,0.6)*0.9+sm(Z['nariz'],0.25,0.75)*0.9+sm(Z['labio'],0.08,0.3)*(1-lab)*0.8+sm(Z['menton'],0.55,0.9)*0.55+sm(Z['mejilla'],0.3,0.7)*0.45+sm(Z['cuello'],0.3,0.7)*0.5,0.25,1)*Z['piel']*(1-lab)
+    zone=zone*(1-np.clip(sm(Z['parpado'],0.15,0.5),0,1)); prog=np.clip(amount*(0.35+1.1*zone),0,1); film=cv2.resize(np.clip(prog*zone,0,1).astype(np.float32),(res,res))
+    skin=sc.M==0; F=sc.F[skin&(sc.K==0)]; e1=sc.V[F[:,1]]-sc.V[F[:,0]]; e2=sc.V[F[:,2]]-sc.V[F[:,0]]; d1=sc.UV[F[:,1]]-sc.UV[F[:,0]]; d2=sc.UV[F[:,2]]-sc.UV[F[:,0]]
+    mmtx=float(np.sqrt(np.linalg.norm(np.cross(e1,e2),axis=1).sum()/np.abs(d1[:,0]*d2[:,1]-d1[:,1]*d2[:,0]).sum()))*1000/res         # mm por texel
+    rng=np.random.default_rng(seed); dA=np.clip((film-0.35)/0.65,0,1); pr=0.22*mmtx*mmtx*dA; ys,xs=np.nonzero(rng.random((res,res))<pr); H=np.zeros((res,res),np.float32)
+    for y,x in zip(ys,xs):
+        rmm=rng.choice([0.35,0.6,1.1],p=[0.55,0.40,0.05])*rng.uniform(0.8,1.25); R=rmm/mmtx; k=int(R)+2
+        y0,y1,x0,x1=max(y-k,0),min(y+k+1,res),max(x-k,0),min(x+k+1,res); yy,xx=np.mgrid[y0:y1,x0:x1]; r2=((yy-y)**2+(xx-x)**2)/(R*R)
+        H[y0:y1,x0:x1]=np.maximum(H[y0:y1,x0:x1],0.45*rmm*np.sqrt(np.clip(1-r2,0,1)))
+    print('transpiracion %.2f: %.3f mm por texel, %d gotas'%(amount,mmtx,len(ys))); sc.swF=film; sc.swH=H
 def aces(x): return np.clip(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14),0,1)
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True):
     W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([0,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
@@ -103,10 +118,18 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
     else: kR=1.0; kG=1.0
+    drop=None
+    if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
+        rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
+        film=rm(sc.swF)*skf; hD=cv2.GaussianBlur(rm(sc.swH)*skf,(0,0),0.8); kG=kG*(1-0.55*film); kR=np.maximum(kR*(1+0.9*film),1.1*film)
+        gy_,gx_=np.gradient(hD); Nd=nz(N-(gx_[...,None]*R[0]-gy_[...,None]*R[1])/mmpx); drop=np.clip(hD/0.08,0,1)
+        nld=np.clip((Nd*L).sum(-1),0,1); nhd=np.clip((Nd*Hh).sum(-1),0,1); Rd=2*(Nd*Vw).sum(-1,keepdims=True)*Nd-Vw; frd=(0.02+0.98*(1-np.clip((Nd*Vw).sum(-1),0,1))**5)[...,None]
+        Dd=0.05**2/(np.pi*(nhd*nhd*(0.05**2-1)+1)**2); spD=(Dd*fr*nld*sh)[...,None]*sunc*0.5+frd*env_rad(Rd,GRASS*sunc*np.sin(el))*1.3; rim=drop*(1-np.clip(hD/0.12,0,1))
     spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nl,0,1)*sh*kR)[...,None]*sunc*0.34
     Rf=2*(N*Vw).sum(-1,keepdims=True)*N-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
     spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
     colS=dif+spS+spE
+    if drop is not None: colS=dif*(1-0.06*film-0.08*drop-0.30*rim)[...,None]+(spS+spE)*(1-drop)[...,None]+spD*drop[...,None]
     # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
     Tn=sc.Pv[t]; tl=(Tn*L).sum(-1); tv=(Tn*Vw).sum(-1); sTL=np.sqrt(np.clip(1-tl*tl,0,1)); sTV=np.sqrt(np.clip(1-tv*tv,0,1)); cR=np.clip(sTL*sTV-tl*tv,0,1); shh=sh[...,None]
     difH=(np.clip(0.2+0.8*sTL,0,1)*np.clip(nl*0.55+0.45,0,1))[...,None]*shh; hc=np.clip(alb*2.2,0,1)
@@ -138,13 +161,17 @@ VIEWS={'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=
        'ojos_y_cejas_sol_alto':dict(yaw=12,pitch=-2,sunAz=-38,sunEl=56,fpx=3800,cy=1.705,cz=0.12),
        'pelo_contraluz':dict(yaw=18,pitch=-6,sunAz=168,sunEl=24,fpx=2500,cy=1.765,cz=0.02,expo=0.9),
        'pelo_sol_de_costado_atras':dict(yaw=-38,pitch=-4,sunAz=118,sunEl=30,fpx=2500,cy=1.76,cz=0.0,expo=0.7),
+       'frente_y_nariz':dict(yaw=16,pitch=-5,sunAz=-34,sunEl=48,fpx=3300,cy=1.725,cz=0.10),
        'perfil_sol_bajo':dict(yaw=-74,pitch=-2,sunAz=-128,sunEl=16,fpx=1900,cy=1.685,cz=0.04,expo=0.6)}
 if __name__=='__main__':
     import os; from PIL import Image
     out=sys.argv[1]; name=sys.argv[2]; gion=(len(sys.argv)<4 or sys.argv[3]!='plano')
     sc=Scene([os.environ.get('STR','/tmp/mr/strands_full.npz'),os.environ.get('FILL','/tmp/mr/fill.npz')],'/tmp/mr/out/tex/face_bsm_alp.png'); own=np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
+    if os.environ.get('SINCAP')=='1':                  # sin el casquete del pelo viejo (hair_high malla 1: las primeras 783 caras con textura de pelo)
+        kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False; sc.F,sc.K,sc.M,sc.Pv=sc.F[kp],sc.K[kp],sc.M[kp],sc.Pv[kp]
     sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prep(sc)
     hm=int(os.environ.get('HMOD','0')); sc.hmod=hm; sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]
+    if float(os.environ.get('SUDOR','0'))>0: sweat_maps(sc,float(os.environ['SUDOR']))
     if os.environ.get('SRM'): sc.srm=np.ascontiguousarray(np.asarray(Image.open(os.environ['SRM']).convert('RGB'))[...,:2].astype(np.float32)/255)
     pw=int(os.environ.get('PW','760')); kw=dict(VIEWS[name]); kw['fpx']=kw['fpx']*pw/760
     Image.fromarray(render(sc,W=pw,H=pw,gion=gion,**kw)).save(out); print(out)

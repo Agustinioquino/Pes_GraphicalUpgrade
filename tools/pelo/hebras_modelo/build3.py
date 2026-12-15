@@ -48,11 +48,15 @@ for (D,a,z,g),mi in zip(jobs,ids):
     assert (wq>=0).all() and (wq.sum(1)==255).all() and o.max()<len(F0.groups[g])
     put(0,D['V'][a:z]); put(2,np.hstack([D['N'][a:z],np.ones((nc,1))])); put(14,D['T'][a:z]); put(3,np.tile([0,0,0,255.],(nc,1))); put(1,wq.astype(float)); put(7,o.astype(float)); put(8,D['UV'][a:z]); put(9,D['UV2'][a:z])
     new[mi]=(nc,Fc,streams); chk.append((mi,D,a,z,Fc,g))
+SINCAP=os.environ.get('PES_SIN_CASQUETE')=='1'      # (v6) el casquete del pelo viejo (malla 1: capa pintada bajo el pelo) deja manchas en bloque en el nacimiento:
+if SINCAP:                                            # se dejan sus vertices y tablas como estan y todas sus caras pasan a tener area cero (no dibuja nada)
+    M1=sp.read_mesh(F,1); new[1]=(M1['nvert'],np.zeros_like(M1['faces']),[dict(st,moff=10**9+500+si) for si,st in enumerate(M1['streams'])])
 out=sp.rebuild(F,new); open(OUT+'/hair_high.fmdl','wb').write(out); os.remove(OUT+'/_tmp.fmdl')
 G=fmdl.Fmdl(OUT+'/hair_high.fmdl'); ok=True
 for m in (1,2,3):
-    x=sp.read_mesh(F0,m); y=sp.read_mesh(G,m); same=x['nvert']==y['nvert'] and all((p['raw']==q['raw']).all() for p,q in zip(x['streams'],y['streams'])) and (x['faces']==y['faces']).all() and G.d[y['entry']:y['entry']+10]==F0.d[x['entry']:x['entry']+10]
-    print('  malla %d original identica: %s'%(m,same)); ok&=bool(same)
+    x=sp.read_mesh(F0,m); y=sp.read_mesh(G,m); vac=SINCAP and m==1
+    same=x['nvert']==y['nvert'] and all((p['raw']==q['raw']).all() for p,q in zip(x['streams'],y['streams'])) and ((y['faces']==0).all() and len(y['faces'])==len(x['faces']) if vac else (x['faces']==y['faces']).all()) and G.d[y['entry']:y['entry']+10]==F0.d[x['entry']:x['entry']+10]
+    print('  malla %d %s: %s'%(m,'(casquete) con los mismos vertices y caras de area cero' if vac else 'original identica',same)); ok&=bool(same)
 tv=tf=0
 for mi,D,a,z,Fc,g in chk:
     y=sp.read_mesh(G,mi); At={vf['usage']:sp.decode(vf,sp.get_attr(y,vf)) for vf in y['vfs']}; mat,grp=struct.unpack_from('<HH',G.d,y['entry']+4)
