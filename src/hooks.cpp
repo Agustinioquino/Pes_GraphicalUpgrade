@@ -1092,7 +1092,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btSlot = -1, btPart = -1, btMeas = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1713,6 +1713,19 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         std::lock_guard<std::mutex> lk(s_bmx); if (s_bseen.size() < 6 && std::find(s_bseen.begin(), s_bseen.end(), k) == s_bseen.end()) { s_bseen.push_back(k);
             D3D11_PRIMITIVE_TOPOLOGY tp; c->IAGetPrimitiveTopology(&tp);
             Log("botines (diag teselacion): VS %016llx (reemplazado %s) vertices %u tipo de dibujo %d topologia %d", (unsigned long long)(vs ? vs->hash : 0), vs && vs->repl ? "si" : "no", t_drawVerts, t_drawKind, (int)tp); } }
+    // (15/12 tc7k1c, Agustin: "quiero que el sss se aplique a las partes del cuerpo") SSS EN LA TEXTURA DEL CUERPO (skintex.cpp): en la piel
+    // del cuerpo (VS 1c02a92a + PS aa7d1833) b8 = lugar de esta parte en el atlas de los cuerpos (o "sin cuadro"), t48 / t49 = luz difundida /
+    // sin difundir; y se anota el dibujo para repetirlo desplegado en su UV (cuerpos con cuadro) y para medir la distancia del cuerpo.
+    // Con cualquier otro VS el PS aa7d recibe "sin cuadro" en b8 (nunca un b8 viejo del juego)
+    if (ps && ps->hash == 0xaa7d1833f6a11481ULL && ps->repl && !g_cfg.bypass) {
+        ID3D11Buffer* bcb = nullptr; ID3D11ShaderResourceView* bb = nullptr; ID3D11ShaderResourceView* be = nullptr; int bpart = -1, bmeas = -1, bsl = -1;
+        if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1) bsl = BodyTexPick(c, t_drawVerts, &bcb, &bb, &be, &bpart, &bmeas);
+        else bcb = BodyTexNoneCB();
+        if (bcb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &bcb); }
+        if (bsl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &bb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &be); d.btSlot = bsl; d.btPart = bpart; }
+        if (bmeas >= 0) d.btMeas = bmeas;
+        if (bsl >= 0 || bmeas >= 0) { d.btCnt = t_drawVerts; d.btStart = t_drawStart; d.btBase = t_drawBase; }
+    }
     // (04/11 g, Agustin: "teselacion a las manos, brazos y piernas") piel del cuerpo (VS 1c02a92a + PS aa7d1833 reemplazado, DrawIndexed):
     // expr.cpp lee la malla una vez (solo pesos de borde) y facetess.cpp pone el HS / DS del cuerpo; b12 = vertices / primer indice
     // de la malla, t119 = pesos de borde (los lee el VS para TEXCOORD12). Fila 364 (361 / 362 expresiones, 363 piel).
@@ -1853,6 +1866,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ds.skinThk && !ds.skip) SkinThkReplay<V>(c, ds); \
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
+    if (ds.btMeas >= 0 && !ds.skip) BodyMeasDraw<V>(c, ds); if (ds.btSlot >= 0 && !ds.skip) BodyTexDraw<V>(c, ds); \
     if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
 // (26/10 g) antes de cada dibujo que no sea de la base de la cancha: la emision pendiente del pasto del mod (ver GrassBaseFlush)
 #define GRASS_FLUSH(c) if (g_grassPendN.load(std::memory_order_relaxed) > 0) { CtxState& cf_ = Ctx(c); GrassBaseFlush(c, 0, cf_.ps ? cf_.ps->hash : 0); }
@@ -1950,6 +1964,18 @@ template<int V> static void LodDrawSub(ID3D11DeviceContext* c, DrawScope& ds) { 
 template<int V> static void SkinTexDraw(ID3D11DeviceContext* c, DrawScope& ds) {
     if (!SkinTexBegin(c, ds.stSlot, ds.stVsB)) return;
     if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.stCnt, ds.stStart, ds.stBase);   // igual que el dibujo del G-buffer
+    SkinTexEnd(c);
+}
+// (15/12 tc7k1c) SSS en la textura del cuerpo: el mismo dibujo de la piel del cuerpo, desplegado en su UV (cuerpos con cuadro) y la medida
+// de su distancia a la camara (todos los cuerpos, una vez por cuadro)
+template<int V> static void BodyTexDraw(ID3D11DeviceContext* c, DrawScope& ds) {
+    if (!BodyTexBegin(c, ds.btSlot, ds.btPart)) return;
+    if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.btCnt, ds.btStart, ds.btBase);
+    SkinTexEnd(c);
+}
+template<int V> static void BodyMeasDraw(ID3D11DeviceContext* c, DrawScope& ds) {
+    if (!BodyTexMeasureBegin(c, ds.btMeas)) return;
+    if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.btCnt, ds.btStart, ds.btBase);
     SkinTexEnd(c);
 }
 // (04/11 boca) mascara del interior de la boca (mouthmask.cpp): el mismo DrawIndexed de la boca otra vez, con el PS de la mascara

@@ -65,6 +65,12 @@ Texture2D<float4> pesFacePores2 : register(t42);  // (04/11 poros v5) guia 2: R 
 Texture2D<float4> pesFacePores : register(t28);
 Texture2D<float4> pesArmAnatN  : register(t26);   // (02/11) separaciones de los grupos musculares del brazo (tools/fox/torso/arm_anatomy.py; la DLL la enlaza solo en los brazos)
 Texture2D<float4> pesTorsoArm  : register(t46);   // (16/11) torso_N del jugador en los brazos de cara real (brazos.cpp, x327 = 2): franja de union
+// (15/12 tc7k1c, Agustin: "que el sss se aplique a las partes del cuerpo") SSS EN LA TEXTURA DEL CUERPO (skintex.cpp, pes_bodytex_gs):
+// b8 = lugar de esta parte en el atlas de los cuerpos (g_btDst), parte de la UV que entra (g_btSrc), x valido / y lado del atlas;
+// t48 = luz del sol difundida en mm reales, t49 = la misma sin difundir (las dos del cuadro anterior)
+cbuffer PESBodyTexPart : register(b8) { float4 g_btDst; float4 g_btSrc; float4 g_btInfo; }
+Texture2D<float4> pesBdTexB : register(t48);
+Texture2D<float4> pesBdTexE : register(t49);
 Texture2D<float4> pesArmAnatC  : register(t30);   // (02/11) cavidad de esos surcos (1 = nada)
 Texture2D<float4> pesArmAnatG  : register(t36);   // (02/11) grupo de cada texel: x deltoides, y biceps + braquial, z triceps, w antebrazo
 Texture2D<float4> pesLimbMicroD : register(t51);  // (06/12 azl302) microdetalle de brazos y manos (pes_limb_micro.hlsli): dorso
@@ -884,5 +890,24 @@ void main(
   o3.xy = g_psSystem.m_renderBuffer.xy * r0.xy;
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);
+  // (15/12 tc7k1c) SSS EN LA TEXTURA DEL CUERPO (como la cara en 5ce3): la luz del sol de brazos, manos, muslos y torso se guardo en su UV
+  // y se difundio con los 6 perfiles de la piel en milimetros reales. Se escribe B - E con signo (la luz que entra en la sombra sale del
+  // lado del sol; tope -45 % de E) como luz propia del material (RT4). Fila 722: x = 1 apaga (DLL), y cuanto (0 = 1); x637 = 1 solo suma
+  if (pesV5b && g_btInfo.x > 0.5 && o2.z < 0.99) {
+    float2 qB = saturate((v2.xy - g_btSrc.xy) / g_btSrc.zw);
+    float aS = g_btInfo.y > 0.5 ? g_btInfo.y : 2048.0;
+    float2 btP = (g_btDst.xy + qB * g_btDst.zw) * aS - 0.5;
+    int2 bt0 = int2(floor(btP)); float2 btF = btP - (float2)bt0;
+    int2 btLo = int2(floor(g_btDst.xy * aS + 0.5)), btHi = btLo + int2(floor(g_btDst.zw * aS + 0.5)) - 1;
+    float3 bB = 0.0, bE = 0.0; float bW = 0.0;
+    [unroll] for (int btK = 0; btK < 4; btK++) {
+      int2 so = int2(btK & 1, btK >> 1); int2 q = clamp(bt0 + so, btLo, btHi);
+      float4 e = pesBdTexE.Load(int3(q, 0)); if (e.a <= 0.0) continue;
+      float w = (so.x ? btF.x : 1.0 - btF.x) * (so.y ? btF.y : 1.0 - btF.y) + 1e-4;
+      bB += w * pesBdTexB.Load(int3(q, 0)).rgb; bE += w * e.rgb; bW += w; }
+    if (bW > 0.0) { float y722 = IniParams.Load(int2(722, 0)).y;
+      float3 bD = (bB - bE) / bW;
+      if (IniParams.Load(int2(637, 0)).x > 0.5) bD = max(bD, 0.0); else bD = max(bD, -0.45 * bE / bW);
+      o4.xyz = bD * (y722 > 0.0 ? y722 : 1.0); } }
   return;
 }
