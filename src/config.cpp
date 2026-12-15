@@ -1439,6 +1439,7 @@ void UpdateTimeParams() {
     UpdatePhysSky(p);   // (21/10) cielo fisico: color de la luz del cielo para la sombra y la luz de cielo (150)
     UpdatePlayerSkySH(p);   // (15/12 tc7k1c) 655: luz de ambiente por jugador (filas 656..720)
     SudorFrame(p, t);   // (13/11) sudor 2: tabla por jugador (filas 460..492)
+    ShirtPoseFrame(p, t);   // (15/12 vsm0dc) pliegues de la remera segun la pose (filas 724..756)
     UpdateClothWet(t);
     UpdateClothFit(t);
 }

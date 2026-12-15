@@ -1580,4 +1580,52 @@ void MuscleDrawPlayerPanel() {
     if (!s_profStatus.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", U8(s_profStatus).c_str()); }
 }
 
+
+// ---------------------------------------------------------------- (15/12 vsm0dc) pose para los pliegues de la remera
+// Agustin: "pliegues segun la accion ... solo para argentina primero" / "apoyate de dll". Por jugador, con los mismos huesos que la
+// contraccion: brazo izquierdo / derecho alejado del costado (ArmRaise, 0..1), torso doblado hacia adelante (el "arriba" del pecho
+// respecto de su reposo que se va hacia +Z, 0..1 a ~40 grados) y giro del torso (el "adelante" del pecho que gira alrededor de Y,
+// -1..1 a ~35 grados). Suavizado (sube en 0.08 s, baja en 0.25 s: la tela tarda un poco en soltarse). Filas (los shaders de la
+// camiseta 7e64 / c7ae / a41e, pes_shirtpose.hlsli, eligen al jugador mas cercano como el sudor):
+//   723 ini / menu: x = 1 apaga, y fuerza, z = 1 todas las camisetas (0 = solo la tela 2), w prueba (1..5)
+//   724 DLL: x jugadores, y 1            725..756 DLL: x, z en el mundo; z = brazo izq + 256 brazo der; w = doblado + 256 giro
+void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cfgMutex tomado
+    constexpr int kHead = 724, kFirst = 725, kMax = 32;
+    static double tPrev = -1.0; static float sm[kCharSlots][4] = {};
+    const float dt = tPrev < 0.0 ? 0.0f : (float)std::clamp(t - tPrev, 0.0, 0.1); tPrev = t;
+    auto clear = [&]() { for (int i = kHead; i < kFirst + kMax; i++) p[i][0] = p[i][1] = p[i][2] = p[i][3] = 0.0f; };
+    if (p[723][0] > 0.5f || !s_dynOn) { clear(); memset(sm, 0, sizeof sm); return; }
+    float cam[3] = { 0, 0, 0 }; bool camOk = false;
+    { std::vector<float> S; if (NamedCBRead("SceneCB", S, nullptr) && S.size() >= 48) { const float* M = &S[32]; const float T[3] = { M[3], M[7], M[11] };
+        cam[0] = -(T[0] * M[0] + T[1] * M[4] + T[2] * M[8]); cam[1] = -(T[0] * M[1] + T[1] * M[5] + T[2] * M[9]); cam[2] = -(T[0] * M[2] + T[1] * M[6] + T[2] * M[10]);
+        camOk = (M[0] * M[0] + M[1] * M[1] + M[2] * M[2]) > 0.5f; } }
+    struct Out { float x, z, a, b, d2; }; Out out[kCharSlots]; int n = 0;
+    for (int i = 0; i < kCharSlots; i++) {
+        const DynState& d = s_dyn[i];
+        if (!s_slotAlive[i] || !d.posOk || !d.chOk) { memset(sm[i], 0, sizeof sm[i]); continue; }
+        float tgt[4] = { ArmRaise(d, 0), ArmRaise(d, 1), 0.0f, 0.0f };
+        // giro relativo del pecho: r = ahora * reposo^-1
+        const float* a = d.chQ; const float b[4] = { -d.chR[0], -d.chR[1], -d.chR[2], d.chR[3] };
+        float r[4] = { a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                       a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] };
+        const float rn = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3]);
+        if (rn > 1e-6f) { for (float& c : r) c /= rn;
+            static const float up[3] = { 0.0f, 1.0f, 0.0f }, fw[3] = { 0.0f, 0.0f, 1.0f }; float u[3], f[3];
+            QRot(r, up, u); QRot(r, fw, f);
+            tgt[2] = std::clamp(u[2] / 0.64f, 0.0f, 1.0f);
+            tgt[3] = std::clamp(atan2f(f[0], f[2]) / 0.6f, -1.0f, 1.0f); }
+        for (int c = 0; c < 4; c++) {
+            const float tau = fabsf(tgt[c]) > fabsf(sm[i][c]) ? 0.08f : 0.25f;
+            sm[i][c] = dt > 0.0f ? sm[i][c] + (tgt[c] - sm[i][c]) * (1.0f - expf(-dt / tau)) : tgt[c];
+        }
+        auto q = [](float v) { return floorf(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+        const float cx = d.pos[0] - cam[0], cy = d.pos[1] + 1.0f - cam[1], cz = d.pos[2] - cam[2];
+        out[n++] = Out{ d.pos[0], d.pos[2], q(sm[i][0]) + 256.0f * q(sm[i][1]), q(sm[i][2]) + 256.0f * q(sm[i][3] * 0.5f + 0.5f), camOk ? cx * cx + cy * cy + cz * cz : (float)n };
+    }
+    std::sort(out, out + n, [](const Out& x, const Out& y) { return x.d2 < y.d2; });
+    const int m = (std::min)(n, kMax);
+    for (int i = 0; i < kMax; i++) { float* w = p[kFirst + i];
+        if (i < m) { w[0] = out[i].x; w[1] = out[i].z; w[2] = out[i].a; w[3] = out[i].b; } else w[0] = w[1] = w[2] = w[3] = 0.0f; }
+    p[kHead][0] = (float)m; p[kHead][1] = m > 0 ? 1.0f : 0.0f; p[kHead][2] = p[kHead][3] = 0.0f;
+}
 } // namespace fx
