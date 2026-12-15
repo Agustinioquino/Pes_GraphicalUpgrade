@@ -981,7 +981,11 @@ void main(
         float4 bxP, byP, bzP; PESViewBasis(bxP, byP, bzP);
         pesPrb = PESProbeFind(PESViewToWorld(PvP, bxP, byP, bzP));
         if (pesPrb >= 0) {
-          pesPrbKeep = P655.z > 0.5 ? 1.0 : 0.0;
+          // (15/12 tc7k1c b) el reparto de abajo vive dentro de la oclusion nueva (613) y del bloque de "Oclusion ambiental mejorada" (w48):
+          // si alguno esta apagado no se reparte nada, asi que el cielo (47), el pasto (42) y el ambiente de la piel quedan como siempre
+          // (antes se sacaban igual y el jugador perdia esa luz sin recibir la de la sonda: prueba de Agustin 15/12 17:30, w48 = 0)
+          { float4 P613k = IniParams.Load(int2(613,0)); bool redis = IniParams.Load(int2(48,0)).w > 0.5 && (all(P613k == 0.0) || P613k.x > 0.5);
+            pesPrbKeep = (P655.z > 0.5 || !redis) ? 1.0 : 0.0; }
           pesPrbUpV = normalize(PesMvAx(1)); if (dot(normalize(pLc_dir.xyz), pesPrbUpV) < 0) pesPrbUpV = -pesPrbUpV;
           pesPrbG = PESProbeGround(PvP, pesPrbUpV);
         }
@@ -3122,7 +3126,7 @@ void main(
         float cl26 = 0.10 + 0.30 * saturate(pesVRaw); c615 = cl26.xxx;
         if (tyC == 0 && !mouthM) {
           if (pesPrb < 0) c615 = float3(0.85, 0.10, 0.85) * (0.4 + 0.6 * saturate(pesVRaw));
-          else if (v615 == 26) c615 = pesVPrb.x >= 0.0 ? pesVPrb * 0.45 : float3(1.0, 0.5, 0.0);   // naranja: la sonda esta pero la oclusion nueva (613) no corrio
+          else if (v615 == 26) c615 = pesVPrb.x >= 0.0 ? pesVPrb * 0.45 : float3(1.0, 0.5, 0.0);   // naranja: la sonda esta pero el reparto no corrio (613 u "Oclusion ambiental mejorada" w48 apagadas)
           else { float3 k27[8] = { float3(0.95, 0.25, 0.20), float3(0.20, 0.75, 0.95), float3(0.95, 0.85, 0.15), float3(0.30, 0.90, 0.35),
                                    float3(0.75, 0.40, 0.95), float3(0.95, 0.55, 0.15), float3(0.20, 0.40, 0.95), float3(0.85, 0.85, 0.85) };
                  c615 = k27[pesPrb & 7] * (0.25 + 0.75 * saturate(pesPrbG.x)); }

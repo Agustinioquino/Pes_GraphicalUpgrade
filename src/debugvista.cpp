@@ -156,7 +156,7 @@ static const View kViews[] = {
     // (15/12 tc7k1c) LUZ DE AMBIENTE POR JUGADOR (655): sondas de luz por jugador (config.cpp UpdatePlayerSkySH)
     { 615, 0, 26, "Ambiente por jugador: reparto", "Sobre cada jugador, cuanto y de que color le toca a la luz de ambiente segun hacia donde mira cada pixel: cielo arriba, pasto al sol abajo, tribunas a los costados (fila 655).",
         { { C(115, 115, 115), "gris medio = igual que el juego" }, { C(150, 190, 240), "claro / celeste = mira al cielo" }, { C(90, 150, 60), "verde = mira al pasto al sol" }, { C(40, 40, 40), "oscuro = tribuna o pasto a la sombra" },
-          { C(217, 26, 217), "magenta = jugador SIN sonda (lejos, fuera de las 8 mas cercanas o 655 apagada)" }, { C(255, 128, 0), "naranja = tiene sonda pero la oclusion nueva (613) no corrio" }, { kGrayAny, "gris oscuro = no es jugador" } },
+          { C(217, 26, 217), "magenta = jugador SIN sonda (lejos, fuera de las 8 mas cercanas o 655 apagada)" }, { C(255, 128, 0), "naranja = tiene sonda pero no se reparte (613 u Oclusion ambiental mejorada w48 apagadas)" }, { kGrayAny, "gris oscuro = no es jugador" } },
         "Shader 619b86cb5691cdce (composicion), bloque 613 (mP655). Lee: filas 656..720 que escribe la DLL (config.cpp UpdatePlayerSkySH) y t29 mapa de sombras para el pasto al sol." },
     { 615, 0, 27, "Ambiente por jugador: que sonda", "Que sonda de luz toma cada jugador (un color por jugador) y cuanto pasto al sol tiene a sus pies (mas oscuro = pasto a la sombra).",
         { { C(242, 64, 51), "rojo = sonda 1 (la mas cerca de la camara)" }, { C(51, 191, 242), "celeste = sonda 2" }, { C(242, 217, 38), "amarillo = sonda 3" }, { C(77, 230, 89), "verde = sonda 4" },
