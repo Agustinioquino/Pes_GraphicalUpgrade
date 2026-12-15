@@ -320,7 +320,7 @@ void main(
     pesSu = dot(dPdu, v4.xyz) >= 0 ? 1 : -1;
     pesSv = dot(dPdv, v5.xyz) >= 0 ? 1 : -1; }
   // (13/12 359zia) normales propias del escudo, los detalles y el dorsal que carga la DLL (kits_hd.cpp; vacio = como antes)
-  pesHdKitN = pesKitNear > 0.001 && (PesHdHas(pesKitEscudo) || PesHdHas(pesKitDetalle)); pesHdAtlN = pesKitNear > 0.001 && PesHdHas(pesDorsalNrm);
+  pesHdKitN = pesKitNear > 0.001 && (PesHdHas(pesKitEscudo) || PesHdHas(pesKitDetalle) || PesHdHas(pesKitMat)); pesHdAtlN = pesKitNear > 0.001 && PesHdHas(pesDorsalNrm);
   if (pesHdKitN || pesHdAtlN) PesKitHdNormals(v2.xy, dxu, dyu, pesSu, pesSv, pesKitNear, r0.xyz, pesKitCav);
   { float4 PR = IniParams.Load(int2(38,0));
     // (08/11) tambien sin sol (editor, menus 3D): el canto y las capas son de escala gruesa; el hilo fino solo con sol

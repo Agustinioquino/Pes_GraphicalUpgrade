@@ -66,7 +66,10 @@ float PesHairDomCov()
     float s = rev ? max(max(s0, s1), max(s2, s3)) : min(min(s0, s1), min(s2, s3));
     if (rev) s = 1.0 - s;
     if (s > 0.9999) continue;                                    // nada dibujado ahi
-    float dz = max(zM - (s * range - front), 0.0);               // metros detras de lo primero que ve el sol
+    // (15/12 q6o44g, Agustin 22:57: "el pelo no se ve brillando como pasaba en las previews") metros detras de lo primero que ve el sol,
+    // MENOS 2 mm: la hebra no se tapa a si misma ni la tapan las de su misma capa de arriba (las vistas previas y la cuenta vieja usaban
+    // ese margen: atThk - 0.002). Sin el, las hebras de la superficie quedaban a media sombra y perdian el brillo directo del sol.
+    float dz = max(zM - (s * range - front) - 0.002, 0.0);
     float4 Ly = PesHairDomBilin(uv, dw);
     float c = 0.0;
     [unroll] for (int k = 0; k < 4; k++) {
