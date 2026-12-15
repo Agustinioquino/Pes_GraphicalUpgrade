@@ -1590,20 +1590,28 @@ void MuscleDrawPlayerPanel() {
 //   723 ini / menu: x = 1 apaga, y fuerza, z = 1 todas las camisetas (0 = solo la tela 2), w prueba (1..5)
 //   724 DLL: x jugadores, y 1            725..756 DLL: x, z en el mundo; z = brazo izq + 256 brazo der; w = doblado + 256 giro
 void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cfgMutex tomado
+    // (15/12 23:47, Agustin: "las lineas quedan aunque el movimiento sea otro") v2: el pecho se medía contra la vertical del modelo,
+    // y corriendo el jugador va siempre inclinado (y el torso gira ida y vuelta con cada paso): el doblado y el giro quedaban
+    // prendidos todo el partido. Ahora cuenta solo lo que se SALE de la postura habitual de cada jugador (base lenta por jugador,
+    // sube despacio 2.5 s y baja rapido 0.5 s) y con un margen muerto: correr inclinado, el vaiven del torso y el balanceo de los
+    // brazos ya no marcan pliegues; agacharse, girar fuerte o levantar el brazo si. Los pliegues se van en 0.15 s.
     constexpr int kHead = 724, kFirst = 725, kMax = 32;
-    static double tPrev = -1.0; static float sm[kCharSlots][4] = {};
+    static double tPrev = -1.0; static float sm[kCharSlots][4] = {}, base[kCharSlots][2] = {}; static bool baseOk[kCharSlots] = {};
     const float dt = tPrev < 0.0 ? 0.0f : (float)std::clamp(t - tPrev, 0.0, 0.1); tPrev = t;
     auto clear = [&]() { for (int i = kHead; i < kFirst + kMax; i++) p[i][0] = p[i][1] = p[i][2] = p[i][3] = 0.0f; };
-    if (p[723][0] > 0.5f || !s_dynOn) { clear(); memset(sm, 0, sizeof sm); return; }
+    if (p[723][0] > 0.5f || !s_dynOn) { clear(); memset(sm, 0, sizeof sm); memset(baseOk, 0, sizeof baseOk); return; }
     float cam[3] = { 0, 0, 0 }; bool camOk = false;
     { std::vector<float> S; if (NamedCBRead("SceneCB", S, nullptr) && S.size() >= 48) { const float* M = &S[32]; const float T[3] = { M[3], M[7], M[11] };
         cam[0] = -(T[0] * M[0] + T[1] * M[4] + T[2] * M[8]); cam[1] = -(T[0] * M[1] + T[1] * M[5] + T[2] * M[9]); cam[2] = -(T[0] * M[2] + T[1] * M[6] + T[2] * M[10]);
         camOk = (M[0] * M[0] + M[1] * M[1] + M[2] * M[2]) > 0.5f; } }
     struct Out { float x, z, a, b, d2; }; Out out[kCharSlots]; int n = 0;
+    float dbgFlex = 0.0f, dbgTw = 0.0f;   // diagnostico (fila 724 z, w): lo que mas se sale de la postura habitual, crudo
+    auto follow = [&](float& v, float x, float tauUp, float tauDn) { const float tau = x > v ? tauUp : tauDn; if (dt > 0.0f) v += (x - v) * (1.0f - expf(-dt / tau)); };
     for (int i = 0; i < kCharSlots; i++) {
         const DynState& d = s_dyn[i];
-        if (!s_slotAlive[i] || !d.posOk || !d.chOk) { memset(sm[i], 0, sizeof sm[i]); continue; }
-        float tgt[4] = { ArmRaise(d, 0), ArmRaise(d, 1), 0.0f, 0.0f };
+        if (!s_slotAlive[i] || !d.posOk || !d.chOk) { memset(sm[i], 0, sizeof sm[i]); baseOk[i] = false; continue; }
+        // brazos: el balanceo al correr llega a ~0.35; pliegue solo con el brazo claramente arriba o afuera
+        float tgt[4] = { std::clamp((ArmRaise(d, 0) - 0.35f) / 0.5f, 0.0f, 1.0f), std::clamp((ArmRaise(d, 1) - 0.35f) / 0.5f, 0.0f, 1.0f), 0.0f, 0.0f };
         // giro relativo del pecho: r = ahora * reposo^-1
         const float* a = d.chQ; const float b[4] = { -d.chR[0], -d.chR[1], -d.chR[2], d.chR[3] };
         float r[4] = { a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -1612,10 +1620,16 @@ void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con 
         if (rn > 1e-6f) { for (float& c : r) c /= rn;
             static const float up[3] = { 0.0f, 1.0f, 0.0f }, fw[3] = { 0.0f, 0.0f, 1.0f }; float u[3], f[3];
             QRot(r, up, u); QRot(r, fw, f);
-            tgt[2] = std::clamp(u[2] / 0.64f, 0.0f, 1.0f);
-            tgt[3] = std::clamp(atan2f(f[0], f[2]) / 0.6f, -1.0f, 1.0f); }
+            const float lean = u[2], tw = atan2f(f[0], f[2]);
+            if (!baseOk[i]) { base[i][0] = lean; base[i][1] = tw; baseOk[i] = true; }
+            follow(base[i][0], lean, 2.5f, 0.5f);   // postura habitual: corriendo inclinado la base sube y el doblado no cuenta
+            follow(base[i][1], tw, 1.5f, 1.5f);     // giro habitual (reposo distinto, carrera en curva)
+            const float bend = lean - base[i][0], twx = tw - base[i][1];
+            dbgFlex = (std::max)(dbgFlex, bend); dbgTw = (std::max)(dbgTw, fabsf(twx));
+            tgt[2] = std::clamp((bend - 0.10f) / 0.40f, 0.0f, 1.0f);                                         // ~6 grados de margen
+            tgt[3] = std::clamp((fabsf(twx) - 0.25f) / 0.45f, 0.0f, 1.0f) * (twx < 0.0f ? -1.0f : 1.0f); }   // ~14 grados: el vaiven al correr no
         for (int c = 0; c < 4; c++) {
-            const float tau = fabsf(tgt[c]) > fabsf(sm[i][c]) ? 0.08f : 0.25f;
+            const float tau = fabsf(tgt[c]) > fabsf(sm[i][c]) ? 0.08f : 0.15f;
             sm[i][c] = dt > 0.0f ? sm[i][c] + (tgt[c] - sm[i][c]) * (1.0f - expf(-dt / tau)) : tgt[c];
         }
         auto q = [](float v) { return floorf(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -1626,6 +1640,6 @@ void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con 
     const int m = (std::min)(n, kMax);
     for (int i = 0; i < kMax; i++) { float* w = p[kFirst + i];
         if (i < m) { w[0] = out[i].x; w[1] = out[i].z; w[2] = out[i].a; w[3] = out[i].b; } else w[0] = w[1] = w[2] = w[3] = 0.0f; }
-    p[kHead][0] = (float)m; p[kHead][1] = m > 0 ? 1.0f : 0.0f; p[kHead][2] = p[kHead][3] = 0.0f;
+    p[kHead][0] = (float)m; p[kHead][1] = m > 0 ? 1.0f : 0.0f; p[kHead][2] = dbgFlex; p[kHead][3] = dbgTw;
 }
 } // namespace fx
