@@ -29,7 +29,7 @@ float4 PesShirtPoseOf(float4 svPos, float3 toEye, out float hit) {
   return float4(aL / 255.0, aR / 255.0, fl / 255.0, tw / 255.0 * 2.0 - 1.0);
 }
 
-void PesShirtPoseFolds(float2 uv2, float4 svPos, float3 toEye, float pattern, SamplerState s, inout float3 n) {
+void PesShirtPoseFolds(float2 uv2, float4 svPos, float3 toEye, float pattern, float print, SamplerState s, inout float3 n) {
   float4 C = IniParams.Load(int2(723, 0));
   if (C.x > 0.5) return;
   if (C.z < 0.5 && abs(pattern - 2.0) > 0.25) return;
@@ -42,6 +42,6 @@ void PesShirtPoseFolds(float2 uv2, float4 svPos, float3 toEye, float pattern, Sa
   float w[5] = { p.x, p.y, p.z, saturate(p.w), saturate(-p.w) };
   float2 uv = uv2 * 2.0, d = 0;
   [unroll] for (int k = 0; k < 5; k++) if (w[k] > 0.02) d += (pesShirtPose.Sample(s, float3(uv, k)).xy * 2.0 - 1.0) * w[k];
-  float g = C.y > 0.0 ? C.y : 1.0;
+  float g = (C.y > 0.0 ? C.y : 1.0) * (1.0 - 0.75 * saturate(print));   // bajo el escudo / sponsor / numeros (pesPrint) casi no se pliega: manda el relieve del estampado
   n = normalize(float3(n.xy + d * g, max(n.z, 0.001)));
 }
