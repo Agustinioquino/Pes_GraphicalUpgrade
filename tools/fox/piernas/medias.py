@@ -14,7 +14,6 @@ from pesos import transfer
 from exportar import fill_streams
 FPK = '/home/user/w/piernas/fpk/'
 TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627}
-HEM = 0.034                 # (15/12 v3) el puno doblado: la capa de afuera baja 3.4 cm desde el borde
 NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -28,9 +27,11 @@ def seam_angle(m, side):
 def heights(T, ln='middle'):
     """(15/12 v3) anillos: cada 4-5 mm en el tobillo (pliegues reales en la malla) y arriba (puno doblado), 7 mm en los bordes de la
     canillera y la rodilla, y la canilla lo que alcance: una malla de la media tiene que quedar < 65535 indices (<= 82 anillos)"""
-    hem = T - HEM
+    from pliegues_medias import HEM
+    hem = T - HEM[ln]
     def step(y, shin):
-        if y > T - 0.046: return 0.004
+        if y > T - 0.010 or abs(y - hem) < 0.012: return 0.004   # borde de arriba y dobladillo
+        if y > hem: return 0.007                                 # la capa doblada es lisa
         if 0.085 <= y < 0.235: return 0.004 if ln == 'short' else 0.005
         if ln != 'short' and 0.37 < y < 0.43: return 0.007
         if ln == 'long' and abs(y - 0.543) < 0.05: return 0.007
@@ -117,7 +118,7 @@ def side_sock(side, ln, sockm):
     R = R + ss(0.27, 0.30, ys)[:, None] * np.maximum(0, ENV + 0.0008 - R)      # donde hay piel la tela no la atraviesa
     # (15/12 v3, Agustin: "falta la parte de arriba de la media que se ve en el original, el doblez") PUNO DOBLADO: la capa de afuera
     # baja 3.4 cm desde el borde y queda 3.5 mm por encima de la media, con el dobladillo redondeado y la media apretada justo debajo
-    hem = T - HEM
+    hem = T - PL.HEM[ln]
     R += (0.0035 * ss(hem - 0.0012, hem + 0.0012, ys) + 0.0008 * np.exp(-((ys - (hem + 0.0016)) / 0.0011) ** 2)
           - 0.0003 * np.exp(-((ys - (hem - 0.0022)) / 0.0012) ** 2))[:, None]
     P = []

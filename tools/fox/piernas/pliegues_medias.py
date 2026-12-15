@@ -19,6 +19,8 @@ from bake import uv_raster
 from PIL import Image
 N = 3264
 TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627, 'noguard': 0.538}
+# largo del puno doblado (borde -> dobladillo). 15/12 23:32 Agustin: en la de partido "un poco mas largo como el original" (medido en la vista contra la original: ~6.5 cm)
+HEM = {'short': 0.034, 'middle': 0.065, 'long': 0.065, 'noguard': 0.065}
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 def read(nm, d='out_B'):
@@ -74,7 +76,7 @@ def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False):
     # arriba del talon
     F.add(Y, TH, S, R, rng, 2, 0.095, 0.13, (1.3, 2.0), (1.8, 2.6), (40, 60), lambda g: np.pi + g.normal(0, 0.2), 0.08)
     # bajo el puno: arrugas cortas de compresion
-    F.add(Y, TH, S, R, rng, 9, T - 0.064, T - 0.038, (0.45, 0.8), (1.1, 1.7), (14, 38), None, 0.25, (0.3, 1.0))
+    F.add(Y, TH, S, R, rng, 9, T - HEM[kind] - 0.030, T - HEM[kind] - 0.004, (0.45, 0.8), (1.1, 1.7), (14, 38), None, 0.25, (0.3, 1.0))
     if kind in ('middle', 'long'):
         # canillera: pliegues que abrazan el borde de abajo (0.17-0.19) y de arriba (0.40-0.42) de la placa (frente, 8 grados adentro)
         gc = lambda g: -0.14 + g.normal(0, 0.12)
@@ -90,7 +92,7 @@ def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False):
     h *= np.where(Y < 0.07, ss(0.055, 0.07, Y), 1.0)       # adentro del botin no hace falta
     if geo: return h
     # puno: elastico (rayas horizontales cada 3.5 mm) y canale mas marcado
-    cuff = ss(T - 0.033, T - 0.031, Y)            # capa doblada (dobladillo a 3.4 cm del borde)
+    cuff = ss(T - HEM[kind] + 0.001, T - HEM[kind] + 0.003, Y)   # capa doblada (arriba del dobladillo)
     h += cuff * (0.05 * np.cos(2 * np.pi * (T - Y) / 0.0035) + 0.06 * np.cos(2 * np.pi * S / 0.0020))
     # canale fino del tejido en toda la media (vertical, 1.4 mm) y tela tirante sobre la placa (lineas finas)
     h += (1 - cuff) * 0.035 * np.cos(2 * np.pi * S / 0.0014)
