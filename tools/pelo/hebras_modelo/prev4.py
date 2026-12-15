@@ -74,7 +74,9 @@ def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.
         mj=(jit-0.5)*0.55; msC=msC*np.exp(-sigD*mj[...,None])*(1-0.35*mj)[...,None]            # melanina distinta en cada hebra
     trtC=1.0; glR=1.0
     if real==2:                                          # reflejos por hebra: segundo reflejo tenido por la melanina y con destellos
-        g=np.mod(jit*7.31+0.37,1.0); trtC=np.exp(-sigD*0.45)*(0.55+1.5*g*g)[...,None]; glR=0.80+0.40*jit
+        g=np.mod(jit*7.31+0.37,1.0); trtC=np.exp(-sigD*0.45)*(0.55+1.5*g*g)[...,None]*float(os.environ.get('TRTK','1.5')); glR=(0.80+0.40*jit)*float(os.environ.get('RK','0.45'))
+        nw=float(os.environ.get('RN','0.6'))                # reflejo blanco mas angosto (x nw el ancho) con la misma altura
+        if nw!=1.0: R=G(B0*nw*1.41421356*np.maximum(cHalf,0.05),sL+sV-a0)*nw*0.25*cHalf*Fr(np.sqrt(np.clip(0.5+0.5*VoL,0,1)))
     return (Dms*visS)[...,None]*msC+(np.pi*TRT*relTRT*visD)[...,None]*trtC+tt[...,None]*ttC, (np.pi*(R*glR+sheen)*visD*1.6)[...,None]
 def sweat_maps(sc,amount,face_fmdl='/tmp/mr/orig/face_high.fmdl',res=2048,seed=4):
     """Transpiracion como la arma el mod (5ce3 + pes_sweat2): pelicula por zonas (frente, nariz y labio de arriba primero) y perlado de

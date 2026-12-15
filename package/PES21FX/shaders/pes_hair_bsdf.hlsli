@@ -105,7 +105,13 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float cPhi = dot(Lp, Vp) * rsqrt(dot(Lp, Lp) * dot(Vp, Vp) + 1e-4);
   float cHalf = sqrt(saturate(0.5 + 0.5 * cPhi));
   float R, TT, TRT;
-  { float Mp = PesHbG(B0 * 1.41421356 * max(cHalf, 0.05), sL + sV - a0);
+  // (15/12 q6o44g, Agustin 12:12 sobre mi vista previa: "parece canoso mas que le este dando la luz real", "lo mismo pasa con las cejas")
+  // El reflejo blanco (R) salia ancho y fuerte: sobre pelo castano deja manchas grises = canas. En el pelo real ese reflejo es una
+  // linea fina y lo que mas se ve es el segundo reflejo, que sale con el color del pelo. En modelos con hebras reales (pelo, barba y
+  // cejas 3D del modelo): R al 60 % del ancho con la misma altura y al 45 % de fuerza, y el segundo reflejo (TRT) x 1.5.
+  bool mdl = h.model && IniParams.Load(int2(645, 0)).w < 0.5;
+  float nwR = mdl ? 0.6 : 1.0;
+  { float Mp = PesHbG(B0 * nwR * 1.41421356 * max(cHalf, 0.05), sL + sV - a0) * nwR;
     R = Mp * 0.25 * cHalf * PesHbF(sqrt(saturate(0.5 + 0.5 * VoL))); }
   { float Mp = PesHbG(B1, sL + sV - a1);
     float np = 1.19 / cD + 0.36 * cD, a = 1.0 / np;
@@ -192,8 +198,8 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   if (h.model && IniParams.Load(int2(645, 0)).w < 0.5) {
     float3 sigT = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);
     float g = frac(h.jit * 7.31 + 0.37);                                   // otro numero al azar de la misma hebra
-    trtC = exp(-sigT * 0.45) * (0.55 + 1.5 * g * g);                       // dos pasadas por la fibra: mas calido; destellos (promedio ~1.05)
-    glR = 0.80 + 0.40 * h.jit;
+    trtC = exp(-sigT * 0.45) * (0.55 + 1.5 * g * g) * 1.5;                 // dos pasadas por la fibra: mas calido; destellos; x 1.5 (ver R)
+    glR = (0.80 + 0.40 * h.jit) * 0.45;
   }
   dif = lightC * (Dms * visS * msC + PES_HB_PI * TRT * relTRT * visD * gR * trtC + tt * ttC);
   spc = lightC * (PES_HB_PI * (R * glR + sheen) * visD * gR * 1.6);
