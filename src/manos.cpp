@@ -49,6 +49,11 @@ static const LimbEntry kLimbs[] = {
     { 24525, "file:textures\\pes_limb_thigh_middle_classic.dds", false }, { 15996, "file:textures\\pes_limb_thigh_long_classic.dds", false },
     // (06/12) brazo nuevo del modelo unico (cuerpo_u_1..6, malla 4: brazo de Konami subdividido y esculpido, 6524 vertices)
     { 37752, "file:textures\\pes_limb_arm_u.dds", true },
+    // (15/12 vcc50i) piernas NUEVAS (thigh_* rehechos desde un escaneo, UV propia; tools/fox/piernas): cabecera tipo 4 / 5 (pes_limbs.hlsli
+    // PesLegMorphT). El muslo corto lleva 1 triangulo degenerado (65280 = la boca) y las classic 2 / 3 para no chocar con nada.
+    { 65283, "file:textures\\pes_limb_thigh2_short.dds", false },  { 47616, "file:textures\\pes_limb_thigh2_middle.dds", false },
+    { 34560, "file:textures\\pes_limb_thigh2_long.dds", false },   { 65289, "file:textures\\pes_limb_thigh2_short_classic.dds", false },
+    { 49158, "file:textures\\pes_limb_thigh2_middle_classic.dds", false }, { 33030, "file:textures\\pes_limb_thigh2_long_classic.dds", false },
 };
 static std::atomic<int> s_limbLogs{0};
 
@@ -102,6 +107,16 @@ static const VarEntry kVars[] = {
     { 32898, "file:textures\\pes_var_arm_glove_cap_dirt.dds", false },
     { 37752, "file:textures\\pes_var_arm_u.dds", false },   // (06/12) brazo nuevo del modelo unico (cuerpo_u, malla 4)
 };
+// (15/12 vcc50i) piernas nuevas: A (escaneo real) en el lugar del robusto, C (tension) en el del atletico; la piel y su capa de
+// suciedad. Tabla aparte: las funciones de abajo que buscan en kVars ponen texturas del brazo a todo lo que no es torso. Van siempre
+// que los musculos con textura (x305) esten prendidos: la tension las usa aunque nadie tenga variante.
+static const VarEntry kLegVars[] = {
+    { 65283, "file:textures\\pes_var_thigh2_short.dds", false },  { 47616, "file:textures\\pes_var_thigh2_middle.dds", false },
+    { 34560, "file:textures\\pes_var_thigh2_long.dds", false },   { 50214, "file:textures\\pes_var_thigh2_short_dirt.dds", false },
+    { 32550, "file:textures\\pes_var_thigh2_middle_dirt.dds", false }, { 19494, "file:textures\\pes_var_thigh2_long_dirt.dds", false },
+    { 65289, "file:textures\\pes_var_thigh2_short_classic.dds", false }, { 49158, "file:textures\\pes_var_thigh2_middle_classic.dds", false },
+    { 33030, "file:textures\\pes_var_thigh2_long_classic.dds", false },
+};
 static std::atomic<int> s_varLogs{0};
 static bool VariantsInUse() {
     if (g_cfg.live[285][0] < 0.5f || g_cfg.live[264][2] < 0.5f) return false;
@@ -113,11 +128,12 @@ static bool VariantsInUse() {
 ID3D11ShaderResourceView* VariantDataFor(uint64_t vsHash, UINT indexCount, bool* torso) {
     if (torso) *torso = false;
     if (vsHash != 0x1c02a92ab4ae3362ULL && vsHash != 0xc6ef0c7519ec95a5ULL) return nullptr;
-    const VarEntry* e = nullptr;
+    const VarEntry* e = nullptr; bool leg = false;
     for (const VarEntry& k : kVars) if (k.idx == indexCount) { e = &k; break; }
+    if (!e) for (const VarEntry& k : kLegVars) if (k.idx == indexCount) { e = &k; leg = true; break; }
     if (!e) return nullptr;
     const bool baseOn = g_cfg.live[289][0] > 0.5f;   // (26/10 b) base esculpida: los datos van siempre (no solo con variantes)
-    if (!baseOn && !VariantsInUse()) return nullptr;
+    if (!baseOn && !VariantsInUse() && !(leg && g_cfg.live[305][0] > 0.5f)) return nullptr;
     ID3D11ShaderResourceView* v = FileTextureAny(e->file);
     if (torso) *torso = e->torso;
     if (s_varLogs.load(std::memory_order_relaxed) < 16) {

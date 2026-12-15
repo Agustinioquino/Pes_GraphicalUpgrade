@@ -356,7 +356,7 @@ static bool BtReady() { return StReady() && s_btGs && s_btMGs && s_btMPs && s_bt
 // parte del cuerpo por la cantidad de indices del dibujo: 0 brazos y manos (textura arm), 1 muslos (thigh), 2 torso (torso, v 0..0.5); -1 otra
 static int BtPartOf(UINT n) {
     static const UINT arm[] = { 37752, 37716, 37719, 37722, 37725, 37458, 37461, 34272, 34278 };
-    static const UINT thigh[] = { 50340, 33102, 21690, 51876, 24525, 15996 };
+    static const UINT thigh[] = { 50340, 33102, 21690, 51876, 24525, 15996, 65283, 47616, 34560, 65289, 49158, 33030 };   // (15/12 vcc50i) + piernas nuevas
     static const UINT torso[] = { 26634, 27201, 34683 };
     for (UINT x : arm) if (x == n) return 0;
     if (n && (n == (UINT)(g_cfg.live[302][0] + 0.5f) || n == (UINT)(g_cfg.live[302][1] + 0.5f))) return 0;

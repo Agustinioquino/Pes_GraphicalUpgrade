@@ -276,7 +276,7 @@ float PesLegBulge(uint vid, float3 rest) {
     if (h != 2 || vid >= w) return 0.0;
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     int typ = (int)round(H0.x);
-    if (typ < 2 || typ > 3) return 0.0;   // 2 / 3 = pierna (1 = brazo: PesArmBulge)
+    if (typ < 2 || typ > 5) return 0.0;   // 2 / 3 = pierna (1 = brazo: PesArmBulge); 4 / 5 = pierna nueva (15/12 vcc50i)
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;
@@ -298,7 +298,32 @@ float PesLegBulge(uint vid, float3 rest) {
     b -= 0.0020 * fl * PesLegGauss(s, th, 0.010, 180.0, 0.022, 30.0);                                          // hueco de atras: se cierra
     // (08/11 j) igual en los bordes de la pierna (tobillo con la media / el botin, arriba con el short): se apaga a 1.5..5 cm del borde
     float fE = smoothstep(-0.201, -0.166, s) * (1.0 - smoothstep(0.259, 0.294, s));
-    return clamp(b, -0.0030, 0.0070) * kc * fE;
+    // (15/12 vcc50i) pierna nueva (tipo 4 / 5): la tension ya la pone la forma C entera (PesLegMorphT); aca queda la mitad
+    return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 0.5 : 1.0);
+}
+// (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
+// tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en
+// t127 (pes_var_thigh2_*) traen A = escaneo real en el lugar del robusto y C = tension en el del atletico. El valor del jugador
+// (slider "Torso y brazos", -1 .. +1) elige su pierna de reposo (A .. B .. C) y la tension de la pierna (la mayor de cuadriceps,
+// isquios y gemelo, PesLegAct: apoyo, empuje, frenada, patada, salto) la lleva hacia C. x263 = contraccion (0 apaga la tension).
+// Devuelve el valor para PesVariantMorph o tvPlayer si el dibujo no es una pierna nueva.
+float PesLegMorphT(uint vid, float3 rest, float tvPlayer) {
+    float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
+    if (L5.x < 0.5) return tvPlayer;
+    uint w = 0, h = 0; g_handData.GetDimensions(w, h);
+    if (h != 2 || vid >= w) return tvPlayer;
+    int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
+    if (typ < 4 || typ > 5) return tvPlayer;
+    float kc = clamp(M3.x, 0.0, 2.0);
+    if (kc <= 0.0) return tvPlayer;
+    bool left = rest.x > 0.0;
+    float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
+    float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;
+    float flex = PesLimbFlex(S, Xu, Xl);
+    float eff = saturate(PesLimbEffort());
+    float3 act = PesLegActMix(left, PesLegAct(flex, PesLimbFlexB(false, S, Xu, Xl), eff));
+    float ten = saturate(max(act.x, max(act.y, act.z)) * kc);
+    return lerp(tvPlayer, 1.0, ten);
 }
 
 // (02/11) actCode: lo que hace el brazo para los grupos musculares del PS (doblez del codo, brazo arriba, esfuerzo; 0..7 cada uno),
@@ -321,7 +346,7 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
     if (h != 2 || vid >= w) return false;
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     int typ = (int)round(H0.x);
-    if (typ < 1 || typ > 3) return false;
+    if (typ < 1 || typ > 5) return false;   // (15/12 vcc50i) 4 / 5 = pierna nueva
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;

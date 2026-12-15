@@ -34,7 +34,8 @@ namespace {
 static const uint64_t kSkinVS = 0x1c02a92ab4ae3362ULL;
 // mallas (cantidad de indices del dibujo): = kLimbs / kVars de manos.cpp
 static const UINT kArmIdx[] = { 37458, 37461, 34272, 34278 };                     // arm, arm_cap, arm_glove, arm_glove_cap
-static const UINT kThighIdx[] = { 50340, 33102, 21690, 51876, 24525, 15996 };     // thigh_short / middle / long y classic
+static const UINT kThighIdx[] = { 50340, 33102, 21690, 51876, 24525, 15996,      // thigh_short / middle / long y classic
+                                   65283, 47616, 34560, 65289, 49158, 33030 };    // (15/12 vcc50i) las piernas nuevas (misma textura thigh_N_bsm)
 static const UINT kTorsoIdx[] = { 26634, 27201, 34683 };                          // pants_*_sub mallas 1..3
 static const int kTones = 6;
 
@@ -366,7 +367,7 @@ ID3D11ShaderResourceView* ArmsTextureFor(ID3D11DeviceContext* c, uint64_t vsHash
     const bool torso = In(kTorsoIdx, 3, indexCount);
     if (!arms && !torso && !soloTorso) return nullptr;
     const bool arm = In(kArmIdx, 4, indexCount) || (indexCount && (indexCount == (UINT)(g_cfg.live[302][0] + 0.5f) || indexCount == (UINT)(g_cfg.live[302][1] + 0.5f)));
-    const bool thigh = !arm && g_cfg.live[321][1] > 0.5f && In(kThighIdx, 6, indexCount);
+    const bool thigh = !arm && g_cfg.live[321][1] > 0.5f && In(kThighIdx, 12, indexCount);
     if (!torso && !arm && !thigh) return nullptr;
     std::lock_guard<std::mutex> lk(s_mx);
     Init();
