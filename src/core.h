@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 652;   // (15/12 tc7k1c) 651 = EXPOSICION DE LA CARA EN PRIMER PLANO (filmtone.cpp: x = 1 apaga, y EV maximo 0 = 0.4, z contraste desde el que actua 0 = 3, w codo de las luces 0 = 1); 649 / 650 reservadas para el hilo de los ojos; 648.z / w los escribe la DLL (EV de la cara aplicado, codo aplicado)
+constexpr int kParamCount = 653;   // (15/12 tc7k1c) 652 = PELUSA CON PELOS DE VERDAD (619b: x pelos por mm2 0 = 4, y largo mm 0 = 1.5, z grueso micras 0 = 30, w = 1 apaga)
+// antes: constexpr int kParamCount = 652;   // (15/12 tc7k1c) 651 = EXPOSICION DE LA CARA EN PRIMER PLANO (filmtone.cpp: x = 1 apaga, y EV maximo 0 = 0.4, z contraste desde el que actua 0 = 3, w codo de las luces 0 = 1); 649 / 650 reservadas para el hilo de los ojos; 648.z / w los escribe la DLL (EV de la cara aplicado, codo aplicado)
 // antes: constexpr int kParamCount = 651;   // (15/12 68b8mw) 650 = PARPADOS QUE SIGUEN AL OJO con las expresiones apagadas (exprbones.cpp): x = 1 apaga
 // antes: constexpr int kParamCount = 650;   // (15/12 68b8mw) 649 = AJUSTE DEL OJO AL HUECO (VS 69758ab9): x tamano del globo (0 = 1.06), y adelante mm (0 = 0.5), z arriba mm, w = 1 apaga
 // antes: constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
