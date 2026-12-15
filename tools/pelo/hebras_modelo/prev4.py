@@ -197,7 +197,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bg=cv2.resize(bg,(W,H),interpolation=cv2.INTER_LINEAR)
     col=np.where(m[...,None],col,bg); col=aces(col*expo)**(1/2.2)
     return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
-VIEWS={'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=1800,cy=1.69,cz=0.05),
+VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,cy=1.775,cz=0.10),      # (15/12) linea del nacimiento del pelo en la frente
+       'pelo_luz_sol_de_frente':dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=2100,cy=1.775,cz=0.03),   # (15/12) el mismo pelo con cuatro luces: color
+       'pelo_luz_sol_alto':dict(yaw=-30,pitch=-6,sunAz=-10,sunEl=72,fpx=2100,cy=1.775,cz=0.03),
+       'pelo_luz_sol_bajo_de_costado':dict(yaw=-30,pitch=-6,sunAz=-110,sunEl=11,fpx=2100,cy=1.775,cz=0.03,expo=0.8),
+       'pelo_luz_contraluz':dict(yaw=-30,pitch=-6,sunAz=140,sunEl=26,fpx=2100,cy=1.775,cz=0.03,expo=0.85),
+       'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=1800,cy=1.69,cz=0.05),
        'contraluz':dict(yaw=24,pitch=-3,sunAz=152,sunEl=30,fpx=1800,cy=1.69,cz=0.05,expo=0.85),
        'ojos_y_cejas_sol_alto':dict(yaw=12,pitch=-2,sunAz=-38,sunEl=56,fpx=3800,cy=1.705,cz=0.12),
        'pelo_contraluz':dict(yaw=18,pitch=-6,sunAz=168,sunEl=24,fpx=2500,cy=1.765,cz=0.02,expo=0.9),

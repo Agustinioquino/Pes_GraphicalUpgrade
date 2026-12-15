@@ -146,7 +146,19 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     ttC = exp(-sig * (0.18 + 0.24 * nf));
   }
   tt = tt / (1.0 + 0.35 * tt);                                             // a contraluz perfecto no quema: el color del pelo se sigue viendo
-  dif = lightC * (Dms * visS + PES_HB_PI * TRT * relTRT * visS * gR + tt * ttC);
+  // (15/12 q6o44g, Agustin 11:52: "un color mas realista con la luz del sol cuando pega en distintas partes del pelo ... donde hay mas pelo
+  // la luz absorbe mas y se oscurece") COLOR SEGUN CUANTO PELO CRUZO EL SOL. La luz que llega a una hebra hundida en el peinado ya choco
+  // con otras: cada choque le saca mas azul que rojo (melanina), asi que ahi el pelo se ve mas oscuro, mas calido y mas saturado. La hebra
+  // que asoma (od cerca de 0: puntas, borde, nacimiento, mechones finos) recibe el sol casi entero: mas clara y con el color del sol.
+  // Misma medida de pelo cruzado (od) que la sombra en volumen. Solo modelos con hebras reales; w645 = 1: como antes.
+  float3 msC = 1.0;
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
+    float nfD = min(od * (0.35 + 1.30 * h.jit), 3.0);
+    float3 sigD = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);
+    msC = exp(-sigD * 0.30 * nfD) * lerp(1.0 + 0.22 * thin, 0.90, saturate(nfD / 2.0));
+    msC = lerp(1.0, msC, odK);
+  }
+  dif = lightC * (Dms * visS * msC + PES_HB_PI * TRT * relTRT * visS * gR + tt * ttC);
   spc = lightC * (PES_HB_PI * R * visS * gR * 1.6);
   // (14/12, pedido del hilo padre para las pruebas por tema) VISTAS DE DIAGNOSTICO, fila 641.y: 1 = direccion de cada hebra en color
   // (vista de la pasada de luz, 0.5 + 0.5 T), 2 = pigmento (rojo) y numero de hebra (verde), 3 = solo la luz de fibras (R + TT + TRT,

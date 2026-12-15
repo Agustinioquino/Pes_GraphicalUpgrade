@@ -37,6 +37,20 @@ dn, _ = KN.query(cs); cs = cs[dn < 0.012]
 Q, dq, tq = trimesh.proximity.closest_point(head, cs); ok = dq < 0.018; Q = Q[ok]; QN = head.face_normals[tq[ok]]; cs = cs[ok]
 QN = np.where(((cs - Q) * QN).sum(1, keepdims=True) < 0, -QN, QN)       # normal hacia afuera (hacia el pelo)
 bad = np.linalg.norm(cs - Q, axis=1) < 1e-5; QN[bad] = nz(Q[bad] - np.array([0, 1.72, 0.06]))
+# (2a vuelta, Agustin 11:50: "en la frente ... el pelo nace de un lugar donde no deberia") LINEA REAL DEL PELO: el casquete baja mas que el pelo
+# pintado en la cara y habia raices sobre la frente. Solo vale el craneo donde la textura de la cara (face_bsm_alp) tiene pelo pintado.
+import cv2; from PIL import Image
+HUV = np.concatenate([fm[i]['uv'] for i in (1, 2, 3)]).astype(np.float64); HF_ = np.concatenate(HFc)
+tex = np.array(Image.open(O + 'face_bsm_alp.png'))[..., :3].astype(np.float32); TS = tex.shape[0]; Lm = tex @ np.array([0.299, 0.587, 0.114], np.float32)
+skin = cv2.GaussianBlur(np.where(Lm > 110, Lm, np.nan_to_num(np.median(Lm[Lm > 110]))), (0, 0), 60)
+dens = cv2.GaussianBlur(np.clip((skin - Lm) / (0.42 * skin), 0, 1), (0, 0), 3.0)                 # igual que fill.py: cuanto pelo pintado hay
+bq = trimesh.triangles.points_to_barycentric(HV[HF_[tq[ok]]], Q); uq = (HUV[HF_[tq[ok]]] * bq[..., None]).sum(1)
+pq = np.clip((uq * TS).astype(int), 0, TS - 1); dQ = dens[pq[:, 1], pq[:, 0]]; keep = dQ > float(os.environ.get('PES_LINEA', '0.5'))
+print('cuero cabelludo: %d puntos, %d con pelo pintado en la cara (los demas, frente / sien / nuca pelada, no dan raiz)' % (len(Q), keep.sum()))
+np.savez('/tmp/mr/v9/q.npz', Q=Q, d=dQ)
+if (~keep).any():                                                        # margen: nada nace a menos de 3 mm de la piel pelada
+    dm, _ = cKDTree(Q[~keep]).query(Q); keep &= dm > 0.003
+Q = Q[keep]; QN = QN[keep]
 KQ = cKDTree(Q); print('cuero cabelludo con pelo: %d puntos' % len(Q))
 def zona(p):                                                             # grosor de la fibra segun la zona (1 = fibra entera)
     y = p[..., 1]; z = p[..., 2]
@@ -78,18 +92,22 @@ for i in range(ns):
 print('%d hebras largas bajadas al craneo (+%d nodos), %d con la punta mas corta' % (stat['raiz'], stat['nodos'], stat['corta']))
 # ---- capa de abajo: hebras nuevas que nacen del craneo y suben hasta la cascara del peinado
 li = np.flatnonzero(largo); KR = cKDTree(ROOT[li]); sel = rng.choice(len(Q), min(NUND, len(Q)), replace=False); nu = 0
-dsh, _ = KN.query(Q)                                                     # alto de la cascara sobre cada punto del craneo
+dsh, _ = KN.query(Q); fuera = 0                                                     # alto de la cascara sobre cada punto del craneo
 for q in sel:
     dr_, gi = KR.query(Q[q], k=5); g = li[gi[rng.integers(0, 3)]]; n = QN[q]
     flow = nz((TAN[li[gi]] / (dr_[:, None] + 0.002)).sum(0)); flow = nz(flow - n * (flow * n).sum() * 0.8)
     h = max(0.0015, dsh[q] * rng.uniform(0.55, 1.0)); Lh = rng.uniform(0.006, 0.014); s = np.linspace(0, 1, 4)[:, None]
     sd = nz(np.cross(flow, n)); wob = rng.normal(0, 0.0012)
-    p = Q[q] - n * 0.0004 + n * h * (1 - (1 - s) ** 2) + flow * Lh * s ** 1.5 + sd * wob * s
+    for _ in range(4):                                                   # la punta no puede quedar sobre piel pelada (frente, sien): se acorta
+        p = Q[q] - n * 0.0004 + n * h * (1 - (1 - s) ** 2) + flow * Lh * s ** 1.5 + sd * wob * s
+        if KQ.query(p[-1])[0] < h + 0.0025: break
+        Lh *= 0.5
+    else: fuera += 1; continue
     tg = nz(np.gradient(p, axis=0)); ang = rng.uniform(0, 3.14); side = nz(np.cross(tg, n)) * np.cos(ang) + nz(np.cross(tg, np.cross(tg, n))) * np.sin(ang)
     rg = np.arange(st[g], en[g], 2); rows = rg[np.round(np.linspace(0, (len(rg) - 1) * 0.6, 4)).astype(int)]
     base = np.median(np.linalg.norm(HW[a[g]:b[g]], axis=1)); hw = side * (WK * base * zona(Q[q]) * rng.uniform(0.8, 1.1) * perfil(s[:, 0], rng.uniform(0.5, 0.7), 0.35))[:, None]
     emit(p, hw, rows, False); nu += 1
-print('%d hebras nuevas en la capa de abajo' % nu)
+print('%d hebras nuevas en la capa de abajo (%d descartadas por salirse del pelo)' % (nu, fuera))
 # ---- pelos nuevos: hebras cortas y finas que se despegan (crecimiento nuevo)
 nb = 0
 for i in li[rng.random(len(li)) < 0.05]:
