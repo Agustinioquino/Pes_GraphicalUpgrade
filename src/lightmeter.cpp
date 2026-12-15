@@ -298,7 +298,10 @@ void LightMeterPresent() {
             gSk = k > 0.05f ? 1.0f + (gWant - 1.0f) / k : 1.0f;
         }
         gSk = std::clamp(gSk, 0.3f, 1.5f);
-        bool goodSk = s_res.valid && s_res.n[2] >= 1500.0f && s_res.n[3] >= 1500.0f;
+        // (15/12 tc7k1c, Agustin: "las sombras no se ven ... con la fuerza necesaria") en su partida del 15/12 (luz.txt) la piel al sol
+        // nunca llego a 1500 puntos (5 a 885: la cara al sol es poca pantalla) -> la ganancia de la piel quedo clavada en ~1 y el lado
+        // en sombra de la cara medido 1.0 a 5.2 contra un objetivo de 4.9 a 9. Ahora alcanza con 400 de cada lado
+        bool goodSk = s_res.valid && s_res.n[2] >= 400.0f && s_res.n[3] >= 400.0f;
         if (calOld || !skOn || !sunny || elev <= 4.0f) s_skGain += (gSk - s_skGain) * a;
         else if (goodSk) {   // (13/12) la piel tambien saltaba 0.44 <-> 1.38 entre tomas: mismas reglas que el pasto
             float aS = settle ? a : (float)(1.0 - exp(-dt / 30.0));
