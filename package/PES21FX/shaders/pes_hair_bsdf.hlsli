@@ -124,7 +124,10 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     float visMS = (exp(-od * (1.0 - af)) - exp(-od)) * odK;                // llega dispersada (la directa ya esta en visTT)
     float Bm = sqrt(B1 * B1 + 0.05 * nf);                                  // cada fibra abre mas el lobulo
     float Nm = saturate(0.5 - 0.5 * cPhi);                                 // del lado contrario al sol alrededor de la fibra
-    tt += PES_HB_PI * 0.35 * PesHbG(Bm, sL + sV - a1) * Nm * Nm * relTT * visMS * gT;
+    // color de lo que cruza UNA fibra: cerca de la raiz cuadrada del color del pelo (Karis 2016), o sea bastante mas claro que el pelo visto
+    // de frente cuando el pelo es oscuro. La cuenta de antes lo dejaba mas oscuro que el propio pelo: en castano casi no se veia el halo.
+    float relR = max(relTT, min(0.8 * rsqrt(lum), 4.5));
+    tt = tt * (relR / relTT) + PES_HB_PI * 0.35 * PesHbG(Bm, sL + sV - a1) * Nm * Nm * relR * visMS * gT;
     float3 sig = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);   // absorcion relativa al verde: eumelanina (oscuro) .. feomelanina (claro)
     ttC = exp(-sig * (0.18 + 0.24 * nf));
   }

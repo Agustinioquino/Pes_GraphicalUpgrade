@@ -41,6 +41,29 @@ def gi(sc,P,N,msk,L,sunc,sunEl,litf,nray=48):
             h=tri[hit]; c=sc.gC[h]; nh=sc.gN[h]@L; nh=np.where(sc.gH[h],np.abs(nh)*0.6,np.clip(nh,0,1)); Lr[hit]=sc.gAlb[h]*(sunc*(nh*litf(c))[:,None]+ambh)
         E+=Lr
     out=np.zeros(msk.shape+(3,),np.float32); out.reshape(-1,3)[idx]=E/nray; return out
+def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.0,densK=1.0):
+    """Copia de PesHairLight (pes_hair_bsdf.hlsli): R, TT, TRT, difusa entre fibras y sombra en volumen; real = bloque de w645."""
+    G=lambda B,th:np.exp(-0.5*th*th/(B*B))/(2.5066283*B)
+    def Fr(c): m_=1-np.clip(c,0,1); return 0.04652+(1-0.04652)*m_**5
+    lum=np.maximum(pig*pig,0.004); thin=min(trans*1.6,1.0); dark=0.6+0.8*(1-pig)
+    T=nz(T-N*(T*N).sum(-1,keepdims=True)*0.5)
+    tk=np.maximum(atThk-0.002,0); visS=np.maximum(shadowAll,np.exp(-tk*420*dark*densK)); od=tk*300*(1.2-0.5*thin)*dark*densK
+    odK=1-np.clip((atThk-0.03)/0.03,0,1)**2*(3-2*np.clip((atThk-0.03)/0.03,0,1)); visTT=np.exp(-od)*odK
+    rough=np.clip(roughG,0.24,0.6)+(jit-0.5)*0.08; shift=0.035+(jit-0.5)*0.05; a0=-2*shift; a1=shift; a2=4*shift; r2=rough*rough; B0=r2; B1=r2*0.5; B2=r2*2
+    VoL=(V*L).sum(-1); sL=np.clip((T*L).sum(-1),-1,1); sV=np.clip((T*V).sum(-1),-1,1); cD=np.maximum(np.cos(0.5*np.abs(np.arcsin(sV)-np.arcsin(sL))),0.05)
+    Lp=L-sL[...,None]*T; Vp=V-sV[...,None]*T; cPhi=(Lp*Vp).sum(-1)/np.sqrt((Lp*Lp).sum(-1)*(Vp*Vp).sum(-1)+1e-4); cHalf=np.sqrt(np.clip(0.5+0.5*cPhi,0,1))
+    R=G(B0*1.41421356*np.maximum(cHalf,0.05),sL+sV-a0)*0.25*cHalf*Fr(np.sqrt(np.clip(0.5+0.5*VoL,0,1)))
+    npp=1.19/cD+0.36*cD; hh=cHalf*(1+(1/npp)*(0.6-0.8*cPhi)); f=Fr(cD*np.sqrt(np.clip(1-hh*hh,0,1))); TT=G(B1,sL+sV-a1)*np.exp(-3.65*cPhi-3.98)*(1-f)**2
+    f=Fr(cD*0.5); TRT=G(B2,sL+sV-a2)*np.exp(17*cPhi-16.78)*(1-f)**2*f
+    relTT=1.4*lum**0.25; relTRT=np.clip(lum**(0.8/cD-1),0.5,2.5)
+    w=0.10+0.20*pig; wrapN=np.clip(((N*L).sum(-1)+w)/(1+w),0,1); Dms=wrapN*(1+0.45*(np.sqrt(np.clip(1-sL*sL,0,1))-1))*(0.8+0.4*jit)
+    tt=np.pi*TT*relTT*visTT*HTx; ttC=np.ones(T.shape[:-1]+(3,),np.float32)
+    if real:
+        nf=np.minimum(od,3.0); af=0.22+0.55*pig*pig; visMS=(np.exp(-od*(1-af))-np.exp(-od))*odK; Bm=np.sqrt(B1*B1+0.05*nf); Nm=np.clip(0.5-0.5*cPhi,0,1)
+        relR=np.maximum(relTT,np.minimum(0.8/np.sqrt(lum),4.5)); tt=tt*(relR/relTT)+np.pi*0.35*G(Bm,sL+sV-a1)*Nm*Nm*relR*visMS*HTx
+        sig=np.array([-0.42,0.0,0.95],np.float32)*(1-pig[...,None])+np.array([-0.30,0.0,0.62],np.float32)*pig[...,None]; ttC=np.exp(-sig*(0.18+0.24*nf)[...,None])
+    tt=tt/(1+0.35*tt)
+    return (Dms*visS+np.pi*TRT*relTRT*visS)[...,None]+tt[...,None]*ttC, (np.pi*R*visS*1.6)[...,None]
 def aces(x): return np.clip(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14),0,1)
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True):
     W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([0,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
@@ -77,15 +100,21 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     Xs=np.stack([sum(w*mblur(X[...,i],skf,sg/mmpx) for w,sg in prof[i]) for i in range(3)],-1); dif=a2*(0.35*X+0.65*Xs)
     fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5; D=lambda a:a*a/(np.pi*(nh*nh*(a*a-1)+1)**2)
-    spS=((0.7*D(0.42)+0.3*D(0.24))*fr*np.clip(nl,0,1)*sh)[...,None]*sunc*0.34
+    if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
+        sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
+    else: kR=1.0; kG=1.0
+    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nl,0,1)*sh*kR)[...,None]*sunc*0.34
     Rf=2*(N*Vw).sum(-1,keepdims=True)*N-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
-    spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55          # reflejo del cielo en la piel de canto, tapado por la oclusion
+    spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
     colS=dif+spS+spE
     # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
     Tn=sc.Pv[t]; tl=(Tn*L).sum(-1); tv=(Tn*Vw).sum(-1); sTL=np.sqrt(np.clip(1-tl*tl,0,1)); sTV=np.sqrt(np.clip(1-tv*tv,0,1)); cR=np.clip(sTL*sTV-tl*tv,0,1); shh=sh[...,None]
     difH=(np.clip(0.2+0.8*sTL,0,1)*np.clip(nl*0.55+0.45,0,1))[...,None]*shh; hc=np.clip(alb*2.2,0,1)
     TT=(np.clip(-(L*Vw).sum(-1),0,1)**3)[...,None]*np.exp(-thick[...,None]*300)*np.sqrt(hc)*1.6
     colH=hc*(difH*sunc*0.9+Ea*1.6)+(0.045*cR[...,None]**70+0.30*hc*cR[...,None]**12)*shh*sunc+TT*sunc
+    if getattr(sc,'hmod',0):                             # luz del pelo con la cuenta del mod (pes_hair_bsdf.hlsli PesHairLight); hmod 2 = con la translucidez real (w645)
+        dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,sc.hmod==2)
+        colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
     col=np.where(ishair[...,None],colH,colS)
     for c in EYE:
         d=nz(P-c); me=iseye&(np.linalg.norm(P-c,axis=-1)<ER*1.05)
@@ -107,11 +136,15 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
 VIEWS={'tres_cuartos_sol_de_tarde':dict(yaw=-26,pitch=-3,sunAz=-62,sunEl=36,fpx=1800,cy=1.69,cz=0.05),
        'contraluz':dict(yaw=24,pitch=-3,sunAz=152,sunEl=30,fpx=1800,cy=1.69,cz=0.05,expo=0.85),
        'ojos_y_cejas_sol_alto':dict(yaw=12,pitch=-2,sunAz=-38,sunEl=56,fpx=3800,cy=1.705,cz=0.12),
+       'pelo_contraluz':dict(yaw=18,pitch=-6,sunAz=168,sunEl=24,fpx=2500,cy=1.765,cz=0.02,expo=0.9),
+       'pelo_sol_de_costado_atras':dict(yaw=-38,pitch=-4,sunAz=118,sunEl=30,fpx=2500,cy=1.76,cz=0.0,expo=0.7),
        'perfil_sol_bajo':dict(yaw=-74,pitch=-2,sunAz=-128,sunEl=16,fpx=1900,cy=1.685,cz=0.04,expo=0.6)}
 if __name__=='__main__':
     import os; from PIL import Image
     out=sys.argv[1]; name=sys.argv[2]; gion=(len(sys.argv)<4 or sys.argv[3]!='plano')
-    sc=Scene(['/tmp/mr/strands_full.npz','/tmp/mr/fill.npz'],'/tmp/mr/out/tex/face_bsm_alp.png'); own=np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
+    sc=Scene([os.environ.get('STR','/tmp/mr/strands_full.npz'),os.environ.get('FILL','/tmp/mr/fill.npz')],'/tmp/mr/out/tex/face_bsm_alp.png'); own=np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
     sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prep(sc)
+    hm=int(os.environ.get('HMOD','0')); sc.hmod=hm; sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]
+    if os.environ.get('SRM'): sc.srm=np.ascontiguousarray(np.asarray(Image.open(os.environ['SRM']).convert('RGB'))[...,:2].astype(np.float32)/255)
     pw=int(os.environ.get('PW','760')); kw=dict(VIEWS[name]); kw['fpx']=kw['fpx']*pw/760
     Image.fromarray(render(sc,W=pw,H=pw,gion=gion,**kw)).save(out); print(out)
