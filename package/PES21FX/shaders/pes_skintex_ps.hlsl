@@ -48,6 +48,9 @@ cbuffer cPSLight : register(b3)
 Texture2D<float4> g_ShadowTexture : register(t3);
 SamplerState g_stPoint : register(s0);
 SamplerComparisonState g_stCmp : register(s1);
+// (15/12 tc7k1c) b9 = x metros que no cuentan como sombra del mapa del estadio (0 = 25 cm: la cabeza ya esta en el atlas t30; el cuerpo
+// usa 3 cm: la manga, el short y el otro brazo si hacen sombra), y 1 = cuerpo (sin el atlas de las cabezas fuera de su caja)
+cbuffer PESSkinTexPs : register(b9) { float4 g_stPs; }
 #include "pes_common.hlsli"
 #include "pes_headshadow.hlsli"
 
@@ -98,7 +101,7 @@ float PESSkTexMapShadow(float3 r6) {
   float2 uv = float2(min(c.x * 0.5 + 0.5, 1.0 - 2.0 * tx.x), cas / 3.0 + min((0.5 - 0.5 * c.y) / 3.0, 1.0 / 3.0 - 2.0 * tx.y)) + tx;
   // sin lo que esta a menos de 25 cm (la cabeza y el pelo del mismo jugador: ya estan, mas finos, en el atlas)
   float refPerM = max(length(g_psScene.m_shadowProjection._m02_m12_m22) * abs(g_psScene.m_shadowProjection2._m30) * abs(casS), 1e-6);
-  float ref = max(1e-6, c.z) + 0.25 * refPerM;
+  float ref = max(1e-6, c.z) + (g_stPs.x > 0.0 ? g_stPs.x : 0.25) * refPerM;
   float2 o = float2(1.0 / res, 1.0 / (3.0 * res));
   float occ = g_ShadowTexture.SampleCmpLevelZero(g_stCmp, uv + float2(-0.5, -0.5) * o, ref).x + g_ShadowTexture.SampleCmpLevelZero(g_stCmp, uv + float2(0.5, -0.5) * o, ref).x
             + g_ShadowTexture.SampleCmpLevelZero(g_stCmp, uv + float2(-0.5, 0.5) * o, ref).x + g_ShadowTexture.SampleCmpLevelZero(g_stCmp, uv + float2(0.5, 0.5) * o, ref).x;

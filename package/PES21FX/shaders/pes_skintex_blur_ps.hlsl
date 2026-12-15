@@ -7,10 +7,11 @@
 //     g_bW.rgb = peso de esta gaussiana por color
 Texture2D<float4> g_stSrc : register(t0);
 cbuffer PESSkinTexBlur : register(b0) { float4 g_bDir; float4 g_bW; }
-static const int kStSlot = 512;
+// (15/12 tc7k1c) g_bW.w = lado del cuadro de cada jugador en texels (0 = 512, la cara; el cuerpo usa 1024)
 struct PSIn { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 void main(PSIn i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1) {
   int2 p = int2(i.pos.xy);
+  const int kStSlot = g_bW.w > 0.5 ? (int)(g_bW.w + 0.5) : 512;
   int2 org = (p / kStSlot) * kStSlot, hi = org + (kStSlot - 1);
   float4 c = g_stSrc.Load(int3(p, 0));
   o1 = 0.0;

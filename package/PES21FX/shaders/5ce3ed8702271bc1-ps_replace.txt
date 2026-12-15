@@ -1097,12 +1097,19 @@ void main(
   float4 P654 = IniParams.Load(int2(654,0));
   bool p654 = pesV5 && P654.w < 0.5;
   if (pesV5) { float oilZ = zonesOn ? saturate(FZ.r * 1.25) : 0.6;
-    float poreCut = p654 ? clamp(0.6 + 0.35 * (P654.z > 0.0 ? P654.z : 1.0), 0.0, 1.0) : 0.6;
+    // (15/12 tc7k1c d, Agustin: "mejorando el ruido"; medido en su prueba de SSS de Messi de cerca: el grano fino de la piel esta en el BRILLO
+    // (9.3 contra 5.5 de la difusa y 4.4 del color). Las manchas de sebo de 2.4 mm, las de 7 mm y el corte del brillo en cada poro se
+    // dibujaban igual cuando un pixel ya cubria mas piel que su tamano: el brillo se rompia en puntitos sueltos que cambian de un cuadro al
+    // otro. Ahora cada detalle se funde al promedio cuando el pixel ya no lo puede mostrar (sk2MmPx = mm de piel por pixel): el corte en el
+    // poro entre 0.15 y 0.45 mm por pixel, las manchas chicas entre 0.5 y 1.2, las grandes entre 1.5 y 3.5. De cerca queda igual
+    float fdPore = saturate((0.45 - sk2MmPx) / 0.30), fdSeb2 = saturate((1.2 - sk2MmPx) / 0.7), fdSeb1 = saturate((3.5 - sk2MmPx) / 2.0);
+    float poreCut = (p654 ? clamp(0.6 + 0.35 * (P654.z > 0.0 ? P654.z : 1.0), 0.0, 1.0) : 0.6) * fdPore;
     float oil = PesV5Oil() * lerp(0.35, 1.0, oilZ) * (1.0 - fhMask) * (1.0 - lipM) * (1.0 - poreCut * saturate(pesPoreC));
     float sebPatch = 0.0;
     if (p654 && P654.y >= 0.0 && pesHasR) {
       float pk = saturate(P654.y > 0.0 ? P654.y : 1.0);
-      float nS = PesSebNoise(pR.xyz * 140.0) * 0.6 + PesSebNoise(pR.xyz * 420.0 + 7.31) * 0.4;
+      float nS = 0.5 + (PesSebNoise(pR.xyz * 140.0) - 0.5) * 0.6 * fdSeb1 + (PesSebNoise(pR.xyz * 420.0 + 7.31) - 0.5) * 0.4 * fdSeb2;
+      pk *= fdSeb1;   // lejos: brillo parejo (el promedio), sin manchas
       sebPatch = smoothstep(0.40, 0.72, nS) * pk;
       oil *= lerp(1.0, lerp(0.35, 1.6, smoothstep(0.40, 0.72, nS)), pk);
     }
