@@ -1,0 +1,14 @@
+Remera nueva (15/12, hilo "Crear remeras y cuellos nuevos"). Partido de prueba: Argentina titular (kit-server
+FIFA\CONMEBOL\Argentina\p1: Collar=38, ShortSleevesModel=1, ShirtPattern=2). Rutas fijas en /home/user/ropa (copias del juego).
+
+Orden:
+ 1. drape.py        caida nueva de shirt_out / shirt_in sobre cuerpo_u_1 (casco convexo por altura, cae recta desde el pecho,
+                    holgura 4 mm hombros .. 24 mm cadera, borde del escote fijo para los 130 cuellos, minimo 3 mm sobre la piel)
+ 2. build_model.py  escribe shirt_out + sleeve_short_001 (campo de desplazamiento en la sisa, manga a 8 mm del brazo,
+                    soldadura exacta y normales iguales en la union; normales = las de Konami + el giro de la superficie)
+ 3. collar.py       collar_038 apoyado en el cuello (las dos capas de la tira se mueven igual)
+ 4. build_normal.py textura de pliegues con costuras (bordes clasificados por su pareja en 3D: costura / sisa / dobladillo)
+ 5. encode_nrm.py   PNG -> ftex BC7 con la cabecera del original (x en alfa, y en verde, R = B = 255)
+Vistas: rcmp.py (kit + cuerpo), profile.py (cortes de costado), seams.py (huecos y normales en las uniones).
+Escritura de fmdl: fmw.py (misma cantidad de vertices; solo posicion, normal y tangente).
+Modulo de Sider: package/sider/remera_arg/PES21FX_remera_arg.lua (solo partidos con el equipo 50).
