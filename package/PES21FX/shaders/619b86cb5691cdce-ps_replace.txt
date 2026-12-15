@@ -2562,7 +2562,10 @@ void main(
         // (158.w = parte del pasto visible al sol, la mide el medidor de luz; sin dato = 1). x447 / y57 / x414 siguen con la de siempre
         float sunScF = IniParams.Load(int2(158, 0)).w > 0.0 ? saturate(IniParams.Load(int2(158, 0)).w * 1.6) : 1.0;
         float shBF = max(pesShMn, (1.0 - smoothstep(-0.10, 0.15, nlG)) * sunScF);
-        float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * shBF * saturate((40.0 - zskD) / 20.0);
+        // (15/12 tc7k1c, Agustin 11:00: "la pelusa no la vi en ningun momento") a 0.22 el halo daba ~3 % del sol: invisible. Las fotos
+        // a contraluz muestran el filo casi tan claro como la piel al sol: x 0.9 y banda mas ancha ((1 - N.V)^1.5 en vez de ^2)
+        eF = pow(saturate(1.0 - nvG), 1.5) * agG;
+        float fzB = min(hgF, 1.0) * eF * wbF * 0.9 * fzK * wetF * shBF * saturate((40.0 - zskD) / 20.0);
         r0.xyw += fzB * sunF3 * thF; }
     }
     bool eyeF = cmpOn && (tyC == 0) && (abs(gmC.z - 0.99608) < 0.0015);
