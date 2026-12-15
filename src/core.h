@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 654;   // (15/12 tc7k1c) 653 = HEBRAS DE LA BARBA SOLO DE CERCA (02f1 / c75f, color de vertice G de hair_high v8 de Messi: x mm por pixel donde empiezan a apagarse 0 = 0.25, y donde terminan 0 = 0.5, w = 1 siempre)
+constexpr int kParamCount = 655;   // (15/12 tc7k1c) 654 = PIEL ROJEZ EN REPOSO Y SEBO EN MANCHAS (5ce3: x rojez 0 = 0.35, y manchas de brillo 0 = 1, z corte del brillo en el poro 0 = 1, w = 1 apaga)
+// antes: constexpr int kParamCount = 654;   // (15/12 tc7k1c) 653 = HEBRAS DE LA BARBA SOLO DE CERCA (02f1 / c75f, color de vertice G de hair_high v8 de Messi: x mm por pixel donde empiezan a apagarse 0 = 0.25, y donde terminan 0 = 0.5, w = 1 siempre)
 // antes: constexpr int kParamCount = 653;   // (15/12 tc7k1c) 652 = PELUSA CON PELOS DE VERDAD, pegados a la piel, solo caras con mapa propio (pes_skinthk_ps -> t62.a -> 619b: x pelos por mm2 0 = 4, y largo mm 0 = 1.5, z grueso micras 0 = 30, w = 1 apaga)
 // antes: constexpr int kParamCount = 652;   // (15/12 tc7k1c) 651 = EXPOSICION DE LA CARA EN PRIMER PLANO (filmtone.cpp: x = 1 apaga, y EV maximo 0 = 0.4, z contraste desde el que actua 0 = 3, w codo de las luces 0 = 1); 649 / 650 reservadas para el hilo de los ojos; 648.z / w los escribe la DLL (EV de la cara aplicado, codo aplicado)
 // antes: constexpr int kParamCount = 651;   // (15/12 68b8mw) 650 = PARPADOS QUE SIGUEN AL OJO con las expresiones apagadas (exprbones.cpp): x = 1 apaga
