@@ -2507,50 +2507,13 @@ void main(
     float3 sunF3 = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
     [branch] if (on554 && fzK > 0.001 && skinC && !mouthM && geoOk && sunF && zskD < 40.0) {
       float3 Vc = -Vsk;                                   // hacia la camara
-      // (15/12 tc7k1c, Agustin 11:09: "a la pelusa puedes darle una textura real, y un grosor real", "la cantidad y todo") PELOS DE VERDAD.
-      // Antes la pelusa era un brillo parejo. Ahora es un campo de pelos sueltos con medidas reales del vello facial (velloso):
-      // ~4 pelos por mm2 en mejilla / frente (290-480 foliculos por cm2), 1-2 mm de largo, 0.03 mm de grueso, caen hacia abajo
-      // por la cara (+-20 grados), un poco curvos. Celdas de 1 / sqrt(densidad) mm con un pelo cada una en lugar al azar; se miran las
-      // vecinas (3 de ancho, 6 de alto: los pelos de arriba bajan hasta aca). El pelo mide 0.03 mm: casi siempre es menos de un pixel, asi que se dibuja con el ancho del pixel y la fuerza
-      // por 0.03 / ancho (la misma luz total, sin parpadeo). Con el pixel mas grande que el pelo largo (de lejos) queda el brillo parejo.
-      // Anclado al MUNDO (no a la pantalla): no nada al mover la camara; si el jugador corre los pelos se corren un poco sobre la cara.
-      // Media del campo = 1: no cambia el brillo total de la pelusa, lo reparte en pelitos.
-      // Fila 652: x pelos por mm2 (0 = 4), y largo mm (0 = 1.5), z grueso en micras (0 = 30), w = 1 apaga (vuelve el brillo parejo)
+      // (15/12 tc7k1c, Agustin 11:09: "a la pelusa puedes darle una textura real, y un grosor real", "la cantidad y todo"; 11:11 "por ahora
+      // solo para messi para que se peguen?") PELOS DE VERDAD PEGADOS A LA PIEL, solo en caras con mapa propio (hoy Messi): el campo de
+      // pelos (~4 / mm2, 1.5 mm, 0.03 mm, hacia abajo) lo arma pes_skinthk_ps en las UV de la cara y viaja en t62.a (0.62..0.88,
+      // promedio 1). Las demas caras siguen con el brillo parejo. Fila 652 (x pelos / mm2, y largo, z grueso, w = 1 apaga)
       float fzTex = 1.0;
-      { float4 P652 = IniParams.Load(int2(652, 0));
-        float denF = P652.x > 0.0 ? P652.x : 4.0, lenF = P652.y > 0.0 ? P652.y : 1.5, thkF = (P652.z > 0.0 ? P652.z : 30.0) * 0.001;
-        float pxMM = 2000.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z;   // mm por pixel
-        float farF = smoothstep(0.5 * lenF, 1.2 * lenF, pxMM);
-        if (P652.w < 0.5 && farF < 0.999) {
-          float3 vXF = PesMvAx(0), vYF = PesMvAx(1), vZF = PesMvAx(2);
-          float3 PwF = g_psScene.m_eyepos.xyz + float3(dot(Pgeo, vXF), dot(Pgeo, vYF), dot(Pgeo, vZF));
-          float3 nWF = normalize(float3(dot(Nsk, vXF), dot(Nsk, vYF), dot(Nsk, vZF)));
-          float3 dnF = float3(0, -1, 0) - nWF * (-nWF.y);
-          dnF = dot(dnF, dnF) > 0.02 ? normalize(dnF) : normalize(cross(nWF, float3(1, 0, 0)));
-          float3 bnF = cross(nWF, dnF);
-          float2 qF = float2(dot(PwF, bnF), dot(PwF, dnF)) * 1000.0;   // mm sobre la piel (x de costado, y hacia abajo)
-          float cellF = 1.0 / sqrt(denF);
-          float2 cF0 = floor(qF / cellF);
-          float wF = max(thkF, 0.75 * pxMM);
-          float hF = 0.0;
-          [unroll] for (int jy = -4; jy <= 1; jy++) [unroll] for (int jx = -1; jx <= 1; jx++) {
-            float2 ccF = cF0 + float2(jx, jy);
-            float3 rrF = frac(sin(float3(dot(ccF, float2(127.1, 311.7)), dot(ccF, float2(269.5, 183.3)), dot(ccF, float2(419.2, 371.9)))) * 43758.5453);
-            float2 rootF = (ccF + rrF.xy) * cellF;
-            float angF = (rrF.z - 0.5) * 0.70;                            // +-20 grados
-            float2 dirF = float2(sin(angF), cos(angF));
-            float lF = lenF * (0.6 + 0.8 * frac(rrF.x * 7.13 + rrF.z));   // 0.6..1.4 del largo
-            float2 dqF = qF - rootF;
-            float tF = clamp(dot(dqF, dirF) / lF, 0.0, 1.0);
-            float2 sideF = float2(dirF.y, -dirF.x);
-            float bendF = (frac(rrF.y * 3.7) - 0.5) * 0.25 * lF * tF * tF;   // un poco curvo
-            float dF = abs(dot(dqF, sideF) - bendF) + max(abs(dot(dqF, dirF) - tF * lF) - 0.0, 0.0);
-            float tipF = 1.0 - 0.6 * tF;                                  // la punta es mas fina
-            hF += saturate(1.0 - dF / (0.5 * wF * tipF + 1e-4)) * (thkF * tipF / wF);
-          }
-          float meanF = denF * lenF * thkF * 0.26;                       // promedio del campo (perfil triangular x punta fina)
-          fzTex = lerp(min(hF / max(meanF, 1e-4), 6.0), 1.0, farF);
-        } }
+      { float4 tkF = PesThkLoad(uvC);
+        if (tkF.w > 0.6 && tkF.w < 0.9) fzTex = saturate((tkF.w - 0.62) / 0.26) * 6.0; }
       float nlF = dot(Nsk, LdF), nvF = saturate(dot(Nsk, Vc));
       float nlW = saturate((nlF + 0.25) / 1.25);          // la pelusa sobresale: pasa un poco el terminador
       float3 HF = normalize(LdF + Vc);
