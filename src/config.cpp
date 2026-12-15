@@ -655,7 +655,7 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
 static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
+static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
 static const float kV3[] = { 1, 2, 3 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const DebugParam kDebugParams[] = {
@@ -668,7 +668,7 @@ static const DebugParam kDebugParams[] = {
     { 429, 0, 0.5f, 0.0f, "Vista del motor (luz, normales, albedo, profundidad, oclusion, sombra, material)", "Diagnostico", kV429, 10 },   // (11/11 3icxbh) pes_vista_motor.hlsli
     { 429, 1, 0.5f, 0.0f, "Vista del motor: alambre", "Diagnostico", kV1, 1 },
     // (03/12 sg9jj5, Agustin: "incluye vistas debug reales para la luz y todo lo visto en el shader") los valores que la composicion 619b USA de verdad
-    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 13 },
+    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 15 },
     // (14/12 tc7k1c, Agustin: "faltan vistas de diagnosticos para otras cosas como los ojos, ... pelos con hebras") fila 641, nunca se guarda
     { 641, 0, 0.5f, 0.0f, "Ojos: iris y pupila / luz que recibe cada ojo / sombra del parpado", "Ojos", kV3, 3 },   // fccd955f (hilo de ojos)
     { 641, 1, 0.5f, 0.0f, "Pelo con hebras: direccion de cada hebra / pigmento / luz por hebra", "Pelo", kV3, 3 },   // pasadas del sol (hilo de pelo)

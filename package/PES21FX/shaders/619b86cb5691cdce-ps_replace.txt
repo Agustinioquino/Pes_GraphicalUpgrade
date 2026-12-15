@@ -817,6 +817,7 @@ void main(
   // amarillo, 2 celeste, pasto verde), 10 sombra del sol que llega (con la sombra por personaje), 11 luz difusa sin texturas, 12 brillo solo.
   // Nunca se guarda (kDebugParams); la prueba por tema las fotografia todas
   float3 pesVAoD = 1.0, pesVDif = 0.0, pesVSpc = 0.0; float pesVAmb = 0.0, pesVRaw = 1.0, pesVEng = 1.0, pesVGt = 1.0, pesVCap = 1.0, pesVMic = 1.0, pesVAoS = 1.0;
+  float3 pesVGrC = float3(0.25, 0.25, 0.25); float3 pesVGrT = float3(0.25, 0.25, 0.25);   // (15/12 tc7k1c) 615 = 14 sombra de contacto entre hojas, 15 luz en las puntas (gris = no es pasto al sol)
   {
     float4 P9g = IniParams.Load(int2(9,0));
     float4 P10g = IniParams.Load(int2(10,0));
@@ -1088,6 +1089,7 @@ void main(
         float gT = pow(qT, 0.7 * kT);   // probado sobre sus capturas del 15/12: lo mas claro / la mediana 1.85 -> 2.26 (sol a 55 grados)
         float tipW = saturate((qT - 1.0) * 2.0) * saturate(kT) * (P647.z > 0.001 ? clamp(P647.z, 0.0, 2.0) : 1.0);
         r2.xyz *= gT * lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.03, 0.82), tipW);
+        pesVGrT = float3(saturate((gT - 1.0) * 2.0) + tipW * 0.5, saturate(gT * 0.5), saturate((1.0 - gT) * 2.0));   // 615 = 15: rojo / amarillo = punta que gana luz, azul = fondo que pierde, verde = sin cambio
       }
     } }
   // === PES21 luz de cielo (17/10): ambiente hemisferico. Lo que mira hacia arriba recibe un poco de azul del cielo,
@@ -2052,6 +2054,7 @@ void main(
         float jit3 = IniParams.Load(int2(454,0)).x > 0.5 ? frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715)))) : 0.5;
         float vis3 = PESGrassContact(Pgeo + Nsk * 0.002, Ld3, len3, jit3);
         r2.xyz *= lerp(1.0, lerp(lerp(0.45, 0.15, saturate(0.5 * kD3)), 1.0, vis3), saturate(sunF3 * kC3));
+        pesVGrC = lerp(float3(0.9, 0.1, 0.1), float3(1.0, 1.0, 1.0), vis3) * (0.4 + 0.6 * saturate(sunF3 * kC3));   // 615 = 14: blanco = la hoja ve el sol, rojo = tapada por otra hoja; mas apagado = el efecto pesa menos (lejos)
       }
       float kS3 = saturate(P513.z) * day3 * (1.0 - pesShMx);
       if (kS3 > 0.001) {
@@ -2909,7 +2912,7 @@ void main(
       o0.xyz = c89;
     } }
   { int v615 = (int)(IniParams.Load(int2(615,0)).x + 0.5);   // (03/12 sg9jj5) 615 vista real de la luz (ver arriba)
-    if (v615 >= 1 && v615 <= 13) {
+    if (v615 >= 1 && v615 <= 15) {
       float3 c615 = 0.0;
       if (v615 == 1) c615 = pesVAoD;
       else if (v615 == 2) c615 = pesVAmb;
@@ -2943,6 +2946,8 @@ void main(
         float g13 = 0.25 + 0.5 * saturate(pesVRaw);
         c615 = (m13 < 0.5 && l13 > 0.5) ? float3(0.95, 0.10, 0.10) : ((m13 > 0.5 && l13 < 0.5) ? float3(0.10, 0.30, 0.95) : g13.xxx * (m13 > 0.5 ? 1.0 : 0.45));
       }
+      else if (v615 == 14) c615 = pesVGrC;
+      else if (v615 == 15) c615 = pesVGrT;
       else c615 = pesVSpc;
       o0.xyz = max(c615, 0.0);
     } }

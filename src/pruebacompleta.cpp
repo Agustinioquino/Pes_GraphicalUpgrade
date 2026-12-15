@@ -358,10 +358,10 @@ static bool TemaHasView(int tema, const DebugParam& d) {
 // nombre de cada vista para la foto (615 y 429 tienen una vista por valor)
 static std::string ViewLabel(const DebugParam& d, float v) {
     static const char* const k615[] = { "", "oclusion final", "luz de ambiente (blanco) o de sol (negro)", "oclusion de entrada", "oclusion del juego", "GTAO sola", "capsulas", "micro sombras",
-        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo", "sombra del juego contra la del mapa" };
+        "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo", "sombra del juego contra la del mapa", "pasto: sombra entre hojas (rojo = tapada)", "pasto: luz en las puntas (rojo gana, azul pierde)" };
     static const char* const k429[] = { "", "luz difusa", "luz especular", "normales", "normales de mundo", "albedo", "profundidad", "oclusion", "sombra del sol", "solo luz", "material" };
     const int i = (int)lroundf(v);
-    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 13) return std::string("luz real ") + k615[i];
+    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 15) return std::string("luz real ") + k615[i];
     if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
     if (d.idx == 107 && d.comp == 3 && i >= 1 && i <= 8) {   // (15/12 tc7k1c) cada vista del pasto con su nombre
