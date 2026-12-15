@@ -11,6 +11,7 @@
 #include <vector>
 #include <cstring>
 #include <algorithm>
+#include <cmath>
 
 namespace fx {
 
@@ -437,13 +438,48 @@ static void CasterFixLog() {
     }
 }
 
+// (15/12 tc7k1c, Agustin: "al juego le falta calcular sombras en ciertas partes ... sombras que el juego no considera sombras") SOMBRA DEL
+// ESTADIO QUE SIGUE AL SOL. La sombra del techo y las tribunas sobre la cancha es un mapa precalculado (PluginShadow::vf8 -> FUN_1416c0410
+// "PrecomputeShadow") que el motor dibuja con la direccion del sol del momento y NO vuelve a dibujar hasta que GrShadowSettings
+// (S = *0x143756950) tiene S+0xa1 = 1 (FUN_14175b680 levanta la marca del precalculador y deja S+0xa1 = 0). Con el sol que se mueve
+// (Daylight Engine en tiempo real, sol libre) esa sombra quedaba con el sol de la carga: sombras del estadio corridas o que faltan.
+// Aca: cuando el sol del mod (fila 111, mundo) giro mas de 0.5 grados desde el ultimo dibujo se escribe S+0xa1 = 1 (como mucho una vez por
+// segundo: ExePatchPresent). Solo con el exe conocido y la memoria escribible. [Motor] sombra_estadio_sigue_sol = 0 lo apaga.
+static void StadiumShadowPresent() {
+    static int s_ok = -1; static float s_last[3] = { 0, 0, 0 }; static bool s_have = false; static int s_n = 0;
+    if (!g_cfg.motorStadiumShadow || s_ok == 0) return;
+    uintptr_t* pS = (uintptr_t*)0x143756950ull;
+    if (s_ok < 0) {
+        HMODULE mod = GetModuleHandleW(nullptr);
+        auto dos = (const IMAGE_DOS_HEADER*)mod; auto nt = (const IMAGE_NT_HEADERS64*)((const char*)mod + dos->e_lfanew);
+        MEMORY_BASIC_INFORMATION mi{};
+        s_ok = ((uintptr_t)mod == 0x140000000ull && nt->FileHeader.TimeDateStamp == kExeStamp && VirtualQuery((void*)pS, &mi, sizeof mi)
+             && mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) ? 1 : 0;
+        Log("motor: sombra del estadio que sigue al sol %s", s_ok ? "lista" : "no disponible (exe distinto)");
+        if (!s_ok) return;
+    }
+    const float* w = g_cfg.live[312][3] > 0.5f ? g_cfg.live[312] : g_cfg.live[111];   // (26/10) el sol estable: no gira en las repeticiones
+    float l2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+    if (l2 < 0.25f || g_cfg.live[114][3] < 0.5f) return;   // sin sol del mod o de noche / nublado
+    float il = 1.0f / sqrtf(l2), d[3] = { w[0] * il, w[1] * il, w[2] * il };
+    if (!s_have) { s_have = true; for (int k = 0; k < 3; k++) s_last[k] = d[k]; return; }   // el primer dibujo lo hace el juego al cargar
+    if (d[0] * s_last[0] + d[1] * s_last[1] + d[2] * s_last[2] > 0.999962f) return;   // menos de 0.5 grados
+    uintptr_t S = *pS; if (S < 0x10000ull) return;
+    MEMORY_BASIC_INFORMATION mi{};
+    if (!VirtualQuery((void*)(S + 0xa1), &mi, sizeof mi) || mi.State != MEM_COMMIT || !(mi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE))) return;
+    *(volatile unsigned char*)(S + 0xa1) = 1;
+    for (int k = 0; k < 3; k++) s_last[k] = d[k];
+    if (s_n < 20 || (s_n % 200) == 0) Log("motor: sombra del estadio redibujada con el sol nuevo (%d): %.3f %.3f %.3f, altura %.1f", s_n + 1, d[0], d[1], d[2], g_cfg.live[111][3]);
+    s_n++;
+}
+
 static int s_lodBase = -1, s_lodLast = -1; static bool s_lodChecked = false, s_lodOk = false; static double s_lodT = 0;
 void ExePatchPresent() {
     if (!g_cfg.motorPatch) return;
     double t = Now(); if (t - s_lodT < 1.0) return; s_lodT = t;
     SolRelojPresent();   // (02/11) hora del dia, sol y sunLux del motor (solo registro)
     SunFixPresent();   // (27/10) el sol que gira con la camara
-    ShadowFixPresent(); ShadowFixCamLog(); CasterFixLog(); ShadowCasterLogPresent();   // (27/10) la sombra que gira con la camara
+    ShadowFixPresent(); ShadowFixCamLog(); CasterFixLog(); ShadowCasterLogPresent(); StadiumShadowPresent();   // (27/10) la sombra que gira con la camara
     volatile int* g = (volatile int*)0x14374cd94ull;
     if (!s_lodChecked) {
         s_lodChecked = true;
