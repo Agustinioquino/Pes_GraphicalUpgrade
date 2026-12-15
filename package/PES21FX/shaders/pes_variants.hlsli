@@ -36,16 +36,16 @@ float PesVariantTCode(float code) {
 // (27/10 d) cerca del anillo del cuello la variante se apaga: el atletico subia el trapecio y el pecho alto contra la base del cuello
 // de la cara (que no se mueve) y el cuello quedaba hundido. Borde del torso por angulo = el mismo de pes_collar.hlsli (TorsoBody_cuello
 // 1.14); 1 lejos, 0 en el anillo, fundido en 6 cm hacia abajo y hacia afuera.
+// (14/12 azl302) union nueva: el ULTIMO anillo del cuello de la cara (pes_neck_ring.hlsli), donde el torso esta soldado; 0 en el
+// anillo, entero a 6 cm por abajo / por afuera (antes el collar de TorsoBody, hasta 12 cm mas arriba en el escote)
+#include "pes_neck_ring.hlsli"
 float PesVarNeckKeep(float3 rest) {
-  float3 q = float3(abs(rest.x), rest.y, rest.z);
-  if (q.y < 1.36) return 1.0;
-  float2 w = float2(q.x, q.z - 0.045); float r = max(length(w), 1e-4);
-  float c1 = w.y / r, c2 = 2.0 * c1 * c1 - 1.0, c3 = (4.0 * c1 * c1 - 3.0) * c1, c4 = 2.0 * c2 * c2 - 1.0;
-  float yb = 1.53392 - 0.02134 * c1 - 0.0075 * c2 + 0.00721 * c3 - 0.0029 * c4;
-  float dy = max(yb - q.y, 0.0), dr = max(r - 0.075, 0.0);   // abajo del borde y afuera del cuello (radio ~7.5 cm)
-  return smoothstep(0.0, 0.06, sqrt(dy * dy + dr * dr));
+  if (rest.y < 1.30) return 1.0;
+  return smoothstep(0.0, 0.06, PesNeckRingDist(rest));
 }
 Texture2D<float4> g_varData : register(t127);
+// (06/12 r6b39o) la DLL dio datos para esta malla (torso / brazos / manos conocidos por cantidad de indices)
+bool PesVariantKnown() { uint w = 0, h = 0; g_varData.GetDimensions(w, h); return w > 0; }
 // mezcla la variante tv sobre la posicion / normal / tangente de reposo del vertice vid (solo si t127 tiene los datos de esta
 // malla y la posicion de reposo coincide con alguna version: si no, no toca nada).
 // (26/10 b) datos de 10 filas por version: 0 reposo, 1..3 robusto, 4..6 atletico, 7..9 BASE (el relieve del normal map de
