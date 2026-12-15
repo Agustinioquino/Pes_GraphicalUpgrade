@@ -16,7 +16,7 @@ def cat(a,b):
 kb=B['kind']; main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid']),sub(B,kb<2,loc(B['W'][kb<2],0)))
 brow=sub(B,kb==2,loc(B['W'][kb==2],1))
 # (v9) COLOR DE VERTICE de las hebras: R = lugar a lo largo de la hebra (0 raiz, 255 punta), B = numero al azar de la hebra (1..60, siempre
-# menos de 0.25 para no chocar con la regla de la barba), G = 255 en las hebras de la BARBA (misma regla que tools/pelo/barba_marcar_cerca.py
+# menos de 0.25 para no chocar con la regla de la barba), G = oclusion entre hebras (0..115) + 140 en las hebras de la BARBA (G > 0.5; misma regla que tools/pelo/barba_marcar_cerca.py
 # del hilo padre: mas de la mitad de los vertices pesados > 0.05 a huesos skf_*; solo el grupo de huesos 0), A = 255.
 # 02f1 / c75f leen G y B (barba solo de cerca, fila 653) y pes_hairtan lee R y B en los modelos con hebras (puntas claras, hebra propia).
 _col={}
@@ -29,8 +29,18 @@ def color(D,g):
     C[:,2]=np.repeat(np.random.default_rng(7511).integers(1,61,len(stv)),env-stv)
     if g==0:
         skf=np.array([F0.bones[i]['name'].startswith('skf_') for i in F0.groups[0]]); W=D['W']; vb=(W[:,:len(skf)][:,skf[:W.shape[1]]]>0.05).any(1)
-        fr=np.add.reduceat(vb.astype(float),stv)/(env-stv); C[:,1]=np.repeat(np.where(fr>0.5,255.,0.),env-stv)
-        print('  barba: %d hebras (%d vertices) marcadas con G = 255'%((fr>0.5).sum(),int((C[:,1]>0).sum())))
+        fr=np.add.reduceat(vb.astype(float),stv)/(env-stv); barba=np.repeat(fr>0.5,env-stv)
+        # (v9, Agustin 12:14: "le falta un ambient oclusion ... que sombree el pelo que este debajo de otro") OCLUSION ENTRE HEBRAS horneada:
+        # cuanto pelo tiene cada punto por FUERA (hacia afuera de la cabeza, 5 esferas de 1.5 mm entre 2 y 13 mm): 1 = hebra que asoma,
+        # 0 = hebra tapada por muchas. Va en G junto con la marca de barba: sin barba G = 0..115, barba G = 140..255 (la regla del
+        # padre, G > 0.5 = barba, sigue valiendo). 02f1 / c75f oscurecen el color del pelo con ese valor (todas las luces, tambien el cielo).
+        from scipy.spatial import cKDTree
+        out=P-np.array([0,1.74,0.05]); out/=np.maximum(np.linalg.norm(out,axis=1,keepdims=True),1e-9); KT=cKDTree(P); tau=np.zeros(n)
+        for t in (0.002,0.004,0.006,0.009,0.013): tau+=KT.query_ball_point(P+out*t,0.0015,return_length=True,workers=-1)
+        t0=np.percentile(tau,60)/0.3; ao=np.exp(-tau/max(t0,1.0)); ao=np.minimum.reduceat(ao.reshape(-1),np.arange(0,n,2)).repeat(2)[:n] if n%2==0 else ao
+        C[:,1]=np.where(barba,140+115*ao,115*ao)
+        print('  barba: %d hebras (%d vertices) con G de 140 a 255; oclusion entre hebras p10 / 50 / 90 = %.2f / %.2f / %.2f'%((fr>0.5).sum(),int(barba.sum()),*np.percentile(ao,[10,50,90])))
+    else: C[:,1]=115
     _col[id(D)]=C; return C
 jobs=[]         # (datos, desde, hasta, grupo de huesos)
 MAXI=65520      # (v7) el juego guarda la cantidad de indices de cada malla en 16 bits: con mas de 65535 dibuja solo el resto (se veia un 20 % del pelo)
