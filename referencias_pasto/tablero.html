@@ -18,7 +18,7 @@ button:focus-visible{outline:2px solid var(--acc)}
 #cv{position:absolute;inset:0;cursor:grab}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 .it{position:absolute;user-select:none}
-.it img{display:block;width:100%;height:auto;pointer-events:none;box-shadow:0 4px 18px #0008}
+.it img{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;background:#0b0c0c;pointer-events:none;box-shadow:0 4px 18px #0008}
 .it.sel img{outline:4px solid var(--acc)}
 .cap{font-size:26px;color:var(--ink);background:#000a;padding:4px 6px;line-height:1.3}
 .cap i{color:var(--acc);font-style:normal}
@@ -54,13 +54,13 @@ button:focus-visible{outline:2px solid var(--acc)}
 {
 const F=(window.FOTOS||[]).slice(), D=window.FOTOS_DATA||{};
 const W=document.getElementById('world'), CV=document.getElementById('cv');
-const KEY='refpasto_pos_v1';
+const KEY='refpasto_pos_v2';
 let pos={};try{pos=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(pos))}catch(e){}};
 let view={x:20,y:70,s:0.35}, sel=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const src=f=>f.blob||D[f.archivo]||('fotos/'+f.archivo);
-const DIST=['cerca','media','lejos'], LUZ=['sol alto','contraluz','sol bajo','nublado','noche','estudio','propia'];
+const DIST=['cerca','media','lejos'], LUZ=['sol alto','contraluz','sol bajo','nublado','sombra tribuna','noche','estudio','propia'];
 const filt={distancia:new Set(),luz:new Set(),fuente:new Set()};
 function mkBtns(id,key,vals){const g=document.getElementById(id);vals.forEach(v=>{const b=document.createElement('button');b.textContent=v;b.onclick=()=>{filt[key].has(v)?filt[key].delete(v):filt[key].add(v);b.classList.toggle('on');apply()};g.appendChild(b)})}
 mkBtns('fDist','distancia',DIST);mkBtns('fLuz','luz',LUZ.filter(l=>F.some(f=>f.luz===l))||[]);
@@ -71,9 +71,9 @@ function layout(force){
  const rows=LUZ.filter(l=>F.some(f=>f.luz===l));let y=0;W.querySelectorAll('.rowlbl').forEach(n=>n.remove());
  rows.forEach(l=>{const fs=F.filter(f=>f.luz===l).sort((a,b)=>DIST.indexOf(a.distancia)-DIST.indexOf(b.distancia));
   const lb=document.createElement('div');lb.className='rowlbl';lb.textContent=l;lb.style.top=(y-110)+'px';W.appendChild(lb);
-  fs.forEach((f,i)=>{if(!pos[f.id]||force)pos[f.id]={x:i*1080,y:y,w:1000}});y+=900})
+  fs.forEach((f,i)=>{if(!pos[f.id]||force)pos[f.id]={x:(i%10)*1080,y:y+Math.floor(i/10)*920,w:1000}});y+=Math.ceil(fs.length/10)*920+250})
 }
-function fitAll(){const b=W.getBoundingClientRect();let mx=0,my=0;F.forEach(f=>{const p=pos[f.id];mx=Math.max(mx,p.x+p.w);my=Math.max(my,p.y+p.w*1.1)});
+function fitAll(){const b=W.getBoundingClientRect();let mx=0,my=0;F.forEach(f=>{const p=pos[f.id];mx=Math.max(mx,p.x+p.w);my=Math.max(my,p.y+p.w*0.9)});
  const s=Math.min((innerWidth-40)/mx,(innerHeight-110)/(my+130));view={x:20,y:100+130*s,s};setView()}
 function el(f){const d=document.createElement('div');d.className='it';d.dataset.id=f.id;
  d.innerHTML='<img alt="" src="'+esc(src(f))+'"><div class="cap"><i>'+esc(f.distancia)+' · '+esc(f.luz)+'</i> — '+esc(f.titulo)+(f.fecha?' · '+esc(f.fecha):'')+'<br>'+esc(f.mide)+'</div><div class="rs"></div>';

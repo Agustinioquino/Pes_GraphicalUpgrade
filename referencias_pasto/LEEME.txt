@@ -1,106 +1,357 @@
-﻿REFERENCIAS DE PASTO (Poly Haven, licencia CC0: uso libre, sin atribución obligatoria)
-Armado el 15/12/2026. Fotos en fotos\ (JPG). Tablero: abrir tablero.html con doble clic.
+﻿REFERENCIAS DE PASTO
+Armado el 15/12/2026. Fuentes: Poly Haven (CC0), Wikimedia Commons y Flickr (Creative Commons; la licencia de cada foto va abajo).
+Uso privado de referencia: todas se pueden usar así. Si alguna vez se publica una foto CC BY / BY-SA, hay que nombrar al autor; las NC no se pueden usar con fines comerciales y las ND no se pueden modificar.
 
-Cómo usar el tablero: arrastrar el fondo = mover; rueda = zoom; arrastrar una foto = moverla; punto verde = cambiar tamaño;
+Cómo usar el tablero (tablero.html, doble clic): arrastrar el fondo = mover; rueda = zoom; arrastrar una foto = moverla; punto verde = tamaño;
 Ctrl+clic en dos fotos y "Comparar 2" = cortina lado a lado; Alt + mouse = cuentagotas (promedio 9x9 px: sRGB, lineal y luminancia);
 soltar una captura tuya encima = se suma para comparar (no queda guardada; para dejarla fija, pasársela a Claude con fecha y nombre).
-Las fotos de Poly Haven son vistas 360 (equirectangulares): el horizonte es recto en el centro y se deforma en los bordes.
-Cada HDRI tiene su archivo .hdr gratis en la página: ahí está la luz REAL (sirve para medir cuántas veces más brilla el pasto al sol que a la sombra).
+Las de Poly Haven son vistas 360: el horizonte se deforma en los bordes; medir en el centro. Su .hdr gratis (en la página) tiene la luz real.
 
 == SOL ALTO ==
-- Césped al mediodía  [media]  archivo: noon_grass.jpg
+- Macro de pasto común de jardín  [cerca]  archivo: fotos\wm04.jpg
+    Mide: Color base de la hoja y variación entre hojas (macro)
+    Wikimedia Commons · Shadowmeld Photography · 2015-10-06 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Common_Lawn_Grass_Macro_PLT-GR-3.jpg
+- Pasto de cerca  [cerca]  archivo: fotos\wm07.jpg
+    Mide: Densidad y orientación de hojas; sombra entre hojas
+    Wikimedia Commons · FJM88NL · 2014-11-05 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:FJM88NL_Grass_close_up.JPG
+- Hojas de pasto muy de cerca  [cerca]  archivo: fotos\wm12.jpg
+    Mide: Hoja individual: nervadura, translucidez, ancho
+    Wikimedia Commons · Kurt Kaiser · 11 March 2 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Grass_Blade_.jpg
+- Textura de pasto HDR  [cerca]  archivo: fotos\wm13.jpg
+    Mide: Microdetalle y altura de hojas (OJO: foto HDR tonemapeada, no usar para color)
+    Wikimedia Commons · Nicolas Raymond from Bethesda, Maryland, USA · 2009-12-30 · Licencia: CC BY 2.0 · https://commons.wikimedia.org/wiki/File:Grass_Texture_-_HDR_(7995269864).jpg
+- Pelota Adidas sobre césped  [cerca]  archivo: fotos\wm20.jpg
+    Mide: Pelota sobre el pasto: sombra de contacto y cuánto se hunde la pelota en las hojas
+    Wikimedia Commons · Peter Glaser baraida · Taken on 4 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Adidas_soccer_ball_on_a_grass_pitch_(Unsplash).jpg
+- Pelota sobre pasto  [cerca]  archivo: fotos\wm25.jpg
+    Mide: Pelota y pasto: sombra dura con sol
+    Wikimedia Commons · Petey21 · 2014-06-19 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Soccer_ball_on_ground.jpg
+- man playing soccer game on field  [cerca]  archivo: fotos\us_AWdCgDDedH0.jpg
+    Mide: Pelota y botín sobre pasto de estadio con sol: brillo de hojas, sombra dura
+    Unsplash · Emilio Garcia · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/AWdCgDDedH0
+- soccer ball on grass field  [cerca]  archivo: fotos\us_dKCKiC0BQtU.jpg
+    Mide: Pelota con sombra dura sobre el pasto: borde de la sombra y cuánto se hunde
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/dKCKiC0BQtU
+- white line on green grass, soccer field  [cerca]  archivo: fotos\us_HgwY_YQ1m0w.jpg
+    Mide: Línea de cal con sol: borde, brillo y desenfoque
+    Unsplash · Sandro Schuh · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/HgwY_YQ1m0w
+- white line on a soccer field  [cerca]  archivo: fotos\us_drP4fVqRMS8.jpg
+    Mide: Cruce de líneas de cal: ancho y cuánto verde deja ver
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/drP4fVqRMS8
+- green grass field daytime  [cerca]  archivo: fotos\us_bOjQrt33OuU.jpg
+    Mide: Hojas de pasto altas de cerca: color y translucidez
+    Unsplash · Sergio Camalich · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/bOjQrt33OuU
+- close up grass blue sky  [cerca]  archivo: fotos\us_c_Na188gO1s.jpg
+    Mide: Hojas de pasto de cerca con sol: brillo de cada hoja
+    Unsplash · Gabriel Lopez · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/c_Na188gO1s
+- Césped al mediodía  [media]  archivo: fotos\noon_grass.jpg
     Mide: Color base del pasto con sol alto y cielo limpio; sombras cortas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/noon_grass
-- Jardín con césped y sol alto  [media]  archivo: symmetrical_garden.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/noon_grass
+- Jardín con césped y sol alto  [media]  archivo: fotos\symmetrical_garden.jpg
     Mide: Pasto cortado con sol casi vertical: brillo, saturación, sombra de arbustos. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/symmetrical_garden
-- Patio con césped y sol  [media]  archivo: quadrangle_sunny.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/symmetrical_garden
+- Patio con césped y sol  [media]  archivo: fotos\quadrangle_sunny.jpg
     Mide: Pasto de jardín con sol directo y sombra de setos: contraste sol / sombra. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/quadrangle_sunny
-- Campo de golf (Limpopo)  [media]  archivo: limpopo_golf_course.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/quadrangle_sunny
+- Campo de golf (Limpopo)  [media]  archivo: fotos\limpopo_golf_course.jpg
     Mide: Césped cuidado con sol y nubes: color y brillo a pocos metros. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/limpopo_golf_course
-- Greenwich Park  [lejos]  archivo: greenwich_park.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/limpopo_golf_course
+- Líneas blancas pintadas sobre pasto de fútbol  [media]  archivo: fotos\wm08.jpg
+    Mide: Línea de cal sobre el pasto: borde, ancho, cuánto deja ver el verde
+    Wikimedia Commons · dejankrsmanovic · 2018-01-12 · Licencia: CC BY 2.0 · https://commons.wikimedia.org/wiki/File:Football_field_lines.jpg
+- soccer field with goal in the distance  [media]  archivo: fotos\us_Dw_i4xtFchY.jpg
+    Mide: Cancha de barrio con sol: color y desgaste a media distancia
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/Dw_i4xtFchY
+- shadow of a person on green grass  [media]  archivo: fotos\us_xNpu7FGIwxY.jpg
+    Mide: Sombra de una persona sobre el césped: cuánto oscurece la sombra
+    Unsplash · Adhitya Sibikumar · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/xNpu7FGIwxY
+- player running on grass daytime  [media]  archivo: fotos\us_i8XiabUW3mw.jpg
+    Mide: Jugadores corriendo con sol: sombras de jugadores sobre el pasto
+    Unsplash · Janosch Jost · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/i8XiabUW3mw
+- green grass field daytime  [media]  archivo: fotos\us_qZLRKy1XGHk.jpg
+    Mide: Pasto alto contra el cielo: translucidez
+    Unsplash · Take Twenty-Six · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/qZLRKy1XGHk
+- Greenwich Park  [lejos]  archivo: fotos\greenwich_park.jpg
     Mide: Pasto en loma con sol de costado: cómo cambia el tono con la pendiente. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/greenwich_park
-- Estadio de Orlando (Sudáfrica) desde el campo  [lejos]  archivo: orlando_stadium.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/greenwich_park
+- Estadio de Orlando (Sudáfrica) desde el campo  [lejos]  archivo: fotos\orlando_stadium.jpg
     Mide: Cancha de estadio con sol velado: color del pasto y línea de cal. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/orlando_stadium
-- Parque Eilenriede  [lejos]  archivo: eilenriede_park.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/orlando_stadium
+- Parque Eilenriede  [lejos]  archivo: fotos\eilenriede_park.jpg
     Mide: Pradera grande con sol suave de otoño: tono del pasto lejos. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/eilenriede_park
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/eilenriede_park
+- Cancha de barrio con colinas al fondo (Dorking)  [lejos]  archivo: fotos\wm10.jpg
+    Mide: Pasto amateur lejos: tono, desgaste, cielo
+    Wikimedia Commons · Mertbiol · 2023-09-23 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Football_pitch,_Meadowbank_Recreation_Ground,_Dorking_Surrey.jpg
+- Cancha de fútbol  [lejos]  archivo: fotos\wm11.jpg
+    Mide: Cancha entera: diferencia de color entre franjas de corte
+    Wikimedia Commons · LensEye Media · 2019-09-30 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Football_pitch.jpg
+- Cancha del Woodlands Stadium  [lejos]  archivo: fotos\wm19.jpg
+    Mide: Cancha de estadio de día, color y franjas
+    Wikimedia Commons · Six.stomachs · 2011-12-10 · Licencia: CC BY-SA 3.0 · https://commons.wikimedia.org/wiki/File:Woodlands_Stadium_Pitch.JPG
+- Estadio en día de sol (Euro Sub 17 2017)  [lejos]  archivo: fotos\wm26.jpg
+    Mide: Estadio de día con sol: brillo y saturación del pasto lejos
+    Wikimedia Commons · Franjo Tahy · 2017-05-06 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Stadium_during_the_sunny_day.jpg
+- empty stadium green field orange seats  [lejos]  archivo: fotos\us_VlUwQHuCMGs.jpg
+    Mide: Estadio con sol y nubes: saturación del pasto lejos
+    Unsplash · Jonathan Ikemura · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/VlUwQHuCMGs
+- aerial soccer field in stadium  [lejos]  archivo: fotos\us_Bzkr4FrzHFo.jpg
+    Mide: Estadio visto desde arriba: franjas de corte completas
+    Unsplash · Charles Kitenge · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/Bzkr4FrzHFo
 
 == CONTRALUZ ==
-- Parque J. E. Gray  [media]  archivo: je_gray_park.jpg
+- Hojas a contraluz, fondo oscuro  [cerca]  archivo: fotos\wm00.jpg
+    Mide: Brillo de puntas y borde translúcido de la hoja (luz que atraviesa)
+    Wikimedia Commons · Peter Balcerzak · 29 May 201 · Licencia: CC BY-SA 3.0 · https://commons.wikimedia.org/wiki/File:Backlit_Grass_(180762853).jpeg
+- Pasto con rocío, luz de mañana  [cerca]  archivo: fotos\wm06.jpg
+    Mide: Puntas brillantes con rocío y sol de frente
+    Wikimedia Commons · Aaron Burden aaronburden · 2016-03-19 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Dewey_grass_(Unsplash).jpg
+- Atardecer visto entre el pasto  [cerca]  archivo: fotos\wm17.jpg
+    Mide: Contraluz fuerte con sol en cuadro: puntas quemadas, flare
+    Wikimedia Commons · Peter John Maridable pj24dm · 2016-01-10 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Sunset_view_through_grass_(Unsplash).jpg
+- soccer ball on green grass field  [cerca]  archivo: fotos\us_OgqWLzWRSaI.jpg
+    Mide: Pelota bajo el pie a contraluz: puntas del pasto brillando
+    Unsplash · Connor Coyne · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/OgqWLzWRSaI
+- grass field bright sunlight background  [cerca]  archivo: fotos\us_PYvG1GgZcR8.jpg
+    Mide: Pasto con el sol detrás: puntas encendidas
+    Unsplash · Alex Cantu · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/PYvG1GgZcR8
+- Parque J. E. Gray  [media]  archivo: fotos\je_gray_park.jpg
     Mide: Pasto con el sol de frente: puntas claras y lado en sombra de cada mata. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/je_gray_park
-- Pradera con sol de frente  [media]  archivo: meadow_2.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/je_gray_park
+- Pradera con sol de frente  [media]  archivo: fotos\meadow_2.jpg
     Mide: Pasto alto a contraluz: puntas claras, sombra entre hojas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/meadow_2
-- Parque Ballawley  [media]  archivo: ballawley_park.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/meadow_2
+- Parque Ballawley  [media]  archivo: fotos\ballawley_park.jpg
     Mide: Sombras largas de árboles sobre el césped, sol de frente. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/ballawley_park
-- Campo de Hochsal  [lejos]  archivo: hochsal_field.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/ballawley_park
+- Pastizal a contraluz al amanecer (Yellowstone)  [media]  archivo: fotos\wm01.jpg
+    Mide: Halo de puntas con sol bajo; cuánto se aclara el pasto frente al sol
+    Wikimedia Commons · Yellowstone National Park · 2018-09-29 · Licencia: Public domain · https://commons.wikimedia.org/wiki/File:Backlit_grasses_at_sunrise_(30338367297).jpg
+- grass under sunny light  [media]  archivo: fotos\us_hZq0WeWq1Ic.jpg
+    Mide: Pasto alto con el sol detrás: halo dorado en las puntas
+    Unsplash · Nikhita Singhal · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/hZq0WeWq1Ic
+- cricket on grassy field sunset  [media]  archivo: fotos\us_XAv2FnNk8Hw.jpg
+    Mide: Partido en el parque con sol de frente y bruma
+    Unsplash · Kabiur Rahman Riyad · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/XAv2FnNk8Hw
+- Campo de Hochsal  [lejos]  archivo: fotos\hochsal_field.jpg
     Mide: Sol bajo de frente: halo y brillo rasante sobre el pasto. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/hochsal_field
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/hochsal_field
+- sunny day empty football stadium  [lejos]  archivo: fotos\us_n3leohvaCsw.jpg
+    Mide: Estadio con el sol de frente: pasto a contraluz y velo
+    Unsplash · Eliézer Fernandes · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/n3leohvaCsw
+- soccer field goal buildings  [lejos]  archivo: fotos\us_GWVUe1EL_Xk.jpg
+    Mide: Cancha amateur a contraluz con nubes: pasto oscuro y cielo claro
+    Unsplash · Ömer Gülcü · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/GWVUe1EL_Xk
 
 == SOL BAJO ==
-- Amanecer sobre pasto  [media]  archivo: spruit_sunrise.jpg
+- Hojas con gotas de rocío  [cerca]  archivo: fotos\wm02.jpg
+    Mide: Rocío: brillo especular en gotas, color de hoja mojada
+    Wikimedia Commons · BLM Alaska · Taken on 1 · Licencia: Public domain · https://commons.wikimedia.org/wiki/File:Blades_of_grass_with_dew_drops_(53723858369).jpg
+- green grass field daytime  [cerca]  archivo: fotos\us_MdYOnO3rGCw.jpg
+    Mide: Pasto a ras del suelo con sol bajo: sombra entre hojas
+    Unsplash · Sebastian Rodriguez · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/MdYOnO3rGCw
+- grass in warm sunlight  [cerca]  archivo: fotos\us_goaHNm_3ni8.jpg
+    Mide: Pasto con sol cálido: color y brillo de las puntas
+    Unsplash · Declan Sun · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/goaHNm_3ni8
+- grass in sunny field  [cerca]  archivo: fotos\us_ScJ_e4mHHJw.jpg
+    Mide: Pasto con luz rasante: sombra entre hojas
+    Unsplash · R. G · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/ScJ_e4mHHJw
+- Amanecer sobre pasto  [media]  archivo: fotos\spruit_sunrise.jpg
     Mide: Sol rasante dorado: color cálido, sombras muy largas, puntas encendidas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/spruit_sunrise
-- Estadio con franjas de corte, atardecer  [lejos]  archivo: stadium_01.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/spruit_sunrise
+- Pasto al atardecer  [media]  archivo: fotos\wm16.jpg
+    Mide: Pasto con sol rasante del atardecer: color cálido, sombras largas
+    Wikimedia Commons · Jb Lardizabal · 15 October · Licencia: CC BY 3.0 · https://commons.wikimedia.org/wiki/File:Sunset_Grass_(125261689).jpeg
+- goal net on grass  [media]  archivo: fotos\us_l32FnywF7Fk.jpg
+    Mide: Arco con el sol bajo detrás: pasto a contraluz y sombras largas
+    Unsplash · Steve Smith · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/l32FnywF7Fk
+- goal net at dusk  [media]  archivo: fotos\us_vny6zy8WjKc.jpg
+    Mide: Arco al atardecer: color cálido sobre el pasto
+    Unsplash · Zane G. Porter · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/vny6zy8WjKc
+- Estadio con franjas de corte, atardecer  [lejos]  archivo: fotos\stadium_01.jpg
     Mide: Franjas claras y oscuras según la dirección del corte, con sol bajo. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/stadium_01
-- Campo de golf al amanecer  [lejos]  archivo: golf_course_sunrise.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/stadium_01
+- Campo de golf al amanecer  [lejos]  archivo: fotos\golf_course_sunrise.jpg
     Mide: Pasto seco con sol bajo: tono cálido, sombras largas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/golf_course_sunrise
-- Fairway en el crepúsculo  [lejos]  archivo: sunset_fairway.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/golf_course_sunrise
+- Fairway en el crepúsculo  [lejos]  archivo: fotos\sunset_fairway.jpg
     Mide: Pasto casi sin luz directa, cielo violeta: color en penumbra. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/sunset_fairway
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/sunset_fairway
+- soccer game stadium day  [lejos]  archivo: fotos\us_mC0IVwJ1YdU.jpg
+    Mide: Estadio con luz de tarde: tono cálido del pasto
+    Unsplash · Shai Pal · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/mC0IVwJ1YdU
 
 == NUBLADO ==
-- Cancha de barrio nublada (Polonia)  [lejos]  archivo: suburban_football_field.jpg
-    Mide: Cancha sin sol: color difuso, contraste bajo (EV 12, 5400 K). En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/suburban_football_field
-- Parque con canchas, nublado  [lejos]  archivo: suburban_soccer_park.jpg
-    Mide: Pasto bajo nubes de tormenta: color difuso. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/suburban_soccer_park
-- Campo de Lythwood  [lejos]  archivo: lythwood_field.jpg
-    Mide: Franjas de corte visibles aun sin sol: cuánto se notan con luz difusa. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/lythwood_field
-- Jardín nublado  [media]  archivo: residential_garden.jpg
-    Mide: Césped con cielo cubierto: color sin sombras duras. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/residential_garden
-- Campo de Steinbach  [lejos]  archivo: steinbach_field.jpg
-    Mide: Pasto lejos con cielo cubierto: pérdida de contraste con la distancia. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/steinbach_field
-- Textura escaneada: pasto con hojas  [cerca]  archivo: leafy_grass.jpg
+- Textura escaneada: pasto con hojas  [cerca]  archivo: fotos\leafy_grass.jpg
     Mide: Vista desde arriba: variación de color hoja a hoja, sin sombra. Mapas PBR en la página
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/leafy_grass
-- Textura escaneada: pasto ralo  [cerca]  archivo: sparse_grass.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/leafy_grass
+- Textura escaneada: pasto ralo  [cerca]  archivo: fotos\sparse_grass.jpg
     Mide: Pasto ralo con tierra desde arriba: albedo sin sombra. Mapas PBR en la página
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/sparse_grass
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/sparse_grass
+- Macro de pasto en alta resolución  [cerca]  archivo: fotos\wm14.jpg
+    Mide: Hojas sin sombra dura: color difuso de referencia
+    Wikimedia Commons · Andrew McMillan · Not given  · Licencia: Public domain · https://commons.wikimedia.org/wiki/File:Grass_macro_high_resolution.jpg
+- Adidas soccerball on lawn grass  [cerca]  archivo: fotos\us_qWs_Wa1JrKM.jpg
+    Mide: Pelota sobre césped de estadio con luz difusa: color del pasto y sombra de contacto suave
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/qWs_Wa1JrKM
+- green grass field  [cerca]  archivo: fotos\us_oxgb4fGNmMM.jpg
+    Mide: Línea de cal vista desde arriba: textura del pasto sin sombra
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/oxgb4fGNmMM
+- closeup green grass ground  [cerca]  archivo: fotos\us_At5I1OSl_2M.jpg
+    Mide: Arco del córner visto de arriba: cal sobre el pasto
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/At5I1OSl_2M
+- full frame lush green grass  [cerca]  archivo: fotos\us_3A-_WyWa0aE.jpg
+    Mide: Pasto visto desde arriba: color base sin sombras
+    Unsplash · Volodymyr Leush · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/3A-_WyWa0aE
+- grass with water drops  [cerca]  archivo: fotos\us_HVYhzauA1-I.jpg
+    Mide: Pasto a ras del suelo con fondo desenfocado: densidad de hojas
+    Unsplash · Y S · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/HVYhzauA1-I
+- green grass  [cerca]  archivo: fotos\us_8tBLEUHmr1M.jpg
+    Mide: Hojas en macro: nervadura y brillo
+    Unsplash · Eric Knoll · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/8tBLEUHmr1M
+- grass with dew drops  [cerca]  archivo: fotos\us_nhD_jY7WyHw.jpg
+    Mide: Pasto con gotas de agua: brillo especular
+    Unsplash · Esther Heidsiek-Schmitten · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/nhD_jY7WyHw
+- green grass field  [cerca]  archivo: fotos\us_oBxVn0uOsng.jpg
+    Mide: Pasto a ras con tribuna al fondo: hojas de cancha de cerca
+    Unsplash · Frank Eiffert · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/oBxVn0uOsng
+- Jardín nublado  [media]  archivo: fotos\residential_garden.jpg
+    Mide: Césped con cielo cubierto: color sin sombras duras. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/residential_garden
+- white and black soccer ball  [media]  archivo: fotos\us_KWQ2kQtxiKE.jpg
+    Mide: Cancha amateur con luz pareja: tono del pasto sin sombras
+    Unsplash · Markus Spiske · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/KWQ2kQtxiKE
+- Cancha de barrio nublada (Polonia)  [lejos]  archivo: fotos\suburban_football_field.jpg
+    Mide: Cancha sin sol: color difuso, contraste bajo (EV 12, 5400 K). En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/suburban_football_field
+- Parque con canchas, nublado  [lejos]  archivo: fotos\suburban_soccer_park.jpg
+    Mide: Pasto bajo nubes de tormenta: color difuso. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/suburban_soccer_park
+- Campo de Lythwood  [lejos]  archivo: fotos\lythwood_field.jpg
+    Mide: Franjas de corte visibles aun sin sol: cuánto se notan con luz difusa. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/lythwood_field
+- Campo de Steinbach  [lejos]  archivo: fotos\steinbach_field.jpg
+    Mide: Pasto lejos con cielo cubierto: pérdida de contraste con la distancia. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/steinbach_field
+- sprinklers watering stadium pitch  [lejos]  archivo: fotos\us_caTk4ZJHT3Y.jpg
+    Mide: Estadio techado con aspersores: pasto mojado y reflejos
+    Unsplash · T · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/caTk4ZJHT3Y
+- overhead soccer field with goal  [lejos]  archivo: fotos\us_7tM-Mw6doxE.jpg
+    Mide: Cancha desde arriba con franjas, luz pareja
+    Unsplash · Mike Cho · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/7tM-Mw6doxE
+
+== SOMBRA TRIBUNA ==
+- Cancha de estadio (Cardiff) durante un partido  [lejos]  archivo: fotos\wm03.jpg
+    Mide: Contraste sol / sombra de tribuna sobre la cancha; franjas de corte
+    Wikimedia Commons · Jon Candy from Cardiff, Wales · 2010-01-09 · Licencia: CC BY-SA 2.0 · https://commons.wikimedia.org/wiki/File:Cardiff_City_Stadium_Pitch.jpg
+- Stamford Bridge vacío  [lejos]  archivo: fotos\wm15.jpg
+    Mide: Cancha de primera división con franjas de corte y sombra de tribuna
+    Wikimedia Commons · WorldTraveller101 · 2013-02-22 · Licencia: CC BY-SA 3.0 · https://commons.wikimedia.org/wiki/File:Stamford_Bridge_Stadium_Football_Pitch,_2.22.2013.jpg
+- Partido en el Championship Soccer Stadium (Irvine)  [lejos]  archivo: fotos\wm21.jpg
+    Mide: Partido de día con media cancha a la sombra: contraste sol / sombra
+    Wikimedia Commons · Haruhi8 · 2024-08-03 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Championship-Soccer-Stadium-SW-View-2024-08-03.jpg
+- Cancha de Twickenham  [lejos]  archivo: fotos\wm29.jpg
+    Mide: Cancha con sombra de tribuna y franjas, vista alta
+    Wikimedia Commons · Pete Baugh (flickr) · 2008-04-12 · Licencia: CC BY 2.0 · https://commons.wikimedia.org/wiki/File:Twickehnam_Pitch.jpg
+- soccer field  [lejos]  archivo: fotos\us_qCrKTET_09o.jpg
+    Mide: Estadio de día con parte de la cancha a la sombra del techo
+    Unsplash · Vienna Reyes · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/qCrKTET_09o
+- soccer arena  [lejos]  archivo: fotos\us_qowyMze7jqg.jpg
+    Mide: Estadio de día con sol: contraste entre pasto al sol y a la sombra
+    Unsplash · Fancy Crave · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/qowyMze7jqg
+- modern stadium green field white seats  [lejos]  archivo: fotos\us_VyD2T3O_bNA.jpg
+    Mide: Estadio con sol y sombra del techo sobre la cancha
+    Unsplash · Isaac Maffeis · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/VyD2T3O_bNA
 
 == NOCHE ==
-- Golf con luz de luna  [lejos]  archivo: moonlit_golf.jpg
+- soccer ball on green grass, daytime  [cerca]  archivo: fotos\us_lBhhnhndpE0.jpg
+    Mide: Pelota con focos de noche: brillo especular de las hojas
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/lBhhnhndpE0
+- Partido de noche visto desde la banda  [media]  archivo: fotos\wm09.jpg
+    Mide: Pasto bajo luces de estadio: color, brillo especular, sombras múltiples de jugadores
+    Wikimedia Commons · bakiraj · 2026-03-05 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Football_match_at_night_from_sideline.jpg
+- Lámparas sobre la cancha del Tottenham  [media]  archivo: fotos\wm22.jpg
+    Mide: Pasto bajo lámparas de crecimiento (luz amarilla de sodio): cómo cambia el color
+    Wikimedia Commons · Daniel · 2019-11-14 · Licencia: CC BY 2.0 · https://commons.wikimedia.org/wiki/File:Grow_lights_over_the_pitch_at_Tottenham_Hotspur_Stadium.jpg
+- corner flag Parc des Princes  [media]  archivo: fotos\us_mkiMSN-beYg.jpg
+    Mide: Banderín del córner en el Parc des Princes de noche
+    Unsplash · Chris Kursikowski · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/mkiMSN-beYg
+- soccer field at night lights on  [media]  archivo: fotos\us_5IS7UghgoMA.jpg
+    Mide: Cancha con luces de noche: cal y pasto bajo focos
+    Unsplash · Chris Kursikowski · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/5IS7UghgoMA
+- Golf con luz de luna  [lejos]  archivo: fotos\moonlit_golf.jpg
     Mide: Pasto de noche: franjas de corte con luz muy baja. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/moonlit_golf
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/moonlit_golf
+- Estadio de noche desde el aire (Salford)  [lejos]  archivo: fotos\wm18.jpg
+    Mide: Cancha iluminada vista desde arriba: brillo parejo de los focos, franjas
+    Wikimedia Commons · Emessem T · 2024-08-13 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:The_Peninsula_Stadium_at_night_-_Salford_City_-_Aug_24.jpg
+- Wisła Kraków - Zagłębie (2022), panorámica  [lejos]  archivo: fotos\wm23.jpg
+    Mide: Partido de noche en estadio, panorámica: color del pasto con focos, franjas
+    Wikimedia Commons · Krzysztof Popławski · 2022-10-28 · Licencia: CC BY 4.0 · https://commons.wikimedia.org/wiki/File:Mecz_pi%C5%82karski_Wis%C5%82a_Krak%C3%B3w_-_Zag%C5%82%C4%99bie_Sosnwoiec,_28_pa%C5%BAdziernika_2022,_Po%C5%BCegnanie_Stadionu_Ludowego,_KP.jpg
+- Niebla entrando con luces de estadio (LSU)  [lejos]  archivo: fotos\wm28.jpg
+    Mide: Niebla con focos de estadio: cómo se lava el contraste del pasto lejos
+    Wikimedia Commons · Spatms · 2024-11-30 · Licencia: CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Tiger_Stadium_(LSU),_Fog_Rolling_In_vs._OU_(2).jpg
+- Volksparkstadion Hamburgo iluminado  [lejos]  archivo: fotos\wm30.jpg
+    Mide: Estadio iluminado: color del pasto bajo focos LED, brillo parejo
+    Wikimedia Commons · Mario Klassen marioklassen · 2017-03-19 · Licencia: CC0 · https://commons.wikimedia.org/wiki/File:Well_lit_soccer_stadium_(Unsplash).jpg
+- green soccer field with lights, bird's-eye  [lejos]  archivo: fotos\us_K5ChxJaheKI.jpg
+    Mide: Cancha iluminada vista desde arriba: franjas de corte bajo focos
+    Unsplash · Izuddin Helmi Adnan · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/K5ChxJaheKI
+- soccer field under stadium lights at night  [lejos]  archivo: fotos\us_ARU18GpF6QQ.jpg
+    Mide: Cancha con focos y cielo oscuro: color del pasto con luz artificial
+    Unsplash ·  · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/ARU18GpF6QQ
+- soccer match packed stadium night  [lejos]  archivo: fotos\us_65yjpk2HSlA.jpg
+    Mide: Cancha vista desde la tribuna de noche
+    Unsplash · Eduard Delputte · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/65yjpk2HSlA
+- football stadium high angle  [lejos]  archivo: fotos\us_70YxSTWa2Zw.jpg
+    Mide: Estadio iluminado desde arriba: franjas y brillo parejo de los focos
+    Unsplash · Mario Klassen · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/70YxSTWa2Zw
+- people playing soccer on field  [lejos]  archivo: fotos\us_8-s5QuUBtyM.jpg
+    Mide: Cancha amateur con un solo foco: caída de la luz y sombras largas
+    Unsplash · Abigail Keenan · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/8-s5QuUBtyM
+- soccer game in stadium  [lejos]  archivo: fotos\us_hQBIJsBtyBw.jpg
+    Mide: Estadio lleno de noche: franjas de corte muy marcadas
+    Unsplash · Krzysztof Dubiel · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/hQBIJsBtyBw
+- football game on stadium  [lejos]  archivo: fotos\us_1yLt0422fYQ.jpg
+    Mide: Partido de noche: color del pasto bajo focos LED
+    Unsplash · dominik hofbauer · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/1yLt0422fYQ
+- football match at night lit stadium  [lejos]  archivo: fotos\us_ch7J0QodQj0.jpg
+    Mide: Focos encendidos sobre la cancha: halos y brillo del pasto
+    Unsplash · Ali Nuredini · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/ch7J0QodQj0
+- crowded stadium night soccer match  [lejos]  archivo: fotos\us_AcICnuxS7q0.jpg
+    Mide: Estadio de noche desde la tribuna: franjas y color
+    Unsplash · Maryam Tello · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/AcICnuxS7q0
+- soccer game packed stadium night  [lejos]  archivo: fotos\us_gq7DkfsEHVU.jpg
+    Mide: Estadio de noche, vista alta: pasto parejo bajo focos
+    Unsplash · Zaki · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/gq7DkfsEHVU
+- green soccer field inside stadium  [lejos]  archivo: fotos\us_1cPWeb3Ud30.jpg
+    Mide: Estadio al anochecer: mezcla de cielo y focos
+    Unsplash · Alex Azabache · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/1cPWeb3Ud30
+- soccer field city skyline dusk  [lejos]  archivo: fotos\us_uAA67-iP9Ow.jpg
+    Mide: Cancha iluminada en la ciudad al anochecer
+    Unsplash · Steve Gribble · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/uAA67-iP9Ow
+- soccer match stadium night  [lejos]  archivo: fotos\us_DOicNPBVSHs.jpg
+    Mide: Partido de noche en estadio: color del pasto con focos
+    Unsplash · Alex Simpson · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/DOicNPBVSHs
+- player with stadium sprinklers  [lejos]  archivo: fotos\us_xyDkHkvDYp4.jpg
+    Mide: Aspersores de noche con focos: pasto mojado
+    Unsplash · Maxim Hopman · Licencia: Licencia Unsplash (gratis) · https://unsplash.com/photos/xyDkHkvDYp4
 
 == ESTUDIO ==
-- Modelo escaneado: mata de pasto mediana  [cerca]  archivo: grass_medium_01.jpg
+- Modelo escaneado: mata de pasto mediana  [cerca]  archivo: fotos\grass_medium_01.jpg
     Mide: Forma, ancho y curvatura de las hojas (render de modelo, no foto)
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_medium_01
-- Modelo escaneado: mata de pasto mediana 2  [cerca]  archivo: grass_medium_02.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_medium_01
+- Modelo escaneado: mata de pasto mediana 2  [cerca]  archivo: fotos\grass_medium_02.jpg
     Mide: Forma y densidad de una mata (render de modelo, no foto)
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_medium_02
-- Modelo escaneado: pasto bermuda  [cerca]  archivo: grass_bermuda_01.jpg
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_medium_02
+- Modelo escaneado: pasto bermuda  [cerca]  archivo: fotos\grass_bermuda_01.jpg
     Mide: Hoja de bermuda (pasto de cancha): forma y color (render de modelo, no foto)
-    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_bermuda_01
+    Poly Haven · Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_bermuda_01
 
-QUÉ MEDIR EN CADA FOTO (para comparar con el pasto del mod)
-- Color base: cuentagotas en pasto al sol lejos de la cámara (sol alto) y en nublado (sin sombra).
-- Contraste sol / sombra: luminancia al sol dividida por luminancia a la sombra en la misma foto (quadrangle_sunny, ballawley_park).
-- Brillo de puntas: contraluz y sol bajo (je_gray_park, hochsal_field, spruit_sunrise): cuánto más claras que el resto quedan las puntas.
-- Sombra entre hojas: modelos escaneados y fotos media distancia; cuánto oscurece la base de la mata.
-- Franjas de corte: stadium_01, lythwood_field, moonlit_golf: diferencia de luminancia entre franja clara y oscura.
-- Pérdida de contraste con la distancia: steinbach_field, eilenriede_park.
+QUÉ MEDIR (para comparar con el pasto del mod)
+- Color base: cuentagotas en pasto al sol (sol alto) y en nublado (sin sombra).
+- Contraste sol / sombra: luminancia al sol dividida por la de la sombra, en la misma foto (canchas con sombra de tribuna, quadrangle_sunny).
+- Brillo de puntas: fotos de contraluz y sol bajo.
+- Sombra entre hojas: fotos de cerca y modelos escaneados.
+- Franjas de corte: canchas de estadio de lejos, de día y de noche.
+- Luces de estadio: fotos de noche (color del pasto con focos, sombras múltiples de jugadores).

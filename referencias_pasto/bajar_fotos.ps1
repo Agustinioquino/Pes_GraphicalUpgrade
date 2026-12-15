@@ -1,4 +1,4 @@
-# Baja las fotos de referencia de Poly Haven (CC0) a la carpeta fotos\ y arma datos.js para el tablero.
+# Baja las fotos de referencia (Poly Haven, Wikimedia Commons, Flickr) a la carpeta fotos\ y arma datos.js para el tablero.
 $ErrorActionPreference = 'Stop'
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -8,7 +8,7 @@ $fotos = $json | ConvertFrom-Json
 $dir = Join-Path $base 'fotos'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $wc = New-Object Net.WebClient
-$wc.Headers.Add('User-Agent', 'Mozilla/5.0 (referencias de pasto)')
+$ua = 'PESReferenciasPasto/1.0 (https://github.com/Agustinioquino/Pes_GraphicalUpgrade)'
 $sb = New-Object Text.StringBuilder
 [void]$sb.Append('window.FOTOS_DATA={')
 $i = 0; $fallas = 0
@@ -17,7 +17,7 @@ foreach ($f in $fotos) {
   $dest = Join-Path $dir $f.archivo
   if (-not (Test-Path $dest)) {
     Write-Host ("[{0}/{1}] {2}" -f $i, $fotos.Count, $f.archivo)
-    try { $wc.DownloadFile($f.url, $dest); Start-Sleep -Milliseconds 500 }
+    try { $wc.Headers['User-Agent'] = $ua; $wc.DownloadFile($f.url, $dest); Start-Sleep -Seconds 2 }
     catch { Write-Host ("  FALLO: " + $_.Exception.Message); $fallas++; continue }
   }
   $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($dest))
