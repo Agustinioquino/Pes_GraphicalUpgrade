@@ -656,9 +656,10 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
 static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 };   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
+static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };   // (15/12 tc7k1c) 26 / 27 luz de ambiente por jugador (655)   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
 static const float kV3[] = { 1, 2, 3 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
+static const float kV526[] = { 3, 4, 5, 6, 7 };   // (15/12 tc7k1c) vistas de la sombra de contacto (Agustin: "y las sombras de contacto?")
 static const DebugParam kDebugParams[] = {
     { 510, 0, 0.5f, 0.0f, "Viento: prueba (leve de costado, desde abajo, tormenta maxima, racha cada 3 s, calma, a mano)", "Viento", kV510, 6 },   // (14/11 sk9ema) wind.cpp
     { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, resolucion)", "Diagnostico", kV12, 13 },
@@ -669,12 +670,13 @@ static const DebugParam kDebugParams[] = {
     { 429, 0, 0.5f, 0.0f, "Vista del motor (luz, normales, albedo, profundidad, oclusion, sombra, material)", "Diagnostico", kV429, 10 },   // (11/11 3icxbh) pes_vista_motor.hlsli
     { 429, 1, 0.5f, 0.0f, "Vista del motor: alambre", "Diagnostico", kV1, 1 },
     // (03/12 sg9jj5, Agustin: "incluye vistas debug reales para la luz y todo lo visto en el shader") los valores que la composicion 619b USA de verdad
-    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 25 },
+    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 27 },
     // (14/12 tc7k1c, Agustin: "faltan vistas de diagnosticos para otras cosas como los ojos, ... pelos con hebras") fila 641, nunca se guarda
     { 641, 0, 0.5f, 0.0f, "Ojos: iris y pupila / luz que recibe cada ojo / sombra del parpado", "Ojos", kV3, 3 },   // fccd955f (hilo de ojos)
     { 641, 1, 0.5f, 0.0f, "Pelo con hebras: direccion de cada hebra / pigmento / luz por hebra", "Pelo", kV3, 3 },   // pasadas del sol (hilo de pelo)
     { 641, 3, 0.5f, 0.0f, "Antialiasing: bordes que suaviza / movimiento de cada pixel / mezcla con el cuadro anterior", "Antialiasing", kV3, 3 },   // (15/12 tc7k1c) 1a7534929602c747 (resolve del TAA)
     { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
+    { 526, 0, 2.5f, 2.0f, "Sombras de contacto: cuanto oscurece / que la proyecta / distancia / regla de cada punto / largo del rayo", "Contacto", kV526, 5 },   // (15/12 tc7k1c) pes_contact3.hlsli; al apagar vuelve a 2 (v4)
     { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
     { 27, 2, 0.5f, 0.0f, "Transpiracion: zonas / UV", "Piel", kV27, 2 },
@@ -929,6 +931,7 @@ static void BuildSkyEnv(const V3& s, float turb, float skyRatio) {
 // (como 150): el shader multiplica por el color del sol del juego. Se recalcula solo cuando el sol se mueve (junto con 150).
 // 527..533 = 27 coeficientes (rgb de c0..c8 seguidos), w de 533 = 1 valido. 0 = sin dato (noche, nublado: el shader usa lo de antes).
 static float s_shRow[7][4] = {};
+static struct { bool ok; V3 s; float turb, skyRatio, sref[3]; int ver; } s_psk = {};   // (15/12) lo que usa la luz de ambiente por jugador (655)
 static void BuildSkySH(const V3& s, float turb, float skyRatio, const float sgE[3], const float sgZ[3], float atmo, float standDeg, float groundK) {
     float c[9][3] = {};
     const int NT = 12, NP = 24;               // hemisferio de arriba: 288 direcciones con el modelo de atmosfera
@@ -986,7 +989,7 @@ static void UpdatePhysSky(float (*p)[4]) {
     static float last[7] = { -9, -9, -9, -9, -9, -9, -9 }; static float res[4] = {};
     bool sunny = p[114][3] > 0.5f; const float* SW = p[312][3] > 0.5f ? p[312] : p[111];   // (26/10) sol estable (no gira en las repeticiones)
     float sx = SW[0], sy = SW[1], sz = SW[2];
-    if (!sunny || sy < 0.017f) { for (int k = 0; k < 4; k++) p[150][k] = 0.0f; for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[527 + r][k] = 0.0f; return; }
+    if (!sunny || sy < 0.017f) { for (int k = 0; k < 4; k++) p[150][k] = 0.0f; for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[527 + r][k] = 0.0f; s_psk.ok = false; return; }
     float turb = p[121][1] > 0.5f ? p[121][1] : 2.5f;
     float atmo = p[121][0] > 0.5f ? std::clamp(p[121][2] > 0.0f ? p[121][2] : 1.0f, 0.0f, 1.0f) : 0.0f;   // con el color fisico del sol (x121) prendido
     if (fabsf(sx - last[0]) + fabsf(sy - last[1]) + fabsf(sz - last[2]) > 0.002f || fabsf(turb - last[3]) > 0.01f || fabsf(atmo - last[4]) > 0.01f
@@ -1015,9 +1018,104 @@ static void UpdatePhysSky(float (*p)[4]) {
         res[3] = skyL / 3.14159265f;   // iluminancia del cielo / del sol
         BuildSkyEnv(s, turb, res[3]);
         BuildSkySH(s, turb, res[3], sgE, sgZ, atmo, p[525][1], p[525][2]);
+        s_psk.s = s; s_psk.turb = turb; s_psk.skyRatio = res[3]; s_psk.ver++;
+        for (int k = 0; k < 3; k++) s_psk.sref[k] = sgE[k] + (sgZ[k] - sgE[k]) * atmo;
     }
+    s_psk.ok = true;
     for (int k = 0; k < 4; k++) p[150][k] = res[k];
     for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[527 + r][k] = s_shRow[r][k];
+}
+// (15/12 tc7k1c, Agustin: "enfocarnos en la iluminacion global ... aprovechar lo que ya tenemos para mejorar su integracion") 655 LUZ DE
+// AMBIENTE POR JUGADOR. Lo medido en sus pruebas de hoy: el rebote en pantalla (SSGI) no le llega a la cara en un primer plano (el pasto
+// esta fuera de cuadro) y la luz de ambiente del jugador a la sombra es la del juego, gris y pareja, con el cielo del mod sumado al 3 %.
+// Aca cada jugador cercano tiene su propia sonda de luz, como las sondas de Unreal / Unity / EA FC: 9 armonicos esfericos (L2, ya
+// convolucionados con el coseno, como 527..533) del cielo fisico (SkyPhys, el mismo de 150 / 525) y de las TRIBUNAS vistas desde donde
+// esta parado (en un corner la tribuna de al lado tapa mucho mas cielo de ese lado que en el medio de la cancha). El pasto de abajo lo
+// pone la composicion con la sombra real del suelo alrededor del jugador (mapa de sombras del sol). La composicion (619b) usa la sonda
+// para REPARTIR la luz de ambiente del juego (misma energia, el medidor de exposicion no cambia): mas luz y mas celeste en lo que mira
+// al cielo, verde del pasto al sol en lo que mira abajo, menos del lado de la tribuna. En el MUNDO (y arriba), colores relativos al sol.
+//   655 (ini): x fuerza del reparto (0 = 1), y lado de la tribuna (0 = 1), z 1 = deja tambien el cielo / pasto / ambiente de piel de
+//              antes (47, 42, 259; 0 = la sonda los reemplaza en el jugador), w 1 = apagado. Fila vacia = prendido
+//   656 (DLL): x cantidad de sondas, y luz del piso al sol (sol.y + cielo), z cielo / sol, w 1 valido
+//   657 + 8 i (DLL): 7 filas con los 27 coeficientes (rgb de c0..c8 seguidos; w de la septima = 1) y la octava = centro en el mundo + radio
+static const int kPrbMax = 8, kPrbRow = 657;
+static void UpdatePlayerSkySH(float (*p)[4]) {
+    float* I = p[656]; I[0] = I[1] = I[2] = I[3] = 0.0f;
+    const float* U = p[655];
+    if (U[3] > 0.5f || !s_psk.ok || p[533][3] < 0.5f) return;
+    static const int NT = 12, NP = 24;
+    static float Ls[NT][NP][3]; static int gridVer = -1;
+    if (gridVer != s_psk.ver) {   // el cielo (sin el sol) en una grilla del hemisferio, en el mundo: solo cuando el sol se mueve
+        gridVer = s_psk.ver;
+        for (int i = 0; i < NT; i++) { float th = (i + 0.5f) / NT * 1.5707963f, st = sinf(th), ct = cosf(th);
+            for (int j = 0; j < NP; j++) { float ph = (j + 0.5f) / NP * 6.2831853f; float L[3];
+                SkyPhys(V(st * cosf(ph), ct, st * sinf(ph)), s_psk.s, s_psk.turb, 12, L);
+                for (int k = 0; k < 3; k++) Ls[i][j][k] = L[k] * 0.31830989f; } }   // SkyPhys trae pi x radiancia
+    }
+    std::vector<float> S; int sf = -1;
+    if (!NamedCBRead("SceneCB", S, &sf) || S.size() < 88 || NamedAge("SceneCB") > 3) return;
+    const float* eye = &S[80];
+    static CharInfo ci[kCharSlots]; static bool alive[kCharSlots];
+    CharSnapshot(ci, alive);
+    struct Cand { float c[3], d; };
+    std::vector<Cand> cand;
+    for (int sl = 0; sl < kCharSlots; sl++) {
+        if (!alive[sl] || !ci[sl].node) continue;
+        float pos[3]; if (!CharNodeWorldPos(ci[sl].node, pos)) continue;
+        if (!(fabsf(pos[0]) < 400.0f && fabsf(pos[1]) < 60.0f && fabsf(pos[2]) < 400.0f)) continue;
+        Cand c; c.c[0] = pos[0]; c.c[1] = pos[1] + 1.1f; c.c[2] = pos[2];
+        const float ex = c.c[0] - eye[0], ey = c.c[1] - eye[1], ez = c.c[2] - eye[2];
+        c.d = sqrtf(ex * ex + ey * ey + ez * ez);
+        if (c.d < 80.0f) cand.push_back(c);
+    }
+    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    const int n = (std::min)((int)cand.size(), kPrbMax);
+    // tribunas: la misma altura que el cielo como luz (y525 grados vistos desde el medio de la cancha a la tribuna de costado, 42 m)
+    const float standDeg = std::clamp(p[525][1], 0.0f, 40.0f);
+    const float Hst = 42.0f * tanf(standDeg * 0.01745329f);
+    const float Bx = 60.0f, Bz = 42.0f;   // donde empiezan las tribunas (media cancha + el borde, x a lo largo)
+    const float Eg = (std::max)(s_psk.s.y, 0.0f) + s_psk.skyRatio;
+    const float sideK = U[1] > 0.0f ? std::clamp(U[1], 0.0f, 2.0f) : 1.0f;
+    const float standA[3] = { 0.12f, 0.12f, 0.13f };
+    const float A[9] = { 3.14159265f, 2.0943951f, 2.0943951f, 2.0943951f, 0.785398f, 0.785398f, 0.785398f, 0.785398f, 0.785398f };
+    for (int pi = 0; pi < n; pi++) {
+        const Cand& cd = cand[pi];
+        float c[9][3] = {};
+        for (int i = 0; i < NT; i++) {
+            const float th = (i + 0.5f) / NT * 1.5707963f, st = sinf(th), ct = cosf(th), el = 1.5707963f - th;
+            const float dw = st * (1.5707963f / NT) * (6.2831853f / NP);
+            for (int j = 0; j < NP; j++) {
+                const float ph = (j + 0.5f) / NP * 6.2831853f, cp = cosf(ph), sp = sinf(ph);
+                // distancia horizontal hasta la tribuna en esta direccion (rectangulo alrededor de la cancha)
+                float tx = 1e9f, tz = 1e9f;
+                if (cp > 1e-4f) tx = (Bx - cd.c[0]) / cp; else if (cp < -1e-4f) tx = (-Bx - cd.c[0]) / cp;
+                if (sp > 1e-4f) tz = (Bz - cd.c[2]) / sp; else if (sp < -1e-4f) tz = (-Bz - cd.c[2]) / sp;
+                const float dist = (std::max)((std::min)(tx, tz), 2.0f);
+                const float stEl = atanf((std::max)(Hst - cd.c[1], 0.0f) / dist) * (sideK > 1.0f ? 1.0f + 0.5f * (sideK - 1.0f) : sideK);
+                float L[3];
+                if (el < stEl) { for (int k = 0; k < 3; k++) L[k] = standA[k] * Eg / 3.14159265f * 0.6f; }   // tribuna (parte en su propia sombra)
+                else { for (int k = 0; k < 3; k++) L[k] = Ls[i][j][k]; }
+                const float x = st * cp, y = ct, z = st * sp;
+                const float Y[9] = { 0.282095f, 0.488603f * y, 0.488603f * z, 0.488603f * x, 1.092548f * x * y, 1.092548f * y * z,
+                                     0.315392f * (3.0f * y * y - 1.0f), 1.092548f * x * z, 0.546274f * (x * x - z * z) };
+                for (int q = 0; q < 9; q++) for (int k = 0; k < 3; k++) c[q][k] += L[k] * Y[q] * dw;
+            }
+        }
+        float out[32] = {};
+        for (int q = 0; q < 9; q++) for (int k = 0; k < 3; k++) out[q * 3 + k] = c[q][k] * A[q] / (std::max)(s_psk.sref[k], 1e-6f);
+        out[27] = 1.0f;
+        for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[kPrbRow + 8 * pi + r][k] = out[r * 4 + k];
+        float* C = p[kPrbRow + 8 * pi + 7]; C[0] = cd.c[0]; C[1] = cd.c[1]; C[2] = cd.c[2]; C[3] = 0.75f;
+    }
+    for (int pi = n; pi < kPrbMax; pi++) p[kPrbRow + 8 * pi + 7][3] = 0.0f;
+    I[0] = (float)n; I[1] = Eg; I[2] = s_psk.skyRatio; I[3] = n > 0 ? 1.0f : 0.0f;
+    static double lastLog = -1e9; const double now = (double)GetTickCount64() * 0.001;
+    if (n > 0 && now - lastLog > 30.0) { lastLog = now;
+        const float* r0 = p[kPrbRow]; const float* r1 = p[kPrbRow + 1];
+        const float up = 0.2126f * (r0[0] * 0.282095f + r0[3] * 0.488603f) + 0.7152f * (r0[1] * 0.282095f + r1[0] * 0.488603f) + 0.0722f * (r0[2] * 0.282095f + r1[1] * 0.488603f);
+        const float av = 0.282095f * (0.2126f * r0[0] + 0.7152f * r0[1] + 0.0722f * r0[2]);
+        Log("luz de ambiente por jugador (655): %d sondas; la mas cercana en (%.1f, %.1f, %.1f): cielo arriba %.3f, promedio %.3f (relativo al sol); piso al sol %.3f, tribunas %.1f m",
+            n, cand[0].c[0], cand[0].c[1], cand[0].c[2], up, av, Eg, Hst); }
 }
 } // namespace
 ID3D11ShaderResourceView* SkyEnvSRV() { return s_envSRV; }   // (23/11 ru34vc h) tambien para el cielo dibujado (domo 9adf, t28)
@@ -1339,6 +1437,7 @@ void UpdateTimeParams() {
     WindFrame(p, t);       // (13/11 sk9ema) viento unico: filas 494 / 495 (usa el reloj del juego de la fila 157)
     SolLibreFrame(p, t);   // (12/11 hefeaf) sol libre: filas 452 / 453 y la direccion para el motor
     UpdatePhysSky(p);   // (21/10) cielo fisico: color de la luz del cielo para la sombra y la luz de cielo (150)
+    UpdatePlayerSkySH(p);   // (15/12 tc7k1c) 655: luz de ambiente por jugador (filas 656..720)
     SudorFrame(p, t);   // (13/11) sudor 2: tabla por jugador (filas 460..492)
     UpdateClothWet(t);
     UpdateClothFit(t);

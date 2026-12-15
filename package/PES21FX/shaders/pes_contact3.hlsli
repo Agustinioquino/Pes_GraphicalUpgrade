@@ -127,7 +127,7 @@ float3 PESContactTint3(float cs, bool skin)
 //  6 regla que usa cada punto (receptor): rosa piel, azul tela, gris otro del personaje, verde pasto / resto (v3);
 //    magenta = el rayo mide menos de 1 px (lejos, no hace nada), negro = no corrio (a la sombra o sin sol)
 //  7 largo del rayo en pantalla: negro 0 px, blanco 128 px o mas (cuanto detalle puede ver la sombra)
-float3 PESContactDbgColor(float3 base, float cs)
+float3 PESContactDbgColor0(float3 base, float cs)
 {
   float m = IniParams.Load(int2(526,0)).x;
   float a = saturate((1.0 - cs) * 3.0);
@@ -147,8 +147,12 @@ float3 PESContactDbgColor(float3 base, float cs)
     float3 c = g_cs4Rcv < 1.5 ? float3(1.0, 0.45, 0.6) : (g_cs4Rcv < 2.5 ? float3(0.15, 0.35, 1.0) : (g_cs4Rcv < 3.5 ? float3(0.5, 0.5, 0.5) : float3(0.2, 1.0, 0.2)));
     return c * 4.0 * (1.0 - 0.6 * a);
   }
-  return saturate(g_cs4Px / 128.0).xxx * 4.0;
+  return saturate(g_cs4Px / 128.0).xxx * 6.0;
 }
+// (15/12 tc7k1c) las vistas x526 = 3..7 NO se veian en la imagen final: la composicion (619b) multiplicaba este color por el albedo, la
+// oclusion y el SSS de la piel. Ahora la composicion las muestra tal cual (buffer de luz / PES_DBG_K, como w12 = 4); los colores de
+// arriba estaban pensados x 6 para pasar por el albedo: se escalan a la escala de las vistas v3 (PES_DBG_K)
+float3 PESContactDbgColor(float3 base, float cs) { return PESContactDbgColor0(base, cs) * (16.0 / 6.0); }   // 16 = PES_DBG_K (pes_dbgview.hlsli; no todos los que incluyen este archivo lo incluyen)
 float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, int matType, float skinTag, float jit)
 {
   float4 CS = IniParams.Load(int2(52,0)), C3 = IniParams.Load(int2(526,0));

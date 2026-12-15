@@ -1843,10 +1843,11 @@ static void DrawSectionExtras(const std::string& sname) {
                 static const char* kVl[] = { "Normal", "Oclusion final (la que se usa)", "Luz de ambiente (blanco) o de sol (negro)", "Oclusion de entrada (GTAO x motor x capsulas)", "Oclusion del juego (pase del motor)", "GTAO sola",
                     "Capsulas de los jugadores", "Micro sombras", "Oclusion del brillo", "Materiales (piel, ojo, pelo, boca, tela, pasto)", "Sombra del sol que llega", "Luz difusa sin texturas", "Brillo solo", "Sombra del juego contra la del mapa",
                     "Pasto: sombra entre las hojas", "Pasto: luz en las puntas", "SSS: alcance por zona", "SSS contra luz directa", "SSS: capas del perfil que se resuelven", "Mapa de la cara: grosor",
-                    "Mapa de la cara: curvatura", "Mapa de la cara: oclusion propia", "Material: aspereza", "Material: fuerza del brillo", "Material: translucidez", "Material: canal W" };
-                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 25) vl = 0;
+                    "Mapa de la cara: curvatura", "Mapa de la cara: oclusion propia", "Material: aspereza", "Material: fuerza del brillo", "Material: translucidez", "Material: canal W",
+                    "Ambiente por jugador: reparto", "Ambiente por jugador: que sonda" };
+                int vl = (int)(g_cfg.live[615][0] + 0.5f); if (vl < 0 || vl > 27) vl = 0;
                 ImGui::SetNextItemWidth(260.0f * UIK());
-                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 25; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
+                if (ImGui::BeginCombo(TRS("Vista real de la luz"), TRS(kVl[vl]))) { for (int i = 0; i <= 27; i++) if (ImGui::Selectable(TRS(kVl[i]), i == vl)) g_cfg.live[615][0] = (float)i; ImGui::EndCombo(); }
                 bool hs = g_cfg.live[614][0] > 0.5f; ImGui::SameLine(); if (ImGui::Checkbox(TRS("Ver la sombra por personaje"), &hs)) g_cfg.live[614][0] = hs ? 1.0f : 0.0f;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Damero chico = el pixel usa el atlas de la sombra por personaje (rayas diagonales: manda el oclusor lejano). Rayas verticales = esta en una caja pero no entra en el atlas. Rayas horizontales = el cuadro del atlas esta vacio. Franjas de 25 cm de profundidad = fuera de todas las cajas (o sin cajas: camara de juego)."));
             }
