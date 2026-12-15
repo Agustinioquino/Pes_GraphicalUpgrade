@@ -56,10 +56,16 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float4 P = IniParams.Load(int2(95,0));
   float3 c0 = inLight.SampleLevel(sPoint, uv, 0).xyz;
   if (P.w < 0.5 || !IsSkin(uv)) return float4(c0, 1);
+  // (15/12 tc7k1c, Agustin: "para el sss tambien mas informacion debug real") VISTAS REALES DEL SSS, x615 = 16 / 17 / 18: esta pasada
+  // escribe sobre la piel el dato que ELLA usa (no una copia de la cuenta) y la composicion 619b lo muestra tal cual, sin textura.
+  //  16 = alcance por zona (el ancho del perfil de este pixel respecto del ancho base x95), 17 = cuanto cambia la luz del pixel al
+  //  difundirla (rojo gana, azul pierde), 18 = cuantas capas del perfil se resuelven a esta distancia. Colores planos de los cortes:
+  //  cian = marcada como piel pero con peso de SSS 0, violeta = lejos (el perfil no llega a un pixel: piel pre-integrada).
+  int dbgS = (int)(IniParams.Load(int2(615, 0)).x + 0.5); bool dbgOn = dbgS >= 16 && dbgS <= 18;
   uint mmW2 = 0, mmH2 = 0; inMouth.GetDimensions(mmW2, mmH2);
-  if (PesMouthAt(pos.xy, mmW2, mmH2)) return float4(c0, 1);   // el interior de la boca queda como sin SSS (regla de la boca)
+  if (PesMouthAt(pos.xy, mmW2, mmH2)) return float4(dbgOn ? float3(0.03, 0.03, 0.03) : c0, 1);   // el interior de la boca queda como sin SSS (regla de la boca)
   float skin0 = PesSkinK(uv);
-  if (skin0 <= 0.0) return float4(c0, 1);
+  if (skin0 <= 0.0) return float4(dbgOn ? float3(0.0, 0.90, 0.95) : c0, 1);
   float z0 = LinZ(uv);
   float2 rb; { uint lw, lh; inLight.GetDimensions(lw, lh); rb = 1.0 / float2(max(lw, 1u), max(lh, 1u)); }
   float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * abs(z0) * m_renderBuffer.z, 1e-5);   // pixeles por metro a esta distancia
@@ -67,9 +73,10 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   bool v5 = PesSkinV5();
   float nearK = PesV5NearK(1.0 / max(pxm, 1e-5));   // la MISMA medida con la que las pasadas del sol apagan la pre-integrada
   if (v5 && IniParams.Load(int2(616, 0)).z > 0.5) return float4(lerp(float3(0.5, 0, 0), float3(0, 0.5, 0), nearK) * (0.3 + Lum(c0)), 1);   // diagnostico z616
-  if (nearK <= 0.0) return float4(c0, 1);   // de lejos el perfil no llega a un pixel: lo resuelve la piel pre-integrada de las luces
+  if (nearK <= 0.0) return float4(dbgOn ? float3(0.55, 0.20, 0.80) : c0, 1);   // de lejos el perfil no llega a un pixel: lo resuelve la piel pre-integrada de las luces
   // ancho: x95 (1 = piel real) y, con y100, lo fino (orejas, nariz, labios) algo mas ancho
   float wS = (P.x > 0 ? P.x : 1.0);
+  float wS0 = wS;   // ancho base (para la vista 615 = 16)
   uint tq = (uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5);
   float thinK = smoothstep(0.08, 0.70, (float)(tq >> 4) / 63.0);
   // (14/12 tc7k1c, Agustin: PDFs de RenderMan y Evergine) MAPA DE ALCANCE POR ZONA (el "DMFP map" pintado de RenderMan, el "SSS Scatter
@@ -179,5 +186,22 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float3 sss = acc / max(wsum, 1e-6) / cav0 / pre0;
   float3 o = lerp(c0, sss, nearK * skin0);
   if (any(isnan(o)) || any(isinf(o))) o = c0;
+  if (dbgOn) {
+    float3 d = 0.0;
+    if (dbgS == 16) {   // alcance por zona: azul 0.78 (hueso cerca) .. verde 1.0 (como la base) .. amarillo 1.15 .. rojo 1.35 (cartilago fino)
+      float rz = wS / max(wS0, 1e-3);
+      d = rz < 1.0 ? lerp(float3(0.10, 0.20, 0.95), float3(0.15, 0.85, 0.20), saturate((rz - 0.78) / 0.22))
+        : (rz < 1.15 ? lerp(float3(0.15, 0.85, 0.20), float3(1.0, 0.92, 0.15), (rz - 1.0) / 0.15) : lerp(float3(1.0, 0.92, 0.15), float3(0.95, 0.12, 0.10), saturate((rz - 1.15) / 0.20)));
+      if (thB <= 0.0) d *= frac((pos.x + pos.y) / 8.0) < 0.5 ? 1.0 : 0.45;   // rayado = sin mapa horneado en este pixel (usa el grosor del G-buffer, y100)
+    } else if (dbgS == 17) {   // SSS contra luz directa: cambio relativo de la luz del pixel (20 % = color pleno)
+      float l0 = Lum(c0), l1 = Lum(o); float q = (l1 - l0) / max(0.5 * (l0 + l1), 1e-4);
+      d = lerp(float3(0.22, 0.22, 0.22), q > 0.0 ? float3(0.95, 0.12, 0.10) : float3(0.10, 0.25, 0.95), saturate(abs(q) * 5.0));
+    } else {            // capas del perfil que se resuelven (de 0.22 a 2.7 mm): mas capas = mas cerca
+      float nL = 0.0; [unroll] for (int gd = 1; gd < 6; gd++) nL += fG[gd] > 0.5 ? 1.0 : 0.0;
+      d = nL < 0.5 ? float3(0.55, 0.20, 0.80) : (nL < 1.5 ? float3(0.10, 0.20, 0.95) : (nL < 2.5 ? float3(0.0, 0.90, 0.95) : (nL < 3.5 ? float3(0.15, 0.85, 0.20) : (nL < 4.5 ? float3(1.0, 0.92, 0.15) : float3(0.95, 0.12, 0.10)))));
+      if (capS < 0.999) d = float3(1.0, 1.0, 1.0);   // tan cerca que el perfil se encoge para no pasar de 110 px
+    }
+    return float4(d, 1);
+  }
   return float4(o, 1);
 }

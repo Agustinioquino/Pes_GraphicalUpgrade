@@ -817,6 +817,7 @@ void main(
   // amarillo, 2 celeste, pasto verde), 10 sombra del sol que llega (con la sombra por personaje), 11 luz difusa sin texturas, 12 brillo solo.
   // Nunca se guarda (kDebugParams); la prueba por tema las fotografia todas
   float3 pesVAoD = 1.0, pesVDif = 0.0, pesVSpc = 0.0; float pesVAmb = 0.0, pesVRaw = 1.0, pesVEng = 1.0, pesVGt = 1.0, pesVCap = 1.0, pesVMic = 1.0, pesVAoS = 1.0;
+  float3 pesVGrC = float3(0.25, 0.25, 0.25); float3 pesVGrT = float3(0.25, 0.25, 0.25);   // (15/12 tc7k1c) 615 = 14 sombra de contacto entre hojas, 15 luz en las puntas (gris = no es pasto al sol)
   {
     float4 P9g = IniParams.Load(int2(9,0));
     float4 P10g = IniParams.Load(int2(10,0));
@@ -1046,8 +1047,61 @@ void main(
         float3 PH = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zH, zH);
         float cA = -dot(normalize(pLc_dir.xyz), normalize(PH));            // 1 = sol a la espalda, -1 = de frente (como dot(Ld, Vsk))
         float shH = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
-        float hot = exp(-(1.0 - cA) * 33.0);                                 // halo de ~14 grados
-        r2.xyz *= 1.0 + kHs * shH * (0.22 * hot + 0.08 * cA);
+        // (15/12 tc7k1c, Agustin con fotos de entrenamiento de tarde: "el pasto le falta el brillo ... con la luz a favor") con el sol
+        // bajo el efecto de oposicion de una cancha es mucho mas fuerte y ancho (cada hoja tapa su sombra en un largo mayor: medido en
+        // pasto, el punto opuesto al sol sale 1.5-2 veces mas claro que de costado con el sol a 15-25 grados). lowH: 0 con el sol
+        // arriba de 60 grados, 1 a 10 grados o menos. Halo de ~14 grados (sol alto) a ~24 (sol bajo); fuerza 0.22 -> 0.60
+        float elH = IniParams.Load(int2(111,0)).w;
+        float lowH = saturate((60.0 - elH) / 50.0);
+        float hot = exp(-(1.0 - cA) * lerp(33.0, 11.0, lowH));
+        r2.xyz *= 1.0 + kHs * shH * ((0.22 + 0.38 * lowH) * hot + (0.08 + 0.17 * lowH) * cA);
+      }
+    } }
+  // === PES21 (15/12 tc7k1c, Agustin con fotos de cesped real: "no siento que tome la luz tan bien el pasto", "tiene como cierto paso de la
+  // luz en las puntas", "eso deberia ser nuevo, sin romper nada") 647 LUZ EN LAS PUNTAS: SOMBRA PROPIA DEL CESPED. En el cesped real el sol
+  // pega en las puntas y casi no llega al fondo entre las hojas (cada hoja tapa a las de atras: mas cuanto mas bajo esta el sol). Medido
+  // en su foto de referencia: lo mas claro / la mediana = 2.9; en el juego con el sol a 55 grados 1.85 (cancha pareja, "lima plana").
+  // Aca la luz DIRECTA del sol (r2 hasta este punto) se reparte segun cuanto sobresale el pixel de sus vecinos a ~1.2 cm (su color del
+  // G-buffer contra el promedio de 4 vecinos: las puntas y caras al sol son mas claras que el fondo): lo que sobresale recibe mas sol y
+  // sale mas dorado (la luz que cruza la punta fina), el fondo recibe menos. Mas fuerte con el sol bajo. Solo cesped (tipo 3) con color
+  // (no las lineas ni la pintura), al sol, de dia, hasta 80 m. No toca la sombra ni la luz
+  // de ambiente. x647 = 1 apaga | y fuerza (0 = 1) | z dorado de la punta (0 = 1).
+  { float4 P647 = IniParams.Load(int2(647,0));
+    if (cmpOn && P647.x < 0.5 && tyC == 3 && IniParams.Load(int2(114,0)).w > 0.5 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float zT = PESLinZ(uvC);
+      float shT = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      [branch] if (zT > 0.1 && zT < 120.0 && shT > 0.02) {
+        const float3 LWT = float3(0.2126, 0.7152, 0.0722);
+        float3 a0 = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
+        float l0 = max(dot(a0, LWT), 1e-4);
+        float mppT = max(2.0 * abs(g_psScene.m_projectionParam.x) * zT * g_psSystem.m_renderBuffer.z, 1e-6);
+        float2 rT = clamp(0.012 / mppT, 1.5, 9.0) * g_psSystem.m_renderBuffer.zw;
+        float lm = 0.0;
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2( 1.0,  0.4), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2(-0.4,  1.0), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2(-1.0, -0.4), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2( 0.4, -1.0), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        float qT = clamp(l0 / (0.25 * lm), 0.6, 1.7);
+        float mxT = max(a0.r, max(a0.g, a0.b)), mnT = min(a0.r, min(a0.g, a0.b));
+        float grT = smoothstep(0.25, 0.50, (mxT - mnT) / max(mxT, 1e-4)) * step(a0.r, a0.g) * step(a0.b, a0.g);   // verde con color: ni cal ni pintura
+        float lowT = saturate((60.0 - IniParams.Load(int2(111,0)).w) / 50.0);
+        float kT = (P647.y > 0.001 ? clamp(P647.y, 0.0, 2.0) : 1.0) * (0.55 + 0.65 * lowT) * shT * grT * saturate((80.0 - zT) / 50.0);   // entero hasta 30 m, nada a 80 m (de lejos seria ruido que titila)
+        // (15/12 10:08 tc7k1c, Agustin: "las puntas con el sol dependen de la altura del pasto pq no se percibe un cambio con la luz de
+        // frente") hasta aca no miraba DONDE esta el sol respecto de la camara: igual de frente que a contraluz. En el cesped real:
+        //  - A CONTRALUZ (sol delante de la camara, detras del pasto) la hoja fina deja pasar la luz: las puntas brillan amarillo verdoso /
+        //    dorado y el fondo entre hojas queda mas hondo (cada hoja tapa a las de atras y ademas se ve su cara a la sombra)
+        //  - CON EL SOL DE FRENTE (detras de la camara) se ven las caras al sol: menos sombra entre hojas y un brillo claro y parejo
+        // bT = contraluz 0..1, fT = sol de frente 0..1 (coseno entre la mirada y la direccion al sol, en vista)
+        float2 sT = uvC * float2(2, -2) + float2(-1, 1);
+        float3 vT = normalize(float3((sT - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zT, zT));
+        float cVT = dot(vT, normalize(pLc_dir.xyz));
+        float bT = smoothstep(0.05, 0.75, cVT), fT = smoothstep(0.10, 0.80, -cVT);
+        float gT = pow(qT, 0.7 * kT * (1.0 + 0.9 * bT - 0.35 * fT));   // probado sobre sus capturas del 15/12: lo mas claro / la mediana 1.85 -> 2.26 (sol a 55 grados)
+        float tipW = saturate((qT - 1.0) * 2.0) * saturate(kT) * (P647.z > 0.001 ? clamp(P647.z, 0.0, 2.0) : 1.0);
+        float3 tipC = lerp(float3(1.10, 1.03, 0.82), float3(1.32, 1.22, 0.62), bT);              // contraluz: luz que cruza la hoja (amarillo verdoso)
+        tipC = lerp(tipC, float3(1.08, 1.06, 0.94), fT);                                          // de frente: brillo claro, casi neutro
+        r2.xyz *= gT * lerp(float3(1.0, 1.0, 1.0), tipC, saturate(tipW * (1.0 + 0.8 * bT + 0.4 * fT)));
+        pesVGrT = float3(saturate((gT - 1.0) * 2.0) + tipW * 0.5, saturate(gT * 0.5), saturate((1.0 - gT) * 2.0));   // 615 = 15: rojo / amarillo = punta que gana luz, azul = fondo que pierde, verde = sin cambio
       }
     } }
   // === PES21 luz de cielo (17/10): ambiente hemisferico. Lo que mira hacia arriba recibe un poco de azul del cielo,
@@ -1676,6 +1730,10 @@ void main(
       float side = saturate(dot(Nrim, Ld) * 0.5 + 0.5);                // el borde que mira al sol
       float F = pow(1.0 - ndv, clamp(RIM.y, 1.5, 6.0));
       float shR = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      // (15/12 tc7k1c, Agustin: "la luz del borde ... no funciona") de espaldas al sol el borde esta en la sombra de su propio cuerpo:
+      // con el sol detras eso es justo donde va el filo. Se toma al sol si la cancha esta al sol (158.w; sin dato = 1)
+      { float scR = IniParams.Load(int2(158, 0)).w > 0.0 ? saturate(IniParams.Load(int2(158, 0)).w * 1.6) : 1.0;
+        shR = max(shR, (1.0 - smoothstep(-0.10, 0.15, dot(Nrim, Ld))) * scR); }
       float3 sunC = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
       float k = F * (0.35 + 0.65 * back) * side * lerp(0.4, 1.0, shR) * max(RIM.x, 0.0) * saturate((80.0 - zsk) / 25.0);
       k = min(k, 0.9);
@@ -1997,14 +2055,22 @@ void main(
       float3 Ld3 = normalize(pLc_dir.xyz);
       float shS3 = pesShMn;
       const float3 LW3 = float3(0.2126, 0.7152, 0.0722);
-      float kC3 = clamp(P513.y, 0.0, 2.0) * day3 * saturate((12.0 - zsk) / 4.0);
+      // (15/12 tc7k1c, fotos de Agustin: "faltan sombras entre las hebras del pasto") w647: la sombra de contacto entre hojas sigue al sol:
+      // con el sol bajo el rayo es mas largo (una hoja de 3 cm tapa 3 cm / tan(altura): 13 cm a 13 grados; antes 5 cm fijos), el piso
+      // baja de 0.45 a 0.30 (en las fotos el fondo entre hojas esta al 21 % del medio) y llega hasta 20 m (antes 12). x647 = 1 = como antes
+      float4 P647c = IniParams.Load(int2(647,0));
+      float kD3 = P647c.x < 0.5 ? (P647c.w > 0.001 ? clamp(P647c.w, 0.0, 2.0) : 1.0) : 0.0;
+      float len3 = lerp(0.05, clamp(0.03 / tan(radians(clamp(IniParams.Load(int2(111,0)).w, 5.0, 89.0))), 0.05, 0.13), saturate(kD3));
+      float far3 = lerp(12.0, 20.0, saturate(kD3));
+      float kC3 = clamp(P513.y, 0.0, 2.0) * day3 * saturate((far3 - zsk) / (far3 / 3.0));
       if (kC3 > 0.001 && shS3 > 0.01) {
         float ndl3 = saturate(dot(Nsk, Ld3));
         float3 sunD3 = sc3 * g_psScene.m_exposure.zzz * max(ndl3, 0.25) * shS3;
         float sunF3 = saturate(dot(sunD3, LW3) / max(dot(r2.xyz, LW3), 1e-4));
         float jit3 = IniParams.Load(int2(454,0)).x > 0.5 ? frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715)))) : 0.5;
-        float vis3 = PESGrassContact(Pgeo + Nsk * 0.002, Ld3, 0.05, jit3);
-        r2.xyz *= lerp(1.0, lerp(0.45, 1.0, vis3), saturate(sunF3 * kC3));
+        float vis3 = PESGrassContact(Pgeo + Nsk * 0.002, Ld3, len3, jit3);
+        r2.xyz *= lerp(1.0, lerp(lerp(0.45, 0.15, saturate(0.5 * kD3)), 1.0, vis3), saturate(sunF3 * kC3));
+        pesVGrC = lerp(float3(0.9, 0.1, 0.1), float3(1.0, 1.0, 1.0), vis3) * (0.4 + 0.6 * saturate(sunF3 * kC3));   // 615 = 14: blanco = la hoja ve el sol, rojo = tapada por otra hoja; mas apagado = el efecto pesa menos (lejos)
       }
       float kS3 = saturate(P513.z) * day3 * (1.0 - pesShMx);
       if (kS3 > 0.001) {
@@ -2097,8 +2163,13 @@ void main(
       float kN = saturate(-zN) * (1.0 - pesShMx) * dayN;
       float3 LWn = float3(0.2126, 0.7152, 0.0722), gN = float3(1.02, 1.0, 0.96);
       float lDn = dot(r2.xyz, LWn), lSn = dot(r1.xyz, LWn);
-      r2.xyz = max(lerp(r2.xyz, lDn * gN, kN) * (1.0 - 0.30 * kN), 0.0);
-      r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kN) * (1.0 - 0.20 * kN), 0.0);
+      // (15/12 tc7k1c, fotos de referencia de Agustin) el color de la sombra NO es gris: en la piel queda calida (la luz que cruza y el
+      // rebote del pasto) y en el pasto queda algo mas azul que al sol (b/r de la luz 0.75-0.9 en la sombra contra 0.36-0.5 al sol;
+      // en el juego con -0.6 la sombra del pasto habia quedado IGUAL o mas calida que el sol: luz.txt 15/12 0.26-0.36 contra 0.30-0.36).
+      // Ahora se oscurece igual, pero el color: piel conserva el suyo, el resto pierde solo 45 % del tinte del cielo.
+      float kC = kN * (skinC ? 0.0 : 0.45);
+      r2.xyz = max(lerp(r2.xyz, lDn * gN, kC) * (1.0 - 0.30 * kN), 0.0);
+      r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kC) * (1.0 - 0.20 * kN), 0.0);
     } }
   float4 AOP = IniParams.Load(int2(48,0));
   // PES21 rasgos de la cara (20/10, x124): comparando con el juego original, la cara del mod salia mas clara y "sin rasgos":
@@ -2436,6 +2507,13 @@ void main(
     float3 sunF3 = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
     [branch] if (on554 && fzK > 0.001 && skinC && !mouthM && geoOk && sunF && zskD < 40.0) {
       float3 Vc = -Vsk;                                   // hacia la camara
+      // (15/12 tc7k1c, Agustin 11:09: "a la pelusa puedes darle una textura real, y un grosor real", "la cantidad y todo"; 11:11 "por ahora
+      // solo para messi para que se peguen?") PELOS DE VERDAD PEGADOS A LA PIEL, solo en caras con mapa propio (hoy Messi): el campo de
+      // pelos (~4 / mm2, 1.5 mm, 0.03 mm, hacia abajo) lo arma pes_skinthk_ps en las UV de la cara y viaja en t62.a (0.62..0.88,
+      // promedio 1). Las demas caras siguen con el brillo parejo. Fila 652 (x pelos / mm2, y largo, z grueso, w = 1 apaga)
+      float fzTex = 1.0;
+      { float4 tkF = PesThkLoad(uvC);
+        if (tkF.w > 0.6 && tkF.w < 0.9) fzTex = saturate((tkF.w - 0.62) / 0.26) * 6.0; }
       float nlF = dot(Nsk, LdF), nvF = saturate(dot(Nsk, Vc));
       float nlW = saturate((nlF + 0.25) / 1.25);          // la pelusa sobresale: pasa un poco el terminador
       float3 HF = normalize(LdF + Vc);
@@ -2446,7 +2524,7 @@ void main(
       float VF = 1.0 / (4.0 * (nlW + nvF - nlW * nvF) + 1e-3);
       float wetF = smoothstep(0.22, 0.42, saturate(gmC.x));
       float3 tintF = lerp(float3(1.0, 1.0, 1.0), saturate(r7.xyz) * 2.2, 0.35);
-      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
+      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0) * fzTex;
       r0.xyw += fz * sunF3 * tintF;
       // (08/12 vn3y3i, paso 4 del rehacer de la piel: "brillo y vello a contraluz") LUZ QUE ATRAVIESA LA PELUSA. El lobulo de arriba es
       // el brillo de la superficie de los pelos (blanquecino, de costado). Con el sol DETRAS del jugador la pelusa del borde (mejilla,
@@ -2485,7 +2563,16 @@ void main(
         float wbF = saturate((nlG + 0.45) / 0.45) * saturate(1.0 - nlG * 2.0);   // del terminador hacia atras, no del lado al sol
         float melF = PESMelanin(saturate(r7.xyz));                    // 0 piel muy clara .. 1 muy oscura (pes_common, la misma del rubor)
         float3 thF = exp(-(0.35 + 3.0 * melF) * float3(0.35, 0.65, 1.0));
-        float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
+        // (15/12 tc7k1c, Agustin: "la luz del borde y el pelusa no funcionan", foto a contraluz) con el sol DETRAS la piel del borde mira
+        // de espaldas al sol y el mapa de sombras la marca siempre en sombra (la tapa su propia cabeza): pesShMn = 0 y el halo nunca salia.
+        // Ese pixel recibe la luz por la pelusa que sobresale, no por su superficie: ahi se toma como al sol si la cancha esta al sol
+        // (158.w = parte del pasto visible al sol, la mide el medidor de luz; sin dato = 1). x447 / y57 / x414 siguen con la de siempre
+        float sunScF = IniParams.Load(int2(158, 0)).w > 0.0 ? saturate(IniParams.Load(int2(158, 0)).w * 1.6) : 1.0;
+        float shBF = max(pesShMn, (1.0 - smoothstep(-0.10, 0.15, nlG)) * sunScF);
+        // (15/12 tc7k1c, Agustin 11:00: "la pelusa no la vi en ningun momento") a 0.22 el halo daba ~3 % del sol: invisible. Las fotos
+        // a contraluz muestran el filo casi tan claro como la piel al sol: x 0.9 y banda mas ancha ((1 - N.V)^1.5 en vez de ^2)
+        eF = pow(saturate(1.0 - nvG), 1.5) * agG;
+        float fzB = min(hgF, 1.0) * eF * wbF * 0.9 * fzK * wetF * shBF * saturate((40.0 - zskD) / 20.0) * fzTex;
         r0.xyw += fzB * sunF3 * thF; }
     }
     bool eyeF = cmpOn && (tyC == 0) && (abs(gmC.z - 0.99608) < 0.0015);
@@ -2857,7 +2944,7 @@ void main(
       o0.xyz = c89;
     } }
   { int v615 = (int)(IniParams.Load(int2(615,0)).x + 0.5);   // (03/12 sg9jj5) 615 vista real de la luz (ver arriba)
-    if (v615 >= 1 && v615 <= 13) {
+    if (v615 >= 1 && v615 <= 25) {
       float3 c615 = 0.0;
       if (v615 == 1) c615 = pesVAoD;
       else if (v615 == 2) c615 = pesVAmb;
@@ -2890,6 +2977,30 @@ void main(
         float l13 = (zsk > 0.05 && zsk < 400.0) ? PES445Lit(Pgeo * 0.997) : 1.0;
         float g13 = 0.25 + 0.5 * saturate(pesVRaw);
         c615 = (m13 < 0.5 && l13 > 0.5) ? float3(0.95, 0.10, 0.10) : ((m13 > 0.5 && l13 < 0.5) ? float3(0.10, 0.30, 0.95) : g13.xxx * (m13 > 0.5 ? 1.0 : 0.45));
+      }
+      else if (v615 == 14) c615 = pesVGrC;
+      else if (v615 == 15) c615 = pesVGrT;
+      // (15/12 tc7k1c, Agustin: "para el sss tambien mas informacion debug real", "para los materiales tambien") 16..25
+      else if (v615 >= 16 && v615 <= 25) {
+        float cl615 = 0.10 + 0.30 * saturate(pesVRaw);   // "arcilla": lo que no es dato, en gris con algo de forma
+        c615 = cl615.xxx;
+        if (v615 <= 18) {   // 16 alcance por zona, 17 SSS contra luz directa, 18 capas: los pinta la pasada del SSS (pes_sss_real.hlsli) en la luz difusa
+          if (skinC && !mouthM) c615 = IniParams.Load(int2(95,0)).w < 0.5 ? float3(0.0, 0.90, 0.95) : saturate(inLightDiffuse.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz);
+        } else if (v615 <= 21) {   // el mapa horneado de la cara TAL COMO LO LEE el juego (t62, pes_skinthk.hlsli): 19 grosor, 20 curvatura, 21 oclusion propia
+          if (skinC && !mouthM) {
+            float4 tk = PesThkLoad(uvC);
+            if (tk.w < 0.5) c615 = float3(1.0, 0.0, 1.0);   // piel sin dato horneado (brazos, piernas, cara que la DLL no repitio)
+            else if (v615 == 19) { float mm = max(tk.x * tk.x * 30.0, 1.5);
+              c615 = mm < 6.0 ? lerp(float3(0.10, 0.20, 0.95), float3(0.0, 0.90, 0.95), saturate((mm - 3.0) / 3.0)) : (mm < 10.0 ? lerp(float3(0.0, 0.90, 0.95), float3(0.15, 0.85, 0.20), (mm - 6.0) / 4.0)
+                   : (mm < 18.0 ? lerp(float3(0.15, 0.85, 0.20), float3(1.0, 0.92, 0.15), (mm - 10.0) / 8.0) : lerp(float3(1.0, 0.92, 0.15), float3(0.95, 0.12, 0.10), saturate((mm - 18.0) / 10.0)))); }
+            else if (v615 == 20) { float cv = (tk.y * 2.0 - 1.0) * 100.0;   // 1/m: convexo > 0
+              c615 = lerp(float3(0.30, 0.30, 0.30), cv > 0.0 ? float3(0.95, 0.12, 0.10) : float3(0.10, 0.25, 0.95), saturate(abs(cv) / 80.0)); }
+            else c615 = (tk.w < 0.6 || tk.w > 0.9) ? float3(0.10, 0.25, 0.95) : lerp(float3(1.0, 1.0, 1.0), float3(0.95, 0.12, 0.10), saturate((1.0 - PesThkOccAmb(uvC)) * 2.0));   // azul = cara sin mapa propio
+          }
+        } else if (cmpOn) {   // el material como LLEGA en el G-buffer (t1 y los bits altos de t0.z): 22 aspereza, 23 fuerza del brillo, 24 translucidez, 25 canal W
+          float v22 = v615 == 22 ? saturate(gmC.x) : (v615 == 23 ? saturate(gmC.y) : (v615 == 24 ? (float)((uint)(gnZ * 1023 + 0.5) >> 4) / 63.0 : saturate(gmC.w)));
+          c615 = v22.xxx;
+        }
       }
       else c615 = pesVSpc;
       o0.xyz = max(c615, 0.0);

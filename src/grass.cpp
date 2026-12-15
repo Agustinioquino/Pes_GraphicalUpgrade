@@ -58,7 +58,7 @@ static std::atomic<int> s_frame{0};   // numero de Present (lo sube GrassFrameBo
 // identifica el cuadro de la GPU (quedaban cuadros con 0 emisiones = cancha pelada un cuadro, y otros con 2). Cada grabacion
 // lleva una emision; la GPU decide cual de las que ejecuta en un cuadro dibuja de verdad (compuerta en el compute: la primera
 // que llega tras el reinicio de Present, ver GrassFrameBoundary). Las demas salen con 0 instancias.
-struct GRec { bool emitted = false, captured = false, clips = false, ball = false, base = false, r4 = false; int pres = -1; int turfN = 0; };   // turfN (26/10 g): dibujos de la base en esta grabacion   // base (26/10 f): ya se dibujo la base de la cancha en esta grabacion
+struct GRec { bool emitted = false, captured = false, clips = false, ball = false, base = false, r4 = false, snap0 = false; int pres = -1; int turfN = 0; };   // turfN (26/10 g): dibujos de la base en esta grabacion   // base (26/10 f): ya se dibujo la base de la cancha en esta grabacion
 static std::mutex s_recMx; static std::unordered_map<ID3D11DeviceContext*, GRec> s_rec;
 struct GList { int recPres; };
 static std::unordered_map<ID3D11CommandList*, GList> s_lists;   // listas terminadas con una emision adentro (hasta que se ejecutan)
@@ -159,6 +159,8 @@ static float s_adaptV[2] = { 1.0f, 1.0f };  // (08/11 z) densidad adaptativa gua
 // otro"). Ahora en vistas cercanas baja primero las hojas 3D (hasta y410, que la v2 ignoraba con su piso fijo 0.6) y despues las tarjetas;
 // el compute reparte el tope por turnos (primer plano primero), asi que se ralea primero el anillo y la media distancia
 static std::atomic<float> s_bladeAd{1.0f};
+static std::atomic<float> s_bladeEdge{0.0f}, s_bladeEdgeThr{0.0f};
+static std::atomic<int> s_ggGnd{0};   // (15/12 tc7k1c) dibujos del pasto del juego con la copia del suelo (log)   // (15/12 tc7k1c) borde real de las hojas 3D (fila 648)
 static float Halton(int i, int b) { float f = 1.0f, r = 0.0f; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
 static void DenseRelease() { auto rel = [](DenseLevel& L) { if (L.pos) L.pos->Release(); if (L.uv) L.uv->Release(); if (L.ib) L.ib->Release(); L = DenseLevel(); }; for (auto& L : s_dense) rel(L); for (auto& L : s_denseExt) rel(L); s_denseBuilt = false; }
 static void BuildDense(float curv) {
@@ -540,6 +542,7 @@ static ID3D11Device* s_hyDev = nullptr;
 struct HyDss { ID3D11DepthStencilState *out = nullptr, *g = nullptr, *b = nullptr; };
 struct HyBs { ID3D11BlendState *out = nullptr, *src = nullptr; int mode = -1; };
 static HyDss s_hyD[4]; static HyBs s_hyBl[4]; static int s_hyDNext = 0, s_hyBNext = 0;
+static ID3D11Buffer* s_ggCbK[3] = {};   // (15/12 tc7k1c) b12 con y = 1: el pasto del juego lleva la copia del suelo (t10): {0,1} / {1,1}
 static ID3D11Buffer* s_ggCb = nullptr;   // (26/10 g) b12 del VS en el pasto del juego: x = 1 si va con el stencil de la base (sin sombra plana)
 // (26/10 g) copia de RT0 (el suelo ya dibujado) para el color lejano de las hojas (x291): el PS hace lerp(suelo, hoja, pesCf) sin mezcla
 // por alfa. Con la mezcla por alfa cada capa de hojas volvia a mezclar sobre la anterior (con 4 capas el suelo quedaba en 6-50 % segun el
@@ -589,6 +592,7 @@ static void HyDropLocked() {
     for (auto& e : s_hyBl) { if (e.out) e.out->Release(); if (e.src) e.src->Release(); e = HyBs(); }
     if (s_baseDss) s_baseDss->Release(); s_baseDss = nullptr; s_baseDssOk = false;
     if (s_ggCb) s_ggCb->Release(); s_ggCb = nullptr;
+    for (auto*& b : s_ggCbK) { if (b) b->Release(); b = nullptr; }
     if (s_r0Srv) s_r0Srv->Release(); if (s_r0Tex) s_r0Tex->Release(); s_r0Srv = nullptr; s_r0Tex = nullptr; s_r0Failed = false;
     if (s_r4Srv) s_r4Srv->Release(); if (s_r4Tex) s_r4Tex->Release(); s_r4Srv = nullptr; s_r4Tex = nullptr; s_r4Failed = false;
     s_r0Desc = s_r4Desc = D3D11_TEXTURE2D_DESC();   // (13/11) sin esto SnapshotRT veia la misma descripcion y no volvia a crear las copias en el dispositivo nuevo
@@ -831,6 +835,10 @@ void GrassFrameBoundary(UINT flags) {
                             s_bladeScale.store(tgt < cur ? tgt : cur + (tgt - cur) * 0.15f);
                         }
                     }
+                    {   // (15/12 tc7k1c) hasta donde llegan de verdad las hojas 3D (CS pasada 3, Claim [30] / [31]; 0 / 0 con un CS viejo)
+                        float eB = 0.0f, tB = 0.0f; memcpy(&eB, &q[30], 4); memcpy(&tB, &q[31], 4);
+                        if (std::isfinite(eB) && std::isfinite(tB)) { s_bladeEdge.store(eB); s_bladeEdgeThr.store(tB); }
+                    }
                     g_grassDbg.lost = (int)q[23];   // (2/11 paso 10) celdas que no entraron en su ranura (CS: Count[19] -> Claim[23]; 0 con un CS viejo)
                     s_okRun++; s_zeroRun = 0;
                 } else { s_zeroRun++; s_okRun = 0; if (on) s_framesNoGrass++; }
@@ -864,6 +872,12 @@ void GrassFrameBoundary(UINT flags) {
     // umbrales para el VS del pasto del juego (y63 = 0: modo viejo por distancia)
     float T[4]; Thresholds(T);
     { bool px = s_cs && on; g_cfg.live[63][1] = px ? T[0] : 0.0f; g_cfg.live[63][2] = 0.5f * (float)(g_bbH ? g_bbH : 1080); }
+    // (15/12 tc7k1c, Agustin: "el pasto aparezca aplastado", "arreglar ese corte") fila 648, la escribe la DLL (no va al ini): x = borde de
+    // las hojas 3D en franjas de 1/4 de octava de px/m (como binB del CS: 4 * (log2(px/m / umbral) + 4)); arriba de ese borde hay hojas
+    // 3D y abajo solo tarjetas. y = umbral con el que se conto (0 = sin dato: el VS baja las tarjetas como antes). El VS (y403) baja el
+    // relleno solo donde las hojas estan de verdad. Sin el pasto del mod: sin dato
+    { float* R = g_cfg.live[648]; const bool okE = on && s_cs && s_bladeEdgeThr.load() > 1.0f;
+      R[0] = okE ? s_bladeEdge.load() : 0.0f; R[1] = okE ? s_bladeEdgeThr.load() : 0.0f; }   // (15/12) z / w son de filmtone.cpp (exposicion de la cara)
     g_grassPatchesLastFrame = s_lastCount;
 }
 
@@ -1020,7 +1034,8 @@ void GrassPresent() {
             s_ballStale1.exchange(0), s_ballStaleN.exchange(0), s_capEarly.exchange(0));
         { const int cp = s_r4Copies.exchange(0), bd = s_r4Binds.exchange(0);   // (11/11 j)
           Log("pasto luz del estadio en las hojas (y290 = %.0f): copias de RT4 %d, dibujos con la copia %d%s", g_cfg.live[290][1], cp, bd, s_r4Failed ? " | NO SE PUDO CREAR LA COPIA" : ""); }
-        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces, profundidad antes del shader %d veces", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load(), s_ezUse.load());
+        if (s_bladeLast.load()) Log("pasto hojas 3D (z410): celdas %d, hojas por celda %d en promedio (%d hojas, %d trozos de %u), tope por celda x%.2f, umbral %.0f px/m, con la variante %d veces, profundidad antes del shader %d veces | borde real de las hojas 3D (x648) %.2f = %.0f px/m%s | pasto del juego con la copia del suelo %d dibujos", s_bladeCells.load(), s_bladePer.load(), s_bladeSum.load(), s_bladeChunks.load(), kBladeChunk, s_bladeScale.load(), s_bladeThrLast, s_b3Draws.load(), s_ezUse.load(),
+            s_bladeEdge.load(), s_bladeEdgeThr.load() > 1.0f ? s_bladeEdgeThr.load() * exp2f(s_bladeEdge.load() * 0.25f - 4.0f) : 0.0f, s_bladeEdge.load() <= -50.0f ? " (todo entra en el tope)" : (s_bladeEdge.load() >= 50.0f ? " (sin pedido)" : ""), s_ggGnd.exchange(0));
         g_grassDbg.calls = 0; g_grassDbg.emits = 0; g_grassDbg.sparseLast = g_grassDbg.sparse; g_grassDbg.sparse = 0; }
 }
 
@@ -1556,7 +1571,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
           if ((svv = SunVisForBlades()) != nullptr) { c->PSGetShaderResources(48, 1, &oldT48); c->PSSetShaderResources(48, 1, &svv); t48Set = true; s_svBinds++; }   // (12/11 23:45) w447
           SwBindSave(c, swS);   // (09/12 wn91iz) w447 v2: sombra del sol en el mundo (b10, t37..t39)
           if (bm) if (ID3D11BlendState* nb = BladeBlend(svBs, bm)) { c->OMSetBlendState(nb, svBf, svBm); nb->Release(); farBl = (bm & 2) != 0; bmSet = bm; }
-          if (farBl) { c->PSGetShaderResources(10, 1, &oldT10); c->PSSetShaderResources(10, 1, &snap); t10Set = true; } }
+          if (farBl) { c->PSGetShaderResources(10, 1, &oldT10); c->PSSetShaderResources(10, 1, &snap); t10Set = true; RecClaim(c, &GRec::snap0); } }   // (15/12 tc7k1c) snap0: el pasto del juego de esta grabacion usa la misma copia del suelo
         if (stRoute) s_emitSt++; if (bmSet & 1) s_emitRt4++; if (bmSet & 2) s_emitSnap++; if (!stRoute && !bmSet) s_emitBare++;
         { static std::atomic<int> nLog[3]; const int route = bound ? 0 : (pend ? 2 : 1);   // (27/10 l) dos lineas por camino (antes las 3 se iban en el primero)
           if (nLog[route].fetch_add(1) < 2) {
@@ -2000,7 +2015,14 @@ void GrassGameStates(ID3D11DeviceContext* c, GrassStScope& s) {
     ID3D11ShaderResourceView* r4 = BaseRT4ForBlades(c, baseHere);   // (11/11 j) y290 = 0: la luz del estadio de la base para escribir en RT4
     ID3D11ShaderResourceView* sv = SunVisForBlades();   // (12/11 23:45) w447: sombra del sol del cuadro anterior (t48)
     const bool sw = SwOn();   // (09/12 wn91iz) w447 v2
-    if (!st && !rt4 && !r4 && !sv && !sw) return;
+    // (15/12 tc7k1c, Agustin: "quiero arreglar ese corte", "y lo demas se tiene que arreglar") COPIA DEL SUELO TAMBIEN EN EL PASTO DEL JUEGO.
+    // Las hojas del mod toman el color del suelo ya dibujado (cal, franjas, desgaste; x291 / y330) y el pasto del juego no: en w107 = 7 salia
+    // magenta (sin copia) y en la vista 4 verde puro, una franja de otro tono entre el pasto del mod de cerca y el de lejos. Si en esta
+    // grabacion la emision del mod ya copio el suelo (antes de cualquier hoja), el pasto del juego usa esa misma copia (t10) y el VS lo marca
+    // (b12 y = 1 -> o8.w + 8, como las del mod). Sin esa copia en esta grabacion, como antes. x291 = 0 apaga las dos
+    ID3D11ShaderResourceView* gnd = nullptr;
+    if (g_cfg.live[291][0] > 0.5f && baseHere && RecHas(c, &GRec::snap0)) { std::lock_guard<std::mutex> lk(s_bsMx); if (s_hyDev == g_dev.dev && s_r0Srv && !s_r0Failed) { gnd = s_r0Srv; gnd->AddRef(); } }
+    if (!st && !rt4 && !r4 && !sv && !sw && !gnd) return;
     c->OMGetDepthStencilState(&s.dss, &s.ref); c->OMGetBlendState(&s.bs, s.bf, &s.bm); s.on = true;
     if (sw) SwBindSave(c, s);
     if (r4) { c->PSGetShaderResources(44, 1, &s.t44); c->PSSetShaderResources(44, 1, &r4); r4->Release(); s.t44Set = true; s_r4Binds++; }
@@ -2024,8 +2046,24 @@ void GrassGameStates(ID3D11DeviceContext* c, GrassStScope& s) {
         }
         if (bD) bD->Release();
     }
+    bool gndOn = false;
+    if (gnd) {   // (15/12 tc7k1c) copia del suelo (t10) y b12 con y = 1 (x = 1 si ademas va con el stencil de la base)
+        ID3D11Buffer* fk = nullptr;
+        { std::lock_guard<std::mutex> lk(s_bsMx);
+          const int k = stOk ? 2 : 1;
+          if (!s_ggCbK[k]) { const float v[4] = { stOk ? 1.f : 0.f, 1.f, 0.f, 0.f }; D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+              D3D11_SUBRESOURCE_DATA sd = { v, 0, 0 }; g_dev.dev->CreateBuffer(&bd, &sd, &s_ggCbK[k]); }
+          fk = s_ggCbK[k]; if (fk) fk->AddRef(); }
+        if (fk) {
+            if (!s.b12) { c->VSGetConstantBuffers(12, 1, &s.vsB12); s.b12 = true; }
+            c->VSSetConstantBuffers(12, 1, &fk); fk->Release();
+            c->PSGetShaderResources(10, 1, &s.t10); c->PSSetShaderResources(10, 1, &gnd); s.t10Set = true; s_ggGnd++; gndOn = true;
+        }
+        gnd->Release();
+    }
     bool bmOk = false;
-    if (rt4) if (ID3D11BlendState* nb = BladeBlend(s.bs, 1)) { c->OMSetBlendState(nb, s.bf, s.bm); nb->Release(); bmOk = true; }
+    // (15/12 tc7k1c) con la copia del suelo, RT0 como en las hojas del mod (modo 2: el PS ya mezcla, el alfa de RT0 queda el de la base)
+    if (rt4 || gndOn) if (ID3D11BlendState* nb = BladeBlend(s.bs, (rt4 ? 1 : 0) | (gndOn ? 2 : 0))) { c->OMSetBlendState(nb, s.bf, s.bm); nb->Release(); bmOk = true; }
     { static std::atomic<int> nLog{0}; if (nLog.fetch_add(1) < 2) Log("pasto tanda 6: pasto del juego con los estados de las hojas: stencil de la base %s, RT4 sin escribir %s", stOk ? "si" : "no", bmOk ? "si" : "no"); }
 }
 void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s) {
@@ -2034,6 +2072,7 @@ void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s) {
     if (s.b12) { c->VSSetConstantBuffers(12, 1, &s.vsB12); if (s.vsB12) s.vsB12->Release(); }
     if (s.t44Set) { c->PSSetShaderResources(44, 1, &s.t44); if (s.t44) s.t44->Release(); }
     if (s.t48Set) { c->PSSetShaderResources(48, 1, &s.t48); if (s.t48) s.t48->Release(); }   // (12/11 23:45) w447
+    if (s.t10Set) { c->PSSetShaderResources(10, 1, &s.t10); if (s.t10) s.t10->Release(); }   // (15/12 tc7k1c) copia del suelo
     SwRestore(c, s);   // (09/12 wn91iz) w447 v2
     if (s.dss) s.dss->Release(); if (s.bs) s.bs->Release();
     s = GrassStScope();

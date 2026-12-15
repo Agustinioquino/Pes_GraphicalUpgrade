@@ -960,7 +960,7 @@ static float HeadSpaceMove(Skel& S, int d, const Xf& hc, const float* hrInv) {
     const float dx = r[0] - (R.t[0] - H.t[0]), dy = r[1] - (R.t[1] - H.t[1]), dz = r[2] - (R.t[2] - H.t[2]);
     return sqrtf(dx * dx + dy * dy + dz * dz);
 }
-static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm) {
+static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm, bool lidsOnly = false) {
     const float amp = std::clamp(g_cfg.live[347][3], 0.0f, 2.0f), blinkAmt = std::clamp(g_cfg.live[342][3], 0.0f, 1.0f);
     // (02/11 c, Agustin con video: "por shader los ojos vivos funcionan bien, con los huesos no se mueven y vibran") el globo NO
     // se escribe: el juego vuelve a poner el hueso del ojo despues del Eval del cuello (control propio de la mirada), asi que lo
@@ -1077,7 +1077,8 @@ static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm) {
         // la sonrisa un ~30 % mas fuerte (a 1.0 el de arriba baja 0.20 rad y el de abajo sube 0.21; pasando 1.0, risa)
         // (09/11) los valores SUAVIZADOS de la Transicion (w395), los mismos que la boca: antes los ojos saltaban al valor nuevo
         // mientras la boca todavia iba llegando
-        const float G5[3] = { S.sl[0], S.sl[1], S.sl[2] }, G6[2] = { S.sl[4], S.sl[5] };
+        // (15/12) lidsOnly (expresiones apagadas, fila 650): sin gestos del mod (los sliders suavizados pueden haber quedado de antes)
+        const float G5[3] = { lidsOnly ? 0.0f : S.sl[0], lidsOnly ? 0.0f : S.sl[1], lidsOnly ? 0.0f : S.sl[2] }, G6[2] = { lidsOnly ? 0.0f : S.sl[4], lidsOnly ? 0.0f : S.sl[5] };
         const float gAng = std::clamp(G5[0], 0.0f, 1.5f), gSmi = std::clamp(G5[1], 0.0f, 1.5f) * s_eyeSmK, gSur = std::clamp(G5[2], 0.0f, 1.5f);
         const float gGri = std::clamp(G6[0], 0.0f, 1.5f), gPuc = std::clamp(G6[1], 0.0f, 1.5f), gBig = (std::max)(gSmi - 1.0f, 0.0f);
         // (06/11, Agustin: "la sonrisa de messi cierra demasiado los ojos, un poco menos") la sonrisa a la mitad de lo que era (la cara
@@ -1088,8 +1089,8 @@ static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm) {
         float up = (std::min)(0.58f * b - gy * (gy < 0.0f ? 0.80f : 0.55f) + 0.04f * smL + geU, 0.66f);   // tope: cerrado, sin pasarse del ojo
         // de abajo: sube un poco al parpadear, baja con la mirada abajo y sube apenas con la mirada arriba
         float lo = std::clamp(-0.07f * b - gy * (gy < 0.0f ? 0.35f : 0.15f) - 0.10f * smL + geL, -0.45f, 0.18f);
-        if (s_ganiLidOn) { up = (std::min)(up + s_ganiLid[0], 0.66f); lo = std::clamp(lo + s_ganiLid[1], -0.45f, 0.18f); }   // (07/11) parpados del clip .gani
-        if (s_extraLidOn) { up = (std::min)(up + s_extraLid[0], 0.66f); lo = std::clamp(lo + s_extraLid[1], -0.45f, 0.18f); }   // (08/11) vida / esfuerzo / concentracion
+        if (s_ganiLidOn && !lidsOnly) { up = (std::min)(up + s_ganiLid[0], 0.66f); lo = std::clamp(lo + s_ganiLid[1], -0.45f, 0.18f); }   // (07/11) parpados del clip .gani
+        if (s_extraLidOn && !lidsOnly) { up = (std::min)(up + s_extraLid[0], 0.66f); lo = std::clamp(lo + s_extraLid[1], -0.45f, 0.18f); }   // (08/11) vida / esfuerzo / concentracion
         {   // (08/11, Agustin: "un slider para cerrar y abrir los ojos") x391: + cierra (1 = cerrados), - abre de mas (-1 = bien abiertos)
             const float ec = std::clamp(g_cfg.live[391][0], -1.0f, 1.0f);
             if (ec > 0.0f) { up = up + (0.62f - up) * ec; lo = lo + (-0.07f - lo) * ec; }
@@ -1691,7 +1692,20 @@ static void FrameBody(const void* skel) {
     float deg = 0.0f; if (JawAngle(*S, jc, &deg)) { S->angMin = (std::min)(S->angMin, deg); S->angMax = (std::max)(S->angMax, deg); S->angN++; }
     // (03/11, Agustin: con x340 = 0 "no cambia nada") al apagar, lo ultimo escrito quedaba puesto: el juego no reescribe todos los
     // huesos de la cara en cada cuadro (editor quieto), asi que la cara seguia deformada. Ahora al apagar se devuelve la base del juego
-    if (!on) { for (int d = 0; d < kND - 2; d++) if (S->wHave[d]) Release(*S, d); return; }
+    // (15/12 68b8mw, Agustin: "aunque no tenga las expresiones marcadas activadas, podes hacer que los parpados sigan el movimiento de los
+    // eyes de una manera mas real"; "los parpados de arriba abajo") con las expresiones apagadas se soltaban TODOS los huesos, tambien los
+    // 4 parpados: el ojo (del juego y la mirada viva del mod) se movia y los parpados quedaban quietos. Ahora, salvo x650 = 1, los parpados
+    // de arriba y de abajo siguen igual al ojo (EyesFrame solo parpados: mirada vertical y de costado del juego + la del mod, parpadeo
+    // w342 y abrir / cerrar x391; sin gestos del mod). El resto de la cara queda como el juego
+    if (!on) {
+        const bool lidFollow = g_cfg.live[650][0] < 0.5f && S->cur[D_LID_TL] && S->cur[D_LID_TR];
+        for (int d = 0; d < kND - 2; d++) if (S->wHave[d] && !(lidFollow && d >= D_LID_TL && d <= D_LID_BR)) Release(*S, d);
+        if (!lidFollow) { for (int d = D_LID_TL; d <= D_LID_BR; d++) if (S->wHave[d]) Release(*S, d); return; }
+        Xf hc0; if (!ReadXf(S->cur[D_HEAD], hc0)) return;
+        float c0[4], hr0[4]; QConj(S->rest[D_HEAD].q, c0); QMul(hc0.q, c0, hr0);
+        EyesFrame(*S, hc0, hr0, 0.0f, true);
+        return;
+    }
     // eje X de la cabeza actual (el reposo del skl mira a +z, x a la izquierda) y pivote = mandibula actual
     Xf hc; if (!ReadXf(S->cur[D_HEAD], hc)) return;
     float c[4], hr[4]; QConj(S->rest[D_HEAD].q, c); QMul(hc.q, c, hr);

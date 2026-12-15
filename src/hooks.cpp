@@ -2606,7 +2606,9 @@ void AutoCapturePresent(ID3D11Texture2D* frame) {
     std::vector<float> L, S; bool lok = NamedCBRead("LightCB", L), sok = NamedCBRead("SceneCB", S);
     float az = 0, el = lok && sok ? ReadElev(L, S, &az) : 0;
     SYSTEMTIME st; GetLocalTime(&st);
-    wchar_t name[96]; swprintf(name, 96, L"%02d%02d%02d_sol%02.0f.jpg", st.wHour, st.wMinute, st.wSecond, el);
+    wchar_t name[128]; const char* camN = CamNombreCorto();   // (15/12 eupfdr) en la repeticion el nombre lleva la camara: 213501_sol34_cam-baja.jpg
+    if (camN) swprintf(name, 128, L"%02d%02d%02d_sol%02.0f_cam-%hs.jpg", st.wHour, st.wMinute, st.wSecond, el, camN);
+    else swprintf(name, 128, L"%02d%02d%02d_sol%02.0f.jpg", st.wHour, st.wMinute, st.wSecond, el);
     EnsureComInit();
     HRESULT hr = AsyncShot(frame, dir + L"\\" + name) ? S_OK : E_FAIL;   // (20/10) asincronica: sin tiron
     if (FAILED(hr)) { Log("captura automatica: no se pudo guardar (0x%08x)", (unsigned)hr); return; }

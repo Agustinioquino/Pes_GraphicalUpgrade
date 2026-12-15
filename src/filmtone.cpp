@@ -72,6 +72,9 @@ static bool ReadTone(void* plugin, void* view, EngTone& t) {
 // adaptacion copia y usa para limitar) de ese EV +- 0.3. Los valores del estadio se devuelven apenas termina vf8.
 // Si no se ve pasto por mas de 25 s (cinematicas, tunel, menus) o es otro partido, el motor queda libre como antes.
 // 627: x = 1 apaga | y margen EV (0 = 0.3) | z segundos de memoria (0 = 20) | w (DLL) 1 = limite puesto.
+// (15/12 tc7k1c, Agustin: "no me gusta que la exposicion estable se rompa al acercar la camara") el limite se soltaba a los 25 s sin
+// toma abierta (repeticiones y primeros planos largos) y el margen era +-0.3 EV: ahora se mantiene 120 s y el margen es +-0.15.
+static const double kEvHold = 120.0;
 static float s_evRef = 0.0f; static bool s_evOk = false; static double s_evT = 0.0, s_evWide = -100.0, s_evStart = -100.0; static int s_evMatch = -1; static void* s_evView = nullptr;
 static bool ReadEv(void* view, float& ev, float& mn, float& mx) {
     __try { const char* v = (const char*)view; ev = *(volatile float*)(v + 0x4c4); mn = *(volatile float*)(v + 0x4c8); mx = *(volatile float*)(v + 0x4cc); return true; }
@@ -89,21 +92,53 @@ static void EvTrack(void* view, float ev) {   // despues de la adaptacion del mo
     if (s_evView && view != s_evView) return;   // solo la vista principal (la que mide el medidor de luz)
     float gf = LightMeterGrassFrac();
     if (!std::isfinite(ev) || gf < 0.3f) return;   // toma abierta: 30 % o mas de pasto (primer plano = 0, luz.txt 12/12)
-    bool stale = t - s_evWide > 25.0; s_evWide = t;
+    bool stale = t - s_evWide > kEvHold; s_evWide = t;
     if (!s_evOk || stale) { s_evRef = ev; s_evOk = true; s_evView = view; return; }   // vuelve la cancha despues de un rato: parte del EV de ahora (sin salto)
     float tau = P[2] > 1.0f ? std::clamp(P[2], 2.0f, 300.0f) : 20.0f;
     if (t - s_evStart < 6.0) tau = 1.0f;   // primeros segundos del partido: se acomoda rapido
     s_evRef += (ev - s_evRef) * (float)(1.0 - std::exp(-dt / tau));
 }
+// (15/12 tc7k1c, Agustin: "el color se debe ver asi con ayuda de la exposicion automatica", "la exposicion automatica debe ser de cerca
+// cuando las sombras son muy marcadas", "como funciona un lente normal") EXPOSICION DE LA CARA EN PRIMER PLANO, como una camara de TV:
+// en una toma abierta manda la exposicion estable de la cancha (arriba). En un primer plano (menos de 30 % de pasto y mucha piel en la
+// muestra) con la cara muy partida entre sol y sombra (piel al sol / piel en sombra > z651, 3 = el contraste de su captura del 15/12
+// es ~5), el camarografo abre el iris para la cara: la exposicion sube hasta y651 EV (0.4) segun cuanto pasa ese contraste, en ~2 s,
+// y el codo de las luces altas (hombro de la curva filmica) se ablanda a la vez para que el lado al sol no se queme. Al volver a la
+// cancha o con contraste suave vuelve solo, igual de lento. 651: x = 1 apaga, y EV maximo (0 = 0.4), z contraste (0 = 3), w codo
+// (0 = 1, fuerza). La DLL escribe en 648.z el EV aplicado y en 648.w el codo aplicado (0..1).
+static float s_faceEv = 0.0f, s_faceTgt = 0.0f; static double s_faceT = 0.0;
+static void FaceExposureUpdate() {
+    const float* F = g_cfg.live[651];
+    double t = Now(); double dt = std::clamp(t - s_faceT, 0.0, 0.5); s_faceT = t;
+    float tgt = 0.0f;
+    if (F[0] < 0.5f) {
+        float pts = 0.0f; const float c = LightMeterSkinContrast(&pts); const float gf = LightMeterGrassFrac();
+        const float cMin = F[2] > 1.0f ? std::clamp(F[2], 1.2f, 20.0f) : 3.0f;
+        const float evMax = F[1] > 0.0f ? std::clamp(F[1], 0.05f, 1.5f) : 0.4f;
+        // primer plano: poco pasto y al menos 600 puntos de piel en la muestra (una cara que llena un tercio de la pantalla da miles)
+        const float close = (gf >= 0.0f && gf < 0.3f) ? std::clamp((pts - 600.0f) / 1400.0f, 0.0f, 1.0f) * std::clamp((0.3f - gf) / 0.15f, 0.0f, 1.0f) : 0.0f;
+        if (c > 0.0f && close > 0.0f) tgt = evMax * close * std::clamp(std::log2(c / cMin) / 1.5f, 0.0f, 1.0f);   // 3x = 0, 8.5x = todo
+        else tgt = s_faceTgt * (c > 0.0f || close > 0.0f ? 1.0f : 0.0f);   // sin dato un instante: se queda; sin cara: vuelve
+    }
+    s_faceTgt = tgt;
+    s_faceEv += (tgt - s_faceEv) * (float)(1.0 - std::exp(-dt / 0.9));   // ~2 s hasta el 90 %
+    if (std::fabs(s_faceEv) < 1e-3f) s_faceEv = 0.0f;
+    float* O = g_cfg.live[648];
+    const float evMax = F[1] > 0.0f ? std::clamp(F[1], 0.05f, 1.5f) : 0.4f;
+    O[2] = s_faceEv; O[3] = std::clamp(s_faceEv / evMax, 0.0f, 1.0f);
+}
 static void __fastcall hk_vf8(void* plugin, void* a2, void* view) {
     float ev0 = 0, mn0 = 0, mx0 = 0; bool lim = false;
     float* P627 = g_cfg.live[627];
     if (view && P627[0] < 0.5f && ReadEv(view, ev0, mn0, mx0) && std::isfinite(mn0) && std::isfinite(mx0) && mn0 <= mx0 &&
-        s_evOk && view == s_evView && Now() - s_evWide < 25.0) {
-        float r = P627[1] > 0.0f ? std::clamp(P627[1], 0.05f, 3.0f) : 0.3f;
-        float lo = (std::max)(mn0, s_evRef - r), hi = (std::min)(mx0, s_evRef + r);
+        s_evOk && view == s_evView && Now() - s_evWide < kEvHold) {
+        float r = P627[1] > 0.0f ? std::clamp(P627[1], 0.05f, 3.0f) : 0.15f;   // (15/12) 0.3 -> 0.15: al acercar la camara se notaba el salto
+        FaceExposureUpdate();
+        const float ref = s_evRef + s_faceEv;   // (15/12) primer plano con la cara muy partida: el iris se abre para la cara
+        float lo = (std::max)(mn0, ref - r), hi = (std::min)(mx0, ref + r);
         if (lo <= hi) lim = WriteMinMax(view, lo, hi);
     }
+    if (!lim) FaceExposureUpdate();   // sin limite de la cancha: igual se sigue la cara (el codo de las luces lo usa)
     P627[3] = lim ? 1.0f : 0.0f;
 
     EngTone t;
@@ -299,6 +334,11 @@ void FilmTonePresent() {
           if (!(Q[1] > 1000.0f)) tempK = tempK + (6500.0 - tempK) * std::fmin(k, 1.0);
           fp.slope = std::fmin(fp.slope * (1.0 + k * 0.04), 3.0);
       } }
+    // (15/12 tc7k1c) codo de las luces altas en el primer plano de la cara (651.w, ver FaceExposureUpdate): hombro mas blando, en pasos
+    // de 0.1 para no rehacer la tabla en cada cuadro
+    { const float* F = g_cfg.live[651]; const float kw = F[3] > 0.0f ? std::fmin(F[3], 2.0f) : 1.0f;
+      const double kn = std::round(g_cfg.live[648][3] * 10.0) / 10.0;
+      if (F[0] < 0.5f && kn > 0.0) fp.shoulder = std::fmin(fp.shoulder + (0.95 - fp.shoulder) * 0.45 * kn * kw, 0.95); }
     float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, 0 };
     double now = GetTickCount64() / 1000.0;
     bool changed = memcmp(key, s_last, sizeof key) != 0;

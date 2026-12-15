@@ -62,6 +62,16 @@ float LightMeterSkinSunFrac() {
     float n = s_res.n[2] + s_res.n[3];
     return n >= 300.0f ? s_res.n[2] / n : -1.0f;
 }
+// (15/12 tc7k1c, Agustin: "la exposicion automatica debe ser de cerca cuando las sombras son muy marcadas") contraste de la piel visible:
+// luz que recibe la piel al sol / la de la piel en sombra (irradiancia, sin la textura). -1 = sin dato (menos de 150 puntos de cada lado o
+// lectura de hace mas de 1 s). Junto con cuanta pantalla es piel (puntos de la muestra) para saber si es un primer plano.
+float LightMeterSkinContrast(float* skinPts) {
+    if (skinPts) *skinPts = 0.0f;
+    if (!s_res.valid || Now() - s_resT > 1.0) return -1.0f;
+    if (skinPts) *skinPts = s_res.n[2] + s_res.n[3];
+    if (s_res.n[2] < 150.0f || s_res.n[3] < 150.0f || s_res.lum[3] < 1e-4f) return -1.0f;
+    return s_res.lum[2] / s_res.lum[3];
+}
 static bool MeterOn() { return g_cfg.live[126][0] > 0.5f; }   // y126 = 0: solo mide (sin calibrar)
 std::atomic<bool> g_meterHook{false};
 
@@ -298,7 +308,10 @@ void LightMeterPresent() {
             gSk = k > 0.05f ? 1.0f + (gWant - 1.0f) / k : 1.0f;
         }
         gSk = std::clamp(gSk, 0.3f, 1.5f);
-        bool goodSk = s_res.valid && s_res.n[2] >= 1500.0f && s_res.n[3] >= 1500.0f;
+        // (15/12 tc7k1c, Agustin: "las sombras no se ven ... con la fuerza necesaria") en su partida del 15/12 (luz.txt) la piel al sol
+        // nunca llego a 1500 puntos (5 a 885: la cara al sol es poca pantalla) -> la ganancia de la piel quedo clavada en ~1 y el lado
+        // en sombra de la cara medido 1.0 a 5.2 contra un objetivo de 4.9 a 9. Ahora alcanza con 400 de cada lado
+        bool goodSk = s_res.valid && s_res.n[2] >= 400.0f && s_res.n[3] >= 400.0f;
         if (calOld || !skOn || !sunny || elev <= 4.0f) s_skGain += (gSk - s_skGain) * a;
         else if (goodSk) {   // (13/12) la piel tambien saltaba 0.44 <-> 1.38 entre tomas: mismas reglas que el pasto
             float aS = settle ? a : (float)(1.0 - exp(-dt / 30.0));
@@ -319,7 +332,10 @@ void LightMeterPresent() {
     { const float* E = g_cfg.live[129]; float* o = g_cfg.live[128];
       if (g_matchGen.load() != s_expMatch) { s_expMatch = g_matchGen.load(); s_eShort = s_eLong = 0.0f; s_expC = 1.0f; }
       double dtE = (std::min)(t - s_lastExp, 0.5); s_lastExp = t;
-      bool have = s_res.valid && s_res.n[0] > 300 && s_res.lum[0] > 1e-4f;
+      // (15/12 tc7k1c) solo tomas abiertas (30 % o mas de pasto, como el limite de EV de filmtone.cpp): de cerca quedaban 300 a 3000
+      // puntos de pasto al sol alrededor del jugador (hojas 3D, sombra del cuerpo) y la correccion saltaba al acercar la camara
+      float gfE = LightMeterGrassFrac();
+      bool have = s_res.valid && s_res.n[0] > 300 && s_res.lum[0] > 1e-4f && gfE >= 0.3f;
       if (have) {
           float e = s_res.lum[0];
           if (s_eShort <= 0.0f || s_expSnap) s_eShort = e; if (s_eLong <= 0.0f) s_eLong = e;   // (23/10) toma nueva: su propia medida

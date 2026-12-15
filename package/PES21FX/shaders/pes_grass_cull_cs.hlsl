@@ -93,6 +93,25 @@ void main(uint3 id : SV_DispatchThreadID)
       Args.Store(392, 0u);
       Args.Store(396, 0u);
       if (active) Claim.Store(116, n);
+    } else if (s == 3 * nb + 2) {
+      // (15/12 tc7k1c, Agustin: "a partir de cierta distancia el pasto aparezca aplastado", "quiero arreglar ese corte, y el pasto
+      // aplastado") HASTA DONDE LLEGAN DE VERDAD LAS HOJAS 3D. Con el tope total lleno (z408 2.56 = 512k hojas; log 15/12 06:21: 530-570k)
+      // el reparto por distancia (pasada 6) deja sin hojas las celdas del borde lejano, pero el VS (y403) seguia bajando ahi las tarjetas
+      // del relleno como si tuvieran hojas encima: pasto bajo y ralo (la franja "aplastada", en w107 = 4 el pasto del juego en verde).
+      // Aca, con el histograma completo, sale la franja donde se acaba el tope: borde = franja + 1 - parte que le toco (en franjas de
+      // 1/4 de octava de px/m, misma cuenta que binB). La DLL lo lee de Claim [30] / [31] y lo pone en x648 / y648 para el VS.
+      // Sin pedido (camara lejos o sin hojas 3D) = 100: nada cubierto (el VS no baja tarjetas). Todo entra = -100: todo cubierto.
+      float totE = gPad[5].z, cumE = 0.0, edgeE = -100.0, sumE = 0.0;
+      [loop] for (uint qe = 0u; qe < 32u; qe++) sumE += (float)Count.Load(128 + qe * 4) / 16.0;
+      if (sumE < 0.5) edgeE = 100.0;
+      else if (sumE > totE) {
+        [loop] for (int be = 31; be >= 0; be--) {
+          float mE = (float)Count.Load(128 + (uint)be * 4) / 16.0;
+          if (cumE + mE > totE) { float frE = mE > 0.001 ? saturate((totE - cumE) / mE) : 0.0; edgeE = (float)be + 1.0 - frE; break; }
+          cumE += mE;
+        }
+      }
+      if (active) { Claim.Store(120, asuint(edgeE)); Claim.Store(124, asuint(gPad[5].x > 1.0 ? gPad[5].x : 1200.0)); }
     }
     return;
   }

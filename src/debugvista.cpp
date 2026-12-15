@@ -37,7 +37,10 @@ namespace {
 // color = 0xRRGGBB tal como lo escribe el shader (lineal); -1 = renglon solo de texto; kGrayAny = cualquier gris (la "arcilla")
 constexpr int kGrayAny = -2;
 struct Key { int col; const char* txt; };
-struct View { int idx, comp, val; const char* title; const char* what; Key k[10]; };
+// (15/12 tc7k1c, Agustin: "las vistas debugs te tienen que servir a vs con texto en pantalla informacion lo que te sirva por completo", "las
+// texturas que se cargan", "las partes del codigo", "el shadder") src = que shader pinta la vista, que bloque del codigo y que texturas lee.
+// Las que no lo traen toman el de su fila (SrcFor)
+struct View { int idx, comp, val; const char* title; const char* what; Key k[10]; const char* src; };
 constexpr int C(int r, int g, int b) { return (r << 16) | (g << 8) | b; }
 static const View kViews[] = {
     { 12, 3, 2, "Solo el rebote de luz (SSGI)", "La luz que rebota de una superficie a otra, sola y multiplicada por 10. El color es el de la luz rebotada (pasto = verdoso, camiseta = su color).",
@@ -100,8 +103,85 @@ static const View kViews[] = {
     { 641, 1, 1, "Pelo con hebras: direccion de cada hebra", "El color es la direccion de la hebra en pantalla.", { { -1, "sin color = pelo sin hebras medidas" } } },
     { 641, 1, 2, "Pelo con hebras: pigmento y hebra", "Rojo = pigmento, verde = numero de hebra.", { { -1, "negro = pelo sin hebras medidas" } } },
     { 641, 1, 3, "Pelo con hebras: solo la luz de fibras", "Solo la luz que agrega el modelo de fibras.", { { -1, "negro = sin luz de fibras" } } },
+    // (15/12 tc7k1c) pasto: la sombra entre hojas y la luz en las puntas (fila 647), tal como las usa la composicion
+    { 615, 0, 14, "Pasto: sombra entre las hojas", "La sombra de contacto que una hoja le hace a la de al lado, siguiendo al sol (w647 / y513). Solo sobre el pasto y de dia.",
+        { { C(255, 255, 255), "blanco = la hoja ve el sol" }, { C(230, 26, 26), "rojo = tapada por otra hoja (sombra entre hojas)" }, { C(64, 64, 64), "gris = no es pasto al sol (o efecto apagado)" }, { -1, "mas apagado = el efecto pesa menos (lejos de la camara)" } },
+        "Shader 619b86cb5691cdce (composicion), bloque 'sombra de contacto entre hojas' (PESGrassContact, 6 pasos hacia el sol). Lee: t11 profundidad, t0 normal, t14 sombra del sol. Filas 647, 513, 111." },
+    { 615, 0, 15, "Pasto: luz en las puntas", "Cuanta luz gana la punta de cada hoja y cuanta pierde el fondo (fila 647).",
+        { { C(255, 60, 30), "rojo / amarillo = punta que gana luz" }, { C(30, 60, 255), "azul = fondo de la mata que pierde luz" }, { C(30, 128, 30), "verde = sin cambio" }, { C(64, 64, 64), "gris = no es pasto al sol" } },
+        "Shader 619b86cb5691cdce (composicion), bloque 'Luz en las puntas' (fila 647: x apaga, y fuerza, z dorado). Lee: t0 normal y translucidez de la hoja, t9 luz difusa. Filas 647, 114, 111." },
+    // (15/12 tc7k1c, Agustin: "para el sss tambien mas informacion debug real") estas tres las escribe la pasada del SSS con SUS valores
+    { 615, 0, 16, "SSS: alcance por zona", "Sobre la piel, cuanto mas ancho o mas angosto difunde la luz cada zona respecto del ancho base (x95). Sale del grosor y la curvatura horneados de la cara.",
+        { { C(26, 51, 242), "azul = difunde menos (0.78: hueso cerca, queda nitido)" }, { C(38, 217, 51), "verde = como la base (1.0)" }, { C(255, 235, 38), "amarillo = algo mas (1.15)" }, { C(242, 31, 26), "rojo = difunde mas (1.35: cartilago fino, oreja, aleta de la nariz)" },
+          { C(0, 230, 242), "cian = marcada como piel pero con peso de SSS 0" }, { C(140, 51, 204), "violeta = lejos: el perfil no llega a un pixel (piel pre-integrada)" }, { kGrayAny, "gris = no es piel" }, { -1, "rayado = sin mapa horneado en ese pixel (usa el grosor del G-buffer, y100)" } },
+        "Shader pes_ssss_v_ps (pes_sss_real.hlsli, pasada 2 del SSS), variable wS. Lee: t0 luz difusa, t1 profundidad, t2 material, t3 normal, t4 albedo, t7 mascara de la boca, t62 grosor / curvatura horneados. La muestra 619b." },
+    { 615, 0, 17, "SSS contra luz directa", "Cuanto cambia la luz de cada pixel de piel al difundirla. Si todo sale gris, el SSS no esta moviendo luz (camara lejos, luz pareja o SSS apagado).",
+        { { C(242, 31, 26), "rojo = gana luz de los vecinos (borde de sombra que se ablanda; 20 % = rojo pleno)" }, { C(26, 64, 242), "azul = pierde luz hacia los vecinos" }, { C(56, 56, 56), "gris oscuro = igual que sin SSS" },
+          { C(0, 230, 242), "cian = marcada como piel pero con peso de SSS 0" }, { C(140, 51, 204), "violeta = lejos: el perfil no llega a un pixel" } },
+        "Shader pes_ssss_v_ps (pes_sss_real.hlsli), compara la luz de entrada (c0) con la salida (o). Mismas texturas que la vista de alcance. La muestra 619b." },
+    { 615, 0, 18, "SSS: capas del perfil que se resuelven", "De las 5 capas del perfil de la piel (0.22 a 2.7 mm), cuantas ocupan al menos medio pixel a esta distancia. Menos capas = SSS mas debil.",
+        { { C(242, 31, 26), "rojo = las 5 (primer plano)" }, { C(255, 235, 38), "amarillo = 4" }, { C(38, 217, 51), "verde = 3" }, { C(0, 230, 242), "cian = 2 (o piel con peso de SSS 0)" }, { C(26, 51, 242), "azul = 1" },
+          { C(140, 51, 204), "violeta = ninguna: lejos, lo resuelve la piel pre-integrada" }, { C(255, 255, 255), "blanco = tan cerca que el perfil se encoge (tope de 110 px)" } },
+        "Shader pes_ssss_v_ps (pes_sss_real.hlsli), variables fG[1..5] y capS. La muestra 619b." },
+    { 615, 0, 19, "Mapa de la cara: grosor", "El grosor de la piel de la cara tal como lo lee el juego (mapa horneado por cara, o el propio del jugador si tiene).",
+        { { C(26, 51, 242), "azul = 3 mm o menos (oreja, aleta de la nariz)" }, { C(0, 230, 242), "celeste = 6 mm" }, { C(38, 217, 51), "verde = 10 mm (labios)" }, { C(255, 235, 38), "amarillo = 18 mm" }, { C(242, 31, 26), "rojo = 28 mm o mas (mejilla, frente)" },
+          { C(255, 0, 255), "magenta = piel SIN dato horneado (brazos, piernas, o cara que la DLL no repitio)" }, { kGrayAny, "gris = no es piel" } },
+        "Shader 619b86cb5691cdce (composicion), PesThkLoad de pes_skinthk.hlsli. Lee: t62 (lo dibuja la DLL, skinthk.cpp, con el mapa horneado de skinbake.cpp o el propio de PES21FX\\mapas_piel). Fila 642." },
+    { 615, 0, 20, "Mapa de la cara: curvatura", "La curvatura horneada de la cara (canal G del mismo mapa). La usan el alcance por zona y la piel pre-integrada.",
+        { { C(242, 31, 26), "rojo = convexo (hueso cerca: tabique, ceja, menton; 80 1/m = rojo pleno)" }, { C(26, 64, 242), "azul = concavo (cuenca del ojo, pliegues)" }, { C(77, 77, 77), "gris = plano" }, { C(255, 0, 255), "magenta = piel sin dato horneado" } },
+        "Shader 619b86cb5691cdce (composicion), PesThkLoad de pes_skinthk.hlsli, canal G de t62. Fila 642 (z = curvatura horneada en vez de la de pantalla)." },
+    { 615, 0, 21, "Mapa de la cara: oclusion propia", "La oclusion horneada del mapa propio del jugador sobre la luz de ambiente de la piel (fila 645). Solo caras con mapa propio.",
+        { { C(255, 255, 255), "blanco = sin oclusion" }, { C(242, 31, 26), "rojo = tapado (aletas y base de la nariz, cuenca del ojo, comisuras)" }, { C(26, 64, 242), "azul = cara con mapa generico: no tiene oclusion horneada" }, { C(255, 0, 255), "magenta = piel sin dato horneado" } },
+        "Shader 619b86cb5691cdce (composicion), PesThkOccAmb de pes_skinthk.hlsli, canal B de t62 (solo con mapa propio: PES21FX\\mapas_piel\\<id>.dds, skinown.cpp). Fila 645." },
+    // (15/12 tc7k1c, Agustin: "para los materiales tambien") el material como llega en el G-buffer
+    { 615, 0, 22, "Material: aspereza", "La aspereza de cada pixel como llega a la composicion (sale de la textura de brillo / aspereza del modelo y de lo que le suma el mod).", { { -1, "blanco = aspero (mate), negro = liso (espejo)" } },
+        "Shader 619b86cb5691cdce (composicion). Lee: t1 G-buffer de material, canal X (la cara lo escribe desde face_srm canal G; los kits desde su srm)." },
+    { 615, 0, 23, "Material: fuerza del brillo", "Cuanto brillo especular tiene cada pixel como llega a la composicion.", { { -1, "blanco = mucho brillo, negro = nada (0.4 % o menos: sin reflejos)" } },
+        "Shader 619b86cb5691cdce (composicion). Lee: t1 G-buffer de material, canal Y (la cara lo escribe desde face_srm canal R)." },
+    { 615, 0, 24, "Material: translucidez", "El canal de translucidez del material (6 bits). En la piel es el peso del SSS y lo fino; en el pasto, el grosor de la hoja.", { { -1, "blanco = muy translucido / fino, negro = opaco (en piel: negro = sin SSS)" } },
+        "Shader 619b86cb5691cdce (composicion). Lee: t0 G-buffer de normal, bits altos del canal Z (la cara lo escribe desde face_trm)." },
+    { 615, 0, 25, "Material: canal W", "El cuarto canal del G-buffer de material tal como llega (marca la pelota y otros materiales especiales).", { { -1, "blanco = 1, negro = 0" } },
+        "Shader 619b86cb5691cdce (composicion). Lee: t1 G-buffer de material, canal W." },
+    // (15/12 tc7k1c, Agustin: "una prueba de antialiasing con vistas debugs reales") el resolve del TAA con sus valores de este cuadro
+    { 641, 3, 1, "Antialiasing: bordes que suaviza", "Los pixeles donde el antialiasing por bordes (y331) promedia a lo largo del borde antes de mezclar con la historia.",
+        { { C(242, 31, 26), "rojo = borde suavizado a pleno" }, { C(255, 235, 38), "amarillo = borde suavizado a medias" }, { kGrayAny, "gris = sin borde (o textura fina: hojas, red, costuras, que no se tocan)" } },
+        "Shader 1a7534929602c747 (resolve del TAA del juego), funcion PesEdgeAA, variable pesEdgeW. Lee: t0 cuadro actual. Fila 331 (y fuerza, z contraste minimo)." },
+    { 641, 3, 2, "Antialiasing: movimiento de cada pixel", "Cuanto se movio cada pixel desde el cuadro anterior (la velocidad del juego con la que se busca la historia).",
+        { { kGrayAny, "gris = quieto (menos de 0.05 px)" }, { C(26, 51, 242), "azul = hasta 0.5 px por cuadro" }, { C(38, 217, 51), "verde = hasta 2 px" }, { C(255, 235, 38), "amarillo = hasta 8 px" }, { C(242, 31, 26), "rojo = mas de 8 px (ahi el TAA casi no acumula)" },
+          { -1, "con el juego en pausa o la camara quieta sale casi todo gris" } },
+        "Shader 1a7534929602c747 (resolve del TAA), variable pesVelPx. Lee: t2 velocidad (dilatada con t3 profundidad)." },
+    { 641, 3, 3, "Antialiasing: mezcla con el cuadro anterior", "Cuanto pesa el cuadro actual en cada pixel. Poco = mucha historia (suave, puede borronear); mucho = casi sin antialiasing (dientes de sierra, titileo).",
+        { { C(26, 51, 242), "azul = menos de 5 % actual (20 cuadros o mas de historia)" }, { C(0, 230, 242), "celeste = 5 a 12 %" }, { C(38, 217, 51), "verde = 12 a 25 %" }, { C(255, 235, 38), "amarillo = 25 a 50 %" },
+          { C(242, 31, 26), "rojo = mas de 50 % actual (casi sin historia)" }, { C(255, 255, 255), "blanco = sin historia valida (pixel recien destapado)" }, { C(255, 0, 255), "magenta = sin dato" },
+          { -1, "con la vista prendida la historia guarda estos colores: el valor es el de este cuadro" } },
+        "Shader 1a7534929602c747 (resolve del TAA), alfa r0.x antes de la mezcla. Lee: t0 actual, t1 historia, t2 velocidad, t3 profundidad. Filas 332, 440, 454, 497." },
+    // (15/12 tc7k1c) vistas del pasto (w107): las pinta el shader de las hojas
+    { 107, 3, 1, "Pasto: UV del atlas", "Las coordenadas de textura de cada hoja.", { { -1, "rojo = U, verde = V" } }, "Shader 18afff0f79d9aaa5 (hojas del pasto, PS). Dato del VS 498b30bad256e8ed." },
+    { 107, 3, 2, "Pasto: desgaste y oclusion de la mata", "Donde la cancha esta gastada y cuanto tapa la mata a cada hoja.", { { -1, "rojo = pasto seco / gastado" }, { -1, "verde = oclusion de la mata (mas verde = mas abierta)" } },
+        "Shader 18afff0f79d9aaa5 (hojas, PS), dato v8 del VS 498b30bad256e8ed. Lee: mapa de desgaste de la DLL (pitchwear.cpp). Fila 107." },
+    { 107, 3, 3, "Pasto: normal de la hoja", "La normal con la que se ilumina cada hoja.", { { -1, "el color es la direccion de la normal (x, y, z)" } }, "Shader 18afff0f79d9aaa5 (hojas, PS), variable pesN." },
+    { 107, 3, 4, "Pasto: lejos o cerca", "Donde las hojas toman el color del suelo (lejos) y donde el propio (cerca).",
+        { { C(255, 0, 0), "rojo = lejos (color del suelo)" }, { C(0, 255, 0), "verde = cerca (color propio)" }, { -1, "con azul = la hoja copia el suelo (mezcla activa)" } }, "Shader 18afff0f79d9aaa5 (hojas, PS), variables pesCf y pesFB." },
+    { 107, 3, 5, "Pasto: sombra real que leen las hojas", "La sombra del sol que cada hoja lee del cuadro anterior (w447).", { { -1, "blanco = al sol, negro = sombra" } },
+        "Shader 18afff0f79d9aaa5 (hojas, PS), variable pesSunV. Lee: la sombra del cuadro anterior que guarda la DLL. Fila 447." },
+    { 107, 3, 6, "Pasto: reaccion a la pelota y los botines", "Cuanto se aplasta y se inclina cada hoja.", { { -1, "rojo = aplastada (pelota, rastro, pisadas)" }, { -1, "verde = inclinada" } },
+        "Shader 498b30bad256e8ed (VS de las hojas) arma el dato (pesSinkF, pesBend); lo pinta 18afff0f79d9aaa5." },
+    { 107, 3, 7, "Pasto: suelo que copia cada hoja", "El color del suelo que copia cada hoja (lineas, franjas, desgaste).", { { C(255, 0, 255), "magenta = sin copia del suelo: esa hoja no recibe lineas, franjas ni desgaste" }, { -1, "resto = el color del suelo copiado" } },
+        "Shader 18afff0f79d9aaa5 (hojas, PS), variable pesGnd. Lee: la copia del suelo que guarda la DLL (grass.cpp)." },
+    { 107, 3, 8, "Pasto: hojas pintadas de cal", "Que hojas quedan pintadas por las lineas de la cancha.", { { -1, "rojo = hoja pintada de cal" }, { -1, "azul = lejos" } }, "Shader 18afff0f79d9aaa5 (hojas, PS), dato v5.w del VS 498b30bad256e8ed." },
 };
 constexpr int kViewN = (int)(sizeof kViews / sizeof kViews[0]);
+// que shader pinta la vista y que lee, para las que no lo traen escrito
+static const char* SrcFor(const View& v) {
+    if (v.src) return v.src;
+    if (v.idx == 12 && (v.val == 2 || v.val == 11)) return "Shader 619b86cb5691cdce (composicion). Lee: t26 rebote (SSGI de la DLL), t12 niebla y volumetrica, t9 luz difusa.";
+    if (v.idx == 12) return "Las pintan las pasadas del sol (a748f426e9b978cc y las otras 4) con pes_dbgview.hlsli en la luz difusa; 619b86cb5691cdce las muestra tal cual. Leen: t29 mapa de sombras, t11 profundidad, t0 normal, t62 grosor horneado.";
+    if (v.idx == 615) return "Shader 619b86cb5691cdce (composicion). Lee: t0 normal, t1 material, t8 albedo, t9 luz difusa, t10 brillo, t11 profundidad, t13 oclusion del motor, t14 sombra del sol, t27 GTAO, t26 rebote, t29 mapa de sombras.";
+    if (v.idx == 614) return "Shader 619b86cb5691cdce con pes_headshadow.hlsli. Lee: el atlas de la sombra por personaje y las cajas de cada jugador (DLL, headshadow.cpp / motorlink.cpp).";
+    if (v.idx == 641 && v.comp == 0) return "Shader fccd955f (ojo, hilo de ojos). Lee: texturas del ojo del modelo y x93 (luz de la escena que mide la DLL).";
+    if (v.idx == 641 && v.comp == 1) return "Las pasadas del sol con pes_hair_bsdf.hlsli. Leen: el buffer de direccion de hebras de la DLL (hairtan.cpp).";
+    return nullptr;
+}
 static int KeyCount(const View& v) { int n = 0; while (n < 10 && v.k[n].txt) n++; return n; }
 
 // ---------------------------------------------------------------- lectura del cuadro y porcentajes
@@ -213,6 +293,41 @@ static void ViewLines(const View& v) {
     if (w12 && (v.val == 3 || v.val == 9 || v.val == 13)) ThickLines();
     if (v.idx == 641 && v.comp == 0) Line(TRS("Luz de la escena para la pupila x93 = %.2f  |  pupila reactiva w93 = %.0f, cuanto z93 = %.2f  |  ojos realistas w90 = %.0f"), g_cfg.live[93][0], g_cfg.live[93][3], g_cfg.live[93][2], g_cfg.live[90][3]);
     if (w12 && v.val == 4) Line(TRS("Sombras de contacto: version x526 = %.0f, fuerza y526 = %.2f"), g_cfg.live[526][0], g_cfg.live[526][1]);
+    if (v.idx == 615 && (v.val == 14 || v.val == 15)) {   // (15/12 tc7k1c) pasto
+        const float* P = g_cfg.live[647]; const SunProbe sp = g_sunProbe;
+        if (sp.ok && Now() - sp.t < 5.0) Line(TRS("Sol: altura %.1f grados, rumbo %.0f grados"), sp.alt, sp.az); else LineC(kBad, "%s", TRS("Sin sol en este cuadro (de noche o nublado): estas dos vistas quedan en gris"));
+        LineC(P[0] > 0.5f ? kBad : kOk, TRS("Luz en las puntas x647 = %.0f (1 = apagado)  |  fuerza y647 = %.2f  |  dorado z647 = %.2f"), P[0], P[1], P[2]);
+        Line(TRS("Sombra entre las hojas con el sol w647 = %.2f  |  sombra de contacto del pasto y513 = %.2f"), P[3], g_cfg.live[513][1]);
+        if (g_cfg.live[513][1] <= 0.001f) LineC(kBad, "%s", TRS("  y513 = 0: la sombra entre hojas esta apagada")); }
+    if (v.idx == 615 && v.val >= 16 && v.val <= 21) {   // (15/12 tc7k1c) SSS y mapa de la cara
+        static int s_n0 = 0; static double s_t0 = 0; static float s_rate = -1.0f; const double t = Now(); const int n = g_ssssDraws.load();
+        if (t - s_t0 >= 1.0) { s_rate = s_t0 > 0 ? (float)((n - s_n0) / (t - s_t0)) : -1.0f; s_n0 = n; s_t0 = t; }
+        const float* P95 = g_cfg.live[95]; const float* P643 = g_cfg.live[643]; const float* P642 = g_cfg.live[642]; const float* P645 = g_cfg.live[645];
+        LineC(P95[3] > 0.5f ? kOk : kBad, TRS("SSS de pantalla w95 = %.0f  |  ancho x95 = %.2f  |  luz en poros y95 = %.2f"), P95[3], P95[0], P95[1]);
+        if (s_rate >= 0.0f) LineC(s_rate > 0.5f ? kOk : kBad, TRS("La pasada del SSS corrio %.0f veces en el ultimo segundo%s"), s_rate, s_rate > 0.5f ? "" : TRS(" (NO esta corriendo: las vistas 16 a 18 no valen)"));
+        Line(TRS("Textura antes y despues x643 = %.0f (1 = apagado), mezcla y643 = %.2f  |  alcance por zona w643 = %.0f (1 = apagado), fuerza z643 = %.2f"), P643[0], P643[1], P643[3], P643[2]);
+        { ID3D11ShaderResourceView* tk = SkinThkSRV(); unsigned w = 0, h = 0;
+          if (tk) { ID3D11Resource* r = nullptr; tk->GetResource(&r); if (r) { D3D11_TEXTURE2D_DESC d; ((ID3D11Texture2D*)r)->GetDesc(&d); w = d.Width; h = d.Height; r->Release(); } }
+          if (tk && P642[0] < 0.5f) LineC(kOk, TRS("Textura t62 (grosor, curvatura, oclusion horneados): cargada, %u x %u"), w, h);
+          else LineC(kBad, "%s", TRS(P642[0] > 0.5f ? "Mapa horneado APAGADO (x642 = 1): el alcance usa el grosor del G-buffer" : "Textura t62 (mapa horneado): NO esta cargada en este cuadro")); }
+        Line(TRS("Mapa horneado: mezcla con la medida del sol y642 = %.2f, curvatura z642 = %.2f, solo plantilla w642 = %.0f"), P642[1], P642[2], P642[3]);
+        LineC(SkinOwnOn() ? kOk : kDim, TRS("Mapas propios por jugador (mapas_piel): %s  |  oclusion propia x645 = %.0f (1 = apagada), fuerza y645 = %.2f"), TRS(SkinOwnOn() ? "prendidos" : "apagados"), P645[0], P645[1]);
+        LineC(kDim, "%s", TRS("El SSS de pantalla solo actua de cerca; de lejos la piel usa la pre-integrada de las pasadas del sol.")); }
+    if (v.idx == 615 && v.val >= 22 && v.val <= 25) LineC(kDim, "%s", TRS("Valor crudo del G-buffer del juego en este cuadro (despues de lo que escriben los shaders del mod en cada material)."));
+    if (v.idx == 641 && v.comp == 3) {   // (15/12 tc7k1c) antialiasing
+        const float* P = g_cfg.live[332]; const float* P331 = g_cfg.live[331]; const float* P440 = g_cfg.live[440]; const float* P454 = g_cfg.live[454]; const float* P497 = g_cfg.live[497];
+        LineC(P[3] > 0.5f ? kOk : kBad, TRS("Antialiasing temporal del mod w332 = %.0f%s"), P[3], P[3] > 0.5f ? "" : TRS(" (APAGADO: corre el del juego tal cual; la vista de bordes queda en gris)"));
+        Line(TRS("Alfa minimo x332 = %.2f  |  caja y332 = %.2f  |  alfa por contraste z332 = %.2f"), P[0], P[1], P[2]);
+        LineC(P331[1] > 0.0f ? kOk : kBad, TRS("Antialiasing por bordes y331 = %.2f  |  contraste minimo z331 = %.2f"), P331[1], P331[2]);
+        Line(TRS("Definicion y440 = %.2f  |  nitidez en movimiento w440 = %.2f  |  detalle en movimiento x454 = %.2f  |  menos titileo y454 = %.2f"), P440[1], P440[3], P454[0], P454[1]);
+        Line(TRS("Caja pareja quieta z454 = %.2f  |  sin fantasmas entre hojas x497 = %.2f  |  puntas finas y497 = %.2f  |  nitidez CAS w39 = %.0f, fuerza x39 = %.2f"), P454[2], P497[0], P497[1], g_cfg.live[39][3], g_cfg.live[39][0]); }
+    if (v.idx == 107) {
+        Line(TRS("Desgaste x107 = %.2f  |  amarillo seco y107 = %.2f  |  pelado z107 = %.2f  |  sombra real en las hojas w447 = %.2f"), g_cfg.live[107][0], g_cfg.live[107][1], g_cfg.live[107][2], g_cfg.live[447][3]);
+        {   // (15/12 tc7k1c) hasta donde llegan de verdad las hojas 3D (CS -> DLL, fila 648): mas alla las tarjetas del relleno (y403) ya no bajan
+            const float e = g_cfg.live[648][0], t = g_cfg.live[648][1];
+            if (t > 1.0f && e > -50.0f && e < 50.0f) Line(TRS("Hojas 3D hasta %.0f px/m (tope lleno: mas lejos solo tarjetas, a su alto entero)  |  umbral w410 = %.0f px/m  |  pasto del juego desde x294 = %.0f px/m"), t * exp2f(e * 0.25f - 4.0f), t, g_cfg.live[294][0]);
+            else Line(TRS("Hojas 3D: %s  |  pasto del juego desde x294 = %.0f px/m"), t <= 1.0f ? TRS("sin dato (CS viejo o pasto del mod apagado)") : (e <= -50.0f ? TRS("todas entran en el tope") : TRS("ninguna en pantalla")), g_cfg.live[294][0]); }
+        LineC(kDim, "%s", TRS("Estas vistas solo se ven sobre las hojas del pasto del mod (cerca de la camara).")); }
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);
         if (g_cfg.live[48][3] < 0.5f) LineC(kDim, "%s", TRS("  con w48 apagada la oclusion es la del juego; las micro sombras siguen si y88 = 1")); }
@@ -369,6 +484,7 @@ void DebugVistaDraw(bool menuOpen) {
             if (anyCol) LineC(kDim, "%s", TRS(pct ? "% = parte de la pantalla con ese color (aproximado)" : "midiendo que parte de la pantalla ocupa cada color..."));
             ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             ViewLines(*v);
+            if (const char* sr = SrcFor(*v)) { ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_Text, kDim); ImGui::TextWrapped("%s", TRS(sr)); ImGui::PopStyleColor(); }
         }
         if (!other.empty()) { if (v) { ImGui::Spacing(); ImGui::Separator(); }
             for (auto* d : other) LineC(kHead, TRS("Vista prendida: %s (%c%d = %g)"), TRS(d->name), "xyzw"[d->comp], d->idx, g_cfg.live[d->idx][d->comp]); }

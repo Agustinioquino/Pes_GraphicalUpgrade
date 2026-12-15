@@ -9,7 +9,7 @@ cbuffer cVSSystem : register(b0) { float4 cb0[3]; }
 cbuffer cVSScene : register(b2) { float4 cb2[21]; }
 cbuffer cVSMaterial : register(b4) { float4 cb4[5]; }
 cbuffer cVSObject : register(b5) { float4 cb5[15]; }   // (12/11) cb5[14].x = 1 hoja 3D angosta   // cb5[12] / cb5[13] solo en parcelas del mod (rampa cerca: ancho de primer plano, p0, p1 px/m, marcas; lado de la celda, hojas 3D, -, 1 = editor)
-cbuffer PESGameGrassC : register(b12) { float4 pGG; }   // (26/10 g) la DLL, solo en el pasto del juego: x = 1 con el stencil de la base (sin enlazar = 0)
+cbuffer PESGameGrassC : register(b12) { float4 pGG; }   // (26/10 g) la DLL, solo en el pasto del juego: x = 1 con el stencil de la base (sin enlazar = 0); (15/12 tc7k1c) y = 1 con la copia del suelo en t10
 
 SamplerState g_samplerLinear_Wrap_s : register(s10);
 SamplerState g_samplerLinear_Clamp_s : register(s11);
@@ -1079,6 +1079,16 @@ void main(
         // (16/11, Agustin: "el pasto se hunde al alejar la camara") el relleno baja solo lo que hay de hojas 3D: el CS pone 35 % de las hojas en el umbral
         // y 100 % a 3x el umbral; antes las tarjetas bajaban enteras ya en 1.25x y entre 1x y 3x quedaba el pasto ralo y bajo (un pozo al alejar)
         float kZ = smoothstep(thrF * 0.8, thrF * 1.25, pF) * lerp(0.35, 1.0, smoothstep(thrF, thrF * 3.0, pF)) * kF;
+        // (15/12 tc7k1c, Agustin: "a partir de cierta distancia el pasto aparezca aplastado", "quiero arreglar ese corte, y el pasto
+        // aplastado") con el tope de hojas 3D lleno el CS deja sin hojas las celdas del borde lejano (reparto por distancia) y aca se seguian
+        // bajando sus tarjetas: franja de pasto bajo y ralo (y translucido: se veia el suelo). x648 = borde REAL de las hojas 3D (lo cuenta
+        // el CS y lo pasa la DLL, en franjas de 1/4 de octava de px/m); el relleno solo baja donde hay hojas encima, con una rampa de una
+        // franja y media (~25 % de distancia). y648 = 0: sin dato, como antes
+        float4 P648f = IniParams.Load(int2(648, 0));
+        if (P648f.y > 1.0) {
+          float binF = (log2(max(pF, 1.0) / P648f.y) + 4.0) * 4.0;
+          kZ *= smoothstep(P648f.x - 0.25, P648f.x + 1.25, binF);
+        }
         pesH *= lerp(1.0, 0.48 + 0.42 * frac(pesHv * 7.31 + 0.27), kZ);
         pesWmul *= lerp(1.0, 1.18, kZ);
         float aF = frac(pesHv * 4.13 + 0.61) * 6.2832;
@@ -1557,7 +1567,7 @@ void main(
   // (26/10 f) cb5[12].w (la DLL, solo hojas del mod): + 1 = dibujadas con el stencil de la base de la cancha: la pasada del sol con mapa de
   // sombras (e9c13241) las ilumina como al suelo (sombra del estadio y de los jugadores en todas las camaras); la sombra plana se apaga para
   // no oscurecer dos veces. + 2 = su color se mezcla con el del suelo (alfa de o0 en el PS)
-  int pesFl = pesIsExt ? (int)(cb5[12].w + 0.5) : 0;
+  int pesFl = pesIsExt ? (int)(cb5[12].w + 0.5) : (pGG.y > 0.5 ? 2 : 0);   // (15/12 tc7k1c) pasto del juego: b12 y = 1 cuando la DLL le puso la copia del suelo (t10)
   if ((pesFl & 1) != 0) o1.z = 1.0;
   bool pesPlanOff = (pesIsExt && ((pesFl & 1) != 0 || cb5[9].w < 0.5)) || (!pesIsExt && pGG.x > 0.5);   // (11/11 j) sin sombra plana: la pelota no deja sombra
   // (26/10 g) el pasto del juego (cerca de la camara, hasta T0) dibujado con el stencil de la base (w290, la DLL lo marca en b12): sin sombra plana
@@ -1778,6 +1788,29 @@ void main(
       o3.xyz = lerp(o3.xyz, saturate(dot(o3.xyz, float3(0.2126, 0.7152, 0.0722)) * float3(0.93, 1.06, 0.80) * 1.10), 0.45 * saturate(under));
       o3.xyz = lerp(o3.xyz, saturate(o3.xyz * float3(1.05, 1.07, 1.00)), 0.5 * pesFlatK * (1.0 - pesFlip));
       o1.w = saturate(o1.w * (1.0 + 0.25 * pesFlatK * (1.0 - pesFlip)) * (1.0 - 0.35 * pesFlatK * pesFlip));
+    }
+  }
+  // (15/12, Agustin: "se pierden las lineas desde ciertos angulos bajos, en camara cercana"; captura 050741_sol13: a 8-15 m con la camara
+  // baja la linea sale en rayitas) con la vista rasante el rayo que mira la linea entra al pasto por ARRIBA de la cal, pasa entre las puntas
+  // pintadas (pocas, finas) y pega en hojas verdes que nacen DETRAS de la linea: solo quedaban algunas hojas blancas. La pintura real se tira
+  // desde arriba y cubre la capa de arriba del pasto: lo que se ve sobre la linea es cal. Ahora cada vertice mira la cal donde el rayo de la
+  // camara que pasa por el entra a la capa de arriba del pasto (corrido hacia la camara (alto que le falta hasta arriba) / tan(angulo), tope
+  // 50 cm): la parte baja de esas hojas de detras se pinta y la linea queda continua, del ancho real, a la altura de las puntas. De arriba el
+  // corrimiento es 0 (igual que antes) y solo corre con vista rasante (< ~30 grados). Solo color (o3 y la marca de o5.w), no mueve hojas
+  if (pesV3 && P295.x > 0.5 && pesFarK <= 0.0) {
+    float3 eyeL = cb2[20].xyz;
+    float yV = max(r6.y, 0.0);
+    float2 dxzL = eyeL.xz - r6.xz; float hzL = length(dxzL);
+    float tanL = (eyeL.y - yV) / max(hzL, 1e-3);
+    float kLow = 1.0 - smoothstep(0.45, 0.70, tanL);
+    if (pesIsExt) kLow *= smoothstep(30.0, 60.0, pesPx);
+    if (kLow > 0.001 && eyeL.y > yV + 0.05 && hzL > 0.05) {
+      float sL = min(max(pesHref - yV, 0.0) / max(tanL, 0.02), 0.50);
+      float2 pE = r6.xz + dxzL / hzL * sL;
+      float2 uvE = pE * cb4[1].xy + cb4[1].zw;
+      float covE = max(g_tex_mask.SampleLevel(g_samplerLinear_Clamp_s, uvE, 0).x, g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, uvE, 0).w);
+      covE *= PESLineWearK(pE, pesLiveW);
+      pesPaint = max(pesPaint, smoothstep(0.30, 0.55, covE) * kLow);
     }
   }
   if (pesPaint > 0.001) {   // (27/10 h) hoja pintada por la linea: blanco crema de la pintura (w295), por encima de zonas, seco y color del suelo

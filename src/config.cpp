@@ -133,6 +133,7 @@ static bool LoadConfigLocked() {
             else if (kl == "sol_parche") c.motorSunFix = atoi(v.c_str()) != 0;   // (27/10) el sol en vista con la matriz al reves (exepatch.cpp)
             else if (kl == "sombra_parche") c.motorShadowFix = std::clamp(atoi(v.c_str()), 0, 4);   // (27/10) la matriz del shadow map con la vista al reves
             else if (kl == "sombra_resolucion") c.motorShadowRes = std::clamp(atoi(v.c_str()), 0, 8192);
+            else if (kl == "sombra_estadio_sigue_sol") c.motorStadiumShadow = atoi(v.c_str()) != 0;
             else if (kl == "sombra_cascadas") c.motorCascadeScale = std::clamp((float)atof(v.c_str()), 0.0f, 4.0f);
             else if (kl == "pasto_buscar") c.grassScan = atoi(v.c_str()) != 0;
             else if (kl == "pasto_sin_recorte") c.grassNoCull = atoi(v.c_str()) != 0;
@@ -151,6 +152,7 @@ static bool LoadConfigLocked() {
             else if (kl == "menu_mando_abrir") c.menuPadOpen = atoi(v.c_str()) != 0;             // (14/11) L3 + R3 abre / cierra el menu
             else if (kl == "repeticion_barra") c.replayBar = atoi(v.c_str()) != 0 ? 1 : 0;      // (14/11 9vcq5h) barra propia de la repeticion
             else if (kl == "repeticion_corte") c.replayCut = atoi(v.c_str()) != 0 ? 1 : 0;      // (14/11 9vcq5h) desenfoque en los cortes
+            else if (kl == "camara_nombre") c.camName = atoi(v.c_str()) != 0 ? 1 : 0;           // (15/12 eupfdr) nombre de la camara en la repeticion
             else if (kl == "repeticion_corte_ms") c.replayCutMs = std::clamp(atoi(v.c_str()), 100, 1000);
             else if (kl == "mouse_menus") c.menuMouse = atoi(v.c_str()) != 0 ? 1 : 0;   // (11/11) mouse en los menus nativos del juego
             else if (kl == "mouse_menus_retraso") c.menuMouseDelay = std::clamp(atoi(v.c_str()), 0, 4);
@@ -653,8 +655,8 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // (08/11) vistas de depuracion: Agustin: "opciones de diagnostico y debug de opciones avanzadas, sombras, efectos". Se juntan aca
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
-static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
+static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 };   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
 static const float kV3[] = { 1, 2, 3 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const DebugParam kDebugParams[] = {
@@ -667,10 +669,11 @@ static const DebugParam kDebugParams[] = {
     { 429, 0, 0.5f, 0.0f, "Vista del motor (luz, normales, albedo, profundidad, oclusion, sombra, material)", "Diagnostico", kV429, 10 },   // (11/11 3icxbh) pes_vista_motor.hlsli
     { 429, 1, 0.5f, 0.0f, "Vista del motor: alambre", "Diagnostico", kV1, 1 },
     // (03/12 sg9jj5, Agustin: "incluye vistas debug reales para la luz y todo lo visto en el shader") los valores que la composicion 619b USA de verdad
-    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 13 },
+    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 25 },
     // (14/12 tc7k1c, Agustin: "faltan vistas de diagnosticos para otras cosas como los ojos, ... pelos con hebras") fila 641, nunca se guarda
     { 641, 0, 0.5f, 0.0f, "Ojos: iris y pupila / luz que recibe cada ojo / sombra del parpado", "Ojos", kV3, 3 },   // fccd955f (hilo de ojos)
     { 641, 1, 0.5f, 0.0f, "Pelo con hebras: direccion de cada hebra / pigmento / luz por hebra", "Pelo", kV3, 3 },   // pasadas del sol (hilo de pelo)
+    { 641, 3, 0.5f, 0.0f, "Antialiasing: bordes que suaviza / movimiento de cada pixel / mezcla con el cuadro anterior", "Antialiasing", kV3, 3 },   // (15/12 tc7k1c) 1a7534929602c747 (resolve del TAA)
     { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
     { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
@@ -680,7 +683,7 @@ static const DebugParam kDebugParams[] = {
     { 459, 2, 0.5f, 0.0f, "Sudor 2: sudor y calor de cada jugador / zonas", "Piel", kV27, 2 },
     { 80, 0, 0.5f, 0.0f, "Arrugas de la ropa: compresion", "Ropa", kV1, 1 },
     { 75, 2, 0.5f, 0.0f, "Cejas: hebras / semillas", "Cejas", kV75, 2 },
-    { 107, 3, 0.5f, 0.0f, "Cancha: UV / desgaste / normal / lejos-cerca / sombra real", "Pasto", kV107, 5 },
+    { 107, 3, 0.5f, 0.0f, "Cancha: UV / desgaste / normal / lejos-cerca / sombra real / reaccion / suelo copiado / cal", "Pasto", kV107, 8 },
     { 59, 2, 0.5f, 0.0f, "Pasto del mod en magenta", "Pasto", kV1, 1 },
     { 314, 2, 1.5f, 1.0f, "Sombra pegada al suelo: hojas / suelo", "Pasto", kV2, 1 },
     { 120, 3, 0.5f, 0.0f, "Reflejos de la cancha mojada: plano", "Pasto", kV1, 1 },

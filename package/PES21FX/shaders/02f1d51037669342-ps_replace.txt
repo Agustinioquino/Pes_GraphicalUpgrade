@@ -170,6 +170,22 @@ void main(
   // (03/12 t9v02e) vello de cerca (pes_vello_cerca.hlsli): campo de pelos del recorte, con las derivadas tomadas aca (fuera de ramas)
   float2 pesVc = PesVcCard(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesStR.w > 0.5);
   PesHairGeo pesHG = PesHairGeom(g_tex_diffuse, v2.xy, v3.xyz, v0.z, g_psScene.m_projectionParam, pesStR.w > 0.5, v4.xyz, v5.xyz);   // (14/12 q6o44g) hebras reales: ejes y escala de la textura sobre la tarjeta (fuera de ramas)
+  // (15/12 tc7k1c, Agustin 11:25-11:26: "la barba de lejos se pierde, por el antialiasing ... solo de cerca cargue la barba con hebras";
+  // "de cerca barba 3d la original mas pelos con hebras, y de lejos barba 3d sin hebras, con barba pintada") HEBRAS DE LA BARBA SOLO DE
+  // CERCA. Las hebras de la barba de Messi (hair_high v8) traen color de vertice G = 1 (las demas hebras 0, las tarjetas del juego B = 0.5):
+  // con el pixel mas grande que ~0.25 mm se van apagando con una trama (el TAA la suaviza) y desde ~0.5 mm no se dibujan. La barba 3D
+  // del juego y la pintada quedan siempre. Fila 653: x mm por pixel donde empieza (0 = 0.25), y donde terminan (0 = 0.5), w = 1 siempre
+  if (v1.z < 0.25 && v1.y > 0.5) {
+    float4 P653 = IniParams.Load(int2(653, 0));
+    if (P653.w < 0.5) {
+      float zlB = g_psScene.m_projectionParam.z / (v0.z - g_psScene.m_projectionParam.w);
+      float pxB = 2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zlB) * g_psSystem.m_renderBuffer.z;   // mm por pixel
+      float aB = P653.x > 0.0 ? P653.x : 0.25, bB = P653.y > 0.0 ? P653.y : 0.5;
+      float keepB = 1.0 - smoothstep(aB, max(bB, aB + 0.01), pxB);
+      float hB = frac(52.9829189 * frac(dot(floor(v0.xy), float2(0.06711056, 0.00583715)) + IniParams.Load(int2(160, 0)).x * 0.618034));
+      if (hB >= keepB) discard;
+    }
+  }
 
   r0.xy = float2(-0.5,-0.5) + v0.xy;
   r1.xyzw = v7.xyzw / w2.xxyy;   // arreglo del decompilador (w2.xzww no compila)

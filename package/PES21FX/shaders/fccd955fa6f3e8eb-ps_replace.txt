@@ -540,6 +540,10 @@ void main(
       float sh;
       bool eyeV3 = IniParams.Load(int2(635,0)).x < 0.5;
       if (eyeV3) {
+        // (15/12) con el "arriba" de la CABEZA (el VS del ojo lo manda en v5.w / v6.w / v7.w, hueso del ojo): con la cabeza inclinada
+        // (Messi mirando abajo, captura 15/12) el arriba del mundo corria la sombra y la tira de lagrima. Sin el VS nuevo: el del mundo
+        float3 upHd = float3(v5.w, v6.w, v7.w);
+        if (dot(upHd, upHd) > 0.5) upN = dot(Ng, normalize(upHd));
         float dTop = max(0.36 - upN, 0.0) * 12.0;          // mm bajo el borde del parpado de arriba
         float dBot = max(upN + 0.34, 0.0) * 12.0;          // mm sobre el borde del de abajo
         float occTop = 0.45 * exp(-dTop / 1.9);

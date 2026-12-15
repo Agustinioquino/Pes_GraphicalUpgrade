@@ -211,6 +211,14 @@ float4 SweatLayer(float2 uv, float cells, float amount, float size, float t, boo
 #ifdef PES_HL_ACC
 [earlydepthstencil]
 #endif
+// (15/12 tc7k1c) ruido de valor 3D suave (0..1) para las manchas de sebo (fila 654.y)
+float PesSebHash(float3 c) { return frac(sin(dot(c, float3(127.1, 311.7, 74.7))) * 43758.5453); }
+float PesSebNoise(float3 p) {
+  float3 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
+  float a = lerp(lerp(PesSebHash(i), PesSebHash(i + float3(1, 0, 0)), f.x), lerp(PesSebHash(i + float3(0, 1, 0)), PesSebHash(i + float3(1, 1, 0)), f.x), f.y);
+  float b = lerp(lerp(PesSebHash(i + float3(0, 0, 1)), PesSebHash(i + float3(1, 0, 1)), f.x), lerp(PesSebHash(i + float3(0, 1, 1)), PesSebHash(i + float3(1, 1, 1)), f.x), f.y);
+  return lerp(a, b, f.z);
+}
 void main(
   float4 v0 : SV_Position0,
   float4 v1 : COLOR0,
@@ -1071,9 +1079,24 @@ void main(
   // contra 0.028 de la piel seca) que alisa la superficie. Mas en la zona T (frente, nariz, bigote: el mapa de zonas que ya usa el
   // sudor) y menos en las mejillas; nada en barba / cejas pintadas ni en los labios; dentro del poro no (el brillo se rompe en puntitos
   // como en la piel real). El sudor 2 suma su pelicula encima a medida que el jugador se calienta
+  // (15/12 tc7k1c, Agustin: "mejora de paso el sistema de poros"; su imagen objetivo: brillo humedo en gotitas cortado por los poros en
+  // nariz, frente y bajo los ojos) FILA 654 (x rojez en reposo, y manchas de brillo, z corte del brillo en el poro, w = 1 apaga los tres).
+  // El sebo no es una capa pareja: se junta en manchas de pocos mm (mas en la zona T) y dentro de cada poro abierto el brillo se corta.
+  // Ruido de valor 3D sobre la posicion de reposo de la cabeza (pR, metros: queda pegado a la piel, no se mueve con la camara), dos
+  // escalas (~7 mm y ~2.4 mm). En las manchas el sebo cuenta hasta 1.6 veces y entre manchas 0.35; el corte en el poro pasa de 60 a 95 %.
+  float4 P654 = IniParams.Load(int2(654,0));
+  bool p654 = pesV5 && P654.w < 0.5;
   if (pesV5) { float oilZ = zonesOn ? saturate(FZ.r * 1.25) : 0.6;
-    float oil = PesV5Oil() * lerp(0.35, 1.0, oilZ) * (1.0 - fhMask) * (1.0 - lipM) * (1.0 - 0.6 * saturate(pesPoreC));
-    r0.w = saturate(r0.w * (1.0 - 0.45 * oil));
+    float poreCut = p654 ? clamp(0.6 + 0.35 * (P654.z > 0.0 ? P654.z : 1.0), 0.0, 1.0) : 0.6;
+    float oil = PesV5Oil() * lerp(0.35, 1.0, oilZ) * (1.0 - fhMask) * (1.0 - lipM) * (1.0 - poreCut * saturate(pesPoreC));
+    float sebPatch = 0.0;
+    if (p654 && P654.y >= 0.0 && pesHasR) {
+      float pk = saturate(P654.y > 0.0 ? P654.y : 1.0);
+      float nS = PesSebNoise(pR.xyz * 140.0) * 0.6 + PesSebNoise(pR.xyz * 420.0 + 7.31) * 0.4;
+      sebPatch = smoothstep(0.40, 0.72, nS) * pk;
+      oil *= lerp(1.0, lerp(0.35, 1.6, smoothstep(0.40, 0.72, nS)), pk);
+    }
+    r0.w = saturate(r0.w * (1.0 - 0.45 * oil) * (1.0 - 0.20 * sebPatch * oilZ));
     r0.z = saturate(r0.z * (1.0 + 0.30 * oil)); }
   // 4) Translucidez: la pasada de luz del motor usa este valor para el
   //    scattering subsuperficial. Subirlo da piel con luz "dentro",
@@ -1114,6 +1137,20 @@ void main(
     float lumV0 = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
     r2.xyz *= exp(-flV * float3(0.05, 0.55, 0.42));
     r2.xyz *= lerp(1.0, lumV0 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4), 0.5);
+  }
+  // (15/12 tc7k1c, Agustin: "empezar con el sss", imagen objetivo: piel roja viva con rojez por zonas en nariz, pomulos y parpados; medido:
+  // rojo / verde de la piel 1.35 en el objetivo contra 1.23 en el juego) ROJEZ EN REPOSO (x654): la sangre de la dermis que la piel tiene
+  // siempre, sin esfuerzo, con el mismo modelo de color del rubor (Jimenez 2010: absorcion de la oxihemoglobina, se devuelve la mitad del
+  // brillo) y las mismas zonas (mapa de sangre del SSS + piel fina: mejillas, nariz, orejas, parpados), menos en piel oscura.
+  // 0 = 0.35 (rojo / verde +10-15 % en las zonas rojas, casi nada en la frente); negativo = nada
+  if (p654 && P654.x >= 0.0) {
+    float blR = sssMap.w > 0.01 ? sssMap.z * sssMap.w : 0.5;
+    float zoneR = saturate(0.20 + 1.10 * blR + 0.45 * saturate(thin));
+    float lumR0 = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
+    float melR = saturate(log2(0.47 / max(lumR0, 1e-3)) / 2.85);
+    float hbR = min(P654.x > 0.0 ? P654.x : 0.35, 1.0) * zoneR * (1.0 - 0.7 * melR) * (1.0 - fhMask) * (1.0 - pesEdgeAll);
+    r2.xyz *= exp(-hbR * float3(0.05, 0.55, 0.42));
+    r2.xyz *= lerp(1.0, lumR0 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4), 0.5);
   }
   // ===================================================
 

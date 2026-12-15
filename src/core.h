@@ -27,7 +27,15 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
+constexpr int kParamCount = 655;   // (15/12 tc7k1c) 654 = PIEL ROJEZ EN REPOSO Y SEBO EN MANCHAS (5ce3: x rojez 0 = 0.35, y manchas de brillo 0 = 1, z corte del brillo en el poro 0 = 1, w = 1 apaga)
+// antes: constexpr int kParamCount = 654;   // (15/12 tc7k1c) 653 = HEBRAS DE LA BARBA SOLO DE CERCA (02f1 / c75f, color de vertice G de hair_high v8 de Messi: x mm por pixel donde empiezan a apagarse 0 = 0.25, y donde terminan 0 = 0.5, w = 1 siempre)
+// antes: constexpr int kParamCount = 653;   // (15/12 tc7k1c) 652 = PELUSA CON PELOS DE VERDAD, pegados a la piel, solo caras con mapa propio (pes_skinthk_ps -> t62.a -> 619b: x pelos por mm2 0 = 4, y largo mm 0 = 1.5, z grueso micras 0 = 30, w = 1 apaga)
+// antes: constexpr int kParamCount = 652;   // (15/12 tc7k1c) 651 = EXPOSICION DE LA CARA EN PRIMER PLANO (filmtone.cpp: x = 1 apaga, y EV maximo 0 = 0.4, z contraste desde el que actua 0 = 3, w codo de las luces 0 = 1); 649 / 650 reservadas para el hilo de los ojos; 648.z / w los escribe la DLL (EV de la cara aplicado, codo aplicado)
+// antes: constexpr int kParamCount = 651;   // (15/12 68b8mw) 650 = PARPADOS QUE SIGUEN AL OJO con las expresiones apagadas (exprbones.cpp): x = 1 apaga
+// antes: constexpr int kParamCount = 650;   // (15/12 68b8mw) 649 = AJUSTE DEL OJO AL HUECO (VS 69758ab9): x tamano del globo (0 = 1.06), y adelante mm (0 = 0.5), z arriba mm, w = 1 apaga
+// antes: constexpr int kParamCount = 649;   // (15/12 tc7k1c) 648 = la escribe la DLL (grass.cpp, no va al ini): x borde real de las hojas 3D (franjas de 1/4 de octava de px/m, como el CS), y umbral con que se conto (0 = sin dato)
+// antes: constexpr int kParamCount = 648;   // (15/12 tc7k1c) 647 = LUZ EN LAS PUNTAS DEL CESPED (619b): x = 1 apaga, y fuerza (0 = 1), z dorado de la punta (0 = 1)
+// antes: constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
 // antes: constexpr int kParamCount = 646;   // (14/12 q6o44g) 645 = MAPAS DE PIEL PROPIOS DE UNA CARA (skinown.cpp, PES21FX\\mapas_piel\\<id>.dds): x = 1 apaga, y fuerza de la oclusion (0 = 0.55; negativo = sin)
 // antes: constexpr int kParamCount = 645;   // (14/12 tc7k1c) 644 = KITS HD POR PARTE (pes_prints.hlsli): x escudo, y detalles, z dorsal (fuerza de su normal y altura, 1 = como venia), w desplazamiento en mm (parallax; fila en 0 = 1, 1, 1, 1.5)
 // antes: constexpr int kParamCount = 644;   // (14/12 tc7k1c) 643 = SSS DE PANTALLA (pes_sss_real.hlsli): x = 1 apaga la textura antes y despues de difundir, y mezcla 0 = 0.5; w = 1 apaga el alcance por zona (grosor y curvatura horneados), z fuerza 0 = 1
@@ -205,6 +213,7 @@ struct Config {
     int menuHelp = 1; bool menuAdvanced = false, menuCols = true; int menuSize = 0; float menuAlpha = 0.85f; bool menuGlass = true, menuFont = true; int menuAutoSave = 0; bool menuVisual = true, menuPad = true, menuPadDraw = true; int menuPadStyle = 0; unsigned menuPadColor = 0;   /* (14/11 d) menu_mando_estilo 0 automatico (segun los iconos del juego) 1 PS5 2 PS4 3 Xbox; menu_mando_color RRGGBB (vacio = el de cada mando) */   /* (14/11) [PES21FX] menu_vistas (tarjetas con dibujos que se tocan + animaciones), menu_mando (leer el mando en el menu), menu_mando_dibujo (dibujo del mando al abrir el menu) */   // (08/11) menu_autoguardar 0 no, 1 al soltar (1 s), 2 cada 10 s; [PES21FX] menu_ayuda / menu_avanzado / menu_columnas / menu_tamano / menu_opacidad / menu_vidrio / menu_letra (overlay.cpp)
     int replayBar = 1; /* (14/11 l) ya no dibuja barra: clic sobre la del juego */                         // (14/11 9vcq5h) barra propia de la repeticion con el mouse (repeticion.cpp) ([PES21FX] repeticion_barra)
     int replayCut = 1;                         // (14/11 9vcq5h) desenfoque de movimiento corto en los cortes de la repeticion ([PES21FX] repeticion_corte)
+    int camName = 1;                           // (15/12 eupfdr) nombre de la camara arriba a la izquierda en la repeticion ([PES21FX] camara_nombre, camnombre.cpp)
     int replayCutMs = 300;                     // (14/11 9vcq5h) cuanto dura ese desenfoque ([PES21FX] repeticion_corte_ms, 100..1000)
     int menuMouse = 1;                         // (11/11) mouse en los menus nativos del juego (menumouse.cpp): 0 apagado, 1 prendido ([PES21FX] mouse_menus)
     int menuMouseDelay = 2;                    // (11/11 v2) cuadros de retraso de la flecha, para que vaya junto con la fila marcada ([PES21FX] mouse_menus_retraso, 0..4)
@@ -233,7 +242,7 @@ struct Config {
     int blockKeys = 1;                         // (31/10) teclas del juego con el menu: 0 nunca se bloquean, 1 al escribir en un campo, 2 con el menu abierto ([PES21FX] bloquear_teclado)
     int langAuto = 1; int langGame[3] = { -1, -1, -1 };   // (15/11 3icxbh) idioma_auto (1 de fabrica; elegir un idioma a mano lo apaga): seguir el idioma de Steam / de textos del juego; idioma_juego_ids = numero del juego para es, en, pt
     int lang = 0;                              // (27/10) idioma del menu: 0 espanol, 1 ingles ([PES21FX] language = es / en)
-    bool autoCap = false; float autoCapSec = 20.0f; int autoCapMax = 150; bool autoCapAB = false; bool exeDump = true; bool motorPatch = true; bool motorSunFix = true; int motorShadowFix = 1; int motorShadowRes = 0; float motorCascadeScale = 0.0f;   // [Motor]: parches en memoria (exepatch.cpp)   // exe_dump: volcado del exe desempaquetado (una vez por version)   // auto_captura_ab: pares A (todo) / B (un grupo del menu apagado 3 cuadros)
+    bool autoCap = false; float autoCapSec = 20.0f; int autoCapMax = 150; bool autoCapAB = false; bool exeDump = true; bool motorPatch = true; bool motorSunFix = true; int motorShadowFix = 1; int motorShadowRes = 0; float motorCascadeScale = 0.0f; bool motorStadiumShadow = false;   // [Motor]: parches en memoria (exepatch.cpp)   // exe_dump: volcado del exe desempaquetado (una vez por version)   // auto_captura_ab: pares A (todo) / B (un grupo del menu apagado 3 cuadros)
     int aniso = 16; float mipBias = 0.0f;   // 20/10: filtrado anisotropico forzado (1 = el del juego) y sesgo de mip global ([PES21FX] aniso, mip_bias)   // 19/10: captura automatica en partido ([PES21FX] auto_captura, auto_captura_seg, auto_captura_max)
     bool optReplace = true, optRules = true, optOverlay = true, optPin = false, optHooks = true, optDxgi = true, optPresent = true, optCtx = true, optExports = true, optOrphan = true, optDump = false;
     bool relWatch = true;   // (08/11 g) [PES21FX] vigia_estados: anillo de los Release que dejan un estado D3D11 en 0 (relwatch.cpp); 0 = no engancha
@@ -285,6 +294,7 @@ void UpdateClothFit(double t);
 double Now();
 float LightMeterGrassFrac();                      // (13/12 tc7k1c) lightmeter.cpp: fraccion de pantalla con pasto (-1 = sin dato)
 float LightMeterSkinSunFrac();                   // (14/12 68b8mw) lightmeter.cpp: fraccion de la piel visible al sol / luz principal (-1 = sin dato)
+float LightMeterSkinContrast(float* skinPts);     // (15/12 tc7k1c) lightmeter.cpp: piel al sol / piel en sombra (-1 = sin dato); skinPts = puntos de piel medidos
 // presets por estadio (presets.cpp)
 bool ReadPreset(const std::wstring& path, PresetFile& out);
 bool ApplyPresetFile(const std::string& file);
@@ -341,7 +351,7 @@ void GrassOnBaseDraw(ID3D11DeviceContext* c);
 void GrassEditorAfterFace(ID3D11DeviceContext* c);   // (08/11 c) x393: pasto del mod bajo el jugador en el editor, tras el dibujo de la cara    // (25/10) v3: al terminar la base de la cancha (PS 5e92 / c956)
 void GrassDiagState(ID3D11DeviceContext* c, uint64_t psHash);   // (26/10 f) log del stencil de las pasadas del sol y de la base de la cancha
 // (26/10 g) pasto del juego en el G-buffer con los estados de las hojas del mod (w290): se ponen antes del dibujo y se devuelven despues
-struct GrassStScope { bool on = false, b12 = false, t44Set = false, t48Set = false; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11BlendState* bs = nullptr; float bf[4] = {}; UINT bm = 0xffffffff; ID3D11Buffer* vsB12 = nullptr; ID3D11ShaderResourceView* t44 = nullptr; ID3D11ShaderResourceView* t48 = nullptr; bool swSet = false; ID3D11Buffer* b10 = nullptr; ID3D11ShaderResourceView* t37[3] = {}; };   // (11/11 j) t44 = copia de RT4 (y290 = 0); (12/11 23:45) t48 = sombra del sol del cuadro anterior (w447)
+struct GrassStScope { bool on = false, b12 = false, t44Set = false, t48Set = false; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11BlendState* bs = nullptr; float bf[4] = {}; UINT bm = 0xffffffff; ID3D11Buffer* vsB12 = nullptr; ID3D11ShaderResourceView* t44 = nullptr; ID3D11ShaderResourceView* t48 = nullptr; bool t10Set = false; ID3D11ShaderResourceView* t10 = nullptr; bool swSet = false; ID3D11Buffer* b10 = nullptr; ID3D11ShaderResourceView* t37[3] = {}; };   // (11/11 j) t44 = copia de RT4 (y290 = 0); (12/11 23:45) t48 = sombra del sol del cuadro anterior (w447)
 void GrassGameStates(ID3D11DeviceContext* c, GrassStScope& s);
 void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s);
 // (12/11 23:45) w447 sombra real en las puntas: copia del t14 de la composicion (RT2 de la pasada del sol, .w = visibilidad limpia del sol)
@@ -509,6 +519,8 @@ void SolEditorPresent();
 void SolLibreShadow(void* plugin);   // PluginShadow::vf7 despues del original
 void SolLibreSun();                  // PluginSunlight::vf8 antes del original
 void SolGizmoDraw(bool front);       // (06/12 rsuxni) solgizmo.cpp: colocar el sol con L desde la camara libre + icono tipo luz de Blender
+void CamNombreDraw();              // (15/12 eupfdr) camnombre.cpp: nombre de la camara arriba a la izquierda en la repeticion
+const char* CamNombreCorto();       // (15/12 eupfdr) camnombre.cpp: nombre corto de la camara de la repeticion (fotos automaticas) o nullptr
 void BancaPresent();   // (16/11 8z607v) banco de suplentes paso 1 (banca.cpp, fila 516)
 void BanderinPresent(); ID3D11ShaderResourceView* BanderinSRVFor(uint64_t vsHash);   // (14/11 sk9ema) banderin del corner: tela propia con el viento unico (banderin.cpp, fila 514; buffer pes_flag en t111 de los VS ca62006b9e91c070 / ad793f5286a2e699)
 bool RedesNetPos(const float* ref, float out[3]);   // (30/11 sg9jj5) centro de la red simulada mas cerca de ref (la ultima vez que se simulo)
