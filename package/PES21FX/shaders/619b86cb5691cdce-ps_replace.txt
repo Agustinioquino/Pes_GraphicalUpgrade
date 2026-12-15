@@ -984,7 +984,7 @@ void main(
           // (15/12 tc7k1c b) el reparto de abajo vive dentro de la oclusion nueva (613) y del bloque de "Oclusion ambiental mejorada" (w48):
           // si alguno esta apagado no se reparte nada, asi que el cielo (47), el pasto (42) y el ambiente de la piel quedan como siempre
           // (antes se sacaban igual y el jugador perdia esa luz sin recibir la de la sonda: prueba de Agustin 15/12 17:30, w48 = 0)
-          { float4 P613k = IniParams.Load(int2(613,0)); bool redis = IniParams.Load(int2(48,0)).w > 0.5 && (all(P613k == 0.0) || P613k.x > 0.5);
+          { float4 P613k = IniParams.Load(int2(613,0)); bool redis = all(P613k == 0.0) || P613k.x > 0.5;   // (c) ya no depende de w48
             pesPrbKeep = (P655.z > 0.5 || !redis) ? 1.0 : 0.0; }
           pesPrbUpV = normalize(PesMvAx(1)); if (dot(normalize(pLc_dir.xyz), pesPrbUpV) < 0) pesPrbUpV = -pesPrbUpV;
           pesPrbG = PESProbeGround(PvP, pesPrbUpV);
@@ -2275,6 +2275,43 @@ void main(
   // (14/12 tc7k1c, Agustin: "las micro sombras no son casi notables") las micro-sombras (fila 88) estaban DENTRO de este bloque: con
   // "Oclusion ambiental mejorada" (w48) apagada no hacian nada aunque su tarjeta estuviera prendida. Ahora el bloque corre si esta
   // prendida cualquiera de las dos; con w48 apagada la oclusion queda como la del juego (occRGB, igual que la rama de abajo)
+  // === PES21 (15/12 tc7k1c c) 655 LUZ DE AMBIENTE POR JUGADOR, ahora sola: antes el reparto vivia dentro de "Oclusion ambiental mejorada"
+  // (w48) y Agustin la tiene apagada (no le gusta). Aca se calcula una vez: mP655 = cuanto y de que color le toca al ambiente segun hacia
+  // donde mira (normalizado al promedio de la sonda: la energia del ambiente del juego no cambia), ambP655 = parte de la luz difusa que es
+  // de ambiente (la que el sol no pisa). Lo usan la oclusion nueva (613, con w48) o, con w48 apagada, directo sobre la luz difusa (abajo)
+  float3 mP655 = 1.0; float kP655 = 0.0; float ambP655 = 0.0;
+  [branch] if (pesPrb >= 0 && pesAmbN) {
+    float4 P655 = IniParams.Load(int2(655,0));
+    kP655 = P655.x > 0.0 ? min(P655.x, 2.0) : 1.0;
+    float3 nN = PESDecN(uvC); nN.z = -nN.z;
+    if (geoOk) nN = normalize(Nsk + pesDB);
+    if (dot(nN, nN) > 1e-6) nN = normalize(nN); else nN = pesPrbUpV;
+    float3 LdP = pLc_dir.xyz; float nlP = 0.0;
+    if (dot(LdP, LdP) > 1e-6) nlP = saturate(dot(nN, normalize(LdP)));
+    float shP = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shP *= shP;   // el juego usa la visibilidad al cuadrado
+    ambP655 = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shP * nlP);
+    float4 bxM, byM, bzM; PESViewBasis(bxM, byM, bzM);
+    float4 TB6 = IniParams.Load(int2(158,0));
+    float3 gC6 = (TB6.y > 0.01 ? TB6.xyz * 1.35 : float3(0.10, 0.17, 0.05)) * IniParams.Load(int2(656,0)).y;   // el pasto entero al sol, relativo al sol
+    float3 nR6 = nN, nG6 = nN;
+    if (skinC) { nR6 = normalize(NskR + pesDB); nG6 = normalize(NskR + Nsk + 2.0 * pesDB); }   // el rojo con la normal suavizada (dispersion), como el cielo
+    float3 E6 = 0.0;
+    [unroll] for (int ch6 = 0; ch6 < 3; ch6++) {
+      float3 nv6 = ch6 == 0 ? nR6 : (ch6 == 1 ? nG6 : nN);
+      float3 nw6 = PESViewDirToWorld(nv6, bxM, byM, bzM); nw6 = dot(nw6, nw6) > 1e-8 ? normalize(nw6) : float3(0, 1, 0);
+      float dn6 = saturate(0.5 - 0.5 * dot(nv6, pesPrbUpV));                       // cuanto del piso ve
+      float gl6 = max(pesPrbG.x + 1.5 * dot(nv6, pesPrbG.yzw), 0.0);               // mas del lado del pasto al sol
+      float3 e6 = PESProbeSky(pesPrb, nw6) + gC6 * dn6 * gl6;
+      E6[ch6] = e6[ch6];
+    }
+    float3 avg6 = PESProbeSkyAvg(pesPrb) + gC6 * 0.5 * pesPrbG.x;
+    mP655 = E6 / max(dot(avg6, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+    mP655 = lerp(dot(mP655, float3(0.2126, 0.7152, 0.0722)).xxx, mP655, skinC ? 0.5 : 0.75);   // la piel no se pone celeste: la mitad del color
+    mP655 = clamp(mP655, 0.15, 2.5);
+    pesVPrb = mP655;
+  }
+  // con w48 apagada (sin la oclusion nueva) el reparto va directo sobre la luz difusa: solo la parte de ambiente
+  float3 f655 = max(1.0 + (mP655 - 1.0) * (kP655 * ambP655), 0.0);
   bool pesAoOn = AOP.w > 0.5;
   bool pesMicOn = IniParams.Load(int2(88,0)).y > 0.5 && IniParams.Load(int2(88,0)).x > 0.0;
   if (cmpOn && (pesAoOn || pesMicOn)) {
@@ -2303,7 +2340,7 @@ void main(
       // (02/12) 556 y: oclusion especular por conos con la normal doblada de cerca
       if (pesLBok && pesSOk > 0.001) aoS *= lerp(1.0, max(PESConeSO(pesLB.xyz, Nsk, pesLB.w, reflect(Vsk, Nsk), roughS), (abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : 0.5), pesSOk);   // (02/12 b) sin volver a contar la GTAO (aoS ya la trae) y con piso: el ojo no pierde el brillo
     }
-    if (!pesAoOn) { aoD = occRGB; aoS = 1.0; specC *= occRGB; }   // (14/12) w48 apagada: oclusion del juego, como la rama de abajo
+    if (!pesAoOn) { aoD = occRGB * f655; aoS = 1.0; specC *= occRGB; }   // (15/12 c) 655 sin w48   // (14/12) w48 apagada: oclusion del juego, como la rama de abajo
     // PES21 micro-sombras (18/10, Naughty Dog "micro-shadowing"): los poros, pliegues y la trama de la tela se hacen
     // sombra a si mismos con la luz rasante del sol. La apertura la da la oclusion ambiental; solo del lado iluminado.
     // x88 fuerza, y88 on/off, z88 apertura: 0 = oclusion de pantalla (cambia con la camara), 1 = relieve (31/10): el angulo
@@ -2472,37 +2509,14 @@ void main(
         // desde donde esta parado + el pasto al sol alrededor de su pie): lo que mira al cielo recibe mas y mas celeste, lo que mira al pasto
         // al sol verde calido, lo que mira a la tribuna o al pasto a la sombra menos. Normalizado al promedio de la sonda: la energia del
         // ambiente del juego no cambia (la exposicion tampoco). Reemplaza el arriba / abajo de z613 y el lado de la tribuna de 523 en el jugador
-        float3 mP655 = 1.0; float kP655 = 0.0;
-        [branch] if (pesPrb >= 0) {
-          float4 P655 = IniParams.Load(int2(655,0));
-          kP655 = P655.x > 0.0 ? min(P655.x, 2.0) : 1.0;
-          float4 bxM, byM, bzM; PESViewBasis(bxM, byM, bzM);
-          float4 TB6 = IniParams.Load(int2(158,0));
-          float3 gC6 = (TB6.y > 0.01 ? TB6.xyz * 1.35 : float3(0.10, 0.17, 0.05)) * IniParams.Load(int2(656,0)).y;   // el pasto entero al sol, relativo al sol
-          float3 nR6 = nN, nG6 = nN;
-          if (skinC) { nR6 = normalize(NskR + pesDB); nG6 = normalize(NskR + Nsk + 2.0 * pesDB); }   // el rojo con la normal suavizada (dispersion), como el cielo
-          float3 E6 = 0.0;
-          [unroll] for (int ch6 = 0; ch6 < 3; ch6++) {
-            float3 nv6 = ch6 == 0 ? nR6 : (ch6 == 1 ? nG6 : nN);
-            float3 nw6 = PESViewDirToWorld(nv6, bxM, byM, bzM); nw6 = dot(nw6, nw6) > 1e-8 ? normalize(nw6) : float3(0, 1, 0);
-            float dn6 = saturate(0.5 - 0.5 * dot(nv6, pesPrbUpV));                       // cuanto del piso ve
-            float gl6 = max(pesPrbG.x + 1.5 * dot(nv6, pesPrbG.yzw), 0.0);               // mas del lado del pasto al sol
-            float3 e6 = PESProbeSky(pesPrb, nw6) + gC6 * dn6 * gl6;
-            E6[ch6] = e6[ch6];
-          }
-          float3 avg6 = PESProbeSkyAvg(pesPrb) + gC6 * 0.5 * pesPrbG.x;
-          mP655 = E6 / max(dot(avg6, float3(0.2126, 0.7152, 0.0722)), 1e-4);
-          mP655 = lerp(dot(mP655, float3(0.2126, 0.7152, 0.0722)).xxx, mP655, skinC ? 0.5 : 0.75);   // la piel no se pone celeste: la mitad del color
-          mP655 = clamp(mP655, 0.15, 2.5);
-          pesVPrb = mP655;
-        }
+        // 655: mP655 / kP655 calculados arriba (bloque propio, tambien sin w48)
         aoD = lerp(1.0, vN * lerp(sN, 1.0, saturate(kP655)) * lerp(1.0, mP655, kP655), ambN); pesVAmb = ambN;
       }
     }
     pesVAoD = aoD; pesVAoS = aoS; pesVRaw = aoRaw; pesVDif = r2.xyz * aoD; pesVSpc = specC * aoS;   // 615
     r0.xyw = diffC * aoD + specC * aoS;
   } else {
-    r1.xyz = r7.xyz * r2.xyz + r1.xyz;
+    r1.xyz = r7.xyz * r2.xyz * f655 + r1.xyz;   // (15/12 c) 655 sin w48 (1 sin sonda)
     r0.xyw = r1.xyz * occRGB;
   }
   { // === PES21 reflejos del cielo (21/10, 151) ===
@@ -3126,7 +3140,7 @@ void main(
         float cl26 = 0.10 + 0.30 * saturate(pesVRaw); c615 = cl26.xxx;
         if (tyC == 0 && !mouthM) {
           if (pesPrb < 0) c615 = float3(0.85, 0.10, 0.85) * (0.4 + 0.6 * saturate(pesVRaw));
-          else if (v615 == 26) c615 = pesVPrb.x >= 0.0 ? pesVPrb * 0.45 : float3(1.0, 0.5, 0.0);   // naranja: la sonda esta pero el reparto no corrio (613 u "Oclusion ambiental mejorada" w48 apagadas)
+          else if (v615 == 26) c615 = pesVPrb.x >= 0.0 ? pesVPrb * 0.45 : float3(1.0, 0.5, 0.0);   // naranja: la sonda esta pero el reparto no corrio (613 apagada)
           else { float3 k27[8] = { float3(0.95, 0.25, 0.20), float3(0.20, 0.75, 0.95), float3(0.95, 0.85, 0.15), float3(0.30, 0.90, 0.35),
                                    float3(0.75, 0.40, 0.95), float3(0.95, 0.55, 0.15), float3(0.20, 0.40, 0.95), float3(0.85, 0.85, 0.85) };
                  c615 = k27[pesPrb & 7] * (0.25 + 0.75 * saturate(pesPrbG.x)); }
