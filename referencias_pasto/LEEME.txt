@@ -1,0 +1,106 @@
+﻿REFERENCIAS DE PASTO (Poly Haven, licencia CC0: uso libre, sin atribución obligatoria)
+Armado el 15/12/2026. Fotos en fotos\ (JPG). Tablero: abrir tablero.html con doble clic.
+
+Cómo usar el tablero: arrastrar el fondo = mover; rueda = zoom; arrastrar una foto = moverla; punto verde = cambiar tamaño;
+Ctrl+clic en dos fotos y "Comparar 2" = cortina lado a lado; Alt + mouse = cuentagotas (promedio 9x9 px: sRGB, lineal y luminancia);
+soltar una captura tuya encima = se suma para comparar (no queda guardada; para dejarla fija, pasársela a Claude con fecha y nombre).
+Las fotos de Poly Haven son vistas 360 (equirectangulares): el horizonte es recto en el centro y se deforma en los bordes.
+Cada HDRI tiene su archivo .hdr gratis en la página: ahí está la luz REAL (sirve para medir cuántas veces más brilla el pasto al sol que a la sombra).
+
+== SOL ALTO ==
+- Césped al mediodía  [media]  archivo: noon_grass.jpg
+    Mide: Color base del pasto con sol alto y cielo limpio; sombras cortas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/noon_grass
+- Jardín con césped y sol alto  [media]  archivo: symmetrical_garden.jpg
+    Mide: Pasto cortado con sol casi vertical: brillo, saturación, sombra de arbustos. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/symmetrical_garden
+- Patio con césped y sol  [media]  archivo: quadrangle_sunny.jpg
+    Mide: Pasto de jardín con sol directo y sombra de setos: contraste sol / sombra. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/quadrangle_sunny
+- Campo de golf (Limpopo)  [media]  archivo: limpopo_golf_course.jpg
+    Mide: Césped cuidado con sol y nubes: color y brillo a pocos metros. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/limpopo_golf_course
+- Greenwich Park  [lejos]  archivo: greenwich_park.jpg
+    Mide: Pasto en loma con sol de costado: cómo cambia el tono con la pendiente. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/greenwich_park
+- Estadio de Orlando (Sudáfrica) desde el campo  [lejos]  archivo: orlando_stadium.jpg
+    Mide: Cancha de estadio con sol velado: color del pasto y línea de cal. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/orlando_stadium
+- Parque Eilenriede  [lejos]  archivo: eilenriede_park.jpg
+    Mide: Pradera grande con sol suave de otoño: tono del pasto lejos. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/eilenriede_park
+
+== CONTRALUZ ==
+- Parque J. E. Gray  [media]  archivo: je_gray_park.jpg
+    Mide: Pasto con el sol de frente: puntas claras y lado en sombra de cada mata. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/je_gray_park
+- Pradera con sol de frente  [media]  archivo: meadow_2.jpg
+    Mide: Pasto alto a contraluz: puntas claras, sombra entre hojas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/meadow_2
+- Parque Ballawley  [media]  archivo: ballawley_park.jpg
+    Mide: Sombras largas de árboles sobre el césped, sol de frente. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/ballawley_park
+- Campo de Hochsal  [lejos]  archivo: hochsal_field.jpg
+    Mide: Sol bajo de frente: halo y brillo rasante sobre el pasto. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/hochsal_field
+
+== SOL BAJO ==
+- Amanecer sobre pasto  [media]  archivo: spruit_sunrise.jpg
+    Mide: Sol rasante dorado: color cálido, sombras muy largas, puntas encendidas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/spruit_sunrise
+- Estadio con franjas de corte, atardecer  [lejos]  archivo: stadium_01.jpg
+    Mide: Franjas claras y oscuras según la dirección del corte, con sol bajo. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/stadium_01
+- Campo de golf al amanecer  [lejos]  archivo: golf_course_sunrise.jpg
+    Mide: Pasto seco con sol bajo: tono cálido, sombras largas. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/golf_course_sunrise
+- Fairway en el crepúsculo  [lejos]  archivo: sunset_fairway.jpg
+    Mide: Pasto casi sin luz directa, cielo violeta: color en penumbra. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/sunset_fairway
+
+== NUBLADO ==
+- Cancha de barrio nublada (Polonia)  [lejos]  archivo: suburban_football_field.jpg
+    Mide: Cancha sin sol: color difuso, contraste bajo (EV 12, 5400 K). En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/suburban_football_field
+- Parque con canchas, nublado  [lejos]  archivo: suburban_soccer_park.jpg
+    Mide: Pasto bajo nubes de tormenta: color difuso. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/suburban_soccer_park
+- Campo de Lythwood  [lejos]  archivo: lythwood_field.jpg
+    Mide: Franjas de corte visibles aun sin sol: cuánto se notan con luz difusa. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/lythwood_field
+- Jardín nublado  [media]  archivo: residential_garden.jpg
+    Mide: Césped con cielo cubierto: color sin sombras duras. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/residential_garden
+- Campo de Steinbach  [lejos]  archivo: steinbach_field.jpg
+    Mide: Pasto lejos con cielo cubierto: pérdida de contraste con la distancia. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/steinbach_field
+- Textura escaneada: pasto con hojas  [cerca]  archivo: leafy_grass.jpg
+    Mide: Vista desde arriba: variación de color hoja a hoja, sin sombra. Mapas PBR en la página
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/leafy_grass
+- Textura escaneada: pasto ralo  [cerca]  archivo: sparse_grass.jpg
+    Mide: Pasto ralo con tierra desde arriba: albedo sin sombra. Mapas PBR en la página
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/sparse_grass
+
+== NOCHE ==
+- Golf con luz de luna  [lejos]  archivo: moonlit_golf.jpg
+    Mide: Pasto de noche: franjas de corte con luz muy baja. En la página está el HDR gratis: ahí se mide la relación real entre sol y sombra
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/moonlit_golf
+
+== ESTUDIO ==
+- Modelo escaneado: mata de pasto mediana  [cerca]  archivo: grass_medium_01.jpg
+    Mide: Forma, ancho y curvatura de las hojas (render de modelo, no foto)
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_medium_01
+- Modelo escaneado: mata de pasto mediana 2  [cerca]  archivo: grass_medium_02.jpg
+    Mide: Forma y densidad de una mata (render de modelo, no foto)
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_medium_02
+- Modelo escaneado: pasto bermuda  [cerca]  archivo: grass_bermuda_01.jpg
+    Mide: Hoja de bermuda (pasto de cancha): forma y color (render de modelo, no foto)
+    Fuente: Poly Haven · Licencia: CC0 · https://polyhaven.com/a/grass_bermuda_01
+
+QUÉ MEDIR EN CADA FOTO (para comparar con el pasto del mod)
+- Color base: cuentagotas en pasto al sol lejos de la cámara (sol alto) y en nublado (sin sombra).
+- Contraste sol / sombra: luminancia al sol dividida por luminancia a la sombra en la misma foto (quadrangle_sunny, ballawley_park).
+- Brillo de puntas: contraluz y sol bajo (je_gray_park, hochsal_field, spruit_sunrise): cuánto más claras que el resto quedan las puntas.
+- Sombra entre hojas: modelos escaneados y fotos media distancia; cuánto oscurece la base de la mata.
+- Franjas de corte: stadium_01, lythwood_field, moonlit_golf: diferencia de luminancia entre franja clara y oscura.
+- Pérdida de contraste con la distancia: steinbach_field, eilenriede_park.
