@@ -51,6 +51,17 @@ static const View kViews[] = {
           { C(0, 255, 255), "cian = marcada como piel pero con el SSS apagado" }, { kGrayAny, "gris = no es piel" }, { -1, "linea oscura = cada 1 cm de grosor" } } },
     { 12, 3, 4, "Sombras de contacto", "Donde el mod agrega sombra de contacto (rendijas, cuello de la camiseta, dedos, botin contra el pasto).",
         { { C(255, 10, 10), "rojo = sombra de contacto (mas rojo = mas oscura)" }, { kGrayAny, "gris = sin sombra de contacto (el brillo es la luz que recibe)" } } },
+    // (15/12 tc7k1c) las 5 vistas de la sombra de contacto v4 (x526 = 3..7, pes_contact3.hlsli PESContactDbgColor); antes no se veian en la imagen final
+    { 526, 0, 3, "Contacto: cuanto oscurece", "La sombra de contacto de los personajes (v4): cuanto oscurece cada punto.",
+        { { C(255, 0, 0), "rojo = sombra de contacto (mas rojo = mas oscura)" }, { kGrayAny, "gris = sin sombra de contacto (el brillo es la luz que recibe)" } } },
+    { 526, 0, 4, "Contacto: que la proyecta", "Que material tapa la luz en cada punto con sombra de contacto.",
+        { { C(255, 115, 153), "rosa = piel" }, { C(255, 230, 26), "amarillo = pelo" }, { C(38, 89, 255), "azul = tela" }, { C(51, 255, 51), "verde = otro (pelota, botin)" }, { kGrayAny, "oscuro = sin sombra de contacto" } } },
+    { 526, 0, 5, "Contacto: distancia al que la proyecta", "A que distancia esta lo que tapa la luz.",
+        { { C(0, 51, 255), "azul = pegado (0 cm)" }, { C(0, 255, 0), "verde = 10 cm" }, { C(255, 255, 0), "amarillo = 20 cm" }, { C(255, 0, 0), "rojo = 30 cm o mas" }, { kGrayAny, "oscuro = sin sombra de contacto" } } },
+    { 526, 0, 6, "Contacto: regla de cada punto", "Que regla usa cada punto que recibe la sombra.",
+        { { C(255, 115, 153), "rosa = piel" }, { C(38, 89, 255), "azul = tela" }, { C(128, 128, 128), "gris = otra parte del personaje" }, { C(51, 255, 51), "verde = pasto / resto (v3)" },
+          { C(255, 0, 255), "magenta = el rayo mide menos de 1 px (lejos: no hace nada)" }, { C(0, 0, 0), "negro = no corrio (a la sombra o sin sol)" } } },
+    { 526, 0, 7, "Contacto: largo del rayo en pantalla", "Cuantos pixeles de pantalla mide el rayo de la sombra de contacto (cuanto detalle puede ver).", { { -1, "negro = 0 px, blanco = 128 px o mas" } } },
     { 12, 3, 5, "Nubes (ejes y opacidad)", "Los ejes del cielo y cuanta nube hay en cada direccion.", { { -1, "se ve sobre el cielo" } } },
     { 12, 3, 6, "Cascadas del sol", "Que cascada del mapa de sombras usa cada pixel. Cada cascada cubre mas metros con menos detalle.",
         { { C(255, 38, 38), "rojo = cascada 1 (cerca, la mas fina)" }, { C(38, 255, 38), "verde = cascada 2 (media)" }, { C(51, 102, 255), "azul = cascada 3 (lejos)" }, { C(77, 77, 77), "gris = fuera del mapa de sombras" },
@@ -142,6 +153,15 @@ static const View kViews[] = {
         "Shader 619b86cb5691cdce (composicion). Lee: t0 G-buffer de normal, bits altos del canal Z (la cara lo escribe desde face_trm)." },
     { 615, 0, 25, "Material: canal W", "El cuarto canal del G-buffer de material tal como llega (marca la pelota y otros materiales especiales).", { { -1, "blanco = 1, negro = 0" } },
         "Shader 619b86cb5691cdce (composicion). Lee: t1 G-buffer de material, canal W." },
+    // (15/12 tc7k1c) LUZ DE AMBIENTE POR JUGADOR (655): sondas de luz por jugador (config.cpp UpdatePlayerSkySH)
+    { 615, 0, 26, "Ambiente por jugador: reparto", "Sobre cada jugador, cuanto y de que color le toca a la luz de ambiente segun hacia donde mira cada pixel: cielo arriba, pasto al sol abajo, tribunas a los costados (fila 655).",
+        { { C(115, 115, 115), "gris medio = igual que el juego" }, { C(150, 190, 240), "claro / celeste = mira al cielo" }, { C(90, 150, 60), "verde = mira al pasto al sol" }, { C(40, 40, 40), "oscuro = tribuna o pasto a la sombra" },
+          { C(217, 26, 217), "magenta = jugador SIN sonda (lejos, fuera de las 8 mas cercanas o 655 apagada)" }, { C(255, 128, 0), "naranja = tiene sonda pero la oclusion nueva (613) no corrio" }, { kGrayAny, "gris oscuro = no es jugador" } },
+        "Shader 619b86cb5691cdce (composicion), bloque 613 (mP655). Lee: filas 656..720 que escribe la DLL (config.cpp UpdatePlayerSkySH) y t29 mapa de sombras para el pasto al sol." },
+    { 615, 0, 27, "Ambiente por jugador: que sonda", "Que sonda de luz toma cada jugador (un color por jugador) y cuanto pasto al sol tiene a sus pies (mas oscuro = pasto a la sombra).",
+        { { C(242, 64, 51), "rojo = sonda 1 (la mas cerca de la camara)" }, { C(51, 191, 242), "celeste = sonda 2" }, { C(242, 217, 38), "amarillo = sonda 3" }, { C(77, 230, 89), "verde = sonda 4" },
+          { C(191, 102, 242), "violeta = 5, naranja = 6, azul = 7, blanco = 8" }, { C(217, 26, 217), "magenta = jugador sin sonda" }, { kGrayAny, "gris = no es jugador" } },
+        "Shader 619b86cb5691cdce (composicion), PESProbeFind / PESProbeGround. Lee: filas 664 + 8 i (centro y radio de la sonda i) y t29 mapa de sombras." },
     // (15/12 tc7k1c, Agustin: "una prueba de antialiasing con vistas debugs reales") el resolve del TAA con sus valores de este cuadro
     { 641, 3, 1, "Antialiasing: bordes que suaviza", "Los pixeles donde el antialiasing por bordes (y331) promedia a lo largo del borde antes de mezclar con la historia.",
         { { C(242, 31, 26), "rojo = borde suavizado a pleno" }, { C(255, 235, 38), "amarillo = borde suavizado a medias" }, { kGrayAny, "gris = sin borde (o textura fina: hojas, red, costuras, que no se tocan)" } },
@@ -313,6 +333,12 @@ static void ViewLines(const View& v) {
         Line(TRS("Mapa horneado: mezcla con la medida del sol y642 = %.2f, curvatura z642 = %.2f, solo plantilla w642 = %.0f"), P642[1], P642[2], P642[3]);
         LineC(SkinOwnOn() ? kOk : kDim, TRS("Mapas propios por jugador (mapas_piel): %s  |  oclusion propia x645 = %.0f (1 = apagada), fuerza y645 = %.2f"), TRS(SkinOwnOn() ? "prendidos" : "apagados"), P645[0], P645[1]);
         LineC(kDim, "%s", TRS("El SSS de pantalla solo actua de cerca; de lejos la piel usa la pre-integrada de las pasadas del sol.")); }
+    if (v.idx == 615 && (v.val == 26 || v.val == 27)) {   // (15/12 tc7k1c) luz de ambiente por jugador
+        const float* P = g_cfg.live[655]; const float* I = g_cfg.live[656];
+        LineC(P[3] > 0.5f ? kBad : kOk, TRS("Ambiente por jugador w655 = %.0f%s  |  reparto x655 = %.2f (0 = 1)  |  tribuna y655 = %.2f  |  deja cielo 47 / pasto 42 / piel 259: z655 = %.0f"), P[3], P[3] > 0.5f ? TRS(" (APAGADO)") : "", P[0], P[1], P[2]);
+        if (I[3] > 0.5f) LineC(kOk, TRS("Sondas en este cuadro: %.0f  |  luz que llega al pasto Eg = %.2f  |  cielo / sol = %.2f"), I[0], I[1], I[2]);
+        else LineC(kBad, "%s", TRS("Sin sondas en este cuadro: hace falta sol (cielo fisico 525 prendido), de dia y en partido / repeticion"));
+        LineC(kDim, "%s", TRS("La sonda reparte la luz de ambiente que ya pone el juego (no la suma): cielo arriba, pasto al sol abajo, tribunas a los costados.")); }
     if (v.idx == 615 && v.val >= 22 && v.val <= 25) LineC(kDim, "%s", TRS("Valor crudo del G-buffer del juego en este cuadro (despues de lo que escriben los shaders del mod en cada material)."));
     if (v.idx == 641 && v.comp == 3) {   // (15/12 tc7k1c) antialiasing
         const float* P = g_cfg.live[332]; const float* P331 = g_cfg.live[331]; const float* P440 = g_cfg.live[440]; const float* P454 = g_cfg.live[454]; const float* P497 = g_cfg.live[497];

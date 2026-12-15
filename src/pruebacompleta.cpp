@@ -271,7 +271,7 @@ struct PcTema { const char* name; const char* slug; const char* secs; const char
 // (08/12 xkjcco) seccion Debug: sondas de datos de cada tema (datos_para_claude\sonda.csv)
 enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr };   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
 static const PcTema kTemas[] = {
-    { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades|tipo lumen|ssgi", "", "pasto", true, false, false },
+    { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades|tipo lumen|ssgi", "", "pasto|contacto", true, false, false },
     { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
     { "Piel", "piel", "piel|sudor", "piel|tono", "", "piel", false, false, false },
     { "SSS (luz dentro de la piel)", "sss", "", "sss|dispersi|ambiente sobre la piel|brillo de piel|contraluz|rubor|piel fina", "", "piel", true, false, false },
@@ -364,12 +364,14 @@ static std::string ViewLabel(const DebugParam& d, float v) {
     static const char* const k615[] = { "", "oclusion final", "luz de ambiente (blanco) o de sol (negro)", "oclusion de entrada", "oclusion del juego", "GTAO sola", "capsulas", "micro sombras",
         "oclusion del brillo", "materiales", "sombra del sol que llega", "luz difusa sin texturas", "brillo solo", "sombra del juego contra la del mapa", "pasto: sombra entre hojas (rojo = tapada)", "pasto: luz en las puntas (rojo gana, azul pierde)",
         "SSS alcance por zona", "SSS contra luz directa (rojo gana, azul pierde)", "SSS capas del perfil que se resuelven", "mapa de la cara grosor", "mapa de la cara curvatura", "mapa de la cara oclusion propia",
-        "material aspereza", "material fuerza del brillo", "material translucidez", "material canal W" };
+        "material aspereza", "material fuerza del brillo", "material translucidez", "material canal W",
+        "ambiente por jugador reparto (magenta = sin sonda)", "ambiente por jugador que sonda" };
     static const char* const k429[] = { "", "luz difusa", "luz especular", "normales", "normales de mundo", "albedo", "profundidad", "oclusion", "sombra del sol", "solo luz", "material" };
     const int i = (int)lroundf(v);
-    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 25) return std::string("luz real ") + k615[i];
+    if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 27) return std::string("luz real ") + k615[i];
     if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
+    if (d.idx == 526 && i >= 3 && i <= 7) { static const char* const k526[] = { "cuanto oscurece (rojo)", "que la proyecta", "distancia al que la proyecta", "regla de cada punto", "largo del rayo" }; return std::string("contacto ") + k526[i - 3]; }   // (15/12 tc7k1c)
     if (d.idx == 641 && d.comp == 3 && i >= 1 && i <= 3) { static const char* const kAA[] = { "", "bordes que suaviza", "movimiento de cada pixel", "mezcla con el cuadro anterior" }; return std::string("antialiasing ") + kAA[i]; }
     if (d.idx == 107 && d.comp == 3 && i >= 1 && i <= 8) {   // (15/12 tc7k1c) cada vista del pasto con su nombre
         static const char* const k107[] = { "", "UV del atlas", "desgaste y oclusion de la mata", "normal de la hoja", "lejos (rojo) / cerca (verde)", "sombra real que leen las hojas",

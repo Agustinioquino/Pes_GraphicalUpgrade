@@ -253,6 +253,16 @@ void main(
 #else
   float2 uvD = v2;       // 5ce3: una sola UV
 #endif
+  // (14/12 azl302) con el torso soldado al ultimo anillo del cuello queda a la vista la punta de abajo del cuello de la cara
+  // (la V sobre el esternon, y 1.385 a 1.47). Konami la mapeo aplastada en las ultimas filas de la textura (v 0.98 a 0.998: 37
+  // texeles para 8.5 cm, rayas verticales) porque quedaba tapada. Ahi, debajo de v 0.98 se lee en espejo hacia arriba estirado
+  // x4 (la piel del cuello de mas arriba, con su escala). Solo adelante y abajo (fundido suave: y 1.48 -> 1.45, z 0.085 -> 0.105);
+  // las caras con el cuello en otro lugar de la textura (FIFA) no llegan a esa v.
+  if (pR.w > 9.0 && pR.y < 1.48 && pR.z > 0.085) {
+    float vG = smoothstep(1.48, 1.45, pR.y) * smoothstep(0.085, 0.105, pR.z);
+    if (v2.y > 0.98) v2.y = lerp(v2.y, 0.98 - (v2.y - 0.98) * 4.0, vG);
+    if (uvD.y > 0.98) uvD.y = lerp(uvD.y, 0.98 - (uvD.y - 0.98) * 4.0, vG);
+  }
   float4 r0,r1,r2,r3,r4;
   uint4 bitmask, uiDest;
   float4 fDest;
