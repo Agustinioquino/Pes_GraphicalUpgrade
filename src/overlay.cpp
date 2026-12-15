@@ -3265,6 +3265,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
             MvPhotoHud(ImGui::GetForegroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), h);
         }
     }
+    CamNombreDraw();   // (15/12 eupfdr) nombre de la camara arriba a la izquierda, solo en la repeticion (camnombre.cpp)
     if (camFree) SolGizmoDraw(GetForegroundWindow() == s_hwnd && !g_menuTyping);   // (06/12 rsuxni) sol libre: L lo coloca desde la camara libre, icono tipo luz de Blender
     if (lightIcons) DrawEditorLightIcons();
     if (sunCompass && !g_menuOpen) DrawSunCompass();

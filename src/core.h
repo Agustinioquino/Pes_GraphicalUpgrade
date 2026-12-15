@@ -206,6 +206,7 @@ struct Config {
     int menuHelp = 1; bool menuAdvanced = false, menuCols = true; int menuSize = 0; float menuAlpha = 0.85f; bool menuGlass = true, menuFont = true; int menuAutoSave = 0; bool menuVisual = true, menuPad = true, menuPadDraw = true; int menuPadStyle = 0; unsigned menuPadColor = 0;   /* (14/11 d) menu_mando_estilo 0 automatico (segun los iconos del juego) 1 PS5 2 PS4 3 Xbox; menu_mando_color RRGGBB (vacio = el de cada mando) */   /* (14/11) [PES21FX] menu_vistas (tarjetas con dibujos que se tocan + animaciones), menu_mando (leer el mando en el menu), menu_mando_dibujo (dibujo del mando al abrir el menu) */   // (08/11) menu_autoguardar 0 no, 1 al soltar (1 s), 2 cada 10 s; [PES21FX] menu_ayuda / menu_avanzado / menu_columnas / menu_tamano / menu_opacidad / menu_vidrio / menu_letra (overlay.cpp)
     int replayBar = 1; /* (14/11 l) ya no dibuja barra: clic sobre la del juego */                         // (14/11 9vcq5h) barra propia de la repeticion con el mouse (repeticion.cpp) ([PES21FX] repeticion_barra)
     int replayCut = 1;                         // (14/11 9vcq5h) desenfoque de movimiento corto en los cortes de la repeticion ([PES21FX] repeticion_corte)
+    int camName = 1;                           // (15/12 eupfdr) nombre de la camara arriba a la izquierda en la repeticion ([PES21FX] camara_nombre, camnombre.cpp)
     int replayCutMs = 300;                     // (14/11 9vcq5h) cuanto dura ese desenfoque ([PES21FX] repeticion_corte_ms, 100..1000)
     int menuMouse = 1;                         // (11/11) mouse en los menus nativos del juego (menumouse.cpp): 0 apagado, 1 prendido ([PES21FX] mouse_menus)
     int menuMouseDelay = 2;                    // (11/11 v2) cuadros de retraso de la flecha, para que vaya junto con la fila marcada ([PES21FX] mouse_menus_retraso, 0..4)
@@ -510,6 +511,8 @@ void SolEditorPresent();
 void SolLibreShadow(void* plugin);   // PluginShadow::vf7 despues del original
 void SolLibreSun();                  // PluginSunlight::vf8 antes del original
 void SolGizmoDraw(bool front);       // (06/12 rsuxni) solgizmo.cpp: colocar el sol con L desde la camara libre + icono tipo luz de Blender
+void CamNombreDraw();              // (15/12 eupfdr) camnombre.cpp: nombre de la camara arriba a la izquierda en la repeticion
+const char* CamNombreCorto();       // (15/12 eupfdr) camnombre.cpp: nombre corto de la camara de la repeticion (fotos automaticas) o nullptr
 void BancaPresent();   // (16/11 8z607v) banco de suplentes paso 1 (banca.cpp, fila 516)
 void BanderinPresent(); ID3D11ShaderResourceView* BanderinSRVFor(uint64_t vsHash);   // (14/11 sk9ema) banderin del corner: tela propia con el viento unico (banderin.cpp, fila 514; buffer pes_flag en t111 de los VS ca62006b9e91c070 / ad793f5286a2e699)
 bool RedesNetPos(const float* ref, float out[3]);   // (30/11 sg9jj5) centro de la red simulada mas cerca de ref (la ultima vez que se simulo)
