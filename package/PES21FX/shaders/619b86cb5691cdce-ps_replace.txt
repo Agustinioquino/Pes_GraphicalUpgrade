@@ -1086,9 +1086,21 @@ void main(
         float grT = smoothstep(0.25, 0.50, (mxT - mnT) / max(mxT, 1e-4)) * step(a0.r, a0.g) * step(a0.b, a0.g);   // verde con color: ni cal ni pintura
         float lowT = saturate((60.0 - IniParams.Load(int2(111,0)).w) / 50.0);
         float kT = (P647.y > 0.001 ? clamp(P647.y, 0.0, 2.0) : 1.0) * (0.55 + 0.65 * lowT) * shT * grT * saturate((80.0 - zT) / 50.0);   // entero hasta 30 m, nada a 80 m (de lejos seria ruido que titila)
-        float gT = pow(qT, 0.7 * kT);   // probado sobre sus capturas del 15/12: lo mas claro / la mediana 1.85 -> 2.26 (sol a 55 grados)
+        // (15/12 10:08 tc7k1c, Agustin: "las puntas con el sol dependen de la altura del pasto pq no se percibe un cambio con la luz de
+        // frente") hasta aca no miraba DONDE esta el sol respecto de la camara: igual de frente que a contraluz. En el cesped real:
+        //  - A CONTRALUZ (sol delante de la camara, detras del pasto) la hoja fina deja pasar la luz: las puntas brillan amarillo verdoso /
+        //    dorado y el fondo entre hojas queda mas hondo (cada hoja tapa a las de atras y ademas se ve su cara a la sombra)
+        //  - CON EL SOL DE FRENTE (detras de la camara) se ven las caras al sol: menos sombra entre hojas y un brillo claro y parejo
+        // bT = contraluz 0..1, fT = sol de frente 0..1 (coseno entre la mirada y la direccion al sol, en vista)
+        float2 sT = uvC * float2(2, -2) + float2(-1, 1);
+        float3 vT = normalize(float3((sT - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zT, zT));
+        float cVT = dot(vT, normalize(pLc_dir.xyz));
+        float bT = smoothstep(0.05, 0.75, cVT), fT = smoothstep(0.10, 0.80, -cVT);
+        float gT = pow(qT, 0.7 * kT * (1.0 + 0.9 * bT - 0.35 * fT));   // probado sobre sus capturas del 15/12: lo mas claro / la mediana 1.85 -> 2.26 (sol a 55 grados)
         float tipW = saturate((qT - 1.0) * 2.0) * saturate(kT) * (P647.z > 0.001 ? clamp(P647.z, 0.0, 2.0) : 1.0);
-        r2.xyz *= gT * lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.03, 0.82), tipW);
+        float3 tipC = lerp(float3(1.10, 1.03, 0.82), float3(1.32, 1.22, 0.62), bT);              // contraluz: luz que cruza la hoja (amarillo verdoso)
+        tipC = lerp(tipC, float3(1.08, 1.06, 0.94), fT);                                          // de frente: brillo claro, casi neutro
+        r2.xyz *= gT * lerp(float3(1.0, 1.0, 1.0), tipC, saturate(tipW * (1.0 + 0.8 * bT + 0.4 * fT)));
         pesVGrT = float3(saturate((gT - 1.0) * 2.0) + tipW * 0.5, saturate(gT * 0.5), saturate((1.0 - gT) * 2.0));   // 615 = 15: rojo / amarillo = punta que gana luz, azul = fondo que pierde, verde = sin cambio
       }
     } }
