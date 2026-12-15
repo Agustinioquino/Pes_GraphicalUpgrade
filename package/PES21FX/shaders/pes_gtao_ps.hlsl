@@ -43,6 +43,22 @@ float3 DecN(float2 uv) {
   return n;
 }
 
+// normal geometrica reconstruida de la profundidad en uv (z = LinZ(uv)): de cada lado el vecino mas parecido en profundidad.
+// ok = false si no hay vecinos validos (borde)
+float3 NgAt(float2 uv, float z0, float3 V, out bool ok) {
+  float2 pxn = m_renderBuffer.zw;
+  float3 Pc = PosV(uv, z0);
+  float zL = LinZ(uv - float2(pxn.x, 0)), zR = LinZ(uv + float2(pxn.x, 0)), zU = LinZ(uv - float2(0, pxn.y)), zD = LinZ(uv + float2(0, pxn.y));
+  float3 dx = abs(zR - z0) < abs(z0 - zL) ? PosV(uv + float2(pxn.x, 0), zR) - Pc : Pc - PosV(uv - float2(pxn.x, 0), zL);
+  float3 dy = abs(zD - z0) < abs(z0 - zU) ? PosV(uv + float2(0, pxn.y), zD) - Pc : Pc - PosV(uv - float2(0, pxn.y), zU);
+  float3 Ng = cross(dx, dy);
+  float tolN = 0.05 * z0;
+  ok = dot(Ng, Ng) > 1e-14 && min(abs(zR - z0), abs(z0 - zL)) < tolN && min(abs(zD - z0), abs(z0 - zU)) < tolN;
+  if (!ok) return float3(0, 0, -1);
+  Ng = normalize(Ng); if (dot(Ng, V) < 0) Ng = -Ng;
+  return Ng;
+}
+
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float4 P = IniParams.Load(int2(132, 0));
   float d0 = inDepth.SampleLevel(sPoint, uv, 0).x;
@@ -61,15 +77,29 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // superficie real de la profundidad, sombreaba esos dibujos (curvas oscuras en el cuello, la oreja y la camiseta).
   // De cada lado se toma el vecino mas parecido en profundidad (no cruza bordes). Si no hay vecinos validos, la del G-buffer.
   float3 N = DecN(uv);
-  { float2 pxn = m_renderBuffer.zw;
-    float zL = LinZ(uv - float2(pxn.x, 0)), zR = LinZ(uv + float2(pxn.x, 0)), zU = LinZ(uv - float2(0, pxn.y)), zD = LinZ(uv + float2(0, pxn.y));
-    float3 dx = abs(zR - z0) < abs(z0 - zL) ? PosV(uv + float2(pxn.x, 0), zR) - Pc : Pc - PosV(uv - float2(pxn.x, 0), zL);
-    float3 dy = abs(zD - z0) < abs(z0 - zU) ? PosV(uv + float2(0, pxn.y), zD) - Pc : Pc - PosV(uv - float2(0, pxn.y), zU);
-    float3 Ng = cross(dx, dy);
-    float tolN = 0.05 * z0;
-    if (dot(Ng, Ng) > 1e-14 && min(abs(zR - z0), abs(z0 - zL)) < tolN && min(abs(zD - z0), abs(z0 - zU)) < tolN) {
-      Ng = normalize(Ng); if (dot(Ng, V) < 0) Ng = -Ng;
-      N = Ng;
+  { bool okC; float3 NgC = NgAt(uv, z0, V, okC);
+    if (okC) {
+      N = NgC;
+      // (15/12 tc7k1c, Agustin: "que las sombras en la tela no se muestren cuadrados") la normal reconstruida es PLANA por
+      // triangulo: en la camiseta y el cuello el GTAO marcaba las caras de la malla (triangulos de 2-4 cm). Se promedia con la
+      // normal geometrica de 16 vecinos en dos anillos de ~1.75 y 3.5 cm (en pixeles segun la distancia) que esten sobre el
+      // mismo plano (no cruza bordes) y que no doblen mas de ~50 grados (no borra pliegues de verdad).
+      {
+        float2 pxn = m_renderBuffer.zw;
+        float pxmN = 1.0 / max(2.0 * abs(m_projectionParam.x) * z0 * pxn.x, 1e-5);
+        float rN = clamp(0.035 * pxmN, 1.5, 40.0);
+        float tolP = 0.012 + 0.002 * z0;
+        float3 acc = NgC;
+        [unroll] for (int k = 0; k < 16; k++) {
+          float a = (float)k * 0.7853982 + (k >= 8 ? 0.3926991 : 0.0);
+          float2 uvk = uv + float2(cos(a), sin(a)) * (k >= 8 ? rN : 0.5 * rN) * pxn;
+          float zk = LinZ(uvk);
+          if (zk < 0.05 || abs(dot(PosV(uvk, zk) - Pc, NgC)) > tolP) continue;
+          bool okk; float3 nk = NgAt(uvk, zk, V, okk);
+          if (okk && dot(nk, NgC) > 0.64) acc += nk;
+        }
+        N = normalize(acc);
+      }
     } }
   // radio en pantalla: metros -> pixeles a esta profundidad
   float radiusM = P.z > 0.02 ? P.z : 0.6;
