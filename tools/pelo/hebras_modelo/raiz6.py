@@ -7,7 +7,7 @@
 # largo distinto por hebra):
 #   1. RAIZ: cada hebra larga baja hasta el craneo con una curva (sale derecha de la piel y dobla hacia el peinado).
 #   2. CAPA DE ABAJO: hebras nuevas que nacen del craneo en la zona con pelo, suben hasta la cascara y siguen la direccion del peinado.
-#   3. PUNTAS: cada hebra se afina desde la mitad hasta el 6 % en la punta y un tercio de las hebras queda mas corto (puntas desparejas).
+#   3. PUNTAS segun la zona: pelo largo de arriba afinado al 12 % y con largos desparejos; costados y nuca (maquina) con punta recta.
 #   4. GROSOR POR ZONA: fibra entera arriba y en la coronilla, mas fina en los costados, sienes y nuca, +-12 % al azar por hebra.
 #   5. PELOS NUEVOS: hebras cortas y finas (crecimiento nuevo) que se despegan del peinado.
 # Solo toca hebras largas (pelo de la cabeza). Uso: python3 raiz6.py entrada.npz salida.npz [hebras de abajo = 9000]
@@ -42,8 +42,13 @@ def zona(p):                                                             # groso
     y = p[..., 1]; z = p[..., 2]
     k = 0.70 + 0.30 * sm((y - 1.715) / 0.075)                            # costados y sienes mas finos, arriba y coronilla enteros
     return k * (1.0 - 0.10 * sm((0.0 - z) / 0.03) * sm((1.74 - y) / 0.04))   # nuca: la mas fina
-def perfil(s, s0):                                                       # ancho de raiz a punta: raiz 0.85, entero, y desde s0 baja al 6 %
-    return np.where(s < s0, 0.85 + 0.15 * np.clip(s / 0.15, 0, 1), 1.0 - 0.94 * (np.clip(s - s0, 0, 1) / (1 - s0)) ** 1.3)
+def perfil(s, s0, tip=0.06):                                             # ancho de raiz a punta: raiz 0.85, entero, y desde s0 baja hasta "tip"
+    return np.where(s < s0, 0.85 + 0.15 * np.clip(s / 0.15, 0, 1), 1.0 - (1.0 - tip) * (np.clip(s - s0, 0, 1) / (1 - s0)) ** 1.3)
+# (2a vuelta, Agustin 11:48: "algunas puntas no le convencen para ciertas partes del pelo") PUNTA SEGUN LA ZONA Y EL LARGO: el pelo corto de
+# los costados y la nuca esta cortado a maquina = punta recta (queda al 55 % del ancho y recien se afina en el ultimo cuarto, sin acortar);
+# solo el pelo largo de arriba (tijera, puntas gastadas) se afina de verdad (al 12 %) y tiene largos desparejos.
+def punta(zk, L):                                                        # 0 = punta recta de maquina .. 1 = punta fina de pelo largo
+    return float(sm((zk - 0.78) / 0.18) * sm((L - 0.016) / 0.014))
 out = {k: [] for k in ('V', 'N', 'T', 'UV', 'UV2', 'W', 'sid')}; FF = []; nv = 0; nid = 0; stat = dict(raiz=0, corta=0, nodos=0)
 def emit(p, hw, rows, fl):                                               # p, hw: nodos; rows: fila (vertice izquierdo) de donde copia cada nodo
     global nv, nid
@@ -57,7 +62,8 @@ for i in range(ns):
     p = P[a[i]:b[i]].copy(); hw = HW[a[i]:b[i]].copy(); rows = np.arange(st[i], en[i], 2); ROOT[i] = p[0]; TAN[i] = nz(p[-1] - p[0])
     if not largo[i] and p[0][1] < 1.70: emit(p, hw, rows, flip[i]); continue          # barba, patillas bajas, cejas: como estan
     d = arc(p); s = d / d[-1]
-    if largo[i] and rng.random() < 0.34:                                              # punta mas corta: se corta entre el 6 y el 22 % del largo
+    pk = punta(zona(p[0]), d[-1])
+    if largo[i] and rng.random() < 0.34 * pk:                                              # punta mas corta: se corta entre el 6 y el 22 % del largo
         cut = 1 - rng.uniform(0.06, 0.22); k = max(3, int(np.searchsorted(s, cut)) + 1)
         if k < len(p): p = p[:k]; hw = hw[:k]; rows = rows[:k]; d = d[:k]; s = d / d[-1]; stat['corta'] += 1
     base = np.median(np.linalg.norm(hw, axis=1)[(s > 0.2) & (s < 0.7)]) if ((s > 0.2) & (s < 0.7)).any() else np.linalg.norm(hw, axis=1).max()
@@ -67,7 +73,7 @@ for i in range(ns):
         tt = (np.arange(kk) / kk)[:, None]; ext = (1 - tt) ** 3 * r0 + 3 * (1 - tt) ** 2 * tt * c1 + 3 * (1 - tt) * tt ** 2 * c2 + tt ** 3 * p[0]
         p = np.vstack([ext, p]); hw = np.vstack([np.repeat(hw[:1], kk, 0), hw]); rows = np.r_[np.repeat(rows[:1], kk), rows]; stat['raiz'] += 1; stat['nodos'] += kk
         d = arc(p); s = d / d[-1]
-    if largo[i]: hw = nz(hw) * (WK * base * kz * perfil(s, rng.uniform(0.45, 0.65)))[:, None]
+    if largo[i]: hw = nz(hw) * (WK * base * kz * perfil(s, rng.uniform(0.45, 0.65) + 0.25 * (1 - pk), 0.55 - 0.43 * pk))[:, None]
     emit(p, hw, rows, flip[i])
 print('%d hebras largas bajadas al craneo (+%d nodos), %d con la punta mas corta' % (stat['raiz'], stat['nodos'], stat['corta']))
 # ---- capa de abajo: hebras nuevas que nacen del craneo y suben hasta la cascara del peinado
@@ -81,7 +87,7 @@ for q in sel:
     p = Q[q] - n * 0.0004 + n * h * (1 - (1 - s) ** 2) + flow * Lh * s ** 1.5 + sd * wob * s
     tg = nz(np.gradient(p, axis=0)); ang = rng.uniform(0, 3.14); side = nz(np.cross(tg, n)) * np.cos(ang) + nz(np.cross(tg, np.cross(tg, n))) * np.sin(ang)
     rg = np.arange(st[g], en[g], 2); rows = rg[np.round(np.linspace(0, (len(rg) - 1) * 0.6, 4)).astype(int)]
-    base = np.median(np.linalg.norm(HW[a[g]:b[g]], axis=1)); hw = side * (WK * base * zona(Q[q]) * rng.uniform(0.8, 1.1) * perfil(s[:, 0], rng.uniform(0.4, 0.6)))[:, None]
+    base = np.median(np.linalg.norm(HW[a[g]:b[g]], axis=1)); hw = side * (WK * base * zona(Q[q]) * rng.uniform(0.8, 1.1) * perfil(s[:, 0], rng.uniform(0.5, 0.7), 0.35))[:, None]
     emit(p, hw, rows, False); nu += 1
 print('%d hebras nuevas en la capa de abajo' % nu)
 # ---- pelos nuevos: hebras cortas y finas que se despegan (crecimiento nuevo)
