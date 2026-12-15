@@ -16,14 +16,19 @@ def cat(a,b):
 kb=B['kind']; main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid']),sub(B,kb<2,loc(B['W'][kb<2],0)))
 brow=sub(B,kb==2,loc(B['W'][kb==2],1))
 jobs=[]         # (datos, desde, hasta, grupo de huesos)
-c=0; nv=len(main['V'])
-while c<nv:
-    e=min(c+MAXV,nv)
-    if e<nv:
-        while main['sid'][e]==main['sid'][e-1]: e-=1
-    jobs.append((main,c,e,0)); c=e
-jobs.append((brow,0,len(brow['V']),1))
-if (kb==3).any(): lashm=sub(B,kb==3,loc(B['W'][kb==3],2)); jobs.append((lashm,0,len(lashm['V']),2))
+MAXI=65520      # (v7) el juego guarda la cantidad de indices de cada malla en 16 bits: con mas de 65535 dibuja solo el resto (se veia un 20 % del pelo)
+def partir(D,g):
+    nv=len(D['V']); f0=np.sort(D['F'][:,0]); c=0
+    while c<nv:
+        e=min(c+MAXV,nv); base=np.searchsorted(f0,c)
+        while True:
+            if e<nv:
+                while D['sid'][e]==D['sid'][e-1]: e-=1
+            if (np.searchsorted(f0,e)-base)*3<=MAXI: break
+            e=int(f0[base+MAXI//3])
+        assert e>c; jobs.append((D,c,e,g)); c=e
+partir(main,0); partir(brow,1)
+if (kb==3).any(): lashm=sub(B,kb==3,loc(B['W'][kb==3],2)); partir(lashm,2)
 nextra=len(jobs)-1
 E=fed.Fed(open(SRC,'rb').read()); b=E.b0
 e1=bytes(b[3][0x30*MI:0x30*MI+0x30]); fidx=struct.unpack_from('<H',e1,8)[0]; lod=struct.unpack_from('<Q',e1,0x18)[0]
@@ -61,7 +66,7 @@ tv=tf=0
 for mi,D,a,z,Fc,g in chk:
     y=sp.read_mesh(G,mi); At={vf['usage']:sp.decode(vf,sp.get_attr(y,vf)) for vf in y['vfs']}; mat,grp=struct.unpack_from('<HH',G.d,y['entry']+4)
     e=np.abs(At[0]-D['V'][a:z]).max(); eu=(np.abs(At[8]-D['UV'][a:z])*2048).max()
-    good=e<1e-6 and eu<1.1 and (At[1].sum(1)==255).all() and mat==0 and grp==g and At[7].max()<len(G.groups[grp]) and (y['faces']==Fc).all()
+    good=e<1e-6 and eu<1.1 and y['nvert']<=MAXV and y['faces'].size<=MAXI and (At[1].sum(1)==255).all() and mat==0 and grp==g and At[7].max()<len(G.groups[grp]) and (y['faces']==Fc).all()
     print('  malla %d: %d vertices, %d caras, grupo de huesos %d | error %.1g m, UV %.2f tex -> %s'%(mi,y['nvert'],len(y['faces']),grp,e,eu,'bien' if good else 'MAL')); ok&=bool(good); tv+=y['nvert']; tf+=len(y['faces'])
 print('  total hebras: %d vertices, %d triangulos en %d mallas'%(tv,tf,len(chk)))
 ok&=G.strings==F0.strings and G.bones==F0.bones and G.groups==F0.groups

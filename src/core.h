@@ -785,7 +785,7 @@ bool MouthMaskOn(); ID3D11RenderTargetView* MouthMaskBegin(ID3D11RenderTargetVie
 ID3D11ShaderResourceView* MouthMaskSRV(); void MouthMaskPresent(); void MouthMaskReloadShaders();
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): direccion real de cada hebra para la luz del sol (t61 de las pasadas del sol)
 bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss);
-ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders();
+ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders(); ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount);   // (15/12 q6o44g) marca el pelo de un modelo con hebras reales (b13 del replay)
 extern std::atomic<const char*> g_initStep; extern std::atomic<unsigned long long> g_initStepT;   // (14/12 tc7k1c) paso de enganche en curso (hooks.cpp), lo mira el vigia
 bool SkinBakeOn(); void SkinBakeAddPiece(int id, const float* ps, UINT nv, const uint32_t* tri, size_t nIdx, UINT vmin, const float* uv0, const float* uv1, const float* nrm); void SkinBakeForget(int id); ID3D11ShaderResourceView* SkinBakeForDraw(int meshId, const void* tex, const void* ib, bool uv1); void SkinBakePresent(); int ExprLastMeshId();   // (14/12 tc7k1c) skinbake.cpp: grosor y curvatura horneados por cara en el juego
 bool SkinOwnOn(); ID3D11ShaderResourceView* SkinOwnGet(const std::string& id); void SkinOwnReload();   // (14/12 q6o44g) mapas de piel propios de una cara (fila 645)

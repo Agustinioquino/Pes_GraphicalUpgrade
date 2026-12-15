@@ -87,6 +87,23 @@ ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell,
     return s_rtv;
 }
 
+// (15/12 q6o44g, Agustin: "por ahora esto solo para la cara de messi", "apoyate del dll") MODELOS CON HEBRAS REALES: un dibujo de pelo con
+// 60000 indices o mas es una malla de hebras del modelo (las tarjetas de una cara no llegan; el juego dibuja hasta 65535 por malla). Se
+// recuerda su textura de pelo (t0) y todo dibujo de pelo con esa textura (tambien las mallas chicas: cejas, pestanas, resto) se marca
+// en el buffer de hebras (b13 del PS, pes_hairtan.hlsli) para que la luz del sol lo trate como hebras de verdad.
+static void* s_modelTex[16] = {}; static int s_modelTexN = 0; static ID3D11Buffer* s_flagCB[2] = {};
+ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount) {
+    ID3D11ShaderResourceView* t0 = nullptr; c->PSGetShaderResources(0, 1, &t0);
+    void* res = nullptr; if (t0) { ID3D11Resource* r = nullptr; t0->GetResource(&r); res = r; if (r) r->Release(); t0->Release(); }
+    std::lock_guard<std::mutex> lk(s_mx);
+    bool model = false; for (int i = 0; i < s_modelTexN; i++) if (s_modelTex[i] == res) { model = true; break; }
+    if (!model && res && idxCount >= 60000) { s_modelTex[s_modelTexN < 16 ? s_modelTexN++ : 15] = res; model = true;
+        Log("pelo con hebras: modelo con hebras reales visto (malla de %u indices); su pelo se marca para la luz de hebras", idxCount); }
+    for (int k = 0; k < 2; k++) if (!s_flagCB[k]) { const float v[4] = { (float)k, 0, 0, 0 }; D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_SUBRESOURCE_DATA sd{}; sd.pSysMem = v; if (FAILED(g_dev.dev->CreateBuffer(&bd, &sd, &s_flagCB[k]))) s_flagCB[k] = nullptr; }
+    return s_flagCB[model ? 1 : 0];
+}
+
 // SRV para las pasadas del sol (nullptr si esta apagado o todavia no hay textura limpia)
 ID3D11ShaderResourceView* HairStrandSRV() {
     if (!HairStrandOn() || !s_clean.load()) return nullptr;
