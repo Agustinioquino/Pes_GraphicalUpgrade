@@ -390,6 +390,7 @@ void main(
   // === PES21 (19/10) ojos realistas (2): cornea con Fresnel, reflejo en espacio de pantalla y brillo nitido.
   // x90 detalle del iris, y90 reflejo de la cornea, z90 nitidez del brillo, w90 on/off
   float dbgSh = 0.0;   // (14/12) vista 641 = 3
+  float tearM = 0.0;   // (15/12) menisco de lagrima del parpado de abajo (v2, x635 != 1)
   if (P90.w > 0.5) {
     float irisM = irisIn;
     // sombra del parpado/limbo sobre el iris (ambient occlusion suave en el borde)
@@ -529,13 +530,42 @@ void main(
       // la normal del globo), suave (35 %) y recien desde que el globo mira bien hacia arriba; sin sombra de comisuras ni de abajo.
       // con el ojo abierto (8-9 mm de abertura, globo de 12 mm de radio) la normal visible va de -0.35 a +0.35 contra el arriba del
       // mundo: la sombra entra desde 0.12 (tercio superior del ojo) y es plena en 0.40 (justo bajo el parpado)
-      float shUp = smoothstep(0.12, 0.40, upN) * sunUp;
-      float sh = saturate(shUp * lidK) * 0.22;
+      // (15/12, Agustin: "puedes mejorar el sombreado de los ojos y su oclusion?") x635 = 1 deja lo del 14/12 (banda 22 % con el sol).
+      // OCLUSION DEL PARPADO v3 (como la simulacion del hilo del pelo, prev4.py): el globo esta hundido entre los parpados. La distancia
+      // al borde del parpado sale de la normal del globo contra el arriba del mundo (12 mm de radio: 0.083 de normal = 1 mm); el borde
+      // de arriba se toma en upN 0.36 y el de abajo en -0.34 (ojo abierto normal). Arriba: oclusion de ambiente + sombra de contacto del
+      // parpado y las pestanas, 45 % pegado al borde y cae a la mitad en ~1.3 mm (no depende del sol: el parpado tapa el cielo igual);
+      // abajo: contacto fino del 20 % en 0.8 mm. Por encima / debajo del borde supuesto queda el valor del borde (no oscurece de mas
+      // si el parpado esta mas abierto o mas cerrado). y636 = fuerza.
+      float sh;
+      bool eyeV3 = IniParams.Load(int2(635,0)).x < 0.5;
+      if (eyeV3) {
+        float dTop = max(0.36 - upN, 0.0) * 12.0;          // mm bajo el borde del parpado de arriba
+        float dBot = max(upN + 0.34, 0.0) * 12.0;          // mm sobre el borde del de abajo
+        float occTop = 0.45 * exp(-dTop / 1.9);
+        float occBot = 0.20 * exp(-dBot / 0.8);
+        sh = saturate((1.0 - (1.0 - occTop) * (1.0 - occBot)) * lidK);
+        // MENISCO DE LAGRIMA: tira mojada de ~0.3 mm sobre el borde del parpado de abajo; brilla con el reflejo del entorno y la luz
+        // diferida la ve lisa (rugosidad minima). Solo de cerca (de lejos es menos que un pixel y titilaria).
+        tearM = exp(-pow(dBot / 0.30, 2.0)) * smoothstep(0.15, 0.6, eyeNear + 0.3);
+      } else {
+        float shUp = smoothstep(0.12, 0.40, upN) * sunUp;
+        sh = saturate(shUp * lidK) * 0.22;
+      }
       dbgSh = sh;   // (14/12 08:19) 0.35 -> 0.22: con el velo del reflejo la mitad de arriba quedaba muy oscura
       float sclK2 = saturate(1.0 - irisIn);
       float3 shTint = lerp(float3(1, 1, 1), float3(1.0, 0.90, 0.86), sclK2 * 0.7);          // blanco en sombra: calido, no gris
       base *= lerp(float3(1, 1, 1), shTint, sh) * (1.0 - sh);
       refl *= 1.0 - 0.5 * sh;
+      if (eyeV3) {
+        // ESCLEROTICA: no es blanco papel (albedo real 0.6-0.7) y se pone rosada hacia los lagrimales y las comisuras (vasos de la
+        // conjuntiva), desde 1.6 radios del iris hasta 3.2
+        float pinkT = saturate((irisR - 1.6) / 1.6) * sclK2;
+        base *= lerp(1.0, 0.90, sclK2) * (1.0 - pinkT * float3(0.03, 0.13, 0.15));
+        // lagrima: un poco mas clara y con el reflejo del entorno (el cubo del juego) en la tira mojada
+        base *= 1.0 + 0.10 * tearM;
+        refl += eyeRefl * tearM * 0.6 * (1.0 - 0.5 * sh);
+      }
     }
     o0.xyz = base + refl;
     // brillo del sol/focos sobre la cornea: rugosidad baja donde hay cornea (lo resuelve la luz diferida del juego).
@@ -546,6 +576,7 @@ void main(
     // humedad: la esclerotica tambien brilla (ojo mojado); 0 = como el juego
     float scl = (1 - irisM) * saturate(P92.y);
     o2.x = lerp(o2.x, max(0.13, min(o2.x, 0.2)), scl * 0.8);
+    o2.x = lerp(o2.x, 0.13, saturate(tearM));   // (15/12) menisco de lagrima: liso como el agua
   }
     {
     // === PES21 ojos: esclerotica menos blanca, anillo limbal, iris con mas color, cornea mojada ===
@@ -562,14 +593,13 @@ void main(
       o2.y = max(o2.y, 0.55);
     }
   }
-  return;
   // (14/12 hilo padre tc7k1c / 68b8mw, Agustin: "faltan vistas de diagnosticos para los ojos") x641: VISTAS DE LOS OJOS, en falso color
   // como luz propia (o4, aditiva: se lee igual con sol o a la sombra; el albedo va a negro). Nunca se guarda en el ini.
   //  1 = iris y pupila con el radio REAL que se usa: rojo = pupila que se ve, verde = iris (anillos cada 0.25 del radio), linea blanca
   //      = borde del iris (radio 1), azul tenue = blanco del ojo
   //  2 = luz que recibe cada ojo: rojo = luz de la escena medida por la DLL (x93), verde = cuanto se marca el detalle (detLit),
   //      azul = cuanto mira ese ojo hacia la luz
-  //  3 = sombra del parpado de arriba (v2): blanco = nada, rojo = sombra (x4 para que se vea)
+  //  3 = oclusion de los parpados (v2): blanco = nada, rojo = sombra (x2 para que se vea); azul = menisco de lagrima (15/12)
   { float dv = IniParams.Load(int2(641, 0)).x;
     if (dv > 0.5) {
       float3 dc;
@@ -584,10 +614,12 @@ void main(
         float fc = dot(eyeL, eyeL) > 0.5 ? saturate(dot(eyeL, normalize(v7.xyz)) * 0.5 + 0.5) : 0.0;
         dc = float3(saturate(P93.x), detLit, fc);
       } else {
-        float shv = saturate(dbgSh * 4.0);
+        float shv = saturate(dbgSh * 2.0);   // (15/12) x2 (la oclusion nueva llega a 45 %); azul = menisco de lagrima
         dc = lerp(float3(1, 1, 1), float3(1, 0.05, 0.05), shv);
+        dc = lerp(dc, float3(0.1, 0.3, 1.0), saturate(tearM));
       }
       o0.xyz = 0.0;
       o4.xyz = dc * 0.8;
     } }
+  return;
 }
