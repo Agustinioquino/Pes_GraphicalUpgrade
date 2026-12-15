@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 723;   // (15/12 tc7k1c) 722 = SSS EN LA TEXTURA DEL CUERPO (skintex.cpp + pes_bodytex_*, aa7d t48 / t49 / b8: x = 1 apaga, y cuanto 0 = 1, z cuerpos con cuadro valido (lo escribe la DLL), w reservado)
+constexpr int kParamCount = 757;   // (15/12 vsm0dc) 723 = PLIEGUES DE LA REMERA SEGUN LA POSE (musculo.cpp ShirtPoseFrame + pes_shirtpose.hlsli, t47 pes_pliegues_remera.dds: x = 1 apaga, y fuerza 0 = 1, z = 1 todas las camisetas (0 = solo tela 2 = Argentina), w prueba 1..5); 724..756 las escribe la DLL (724 cabecera, 725 + i jugador i)
+// antes: constexpr int kParamCount = 723;   // (15/12 tc7k1c) 722 = SSS EN LA TEXTURA DEL CUERPO (skintex.cpp + pes_bodytex_*, aa7d t48 / t49 / b8: x = 1 apaga, y cuanto 0 = 1, z cuerpos con cuadro valido (lo escribe la DLL), w reservado)
 // antes: constexpr int kParamCount = 722;   // (15/12 q6o44g) 721 = MAPA DE OPACIDAD DE 4 CAPAS DEL PELO CON HEBRAS (headshadow.cpp + hooks.cpp HairDomReplay + pes_hairdom.hlsli, t63: x fuerza 0 = 1, y fondo de la ultima capa en mm 0 = 40, w = 1 apaga)
 // antes: constexpr int kParamCount = 721;   // (15/12 tc7k1c) 655 = LUZ DE AMBIENTE POR JUGADOR (config.cpp UpdatePlayerSkySH + 619b: x fuerza del reparto 0 = 1, y lado de la tribuna 0 = 1, z 1 = deja tambien cielo 47 / pasto 42 / piel 259, w = 1 apaga; fila vacia = prendido); 656..720 = las escribe la DLL (656 info, 657 + 8 i: sonda i = 27 coeficientes + centro)
 // antes: constexpr int kParamCount = 655;   // (15/12 tc7k1c) 654 = PIEL ROJEZ EN REPOSO Y SEBO EN MANCHAS (5ce3: x rojez 0 = 0.35, y manchas de brillo 0 = 1, z corte del brillo en el poro 0 = 1, w = 1 apaga)
@@ -539,6 +540,7 @@ float WindHeightK(const WindHeight& hp, float h);   // viento a la altura h (m) 
 void WindFrame(float (*p)[4], double tReal);   // (13/11 sk9ema) viento unico: filas 494 / 495 (wind.cpp), despues de la fila 157
 void SolLibreFrame(float (*p)[4], double t);
 bool SolLibreRealSun(float& azDeg, float& elDeg);   // (14/11) sol del partido para el menu (con g_cfgMutex tomado)   // UpdateTimeParams
+void ShirtPoseFrame(float (*p)[4], double t);   // (15/12 vsm0dc) pliegues de la remera segun la pose (musculo.cpp): filas 724..756; UpdateTimeParams
 void SudorFrame(float (*p)[4], double t);      // (13/11) sudor 2 por jugador (sudor.cpp): filas 460..492; UpdateTimeParams
 float SudorMedio();                            // sudor medio 0..1 de los personajes (tela mojada)
 void SolEditorMotorScene(void* mainScene);   // (17/11 23:25) sol propio en la escena principal mientras el Motor la usa; nullptr = apagarlo
