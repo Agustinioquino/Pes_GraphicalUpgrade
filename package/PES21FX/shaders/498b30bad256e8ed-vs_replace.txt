@@ -1780,6 +1780,29 @@ void main(
       o1.w = saturate(o1.w * (1.0 + 0.25 * pesFlatK * (1.0 - pesFlip)) * (1.0 - 0.35 * pesFlatK * pesFlip));
     }
   }
+  // (15/12, Agustin: "se pierden las lineas desde ciertos angulos bajos, en camara cercana"; captura 050741_sol13: a 8-15 m con la camara
+  // baja la linea sale en rayitas) con la vista rasante el rayo que mira la linea entra al pasto por ARRIBA de la cal, pasa entre las puntas
+  // pintadas (pocas, finas) y pega en hojas verdes que nacen DETRAS de la linea: solo quedaban algunas hojas blancas. La pintura real se tira
+  // desde arriba y cubre la capa de arriba del pasto: lo que se ve sobre la linea es cal. Ahora cada vertice mira la cal donde el rayo de la
+  // camara que pasa por el entra a la capa de arriba del pasto (corrido hacia la camara (alto que le falta hasta arriba) / tan(angulo), tope
+  // 50 cm): la parte baja de esas hojas de detras se pinta y la linea queda continua, del ancho real, a la altura de las puntas. De arriba el
+  // corrimiento es 0 (igual que antes) y solo corre con vista rasante (< ~30 grados). Solo color (o3 y la marca de o5.w), no mueve hojas
+  if (pesV3 && P295.x > 0.5 && pesFarK <= 0.0) {
+    float3 eyeL = cb2[20].xyz;
+    float yV = max(r6.y, 0.0);
+    float2 dxzL = eyeL.xz - r6.xz; float hzL = length(dxzL);
+    float tanL = (eyeL.y - yV) / max(hzL, 1e-3);
+    float kLow = 1.0 - smoothstep(0.45, 0.70, tanL);
+    if (pesIsExt) kLow *= smoothstep(30.0, 60.0, pesPx);
+    if (kLow > 0.001 && eyeL.y > yV + 0.05 && hzL > 0.05) {
+      float sL = min(max(pesHref - yV, 0.0) / max(tanL, 0.02), 0.50);
+      float2 pE = r6.xz + dxzL / hzL * sL;
+      float2 uvE = pE * cb4[1].xy + cb4[1].zw;
+      float covE = max(g_tex_mask.SampleLevel(g_samplerLinear_Clamp_s, uvE, 0).x, g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, uvE, 0).w);
+      covE *= PESLineWearK(pE, pesLiveW);
+      pesPaint = max(pesPaint, smoothstep(0.30, 0.55, covE) * kLow);
+    }
+  }
   if (pesPaint > 0.001) {   // (27/10 h) hoja pintada por la linea: blanco crema de la pintura (w295), por encima de zonas, seco y color del suelo
     float pb = P295.w > 0.05 ? P295.w : 0.72;   // (27/10 i) 0.85 -> 0.72: paradas al sol rasante reciben mas luz que el suelo y salian blancas quemadas
     // (11/11 h, referencia de Agustin: "el color de las lineas") natural: cal BLANCA (no crema) y un poco mas clara (tope 0.84)
