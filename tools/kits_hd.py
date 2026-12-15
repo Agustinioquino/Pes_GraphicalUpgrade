@@ -66,11 +66,105 @@ def color_layers(rgb, mask):
     return q * mask
 
 
-def kit_maps(bsm, scale, escudo_box):
-    """-> (escudo RGBA, detalle RGBA, material RGBA, vista RGB) en la resolucion de bsm"""
+def box_mask(h, w, box):
+    x0, y0, x1, y1 = box
+    m = np.zeros((h, w), bool); m[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = True
+    return m
+
+
+def paste_photo(rgb, foto, fbox, kbox):
+    """(15/12) estampado desde una FOTO del kit real (ej. el parche de campeon): recorta fbox de la foto, lo calza en el contorno
+    del mismo estampado del kit (kbox), iguala color y brillo con el del kit y lo pega con borde suave. rgb = kit en 4K (0..1)."""
+    h, w = rgb.shape[:2]
+    km = print_mask_in_box(rgb, kbox)
+    if km.sum() < 50: print('   foto: estampado no encontrado en', kbox); return rgb
+    ys, xs = np.nonzero(km); ky0, ky1, kx0, kx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    fh, fw = foto.shape[:2]
+    fm = print_mask_in_box(foto, fbox)
+    if fm.sum() < 50: print('   foto: estampado no encontrado en la foto', fbox); return rgb
+    ys, xs = np.nonzero(fm); fy0, fy1, fx0, fx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    size = (kx1 - kx0, ky1 - ky0)
+    crop = np.asarray(Image.fromarray((foto[fy0:fy1, fx0:fx1] * 255).astype(np.uint8)).resize(size, Image.LANCZOS), np.float32) / 255
+    cm = np.asarray(Image.fromarray(fm[fy0:fy1, fx0:fx1].astype(np.uint8) * 255).resize(size, Image.BILINEAR), np.float32) / 255
+    kk = km[ky0:ky1, kx0:kx1]
+    dst = rgb[ky0:ky1, kx0:kx1]
+    sel = (cm > 0.5) & kk
+    if sel.sum() > 20:   # mismo color medio y contraste que el estampado del kit (la foto tiene otra luz)
+        for c in range(3):
+            fs, ks = crop[..., c][sel], dst[..., c][sel]
+            crop[..., c] = (crop[..., c] - fs.mean()) / max(fs.std(), 1e-3) * ks.std() * 0.9 + ks.mean()
+        # el tono lo manda el kit (la foto viene mas saturada): luminancia de la foto con el color medio del kit
+        lum = crop @ np.array([0.299, 0.587, 0.114], np.float32)
+        kc = dst[sel].mean(0); kl = float(kc @ np.array([0.299, 0.587, 0.114], np.float32))
+        crop = np.clip(crop * 0.35 + (lum[..., None] / max(kl, 1e-3)) * kc * 0.65, 0, 1)
+    def solido(m):   # la pieza mas grande con los agujeros rellenos = la silueta del parche (sin manchas sueltas del fondo)
+        lab, n = ndimage.label(m)
+        if n > 1: m = lab == (np.argmax(ndimage.sum(m, lab, range(1, n + 1))) + 1)
+        return ndimage.binary_fill_holes(m)
+    kk = solido(kk)
+    cmb = ndimage.binary_erosion(solido(cm > 0.5), iterations=2)   # sin el borde con el fondo de la foto
+    # donde el contorno del kit es mas grande que el de la foto: se rellena con el pixel de la foto mas cercano (no asoma el viejo)
+    _, (iy, ix) = ndimage.distance_transform_edt(~cmb, return_indices=True)
+    crop = crop[iy, ix]
+    alpha = ndimage.gaussian_filter(ndimage.binary_dilation(kk, iterations=1).astype(np.float32), 0.8)[..., None]   # silueta del kit: nada de la foto fuera de ella
+    out = rgb.copy(); out[ky0:ky1, kx0:kx1] = np.clip(dst * (1 - alpha) + crop * alpha, 0, 1)
+    print('   foto pegada en %d x %d px' % size)
+    return out
+
+
+def print_mask_in_box(rgb, box):
+    """estampado sin alfa (kits de Dream Patch: escudo pintado en el color) dentro de la caja --escudo: lo que se separa del color de
+    fondo de alrededor. Sin caja no se adivina: en estos kits la trama y las rayas tienen tanto borde como un escudo (probado 14/12)."""
+    h, w = rgb.shape[:2]
+    x0, y0, x1, y1 = box
+    ys, ye, xs, xe = int(y0 * h), int(y1 * h), int(x0 * w), int(x1 * w)
+    pad = max(8, (ye - ys) // 2)
+    Y0, Y1, X0, X1 = max(0, ys - pad), min(h, ye + pad), max(0, xs - pad), min(w, xe + pad)
+    win = rgb[Y0:Y1, X0:X1]
+    ring = np.ones(win.shape[:2], bool); ring[ys - Y0:ye - Y0, xs - X0:xe - X0] = False
+    sm = np.stack([ndimage.gaussian_filter(win[..., c], 1.5) for c in range(3)], -1)
+    # colores de la tela alrededor (rayas incluidas): 4 centros por k-medias; estampado = lejos de todos
+    pts = sm[ring][:: max(1, int(ring.sum()) // 4000)]
+    cen = pts[np.linspace(0, len(pts) - 1, 4).astype(int)].copy()
+    for _ in range(12):
+        lab = np.argmin(((pts[:, None] - cen[None]) ** 2).sum(-1), 1)
+        for k in range(len(cen)):
+            if (lab == k).any(): cen[k] = pts[lab == k].mean(0)
+    dist = np.sqrt(((sm[..., None, :] - cen[None, None]) ** 2).sum(-1)).min(-1)
+    d = dist > 0.12
+    d = ndimage.binary_closing(ndimage.binary_opening(d, iterations=1), iterations=2)
+    lab, n = ndimage.label(d)   # fuera las lineas finas largas (borde de una raya de la tela, no es estampado)
+    for i, ss in enumerate(ndimage.find_objects(lab)):
+        if ss is None: continue
+        bh, bw = ss[0].stop - ss[0].start, ss[1].stop - ss[1].start
+        if max(bh, bw) / max(1, min(bh, bw)) > 6: d[lab == i + 1] = False
+    m = np.zeros((h, w), bool); m[Y0:Y1, X0:X1] = d
+    inb = np.zeros((h, w), bool); inb[ys:ye, xs:xe] = True
+    return m & inb
+
+
+# (15/12) tipos de tela de cada estampado (B del material; el shader pes_prints.hlsli les da relieve y brillo propios)
+TIPOS = {'vinilo': 0.2, 'metal': 0.5, 'termo': 0.66, 'bordado': 1.0}   # termo y bordado = valores del 14/12 (kits ya instalados)
+MAT_TIPO = {   # factor de rugosidad (R), factor de brillo (G): 0.5 = como el juego
+    'vinilo': (0.40, 0.75), 'termo': (0.42, 0.68), 'metal': (0.28, 0.95), 'bordado': (0.62, 0.30)}
+
+
+def kit_maps(bsm, scale, escudo_box, zonas=None):
+    """-> (escudo RGBA, detalle RGBA, material RGBA, vista RGB) en la resolucion de bsm. zonas = [(tipo, caja)] para kits sin alfa"""
     h, w = bsm.shape[:2]
     a = bsm[..., 3]
     mask = ndimage.binary_opening(a > 0.5, iterations=1)
+    ztipo = None
+    if zonas:   # (15/12) cada zona marcada a mano con su tipo de tela
+        ztipo = np.full((h, w), '', object)
+        zm = np.zeros((h, w), bool)
+        for t, bx in zonas:
+            m = print_mask_in_box(bsm[..., :3], bx) if mask.mean() < 0.0005 else (mask & box_mask(h, w, bx))
+            ztipo[m] = t; zm |= m
+        mask = zm
+        escudo_box = None
+    elif mask.mean() < 0.0005 and escudo_box:   # (14/12) kits de Dream Patch: alfa vacia, el escudo viene pintado en el color
+        mask = print_mask_in_box(bsm[..., :3], escudo_box)
     lab, n = ndimage.label(mask)
     rgb = bsm[..., :3]
     lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
@@ -80,6 +174,8 @@ def kit_maps(bsm, scale, escudo_box):
         x0, y0, x1, y1 = escudo_box
         box = np.zeros((h, w), bool); box[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = True
         crest = mask & box
+    if ztipo is not None:
+        crest = ztipo == 'bordado'
     elif n:
         best, bs = 0, -1.0
         sizes = ndimage.sum(np.ones_like(lum), lab, range(1, n + 1))
@@ -103,13 +199,16 @@ def kit_maps(bsm, scale, escudo_box):
     ex, ey = normal_from_height(hc, 6.0); dx, dy = normal_from_height(hd, 5.0)
     cov_c = ndimage.gaussian_filter(crest.astype(np.float32), 0.7) * 0.9
     cov_d = ndimage.gaussian_filter(rest.astype(np.float32), 0.7) * 0.85
-    # (14/12) B = altura (mapa de desplazamiento, fila 644 del shader): 0 tela, 1 = 1.2 de altura de aca (igual que kits_hd_altura.py)
-    esc = np.stack([ex, ey, np.clip(hc / 1.2, 0, 1) * crest, cov_c], -1)
+    esc = np.stack([ex, ey, np.clip(hc / 1.2, 0, 1) * crest, cov_c], -1)   # (14/12) B = altura (fila 644)
     det = np.stack([dx, dy, np.clip(hd / 1.2, 0, 1) * rest, cov_d], -1)
     # material: bordado aspero y sin brillo; impreso / silicona algo mas liso y con brillo; tela sin cambio (A = 0)
     m = np.zeros((h, w, 4), np.float32); m[..., 0] = 0.5; m[..., 1] = 0.5
     m[crest, 0] = 0.62; m[crest, 1] = 0.30; m[crest, 2] = 1.0; m[crest, 3] = 0.9
-    m[rest, 0] = 0.38; m[rest, 1] = 0.70; m[rest, 2] = 0.66; m[rest, 3] = 0.8
+    m[rest, 0] = 0.42; m[rest, 1] = 0.68; m[rest, 2] = TIPOS['termo']; m[rest, 3] = 0.8
+    if ztipo is not None:
+        for t, (r, g) in MAT_TIPO.items():
+            zz = ztipo == t
+            if zz.any(): m[zz, 0] = r; m[zz, 1] = g; m[zz, 2] = TIPOS[t]; m[zz, 3] = 0.9
     m[..., 3] = ndimage.gaussian_filter(m[..., 3], 0.7)
     vista = rgb.copy() * 0.5
     vista[crest] = vista[crest] * 0.4 + np.array([0.9, 0.1, 0.1]) * 0.6
@@ -127,7 +226,7 @@ def atlas_maps(atl):
     cov = ndimage.gaussian_filter(mask.astype(np.float32), 0.7) * 0.95
     nrm = np.stack([nx, ny, np.clip(hgt / 1.2, 0, 1) * mask, cov], -1)   # (14/12) B = altura
     m = np.zeros(atl.shape[:2] + (4,), np.float32); m[..., 0] = 0.5; m[..., 1] = 0.5
-    m[mask, 0] = 0.40; m[mask, 1] = 0.75; m[mask, 2] = 0.33; m[mask, 3] = 0.9   # vinilo
+    m[mask, 0] = 0.40; m[mask, 1] = 0.75; m[mask, 2] = TIPOS['vinilo']; m[mask, 3] = 0.9   # vinilo
     return nrm, m
 
 
@@ -289,10 +388,16 @@ def main():
     ap.add_argument('--modelo', default=''); ap.add_argument('--tile', type=int, default=256); ap.add_argument('--sin-4k', action='store_true')
     ap.add_argument('--escudo', default='', help='x0,y0,x1,y1 (0..1) zona del escudo, para --solo con un kit')
     ap.add_argument('--solo-ordenar', action='store_true', help='solo arma las carpetas por equipo y kit')
+    ap.add_argument('--zonas', default='', help='tipo:x0,y0,x1,y1;... (tipo = bordado / metal / termo / vinilo), para --solo con un kit')
+    ap.add_argument('--foto', default='', help='foto del kit real; --foto-zonas fx0,fy0,fx1,fy1>x0,y0,x1,y1;... (caja en la foto > caja en el kit)')
+    ap.add_argument('--foto-zonas', default='')
     o = ap.parse_args()
     org = os.path.join(o.root, 'originales'); os.makedirs(os.path.join(o.root, 'vistas'), exist_ok=True)
     solo = set(x for x in o.solo.split(',') if x)
     box = tuple(float(v) for v in o.escudo.split(',')) if o.escudo else None
+    zonas = [(z.split(':')[0], tuple(float(v) for v in z.split(':')[1].split(','))) for z in o.zonas.split(';') if z] or None
+    foto = np.asarray(Image.open(o.foto).convert('RGB'), np.float32) / 255 if o.foto else None
+    fz = [tuple(tuple(float(v) for v in p.split(',')) for p in z.split('>')) for z in o.foto_zonas.split(';') if z]
     ia = Ia(o.modelo, o.tile) if o.modelo else None
     cat = catalog(o.root)
     if o.solo_ordenar:
@@ -310,6 +415,8 @@ def main():
             if not o.sin_4k:
                 size = (w * 2, h * 2)
                 rgb = up_rgb(b[..., :3], size, ia) if ia else np.clip(lanczos(b[..., :3], size) * 1.25 - blur(lanczos(b[..., :3], size), 1.5) * 0.25, 0, 1)
+                if foto is not None:
+                    for fb, kb in fz: rgb = paste_photo(rgb, foto, fb, kb)
                 big = np.concatenate([rgb, up_alpha(b[..., 3:4], size)], -1)
                 write_dds(out(kid + '_bsm_4k.dds'), mips(big), 99 if srgb else 98)
                 sp = os.path.join(org, kid + '_srm.dds')
@@ -319,7 +426,7 @@ def main():
                 src, scale = big, 2.0
             else:
                 src, scale = b, 1.0
-            esc, det, mat, vista, nc, n = kit_maps(src, scale, box)
+            esc, det, mat, vista, nc, n = kit_maps(src, scale, box, zonas)
             write_dds(out(kid + '_escudo.dds'), mips(esc), 98)
             write_dds(out(kid + '_detalle.dds'), mips(det), 98)
             write_dds(out(kid + '_mat.dds'), mips(mat), 98)
