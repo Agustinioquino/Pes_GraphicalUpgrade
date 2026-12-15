@@ -1990,7 +1990,10 @@ template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& 
         o_SetPS[V](c, hps, nullptr, 0);
         c->OMSetDepthStencilState(hdss, 0);
         c->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+        ID3D11Buffer* oldB13 = nullptr; c->PSGetConstantBuffers(13, 1, &oldB13);   // (15/12 q6o44g) marca de modelo con hebras reales
+        { ID3D11Buffer* fb = HairStrandModelCB(c, ds.hCnt); c->PSSetConstantBuffers(13, 1, &fb); }
         if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
+        c->PSSetConstantBuffers(13, 1, &oldB13); if (oldB13) oldB13->Release();
         o_OMSetRT[V](c, nrt, rt, dsv);
         o_SetPS[V](c, oldPS, nullptr, 0); if (oldPS) oldPS->Release();
         c->OMSetBlendState(oldBS, oldBF, oldSM); if (oldBS) oldBS->Release();

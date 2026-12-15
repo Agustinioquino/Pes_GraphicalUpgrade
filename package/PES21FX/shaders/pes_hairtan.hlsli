@@ -41,6 +41,8 @@ Texture2D<float4> g_tex_diffuse : register(t0);
 Texture2D<float4> g_tex_diffuse2 : register(t5);
 #endif
 Texture1D<float4> IniParams : register(t120);
+// (15/12 q6o44g) b13 lo pone hairtan.cpp: x = 1 este dibujo es de un MODELO CON HEBRAS reales (hoy solo Messi); sin buffer = 0
+cbuffer cPesHtFlag : register(b13) { float4 g_pesHtFlag; }
 
 float PesHtHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float2 PesHtOct(float3 n)
@@ -147,5 +149,6 @@ float4 main(
 #endif
   float pig = sqrt(saturate(dot(col, float3(0.299, 0.587, 0.114))));
 
-  return float4(PesHtOct(T), pig, (1.0 + 254.0 * jit) / 255.0);
+  // w: 1..127 = numero de hebra de un pelo de tarjetas, 129..255 = lo mismo en un modelo con hebras reales (0 = sin pelo)
+  return float4(PesHtOct(T), pig, (1.0 + 126.0 * jit + (g_pesHtFlag.x > 0.5 ? 128.0 : 0.0)) / 255.0);
 }

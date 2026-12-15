@@ -17,7 +17,7 @@
 // Fila 339 (contraluz del pelo, la de siempre): x fuerza, y densidad, z grosor maximo en cm, w on. Fila 645.w = 1: sin la translucidez real (14/12).
 Texture2D<float4> g_PesHairStrand : register(t61);
 
-struct PesHairS { float3 T; float pig; float jit; bool ok; };
+struct PesHairS { float3 T; float pig; float jit; bool ok; bool model; };   // model: el pelo es de un modelo con hebras reales (lo marca la DLL, hairtan.cpp)
 
 PesHairS PesHairStrandAt(float2 uvG, SamplerState sp)
 {
@@ -30,7 +30,8 @@ PesHairS PesHairStrandAt(float2 uvG, SamplerState sp)
   if (n.z < 0.0) n.xy = (1.0 - abs(e.yx)) * float2(e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0);
   h.T = normalize(float3(n.xy, -n.z) + float3(0, 1e-5, 0));   // la pasada de luz usa la vista con z al reves que el G-buffer (igual que la normal)
   h.pig = s.z;
-  h.jit = saturate((s.w * 255.0 - 1.0) / 254.0);
+  float wv = s.w * 255.0; h.model = wv > 128.5;
+  h.jit = saturate((wv - (h.model ? 129.0 : 1.0)) / 126.0);
   return h;
 }
 
@@ -78,7 +79,8 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   // En el pelo real la luz que choca con una fibra sigue hacia adelante y alumbra a las de abajo (dispersion multiple, Zinke 2008): la
   // sombra propia del pelo cae de a poco con el pelo cruzado (od), no de golpe. Solo cuando lo que tapa el sol es el propio pelo (odK:
   // tribuna u otro jugador siguen dando sombra entera). w645 = 1: como antes.
-  if (IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
+  // (Agustin 08:34: "por ahora esto solo para la cara de messi", "apoyate del dll") solo en pelo de un modelo con hebras reales
+  if (h.model && IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
     float afS = 0.22 + 0.55 * h.pig * h.pig;
     // (Agustin 08:30: "se siente como si el pelo fuera plano, no pelos individuales con cambios de traspaso de la luz") cada hebra queda
     // a otra hondura del mechon: la que asoma recibe casi todo el sol y la de al lado, mas hundida, bastante menos (h.jit = numero de hebra)
