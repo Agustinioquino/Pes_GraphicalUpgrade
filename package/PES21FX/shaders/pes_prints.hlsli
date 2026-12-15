@@ -30,8 +30,9 @@ float PesPrLum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 // (13/12 359zia) texturas propias por kit que carga la DLL (kits_hd.cpp; PES21FX\kits_hd\). Sin archivo el slot llega vacio (0 x 0) y
 // todo queda como antes. Normales: RG = normal de tangente (0.5 = plano, +u / +v del kit), B altura (14/12, fila 644), A = cobertura (cuanto tapa la trama).
 // Material: R = factor del valor 1 del G-buffer (o2.x), G = factor del valor 2 (o2.y): 0.5 = igual que el juego, 0 = nada, 1 = doble;
-// B TIPO DE TELA del estampado (15/12): 0 tela, 0.2 vinilo liso (dorsal), 0.4 termoaplicado con relieve del dibujo (logo de la marca),
-// 0.6 parche metalico (parche de campeon: relieve del dibujo + brillo), 1 bordado (escudo: hilos en satin). A = cuanto se aplica.
+// B TIPO DE TELA del estampado (15/12): 0 tela, 0.2 vinilo liso (dorsal), 0.5 parche metalico (parche de campeon: relieve del dibujo
+// + brillo), 0.66 termoaplicado con relieve del dibujo (logo de la marca; = el valor que ya traian los detalles del 14/12), 1 bordado
+// (escudo: hilos en satin; = el valor del 14/12). A = cuanto se aplica.
 Texture2D<float4> pesKitEscudo  : register(t40);   // normal del escudo (UV del kit)
 Texture2D<float4> pesKitDetalle : register(t41);   // normal de sponsor, marca, costuras y ribetes (UV del kit)
 Texture2D<float4> pesKitMat     : register(t42);   // material del kit (UV del kit)
@@ -222,14 +223,14 @@ void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, floa
     float typ = mt.z, wt = mt.w;
     if (typ > 0.3) cover = max(cover, wt * 0.9);                     // termo, parche y bordado tapan la trama de la tela
     float fp = max(length(dxu), length(dyu));                       // UV por pixel de pantalla
-    if (wt > 0.02 && typ > 0.3 && typ < 0.75 && PesKitHdTex(pesKitBsm4k)) {
-      // termoaplicado (0.4) / parche metalico (0.6): el dibujo en alta hace de altura (dorado claro = alto)
+    if (wt > 0.02 && typ > 0.3 && typ < 0.85 && PesKitHdTex(pesKitBsm4k)) {
+      // parche metalico (0.5) / termoaplicado (0.66): el dibujo en alta hace de altura (dorado claro = alto)
       float tx = 1.0 / 4096.0, fade = saturate(1.6 - fp * 4096.0 * 0.6);
       if (fade > 0.0) {
         float l0 = PesPrLum(pesKitBsm4k.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu).rgb);
         float lu = PesPrLum(pesKitBsm4k.SampleGrad(g_sampler_diffuse_s, uv + float2(tx, 0), dxu, dyu).rgb);
         float lv = PesPrLum(pesKitBsm4k.SampleGrad(g_sampler_diffuse_s, uv + float2(0, tx), dxu, dyu).rgb);
-        float st = typ > 0.5 ? 2.2 : 1.4;
+        float st = typ < 0.58 ? 2.2 : 1.4;
         tilt += float2(l0 - lu, l0 - lv) * st * wt * fade;
       }
     }

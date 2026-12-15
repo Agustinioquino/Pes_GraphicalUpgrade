@@ -144,7 +144,7 @@ def print_mask_in_box(rgb, box):
 
 
 # (15/12) tipos de tela de cada estampado (B del material; el shader pes_prints.hlsli les da relieve y brillo propios)
-TIPOS = {'vinilo': 0.2, 'termo': 0.4, 'metal': 0.6, 'bordado': 1.0}
+TIPOS = {'vinilo': 0.2, 'metal': 0.5, 'termo': 0.66, 'bordado': 1.0}   # termo y bordado = valores del 14/12 (kits ya instalados)
 MAT_TIPO = {   # factor de rugosidad (R), factor de brillo (G): 0.5 = como el juego
     'vinilo': (0.40, 0.75), 'termo': (0.42, 0.68), 'metal': (0.28, 0.95), 'bordado': (0.62, 0.30)}
 
