@@ -47,7 +47,7 @@ def build_fmdl(op, length):
     F0 = Fmdl(src); M0 = SP.read_mesh(F0, 0); M1 = SP.read_mesh(F0, 1)
     V, UV, Fc, ys = assemble(op, length)
     weld = weld_index(V)
-    N = vnormals(V, Fc, weld); T, tw = tangents(V, Fc, UV, N)
+    N = vnormals(V, Fc, weld); T, tw = tangents(V, Fc, UV, N); tw = -tw  # (15/12) signo de la binormal como Fox: las mallas de Konami guardan w = -(el de tangents()); con el signo al reves el relieve sale invertido en v en el juego
     # tangente soldada en la costura (promedio) para que no se vea el corte
     TT = np.zeros_like(T); np.add.at(TT, weld, T); T2 = TT[weld]; T2 -= N * (T2 * N).sum(1, keepdims=True); T2 /= np.linalg.norm(T2, axis=1, keepdims=True) + 1e-12
     bi, bw, _ = transfer(V)

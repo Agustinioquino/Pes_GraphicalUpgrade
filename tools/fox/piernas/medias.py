@@ -14,6 +14,7 @@ from pesos import transfer
 from exportar import fill_streams
 FPK = '/home/user/w/piernas/fpk/'
 TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627}
+HEM = 0.034                 # (15/12 v3) el puno doblado: la capa de afuera baja 3.4 cm desde el borde
 NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -24,16 +25,33 @@ def seam_angle(m, side):
     u = uv[sel, 0]; lo = u <= np.percentile(u, 3); hi = u >= np.percentile(u, 97)
     a = np.angle(np.exp(1j * th[lo]).mean() + np.exp(1j * th[hi]).mean()) % (2 * np.pi)
     return a
-def heights(T):
-    ys = [0.055]
-    while ys[-1] < T - 1e-4:
-        y = ys[-1]; ys.append(y + (0.005 if y > T - 0.035 or abs(y - 0.543) < 0.06 else 0.008))
-    ys[-1] = T; return np.array(ys)
+def heights(T, ln='middle'):
+    """(15/12 v3) anillos: cada 4-5 mm en el tobillo (pliegues reales en la malla) y arriba (puno doblado), 7 mm en los bordes de la
+    canillera y la rodilla, y la canilla lo que alcance: una malla de la media tiene que quedar < 65535 indices (<= 82 anillos)"""
+    hem = T - HEM
+    def step(y, shin):
+        if y > T - 0.046: return 0.004
+        if 0.085 <= y < 0.235: return 0.004 if ln == 'short' else 0.005
+        if ln != 'short' and 0.37 < y < 0.43: return 0.007
+        if ln == 'long' and abs(y - 0.543) < 0.05: return 0.007
+        return shin
+    for shin in (0.008, 0.009, 0.010, 0.011, 0.012, 0.014, 0.016):
+        ys = [0.055]
+        while ys[-1] < T - 1e-4: ys.append(ys[-1] + step(ys[-1], shin))
+        ys[-1] = T
+        # dobladillo del puno: anillos justos para el escalon redondeado
+        ys = np.sort(np.concatenate([ys, hem + np.array([-0.003, -0.0015, 0.0, 0.0012, 0.0025, 0.004])]))
+        keep = [ys[0]]
+        for y in ys[1:]:
+            if y - keep[-1] > 0.0009: keep.append(y)
+        keep[-1] = T; ys = np.array(keep)
+        if len(ys) <= 82: return ys
+    raise ValueError('demasiados anillos')
 def side_sock(side, ln, sockm):
     D = {op: np.load('pierna_%s_%s.npz' % (op, side)) for op in 'ABC'}
     B = D['B']; ty = B['y']; RC, RF, RSd, th_leg = B['RC'], B['RF'], B['RSd'], B['th']
     seam = seam_angle(sockm, side); th = (TH0 + seam) % (2 * np.pi)
-    T = TOP[ln]; ys = heights(T)
+    T = TOP[ln]; ys = heights(T, ln)
     # forma mas grande de las tres, en los angulos de la media
     def leg_r(op, y):
         RR = D[op]['RR']; i = np.clip(np.searchsorted(ty, y) - 1, 0, len(ty) - 2); t = np.clip((y - ty[i]) / (ty[i + 1] - ty[i]), 0, 1)
@@ -51,7 +69,7 @@ def side_sock(side, ln, sockm):
         env = np.max([leg_r(op, max(y, ty[0])) for op in 'ABC'], 0) if y >= ty[0] else np.zeros(NS)
         # media de Konami por rayos desde el mismo centro (en los angulos th, 4 muestras por segmento)
         thf = (np.repeat(th, 4) + np.tile((np.arange(4) - 1.5) / 4 * 2 * np.pi / NS, NS))
-        rk, _ = radii(sockm['pos'], sockm['faces'], c, np.array([0, 1.0, 0]) if y < 0.20 else n, (thf - 0) % (2 * np.pi), 0.2, f_s=(f, s))
+        rk, _ = radii(sockm['pos'], sockm['faces'], c, n, (thf - 0) % (2 * np.pi), 0.2, f_s=(f, s))   # (15/12 v2) siempre el plano del anillo: cambiar de plano en 0.20 dejaba un escalon en el tobillo
         ok = np.isfinite(rk) & (rk < 0.16)
         rk = np.interp(thf, thf[ok], rk[ok], period=2 * np.pi).reshape(NS, 4).mean(1) if ok.sum() > 10 else np.full(NS, np.nan)
         ENV.append(env); RK.append(rk)
@@ -59,12 +77,17 @@ def side_sock(side, ln, sockm):
     if np.isnan(RK).any():
         for i in range(len(RK)):
             if np.isnan(RK[i]).any(): RK[i] = RK[i - 1] if i else np.nanmean(RK, 0)
+    RK = gaussian_filter(RK, (1.5, 1.0), mode=('nearest', 'wrap'))   # (15/12 v2) sin quiebres entre anillos (Agustin: "formas raras")
     # tela: se apoya en lo saliente y puentea los huecos (no entra en cada surco del musculo)
     sm = gaussian_filter(ENV, (2.5, 2.0), mode=('nearest', 'wrap'))
     tgt = gaussian_filter(np.maximum(ENV, sm), (1.0, 1.0), mode=('nearest', 'wrap')) + 0.0016
-    w = ss(0.14, 0.24, ys)[:, None]
+    # (15/12 v3) abajo de 0.30 la pierna nueva no se dibuja (corte mas bajo 0.316): ahi manda la media de Konami (tobillo que calza en el
+    # botin) y pasa suave a la forma de la pierna; el tope "no atravesar la piel" solo donde hay piel. Antes el tope empezaba en 0.12 con
+    # el borde ensanchado del escaneo (talon) y dejaba un labio en el tobillo.
+    w = ss(0.16, 0.30, ys)[:, None]
     R = (1 - w) * RK + w * tgt
-    R = np.where(ys[:, None] >= ty[0], np.maximum(R, ENV + 0.0012), R)
+    wc = ss(0.27, 0.30, ys)[:, None]
+    R = R + wc * np.maximum(0, ENV + 0.0012 - R)
     # canillera (media y alta): placa rigida de ~3.5 mm adelante de la tibia, 8 cm de ancho, de 0.18 a 0.41; la tela la cubre y
     # marca su borde. Va un poco hacia adentro (la tibia se toca por la cara interna)
     if ln != 'short':
@@ -80,8 +103,23 @@ def side_sock(side, ln, sockm):
         plate = (R0 + 0.0045)[:, None] / np.cos(0.6 * np.clip(a, 0, 0.9))   # placa curva, mas plana que la canilla
         dR = (np.maximum(plate, R + 0.0015) - R) * wy * wa
         R = R + gaussian_filter(dR, (0.8, 0.8), mode=('nearest', 'wrap'))   # la tela puentea el borde de la placa
-    # puno elastico: banda de 2.8 cm un poco mas gruesa, con la costura de abajo marcada
-    R += 0.0008 * ss(T - 0.030, T - 0.026, ys)[:, None] - 0.0005 * np.exp(-((ys - (T - 0.028)) / 0.0018) ** 2)[:, None]
+    # (15/12 v3, Agustin: "pliegues reales en el modelo") pliegues en la malla: el mismo diseno que el mapa (pliegues_medias.py),
+    # ensanchados GEO_BLUR para los anillos de 4-5 mm; el mapa de relieve lleva solo lo fino que falta
+    import pliegues_medias as PL
+    sd = 1.0 if side == 'l' else -1.0
+    TF = np.zeros((len(ys), NS))
+    for i in range(len(ys)):
+        c, f, s_ = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s_
+        TF[i] = np.arctan2(d[:, 0] * sd, d[:, 2])                # angulo desde el frente (+ = afuera), como en el mapa
+    Yg = np.repeat(ys[:, None], NS, 1)
+    dh = PL.height(ln, Yg.ravel(), TF.ravel(), R.ravel(), sd, PL.rng_for(ln, sd), blur=PL.GEO_BLUR, geo=True).reshape(R.shape) / 1000
+    R = R + dh
+    R = R + ss(0.27, 0.30, ys)[:, None] * np.maximum(0, ENV + 0.0008 - R)      # donde hay piel la tela no la atraviesa
+    # (15/12 v3, Agustin: "falta la parte de arriba de la media que se ve en el original, el doblez") PUNO DOBLADO: la capa de afuera
+    # baja 3.4 cm desde el borde y queda 3.5 mm por encima de la media, con el dobladillo redondeado y la media apretada justo debajo
+    hem = T - HEM
+    R += (0.0035 * ss(hem - 0.0012, hem + 0.0012, ys) + 0.0008 * np.exp(-((ys - (hem + 0.0016)) / 0.0011) ** 2)
+          - 0.0003 * np.exp(-((ys - (hem - 0.0022)) / 0.0012) ** 2))[:, None]
     P = []
     for i, y in enumerate(ys):
         c, f, s = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
@@ -89,11 +127,18 @@ def side_sock(side, ln, sockm):
     # borde doblado: arriba del todo la tela vuelve 2.4 mm hacia adentro y baja 1 cm por dentro
     c, f, s = FR[-1]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
     # (el borde de adentro apoya sobre la piel de la forma mas gruesa: no queda hueco oscuro entre media y pierna)
-    rin = np.maximum(leg_r('B', T) + 0.0003, R[-1] - 0.0045)      # apoya sobre la pierna base (B)
-    P.append(c + (0.5 * (R[-1] + rin))[:, None] * d + np.array([0, 0.0010, 0])); P.append(c + rin[:, None] * d)
+    rin = np.maximum(np.max([leg_r(op, T) for op in 'ABC'], 0) + 0.0003, R[-1] - 0.0060)   # (v3) apoya sobre la forma mas grande (C en tension no la atraviesa)
+    # (v3) borde grueso y redondo como el de Konami: punta 1.8 mm arriba, la capa de adentro arranca 0.4 mm arriba del borde
+    P.append(c + (0.5 * (R[-1] + rin))[:, None] * d + np.array([0, 0.0018, 0])); P.append(c + rin[:, None] * d + np.array([0, 0.0004, 0]))
     P.append(c + rin[:, None] * d - np.array([0, 0.010, 0]))
     P = np.array(P); P = np.concatenate([P, P[:, :1]], 1)          # columna repetida (costura de la UV)
     return P, th, seam
+def dll_counts():
+    import glob, re
+    out = set()
+    for f in glob.glob('/home/user/Pes_GraphicalUpgrade/src/*.cpp'):
+        out |= {int(x) for x in re.findall(r'(?<![0-9.x])([0-9]{4,5})u?(?![0-9.])', open(f, errors='ignore').read())}
+    return out | {65280, 65283, 65289}
 def faces_grid(nr, W, lat):
     Fq = []
     for i in range(nr - 1):
@@ -130,6 +175,14 @@ def build(ln):
             uv[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] = uv[top: top + W_] + np.array([0, dv])
         o_ += nr_ * W_
     u2 = (uv2[tri] * b[:, :, None]).sum(1) if uv2 is not None else None
+    # (v3) UV2 de la parte de adentro del borde: arriba de la isla (relieve plano en socks_nrm; antes leia el de afuera y brillaba raro)
+    if u2 is not None:
+        o_ = 0
+        for nr_, W_ in shapes:
+            top = o_ + (nr_ - 4) * W_
+            for k_, dv in ((1, 0.0022), (2, 0.0032), (3, 0.0042)):
+                u2[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] = u2[top: top + W_] - np.array([0, dv])
+            o_ += nr_ * W_
     cl = (col[tri] * b[:, :, None]).sum(1) if col is not None else None
     # pesos: Konami abajo, pierna arriba (por nombre de hueso)
     names = [bn['name'] for bn in F0.bones]; grp = F0.groups[M0['bgroup']]; local = {names[g]: i for i, g in enumerate(grp)}
@@ -148,13 +201,18 @@ def build(ln):
     W_ = KW * (1 - wl)[:, None] + LW * wl[:, None]
     order = np.argsort(-W_, 1)[:, :4]; ww = np.take_along_axis(W_, order, 1); ww /= ww.sum(1, keepdims=True)
     qw = np.floor(ww * 255).astype(int); qw[:, 0] += 255 - qw.sum(1); order = np.where(qw > 0, order, 0)
-    weld = weld_index(V); N = vnormals(V, Fc, weld); Tg, tw = tangents(V, Fc, uv, N)
+    weld = weld_index(V); N = vnormals(V, Fc, weld); Tg, tw = tangents(V, Fc, u2 if u2 is not None else uv, N); tw = -tw
+    # (15/12) el relieve de la media (socks_nrm) se lee con la UV2: las tangentes de Konami siguen la UV2 (|cos| 1.0) y su w es -(el de tangents())
     attrs = {0: V, 2: np.concatenate([N, np.zeros((len(V), 1))], 1), 14: np.concatenate([Tg, tw[:, None]], 1), 1: qw.astype(float), 7: order.astype(float), 8: uv}
     if cl is not None: attrs[3] = cl
     if u2 is not None: attrs[9] = u2
     # (la media alta daba 65280 indices = la boca (mouth.fmdl) y el muslo corto nuevo: la DLL reconoce cada malla por esa cantidad)
     # -> 2 triangulos degenerados (65286; el muslo corto queda en 65283)
-    if ln == 'long': Fc = np.concatenate([Fc, Fc[:1, [0, 0, 0]], Fc[:1, [0, 0, 0]]])
+    # (15/12 v3) con los anillos nuevos el conteo cambia: se rellena con triangulos degenerados hasta no chocar con ningun conteo
+    # que la DLL compara (todos los numeros de 4-5 cifras de src/*.cpp, conservador)
+    used = dll_counts()
+    while len(Fc) * 3 in used: Fc = np.concatenate([Fc, Fc[:1, [0, 0, 0]]])
+    assert len(Fc) * 3 <= 65535, len(Fc) * 3
     out = SP.rebuild(F0, {0: (len(V), Fc, fill_streams(M0, len(V), attrs))})
     return out, dict(nv=len(V), ni=len(Fc) * 3, uv_dist_mm=np.percentile(dist * 1000, [50, 95, 100]).round(1).tolist(), V=V, F=Fc)
 if __name__ == '__main__':

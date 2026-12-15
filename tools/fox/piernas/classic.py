@@ -15,7 +15,7 @@ def build(length, pad_tris):
     old = dict(exportar.CUT); exportar.CUT[length] = CUT_C[length]
     try: V, UV, Fc, ys = assemble('B', length)
     finally: exportar.CUT.update(old)
-    weld = weld_index(V); N = vnormals(V, Fc, weld); T, tw = tangents(V, Fc, UV, N)
+    weld = weld_index(V); N = vnormals(V, Fc, weld); T, tw = tangents(V, Fc, UV, N); tw = -tw  # (15/12) signo de la binormal como Fox: las mallas de Konami guardan w = -(el de tangents()); con el signo al reves el relieve sale invertido en v en el juego
     TT = np.zeros_like(T); np.add.at(TT, weld, T); T2 = TT[weld]; T2 -= N * (T2 * N).sum(1, keepdims=True); T2 /= np.linalg.norm(T2, axis=1, keepdims=True) + 1e-12
     bi, bw, d = transfer(V, live('thigh_%s_classic' % length))
     if pad_tris: Fc = np.concatenate([Fc, np.repeat(Fc[:1, [0, 0, 0]], pad_tris, 0)])   # degenerados: no dibujan nada

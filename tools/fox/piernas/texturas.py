@@ -80,6 +80,12 @@ if __name__ == '__main__':
         yv = A['y'].astype(np.float32); dyr = np.abs(np.gradient(yv, axis=0)) * 1000; dyr = np.where(sel & (dyr > 1e-3), dyr, 1 / PXMM)
         gx = gx + np.gradient(hs, axis=1) * PXMM; gy = gy + np.gradient(hs, axis=0) / dyr
         L[..., 0] += 0.5 * np.clip(hs, -2, 2)          # surcos un poco mas oscuros, tendones un poco mas claros
+    # 4c) (15/12 v3, Agustin: "en el original se percibe cierto efecto de lineas en la piel o poros") detalle fino REAL de la piel
+    #     de Konami (micro_pierna.py: lineas cruzadas, poros) sintetizado en la UV nueva; el del escaneo (vello) queda a la mitad
+    MI = np.load('micro_%d.npz' % N) if os.path.exists('micro_%d.npz' % N) else None
+    KMI = float(os.environ.get('MICRO_K', '1.0'))
+    if MI is not None:
+        gx = 0.5 * gx + KMI * MI['gu']; gy = 0.5 * gy + KMI * MI['gv']
     nm = np.stack([nrm_f[..., 0] - gx, nrm_f[..., 1] - gy, nrm_f[..., 2]], -1); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
     # 5) tonos: media y desvio del color de cada tono de Konami (thigh_N_bsm, pierna en u < 0.5)
     base = L.copy(); bm = base[mask].mean(0); bs = base[mask].std(0)
@@ -89,6 +95,7 @@ if __name__ == '__main__':
         KL = rgb2lab(kk); km, ks = KL.mean(0), KL.std(0)
         T = (base - bm) * np.array([1.0, 1.0, 1.0]) * np.clip(ks / bs, 0.6, 1.4) * 0.5 + (base - bm) * 0.5 + km
         rgb = lab2rgb(T)
+        if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * KMI), 0, 1)   # poros y lineas en el color
         rgba = np.concatenate([rgb, np.ones(rgb.shape[:2] + (1,))], -1)
         F.mips = MTP.encode_chain(F, rgba)
         open(out + 'thigh_%d_bsm.ftex' % t, 'wb').write(F.to_bytes())
@@ -104,8 +111,8 @@ if __name__ == '__main__':
     yy, xx = np.mgrid[0:N, 0:N] / N
     shin = np.clip(1 - np.abs(cav) * 0, 0, 1)
     pores = np.clip(-hp / 6.0, 0, 1)
-    R = np.clip(0.84 + 0.06 * np.clip(-cav, 0, 1) - 0.20 * pores - 0.10 * np.clip(cav, 0, 1), 0.45, 1.0)
-    G = np.clip(0.615 + 0.05 * pores + 0.03 * np.clip(cav, 0, 1), 0.55, 0.70)
+    R = np.clip(0.84 + 0.06 * np.clip(-cav, 0, 1) - 0.10 * pores - 0.10 * np.clip(cav, 0, 1) + (KMI * MI['R'] if MI is not None else 0), 0.40, 1.0)
+    G = np.clip(0.615 + 0.03 * pores + 0.03 * np.clip(cav, 0, 1) + (KMI * MI['G'] if MI is not None else 0), 0.50, 0.75)
     F = Ftex(open(tex_path('thigh_srm'), 'rb').read())
     F.mips = MTP.encode_chain(F, np.stack([R, G, np.zeros_like(R), np.ones_like(R)], -1)); open(out + 'thigh_srm.ftex', 'wb').write(F.to_bytes())
     Image.fromarray((np.stack([R, G, np.zeros_like(R)], -1) * 255).astype(np.uint8)).resize((2048, 2048)).save(out + 'vista_thigh_srm.png')
