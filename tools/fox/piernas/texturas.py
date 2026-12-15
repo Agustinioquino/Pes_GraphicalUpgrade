@@ -87,6 +87,14 @@ if __name__ == '__main__':
     if MI is not None:
         gx = 0.5 * gx + KMI * MI['gu']; gy = 0.5 * gy + KMI * MI['gv']
     nm = np.stack([nrm_f[..., 0] - gx, nrm_f[..., 1] - gy, nrm_f[..., 2]], -1); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
+    # 4d) (15/12 23:39 Agustin: "que el pantalon produzca sombra sobre la pierna") SOMBRA DE CONTACTO DEL SHORT: la sombra del sol del
+    #     juego es de pocos cm por texel y no marca el borde; aca va la oclusion pegada al dobladillo. Todos los shorts (pants_in_sub,
+    #     pants_out_sub, _tight, _inner) terminan en y 0.701 adelante / 0.717 atras en reposo. Baja 8 cm por fuera (hasta -42 % en el borde) y
+    #     adentro del short la piel queda oscura (-57 %): si el short se levanta al correr no aparece piel iluminada de mas.
+    thr = A['th'].astype(np.float32); yy = A['y'].astype(np.float32)   # th en radianes, 0 = frente
+    hem = 0.701 + 0.016 * 0.5 * (1 - np.cos(thr))
+    def _ss(a_, b_, x): t_ = np.clip((x - a_) / (b_ - a_), 0, 1); return t_ * t_ * (3 - 2 * t_)
+    OCC = np.where(mask, 1 - 0.42 * _ss(hem - 0.080, hem + 0.004, yy) ** 1.4 - 0.15 * _ss(hem + 0.004, hem + 0.040, yy), 1).astype(np.float32)
     # 5) tonos: media y desvio del color de cada tono de Konami (thigh_N_bsm, pierna en u < 0.5)
     base = L.copy(); bm = base[mask].mean(0); bs = base[mask].std(0)
     for t in (range(1, 7) if os.environ.get('SOLO_NRM') != '1' else []):
@@ -96,6 +104,7 @@ if __name__ == '__main__':
         T = (base - bm) * np.array([1.0, 1.0, 1.0]) * np.clip(ks / bs, 0.6, 1.4) * 0.5 + (base - bm) * 0.5 + km
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * KMI), 0, 1)   # poros y lineas en el color
+        rgb = rgb * OCC[..., None]                                                                   # sombra de contacto del short
         rgba = np.concatenate([rgb, np.ones(rgb.shape[:2] + (1,))], -1)
         F.mips = MTP.encode_chain(F, rgba)
         open(out + 'thigh_%d_bsm.ftex' % t, 'wb').write(F.to_bytes())
@@ -114,6 +123,7 @@ if __name__ == '__main__':
     R = np.clip(0.84 + 0.06 * np.clip(-cav, 0, 1) - 0.10 * pores - 0.10 * np.clip(cav, 0, 1) + (KMI * MI['R'] if MI is not None else 0), 0.40, 1.0)
     G = np.clip(0.615 + 0.03 * pores + 0.03 * np.clip(cav, 0, 1) + (KMI * MI['G'] if MI is not None else 0), 0.50, 0.75)
     F = Ftex(open(tex_path('thigh_srm'), 'rb').read())
+    R = R * (0.4 + 0.6 * OCC)                     # sin brillo del sol bajo el short
     F.mips = MTP.encode_chain(F, np.stack([R, G, np.zeros_like(R), np.ones_like(R)], -1)); open(out + 'thigh_srm.ftex', 'wb').write(F.to_bytes())
     Image.fromarray((np.stack([R, G, np.zeros_like(R)], -1) * 255).astype(np.uint8)).resize((2048, 2048)).save(out + 'vista_thigh_srm.png')
     # 8) translucidez (2048): mas en la carne, menos sobre la canilla / rotula (relieve convexo fuerte) 

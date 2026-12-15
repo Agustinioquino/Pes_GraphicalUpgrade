@@ -299,7 +299,7 @@ float PesLegBulge(uint vid, float3 rest) {
     // (08/11 j) igual en los bordes de la pierna (tobillo con la media / el botin, arriba con el short): se apaga a 1.5..5 cm del borde
     float fE = smoothstep(-0.201, -0.166, s) * (1.0 - smoothstep(0.259, 0.294, s));
     // (15/12 vcc50i) pierna nueva (tipo 4 / 5): la tension ya la pone la forma C entera (PesLegMorphT); aca queda la mitad
-    return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 0.5 : 1.0);
+    return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0);   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en
@@ -322,7 +322,16 @@ float PesLegMorphT(uint vid, float3 rest, float tvPlayer) {
     float flex = PesLimbFlex(S, Xu, Xl);
     float eff = saturate(PesLimbEffort());
     float3 act = PesLegActMix(left, PesLegAct(flex, PesLimbFlexB(false, S, Xu, Xl), eff));
-    float ten = saturate(max(act.x, max(act.y, act.z)) * kc);
+    // (15/12 23:39 Agustin: "que se agranden ciertos grupos musculares dependiendo del esfuerzo") POR MUSCULO: cada vertice va hacia
+    // C segun la tension de SU grupo (fila 1 de t126: x isquios, y pantorrilla, z cuadriceps; act = cuadriceps, isquios, gemelo).
+    // Lo que no es musculo (rodilla, tibia, tobillo) sigue al promedio de los tres a un tercio. Los pesos son suaves por vertice:
+    // no hay cortes entre grupos.
+    float4 Wv = g_handData.Load(int3(vid, 1, 0));
+    float3 wm = saturate(2.0 * float3(Wv.z, Wv.x, Wv.y));
+    float sw = wm.x + wm.y + wm.z;
+    float own = dot(wm, act) / max(sw, 1e-3);
+    float rest3 = 0.33 * (act.x + act.y + act.z) / 3.0;
+    float ten = saturate(lerp(rest3, own, saturate(sw)) * kc);
     return lerp(tvPlayer, 1.0, ten);
 }
 
