@@ -271,7 +271,7 @@ struct PcTema { const char* name; const char* slug; const char* secs; const char
 // (08/12 xkjcco) seccion Debug: sondas de datos de cada tema (datos_para_claude\sonda.csv)
 enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr };   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
 static const PcTema kTemas[] = {
-    { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades", "", "pasto", true, false, false },
+    { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades|tipo lumen|ssgi", "", "pasto", true, false, false },
     { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
     { "Piel", "piel", "piel|sudor", "piel|tono", "", "piel", false, false, false },
     { "SSS (luz dentro de la piel)", "sss", "", "sss|dispersi|ambiente sobre la piel|brillo de piel|contraluz|rubor|piel fina", "", "piel", true, false, false },
@@ -282,7 +282,7 @@ static const PcTema kTemas[] = {
     { "Kits y ropa", "kits", "kits|ropa", "kits|tela|camiseta|dorsal", "", "ropa", false, false, false },
     { "Torso y cuerpo", "torso", "cuerpo", "torso|cuerpo|musculatura|cuello", "", "piel|esqueleto", false, false, false },
     { "Pelo, cejas y vello", "pelo", "pelo", "pelo|ceja|vello|pesta|barba", "", "cejas|pelo", true, false, false },
-    { "Pasto y cancha", "pasto", "pasto|cancha", "pasto", "", "pasto", false, false, false },
+    { "Pasto y cancha", "pasto", "pasto|cancha", "pasto|cesped", "", "pasto", true, false, false },   // (15/12 tc7k1c) con el sol en varias posiciones (contraluz, sol bajo)
     { "Estadio y publico", "estadio", "estadio", "publico|estadio|carteles", "", "", false, false, false },
     { "Color y post-procesado", "post", "color|post", "", "", "", false, false, false },
     { "Todo el mod (largo)", "todo", "*", "", "", "*", true, true, true },
@@ -364,6 +364,10 @@ static std::string ViewLabel(const DebugParam& d, float v) {
     if (d.idx == 615 && d.comp == 0 && i >= 1 && i <= 13) return std::string("luz real ") + k615[i];
     if (d.idx == 429 && d.comp == 0 && i >= 1 && i <= 10) return std::string("motor ") + k429[i];
     if (d.idx == 614) return "sombra por personaje (damero = usa el atlas)";
+    if (d.idx == 107 && d.comp == 3 && i >= 1 && i <= 8) {   // (15/12 tc7k1c) cada vista del pasto con su nombre
+        static const char* const k107[] = { "", "UV del atlas", "desgaste y oclusion de la mata", "normal de la hoja", "lejos (rojo) / cerca (verde)", "sombra real que leen las hojas",
+            "reaccion a la pelota y los botines", "suelo que copia cada hoja", "hojas pintadas de cal (lineas)" };
+        return std::string("pasto ") + k107[i]; }
     if (d.idx == 12 && d.comp == 3) {   // (14/12 tc7k1c) cada vista de diagnostico con su nombre (antes todas salian con el mismo)
         static const struct { int v; const char* n; } k12[] = { { 2, "solo rebote de luz" }, { 3, "sol y grosor de piel" }, { 4, "sombras de contacto" }, { 5, "nubes" }, { 6, "cascadas del sol" },
             { 7, "sombra del sol con penumbra" }, { 8, "angulo del sol" }, { 9, "luz que cruza la piel" }, { 10, "luz del sol sin texturas" }, { 11, "luz volumetrica sola" }, { 12, "cobertura de sombras" },
