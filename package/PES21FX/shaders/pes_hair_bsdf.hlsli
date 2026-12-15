@@ -73,6 +73,15 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   } else {
     visTT = 0.3 * thin;
   }
+  // (15/12 q6o44g, Agustin con el pelo de hebras en el modelo: "no reacciona a la luz como deberia") con hebras de verdad cada fibra le hace
+  // sombra a la de abajo y casi todo el peinado quedaba en sombra dura: negro y sin dibujo entre hebras (sin el mod se veia mas claro).
+  // En el pelo real la luz que choca con una fibra sigue hacia adelante y alumbra a las de abajo (dispersion multiple, Zinke 2008): la
+  // sombra propia del pelo cae de a poco con el pelo cruzado (od), no de golpe. Solo cuando lo que tapa el sol es el propio pelo (odK:
+  // tribuna u otro jugador siguen dando sombra entera). w645 = 1: como antes.
+  if (IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
+    float afS = 0.22 + 0.55 * h.pig * h.pig;
+    visS = max(visS, odK * exp(-od * (1.0 - afS)) * 0.85);
+  }
 
   // --- los tres lobulos (Marschner con la aproximacion de Karis) ---
   float rough = clamp(roughG, 0.24, 0.6) + (h.jit - 0.5) * 0.08;
