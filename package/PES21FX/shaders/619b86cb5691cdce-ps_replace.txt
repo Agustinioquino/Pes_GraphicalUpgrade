@@ -1730,6 +1730,10 @@ void main(
       float side = saturate(dot(Nrim, Ld) * 0.5 + 0.5);                // el borde que mira al sol
       float F = pow(1.0 - ndv, clamp(RIM.y, 1.5, 6.0));
       float shR = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      // (15/12 tc7k1c, Agustin: "la luz del borde ... no funciona") de espaldas al sol el borde esta en la sombra de su propio cuerpo:
+      // con el sol detras eso es justo donde va el filo. Se toma al sol si la cancha esta al sol (158.w; sin dato = 1)
+      { float scR = IniParams.Load(int2(158, 0)).w > 0.0 ? saturate(IniParams.Load(int2(158, 0)).w * 1.6) : 1.0;
+        shR = max(shR, (1.0 - smoothstep(-0.10, 0.15, dot(Nrim, Ld))) * scR); }
       float3 sunC = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
       float k = F * (0.35 + 0.65 * back) * side * lerp(0.4, 1.0, shR) * max(RIM.x, 0.0) * saturate((80.0 - zsk) / 25.0);
       k = min(k, 0.9);
@@ -2552,7 +2556,13 @@ void main(
         float wbF = saturate((nlG + 0.45) / 0.45) * saturate(1.0 - nlG * 2.0);   // del terminador hacia atras, no del lado al sol
         float melF = PESMelanin(saturate(r7.xyz));                    // 0 piel muy clara .. 1 muy oscura (pes_common, la misma del rubor)
         float3 thF = exp(-(0.35 + 3.0 * melF) * float3(0.35, 0.65, 1.0));
-        float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0);
+        // (15/12 tc7k1c, Agustin: "la luz del borde y el pelusa no funcionan", foto a contraluz) con el sol DETRAS la piel del borde mira
+        // de espaldas al sol y el mapa de sombras la marca siempre en sombra (la tapa su propia cabeza): pesShMn = 0 y el halo nunca salia.
+        // Ese pixel recibe la luz por la pelusa que sobresale, no por su superficie: ahi se toma como al sol si la cancha esta al sol
+        // (158.w = parte del pasto visible al sol, la mide el medidor de luz; sin dato = 1). x447 / y57 / x414 siguen con la de siempre
+        float sunScF = IniParams.Load(int2(158, 0)).w > 0.0 ? saturate(IniParams.Load(int2(158, 0)).w * 1.6) : 1.0;
+        float shBF = max(pesShMn, (1.0 - smoothstep(-0.10, 0.15, nlG)) * sunScF);
+        float fzB = min(hgF, 1.0) * eF * wbF * 0.22 * fzK * wetF * shBF * saturate((40.0 - zskD) / 20.0);
         r0.xyw += fzB * sunF3 * thF; }
     }
     bool eyeF = cmpOn && (tyC == 0) && (abs(gmC.z - 0.99608) < 0.0015);
