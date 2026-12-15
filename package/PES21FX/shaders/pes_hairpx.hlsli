@@ -6,7 +6,7 @@
 // se abre en pantalla hasta un pixel de ancho y la diferencia se paga con transparencia (la trama de alfa que el pelo ya usa: o1.w),
 // asi cada hebra cubre en promedio lo que cubriria de verdad y el TAA la junta sin titilar.
 // De paso, de cerca la cinta vista de canto (que hoy casi desaparece) se abre al ancho real de un pelo redondo.
-// Fila 646: z = 1 apaga (todo como antes), w = ancho minimo en pixeles (0 = 1).
+// Fila 646: z = 1 apaga (todo como antes), w = ancho minimo en pixeles (0 = 1). Fila 721 z = 1: trama en toda la hebra (0 = solo puntas).
 // Lado de cada vertice: build3 / strands3 / fill ponen el vertice izquierdo en -T con la normal inclinada a -T: lado = signo(N . T).
 // Necesita: g_vsScene (b2, m_projection y m_viewportSize), g_vsObject (b5) e IniParams (t120) declarados antes del include.
 // (15/12) MODO MAPA DE OPACIDAD (m_viewportSize.z = -1, lo pone la DLL en el b2 de la caja de cada cabeza: hooks.cpp HairDomReplay): la
@@ -60,5 +60,13 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   float side = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
   float sgn = side * (along >= 0.0 ? 1.0 : -1.0);
   cp.xy += perp * (push * sgn) / hv * cp.w;
-  return dom ? saturate(trueH / want) : max(saturate(trueH / want), 0.35);   // piso 0.35 (antes 0.1: trama visible sin TAA); en el mapa sin piso: es la cobertura que se suma
+  if (dom) return saturate(trueH / want);   // en el mapa sin piso: es la cobertura que se suma
+  float cov = max(saturate(trueH / want), 0.35);   // piso 0.35 (antes 0.1: trama visible sin TAA)
+  // (15/12 q6o44g, Agustin 22:54: "el antialiasing con el pelo de hebras de messi hace que se pierda calidad de lejos y de media
+  // distancia") la trama de cobertura cambia de lugar en cada cuadro y el TAA del juego recorta la historia con el vecindario: en vez de
+  // promediarla la borra a medias, y el pelo de lejos queda ralo, ruidoso y borroso. Ahora el cuerpo del peinado (de la raiz hasta el 60 %
+  // de cada hebra, R = raiz a punta) va lleno, sin trama; la trama solo queda en las puntas para que el borde no sea duro.
+  // z721 = 1: trama en toda la hebra (como antes).
+  if (IniParams.Load(int2(721, 0)).z < 0.5) cov = lerp(1.0, cov, smoothstep(0.6, 0.95, saturate(col.x)));
+  return cov;
 }
