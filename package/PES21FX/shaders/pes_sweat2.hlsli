@@ -6,6 +6,7 @@
 //          cansancio ni de las zonas.
 // Filas: 457 x on, y cantidad, z gotas, w velocidad | 458 x secado, y lluvia en la piel, z gotas de lluvia, w camiseta |
 //        459 x sudor de prueba, y lluvia de prueba, z diagnostico (1 sudor / calor, 2 zonas) | 460 cabecera, 461.. = (x, z, sudor, calor)
+//        646 x = 1 apaga los caminos y zonas mojadas (15/12), y cantidad (0 = 1)
 // Antes de incluir: IniParams y g_psSystem declarados. PES_SW_HAS_SCENE = el shader ya declara cPSScene (b2).
 #ifndef PES_SWEAT2_HLSLI
 #define PES_SWEAT2_HLSLI
@@ -111,6 +112,32 @@ float4 PesSwDrops(float2 uv, float cells, float amount, float size, float t, flo
   return float4(grad * k, wet * k * born, k);
 }
 
+// (15/12 q6o44g, Agustin: "como si hubiera tenido gotas cayendo hace rato", "mojado en ciertas partes") CAMINOS MOJADOS: cada gota que
+// resbalo deja un camino largo que sigue mojado un buen rato. Columnas de ~11 mm en la UV (hacia abajo = +v, igual que las gotas que
+// resbalan); en cada una un camino que serpentea, de 1.8 a 3.4 mm de ancho, en tramos de 5 a 7 cm que se prenden con amount (0..1),
+// arrancan finos y se cortan de a poco. Devuelve x = mojado 0..1, y = lado dentro del camino (-1..1, para el borde).
+float2 PesSwPaths(float2 uv, float scaleUv, float amount, float fpUv) {
+  float cols = 27.0 * scaleUv;
+  float gx = uv.x * cols, c = floor(gx);
+  float wet = 0.0, edge = 0.0;
+  [unroll] for (int i = -1; i <= 1; i++) {      // el camino puede meterse en la columna de al lado
+    float ci = c + i;
+    float r0 = psw_h(float2(ci, 3.7)), r1 = psw_h(float2(ci, 11.3));
+    float vs = uv.y * (4.2 + 2.0 * r1) * scaleUv + r0 * 7.0;
+    float seg = floor(vs), fv = frac(vs);
+    float on = psw_h(float2(ci * 1.37 + 0.5, seg));
+    float born = saturate((amount - on) / max(amount, 1e-3) * 3.0);
+    float ctr = ci + 0.5 + (psw_n(float2(ci * 5.1, uv.y * 38.0 * scaleUv)) - 0.5) * 0.9 + (psw_n(float2(ci * 9.7, uv.y * 140.0 * scaleUv)) - 0.5) * 0.18;
+    float w = (0.085 + 0.07 * r1) * (0.55 + 0.45 * smoothstep(0.0, 0.35, fv));
+    float len = smoothstep(0.0, 0.10, fv) * (1.0 - smoothstep(0.80, 1.0, fv));
+    float dx = (gx - ctr) / w;
+    float a = saturate(1.0 - dx * dx) * len * born * step(on, amount);
+    if (a > wet) { wet = a; edge = dx; }
+  }
+  float k = saturate((0.24 / max(fpUv * cols, 1e-5) - 0.6) / 1.2);      // de lejos (menos de ~1 pixel de ancho) se apaga
+  return float2(smoothstep(0.0, 0.35, wet) * k, wet > 0.001 ? edge * k : 0.0);
+}
+
 struct PesSwOut {
   float film;      // pelicula humeda 0..1 (baja la rugosidad, sube apenas el brillo)
   float drop;      // gota 0..1 (casi espejo)
@@ -147,6 +174,20 @@ PesSwOut PesSwSkin(float4 P, float2 uv, float zone, float upK, float fpUv, float
     drop = max(max(a.z, b.z * 0.9), c.z);
     // lo que no se resolvio (lejos): su humedad media va a la pelicula, pareja
     film = saturate(film + dAmt * (0.10 * (1.0 - a.w) + 0.06 * (1.0 - b.w)));
+  }
+  // (15/12 q6o44g) caminos mojados de gotas que ya cayeron y zonas mojadas en manchas de ~1.5 cm: ahi la pelicula se cierra del todo
+  // (mucho mas lisa y brillosa que la piel de al lado). Solo con bastante sudor. Fila 646: x = 1 apaga, y cantidad (0 = 1).
+  float4 W = IniParams.Load(int2(646, 0));
+  if (W.x < 0.5 && drops && dropK > 0.0) {
+    float wk = W.y > 0.0 ? min(W.y, 2.0) : 1.0;
+    float pAmt = saturate((loc - 0.50) / 0.50) * 0.55 * wk * dropK;
+    if (pAmt > 0.001) {
+      float2 pw = PesSwPaths(uv, scaleUv, pAmt, fpUv);
+      film = max(film, pw.x); drop = max(drop, pw.x * 0.55);
+      grad.x -= pw.y * pw.x * 0.05;                           // borde apenas levantado
+    }
+    float blot = smoothstep(0.60, 0.74, psw_n(uv * 19.0 * scaleUv + 3.1) * 0.75 + psw_n(uv * 47.0 * scaleUv) * 0.25) * saturate((loc - 0.40) / 0.40) * saturate(wk) * dropK;
+    film = max(film, blot); drop = max(drop, blot * 0.30);
   }
   // --- lluvia ---
   float rainK = P.z * saturate(B.y);

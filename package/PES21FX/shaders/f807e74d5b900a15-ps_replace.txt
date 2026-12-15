@@ -85,6 +85,7 @@ float PESLinZ(float2 uv) {
 }
 #include "pes_microsh.hlsli"   // PES21 (13/11): micro sombras v4, sombra de relieve con direccion
 #include "pes_vista_motor.hlsli"   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429)
+#include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
 void main(
   float4 v0 : SV_Position0,
   float2 v1 : TEXCOORD0,
@@ -640,17 +641,21 @@ void main(
       if (P89.z > 0.5) c89 += pow(nv, 24.0) * 0.08 * lv;
       o0.xyz = c89;
     } }
-  { float dbgE = IniParams.Load(int2(12,0)).w; if (dbgE > 1.5 && dbgE < 2.5) o0.xyz = giDbg * 3.0; }   // w12 = 2: ver solo el rebote de luz (08/11: solo 2, las vistas 6 y 7 son del sol)
-  if (IniParams.Load(int2(12,0)).w < -0.5) {   // PES21 debug: bits de m_shadowMapResolutions y m_exposure en la esquina
-    int bx = (int)(v0.x / 24.0), by = (int)((v0.y - 300.0) / 24.0);
-    if (v0.y >= 300.0 && by < 8 && bx < 32) {
-      float4 vals0 = g_psScene.m_shadowMapResolutions;
-      float4 vals1 = g_psScene.m_exposure;
-      float val = by < 4 ? vals0[by] : vals1[by - 4];
-      uint bits = asuint(val);
-      o0.xyz = ((bits >> (31 - bx)) & 1) ? float3(0.5, 0.5, 0.5) : float3(0, 0, 0);
+  // (14/12 tc7k1c) VISTAS DE DIAGNOSTICO v3 (pes_dbgview.hlsli). Las vistas que pinta la pasada del sol (3 grosor de piel, 4 contacto,
+  // 6 cascadas, 7 sombra con penumbra, 8 angulo del sol, 9 luz que cruza la piel, 10 luz del sol sin texturas, 12 cobertura de sombras,
+  // 13 cobertura de piel, -3 pixeles por texel) se muestran TAL CUAL: buffer de luz / 16, sin albedo, oclusion ni niebla (antes se
+  // multiplicaban por la textura: "solo la sombra del sol" se veia como la imagen normal). Donde ninguna pasada del sol pinto (cielo,
+  // noche) queda la imagen normal al 20 %.
+  { float dbgV = IniParams.Load(int2(12,0)).w;
+    if (PesDbgLightView(dbgV)) {
+      float3 ldV = inLightDiffuse.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz / PES_DBG_K;
+      o0.xyz = max(max(ldV.x, ldV.y), ldV.z) < 0.012 ? o0.xyz * 0.2 : saturate(ldV);
     }
+    // w12 = 2 SOLO EL REBOTE: antes giDbg x 3 (oscuro, no se leia). Ahora 1 - exp(-rebote x 10) sobre gris oscuro: el color es el de la
+    // luz rebotada y el gris parejo (0.05) = pixel sin rebote (fuera de alcance, cielo o rebote apagado)
+    if (dbgV > 1.5 && dbgV < 2.5) o0.xyz = 0.05 + 0.95 * (1.0 - exp(-max(giDbg, 0.0) * 10.0));
   }
+  // (14/12) w12 = -3 ya no dibuja los bits de m_shadowMapResolutions: los numeros los escribe la DLL en texto (debugvista.cpp)
   PESVistaMotor(o0, v0.xy, 0.08);   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429); va ultima para ganarle a las otras vistas de prueba
   return;
 }

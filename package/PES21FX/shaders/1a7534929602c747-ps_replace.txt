@@ -98,6 +98,7 @@ void main(
   bool p454 = pesOn && any(P454.xyz > 0.0);
   float pesEdgeW = 0.0, pesLtile = 0.0, pesLown = 0.0, pesM = 0.0, pesT = 0.0, pesPanK = 1.0;
   float2 pesF = float2(0.0, 0.0);
+  float pesDbgA = -1.0;   // (15/12 tc7k1c) vista real del antialiasing (w641): el alfa hacia el cuadro actual que de verdad se uso
   float4 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20;
   r0.xy = ((v0.xyxx * cb0[2].zwzz)).xy;
   r0.xy = ((r0.xyxx * cb5[11].xxxx)).xy;
@@ -410,6 +411,7 @@ void main(
     if (pesOn) { float kMv = clamp(IniParams.Load(int2(440,0)).w, 0.0, 1.0);
       if (kMv > 0.001) { pesMovK = kMv * smoothstep(0.08, 1.2, pesVelPx);
         r0.x = max(r0.x, pesMovK * lerp(0.12, 0.30, saturate(pesCon * 2.0 - 0.1)) * pesPanK); } }   // (12/11) y454 tambien baja este piso
+    pesDbgA = r0.x;
     if (pesOn) {
       // PES21 (04/11) mezcla pesada por luminancia (anti-titileo, tipo Lottes/Karis): un pixel claro del cuadro actual (punta de hoja
       // con sol, brillo del pelo, borde de la cara contra el cielo) pesa menos que uno oscuro, asi el borde serruchado del cuadro
@@ -463,6 +465,7 @@ void main(
     r1.xyz = (r7.xyzx).xyz;
     r3.w = (r6.wwww).w;
     r0.x = (float4(asfloat(0x3f800000U), asfloat(0x3f800000U), asfloat(0x3f800000U), asfloat(0x3f800000U))).x;
+    pesDbgA = 2.0;   // sin historia valida para este pixel
   }
   r0.yzw = ((-(r1.xxyz) + r3.xxyz)).yzw;
   r0.yzw = ((cb5[10].yyyy * r0.yyzw + r1.xxyz)).yzw;
@@ -479,6 +482,20 @@ void main(
   r0.x = ((r0.xxxx * r0.yyyy + r6.wwww)).x;
   r0.y = ((-(r0.xxxx) + r3.wwww)).y;
   r1.w = ((cb5[10].yyyy * r0.yyyy + r0.xxxx)).w;
+  // (15/12 tc7k1c, Agustin: "una prueba de antialiasing con vistas debugs reales") w641 = 1 / 2 / 3: los valores que ESTA pasada uso en
+  // este cuadro, en colores planos (la DLL cuenta que parte de la pantalla ocupa cada uno y lo escribe en pantalla). Solo cambia el color
+  // que sale (el alfa de la historia, o1, sigue igual). 1 = bordes que suaviza el AA por bordes (y331), 2 = movimiento del pixel en px
+  // por cuadro (la velocidad del juego con la que se busca la historia), 3 = cuanto pesa el cuadro actual en la mezcla con la historia.
+  { int vAA = (int)(IniParams.Load(int2(641, 0)).w + 0.5);
+    if (vAA >= 1 && vAA <= 3) {
+      float gA = 0.06 + 0.30 * saturate(PesLumaAA(r1.xyz));
+      float3 dA = gA.xxx;
+      if (vAA == 1) { if (pesEdgeW > 0.0) dA = lerp(float3(1.0, 0.92, 0.15), float3(0.95, 0.12, 0.10), saturate(pesEdgeW)); }
+      else if (vAA == 2) { if (pesVelPx >= 0.05) dA = pesVelPx < 0.5 ? float3(0.10, 0.20, 0.95) : (pesVelPx < 2.0 ? float3(0.15, 0.85, 0.20) : (pesVelPx < 8.0 ? float3(1.0, 0.92, 0.15) : float3(0.95, 0.12, 0.10))); }
+      else dA = pesDbgA > 1.5 ? float3(1.0, 1.0, 1.0) : (pesDbgA < 0.0 ? float3(1.0, 0.0, 1.0) : (pesDbgA < 0.05 ? float3(0.10, 0.20, 0.95) : (pesDbgA < 0.12 ? float3(0.0, 0.90, 0.95)
+              : (pesDbgA < 0.25 ? float3(0.15, 0.85, 0.20) : (pesDbgA < 0.5 ? float3(1.0, 0.92, 0.15) : float3(0.95, 0.12, 0.10))))));
+      r1.xyz = dA;
+    } }
   r0.xyzw = (min(-(r1.xyzw), float4(0.0, 0.0, 0.0, 0.0))).xyzw;
   o0.xyzw = (-(r0.xyzw)).xyzw;
   o1.xyzw = (-(r0.wwww)).xyzw;
