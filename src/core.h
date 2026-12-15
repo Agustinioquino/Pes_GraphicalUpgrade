@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
+constexpr int kParamCount = 648;   // (15/12 tc7k1c) 647 = LUZ EN LAS PUNTAS DEL CESPED (619b): x = 1 apaga, y fuerza (0 = 1), z dorado de la punta (0 = 1)
+// antes: constexpr int kParamCount = 647;   // (15/12 q6o44g) 646 = CAMINOS Y ZONAS MOJADAS DEL SUDOR (pes_sweat2.hlsli PesSwPaths): x = 1 apaga, y cantidad (0 = 1)
 // antes: constexpr int kParamCount = 646;   // (14/12 q6o44g) 645 = MAPAS DE PIEL PROPIOS DE UNA CARA (skinown.cpp, PES21FX\\mapas_piel\\<id>.dds): x = 1 apaga, y fuerza de la oclusion (0 = 0.55; negativo = sin)
 // antes: constexpr int kParamCount = 645;   // (14/12 tc7k1c) 644 = KITS HD POR PARTE (pes_prints.hlsli): x escudo, y detalles, z dorsal (fuerza de su normal y altura, 1 = como venia), w desplazamiento en mm (parallax; fila en 0 = 1, 1, 1, 1.5)
 // antes: constexpr int kParamCount = 644;   // (14/12 tc7k1c) 643 = SSS DE PANTALLA (pes_sss_real.hlsli): x = 1 apaga la textura antes y despues de difundir, y mezcla 0 = 0.5; w = 1 apaga el alcance por zona (grosor y curvatura horneados), z fuerza 0 = 1

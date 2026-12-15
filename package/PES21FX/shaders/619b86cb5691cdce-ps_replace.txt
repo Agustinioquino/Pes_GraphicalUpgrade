@@ -1056,6 +1056,40 @@ void main(
         r2.xyz *= 1.0 + kHs * shH * ((0.22 + 0.38 * lowH) * hot + (0.08 + 0.17 * lowH) * cA);
       }
     } }
+  // === PES21 (15/12 tc7k1c, Agustin con fotos de cesped real: "no siento que tome la luz tan bien el pasto", "tiene como cierto paso de la
+  // luz en las puntas", "eso deberia ser nuevo, sin romper nada") 647 LUZ EN LAS PUNTAS: SOMBRA PROPIA DEL CESPED. En el cesped real el sol
+  // pega en las puntas y casi no llega al fondo entre las hojas (cada hoja tapa a las de atras: mas cuanto mas bajo esta el sol). Medido
+  // en su foto de referencia: lo mas claro / la mediana = 2.9; en el juego con el sol a 55 grados 1.85 (cancha pareja, "lima plana").
+  // Aca la luz DIRECTA del sol (r2 hasta este punto) se reparte segun cuanto sobresale el pixel de sus vecinos a ~1.2 cm (su color del
+  // G-buffer contra el promedio de 4 vecinos: las puntas y caras al sol son mas claras que el fondo): lo que sobresale recibe mas sol y
+  // sale mas dorado (la luz que cruza la punta fina), el fondo recibe menos. Mas fuerte con el sol bajo. Solo cesped (tipo 3) con color
+  // (no las lineas ni la pintura), al sol, de dia, hasta 120 m (de lejos los vecinos son iguales: no cambia). No toca la sombra ni la luz
+  // de ambiente. x647 = 1 apaga | y fuerza (0 = 1) | z dorado de la punta (0 = 1).
+  { float4 P647 = IniParams.Load(int2(647,0));
+    if (cmpOn && P647.x < 0.5 && tyC == 3 && IniParams.Load(int2(114,0)).w > 0.5 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float zT = PESLinZ(uvC);
+      float shT = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      [branch] if (zT > 0.1 && zT < 120.0 && shT > 0.02) {
+        const float3 LWT = float3(0.2126, 0.7152, 0.0722);
+        float3 a0 = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
+        float l0 = max(dot(a0, LWT), 1e-4);
+        float mppT = max(2.0 * abs(g_psScene.m_projectionParam.x) * zT * g_psSystem.m_renderBuffer.z, 1e-6);
+        float2 rT = clamp(0.012 / mppT, 1.5, 9.0) * g_psSystem.m_renderBuffer.zw;
+        float lm = 0.0;
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2( 1.0,  0.4), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2(-0.4,  1.0), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2(-1.0, -0.4), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        lm += clamp(dot(inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC + rT * float2( 0.4, -1.0), 0).xyz, LWT), 0.5 * l0, 2.0 * l0);
+        float qT = clamp(l0 / (0.25 * lm), 0.6, 1.7);
+        float mxT = max(a0.r, max(a0.g, a0.b)), mnT = min(a0.r, min(a0.g, a0.b));
+        float grT = smoothstep(0.25, 0.50, (mxT - mnT) / max(mxT, 1e-4)) * step(a0.r, a0.g) * step(a0.b, a0.g);   // verde con color: ni cal ni pintura
+        float lowT = saturate((60.0 - IniParams.Load(int2(111,0)).w) / 50.0);
+        float kT = (P647.y > 0.001 ? clamp(P647.y, 0.0, 2.0) : 1.0) * (0.55 + 0.65 * lowT) * shT * grT * saturate((120.0 - zT) / 40.0);
+        float gT = pow(qT, 1.6 * kT);
+        float tipW = saturate((qT - 1.0) * 2.0) * saturate(kT) * (P647.z > 0.001 ? clamp(P647.z, 0.0, 2.0) : 1.0);
+        r2.xyz *= gT * lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.03, 0.82), tipW);
+      }
+    } }
   // === PES21 luz de cielo (17/10): ambiente hemisferico. Lo que mira hacia arriba recibe un poco de azul del cielo,
   // lo que mira al costado la mitad; cambia con la altura del sol (mas azul de dia, violaceo al atardecer, nada de noche).
   // x47 fuerza, y47 cuanto azul (0 = gris), w47 on/off [Alt+Shift+C]
