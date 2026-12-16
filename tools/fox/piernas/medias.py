@@ -226,6 +226,25 @@ def build(ln):
             uv[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] = uv[top: top + W_] + np.array([0, dv])
         o_ += nr_ * W_
     u2 = (uv2[tri] * b[:, :, None]).sum(1) if uv2 is not None else None
+    # (16/12, Agustin: foto de la media normal con un corte en la cara de adentro) la isla de la UV2 de Konami tiene la costura en
+    # otro angulo (cara de adentro, ~-85 grados) que nuestra malla (costura en la columna 0 / ultima): ~350 triangulos cruzaban la
+    # isla entera y el relieve (socks_nrm se lee con la UV2) quedaba cortado ahi. Ahora la u2 es nuestra: columnas parejas, costura en
+    # la columna 0 (la misma de la UV del kit), ancho de cada fila segun su vuelta real (como Konami: el tobillo usa menos isla) y el
+    # mismo sentido que Konami. La v2 sigue siendo la de Konami. socks_nrm se vuelve a hornear con esta UV2 (pliegues_medias.py).
+    if u2 is not None:
+        o_ = 0
+        for nr_, W_ in shapes:
+            idx = np.arange(o_, o_ + nr_ * W_).reshape(nr_, W_); o_ += nr_ * W_
+            U = u2[idx, 0]; lo, hi = U.min(), U.max(); sp = hi - lo
+            d = np.diff((U - lo) / sp, axis=1); d -= np.round(d); sg = np.sign(np.median(d.sum(1)))
+            Pv = V[idx]; circ = np.linalg.norm(np.diff(Pv, axis=1), axis=2).sum(1)
+            k = (circ / circ.max())[:, None] * 0.98
+            cf = np.arange(W_)[None, :] / (W_ - 1)
+            u2[idx, 0] = lo + sp * (0.5 + sg * (cf - 0.5) * k)
+            # las dos piernas comparten la isla: u2 crece con el angulo (hacia afuera) en las dos, asi un texel de socks_nrm es el
+            # mismo lugar de la media en la izquierda y en la derecha (Konami las tenia en sentidos opuestos)
+            rm = nr_ // 2; cc = (cf[0] > 0.1) & (cf[0] < 0.9); aa = np.unwrap(ang(V[idx[rm]]))
+            if np.corrcoef(aa[cc], u2[idx[rm], 0][cc])[0, 1] < 0: u2[idx, 0] = lo + hi - u2[idx, 0]
     # (v3) UV2 de la parte de adentro del borde: arriba de la isla (relieve plano en socks_nrm; antes leia el de afuera y brillaba raro)
     if u2 is not None:
         o_ = 0
