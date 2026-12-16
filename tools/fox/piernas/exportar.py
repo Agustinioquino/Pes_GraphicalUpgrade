@@ -1,5 +1,6 @@
 # escribe thigh_{short,middle,long}.fmdl con la pierna nueva (malla 0 piel, malla 1 dirt) sobre el fmdl vivo de Konami
 import sys, os, types, struct, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import caras
 sys.modules['make_fpk_sin_short'] = types.SimpleNamespace(entries=None)
 sys.path.insert(0, '/home/user/w'); sys.path.insert(0, '/home/user/Pes_GraphicalUpgrade/tools/fox')
 import subdividir_publico as SP
@@ -72,3 +73,4 @@ if __name__ == '__main__':
     for ln in ('short', 'middle', 'long'):
         b, info = build_fmdl(op, ln)
         open(os.path.join(od, 'thigh_%s.fmdl' % ln), 'wb').write(b); print(ln, info)
+        print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'thigh_%s.fmdl' % ln)))

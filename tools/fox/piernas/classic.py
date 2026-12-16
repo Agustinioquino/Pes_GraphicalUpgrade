@@ -3,6 +3,7 @@
 # Konami; una sola malla (Konami no les pone dirt); pesos desde la classic viva (sus huesos: sin sk_leg).
 # La cantidad de indices se corre (triangulos degenerados al final) para que la DLL no la confunda con la normal.
 import sys, os, numpy as np
+import caras
 from exportar import assemble, fill_streams, SP, FPK, Fmdl
 from geom import vnormals, tangents, weld_index
 from pesos import transfer
@@ -32,3 +33,4 @@ if __name__ == '__main__':
     for ln in ('short', 'middle', 'long'):
         b, info = build(ln, 3 if ln == 'short' else 2)   # corta: 65289 (65283 / 65286 son el muslo corto y la media alta)
         open(os.path.join(od, 'thigh_%s_classic.fmdl' % ln), 'wb').write(b); print(ln, info)
+        print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'thigh_%s_classic.fmdl' % ln)))

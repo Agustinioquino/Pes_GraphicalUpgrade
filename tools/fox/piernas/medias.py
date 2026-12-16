@@ -11,6 +11,7 @@ from scipy.ndimage import gaussian_filter
 from secc import radii
 from geom import closest_on_tris, vnormals, tangents, weld_index
 from pesos import transfer
+import caras
 from exportar import fill_streams
 FPK = '/home/user/w/piernas/fpk/'
 TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627}
@@ -220,4 +221,5 @@ if __name__ == '__main__':
     od = sys.argv[1] if len(sys.argv) > 1 else 'out_B'; os.makedirs(od, exist_ok=True)
     for ln in ('short', 'middle', 'long'):
         b, info = build(ln); open(os.path.join(od, 'socks_%s.fmdl' % ln), 'wb').write(b)
+        print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'socks_%s.fmdl' % ln)))
         np.savez(os.path.join(od, 'socks_%s_geo.npz' % ln), V=info.pop('V'), F=info.pop('F')); print(ln, info)
