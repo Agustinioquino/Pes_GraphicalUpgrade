@@ -169,11 +169,6 @@ def build(ln):
     # (16/12, Agustin: "en la media de konami la textura no esta desplazada") la media nueva termina 1-1.4 cm mas arriba que la de
     # Konami: la UV del kit (uv) se lee a la MISMA distancia del borde de arriba que en Konami (franja del puno igual de alta);
     # corrimiento completo en los 7 cm de arriba (puno doblado), se apaga hasta 13 cm. UV2 / color / pesos se leen como antes.
-    Qk = Q.copy()
-    for sgn in (1, -1):
-        sv = np.sign(V[:, 0]) == sgn; sk = np.sign(km['pos'][:, 0]) == sgn
-        topN = V[sv, 1].max(); topK = km['pos'][sk, 1].max()
-        Qk[sv, 1] -= (topN - topK) * ss(topN - 0.13, topN - 0.07, V[sv, 1])
     # (16/12) lectura del lado correcto de la costura de la UV: cerca de la costura (primer / ultimo cuarto de columnas) solo se
     # buscan triangulos de Konami de la mitad de la isla que corresponde a esa punta; antes ~370 triangulos cruzaban la isla entera
     # (franja con todo el kit apretado en la cara de adentro de la pierna)
@@ -192,8 +187,37 @@ def build(ln):
         return t_, b_, d_
     t, b, dist = leer(Q)
     tri = KF[t]
-    tk, bk, _ = leer(Qk)
-    uv = (km['uv'][KF[tk]] * bk[:, :, None]).sum(1)
+    uv = (km['uv'][tri] * b[:, :, None]).sum(1)
+    # (16/12 v3, Agustin: "sigue un poco caida el uv, y estirado en la parte de abajo") la v del kit se toma de Konami a la MISMA
+    # distancia del borde de arriba, en el mismo angulo alrededor de la pierna, escalada pareja (~3 %) hasta el tobillo (Y_ANK).
+    # Konami se muestrea denso sobre sus triangulos: por angulo, v mediana cada 2 mm de distancia al borde. u y el pie: como antes.
+    Y_ANK, NB = 0.15, 32
+    ang = lambda Pp: np.arctan2(Pp[:, 0] - 0.17 * np.sign(Pp[:, 0]), Pp[:, 2] - 0.045) * np.sign(Pp[:, 0])
+    g = np.linspace(0, 1, 7); B1, B2 = np.meshgrid(g, g); m_ = (B1 + B2) <= 1; bw = np.stack([1 - B1[m_] - B2[m_], B1[m_], B2[m_]], 1)
+    SP_ = np.einsum('sk,tkc->tsc', bw, km['pos'][KF]).reshape(-1, 3); SV_ = np.einsum('sk,tk->ts', bw, km['uv'][KF][:, :, 1]).reshape(-1)
+    o_ = 0
+    for (nr_, W_), sgn in zip(shapes, (1, -1)):
+        idx = np.arange(o_, o_ + nr_ * W_).reshape(nr_, W_); o_ += nr_ * W_
+        topN = V[idx[nr_ - 4], 1]; aN = ang(V[idx[nr_ - 4]])                 # borde de afuera del puno, por columna
+        ks = np.sign(SP_[:, 0]) == sgn; Ps, Vs_ = SP_[ks], SV_[ks]; aK = ang(Ps)
+        bK = ((aK + np.pi) / (2 * np.pi) * NB).astype(int) % NB
+        topK = np.array([Ps[bK == k, 1].max() for k in range(NB)])
+        dd = np.arange(0, 0.60, 0.002); LUT = np.zeros((NB, len(dd)))
+        for k in range(NB):
+            sel = bK == k; d_ = topK[k] - Ps[sel, 1]; v_ = Vs_[sel]; db = np.round(d_ / 0.002).astype(int)
+            xs = np.unique(db); med = np.array([np.median(v_[db == q]) for q in xs])
+            LUT[k] = np.interp(dd, xs * 0.002, np.maximum.accumulate(med))
+        LUT = (np.roll(LUT, 1, 0) + 2 * LUT + np.roll(LUT, -1, 0)) / 4          # suave entre angulos vecinos
+        fb = (aN + np.pi) / (2 * np.pi) * NB - 0.5; k0 = np.floor(fb).astype(int); t_ = fb - k0
+        tK = (1 - t_) * topK[k0 % NB] + t_ * topK[(k0 + 1) % NB]
+        for i in range(nr_ - 3):
+            y = V[idx[i], 1]; up = y > Y_ANK
+            if not up.any(): continue
+            dq = (topN - y) * (tK - Y_ANK) / (topN - Y_ANK)
+            vq = (1 - t_) * np.array([np.interp(dq[j], dd, LUT[k0[j] % NB]) for j in range(W_)]) + \
+                 t_ * np.array([np.interp(dq[j], dd, LUT[(k0[j] + 1) % NB]) for j in range(W_)])
+            w8 = ss(Y_ANK, Y_ANK + 0.03, y)                                    # empalme suave con el pie
+            uv[idx[i], 1] = np.where(up, (1 - w8) * uv[idx[i], 1] + w8 * vq, uv[idx[i], 1])
     # borde doblado (3 filas de arriba de cada pierna): misma u que el puno, v un poco adentro de la tela (no queda UV degenerada)
     o_ = 0
     for nr_, W_ in shapes:
