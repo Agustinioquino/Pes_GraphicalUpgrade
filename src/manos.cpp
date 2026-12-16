@@ -59,9 +59,14 @@ static std::atomic<int> s_limbLogs{0};
 
 ID3D11ShaderResourceView* LimbDataFor(uint64_t vsHash, UINT indexCount, UINT start, INT base, bool* isArm) {
     if (isArm) *isArm = false;
-    if (vsHash != 0x1c02a92ab4ae3362ULL || g_cfg.live[305][0] < 0.5f) return nullptr;
+    // (16/12 vcc50i) tambien el VS de las sombras (c6ef0c75), solo en las piernas: la pierna se mueve con la tension (PesLegMorphT,
+    // PesLegBulge) y la sombra tiene que tener la misma forma; si no, la pierna queda unos mm dentro de su propia sombra (corte en
+    // la pantorrilla). La sombra por personaje (headshadow, x559) repite el dibujo con este mismo enlace.
+    const bool shadowVS = vsHash == 0xc6ef0c7519ec95a5ULL;
+    if ((vsHash != 0x1c02a92ab4ae3362ULL && !shadowVS) || g_cfg.live[305][0] < 0.5f) return nullptr;
     for (const LimbEntry& e : kLimbs) {
         if (e.idx != indexCount) continue;
+        if (shadowVS && e.arm) return nullptr;
         ID3D11ShaderResourceView* v = FileTextureAny(e.file);
         if (isArm) *isArm = e.arm;
         if (s_limbLogs.load(std::memory_order_relaxed) < 16) {
