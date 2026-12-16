@@ -8,6 +8,7 @@ import subdividir_publico as SP
 from fmdl import Fmdl
 import fmdl as FM
 from scipy.ndimage import gaussian_filter
+from pliegues_medias import HEM as PL_HEM
 from secc import radii
 from geom import closest_on_tris, vnormals, tangents, weld_index
 from pesos import transfer
@@ -210,10 +211,25 @@ def build(ln):
         LUT = (np.roll(LUT, 1, 0) + 2 * LUT + np.roll(LUT, -1, 0)) / 4          # suave entre angulos vecinos
         fb = (aN + np.pi) / (2 * np.pi) * NB - 0.5; k0 = np.floor(fb).astype(int); t_ = fb - k0
         tK = (1 - t_) * topK[k0 % NB] + t_ * topK[(k0 + 1) % NB]
+        # (16/12, Agustin: "el uv marca la separacion de la media original abajo") en el kit el puno acanalado de Konami va de v 0.307
+        # a V_RIB = 0.349 (medido en el kit ARG 4K y el 1K, plantilla comun) y en Konami ocupa mas que nuestro puno doblado (6.5 cm):
+        # el borde del acanalado quedaba debajo del dobladillo. Ahora todo el acanalado cae en la capa doblada (hasta el dobladillo) y
+        # debajo se vuelve a la distancia de Konami en 10 cm. Solo medias con puno de 6.5 cm (la corta ya estaba bien).
+        V_RIB, BL = 0.349, 0.10
+        if PL_HEM.get(ln, 0) > 0.05:
+            Dk = np.array([dd[min(np.searchsorted(LUT[k], V_RIB), len(dd) - 1)] for k in range(NB)])
+            Drib = (1 - t_) * Dk[k0 % NB] + t_ * Dk[(k0 + 1) % NB]
+            Fh = PL_HEM[ln] + 0.0015
+            print('  %s lado %+d: acanalado Konami %.1f..%.1f cm -> dobladillo %.1f cm' % (ln, sgn, Drib.min() * 100, Drib.max() * 100, Fh * 100))
+        else:
+            Drib = None
         for i in range(nr_ - 3):
             y = V[idx[i], 1]; up = y > Y_ANK
             if not up.any(): continue
             dq = (topN - y) * (tK - Y_ANK) / (topN - Y_ANK)
+            if Drib is not None:
+                dq = np.where(dq <= Fh, dq * Drib / Fh,
+                              np.where(dq < Fh + BL, Drib + (dq - Fh) * (Fh + BL - Drib) / BL, dq))
             vq = (1 - t_) * np.array([np.interp(dq[j], dd, LUT[k0[j] % NB]) for j in range(W_)]) + \
                  t_ * np.array([np.interp(dq[j], dd, LUT[(k0[j] + 1) % NB]) for j in range(W_)])
             w8 = ss(Y_ANK, Y_ANK + 0.03, y)                                    # empalme suave con el pie
