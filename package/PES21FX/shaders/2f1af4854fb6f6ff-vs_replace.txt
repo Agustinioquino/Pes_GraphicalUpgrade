@@ -367,7 +367,9 @@ void main(
   float pesCv = 1.0;
   { float4 pc = float4(r4.x, r4.y, o0.z, r4.w); pesCv = PesHairPxWiden(pc, r1.xyz, r2.xyz, v1.xyz, v3, v2); r4.xy = pc.xy; }
   o0.xyw = r4.xyw;
-  o1.xyz = v2.xyz;
+  // (16/12 q6o44g, pelo v11) en el modelo con hebras el lugar a lo largo de la hebra viene en A (R = 0 para que el VS original del juego no
+  // las mueva): al PS le sigue llegando en x, como antes (pes_hairtan, 02f1 / c75f)
+  o1.xyz = (v2.z > 0.002 && v2.z < 0.25) ? float3(v2.w, v2.y, v2.z) : v2.xyz;
   o1.w = g_vsObject.m_useWeightCount.w * pesCv;
   o7.xy = r4.xy;
   o2.xy = v6.xy;
