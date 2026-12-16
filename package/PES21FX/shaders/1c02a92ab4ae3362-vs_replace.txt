@@ -126,7 +126,7 @@ void main(
   int se = PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, sb0, sb0b, skW));
   float3 mP = v0.xyz, mN = v1.xyz, mT = v3.xyz;
   bool vrMiss = PesVariantRestMiss(vid, v0.xyz);   // (06/12 r6b39o) modelo unico: datos de TorsoBody que no son de esta malla
-  PesVariantMorph(vid, PesVariantT(se), mP, mN, mT);
+  PesVariantMorph(vid, PesLegMorphT(vid, v0.xyz, PesVariantT(se)), mP, mN, mT);   // (15/12 vcc50i) pierna nueva: A / B / C con la tension
   PesTorsoInset(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (27/10) torso bajo la camiseta ajustada (x320)
   PesTorsoRegrow(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (01/11) sin camiseta: torso de tamano original (fila 349)
   PesTorsoTight(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (01/11) camiseta ajustada: el torso se mete x351 mm (fila 351)
