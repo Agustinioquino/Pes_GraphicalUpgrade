@@ -166,9 +166,34 @@ def build(ln):
     a = np.deg2rad(1.0) * nud; cx = np.where(V[:, 0] > 0, 1, -1)
     ctr = np.zeros_like(V); ctr[:, 0] = 0.17 * cx; ctr[:, 2] = 0.045; ctr[:, 1] = V[:, 1]
     q = V - ctr; Q = ctr + np.stack([q[:, 0] * np.cos(a) + q[:, 2] * np.sin(a), q[:, 1], -q[:, 0] * np.sin(a) + q[:, 2] * np.cos(a)], 1)
-    t, b, dist = closest_on_tris(Q, km['pos'], km['faces'])
-    tri = km['faces'][t]
-    uv = (km['uv'][tri] * b[:, :, None]).sum(1)
+    # (16/12, Agustin: "en la media de konami la textura no esta desplazada") la media nueva termina 1-1.4 cm mas arriba que la de
+    # Konami: la UV del kit (uv) se lee a la MISMA distancia del borde de arriba que en Konami (franja del puno igual de alta);
+    # corrimiento completo en los 7 cm de arriba (puno doblado), se apaga hasta 13 cm. UV2 / color / pesos se leen como antes.
+    Qk = Q.copy()
+    for sgn in (1, -1):
+        sv = np.sign(V[:, 0]) == sgn; sk = np.sign(km['pos'][:, 0]) == sgn
+        topN = V[sv, 1].max(); topK = km['pos'][sk, 1].max()
+        Qk[sv, 1] -= (topN - topK) * ss(topN - 0.13, topN - 0.07, V[sv, 1])
+    # (16/12) lectura del lado correcto de la costura de la UV: cerca de la costura (primer / ultimo cuarto de columnas) solo se
+    # buscan triangulos de Konami de la mitad de la isla que corresponde a esa punta; antes ~370 triangulos cruzaban la isla entera
+    # (franja con todo el kit apretado en la cara de adentro de la pierna)
+    KF = km['faces']; ku = km['uv'][KF][:, :, 0].mean(1); kx = np.sign(km['pos'][KF][:, :, 0].mean(1))
+    colf = np.concatenate([np.tile(np.arange(W_) / (W_ - 1), nr_) for nr_, W_ in shapes])
+    def leer(Qp):
+        t_, b_, d_ = closest_on_tris(Qp, km['pos'], KF); t_ = t_.copy(); b_ = b_.copy(); d_ = d_.copy()
+        for sgn in (1, -1):
+            sv = np.sign(V[:, 0]) == sgn; fs = kx == sgn; u_lo, u_hi = ku[fs].min(), ku[fs].max(); mid = 0.5 * (u_lo + u_hi)
+            u_ = (km['uv'][KF[t_]][:, :, 0] * b_[:, :, None][:, :, 0]).sum(1)
+            a0 = sv & (colf > 0.05) & (colf < 0.20); a1 = sv & (colf > 0.80) & (colf < 0.95)
+            lo_first = np.median(u_[a0]) < np.median(u_[a1])
+            for ends, low in (((colf < 0.25), lo_first), ((colf > 0.75), not lo_first)):
+                sel = sv & ends; fsub = np.where(fs & ((ku < mid) if low else (ku >= mid)))[0]
+                tt, bb, dd = closest_on_tris(Qp[sel], km['pos'], KF[fsub]); t_[sel] = fsub[tt]; b_[sel] = bb; d_[sel] = dd
+        return t_, b_, d_
+    t, b, dist = leer(Q)
+    tri = KF[t]
+    tk, bk, _ = leer(Qk)
+    uv = (km['uv'][KF[tk]] * bk[:, :, None]).sum(1)
     # borde doblado (3 filas de arriba de cada pierna): misma u que el puno, v un poco adentro de la tela (no queda UV degenerada)
     o_ = 0
     for nr_, W_ in shapes:
