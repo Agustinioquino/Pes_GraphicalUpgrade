@@ -150,7 +150,7 @@ float4 main(
   float pig = sqrt(saturate(dot(col, float3(0.299, 0.587, 0.114))));
 
   // (15/12 q6o44g, Agustin: "enfoque pelo real de hebras", "la punta ... la mejor reaccion a la luz") MODELO CON HEBRAS REALES (bandera de la
-  // DLL en b13): el color de vertice del modelo (hair_high v9 de Messi, build3.py) trae R = lugar a lo largo de la hebra (0 raiz, 1 punta)
+  // DLL en b13): el color de vertice del modelo (hair_high v9 de Messi, build3.py) trae R = lugar a lo largo de la hebra (0 raiz, 1 punta; desde la v11 viene en A y el VS lo pasa en x)
   // y B = numero al azar de la hebra (0..60 / 255). El numero de hebra sale de ahi (cada cinta es UNA hebra, no una franja de la textura)
   // y la punta, mas fina y con menos pigmento (el sol la aclara), deja pasar mas luz. Un modelo sin ese color (B = 0 en todo) queda como antes.
   if (g_pesHtFlag.x > 0.5 && v1.z > 0.5 / 255.0 && v1.z < 0.25) {

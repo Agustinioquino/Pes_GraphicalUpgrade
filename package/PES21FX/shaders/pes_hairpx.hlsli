@@ -1,3 +1,4 @@
+// (16/12, pelo v11) el lugar a lo largo de la hebra (raiz 0 .. punta 1) viene en col.w (antes col.x).
 // (15/12 q6o44g) HEBRAS FINAS A UN PIXEL CON TRANSPARENCIA (Agustin 12:2x: "me gusta lo q me propusiste" = primero el ensanche a un
 // pixel). Solo para el pelo con hebras dentro del modelo (color de vertice B = numero de hebra 1..60, build3.py); las tarjetas del juego
 // (B = 0.5) y cualquier otro pelo no cambian.
@@ -47,7 +48,7 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
     ppm = length(float3(Pd._m00, Pd._m10, Pd._m20)) * hv.x;   // texeles por metro de la caja (ortografica)
   }
   // medio ancho real estimado: ~0.17 mm (0.38 arriba / 0.29 costados, raiz6 PES_ANCHO 0.72) y la punta afinada (R = raiz a punta)
-  float hw = 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.x)));
+  float hw = 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
   float2 sB = PesHpxD(bV, cp, hv);
   float lB = length(sB);
   if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro
@@ -67,6 +68,6 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   // promediarla la borra a medias, y el pelo de lejos queda ralo, ruidoso y borroso. Ahora el cuerpo del peinado (de la raiz hasta el 60 %
   // de cada hebra, R = raiz a punta) va lleno, sin trama; la trama solo queda en las puntas para que el borde no sea duro.
   // z721 = 1: trama en toda la hebra (como antes).
-  if (IniParams.Load(int2(721, 0)).z < 0.5) cov = lerp(1.0, cov, smoothstep(0.6, 0.95, saturate(col.x)));
+  if (IniParams.Load(int2(721, 0)).z < 0.5) cov = lerp(1.0, cov, smoothstep(0.6, 0.95, saturate(col.w)));
   return cov;
 }

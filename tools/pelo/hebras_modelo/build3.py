@@ -15,6 +15,8 @@ def cat(a,b):
     pad=lambda w:np.hstack([w,np.zeros((len(w),nb-w.shape[1]))]); o['W']=np.concatenate([pad(a['W']),pad(b['W'])]); o['F']=np.concatenate([a['F'],b['F']+len(a['V'])]); o['sid']=np.concatenate([a['sid'],b['sid']+a['sid'].max()+1]); return o
 kb=B['kind']; main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid']),sub(B,kb<2,loc(B['W'][kb<2],0)))
 brow=sub(B,kb==2,loc(B['W'][kb==2],1))
+# (v11, 16/12: sin el mod el VS original del juego usa R como peso de balanceo / gravedad y B como fase del viento: las hebras se
+# movian y apuntaban a cualquier lado. R = 0 como la v7 y el lugar a lo largo de la hebra pasa a A)
 # (v9) COLOR DE VERTICE de las hebras: R = lugar a lo largo de la hebra (0 raiz, 255 punta), B = numero al azar de la hebra (1..60, siempre
 # menos de 0.25 para no chocar con la regla de la barba), G = oclusion entre hebras (0..115) + 140 en las hebras de la BARBA (G > 0.5; misma regla que tools/pelo/barba_marcar_cerca.py
 # del hilo padre: mas de la mitad de los vertices pesados > 0.05 a huesos skf_*; solo el grupo de huesos 0), A = 255.
@@ -25,7 +27,7 @@ def color(D,g):
     sidv=D['sid']; n=len(sidv); P=D['V']; C=np.zeros((n,4)); C[:,3]=255
     stv=np.flatnonzero(np.r_[True,np.diff(sidv)!=0]); env=np.r_[stv[1:],n]
     d=np.zeros(n); d[2:]=np.linalg.norm(P[2:]-P[:-2],axis=1); d[stv]=0; d[np.minimum(stv+1,n-1)]=0      # paso entre nodos (pares izquierda / derecha)
-    cs=np.cumsum(d); cs-=np.repeat(cs[stv],env-stv); tot=np.repeat(cs[env-1],env-stv); C[:,0]=np.rint(255*cs/np.maximum(tot,1e-9))
+    cs=np.cumsum(d); cs-=np.repeat(cs[stv],env-stv); tot=np.repeat(cs[env-1],env-stv); C[:,3]=np.rint(255*cs/np.maximum(tot,1e-9))   # (v11) raiz a punta en A; R = 0 (el VS original del juego usa R como peso de balanceo)
     C[:,2]=np.repeat(np.random.default_rng(7511).integers(1,61,len(stv)),env-stv)
     if g==0:
         skf=np.array([F0.bones[i]['name'].startswith('skf_') for i in F0.groups[0]]); W=D['W']; vb=(W[:,:len(skf)][:,skf[:W.shape[1]]]>0.05).any(1)
