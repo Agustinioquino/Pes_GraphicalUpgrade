@@ -2,7 +2,7 @@
 import numpy as np, sys
 from retopo import build, NS, TH0
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0):
+def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
     lat = 1 if side == 'l' else -1
     seam = np.deg2rad(225 if side == 'l' else 135)       # atras-adentro
     # costura: rotar los angulos para que el indice 0 caiga en la costura
@@ -23,6 +23,40 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0):
     # rodilla esculpida (referencias: rotula, hueco sobre la rotula, tendon rotuliano con almohadillas a los costados)
     RS = RS + (0.0045 * g(0.557, 0.020, 0, 34) - 0.0018 * g(0.604, 0.014, 0, 38) + 0.0012 * g(0.512, 0.018, 0, 12)
                - 0.0010 * g(0.515, 0.016, 42, 14) - 0.0010 * g(0.515, 0.016, -42, 14))
+    # (19/12, Agustin: "siento que falla un poco la anatomia desde esa vista" = de atras: pantorrilla como tubo, corva sin forma)
+    # ANATOMIA DE ATRAS esculpida sobre los anillos (mm radiales con post = 1). md = angulo hacia adentro desde atras, lt = hacia afuera.
+    #  - gemelo: dos cabezas con borde de abajo marcado (la de adentro mas grande y mas baja: 0.355; la de afuera termina en 0.385),
+    #    surco entre las dos; abajo el soleo asoma a los costados y la pierna se afina hacia el tendon de Aquiles (cresta atras)
+    #  - corva: tendones de los isquios a los costados (biceps femoral afuera, semitendinoso adentro), hueco entre los dos por
+    #    arriba del pliegue y almohadilla suave en el pliegue (rodilla extendida)
+    #  - isquios: dos vientres con surco al medio
+    post = (0.35 + 0.65 * min(atl, 1.0) + 0.35 * max(atl - 1.0, 0) / 0.6) if post is None else post
+    sg = 1 if lat > 0 else -1
+    dth = lambda t0: (TH0[None] - np.deg2rad(t0) + np.pi) % (2 * np.pi) - np.pi
+    md = lambda o: 180 + sg * o; lt = lambda o: 180 - sg * o
+    Y = ys[:, None]
+    def vientre(t0, st, yb, eb, yp, yt, pw=2.0):   # borde de abajo en yb (ancho eb), maximo en yp, se apaga hacia yt
+        q = (dth(t0) / np.deg2rad(st)) ** 2
+        ybq = yb + 0.035 * np.minimum(q, 1.5)            # borde de abajo redondeado: sube hacia los costados de la cabeza
+        fy = ss(ybq, ybq + eb, Y) * (1 - ss(yp, yt, Y))
+        return fy * np.exp(-np.abs(dth(t0) / np.deg2rad(st)) ** pw)
+    def tira(t0, st, y0, y1, e=0.02):               # cresta / surco a lo largo de la pierna entre y0 e y1
+        return ss(y0, y0 + e, Y) * (1 - ss(y1 - e, y1, Y)) * np.exp(-(dth(t0) / np.deg2rad(st)) ** 2)
+    RS = RS + post * 0.001 * (
+          6.0 * vientre(md(40), 30, 0.352, 0.022, 0.415, 0.515, 2.4)       # gemelo interno
+        + 4.6 * vientre(lt(34), 26, 0.384, 0.020, 0.440, 0.515, 2.4)       # gemelo externo
+        + 2.6 * vientre(md(80), 22, 0.360, 0.03, 0.420, 0.510) + 1.8 * vientre(lt(76), 22, 0.390, 0.03, 0.450, 0.515)   # silueta de atras: panza del gemelo a los lados
+        - 1.6 * tira(md(4), 7, 0.375, 0.495)                              # surco entre las cabezas
+        + 1.6 * tira(lt(78), 16, 0.270, 0.400, 0.03)                      # soleo por afuera
+        + 1.2 * tira(md(82), 16, 0.250, 0.360, 0.03)                      # soleo por adentro
+        - 2.2 * tira(md(42), 20, 0.150, 0.335, 0.03) - 2.2 * tira(lt(42), 20, 0.150, 0.345, 0.03)   # se afina a los lados del Aquiles
+        + 1.2 * tira(180, 9, 0.120, 0.320, 0.04)                          # tendon de Aquiles
+        + 2.6 * tira(lt(40), 9, 0.548, 0.665, 0.03)                       # tendon del biceps femoral
+        + 2.8 * tira(md(36), 10, 0.545, 0.675, 0.03)                      # semitendinoso
+        - 1.8 * tira(180, 15, 0.572, 0.660, 0.03)                         # hueco entre los tendones
+        + 1.0 * g(0.538, 0.018, 180, 20)                                  # almohadilla del pliegue
+        + 2.6 * vientre(md(27), 24, 0.655, 0.04, 0.72, 0.84) + 2.6 * vientre(lt(30), 24, 0.640, 0.04, 0.71, 0.84)   # isquios
+        - 1.1 * tira(180, 6, 0.650, 0.800, 0.04))                         # surco entre los isquios
     for i, R in enumerate(rings): R['rs2'] = RS[i]
     # pasada 1: radio por anillo (escaneo -> juego arriba) y tope del short
     RR = []; RPm = []
@@ -50,7 +84,11 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0):
     yv = np.array([R['y'] for R in rings]); wt = ss(0.72, 0.79, yv)[:, None]
     RR = RR * (1 - wt) + gaussian_filter(RR, (4.0, 1.5), mode=('nearest', 'wrap')) * wt
     RR = np.minimum(RR - dl, RPm)
-    RR = gaussian_filter(RR, (0.0, 0.0))
+    # (19/12, Agustin: "hundimiento raro" en el borde de arriba) al meter la pierna dentro del short quedaban canaletas verticales
+    # arriba de 0.82: ahi se suaviza alrededor del anillo y se baja 1.5 mm parejo (sigue dentro del short)
+    wt2 = ss(0.80, 0.86, yv)[:, None]
+    RRs = gaussian_filter(RR, (2.5, 4.0), mode=('nearest', 'wrap')) - 0.0015
+    RR = np.minimum(RR * (1 - wt2) + RRs * wt2, RPm)
     for i, R in enumerate(rings):
         r = RR[i]
         d = np.cos(th)[:, None] * R['f'] + np.sin(th)[:, None] * R['s']

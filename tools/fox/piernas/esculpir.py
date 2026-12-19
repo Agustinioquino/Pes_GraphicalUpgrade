@@ -9,6 +9,11 @@ RASGOS = [  # (puntos [(y, th grados)], ancho mm, altura mm)
     ([(0.67, 138), (0.62, 128), (0.555, 118), (0.515, 108)], 7.0, +0.9),     # tendon del biceps femoral (isquio externo)
     ([(0.68, -148), (0.63, -140), (0.56, -128), (0.51, -115)], 8.0, +1.0),   # semitendinoso / semimembranoso (isquio interno)
     ([(0.548, 140), (0.545, 160), (0.543, 180), (0.545, -160), (0.548, -140)], 1.8, -0.45),  # pliegue de atras de la rodilla
+    # (19/12, Agustin: atras de la rodilla "le falta detalle") pliegues cortos de la corva, arriba y abajo del principal
+    ([(0.561, 150), (0.559, 172), (0.560, -165), (0.563, -148)], 1.2, -0.28),
+    ([(0.532, 158), (0.530, 180), (0.532, -160)], 1.3, -0.30),
+    ([(0.574, 165), (0.573, -175)], 1.0, -0.18),
+    ([(0.600, 172), (0.560, 176)], 5.0, -0.35),                               # hueco entre los tendones
     ([(0.50, 180), (0.34, -178)], 4.0, -0.8),                                 # separacion de las dos cabezas del gemelo
     ([(0.40, 120), (0.33, 150)], 5.0, -0.5),                                  # borde bajo del gemelo externo
     ([(0.36, -120), (0.29, -150)], 5.0, -0.5),                                # borde bajo del gemelo interno

@@ -38,9 +38,44 @@ def lab2rgb(L):
     f = np.stack([fx, fy, fz], -1); x = np.where(f ** 3 > 0.008856, f ** 3, (f - 16 / 116) / 7.787) * np.array([0.9505, 1.0, 1.089])
     Mi = np.linalg.inv(np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])); c = x @ Mi.T
     c = np.clip(c, 0, 1); return np.where(c > 0.0031308, 1.055 * c ** (1 / 2.4) - 0.055, 12.92 * c)
+def igualar_costura(arr, mask, ancho=160, adentro=8):
+    """(19/12) Las dos orillas de la costura (atras de la pierna) vienen de lados distintos del escaneo y de filtros que ven un solo
+    lado: quedaba un escalon de tono (~9 / 255) y de relieve (~20 / 255) = linea a lo largo de la pierna. Se mide la diferencia a
+    'adentro' texels del borde, se suaviza a lo largo de la costura y cada orilla corre la mitad, apagandose en 'ancho' texels."""
+    from scipy.ndimage import gaussian_filter1d
+    n = arr.shape[0]; mf = mask.astype(np.float32); wsum = np.maximum(gaussian_filter(mf, 3.0), 1e-4)
+    S = np.zeros(arr.shape, np.float32); hit = np.zeros(mask.shape, bool)
+    lo = np.stack([gaussian_filter(arr[..., c] * mf, 3.0) / wsum for c in range(arr.shape[-1])], -1)
+    for P, uv, D in leg_parts('B')[0]:
+        k = np.arange(0, len(uv) - 1 + 1e-9, 0.02); i0 = np.minimum(k.astype(int), len(uv) - 2); f = (k - i0)[:, None]
+        lado = []
+        for c0, c1 in ((0, 1), (-1, -2)):
+            e = (uv[i0, c0] * (1 - f) + uv[i0 + 1, c0] * f) * n; q = (uv[i0, c1] * (1 - f) + uv[i0 + 1, c1] * f) * n
+            d = q - e; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+            lado.append((e, d))
+        px = lambda p: (np.clip(p[:, 1].astype(int), 0, n - 1), np.clip(p[:, 0].astype(int), 0, n - 1))
+        va = lo[px(lado[0][0] + lado[0][1] * adentro)]; vb = lo[px(lado[1][0] + lado[1][1] * adentro)]
+        dif = gaussian_filter1d(va - vb, 60, axis=0, mode='nearest')
+        for (e, d), sg in zip(lado, (-0.5, 0.5)):
+            for t in (-1.0, 0.0, 1.0):
+                iy, ix = px(e + d * t); S[iy, ix] = sg * dif; hit[iy, ix] = True
+    dist, (iy, ix) = distance_transform_edt(~hit, return_indices=True)
+    w = np.clip(1 - dist / ancho, 0, 1); w = (w * w * (3 - 2 * w)).astype(np.float32)
+    return arr + S[iy, ix] * w[..., None]
 if __name__ == '__main__':
     d = np.load('bake_%d.npz' % N); col = d['col'].astype(np.float32); nrm = d['nrm'].astype(np.float32); mask = d['mask']
     hy = np.load('bake_%d_y.npy' % N) if False else None
+    # (19/12, Agustin: "sin vello pls") el vello venia de la foto del escaneo: pelos = lineas oscuras de 1-3 texels. Cierre morfologico
+    # por canal (maximo y despues minimo en 9 texels = 1.9 mm): borra lo oscuro y fino, deja manchas, venitas y el tono. VELLO=1 lo deja.
+    if os.environ.get('VELLO', '0') != '1':
+        from scipy.ndimage import grey_closing, distance_transform_edt
+        # afuera de la isla se copia la piel mas cercana ANTES del cierre: si no, el minimo trae el fondo negro y queda una linea
+        # oscura en el borde de la isla (= en la costura, atras de la pierna)
+        iy_, ix_ = distance_transform_edt(~mask, return_distances=False, return_indices=True)
+        for ch in range(3):
+            cf = col[..., ch][iy_, ix_]
+            cc = grey_closing(cf, size=(9, 9)); col[..., ch] = np.where(mask, gaussian_filter(cc, 1.0), col[..., ch])
+        del cc, cf, iy_, ix_
     out = '/home/user/w/piernas/modelo/tex/'; os.makedirs(out, exist_ok=True)
     # 1) zona del slip del escaneo (arriba, bajo el short) y huecos: se rellena con piel de alrededor
     lum = col.mean(-1); med = np.median(lum[mask])
@@ -55,7 +90,7 @@ if __name__ == '__main__':
     if nl and big.any():
         dslip = edt(~big); lum_s = gaussian_filter(lum * skin, 80) / np.maximum(gaussian_filter(skin.astype(np.float32), 80), 1e-4)
         skin &= ~((dslip < 220) & (lum < 0.80 * lum_s))
-    skin &= edt(~(mask & ~skin)) > 30                                           # sacar el borde del slip (6 mm)
+    skin &= edt(~(mask & ~skin)) > 45                                           # sacar el borde del slip (9 mm)
     hole = mask & ~skin
     # (19/12, Agustin: "veo algunos escalones") ANTES el slip se rellenaba con la piramide sola: bloques rectangulares de tonos distintos
     # (escalones) que en el juego se ven cuando el short se levanta. AHORA: color grande = el de la piel mas cercana (suavizado, sin
@@ -146,11 +181,15 @@ if __name__ == '__main__':
     #     de Konami (micro_pierna.py: lineas cruzadas, poros) sintetizado en la UV nueva; el del escaneo (vello) queda a la mitad
     MI = np.load('micro_%d.npz' % N) if os.path.exists('micro_%d.npz' % N) else None
     KMI = float(os.environ.get('MICRO_K', '1.0'))
+    # (19/12, Agustin: "textura de atras de la rodilla le falta detalle") donde el escaneo no traia detalle (corva, cara de adentro del
+    # muslo: zonas que el escaner veia mal) el detalle fino de Konami va hasta al doble, asi no quedan parches lisos
+    en = np.sqrt(gaussian_filter(hp * hp, 24)); kb = (1.0 + np.clip(1.0 - en / max(float(np.median(en[mask])), 1e-6), 0, 1)).astype(np.float32)
     if MI is not None:
-        gx = 0.5 * gx + KMI * MI['gu']; gy = 0.5 * gy + KMI * MI['gv']
+        gx = 0.5 * gx + KMI * kb * MI['gu']; gy = 0.5 * gy + KMI * kb * MI['gv']
     nm = np.stack([nrm_f[..., 0] - gx, nrm_f[..., 1] - gy, nrm_f[..., 2]], -1); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
     # (15/12 23:53 Agustin: "la sombra no en las texturas, el juego debe hacer las sombras") sin sombra del short horneada
     # 5) tonos: media y desvio del color de cada tono de Konami (thigh_N_bsm, pierna en u < 0.5)
+    L = igualar_costura(L, mask)
     base = L.copy(); bm = base[mask].mean(0); bs = base[mask].std(0)
     for t in (range(1, 7) if os.environ.get('SOLO_NRM') != '1' else []):
         F = Ftex(open(tex_path('thigh_%d_bsm' % t), 'rb').read()); k = MTP.decode(F, 2)[..., :3]; h_, w_ = k.shape[:2]
@@ -160,7 +199,7 @@ if __name__ == '__main__':
         T = (base - bm) * np.clip(ks / bs, 0.6, 1.6) + km
         if t == 3: print('escala de variacion (L a b)', np.round(ks / bs, 2))
         rgb = lab2rgb(T)
-        if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * KMI), 0, 1)   # poros y lineas en el color
+        if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * (KMI * kb)[..., None]), 0, 1)   # poros y lineas en el color
         rgb = push_pull(rgb, mask)   # (19/12) relleno de afuera de las islas con la piel del borde (antes blanco: se metia en los mips)
         rgba = np.concatenate([rgb, np.ones(rgb.shape[:2] + (1,))], -1)
         F.mips = MTP.encode_chain(F, rgba)
@@ -181,7 +220,15 @@ if __name__ == '__main__':
         nx_ = np.where(mask, nx_, bx); ny_ = np.where(mask, ny_, by)
         r_ = np.hypot(nx_, ny_); k_ = np.minimum(1.0, 0.92 / np.maximum(r_, 1e-6)); nx_ *= k_; ny_ *= k_
         nm = np.stack([nx_, ny_, np.sqrt(np.maximum(0, 1 - nx_ ** 2 - ny_ ** 2))], -1)
-    nm = push_pull(nm, mask); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)   # (19/12) relleno con el relieve del borde
+    # (19/12) el pasa-altos del color y los filtros de bandas ven el fondo en el borde de la isla: quedaba un filo de 1-2 texels con la
+    # normal volcada (R 200 / 92 medido) = linea a lo largo de la costura, atras de la pierna. Los 5 texels del borde y el relleno
+    # copian la normal del interior mas cercano.
+    nm = igualar_costura(nm, mask, ancho=120)
+    from scipy.ndimage import binary_erosion
+    me_ = binary_erosion(mask, iterations=5)
+    iy_, ix_ = distance_transform_edt(~me_, return_distances=False, return_indices=True)
+    nm = nm[iy_, ix_]; del iy_, ix_, me_
+    nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
     F = Ftex(open(tex_path('thigh_nrm'), 'rb').read())
     rg = np.stack([nm[..., 0] * 0.5 + 0.5, -nm[..., 1] * 0.5 + 0.5, np.zeros((N, N)), np.ones((N, N))], -1)
     # tramado de 1/2 nivel (triangular) antes de pasar a 8 bits: sin bandas en las pendientes suaves
