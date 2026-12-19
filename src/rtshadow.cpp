@@ -10,7 +10,7 @@
 //   Modo 1 (mismo cuadro): si la pasada del sol llega en el contexto inmediato se traza ahi mismo, antes del dibujo.
 //   Modo 2 (cuadro anterior): si llega en un contexto diferido (no puede esperar a la cerca) se copian los datos en la pasada del sol y se
 //   traza en el Present; la mascara se usa en el cuadro siguiente (la sombra va un cuadro atrasada).
-// Pensado para la RTX 4060 de 8 GB de Agustin: tope de 200 000 triangulos, 1 rayo por pixel (w800 hasta 4), ~45 MB de VRAM; si algo falla
+// Pensado para la RTX 4060 de 8 GB de Agustin: tope de 200 000 triangulos, 1 rayo por pixel (w800 hasta 4), ~60-70 MB de VRAM a 1080p (estimado: geometria 3 x 9.6 MB, escena de rayos ~25 MB, profundidad + mascara 10 MB); si algo falla
 // (sin DXR 1.1, sin dxc, error de D3D12) se apaga sola para toda la sesion y lo dice el log. Apagada por defecto (x800 = 0).
 //   800 (ini): x = 1 prende, y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4
 //   801 (DLL): x = 1 mascara valida, y modo (1 / 2), z ms de GPU del trazado (promedio), w miles de triangulos del ultimo cuadro
