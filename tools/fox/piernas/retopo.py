@@ -9,11 +9,16 @@ TH0 = np.arange(NS) * 2 * np.pi / NS
 # anclas de altura juego -> escaneo (tobillo, rodilla, entrepierna)
 ANC_G = np.array([0.107, 0.543, 0.860, 1.000]); ANC_S = np.array([0.085, float(__import__('os').environ.get('KNEE_S', '0.505')), 0.800, 0.940])
 def ring_heights(y0=0.120, y1=0.95):
+    # (19/12, Agustin: "el modelo de toda la pierna hasta el junte con el botin") la pierna ENTERA (0.12 .. 0.95) tiene que entrar en
+    # una malla: tope 65535 indices = 86 anillos de 64 (65280 + relleno). Canilla bajo la media cada 2 cm, rodilla 6 mm, muslo 8-10.5 mm,
+    # bajo el short 16.5 mm.
     ys = [y0]
-    while ys[-1] < y1:
+    while ys[-1] < y1 - 1e-9:
         y = ys[-1]; dk = abs(y - 0.543)
-        ys.append(y + (0.010 if y < 0.30 else 0.0055 if dk < 0.07 else 0.0065 if dk < 0.11 else 0.008 if y < 0.80 else 0.011))
+        ys.append(y + (0.020 if y < 0.299 else TOP_K if y >= 0.80 else 0.006 if dk < 0.07 else 0.0065 if dk < 0.11 else 0.008 if y < 0.65 else 0.0105))
     ys[-1] = y1; return np.array(ys)
+TOP_K = 0.0165
+assert len(ring_heights()) == 86, len(ring_heights())
 def smooth_poly(P, deg):
     return fit_curve(P, deg)
 def build(side, kgirth=1.0, verbose=False):

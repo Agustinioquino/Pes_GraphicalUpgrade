@@ -89,8 +89,10 @@ def side_sock(side, ln, sockm):
     # el borde ensanchado del escaneo (talon) y dejaba un labio en el tobillo.
     w = ss(0.16, 0.30, ys)[:, None]
     R = (1 - w) * RK + w * tgt
-    wc = ss(0.27, 0.30, ys)[:, None]
-    R = R + wc * np.maximum(0, ENV + 0.0012 - R)
+    # (19/12) pierna ENTERA bajo la media (hasta 0.12): la tela queda siempre por fuera de la piel mas grande desde 0.17 (mas abajo la
+    # piel va metida 4 mm: tobillo dentro de media y botin)
+    wc = ss(0.16, 0.19, ys)[:, None]
+    R = R + wc * np.maximum(0, ENV + 0.0018 - R)
     # canillera (media y alta): placa rigida de ~3.5 mm adelante de la tibia, 8 cm de ancho, de 0.18 a 0.41; la tela la cubre y
     # marca su borde. Va un poco hacia adentro (la tibia se toca por la cara interna)
     if ln != 'short':
@@ -117,7 +119,7 @@ def side_sock(side, ln, sockm):
     Yg = np.repeat(ys[:, None], NS, 1)
     dh = PL.height(ln, Yg.ravel(), TF.ravel(), R.ravel(), sd, PL.rng_for(ln, sd), blur=PL.GEO_BLUR, geo=True).reshape(R.shape) / 1000
     R = R + dh
-    R = R + ss(0.27, 0.30, ys)[:, None] * np.maximum(0, ENV + 0.0008 - R)      # donde hay piel la tela no la atraviesa
+    R = R + ss(0.16, 0.19, ys)[:, None] * np.maximum(0, ENV + 0.0014 - R)      # donde hay piel la tela no la atraviesa
     # (15/12 v3, Agustin: "falta la parte de arriba de la media que se ve en el original, el doblez") PUNO DOBLADO: la capa de afuera
     # baja 3.4 cm desde el borde y queda 3.5 mm por encima de la media, con el dobladillo redondeado y la media apretada justo debajo
     hem = T - PL.HEM[ln]
@@ -130,7 +132,7 @@ def side_sock(side, ln, sockm):
     # borde doblado: arriba del todo la tela vuelve 2.4 mm hacia adentro y baja 1 cm por dentro
     c, f, s = FR[-1]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
     # (el borde de adentro apoya sobre la piel de la forma mas gruesa: no queda hueco oscuro entre media y pierna)
-    rin = np.maximum(np.max([leg_r(op, T) for op in 'ABC'], 0) + 0.0003, R[-1] - 0.0060)   # (v3) apoya sobre la forma mas grande (C en tension no la atraviesa)
+    rin = np.maximum(np.max([leg_r(op, T) for op in 'ABC'], 0) + 0.0008, R[-1] - 0.0060)   # (v3) apoya sobre la forma mas grande (C en tension no la atraviesa)
     # (v3) borde grueso y redondo como el de Konami: punta 1.8 mm arriba, la capa de adentro arranca 0.4 mm arriba del borde
     P.append(c + (0.5 * (R[-1] + rin))[:, None] * d + np.array([0, 0.0018, 0])); P.append(c + rin[:, None] * d + np.array([0, 0.0004, 0]))
     P.append(c + rin[:, None] * d - np.array([0, 0.010, 0]))

@@ -10,9 +10,15 @@ from geom import closest_on_tris, vnormals, tangents, weld_index
 from pesos import transfer
 from uvs import layout
 FPK = '/home/user/w/piernas/fpk/'
-CUT = {'short': 0.322, 'middle': 0.489, 'long': 0.581}
+# (19/12, Agustin: "deberias hacer el modelo de toda la pierna hasta el junte con el botin y despues colocar la media sobre") los
+# tres largos llevan la pierna ENTERA (0.12 .. 0.95); la media va encima. Antes: 0.322 / 0.489 / 0.581.
+Y_BOT = 0.12
+CUT = {'short': Y_BOT, 'middle': Y_BOT, 'long': Y_BOT}
+# la DLL reconoce cada malla por su cantidad de indices: 65280 es la boca; triangulos degenerados al final -> 65283 / 65292 / 65295
+PAD = {'short': 1, 'middle': 4, 'long': 5}
+SOCK_TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627}
 DIRT_TOP = 0.76
-Y0_LEG = CUT['short'] - 0.006
+Y0_LEG = Y_BOT - 0.006
 def full_legs(op):
     L = np.load('pierna_%s_l.npz' % op); R = np.load('pierna_%s_r.npz' % op)
     return L, R
@@ -62,7 +68,7 @@ def build_fmdl(op, length):
     uvd = (md['uv'][md['faces'][t]] * b[:, :, None]).sum(1)
     attrs1 = {0: Vd, 2: attrs0[2][used], 14: attrs0[14][used], 1: attrs0[1][used], 7: attrs0[7][used], 8: uvd}
     # la DLL reconoce cada malla por su cantidad de indices: 65280 (muslo corto) es la de la boca (mouth.fmdl) -> 1 triangulo degenerado
-    if length == 'short': Fc = np.concatenate([Fc, Fc[:1, [0, 0, 0]]])
+    Fc = np.concatenate([Fc, np.repeat(Fc[:1, [0, 0, 0]], PAD[length], 0)])
     new = {0: (len(V), Fc, fill_streams(M0, len(V), attrs0)), 1: (len(Vd), Fd2, fill_streams(M1, len(Vd), attrs1))}
     out = SP.rebuild(F0, new)
     info = dict(nv=len(V), ni=len(Fc) * 3, nvd=len(Vd), nid=len(Fd2) * 3, dirt_dist_mm=float(np.percentile(dist * 1000, 95)))
