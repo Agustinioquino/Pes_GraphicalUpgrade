@@ -1,4 +1,4 @@
-# (19/12) paquete "piernas v6": anatomia de atras nueva (malla.py), sin vello, costura igualada (texturas.py) sobre la UV pareja.
+# (19/12) paquete "piernas v8": pierna entera hasta el botin en los tres largos, gemelos, grupos en tension, venas (pes_veins_thigh.dds).
 # Lleva TODO lo que depende de la forma de la pierna: 6 piernas, medias, calzas y calentadores (fpk), datos de tension y variantes
 # por vertice (pes_limb_thigh2_* / pes_var_thigh2_* en PES21FX\textures), las 9 texturas y las piezas de Messi 7511.
 # TODO JUNTO: modelo, datos por vertice y textura van a la par.
@@ -26,11 +26,11 @@ for n in piernas + ropa:
     assert FE.put(f, key(n), b) == 'cambiada', n; cambian.append(key(n))
 new = FE.write(f); chk = {e[0]: e[1] for e in FE.read(new)['ents']}
 assert set(chk) == set(antes) and all(chk[k] == antes[k] for k in antes if k not in cambian), 'cambio una entrada que no debia'
-L = ['PIERNAS v6: ANATOMIA DE ATRAS + SIN VELLO + UV PAREJA (19/12/2026) - CRC (vivo esperado -> nuevo)', '']
+L = ['PIERNAS v8: PIERNA ENTERA + GEMELOS + GRUPOS EN TENSION + VENAS (19/12/2026) - CRC (vivo esperado -> nuevo)', '']
 def poner(rel, blob, vivo=None):
     p = os.path.join(OUT, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(blob)
     L.append('%-9s -> %s   %s' % (vivo or 'NUEVO', crc(blob), rel.replace('/', '\\')))
-def vivo(p): return crc(rd(p)) if os.path.exists(p) else '(vivo)'
+def vivo(p): return crc(rd(p)) if os.path.exists(p) else ('NUEVO' if 'veins_thigh' in p else '(vivo)')
 poner(TB + '#Win/common_package.fpk', new, crc(base))
 for t in ['thigh_%d_bsm' % i for i in range(1, 7)] + ['thigh_nrm', 'thigh_srm', 'thigh_trm']:
     poner(SI + t + '.ftex', rd(os.path.join(MOD, 'tex', t + '.ftex')), vivo(os.path.join(LIVE_SI, t + '.ftex')) if LIVE_SI else '(vivo)')
@@ -47,7 +47,7 @@ for n in piernas + ropa:
     poner(MS + '#Win/' + n + '.fmdl', b, crc(rd(lv)))
 poner(MS + 'sourceimages/#windx11/thigh_bsm.ftex', rd(os.path.join(MOD, 'tex', 'thigh_3_bsm.ftex')), '05920A54')
 L += ['', 'Dentro del common_package.fpk cambian solo: ' + ', '.join(k.split('/')[-1] for k in cambian),
-      'Sin cambio (no van): ' + (', '.join(iguales) or 'nada'), 'No cambian: DLL, shaders, ini, socks_nrm, pants.']
+      'Sin cambio (no van): ' + (', '.join(iguales) or 'nada'), 'NECESITA la DLL nueva (conteos 65292 / 65295 / 54594 / 56841 / 40710 / 25350) que arma el hilo que instala. No cambian: ini, socks_nrm, pants.']
 open(os.path.join(OUT, 'crc.txt'), 'w').write('\r\n'.join(L) + '\r\n')
 lg = os.path.join(OUT, 'legible'); os.makedirs(lg, exist_ok=True)
 for n in ('thigh_short', 'thigh_middle', 'thigh_long'):
