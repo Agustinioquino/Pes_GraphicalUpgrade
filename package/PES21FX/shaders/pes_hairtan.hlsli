@@ -129,6 +129,7 @@ float4 main(
   T = (abs(dj) > 1e-12 && tl > 1e-20) ? T * rsqrt(tl) : Tm;
   // la hebra vive en la superficie: se le quita lo que le quede de la normal (ruido de las derivadas de la profundidad)
   float3 N = normalize(v6.xyz);
+  float3 dTip = ddx(saturate(v1.x)) * Px + ddy(saturate(v1.x)) * Py;   // hacia donde crece raiz -> punta en pantalla (solo sirve en hebras del modelo)
   T = T - N * dot(T, N) * 0.85;
   T = normalize(T + Tm * 1e-4);
 
@@ -155,6 +156,15 @@ float4 main(
   // y la punta, mas fina y con menos pigmento (el sol la aclara), deja pasar mas luz. Un modelo sin ese color (B = 0 en todo) queda como antes.
   if (g_pesHtFlag.x > 0.5 && v1.z > 0.5 / 255.0 && v1.z < 0.25) {
     jit = saturate(v1.z * 255.0 / 60.0);
+    // (19/12 q6o44g, Agustin: "en el juego el pelo se renderiza como si fuera pelo normal hair cards por eso no se ve el paseo de la luz")
+    // ERROR ENCONTRADO: la direccion de la hebra salia de la textura (arriba), pero en el modelo con hebras cada cinta tiene el MISMO uv
+    // a lo largo (solo cambia de un borde al otro): el uv no dice hacia donde corre la hebra, las derivadas quedan degeneradas y la
+    // direccion caia al azar entre el costado de la cinta (v4) y el largo (v5). Con el costado, el brillo y la luz que cruza se
+    // calculaban como si la hebra fuera de lado a lado: una tarjeta plana. Ahora la hebra usa el largo real del modelo (v5 = largo de
+    // la hebra en la vista, lo arma el VS) orientado de la raiz a la punta (por como crece v1.x en pantalla). Vale para pelo y barba.
+    float3 Ts = normalize(v5.xyz);
+    if (dot(Ts, dTip) < 0.0) Ts = -Ts;
+    T = normalize(Ts - N * dot(Ts, N) + Ts * 1e-4);
     float tip = saturate(v1.x); tip *= tip;
     pig = saturate(pig * (1.0 + 0.45 * tip) + 0.06 * tip);
   }
