@@ -100,7 +100,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3: colores exactos, la composicion las muestra sin albedo
 #include "pes_sunturf.hlsli"   // (27/10) el sol sobre el pasto (313)
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)
-#include "pes_rtshadow.hlsli"   // (19/12 kwjiz1) puente DX12: sombra del sol con trazado de rayos (t64, fila 758)
+#include "pes_rtshadow.hlsli"   // (19/12 kwjiz1) puente DX12: sombra del sol con trazado de rayos (t64, fila 800)
 #include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
 #include "pes_skinthick.hlsli"   // (04/11) grosor real de la piel con el atlas de la cabeza (t30)
 #include "pes_skintsm.hlsli"
@@ -518,7 +518,7 @@ void main(
     hsP0 *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs0, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs0, hsZs0);
     int hsKind = (matType == 0) ? ((abs(skinTag - 0.98039) < 0.003 || abs(skinTag - 0.98823529) < 0.0015) ? 0 : 1) : 2;
     r0.x = PESCharShadowEarly(r0.x, hsP0, pesNlEarly, g_samplerLinear_Clamp_s, hsKind, g_pesBlkM, ddx(hsP0), ddy(hsP0), pesHsKeep);
-    r0.x = PESRtShadowApply(r0.x, hsU0); }   // (19/12 kwjiz1) sombra con trazado de rayos (fila 758)
+    r0.x = PESRtShadowApply(r0.x, hsU0); }   // (19/12 kwjiz1) sombra con trazado de rayos (fila 800)
   // === PES21 sombra de nubes (18/10): la misma capa de nubes del cielo tapa el sol en la cancha (z85 = fuerza) ===
   { PESCloudParams CPs = PESCloudLoad(g_psSystem.m_timeParam.z); float cK = saturate(CPs.shK);   // (21/10) z85 con nubes volumetricas, z152 con solo sombras
     if (CPs.sh > 0.5 && cK > 0.001) {

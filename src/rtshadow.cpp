@@ -10,10 +10,10 @@
 //   Modo 1 (mismo cuadro): si la pasada del sol llega en el contexto inmediato se traza ahi mismo, antes del dibujo.
 //   Modo 2 (cuadro anterior): si llega en un contexto diferido (no puede esperar a la cerca) se copian los datos en la pasada del sol y se
 //   traza en el Present; la mascara se usa en el cuadro siguiente (la sombra va un cuadro atrasada).
-// Pensado para la RTX 4060 de 8 GB de Agustin: tope de 200 000 triangulos, 1 rayo por pixel (w758 hasta 4), ~45 MB de VRAM; si algo falla
-// (sin DXR 1.1, sin dxc, error de D3D12) se apaga sola para toda la sesion y lo dice el log. Apagada por defecto (x758 = 0).
-//   758 (ini): x = 1 prende, y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4
-//   759 (DLL): x = 1 mascara valida, y modo (1 / 2), z ms de GPU del trazado (promedio), w miles de triangulos del ultimo cuadro
+// Pensado para la RTX 4060 de 8 GB de Agustin: tope de 200 000 triangulos, 1 rayo por pixel (w800 hasta 4), ~45 MB de VRAM; si algo falla
+// (sin DXR 1.1, sin dxc, error de D3D12) se apaga sola para toda la sesion y lo dice el log. Apagada por defecto (x800 = 0).
+//   800 (ini): x = 1 prende, y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4
+//   801 (DLL): x = 1 mascara valida, y modo (1 / 2), z ms de GPU del trazado (promedio), w miles de triangulos del ultimo cuadro
 #include "core.h"
 #include <d3d11_4.h>
 #include <d3d12.h>
@@ -30,7 +30,7 @@
 
 namespace fx {
 
-static const int kRowUser = 758, kRowInfo = 759;
+static const int kRowUser = 800, kRowInfo = 801;
 static const UINT kSceneBytes = 512;                 // copia del b2 de la pasada del sol al principio del buffer de geometria
 static const UINT kMaxVerts = 600000;                // 200 000 triangulos (los 4 jugadores mas cercanos con cuerpo, ropa y botines)
 static const UINT kStride = 16;                      // SV_Position float4
@@ -436,7 +436,7 @@ void RtShadowPresent() {
         Log("rayos: %d trazados en 10 s (modo %d: %s), GPU %.2f ms por trazado, %u triangulos en el ultimo (tope %u), vertices repartidos %u, sin lugar %d, salteados: pelo de tarjetas %d, no lista de triangulos %d, con HS / GS %d, sin salida de vertices %d; sol en el mundo %.2f %.2f %.2f (%s)",
             s_runs - s_runsLog, s_mode, s_mode == 1 ? "mismo cuadro" : s_mode == 2 ? "cuadro anterior" : "sin pasada del sol", s_msAvg, s_lastTris, kMaxVerts / 3, used,
             s_overflow.exchange(0), s_skip[0].exchange(0), s_skip[1].exchange(0), s_skip[2].exchange(0), s_skip[3].exchange(0), s_sunW[0], s_sunW[1], s_sunW[2], s_sunOk ? "de dia" : "sin sol");
-        if (s_msAvg > 2.0f) Log("rayos: AVISO: el trazado pasa de 2 ms por cuadro (%.2f): bajar w758 (rayos por pixel) o apagar x758", s_msAvg);
+        if (s_msAvg > 2.0f) Log("rayos: AVISO: el trazado pasa de 2 ms por cuadro (%.2f): bajar w800 (rayos por pixel) o apagar x800", s_msAvg);
         s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }
 }

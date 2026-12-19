@@ -1934,7 +1934,7 @@ void ShadowCasterLogPresent() {
         f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23], f[24], f[25], f[26], f[27], f[28], f[29], f[30], f[31],
         f[32], f[33], f[34], f[35], f[36], f[37], f[38], f[39], f[40], f[41], f[42], f[43], f[44], f[45], f[46], f[47]);
 }
-// (19/12 kwjiz1) PUENTE DX12, prueba 1 (rtshadow.cpp, fila 758): el mismo dibujo de la pasada de sombras otra vez, con un GS de salida de
+// (19/12 kwjiz1) PUENTE DX12, prueba 1 (rtshadow.cpp, fila 800): el mismo dibujo de la pasada de sombras otra vez, con un GS de salida de
 // vertices armado con el bytecode del VS que esta puesto (passthrough de D3D11) y un b2 propio con m_projectionView = identidad: el VS
 // deja en SV_Position el punto en el MUNDO (ya animado, con viento y ropa) y la salida de vertices lo guarda en el buffer de rayos, en
 // una porcion propia de cada dibujo (sin rasterizar). Solo listas de triangulos (las de 3 puntos de control van como lista; con HS / DS
@@ -2873,7 +2873,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
     SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
-    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: trazado pendiente (cuadro anterior), fila 759 ANTES de subir t120
+    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: trazado pendiente (cuadro anterior), fila 801 ANTES de subir t120
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
