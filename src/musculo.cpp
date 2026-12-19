@@ -1589,6 +1589,19 @@ void MuscleDrawPlayerPanel() {
 // camiseta 7e64 / c7ae / a41e, pes_shirtpose.hlsli, eligen al jugador mas cercano como el sudor):
 //   723 ini / menu: x = 1 apaga, y fuerza, z = 1 todas las camisetas (0 = solo la tela 2), w prueba (1..5)
 //   724 DLL: x jugadores, y 1            725..756 DLL: x, z en el mundo; z = brazo izq + 256 brazo der; w = doblado + 256 giro
+// (19/12, Agustin: "revisar los pliegues con que valores toma esos pliegues en las distintas animaciones") registro cada 30 s:
+// por accion (la que reconocen los momentos de pierna / brazo, o la velocidad) cuanto mide cada gesto crudo y cuanto pliegue sale.
+struct ShirtPoseStat { double n; double raw[4], out[4], on[4]; float mx[4]; };
+static ShirtPoseStat s_spStat[11]; static double s_spLogT = 0.0;
+static const char* const kSpAct[11] = { "quieto", "caminando", "trotando", "corriendo", "frenada", "arranque", "patada", "salto", "caida", "brazo arriba", "brazo empuje" };
+static int ShirtPoseAct(const DynState& d) {
+    const int lm = (std::max)(d.mom[0], d.mom[1]), am0 = d.amom[0], am1 = d.amom[1];
+    if (lm == 6) return 6; if (lm == 7) return 7; if (lm == 8) return 8;
+    if (am0 == 3 || am1 == 3 || am0 == 4 || am1 == 4) return 9;
+    if (am0 == 2 || am1 == 2 || am0 == 5 || am1 == 5) return 10;
+    if (lm == 4) return 4; if (lm == 5) return 5;
+    return d.spd < 0.6f ? 0 : d.spd < 2.5f ? 1 : d.spd < 5.5f ? 2 : 3;
+}
 void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cfgMutex tomado
     // (15/12 23:47, Agustin: "las lineas quedan aunque el movimiento sea otro") v2: el pecho se medía contra la vertical del modelo,
     // y corriendo el jugador va siempre inclinado (y el torso gira ida y vuelta con cada paso): el doblado y el giro quedaban
@@ -1617,6 +1630,7 @@ void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con 
         float r[4] = { a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
                        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] };
         const float rn = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3]);
+        float dbgBend = 0.0f, dbgTwx = 0.0f;
         if (rn > 1e-6f) { for (float& c : r) c /= rn;
             static const float up[3] = { 0.0f, 1.0f, 0.0f }, fw[3] = { 0.0f, 0.0f, 1.0f }; float u[3], f[3];
             QRot(r, up, u); QRot(r, fw, f);
@@ -1625,13 +1639,16 @@ void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con 
             follow(base[i][0], lean, 2.5f, 0.5f);   // postura habitual: corriendo inclinado la base sube y el doblado no cuenta
             follow(base[i][1], tw, 1.5f, 1.5f);     // giro habitual (reposo distinto, carrera en curva)
             const float bend = lean - base[i][0], twx = tw - base[i][1];
-            dbgFlex = (std::max)(dbgFlex, bend); dbgTw = (std::max)(dbgTw, fabsf(twx));
+            dbgFlex = (std::max)(dbgFlex, bend); dbgTw = (std::max)(dbgTw, fabsf(twx)); dbgBend = bend; dbgTwx = fabsf(twx);
             tgt[2] = std::clamp((bend - 0.10f) / 0.40f, 0.0f, 1.0f);                                         // ~6 grados de margen
             tgt[3] = std::clamp((fabsf(twx) - 0.25f) / 0.45f, 0.0f, 1.0f) * (twx < 0.0f ? -1.0f : 1.0f); }   // ~14 grados: el vaiven al correr no
         for (int c = 0; c < 4; c++) {
             const float tau = fabsf(tgt[c]) > fabsf(sm[i][c]) ? 0.08f : 0.15f;
             sm[i][c] = dt > 0.0f ? sm[i][c] + (tgt[c] - sm[i][c]) * (1.0f - expf(-dt / tau)) : tgt[c];
         }
+        { ShirtPoseStat& st = s_spStat[ShirtPoseAct(d)]; st.n += 1.0;
+          const float raw[4] = { ArmRaise(d, 0), ArmRaise(d, 1), dbgBend, dbgTwx };
+          for (int c = 0; c < 4; c++) { const float o = fabsf(sm[i][c]); st.raw[c] += raw[c]; st.out[c] += o; st.on[c] += o > 0.1f ? 1.0 : 0.0; st.mx[c] = (std::max)(st.mx[c], o); } }
         auto q = [](float v) { return floorf(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
         const float cx = d.pos[0] - cam[0], cy = d.pos[1] + 1.0f - cam[1], cz = d.pos[2] - cam[2];
         out[n++] = Out{ d.pos[0], d.pos[2], q(sm[i][0]) + 256.0f * q(sm[i][1]), q(sm[i][2]) + 256.0f * q(sm[i][3] * 0.5f + 0.5f), camOk ? cx * cx + cy * cy + cz * cz : (float)n };
@@ -1641,5 +1658,17 @@ void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con 
     for (int i = 0; i < kMax; i++) { float* w = p[kFirst + i];
         if (i < m) { w[0] = out[i].x; w[1] = out[i].z; w[2] = out[i].a; w[3] = out[i].b; } else w[0] = w[1] = w[2] = w[3] = 0.0f; }
     p[kHead][0] = (float)m; p[kHead][1] = m > 0 ? 1.0f : 0.0f; p[kHead][2] = dbgFlex; p[kHead][3] = dbgTw;
+    if (t > s_spLogT) {
+        double tot = 0.0; for (const auto& st : s_spStat) tot += st.n;
+        if (s_spLogT > 0.0 && tot > 0.0) {
+            Log("pliegues remera (30 s, %.0f muestras): por accion = %% del tiempo | crudo medio brazoI brazoD doblado giro | pliegue medio / max / %% del tiempo prendido (brazoI brazoD doblado giro)", tot);
+            for (int k = 0; k < 11; k++) { const ShirtPoseStat& st = s_spStat[k]; if (st.n < 1.0) continue; const double nn = st.n;
+                Log("  %-12s %3.0f %% | %.2f %.2f %.2f %.2f | %.2f/%.2f/%2.0f%%  %.2f/%.2f/%2.0f%%  %.2f/%.2f/%2.0f%%  %.2f/%.2f/%2.0f%%", kSpAct[k], 100.0 * nn / tot,
+                    st.raw[0] / nn, st.raw[1] / nn, st.raw[2] / nn, st.raw[3] / nn,
+                    st.out[0] / nn, st.mx[0], 100.0 * st.on[0] / nn, st.out[1] / nn, st.mx[1], 100.0 * st.on[1] / nn,
+                    st.out[2] / nn, st.mx[2], 100.0 * st.on[2] / nn, st.out[3] / nn, st.mx[3], 100.0 * st.on[3] / nn); }
+        }
+        memset(s_spStat, 0, sizeof s_spStat); s_spLogT = t + 30.0;
+    }
 }
 } // namespace fx
