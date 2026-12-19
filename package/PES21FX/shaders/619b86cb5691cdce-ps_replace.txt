@@ -1931,20 +1931,23 @@ void main(
       uint lmW = 0, lmH = 0; PESMouth.GetDimensions(lmW, lmH);
       float rL = 0.003 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);
       if (lmW > 0 && rL >= 1.5) {
+        // 12 lecturas en dos anillos (escalones de 3 % en vez de 10 %: sin saltos que vibren en el borde) y entra de a poco con el tamano
         float nL = 0.0;
-        [unroll] for (int li = 0; li < 6; li++) {
-          float aL = li * 1.0471976 + 0.5;
+        [unroll] for (int li = 0; li < 12; li++) {
+          float aL = li * 0.5235988 + 0.26;
           int2 pL = clamp(int2(v0.xy + float2(cos(aL), sin(aL)) * rL * (li & 1 ? 1.0 : 0.55)), int2(0, 0), int2(lmW - 1, lmH - 1));
           float zmL = PESMouth.Load(int3(pL, 0)), zdL = inDepth.Load(int3(pL, 0)).x;
           if (zmL > 0.0 && abs(zmL - zdL) <= 1e-6 + 2e-4 * abs(zdL)) nL += 1.0;
         }
-        r0.x *= 1.0 - 0.4 * saturate(nL / 4.0);
+        r0.x *= 1.0 - 0.4 * saturate(nL / 8.0) * saturate((rL - 1.5) / 1.5);
       }
     }
     [branch] if (cmpOn && mouthM && IniParams.Load(int2(387,0)).w > 0.001 && zsk > 0.05 && zsk < 12.0) {
       if (GT.x > 0.5) r0.x = min(r0.x, PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x);
       float pxmM = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
-      float rotM = 6.2831853 * frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))));
+      // (19/12, Agustin: "ten en cuenta como puede vibrar no queremos eso") SIN giro al azar por pixel: las 12 lecturas van siempre en
+      // los mismos angulos (el azar por pixel da grano que tiembla cuando la cabeza se mueve); la rampa de cada lectura ya es suave
+      float rotM = 0.26;
       float occM = 0.0;
       [unroll] for (int bi = 0; bi < 12; bi++) {
         float aM = rotM + bi * 0.5235988 * 2.0 + (bi >= 6 ? 0.5235988 : 0.0);
