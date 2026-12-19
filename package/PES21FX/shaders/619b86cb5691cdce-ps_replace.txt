@@ -1900,6 +1900,25 @@ void main(
     if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x; pesVGt = g;
       if (pesAmbN && pesEngN && tyC != 3) r0.x = g * sqrt(saturate(r0.x));
       else r0.x = lerp(r0.x, min(r0.x * 0.35 + 0.65, g), (pesAmbN && tyC != 3) ? 1.0 : saturate(GT.y)); }
+    // (19/12 tc7k1c, Agustin: "la oclusion de la boca") el interior de la boca quedaba fuera de la oclusion nueva (solo la mezcla vieja
+    // con piso 0.65): encias, lengua y fondo recibian casi toda la luz de ambiente y la boca abierta se veia plana y clara por dentro.
+    // Solo donde se VE el interior (mascara t43): 1) la GTAO entera, sin piso; 2) hondura de la cavidad: 12 lecturas de profundidad en
+    // anillos de 0.8 y 1.8 cm; cuanto mas adelante estan los vecinos (labios, dientes de adelante) menos cielo entra. Dientes del
+    // frente casi sin cambio, lengua y fondo oscuros. Solo luz de ambiente; el sol sigue con su rayo (w387). No toca modelo ni PS de la
+    // boca. Se apaga con w387 = 0, igual que la sombra del volumen de la boca
+    [branch] if (cmpOn && mouthM && IniParams.Load(int2(387,0)).w > 0.001 && zsk > 0.05 && zsk < 12.0) {
+      if (GT.x > 0.5) r0.x = min(r0.x, PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x);
+      float pxmM = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
+      float rotM = 6.2831853 * frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))));
+      float occM = 0.0;
+      [unroll] for (int bi = 0; bi < 12; bi++) {
+        float aM = rotM + bi * 0.5235988 * 2.0 + (bi >= 6 ? 0.5235988 : 0.0);
+        float rM = max((bi < 6 ? 0.008 : 0.018) * pxmM, 1.5);
+        float zN = PESLinZ(uvC + float2(cos(aM), sin(aM)) * rM * g_psSystem.m_renderBuffer.zw);
+        occM += saturate((zsk - zN - 0.001) / (bi < 6 ? 0.008 : 0.016));
+      }
+      r0.x *= lerp(1.0, 0.25, saturate(occM / 12.0 * 1.6) * saturate((12.0 - zsk) / 4.0));
+    }
   }
   float aoRaw = saturate(r0.x);
   float3 occRGB = r0.xxx;
