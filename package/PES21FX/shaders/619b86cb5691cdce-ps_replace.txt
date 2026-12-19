@@ -497,6 +497,7 @@ void main(
   float4 fDest;
   float4 P11 = IniParams.Load(int2(11,0));   // x11 niebla, y11 calidez ambiente piel, z11 AO color piel, w11 on
   bool cmpOn = P11.w > 0.5;
+  float pesMouthDeep = 1.0;   // (19/12) hondura de la boca: multiplica TODA la luz del interior (ver bloque de la oclusion de la boca)
   bool mouthM = false;   // (09/11 hilo boca) interior de la boca VISIBLE (la mascara guarda su profundidad: donde la cara la tapo, no)
   // === PES21 (12/11 20:30, Agustin: "puedes hacer que la pelota se asiente mas al pasto sin modificar la fisica?") x443 PASTO DELANTE DE LA
   // PELOTA (y443 de los botines): las hojas que quedan entre la camara y la base de la pelota la tapan. Lo de la pelota / el botin que queda
@@ -1956,6 +1957,20 @@ void main(
         occM += saturate((zsk - zN - 0.001) / (bi < 6 ? 0.008 : 0.016));
       }
       r0.x *= lerp(1.0, 0.25, saturate(occM / 12.0 * 1.6) * saturate((12.0 - zsk) / 4.0));
+      // (19/12 tc7k1c, videos de Agustin 19/12: "el interior de la boca es muy brillante la parte de la garganta") la oclusion de arriba
+      // solo baja la luz de ambiente: el sol, los brillos, el SSS y el ambiente por jugador (655) seguian entrando enteros hasta el fondo y
+      // las paredes de la garganta salian rojas y claras. Un fondo de boca real casi no recibe luz de ninguna fuente. Se suma un anillo
+      // mas ancho (3 cm, 6 lecturas fijas) para el centro de una boca bien abierta y, donde la cavidad es honda (vecinos claramente mas
+      // adelante), TODA la luz del pixel baja hasta 0.3. Dientes y lengua de adelante casi sin cambio. Sin azar (no vibra). w387 = 0 apaga
+      float occW = 0.0;
+      [unroll] for (int bj = 0; bj < 6; bj++) {
+        float aW = 0.52 + bj * 1.0471976;
+        float rW = max(0.030 * pxmM, 2.0);
+        float zW = PESLinZ(uvC + float2(cos(aW), sin(aW)) * rW * g_psSystem.m_renderBuffer.zw);
+        occW += saturate((zsk - zW - 0.002) / 0.02);
+      }
+      float deepM = max(occM / 12.0, 0.5 * (occM / 12.0) + 0.5 * (occW / 6.0));
+      pesMouthDeep = lerp(1.0, 0.30, smoothstep(0.30, 0.85, deepM) * saturate((12.0 - zsk) / 4.0));
     }
   }
   float aoRaw = saturate(r0.x);
@@ -3138,6 +3153,7 @@ void main(
       }
     }
   }
+  r0.xyz *= pesMouthDeep;   // (19/12) fondo de la boca: toda la luz (1 fuera de la boca)
   r0.xyz = min(float3(0,0,0), -r0.xyz);
   o0.xyz = -r0.xyz;
   o0.w = 1;
