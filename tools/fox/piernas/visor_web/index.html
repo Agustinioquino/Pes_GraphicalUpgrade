@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Visor del cuerpo y la pierna nueva</title>
+<meta name="claude:search" content="Visor 3D de un modelo de pierna de futbolista para un mod de PES 2021. Se gira con el mouse y se elige el tipo de media, el kit de Argentina, la tensión muscular, las venas y el short. Fondo oscuro de estudio con un panel de controles al costado.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Un solo mundo visual: estudio oscuro. Lienzo a la izquierda, panel de controles angosto a la derecha (abajo en el telefono). */
+:root {
+  color-scheme: dark;
+  --fondo: #14171c;
+  --panel: #1c2027;
+  --linea: #2c323c;
+  --texto: #e6e9ee;
+  --tenue: #98a1ae;
+  --acento: #74b7e8;
+  --f-titulo: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-texto: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--fondo); color: var(--texto); font: 400 15px/1.45 var(--f-texto); display: flex; overflow: hidden; }
+#escena { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+#estado { position: absolute; left: 16px; bottom: 14px; color: var(--tenue); font-size: 13px; pointer-events: none; }
+#carga { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--tenue); font: 500 20px var(--f-titulo); letter-spacing: .04em; }
+aside { flex: 0 0 300px; background: var(--panel); border-left: 1px solid var(--linea); padding: 18px 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+h1 { font: 600 26px/1.1 var(--f-titulo); letter-spacing: .02em; margin: 0; text-wrap: balance; }
+h1 + p { margin: 6px 0 0; color: var(--tenue); font-size: 13.5px; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+legend, .rotulo { padding: 0; font: 500 13px var(--f-titulo); letter-spacing: .09em; text-transform: uppercase; color: var(--tenue); }
+.opciones { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.opciones.tres { grid-template-columns: 1fr 1fr 1fr; }
+.opciones label { position: relative; }
+.opciones input { position: absolute; opacity: 0; inset: 0; }
+.opciones span { display: block; text-align: center; padding: 8px 6px; border: 1px solid var(--linea); border-radius: 6px; cursor: pointer; font-weight: 500; }
+.opciones input:checked + span { border-color: var(--acento); color: #0d1620; background: var(--acento); }
+.opciones input:focus-visible + span, button:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.fila { display: flex; justify-content: space-between; align-items: baseline; }
+.fila output { font-variant-numeric: tabular-nums; color: var(--texto); }
+input[type=range] { width: 100%; accent-color: var(--acento); margin: 0; }
+.vistas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+button { font: 500 14px var(--f-texto); color: var(--texto); background: transparent; border: 1px solid var(--linea); border-radius: 6px; padding: 7px 4px; cursor: pointer; }
+button:hover { border-color: var(--tenue); }
+.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.check input { accent-color: var(--acento); width: 16px; height: 16px; }
+.nota { color: var(--tenue); font-size: 13px; margin: 0; border-top: 1px solid var(--linea); padding-top: 14px; }
+@media (max-width: 760px) {
+  body { flex-direction: column; }
+  aside { flex: 0 0 46%; border-left: 0; border-top: 1px solid var(--linea); padding: 14px 16px 18px; gap: 14px; }
+}
+</style>
+</head>
+<body>
+<div id="escena">
+  <canvas id="c"></canvas>
+  <div id="carga">Cargando el modelo…</div>
+  <div id="estado">Arrastrá para girar · rueda para acercar · clic derecho o Shift para mover</div>
+</div>
+<aside>
+  <div>
+    <h1>Cuerpo y pierna nueva</h1>
+    <p>Pierna entera hasta el botín con la media encima, unida al torso.</p>
+  </div>
+  <fieldset>
+    <legend>Media</legend>
+    <div class="opciones">
+      <label><input type="radio" name="media" id="media-sin" value=""><span>Sin media</span></label>
+      <label><input type="radio" name="media" id="media-corta" value="media_corta" checked><span>Corta</span></label>
+      <label><input type="radio" name="media" id="media-normal" value="media_normal"><span>Normal</span></label>
+      <label><input type="radio" name="media" id="media-larga" value="media_larga"><span>Larga</span></label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Uniforme</legend>
+    <div class="opciones">
+      <label><input type="radio" name="kit" id="kit-arg" value="arg" checked><span>Argentina</span></label>
+      <label><input type="radio" name="kit" id="kit-blanco" value="blanco"><span>Liso blanco</span></label>
+    </div>
+    <label class="check"><input type="checkbox" id="short" checked> Mostrar el short</label>
+    <label class="check"><input type="checkbox" id="torso" checked> Mostrar torso y brazos</label>
+  </fieldset>
+  <div>
+    <div class="fila"><label class="rotulo" for="tension">Tensión muscular</label><output id="tension-v">0 %</output></div>
+    <input type="range" id="tension" min="0" max="100" value="0">
+  </div>
+  <div>
+    <div class="fila"><label class="rotulo" for="venas">Venas con la tensión</label><output id="venas-v">100 %</output></div>
+    <input type="range" id="venas" min="0" max="200" value="100">
+  </div>
+  <fieldset>
+    <legend>Vista</legend>
+    <div class="vistas">
+      <button type="button" data-yaw="0">Frente</button>
+      <button type="button" data-yaw="180">Atrás</button>
+      <button type="button" data-yaw="90">Perfil</button>
+      <button type="button" data-yaw="150">3/4</button>
+    </div>
+    <div class="opciones tres">
+      <label><input type="radio" name="zona" id="zona-todo" value="todo" checked><span>Cuerpo</span></label>
+      <label><input type="radio" name="zona" id="zona-pierna" value="pierna"><span>Pierna</span></label>
+      <label><input type="radio" name="zona" id="zona-cadera" value="cadera"><span>Cadera</span></label>
+    </div>
+    <label class="check"><input type="checkbox" id="girar"> Girar sola</label>
+    <label class="check"><input type="checkbox" id="pulso"> Tensar y soltar sola</label>
+  </fieldset>
+  <p class="nota">Es una vista previa con luz de estudio, no el juego. El relieve, las venas y la forma tensada son los mismos archivos del paquete. El juego no tiene piel en la pelvis: ahí va solo el short, por eso sin short queda un hueco entre la pierna y el torso.</p>
+</aside>
+<script>
+'use strict';
+const cv = document.getElementById('c');
+const gl = cv.getContext('webgl2', {antialias: true, alpha: false});
+const $ = id => document.getElementById(id);
+const VS = `#version 300 es
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aT; layout(location=3) in vec3 aB; layout(location=4) in vec2 aUV;
+layout(location=5) in vec3 aP2; layout(location=6) in vec3 aN2;
+uniform mat4 uVP; uniform float uTen; uniform int uMorph;
+out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV;
+void main(){ vec3 p = aP, n = aN; if (uMorph==1) { p = mix(aP, aP2, uTen); n = normalize(mix(aN, aN2, uTen)); }
+  vP=p; vN=n; vT=aT; vB=aB; vUV=aUV; gl_Position=uVP*vec4(p,1.0); }`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV;
+uniform int uTipo; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
+uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV;
+uniform int uHasB; uniform int uHasN;
+out vec4 o;
+vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+float ggx(float NdH, float a){ float a2=a*a; float d=NdH*NdH*(a2-1.0)+1.0; return a2/(3.14159*d*d); }
+vec3 nrm(vec2 n, vec3 Ng, vec3 T, vec3 Bt){ float l=dot(n,n); if (l>0.94) n*=inversesqrt(l/0.94); return normalize(Ng*sqrt(max(0.0,1.0-dot(n,n))) + T*n.x - Bt*n.y); }
+void main(){
+  vec3 V = normalize(uCam - vP);
+  vec3 Ng = normalize(vN); vec3 T = normalize(vT); vec3 Bt = normalize(vB);
+  if (!gl_FrontFacing && uTipo==1) { Ng=-Ng; }
+  vec3 alb = uHasB==1 ? lin(texture(tB, vUV).rgb) : lin(uColor);
+  float spec = 0.5, rough = 0.55, trans = 0.35;
+  vec3 N = Ng, Nr = Ng, Ngr = Ng;
+  if (uTipo==0) {
+    vec4 s = texture(tS, vUV); spec = s.r; rough = mix(0.32, 0.85, s.g); trans = texture(tT, vUV).r;
+    vec2 dv = uVena * (texture(tV, vUV).rg*2.0-1.0);
+    N = nrm(texture(tN, vUV).rg*2.0-1.0 + dv, Ng, T, Bt);
+    Nr = nrm(textureLod(tN, vUV, 4.5).rg*2.0-1.0 + dv*0.3, Ng, T, Bt);
+    Ngr = nrm(textureLod(tN, vUV, 2.0).rg*2.0-1.0 + dv*0.6, Ng, T, Bt);
+    alb *= mix(vec3(1.0), vec3(0.93,0.95,0.99), clamp(uVena*texture(tV, vUV).b, 0.0, 1.0)*0.5);
+  } else {
+    if (uHasN==1) N = nrm(texture(tN, vUV).rg*2.0-1.0, Ng, T, Bt);
+    spec = 0.18; rough = 0.8; trans = 0.0;
+  }
+  vec3 col = vec3(0.0);
+  for (int i=0;i<3;i++){
+    vec3 Ld = normalize(uLd[i]); float ndl = dot(N, Ld); vec3 dif;
+    if (uTipo==0) {
+      vec3 w = vec3(0.50,0.22,0.14) * (0.4 + 1.2*trans);
+      dif = clamp((vec3(dot(Nr,Ld), dot(Ngr,Ld), ndl) + w)/(1.0 + w), 0.0, 1.0);
+      dif += vec3(0.55,0.16,0.08) * trans * pow(max(dot(-Ld, V), 0.0), 3.0) * 0.6;
+    } else dif = vec3(clamp((ndl+0.12)/1.12, 0.0, 1.0));
+    vec3 H = normalize(Ld+V); float ndh = max(dot(N,H),0.0); float ndv = max(dot(N,V),1e-3);
+    float F = 0.028 + (1.0-0.028)*pow(1.0-max(dot(H,V),0.0),5.0);
+    float k = (rough+1.0)*(rough+1.0)/8.0; float nl = max(ndl,0.0);
+    float sp = ggx(ndh, rough*rough) * F * nl / (4.0*(ndv*(1.0-k)+k)*(nl*(1.0-k)+k)) * (0.35+1.3*spec);
+    if (i>0) sp *= 0.35;
+    col += uLc[i] * (alb*dif + vec3(sp));
+  }
+  float hemi = 0.5+0.5*N.y; col += alb * mix(vec3(0.07,0.065,0.06), vec3(0.22,0.235,0.26), hemi);
+  o = vec4(pow(aces(col*0.82), vec3(1.0/2.2)), 1.0);
+}`;
+function prog(vs, fs) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p, sh);
+  }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=Math.hypot(...a);return [a[0]/l,a[1]/l,a[2]/l];};
+function m4mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k*4+r] * b[c*4+k]; o[c*4+r] = s; } return o; }
+function lookAt(e, t, u) { const z = norm(sub(e, t)), x = norm(cross(u, z)), y = cross(z, x);
+  return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,e),-dot(y,e),-dot(z,e),1]); }
+function persp(fovy, asp, n, f) { const t = 1/Math.tan(fovy/2); return new Float32Array([t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0]); }
+function tex(name) {
+  return new Promise((res, rej) => { const i = new Image(); i.onerror = () => rej(new Error('No se pudo cargar ' + name));
+    i.onload = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, i); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const ext = gl.getExtension('EXT_texture_filter_anisotropic'); if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      res(t); };
+    i.src = name + '.webp'; });
+}
+const ZONAS = {todo: [0.84, 1.75], pierna: [0.48, 1.02], cadera: [0.92, 0.62]};
+const cam = {yaw: 28, pitch: 6, c: [0, 0.84, 0.03], alto: 1.75};
+let sucio = true, partes = null, T = null, P = null;
+const est = {media: 'media_corta', kit: 'arg', short: true, torso: true, zona: 'todo', ten: 0, venas: 1};
+async function main() {
+  if (!gl) { $('carga').textContent = 'Este navegador no tiene WebGL 2.'; return; }
+  const mj = await (await fetch('modelo_datos.json')).json(); const meta = mj.partes;
+  const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
+  P = prog(VS, FS); partes = {};
+  for (const [nombre, m] of Object.entries(meta)) {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const buf = k => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bin, m[k], m.nv*(k === 'UV' ? 2 : 3)), gl.STATIC_DRAW); return b; };
+    [['P',3],['N',3],['T',3],['B',3],['UV',2]].forEach(([k, n], i) => { buf(k); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0); });
+    // forma tensada: una por largo de media (bajo la media el musculo no empuja, igual que en el juego)
+    const formas = m.P2 === undefined ? null : {'': [buf('P2'), buf('N2')], media_corta: null, media_normal: [buf('P2m'), buf('N2m')], media_larga: [buf('P2l'), buf('N2l')]};
+    if (formas) { formas.media_corta = formas['']; gl.enableVertexAttribArray(5); gl.enableVertexAttribArray(6); }
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(bin, m.F, m.ni), gl.STATIC_DRAW);
+    partes[nombre] = {vao, n: m.ni, morph: !!formas, formas};
+  }
+  const [piel, pielN, pielS, pielT, venas, mediaN, kit] = await Promise.all(['piel','piel_normal','piel_brillo','piel_luz','venas','media_relieve','kit_argentina'].map(tex));
+  const [to, toN, toS, toT, br, brN, brS, brT] = await Promise.all(['torso','torso_normal','torso_brillo','torso_luz','brazo','brazo_normal','brazo_brillo','brazo_luz'].map(tex));
+  T = {piel, pielN, pielS, pielT, venas, mediaN, kit, torso: [to, toN, toS, toT, null], brazo: [br, brN, brS, brT, null]};
+  $('carga').remove(); controles(); requestAnimationFrame(cuadro);
+}
+function dibujar() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth*dpr), h = Math.round(cv.clientHeight*dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const yaw = cam.yaw*Math.PI/180, pit = cam.pitch*Math.PI/180, fov = 18*Math.PI/180, c = cam.c;
+  const dist = (cam.alto/2)/Math.tan(fov/2) * Math.max(1, 0.62*h/w);
+  const dir = [Math.sin(yaw)*Math.cos(pit), Math.sin(pit), Math.cos(yaw)*Math.cos(pit)];
+  const eye = [c[0]+dir[0]*dist, c[1]+dir[1]*dist, c[2]+dir[2]*dist];
+  const VP = m4mul(persp(fov, w/h, 0.05, 30), lookAt(eye, c, [0,1,0]));
+  const right = norm(cross([0,1,0], dir)), up = [0,1,0];
+  const cl = (x, y, z) => norm([right[0]*x+up[0]*y+dir[0]*z, right[1]*x+up[1]*y+dir[1]*z, right[2]*x+up[2]*y+dir[2]*z]);
+  const Ld = [cl(-0.55, 0.62, 0.75), cl(0.75, 0.1, 0.55), cl(0.35, 0.55, -0.85)];
+  const Lc = [[2.3, 2.2, 2.05], [0.42, 0.46, 0.55], [1.1, 1.05, 1.0]];
+  gl.viewport(0, 0, w, h); gl.clearColor(0.078, 0.09, 0.11, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);       // el juego: caras hacia adentro segun el orden de Konami
+  gl.useProgram(P); const U = n => gl.getUniformLocation(P, n);
+  gl.uniformMatrix4fv(U('uVP'), false, VP); gl.uniform3fv(U('uCam'), eye);
+  gl.uniform3fv(U('uLd'), new Float32Array(Ld.flat())); gl.uniform3fv(U('uLc'), new Float32Array(Lc.flat()));
+  ['tB','tN','tS','tT','tV'].forEach((n, i) => gl.uniform1i(U(n), i));
+  gl.uniform1f(U('uTen'), est.ten);
+  const pasar = (p, tipo, t, color) => {
+    gl.uniform1i(U('uTipo'), tipo); gl.uniform1i(U('uMorph'), p.morph ? 1 : 0); gl.uniform1i(U('uHasB'), t[0] ? 1 : 0); gl.uniform1i(U('uHasN'), t[1] ? 1 : 0);
+    gl.uniform3fv(U('uColor'), color || [1,1,1]); gl.uniform1f(U('uVena'), tipo === 0 ? est.ten*est.venas*0.85 : 0);
+    gl.uniform1i(U('uTipo'), tipo === 2 ? 0 : tipo);
+    t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });
+    gl.bindVertexArray(p.vao);
+    if (p.formas) p.formas[est.media].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(5 + i, 3, gl.FLOAT, false, 0, 0); });
+    gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0);
+  };
+  pasar(partes.pierna, 0, [T.piel, T.pielN, T.pielS, T.pielT, T.venas]);
+
+  const arg = est.kit === 'arg';
+  if (est.media) pasar(partes[est.media], 1, [arg ? T.kit : null, T.mediaN], [0.9, 0.9, 0.91]);
+  gl.disable(gl.CULL_FACE);
+  if (est.short) pasar(partes.short, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91]);
+  if (est.torso) { pasar(partes.torso, 2, T.torso); pasar(partes.brazos, 2, T.brazo); }
+}
+let antes = 0;
+function cuadro(t) {
+  const dt = Math.min((t - antes)/1000, 0.1); antes = t;
+  if ($('girar').checked) { cam.yaw += 24*dt; sucio = true; }
+  if ($('pulso').checked) { est.ten = 0.5 - 0.5*Math.cos(t/1000*1.6); $('tension').value = Math.round(est.ten*100); $('tension-v').textContent = Math.round(est.ten*100) + ' %'; sucio = true; }
+  if (sucio) { sucio = false; dibujar(); }
+  requestAnimationFrame(cuadro);
+}
+function controles() {
+  document.querySelectorAll('input[name=media]').forEach(r => r.addEventListener('change', () => { est.media = r.value; sucio = true; }));
+  document.querySelectorAll('input[name=kit]').forEach(r => r.addEventListener('change', () => { est.kit = r.value; sucio = true; }));
+  $('short').addEventListener('change', e => { est.short = e.target.checked; sucio = true; });
+  $('torso').addEventListener('change', e => { est.torso = e.target.checked; sucio = true; });
+  const zona = z => { est.zona = z; cam.c = [0, ZONAS[z][0], 0.03]; cam.alto = ZONAS[z][1]; sucio = true; };
+  document.querySelectorAll('input[name=zona]').forEach(r => r.addEventListener('change', () => zona(r.value)));
+  $('tension').addEventListener('input', e => { est.ten = e.target.value/100; $('tension-v').textContent = e.target.value + ' %'; sucio = true; });
+  $('venas').addEventListener('input', e => { est.venas = e.target.value/100; $('venas-v').textContent = e.target.value + ' %'; sucio = true; });
+  document.querySelectorAll('.vistas button').forEach(b => b.addEventListener('click', () => { cam.yaw = +b.dataset.yaw; cam.pitch = 4; zona(est.zona); }));
+  const pts = new Map(); let pinza = 0;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY, e.button === 2 || e.shiftKey]); });
+  cv.addEventListener('pointerup', e => { pts.delete(e.pointerId); pinza = 0; });
+  cv.addEventListener('pointercancel', e => { pts.delete(e.pointerId); pinza = 0; });
+  cv.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]);
+      if (pinza) cam.alto = Math.min(2.4, Math.max(0.12, cam.alto * pinza / d)); pinza = d; cam.c[1] = Math.min(1.6, Math.max(0.1, cam.c[1] + dy*0.5*cam.alto/cv.clientHeight)); }
+    else if (p[2]) cam.c[1] = Math.min(1.6, Math.max(0.1, cam.c[1] + dy*cam.alto/cv.clientHeight));
+    else { cam.yaw -= dx*0.4; cam.pitch = Math.min(70, Math.max(-35, cam.pitch + dy*0.3)); }
+    sucio = true;
+  });
+  cv.addEventListener('wheel', e => { e.preventDefault(); cam.alto = Math.min(2.4, Math.max(0.12, cam.alto * Math.exp(e.deltaY*0.0012))); sucio = true; }, {passive: false});
+  new ResizeObserver(() => { sucio = true; }).observe(cv);
+}
+main().catch(e => { const c = $('carga'); if (c) c.textContent = 'No se pudo cargar el visor: ' + e.message; });
+</script>
+</body>
+</html>

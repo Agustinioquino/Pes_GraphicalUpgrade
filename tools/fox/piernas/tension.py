@@ -5,11 +5,12 @@ from exportar import assemble
 from geom import vnormals, weld_index
 from fmdl import Fmdl, meshes
 kc=float(sys.argv[1]) if len(sys.argv)>1 else 1.0
+LG=sys.argv[2] if len(sys.argv)>2 else 'short'
 A_=np.array(eval(os.environ['PLB_A'])); K_=np.array(eval(os.environ['PLB_K'])); C_=np.array(eval(os.environ['PLB_C']))
-M=meshes(Fmdl('out_B/thigh_short.fmdl'))[0]; P0=M['pos'].astype(float); N0=M['nrm'][:,:3].astype(float)
-VB,UV,F,_=assemble('B','short'); VC=assemble('C','short')[0]
+M=meshes(Fmdl('out_B/thigh_%s.fmdl'%LG))[0]; P0=M['pos'].astype(float); N0=M['nrm'][:,:3].astype(float)
+VB,UV,F,_=assemble('B',LG); VC=assemble('C',LG)[0]
 assert np.abs(VB-P0).max()<1e-5
-b=open('out_B/textures/pes_limb_thigh2_short.dds','rb').read(); h,w=struct.unpack_from('<II',b,12); L=np.frombuffer(b,np.float32,count=h*w*4,offset=148).reshape(h,w,4)
+b=open('out_B/textures/pes_limb_thigh2_%s.dds'%LG,'rb').read(); h,w=struct.unpack_from('<II',b,12); L=np.frombuffer(b,np.float32,count=h*w*4,offset=148).reshape(h,w,4)
 Wv=L[1]; wm=np.clip(2*np.stack([Wv[:,2],Wv[:,0],Wv[:,1]],1),0,1); sw=wm.sum(1); act=np.ones(3)
 own=(wm@act)/np.maximum(sw,1e-3); rest3=0.33; ten=np.clip((rest3*(1-np.clip(sw,0,1))+own*np.clip(sw,0,1))*kc,0,1)
 P=VB+(VC-VB)*ten[:,None]
@@ -29,5 +30,5 @@ for hh in (0,1):
 Ng=vnormals(VB,F,weld_index(VB)); Ng*=np.sign((Ng*out).sum(1))[:,None]
 P=P+Ng*bu[:,None]
 N=vnormals(P,F,weld_index(P)); N*=np.sign((N*N0).sum(1))[:,None]
-np.savez('/tmp/uv/tension_kc%.2f.npz'%kc,P=P.astype(np.float32),N=np.concatenate([N,np.zeros((len(N),1))],1).astype(np.float32))
+np.savez('/tmp/uv/tension_kc%.2f%s.npz'%(kc,'' if LG=='short' else '_'+LG),P=P.astype(np.float32),N=np.concatenate([N,np.zeros((len(N),1))],1).astype(np.float32))
 d=np.linalg.norm(P-VB,axis=1)*1000; print('kc',kc,'mueve mm p50 %.1f p95 %.1f max %.1f'%tuple(np.percentile(d,[50,95,100])),'bulto max %.1f mm'%(bu.max()*1000))
