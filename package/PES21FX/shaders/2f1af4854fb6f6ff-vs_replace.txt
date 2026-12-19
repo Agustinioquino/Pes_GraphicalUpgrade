@@ -81,6 +81,8 @@ cbuffer VSBones : register(b6)
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_beard.hlsli"   // (04/11 c) barba por los huesos de la cara
+#include "pes_hairphys.hlsli"   // (28/11) fisica del pelo con resorte (t113)
+#include "pes_hairpx.hlsli"   // (15/12 q6o44g) hebras del modelo abiertas a un pixel con transparencia (fila 646 z / w)
 
 
 void main(
@@ -109,6 +111,8 @@ void main(
   // (peso por mechon en el color del vertice: raiz quieta, puntas libres) y le inyecta viento propio.
   // x23/y23 direccion del viento en X/Z (igual que la ropa), z23/w23 tiempo actual/anterior (desde [Present]),
   // x24 fuerza, y24 = 1 en partido (0 en menus), z24 rafagas, w24 on/off, x25 velocidad del balanceo
+  // (15/12 q6o44g, Agustin 19:59 "problema con el pelo": hebras colgando lejos de la cabeza, barba y cejas caidas) las hebras del modelo (color de vertice B = numero de hebra 1..60) usan R para la luz (raiz a punta, pes_hairtan), no para el balanceo: el VS del juego hacia caer la punta hasta 7 cm (gravedad r7) y le sumaba viento y fisica. Para ellas el peso de movimiento vale 0, como en la v7 (R = 0)
+  float pesSwW = (v2.z > 0.002 && v2.z < 0.25) ? 0.0 : v2.x;
   float4 pesM6 = g_vsMaterial.m_materials[6];
   float4 pesM7 = g_vsMaterial.m_materials[7];
   { float4 HW = IniParams.Load(int2(23,0)); float4 HV = IniParams.Load(int2(24,0)); float4 HS = IniParams.Load(int2(25,0));
@@ -183,22 +187,12 @@ void main(
     r4.xyz = v0.xzy;
     r2.xyz = v0.xzy;
   }
-  r0.x = saturate(v2.x);
+  r0.x = saturate(pesSwW);
   r4.w = v0.w;
-  // === PES21 reaccion del pelo (17/10): las puntas se atrasan respecto del movimiento de la cabeza (inercia) ===
-  // Usa la pose del cuadro anterior que el juego ya pasa (g_vsPrevBone): al girar, cabecear o saltar, los mechones
-  // quedan un instante atras. Raiz quieta, puntas libres (peso del mechon en el color del vertice).
+  // === PES21 fisica del pelo (28/11, pes_hairphys.hlsli): resorte por personaje en el mundo (DLL, t113), el mismo en las 4 pasadas del pelo.
+  // Reemplaza la reaccion del 17/10 (corria las puntas segun la pose del cuadro anterior: sin memoria y solo en el G-buffer).
   // x49 inercia, y49 limite en cm, z49 curva raiz->punta (mas alto = solo las puntas), w49 on/off
-  { float4 HR = IniParams.Load(int2(49,0)); float4 HT = IniParams.Load(int2(23,0));
-    if (HR.w > 0.5 && g_vsObject.m_useWeightCount.x != 0) {
-      float dt = clamp(HT.z - HT.w, 1.0 / 240.0, 1.0 / 15.0);
-      float3 dl = r4.xzy - r2.xzy;
-      float wgt = pow(saturate(v2.x), max(HR.z, 0.5));
-      float3 lag = -dl * (max(HR.x, 0.0) * (1.0 / 60.0) / dt) * wgt;
-      float Lg = length(lag), lim = max(HR.y, 0.1) * 0.01;
-      if (Lg > lim) lag *= lim / Lg;
-      r4.xzy += lag; r2.xzy += lag;
-    } }
+  { float3 hp = r4.xzy, hq = r2.xzy; if (PesHairPhysApply(v0.xyz, pesSwW, hp, hq)) { r4.xzy = hp; r2.xzy = hq; } }
   r3.x = dot(r4.xzyw, g_vsObject.m_world._m00_m10_m20_m30);
   r3.y = dot(r4.xzyw, g_vsObject.m_world._m01_m11_m21_m31);
   r3.z = dot(r4.xzyw, g_vsObject.m_world._m02_m12_m22_m32);
@@ -369,9 +363,14 @@ void main(
   o4.xyz = r1.xyz;
   o5.xyz = r2.xyz;
   o6.xyz = r0.xyz;
+  // (15/12 q6o44g) hebras finas a un pixel con transparencia (pes_hairpx.hlsli): r1 = costado de la cinta, r2 = largo de la hebra (vista)
+  float pesCv = 1.0;
+  { float4 pc = float4(r4.x, r4.y, o0.z, r4.w); pesCv = PesHairPxWiden(pc, r1.xyz, r2.xyz, v1.xyz, v3, v2); r4.xy = pc.xy; }
   o0.xyw = r4.xyw;
-  o1.xyz = v2.xyz;
-  o1.w = g_vsObject.m_useWeightCount.w;
+  // (16/12 q6o44g, pelo v11) en el modelo con hebras el lugar a lo largo de la hebra viene en A (R = 0 para que el VS original del juego no
+  // las mueva): al PS le sigue llegando en x, como antes (pes_hairtan, 02f1 / c75f)
+  o1.xyz = (v2.z > 0.002 && v2.z < 0.25) ? float3(v2.w, v2.y, v2.z) : v2.xyz;
+  o1.w = g_vsObject.m_useWeightCount.w * pesCv;
   o7.xy = r4.xy;
   o2.xy = v6.xy;
   p2.x = r4.w;

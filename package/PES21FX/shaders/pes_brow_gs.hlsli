@@ -221,9 +221,11 @@ cbuffer PESAtlasBox : register(b12) { float4x4 g_pesAtlasPV; }
 void PesAtlasBasis(out float4 cx, out float4 cy, out float4 cw) {
   float4 PV0 = m_projectionView[0], PV1 = m_projectionView[1], PV2 = m_projectionView[2], PV3 = m_projectionView[3];
   float4 P0 = m_projection[0], P2 = m_projection[2], P3 = m_projection[3], P1 = m_projection[1];
-  cw = float4(PV0.w, PV1.w, PV2.w, PV3.w);
-  cx = (float4(PV0.x, PV1.x, PV2.x, PV3.x) - P2.x * cw - float4(0, 0, 0, P3.x)) / (abs(P0.x) > 1e-6 ? P0.x : 1e-6);
-  cy = (float4(PV0.y, PV1.y, PV2.y, PV3.y) - P2.y * cw - float4(0, 0, 0, P3.y)) / (abs(P1.y) > 1e-6 ? P1.y : 1e-6);
+  // (06/12 a4dd8m) antes estaba TRASPUESTA (columna .w de cada registro): devolvia un punto basura a cientos de metros con escala
+  // hasta x360 (cintas gigantes en el atlas = sombra mal y posible TDR). Igual que pes_face_tess.hlsli (registro k = fila k del clip)
+  cw = PV3;
+  cx = (PV0 - P0.z * cw - float4(0, 0, 0, P0.w)) / (abs(P0.x) > 1e-6 ? P0.x : 1e-6);
+  cy = (PV1 - P1.z * cw - float4(0, 0, 0, P1.w)) / (abs(P1.y) > 1e-6 ? P1.y : 1e-6);
 }
 float4 PesAtlasClip(float3 pv) {
   float4 cx, cy, cw; PesAtlasBasis(cx, cy, cw);
@@ -244,7 +246,8 @@ float3 PesAtlasLightV() {
 }
 float PesAtlasTexelM() {   // tamano de un texel del atlas en metros (columna 0 = R / mitad de la caja; cuadrante de 1024 px)
   float invHalf = max(length(float3(g_pesAtlasPV[0][0], g_pesAtlasPV[1][0], g_pesAtlasPV[2][0])), 1e-4);
-  return 2.0 / (invHalf * 1024.0);
+  float4 G560 = IniParams.Load(int2(560, 0));   // (03/12) cajas de cuerpo entero: px de cada caja en 560.z (antes 1024 fijo)
+  return 2.0 / (invHalf * (G560.w > 1.5 ? max(G560.z, 256.0) : 1024.0));
 }
 #endif
 
@@ -288,13 +291,19 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
 #ifdef PES_ROOTS
   beardTri = false;   // (08/11 y, Agustin: "por ahora no lo lleves a la barba") hebras v3 solo para las cejas
 #elif !defined(PES_SHADOW) && !defined(PES_ATLAS)
-  if (IniParams.Load(int2(416, 0)).x > 0.5) browTri = false;   // con v3 este GS dibuja solo la barba (las cejas van por pes_strand_gs)
+  // (06/12 a4dd8m) v3 apagada en la DLL: este GS dibuja siempre las cejas (antes con x416 = 1 las dejaba a pes_strand_gs)   // con v3 este GS dibuja solo la barba (las cejas van por pes_strand_gs)
 #endif
   if (!browTri && !beardTri) return;
   // 2) tamano en pantalla (y75 = distancia maxima a zoom normal, medida en pixeles por metro como la v1)
   float3 P0 = v[0].pV.xyz, P1 = v[1].pV.xyz, P2 = v[2].pV.xyz;
   float zc = (P0.z + P1.z + P2.z) / 3.0;
   if (zc < 0.05) return;
+#ifdef PES_ATLAS
+  // (06/12 a4dd8m) la DLL repite este dibujo en CADA ranura del atlas (una por cabeza): solo sigue la ranura cuya caja contiene esta
+  // cara (caja ortogonal: clip en -1..1, z 0..1, margen de ~5 cm para el largo de la hebra). Las demas cabezas salen sin hacer nada
+  { float4 cc = PesAtlasClip((P0 + P1 + P2) / 3.0);
+    if (abs(cc.x) > 1.05 * cc.w || abs(cc.y) > 1.05 * cc.w || cc.z < -0.05 * cc.w || cc.z > 1.05 * cc.w) return; }
+#endif
   float vpH = m_viewportSize.y > 16.0 ? m_viewportSize.y : 1080.0;
   float ppm = abs(m_projection[1].y) * vpH * 0.5 / zc;
   float ppmMin = 1.73 * 540.0 / max(P75.y, 0.5);
@@ -348,7 +357,8 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     float fill = hb ? saturate((pesHairBrow.y - 1.0) * 0.6) : 0.0;
     // (04/11 l, Agustin: "no me gusta la cantidad de pelo y como respeta la textura") la densidad sigue la pintura: tupido donde la
     // ceja pintada es oscura y llena, ralo en el borde claro (antes casi pareja en toda la ceja)
-    bool born = ph >= lerp(0.35, 0.12, fill) && rk < keepBase * saturate(m.r + fill + 0.3) * saturate((ph - 0.2) * 2.5 + fill * 1.5) * lerp(0.5, 1.4, strk);   // (07/11 b) umbrales mas blandos: mas pelo
+    float bornF = saturate(m.r + fill + 0.3) * saturate((ph - 0.2) * 2.5 + fill * 1.5) * lerp(0.5, 1.4, strk);
+    bool born = ph >= lerp(0.35, 0.12, fill) && rk < keepBase * bornF;   // (07/11 b) umbrales mas blandos: mas pelo
     // (04/11 l, Agustin: "permitirme cargar 400 hebras mas por jugador") x370 = hebras EXTRA en total (las dos cejas, ~0.016 de area UV
     // cada una): nacen sobre todo donde la ceja pintada es rala (rellenan huecos), nunca fuera de la ceja pintada
     float pX = hb ? fadeK * uvArea * max(pesBrowX.x, 0.0) * 31.0 / (float)(PES_INST * PES_PER_INST) * saturate(1.3 - ph) * 1.6 : 0.0;
@@ -431,7 +441,21 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // suave / ralo = pelo fino, 0.55..1.25 del grosor elegido). Y el grosor ya no decide cuantas hebras quedan ni su largo (abajo)
     float widRef = (isB ? 0.25 : 0.35) * 0.001 * 0.32;   // grosor de referencia: el LOD cuenta hebras con este, no con el elegido
     if (!isB && IniParams.Load(int2(403, 0)).x > 0.5) widB *= lerp(0.5, 1.0, saturate(strk * 0.6 + ph * 0.6));   // (08/11 y, Agustin: "no me gusta el grosor") nunca mas grueso que el elegido (antes hasta x1.25)
-    if (isX) widB *= 0.75;   // (08/11 y) las extra mas finas   // (07/11 b) 0.25 -> 0.32: con la normal de tubo cada pelo se lee como cilindro   // (04/11 b) mas finas: 0.35 -> ~0.09 mm de ancho real
+    if (isX) widB *= 0.75;
+    // (13/12 hilo cejas; prueba tema_cara 13/12 19:29: "las hebras mucho mas gruesas y oscuras que la ceja pintada, una alfombra encima
+    // de la piel"; Agustin: "no me gusta el grosor", "el grosor real") CANTIDAD SEGUN LA CEJA PINTADA DE CADA CARA: la pintura dice que
+    // fraccion de la piel tapa el pelo en cada punto (texel = a x pelo + (1 - a) x piel, a = 1 - brillo / piel de alrededor, 55 % mas
+    // oscuro = todo pelo, como pes_browmap). Las hebras tapan 1 - exp(-densidad x ancho real x largo): si con la densidad elegida
+    // taparian mas que la pintura, esta hebra queda con la probabilidad justa. Messi (ceja fina y clara) = menos pelo; ceja tupida igual.
+    // y630 = 1 lo apaga (cantidad como antes)
+    if (!isB && hb && IniParams.Load(int2(630, 0)).y < 0.5) {
+      float skA = 0.01;
+      [unroll] for (int ka = 0; ka < 4; ka++) { float aa = ka * 1.5707963 + 0.785398; skA = max(skA, PesLum(uv + float2(cos(aa) * 0.034, sin(aa) * 0.026), 3.0)); }
+      float alP = saturate((1.0 - PesLum(uv, 1.0) / skA) / 0.55);
+      float covExp = dens * fadeK * max(bornF, 0.05) * 2.0 * widB * len / max(mPerUV * mPerUV, 1e-12);
+      float want = -log(1.0 - min(alP * 1.15, 0.97));
+      if (covExp > want && frac(r2 * 91.7 + r0 * 13.1 + rk * 7.3) > want / covExp) continue;
+    }   // (08/11 y) las extra mas finas   // (07/11 b) 0.25 -> 0.32: con la normal de tubo cada pelo se lee como cilindro   // (04/11 b) mas finas: 0.35 -> ~0.09 mm de ancho real
 #ifndef PES_ATLAS
     // (08/11 v, Agustin: "no me gusta su definicion con el antialiasing") LOD POR HEBRA en vez de tramado por pixel: una hebra mas fina
     // que un pixel se dibujaba a 0.9 px y el PS borraba pixeles con un tramado fijo en PANTALLA; al moverse la cara el tramado no la
@@ -440,7 +464,11 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // La sombra de contacto (PES_SHADOW) usa el mismo hash: sombrean exactamente las hebras que se ven
     if (P75.z < 0.5) {
       float pxR = 2.0 * abs(root.z) / (max(abs(m_projection[1].y), 1e-4) * vpH);
-      float pk = clamp(max(widB, widRef) / max(pxR * 0.9, 1e-9) * 1.6, 0.4, 1.0);   // (08/11 w) mas fino ya no = menos hebras
+      // (13/12 hilo cejas, Agustin: "no me gusta el grosor", "mira como otros juegos usan el grosor real", "mejora el rendimiento") la cuenta
+      // de antes (x1.6 y piso 0.4) dejaba 2-4 veces mas pelo del real en pantalla de media distancia: cada hebra se dibuja de 0.45-0.8 px
+      // y opaca, asi que la ceja se veia gruesa y oscura. Como UE / Frostbite: queda la fraccion = ancho REAL / ancho DIBUJADO (el mismo
+      // minimo en pixeles de abajo), con piso 0.25 lejos. De cerca (pelo de 1 px o mas) quedan todas; lejos menos hebras = menos costo
+      float pk = clamp(widB / max(pxR * lerp(0.45, 0.8, saturate(widB / widRef)), 1e-9), 0.25, 1.0);
       if (frac(r1 * 31.71 + r3 * 17.33 + re * 5.97) > pk) continue;
     }
 #endif
@@ -449,7 +477,9 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
     // dibujaba de ~1 mm: la ceja tapaba el sol como una placa solida (mancha negra en la piel y en las hebras de abajo). Ahora solo
     // entra al atlas la fraccion de pelos que da la cobertura real (ancho real / ancho dibujado): el PCF promedia y la sombra de la
     // ceja sobre la piel y entre capas queda con la opacidad de los pelos de verdad
+#ifndef PES_DOM   // (13/12) mapa de opacidad: entran TODOS los pelos, cada uno con su fraccion de cobertura (abajo)
     if (frac(r0 * 17.31 + r1 * 7.13 + rk * 3.7) > saturate(widB * 1.4 / (PesAtlasTexelM() * 1.1))) continue;
+#endif
 #endif
     // color: el de la ceja pintada en ese punto (raiz) y la punta un poco mas clara, o el del tipo de pelo
     float3 painted = tBrow.SampleLevel(sLin, uv, 0).rgb;   // (04/11 d) el color de los pelos pintados de esa zona (no la piel de al lado)
@@ -549,12 +579,25 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
 #endif
 #ifdef PES_ATLAS
       float3 V = PesAtlasLightV();                                              // (07/11 c) la cinta mira al sol
+#ifdef PES_DOM
+      // (13/12 hilo cejas, Agustin: "no tienen translucidez") MAPA DE OPACIDAD DE LAS CEJAS (headshadow.cpp, a media resolucion del atlas):
+      // la cinta cubre al menos un texel del mapa y lleva la fraccion de pelo real que hay en ese ancho (fibra de ~0.1 mm en texeles de
+      // 2.3 mm); el PS la SUMA (mezcla aditiva) como densidad optica. Un pelo deja pasar algo de luz por la fibra: los claros mas
+      float lumF = dot(cR, float3(0.2126, 0.7152, 0.0722));
+      float wDom = max(wid, PesAtlasTexelM() * 1.1);
+      float covD = saturate(wReal / wDom) * lerp(0.92, 0.6, saturate(lumF * 2.5));
+      wid = wDom;
+#else
       wid = max(wid, PesAtlasTexelM() * 0.55);                                  // y no mas fina que medio texel del atlas
+#endif
 #else
       float3 V = normalize(-p);
 #endif
       float3 tanR = normalize(dd + n * liftS * (0.35 * 3.14159 * cos(t * 3.14159) + 0.1));
-      float3 sideV = normalize(cross(dd, V) + 1e-6);
+      // (06/12 a4dd8m) cuando el pelo apunta a la camara cross(dd, V) se anula y la cinta quedaba de ancho 0 (la hebra desaparecia):
+      // se pasa de a poco al costado sobre la piel
+      float3 sxV = cross(dd, V); float sxL = length(sxV);
+      float3 sideV = normalize(lerp(cross(n, dd), sxV / max(sxL, 1e-6), saturate(sxL * 4.0)) + 1e-6);
       [unroll] for (int s = -1; s <= 1; s += 2) {
         GSOut o;
         float side = (float)s;
@@ -573,6 +616,9 @@ void main(triangle FaceV v[3], uint pid : SV_PrimitiveID, uint inst : SV_GSInsta
         float3 nH = normalize(n * lerp(1.0, 0.8, lay) + dd * (liftS * 0.6 * t));
         o.nrmV = nH;
         o.col = cR; o.col2 = cT;
+#ifdef PES_DOM
+        o.col = float3(-log(1.0 - min(covD, 0.95)), 0.0, 0.0);                   // densidad optica de esta hebra (la suma el PS)
+#endif
         o.tw = float3(t, side, clamp(cov, 0.02, 0.98) + 2.0 * (floor(frac(r2 * 7.77 + r3 * 3.33) * 8.0) + 8.0 * floor(lay * 3.999)));   // (08/11) + 16 x capa (0..3) para la sombra entre capas del PS   // (07/11) z = cobertura + 2 x (0..7) tono de brillo de la hebra
         o.motion = motion;
         o.viewV = V;
