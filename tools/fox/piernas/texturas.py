@@ -7,6 +7,8 @@ sys.path.insert(0, '/home/user/Pes_GraphicalUpgrade/tools'); sys.path.insert(0, 
 from ftex import Ftex
 import make_texture_pack as MTP
 N = 4096
+from exportar import leg_parts
+UV_SC = leg_parts('B')[1]          # uv por metro de la UV de la pierna (19/12: 1.16, pareja en toda la pierna; antes 1.14 fijo)
 VIVO = '/home/user/w/piernas/vivo/common/sourceimages/#windx11/'
 UPL = '/mnt/user-data/uploads/eFootball PES 2021/Dream Patch Sider/livecpk/TorsoBody/Asset/model/character/common/sourceimages/#windx11/'
 def tex_path(n):
@@ -43,10 +45,45 @@ if __name__ == '__main__':
     # 1) zona del slip del escaneo (arriba, bajo el short) y huecos: se rellena con piel de alrededor
     lum = col.mean(-1); med = np.median(lum[mask])
     skin = mask & (lum > 0.55 * med) & (col[..., 0] > col[..., 2] * 1.05)
-    skin &= ~binary_dilation(~skin & mask, iterations=6)                        # sacar el borde del slip
-    col_f = push_pull(col, skin)
+    # (19/12) solo cuenta como slip lo grande: un pliegue oscuro suelto (atras de la rodilla) es piel
+    from scipy.ndimage import label, distance_transform_edt as edt
+    lb, nl = label(mask & ~skin)
+    if nl:
+        sz = np.bincount(lb.ravel()); big = np.isin(lb, [i for i in range(1, nl + 1) if sz[i] > 40000])
+        skin = mask & ~big
+    # (19/12) la piel pegada al slip queda en sombra (pliegue de la ingle) o con el borde del elastico: tambien se rellena
+    if nl and big.any():
+        dslip = edt(~big); lum_s = gaussian_filter(lum * skin, 80) / np.maximum(gaussian_filter(skin.astype(np.float32), 80), 1e-4)
+        skin &= ~((dslip < 220) & (lum < 0.80 * lum_s))
+    skin &= edt(~(mask & ~skin)) > 30                                           # sacar el borde del slip (6 mm)
+    hole = mask & ~skin
+    # (19/12, Agustin: "veo algunos escalones") ANTES el slip se rellenaba con la piramide sola: bloques rectangulares de tonos distintos
+    # (escalones) que en el juego se ven cuando el short se levanta. AHORA: color grande = el de la piel mas cercana (suavizado, sin
+    # bloques ni cambio de tono) y encima el detalle real de la piel de al lado, espejado en el borde del slip (cada texel del hueco toma
+    # el detalle del punto simetrico respecto del texel de piel mas cercano): poros y vello siguen sin corte.
+    lowf = lambda x, s_: gaussian_filter(x * skin[..., None], (s_, s_, 0)) / np.maximum(gaussian_filter(skin.astype(np.float32), s_), 1e-4)[..., None]
+    dist, (iy, ix) = edt(~skin, return_indices=True)
+    lf10 = lowf(col, 10)
+    near = lf10[iy, ix]                                                        # color (sin detalle) de la piel mas cercana
+    q = near[::4, ::4]; sm = np.repeat(np.repeat(gaussian_filter(q, (15, 15, 0)), 4, 0), 4, 1)[:N, :N]
+    wb = np.clip(dist / 96.0, 0, 1)[..., None]                                 # junto al borde, el relleno fino; adentro, el suave
+    fill = gaussian_filter(near, (8, 8, 0)) * (1 - wb) + gaussian_filter(sm, (4, 4, 0)) * wb
+    del near, q, sm
+    det = np.where(skin[..., None], col - lf10, 0)                    # detalle de la piel (< ~2 mm)
+    yy_, xx_ = np.mgrid[0:N, 0:N]
+    sy = np.clip(2 * iy - yy_, 0, N - 1); sx = np.clip(2 * ix - xx_, 0, N - 1)
+    ok = skin[sy, sx] & hole
+    d_h = np.zeros_like(col); d_h[ok] = det[sy[ok], sx[ok]]
+    col_f = np.where(hole[..., None], fill + d_h, col)
+    del lf10, det, d_h, fill
     nrm_f = np.where(skin[..., None], nrm, np.array([0, 0, 1.0]))
-    nrm_f = np.where((~skin & mask)[..., None], gaussian_filter(nrm_f, (6, 6, 0)), nrm_f)
+    nrm_f = np.where(hole[..., None], gaussian_filter(nrm_f, (6, 6, 0)), nrm_f)
+    # (19/12) el escaneo trae el slip con su elastico y sus costuras como relieve REAL: quedaba horneado en el normal de la piel de al
+    #    lado (pendiente media 0.08 a menos de 1 cm del slip contra 0.02 en el resto) y las bandas lo subian x2 = una raya clara y un
+    #    pozo oscuro a la altura del slip. El relieve horneado se apaga de 9 a 4 cm del slip (la forma del musculo esta en la malla)
+    if nl and big.any():
+        wn = np.clip((dslip - 200.0) / 220.0, 0, 1); wn = (wn * wn * (3 - 2 * wn))[..., None].astype(np.float32)
+        nrm_f[..., :2] *= wn; nrm_f[..., 2] = np.sqrt(np.maximum(0, 1 - nrm_f[..., 0] ** 2 - nrm_f[..., 1] ** 2))
     # 2) des-iluminar suave: la luz del estudio del escaneo (bajas frecuencias) se reparte a la mitad
     #    v2: la luz del escaneo era distinta en cada pierna (una mas clara atras, la otra adelante): se saca toda la variacion
     #    grande (> 3 cm) y el 60 % de la media (1-3 cm); el sombreado de musculos se vuelve a poner desde la malla (paso 3b)
@@ -54,6 +91,16 @@ if __name__ == '__main__':
     nlow = lambda x, s: gaussian_filter(x * mf, s) / np.maximum(gaussian_filter(mf, s), 1e-4)
     l40 = nlow(L[..., 0], 40); l150 = nlow(L[..., 0], 150)
     L[..., 0] = L[..., 0] - (l150 - np.median(l150[mask])) - 0.6 * (l40 - l150)
+    # (19/12) lo mismo con el tono (a, b): el escaneo trae la cara de adentro del muslo lisa y mas naranja (las piernas se tapaban una
+    #    a otra) y la marca del short mas palida: en el juego eran parches de otro color con borde recto. Se saca el 65 % de la variacion
+    #    grande del tono y el 35 % de la media; lo chico (venitas, rojeces, vello) queda igual
+    def nlow_q(x, s):
+        xq = (x * mf).reshape(N // 4, 4, N // 4, 4).mean((1, 3)); wq = mf.reshape(N // 4, 4, N // 4, 4).mean((1, 3))
+        r = gaussian_filter(xq, s / 4) / np.maximum(gaussian_filter(wq, s / 4), 1e-4)
+        return gaussian_filter(np.repeat(np.repeat(r, 4, 0), 4, 1), 2)
+    for ch in (1, 2):
+        c40 = nlow_q(L[..., ch], 40); c150 = nlow_q(L[..., ch], 150)
+        L[..., ch] = L[..., ch] - 0.65 * (c150 - np.median(c150[mask])) - 0.35 * (c40 - c150)
     # 3) oclusion suave (para el shader de Konami): cavidad desde la curvatura del relieve + pliegue de la rodilla
     nx, ny = nrm_f[..., 0], nrm_f[..., 1]
     div = np.gradient(nx, axis=1) + np.gradient(ny, axis=0)
@@ -84,14 +131,14 @@ if __name__ == '__main__':
     gx = np.gradient(h, axis=1); gy = np.gradient(h, axis=0)
     k = 0.055 / max(float(np.std(gx[mask])), 1e-9); gx *= k; gy *= k          # poros: pendiente tipica 0.055 (sutil, como piel real)
     # 4b) relieve esculpido (esculpir.py): tendones, surcos entre musculos, pliegue de la rodilla. Pendiente por texel con
-    #     4.67 texel / mm (escala de la UV visible)
+    #     N * UV_SC / 1000 texel / mm
     import esculpir
     SK = float(os.environ.get('SCULPT_K', '1.0')); hs = np.zeros((N, N), np.float32)
     if SK > 0:
         sel = mask & (A['y'] > 0.05)
         hs[sel] = esculpir.altura(A['y'][sel].astype(np.float64), A['th'][sel].astype(np.float64)) * SK
         hs = gaussian_filter(push_pull(hs[..., None], sel)[..., 0], 1.0)   # relleno afuera de la isla: sin escalon en el borde
-        PXMM = N * 1.14 / 1000.0
+        PXMM = N * UV_SC / 1000.0
         yv = A['y'].astype(np.float32); dyr = np.abs(np.gradient(yv, axis=0)) * 1000; dyr = np.where(sel & (dyr > 1e-3), dyr, 1 / PXMM)
         gx = gx + np.gradient(hs, axis=1) * PXMM; gy = gy + np.gradient(hs, axis=0) / dyr
         L[..., 0] += 0.5 * np.clip(hs, -2, 2)          # surcos un poco mas oscuros, tendones un poco mas claros
@@ -111,6 +158,7 @@ if __name__ == '__main__':
         KL = rgb2lab(kk); km, ks = KL.mean(0), KL.std(0)
         # (19/12) variacion de la piel igual a la de Konami del mismo tono (antes la mitad: piel plana y gris con la sombra horneada)
         T = (base - bm) * np.clip(ks / bs, 0.6, 1.6) + km
+        if t == 3: print('escala de variacion (L a b)', np.round(ks / bs, 2))
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * KMI), 0, 1)   # poros y lineas en el color
         rgb = push_pull(rgb, mask)   # (19/12) relleno de afuera de las islas con la piel del borde (antes blanco: se metia en los mips)
@@ -126,7 +174,8 @@ if __name__ == '__main__':
     if os.environ.get('BANDAS', '1') == '1':
         import relieve_bandas as RB
         mf_ = mask.astype(np.float32); bx, by = nm[..., 0], nm[..., 1]
-        Lx = [bx] + [RB.nb(bx, mf_, e * RB.DENS) for e in RB.EDGES]; Ly = [by] + [RB.nb(by, mf_, e * RB.DENS) for e in RB.EDGES]
+        DN = N * UV_SC / 1000.0   # texeles por mm
+        Lx = [bx] + [RB.nb(bx, mf_, e * DN) for e in RB.EDGES]; Ly = [by] + [RB.nb(by, mf_, e * DN) for e in RB.EDGES]
         nx_ = sum(RB.GAIN[i] * (Lx[i] - Lx[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Lx[-1]
         ny_ = sum(RB.GAIN[i] * (Ly[i] - Ly[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Ly[-1]
         nx_ = np.where(mask, nx_, bx); ny_ = np.where(mask, ny_, by)
@@ -139,18 +188,39 @@ if __name__ == '__main__':
     rg[..., :2] += (np.random.default_rng(1219).random((N, N, 2)) - np.random.default_rng(1912).random((N, N, 2))) * (0.5 / 255)
     F.mips = MTP.encode_chain(F, rg); open(out + 'thigh_nrm.ftex', 'wb').write(F.to_bytes())
     Image.fromarray((np.clip(np.stack([rg[..., 0], rg[..., 1], nm[..., 2] * 0.5 + 0.5], -1), 0, 1) * 255).astype(np.uint8)).resize((2048, 2048)).save(out + 'vista_thigh_nrm.png')
-    # 7) brillo (R) y rugosidad (G): canilla y rodilla mas brillantes (piel tensa sobre hueso), poros y vello cortan el brillo
-    yy, xx = np.mgrid[0:N, 0:N] / N
-    shin = np.clip(1 - np.abs(cav) * 0, 0, 1)
+    # 7) brillo (R) y rugosidad (G). (19/12, Agustin: "revisa las texturas srm y trm") antes la rugosidad era casi plana (0.620-0.635) y
+    #    el brillo solo seguia a los poros. Ahora ademas siguen a la anatomia: canilla (piel tensa sobre la tibia) mas brillante y lisa,
+    #    rotula mas aspera (piel gruesa y arrugada), hueco de atras de la rodilla y cara de adentro del muslo mas mates.
+    def zona(ya, yb, thc, wth, soft=0.03):
+        y_ = A['y']; ss = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+        d = np.abs((np.degrees(A['th']) - thc + 180) % 360 - 180)
+        return (ss((y_ - ya) / soft) * ss((yb - y_) / soft) * np.exp(-(d / wth) ** 2)).astype(np.float32)
+    canilla = zona(0.10, 0.47, -5, 24); rotula = zona(0.505, 0.585, 0, 38); condilos = np.maximum(zona(0.50, 0.57, 85, 24), zona(0.50, 0.57, -85, 24))
+    hueco = zona(0.515, 0.575, 180, 45)
+    gemelo = zona(0.33, 0.50, 180, 75); adentro = zona(0.60, 0.97, -95, 55, 0.05); isquios = zona(0.58, 0.92, 180, 60, 0.05)
+    cuadri = zona(0.62, 0.92, 10, 50, 0.05)
+    hueso = np.maximum(np.maximum(canilla, rotula), 0.6 * condilos)
+    carne = np.maximum(np.maximum(gemelo, adentro), np.maximum(isquios, 0.6 * cuadri))
     pores = np.clip(-hp / 6.0, 0, 1)
-    R = np.clip(0.84 + 0.06 * np.clip(-cav, 0, 1) - 0.10 * pores - 0.10 * np.clip(cav, 0, 1) + (KMI * MI['R'] if MI is not None else 0), 0.40, 1.0)
-    G = np.clip(0.615 + 0.03 * pores + 0.03 * np.clip(cav, 0, 1) + (KMI * MI['G'] if MI is not None else 0), 0.50, 0.75)
+    R = 0.84 + 0.06 * np.clip(-cav, 0, 1) - 0.10 * pores - 0.10 * np.clip(cav, 0, 1) + (KMI * MI['R'] if MI is not None else 0)
+    R = np.clip(R + 0.07 * canilla + 0.03 * condilos - 0.02 * rotula - 0.05 * hueco - 0.03 * adentro, 0.40, 1.0)
+    G = 0.615 + 0.03 * pores + 0.03 * np.clip(cav, 0, 1) + (KMI * MI['G'] if MI is not None else 0)
+    G = np.clip(G - 0.03 * canilla + 0.035 * rotula + 0.015 * hueco + 0.01 * adentro, 0.50, 0.75)
+    RG = push_pull(np.stack([R, G], -1), mask)
+    RG += (np.random.default_rng(7).random((N, N, 2)) - 0.5) * (1.0 / 63)       # tramado antes del BC1 (5:6:5): sin bandas
+    R, G = np.clip(RG[..., 0], 0, 1), np.clip(RG[..., 1], 0, 1)
     F = Ftex(open(tex_path('thigh_srm'), 'rb').read())
     F.mips = MTP.encode_chain(F, np.stack([R, G, np.zeros_like(R), np.ones_like(R)], -1)); open(out + 'thigh_srm.ftex', 'wb').write(F.to_bytes())
     Image.fromarray((np.stack([R, G, np.zeros_like(R)], -1) * 255).astype(np.uint8)).resize((2048, 2048)).save(out + 'vista_thigh_srm.png')
-    # 8) translucidez (2048): mas en la carne, menos sobre la canilla / rotula (relieve convexo fuerte) 
+    # 8) translucidez (2048). (19/12) antes plana en 0.093 (el shader de piel toma 0.143 como "normal": la pierna recibia 2/3 de la luz
+    #    que cruza la piel). Ahora media ~0.13 y sigue a la anatomia: mas en la carne (gemelo, cara de adentro del muslo, isquios) y en
+    #    el hueco de atras de la rodilla (piel fina), menos sobre la tibia, la rotula y los condilos (hueso justo abajo).
     F = Ftex(open(tex_path('thigh_trm'), 'rb').read()); w_, h_ = F.mip_size(0)
-    tr = np.clip(0.105 + 0.025 * np.clip(cav, -1, 1) - 0.02 * np.clip(-cav, 0, 1), 0.07, 0.14)
+    TRB = float(os.environ.get('TRM_BASE', '0.128'))
+    tr = TRB + 0.030 * carne + 0.025 * hueco - 0.040 * hueso + 0.020 * np.clip(cav, -1, 1) - 0.015 * np.clip(-cav, 0, 1)
+    tr = push_pull(np.clip(tr, 0.08, 0.18)[..., None], mask)[..., 0]
     tr = tr.reshape(h_, N // h_, w_, N // w_).mean((1, 3))
+    tr = np.clip(tr + (np.random.default_rng(8).random(tr.shape) - 0.5) * (1.0 / 63), 0, 1)
     F.mips = MTP.encode_chain(F, np.stack([tr, tr, tr, np.ones_like(tr)], -1)); open(out + 'thigh_trm.ftex', 'wb').write(F.to_bytes())
+    Image.fromarray((np.clip(tr / 0.2, 0, 1) * 255).astype(np.uint8)).save(out + 'vista_thigh_trm.png')
     print('listo')
