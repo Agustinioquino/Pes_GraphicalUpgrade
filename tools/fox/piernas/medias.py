@@ -15,7 +15,7 @@ from pesos import transfer
 import caras
 from exportar import fill_streams
 FPK = '/home/user/w/piernas/fpk/'
-TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627}
+TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588}   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)

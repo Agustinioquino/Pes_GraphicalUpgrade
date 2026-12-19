@@ -99,7 +99,7 @@ if __name__ == '__main__':
     if nl and big.any():
         dslip = edt(~big); lum_s = gaussian_filter(lum * skin, 80) / np.maximum(gaussian_filter(skin.astype(np.float32), 80), 1e-4)
         skin &= ~((dslip < 220) & (lum < 0.80 * lum_s))
-    skin &= edt(~(mask & ~skin)) > 45                                           # sacar el borde del slip (9 mm)
+    skin &= edt(~(mask & ~skin)) > 80                                           # sacar el borde del slip (9 mm)
     hole = mask & ~skin
     # (19/12, Agustin: "veo algunos escalones") ANTES el slip se rellenaba con la piramide sola: bloques rectangulares de tonos distintos
     # (escalones) que en el juego se ven cuando el short se levanta. AHORA: color grande = el de la piel mas cercana (suavizado, sin
@@ -195,17 +195,74 @@ if __name__ == '__main__':
     en = np.sqrt(gaussian_filter(hp * hp, 24)); kb = (1.0 + np.clip(1.0 - en / max(float(np.median(en[mask])), 1e-6), 0, 1)).astype(np.float32)
     if MI is not None:
         gx = 0.5 * gx + KMI * kb * MI['gu']; gy = 0.5 * gy + KMI * kb * MI['gv']
+    # (19/12 19:55, Agustin, capturas de perfil: "lo raro era de perfil que parecia muy marcado ... le falta detalle en la rodilla en el
+    # color ... esa marca en la pierna derecha desde perfil quizas es por los normales") MEDIDO en el visor: la malla es lisa; la marca
+    # (un surco filoso en medialuna al costado de la rotula y un pozo en V arriba) es un pliegue del escaneo horneado en el normal,
+    # que las bandas subian x2.4, mas su raya oscura en el color. En la zona de la rodilla (wkz): las bandas no se suben, la pendiente
+    # se limita suave (paso 6a) y la raya del color se saca (paso 5). A cambio, detalle propio de una rodilla (pz, sobre la rotula):
+    # arrugas finas horizontales en el relieve y en el color, piel apenas mas oscura y rojiza, moteado. RODILLA=0 lo deja como antes.
+    RODILLA = os.environ.get('RODILLA', '1') == '1'
+    _s = lambda a_, b_, x_: (lambda t_: t_ * t_ * (3 - 2 * t_))(np.clip((x_ - a_) / (b_ - a_), 0, 1))
+    yA = A['y'].astype(np.float32); dthA = np.abs((np.degrees(A['th'].astype(np.float32)) + 180) % 360 - 180)    # 0 = adelante
+    wkz = np.where(mask & RODILLA, _s(0.44, 0.48, yA) * (1 - _s(0.64, 0.69, yA)), 0).astype(np.float32)
+    pz = np.where(mask & RODILLA, np.exp(-((yA - 0.556) / 0.038) ** 2 - (dthA / 42.0) ** 2), 0).astype(np.float32)
+    hw = mm_ = None
+    if RODILLA:
+        rk = np.random.default_rng(11); ys_, xs_ = np.where(pz > 0.004); y0_, y1_, x0_, x1_ = ys_.min(), ys_.max() + 1, xs_.min(), xs_.max() + 1
+        hw = np.zeros((N, N), np.float32); mm_ = np.zeros((N, N), np.float32)
+        a0, a1, b0, b1 = y0_, y1_, x0_, x1_    # una sola caja con las dos rodillas (ruido continuo)
+        w1 = rk.standard_normal((a1 - a0, b1 - b0)).astype(np.float32); w2 = rk.standard_normal((a1 - a0, b1 - b0)).astype(np.float32)
+        h_ = gaussian_filter(w1, (1.7, 12)) - gaussian_filter(w1, (4.5, 12)); h_ /= h_.std() + 1e-9      # arrugas a lo ancho (1-2 mm)
+        m_ = gaussian_filter(w2, 5) - gaussian_filter(w2, 15); m_ /= m_.std() + 1e-9                     # moteado (1-3 mm)
+        md_ = gaussian_filter(rk.standard_normal(w1.shape).astype(np.float32), 38); md_ = np.clip(0.62 + 0.5 * md_ / (md_.std() + 1e-9), 0.12, 1.25)   # por parches: no un rayado parejo
+        hw[a0:a1, b0:b1] = np.minimum(h_, 0.4) * md_ * pz[a0:a1, b0:b1]; mm_[a0:a1, b0:b1] = m_ * pz[a0:a1, b0:b1]
+        gxw = np.gradient(hw, axis=1); gyw = np.gradient(hw, axis=0); kw = 0.060 / max(float(np.std(gyw[pz > 0.5])), 1e-9)
+        gx = gx + kw * gxw; gy = gy + kw * gyw; del gxw, gyw
     nm = np.stack([nrm_f[..., 0] - gx, nrm_f[..., 1] - gy, nrm_f[..., 2]], -1); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
     # (15/12 23:53 Agustin: "la sombra no en las texturas, el juego debe hacer las sombras") sin sombra del short horneada
     # 5) tonos: media y desvio del color de cada tono de Konami (thigh_N_bsm, pierna en u < 0.5)
+    # (19/12 noche, Agustin: "manchas en la textura abajo") tobillo / canilla baja: el escaneo trae manchas grandes de luz y color.
+    # Abajo de 0.27 se sacan las manchas medianas (40 px) dejando el tono general (160 px) y el detalle fino
+    bs0 = L[mask].std(0)
+    if os.environ.get('MANCHAS', '0') != '1':
+        # (19/12 19:5x, v2) medido en la textura con contraste x3: (a) el paso 5 multiplicaba TODA la variacion del escaneo x1.6 para
+        # igualar el desvio de Konami (que incluye su sombreado horneado) = manchas naranjas / azuladas a lo largo de la canilla;
+        # (b) junto al relleno del slip quedaba una raya oscura de ~16 px (piel en sombra al borde) y el relleno mas gris que la piel.
+        # Ahora: color (a, b) sin las manchas de 30-600 px en toda la pierna; luminancia sin las de 30-250 px en la pierna de abajo
+        # (y < 0.30, se va a 0.42); junto al slip (300 px) se saca todo lo de 6-250 px. El detalle fino (< 6 mm) no se toca.
+        mf = mask.astype(np.float32)
+        from scipy.ndimage import zoom as _zoom
+        n4 = L.shape[0] // 4; m4 = mf.reshape(n4, 4, n4, 4).mean((1, 3))
+        def gmv(arr, *ss):   # (a un cuarto de tamano: son bandas suaves)
+            x4 = (arr * mf[..., None]).reshape(n4, 4, n4, 4, 3).mean((1, 3))
+            return [_zoom(gaussian_filter(x4, (s_ / 4, s_ / 4, 0)) / np.maximum(gaussian_filter(m4, s_ / 4), 1e-4)[..., None], (4, 4, 1), order=1).astype(np.float32) for s_ in ss]
+        g30, g250, g600 = gmv(L, 30, 250, 600)
+        g6 = (gaussian_filter(L * mf[..., None], (6, 6, 0)) / np.maximum(gaussian_filter(mf, 6), 1e-4)[..., None]).astype(np.float32)
+        yv_ = A['y'].astype(np.float32); wl = np.where(mask, 1 - np.clip((yv_ - 0.30) / 0.12, 0, 1), 0)
+        wl = (wl * wl * (3 - 2 * wl)).astype(np.float32)
+        ws = np.where(mask, 1 - np.clip(edt(~hole) / 300.0, 0, 1), 0) if hole.any() else np.zeros(mask.shape)
+        ws = (ws * ws * (3 - 2 * ws)).astype(np.float32)
+        wf = np.maximum(ws, 0.75 * wkz)   # junto al slip y en la rodilla (raya del pliegue) tambien lo fino (6-30 px)
+        dL = np.maximum(np.maximum(0.85 * wl, ws), 0.6 * wkz) * (g30 - g250)[..., 0] + wf * (g6 - g30)[..., 0]
+        dab = np.maximum(0.8 * mf, ws)[..., None] * (g30 - g600)[..., 1:] + wf[..., None] * (g6 - g30)[..., 1:]
+        L = L - np.concatenate([dL[..., None], dab], -1)
+        del g6, g30, g250, g600, dL, dab
+        print('manchas: desvio antes', np.round(bs0, 2), 'despues', np.round(L[mask].std(0), 2))
+    if RODILLA:   # detalle propio de la rodilla en el color (despues de sacar las manchas, para que no se lo lleve)
+        L[..., 0] += -1.6 * pz + 1.2 * hw + 0.8 * mm_; L[..., 1] += 1.3 * pz + 0.45 * mm_; L[..., 2] += 0.5 * pz
     L = igualar_costura(L, mask)
-    base = L.copy(); bm = base[mask].mean(0); bs = base[mask].std(0)
+    base = L.copy(); bm = base[mask].mean(0); bs = bs0
+    # (19/12 v2) la escala de variacion de Konami (hasta x1.6) va SOLO al detalle fino (< 30 px); lo grande queda como viene
+    if os.environ.get('MANCHAS', '0') != '1':
+        lo_ = gmv(base, 30)[0]
+    else:
+        lo_ = np.broadcast_to(bm, base.shape).astype(np.float32)
     for t in (range(1, 7) if os.environ.get('SOLO_NRM') != '1' else []):
         F = Ftex(open(tex_path('thigh_%d_bsm' % t), 'rb').read()); k = MTP.decode(F, 2)[..., :3]; h_, w_ = k.shape[:2]
         kk = k[h_ // 10: h_ * 9 // 10, w_ // 20: w_ * 9 // 20].reshape(-1, 3); kk = kk[kk.mean(1) > 0.15]
         KL = rgb2lab(kk); km, ks = KL.mean(0), KL.std(0)
         # (19/12) variacion de la piel igual a la de Konami del mismo tono (antes la mitad: piel plana y gris con la sombra horneada)
-        T = (base - bm) * np.clip(ks / bs, 0.6, 1.6) + km
+        T = (base - lo_) * np.clip(ks / bs, 0.6, 1.6) + (lo_ - bm) * np.clip(ks / bs, 0.6, 1.0) + km
         if t == 3: print('escala de variacion (L a b)', np.round(ks / bs, 2))
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * (KMI * kb)[..., None]), 0, 1)   # poros y lineas en el color
@@ -226,6 +283,14 @@ if __name__ == '__main__':
         Lx = [bx] + [RB.nb(bx, mf_, e * DN) for e in RB.EDGES]; Ly = [by] + [RB.nb(by, mf_, e * DN) for e in RB.EDGES]
         nx_ = sum(RB.GAIN[i] * (Lx[i] - Lx[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Lx[-1]
         ny_ = sum(RB.GAIN[i] * (Ly[i] - Ly[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Ly[-1]
+        if RODILLA:
+            GK = [1.0, 1.0, 0.8, 0.85, 1.0]
+            nxk = sum(GK[i] * (Lx[i] - Lx[i + 1]) for i in range(len(RB.EDGES))) + GK[-1] * Lx[-1]
+            nyk = sum(GK[i] * (Ly[i] - Ly[i + 1]) for i in range(len(RB.EDGES))) + GK[-1] * Ly[-1]
+            nx_ = nx_ * (1 - wkz) + nxk * wkz; ny_ = ny_ * (1 - wkz) + nyk * wkz; del nxk, nyk
+            rk_ = np.hypot(nx_, ny_); fk_ = 0.20 * np.tanh(rk_ / 0.20) / np.maximum(rk_, 1e-6)     # limite suave: ningun pliegue pasa de 0.20
+            fk_ = 1 - wkz * (1 - fk_); nx_ *= fk_; ny_ *= fk_
+            print('rodilla: pendiente p99 en la zona %.3f' % float(np.percentile(np.hypot(nx_, ny_)[wkz > 0.9], 99)))
         nx_ = np.where(mask, nx_, bx); ny_ = np.where(mask, ny_, by)
         r_ = np.hypot(nx_, ny_); k_ = np.minimum(1.0, 0.92 / np.maximum(r_, 1e-6)); nx_ *= k_; ny_ *= k_
         nm = np.stack([nx_, ny_, np.sqrt(np.maximum(0, 1 - nx_ ** 2 - ny_ ** 2))], -1)

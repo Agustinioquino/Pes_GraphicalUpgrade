@@ -20,7 +20,8 @@ fw=np.array([0,0,1.0])-ax[:,2:3]*ax; fw/=np.linalg.norm(fw,axis=1,keepdims=True)
 th=np.degrees(np.arctan2((r*lt).sum(1),(r*fw).sum(1)))
 def G(s0,t0,ss_,st): d=(th-t0+540)%360-180; return np.exp(-((s-s0)/ss_)**2-(d/st)**2)
 sz=np.clip(2*Wv[:,2],0,1); sx=np.clip(2*Wv[:,0],0,1); sy=np.clip(2*Wv[:,1],0,1)
-bu=0.0042*sz*G(0.075,-55,0.030,26)+0.0030*sz*G(0.160,70,0.055,30)+0.0026*sz*G(0.200,0,0.065,20)+0.0030*sx*G(0.150,180,0.060,40)+0.0040*sy*G(-0.125,-150,0.045,26)+0.0028*sy*G(-0.100,148,0.040,22)
+bug=np.stack([0.0042*sz*G(0.075,-55,0.030,26)+0.0030*sz*G(0.160,70,0.055,30)+0.0026*sz*G(0.200,0,0.065,20), 0.0030*sx*G(0.150,180,0.060,40), 0.0040*sy*G(-0.125,-150,0.045,26)+0.0028*sy*G(-0.100,148,0.040,22)],1)   # por grupo: cuadriceps, isquios, gemelo
+bu=bug.sum(1)
 sm=lambda a,b_,x: (lambda t:t*t*(3-2*t))(np.clip((x-a)/(b_-a),0,1))
 fE=sm(-0.201,-0.166,s)*(1-sm(0.259,0.294,s)); bu=np.clip(bu,-0.003,0.007)*kc*fE*1.6
 # normal hacia afuera
@@ -30,5 +31,6 @@ for hh in (0,1):
 Ng=vnormals(VB,F,weld_index(VB)); Ng*=np.sign((Ng*out).sum(1))[:,None]
 P=P+Ng*bu[:,None]
 N=vnormals(P,F,weld_index(P)); N*=np.sign((N*N0).sum(1))[:,None]
-np.savez('/tmp/uv/tension_kc%.2f%s.npz'%(kc,'' if LG=='short' else '_'+LG),P=P.astype(np.float32),N=np.concatenate([N,np.zeros((len(N),1))],1).astype(np.float32))
+NC=vnormals(VC,F,weld_index(VC)); NC*=np.sign((NC*N0).sum(1))[:,None]
+np.savez('/tmp/uv/tension_kc%.2f%s.npz'%(kc,'' if LG=='short' else '_'+LG),P=P.astype(np.float32),VC=VC.astype(np.float32),NC=NC.astype(np.float32),NG=Ng.astype(np.float32),WM=wm.astype(np.float32),BUG=(bug*fE[:,None]*1.6).astype(np.float32),N=np.concatenate([N,np.zeros((len(N),1))],1).astype(np.float32))
 d=np.linalg.norm(P-VB,axis=1)*1000; print('kc',kc,'mueve mm p50 %.1f p95 %.1f max %.1f'%tuple(np.percentile(d,[50,95,100])),'bulto max %.1f mm'%(bu.max()*1000))

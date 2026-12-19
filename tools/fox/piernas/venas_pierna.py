@@ -35,6 +35,39 @@ VENAS = [
     ([('l', 124, 0.60), ('l', 112, 0.67), ('l', 122, 0.735), ('l', 136, 0.79)], 0.85, 0.45),
     ([('l', 150, 0.50), ('l', 140, 0.545), ('l', 126, 0.585)], 0.7, 0.4),
 ]
+def ramas(rng, c_deg_y, w, h, nivel=1):
+    """(19/12 noche, Agustin: "a las venas de tension le falta detalle") ramas que salen de una vena: cada 4-9 cm una rama de
+    3-9 cm a 25-60 grados, que serpentea y se afina; las ramas mas largas sueltan ramitas finas (nivel 2). Espacio (grados, y):
+    en la pierna 1 grado ~ 1 mm, asi que la direccion se mide en (grados, mm)."""
+    out = []
+    L = len(c_deg_y)
+    if L < 8: return out
+    seg = np.hypot(np.diff(c_deg_y[:, 0]), np.diff(c_deg_y[:, 1]) * 1000)
+    acum = np.concatenate([[0], np.cumsum(seg)]); total = acum[-1]
+    paso = (40, 90) if nivel == 1 else (25, 60)
+    s_ = rng.uniform(*paso) * 0.6
+    while s_ < total - 15:
+        i = int(np.searchsorted(acum, s_)); i = min(max(i, 1), L - 2)
+        tg = c_deg_y[i + 1] - c_deg_y[i - 1]; tg = np.array([tg[0], tg[1] * 1000]); tg /= np.linalg.norm(tg) + 1e-9
+        ang = np.deg2rad(rng.uniform(25, 60)) * rng.choice([-1, 1])
+        d = np.array([tg[0] * np.cos(ang) - tg[1] * np.sin(ang), tg[0] * np.sin(ang) + tg[1] * np.cos(ang)])
+        largo = rng.uniform(30, 90) if nivel == 1 else rng.uniform(12, 35)
+        n = max(int(largo / 1.5), 4); p = np.array([c_deg_y[i, 0], c_deg_y[i, 1] * 1000]); pts = [p.copy()]
+        giro = rng.normal(0, 0.05)
+        for k in range(n):
+            giro = 0.80 * giro + rng.normal(0, 0.035)   # (0.85 / 0.06 hacia rulos)
+            d = np.array([d[0] * np.cos(giro) - d[1] * np.sin(giro), d[0] * np.sin(giro) + d[1] * np.cos(giro)])
+            p = p + 1.5 * d; pts.append(p.copy())
+        pts = np.array(pts); pts[:, 1] /= 1000
+        pts = pts[(pts[:, 1] > 0.13) & (pts[:, 1] < 0.80)]
+        if len(pts) >= 4:
+            t = np.linspace(0, 1, len(pts))
+            wf = w * (0.62 if nivel == 1 else 0.42) * (1 - 0.45 * t)
+            hf = h * (0.50 if nivel == 1 else 0.30) * (1 - 0.6 * t) * ss(0, 0.06, t)
+            out.append((pts, wf, hf))
+            if nivel == 1 and largo > 45: out += ramas(rng, pts, w * 0.62, h * 0.5, 2)
+        s_ += rng.uniform(*paso)
+    return out
 def catmull(P, n):
     P = np.asarray(P, float); Q = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]]); out = []
     for i in range(len(P) - 1):
@@ -60,25 +93,39 @@ def main(out, vista=None):
             fi = np.interp(y, ys, np.arange(nr)); fj = ((a - th[0]) % (2 * np.pi)) / (2 * np.pi / (W - 1))
             return np.stack([map_coordinates(P[..., k], [fi, fj], order=1) for k in range(3)], 1)
         VP = []; VW = []; VH = []
+        def agregar(p3, w_, h_):
+            # (19/12 noche) ARREGLO: los puntos iban cada ~1.5 mm y la vena mide ~1 mm = cuentas de collar. Un punto cada 0.25 mm.
+            s3 = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p3, axis=0), axis=1))])
+            if s3[-1] < 1e-4: return
+            q = np.arange(0, s3[-1], 0.00025)
+            VP.append(np.stack([np.interp(q, s3, p3[:, k]) for k in range(3)], 1)); VW.append(np.interp(q, s3, w_)); VH.append(np.interp(q, s3, h_))
         for ctrl, w, h in VENAS:
             c = np.array([[(180 + sg * d) if s == 'm' else (180 - sg * d), y] for s, d, y in ctrl], float)
+            # (19/12 noche) ARREGLO: una vena que pasa por adelante (de 176 de un lado a 168 del otro) daba la vuelta entera a la
+            # pierna por atras (356 -> 12 grados interpolado por 180) = lineas de puntos alrededor de la pierna. Angulo continuo.
+            c[:, 0] = np.rad2deg(np.unwrap(np.deg2rad(c[:, 0])))
             c = catmull(c, 60); t = np.linspace(0, 1, len(c))
             f1, f2, f3 = rng.uniform(0, 6.28, 3)
             c[:, 0] += 3.2 * np.sin(9 * t * len(ctrl) / 4 + f1) + 1.6 * np.sin(23 * t * len(ctrl) / 4 + f2)      # serpenteo
             c[:, 1] += 0.004 * np.sin(13 * t * len(ctrl) / 4 + f3)
             hh = h * ss(0, 0.10, t) * (1 - ss(0.88, 1.0, t)) * (0.8 + 0.2 * np.sin(17 * t + f2))
             hh = hh * (1 - 0.6 * ss(0.70, 0.80, c[:, 1]))                # bajo el short casi nada
-            VP.append(surf(np.deg2rad(c[:, 0]), c[:, 1])); VW.append(np.full(len(c), w)); VH.append(hh)
+            agregar(surf(np.deg2rad(c[:, 0]), c[:, 1]), np.full(len(c), w), hh)
+            for pr, wr, hr in ramas(rng, c, w, h):
+                hr = hr * (1 - 0.6 * ss(0.70, 0.80, pr[:, 1]))
+                agregar(surf(np.deg2rad(pr[:, 0]), pr[:, 1]), wr, hr)
         VP = np.vstack(VP); VW = np.concatenate(VW) * 1e-3; VH = np.concatenate(VH) * 1e-3
         d, k = cKDTree(VP).query(pos, distance_upper_bound=0.006)
         hit = np.isfinite(d); hv = np.zeros(len(pos), np.float32)
-        hv[hit] = VH[k[hit]] * np.exp(-(d[hit] / VW[k[hit]]) ** 2)
+        # perfil de tubo (19/12 noche): tapa redondeada y borde definido (no campana), y un surco muy leve al costado
+        x_ = d[hit] / VW[k[hit]]
+        hv[hit] = VH[k[hit]] * (np.sqrt(np.clip(1 - (x_ / 1.25) ** 2, 0, 1)) ** 1.5 - 0.10 * np.exp(-((x_ - 1.6) / 0.5) ** 2))
         sub = np.zeros(ok.shape, np.float32); sub[ok] = hv
         blk = H[y0:y1, x0:x1]; m2 = ok.reshape(blk.shape)
         blk[m2] = sub.reshape(blk.shape)[m2]; MK[y0:y1, x0:x1] |= m2
         print(side, 'texeles', int(ok.sum()), 'con vena', int((hv > 2e-5).sum()), 'alto max %.2f mm' % (hv.max() * 1e3))
     iy, ix = distance_transform_edt(~MK, return_distances=False, return_indices=True); Hf = H[iy, ix]
-    Hf = gaussian_filter(Hf, 0.7)
+    Hf = gaussian_filter(Hf, 0.55)
     tex_m = 1.0 / (sc * N) if sc > 1 else 1.0 / (1.164 * N)          # metros por texel
     dv, du = np.gradient(Hf); du /= tex_m; dv /= tex_m
     A = np.zeros((N, N, 4), np.float32)

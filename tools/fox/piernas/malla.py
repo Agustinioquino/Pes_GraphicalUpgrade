@@ -1,5 +1,5 @@
 # arma la malla de anillos (quads -> 2 triangulos), costura atras-adentro
-import numpy as np, sys
+import numpy as np, sys, os
 from retopo import build, NS, TH0
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
@@ -66,12 +66,12 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
     def tira(t0, st, y0, y1, e=0.02):               # cresta / surco a lo largo de la pierna entre y0 e y1
         return ss(y0, y0 + e, Y) * (1 - ss(y1 - e, y1, Y)) * np.exp(-(dth(t0) / np.deg2rad(st)) ** 2)
     RS = RS + post * 0.001 * (
-          5.0 * vientre(md(38), 34, 0.318, 0.034, 0.432, 0.527, 2.0)       # gemelo interno
-        + 3.8 * vientre(lt(34), 30, 0.340, 0.034, 0.447, 0.527, 2.0)       # gemelo externo
-        + 2.6 * vientre(md(80), 22, 0.335, 0.04, 0.432, 0.522) + 1.6 * vientre(lt(76), 22, 0.352, 0.04, 0.450, 0.525)   # silueta de atras: panza del gemelo a los lados
+          5.0 * vientre(md(38), 34, 0.306, 0.036, 0.418, 0.524, 2.0)       # gemelo interno (19/12 noche: 2 cm mas abajo, "gemelos super arriba")
+        + 3.8 * vientre(lt(34), 30, 0.328, 0.036, 0.434, 0.524, 2.0)       # gemelo externo
+        + 2.6 * vientre(md(80), 22, 0.322, 0.04, 0.418, 0.519) + 1.6 * vientre(lt(76), 22, 0.340, 0.04, 0.436, 0.522)   # silueta de atras: panza del gemelo a los lados
         - 1.6 * tira(md(4), 7, 0.360, 0.495)                              # surco entre las cabezas
-        + 2.2 * tira(lt(70), 24, 0.215, 0.380, 0.07)                      # soleo por afuera
-        + 2.0 * tira(md(72), 24, 0.205, 0.365, 0.07) + 1.6 * tira(180, 40, 0.220, 0.365, 0.08)   # y relleno atras bajo el gemelo: sin muesca (19/12 Agustin: "la forma de ese gemelo no me gusta")
+        + 3.0 * tira(lt(70), 26, 0.185, 0.380, 0.09)                      # soleo por afuera (19/12 noche, lamina de Gray 438: el soleo sigue ancho hasta 2/3 de la pierna, recien ahi se afina al Aquiles)
+        + 2.8 * tira(md(72), 26, 0.180, 0.365, 0.09) + 2.0 * tira(180, 40, 0.200, 0.365, 0.09)   # y relleno atras bajo el gemelo: sin muesca (19/12 Agustin: "la forma de ese gemelo no me gusta")
                              # soleo por adentro
         - 1.3 * tira(md(42), 20, 0.130, 0.270, 0.05) - 1.3 * tira(lt(42), 20, 0.130, 0.280, 0.05)   # se afina a los lados del Aquiles
         + 1.6 * tira(180, 9, 0.100, 0.310, 0.05)                          # tendon de Aquiles
@@ -102,9 +102,9 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
             + 1.3 * tira(lt(160), 9, 0.300, 0.500, 0.05) - 0.5 * tira(lt(172), 4, 0.280, 0.480, 0.04) + 1.0 * tira(lt(100), 8, 0.270, 0.470, 0.05))
     # (19/12) pierna entera bajo la media: el final (tobillo, siempre bajo media y botin) entra hasta 10 mm (medido: la media normal / alta de Konami es 5-7 mm mas fina que el escaneo ahi) para que la media, que ahi
     # sigue al pie, no deje asomar la piel al doblar el tobillo
-    RS = RS - 0.010 * (1 - ss(0.135, 0.21, ys))[:, None]
+    RS = RS - 0.006 * (1 - ss(0.125, 0.19, ys))[:, None]          # (19/12 noche) tobillo menos afinado: 10 -> 6 mm
     i17 = int(np.argmin(np.abs(ys - 0.20)))                 # el escaneo se abre hacia el pie: abajo de 0.18 no pasa del anillo de 0.18
-    for i in range(i17): RS[i] = np.minimum(RS[i], RS[i17] - 0.010 * (1 - ss(0.135, 0.21, ys[i])))
+    for i in range(i17): RS[i] = np.minimum(RS[i], RS[i17] - 0.006 * (1 - ss(0.125, 0.19, ys[i])))
     for i, R in enumerate(rings): R['rs2'] = RS[i]
     # pasada 1: radio por anillo (escaneo -> juego arriba) y tope del short
     RR = []; RPm = []
@@ -134,7 +134,7 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
     RR = np.minimum(RR - dl, RPm)
     # (19/12, Agustin: "hundimiento raro" en el borde de arriba) al meter la pierna dentro del short quedaban canaletas verticales
     # arriba de 0.82: ahi se suaviza alrededor del anillo y se baja 1.5 mm parejo (sigue dentro del short)
-    wt2 = ss(0.80, 0.86, yv)[:, None]
+    wt2 = ss(0.77, 0.86, yv)[:, None]
     RRs = gaussian_filter(RR, (2.5, 4.0), mode=('nearest', 'wrap')) - 0.0015
     RR = np.minimum(RR * (1 - wt2) + RRs * wt2, RPm)
     for i, R in enumerate(rings):
@@ -145,8 +145,11 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
         # anillos en abanico arriba de 0.80: por afuera llegan a 0.95 y por adentro se juntan hasta la entrepierna (0.845)
         sl = np.sin(th) * lat
         fr = np.where(sl >= 0, 1.0, 1.0 - 0.7 * np.abs(sl) ** 1.5)
-        up = p[:, 1] > 0.80
-        p[up, 1] = 0.80 + (p[up, 1] - 0.80) * fr[up]
+        # (19/12 noche, Agustin: "no me gusta como se estira la pierna siguiendo esa forma rara arriba") el abanico arranca en 0.76 y
+        # entra de a poco (sin quiebre en 0.80)
+        up = p[:, 1] > 0.76
+        e_ = np.clip((p[up, 1] - 0.76) / 0.19, 0, 1); ft_ = (0.04 + 0.15 * fr[up]) / 0.19; fr_ = 1 - (1 - ft_) * e_   # arriba de todo = mismo borde que antes
+        p[up, 1] = 0.76 + (p[up, 1] - 0.76) * fr_
         P.append(np.vstack([p, p[:1]]))                   # vertice repetido en la costura (UV)
         ts = th + np.deg2rad(R['phi'])                     # angulo en el escaneo
         q = R['cs'] + np.interp(ts, TH0, R['rs0'], period=2 * np.pi)[:, None] * (np.cos(ts)[:, None] * R['fs'] + np.sin(ts)[:, None] * R['ss'])
@@ -167,9 +170,21 @@ if __name__ == '__main__':
     # 0.47 y 0.66 cada rodilla es el promedio de la propia y el espejo de la otra: salen parejas y sin los defectos de cada una.
     mir = (NS - np.arange(NS)) % NS
     rs0 = {s_: np.array([r['rs'] for r in RB[s_]]) for s_ in 'lr'}
-    yk = np.array([r['y'] for r in RB['l']]); wk_ = 0.5 * ss(0.44, 0.49, yk) * (1 - ss(0.64, 0.70, yk))
-    for s_, o_ in (('l', 'r'), ('r', 'l')):
-        for i, r in enumerate(RB[s_]): r['rs'] = (1 - wk_[i]) * rs0[s_][i] + wk_[i] * (rs0[o_][i][mir] - rs0[o_][i].mean() + rs0[s_][i].mean())
+    yk = np.array([r['y'] for r in RB['l']]); wk_ = ss(0.44, 0.49, yk) * (1 - ss(0.64, 0.70, yk))
+    # (19/12 noche, Agustin: "la rodilla de la pierna derecha de frente y de perfil") derecha = espejo de la izquierda (80 %), izquierda casi la propia
+    for s_, o_, k_ in (('l', 'r', float(os.environ.get('KNEE_ESP_L', '0.2'))), ('r', 'l', float(os.environ.get('KNEE_ESP_R', '0.8')))):
+        for i, r in enumerate(RB[s_]): r['rs'] = (1 - k_ * wk_[i]) * rs0[s_][i] + k_ * wk_[i] * (rs0[o_][i][mir] - rs0[o_][i].mean() + rs0[s_][i].mean())
+    # (19/12 20:0x, Agustin: "le falta realismo a las piernas", antes "parece como si tuviera los gemelos super arriba") MEDIDO: las dos
+    # pantorrillas del escaneo son distintas (contorno a y 0.30: 27.0 cm la izquierda y 31.1 la derecha; a 0.44: 39.3 y 37.0): la
+    # izquierda tiene el vientre arriba y un escalon debajo (cae 7.6 cm de contorno en 8 cm), la derecha baja pareja como una
+    # pantorrilla real. De la rodilla para abajo las dos piernas usan la MISMA forma: 70 % la derecha + 30 % la izquierda (espejadas).
+    # PANT_ESP = cuanto pesa la derecha (-1 = cada una la suya, como antes).
+    ke_ = float(os.environ.get('PANT_ESP', '0.7'))
+    if ke_ >= 0:
+        rl_ = np.array([r['rs'] for r in RB['l']]); rr_ = np.array([r['rs'] for r in RB['r']])
+        T_ = (1 - ke_) * rl_ + ke_ * rr_[:, mir]; wc_ = (1 - ss(0.46, 0.52, yk))[:, None]
+        for i, r in enumerate(RB['l']): r['rs'] = rl_[i] * (1 - wc_[i]) + wc_[i] * T_[i]
+        for i, r in enumerate(RB['r']): r['rs'] = rr_[i] * (1 - wc_[i]) + wc_[i] * T_[i][mir]
     for side in 'lr':
         R = RB[side]
         for op, (amp, atl) in {'A': (1.0, 0.0), 'B': (1.5, 1.0), 'C': (1.85, 1.6)}.items():

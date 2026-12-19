@@ -1,11 +1,11 @@
 # (19/12, Agustin: "me darias un visor para rotar y ver el modelo con los tipos de media, y la textura de argentina ... mas el
 # tensado", "la pelvis tambien y unido al torso") junta modelo.bin / modelo.json y las texturas .webp del visor web (index.html).
 # cwd = /home/user/w/piernas/visor (export_piernas.py, web/escena_v8*.{json,bin}, web/*.png).  Uso: python3 armar_datos.py <salida/>
-# Antes: export_piernas.py con ESC=_v8 / _v8m / _v8l (sel 0 / 1 / 2) y tension.py 1.0 short|middle|long (forma tensada por largo
+# Antes: export_piernas.py con ESC=_v9 / _v9m / _v9l (sel 0 / 1 / 2) y tension.py 1.0 short|middle|long (datos de tension por largo
 # de media: bajo la media los pesos de musculo estan apagados, igual que en el juego).
 import sys, os, json, numpy as np
 from PIL import Image
-O = sys.argv[1]
+O = sys.argv[1]; TP = os.environ.get('TEX_P', 'n9')
 CUERPO = '/mnt/project-files/manos/instalacion_20261206/nuevo/sin-camiseta_cuerpo/'
 def esc(s):
     m = json.load(open('web/escena_%s.json' % s)); b = open('web/escena_%s.bin' % s, 'rb').read(); r = {}
@@ -13,12 +13,27 @@ def esc(s):
         d = {k: np.frombuffer(b, np.float32, count=e['nv'] * n, offset=e[k]).reshape(-1, n) for k, n in (('P', 3), ('N', 3), ('T', 3), ('B', 3), ('UV', 2))}
         d['F'] = np.frombuffer(b, np.uint32, count=e['nt'] * 3, offset=e['F']); r[e['nombre']] = d
     return r
-s = esc('v8'); m = esc('v8m'); l = esc('v8l')
+E_ = os.environ.get('ESC', 'v9')
+s = esc(E_); m = esc(E_ + 'm'); l = esc(E_ + 'l')
 leg = dict(s['thigh_short'])
+# (19/12 noche, Agustin: "la tension muscular ademas de deformar deberia verse como blendshapes, por grupo musculares") un
+# blendshape por grupo (cuadriceps, isquios, gemelo) con la cuenta del juego (pes_limbs.hlsli PesLegMorphT + PesLegBulge) puesta
+# lineal: D_g = (C - B) * (peso_g + (1 - suma de pesos) * 0.11) + normal * bulto_g. E_g = cambio de la normal con ese grupo al maximo.
+# Uno por largo de media (bajo la media los pesos de musculo estan apagados). Van como medios flotantes (float16).
+sys.path[:0] = ['/home/user/Pes_GraphicalUpgrade/tools/fox/piernas', '/home/user/w/piernas/modelo']
+from geom import vnormals, weld_index
+Fl = leg['F'].reshape(-1, 3).astype(np.int64); VB = leg['P'].astype(np.float64); wi = weld_index(VB)
+def vn(V):
+    n = vnormals(V, Fl, wi); n *= np.sign((n * leg['N']).sum(1))[:, None]; return n
+N0 = vn(VB)
 for suf, f in (('', ''), ('m', '_middle'), ('l', '_long')):
-    t = np.load('/tmp/uv/tension_kc1.00%s.npz' % f); assert t['P'].shape == leg['P'].shape
-    leg['P2' + suf] = t['P']; n = t['N'][:, :3].astype(np.float64); leg['N2' + suf] = (n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)).astype(np.float32)
-    print('tension', suf or 'corta', 'max mm %.1f' % (1000 * np.abs(leg['P2' + suf] - leg['P']).max()))
+    t = np.load('/tmp/uv/tension_kc1.00%s.npz' % f); assert t['VC'].shape == leg['P'].shape
+    wm = t['WM'].astype(np.float64); sw = np.clip(wm.sum(1), 0, 1); tot = np.zeros_like(VB)
+    for g in range(3):
+        D = (t['VC'] - VB) * (wm[:, g] + (1 - sw) * 0.11)[:, None] + t['NG'] * t['BUG'][:, g:g + 1]
+        leg['D%d%s' % (g, suf)] = D.astype(np.float16); leg['E%d%s' % (g, suf)] = (vn(VB + D) - N0).astype(np.float16); tot += D
+    print('tension', suf or 'corta', 'max mm por grupo', [round(1000 * float(np.abs(leg['D%d%s' % (g, suf)].astype(np.float64)).max()), 1) for g in range(3)],
+          'los tres juntos vs forma del juego: dif max %.2f mm' % (1000 * np.abs(VB + tot - t['P']).max()))
 assert np.abs(m['thigh_middle']['P'] - leg['P']).max() < 1e-5 and np.abs(l['thigh_long']['P'] - leg['P']).max() < 1e-5
 parts = {'pierna': leg, 'media_corta': s['socks_short'], 'media_normal': m['socks_middle'], 'media_larga': l['socks_long'], 'short': s['short0']}
 # torso y brazos del modelo unico sin camiseta (tono 3)
@@ -32,16 +47,71 @@ def junta(ps):
         d['F'].append(p['F'].reshape(-1) + o); o += len(p['P'])
     return {k: np.concatenate(v) for k, v in d.items()}
 parts['torso'] = junta(partes[:3]); parts['brazos'] = junta(partes[3:])
+# pesos de piel (para las animaciones): 4 huesos por vertice, indices sobre la lista unica de huesos del visor
+OUT_B = '/home/user/w/piernas/modelo/out_B/'
+FUENTE = {'pierna': (OUT_B + 'thigh_short.fmdl', [0]), 'media_corta': (OUT_B + 'socks_short.fmdl', [0]), 'media_normal': (OUT_B + 'socks_middle.fmdl', [0]),
+          'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (OUT_B + 'pants_in_sub.fmdl', [0]), 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
+          'brazos': (CUERPO + 'cuerpo_u_3.fmdl', [4])}
+huesos = []
+for nm, (path, ks) in FUENTE.items():
+    f = Fmdl(path); ms = meshes(f); I = []; W = []
+    for k in ks:
+        ix = ms[k]['idx']; w = ms[k]['w'].astype(np.float64)
+        if w.max() <= 1.0 + 1e-6: w = w * 255.0
+        nom = [f.bones[b]['name'] for b in range(len(f.bones))]
+        for b in nom:
+            if b not in huesos: huesos.append(b)
+        I.append(np.vectorize(lambda b: huesos.index(nom[b]) if b < len(nom) else 0)(ix)); W.append(w)
+    I = np.concatenate(I); W = np.concatenate(W); W = W * 255.0 / np.maximum(W.sum(1, keepdims=True), 1e-9)
+    Wi = np.floor(W).astype(np.int64); r = 255 - Wi.sum(1); Wi[np.arange(len(Wi)), W.argmax(1)] += r      # que sumen 255 justo
+    assert len(I) == len(parts[nm]['P']), (nm, len(I), len(parts[nm]['P'])); assert len(huesos) <= 255
+    parts[nm]['I'] = I.astype(np.uint8); parts[nm]['W'] = Wi.astype(np.uint8)
+# (19/12 19:23 Agustin: "no tenes unos botines para cargar") botin original de Konami k0051 (Data\\dt33_g4.cpk; lo extrajo el hilo
+# padre). Esta armado sobre el esqueleto de las animaciones en reposo (pierna recta, tobillo en boots.skl 0.0898, 0.1009, 0.0414) y las
+# mallas de la pierna sobre body.skl (pierna abierta ~7 grados, tobillo 0.194, 0.107, 0.041): se lleva a la pose de las mallas con
+# la inversa de la correccion de la canilla (animar.CORR) y va rigido al hueso del pie (sin doblez de la punta).
+BOTIN = os.environ.get('BOTIN', '/mnt/project-files/body_mod/botines/k0051/')
+if os.path.exists(BOTIN + 'boots.fmdl'):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import animar
+    C = BOTIN; agregar('botin', 'boots', 0, {}); bt = {k: np.array(partes[-1][k], np.float64) for k in ('P', 'N', 'T', 'B', 'UV')}; bt['F'] = np.array(partes[-1]['F']).reshape(-1)
+    izq = bt['P'][:, 0] > 0; I = np.zeros((len(izq), 4), np.uint8); W = np.zeros((len(izq), 4), np.uint8); W[:, 0] = 255
+    for lado, sel, sx in (('A', izq, 1.0), ('B', ~izq, -1.0)):
+        Cc = animar.CORR['foot' + lado]; ab = np.array([sx * 0.0898, 0.1009, 0.0414]); am = np.array(animar.BIND['foot' + lado])
+        bt['P'][sel] = (bt['P'][sel] - ab) @ Cc + am
+        for k in ('N', 'T', 'B'): bt[k][sel] = bt[k][sel] @ Cc
+        I[sel, 0] = huesos.index('sk_foot_l' if lado == 'A' else 'sk_foot_r')
+    bt['I'] = I; bt['W'] = W; parts['botin'] = bt
+    print('botin', len(izq), 'v, y', bt['P'][:, 1].min().round(3), bt['P'][:, 1].max().round(3), 'x', bt['P'][izq][:, 0].min().round(3), bt['P'][izq][:, 0].max().round(3))
+json.dump(huesos, open('/tmp/uv/huesos_visor.json', 'w')); print('huesos', len(huesos))
 blob = bytearray(); meta = {}
 for nm, d in parts.items():
     e = {'nv': len(d['P']), 'ni': len(d['F'])}
     for k, a in d.items():
         while len(blob) % 4: blob += b'\0'
-        e[k] = len(blob); blob += np.ascontiguousarray(a.astype(np.uint32 if k == 'F' else np.float32)).tobytes()
+        e[k] = len(blob); blob += np.ascontiguousarray(a if a.dtype in (np.uint8, np.float16) else a.astype(np.uint32 if k == 'F' else np.float32)).tobytes()
     meta[nm] = e
 import base64; json.dump({'partes': meta, 'datos': base64.b64encode(bytes(blob)).decode()}, open(O + 'modelo_datos.json', 'w'))   # base64: el visor publicado no sirve .bin; print('modelo.bin %.1f MB' % (len(blob) / 1e6))
+# animaciones del juego (clips de partido) sobre esa lista de huesos
+CL = os.environ.get('CLIPS', '/home/user/w/anim/clips')
+os.system('HUESOS=/tmp/uv/huesos_visor.json python3 %s/animar.py %s %sanim.json caminar=walk_1_1.gani:0.5 trote=run_2_2.gani:0.7 correr=run_3_3.gani:0.9 sprint=run_4_4.gani:1' % (os.path.dirname(os.path.abspath(__file__)), CL, O))
 if os.environ.get('SOLO_MODELO'): sys.exit()
-for a, dst, q in [('n8_thigh_3_bsm', 'piel', 92), ('n8_thigh_nrm', 'piel_normal', 97), ('n8_thigh_srm', 'piel_brillo', 90), ('n8_thigh_trm', 'piel_luz', 90), ('socks_nrm', 'media_relieve', 95), ('kitarg', 'kit_argentina', 93)]:
-    Image.open('web/%s.png' % a).convert('RGB').save(O + dst + '.webp', quality=q, method=4)
+# (19/12 19:42 Agustin: "que el visor cargue las texturas en la mas alta calidad posible") las texturas de la pierna salen DIRECTO
+# de los .ftex del juego, a su tamano completo (4096) y SIN volver a comprimir (webp sin perdida): el visor muestra los mismos
+# texels que carga el juego. Antes: png a 2048 + webp con perdida. El kit va a 2048 (su tamano), a la mitad de brillo como la base.
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), d) for d in ('../../torso', '../../..', '../../../torsobody', '../..')]
+from make_texture_pack import decode
+from ftex import Ftex
+TEX = os.environ.get('TEX_DIR', '/home/user/w/piernas/modelo/tex/')
+for a, dst in [('thigh_3_bsm', 'piel'), ('thigh_nrm', 'piel_normal'), ('thigh_srm', 'piel_brillo'), ('thigh_trm', 'piel_luz'), ('socks_nrm', 'media_relieve')]:
+    im = decode(Ftex(open(TEX + a + '.ftex', 'rb').read()))
+    im = (im[..., :3] * 255 + 0.5).astype(np.uint8)
+    Image.fromarray(im).save(O + dst + '.webp', lossless=True, quality=70, method=4); print(dst, im.shape, os.path.getsize(O + dst + '.webp') >> 10, 'KB')
+if os.path.exists(BOTIN + 'boots.fmdl'):
+    for a, dst in [('ek0051_c_L_bsm_alp', 'botin'), ('ek0051_n_L_nrm', 'botin_normal'), ('ek0051_s_L_srm', 'botin_brillo')]:
+        im = decode(Ftex(open(BOTIN + a + '.ftex', 'rb').read())); print(dst, im.shape)
+        Image.fromarray((im[..., :3] * 255 + 0.5).astype(np.uint8)).save(O + dst + '.webp', lossless=True, quality=70, method=4)
+k = np.asarray(Image.open('web/kit4k.png').convert('RGB')).astype(np.uint16)
+Image.fromarray(((k + 1) >> 1).astype(np.uint8)).save(O + 'kit_argentina.webp', lossless=True, quality=70, method=4)
 b = open('/home/user/w/piernas/modelo/out_B/textures/pes_veins_thigh.dds', 'rb').read()
-Image.fromarray(np.frombuffer(b, np.uint8, count=2048 * 2048 * 4, offset=148).reshape(2048, 2048, 4)[..., :3]).save(O + 'venas.webp', quality=96, method=4)
+Image.fromarray(np.frombuffer(b, np.uint8, count=2048 * 2048 * 4, offset=148).reshape(2048, 2048, 4)[..., :3]).save(O + 'venas.webp', lossless=True, quality=70, method=4)
