@@ -25,6 +25,7 @@ Texture2D<float4> inSpec  : register(t5);   // (27/10 b) luz especular del juego
 Texture2D<float4> inRef   : register(t6);
 Texture2D<float>  inMouth : register(t7);   // (04/11 boca) mascara del interior de la boca de la DLL (mouthmask.cpp): 1 = boca   // (01/11) referencia de intensidad de la luz de prueba (1x1, suavizada)
 Texture1D<float4> IniParams : register(t120);
+#include "pes_skinthk.hlsli"   // (14/12 tc7k1c v2) grosor y curvatura horneados de cada cara (t62, lo pone ssss.cpp en la pasada 1)
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
 
@@ -110,6 +111,7 @@ float3 DecodeN(float2 uv) {   // normal del G-buffer (octaedro 10/10 + 2 bits), 
 // 0.0047), pasos de la traza (calidad) y alcance (m): los fija main desde la fila 379 / 379 antes de trazar
 static float g_shRad = 0.0047, g_shLen = 0.45;
 static int g_shSteps = 24;
+static bool g_shSoft = true;   // (16/11) false = cortes de golpe como antes (boca y cavidades: la boca no se toca)
 float PesTraceShadow(float3 Pv, float3 L, float rawNL, float zC, float zSgn, float zA, float2 uv, float2 pxy, float shK) {
   if (shK <= 0.001 || rawNL <= 0.02) return 1.0;
   float fr = floor(frac(m_timeParam.x * 0.25) * 4096.0);   // cambia cada cuadro (si el reloj corre)
@@ -140,7 +142,15 @@ float PesTraceShadow(float3 Pv, float3 L, float rawNL, float zC, float zSgn, flo
     float zS = LinZ(uvR);
     float dz = (R.z - zS) * zSgn;
     float thick = 0.10 + 0.25 * t + 0.0015 * RzA;
-    if (dz > 0.003 + 0.0008 * RzA && dz < thick && (zC - zS) * zSgn > 0.03 + 0.002 * zA) {
+    // (16/11, Agustin: cuello roto con la luz del editor, foto de Paredes) los dos cortes eran de golpe: "el que tapa esta 3 cm o mas
+    // por delante" y "el rayo pasa a menos de 'thick' detras". Debajo del menton, con la luz alta, el rayo de cada punto del cuello
+    // cruza la barbilla cerca de esos dos limites y cada triangulo de la barbilla caia de un lado o del otro: sombra en picos
+    // (estalactitas) claros y oscuros. Ahora los dos limites entran de a poco (guarda 2..4 cm, grosor 0.75..1.5 x): borde parejo.
+    // Mismo promedio que antes; solo se ablanda el salto. Se queda con el oclusor mas fuerte del recorrido
+    float gC = 0.03 + 0.002 * zA, front = (zC - zS) * zSgn;
+    float wHit = (1.0 - smoothstep(0.75 * thick, 1.5 * thick, dz)) * smoothstep(gC - 0.01, gC + 0.01, front);
+    if (!g_shSoft) wHit = (dz < thick && front > gC) ? 1.0 : 0.0;
+    if (dz > 0.003 + 0.0008 * RzA && wHit > 0.001) {
       // biseccion: el punto exacto donde el rayo entra detras de la superficie (borde de la sombra sin escalones)
       float ta0 = tPrev, ta1 = t, dzH = dz;
       [unroll] for (int bi = 0; bi < 4; bi++) {
@@ -150,14 +160,15 @@ float PesTraceShadow(float3 Pv, float3 L, float rawNL, float zC, float zSgn, flo
         if (dzm > 0.003 + 0.0008 * Rm.z * zSgn) { ta1 = tm; dzH = dzm; } else ta0 = tm;
       }
       float fh = sqrt(saturate(ta1 / csLen));
-      occ = (1.0 - 0.5 * fh) * saturate(dzH / (0.2 * thick) + 0.35);
+      float occH = (1.0 - 0.5 * fh) * saturate(dzH / (0.2 * thick) + 0.35) * wHit;
       // (09/11, Agustin: "los cortes de la sombra se ven raros") el pelo (marca 252/255 de 02f1d510 / c75f6047, fila 339) llega
       // al buffer de profundidad como placas solidas: el flequillo tiraba sobre la frente una sombra entera de borde recto y
       // duro. El pelo real deja pasar luz entre las hebras: sombra parcial y blanda, mas tenue cuanto mas lejos esta el mechon
       { float2 sH = (Q.xy + L.xy * ta1) / ((Q.z + L.z * ta1) * m_projectionParam.xy) + m_cameraCenterOffset.xy;
         float mz = inMat.SampleLevel(sPoint, sH * float2(0.5, -0.5) + 0.5, 0).z;
-        if (abs(mz - 0.98823529) < 0.002) occ *= 0.45 * (1.0 - 0.5 * fh) * (0.6 + 0.4 * ign); }
-      break;
+        if (abs(mz - 0.98823529) < 0.002) occH *= 0.45 * (1.0 - 0.5 * fh) * (0.6 + 0.4 * ign); }
+      occ = max(occ, occH);
+      if (wHit > 0.99) break;
     }
     tPrev = t;
   }
@@ -288,6 +299,7 @@ float3 PesMtSoftTerm(float nl, float3 w) {
   float3 s = (x + w) * (x + w) / (4.0 * w);
   return x >= w ? x : (x > -w ? s : 0.0);
 }
+#include "pes_skin5.hlsli"   // (04/12 08uxdh) piel v5 tambien en la luz de prueba del editor (antes solo en el partido)
 void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float rough, float trans, float thickM, float silK, inout float3 dif, inout float3 spec) {
   float rawNL = dot(n, L);
   float4 P3 = IniParams.Load(int2(3, 0)), P5 = IniParams.Load(int2(5, 0)), P34 = IniParams.Load(int2(34, 0)), P64 = IniParams.Load(int2(64, 0));
@@ -298,7 +310,9 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   float3 w = saturate(trans) * wd * float3(1.0, 0.6, 0.45);
   { float4 Q62 = IniParams.Load(int2(62, 0)); if (Q62.x > 0.5 && Q62.w > 0.0) w *= lerp(1.0, 0.45 + 1.4 * g_skCurv, saturate(Q62.w)); }
   w = min(w * 0.12, float3(0.22, 0.11, 0.07));
-  if (uni) { float rPx = 0.006 * max(P95.x, 0.3) / max(g_skMpp, 1e-6); w *= 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0); }
+  bool v5 = PesSkinV5();   // (04/12 08uxdh, Agustin: "muchas fallas en el modo editar") la luz de prueba seguia con la piel de antes de la v5
+  // (rojo de cerca sumado al de Burley, y76, borde Q103.y y lobulo fino sumado, con deslizadores que ya no estan en el menu): ahora igual que el partido
+  if (uni) { float rPx = 0.006 * max(P95.x, 0.3) / max(g_skMpp, 1e-6); w *= v5 ? 1.0 - PesV5NearK(g_skMpp) : 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0); }
   float3 d = saturate(PesMtSoftTerm(rawNL, w));
   float shT = lerp(1.0, sh, smoothstep(0.02, 0.12, rawNL));   // la sombra trazada solo existe con N.L > 0.02: sin escalon
   dif += col * d * shT;
@@ -321,7 +335,7 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
     float3 Tr = exp(-(1.35 - thin) * sigT) * thin;
     // (09/11 g, Agustin: capturas "Desde atras": la oreja casi no se enciende) 0.45..0.85 -> 0.30..0.75: la oreja entera (no solo el
     // borde mas fino) deja pasar la luz roja; la mejilla (trm bajo) sigue sin transmitir
-    float thinGate = lerp(smoothstep(0.30, 0.75, thin), 1.0, saturate(P76.y));
+    float thinGate = lerp(smoothstep(0.30, 0.75, thin), 1.0, v5 ? 0.0 : saturate(P76.y));
     float exitK = back * (0.6 + 0.6 * fwd) * smoothstep(-0.05, 0.25, dot(L, -V)) * lerp(0.2, 1.0, silK);
     // (09/11 c, Agustin eligio "las tres": borde rojizo, poros y mas luz en orejas y nariz a contraluz) x1.6 -> x2.3
     tr = PesSsTransColor(Tr * exitK * thinGate * P5.x * 2.3 * (P76.x > 0.0 ? P76.x : 1.0), P34.z);
@@ -329,7 +343,7 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   if (P64.x > 0.5 && P64.z > 0.0) {
     float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
     float3 Tt = PesSsTransColor(PesSsTransmit(thickM * dens), P34.z);
-    float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
+    float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
     tr = max(tr, Tt * backL * P64.z * 0.8 * silK);   // silK: sin atlas de grosor en el editor, solo cerca de una silueta (entrecejo 04/11)
   }
   dif += col * tr;
@@ -343,7 +357,8 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   float k = (rough + 1) * (rough + 1) / 8.0;
   float G = (nv / (nv * (1 - k) + k)) * (nl / (nl * (1 - k) + k));
   float3 sp = col * (D * F * G / max(4.0 * nv * nl, 1e-3)) * nl * sh * (P3.w > 0 ? P3.w : 1.0);
-  if (Q103.w > 0.5) { float rim = pow(1.0 - nv, 4.0); sp *= lerp(1.0, lerp(0.55, 1.7, rim), saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0); }
+  if (Q103.w > 0.5) { float rim = pow(1.0 - nv, 4.0); sp *= lerp(1.0, lerp(0.55, 1.7, rim), v5 ? 0.0 : saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0); }
+  if (v5) { spec += sp * PesV5DualRatio(nh, nl, nv, rough * rough); return; }   // doble lobulo sobre el brillo, sin el lobulo fino sumado (como pes_skinlight)
   float rS = lerp(0.18, clamp(rough * 0.45, 0.12, 0.32), saturate(P5.w)); float a2s = rS * rS; a2s *= a2s;
   float dds = nh * nh * (a2s - 1) + 1;
   sp += col * (a2s / (3.14159 * dds * dds)) * F * nl * 0.25 * P5.y * sh;
@@ -377,7 +392,7 @@ void PesOneLight(float3 L, float3 col, float sh, float3 n, float3 V, bool skin, 
     float thin = saturate(trans * 1.6);
     float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
     float3 Tt = PesSsTransColor(PesSsTransmit(thickM * dens), IniParams.Load(int2(34, 0)).z);
-    float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
+    float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
     float x5 = IniParams.Load(int2(5, 0)).x;
     dif += col * Tt * backL * silK * (P64.z > 0 ? P64.z : 1.0) * 0.8 * (x5 > 0 ? x5 : 1.0);
   }
@@ -438,6 +453,10 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
   g_shRad = radians(E6.x > 0.0 ? E6.x : 0.27) * 0.5 + 1e-4;   // (07/11 c) radio = la mitad del diametro angular
   g_shSteps = E6.y > 1.5 ? 48 : (E6.y > 0.5 ? 24 : 12);
   g_shLen = clamp(E7.y > 0.0 ? E7.y : 0.45, 0.1, 2.0);
+  // (15/11, Agustin: "hay muchos bugs, en partes del rostro, en partes del modelo") los pasos de la traza eran fijos: con el alcance
+  // largo (y380 = 1.07 m en su ini) cada paso media hasta 9 cm y el rayo se salteaba la nariz, los dedos o el borde de la ropa
+  // (sombra con agujeros y grano). Ahora la cantidad de pasos crece con el alcance: la misma densidad que a 0.45 m, tope 64
+  g_shSteps = (int)min((float)g_shSteps * max(g_shLen / 0.45, 1.0) + 0.5, 64.0);
   bool geo = !(zA < 0.1 || zA > 60.0);   // fondo del editor, sin geometria: solo recibe la luz volumetrica
   if (!geo) { float zc = LinZ(float2(0.5, 0.5)); zSgn = (abs(zc) >= 0.1 && abs(zc) <= 60.0) ? (zc < 0.0 ? -1.0 : 1.0) : (m_projectionParam.z < 0.0 ? -1.0 : 1.0); zA = 4.0; zC = zA * zSgn; }
   // --- preset o manual ---
@@ -611,7 +630,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
       }
     }
     float oPx = clamp(0.010 / mpp, 1.0, 32.0);
-    float curv = 0.0;
+    float curv = 0.0, curvMin = 1e3;
     [unroll] for (int ax = 0; ax < 2; ax++) {
       float2 dpx = (ax == 0 ? float2(oPx, 0) : float2(0, oPx)) / float2(W, H);
       float3 nA = n, nB = n, pA = Pv, pB = Pv;
@@ -625,12 +644,22 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
         if (sd == 0) { nA = DecodeN(uvS); pA = PS; } else { nB = DecodeN(uvS); pB = PS; }
       }
       float dl = length(pA - pB);
-      if (dl > 0.002) curv = max(curv, 0.02 * max(dot(nA - nB, pA - pB), 0.0) / (dl * dl));   // solo convexo
+      float cAx = dl > 0.002 ? 0.02 * max(dot(nA - nB, pA - pB), 0.0) / (dl * dl) : 0.0;   // solo convexo
+      curv = max(curv, cAx); curvMin = min(curvMin, cAx);
     }
     curv = saturate(curv);
-    g_skCurv = curv; g_skMpp = mpp;   // (08/11 0qtsss) para la piel como en el partido (w411)
+    // (14/12 tc7k1c, fotos de Agustin en el Editar con la luz desde atras: la PUNTA de la nariz encendida naranja-roja) la punta es
+    // una bola de carne y cartilago de ~1.5-2 cm: curva en las DOS direcciones. El borde de la oreja y las aletas son laminas: curvas
+    // en una sola. Si las dos curvaturas son parecidas (bola) el grosor es el diametro, no el radio: x2.5. Oreja y aletas sin cambio
+    float blobK = curv > 0.05 ? smoothstep(0.45, 0.85, saturate(curvMin) / curv) : 0.0;
+    g_skCurv = PesThkCurv(uv, curv); g_skMpp = mpp;   // (08/11 0qtsss) para la piel como en el partido (w411)   // (14/12 v2) curvatura horneada (z642)
     float thinT = saturate(trans * 1.6);
-    thickM = clamp(0.02 / max(curv, 0.15) * lerp(1.2, 0.35, smoothstep(0.45, 0.9, thinT)), 0.004, 0.08);
+    thickM = clamp(0.02 / max(curv, 0.15) * lerp(1.2, 0.35, smoothstep(0.45, 0.9, thinT)) * lerp(1.0, 2.5, blobK), 0.004, 0.08);
+    // (14/12 tc7k1c v2, Agustin: "que el resultado sea preciso distintivo, con grosor real") en el Editar el grosor salia adivinado por
+    // la curvatura de pantalla. Si la DLL ya tiene el grosor horneado de ESTA cara (skinthk / skinbake, buffer t62 del G-buffer) se usa
+    // ese, en mm reales (oreja 3-6, aleta 5, labios 10, mejilla 30). La cercania a la silueta (silK, abajo) sigue decidiendo si la luz de
+    // atras llega: una nariz de frente tiene el craneo detras. y642 negativo = como antes
+    { float thB = PesThkThick(uv); if (thB > 0.0 && IniParams.Load(int2(642, 0)).y >= 0.0) thickM = clamp(thB, 0.0015, 0.08); }
     // cercania a una silueta: fondo (5 cm o mas por detras, o sin geometria) a 4..16 mm en alguna de 8 direcciones
     [unroll] for (int si = 0; si < 8; si++) {
       float a = si * 0.78539816 + 0.3926991;
@@ -645,6 +674,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
     }
   }
   float3 dif = 0, spec = 0;
+  g_shSoft = !legacy;   // (16/11) boca y cavidades con la sombra de siempre
   float sh = geo ? PesTraceShadow(Pv, L, dot(n, L), zC, zSgn, zA, uv, pos.xy, shK) : 1.0;
   if (geo) PesOneLight(L, lcol, sh, n, V, skin, rough, trans, thickM, silK, legacy, dif, spec);
   // (07/11 d) segunda luz libre en Manual (otra torre, un flash o un contraluz): rumbo / altura propios, misma calidez, con sombra

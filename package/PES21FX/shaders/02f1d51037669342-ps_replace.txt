@@ -88,6 +88,7 @@ float4 PESStrand(Texture2D<float4> tex, float2 uv, float4 HP)
   float v = saturate(HP.y);
   return float4(1.0 + (r1 - 0.5) * 2.0 * v * fade, (r2 - 0.5) * 1.5 * v * fade, fade, acrossU ? 1.0 : 0.0);
 }
+#include "pes_hair_detail.hlsli"   // (14/12 q6o44g) pelo con hebras reales (fila 638): relieve y contraste de cada hebra pintada
 // === PES21 brillo de pelo anisotropico (17/10) ===
 // En el pelo real el brillo es una banda perpendicular a las hebras (Kajiya-Kay / Marschner), no un punto.
 // El motor ilumina en diferido con GGX sobre la normal: si en el G-buffer se escribe la normal que, para esta hebra,
@@ -105,6 +106,7 @@ void PESHairAniso(inout float3 N, inout float3 alb, float3 T, float3 V, float ji
   float4 HK = IniParams.Load(int2(50,0));
   float4 HK2 = IniParams.Load(int2(51,0));
   if (HK.w < 0.5) return;
+  if (PesHairNewOn()) return;   // (14/12 q6o44g) con las hebras reales la banda de brillo la hace la pasada del sol con la direccion de cada hebra: la normal no se tuerce
   float3 L = PESLightV(HK);
   float3 H = normalize(L + V);
   T = normalize(T);
@@ -124,6 +126,7 @@ void PESHairAniso(inout float3 N, inout float3 alb, float3 T, float3 V, float ji
   // alb += alb * pow(s2, 80.0) * max(HK2.x, 0.0) * lit * fade;
 }
 // === FIN PELO ===
+#include "pes_vello_cerca.hlsli"   // (03/12 t9v02e) de cerca el recorte sigue pelos, no la trama 8x8 (fila 611)
 
 // PES21 (04/11, Agustin: "el taa en pelo sigue estando raro") la trama 8x8 con que el juego recorta los bordes del pelo es FIJA
 // en la pantalla: el TAA no la puede promediar y el borde se ve como una reja de pixeles. Con el TAA del mod prendido (w332) la
@@ -164,6 +167,27 @@ void main(
   float hBiasN = max(hBias, capHN - g_tex_normal.CalculateLevelOfDetail(g_sampler_normal_s, v2.xy));
   float4 pesStR = PESStrand(g_tex_diffuse, v2.xy, HP);   // fuera de un if: usa derivadas (fwidth)
   float4 pesSt = HP.w > 0.5 ? pesStR : float4(1, 0, 0, 1);
+  // (03/12 t9v02e) vello de cerca (pes_vello_cerca.hlsli): campo de pelos del recorte, con las derivadas tomadas aca (fuera de ramas)
+  float2 pesVc = PesVcCard(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesStR.w > 0.5);
+  PesHairGeo pesHG = PesHairGeom(g_tex_diffuse, v2.xy, v3.xyz, v0.z, g_psScene.m_projectionParam, pesStR.w > 0.5, v4.xyz, v5.xyz);   // (14/12 q6o44g) hebras reales: ejes y escala de la textura sobre la tarjeta (fuera de ramas)
+  // (15/12 tc7k1c, Agustin 11:25-11:26: "la barba de lejos se pierde, por el antialiasing ... solo de cerca cargue la barba con hebras";
+  // "de cerca barba 3d la original mas pelos con hebras, y de lejos barba 3d sin hebras, con barba pintada") HEBRAS DE LA BARBA SOLO DE
+  // CERCA. Las hebras de la barba de Messi (hair_high v8) traen color de vertice G = 1 (las demas hebras 0, las tarjetas del juego B = 0.5):
+  // con el pixel mas grande que ~0.25 mm se van apagando con una trama (el TAA la suaviza) y desde ~0.5 mm no se dibujan. La barba 3D
+  // del juego y la pintada quedan siempre. Fila 653: x mm por pixel donde empieza (0 = 0.25), y donde terminan (0 = 0.5), w = 1 siempre
+  // (15/12 q6o44g) solo la barba marcada sin numero de hebra (B = 0, hair_high v8): la barba con hebras v9 / v10 (B 1..60) no se apaga
+  // de lejos, porque Messi ya no tiene barba pintada debajo y quedaba lampino
+  if (v1.z < 0.002 && v1.y > 0.5) {
+    float4 P653 = IniParams.Load(int2(653, 0));
+    if (P653.w < 0.5) {
+      float zlB = g_psScene.m_projectionParam.z / (v0.z - g_psScene.m_projectionParam.w);
+      float pxB = 2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zlB) * g_psSystem.m_renderBuffer.z;   // mm por pixel
+      float aB = P653.x > 0.0 ? P653.x : 0.25, bB = P653.y > 0.0 ? P653.y : 0.5;
+      float keepB = 1.0 - smoothstep(aB, max(bB, aB + 0.01), pxB);
+      float hB = frac(52.9829189 * frac(dot(floor(v0.xy), float2(0.06711056, 0.00583715)) + IniParams.Load(int2(160, 0)).x * 0.618034));
+      if (hB >= keepB) discard;
+    }
+  }
 
   r0.xy = float2(-0.5,-0.5) + v0.xy;
   r1.xyzw = v7.xyzw / w2.xxyy;   // arreglo del decompilador (w2.xzww no compila)
@@ -198,8 +222,7 @@ void main(
   if (HP.w > 0.5) r1.xyz = normalize(r1.xyz + normalize(pesSt.w > 0.5 ? v4.xyz : v5.xyz) * pesSt.y);
   r2.xyz = g_tex_srm_hair.Sample(g_samplerLinear_Clamp_s, v2.xy).xyz;
   r0.z = g_tex_diffuse.CalculateLevelOfDetail(g_samplerLinear_Clamp_s, v2.xy);
-  r0.z = clamp(r0.z + hBias, capHD, max(5.0, capHD));
-  r3.xyzw = g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, r0.z).xyzw;
+  r3.xyzw = PesHairTex(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesHG, r0.z, hBias, capHD, max(5.0, capHD));   // (14/12 q6o44g) con hebras reales: sin emborronar las tarjetas estiradas; sin ellas, la lectura de siempre
   r0.z = cmp(g_psMaterial.m_materials[3].w == 0.000000);
   if (r0.z != 0) {
     r4.xyz = g_psMaterial.m_materials[4].xyz + r3.xyz;
@@ -257,13 +280,18 @@ void main(
   r1.w = g_psMaterial.m_materials[0].z * r0.w;
   r1.w = r2.x * r1.w;
   o2.y = g_psMaterial.m_materials[0].y * r1.w;
-  o2.z = IniParams.Load(int2(339,0)).w > 0.5 ? 0.98823529 : saturate(1 + -r2.z);
+  o2.z = (IniParams.Load(int2(339,0)).w > 0.5 || PesHairNewOn()) ? 0.98823529 : saturate(1 + -r2.z);
   // PES21 (31/10): marca de pelo 252/255 para el contraluz de los shaders del sol (fila 339); el pelo casi nunca es metalico, asi que el valor original era ~1
   r1.w = 0.699999988 * g_psSystem.m_param.w;
   r0.xy = float2(0.125,0.125) * r0.xy + PesHairDitherOfs();
   r6.yz = g_tex_mesh.Sample(g_samplerPoint_Wrap_s, r0.xy).xw;
   r6.x = r6.z * r1.w;
+  r6.x = PesVcThresh(pesVc, r6.x, r1.w);   // (03/12 t9v02e) de cerca: campo de pelos en vez de la trama
   r4.y = v1.w;
+  // (15/12 q6o44g, Agustin 20:17 "la barba desapareciendo de lejos? y el pelo?") hebras del modelo (B 1..60): la trama 8x8 es la misma
+  // para todas las hebras, asi que hebras encimadas con cobertura c tapaban solo esa fraccion c y de lejos se veia la piel. Cada
+  // hebra corre el umbral segun su numero: encimadas suman cobertura 1 - (1 - c)^n como el pelo real.
+  if (v1.z > 0.002 && v1.z < 0.25) r6.y = frac(r6.y + round(v1.z * 255.0) * 0.618034);
   r0.xy = -r6.xy + r4.xy;
   r0.xy = cmp(r0.xy < float2(0,0));
   r0.x = (int)r0.y | (int)r0.x;
@@ -283,8 +311,17 @@ void main(
   r2.xzw = r6.xyz + -r3.xyz;
   r2.xzw = r0.xxx * r2.xzw + r3.xyz;
   r2.xzw *= pesSt.x;
+  { float3 nD = r1.xyz; float3 aD = r2.xzw; PesHairDetail(g_tex_diffuse, g_samplerLinear_Clamp_s, v2.xy, pesHG, pesStR.w > 0.5, nD, aD); r1.xyz = nD; r2.xzw = aD; }   // (14/12 q6o44g)
   { float3 nH = r1.xyz; float3 aH = r2.xzw; PESHairAniso(nH, aH, pesSt.w > 0.5 ? v4.xyz : v5.xyz, r5.xyz, pesSt.y, HP.w > 0.5 ? pesSt.z : 1.0); r1.xyz = nH; r2.xzw = aH; }
   o0.xyz = r0.www * g_psMaterial.m_materials[0].zzz + r2.xzw;
+  // (15/12 q6o44g, Agustin 12:14: "le falta un ambient oclusion ... que sombree el pelo que este debajo de otro") OCLUSION ENTRE HEBRAS del
+  // modelo: el hair_high con hebras reales (v9 de Messi, build3.py) trae horneado en el color de vertice cuanto pelo tapa a cada punto
+  // (G: 0..115 sin barba, 140..255 barba; B = 1..60 marca que el modelo lo trae; tarjetas del juego B = 128, modelos viejos B = 0: no
+  // entran). Oscurece el color del pelo tapado hasta la mitad y aclara apenas el que asoma, para todas las luces (sol, cielo, focos). w645 = 1: apagado.
+  if (v1.z > 0.002 && v1.z < 0.25 && IniParams.Load(int2(645,0)).w < 0.5) {
+    float aoM = saturate((v1.y > 0.5 ? v1.y * 255.0 - 140.0 : v1.y * 255.0) / 115.0);
+    o0.xyz *= (0.45 + 0.55 * aoM) * 1.08;   // x 1.08: el promedio del peinado queda con el color de antes (pedido: mantener el color)
+  }
   r0.x = r2.y * 0.0361702144 + 0.0904255286;
   r0.x = r0.x * r2.y + 0.180851057;
   r0.x = r0.x * r2.y + 0.271276593;
