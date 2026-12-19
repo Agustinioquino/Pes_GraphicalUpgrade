@@ -874,6 +874,7 @@ void main(
   }
   o0.xyz = r3.xyz * shadowRGB;
   if (isSkin) o0.xyz *= PesThkOcc(uvG);   // (14/12 q6o44g) oclusion horneada de la cara con mapa propio (fila 645)
+  if (isSkin) o0.xyz *= PesThkMicro(uvG, rawNdotL);   // (19/12 tc7k1c) micro sombra por angulo del sol con la cavidad de la cara (mapa propio o quinta textura; y88 / x88)
   if (matType == 3 && TS3.z > 1.5) o0.xyz = pesFoot ? float3(2, 0, 0) : float3(0, 2, 0);   // (02/11) z314 = 2: rojo = hojas al pie, verde = suelo
   if (matType == 3 && kRoof < -0.5) o0.xyz = lerp(float3(3, 0, 0), o0.xyz, saturate(pesRoofT));   // (02/11) w334 = -1: techo en rojo
   // === PES21 tela v2 (Claude, 16/10): iluminacion de tela para los kits ===

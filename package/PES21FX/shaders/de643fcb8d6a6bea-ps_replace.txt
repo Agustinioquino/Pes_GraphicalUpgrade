@@ -780,6 +780,7 @@ void main(
   }
   o0.xyz = r3.xyz * shadowRGB;
   if (isSkin) o0.xyz *= PesThkOcc(uvG);   // (14/12 q6o44g) oclusion horneada de la cara con mapa propio (fila 645)
+  if (isSkin) o0.xyz *= PesThkMicro(uvG, rawNdotL);   // (19/12 tc7k1c) micro sombra por angulo del sol con la cavidad de la cara (mapa propio o quinta textura; y88 / x88)
   // === PES21 tela v2 (Claude, 16/10): iluminacion de tela para los kits ===
   // Los kits se reconocen por su id de material en el G-buffer (96 -> indice 6; lo escriben solo los 4 shaders de kits
   // y el de arbitros). x26 brillo de tela (sheen), y26 luz envolvente, z26 rugosidad del sheen, w26 on/off [Ctrl+Alt+Shift+F11... ver pes_mod.ini]
