@@ -1,7 +1,7 @@
 """Vista previa del Messi del juego: tarjetas + barba pintada (hoy) vs hebras reales + relleno + cejas + barba borrada.
 Render propio en CPU con el modelo y texturas del juego y una APROXIMACION de los efectos del mod: SSS de piel en pantalla,
 luz que atraviesa orejas y pelo a contraluz, brillo doble del pelo, ojo con iris y brillo de cornea. NO es el render del juego."""
-import sys, numpy as np, numba, cv2, math
+import sys, os, numpy as np, numba, cv2, math
 sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/fox'); sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/crowd'); sys.path.insert(0,'/tmp/mr/scr')
 import fmdl, subdividir_publico as sp
 from prev2 import rast, nz, bil, rotm
@@ -31,7 +31,8 @@ class Scene:
             V.append(m['pos']);N.append(m['nrm'][:,:3]);U.append(m['uv']);U2.append(m.get('uv2',m['uv']));F.append(m['faces']+o);K.append(np.full(len(m['faces']),k));M.append(np.full(len(m['faces']),t));o+=len(m['pos'])
         s.V=np.concatenate(V).astype(np.float64); s.N=nz(np.concatenate(N).astype(np.float64)); s.UV=np.concatenate(U).astype(np.float64); s.UV2=np.concatenate(U2).astype(np.float64); s.F=np.concatenate(F); s.K=np.concatenate(K).astype(np.int32); s.M=np.concatenate(M)
         s.hair=np.array(Image.open(O+'hair_parts_bsm_alp.png')); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
-        s.iris=np.array(Image.open('/mnt/project-files/instalar/20261214_ojos_iris/png_para_mirar/eye_color_sub_01_brown.png').convert('RGB'))
+        _ir='/mnt/project-files/instalar/20261214_ojos_iris/png_para_mirar/eye_color_sub_01_brown.png'
+        s.iris=np.array(Image.open(_ir).convert('RGB')) if os.path.exists(_ir) else np.full((256,256,3),(96,62,38),np.uint8)   # (19/12) sin el archivo: iris castano liso
         p0,p1,p2=s.V[s.F[:,0]],s.V[s.F[:,1]],s.V[s.F[:,2]]; a0,a1,a2=s.UV[s.F[:,0]],s.UV[s.F[:,1]],s.UV[s.F[:,2]]
         e1,e2=p1-p0,p2-p0; d1,d2=a1-a0,a2-a0; det=d1[:,0]*d2[:,1]-d1[:,1]*d2[:,0]; det=np.where(np.abs(det)<1e-14,1e-14,det)
         s.Pv=nz((e2*d1[:,0:1]-e1*d2[:,0:1])/det[:,None])

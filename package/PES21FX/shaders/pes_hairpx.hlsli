@@ -56,6 +56,7 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   float along = dot(PesHpxD(tV, cp, hv), perp);
   float trueH = hw * ppm;                                   // medio ancho de un pelo redondo en pantalla
   float tgtH = dom ? 0.5 : 0.5 * (P646.w > 0.0 ? clamp(P646.w, 0.5, 3.0) : 1.0);
+  if (!dom && IniParams.Load(int2(721, 0)).z > 1.5) tgtH = max(tgtH, 0.5);
   float want = max(trueH, tgtH);
   float push = clamp(want - hw * abs(along), 0.0, 2.0);
   float side = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
@@ -68,6 +69,19 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   // promediarla la borra a medias, y el pelo de lejos queda ralo, ruidoso y borroso. Ahora el cuerpo del peinado (de la raiz hasta el 60 %
   // de cada hebra, R = raiz a punta) va lleno, sin trama; la trama solo queda en las puntas para que el borde no sea duro.
   // z721 = 1: trama en toda la hebra (como antes).
-  if (IniParams.Load(int2(721, 0)).z < 0.5) cov = lerp(1.0, cov, smoothstep(0.6, 0.95, saturate(col.w)));
+  float m721 = IniParams.Load(int2(721, 0)).z;
+  if (m721 < 0.5) cov = lerp(1.0, cov, smoothstep(0.6, 0.95, saturate(col.w)));
+  // (19/12 q6o44g, Agustin: "un resultado mas realista, que llegue hasta mas lejos"; "como se renderiza en el juego") z721 = 2: MENOS HEBRAS
+  // DE LEJOS, como el pelo de hebras de Unreal / Frostbite. Cuando la hebra es mas fina que un pixel no se usa trama (ruido que el
+  // antialiasing borra) ni se dibujan todas llenas (peinado pesado, casco): se dibuja solo la parte de las hebras que hace falta para
+  // cubrir lo mismo, cada una llena y de un pixel. Que hebras quedan lo decide su numero (B 1..60, al azar por hebra): siempre las mismas,
+  // nada cambia de un cuadro a otro. Las puntas (mas finas) se cortan antes en mas hebras: el borde se afina solo. Piso: 1 de cada 12.
+  if (m721 > 1.5) {
+    float tg = max(tgtH, 0.5);                                   // en este modo el ancho minimo es 1 px (w646 mas chico se ignora)
+    float keep = clamp(trueH / tg, 1.0 / 12.0, 1.0);
+    float hN = (round(col.z * 255.0) - 0.5) / 60.0;              // numero de la hebra en 0..1
+    float k = saturate((keep - hN) * 60.0 + 0.5);                // la hebra del limite entra de a poco (trama solo en esa)
+    cov = k > 0.001 ? k : -1.0;                                  // -1: el PS la descarta entera
+  }
   return cov;
 }
