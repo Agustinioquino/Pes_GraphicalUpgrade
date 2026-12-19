@@ -90,6 +90,16 @@ ID3D11ShaderResourceView* VeinTexture() {
     return v;
 }
 
+// (19/12 vcc50i) venas de la PIERNA nueva en relieve (tools/fox/piernas/venas_pierna.py, UV de thigh nuevo): para t29 del PS de la
+// piel en los dibujos de pierna (mismo formato que la de brazos: R G pendiente, B mascara). Sin el archivo no se enlaza nada.
+ID3D11ShaderResourceView* VeinTextureLeg() {
+    if (g_cfg.live[305][0] < 0.5f) return nullptr;
+    static std::atomic<bool> s_noted{false};
+    ID3D11ShaderResourceView* v = FileTextureAny("file:textures\\pes_veins_thigh.dds");
+    if (!s_noted.exchange(true)) Log("musculos con textura: venas de la pierna %s", v ? "cargadas (t29 del PS)" : "sin archivo (textures\\pes_veins_thigh.dds)");
+    return v;
+}
+
 // (02/11) grupos musculares del brazo (tools/fox/torso/arm_anatomy.py): pendientes en t26 y cavidad en t30 del PS de la piel, solo
 // en los dibujos del brazo (arm, arm_cap, arm_glove, arm_glove_cap: el mismo atlas)
 ID3D11ShaderResourceView* ArmAnatTexture(int which) {

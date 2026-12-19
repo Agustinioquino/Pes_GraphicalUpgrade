@@ -27,6 +27,11 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
     # y todo el frente de la rodilla (rotula y costados) usa solo un tercio del relieve del escaneo: la forma la pone la rotula esculpida
     _f = (TH0[None] + np.pi) % (2 * np.pi) - np.pi
     det = det * (1 - 0.65 * ss(0.46, 0.50, ys)[:, None] * (1 - ss(0.66, 0.72, ys))[:, None] * np.exp(-(_f / np.deg2rad(105)) ** 6))
+    # (19/12 tarde) frente de la rodilla limpio: la base tambien se alisa ahi (quedaban arrugas verticales del escaneo, distintas en
+    # cada pierna) y la forma la ponen la rotula, el tendon y los vastos esculpidos
+    _wf = 0.85 * ss(0.455, 0.50, ys)[:, None] * (1 - ss(0.66, 0.73, ys))[:, None] * np.exp(-(_f / np.deg2rad(82)) ** 4)
+    sm = sm * (1 - _wf) + _wf * gaussian_filter(RS, (5.0, 5.0), mode=('nearest', 'wrap'))
+    det = det * (1 - 0.6 * _wf)
     RS = sm + det
     g = lambda y0, sy, t0, st: np.exp(-((ys[:, None] - y0) / sy) ** 2 - (((TH0[None] - np.deg2rad(t0) + np.pi) % (2 * np.pi) - np.pi) / np.deg2rad(st)) ** 2)
     tl = 90 if lat > 0 else 270                                   # afuera
@@ -35,7 +40,10 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
                      + 0.0020 * max(atl - 1.0, 0) * g(0.66, 0.05, 180, 45))
     # rodilla esculpida (referencias: rotula, hueco sobre la rotula, tendon rotuliano con almohadillas a los costados)
     RS = RS + (0.0034 * g(0.557, 0.022, 0, 36) - 0.0012 * g(0.604, 0.016, 0, 38) + 0.0012 * g(0.512, 0.018, 0, 12)
-               - 0.0010 * g(0.515, 0.016, 42, 14) - 0.0010 * g(0.515, 0.016, -42, 14))
+               - 0.0010 * g(0.515, 0.016, 42, 14) - 0.0010 * g(0.515, 0.016, -42, 14)
+               + 0.0014 * g(0.557, 0.030, 0, 50) + 0.0012 * g(0.492, 0.014, 0, 13)          # rotula mas llena, tuberosidad de la tibia
+               + 0.0022 * g(0.612, 0.028, -34 * lat, 24) + 0.0012 * g(0.650, 0.035, 30 * lat, 26)   # vasto interno (gota) y externo
+               - 0.0008 * g(0.560, 0.026, 62, 16) - 0.0008 * g(0.560, 0.026, -62, 16))       # costados de la rotula apenas hundidos
     # (19/12, Agustin: "siento que falla un poco la anatomia desde esa vista" = de atras: pantorrilla como tubo, corva sin forma)
     # ANATOMIA DE ATRAS esculpida sobre los anillos (mm radiales con post = 1). md = angulo hacia adentro desde atras, lt = hacia afuera.
     #  - gemelo: dos cabezas con borde de abajo marcado (la de adentro mas grande y mas baja: 0.355; la de afuera termina en 0.385),
@@ -58,13 +66,14 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
     def tira(t0, st, y0, y1, e=0.02):               # cresta / surco a lo largo de la pierna entre y0 e y1
         return ss(y0, y0 + e, Y) * (1 - ss(y1 - e, y1, Y)) * np.exp(-(dth(t0) / np.deg2rad(st)) ** 2)
     RS = RS + post * 0.001 * (
-          5.2 * vientre(md(40), 32, 0.325, 0.024, 0.405, 0.515, 2.0)       # gemelo interno
-        + 3.6 * vientre(lt(34), 28, 0.346, 0.024, 0.425, 0.515, 2.0)       # gemelo externo
-        + 2.6 * vientre(md(80), 22, 0.345, 0.03, 0.410, 0.510) + 1.4 * vientre(lt(76), 22, 0.362, 0.03, 0.435, 0.515)   # silueta de atras: panza del gemelo a los lados
+          5.0 * vientre(md(38), 34, 0.318, 0.034, 0.432, 0.527, 2.0)       # gemelo interno
+        + 3.8 * vientre(lt(34), 30, 0.340, 0.034, 0.447, 0.527, 2.0)       # gemelo externo
+        + 2.6 * vientre(md(80), 22, 0.335, 0.04, 0.432, 0.522) + 1.6 * vientre(lt(76), 22, 0.352, 0.04, 0.450, 0.525)   # silueta de atras: panza del gemelo a los lados
         - 1.6 * tira(md(4), 7, 0.360, 0.495)                              # surco entre las cabezas
-        + 1.6 * tira(lt(78), 16, 0.220, 0.370, 0.04)                      # soleo por afuera
-        + 1.2 * tira(md(82), 16, 0.210, 0.345, 0.04)                      # soleo por adentro
-        - 2.0 * tira(md(42), 20, 0.150, 0.320, 0.04) - 2.0 * tira(lt(42), 20, 0.150, 0.340, 0.04)   # se afina a los lados del Aquiles
+        + 2.2 * tira(lt(70), 24, 0.215, 0.380, 0.07)                      # soleo por afuera
+        + 2.0 * tira(md(72), 24, 0.205, 0.365, 0.07) + 1.6 * tira(180, 40, 0.220, 0.365, 0.08)   # y relleno atras bajo el gemelo: sin muesca (19/12 Agustin: "la forma de ese gemelo no me gusta")
+                             # soleo por adentro
+        - 1.3 * tira(md(42), 20, 0.130, 0.270, 0.05) - 1.3 * tira(lt(42), 20, 0.130, 0.280, 0.05)   # se afina a los lados del Aquiles
         + 1.6 * tira(180, 9, 0.100, 0.310, 0.05)                          # tendon de Aquiles
         + 1.2 * tira(lt(40), 11, 0.548, 0.665, 0.03)                       # tendon del biceps femoral
         + 2.0 * tira(md(36), 10, 0.545, 0.675, 0.03)                      # semitendinoso
@@ -72,6 +81,25 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
         + 1.0 * g(0.538, 0.018, 180, 20)                                  # almohadilla del pliegue
         + 2.6 * vientre(md(27), 24, 0.655, 0.04, 0.72, 0.84) + 2.6 * vientre(lt(30), 24, 0.640, 0.04, 0.71, 0.84)   # isquios
         - 1.1 * tira(180, 6, 0.650, 0.800, 0.04))                         # surco entre los isquios
+    # (19/12 14:09, Agustin: "a los musculos tensos le hace falta mas detalle en el modelado, grupos musculares", "tension desde atras")
+    # SOLO en la forma de tension (C): cada grupo separado. tx = 0 en A y B, 1 en C.
+    tx = max(atl - 1.0, 0) / 0.6
+    if tx > 0:
+        RS = RS + tx * 0.001 * (
+            # pantorrilla: cabezas del gemelo con borde de abajo neto (la interna mas baja), surco entre las dos, soleo y Aquiles
+              1.6 * vientre(md(38), 22, 0.330, 0.012, 0.405, 0.500) + 1.2 * vientre(lt(34), 20, 0.352, 0.012, 0.420, 0.500)
+            - 1.2 * tira(md(4), 5, 0.350, 0.500) - 1.0 * g(0.316, 0.012, md(38), 28) - 0.8 * g(0.338, 0.012, lt(34), 24)
+            + 0.9 * tira(lt(62), 7, 0.240, 0.360) + 0.9 * tira(md(64), 7, 0.230, 0.345) + 0.8 * tira(180, 6, 0.110, 0.300, 0.05)
+            # isquios: biceps femoral (afuera), semitendinoso (medio-adentro), semimembranoso (adentro, mas bajo), surcos y tendones de la corva
+            + 1.8 * vientre(lt(32), 16, 0.600, 0.03, 0.700, 0.840) + 1.5 * vientre(md(22), 12, 0.590, 0.03, 0.690, 0.840)
+            + 1.2 * vientre(md(52), 14, 0.570, 0.03, 0.640, 0.760)
+            - 1.2 * tira(lt(6), 5, 0.620, 0.820, 0.04) - 0.9 * tira(lt(62), 6, 0.600, 0.800, 0.04) - 0.7 * tira(md(38), 5, 0.640, 0.800, 0.04)
+            + 0.9 * tira(lt(40), 6, 0.545, 0.640, 0.03) + 1.0 * tira(md(36), 6, 0.545, 0.650, 0.03)
+            # cuadriceps: recto anterior, vasto externo, gota del vasto interno, surcos y banda de afuera
+            + 1.4 * tira(0, 13, 0.630, 0.840, 0.05) - 0.9 * tira(lt(154), 5, 0.600, 0.820, 0.04) - 0.8 * tira(md(158), 5, 0.620, 0.800, 0.04)
+            + 1.6 * vientre(lt(125), 18, 0.585, 0.03, 0.680, 0.840) + 1.8 * g(0.612, 0.030, md(145), 20) - 0.7 * tira(lt(92), 7, 0.580, 0.820, 0.04)
+            # canilla: tibial anterior, arista de la tibia, peroneos
+            + 1.3 * tira(lt(160), 9, 0.300, 0.500, 0.05) - 0.5 * tira(lt(172), 4, 0.280, 0.480, 0.04) + 1.0 * tira(lt(100), 8, 0.270, 0.470, 0.05))
     # (19/12) pierna entera bajo la media: el final (tobillo, siempre bajo media y botin) entra hasta 10 mm (medido: la media normal / alta de Konami es 5-7 mm mas fina que el escaneo ahi) para que la media, que ahi
     # sigue al pie, no deje asomar la piel al doblar el tobillo
     RS = RS - 0.010 * (1 - ss(0.135, 0.21, ys))[:, None]

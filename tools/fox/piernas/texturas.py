@@ -75,6 +75,15 @@ if __name__ == '__main__':
         for ch in range(3):
             cf = col[..., ch][iy_, ix_]
             cc = grey_closing(cf, size=(9, 9)); col[..., ch] = np.where(mask, gaussian_filter(cc, 1.0), col[..., ch])
+        # (19/12 tarde, pierna entera) la foto del escaneo trae su propia luz pintada: surcos oscuros y lomos claros de 1 a 15 mm
+        # (tendones de abajo, rodilla, canilla "aspera"). Esa banda de la luminancia se deja al 40 %: el relieve lo da la normal y la
+        # luz del juego. Se calcula a un cuarto de tamano (la banda es suave). LUZ_FOTO=1 la deja como venia.
+        if os.environ.get('LUZ_FOTO', '0') != '1':
+            from scipy.ndimage import zoom
+            lq = col.mean(-1)[iy_, ix_][::4, ::4]
+            b = np.log(np.maximum(gaussian_filter(lq, 1.5), 1e-3)) - np.log(np.maximum(gaussian_filter(lq, 18.0), 1e-3))
+            k = np.exp(-0.6 * zoom(b, 4, order=1))[:col.shape[0], :col.shape[1]].astype(np.float32)
+            col = np.where(mask[..., None], np.clip(col * k[..., None], 0, 1), col); del lq, b, k
         del cc, cf, iy_, ix_
     out = '/home/user/w/piernas/modelo/tex/'; os.makedirs(out, exist_ok=True)
     # 1) zona del slip del escaneo (arriba, bajo el short) y huecos: se rellena con piel de alrededor
