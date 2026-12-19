@@ -268,6 +268,28 @@ float3 PesLegAct(float flex, float flexPrev, float eff) {
     float ca = saturate(0.30 * eff + eff * 0.60 * ext * (1.0 - 0.5 * fl) + 0.20 * eff * stance);
     return float3(qa, ha, ca);
 }
+// (19/12 noche vcc50i, Agustin: "la tension deberia tensar mas partes y de una manera mas creible", "por grupo musculares") CUARTO
+// GRUPO en el canal w de la fila 1 de t126 (pierna nueva, pesos hechos sobre la malla: tools/fox/piernas/pesos_musculo.py): por
+// debajo de la rodilla (reposo y < 0.52) la CANILLA (tibial anterior, extensores, peroneos) y por arriba los ADUCTORES (cara de
+// adentro del muslo). Su tension no viene en la tabla de la DLL: la canilla trabaja cuando el pie se levanta (pierna en vuelo,
+// rodilla doblandose o doblada) y es antagonista del gemelo; los aductores acompanan al cuadriceps y a los isquios (apoyo, pase).
+float PesLegAct4(bool shin, float3 act, float flex, float flexPrev, float eff) {
+    float bend = saturate((flex - flexPrev) / 0.08);
+    float fl = smoothstep(0.12, 0.9, flex);
+    if (shin) return saturate(0.18 * eff + eff * (0.55 * bend + 0.30 * fl) + 0.25 * eff * (1.0 - act.z));
+    return saturate(0.12 * eff + 0.55 * max(act.x, act.y));
+}
+// (19/12 20:30, Agustin: "que los grupos musculares se acompañen con movimientos de otros musculos y de tendones") ningun musculo
+// trabaja solo: al tensar uno, los que cruzan la misma articulacion lo acompañan a un tercio (cuadriceps <-> isquios frenando la
+// rodilla, gemelos <-> isquios que cruzan la rodilla por atras). act = cuadriceps, isquios, gemelo.
+float3 PesLegSyn(float3 a) {
+    return saturate(float3(max(a.x, 0.30 * a.y + 0.15 * a.z), max(a.y, 0.30 * a.x + 0.30 * a.z), max(a.z, 0.25 * a.y + 0.15 * a.x)));
+}
+// fila 759: cuanto se tensa cada grupo (x cuadriceps, y isquios, z gemelos, w canilla y aductores; 0 = 1, hasta 2)
+float4 PesLegGain() {
+    float4 g = IniParams.Load(int2(759, 0));
+    return float4(g.x > 0.0 ? min(g.x, 2.0) : 1.0, g.y > 0.0 ? min(g.y, 2.0) : 1.0, g.z > 0.0 ? min(g.z, 2.0) : 1.0, g.w > 0.0 ? min(g.w, 2.0) : 1.0);
+}
 float PesLegBulge(uint vid, float3 rest) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     float kc = clamp(M3.x, 0.0, 2.0);
@@ -285,7 +307,10 @@ float PesLegBulge(uint vid, float3 rest) {
     float4 Wv = g_handData.Load(int3(vid, 1, 0)); // x isquios, y pantorrilla, z cuadriceps
     float s, th; PesLegST(float3(abs(rest.x), rest.y, rest.z), s, th);
     float fl = smoothstep(0.12, 0.9, flex);
-    float3 act = PesLegActMix(left, PesLegAct(flex, PesLimbFlexB(false, S, Xu, Xl), eff));   // (08/11) tension por grupo (momentos de la DLL + velocidad de la rodilla)
+    float flexP = PesLimbFlexB(false, S, Xu, Xl);
+    float3 act = PesLegActMix(left, PesLegAct(flex, flexP, eff));   // (08/11) tension por grupo (momentos de la DLL + velocidad de la rodilla)
+    float a4 = 0.0;
+    if (typ >= 4) { float4 G = PesLegGain(); a4 = saturate(PesLegAct4(rest.y < 0.52, act, flex, flexP, eff) * G.w); act = PesLegSyn(saturate(act * G.xyz)); }
     float qa = act.x;
     float b = 0.0;
     b += (0.0042 * qa + 0.0010 * fl) * saturate(2.0 * Wv.z) * PesLegGauss(s, th, 0.075, -55.0, 0.030, 26.0);   // vasto interno (la gota)
@@ -294,10 +319,23 @@ float PesLegBulge(uint vid, float3 rest) {
     b += (0.0030 * act.y + 0.0012 * fl) * saturate(2.0 * Wv.x) * PesLegGauss(s, th, 0.150, 180.0, 0.060, 40.0);   // isquios
     b += 0.0040 * act.z * saturate(2.0 * Wv.y) * PesLegGauss(s, th, -0.125, -150.0, 0.045, 26.0);   // gemelo interno
     b += 0.0028 * act.z * saturate(2.0 * Wv.y) * PesLegGauss(s, th, -0.100, 148.0, 0.040, 22.0);               // gemelo externo
+    if (typ >= 4) {   // (19/12 noche) canal w: canilla y aductores
+        float w4 = saturate(2.0 * Wv.w);
+        b += 0.0026 * a4 * w4 * PesLegGauss(s, th, -0.140, 24.0, 0.060, 18.0);     // tibial anterior
+        b += 0.0018 * a4 * w4 * PesLegGauss(s, th, -0.150, 92.0, 0.060, 20.0);     // peroneos
+        b += 0.0022 * a4 * w4 * PesLegGauss(s, th, 0.170, -100.0, 0.060, 24.0);    // aductores
+        b += 0.0020 * act.z * saturate(2.0 * Wv.y) * PesLegGauss(s, th, -0.250, 180.0, 0.060, 60.0);   // soleo (la pierna nueva llega al tobillo)
+        // tendones que saltan con su musculo (lomo angosto; con el peso del grupo: bajo la media no empujan)
+        b += 0.0014 * act.z * saturate(2.0 * Wv.y) * PesLegGauss(s, th, -0.300, 180.0, 0.050, 8.0);                // Aquiles
+        b += 0.0013 * max(act.y, 0.7 * fl) * saturate(2.0 * Wv.x) * (PesLegGauss(s, th, 0.030, 140.0, 0.035, 9.0) + PesLegGauss(s, th, 0.030, -142.0, 0.035, 9.0));   // corva
+        b += 0.0010 * qa * saturate(2.0 * Wv.z) * PesLegGauss(s, th, -0.045, 0.0, 0.020, 11.0);                    // rotuliano
+        b += 0.0009 * a4 * w4 * PesLegGauss(s, th, -0.330, 12.0, 0.050, 7.0);                                      // tibial anterior en el tobillo
+    }
     b += 0.0016 * fl * PesLegGauss(s, th, -0.030, 0.0, 0.016, 12.0);                                           // tendon de la rodilla al doblar
     b -= 0.0020 * fl * PesLegGauss(s, th, 0.010, 180.0, 0.022, 30.0);                                          // hueco de atras: se cierra
     // (08/11 j) igual en los bordes de la pierna (tobillo con la media / el botin, arriba con el short): se apaga a 1.5..5 cm del borde
-    float fE = smoothstep(-0.201, -0.166, s) * (1.0 - smoothstep(0.259, 0.294, s));
+    // (19/12 noche) pierna nueva: llega al tobillo, el borde de abajo se apaga recien ahi (bajo la media ya no hay peso de musculo)
+    float fE = (typ >= 4 ? smoothstep(-0.400, -0.365, s) : smoothstep(-0.201, -0.166, s)) * (1.0 - smoothstep(0.259, 0.294, s));
     // (15/12 vcc50i) pierna nueva (tipo 4 / 5): la tension ya la pone la forma C entera (PesLegMorphT); aca queda la mitad
     return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0);   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
 }
@@ -321,15 +359,19 @@ float PesLegMorphT(uint vid, float3 rest, float tvPlayer) {
     float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;
     float flex = PesLimbFlex(S, Xu, Xl);
     float eff = saturate(PesLimbEffort());
-    float3 act = PesLegActMix(left, PesLegAct(flex, PesLimbFlexB(false, S, Xu, Xl), eff));
+    float flexP = PesLimbFlexB(false, S, Xu, Xl);
+    float3 act = PesLegActMix(left, PesLegAct(flex, flexP, eff));
+    float4 G = PesLegGain();
+    float a4 = saturate(PesLegAct4(rest.y < 0.52, act, flex, flexP, eff) * G.w); act = PesLegSyn(saturate(act * G.xyz));   // (19/12 noche) cuarto grupo y ganancia por grupo (fila 759)
     // (15/12 23:39 Agustin: "que se agranden ciertos grupos musculares dependiendo del esfuerzo") POR MUSCULO: cada vertice va hacia
     // C segun la tension de SU grupo (fila 1 de t126: x isquios, y pantorrilla, z cuadriceps; act = cuadriceps, isquios, gemelo).
     // Lo que no es musculo (rodilla, tibia, tobillo) sigue al promedio de los tres a un tercio. Los pesos son suaves por vertice:
     // no hay cortes entre grupos.
     float4 Wv = g_handData.Load(int3(vid, 1, 0));
     float3 wm = saturate(2.0 * float3(Wv.z, Wv.x, Wv.y));
-    float sw = wm.x + wm.y + wm.z;
-    float own = dot(wm, act) / max(sw, 1e-3);
+    float w4 = saturate(2.0 * Wv.w);
+    float sw = wm.x + wm.y + wm.z + w4;
+    float own = (dot(wm, act) + w4 * a4) / max(sw, 1e-3);
     float rest3 = 0.33 * (act.x + act.y + act.z) / 3.0;
     float ten = saturate(lerp(rest3, own, saturate(sw)) * kc);
     return lerp(tvPlayer, 1.0, ten);
@@ -379,7 +421,8 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         // aplica venas a la pierna). La definicion general del musculo (x) sigue a la tension de su grupo.
         float effL = saturate(PesLimbEffort());
         float3 act = PesLegActMix(left, PesLegAct(flex, PesLimbFlexB(false, S, Xu, Xl), effL));
-        defB = saturate(Wv.x * max(act.y, 0.6 * flex) + Wv.y * max(act.z, 0.6 * flex) + Wv.z * max(act.x, 0.4 * flex)) * max(L5.y, 0.0);
+        float a4o = typ >= 4 ? PesLegAct4(rest.y < 0.52, act, flex, PesLimbFlexB(false, S, Xu, Xl), effL) : 0.0;   // (19/12 noche) canilla / aductores
+        defB = saturate(Wv.x * max(act.y, 0.6 * flex) + Wv.y * max(act.z, 0.6 * flex) + Wv.z * max(act.x, 0.4 * flex) + Wv.w * a4o) * max(L5.y, 0.0);
         actCode = 528.0 + round(saturate(flex) * 7.0) + 8.0 * round(effL * 7.0);
         veinB = 2.0 + (round(act.x * 7.0) + 8.0 * round(act.y * 7.0) + 64.0 * round(act.z * 7.0)) / 1024.0;
         return true;

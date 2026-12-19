@@ -1,0 +1,99 @@
+# (19/12 noche, Agustin: "la tension deberia tensar mas partes y de una manera mas creible", "por grupo musculares")
+# PESOS DE MUSCULO POR VERTICE hechos sobre la pierna nueva (fila 1 de pes_limb_thigh2_*.dds, t126).
+# Antes se copiaban de la pierna corta de Konami por el punto mas cercano. MEDIDO sobre la malla nueva: la pantorrilla no tenia
+# peso por debajo de y 0.35 (la pierna de Konami empezaba en 0.32: soleo y Aquiles no se tensaban nunca), a 0.40-0.50 el peso
+# cubria todo menos el frente (costados y corva incluidos), y la canilla y la cara de adentro del muslo no tenian grupo.
+# Ahora cada grupo sigue su anatomia (laminas de Gray 430 / 434 / 437 / 438) en coordenadas de la pierna:
+#   y   = altura (m), rodilla 0.543, tobillo 0.107
+#   phi = grados alrededor de la pierna: 0 adelante, +90 afuera, -90 adentro, +-180 atras (igual en las dos piernas)
+# Canales (los mismos que lee pes_limbs.hlsli):
+#   x isquios: biceps femoral (atras-afuera) + semitendinoso / semimembranoso (atras-adentro)
+#   y pantorrilla: gemelo interno (mas bajo y grande), gemelo externo, soleo (asoma a los costados hasta 2/3), tendon de Aquiles
+#   z cuadriceps: recto anterior, vasto externo, vasto interno (la gota, abajo y adentro)
+#   w NUEVO: por debajo de la rodilla (y < 0.52) = tibial anterior + extensores + peroneos (canilla, adelante-afuera);
+#            por arriba = aductores / gracil / sartorio (cara de adentro del muslo)
+# Donde manda el hueso no hay peso: rotula, cara de adentro de la tibia, tobillo.
+import numpy as np
+Y_RODILLA = 0.52   # corte del canal w: abajo canilla, arriba aductores
+
+
+def _ss(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _banda(y, y0, y1, e0, e1):
+    """1 entre y0 e y1, con entrada e0 (hacia arriba desde y0) y salida e1 (antes de y1)"""
+    return _ss(y0, y0 + e0, y) * (1 - _ss(y1 - e1, y1, y))
+
+
+def _ang(phi, a, s, p=3.0):
+    d = (phi - a + 180.0) % 360.0 - 180.0
+    return np.exp(-np.abs(d / s) ** p)
+
+
+def _union(*ms):
+    r = np.ones_like(ms[0])
+    for m in ms:
+        r = r * (1 - np.clip(m, 0, 1))
+    return 1 - r
+
+
+def pesos(y, phi):
+    """y (m) y phi (grados) por vertice -> (n, 4) float32: isquios, pantorrilla, cuadriceps, canilla / aductores"""
+    y = np.asarray(y, np.float64); phi = np.asarray(phi, np.float64)
+    # cuadriceps
+    q = _union(_banda(y, 0.585, 0.94, 0.05, 0.03) * _ang(phi, 2, 30),          # recto anterior
+               _banda(y, 0.575, 0.92, 0.05, 0.04) * _ang(phi, 58, 34),         # vasto externo
+               _banda(y, 0.570, 0.86, 0.04, 0.10) * _ang(phi, -42, 30),        # vasto interno (gota)
+               0.6 * _banda(y, 0.470, 0.590, 0.02, 0.03) * _ang(phi, 0, 16))     # tendon rotuliano (salta con el cuadriceps)
+    # isquios
+    h = _union(_banda(y, 0.565, 0.93, 0.05, 0.03) * _ang(phi, 148, 30),        # biceps femoral
+               _banda(y, 0.560, 0.93, 0.05, 0.03) * _ang(phi, -150, 32),       # semitendinoso / semimembranoso
+               0.6 * _banda(y, 0.495, 0.600, 0.03, 0.03) * (_ang(phi, 140, 14) + _ang(phi, -142, 14)))   # tendones de la corva
+    # pantorrilla
+    c = _union(_banda(y, 0.300, 0.535, 0.05, 0.035) * _ang(phi, -150, 38),     # gemelo interno
+               _banda(y, 0.320, 0.535, 0.05, 0.035) * _ang(phi, 148, 34),      # gemelo externo
+               0.8 * _banda(y, 0.185, 0.400, 0.06, 0.08) * _ang(phi, 180, 78, 4.0),   # soleo
+               0.7 * _banda(y, 0.125, 0.300, 0.03, 0.08) * _ang(phi, 180, 24, 2.0))   # tendon de Aquiles
+    # canilla (abajo) y aductores (arriba): comparten el canal w
+    t = _union(_banda(y, 0.220, 0.495, 0.07, 0.04) * _ang(phi, 24, 20),        # tibial anterior
+               0.7 * _banda(y, 0.220, 0.470, 0.07, 0.05) * _ang(phi, 56, 20),  # extensores de los dedos
+               _banda(y, 0.240, 0.490, 0.06, 0.04) * _ang(phi, 92, 22))        # peroneos
+    a = _banda(y, 0.640, 0.94, 0.06, 0.03) * _ang(phi, -100, 26)               # aductores / gracil / sartorio
+    w = np.where(y < Y_RODILLA, t, a)
+    W = np.stack([h, c, q, w], 1)
+    s = W.sum(1, keepdims=True)
+    return (W / np.maximum(s, 1.0)).astype(np.float32)
+
+
+def y_phi(V, RC, ys):
+    """vertices (n, 3) de las dos piernas -> y, phi. RC = centros de los anillos por lado {'l': (nr, 3), 'r': ...}, ys = alturas"""
+    V = np.asarray(V, np.float64); y = V[:, 1]; phi = np.zeros(len(V))
+    for lado, sel in (('l', V[:, 0] > 0), ('r', V[:, 0] <= 0)):
+        c = np.asarray(RC[lado], np.float64)
+        cx = np.interp(y[sel], ys, c[:, 0]); cz = np.interp(y[sel], ys, c[:, 2])
+        a = np.degrees(np.arctan2(V[sel, 0] - cx, V[sel, 2] - cz))     # 0 = +z (adelante), 90 = +x
+        phi[sel] = a if lado == 'l' else -a                              # +90 = afuera en las dos
+    return y, phi
+
+
+def cargar_anillos(carpeta='.'):
+    import os
+    RC = {}; ys = None
+    for lado in 'lr':
+        z = np.load(os.path.join(carpeta, 'pierna_B_%s.npz' % lado)); RC[lado] = z['RC']; ys = z['y']
+    return RC, ys
+
+
+if __name__ == '__main__':   # mapa de control: python3 pesos_musculo.py <salida.png>  (cwd = carpeta con pierna_B_*.npz)
+    import sys
+    from PIL import Image
+    yy, pp = np.meshgrid(np.linspace(0.95, 0.12, 332), np.linspace(-180, 180, 361), indexing='ij')
+    W = pesos(yy.ravel(), pp.ravel()).reshape(332, 361, 4)
+    img = np.clip(np.stack([W[..., 2] + W[..., 3], W[..., 1] + 0.6 * W[..., 3], W[..., 0]], -1) * 2, 0, 1)   # rojo cuadriceps, verde pantorrilla, azul isquios, amarillo canal w
+    Image.fromarray((img * 255).astype(np.uint8)).resize((722, 664)).save(sys.argv[1])
+    Z = np.load('pierna_B_l.npz'); V = Z['V']; RC, ys = cargar_anillos('.')
+    y, phi = y_phi(V, RC, ys); th = (np.degrees(Z['th']) + 180) % 360 - 180
+    d = (phi.reshape(-1, 65)[:, :64] - th[None] + 180) % 360 - 180
+    print('angulo por posicion contra angulo del anillo: dif media %.1f, p95 abs %.1f grados' % (d.mean(), np.percentile(np.abs(d), 95)))

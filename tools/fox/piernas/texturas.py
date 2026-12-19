@@ -250,6 +250,23 @@ if __name__ == '__main__':
         print('manchas: desvio antes', np.round(bs0, 2), 'despues', np.round(L[mask].std(0), 2))
     if RODILLA:   # detalle propio de la rodilla en el color (despues de sacar las manchas, para que no se lo lleve)
         L[..., 0] += -1.6 * pz + 1.2 * hw + 0.8 * mm_; L[..., 1] += 1.3 * pz + 0.45 * mm_; L[..., 2] += 0.5 * pz
+    # (19/12 20:30, Agustin: "un poco mas de realismo") piel viva: moteado rojizo muy leve de 3-9 mm (la sangre bajo la piel) y
+    # unos pocos lunares chicos por pierna. Sin vello, sin manchas grandes, sin dibujos. REAL=0 lo saca.
+    if os.environ.get('REAL', '1') == '1':
+        rr_ = np.random.default_rng(23); n4_ = L.shape[0] // 4
+        w_ = rr_.standard_normal((n4_, n4_)).astype(np.float32); mt_ = gaussian_filter(w_, 3.5) - gaussian_filter(w_, 10); mt_ /= mt_.std() + 1e-9
+        from scipy.ndimage import zoom as _zm
+        mt_ = _zm(mt_, 4, order=1) * mask
+        L[..., 0] -= 0.35 * mt_; L[..., 1] += 0.55 * mt_; L[..., 2] -= 0.15 * mt_; del w_, mt_
+        ysk, xsk = np.where(edt(mask) > 40); pick = rr_.choice(len(ysk), 18, replace=False)
+        for cy_, cx_ in zip(ysk[pick], xsk[pick]):
+            r_ = rr_.uniform(3.0, 7.5); k_ = rr_.uniform(5, 13); R_ = int(r_ * 2.5) + 2
+            yy_, xx_ = np.mgrid[-R_:R_ + 1, -R_:R_ + 1]; e_ = rr_.uniform(0.75, 1.3); an_ = rr_.uniform(0, 3.14)
+            u_ = xx_ * np.cos(an_) + yy_ * np.sin(an_); v_ = -xx_ * np.sin(an_) + yy_ * np.cos(an_)
+            g_ = 1 / (1 + np.exp((np.hypot(u_ * e_, v_ / e_) - r_) / 0.9))
+            sl_ = (slice(cy_ - R_, cy_ + R_ + 1), slice(cx_ - R_, cx_ + R_ + 1))
+            if L[sl_][..., 0].shape != g_.shape: continue
+            L[sl_][..., 0] -= k_ * g_; L[sl_][..., 1] += 0.22 * k_ * g_; L[sl_][..., 2] += 0.30 * k_ * g_
     L = igualar_costura(L, mask)
     base = L.copy(); bm = base[mask].mean(0); bs = bs0
     # (19/12 v2) la escala de variacion de Konami (hasta x1.6) va SOLO al detalle fino (< 30 px); lo grande queda como viene
@@ -284,12 +301,12 @@ if __name__ == '__main__':
         nx_ = sum(RB.GAIN[i] * (Lx[i] - Lx[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Lx[-1]
         ny_ = sum(RB.GAIN[i] * (Ly[i] - Ly[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Ly[-1]
         if RODILLA:
-            GK = [1.0, 1.0, 0.8, 0.85, 1.0]
-            nxk = sum(GK[i] * (Lx[i] - Lx[i + 1]) for i in range(len(RB.EDGES))) + GK[-1] * Lx[-1]
-            nyk = sum(GK[i] * (Ly[i] - Ly[i + 1]) for i in range(len(RB.EDGES))) + GK[-1] * Ly[-1]
-            nx_ = nx_ * (1 - wkz) + nxk * wkz; ny_ = ny_ * (1 - wkz) + nyk * wkz; del nxk, nyk
-            rk_ = np.hypot(nx_, ny_); fk_ = 0.20 * np.tanh(rk_ / 0.20) / np.maximum(rk_, 1e-6)     # limite suave: ningun pliegue pasa de 0.20
-            fk_ = 1 - wkz * (1 - fk_); nx_ *= fk_; ny_ *= fk_
+            # (19/12 20:3x, Agustin: "se ve con poco detalle") MEDIDO: el limite de 0.20 sobre la pendiente TOTAL aplastaba tambien los
+            # poros (desvio 0.32 -> 0.14) y las bandas a 1/3 alisaban 25 cm de pierna. Ahora las bandas quedan como en el resto de la
+            # pierna y solo se limita suave (0.12) la parte de 4-35 mm, que es donde vive el surco del escaneo; lo fino no se toca.
+            mx_ = RB.GAIN[2] * (Lx[2] - Lx[3]) + RB.GAIN[3] * (Lx[3] - Lx[4]); my_ = RB.GAIN[2] * (Ly[2] - Ly[3]) + RB.GAIN[3] * (Ly[3] - Ly[4])
+            rk_ = np.hypot(mx_, my_); fk_ = 0.12 * np.tanh(rk_ / 0.12) / np.maximum(rk_, 1e-6)
+            fk_ = wkz * (1 - fk_); nx_ = nx_ - fk_ * mx_; ny_ = ny_ - fk_ * my_; del mx_, my_, rk_, fk_
             print('rodilla: pendiente p99 en la zona %.3f' % float(np.percentile(np.hypot(nx_, ny_)[wkz > 0.9], 99)))
         nx_ = np.where(mask, nx_, bx); ny_ = np.where(mask, ny_, by)
         r_ = np.hypot(nx_, ny_); k_ = np.minimum(1.0, 0.92 / np.maximum(r_, 1e-6)); nx_ *= k_; ny_ *= k_

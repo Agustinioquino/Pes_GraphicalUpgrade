@@ -34,6 +34,41 @@ VENAS = [
     ([('m', 150, 0.635), ('m', 132, 0.675), ('m', 118, 0.725)], 0.75, 0.4),
     ([('l', 124, 0.60), ('l', 112, 0.67), ('l', 122, 0.735), ('l', 136, 0.79)], 0.85, 0.45),
     ([('l', 150, 0.50), ('l', 140, 0.545), ('l', 126, 0.585)], 0.7, 0.4),
+    # (19/12 20:28, Agustin: "las venas siento que estan en pocos lados para ser realista") muslo, rodilla, tobillo y mas pantorrilla
+    ([('l', 160, 0.60), ('l', 170, 0.66), ('m', 178, 0.72), ('m', 168, 0.79)], 0.9, 0.5),
+    ([('l', 100, 0.56), ('l', 96, 0.63), ('l', 104, 0.70), ('l', 98, 0.78)], 0.8, 0.4),
+    ([('m', 60, 0.60), ('m', 50, 0.67), ('m', 58, 0.74)], 0.75, 0.35),
+    ([('l', 30, 0.58), ('l', 40, 0.65), ('l', 34, 0.73)], 0.7, 0.3),
+    ([('m', 128, 0.52), ('m', 140, 0.545), ('m', 150, 0.575), ('m', 140, 0.60)], 0.7, 0.4),
+    ([('m', 140, 0.13), ('m', 128, 0.165), ('m', 136, 0.20), ('m', 150, 0.235)], 0.9, 0.55),
+    ([('l', 120, 0.13), ('l', 110, 0.17), ('l', 100, 0.215), ('l', 96, 0.26)], 0.85, 0.5),
+    ([('m', 150, 0.135), ('l', 176, 0.15), ('l', 156, 0.165), ('l', 136, 0.16)], 0.8, 0.45),
+    ([('m', 150, 0.24), ('m', 140, 0.30), ('m', 146, 0.37), ('m', 136, 0.43)], 0.85, 0.5),
+    ([('l', 64, 0.30), ('l', 56, 0.36), ('l', 66, 0.42), ('l', 60, 0.48)], 0.8, 0.45),
+    ([('m', 30, 0.30), ('m', 26, 0.37), ('m', 32, 0.43), ('m', 24, 0.49)], 0.85, 0.5),
+]
+# (19/12 20:28, Agustin: "faltan marcar tendones, y demas partes de la anatomia") TENDONES y SURCOS entre musculos que aparecen con
+# la tension, en el mismo mapa (solo relieve: no entran en la mascara azul de la vena). (recorrido, ancho mm = sigma, alto mm; alto
+# negativo = surco). Lomo ancho y suave, sin serpenteo ni ramas.
+TENDONES = [
+    ([('m', 0, 0.125), ('m', 0, 0.20), ('m', 1, 0.285)], 5.5, 1.3),                                    # Aquiles
+    ([('l', 48, 0.495), ('l', 42, 0.545), ('l', 34, 0.60), ('l', 28, 0.665)], 5.0, 1.2),              # biceps femoral (corva, afuera)
+    ([('m', 44, 0.495), ('m', 40, 0.545), ('m', 30, 0.60), ('m', 24, 0.665)], 4.5, 1.1),              # semitendinoso (corva, adentro)
+    ([('m', 178, 0.47), ('m', 180, 0.50), ('m', 180, 0.53)], 7.0, 0.8),                               # tendon rotuliano
+    ([('m', 180, 0.585), ('m', 180, 0.615), ('m', 179, 0.645)], 8.0, 0.6),                            # tendon del cuadriceps
+    ([('m', 160, 0.125), ('m', 166, 0.16), ('m', 174, 0.21), ('l', 178, 0.28)], 3.5, 0.9),            # tibial anterior
+    ([('l', 150, 0.125), ('l', 154, 0.17), ('l', 158, 0.225)], 3.0, 0.5),                             # extensor de los dedos
+    ([('l', 52, 0.125), ('l', 60, 0.17), ('l', 72, 0.23), ('l', 84, 0.30)], 3.5, 0.7),                # peroneos
+    ([('l', 88, 0.56), ('l', 90, 0.64), ('l', 92, 0.74)], 9.0, 0.5),                                  # cintilla iliotibial
+    ([('l', 68, 0.57), ('l', 70, 0.65), ('l', 72, 0.74)], 6.0, -0.6),                                 # surco detras de la cintilla
+    ([('m', 168, 0.25), ('m', 166, 0.35), ('m', 165, 0.44)], 4.0, 0.4),                               # filo de la tibia
+    ([('l', 170, 0.26), ('l', 168, 0.35), ('l', 166, 0.44)], 4.0, -0.35),                             # surco tibia / tibial anterior
+    ([('m', 2, 0.36), ('m', 1, 0.42), ('m', 0, 0.49)], 4.0, -0.7),                                    # entre las dos cabezas del gemelo
+    ([('m', 62, 0.35), ('m', 38, 0.325), ('m', 14, 0.335), ('m', 2, 0.36)], 4.0, -0.5),               # borde de abajo del gemelo interno
+    ([('l', 60, 0.37), ('l', 36, 0.35), ('l', 14, 0.352), ('l', 2, 0.36)], 4.0, -0.5),                # borde de abajo del gemelo externo
+    ([('m', 150, 0.60), ('m', 138, 0.585), ('m', 124, 0.60), ('m', 116, 0.64)], 5.0, -0.5),           # gota del vasto interno
+    ([('l', 150, 0.62), ('l', 146, 0.70), ('l', 148, 0.78)], 5.0, -0.45),                             # recto / vasto externo
+    ([('m', 158, 0.63), ('m', 160, 0.70), ('m', 162, 0.78)], 5.0, -0.4),                              # recto / vasto interno
 ]
 def ramas(rng, c_deg_y, w, h, nivel=1):
     """(19/12 noche, Agustin: "a las venas de tension le falta detalle") ramas que salen de una vena: cada 4-9 cm una rama de
@@ -77,7 +112,7 @@ def catmull(P, n):
 def main(out, vista=None):
     parts, sc = leg_parts('B')
     rng = np.random.default_rng(7)
-    H = np.zeros((N, N), np.float32); MK = np.zeros((N, N), bool)
+    H = np.zeros((N, N), np.float32); HT = np.zeros((N, N), np.float32); MK = np.zeros((N, N), bool)
     yy, xx = np.mgrid[0:N, 0:N]
     for side, (P, uv, D) in zip('lr', parts):
         nr, W = P.shape[:2]; th = D['th']; ys = D['y']; sg = 1 if side == 'l' else -1
@@ -115,19 +150,33 @@ def main(out, vista=None):
                 hr = hr * (1 - 0.6 * ss(0.70, 0.80, pr[:, 1]))
                 agregar(surf(np.deg2rad(pr[:, 0]), pr[:, 1]), wr, hr)
         VP = np.vstack(VP); VW = np.concatenate(VW) * 1e-3; VH = np.concatenate(VH) * 1e-3
+        ht = np.zeros(len(pos), np.float32)
+        if os.environ.get('TENDONES', '1') == '1':
+            vsv = (VP, VW, VH); VP = []; VW = []; VH = []
+            for ctrl, w, h in TENDONES:
+                c = np.array([[(180 + sg * d) if s == 'm' else (180 - sg * d), y] for s, d, y in ctrl], float)
+                c[:, 0] = np.rad2deg(np.unwrap(np.deg2rad(c[:, 0]))); c = catmull(c, 60); t = np.linspace(0, 1, len(c))
+                hh = h * ss(0, 0.22, t) * (1 - ss(0.72, 1.0, t)) * (1 - 0.6 * ss(0.70, 0.80, c[:, 1]))
+                if ctrl[0][2] < 0.13: hh = h * (1 - ss(0.72, 1.0, t)) * np.ones_like(t)      # los del tobillo siguen hacia el pie
+                agregar(surf(np.deg2rad(c[:, 0]), c[:, 1]), np.full(len(c), w), hh)
+            TW = np.concatenate(VW) * 1e-3; TH = np.concatenate(VH) * 1e-3; TP = np.vstack(VP); VP, VW, VH = vsv
+            dT, kT = cKDTree(TP).query(pos, distance_upper_bound=0.022)
+            hitT = np.isfinite(dT); ht[hitT] = TH[kT[hitT]] * np.exp(-(dT[hitT] / TW[kT[hitT]]) ** 2)
         d, k = cKDTree(VP).query(pos, distance_upper_bound=0.006)
         hit = np.isfinite(d); hv = np.zeros(len(pos), np.float32)
         # perfil de tubo (19/12 noche): tapa redondeada y borde definido (no campana), y un surco muy leve al costado
         x_ = d[hit] / VW[k[hit]]
         hv[hit] = VH[k[hit]] * (np.sqrt(np.clip(1 - (x_ / 1.25) ** 2, 0, 1)) ** 1.5 - 0.10 * np.exp(-((x_ - 1.6) / 0.5) ** 2))
         sub = np.zeros(ok.shape, np.float32); sub[ok] = hv
+        subT = np.zeros(ok.shape, np.float32); subT[ok] = ht
         blk = H[y0:y1, x0:x1]; m2 = ok.reshape(blk.shape)
         blk[m2] = sub.reshape(blk.shape)[m2]; MK[y0:y1, x0:x1] |= m2
+        HT[y0:y1, x0:x1][m2] = subT.reshape(blk.shape)[m2]
         print(side, 'texeles', int(ok.sum()), 'con vena', int((hv > 2e-5).sum()), 'alto max %.2f mm' % (hv.max() * 1e3))
     iy, ix = distance_transform_edt(~MK, return_distances=False, return_indices=True); Hf = H[iy, ix]
-    Hf = gaussian_filter(Hf, 0.55)
+    Hf = gaussian_filter(Hf, 0.55); HTf = gaussian_filter(HT[iy, ix], 1.5)
     tex_m = 1.0 / (sc * N) if sc > 1 else 1.0 / (1.164 * N)          # metros por texel
-    dv, du = np.gradient(Hf); du /= tex_m; dv /= tex_m
+    dv, du = np.gradient(Hf + HTf); du /= tex_m; dv /= tex_m
     A = np.zeros((N, N, 4), np.float32)
     A[..., 0] = np.clip(0.5 - 0.5 * du, 0, 1); A[..., 1] = np.clip(0.5 + 0.5 * dv, 0, 1)
     A[..., 2] = np.clip(Hf / 0.0007, 0, 1); A[..., 3] = 128 / 255.0

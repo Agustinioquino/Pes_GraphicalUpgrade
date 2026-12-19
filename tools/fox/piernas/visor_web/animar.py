@@ -51,8 +51,14 @@ def mapa(nombre):
     if n.startswith('sk_foot') or n.startswith('dsk_foot'): return ('foot' + s, None, 0)
     if n.startswith('dsk_knee'): return ('thigh' + s, 'knee' + s, 0.5)
     if n.startswith('dsk_hip_'): return ('pelvis', 'thigh' + s, 0.5)
-    if n.startswith('dsk_pants'): return ('pelvis', 'thigh' + s, 0.3)
-    if n.startswith('dsk_hem'): return ('pelvis', None, 0)
+    # (19/12 20:27, Agustin: "hacer que el short siga las piernas como pasa en el juego") los huesos del ruedo del short (dsk_hem_*)
+    # iban fijos a la pelvis: el short quedaba quieto y el muslo lo atravesaba. Ahora giran con el muslo alrededor de la cadera:
+    # adelante casi todo (el muslo lo empuja al subir), atras menos (cuelga). Es una aproximacion: en el juego los mueve su
+    # sistema de huesos guiados y la tela.
+    if n.startswith('dsk_pants'): return ('pelvis', 'thigh' + s, 0.45)
+    if n.startswith('dsk_hem_f'): return ('pelvis', 'thigh' + s, 0.9)
+    if n.startswith('dsk_hem_ba'): return ('pelvis', 'thigh' + s, 0.65)
+    if n.startswith('dsk_hem'): return ('pelvis', 'thigh' + s, 0.8)
     if n in ('sk_belly', 'dsk_back', 'dsk_belly_scale') or n.startswith('dsk_belly'): return ('spine', None, 0)
     if n in ('dsk_scm', 'dsk_neckback'): return ('chest', 'neck', 0.5)
     if n == 'sk_chest' or n.split('_')[1] in ('sternum', 'pectoralis', 'scapula', 'trapezius', 'collar'): return ('chest', None, 0)

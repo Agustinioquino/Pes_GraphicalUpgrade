@@ -28,9 +28,9 @@ def vn(V):
 N0 = vn(VB)
 for suf, f in (('', ''), ('m', '_middle'), ('l', '_long')):
     t = np.load('/tmp/uv/tension_kc1.00%s.npz' % f); assert t['VC'].shape == leg['P'].shape
-    wm = t['WM'].astype(np.float64); sw = np.clip(wm.sum(1), 0, 1); tot = np.zeros_like(VB)
-    for g in range(3):
-        D = (t['VC'] - VB) * (wm[:, g] + (1 - sw) * 0.11)[:, None] + t['NG'] * t['BUG'][:, g:g + 1]
+    wm = t['WM'].astype(np.float64); sw0 = wm.sum(1); sw = np.clip(sw0, 0, 1); tot = np.zeros_like(VB)
+    for g in range(4):       # cuadriceps, isquios, gemelo, canal w (canilla abajo de la rodilla, aductores arriba)
+        D = (t['VC'] - VB) * (wm[:, g] / np.maximum(sw0, 1.0) + ((1 - sw) * 0.11 if g < 3 else 0))[:, None] + t['NG'] * t['BUG'][:, g:g + 1]
         leg['D%d%s' % (g, suf)] = D.astype(np.float16); leg['E%d%s' % (g, suf)] = (vn(VB + D) - N0).astype(np.float16); tot += D
     print('tension', suf or 'corta', 'max mm por grupo', [round(1000 * float(np.abs(leg['D%d%s' % (g, suf)].astype(np.float64)).max()), 1) for g in range(3)],
           'los tres juntos vs forma del juego: dif max %.2f mm' % (1000 * np.abs(VB + tot - t['P']).max()))

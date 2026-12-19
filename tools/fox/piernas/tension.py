@@ -11,7 +11,7 @@ M=meshes(Fmdl('out_B/thigh_%s.fmdl'%LG))[0]; P0=M['pos'].astype(float); N0=M['nr
 VB,UV,F,_=assemble('B',LG); VC=assemble('C',LG)[0]
 assert np.abs(VB-P0).max()<1e-5
 b=open('out_B/textures/pes_limb_thigh2_%s.dds'%LG,'rb').read(); h,w=struct.unpack_from('<II',b,12); L=np.frombuffer(b,np.float32,count=h*w*4,offset=148).reshape(h,w,4)
-Wv=L[1]; wm=np.clip(2*np.stack([Wv[:,2],Wv[:,0],Wv[:,1]],1),0,1); sw=wm.sum(1); act=np.ones(3)
+Wv=L[1]; wm=np.clip(2*np.stack([Wv[:,2],Wv[:,0],Wv[:,1],Wv[:,3]],1),0,1); sw=wm.sum(1); act=np.ones(4)   # cuadriceps, isquios, gemelo, canilla / aductores (canal w)
 own=(wm@act)/np.maximum(sw,1e-3); rest3=0.33; ten=np.clip((rest3*(1-np.clip(sw,0,1))+own*np.clip(sw,0,1))*kc,0,1)
 P=VB+(VC-VB)*ten[:,None]
 p=np.stack([np.abs(P0[:,0]),P0[:,1],P0[:,2]],1); au=(A_-K_)/np.linalg.norm(A_-K_); ad=(K_-C_)/np.linalg.norm(K_-C_)
@@ -19,11 +19,15 @@ q=p-K_; up=(q@au)>0; ax=np.where(up[:,None],au,ad); s=(q*ax).sum(1); r=q-s[:,Non
 fw=np.array([0,0,1.0])-ax[:,2:3]*ax; fw/=np.linalg.norm(fw,axis=1,keepdims=True); lt=np.cross(ax,fw); lt/=np.linalg.norm(lt,axis=1,keepdims=True); lt*=np.where(lt[:,0:1]<0,-1,1)
 th=np.degrees(np.arctan2((r*lt).sum(1),(r*fw).sum(1)))
 def G(s0,t0,ss_,st): d=(th-t0+540)%360-180; return np.exp(-((s-s0)/ss_)**2-(d/st)**2)
-sz=np.clip(2*Wv[:,2],0,1); sx=np.clip(2*Wv[:,0],0,1); sy=np.clip(2*Wv[:,1],0,1)
-bug=np.stack([0.0042*sz*G(0.075,-55,0.030,26)+0.0030*sz*G(0.160,70,0.055,30)+0.0026*sz*G(0.200,0,0.065,20), 0.0030*sx*G(0.150,180,0.060,40), 0.0040*sy*G(-0.125,-150,0.045,26)+0.0028*sy*G(-0.100,148,0.040,22)],1)   # por grupo: cuadriceps, isquios, gemelo
+sz,sx,sy,w4=wm[:,0],wm[:,1],wm[:,2],wm[:,3]
+# igual que PesLegBulge (pes_limbs.hlsli, tipo >= 4), por grupo; los tendones van con su musculo
+bug=np.stack([0.0042*sz*G(0.075,-55,0.030,26)+0.0030*sz*G(0.160,70,0.055,30)+0.0026*sz*G(0.200,0,0.065,20)+0.0010*sz*G(-0.045,0,0.020,11),
+              0.0030*sx*G(0.150,180,0.060,40)+0.0013*sx*(G(0.030,140,0.035,9)+G(0.030,-142,0.035,9)),
+              0.0040*sy*G(-0.125,-150,0.045,26)+0.0028*sy*G(-0.100,148,0.040,22)+0.0020*sy*G(-0.250,180,0.060,60)+0.0014*sy*G(-0.300,180,0.050,8),
+              0.0026*w4*G(-0.140,24,0.060,18)+0.0018*w4*G(-0.150,92,0.060,20)+0.0022*w4*G(0.170,-100,0.060,24)+0.0009*w4*G(-0.330,12,0.050,7)],1)
 bu=bug.sum(1)
 sm=lambda a,b_,x: (lambda t:t*t*(3-2*t))(np.clip((x-a)/(b_-a),0,1))
-fE=sm(-0.201,-0.166,s)*(1-sm(0.259,0.294,s)); bu=np.clip(bu,-0.003,0.007)*kc*fE*1.6
+fE=sm(-0.400,-0.365,s)*(1-sm(0.259,0.294,s)); bu=np.clip(bu,-0.003,0.007)*kc*fE*1.6
 # normal hacia afuera
 nv=len(P)//2; out=np.zeros_like(P)
 for hh in (0,1):
