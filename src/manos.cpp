@@ -54,6 +54,10 @@ static const LimbEntry kLimbs[] = {
     { 65283, "file:textures\\pes_limb_thigh2_short.dds", false },  { 47616, "file:textures\\pes_limb_thigh2_middle.dds", false },
     { 34560, "file:textures\\pes_limb_thigh2_long.dds", false },   { 65289, "file:textures\\pes_limb_thigh2_short_classic.dds", false },
     { 49158, "file:textures\\pes_limb_thigh2_middle_classic.dds", false }, { 33030, "file:textures\\pes_limb_thigh2_long_classic.dds", false },
+    // (19/12 vcc50i) pierna ENTERA hasta el botin en los tres largos (la media va puesta encima): conteos nuevos. El corto sigue en 65283.
+    { 65292, "file:textures\\pes_limb_thigh2_middle.dds", false }, { 65295, "file:textures\\pes_limb_thigh2_long.dds", false },
+    { 56841, "file:textures\\pes_limb_thigh2_short_classic.dds", false }, { 40710, "file:textures\\pes_limb_thigh2_middle_classic.dds", false },
+    { 25350, "file:textures\\pes_limb_thigh2_long_classic.dds", false },
 };
 static std::atomic<int> s_limbLogs{0};
 
@@ -121,6 +125,11 @@ static const VarEntry kLegVars[] = {
     { 32550, "file:textures\\pes_var_thigh2_middle_dirt.dds", false }, { 19494, "file:textures\\pes_var_thigh2_long_dirt.dds", false },
     { 65289, "file:textures\\pes_var_thigh2_short_classic.dds", false }, { 49158, "file:textures\\pes_var_thigh2_middle_classic.dds", false },
     { 33030, "file:textures\\pes_var_thigh2_long_classic.dds", false },
+    // (19/12 vcc50i) pierna entera: la piel y la suciedad son la misma malla en los tres largos (mismos datos por vertice).
+    { 65292, "file:textures\\pes_var_thigh2_middle.dds", false }, { 65295, "file:textures\\pes_var_thigh2_long.dds", false },
+    { 54594, "file:textures\\pes_var_thigh2_short_dirt.dds", false },
+    { 56841, "file:textures\\pes_var_thigh2_short_classic.dds", false }, { 40710, "file:textures\\pes_var_thigh2_middle_classic.dds", false },
+    { 25350, "file:textures\\pes_var_thigh2_long_classic.dds", false },
 };
 static std::atomic<int> s_varLogs{0};
 static bool VariantsInUse() {

@@ -35,7 +35,8 @@ static const uint64_t kSkinVS = 0x1c02a92ab4ae3362ULL;
 // mallas (cantidad de indices del dibujo): = kLimbs / kVars de manos.cpp
 static const UINT kArmIdx[] = { 37458, 37461, 34272, 34278 };                     // arm, arm_cap, arm_glove, arm_glove_cap
 static const UINT kThighIdx[] = { 50340, 33102, 21690, 51876, 24525, 15996,      // thigh_short / middle / long y classic
-                                   65283, 47616, 34560, 65289, 49158, 33030 };    // (15/12 vcc50i) las piernas nuevas (misma textura thigh_N_bsm)
+                                   65283, 47616, 34560, 65289, 49158, 33030,
+                                   65292, 65295, 56841, 40710, 25350 };   // (19/12 vcc50i) pierna entera    // (15/12 vcc50i) las piernas nuevas (misma textura thigh_N_bsm)
 static const UINT kTorsoIdx[] = { 26634, 27201, 34683 };                          // pants_*_sub mallas 1..3
 static const int kTones = 6;
 
