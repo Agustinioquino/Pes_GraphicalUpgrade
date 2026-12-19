@@ -847,7 +847,7 @@ struct PerfDrawScope { uint64_t t0 = 0, c0 = 0; bool imm = false, in = false, dr
 int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind); int HeadShadowCascadeMask(); int HeadShadowSlotCascade(int i);   // (03/12) sombra por personaje: cascada de cada dibujo / de cada caja
 // (13/12 tc7k1c) SSS en la textura de la piel (skintex.cpp)
 int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut, int* partOut, int* measOut); bool BodyTexBegin(ID3D11DeviceContext* c, int slot, int part); bool BodyTexMeasureBegin(ID3D11DeviceContext* c, int meas); ID3D11Buffer* BodyTexNoneCB(); int BodyTexPartOf(UINT indexCount); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
-bool FaceSelInfo(const std::string& id, float* d, float p[3]);
+bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge = 20);
 void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
 int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)

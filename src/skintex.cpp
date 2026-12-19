@@ -47,6 +47,7 @@ static std::map<std::string, int> s_idSlot;         // cara -> cuadro (este cuad
 static std::set<std::string> s_seen;                // caras de piel dibujadas en este cuadro
 static bool s_valid[kStSlots] = {}; static std::atomic<int> s_drawn[kStSlots];
 static std::atomic<int> s_skipped{0}, s_noSel{0}, s_validN{0};   // (14/12) diagnostico del log
+static std::atomic<int> s_flips{0}; static float s_slotMem[kStSlots] = {};   // (19/12) cortes de la misma cabeza (log) y peso que sube de a poco
 static std::atomic<int> s_draws{0}, s_logged{0};
 // ---- cuerpo (15/12)
 static const int kBtSlots = 4, kBtAtlas = 2048, kBtCell = 1024, kBtMeasN = 64, kBtRing = 8;   // (19/12) era 3: ver BodyTexPresent
@@ -283,7 +284,12 @@ static void FaceTexPresent() {
     std::vector<H> heads;
     for (const auto& id : s_seen) {
         float d = -1.f, p[3] = {};
-        if (!FaceSelInfo(id, &d, p)) { s_noSel++; continue; }   // sin medida de distancia: no entra (las cejas con hebras miden las caras)
+        // (19/12 tc7k1c, videos de Agustin 19/12: "el sss al mover la camara muestra ciertos problemas") al girar la camara la piel saltaba
+        // de palida a rojiza y vuelta en ~0.25 s: si la medida de distancia de una cara llegaba tarde (> 20 cuadros, pasa cuando la placa va
+        // cargada) la cabeza perdia su cuadro, z626 bajaba a 0 y la cara cambiaba de golpe entre el SSS de la textura y la difusion de
+        // pantalla. Ahora una cara que YA tiene cuadro se queda con el con una medida de hasta 4 s (240 cuadros); las nuevas siguen pidiendo 20
+        const int maxAge = s_idSlot.count(id) ? 240 : 20;
+        if (!FaceSelInfo(id, &d, p, maxAge)) { s_noSel++; continue; }   // sin medida de distancia: no entra (las cejas con hebras miden las caras)
         if (d > 8.0f) continue;
         bool joined = false;
         for (auto& h : heads) { float dx = p[0] - h.p[0], dy = p[1] - h.p[1], dz = p[2] - h.p[2];
@@ -304,15 +310,22 @@ static void FaceTexPresent() {
         used[s] = true; slotD[s] = heads[i].d0; newHead[s] = heads[i].head; for (auto& id : heads[i].ids) newIdSlot[id] = s; }
     // valido = la misma cabeza tenia ese cuadro en este cuadro y se dibujo (el resultado difundido es de ella)
     int active = 0;
+    static double s_stLastT = 0; const double stNow = Now(); const float stDt = s_stLastT > 0 ? (float)std::min(stNow - s_stLastT, 0.1) : 0.f; s_stLastT = stNow;
     for (int s = 0; s < kStSlots; s++) {
         bool same = !newHead[s].empty() && drawn[s];
         if (same) { same = false; for (auto& kv : newIdSlot) if (kv.second == s) { auto it = s_idSlot.find(kv.first); if (it != s_idSlot.end() && it->second == s) { same = true; break; } } }
+        if (s_valid[s] && !same && newHead[s] == s_slotHead[s] && !newHead[s].empty()) s_flips++;   // la misma cabeza perdio el cuadro (log)
         s_valid[s] = same; if (same) { active++; s_validN++; }
         // (19/12 tc7k1c, Agustin: "revisa el movimiento de la camara") a 8 m (a zoom normal) la cara salia de golpe del atlas: al acercar /
         // alejar la camara o cambiar el zoom el SSS aparecia y desaparecia de un cuadro a otro. Ahora se va de a poco entre 6 y 8 m
         // (w del cuadro = cuanto; el PS de la cara multiplica)
         const float stFade = std::min(1.0f, std::max(0.02f, (8.0f - slotD[s]) / 2.0f));
-        float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? stFade : 0.0f };
+        // (19/12) una cabeza que entra al cuadro (o vuelve) sube en ~0.4 s en vez de aparecer de golpe; si falta un cuadro suelto, al volver
+        // sigue desde donde estaba (la memoria baja en ~0.4 s). Sin cuadro valido el peso es 0: el atlas de ese cuadro no es de ella
+        if (newHead[s] != s_slotHead[s]) s_slotMem[s] = 0.0f;
+        if (same) s_slotMem[s] = std::min(stFade, s_slotMem[s] + stDt / 0.4f);
+        else s_slotMem[s] = std::max(0.0f, s_slotMem[s] - stDt / 0.4f);
+        float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? std::max(0.02f, s_slotMem[s]) : 0.0f };
         c->UpdateSubresource(s_slotCB[s], 0, nullptr, v, 0, 0);
     }
     for (int s = 0; s < kStSlots; s++) s_slotHead[s] = newHead[s];
@@ -320,7 +333,7 @@ static void FaceTexPresent() {
     g_cfg.live[626][2] = (float)active;   // las pasadas del sol: cerca de estas cabezas sin la difusion de pantalla (pes_skinpen)
     // la E del cuadro siguiente, limpia (la de este cuadro queda para que la cara la compare con la difundida)
     s_cur ^= 1; float z[4] = {}; c->ClearRenderTargetView(s_rtv[s_cur], z);
-    static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s) | Present sin dibujos saltados %d, caras sin distancia medida %d, cuadros con validez %d", active, s_draws.exchange(0), s_skipped.exchange(0), s_noSel.exchange(0), s_validN.exchange(0)); }
+    static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s) | Present sin dibujos saltados %d, caras sin distancia medida %d, cuadros con validez %d, cortes de la misma cabeza %d", active, s_draws.exchange(0), s_skipped.exchange(0), s_noSel.exchange(0), s_validN.exchange(0), s_flips.exchange(0)); }
 }
 
 // ================================================================ CUERPO (15/12 tc7k1c)
