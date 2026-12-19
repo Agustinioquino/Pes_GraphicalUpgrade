@@ -58,11 +58,26 @@ if __name__ == '__main__':
     nx, ny = nrm_f[..., 0], nrm_f[..., 1]
     div = np.gradient(nx, axis=1) + np.gradient(ny, axis=0)
     cav = np.clip(gaussian_filter(div, 3) * 60, -1, 1)
-    L[..., 0] *= (1 - 0.10 * np.clip(cav, 0, 1))
+    L[..., 0] *= (1 - float(os.environ.get('CAV_K', '0.03')) * np.clip(cav, 0, 1))   # (19/12) 0.10 -> 0.03: la cavidad la pone el juego (GTAO)
     # 3b) sombreado de la forma horneado desde la malla nueva (curvatura media: vientre del musculo claro, surcos oscuros) y
     #     oclusion propia de cada pierna; asi el color tiene la definicion aunque no haya luz del shader
     A = np.load('ao_%d.npz' % N); hc = A['hc']; ao = A['ao'].astype(np.float32); sh = np.percentile(np.abs(hc[mask]), 95)
-    L[..., 0] = L[..., 0] * (0.85 + 0.15 * np.where(mask, ao, 1)) + float(os.environ.get('CURV_K', '3.0')) * np.clip(hc / sh, -1.5, 1.5)
+    # (19/12, Agustin: "no me gusta como el color ... se ve incluso sin shader" / 15/12 "la sombra no en las texturas, el juego debe hacer
+    # las sombras") sin oclusion ni curvatura horneadas en el color por defecto (AO_K / CURV_K = 0): el color queda limpio y la forma la
+    # sombrea el juego
+    # (19/12) des-iluminar por la forma: la parte de la luminancia del escaneo (1-40 mm) que sigue a la curvatura y a la oclusion de la
+    #     malla es sombra del estudio, no color de piel: se ajusta por minimos cuadrados (hc, hc suave, ao) y se resta
+    if os.environ.get('DELIGHT', '0') == '1':
+        mid = L[..., 0] - nlow(L[..., 0], 40 * N / 4096)
+        feats = [np.clip(hc / sh, -1.5, 1.5), gaussian_filter(np.clip(hc / sh, -1.5, 1.5), 6), np.where(mask, ao, 1) - np.median(ao[mask]),
+                 gaussian_filter(np.where(mask, ao, 1), 8) - np.median(ao[mask])]
+        X = np.stack([f[mask] for f in feats], 1); X = X - X.mean(0); yv = mid[mask] - mid[mask].mean()
+        coef, *_ = np.linalg.lstsq(X[::7], yv[::7], rcond=None)
+        fit = sum(c * (f - f[mask].mean()) for c, f in zip(coef, feats))
+        print('des-iluminar: coef', np.round(coef, 2), 'varianza explicada %.0f %%' % (100 * (1 - np.var(yv - X @ coef) / np.var(yv))))
+        L[..., 0] = np.where(mask, L[..., 0] - fit, L[..., 0])
+    AOK = float(os.environ.get('AO_K', '0.0'))
+    L[..., 0] = L[..., 0] * (1 - AOK + AOK * np.where(mask, ao, 1)) + float(os.environ.get('CURV_K', '0.0')) * np.clip(hc / sh, -1.5, 1.5)
     # 4) micro relieve real (poros, folículos, vello) desde el detalle fino del propio escaneo
     hp = L[..., 0] - gaussian_filter(L[..., 0], 2.5)
     h = -hp / 100.0 * 0.9
@@ -94,9 +109,11 @@ if __name__ == '__main__':
         F = Ftex(open(tex_path('thigh_%d_bsm' % t), 'rb').read()); k = MTP.decode(F, 2)[..., :3]; h_, w_ = k.shape[:2]
         kk = k[h_ // 10: h_ * 9 // 10, w_ // 20: w_ * 9 // 20].reshape(-1, 3); kk = kk[kk.mean(1) > 0.15]
         KL = rgb2lab(kk); km, ks = KL.mean(0), KL.std(0)
-        T = (base - bm) * np.array([1.0, 1.0, 1.0]) * np.clip(ks / bs, 0.6, 1.4) * 0.5 + (base - bm) * 0.5 + km
+        # (19/12) variacion de la piel igual a la de Konami del mismo tono (antes la mitad: piel plana y gris con la sombra horneada)
+        T = (base - bm) * np.clip(ks / bs, 0.6, 1.6) + km
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * KMI), 0, 1)   # poros y lineas en el color
+        rgb = push_pull(rgb, mask)   # (19/12) relleno de afuera de las islas con la piel del borde (antes blanco: se metia en los mips)
         rgba = np.concatenate([rgb, np.ones(rgb.shape[:2] + (1,))], -1)
         F.mips = MTP.encode_chain(F, rgba)
         open(out + 'thigh_%d_bsm.ftex' % t, 'wb').write(F.to_bytes())
@@ -104,8 +121,22 @@ if __name__ == '__main__':
         if t == 3: Image.fromarray((rgb * 255).astype(np.uint8)).save(out + 'thigh_3_bsm_4096.png')
         print('tono', t, 'konami Lab', km.round(1), 'resultado', rgb2lab(rgb[mask][::997]).mean(0).round(1))
     # 6) relieve (BC5: R = x, G = -y como el juego)
+    # 6a) (19/12, Agustin: "veo algunos escalones") las bandas de 4-35 mm se suben ACA, en flotante (relieve_bandas.py lo hacia
+    #     sobre la textura BC5 ya decodificada: cada escalon de 8 bits y de bloque x2.4 quedaba como un escalon visible en el juego)
+    if os.environ.get('BANDAS', '1') == '1':
+        import relieve_bandas as RB
+        mf_ = mask.astype(np.float32); bx, by = nm[..., 0], nm[..., 1]
+        Lx = [bx] + [RB.nb(bx, mf_, e * RB.DENS) for e in RB.EDGES]; Ly = [by] + [RB.nb(by, mf_, e * RB.DENS) for e in RB.EDGES]
+        nx_ = sum(RB.GAIN[i] * (Lx[i] - Lx[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Lx[-1]
+        ny_ = sum(RB.GAIN[i] * (Ly[i] - Ly[i + 1]) for i in range(len(RB.EDGES))) + RB.GAIN[-1] * Ly[-1]
+        nx_ = np.where(mask, nx_, bx); ny_ = np.where(mask, ny_, by)
+        r_ = np.hypot(nx_, ny_); k_ = np.minimum(1.0, 0.92 / np.maximum(r_, 1e-6)); nx_ *= k_; ny_ *= k_
+        nm = np.stack([nx_, ny_, np.sqrt(np.maximum(0, 1 - nx_ ** 2 - ny_ ** 2))], -1)
+    nm = push_pull(nm, mask); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)   # (19/12) relleno con el relieve del borde
     F = Ftex(open(tex_path('thigh_nrm'), 'rb').read())
     rg = np.stack([nm[..., 0] * 0.5 + 0.5, -nm[..., 1] * 0.5 + 0.5, np.zeros((N, N)), np.ones((N, N))], -1)
+    # tramado de 1/2 nivel (triangular) antes de pasar a 8 bits: sin bandas en las pendientes suaves
+    rg[..., :2] += (np.random.default_rng(1219).random((N, N, 2)) - np.random.default_rng(1912).random((N, N, 2))) * (0.5 / 255)
     F.mips = MTP.encode_chain(F, rg); open(out + 'thigh_nrm.ftex', 'wb').write(F.to_bytes())
     Image.fromarray((np.clip(np.stack([rg[..., 0], rg[..., 1], nm[..., 2] * 0.5 + 0.5], -1), 0, 1) * 255).astype(np.uint8)).resize((2048, 2048)).save(out + 'vista_thigh_nrm.png')
     # 7) brillo (R) y rugosidad (G): canilla y rodilla mas brillantes (piel tensa sobre hueso), poros y vello cortan el brillo
