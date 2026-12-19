@@ -202,7 +202,7 @@ void main(
   // (07/12 azl302) mano: el VS manda 520 + cierre (0..7) en v1.z. En la mano R / G de pesVeins (t29) ya no son relieve de venas
   // (eran 128 planos): R = zona de piel que se estira sobre los nudillos con el puno cerrado (tools/fox/manos/zona_nudillo.py)
   bool hkHand = lbOn && abs(round((v1.z - 7.0) * 1200.0) - 521.5) < 6.0;
-  { float lbQ = round((v1.z - 7.0) * 1200.0); if (lbQ > 527.5) lbVein = 0.0; }   // (08/11) pierna: v1.y = tension por grupo, no venas
+  { float lbQ = round((v1.z - 7.0) * 1200.0); if (lbQ > 527.5) { float k758 = IniParams.Load(int2(758, 0)).x; lbVein = saturate(v1.y) * (k758 > 0.0 ? k758 : 1.0); } }   // (19/12 vcc50i) pierna: venas con la tension por grupo (v1.y), x758 cuanto (0 = 1); sin pes_veins_thigh.dds no cambia nada   // (08/11) pierna: v1.y = tension por grupo, no venas
   // (26/10) variante robusto / atletico del jugador: vrT (-1..1), cuanto de torso (VS) y de brazo (posicion de reposo en pR.xy (TEXCOORD10):
   // a mas de 20 cm del centro y arriba de la cadera; manos incluidas); x285 = (prendido, texturas, definicion)
   bool vrBody = v3.w > 1.999 && v3.w < 3.001;

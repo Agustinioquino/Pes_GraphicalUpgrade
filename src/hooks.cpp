@@ -1645,6 +1645,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (arm && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* ev = MuscleEffortSRV()) { Remember(c, d, false, true, 123); c->VSSetShaderResources(123, 1, &ev); }   // (02/11) venas por esfuerzo
         // (26/10, v12.7) venas: textura en t29 del PS de la piel para los brazos y las manos (no en la sombra)
         if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* vt = VeinTexture()) { Remember(c, d, true, true, 29); c->PSSetShaderResources(29, 1, &vt); }
+        // (19/12 vcc50i, Agustin: "tension con venas normales") venas de la pierna nueva: su textura en t29 del PS (solo dibujos de pierna)
+        if (hv && !hand && !arm && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* vl = VeinTextureLeg()) { Remember(c, d, true, true, 29); c->PSSetShaderResources(29, 1, &vl); }
         // (06/12 azl302) microdetalle de brazos y manos (pes_limb_micro.hlsli): dorso, palma y mascara del atlas de Konami en t51..t53
         // del PS de la piel, solo en esos dibujos (sin las tres texturas no se enlaza nada y el PS no lo usa)
         if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) {
