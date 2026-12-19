@@ -86,6 +86,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3: colores exactos, la composicion las muestra sin albedo
 #include "pes_sunturf.hlsli"   // (27/10) el sol sobre el pasto (313)
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)
+#include "pes_rtshadow.hlsli"   // (19/12 kwjiz1) puente DX12: sombra del sol con trazado de rayos (t64, fila 800)
 #include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
 #include "pes_skinthick.hlsli"   // (04/11) grosor real de la piel con el atlas de la cabeza (t30)
 #include "pes_skintsm.hlsli"
@@ -498,7 +499,8 @@ void main(
     float hsZs0 = hsZ0 < 0.0 ? -1.0 : 1.0;
     hsP0 *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs0, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs0, hsZs0);
     int hsKind = (matType == 0) ? ((abs(skinTag - 0.98039) < 0.003 || abs(skinTag - 0.98823529) < 0.0015) ? 0 : 1) : 2;
-    r0.x = PESCharShadowEarly(r0.x, hsP0, pesNlEarly, g_samplerLinear_Clamp_s, hsKind, g_pesBlkM, ddx(hsP0), ddy(hsP0), pesHsKeep); }
+    r0.x = PESCharShadowEarly(r0.x, hsP0, pesNlEarly, g_samplerLinear_Clamp_s, hsKind, g_pesBlkM, ddx(hsP0), ddy(hsP0), pesHsKeep);
+    r0.x = PESRtShadowApply(r0.x, hsU0); }   // (19/12 kwjiz1) sombra con trazado de rayos (fila 800)
   // === PES21 sombra de nubes (18/10): la misma capa de nubes del cielo tapa el sol en la cancha (z85 = fuerza) ===
   { PESCloudParams CPs = PESCloudLoad(g_psSystem.m_timeParam.z); float cK = saturate(CPs.shK);   // (21/10) z85 con nubes volumetricas, z152 con solo sombras
     if (CPs.sh > 0.5 && cK > 0.001) {
@@ -780,6 +782,7 @@ void main(
   }
   o0.xyz = r3.xyz * shadowRGB;
   if (isSkin) o0.xyz *= PesThkOcc(uvG);   // (14/12 q6o44g) oclusion horneada de la cara con mapa propio (fila 645)
+  if (isSkin) o0.xyz *= PesThkMicro(uvG, rawNdotL);   // (19/12 tc7k1c) micro sombra por angulo del sol con la cavidad de la cara (mapa propio o quinta textura; y88 / x88)
   // === PES21 tela v2 (Claude, 16/10): iluminacion de tela para los kits ===
   // Los kits se reconocen por su id de material en el G-buffer (96 -> indice 6; lo escriben solo los 4 shaders de kits
   // y el de arbitros). x26 brillo de tela (sheen), y26 luz envolvente, z26 rugosidad del sheen, w26 on/off [Ctrl+Alt+Shift+F11... ver pes_mod.ini]
@@ -1068,7 +1071,7 @@ void main(
     float inQ = 0.0; float atQ = PESSkinThickAtlas(pesHsP, g_samplerPoint_Clamp_s, inQ);
     if (!(inQ > 0.0) || pesFreeSun) atQ = -1.0;
     float3 difQ, spcQ;
-    PesHairDomSet(pesHsP);   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo con hebras (t63)
+    PesHairDomSet(pesHsP); PesHairPxSet(2000.0 * abs(g_psScene.m_projectionParam.x) * abs(pesHsP.z) / max(g_psScene.m_viewportSize.x, 1.0));   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo con hebras (t63)
     PesHairLight(pesHS, normalize(pesNT), VQ, LQ, PESSunColor() * g_psScene.m_exposure.zzz, shadowScalar, saturate(r0.w), trans, sqrt(max(pesAlphaV5, 0.0)),
                  smQ, maxQ, atQ, difQ, spcQ);
     o0.xyz = difQ; r1.xyz = spcQ;

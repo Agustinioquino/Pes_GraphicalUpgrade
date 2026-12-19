@@ -1687,6 +1687,9 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     // variacion de dientes/encias por jugador
     if (ps && ps->hash == 0x63fab7735eee149cULL && ps->repl && s.lastHairCB) { Remember(c, d, true, false, 11); c->PSSetConstantBuffers(11, 1, &s.lastHairCB); }
     // (27/10 c) sombra de la cabeza: el atlas propio (t30) a los 7 shaders del sol reemplazados
+    // (19/12 kwjiz1) puente DX12: sombra del sol con trazado de rayos (t64 de las pasadas del sol; neutra si no hubo trazado)
+    if (ps && ps->repl && !g_cfg.bypass && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL))
+        if (ID3D11ShaderResourceView* rv = RtShadowBeforeSun(c)) { Remember(c, d, true, true, 64); c->PSSetShaderResources(64, 1, &rv); }
     if (ps && ps->repl) { int si = SunPassIndex(ps->hash); if (si >= 0 && si != 7) if (ID3D11ShaderResourceView* hs = HeadShadowSRV()) { Remember(c, d, true, true, 30); c->PSSetShaderResources(30, 1, &hs);
         if (ID3D11ShaderResourceView* dm = HeadDomSRV()) { Remember(c, d, true, true, 60); c->PSSetShaderResources(60, 1, &dm); }   // (13/12) + mapa de opacidad de las cejas (t60)
         if (ID3D11ShaderResourceView* hm = HeadHairDomSRV()) { Remember(c, d, true, true, 63); c->PSSetShaderResources(63, 1, &hm); } } }   // (15/12 q6o44g) + mapa de opacidad de 4 capas del pelo (t63)
@@ -1931,13 +1934,59 @@ void ShadowCasterLogPresent() {
         f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23], f[24], f[25], f[26], f[27], f[28], f[29], f[30], f[31],
         f[32], f[33], f[34], f[35], f[36], f[37], f[38], f[39], f[40], f[41], f[42], f[43], f[44], f[45], f[46], f[47]);
 }
-template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw) {
+// (19/12 kwjiz1) PUENTE DX12, prueba 1 (rtshadow.cpp, fila 800): el mismo dibujo de la pasada de sombras otra vez, con un GS de salida de
+// vertices armado con el bytecode del VS que esta puesto (passthrough de D3D11) y un b2 propio con m_projectionView = identidad: el VS
+// deja en SV_Position el punto en el MUNDO (ya animado, con viento y ropa) y la salida de vertices lo guarda en el buffer de rayos, en
+// una porcion propia de cada dibujo (sin rasterizar). Solo listas de triangulos (las de 3 puntos de control van como lista; con HS / DS
+// o un GS puesto no se captura). Se saltea el pelo de tarjetas (PS de sombra 213f9f12: daria sombras de placas; queda la del mapa)
+static std::mutex s_rtGsMx; static std::unordered_map<uint64_t, ID3D11GeometryShader*> s_rtGs;   // por hash del VS (+1 si es nuestro reemplazo)
+static ID3D11GeometryShader* RtShadowGSFor(const ShaderEntry* vs) {
+    if (!vs || !g_dev.dev) return nullptr;
+    const bool repl = vs->repl && !g_cfg.bypass;
+    const uint64_t key = vs->hash ^ (repl ? 0x9e3779b97f4a7c15ULL : 0);
+    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtGs.find(key); if (it != s_rtGs.end()) return it->second; }
+    ID3D11GeometryShader* gs = nullptr;
+    const D3D11_SO_DECLARATION_ENTRY e = { 0, "SV_Position", 0, 0, 4, 0 }; const UINT stride = 16;
+    HRESULT hr = E_FAIL;
+    if (repl) { if (ID3DBlob* b = CompileFile(vs->hash, "vs", "vs_5_0")) { hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(b->GetBufferPointer(), b->GetBufferSize(), &e, 1, &stride, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &gs); b->Release(); } }
+    else if (vs->code && !vs->code->empty()) hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(vs->code->data(), vs->code->size(), &e, 1, &stride, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &gs);
+    if (FAILED(hr)) gs = nullptr;
+    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtGs.find(key); if (it != s_rtGs.end()) { if (gs) gs->Release(); return it->second; } s_rtGs[key] = gs; }
+    Log("rayos: salida de vertices para el VS %016llx%s: %s (0x%08x)", (unsigned long long)vs->hash, repl ? " (reemplazo)" : "", gs ? "lista" : "NO se pudo (no se captura ese dibujo)", (unsigned)hr);
+    return gs;
+}
+template<int V, class F> static void RtShadowCapture(ID3D11DeviceContext* c, UINT perInst, UINT inst, F draw) {
+    if (!RtShadowCaptureOn()) return;
+    CtxState& cs = Ctx(c);
+    if (!cs.vs || (cs.ps && cs.ps->hash == 0x213f9f126b6af9c4ULL)) { RtShadowNoteSkip(0); return; }
+    D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo);
+    if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST && topo != D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST) { RtShadowNoteSkip(1); return; }
+    { ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
+      const bool busy = hs || g0; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { RtShadowNoteSkip(2); return; } }
+    const UINT outV = (perInst / 3) * 3 * (inst ? inst : 1); if (!outV) return;
+    ID3D11GeometryShader* gs = RtShadowGSFor(cs.vs); if (!gs) { RtShadowNoteSkip(3); return; }
+    ID3D11Buffer* so = nullptr; ID3D11Buffer* cb = nullptr; UINT off = 0;
+    if (!RtShadowAlloc(outV, &so, &off, &cb)) return;
+    ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
+    ID3D11DomainShader* oldDS = nullptr; c->DSGetShader(&oldDS, nullptr, nullptr);
+    c->GSSetShader(gs, nullptr, 0); if (oldDS) c->DSSetShader(nullptr, nullptr, 0);
+    if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetConstantBuffers(2, 1, &cb);
+    c->SOSetTargets(1, &so, &off);
+    draw();
+    { ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); }
+    c->GSSetShader(nullptr, nullptr, 0); if (oldDS) { c->DSSetShader(oldDS, nullptr, 0); oldDS->Release(); }
+    if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(topo);
+    c->VSSetConstantBuffers(2, 1, &oldB2); if (oldB2) oldB2->Release();
+}
+template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1) {
     if (g_cfg.live[309][0] < 0.5f) return;   // (31/10) x309 = 0: la DLL tampoco repite dibujos (antes solo el shader dejaba de leer el atlas)
     int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV();
     if (n <= 0 || !dsv) return;
     // (03/12 sombra por personaje) cada caja repite los dibujos de SU cascada (antes siempre la 0); si ninguna caja usa esta, nada
     const int cas = HeadShadowCascadeProbe(c, gameDSV, kind);
     if (cas < 0 || !(HeadShadowCascadeMask() & (1 << cas))) return;
+    if (rtA) RtShadowCapture<V>(c, rtA, rtInst, draw);   // (19/12 kwjiz1) puente DX12: triangulos de los jugadores cercanos para los rayos
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
     ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
     D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
@@ -2339,7 +2388,7 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     GrassStScope gst; GrassGameStates(c, gst);   // (26/10 g) solo el pasto del juego del G-buffer (lo marca GrassOnDraw)
     FX_DRAW(a, 1, 1, (ds.lod.count ? LodDrawSub<V>(c, ds) : o_DrawIdx[V](c, a, b, d)))
     GrassGameStatesRestore(c, gst);
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }); }   // (27/10 c) sombra de la cabeza
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1); }   // (27/10 c) sombra de la cabeza
     // (25/10) pasto v3: al terminar la base de la cancha (PS 5e92 / c956, existe en todas las camaras) se emite el pasto del mod
     { CtxState& cb_ = Ctx(c); if (cb_.ps && (cb_.ps->hash == 0x5e92f2343848915aULL || cb_.ps->hash == 0xc9564b9b155f0a49ULL)) GrassOnBaseDraw(c); }
     // (08/11 c) x393: pasto del mod en el editor, despues de la cara (estado ya devuelto). (08/11 j, Agustin: "el pasto parpadea")
@@ -2347,13 +2396,13 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     // de cuadro o en otra pasada) el pasto no se emitia ese cuadro y parpadeaba; el primero de los dos por cuadro emite.
     { CtxState& ce_ = Ctx(c); if (!ds.faceId.empty() || (ce_.vs && ce_.vs->hash == 0x1c02a92ab4ae3362ULL)) GrassEditorAfterFace(c); } }
 template<int V> static void STDMETHODCALLTYPE hk_Draw(ID3D11DeviceContext* c, UINT a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 0, 1, o_Draw[V](c, a, b))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
 // (25/10) dibujo indirecto (pasto v3): pasa por BeforeDraw como cualquier dibujo (reglas, t120); vertices e instancias desconocidos
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInstInd(ID3D11DeviceContext* c, ID3D11Buffer* a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(0, 3, 0, o_DrawIdxInstInd[V](c, a, b)) }
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, INT e, UINT f) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 3, b, o_DrawIdxInst[V](c, a, b, d, e, f))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
 template<int V> static void STDMETHODCALLTYPE hk_DrawInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, UINT e) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 2, b, o_DrawInst[V](c, a, b, d, e))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
 
 // ---------------------------------------------------------------- instalacion sobre vtables
 static std::set<void*> s_hookedFns;
@@ -2824,6 +2873,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
     SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
+    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: trazado pendiente (cuadro anterior), fila 801 ANTES de subir t120
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();

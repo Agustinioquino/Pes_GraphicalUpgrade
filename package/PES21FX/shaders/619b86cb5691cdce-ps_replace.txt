@@ -608,6 +608,7 @@ void main(
   r0.z = g_psScene.m_projectionParam.z / r0.z;
   r1.xyz = inLightSpecular.Sample(g_samplerPoint_Wrap_s, r0.xy).xyz;
   r2.xyz = inLightDiffuse.Sample(g_samplerPoint_Wrap_s, r0.xy).xyz;
+  if (skinC) r1.xyz *= PesThkSpecOcc(uvC);   // (19/12 tc7k1c) sin brillo dentro de los huecos de la cara (cavidad en t62; y88 / x88)
   float3 pesRawL = r2.xyz;   // (12/11 23:50) x447: la luz del motor tal como llega (a la sombra, solo su ambiente)
   // (13/11 tanda 2) w447: RT2.w (t14) = visibilidad limpia del sol (sin x440 ni micro sombra; la escriben los PS del sol). Una sola lectura
   // para toda la composicion. y57, x414 y el brillo SH usan el minimo (nada en la sombra entera aunque x440 aclare .x); x447 usa el maximo
@@ -717,6 +718,24 @@ void main(
           if (dQ > biasM && dQ < 0.03) hitM = max(hitM, 1.0 - 0.25 * tM);
         }
         r3.w *= 1.0 - 0.9 * hitM * saturate((15.0 - zcM) / 5.0);
+        // (19/12 tc7k1c, Agustin: "en la boca revisa las sombras que se puedan hacer con el angulo del sol y de la cabeza") el rayo de
+        // arriba solo ve lo que esta en pantalla y a 4 cm: con el sol alto o detras de la cabeza el labio de arriba, el paladar y la
+        // mejilla tapan la entrada aunque no se vean. La boca es una cavidad que se abre desde el centro de la cara hacia afuera (eje =
+        // del centro de la cara de ESE jugador, filas 563..566 de la sombra por personaje, hacia este pixel): el sol entra solo si viene
+        // por la abertura. Sol de frente a la boca = entra; sol alto, de costado cerrado o de atras = interior a la sombra. Sigue al sol
+        // y al giro de la cabeza. Sin centro de cara (jugador sin caja, DLL vieja) no cambia nada
+        if (IniParams.Load(int2(560, 0)).w > 1.5) {
+          int nHm = (int)(IniParams.Load(int2(310, 0)).x + 0.5);
+          int flHm = (int)(IniParams.Load(int2(317, 0)).w + 0.5);
+          float3 fHm = float3((flHm & 2) ? -1.0 : 1.0, (flHm & 4) ? -1.0 : 1.0, 1.0);
+          float3 PfM = PvM * fHm, LfM = LdM * fHm, axM = 0.0; float bestM = 0.30;
+          [unroll] for (int hi = 0; hi < 4; hi++) {
+            float4 Hm = IniParams.Load(int2(563 + hi, 0));
+            float dHm = length(PfM - Hm.xyz);
+            if (hi < nHm && Hm.w > 0.5 && dHm < bestM && dHm > 0.02) { bestM = dHm; axM = (PfM - Hm.xyz) / dHm; }
+          }
+          if (dot(axM, axM) > 0.5) r3.w *= lerp(1.0, smoothstep(0.10, 0.70, dot(axM, LfM)), 0.7 * saturate((15.0 - zcM) / 5.0));
+        }
       }
     } }
   if (r5.w != 0) {
@@ -1826,6 +1845,13 @@ void main(
       float3 sunC = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
       float k = F * (0.35 + 0.65 * back) * side * lerp(0.4, 1.0, shR) * max(RIM.x, 0.0) * saturate((80.0 - zsk) / 25.0);
       k = min(k, 0.9);
+      // (19/12 tc7k1c, Agustin: "el brillo y el borde brillo") en la piel el filo salia parejo y blanco tambien dentro de la oreja y los
+      // pliegues. Ahora no entra en los huecos (cavidad de t62) y donde la piel es fina (oreja, aleta de la nariz: grosor horneado
+      // < 12 mm) toma el color de la luz que la cruza, calido; en piel gruesa queda como estaba
+      float3 rimT = float3(1.0, 1.0, 1.0);
+      if (skinC) { k *= 1.0 - 0.8 * PesThkCav(uvC); float thR = PesThkThick(uvC);
+        if (thR > 0.0) rimT = lerp(float3(1.0, 0.62, 0.48), float3(1.0, 1.0, 1.0), saturate(thR / 0.012)); }
+      sunC *= rimT;
       r2.xyz += sunC * k * (skinC ? 0.6 : 1.0);                        // difuso: toma el color del kit / piel
       r1.xyz += sunC * k * 0.25;                                       // y un poco blanco en el filo
     }
@@ -1892,6 +1918,45 @@ void main(
     if (GT.x > 0.5) { float g = PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x; pesVGt = g;
       if (pesAmbN && pesEngN && tyC != 3) r0.x = g * sqrt(saturate(r0.x));
       else r0.x = lerp(r0.x, min(r0.x * 0.35 + 0.65, g), (pesAmbN && tyC != 3) ? 1.0 : saturate(GT.y)); }
+    // (19/12 tc7k1c, Agustin: "la oclusion de la boca") el interior de la boca quedaba fuera de la oclusion nueva (solo la mezcla vieja
+    // con piso 0.65): encias, lengua y fondo recibian casi toda la luz de ambiente y la boca abierta se veia plana y clara por dentro.
+    // Solo donde se VE el interior (mascara t43): 1) la GTAO entera, sin piso; 2) hondura de la cavidad: 12 lecturas de profundidad en
+    // anillos de 0.8 y 1.8 cm; cuanto mas adelante estan los vecinos (labios, dientes de adelante) menos cielo entra. Dientes del
+    // frente casi sin cambio, lengua y fondo oscuros. Solo luz de ambiente; el sol sigue con su rayo (w387). No toca modelo ni PS de la
+    // boca. Se apaga con w387 = 0, igual que la sombra del volumen de la boca
+    // (19/12 tc7k1c, Agustin: "ademas de los labios") BORDE DE ADENTRO DE LOS LABIOS: la piel del labio que da a la abertura mira hacia
+    // la cavidad oscura, no al cielo. Piel a menos de ~3 mm del interior visible de la boca (mascara t43, 6 lecturas): hasta 40 % menos
+    // luz de ambiente, en degrade. Solo de cerca (el anillo tiene que medir 1.5 px o mas). Mismo interruptor (w387)
+    [branch] if (cmpOn && skinC && !mouthM && IniParams.Load(int2(387,0)).w > 0.001 && zsk > 0.05 && zsk < 6.0) {
+      uint lmW = 0, lmH = 0; PESMouth.GetDimensions(lmW, lmH);
+      float rL = 0.003 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);
+      if (lmW > 0 && rL >= 1.5) {
+        // 12 lecturas en dos anillos (escalones de 3 % en vez de 10 %: sin saltos que vibren en el borde) y entra de a poco con el tamano
+        float nL = 0.0;
+        [unroll] for (int li = 0; li < 12; li++) {
+          float aL = li * 0.5235988 + 0.26;
+          int2 pL = clamp(int2(v0.xy + float2(cos(aL), sin(aL)) * rL * (li & 1 ? 1.0 : 0.55)), int2(0, 0), int2(lmW - 1, lmH - 1));
+          float zmL = PESMouth.Load(int3(pL, 0)), zdL = inDepth.Load(int3(pL, 0)).x;
+          if (zmL > 0.0 && abs(zmL - zdL) <= 1e-6 + 2e-4 * abs(zdL)) nL += 1.0;
+        }
+        r0.x *= 1.0 - 0.4 * saturate(nL / 8.0) * saturate((rL - 1.5) / 1.5);
+      }
+    }
+    [branch] if (cmpOn && mouthM && IniParams.Load(int2(387,0)).w > 0.001 && zsk > 0.05 && zsk < 12.0) {
+      if (GT.x > 0.5) r0.x = min(r0.x, PESGtao.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x);
+      float pxmM = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // px por metro
+      // (19/12, Agustin: "ten en cuenta como puede vibrar no queremos eso") SIN giro al azar por pixel: las 12 lecturas van siempre en
+      // los mismos angulos (el azar por pixel da grano que tiembla cuando la cabeza se mueve); la rampa de cada lectura ya es suave
+      float rotM = 0.26;
+      float occM = 0.0;
+      [unroll] for (int bi = 0; bi < 12; bi++) {
+        float aM = rotM + bi * 0.5235988 * 2.0 + (bi >= 6 ? 0.5235988 : 0.0);
+        float rM = max((bi < 6 ? 0.008 : 0.018) * pxmM, 1.5);
+        float zN = PESLinZ(uvC + float2(cos(aM), sin(aM)) * rM * g_psSystem.m_renderBuffer.zw);
+        occM += saturate((zsk - zN - 0.001) / (bi < 6 ? 0.008 : 0.016));
+      }
+      r0.x *= lerp(1.0, 0.25, saturate(occM / 12.0 * 1.6) * saturate((12.0 - zsk) / 4.0));
+    }
   }
   float aoRaw = saturate(r0.x);
   float3 occRGB = r0.xxx;
@@ -2656,8 +2721,21 @@ void main(
       float VF = 1.0 / (4.0 * (nlW + nvF - nlW * nvF) + 1e-3);
       float wetF = smoothstep(0.22, 0.42, saturate(gmC.x));
       float3 tintF = lerp(float3(1.0, 1.0, 1.0), saturate(r7.xyz) * 2.2, 0.35);
-      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0) * fzTex;
+      // (19/12 tc7k1c, Agustin: "la pelusa no se peina correctamente y no se renderiza con la luz y sombras") tres cosas:
+      //  - PEINADO EN LA LUZ: los pelos bajan por la cara, pero el brillo era el mismo en todas direcciones. Ahora el lobulo sigue al
+      //    pelo (Kajiya-Kay: brilla cuando la bisectriz luz-camara es perpendicular al pelo; el pelo = "abajo" acostado sobre la piel)
+      //  - SOMBRAS: dentro de un hueco de la cara (cavidad de t62) el vello no recibe luz rasante
+      //  - LUZ DE AMBIENTE: solo se encendia con sol directo; a la sombra de la tribuna desaparecia. Ahora un filo tenue con la luz
+      //    de ambiente que llega al pixel (la del motor), solo de canto y solo en la parte a la sombra
+      float3 TzF = -upF - Nsk * dot(-upF, Nsk); TzF = dot(TzF, TzF) > 1e-4 ? normalize(TzF) : float3(0, 0, 0);
+      float thF2 = dot(TzF, HF);
+      float kkF = dot(TzF, TzF) > 0.5 ? lerp(1.0, 1.7 * pow(saturate(1.0 - thF2 * thF2), 3.0), 0.6) : 1.0;
+      float cavF = 1.0 - 0.7 * PesThkCav(uvC);
+      fzTex *= cavF;
+      float fz = min(DF * VF * nlW, 2.0) * 0.10 * fzK * wetF * pesShMn * saturate((40.0 - zskD) / 20.0) * fzTex * kkF;
       r0.xyw += fz * sunF3 * tintF;
+      { float eA = 1.0 - nvF; eA *= eA;
+        r0.xyw += max(pesRawL, 0.0) * tintF * (eA * 0.18 * min(fzK, 2.0) * wetF * (1.0 - 0.8 * pesShMn) * saturate((40.0 - zskD) / 20.0) * min(fzTex, 2.0)); }
       // (08/12 vn3y3i, paso 4 del rehacer de la piel: "brillo y vello a contraluz") LUZ QUE ATRAVIESA LA PELUSA. El lobulo de arriba es
       // el brillo de la superficie de los pelos (blanquecino, de costado). Con el sol DETRAS del jugador la pelusa del borde (mejilla,
       // mandibula, orejas, nuca) se enciende por otra cosa: cada pelo es queratina translucida y la luz lo cruza hacia adelante (como

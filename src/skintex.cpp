@@ -68,6 +68,8 @@ static std::set<BtKey> s_btSeen;
 static BtKey s_btSlotKey[kBtSlots] = {};
 static std::atomic<int> s_btDrawn[kBtSlots];
 static std::atomic<int> s_btDraws{0}, s_btMeasDraws{0}, s_btLogged{0}, s_btValidN{0};
+// (19/12) por que un cuadro del cuerpo no queda valido (log): cuerpos vistos, sin distancia, lejos, con cuadro sin dibujo, con cuadro de otra clave, Presents contados
+static int s_btDgSeen = 0, s_btDgNoDist = 0, s_btDgFar = 0, s_btDgNoDraw = 0, s_btDgKey = 0, s_btDgFrames = 0, s_btDgNewKey = 0;
 
 static bool StOn() { return g_cfg.live[626][0] < 0.5f; }
 static bool BtOn() { return g_cfg.live[722][0] < 0.5f; }   // el cuerpo no depende de la cara (x626)
@@ -483,7 +485,9 @@ static void BodyTexPresent() {
     // eleccion: cuerpos vistos con distancia medida (< 20 m), los 4 mas cercanos; el que ya tenia cuadro conserva con 10 % de ventaja
     struct Cand { BtKey k; float d; int keep; };
     std::vector<Cand> cs;
-    for (const BtKey& k : s_btSeen) { auto it = s_btDist.find(k); if (it == s_btDist.end() || it->second.d > 20.f) continue;
+    s_btDgFrames++;
+    for (const BtKey& k : s_btSeen) { auto it = s_btDist.find(k); s_btDgSeen++; if (it == s_btDist.end()) { s_btDgNoDist++; continue; } if (it->second.d > 20.f) { s_btDgFar++; continue; }
+        if (!s_btSlotOf.count(k)) s_btDgNewKey++;
         auto si = s_btSlotOf.find(k); const int keep = si != s_btSlotOf.end() ? si->second : -1;
         cs.push_back({ k, it->second.d * (keep >= 0 ? 0.9f : 1.0f), keep }); }
     std::sort(cs.begin(), cs.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
@@ -496,7 +500,7 @@ static void BodyTexPresent() {
     for (int sl = 0; sl < kBtSlots; sl++) {
         // valido = el mismo cuerpo tenia este cuadro en este cuadro y se dibujo
         const bool same = has[sl] && drawn[sl] && s_btSlotKey[sl] == nk[sl];
-        if (same) { active++; s_btValidN++; }
+        if (same) { active++; s_btValidN++; } else if (has[sl]) { if (!drawn[sl]) s_btDgNoDraw++; else s_btDgKey++; }
         const float ox = (float)((sl & 1) * kBtCell) / kBtAtlas, oy = (float)((sl >> 1) * kBtCell) / kBtAtlas, A = (float)kBtAtlas;
         // brazos y manos arriba (1024 x 668), muslos abajo izquierda (506 x 344), torso v 0..0.5 abajo derecha (506 x 344); 12 texels entre partes
         const float part[3][8] = { { ox, oy, 1024.f / A, 668.f / A, 0.f, 0.f, 1.f, 1.f },
@@ -511,7 +515,10 @@ static void BodyTexPresent() {
     s_btCur ^= 1; float z[4] = {}; c->ClearRenderTargetView(s_btRtv[s_btCur], z);
     { float mc[4] = { 65504.f, 0, 0, 0 }; c->ClearRenderTargetView(s_mRtv, mc); }
     static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura del cuerpo: %d cuerpos con cuadro valido, %d dibujos en el atlas, %d medidas, %d cuerpos con distancia (ultimos 30 s, cuadros con validez %d)",
-        active, s_btDraws.exchange(0), s_btMeasDraws.exchange(0), (int)s_btDist.size(), s_btValidN.exchange(0)); }
+        active, s_btDraws.exchange(0), s_btMeasDraws.exchange(0), (int)s_btDist.size(), s_btValidN.exchange(0));
+        Log("sss en textura del cuerpo, detalle: %d Presents contados, cuerpos vistos %d (sin distancia %d, a mas de 20 m %d, clave nueva sin cuadro %d), cuadros repartidos sin dibujo %d, con otra clave %d",
+            s_btDgFrames, s_btDgSeen, s_btDgNoDist, s_btDgFar, s_btDgNewKey, s_btDgNoDraw, s_btDgKey);
+        s_btDgFrames = s_btDgSeen = s_btDgNoDist = s_btDgFar = s_btDgNewKey = s_btDgNoDraw = s_btDgKey = 0; }
 }
 
 void SkinTexPresent() { FaceTexPresent(); BodyTexPresent(); }

@@ -18,6 +18,10 @@
 // Fila 339 (contraluz del pelo, la de siempre): x fuerza, y densidad, z grosor maximo en cm, w on. Fila 645.w = 1: sin la translucidez real (14/12).
 Texture2D<float4> g_PesHairStrand : register(t61);
 
+// (19/12 q6o44g) milimetros por pixel en este punto del pelo (lo pone cada pasada del sol con PesHairPxSet; 0 = no se sabe = de cerca)
+static float g_pesHairMmPx = 0.0;
+void PesHairPxSet(float mm) { g_pesHairMmPx = mm; }
+
 struct PesHairS { float3 T; float pig; float jit; bool ok; bool model; };   // model: el pelo es de un modelo con hebras reales (lo marca la DLL, hairtan.cpp)
 
 PesHairS PesHairStrandAt(float2 uvG, SamplerState sp)
@@ -58,6 +62,14 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   float densK = (HT.y > 0.5 ? HT.y : 25.0) / 25.0;
   // la fibra va apoyada en la superficie del peinado
   float3 T = normalize(h.T - N * dot(h.T, N) * 0.5);
+  // (19/12 q6o44g, Agustin: "un resultado mas realista, que llegue hasta mas lejos") DE LEJOS un pixel junta muchas hebras (una hebra mide
+  // ~0.35 mm): el reflejo de cada una, fino y distinto, queda como puntos sueltos que el antialiasing borra y el pelo se ve apagado y sin
+  // forma. Lo que se ve de verdad a distancia es la suma: bandas de brillo mas anchas y suaves que siguen el peinado. farK = 0 de cerca
+  // (menos de 0.5 mm por pixel) .. 1 desde 2.5 mm por pixel: lobulos mas anchos con la misma energia y menos diferencia entre hebras.
+  // Solo modelos con hebras; w645 = 1: como antes.
+  bool mdl0 = h.model && IniParams.Load(int2(645, 0)).w < 0.5;
+  float farK = mdl0 ? saturate((g_pesHairMmPx - 0.5) / 2.0) : 0.0;
+  h.jit = lerp(h.jit, 0.5, 0.7 * farK);
 
   // --- sombra en volumen ---
   float own = smThk >= 0.0 ? 1.0 - smoothstep(maxThk * 0.6, maxThk, smThk) : 1.0;   // lo que tapa el sol esta lejos (tribuna, otro jugador): no es pelo
@@ -106,7 +118,7 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   }
 
   // --- los tres lobulos (Marschner con la aproximacion de Karis) ---
-  float rough = clamp(roughG, 0.24, 0.6) + (h.jit - 0.5) * 0.08;
+  float rough = clamp(roughG, 0.24, 0.6) + (h.jit - 0.5) * 0.08 + 0.16 * farK;
   float shift = 0.035 + (h.jit - 0.5) * 0.05;                               // inclinacion de las escamas de la cuticula, distinta en cada hebra
   float a0 = -2.0 * shift, a1 = shift, a2 = 4.0 * shift;
   float r2 = rough * rough;
@@ -164,13 +176,20 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   if (IniParams.Load(int2(645, 0)).w < 0.5 && od >= 0.0) {
     float nf = min(od, 3.0);
     float af = 0.22 + 0.55 * h.pig * h.pig;                                // parte de la luz que sigue hacia adelante en cada fibra (pelo claro: mucha)
+    // (19/12 q6o44g, Agustin: "mejora la luz que la cruza", "transpaso de la luz") en modelos con hebras: el pelo castano oscuro deja
+    // seguir bastante mas luz roja hacia adelante de lo que daba la cuenta (0.25): con 0.36 + 0.46 pig^2 el mechon a contraluz se enciende
+    // mas hondo (2-3 fibras mas) antes de apagarse.
+    if (mdl0) af = 0.36 + 0.46 * h.pig * h.pig;
     float visMS = (exp(-od * (1.0 - af)) - exp(-od)) * odK;                // llega dispersada (la directa ya esta en visTT)
     float Bm = sqrt(B1 * B1 + 0.05 * nf);                                  // cada fibra abre mas el lobulo
     float Nm = saturate(0.5 - 0.5 * cPhi);                                 // del lado contrario al sol alrededor de la fibra
+    // despues de varias fibras la luz sale abierta alrededor de la hebra, no solo justo del lado contrario al sol: el resplandor se ve
+    // tambien con el sol de costado / tres cuartos atras, que es como casi siempre esta en la cancha
+    float NmW = mdl0 ? lerp(Nm * Nm, Nm, saturate(nf * 0.6)) * 1.5 : Nm * Nm;
     // color de lo que cruza UNA fibra: cerca de la raiz cuadrada del color del pelo (Karis 2016), o sea bastante mas claro que el pelo visto
     // de frente cuando el pelo es oscuro. La cuenta de antes lo dejaba mas oscuro que el propio pelo: en castano casi no se veia el halo.
     float relR = max(relTT, min(0.8 * rsqrt(lum), 4.5));
-    tt = tt * (relR / relTT) + PES_HB_PI * 0.35 * PesHbG(Bm, sL + sV - a1) * Nm * Nm * relR * visMS * gT;
+    tt = tt * (relR / relTT) + PES_HB_PI * 0.35 * PesHbG(Bm, sL + sV - a1) * NmW * relR * visMS * gT;
     float3 sig = lerp(float3(-0.42, 0.0, 0.95), float3(-0.30, 0.0, 0.62), h.pig);   // absorcion relativa al verde: eumelanina (oscuro) .. feomelanina (claro)
     ttC = exp(-sig * (0.18 + 0.24 * nf));
   }

@@ -52,7 +52,38 @@ float PesThkOccAmb(float2 uvG) {
   float4 Q = IniParams.Load(int2(645,0));
   if (Q.x > 0.5 || Q.y < 0.0) return 1.0;
   float4 t = PesThkLoad(uvG);
+  // (19/12 tc7k1c) caras comunes con la cavidad de la quinta textura (A = 0.95): cuencas, aletas de la nariz y comisuras tambien tapan
+  // cielo. Mas suave que el mapa propio (la cavidad sale de las texturas, no de la malla). Va con las micro sombras (y88 on, x88 fuerza)
+  if (t.w > 0.92 && t.w < 0.98) { float4 M = IniParams.Load(int2(88,0)); return (M.y > 0.5 && M.x > 0.0) ? 1.0 - saturate(t.z) * 0.45 * saturate(M.x * 1.4) : 1.0; }
   if (t.w < 0.6 || t.w > 0.9) return 1.0;
   return 1.0 - saturate(t.z) * saturate((Q.y > 0.0 ? Q.y : 0.55) * 1.45);
+}
+// (19/12 tc7k1c, Agustin: "micro sombras para que realmente hagan un cambio visual", "haz que la textura generada quinta sirva para otras
+// cosas", "piensa en las sombras que le faltan a la cara, el brillo y el borde brillo"). Las micro sombras 88 marchaban 6 mm en pantalla:
+// a la resolucion del juego no ven un pliegue de la cara. Ahora la cavidad viene de un mapa en las UV de la cara: el propio (A 0.62..0.88,
+// B = oclusion horneada) o la quinta textura de esa cara (A = 0.95, B = cavidad). 0 = abierto .. 1 = hueco; 0 sin dato.
+float PesThkCav(float2 uvG) {
+  float4 t = PesThkLoad(uvG);
+  return (t.w > 0.6 && t.w < 0.98) ? saturate(t.z) : 0.0;
+}
+// Micro sombra del sol segun el ANGULO de la luz (Chan 2018, "Material advances in Call of Duty WWII": sombra = sat(N.L + 2 ao^2 - 1)):
+// con el sol de frente el hueco se ilumina entero, con el sol rasante se cierra. Es lo que da relieve a la cara con sol de costado.
+// El piso es rojizo (la luz que cruza la piel rellena el hueco), no negro. y88 on, x88 fuerza (0.5 del ini = 0.7 de la cuenta).
+// En caras con mapa propio va a la mitad: PesThkOcc ya les baja el sol parejo.
+float3 PesThkMicro(float2 uvG, float nl) {
+  float4 M = IniParams.Load(int2(88,0));
+  if (M.y < 0.5 || M.x <= 0.0) return 1.0;
+  float4 t = PesThkLoad(uvG);
+  if (t.w < 0.6 || t.w > 0.98) return 1.0;
+  float ao = 1.0 - 0.6 * saturate(t.z) * saturate(M.x * 1.4) * (t.w < 0.9 ? 0.5 : 1.0);
+  float ms = saturate(saturate(nl) + 2.0 * ao * ao - 1.0);
+  return lerp(float3(0.40, 0.26, 0.23), float3(1.0, 1.0, 1.0), ms);
+}
+// Brillo: dentro de un hueco (pliegue de la aleta de la nariz, lagrimal, comisura) no entra el reflejo del sol ni del cielo; sin esto
+// esos pliegues brillan como piel aceitosa. Mismo interruptor (y88 / x88)
+float PesThkSpecOcc(float2 uvG) {
+  float4 M = IniParams.Load(int2(88,0));
+  if (M.y < 0.5 || M.x <= 0.0) return 1.0;
+  return 1.0 - 0.7 * smoothstep(0.15, 0.8, PesThkCav(uvG)) * saturate(M.x * 1.4);
 }
 #endif
