@@ -204,7 +204,9 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     float back = saturate(0.5 - 0.5 * VoL);                                // 0 sol detras de la camara .. 1 sol de frente a la camara
     float visR = od >= 0.0 ? lerp(1.0, exp(-od * 0.5), odK) : 1.0;          // poco pelo entre el sol y la hebra
     float relH = min(0.8 * rsqrt(lum), 4.5);
-    tt += 0.28 * fr * (0.25 + 0.75 * back) * visR * relH * shadowEng * gT;   // (Agustin 11:57: "no tan notorio") a la mitad
+    // (19/12 q6o44g, Agustin: "mejora la luz que la cruza", contraluz) 0.28 -> 0.75: con 0.28 el pelo castano a contraluz quedaba casi negro
+    // con puntitos blancos del reflejo; con 0.75 el borde se enciende calido y del color del pelo (vista pelo_v12_cuatro_luces_contraluz_calida).
+    tt += 0.75 * fr * (0.25 + 0.75 * back) * visR * relH * shadowEng * gT;
     // (la banda de brillo ancha se saco: en mi vista previa dejaba el pelo castano canoso; queda solo el halo de contorno)
   }
   tt = tt / (1.0 + 0.35 * tt);                                             // a contraluz perfecto no quema: el color del pelo se sigue viendo
@@ -239,6 +241,7 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     float g = frac(h.jit * 7.31 + 0.37);                                   // otro numero al azar de la misma hebra
     trtC = exp(-sigT * 0.45) * (0.55 + 1.5 * g * g) * 1.5;                 // dos pasadas por la fibra: mas calido; destellos; x 1.5 (ver R)
     glR = (0.80 + 0.40 * h.jit) * 0.45;
+    { float bk = saturate(0.5 - 0.5 * VoL); glR *= 1.0 - 0.85 * bk * bk; }   // (19/12) a contraluz el reflejo blanco se apaga: no mas puntitos blancos
   }
   dif = lightC * (Dms * visS * msC + PES_HB_PI * TRT * relTRT * visD * gR * trtC + tt * ttC);
   spc = lightC * (PES_HB_PI * (R * glR + sheen) * visD * gR * 1.6);

@@ -751,8 +751,9 @@ static thread_local BrowSaved t_bs;
 // se mide la distancia real a la camara y se eligen las x77 caras MAS CERCANAS que esten a menos de y75 metros (con 10 % de ventaja
 // para las que ya tenian hebras: no titilan cuando dos estan a la par). Solo esas pasan BrowWanted (hebras + borrado de la pintura) y
 // sus pestanas (mismo bloque b5 del objeto en el cuadro). Sin medidas validas (camara desconocida) queda el tope por caras distintas.
-static const int kSelNotes = 128, kSelRing = 3;
-static ID3D11Buffer* s_selStage[kSelRing] = {}; static int s_selW = 0; static int s_selN[kSelRing] = { -1, -1, -1 };
+static const int kSelNotes = 128, kSelRing = 8;   // (19/12) era 3: ver BrowSelPresent
+static ID3D11Buffer* s_selStage[kSelRing] = {}; static int s_selW = 0; static int s_selN[kSelRing] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+static int s_selRead = 0, s_selAgeSum = 0, s_selBusy = 0, s_selLost = 0;   // (19/12) lectura del anillo (para el log del SSS en textura)
 static std::string s_selNoteId[kSelRing][kSelNotes]; static std::atomic<int> s_selCount{0};
 struct SelFace { float d = -1; int frame = -1; float p[3] = {}; };   // (09/12 esonaq) p = posicion medida (pie del modelo) para juntar las partes de una misma cabeza
 static std::mutex s_selMx;
@@ -815,9 +816,10 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
     s_selFallback[id] = s_selFrame; return true;
 }
 // (13/12 tc7k1c) SSS en la textura (skintex.cpp): distancia medida de una cara (vista en los ultimos 20 cuadros) y su posicion
-bool FaceSelInfo(const std::string& id, float* d, float p[3]) {
+// (19/12) maxAge: skintex deja a una cabeza que ya tiene cuadro seguir con una medida vieja (ver skintex.cpp, "se queda con su cuadro")
+bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge) {
     std::lock_guard<std::mutex> lk(s_selMx);
-    auto it = s_selDist.find(id); if (it == s_selDist.end() || s_selFrame - it->second.frame > 20 || it->second.d < 0.f) return false;
+    auto it = s_selDist.find(id); if (it == s_selDist.end() || s_selFrame - it->second.frame > maxAge || it->second.d < 0.f) return false;
     *d = it->second.d; p[0] = it->second.p[0]; p[1] = it->second.p[1]; p[2] = it->second.p[2]; return true;
 }
 // (13/12 359zia) kits_hd: cuantas cabezas hay cerca y a que distancia (para el kit en 4K solo en los N jugadores mas cercanos)
@@ -859,13 +861,23 @@ static void BrowSelPresent() {
     std::lock_guard<std::mutex> lk(s_selMx);   // (08/12 yu3j1e) antes de cambiar de ranura (ver BrowPick)
     int w = s_selW; int n = std::min(s_selCount.exchange(0), kSelNotes);
     s_selNotedNow.clear();
-    s_selN[w] = n; int rd = (w + 1) % kSelRing; int pending = s_selN[rd]; s_selN[rd] = -1; s_selW = rd;
+    // (19/12 tc7k1c, log de Agustin 19/12: "caras sin distancia medida 1799" de 1800, con la anotacion ya separada de las cejas) con 3
+    // ranuras se leia la de 2 cuadros atras y, si la placa iba mas atrasada (4060 al 94 %, el juego encola 3 cuadros), Map devolvia
+    // "todavia dibujando" y la medida se TIRABA: casi nunca habia distancia. Ahora 8 ranuras: cada cuadro se prueban todas las pendientes
+    // (la mas vieja primero) y la que no esta lista se vuelve a probar el cuadro siguiente; solo se tira si la placa va 7 cuadros atrasada
+    s_selN[w] = n; const int nw = (w + 1) % kSelRing;
+    if (s_selN[nw] > 0) s_selLost++;
+    s_selN[nw] = -1; s_selW = nw;
     s_selFrame++;
     for (auto it = s_selFallback.begin(); it != s_selFallback.end();) { if (s_selFrame - it->second > 30 || (int)s_selFallback.size() > BrowMaxFaces()) it = s_selFallback.erase(it); else ++it; }
     s_selObj[1].swap(s_selObj[0]); s_selObj[0].clear();
-    if (pending > 0 && s_selStage[rd] && g_eyeValid) {
+    for (int age = kSelRing - 1; age >= 1 && g_eyeValid; age--) {
+        const int rd = (nw + kSelRing - age) % kSelRing;   // age 1 = la recien cerrada (w)
+        const int pending = s_selN[rd];
+        if (pending <= 0 || !s_selStage[rd]) continue;
         D3D11_MAPPED_SUBRESOURCE m;
-        if (SUCCEEDED(g_dev.imm->Map(s_selStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) {
+        if (FAILED(g_dev.imm->Map(s_selStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) { s_selBusy++; continue; }
+        {
             const float* p = (const float*)m.pData; int good = 0;
             for (int i = 0; i < pending; i++) {
                 const std::string& id = s_selNoteId[rd][i]; if (id.empty()) continue;
@@ -883,7 +895,12 @@ static void BrowSelPresent() {
             g_dev.imm->Unmap(s_selStage[rd], 0);
             if (good > 0) s_selValidFrame = s_selFrame;
         }
+        s_selN[rd] = -1; s_selRead++; s_selAgeSum += age;
     }
+    { static int lt = 0; if (++lt >= 1800) { lt = 0;
+        Log("caras, medida de distancia (30 s): %d leidas (%.1f cuadros de atraso), placa ocupada %d, tiradas %d, caras con distancia %d",
+            s_selRead, s_selRead ? (float)s_selAgeSum / s_selRead : 0.f, s_selBusy, s_selLost, (int)s_selDist.size());
+        s_selRead = s_selAgeSum = s_selBusy = s_selLost = 0; } }
     // elegir: vistas en los ultimos 20 cuadros, a menos de y75 m, las x77 mas cercanas (las que ya estaban, 10 % de ventaja)
     const float maxD = BrowMaxDist(); const int maxN = BrowMaxFaces();
     std::vector<std::pair<float, std::string>> cand;

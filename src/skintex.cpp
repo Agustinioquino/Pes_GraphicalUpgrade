@@ -47,9 +47,10 @@ static std::map<std::string, int> s_idSlot;         // cara -> cuadro (este cuad
 static std::set<std::string> s_seen;                // caras de piel dibujadas en este cuadro
 static bool s_valid[kStSlots] = {}; static std::atomic<int> s_drawn[kStSlots];
 static std::atomic<int> s_skipped{0}, s_noSel{0}, s_validN{0};   // (14/12) diagnostico del log
+static std::atomic<int> s_flips{0}; static float s_slotMem[kStSlots] = {};   // (19/12) cortes de la misma cabeza (log) y peso que sube de a poco
 static std::atomic<int> s_draws{0}, s_logged{0};
 // ---- cuerpo (15/12)
-static const int kBtSlots = 4, kBtAtlas = 2048, kBtCell = 1024, kBtMeasN = 64, kBtRing = 3;
+static const int kBtSlots = 4, kBtAtlas = 2048, kBtCell = 1024, kBtMeasN = 64, kBtRing = 8;   // (19/12) era 3: ver BodyTexPresent
 static ID3D11GeometryShader* s_btGs = nullptr; static ID3D11GeometryShader* s_btMGs = nullptr; static ID3D11PixelShader* s_btMPs = nullptr;
 static ID3D11Texture2D* s_btTex[6] = {}; static ID3D11RenderTargetView* s_btRtv[6] = {}; static ID3D11ShaderResourceView* s_btSrv[6] = {};
 static int s_btCur = 0;
@@ -70,6 +71,7 @@ static std::atomic<int> s_btDrawn[kBtSlots];
 static std::atomic<int> s_btDraws{0}, s_btMeasDraws{0}, s_btLogged{0}, s_btValidN{0};
 // (19/12) por que un cuadro del cuerpo no queda valido (log): cuerpos vistos, sin distancia, lejos, con cuadro sin dibujo, con cuadro de otra clave, Presents contados
 static int s_btDgSeen = 0, s_btDgNoDist = 0, s_btDgFar = 0, s_btDgNoDraw = 0, s_btDgKey = 0, s_btDgFrames = 0, s_btDgNewKey = 0;
+static int s_btDgRead = 0, s_btDgAgeSum = 0, s_btDgBusy = 0, s_btDgLost = 0;   // (19/12) lectura de las medidas: leidas, atraso, placa ocupada, tiradas
 
 static bool StOn() { return g_cfg.live[626][0] < 0.5f; }
 static bool BtOn() { return g_cfg.live[722][0] < 0.5f; }   // el cuerpo no depende de la cara (x626)
@@ -282,7 +284,12 @@ static void FaceTexPresent() {
     std::vector<H> heads;
     for (const auto& id : s_seen) {
         float d = -1.f, p[3] = {};
-        if (!FaceSelInfo(id, &d, p)) { s_noSel++; continue; }   // sin medida de distancia: no entra (las cejas con hebras miden las caras)
+        // (19/12 tc7k1c, videos de Agustin 19/12: "el sss al mover la camara muestra ciertos problemas") al girar la camara la piel saltaba
+        // de palida a rojiza y vuelta en ~0.25 s: si la medida de distancia de una cara llegaba tarde (> 20 cuadros, pasa cuando la placa va
+        // cargada) la cabeza perdia su cuadro, z626 bajaba a 0 y la cara cambiaba de golpe entre el SSS de la textura y la difusion de
+        // pantalla. Ahora una cara que YA tiene cuadro se queda con el con una medida de hasta 4 s (240 cuadros); las nuevas siguen pidiendo 20
+        const int maxAge = s_idSlot.count(id) ? 240 : 20;
+        if (!FaceSelInfo(id, &d, p, maxAge)) { s_noSel++; continue; }   // sin medida de distancia: no entra (las cejas con hebras miden las caras)
         if (d > 8.0f) continue;
         bool joined = false;
         for (auto& h : heads) { float dx = p[0] - h.p[0], dy = p[1] - h.p[1], dz = p[2] - h.p[2];
@@ -303,15 +310,22 @@ static void FaceTexPresent() {
         used[s] = true; slotD[s] = heads[i].d0; newHead[s] = heads[i].head; for (auto& id : heads[i].ids) newIdSlot[id] = s; }
     // valido = la misma cabeza tenia ese cuadro en este cuadro y se dibujo (el resultado difundido es de ella)
     int active = 0;
+    static double s_stLastT = 0; const double stNow = Now(); const float stDt = s_stLastT > 0 ? (float)std::min(stNow - s_stLastT, 0.1) : 0.f; s_stLastT = stNow;
     for (int s = 0; s < kStSlots; s++) {
         bool same = !newHead[s].empty() && drawn[s];
         if (same) { same = false; for (auto& kv : newIdSlot) if (kv.second == s) { auto it = s_idSlot.find(kv.first); if (it != s_idSlot.end() && it->second == s) { same = true; break; } } }
+        if (s_valid[s] && !same && newHead[s] == s_slotHead[s] && !newHead[s].empty()) s_flips++;   // la misma cabeza perdio el cuadro (log)
         s_valid[s] = same; if (same) { active++; s_validN++; }
         // (19/12 tc7k1c, Agustin: "revisa el movimiento de la camara") a 8 m (a zoom normal) la cara salia de golpe del atlas: al acercar /
         // alejar la camara o cambiar el zoom el SSS aparecia y desaparecia de un cuadro a otro. Ahora se va de a poco entre 6 y 8 m
         // (w del cuadro = cuanto; el PS de la cara multiplica)
         const float stFade = std::min(1.0f, std::max(0.02f, (8.0f - slotD[s]) / 2.0f));
-        float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? stFade : 0.0f };
+        // (19/12) una cabeza que entra al cuadro (o vuelve) sube en ~0.4 s en vez de aparecer de golpe; si falta un cuadro suelto, al volver
+        // sigue desde donde estaba (la memoria baja en ~0.4 s). Sin cuadro valido el peso es 0: el atlas de ese cuadro no es de ella
+        if (newHead[s] != s_slotHead[s]) s_slotMem[s] = 0.0f;
+        if (same) s_slotMem[s] = std::min(stFade, s_slotMem[s] + stDt / 0.4f);
+        else s_slotMem[s] = std::max(0.0f, s_slotMem[s] - stDt / 0.4f);
+        float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? std::max(0.02f, s_slotMem[s]) : 0.0f };
         c->UpdateSubresource(s_slotCB[s], 0, nullptr, v, 0, 0);
     }
     for (int s = 0; s < kStSlots; s++) s_slotHead[s] = newHead[s];
@@ -319,7 +333,7 @@ static void FaceTexPresent() {
     g_cfg.live[626][2] = (float)active;   // las pasadas del sol: cerca de estas cabezas sin la difusion de pantalla (pes_skinpen)
     // la E del cuadro siguiente, limpia (la de este cuadro queda para que la cara la compare con la difundida)
     s_cur ^= 1; float z[4] = {}; c->ClearRenderTargetView(s_rtv[s_cur], z);
-    static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s) | Present sin dibujos saltados %d, caras sin distancia medida %d, cuadros con validez %d", active, s_draws.exchange(0), s_skipped.exchange(0), s_noSel.exchange(0), s_validN.exchange(0)); }
+    static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s) | Present sin dibujos saltados %d, caras sin distancia medida %d, cuadros con validez %d, cortes de la misma cabeza %d", active, s_draws.exchange(0), s_skipped.exchange(0), s_noSel.exchange(0), s_validN.exchange(0), s_flips.exchange(0)); }
 }
 
 // ================================================================ CUERPO (15/12 tc7k1c)
@@ -460,14 +474,21 @@ static void BodyTexPresent() {
     for (int i = 0; i < kBtSlots; i++) { drawn[i] = s_btDrawn[i].exchange(0) != 0; any = any || drawn[i]; }
     if (any) RunBlur(c, s_btSrv, s_btRtv, s_btCur, kBtAtlas, kBtCell);
     std::lock_guard<std::mutex> lk(s_mx);
-    // medida: la de este cuadro a su copia; leer la mas vieja (2 cuadros atras) sin esperar
-    const int wr = s_mFrame % kBtRing, rd = (s_mFrame + 1) % kBtRing;
+    // medida: la de este cuadro a su copia; leer sin esperar las copias que la placa ya termino.
+    // (19/12 tc7k1c, log de Agustin 19/12: "cuerpos vistos 1800, sin distancia 1800", siempre) con 3 copias se leia la de 2 cuadros atras
+    // y si la placa iba mas de 2 cuadros atrasada (4060 al 94 %: el juego encola 3) Map devolvia "todavia dibujando" y la medida se TIRABA:
+    // nunca habia distancia y ningun cuerpo tomaba cuadro. Ahora 8 copias: cada cuadro se prueban todas las pendientes (la mas vieja
+    // primero) y una que no esta lista se vuelve a probar el cuadro siguiente; solo se tira si la placa va 7 cuadros atrasada
+    const int wr = s_mFrame % kBtRing;
+    if (!s_btMeasKeys[wr].empty()) { s_btDgLost++; s_btMeasKeys[wr].clear(); }
     if (!s_btMeasIdx.empty()) {
         c->CopyResource(s_mStage[wr], s_mTex);
         s_btMeasKeys[wr].assign(s_btMeasIdx.size(), BtKey{});
         for (auto& kv : s_btMeasIdx) s_btMeasKeys[wr][kv.second] = kv.first;
     } else s_btMeasKeys[wr].clear();
-    if (!s_btMeasKeys[rd].empty() && s_mFrame >= 2) {
+    for (int age = kBtRing - 1; age >= 1; age--) {
+        const int rd = (s_mFrame + kBtRing - age) % kBtRing;
+        if (s_btMeasKeys[rd].empty()) continue;
         D3D11_MAPPED_SUBRESOURCE m{};
         if (SUCCEEDED(c->Map(s_mStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) && m.pData) {
             const uint16_t* h = (const uint16_t*)m.pData;
@@ -477,8 +498,8 @@ static void BodyTexPresent() {
                 if (d > 0.f && d < 60000.f) s_btDist[s_btMeasKeys[rd][i]] = BtDist{ d, 0 };
             }
             c->Unmap(s_mStage[rd], 0);
-        }
-        s_btMeasKeys[rd].clear();
+            s_btMeasKeys[rd].clear(); s_btDgRead++; s_btDgAgeSum += age;
+        } else s_btDgBusy++;
     }
     s_mFrame++;
     for (auto it = s_btDist.begin(); it != s_btDist.end();) { if (++it->second.age > 30) it = s_btDist.erase(it); else ++it; }
@@ -516,8 +537,9 @@ static void BodyTexPresent() {
     { float mc[4] = { 65504.f, 0, 0, 0 }; c->ClearRenderTargetView(s_mRtv, mc); }
     static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura del cuerpo: %d cuerpos con cuadro valido, %d dibujos en el atlas, %d medidas, %d cuerpos con distancia (ultimos 30 s, cuadros con validez %d)",
         active, s_btDraws.exchange(0), s_btMeasDraws.exchange(0), (int)s_btDist.size(), s_btValidN.exchange(0));
-        Log("sss en textura del cuerpo, detalle: %d Presents contados, cuerpos vistos %d (sin distancia %d, a mas de 20 m %d, clave nueva sin cuadro %d), cuadros repartidos sin dibujo %d, con otra clave %d",
-            s_btDgFrames, s_btDgSeen, s_btDgNoDist, s_btDgFar, s_btDgNewKey, s_btDgNoDraw, s_btDgKey);
+        Log("sss en textura del cuerpo, detalle: %d Presents contados, cuerpos vistos %d (sin distancia %d, a mas de 20 m %d, clave nueva sin cuadro %d), cuadros repartidos sin dibujo %d, con otra clave %d | medidas leidas %d (%.1f cuadros de atraso), placa ocupada %d, tiradas %d",
+            s_btDgFrames, s_btDgSeen, s_btDgNoDist, s_btDgFar, s_btDgNewKey, s_btDgNoDraw, s_btDgKey, s_btDgRead, s_btDgRead ? (float)s_btDgAgeSum / s_btDgRead : 0.f, s_btDgBusy, s_btDgLost);
+        s_btDgRead = s_btDgAgeSum = s_btDgBusy = s_btDgLost = 0;
         s_btDgFrames = s_btDgSeen = s_btDgNoDist = s_btDgFar = s_btDgNewKey = s_btDgNoDraw = s_btDgKey = 0; }
 }
 
