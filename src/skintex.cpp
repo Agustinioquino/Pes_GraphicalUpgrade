@@ -276,7 +276,7 @@ static void FaceTexPresent() {
     // cuadros del cuadro siguiente: las caras vistas, juntadas por cabeza (15 cm), las 4 cabezas mas cercanas (las que ya tenian cuadro,
     // 10 % de ventaja: no saltan cuando dos estan a la par)
     std::lock_guard<std::mutex> lk(s_mx);
-    struct H { std::string head; float d; float p[3]; std::vector<std::string> ids; };
+    struct H { std::string head; float d; float p[3]; std::vector<std::string> ids; float d0 = 0.f; };
     std::vector<H> heads;
     for (const auto& id : s_seen) {
         float d = -1.f, p[3] = {};
@@ -290,22 +290,26 @@ static void FaceTexPresent() {
     // la cabeza que ya tenia cuadro (por cualquiera de sus caras) lo conserva
     int keepSlot[64]; const int nh = (int)std::min<size_t>(heads.size(), 64);
     for (int i = 0; i < nh; i++) { keepSlot[i] = -1; for (auto& id : heads[i].ids) { auto it = s_idSlot.find(id); if (it != s_idSlot.end()) { keepSlot[i] = it->second; break; } }
-        if (keepSlot[i] >= 0) heads[i].d *= 0.9f; }
+        heads[i].d0 = heads[i].d; if (keepSlot[i] >= 0) heads[i].d *= 0.9f; }
     std::vector<int> order(nh); for (int i = 0; i < nh; i++) order[i] = i;
     std::sort(order.begin(), order.end(), [&](int a, int b) { return heads[a].d < heads[b].d; });
-    std::string newHead[kStSlots]; std::map<std::string, int> newIdSlot; bool used[kStSlots] = {};
+    std::string newHead[kStSlots]; std::map<std::string, int> newIdSlot; bool used[kStSlots] = {}; float slotD[kStSlots] = {};
     std::vector<int> pending;
     for (int k = 0; k < (int)order.size() && k < kStSlots; k++) { int i = order[k]; int s = keepSlot[i];
-        if (s >= 0 && !used[s]) { used[s] = true; newHead[s] = heads[i].head; for (auto& id : heads[i].ids) newIdSlot[id] = s; } else pending.push_back(i); }
+        if (s >= 0 && !used[s]) { used[s] = true; slotD[s] = heads[i].d0; newHead[s] = heads[i].head; for (auto& id : heads[i].ids) newIdSlot[id] = s; } else pending.push_back(i); }
     for (int i : pending) { int s = -1; for (int j = 0; j < kStSlots; j++) if (!used[j]) { s = j; break; } if (s < 0) break;
-        used[s] = true; newHead[s] = heads[i].head; for (auto& id : heads[i].ids) newIdSlot[id] = s; }
+        used[s] = true; slotD[s] = heads[i].d0; newHead[s] = heads[i].head; for (auto& id : heads[i].ids) newIdSlot[id] = s; }
     // valido = la misma cabeza tenia ese cuadro en este cuadro y se dibujo (el resultado difundido es de ella)
     int active = 0;
     for (int s = 0; s < kStSlots; s++) {
         bool same = !newHead[s].empty() && drawn[s];
         if (same) { same = false; for (auto& kv : newIdSlot) if (kv.second == s) { auto it = s_idSlot.find(kv.first); if (it != s_idSlot.end() && it->second == s) { same = true; break; } } }
         s_valid[s] = same; if (same) { active++; s_validN++; }
-        float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? 1.0f : 0.0f };
+        // (19/12 tc7k1c, Agustin: "revisa el movimiento de la camara") a 8 m (a zoom normal) la cara salia de golpe del atlas: al acercar /
+        // alejar la camara o cambiar el zoom el SSS aparecia y desaparecia de un cuadro a otro. Ahora se va de a poco entre 6 y 8 m
+        // (w del cuadro = cuanto; el PS de la cara multiplica)
+        const float stFade = std::min(1.0f, std::max(0.02f, (8.0f - slotD[s]) / 2.0f));
+        float v[4] = { (float)((s & 1) * kStSlot) / kStAtlas, (float)((s >> 1) * kStSlot) / kStAtlas, (float)kStSlot / kStAtlas, same ? stFade : 0.0f };
         c->UpdateSubresource(s_slotCB[s], 0, nullptr, v, 0, 0);
     }
     for (int s = 0; s < kStSlots; s++) s_slotHead[s] = newHead[s];

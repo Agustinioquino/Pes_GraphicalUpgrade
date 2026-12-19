@@ -1286,6 +1286,7 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                 { const ShaderEntry* svs = Ctx(c).vs;
                   if (t_drawKind == 1 && !g_cfg.bypass && svs && svs->repl && (svs->hash == 0xfaab87ee4ef8b783ULL || svs->hash == 0x455eb97bc2c3a958ULL) && (hash == 0x5ce3ed8702271bc1ULL || hash == 0xce188ae110354aeaULL)) {
                     ID3D11Buffer* scb = nullptr; ID3D11ShaderResourceView* sb = nullptr; ID3D11ShaderResourceView* se = nullptr;
+                    FaceSelNote(c, ex.id);   // (19/12) medir la distancia de esta cara aunque no tenga cejas con hebras (sin medida el SSS en textura no la elige)
                     const int sl = SkinTexPick(ex.id, &scb, &sb, &se);
                     if (scb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &scb); }
                     if (sl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &sb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &se);

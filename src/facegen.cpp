@@ -782,8 +782,12 @@ static ID3D11Buffer* SelVSCB5(ID3D11DeviceContext* c, UINT* first) {
     else c->VSGetConstantBuffers(5, 1, &cb);
     return cb;
 }
-static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
-    if (g_cfg.live[75][2] > 2.5f) return true;   // diagnostico "todas" (z75 = 3): sin tope
+// (19/12 tc7k1c, Agustin: "segui mejorando el sss") la medida de distancia de cada cara (posicion del modelo en b5 -> anillo de lectura)
+// estaba solo dentro de BrowPick: sin cejas con hebras (x74 = 0, o caras con cejas 3D propias como Messi 7511) nadie media y el SSS en
+// textura nunca elegia una cabeza (log: "0 cabezas con cuadro valido ... caras sin distancia medida 28683"). Ahora la anotacion es
+// aparte y la llaman las cejas y el SSS en textura (una vez por cara y cuadro).
+static std::set<std::string> s_selNotedNow;   // caras ya anotadas en la ranura actual (bajo s_selMx)
+static void SelNote(ID3D11DeviceContext* c, const std::string& id) {
     UINT first = 0; ID3D11Buffer* cb = SelVSCB5(c, &first);
     if (cb) {
         D3D11_BUFFER_DESC d; cb->GetDesc(&d); UINT off = first * 16 + 112;
@@ -791,7 +795,7 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
         // y la anotacion (ranura w, indice, texto de la cara) se escribia sin llave mientras Present cambiaba de ranura y leia esos
         // textos. Ahora ranura + indice + texto bajo s_selMx, igual que en Present
         std::lock_guard<std::mutex> lk(s_selMx);
-        int w = s_selW; int i = s_selStage[w] ? s_selCount.fetch_add(1) : kSelNotes;
+        int w = s_selW; int i = (s_selStage[w] && s_selNotedNow.insert(id).second) ? s_selCount.fetch_add(1) : kSelNotes;
         if (i < kSelNotes) {
             if (d.ByteWidth >= off + 16) { D3D11_BOX bx = { off, 0, 0, off + 16, 1, 1 }; c->CopySubresourceRegion(s_selStage[w], 0, (UINT)i * 16, 0, 0, cb, 0, &bx); s_selNoteId[w][i] = id; }
             else s_selNoteId[w][i].clear();
@@ -799,6 +803,11 @@ static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
         s_selObj[0][{ (void*)cb, first }] = id;
         cb->Release();
     }
+}
+void FaceSelNote(ID3D11DeviceContext* c, const std::string& id) { if (!id.empty()) SelNote(c, id); }
+static bool BrowPick(ID3D11DeviceContext* c, const std::string& id) {
+    if (g_cfg.live[75][2] > 2.5f) return true;   // diagnostico "todas" (z75 = 3): sin tope
+    SelNote(c, id);
     std::lock_guard<std::mutex> lk(s_selMx);
     if (s_selFrame - s_selValidFrame <= kSelGap) return s_selOn.count(id) != 0;
     { auto it = s_selFallback.find(id); if (it != s_selFallback.end()) { it->second = s_selFrame; return true; } }   // sin medidas: las x77 caras ya elegidas
@@ -849,6 +858,7 @@ static void BrowSelPresent() {
         g_dev.dev->CreateBuffer(&d, nullptr, &s_selStage[i]); }
     std::lock_guard<std::mutex> lk(s_selMx);   // (08/12 yu3j1e) antes de cambiar de ranura (ver BrowPick)
     int w = s_selW; int n = std::min(s_selCount.exchange(0), kSelNotes);
+    s_selNotedNow.clear();
     s_selN[w] = n; int rd = (w + 1) % kSelRing; int pending = s_selN[rd]; s_selN[rd] = -1; s_selW = rd;
     s_selFrame++;
     for (auto it = s_selFallback.begin(); it != s_selFallback.end();) { if (s_selFrame - it->second > 30 || (int)s_selFallback.size() > BrowMaxFaces()) it = s_selFallback.erase(it); else ++it; }

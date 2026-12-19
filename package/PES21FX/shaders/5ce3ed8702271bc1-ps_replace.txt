@@ -1353,7 +1353,7 @@ void main(
   // del terminador, el borde de la sombra de la nariz y del pelo, la sombra del estadio) entra como luz propia del material (RT4,
   // la misma textura que la luz difusa: la composicion la multiplica por el albedo como al sol). Igual de cerca que de lejos.
   // y626 cuanto (0 = 1); x626 = 1 lo apaga en la DLL
-  if (pesV5 && g_stSlot.w > 0.5) {
+  if (pesV5 && g_stSlot.w > 0.001) {   // (19/12) w = cuanto (se va de a poco entre 6 y 8 m)
     float2 stP = (g_stSlot.xy + saturate(v2.xy) * g_stSlot.z) * 1024.0 - 0.5;
     int2 st0 = int2(floor(stP)); float2 stF = stP - (float2)st0;
     int2 stLo = int2(floor(g_stSlot.xy * 1024.0 + 0.5)), stHi = stLo + int2(511, 511);
@@ -1373,6 +1373,6 @@ void main(
       float3 sD = (sB - sE) / sW;
       if (IniParams.Load(int2(637, 0)).x > 0.5) sD = max(sD, 0.0);
       else sD = max(sD, -0.45 * sE / sW);
-      o4.xyz = sD * (y626 > 0.0 ? y626 : 1.0) * (1.0 - fhMask) * (1.0 - pesEdgeAll); } }
+      o4.xyz = sD * (y626 > 0.0 ? y626 : 1.0) * saturate(g_stSlot.w) * (1.0 - fhMask) * (1.0 - pesEdgeAll); } }
   return;
 }
