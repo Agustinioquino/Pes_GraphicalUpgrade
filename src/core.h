@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 758;   // (15/12 wa64mk) 757 = FOTO EN 2K (supershot.cpp, Ctrl + Alt + K: x = 1 empezar (la DLL lo vuelve a 0), y cuadros 0 = 12, z cuadros de espera 0 = 30, w enfoque 0 = 0.3 / negativo = sin enfoque)
+constexpr int kParamCount = 760;   // (19/12 kwjiz1) 758 = PUENTE DX12, SOMBRA DEL SOL CON TRAZADO DE RAYOS (rtshadow.cpp + pes_rtshadow.hlsli, t64 de las 5 pasadas del sol: x = 1 prende (fila vacia = apagado), y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4); 759 la escribe la DLL (x mascara valida, y modo 1 mismo cuadro / 2 cuadro anterior, z ms de GPU, w miles de triangulos)
+// antes: constexpr int kParamCount = 758;   // (15/12 wa64mk) 757 = FOTO EN 2K (supershot.cpp, Ctrl + Alt + K: x = 1 empezar (la DLL lo vuelve a 0), y cuadros 0 = 12, z cuadros de espera 0 = 30, w enfoque 0 = 0.3 / negativo = sin enfoque)
 // antes: constexpr int kParamCount = 757;   // (15/12 vsm0dc) 723 = PLIEGUES DE LA REMERA SEGUN LA POSE (musculo.cpp ShirtPoseFrame + pes_shirtpose.hlsli, t47 pes_pliegues_remera.dds: x = 1 apaga, y fuerza 0 = 1, z = 1 todas las camisetas (0 = solo tela 2 = Argentina), w prueba 1..5); 724..756 las escribe la DLL (724 cabecera, 725 + i jugador i)
 // antes: constexpr int kParamCount = 723;   // (15/12 tc7k1c) 722 = SSS EN LA TEXTURA DEL CUERPO (skintex.cpp + pes_bodytex_*, aa7d t48 / t49 / b8: x = 1 apaga, y cuanto 0 = 1, z cuerpos con cuadro valido (lo escribe la DLL), w reservado)
 // antes: constexpr int kParamCount = 722;   // (15/12 q6o44g) 721 = MAPA DE OPACIDAD DE 4 CAPAS DEL PELO CON HEBRAS (headshadow.cpp + hooks.cpp HairDomReplay + pes_hairdom.hlsli, t63: x fuerza 0 = 1, y fondo de la ultima capa en mm 0 = 40, w = 1 apaga)
@@ -850,6 +851,9 @@ bool FaceSelInfo(const std::string& id, float* d, float p[3]);
 void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
 int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)
+// (19/12 kwjiz1) puente DX12, prueba 1: sombra del sol con trazado de rayos (rtshadow.cpp, filas 758 / 759)
+bool RtShadowCaptureOn(); bool RtShadowAlloc(UINT verts, ID3D11Buffer** so, UINT* offBytes, ID3D11Buffer** cb); void RtShadowNoteSkip(int why);
+ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c); void RtShadowPresent();
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
