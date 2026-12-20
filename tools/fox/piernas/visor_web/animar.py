@@ -116,20 +116,49 @@ if os.environ.get('SHORT_RS', '1') == '1':
     except Exception as e:
         print('restricciones_short no disponible, short aproximado:', e)
 
+# (20/12 00:3x) la remera y los auxiliares de la pierna con las reglas del juego: restricciones_remera.py (hilo de decompilacion,
+# 3y8oie 9f01c60a: BackConstraint, Deltoid, Sleeve, Trapezius, Collar, Clavicle, Rib, Underarm, Pect, Scapula, Belly*, Hip, Knee,
+# Kneeback, Leg, ThighMain, Thigh). Lugares y ejes de reposo de cada dsk_* = body.skl (las mallas los traen en 0; el skl trae la
+# matriz de armado de cada hueso: X a lo largo, Y adelante, igual que pide la formula). Reemplaza la mitad de giro de mapa() y mi
+# aproximacion de dsk_knee. REMERA_RS=0 = lo viejo.
+RR = None; RR_SET = set()
+SKL = os.environ.get('BODY_SKL', '/home/user/w/piernas/fpk/body.skl')
+def leer_skl(path):
+    import struct
+    d = open(path, 'rb').read(); hdr, n, rec = struct.unpack_from('<3I', d, 0); out = {}
+    for i in range(n):
+        o = hdr + i * rec; no, par = struct.unpack_from('<Ii', d, o); f = struct.unpack_from('<12f', d, o + 8)
+        nm = d[no:d.index(b'\0', no)].decode()
+        out[nm] = ([[f[0], f[1], f[2]], [f[4], f[5], f[6]], [f[8], f[9], f[10]]], (f[3], f[7], f[11]))
+    return out
+if os.environ.get('REMERA_RS', '1') == '1':
+    try:
+        import restricciones_remera as _RR
+        _sk = leer_skl(SKL)
+        _lugR = {h: _sk[h][1] for h in _RR.ORDEN if h in _sk}
+        _c0 = _RR.reposo_visor(BIND)
+        _r0 = _RR.Remera(_c0, _lugR)
+        _M0 = _r0._rig(_r0.cuadro0)
+        _qs = {h: _RR.mat2q(_sk[h][0]) for h in _RR.ORDEN if h in _sk}
+        _EJR = {}
+        for h in _RR.ORDEN:
+            if h not in _qs: continue
+            pad = _RR.PADRE[h]
+            bq = _M0[pad].q if pad in _M0 else _qs.get(pad, _r0.R[pad].q)
+            _EJR[h] = _RR.qn(_RR.qm(_RR.qi(bq), _qs[h]))
+        RR = _RR.Remera(_c0, _lugR, ejes_juego=_EJR); RR_MOD = _RR; RR_SET = set(_RR.HUESOS_SALIDA)
+    except Exception as e:
+        import traceback; traceback.print_exc(); print('restricciones_remera no disponible, remera aproximada:', e)
+
 def matrices(huesos, W, J):
     out = []
+    Mr = RR.matrices(RR.pose(RR_MOD.desde_visor(W, J))) if RR is not None and any(h in RR_SET for h in huesos) else {}
     for h in huesos:
+        if h in Mr: out.append(np.asarray(Mr[h], float).reshape(3, 4)); continue
         a, c, t = mapa(h)
         if c is None: R_ = W[a]; piv = a
         else: R_ = slerp_m(W[a], W[c], t); piv = c
         tr = J[piv] - R_ @ np.array(BIND[piv])
-        if h.startswith('dsk_knee'):
-            # (19/12 22:36, Agustin: "revisar las animaciones en multiples vistas para ver problemas de doblez") con la rodilla muy
-            # doblada (> 100 grados) el frente quedaba cortado por una linea recta: dsk_knee a mitad de giro achica el frente. La rotula
-            # en realidad sale hacia adelante al doblar y la corva se llena de carne: dsk_knee se corre adelante y dsk_kneeback atras,
-            # segun el seno del medio angulo. APROXIMACION del visor (las reglas reales del exe para estos huesos estan pedidas).
-            ang = np.arccos(np.clip((np.trace(W[a].T @ W[c]) - 1) / 2, -1, 1)); k = np.sin(ang / 2) ** 2
-            tr = tr + R_ @ np.array([0.0, -0.004 * k, (-0.008 if 'back' in h else 0.010) * k])
         out.append(np.hstack([R_, tr[:, None]]))
     return np.array(out)   # (n, 3, 4)
 
