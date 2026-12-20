@@ -69,6 +69,7 @@ Texture2D<float4> inShadow : register(t14);         // de la composicion: sombra
 Texture1D<float4> IniParams : register(t120);
 
 #include "pes_common.hlsli"
+#include "pes_headshadow.hlsli"   // t30 (lo enlaza hairown.cpp): lo usa el mapa de opacidad de 4 capas (pes_hairdom.hlsli)
 #include "pes_hair_bsdf.hlsli"
 
 // --- datos del motor que usa la composicion 619b (copias exactas; si cambian alla, cambiarlas aca) ---
