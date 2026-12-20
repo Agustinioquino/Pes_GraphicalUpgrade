@@ -531,7 +531,10 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         float3 act = PesLegActMix(left, PesLegAct(flex, PesLimbFlexB(false, S, Xu, Xl), effL));
         float a4o = typ >= 4 ? PesLegAct4(rest.y < 0.52, act, flex, PesLimbFlexB(false, S, Xu, Xl), effL) : 0.0;   // (19/12 noche) canilla / aductores
         defB = saturate(Wv.x * max(act.y, 0.6 * flex) + Wv.y * max(act.z, 0.6 * flex) + Wv.z * max(act.x, 0.4 * flex) + Wv.w * a4o) * max(L5.y, 0.0);
-        actCode = 528.0 + round(saturate(flex) * 7.0) + 8.0 * round(effL * 7.0);
+        // (20/12 b) la rodilla SIN escalones para las arrugas v2: entero = escalon (0..6) y una parte fina 0..0.45 (el PS hace round(): el
+        // entero no cambia; aa7d la suma para la rodilla de las arrugas). Antes 8 escalones: el pliegue saltaba al doblar.
+        float f7 = saturate(flex) * 7.0, fc7 = min(floor(f7), 6.0);
+        actCode = 528.0 + fc7 + 8.0 * round(effL * 7.0) + 0.45 * (f7 - fc7);
         veinB = 2.0 + (round(act.x * 7.0) + 8.0 * round(act.y * 7.0) + 64.0 * round(act.z * 7.0)) / 1024.0;
         return true;
     }

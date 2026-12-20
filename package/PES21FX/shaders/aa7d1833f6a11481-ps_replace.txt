@@ -425,7 +425,7 @@ void main(
       float lrW = saturate(IniParams.Load(int2(376,0)).w);
       float4 hO = IniParams.Load(int2(417,0)); float hRel = dot(abs(hO), float4(1,1,1,1)) < 1e-4 ? 1.0 : clamp(hO.z, 0.0, 3.0);
       float lrGain = clamp(P305.y / 0.7, 0.0, 2.0) * dGl * (lrK == 1 ? (1.0 + 0.5 * lrW) * hRel : lrK == 3 ? 1.0 : (1.0 + 2.0 * lrW));
-      float la = lrK == 1 ? saturate((lrQ - 520.0) / 7.0) : fmod(lrQ - 528.0, 8.0) / 7.0;
+      float la = lrK == 1 ? saturate((lrQ - 520.0) / 7.0) : (fmod(lrQ - 528.0, 8.0) + saturate(((v1.z - 7.0) * 1200.0 - lrQ) / 0.45)) / 7.0;   // (20/12 b) pierna: + la parte fina de la rodilla (arrugas v2 sin escalones)
       // (08/11) pierna: tension de cada grupo (pes_limbs.hlsli PesLegAct) en v1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
       float na = round((v1.y - 2.0) * 1024.0);
       float3 lact = (lrK == 2 && v1.y > 1.99 && v1.y < 2.6) ? saturate(float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0) : float3(0.3, 0.3, 0.3);
