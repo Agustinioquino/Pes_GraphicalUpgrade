@@ -87,9 +87,27 @@ def pose(rot, rootp, hipsp):
         J[b] = np.array(F[b][0]) if p is None or b == 'hips' else J[p] + W[p] @ (np.array(BIND[b]) - np.array(BIND[p]))
     return W, J
 
+# (19/12 21:2x) el short con las reglas del juego: restricciones_short.py (leido del exe por el hilo de decompilacion) arma los huesos
+# del ruedo (dsk_hem_*) y del short (dsk_pants_*) con las restricciones de PES (HemConstraint, HemFx, HemIx, HemBax, HemODelay, Pants)
+# a partir del muslo y la rodilla de cada cuadro. Modo 'delta': en reposo el short queda exacto y se suma lo que cambia la formula.
+# SHORT_RS=0 vuelve a la aproximacion vieja (mitad de giro del muslo).
+RS = None
+if os.environ.get('SHORT_RS', '1') == '1':
+    try:
+        import restricciones_short as _RS
+        _L = {'dsk_hem': (0.0900, 0.95998, 0.05290), 'dsk_hem_o': (0.19905, 0.86796, 0.06150), 'dsk_hem_f': (0.09335, 0.86539, 0.18625),
+              'dsk_hem_i': (-0.00160, 0.79321, 0.06736), 'dsk_hem_ba': (0.10713, 0.85167, -0.05846), 'dsk_pants': (0.07570, 1.02853, 0.16227)}
+        _L['dsk_hem_o_fake'] = _L['dsk_hem_o']; _L['dsk_hem_i_fake'] = _L['dsk_hem_i']      # lugares del short de Konami (pants_001 / pants_in_sub)
+        _lug = {f'{n}_{s_}': (x * sg, y, z) for s_, sg in (('l', 1), ('r', -1)) for n, (x, y, z) in _L.items()}
+        RS = _RS.Short(_RS.reposo_visor(BIND, _lug)); RS_MOD = _RS
+    except Exception as e:
+        print('restricciones_short no disponible, short aproximado:', e)
+
 def matrices(huesos, W, J):
     out = []
+    Ms = RS.matrices(RS.pose(RS_MOD.desde_visor(W, J))) if RS is not None else {}
     for h in huesos:
+        if h in Ms: out.append(np.asarray(Ms[h], float).reshape(3, 4)); continue
         a, c, t = mapa(h)
         if c is None: R_ = W[a]; piv = a
         else: R_ = slerp_m(W[a], W[c], t); piv = c
