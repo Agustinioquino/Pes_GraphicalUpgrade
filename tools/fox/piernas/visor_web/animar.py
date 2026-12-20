@@ -64,6 +64,7 @@ def mapa(nombre):
     if n == 'sk_chest' or n.split('_')[1] in ('sternum', 'pectoralis', 'scapula', 'trapezius', 'collar'): return ('chest', None, 0)
     if n == 'sk_neck': return ('neck', None, 0)
     if n.startswith('dsk_clavicle'): return ('clav' + S, None, 0)
+    if n.startswith('dsk_sleeve_0'): return ('clav' + S, 'uarm' + S, 0.85)    # borde de la manga: casi todo con el brazo
     if n.split('_')[1] in ('deltoid', 'underarm', 'sleeve') or n.startswith('dsk_upperarm_skin'): return ('clav' + S, 'uarm' + S, 0.5)
     if n.startswith('sk_upperarm') or n.startswith('dsk_upperarm'): return ('uarm' + S, None, 0)
     if n.startswith('dsk_elbow'): return ('uarm' + S, 'farm' + S, 0.5)

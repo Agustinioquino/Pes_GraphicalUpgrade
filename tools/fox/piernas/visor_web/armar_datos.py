@@ -65,14 +65,27 @@ def junta(ps):
         d['F'].append(p['F'].reshape(-1) + o); o += len(p['P'])
     return {k: np.concatenate(v) for k, v in d.items()}
 parts['torso'] = junta(partes[:3]); parts['brazos'] = junta(partes[3:])
+# (19/12 22:10, Agustin: "mostrarme en el visor el kit por encima, solo la camiseta con las mangas") la camiseta nueva del paquete
+# 20261215_remera_argentina (hilo remeras): cuerpo de la remera (2 mallas), mangas cortas y cuello 38. Usa la misma textura del kit.
+REM = os.environ.get('REMERA', '/mnt/project-files/instalar/20261215_remera_argentina/content/remera-arg/')
+CAMISETA = [('shirt_out', [0, 1]), ('sleeve_short_001', [0]), ('collar_038', [0])] if os.path.exists(REM + 'shirt_out.fmdl') else []
+if CAMISETA:
+    n0_ = len(partes); C = REM
+    for f_, ks_ in CAMISETA:
+        for k_ in ks_: agregar('rem_%s_%d' % (f_, k_), f_, k_, {})
+    parts['camiseta'] = junta(partes[n0_:]); print('camiseta', len(parts['camiseta']['P']), 'v')
 # pesos de piel (para las animaciones): 4 huesos por vertice, indices sobre la lista unica de huesos del visor
 OUT_B = '/home/user/w/piernas/modelo/out_B/'
 FUENTE = {'pierna': (OUT_B + 'thigh_short.fmdl', [0]), 'media_corta': (OUT_B + 'socks_short.fmdl', [0]), 'media_normal': (OUT_B + 'socks_middle.fmdl', [0]),
           'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (OUT_B + 'pants_in_sub.fmdl', [0]), 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
           'brazos': (CUERPO + 'cuerpo_u_3.fmdl', [4])}
+FUENTE = {k: [v] for k, v in FUENTE.items()}
+if CAMISETA: FUENTE['camiseta'] = [(REM + f_ + '.fmdl', ks_) for f_, ks_ in CAMISETA]
 huesos = []
-for nm, (path, ks) in FUENTE.items():
-    f = Fmdl(path); ms = meshes(f); I = []; W = []
+for nm, fuentes in FUENTE.items():
+  I = []; W = []
+  for path, ks in fuentes:
+    f = Fmdl(path); ms = meshes(f)
     for k in ks:
         ix = ms[k]['idx']; w = ms[k]['w'].astype(np.float64)
         if w.max() <= 1.0 + 1e-6: w = w * 255.0
@@ -80,10 +93,10 @@ for nm, (path, ks) in FUENTE.items():
         for b in nom:
             if b not in huesos: huesos.append(b)
         I.append(np.vectorize(lambda b: huesos.index(nom[b]) if b < len(nom) else 0)(ix)); W.append(w)
-    I = np.concatenate(I); W = np.concatenate(W); W = W * 255.0 / np.maximum(W.sum(1, keepdims=True), 1e-9)
-    Wi = np.floor(W).astype(np.int64); r = 255 - Wi.sum(1); Wi[np.arange(len(Wi)), W.argmax(1)] += r      # que sumen 255 justo
-    assert len(I) == len(parts[nm]['P']), (nm, len(I), len(parts[nm]['P'])); assert len(huesos) <= 255
-    parts[nm]['I'] = I.astype(np.uint8); parts[nm]['W'] = Wi.astype(np.uint8)
+  I = np.concatenate(I); W = np.concatenate(W); W = W * 255.0 / np.maximum(W.sum(1, keepdims=True), 1e-9)
+  Wi = np.floor(W).astype(np.int64); r = 255 - Wi.sum(1); Wi[np.arange(len(Wi)), W.argmax(1)] += r      # que sumen 255 justo
+  assert len(I) == len(parts[nm]['P']), (nm, len(I), len(parts[nm]['P'])); assert len(huesos) <= 255
+  parts[nm]['I'] = I.astype(np.uint8); parts[nm]['W'] = Wi.astype(np.uint8)
 # (19/12 19:23 Agustin: "no tenes unos botines para cargar") botin original de Konami k0051 (Data\\dt33_g4.cpk; lo extrajo el hilo
 # padre). Esta armado sobre el esqueleto de las animaciones en reposo (pierna recta, tobillo en boots.skl 0.0898, 0.1009, 0.0414) y las
 # mallas de la pierna sobre body.skl (pierna abierta ~7 grados, tobillo 0.194, 0.107, 0.041): se lleva a la pose de las mallas con
@@ -114,7 +127,7 @@ import base64; json.dump({'partes': meta, 'datos': base64.b64encode(bytes(blob))
 CL = os.environ.get('CLIPS', '/home/user/w/anim/clips')
 # (19/12 20:56, Agustin: "podrias incluir mas animaciones gani para probar") clips de partido: tiro, pase, control, gambeta, cabezazo,
 # barrida, festejo, de espaldas, de costado, salto y parado (body_anime_file0 / 1 / 4 / 5 / 7, mapa anim_mtar_mapa.tsv)
-os.system('HUESOS=/tmp/uv/huesos_visor.json python3 %s/animar.py %s %sanim.json caminar=walk_1_1.gani:0.5 trote=run_2_2.gani:0.7 correr=run_3_3.gani:0.9 sprint=run_4_4.gani:1 tiro=kick_long_0_0_instep_y0_000.gani:1 tiro_cr7=kick_long_3_0_instep_y0_000_cristiano.gani:1 pase=kick_short_0_0_inside_y0_000.gani:0.8 control=trap_0_0_000_y0_in.gani:0.6 gambeta=dribble_0_0_000_loop.gani:0.7 cabezazo=head_y09_0_0_000.gani:0.9 barrida=sliding_0_0_000.gani:1 festejo=dm_goal_jog_2_4_dashAirplane_045.gani:0.8 atras=back_2_0.gani:0.6 costado=side_1_1.gani:0.6 salto=avoidjump_3_3.gani:1 quieto=idle_0_1_walk_000_relax.gani:0.3 frenada=dm_move_runStop_3_1_walk_135_sweat.gani:0.5 giro=feintrun_bodyfake_turn_3_3_090_y0_out_Ltouch_ver20.gani:0.9 pase_largo=kick_mid_0_0_inside_y0_000.gani:0.9 conduccion=dribblerun_1_1_000_y0_out_ver10.gani:0.7 caida=fall_lowbody_0_0_000.gani:0.8 empujon=stagger_lowbody_0_0_000_hard.gani:0.8 bicicleta=feint_stepover_0_0_000_y0_ver20.gani:0.8 arquero_ataja=gkcatch_s02_0_0_y00.gani:0.8 arquero_lateral=gkmoveSeriesB_Front_3_3_90.gani:0.8 marca=js_run_2_2_loop_guard_back_main.gani:0.6 festejo_arquero=dm_goal_archer.gani:0.6 festejo_rodillas=dm_goal_allfours_0_3_run_guts_045.gani:0.8 hombro=tackleshoulder_3_0_interrupt_000.gani:0.9 caida_rodando=fall_lowbody_3_0_000_roll.gani:0.9 tropiezo=fall_lowbody_3_0_090_stagger_down.gani:0.9 palomita=fall_lowbody_3_0_180_divehead.gani:0.9 caida_atras=fall_lowbody_0_0_180_roll.gani:0.8 lesion_rueda=dm_injury_tumbleLoop_Rknee.gani:0.6 caida_festejo=dm_goal_Fall_Down01.gani:0.7 caida_sentado=dm_tu_idle_0_0_idle_fallBackWard.gani:0.6 barrida_rueda=fall_lowbody_3_0_000_slide_roll.gani:1 zambullida=fall_lowbody_3_0_090_plunge.gani:0.9 levantarse=riseup_allfours_0_0_000.gani:0.8 parado=kickoff_loop_standstill.gani:0.2 manos_rodillas=dm_miss_idle_0_0_HandOnKnee.gani:0.3' % (os.path.dirname(os.path.abspath(__file__)), CL, O))
+os.system('HUESOS=/tmp/uv/huesos_visor.json python3 %s/animar.py %s %sanim.json caminar=walk_1_1.gani:0.5 trote=run_2_2.gani:0.7 correr=run_3_3.gani:0.9 sprint=run_4_4.gani:1 tiro=kick_long_0_0_instep_y0_000.gani:1 tiro_cr7=kick_long_3_0_instep_y0_000_cristiano.gani:1 pase=kick_short_0_0_inside_y0_000.gani:0.8 control=trap_0_0_000_y0_in.gani:0.6 gambeta=dribble_0_0_000_loop.gani:0.7 cabezazo=head_y09_0_0_000.gani:0.9 barrida=sliding_0_0_000.gani:1 festejo=dm_goal_jog_2_4_dashAirplane_045.gani:0.8 atras=back_2_0.gani:0.6 costado=side_1_1.gani:0.6 salto=avoidjump_3_3.gani:1 quieto=idle_0_1_walk_000_relax.gani:0.3 frenada=dm_move_runStop_3_1_walk_135_sweat.gani:0.5 giro=feintrun_bodyfake_turn_3_3_090_y0_out_Ltouch_ver20.gani:0.9 pase_largo=kick_mid_0_0_inside_y0_000.gani:0.9 conduccion=dribblerun_1_1_000_y0_out_ver10.gani:0.7 caida=fall_lowbody_0_0_000.gani:0.8 empujon=stagger_lowbody_0_0_000_hard.gani:0.8 bicicleta=feint_stepover_0_0_000_y0_ver20.gani:0.8 arquero_ataja=gkcatch_s02_0_0_y00.gani:0.8 arquero_lateral=gkmoveSeriesB_Front_3_3_90.gani:0.8 marca=js_run_2_2_loop_guard_back_main.gani:0.6 festejo_arquero=dm_goal_archer.gani:0.6 festejo_rodillas=dm_goal_allfours_0_3_run_guts_045.gani:0.8 hombro=tackleshoulder_3_0_interrupt_000.gani:0.9 caida_rodando=fall_lowbody_3_0_000_roll.gani:0.9 tropiezo=fall_lowbody_3_0_090_stagger_down.gani:0.9 palomita=fall_lowbody_3_0_180_divehead.gani:0.9 caida_atras=fall_lowbody_0_0_180_roll.gani:0.8 lesion_rueda=dm_injury_tumbleLoop_Rknee.gani:0.6 caida_festejo=dm_goal_Fall_Down01.gani:0.7 caida_sentado=dm_tu_idle_0_0_idle_fallBackWard.gani:0.6 barrida_rueda=fall_lowbody_3_0_000_slide_roll.gani:1 zambullida=fall_lowbody_3_0_090_plunge.gani:0.9 levantarse=riseup_allfours_0_0_000.gani:0.8 parado=kickoff_loop_standstill.gani:0.2 manos_rodillas=dm_miss_idle_0_0_HandOnKnee.gani:0.3 rabona=feintrun_ballroll_rabona_3_3_f022_y0_out_ver03.gani:0.9 tijera=feintrun_ballroll_scissors_3_3_045_y0_Ltouch_out_ver03.gani:0.9 sombrero=feintrun_chapeau_3_3_135_y0_in_ver20.gani:0.9 boomerang=feintrun_boomerang_3_3_f180_y2_out.gani:0.9 bloqueo_vuelo=block090_3_0_y02_000_fishdive.gani:0.9 caida_rodilla=fall_lowbody_3_0_180_diveknee.gani:0.9 quite=tacklefoot_near_0_0_000.gani:0.9 agarron=tacklehold_waist_3_0_020_falldown.gani:0.9 arquero_vuelo=gkdeflect_s02_0_0_y04_long.gani:0.9 arquero_suelo=gkcollapsing_s02b01_2_0_y04.gani:0.9 cabezazo_palomita=head_y09_sidle_3_0_000_far_rear_dive.gani:0.9 tres_dedos=kick_mid_0_0_outside_y0_000.gani:0.9 festejo_deslizar=dm_goal_Knee_slide01.gani:0.7 festejo_baile=dm_goal_ivoryCoastDance.gani:0.7' % (os.path.dirname(os.path.abspath(__file__)), CL, O))
 if os.environ.get('SOLO_MODELO'): sys.exit()
 # (19/12 19:42 Agustin: "que el visor cargue las texturas en la mas alta calidad posible") las texturas de la pierna salen DIRECTO
 # de los .ftex del juego, a su tamano completo (4096) y SIN volver a comprimir (webp sin perdida): el visor muestra los mismos

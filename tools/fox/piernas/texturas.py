@@ -308,6 +308,17 @@ if __name__ == '__main__':
             rk_ = np.hypot(mx_, my_); fk_ = 0.12 * np.tanh(rk_ / 0.12) / np.maximum(rk_, 1e-6)
             fk_ = wkz * (1 - fk_); nx_ = nx_ - fk_ * mx_; ny_ = ny_ - fk_ * my_; del mx_, my_, rk_, fk_
             print('rodilla: pendiente p99 en la zona %.3f' % float(np.percentile(np.hypot(nx_, ny_)[wkz > 0.9], 99)))
+        if RODILLA and os.environ.get('SURCO', '1') == '1':
+            # (19/12 21:58, Agustin, vista de normales: "esa linea tan fuerte en la rodilla habria que bajarle la intensidad, rodilla
+            # derecha"; 21:56: "una rodilla si tiene detalle parejo con suavidad y en la otra no") MEDIDO: el surco del escaneo al costado
+            # de la rotula derecha tiene pendiente 0.5 en la parte "ordenada" del relieve (lo que queda al promediar 1 mm: 1-12 mm de
+            # ancho), 12 veces la mediana de la zona (0.04); el limite anterior (4-35 mm a 0.12) no lo agarraba entero. Se limita suave
+            # esa parte ordenada a SURCO_LIM en las dos rodillas: los poros (desordenados, se anulan al promediar) no se tocan.
+            LS = float(os.environ.get('SURCO_LIM', '0.13'))
+            cx_ = RB.nb(nx_, mf_, 5.0) - RB.nb(nx_, mf_, 60.0); cy_ = RB.nb(ny_, mf_, 5.0) - RB.nb(ny_, mf_, 60.0)
+            rk_ = np.hypot(cx_, cy_); fk_ = wkz * (1 - LS * np.tanh(rk_ / LS) / np.maximum(rk_, 1e-6))
+            print('surco de la rodilla: pendiente ordenada p99 %.3f max %.3f -> limite %.2f' % (float(np.percentile(rk_[wkz > 0.9], 99)), float(rk_[wkz > 0.9].max()), LS))
+            nx_ = nx_ - fk_ * cx_; ny_ = ny_ - fk_ * cy_; del cx_, cy_, rk_, fk_
         nx_ = np.where(mask, nx_, bx); ny_ = np.where(mask, ny_, by)
         r_ = np.hypot(nx_, ny_); k_ = np.minimum(1.0, 0.92 / np.maximum(r_, 1e-6)); nx_ *= k_; ny_ *= k_
         nm = np.stack([nx_, ny_, np.sqrt(np.maximum(0, 1 - nx_ ** 2 - ny_ ** 2))], -1)
@@ -356,7 +367,21 @@ if __name__ == '__main__':
     F = Ftex(open(tex_path('thigh_trm'), 'rb').read()); w_, h_ = F.mip_size(0)
     TRB = float(os.environ.get('TRM_BASE', '0.128'))
     tr = TRB + 0.030 * carne + 0.025 * hueco - 0.040 * hueso + 0.020 * np.clip(cav, -1, 1) - 0.015 * np.clip(-cav, 0, 1)
-    tr = push_pull(np.clip(tr, 0.08, 0.18)[..., None], mask)[..., 0]
+    # (19/12 21:56, Agustin: "el mapa de translucidez es un poco pobre") ahora parte del GROSOR REAL horneado de la pierna
+    # (tools/sss_mapas/hornear_grosor_pierna.py: mm de carne que cruza la luz y mm de piel sobre el hueso): tobillo, Aquiles, bordes
+    # de la rotula y tendones de la corva dejan pasar mas; tibia, rotula, maleolos y condilos casi nada. Encima, la anatomia de antes
+    # a la mitad, el relieve fino (pliegues = piel mas fina) y un moteado de 2-6 mm (capilares). TRM_GROSOR=0 = como antes.
+    GV = os.environ.get('GROSOR_PNG', '/mnt/project-files/body_mod/grosor_sss_pierna_20261219/grosor_visor.png')
+    if os.environ.get('TRM_GROSOR', '1') == '1' and os.path.exists(GV):
+        g_ = np.asarray(Image.open(GV).convert('RGB').resize((N, N), Image.BICUBIC)).astype(np.float32) / 255
+        mm_g = g_[..., 0] ** 2 * 120.0; hu_g = np.clip(g_[..., 1] * 40.0 / 12.0, 0, 1)
+        thin = np.clip((118.0 - mm_g) / 70.0, 0, 1) * (0.35 + 0.65 * hu_g)
+        mot = gaussian_filter(np.random.default_rng(81).standard_normal((N // 4, N // 4)).astype(np.float32), 2.2) - gaussian_filter(np.random.default_rng(82).standard_normal((N // 4, N // 4)).astype(np.float32), 6.0)
+        mot = np.asarray(Image.fromarray(mot / (mot.std() + 1e-9)).resize((N, N), Image.BICUBIC))
+        tr2 = 0.100 + 0.082 * thin - 0.022 * (1 - hu_g) + 0.5 * (tr - TRB) + 0.010 * np.clip(cav, -1, 1) + 0.005 * mot
+        print('trm con grosor: media %.3f p5 %.3f p95 %.3f (antes media %.3f p5 %.3f p95 %.3f)' % (tr2[mask].mean(), *np.percentile(tr2[mask], [5, 95]), tr[mask].mean(), *np.percentile(tr[mask], [5, 95])))
+        tr = tr2 + (TRB - tr2[mask].mean())          # misma media que antes: no cambia cuanta luz cruza en total, cambia donde
+    tr = push_pull(np.clip(tr, 0.06, 0.20)[..., None], mask)[..., 0]
     tr = tr.reshape(h_, N // h_, w_, N // w_).mean((1, 3))
     tr = np.clip(tr + (np.random.default_rng(8).random(tr.shape) - 0.5) * (1.0 / 63), 0, 1)
     F.mips = MTP.encode_chain(F, np.stack([tr, tr, tr, np.ones_like(tr)], -1)); open(out + 'thigh_trm.ftex', 'wb').write(F.to_bytes())
