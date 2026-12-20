@@ -28,7 +28,7 @@ float PesMudFbm(float2 p) { return 0.55 * PesMudNoise(p) + 0.28 * PesMudNoise(p 
 // gotas del salpicado (q en cm, n celdas por cm); 0..1
 float PesMudSplat(float2 q, float n, float dens, float sd) {
     float2 g = q * n, c = floor(g), f = frac(g); float s = 0.0;
-    [unroll] for (int j = -1; j <= 1; j++) [unroll] for (int i = -1; i <= 1; i++) {
+    [loop] for (int j = -1; j <= 1; j++) [loop] for (int i = -1; i <= 1; i++) {
         float2 cc = c + float2(i, j);
         if (PesMudHash(cc, sd) > dens) continue;
         float R = 0.09 + 0.33 * PesMudHash(cc, sd + 3.0) * PesMudHash(cc, sd + 3.0);
@@ -77,6 +77,17 @@ PesMud PesLegMud(float3 pr, float dirt, float wet, float hf) {
     m.splat = sp;
     return m;
 }
+// solo el alto del barro pegado (para el normal: 4 evaluaciones por pixel; el salpicado es fino y queda en el color)
+float PesLegMudH(float3 p, float dirt) {
+    float k = saturate(dirt);
+    float2 q; float zone, low; PesMudFrame(p, q, zone, low);
+    if (zone <= 0.01) return 0.0;
+    float n = PesMudFbm(q * 0.55) * 0.75 + 0.25 * PesMudFbm(q * 2.3 + 17.0);
+    float front = 1.05 - 0.95 * k * saturate(zone);
+    float body = smoothstep(front, front - 0.10, 1.0 - n);
+    float thick = body * (0.35 + 0.65 * smoothstep(0.0, 0.25, (1.0 - n) - front + 0.10));
+    return 0.00060 * thick * (0.6 + 0.4 * PesMudFbm(q * 6.0));
+}
 // x760: cuanto (0 = 1, hasta 2; negativo apaga)
 float PesMudGain() { float g = IniParams.Load(int2(760, 0)).x; return g < 0.0 ? 0.0 : (g > 0.0 ? min(g, 2.0) : 1.0); }
 // color: barro mojado oscuro, seco claro y polvoriento; devuelve el albedo nuevo
@@ -99,8 +110,8 @@ void PesMudNormal(float3 pr, float dirt, float wet, float hf, float3 dPx, float3
     if (pr.x < 0.0) { eu.x = -eu.x; ev.x = -ev.x; }
     float3 p = float3(abs(pr.x), pr.y, pr.z);
     float e = clamp(pix, 0.0003, 0.0012);
-    float hu = (PesLegMud(p + e * eu, dirt, wet, hf).height - PesLegMud(p - e * eu, dirt, wet, hf).height) / (2.0 * e);
-    float hv = (PesLegMud(p + e * ev, dirt, wet, hf).height - PesLegMud(p - e * ev, dirt, wet, hf).height) / (2.0 * e);
+    float hu = (PesLegMudH(p + e * eu, dirt) - PesLegMudH(p - e * eu, dirt)) / (2.0 * e);
+    float hv = (PesLegMudH(p + e * ev, dirt) - PesLegMudH(p - e * ev, dirt)) / (2.0 * e);
     nxy += clamp(float2(-hu * ts.x, -hv * ts.y) * 2.2 * fade, -0.45, 0.45);
     float l2 = dot(nxy, nxy); if (l2 > 0.94) nxy *= rsqrt(l2 / 0.94);
 }
