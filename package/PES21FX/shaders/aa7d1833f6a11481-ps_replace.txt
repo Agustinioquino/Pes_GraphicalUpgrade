@@ -214,6 +214,7 @@ void main(
   float vrArm = vrBody ? saturate((abs(pR.x) - 0.20) / 0.05) * step(1.0, pR.y) * (1.0 - vrTm) : 0.0;
   float4 dbgC = PesDbgCuerpo();   // (16/11) x519: el torso se ve a traves (pes_debug_cuerpo.hlsli)
   if (vrTm > 0.5 && PesDbgSeeThrough(dbgC, v0.xy)) discard;
+  float3 dbgAct = float3(-1.0, -1.0, -1.0); float dbgRel = -1.0;   // (20/12 tc7k1c) z519 = 4 / 5: tension por grupo y fuerza del relieve (vista Debug)
   if (vrBody && v5.w > 3.0) discard;   // (06/12 r6b39o) pecho / espalda tapados por la camiseta (VS: o5.w + 4 * PesTorsoHide)
   float vrDefK = P285.z > 0.0 ? P285.z : 1.0, vrTexK = P285.y > 0.0 ? P285.y : 1.0;
   // (26/10) los normal maps propios de TorsoBody (4096: torsob_nrm, arm_nrm, thigh_nrm) tienen el verde al reves para el juego:
@@ -299,7 +300,7 @@ void main(
       float4 stH = IniParams.Load(int2(194,0)); int stI = (int)round(v6.w) - 1000;
       if (stH.y > 0.5 && stI >= 0 && stI < min((int)(stH.x + 0.5), 20)) { float dP = IniParams.Load(int2(195 + 3 * stI, 0)).w; if (dP > 0.01) defM = clamp(dP, 0.0, 3.0); }
     }
-    { float lbQ6 = round((v1.z - 7.0) * 1200.0); if (!(lbQ6 > 515.5 && lbQ6 < 527.5)) defM += lbDef; }   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi (06/12: en la mano x = cierre del dedo, no definicion)
+    { float lbQ6 = round((v1.z - 7.0) * 1200.0); if (!(lbQ6 > 515.5 && lbQ6 < 527.5)) defM += lbDef; } dbgRel = defM;   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi (06/12: en la mano x = cierre del dedo, no definicion)
     // (26/10) variantes: torso 1 - 0.75 robusto; brazos 1 + 0.10 atletico - 0.50 robusto (el atletico ya marca con la malla y los
     // mapas delta; con mas definicion las sombras del normal map se veian manchadas). (26/10 d) torso atletico +0.15 -> 0 y brazo
     // +0.20 -> +0.10: sumado a la malla y a la definicion del jugador llegaba a 80 grados en el esternon (manchas negras)
@@ -437,6 +438,7 @@ void main(
         lact = float3(aB, saturate(max(aTr, 0.5 * aB * aFx)), saturate(max(aFx, 0.6 * aFl)));
         lrGain *= clamp(IniParams.Load(int2(263,0)).x, 0.0, 2.0);
       }
+      dbgAct = lact;
       float2 lc = PesLimbRelief(lrK, pR.xyz, la, lact, hpDPx, hpDPy, hpDUx, hpDUy, lrGain, r2.xy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy));
       lrCav = lc.x * (lrK == 1 ? 0.5 : lrK == 3 ? 0.35 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
       if (lrK == 2) lrTense = PesLegTense(float3(abs(pR.x), pR.y, pR.z), lact) * saturate(lrGain);
@@ -871,6 +873,12 @@ void main(
     }
   }
   o0.xyz = PesDbgColor(dbgC, o0.xyz, dbgTex, v2.xy, vrTm > 0.5 ? 0 : (vrArm > 0.5 ? 1 : 2));   // (16/11) z519: cuadricula de costuras / solo la textura
+  {   // (20/12 tc7k1c, Agustin: "valores de normales, relieve, tension") z519 = 3 normal final, 4 tension de cada grupo (rojo cuadriceps / biceps, verde isquios / triceps, azul gemelo / antebrazo; gris = sin dato), 5 relieve (rojo definicion / 3, verde venas, azul mascara de venas)
+    int dbm = (int)(dbgC.z + 0.5);
+    if (dbm == 3) o0.xyz = normalize(r0.xyz) * 0.5 + 0.5;
+    else if (dbm == 4) o0.xyz = dbgAct.x < -0.5 ? float3(0.18, 0.18, 0.18) : dbgAct;
+    else if (dbm == 5) o0.xyz = dbgRel < -0.5 ? float3(0.18, 0.18, 0.18) : float3(saturate(dbgRel / 3.0), saturate(lbVein), saturate(lbVM));
+  }
   o0.w = 1;
   r0.w = abs(r0.x) + abs(r0.y);
   r0.w = r0.w + abs(r0.z);
