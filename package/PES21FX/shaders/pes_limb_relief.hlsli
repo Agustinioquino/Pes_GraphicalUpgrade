@@ -200,43 +200,12 @@ float PesLegWrinkle(float3 r, float fl, out float oc, out float g) {
 float PesLegH(float3 p, float flex, float3 act, out float crease) {
     crease = 0.0;
     float s, th; PesLegFrame(p, s, th);
-    // (08/11) cada grupo se marca con su tension (al correr, saltar, patear: la velocidad de la rodilla y el esfuerzo), tono base 0.55
-    float kq = 0.55 + 0.95 * act.x;   // cuadriceps
-    float kh = 0.55 + 0.95 * act.y;   // isquios
-    float kc = 0.55 + 0.95 * act.z;   // gemelos
-    float h = 0.0, q = 0.0;
-    // cuadriceps
-    q += 0.0016 * PesLrG((s - 0.075) / 0.030) * PesLrG(PesLrDth(th, -55.0) / 24.0);          // vasto interno (la gota)
-    q += 0.0010 * PesLrG((s - 0.160) / 0.060) * PesLrG(PesLrDth(th, 70.0) / 30.0);           // vasto externo
-    q += 0.0008 * PesLrG((s - 0.200) / 0.070) * PesLrG(th / 18.0);                           // recto anterior
-    q -= 0.0005 * PesLrG(PesLrDth(th, 32.0) / 7.0) * PesLrWin(s, 0.10, 0.32);                // surco recto / vasto externo
-    q -= 0.0004 * PesLrG(PesLrDth(th, -28.0) / 7.0) * PesLrWin(s, 0.12, 0.32);               // surco recto / vasto interno
-    float rv = length(float2((s - 0.080) / 0.042, PesLrDth(th, -55.0) / 34.0));
-    q -= 0.0004 * PesLrG((rv - 1.0) / 0.22) * smoothstep(0.045, 0.07, s);                    // borde de arriba de la gota
-    h += kq * q;
-    h -= 0.0006 * PesLrG(PesLrDth(th, 100.0) / 9.0) * PesLrWin(s, 0.06, 0.32);               // banda de afuera del muslo
-    // isquios
-    float hm = -0.0005 * PesLrG(PesLrDth(th, 180.0) / 9.0) * PesLrWin(s, 0.08, 0.30);        // separacion de los isquios
-    hm += 0.0007 * (PesLrG(PesLrDth(th, 140.0) / 10.0) + PesLrG(PesLrDth(th, -140.0) / 10.0)) * PesLrWin(s, -0.005, 0.10);   // tendones detras de la rodilla
-    h += kh * hm;
-    // rodilla (hueso: siempre igual)
-    h -= 0.0005 * PesLrG((s - 0.045) / 0.012) * PesLrG(th / 22.0);                           // hoyuelo arriba de la rotula
-    float2 pt = float2((s - 0.008) / 0.022, th / 24.0);
-    h += 0.0012 * exp(-dot(pt, pt));                                                         // rotula (pow con base negativa da NaN)
-    float rp = length(float2((s - 0.008) / 0.024, th / 26.0));
-    h -= 0.0004 * PesLrG((rp - 1.15) / 0.20) * (1.0 - smoothstep(0.02, 0.035, s));          // borde de la rotula (abajo y costados)
-    h += 0.0006 * PesLrG(th / 7.0) * PesLrWin(s, -0.065, -0.015);                            // tendon rotuliano
-    h += 0.0006 * PesLrG((s + 0.035) / 0.012) * (PesLrG(PesLrDth(th, 22.0) / 9.0) + PesLrG(PesLrDth(th, -22.0) / 9.0));   // grasa a los costados
-    h += 0.0005 * PesLrG((s + 0.075) / 0.012) * PesLrG(th / 10.0);                           // tuberosidad de la tibia
-    h -= 0.0006 * PesLrG(s / 0.030) * PesLrG(PesLrDth(th, 180.0) / 35.0);                    // hueco de atras de la rodilla
-    // canilla y gemelos
-    h += 0.0005 * PesLrG(PesLrDth(th, -12.0) / 6.0) * PesLrWin(s, -0.22, -0.09);             // arista de la tibia
-    h += 0.0007 * PesLrG((s + 0.12) / 0.05) * PesLrG(PesLrDth(th, 35.0) / 18.0);             // tibial anterior
-    float hc = 0.0018 * PesLrG((s + 0.13) / 0.045) * PesLrG(PesLrDth(th, -150.0) / 24.0);    // gemelo interno
-    hc += 0.0013 * PesLrG((s + 0.10) / 0.040) * PesLrG(PesLrDth(th, 148.0) / 20.0);          // gemelo externo
-    hc -= 0.0005 * PesLrG(PesLrDth(th, 180.0) / 7.0) * PesLrWin(s, -0.20, -0.04);            // entre las dos cabezas
-    hc -= 0.0004 * PesLrG(PesLrDth(th, 110.0) / 7.0) * PesLrWin(s, -0.20, -0.07);            // borde de afuera del gemelo
-    h += kc * hc;
+    // (20/12 c tc7k1c, Agustin: "creo que quedaron unas arrugas viejas de las piernas que hicimos mucho antes que nunca me cerraron")
+    // FUERA el relieve dibujado del 08/11 (cuadriceps con la gota y sus surcos, banda de afuera, separacion de los isquios, rotula con su
+    // borde y hoyuelo, grasa, tuberosidad, hueco de la corva, arista de la tibia, tibial, gemelos con sus surcos): se sumaba a la pierna
+    // nueva, que ya trae esa anatomia en la malla y en thigh_nrm, y con x3 en la luz y x4 en la teselacion salian surcos y cratera
+    // falsos. Queda solo lo del visor aprobado: ligamentos, tendones y arrugas v2 de la rodilla.
+    float h = 0.0;
     // pliegues de la pose: (20/12 b) arrugas v2 (PesLegWrinkle, las del visor); las dos lineas rectas del 08/11 quedan fuera
     float lwOc, lwG; float hw = PesLegWrinkle(p, flex, lwOc, lwG);
     // (08/11 j) en los bordes de la malla (tobillo con la media / el botin, arriba con el short) se apaga: un surco cortado en seco se ve

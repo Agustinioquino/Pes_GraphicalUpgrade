@@ -148,6 +148,9 @@ struct DynState {
     // espacio del modelo), su velocidad, el lugar de la masa del cuadro anterior y su velocidad, y la salida (jJ: lo que va al shader)
     float thP[2][3], shP[2][3], thQ[2][4], thRq[2][4], shQ[2][4], shRq[2][4], thRt[2][3], shRt[2][3]; volatile unsigned thSeq[2], shSeq[2];
     unsigned jSeq[2]; float jAcc[2], jX[2][12][3], jV[2][12][3], jP[2][12][3], jPv[2][12][3], jJ[2][12][3], jEm[2], jVy; unsigned char jOk[2];
+    // (20/12 c) tension por la POSE, como el visor (animar.py clip()): tobillo y cadera de cada pierna en el modelo, piso (el tobillo mas
+    // bajo reciente), velocidad del tobillo suavizada; sirve donde el personaje no se traslada (Editar, festejos en el lugar)
+    float pAnk[2][3], pAnkSpd[2], pFloor; unsigned char pAnkOk[2], pFloorOk;
 };
 static const int kDynFb = 64;   // esqueletos que no se sabe de que personaje son (por puntero)
 static DynState s_dyn[kCharSlots + kDynFb];
@@ -1098,6 +1101,50 @@ static void ArmMoments(DynState& d, float dt, float run, float accel, float land
         d.amom[sd] = best;
     }
 }
+// (20/12 c tc7k1c, Agustin: "la inercia ni el sss ni un monton de cosas parece que funcionan") TENSION POR LA POSE, la del visor
+// (tools/fox/piernas/visor_web/animar.py clip() + posar()). Antes la tension salia solo de la velocidad / aceleracion del personaje en el
+// piso: en el Editar (la animacion en el lugar) y en todo lo que no traslada al personaje quedaba en el tono base (0.10 / 0.08 / 0.12
+// en toda la prueba del 20/12) y los grupos, la contraccion, la aspereza / translucidez y el rebote mas duro no hacian nada.
+//   apoyo = tobillo cerca del piso; atras / adelante = tobillo detras / delante de la cadera; fl = rodilla en grados.
+//   cuadriceps 0.12 + 0.88 apoyo (1 - 0.35 atras) + 0.30 adelante en el aire con la rodilla poco doblada
+//   isquios    0.12 + 0.55 adelante en el aire + 0.50 apoyo sin ir atras + 0.35 rodilla muy doblada
+//   gemelo     0.10 + 0.25 apoyo + 0.75 apoyo con el tobillo atras (despegue)
+// por el esfuerzo como el visor: x (0.25 + 1.05 esfuerzo) (1 - 0.8 reposo), esfuerzo y reposo por la velocidad del tobillo en el modelo.
+static float PoseSm(float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
+static bool LegPoint(const DynState& d, int sd, int hu, const float* p, float* o) {
+    if (!d.thOk[sd] || !d.shOk[sd]) return false;
+    const float xs = sd == 0 ? 1.0f : -1.0f;
+    const float pr[3] = { xs * p[0], p[1], p[2] };
+    float r[3] = { pr[0] - (hu ? d.shRt[sd][0] : d.thRt[sd][0]), pr[1] - (hu ? d.shRt[sd][1] : d.thRt[sd][1]), pr[2] - (hu ? d.shRt[sd][2] : d.thRt[sd][2]) }, t0[3], t1[3];
+    QRotInv(hu ? d.shRq[sd] : d.thRq[sd], r, t0); QRot(hu ? d.shQ[sd] : d.thQ[sd], t0, t1);
+    for (int c = 0; c < 3; c++) o[c] = (hu ? d.shP[sd][c] : d.thP[sd][c]) + t1[c];
+    return true;
+}
+static void LegPoseAct(DynState& d, float dt, float out[2][3]) {
+    for (int sd = 0; sd < 2; sd++) out[sd][0] = out[sd][1] = out[sd][2] = 0.0f;
+    float ank[2][3], hip[2][3]; bool ok[2];
+    for (int sd = 0; sd < 2; sd++) ok[sd] = LegPoint(d, sd, 1, kLegTob, ank[sd]) && LegPoint(d, sd, 0, kLegCad, hip[sd]);
+    if (!ok[0] && !ok[1]) { d.pAnkOk[0] = d.pAnkOk[1] = 0; d.pFloorOk = 0; return; }
+    float lo = 1e9f; for (int sd = 0; sd < 2; sd++) if (ok[sd]) lo = (std::min)(lo, ank[sd][1]);
+    d.pFloor = d.pFloorOk ? (std::min)(lo, d.pFloor + 0.05f * dt) : lo; d.pFloorOk = 1;   // el piso sube despacio (saltos), baja enseguida
+    for (int sd = 0; sd < 2; sd++) {
+        if (!ok[sd]) { d.pAnkOk[sd] = 0; continue; }
+        float v = 0.0f;
+        if (d.pAnkOk[sd]) { float dd = 0.0f; for (int c = 0; c < 3; c++) dd += (ank[sd][c] - d.pAnk[sd][c]) * (ank[sd][c] - d.pAnk[sd][c]); v = (std::min)(sqrtf(dd) / dt, 12.0f); }
+        d.pAnkSpd[sd] = d.pAnkOk[sd] ? d.pAnkSpd[sd] + (v - d.pAnkSpd[sd]) * (1.0f - expf(-dt / 0.6f)) : 0.0f;
+        memcpy(d.pAnk[sd], ank[sd], sizeof ank[sd]); d.pAnkOk[sd] = 1;
+        const float hz = 0.5f * ((ok[0] ? hip[0][2] : hip[1][2]) + (ok[1] ? hip[1][2] : hip[0][2]));   // cadera = medio de las dos
+        const float dz = ank[sd][2] - hz, fl = KneeFlex(d, sd) * 1.7f * 57.2958f;
+        const float apoyo = 1.0f - PoseSm(0.015f, 0.075f, ank[sd][1] - d.pFloor), atras = PoseSm(0.0f, 0.22f, -dz), adel = PoseSm(0.05f, 0.30f, dz);
+        const float q = 0.12f + 0.88f * apoyo * (1.0f - 0.35f * atras) + 0.30f * adel * (1.0f - apoyo) * (1.0f - PoseSm(40.0f, 90.0f, fl));
+        const float h = 0.12f + 0.55f * adel * (1.0f - apoyo) + 0.50f * apoyo * (1.0f - atras) + 0.35f * PoseSm(70.0f, 125.0f, fl);
+        const float c = 0.10f + 0.25f * apoyo + 0.75f * apoyo * PoseSm(-0.06f, 0.16f, -dz);
+        const float sp = 0.5f * ((d.pAnkOk[0] ? d.pAnkSpd[0] : 0.0f) + (d.pAnkOk[1] ? d.pAnkSpd[1] : 0.0f));
+        const float ef = std::clamp((sp - 0.4f) / 2.6f, 0.0f, 1.0f), reposo = 1.0f - std::clamp((sp - 0.15f) / 0.6f, 0.0f, 1.0f);
+        const float k = (0.25f + 1.05f * ef) * (1.0f - 0.8f * reposo);
+        out[sd][0] = std::clamp(q * k, 0.0f, 1.0f); out[sd][1] = std::clamp(h * k, 0.0f, 1.0f); out[sd][2] = std::clamp(c * k, 0.0f, 1.0f);
+    }
+}
 static void LegMoments(float dt) {
     if (dt <= 0.0f) return;
     for (int i = 0; i < kCharSlots; i++) {
@@ -1110,6 +1157,7 @@ static void LegMoments(float dt) {
         if (d.vy < -1.5f) d.land = 1.0f; else if (d.land > 0.5f && d.vy > -0.4f) d.land = 0.45f; else d.land = (std::max)(0.0f, d.land - dt / 0.35f);
         const float landK = d.land < 0.5f ? std::clamp(d.land / 0.45f, 0.0f, 1.0f) : 0.0f;
         ArmMoments(d, dt, run, accel, landK);
+        float pa[2][3]; LegPoseAct(d, dt, pa);   // (20/12 c) tension por la pose (visor)
         for (int sd = 0; sd < 2; sd++) {
             const bool ok = d.thOk[sd] && d.shOk[sd];
             const float k = ok ? KneeFlex(d, sd) : 0.0f;
@@ -1130,6 +1178,7 @@ static void LegMoments(float dt) {
             qa = (std::max)({ qa, 0.65f * m[1], 0.85f * m[2], 0.80f * m[4], 0.70f * m[5], 1.00f * m[6], 0.60f * m[7], 0.95f * m[8] });
             ha = (std::max)({ ha, 0.85f * m[3], 0.55f * m[4], 0.45f * m[6] + 0.5f * m[3], 0.35f * m[5] });
             ca = (std::max)({ ca, 0.45f * m[1], 1.00f * m[2], 0.80f * m[5], 0.95f * m[7], 0.50f * m[8] });
+            qa = (std::max)(qa, pa[sd][0]); ha = (std::max)(ha, pa[sd][1]); ca = (std::max)(ca, pa[sd][2]);   // (20/12 c) la pose (visor)
             const float tgt[3] = { std::clamp(qa, 0.0f, 1.0f), std::clamp(ha, 0.0f, 1.0f), std::clamp(ca, 0.0f, 1.0f) };
             for (int g = 0; g < 3; g++) { const float tau = tgt[g] > d.act[sd][g] ? 0.05f : 0.30f; d.act[sd][g] += (tgt[g] - d.act[sd][g]) * (1.0f - expf(-dt / tau)); }
             int best = 0; float bv = 0.35f;
