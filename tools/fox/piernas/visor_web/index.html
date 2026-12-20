@@ -220,8 +220,8 @@ button:hover { border-color: var(--tenue); }
   <section class="pest" id="p-luz">
       <div class="sub">Luz</div>
       <div>
-        <div class="fila"><label class="rotulo" for="l-giro">Giro de la luz</label><output id="l-giro-v">-35°</output></div>
-        <input type="range" id="l-giro" min="-180" max="180" value="-35">
+        <div class="fila"><label class="rotulo" for="l-giro">Giro de la luz</label><output id="l-giro-v">-55°</output></div>
+        <input type="range" id="l-giro" min="-180" max="180" value="-55">
       </div>
       <div>
         <div class="fila"><label class="rotulo" for="l-alto">Altura de la luz</label><output id="l-alto-v">38°</output></div>
@@ -388,7 +388,7 @@ void main(){
       float pr = aP.y < 0.545 ? smoothstep(0.34, 0.44, aP.y) * (1.0 - smoothstep(0.50, 0.545, aP.y)) : smoothstep(0.545, 0.59, aP.y) * (1.0 - smoothstep(0.64, 0.74, aP.y));
       p += n * c * pr * (-0.009 * exp(-d1 * d1) + 0.004 * exp(-d2 * d2)); }
   }
-  if (uCont == 2) p += n * 0.008 * (1.0 - smoothstep(0.98, 1.10, aP.y));     // la camiseta va por fuera del short: el faldon se separa 8 mm (el short del visor es el de camiseta adentro)
+  if (uCont == 2) p += n * 0.014 * (1.0 - smoothstep(1.02, 1.14, aP.y));     // la camiseta va por fuera del short: el faldon se separa 8 mm (el short del visor es el de camiseta adentro)
   if (uSG == 1 && uMedia > 0.0) { float d1 = (aP.y - (uMedia - 0.012)) / 0.007, d2 = (aP.y - (uMedia + 0.007)) / 0.008; p += n * (-0.0012 * exp(-d1 * d1) + 0.0007 * exp(-d2 * d2)); }
   vec3 sp = vec3(0.0), sn = vec3(0.0), st = vec3(0.0), sb = vec3(0.0); vWc = vec3(0.0); float wsel = 0.0;
   for (int j = 0; j < 4; j++) {
@@ -739,11 +739,11 @@ void main(){
     vec3 Ld = normalize(uLd[i]); float ndl = dot(N, Ld); vec3 dif;
     if (uTipo==0 && uModo==0) {
       vec3 epi = exp(-2.0 * uMel * vec3(1.2, 2.6, 4.4)) / exp(-2.0 * 0.03 * vec3(1.2, 2.6, 4.4));   // melanina del tono: se come el verde y azul de la luz que entra y sale
-      vec3 w = vec3(0.50,0.22,0.14) * (0.4 + 1.2*trans) * uSSS * gHueso * mix(vec3(1.0), epi, 0.5) * (1.0 - cubB);   // el barro tapa: sin luz bajo la piel ahi
+      vec3 w = vec3(0.34,0.15,0.10) * (0.4 + 1.2*trans) * uSSS * gHueso * mix(vec3(1.0), epi, 0.5) * (1.0 - cubB);   // el barro tapa: sin luz bajo la piel ahi
       vec3 nn = mix(vec3(ndl), vec3(dot(Nr,Ld), dot(Ngr,Ld), ndl), clamp(uSSS, 0.0, 1.0));
       dif = clamp((nn + w)/(1.0 + w), 0.0, 1.0);
-      dif += vec3(0.55,0.16,0.08) * trans * p3(dot(-Ld, V)) * 0.6 * uTras * (gThin >= 0.0 ? epi : vec3(1.0));
-      if (gThin > 0.0) dif += vec3(0.60, 0.13, 0.05) * epi * (gThin * sqrt(gThin)) * uGros * uTras * 0.35 * clamp(0.3 - ndl, 0.0, 1.0);   // luz que cruza lo fino (Aquiles, tobillo, bordes) del lado en sombra
+      dif += vec3(0.55,0.20,0.11) * trans * p3(dot(-Ld, V)) * 0.30 * smoothstep(0.35, -0.05, ndl) * uTras * (gThin >= 0.0 ? epi : vec3(1.0));
+      if (gThin > 0.0) dif += vec3(0.60, 0.18, 0.08) * epi * (gThin * sqrt(gThin)) * uGros * uTras * 0.22 * clamp(0.3 - ndl, 0.0, 1.0) * p3(max(dot(-Ld, V), 0.0) * 0.7 + 0.3);   // luz que cruza lo fino (Aquiles, tobillo, bordes) del lado en sombra
     } else dif = vec3(clamp((ndl+0.12)/1.12, 0.0, 1.0));
     vec3 H = normalize(Ld+V); float ndh = max(dot(N,H),0.0); float ndv = max(dot(N,V),1e-3);
     float F = 0.028 + (1.0-0.028)*p5(1.0-dot(H,V));
@@ -817,7 +817,7 @@ let sucio = true, partes = null, T = null, P = null, U = null, anim = null, texH
 const FABRICA = {sss: 1, tras: 1, rel: 1, brillo: 1, rug: 1, sudor: 0, gotas: 0.6, gros: 1, barro: 0, barroH: 0.4, pasto: 0, herida: 0, expo: 1, pelusa: 0.6, tono: 0, sombra: 1};
 const est = {media: 'media_corta', kit: 'arg', short: true, shortExe: true, botin: true, torso: false, camiseta: true, zona: 'todo', venas: 0.68, modo: 0, malla: false, solomalla: false,
   hueso: -1, esf: true, mov: true, rebote: 1, arr: 1, lig: 1, seguir: true, tonoP: 3, mus: new Array(12).fill(0), musMan: false, clip: '', vel: 1, t: 0, pausa: false, auto: true, act: [0, 0, 0, 0, 0], sin: true, fuerza: 1, actL: [0, 0, 0, 0, 0], actR: [0, 0, 0, 0, 0],
-  luz: {giro: -35, alto: 38, fuerza: 1, amb: 1, relleno: 1, camara: true}, ...FABRICA};
+  luz: {giro: -55, alto: 38, fuerza: 1, amb: 1, relleno: 1, camara: true}, ...FABRICA};
 async function main() {
   if (!gl) { $('carga').textContent = 'Este navegador no tiene WebGL 2.'; return; }
   const [mj, aj, mu] = await Promise.all([fetch('modelo_datos.json').then(r => r.json()), fetch('anim.json').then(r => r.json()).then(async a => { if (a.partes === 2) Object.assign(a.clips, (await fetch('anim2.json').then(r => r.json())).clips); return a; }), fetch('musculos.json').then(r => r.json())]);
@@ -992,13 +992,13 @@ function dibujar() {
   const kr = norm(cross([0,1,0], kd)), ku = cross(kd, kr);
   const rel = (x, y, z) => norm([kr[0]*x+ku[0]*y+kd[0]*z, kr[1]*x+ku[1]*y+kd[1]*z, kr[2]*x+ku[2]*y+kd[2]*z]);
   const Ld = [kd, rel(0.95, -0.35, 0.25), rel(0.55, 0.15, -0.95)];
-  const Lc = [[2.3, 2.2, 2.05].map(x => x*L.fuerza), [0.42, 0.46, 0.55].map(x => x*L.relleno), [1.1, 1.05, 1.0].map(x => x*L.relleno)];
+  const Lc = [[2.3, 2.2, 2.05].map(x => x*L.fuerza), [0.46, 0.47, 0.50].map(x => x*L.relleno), [1.1, 1.05, 1.0].map(x => x*L.relleno)];
   const arg = est.kit === 'arg', lista = [[partes.pierna, 0, [T.piel, T.pielN, T.pielS, T.pielT, T.venas], null, true]];
   if (est.media) lista.push([partes[est.media], 1, [arg ? T.kit : null, T.mediaN], [0.9, 0.9, 0.91], true]);
   if (est.botin && partes.botin) lista.push([partes.botin, 3, T.bot, null, true]);
   if (est.short) lista.push([partes.short, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91], false]);
   if (est.camiseta && partes.camiseta) lista.push([partes.camiseta, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91], false]);
-  if (est.torso) lista.push([partes.torso, 2, T.torso, null, false], [partes.brazos, 2, T.brazo, null, false]);
+  if (est.torso) { if (!(est.camiseta && partes.camiseta)) lista.push([partes.torso, 2, T.torso, null, false]); lista.push([partes.brazos, 2, T.brazo, null, false]); }   // con camiseta el juego no dibuja el pecho: solo brazos
   const f = est.fuerza;
   const LVP = m4mul(new Float32Array([1/1.05,0,0,0, 0,1/1.05,0,0, 0,0,-1/3,0, 0,0,-1,1]), lookAt([kd[0]*3, 0.85+kd[1]*3, kd[2]*3], [0, 0.85, 0], Math.abs(kd[1]) > 0.98 ? [0,0,1] : [0,1,0]));   // ortografica: 2.1 m de lado, 0 a 6 m... centrada en el cuerpo
   if (est.sombra > 0 && est.modo === 0) {

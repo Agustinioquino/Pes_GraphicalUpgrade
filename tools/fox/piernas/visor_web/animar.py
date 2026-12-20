@@ -50,7 +50,7 @@ def mapa(nombre):
     if n in ('sk_leg_l', 'sk_leg_r') or n.startswith('dsk_leg'): return ('knee' + s, None, 0)
     if n.startswith('sk_foot') or n.startswith('dsk_foot'): return ('foot' + s, None, 0)
     if n.startswith('dsk_knee'): return ('thigh' + s, 'knee' + s, 0.5)
-    if n.startswith('dsk_hip_'): return ('pelvis', 'thigh' + s, 0.5)
+    if n.startswith('dsk_hip_'): return ('pelvis', 'thigh' + s, 0.2)    # (19/12 22:24) faldon de la camiseta y cadera: con 0.5 el muslo arrastraba el faldon y se abria sobre el short
     # (19/12 20:27, Agustin: "hacer que el short siga las piernas como pasa en el juego") los huesos del ruedo del short (dsk_hem_*)
     # iban fijos a la pelvis: el short quedaba quieto y el muslo lo atravesaba. Ahora giran con el muslo alrededor de la cadera:
     # adelante casi todo (el muslo lo empuja al subir), atras menos (cuelga). Es una aproximacion: en el juego los mueve su
@@ -123,6 +123,13 @@ def matrices(huesos, W, J):
         if c is None: R_ = W[a]; piv = a
         else: R_ = slerp_m(W[a], W[c], t); piv = c
         tr = J[piv] - R_ @ np.array(BIND[piv])
+        if h.startswith('dsk_knee'):
+            # (19/12 22:36, Agustin: "revisar las animaciones en multiples vistas para ver problemas de doblez") con la rodilla muy
+            # doblada (> 100 grados) el frente quedaba cortado por una linea recta: dsk_knee a mitad de giro achica el frente. La rotula
+            # en realidad sale hacia adelante al doblar y la corva se llena de carne: dsk_knee se corre adelante y dsk_kneeback atras,
+            # segun el seno del medio angulo. APROXIMACION del visor (las reglas reales del exe para estos huesos estan pedidas).
+            ang = np.arccos(np.clip((np.trace(W[a].T @ W[c]) - 1) / 2, -1, 1)); k = np.sin(ang / 2) ** 2
+            tr = tr + R_ @ np.array([0.0, -0.004 * k, (-0.008 if 'back' in h else 0.010) * k])
         out.append(np.hstack([R_, tr[:, None]]))
     return np.array(out)   # (n, 3, 4)
 
