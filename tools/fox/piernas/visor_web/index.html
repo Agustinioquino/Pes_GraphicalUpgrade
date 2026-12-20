@@ -672,6 +672,10 @@ void main(){
     Nr = nrm(textureLod(tN, vUV, 4.5).rg*2.0-1.0 + dv*0.3, Ng, T, Bt);
     Ngr = nrm(textureLod(tN, vUV, 2.0).rg*2.0-1.0 + dv*0.6, Ng, T, Bt);
     alb *= mix(vec3(1.0), vec3(0.93,0.95,0.99), clamp(vena, 0.0, 1.0)*0.5);
+    // (19/12 21:56, Agustin: "al mapa de venas le falta mucho detalle de otras propiedades de la piel") la vena hinchada no es solo
+    // relieve: la piel estirada encima queda mas lisa y brillante, pierde los poros, y deja pasar menos luz roja (sangre venosa)
+    { float vk = clamp(vena * 1.6, 0.0, 1.0); rough = mix(rough, rough * 0.72, vk); spec = mix(spec, min(spec * 1.35, 1.0), vk); trans *= 1.0 - 0.35 * vk;
+      tn = mix(tn, textureLod(tN, vUV, 2.5).rg*2.0-1.0 + dv, vk * 0.6); N = nrm(tn, Ng, T, Bt); }
   } else {
     if (uHasN==1) { tn = texture(tN, vUV).rg*2.0-1.0; N = nrm(tn, Ng, T, Bt); }
     spec = 0.18; rough = 0.8; trans = 0.0;
