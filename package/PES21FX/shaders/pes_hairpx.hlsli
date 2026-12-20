@@ -31,6 +31,8 @@ float3 PesHpxViewToWorld(float3 dV)   // direccion en la vista de la camara -> m
   return normalize(mul(mul(dV, PesHpxInv3(Mvw)), Mw));
 }
 
+// (20/12 q6o44g) marca de la pasada propia del pelo por dibujo (la enlaza hooks.cpp solo en el dibujo guardado; sin enlazar vale 0)
+cbuffer PESHairOwnMark : register(b12) { float4 g_pesHoMark; }
 // cp = posicion de recorte (x, y, z, w); tV = costado de la cinta (vista), bV = largo de la hebra (vista); devuelve el factor de cobertura
 float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col)
 {
@@ -63,6 +65,10 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   float sgn = side * (along >= 0.0 ? 1.0 : -1.0);
   cp.xy += perp * (push * sgn) / hv * cp.w;
   if (dom) return saturate(trueH / want);   // en el mapa sin piso: es la cobertura que se suma
+  // (20/12 q6o44g) PASADA PROPIA DEL PELO (fila 802): la cobertura real sin piso ni trama. El G-buffer (02f1 / c75f) se queda solo con lo
+  // que cubre medio pixel o mas; el resto de la hebra lo dibuja la pasada propia con transparencia. Solo en los dibujos que la DLL guardo
+  // para repetir (marca b12 = 1, hairown.cpp HairOwnArm): los demas siguen con la trama de siempre y nunca les falta nada.
+  if (g_pesHoMark.x > 0.5) return saturate(trueH / max(want, 0.5));
   float cov = max(saturate(trueH / want), 0.35);   // piso 0.35 (antes 0.1: trama visible sin TAA)
   // (15/12 q6o44g, Agustin 22:54: "el antialiasing con el pelo de hebras de messi hace que se pierda calidad de lejos y de media
   // distancia") la trama de cobertura cambia de lugar en cada cuadro y el TAA del juego recorta la historia con el vecindario: en vez de

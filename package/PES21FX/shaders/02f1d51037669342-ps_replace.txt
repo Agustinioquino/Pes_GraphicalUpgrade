@@ -62,6 +62,7 @@ Texture2D<float4> g_tex_mesh : register(t15);
 // 3Dmigoto declarations
 #define cmp -
 Texture1D<float4> IniParams : register(t120);
+cbuffer PESHairOwnMark : register(b12) { float4 g_pesHoMark; }   // (20/12 q6o44g) marca de la pasada propia del pelo (hairown.cpp; sin enlazar = 0)
 Texture2D<float4> StereoParams : register(t125);
 
 
@@ -292,6 +293,9 @@ void main(
   // para todas las hebras, asi que hebras encimadas con cobertura c tapaban solo esa fraccion c y de lejos se veia la piel. Cada
   // hebra corre el umbral segun su numero: encimadas suman cobertura 1 - (1 - c)^n como el pelo real.
   if (v1.z > 0.002 && v1.z < 0.25) r6.y = frac(r6.y + round(v1.z * 255.0) * 0.618034);
+  // (20/12 q6o44g) pasada propia del pelo: solo en el dibujo que la DLL guardo para repetir (marca b12, hairown.cpp) va sin trama y en el
+  // G-buffer queda solo la hebra que cubre medio pixel o mas; el resto lo dibuja la pasada propia despues de la composicion
+  if (v1.z > 0.002 && v1.z < 0.25 && g_pesHoMark.x > 0.5) r6.y = 0.5;
   r0.xy = -r6.xy + r4.xy;
   r0.xy = cmp(r0.xy < float2(0,0));
   r0.x = (int)r0.y | (int)r0.x;
