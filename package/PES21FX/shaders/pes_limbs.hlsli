@@ -357,7 +357,36 @@ float PesLegBulge(uint vid, float3 rest) {
 // (pantorrilla, cuadriceps, isquios; menos canilla y aductores) se queda atras del movimiento de la pierna en este cuadro, en la
 // direccion en que se movio (al costado si la pierna va al costado). Se resta lo que se movio la cadera (hueso del muslo de la
 // cabecera de t126: el jugador que corre no cuenta, solo la pierna que se balancea). Tope 4 mm, nada en rodilla / tobillo / bordes.
-// El rebote de vuelta (resorte que oscila despues de frenar) necesita estado entre cuadros: lo hace la DLL (pedido al hilo padre).
+// El rebote de vuelta (resorte que oscila despues de frenar) necesita estado entre cuadros: lo hace la DLL (musculo.cpp LegSprings).
+// (20/12 b) REBOTE de la DLL: t123 [1 + 5*64 + 8 n + 4 lado + g] = corrimiento de la carne del grupo g en el espacio de reposo de su
+// hueso (0 isquios, 1 gemelo, 2 cuadriceps en el muslo S.x; 3 aductores en el muslo; la canilla (canal w debajo de la rodilla) usa el
+// del gemelo a 35 %, en la pierna S.y). Se gira con la matriz del hueso (ya trae el giro del jugador). Sin la tabla larga: solo arrastre.
+float3 PesLegSpring(bool left, float s, float4 Wv, float4 S) {
+    uint ne = 0, st = 0; g_effort.GetDimensions(ne, st);
+    if (ne < 1 + 13 * 64) return 0.0;
+    float4 H = g_effort[0];
+    if (H.y < 0.5 || H.z < 0.5) return 0.0;
+    bool skE = g_vsObject.m_useWeightCount.x != 0;
+    float3 b0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
+    float3 b0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
+    float3 wp = PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, skE);
+    int n = min((int)(H.x + 0.5), 64);
+    float bd = 1.96; int bi = -1;
+    [loop] for (int i = 0; i < n; i++) {
+        float2 dd = wp.xz - g_effort[1 + i].xz;
+        float d2 = dot(dd, dd);
+        if (d2 < bd) { bd = d2; bi = i; }
+    }
+    if (bi < 0) return 0.0;
+    int r0 = 1 + 5 * 64 + 8 * bi + (left ? 0 : 4);
+    float4 J0 = g_effort[r0], J1 = g_effort[r0 + 1], J2 = g_effort[r0 + 2], J3 = g_effort[r0 + 3];
+    float wl = saturate(2.0 * Wv.w), below = 1.0 - smoothstep(-0.02, 0.02, s);   // canal w: abajo canilla, arriba aductores
+    float3 vt = saturate(2.0 * Wv.x) * J0.w * J0.xyz + saturate(2.0 * Wv.z) * J2.w * J2.xyz + wl * (1.0 - below) * J3.w * J3.xyz;
+    float3 vs = (saturate(2.0 * Wv.y) + 0.35 * wl * below) * J1.w * J1.xyz;
+    float3 o = mul(PesBoneR(PesBone(true, (int)round(S.x))), vt) + mul(PesBoneR(PesBone(true, (int)round(S.y))), vs);
+    float ol = length(o);
+    return ol > 0.008 ? o * (0.008 / ol) : o;
+}
 float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     float kc = clamp(M3.x, 0.0, 2.0);
@@ -377,10 +406,12 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     int ib = (int)round(S.x);
     dpos -= PesBoneT(PesBone(true, ib)) - PesBoneT(PesBone(false, ib));
     float dl = length(dpos);
-    if (dl < 1e-5) return 0.0;
     float4 g = IniParams.Load(int2(761, 0));                          // x761: cuanto (0 = 1, hasta 2; negativo apaga)
     float gk = g.x < 0.0 ? 0.0 : (g.x > 0.0 ? min(g.x, 2.0) : 1.0);
-    return -(dpos / dl) * min(0.05 * dl, 0.004) * m * kc * gk;
+    float3 drag = dl < 1e-5 ? 0.0 : -(dpos / dl) * min(0.05 * dl, 0.004) * m;
+    // rebote de la DLL: con su propia mascara por grupo (Wv), el mismo borde (fE) y la rodilla quieta
+    float3 spr = PesLegSpring(left, s, Wv, S) * fE * (1.0 - 0.8 * exp(-s * s / (0.03 * 0.03)));
+    return (drag + spr) * kc * gk;
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en
