@@ -74,10 +74,15 @@ if CAMISETA:
     for f_, ks_ in CAMISETA:
         for k_ in ks_: agregar('rem_%s_%d' % (f_, k_), f_, k_, {})
     parts['camiseta'] = junta(partes[n0_:]); print('camiseta', len(parts['camiseta']['P']), 'v')
+# (20/12 00:5x, revision de las 55 animaciones) con la camiseta por fuera el juego usa el short "pants_out_sub" (remera afuera), no
+# "pants_in_sub" (remera adentro): 1 cm mas fino adelante y 3 mm mas bajo. Con el de adentro la cintura asomaba por los costados de la
+# camiseta al levantar la pierna. SHORT_FMDL=pants_in_sub = el de antes.
+SHORT_F = os.environ.get('SHORT_FMDL', 'pants_out_sub' if CAMISETA else 'pants_in_sub'); SHORT_DIR = '/home/user/w/piernas/fpk/'
+C = SHORT_DIR; n0_ = len(partes); agregar('short_x', SHORT_F, 0, {}); parts['short'] = {k_: partes[n0_][k_] for k_ in ('P', 'N', 'T', 'B', 'UV')}; parts['short']['F'] = partes[n0_]['F'].reshape(-1); print('short', SHORT_F, len(parts['short']['P']), 'v')
 # pesos de piel (para las animaciones): 4 huesos por vertice, indices sobre la lista unica de huesos del visor
 OUT_B = '/home/user/w/piernas/modelo/out_B/'
 FUENTE = {'pierna': (OUT_B + 'thigh_short.fmdl', [0]), 'media_corta': (OUT_B + 'socks_short.fmdl', [0]), 'media_normal': (OUT_B + 'socks_middle.fmdl', [0]),
-          'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (OUT_B + 'pants_in_sub.fmdl', [0]), 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
+          'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (SHORT_DIR + SHORT_F + '.fmdl', [0]), 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
           'brazos': (CUERPO + 'cuerpo_u_3.fmdl', [4])}
 FUENTE = {k: [v] for k, v in FUENTE.items()}
 if CAMISETA: FUENTE['camiseta'] = [(REM + f_ + '.fmdl', ks_) for f_, ks_ in CAMISETA]
