@@ -848,7 +848,11 @@ int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, 
 // (13/12 tc7k1c) SSS en la textura de la piel (skintex.cpp)
 int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut, int* partOut, int* measOut); bool BodyTexBegin(ID3D11DeviceContext* c, int slot, int part); bool BodyTexMeasureBegin(ID3D11DeviceContext* c, int meas); ID3D11Buffer* BodyTexNoneCB(); int BodyTexPartOf(UINT indexCount); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
 bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge = 20);
-void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
+void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);
+std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
+// (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos
+enum { kDcSsss, kDcGtao, kDcSsgi, kDcSunMeas, kDcSmBind, kDcSmDraw, kDcHsReplay, kDcFaceAtlas, kDcBodyAtlas, kDcBodyMeas, kDcFaceDraw, kDcFaceDrawTex, kDcBodyDraw, kDcBodyDrawTex, kDcN };
+extern std::atomic<unsigned> g_dbgCnt[kDcN]; inline void DbgCnt(int k, unsigned n = 1) { g_dbgCnt[k].fetch_add(n, std::memory_order_relaxed); }   // (20/12) prueba Debug SSS y piel   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
 int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)
 // (19/12 kwjiz1) puente DX12, prueba 1: sombra del sol con trazado de rayos (rtshadow.cpp, filas 758 / 759)
@@ -945,6 +949,8 @@ void MotorVistaHideEditor(bool on); bool MotorVistaEditorHidden(); void* FreeCam
 bool MotorUiChar(unsigned c);      // (17/11) motorgizmo.cpp: letras para el buscador de clips del Motor (true = las tomo)
 extern std::atomic<bool> g_menuTyping;      // (31/10) overlay.cpp: hay un campo de texto del menu activo (la camara libre no lee W A S D)
 void KeyBlockInstall();
+void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs);   // (20/12) keyblock.cpp: la prueba Debug mueve la camara del juego (analogicos -1..1, dirs 1 arriba 2 abajo 4 izq 8 der)
+void KeyInjectOff();
 // (11/11 3icxbh) mouse en los menus nativos del juego (menumouse.cpp): ganchos en el primer Present; la rueda llega por la ventana; cursor para overlay.cpp
 void MotorPagePresent();   // (11/11) motorpage.cpp: filas nativas del Motor en el estudio 3D
 void MotorPageSeen(void* win); bool MotorPageActive(); bool MotorPageIs(void* win); bool MotorPageDrag(void* win, float mx, float my, bool down, bool edge, float tx, float ty, float tw);   // el estudio del Motor esta abierto (lo confirma menumouse.cpp en cada cuadro)

@@ -185,7 +185,7 @@ bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB) {
     ID3D11ShaderResourceView* hs = HeadShadowSRV(); c->PSSetShaderResources(30, 1, &hs);
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->PSSetShaderResources(120, 1, &prm);
     ID3D11SamplerState* ss[2] = { s_sPt, s_sCmp }; c->PSSetSamplers(0, 2, ss);
-    s_drawn[slot].store(1); s_draws.fetch_add(1);
+    s_drawn[slot].store(1); s_draws.fetch_add(1); DbgCnt(kDcFaceAtlas);
     if (s_logged.fetch_add(1) < 2) Log("sss en textura: primer dibujo de la piel en el atlas (cuadro %d, VS %s)", slot, vsB ? "455eb97b" : "faab87ee");
     return true;
 }
@@ -434,7 +434,7 @@ bool BodyTexBegin(ID3D11DeviceContext* c, int slot, int part) {
     ID3D11ShaderResourceView* hs = HeadShadowSRV(); c->PSSetShaderResources(30, 1, &hs);
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->PSSetShaderResources(120, 1, &prm);
     ID3D11SamplerState* ss[2] = { s_sPt, s_sCmp }; c->PSSetSamplers(0, 2, ss);
-    s_btDrawn[slot].store(1); s_btDraws.fetch_add(1);
+    s_btDrawn[slot].store(1); s_btDraws.fetch_add(1); DbgCnt(kDcBodyAtlas);
     if (s_btLogged.fetch_add(1) < 2) Log("sss en textura del cuerpo: primer dibujo en el atlas (cuadro %d, parte %d)", slot, part);
     return true;
 }
@@ -454,7 +454,7 @@ bool BodyTexMeasureBegin(ID3D11DeviceContext* c, int meas) {
     c->GSSetShader(s_btMGs, nullptr, 0); c->PSSetShader(s_btMPs, nullptr, 0);
     c->RSSetState(s_rs); c->OMSetDepthStencilState(s_dss, 0); float bf[4] = {}; c->OMSetBlendState(s_bsMin, bf, 0xffffffff);
     c->GSSetConstantBuffers(8, 1, &s_mCB[meas]);
-    s_btMeasDraws.fetch_add(1);
+    s_btMeasDraws.fetch_add(1); DbgCnt(kDcBodyMeas);
     return true;
 }
 
@@ -544,5 +544,19 @@ static void BodyTexPresent() {
 }
 
 void SkinTexPresent() { FaceTexPresent(); BodyTexPresent(); }
+
+// (20/12) prueba Debug "SSS y piel": estado del SSS del cuerpo en la ventana de 30 s en curso (los mismos contadores del log, sin reiniciarlos)
+std::string BodyTexProbeText() {
+    char b[400];
+    snprintf(b, sizeof b, "cuerpos con cuadro valido %d | en esta ventana de 30 s: %d Presents, cuerpos vistos %d (sin distancia %d, a mas de 20 m %d, clave nueva sin cuadro %d), cuadros sin dibujo %d, con otra clave %d, medidas leidas %d, placa ocupada %d, tiradas %d, cuerpos con distancia %d, dibujos en el atlas %d",
+        (int)g_cfg.live[722][2], s_btDgFrames, s_btDgSeen, s_btDgNoDist, s_btDgFar, s_btDgNewKey, s_btDgNoDraw, s_btDgKey, s_btDgRead, s_btDgBusy, s_btDgLost, (int)s_btDist.size(), s_btDraws.load());
+    return b;
+}
+std::string SkinTexProbeText() {
+    char b[300];
+    snprintf(b, sizeof b, "cabezas con cuadro valido %d | en esta ventana de 30 s: dibujos de piel en el atlas %d, Present saltados %d, caras sin distancia medida %d, cuadros con validez %d, cortes de la misma cabeza %d",
+        (int)g_cfg.live[626][2], s_draws.load(), s_skipped.load(), s_noSel.load(), s_validN.load(), s_flips.load());
+    return b;
+}
 
 } // namespace fx

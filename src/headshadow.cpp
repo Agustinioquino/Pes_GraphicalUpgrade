@@ -144,7 +144,7 @@ static int CascadeOf(const float cw[3], float hf) {
 // (03/12) cada dibujo de la pasada de sombras del juego: en que cascada cae (el juego apila las 3 en vertical dentro del mismo mapa),
 // cuenta los dibujos por cascada y, una vez por cuadro y cascada, copia el b2 del VS (mundo -> recorte de esa cascada)
 int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind) {
-    if (kind >= 0 && kind < 4) s_dDraws[kind].fetch_add(1, std::memory_order_relaxed);
+    if (kind >= 0 && kind < 4) { s_dDraws[kind].fetch_add(1, std::memory_order_relaxed); DbgCnt(kDcSmDraw); }
     D3D11_VIEWPORT vp; UINT n = 1; c->RSGetViewports(&n, &vp);
     if (n >= 1) { s_dVpX.store((int)vp.TopLeftX); s_dVpY.store((int)vp.TopLeftY); s_dVpW.store((int)vp.Width); s_dVpH.store((int)vp.Height); }
     if (n < 1 || vp.TopLeftX > 0.5f || vp.Height < 16.0f) { s_dVpOff.fetch_add(1, std::memory_order_relaxed); return -1; }
@@ -529,7 +529,7 @@ ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt
     if (nr) s_dBindRT.fetch_add(1, std::memory_order_relaxed);
     s_dRtN.store(nr);
     if (s_count <= 0) return nullptr;
-    s_dBindOk.fetch_add(1, std::memory_order_relaxed);
+    s_dBindOk.fetch_add(1, std::memory_order_relaxed); DbgCnt(kDcSmBind);
     return dsv;
 }
 // el juego limpia su shadow map: se limpia el atlas con el mismo valor (y se aprende si la profundidad es invertida)
@@ -556,6 +556,20 @@ void HeadShadowRelease() {
     for (int i = 0; i < kHsSlots; i++) { if (s_hdCb[i]) s_hdCb[i]->Release(); s_hdCb[i] = nullptr; }   // (15/12 q6o44g)
     if (s_hdBlend) s_hdBlend->Release(); if (s_hdSRV) s_hdSRV->Release(); if (s_hdRTV) s_hdRTV->Release(); if (s_hdTex) s_hdTex->Release();
     s_hdReady.store(false); s_hdBlend = nullptr; s_hdSRV = nullptr; s_hdRTV = nullptr; s_hdTex = nullptr; s_hdTried = false;
+}
+
+// (20/12, Agustin: "posicionamiento del sol angulos de la sombra, resolucion de la sombra, que proyecta sombra") prueba Debug: estado en vivo
+std::string HeadShadowProbeText() {
+    char b[1500]; const float* I = g_cfg.live[kHsRowInfo];
+    snprintf(b, sizeof b, "shadow map del juego: cada cascada %d x %d px (3 apiladas), profundidad %s; dibujos que proyectan por cascada en el ultimo cuadro: cerca %d, media %d, lejos %d\r\n"
+        "sombra por personaje del mod: atlas %d x %d, %d cajas de %d px (caja de %.1f m hacia el sol + %.1f m de fondo, %.2f m de medio ancho = %.2f mm por pixel)\r\n"
+        "  cajas usadas este cuadro %d (cascada de cada una %d %d %d %d); personajes vistos %d: sin posicion %d, detras de la camara %d, fuera de pantalla %d, lejos %d, validos %d; sin cascada %d, fuera del tope %d\r\n"
+        "  sol en la vista de la camara (x derecha, y arriba, z fondo): %.3f %.3f %.3f; capsulas de luz de ambiente %d",
+        s_dVpW.load(), s_dVpH.load(), s_reversed ? "invertida" : "normal", s_casDrawsLast[0], s_casDrawsLast[1], s_casDrawsLast[2],
+        kHsAtlas, kHsAtlas, kHsSlots, kHsSlotPx, kHsFront, s_back, g_cfg.live[kHsRowAxis][3], g_cfg.live[kHsRowAxis][3] * 2000.0f / kHsSlotPx,
+        s_count, s_slotCas[0].load(), s_slotCas[1].load(), s_slotCas[2].load(), s_slotCas[3].load(), s_cAlive, s_cNoPos, s_cBehind, s_cOff, s_cFar, s_cOk, s_cNoCas, s_cBudget,
+        I[1], I[2], I[3], s_capN);
+    return b;
 }
 
 } // namespace fx

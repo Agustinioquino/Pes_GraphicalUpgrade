@@ -1308,4 +1308,11 @@ std::string BrowSaveCurrent() {
     return msg;
 }
 
+// (20/12) prueba Debug "SSS y piel": medida de distancia de las caras en la ventana de 30 s en curso
+std::string FaceDistProbeText() {
+    char b[200];
+    snprintf(b, sizeof b, "medidas leidas %d (%.1f cuadros de atraso), placa ocupada %d, tiradas %d, caras con distancia %d", s_selRead, s_selRead ? (float)s_selAgeSum / s_selRead : 0.f, s_selBusy, s_selLost, (int)s_selDist.size());
+    return b;
+}
+
 } // namespace fx

@@ -10,6 +10,8 @@
 #include <MinHook.h>
 #include "menuvisual.h"   // (14/11 n) MvPadPolling: la lectura del mando de la DLL por winmm pasa siempre
 #include <mutex>
+#include <algorithm>
+#include <cmath>
 #include <vector>
 #include <intrin.h>
 #define DIRECTINPUT_VERSION 0x0800
@@ -40,6 +42,21 @@ static bool ShareSee(bool down) {   // lo que el juego debe ver de SHARE con el 
 }
 static bool ShareActive() { if (g_shareMask.load(std::memory_order_relaxed)) return true; std::lock_guard<std::mutex> lk(s_shMx); return s_shHeld || GetTickCount64() < s_shInjUntil; }
 static uintptr_t s_selfB = 0, s_selfE = 0;
+// (20/12 tc7k1c, Agustin: "un debug de sss y de piel asi como de luz sombras ... que recorra moviendo las camaras in game con el teclado y
+// moviendo lentamente con las flechitas y el analogico") la prueba Debug (pruebacompleta.cpp) mueve la camara DEL JUEGO como si se apretaran
+// las flechas y los analogicos: lo que lee el juego (XInput, DirectInput teclado, GetAsyncKeyState / GetKeyState) recibe ademas lo inyectado.
+// Ejes en -1..1, dirs: 1 arriba, 2 abajo, 4 izquierda, 8 derecha. Con el mando desconectado, el usuario 0 aparece conectado mientras dura
+static std::atomic<bool> s_injOn{false}; static std::atomic<int> s_injAx[4]; static std::atomic<int> s_injDirs{0}; static std::atomic<unsigned> s_injPk{0};
+void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs) {
+    const float a[4] = { lx, ly, rx, ry };
+    for (int i = 0; i < 4; i++) s_injAx[i].store((int)lroundf(std::clamp(a[i], -1.0f, 1.0f) * 32767.0f));
+    s_injDirs.store(dirs & 15); s_injOn.store(lx != 0.0f || ly != 0.0f || rx != 0.0f || ry != 0.0f || (dirs & 15) != 0);
+}
+void KeyInjectOff() { KeyInjectSet(0, 0, 0, 0, 0); }
+static bool InjVk(int vk) { if (!s_injOn.load(std::memory_order_relaxed)) return false; const int d = s_injDirs.load(std::memory_order_relaxed);
+    return (vk == VK_UP && (d & 1)) || (vk == VK_DOWN && (d & 2)) || (vk == VK_LEFT && (d & 4)) || (vk == VK_RIGHT && (d & 8)); }
+static SHORT AddAx(SHORT v, int add) { return (SHORT)std::clamp((int)v + add, -32767, 32767); }
+
 static std::atomic<int> s_hits[7];   // + 5 XInput, 6 DirectInput joystick   // 0 DirectInput estado, 1 DirectInput datos, 2 GetAsyncKeyState, 3 GetKeyState, 4 GetKeyboardState
 static const char* const kHitName[7] = { "DirectInput (estado)", "DirectInput (buffer)", "GetAsyncKeyState", "GetKeyState", "GetKeyboardState", "XInput (mando)", "DirectInput (mando)" };
 
@@ -56,17 +73,20 @@ static PFN_GKBS o_GetKeyboardState = nullptr;
 static SHORT WINAPI hk_GetAsyncKeyState(int vk) {
     if (g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && vk != g_cfg.menuKey) {
         o_GetAsyncKeyState(vk);   // consume el bit de "se apreto desde la ultima consulta"
-        Hit(2); return 0;
+        Hit(2); return InjVk(vk) ? (SHORT)0x8000 : 0;
     }
+    if (InjVk(vk) && !FromSelf(_ReturnAddress())) { o_GetAsyncKeyState(vk); return (SHORT)0x8000; }
     return o_GetAsyncKeyState(vk);
 }
 static SHORT WINAPI hk_GetKeyState(int vk) {
-    if (g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && vk != g_cfg.menuKey) { Hit(3); return 0; }
+    if (g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && vk != g_cfg.menuKey) { Hit(3); return InjVk(vk) ? (SHORT)0x8000 : 0; }
+    if (InjVk(vk) && !FromSelf(_ReturnAddress())) return (SHORT)0x8000;
     return o_GetKeyState(vk);
 }
 static BOOL WINAPI hk_GetKeyboardState(PBYTE k) {
     const BOOL r = o_GetKeyboardState(k);
     if (r && k && g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) { memset(k, 0, 256); Hit(4); }
+    if (r && k && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) { const int vks[4] = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT }; for (int v : vks) if (InjVk(v)) k[v] |= 0x80; }
     return r;
 }
 
@@ -110,6 +130,9 @@ template<int W> static HRESULT STDMETHODCALLTYPE hk_GDS(IDirectInputDevice8W* d,
     const HRESULT hr = o_GDS[W](d, cb, data);
     if (SUCCEEDED(hr) && data && cb == 256 && g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) { memset(data, 0, cb); Hit(0); }
     else if (SUCCEEDED(hr) && data && (cb == sizeof(DIJOYSTATE) || cb == sizeof(DIJOYSTATE2)) && !FromSelf(_ReturnAddress()) && !MvPadPolling() && IsPad(d)) JoyBlock(d, cb, data);
+    if (SUCCEEDED(hr) && data && cb == 256 && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {   // (20/12) flechas inyectadas
+        BYTE* k = (BYTE*)data; const int dd = s_injDirs.load(std::memory_order_relaxed);
+        if (dd & 1) k[DIK_UP] = 0x80; if (dd & 2) k[DIK_DOWN] = 0x80; if (dd & 4) k[DIK_LEFT] = 0x80; if (dd & 8) k[DIK_RIGHT] = 0x80; }
     return hr;
 }
 template<int W> static HRESULT STDMETHODCALLTYPE hk_GDD(IDirectInputDevice8W* d, DWORD cb, LPDIDEVICEOBJECTDATA od, LPDWORD n, DWORD fl) {
@@ -156,7 +179,14 @@ struct XStateB { DWORD dwPacketNumber; XGamepadB Gamepad; };
 typedef DWORD(WINAPI* PFN_XGS)(DWORD, XStateB*);
 static PFN_XGS o_XGS[4] = {};
 template<int I> static DWORD WINAPI hk_XGS(DWORD user, XStateB* st) {
-    const DWORD r = o_XGS[I](user, st);
+    DWORD r = o_XGS[I](user, st);
+    if (st && user == 0 && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {   // (20/12) analogicos y cruceta inyectados (prueba Debug)
+        if (r != 0) { memset(st, 0, sizeof(*st)); r = 0; }
+        st->Gamepad.sThumbLX = AddAx(st->Gamepad.sThumbLX, s_injAx[0].load()); st->Gamepad.sThumbLY = AddAx(st->Gamepad.sThumbLY, s_injAx[1].load());
+        st->Gamepad.sThumbRX = AddAx(st->Gamepad.sThumbRX, s_injAx[2].load()); st->Gamepad.sThumbRY = AddAx(st->Gamepad.sThumbRY, s_injAx[3].load());
+        st->Gamepad.wButtons = (WORD)(st->Gamepad.wButtons | (WORD)s_injDirs.load());   // XINPUT_GAMEPAD_DPAD_UP 1, DOWN 2, LEFT 4, RIGHT 8
+        st->dwPacketNumber = 0x40000000u + (s_injPk.fetch_add(1) & 0x0FFFFFFFu);
+        return r; }
     if (r == 0 && st && g_blockGamePad.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {
         const DWORD pk = st->dwPacketNumber; memset(st, 0, sizeof(*st)); st->dwPacketNumber = pk ^ 0x80000000u; Hit(5);
     } else if (r == 0 && st && !FromSelf(_ReturnAddress()) && ShareActive()) {   // (14/11 n) SHARE / BACK mantenido: no lo ve el juego
