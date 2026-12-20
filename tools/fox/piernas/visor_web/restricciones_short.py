@@ -209,24 +209,38 @@ for s, _ in LADOS:
 class Short:
     def __init__(self, reposo, modo='delta', ejes_juego=None):
         """reposo = {hueso: (q, p)} en el mundo del modelo, en la pose de la malla (la del fmdl), para dsk_hip, sk_thigh_*, sk_leg_*
-        y los huesos del short (dsk_hem_*, dsk_hem_*_fake, dsk_pants_*). Si falta el giro (q = None) va identidad (el fmdl solo guarda
-        lugares; los gani de Konami tienen todos los huesos con los ejes del modelo en reposo).
-        ejes_juego (solo modo delta) = {hueso: q} giro de los ejes del hueso EN EL RIG DEL JUEGO, en reposo, contra los ejes del modelo.
-        Sirve para pasar los cambios de la formula (que el exe hace en los ejes del rig) a la malla. Sin dato: identidad (INFERIDO),
-        salvo dsk_pants_*: el exe le REEMPLAZA el giro por K*B*S*C*Z*Y, asi que sus ejes de reposo son esa cuenta en reposo
-        (CONFIRMADO; da ~180 grados sobre un eje casi vertical: el rig del juego tiene ejes distintos a los del modelo)."""
+        y los huesos del short (dsk_hem_*, dsk_hem_*_fake, dsk_pants_*). Si falta el giro (q = None) va identidad.
+        Ejes de reposo de los huesos en el rig del juego (los necesita la formula, que trabaja en esos ejes):
+          - sk_* y dsk_hip: identidad (CONFIRMADO: body_high_skel.ask / body_anim_skel.ask de dt13_all.cpk traen giro (0,0,0,1)).
+          - dsk_hem_* (todos): x = a lo largo del muslo (sk_thigh -> sk_leg en la pose de la malla), y = adelante, z = x * y (hacia
+            adentro en la izquierda, hacia afuera en la derecha). INFERIDO de los lugares del fmdl del short (pants_001, el mismo en
+            los dos lados) y COMPROBADO con los numeros del exe: dsk_hem_i queda a 15.5 cm sobre x (el exe pone 15.5) y a 0.16 cm
+            en y (el exe pone 0.05); dsk_hem_ba queda a -12 cm en y (el exe la lleva a -15).
+          - dsk_pants_*: el exe le REEMPLAZA el giro (K*B*S*C*Z*Y), asi que su eje de reposo es esa cuenta con las piernas quietas
+            (CONFIRMADO; da ~180 grados sobre un eje casi vertical).
+        ejes_juego = {hueso: q} reemplaza cualquiera de esos ejes."""
         self.modo = modo
         self.R = {h: T((1, 1, 1), qn(q) if q is not None else (0, 0, 0, 1), p) for h, (q, p) in reposo.items()}
+        for s, _ in LADOS:                                   # ejes del ruedo en el rig del juego (ver arriba)
+            th, lg = self.R.get(f'sk_thigh_{s}'), self.R.get(f'sk_leg_{s}')
+            if th is None or lg is None: continue
+            ex = unit(tuple(lg.p[i] - th.p[i] for i in range(3)))
+            ey = unit(tuple(Z[i] - dot(Z, ex) * ex[i] for i in range(3))); ez = cross(ex, ey)
+            E = mat2q([[ex[0], ey[0], ez[0]], [ex[1], ey[1], ez[1]], [ex[2], ey[2], ez[2]]])
+            for h in self.R:
+                if h.startswith('dsk_hem') and h.endswith('_' + s): self.R[h].q = E
+        for h, q in (ejes_juego or {}).items():
+            if h in self.R: self.R[h].q = qn(q)
         self.local = {h: inversa_por(self.R[PADRE[h]], self.R[h]) for h in HUESOS_SALIDA if h in self.R}
         self.faltan = [h for h in HUESOS_SALIDA if h not in self.R]
-        if modo == 'delta':   # lo que la formula del juego da con las piernas en reposo, para restarlo
-            cuadro0 = {h: (self.R[h].q, self.R[h].p) for h in ('dsk_hip', 'sk_thigh_l', 'sk_leg_l', 'sk_thigh_r', 'sk_leg_r')}
-            self.cero = self._locales(self._mundo_rig(cuadro0), None)[0]
-            self.E = {h: (0.0, 0.0, 0.0, 1.0) for h in HUESOS_SALIDA}
-            for s, _ in LADOS: self.E[f'dsk_pants_{s}'] = self.cero[f'dsk_pants_{s}'][1].q
-            self.E.update({h: qn(q) for h, q in (ejes_juego or {}).items()})
-            self.E['dsk_hip'] = self.E.get('dsk_hip', (0.0, 0.0, 0.0, 1.0))
-            for s, _ in LADOS: self.E.setdefault(f'sk_thigh_{s}', (0.0, 0.0, 0.0, 1.0))
+        cuadro0 = {h: (self.R[h].q, self.R[h].p) for h in ('dsk_hip', 'sk_thigh_l', 'sk_leg_l', 'sk_thigh_r', 'sk_leg_r')}
+        self.cero = self._locales(self._mundo_rig(cuadro0), None)[0]   # lo que da la formula con las piernas en reposo
+        for s, _ in LADOS:
+            h = f'dsk_pants_{s}'
+            if h in self.R and h not in (ejes_juego or {}):
+                self.R[h].q = qn(qm(self.R['dsk_hip'].q, self.cero[h][1].q))
+                self.local[h] = inversa_por(self.R['dsk_hip'], self.R[h])
+                self.cero = self._locales(self._mundo_rig(cuadro0), None)[0]
 
     # ------------------------------------------------ huesos de la animacion (los que trae el gani) y sus giros relativos
     def _mundo_rig(self, cuadro):
@@ -344,17 +358,10 @@ class Short:
         return mundo
 
     def _delta(self, h, loc):
-        """modo delta: reposo del fmdl + (formula ahora - formula en reposo). El exe cambia giro / escala en los ejes del rig del
-        hueso (E) y el lugar en los ejes del rig del padre: se pasan a los ejes del modelo antes de sumarlos al reposo de la malla."""
+        """modo delta: reposo del fmdl + (formula ahora - formula en reposo), todo en los ejes del rig del juego (local / padre)"""
         r = self.local[h]; c = self.cero[h][1]
-        E = self.E.get(h, (0.0, 0.0, 0.0, 1.0)); Ep = self.E.get(PADRE[h], (0.0, 0.0, 0.0, 1.0))
-        dq = qm(qi(c.q), loc.q)                                  # cambio de giro en los ejes del rig del hueso
-        dq = qm(qm(E, dq), qi(E))                                # ... en los ejes del modelo
-        dp = qrot(Ep, tuple(loc.p[i] - c.p[i] for i in range(3)))  # cambio de lugar, en los ejes del modelo
-        ratio = [loc.s[i] / c.s[i] if c.s[i] else 1.0 for i in range(3)]
-        M = q2mat(E)                                             # escala: cada eje del modelo toma la del eje del rig que mas se le parece
-        sv = [ratio[max(range(3), key=lambda j: abs(M[i][j]))] for i in range(3)]
-        return T(tuple(r.s[i] * sv[i] for i in range(3)), qn(qm(r.q, dq)), tuple(r.p[i] + dp[i] for i in range(3)))
+        return T(tuple(r.s[i] * (loc.s[i] / c.s[i] if c.s[i] else 1.0) for i in range(3)), qn(qm(r.q, qm(qi(c.q), loc.q))),
+                 tuple(r.p[i] + (loc.p[i] - c.p[i]) for i in range(3)))
 
     def matrices(self, mundo):
         """{hueso: 3x4} de piel: mundo * inversa(reposo). v' = M[:, :3] v + M[:, 3], con v en la pose de la malla."""
@@ -390,14 +397,14 @@ def reposo_visor(BIND, lugares_short):
 if __name__ == '__main__':
     BIND = {'pelvis': (0, 0.992, -0.0184), 'thighA': (0.090, 0.960, 0.053), 'kneeA': (0.141, 0.543, 0.088),
             'thighB': (-0.090, 0.960, 0.053), 'kneeB': (-0.141, 0.543, 0.088)}
-    # lugares de prueba de los huesos del short (APROXIMADOS: en el visor van los del fmdl pants_in_sub)
+    # lugares reales del short del juego (pants_001.fmdl, copia de la PC de Agustin; el _r es el espejo en x). dsk_hem_o_fake viene
+    # en 0 colgado de dsk_hem_o (usa el lugar de dsk_hem_o) y dsk_hem_i_fake no esta en ese fmdl (va el de dsk_hem_i).
+    L = {'dsk_hem': (0.0900, 0.95998, 0.05290), 'dsk_hem_o': (0.19905, 0.86796, 0.06150), 'dsk_hem_f': (0.09335, 0.86539, 0.18625),
+         'dsk_hem_i': (-0.00160, 0.79321, 0.06736), 'dsk_hem_ba': (0.10713, 0.85167, -0.05846), 'dsk_pants': (0.07570, 1.02853, 0.16227)}
+    L['dsk_hem_o_fake'] = L['dsk_hem_o']; L['dsk_hem_i_fake'] = L['dsk_hem_i']
     lug = {}
     for s, sg in (('l', 1), ('r', -1)):
-        cx, cy, cz = 0.10 * sg, 0.78, 0.06
-        lug.update({f'dsk_hem_{s}': (cx, cy, cz), f'dsk_hem_o_{s}': (cx + 0.085 * sg, cy, cz), f'dsk_hem_f_{s}': (cx, cy, cz + 0.08),
-                    f'dsk_hem_i_{s}': (cx - 0.07 * sg, cy, cz), f'dsk_hem_ba_{s}': (cx, cy, cz - 0.09),
-                    f'dsk_hem_o_fake_{s}': (cx + 0.09 * sg, cy, cz), f'dsk_hem_i_fake_{s}': (cx - 0.075 * sg, cy, cz),
-                    f'dsk_pants_{s}': (0.08 * sg, 0.95, 0.04)})
+        for n, (x, y, z) in L.items(): lug[f'{n}_{s}'] = (x * sg, y, z)
     rep = reposo_visor(BIND, lug)
 
     def cuadro(flex_l=0.0, abre_l=0.0, rod_l=0.0, flex_r=0.0):
@@ -424,6 +431,10 @@ if __name__ == '__main__':
             print('  %-26s angY %6.1f angZ %6.1f torsion %6.1f  rod-rod %.3f m | hem_f_l se movio %.1f cm  hem_l escala %s  pants_l escala %s  %s'
                   % (nombre, u['angY'], u['angZ'], u['tw'], u['d'], 100 * math.dist(p0, p1),
                      tuple(round(x, 3) for x in m['dsk_hem_l'].s), tuple(round(x, 3) for x in m['dsk_pants_l'].s), '' if fin else 'NO FINITO'))
+            if modo == 'exe' and nombre == 'reposo':
+                li = rs.local['dsk_hem_i_l'].p; lb = rs.local['dsk_hem_ba_l'].p
+                print('    ejes del ruedo: dsk_hem_i en reposo x %.1f cm (exe 15.5), y %.2f cm (exe 0.05); dsk_hem_ba y %.1f cm (exe -15)'
+                      % (100 * li[0], 100 * li[1], 100 * lb[1]))
             if modo == 'delta' and nombre == 'reposo':
                 err = max(math.dist(m[h].p, rs.R[h].p) for h in m)
                 print('    reposo -> el short queda en su reposo: error max %.2e m' % err); ok &= err < 1e-6
