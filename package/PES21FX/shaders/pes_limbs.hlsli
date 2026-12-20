@@ -337,7 +337,50 @@ float PesLegBulge(uint vid, float3 rest) {
     // (19/12 noche) pierna nueva: llega al tobillo, el borde de abajo se apaga recien ahi (bajo la media ya no hay peso de musculo)
     float fE = (typ >= 4 ? smoothstep(-0.400, -0.365, s) : smoothstep(-0.201, -0.166, s)) * (1.0 - smoothstep(0.259, 0.294, s));
     // (15/12 vcc50i) pierna nueva (tipo 4 / 5): la tension ya la pone la forma C entera (PesLegMorphT); aca queda la mitad
-    return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0);   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
+    // (20/12 vcc50i, Agustin: "faltan deformaciones por contacto", "lleva todo al juego") CONTACTO, igual que el visor (uCont 1): con
+    // la rodilla muy doblada (cuclillas, barrida, caida, arquero) la pantorrilla y la parte de atras del muslo se aprietan una contra
+    // otra: se aplastan hasta 9 mm atras y la carne sale 4 mm hacia los costados. No depende de la tension (es el hueso doblado).
+    float cont = 0.0;
+    if (typ >= 4 && rest.y > 0.34 && rest.y < 0.74) {
+        float c = smoothstep(0.60, 1.0, flex);
+        if (c > 0.0) {
+            float ph = abs(atan2(abs(rest.x) - 0.1525, rest.z - 0.056)), d1 = (ph - 3.14159265) / 0.95, d2 = (ph - 1.95) / 0.42;
+            float pr = rest.y < 0.545 ? smoothstep(0.34, 0.44, rest.y) * (1.0 - smoothstep(0.50, 0.545, rest.y))
+                                      : smoothstep(0.545, 0.59, rest.y) * (1.0 - smoothstep(0.64, 0.74, rest.y));
+            cont = c * pr * (-0.009 * exp(-d1 * d1) + 0.004 * exp(-d2 * d2));
+        }
+    }
+    return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0) + cont;   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
+}
+// (20/12 vcc50i, Agustin: "le falta cierta inercia a los grupos musculares", "el rebote no entiende de movimiento: la pierna movida a la
+// derecha no rebota para abajo sino para el costado", "lleva todo al juego") INERCIA DE LA PIERNA, como PesArmInertia: la carne
+// (pantorrilla, cuadriceps, isquios; menos canilla y aductores) se queda atras del movimiento de la pierna en este cuadro, en la
+// direccion en que se movio (al costado si la pierna va al costado). Se resta lo que se movio la cadera (hueso del muslo de la
+// cabecera de t126: el jugador que corre no cuenta, solo la pierna que se balancea). Tope 4 mm, nada en rodilla / tobillo / bordes.
+// El rebote de vuelta (resorte que oscila despues de frenar) necesita estado entre cuadros: lo hace la DLL (pedido al hilo padre).
+float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
+    float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
+    float kc = clamp(M3.x, 0.0, 2.0);
+    if (L5.x < 0.5 || kc <= 0.0) return 0.0;
+    uint w = 0, h = 0; g_handData.GetDimensions(w, h);
+    if (h != 2 || vid >= w) return 0.0;
+    int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
+    if (typ < 4 || typ > 5) return 0.0;
+    bool left = rest.x > 0.0;
+    float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
+    float4 Wv = g_handData.Load(int3(vid, 1, 0));
+    float m = saturate(2.0 * (0.8 * Wv.y + 0.6 * Wv.z + 0.6 * Wv.x + 0.3 * Wv.w));
+    float s, th; PesLegST(float3(abs(rest.x), rest.y, rest.z), s, th);
+    float fE = smoothstep(-0.400, -0.365, s) * (1.0 - smoothstep(0.259, 0.294, s));
+    m *= fE * (1.0 - 0.8 * exp(-s * s / (0.03 * 0.03)));             // la rodilla es hueso
+    if (m < 0.01) return 0.0;
+    int ib = (int)round(S.x);
+    dpos -= PesBoneT(PesBone(true, ib)) - PesBoneT(PesBone(false, ib));
+    float dl = length(dpos);
+    if (dl < 1e-5) return 0.0;
+    float4 g = IniParams.Load(int2(761, 0));                          // x761: cuanto (0 = 1, hasta 2; negativo apaga)
+    float gk = g.x < 0.0 ? 0.0 : (g.x > 0.0 ? min(g.x, 2.0) : 1.0);
+    return -(dpos / dl) * min(0.05 * dl, 0.004) * m * kc * gk;
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en

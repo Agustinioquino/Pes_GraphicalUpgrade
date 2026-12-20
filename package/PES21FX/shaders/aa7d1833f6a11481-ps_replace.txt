@@ -103,6 +103,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_variants.hlsli"   // (26/10) variantes robusto / atletico (valor del jugador)
 #include "pes_nailfix.hlsli"   // (26/10, v12.6) unas de los jugadores con textura de brazo propia (x304)
 #include "pes_limb_relief.hlsli"   // (08/11) relieve 3D de manos y piernas
+#include "pes_leg_mud.hlsli"   // (20/12 vcc50i) barro de la pierna sobre la suciedad del juego (x760)
 #include "pes_skin2.hlsli"   // (12/11) PIEL v2 (w124): misma sangre, cavidades y rugosidad que la cara
 #include "pes_debug_cuerpo.hlsli"   // (16/11) vistas de diagnostico del cuerpo (fila 519): torso a traves, costuras, texturas
 #include "pes_sweat2.hlsli"  // (13/11) SUDOR 2 (x457): sudor por jugador + lluvia aparte
@@ -409,6 +410,7 @@ void main(
     }
   }
   float lrCav = 0.0, lrCr = 0.0, lrTense = 0.0;
+  float mudDirt = 0.0, mudWet = 0.0;   // (20/12 vcc50i) barro de la pierna (pes_leg_mud.hlsli)
   {   // (08/11, Agustin: "mejora las manos mas que nada y los brazos, asi como los muslos") relieve 3D de manos y piernas sobre la
       // posicion de reposo (pes_limb_relief.hlsli): tendones, nudillos, cubito y pliegues de la muneca; cuadriceps, rodilla, gemelos
       // y pliegues de la rodilla segun la pose. El VS manda la mano en 520 + cierre (0..7) y la pierna en 528 + rodilla (0..7) +
@@ -438,6 +440,11 @@ void main(
       float2 lc = PesLimbRelief(lrK, pR.xyz, la, lact, hpDPx, hpDPy, hpDUx, hpDUy, lrGain, r2.xy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy));
       lrCav = lc.x * (lrK == 1 ? 0.5 : lrK == 3 ? 0.35 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
       if (lrK == 2) lrTense = PesLegTense(float3(abs(pR.x), pR.y, pR.z), lact) * saturate(lrGain);
+      if (lrK == 2) {   // (20/12 vcc50i) barro con relieve donde el juego ensucia la pierna (misma cantidad que Konami: Dirty x material 1)
+        mudDirt = saturate(dot(g_psMaterial.m_materials[1].yzw, g_tex_Dirty.Sample(g_sampler_Dirty_s, v2.xy).xyz)) * PesMudGain();
+        mudWet = sw2 ? saturate(max(sw2P.z, 0.6 * sw2P.x)) : 0.2;   // lluvia / sudor de este jugador
+        if (mudDirt > 0.001) PesMudNormal(pR.xyz, mudDirt, mudWet, 0.5, hpDPx, hpDPy, hpDUx, hpDUy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy), r2.xy);
+      }
     }
   }
   float anatCav = 0.0;
@@ -822,6 +829,8 @@ void main(
   o0.xyz = r0.www * r3.xyz + r2.yzw;
   if (sk2) o0.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.84, 0.79, 0.78), 1.0 - bCav);   // (12/11) v2: poco y calido en el color (el brillo, abajo)
   else o0.xyz *= bCav;
+  PesMud mudM = (PesMud)0;
+  if (mudDirt > 0.001) { mudM = PesLegMud(pR.xyz, mudDirt, mudWet, 0.5); o0.xyz = PesMudAlbedo(o0.xyz, mudM); }   // (20/12 vcc50i) barro: despues del tono de piel (no lo tine)
   {   // (24/10) resaltado del musculo elegido en el menu Fisico (como el brillo que late en los menus de la cara): el VS
       // 1c02a92a deja el peso del vertice en v3.w (+2; otros VS no lo escriben) y la DLL manda el pulso en x174.
       // (24/10 b) y como en la cara, un aro y un punto blanco brillante sobre el musculo: posicion de reposo en v4.w..v6.w,
@@ -899,6 +908,7 @@ void main(
     }
   }
   r0.x = hpTrans * lerp(1.0, 0.78, lrTense);   // (08/11) sobre el musculo tenso pasa menos luz (trm)
+  r0.x *= 1.0 - 0.85 * saturate(mudM.cover);   // (20/12 vcc50i) el barro grueso tapa la translucidez
   r0.x = r0.x * 63 + 0.5;
   r0.x = (uint)r0.x;
   r0.x = (uint)r0.x << 4;
@@ -937,6 +947,11 @@ void main(
   if (lrTense > 0.001) {   // (08/11) musculo tenso (brazos / piernas): la piel queda tirante: menos rugosa y algo mas de brillo
     r0.x *= lerp(1.0, 0.84, lrTense);
     o2.y = saturate(o2.y * lerp(1.0, 1.15, lrTense));
+  }
+  if (mudM.cover > 0.001) {   // (20/12 vcc50i) barro: seco = mate y rugoso; grueso y mojado (lluvia / sudor) = liso y con brillo
+    float mR = lerp(lerp(0.62, 0.92, mudM.dry), 0.35, mudM.wetDark * (1.0 - mudM.dry) * mudWet);
+    r0.x = lerp(r0.x, mR, saturate(mudM.cover));
+    o2.y = lerp(o2.y, o2.y * lerp(0.55, 1.10, mudWet * mudM.wetDark), saturate(mudM.cover));
   }
   if (lmNail > 0.001 || lmVar > 0.0 || lmCav > 0.0) {   // (06/12 azl302) microdetalle de brazos y manos (ver arriba)
     r0.x = lerp(r0.x, min(r0.x, 0.30), lmNail);           // una: placa de queratina lisa y brillante
