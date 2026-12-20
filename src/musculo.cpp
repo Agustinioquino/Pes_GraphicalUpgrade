@@ -601,7 +601,7 @@ static void UpdateDynamics() {
         if (fabs(z - zLast) > 0.5) { const double el = t - zT, secs = fabs(z - zLast) / 1.618034;
             if (el > 0.05 && el < 10.0 && secs < 4.0) zRate += ((float)std::clamp(secs / el, 0.05, 2.0) - zRate) * 0.5f;
             zDir = z > zLast ? 1 : -1; zLast = z; zT = t; }
-        if (dG > 1e-5) dt = (float)std::clamp(dG, 0.0, 0.1);   // partido corriendo
+        if (dG > 1e-5) { dt = (float)std::clamp(dG, 0.0, 0.1); s_clkMode = 1; }   // partido corriendo
         else {
             bool moved = false;
             static float lastTh[kCharSlots][3];
@@ -614,7 +614,7 @@ static void UpdateDynamics() {
             dt = !moved ? 0.0f : manual ? (1.0f / 30.0f) : (float)std::clamp(dt * zRate, 0.0f, 0.1f);
             s_dynRev = moved && (zDir < 0 || manual);
             s_clkMode = !moved ? 4 : manual ? 3 : zDir < 0 ? 5 : 2; s_clkZRate = zRate;
-        } else s_clkMode = 1;
+        }
       } else s_clkMode = 0; }
     s_clkDt = dt;
     s_dynAcc += dt; if (s_dynAcc > 3600.0) s_dynAcc -= 3600.0;
