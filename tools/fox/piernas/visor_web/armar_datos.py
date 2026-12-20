@@ -35,6 +35,24 @@ for suf, f in (('', ''), ('m', '_middle'), ('l', '_long')):
     print('tension', suf or 'corta', 'max mm por grupo', [round(1000 * float(np.abs(leg['D%d%s' % (g, suf)].astype(np.float64)).max()), 1) for g in range(3)],
           'los tres juntos vs forma del juego: dif max %.2f mm' % (1000 * np.abs(VB + tot - t['P']).max()))
 assert np.abs(m['thigh_middle']['P'] - leg['P']).max() < 1e-5 and np.abs(l['thigh_long']['P'] - leg['P']).max() < 1e-5
+# (19/12 20:49, Agustin: "podes agregar mas grupos musculares y un rebote muscular?") MUSCULOS POR SEPARADO (pesos_musculo.MUSCULOS):
+# por vertice de la pierna, el empuje de cada musculo a tension 1 (normal hacia afuera * mm * vientre) y el cambio de la normal, mas
+# la mascara del rebote (x pantorrilla, y cuadriceps, z isquios: carne blanda que se sacude al pisar; los huesos no). Van en una
+# textura de datos que el visor lee por numero de vertice: 2 * 12 + 1 texeles por vertice (float16).
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pesos_musculo as PM
+RC_, ys_ = PM.cargar_anillos('/home/user/w/piernas/modelo'); yv_, ph_ = PM.y_phi(VB, RC_, ys_)
+MS = PM.musculos(yv_, ph_); K_ = MS.shape[1]
+cen = np.stack([np.where(VB[:, 0] > 0, np.interp(yv_, ys_, RC_['l'][:, 0]), np.interp(yv_, ys_, RC_['r'][:, 0])), yv_,
+                np.where(VB[:, 0] > 0, np.interp(yv_, ys_, RC_['l'][:, 2]), np.interp(yv_, ys_, RC_['r'][:, 2]))], 1)
+NO = N0 * np.sign(((VB - cen) * N0).sum(1))[:, None]
+SG = np.zeros((len(VB), 2 * K_ + 1, 4), np.float32)
+for k, (nom, g, mm) in enumerate(PM.MUSCULOS):
+    D = NO * (MS[:, k] * mm * 1e-3)[:, None]; SG[:, k, :3] = D; SG[:, K_ + k, :3] = vn(VB + D) - N0
+PW = PM.pesos(yv_, ph_); SG[:, 2 * K_, 0] = np.clip(PW[:, 1] * 1.6, 0, 1); SG[:, 2 * K_, 1] = np.clip(PW[:, 2] * 1.4, 0, 1); SG[:, 2 * K_, 2] = np.clip(PW[:, 0] * 1.4, 0, 1)
+leg['SG'] = SG.astype(np.float16)
+json.dump([[n, g] for n, g, mm in PM.MUSCULOS], open(O + 'musculos.json', 'w'), ensure_ascii=False)
+print('musculos', K_, 'empuje max mm', round(float(np.abs(SG[:, :K_, :3]).max()) * 1000, 2))
 parts = {'pierna': leg, 'media_corta': s['socks_short'], 'media_normal': m['socks_middle'], 'media_larga': l['socks_long'], 'short': s['short0']}
 # torso y brazos del modelo unico sin camiseta (tono 3)
 src = open('export_piernas.py').read().split('PIEL = dict')[0]
@@ -94,7 +112,9 @@ for nm, d in parts.items():
 import base64; json.dump({'partes': meta, 'datos': base64.b64encode(bytes(blob)).decode()}, open(O + 'modelo_datos.json', 'w'))   # base64: el visor publicado no sirve .bin; print('modelo.bin %.1f MB' % (len(blob) / 1e6))
 # animaciones del juego (clips de partido) sobre esa lista de huesos
 CL = os.environ.get('CLIPS', '/home/user/w/anim/clips')
-os.system('HUESOS=/tmp/uv/huesos_visor.json python3 %s/animar.py %s %sanim.json caminar=walk_1_1.gani:0.5 trote=run_2_2.gani:0.7 correr=run_3_3.gani:0.9 sprint=run_4_4.gani:1' % (os.path.dirname(os.path.abspath(__file__)), CL, O))
+# (19/12 20:56, Agustin: "podrias incluir mas animaciones gani para probar") clips de partido: tiro, pase, control, gambeta, cabezazo,
+# barrida, festejo, de espaldas, de costado, salto y parado (body_anime_file0 / 1 / 4 / 5 / 7, mapa anim_mtar_mapa.tsv)
+os.system('HUESOS=/tmp/uv/huesos_visor.json python3 %s/animar.py %s %sanim.json caminar=walk_1_1.gani:0.5 trote=run_2_2.gani:0.7 correr=run_3_3.gani:0.9 sprint=run_4_4.gani:1 tiro=kick_long_0_0_instep_y0_000.gani:1 tiro_cr7=kick_long_3_0_instep_y0_000_cristiano.gani:1 pase=kick_short_0_0_inside_y0_000.gani:0.8 control=trap_0_0_000_y0_in.gani:0.6 gambeta=dribble_0_0_000_loop.gani:0.7 cabezazo=head_y09_0_0_000.gani:0.9 barrida=sliding_0_0_000.gani:1 festejo=dm_goal_jog_2_4_dashAirplane_045.gani:0.8 atras=back_2_0.gani:0.6 costado=side_1_1.gani:0.6 salto=avoidjump_3_3.gani:1 quieto=idle_0_1_walk_000_relax.gani:0.3' % (os.path.dirname(os.path.abspath(__file__)), CL, O))
 if os.environ.get('SOLO_MODELO'): sys.exit()
 # (19/12 19:42 Agustin: "que el visor cargue las texturas en la mas alta calidad posible") las texturas de la pierna salen DIRECTO
 # de los .ftex del juego, a su tamano completo (4096) y SIN volver a comprimir (webp sin perdida): el visor muestra los mismos
@@ -111,6 +131,32 @@ if os.path.exists(BOTIN + 'boots.fmdl'):
     for a, dst in [('ek0051_c_L_bsm_alp', 'botin'), ('ek0051_n_L_nrm', 'botin_normal'), ('ek0051_s_L_srm', 'botin_brillo')]:
         im = decode(Ftex(open(BOTIN + a + '.ftex', 'rb').read())); print(dst, im.shape)
         Image.fromarray((im[..., :3] * 255 + 0.5).astype(np.uint8)).save(O + dst + '.webp', lossless=True, quality=70, method=4)
+# (19/12 20:51, Agustin: "me falta para probar los otros colores de piel") los 6 tonos del juego: pierna thigh_N_bsm (4096, webp con
+# perdida muy leve para que no pese: el 3 va sin perdida como siempre), brazos arm_N_bsm (2048). El torso no tiene sus 6 texturas aca:
+# se corre en Lab lo mismo que se corre el brazo del tono 2 al N (aproximado).
+def rgb2lab(c):
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    M = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]); x = c @ M.T / np.array([0.9505, 1.0, 1.089])
+    f = np.where(x > 0.008856, np.cbrt(x), 7.787 * x + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+def lab2rgb(L):
+    fy = (L[..., 0] + 16) / 116; fx = fy + L[..., 1] / 500; fz = fy - L[..., 2] / 200
+    f = np.stack([fx, fy, fz], -1); x = np.where(f ** 3 > 0.008856, f ** 3, (f - 16 / 116) / 7.787) * np.array([0.9505, 1.0, 1.089])
+    Mi = np.linalg.inv(np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])); c = x @ Mi.T
+    c = np.clip(c, 0, 1); return np.where(c > 0.0031308, 1.055 * c ** (1 / 2.4) - 0.055, 12.92 * c)
+ARMS = '/mnt/project-files/manos/instalacion_20261206/nuevo/sourceimages/'
+dec = lambda p: decode(Ftex(open(p, 'rb').read()))[..., :3]
+a2 = dec(ARMS + 'arm_2_bsm.ftex'); la2 = rgb2lab(a2[::8, ::8]).reshape(-1, 3).mean(0)
+to_ = np.asarray(Image.open(O + 'torso.webp').convert('RGB')).astype(np.float32) / 255
+if not os.path.exists(O + 'torso_base.png'): Image.fromarray((to_ * 255).astype(np.uint8)).save(O + 'torso_base.png')
+to_ = np.asarray(Image.open(O + 'torso_base.png').convert('RGB')).astype(np.float32) / 255; lt = rgb2lab(to_)
+for t in range(1, 7):
+    if t != 3:
+        im = dec(TEX + 'thigh_%d_bsm.ftex' % t); Image.fromarray((im * 255 + 0.5).astype(np.uint8)).save(O + 'piel_%d.webp' % t, quality=94, method=4)
+    an = dec(ARMS + 'arm_%d_bsm.ftex' % t); Image.fromarray((an * 255 + 0.5).astype(np.uint8)).save(O + 'brazo_%d.webp' % t, quality=94, method=4)
+    d = rgb2lab(an[::8, ::8]).reshape(-1, 3).mean(0) - la2
+    Image.fromarray((np.clip(lab2rgb(lt + d), 0, 1) * 255 + 0.5).astype(np.uint8)).save(O + 'torso_%d.webp' % t, quality=94, method=4)
+    print('tono', t, 'Lab del brazo vs 2', d.round(1))
 k = np.asarray(Image.open('web/kit4k.png').convert('RGB')).astype(np.uint16)
 Image.fromarray(((k + 1) >> 1).astype(np.uint8)).save(O + 'kit_argentina.webp', lossless=True, quality=70, method=4)
 b = open('/home/user/w/piernas/modelo/out_B/textures/pes_veins_thigh.dds', 'rb').read()

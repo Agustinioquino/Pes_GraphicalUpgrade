@@ -67,6 +67,39 @@ def pesos(y, phi):
     return (W / np.maximum(s, 1.0)).astype(np.float32)
 
 
+
+# (19/12 20:49, Agustin: "podes agregar mas grupos musculares") MUSCULOS POR SEPARADO para el visor (y para los lomos del shader):
+# cada uno con su vientre (mascara suave 0..1), cuanto empuja (mm, a tension 1) y a que grupo de tension pertenece
+# (0 cuadriceps, 1 isquios, 2 pantorrilla, 3 canilla, 4 aductores).
+def _sartorio(y, phi):
+    # cruza el muslo en diagonal: de afuera-adelante arriba (y 0.90, phi 25) a adentro-atras abajo (y 0.56, phi -120)
+    c = 25.0 + (0.90 - y) / (0.90 - 0.56) * (-145.0)
+    return _banda(y, 0.555, 0.90, 0.03, 0.04) * _ang(phi, c, 11, 2.0)
+
+MUSCULOS = [   # (nombre, grupo, mm)
+    ('Vasto interno', 0, 3.6), ('Vasto externo', 0, 3.0), ('Recto anterior', 0, 2.6), ('Sartorio', 4, 1.6),
+    ('Bíceps femoral', 1, 2.8), ('Semitendinoso', 1, 2.6), ('Gemelo interno', 2, 4.0), ('Gemelo externo', 2, 3.0),
+    ('Sóleo', 2, 2.0), ('Tibial anterior', 3, 2.2), ('Peroneos', 3, 1.6), ('Aductores', 4, 2.4)]
+
+def musculos(y, phi):
+    """(n, len(MUSCULOS)) mascaras de vientre, en el orden de MUSCULOS"""
+    y = np.asarray(y, np.float64); phi = np.asarray(phi, np.float64)
+    vientre = lambda y0, y1, yc, ys: _banda(y, y0, y1, 0.04, 0.04) * np.exp(-((y - yc) / ys) ** 2)
+    M = [vientre(0.570, 0.80, 0.640, 0.060) * _ang(phi, -48, 26),          # vasto interno: la gota, abajo y adentro
+         vientre(0.580, 0.92, 0.720, 0.110) * _ang(phi, 62, 28),           # vasto externo
+         vientre(0.600, 0.94, 0.760, 0.120) * _ang(phi, 4, 22),            # recto anterior
+         _sartorio(y, phi),
+         vientre(0.570, 0.93, 0.740, 0.110) * _ang(phi, 148, 24),          # biceps femoral
+         vientre(0.560, 0.93, 0.730, 0.110) * _ang(phi, -152, 26),         # semitendinoso / semimembranoso
+         vientre(0.300, 0.535, 0.420, 0.065) * _ang(phi, -148, 30),        # gemelo interno (mas bajo y grande)
+         vientre(0.330, 0.535, 0.440, 0.055) * _ang(phi, 146, 26),         # gemelo externo
+         vientre(0.180, 0.400, 0.300, 0.070) * (_ang(phi, 120, 26) + _ang(phi, -118, 26)) * 0.9,   # soleo: asoma a los costados
+         vientre(0.220, 0.495, 0.380, 0.080) * _ang(phi, 26, 18),          # tibial anterior
+         vientre(0.240, 0.490, 0.370, 0.080) * _ang(phi, 92, 18),          # peroneos
+         vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24)]         # aductores
+    return np.clip(np.stack(M, 1), 0, 1).astype(np.float32)
+
+
 def y_phi(V, RC, ys):
     """vertices (n, 3) de las dos piernas -> y, phi. RC = centros de los anillos por lado {'l': (nr, 3), 'r': ...}, ys = alturas"""
     V = np.asarray(V, np.float64); y = V[:, 1]; phi = np.zeros(len(V))

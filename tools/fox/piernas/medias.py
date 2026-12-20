@@ -285,7 +285,11 @@ def build(ln):
             if ww == 0: continue
             if bn in local: LW[vi_, local[bn]] += ww
             else: miss[vi_] += ww
-    wl = ss(0.16, 0.24, V[:, 1]) * (miss < 0.05)
+    # (20/12, medido en el visor con el pique: en el tobillo la media seguia al pie (pesos de Konami: dsk_foot / sk_foot hasta y 0.24)
+    # y la piel de la pierna entera, debajo, solo a la canilla (dsk_leg): al doblar el pie la piel atravesaba la media por delante.
+    # Ahora la media usa los pesos de la pierna hasta el tobillo y los del pie recien adentro del botin (y < 0.125, el cuello del botin
+    # llega a 0.11), igual que la piel.
+    wl = ss(0.105, 0.125, V[:, 1]) * (miss < 0.05)
     W_ = KW * (1 - wl)[:, None] + LW * wl[:, None]
     order = np.argsort(-W_, 1)[:, :4]; ww = np.take_along_axis(W_, order, 1); ww /= ww.sum(1, keepdims=True)
     qw = np.floor(ww * 255).astype(int); qw[:, 0] += 255 - qw.sum(1); order = np.where(qw > 0, order, 0)
