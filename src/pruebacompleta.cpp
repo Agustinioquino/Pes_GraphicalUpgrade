@@ -451,6 +451,7 @@ struct PcState {
     double mvStart = 0; int mvFrames = 0, mvNoBrow = 0, mvNoMeas = 0, mvBlink = 0, mvLastOn = -1; bool mvShot = false; float mvFov0 = -1.0f;
     // (20/12) datos a fondo del paso en movimiento: tiempo de cada cuadro, ms de la placa y contadores de lo que se recalcula
     double mvLastT = 0, mvDt = 0, mvDtSum = 0, mvDtMax = 0, mvG0 = 0, mvZ0[kGpuZoneN] = {}; int mvDtN = 0, mvJerk = 0, mvG0N = 0; unsigned mvC0[kDcN] = {}; bool mvShotA = false;
+    double mvSeqT = 0, mvMoSum = 0, mvMoMax = 0; int mvSeqN = 0, mvMoN = 0; std::wstring mvSeqDir;   // (20/12) secuencia corta del paso (1 cuadro cada 0.5 s) y cuanto cambia la imagen entre lecturas (vibracion)
     std::vector<std::string> probeSum;
 };
 static PcState s_p;
@@ -669,6 +670,7 @@ static std::string DeepText(const PcStep& sp, const std::string& photo, float u)
     o += "\r\nSSS: QUIEN LO RECIBE Y COMO\r\n  cara, SSS en textura: " + SkinTexProbeText() + "\r\n  caras, distancia: " + FaceDistProbeText() + "\r\n  cuerpo, SSS en textura: " + BodyTexProbeText() + "\r\n";
     { static const int r[] = { 95, 626, 722, 625, 642, 46, 554 }; for (int i : r) if (i < kParamCount) o += RowText(i); }
     o += "  contraluz y borde: fila 625 (borde rojizo de la sombra del sol y contraluz), fila 46 (luz de borde), fila 642 (grosor de la cara: donde es fina cruza mas luz)\r\n";
+    if (sp.gIdx >= 0) { const std::string lg = DebugVistaText(); o += "\r\nLEYENDA DE LA VISTA Y PARTE DE LA PANTALLA DE CADA COLOR\r\n  " + (lg.empty() ? std::string("(esta vista no tiene leyenda de colores)") : lg) + "\r\n"; }
     o += "\r\nTEXTURAS PUESTAS EN EL ULTIMO DIBUJO (lo que el shader de la piel tiene cargado de verdad)\r\n" + DbgTexText();
     { static const int r[] = { 335, 555, 293, 124 }; o += "\r\nBRUMA Y PIEL REAL (filas en vivo)\r\n"; for (int i : r) if (i < kParamCount) o += RowText(i); }
     o += "\r\nLOG DEL MOD (ultimas lineas; >>> = habla de un error)\r\n" + LogTail(40);
@@ -743,7 +745,10 @@ static void AddProbeSteps(int c) {
         if (!s_p.gameCam) {   // camara libre: el mismo recorrido moviendola el mod
             mv("camara quieta 4 s", 0.0f, 0.0f, -1.0f, 4.0f); mv("girar 30 grados y volver", 0.0f, 30.0f, -1.0f, 6.0f); mv("girar 30 grados al otro lado y volver", 0.0f, -30.0f, -1.0f, 6.0f);
             mv("acercar 1 m y volver", 1.0f, 0.0f, -1.0f, 5.0f); mv("alejar 3 m y volver", -3.0f, 0.0f, -1.0f, 5.0f); mv("zoom x2 y volver", 0.0f, 0.0f, 2.0f, 5.0f);
-            return; }
+            // (Agustin 20/12: "probar con camaras y angulos, zooms, movimientos")
+            mv("zoom x4 y volver", 0.0f, 0.0f, 4.0f, 6.0f); mv("girar 60 grados y volver", 0.0f, 60.0f, -1.0f, 8.0f); mv("girar 60 grados al otro lado y volver", 0.0f, -60.0f, -1.0f, 8.0f);
+            mv("acercar 2 m girando 20 grados", 2.0f, 20.0f, -1.0f, 6.0f); mv("alejar 6 m con zoom x2", -6.0f, 0.0f, 2.0f, 6.0f); mv("giro lento de 15 grados (10 s)", 0.0f, 15.0f, -1.0f, 10.0f); }
+        else {
         mv("camara quieta 4 s", 0.0f, 0.0f, -1.0f, 4.0f);
         in("flecha izquierda 4 s", 4, 0, 0, 0, 0, 4.0f);   in("flecha derecha 4 s", 8, 0, 0, 0, 0, 4.0f);
         in("flecha arriba 3 s", 1, 0, 0, 0, 0, 3.0f);      in("flecha abajo 3 s", 2, 0, 0, 0, 0, 3.0f);
@@ -753,6 +758,8 @@ static void AddProbeSteps(int c) {
         in("analogico izquierdo a la izquierda, despacio", 0, -0.3f, 0, 0, 0, 4.0f); in("analogico izquierdo a la derecha, despacio", 0, 0.3f, 0, 0, 0, 4.0f);
         in("vuelta lenta: analogico derecho a la izquierda 10 s", 0, 0, 0, -0.2f, 0, 10.0f);
         in("vuelta lenta al otro lado: analogico derecho a la derecha 10 s", 0, 0, 0, 0.2f, 0, 10.0f);
+        in("analogico derecho en diagonal, despacio", 0, 0, 0, 0.22f, 0.22f, 5.0f); in("los dos analogicos a la vez, despacio", 0, 0.25f, 0, -0.25f, 0, 5.0f);
+        }
         // (20/12, Agustin: "que recibe sss, como lo recibe, donde se ve, en que partes se marca la contraluz ... apoyando la vista con movimiento de camara")
         // cada vista de depuracion prendida mientras la camara gira despacio: 2 fotos (al 35 % y al 75 % del giro) con sus datos
         struct Vw { int idx, comp; float v; const char* n; };
@@ -775,7 +782,8 @@ static void AddProbeSteps(int c) {
         if (s_p.probe != kPrSss) all.insert(all.end(), std::begin(kVL), std::end(kVL));
         if (s_p.probe == kPrTodo) all.insert(all.end(), std::begin(kVM), std::end(kVM));
         const Vw* vw = all.data(); const int vn = (int)all.size();
-        for (int k = 0; k < vn; k++) { const std::string l = std::string("vista ") + vw[k].n + ", girando despacio"; in(l.c_str(), 0, 0, 0, (k & 1) ? 0.25f : -0.25f, 0, 6.0f);
+        for (int k = 0; k < vn; k++) { const std::string l = std::string("vista ") + vw[k].n + ", girando despacio";
+            if (s_p.gameCam) in(l.c_str(), 0, 0, 0, (k & 1) ? 0.25f : -0.25f, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f);
             PcStep& m = s_p.steps.back(); m.gIdx = vw[k].idx; m.gComp = vw[k].comp; m.gVal = vw[k].v; }
         mv("camara quieta al final 4 s", 0.0f, 0.0f, -1.0f, 4.0f);
         return;
@@ -1178,6 +1186,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
         case kSMove: s_p.mvStart = Now(); s_p.mvFrames = 0; s_p.mvNoBrow = 0; s_p.mvNoMeas = 0; s_p.mvBlink = 0; s_p.mvLastOn = -1; s_p.mvShot = false;
             s_p.mvShotA = false; s_p.mvLastT = 0; s_p.mvDt = 0; s_p.mvDtSum = 0; s_p.mvDtMax = 0; s_p.mvDtN = 0; s_p.mvJerk = 0; GpuMeterTotals(s_p.mvG0, s_p.mvG0N, s_p.mvZ0); for (int k = 0; k < kDcN; k++) s_p.mvC0[k] = g_dbgCnt[k].load(); g_dbgTexReq.store(3);
+            s_p.mvSeqT = 0; s_p.mvSeqN = 0; s_p.mvMoSum = 0; s_p.mvMoMax = 0; s_p.mvMoN = 0; s_p.recPrev.clear(); s_p.mvSeqDir.clear();
             if (sp.gIdx >= 0) SetVal(s_p.touched, sp.gIdx, sp.gComp, sp.gVal);   // (20/12) vista de depuracion prendida durante el movimiento (se apaga al volver atras)
             s_p.mvFov0 = FovNow(); if (!s_p.gameCam) FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
@@ -1282,7 +1291,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             s_p.mvDtSum += s_p.mvDt; s_p.mvDtN++; s_p.mvDtMax = std::max(s_p.mvDtMax, s_p.mvDt); } s_p.mvLastT = nw; }
         const bool deep = s_p.probe == kPrSss || s_p.probe == kPrLuz || s_p.probe == kPrTodo;
         int on = 0, cand = 0, draws = 0; bool meas = true; std::string photo;
-        if (deep && sp.inj && sp.gIdx >= 0 && !s_p.mvShotA && t > 0.35 * dur) {   // (20/12) con una vista prendida: una foto mas, en pleno giro
+        if (deep && sp.gIdx >= 0 && !s_p.mvShotA && t > (sp.inj ? 0.35 : 0.22) * dur) {   // (20/12) con una vista prendida: una foto mas, en pleno giro
             s_p.mvShotA = true; wchar_t nm[120]; swprintf(nm, 120, L"%03d_debug_%ls_a.jpg", (int)s_p.si, Slug(sp.label, 50).c_str());
             if (frame) { EnsureComInit(); CreateDirectoryW(ShotDir(sp.cam).c_str(), nullptr); AsyncShot(frame, ShotDir(sp.cam) + nm); s_p.nPhotos++; photo = W2A(nm);
                 CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + nm + L".txt", DeepText(sp, photo, 0.35f)); } }
@@ -1290,9 +1299,19 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             s_p.mvShot = true; wchar_t nm[120]; swprintf(nm, 120, L"%03d_debug_%ls.jpg", (int)s_p.si, Slug(sp.label, 50).c_str());
             if (frame) { EnsureComInit(); CreateDirectoryW(ShotDir(sp.cam).c_str(), nullptr); AsyncShot(frame, ShotDir(sp.cam) + nm); s_p.nPhotos++; photo = W2A(nm);
                 if (deep) { CreateDirectoryW(CamDir(sp.cam).c_str(), nullptr); WriteFile(CamDir(sp.cam) + nm + L".txt", DeepText(sp, photo, 0.75f)); } } }
+        // (20/12, Agustin: "grabar secuencias cortas") en los movimientos sin vista de depuracion: un cuadro cada 0.5 s a capturas\secuencias\NNN_paso\
+        if (deep && sp.gIdx < 0 && frame && t >= s_p.mvSeqT && s_p.mvSeqN < 24) { s_p.mvSeqT = t + 0.5;
+            if (s_p.mvSeqDir.empty()) { wchar_t dn[100]; swprintf(dn, 100, L"%03d_%ls\\", (int)s_p.si, Slug(sp.label, 40).c_str()); s_p.mvSeqDir = s_p.dir + L"capturas\\secuencias\\" + dn;
+                CreateDirectoryW((s_p.dir + L"capturas\\secuencias").c_str(), nullptr); CreateDirectoryW(s_p.mvSeqDir.c_str(), nullptr); }
+            EnsureComInit(); wchar_t fn[32]; swprintf(fn, 32, L"%02d_%04dms.jpg", s_p.mvSeqN++, (int)(t * 1000.0)); AsyncShot(frame, s_p.mvSeqDir + fn); }
         if (s_p.probe == kPrCejas || !photo.empty() || s_p.mvFrames % 5 == 1) {
             char l[96]; snprintf(l, sizeof l, "%s (%.0f %%)", sp.label.c_str(), u * 100.0f);
-            ProbeRow(l, photo, -1.0f, 0.0f, &on, &cand, &draws, &meas);
+            float mo = -1.0f, lum = 0.0f;
+            if (deep) { std::vector<float> cap; MenuTestGrab(sc, cap);   // cuanto cambio la imagen desde la lectura anterior (5 cuadros): con la camara quieta, un salto = algo vibra o parpadea
+                if (!cap.empty()) { double sum = 0; int n = 0; for (float v : cap) if (std::isfinite(v)) { sum += v; n++; } lum = n ? (float)(sum / n) : 0.0f;
+                    if (cap.size() == s_p.recPrev.size()) { mo = MenuTestDiff(s_p.recPrev, cap); s_p.mvMoSum += mo; s_p.mvMoMax = std::max(s_p.mvMoMax, (double)mo); s_p.mvMoN++; }
+                    s_p.recPrev.swap(cap); } }
+            ProbeRow(l, photo, mo, lum, &on, &cand, &draws, &meas);
             if (s_p.probe == kPrCejas) { if (!meas) s_p.mvNoMeas++; if (cand > 0 && draws == 0) s_p.mvNoBrow++;
                 const int now = draws > 0 ? 1 : 0; if (s_p.mvLastOn >= 0 && now != s_p.mvLastOn) s_p.mvBlink++; s_p.mvLastOn = now; } }
         if (t < dur) return;
@@ -1302,6 +1321,9 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (s_p.probe == kPrCejas) snprintf(l, sizeof l, "%s: %d cuadros; %d con caras cerca y SIN dibujar cejas con hebras; %d sin medidas; %d veces aparecen / desaparecen%s", sp.label.c_str(), s_p.mvFrames, s_p.mvNoBrow, s_p.mvNoMeas, s_p.mvBlink,
             (s_p.mvNoBrow == 0 && s_p.mvBlink == 0) ? " -> BIEN" : " -> FALLA");
         else if (deep) { const MvPerf m = MvPerfNow(); const int fr = std::max(1, m.frames);
+            const double moAvg = s_p.mvMoN ? s_p.mvMoSum / s_p.mvMoN : 0.0; const bool still = !sp.inj && sp.val == 0.0f && sp.tv == 0.0f && sp.fov < 1.0f;
+            { char q[200]; snprintf(q, sizeof q, "%s: cambio de imagen entre lecturas: medio %.5f, maximo %.5f%s%s", sp.label.c_str(), moAvg, s_p.mvMoMax,
+                (still && s_p.mvMoMax > 0.004 && s_p.mvMoMax > 3.0 * moAvg) ? " -> SALTO CON LA CAMARA QUIETA (algo parpadea o vibra)" : "", s_p.mvSeqN ? " | secuencia en capturas\\secuencias" : ""); s_p.probeSum.push_back(q); Prog("  %s", q); }
             snprintf(l, sizeof l, "%s: %d cuadros, %.1f por segundo (cuadro promedio %.2f ms, peor %.2f ms, tirones %d), placa %.2f ms%s%s | por cuadro: caras con SSS en textura %.2f de %.2f, cuerpo %.2f de %.2f, shadow map %.0f dibujos, sombra por personaje %.0f",
                 sp.label.c_str(), s_p.mvFrames, m.frames / m.secs, m.avg, s_p.mvDtMax, s_p.mvJerk, m.gpu, m.top >= 0 ? ", lo mas caro: " : "", m.top >= 0 ? kZoneNm2[m.top] : "",
                 (double)m.c[kDcFaceDrawTex] / fr, (double)m.c[kDcFaceDraw] / fr, (double)m.c[kDcBodyDrawTex] / fr, (double)m.c[kDcBodyDraw] / fr, (double)m.c[kDcSmDraw] / fr, (double)m.c[kDcHsReplay] / fr); }

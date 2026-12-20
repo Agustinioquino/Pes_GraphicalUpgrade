@@ -31,6 +31,7 @@ namespace fx {
 
 const char* ExprBoneName(int d);   // exprbones.cpp
 bool PruebaProbeIsExpr();          // pruebacompleta.cpp
+void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);   // gpumeter.cpp
 
 namespace {
 // ---------------------------------------------------------------- tablas de las vistas
@@ -305,6 +306,55 @@ static void BounceLines() {
     Line(TRS("Rebote en la piel x337 = %.2f  |  saturacion w336 = %.2f"), g_cfg.live[337][0], g_cfg.live[336][3]);
     LineC(kDim, "%s", TRS("Solo junta luz de lo que esta en pantalla y a menos de ese alcance."));
 }
+// (20/12 tc7k1c, Agustin: "mejora las vistas de debugs que creamos el otro dia con colores, llevalas mas lejos, con mas datos que te hagan falta",
+// "que se recalcula por segundo ... resolucion de la sombra, que proyecta sombra que la recibe, que recibe sss", "texturas cargadas") DATOS EN VIVO en
+// el cartel de CUALQUIER vista: tiempo de cuadro y ms de la placa por efecto, lo que se recalcula por segundo (ventana de 1 s) y, segun el tema de
+// la vista, sombras (resolucion, cajas, quien proyecta), SSS (quien lo recibe y por que no) o las texturas que tiene puestas la piel
+static const char* const kLvZone[kGpuZoneN] = { "SSS de pantalla", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha", "pasto", "caras generadas", "caras HD", "aro del musculo", "copia del cuadro", "menu del mod", "vidrio de los menus" };
+static const char* const kLvCnt[kDcN] = { "SSS de pantalla", "GTAO", "SSGI", "sol medido", "shadow map armado", "dibujos que proyectan sombra", "sombra por personaje (dibujos)", "SSS textura cara (atlas)", "SSS textura cuerpo (atlas)",
+    "medidas de distancia del cuerpo", "caras dibujadas", "caras con SSS en textura", "partes del cuerpo dibujadas", "partes del cuerpo con SSS en textura" };
+static struct { double t0 = 0, lastT = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0, frames = 0; unsigned c0[kDcN] = {}; double dtMax = 0;
+    double secs = 0, fps = 0, worst = 0, gpu = 0, zone[kGpuZoneN] = {}, rate[kDcN] = {}, perFrame[kDcN] = {}; bool ok = false; } s_lv;
+static void LiveTick() {   // una vez por cuadro (DebugVistaDraw): cierra la ventana cada segundo
+    const double nw = Now(); if (s_lv.lastT > 0) s_lv.dtMax = (std::max)(s_lv.dtMax, (nw - s_lv.lastT) * 1000.0); s_lv.lastT = nw; s_lv.frames++;
+    if (s_lv.t0 <= 0 || nw - s_lv.t0 > 5.0) { s_lv.t0 = nw; s_lv.frames = 0; s_lv.dtMax = 0; GpuMeterTotals(s_lv.g0, s_lv.g0N, s_lv.z0); for (int k = 0; k < kDcN; k++) s_lv.c0[k] = g_dbgCnt[k].load(); return; }
+    if (nw - s_lv.t0 < 1.0 || s_lv.frames < 2) return;
+    double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z);
+    s_lv.secs = nw - s_lv.t0; s_lv.fps = s_lv.frames / s_lv.secs; s_lv.worst = s_lv.dtMax; s_lv.gpu = gn > s_lv.g0N ? (g - s_lv.g0) / (gn - s_lv.g0N) : 0.0;
+    for (int k = 0; k < kGpuZoneN; k++) s_lv.zone[k] = (z[k] - s_lv.z0[k]) / s_lv.frames;
+    for (int k = 0; k < kDcN; k++) { const unsigned c = g_dbgCnt[k].load(), d = c - s_lv.c0[k]; s_lv.rate[k] = d / s_lv.secs; s_lv.perFrame[k] = (double)d / s_lv.frames; s_lv.c0[k] = c; }
+    s_lv.ok = true; s_lv.t0 = nw; s_lv.frames = 0; s_lv.dtMax = 0; s_lv.g0 = g; s_lv.g0N = gn; for (int k = 0; k < kGpuZoneN; k++) s_lv.z0[k] = z[k];
+    g_dbgTexReq.store(3);   // las texturas de la piel, frescas cada segundo
+}
+static void Wrapped(const std::string& t, ImVec4 col) {   // texto de varias lineas (\r\n) de los informes de estado
+    size_t a = 0; while (a < t.size()) { size_t e = t.find('\n', a); if (e == std::string::npos) e = t.size(); std::string l = t.substr(a, e - a); while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (!l.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, col); ImGui::TextWrapped("%s", l.c_str()); ImGui::PopStyleColor(); } a = e + 1; }
+}
+enum { kTpShadow = 1, kTpSss = 2, kTpMat = 4 };
+static int TopicOf(const View& v) {
+    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 13 || v.val == 4) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
+    if (v.idx == 615) return (v.val == 10 || v.val == 13 || v.val == 6 || v.val == 7) ? kTpShadow : (v.val >= 16 && v.val <= 21) ? kTpSss : (v.val == 9 || (v.val >= 22 && v.val <= 25)) ? kTpMat : 0;
+    if (v.idx == 614 || v.idx == 526) return kTpShadow;
+    if (v.idx == 429) return (v.val == 8) ? kTpShadow : (v.val == 5 || v.val == 3 || v.val == 4 || v.val == 10) ? kTpMat : 0;
+    return 0;
+}
+static void LiveLines(const View& v) {
+    ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing(); LineC(kHead, "%s", TRS("DATOS EN VIVO (ultimo segundo)"));
+    if (!s_lv.ok) { LineC(kDim, "%s", TRS("midiendo...")); return; }
+    LineC(s_lv.worst > 2.5 * 1000.0 / (std::max)(1.0, s_lv.fps) ? kBad : kOk, TRS("%.1f cuadros por segundo (%.1f ms), peor cuadro %.1f ms"), s_lv.fps, 1000.0 / (std::max)(1.0, s_lv.fps), s_lv.worst);
+    { int ord[kGpuZoneN]; for (int k = 0; k < kGpuZoneN; k++) ord[k] = k; std::sort(ord, ord + kGpuZoneN, [](int a, int b) { return s_lv.zone[a] > s_lv.zone[b]; });
+      char l[300]; int n = snprintf(l, sizeof l, TRS("Placa: %.1f ms por cuadro"), s_lv.gpu); for (int i = 0; i < 4 && s_lv.zone[ord[i]] > 0.05 && n < 260; i++) n += snprintf(l + n, sizeof l - n, " | %s %.1f", TRS(kLvZone[ord[i]]), s_lv.zone[ord[i]]);
+      Line("%s", l); }
+    const int tp = TopicOf(v);
+    LineC(kDim, "%s", TRS("Se recalcula (por segundo / por cuadro):"));
+    for (int k = 0; k < kDcN; k++) { const bool mine = (tp & kTpShadow) ? (k >= kDcSunMeas && k <= kDcHsReplay) : (tp & kTpSss) ? (k == kDcSsss || k >= kDcFaceAtlas) : (k <= kDcSsgi || k == kDcSmDraw || k == kDcFaceDraw || k == kDcBodyDraw);
+        if (!mine) continue; LineC(s_lv.rate[k] > 0 ? kOk : kBad, "  %-34s %7.0f / %6.2f%s", TRS(kLvCnt[k]), s_lv.rate[k], s_lv.perFrame[k], s_lv.rate[k] > 0 ? "" : TRS("   NO CORRE")); }
+    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
+    if (tp & kTpSss) { ImGui::Spacing(); LineC(kHead, "%s", TRS("SSS: quien lo recibe"));
+        LineC(g_eyeValid ? kOk : kBad, TRS("Camara %s  |  caras con SSS en textura %.0f de %.1f dibujadas  |  cuerpos %.0f"), TRS(g_eyeValid ? "valida" : "SIN DATOS (no puede medir distancias)"), g_cfg.live[626][2], s_lv.perFrame[kDcFaceDraw], g_cfg.live[722][2]);
+        Wrapped("Cara: " + SkinTexProbeText(), kDim); Wrapped("Distancia: " + FaceDistProbeText(), kDim); Wrapped("Cuerpo: " + BodyTexProbeText(), kDim); }
+    if (tp & kTpMat) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Texturas puestas en la piel (ultimo dibujo)")); Wrapped(DbgTexText(), kDim); }
+}
 static void ViewLines(const View& v) {
     const bool w12 = v.idx == 12;
     if (w12 && v.val == 2) BounceLines();
@@ -476,6 +526,7 @@ void DebugVistaPresent(ID3D11Texture2D* frame) {
 // overlay.cpp (dentro del cuadro de ImGui): el cartel
 void DebugVistaDraw(bool menuOpen) {
     const View* v = ActiveView(); const bool expr = ExprWanted();
+    if (v) LiveTick();
     // vistas sin leyenda propia: al menos el nombre
     std::vector<const DebugParam*> other;
     for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); if (!DebugIsOn(d, g_cfg.live[d.idx][d.comp])) continue;
@@ -510,6 +561,7 @@ void DebugVistaDraw(bool menuOpen) {
             if (anyCol) LineC(kDim, "%s", TRS(pct ? "% = parte de la pantalla con ese color (aproximado)" : "midiendo que parte de la pantalla ocupa cada color..."));
             ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             ViewLines(*v);
+            LiveLines(*v);
             if (const char* sr = SrcFor(*v)) { ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_Text, kDim); ImGui::TextWrapped("%s", TRS(sr)); ImGui::PopStyleColor(); }
         }
         if (!other.empty()) { if (v) { ImGui::Spacing(); ImGui::Separator(); }
