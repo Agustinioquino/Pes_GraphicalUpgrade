@@ -603,8 +603,12 @@ static void UpdateDynamics() {
             static float lastTh[kCharSlots][3];
             for (int i = 0; i < kCharSlots; i++) { const DynState& d = s_dyn[i]; if (!s_slotAlive[i]) continue;
                 for (int c = 0; c < 3; c++) { if (fabsf(d.thP[0][c] - lastTh[i][c]) > 1e-5f) moved = true; lastTh[i][c] = d.thP[0][c]; } }
-            dt = moved ? (float)std::clamp(dt * zRate, 0.0f, 0.1f) : 0.0f;
-            s_dynRev = moved && zDir < 0;
+            // la z cambia una vez por segundo de repeticion: si hace mas de 1.5 "segundos de repeticion" que no cambia y el esqueleto se movio,
+            // es pausa con avance cuadro a cuadro (o la linea de tiempo movida a mano): un cuadro de repeticion (1/30 s) por cuadro movido y, como
+            // el visor (index.html rebote: "pausa, cuadro a mano o vuelta del clip"), la posicion nueva se toma sin aceleracion
+            const bool manual = moved && (t - zT) > (std::max)(1.5, 1.5 / (double)zRate);
+            dt = !moved ? 0.0f : manual ? (1.0f / 30.0f) : (float)std::clamp(dt * zRate, 0.0f, 0.1f);
+            s_dynRev = moved && (zDir < 0 || manual);
         }
       } }
     s_dynAcc += dt; if (s_dynAcc > 3600.0) s_dynAcc -= 3600.0;
@@ -1150,7 +1154,7 @@ static void LegSprings(float dt) {
                 float* X = d.jX[sd][g]; float* V = d.jV[sd][g]; float* P = d.jP[sd][g]; float* Pv = d.jPv[sd][g];
                 if (!d.jOk[sd][g]) { memcpy(P, p, 12); memset(Pv, 0, 12); memset(X, 0, 12); memset(V, 0, 12); d.jOk[sd][g] = 1; continue; }
                 float v[3], a[3];
-                if (s_dynRev) {   // (20/12) repeticion para atras: el resorte no recibe golpes (la animacion al reves no es fisica); se apaga suave y sigue la pose
+                if (s_dynRev) {   // (20/12) repeticion para atras o cuadro a mano: el resorte no recibe golpes (la animacion al reves no es fisica); se apaga suave y sigue la pose
                     memcpy(P, p, 12); memset(Pv, 0, 12); const float kd = expf(-h / 0.12f); for (int c = 0; c < 3; c++) { X[c] *= kd; V[c] *= kd; } continue; }
                 for (int c = 0; c < 3; c++) v[c] = (p[c] - P[c]) / h;
                 if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 15.0f * 15.0f) { memcpy(P, p, 12); memset(Pv, 0, 12); continue; }   // corte de animacion
