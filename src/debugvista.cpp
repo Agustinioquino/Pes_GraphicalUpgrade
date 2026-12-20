@@ -313,7 +313,7 @@ static void BounceLines() {
 // "que se recalcula por segundo ... resolucion de la sombra, que proyecta sombra que la recibe, que recibe sss", "texturas cargadas") DATOS EN VIVO en
 // el cartel de CUALQUIER vista: tiempo de cuadro y ms de la placa por efecto, lo que se recalcula por segundo (ventana de 1 s) y, segun el tema de
 // la vista, sombras (resolucion, cajas, quien proyecta), SSS (quien lo recibe y por que no) o las texturas que tiene puestas la piel
-static const char* const kLvZone[kGpuZoneN] = { "SSS de pantalla", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha", "pasto", "caras generadas", "caras HD", "aro del musculo", "copia del cuadro", "menu del mod", "vidrio de los menus" };
+static const char* const kLvZone[kGpuZoneN] = { "SSS de pantalla", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha", "pasto", "caras generadas", "caras HD", "aro del musculo", "copia del cuadro", "menu del mod", "vidrio de los menus", "pelo, pasada propia" };
 static const char* const kLvCnt[kDcN] = { "SSS de pantalla", "GTAO", "SSGI", "sol medido", "shadow map armado", "dibujos que proyectan sombra", "sombra por personaje (dibujos)", "SSS textura cara (atlas)", "SSS textura cuerpo (atlas)",
     "medidas de distancia del cuerpo", "caras dibujadas", "caras con SSS en textura", "partes del cuerpo dibujadas", "partes del cuerpo con SSS en textura" };
 static struct { double t0 = 0, lastT = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0, frames = 0; unsigned c0[kDcN] = {}; double dtMax = 0;
