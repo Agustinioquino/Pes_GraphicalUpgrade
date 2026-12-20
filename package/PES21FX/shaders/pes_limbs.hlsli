@@ -358,12 +358,20 @@ float PesLegBulge(uint vid, float3 rest) {
 // direccion en que se movio (al costado si la pierna va al costado). Se resta lo que se movio la cadera (hueso del muslo de la
 // cabecera de t126: el jugador que corre no cuenta, solo la pierna que se balancea). Tope 4 mm, nada en rodilla / tobillo / bordes.
 // El rebote de vuelta (resorte que oscila despues de frenar) necesita estado entre cuadros: lo hace la DLL (musculo.cpp LegSprings).
-// (20/12 b) REBOTE de la DLL: t123 [1 + 5*64 + 8 n + 4 lado + g] = corrimiento de la carne del grupo g en el espacio de reposo de su
-// hueso (0 isquios, 1 gemelo, 2 cuadriceps en el muslo S.x; 3 aductores en el muslo; la canilla (canal w debajo de la rodilla) usa el
-// del gemelo a 35 %, en la pierna S.y). Se gira con la matriz del hueso (ya trae el giro del jugador). Sin la tabla larga: solo arrastre.
-float3 PesLegSpring(bool left, float s, float4 Wv, float4 S) {
+// (20/12 b) REBOTE de la DLL, como el visor (index.html: 12 masas, una por musculo; Agustin: "el funcionamiento tiene que ser muy similar
+// al visor"): t123 [1 + 5*64 + 24 n + 12 lado + k] = corrimiento de la masa k en el espacio de reposo de su hueso (musculo.cpp kMasas:
+// 0-5 y 11 en el muslo S.x, 6-10 en la pierna S.y). El vertice toma el rebote de los musculos que tiene debajo, en proporcion a cuanto lo
+// empuja cada uno (vientres de pesos_musculo.py musculos() x mm, aca con la altura y el angulo de reposo); donde no hay ninguno marcado
+// sigue al promedio de su grupo (gemelo / cuadriceps / isquios con los pesos de t126), igual que el VS del visor.
+static const float2 PLS_RC[12] = { float2(0.1993, 0.0401), float2(0.1971, 0.0340), float2(0.1913, 0.0333), float2(0.1828, 0.0365), float2(0.1721, 0.0424),
+    float2(0.1599, 0.0494), float2(0.1470, 0.0562), float2(0.1342, 0.0615), float2(0.1220, 0.0639), float2(0.1115, 0.0620), float2(0.1111, 0.0618), float2(0.1111, 0.0618) };   // centro de los anillos (x, z) en y 0.12 .. 0.95
+float PesLsSS(float a, float b, float x) { float t = saturate((x - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }
+float PesLsBanda(float y, float y0, float y1, float e0, float e1) { return PesLsSS(y0, y0 + e0, y) * (1.0 - PesLsSS(y1 - e1, y1, y)); }
+float PesLsAng(float phi, float a, float sw, float pw) { float d = phi - a + 180.0; d = d - 360.0 * floor(d / 360.0) - 180.0; return exp(-pow(abs(d / sw), pw)); }
+float PesLsV(float y, float y0, float y1, float yc, float ys) { float q = (y - yc) / ys; return PesLsBanda(y, y0, y1, 0.04, 0.04) * exp(-q * q); }
+float3 PesLegSpring(bool left, float3 rp, float4 Wv, float4 S) {
     uint ne = 0, st = 0; g_effort.GetDimensions(ne, st);
-    if (ne < 1 + 13 * 64) return 0.0;
+    if (ne < 1 + 29 * 64) return 0.0;
     float4 H = g_effort[0];
     if (H.y < 0.5 || H.z < 0.5) return 0.0;
     bool skE = g_vsObject.m_useWeightCount.x != 0;
@@ -378,14 +386,40 @@ float3 PesLegSpring(bool left, float s, float4 Wv, float4 S) {
         if (d2 < bd) { bd = d2; bi = i; }
     }
     if (bi < 0) return 0.0;
-    int r0 = 1 + 5 * 64 + 8 * bi + (left ? 0 : 4);
-    float4 J0 = g_effort[r0], J1 = g_effort[r0 + 1], J2 = g_effort[r0 + 2], J3 = g_effort[r0 + 3];
-    float wl = saturate(2.0 * Wv.w), below = 1.0 - smoothstep(-0.02, 0.02, s);   // canal w: abajo canilla, arriba aductores
-    float3 vt = saturate(2.0 * Wv.x) * J0.w * J0.xyz + saturate(2.0 * Wv.z) * J2.w * J2.xyz + wl * (1.0 - below) * J3.w * J3.xyz;
-    float3 vs = (saturate(2.0 * Wv.y) + 0.35 * wl * below) * J1.w * J1.xyz;
-    float3 o = mul(PesBoneR(PesBone(true, (int)round(S.x))), vt) + mul(PesBoneR(PesBone(true, (int)round(S.y))), vs);
+    // altura y angulo alrededor del centro del anillo (0 adelante, +90 afuera; rp ya es el lado izquierdo: x positiva)
+    float y = rp.y, fy = saturate((y - 0.12) / 0.83) * 11.0; int i0 = min((int)fy, 10);
+    float2 c = lerp(PLS_RC[i0], PLS_RC[i0 + 1], fy - (float)i0);
+    float phi = degrees(atan2(rp.x - c.x, rp.z - c.y));
+    float sc = 25.0 + (0.90 - y) / (0.90 - 0.56) * (-145.0);
+    float mk[12];   // vientre x mm de cada musculo (pesos_musculo.py MUSCULOS)
+    mk[0] = 3.6 * PesLsV(y, 0.570, 0.80, 0.640, 0.060) * PesLsAng(phi, -48.0, 26.0, 3.0);
+    mk[1] = 3.0 * PesLsV(y, 0.580, 0.92, 0.720, 0.110) * PesLsAng(phi, 62.0, 28.0, 3.0);
+    mk[2] = 2.6 * PesLsV(y, 0.600, 0.94, 0.760, 0.120) * PesLsAng(phi, 4.0, 22.0, 3.0);
+    mk[3] = 1.6 * PesLsBanda(y, 0.555, 0.90, 0.03, 0.04) * PesLsAng(phi, sc, 11.0, 2.0);
+    mk[4] = 2.8 * PesLsV(y, 0.570, 0.93, 0.740, 0.110) * PesLsAng(phi, 148.0, 24.0, 3.0);
+    mk[5] = 2.6 * PesLsV(y, 0.560, 0.93, 0.730, 0.110) * PesLsAng(phi, -152.0, 26.0, 3.0);
+    mk[6] = 4.0 * PesLsV(y, 0.300, 0.535, 0.420, 0.065) * PesLsAng(phi, -148.0, 30.0, 3.0);
+    mk[7] = 3.0 * PesLsV(y, 0.330, 0.535, 0.440, 0.055) * PesLsAng(phi, 146.0, 26.0, 3.0);
+    mk[8] = 2.0 * saturate(PesLsV(y, 0.180, 0.400, 0.300, 0.070) * (PesLsAng(phi, 120.0, 26.0, 3.0) + PesLsAng(phi, -118.0, 26.0, 3.0)) * 0.9);
+    mk[9] = 2.2 * PesLsV(y, 0.220, 0.495, 0.380, 0.080) * PesLsAng(phi, 26.0, 18.0, 3.0);
+    mk[10] = 1.6 * PesLsV(y, 0.240, 0.490, 0.370, 0.080) * PesLsAng(phi, 92.0, 18.0, 3.0);
+    mk[11] = 2.4 * PesLsV(y, 0.640, 0.94, 0.790, 0.090) * PesLsAng(phi, -100.0, 24.0, 3.0);
+    int r0 = 1 + 5 * 64 + 24 * bi + (left ? 0 : 12);
+    float sl = 0.0; float3 vt = 0.0, vs = 0.0, gG = 0.0, gQ = 0.0, gH = 0.0;
+    [unroll] for (int k = 0; k < 12; k++) {
+        float4 J = g_effort[r0 + k]; float3 jk = J.w > 0.5 ? J.xyz : 0.0;
+        float lk = mk[k] * 0.001; sl += lk;
+        if (k >= 6 && k <= 10) vs += lk * jk; else vt += lk * jk;
+        if (k >= 6 && k <= 8) gG += jk / 3.0;
+        if (k <= 2) gQ += jk / 3.0;
+        if (k == 4 || k == 5 || k == 11) gH += jk / 3.0;
+    }
+    float3 jm = saturate(float3(1.6 * Wv.y, 1.4 * Wv.z, 1.4 * Wv.x));     // gemelo, cuadriceps, isquios (como SG[24] del visor)
+    float jt = max(jm.x, max(jm.y, jm.z)), den = sl + 0.0006, gw = 0.0006 / den;
+    float3x3 Rt = PesBoneR(PesBone(true, (int)round(S.x))), Rs = PesBoneR(PesBone(true, (int)round(S.y)));
+    float3 o = jt * (mul(Rt, vt) + mul(Rs, vs)) / den + gw * (jm.x * mul(Rs, gG) + mul(Rt, jm.y * gQ + jm.z * gH));
     float ol = length(o);
-    return ol > 0.008 ? o * (0.008 / ol) : o;
+    return ol > 0.012 ? o * (0.012 / ol) : o;
 }
 float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
@@ -402,16 +436,16 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float s, th; PesLegST(float3(abs(rest.x), rest.y, rest.z), s, th);
     float fE = smoothstep(-0.400, -0.365, s) * (1.0 - smoothstep(0.259, 0.294, s));
     m *= fE * (1.0 - 0.8 * exp(-s * s / (0.03 * 0.03)));             // la rodilla es hueso
-    if (m < 0.01) return 0.0;
+    if (fE < 0.001) return 0.0;
     int ib = (int)round(S.x);
     dpos -= PesBoneT(PesBone(true, ib)) - PesBoneT(PesBone(false, ib));
     float dl = length(dpos);
     float4 g = IniParams.Load(int2(761, 0));                          // x761: cuanto (0 = 1, hasta 2; negativo apaga)
     float gk = g.x < 0.0 ? 0.0 : (g.x > 0.0 ? min(g.x, 2.0) : 1.0);
     float3 drag = dl < 1e-5 ? 0.0 : -(dpos / dl) * min(0.05 * dl, 0.004) * m;
-    // rebote de la DLL: con su propia mascara por grupo (Wv), el mismo borde (fE) y la rodilla quieta
-    float3 spr = PesLegSpring(left, s, Wv, S) * fE * (1.0 - 0.8 * exp(-s * s / (0.03 * 0.03)));
-    return (drag + spr) * kc * gk;
+    // rebote de la DLL: con los vientres de los 12 musculos y el mismo borde (fE)
+    float3 spr = PesLegSpring(left, float3(abs(rest.x), rest.y, rest.z), Wv, S) * fE;   // (20/12 b) como el visor: sin hueco en la rodilla (ahi no hay vientres)
+    return (drag * kc + spr) * gk;   // el rebote no se achica con la contraccion (en el visor tampoco)
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en

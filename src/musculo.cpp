@@ -144,10 +144,10 @@ struct DynState {
     // tension de cada grupo (x biceps, y triceps, z deltoides, w antebrazo)
     float ef[2], ev[2], ar[2], rv[2], rWind[2], rWindT[2], aact[2][4]; int amom[2];
     // (20/12 vcc50i) rebote de la pierna (LegSprings): lugar y giro de muslo / pierna ahora y en reposo (los escribe DynAdd con un numero
-    // que avanza en cada medida), y por pierna 4 resortes (0 isquios, 1 gemelo, 2 cuadriceps, 3 canilla / aductores, el orden de Wv del
-    // shader): corrimiento de la carne (m, espacio del modelo), su velocidad, el punto de agarre del cuadro anterior y su velocidad
-    float thP[2][3], shP[2][3], thQ[2][4], thRq[2][4], shQ[2][4], shRq[2][4]; volatile unsigned thSeq[2], shSeq[2];
-    unsigned jSeq[2]; float jAcc[2], jX[2][4][3], jV[2][4][3], jP[2][4][3], jPv[2][4][3], jVy; unsigned char jOk[2][4];
+    // que avanza en cada medida), y (20/12 b, como el visor) por pierna 12 masas, una por musculo (kMasas): corrimiento de la carne (m,
+    // espacio del modelo), su velocidad, el lugar de la masa del cuadro anterior y su velocidad, y la salida (jJ: lo que va al shader)
+    float thP[2][3], shP[2][3], thQ[2][4], thRq[2][4], shQ[2][4], shRq[2][4], thRt[2][3], shRt[2][3]; volatile unsigned thSeq[2], shSeq[2];
+    unsigned jSeq[2]; float jAcc[2], jX[2][12][3], jV[2][12][3], jP[2][12][3], jPv[2][12][3], jJ[2][12][3], jEm[2], jVy; unsigned char jOk[2];
 };
 static const int kDynFb = 64;   // esqueletos que no se sabe de que personaje son (por puntero)
 static DynState s_dyn[kCharSlots + kDynFb];
@@ -758,10 +758,29 @@ ID3D11ShaderResourceView* MuscleClothSRV() { return s_mzSRV.load(std::memory_ord
 // (08/11) [1 + kCharSlots + 2 n + lado] = tension de la pierna (x cuadriceps, y isquios, z gemelo, w momento 0..8) del personaje n
 // (el mismo orden que las filas de posicion; lado 0 = izquierda = +X); cabecera z = 1 si las trae.
 // (08/11 b) [1 + 3 kCharSlots + 2 n + lado] = tension del brazo (x biceps, y triceps, z deltoides, w antebrazo); cabecera w = 1 si las trae.
-// (20/12 vcc50i) [1 + 5 kCharSlots + 8 n + 4 lado + g] = rebote de la pierna (LegSprings): corrimiento de la carne del grupo g (0 isquios,
-// 1 gemelo, 2 cuadriceps, 3 canilla / aductores) en el espacio de REPOSO de su hueso (muslo; el gemelo en el de la pierna), metros;
-// w = 1 si vale. El shader (pes_limbs.hlsli PesLegInertia) lo gira con la matriz del hueso. Tabla de este largo = la trae.
-static const int kEffRows = 1 + 13 * kCharSlots;
+// (20/12 vcc50i b, como el visor) [1 + 5 kCharSlots + 24 n + 12 lado + k] = rebote de la pierna (LegSprings): corrimiento de la masa k
+// (los 12 musculos del visor, kMasas) en el espacio de REPOSO de su hueso (muslo o pierna), metros; w = 1 si vale. El shader
+// (pes_limbs.hlsli PesLegSpring) lo reparte por los vientres de los musculos y lo gira con la matriz del hueso. Tabla de este largo = la trae.
+static const int kEffRows = 1 + 29 * kCharSlots;
+// (20/12 b) las 12 masas del visor (tools/fox/piernas/visor_web/index.html MASAS / VECINOS), en el orden de los 12 musculos de
+// pesos_musculo.py MUSCULOS: hueso (0 muslo, 1 pierna), lugar a lo largo (0 cadera / rodilla .. 1 rodilla / tobillo), corrimiento afuera y
+// adelante (m), frecuencia propia (Hz), amortiguacion, grupo de tension (0 cuadriceps, 1 isquios, 2 pantorrilla, 3 canilla, 4 aductores)
+struct LegMasa { int hu; float t, dx, dz, hz, z; int gr; int vec[3]; int nv; };
+static const LegMasa kMasas[12] = {
+    { 0, 0.78f, -0.035f,  0.030f, 4.2f, 0.18f, 0, { 2, 3, 11 }, 3 },   // vasto interno
+    { 0, 0.58f,  0.050f,  0.020f, 3.8f, 0.17f, 0, { 2, 4, 0 }, 2 },    // vasto externo
+    { 0, 0.45f,  0.000f,  0.060f, 3.6f, 0.17f, 0, { 0, 1, 3 }, 3 },    // recto anterior
+    { 0, 0.50f, -0.045f,  0.035f, 4.6f, 0.20f, 4, { 0, 2, 11 }, 3 },   // sartorio
+    { 0, 0.55f,  0.030f, -0.060f, 3.4f, 0.16f, 1, { 1, 5, 0 }, 2 },    // biceps femoral
+    { 0, 0.50f, -0.030f, -0.062f, 3.3f, 0.16f, 1, { 4, 11, 0 }, 2 },   // semitendinoso
+    { 1, 0.25f, -0.030f, -0.050f, 5.0f, 0.19f, 2, { 7, 8, 0 }, 2 },    // gemelo interno
+    { 1, 0.22f,  0.025f, -0.050f, 5.4f, 0.20f, 2, { 6, 8, 10 }, 3 },   // gemelo externo
+    { 1, 0.46f,  0.000f, -0.045f, 6.2f, 0.22f, 2, { 6, 7, 0 }, 2 },    // soleo
+    { 1, 0.30f,  0.015f,  0.035f, 8.5f, 0.28f, 3, { 10, 0, 0 }, 1 },   // tibial anterior
+    { 1, 0.36f,  0.042f,  0.000f, 8.0f, 0.28f, 3, { 7, 9, 0 }, 2 },    // peroneos
+    { 0, 0.26f, -0.062f,  0.000f, 3.0f, 0.15f, 4, { 0, 3, 5 }, 3 } };  // aductores
+// articulaciones en reposo del lado izquierdo (body.skl, las mismas del visor BIND); el derecho con x negativa
+static const float kLegCad[3] = { 0.09f, 0.96f, 0.053f }, kLegRod[3] = { 0.141f, 0.543f, 0.088f }, kLegTob[3] = { 0.194f, 0.107f, 0.041f };
 static void QRot(const float* q, const float* v, float* o); static void QRotInv(const float* q, const float* v, float* o);   // (mas abajo)
 static std::atomic<ID3D11ShaderResourceView*> s_effSRV{nullptr};
 static ID3D11Buffer* s_effBuf = nullptr; static ID3D11Device* s_effDev = nullptr;
@@ -791,12 +810,12 @@ static void EffortPresent() {
             if (!s_slotAlive[i] || !ds.posOk) continue;
             for (int sd = 0; sd < 2; sd++) { float* g = d[1 + 3 * kCharSlots + 2 * n + sd]; for (int c = 0; c < 4; c++) g[c] = std::clamp(ds.aact[sd][c], 0.0f, 1.0f); }
             for (int sd = 0; sd < 2; sd++) { float* g = d[1 + kCharSlots + 2 * n + sd]; for (int c = 0; c < 3; c++) g[c] = std::clamp(ds.act[sd][c], 0.0f, 1.0f); g[3] = (float)ds.mom[sd]; }
-            for (int sd = 0; sd < 2; sd++) for (int g = 0; g < 4; g++) {
-                if (!ds.jOk[sd][g]) continue;
+            for (int sd = 0; sd < 2; sd++) for (int g = 0; g < 12; g++) {
+                if (!ds.jOk[sd]) continue;
                 // al espacio de reposo del hueso: v_reposo = q_reposo * q_ahora^-1 * v (la piel hace q_ahora * q_reposo^-1)
-                const bool sh = g == 1; float t0[3], t1[3];
-                QRotInv(sh ? ds.shQ[sd] : ds.thQ[sd], ds.jX[sd][g], t0); QRot(sh ? ds.shRq[sd] : ds.thRq[sd], t0, t1);
-                float* o = d[1 + 5 * kCharSlots + 8 * n + 4 * sd + g]; o[0] = t1[0]; o[1] = t1[1]; o[2] = t1[2]; o[3] = 1.0f;
+                const bool sh = kMasas[g].hu != 0; float t0[3], t1[3];
+                QRotInv(sh ? ds.shQ[sd] : ds.thQ[sd], ds.jJ[sd][g], t0); QRot(sh ? ds.shRq[sd] : ds.thRq[sd], t0, t1);
+                float* o = d[1 + 5 * kCharSlots + 24 * n + 12 * sd + g]; o[0] = t1[0]; o[1] = t1[1]; o[2] = t1[2]; o[3] = 1.0f;
                 s_jigMax = (std::max)(s_jigMax, sqrtf(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]));
             }
             float* e = d[1 + n++]; e[0] = ds.pos[0]; e[1] = ds.pos[1]; e[2] = ds.pos[2]; e[3] = std::clamp(ds.ex, 0.0f, 1.0f);
@@ -1115,67 +1134,85 @@ static void LegMoments(float dt) {
     }
 }
 // (20/12 vcc50i, Agustin: "el rebote muscular ... mas grupos musculares, mas acompanamiento", "el rebote no entiende de movimiento: la
-// pierna movida a la derecha no rebota para abajo sino para el costado", "lleva todo al juego"; pedido del hilo padre) REBOTE DE LA PIERNA
-// con estado entre cuadros, como el visor (MASAS): por pierna 4 resortes amortiguados (0 isquios, 1 gemelo, 2 cuadriceps, 3 aductores; la
-// canilla usa el del gemelo en el shader). Los mueve la aceleracion del punto de agarre (mitad del muslo; el gemelo 12 cm debajo de la
-// rodilla) respecto de la cadera (mitad de las dos caderas: el jugador que corre no cuenta, la pierna que se balancea si) mas la vertical
-// del personaje (aterrizajes, ya suavizada 80 ms). La carne se queda atras y vuelve oscilando, casi toda de costado al hueso (30 % a lo
-// largo). Con el grupo en tension (act) mas duro y mas quieto. Tope 6 mm suave. Sin medida nueva del esqueleto (mismo cuadro de
-// animacion) no avanza: junta el tiempo; reloj del juego (pausa / repeticion lenta = quieto). Sin pasos al azar: nada que vibre.
+// pierna movida a la derecha no rebota para abajo sino para el costado"; 20/12 05:27 "leen las animaciones, el movimiento como en el
+// visor, el funcionamiento tiene que ser muy similar al visor") REBOTE DE LA PIERNA, el mismo del visor (index.html rebote()):
+// 12 masas por pierna, una por musculo, cada una en SU lugar del hueso (adelante, atras, adentro, afuera; kMasas), asi un giro de la
+// pierna mueve distinto al de adelante y al de atras. Cada una es un resorte (su frecuencia, mas dura con su grupo tenso: x (1 + 0.9 act))
+// que recibe la aceleracion de su lugar (posicion del hueso en el modelo + la vertical del personaje: aterrizajes) y se arrastra con sus
+// vecinos (0.35). Pasos de 1/480 s como el visor. Salida: sin el 70 % de lo que va a lo largo del hueso (la carne esta agarrada por los
+// tendones), x (1 - 0.55 act) (tenso se mueve menos), ganancia 0.22 x (1 + 0.6 reposo) (la carne floja se sacude mas), tope 11 mm.
+// Reloj: el de UpdateDynamics (partido / repeticion al ritmo de la z). Repeticion para atras o cuadro a mano (s_dynRev): la pose nueva sin
+// aceleracion y el resorte se apaga suave, como el visor con dtA <= 0. Sin medida nueva del esqueleto no avanza (junta el tiempo).
 static void LegSprings(float dt) {
-    struct G { float hz, z, k; };
-    static const G kG[4] = { { 3.4f, 0.20f, 0.90f }, { 5.2f, 0.17f, 1.00f }, { 3.8f, 0.22f, 0.80f }, { 4.6f, 0.24f, 0.70f } };
-    static const float kGain = 0.15f, kMax = 0.006f;
     for (int i = 0; i < kCharSlots; i++) {
         DynState& d = s_dyn[i];
         const bool alive = s_slotAlive[i] && d.posOk;
         float ay = 0.0f;   // vertical del personaje (m/s2)
         if (!alive) d.jVy = 0.0f;
-        else if (dt > 0.0f) { ay = std::clamp((d.vy - d.jVy) / dt, -40.0f, 40.0f); d.jVy = d.vy; }
+        else if (dt > 0.0f) { ay = s_dynRev ? 0.0f : std::clamp((d.vy - d.jVy) / dt, -40.0f, 40.0f); d.jVy = d.vy; }
         for (int sd = 0; sd < 2; sd++) {
             const unsigned seq = d.thSeq[sd] + 7u * d.shSeq[sd];
-            auto reset = [&]() { memset(d.jOk[sd], 0, sizeof d.jOk[sd]); memset(d.jX[sd], 0, sizeof d.jX[sd]); memset(d.jV[sd], 0, sizeof d.jV[sd]); d.jAcc[sd] = 0.0f; };
-            if (!alive || !d.thOk[0] || !d.thOk[1] || !d.shOk[sd]) { reset(); d.jSeq[sd] = seq; continue; }
+            auto reset = [&]() { d.jOk[sd] = 0; memset(d.jX[sd], 0, sizeof d.jX[sd]); memset(d.jV[sd], 0, sizeof d.jV[sd]); memset(d.jJ[sd], 0, sizeof d.jJ[sd]); d.jAcc[sd] = 0.0f; };
+            if (!alive || !d.thOk[sd] || !d.shOk[sd]) { reset(); d.jSeq[sd] = seq; continue; }
             if (dt <= 0.0f) continue;
             d.jAcc[sd] += dt;
             if (seq == d.jSeq[sd]) { if (d.jAcc[sd] > 0.3f) reset(); continue; }   // mismo esqueleto que antes: se junta el tiempo
             d.jSeq[sd] = seq;
             const float h = (std::min)(d.jAcc[sd], 0.1f); d.jAcc[sd] = 0.0f;
-            float u[3], hip[3], mid[3];
-            for (int c = 0; c < 3; c++) { hip[c] = d.thP[sd][c]; u[c] = d.shP[sd][c] - hip[c]; mid[c] = 0.5f * (d.thP[0][c] + d.thP[1][c]); }
-            const float L = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+            const float L = sqrtf((d.shP[sd][0] - d.thP[sd][0]) * (d.shP[sd][0] - d.thP[sd][0]) + (d.shP[sd][1] - d.thP[sd][1]) * (d.shP[sd][1] - d.thP[sd][1]) + (d.shP[sd][2] - d.thP[sd][2]) * (d.shP[sd][2] - d.thP[sd][2]));
             if (L < 0.25f || L > 0.75f) { reset(); continue; }   // medida rara (muslo de 25 a 75 cm)
-            const float uu[3] = { u[0] / L, u[1] / L, u[2] / L };
-            const float sg = d.thX[sd][0] * uu[0] + d.thX[sd][1] * uu[1] + d.thX[sd][2] * uu[2] >= 0.0f ? 1.0f : -1.0f;   // X del hueso hacia el hijo?
-            const float a2[3] = { sg * d.shX[sd][0], sg * d.shX[sd][1], sg * d.shX[sd][2] };
-            for (int g = 0; g < 4; g++) {
-                float p[3]; const float* ax = g == 1 ? a2 : uu;
-                for (int c = 0; c < 3; c++) p[c] = (g == 1 ? d.shP[sd][c] + 0.12f * a2[c] : hip[c] + (g == 3 ? 0.35f : 0.5f) * u[c]) - mid[c];
-                float* X = d.jX[sd][g]; float* V = d.jV[sd][g]; float* P = d.jP[sd][g]; float* Pv = d.jPv[sd][g];
-                if (!d.jOk[sd][g]) { memcpy(P, p, 12); memset(Pv, 0, 12); memset(X, 0, 12); memset(V, 0, 12); d.jOk[sd][g] = 1; continue; }
-                float v[3], a[3];
-                if (s_dynRev) {   // (20/12) repeticion para atras o cuadro a mano: el resorte no recibe golpes (la animacion al reves no es fisica); se apaga suave y sigue la pose
-                    memcpy(P, p, 12); memset(Pv, 0, 12); const float kd = expf(-h / 0.12f); for (int c = 0; c < 3; c++) { X[c] *= kd; V[c] *= kd; } continue; }
-                for (int c = 0; c < 3; c++) v[c] = (p[c] - P[c]) / h;
-                if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 15.0f * 15.0f) { memcpy(P, p, 12); memset(Pv, 0, 12); continue; }   // corte de animacion
-                for (int c = 0; c < 3; c++) { a[c] = std::clamp((v[c] - Pv[c]) / h, -60.0f, 60.0f); Pv[c] = v[c]; P[c] = p[c]; }
-                a[1] += ay;
-                const float al = 0.7f * (a[0] * ax[0] + a[1] * ax[1] + a[2] * ax[2]);   // de costado al hueso: 70 % de lo que va a lo largo afuera
-                for (int c = 0; c < 3; c++) a[c] -= al * ax[c];
-                const float act = std::clamp(d.act[sd][g == 1 ? 2 : g == 2 ? 0 : g == 0 ? 1 : 0] * (g == 3 ? 0.5f : 1.0f), 0.0f, 1.0f);
-                const float w = 6.2831853f * kG[g].hz * (1.0f + 0.6f * act), z = kG[g].z * (1.0f + 0.5f * act);
-                const float f = kGain * kG[g].k * (1.0f - 0.4f * act);
-                const int ns = (std::min)(16, 1 + (int)(h * w / 0.25f)); const float hs = h / (float)ns;
-                for (int k = 0; k < ns; k++) for (int c = 0; c < 3; c++) {   // Euler semi implicito (pasos chicos: estable)
-                    V[c] += hs * (-w * w * X[c] - 2.0f * z * w * V[c] - f * a[c]);
-                    X[c] += hs * V[c];
-                }
-                const float m = sqrtf(X[0] * X[0] + X[1] * X[1] + X[2] * X[2]);
-                if (m > kMax) {   // tope suave: el sobrante se comprime y la velocidad hacia afuera se frena
-                    const float mm = kMax * (1.0f + 0.25f * tanhf((m - kMax) / kMax)), kq = mm / m;
-                    float vr = 0.0f; for (int c = 0; c < 3; c++) { X[c] *= kq; vr += V[c] * X[c] / mm; }
-                    if (vr > 0.0f) for (int c = 0; c < 3; c++) V[c] -= vr * X[c] / mm;
-                }
+            // tension de los 5 grupos (como el visor posar(): canilla y aductores salen de los otros; acompanamiento = PesLegSyn)
+            float A[5]; { const float q = d.act[sd][0], hh = d.act[sd][1], g = d.act[sd][2];
+                A[0] = (std::min)(1.0f, (std::max)(q, 0.30f * hh + 0.15f * g)); A[1] = (std::min)(1.0f, (std::max)(hh, 0.30f * q + 0.30f * g));
+                A[2] = (std::min)(1.0f, (std::max)(g, 0.25f * hh + 0.15f * q));
+                A[3] = (std::max)((std::min)(1.0f, 0.2f + 0.55f * hh + 0.2f * (1.0f - g)), 0.25f * A[2]);
+                A[4] = (std::max)((std::min)(1.0f, 0.12f + 0.55f * (std::max)(q, hh)), 0.3f * (std::max)(A[0], A[1])); }
+            // reposo: tension promedio de ~1.2 s baja (parado, manos en las rodillas) -> la carne floja se sacude mas
+            { const float em = (std::max)({ d.act[sd][0], d.act[sd][1], d.act[sd][2] });
+              d.jEm[sd] = d.jOk[sd] ? d.jEm[sd] + (em - d.jEm[sd]) * (1.0f - expf(-h / 1.2f)) : em; }
+            const float reposo = 1.0f - std::clamp((d.jEm[sd] - 0.10f) / 0.22f, 0.0f, 1.0f);
+            // lugar de cada masa ahora: punto de reposo (visor) llevado por su hueso, p = t_ahora + q_ahora * q_reposo^-1 * (p_reposo - t_reposo)
+            const float xs = sd == 0 ? 1.0f : -1.0f;
+            float y[12][3], ejeM[3], ejeP[3];
+            auto mover = [&](int hu, const float* pr, float* o) {
+                float r[3] = { pr[0] - (hu ? d.shRt[sd][0] : d.thRt[sd][0]), pr[1] - (hu ? d.shRt[sd][1] : d.thRt[sd][1]), pr[2] - (hu ? d.shRt[sd][2] : d.thRt[sd][2]) }, t0[3], t1[3];
+                QRotInv(hu ? d.shRq[sd] : d.thRq[sd], r, t0); QRot(hu ? d.shQ[sd] : d.thQ[sd], t0, t1);
+                for (int c = 0; c < 3; c++) o[c] = (hu ? d.shP[sd][c] : d.thP[sd][c]) + t1[c]; };
+            for (int k = 0; k < 12; k++) {
+                const LegMasa& M = kMasas[k]; const float* a = M.hu ? kLegRod : kLegCad; const float* b = M.hu ? kLegTob : kLegRod;
+                const float pr[3] = { xs * (a[0] + M.t * (b[0] - a[0]) + M.dx), a[1] + M.t * (b[1] - a[1]), a[2] + M.t * (b[2] - a[2]) + M.dz };
+                mover(M.hu, pr, y[k]);
+            }
+            { float c0[3], c1[3], c2[3]; const float pc[3] = { xs * kLegCad[0], kLegCad[1], kLegCad[2] }, pk[3] = { xs * kLegRod[0], kLegRod[1], kLegRod[2] }, pt[3] = { xs * kLegTob[0], kLegTob[1], kLegTob[2] };
+              mover(0, pc, c0); mover(0, pk, c1); for (int c = 0; c < 3; c++) ejeM[c] = c1[c] - c0[c];
+              mover(1, pk, c1); mover(1, pt, c2); for (int c = 0; c < 3; c++) ejeP[c] = c2[c] - c1[c];
+              for (float* e : { ejeM, ejeP }) { const float n = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]); if (n > 1e-6f) for (int c = 0; c < 3; c++) e[c] /= n; } }
+            float (*X)[3] = d.jX[sd]; float (*V)[3] = d.jV[sd]; float (*P)[3] = d.jP[sd]; float (*Pv)[3] = d.jPv[sd];
+            if (!d.jOk[sd]) { memcpy(P, y, sizeof y); memset(Pv, 0, sizeof d.jPv[sd]); memset(X, 0, sizeof d.jX[sd]); memset(V, 0, sizeof d.jV[sd]); memset(d.jJ[sd], 0, sizeof d.jJ[sd]); d.jOk[sd] = 1; continue; }
+            if (s_dynRev) {   // repeticion para atras o cuadro a mano: el resorte no recibe golpes (la animacion al reves no es fisica); se apaga suave y sigue la pose
+                memcpy(P, y, sizeof y); memset(Pv, 0, sizeof d.jPv[sd]);
+                const float kd = expf(-h / 0.12f); for (int k = 0; k < 12; k++) for (int c = 0; c < 3; c++) { X[k][c] *= kd; V[k][c] *= kd; d.jJ[sd][k][c] *= kd; }
+                continue; }
+            float Ac[12][3]; bool cut = false;
+            for (int k = 0; k < 12 && !cut; k++) { float v2 = 0.0f; for (int c = 0; c < 3; c++) { const float v = (y[k][c] - P[k][c]) / h; v2 += v * v; } if (v2 > 15.0f * 15.0f) cut = true; }
+            if (cut) { memcpy(P, y, sizeof y); memset(Pv, 0, sizeof d.jPv[sd]); continue; }   // corte de animacion
+            for (int k = 0; k < 12; k++) for (int c = 0; c < 3; c++) {
+                const float v = (y[k][c] - P[k][c]) / h; Ac[k][c] = std::clamp((v - Pv[k][c]) / h, -150.0f, 150.0f); P[k][c] = y[k][c]; Pv[k][c] = v; }
+            for (int k = 0; k < 12; k++) Ac[k][1] += ay;
+            float act[12], W[12];
+            for (int k = 0; k < 12; k++) { act[k] = (std::min)(1.0f, A[kMasas[k].gr]); W[k] = 6.2831853f * kMasas[k].hz * (1.0f + 0.9f * act[k]); }
+            const int n = (std::min)(48, (std::max)(1, (int)ceilf(h * 480.0f))); const float hs = h / (float)n;
+            for (int it = 0; it < n; it++) {
+                float xa[12][3]; memcpy(xa, X, sizeof xa);
+                for (int k = 0; k < 12; k++) { const LegMasa& M = kMasas[k];
+                    for (int c = 0; c < 3; c++) { float cp = 0.0f; for (int j = 0; j < M.nv; j++) cp += xa[M.vec[j]][c] - xa[k][c];
+                        const float acc = -W[k] * W[k] * X[k][c] - 2.0f * M.z * W[k] * V[k][c] - Ac[k][c] + 0.35f * W[k] * W[k] * cp / (float)M.nv;   // el vecino lo arrastra
+                        V[k][c] += acc * hs; X[k][c] += V[k][c] * hs; } }
+            }
+            const float g = 0.22f * (1.0f + 0.6f * reposo);
+            for (int k = 0; k < 12; k++) {
+                const float* ej = kMasas[k].hu ? ejeP : ejeM; const float al = 0.70f * (X[k][0] * ej[0] + X[k][1] * ej[1] + X[k][2] * ej[2]), m = 1.0f - 0.55f * act[k];
+                for (int c = 0; c < 3; c++) d.jJ[sd][k][c] = std::clamp((X[k][c] - al * ej[c]) * m * g, -0.011f, 0.011f);
             }
         }
     }
@@ -1205,8 +1242,8 @@ static void DynAdd(int i, void* self, const float* a2, const void* skel, int slo
                 float (*R)[3] = i == s_iArm ? d.upR : i == s_iFore ? d.foR : i == s_iThigh ? d.thR : d.shR;
                 volatile unsigned char* ok = i == s_iArm ? d.upOk : i == s_iFore ? d.foOk : i == s_iThigh ? d.thOk : d.shOk;
                 XAxis(cur.q, X[sd]); XAxis(rt.q, R[sd]); ok[sd] = 1;
-                if (i == s_iThigh) { memcpy(d.thP[sd], cur.t, 12); memcpy(d.thQ[sd], cur.q, 16); memcpy(d.thRq[sd], rt.q, 16); d.thSeq[sd] = d.thSeq[sd] + 1; }
-                else if (i == s_iKnee) { memcpy(d.shP[sd], cur.t, 12); memcpy(d.shQ[sd], cur.q, 16); memcpy(d.shRq[sd], rt.q, 16); d.shSeq[sd] = d.shSeq[sd] + 1; }
+                if (i == s_iThigh) { memcpy(d.thP[sd], cur.t, 12); memcpy(d.thQ[sd], cur.q, 16); memcpy(d.thRq[sd], rt.q, 16); memcpy(d.thRt[sd], rt.t, 12); d.thSeq[sd] = d.thSeq[sd] + 1; }
+                else if (i == s_iKnee) { memcpy(d.shP[sd], cur.t, 12); memcpy(d.shQ[sd], cur.q, 16); memcpy(d.shRq[sd], rt.q, 16); memcpy(d.shRt[sd], rt.t, 12); d.shSeq[sd] = d.shSeq[sd] + 1; }
             }
         } else s_dynMeasFail.fetch_add(1, std::memory_order_relaxed);
     }
