@@ -292,6 +292,8 @@ void main(
   // para todas las hebras, asi que hebras encimadas con cobertura c tapaban solo esa fraccion c y de lejos se veia la piel. Cada
   // hebra corre el umbral segun su numero: encimadas suman cobertura 1 - (1 - c)^n como el pelo real.
   if (v1.z > 0.002 && v1.z < 0.25) r6.y = frac(r6.y + round(v1.z * 255.0) * 0.618034);
+  // (20/12 q6o44g) pasada propia del pelo viva (802 x / 803 x): sin trama; en el G-buffer queda solo la hebra que cubre medio pixel o mas
+  if (v1.z > 0.002 && v1.z < 0.25 && IniParams.Load(int2(802, 0)).x > 0.5 && IniParams.Load(int2(803, 0)).x > 0.5) r6.y = 0.5;
   r0.xy = -r6.xy + r4.xy;
   r0.xy = cmp(r0.xy < float2(0,0));
   r0.x = (int)r0.y | (int)r0.x;

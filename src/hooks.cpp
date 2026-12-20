@@ -1958,7 +1958,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if ((kind) == 1 && t_grassSub.count) { if (!ds.lod.count) ds.lod = t_grassSub; else t_grassSub.Release(); t_grassSub = LodIA(); } \
     if (!ds.skip) { ID3D11Query* oq_ = t_invIdx >= 0 ? DbgInvQBegin(c) : nullptr; const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (oq_) c->End(oq_); if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
     if (ds.ring.overlay && !ds.skip) { RingOverlayBegin(c, ds.ring); call; RingOverlayEnd(c, ds.ring); } \
-    { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
+    { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (!ds.skip && cm_.ps->hash == 0x619b86cb5691cdceULL) HairOwnReplay<V>(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
     if (ds.hairTan && !ds.skip) { HairStrandReplay<V>(c, ds); HairDomReplay<V>(c, ds); if (ds.hairGeo) HairGeoReplay<V>(c, ds); } \
@@ -2149,6 +2149,15 @@ template<int V> static void MouthMaskReplay(ID3D11DeviceContext* c, DrawScope& d
 }
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): el mismo DrawIndexed del pelo otra vez con pes_hairtan_ps sobre la textura
 // propia, profundidad del juego en modo IGUAL sin escribir y sin mezcla; despues vuelve todo como estaba. Funciones originales.
+// (20/12 q6o44g) PASADA PROPIA DEL PELO (hairown.cpp, fila 802): los dibujos de hebras guardados en el G-buffer, otra vez despues de la
+// composicion 619b con pes_hairown_ps (cobertura real como transparencia, luz de fibra). Funcion original del dibujo, sin hooks.
+template<int V> static void HairOwnReplay(ID3D11DeviceContext* c) {
+    const int n = HairOwnBegin(c);
+    if (n <= 0) return;
+    int drawn = 0;
+    for (int i = 0; i < n; i++) { UINT cnt = 0, st = 0; INT b = 0; if (!HairOwnBind(c, i, cnt, st, b)) continue; o_DrawIdx[V](c, cnt, st, b); drawn++; }
+    HairOwnEnd(c, drawn);
+}
 template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& ds) {
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* dsv = nullptr; c->OMGetRenderTargets(8, rt, &dsv);
     UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
@@ -2167,6 +2176,8 @@ template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& 
         if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
         c->PSSetConstantBuffers(13, 1, &oldB13); if (oldB13) oldB13->Release();
         o_OMSetRT[V](c, nrt, rt, dsv);
+        // (20/12 q6o44g) pasada propia del pelo (fila 802): guardar este dibujo de hebras del modelo para repetirlo despues de la composicion
+        if (!ds.lod.count && HairOwnOn() && HairStrandIsModel(c, ds.hCnt)) HairOwnCapture(c, ds.hCnt, ds.hStart, ds.hBase, ds.hairShell);
         o_SetPS[V](c, oldPS, nullptr, 0); if (oldPS) oldPS->Release();
         c->OMSetBlendState(oldBS, oldBF, oldSM); if (oldBS) oldBS->Release();
         c->OMSetDepthStencilState(oldDSS, oldRef); if (oldDSS) oldDSS->Release();

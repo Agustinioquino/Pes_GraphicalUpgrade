@@ -1,0 +1,295 @@
+// PES21 FX (20/12, hilo "Mejorar el pelo real de las caras") - PASADA PROPIA DEL PELO CON HEBRAS (fila 802, hairown.cpp).
+// Agustin: "no se siente como strand hair real ... realmente a la luz, el desarrollo de cada hebra, el color, la definicion, la barba".
+// Por que hacia falta: el juego dibuja las hebras del modelo en su G-buffer, que guarda UN dato por pixel y no tiene transparencia; la
+// hebra de Messi mide 0.3 mm y de cerca ocupa menos de un pixel, asi que el juego la pintaba con una trama de puntos (alfa por tramado)
+// que despues el antialiasing borroneaba: se perdia la forma de cada pelo, su color y la luz que lo cruza.
+// Como lo hacen los motores con pelo de hebras (Frostbite, FC): el pelo grueso (mas de medio pixel de cobertura) queda opaco en el
+// G-buffer y recibe la luz de siempre; el resto de cada hebra se dibuja APARTE, despues de la composicion, con su cobertura real como
+// transparencia y su propia luz de fibra (pes_hair_bsdf.hlsli: R, TT, TRT, mapa de opacidad de 4 capas, sombra del sol).
+// La DLL repite el MISMO dibujo del pelo (VS del juego con sus huesos copiados en el G-buffer) despues de la composicion 619b.
+//   - profundidad: se compara a mano con la del juego (t11 de la composicion): solo pasa la hebra que esta delante de lo opaco
+//   - luz del sol: la copia del sol de la composicion (b13: direccion en la vista de la luz y color); sombra = mascara del sol (t14)
+//   - luz del MOTOR (Agustin: "aprovecha mas el motor"), nada de valores fijos:
+//       sol = el mismo color que le dan las pasadas del sol al pelo (PESSunColor: archivo de luz + curva del dia + atmosfera + exposicion)
+//       ambiente = la sonda de luz del jugador (655, config.cpp UpdatePlayerSkySH: cielo fisico + tribunas vistos desde donde esta
+//         parado, mas el verde del pasto al sol abajo), segun hacia donde mira cada hebra; sin sonda, el cielo como luz (525); sin
+//         ninguno de los dos, 0.22 del sol con tinte de cielo. Todo x oclusion horneada de la hebra (G del color de vertice)
+//       niebla = la bruma del estadio de la composicion (volumen t12, curva del dia, x11), para que el pelo fino quede en el mismo aire
+// Fila 802: x = 1 prende (fila vacia = apagado), y fuerza del ambiente 0 = 1, z fuerza de la cobertura 0 = 1, w = 1 vista de prueba (solo la pasada, magenta)
+// Fila 803 la escribe la DLL: x = 1 la pasada dibujo hace menos de medio segundo (02f1 / c75f dejan solo el pelo grueso en el G-buffer)
+cbuffer cPSScene : register(b2)
+{
+  struct
+  {
+    float4x4 m_projectionView;
+    float4x4 m_projection;
+    float4x4 m_view;
+    float4x4 m_shadowProjection;
+    float4x4 m_shadowProjection2;
+    float4 m_eyepos;
+    float4 m_projectionParam;
+    float4 m_viewportSize;
+    float4 m_exposure;
+    float4 m_fogParam[3];
+    float4 m_fogColor;
+    float4 m_cameraCenterOffset;
+    float4 m_shadowMapResolutions;
+  } g_psScene : packoffset(c0);
+}
+cbuffer cPSSystem : register(b0)   // de la composicion
+{
+  struct
+  {
+    float4 m_param;
+    float4 m_renderInfo;
+    float4 m_renderBuffer;
+    float4 m_dominantLightDir;
+    float4 m_timeParam;
+  } g_psSystem : packoffset(c0);
+}
+cbuffer cPSMaterial : register(b4)   // copia del material del dibujo del pelo (tinte editable)
+{
+  struct { float4 m_materials[8]; } g_psMaterial : packoffset(c0);
+}
+cbuffer PESLightCopyC : register(b13)   // la deja la composicion: hacia el sol (vista de la luz) y color
+{
+  float4 pLc_dir;
+  float4 pLc_color;
+}
+SamplerState g_samplerPoint_Clamp_s : register(s9);
+SamplerState g_samplerLinear_Wrap_s : register(s10);
+SamplerState g_samplerLinear_Clamp_s : register(s11);
+Texture2D<float4> g_tex_diffuse : register(t0);    // textura del pelo (copiada del dibujo)
+#ifdef PES_HT_SHELL
+Texture2D<float4> g_tex_diffuse2 : register(t5);
+#endif
+Texture2D<float4> inDepth : register(t11);          // de la composicion
+Texture2D<float4> inFogVolume : register(t12);      // de la composicion: volumen de la bruma del estadio
+Texture2D<float4> inShadow : register(t14);         // de la composicion: sombra del sol en pantalla
+Texture1D<float4> IniParams : register(t120);
+
+#include "pes_common.hlsli"
+#include "pes_hair_bsdf.hlsli"
+
+// --- datos del motor que usa la composicion 619b (copias exactas; si cambian alla, cambiarlas aca) ---
+float3 PesMvAx(int i) {   // ejes del mundo vistos desde la camara (fila 628)
+  bool viejo = IniParams.Load(int2(628, 0)).x > 0.5;
+  float3 r = i == 0 ? float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02) : (i == 1 ? float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12) : float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22));
+  float3 c = i == 0 ? float3(g_psScene.m_view._m00, g_psScene.m_view._m10, g_psScene.m_view._m20) : (i == 1 ? float3(g_psScene.m_view._m01, g_psScene.m_view._m11, g_psScene.m_view._m21) : float3(g_psScene.m_view._m02, g_psScene.m_view._m12, g_psScene.m_view._m22));
+  return viejo ? r : c;
+}
+void PESViewBasis(out float4 cx, out float4 cy, out float4 cz) {
+  float4x4 PV = g_psScene.m_projectionView, P = g_psScene.m_projection;
+  cz = float4(PV[0][3], PV[1][3], PV[2][3], PV[3][3]);
+  cx = (float4(PV[0][0], PV[1][0], PV[2][0], PV[3][0]) - P[2][0] * cz - float4(0, 0, 0, P[3][0])) / (abs(P[0][0]) > 1e-6 ? P[0][0] : 1e-6);
+  cy = (float4(PV[0][1], PV[1][1], PV[2][1], PV[3][1]) - P[2][1] * cz - float4(0, 0, 0, P[3][1])) / (abs(P[1][1]) > 1e-6 ? P[1][1] : 1e-6);
+  if (g_psScene.m_projectionParam.x * P[0][0] < 0.0) cx = -cx;
+  if (g_psScene.m_projectionParam.y * P[1][1] < 0.0) cy = -cy;
+}
+float3 PESViewDirToWorld(float3 v, float4 cx, float4 cy, float4 cz) {
+  float3 c0 = cross(cy.xyz, cz.xyz), c1 = cross(cz.xyz, cx.xyz), c2 = cross(cx.xyz, cy.xyz);
+  float det = dot(cx.xyz, c0); det = abs(det) > 1e-8 ? det : 1e-8;
+  return (c0 * v.x + c1 * v.y + c2 * v.z) / det;
+}
+float3 PESViewToWorld(float3 pv, float4 cx, float4 cy, float4 cz) { return PESViewDirToWorld(pv - float3(cx.w, cy.w, cz.w), cx, cy, cz); }
+bool PESSkySHOn() { return IniParams.Load(int2(525,0)).x > 0.5 && IniParams.Load(int2(533,0)).w > 0.5; }
+float3 PESSkySH(float3 n, float3 up, float3 Ld) {
+  float3 h = Ld - up * dot(Ld, up);
+  h = dot(h, h) > 1e-8 ? normalize(h) : normalize(cross(up, abs(up.x) < 0.9 ? float3(1, 0, 0) : float3(0, 0, 1)));
+  float3 sd = cross(up, h);
+  float x = dot(n, h), y = dot(n, up), z = dot(n, sd);
+  float4 a = IniParams.Load(int2(527,0)), b = IniParams.Load(int2(528,0)), c = IniParams.Load(int2(529,0)), d = IniParams.Load(int2(530,0));
+  float4 e = IniParams.Load(int2(531,0)), f = IniParams.Load(int2(532,0)), g = IniParams.Load(int2(533,0));
+  float3 E = a.xyz * 0.282095
+           + float3(a.w, b.x, b.y) * (0.488603 * y) + float3(b.z, b.w, c.x) * (0.488603 * z) + float3(c.y, c.z, c.w) * (0.488603 * x)
+           + d.xyz * (1.092548 * x * y) + float3(d.w, e.x, e.y) * (1.092548 * y * z) + float3(e.z, e.w, f.x) * (0.315392 * (3.0 * y * y - 1.0))
+           + float3(f.y, f.z, f.w) * (1.092548 * x * z) + g.xyz * (0.546274 * (x * x - z * z));
+  return max(E, 0.0);
+}
+int PESProbeFind(float3 pW) {
+  int n = (int)(IniParams.Load(int2(656, 0)).x + 0.5);
+  int best = -1; float bd = 1e9;
+  [loop] for (int i = 0; i < 8; i++) {
+    if (i >= n) break;
+    float4 C = IniParams.Load(int2(664 + 8 * i, 0));
+    if (C.w <= 0.0) continue;
+    float2 dh = pW.xz - C.xz; float d2 = dot(dh, dh);
+    if (d2 < C.w * C.w && pW.y > C.y - 1.4 && pW.y < C.y + 1.2 && d2 < bd) { bd = d2; best = i; }
+  }
+  return best;
+}
+float3 PESProbeSky(int i, float3 n) {   // n en el MUNDO (y arriba); irradiancia relativa al sol
+  int b = 657 + 8 * i;
+  float4 a = IniParams.Load(int2(b, 0)), bb = IniParams.Load(int2(b + 1, 0)), c = IniParams.Load(int2(b + 2, 0)), d = IniParams.Load(int2(b + 3, 0));
+  float4 e = IniParams.Load(int2(b + 4, 0)), f = IniParams.Load(int2(b + 5, 0)), g = IniParams.Load(int2(b + 6, 0));
+  float x = n.x, y = n.y, z = n.z;
+  float3 E = a.xyz * 0.282095
+           + float3(a.w, bb.x, bb.y) * (0.488603 * y) + float3(bb.z, bb.w, c.x) * (0.488603 * z) + float3(c.y, c.z, c.w) * (0.488603 * x)
+           + d.xyz * (1.092548 * x * y) + float3(d.w, e.x, e.y) * (1.092548 * y * z) + float3(e.z, e.w, f.x) * (0.315392 * (3.0 * y * y - 1.0))
+           + float3(f.y, f.z, f.w) * (1.092548 * x * z) + g.xyz * (0.546274 * (x * x - z * z));
+  return max(E, 0.0);
+}
+// color del sol como PESSunColor de las pasadas del sol (a748 y las otras 4), con el color del archivo de luz que copia la composicion
+// (pLc_color = m_lightColor0) y la altura del sol medida con el "arriba" del mundo de esta camara
+float3 PesHoSunColor(float3 c, float elev) {
+  float4 S = IniParams.Load(int2(4,0));
+  bool sunReal = S.z > 0;
+  float low = 1 - smoothstep(0.10, 0.60, elev);
+  float3 tint = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), low);
+  const float3 LW = float3(0.2126, 0.7152, 0.0722);
+  float lum = dot(c, LW);
+  float warmO = c.r / max(c.b, 1e-4);
+  float k = (sunReal ? saturate(S.z) : 0.0) * saturate((warmO - 0.85) * 4.0);
+  float3 res = lerp(c, lum * tint / dot(tint, LW), k);
+  res *= (S.w > 0 ? lerp(1.0, S.w, k) : 1.0);
+  { PESDay dy = PESDayCurve(elev, saturate((warmO - 0.85) * 4.0)); res *= dy.sun; res = PESSunTintFinal(res, dy.warm, elev, saturate((warmO - 0.85) * 4.0)); }
+  res *= PESDaySunMul(saturate((warmO - 0.85) * 4.0));
+  float4 ATM = IniParams.Load(int2(54,0));
+  if (ATM.w > 0.5) { float lowS = 1.0 - smoothstep(0.05, 0.40, elev); float kSun = saturate((warmO - 0.85) * 4.0);
+    res *= 1.0 + max(ATM.y, 0.0) * lowS * kSun; }
+  return res;
+}
+// bruma del estadio en el punto (uv de pantalla, profundidad lineal z): xyz luz de la bruma, w lo que deja pasar. Misma cuenta que el
+// final de la composicion (volumen t12 + atmosfera x54 + curva del dia)
+float4 PesHoFog(float2 uv, float z, float3 Ld, float3 upV, bool cmpOn) {
+  float lz = g_psScene.m_fogParam[2].y * log2(max(z, 1e-4)) * 0.693147182 + g_psScene.m_fogParam[2].z;
+  lz = min(g_psScene.m_fogParam[2].w, max(0, lz));
+  float4 r1, r2, r3;
+  r1.xz = float2(0.0146484403, 0.0146484403) * uv.xx + float2(0.015625, 0.015625);
+  r1.yw = g_psScene.m_fogParam[1].xx * uv.yy + g_psScene.m_fogParam[1].yy;
+  r2.x = min(g_psScene.m_fogParam[2].w, max(0, 1 + lz));
+  r2.y = floor(lz); r2.w = floor(r2.x);
+  r2.xy = float2(0.03125, 0.03125) * r2.yw;
+  r2.zw = frac(r2.xy);
+  r3.xz = g_psScene.m_fogParam[1].zz * r2.zw;
+  r3.yw = floor(r2.xy);
+  r2.xz = float2(32, 32); r2.yw = g_psScene.m_fogParam[1].ww;
+  r1 = r2 * r3 + r1;
+  float fr = frac(lz);
+  float4 F = inFogVolume.Sample(g_samplerLinear_Wrap_s, r1.xy) * (1.0 - fr) + inFogVolume.Sample(g_samplerLinear_Wrap_s, r1.zw) * fr;
+  if (cmpOn && dot(Ld, Ld) > 1e-6) {
+    float3 sc = max(pLc_color.xyz, 0.0);
+    float kSun = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);
+    float sunUp = saturate(abs(dot(Ld, upV)));
+    float4 ATM = IniParams.Load(int2(54,0));
+    if (ATM.w > 0.5) {
+      float lowS = 1.0 - smoothstep(0.05, 0.40, sunUp);
+      float fl = dot(F.xyz, float3(0.3, 0.5, 0.2));
+      float3 fc = lerp(F.xyz, fl.xxx, saturate(ATM.x) * kSun);
+      float3 warm = float3(1.0, 0.70, 0.46);
+      F.xyz = lerp(fc, fl * warm / dot(warm, float3(0.3, 0.5, 0.2)), saturate(ATM.z) * lowS * kSun);
+    }
+    PESDay dy = PESDayCurve(sunUp, kSun);
+    if (dy.on > 0.0) {
+      float T = saturate(F.w);
+      float T2 = pow(max(T, 1e-4), max(dy.fog, 0.05));
+      F.xyz *= (1.0 - T2) / max(1.0 - T, 1e-4);
+      F.w = T2;
+      F.xyz = PESBlueTint(F.xyz, dy.blue * 0.6);
+    }
+  }
+  return F;
+}
+
+float3 PesHoTint(float3 c)   // mismo tinte del pelo editable que 02f1d510 / pes_hairtan
+{
+  if (g_psMaterial.m_materials[3].w != 0.0) return c;
+  float3 s = g_psMaterial.m_materials[4].xyz + c - c * g_psMaterial.m_materials[4].xyz;
+  float3 m = g_psMaterial.m_materials[3].xyz;
+  float3 lo = 2.0 * s * m, hi = 1.0 - 2.0 * (1.0 - s) * (1.0 - m);
+  float3 o = float3(s.x < 0.5 ? lo.x : hi.x, s.y < 0.5 ? lo.y : hi.y, s.z < 0.5 ? lo.z : hi.z);
+  return g_psMaterial.m_materials[5].xyz * o;
+}
+
+float4 main(
+  float4 v0 : SV_Position0,
+  float4 v1 : COLOR0,
+#ifdef PES_HT_SHELL
+  float4 v2 : TEXCOORD0,
+#else
+  float2 v2 : TEXCOORD0,
+  float2 w2 : TEXCOORD6,
+#endif
+  float4 v3 : TEXCOORD1,
+  float4 v4 : TEXCOORD2,
+  float4 v5 : TEXCOORD3,
+  float4 v6 : TEXCOORD4) : SV_Target0
+{
+  float4 P = IniParams.Load(int2(802, 0));
+  bool strand = v1.z > 0.5 / 255.0 && v1.z < 0.25;
+  float cov = saturate(v1.w) * (P.z > 0.0 ? P.z : 1.0);
+  // solo la parte fina de la hebra: lo que tiene media cobertura o mas ya quedo opaco en el G-buffer con la luz de siempre
+  if (!strand || v1.w >= 0.5 || cov < 0.004) discard;
+
+  // profundidad a mano: la hebra pasa si esta delante (o casi encima, 1.5 mm) de lo opaco que dejo el juego
+  float2 uvS = g_psSystem.m_renderBuffer.zw * v0.xy;   // igual que la composicion
+  float dS = inDepth.SampleLevel(g_samplerPoint_Clamp_s, uvS, 0).x;
+  float zS = g_psScene.m_projectionParam.z / (dS - g_psScene.m_projectionParam.w);
+  float zH = g_psScene.m_projectionParam.z / (v0.z - g_psScene.m_projectionParam.w);
+  if (abs(zH) > abs(zS) + 0.0015) discard;
+
+  // direcciones de la fibra en la vista del G-buffer (las arma el VS del juego): v3 hacia la camara, v5 largo, v6 normal de la cinta
+  float3 Vg = normalize(v3.xyz), Ng = normalize(v6.xyz), Tg = normalize(v5.xyz);
+  float tip = saturate(v1.x);
+  float3 e = Vg;
+  float3 Pp = e * (zH / (abs(e.z) > 1e-3 ? e.z : 1e-3));
+  float3 dTip = ddx(tip) * ddx(Pp) + ddy(tip) * ddy(Pp);
+  if (dot(Tg, dTip) < 0.0) Tg = -Tg;
+  // a la vista de la pasada de luz (z al reves, igual que la normal del G-buffer)
+  float3 V = float3(Vg.xy, -Vg.z), N = float3(Ng.xy, -Ng.z), T = float3(Tg.xy, -Tg.z);
+  float3 L = dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-8 ? normalize(pLc_dir.xyz) : float3(0, 1, 0);
+
+#ifdef PES_HT_SHELL
+  float3 alb = g_tex_diffuse2.SampleLevel(g_samplerLinear_Clamp_s, v2.zw, 0).xyz;
+#else
+  float3 alb = PesHoTint(g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).xyz);
+#endif
+  float pig = sqrt(saturate(dot(alb, float3(0.299, 0.587, 0.114))));
+  float t2 = tip * tip; pig = saturate(pig * (1.0 + 0.45 * t2) + 0.06 * t2);
+
+  PesHairS h; h.T = T; h.pig = pig; h.jit = saturate(v1.z * 255.0 / 60.0); h.ok = true; h.model = true;
+  // punto en la vista del atlas de cabezas (como las pasadas del sol): para el mapa de opacidad de 4 capas y el grosor
+  float zs = zH < 0.0 ? -1.0 : 1.0;
+  float2 sc = uvS * float2(2.0, -2.0) + float2(-1.0, 1.0);
+  float3 hsP = float3((sc - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zH, zH);
+  hsP *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * zs, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * zs, zs);
+  PesHairDomSet(hsP);
+  PesHairPxSet(2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zH) / max(g_psScene.m_viewportSize.x, 1.0));
+
+  bool cmpOn = IniParams.Load(int2(11, 0)).w > 0.5;
+  float3 upV = normalize(PesMvAx(1)); if (dot(L, upV) < 0.0) upV = -upV;   // como la composicion: "arriba" del lado del sol
+  float elev = saturate(abs(dot(L, upV)));
+  float sh = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvS, 0).x;
+  float3 lightC = PesHoSunColor(pLc_color.xyz, elev) * g_psScene.m_exposure.zzz;   // el mismo sol que el pelo opaco (pasadas del sol)
+  float3 dif, spc;
+  PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
+
+  // ambiente del motor: la sonda del jugador (655) segun hacia donde mira la hebra (normal doblada de la cinta, v10)
+  float3 Erel = float3(0.22, 0.22, 0.22) * float3(0.85, 0.95, 1.10);   // sin datos del motor
+  bool prbOn = false;
+  { float4 P655 = IniParams.Load(int2(655, 0));
+    [branch] if (P655.w < 0.5 && IniParams.Load(int2(656, 0)).w > 0.5 && abs(zH) > 0.1 && abs(zH) < 80.0) {
+      float3 PvP = float3((sc - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zH, zH);   // misma cuenta que la composicion
+      float4 bx, by, bz; PESViewBasis(bx, by, bz);
+      int prb = PESProbeFind(PESViewToWorld(PvP, bx, by, bz));
+      if (prb >= 0) {
+        float3 nW = PESViewDirToWorld(N, bx, by, bz); nW = dot(nW, nW) > 1e-8 ? normalize(nW) : float3(0, 1, 0);
+        float4 TB6 = IniParams.Load(int2(158, 0));
+        float3 gC = (TB6.y > 0.01 ? TB6.xyz * 1.35 : float3(0.10, 0.17, 0.05)) * IniParams.Load(int2(656, 0)).y;   // pasto al sol, relativo al sol
+        float dn = saturate(0.5 - 0.5 * dot(N, upV));   // cuanto del piso ve
+        Erel = PESProbeSky(prb, nW) + gC * dn * 0.75;   // 0.75 = parte del pasto al sol alrededor (fija: sin vibrar)
+        prbOn = true;
+      } } }
+  if (!prbOn && PESSkySHOn()) Erel = PESSkySH(N, upV, L);   // el cielo como luz (525), sin sonda
+  float occ = v1.y < 0.5 ? lerp(0.55, 1.0, saturate(v1.y * 255.0 / 115.0)) : 1.0;   // oclusion horneada entre hebras (G; barba = sin dato)
+  float ak = P.y > 0.0 ? min(P.y, 3.0) : 1.0;
+  float3 amb = lightC * Erel * (ak * occ);
+  float3 col = alb * (dif + amb) + spc;
+
+  // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
+  float4 F = PesHoFog(uvS, abs(zH), L, upV, cmpOn);
+  float fogK = cmpOn ? saturate(IniParams.Load(int2(11, 0)).x) : 1.0;
+  col = col * lerp(1.0, F.w, fogK) + F.xyz * fogK;
+  if (P.w > 0.5) col = float3(1.0, 0.0, 1.0) * (0.3 + 0.7 * sh);
+  return float4(col * cov, cov);   // premultiplicado: mezcla ONE / INV_SRC_ALPHA sobre la imagen compuesta
+}
