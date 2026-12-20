@@ -52,6 +52,9 @@ section.pest > .sub:first-child { border-top: 0; padding-top: 0; margin-top: 0; 
 #abajo { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 4px 8px 4px 4px; gap: 6px; }
 #abajo .ancho { min-width: 72px; }
 #abajo input[type=range] { flex: 1 1 auto; min-width: 60px; }
+#abajo input.velr { flex: 0 0 130px; min-width: 90px; }
+#abajo .velb { font-size: 12.5px; color: var(--tenue); }
+#abajo output.velo { min-width: 44px; color: var(--texto); }
 #abajo output { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--tenue); min-width: 78px; }
 #clip-n { font: 600 15px var(--f-titulo); letter-spacing: .04em; white-space: nowrap; min-width: 90px; }
 #clips { display: flex; flex-direction: column; gap: 8px; }
@@ -116,6 +119,9 @@ button:hover { border-color: var(--tenue); }
     <span id="clip-n">Sin animación</span>
     <input type="range" id="cuadro" min="0" max="100" value="0" step="0.01" aria-label="Cuadro">
     <output id="cuadro-v">0</output>
+    <label class="velb" for="vel" title="Velocidad (doble clic: 100 %)">Velocidad</label>
+    <input type="range" id="vel" min="2" max="200" value="100" class="velr">
+    <output id="vel-v" class="velo">100 %</output>
     <span class="seg">
       <label><input type="radio" name="velr" value="10"><span>10 %</span></label>
       <label><input type="radio" name="velr" value="25"><span>25 %</span></label>
@@ -138,10 +144,6 @@ button:hover { border-color: var(--tenue); }
   </nav>
   <section class="pest activa" id="p-anim">
       <div id="clips"><label hidden><input type="radio" name="clip" id="clip-quieto" value="" checked><span>Sin animación</span></label></div>
-      <div>
-        <div class="fila"><label class="rotulo" for="vel">Velocidad</label><output id="vel-v">100 %</output></div>
-        <input type="range" id="vel" min="2" max="200" value="100">
-      </div>
   </section>
   <section class="pest" id="p-mus">
       <div class="sub">Automático</div>
@@ -210,6 +212,7 @@ button:hover { border-color: var(--tenue); }
         <label><input type="radio" name="kit" id="kit-blanco" value="blanco"><span>Liso blanco</span></label>
       </div>
       <label class="check"><input type="checkbox" id="short" checked> Mostrar el short</label>
+      <label class="check"><input type="checkbox" id="shortexe" checked> Short con las reglas leídas del juego</label>
       <label class="check"><input type="checkbox" id="botin" checked> Mostrar botines</label>
       <label class="check"><input type="checkbox" id="torso"> Mostrar torso y brazos</label>
   </section>
@@ -384,12 +387,15 @@ uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH,
 uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform float uMel;
 uniform int uHasB; uniform int uHasN;
 out vec4 o;
-vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+vec3 lin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float hs(float x){ return fract(sin(x * 127.1) * 43758.5453); }
 float ns1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f); return mix(hs(i), hs(i+1.0), f); }
 // (19/12 20:50, Agustin: "arrugas ademas en la rodilla? y en las medias segun la accion?") alto de la arruga (m) segun cuanto se
 // doblan la rodilla y el tobillo de ese lado, sobre la posicion de reposo
+float sq(float x){ return x * x; }
+float p5(float x){ x = clamp(x, 0.0, 1.0); float x2 = x * x; return x2 * x2 * x; }
+float p3(float x){ x = clamp(x, 0.0, 1.0); return x * x * x; }
 float ns2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); float a = hs(i.x + i.y*57.0), b = hs(i.x + 1.0 + i.y*57.0), c = hs(i.x + (i.y+1.0)*57.0), d = hs(i.x + 1.0 + (i.y+1.0)*57.0); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
 // (19/12 21:09, Agustin: "faltan arrugas ... en la media ... y atras de la rodilla, ademas deberia entender cuando esta en reposo")
 // rodilla: NO se dibujan lineas (en las manos no gusto); se realza el relieve del escaneo en la zona segun la flexion y se marca el
@@ -398,16 +404,16 @@ float ns2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); float a
 vec2 arruga(vec3 r, int parte){
   bool L = r.x > 0.0; float fl = L ? uFlex.x : uFlex.y, tb = L ? uTob.x : uTob.y;
   float x = abs(r.x) - 0.1525, z = r.z - 0.056, y = r.y; float ph = degrees(atan(x, z));
-  float fr = exp(-pow(ph / 50.0, 2.0)), bk = exp(-pow((abs(ph) - 180.0) / 60.0, 2.0));
+  float fr = exp(-sq(ph / 50.0)), bk = exp(-sq((abs(ph) - 180.0) / 60.0));
   float h = 0.0, g = 1.0;
   if (parte == 1) {
     float zr = smoothstep(0.49, 0.52, y) * (1.0 - smoothstep(0.585, 0.615, y));
     float doblada = smoothstep(0.10, 0.70, fl), estirada = 1.0 - smoothstep(0.05, 0.45, fl);
     g += zr * (bk * 2.2 * doblada + fr * 1.3 * estirada);                                  // relieve real de la piel: mas marcado donde se junta
     float w1 = 0.0028 * (ns2(vec2(ph * 0.045, 1.0)) - 0.5), w2 = 0.0035 * (ns2(vec2(ph * 0.03, 7.0)) - 0.5);
-    float c1 = exp(-pow((y - 0.534 - w1) / (0.0022 + 0.0012 * ns2(vec2(ph * 0.05, 3.0))), 2.0));
-    float c2 = exp(-pow((y - 0.551 - w2) / 0.0018, 2.0)) * (0.35 + 0.5 * ns2(vec2(ph * 0.04, 11.0)));
-    float roll = exp(-pow((y - 0.543 - 0.5 * (w1 + w2)) / 0.0045, 2.0));                 // la piel que se junta entre los dos pliegues
+    float c1 = exp(-sq((y - 0.534 - w1) / (0.0022 + 0.0012 * ns2(vec2(ph * 0.05, 3.0)))));
+    float c2 = exp(-sq((y - 0.551 - w2) / 0.0018)) * (0.35 + 0.5 * ns2(vec2(ph * 0.04, 11.0)));
+    float roll = exp(-sq((y - 0.543 - 0.5 * (w1 + w2)) / 0.0045));                 // la piel que se junta entre los dos pliegues
     h += (-0.0016 * c1 - 0.0009 * c2 + 0.0007 * roll) * bk * doblada * smoothstep(0.0, 0.25, bk);
   } else if (parte == 2) {
     float wy = y + 0.010 * (ns2(vec2(ph * 0.035, y * 40.0)) - 0.5) + 0.004 * sin(ph * 0.045 + y * 90.0);   // pliegues ondulados, no rectos
@@ -426,7 +432,7 @@ vec2 arruga(vec3 r, int parte){
 // rotuliano (con los dos hoyuelos al costado con la pierna estirada), colateral externo (cordon que se ve con la rodilla doblada) hasta la
 // cabeza del perone, colateral interno (banda ancha y plana) y pata de ganso. Espacio (grados alrededor de la rodilla ~ mm, y en mm).
 float cordon(vec2 p, vec2 a, vec2 b, float w){ a.y *= 1000.0; b.y *= 1000.0; a.x *= 0.96; b.x *= 0.96; vec2 pa = p - a, ba = b - a;
-  float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); float d = length(pa - ba * t); return exp(-(d / w) * (d / w)) * pow(sin(3.1416 * t), 0.5); }
+  float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); float d = length(pa - ba * t); return exp(-(d / w) * (d / w)) * sqrt(max(sin(3.1416 * t), 0.0)); }
 float bulto(vec2 p, vec2 c, float w){ c.y *= 1000.0; c.x *= 0.96; vec2 d = (p - c) / w; return exp(-dot(d, d)); }
 float lig(vec3 r){
   if (r.y < 0.44 || r.y > 0.62) return 0.0;
@@ -451,48 +457,90 @@ vec2 gotaCapa(vec2 u, float n, float dens, float sd){ vec2 g = u * n; vec2 c = f
     float R = 0.20 + 0.26 * hu(cc, sd + 3.0); vec2 d = vec2(float(i), float(j)) + o - f; d.y *= 0.8;
     float q = dot(d, d) / (R * R); if (q < 1.0) { float hh = R * sqrt(1.0 - q); if (hh > best) { best = hh; m = clamp((1.0 - q) * 6.0, 0.0, 1.0); } } }
   return vec2(best / n * 0.86 * 0.30, m); }      // alto en metros (1 de UV ~ 0.86 m en la pierna) y mascara de la gota
-// (19/12 21:17, Agustin: "como se veria el barro o suciedad, progresivamente con un slider") suciedad que crece con el slider: primero
-// polvo en canilla y pantorrilla, despues manchas de pasto en rodilla y costado del muslo (barridas), salpicaduras de barro atras de la
-// pantorrilla y en las medias, y al final barro pegado con relieve. k = cuanto (0..1), hum = barro mojado (brilla) o seco (mate).
-float fbm2(vec2 p){ return 0.55 * ns2(p) + 0.28 * ns2(p * 2.07 + 5.3) + 0.17 * ns2(p * 4.3 + 9.1); }
-void suciedad(vec3 r, float k, inout vec3 alb, inout float rough, inout float spec, out float hb){
-  hb = 0.0;
-  float cx = mix(0.185, 0.105, smoothstep(0.12, 0.85, r.y)), x = abs(r.x) - cx, z = r.z - 0.05; float ph = atan(x, z);
-  vec2 q = vec2(ph * 0.055, r.y) * 1000.0 / 30.0 + (r.x > 0.0 ? 0.0 : 17.0);              // ~3 cm por unidad, cada pierna distinta
-  float fr = exp(-pow(degrees(ph) / 50.0, 2.0)), bk = exp(-pow((abs(degrees(ph)) - 180.0) / 60.0, 2.0)), lat = exp(-pow((degrees(ph) - 85.0) / 45.0, 2.0));
-  float abajo = 1.0 - smoothstep(0.12, 0.62, r.y);
-  // polvo: velo parejo que sube desde el pie
-  float polvo = smoothstep(0.0, 0.25, k * 1.6 * (0.08 + 0.92 * abajo) * (0.25 + fbm2(q * 0.8)) - 0.35) * 0.85;
-  // pasto: rodilla de frente y costado de afuera del muslo / canilla
-  float zp = fr * exp(-pow((r.y - 0.52) / 0.06, 2.0)) + 0.9 * lat * smoothstep(0.30, 0.45, r.y) * (1.0 - smoothstep(0.72, 0.78, r.y));
-  float pasto = smoothstep(0.0, 0.10, zp * (0.3 + fbm2(q * vec2(2.6, 0.55) + 3.0)) - (1.20 - k * 1.05)) * (0.6 + 0.4 * ns2(q * vec2(14.0, 3.0)));   // vetas a lo largo (la barrida arrastra)
-  // barro: manchas grandes abajo y salpicaduras atras de la pantorrilla
-  float zb = abajo * (0.55 + 0.45 * bk) + 0.5 * fr * exp(-pow((r.y - 0.52) / 0.05, 2.0));
-  float nb = fbm2(q * 1.1 + 11.0);
-  float barro = smoothstep(0.0, 0.10, zb * (0.35 + nb) - (1.25 - k * 1.20));
-  vec2 g = q * 5.0; vec2 c = floor(g), f = fract(g); float sal = 0.0;
+// (19/12 21:17, Agustin: "como se veria el barro o suciedad, progresivamente con un slider"; 21:57: "el barro es pobre, la transicion
+// es mala, y se ve mal") barro v2 por capas, como se ensucia una pierna de verdad:
+//  1) polvo fino que se junta en los poros y abajo (no un velo parejo), 2) manchas de pasto donde se apoya (rodilla, costado),
+//  3) salpicado: gotas de muchos tamanos estiradas hacia arriba (saltan del piso), 4) barro pegado que AVANZA con el slider desde el
+//  tobillo, la pantorrilla y la rodilla: el borde no es una linea, es agua sucia + motas sueltas + barro fino, y adentro engrosa.
+//  El barro fino se seca primero (claro y mate), el grueso queda oscuro y brillante si esta mojado; seco se agrieta.
+// k = cuanto (0..1), uBarroH = mojado. poro = cuanto relieve fino tiene la piel ahi. Salen: alto (m), cuanto tapa la piel.
+float nsh(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hu(i, 3.0), hu(i + vec2(1.0, 0.0), 3.0), f.x), mix(hu(i + vec2(0.0, 1.0), 3.0), hu(i + vec2(1.0, 1.0), 3.0), f.x), f.y); }   // ruido con hash entero (sin bandas)
+float fbm2(vec2 p){ return 0.55 * nsh(p) + 0.28 * nsh(p * 2.07 + 5.3) + 0.17 * nsh(p * 4.3 + 9.1); }
+vec2 voro(vec2 p){ vec2 c = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 cc = c + vec2(float(i), float(j));
-    if (hu(cc, 21.0) > k * k * (0.25 + 0.75 * bk) * abajo * 1.6) continue;
-    vec2 o = vec2(hu(cc, 22.0), hu(cc, 23.0)); float R = 0.12 + 0.30 * hu(cc, 24.0); vec2 d = vec2(float(i), float(j)) + o - f; d.y *= 0.65;
-    float dd = length(d) / R + 0.35 * (ns2((d + cc) * 7.0) - 0.5); sal = max(sal, 1.0 - smoothstep(0.75, 1.0, dd)); }
-  barro = max(barro, sal);
-  vec3 cPolvo = vec3(0.42, 0.33, 0.24), cPasto = vec3(0.13, 0.19, 0.06), cBarro = mix(vec3(0.16, 0.11, 0.07), vec3(0.09, 0.06, 0.04), k * uBarroH);
-  alb = mix(alb, mix(alb * 0.7, cPolvo * 0.8, 0.5), polvo * 0.7);
-  alb = mix(alb, alb * cPasto * 2.6, pasto * 0.75);
-  alb = mix(alb, cBarro * (0.8 + 0.4 * ns2(q * 12.0)), barro * 0.92);
-  rough = mix(rough, 0.92, polvo * 0.6); rough = mix(rough, mix(0.92, 0.30, uBarroH), barro); spec = mix(spec, mix(0.15, 0.9, uBarroH), barro);
-  hb = barro * (0.00045 + 0.0004 * fbm2(q * 6.0)) * smoothstep(0.3, 1.0, k);              // barro pegado: tiene espesor
+    vec2 d = vec2(float(i), float(j)) + vec2(hu(cc, 31.0), hu(cc, 32.0)) - f; float q = dot(d, d); if (q < d1) { d2 = d1; d1 = q; } else if (q < d2) d2 = q; }
+  return vec2(sqrt(d1), sqrt(d2)); }
+float salpica(vec2 q, float n, float dens, float sd){ vec2 g = q * n; vec2 c = floor(g), f = fract(g); float s = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 cc = c + vec2(float(i), float(j));
+    if (hu(cc, sd) > dens) continue;
+    float R = 0.09 + 0.33 * sq(hu(cc, sd + 3.0));                                      // muchas chicas, pocas grandes
+    vec2 d = vec2(float(i), float(j)) + vec2(hu(cc, sd + 1.0), hu(cc, sd + 2.0)) - f;
+    d.x += 0.35 * (hu(cc, sd + 5.0) - 0.5) * d.y; d.y *= 0.5 + 0.5 * hu(cc, sd + 4.0);  // estiradas hacia arriba, un poco inclinadas
+    float dd = length(d) / R + 0.34 * (nsh((d + cc) * 6.0) - 0.5);
+    s = max(s, 1.0 - smoothstep(0.5, 1.0, dd)); }
+  return s; }
+void suciedad(vec3 r, float k, float poro, inout vec3 alb, inout float rough, inout float spec, out float hb, out float cub){
+  hb = 0.0; cub = 0.0;
+  float cx = mix(0.185, 0.105, smoothstep(0.12, 0.85, r.y)), x = abs(r.x) - cx, z = r.z - 0.05; float ph = atan(x, z), dph = degrees(ph);
+  vec2 q = vec2(abs(ph) * 0.055, r.y) * 1000.0 / 30.0 + vec2(0.0, 0.9 * sin(ph)) + (r.x > 0.0 ? 0.0 : 17.0);   // ~3 cm por unidad, cada pierna distinta; sin corte atras
+  float fr = exp(-sq(dph / 50.0)), bk = exp(-sq((abs(dph) - 180.0) / 60.0)), lat = exp(-sq((dph - 85.0) / 45.0));
+  float n1 = fbm2(q * 0.55 + 11.0), n2 = fbm2(q * 2.3 + 4.7), n3 = nsh(q * 9.0 + 1.3), n4 = nsh(q * 31.0 + 8.1), n5 = nsh(q * 90.0 + 2.9);
+  // donde se junta: tobillo y pantorrilla (mas atras), rodilla de frente, costado de afuera del muslo (la barrida)
+  float abajo = 1.0 - smoothstep(0.10, 0.56, r.y);
+  float E = clamp(abajo * (0.62 + 0.38 * bk) + 0.80 * fr * exp(-sq((r.y - 0.52) / 0.055))
+          + 0.60 * lat * smoothstep(0.50, 0.62, r.y) * (1.0 - smoothstep(0.78, 0.90, r.y)), 0.0, 1.0);
+  // 1) polvo: fino, se queda en los poros y pliegues; nunca tapa del todo
+  float polvo = smoothstep(0.0, 0.45, k) * clamp(E * 1.25 + 0.10, 0.0, 1.0) * (0.30 + 0.70 * n2) * (0.55 + 0.45 * n4) * (0.65 + 0.9 * poro);
+  polvo = clamp(polvo * 0.5, 0.0, 0.45);
+  vec3 cPolvo = vec3(0.27, 0.205, 0.14);
+  alb = mix(alb, mix(alb, cPolvo, 0.72) * 0.94, polvo);
+  rough = mix(rough, 0.95, polvo * 0.9); spec *= 1.0 - 0.75 * polvo;
+  // 2) pasto: mancha verdosa barrida a lo largo, en rodilla y costado
+  float zp = fr * exp(-sq((r.y - 0.52) / 0.06)) + 0.9 * lat * smoothstep(0.30, 0.45, r.y) * (1.0 - smoothstep(0.72, 0.80, r.y));
+  float pasto = smoothstep(0.0, 0.30, zp * (0.35 + fbm2(q * vec2(2.6, 0.5) + 3.0)) - (1.18 - k)) * (0.45 + 0.55 * nsh(q * vec2(16.0, 2.2)));
+  alb = mix(alb, alb * vec3(0.55, 0.74, 0.30) + vec3(0.004, 0.012, 0.0), pasto * 0.6);
+  // 4) barro pegado: campo que avanza. d > 0 = barro; d crece hacia adentro = mas grueso
+  float campo = E * (0.55 + 0.75 * n1) + 0.30 * (n2 - 0.5) + 0.12 * (n3 - 0.5) + 0.05 * (n4 - 0.5);
+  float d = campo - (1.55 - 1.35 * k);
+  float capa = smoothstep(0.0, 0.05, d), esp = smoothstep(0.0, 0.5, d);
+  float halo = smoothstep(-0.16, 0.02, d) * (1.0 - capa);                                 // agua sucia que corre alrededor
+  float motas = smoothstep(0.86 - 0.30 * halo, 0.92 - 0.30 * halo, 0.6 * n4 + 0.4 * n5) * smoothstep(0.2, 0.7, halo);   // barro suelto en el borde
+  // 3) salpicado: tres tamanos (gotas de 6, 2.5 y 1 mm), mas abajo y atras
+  float alto = 1.0 - smoothstep(0.16, 0.86, r.y), ds = k * (0.10 + 0.90 * alto) * (0.45 + 0.55 * max(bk, E));
+  float s1 = salpica(q, 2.2, ds * ds * 0.9, 21.0), s2 = salpica(q, 6.0, ds * 0.55, 41.0), s3 = salpica(q, 15.0, ds * 0.45, 61.0);
+  float sal = max(s1, max(s2, s3 * 0.9));
+  float barro = max(capa, max(sal, motas));
+  // mojado o seco: lo fino y las gotas se secan primero
+  float hum = uBarroH * max(mix(0.78, 1.0, esp) * capa, 0.70 * (1.0 - capa)), seco = 1.0 - hum;
+  vec2 vo = voro(q * 5.5 + 1.3 * vec2(n2, n3)); float grieta = (1.0 - smoothstep(0.0, 0.09, vo.y - vo.x)) * seco * smoothstep(0.30, 0.75, esp);
+  vec3 cB = mix(vec3(0.150, 0.102, 0.062), vec3(0.050, 0.032, 0.019), hum) * (0.80 + 0.40 * n3) * (0.92 + 0.16 * n5);
+  cB = mix(cB, cB * vec3(0.7, 1.05, 0.5), smoothstep(0.80, 0.88, nsh(q * vec2(46.0, 13.0) + 5.0)) * 0.5);    // pedacitos de pasto en el barro
+  cB *= 1.0 - 0.45 * grieta;
+  alb = mix(alb, alb * mix(vec3(0.74, 0.62, 0.50), vec3(0.58, 0.46, 0.35), uBarroH), halo * 0.7);            // la piel manchada por el agua sucia
+  alb = mix(alb, cB, barro * mix(0.88, 0.98, max(esp, sal)));
+  float rB = mix(0.96, 0.20 + 0.25 * n4, hum);
+  rough = mix(rough, rB, barro); spec = mix(spec, mix(0.10, 0.85, hum), barro);
+  rough = mix(rough, 0.45, halo * 0.5 * uBarroH);
+  hb = 0.0018 * esp + capa * (0.00045 * (n3 - 0.5) * (0.4 + esp) + 0.00012 * (n4 - 0.5)) - 0.00030 * grieta
+     + (1.0 - capa) * (0.00030 * s1 + 0.00016 * s2 + 0.00010 * motas);
+  cub = clamp(max(capa * (0.45 + 0.55 * esp), 0.6 * sal), 0.0, 1.0);
 }
 float zonaSudor(vec3 r){
   if (abs(r.x) > 0.32 || r.y > 0.84) return 0.0;
   float cx = mix(0.185, 0.105, smoothstep(0.12, 0.85, r.y)), x = abs(r.x) - cx, z = r.z - 0.05; float ph = degrees(atan(x, z));
-  float fr = exp(-pow(ph / 45.0, 2.0)), bk = exp(-pow((abs(ph) - 180.0) / 50.0, 2.0)), ad = exp(-pow((ph + 90.0) / 40.0, 2.0));
+  float fr = exp(-sq(ph / 45.0)), bk = exp(-sq((abs(ph) - 180.0) / 50.0)), ad = exp(-sq((ph + 90.0) / 40.0));
   return bk * smoothstep(0.46, 0.50, r.y) * (1.0 - smoothstep(0.59, 0.63, r.y))            // corva
        + 0.6 * fr * smoothstep(0.20, 0.26, r.y) * (1.0 - smoothstep(0.42, 0.47, r.y))      // canilla
        + 0.8 * ad * smoothstep(0.60, 0.66, r.y);                                             // cara de adentro del muslo
 }
 vec3 bump(vec3 N, vec3 P, float h){ vec3 dpx = dFdx(P), dpy = dFdy(P); float dhx = dFdx(h), dhy = dFdy(h);
-  vec3 r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1); vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * N - g); }
+  vec3 r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1); vec3 g = sign(det) * (dhx * r1 + dhy * r2);
+  // pendiente limitada: un salto de alto (borde de una gota, de una mancha) no puede dar vuelta la normal = sin contornos negros.
+  // De lejos (un pixel > 1 mm) el relieve fino ya no se puede medir bien entre pixeles vecinos: se limita mas.
+  float ad = abs(det), lim = mix(1.1, 0.30, smoothstep(0.0008, 0.0035, length(dpx) + length(dpy))), gl2 = dot(g, g);
+  if (gl2 > lim * lim * ad * ad) g *= lim * ad * inversesqrt(max(gl2, 1e-30));
+  vec3 r = ad * N - g;
+  float l = dot(r, r); return (l > 1e-24 && !isnan(l) && !isinf(l)) ? r * inversesqrt(l) : N; }   // a prueba de bordes (sin NaN = sin puntos negros)
 float ggx(float NdH, float a){ float a2=a*a; float d=NdH*NdH*(a2-1.0)+1.0; return a2/(3.14159*d*d); }
 vec3 nrm(vec2 n, vec3 Ng, vec3 T, vec3 Bt){ n *= uRel; float l=dot(n,n); if (l>0.94) n*=inversesqrt(l/0.94); return normalize(Ng*sqrt(max(0.0,1.0-dot(n,n))) + T*n.x - Bt*n.y); }
 void main(){
@@ -527,16 +575,24 @@ void main(){
     float h = ar.x; N = bump(N, vP, h); Nr = bump(Nr, vP, h*0.5); Ngr = bump(Ngr, vP, h*0.8); }
   if (uArr == 1 && uLig > 0.0) { float h = lig(vR) * uLig; N = bump(N, vP, h); Nr = bump(Nr, vP, h*0.5); Ngr = bump(Ngr, vP, h*0.8); }
   rough = clamp(rough * uRug, 0.12, 1.0); spec *= uBrillo;
-  if (uBarro > 0.0 && uModo != 3 && (uArr > 0 || uTipo == 3)) { float hb; suciedad(vR, uBarro, alb, rough, spec, hb);
-    if (hb > 0.0) { N = bump(N, vP, hb); Ngr = bump(Ngr, vP, hb * 0.6); Nr = bump(Nr, vP, hb * 0.3); } }
-  float wet = 0.0, gm = 0.0; vec3 Nw = N;
+  float cubB = 0.0;
+  if (uBarro > 0.0 && uModo != 3 && (uArr > 0 || uTipo == 3)) { float hb; suciedad(vR, uBarro, clamp(length(tn) * 3.5, 0.0, 1.0), alb, rough, spec, hb, cubB);
+    if (cubB > 0.0) { N = normalize(mix(N, Ngr, cubB * 0.9)); trans *= 1.0 - cubB; }        // el barro grueso tapa los poros y no deja pasar luz
+    if (hb != 0.0) { N = bump(N, vP, hb); Ngr = bump(Ngr, vP, hb * 0.6); Nr = bump(Nr, vP, hb * 0.3); } }
+  float wet = 0.0, gm = 0.0, film = 0.0; vec3 Nw = N;
   if (uTipo==0 && uSudor > 0.0 && uModo != 3) {
     float pz = 0.6 * ns2(vUV * 28.0 + 3.1) + 0.4 * ns2(vUV * 75.0 + 9.7);
-    wet = clamp(uSudor * (0.20 + 0.95 * smoothstep(0.38, 0.72, pz) + 0.7 * zonaSudor(vR)), 0.0, 1.0);
+    wet = clamp(uSudor * (0.20 + 0.95 * smoothstep(0.38, 0.72, pz) + 0.7 * zonaSudor(vR)), 0.0, 1.0) * (1.0 - cubB);
     float dn = uGotas * wet;
     vec2 g1 = gotaCapa(vUV, 170.0, 0.17 * dn, 1.7), g2 = gotaCapa(vUV, 430.0, 0.40 * dn, 5.3);
     float hd = max(g1.x, g2.x) * 0.75; gm = max(g1.y, g2.y);
-    Nw = hd > 0.0 ? bump(N, vP, hd) : N;           // la gota solo cambia el brillo del agua, no la piel de abajo
+    // (19/12 21:53, Agustin: "el sudor se ve pobre, le falta rugosidad y afectar a la luz") la pelicula de agua copia los poros y las
+    // arrugas finas de la piel (relieve del normal mas marcado), tiene espesor desparejo (brillo cortado, no un barniz) y gotitas finas.
+    film = wet * (0.45 + 0.55 * ns2(vUV * 160.0 + 2.3)) * (0.7 + 0.3 * ns2(vUV * 520.0));
+    float perla = smoothstep(0.62, 0.82, ns2(vUV * 1300.0 + 7.1)) * wet;                 // micro gotas (perlado) donde la pelicula es fina
+    Nw = uTipo == 0 ? nrm(tn * (1.25 + 0.6 * (1.0 - film)), Ng, T, Bt) : N;
+    if (hd > 0.0 || perla > 0.0) Nw = bump(Nw, vP, hd + perla * 0.00006);
+    gm = max(gm, perla * 0.6);
     rough = mix(rough, 0.34, wet * 0.5);
     float lu = dot(alb, vec3(0.30, 0.59, 0.11)); alb = mix(vec3(lu), alb, 1.0 + 0.04 * wet) * (1.0 - 0.08 * wet);   // piel mojada: apenas mas oscura
   }
@@ -544,7 +600,7 @@ void main(){
     o = vec4(c * (0.5 + 0.5*max(dot(Ng, normalize(uLd[0])), 0.0)), 1.0); return; }
   if (uModo==9) { float m = clamp(vMov / 0.02, 0.0, 1.0); o = vec4(clamp(vec3(1.5 - abs(4.0*m - 3.0), 1.5 - abs(4.0*m - 2.0), 1.5 - abs(4.0*m - 1.0)), 0.0, 1.0) * (0.55 + 0.45*max(dot(Ng, normalize(uLd[0])), 0.0)), 1.0); return; }
   if (uTipo==0) alb *= exp2(-uTono);
-  if (uModo==1) { o = vec4(pow(alb, vec3(1.0/2.2)), 1.0); return; }
+  if (uModo==1) { o = vec4(pow(max(alb, vec3(0.0)), vec3(1.0/2.2)), 1.0); return; }
   if (uModo==2) { o = vec4(N*0.5+0.5, 1.0); return; }
   if (uModo==7) { o = vec4(clamp(tn*0.5+0.5, 0.0, 1.0), 1.0, 1.0); return; }
   if (uModo==4) { o = uTipo==0 ? vec4(texture(tS, vUV).rg, 0.0, 1.0) : vec4(vec3(0.18), 1.0); return; }
@@ -567,24 +623,31 @@ void main(){
       vec3 w = vec3(0.50,0.22,0.14) * (0.4 + 1.2*trans) * uSSS * gHueso * mix(vec3(1.0), epi, 0.5);
       vec3 nn = mix(vec3(ndl), vec3(dot(Nr,Ld), dot(Ngr,Ld), ndl), clamp(uSSS, 0.0, 1.0));
       dif = clamp((nn + w)/(1.0 + w), 0.0, 1.0);
-      dif += vec3(0.55,0.16,0.08) * trans * pow(max(dot(-Ld, V), 0.0), 3.0) * 0.6 * uTras * (gThin >= 0.0 ? epi : vec3(1.0));
-      if (gThin > 0.0) dif += vec3(0.60, 0.13, 0.05) * epi * pow(gThin, 1.5) * uGros * uTras * 0.35 * clamp(0.3 - ndl, 0.0, 1.0);   // luz que cruza lo fino (Aquiles, tobillo, bordes) del lado en sombra
+      dif += vec3(0.55,0.16,0.08) * trans * p3(dot(-Ld, V)) * 0.6 * uTras * (gThin >= 0.0 ? epi : vec3(1.0));
+      if (gThin > 0.0) dif += vec3(0.60, 0.13, 0.05) * epi * (gThin * sqrt(gThin)) * uGros * uTras * 0.35 * clamp(0.3 - ndl, 0.0, 1.0);   // luz que cruza lo fino (Aquiles, tobillo, bordes) del lado en sombra
     } else dif = vec3(clamp((ndl+0.12)/1.12, 0.0, 1.0));
     vec3 H = normalize(Ld+V); float ndh = max(dot(N,H),0.0); float ndv = max(dot(N,V),1e-3);
-    float F = 0.028 + (1.0-0.028)*pow(1.0-max(dot(H,V),0.0),5.0);
+    float F = 0.028 + (1.0-0.028)*p5(1.0-dot(H,V));
     float k = (rough+1.0)*(rough+1.0)/8.0; float nl = max(ndl,0.0);
     float sp = ggx(ndh, rough*rough) * F * nl / (4.0*(ndv*(1.0-k)+k)*(nl*(1.0-k)+k)) * (0.35+1.3*spec);
     if (wet > 0.0) {             // capa de agua encima: brillo fino y fuerte (F0 0.02), mas filoso en las gotas
-      float rc = mix(0.16, 0.05, gm), kc = (rc+1.0)*(rc+1.0)/8.0, Fc = 0.02 + 0.98*pow(1.0-max(dot(H,V),0.0),5.0);
+      float rc = mix(mix(0.30, 0.09, film / max(wet, 1e-3)), 0.045, gm), kc = (rc+1.0)*(rc+1.0)/8.0, Fc = 0.02 + 0.98*p5(1.0-dot(H,V));
       float nhw = max(dot(Nw,H),0.0), nvw = max(dot(Nw,V),1e-3), nlw = max(dot(Nw,Ld),0.0);
-      sp += ggx(nhw, rc*rc) * Fc * nlw / (4.0*(nvw*(1.0-kc)+kc)*(nlw*(1.0-kc)+kc)) * max(wet * 0.7, gm) * 1.5;
+      sp += ggx(nhw, rc*rc) * Fc * nlw / (4.0*(nvw*(1.0-kc)+kc)*(nlw*(1.0-kc)+kc)) * max(film, gm) * 2.6;
     }
     if (i>0) sp *= 0.35;
-    if (uTipo==0 && uModo==0) dif += vec3(1.0, 0.93, 0.86) * uPelusa * 0.55 * pow(1.0 - ndv, 3.0) * clamp(ndl + 0.35, 0.0, 1.0);   // pelusa: borde claro a contraluz
+    if (uTipo==0 && uModo==0) dif += vec3(1.0, 0.93, 0.86) * uPelusa * 0.55 * p3(1.0 - ndv) * clamp(ndl + 0.35, 0.0, 1.0);   // pelusa: borde claro a contraluz
     col += uLc[i] * (alb*dif + vec3(sp)) * (i==0 ? sh : 1.0);
   }
   float hemi = 0.5+0.5*N.y; col += alb * mix(vec3(0.07,0.065,0.06), vec3(0.22,0.235,0.26), hemi) * uAmb;
-  o = vec4(pow(aces(col*0.82*uExpo), vec3(1.0/2.2)), 1.0);
+  if (wet > 0.0) {                 // el agua refleja el ambiente (cielo arriba, pasto abajo), mas de costado (Fresnel)
+    vec3 R = reflect(-V, Nw); float Fe = 0.02 + 0.98 * p5(1.0 - dot(Nw, V));
+    vec3 env = mix(vec3(0.045, 0.06, 0.035), vec3(0.42, 0.46, 0.52), smoothstep(-0.3, 0.6, R.y));
+    col += env * Fe * max(film, gm) * 1.3 * uAmb;
+    col *= 1.0 - 0.06 * wet;       // la piel de abajo se ve un poco mas oscura y con mas contraste
+  }
+  if (any(isnan(col)) || any(isinf(col))) col = alb * 0.4;   // si algo da invalido en la placa, piel apagada en vez de negro
+  o = vec4(pow(max(aces(max(col, vec3(0.0))*0.82*uExpo), vec3(0.0)), vec3(1.0/2.2)), 1.0);
 }`;
 function prog(vs, fs) {
   const p = gl.createProgram();
@@ -626,7 +689,7 @@ const JIG = {L: null, R: null, tPrev: null};
 let PS = null, US = null, texSombra = null, fbSombra = null;
 let sucio = true, partes = null, T = null, P = null, U = null, anim = null, texHuesos = null, bufHuesos = null;
 const FABRICA = {sss: 1, tras: 1, rel: 1, brillo: 1, rug: 1, sudor: 0, gotas: 0.6, gros: 1, barro: 0, barroH: 0.4, expo: 1, pelusa: 0.6, tono: 0, sombra: 1};
-const est = {media: 'media_corta', kit: 'arg', short: true, botin: true, torso: false, zona: 'todo', venas: 0.68, modo: 0, malla: false, solomalla: false,
+const est = {media: 'media_corta', kit: 'arg', short: true, shortExe: true, botin: true, torso: false, zona: 'todo', venas: 0.68, modo: 0, malla: false, solomalla: false,
   hueso: -1, esf: true, mov: true, rebote: 1, arr: 1, lig: 1, seguir: true, tonoP: 3, mus: new Array(12).fill(0), musMan: false, clip: '', vel: 1, t: 0, pausa: false, auto: true, act: [0, 0, 0, 0, 0], sin: true, fuerza: 1, actL: [0, 0, 0, 0, 0], actR: [0, 0, 0, 0, 0],
   luz: {giro: -35, alto: 38, fuerza: 1, amb: 1, relleno: 1, camara: true}, ...FABRICA};
 async function main() {
@@ -682,7 +745,7 @@ async function main() {
   }
   // huesos: una textura de 3 texeles por hueso (filas de la matriz 3x4), se reescribe en cada cuadro
   anim = aj; anim.nb = aj.huesos.length;
-  for (const c of Object.values(anim.clips)) { c.M = new Float32Array(c.M); c.act = c.act.map(a => new Float32Array(a)); }
+  for (const c of Object.values(anim.clips)) { c.M = new Float32Array(c.M); if (c.MS) c.MS = new Float32Array(c.MS); c.act = c.act.map(a => new Float32Array(a)); }
   bufHuesos = new Float32Array(anim.nb * 12);
   texHuesos = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texHuesos);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, anim.nb * 3, 1, 0, gl.RGBA, gl.FLOAT, null);
@@ -699,7 +762,9 @@ function posar() {
   const c = anim.clips[est.clip]; const n = anim.nb * 12;
   if (!c) { bufHuesos.fill(0); for (let b = 0; b < anim.nb; b++) { bufHuesos[b*12] = 1; bufHuesos[b*12+5] = 1; bufHuesos[b*12+10] = 1; } }
   else { const f = est.t % c.cuadros, i0 = Math.floor(f), i1 = i0 + 1, k = f - i0, A = c.M;
-    for (let i = 0; i < n; i++) bufHuesos[i] = A[i0*n + i] * (1 - k) + A[i1*n + i] * k; }
+    for (let i = 0; i < n; i++) bufHuesos[i] = A[i0*n + i] * (1 - k) + A[i1*n + i] * k;
+    if (est.shortExe && c.MS && anim.short_idx) { const S = anim.short_idx, ns = S.length * 12;      // short con las reglas leidas del exe
+      S.forEach((b, j) => { for (let e = 0; e < 12; e++) bufHuesos[b*12 + e] = c.MS[i0*ns + j*12 + e] * (1 - k) + c.MS[i1*ns + j*12 + e] * k; }); } }
   gl.bindTexture(gl.TEXTURE_2D, texHuesos); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, anim.nb * 3, 1, gl.RGBA, gl.FLOAT, bufHuesos);
   { const h = hpos('dsk_hip', [0, 0.992, -0.018]), d = [h[0], h[1] - 0.992, h[2] + 0.018], z = v => Math.sign(v) * Math.max(0, Math.abs(v) - 0.07);   // la camara sigue a la cadera (caidas), sin el vaiven del paso
     est.off = c ? d.map(z) : [0, 0, 0]; }
@@ -910,6 +975,7 @@ function controles() {
   document.querySelectorAll('input[name=media]').forEach(r => r.addEventListener('change', () => { est.media = r.value; sucio = true; }));
   document.querySelectorAll('input[name=kit]').forEach(r => r.addEventListener('change', () => { est.kit = r.value; sucio = true; }));
   $('short').addEventListener('change', e => { est.short = e.target.checked; sucio = true; });
+  $('shortexe').addEventListener('change', e => { est.shortExe = e.target.checked; sucio = true; });
   $('botin').addEventListener('change', e => { est.botin = e.target.checked; sucio = true; });
   $('torso').addEventListener('change', e => { est.torso = e.target.checked; if (est.zona === 'todo') zona('todo'); sucio = true; });
   // luz

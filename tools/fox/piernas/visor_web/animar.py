@@ -55,10 +55,10 @@ def mapa(nombre):
     # iban fijos a la pelvis: el short quedaba quieto y el muslo lo atravesaba. Ahora giran con el muslo alrededor de la cadera:
     # adelante casi todo (el muslo lo empuja al subir), atras menos (cuelga). Es una aproximacion: en el juego los mueve su
     # sistema de huesos guiados y la tela.
-    if n.startswith('dsk_pants'): return ('pelvis', 'thigh' + s, 0.45)
-    if n.startswith('dsk_hem_f'): return ('pelvis', 'thigh' + s, 0.9)
-    if n.startswith('dsk_hem_ba'): return ('pelvis', 'thigh' + s, 0.65)
-    if n.startswith('dsk_hem'): return ('pelvis', 'thigh' + s, 0.8)
+    if n.startswith('dsk_pants'): return ('pelvis', 'thigh' + s, 0.50)
+    if n.startswith('dsk_hem_f'): return ('pelvis', 'thigh' + s, 1.0)
+    if n.startswith('dsk_hem_ba'): return ('pelvis', 'thigh' + s, 0.70)
+    if n.startswith('dsk_hem'): return ('pelvis', 'thigh' + s, 0.92)   # (19/12 21:53 Agustin: "el short no acompaña": mas siguimiento)
     if n in ('sk_belly', 'dsk_back', 'dsk_belly_scale') or n.startswith('dsk_belly'): return ('spine', None, 0)
     if n in ('dsk_scm', 'dsk_neckback'): return ('chest', 'neck', 0.5)
     if n == 'sk_chest' or n.split('_')[1] in ('sternum', 'pectoralis', 'scapula', 'trapezius', 'collar'): return ('chest', None, 0)
@@ -99,15 +99,25 @@ if os.environ.get('SHORT_RS', '1') == '1':
               'dsk_hem_i': (-0.00160, 0.79321, 0.06736), 'dsk_hem_ba': (0.10713, 0.85167, -0.05846), 'dsk_pants': (0.07570, 1.02853, 0.16227)}
         _L['dsk_hem_o_fake'] = _L['dsk_hem_o']; _L['dsk_hem_i_fake'] = _L['dsk_hem_i']      # lugares del short de Konami (pants_001 / pants_in_sub)
         _lug = {f'{n}_{s_}': (x * sg, y, z) for s_, sg in (('l', 1), ('r', -1)) for n, (x, y, z) in _L.items()}
-        RS = _RS.Short(_RS.reposo_visor(BIND, _lug)); RS_MOD = _RS
+        # (19/12 21:5x, Agustin: "el short no acompaña las animaciones ... que acompañe como lo hace en el juego") la formula del exe
+        # separa el giro del muslo en "apuntar" (entero) y "torcer sobre el eje X del hueso" (a la mitad). Con ejes de reposo identidad
+        # el X era el costado del modelo y levantar el muslo contaba como torsion = el ruedo seguia la mitad (30 / 60 / 90 grados de
+        # muslo -> 15 / 33 / 54 del ruedo). Con el X a lo largo del hueso (muslo -> rodilla, rodilla -> pie; lo que pide la constante
+        # de 15.5 cm sobre X de dsk_hem_i y el "rodilla_z + 75") el ruedo sigue 30 / 64 / 99. SHORT_EJES=0 = ejes identidad.
+        def _eje(a, b):
+            ex = _RS.unit(tuple(b[i] - a[i] for i in range(3))); ey = _RS.unit(tuple(_RS.Z[i] - _RS.dot(_RS.Z, ex) * ex[i] for i in range(3)))
+            ez = _RS.cross(ex, ey); return _RS.mat2q([[ex[0], ey[0], ez[0]], [ex[1], ey[1], ez[1]], [ex[2], ey[2], ez[2]]])
+        EJ = {}
+        if os.environ.get('SHORT_EJES', '1') == '1':
+            for s_, k_ in (('l', 'A'), ('r', 'B')):
+                EJ[f'sk_thigh_{s_}'] = _eje(BIND['thigh' + k_], BIND['knee' + k_]); EJ[f'sk_leg_{s_}'] = _eje(BIND['knee' + k_], BIND['foot' + k_])
+        RS = _RS.Short(_RS.reposo_visor(BIND, _lug), ejes_juego=EJ); RS_MOD = _RS
     except Exception as e:
         print('restricciones_short no disponible, short aproximado:', e)
 
 def matrices(huesos, W, J):
     out = []
-    Ms = RS.matrices(RS.pose(RS_MOD.desde_visor(W, J))) if RS is not None else {}
     for h in huesos:
-        if h in Ms: out.append(np.asarray(Ms[h], float).reshape(3, 4)); continue
         a, c, t = mapa(h)
         if c is None: R_ = W[a]; piv = a
         else: R_ = slerp_m(W[a], W[c], t); piv = c
@@ -115,14 +125,24 @@ def matrices(huesos, W, J):
         out.append(np.hstack([R_, tr[:, None]]))
     return np.array(out)   # (n, 3, 4)
 
+SHORT_IDX = lambda huesos: [i for i, h in enumerate(huesos) if h.startswith('dsk_hem') or h.startswith('dsk_pants')]
+def short_rs(huesos, W, J):
+    """(19/12 21:5x) los huesos del short con las reglas del exe, aparte: el visor elige (Agustin vio que el short con las reglas del
+    juego deja pasar mas el muslo; por defecto queda la aproximacion vieja y esto es una opcion)"""
+    c = RS_MOD.desde_visor(W, J)
+    for h, e in EJ.items(): c[h] = (RS_MOD.qm(c[h][0], e), c[h][1])      # giro del cuadro en los ejes del hueso
+    Ms = RS.matrices(RS.pose(c))
+    return np.array([np.asarray(Ms[h], float).reshape(3, 4) for h in huesos])
+
 def clip(path, huesos, fuerza=1.0):
     B = GB.Base(open(path, 'rb').read()); n = B.n
     geo = []
     r0 = np.array(B.root[0])
-    M = []; pies = []
+    M = []; MS = []; pies = []
     for f in range(n + 1):
         rp = np.array(B.root[f]); rp = np.array([r0[0], rp[1], r0[2]])      # cinta: sin avance horizontal
         W, J = pose(B.rot[f], rp, B.hips[f]); M.append(matrices(huesos, W, J))
+        if RS is not None: MS.append(short_rs([huesos[i] for i in SHORT_IDX(huesos)], W, J))
         pies.append([J['footA'][1], J['footB'][1], J['kneeA'][1], J['kneeB'][1]])
         for s_ in 'AB':
             th, kn, ft = J['thigh' + s_], J['knee' + s_], J['foot' + s_]
@@ -146,6 +166,8 @@ def clip(path, huesos, fuerza=1.0):
     clip.act = act * fuerza
     # el piso: el tobillo mas bajo del clip queda a la altura del reposo (0.107)
     dy = 0.107 - pies[:, :2].min(); M[:, :, 1, 3] += dy
+    clip.MS = None
+    if MS: MS = np.array(MS); MS[:, :, 1, 3] += dy; clip.MS = MS
     return M, n, pies + dy
 
 if __name__ == '__main__':
@@ -156,6 +178,7 @@ if __name__ == '__main__':
         nombre, arch = arg.split('='); arch, fz = (arch.split(':') + ['1'])[:2]
         M, n, pies = clip(os.path.join(carpeta, arch), huesos, float(fz))
         res['clips'][nombre] = {'fps': 30, 'cuadros': n, 'M': np.round(M.reshape(-1), 5).tolist(), 'act': np.round(clip.act, 3).tolist()}
+        if clip.MS is not None: res['clips'][nombre]['MS'] = np.round(clip.MS.reshape(-1), 5).tolist(); res['short_idx'] = SHORT_IDX(huesos)
         print('  vuelta del clip: diferencia ultimo - primero %.4f' % np.abs(M[-1] - M[0]).max(), ' act max', np.round(clip.act.max(0), 2))
         print(nombre, arch, 'cuadros', n, 'tobillo min %.3f max %.3f' % (pies[:, :2].min(), pies[:, :2].max()))
     json.dump(res, open(salida, 'w'), separators=(',', ':'))
