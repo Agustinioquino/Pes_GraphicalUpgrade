@@ -537,13 +537,14 @@ static void HudDraw(bool menuOpen) {
         // jugadores
         static CharInfo ci[kCharSlots]; static bool alive[kCharSlots]; CharSnapshot(ci, alive);
         static FaceHud fh[32]; const int nf = FaceDistHud(fh, 32);
+        const void* subj = PruebaSubjectNode();   // (20/12, Agustin: "que se centre en un solo jugador") datos completos solo del jugador seguido
         struct R { float d; int sl; float pos[3]; }; std::vector<R> rs;
         for (int sl = 0; sl < kCharSlots; sl++) { if (!alive[sl] || !ci[sl].node) { s_hudSp[sl].node = nullptr; continue; } R r; r.sl = sl; if (!CharNodeWorldPos(ci[sl].node, r.pos)) continue;
             auto& sp = s_hudSp[sl]; if (sp.node != ci[sl].node) { sp.node = ci[sl].node; sp.t = nw; sp.speed = 0; for (int i = 0; i < 3; i++) sp.pos[i] = r.pos[i]; }
             else if (nw - sp.t > 0.25) { const float dx = r.pos[0] - sp.pos[0], dz = r.pos[2] - sp.pos[2]; sp.speed = sqrtf(dx * dx + dz * dz) / (float)(nw - sp.t); sp.t = nw; for (int i = 0; i < 3; i++) sp.pos[i] = r.pos[i]; }
             const float d[3] = { r.pos[0] - g_eyePos[0], r.pos[1] + 0.9f - g_eyePos[1], r.pos[2] - g_eyePos[2] }; r.d = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); if (r.d < 45.0f || ci[sl].node == subj) rs.push_back(r); }
         std::sort(rs.begin(), rs.end(), [](const R& a, const R& b) { return a.d < b.d; });
-        int shown = 0; const float* nearPos = nullptr; const void* subj = PruebaSubjectNode();   // (20/12, Agustin: "que se centre en un solo jugador") datos completos solo del jugador seguido
+        int shown = 0; const float* nearPos = nullptr;   // (20/12, Agustin: "que se centre en un solo jugador") datos completos solo del jugador seguido
         for (auto& r : rs) { if (shown >= 12 && !(subj && ci[r.sl].node == subj)) continue; const float top[3] = { r.pos[0], r.pos[1] + 1.95f, r.pos[2] }; ImVec2 at; if (!HudProj(M, top, at)) continue;
             const bool isSub = subj && ci[r.sl].node == subj; if (isSub || (!subj && !nearPos)) nearPos = r.pos;
             char l0[96], l1[96], l2[96]; int cas = -1; const int hs = HeadShadowSlotOfNode(ci[r.sl].node, &cas);

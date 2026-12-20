@@ -78,6 +78,7 @@ struct PcSubject {
     const void* lock = nullptr;
 };
 static PcSubject s_sub;
+static int s_camBtn = 0x8000;   // (20/12) boton de XInput que cambia la camara en la repeticion del juego (Y); 0 = no cambiar
 static bool s_subCenter = false; static int s_subChanges = 0;   // (20/12, Agustin: "que se centre en un solo jugador ... no cambie de jugador pero si de camara")
 const void* PruebaSubjectNode() { return s_sub.lock; }
 // el jugador que la camara del juego tiene mas al centro de la pantalla (el que sigue la repeticion): su lugar en el piso
@@ -912,7 +913,6 @@ static void AddProbeSteps(int c) {
 static bool s_useGameCam = true;
 void PruebaSetGameCam(bool on) { s_useGameCam = on; }
 bool PruebaGameCam() { return s_useGameCam; }
-static int s_camBtn = 0x8000;   // (20/12) boton de XInput que cambia la camara en la repeticion del juego (Y); 0 = no cambiar
 void PruebaSetCamBtn(int b) { s_camBtn = b; }
 int PruebaCamBtn() { return s_camBtn; }
 void PruebaDebugStart(int i) { PruebaStart(false, 0, true, kDbgFirst + std::clamp(i, 0, kDbgN - 1)); }

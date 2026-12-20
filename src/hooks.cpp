@@ -360,7 +360,11 @@ SunProbe g_sunProbe; std::atomic<unsigned> g_dbgCnt[kDcN];
 // (20/12, Agustin: "modelos separado por nombre") inventario de UN cuadro: cada modelo que se dibuja (cantidad de indices + VS + PS), cuantas
 // veces, si el mod le cambia el shader y, si se lo reconoce, que es. Lo pide la prueba Debug (g_dbgInvReq = 1) y lo lee DbgInvText()
 std::atomic<int> g_dbgInvReq{0}; static std::mutex s_invMx; static std::string s_invText;
-struct InvKey { uint64_t vs, ps; UINT idx; int kind; bool repl; unsigned n; };
+struct InvKey { uint64_t vs, ps; UINT idx; int kind; bool repl; unsigned n; uint64_t px = 0; int nq = 0, nqOk = 0; };
+// (20/12, Agustin: "ten en cuenta los modelos que no se ven, que estan abajo de") cada dibujo del cuadro anotado (solo el contexto inmediato) lleva
+// una consulta de oclusion: cuantos pixeles pasaron la prueba de profundidad. 0 = el modelo se dibuja entero pero queda tapado (o fuera de cuadro)
+static const int kInvQ = 768; static ID3D11Query* s_invQ[kInvQ] = {}; static int s_invQKey[kInvQ]; static int s_invQN = 0; static int s_invWait = 0;
+thread_local int t_invIdx = -1;
 static std::vector<InvKey> s_inv; static std::atomic<int> s_invState{0};
 static const char* DbgModelName(UINT idx, uint64_t vs, uint64_t ps) {
     if (idx == 65280) return "boca (interior)";
@@ -376,24 +380,39 @@ static const char* DbgModelName(UINT idx, uint64_t vs, uint64_t ps) {
     return "";
 }
 static void DbgInvNote(uint64_t vs, uint64_t ps, UINT idx, int kind, bool repl) {
-    std::lock_guard<std::mutex> lk(s_invMx);
-    for (auto& e : s_inv) if (e.vs == vs && e.ps == ps && e.idx == idx && e.kind == kind) { e.n++; return; }
-    if (s_inv.size() < 1500) s_inv.push_back({ vs, ps, idx, kind, repl, 1u });
+    std::lock_guard<std::mutex> lk(s_invMx); t_invIdx = -1;
+    for (size_t i = 0; i < s_inv.size(); i++) { auto& e = s_inv[i]; if (e.vs == vs && e.ps == ps && e.idx == idx && e.kind == kind) { e.n++; t_invIdx = (int)i; return; } }
+    if (s_inv.size() < 1500) { InvKey k; k.vs = vs; k.ps = ps; k.idx = idx; k.kind = kind; k.repl = repl; k.n = 1; s_inv.push_back(k); t_invIdx = (int)s_inv.size() - 1; }
 }
-static void DbgInvPresent() {   // cuadro 1: empieza a anotar; cuadro 2: arma el texto
+static ID3D11Query* DbgInvQBegin(ID3D11DeviceContext* c) {
+    const int ki = t_invIdx; t_invIdx = -1;
+    if (ki < 0 || c != g_dev.imm || s_invState.load(std::memory_order_relaxed) != 1 || s_invQN >= kInvQ || !g_dev.dev) return nullptr;
+    ID3D11Query*& q = s_invQ[s_invQN]; if (!q) { D3D11_QUERY_DESC d = { D3D11_QUERY_OCCLUSION, 0 }; if (FAILED(g_dev.dev->CreateQuery(&d, &q))) { q = nullptr; return nullptr; } }
+    s_invQKey[s_invQN++] = ki; c->Begin(q); return q;
+}
+static void DbgInvPresent() {   // cuadro 1: empieza a anotar; despues espera las consultas de oclusion (hasta 12 cuadros) y arma el texto
     const int st = s_invState.load();
-    if (st == 1) { s_invState = 0; std::lock_guard<std::mutex> lk(s_invMx);
+    if (st == 1) { s_invState = 2; s_invWait = 0; return; }
+    if (st == 2) { bool all = true;
+        { std::lock_guard<std::mutex> lk(s_invMx);
+          for (int i = 0; i < s_invQN; i++) { const int ki = s_invQKey[i]; if (ki < 0) continue; UINT64 px = 0; const HRESULT hr = g_dev.imm->GetData(s_invQ[i], &px, sizeof px, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+              if (hr == S_OK) { if (ki < (int)s_inv.size()) { s_inv[ki].px += px; s_inv[ki].nqOk++; } s_invQKey[i] = -1; } else all = false; } }
+        if (!all && ++s_invWait < 12) return;
+        { std::lock_guard<std::mutex> lk(s_invMx); for (int i = 0; i < s_invQN; i++) { const int ki = s_invQKey[i]; if (ki >= 0 && ki < (int)s_inv.size()) s_inv[ki].nq++; } }
+        s_invState = 0; std::lock_guard<std::mutex> lk(s_invMx);
         std::vector<InvKey> v = s_inv; s_inv.clear();
         std::sort(v.begin(), v.end(), [](const InvKey& a, const InvKey& b) { const bool na = DbgModelName(a.idx, a.vs, a.ps)[0] != 0, nb = DbgModelName(b.idx, b.vs, b.ps)[0] != 0; if (na != nb) return na; return a.idx > b.idx; });
         std::string o; char b[300]; unsigned tot = 0, totRepl = 0; for (auto& e : v) { tot += e.n; if (e.repl) totRepl += e.n; }
-        snprintf(b, sizeof b, "MODELOS DIBUJADOS EN UN CUADRO: %u dibujos, %u combinaciones distintas (modelo + shaders), %u con un shader del mod\r\n  indices  veces  tipo  VS                PS                mod  que es\r\n", tot, (unsigned)v.size(), totRepl); o += b;
+        snprintf(b, sizeof b, "MODELOS DIBUJADOS EN UN CUADRO: %u dibujos, %u combinaciones distintas (modelo + shaders), %u con un shader del mod\r\n  indices  veces  tipo  VS                PS                mod  pixeles           que es\r\n", tot, (unsigned)v.size(), totRepl); o += b;
+        { int hid = 0; for (auto& e : v) if (e.nqOk && !e.px) hid++; snprintf(b, sizeof b, "  pixeles = los que pasaron la prueba de profundidad en su destino (pantalla o mapa de sombra); TAPADO = se dibuja pero no deja ver ni un pixel (%d combinaciones)\r\n", hid); o += b; }
         int shown = 0;
         for (auto& e : v) { if (e.idx < 600 && !DbgModelName(e.idx, e.vs, e.ps)[0]) continue; if (shown++ >= 160) { o += "  (mas, cortado)\r\n"; break; }
             const char* nm = DbgModelName(e.idx, e.vs, e.ps);
-            snprintf(b, sizeof b, "  %7u  %5u  %s  %016llx  %016llx  %s  %s\r\n", e.idx, e.n, e.kind == 1 ? "idx " : e.kind == 2 ? "inst" : "otro", (unsigned long long)e.vs, (unsigned long long)e.ps, e.repl ? "si " : "no ", nm[0] ? nm : "?"); o += b; }
+            char pxs[48]; if (e.nqOk) snprintf(pxs, sizeof pxs, e.px ? "%llu px" : "TAPADO (0 px)", (unsigned long long)e.px); else snprintf(pxs, sizeof pxs, "px sin medir");
+            snprintf(b, sizeof b, "  %7u  %5u  %s  %016llx  %016llx  %s  %-16s  %s\r\n", e.idx, e.n, e.kind == 1 ? "idx " : e.kind == 2 ? "inst" : "otro", (unsigned long long)e.vs, (unsigned long long)e.ps, e.repl ? "si " : "no ", pxs, nm[0] ? nm : "?"); o += b; }
         o += "  (se listan los modelos de 600 indices o mas y todos los reconocidos; '?' = sin nombre conocido: el numero de indices identifica la malla)\r\n";
         s_invText = o; return; }
-    if (g_dbgInvReq.exchange(0)) { std::lock_guard<std::mutex> lk(s_invMx); s_inv.clear(); s_invState = 1; }
+    if (st == 0 && g_dbgInvReq.exchange(0)) { std::lock_guard<std::mutex> lk(s_invMx); s_inv.clear(); s_invQN = 0; s_invState = 1; }
 }
 std::string DbgInvText() { std::lock_guard<std::mutex> lk(s_invMx); return s_invText; }
 std::atomic<int> g_dbgTexReq{0}; static std::mutex s_dbgTexMx; static std::string s_dbgTex[2];
@@ -1937,7 +1956,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if ((kind) == 1 && g_lodAny) { if (!t_lodNoted && !ds.lod.count) { CtxState& cl_ = Ctx(c); LodNoteAnyDraw(c, cl_.vs ? cl_.vs->hash : 0, cl_.ps ? cl_.ps->hash : 0, verts, t_drawStart, t_drawBase, &ds.lod); } t_lodNoted = false; } \
     if ((kind) == 1 && !ds.lod.count && g_caraMallaAny.load(std::memory_order_relaxed) && CaraMallaAnyDraw(c, verts, t_drawStart, t_drawBase, &ds.lod)) ds.hdMesh = true; \
     if ((kind) == 1 && t_grassSub.count) { if (!ds.lod.count) ds.lod = t_grassSub; else t_grassSub.Release(); t_grassSub = LodIA(); } \
-    if (!ds.skip) { const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
+    if (!ds.skip) { ID3D11Query* oq_ = t_invIdx >= 0 ? DbgInvQBegin(c) : nullptr; const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (oq_) c->End(oq_); if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
     if (ds.ring.overlay && !ds.skip) { RingOverlayBegin(c, ds.ring); call; RingOverlayEnd(c, ds.ring); } \
     { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
