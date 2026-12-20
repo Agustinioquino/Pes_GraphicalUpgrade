@@ -65,7 +65,7 @@ static std::vector<BtKey> s_btMeasKeys[kBtRing];       // columnas de cada medid
 struct BtDist { float d; int age; };
 static std::map<BtKey, BtDist> s_btDist;               // ultima distancia medida de cada cuerpo
 static std::map<BtKey, int> s_btSlotOf;                // cuerpo -> cuadro (este cuadro)
-static std::set<BtKey> s_btSeenReal, s_btPrevReal; static std::map<BtKey, int> s_btNewOrd;   // (20/12 c) claves reales del cuadro / del anterior; orden de las nuevas
+static std::set<BtKey> s_btSeenReal, s_btPrevReal; static std::map<BtKey, int> s_btNewOrd; static int s_btRingRun = 0;   // (20/12 c) claves reales del cuadro / del anterior; orden de las nuevas
 static std::set<BtKey> s_btSeen;
 static BtKey s_btSlotKey[kBtSlots] = {};
 static std::atomic<int> s_btDrawn[kBtSlots];
@@ -409,11 +409,15 @@ int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, I
       // otro, el cuadro repartido en el Present quedaba para la clave vieja y el cuerpo nunca se dibujaba en el atlas (sin SSS en textura).
       // Una clave que no estaba el cuadro anterior se reemplaza por su ORDEN de aparicion entre las nuevas de este cuadro (estable con el
       // mismo orden de dibujo). En el partido las claves no cambian y siguen igual.
+      // (20/12 d, Agustin: "soluciona esos posibles errores") solo en modo ANILLO: los ultimos 2 cuadros trajeron UN solo cuerpo y su clave
+      // era nueva (el Editar). Ahi la clave nueva pasa a "el cuerpo" (orden 0) y solo la primera: con un cuerpo no hay orden que se cruce.
+      // En el partido (claves estables, varios cuerpos, un corte de camara cambia todas una sola vez) no se usa nunca: ni salto entre
+      // cuerpos ni cuadro perdido al aparecer un jugador.
       s_btSeenReal.insert(k);
-      if (!s_btPrevReal.count(k)) {
+      if (s_btRingRun >= 2 && !s_btPrevReal.count(k)) {
           auto oi = s_btNewOrd.find(k); int ord;
           if (oi != s_btNewOrd.end()) ord = oi->second; else { ord = (int)s_btNewOrd.size(); s_btNewOrd[k] = ord; }
-          k = BtKey{ reinterpret_cast<ID3D11Buffer*>(static_cast<uintptr_t>(0x10 + ord)), 0xFFFFFFFFu };
+          if (ord == 0) k = BtKey{ reinterpret_cast<ID3D11Buffer*>(static_cast<uintptr_t>(0x10)), 0xFFFFFFFFu };
       }
       s_btSeen.insert(k);
       auto mi = s_btMeasIdx.find(k);
@@ -473,7 +477,7 @@ bool BodyTexMeasureBegin(ID3D11DeviceContext* c, int meas) {
 // Present del cuerpo: difundir, leer la medida de hace 2 cuadros, elegir los 4 cuerpos mas cercanos, limpiar la E y la medida
 static void BodyTexPresent() {
     if (!g_dev.dev || !g_dev.imm) return;
-    if (!BtOn()) { g_cfg.live[722][2] = 0.0f; std::lock_guard<std::mutex> lk(s_mx); s_btSeen.clear(); s_btSlotOf.clear(); s_btMeasIdx.clear(); s_btSeenReal.clear(); s_btPrevReal.clear(); s_btNewOrd.clear(); return; }
+    if (!BtOn()) { g_cfg.live[722][2] = 0.0f; std::lock_guard<std::mutex> lk(s_mx); s_btSeen.clear(); s_btSlotOf.clear(); s_btMeasIdx.clear(); s_btSeenReal.clear(); s_btPrevReal.clear(); s_btNewOrd.clear(); s_btRingRun = 0; return; }
     EnsureShaders(); EnsureBody();
     if (!BtReady()) { g_cfg.live[722][2] = 0.0f; return; }
     ID3D11DeviceContext* c = g_dev.imm;
@@ -543,7 +547,9 @@ static void BodyTexPresent() {
             c->UpdateSubresource(s_btPartCB[sl][p], 0, nullptr, v, 0, 0); }
         s_btSlotKey[sl] = has[sl] ? nk[sl] : BtKey{};
     }
-    s_btSlotOf.swap(nso); s_btSeen.clear(); s_btMeasIdx.clear(); s_btPrevReal.swap(s_btSeenReal); s_btSeenReal.clear(); s_btNewOrd.clear();
+    s_btSlotOf.swap(nso); s_btSeen.clear(); s_btMeasIdx.clear(); { bool ring = s_btSeenReal.size() == 1; for (const BtKey& rk : s_btSeenReal) if (s_btPrevReal.count(rk)) ring = false;
+      s_btRingRun = ring ? (std::min)(s_btRingRun + 1, 100) : (s_btSeenReal.empty() ? s_btRingRun : 0); }
+    s_btPrevReal.swap(s_btSeenReal); s_btSeenReal.clear(); s_btNewOrd.clear();
     g_cfg.live[722][2] = (float)active;
     s_btCur ^= 1; float z[4] = {}; c->ClearRenderTargetView(s_btRtv[s_btCur], z);
     { float mc[4] = { 65504.f, 0, 0, 0 }; c->ClearRenderTargetView(s_mRtv, mc); }
