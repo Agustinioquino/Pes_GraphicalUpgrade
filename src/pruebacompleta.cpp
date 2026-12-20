@@ -78,7 +78,7 @@ struct PcSubject {
     const void* lock = nullptr;
 };
 static PcSubject s_sub;
-static int s_camBtn = 0x8000;   // (20/12) boton de XInput que cambia la camara en la repeticion del juego (Y); 0 = no cambiar
+static int s_camBtn = 0x1000;   // (20/12) boton de XInput que cambia la camara en la repeticion del juego (Agustin: "es la a o la x en playstation" = A / equis); 0 = no cambiar
 static bool s_subCenter = false; static int s_subChanges = 0;   // (20/12, Agustin: "que se centre en un solo jugador ... no cambie de jugador pero si de camara")
 const void* PruebaSubjectNode() { return s_sub.lock; }
 // el jugador que la camara del juego tiene mas al centro de la pantalla (el que sigue la repeticion): su lugar en el piso

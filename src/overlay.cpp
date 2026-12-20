@@ -1822,10 +1822,10 @@ static void DrawSectionExtras(const std::string& sname) {
                     if (ImGui::Checkbox(TRS("Usar la camara normal del juego (sin camara libre)"), &gc)) PruebaSetGameCam(gc);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("La prueba no prende la camara libre ni mueve la camara: usa la del partido o la repeticion tal como esta. El reloj no se pone en pausa; si queres la imagen quieta, pausa la repeticion. Si la camara libre ya esta prendida, se usa esa.")); }
                 {   // (20/12, Agustin: "todo con las camaras del juego del modo repeticion") la vista completa cambia sola de camara de repeticion con un toque de boton
-                    static const struct { int b; const char* n; } kB[] = { { 0x8000, "Y / triangulo" }, { 0x4000, "X / cuadrado" }, { 0x2000, "B / circulo" }, { 0x0200, "RB / R1" }, { 0x0100, "LB / L1" }, { 0x0080, "apretar el analogico derecho" }, { 0, "no cambiar de camara" } };
-                    int cur = 0; for (int i = 0; i < 7; i++) if (kB[i].b == PruebaCamBtn()) cur = i;
+                    static const struct { int b; const char* n; } kB[] = { { 0x1000, "A / equis" }, { 0x8000, "Y / triangulo" }, { 0x4000, "X / cuadrado" }, { 0x2000, "B / circulo" }, { 0x0200, "RB / R1" }, { 0x0100, "LB / L1" }, { 0x0080, "apretar el analogico derecho" }, { 0, "no cambiar de camara" } };
+                    const int nB = (int)(sizeof kB / sizeof kB[0]); int cur = 0; for (int i = 0; i < nB; i++) if (kB[i].b == PruebaCamBtn()) cur = i;
                     ImGui::SetNextItemWidth(260.0f * UIK());
-                    if (ImGui::BeginCombo(TRS("Boton que cambia la camara en la repeticion"), TRS(kB[cur].n))) { for (int i = 0; i < 7; i++) if (ImGui::Selectable(TRS(kB[i].n), i == cur)) PruebaSetCamBtn(kB[i].b); ImGui::EndCombo(); }
+                    if (ImGui::BeginCombo(TRS("Boton que cambia la camara en la repeticion"), TRS(kB[cur].n))) { for (int i = 0; i < nB; i++) if (ImGui::Selectable(TRS(kB[i].n), i == cur)) PruebaSetCamBtn(kB[i].b); ImGui::EndCombo(); }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("La prueba Debug de vista completa, con la camara del juego, toca este boton cada tanto para pasar a la camara de repeticion siguiente. Elegir el que cambia el TIPO de camara, no el que cambia de jugador.")); }
                 if (ImGui::Button(IcoL(kIcoCamera, TRS("Probar este tema con esta camara")).c_str())) { g_menuOpen = false; PruebaStart(false, 0, true, s_tema); }
                 // (08/12 xkjcco, Agustin: "una seccion debug de prueba de las cejas, el sol, la luz volumetrica y los detalles del kit") sondas con datos
