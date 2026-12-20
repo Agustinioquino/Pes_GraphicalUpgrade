@@ -850,9 +850,12 @@ int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourc
 bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge = 20);
 void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);
 std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
+struct FaceHud { char id[48]; float d; float p[3]; }; int FaceDistHud(FaceHud* out, int max); int SkinTexHudSlot(const char* id, float* weight); int HeadShadowSlotOfNode(const void* node, int* cas);
+void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB); bool PruebaProbeDeep(); const char* PruebaStepLabel(); void PruebaAfterOverlay(IDXGISwapChain* sc);   // (20/12) vista Debug real
 // (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos
 enum { kDcSsss, kDcGtao, kDcSsgi, kDcSunMeas, kDcSmBind, kDcSmDraw, kDcHsReplay, kDcFaceAtlas, kDcBodyAtlas, kDcBodyMeas, kDcFaceDraw, kDcFaceDrawTex, kDcBodyDraw, kDcBodyDrawTex, kDcN };
-extern std::atomic<int> g_dbgTexReq; std::string DbgTexText();   // bit 0: anotar las texturas del proximo dibujo de cara; bit 1: del cuerpo (hooks.cpp)
+extern std::atomic<int> g_dbgTexReq; std::string DbgTexText(); extern std::atomic<int> g_dbgInvReq; std::string DbgInvText();   // (20/12) inventario de modelos de un cuadro (hooks.cpp)
+   // bit 0: anotar las texturas del proximo dibujo de cara; bit 1: del cuerpo (hooks.cpp)
 extern std::atomic<unsigned> g_dbgCnt[kDcN]; inline void DbgCnt(int k, unsigned n = 1) { g_dbgCnt[k].fetch_add(n, std::memory_order_relaxed); }   // (20/12) prueba Debug SSS y piel   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
 int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)
@@ -880,7 +883,7 @@ float MenuTestProgress(); const std::wstring& MenuTestDir();
 extern std::atomic<uint64_t> g_shaderOff, g_shaderHi; ID3D11PixelShader* PruebaHighlightPS();   // (30/11) prueba completa: apagar un shader del mod / pintarlo de blanco
 bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all, int tema = -1); int PruebaTemaCount(); const char* PruebaTemaName(int i); int PruebaTemaCards(int i); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
 void PruebaStopRequest();   // (08/12) cortar la prueba desde el menu (se corta en el proximo Present, sin g_cfgMutex)
-void PruebaSetGameCam(bool on); bool PruebaGameCam();   // (08/12) prueba por tema / Debug con la camara normal del juego
+void PruebaSetGameCam(bool on); bool PruebaGameCam(); void PruebaSetCamBtn(int b); int PruebaCamBtn(); const void* PruebaSubjectNode();   // (08/12) prueba por tema / Debug con la camara normal del juego
 int PruebaDebugCount(); const char* PruebaDebugName(int i); const char* PruebaDebugHelp(int i); void PruebaDebugStart(int i);   // (08/12 xkjcco) seccion Debug: cejas, sol, luz volumetrica, kit
 std::string BrowProbeText(int* onOut, int* candOut, int* drawsOut, bool* measuredOut);   // facegen.cpp (08/12 xkjcco): estado de la eleccion de cejas con hebras del ultimo cuadro
 struct SunProbe { bool ok = false; int frame = -1; double t = 0; float w[3] = {}, k[3] = {}, alt = 0, az = 0, skyAlt = 0, skyAz = 0, dev = 0, cam = 0, col[4] = {}, ex[4] = {}; uint32_t mask = 0; };
@@ -950,7 +953,7 @@ void MotorVistaHideEditor(bool on); bool MotorVistaEditorHidden(); void* FreeCam
 bool MotorUiChar(unsigned c);      // (17/11) motorgizmo.cpp: letras para el buscador de clips del Motor (true = las tomo)
 extern std::atomic<bool> g_menuTyping;      // (31/10) overlay.cpp: hay un campo de texto del menu activo (la camara libre no lee W A S D)
 void KeyBlockInstall();
-void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs);   // (20/12) keyblock.cpp: la prueba Debug mueve la camara del juego (analogicos -1..1, dirs 1 arriba 2 abajo 4 izq 8 der)
+void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs, int btn = 0);   // (20/12) keyblock.cpp: la prueba Debug mueve la camara del juego (analogicos -1..1, dirs 1 arriba 2 abajo 4 izq 8 der)
 void KeyInjectOff();
 // (11/11 3icxbh) mouse en los menus nativos del juego (menumouse.cpp): ganchos en el primer Present; la rueda llega por la ventana; cursor para overlay.cpp
 void MotorPagePresent();   // (11/11) motorpage.cpp: filas nativas del Motor en el estudio 3D

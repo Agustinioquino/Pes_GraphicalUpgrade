@@ -357,6 +357,45 @@ static const uint64_t kSunPass[21] = {
 SunProbe g_sunProbe; std::atomic<unsigned> g_dbgCnt[kDcN];
 // (20/12, Agustin: "vistas debugs de materiales texturas cargadas, que valores se le dan") las texturas que tiene puestas el PS en un dibujo
 // de cara (0) o de cuerpo (1): tamano, mips y formato de cada ranura. Lo pide la prueba Debug (g_dbgTexReq) y lo lee con DbgTexText()
+// (20/12, Agustin: "modelos separado por nombre") inventario de UN cuadro: cada modelo que se dibuja (cantidad de indices + VS + PS), cuantas
+// veces, si el mod le cambia el shader y, si se lo reconoce, que es. Lo pide la prueba Debug (g_dbgInvReq = 1) y lo lee DbgInvText()
+std::atomic<int> g_dbgInvReq{0}; static std::mutex s_invMx; static std::string s_invText;
+struct InvKey { uint64_t vs, ps; UINT idx; int kind; bool repl; unsigned n; };
+static std::vector<InvKey> s_inv; static std::atomic<int> s_invState{0};
+static const char* DbgModelName(UINT idx, uint64_t vs, uint64_t ps) {
+    if (idx == 65280) return "boca (interior)";
+    if (ps == 0x5ce3ed8702271bc1ULL) return "cara: piel";
+    const int bp = BodyTexPartOf(idx);
+    if (bp == 0) return "brazo / mano";
+    if (bp == 1) return "pierna (muslo)";
+    if (bp == 2) return "torso";
+    if (ps == 0xaa7d1833f6a11481ULL) return "piel del cuerpo (otra parte)";
+    if (vs == 0x1c02a92ab4ae3362ULL) return "cuerpo (VS de la piel del cuerpo)";
+    if (idx == 9990 || idx == 9714 || idx == 8640) return "botin";
+    if (idx == 7284 || idx == 6006 || idx == 7512 || idx == 5550) return "remera (cuello / torso)";
+    return "";
+}
+static void DbgInvNote(uint64_t vs, uint64_t ps, UINT idx, int kind, bool repl) {
+    std::lock_guard<std::mutex> lk(s_invMx);
+    for (auto& e : s_inv) if (e.vs == vs && e.ps == ps && e.idx == idx && e.kind == kind) { e.n++; return; }
+    if (s_inv.size() < 1500) s_inv.push_back({ vs, ps, idx, kind, repl, 1u });
+}
+static void DbgInvPresent() {   // cuadro 1: empieza a anotar; cuadro 2: arma el texto
+    const int st = s_invState.load();
+    if (st == 1) { s_invState = 0; std::lock_guard<std::mutex> lk(s_invMx);
+        std::vector<InvKey> v = s_inv; s_inv.clear();
+        std::sort(v.begin(), v.end(), [](const InvKey& a, const InvKey& b) { const bool na = DbgModelName(a.idx, a.vs, a.ps)[0] != 0, nb = DbgModelName(b.idx, b.vs, b.ps)[0] != 0; if (na != nb) return na; return a.idx > b.idx; });
+        std::string o; char b[300]; unsigned tot = 0, totRepl = 0; for (auto& e : v) { tot += e.n; if (e.repl) totRepl += e.n; }
+        snprintf(b, sizeof b, "MODELOS DIBUJADOS EN UN CUADRO: %u dibujos, %u combinaciones distintas (modelo + shaders), %u con un shader del mod\r\n  indices  veces  tipo  VS                PS                mod  que es\r\n", tot, (unsigned)v.size(), totRepl); o += b;
+        int shown = 0;
+        for (auto& e : v) { if (e.idx < 600 && !DbgModelName(e.idx, e.vs, e.ps)[0]) continue; if (shown++ >= 160) { o += "  (mas, cortado)\r\n"; break; }
+            const char* nm = DbgModelName(e.idx, e.vs, e.ps);
+            snprintf(b, sizeof b, "  %7u  %5u  %s  %016llx  %016llx  %s  %s\r\n", e.idx, e.n, e.kind == 1 ? "idx " : e.kind == 2 ? "inst" : "otro", (unsigned long long)e.vs, (unsigned long long)e.ps, e.repl ? "si " : "no ", nm[0] ? nm : "?"); o += b; }
+        o += "  (se listan los modelos de 600 indices o mas y todos los reconocidos; '?' = sin nombre conocido: el numero de indices identifica la malla)\r\n";
+        s_invText = o; return; }
+    if (g_dbgInvReq.exchange(0)) { std::lock_guard<std::mutex> lk(s_invMx); s_inv.clear(); s_invState = 1; }
+}
+std::string DbgInvText() { std::lock_guard<std::mutex> lk(s_invMx); return s_invText; }
 std::atomic<int> g_dbgTexReq{0}; static std::mutex s_dbgTexMx; static std::string s_dbgTex[2];
 static const char* DbgFmtName(DXGI_FORMAT f, char* tmp, size_t n) {
     switch ((int)f) { case 71: return "BC1"; case 72: return "BC1 sRGB"; case 74: return "BC2"; case 77: return "BC3"; case 78: return "BC3 sRGB"; case 80: return "BC4"; case 83: return "BC5"; case 95: return "BC6H"; case 98: return "BC7"; case 99: return "BC7 sRGB";
@@ -1549,6 +1588,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (s.dev != g_dev.dev) return false;
     if (g_motorWire.load(std::memory_order_relaxed)) d.wire = MotorWireBegin(c, &d.wireRS, (s.vs ? s.vs->hash : 0) ^ ((uint64_t)t_drawVerts << 20) ^ ((uint64_t)t_drawStart << 40) ^ (uint64_t)(uint32_t)t_drawBase);   // (11/11 3icxbh) Motor en tiempo real: geometria del G-buffer en alambre (y429); se devuelve en FX_DRAW
     const ShaderEntry *ps = s.ps, *vs = s.vs;
+    if (s_invState.load(std::memory_order_relaxed) == 1) DbgInvNote(vs ? vs->hash : 0, ps ? ps->hash : 0, t_drawVerts, t_drawKind, (vs && vs->repl) || (ps && ps->repl));   // (20/12) inventario de modelos (prueba Debug)
     GpuShaderProfDraw(c, ps, vs, s.sp);   // (13/11) perfil por shader del medidor (solo con x375, 120 cuadros por minuto; v3 tambien en las listas diferidas)
     // (27/10 b) brazos, manos, muslos y torso de TorsoBody del tono de la cara (brazos.cpp, filas 321 / 327): son las texturas
     // del cuerpo, no un shader, asi que valen tambien con "Ver original" (el shader original lee el mismo t0)
@@ -2934,7 +2974,9 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     PruebaPresent(sc, s_frameTex); PruebaFotoPresent(s_frameTex);   // (30/11 sg9jj5) prueba completa y foto con datos (pruebacompleta.cpp)
     MenuTestPresent(sc, s_frameTex);   // (08/11) prueba automatica v2: mide, fotografia y escribe PES21FX/diagnostico/<fecha>/ (OJO: nunca terminar un comentario // con barra invertida: continua la linea y se come la siguiente)
     MotorExtraPresent(sc);   // (15/11 q) vista extra del Motor: guarda la imagen de la camara extra y deja en pantalla la principal
+    DbgInvPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
+    PruebaAfterOverlay(sc);   // (20/12) la captura CON los datos en pantalla (vista Debug real)
     --t_perfDepth;
     const uint64_t pfT1 = __rdtsc();
     HRESULT hrP = o_Present(sc, sync, flags);

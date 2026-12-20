@@ -552,6 +552,10 @@ std::string BodyTexProbeText() {
         (int)g_cfg.live[722][2], s_btDgFrames, s_btDgSeen, s_btDgNoDist, s_btDgFar, s_btDgNewKey, s_btDgNoDraw, s_btDgKey, s_btDgRead, s_btDgBusy, s_btDgLost, (int)s_btDist.size(), s_btDraws.load());
     return b;
 }
+int SkinTexHudSlot(const char* id, float* weight) {   // cuadro del atlas de esta cara (-1 = sin SSS en textura) y su peso
+    std::lock_guard<std::mutex> lk(s_mx); auto it = s_idSlot.find(id ? id : ""); if (it == s_idSlot.end()) return -1;
+    if (weight) *weight = (it->second >= 0 && it->second < kStSlots) ? s_slotMem[it->second] : 0.0f; return it->second;
+}
 std::string SkinTexProbeText() {
     char b[300];
     snprintf(b, sizeof b, "cabezas con cuadro valido %d | en esta ventana de 30 s: dibujos de piel en el atlas %d, Present saltados %d, caras sin distancia medida %d, cuadros con validez %d, cortes de la misma cabeza %d",

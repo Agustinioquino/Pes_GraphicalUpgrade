@@ -54,7 +54,7 @@ static std::atomic<int> s_casWant{7}, s_casCopied{0}, s_casMask{0};
 static std::atomic<int> s_casDraws[3]; static int s_casDrawsLast[3] = {};
 static float s_casPV[3][16] = {}; static bool s_casOk[3] = {}; static int s_casFrame[3] = { -100000, -100000, -100000 };
 static std::atomic<int> s_slotCas[kHsSlots];
-static int s_cNoCas = 0, s_cBudget = 0;
+static int s_cNoCas = 0, s_cBudget = 0; static void* s_hudNode[4] = {};
 static ID3D11Texture2D* s_tex = nullptr; static ID3D11DepthStencilView* s_dsv = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
 // (13/12) mapa de opacidad de las cejas (ver EnsureDom)
 static ID3D11Texture2D* s_domTex = nullptr; static ID3D11RenderTargetView* s_domRTV = nullptr; static ID3D11ShaderResourceView* s_domSRV = nullptr;
@@ -329,6 +329,7 @@ void HeadShadowPresent() {
     s_cNoCas = noCas; s_cBudget = overB;
     int mask = 0;
     for (int i = 0; i < kHsSlots; i++) s_slotCas[i].store(i < n ? sel[i].cas : -1);
+    for (int i = 0; i < kHsSlots; i++) s_hudNode[i] = i < n ? sel[i].node : nullptr;   // (20/12) para las etiquetas de la vista Debug
     for (int i = 0; i < n; i++) {
         Cand c = sel[i]; mask |= 1 << c.cas;
         {   // (03/12) cabeza de este jugador: del esqueleto si esta al dia (y a una distancia creible de la cadera); si no, parado
@@ -558,6 +559,7 @@ void HeadShadowRelease() {
     s_hdReady.store(false); s_hdBlend = nullptr; s_hdSRV = nullptr; s_hdRTV = nullptr; s_hdTex = nullptr; s_hdTried = false;
 }
 
+int HeadShadowSlotOfNode(const void* node, int* cas) { if (node) for (int i = 0; i < kHsSlots; i++) if (s_hudNode[i] == node) { if (cas) *cas = s_slotCas[i].load(); return i; } return -1; }
 // (20/12, Agustin: "posicionamiento del sol angulos de la sombra, resolucion de la sombra, que proyecta sombra") prueba Debug: estado en vivo
 std::string HeadShadowProbeText() {
     char b[1500]; const float* I = g_cfg.live[kHsRowInfo];

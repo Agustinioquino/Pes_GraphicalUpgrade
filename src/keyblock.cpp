@@ -46,13 +46,13 @@ static uintptr_t s_selfB = 0, s_selfE = 0;
 // moviendo lentamente con las flechitas y el analogico") la prueba Debug (pruebacompleta.cpp) mueve la camara DEL JUEGO como si se apretaran
 // las flechas y los analogicos: lo que lee el juego (XInput, DirectInput teclado, GetAsyncKeyState / GetKeyState) recibe ademas lo inyectado.
 // Ejes en -1..1, dirs: 1 arriba, 2 abajo, 4 izquierda, 8 derecha. Con el mando desconectado, el usuario 0 aparece conectado mientras dura
-static std::atomic<bool> s_injOn{false}; static std::atomic<int> s_injAx[4]; static std::atomic<int> s_injDirs{0}; static std::atomic<unsigned> s_injPk{0};
-void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs) {
+static std::atomic<bool> s_injOn{false}; static std::atomic<int> s_injAx[4]; static std::atomic<int> s_injDirs{0}; static std::atomic<int> s_injBtn{0}; static std::atomic<unsigned> s_injPk{0};
+void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs, int btn) {   // btn: botones de XInput (wButtons) apretados, p. ej. 0x8000 = Y: cambia la camara de la repeticion
     const float a[4] = { lx, ly, rx, ry };
     for (int i = 0; i < 4; i++) s_injAx[i].store((int)lroundf(std::clamp(a[i], -1.0f, 1.0f) * 32767.0f));
-    s_injDirs.store(dirs & 15); s_injOn.store(lx != 0.0f || ly != 0.0f || rx != 0.0f || ry != 0.0f || (dirs & 15) != 0);
+    s_injDirs.store(dirs & 15); s_injBtn.store(btn & 0xF3F0); s_injOn.store(lx != 0.0f || ly != 0.0f || rx != 0.0f || ry != 0.0f || (dirs & 15) != 0 || (btn & 0xF3F0) != 0);
 }
-void KeyInjectOff() { KeyInjectSet(0, 0, 0, 0, 0); }
+void KeyInjectOff() { KeyInjectSet(0, 0, 0, 0, 0, 0); }
 static bool InjVk(int vk) { if (!s_injOn.load(std::memory_order_relaxed)) return false; const int d = s_injDirs.load(std::memory_order_relaxed);
     return (vk == VK_UP && (d & 1)) || (vk == VK_DOWN && (d & 2)) || (vk == VK_LEFT && (d & 4)) || (vk == VK_RIGHT && (d & 8)); }
 static SHORT AddAx(SHORT v, int add) { return (SHORT)std::clamp((int)v + add, -32767, 32767); }
@@ -184,7 +184,7 @@ template<int I> static DWORD WINAPI hk_XGS(DWORD user, XStateB* st) {
         if (r != 0) { memset(st, 0, sizeof(*st)); r = 0; }
         st->Gamepad.sThumbLX = AddAx(st->Gamepad.sThumbLX, s_injAx[0].load()); st->Gamepad.sThumbLY = AddAx(st->Gamepad.sThumbLY, s_injAx[1].load());
         st->Gamepad.sThumbRX = AddAx(st->Gamepad.sThumbRX, s_injAx[2].load()); st->Gamepad.sThumbRY = AddAx(st->Gamepad.sThumbRY, s_injAx[3].load());
-        st->Gamepad.wButtons = (WORD)(st->Gamepad.wButtons | (WORD)s_injDirs.load());   // XINPUT_GAMEPAD_DPAD_UP 1, DOWN 2, LEFT 4, RIGHT 8
+        st->Gamepad.wButtons = (WORD)(st->Gamepad.wButtons | (WORD)s_injDirs.load() | (WORD)s_injBtn.load());   // XINPUT_GAMEPAD_DPAD_UP 1, DOWN 2, LEFT 4, RIGHT 8
         st->dwPacketNumber = 0x40000000u + (s_injPk.fetch_add(1) & 0x0FFFFFFFu);
         return r; }
     if (r == 0 && st && g_blockGamePad.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {

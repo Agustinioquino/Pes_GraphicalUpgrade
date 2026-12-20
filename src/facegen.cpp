@@ -1309,6 +1309,12 @@ std::string BrowSaveCurrent() {
 }
 
 // (20/12) prueba Debug "SSS y piel": medida de distancia de las caras en la ventana de 30 s en curso
+int FaceDistHud(FaceHud* out, int max) {   // caras con distancia medida en los ultimos 30 cuadros (posicion del pie del modelo)
+    std::lock_guard<std::mutex> lk(s_selMx); int n = 0;
+    for (auto& kv : s_selDist) { if (n >= max) break; if (s_selFrame - kv.second.frame > 30 || kv.second.d < 0) continue;
+        FaceHud& f = out[n++]; snprintf(f.id, sizeof f.id, "%s", kv.first.c_str()); f.d = kv.second.d; f.p[0] = kv.second.p[0]; f.p[1] = kv.second.p[1]; f.p[2] = kv.second.p[2]; }
+    return n;
+}
 std::string FaceDistProbeText() {
     char b[200];
     snprintf(b, sizeof b, "medidas leidas %d (%.1f cuadros de atraso), placa ocupada %d, tiradas %d, caras con distancia %d", s_selRead, s_selRead ? (float)s_selAgeSum / s_selRead : 0.f, s_selBusy, s_selLost, (int)s_selDist.size());

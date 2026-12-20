@@ -388,6 +388,8 @@ static IDXGIAdapter3* Adapter3() {
 static double MB(uint64_t b) { return double(b) / (1024.0 * 1024.0); }
 static std::string s_summary;
 std::string GpuMeterSummary() { return s_summary; }
+static std::atomic<long long> s_memUse{0}, s_memBud{0}, s_memPeak{0};   // (20/12) VRAM del proceso para la prueba Debug (bytes)
+void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB) { useMB = s_memUse.load() / 1048576.0; budgetMB = s_memBud.load() / 1048576.0; peakMB = s_memPeak.load() / 1048576.0; }
 void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs) { frameMs = s_fTot; frames = s_fTotN; for (int z = 0; z < kGpuZoneN; z++) zoneMs[z] = s_zTot[z]; }
 
 // (13/11, pasto: "la densidad adaptativa no funciona"; su log: cuadro en la GPU 46-75 ms y el pasto 2-15 ms, "bajar el pasto no sube los FPS")
@@ -547,7 +549,8 @@ void GpuMeterPresent() {
     IDXGIAdapter3* a3 = Adapter3();
     DXGI_QUERY_VIDEO_MEMORY_INFO loc = {}, nonloc = {};
     if (a3) { a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &loc); a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonloc);
-              if (loc.CurrentUsage > peakLocal) peakLocal = loc.CurrentUsage; }
+              if (loc.CurrentUsage > peakLocal) peakLocal = loc.CurrentUsage;
+              s_memUse.store((long long)loc.CurrentUsage); s_memBud.store((long long)loc.Budget); s_memPeak.store((long long)peakLocal); }
     if (next == 0 || t > next + 30.0) { next = t + 10.0; frames0 = s_frame; for (int z = 0; z < kGpuZoneN; z++) { s_zSum[z] = 0; s_zMax[z] = 0; } s_fSum = s_fMax = 0; s_fN = 0; s_cpuSum = s_cpuMax = 0; s_cpuN = 0; return; }
     if (t < next) return;
     next = t + 10.0;
