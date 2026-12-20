@@ -356,11 +356,14 @@ float4 main(
   float4 nr = PesHoAmbNear(v0.xy, dR, zH, dzdp, L, sunOn, spcN);
   float3 ambAbs = lightC * Erel;                                          // sin nada al lado: la sonda con el sol del motor
   float3 ambNear = dot(nr.xyz, LW) * (dirOn ? shape : nr.xyz / max(dot(nr.xyz, LW), 1e-5));
-  float occ = v1.y < 0.5 ? lerp(0.55, 1.0, saturate(v1.y * 255.0 / 115.0)) : 1.0;   // oclusion horneada entre hebras (G; barba = sin dato)
+  // oclusion horneada entre hebras (G: 0..115 pelo / cejas, 140..255 barba), la MISMA cuenta que 02f1 / c75f le hacen al color del pelo
+  // grueso en el G-buffer (sol y ambiente; w645 = 1 apagada): asi la hebra fina, la barba incluida, queda del mismo tono que la gruesa
+  float aoM = saturate((v1.y > 0.5 ? v1.y * 255.0 - 140.0 : v1.y * 255.0) / 115.0);
+  float occ = IniParams.Load(int2(645, 0)).w < 0.5 ? (0.45 + 0.55 * aoM) * 1.08 : 1.0;
   float ak = P.y > 0.0 ? min(P.y, 3.0) : 1.0;
-  float3 amb = lerp(ambAbs, ambNear, nr.w) * (ak * occ);
+  float3 amb = lerp(ambAbs, ambNear, nr.w) * ak;
   if (!sunOn) spc = spcN * nr.w * saturate(pig * 1.5 + 0.2);            // editor: el brillo del mapa de estudio que tiene el pelo grueso de al lado
-  float3 col = alb * (dif + amb) + spc;
+  float3 col = alb * occ * (dif + amb) + spc;
 
   // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
   float4 F = PesHoFog(uvS, abs(zH), sunOn ? L : float3(0, 0, 0), upV, cmpOn);
