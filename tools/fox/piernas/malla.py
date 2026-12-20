@@ -150,6 +150,11 @@ def leg_mesh(side, rings, top_blend=(9.0, 9.1), amp=1.0, atl=0.0, post=None):
         up = p[:, 1] > 0.76
         e_ = np.clip((p[up, 1] - 0.76) / 0.19, 0, 1); ft_ = (0.04 + 0.15 * fr[up]) / 0.19; fr_ = 1 - (1 - ft_) * e_   # arriba de todo = mismo borde que antes
         p[up, 1] = 0.76 + (p[up, 1] - 0.76) * fr_
+        # (20/12, Agustin: "arregla eso" tras la revision de los 55 clips) MEDIDO: el tope de la pierna (cadera, y 0.95, adelante
+        # afuera) salia 5-7 mm por el short al levantar el muslo (pierna mas alta y gruesa que la de Konami, el short sigue a dsk_pants).
+        # Arriba de 0.885 la pierna queda siempre tapada (el short sube 2-6 cm como mucho): se mete CADERA_MM hacia adentro (0 = antes).
+        k_ = float(os.environ.get('CADERA_MM', '8')) * 1e-3
+        if k_ > 0: p = p - d * (k_ * ss(0.885, 0.935, p[:, 1]))[:, None]
         P.append(np.vstack([p, p[:1]]))                   # vertice repetido en la costura (UV)
         ts = th + np.deg2rad(R['phi'])                     # angulo en el escaneo
         q = R['cs'] + np.interp(ts, TH0, R['rs0'], period=2 * np.pi)[:, None] * (np.cos(ts)[:, None] * R['fs'] + np.sin(ts)[:, None] * R['ss'])

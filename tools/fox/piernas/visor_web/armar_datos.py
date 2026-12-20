@@ -77,14 +77,23 @@ if CAMISETA:
 # (20/12 00:5x, revision de las 55 animaciones) con la camiseta por fuera el juego usa el short "pants_out_sub" (remera afuera), no
 # "pants_in_sub" (remera adentro): 1 cm mas fino adelante y 3 mm mas bajo. Con el de adentro la cintura asomaba por los costados de la
 # camiseta al levantar la pierna. SHORT_FMDL=pants_in_sub = el de antes.
-SHORT_F = os.environ.get('SHORT_FMDL', 'pants_out_sub' if CAMISETA else 'pants_in_sub'); SHORT_DIR = '/home/user/w/piernas/fpk/'
-C = SHORT_DIR; n0_ = len(partes); agregar('short_x', SHORT_F, 0, {}); parts['short'] = {k_: partes[n0_][k_] for k_ in ('P', 'N', 'T', 'B', 'UV')}; parts['short']['F'] = partes[n0_]['F'].reshape(-1); print('short', SHORT_F, len(parts['short']['P']), 'v')
+OUT_B0 = '/home/user/w/piernas/modelo/out_B/'
+SHORT_F = os.environ.get('SHORT_FMDL', 'pants_out_sub' if CAMISETA else 'pants_in_sub'); SHORT_DIR = OUT_B0 if os.path.exists(OUT_B0 + SHORT_F + '.fmdl') else '/home/user/w/piernas/fpk/'   # out_B = short ajustado (ajustar_short.py)
+# (20/12 01:1x, Agustin: "modelos que se cambian con kitserver pants 000, 01") la pierna del short en el juego es pants_0NN
+# (uniform/cloth de dt35_g4.cpk, ShortsModel del kit): mallas 1 y 2 bajan hasta y 0.61 (la cintura pants_out_sub llega a 0.70).
+PANTS_N = os.environ.get('PANTS_N', 'pants_001'); PANTS_K = '/home/user/w/pants35/Asset/model/character/uniform/cloth/#Win/'
+PANTS_DIR = OUT_B0 + 'cloth/' if os.path.exists(OUT_B0 + 'cloth/' + PANTS_N + '.fmdl') else PANTS_K
+C = SHORT_DIR; n0_ = len(partes); agregar('short_x', SHORT_F, 0, {})
+if os.path.exists(PANTS_DIR + PANTS_N + '.fmdl'):
+    C = PANTS_DIR; agregar('pants_1', PANTS_N, 1, {}); agregar('pants_2', PANTS_N, 2, {})
+parts['short'] = junta(partes[n0_:]); print('short', SHORT_F, len(parts['short']['P']), 'v')
 # pesos de piel (para las animaciones): 4 huesos por vertice, indices sobre la lista unica de huesos del visor
 OUT_B = '/home/user/w/piernas/modelo/out_B/'
 FUENTE = {'pierna': (OUT_B + 'thigh_short.fmdl', [0]), 'media_corta': (OUT_B + 'socks_short.fmdl', [0]), 'media_normal': (OUT_B + 'socks_middle.fmdl', [0]),
-          'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (SHORT_DIR + SHORT_F + '.fmdl', [0]), 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
+          'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (SHORT_DIR + SHORT_F + '.fmdl', [0]),  # + pants_0NN abajo 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
           'brazos': (CUERPO + 'cuerpo_u_3.fmdl', [4])}
 FUENTE = {k: [v] for k, v in FUENTE.items()}
+if os.path.exists(PANTS_DIR + PANTS_N + '.fmdl'): FUENTE['short'].append((PANTS_DIR + PANTS_N + '.fmdl', [1, 2]))
 if CAMISETA: FUENTE['camiseta'] = [(REM + f_ + '.fmdl', ks_) for f_, ks_ in CAMISETA]
 huesos = []
 for nm, fuentes in FUENTE.items():

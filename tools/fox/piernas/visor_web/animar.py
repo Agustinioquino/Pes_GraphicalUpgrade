@@ -155,21 +155,48 @@ def matrices(huesos, W, J):
     Mr = RR.matrices(RR.pose(RR_MOD.desde_visor(W, J))) if RR is not None and any(h in RR_SET for h in huesos) else {}
     for h in huesos:
         if h in Mr: out.append(np.asarray(Mr[h], float).reshape(3, 4)); continue
+        if h.startswith('csk_'): out.append(np.hstack([np.eye(3), np.zeros((3, 1))])); continue
         a, c, t = mapa(h)
         if c is None: R_ = W[a]; piv = a
         else: R_ = slerp_m(W[a], W[c], t); piv = c
         tr = J[piv] - R_ @ np.array(BIND[piv])
         out.append(np.hstack([R_, tr[:, None]]))
-    return np.array(out)   # (n, 3, 4)
+    return tela(huesos, np.array(out), W, J)   # (n, 3, 4)
 
-SHORT_IDX = lambda huesos: [i for i, h in enumerate(huesos) if h.startswith('dsk_hem') or h.startswith('dsk_pants')]
+# (20/12 01:2x) pierna del short del kit (pants_0NN): va pesada a huesos de TELA csk_NN_k (pants_cloth.skl: 14 columnas alrededor de la
+# pierna x 4 filas; en el juego los mueve la simulacion de tela). Aproximacion del visor = tela quieta: cada csk sigue a los huesos del
+# ruedo de su lado (dsk_hem_f / o / ba / i) segun la distancia en reposo (1 / d^2). Con el short del exe, igual sobre esas matrices.
+CSK = {}
+try:
+    _sk2 = leer_skl(os.environ.get('PANTS_SKL', '/home/user/w/pants35/Asset/model/character/uniform/cloth/#Win/pants_cloth.skl'))
+    _BD = os.environ.get('BODY_SKL', '/home/user/w/piernas/fpk/body.skl'); _skb = leer_skl(_BD)
+    for _h, (_r, _t) in _sk2.items():
+        if not _h.startswith('csk_'): continue
+        _s = 'l' if _t[0] > 0 else 'r'; _hs = ['dsk_hem_%s_%s' % (n_, _s) for n_ in ('f', 'o', 'ba', 'i')]
+        _w = np.array([1.0 / (np.sum((np.array(_t) - np.array(_skb[h_][1])) ** 2) + 1e-4) for h_ in _hs]); CSK[_h] = (_hs, _w / _w.sum())
+except Exception as e:
+    print('sin huesos de tela del short:', e)
+# la tela del juego choca con el muslo (no lo deja pasar): en el visor cada csk va TELA_MUSLO con el muslo y el resto con el ruedo
+TELA_MUSLO = float(os.environ.get('TELA_MUSLO', '0.6'))
+def tela(huesos, M, W=None, J=None):
+    ix = {h: i for i, h in enumerate(huesos)}
+    for h, (hs, w) in CSK.items():
+        if h in ix and all(h_ in ix for h_ in hs):
+            m_ = sum(w_ * M[ix[h_]] for h_, w_ in zip(hs, w))
+            if W is not None and TELA_MUSLO > 0:
+                b = 'thighA' if h in CSK_L else 'thighB'; mt = np.hstack([W[b], (J[b] - W[b] @ np.array(BIND[b]))[:, None]])
+                m_ = (1 - TELA_MUSLO) * m_ + TELA_MUSLO * mt
+            M[ix[h]] = m_
+    return M
+CSK_L = {h for h, (hs, w) in CSK.items() if hs[0].endswith('_l')}
+SHORT_IDX = lambda huesos: [i for i, h in enumerate(huesos) if h.startswith('dsk_hem') or h.startswith('dsk_pants') or h.startswith('csk_')]
 def short_rs(huesos, W, J):
     """(19/12 21:5x) los huesos del short con las reglas del exe, aparte: el visor elige (Agustin vio que el short con las reglas del
     juego deja pasar mas el muslo; por defecto queda la aproximacion vieja y esto es una opcion)"""
     c = RS_MOD.desde_visor(W, J)
     for h, e in EJ.items(): c[h] = (RS_MOD.qm(c[h][0], e), c[h][1])      # giro del cuadro en los ejes del hueso
     Ms = RS.matrices(RS.pose(c))
-    return np.array([np.asarray(Ms[h], float).reshape(3, 4) for h in huesos])
+    return tela(huesos, np.array([np.asarray(Ms[h], float).reshape(3, 4) if h in Ms else np.hstack([np.eye(3), np.zeros((3, 1))]) for h in huesos]), W, J)
 
 def clip(path, huesos, fuerza=1.0):
     B = GB.Base(open(path, 'rb').read()); n = B.n

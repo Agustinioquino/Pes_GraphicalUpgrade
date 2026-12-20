@@ -820,7 +820,7 @@ const est = {media: 'media_corta', kit: 'arg', short: true, shortExe: true, boti
   luz: {giro: -55, alto: 38, fuerza: 1, amb: 1, relleno: 1, camara: true}, ...FABRICA};
 async function main() {
   if (!gl) { $('carga').textContent = 'Este navegador no tiene WebGL 2.'; return; }
-  const [mj, aj, mu] = await Promise.all([fetch('modelo_datos.json').then(r => r.json()), fetch('anim.json').then(r => r.json()).then(async a => { if (a.partes === 2) Object.assign(a.clips, (await fetch('anim2.json').then(r => r.json())).clips); return a; }), fetch('musculos.json').then(r => r.json())]);
+  const [mj, aj, mu] = await Promise.all([fetch('modelo_datos.json').then(r => r.json()), fetch('anim.json').then(r => r.json()).then(async a => { for (let i = 2; i <= (a.partes || 1); i++) Object.assign(a.clips, (await fetch('anim' + i + '.json').then(r => r.json())).clips); return a; }), fetch('musculos.json').then(r => r.json())]);
   MUS = mu;
   const meta = mj.partes;
   const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
