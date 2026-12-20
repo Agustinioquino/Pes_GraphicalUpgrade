@@ -49,6 +49,7 @@
 #include <imgui.h>
 #include "musculo_ui.h"
 
+extern std::atomic<float> g_clkCompZ;   // config.cpp (espacio global): z de m_timeParam de SysCB = reloj de la repeticion (pasos de 1.618 por segundo)
 namespace fx {
 
 static const unsigned kStamp = 0x62787C6A;
@@ -150,7 +151,7 @@ struct DynState {
 };
 static const int kDynFb = 64;   // esqueletos que no se sabe de que personaje son (por puntero)
 static DynState s_dyn[kCharSlots + kDynFb];
-static float s_dynK[3] = { 0, 0, 0 }; static bool s_dynOn = false, s_ropaOn = false; static float s_sleeveK = 0.6f, s_dynT = 0.0f;
+static float s_dynK[3] = { 0, 0, 0 }; static bool s_dynOn = false, s_ropaOn = false; static float s_sleeveK = 0.6f, s_dynT = 0.0f; static bool s_dynRev = false; static double s_dynAcc = 0.0;
 static int DynIndex(int slot, const void* skel) {
     if (slot >= 0 && slot < kCharSlots) return slot;
     const uint32_t h = (uint32_t)((uintptr_t)skel >> 6) * 2654435761u;
@@ -581,8 +582,33 @@ static void UpdateDynamics() {
     // la velocidad salia de posiciones que avanzan a saltos (cuadro igual / cuadro que salta) y la contraccion y la respiracion latian
     { static double gPrev = -1.0; const double g = (double)g_cfg.live[157][0];
       double dG = gPrev < 0.0 ? 0.0 : g - gPrev; if (dG < -50000.0) dG += 100000.0; gPrev = g;
-      if (g_cfg.live[157][3] >= 0.5f && g_cfg.live[93][3] >= 0.5f) dt = (float)std::clamp(dG, 0.0, 0.1); }
-    s_dynT = (float)fmod(t, 3600.0);
+      // (20/12, Agustin: "problema con la deformacion de la pierna y la tension ... la pausa el volver atras avanzar lentamente, el gameclock")
+      // MEDIDO en el log 20/12 05:11-05:14: en la repeticion la x del reloj del juego (157) queda QUIETA todo el tiempo (13.926) y la z de
+      // m_timeParam es la que sigue a la linea de tiempo (24.3 -> 6.5 al volver atras, en pasos de 1.618 por segundo). Con la x quieta el
+      // rebote, la tension y las venas quedaban congeladas en la repeticion, y en las tomas sin cancha a la vista (93.w = 0) pasaban al reloj
+      // real (se movian con la imagen en pausa): por eso "desde ciertas vistas se cargan y descargan". Ahora, con el reloj reconocido:
+      // x avanza = partido (dt del juego); x quieta = repeticion o pausa: el tiempo corre SOLO si el esqueleto se movio en este cuadro, al
+      // ritmo de la repeticion medido con la z (camara lenta = lento); z para atras = volviendo: sin golpes del resorte (s_dynRev)
+      s_dynRev = false;
+      if (g_cfg.live[157][3] >= 0.5f) {
+        static double zLast = -1e9, zT = 0.0; static float zRate = 1.0f; static int zDir = 1;
+        const double z = (double)g_clkCompZ.load(std::memory_order_relaxed);
+        if (zLast < -1e8) { zLast = z; zT = t; }
+        if (fabs(z - zLast) > 0.5) { const double el = t - zT, secs = fabs(z - zLast) / 1.618034;
+            if (el > 0.05 && el < 10.0 && secs < 4.0) zRate += ((float)std::clamp(secs / el, 0.05, 2.0) - zRate) * 0.5f;
+            zDir = z > zLast ? 1 : -1; zLast = z; zT = t; }
+        if (dG > 1e-5) dt = (float)std::clamp(dG, 0.0, 0.1);   // partido corriendo
+        else {
+            bool moved = false;
+            static float lastTh[kCharSlots][3];
+            for (int i = 0; i < kCharSlots; i++) { const DynState& d = s_dyn[i]; if (!s_slotAlive[i]) continue;
+                for (int c = 0; c < 3; c++) { if (fabsf(d.thP[0][c] - lastTh[i][c]) > 1e-5f) moved = true; lastTh[i][c] = d.thP[0][c]; } }
+            dt = moved ? (float)std::clamp(dt * zRate, 0.0f, 0.1f) : 0.0f;
+            s_dynRev = moved && zDir < 0;
+        }
+      } }
+    s_dynAcc += dt; if (s_dynAcc > 3600.0) s_dynAcc -= 3600.0;
+    s_dynT = (float)s_dynAcc;   // (20/12) la respiracion con el mismo tiempo (antes reloj real: respiraba sobre la imagen en pausa)
     const float kb = s_dynK[1], kag = std::clamp(g_cfg.live[263][2], 0.0f, 2.0f);
     for (int i = 0; i < kCharSlots; i++) {
         DynState& d = s_dyn[i];
@@ -1124,6 +1150,8 @@ static void LegSprings(float dt) {
                 float* X = d.jX[sd][g]; float* V = d.jV[sd][g]; float* P = d.jP[sd][g]; float* Pv = d.jPv[sd][g];
                 if (!d.jOk[sd][g]) { memcpy(P, p, 12); memset(Pv, 0, 12); memset(X, 0, 12); memset(V, 0, 12); d.jOk[sd][g] = 1; continue; }
                 float v[3], a[3];
+                if (s_dynRev) {   // (20/12) repeticion para atras: el resorte no recibe golpes (la animacion al reves no es fisica); se apaga suave y sigue la pose
+                    memcpy(P, p, 12); memset(Pv, 0, 12); const float kd = expf(-h / 0.12f); for (int c = 0; c < 3; c++) { X[c] *= kd; V[c] *= kd; } continue; }
                 for (int c = 0; c < 3; c++) v[c] = (p[c] - P[c]) / h;
                 if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 15.0f * 15.0f) { memcpy(P, p, 12); memset(Pv, 0, 12); continue; }   // corte de animacion
                 for (int c = 0; c < 3; c++) { a[c] = std::clamp((v[c] - Pv[c]) / h, -60.0f, 60.0f); Pv[c] = v[c]; P[c] = p[c]; }
