@@ -819,19 +819,19 @@ static void AddProbeSteps(int c) {
         mv("camara quieta 4 s", 0.0f, 0.0f, -1.0f, 4.0f);
         in("flecha izquierda 4 s", 4, 0, 0, 0, 0, 4.0f);   in("flecha derecha 4 s", 8, 0, 0, 0, 0, 4.0f);
         in("flecha arriba 3 s", 1, 0, 0, 0, 0, 3.0f);      in("flecha abajo 3 s", 2, 0, 0, 0, 0, 3.0f);
-        in("analogico derecho a la izquierda, despacio", 0, 0, 0, -0.3f, 0, 5.0f); in("analogico derecho a la derecha, despacio", 0, 0, 0, 0.3f, 0, 5.0f);
-        in("analogico derecho arriba, despacio", 0, 0, 0, 0, 0.3f, 4.0f);          in("analogico derecho abajo, despacio", 0, 0, 0, 0, -0.3f, 4.0f);
+        // (20/12, Agustin: "con el analogio l se mueve la camara y con el r la linea de timepo") en la repeticion SOLO el analogico izquierdo:
+        // el derecho corre la repeticion (cambiaria la jugada y el jugador)
         in("analogico izquierdo adelante, despacio", 0, 0, 0.3f, 0, 0, 4.0f);      in("analogico izquierdo atras, despacio", 0, 0, -0.3f, 0, 0, 4.0f);
         in("analogico izquierdo a la izquierda, despacio", 0, -0.3f, 0, 0, 0, 4.0f); in("analogico izquierdo a la derecha, despacio", 0, 0.3f, 0, 0, 0, 4.0f);
-        in("vuelta lenta: analogico derecho a la izquierda 10 s", 0, 0, 0, -0.2f, 0, 10.0f);
-        in("vuelta lenta al otro lado: analogico derecho a la derecha 10 s", 0, 0, 0, 0.2f, 0, 10.0f);
-        in("analogico derecho en diagonal, despacio", 0, 0, 0, 0.22f, 0.22f, 5.0f); in("los dos analogicos a la vez, despacio", 0, 0.25f, 0, -0.25f, 0, 5.0f);
+        in("vuelta lenta: analogico izquierdo a la izquierda 10 s", 0, -0.2f, 0, 0, 0, 10.0f);
+        in("vuelta lenta al otro lado: analogico izquierdo a la derecha 10 s", 0, 0.2f, 0, 0, 0, 10.0f);
+        in("analogico izquierdo en diagonal, despacio", 0, 0.22f, 0.22f, 0, 0, 5.0f); in("analogico izquierdo en la otra diagonal, despacio", 0, -0.22f, -0.22f, 0, 0, 5.0f);
         // (20/12, Agustin: "todo con las camaras del juego del modo repeticion", "no cambie de jugador pero si de camara") 3 camaras de repeticion mas, con un recorrido corto en cada una
         if (s_p.probe == kPrTodo && s_camBtn) for (int n = 2; n <= 4; n++) { char l[96];
             snprintf(l, sizeof l, "CAMBIO DE CAMARA de repeticion (camara %d): toque de boton", n); in(l, 0, 0, 0, 0, 0, 3.0f); s_p.steps.back().btn = s_camBtn;
             snprintf(l, sizeof l, "camara %d de repeticion: quieta 3 s", n); mv(l, 0.0f, 0.0f, -1.0f, 3.0f);
-            snprintf(l, sizeof l, "camara %d de repeticion: analogico derecho a la izquierda", n); in(l, 0, 0, 0, -0.3f, 0, 4.0f);
-            snprintf(l, sizeof l, "camara %d de repeticion: analogico derecho a la derecha", n); in(l, 0, 0, 0, 0.3f, 0, 4.0f);
+            snprintf(l, sizeof l, "camara %d de repeticion: analogico izquierdo a la izquierda", n); in(l, 0, -0.3f, 0, 0, 0, 4.0f);
+            snprintf(l, sizeof l, "camara %d de repeticion: analogico izquierdo a la derecha", n); in(l, 0, 0.3f, 0, 0, 0, 4.0f);
             snprintf(l, sizeof l, "camara %d de repeticion: analogico izquierdo adelante", n); in(l, 0, 0, 0.3f, 0, 0, 3.0f);
             snprintf(l, sizeof l, "camara %d de repeticion: analogico izquierdo atras", n); in(l, 0, 0, -0.3f, 0, 0, 3.0f); }
         }
@@ -864,10 +864,10 @@ static void AddProbeSteps(int c) {
         const Vw* vw = all.data(); const int vn = (int)all.size();
         for (int k = 0; k < vn; k++) { const std::string l = std::string("vista ") + vw[k].n + ", girando despacio";
             if (s_p.probe == kPrTodo && s_p.gameCam && s_camBtn && k > 0 && k % 30 == 0) { in("CAMBIO DE CAMARA de repeticion: toque de boton", 0, 0, 0, 0, 0, 3.0f); s_p.steps.back().btn = s_camBtn; }   // las vistas se reparten entre varias camaras
-            if (s_p.gameCam) in(l.c_str(), 0, 0, 0, (k & 1) ? 0.25f : -0.25f, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f);
+            if (s_p.gameCam) in(l.c_str(), 0, (k & 1) ? 0.25f : -0.25f, 0, 0, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f);
             PcStep& m = s_p.steps.back(); m.gIdx = vw[k].idx; m.gComp = vw[k].comp; m.gVal = vw[k].v; }
         if (s_p.probe == kPrTodo) {   // (20/12, Agustin: "incluye pruebas de expresiones, movimiento muscular, boca oclusion sombra experimental")
-            auto turn = [&](const std::string& l, int k) { if (s_p.gameCam) in(l.c_str(), 0, 0, 0, (k & 1) ? 0.25f : -0.25f, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f); return &s_p.steps.back(); };
+            auto turn = [&](const std::string& l, int k) { if (s_p.gameCam) in(l.c_str(), 0, (k & 1) ? 0.25f : -0.25f, 0, 0, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f); return &s_p.steps.back(); };
             static const struct { int idx, comp; float v; const char* n; } kGs[] = { { 347, 0, 1.0f, "boca abierta a fondo" }, { 356, 0, 1.5f, "grito" }, { 355, 1, 1.5f, "sonrisa" } };
             static const struct { int idx, comp; float v; const char* n; } kMv[] = { { -1, 0, 0, "imagen normal" }, { 615, 0, 1, "oclusion final" }, { 615, 0, 5, "GTAO sola" }, { 615, 0, 10, "sombra del sol que llega" }, { 18, 2, 1, "zonas de la boca" } };
             int k = 0;
