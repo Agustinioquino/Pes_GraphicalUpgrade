@@ -732,6 +732,7 @@ ID3D11ShaderResourceView* MuscleClothSRV() { return s_mzSRV.load(std::memory_ord
 // 1 gemelo, 2 cuadriceps, 3 canilla / aductores) en el espacio de REPOSO de su hueso (muslo; el gemelo en el de la pierna), metros;
 // w = 1 si vale. El shader (pes_limbs.hlsli PesLegInertia) lo gira con la matriz del hueso. Tabla de este largo = la trae.
 static const int kEffRows = 1 + 13 * kCharSlots;
+static void QRot(const float* q, const float* v, float* o); static void QRotInv(const float* q, const float* v, float* o);   // (mas abajo)
 static std::atomic<ID3D11ShaderResourceView*> s_effSRV{nullptr};
 static ID3D11Buffer* s_effBuf = nullptr; static ID3D11Device* s_effDev = nullptr;
 static float s_effData[kEffRows][4] = {}; static bool s_effSent = false; static double s_effLog = 0; static float s_jigMax = 0.0f;
