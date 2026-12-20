@@ -852,6 +852,7 @@ void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);
 std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
 // (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos
 enum { kDcSsss, kDcGtao, kDcSsgi, kDcSunMeas, kDcSmBind, kDcSmDraw, kDcHsReplay, kDcFaceAtlas, kDcBodyAtlas, kDcBodyMeas, kDcFaceDraw, kDcFaceDrawTex, kDcBodyDraw, kDcBodyDrawTex, kDcN };
+extern std::atomic<int> g_dbgTexReq; std::string DbgTexText();   // bit 0: anotar las texturas del proximo dibujo de cara; bit 1: del cuerpo (hooks.cpp)
 extern std::atomic<unsigned> g_dbgCnt[kDcN]; inline void DbgCnt(int k, unsigned n = 1) { g_dbgCnt[k].fetch_add(n, std::memory_order_relaxed); }   // (20/12) prueba Debug SSS y piel   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
 int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)

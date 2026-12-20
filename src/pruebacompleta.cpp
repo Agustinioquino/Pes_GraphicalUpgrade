@@ -269,7 +269,7 @@ static std::vector<PcCat> BuildCats() {
 struct PcTema { const char* name; const char* slug; const char* secs; const char* titles; const char* nots; const char* views; bool sun, clips, shaders;
     const char* notSecs; int probe; int maxShots; };   // (08/12 xkjcco) notSecs: categorias que no entran; probe: datos propios cuadro a cuadro (kPr*); maxShots: tope de fotos (0 = sin tope)
 // (08/12 xkjcco) seccion Debug: sondas de datos de cada tema (datos_para_claude\sonda.csv)
-enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr, kPrSss, kPrLuz };   // (20/12 tc7k1c) kPrSss / kPrLuz: recorrido con la camara del juego (flechas y analogicos inyectados)   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
+enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr, kPrSss, kPrLuz, kPrTodo };   // (20/12) kPrTodo: vista completa (piel, luz, sombras, materiales y texturas en la misma prueba)   // (20/12 tc7k1c) kPrSss / kPrLuz: recorrido con la camara del juego (flechas y analogicos inyectados)   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
 static const PcTema kTemas[] = {
     { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades|tipo lumen|ssgi", "", "pasto|contacto", true, false, false },
     { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
@@ -330,9 +330,15 @@ static const PcTema kTemas[] = {
     // si la cara tiene SSS en textura, cuantas cabezas / cuerpos, la camara y el sol; fotos en el punto mas lejos de cada movimiento
     { "Debug: SSS y piel (recorrido de camara)", "debug_sss_piel", "piel", "sss|dispersi|piel|tono|contraluz|rubor|brillo de piel|grosor", "editor", "piel", true, false, false, "", kPrSss, 140 },
     { "Debug: luz y sombras (recorrido de camara)", "debug_luz_sombras", "sombras|iluminaci", "sombra|oclusi|gtao|luz de|rebote|reflejo|brillo", "editor|pasto", "contacto", true, false, false, "", kPrLuz, 140 },
+    // (20/12 tc7k1c, Agustin: "vistas debugs de materiales texturas cargadas, que valores se le dan, como les afecta la luz como les afecta el sol,
+    // la bruma el ambient oclussion el sss, etc ... en la misma vista ... es una vista completa", "piensa como un developer") TODO en una sola
+    // prueba: el recorrido de camara, cada vista de depuracion de piel / luz / sombras / materiales con la camara girando y, por captura, un
+    // .txt con rendimiento, lo que se recalcula por segundo, sol, sombras, SSS, las texturas puestas en la cara y el cuerpo y el log
+    { "Debug: vista completa (piel, luz, sombras, materiales)", "debug_vista_completa", "piel|sombras|iluminaci|pelo|pasto", "hebra|mechon|pelo|cesped|pasto|sss|dispersi|piel|contraluz|grosor|sombra|oclusi|gtao|luz de|rebote|brillo|bruma|niebla|volumetric",
+        "editor|muscul|redes|viento|venas|sudor", "piel|contacto|pelo|pasto", true, false, false, "musculatura|redes|viento|ropa|cuerpo|sudor", kPrTodo, 400 },   // (Agustin 20/12: "por ahora no ten en cuenta temas como musculatura, redes, viento")
 };
 constexpr int kTemaN = (int)(sizeof kTemas / sizeof kTemas[0]);
-constexpr int kDbgN = 7, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
+constexpr int kDbgN = 8, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
 // minusculas y sin acentos (el menu esta en latin-1; por las dudas tambien UTF-8)
 static std::string Norm(const std::string& s) {
     std::string o; o.reserve(s.size());
@@ -401,7 +407,8 @@ const char* PruebaDebugHelp(int i) {
         "Camiseta, short, estampados, pliegues y tela: cada tarjeta y opcion, mas fotos con zoom x2 y x4 al centro de la pantalla",
         "Cada gesto del mod de a uno (enojo, sonrisa, asombro, hablar, grito, puchero, cejas, mordida, parpados, lengua...): foto y, por hueso de la cara, cuanto lo mueve el juego y el mod, el tope y cuales llegan al tope",
         "Mueve sola la camara del juego con las flechas y los analogicos, despacio (pone el juego en camara lenta antes): cuadro a cuadro si cada cara tiene SSS en textura, cabezas y cuerpos con cuadro, distancia; tarjetas de piel y SSS",
-        "Mueve sola la camara del juego con las flechas y los analogicos, despacio: cuadro a cuadro el sol, la luz, la exposicion y la oclusion mientras gira; tarjetas de sombras y luz" };
+        "Mueve sola la camara del juego con las flechas y los analogicos, despacio: cuadro a cuadro el sol, la luz, la exposicion y la oclusion mientras gira; tarjetas de sombras y luz",
+        "TODO junto y a fondo: recorrido de camara con flechas y analogicos, cada vista de depuracion (SSS, contraluz, sombras, oclusion, bruma, materiales) con la camara girando y, por captura, rendimiento, que se recalcula por segundo, sol, sombras, texturas cargadas y errores del log" };
     return k[std::clamp(i, 0, kDbgN - 1)]; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
 int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
@@ -662,6 +669,8 @@ static std::string DeepText(const PcStep& sp, const std::string& photo, float u)
     o += "\r\nSSS: QUIEN LO RECIBE Y COMO\r\n  cara, SSS en textura: " + SkinTexProbeText() + "\r\n  caras, distancia: " + FaceDistProbeText() + "\r\n  cuerpo, SSS en textura: " + BodyTexProbeText() + "\r\n";
     { static const int r[] = { 95, 626, 722, 625, 642, 46, 554 }; for (int i : r) if (i < kParamCount) o += RowText(i); }
     o += "  contraluz y borde: fila 625 (borde rojizo de la sombra del sol y contraluz), fila 46 (luz de borde), fila 642 (grosor de la cara: donde es fina cruza mas luz)\r\n";
+    o += "\r\nTEXTURAS PUESTAS EN EL ULTIMO DIBUJO (lo que el shader de la piel tiene cargado de verdad)\r\n" + DbgTexText();
+    { static const int r[] = { 335, 555, 293, 124 }; o += "\r\nBRUMA Y PIEL REAL (filas en vivo)\r\n"; for (int i : r) if (i < kParamCount) o += RowText(i); }
     o += "\r\nLOG DEL MOD (ultimas lineas; >>> = habla de un error)\r\n" + LogTail(40);
     o += "\r\n" + SystemsText(sp.cam);
     return o;
@@ -672,6 +681,7 @@ static const char* ProbeHeader(int pr) {
                           "cara1,dist1,elegida1,hebras1,cara2,dist2,elegida2,hebras2,cara3,dist3,elegida3,hebras3,cara4,dist4,elegida4,hebras4";
     case kPrSss: return "seg,paso,que,foto,diferencia,luminancia,camara_valida,camara_x,camara_y,camara_z,projY,cabezas_con_sss_textura_z626,cuerpos_con_sss_textura_z722,sss_textura_x722,ancho_sss_x95,flechas,analogico_lx,analogico_ly,analogico_rx,analogico_ry,"
                         "cuadro_ms,cuadro_ms_promedio_paso,cuadro_ms_peor_paso,tirones_paso,placa_ms_paso,efecto_mas_caro,efecto_mas_caro_ms,caras_con_sss_textura_por_cuadro,cuerpo_con_sss_textura_por_cuadro,sss_pantalla_por_cuadro";
+    case kPrTodo:
     case kPrLuz: return "seg,paso,que,foto,diferencia,luminancia,sol_medido_hace_s,luz_x,luz_y,luz_z,altura,rumbo,cielo_altura,cielo_rumbo,diferencia_luz_cielo,camara_rumbo,color_r,color_g,color_b,color_i,"
                         "expo_x,expo_y,expo_z,expo_w,pasadas_sol_mascara,sol_libre_x101,sol_libre_lado_y101,sol_libre_altura_z101,"
                         "cuadro_ms,cuadro_ms_promedio_paso,cuadro_ms_peor_paso,tirones_paso,placa_ms_paso,efecto_mas_caro,efecto_mas_caro_ms,shadow_map_dibujos_por_cuadro,sombra_personaje_dibujos_por_cuadro,gtao_por_cuadro";
@@ -696,10 +706,11 @@ static void ProbeRow(const std::string& what, const std::string& photo, float di
         g_cfg.live[626][2], g_cfg.live[722][2], g_cfg.live[722][0], g_cfg.live[95][0], s_p.si < s_p.steps.size() ? s_p.steps[s_p.si].dirs : 0,
         s_p.si < s_p.steps.size() ? s_p.steps[s_p.si].in[0] : 0.0f, s_p.si < s_p.steps.size() ? s_p.steps[s_p.si].in[1] : 0.0f, s_p.si < s_p.steps.size() ? s_p.steps[s_p.si].in[2] : 0.0f, s_p.si < s_p.steps.size() ? s_p.steps[s_p.si].in[3] : 0.0f); o += b;
         { const MvPerf m = MvPerfNow(); const int fr = std::max(1, m.frames); snprintf(b, sizeof b, ",%.2f,%.2f,%.2f", (double)m.c[kDcFaceDrawTex] / fr, (double)m.c[kDcBodyDrawTex] / fr, (double)m.c[kDcSsss] / fr); o += MvPerfCsv() + b; } break;
+    case kPrTodo:
     case kPrLuz:
     case kPrSol: snprintf(b, sizeof b, "%.2f,%.3f,%.3f,%.3f,%.1f,%.0f,%.1f,%.0f,%.1f,%.0f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,0x%03x,%.2f,%.1f,%.1f", age, sp.w[0], sp.w[1], sp.w[2], sp.alt, sp.az, sp.skyAlt, sp.skyAz,
             sp.dev, sp.cam, sp.col[0], sp.col[1], sp.col[2], sp.col[3], sp.ex[0], sp.ex[1], sp.ex[2], sp.ex[3], sp.mask, g_cfg.live[101][0], g_cfg.live[101][1], g_cfg.live[101][2]); o += b;
-        if (s_p.probe == kPrLuz) { const MvPerf m = MvPerfNow(); const int fr = std::max(1, m.frames); snprintf(b, sizeof b, ",%.1f,%.1f,%.2f", (double)m.c[kDcSmDraw] / fr, (double)m.c[kDcHsReplay] / fr, (double)m.c[kDcGtao] / fr); o += MvPerfCsv() + b; } break;
+        if (s_p.probe == kPrLuz || s_p.probe == kPrTodo) { const MvPerf m = MvPerfNow(); const int fr = std::max(1, m.frames); snprintf(b, sizeof b, ",%.1f,%.1f,%.2f", (double)m.c[kDcSmDraw] / fr, (double)m.c[kDcHsReplay] / fr, (double)m.c[kDcGtao] / fr); o += MvPerfCsv() + b; } break;
     case kPrVol: snprintf(b, sizeof b, "%.2f,%.1f,%.0f,%.1f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.1f", age, sp.alt, sp.az, sp.dev, sp.col[3], g_cfg.live[335][0], g_cfg.live[335][1], g_cfg.live[335][2], g_cfg.live[335][3],
             g_cfg.live[555][0], g_cfg.live[555][1], g_cfg.live[555][2], g_cfg.live[555][3], g_cfg.live[101][1], g_cfg.live[101][2]); o += b; break;
     case kPrKit: { float cp[3] = {}, y = 0, pt = 0; float dj = -1.0f;
@@ -726,7 +737,7 @@ static void AddProbeSteps(int c) {
         for (auto& g : kG) { PcStep sv; sv.kind = kSView; sv.cam = c; sv.idx = g.idx; sv.comp = g.comp; sv.val = g.v; sv.label = g.n; sv.secs = 1.2f; s_p.steps.push_back(sv); }   // 1.2 s: la transicion de los gestos (w395)
         return;
     }
-    if (s_p.probe == kPrSss || s_p.probe == kPrLuz) {   // (20/12) recorrido apretando las flechas y los analogicos (despacio: 0.25-0.35 del recorrido)
+    if (s_p.probe == kPrSss || s_p.probe == kPrLuz || s_p.probe == kPrTodo) {   // (20/12) recorrido apretando las flechas y los analogicos (despacio: 0.25-0.35 del recorrido)
         auto in = [&](const char* l, int dirs, float lx, float ly, float rx, float ry, float secs) { PcStep m; m.kind = kSMove; m.cam = c; m.label = l; m.fov = -1.0f; m.secs = secs;
             m.inj = true; m.dirs = dirs; m.in[0] = lx; m.in[1] = ly; m.in[2] = rx; m.in[3] = ry; s_p.steps.push_back(m); };
         if (!s_p.gameCam) {   // camara libre: el mismo recorrido moviendola el mod
@@ -750,7 +761,20 @@ static void AddProbeSteps(int c) {
         static const Vw kVL[] = { { 615, 0, 10, "sombra del sol que llega" }, { 615, 0, 13, "sombra del juego contra la del mapa" }, { 614, 0, 1, "sombra por personaje: que camino toma cada pixel" }, { 12, 3, 6, "cascadas del shadow map" },
             { 12, 3, 13, "resolucion de la sombra" }, { 12, 3, 8, "angulo del sol" }, { 526, 0, 4, "sombra de contacto: que la proyecta" }, { 615, 0, 1, "oclusion final" }, { 615, 0, 5, "GTAO sola" },
             { 615, 0, 6, "capsulas" }, { 615, 0, 2, "luz de ambiente (blanco) o de sol (negro)" }, { 615, 0, 11, "luz difusa sin texturas" } };
-        const Vw* vw = s_p.probe == kPrSss ? kVS : kVL; const int vn = s_p.probe == kPrSss ? (int)(sizeof(kVS) / sizeof(kVS[0])) : (int)(sizeof(kVL) / sizeof(kVL[0]));
+        static const Vw kVM[] = { { 429, 0, 5, "material: color de la textura (albedo)" }, { 429, 0, 3, "material: normales" }, { 429, 0, 10, "material: mapa de material" }, { 615, 0, 22, "material: aspereza" },
+            { 615, 0, 23, "material: fuerza del brillo" }, { 615, 0, 25, "material: canal W" }, { 615, 0, 9, "materiales (tipo de cada pixel)" }, { 429, 0, 1, "luz difusa que recibe cada material" },
+            { 429, 0, 2, "luz especular que recibe cada material" }, { 12, 3, 10, "luz del sol" }, { 12, 3, 11, "bruma / luz volumetrica" }, { 12, 3, 2, "rebote de luz" }, { 615, 0, 3, "oclusion de entrada" }, { 615, 0, 4, "oclusion del juego" },
+            { 615, 0, 8, "oclusion del brillo" }, { 615, 0, 20, "curvatura de la cara" }, { 615, 0, 21, "oclusion propia de la cara" }, { 615, 0, 26, "ambiente por jugador (magenta = sin sonda)" },
+            // (Agustin 20/12: "y si hebras, mechones pelo, luz, sol, sombras oclusion, sss, metodos de renderizado, problemas de transpaso, cesped")
+            { 641, 1, 1, "pelo con hebras: direccion de cada hebra" }, { 641, 1, 2, "pelo con hebras: pigmento" }, { 641, 1, 3, "pelo con hebras: luz por hebra" }, { 75, 2, 1, "cejas: hebras" },
+            { 641, 0, 2, "ojos: luz que recibe cada ojo" }, { 641, 3, 1, "antialiasing: bordes que suaviza" }, { 641, 3, 3, "antialiasing: mezcla con el cuadro anterior" },
+            { 615, 0, 14, "pasto: sombra entre hojas" }, { 615, 0, 15, "pasto: luz en las puntas" }, { 107, 3, 5, "cancha: sombra real" }, { 107, 3, 4, "cancha: lejos / cerca" },
+            { 519, 0, 1, "traspaso: ver a traves del torso (ropa contra el cuerpo)" }, { 12, 3, 12, "coberturas (que metodo dibuja cada pixel)" } };
+        std::vector<Vw> all;
+        if (s_p.probe != kPrLuz) all.insert(all.end(), std::begin(kVS), std::end(kVS));
+        if (s_p.probe != kPrSss) all.insert(all.end(), std::begin(kVL), std::end(kVL));
+        if (s_p.probe == kPrTodo) all.insert(all.end(), std::begin(kVM), std::end(kVM));
+        const Vw* vw = all.data(); const int vn = (int)all.size();
         for (int k = 0; k < vn; k++) { const std::string l = std::string("vista ") + vw[k].n + ", girando despacio"; in(l.c_str(), 0, 0, 0, (k & 1) ? 0.25f : -0.25f, 0, 6.0f);
             PcStep& m = s_p.steps.back(); m.gIdx = vw[k].idx; m.gComp = vw[k].comp; m.gVal = vw[k].v; }
         mv("camara quieta al final 4 s", 0.0f, 0.0f, -1.0f, 4.0f);
@@ -1153,7 +1177,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             break;   // (30/11 07:5x: las 2 pruebas de Agustin grabaron con el reloj a 0.02: pelo, ropa, pasto y red casi quietos en las 3 variantes) reloj normal mientras graba   // el viento de prueba tarda en llegar
         case kSCard: HangMark(sp); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 24; break;
         case kSMove: s_p.mvStart = Now(); s_p.mvFrames = 0; s_p.mvNoBrow = 0; s_p.mvNoMeas = 0; s_p.mvBlink = 0; s_p.mvLastOn = -1; s_p.mvShot = false;
-            s_p.mvShotA = false; s_p.mvLastT = 0; s_p.mvDt = 0; s_p.mvDtSum = 0; s_p.mvDtMax = 0; s_p.mvDtN = 0; s_p.mvJerk = 0; GpuMeterTotals(s_p.mvG0, s_p.mvG0N, s_p.mvZ0); for (int k = 0; k < kDcN; k++) s_p.mvC0[k] = g_dbgCnt[k].load();
+            s_p.mvShotA = false; s_p.mvLastT = 0; s_p.mvDt = 0; s_p.mvDtSum = 0; s_p.mvDtMax = 0; s_p.mvDtN = 0; s_p.mvJerk = 0; GpuMeterTotals(s_p.mvG0, s_p.mvG0N, s_p.mvZ0); for (int k = 0; k < kDcN; k++) s_p.mvC0[k] = g_dbgCnt[k].load(); g_dbgTexReq.store(3);
             if (sp.gIdx >= 0) SetVal(s_p.touched, sp.gIdx, sp.gComp, sp.gVal);   // (20/12) vista de depuracion prendida durante el movimiento (se apaga al volver atras)
             s_p.mvFov0 = FovNow(); if (!s_p.gameCam) FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
@@ -1256,7 +1280,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         s_p.mvFrames++;
         { const double nw = Now(); if (s_p.mvLastT > 0) { s_p.mvDt = (nw - s_p.mvLastT) * 1000.0; if (s_p.mvDtN > 10 && s_p.mvDt > 2.0 * s_p.mvDtSum / s_p.mvDtN) s_p.mvJerk++;
             s_p.mvDtSum += s_p.mvDt; s_p.mvDtN++; s_p.mvDtMax = std::max(s_p.mvDtMax, s_p.mvDt); } s_p.mvLastT = nw; }
-        const bool deep = s_p.probe == kPrSss || s_p.probe == kPrLuz;
+        const bool deep = s_p.probe == kPrSss || s_p.probe == kPrLuz || s_p.probe == kPrTodo;
         int on = 0, cand = 0, draws = 0; bool meas = true; std::string photo;
         if (deep && sp.inj && sp.gIdx >= 0 && !s_p.mvShotA && t > 0.35 * dur) {   // (20/12) con una vista prendida: una foto mas, en pleno giro
             s_p.mvShotA = true; wchar_t nm[120]; swprintf(nm, 120, L"%03d_debug_%ls_a.jpg", (int)s_p.si, Slug(sp.label, 50).c_str());

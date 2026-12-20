@@ -355,6 +355,34 @@ static const uint64_t kSunPass[21] = {
     0x68d58aa84c0256f5ULL, 0x7bd80690738f243fULL, 0x9ce9d8463800b399ULL, 0xc33576f12dd818bfULL, 0xca8a31c98b1584acULL,
     0xd5037e255559ea13ULL, 0xf9f5dc3e044ba823ULL };
 SunProbe g_sunProbe; std::atomic<unsigned> g_dbgCnt[kDcN];
+// (20/12, Agustin: "vistas debugs de materiales texturas cargadas, que valores se le dan") las texturas que tiene puestas el PS en un dibujo
+// de cara (0) o de cuerpo (1): tamano, mips y formato de cada ranura. Lo pide la prueba Debug (g_dbgTexReq) y lo lee con DbgTexText()
+std::atomic<int> g_dbgTexReq{0}; static std::mutex s_dbgTexMx; static std::string s_dbgTex[2];
+static const char* DbgFmtName(DXGI_FORMAT f, char* tmp, size_t n) {
+    switch ((int)f) { case 71: return "BC1"; case 72: return "BC1 sRGB"; case 74: return "BC2"; case 77: return "BC3"; case 78: return "BC3 sRGB"; case 80: return "BC4"; case 83: return "BC5"; case 95: return "BC6H"; case 98: return "BC7"; case 99: return "BC7 sRGB";
+    case 28: return "RGBA8"; case 29: return "RGBA8 sRGB"; case 87: return "BGRA8"; case 91: return "BGRA8 sRGB"; case 10: return "RGBA16F"; case 2: return "RGBA32F"; case 24: return "RGB10A2"; case 26: return "R11G11B10F"; case 34: return "RG16F";
+    case 41: return "R32F"; case 54: return "R16F"; case 56: return "R16"; case 61: return "R8"; case 49: return "RG8"; case 39: case 40: case 43: return "profundidad 32"; case 44: case 45: case 46: return "profundidad 24"; }
+    snprintf(tmp, n, "formato %d", (int)f); return tmp;
+}
+static void DbgTexNote(ID3D11DeviceContext* c, int which, UINT idxCount, uint64_t psHash, uint64_t vsHash) {
+    static const struct { int slot; const char* n; } kMod[] = { { 21, "piel real color" }, { 23, "quinta textura / cavidad" }, { 24, "piel real normal" }, { 26, "SSGI" }, { 27, "GTAO" }, { 29, "venas" }, { 30, "sombra por personaje (atlas)" },
+        { 43, "mascara de la boca" }, { 47, "pliegues de la remera" }, { 48, "SSS en textura (difundida)" }, { 49, "SSS en textura (luz)" }, { 62, "grosor / cavidad de la piel" }, { 63, "opacidad del pelo" }, { 64, "rayos" },
+        { 120, "parametros del mod" }, { 123, "musculos / rebote" }, { 126, "datos por vertice del cuerpo" }, { 127, "variantes del cuerpo" } };
+    std::string o; char b[300], t[32];
+    snprintf(b, sizeof b, "  %s: PS %016llx, VS %016llx, %u indices\r\n", which ? "CUERPO (ultimo dibujo de brazo / pierna / torso)" : "CARA (ultimo dibujo de piel de la cara)", (unsigned long long)psHash, (unsigned long long)vsHash, idxCount); o += b;
+    auto one = [&](int slot, const char* name) {
+        ID3D11ShaderResourceView* v = nullptr; c->PSGetShaderResources((UINT)slot, 1, &v); if (!v) return;
+        ID3D11Resource* r = nullptr; v->GetResource(&r); ID3D11Texture2D* tx = nullptr; if (r) r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tx);
+        if (tx) { D3D11_TEXTURE2D_DESC d; tx->GetDesc(&d); const double mb = (double)d.Width * d.Height * ((int)d.Format >= 70 && (int)d.Format <= 84 && (int)d.Format != 77 && (int)d.Format != 78 && (int)d.Format != 83 ? 0.5 : (int)d.Format >= 70 && (int)d.Format <= 99 ? 1.0 : 4.0) * (d.MipLevels > 1 ? 1.33 : 1.0) / 1048576.0;
+            const std::string org = which == 0 ? FaceGenOrigin(v) : std::string();
+            snprintf(b, sizeof b, "    t%-3d %5u x %-5u %2u mips  %-12s ~%5.1f MB  %s%s%s\r\n", slot, d.Width, d.Height, d.MipLevels, DbgFmtName(d.Format, t, sizeof t), mb, name, org.empty() ? "" : " | ", org.c_str()); o += b; tx->Release(); }
+        else { snprintf(b, sizeof b, "    t%-3d (no es una textura 2D)  %s\r\n", slot, name); o += b; }
+        if (r) r->Release(); v->Release(); };
+    for (int sl = 0; sl < 16; sl++) one(sl, "(del juego)");
+    for (auto& m : kMod) one(m.slot, m.n);
+    std::lock_guard<std::mutex> lk(s_dbgTexMx); s_dbgTex[which & 1] = o;
+}
+std::string DbgTexText() { std::lock_guard<std::mutex> lk(s_dbgTexMx); std::string o = s_dbgTex[0] + s_dbgTex[1]; return o.empty() ? "  (todavia no se dibujo ninguna cara ni cuerpo desde que empezo el paso)\r\n" : o; }
 static std::atomic<int> s_sunDraws[21];
 static inline void SunPassNote(uint64_t h) {
     for (int i = 0; i < 21; i++) if (kSunPass[i] == h) { s_sunDraws[i].fetch_add(1, std::memory_order_relaxed); return; }
@@ -1290,7 +1318,8 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                     const int sl = SkinTexPick(ex.id, &scb, &sb, &se); DbgCnt(kDcFaceDraw); if (sl >= 0) DbgCnt(kDcFaceDrawTex);
                     if (scb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &scb); }
                     if (sl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &sb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &se);
-                      d.stSlot = sl; d.stVsB = svs->hash == 0x455eb97bc2c3a958ULL; d.stCnt = t_drawVerts; d.stStart = t_drawStart; d.stBase = t_drawBase; } } }
+                      d.stSlot = sl; d.stVsB = svs->hash == 0x455eb97bc2c3a958ULL; d.stCnt = t_drawVerts; d.stStart = t_drawStart; d.stBase = t_drawBase; }
+                    if ((g_dbgTexReq.load(std::memory_order_relaxed) & 1) && (g_dbgTexReq.fetch_and(~1) & 1)) DbgTexNote(c, 0, t_drawVerts, Ctx(c).ps ? Ctx(c).ps->hash : 0, svs->hash); } }
                 const ShaderEntry* bvs = Ctx(c).vs;
                 if (t_drawKind == 1 && bvs && bvs->repl && !g_cfg.bypass && BrowWanted(c, ex, bvs->hash)) {
                     Remember(c, d, true, true, 26); c->PSSetShaderResources(26, 1, &ex.seedMap);
@@ -1731,6 +1760,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (bsl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &bb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &be); d.btSlot = bsl; d.btPart = bpart; }
         if (bmeas >= 0) d.btMeas = bmeas;
         if (bsl >= 0 || bmeas >= 0) { d.btCnt = t_drawVerts; d.btStart = t_drawStart; d.btBase = t_drawBase; }
+        if (bsl >= 0 || BodyTexPartOf(t_drawVerts) >= 0) if ((g_dbgTexReq.load(std::memory_order_relaxed) & 2) && vs && vs->hash == 0x1c02a92ab4ae3362ULL && (g_dbgTexReq.fetch_and(~2) & 2)) DbgTexNote(c, 1, t_drawVerts, ps ? ps->hash : 0, vs->hash);
         // (15/12 tc7k1c, Agustin: "estos sss tienen mapa para el grosor de la piel?") brazos y manos: grosor, curvatura y cavidad horneados
         // (textures\\pes_body_thick_arm.dds) al buffer de grosor de la piel (t62), como la cara (skinthk.cpp)
         if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1 && SkinThkOn() && BodyTexPartOf(t_drawVerts) == 0) {
