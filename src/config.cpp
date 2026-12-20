@@ -1345,6 +1345,13 @@ void UpdateTimeParams() {
     // de la camara, z estacion, w 1 = de dia con sol real). Antes cada shader lo derivaba a mano de m_view.
     { std::vector<float> L, S; int lf = -1, sf = -2;
       bool lok = NamedCBRead("LightCB", L, &lf) && L.size() >= 8, sok = NamedCBRead("SceneCB", S, &sf) && S.size() >= 120;
+      // (20/12 tc7k1c, log de Agustin 20/12 03:44-03:55 en el Editar: "caras, medida de distancia: 0 leidas, tiradas 400-880") la camara
+      // solo se tomaba con LightCB y SceneCB juntos; en el Editar no hay LightCB, g_eyeValid quedaba en false (o con la camara del
+      // ultimo partido) y facegen nunca leia las medidas: sin distancia, la cara nunca tenia cuadro del SSS en textura. La camara sale
+      // solo de SceneCB
+      if (sok && std::isfinite(S[80]) && std::isfinite(S[81]) && std::isfinite(S[82])) {
+          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true;
+          float py = fabsf(S[21]); if (py > 0.05f && py < 100.f) g_projY = py; }
       if (lok && sok) {
           float lx = L[0], ly = L[1], lz = L[2]; float n = sqrtf(lx * lx + ly * ly + lz * lz);
           // (26/10) el sol (espacio de vista) y la camara tienen que ser del mismo cuadro: si no, el sol en mundo sale girado
