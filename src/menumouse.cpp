@@ -639,7 +639,16 @@ static int VcPageKind(void* win) {   // 1 jugador, 2 comun / ajena, 3 otra del E
     if (s_n < 64) { s_vt[s_n] = vt; s_kind[s_n] = (int8_t)kind; s_n++; Log("mouse en menus: pagina %s (vtable %p) -> camara del visor %s", nm ? nm : "(sin RTTI)", (void*)vt, kind == 1 ? "si (Apariencia / Movimiento del jugador)" : kind == 3 ? "no (otra parte del Editar: vuelve a la del juego)" : "sin cambio"); }
     return kind;
 }
-static bool VcLive() { return s_ok && g_cfg.menuMouse != 0 && g_cfg.menuViewCam != 0 && s_vcPlayer.load() && Now() - s_vcLiveT.load() < 0.3; }
+// (20/12 tc7k1c, Agustin: "crea una vista de debug especifica para el modo editar, animaciones vos move la camara con el mouse, haciendo doble
+// click para el zoom yo te coloco una animacion y vos no tenes que cambiar la animacion con las flechas") la prueba Debug de piernas maneja ESTA
+// camara (la del mouse del visor) sin mouse ni teclas: pide giro / altura / distancia y una zona del cuerpo (como el doble clic) y el suavizado de
+// siempre la lleva. Vale en cualquier pagina del Editar con visor (tambien donde se elige la animacion) y aunque el mouse de los menus este apagado.
+static std::atomic<bool> s_vcTest{false}; static std::atomic<float> s_vcTYaw{0}, s_vcTPitch{0}, s_vcTZoom{1.0f}; static std::atomic<int> s_vcTZone{-1};
+void MenuViewCamTest(bool on, float yaw, float pitch, float zoom, int zone) {
+    s_vcTYaw.store(yaw); s_vcTPitch.store(pitch); s_vcTZoom.store(std::clamp(zoom, 0.12f, 3.0f)); s_vcTZone.store(zone);
+    if (on != s_vcTest.load()) { s_vcTest.store(on); Log("mouse en menus: camara del visor manejada por la prueba Debug de piernas: %s", on ? "si" : "no (vuelve a la del juego)"); }
+}
+static bool VcLive() { return s_ok && ((g_cfg.menuMouse != 0 && g_cfg.menuViewCam != 0 && s_vcPlayer.load()) || s_vcTest.load()) && Now() - s_vcLiveT.load() < 0.3; }
 static void VcReset(const char* why) {
     if (s_vcYaw != 0 || s_vcPitch != 0 || s_vcZoom != 1.0f || s_vcPan[0] != 0 || s_vcPan[1] != 0 || s_vcPan[2] != 0) Log("mouse en menus: camara del visor del Editar vuelve a la del juego (%s)", why);
     s_vcYaw = s_vcPitch = 0; s_vcZoom = s_vcZoomCur = 1.0f; s_vcPan[0] = s_vcPan[1] = s_vcPan[2] = 0;
@@ -676,7 +685,8 @@ bool MenuViewCamLive() { return VcLive(); }
 bool MenuViewCamHint() { return VcLive() && !s_over.load() && !VcInMenu(s_curX.load()); }   // overlay.cpp: la guia de abajo muestra girar / mover / zoom
 // lo llama freecam.cpp hk_SetCam antes de mandar la camara; save = 0x34 bytes desde +0x10 (lo devuelve despues)
 bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save) {
-    if (!s_ok || g_cfg.menuMouse == 0 || g_cfg.menuViewCam == 0 || g_menuOpen.load(std::memory_order_relaxed)) return false;
+    const bool test = s_vcTest.load();
+    if (!s_ok || ((g_cfg.menuMouse == 0 || g_cfg.menuViewCam == 0) && !test) || g_menuOpen.load(std::memory_order_relaxed)) return false;
     const uintptr_t mv = Readable((const void*)kModelView, 8) ? *(const uintptr_t*)kModelView : 0;
     // (15/11 f, Agustin 18:45: "al mover la camara con el mouse se ven errores graficos") antes la camara corrida iba solo en la copia que
     // se manda al render target y despues se devolvia la del juego: el resto del juego (recorte de objetos, sombras, nivel de detalle) seguia
@@ -706,7 +716,7 @@ bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save) {
         if (E->fovW) { memcpy(cam + 0x40, &E->gameFov, 4); E->fovW = false; }
         if (s_dirty) { memcpy(cam + 0x10, s_base, 24); memcpy(s_wrote, s_base, 24); s_dirty = false; Log("mouse en menus: camara del visor: vuelve a la del juego"); } };
     if (!mv) { if (s_vcMv) { VcReset("salio del visor"); s_vcMv = 0; } s_vcPlayer = false; Restore(); return false; }
-    if (!s_vcPlayer.load()) { if (s_vcYawCur != 0 || s_vcPitchCur != 0 || s_vcZoomCur != 1.0f || s_vcPan[0] != 0 || s_vcPan[1] != 0 || s_vcPan[2] != 0) VcReset("fuera de Apariencia"); Restore(); return false; }
+    if (!s_vcPlayer.load() && !test) { if (s_vcYawCur != 0 || s_vcPitchCur != 0 || s_vcZoomCur != 1.0f || s_vcPan[0] != 0 || s_vcPan[1] != 0 || s_vcPan[2] != 0) VcReset("fuera de Apariencia"); Restore(); return false; }
     if (mv != s_vcMv) { VcReset("visor nuevo"); s_vcMv = mv; }
     int proj; memcpy(&proj, s_base + 0x2c, 4); if (proj != 0) return false;
     float pos[3], tgt[3], fov; memcpy(pos, s_base + 0x00, 12); memcpy(tgt, s_base + 0x0c, 12); memcpy(&fov, s_base + 0x30, 4);   // la camara del juego (base)
@@ -728,6 +738,7 @@ bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save) {
     { const int w = s_vcWheel.exchange(0); if (w) { s_vcZoom = std::clamp(s_vcZoom * powf(0.88f, (float)w / 120.0f), 0.12f, 3.0f); static int nz = 0; if (nz++ < 3) Log("mouse en menus: camara del visor: rueda -> distancia x%.2f", s_vcZoom); } }
     { const float to = s_vcOrtho.load() ? 1.0f : 0.0f; if (fabsf(s_vcOrthoCur - to) > 1e-3f) s_vcOrthoCur += (to - s_vcOrthoCur) * std::clamp(8.0f * dt, 0.0f, 1.0f); else s_vcOrthoCur = to; }
     const float pitch0 = asinf(std::clamp(v[1] / d, -1.0f, 1.0f)), yaw0 = atan2f(v[0], v[2]);
+    if (test) { s_vcYaw = s_vcYawCur + remainderf(s_vcTYaw.load() - s_vcYawCur, 6.2831853f); s_vcPitch = s_vcTPitch.load(); s_vcZoom = s_vcTZoom.load(); s_vcFocused = false; s_vcFocusReq = 0; s_vcDYaw = 0; s_vcDPitch = 0; s_vcDPanX = 0; s_vcDPanY = 0; }
     s_vcPitch = std::clamp(s_vcPitch, -1.35f - pitch0, 1.35f - pitch0);   // nunca justo arriba / abajo del jugador
     // lo que se ve sigue al objetivo (arrastrar se siente directo; el doble clic y la vuelta se ven como un movimiento suave)
     const bool busy = s_vcDrag.load() != 0; const float ks = std::clamp((busy ? 30.0f : 9.0f) * dt, 0.0f, 1.0f);
@@ -746,6 +757,19 @@ bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save) {
     auto PanClamp = [&]() { const float pl = sqrtf(s_vcPan[0] * s_vcPan[0] + s_vcPan[1] * s_vcPan[1] + s_vcPan[2] * s_vcPan[2]); if (pl > panMax) for (float& c : s_vcPan) c *= panMax / pl; };
     { const float px = s_vcDPanX.exchange(0), py = s_vcDPanY.exchange(0);   // fraccion del alto de la pantalla
       if (px != 0 || py != 0) { for (int i = 0; i < 3; i++) s_vcPan[i] += (-r[i] * px + u[i] * py) * h; PanClamp(); } }
+    if (test) {   // (20/12) zona del cuerpo pedida por la prueba: el mismo corte que el doble clic (cara del esqueleto; piso = y 0 del visor)
+        const int zn = s_vcTZone.load();
+        if (zn <= 0) { s_vcPan[0] = s_vcPan[1] = s_vcPan[2] = 0; }
+        else { float cp[3]; for (int i = 0; i < 3; i++) cp[i] = tgt[i] + s_vcPanCur[i] + nv[i];
+            const void* lk = nullptr; float fc[3], ffw[3], fup[3]; double age = 99.0;
+            if (ExprFaceFrame(cp, f, &lk, fc, ffw, fup, &age) && age < 1.0 && fc[1] > 0.6f && fc[1] < 2.6f) {
+                // 1 piernas, 2 rodilla, 3 tobillo y media, 4 muslo y short (fraccion de la altura de la cara)
+                static const float kY[5] = { 0.0f, 0.40f, 0.31f, 0.11f, 0.47f };
+                const float P[3] = { fc[0], fc[1] * kY[std::min(zn, 4)], fc[2] };
+                for (int i = 0; i < 3; i++) s_vcPan[i] = P[i] - tgt[i];
+                PanClamp(); }
+            else { static double s_nl = 0; if (now - s_nl > 10.0) { s_nl = now; Log("mouse en menus: prueba de piernas: sin la cara del esqueleto, la zona %d queda sin centrar (solo giro y distancia)", zn); } } }
+    }
     if (s_vcFocusReq.exchange(0)) {   // doble clic
         if (s_vcFocused) {            // ya habia zoom a una zona: volver a la camara del juego (suave)
             s_vcYaw = s_vcPitch = 0; s_vcZoom = 1.0f; s_vcPan[0] = s_vcPan[1] = s_vcPan[2] = 0; s_vcFocused = false; s_vcPulseKind = 0;
@@ -815,7 +839,7 @@ bool MenuViewCamPulse(float* x, float* y, float* age, int* kind) {
     *x = s_vcPulseX.load(); *y = s_vcPulseY.load(); *age = a; *kind = s_vcPulseKind.load(); return true;
 }
 bool MenuViewCamCenter(float* x, float* y) { *x = s_vcCx.load(); *y = s_vcCy.load(); return *x > 0; }   // centro del visor (pixeles)
-bool MenuViewCamWantsHead() { return VcLive(); }   // (15/11 g) exprbones.cpp publica la cara mientras el visor de Apariencia esta a mano
+bool MenuViewCamWantsHead() { return VcLive() || s_vcTest.load(); }   // (15/11 g) exprbones.cpp publica la cara mientras el visor de Apariencia esta a mano
 bool MenuViewCamDragging() { return VcLive() && s_vcDrag.load() != 0; }   // (15/11 e) flechas solo mientras se arrastra
 // cada cuadro (MenuMousePresent): botones y movimiento del mouse para la camara del visor
 static void VcInput() {

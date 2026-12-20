@@ -677,6 +677,7 @@ bool MusclePhysiqueActive();                      // (24/10) el menu Fisico del 
 double MusclePhysiqueAge();                       // (24/10) segundos desde el ultimo cuadro con el menu Fisico activo (1e9 = nunca)
 double MusclePhysiqueSince();                     // segundos desde que se entro al menu Fisico
 std::string MuscleLatestPlayerName();             // nombre del ultimo jugador armado ("" si no hay)
+std::string MuscleLegDebugText(); std::string MuscleLegCsv();   // (20/12 b) musculo.cpp: reloj de los musculos y rodilla / tension / rebote de cada pierna (prueba Debug de piernas)
 float MuscleProfileGet(uint32_t id, int idx, int comp);                          // (24/10) valor propio del jugador o el general
 void MuscleProfileSet(uint32_t id, const char* name, int idx, int comp, float v); // crea el perfil si hace falta; se guarda solo
 int MusclePresetCount(); const char* MusclePresetName(int k); const char* MusclePresetDesc(int k);   // (26/10) tipos de cuerpo
@@ -958,7 +959,7 @@ void KeyInjectOff();
 // (11/11 3icxbh) mouse en los menus nativos del juego (menumouse.cpp): ganchos en el primer Present; la rueda llega por la ventana; cursor para overlay.cpp
 void MotorPagePresent();   // (11/11) motorpage.cpp: filas nativas del Motor en el estudio 3D
 void MotorPageSeen(void* win); bool MotorPageActive(); bool MotorPageIs(void* win); bool MotorPageDrag(void* win, float mx, float my, bool down, bool edge, float tx, float ty, float tw);   // el estudio del Motor esta abierto (lo confirma menumouse.cpp en cada cuadro)
-void MenuMousePresent(); void MenuMouseWheel(int delta); bool MenuMouseCursor(float* x, float* y); bool MenuMouseOverRow(); bool MenuExitButton(float* x, float* y, float* w, float* h, int* state); bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save); bool MenuViewCamMoving(); bool MenuViewCamLive(); bool MenuViewCamOrtho(); void MenuViewCamOrthoButton(float x0, float y0, float x1, float y1); void ZoomIconNote(int dir); bool ZoomIconGet(float* age, int* dir); bool MenuViewCamHint(); bool MenuViewCamPulse(float* x, float* y, float* age, int* kind); bool MenuViewCamCenter(float* x, float* y); bool MenuViewCamDragging(); bool MenuViewCamWantsHead(); HWND OverlayHwnd(); bool MotorPanelOpen();
+void MenuMousePresent(); void MenuMouseWheel(int delta); bool MenuMouseCursor(float* x, float* y); bool MenuMouseOverRow(); bool MenuExitButton(float* x, float* y, float* w, float* h, int* state); bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save); bool MenuViewCamMoving(); bool MenuViewCamLive(); bool MenuViewCamOrtho(); void MenuViewCamOrthoButton(float x0, float y0, float x1, float y1); void ZoomIconNote(int dir); bool ZoomIconGet(float* age, int* dir); bool MenuViewCamHint(); bool MenuViewCamPulse(float* x, float* y, float* age, int* kind); bool MenuViewCamCenter(float* x, float* y); bool MenuViewCamDragging(); bool MenuViewCamWantsHead(); void MenuViewCamTest(bool on, float yaw, float pitch, float zoom, int zone); HWND OverlayHwnd(); bool MotorPanelOpen();
 extern std::atomic<int> g_replacedCount, g_failedCount;
 extern std::vector<std::string> g_compileErrors;
 extern std::mutex g_errMutex;

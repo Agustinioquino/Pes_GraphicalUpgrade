@@ -657,7 +657,7 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
 static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };   // (15/12 tc7k1c) 26 / 27 luz de ambiente por jugador (655)   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
-static const float kV3[] = { 1, 2, 3 }; static const float kV519[] = { 1, 2, 3, 4, 5 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
+static const float kV3[] = { 1, 2, 3 }; static const float kV519[] = { 1, 2, 3, 4, 5, 6, 7 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const float kV526[] = { 3, 4, 5, 6, 7 };   // (15/12 tc7k1c) vistas de la sombra de contacto (Agustin: "y las sombras de contacto?")
 static const DebugParam kDebugParams[] = {
@@ -694,7 +694,7 @@ static const DebugParam kDebugParams[] = {
     { 322, 3, 0.5f, 0.0f, "Franja de la union cuello / cuerpo", "Piel", kV1, 1 },
     { 360, 0, 0.5f, 0.0f, "Teselacion: inflar cara y cuerpo / ver teselacion del cuerpo", "Piel", kV27, 2 },
     { 519, 0, 0.5f, 0.0f, "Cuerpo: ver a traves del torso", "Piel", kV1, 1 },   // (16/11 d9ybe2) pes_debug_cuerpo.hlsli
-    { 519, 2, 0.5f, 0.0f, "Cuerpo: cuadricula de costuras / solo la textura / normal final / tension por grupo / fuerza del relieve", "Piel", kV519, 5 },   // (20/12 tc7k1c) 3-5: aa7d
+    { 519, 2, 0.5f, 0.0f, "Cuerpo: cuadricula de costuras / solo la textura / normal final / tension por grupo / fuerza del relieve / UV: densidad y estiramiento (kit: UV1) / UV2 del kit", "Piel", kV519, 7 },   // (20/12 b) 6 / 7: UV de pierna y media   // (20/12 tc7k1c) 3-5: aa7d
 };
 static const int kDebugN = (int)(sizeof(kDebugParams) / sizeof(kDebugParams[0]));
 int DebugParamCount() { return kDebugN; }

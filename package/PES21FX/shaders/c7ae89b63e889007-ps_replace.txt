@@ -53,6 +53,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_prints.hlsli"   // (08/11) normal map propio de los estampados
 #include "pes_sweat2.hlsli"   // (13/11) SUDOR 2 (x457): camiseta transpirada por jugador + lluvia
 #include "pes_shirtpose.hlsli"   // (15/12 vsm0dc) pliegues segun la pose de cada jugador (t47, filas 723..756)
+#include "pes_debug_cuerpo.hlsli"   // (20/12 b) vistas de UV (z519 = 1 / 6 / 7): cuadricula de la UV1 / UV2 en medias, short y camiseta
 
 
 void main(
@@ -461,6 +462,7 @@ void main(
   o4.xyzw = float4(0,0,0,1);
   o0.xyz = o0.xyz * pesKitCav;   // PES21 kits: oclusion de pliegues
   { float4 D80 = IniParams.Load(int2(80,0)); if (D80.x > 0.5) o0.xyz = float3(pesSvDbg, pesSvDbg * 0.25, 0.08); }   // diagnostico: compresion medida por la fisica
+  o0.xyz = PesDbgKit(IniParams.Load(int2(519,0)), o0.xyz, v2);   // (20/12 b, Agustin: "revisando el uv de la pierna y de la media") vista Debug de la UV del kit
   { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
   o2.z = 0.9607843;   // PES21: marca de kit para la iluminacion de tela (los shaders de luz no usan o2.z en este material)
   return;

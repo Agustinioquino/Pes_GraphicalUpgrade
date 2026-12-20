@@ -878,6 +878,8 @@ void main(
     if (dbm == 3) o0.xyz = normalize(r0.xyz) * 0.5 + 0.5;
     else if (dbm == 4) o0.xyz = dbgAct.x < -0.5 ? float3(0.18, 0.18, 0.18) : dbgAct;
     else if (dbm == 5) o0.xyz = dbgRel < -0.5 ? float3(0.18, 0.18, 0.18) : float3(saturate(dbgRel / 3.0), saturate(lbVein), saturate(lbVM));
+    else if (dbm == 6) { uint dW = 0, dH = 0; g_tex_diffuse.GetDimensions(dW, dH); o0.xyz = PesDbgUvDensity(v2.xy, hpDUx, hpDUy, hpDPx, hpDPy, (float)max(dW, 1u), pR.w > 0.5); }   // (20/12 b) densidad y estiramiento de la UV
+    else if (dbm == 7) o0.xyz = float3(0.12, 0.12, 0.12);   // (20/12 b) UV2 del kit: la piel en gris
   }
   o0.w = 1;
   r0.w = abs(r0.x) + abs(r0.y);

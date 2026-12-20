@@ -572,6 +572,10 @@ static void MuscleClothPresent(const Fac* fac, bool on, const MzOwn* own, int nO
 static void EffortPresent();   // (02/11) venas por esfuerzo (mas abajo)   // (25/10) tabla para la fisica de la ropa (mas abajo)
 static float s_slotTv[kCharSlots] = {};   // (26/10) variante de los personajes con valores propios (para la ropa)
 // (26/10 b) respiracion por personaje (en Present): agitacion por la velocidad del nodo, fase y amplitud
+// (20/12 tc7k1c, Agustin: "hay muchos problemas de las piernas crea una vista de debug especifica para el modo editar") reloj que usaron los
+// musculos en el ultimo cuadro (para la prueba Debug de piernas): 0 reloj real (sin reloj del juego), 1 partido, 2 repeticion (esqueleto movido),
+// 3 cuadro a mano, 4 quieto (x del reloj quieta y esqueleto sin moverse: todo congelado), 5 repeticion para atras
+static int s_clkMode = -1; static float s_clkDt = 0.0f, s_clkZRate = 1.0f;
 static void LegMoments(float dt);   // (08/11) apoyo / empuje / frenada / patada / salto / caida por pierna (mas abajo)
 static void LegSprings(float dt);   // (20/12) rebote de la pierna (mas abajo)
 static void UpdateDynamics() {
@@ -609,8 +613,10 @@ static void UpdateDynamics() {
             const bool manual = moved && (t - zT) > (std::max)(1.5, 1.5 / (double)zRate);
             dt = !moved ? 0.0f : manual ? (1.0f / 30.0f) : (float)std::clamp(dt * zRate, 0.0f, 0.1f);
             s_dynRev = moved && (zDir < 0 || manual);
-        }
-      } }
+            s_clkMode = !moved ? 4 : manual ? 3 : zDir < 0 ? 5 : 2; s_clkZRate = zRate;
+        } else s_clkMode = 1;
+      } else s_clkMode = 0; }
+    s_clkDt = dt;
     s_dynAcc += dt; if (s_dynAcc > 3600.0) s_dynAcc -= 3600.0;
     s_dynT = (float)s_dynAcc;   // (20/12) la respiracion con el mismo tiempo (antes reloj real: respiraba sobre la imagen en pausa)
     const float kb = s_dynK[1], kag = std::clamp(g_cfg.live[263][2], 0.0f, 2.0f);
@@ -1795,5 +1801,50 @@ void ShirtPoseFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con 
     for (int i = 0; i < kMax; i++) { float* w = p[kFirst + i];
         if (i < m) { w[0] = out[i].x; w[1] = out[i].z; w[2] = out[i].a; w[3] = out[i].b; } else w[0] = w[1] = w[2] = w[3] = 0.0f; }
     p[kHead][0] = (float)m; p[kHead][1] = m > 0 ? 1.0f : 0.0f; p[kHead][2] = dbgFlex; p[kHead][3] = dbgTw;
+}
+
+// (20/12 tc7k1c, Agustin: "hay muchos problemas de las piernas crea una vista de debug especifica para el modo editar") estado de los
+// musculos de la pierna para la prueba Debug de piernas (pruebacompleta.cpp DeepText): reloj usado, y por personaje con piernas medidas
+// la flexion de la rodilla, la tension de cada grupo y el rebote de las 12 masas (mm). Lectura sin candado (solo para el informe).
+std::string MuscleLegDebugText() {
+    static const char* kClk[] = { "reloj real (no hay reloj del juego)", "partido (reloj del juego corriendo)", "repeticion (corre solo si el esqueleto se mueve)",
+        "cuadro a mano (1/30 s por cuadro movido)", "QUIETO: x del reloj quieta y el esqueleto no se movio -> musculos y rebote congelados", "repeticion para atras (sin golpes del resorte)" };
+    static const char* kMn[12] = { "vasto interno", "vasto externo", "recto anterior", "sartorio", "biceps femoral", "semitendinoso", "gemelo interno", "gemelo externo",
+        "soleo", "tibial anterior", "peroneos", "aductores" };
+    std::string o; char b[700];
+    snprintf(b, sizeof b, "  reloj de los musculos: %s | dt del ultimo cuadro %.4f s | ritmo de la repeticion %.2f | fila 157 (reloj) x %.3f w %.0f | respiracion t %.2f s\r\n",
+        s_clkMode >= 0 && s_clkMode <= 5 ? kClk[s_clkMode] : "(todavia no corrio)", s_clkDt, s_clkZRate, g_cfg.live[157][0], g_cfg.live[157][3], s_dynT); o += b;
+    int alive = 0; for (int i = 0; i < kCharSlots; i++) if (s_slotAlive[i]) alive++;
+    snprintf(b, sizeof b, "  personajes reconocidos %d (los que no: esqueletos sin personaje, sin rebote ni tension por jugador)\r\n", alive); o += b;
+    int shown = 0;
+    for (int i = 0; i < kCharSlots + kDynFb && shown < 4; i++) {
+        const DynState& d = s_dyn[i];
+        if (!d.thOk[0] && !d.thOk[1]) continue;
+        shown++;
+        if (i < kCharSlots) snprintf(b, sizeof b, "  personaje %d%s%s%s: %s, velocidad %.2f m/s, agitado %.2f\r\n", i, s_slotInfo[i].name[0] ? " (" : "", s_slotInfo[i].name, s_slotInfo[i].name[0] ? ")" : "",
+            s_slotAlive[i] ? "vivo" : "NO VIVO", d.spd, d.ex);
+        else snprintf(b, sizeof b, "  esqueleto sin personaje (lugar %d): sin rebote (el rebote solo corre en personajes reconocidos)\r\n", i - kCharSlots);
+        o += b;
+        for (int sd = 0; sd < 2; sd++) {
+            float mx = 0.0f; int km = -1;
+            for (int k = 0; k < 12; k++) { const float* j = d.jJ[sd][k]; const float l = sqrtf(j[0] * j[0] + j[1] * j[1] + j[2] * j[2]); if (l > mx) { mx = l; km = k; } }
+            snprintf(b, sizeof b, "    pierna %s: medida %s / %s, rodilla %.2f (velocidad %.2f), tension cuadriceps %.2f isquios %.2f gemelo %.2f, rebote %s, mayor corrimiento %.2f mm (%s)\r\n",
+                sd == 0 ? "izquierda" : "derecha", d.thOk[sd] ? "muslo si" : "muslo NO", d.shOk[sd] ? "pierna si" : "pierna NO", d.kf[sd], d.kv[sd], d.act[sd][0], d.act[sd][1], d.act[sd][2],
+                d.jOk[sd] ? "corriendo" : "sin arrancar", mx * 1000.0f, km >= 0 ? kMn[km] : "-"); o += b;
+        }
+    }
+    if (!shown) o += "  NINGUNA PIERNA MEDIDA: el rebote y la tension por grupo no tienen datos (las piernas quedan como en reposo)\r\n";
+    return o;
+}
+// una fila para sonda.csv (la primera pierna medida): reloj, dt, y por pierna rodilla, tension de cuadriceps / isquios / gemelo y mayor rebote (mm)
+std::string MuscleLegCsv() {
+    char b[400]; int at = -1;
+    for (int i = 0; i < kCharSlots + kDynFb; i++) if (s_dyn[i].thOk[0] || s_dyn[i].thOk[1]) { at = i; break; }
+    if (at < 0) { snprintf(b, sizeof b, "%d,%.4f,,,,,,,,,,", s_clkMode, s_clkDt); return b; }
+    const DynState& d = s_dyn[at]; float mx[2] = { 0.0f, 0.0f };
+    for (int sd = 0; sd < 2; sd++) for (int k = 0; k < 12; k++) { const float* j = d.jJ[sd][k]; mx[sd] = (std::max)(mx[sd], sqrtf(j[0] * j[0] + j[1] * j[1] + j[2] * j[2])); }
+    snprintf(b, sizeof b, "%d,%.4f,%.3f,%.2f,%.2f,%.2f,%.2f,%.3f,%.2f,%.2f,%.2f,%.2f", s_clkMode, s_clkDt,
+        d.kf[0], d.act[0][0], d.act[0][1], d.act[0][2], mx[0] * 1000.0f, d.kf[1], d.act[1][0], d.act[1][1], d.act[1][2], mx[1] * 1000.0f);
+    return b;
 }
 } // namespace fx
