@@ -616,7 +616,7 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
       else if (q > 527.5 && q < 599.5) {   // tension por grupo en o1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
         float na = round((p[0].o1.y - 2.0) * 1024.0);
         float3 act = (p[0].o1.y > 1.99 && p[0].o1.y < 2.6) ? float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0 : float3(0.3, 0.3, 0.3);
-        hh = PesLegH(pm, fmod(q - 528.0, 8.0) / 7.0, saturate(act), crz);
+        hh = PesLegH(pm, (fmod(q - 528.0, 8.0) + saturate(((c0z - 7.0) * 1200.0 - q) / 0.45)) / 7.0, saturate(act), crz);   // (20/12 b) rodilla sin escalones (arrugas v2)
         hb = 0.0006 * PesLegFade(pm);
       }
       float dGr = IniParams.Load(int2(172, 0)).x; dGr = dGr > 0.01 ? clamp(dGr, 0.0, 3.0) : 1.0;
