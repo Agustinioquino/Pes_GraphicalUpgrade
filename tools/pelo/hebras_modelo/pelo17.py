@@ -26,13 +26,42 @@ WH = nz(np.array([-0.12, 0.70, -0.70]))                                # remolin
 # la cabeza no es una esfera: radio del cuero cabelludo en cada direccion = el de la PIEL de la cabeza (sin las orejas)
 SC = SP[(SP[:, 1] > 1.60) & ~((np.abs(SP[:, 0]) > 0.072) & (SP[:, 1] < 1.735))]
 KUS = cKDTree(nz(SC - C0)); RSC = np.linalg.norm(SC - C0, axis=1)
-def Rs(u):
+def Rs_viejo(u):
     _, j_ = KUS.query(u, k=16, workers=-1); return np.median(RSC[j_], axis=1)
+# (21/12 00:30 local, Agustin: "revisar que no quede pelo flotando ni capas por debajo sin pelo") MEDIDO con revisar19.py: 5481 raices
+# quedaban de 2 a 6 mm AFUERA de la piel (detras y arriba de la oreja y en la nuca): el radio de arriba es la mediana de 16 vertices
+# vecinos de una malla de pocos poligonos y sin la zona de la oreja, y ahi da de mas. Ahora la piel es la malla EXACTA:
+# - radio del cuero por direccion = rayo desde el centro contra la piel sin las orejas (tabla de 0.5 grados);
+# - cada raiz va al punto mas cercano de esa piel, hundida 0.4 mm (como las de la v13 que estaban bien);
+# - despues ninguna hebra queda a menos de 1.2 mm ni a mas de 24 mm de la piel (medido contra los triangulos, no contra vertices).
+import trimesh
+from scipy.ndimage import distance_transform_edt, map_coordinates
+_vs, _fs, _o = [], [], 0
+for i_ in (1, 2, 3): _vs.append(fm[i_]['pos'].astype(np.float64)); _fs.append(fm[i_]['faces'] + _o); _o += len(fm[i_]['pos'])
+SKM = trimesh.Trimesh(np.concatenate(_vs), np.concatenate(_fs), process=False)
+_ev = (np.abs(SKM.vertices[:, 0]) > 0.072) & (SKM.vertices[:, 2] > 0.030) & (SKM.vertices[:, 2] < 0.085) & (SKM.vertices[:, 1] > 1.640) & (SKM.vertices[:, 1] < 1.722)
+SKH = trimesh.Trimesh(SKM.vertices, SKM.faces[~_ev[SKM.faces].any(1)], process=False)          # sin las orejas
+def skin_out(M, Q):
+    """punto mas cercano de la malla M, distancia con signo (+ afuera) y normal hacia afuera"""
+    c, d, tri = trimesh.proximity.closest_point(M, Q); nf = M.face_normals[tri]
+    nf = np.where(((M.triangles_center[tri] - C0) * nf).sum(1)[:, None] < 0, -nf, nf)
+    return c, ((Q - c) * nf).sum(1), nf
+_la = np.radians(np.arange(-90, 90.01, 0.5)); _lo = np.radians(np.arange(-180, 180.01, 0.5)); _LA, _LO = np.meshgrid(_la, _lo, indexing='ij')
+_U = np.stack([np.sin(_LO) * np.cos(_LA), np.sin(_LA), -np.cos(_LO) * np.cos(_LA)], -1).reshape(-1, 3)      # costura adelante (sin pelo)
+_loc, _ir, _ = SKH.ray.intersects_location(np.tile(C0, (len(_U), 1)), _U, multiple_hits=True)
+_dh = np.linalg.norm(_loc - C0, axis=1); _R = np.zeros(len(_U)); np.maximum.at(_R, _ir, np.where(_dh < 0.16, _dh, 0)); _R = _R.reshape(_LA.shape)
+_j = distance_transform_edt(_R <= 0, return_distances=False, return_indices=True); RGRID = _R[_j[0], _j[1]]      # agujeros (oreja, cuello): el vecino
+def Rs(u):
+    la = np.degrees(np.arcsin(np.clip(u[..., 1], -1, 1))); lo = np.degrees(np.arctan2(u[..., 0], -u[..., 2]))
+    return map_coordinates(RGRID, [(la.ravel() + 90) * 2, (lo.ravel() + 180) * 2], order=1, mode='nearest').reshape(la.shape)
 # muchas "raices" de la v13 no estaban en el cuero: eran el principio de hebras calcadas de las tarjetas, en el aire dentro del copete
 # (hasta 4 cm arriba). Cada raiz va a la piel, en su misma direccion desde el centro.
-R0r = np.linalg.norm(r0 - C0, axis=1); dR = R0r - Rs(u0)
+R0r = np.linalg.norm(r0 - C0, axis=1); dR = R0r - Rs_viejo(u0)
 mv = (dR > 0.0015) | (dR < -0.004); print('raices llevadas a la piel: %d de %d (estaban hasta %.1f mm afuera)' % (mv.sum(), ns, dR.max() * 1000))
-r0 = np.where(mv[:, None], C0 + u0 * (Rs(u0) + 0.0003)[:, None], r0); R0r = np.linalg.norm(r0 - C0, axis=1)
+r0 = np.where(mv[:, None], C0 + u0 * (Rs_viejo(u0) + 0.0003)[:, None], r0); R0r = np.linalg.norm(r0 - C0, axis=1)
+_c, _d, _n = skin_out(SKH, r0); _fix = np.abs(_d + 0.0004) > 0.0006
+print('raices llevadas a la piel exacta: %d (estaban de %.1f a %.1f mm de la piel)' % (_fix.sum(), _d.min() * 1000, _d.max() * 1000))
+r0 = np.where(_fix[:, None], _c - 0.0004 * _n, r0); u0 = nz(r0 - C0); R0r = np.linalg.norm(r0 - C0, axis=1)
 dR0 = R0r - Rs(u0)
 # ---- zonas por raiz
 ny = u0[:, 1]; nzf = u0[:, 2]
@@ -89,6 +118,11 @@ if MECH:
     cross = (rngM.random(ns) < 0.06) & ~stray
     dirx = dn * np.radians(16 * wTop + 8 * (1 - wTop)) + cross * rngM.normal(0, np.radians(28), ns) + stray * rngM.normal(0, np.radians(35), ns)
     print('mechones: %d grandes, %d chicos; pelos sueltos %d, cruzados %d' % (ng, ng2, stray.sum(), cross.sum()))
+    # (21/12, "ni capas por debajo sin pelo") revisar19.py encontro 38-58 celdas con 4 a 17 mm de AIRE debajo del copete de adelante: la
+    # altura de cada hebra iba de 0.39 a 1 del maximo (raiz cuadrada de 0.15..1) y ninguna viajaba cerca del cuero. Ahora 0.03..1 con mas
+    # hebras abajo (potencia 0.75): debajo del copete hay pelo acostado, como en un peinado real.
+    hbase = wTop * (0.0125 + 0.0105 * front - 0.0045 * crown) + (1 - wTop) * (0.0045 - 0.0017 * low)
+    hmax = hbase * rngM.uniform(0.03, 1.0, ns) ** 0.75
 wavA = rng.uniform(0.0004, 0.0011, ns) * (0.4 + 0.6 * wTop); wavF = rng.uniform(1.0, 2.2, ns); wavP = rng.uniform(0, 6.283, ns)
 flick = front * wTop * rng.uniform(0.0, 1.0, ns) ** 2                  # flequillo: la punta se levanta un poco
 droop = rng.uniform(0.25, 0.5, ns) * (0.5 + 0.5 * wTop)
@@ -98,7 +132,8 @@ s = np.linspace(0, 1, NS)
 P = np.zeros((ns, NS, 3)); u = u0.copy(); ang = np.zeros(ns)
 dev = gdev[grp]
 if MECH:
-    dev = dev + dirx[:, None]; lift = lift * np.where(stray, rngM.uniform(1.2, 1.6, ns), 1.0); hmax = hmax * np.where(stray, 1.25, 1.0)
+    dev = dev + dirx[:, None]; lift = lift * np.where(stray, rngM.uniform(1.15, 1.4, ns), 1.0); hmax = hmax * np.where(stray, 1.12, 1.0)
+    lift = np.minimum(lift, np.radians(75))                            # un suelto del frente pasaba de 90 grados: tan < 0 y la hebra se iba al infinito
 for k in range(NS):
     sk = s[k]
     h = hmax * (1 - np.exp(-sk * L * np.tan(lift) / np.maximum(hmax, 1e-4))) * (1 - droop * sm(0.55, 1.0, sk)) + flick * 0.003 * sm(0.6, 1.0, sk)   # punta peinada: se apoya sobre las de abajo
@@ -130,6 +165,13 @@ for it in range(3):
     Q = P[:, 1:].reshape(-1, 3); _, ki = SKT.query(Q, workers=-1); d = ((Q - SP[ki]) * SN[ki]).sum(1)
     near = np.linalg.norm(Q - SP[ki], axis=1) < 0.012
     push = np.where(near & (d > -0.004), np.minimum(np.maximum(0.0012 - d, 0), 0.004), 0)[:, None] * SN[ki]; P[:, 1:] = (Q + push).reshape(ns, NS - 1, 3)   # solo cerca de la superficie
+# (21/12) contra la piel EXACTA: nada a menos de 1.2 mm (salvo el arranque, que sale de la raiz hundida) ni a mas de 24 mm
+for it in range(3):
+    Q = P[:, 1:].reshape(-1, 3); c_, d_, n_ = skin_out(SKM, Q)
+    lo_ = np.tile(np.minimum(0.0012, s[1:] * L[:, None].max() * 0 + 0.0012 * np.minimum(s[1:] * 8, 1.0))[None], (ns, 1)).reshape(-1)   # sube en el primer octavo de la hebra
+    mv_ = np.clip(lo_ - d_, 0, 0.012) - np.clip(d_ - 0.024, 0, None)
+    P[:, 1:] = (Q + mv_[:, None] * n_).reshape(ns, NS - 1, 3)
+print('altura sobre la piel despues: min %.2f  p50 %.1f  max %.1f mm' % (d_.min() * 1000, np.median(d_) * 1000, d_.max() * 1000))
 # ---- rearmar los vertices con los nodos que tiene cada hebra
 oV = np.empty_like(V); oN = np.empty_like(N); oT = A['T'].copy()
 for i in range(ns):
@@ -146,9 +188,30 @@ for i in range(ns):
     oN[a:a + 2 * m:2] = X * 0.876216 - hu * 0.481919; oN[a + 1:a + 2 * m:2] = X * 0.876216 + hu * 0.481919
     oT[a:a + 2 * m:2, :3] = hu; oT[a + 1:a + 2 * m:2, :3] = hu
 A['V'], A['N'], A['T'] = oV.astype(V.dtype), oN.astype(N.dtype), oT.astype(A['T'].dtype)
+# (21/12) entre dos nodos la hebra es recta: en una hebra de pocos nodos la cuerda cortaba la curva de la frente (hasta 3 mm adentro).
+# Se mide el medio de cada tramo y, si queda adentro, se corren afuera los dos nodos del tramo (no la raiz).
+_s2v = np.repeat(np.arange(ns), nn)
+for it in range(3):
+    _cn = (oV[0::2] + oV[1::2]) / 2; _same = _s2v[1:] == _s2v[:-1]; _mid = (_cn[1:] + _cn[:-1]) / 2
+    _same[np.r_[0, np.cumsum(nn)[:-1]]] = False                     # el tramo que sale de la raiz hundida no cuenta
+    _, _dm, _nm = skin_out(SKM, _mid[_same]); _def = np.clip(0.0008 - _dm, 0, 0.004)
+    if (_def > 0).sum() == 0: break
+    _sh = np.zeros_like(_cn); _jj = np.flatnonzero(_same)
+    np.add.at(_sh, _jj, _def[:, None] * _nm); np.add.at(_sh, _jj + 1, _def[:, None] * _nm)
+    _sh[np.r_[0, np.cumsum(nn)[:-1]]] = 0                                # la raiz queda
+    oV[0::2] += _sh; oV[1::2] += _sh
+    print('tramos que cortaban la piel corregidos: %d (el peor %.1f mm)' % ((_def > 0).sum(), _def.max() * 1000))
+A['V'] = oV.astype(V.dtype)
+if os.environ.get('DBG'): np.savez('/tmp/ds/dbg_p.npz', P=P, L=L, r0=r0, nn=nn, st=st, oV=oV, isnan=np.isnan(P).any((1,2)))
 # hebras sueltas que quedaron SOBRE LA FRENTE (raiz aislada, adelante y debajo del nacimiento del pelo): se sacan
 KR0 = cKDTree(r0); cnt = np.array([len(x) for x in KR0.query_ball_point(r0, 0.004)])
 drop = (cnt <= 3) & (u0[:, 2] > 0.2)
+# (21/12) y las que quedarian flotando: raiz a mas de 1 mm de la piel, o un nodo a mas de 5.5 mm de cualquier otra hebra (pelo solo en el aire)
+_cn = (oV[0::2] + oV[1::2]) / 2; _s2 = np.repeat(np.arange(ns), nn); _, _dr, _ = skin_out(SKM, r0)
+_dd, _ii = cKDTree(_cn).query(_cn, k=24, workers=-1); _dd = np.where(_s2[_ii] != _s2[:, None], _dd, 1e9)
+_lone = np.zeros(ns, bool); _lone[np.unique(_s2[_dd.min(1) > 0.0055])] = True
+print('hebras flotando sacadas: raiz fuera de la piel %d, solas en el aire %d' % ((_dr > 0.001).sum(), _lone.sum()))
+drop |= (_dr > 0.001) | _lone
 if drop.any():
     kv = np.ones(n, bool)
     for i in np.flatnonzero(drop): kv[st[i]:en[i]] = False

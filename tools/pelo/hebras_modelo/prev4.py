@@ -150,11 +150,12 @@ EUM=np.array([0.419,0.697,1.37],np.float32); PHM=np.array([0.187,0.4,1.05],np.fl
 FC_CH=5.969-0.215*0.3+2.532*0.3**2-10.73*0.3**3+5.574*0.3**4+0.245*0.3**5
 COLORES={'negro':(8.0,0.0),'castano_oscuro':(2.2,0.15),'castano':(1.3,0.10),'castano_claro':(0.65,0.10),'rubio':(0.22,0.06),
          'pelirrojo':(0.20,1.15),'canoso':(1.6,0.10)}                  # (eumelanina, feomelanina); canoso = 45 % de hebras sin pigmento
-def hair_dom(sc,Ld,C,px=0.35e-3,half=0.21,mask=None,bias=0.4e-3):
+def hair_dom(sc,Ld,C,px=0.35e-3,half=0.21,mask=None,bias=None):
     """mapa de opacidad desde la direccion Ld (unitaria, hacia la luz). Cada triangulo de pelo suma area x seno(hebra, luz) / area del
     texel (= pelos cruzados) en el texel y la capa que le toca; el borde se ablanda 0.7 texel (sin escalones ni azar: no vibra).
     Devuelve n(P): pelos entre la luz y los puntos P."""
     from scipy.ndimage import map_coordinates
+    if bias is None: bias=float(os.environ.get('DOMB','1.0'))*1e-3        # el pelo de al lado (mismo mechon, misma altura) no le hace sombra
     up=np.array([0,1.0,0]) if abs(Ld[1])<0.95 else np.array([1.0,0,0]); xx=nz(np.cross(up,Ld)); yy=np.cross(Ld,xx); RL=np.stack([xx,yy,Ld])
     Wd=int(2*half/px); hf=(sc.K==1)&(~sc.PEL if mask is None else mask); F=sc.F[hf]
     q=((sc.V-C)@RL.T).astype(np.float32); p0,p1,p2=q[F[:,0]],q[F[:,1]],q[F[:,2]]
@@ -199,7 +200,7 @@ def hair_sigma(hc,jit,ispel=None,isbar=None):
     else:
         r=float(os.environ.get('PHEO','0.0'))
         if isbar is not None: r=np.where(isbar,float(os.environ.get('PHEO_BAR','0.25')),r)   # la barba de Messi es mas rojiza que el pelo
-        ce=float(os.environ.get('KCE','2.0'))*sY/(0.697+r*0.4); cp=r*ce
+        ce=float(os.environ.get('KCE','1.3'))*sY/(0.697+r*0.4); cp=r*ce
     return (ce[...,None]*EUM+cp[...,None]*PHM).astype(np.float32)
 def hair_light3(T,N,V,L,sa,jit,visSk,n,rough=0.30,db=0.7):
     """luz del pelo con dispersion doble (ver arriba). sa = absorcion RGB, n = pelos cruzados hacia el sol (mapa de opacidad), visSk =
@@ -370,7 +371,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             hms=np.zeros(m.shape+(3,),np.float32); hms[hm_]=hair_ms_color(saH)
             # ambiente = dispersion multiple (color de la melanina) + REFLEJO BLANCO del cielo en la cuticula (lobulo R, ~8 % entre los dos
             # lados: a_f + a_b de un pelo opaco en la tabla). En pelo oscuro el reflejo pesa mas que el color: por eso se ve castano y no rojo.
-            kRA=float(os.environ.get('KRA','0.08')); rA=(dual_tab()['af'][-1]+dual_tab()['ab'][-1])/0.082*kRA
+            kRA=float(os.environ.get('KRA','0.14')); rA=(dual_tab()['af'][-1]+dual_tab()['ab'][-1])/0.082*kRA
             colH=sunH*sunc+(hms+rA)*Ea*1.6*ambC
             if sc.PEL.any() and os.environ.get('PELF','1')=='1':
                 ispel=ispelA; sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True); sc._pel=(ispel,sP*sunc+hc*Ea*0.25)
@@ -433,6 +434,11 @@ VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,c
        'pelo_entero_atras':dict(yaw=180,pitch=-5,sunAz=150,sunEl=42,fpx=1450,cy=1.74,cz=0.02),
        'pelo_entero_tres_cuartos_atras':dict(yaw=-140,pitch=-8,sunAz=-120,sunEl=40,fpx=1450,cy=1.74,cz=0.03),
        'pelo_entero_arriba':dict(yaw=10,pitch=-55,sunAz=-30,sunEl=55,fpx=1450,cy=1.76,cz=0.04),
+       'final_mundial_3q':dict(yaw=-62,pitch=-3,sunAz=-40,sunEl=55,fpx=1500,cy=1.70,cz=0.05),      # (21/12) como la foto de la final del Mundial (19/7/2026)
+       'barba_final_3q':dict(yaw=-62,pitch=-2,sunAz=-40,sunEl=55,fpx=2800,cy=1.655,cz=0.08),
+       'cejas_final_3q':dict(yaw=-45,pitch=-3,sunAz=-40,sunEl=55,fpx=4200,cy=1.722,cz=0.12),
+       'flequillo_desde_abajo':dict(yaw=20,pitch=22,sunAz=-25,sunEl=42,fpx=2400,cy=1.775,cz=0.11),      # (21/12) el flequillo mirado desde abajo: aire debajo?
+       'nuca_y_oreja':dict(yaw=115,pitch=-2,sunAz=120,sunEl=38,fpx=2200,cy=1.70,cz=0.02),              # detras de la oreja y nuca: pelo flotando?
        'pelusa_zoom_frente':dict(yaw=-75,pitch=-3,sunAz=105,sunEl=20,fpx=8000,cy=1.745,cz=0.16,expo=0.9),   # (21/12) borde de la frente de cerca
        'barba_contraluz':dict(yaw=24,pitch=-2,sunAz=150,sunEl=28,fpx=3000,cy=1.64,cz=0.08,expo=0.85),
        'cejas_sol_bajo_de_costado':dict(yaw=14,pitch=-4,sunAz=-80,sunEl=22,fpx=4400,cy=1.722,cz=0.12),
