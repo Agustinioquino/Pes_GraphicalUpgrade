@@ -15,7 +15,11 @@ from pesos import transfer
 import caras
 from exportar import fill_streams
 FPK = '/home/user/w/piernas/fpk/'
-TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588}   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
+TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625}   # (21/12 07:48, Agustin eligio en la imagen de opciones: corta 1, normal 4, larga 7 = 19 / 37 / 52 cm sobre el tobillo; antes 0.350 / 0.512 / 0.588)
+# (21/12 07:48, Agustin: "la 7 tenga cierta caida y aprete mas mientras la mas baja suelta mas el pie") calce por largo:
+# (cuanto puentea la tela, holgura x, tobillo x, caida del puno atras en m)
+CALCE = {'short': (0.85, 1.15, 1.045, 0.0), 'middle': (0.85, 1.0, 1.0, 0.0), 'long': (0.55, 0.72, 0.985, 0.009)}
+#   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -116,22 +120,23 @@ def side_sock(side, ln, sockm, tobm=None):
         thick = np.where(rho < 1, GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.35, 1 - rho)), 0.0)
         X = np.maximum(X, np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick, 0.0))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
-    X = X + 0.85 * (BR - X)
+    KH, KG, KT, CAI = CALCE[ln]
+    X = X + KH * (BR - X)
     sm = gaussian_filter(X, (1.6, 1.6), mode=('nearest', 'wrap'))      # (21/12 06:30, Agustin: "no se percibe la canillera por debajo") antes (2.5, 2.0)
-    tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016
+    tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016 * KG
     if ln != 'short':
         # (21/12 07:4x, Agustin: "no se percibe la canillera por debajo") el suavizado de arriba borraba el canto de la placa. La placa es
         # dura: vuelve entera despues del suavizado (canto de GUARD_BORDE del grosor) y la tela solo la puentea: tirante de costado
         # (envolvente por anillo) y una carpa corta hacia arriba y abajo (1 anillo).
-        placa = np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick + 0.0016, 0.0)
+        placa = np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick + 0.0016 * KG, 0.0)
         t2 = np.maximum(tgt, placa); t2 = np.maximum(t2, gaussian_filter(t2, (0.9, 0.0), mode='nearest'))
-        B2 = np.array([hull_r(x, th) for x in t2]); tgt = t2 + 0.85 * (B2 - t2)
+        B2 = np.array([hull_r(x, th) for x in t2]); tgt = t2 + KH * (B2 - t2)
     # (21/12) la pierna esta modelada entera hasta el corte del pie: la media la sigue desde 0.185; mas abajo pasa a la de Konami (tobillo
     # que calza en el botin). Antes la mezcla con la de Konami llegaba hasta 0.30 (media canilla con forma ajena a la pierna).
     w = ss(0.135, 0.185, ys)[:, None]
-    R = (1 - w) * RK + w * tgt
+    R = (1 - w) * RK * KT + w * tgt
     wc = ss(0.16, 0.19, ys)[:, None]
-    R = R + wc * np.maximum(0, ENV + 0.0018 - R)
+    R = R + wc * np.maximum(0, ENV + 0.0018 * KG - R)
     # (15/12 v3, Agustin: "pliegues reales en el modelo") pliegues en la malla: el mismo diseno que el mapa (pliegues_medias.py),
     # ensanchados GEO_BLUR para los anillos de 4-5 mm; el mapa de relieve lleva solo lo fino que falta
     import pliegues_medias as PL
@@ -143,7 +148,7 @@ def side_sock(side, ln, sockm, tobm=None):
     Yg = np.repeat(ys[:, None], NS, 1)
     dh = PL.height(ln, Yg.ravel(), TF.ravel(), R.ravel(), sd, PL.rng_for(ln, sd), blur=PL.GEO_BLUR, geo=True).reshape(R.shape) / 1000
     R = R + dh
-    R = R + ss(0.16, 0.19, ys)[:, None] * np.maximum(0, ENV + 0.0014 - R)      # donde hay piel la tela no la atraviesa
+    R = R + ss(0.16, 0.19, ys)[:, None] * np.maximum(0, ENV + 0.0014 * KG - R)      # donde hay piel la tela no la atraviesa
     # (21/12, Agustin: "no me gusta el doblez de la manga de la media, se ve poco realista") PUNO DOBLADO v2. Antes: banda cilindrica
     # perfecta con un cordon redondo abajo (parecia un cano). Ahora, como una vuelta de tejido doble: el borde de abajo CUELGA 1 mm por
     # debajo de donde nace (labio con sombra propia: el anillo de la media sube 2.2 mm por dentro y el del labio baja 1 mm), grosor de
@@ -157,6 +162,9 @@ def side_sock(side, ln, sockm, tobm=None):
     wt = onda(0.0010, ((1, 0.50), (2, 0.35), (4, 0.20)), TF[-1])                  # alto del borde de arriba
     gro = 1.0 + onda(0.10, ((2, 0.4), (3, 0.4), (6, 0.25)), TF[ih])               # grosor de la vuelta
     lab = np.clip(onda(0.00045, ((4, 0.3), (7, 0.4), (11, 0.3)), TF[ih]), -0.0002, None)   # labio abierto en ondas cortas
+    # caida: la vuelta de la larga baja por atras de la rodilla (la tela cede donde la pierna dobla) y arrastra lo de abajo
+    cai_ = lambda TFr: -CAI * np.exp(-((np.abs(TFr) - np.pi) / 1.15) ** 2)
+    wt = wt + cai_(TF[-1])
     u = (ys - hem) * 1000
     KU = [-6.0, -3.0, -1.5, 0.0, 1.2, 2.5, 4.0, 9.0]
     dr = np.interp(u, KU, [0.0, -0.25, 0.2, 2.5, 3.3, 3.45, 3.3, 3.0]) * 1e-3
@@ -164,7 +172,7 @@ def side_sock(side, ln, sockm, tobm=None):
     dyl = np.interp(u, KU, [0.0, 0.0, 2.2, -1.0, -0.8, 0.0, 0.0, 0.0]) * 1e-3
     kl = np.interp(u, [-1.5, 0.0, 2.5, 5.0], [0.0, 1.0, 1.0, 0.0])                 # donde abre el labio
     R = R + np.where(dr[:, None] > 0, dr[:, None] * gro[None], dr[:, None]) + kl[:, None] * lab[None]
-    DYv = dyl[:, None] + wv[None] * (1 - ss(0.006, 0.026, np.abs(ys - hem)))[:, None] + wt[None] * (1 - ss(0.004, 0.022, T - ys))[:, None]
+    DYv = dyl[:, None] + wv[None] * (1 - ss(0.006, 0.026, np.abs(ys - hem)))[:, None] + wt[None] * (1 - ss(0.004, 0.022, T - ys))[:, None] + cai_(TF) * (ss(hem - 0.060, hem - 0.004, ys) - (1 - ss(0.004, 0.022, T - ys)))[:, None]
     P = []
     for i, y in enumerate(ys):
         c, f, s = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s

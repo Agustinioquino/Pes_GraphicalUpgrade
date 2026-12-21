@@ -18,7 +18,8 @@ from scipy.ndimage import gaussian_filter, distance_transform_edt, binary_dilati
 from bake import uv_raster
 from PIL import Image
 N = 3264
-TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588, 'noguard': 0.538}   # (21/12) los mismos de medias.py (desde el 19/12 la normal y la larga son mas bajas)
+TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625, 'noguard': 0.538}   # (21/12 07:48, Agustin eligio en la imagen de opciones: corta 1, normal 4, larga 7 = 19 / 37 / 52 cm sobre el tobillo; antes 0.350 / 0.512 / 0.588)
+#   # (21/12) los mismos de medias.py (desde el 19/12 la normal y la larga son mas bajas)
 # largo del puno doblado (borde -> dobladillo). 15/12 23:32 Agustin: en la de partido "un poco mas largo como el original" (medido en la vista contra la original: ~6.5 cm)
 HEM = {'short': 0.034, 'middle': 0.065, 'long': 0.065, 'noguard': 0.065}
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -72,7 +73,9 @@ def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False, WL=None):
     # (21/12, Agustin: "la forma del tobillo esta bien en la normal ... en la corta esta super grande y la de larga") el MISMO tobillo en
     # las tres medias de medias.py: los pliegues del tobillo salen siempre del sorteo de la media normal (antes la corta llevaba 10
     # pliegues 13 % mas altos hasta 0.24 y cada largo su propio sorteo)
-    ra = rng_for('middle', side) if kind in GEO_KINDS else rng; ka = 1.15 if kind in GEO_KINDS else k
+    ra = rng_for('middle', side) if kind in GEO_KINDS else rng
+    # (21/12 07:48, Agustin: "la mas baja suelta mas el pie") la corta, floja: los mismos pliegues un 25 % mas hondos; la larga, tirante: 15 % menos
+    ka = {'short': 1.45, 'middle': 1.15, 'long': 1.0}.get(kind, k)
     # tobillo amontonado
     F.add(Y, TH, S, R, ra, 8 if kind in GEO_KINDS else (10 if kind == 'short' else 8), 0.085, 0.20, (1.2 * ka, 2.4 * ka), (1.8, 3.2), (40, 110), front_back, 0.12)
     # pliegue del frente del tobillo (donde dobla el pie)
@@ -89,7 +92,7 @@ def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False, WL=None):
         F.add(Y, TH, S, R, rng, 2, 0.408, 0.428, (0.7, 1.0), (1.6, 2.2), (30, 50), gc, 0.05)
     if kind == 'long':
         # atras de la rodilla: pliegues en diagonal
-        F.add(Y, TH, S, R, rng, 4, 0.50, 0.585, (1.1, 1.7), (2.0, 3.0), (35, 60), lambda g: np.pi + g.normal(0, 0.3), 0.35)
+        F.add(Y, TH, S, R, rng, 5, 0.495, T - HEM[kind] - 0.004, (1.1, 1.7), (2.0, 3.0), (35, 60), lambda g: np.pi + g.normal(0, 0.3), 0.35)
     if kind == 'noguard':
         # sin placa la tela cae un poco sobre la canilla: ondas blandas
         F.add(Y, TH, S, R, rng, 5, 0.22, 0.44, (0.4, 0.7), (2.5, 4.0), (35, 70), lambda g: g.normal(0, 0.35), 0.15)

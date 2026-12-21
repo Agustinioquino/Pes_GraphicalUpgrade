@@ -69,6 +69,7 @@ def main(od='out_B'):
             Lo = np.zeros((2, len(VB), 4), np.float32); Lo[0, :8] = L[0, :8]
             Lo[0, 0, 0] = 5.0 if L[0, 0, 0] > 2.5 else 4.0          # 2 -> 4, 3 (sin sk_leg) -> 5: pierna nueva (forma C con la tension)
             Lo[0, 0, 2] = len(VB)
+            Lo[0, 0, 3] = exportar.SOCK_TOP[length]   # (21/12) alto del borde de la media: lo lee el shader del padre (pes_limbs PesLegUnderSock) para apagar bulto e inercia bajo la media
             Lo[1] = (L[1][lv['faces'][t]] * b[:, :, None]).sum(1)
             if os.environ.get('PESOS_KONAMI', '0') != '1':
                 # (19/12 noche, Agustin: "la tension deberia tensar mas partes y de una manera mas creible") MEDIDO: los pesos llevados

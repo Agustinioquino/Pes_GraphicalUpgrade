@@ -16,7 +16,8 @@ Y_BOT = 0.12
 CUT = {'short': Y_BOT, 'middle': Y_BOT, 'long': Y_BOT}
 # la DLL reconoce cada malla por su cantidad de indices: 65280 es la boca; triangulos degenerados al final -> 65283 / 65292 / 65295
 PAD = {'short': 1, 'middle': 4, 'long': 5}
-SOCK_TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588}   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
+SOCK_TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625}   # (21/12 07:48, Agustin eligio en la imagen de opciones: corta 1, normal 4, larga 7 = 19 / 37 / 52 cm sobre el tobillo; antes 0.350 / 0.512 / 0.588)
+#   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 DIRT_TOP = 0.76
 Y0_LEG = Y_BOT - 0.006
 def full_legs(op):
