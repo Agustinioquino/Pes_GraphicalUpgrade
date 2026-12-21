@@ -207,9 +207,10 @@ def _hair_dom(sc,Ld,C,px=0.35e-3,half=0.21,mask=None,bias=None):
     d=z0.reshape(-1)[pix]-z; nb=len(EDG_DOM)-1; b=np.clip(np.searchsorted(EDG_DOM[1:-1],d),0,nb-1)
     Cb=np.bincount(pix*nb+b,weights=ws,minlength=Wd*Wd*nb).reshape(Wd,Wd,nb).astype(np.float32)
     Cb=np.stack([cv2.GaussianBlur(Cb[...,j],(0,0),0.7) for j in range(nb)],-1); cum=np.concatenate([np.zeros((Wd,Wd,1),np.float32),np.cumsum(Cb,-1)],-1)
-    def look(P):
-        sh_=P.shape[:-1]; qq=((P.reshape(-1,3)-C)@RL.T).astype(np.float32); fx=qq[:,0]/px+Wd/2-0.5; fy=-qq[:,1]/px+Wd/2-0.5
-        zz=z0[np.clip(np.round(fy).astype(int),0,Wd-1),np.clip(np.round(fx).astype(int),0,Wd-1)]; dd=zz-qq[:,2]-bias
+    z0a=cv2.dilate(z0,np.ones((5,5),np.uint8))              # (21/12 noche) para la PIEL: el borde ablandado del mapa pasa el alcance de z0 y se cortaba en escalones
+    def look(P,piel=False):
+        z0_=z0a if piel else z0; sh_=P.shape[:-1]; qq=((P.reshape(-1,3)-C)@RL.T).astype(np.float32); fx=qq[:,0]/px+Wd/2-0.5; fy=-qq[:,1]/px+Wd/2-0.5
+        zz=z0_[np.clip(np.round(fy).astype(int),0,Wd-1),np.clip(np.round(fx).astype(int),0,Wd-1)]; dd=zz-qq[:,2]-bias
         cv=np.stack([map_coordinates(cum[...,j],[fy,fx],order=1,mode='constant') for j in range(nb+1)],-1)
         j=np.clip(np.searchsorted(EDG_DOM,dd)-1,0,nb-1); e0=EDG_DOM[j]; e1=EDG_DOM[j+1]; r=np.arange(len(dd))
         n=cv[r,j]+np.clip((dd-e0)/(e1-e0),0,1)*(cv[r,j+1]-cv[r,j]); n=np.where(dd>0,n,0)
@@ -353,10 +354,15 @@ def wr_maps():
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True,cx=0.0):
     W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([cx,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
     S=sc.proj(R,C,dist,fpx,W,H); zb,tid,bc=rast(S[F,0],S[F,1],S[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,H,0.35)
-    sc.dbg_tid=tid
+    sc.dbg_tid=tid; Wf,Hf,x0_,y0_=W,H,0,0
+    if os.environ.get('RECORTE','1')=='1' and (tid>=0).any():      # (21/12 noche) solo se calcula el rectangulo de la cabeza (el fondo aparte): menos RAM y mas rapido
+        yy_=np.nonzero((tid>=0).any(1))[0]; xx_=np.nonzero((tid>=0).any(0))[0]; g_=12*ss
+        y0_=max(yy_[0]-g_,0)//ss*ss; x0_=max(xx_[0]-g_,0)//ss*ss; y1_=min((yy_[-1]+g_)//ss*ss+ss,H); x1_=min((xx_[-1]+g_)//ss*ss+ss,W)
+        tid=np.ascontiguousarray(tid[y0_:y1_,x0_:x1_]); bc=np.ascontiguousarray(bc[y0_:y1_,x0_:x1_]); zb=zb[y0_:y1_,x0_:x1_]; H,W=tid.shape
+    f4=lambda a:np.asarray(a,np.float32); bc=f4(bc)
     b=np.concatenate([bc,1-bc.sum(2,keepdims=True)],2); t=np.maximum(tid,0); f=F[t]
     itp=lambda A:A[f[...,0]]*b[...,0:1]+A[f[...,1]]*b[...,1:2]+A[f[...,2]]*b[...,2:3]
-    uv=itp(sc.UV).astype(np.float32); uv2=itp(sc.UV2).astype(np.float32); N=nz(itp(sc.N)); P=itp(sc.V); m=tid>=0
+    uv=itp(sc.UV).astype(np.float32); uv2=itp(sc.UV2).astype(np.float32); N=f4(nz(itp(f4(sc.N)))); P=f4(itp(f4(sc.V))); m=tid>=0
     ishair=(sc.K[t]==1)&m; iseye=(sc.M[t]==2)&m; isskin=m&~ishair&~iseye; skf=isskin.astype(np.float32)
     pd=None
     if os.environ.get('PORES','0')=='1':                 # (21/12) normal map de la cara + poros + rugosidad del juego (piel_detalle.py)
@@ -394,12 +400,14 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         wk=itp(sc.wrk); comp=np.clip(wk[...,0]*3.0,0,1)*isskin; strc=np.clip(wk[...,1]*3.0,0,1)*isskin
         blood=np.stack([1+0.10*comp-0.04*strc,1-0.10*comp+0.02*strc,1-0.08*comp+0.03*strc],-1)
         alb=np.where(isskin[...,None],alb*blood,alb).astype(np.float32)
-    az=np.deg2rad(sunAz);el=np.deg2rad(sunEl); L=np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
+    az=float(np.deg2rad(sunAz));el=float(np.deg2rad(sunEl)); L=np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
     up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); yy=np.cross(L,xx); RL=np.stack([xx,yy,L]); SW=3000; sfp=SW/0.36
-    SL=sc.proj(RL,C,1.0,sfp,SW,SW,ortho=True); zl,ltid,_=rast(SL[F,0],SL[F,1],SL[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,SW,SW,0.35)
+    SL=sc.proj(RL,C,1.0,sfp,SW,SW,ortho=True); ksun_=(L.tobytes(),C.tobytes(),len(F),float(np.asarray(sc.V)[::97].sum())); g0_=getattr(sc,'_sol',None)
+    if g0_ is not None and g0_[0] is sc.V and g0_[1]==ksun_: zl,ltid=g0_[2],g0_[3]          # (21/12 noche) mismo sol y misma cabeza: el mapa sirve para la otra vista
+    else: zl,ltid,_=rast(SL[F,0],SL[F,1],SL[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,SW,SW,0.35); sc._sol=[sc.V,ksun_,zl,ltid,None]
     zsk=np.where((ltid>=0)&(sc.K[np.maximum(ltid,0)]!=1),zl,-1e9).astype(np.float32)      # para la luz que cruza la piel solo cuenta piel que ve el sol (el pelo iluminado no es entrada)
-    q=(P-C)@RL.T; lx=(sfp*q[...,0]+SW/2).astype(np.float32); ly=(-sfp*q[...,1]+SW/2).astype(np.float32); lz=(-(1.0-q[...,2])).astype(np.float32)
-    eye=C+R.T@np.array([0,0,dist]); Vw=nz(eye-P); nl=(N*L).sum(-1).astype(np.float32); nv=np.clip((N*Vw).sum(-1),0,1); Hh=nz(Vw+L); nh=np.clip((N*Hh).sum(-1),0,1)
+    L_=L; L=f4(L); q=(P-f4(C))@f4(RL.T); lx=(sfp*q[...,0]+SW/2).astype(np.float32); ly=(-sfp*q[...,1]+SW/2).astype(np.float32); lz=(-(1.0-q[...,2])).astype(np.float32)
+    eye=C+R.T@np.array([0,0,dist]); Vw=f4(nz(f4(eye)-P)); nl=(N*L).sum(-1).astype(np.float32); nv=np.clip((N*Vw).sum(-1),0,1); Hh=nz(Vw+L); nh=np.clip((N*Hh).sum(-1),0,1)
     rot=np.random.default_rng(11).uniform(0,2*np.pi,m.shape).astype(np.float32); sh=pcss(zl,lx,ly,lz,nl,sfp,rot)
     zc=cv2.remap(cv2.GaussianBlur(np.where(zl>-1e8,zl,0).astype(np.float32),(0,0),2),lx,ly,cv2.INTER_LINEAR); thick=np.clip(zc-lz,0,0.2)
     # (21/12) color del sol segun la altura (comparado con la foto de Messi 2026 a pleno sol: el render salia 10 grados mas amarillo):
@@ -408,14 +416,20 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     else: _k=float(np.clip((sunEl-5)/55,0,1)); sunc=(np.array([1.0,0.86,0.70])*(1-_k)+np.array([1.0,0.97,0.93])*_k).astype(np.float32)*sun
     h5=getattr(sc,'hmod',0)==5
     if h5:                                               # (21/12) mapa de opacidad del pelo desde el sol + sombra del sol solo por la piel
-        Fs_=F[sc.K!=1]; zls,_,_=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)
-        domS=hair_dom(sc,L,C); nS=np.zeros(m.shape,np.float32); nS[m]=domS(P[m]); sc.dbg_n=nS
+        if sc._sol[4] is None: Fs_=F[sc.K!=1]; sc._sol[4]=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)[0]
+        zls=sc._sol[4]
+        domS=hair_dom(sc,L_,C); nS=np.zeros(m.shape,np.float32); mh_=m&ishair; ms_=m&~ishair; nS[mh_]=domS(P[mh_]); nS[ms_]=domS(P[ms_],True); sc.dbg_n=nS
         ispelA=ishair&sc.PEL[t]; hcA=np.clip(alb*2.2,0,1); jitA=sc.jit[t]
         isbarA=ishair&(sc.KND[t]==0) if getattr(sc,'KND',None) is not None else None
         iscjA=ishair&(sc.KND[t]==2) if getattr(sc,'KND',None) is not None else None
         saH=hair_sigma(hcA[ishair],jitA[ishair],ispelA[ishair],None if isbarA is None else isbarA[ishair],None if iscjA is None else iscjA[ishair]); sc.dbg_sa=np.median(saH[~ispelA[ishair]],0)
         afA=np.array([np.interp(sc.dbg_sa[i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],np.float32)
         Tsk=np.exp(-nS[...,None]*(1-afA))                # lo que el pelo deja pasar hacia la piel: huecos + luz tenida que cruzo pelos
+        if os.environ.get('RAYITAS','1')=='1':           # (21/12 noche: rayitas rojas en la frente, bajo el pelo) eran la sombra de pelos sueltos: salia roja porque la
+            # luz tenida que cruza el pelo se sumaba en el mismo punto, y encima el SSS vuelve a enrojecer. Esa luz sale en abanico: cae repartida en
+            # ~3 mm. Los huecos (exp(-n)) no tienen color; su borde mide lo que un mechon fino (0.5 mm), sin escalones del mapa.
+            pf_=(m&~ishair).astype(np.float32); T0=np.exp(-nS)[...,None]; T1=np.maximum(Tsk-T0,0)
+            T0=mblur(T0[...,0],pf_,0.5/mmpx)[...,None]; T1=np.stack([mblur(T1[...,i].astype(np.float32),pf_,3.0/mmpx) for i in range(3)],-1); Tsk=np.where(ishair[...,None],Tsk,np.clip(T0+T1,0,1)).astype(np.float32)
     # ---- luz global: rayos desde cada punto (a 1/ss de resolucion), por clase (pelo / resto) para no mezclar al agrandar
     def litf(c):
         qq=(c-C)@RL.T; ix=np.clip((sfp*qq[:,0]+SW/2).astype(int),0,SW-1); iy=np.clip((-sfp*qq[:,1]+SW/2).astype(int),0,SW-1); return (zl[iy,ix]<=-(1.0-qq[:,2])+0.002).astype(np.float32)
@@ -493,7 +507,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
     else: kR=1.0; kG=1.0
-    if pd is not None: kR=pd['spec']; kG=np.clip(pd['rough'],0.35,2.2)
+    if pd is not None: kR=pd['spec']; kG=np.clip(pd['rough'],0.35,2.2); sc.dbg_rug=np.where(isskin,0.42*kG,0)[::ss,::ss]; sc.dbg_pd=np.where(isskin,kR,0)[::ss,::ss]
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
@@ -505,8 +519,11 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         else: alb_tr=None
         nld=np.clip((Nd*L).sum(-1),0,1); nhd=np.clip((Nd*Hh).sum(-1),0,1); Rd=2*(Nd*Vw).sum(-1,keepdims=True)*Nd-Vw; frd=(0.02+0.98*(1-np.clip((Nd*Vw).sum(-1),0,1))**5)[...,None]
         Dd=0.05**2/(np.pi*(nhd*nhd*(0.05**2-1)+1)**2); spD=(Dd*fr*nld*sh)[...,None]*sunc*0.5+frd*env_rad(Rd,GRASS*sunc*np.sin(el))*1.3; rim=drop*(1-np.clip(hD/0.12,0,1))
-    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nl,0,1)*sh*kR)[...,None]*sunc*0.34
-    Rf=2*(N*Vw).sum(-1,keepdims=True)*N-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
+    nlS=nl; Nsp=N
+    if pd is not None and 'Ns' in pd:                    # (21/12 noche) el brillo lee tambien los microporos (segunda capa de piel_detalle), el color y la sombra no
+        Nsp=np.where(isskin[...,None],pd['Ns'],N).astype(np.float32); nh=np.clip((Nsp*Hh).sum(-1),0,1); nlS=(Nsp*L).sum(-1); nv=np.clip((Nsp*Vw).sum(-1),0,1)
+    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nlS,0,1)*sh*kR)[...,None]*sunc*0.34
+    Rf=2*(Nsp*Vw).sum(-1,keepdims=True)*Nsp-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
     spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
     if pd is not None or os.environ.get('SPECOCC','0')=='1':
         # (21/12, Agustin eligio "Oclusion del brillo") OCLUSION DEL BRILLO como UE5 / Frostbite (Lagarde 2014): el reflejo del cielo se apaga
@@ -575,7 +592,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             if _dp=='sun': colH=sunH*sunc
             elif _dp=='amb': colH=(hms+rA)*Ea*1.6*ambC
             if sc.PEL.any() and os.environ.get('PELF','1')=='1':
-                ispel=ispelA; sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True); sc._pel=(ispel,sP*sunc+hc*Ea*0.25,pel_vis(Vw,L,shSk,mmpx*ss*W0/1920))
+                ispel=ispelA; sP=np.zeros(m.shape+(3,),np.float32); sP[ispel]=hair_light2(Tn[ispel],N[ispel],Vw[ispel],L,hc[ispel],jitA[ispel],shSk[ispel],thick[ispel]*0,rough=0.45,single_only=True)[0]; sc._pel=(ispel,sP*sunc+hc*Ea*0.25,pel_vis(Vw,L,shSk,mmpx*ss*W0/1920))
         elif sc.hmod==4:                                   # (20/12) luz del pelo fisica (hair_light2): sombra del sol solo por la PIEL + pelos cruzados
             Fs_=F[sc.K!=1]; zls,_,_=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)
             shSk=pcss(zls,lx,ly,lz,np.abs(nl)*0+0.6,sfp,rot)
@@ -592,9 +609,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
             colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
     col=np.where(ishair[...,None],colH,colS)
+    full_=(P,Vw,Ea,shh,iseye,col,H)                       # (21/12 noche) cada ojo se calcula solo en su rectangulo, no en toda la imagen
     for c in EYE:
+        P,Vw,Ea,shh,iseye,colF_,H=full_; yo,xo=np.nonzero(iseye); io=np.linalg.norm(P[yo,xo]-c,axis=-1)<ER*1.05
+        if not io.any(): continue
+        yo,xo=yo[io],xo[io]; so_=(slice(max(int(yo.min())-4,0),int(yo.max())+5),slice(max(int(xo.min())-4,0),int(xo.max())+5)); P,Vw,Ea,shh,iseye,col=[a_[so_] for a_ in full_[:6]]; H=P.shape[0]
         d=nz(P-c); me=iseye&(np.linalg.norm(P-c,axis=-1)<ER*1.05)
-        if not me.any(): continue
         g=nz(np.array([0.0,-0.03,1.0])); ct=(d*g).sum(-1); ex=d[...,0]-g[0]*ct; ey=d[...,1]-g[1]*ct; rr=np.sqrt(ex*ex+ey*ey)/0.49
         exI,eyI=ex,ey
         if os.environ.get('IRISREF','1')=='1':
@@ -610,6 +630,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
         scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.50,0.46,0.44').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        if os.environ.get('ESCLERA3D','1')=='1':       # (21/12 noche) la esclerotica no es un blanco parejo: rosada hacia los lagrimales y con venitas tenues, fijas al globo
+            lat=np.clip((np.abs(ex)/0.49-1.25)/1.1,0,1)[...,None]; ven=0.5+0.5*np.sin(ex*38+7*np.sin(ey*21+3*np.sin(ex*13))+4*np.sin(ey*9)); ven=(ven**14*np.clip((rr-1.15)/0.8,0,1))[...,None]
+            scl=scl*(1-lat*np.array([0.10,0.30,0.32],np.float32))*(1-ven*np.array([0.03,0.20,0.20],np.float32))
         k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
         if getattr(sc,'ojos',1):      # (15/12, Agustin: "mejorar el sombreado de los ojos y su oclusion") el ojo no es una bola blanca suelta: esta hundido entre los parpados
@@ -636,7 +659,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 aS=(0.08+0.06*np.clip((rr-1.4)/1.4,0,1))[...,None]
                 heB=np.clip((dB*nz(Vw+L)).sum(-1),0,1)[...,None]; neB=np.clip((dB*L).sum(-1),0,1)[...,None]
                 DS=aS*aS/(np.pi*(heB*heB*(aS*aS-1)+1)**2); FcB=0.02+0.98*(1-np.clip((dB*Vw).sum(-1,keepdims=True),0,1))**5
-                specS=DS*FcB*neB*0.25; specC=(he**900*6+he**120*0.10)[...,None]
+                specS=DS*FcB*neB*0.25; specC=(he**float(os.environ.get('OJO_PUNTO','5000'))*14+he**400*0.05)[...,None]   # (21/12 noche) el sol en la cornea es un punto de ~0.3 mm, no una mancha
                 reB=2*(dB*Vw).sum(-1,keepdims=True)*dB-Vw
                 envB=k*env_rad(re,GRASS*sunc*np.sin(el))+(1-k)*(0.55*env_rad(reB,GRASS*sunc*np.sin(el))+0.45*env_rad(dB,GRASS*sunc*np.sin(el)))   # la esclerotica refleja borroso
                 # (21/12, Agustin: brillo verde en el borde del ojo) el globo es una esfera metida entre los parpados: en el borde visible la normal
@@ -647,21 +670,24 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             else:
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
         else: ce=base*((0.25+0.75*ne)[...,None]*shh*sunc*0.8+Ea*1.25)+(he**900*6+he**120*0.25)[...,None]*shh*sunc+0.03*env_rad(re,GRASS*sunc*np.sin(el))
-        col=np.where(me[...,None],ce,col)
+        colF_[so_]=np.where(me[...,None],ce,col)
+    P,Vw,Ea,shh,iseye,col,H=full_
     # ---- fondo: cancha y tribuna fuera de foco
     gy,gx=np.mgrid[0:H0,0:W0].astype(np.float32); dc=np.stack([(gx+0.5-W0/2)/(fpx/ss),(H0/2-gy-0.5)/(fpx/ss),-np.ones_like(gx)],-1); dw=nz(dc@R); y=dw[...,1:2]
     nzg=cv2.GaussianBlur(np.random.default_rng(5).random((H0,W0)).astype(np.float32),(0,0),3)[...,None]
     bg=np.where(y>0.16,sky_rad(dw)*1.15,np.where(y>0.0,np.array([0.16,0.17,0.20],np.float32)*(0.5+1.2*nzg),np.array([0.05,0.105,0.035],np.float32)*(sunc*np.sin(el)+0.4)*(0.75+0.5*nzg)))
-    bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bg=cv2.resize(bg,(W,H),interpolation=cv2.INTER_LINEAR)
+    bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bgL_=bg; bg=cv2.resize(bg,(Wf,Hf),interpolation=cv2.INTER_LINEAR)[y0_:y0_+H,x0_:x0_+W]
     col=np.where(m[...,None],col,bg)
     if getattr(sc,'_pel',None) is not None:
         ispel,cP,kP=sc._pel; sc._pel=None; ok_=(~ispel).astype(np.float32); wq=cv2.GaussianBlur(ok_,(0,0),1.5)
         under=np.stack([cv2.GaussianBlur(col[...,i]*ok_,(0,0),1.5)/np.maximum(wq,1e-4) for i in range(3)],-1)   # lo que queda debajo del pelito (piel o fondo)
         kP=np.asarray(kP,np.float32).reshape(kP.shape[:2]+(1,)) if np.ndim(kP)>=2 else np.float32(kP)
         col=np.where(ispel[...,None],under*(1-0.35*kP)+cP*kP,col)
-    sc.dbg_hm=cv2.resize((ishair&~(sc.PEL[t] if getattr(sc,'PEL',None) is not None else False)).astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA)   # mascara del pelo (medir)
-    col=aces(col*expo)**(1/2.2)
-    return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
+    ry_,rx_=y0_//ss,x0_//ss; hc_,wc_=H//ss,W//ss
+    hm8=np.zeros((H0,W0),np.float32); hm8[ry_:ry_+hc_,rx_:rx_+wc_]=cv2.resize((ishair&~(sc.PEL[t] if getattr(sc,'PEL',None) is not None else False)).astype(np.float32),(wc_,hc_),interpolation=cv2.INTER_AREA); sc.dbg_hm=hm8   # mascara del pelo (medir)
+    out_=(aces(bgL_*expo)**(1/2.2)).astype(np.float32); col=aces(f4(col)*expo)**(1/2.2)
+    out_[ry_:ry_+hc_,rx_:rx_+wc_]=cv2.resize(col.astype(np.float32),(wc_,hc_),interpolation=cv2.INTER_AREA)
+    return (np.clip(out_,0,1)*255+0.5).astype(np.uint8)
 VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,cy=1.775,cz=0.10),      # (15/12) linea del nacimiento del pelo en la frente
        'barba_tres_cuartos':dict(yaw=-28,pitch=-2,sunAz=-55,sunEl=38,fpx=3000,cy=1.64,cz=0.08),      # (20/12) barba y bigote de cerca
        'pelo_2026_frente':dict(yaw=16,pitch=-2,sunAz=-25,sunEl=42,fpx=1700,cy=1.725,cz=0.06),      # (20/12 noche) como la foto de Messi 2026

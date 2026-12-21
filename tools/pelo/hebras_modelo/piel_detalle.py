@@ -63,26 +63,48 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
     Ng = np.cross(gx, gy); Ng = Ng / np.maximum(np.linalg.norm(Ng, axis=-1, keepdims=True), 1e-12)
     Ng = np.where(((Ng * N).sum(-1) < 0)[..., None], -Ng, Ng)
     wgt = np.abs(Ng) ** 4; wgt /= np.maximum(wgt.sum(-1, keepdims=True), 1e-6); wgt = np.maximum(wgt - 0.03, 0); wgt /= np.maximum(wgt.sum(-1, keepdims=True), 1e-6)
+    # (21/12 noche, Agustin: "faltan los detalles de microporos por zonas con la luz") cuanto relieve lleva cada zona (R mejilla / resto, G nariz y
+    # menton, F frente, C parpados, L labios, N cuello; el entrecejo aparte) y una SEGUNDA capa mas fina (el mismo mosaico a 1 / 2.3 de tamano =
+    # microporos y lineas de 0.05-0.2 mm) que solo mueve el BRILLO, no el color ni la sombra: se ve donde la luz roza y se apaga de lejos.
+    ZG = [float(x) for x in os.environ.get('ZPORO', '1.35,1.45,0.95,1.0,0.8,1.1').split(',')]; ZM = [float(x) for x in os.environ.get('ZMICRO', '1.1,1.3,0.9,0.7,0.5,0.9').split(',')]
+    mic = np.clip((0.32 - mmpx) / 0.20, 0, 1) if os.environ.get('MICROZ', '1') == '1' else 0.0
+    if os.environ.get('MICROZ', '1') != '1': ZG = [1.0] * 6
+    gz = (wR * ZG[0] + wG * ZG[1] + wF * ZG[2] + wC * ZG[3] + wL * ZG[4] + wN * ZG[5]) * (1 - 0.45 * np.clip(zB[..., 1], 0, 1) * (os.environ.get('MICROZ', '1') == '1'))
+    lvm = min(lvl + 1, 8); am = np.zeros(u.shape + (4,), np.float32)
     acc = np.zeros(u.shape + (4,), np.float32); var = np.zeros(u.shape, np.float32)
-    for name, w, ofs, vk in (('pes_skin_pores_round', wR, 0.0, 1.0), ('pes_skin_pores_large', wG, 0.23, 1.0), ('pes_skin_forehead', wF, 0.61, 1.0),
-                             ('pes_skin_crepe', wC, 0.11, 0.6), ('pes_skin_lips', wL, 0.37, 0.0), ('pes_skin_neck', wN, 0.83, 0.8)):
+    for name, w, ofs, vk, zm in (('pes_skin_pores_round', wR, 0.0, 1.0, ZM[0]), ('pes_skin_pores_large', wG, 0.23, 1.0, ZM[1]), ('pes_skin_forehead', wF, 0.61, 1.0, ZM[2]),
+                             ('pes_skin_crepe', wC, 0.11, 0.6, ZM[3]), ('pes_skin_lips', wL, 0.37, 0.0, ZM[4]), ('pes_skin_neck', wN, 0.83, 0.8, ZM[5])):
         if (w > 0.02).sum() == 0: continue
-        qs = q + ofs
+        # (21/12 noche) solo los pixeles de piel que usan este mosaico (acomodados en filas de 4096 para cv2.remap)
+        sel = np.nonzero(((w > 0) & msk).ravel())[0]; nn = len(sel)
+        if nn == 0: continue                                                           # la zona cae fuera de la piel visible (tomas de cerca)
+        sel = np.concatenate([sel, np.full(-nn % 4096, sel[-1])]).reshape(-1, 4096)
+        qa, wa, ga = q.reshape(-1, 3)[sel], w.ravel()[sel], wgt.reshape(-1, 3)[sel]; qs = qa + ofs
         mX = _tile(name, qs[..., 2], qs[..., 1] + 0.31, lvl); mY = _tile(name, qs[..., 0] + 0.57, qs[..., 2] + 0.13, lvl); mZ = _tile(name, qs[..., 0], qs[..., 1], lvl)
-        tX = mX[..., :3] * 2 - 1; tY = mY[..., :3] * 2 - 1; tZ = mZ[..., :3] * 2 - 1; wx, wy, wz = wgt[..., 0], wgt[..., 1], wgt[..., 2]
+        tX = mX[..., :3] * 2 - 1; tY = mY[..., :3] * 2 - 1; tZ = mZ[..., :3] * 2 - 1; wx, wy, wz = ga[..., 0], ga[..., 1], ga[..., 2]
         a4 = np.stack([wy * tY[..., 0] + wz * tZ[..., 0], wx * tX[..., 1] + wz * tZ[..., 1], wx * tX[..., 0] + wy * tY[..., 1],
                        wx * mX[..., 3] + wy * mY[..., 3] + wz * mZ[..., 3]], -1)
-        acc += a4 * w[..., None]
+        acc.reshape(-1, 4)[sel.ravel()[:nn]] += (a4 * wa[..., None]).reshape(-1, 4)[:nn]
+        if mic > 0 and zm > 0:                                                         # girada 90 grados y a otra escala: no se repite a la vista con la primera
+            qm = np.stack([qa[..., 1], qa[..., 2], qa[..., 0]], -1) * 2.3 + ofs * 1.7
+            mX = _tile(name, qm[..., 0], qm[..., 1] + 0.31, lvm); mY = _tile(name, qm[..., 2] + 0.57, qm[..., 1] + 0.13, lvm); mZ = _tile(name, qm[..., 2], qm[..., 0], lvm)
+            tX = mX[..., :3] * 2 - 1; tY = mY[..., :3] * 2 - 1; tZ = mZ[..., :3] * 2 - 1
+            a4 = np.stack([wy * tY[..., 0] + wz * tZ[..., 0], wx * tX[..., 1] + wz * tZ[..., 1], wx * tX[..., 0] + wy * tY[..., 1], wx * mX[..., 3] + wy * mY[..., 3] + wz * mZ[..., 3]], -1)
+            am.reshape(-1, 4)[sel.ravel()[:nn]] += (a4 * (wa * zm)[..., None]).reshape(-1, 4)[:nn]
         if vk > 0:
-            lX = np.linalg.norm(_tile(name, q[..., 2], q[..., 1] + 0.31, lvv)[..., :3] * 2 - 1, axis=-1); lY = np.linalg.norm(_tile(name, q[..., 0] + 0.57, q[..., 2] + 0.13, lvv)[..., :3] * 2 - 1, axis=-1)
-            lZ = np.linalg.norm(_tile(name, q[..., 0], q[..., 1], lvv)[..., :3] * 2 - 1, axis=-1)
-            var += np.clip((1 - (wx * lX + wy * lY + wz * lZ)) * 8, 0, 1) * w * vk
+            lX = np.linalg.norm(_tile(name, qa[..., 2], qa[..., 1] + 0.31, lvv)[..., :3] * 2 - 1, axis=-1); lY = np.linalg.norm(_tile(name, qa[..., 0] + 0.57, qa[..., 2] + 0.13, lvv)[..., :3] * 2 - 1, axis=-1)
+            lZ = np.linalg.norm(_tile(name, qa[..., 0], qa[..., 1], lvv)[..., :3] * 2 - 1, axis=-1)
+            var.reshape(-1)[sel.ravel()[:nn]] += (np.clip((1 - (wx * lX + wy * lY + wz * lZ)) * 8, 0, 1) * wa * vk).ravel()[:nn]
     dNm = acc[..., :3] - Ng * (acc[..., :3] * Ng).sum(-1, keepdims=True)
     near = np.clip((2.0 - mmpx) / 1.2, 0, 1); close = np.clip((0.4 - mmpx) / 0.25, 0, 1)
     wPore = np.clip(g2[..., 3] - g1[..., 3] - g2[..., 2], 0, 1); dens = 0.8 + (0.25 + g1[..., 0] - 0.8) * wPore
     skinM = 0.5 + 0.5 * zn[..., 3]
-    str_ = 1.35 * near * 1.1 * skinM * dens * fuerza                                  # x94 = 1.35 del ini vivo
+    str_ = 1.35 * near * 1.1 * skinM * dens * fuerza * gz                                  # x94 = 1.35 del ini vivo
     Np = Nn + str_[..., None] * dNm; Np = Np / np.maximum(np.linalg.norm(Np, axis=-1, keepdims=True), 1e-9)
+    Ns = Np; cavM = 0.0
+    if np.max(mic) > 0:
+        dM = am[..., :3] - Ng * (am[..., :3] * Ng).sum(-1, keepdims=True); Ns = Np + (1.35 * float(os.environ.get('MICROZK', '1.8')) * mic * skinM)[..., None] * dM; Ns = Ns / np.maximum(np.linalg.norm(Ns, axis=-1, keepdims=True), 1e-9)
+        cavM = np.clip(am[..., 3], 0, 1) * mic
     poreA = acc[..., 3] * near * (0.5 + (0.3 + g1[..., 0] - 0.5) * wPore); poreC = poreA * close
     tz = g1[..., 2]
     rough = np.clip(1 + var * 0.30 / 0.42 + poreA * 0.20 / 0.42, 1, 2) * (1 + 0.12 * np.clip(poreA * 2 - 0.3, 0, 1))
@@ -90,9 +112,18 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
         sr = _uv(_img(srm_path), u, v); rough = rough * np.clip(sr[..., 1] / 0.68, 0.45, 1.6); spec = np.clip(sr[..., 0] / 0.50, 0.2, 2.0)
     else: spec = np.ones_like(u)
     rough = rough * (0.42 + (0.33 - 0.42) * tz) / 0.42                                   # piso 0.42 / 0.33 en la zona T (grasa)
+    # (21/12 noche, Agustin: "que paso con el roughness map") el face_srm original va de 0.60 a 0.80 en toda la cara (medido): todas las zonas brillaban
+    # igual. RZONA = por cuanto se multiplica la aspereza en R mejilla / resto, G nariz y menton, F frente, C parpados, L labios, N cuello (estimado:
+    # nariz y frente grasas, mejilla y cuello mates, labio humedo), mas parches de grasa de 2-6 mm (g1.x). El mapa original sigue debajo.
+    if os.environ.get('RZONA', '1') != '0':
+        RZ = [float(x) for x in os.environ.get('RZONA', '1.12,0.84,0.93,0.94,0.70,1.15').split(',')]
+        rz = wR * RZ[0] + wG * RZ[1] + wF * RZ[2] + wC * RZ[3] + wL * RZ[4] + wN * RZ[5]
+        rough = rough * rz * (1 + 0.22 * (0.5 - np.clip(g1[..., 0], 0, 1))); spec = np.maximum(spec, 0.9 * wL) * (1 + 0.25 * np.clip(1 - rz, 0, 0.4))
     spec = spec * (1 - 0.45 * poreC) * (0.95 + 0.17 * tz)
+    # de cerca el relieve se ve de verdad (dos capas de normal): la aspereza ya no tiene que representarlo, el brillo queda mas cerrado y rompe en los poros
+    rough = rough * (1 - 0.20 * mic); spec = spec * (1 - 0.35 * cavM)
     # (21/12 noche) antes 1 - poreA: el fondo del poro quedaba en 0.1-0.2 y la micro sombra lo apagaba entero = puntos negros / rojos en la
     # nariz (Agustin: "los poros no me terminan de gustar"). Un poro real tapa ~30 % del cielo: MICROK 0.3.
     ao = 1 - np.clip(poreA, 0, 1) * float(os.environ.get('MICROK', '0.3'))
     okf = ok[..., None]
-    return dict(N=np.where(okf, Np, N), rough=np.where(ok, rough, 1.0), spec=np.where(ok, spec, 1.0), ao=np.where(ok, ao, 1.0), ok=ok, poreA=poreA)
+    return dict(N=np.where(okf, Np, N), Ns=np.where(okf, Ns, N), rough=np.where(ok, rough, 1.0), spec=np.where(ok, spec, 1.0), ao=np.where(ok, ao, 1.0), ok=ok, poreA=poreA)
