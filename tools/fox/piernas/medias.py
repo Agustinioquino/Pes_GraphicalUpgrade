@@ -354,6 +354,14 @@ def build(ln, var=None):
             y = V[idx[i], 1]; up = y > Y_ANK
             if not up.any(): continue
             dq = (topN - y) * (tK - Y_ANK) / (topN - Y_ANK)
+            if ln == 'short':
+                # (21/12, visto en el visor: "el dibujo del kit queda comprimido en alto" en la corta nueva de 19 cm) la escala pareja
+                # hasta el tobillo apretaba todo el kit de Konami (24 cm) un 33 %. Ahora la distancia al borde es la real (dibujo y escudo
+                # a su tamano) y lo que sobra del kit se recupera en la franja LISA entre el puno y el escudo (el escudo de Konami va
+                # abajo, cerca del tobillo: los ultimos 7.5 cm se dejan a tamano real desde el tobillo; el puno de arriba tambien).
+                need = tK - Y_ANK; L = topN - Y_ANK; a0 = PL_HEM.get(ln, 0.034) + 0.006; LB = 0.075
+                dn = topN - y; b0 = L - LB; bk = need - LB
+                dq = np.where(dn <= a0, dn, np.where(dn >= b0, bk + (dn - b0), a0 + (dn - a0) * (bk - a0) / np.maximum(b0 - a0, 1e-3)))
             if Drib is not None:
                 dq = np.where(dq <= Fh, dq * Drib / Fh,
                               np.where(dq < Fh + BL, Drib + (dq - Fh) * (Fh + BL - Drib) / BL, dq))
