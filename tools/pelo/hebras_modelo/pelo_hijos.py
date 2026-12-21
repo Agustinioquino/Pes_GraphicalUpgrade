@@ -15,6 +15,8 @@ from scipy.spatial import cKDTree
 SUAVE=int(os.environ.get('SUAVE','4')); LARGOV=float(os.environ.get('LARGOV','0.30')); ONDA=float(os.environ.get('ONDA','0.9'))*1e-3
 INCL=float(os.environ.get('INCL','0.16')); TONOV=float(os.environ.get('TONOV','0.25')); BRILLOV=float(os.environ.get('BRILLOV','0.5'))
 ANCHOMAX=float(os.environ.get('ANCHOMAX','360'))*1e-6                         # habia hebras de 0.65 mm: en el borde de la frente se veian como un peine negro
+REMOLINO=np.array([-0.0061,1.7846,-0.0045])                            # centro del remolino de Messi (m, espacio de la cabeza)
+PARADAS=float(os.environ.get('PARADAS','0.08'))
 MECHON=float(os.environ.get('MECHON','2.3'))*1e-3
 GRISP=float(os.environ.get('GRISP','0.30')); AZULP=float(os.environ.get('AZULP','0.6'))                               # las fotos: el claro del pelo es marron apagado (R/B ~1.1), el modelo daba naranja (1.7)
 JUNTA=float(os.environ.get('JUNTA','0.4'))                               # 0 = los pelos quedan repartidos parejo hasta la punta, 1 = terminan juntos
@@ -76,6 +78,12 @@ class Hijos:
         if nor is not None: r1-=nor*(r1*nor).sum(1,keepdims=True)
         pr=(r1*ad).sum(1,keepdims=True); r1+=ad*(np.abs(pr)-pr)*np.clip(s.borde*3,0,1)[:,None]
         s.d0=(r0*(0.2e-3+0.6*np.clip(1.4e-3-d8,0,None)[P]+0.2e-3*eb)[:,None]+(r1*ab[:,None])[P]).astype(np.float32)
+        # coronilla: todos los pelos salen para afuera del remolino y en el centro se veia el cuero pintado de negro. Algunos nacen mas cerca del centro
+        if nor is not None:
+            hc_=REMOLINO-root; dh=np.linalg.norm(hc_,axis=1); mv=(g.random(n)*np.clip((0.016-dh)/0.006,0,1)[P])[:,None]*hc_[P]; mv-=nor[P]*(mv*nor[P]).sum(1,keepdims=True); s.d0+=mv.astype(np.float32)
+        # puntas paradas: en las fotos el contorno no es liso, salen puntas de 1 a 5 mm del peinado
+        pa=(k>0)&(g.random(n)<PARADAS)
+        if nor is not None: s.dir+=(nor[P]*(pa*g.uniform(1.0,5.0,n)*1e-3*np.clip(L[P]/0.03,0.3,1.0))[:,None]).astype(np.float32)
         s.ll=np.where(k>0,1-LARGOV*g.random(n)**1.5,1.0).astype(np.float32); s.fa=g.uniform(0,6.28,n).astype(np.float32)
         r=np.exp(g.normal(0,mezcla,(Ns,nh))) if nh>1 else np.ones((Ns,1)); r/=r.sum(1,keepdims=True); s.parte=r.ravel().astype(np.float32)          # suma 1 por hebra
         u_=np.clip((s.frac-0.7)/0.3,0,1); s.HW=(np.minimum(HW,ANCHOMAX/2)*(1-0.6*u_)*np.clip(0.55+3*s.frac,0,1))[P]*(s.parte*(1-0.5*eb)*np.where((eb>0.3)&(g.random(n)<0.35),0.02,1))[:,None]; s.VAL=VAL[P]; s.grosor=s.parte*nh                                                                              # 1 = pelo medio

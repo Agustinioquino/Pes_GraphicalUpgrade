@@ -15,9 +15,10 @@ from numba import prange
 from scipy.spatial import cKDTree
 import prev4
 nz=lambda a:a/np.maximum(np.linalg.norm(a,axis=-1,keepdims=True),1e-12)
-LUZ=dict(KCE='2.0',HTRT='0.1',HRK='1.0',HROUGH='0.42')                # v36: medidos contra sus fotos (v35: HTRT 0.35, HRK 1.8)
+LUZ=dict(KTT='0.45',KABS='1.8',KCE='2.0',HTRT='0.1',HRK='1.0',HROUGH='0.42')                # v36: medidos contra sus fotos (v35: HTRT 0.35, HRK 1.8)
 def valores_aprobados():
-    for k,v in LUZ.items(): os.environ.setdefault(k,v)
+    # se imponen: los lanzadores viejos (correr36.py, correr_final.py) mandan los de v35 por entorno. Para probar otros: HRK_V36, HTRT_V36...
+    for k,v in LUZ.items(): os.environ[k]=os.environ.get(k+'_V36',v)
 def ejes(Ld):
     up=np.array([0,1.0,0]) if abs(Ld[1])<0.95 else np.array([1.0,0,0]); xx=nz(np.cross(up,Ld)); return np.stack([xx,np.cross(Ld,xx),Ld])
 # ---- mapa de opacidad ---------------------------------------------------------------------------------------------------------------
@@ -93,7 +94,7 @@ def _G(B,th): return math.exp(-0.5*th*th/(B*B))/(2.5066283*B)
 @numba.njit(cache=True)
 def _Fr(c): m=1-min(max(c,0.0),1.0); return 0.04652+(1-0.04652)*m**5
 @numba.njit(parallel=True,cache=True,fastmath=True)
-def _luz3(T,V,L,sa,jit,vis,nS,act,SA,tb,shf0,rough,db,kspec,HRK,HTRT):
+def _luz3(T,V,L,sa,jit,vis,nS,act,SA,tb,shf0,rough,db,kspec,HRK,HTRT,KTT,KABS):
     N=len(T); out=np.zeros((N,3),np.float32)
     for i in prange(N):
         if not act[i]: continue
@@ -115,14 +116,14 @@ def _luz3(T,V,L,sa,jit,vis,nS,act,SA,tb,shf0,rough,db,kspec,HRK,HTRT):
         for w in range(2):
             ex=sf2 if w else 0.0; mx=kAz if w else 0.0
             R=_G(math.sqrt((BR*1.41421356*max(cH,0.05))**2+ex),xs+2*shf)*(NR*(1-mx)+0.159*mx)*fR
-            TT=_G(math.sqrt(BT*BT+ex),xs-shf)*(NT*(1-mx)+0.131*mx)*(1-fT)**2; TR=_G(math.sqrt(BTR*BTR+ex),xs-4*shf)*(NTR*(1-mx)+0.120*mx)*(1-fTR)**2*fTR
-            for k in range(3): l0[w,k]=R*kspec[i]*HRK+TT*math.exp(-sa[i,k]*2*cGt/cTt)+TR*math.exp(-sa[i,k]*4*cGt2/cTt)*kspec[i]*HTRT
+            TT=_G(math.sqrt(BT*BT+ex),xs-shf)*(NT*(1-mx)+0.131*mx)*(1-fT)**2*KTT; TR=_G(math.sqrt(BTR*BTR+ex),xs-4*shf)*(NTR*(1-mx)+0.120*mx)*(1-fTR)**2*fTR
+            for k in range(3): l0[w,k]=R*kspec[i]*HRK+TT*math.exp(-KABS*sa[i,k]*2*cGt/cTt)+TR*math.exp(-sa[i,k]*4*cGt2/cTt)*kspec[i]*HTRT
         for k in range(3):
             af=q[0,k]; ab=q[1,k]; alf=q[2,k]; alb=q[3,k]; btf=q[4,k]; btb=q[5,k]; af2=af*af; q1=max(1-af2,1e-3); Ab=ab*af2/q1+ab**3*af2/q1**3
             Db=alb*(1-2*ab*ab/q1**2)+alf*(2*q1**2+4*af2*ab*ab)/q1**3
             Sb=(1+db*af2)*(ab*math.sqrt(2*btf**2+btb**2)+ab**3*math.sqrt(2*btf**2+3*btb**2))/(ab+ab**3*(2*btf+3*btb))
             fb=2*Ab*_G(Sb,xs-Db)/(math.pi*cd2); fbs=2*Ab*_G(math.sqrt(Sb*Sb+sf2),xs-Db)/(math.pi*cd2)
-            Tg=e0*vis[i]; Ts=max(math.exp(-n*(1-af))-e0,0.0)*vis[i]
+            Tg=e0*vis[i]; Ts=KTT*max(math.exp(-n*(1-af))-e0,0.0)*vis[i]*math.exp(-(KABS-1)*sa[i,k]*2)
             out[i,k]=math.pi*(Tg*(l0[0,k]+db*fb)+Ts*(l0[1,k]+math.pi*db*fbs))
     return out
 def luz3(T,V,L,sa,jit,vis,n,act=None,rough=None,db=0.7,kspec=1.0):
@@ -130,7 +131,8 @@ def luz3(T,V,L,sa,jit,vis,n,act=None,rough=None,db=0.7,kspec=1.0):
     tb=np.stack([np.asarray(D[k],np.float64) for k in ('af','ab','alf','alb','btf','btb')])
     act=np.ones(int(np.prod(sh)),bool) if act is None else act.ravel()
     return _luz3(f(T,1),f(V,1),np.asarray(L,np.float64),f(sa,1),f(jit,0),f(vis,0),f(n,0),act,np.asarray(D['SA'],np.float64),tb,float(D.get('SHF',0.05)),
-                 f(float(os.environ.get('HROUGH','0.42')) if rough is None else rough,0),db,f(kspec,0),float(os.environ.get('HRK','1')),float(os.environ.get('HTRT','1'))).reshape(sh+(3,))
+                 f(float(os.environ.get('HROUGH','0.42')) if rough is None else rough,0),db,f(kspec,0),float(os.environ.get('HRK','1')),float(os.environ.get('HTRT','1')),float(os.environ.get('KTT','1')),float(os.environ.get('KABS','1'))).reshape(sh+(3,))
+# KTT = cuanta luz atraviesa los pelos, KABS = cuanto la tine la melanina: a contraluz el pelo marron oscuro de Messi salia rubio casi blanco (v36)
 def color_sol(L,sun=3.3):                                              # el color del sol de prev4.render (SUNC: segun la altura)
     k=float(np.clip((np.degrees(np.arcsin(np.clip(L[1],-1,1)))-5)/55,0,1)); return ((np.array([1.0,0.86,0.70])*(1-k)+np.array([1.0,0.97,0.93])*k)*sun).astype(np.float32)
 # ---- cielo + rebotes en el pelo ----------------------------------------------------------------------------------------------------------

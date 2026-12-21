@@ -54,7 +54,8 @@ sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prev4.prep(sc); sc.hmod=i
 # un pelo de 0.1 mm mide menos que una muestra y quedaba como puntitos sueltos. Ahora se dibujan igual que el pelo de la cabeza (cada pelo tapa
 # lo que mide). En la cara siguen haciendo la misma sombra (scL = la escena con todo) pero ya no se dibujan ahi.
 import copy
-scL=copy.copy(sc); _rq=~((sc.KND>=0)&(sc.KND<=3))
+from scipy.spatial import cKDTree
+scL=copy.copy(sc); _rq=~(sc.KND>=0)                       # tambien la pelusa (4 y 5): con la luz de costado salia como puntitos blancos en la frente
 for _a in ('F','K','M','Pv','PEL','KND','jit'): setattr(sc,_a,getattr(sc,_a)[_rq])
 def preparar_escena():
     scL.V=sc.V; prev4.prep(scL)
@@ -63,17 +64,27 @@ preparar_escena()
 _FD=np.load(FILL); _fs=_FD['sid']; _st=np.flatnonzero(np.r_[True,np.diff(_fs)!=0]); _nf=(np.r_[_st[1:],len(_fs)]-_st)//2; _kf=_FD['kind'][_st]; _o0=len(sc.V)-len(_fs)
 class Relleno:
     """pelos quietos (barba, nuca, cejas, pestanas): se mueven solo con la cara (sc.V de este cuadro)"""
-    def __init__(s):
-        g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in range(4)]); s.k=_kf[r]; n=len(r); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
+    def __init__(s,tipos=(0,1,2,3)):
+        g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in tipos]); s.k=_kf[r]; n=len(r); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
         s.VAL=np.arange(M)[None]<s.nn[:,None]; vv=sc.V; hw=np.linalg.norm(vv[s.ix+1]-vv[s.ix],axis=2)/2; f=np.arange(M)[None]/(s.nn[:,None]-1); s.HW=(hw*(1-0.6*np.clip((f-0.6)/0.4,0,1))*np.exp(g.normal(0,0.25,n))[:,None]*np.where(s.k==1,1/3,1.0)[:,None]).astype(np.float32)
         s.d=(g.normal(size=(n,1,3))*np.where(s.k==1,0.25e-3,0)[:,None,None]).astype(np.float32); s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32); u=sc.UV2[s.ix]; c=HT[np.clip((u[...,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u[...,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
         # barba: con cada pelo entero se notaba color paja; mas melanina y menos canas (fotos 2026: marron rojizo apagado, canas sueltas en el menton)
         kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.18'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
-        q=s.k==1; s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,0.2,n))*np.where(s.k==0,1.45,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0,:,1]*=1.2
+        q=(s.k==1)|(s.k==2); s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,0.2,n))*np.where(s.k==0,1.45,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0,:,1]*=1.2
         s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.45')),np.where(s.k==0,1.1,1.0))).astype(np.float32)
         s.rough=np.where(s.k==2,0.46,float(os.environ['HROUGH']))[:,None].astype(np.float32); s.nor=nz(sc.N[s.ix]+sc.N[s.ix+1]); s.RB=None
-    def X(s): return ((sc.V[s.ix]+sc.V[s.ix+1])/2+s.d*np.where(s.VAL,1,1)[...,None]).astype(np.float32)
-RF=Relleno(); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
+        # el borde de la barba y de las cejas se pierde de a poco (fotos): cerca del borde quedan menos pelos, mas cortos y finos. Donde la barba
+        # sigue en la patilla no hay borde; contra los labios el borde es corto.
+        s.largo=np.ones(n,np.float32); raiz=(vv[s.ix[:,0]]+vv[s.ix[:,0]+1])/2; cab=cKDTree(np.r_[XR[:,0],raiz[s.k==1]]); az=g.random(n)
+        if tipos[0]>=4: s.SA[:]=np.array([0.05,0.08,0.13],np.float32); s.HW*=0.35; s.brillo[:]=1.0; return     # pelusa: vello casi sin pigmento, transparente (opacidad 0.35 como en prev4)
+        for kk_,paso,lejos,largo_ in ((0,1.5e-3,0.25,9e-3),(2,0.8e-3,0.25,1.6e-3)):
+            q=np.flatnonzero(s.k==kk_); p=raiz[q]; gr=np.unique((p/paso).round(),axis=0)*paso; dn,ni=cKDTree(gr).query(gr,k=25); bo=np.linalg.norm(gr[ni].mean(1)-gr,axis=1)/dn[:,-1]; bd=gr[bo>lejos+0.1]
+            if kk_==0: bd=bd[cab.query(bd)[0]>8e-3]
+            d=cKDTree(bd).query(p)[0]; fr_=np.where((np.abs(p[:,0])<0.030)&(kk_==0),3e-3,largo_); u=np.clip(d/fr_,0,1); u=u*u*(3-2*u)
+            s.HW[q]*=((0.55+0.45*u)*(az[q]<0.25+0.75*u))[:,None]; s.largo[q]=0.45+0.55*u
+        s.HW[s.k==2]*=0.8; s.SA[s.k==2]*=0.7
+    def X(s): a=(sc.V[s.ix]+sc.V[s.ix+1])/2; return (a[:,:1]+(a-a[:,:1])*s.largo[:,None,None]+s.d).astype(np.float32)
+RF=Relleno(); RP=Relleno((4,5)); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
 def mkview(nm,kw,R,C,L,face):
     # R, C, L en el espacio de la cabeza (en reposo = mundo). face: imagen ya dibujada (uint8) de esa camara
     fpx=kw['fpx']; W=PW*SS; F=sc.F
@@ -134,12 +145,13 @@ def luz_pelo(v):
 def sombra_cabeza(v,P,ru):
     q=(P-v['C'])@v['RL'].T; n_=-(-len(P)//1024)*1024; g=lambda a:np.resize(a.astype(np.float32),n_).reshape(-1,1024)
     return prev4.pcss(v['zl'],g(v['sfp']*q[:,0]+v['SW']/2),g(-v['sfp']*q[:,1]+v['SW']/2),g(q[:,2]-1.0),np.full((n_//1024,1024),0.6,np.float32),v['sfp'],g(ru)).ravel()[:len(P)]
-def luz_relleno(v,X):
+def luz_relleno(v,X,RF=RF):
     preparar_luz(v['L']); sh=RF.VAL.shape; P=X.reshape(-1,3).astype(np.float64)
     if RF.RB is None: RF.RB=PL.Rebote(P,RF.nor.reshape(-1,3),v['L'],scL,None,NM=5000)
     Ea=RF.RB(scL,P,v['L']).reshape(sh+(3,)); vis=sombra_cabeza(v,P,np.random.default_rng(5).uniform(0,2*np.pi,len(P))).reshape(sh)
     r6=[prev4._dom_solo(sc,d,CFIJO)(X) for d,_ in PL.CIELO]
-    return PL.luz_nodos(X,RF.VAL,RF.SA,RF.JIT,v['L'],v['cam'],vis,Ea,mapas(v['L']),(prev4._dom_solo(sc,v['L'],CFIJO)(X),r6),incl=RF.incl,brillo=RF.brillo,amb=1.0,neu=0.0,rough=RF.rough)
+    RF.sol=vis
+    return PL.luz_nodos(X,RF.VAL,RF.SA,RF.JIT,v['L'],v['cam'],vis,Ea,mapas(v['L']),(prev4._dom_solo(sc,v['L'],CFIJO)(X),r6),incl=RF.incl,brillo=RF.brillo,amb=1.0 if RF.k[0]<4 else 0.4,neu=0.0,rough=RF.rough)
 def tramos(v,X,VAL,HW_,c):
     """segmentos en pantalla de un grupo de pelos, con la curva entre nodos"""
     P,Z,k=proj(PH.curvar(X),v['R'],v['C'],v['fpx'],v['W']); c=PH.medios(c); w=(PH.medios(HW_)*2*k).astype(np.float32); sg=np.repeat(VAL[:,1:]&VAL[:,:-1],2,1); e=lambda a:(a[:,:-1][sg].astype(np.float32),a[:,1:][sg].astype(np.float32))
@@ -147,6 +159,10 @@ def tramos(v,X,VAL,HW_,c):
 def pelo_en(v):
     S_=tramos(v,YF,HJ.VAL,HJ.HW,luz_pelo(v))
     X=RF.X(); S_=[np.concatenate(q) for q in zip(S_,tramos(v,X,RF.VAL,RF.HW,luz_relleno(v,X)))]
+    if os.environ.get('PELF','1')=='1':
+        X=RP.X(); Vw=nz(v['cam']-X); back=-(Vw*v['L']).sum(-1)
+        if (back>-0.3).any():                                           # solo de cerca y con el sol de costado o de atras (como pes_hairown)
+            c=luz_relleno(v,X,RP); k_=prev4.pel_vis(Vw,v['L'],RP.sol,0.6/(v['fpx']/SS)*1000*PW/1920); S_=[np.concatenate(q) for q in zip(S_,tramos(v,X,RP.VAL,RP.HW*k_,c))]
     return PL.dibujar(*S_,v['zb'],v['W'],v['W'])
 views=[]
 for nm,kw in VW:
