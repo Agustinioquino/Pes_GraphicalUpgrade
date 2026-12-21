@@ -109,14 +109,18 @@ def wind_old(t,Xw):
 CID=S['cid'] if 'cid' in S else np.arange(Ns)
 FLF=np.random.default_rng(11).uniform(6,11,CID.max()+1)[CID][:,None]                 # (v35) el aleteo es del mechon (antes cada pelo con su ritmo: con viento fuerte el mechon se deshacia)
 _rg=np.random.default_rng(3); _ph=_rg.uniform(0,2*np.pi,(CID.max()+1,3)); PHC=_ph[CID]+_rg.normal(0,float(os.environ.get('FASEP','0.5')),(Ns,3))          # fase propia de cada mechon + algo de cada pelo (v32)
+P37=os.environ.get('PRUEBA37','0')=='1'                               # prueba de viento por etapas (viento37.py): calma, brisa, fuerte, cambia de lado, se corta
+if P37: import viento37
 def wind_dir(t):
+    if WTEST and P37: a=np.radians(viento37.direccion(t)); return np.array([np.sin(a),0.06,np.cos(a)])
     if WTEST and RAMPA: a=np.radians(float(os.environ.get('RAMPA_DIR','-35'))+(60*np.sin(2*np.pi*(t-8)/10) if t>8 else 0))   # (Agustin 08:31-08:32) fija hasta 8 s, despues cambia de lado +-60 grados cada 10 s
     elif WTEST: a=np.radians(-90+360*t/max(DUR,1e-3))                  # da la vuelta: frente (camara) -> su izquierda -> atras -> su derecha
     else: a=np.radians(-60+25*np.sin(2*np.pi*t/7.0))
     return np.array([np.sin(a),0.06,np.cos(a)])
 def wind(t,Xw):
     base=float(os.environ.get('BRISA','2.0')); gust=float(os.environ.get('RAFAGA','4.0'))
-    if WTEST and RAMPA:                                                # 0-8 s: sube de 0 a 12 m/s; despues fuerte, sube y baja despacio (4.5-12 m/s, ciclo 5 s)
+    if WTEST and P37: v_=viento37.vel(t); base=0.75*v_; gust=0.5*v_
+    elif WTEST and RAMPA:                                                # 0-8 s: sube de 0 a 12 m/s; despues fuerte, sube y baja despacio (4.5-12 m/s, ciclo 5 s)
         if t<=8: base=0.8*VMAX*t/8; gust=0.4*VMAX*t/8
         else: k_=0.5+0.5*np.cos(2*np.pi*(t-8)/5); base=0.8*VMAX*(0.375+0.625*k_); gust=0.4*VMAX*(0.375+0.625*k_)
     d=wind_dir(t); x=(Xw@d)                                            # la rafaga entra por un lado y sale por el otro (8 m/s de frente de onda)
@@ -166,6 +170,13 @@ ZON=ZP.zonas(X0[:,0],Lt,CID); _Lm=np.array([1.0]+[max(Lt[ZON==k].mean() if (ZON=
 FLQ=ZP.suave(X0[:,0],_g('ZSUELTO','1,0.8,0.8,0.25,0')[ZON])[:,None]     # 1 = zona suelta (se despeina y tarda en volver), 0 = firme
 _fz=np.exp(ZP.suave(X0[:,0],np.log(_g('ZHZ','3.0,3.5,3.5,4.8,13')[ZON])))  # Hz de la hebra de largo medio de cada zona
 fT=(_fz*np.clip(_Lm[ZON]/np.maximum(Lt,.004),.6,1.8))[:,None]*np.random.default_rng(5).uniform(1-VARF,1+VARF,(Ns,1))*np.random.default_rng(15).uniform(1-VARFC,1+VARFC,NCL0)[CID][:,None]
+# (v36, Agustin 20:27 local: "tenes que adaptar las fisicas? con el pelo nuevo") PEINADO PARADO (strands_v36.npz, groom36.py). Con los Hz de un pelo
+# acostado, el pelo parado se aplastaba de 12.5 a 7 mm y rebotaba hasta 18.6 mm en el festejo (medido). Un pelo de 3 cm que se sostiene parado contra su
+# peso es mas duro (viga real de 3 cm: ~21 Hz) y lleva producto: PARADO = cuantas veces sube la frecuencia (y con ella la rigidez) de una hebra que
+# sale a 30 grados o mas del cuero. Las acostadas no cambian: con strands_v34.npz da lo mismo que antes.
+PARADO=float(os.environ.get('PARADO','2.4')); _n0=X0[:,0]-np.array([0,1.72,0.06]); _n0/=np.linalg.norm(_n0,axis=1,keepdims=True); _t=X0[np.arange(Ns),nn-1]-X0[:,0]
+_el=np.degrees(np.arcsin(np.clip((_t*_n0).sum(1)/np.maximum(np.linalg.norm(_t,axis=1),1e-9),-1,1))); _pa=np.clip((_el-8)/22,0,1); fT=fT*(1+(PARADO-1)*_pa[:,None])
+print('hebras paradas (mas de 30 grados del cuero): %d; su frecuencia p50 %.1f Hz'%(int((_pa>=1).sum()),np.median(fT[_pa>=1]) if (_pa>=1).any() else 0),flush=True)
 ZETAZ=ZP.suave(X0[:,0],_g('ZFRENO','0.19,0.21,0.21,0.3,0.6')[ZON])[:,None]
 print('flequillo: %d hebras (peso > 0.5)'%int((FLQ[:,0]>0.5).sum()),flush=True)
 sJ=s_[:,:-1]                                                            # posicion de cada articulacion a lo largo de la hebra (0 raiz)
