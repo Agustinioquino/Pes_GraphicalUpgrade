@@ -735,8 +735,8 @@ void main(){
   // (21/12 10:41, Agustin: "que este mapa no solo afecte a el color si no a lo demas tambien") el mismo mapa de la forma mueve el
   // relieve (surco hundido, lomo salido), el brillo (el surco brilla menos y es mas rugoso) y la luz que cruza (menos en el surco)
   if (uHasB==1 && uTipo==0 && uArr==1 && uForma > 0.0) { vec3 fq = texture(tF, vUV).rgb * 2.0 - 1.0; float ff = (fq.r + fq.g + fq.b) / 3.0 * uForma;
-    float hf = 0.0011 * ff; N = bump(N, vP, hf); Nr = bump(Nr, vP, hf * 0.85); Ngr = bump(Ngr, vP, hf * 0.95);
-    spec *= clamp(1.0 + 0.9 * ff, 0.5, 1.5); rough = clamp(rough - 0.35 * ff, 0.0, 1.0); trans *= clamp(1.0 + 0.8 * ff, 0.4, 1.6); ocP = max(ocP, clamp(-ff * 1.2, 0.0, 0.35)); }
+    float hf = 0.0007 * ff; N = bump(N, vP, hf); Nr = bump(Nr, vP, hf * 0.85); Ngr = bump(Ngr, vP, hf * 0.95);
+    spec *= clamp(1.0 + 0.9 * ff, 0.5, 1.5); rough = clamp(rough - 0.35 * ff, 0.0, 1.0); trans *= clamp(1.0 + 0.8 * ff, 0.4, 1.6); ocP = max(ocP, clamp(-ff * 0.6, 0.0, 0.20)); }
   rough = clamp(rough * uRug, 0.12, 1.0); spec *= uBrillo;
   float cubB = 0.0;
   if ((uBarro > 0.0 || uPasto > 0.0 || uHerida > 0.0) && uModo != 3 && (uArr > 0 || uTipo == 3 || uTipo == 1)) { float hb; suciedad(vR, uBarro, clamp(length(tn) * 3.5, 0.0, 1.0), alb, rough, spec, hb, cubB);
