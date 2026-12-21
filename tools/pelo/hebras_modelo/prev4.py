@@ -246,7 +246,8 @@ def hair_light3(T,N,V,L,sa,jit,visSk,n,rough=0.30,db=0.7,kspec=1.0):
         TT=G(bT,sL+sV-aT)*(NT*(1-mixA)+0.131*mixA)*(1-fT)**2
         TRT=G(bTR,sL+sV-aTR)*(NTR*(1-mixA)+0.120*mixA)*(1-fTR)**2*fTR
         ks=np.asarray(kspec,np.float32); ks=ks[...,None] if ks.ndim else ks
-        return R[...,None]*ks+TT[...,None]*absT+TRT[...,None]*absTR*ks
+        # (21/12, fotos de Agustin: brillo gris suave, sin reflejos naranjas) HRK = ganancia del brillo blanco R, HTRT = del segundo brillo coloreado
+        return R[...,None]*ks*float(os.environ.get('HRK','1'))+TT[...,None]*absT+TRT[...,None]*absTR*ks*float(os.environ.get('HTRT','1'))
     # parte LOCAL de vuelta (Zinke 2008 ec. 11-14): luz que entra al peinado, rebota hacia atras en un pelo y vuelve
     af2=af*af; q1=np.maximum(1-af2,1e-3); A1=ab*af2/q1; A3=ab**3*af2/q1**3; Ab=A1+A3
     Db=alb*(1-2*ab*ab/q1**2)+alf*(2*q1**2+4*af2*ab*ab)/q1**3
@@ -499,7 +500,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             if os.environ.get('NOSKSH')=='1': shSk=np.ones_like(shSk)   # prueba: sin la sombra de la cabeza sobre el pelo
             sunH=np.zeros(m.shape+(3,),np.float32); # (21/12) cejas: pelo grueso, corto y gastado: brillo mas ancho y mas bajo (sin chispas doradas en hilera)
             cjr=(iscjA[hm_] if iscjA is not None else np.zeros(int(hm_.sum()),bool)); kcj=float(os.environ.get('CEJA_SPEC','0.45'))
-            sunH[hm_]=hair_light3(Tn[hm_],N[hm_],Vw[hm_],L,saH,jitA[hm_],shSk[hm_],nS[hm_],rough=np.where(cjr,0.46,0.30).astype(np.float32),kspec=np.where(cjr,kcj,1.0).astype(np.float32))
+            sunH[hm_]=hair_light3(Tn[hm_],N[hm_],Vw[hm_],L,saH,jitA[hm_],shSk[hm_],nS[hm_],rough=np.where(cjr,0.46,float(os.environ.get('HROUGH','0.30'))).astype(np.float32),kspec=np.where(cjr,kcj,1.0).astype(np.float32))
             sc.dbg_parts=dict(T=Tn,N=N,nS=nS,shSk=shSk,sun=sunH,hm=hm_)
             afH=np.stack([np.interp(saH[:,i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],-1).astype(np.float32)
             nao=int(os.environ.get('HAO','6'))

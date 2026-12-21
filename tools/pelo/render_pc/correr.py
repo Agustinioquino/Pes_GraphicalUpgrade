@@ -42,8 +42,9 @@ def video(sim,nombre,fases):
     run([os.path.join(AQUI,'fisica26_video.py'),sim,out],ev)          # todos los cuadros estan: arma el mp4 y el lento
     print('VIDEO:',out)
 if modo=='foto':
-    ev=dict(E,KCE=os.environ.get('KCE','1.65'),PHEO_BAR=os.environ.get('PHEO_BAR','0.0'),GRIS_BAR=os.environ.get('GRIS_BAR','0.45'),EARSAT=os.environ.get('EARSAT','0.88'),TAG='')
-    ev['FACETEX']=os.environ.get('FACETEX',d('tmp/ds/dl/face_bsm_alp_vista_tono.png'))
+    ev=dict(E,TAG='')
+    for k_,v_ in dict(KCE='2.0',HTRT='0.35',HRK='1.8',HROUGH='0.42',PHEO_BAR='0.40',GRIS_BAR='0.35',EARSAT='0.88',PEN='2.0,1.1,0.65').items(): ev.setdefault(k_,v_)
+    ev['FACETEX']=os.environ.get('FACETEX',d('tmp/ds/dl/face_bsm_alp_vista_tono12.png'))
     pw=os.environ.get('PW','560')
     run([os.path.join(AQUI,'foto.py'),SAL,pw,'foto_render:yaw=60,pitch=-6,sunAz=10,sunEl=50,fpx=1500,cy=1.70,cz=0.06'],ev)
     from PIL import Image
