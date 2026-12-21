@@ -31,6 +31,20 @@ def mapa(var='B', side='l'):
     wm = sm(np.clip(esp / 30.0, 0, 1) * np.exp(-np.maximum(dmin['m'] - 5.0, 0) / 4.0)) * (1 - wh) * (1 - wt)
     fade = AN.ss(0.125, 0.165, ys) * (1 - AN.ss(0.56, 0.60, ys))
     return ys, ang, dict(hueso=wh * fade[:, None], tendon=wt * fade[:, None], musculo=wm * fade[:, None])
+def forma(var='B', side='l'):
+    """(21/12 09:25, Agustin: "me gusta que el color tenga ciertos detalles horneados ... en la rodilla y en los musculos" / "no que
+    sea lisa") relieve del modelo interno de la pierna nueva (mm), SIN el suavizado de la rodilla que lleva la malla, partido en dos
+    bandas para hornear el sombreado de la forma en el color: 'fino' (2.5-7 mm: surcos entre tendones, borde de la rotula, almohadillas,
+    tabiques entre musculos) y 'ancho' (7-25 mm: vientres y huecos). Positivo = sobresale. -> ys, ang, dict(fino, ancho) en (ny, NPH)"""
+    f = 'pierna_%s_%s_v10.npz' % (var, side)
+    D = np.load(f if os.path.exists(f) else 'pierna_%s_%s.npz' % (var, side)); dg = {}
+    AN.rehacer(D, side, var, dg)
+    ys, ang, Em, fin = dg['ys'], dg['ang'], dg['Em'], dg['fin']
+    Dm = np.clip(Em - AN.lp(Em), -9.0, 9.0)
+    mmc = np.median(fin) * 2 * np.pi / len(ang)                        # mm por columna (radio medio de la pierna)
+    g = lambda x, mm: nd.gaussian_filter(x, (mm / 1000.0 / AN.DY, mm / mmc), mode=('nearest', 'wrap'))
+    g7 = g(Dm, 7.0); fade = (AN.ss(0.125, 0.165, ys) * (1 - AN.ss(0.70, 0.75, ys)))[:, None]
+    return ys, ang, dict(fino=(g(Dm, 2.5) - g7) * fade, ancho=(g7 - g(Dm, 25.0)) * fade)   # 2.5 mm abajo: la rejilla del modelo es de 2 mm
 def muestrear(M, ys, ang, y, th):
     """M (ny, NPH) -> valor por texel (y m, th rad lateral-positivo)"""
     fj = np.interp(y, ys, np.arange(len(ys))); n = len(ang); fk = ((th - ang[0]) / (2 * np.pi) * n) % n
