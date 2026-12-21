@@ -346,11 +346,11 @@ const gl = cv.getContext('webgl2', {antialias: true, alpha: false});
 const $ = id => document.getElementById(id);
 const VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aT; layout(location=3) in vec3 aB; layout(location=4) in vec2 aUV;
-layout(location=5) in vec4 aI; layout(location=6) in vec4 aW;
+layout(location=5) in vec4 aI; layout(location=6) in vec4 aW; layout(location=15) in vec2 aUV2;
 layout(location=7) in vec3 aD0; layout(location=8) in vec3 aD1; layout(location=9) in vec3 aD2; layout(location=10) in vec3 aD3;
 layout(location=11) in vec3 aE0; layout(location=12) in vec3 aE1; layout(location=13) in vec3 aE2; layout(location=14) in vec3 aE3;
 uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uMusL[12]; uniform float uMusR[12]; uniform vec3 uJigL[12]; uniform vec3 uJigR[12]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
-out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out float vTen; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig;
+out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig;
 vec4 sg(int k){ int t = gl_VertexID * 25 + k; return texelFetch(tSG, ivec2(t % 2048, t / 2048), 0); }
 vec3 pal(float i){ return 0.5 + 0.5*cos(6.2831*(fract(i*0.6180339) + vec3(0.0, 0.33, 0.67))); }
 void main(){
@@ -407,16 +407,16 @@ void main(){
     vMov += w * length(pj - sp); }
   if (uHueso >= 0) vWc = wsel <= 0.0 ? vec3(0.05, 0.07, 0.22) : clamp(vec3(1.5 - abs(4.0*wsel - 3.0), 1.5 - abs(4.0*wsel - 2.0), 1.5 - abs(4.0*wsel - 1.0)), 0.0, 1.0);
   sp += jw; vJig = jw;
-  vP = sp; vN = sn; vT = st; vB = sb; vUV = aUV; gl_Position = uVP * vec4(sp, 1.0); }`;
+  vP = sp; vN = sn; vT = st; vB = sb; vUV = aUV; vUV2 = aUV2; gl_Position = uVP * vec4(sp, 1.0); }`;
 const FS = `#version 300 es
 precision highp float;
-in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in float vTen; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig;
+in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig;
 uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform float uArrK; uniform float uLig; uniform int uMov;
 uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono;
 uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
 uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH, uPasto, uHerida, uExpo, uAmb;
 uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform float uMel;
-uniform int uHasB; uniform int uHasN;
+uniform int uHasB; uniform int uHasN; uniform int uUV2;
 out vec4 o;
 vec3 lin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
@@ -454,8 +454,8 @@ vec3 arruga(vec3 r, int parte){
     float sep = 0.010 + 0.006 * ns2(vec2(ph * 0.02, 5.0));
     float onda = sin(wy * 6.2832 / sep); float pl = sign(onda) * pow(abs(onda), 0.6);                  // lomo redondeado
     float amp = 0.25 + 0.75 * ns2(vec2(ph * 0.05, wy * 70.0));
-    float tob = smoothstep(0.112, 0.125, y) * (1.0 - smoothstep(0.19, 0.27, y)) * (0.55 + 0.45 * clamp(tb, 0.0, 1.0));
-    float canilla = smoothstep(0.20, 0.26, y) * 0.22;                                                   // la tela floja de toda la media, leve
+    float tob = smoothstep(0.112, 0.125, y) * (1.0 - smoothstep(0.19, 0.27, y)) * 0.45 * clamp(tb, 0.0, 1.0);   // (21/12) solo al doblar el tobillo: los pliegues quietos ya estan en la malla
+    float canilla = 0.0;   // (21/12) antes 0.22 en toda la media: ondas horizontales cada 1 cm encima del tejido (se leia como textura estirada)                                                   // la tela floja de toda la media, leve
     float corva = smoothstep(0.47, 0.50, y) * (1.0 - smoothstep(0.57, 0.59, y)) * bk * smoothstep(0.15, 0.8, fl) * 1.6;
     float frente = tob * fr * clamp(tb, 0.0, 1.0) * 0.6;
     h += 0.0011 * pl * amp * (tob + canilla + corva + frente);
@@ -677,7 +677,8 @@ void main(){
     { float vk = clamp(vena * 1.6, 0.0, 1.0); rough = mix(rough, rough * 0.72, vk); spec = mix(spec, min(spec * 1.35, 1.0), vk); trans *= 1.0 - 0.35 * vk;
       tn = mix(tn, textureLod(tN, vUV, 2.5).rg*2.0-1.0 + dv, vk * 0.6); N = nrm(tn, Ng, T, Bt); }
   } else {
-    if (uHasN==1) { tn = texture(tN, vUV).rg*2.0-1.0; N = nrm(tn, Ng, T, Bt); }
+    if (uHasN==1) { tn = (uUV2==1 ? texture(tN, vUV2) : texture(tN, vUV)).rg*2.0-1.0;   // media: el relieve va en la UV2
+      N = nrm(tn, Ng, T, Bt); }
     spec = 0.18; rough = 0.8; trans = 0.0;
     if (uTipo==3) { vec4 s = texture(tS, vUV); spec = max(s.r, 0.04); rough = mix(0.25, 0.85, s.g); }   // botin: brillo y rugosidad de su textura
   }
@@ -786,6 +787,21 @@ function lookAt(e, t, u) { const z = norm(sub(e, t)), x = norm(cross(u, z)), y =
   return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,e),-dot(y,e),-dot(z,e),1]); }
 function persp(fovy, asp, n, f) { const t = 1/Math.tan(fovy/2); return new Float32Array([t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0]); }
 let texListas = 0, texTotal = 0;
+// mips del relieve de la media con filtro [1 3 3 1] / 8 (como el ftex del juego, pliegues_medias.py): con generateMipmap (promedio de 2x2)
+// el canale del tejido no se borra al alejarse y queda doblado en remolinos y rayas anchas (muare)
+function mipsSuaves(gl, src, fmtI) {
+  let w = src.width, h = src.height; const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', {willReadFrequently: true}); cx.drawImage(src, 0, 0); let d = cx.getImageData(0, 0, w, h).data, nivel = 0;
+  gl.texImage2D(gl.TEXTURE_2D, 0, fmtI, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buffer));
+  while (w > 1 || h > 1) {
+    const w2 = Math.max(1, w >> 1), h2 = Math.max(1, h >> 1), t = new Float32Array(w2 * h * 4), o = new Uint8Array(w2 * h2 * 4);
+    for (let y = 0; y < h; y++) for (let i = 0; i < w2; i++) {
+      const b = Math.min(2 * i, w - 1), a = Math.max(b - 1, 0), c = Math.min(b + 1, w - 1), e = Math.min(b + 2, w - 1), r = y * w * 4, q = (y * w2 + i) * 4;
+      for (let k = 0; k < 4; k++) t[q + k] = (d[r + a * 4 + k] + 3 * d[r + b * 4 + k] + 3 * d[r + c * 4 + k] + d[r + e * 4 + k]) * 0.125; }
+    for (let j = 0; j < h2; j++) { const b = Math.min(2 * j, h - 1), a = Math.max(b - 1, 0), c = Math.min(b + 1, h - 1), e = Math.min(b + 2, h - 1);
+      for (let i = 0; i < w2 * 4; i++) o[j * w2 * 4 + i] = (t[a * w2 * 4 + i] + 3 * t[b * w2 * 4 + i] + 3 * t[c * w2 * 4 + i] + t[e * w2 * 4 + i]) * 0.125 + 0.5; }
+    nivel++; gl.texImage2D(gl.TEXTURE_2D, nivel, fmtI, w2, h2, 0, gl.RGBA, gl.UNSIGNED_BYTE, o); d = o; w = w2; h = h2; }
+}
 function tex(name) {
   texTotal++;
   return new Promise((res, rej) => { const i = new Image(); i.onerror = () => rej(new Error('No se pudo cargar ' + name));
@@ -795,7 +811,7 @@ function tex(name) {
       let src = i; const tope = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if (i.width > tope || i.height > tope) { const k = tope / Math.max(i.width, i.height), c = document.createElement('canvas');
         c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); src = c; }
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D);
+      if (name === 'media_relieve') mipsSuaves(gl, src, gl.RGBA8); else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D); }
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       const ext = gl.getExtension('EXT_texture_filter_anisotropic'); if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
       texListas++; const c_ = $('carga'); if (c_) c_.textContent = 'Cargando texturas en calidad completa… ' + texListas + ' de ' + texTotal;
@@ -840,9 +856,10 @@ async function main() {
   for (const [nombre, m] of Object.entries(meta)) {
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const buf = (k, Tipo) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      const por = k === 'UV' ? 2 : (k === 'I' || k === 'W') ? 4 : 3; gl.bufferData(gl.ARRAY_BUFFER, new (Tipo || Float32Array)(bin, m[k], m.nv*por), gl.STATIC_DRAW); return b; };
+      const por = (k === 'UV' || k === 'UV2') ? 2 : (k === 'I' || k === 'W') ? 4 : 3; gl.bufferData(gl.ARRAY_BUFFER, new (Tipo || Float32Array)(bin, m[k], m.nv*por), gl.STATIC_DRAW); return b; };
     [['P',3],['N',3],['T',3],['B',3],['UV',2]].forEach(([k, n], i) => { buf(k); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0); });
     { const I = new Uint8Array(bin, m.I, m.nv*4), Wt = new Uint8Array(bin, m.W, m.nv*4); for (let k = 0; k < I.length; k++) if (Wt[k] > 0) usados.add(I[k]); }
+    if (m.UV2 !== undefined) { buf('UV2'); gl.enableVertexAttribArray(15); gl.vertexAttribPointer(15, 2, gl.FLOAT, false, 0, 0); }
     buf('I', Uint8Array); gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.UNSIGNED_BYTE, false, 0, 0);
     buf('W', Uint8Array); gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, 0, 0);
     // blendshapes por grupo: un juego por largo de media (bajo la media el musculo no empuja, igual que en el juego)
@@ -867,7 +884,7 @@ async function main() {
       if (!vistos.has(k)) { vistos.add(k); lin.push(a, b); } }
     const lb = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(lin), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bindVertexArray(null);
-    partes[nombre] = {vao, n: m.ni, ib, lb, nl: lin.length, morph: !!formas, formas, sg: m.SG !== undefined};
+    partes[nombre] = {vao, n: m.ni, ib, lb, nl: lin.length, morph: !!formas, formas, sg: m.SG !== undefined, uv2: m.UV2 !== undefined};
   }
   // huesos: una textura de 3 texeles por hueso (filas de la matriz 3x4), se reescribe en cada cuadro
   anim = aj; anim.nb = aj.huesos.length;
@@ -1037,7 +1054,7 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.uniform1f(U.uSombra, est.modo === 0 ? est.sombra : 0); gl.uniform1f(U.uPelusa, est.pelusa); gl.uniform1f(U.uTono, est.tono);
   const pasar = (p, tipo, t, color, cull, wire) => {
-    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0);
+    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
     gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0);
     gl.uniform1i(U.uTipo, tipo === 2 ? 0 : tipo); gl.uniform1i(U.uWire, wire ? 1 : 0);
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });

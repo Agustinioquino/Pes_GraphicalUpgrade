@@ -63,18 +63,22 @@ class Folds:
             win = ss(1.0, 0.55, np.abs(dthv) / half)       # se apaga en las puntas
             s.h += a * prof * win
 
-def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False):
+def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False, WL=None):
     """altura (mm) de la tela; geo=True: solo los pliegues ensanchados (lo que va en la malla), sin tejido"""
     T = TOP[kind]; S = TH * R                       # arco en m
     F = Folds(); F.h = np.zeros_like(Y); F.blur = blur
     k = 1.3 if kind == 'short' else 1.15
     front_back = lambda g: (0.0 if g.uniform() < 0.55 else np.pi) + g.normal(0, 0.45)
+    # (21/12, Agustin: "la forma del tobillo esta bien en la normal ... en la corta esta super grande y la de larga") el MISMO tobillo en
+    # las tres medias de medias.py: los pliegues del tobillo salen siempre del sorteo de la media normal (antes la corta llevaba 10
+    # pliegues 13 % mas altos hasta 0.24 y cada largo su propio sorteo)
+    ra = rng_for('middle', side) if kind in GEO_KINDS else rng; ka = 1.15 if kind in GEO_KINDS else k
     # tobillo amontonado
-    F.add(Y, TH, S, R, rng, 10 if kind == 'short' else 8, 0.085, 0.20 if kind != 'short' else 0.24, (1.2 * k, 2.4 * k), (1.8, 3.2), (40, 110), front_back, 0.12)
+    F.add(Y, TH, S, R, ra, 8 if kind in GEO_KINDS else (10 if kind == 'short' else 8), 0.085, 0.20, (1.2 * ka, 2.4 * ka), (1.8, 3.2), (40, 110), front_back, 0.12)
     # pliegue del frente del tobillo (donde dobla el pie)
-    F.add(Y, TH, S, R, rng, 3, 0.088, 0.122, (1.8, 2.8), (2.0, 3.0), (55, 80), lambda g: g.normal(0, 0.15), 0.05)
+    F.add(Y, TH, S, R, ra, 3, 0.088, 0.122, (1.8, 2.8), (2.0, 3.0), (55, 80), lambda g: g.normal(0, 0.15), 0.05)
     # arriba del talon
-    F.add(Y, TH, S, R, rng, 2, 0.095, 0.13, (1.3, 2.0), (1.8, 2.6), (40, 60), lambda g: np.pi + g.normal(0, 0.2), 0.08)
+    F.add(Y, TH, S, R, ra, 2, 0.095, 0.13, (1.3, 2.0), (1.8, 2.6), (40, 60), lambda g: np.pi + g.normal(0, 0.2), 0.08)
     # bajo el puno: arrugas cortas de compresion
     F.add(Y, TH, S, R, rng, 9, T - HEM[kind] - 0.030, T - HEM[kind] - 0.004, (0.45, 0.8), (1.1, 1.7), (14, 38), None, 0.25, (0.3, 1.0))
     if kind in ('middle', 'long'):
@@ -94,11 +98,24 @@ def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False):
     if geo: return h
     # puno: elastico (rayas horizontales cada 3.5 mm) y canale mas marcado
     cuff = ss(T - HEM[kind] + 0.001, T - HEM[kind] + 0.003, Y)   # capa doblada (arriba del dobladillo)
-    h += cuff * (0.05 * np.cos(2 * np.pi * (T - Y) / 0.0035) + 0.06 * np.cos(2 * np.pi * S / 0.0020))
-    # canale fino del tejido en toda la media (vertical, 1.4 mm) y tela tirante sobre la placa (lineas finas)
-    h += (1 - cuff) * 0.035 * np.cos(2 * np.pi * S / 0.0014)
+    # (21/12, Agustin: "la textura sigue estando estirada en muchas partes tanto que no se aprecian los detalles") TEJIDO v2. Antes: canale
+    # de 1.4 mm de paso fijo medido en arco (S = angulo x radio): 3.6 texeles por raya (no se veia) y, como el radio cambia con la altura,
+    # las rayas se abrian en abanico (se leia estirado / torcido). Ahora, como una media de verdad, la CANTIDAD de columnas del tejido
+    # es fija en toda la vuelta: N_TEJ en el cuerpo (2 mm en el tobillo, 3 mm en la pantorrilla: la tela tirante se abre) y N_PUNO
+    # canales anchos en la vuelta del puno. Enteros: cierra en la costura.
+    # La columna del tejido es la COLUMNA DE LA MALLA (WL, en vueltas): con el angulo medido por posicion (TH) cada arruga o cambio de
+    # centro torcia las rayas en remolinos (visto en el visor, vista de relieve).
+    wl = 2 * np.pi * WL if WL is not None else TH
+    # sin el segundo armonico en el cuerpo (2.5 a 4 texeles: al limite de lo que entra en la textura)
+    h += cuff * (0.03 * np.cos(2 * np.pi * (T - Y) / 0.0035) + 0.15 * (np.cos(N_PUNO * wl) + 0.25 * np.cos(2 * N_PUNO * wl)))
+    h += (1 - cuff) * 0.09 * np.cos(N_TEJ * wl)
     return h
 
+N_TEJ, N_PUNO = 120, 84              # columnas del tejido alrededor de la pierna (cuerpo / vuelta del puno)
+GUARD_Y = (0.305, 0.100)              # canillera: centro y media altura (m): de 0.205 a 0.405
+GUARD_A = 0.92                        # medio ancho en el centro (rad, ~53 grados)
+GUARD_MM = 6.5                        # grosor en el centro (mm); el borde queda en GUARD_BORDE de eso
+GUARD_BORDE = 0.70
 GEO_BLUR = 0.003                      # (m) ancho extra de los pliegues que van en la malla (anillos cada 4-5 mm)
 GEO_KINDS = ('short', 'middle', 'long')  # medias hechas por medias.py (la noguard es la de Konami ajustada: todo en el mapa)
 def rng_for(kind, sd, k=0): return np.random.default_rng(1215 + 17 * len(kind) + (0 if sd > 0 else 7) + 1000 * k)
@@ -128,6 +145,7 @@ def main(out='tex'):
         Y = interp(Yv); R = interp(r)
         TH = np.arctan2(interp(np.sin(th)), interp(np.cos(th)))
         SD = np.sign(interp(side))
+        WL = interp((np.arange(len(P)) % 65) / 64.0) if kind in GEO_KINDS else None     # columna de la malla (65 por anillo, la ultima repite la primera)
         # largo del texel: jacobiano de cada triangulo (m por unidad de uv) -> mm por texel
         e1 = P[Fc[:, 1]] - P[Fc[:, 0]]; e2 = P[Fc[:, 2]] - P[Fc[:, 0]]
         d1 = uv2[Fc[:, 1]] - uv2[Fc[:, 0]]; d2 = uv2[Fc[:, 2]] - uv2[Fc[:, 0]]
@@ -137,7 +155,7 @@ def main(out='tex'):
         H = np.zeros(m.sum())
         for sd in (1.0, -1.0):
             k = SD == sd
-            H[k] = height(kind, Y[k], TH[k], R[k], sd, rng_for(kind, sd)) + lowfreq(Y[k], TH[k] * R[k], rng_for(kind, sd, 1), sd)
+            H[k] = height(kind, Y[k], TH[k], R[k], sd, rng_for(kind, sd), WL=None if WL is None else WL[k]) + lowfreq(Y[k], TH[k] * R[k], rng_for(kind, sd, 1), sd)
             if kind in GEO_KINDS:     # lo que ya esta en la malla (pliegues ensanchados) no va dos veces
                 H[k] -= height(kind, Y[k], TH[k], R[k], sd, rng_for(kind, sd), blur=GEO_BLUR, geo=True)
         if kind in GEO_KINDS:   # parte de adentro del borde doblado (3 ultimas filas de cada pierna): relieve plano
@@ -175,7 +193,11 @@ def encode_any(F, rgba0):
         w, h = F.mip_size(i)
         if cur.shape[0] != h or cur.shape[1] != w:
             if cur.shape[0] == 2 * h and cur.shape[1] == 2 * w:
-                cur = 0.25 * (cur[0::2, 0::2] + cur[1::2, 0::2] + cur[0::2, 1::2] + cur[1::2, 1::2])
+                # (21/12) filtro [1 3 3 1] / 8 antes de bajar a la mitad. Con el promedio de 2x2 el canale del tejido (5 a 9 texeles por
+                # columna) no se borraba al alejarse: quedaba un 20 % doblado en las mips 2 / 3 como rayas anchas y remolinos (muare)
+                for ax in (0, 1):
+                    c_ = np.moveaxis(cur, ax, 0); p_ = np.concatenate([c_[:1], c_, c_[-1:]], 0)
+                    cur = np.moveaxis((p_[0:-3:2] + 3 * p_[1:-2:2] + 3 * p_[2:-1:2] + p_[3::2]) / 8.0, 0, ax)
             else:
                 cur = np.stack([np.asarray(Image.fromarray(cur[..., c]).resize((w, h), Image.BOX)) for c in range(4)], -1)
         if i > 0:   # renormalizar la normal en cada mip

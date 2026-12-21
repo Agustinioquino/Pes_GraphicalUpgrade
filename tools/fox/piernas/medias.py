@@ -54,9 +54,7 @@ def heights(T, ln='middle'):
         keep[-1] = T; ys = np.array(keep)
         if len(ys) <= 82: return ys
     raise ValueError('demasiados anillos')
-GUARD_Y = (0.305, 0.100)      # canillera: centro y media altura (m): de 0.205 a 0.405 (20 cm; antes 0.168-0.415)
-GUARD_A = 0.92                # medio ancho en el centro (rad, ~53 grados)
-GUARD_MM = 5.0                # grosor en el centro (el borde queda en la mitad)
+from pliegues_medias import GUARD_Y, GUARD_A, GUARD_MM, GUARD_BORDE     # canillera: de 0.205 a 0.405 (20 cm; antes 0.168-0.415)
 def hull_r(r, th):
     """radio de la envolvente convexa de un anillo, en los mismos angulos (tela tensa alrededor: puentea los huecos)"""
     from scipy.spatial import ConvexHull
@@ -66,7 +64,8 @@ def hull_r(r, th):
     uu = np.stack([np.cos(an), np.sin(an)], 1); cx = lambda p, q: p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]
     den = cx(uu, D); t = cx(A, D) / np.where(np.abs(den) < 1e-12, 1e-12, den)
     return np.maximum(r, np.where(np.isfinite(t) & (t > 0) & (t < 2 * r.max()), t, r))
-def side_sock(side, ln, sockm):
+def side_sock(side, ln, sockm, tobm=None):
+    tobm = tobm or sockm      # malla de Konami de la que sale la forma del tobillo (dentro del botin)
     D = {op: np.load('pierna_%s_%s.npz' % (op, side)) for op in 'ABC'}
     B = D['B']; ty = B['y']; RC, RF, RSd, th_leg = B['RC'], B['RF'], B['RSd'], B['th']
     seam = seam_angle(sockm, side); th = (TH0 + seam) % (2 * np.pi)
@@ -93,7 +92,7 @@ def side_sock(side, ln, sockm):
         else: env = np.zeros(NS)
         # media de Konami por rayos desde el mismo centro (en los angulos th, 4 muestras por segmento)
         thf = (np.repeat(th, 4) + np.tile((np.arange(4) - 1.5) / 4 * 2 * np.pi / NS, NS))
-        rk, _ = radii(sockm['pos'], sockm['faces'], c, n, (thf - 0) % (2 * np.pi), 0.2, f_s=(f, s))   # (15/12 v2) siempre el plano del anillo: cambiar de plano en 0.20 dejaba un escalon en el tobillo
+        rk, _ = radii(tobm['pos'], tobm['faces'], c, n, (thf - 0) % (2 * np.pi), 0.2, f_s=(f, s))   # (15/12 v2) siempre el plano del anillo: cambiar de plano en 0.20 dejaba un escalon en el tobillo
         ok = np.isfinite(rk) & (rk < 0.16)
         rk = np.interp(thf, thf[ok], rk[ok], period=2 * np.pi).reshape(NS, 4).mean(1) if ok.sum() > 10 else np.full(NS, np.nan)
         ENV.append(env); RK.append(rk)
@@ -114,12 +113,12 @@ def side_sock(side, ln, sockm):
     X = ENV.copy()
     if ln != 'short':
         rho = (np.abs(a / GUARD_A) ** 3 + np.abs((ys[:, None] - GUARD_Y[0]) / GUARD_Y[1]) ** 3) ** (1 / 3.0)
-        thick = np.where(rho < 1, GUARD_MM * 1e-3 * (0.5 + 0.5 * ss(0.0, 0.45, 1 - rho)), 0.0)
+        thick = np.where(rho < 1, GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.45, 1 - rho)), 0.0)
         X = np.maximum(X, np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick, 0.0))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
     X = X + 0.85 * (BR - X)
-    sm = gaussian_filter(X, (2.5, 2.0), mode=('nearest', 'wrap'))
-    tgt = gaussian_filter(np.maximum(X, sm), (1.0, 1.0), mode=('nearest', 'wrap')) + 0.0016
+    sm = gaussian_filter(X, (1.6, 1.6), mode=('nearest', 'wrap'))      # (21/12 06:30, Agustin: "no se percibe la canillera por debajo") antes (2.5, 2.0)
+    tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016
     # (21/12) la pierna esta modelada entera hasta el corte del pie: la media la sigue desde 0.185; mas abajo pasa a la de Konami (tobillo
     # que calza en el botin). Antes la mezcla con la de Konami llegaba hasta 0.30 (media canilla con forma ajena a la pierna).
     w = ss(0.135, 0.185, ys)[:, None]
@@ -177,6 +176,12 @@ def side_sock(side, ln, sockm):
     P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt, np.zeros(NS)], 1))
     P = np.array(P); P = np.concatenate([P, P[:, :1]], 1)          # columna repetida (costura de la UV)
     return P, th, seam, np.repeat(np.concatenate([ys, [T, T, T - 0.010]])[:, None], NS + 1, 1)
+_KT = []
+def KM_TOB():
+    """(21/12, Agustin: en la corta el tobillo "esta super grande") la media corta de Konami es caida (31.7 cm de contorno a y 0.12 contra
+    25.4 de la normal): el tobillo de las TRES medias nuevas sale de la media NORMAL de Konami (calza igual en el botin)"""
+    if not _KT: _KT.append(FM.meshes(Fmdl(FPK + 'socks_middle.fmdl'))[0])
+    return _KT[0]
 def dll_counts():
     import glob, re
     out = set()
@@ -199,7 +204,7 @@ def build(ln):
         if vf['usage'] == 9: uv2 = SP.decode(vf, SP.get_attr(M0, vf))
     Vs = []; Fs = []; Ps = []; o = 0; nudge = []; shapes = []; Yns = []
     for side in 'lr':
-        P, th, seam, Yn_ = side_sock(side, ln, km); nr, W = P.shape[:2]; shapes.append((nr, W)); Yns.append(Yn_.ravel())
+        P, th, seam, Yn_ = side_sock(side, ln, km, KM_TOB()); nr, W = P.shape[:2]; shapes.append((nr, W)); Yns.append(Yn_.ravel())
         Vs.append(P.reshape(-1, 3)); Fs.append(faces_grid(nr, W, 1 if side == 'l' else -1) + o); o += nr * W
         # para leer la UV: la columna 0 mira un poquito despues de la costura y la ultima un poquito antes
         nj = np.zeros((nr, W)); nj[:, 0] = 1; nj[:, -1] = -1; nudge.append(nj.ravel())

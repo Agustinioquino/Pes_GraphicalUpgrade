@@ -58,6 +58,15 @@ parts = {'pierna': leg, 'media_corta': s['socks_short'], 'media_normal': m['sock
 src = open('export_piernas.py').read().split('PIEL = dict')[0]
 os.environ['FMDL_DIR'] = CUERPO; sys.argv = ['x']; exec(src)
 for k in (1, 2, 3, 4): agregar('c%d' % k, 'cuerpo_u_3', k, {})
+# (21/12) el relieve de la media (socks_nrm) esta dibujado en la UV2, no en la UV del kit: el visor lo leia con la del kit y el tejido
+# salia corrido y estirado (canale del puno en la canilla). Cada media lleva su UV2 y las tangentes de esa UV2, como en el juego.
+import types as _t; sys.modules.setdefault('make_fpk_sin_short', _t.SimpleNamespace(entries=None)); sys.path.insert(0, '/home/user/w')
+import subdividir_publico as _SP
+for _nm, _f in (('media_corta', 'socks_short'), ('media_normal', 'socks_middle'), ('media_larga', 'socks_long')):
+    _M = _SP.read_mesh(Fmdl('/home/user/w/piernas/modelo/out_B/' + _f + '.fmdl'), 0); _vf = [v for v in _M['vfs'] if v['usage'] == 9][0]; _a = _SP.get_attr(_M, _vf)
+    _u2 = np.ascontiguousarray(_a).view(np.float16).reshape(len(_a), -1).astype(np.float64)[:, :2]; _p = dict(parts[_nm]); assert len(_u2) == len(_p['P'])
+    _T, _B = tangentes(_p['P'].astype(np.float64), _p['F'].reshape(-1, 3).astype(np.int64), _u2, _p['N'].astype(np.float64))
+    _p['T'] = _T.astype(np.float32); _p['B'] = _B.astype(np.float32); _p['UV2'] = _u2.astype(np.float32); parts[_nm] = _p
 def junta(ps):
     o = 0; d = {k: [] for k in ('P', 'N', 'T', 'B', 'UV', 'F')}
     for p in ps:
