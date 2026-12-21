@@ -207,9 +207,10 @@ def _hair_dom(sc,Ld,C,px=0.35e-3,half=0.21,mask=None,bias=None):
     d=z0.reshape(-1)[pix]-z; nb=len(EDG_DOM)-1; b=np.clip(np.searchsorted(EDG_DOM[1:-1],d),0,nb-1)
     Cb=np.bincount(pix*nb+b,weights=ws,minlength=Wd*Wd*nb).reshape(Wd,Wd,nb).astype(np.float32)
     Cb=np.stack([cv2.GaussianBlur(Cb[...,j],(0,0),0.7) for j in range(nb)],-1); cum=np.concatenate([np.zeros((Wd,Wd,1),np.float32),np.cumsum(Cb,-1)],-1)
-    def look(P):
-        sh_=P.shape[:-1]; qq=((P.reshape(-1,3)-C)@RL.T).astype(np.float32); fx=qq[:,0]/px+Wd/2-0.5; fy=-qq[:,1]/px+Wd/2-0.5
-        zz=z0[np.clip(np.round(fy).astype(int),0,Wd-1),np.clip(np.round(fx).astype(int),0,Wd-1)]; dd=zz-qq[:,2]-bias
+    z0a=cv2.dilate(z0,np.ones((5,5),np.uint8))              # (21/12 noche) para la PIEL: el borde ablandado del mapa pasa el alcance de z0 y se cortaba en escalones
+    def look(P,piel=False):
+        z0_=z0a if piel else z0; sh_=P.shape[:-1]; qq=((P.reshape(-1,3)-C)@RL.T).astype(np.float32); fx=qq[:,0]/px+Wd/2-0.5; fy=-qq[:,1]/px+Wd/2-0.5
+        zz=z0_[np.clip(np.round(fy).astype(int),0,Wd-1),np.clip(np.round(fx).astype(int),0,Wd-1)]; dd=zz-qq[:,2]-bias
         cv=np.stack([map_coordinates(cum[...,j],[fy,fx],order=1,mode='constant') for j in range(nb+1)],-1)
         j=np.clip(np.searchsorted(EDG_DOM,dd)-1,0,nb-1); e0=EDG_DOM[j]; e1=EDG_DOM[j+1]; r=np.arange(len(dd))
         n=cv[r,j]+np.clip((dd-e0)/(e1-e0),0,1)*(cv[r,j+1]-cv[r,j]); n=np.where(dd>0,n,0)
@@ -417,13 +418,18 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if h5:                                               # (21/12) mapa de opacidad del pelo desde el sol + sombra del sol solo por la piel
         if sc._sol[4] is None: Fs_=F[sc.K!=1]; sc._sol[4]=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)[0]
         zls=sc._sol[4]
-        domS=hair_dom(sc,L_,C); nS=np.zeros(m.shape,np.float32); nS[m]=domS(P[m]); sc.dbg_n=nS
+        domS=hair_dom(sc,L_,C); nS=np.zeros(m.shape,np.float32); mh_=m&ishair; ms_=m&~ishair; nS[mh_]=domS(P[mh_]); nS[ms_]=domS(P[ms_],True); sc.dbg_n=nS
         ispelA=ishair&sc.PEL[t]; hcA=np.clip(alb*2.2,0,1); jitA=sc.jit[t]
         isbarA=ishair&(sc.KND[t]==0) if getattr(sc,'KND',None) is not None else None
         iscjA=ishair&(sc.KND[t]==2) if getattr(sc,'KND',None) is not None else None
         saH=hair_sigma(hcA[ishair],jitA[ishair],ispelA[ishair],None if isbarA is None else isbarA[ishair],None if iscjA is None else iscjA[ishair]); sc.dbg_sa=np.median(saH[~ispelA[ishair]],0)
         afA=np.array([np.interp(sc.dbg_sa[i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],np.float32)
         Tsk=np.exp(-nS[...,None]*(1-afA))                # lo que el pelo deja pasar hacia la piel: huecos + luz tenida que cruzo pelos
+        if os.environ.get('RAYITAS','1')=='1':           # (21/12 noche: rayitas rojas en la frente, bajo el pelo) eran la sombra de pelos sueltos: salia roja porque la
+            # luz tenida que cruza el pelo se sumaba en el mismo punto, y encima el SSS vuelve a enrojecer. Esa luz sale en abanico: cae repartida en
+            # ~3 mm. Los huecos (exp(-n)) no tienen color; su borde mide lo que un mechon fino (0.5 mm), sin escalones del mapa.
+            pf_=(m&~ishair).astype(np.float32); T0=np.exp(-nS)[...,None]; T1=np.maximum(Tsk-T0,0)
+            T0=mblur(T0[...,0],pf_,0.5/mmpx)[...,None]; T1=np.stack([mblur(T1[...,i].astype(np.float32),pf_,3.0/mmpx) for i in range(3)],-1); Tsk=np.where(ishair[...,None],Tsk,np.clip(T0+T1,0,1)).astype(np.float32)
     # ---- luz global: rayos desde cada punto (a 1/ss de resolucion), por clase (pelo / resto) para no mezclar al agrandar
     def litf(c):
         qq=(c-C)@RL.T; ix=np.clip((sfp*qq[:,0]+SW/2).astype(int),0,SW-1); iy=np.clip((-sfp*qq[:,1]+SW/2).astype(int),0,SW-1); return (zl[iy,ix]<=-(1.0-qq[:,2])+0.002).astype(np.float32)
@@ -501,7 +507,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
     else: kR=1.0; kG=1.0
-    if pd is not None: kR=pd['spec']; kG=np.clip(pd['rough'],0.35,2.2)
+    if pd is not None: kR=pd['spec']; kG=np.clip(pd['rough'],0.35,2.2); sc.dbg_rug=np.where(isskin,0.42*kG,0)[::ss,::ss]; sc.dbg_pd=np.where(isskin,kR,0)[::ss,::ss]
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
@@ -513,8 +519,11 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         else: alb_tr=None
         nld=np.clip((Nd*L).sum(-1),0,1); nhd=np.clip((Nd*Hh).sum(-1),0,1); Rd=2*(Nd*Vw).sum(-1,keepdims=True)*Nd-Vw; frd=(0.02+0.98*(1-np.clip((Nd*Vw).sum(-1),0,1))**5)[...,None]
         Dd=0.05**2/(np.pi*(nhd*nhd*(0.05**2-1)+1)**2); spD=(Dd*fr*nld*sh)[...,None]*sunc*0.5+frd*env_rad(Rd,GRASS*sunc*np.sin(el))*1.3; rim=drop*(1-np.clip(hD/0.12,0,1))
-    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nl,0,1)*sh*kR)[...,None]*sunc*0.34
-    Rf=2*(N*Vw).sum(-1,keepdims=True)*N-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
+    nlS=nl; Nsp=N
+    if pd is not None and 'Ns' in pd:                    # (21/12 noche) el brillo lee tambien los microporos (segunda capa de piel_detalle), el color y la sombra no
+        Nsp=np.where(isskin[...,None],pd['Ns'],N).astype(np.float32); nh=np.clip((Nsp*Hh).sum(-1),0,1); nlS=(Nsp*L).sum(-1); nv=np.clip((Nsp*Vw).sum(-1),0,1)
+    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nlS,0,1)*sh*kR)[...,None]*sunc*0.34
+    Rf=2*(Nsp*Vw).sum(-1,keepdims=True)*Nsp-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
     spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
     if pd is not None or os.environ.get('SPECOCC','0')=='1':
         # (21/12, Agustin eligio "Oclusion del brillo") OCLUSION DEL BRILLO como UE5 / Frostbite (Lagarde 2014): el reflejo del cielo se apaga
@@ -621,6 +630,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
         scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.50,0.46,0.44').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        if os.environ.get('ESCLERA3D','1')=='1':       # (21/12 noche) la esclerotica no es un blanco parejo: rosada hacia los lagrimales y con venitas tenues, fijas al globo
+            lat=np.clip((np.abs(ex)/0.49-1.25)/1.1,0,1)[...,None]; ven=0.5+0.5*np.sin(ex*38+7*np.sin(ey*21+3*np.sin(ex*13))+4*np.sin(ey*9)); ven=(ven**14*np.clip((rr-1.15)/0.8,0,1))[...,None]
+            scl=scl*(1-lat*np.array([0.10,0.30,0.32],np.float32))*(1-ven*np.array([0.03,0.20,0.20],np.float32))
         k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
         if getattr(sc,'ojos',1):      # (15/12, Agustin: "mejorar el sombreado de los ojos y su oclusion") el ojo no es una bola blanca suelta: esta hundido entre los parpados
@@ -647,7 +659,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 aS=(0.08+0.06*np.clip((rr-1.4)/1.4,0,1))[...,None]
                 heB=np.clip((dB*nz(Vw+L)).sum(-1),0,1)[...,None]; neB=np.clip((dB*L).sum(-1),0,1)[...,None]
                 DS=aS*aS/(np.pi*(heB*heB*(aS*aS-1)+1)**2); FcB=0.02+0.98*(1-np.clip((dB*Vw).sum(-1,keepdims=True),0,1))**5
-                specS=DS*FcB*neB*0.25; specC=(he**900*6+he**120*0.10)[...,None]
+                specS=DS*FcB*neB*0.25; specC=(he**float(os.environ.get('OJO_PUNTO','5000'))*14+he**400*0.05)[...,None]   # (21/12 noche) el sol en la cornea es un punto de ~0.3 mm, no una mancha
                 reB=2*(dB*Vw).sum(-1,keepdims=True)*dB-Vw
                 envB=k*env_rad(re,GRASS*sunc*np.sin(el))+(1-k)*(0.55*env_rad(reB,GRASS*sunc*np.sin(el))+0.45*env_rad(dB,GRASS*sunc*np.sin(el)))   # la esclerotica refleja borroso
                 # (21/12, Agustin: brillo verde en el borde del ojo) el globo es una esfera metida entre los parpados: en el borde visible la normal

@@ -1,0 +1,38 @@
+# PES21 FX (21/12 q6o44g) PIEL v35: POROS Y ARRUGAS EN EL RELIEVE, NO EN EL COLOR (vista previa). Agustin 21/12 16:53: "hay algo en la piel,
+# en los pliegues, en las arrugas y los poros que no me termina de gustar". Causa: la textura de la cara trae cada poro de la nariz como un punto
+# oscuro y rojizo y cada arruga como una raya naranja, y la vista previa ya les suma el relieve = se ven como granitos y rasguños.
+#  1. color: los puntos oscuros chicos (< ~1 mm) y las rayas finas (< ~2 mm) se rellenan con la piel de alrededor; el tono fino queda a la mitad;
+#  2. relieve: lo que se saco pasa a ser PROFUNDIDAD y se suma al normal (poro y surco hundidos);
+#  3. brillo: dentro del poro / surco brilla menos (canal R de la SRM) y es un poco mas aspero (G).
+# Uso: piel35.py face_bsm.png face_nrm.png face_srm.png salida_dir
+import sys, os, numpy as np, cv2
+b_, n_, s_, out = sys.argv[1:5]; os.makedirs(out, exist_ok=True)
+E = lambda k, d: float(os.environ.get(k, d))
+B = cv2.imread(b_, cv2.IMREAD_UNCHANGED); A = B[..., 3:] ; H = B.shape[0]; e = H / 2048.0
+Lab = cv2.cvtColor(B[..., :3].astype(np.float32) / 255, cv2.COLOR_BGR2LAB); L = Lab[..., 0]
+G = lambda x, s: cv2.GaussianBlur(x, (0, 0), s * e)
+k = int(round(13 * e)) | 1
+base = G(cv2.medianBlur((L * 2.55).clip(0, 255).astype(np.uint8), k).astype(np.float32) / 2.55, 1.5)
+piel = np.clip((G(L, 14) - 34) / 8, 0, 1)                         # piel (el pelo / cejas / boca pintados son oscuros)
+tono = np.clip((G(L, 14) - 30) / 8, 0, 1)                         # el tono (no el relieve) se limpia tambien en el entrecejo
+var = G(np.abs(L - base), 8); tono *= 1 - np.clip((var - 7.0) / 4.0, 0, 1); piel *= 1 - np.clip((var - 4.0) / 3.0, 0, 1)      # bordes de ojo, pelo suelto pintado: no tocar
+sur = np.clip(base - L - 0.4, 0, None) * piel                     # poro / surco: mas oscuro que su alrededor
+L2 = L + E('PORO_COLOR', '0.85') * sur
+ab = Lab[..., 1:]; abf = np.stack([cv2.medianBlur(((ab[..., i] + 128)).astype(np.uint8), k).astype(np.float32) - 128 for i in (0, 1)], -1); abf = np.stack([G(abf[..., i], 3) for i in (0, 1)], -1)
+abb = np.stack([G(ab[..., i], 30) for i in (0, 1)], -1)
+# tono fino a la mitad; manchas medianas (6-30 px) al 65 %
+ab2 = abf + (ab - abf) * E('TONO_FINO', '0.20'); ab2 = abb + (ab2 - abb) * (1 - (1 - E('TONO_MEDIO', '0.55')) * tono[..., None])
+ab2 = ab + (ab2 - ab) * tono[..., None]
+o = cv2.cvtColor(np.dstack([L2, ab2]).astype(np.float32), cv2.COLOR_LAB2BGR); o = np.dstack([(o * 255).round().clip(0, 255).astype(np.uint8), A]) if A.shape[-1] else (o * 255).round().clip(0, 255).astype(np.uint8)
+cv2.imwrite(out + '/face_bsm_v35.png', o)
+N = cv2.imread(n_, cv2.IMREAD_UNCHANGED); Hn = N.shape[0]; en = Hn / 2048.0
+d = cv2.resize(np.clip(sur / 9.0, 0, 1), (Hn, Hn), interpolation=cv2.INTER_CUBIC).clip(0, 1); d = cv2.GaussianBlur(d, (0, 0), 0.7 * en)
+gx = cv2.Sobel(d, cv2.CV_32F, 1, 0, ksize=3) / 8 / 1.0 * en; gy = cv2.Sobel(d, cv2.CV_32F, 0, 1, ksize=3) / 8 * en
+K = E('PORO_RELIEVE', '1.5')                                     # altura = -d: normal x = -dh/du = +gx, y guardada = +dh/dv = -gy
+n = N[..., :3][..., ::-1].astype(np.float32) / 127.5 - 1; nx = n[..., 0] + K * gx; ny = n[..., 1] - K * gy
+m = np.maximum(np.sqrt(nx * nx + ny * ny), 1e-6); f = np.minimum(1, 0.75 / m); nx *= f; ny *= f; nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
+R = np.dstack([nx, ny, nz]); R = ((R + 1) * 127.5).round().clip(0, 255).astype(np.uint8)[..., ::-1]
+cv2.imwrite(out + '/face_nrm_v35.png', np.dstack([R, N[..., 3:]]) if N.shape[-1] == 4 else R)
+S = cv2.imread(s_, cv2.IMREAD_UNCHANGED); d2 = cv2.resize(d, (S.shape[1], S.shape[0]), interpolation=cv2.INTER_AREA)
+S = S.astype(np.float32); S[..., 2] *= 1 - 0.55 * d2; S[..., 1] = S[..., 1] + (255 - S[..., 1]) * 0.25 * d2; cv2.imwrite(out + '/face_srm_v35.png', S.round().clip(0, 255).astype(np.uint8))
+print('poros/surcos: %.1f %% de la piel, prof media %.2f, max %.1f L' % (100 * (sur > 1).mean() / max((piel > .5).mean(), 1e-6), sur[sur > 1].mean(), sur.max()), 'normal', N.shape, 'srm', S.shape)
