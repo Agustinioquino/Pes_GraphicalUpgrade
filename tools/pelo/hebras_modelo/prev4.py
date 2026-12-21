@@ -6,6 +6,8 @@ import sys, os, numpy as np, cv2, trimesh
 sys.path.insert(0,'/tmp/mr/scr'); sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/pelo/hebras_modelo')
 from prev3 import Scene, sun_scatter, mblur, EYE, ER
 from prev2 import rast, nz, bil, rotm
+GP=None
+if os.environ.get('GPU','0')!='0': import gpu_wp as GP                    # (21/12) sombras, rebotes y luz en la piel en la placa (NVIDIA Warp)
 SUNANG=0.00465                                           # radio angular del sol (0.2665 grados), en radianes
 SKYZ=np.array([0.13,0.23,0.46],np.float32); SKYH=np.array([0.40,0.45,0.52],np.float32); GRASS=np.array([0.055,0.10,0.04],np.float32); STANDS=np.array([0.34,0.32,0.30],np.float32)
 def sky_rad(d):
@@ -28,6 +30,7 @@ def pcf(zl,x,y,zr):                                       # (21/12) PCF bilineal
     a=(z(x0,y0)<=zr); b=(z(x0+1,y0)<=zr); c=(z(x0,y0+1)<=zr); d=(z(x0+1,y0+1)<=zr)
     return (a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+d*fx)*fy
 def pcss(zl,lx,ly,lz,nl,sfp,rot):
+    if GP is not None and os.environ.get('PCF','1')=='1': return GP.pcss2(zl,lx,ly,lz,nl,sfp,rot)
     if os.environ.get('PCF','1')=='1': return pcss2(zl,lx,ly,lz,nl,sfp,rot)
     bias=(0.0009+0.0016*(1-np.clip(nl,0,1))).astype(np.float32); zs=np.zeros(lz.shape,np.float32); cn=np.zeros(lz.shape,np.float32)
     for i in range(12):                                   # 1: a que distancia esta lo que tapa el sol
@@ -45,7 +48,8 @@ def pcss2(zl,lx,ly,lz,nl,sfp,rot):
     for i in range(N_):
         r,a=vogel(i,N_); sh+=pcf(zl,lx+np.cos(rot+a+1.3)*r*w,ly+np.sin(rot+a+1.3)*r*w,lz+bias)
     return sh/N_
-def gi(sc,P,N,msk,L,sunc,sunEl,litf,nray=48):
+def gi(sc,P,N,msk,L,sunc,sunEl,litf,nray=int(os.environ.get('NRAY','48')),luz=None):
+    if GP is not None and luz is not None: return GP.gi(sc,P,N,msk,L,sunc,sunEl,luz,nray,dict(SKYZ=SKYZ,SKYH=SKYH,GRASS=GRASS,STANDS=STANDS,SHIRT=SHIRT,SHIRTR=SHIRTR))
     idx=np.nonzero(msk.ravel())[0]; p=P.reshape(-1,3)[idx]; n=N.reshape(-1,3)[idx]; K=len(idx); E=np.zeros((K,3),np.float32); rng=np.random.default_rng(3)
     a=np.where(np.abs(n[:,1:2])<0.9,np.array([[0,1.0,0]]),np.array([[1.0,0,0]])); t=nz(np.cross(a,n)); b=np.cross(n,t)
     eup=0.5*(SKYZ+SKYH)*0.8; Lg=GRASS*(sunc*np.sin(np.deg2rad(sunEl))+eup); ambh=eup*0.5; o=p+n*0.0008; ph0=rng.random(K)
@@ -174,7 +178,14 @@ EUM=np.array([0.419,0.697,1.37],np.float32); PHM=np.array([0.187,0.4,1.05],np.fl
 FC_CH=5.969-0.215*0.3+2.532*0.3**2-10.73*0.3**3+5.574*0.3**4+0.245*0.3**5
 COLORES={'negro':(8.0,0.0),'castano_oscuro':(2.2,0.15),'castano':(1.3,0.10),'castano_claro':(0.65,0.10),'rubio':(0.22,0.06),
          'pelirrojo':(0.20,1.15),'canoso':(1.6,0.10)}                  # (eumelanina, feomelanina); canoso = 45 % de hebras sin pigmento
+_DOMC=[]
 def hair_dom(sc,Ld,C,px=0.35e-3,half=0.21,mask=None,bias=None):
+    """(21/12 noche) guarda los ultimos mapas: si el pelo no se movio, los 6 del cielo sirven para todos los cuadros y el del sol para las dos vistas"""
+    k=(np.asarray(Ld).tobytes(),np.asarray(C).tobytes(),px,half,bias,os.environ.get('DOMB'),len(sc.F),float(np.asarray(sc.V)[::97].sum()),None if mask is None else (int(mask.sum()),int(np.nonzero(mask)[0][::101].sum())))
+    for i,(v,kk,f) in enumerate(_DOMC):
+        if v is sc.V and kk==k: _DOMC.append(_DOMC.pop(i)); return f
+    f=_hair_dom(sc,Ld,C,px,half,mask,bias); _DOMC.append((sc.V,k,f)); del _DOMC[:-9]; return f
+def _hair_dom(sc,Ld,C,px=0.35e-3,half=0.21,mask=None,bias=None):
     """mapa de opacidad desde la direccion Ld (unitaria, hacia la luz). Cada triangulo de pelo suma area x seno(hebra, luz) / area del
     texel (= pelos cruzados) en el texel y la capa que le toca; el borde se ablanda 0.7 texel (sin escalones ni azar: no vibra).
     Devuelve n(P): pelos entre la luz y los puntos P."""
@@ -410,7 +421,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         qq=(c-C)@RL.T; ix=np.clip((sfp*qq[:,0]+SW/2).astype(int),0,SW-1); iy=np.clip((-sfp*qq[:,1]+SW/2).astype(int),0,SW-1); return (zl[iy,ix]<=-(1.0-qq[:,2])+0.002).astype(np.float32)
     o=ss//2; Pl=P[o::ss,o::ss]; Nl=N[o::ss,o::ss]; ml=m[o::ss,o::ss]; hl=ishair[o::ss,o::ss]
     if gion:
-        El=gi(sc,Pl,Nl,ml,L,sunc,sunEl,litf); Ea=np.zeros(m.shape+(3,),np.float32)
+        El=gi(sc,Pl,Nl,ml,L,sunc,sunEl,litf,luz=(zl,C,RL,sfp,SW)); Ea=np.zeros(m.shape+(3,),np.float32)
         for cls,full in ((hl,ishair),(ml&~hl,m&~ishair)):
             wq=cv2.GaussianBlur(cls.astype(np.float32),(0,0),1.2); e=np.stack([cv2.GaussianBlur(El[...,i]*cls,(0,0),1.2)/np.maximum(wq,1e-3) for i in range(3)],-1)
             Ea=np.where(full[...,None],cv2.resize(e,(W,H),interpolation=cv2.INTER_LINEAR),Ea)
@@ -420,14 +431,14 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         # (21/12) NORMAL POR COLOR (UE5 / Activision, Jimenez 2015): la luz roja entra mas hondo en la piel y "no ve" el relieve fino: para el
         # rojo la normal es casi la de la malla, el verde a medias y el azul la entera (poros, arrugas finas). El poro y la arruga se ven en el
         # brillo y en los tonos frios, no quedan grabados en rojo.
-        mixc=(0.75,0.40,0.10); nlC=np.stack([((Ngeo_*mc+N*(1-mc))*L).sum(-1)/np.maximum(np.linalg.norm(Ngeo_*mc+N*(1-mc),axis=-1),1e-6) for mc in mixc],-1)
+        mixc=[float(x) for x in os.environ.get('MIXC','0.45,0.38,0.30').split(',')]; nlC=np.stack([((Ngeo_*mc+N*(1-mc))*L).sum(-1)/np.maximum(np.linalg.norm(Ngeo_*mc+N*(1-mc),axis=-1),1e-6) for mc in mixc],-1)
         nlC=np.where(isskin[...,None],nlC,nl[...,None]).astype(np.float32)
     else: nlC=nl[...,None]
     s1=sh if not h5 else pcss(zls,lx,ly,lz,nl,sfp,rot)
     # (21/12, Agustin: "la sombra con penumbra") PENUMBRA CON COLOR en la piel (Jimenez 2015 / Activision): la luz del sol entra por el lado
     # iluminado y sale 1-2 mm adentro de la sombra, mas el rojo que el azul: el borde de la sombra es ancho y rojizo, no un corte (la sombra
     # de la mandibula sobre el cuello salia casi dura). PEN = ancho en mm por canal (R,G,B); PEN=0 = sin esto.
-    _pen=[float(x) for x in os.environ.get('PEN','2.6,1.4,0.8').split(',')]
+    _pen=[float(x) for x in os.environ.get('PEN','1.6,1.4,1.3').split(',')]
     if max(_pen)>0: s1=np.stack([np.where(isskin,mblur(s1,skf,pw_/mmpx),s1) if pw_>0 else s1 for pw_ in _pen],-1)
     else: s1=s1[...,None]
     E=np.clip(nlC,0,1)*s1*sunc if not h5 else np.clip(nlC,0,1)*s1*Tsk*sunc
@@ -454,7 +465,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         vv=np.clip((Ea@np.array([0.3,0.59,0.11],np.float32))/np.maximum(Eop@np.array([0.3,0.59,0.11],np.float32),1e-4),0.02,1)[...,None]
         rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
         Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
-    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1'))+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -598,7 +609,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
             rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
-        scl=np.array([0.80,0.74,0.70],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.50,0.46,0.44').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
         k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
         if getattr(sc,'ojos',1):      # (15/12, Agustin: "mejorar el sombreado de los ojos y su oclusion") el ojo no es una bola blanca suelta: esta hundido entre los parpados
