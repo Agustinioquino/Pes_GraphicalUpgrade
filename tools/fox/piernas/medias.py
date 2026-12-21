@@ -20,12 +20,16 @@ NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 def seam_angle(m, side):
+    """angulo de la costura de la UV del kit de Konami (lado l: x > 0). (21/12) Antes: promedio de los angulos de los puntos con u en el 3 %
+    de abajo y de arriba (quedaba ~15 grados antes de donde la u empieza: las primeras columnas leian u pegada al borde de la isla). Ahora:
+    donde la u de la isla vale 0, con la vuelta entera (fase de exp(i (angulo - 2 pi u)), u orientada para crecer con el angulo)."""
     P = m['pos']; uv = m['uv']; sg = 1 if side == 'l' else -1
     sel = (P[:, 0] * sg > 0) & (P[:, 1] > 0.18) & (P[:, 1] < 0.34)
-    c = P[sel].mean(0); th = np.arctan2(P[sel, 0] - c[0], P[sel, 2] - c[2]) % (2 * np.pi)
-    u = uv[sel, 0]; lo = u <= np.percentile(u, 3); hi = u >= np.percentile(u, 97)
-    a = np.angle(np.exp(1j * th[lo]).mean() + np.exp(1j * th[hi]).mean()) % (2 * np.pi)
-    return a
+    c = P[sel].mean(0); th = np.arctan2(P[sel, 0] - c[0], P[sel, 2] - c[2])
+    u = uv[sel, 0]; un = (u - u.min()) / (u.max() - u.min())
+    zs = [np.exp(1j * (th - 2 * np.pi * uo)).mean() for uo in (un, 1.0 - un)]
+    z = zs[0] if abs(zs[0]) >= abs(zs[1]) else zs[1]
+    return np.angle(z) % (2 * np.pi)
 def heights(T, ln='middle'):
     """(15/12 v3) anillos: cada 4-5 mm en el tobillo (pliegues reales en la malla) y arriba (puno doblado), 7 mm en los bordes de la
     canillera y la rodilla, y la canilla lo que alcance: una malla de la media tiene que quedar < 65535 indices (<= 82 anillos)"""
@@ -236,12 +240,107 @@ def build(ln):
                  t_ * np.array([np.interp(dq[j], dd, LUT[(k0[j] + 1) % NB]) for j in range(W_)])
             w8 = ss(Y_ANK, Y_ANK + 0.03, y)                                    # empalme suave con el pie
             uv[idx[i], 1] = np.where(up, (1 - w8) * uv[idx[i], 1] + w8 * vq, uv[idx[i], 1])
-    # borde doblado (3 filas de arriba de cada pierna): misma u que el puno, v un poco adentro de la tela (no queda UV degenerada)
+    # (21/12, Agustin: "el modelo de las medias tambien tiene errores de uv"; medido: ~10 columnas por fila con u pegada al borde de la
+    # isla (0.819) junto a la costura, en la cara de adentro de atras: ~540 triangulos aplastados / dados vuelta por media) la u del kit
+    # ya no se lee del triangulo de Konami mas cercano (cerca de la costura caia del otro lado de la isla). Ahora sale del ANGULO desde
+    # la costura: Konami se muestrea denso, por cada franja de distancia al borde de arriba se arma u normalizada (0..1 en la isla de
+    # ese lado) segun el angulo desde SU costura, creciente, y nuestra columna c (angulo c / (W - 1) x 360 desde la costura) la toma de
+    # ahi. Asi la distribucion del kit alrededor de la pierna es la de Konami (escudos y franjas en el mismo lugar), cada fila es
+    # monotona (nada dado vuelta) y las columnas 0 y ultima son los dos bordes de la isla (la costura).
+    o_ = 0
+    for (nr_, W_), sgn, side in zip(shapes, (1, -1), 'lr'):
+        idx = np.arange(o_, o_ + nr_ * W_).reshape(nr_, W_); o_ += nr_ * W_
+        ks = np.sign(SP_[:, 0]) == sgn; Ps = SP_[ks]
+        SU_ = np.einsum('sk,tk->ts', bw, km['uv'][KF][:, :, 0]).reshape(-1)[ks]
+        u_lo, u_hi = SU_.min(), SU_.max(); un = (SU_ - u_lo) / (u_hi - u_lo)
+        seam = seam_angle(km, side)
+        # centro de cada anillo de Konami (por altura), angulo desde la costura en el mismo sentido que nuestras columnas (TH0 + seam)
+        yb = np.round(Ps[:, 1] / 0.01).astype(int); cxz = {}
+        for q in np.unique(yb): cxz[q] = Ps[yb == q][:, [0, 2]].mean(0)
+        C = np.array([cxz[q] for q in yb])
+        phi = (np.arctan2(Ps[:, 0] - C[:, 0], Ps[:, 2] - C[:, 1]) - seam) % (2 * np.pi) / (2 * np.pi)
+        topK = Ps[:, 1].max(); dK = topK - Ps[:, 1]
+        NPH, DB = 48, np.arange(0.0, 0.62, 0.02)
+        ULUT = np.zeros((len(DB), NPH + 1))
+        pb = np.minimum((phi * NPH).astype(int), NPH - 1)
+        # sentido: en la mitad de la vuelta (lejos de la costura) u crece o decrece con el angulo
+        midb = (pb >= NPH // 4) & (pb < 3 * NPH // 4)
+        flip = np.corrcoef(phi[midb], un[midb])[0, 1] < 0
+        uo = 1.0 - un if flip else un                                  # u orientada: crece con el angulo desde la costura
+        for i_, d0 in enumerate(DB):
+            # (v2) una sola curva para toda la media (u segun el angulo, igual a cualquier altura, como las columnas de Konami): con una
+            # curva por franja las columnas se torcian con la altura (cuadricula en diagonal). Medida desde la costura de Konami.
+            sel = (dK > 0.02) & (Ps[:, 1] > Y_ANK)
+            d_ph = np.angle(np.exp(2j * np.pi * (phi[sel] - uo[sel])).mean()) / (2 * np.pi)
+            ph_b = (phi - d_ph) % 1.0
+            pb = np.minimum((ph_b * NPH).astype(int), NPH - 1)
+            med = np.full(NPH, np.nan)
+            for k in range(NPH):
+                s_ = sel & (pb == k)
+                # junto a la costura hay puntos de los dos bordes de la isla: solo los del borde que toca a esta punta
+                if k < NPH // 4: s_ &= uo < 0.5
+                elif k >= 3 * NPH // 4: s_ &= uo >= 0.5
+                if s_.any(): med[k] = np.median(uo[s_])
+            kk = np.arange(NPH); ok_ = ~np.isnan(med)
+            if ok_.sum() < NPH // 2:                                   # mas abajo que el pie de Konami: la franja de arriba
+                ULUT[i_] = ULUT[i_ - 1] if i_ > 0 else np.linspace(0, 1, NPH + 1); continue
+            med = np.interp(kk, kk[ok_], med[ok_])
+            # extremos: la costura (0 y 1); en el medio, creciente
+            xs = np.concatenate([[0.0], (kk + 0.5) / NPH, [1.0]]); ys_ = np.concatenate([[0.0], np.clip(med, 0.0, 1.0), [1.0]])
+            # creciente con pendiente minima (40 % de la media): sin columnas con la misma u (textura aplastada)
+            dy = np.maximum(np.diff(ys_), 0.4 * np.diff(xs)); ys_ = np.concatenate([[0.0], np.cumsum(dy)]); ys_ /= ys_[-1]
+            ULUT[i_] = np.interp(np.linspace(0, 1, NPH + 1), xs, ys_)
+        ULUT = gaussian_filter(ULUT, (1.0, 0.0), mode='nearest')
+        for i_ in range(len(DB)): ULUT[i_] = (ULUT[i_] - ULUT[i_][0]) / (ULUT[i_][-1] - ULUT[i_][0])   # (el suavizado entre franjas no rompe el orden)
+        cf = np.arange(W_) / (W_ - 1)
+        topN = V[idx[nr_ - 4], 1].mean()
+        for i in range(nr_):
+            dq = np.clip((topN - V[idx[min(i, nr_ - 4)], 1].mean()) * (topK - Y_ANK) / max(topN - Y_ANK, 1e-3), 0.0, DB[-1])
+            j0 = min(int(dq / 0.02), len(DB) - 2); tt = dq / 0.02 - j0
+            row = (1 - tt) * ULUT[j0] + tt * ULUT[j0 + 1]
+            # en el pie (anillo largo hacia la punta, dentro del botin) la columna se toma por largo de tela alrededor, no por angulo
+            Pr = V[idx[i]]; al = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Pr, axis=0), axis=1))]); al /= max(al[-1], 1e-9)
+            wf = 1.0 - ss(0.10, 0.13, Pr[:, 1].mean())
+            g_ = np.interp((1 - wf) * cf + wf * al, np.linspace(0, 1, NPH + 1), row)
+            if flip: g_ = 1.0 - g_                                     # de vuelta al sentido de la isla de Konami
+            uv[idx[i], 0] = u_lo + (u_hi - u_lo) * g_
+    # (21/12) v a lo largo de la TELA, no de la altura: en el dobladillo del puno (anillos a 1 mm de alto que hacen el escalon redondeado)
+    # y en el pie (dentro del botin) la v salia de la altura y esos anillos quedaban con la textura aplastada / estirada. Por columna, en
+    # esas dos zonas, la v vieja se vuelve a leer con la altura equivalente al largo de tela recorrido (mismos extremos, misma
+    # distribucion del kit: el acanalado sigue cayendo hasta el dobladillo).
+    def v_por_tela(idx, r0, r1):
+        Pz = V[idx[r0:r1 + 1]]; vz = uv[idx[r0:r1 + 1], 1].copy()
+        sg_ = np.sign(vz[-1].mean() - vz[0].mean()) or 1.0
+        vz = sg_ * np.maximum.accumulate(sg_ * vz, axis=0)                  # la v leida de Konami puede ir y volver: monotona
+        for j in range(idx.shape[1]):
+            h = Pz[:, j, 1] - Pz[0, j, 1]; sl = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Pz[:, j], axis=0), axis=1))])
+            if h[-1] <= 1e-6 or sl[-1] <= 1e-6: continue
+            hm = np.maximum.accumulate(h) + np.arange(len(h)) * 1e-7
+            uv[idx[r0:r1 + 1, j], 1] = np.interp(sl * (h[-1] / sl[-1]), hm, vz[:, j])
+    o_ = 0
+    hemY = TOP[ln] - PL_HEM.get(ln, 0.0)
+    for nr_, W_ in shapes:
+        idx = np.arange(o_, o_ + nr_ * W_).reshape(nr_, W_); o_ += nr_ * W_
+        yr = V[idx[:, 0], 1]
+        if PL_HEM.get(ln, 0) > 0.0:
+            r0 = int(np.searchsorted(yr, hemY - 0.03)); v_por_tela(idx, r0, nr_ - 4)
+        r1 = int(np.searchsorted(yr, Y_ANK + 0.05)); v_por_tela(idx, 0, r1)
+    # borde doblado (3 filas de arriba de cada pierna): misma u que el puno. (21/12) La v sigue a la tela que da la vuelta: del borde
+    # hacia adentro sigue el mismo sentido que afuera (antes volvia para atras: ~390 triangulos de la cara de adentro dados vuelta) y se
+    # queda dentro del acanalado del kit (v del borde - hasta 0.005; el acanalado empieza en 0.307).
     o_ = 0
     for nr_, W_ in shapes:
-        top = o_ + (nr_ - 4) * W_
-        for k_, dv in ((1, 0.003), (2, 0.006), (3, 0.014)):
-            uv[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] = uv[top: top + W_] + np.array([0, dv])
+        top = o_ + (nr_ - 4) * W_; dvs = np.sign(uv[top: top + W_, 1].mean() - uv[top - W_: top, 1].mean())
+        # v por largo de tela con la densidad de v del puno (ultimos 2 cm), sin pasar el borde del acanalado del kit (0.3072)
+        rb = top - W_ * 5; kv = np.abs(uv[top: top + W_, 1] - uv[rb: rb + W_, 1]) / np.maximum(np.linalg.norm(V[top: top + W_] - V[rb: rb + W_], axis=1), 1e-4)
+        tot = sum(np.linalg.norm(V[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] - V[o_ + (nr_ - 5 + k_) * W_: o_ + (nr_ - 4 + k_) * W_], axis=1) for k_ in (1, 2, 3))
+        if dvs < 0: kv = np.minimum(kv, np.maximum(uv[top: top + W_, 1] - 0.3072, 0.0) / np.maximum(tot, 1e-4))   # si no hay lugar, mas apretado pero parejo
+        acc = np.zeros(W_)
+        for k_ in (1, 2, 3):
+            r_ = o_ + (nr_ - 4 + k_) * W_
+            acc += np.linalg.norm(V[r_: r_ + W_] - V[r_ - W_: r_], axis=1)
+            uv[r_: r_ + W_, 0] = uv[top: top + W_, 0]
+            uv[r_: r_ + W_, 1] = uv[top: top + W_, 1] + dvs * kv * acc
         o_ += nr_ * W_
     u2 = (uv2[tri] * b[:, :, None]).sum(1) if uv2 is not None else None
     # (16/12, Agustin: foto de la media normal con un corte en la cara de adentro) la isla de la UV2 de Konami tiene la costura en
@@ -256,7 +355,8 @@ def build(ln):
             U = u2[idx, 0]; lo, hi = U.min(), U.max(); sp = hi - lo
             d = np.diff((U - lo) / sp, axis=1); d -= np.round(d); sg = np.sign(np.median(d.sum(1)))
             Pv = V[idx]; circ = np.linalg.norm(np.diff(Pv, axis=1), axis=2).sum(1)
-            k = (circ / circ.max())[:, None] * 0.98
+            # (21/12) vuelta suavizada entre filas: en el dobladillo la vuelta crece 15 % en 2 filas y las puntas de la fila se corrian de golpe
+            k = (gaussian_filter(circ, 3.0, mode='nearest') / circ.max())[:, None] * 0.98
             cf = np.arange(W_)[None, :] / (W_ - 1)
             u2[idx, 0] = lo + sp * (0.5 + sg * (cf - 0.5) * k)
             # las dos piernas comparten la isla: u2 crece con el angulo (hacia afuera) en las dos, asi un texel de socks_nrm es el
@@ -268,9 +368,28 @@ def build(ln):
         o_ = 0
         for nr_, W_ in shapes:
             top = o_ + (nr_ - 4) * W_
-            for k_, dv in ((1, 0.0022), (2, 0.0032), (3, 0.0042)):
-                u2[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] = u2[top: top + W_] - np.array([0, dv])
+            # (21/12) separacion por largo de tela (antes pasos fijos de 0.001: filas aplastadas); el primer paso 0.0022 como antes
+            rb = top - W_ * 5; kv = np.abs(u2[top: top + W_, 1] - u2[rb: rb + W_, 1]) / np.maximum(np.linalg.norm(V[top: top + W_] - V[rb: rb + W_], axis=1), 1e-4)
+            acc = np.zeros(W_)
+            for k_ in (1, 2, 3):
+                r_ = o_ + (nr_ - 4 + k_) * W_
+                acc += np.linalg.norm(V[r_: r_ + W_] - V[r_ - W_: r_], axis=1)
+                u2[r_: r_ + W_, 0] = u2[top: top + W_, 0]
+                u2[r_: r_ + W_, 1] = u2[top: top + W_, 1] - (0.0012 + kv * acc)
             o_ += nr_ * W_
+        # v2 por largo de tela en el dobladillo y en el pie (como la v del kit)
+        o_ = 0
+        for nr_, W_ in shapes:
+            idx = np.arange(o_, o_ + nr_ * W_).reshape(nr_, W_); o_ += nr_ * W_
+            yr = V[idx[:, 0], 1]
+            for r0, r1 in (((int(np.searchsorted(yr, hemY - 0.03)), nr_ - 4) if PL_HEM.get(ln, 0) > 0.0 else (0, -1)), (0, int(np.searchsorted(yr, Y_ANK + 0.05)))):
+                if r1 <= r0: continue
+                # la v2 de Konami es la isla del relieve, sin diseno: en estas zonas va derecha de un extremo al otro por largo de tela
+                Pz = V[idx[r0:r1 + 1]]; vz = u2[idx[r0:r1 + 1], 1].copy()
+                for j in range(W_):
+                    sl = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Pz[:, j], axis=0), axis=1))])
+                    if sl[-1] <= 1e-6: continue
+                    u2[idx[r0:r1 + 1, j], 1] = vz[0, j] + (vz[-1, j] - vz[0, j]) * sl / sl[-1]
     cl = (col[tri] * b[:, :, None]).sum(1) if col is not None else None
     # pesos: Konami abajo, pierna arriba (por nombre de hueso)
     names = [bn['name'] for bn in F0.bones]; grp = F0.groups[M0['bgroup']]; local = {names[g]: i for i, g in enumerate(grp)}

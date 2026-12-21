@@ -18,7 +18,7 @@ from scipy.ndimage import gaussian_filter, distance_transform_edt, binary_dilati
 from bake import uv_raster
 from PIL import Image
 N = 3264
-TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627, 'noguard': 0.538}
+TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588, 'noguard': 0.538}   # (21/12) los mismos de medias.py (desde el 19/12 la normal y la larga son mas bajas)
 # largo del puno doblado (borde -> dobladillo). 15/12 23:32 Agustin: en la de partido "un poco mas largo como el original" (medido en la vista contra la original: ~6.5 cm)
 HEM = {'short': 0.034, 'middle': 0.065, 'long': 0.065, 'noguard': 0.065}
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
