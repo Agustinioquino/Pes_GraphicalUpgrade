@@ -494,6 +494,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         thT=cv2.remap(sc.own[...,0],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)**2*30.0
         trans=trans*(1-np.clip((thT-12.0)/12.0,0,1))[...,None]        # 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
     ala=np.clip(1-np.maximum(np.abs(P[...,0])-0.022,0)/0.006,0,1)*isskin*(np.abs(P[...,1]-1.683)<0.022)*(P[...,2]>0.06); trans=trans*(1-float(os.environ.get('ALA','0.55'))*ala)[...,None]   # base de la aleta de la nariz: salia rojo encendido
+    # (21/12, informe) lo que cruza la oreja salia rojo puro (verde / rojo 0.07-0.2; en fotos a contraluz ~0.4): parte de esa luz cruza 1-2 mm de
+    # borde y sale naranja. Se lleva el color hacia (1, GRT, 0.45 GRT) con la MISMA luminancia (OREJAN = cuanto).
+    oN=float(os.environ.get('OREJAN','0.75')); tcN=np.array([1.0,0.40,0.20],np.float32); lw_=np.array([0.2126,0.7152,0.0722],np.float32)
+    trans=trans*(1-oN)+oN*((trans@lw_)/float(tcN@lw_))[...,None]*tcN
     trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     if os.environ.get('MULTIREB','1')=='1':
         # (21/12, comparado con juegos AAA: COD / GTAO multi rebote, Jimenez 2016) la luz que entra en la sombra rebota VARIAS veces piel contra
@@ -529,6 +533,14 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         cvN=(cv2.remap(sc.own[...,1],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)*2-1)*100
         cR=np.clip((-cvN-6)/26,0,1)*isskin*np.clip((0.036-np.abs(P[...,0]))/0.006,0,1)*np.clip((0.036-np.abs(P[...,1]-1.660))/0.006,0,1); cR=mblur(cR.astype(np.float32),skf,1.0/mmpx)
         rj=np.maximum(dif[...,0]-dif[...,1]*1.75,0); dif=dif.copy(); dif[...,0]-=rj*cR*float(os.environ.get('ROJOPL','0.24'))*2
+    if float(os.environ.get('ROJOMAX','1'))>0:            # (21/12, informe) al borde de la sombra el rojo que se difunde quedaba encendido (rojo / verde muy por
+        # encima del de la propia piel): tope suave respecto del color de la piel, con la misma luz. No toca lo que cruza la oreja. Y en la sombra el
+        # azul del cielo igualaba al verde (tono violaceo): azul / verde no pasa del de la piel x 1.05.
+        lw=np.array([0.2126,0.7152,0.0722],np.float32); Y0=(dif@lw)[...,None]; q0=np.maximum(alb[...,0],1e-4)/np.maximum(alb[...,1],1e-4); q=np.maximum(dif[...,0],1e-6)/np.maximum(dif[...,1],1e-6)/q0
+        rmx=float(os.environ.get('ROJOTOPE','1.18')); q2=np.where(q>rmx,rmx+0.42*(1-np.exp(-(q-rmx)/0.42)),q); rmn=float(os.environ.get('ROJOPISO','1.02')); q2=np.where(q2<rmn,rmn-0.25*(rmn-q2),q2)   # piso: el rebote del pasto dejaba verdosas las cuencas de los ojos
+        wT=np.clip(1-1.6*(trans@lw)/np.maximum(X@lw/np.maximum(a2@lw,1e-4),1e-5),0,1)*skf
+        qb=np.maximum(dif[...,2],1e-6)/np.maximum(dif[...,1],1e-6); qbm=np.maximum(alb[...,2],1e-4)/np.maximum(alb[...,1],1e-4)*float(os.environ.get('AZULTOPE','0.95')); sB=np.where(qb>qbm,qbm+0.22*(qb-qbm),qb)
+        d2=np.stack([dif[...,1]*q2*q0,dif[...,1],dif[...,1]*sB],-1); d2=d2*(Y0/np.maximum((d2@lw)[...,None],1e-6)); dif=np.where(isskin[...,None],dif+(d2-dif)*(wT*float(os.environ.get('ROJOMAX','1')))[...,None],dif).astype(np.float32)
     if float(os.environ.get('EARSAT','1'))!=1:           # (21/12, Agustin: "la oreja que solo cambie el tono, lo demas mantenlo"): solo saturacion
         ear=(np.abs(P[...,0])>0.058)&isskin&(P[...,1]>1.60)&(P[...,1]<1.77)   # de la oreja (foto 2026: 0.46, render 0.50), misma luz y brillo
         eM=(cv2.GaussianBlur(ear.astype(np.float32),(0,0),1.5/mmpx)*skf)[...,None]; Yd=(dif*np.array([0.2126,0.7152,0.0722],np.float32)).sum(-1,keepdims=True)
@@ -539,6 +551,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     else: kR=1.0; kG=1.0
     kCav=1 if cav is None else 1-0.75*np.clip(cav*1.3,0,1)
     if pd is not None: kR=pd['spec']*kCav; kG=np.clip(pd['rough'],0.35,2.2); sc.dbg_rug=np.where(isskin,0.42*kG,0)[::ss,::ss]; sc.dbg_pd=np.where(isskin,kR,0)[::ss,::ss]
+    if iseye.any() and float(os.environ.get('BORDEHUM','1'))>0:   # (21/12, informe) borde del parpado y lagrimal mojados: piel a menos de ~1 mm del ojo, mas lisa y con brillo
+        dE=cv2.distanceTransform((~iseye).astype(np.uint8),cv2.DIST_L2,5)*mmpx; bw=np.clip(1-dE/1.3,0,1)*(P[...,1]<1.7032)
+        for c_ in EYE: xn=(np.abs(P[...,0])-(abs(c_[0])-0.0145))*1000; bw=np.maximum(bw,np.exp(-((xn+1.0)/2.2)**2-((P[...,1]-(c_[1]-0.0035))*1000/1.8)**2)*(P[...,2]>0.10)*(np.sign(P[...,0])==np.sign(c_[0])))
+        bw=(bw*isskin*float(os.environ.get('BORDEHUM','1'))*np.clip((0.9-mmpx)/0.5,0,1)).astype(np.float32); kG=kG*(1-0.60*bw); kR=kR*(1+1.6*bw)
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
@@ -579,6 +595,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             spS=spS*hzS[...,None]
     if os.environ.get('DBGSKIN')=='nospe': spE=spE*0
     if os.environ.get('DBGSKIN')=='nosps': spS=spS*0
+    spE=spE*np.array([float(x) for x in os.environ.get('CIELOTIN','1.12,1.0,0.76').split(',')],np.float32)   # balance de blancos: el reflejo del cielo dejaba malva la cara a contraluz
     colS=dif+spS+spE
     if drop is not None: colS=dif*(1-0.06*film-0.08*drop-0.30*rim+(0.11*alb_tr if alb_tr is not None else 0))[...,None]+(spS+spE)*(1-drop)[...,None]+spD*drop[...,None]
     # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
@@ -667,7 +684,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             tz=(tr*g).sum(-1); tx=tr[...,0]-g[0]*tz; ty=tr[...,1]-g[1]*tz; zi=float(os.environ.get('IRISD','0.80'))
             sI=np.clip((ct-zi)/np.maximum(-tz,0.25),0,0.6); exI=ex+sI*tx; eyI=ey+sI*ty
         ir=bil(sc.iris,(0.5+exI/0.49*0.235).astype(np.float32),(0.5-eyI/0.49*0.235).astype(np.float32)).astype(np.float32)/255
-        ir=ir**2.2*1.6
+        ir=ir**2.2*float(os.environ.get("IRISK","2.1"))
         if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
             rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
@@ -681,12 +698,22 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             mu=me.astype(np.uint8); dl=cv2.distanceTransform(mu,cv2.DIST_L2,5)*mmpx                       # mm hasta el parpado mas cercano
             rows=np.arange(H,dtype=np.float32)[:,None]; anyc=me.any(0); ytop=np.where(anyc,me.argmax(0),0)[None,:]; ybot=np.where(anyc,H-1-me[::-1].argmax(0),0)[None,:]
             dv=(rows-ytop)*mmpx; dlow=(ybot-rows)*mmpx                                                      # mm bajo el borde del parpado de arriba / sobre el de abajo
-            occA=np.clip(1-0.68*np.exp(-dv/2.4)-0.46*np.exp(-dl/2.0),0.20,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
+            occA=np.clip(1-0.60*np.exp(-dv/2.2)-0.34*np.exp(-dl/1.6),0.30,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
             occS=(1-float(os.environ.get('PARPADO','0.68'))*np.exp(-(dv/1.9)**2))[...,None]                                                         # sombra de contacto del parpado y las pestanas sobre el ojo
             scl2=scl*0.74*(1-np.clip((rr-1.6)/1.6,0,1)[...,None]*np.array([0.04,0.16,0.18],np.float32))          # esclerotica mas rosada hacia los lagrimales
             lt=L-g*(g@L); side=np.clip(-(ex*lt[0]+ey*lt[1])/(0.49*np.linalg.norm(lt)+1e-6),-1,1)            # caustica: la luz cruza la cornea y enciende el iris del lado contrario
             base=scl2*(1-k)+ir*k*(1+0.40*side)[...,None]*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
-            Fc=(0.025+0.975*(1-np.clip((d*Vw).sum(-1),0,1))**5)[...,None]; tear=0.55*np.exp(-(dlow/0.24)**2)[...,None]   # reflejo de la capa de lagrima y menisco del parpado de abajo
+            # (21/12, informe de la piel) el blanco del lado en sombra quedaba casi negro: la esclerotica es translucida (la luz que entra del lado
+            # iluminado se difunde ~3-5 mm y sale del otro) y recibe el rebote de los parpados y del lagrimal, rosado. SCLSSS = cuanto.
+            kE=float(os.environ.get('SCLSSS','0.55')); luzE=np.where(me,(0.35+0.65*ne)*shh[...,0]*occS[...,0],0).astype(np.float32); mE_=me.astype(np.float32); sE=max(3.0/mmpx,0.6)
+            luzE=cv2.GaussianBlur(luzE,(0,0),sE)/np.maximum(cv2.GaussianBlur(mE_,(0,0),sE),1e-3)
+            bounE=(kE*(1-k)*scl2*np.array([1.0,0.80,0.72],np.float32)*(0.34*luzE[...,None]*sunc+0.55*Ea.mean(-1,keepdims=True)*(1-occA)*1.6)).astype(np.float32)
+            # LAGRIMAL (caruncula): carne rosada y mojada en el rincon del lado de la nariz; LINEA HUMEDA: menisco sobre el borde del parpado de abajo
+            nas=-np.sign(c[0]); cols=np.arange(me.shape[1],dtype=np.float32)[None,:]; Xr=P[...,0]*nas; xin=float(np.percentile(Xr[me],99.7)) if me.any() else 0.0; dn=np.maximum((xin-Xr)*1000,0)   # mm desde el rincon de la nariz
+            if os.environ.get('DBGOJO'): print('ojo',c,'nas',nas,'xin',xin,'ancho mm',float(np.ptp(Xr[me])*1000) if me.any() else 0,'alto mm',float(np.ptp(P[...,1][me])*1000) if me.any() else 0)
+            car=(np.clip(1-dn/float(os.environ.get('CARUNC','2.6')),0,1)**0.8*me)[...,None].astype(np.float32); car=car*car*(3-2*car)
+            scl2=scl2*(1-car)+np.array([0.42,0.155,0.125],np.float32)*car; base=scl2*(1-k)+ir*k*(1+0.40*side)[...,None]*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
+            Fc=(0.025+0.975*(1-np.clip((d*Vw).sum(-1),0,1))**5)[...,None]; tear=float(os.environ.get('LAGRIMA','0.75'))*np.exp(-(np.maximum(dlow-0.05,0)/0.17)**2)[...,None]   # reflejo de la capa de lagrima y menisco del parpado de abajo
             if os.environ.get('OJORUG','1')=='1' and pd is not None:
                 # (21/12, Agustin: "la rugosidad tambien para el ojo") la CORNEA (sobre el iris) es un espejo liso (lagrima sobre la cornea), pero
                 # la ESCLEROTICA es conjuntiva humeda sobre un tejido con relieve (vasos, pliegues finos): brillo mas ancho (GGX a = 0.08-0.14,
@@ -708,7 +735,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 # queda de refilon (Fresnel ~1) y reflejaba el cielo y el pasto como un anillo. En el ojo real ese borde esta tapado por el parpado
                 # (contacto, pestanas, sombra): el reflejo del entorno y el menisco se apagan en los ultimos 0.8 mm junto al parpado.
                 lidO=np.clip(dl/0.8,0,1)[...,None]; lidO=lidO*lidO*(3-2*lidO); FcL=np.minimum(Fc,0.25)
-                ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(FcL,0.03)*envB*occA*lidO+tear*(Ea*0.9+0.10*shh*sunc)*occA*(0.35+0.65*lidO)
+                # (21/12, prueba de 8 luces) en sombra, nublado y contraluz los ojos quedaban dos agujeros negros: el blanco recibe el cielo que rebota en mejilla y
+                # parpados (OJOAMB) y la cornea refleja el cielo como un espejo curvo: ventana clara arriba (OJOCIELO)
+                ojA=float(os.environ.get('OJOAMB','1.9')); ojC=float(os.environ.get('OJOCIELO','2.6')); vent=1+(ojC-1)*k*np.clip((re[...,1:2]-0.05)/0.35,0,1)
+                ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+(Ea*0.45+0.55*Ea.mean(-1,keepdims=True)*np.array([1.07,0.97,0.94],np.float32))*1.25*ojA*(0.25+0.75*occA))+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(FcL,0.03)*envB*vent*(0.35+0.65*occA)*lidO+tear*(Ea*0.9+0.14*shh*sunc)*np.maximum(occA,0.45)*(0.45+0.55*lidO)+bounE+car*((0.06*np.clip(heB,0,1)**60)*shh*sunc+0.05*Ea)
             else:
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
         else: ce=base*((0.25+0.75*ne)[...,None]*shh*sunc*0.8+Ea*1.25)+(he**900*6+he**120*0.25)[...,None]*shh*sunc+0.03*env_rad(re,GRASS*sunc*np.sin(el))
