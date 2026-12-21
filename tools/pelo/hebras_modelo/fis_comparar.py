@@ -1,7 +1,8 @@
 # (21/12 mg7osx) Compara versiones de la fisica del pelo con la MISMA vara (Agustin 16:56 local: "compara las tres versiones que
 # renderizamos, y calibra la fisica"). Los mechones de medir son los de strands_v34 para todas (mismo orden de hebras en v24 y v34).
 # fis_comparar.py strands_v34.npz salida.json nombre=sim_dir=strands.npz ...
-import numpy as np, sys, json
+import numpy as np, sys, json, os
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import zonas_pelo as ZP
 from scipy.spatial import cKDTree
 CID=np.load(sys.argv[1])['cid']; OUT=sys.argv[2]; res={}
 def carga(STR):
@@ -13,7 +14,7 @@ def corr(a,b):                                                         # [T,n,3]
 for arg in sys.argv[3:]:
     nom,sim,strs=arg.split('='); root,tip,L,nn=carga(strs); Ns=len(nn)
     F=np.load(sim+'/frames.npy',mmap_mode='r'); D=np.asarray(F[15:,np.arange(Ns),nn-1],np.float64)-tip; d=np.linalg.norm(D,axis=-1)*1000
-    Z=dict(flequillo=(root[:,2]>.085)&(L>=.03),costados=L<.012); Z['arriba']=(L>=.025)&~Z['flequillo']; r={}
+    zn=ZP.zonas(root,L,CID); Z={'%d %s'%(k,v): zn==k for k,v in ZP.NOMBRE.items()}; r={}
     for k,m in Z.items():
         if not m.any(): continue
         r[k+'_p50'],r[k+'_p95'],r[k+'_p99']=np.percentile(d[:,m],[50,95,99])
@@ -26,9 +27,9 @@ for arg in sys.argv[3:]:
     # huecos: cuanto se abre un mechon (distancia de cada punta al centro de su mechon) contra el reposo
     T=tip[lg]+D[:,lg]; ab=[np.median(np.linalg.norm(x-(np.stack([np.bincount(c,x[:,k])/n for k in range(3)],-1))[c],axis=1)) for x in (tip[lg],*T[::10])]
     r['abre_mechon_pct']=100*(np.mean(ab[1:])/ab[0]-1)
-    r['curva_flequillo']=[float(x) for x in np.percentile(d[:,Z['flequillo']],95,axis=1)]; r['curva_arriba']=[float(x) for x in np.percentile(d[:,Z['arriba']],95,axis=1)]
+    r['curva_flequillo']=[float(x) for x in np.percentile(d[:,zn==1],95,axis=1)]
     res[nom]={k:(v_ if isinstance(v_,list) else float(v_)) for k,v_ in r.items()}
 json.dump(res,open(OUT,'w'),indent=1)
 ks=[k for k in next(iter(res.values())) if not k.startswith('curva')]
-print('%-22s'%''+''.join('%9s'%n for n in res))
-for k in ks: print('%-22s'%k+''.join('%9.2f'%res[n][k] for n in res))
+print('%-24s'%''+''.join('%9s'%n for n in res))
+for k in ks: print('%-24s'%k+''.join('%9.2f'%res[n][k] for n in res))

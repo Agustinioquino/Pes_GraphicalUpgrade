@@ -291,4 +291,5 @@ for f in range(NF):
 np.save(OUT+'/frames.npy',np.array(frames)); np.save(OUT+'/tip.npy',np.array(tip)); np.save(OUT+'/head.npy',np.array(hd,np.float32))
 T_=np.array(frames); dX=np.linalg.norm(np.diff(T_[:,np.arange(Ns),TIPI],axis=0),axis=-1)*FPS*1000
 for lo,hi in ((0,.012),(.012,.02),(.02,.03),(.03,.08)):
-    m_=(Lt>=lo)&(Lt<hi); print('  hebras de %2.0f-%2.0f mm: vel punta p50 / p95 / p99 %.0f / %.0f / %.0f mm/s'%(lo*1000,hi*1000,*np.percentile(dX[:,m_],[50,95,99])))
+    m_=(Lt>=lo)&(Lt<hi)
+    if m_.any(): print('  hebras de %2.0f-%2.0f mm: vel punta p50 / p95 / p99 %.0f / %.0f / %.0f mm/s'%(lo*1000,hi*1000,*np.percentile(dX[:,m_],[50,95,99])))
