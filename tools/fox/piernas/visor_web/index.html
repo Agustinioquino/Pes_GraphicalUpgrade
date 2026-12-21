@@ -353,7 +353,7 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 layout(location=5) in vec4 aI; layout(location=6) in vec4 aW; layout(location=15) in vec2 aUV2;
 layout(location=7) in vec3 aD0; layout(location=8) in vec3 aD1; layout(location=9) in vec3 aD2; layout(location=10) in vec3 aD3;
 layout(location=11) in vec3 aE0; layout(location=12) in vec3 aE1; layout(location=13) in vec3 aE2; layout(location=14) in vec3 aE3;
-uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uMusL[12]; uniform float uMusR[12]; uniform vec3 uJigL[12]; uniform vec3 uJigR[12]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
+uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uMusL[12]; uniform float uMusR[12]; uniform vec3 uJigL[12]; uniform vec3 uJigR[12]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform int uEsMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
 out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig;
 vec4 sg(int k){ int t = gl_VertexID * 25 + k; return texelFetch(tSG, ivec2(t % 2048, t / 2048), 0); }
 vec3 pal(float i){ return 0.5 + 0.5*cos(6.2831*(fract(i*0.6180339) + vec3(0.0, 0.33, 0.67))); }
@@ -410,6 +410,9 @@ void main(){
     vec4 q = vec4(p, 1.0); vec3 pj = vec3(dot(texelFetch(tHuesos, ivec2(b, 0), 0), q), dot(texelFetch(tHuesos, ivec2(b + 1, 0), 0), q), dot(texelFetch(tHuesos, ivec2(b + 2, 0), 0), q));
     vMov += w * length(pj - sp); }
   if (uHueso >= 0) vWc = wsel <= 0.0 ? vec3(0.05, 0.07, 0.22) : clamp(vec3(1.5 - abs(4.0*wsel - 3.0), 1.5 - abs(4.0*wsel - 2.0), 1.5 - abs(4.0*wsel - 1.0)), 0.0, 1.0);
+  if (uEsMedia == 1 && uMedia > 0.0) {   // (21/12 07:48, Agustin: "agregarle un poco de movimiento a la media sin caerse") la tela del puno
+    float cu = smoothstep(uMedia - 0.085, uMedia - 0.010, aP.y);   // y la canilla siguen el rebote de la carne de abajo; el puno, que no esta pegado, se mueve un 70 % mas
+    jw *= 1.0 + 0.7 * cu; }                                     // (ningun corrimiento hacia abajo: no se cae)
   sp += jw; vJig = jw;
   vP = sp; vN = sn; vT = st; vB = sb; vUV = aUV; vUV2 = aUV2; gl_Position = uVP * vec4(sp, 1.0); }`;
 const FS = `#version 300 es
@@ -866,7 +869,7 @@ async function main() {
   const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
   P = prog(VS, FS); partes = {}; U = {};
   PS = prog(VS, '#version 300 es\nprecision highp float; in vec3 vP; out vec4 o; void main(){ o = vec4(1.0); }'); US = {};
-  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont']) US[n] = gl.getUniformLocation(PS, n);
+  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont', 'uEsMedia']) US[n] = gl.getUniformLocation(PS, n);
   texSombra = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 2048, 2048, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1053,7 +1056,7 @@ function dibujar() {
     gl.uniform1i(US.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
     { const pe = est.pierna || {l: {jig: [0,0,0]}, r: {jig: [0,0,0]}}; gl.uniform1fv(US.uMusL, new Float32Array((est.musL || new Array(12).fill(0)).map(x => x*f))); gl.uniform1fv(US.uMusR, new Float32Array((est.musR || new Array(12).fill(0)).map(x => x*f)));
       gl.uniform3fv(US.uJigL, jigs(pe.l)); gl.uniform3fv(US.uJigR, jigs(pe.r)); gl.uniform3fv(US.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(US.uActJR, [est.actR[2], est.actR[0], est.actR[1]]); }
-    for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
+    for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); gl.uniform1i(US.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
       if (p.formas) p.formas[mediaBase()].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1079,7 +1082,7 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.uniform1f(U.uSombra, est.modo === 0 ? est.sombra : 0); gl.uniform1f(U.uPelusa, est.pelusa); gl.uniform1f(U.uTejido, est.tejido); gl.uniform1f(U.uTono, est.tono);
   const pasar = (p, tipo, t, color, cull, wire) => {
-    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
+    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
     gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0);
     gl.uniform1i(U.uTipo, tipo === 2 ? 0 : tipo); gl.uniform1i(U.uWire, wire ? 1 : 0);
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });
