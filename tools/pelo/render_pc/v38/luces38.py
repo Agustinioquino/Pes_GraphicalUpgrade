@@ -28,5 +28,5 @@ if __name__=='__main__':
         else: sc.swF=sc.swH=sc.swT=None
         os.environ['HROUGH']='%.3f'%(hr*(1-0.25*mj)); os.environ['KCE']='%.3f'%(kc*(1+0.35*mj))
         for vn in E.get('VISTAS','cara,perfil').split(','):
-            v=dict(VISTAS[vn]); f=v.pop('fpx')*pw/760; back=max(0.0,np.cos(np.radians(az-(v['yaw']+180)))); expo=0.42+0.30*back*(1-no)+0.20*(1-min(el,40)/40)+0.55*nb+0.12*no
+            v=dict(VISTAS[vn]); f=v.pop('fpx')*pw/760; back=max(0.0,np.cos(np.radians(az-(v['yaw']+180)))); expo=0.42+0.30*back*(1-no)+0.20*(1-min(el,40)/40)+0.40*nb+0.12*no
             im=prev4.render(sc,W=pw,H=pw,sunAz=az,sunEl=el,fpx=f,expo=expo,sun=sol,ss=2,**v); Image.fromarray(im).save('%s_%s_%d.png'%(out,vn,j)); print(nm,vn,'%.0f s'%(time.time()-t0),flush=True)

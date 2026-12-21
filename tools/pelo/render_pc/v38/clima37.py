@@ -67,7 +67,7 @@ for i in range(N):
     MO.poner(sc,q['sudor'],mj,t); os.environ['HROUGH']='%.3f'%(_hr*(1-0.25*mj)); os.environ['KCE']='%.3f'%(_kc*(1+0.35*mj))           # pelo mojado: mas oscuro y mas liso
     a_,e_=np.radians(az),np.radians(el); L=np.array([np.sin(a_)*np.cos(e_),np.sin(e_),np.cos(a_)*np.cos(e_)]); fr=Image.new('RGB',(pw*2,pw)); warm=np.float32([1,.98,.95]) if no else np.float32([1,.80,.56])+(np.float32([1,.97,.92])-np.float32([1,.80,.56]))*min(el/45,1)
     for n,(nm,v) in enumerate(VIEWS):
-        back=max(0.0,np.cos(np.radians(az-(v['yaw']+180)))); expo=0.42+0.30*back*(1-no)+0.20*(1-min(el,40)/40)+0.55*nb*(1-no)+0.12*no
+        back=max(0.0,np.cos(np.radians(az-(v['yaw']+180)))); expo=0.42+0.30*back*(1-no)+0.20*(1-min(el,40)/40)+0.40*nb*(1-no)+0.12*no
         img=prev4.render(sc,W=pw,H=pw,sunAz=az,sunEl=el,fpx=1620*pw/760,expo=expo,sun=sol,ss=int(E.get('TL_SS','2')),**v).astype(np.float32)/255
         if q['vol']>0.01: s=volumen(v,L,1620*pw/760)[...,None]*warm*q['vol']*(1-0.8*nb)*float(E.get('BRUMA','1.25')); a=1-np.exp(-s); img=1-(1-img)*(1-a)
         im=Image.fromarray((np.clip(img,0,1)*255+.5).astype(np.uint8)); ImageDraw.Draw(im).text((10,8),nm,fill=(255,255,255),font=F1); fr.paste(im,(n*pw,0))

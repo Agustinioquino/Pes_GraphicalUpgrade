@@ -509,7 +509,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
         Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
     # AMBTIN: el cielo azul dejaba las sombras de la cara gris violeta; la luz que entra en la piel en sombra vuelve mas calida (balance de blancos de la camara)
-    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.13,1.0,0.94').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','2.5'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.13,1.0,0.94').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -569,7 +569,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     nlS=nl; Nsp=N
     if pd is not None and 'Ns' in pd:                    # (21/12 noche) el brillo lee tambien los microporos (segunda capa de piel_detalle), el color y la sombra no
         Nsp=np.where(isskin[...,None],pd['Ns'],N).astype(np.float32); nh=np.clip((Nsp*Hh).sum(-1),0,1); nlS=(Nsp*L).sum(-1); nv=np.clip((Nsp*Vw).sum(-1),0,1)
-    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nlS,0,1)*sh*kR)[...,None]*sunc*0.34
+    spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nlS,0,1)*sh*kR)[...,None]*sunc*0.34*float(os.environ.get('BRILLOSOL','1.35'))   # BRILLOSOL: medido contra la foto de la medalla (frente y pomulo al sol: croma 15-19, la vista previa 20-24)
     Rf=2*(Nsp*Vw).sum(-1,keepdims=True)*Nsp-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
     spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
     if pd is not None or os.environ.get('SPECOCC','0')=='1':
