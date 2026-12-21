@@ -40,14 +40,14 @@ def dardos(u, v, r, ju, jv, G, cel, mxc):                               # repart
         if bien and cnt[gy, gx] < mxc: ids[gy, gx, cnt[gy, gx]] = i; cnt[gy, gx] += 1; ok[i] = True
     return ok
 @nb.njit(cache=True)
-def estampar(H, u, v, d, e, an, dep, ju, jv, irr, N):                   # cada poro: cuenco ovalado de borde irregular con un labio apenas levantado
+def estampar(H, u, v, d, e, an, dep, ju, jv, irr, N):                   # cada poro: cuenco ovalado, abierto y de borde blando (cerrado parecia un pinchazo de aguja), con un labio apenas levantado
     for i in range(len(u)):
         R = 0.5 * d[i] * 1.7 * np.sqrt(e[i]) + 0.05; nx = int(R / ju[i] * N) + 2; ny = int(R / jv[i] * N) + 2; cx = u[i] * N; cy = v[i] * N; ca = np.cos(an[i]); sa = np.sin(an[i]); ra = 0.5 * d[i] * np.sqrt(e[i]); rb = 0.5 * d[i] / np.sqrt(e[i])
         for y in range(max(int(cy) - ny, 0), min(int(cy) + ny, N - 1) + 1):
             for x in range(max(int(cx) - nx, 0), min(int(cx) + nx, N - 1) + 1):
                 a = (x + .5 - cx) / N * ju[i]; b = (y + .5 - cy) / N * jv[i]; p = (a * ca + b * sa) / ra; q = (-a * sa + b * ca) / rb; t = np.arctan2(q, p)
                 r = np.sqrt(p * p + q * q) * (1 + 0.14 * np.sin(2 * t + irr[i]) + 0.09 * np.sin(3 * t + 2.3 * irr[i]))
-                if r < 1.7: H[y, x] += dep[i] * (-np.exp(-(r / 0.62) ** 2.4) + 0.10 * np.exp(-((r - 1.12) / 0.22) ** 2))
+                if r < 1.7: H[y, x] += dep[i] * (-np.exp(-(r / 0.74) ** 2.0) + 0.08 * np.exp(-((r - 1.30) / 0.24) ** 2))
 def main(out):
     from prev4 import Scene
     os.makedirs(out, exist_ok=True); E = os.environ; sc = Scene([E['STR'], E['FILL']], E['FACETEX']); F = sc.F[sc.M == 0]; M = 1024; pos = np.full((M, M, 3), np.nan, np.float32); ras(sc.UV[F].astype(np.float64), sc.V[F].astype(np.float64) * 1000, pos, M)
