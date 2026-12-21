@@ -3,7 +3,7 @@ import os, re, shutil, hashlib, glob
 D='/tmp/pc/render_pelo'; shutil.rmtree(D,ignore_errors=True); os.makedirs(D+'/codigo'); os.makedirs(D+'/datos')
 H='/home/user/Pes_GraphicalUpgrade/tools/pelo/hebras_modelo'; T='/home/user/Pes_GraphicalUpgrade/tools'
 code={'prev2.py':'/tmp/mr/scr/prev2.py','prev3.py':H+'/prev3.py','prev4.py':H+'/prev4.py','piel_detalle.py':H+'/piel_detalle.py',
-      'fisica26.py':H+'/fisica26.py','fisica29.py':H+'/fisica29.py','fisica26_video.py':H+'/fisica26_video.py','foto.py':'/tmp/ds/still.py',
+      'fisica26.py':H+'/fisica26.py','fisica29.py':H+'/fisica29.py','timelapse29.py':H+'/timelapse29.py','fisica26_video.py':H+'/fisica26_video.py','foto.py':'/tmp/ds/still.py',
       'fmdl.py':T+'/fox/fmdl.py','subdividir_publico.py':T+'/crowd/subdividir_publico.py','make_fpk_sin_short.py':T+'/sincamiseta/make_fpk_sin_short.py',
       'gani_cuerpo.py':T+'/gani_cuerpo.py','gani_cara.py':T+'/gani_cara.py','foxhash.py':T+'/foxhash.py','gani_escribir.py':T+'/gani_escribir.py'}
 HDR="import os as _os_pr; _PR=(_os_pr.environ.get('PESR') or _os_pr.path.join(_os_pr.path.dirname(_os_pr.path.dirname(_os_pr.path.abspath(__file__))),'datos')).replace('\\\\','/')   # (paquete render_pelo) raiz de los datos\n"

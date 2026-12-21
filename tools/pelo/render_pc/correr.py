@@ -59,4 +59,17 @@ elif modo=='viento':
     sim=os.path.join(SAL,'sim_viento_'+VER); ev=dict(E,**FIS); ev['WIND_TEST']='1'; ev.setdefault('BRISA','2.0'); ev.setdefault('RAFAGA','4.0')
     if not os.path.exists(os.path.join(sim,'frames.npy')): run([os.path.join(AQUI,SIMPY),sim,os.environ.get('SEGUNDOS','12')],ev)
     video(sim,'fisica_viento_%s_render_mio.mp4'%VER,'0:prueba de viento: cambia de lugar, fisica '+VER)
-else: sys.exit('modo: foto, gani o viento')
+elif modo=='timelapse':                                            # 60 s: el sol da la vuelta y sube / baja dos veces, cara de frente y de perfil
+    ev=dict(E)
+    for k_,v_ in dict(KCE='2.0',HTRT='0.35',HRK='1.8',HROUGH='0.42',PHEO_BAR='0.40',GRIS_BAR='0.35',EARSAT='0.88',PEN='2.0,1.1,0.65').items(): ev.setdefault(k_,v_)
+    ev['FACETEX']=os.environ.get('FACETEX',d('tmp/ds/dl/face_bsm_alp_vista_tono12.png'))
+    N=int(os.environ.get('CUADROS_TL','240')); pw=os.environ.get('PW','480'); tl=os.path.join(SAL,'timelapse')
+    n=int(os.environ.get('TRABAJOS') or max(1,min(multiprocessing.cpu_count()//2,int(ram_gb()//2.5))))
+    print('timelapse: %d cuadros clave, %d procesos (RAM libre %.0f GB)'%(N,n,ram_gb()),flush=True); t=time.time()
+    ps=[subprocess.Popen([PY,os.path.join(AQUI,'timelapse29.py'),tl,pw,str(N),str(i),str(n)],env=ev) for i in range(n)]
+    if any(p.wait() for p in ps): sys.exit('ERROR al dibujar el timelapse: mandale a Claude lo que salio arriba')
+    print('  cuadros listos en %.0f s'%(time.time()-t),flush=True)
+    out=os.path.join(SAL,'timelapse_luz_v29_frente_perfil_render_mio.mp4')
+    subprocess.run([E.get('FFMPEG','ffmpeg'),'-y','-loglevel','error','-framerate',str(N/60.0),'-i',os.path.join(tl,'tl_%04d.jpg'),'-vf','minterpolate=fps=30:mi_mode=blend,format=yuv420p','-c:v','libx264','-crf','18',out],check=True)
+    print('VIDEO:',out)
+else: sys.exit('modo: foto, gani, viento o timelapse')
