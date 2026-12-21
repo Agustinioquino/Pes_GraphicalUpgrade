@@ -50,13 +50,38 @@ def phase(t):
 sc=prev4.Scene([FILL],os.environ.get('FACETEX',_PR+'/tmp/mr/out/tex/face_bsm_alp.png')); own=np.asarray(Image.open(_PR+'/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
 kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False; sc.F,sc.K,sc.M,sc.Pv,sc.PEL,sc.KND=sc.F[kp],sc.K[kp],sc.M[kp],sc.Pv[kp],sc.PEL[kp],sc.KND[kp]; sc.own=np.ascontiguousarray(own)
 sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prev4.prep(sc); sc.hmod=int(os.environ.get('VID_HMOD','5')); sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]; sc.ojos=1
+# ---- (v36, Agustin 19:15 local: "revisa erores de antialiasing") barba, nuca / patillas, cejas y pestanas salian del dibujo de triangulos de prev4:
+# un pelo de 0.1 mm mide menos que una muestra y quedaba como puntitos sueltos. Ahora se dibujan igual que el pelo de la cabeza (cada pelo tapa
+# lo que mide). En la cara siguen haciendo la misma sombra (scL = la escena con todo) pero ya no se dibujan ahi.
+import copy
+scL=copy.copy(sc); _rq=~((sc.KND>=0)&(sc.KND<=3))
+for _a in ('F','K','M','Pv','PEL','KND','jit'): setattr(sc,_a,getattr(sc,_a)[_rq])
+def preparar_escena():
+    scL.V=sc.V; prev4.prep(scL)
+    for a_ in ('gm','gr','gAlb','gN','gC','gH'): setattr(sc,a_,getattr(scL,a_))
+preparar_escena()
+_FD=np.load(FILL); _fs=_FD['sid']; _st=np.flatnonzero(np.r_[True,np.diff(_fs)!=0]); _nf=(np.r_[_st[1:],len(_fs)]-_st)//2; _kf=_FD['kind'][_st]; _o0=len(sc.V)-len(_fs)
+class Relleno:
+    """pelos quietos (barba, nuca, cejas, pestanas): se mueven solo con la cara (sc.V de este cuadro)"""
+    def __init__(s):
+        g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in range(4)]); s.k=_kf[r]; n=len(r); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
+        s.VAL=np.arange(M)[None]<s.nn[:,None]; vv=sc.V; hw=np.linalg.norm(vv[s.ix+1]-vv[s.ix],axis=2)/2; f=np.arange(M)[None]/(s.nn[:,None]-1); s.HW=(hw*(1-0.6*np.clip((f-0.6)/0.4,0,1))*np.exp(g.normal(0,0.25,n))[:,None]*np.where(s.k==1,1/3,1.0)[:,None]).astype(np.float32)
+        s.d=(g.normal(size=(n,1,3))*np.where(s.k==1,0.25e-3,0)[:,None,None]).astype(np.float32); s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32); u=sc.UV2[s.ix]; c=HT[np.clip((u[...,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u[...,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
+        # barba: con cada pelo entero se notaba color paja; mas melanina y menos canas (fotos 2026: marron rojizo apagado, canas sueltas en el menton)
+        kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.18'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
+        q=s.k==1; s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,0.2,n))*np.where(s.k==0,1.45,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0,:,1]*=1.2
+        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.45')),np.where(s.k==0,1.1,1.0))).astype(np.float32)
+        s.rough=np.where(s.k==2,0.46,float(os.environ['HROUGH']))[:,None].astype(np.float32); s.nor=nz(sc.N[s.ix]+sc.N[s.ix+1]); s.RB=None
+    def X(s): return ((sc.V[s.ix]+sc.V[s.ix+1])/2+s.d*np.where(s.VAL,1,1)[...,None]).astype(np.float32)
+RF=Relleno(); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
 def mkview(nm,kw,R,C,L,face):
     # R, C, L en el espacio de la cabeza (en reposo = mundo). face: imagen ya dibujada (uint8) de esa camara
     fpx=kw['fpx']; W=PW*SS; F=sc.F
     Sp=sc.proj(R,C,0.6,fpx*SS,W,W); zb,_,_=rast(Sp[F,0],Sp[F,1],Sp[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,W,0.35)
     up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); yy=np.cross(L,xx); RL=np.stack([xx,yy,L]); SW=3000; sfp=SW/0.36
     sk=sc.K!=1; Fs=F[sk]; SL=sc.proj(RL,C,1.0,sfp,SW,SW,ortho=True); zl,_,_=rast(SL[Fs,0],SL[Fs,1],SL[Fs,2],sc.UV[Fs,0],sc.UV[Fs,1],sc.K[sk],sc.ah,sc.af,SW,SW,0.35)
-    return dict(nm=nm,kw=kw,face=face.astype(np.float32)/255,R=R,C=C,fpx=fpx*SS,W=W,zb=zb,L=L,RL=RL,sfp=sfp,SW=SW,zl=zl,cam=C+0.6*R[2])
+    Sf=Sp*np.array([2,2,1.0]); zf,_,_=rast(Sf[Fs,0],Sf[Fs,1],Sf[Fs,2],sc.UV[Fs,0],sc.UV[Fs,1],sc.K[sk],sc.ah,sc.af,2*W,2*W,0.35); cub=cv2.resize((zf>-1e8).astype(np.float32),(W,W),interpolation=cv2.INTER_AREA)      # borde de la cabeza con 16 muestras por pixel
+    return dict(cub=cub,nm=nm,kw=kw,face=face.astype(np.float32)/255,R=R,C=C,fpx=fpx*SS,W=W,zb=zb,L=L,RL=RL,sfp=sfp,SW=SW,zl=zl,cam=C+0.6*R[2])
 def sunL(kw):
     az=np.deg2rad(kw['sunAz']); el=np.deg2rad(kw['sunEl']); return np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
 # (21/12, Agustin: expresion de la cara que vaya con el clip y que las cejas tambien se muevan) CARAANIM=1 (con el gani del cuerpo): la
@@ -73,13 +98,13 @@ if CARAANIM:
         if R_: k0=R_[0][1]; R_[:]=[(f_,CP.qmul(_cj(q_),k0) if 'eyelid' in n_ else CP.qmul(_cj(k0),q_)) for f_,q_ in R_]
         if P_: p0_=P_[0][1]; P_[:]=[(f_,q_-p0_) for f_,q_ in P_]
     def cara_en(t):
-        sc.V=DEF(CP.capas_en(t,CL_S,CL_B)); prev4.prep(sc); sc._hao=(None,)
+        sc.V=DEF(CP.capas_en(t,CL_S,CL_B)); preparar_escena(); sc._hao=(None,)
     print('cara animada: %s (%d cuadros) + parpadeo (%d)'%(os.path.basename(CP.SMILE),CL_S.n,CL_B.n),flush=True)
 # ---- pelos: hebras simuladas + hijos finos y gruesos, color de cada uno, rebote del cielo / pasto / camiseta / piel
 sc.con_hebras=True; NP=int(os.environ.get('PELOS','3')); SAH=prev4.hair_sigma(np.where(VAL[...,None],COL,np.median(COL[VAL],0)).reshape(-1,3),np.repeat(np.random.default_rng(9).random((Ns,1)),M,1).ravel()).reshape(Ns,M,3)
-HJ=PH.Hijos(XR,nn,CID,HW,VAL,NP); SAC=HJ.pigmento(SAH); print('pelos dibujados: %d (%d hebras x %d), ancho p5 / p50 / p95 %.0f / %.0f / %.0f micras'%(len(HJ.P),Ns,NP,*(np.percentile(HJ.HW[HJ.VAL],[5,50,95])*2e6)),flush=True)
+HJ=PH.Hijos(XR,nn,CID,HW,VAL,NP,nor=NOR[:,0]); SAC=HJ.pigmento(SAH); print('pelos dibujados: %d (%d hebras x %d), ancho p5 / p50 / p95 %.0f / %.0f / %.0f micras'%(len(HJ.P),Ns,NP,*(np.percentile(HJ.HW[HJ.VAL],[5,50,95])*2e6)),flush=True)
 VI,VJ=np.nonzero(VAL); RB=None; RELC=None; MAPAS={}; XF=None; YF=None; RUIDO=np.random.default_rng(12).uniform(0,2*np.pi,len(VI)).astype(np.float32); CFIJO=np.array([0,1.70,0.05])
-_ds=prev4._dom_solo; prev4._dom_solo=lambda sc_,Ld,C,*a,**k:_ds(sc_,Ld,CFIJO,*a,**k)       # un solo centro: el mapa de la barba sirve para las tres camaras del cuadro
+_ds=prev4._dom_solo; prev4._dom_solo=lambda sc_,Ld,C,*a,**k:_ds(scL,Ld,CFIJO,*a,**k)       # un solo centro: el mapa de la barba sirve para las tres camaras del cuadro
 def mapas(L):
     k=PL._clave(L)
     if k not in MAPAS:
@@ -105,7 +130,24 @@ def luz_pelo(v):
     n_=-(-len(P)//1024)*1024; g=lambda a:np.resize(a.astype(np.float32),n_).reshape(-1,1024)                          # lista de nodos como imagen (cv2.remap)
     vis=prev4.pcss(v['zl'],g(v['sfp']*q[:,0]+v['SW']/2),g(-v['sfp']*q[:,1]+v['SW']/2),g(q[:,2]-1.0),np.full((n_//1024,1024),0.6,np.float32),v['sfp'],g(RUIDO)).ravel()[:len(P)]
     Ea=RB(sc,P,v['L']); rs=prev4._dom_solo(sc,v['L'],CFIJO)(P)
-    return PL.luz_nodos(YF,HJ.VAL,SAC,HJ.JIT,v['L'],v['cam'],a_nodos(vis),a_nodos(Ea,(3,)),mapas(v['L']),(a_nodos(rs),[a_nodos(x) for x in RELC]),tapa=(RB.tx,RB.ty))
+    return PL.luz_nodos(YF,HJ.VAL,SAC,HJ.JIT,v['L'],v['cam'],a_nodos(vis),a_nodos(Ea,(3,)),mapas(v['L']),(a_nodos(rs),[a_nodos(x) for x in RELC]),tapa=(RB.tx,RB.ty),incl=HJ.incl,brillo=HJ.brillo)
+def sombra_cabeza(v,P,ru):
+    q=(P-v['C'])@v['RL'].T; n_=-(-len(P)//1024)*1024; g=lambda a:np.resize(a.astype(np.float32),n_).reshape(-1,1024)
+    return prev4.pcss(v['zl'],g(v['sfp']*q[:,0]+v['SW']/2),g(-v['sfp']*q[:,1]+v['SW']/2),g(q[:,2]-1.0),np.full((n_//1024,1024),0.6,np.float32),v['sfp'],g(ru)).ravel()[:len(P)]
+def luz_relleno(v,X):
+    preparar_luz(v['L']); sh=RF.VAL.shape; P=X.reshape(-1,3).astype(np.float64)
+    if RF.RB is None: RF.RB=PL.Rebote(P,RF.nor.reshape(-1,3),v['L'],scL,None,NM=5000)
+    Ea=RF.RB(scL,P,v['L']).reshape(sh+(3,)); vis=sombra_cabeza(v,P,np.random.default_rng(5).uniform(0,2*np.pi,len(P))).reshape(sh)
+    r6=[prev4._dom_solo(sc,d,CFIJO)(X) for d,_ in PL.CIELO]
+    return PL.luz_nodos(X,RF.VAL,RF.SA,RF.JIT,v['L'],v['cam'],vis,Ea,mapas(v['L']),(prev4._dom_solo(sc,v['L'],CFIJO)(X),r6),incl=RF.incl,brillo=RF.brillo,amb=1.0,neu=0.0,rough=RF.rough)
+def tramos(v,X,VAL,HW_,c):
+    """segmentos en pantalla de un grupo de pelos, con la curva entre nodos"""
+    P,Z,k=proj(PH.curvar(X),v['R'],v['C'],v['fpx'],v['W']); c=PH.medios(c); w=(PH.medios(HW_)*2*k).astype(np.float32); sg=np.repeat(VAL[:,1:]&VAL[:,:-1],2,1); e=lambda a:(a[:,:-1][sg].astype(np.float32),a[:,1:][sg].astype(np.float32))
+    return [*e(P),*e(Z),*e(c),*e(w)]
+def pelo_en(v):
+    S_=tramos(v,YF,HJ.VAL,HJ.HW,luz_pelo(v))
+    X=RF.X(); S_=[np.concatenate(q) for q in zip(S_,tramos(v,X,RF.VAL,RF.HW,luz_relleno(v,X)))]
+    return PL.dibujar(*S_,v['zb'],v['W'],v['W'])
 views=[]
 for nm,kw in VW:
     kw=dict(kw); fpx=kw['fpx']*PW/760; kw['fpx']=fpx; cache=SIM+'/cara_%s_%d.png'%(nm.replace(' ','_'),PW)
@@ -163,8 +205,7 @@ def view_now(v,f):
     try: face=prev4.render(sc,W=PW,H=PW,ss=int(os.environ.get('FACESS','2')),cx=Cc[0],cy=Cc[1],cz=Cc[2],**kw)
     finally: prev4.rotm=_rotm0
     nv=mkview(v['nm'],v['kw'],Rc,Cc,Lc,face)
-    m=cv2.resize((nv['zb']>-1e8).astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA)[...,None]    # cabeza encima del fondo fijo
-    nv['fondo']=v['bg']; nv['face']=nv['face']*m+v['bg']*(1-m)
+    nv['fondo']=v['bg']
     return nv
 def proj(P,R,C,fpx,W):
     q=(P-C)@R.T; zc=0.6-q[...,2]; k=fpx/zc; return np.stack([k*q[...,0]+W/2,-k*q[...,1]+W/2],-1),-zc,k
@@ -175,20 +216,24 @@ _ci,_cn=[int(x) for x in os.environ.get('CUADROS','0/1').split('/')]
 FFMPEG=os.environ.get('FFMPEG','ffmpeg')
 for f in range(NF):
     if f%_cn!=_ci or os.path.exists(tmp+'/%04d.jpg'%f): continue
-    XF=np.asarray(FR[f],np.float64); XF=np.where(np.arange(M)[None,:,None]<nn[:,None,None],XF,XF[np.arange(Ns),nn-1][:,None]); YF=HJ(XF); MAPAS.clear(); out=[]; t_c=time.time()
+    XF=np.asarray(FR[f],np.float64); XF=np.where(np.arange(M)[None,:,None]<nn[:,None,None],XF,XF[np.arange(Ns),nn-1][:,None]); XF=PH.suavizar(XF.astype(np.float32),HJ.nn,PH.SUAVE).astype(np.float64); YF=HJ(XF); MAPAS.clear(); out=[]; t_c=time.time()
     if CARAANIM: cara_en((f+1)/FPS+float(os.environ.get('GANI_T0','0')))
     vnow=[view_now(v0,f) for v0 in views] if PERFRAME else views
     for v in vnow:
-        P,Z,k=proj(YF,v['R'],v['C'],v['fpx'],v['W']); c=luz_pelo(v); wpx=(HJ.HW*2*k).astype(np.float32)          # ancho en pixeles
-        sg=HJ.VAL[:,1:]&HJ.VAL[:,:-1]
-        P0=P[:,:-1][sg].astype(np.float32); P1=P[:,1:][sg].astype(np.float32)
-        ac,aw,tr=PL.dibujar(P0,P1,Z[:,:-1][sg].astype(np.float32),Z[:,1:][sg].astype(np.float32),c[:,:-1][sg],c[:,1:][sg],wpx[:,:-1][sg],wpx[:,1:][sg],v['zb'],v['W'],v['W'])
+        ac,aw,tr=pelo_en(v)
         hc=ac/np.maximum(aw,1e-6)[...,None]; cov=1-tr
-        # cara, fondo y pelo se juntan al doble de resolucion: antes el borde de la frente (mezclado con el cielo) quedaba como dientes claros contra el pelo
-        hc=prev4.aces(hc*0.42)**(1/2.2); ce=(v['zb']>-1e8); gr=lambda a:np.repeat(np.repeat(a,SS,0),SS,1)
-        m1=(cv2.resize(ce.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA)>0.99).astype(np.float32); wq=cv2.GaussianBlur(m1,(0,0),1.2); lim=cv2.GaussianBlur(v['face']*m1[...,None],(0,0),1.2)/np.maximum(wq,1e-4)[...,None]
-        piel=np.where(((m1>0)|(wq<0.02))[...,None],v['face'],lim); ba=np.where(ce[...,None],gr(piel),gr(v['fondo'])) if v.get('fondo') is not None else gr(v['face'])
-        img=cv2.resize((ba*tr[...,None]+hc*cov[...,None]).astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)*255+0.5).astype(np.uint8))
+        # cara, fondo y pelo se juntan al doble de resolucion. En el borde de la cabeza (frente contra el pelo de atras) cada pixel lleva las dos cosas:
+        # lo de adelante (piel + pelo) y lo de atras (pelo + fondo), cada una completada desde sus vecinos y mezcladas segun cuanto tapa la cabeza (cub)
+        hc=prev4.aces(hc*0.42)**(1/2.2); ce=(v['zb']>-1e8); gr=lambda a:cv2.resize(a,(v['W'],v['W']),interpolation=cv2.INTER_LINEAR)
+        m1=(cv2.resize(ce.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA)>0.99).astype(np.float32)
+        def completar(a,ok,s_):                                         # a donde ok; lo demas, el promedio de los vecinos con ok
+            w_=cv2.GaussianBlur(ok,(0,0),s_); return np.where((ok>0)[...,None],a,cv2.GaussianBlur(a*ok[...,None],(0,0),s_)/np.maximum(w_,1e-5)[...,None]).astype(np.float32)
+        t3=tr[...,None]
+        if v.get('fondo') is None: im=gr(v['face'])*t3+hc*(1-t3)
+        else:
+            cu=v['cub']; cuf=ce.astype(np.float32); den=gr(completar(v['face'],m1,1.2))*t3+hc*(1-t3); afu=gr(v['fondo'])*t3+hc*(1-t3)
+            im=completar(den,cuf,1.0)*cu[...,None]+completar(afu,1-cuf,1.0)*(1-cu)[...,None]
+        img=cv2.resize(im.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)*255+0.5).astype(np.uint8))
     fr=Image.fromarray(np.concatenate(out,1)); d=ImageDraw.Draw(fr); t=f/FPS
     if HD is not None:                                # (v30, Agustin: "el movimiento de la cabeza para ver hacia donde deberia moverse")
         vh=HD[f,:3]; ah=HD[f,3:]                      # flecha verde = hacia donde va la cabeza; naranja = hacia donde la inercia empuja el pelo (-aceleracion)

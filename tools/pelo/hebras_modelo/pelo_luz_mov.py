@@ -15,7 +15,7 @@ from numba import prange
 from scipy.spatial import cKDTree
 import prev4
 nz=lambda a:a/np.maximum(np.linalg.norm(a,axis=-1,keepdims=True),1e-12)
-LUZ=dict(KCE='2.0',HTRT='0.35',HRK='1.8',HROUGH='0.42')                # valores aprobados por Agustin (21/12)
+LUZ=dict(KCE='2.0',HTRT='0.1',HRK='1.0',HROUGH='0.42')                # v36: medidos contra sus fotos (v35: HTRT 0.35, HRK 1.8)
 def valores_aprobados():
     for k,v in LUZ.items(): os.environ.setdefault(k,v)
 def ejes(Ld):
@@ -64,12 +64,13 @@ def _leer(cum,z0,edg,Q,px,bias):
         o[i]=s
     return o
 C0=np.array([0.0,1.74,0.03])                                           # centro fijo en la cabeza: el mismo mapa sirve para todas las camaras
+BORRA=float(os.environ.get('BORRA','0.08'))
 def opacidad(X,HW,VAL,Ld,px=0.35e-3,half=0.15,bias=1e-3):
     """n(P): pelos que cruza la luz de direccion Ld hasta P, con las hebras X [Ns,M,3] de ESTE cuadro"""
     RL=ejes(Ld); Wd=int(2*half/px); edg=prev4.EDG_DOM.astype(np.float32); q=((X-C0)@RL.T).astype(np.float32); hw=HW.astype(np.float32)
     z0=cv2.dilate(_frente(q,VAL,px,Wd),np.ones((3,3),np.uint8)); B=_capas(q,hw,VAL,px,Wd,z0,edg); nb=len(edg)-1
     cum=np.zeros((nb+1,Wd,Wd),np.float32)
-    for j in range(nb): cum[j+1]=cum[j]+cv2.GaussianBlur(B[j],(0,0),0.7)
+    for j in range(nb): cum[j+1]=cum[j]+cv2.GaussianBlur(B[j],(0,0),0.7+BORRA*min(float(edg[j]+edg[j+1])/2,0.02)/px)     # cuanto mas lejos del pelo que tapa, mas blanda la sombra (sol + luz que se desparrama entre pelos)
     z0a=cv2.dilate(z0,np.ones((3,3),np.uint8))                          # para la piel (como prev4 desde 8420f9a): el borde ablandado llega mas lejos que z0
     def n(P,piel=False):
         sh=P.shape[:-1]; Q=((P.reshape(-1,3)-C0)@RL.T).astype(np.float32); return _leer(cum,z0a if piel else z0,edg,Q,px,bias).reshape(sh)
@@ -101,7 +102,7 @@ def _luz3(T,V,L,sa,jit,vis,nS,act,SA,tb,shf0,rough,db,kspec,HRK,HTRT):
         a=0.0; b=0.0; c=0.0
         for k in range(3):
             lp=L[k]-sL*T[i,k]; vp=V[i,k]-sV*T[i,k]; a+=lp*vp; b+=lp*lp; c+=vp*vp
-        cPhi=min(max(a/math.sqrt(b*c+1e-8),-1.0),1.0); cH=math.sqrt(min(max(0.5+0.5*cPhi,0.0),1.0)); r=rough+(jit[i]-0.5)*0.05; shf=shf0+(jit[i]-0.5)*0.02
+        cPhi=min(max(a/math.sqrt(b*c+1e-8),-1.0),1.0); cH=math.sqrt(min(max(0.5+0.5*cPhi,0.0),1.0)); r=rough[i]+(jit[i]-0.5)*0.05; shf=shf0+(jit[i]-0.5)*0.02
         BR=r*r; BT=0.5*r*r; BTR=2*r*r; npp=1.19/cD+0.36*cD; ia=1/npp; hh=min(max(cH*(1+ia*(0.6-0.8*cPhi)),0.0),1.0)
         cGt=math.sqrt(min(max(1-(hh*ia)**2,0.0),1.0)); cGt2=math.sqrt(1-(0.5*ia)**2); n=nS[i]; e0=math.exp(-n); kAz=1-e0
         fT=_Fr(cD*math.sqrt(min(max(1-hh*hh,0.0),1.0))); fTR=_Fr(cD*0.5); fR=_Fr(math.sqrt(min(max(0.5+0.5*VoL,0.0),1.0)))
@@ -115,7 +116,7 @@ def _luz3(T,V,L,sa,jit,vis,nS,act,SA,tb,shf0,rough,db,kspec,HRK,HTRT):
             ex=sf2 if w else 0.0; mx=kAz if w else 0.0
             R=_G(math.sqrt((BR*1.41421356*max(cH,0.05))**2+ex),xs+2*shf)*(NR*(1-mx)+0.159*mx)*fR
             TT=_G(math.sqrt(BT*BT+ex),xs-shf)*(NT*(1-mx)+0.131*mx)*(1-fT)**2; TR=_G(math.sqrt(BTR*BTR+ex),xs-4*shf)*(NTR*(1-mx)+0.120*mx)*(1-fTR)**2*fTR
-            for k in range(3): l0[w,k]=R*kspec*HRK+TT*math.exp(-sa[i,k]*2*cGt/cTt)+TR*math.exp(-sa[i,k]*4*cGt2/cTt)*kspec*HTRT
+            for k in range(3): l0[w,k]=R*kspec[i]*HRK+TT*math.exp(-sa[i,k]*2*cGt/cTt)+TR*math.exp(-sa[i,k]*4*cGt2/cTt)*kspec[i]*HTRT
         for k in range(3):
             af=q[0,k]; ab=q[1,k]; alf=q[2,k]; alb=q[3,k]; btf=q[4,k]; btb=q[5,k]; af2=af*af; q1=max(1-af2,1e-3); Ab=ab*af2/q1+ab**3*af2/q1**3
             Db=alb*(1-2*ab*ab/q1**2)+alf*(2*q1**2+4*af2*ab*ab)/q1**3
@@ -129,7 +130,7 @@ def luz3(T,V,L,sa,jit,vis,n,act=None,rough=None,db=0.7,kspec=1.0):
     tb=np.stack([np.asarray(D[k],np.float64) for k in ('af','ab','alf','alb','btf','btb')])
     act=np.ones(int(np.prod(sh)),bool) if act is None else act.ravel()
     return _luz3(f(T,1),f(V,1),np.asarray(L,np.float64),f(sa,1),f(jit,0),f(vis,0),f(n,0),act,np.asarray(D['SA'],np.float64),tb,float(D.get('SHF',0.05)),
-                 float(os.environ.get('HROUGH','0.42')) if rough is None else rough,db,kspec,float(os.environ.get('HRK','1')),float(os.environ.get('HTRT','1'))).reshape(sh+(3,))
+                 f(float(os.environ.get('HROUGH','0.42')) if rough is None else rough,0),db,f(kspec,0),float(os.environ.get('HRK','1')),float(os.environ.get('HTRT','1'))).reshape(sh+(3,))
 def color_sol(L,sun=3.3):                                              # el color del sol de prev4.render (SUNC: segun la altura)
     k=float(np.clip((np.degrees(np.arcsin(np.clip(L[1],-1,1)))-5)/55,0,1)); return ((np.array([1.0,0.86,0.70])*(1-k)+np.array([1.0,0.97,0.93])*k)*sun).astype(np.float32)
 # ---- cielo + rebotes en el pelo ----------------------------------------------------------------------------------------------------------
@@ -161,30 +162,32 @@ class Rebote:
 def tangentes(X,VAL):
     T=nz(np.diff(X,axis=1)); T=np.concatenate([T,T[:,-1:]],1); u=np.zeros(VAL.shape,bool); u[:,:-1]=VAL[:,:-1]&~VAL[:,1:]; u[:,-1]=VAL[:,-1]     # la punta sigue al tramo anterior
     i,j=np.nonzero(u); T[i,j]=T[i,np.maximum(j-1,0)]; return np.where(VAL[...,None],T,[0,1.0,0]).astype(np.float32)
-AMBH=0.65                                                               # ajustado para que el pelo en sombra mida lo mismo que en la imagen aprobada (daba 1.55 veces mas)
+AMBH=float(os.environ.get('AMBH','1.6')); AMBNEU=float(os.environ.get('AMBNEU','0.6'))          # v36: medido contra las fotos (pelo en sombra ~1/5 del claro de la piel, gris neutro, no azul)
+# v35: AMBH=0.65, AMBNEU=0:                                            # ajustado para que el pelo en sombra mida lo mismo que en la imagen aprobada (daba 1.55 veces mas)
 @numba.njit(parallel=True,cache=True)
-def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc):
+def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc,amb,neu):
     for i in prange(len(o)):
         if not act[i]: continue
         q=0.0
         for d in range(len(w6)): q+=w6[d]*math.exp(-n6[d,i]*kc)
+        Ey=0.2126*Ea[i,0]+0.7152*Ea[i,1]+0.0722*Ea[i,2]
         for k in range(3):
             s=0.0
             for d in range(len(w6)): s+=w6[d]*math.exp(-n6[d,i]*(1-af[i,k]))
-            o[i,k]=sol[i,k]*sunc[k]+(hms[i,k]+rA)*Ea[i,k]*_it(q,tx,ty[k])*1.6*AMBH*s
+            o[i,k]=sol[i,k]*sunc[k]+(hms[i,k]+rA)*(Ea[i,k]*(1-neu)+Ey*neu)*_it(q,tx,ty[k])*1.6*amb*s
 KCIELO=0.35                                                             # cuanto apaga cada pelo al cielo (para la tabla TAPA)
 def cielo_en(ns): return sum(w*np.exp(-KCIELO*n) for n,(_,w) in zip(ns,CIELO))
-def luz_nodos(X,VAL,SA,JIT,L,ojo,visSk,Ea,mapas,relleno=None,act=None,tapa=(np.array([0.0,1.0]),np.ones((2,3)))):
+def luz_nodos(X,VAL,SA,JIT,L,ojo,visSk,Ea,mapas,relleno=None,act=None,tapa=(np.array([0.0,1.0]),np.ones((2,3))),incl=None,brillo=None,amb=None,neu=None,rough=None):
     """color lineal de cada nodo (cualquier pelo). mapas = (sol, [6 del cielo]) de este cuadro; relleno = (n sol, n[6] cielo) de la barba, nuca y
     patillas (casi quietas en la cabeza); act = nodos que se van a ver"""
-    sh=VAL.shape; act=(VAL if act is None else act&VAL); T=tangentes(X,VAL); V=nz(ojo-X).astype(np.float32); ia=np.nonzero(act.ravel())[0]; Q=X.reshape(-1,3)[ia]
+    sh=VAL.shape; act=(VAL if act is None else act&VAL); T=tangentes(X,VAL); T=T if incl is None else nz(T+incl).astype(np.float32); V=nz(ojo-X).astype(np.float32); ia=np.nonzero(act.ravel())[0]; Q=X.reshape(-1,3)[ia]
     def lee(f,extra):
         o=np.zeros(VAL.size,np.float32); o[ia]=f(Q)
         return o if extra is None else o+extra.ravel()
-    nS=lee(mapas[0],None if relleno is None else relleno[0]); sol=luz3(T,V,L,SA,JIT,visSk,nS.reshape(sh),act)
+    nS=lee(mapas[0],None if relleno is None else relleno[0]); sol=luz3(T,V,L,SA,JIT,visSk,nS.reshape(sh),act,kspec=1.0 if brillo is None else brillo[:,None],rough=rough)
     D=prev4.dual_tab(); af=np.stack([np.interp(SA[...,i],D['SA'],D['af']) for i in range(3)],-1).astype(np.float32); rA=float((D['af'][-1]+D['ab'][-1])/0.082*float(os.environ.get('KRA','0.14')))
     n6=np.stack([lee(f,None if relleno is None else relleno[1][d]) for d,f in enumerate(mapas[1])]); o=np.zeros((VAL.size,3),np.float32)
-    _amb(o,sol.reshape(-1,3),color_sol(L),n6,np.array([w for _,w in CIELO],np.float32),af.reshape(-1,3),prev4.hair_ms_color(SA).reshape(-1,3).astype(np.float32),rA,np.ascontiguousarray(Ea.reshape(-1,3),np.float32),act.ravel(),np.asarray(tapa[0],np.float64),np.ascontiguousarray(tapa[1].T,np.float64),KCIELO)
+    _amb(o,sol.reshape(-1,3),color_sol(L),n6,np.array([w for _,w in CIELO],np.float32),af.reshape(-1,3),prev4.hair_ms_color(SA).reshape(-1,3).astype(np.float32),rA,np.ascontiguousarray(Ea.reshape(-1,3),np.float32),act.ravel(),np.asarray(tapa[0],np.float64),np.ascontiguousarray(tapa[1].T,np.float64),KCIELO,AMBH if amb is None else amb,AMBNEU if neu is None else neu)
     return o.reshape(sh+(3,))
 def mapas_de(X,HW,VAL,L): return (opacidad(X,HW,VAL,L),[opacidad(X,HW,VAL,d) for d,_ in CIELO])
 # ---- sombra de las hebras en todo lo que dibuja prev4 (piel, ojos, barba, cejas): se suma a su mapa de opacidad, sin tocar prev4 ---------

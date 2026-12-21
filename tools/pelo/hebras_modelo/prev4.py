@@ -422,7 +422,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         ispelA=ishair&sc.PEL[t]; hcA=np.clip(alb*2.2,0,1); jitA=sc.jit[t]
         isbarA=ishair&(sc.KND[t]==0) if getattr(sc,'KND',None) is not None else None
         iscjA=ishair&(sc.KND[t]==2) if getattr(sc,'KND',None) is not None else None
-        saH=hair_sigma(hcA[ishair],jitA[ishair],ispelA[ishair],None if isbarA is None else isbarA[ishair],None if iscjA is None else iscjA[ishair]); sc.dbg_sa=np.median(saH[~ispelA[ishair]],0)
+        saH=hair_sigma(hcA[ishair],jitA[ishair],ispelA[ishair],None if isbarA is None else isbarA[ishair],None if iscjA is None else iscjA[ishair]); _np=~ispelA[ishair]; sc.dbg_sa=np.median(saH[_np],0) if _np.any() else getattr(sc,'sa_ref',np.ones(3))      # sin pelos en la escena (los dibuja fisica35_video.py): color de sa_ref
         afA=np.array([np.interp(sc.dbg_sa[i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],np.float32)
         Tsk=np.exp(-nS[...,None]*(1-afA))                # lo que el pelo deja pasar hacia la piel: huecos + luz tenida que cruzo pelos
         if os.environ.get('RAYITAS','1')=='1':           # (21/12 noche: rayitas rojas en la frente, bajo el pelo) eran la sombra de pelos sueltos: salia roja porque la
