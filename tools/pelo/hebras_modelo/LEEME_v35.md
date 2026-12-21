@@ -1,7 +1,7 @@
 # v35 del pelo de Messi (vista previa, no es el juego)
 
 Archivos nuevos: `fisica35.py`, `fisica35_video.py`, `pelo_luz_mov.py`, `pelo_hijos.py`, `zonas_pelo.py` (los cinco van juntos).
-Mediciones: `fis_comparar.py`, `fis_frenada.py`, `fis_caida.py`, `fis_fuerzas.py`. `prev4.py` y `cara_pose.py` no cambian.
+Mediciones: `fis_comparar.py`, `fis_frenada.py`, `fis_caida.py`, `fis_fuerzas.py`. `cara_pose.py` es el de la PC. `prev4.py`: el de q6o44g 8420f9a (probado con ese; hair_dom acepta `piel`).
 
 ## Correr
 1. Hebras: `strands_v34.npz` (si no esta: `groom34.py strands_v24.npz strands_v34.npz`).

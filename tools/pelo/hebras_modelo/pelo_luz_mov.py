@@ -70,8 +70,9 @@ def opacidad(X,HW,VAL,Ld,px=0.35e-3,half=0.15,bias=1e-3):
     z0=cv2.dilate(_frente(q,VAL,px,Wd),np.ones((3,3),np.uint8)); B=_capas(q,hw,VAL,px,Wd,z0,edg); nb=len(edg)-1
     cum=np.zeros((nb+1,Wd,Wd),np.float32)
     for j in range(nb): cum[j+1]=cum[j]+cv2.GaussianBlur(B[j],(0,0),0.7)
-    def n(P):
-        sh=P.shape[:-1]; Q=((P.reshape(-1,3)-C0)@RL.T).astype(np.float32); return _leer(cum,z0,edg,Q,px,bias).reshape(sh)
+    z0a=cv2.dilate(z0,np.ones((3,3),np.uint8))                          # para la piel (como prev4 desde 8420f9a): el borde ablandado llega mas lejos que z0
+    def n(P,piel=False):
+        sh=P.shape[:-1]; Q=((P.reshape(-1,3)-C0)@RL.T).astype(np.float32); return _leer(cum,z0a if piel else z0,edg,Q,px,bias).reshape(sh)
     return n
 CIELO=[(np.array([0.0,1.0,0.0]),0.30)]+[(nz(np.array([np.sin(a)*np.cos(0.61),np.sin(0.61),np.cos(a)*np.cos(0.61)])),0.14) for a in np.arange(5)*2*np.pi/5]
 # ---- la misma cuenta que prev4.hair_light3, compilada (2.6 millones de nodos por cuadro) ------------------------------------------------
@@ -190,7 +191,7 @@ if not hasattr(prev4,'_dom_solo'):
     prev4._dom_solo=prev4.hair_dom
     def _dom_con_hebras(sc,Ld,C,*a,**k):
         f=prev4._dom_solo(sc,Ld,C,*a,**k); g=HEBRAS.get(_clave(Ld)) if getattr(sc,'con_hebras',False) else None
-        return f if g is None else (lambda P: f(P)+g(P))
+        return f if g is None else (lambda P,piel=False: f(P,piel)+g(P,piel))       # la sombra de las hebras va afuera del mapa que guarda prev4
     prev4.hair_dom=_dom_con_hebras
 # ---- dibujo de las hebras ----------------------------------------------------------------------------------------------------------------
 CAPAS=np.array([0,.25,.5,.8,1.2,1.7,2.4,3.4,5.0,8.0,14.0],np.float32)*1e-3   # profundidad (m) detras del pelo de adelante de cada capa del dibujo
