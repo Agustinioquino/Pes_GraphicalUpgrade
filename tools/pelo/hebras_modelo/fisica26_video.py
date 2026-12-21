@@ -12,7 +12,7 @@ from prev2 import rast, nz, rotm
 from PIL import Image, ImageDraw, ImageFont
 SIM=sys.argv[1]; OUTV=sys.argv[2]; PW=int(os.environ.get('PW','640')); SS=2
 STR=os.environ.get('STR','/tmp/mr/strands_v15.npz'); FILL=os.environ.get('FILL','/tmp/mr/fill_v15.npz')
-FR=np.load(SIM+'/frames.npy',mmap_mode='r'); NF,Ns,M,_=FR.shape; FPS=30
+FR=np.load(SIM+'/frames.npy',mmap_mode='r'); HD=np.load(SIM+'/head.npy') if os.path.exists(SIM+'/head.npy') else None; NF,Ns,M,_=FR.shape; FPS=30
 VW=[('tres cuartos',dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=1500,cy=1.745,cz=0.02)),
     ('perfil',dict(yaw=-82,pitch=-4,sunAz=-55,sunEl=40,fpx=1350,cy=1.735,cz=0.06))]
 # ---- datos de las hebras (los mismos que fisica16: color por uv2, oclusion por cuanto pelo hay por fuera)
@@ -61,7 +61,7 @@ def phase(t):
 # ---- cara fija por vista + profundidad + sombra de la piel vista desde el sol
 sc=prev4.Scene([FILL],os.environ.get('FACETEX','/tmp/mr/out/tex/face_bsm_alp.png')); own=np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
 kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False; sc.F,sc.K,sc.M,sc.Pv,sc.PEL,sc.KND=sc.F[kp],sc.K[kp],sc.M[kp],sc.Pv[kp],sc.PEL[kp],sc.KND[kp]; sc.own=np.ascontiguousarray(own)
-sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prev4.prep(sc); sc.hmod=4; sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]; sc.ojos=1
+sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prev4.prep(sc); sc.hmod=int(os.environ.get('VID_HMOD','5')); sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]; sc.ojos=1
 views=[]
 for nm,kw in VW:
     kw=dict(kw); fpx=kw['fpx']*PW/760; kw['fpx']=fpx; cache=SIM+'/cara_%s_%d.png'%(nm.replace(' ','_'),PW)
@@ -106,6 +106,16 @@ for f in range(NF):
         hc=prev4.aces(hc*0.42)**(1/2.2); hc=cv2.resize(hc*cov[...,None],(PW,PW),interpolation=cv2.INTER_AREA); cv_=cv2.resize(cov,(PW,PW),interpolation=cv2.INTER_AREA)[...,None]
         img=v['face']*(1-cv_)+hc; out.append((np.clip(img,0,1)*255+0.5).astype(np.uint8))
     fr=Image.fromarray(np.concatenate(out,1)); d=ImageDraw.Draw(fr); t=f/FPS
+    if HD is not None:                                # (v30, Agustin: "el movimiento de la cabeza para ver hacia donde deberia moverse")
+        vh=HD[f,:3]; ah=HD[f,3:]                      # flecha verde = hacia donde va la cabeza; naranja = hacia donde la inercia empuja el pelo (-aceleracion)
+        for iv,v in enumerate(views):
+            ox=iv*PW+PW-70; oy=70
+            for vec,col,sc_,mx in ((vh,(90,255,120),40.0,55),(-ah,(255,170,60),4.0,55)):
+                q=v['R']@vec; dx,dy=q[0]*sc_,-q[1]*sc_; L_=math.hypot(dx,dy)
+                if L_>mx: dx,dy=dx*mx/L_,dy*mx/L_
+                if L_>2: d.line((ox,oy,ox+dx,oy+dy),fill=col,width=3); d.ellipse((ox+dx-4,oy+dy-4,ox+dx+4,oy+dy+4),fill=col)
+            d.ellipse((ox-3,oy-3,ox+3,oy+3),fill=(255,255,255))
+        d.text((12,PW-50),'verde: hacia donde va la cabeza (%.1f m/s)   naranja: hacia donde la inercia empuja el pelo'%np.linalg.norm(vh),fill=(230,230,230),font=F2)
     d.text((12,10),'%.2f s  %s'%(t,phase(t)),fill=(255,255,255),font=F1)
     d.text((12,PW-26),'Vista previa mia (no es captura del juego). Camara y luz siguen a la cabeza: se ve cuanto se mueve el pelo respecto de ella.',fill=(230,230,230),font=F2)
     fr.save(tmp+'/%04d.tmp.jpg'%f,quality=92); os.replace(tmp+'/%04d.tmp.jpg'%f,tmp+'/%04d.jpg'%f)

@@ -118,8 +118,12 @@ _cnt=np.bincount(CID,minlength=CID.max()+1).astype(np.float64)
 # ---- simulacion v29 (en la cabeza)
 FT=float(os.environ.get('FT','6.0')); ZETA=float(os.environ.get('ZETA','1.15')); GK=float(os.environ.get('GK','0.25'))
 KW=float(os.environ.get('KW','0.8')); YMM=float(os.environ.get('YMM','4.0'))/1000; PR=float(os.environ.get('PR','0.8')); TREC=float(os.environ.get('TREC','3.0'))
-fT=np.clip(FT*(0.040/np.maximum(Lt,0.004)),FT,30.0)[:,None]*np.random.default_rng(5).uniform(0.88,1.12,(Ns,1))   # punta (cada hebra un poco distinta)
-fN=fT+(30.0-fT)*(1-s_)**2; W=2*np.pi*fN; Z=np.full_like(W,ZETA)
+# (v30, Agustin 06:58: "se ve estatico, no sigue hacia donde se mueve la cabeza con cierta inercia; el pelo de arriba deberia moverse mas por
+# ser el mas largo, el otro no tanto") una viga flexa con el largo al cuadrado en la frecuencia (f ~ 1/L^2): FPOW 2 = los largos de arriba
+# blandos y con inercia (retraso, siguen el movimiento y vuelven con un rebote chico: ZETA_L < 1), los cortos de los costados casi rigidos.
+FPOW=float(os.environ.get('FPOW','1')); ZL=float(os.environ.get('ZETA_L',str(ZETA)))
+fT=np.clip(FT*(0.040/np.maximum(Lt,0.004))**FPOW,FT*0.8,30.0)[:,None]*np.random.default_rng(5).uniform(0.88,1.12,(Ns,1))   # punta (cada hebra un poco distinta)
+fN=fT+(30.0-fT)*(1-s_)**2; W=2*np.pi*fN; Z=(ZETA+(ZL-ZETA)*lenF)*np.ones_like(W)
 if float(os.environ.get('SUELTOS','0'))>0:                              # pocos pelos largos sueltos: mas blandos y menos frenados (se ven, pero lentos)
     LOOSE=(np.random.default_rng(17).random(Ns)<float(os.environ.get('SUELTOS','0')))&(lenF[:,0]>0.35)
     W[LOOSE]*=0.55; Z[LOOSE]=0.75; print('pelos sueltos', int(LOOSE.sum()), flush=True)
@@ -128,7 +132,11 @@ SUB=4; DT=1.0/(FPS*SUB); NF=int(DUR*FPS)
 def restW(t): R,p=head(t); return R,p
 R0,p0=head(0.0); g0=np.array([0,-9.81,0.0])@R0                        # gravedad en la cabeza en reposo (el peinado ya la aguanta)
 U=np.zeros_like(X0); V=np.zeros_like(X0); Uo=np.zeros_like(X0)
-frames=[]; tip=[]; t0_=time.time(); sw=s_[...,None]
+if os.environ.get('U_EQ','1')=='1':                                    # (v30) arranca ya deformado por lo que la cabeza trae (sin tiron del primer cuadro)
+    _Rm,_pm=head(-DT); _Rc,_pc=head(0.0); _Rp,_pp=head(DT); _Xm=toW(_Rm,_pm,X0); _Xc=toW(_Rc,_pc,X0); _Xp=toW(_Rp,_pp,X0)
+    _aL=((_Xp-2*_Xc+_Xm)/(DT*DT))@_Rc; _vL=((_Xp-_Xm)/(2*DT))@_Rc
+    U=(-_aL+KW*((wind(0.0,_Xc)@_Rc-_vL)*EXPO[...,None])*s_[...,None])/(W[...,None]**2); U[:,0]=0
+frames=[]; tip=[]; hd=[]; t0_=time.time(); sw=s_[...,None]; PREF=np.array([0,1.80,0.03])   # coronilla: referencia de la flecha de la cabeza
 for f in range(NF):
     for k in range(SUB):
         t=(f*SUB+k+1)*DT
@@ -153,10 +161,12 @@ for f in range(NF):
         dev=np.linalg.norm(U-Uo,axis=-1,keepdims=True); yl=YMM*(0.3+0.7*sw)        # memoria: pasado el limite el reposo sigue (despeinado)
         over=np.clip(dev/np.maximum(yl,1e-6)-1,0,1); Uo=Uo+(U-Uo)*over*min(PR*DT,1.0); Uo=Uo*(1-DT/TREC)
     Xh=X0+U; frames.append(Xh.astype(np.float32))
+    _Rm,_pm=head(t-1.0/FPS); _Rc,_pc=head(t); _Rp,_pp=head(t+1.0/FPS); _w=lambda R_,p_:toW(R_,p_,PREF[None])[0]
+    hd.append(np.r_[((_w(_Rp,_pp)-_w(_Rm,_pm))*FPS/2)@_Rc,((_w(_Rp,_pp)-2*_w(_Rc,_pc)+_w(_Rm,_pm))*FPS*FPS)@_Rc])   # velocidad y aceleracion de la cabeza (en la cabeza)
     dd=np.linalg.norm(U,axis=-1); tip.append((np.percentile(dd[:,-1],50),np.percentile(dd[:,-1],95),dd.max()))
     if f%15==0:
         print('cuadro %d/%d t=%.2f s, punta p50 / p95 / max %.1f / %.1f / %.1f mm, vel p95 %.0f mm/s, despeinado p95 %.1f mm (%.0f s)'%(f,NF,t,*(np.array(tip[-1])*1000),np.percentile(np.linalg.norm(V[:,-1],axis=-1),95)*1000,np.percentile(np.linalg.norm(Uo[:,-1],axis=-1),95)*1000,time.time()-t0_),flush=True)
-np.save(OUT+'/frames.npy',np.array(frames)); np.save(OUT+'/tip.npy',np.array(tip))
+np.save(OUT+'/frames.npy',np.array(frames)); np.save(OUT+'/tip.npy',np.array(tip)); np.save(OUT+'/head.npy',np.array(hd,np.float32))
 T_=np.array(frames); dX=np.linalg.norm(np.diff(T_[:,np.arange(Ns),np.maximum(nn-1,0)],axis=0),axis=-1)*FPS*1000
 for lo,hi in ((0,.012),(.012,.02),(.02,.03),(.03,.08)):
     m_=(Lt>=lo)&(Lt<hi); print('  hebras de %2.0f-%2.0f mm: vel punta p50 / p95 / p99 %.0f / %.0f / %.0f mm/s'%(lo*1000,hi*1000,*np.percentile(dX[:,m_],[50,95,99])))
