@@ -505,7 +505,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
         Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
     # AMBTIN: el cielo azul dejaba las sombras de la cara gris violeta; la luz que entra en la piel en sombra vuelve mas calida (balance de blancos de la camara)
-    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.06,1.0,0.94').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.13,1.0,0.94').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -671,17 +671,17 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
             rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
-        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.46,0.42,0.395').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.43,0.385,0.355').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
         if os.environ.get('ESCLERA3D','1')=='1':       # (21/12 noche) la esclerotica no es un blanco parejo: rosada hacia los lagrimales y con venitas tenues, fijas al globo
             lat=np.clip((np.abs(ex)/0.49-1.25)/1.1,0,1)[...,None]; ven=0.5+0.5*np.sin(ex*38+7*np.sin(ey*21+3*np.sin(ex*13))+4*np.sin(ey*9)); ven=(ven**14*np.clip((rr-1.15)/0.8,0,1))[...,None]
-            scl=scl*(1-lat*np.array([0.14,0.40,0.42],np.float32))*(1-ven*np.array([0.06,0.36,0.36],np.float32))
+            scl=scl*(1-lat*np.array([0.14,0.40,0.42],np.float32))*(1-ven*np.array([0.08,0.46,0.46],np.float32))
         k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
         if getattr(sc,'ojos',1):      # (15/12, Agustin: "mejorar el sombreado de los ojos y su oclusion") el ojo no es una bola blanca suelta: esta hundido entre los parpados
             mu=me.astype(np.uint8); dl=cv2.distanceTransform(mu,cv2.DIST_L2,5)*mmpx                       # mm hasta el parpado mas cercano
             rows=np.arange(H,dtype=np.float32)[:,None]; anyc=me.any(0); ytop=np.where(anyc,me.argmax(0),0)[None,:]; ybot=np.where(anyc,H-1-me[::-1].argmax(0),0)[None,:]
             dv=(rows-ytop)*mmpx; dlow=(ybot-rows)*mmpx                                                      # mm bajo el borde del parpado de arriba / sobre el de abajo
-            occA=np.clip(1-0.68*np.exp(-dv/2.4)-0.36*np.exp(-dl/1.5),0.20,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
+            occA=np.clip(1-0.68*np.exp(-dv/2.4)-0.46*np.exp(-dl/2.0),0.20,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
             occS=(1-float(os.environ.get('PARPADO','0.68'))*np.exp(-(dv/1.9)**2))[...,None]                                                         # sombra de contacto del parpado y las pestanas sobre el ojo
             scl2=scl*0.74*(1-np.clip((rr-1.6)/1.6,0,1)[...,None]*np.array([0.04,0.16,0.18],np.float32))          # esclerotica mas rosada hacia los lagrimales
             lt=L-g*(g@L); side=np.clip(-(ex*lt[0]+ey*lt[1])/(0.49*np.linalg.norm(lt)+1e-6),-1,1)            # caustica: la luz cruza la cornea y enciende el iris del lado contrario
@@ -726,7 +726,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         kP=np.asarray(kP,np.float32).reshape(kP.shape[:2]+(1,)) if np.ndim(kP)>=2 else np.float32(kP)
         cn_=np.where(ispel[...,None],under*(1-0.35*kP)+cP*kP,col); wP=float(np.clip((mmpx-0.06)/0.08,0,1)) if os.environ.get('PELOAA','1')=='1' else 0.0
         if wP>0:                                             # vello mas fino que un pixel: a contraluz eran puntos blancos sueltos. Se topa su brillo y se reparte entre los vecinos
-            b0_=np.where(ispel[...,None],under,col); dl_=(cn_-b0_).astype(np.float32); tp=np.abs(dl_).max(-1,keepdims=True); tope=0.30/max(wP,1e-3); dl_=dl_*np.minimum(1,tope/np.maximum(tp,1e-6)); cn_=b0_+dl_*(1-wP)+wP*cv2.GaussianBlur(dl_,(0,0),1.6)
+            b0_=np.where(ispel[...,None],under,col); dl_=(cn_-b0_).astype(np.float32); tp=np.abs(dl_).max(-1,keepdims=True); tope=0.60/max(wP,1e-3); dl_=dl_*np.minimum(1,tope/np.maximum(tp,1e-6)); cn_=b0_+dl_*(1-wP)+wP*cv2.GaussianBlur(dl_,(0,0),1.6)
         col=cn_
     ry_,rx_=y0_//ss,x0_//ss; hc_,wc_=H//ss,W//ss
     hm8=np.zeros((H0,W0),np.float32); hm8[ry_:ry_+hc_,rx_:rx_+wc_]=cv2.resize((ishair&~(sc.PEL[t] if getattr(sc,'PEL',None) is not None else False)).astype(np.float32),(wc_,hc_),interpolation=cv2.INTER_AREA); sc.dbg_hm=hm8   # mascara del pelo (medir)
