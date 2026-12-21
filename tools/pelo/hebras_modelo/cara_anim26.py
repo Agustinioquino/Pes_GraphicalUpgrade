@@ -113,7 +113,7 @@ def tl(t):
 N_out = int(np.ceil(DUR * FPS)); VW = dict(yaw=-28, pitch=-3, sunAz=-50, sunEl=40, fpx=2600, cy=1.70, cz=0.08)
 if os.environ.get('VISTA') == 'frente': VW = dict(yaw=8, pitch=-3, sunAz=-35, sunEl=42, fpx=2700, cy=1.70, cz=0.08)
 for i in range(N_out):
-    if i % TOT != PART: continue
+    if i % TOT != PART or os.path.exists('%s/c_%03d.png' % (OUT, i)): continue
     fr, wg = tl(i / FPS); t0 = time.time()
     sc.V = deform(fr, wg); prev4.prep(sc); sc._hao = (None,)
     kw = dict(VW); kw['fpx'] = kw['fpx'] * PW / 760

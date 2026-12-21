@@ -185,7 +185,7 @@ def dual_tab(path=None):
     path=path or os.environ.get('DSTAB','/tmp/ds/doble7.npz')
     if path not in _DS: _DS[path]=dict(np.load(path))
     return _DS[path]
-def hair_sigma(hc,jit,ispel=None,isbar=None):
+def hair_sigma(hc,jit,ispel=None,isbar=None,isceja=None):
     """absorcion por radio (RGB) de cada pixel de pelo. PCOL = nombre de COLORES (otros colores) o vacio = Messi (textura + tono por
     melanina, PHEO = feomelanina / eumelanina, KCE = escala); MEL=0 = la cuenta vieja (sigma de la textura, gris)"""
     hc=np.clip(hc,0.02,0.98).astype(np.float32); sat=(np.log(hc)/FC_CH)**2
@@ -201,8 +201,11 @@ def hair_sigma(hc,jit,ispel=None,isbar=None):
         r=float(os.environ.get('PHEO','0.0'))
         if isbar is not None: r=np.where(isbar,float(os.environ.get('PHEO_BAR','0.25')),r)   # la barba de Messi es mas rojiza que el pelo
         ce=float(os.environ.get('KCE','1.3'))*sY/(0.697+r*0.4); cp=r*ce
+        if isceja is not None:                           # (21/12, Agustin: "no me gusta como la luz reacciona a la ceja") las cejas de Messi son castano
+            kc=float(os.environ.get('KCE_CEJA','1.8'))   # oscuro (casi negras en las fotos 2026): mas melanina, sin el dorado de la textura aclarada
+            ce=np.where(isceja,ce*kc,ce); cp=np.where(isceja,cp*0.5,cp)
     return (ce[...,None]*EUM+cp[...,None]*PHM).astype(np.float32)
-def hair_light3(T,N,V,L,sa,jit,visSk,n,rough=0.30,db=0.7):
+def hair_light3(T,N,V,L,sa,jit,visSk,n,rough=0.30,db=0.7,kspec=1.0):
     """luz del pelo con dispersion doble (ver arriba). sa = absorcion RGB, n = pelos cruzados hacia el sol (mapa de opacidad), visSk =
     sombra de la piel. Devuelve el sol (RGB, multiplicar por el color del sol)."""
     D=dual_tab(); SA=D['SA']; shf0=float(D.get('SHF',0.05)); it=lambda k:np.interp(sa,SA,D[k]).astype(np.float32)
@@ -225,7 +228,8 @@ def hair_light3(T,N,V,L,sa,jit,visSk,n,rough=0.30,db=0.7):
         R=G(bR,sL+sV-aR)*(NR*(1-mixA)+0.159*mixA)*fR
         TT=G(bT,sL+sV-aT)*(NT*(1-mixA)+0.131*mixA)*(1-fT)**2
         TRT=G(bTR,sL+sV-aTR)*(NTR*(1-mixA)+0.120*mixA)*(1-fTR)**2*fTR
-        return R[...,None]+TT[...,None]*absT+TRT[...,None]*absTR
+        ks=np.asarray(kspec,np.float32); ks=ks[...,None] if ks.ndim else ks
+        return R[...,None]*ks+TT[...,None]*absT+TRT[...,None]*absTR*ks
     # parte LOCAL de vuelta (Zinke 2008 ec. 11-14): luz que entra al peinado, rebota hacia atras en un pelo y vuelve
     af2=af*af; q1=np.maximum(1-af2,1e-3); A1=ab*af2/q1; A3=ab**3*af2/q1**3; Ab=A1+A3
     Db=alb*(1-2*ab*ab/q1**2)+alf*(2*q1**2+4*af2*ab*ab)/q1**3
@@ -313,7 +317,8 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         domS=hair_dom(sc,L,C); nS=np.zeros(m.shape,np.float32); nS[m]=domS(P[m]); sc.dbg_n=nS
         ispelA=ishair&sc.PEL[t]; hcA=np.clip(alb*2.2,0,1); jitA=sc.jit[t]
         isbarA=ishair&(sc.KND[t]==0) if getattr(sc,'KND',None) is not None else None
-        saH=hair_sigma(hcA[ishair],jitA[ishair],ispelA[ishair],None if isbarA is None else isbarA[ishair]); sc.dbg_sa=np.median(saH[~ispelA[ishair]],0)
+        iscjA=ishair&(sc.KND[t]==2) if getattr(sc,'KND',None) is not None else None
+        saH=hair_sigma(hcA[ishair],jitA[ishair],ispelA[ishair],None if isbarA is None else isbarA[ishair],None if iscjA is None else iscjA[ishair]); sc.dbg_sa=np.median(saH[~ispelA[ishair]],0)
         afA=np.array([np.interp(sc.dbg_sa[i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],np.float32)
         Tsk=np.exp(-nS[...,None]*(1-afA))                # lo que el pelo deja pasar hacia la piel: huecos + luz tenida que cruzo pelos
     # ---- luz global: rayos desde cada punto (a 1/ss de resolucion), por clase (pelo / resto) para no mezclar al agrandar
@@ -335,11 +340,19 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         nlC=np.where(isskin[...,None],nlC,nl[...,None]).astype(np.float32)
     else: nlC=nl[...,None]
     E=np.clip(nlC,0,1)*sh[...,None]*sunc if not h5 else np.clip(nlC,0,1)*pcss(zls,lx,ly,lz,nl,sfp,rot)[...,None]*Tsk*sunc
+    if pd is not None:
+        hzE=np.clip(((Ngeo_*L).sum(-1)+0.15)/0.30,0,1); E=E*np.where(isskin,hzE*hzE*(3-2*hzE),1.0)[...,None]
     if pd is not None: E=E*np.clip(np.abs(nl)+2*pd['ao']**2-1,0,1)[...,None]            # micro sombra del poro (Chan 2018, la del mod)
     if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
     # (21/12, Agustin: "le falta paso de la luz ... al sss") mas luz que cruza (kS 1.4 -> TRK 1.9) y menos roja pura en el cartilago: lo que
     # cruza 2-4 mm de oreja / aleta de la nariz sale naranja rojizo (G/R ~0.4 en fotos a contraluz), no rojo (G/R 0.28 medido en el timelapse)
-    trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True,kS=float(os.environ.get('TRK','1.9')))*sunc*np.array([float(x) for x in os.environ.get('TRT','1,1.45,1.25').split(',')],np.float32); trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
+    trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True,kS=float(os.environ.get('TRK','1.9')))*sunc*np.array([float(x) for x in os.environ.get('TRT','1,1.45,1.25').split(',')],np.float32)
+    if getattr(sc,'own',None) is not None and os.environ.get('TRGROSOR','1')=='1':
+        # (21/12, mancha roja en el entrecejo) la luz que cruza solo donde la piel es FINA de verdad (grosor horneado del mapa propio, R = raiz(grosor
+        # / 30 mm), como PesV5ThinT del juego: < 5-14 mm): en un pliegue de la frente el atlas veia "entra por un lado y sale por el otro"
+        thT=cv2.remap(sc.own[...,0],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)**2*30.0
+        trans=trans*(1-np.clip((thT-12.0)/12.0,0,1))[...,None]        # 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
+    trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     a2=np.sqrt(alb); X=(E+Ea+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
@@ -390,8 +403,18 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         SO=np.clip((nv+aoG)**(2.0**(-16*aR-1))-1+aoG,0,1)
         Ng0=itp(sc.N); Ng0=Ng0/np.maximum(np.linalg.norm(Ng0,axis=-1,keepdims=True),1e-9); hor=np.clip(1+1.3*(Rf*Ng0).sum(-1),0,1)**2
         sc.dbg_SO=SO*hor
+        # Fresnel con aspereza (Lagarde / Karis): una piel aspera nunca llega a espejo de refilon (antes F -> 1 en el borde de la oreja y en los
+        # pliegues: lineas de luz, Agustin 21/12 03:03)
+        frv=(0.028+(np.maximum(1-aR,0.028)-0.028)*(1-nv)**5)[...,None]
         spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*(SO*hor)[...,None]*0.55*(kR if np.isscalar(kR) else kR[...,None])
         spS=spS*(pd['ao'] if pd is not None else 1.0)[...,None]**2      # el sol tampoco brilla dentro del poro
+        if pd is not None:
+            # (21/12, Agustin: lineas de luz en los pliegues de la oreja) HORIZONTE DEL SOL para el normal map: si la normal del mapa mira al sol pero
+            # la superficie real (malla) no, el sol esta tapado por la propia oreja / el pliegue: ni brillo ni luz directa ahi
+            hzS=np.clip(((Ngeo_*L).sum(-1)+0.10)/0.30,0,1); hzS=hzS*hzS*(3-2*hzS)
+            spS=spS*hzS[...,None]
+    if os.environ.get('DBGSKIN')=='nospe': spE=spE*0
+    if os.environ.get('DBGSKIN')=='nosps': spS=spS*0
     colS=dif+spS+spE
     if drop is not None: colS=dif*(1-0.06*film-0.08*drop-0.30*rim+(0.11*alb_tr if alb_tr is not None else 0))[...,None]+(spS+spE)*(1-drop)[...,None]+spD*drop[...,None]
     # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
@@ -403,7 +426,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         if sc.hmod==5:                                   # (21/12) dispersion doble + mapa de opacidad + melanina (hair_light3)
             shSk=pcss(zls,lx,ly,lz,np.abs(nl)*0+0.6,sfp,rot); hm_=ishair
             if os.environ.get('NOSKSH')=='1': shSk=np.ones_like(shSk)   # prueba: sin la sombra de la cabeza sobre el pelo
-            sunH=np.zeros(m.shape+(3,),np.float32); sunH[hm_]=hair_light3(Tn[hm_],N[hm_],Vw[hm_],L,saH,jitA[hm_],shSk[hm_],nS[hm_])
+            sunH=np.zeros(m.shape+(3,),np.float32); # (21/12) cejas: pelo grueso, corto y gastado: brillo mas ancho y mas bajo (sin chispas doradas en hilera)
+            cjr=(iscjA[hm_] if iscjA is not None else np.zeros(int(hm_.sum()),bool)); kcj=float(os.environ.get('CEJA_SPEC','0.45'))
+            sunH[hm_]=hair_light3(Tn[hm_],N[hm_],Vw[hm_],L,saH,jitA[hm_],shSk[hm_],nS[hm_],rough=np.where(cjr,0.46,0.30).astype(np.float32),kspec=np.where(cjr,kcj,1.0).astype(np.float32))
             sc.dbg_parts=dict(T=Tn,N=N,nS=nS,shSk=shSk,sun=sunH,hm=hm_)
             afH=np.stack([np.interp(saH[:,i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],-1).astype(np.float32)
             nao=int(os.environ.get('HAO','6'))
@@ -486,7 +511,11 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 specS=DS*FcB*neB*0.25; specC=(he**900*6+he**120*0.10)[...,None]
                 reB=2*(dB*Vw).sum(-1,keepdims=True)*dB-Vw
                 envB=k*env_rad(re,GRASS*sunc*np.sin(el))+(1-k)*(0.55*env_rad(reB,GRASS*sunc*np.sin(el))+0.45*env_rad(dB,GRASS*sunc*np.sin(el)))   # la esclerotica refleja borroso
-                ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(Fc,0.03)*envB*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
+                # (21/12, Agustin: brillo verde en el borde del ojo) el globo es una esfera metida entre los parpados: en el borde visible la normal
+                # queda de refilon (Fresnel ~1) y reflejaba el cielo y el pasto como un anillo. En el ojo real ese borde esta tapado por el parpado
+                # (contacto, pestanas, sombra): el reflejo del entorno y el menisco se apagan en los ultimos 0.8 mm junto al parpado.
+                lidO=np.clip(dl/0.8,0,1)[...,None]; lidO=lidO*lidO*(3-2*lidO); FcL=np.minimum(Fc,0.25)
+                ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(FcL,0.03)*envB*occA*lidO+tear*(Ea*0.9+0.10*shh*sunc)*occA*(0.35+0.65*lidO)
             else:
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
         else: ce=base*((0.25+0.75*ne)[...,None]*shh*sunc*0.8+Ea*1.25)+(he**900*6+he**120*0.25)[...,None]*shh*sunc+0.03*env_rad(re,GRASS*sunc*np.sin(el))
