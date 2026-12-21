@@ -14,7 +14,8 @@ sys.path.insert(0, '/home/user/Pes_GraphicalUpgrade/tools/fox'); sys.path.insert
 import brillo_aspereza_cara as bz
 from scipy.spatial import cKDTree
 from PIL import Image
-FIN, SIN, FOUT = sys.argv[1:4]; NP = int(sys.argv[4]) if len(sys.argv) > 4 else 30000
+FIN, SIN, FOUT = sys.argv[1:4]; NP = int(sys.argv[4]) if len(sys.argv) > 4 else 40000
+RP = float(os.environ.get('PELUSA_R', '0.00062'))      # separacion minima entre raices (m)
 rng = np.random.default_rng(1818); nz = lambda a: a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-12)
 sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 O = '/tmp/mr/orig/'; FF = fmdl.Fmdl(O + 'face_high.fmdl'); HF = fmdl.Fmdl(O + 'hair_high.fmdl'); fm = fmdl.meshes(FF)
@@ -44,10 +45,10 @@ dB = cKDTree(broot[bkind == 0]).query(p, workers=-1)[0]; dC = cKDTree(broot[bkin
 x, y, zz = p.T
 ok = (piel > 0.5) & (dB > 0.0030) & (dC > 0.0035) & (dS > 0.0040) & (lab < 0.15) & (par < 0.25) & (ceja < 0.35) & (y > 1.50)
 ok &= ~((np.abs(x) < 0.03) & (y < 1.68) & (zz > 0.15) & (n[:, 1] < -0.3))          # adentro de las narinas
-dens = np.clip(0.55 + 0.45 * mej + 0.35 * frente - 0.25 * nariz + 0.2 * (np.abs(x) > 0.065), 0.2, 1.0)    # mejillas, frente y orejas / sienes mas
+dens = np.clip(0.30 + 0.70 * mej + 0.70 * frente - 0.15 * nariz + 0.35 * (np.abs(x) > 0.065) - 0.6 * sm(0.3, 0.7, cue), 0.12, 1.0)   # (21/12) frente, mejillas, sienes y orejas (donde se ve el borde); cuello poco
 idx = np.flatnonzero(ok & (rng.random(NC) < dens)); idx = rng.permutation(idx)
 tr = cKDTree(p[idx]); keep = np.ones(len(idx), bool)
-for i, j in sorted(tr.query_pairs(0.00085)):
+for i, j in sorted(tr.query_pairs(RP)):
     if keep[i] and keep[j]: keep[j] = False
 idx = idx[keep][:NP]; m = len(idx); print('pelusa: %d pelitos (de %d lugares posibles)' % (m, ok.sum()))
 pp, nn_ = p[idx], n[idx]; fr = frente[idx]; na = nariz[idx]; sx = np.sign(pp[:, 0] + 1e-9)
@@ -59,14 +60,18 @@ wf = sm(0.25, 0.6, fr)[:, None]; wn = sm(0.25, 0.6, na)[:, None] * (1 - wf)
 d0 = dch * (1 - wf - wn) + dfr * wf + dna * wn
 e0 = nz(d0 - nn_ * (d0 * nn_).sum(1, keepdims=True) + 1e-9)
 ang = rng.normal(0, np.radians(18), m); b0 = nz(np.cross(nn_, e0)); e0 = nz(e0 * np.cos(ang)[:, None] + b0 * np.sin(ang)[:, None])
-Ln = (0.0011 + 0.0007 * sm(0.3, 0.8, mej[idx]) - 0.0004 * na - 0.0002 * fr) * rng.uniform(0.6, 1.6, m)
-lift0 = np.radians(rng.uniform(25, 42, m)); lift1 = np.radians(rng.uniform(8, 20, m))
+# (21/12) largos del vello real de la cara: mejilla / sien 1.2-2.5 mm, frente 1-2 mm, nariz 0.6-1.2 mm, cuello hasta 3 mm
+Ln = (0.0015 + 0.0005 * sm(0.3, 0.8, mej[idx]) - 0.0006 * na - 0.0001 * fr + 0.0006 * sm(0.3, 0.7, cue[idx])) * rng.uniform(0.7, 1.45, m)
+lift0 = np.radians(rng.uniform(30, 55, m)); lift1 = np.radians(rng.uniform(10, 28, m))   # nace parado y se acuesta: en el borde de la cara asoma 0.4-0.9 mm
+curl = rng.normal(0, np.radians(22), m)                                                 # cada pelito se tuerce distinto (no todos brillan en el mismo angulo)
 ND = 3; P3 = np.zeros((m, ND, 3)); P3[:, 0] = pp + nn_ * 0.00002
 for j in range(ND - 1):
-    lf = (lift0 if j == 0 else lift1)[:, None]; P3[:, j + 1] = P3[:, j] + (np.cos(lf) * e0 + np.sin(lf) * nn_) * (Ln / (ND - 1))[:, None]
+    lf = (lift0 if j == 0 else lift1)[:, None]; ej = e0 if j == 0 else nz(e0 * np.cos(curl)[:, None] + b0 * np.sin(curl)[:, None])
+    P3[:, j + 1] = P3[:, j] + (np.cos(lf) * ej + np.sin(lf) * nn_) * (Ln / (ND - 1))[:, None]
 # ---- cinta como fill15 (emit), punta mas fina
 tracks = np.load('/tmp/mr/tracks.npy', allow_pickle=True); tuft = [t for t in tracks if t[:, 1].min() > 1150 and len(t) > 50]
-WT = np.array([1.0, 0.75, 0.3]); wid = rng.uniform(0.000010, 0.000015, m)
+# cada cinta vale ~2 pelos reales de 0.025 mm: con ~100 cintas por cm2 en la frente da la cobertura de ~200 pelos por cm2 (la real es ~290, Otberg 2004) con menos vertices
+WT = np.array([1.0, 0.75, 0.3]); wid = rng.uniform(0.000020, 0.000027, m)
 dd = nz(np.gradient(P3, axis=1)); side = nz(np.cross(nn_[:, None, :], dd)); nr = nz(np.cross(dd, side)); nr *= np.sign((nr * nn_[:, None, :]).sum(-1, keepdims=True) + 1e-9)
 w = wid[:, None, None] * WT[None, :, None]; Lf = P3 - side * w; Rt = P3 + side * w
 HT = np.asarray(Image.open(O + 'hair_parts_bsm.png').convert('RGB')).astype(np.float32) / 255; lum = HT @ np.array([0.299, 0.587, 0.114])

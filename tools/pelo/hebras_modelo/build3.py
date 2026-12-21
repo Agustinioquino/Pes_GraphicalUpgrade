@@ -9,12 +9,14 @@ def loc(Wg,g):          # pesos por hueso del modelo -> por lugar en el grupo de
     ids=F0.groups[g]; W=Wg[:,ids].copy(); s=W.sum(1); head=ids.index([i for i,b in enumerate(F0.bones) if b['name']=='sk_head'][0]); W[s<0.05]=0; W[s<0.05,head]=1; return W/W.sum(1,keepdims=True)
 def sub(D,sel,W):
     vi=np.where(sel)[0]; re=-np.ones(len(sel),int); re[vi]=np.arange(len(vi)); f=D['F']; fk=sel[f[:,0]]
-    return dict(V=D['V'][vi],N=D['N'][vi],T=D['T'][vi],UV=D['UV'][vi],UV2=D['UV2'][vi],W=W,F=re[f[fk]],sid=D['sid'][vi])
+    pel=(D['kind'][vi]>=4) if 'kind' in D else np.zeros(len(vi),bool)        # (21/12) pelusa de la cara (pelusa18.py: kind 4 / 5)
+    return dict(V=D['V'][vi],N=D['N'][vi],T=D['T'][vi],UV=D['UV'][vi],UV2=D['UV2'][vi],W=W,F=re[f[fk]],sid=D['sid'][vi],pel=pel)
 def cat(a,b):
-    o={k:np.concatenate([a[k],b[k]]) for k in ('V','N','T','UV','UV2')}; nb=max(a['W'].shape[1],b['W'].shape[1])
+    o={k:np.concatenate([a[k],b[k]]) for k in ('V','N','T','UV','UV2','pel')}; nb=max(a['W'].shape[1],b['W'].shape[1])
     pad=lambda w:np.hstack([w,np.zeros((len(w),nb-w.shape[1]))]); o['W']=np.concatenate([pad(a['W']),pad(b['W'])]); o['F']=np.concatenate([a['F'],b['F']+len(a['V'])]); o['sid']=np.concatenate([a['sid'],b['sid']+a['sid'].max()+1]); return o
-kb=B['kind']; main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid']),sub(B,kb<2,loc(B['W'][kb<2],0)))
-brow=sub(B,kb==2,loc(B['W'][kb==2],1))
+kb=B['kind']; mk=(kb<2)|(kb==4); bk=(kb==2)|(kb==5)          # (21/12) pelusa: kind 4 con la cabeza (grupo 0), kind 5 (frente) con las cejas (grupo 1)
+main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid'],pel=np.zeros(len(A['V']),bool)),sub(B,mk,loc(B['W'][mk],0)))
+brow=sub(B,bk,loc(B['W'][bk],1))
 # (v11, 16/12: sin el mod el VS original del juego usa R como peso de balanceo / gravedad y B como fase del viento: las hebras se
 # movian y apuntaban a cualquier lado. R = 0 como la v7 y el lugar a lo largo de la hebra pasa a A)
 # (v9) COLOR DE VERTICE de las hebras: R = lugar a lo largo de la hebra (0 raiz, 255 punta), B = numero al azar de la hebra (1..60, siempre
@@ -29,9 +31,11 @@ def color(D,g):
     d=np.zeros(n); d[2:]=np.linalg.norm(P[2:]-P[:-2],axis=1); d[stv]=0; d[np.minimum(stv+1,n-1)]=0      # paso entre nodos (pares izquierda / derecha)
     cs=np.cumsum(d); cs-=np.repeat(cs[stv],env-stv); tot=np.repeat(cs[env-1],env-stv); C[:,3]=np.rint(255*cs/np.maximum(tot,1e-9))   # (v11) raiz a punta en A; R = 0 (el VS original del juego usa R como peso de balanceo)
     C[:,2]=np.repeat(np.random.default_rng(7511).integers(1,61,len(stv)),env-stv)
+    # (21/12) PELUSA de la cara: B = 61..63 (sigue < 0.25). 02f1 / c75f la descartan (no va al G-buffer); solo la dibuja la pasada propia (802)
+    pel=D.get('pel',np.zeros(n,bool)); C[:,2]=np.where(pel,np.repeat(np.random.default_rng(7512).integers(61,64,len(stv)),env-stv),C[:,2])
     if g==0:
         skf=np.array([F0.bones[i]['name'].startswith('skf_') for i in F0.groups[0]]); W=D['W']; vb=(W[:,:len(skf)][:,skf[:W.shape[1]]]>0.05).any(1)
-        fr=np.add.reduceat(vb.astype(float),stv)/(env-stv); barba=np.repeat(fr>0.5,env-stv)
+        fr=np.add.reduceat(vb.astype(float),stv)/(env-stv); barba=np.repeat(fr>0.5,env-stv)&~pel          # la pelusa de la mejilla no es barba
         # (v9, Agustin 12:14: "le falta un ambient oclusion ... que sombree el pelo que este debajo de otro") OCLUSION ENTRE HEBRAS horneada:
         # cuanto pelo tiene cada punto por FUERA (hacia afuera de la cabeza, 5 esferas de 1.5 mm entre 2 y 13 mm): 1 = hebra que asoma,
         # 0 = hebra tapada por muchas. Va en G junto con la marca de barba: sin barba G = 0..115, barba G = 140..255 (la regla del
@@ -95,7 +99,7 @@ tv=tf=0
 for mi,D,a,z,Fc,g in chk:
     y=sp.read_mesh(G,mi); At={vf['usage']:sp.decode(vf,sp.get_attr(y,vf)) for vf in y['vfs']}; mat,grp=struct.unpack_from('<HH',G.d,y['entry']+4)
     e=np.abs(At[0]-D['V'][a:z]).max(); eu=(np.abs(At[8]-D['UV'][a:z])*2048).max()
-    ec=np.abs(At[3]-color(D,g)[a:z]).max(); good=ec<0.6 and At[3][:,2].max()<=60 and e<1e-6 and eu<1.1 and y['nvert']<=MAXV and y['faces'].size<=MAXI and (At[1].sum(1)==255).all() and mat==0 and grp==g and At[7].max()<len(G.groups[grp]) and (y['faces']==Fc).all()
+    ec=np.abs(At[3]-color(D,g)[a:z]).max(); good=ec<0.6 and At[3][:,2].max()<=63 and e<1e-6 and eu<1.1 and y['nvert']<=MAXV and y['faces'].size<=MAXI and (At[1].sum(1)==255).all() and mat==0 and grp==g and At[7].max()<len(G.groups[grp]) and (y['faces']==Fc).all()
     print('  malla %d: %d vertices, %d caras, grupo de huesos %d | error %.1g m, UV %.2f tex -> %s'%(mi,y['nvert'],len(y['faces']),grp,e,eu,'bien' if good else 'MAL')); ok&=bool(good); tv+=y['nvert']; tf+=len(y['faces'])
 print('  total hebras: %d vertices, %d triangulos en %d mallas'%(tv,tf,len(chk)))
 ok&=G.strings==F0.strings and G.bones==F0.bones and G.groups==F0.groups

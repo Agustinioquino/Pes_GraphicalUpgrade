@@ -287,9 +287,11 @@ float4 main(
   float2 gZ = float2(ddx(abs(zH)), ddy(abs(zH)));
 
   bool strand = v1.z > 0.5 / 255.0 && v1.z < 0.25;
+  // (21/12) PELUSA de la cara (B = 61..63): el G-buffer (02f1 / c75f) no la dibuja, asi que aca va entera (cualquier cobertura)
+  bool pel = v1.z > 60.5 / 255.0 && v1.z < 0.25;
   float cov = saturate(v1.w) * (P.z > 0.0 ? P.z : 1.0);
   // solo la parte fina de la hebra: lo que tiene media cobertura o mas ya quedo opaco en el G-buffer con la luz de siempre
-  if (!strand || v1.w >= 0.5 || cov < 0.004) discard;
+  if (!strand || (v1.w >= 0.5 && !pel) || cov < 0.004) discard;
 
   // profundidad a mano (respaldo de la prueba del hardware): la hebra pasa si esta delante (o casi encima, 1.5 mm) de lo opaco del juego
   float2 uvS = g_psSystem.m_renderBuffer.zw * v0.xy;   // igual que la composicion
@@ -309,6 +311,7 @@ float4 main(
 #else
   float3 alb = PesHoTint(g_tex_diffuse.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0).xyz);
 #endif
+  if (pel) alb = saturate(alb * 1.8);   // el vello casi no tiene pigmento: mas claro que la barba de la misma textura
   float pig = sqrt(saturate(dot(alb, float3(0.299, 0.587, 0.114))));
   float t2 = tip * tip; pig = saturate(pig * (1.0 + 0.45 * t2) + 0.06 * t2);
 
@@ -331,8 +334,10 @@ float4 main(
   bool phys = PesHairPhysOn();
   [branch] if (sunOn && phys) {
     float cvP = PesHairDomCov(); float farP = saturate((g_pesHairMmPx - 0.5) / 2.0);
-    float jP = lerp(h.jit, 0.5, 0.7 * farP);
-    PesHairPhys(T, N, V, L, saturate(alb * 2.2), jP, 0.30 + 0.16 * farP, sh, cvP >= 0.0 ? cvP * 1.5 : 0.3, dif, spc, ambPh);
+    float jP = lerp(pel ? 0.17 + 0.33 * (v1.z * 255.0 - 61.0) : h.jit, 0.5, 0.7 * farP);
+    // pelusa: pelito suelto sobre la piel (casi sin pelos cruzados hacia el sol) y torcido (lobulos mas abiertos)
+    g_pesHbFibre = pel;
+    PesHairPhys(T, N, V, L, saturate(alb * 2.2), jP, (pel ? 0.45 : 0.30) + 0.16 * farP, sh, pel ? 0.05 : (cvP >= 0.0 ? cvP * 1.5 : 0.3), dif, spc, ambPh);
     float gRo = IniParams.Load(int2(638, 0)).y; dif *= lightC; spc *= lightC * (gRo > 0.0 ? gRo : 1.0);
   } else if (sunOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
 
@@ -372,6 +377,9 @@ float4 main(
   float3 amb = lerp(ambAbs, ambNear, nr.w) * ak * (phys ? ambPh : 1.0);   // luz fisica: el ambiente tambien se apaga y se tine adentro del peinado
   if (!sunOn) spc = spcN * nr.w * saturate(pig * 1.5 + 0.2);            // editor: el brillo del mapa de estudio que tiene el pelo grueso de al lado
   float3 col = alb * occ * (dif + amb) + spc;
+  // (21/12) pelusa: fibra casi transparente (vello sin pigmento): de su ambiente queda poco (sin dispersion multiple) y tapa solo 35 %
+  // de lo de abajo: de frente casi no se ve, a contraluz cada pelito enciende con lo que lo cruza (TT)
+  if (pel) { col = alb * occ * (dif + amb * 0.25) + spc; cov *= 0.35; col /= 0.35; }
 
   // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
   float4 F = PesHoFog(uvS, abs(zH), sunOn ? L : float3(0, 0, 0), upV, cmpOn);

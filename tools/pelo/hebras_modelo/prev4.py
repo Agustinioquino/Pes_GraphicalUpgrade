@@ -83,7 +83,7 @@ def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.
         nw=float(os.environ.get('RN','0.6'))                # reflejo blanco mas angosto (x nw el ancho) con la misma altura
         if nw!=1.0: R=G(B0*nw*1.41421356*np.maximum(cHalf,0.05),sL+sV-a0)*nw*0.25*cHalf*Fr(np.sqrt(np.clip(0.5+0.5*VoL,0,1)))
     return (Dms*visS)[...,None]*msC+(np.pi*TRT*relTRT*visD)[...,None]*trtC+tt[...,None]*ttC, (np.pi*(R*glR+sheen)*visD*1.6)[...,None]
-def hair_light2(T,N,V,L,C,jit,visSk,thick,rough=0.30,KN=None):
+def hair_light2(T,N,V,L,C,jit,visSk,thick,rough=0.30,KN=None,single_only=False):
     """(20/12 noche, Agustin: "sigue sin convencerme el brillo de la luz. las sombras. la luz absorbida") LUZ DEL PELO FISICA, sin los
     agregados a ojo de hair_light (halo de contorno, destellos al azar, difusa de Kajiya):
     - ABSORCION de la melanina sacada del color como lo hace PBRT (Chiang 2016): sigma_a tal que la dispersion multiple de un pelo denso
@@ -123,6 +123,7 @@ def hair_light2(T,N,V,L,C,jit,visSk,thick,rough=0.30,KN=None):
         TRT=G(bTR,sL+sV-aTR)*(NTR*(1-mixA)+0.120*mixA)*(1-fTR)**2*fTR
         return R[...,None]+TT[...,None]*absT+TRT[...,None]*absTR
     single=np.pi*(lob(0.0,0.0)*Tg+lob(sf2,kAz)*Tsc)
+    if single_only: return single, None
     ams=np.clip(C*float(os.environ.get('MSK','1.0'))-0.05,0,1)           # dispersion multiple de vuelta: el color de la textura
     w=0.5; wrap=np.clip(((N*L).sum(-1)+w)/(1+w),0,1)*(0.85+0.3*jit)
     # el color de la textura YA es el de la dispersion multiple: la luz que llega adentro se tine poco mas (si no, color al cuadrado = naranja)
@@ -209,7 +210,24 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True)*sunc; trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     a2=np.sqrt(alb); X=(E+Ea+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
-    Xs=np.stack([sum(w*mblur(X[...,i],skf,sg/mmpx) for w,sg in prof[i]) for i in range(3)],-1); dif=a2*(0.35*X+0.65*Xs)
+    if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
+        # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
+        # d'Eon (kSkS / kSkW, la de 0.08 mm queda en el pixel) con el ALCANCE POR ZONA de la fila 643 sacado del mapa propio de Messi
+        # (R = raiz(grosor / 30 mm), G = curvatura 0.5 +- 100 1/m): cartilago fino (oreja, aleta de la nariz) x1.35, pegado al hueso x0.78.
+        # El ancho cambia por pixel: se difunde a 3 anchos (0.78 / 1 / 1.35) y se mezcla segun el de cada pixel.
+        kS=[0.08,0.22,0.43243,0.75299,1.41067,2.72213]; kW=np.array([(0.233,0.455,0.649),(0.100,0.336,0.344),(0.118,0.198,0.0),(0.113,0.007,0.007),(0.358,0.004,0.0),(0.078,0.0,0.0)],np.float32)
+        ow=cv2.remap(sc.own,uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)
+        thB=ow[...,0]**2*0.030; cvB=(ow[...,1]*2-1)*100; sm_=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
+        thinB=1-sm_(0.004,0.018,thB); boneB=np.clip((cvB-20)/60,0,1); wS=np.where(skf>0,(1+0.35*thinB)*(1-0.22*boneB),1.0).astype(np.float32)
+        if os.environ.get('SSSJ_ZONA','1')=='0': wS=np.ones_like(wS)
+        sc.dbg_wS=wS; lv=[0.78,1.0,1.35]; Xs=np.zeros_like(X)
+        for i in range(3):
+            acc=[X[...,i]*kW[0,i]+sum(kW[g,i]*mblur(X[...,i],skf,kS[g]*l/mmpx) for g in range(1,6) if kW[g,i]>0) for l in lv]
+            t1=np.clip((wS-0.78)/0.22,0,1); t2=np.clip((wS-1.0)/0.35,0,1)
+            Xs[...,i]=np.where(wS<1.0,acc[0]*(1-t1)+acc[1]*t1,acc[1]*(1-t2)+acc[2]*t2)
+        dif=a2*Xs
+    else:
+        Xs=np.stack([sum(w*mblur(X[...,i],skf,sg/mmpx) for w,sg in prof[i]) for i in range(3)],-1); dif=a2*(0.35*X+0.65*Xs)
     fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5; D=lambda a:a*a/(np.pi*(nh*nh*(a*a-1)+1)**2)
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
@@ -241,6 +259,13 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             shSk=pcss(zls,lx,ly,lz,np.abs(nl)*0+0.6,sfp,rot)
             sunH,ambC=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick)
             colH=sunH*sunc+hc*Ea*1.6*ambC
+            if getattr(sc,'PEL',None) is not None and sc.PEL.any() and os.environ.get('PELF','1')=='1':
+                # (21/12) PELUSA = fibra suelta casi transparente (vello sin pigmento, 0.025 mm): no tiene la dispersion multiple de un peinado
+                # (el color de la textura) ni tapa la piel; refleja ~4 % (R) y lo que la cruza sale hacia adelante (TT). Se pinta sobre lo que
+                # tiene debajo con opacidad 0.35: de frente casi no se ve y a contraluz cada pelito enciende.
+                ispel=ishair&sc.PEL[t]
+                sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True)
+                sc._pel=(ispel,sP*sunc+hc*Ea*0.25)
         else:
             dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
             colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
@@ -271,13 +296,19 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     nzg=cv2.GaussianBlur(np.random.default_rng(5).random((H0,W0)).astype(np.float32),(0,0),3)[...,None]
     bg=np.where(y>0.16,sky_rad(dw)*1.15,np.where(y>0.0,np.array([0.16,0.17,0.20],np.float32)*(0.5+1.2*nzg),np.array([0.05,0.105,0.035],np.float32)*(sunc*np.sin(el)+0.4)*(0.75+0.5*nzg)))
     bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bg=cv2.resize(bg,(W,H),interpolation=cv2.INTER_LINEAR)
-    col=np.where(m[...,None],col,bg); col=aces(col*expo)**(1/2.2)
+    col=np.where(m[...,None],col,bg)
+    if getattr(sc,'_pel',None) is not None:
+        ispel,cP=sc._pel; sc._pel=None; ok_=(~ispel).astype(np.float32); wq=cv2.GaussianBlur(ok_,(0,0),1.5)
+        under=np.stack([cv2.GaussianBlur(col[...,i]*ok_,(0,0),1.5)/np.maximum(wq,1e-4) for i in range(3)],-1)   # lo que queda debajo del pelito (piel o fondo)
+        col=np.where(ispel[...,None],under*(1-0.35)+cP,col)
+    col=aces(col*expo)**(1/2.2)
     return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
 VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,cy=1.775,cz=0.10),      # (15/12) linea del nacimiento del pelo en la frente
        'barba_tres_cuartos':dict(yaw=-28,pitch=-2,sunAz=-55,sunEl=38,fpx=3000,cy=1.64,cz=0.08),      # (20/12) barba y bigote de cerca
        'pelo_2026_frente':dict(yaw=16,pitch=-2,sunAz=-25,sunEl=42,fpx=1700,cy=1.725,cz=0.06),      # (20/12 noche) como la foto de Messi 2026
        'pelo_2026_perfil':dict(yaw=-80,pitch=-3,sunAz=-40,sunEl=40,fpx=1500,cy=1.73,cz=0.06),
        'pelusa_contraluz_perfil':dict(yaw=-75,pitch=-3,sunAz=105,sunEl=20,fpx=2600,cy=1.715,cz=0.10,expo=0.9),   # (20/12) pelusa y SSS a contraluz
+       'pelusa_zoom_frente':dict(yaw=-75,pitch=-3,sunAz=105,sunEl=20,fpx=8000,cy=1.745,cz=0.16,expo=0.9),   # (21/12) borde de la frente de cerca
        'barba_contraluz':dict(yaw=24,pitch=-2,sunAz=150,sunEl=28,fpx=3000,cy=1.64,cz=0.08,expo=0.85),
        'cejas_sol_bajo_de_costado':dict(yaw=14,pitch=-4,sunAz=-80,sunEl=22,fpx=4400,cy=1.722,cz=0.12),
        'pelo_luz_sol_de_frente':dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=2100,cy=1.775,cz=0.03),   # (15/12) el mismo pelo con cuatro luces: color
@@ -299,7 +330,7 @@ if __name__=='__main__':
     sc=Scene([os.environ.get('STR','/tmp/mr/strands_full.npz'),os.environ.get('FILL','/tmp/mr/fill.npz')],'/tmp/mr/out/tex/face_bsm_alp.png'); own=np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
     if os.environ.get('SINCAP')=='1':                  # sin el casquete del pelo viejo (hair_high malla 1: las primeras 783 caras con textura de pelo)
         kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False; sc.F,sc.K,sc.M,sc.Pv=sc.F[kp],sc.K[kp],sc.M[kp],sc.Pv[kp]
-    sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prep(sc)
+    sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; sc.own=np.ascontiguousarray(own); prep(sc)
     hm=int(os.environ.get('HMOD','0')); sc.hmod=hm; sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]
     sc.ojos=int(os.environ.get('OJOS','1'))
     if float(os.environ.get('SUDOR','0'))>0: sweat_maps(sc,float(os.environ['SUDOR']))
