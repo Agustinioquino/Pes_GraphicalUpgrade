@@ -416,7 +416,7 @@ const FS = `#version 300 es
 precision highp float;
 in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig;
 uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform float uArrK; uniform float uLig; uniform int uMov;
-uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido;
+uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia;
 uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
 uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH, uPasto, uHerida, uExpo, uAmb;
 uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform float uMel;
@@ -460,10 +460,20 @@ vec3 arruga(vec3 r, int parte){
     float amp = 0.25 + 0.75 * ns2(vec2(ph * 0.05, wy * 70.0));
     float tob = smoothstep(0.112, 0.125, y) * (1.0 - smoothstep(0.19, 0.27, y)) * 0.45 * clamp(tb, 0.0, 1.0);   // (21/12) solo al doblar el tobillo: los pliegues quietos ya estan en la malla
     float canilla = 0.0;   // (21/12) antes 0.22 en toda la media: ondas horizontales cada 1 cm encima del tejido (se leia como textura estirada)                                                   // la tela floja de toda la media, leve
-    float corva = smoothstep(0.47, 0.50, y) * (1.0 - smoothstep(0.57, 0.59, y)) * bk * smoothstep(0.15, 0.8, fl) * 1.6;
     float frente = tob * fr * clamp(tb, 0.0, 1.0) * 0.6;
-    h += 0.0011 * pl * amp * (tob + canilla + corva + frente);
-    oc = clamp(-pl, 0.0, 1.0) * amp * clamp(tob + canilla + corva + frente, 0.0, 1.3) * 0.55;
+    h += 0.0011 * pl * amp * (tob + canilla + frente);
+    oc = clamp(-pl, 0.0, 1.0) * amp * clamp(tob + canilla + frente, 0.0, 1.3) * 0.55;
+    // (21/12, Agustin: "puedes ver las arrugas de la media denuevo?") corva: antes ondas cada 1 cm con ruido por pixel (se veia como
+    // remolinos / cuadriculado atras de la rodilla de la media larga al doblar). Ahora 3 pliegues anchos y suaves que abrazan la corva,
+    // curvados hacia arriba en los costados, solo con la rodilla doblada y solo donde hay media.
+    float dob = smoothstep(0.20, 0.85, fl) * exp(-sq((abs(ph) - 180.0) / 55.0));
+    if (dob > 0.0 && y < uMedia - 0.02) {
+      float lat = sq((180.0 - abs(ph)) / 55.0) * 0.010, cv = 0.0;   // los costados suben 1 cm
+      cv -= exp(-sq((y - 0.522 - lat) / 0.0035)) * 1.0;
+      cv -= exp(-sq((y - 0.541 - lat - 0.002 * sin(ph * 0.05)) / 0.0030)) * 0.8;
+      cv -= exp(-sq((y - 0.560 - lat) / 0.0035)) * 0.6;
+      cv += exp(-sq((y - 0.531 - lat) / 0.0060)) * 0.45 + exp(-sq((y - 0.551 - lat) / 0.0060)) * 0.35;   // la tela que se junta entre pliegues
+      h += 0.0016 * cv * dob; oc = max(oc, clamp(-cv, 0.0, 1.0) * dob * 0.45); }
   }
   return vec3(h * uArrK, 1.0 + (g - 1.0) * uArrK, clamp(oc * uArrK, 0.0, 0.85));
 }
