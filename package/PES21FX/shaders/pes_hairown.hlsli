@@ -21,6 +21,7 @@
 //         Todo x oclusion horneada de la hebra (G del color de vertice)
 //       niebla = la bruma del estadio de la composicion (volumen t12, curva del dia, x11), para que el pelo fino quede en el mismo aire
 // Fila 802: x = 1 prende (fila vacia = apagado), y fuerza del ambiente 0 = 1, z fuerza de la cobertura 0 = 1, w = 1 vista de prueba (solo la pasada, magenta)
+// (21/12) x = 2: prendida y con la LUZ FISICA del pelo (pes_hair_bsdf.hlsli PesHairPhys) tambien en el pelo grueso de las 5 pasadas del sol
 // Fila 803 la escribe la DLL (informativa): x = 1 la pasada dibujo hace menos de medio segundo, y = 1 marca suspendida
 cbuffer cPSScene : register(b2)
 {
@@ -325,8 +326,15 @@ float4 main(
   float elev = saturate(abs(dot(L, upV)));
   float sh = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvS, 0).x;
   float3 lightC = sunOn ? PesHoSunColor(pLc_color.xyz, elev) * g_psScene.m_exposure.zzz : float3(0, 0, 0);   // el mismo sol que el pelo opaco
-  float3 dif = 0.0, spc = 0.0;
-  [branch] if (sunOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
+  float3 dif = 0.0, spc = 0.0, ambPh = 1.0;
+  // (21/12) 802.x = 2: LUZ FISICA (PesHairPhys, la de la vista previa) con el color real de la hebra y los pelos cruzados del mapa de 4 capas
+  bool phys = PesHairPhysOn();
+  [branch] if (sunOn && phys) {
+    float cvP = PesHairDomCov(); float farP = saturate((g_pesHairMmPx - 0.5) / 2.0);
+    float jP = lerp(h.jit, 0.5, 0.7 * farP);
+    PesHairPhys(T, N, V, L, saturate(alb * 2.2), jP, 0.30 + 0.16 * farP, sh, cvP >= 0.0 ? cvP * 1.5 : 0.3, dif, spc, ambPh);
+    float gRo = IniParams.Load(int2(638, 0)).y; dif *= lightC; spc *= lightC * (gRo > 0.0 ? gRo : 1.0);
+  } else if (sunOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
 
   // DE DONDE viene el ambiente: la sonda del jugador (655) segun hacia donde mira la hebra (normal doblada de la cinta, v10)
   float3 Erel = float3(0.22, 0.22, 0.22) * float3(0.85, 0.95, 1.10);   // sin datos del motor
@@ -361,7 +369,7 @@ float4 main(
   float aoM = saturate((v1.y > 0.5 ? v1.y * 255.0 - 140.0 : v1.y * 255.0) / 115.0);
   float occ = IniParams.Load(int2(645, 0)).w < 0.5 ? (0.45 + 0.55 * aoM) * 1.08 : 1.0;
   float ak = P.y > 0.0 ? min(P.y, 3.0) : 1.0;
-  float3 amb = lerp(ambAbs, ambNear, nr.w) * ak;
+  float3 amb = lerp(ambAbs, ambNear, nr.w) * ak * (phys ? ambPh : 1.0);   // luz fisica: el ambiente tambien se apaga y se tine adentro del peinado
   if (!sunOn) spc = spcN * nr.w * saturate(pig * 1.5 + 0.2);            // editor: el brillo del mapa de estudio que tiene el pelo grueso de al lado
   float3 col = alb * occ * (dif + amb) + spc;
 

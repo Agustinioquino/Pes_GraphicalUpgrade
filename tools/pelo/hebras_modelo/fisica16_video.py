@@ -13,7 +13,7 @@ SIM=sys.argv[1]; OUTV=sys.argv[2]; PW=int(os.environ.get('PW','640')); SS=2
 STR=os.environ.get('STR','/tmp/mr/strands_v15.npz'); FILL=os.environ.get('FILL','/tmp/mr/fill_v15.npz')
 FR=np.load(SIM+'/frames.npy',mmap_mode='r'); NF,Ns,M,_=FR.shape; FPS=30
 VW=[('tres cuartos',dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=1500,cy=1.745,cz=0.02)),
-    ('perfil',dict(yaw=-82,pitch=-4,sunAz=-55,sunEl=40,fpx=1450,cy=1.74,cz=-0.01))]
+    ('perfil',dict(yaw=-82,pitch=-4,sunAz=-55,sunEl=40,fpx=1350,cy=1.735,cz=0.06))]
 # ---- datos de las hebras (los mismos que fisica16: color por uv2, oclusion por cuanto pelo hay por fuera)
 S=dict(np.load(STR)); V=S['V']; sid=S['sid']; st=np.flatnonzero(np.r_[True,np.diff(sid)!=0]); en=np.r_[st[1:],len(sid)]; nn=(en-st)//2
 cen=(V[0::2]+V[1::2])/2; hw=np.linalg.norm(V[1::2]-V[0::2],axis=1)/2; nodeS=np.repeat(np.arange(Ns),nn); nodeJ=np.arange(len(cen))-np.repeat(st//2,nn)
@@ -23,9 +23,9 @@ from scipy.spatial import cKDTree
 KT=cKDTree(cen); outv=nz(cen-np.array([0,1.74,0.05])); tau=np.zeros(len(cen))
 for t_ in (0.002,0.005,0.009): tau+=KT.query_ball_point(cen+outv*t_,0.0018,return_length=True,workers=-1)
 ao=np.exp(-tau/max(np.percentile(tau,60)/0.3,1.0))
-COL=np.zeros((Ns,M,3),np.float32); COL[nodeS,nodeJ]=np.clip(col**2.2*2.2,0.02,0.98);           # como prev4: hc = albedo x 2.2 AO=np.ones((Ns,M),np.float32); AO[nodeS,nodeJ]=ao
+COL=np.zeros((Ns,M,3),np.float32); COL[nodeS,nodeJ]=np.clip(col**2.2*2.2,0.02,0.98); AO=np.ones((Ns,M),np.float32); AO[nodeS,nodeJ]=ao
 HW=np.zeros((Ns,M),np.float32); HW[nodeS,nodeJ]=hw; VAL=np.zeros((Ns,M),bool); VAL[nodeS,nodeJ]=True
-A_=np.zeros((Ns,M),np.float32); A_[nodeS,nodeJ]=nodeJ/np.maximum(nn[nodeS]-1,1)            # 0 raiz .. 1 punta
+A_=np.zeros((Ns,M),np.float32); A_[nodeS,nodeJ]=nodeJ/np.maximum(nn[nodeS]-1,1)            # 0 raiz .. 1 punta; COL como prev4: hc = albedo x 2.2
 @numba.njit(cache=True)
 def draw(P0,P1,Z0,Z1,C0,C1,W0,W1,zb,W,H,pas):
     # pas 0: profundidad del pelo mas cercano; pas 1: suma con peso por cercania a ese frente (mezcla por cobertura, sin orden)
