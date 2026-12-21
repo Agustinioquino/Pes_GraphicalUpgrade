@@ -221,6 +221,24 @@ def dual_tab(path=None):
     path=path or os.environ.get('DSTAB','/tmp/ds/doble7.npz')
     if path not in _DS: _DS[path]=dict(np.load(path))
     return _DS[path]
+_CAV={}
+def cavidad_boca(n=1024):
+    """(21/12 noche, Agustin: "mejorar el sombreado en el pliegue de la boca") cuanta luz se pierde en el fondo de los pliegues de la boca, en
+    las coordenadas de la textura de la cara (igual en todas las caras): surco de la nariz a la comisura, comisuras y bajo el labio inferior.
+    La malla ahi es casi lisa y el mapa de oclusion no los tiene. SURCO / COMISURA = fuerza (0 = sin esto)."""
+    k=(n,os.environ.get('SURCO','0.34'),os.environ.get('COMISURA','0.75'))
+    if k in _CAV: return _CAV[k]
+    yy,xx=(np.mgrid[0:n,0:n].astype(np.float32)+0.5)/n; m=np.zeros((n,n),np.float32)
+    pt=np.array([(.417,.478),(.408,.505),(.398,.535),(.391,.565),(.390,.595),(.396,.622)]); t=np.linspace(0,1,60); q=np.linspace(0,1,len(pt)); cu=np.polyfit(q,pt[:,0],3); cv_=np.polyfit(q,pt[:,1],3)
+    for s_ in (0,1):
+        X=np.where(s_,1.003-xx,xx)
+        for ti in t:
+            u,v=np.polyval(cu,ti),np.polyval(cv_,ti); w=0.0085+0.0085*ti; f=float(k[1])*np.sin(np.pi*min(1,(ti*0.86+0.14)))**1.1
+            x0,x1=int((u-.04)*n),int((u+.04)*n); y0,y1=int((v-.04)*n),int((v+.04)*n); r=(slice(y0,y1),slice(n-x1,n-x0) if s_ else slice(x0,x1))
+            dx=X[r]-u; lado=np.where(dx<0,1.0,1.9)                       # del lado de la mejilla la caida es mas corta (el cachete vuelca sobre el surco)
+            m[r]=np.maximum(m[r],f*np.exp(-((dx*lado/w)**2+((yy[r]-v)/.010)**2)))
+        m=np.maximum(m,float(k[2])*np.exp(-(((X-.424)/.0085)**2+((yy-.6185)/.0075)**2)))
+    m=np.maximum(m,0.18*np.exp(-(((xx-.5015)/.050)**2+((yy-.668)/.012)**2))); _CAV[k]=cv2.GaussianBlur(m,(0,0),n/1024*1.5); return _CAV[k]
 def hair_sigma(hc,jit,ispel=None,isbar=None,isceja=None):
     """absorcion por radio (RGB) de cada pixel de pelo. PCOL = nombre de COLORES (otros colores) o vacio = Messi (textura + tono por
     melanina, PHEO = feomelanina / eumelanina, KCE = escala); MEL=0 = la cuenta vieja (sigma de la textura, gris)"""
@@ -237,6 +255,8 @@ def hair_sigma(hc,jit,ispel=None,isbar=None,isceja=None):
         r=float(os.environ.get('PHEO','0.0'))
         if isbar is not None: r=np.where(isbar,float(os.environ.get('PHEO_BAR','0.25')),r)   # la barba de Messi es mas rojiza que el pelo
         ce=float(os.environ.get('KCE','1.3'))*sY/(0.697+r*0.4); cp=r*ce
+        if isbar is not None:                            # (21/12 noche) barba dorada y brillante al sol: la textura de la barba es clara = poca melanina. KCE_BAR la oscurece sin tocar el pelo
+            kb=float(os.environ.get('KCE_BAR','2.6')); ce=np.where(isbar,ce*kb,ce); cp=np.where(isbar,cp*kb,cp)
         if isceja is not None:                           # (21/12, Agustin: "no me gusta como la luz reacciona a la ceja") las cejas de Messi son castano
             kc=float(os.environ.get('KCE_CEJA','1.8'))   # oscuro (casi negras en las fotos 2026): mas melanina, sin el dorado de la textura aclarada
             ce=np.where(isceja,ce*kc,ce); cp=np.where(isceja,cp*0.5,cp)
@@ -427,9 +447,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         Tsk=np.exp(-nS[...,None]*(1-afA))                # lo que el pelo deja pasar hacia la piel: huecos + luz tenida que cruzo pelos
         if os.environ.get('RAYITAS','1')=='1':           # (21/12 noche: rayitas rojas en la frente, bajo el pelo) eran la sombra de pelos sueltos: salia roja porque la
             # luz tenida que cruza el pelo se sumaba en el mismo punto, y encima el SSS vuelve a enrojecer. Esa luz sale en abanico: cae repartida en
-            # ~3 mm. Los huecos (exp(-n)) no tienen color; su borde mide lo que un mechon fino (0.5 mm), sin escalones del mapa.
+            # ~3 mm. Los huecos (exp(-n)) no tienen color; su borde mide lo que un mechon fino (SOMFLQ 1.1 mm; con 0.5 el SSS lo volvia una linea roja), sin escalones del mapa.
             pf_=(m&~ishair).astype(np.float32); T0=np.exp(-nS)[...,None]; T1=np.maximum(Tsk-T0,0)
-            T0=mblur(T0[...,0],pf_,0.5/mmpx)[...,None]; T1=np.stack([mblur(T1[...,i].astype(np.float32),pf_,3.0/mmpx) for i in range(3)],-1); Tsk=np.where(ishair[...,None],Tsk,np.clip(T0+T1,0,1)).astype(np.float32)
+            T0=mblur(T0[...,0],pf_,float(os.environ.get('SOMFLQ','1.1'))/mmpx)[...,None]; T1=np.stack([mblur(T1[...,i].astype(np.float32),pf_,3.0/mmpx) for i in range(3)],-1); Tsk=np.where(ishair[...,None],Tsk,np.clip(T0+T1,0,1)).astype(np.float32)
     # ---- luz global: rayos desde cada punto (a 1/ss de resolucion), por clase (pelo / resto) para no mezclar al agrandar
     def litf(c):
         qq=(c-C)@RL.T; ix=np.clip((sfp*qq[:,0]+SW/2).astype(int),0,SW-1); iy=np.clip((-sfp*qq[:,1]+SW/2).astype(int),0,SW-1); return (zl[iy,ix]<=-(1.0-qq[:,2])+0.002).astype(np.float32)
@@ -461,6 +481,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if pd is not None: E=E*np.clip(np.abs(nl)+2*pd['ao']**2-1,0,1)[...,None]            # micro sombra del poro (Chan 2018, la del mod)
     if wrkC is not None: E=E*wrkC[...,None]
     if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
+    cav=None
+    if os.environ.get('PLIEGUE','1')=='1' and getattr(sc,'own',None) is not None:   # fondo del pliegue: menos luz, y la que queda mas roja (rebota piel contra piel)
+        cm_=cavidad_boca(); cav=np.where(isskin,cv2.remap(cm_,uv[...,0]*cm_.shape[1]-0.5,uv[...,1]*cm_.shape[0]-0.5,cv2.INTER_LINEAR),0).astype(np.float32)
+        tc=1-cav[...,None]*np.array([0.90,1.0,1.02],np.float32); E=E*tc; Ea=Ea*tc
     # (21/12, Agustin: "le falta paso de la luz ... al sss") mas luz que cruza (kS 1.4 -> TRK 1.9) y menos roja pura en el cartilago: lo que
     # cruza 2-4 mm de oreja / aleta de la nariz sale naranja rojizo (G/R ~0.4 en fotos a contraluz), no rojo (G/R 0.28 medido en el timelapse)
     trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True,kS=float(os.environ.get('TRK','1.9')))*sunc*np.array([float(x) for x in os.environ.get('TRT','1,1.45,1.25').split(',')],np.float32)
@@ -469,6 +493,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         # / 30 mm), como PesV5ThinT del juego: < 5-14 mm): en un pliegue de la frente el atlas veia "entra por un lado y sale por el otro"
         thT=cv2.remap(sc.own[...,0],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)**2*30.0
         trans=trans*(1-np.clip((thT-12.0)/12.0,0,1))[...,None]        # 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
+    ala=np.clip(1-np.maximum(np.abs(P[...,0])-0.022,0)/0.006,0,1)*isskin*(np.abs(P[...,1]-1.683)<0.022)*(P[...,2]>0.06); trans=trans*(1-float(os.environ.get('ALA','0.55'))*ala)[...,None]   # base de la aleta de la nariz: salia rojo encendido
     trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     if os.environ.get('MULTIREB','1')=='1':
         # (21/12, comparado con juegos AAA: COD / GTAO multi rebote, Jimenez 2016) la luz que entra en la sombra rebota VARIAS veces piel contra
@@ -479,7 +504,8 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         vv=np.clip((Ea@np.array([0.3,0.59,0.11],np.float32))/np.maximum(Eop@np.array([0.3,0.59,0.11],np.float32),1e-4),0.02,1)[...,None]
         rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
         Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
-    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    # AMBTIN: el cielo azul dejaba las sombras de la cara gris violeta; la luz que entra en la piel en sombra vuelve mas calida (balance de blancos de la camara)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.09,1.0,0.86').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -499,6 +525,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         dif=a2*Xs
     else:
         Xs=np.stack([sum(w*mblur(X[...,i],skf,sg/mmpx) for w,sg in prof[i]) for i in range(3)],-1); dif=a2*(0.35*X+0.65*Xs)
+    if getattr(sc,'own',None) is not None and float(os.environ.get('ROJOPL','0.24'))>0:   # rincon de la aleta de la nariz y bajo el labio: el rojo que se difunde hacia el hueco oscuro quedaba encendido
+        cvN=(cv2.remap(sc.own[...,1],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)*2-1)*100
+        cR=np.clip((-cvN-6)/26,0,1)*isskin*np.clip((0.036-np.abs(P[...,0]))/0.006,0,1)*np.clip((0.036-np.abs(P[...,1]-1.660))/0.006,0,1); cR=mblur(cR.astype(np.float32),skf,1.0/mmpx)
+        rj=np.maximum(dif[...,0]-dif[...,1]*1.75,0); dif=dif.copy(); dif[...,0]-=rj*cR*float(os.environ.get('ROJOPL','0.24'))*2
     if float(os.environ.get('EARSAT','1'))!=1:           # (21/12, Agustin: "la oreja que solo cambie el tono, lo demas mantenlo"): solo saturacion
         ear=(np.abs(P[...,0])>0.058)&isskin&(P[...,1]>1.60)&(P[...,1]<1.77)   # de la oreja (foto 2026: 0.46, render 0.50), misma luz y brillo
         eM=(cv2.GaussianBlur(ear.astype(np.float32),(0,0),1.5/mmpx)*skf)[...,None]; Yd=(dif*np.array([0.2126,0.7152,0.0722],np.float32)).sum(-1,keepdims=True)
@@ -507,7 +537,8 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
     else: kR=1.0; kG=1.0
-    if pd is not None: kR=pd['spec']; kG=np.clip(pd['rough'],0.35,2.2); sc.dbg_rug=np.where(isskin,0.42*kG,0)[::ss,::ss]; sc.dbg_pd=np.where(isskin,kR,0)[::ss,::ss]
+    kCav=1 if cav is None else 1-0.75*np.clip(cav*1.3,0,1)
+    if pd is not None: kR=pd['spec']*kCav; kG=np.clip(pd['rough'],0.35,2.2); sc.dbg_rug=np.where(isskin,0.42*kG,0)[::ss,::ss]; sc.dbg_pd=np.where(isskin,kR,0)[::ss,::ss]
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
@@ -609,6 +640,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
             colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
     col=np.where(ishair[...,None],colH,colS)
+    if os.environ.get('PELOAA','1')=='1' and mmpx>0.06:   # (21/12 noche, antialiasing) barba, cejas y pestanas mas finas que un pixel salian como puntos sueltos que brillan. Lejos: se topa el brillo de cada pelito contra sus vecinos y se promedia pelo + piel en luz lineal (lo que haria un pixel real)
+        hp=ishair&~ispelA if sc.hmod==5 else ishair; wA=float(np.clip((mmpx-0.06)/0.12,0,1)); G_=lambda a,s_:cv2.GaussianBlur(a.astype(np.float32),(0,0),s_)
+        if hp.any():
+            hf=hp.astype(np.float32); Y_=col@np.array([.2126,.7152,.0722],np.float32); mY=G_(Y_*hf,2.5)/np.maximum(G_(hf,2.5),1e-3)
+            cc=np.where(hp[...,None],col*(1-wA+wA*np.minimum(1,1.4*mY/np.maximum(Y_,1e-6)))[...,None],col); bl=cv2.GaussianBlur(cc.astype(np.float32),(0,0),0.95)
+            k_=(np.clip(G_(hf,1.2)*6,0,1)*wA*(~iseye))[...,None]; col=cc*(1-k_)+bl*k_
     full_=(P,Vw,Ea,shh,iseye,col,H)                       # (21/12 noche) cada ojo se calcula solo en su rectangulo, no en toda la imagen
     for c in EYE:
         P,Vw,Ea,shh,iseye,colF_,H=full_; yo,xo=np.nonzero(iseye); io=np.linalg.norm(P[yo,xo]-c,axis=-1)<ER*1.05
@@ -639,8 +676,8 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             mu=me.astype(np.uint8); dl=cv2.distanceTransform(mu,cv2.DIST_L2,5)*mmpx                       # mm hasta el parpado mas cercano
             rows=np.arange(H,dtype=np.float32)[:,None]; anyc=me.any(0); ytop=np.where(anyc,me.argmax(0),0)[None,:]; ybot=np.where(anyc,H-1-me[::-1].argmax(0),0)[None,:]
             dv=(rows-ytop)*mmpx; dlow=(ybot-rows)*mmpx                                                      # mm bajo el borde del parpado de arriba / sobre el de abajo
-            occA=np.clip(1-0.55*np.exp(-dv/2.2)-0.36*np.exp(-dl/1.5),0.20,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
-            occS=(1-0.40*np.exp(-dv/1.1))[...,None]                                                         # sombra de contacto del parpado y las pestanas sobre el ojo
+            occA=np.clip(1-0.68*np.exp(-dv/2.4)-0.36*np.exp(-dl/1.5),0.20,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
+            occS=(1-float(os.environ.get('PARPADO','0.68'))*np.exp(-(dv/1.9)**2))[...,None]                                                         # sombra de contacto del parpado y las pestanas sobre el ojo
             scl2=scl*0.74*(1-np.clip((rr-1.6)/1.6,0,1)[...,None]*np.array([0.04,0.16,0.18],np.float32))          # esclerotica mas rosada hacia los lagrimales
             lt=L-g*(g@L); side=np.clip(-(ex*lt[0]+ey*lt[1])/(0.49*np.linalg.norm(lt)+1e-6),-1,1)            # caustica: la luz cruza la cornea y enciende el iris del lado contrario
             base=scl2*(1-k)+ir*k*(1+0.40*side)[...,None]*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]

@@ -21,21 +21,27 @@ L2 = L + E('PORO_COLOR', '0.85') * sur
 ab = Lab[..., 1:]; abf = np.stack([cv2.medianBlur(((ab[..., i] + 128)).astype(np.uint8), k).astype(np.float32) - 128 for i in (0, 1)], -1); abf = np.stack([G(abf[..., i], 3) for i in (0, 1)], -1)
 abb = np.stack([G(ab[..., i], 30) for i in (0, 1)], -1)
 # tono fino a la mitad; manchas medianas (6-30 px) al 65 %
-ab2 = abf + (ab - abf) * E('TONO_FINO', '0.20'); ab2 = abb + (ab2 - abb) * (1 - (1 - E('TONO_MEDIO', '0.55')) * tono[..., None])
+ab2 = abf + (ab - abf) * E('TONO_FINO', '0.20'); ab2 = abb + (ab2 - abb) * (1 - (1 - E('TONO_MEDIO', '0.42')) * tono[..., None])
 ab2 = ab + (ab2 - ab) * tono[..., None]
 # (21/12 noche) surco del entrecejo: marcado de mas (raya oscura y rojiza en el color + el mismo surco en el normal): el color se acerca a la piel de alrededor
-yy, xx = np.mgrid[0:H, 0:H].astype(np.float32) / H; ent = np.clip(1.6 - 1.6 * np.sqrt(((xx - .5) / .055) ** 2 + ((yy - .300) / .055) ** 2), 0, 1) * E('ENTRECEJO', '0.7')
+yy, xx = np.mgrid[0:H, 0:H].astype(np.float32) / H; ent = np.clip(1.6 - 1.6 * np.sqrt(((xx - .5) / .055) ** 2 + ((yy - .300) / .055) ** 2), 0, 1) * E('ENTRECEJO', '0.9')
 Lw = G(L2, 22); L2 = L2 + ent * np.clip(Lw - L2, 0, None); ab2 = ab2 + ent[..., None] * (np.stack([G(ab2[..., i], 26) for i in (0, 1)], -1) - ab2)
+# (21/12 noche) TONO POR ZONA: la piel no es de un solo color. Punta de la nariz y mejillas con mas sangre (rojo), frente mas amarilla (hueso cerca),
+# labios mas rojos y humedos. (u, v, radio u, radio v, dL, da, db) en Lab; valores estimados a ojo, TONO_ZONA los escala. No toca pelo ni bordes (piel).
+kz = E('TONO_ZONA', '1'); elip = lambda u, v, ru, rv: np.exp(-(((xx - u) / ru) ** 2 + ((yy - v) / rv) ** 2))
+for u, v, ru, rv, dL, da, db in ((.50, .485, .045, .035, 0, 4.0, 1.0), (.37, .47, .075, .06, 0, 3.0, .8), (.63, .47, .075, .06, 0, 3.0, .8), (.50, .235, .17, .06, .5, -1.2, 2.0), (.50, .72, .22, .09, -.8, -1.5, -.5)):
+    w = elip(u, v, ru, rv) * piel * kz; L2 = L2 + w * dL; ab2 = ab2 + w[..., None] * np.float32([da, db])
+labio = np.clip(1.5 * (1 - np.sqrt(((xx - .503) / .080) ** 2 + ((yy - .620) / .031) ** 2)), 0, 1) * kz; ab2 = ab2 + labio[..., None] * np.float32([5, 1.5]); L2 = L2 + 1.5 * labio
 o = cv2.cvtColor(np.dstack([L2, ab2]).astype(np.float32), cv2.COLOR_LAB2BGR); o = np.dstack([(o * 255).round().clip(0, 255).astype(np.uint8), A]) if A.shape[-1] else (o * 255).round().clip(0, 255).astype(np.uint8)
 cv2.imwrite(out + '/face_bsm_v35.png', o)
 N = cv2.imread(n_, cv2.IMREAD_UNCHANGED); Hn = N.shape[0]; en = Hn / 2048.0
 d = cv2.resize(np.clip(sur / 9.0, 0, 1), (Hn, Hn), interpolation=cv2.INTER_CUBIC).clip(0, 1); d = cv2.GaussianBlur(d, (0, 0), 0.7 * en)
 gx = cv2.Sobel(d, cv2.CV_32F, 1, 0, ksize=3) / 8 / 1.0 * en; gy = cv2.Sobel(d, cv2.CV_32F, 0, 1, ksize=3) / 8 * en
 K = E('PORO_RELIEVE', '1.5')                                     # altura = -d: normal x = -dh/du = +gx, y guardada = +dh/dv = -gy
-n = N[..., :3][..., ::-1].astype(np.float32) / 127.5 - 1; ew = 1 - 0.45 * cv2.resize(ent, (Hn, Hn), interpolation=cv2.INTER_LINEAR); nx = n[..., 0] * ew + K * gx; ny = n[..., 1] * ew - K * gy
+n = N[..., :3][..., ::-1].astype(np.float32) / 127.5 - 1; ew = 1 - 0.65 * cv2.resize(ent, (Hn, Hn), interpolation=cv2.INTER_LINEAR); nx = n[..., 0] * ew + K * gx; ny = n[..., 1] * ew - K * gy
 m = np.maximum(np.sqrt(nx * nx + ny * ny), 1e-6); f = np.minimum(1, 0.75 / m); nx *= f; ny *= f; nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
 R = np.dstack([nx, ny, nz]); R = ((R + 1) * 127.5).round().clip(0, 255).astype(np.uint8)[..., ::-1]
 cv2.imwrite(out + '/face_nrm_v35.png', np.dstack([R, N[..., 3:]]) if N.shape[-1] == 4 else R)
 S = cv2.imread(s_, cv2.IMREAD_UNCHANGED); d2 = cv2.resize(d, (S.shape[1], S.shape[0]), interpolation=cv2.INTER_AREA)
-S = S.astype(np.float32); S[..., 2] *= 1 - 0.55 * d2; S[..., 1] = S[..., 1] + (255 - S[..., 1]) * 0.25 * d2; cv2.imwrite(out + '/face_srm_v35.png', S.round().clip(0, 255).astype(np.uint8))
+S = S.astype(np.float32); S[..., 2] *= 1 - 0.55 * d2; S[..., 1] = S[..., 1] + (255 - S[..., 1]) * 0.25 * d2; lb = cv2.resize(labio, (S.shape[1], S.shape[0])); S[..., 1] *= 1 - 0.50 * lb; S[..., 2] += (150 - S[..., 2]) * 0.7 * lb; cv2.imwrite(out + '/face_srm_v35.png', S.round().clip(0, 255).astype(np.uint8))
 print('poros/surcos: %.1f %% de la piel, prof media %.2f, max %.1f L' % (100 * (sur > 1).mean() / max((piel > .5).mean(), 1e-6), sur[sur > 1].mean(), sur.max()), 'normal', N.shape, 'srm', S.shape)
