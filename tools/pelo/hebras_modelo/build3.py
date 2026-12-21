@@ -104,9 +104,24 @@ for mi,D,a,z,Fc,g in chk:
 print('  total hebras: %d vertices, %d triangulos en %d mallas'%(tv,tf,len(chk)))
 ok&=G.strings==F0.strings and G.bones==F0.bones and G.groups==F0.groups
 E2=fed.Fed(out); E0=fed.Fed(open(SRC,'rb').read()); ok&=all(E2.b0[t]==E0.b0[t] for t in (0,1,4,5,6,7,8,12,13,16,18,20))
+# (21/12, v25) PES_SIN_TIRA=1: la tira de pestanas del juego (face_high malla 4, fox_eyelash_mat) queda con sus vertices y tablas
+# pero todas sus caras de area cero: Messi lleva sus pestanas de hebras dentro de hair_high (relleno kind 3) y las pestanas de la DLL
+# (fila 562, pes_lashhair_gs: plantan pelos sobre los triangulos de la tira) no se dibujan encima (con triangulos degenerados el GS sale
+# sin dibujar: ib/ic quedan sin asignar). La cara (mallas 0-3 y 5) queda identica.
+SINTIRA=os.environ.get('PES_SIN_TIRA')=='1'; outF=None
+if SINTIRA:
+    FS=O_FACE='/tmp/mr/orig/face_high.fmdl'; FF0=fmdl.Fmdl(FS); M4=sp.read_mesh(FF0,4)
+    outF=sp.rebuild(FF0,{4:(M4['nvert'],np.zeros_like(M4['faces']),[dict(st,moff=10**9+700+si) for si,st in enumerate(M4['streams'])])})
+    open(OUT+'/face_high.fmdl','wb').write(outF); GF=fmdl.Fmdl(OUT+'/face_high.fmdl')
+    for m in range(len(fmdl.meshes(FF0))):
+        x=sp.read_mesh(FF0,m); y=sp.read_mesh(GF,m)
+        same=x['nvert']==y['nvert'] and all((p_['raw']==q_['raw']).all() for p_,q_ in zip(x['streams'],y['streams'])) and (((y['faces']==0).all() and len(y['faces'])==len(x['faces'])) if m==4 else (x['faces']==y['faces']).all())
+        print('  face_high malla %d %s: %s'%(m,'(tira de pestanas) caras de area cero' if m==4 else 'identica',same)); ok&=bool(same)
+    ok&=GF.strings==FF0.strings and GF.bones==FF0.bones and GF.groups==FF0.groups
 f=fpk_edit.read(open(FPK,'rb').read())
 for e_ in f['ents']:
     if e_[0].endswith('hair_high.fmdl'): fpk_edit.put(f,e_[0],out)
+    if outF is not None and e_[0].endswith('face_high.fmdl'): fpk_edit.put(f,e_[0],outF)
 blob=fpk_edit.write(f); open(OUT+'/face.fpk','wb').write(blob); g_=fpk_edit.read(blob); f0=fpk_edit.read(open(FPK,'rb').read())
-for a_,b_ in zip(f0['ents'],g_['ents']): ok&=(a_[1]==b_[1])!=b_[0].endswith('hair_high.fmdl')
+for a_,b_ in zip(f0['ents'],g_['ents']): ok&=(a_[1]==b_[1])!=(b_[0].endswith('hair_high.fmdl') or (outF is not None and b_[0].endswith('face_high.fmdl')))
 print('face.fpk %d bytes CRC %08X |'%(len(blob),zlib.crc32(blob)),'TODO OK' if ok else 'REVISAR')

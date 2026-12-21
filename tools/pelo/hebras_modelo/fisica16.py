@@ -57,7 +57,10 @@ def head(t):
     return R,p
 def wind(t,Xw):
     g=sm(3.2,3.5,t)*(1-sm(4.0,4.2,t)); g*=0.7+0.3*np.sin(2*np.pi*1.7*t+Xw[...,1]*40)                # rafaga de costado
-    return np.array([6.0,0.5,0.0])*g[...,None] if np.ndim(g) else np.array([6.0,0.5,0.0])*g
+    # (21/12, Agustin: "movimiento de fisicas del pelo con viento y con el movimiento de la cabeza") BRISA=m/s: viento suave de costado
+    # todo el tiempo (con vaivenes lentos distintos en cada lugar de la cabeza), ademas de la rafaga
+    b=float(os.environ.get('BRISA','0'))*(0.75+0.25*np.sin(2*np.pi*0.6*t+Xw[...,2]*60)+0.15*np.sin(2*np.pi*2.3*t+Xw[...,0]*90))
+    return np.array([6.0,0.5,0.0])*g[...,None]+np.array([1.0,0.08,-0.25])*b[...,None]
 def toW(R,p,Xh): return (Xh-PIV)@R.T+PIV+p
 def toH(R,p,Xw): return (Xw-p-PIV)@R+PIV
 # ---- simulacion

@@ -305,6 +305,17 @@ float4 main(
   float3 V = float3(Vg.xy, -Vg.z), N = float3(Ng.xy, -Ng.z), T = float3(Tg.xy, -Tg.z);
   bool sunOn = dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-8 && dot(pLc_color.xyz, pLc_color.xyz) > 1e-10;   // en el editor no hay sol del juego
   float3 L = sunOn ? normalize(pLc_dir.xyz) : float3(0, 1, 0);
+  // (21/12, Agustin: "la pelusa no deberia renderizarse todo el tiempo") la pelusa solo se dibuja donde se ve en la vida real: de cerca
+  // (hasta 0.35 mm por pixel entera, nada desde 0.7: primeros planos) y con el sol del otro lado de la cara (contraluz o rasante) y sin
+  // sombra encima. De frente, de lejos, a la sombra o en el editor (sin sol del juego) se descarta antes de calcular la luz.
+  float kPel = 1.0;
+  [branch] if (pel) {
+    float mmP = 2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zH) / max(g_psScene.m_viewportSize.x, 1.0);
+    float bkP = saturate(0.5 - 0.5 * dot(V, L));                         // 0 sol detras de la camara .. 1 sol de frente a la camara
+    kPel = (1.0 - smoothstep(0.35, 0.7, mmP)) * (sunOn ? smoothstep(0.4, 0.8, bkP) * smoothstep(0.05, 0.5, inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvS, 0).x) : 0.0);
+    if (P.w > 0.5) kPel = 1.0;                                           // w802 = 1 (magenta): toda, para ver donde esta
+    if (kPel < 0.01) discard;
+  }
 
 #ifdef PES_HT_SHELL
   float3 alb = g_tex_diffuse2.SampleLevel(g_samplerLinear_Clamp_s, v2.zw, 0).xyz;
@@ -336,7 +347,7 @@ float4 main(
     float cvP = PesHairDomCov(); float farP = saturate((g_pesHairMmPx - 0.5) / 2.0);
     float jP = lerp(pel ? 0.17 + 0.33 * (v1.z * 255.0 - 61.0) : h.jit, 0.5, 0.7 * farP);
     // pelusa: pelito suelto sobre la piel (casi sin pelos cruzados hacia el sol) y torcido (lobulos mas abiertos)
-    g_pesHbFibre = pel;
+    g_pesHbFibre = pel; g_pesHbBeard = (!pel && v1.y > 0.5) ? 1.0 : 0.0;   // barba (G 140..255): mas feomelanina
     PesHairPhys(T, N, V, L, saturate(alb * 2.2), jP, (pel ? 0.45 : 0.30) + 0.16 * farP, sh, pel ? 0.05 : (cvP >= 0.0 ? cvP * 1.5 : 0.3), dif, spc, ambPh);
     float gRo = IniParams.Load(int2(638, 0)).y; dif *= lightC; spc *= lightC * (gRo > 0.0 ? gRo : 1.0);
   } else if (sunOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
@@ -379,7 +390,7 @@ float4 main(
   float3 col = alb * occ * (dif + amb) + spc;
   // (21/12) pelusa: fibra casi transparente (vello sin pigmento): de su ambiente queda poco (sin dispersion multiple) y tapa solo 35 %
   // de lo de abajo: de frente casi no se ve, a contraluz cada pelito enciende con lo que lo cruza (TT)
-  if (pel) { col = alb * occ * (dif + amb * 0.25) + spc; cov *= 0.35; col /= 0.35; }
+  if (pel) { col = alb * occ * (dif + amb * 0.25) + spc; cov *= 0.35 * kPel; col /= 0.35; }   // kPel: se apaga de a poco (no de golpe)
 
   // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
   float4 F = PesHoFog(uvS, abs(zH), sunOn ? L : float3(0, 0, 0), upV, cmpOn);

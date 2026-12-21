@@ -73,36 +73,58 @@ float3 PesHairPhysAlbedo(float pig)          // pelo grueso de las pasadas del s
 // (21/12 q6o44g) fibra SUELTA (pelusa de la cara): sin la dispersion multiple de un peinado (back / fwdC: el color de la textura sale de
 // muchos pelos juntos); queda solo lo de una fibra: reflejo (R), lo que la cruza (TT) y el reflejo interno (TRT). Lo prende pes_hairown.
 static bool g_pesHbFibre = false;
+// (21/12 noche q6o44g, Agustin: "basate en la tecnologia strand hair de fc27", "luz pasando entre mechones", "y con otros colores de
+// pelo?") DISPERSION DOBLE de Zinke 2008 (la de Frostbite y Unreal) y COLOR POR MELANINA (Chiang 2016), igual que hair_light3 de la vista
+// previa (prev4.py, tablas de doble_disp.py con escamas de 0.07):
+// - absorcion = eumelanina + feomelanina; la cantidad sale del brillo del color de la hebra (las diferencias entre hebras) x 1.3 (calibrado
+//   contra las fotos de Messi 2026 al sol y adentro: saturacion 0.37, pelo / piel 0.044); feomelanina / eumelanina 0 en el pelo y 0.25 en la barba (g_pesHbBeard).
+// - lo que llega por los huecos: exp(-n) con los lobulos finos; lo que cruzo pelos (Poisson): exp(-n (1 - a_f)) - exp(-n), tenido y abierto.
+// - parte LOCAL de vuelta (A_b, Delta_b, sigma_b de Zinke): el color del peinado, con forma (no un difuso).
+// - ambiente: color de la dispersion multiple + 14 % de reflejo blanco del cielo en la cuticula (en pelo oscuro pesa mas que el color).
+// a_f, a_b, alfa y beta: ajuste de la tabla de la fibra (error < 0.004; beta adelante fija 0.075).
+static float g_pesHbBeard = 0.0;
+float3 PesHbG3(float3 B, float3 th) { return exp(-0.5 * th * th / (B * B)) / (2.5066283 * B); }
+float3 PesHbSigmaMel(float3 C, float beardW)
+{
+  float Y = clamp(dot(C, float3(0.2126, 0.7152, 0.0722)), 0.02, 0.98);
+  float sY = log(Y) / 5.88841475; sY *= sY;
+  float r = lerp(0.0, 0.25, saturate(beardW));
+  float ce = 1.3 * sY / (0.697 + r * 0.4);
+  return ce * (float3(0.419, 0.697, 1.37) + r * float3(0.187, 0.4, 1.05));
+}
 void PesHairPhys(float3 T, float3 N, float3 V, float3 L, float3 C, float jit, float rough, float visSk, float n,
                  out float3 difRel, out float3 spcW, out float3 ambC)
 {
-  const float3 LWp = float3(0.30, 0.59, 0.11);
   C = clamp(C, 0.02, 0.98);
-  float3 lc = log(C) / 5.88841475; float3 sa = lc * lc;                   // sigma_a por radio de fibra
+  float3 lc = log(C) / 5.88841475;
+  float3 sa = g_pesHbFibre ? lc * lc : PesHbSigmaMel(C, g_pesHbBeard);    // sigma_a por radio de fibra
   float sL = clamp(dot(T, L), -1.0, 1.0), sV = clamp(dot(T, V), -1.0, 1.0), VoL = dot(V, L);
   float cD = max(cos(0.5 * abs(asin(sV) - asin(sL))), 0.05);
   float cTt = sqrt(clamp(1.0 - (sV / 1.55) * (sV / 1.55), 0.05, 1.0));
   float3 Lp = L - sL * T, Vp = V - sV * T;
   float cPhi = clamp(dot(Lp, Vp) * rsqrt(dot(Lp, Lp) * dot(Vp, Vp) + 1e-8), -1.0, 1.0);
   float cHalf = sqrt(saturate(0.5 + 0.5 * cPhi));
-  float r = rough + (jit - 0.5) * 0.05, shf = 0.035 + (jit - 0.5) * 0.02;
+  float r = rough + (jit - 0.5) * 0.05, shf = 0.07 + (jit - 0.5) * 0.02;
   float aR = -2.0 * shf, aT = shf, aTR = 4.0 * shf;
   float BR = r * r, BT = 0.5 * r * r, BTR = 2.0 * r * r;
   float npp = 1.19 / cD + 0.36 * cD, ia = 1.0 / npp;
   float hh = saturate(cHalf * (1.0 + ia * (0.6 - 0.8 * cPhi)));
   float cGt = sqrt(saturate(1.0 - (hh * ia) * (hh * ia))), cGt2 = sqrt(1.0 - 0.25 * ia * ia);
   float3 absT = exp(-sa * (2.0 * cGt / cTt)), absTR = exp(-sa * (4.0 * cGt2 / cTt));
-  float3 Tf = 0.92 * exp(-sa * 1.7) + 0.03;                               // una fibra hacia adelante
+  // la fibra entera (doble_disp.py): cuanto sigue adelante / vuelve, corrimiento y ancho de cada lado
+  float3 af = 0.044 + 0.835 * exp(-2.066 * sa);
+  float3 ab = 0.0376 + 0.062 * exp(-3.75 * sa);
+  float3 alf = -0.134 + 0.19 * exp(-0.286 * pow(sa, 2.23));
+  float3 alb = -0.127 + 0.228 * exp(-2.88 * pow(sa, 1.25));
+  float3 btb = 0.108 + 0.121 * exp(-1.87 * pow(sa, 1.94));
+  const float btf = 0.075;
   n = max(n, 0.0);
   float Tg = exp(-n) * visSk;                                              // por los huecos, sin desviarse
-  float3 Tall = exp(-n * (1.0 - Tf)) * visSk;                              // todo lo que llega (Poisson por canal)
-  { float l = dot(Tall, LWp); Tall = l + 0.45 * (Tall - l); }
-  float3 Tsc = max(Tall - Tg, 0.0);                                        // lo que llego cruzando pelos: abierto
-  float sf2 = n * 0.04, kAz = 1.0 - exp(-n);
+  float3 Tsc = max(exp(-n * (1.0 - af)) - exp(-n), 0.0) * visSk;           // cruzando 1, 2, 3... pelos (Poisson): tenido
+  float sf2 = n * btf * btf, kAz = 1.0 - exp(-n);
   float fT = PesHbF(cD * sqrt(saturate(1.0 - hh * hh))), fTR = PesHbF(cD * 0.5), fR = PesHbF(sqrt(saturate(0.5 + 0.5 * VoL)));
   float NR = 0.25 * cHalf, NT = exp(-3.65 * cPhi - 3.98), NTR = exp(17.0 * cPhi - 16.78);
   float th = sL + sV;
-  // lobulos sin abrir (luz por los huecos) y abiertos (luz que cruzo pelos: mas anchos y con el azimut parejo)
   float R0 = PesHbG(BR * 1.41421356 * max(cHalf, 0.05), th - aR) * NR * fR;
   float T0 = PesHbG(BT, th - aT) * NT * (1.0 - fT) * (1.0 - fT);
   float U0 = PesHbG(BTR, th - aTR) * NTR * (1.0 - fTR) * (1.0 - fTR) * fTR;
@@ -112,19 +134,20 @@ void PesHairPhys(float3 T, float3 N, float3 V, float3 L, float3 C, float jit, fl
   float U1 = PesHbG(sqrt(BTR * BTR + sf2), th - aTR) * (NTR * (1.0 - kAz) + 0.120 * kAz) * (1.0 - fTR) * (1.0 - fTR) * fTR;
   float3 spec = PES_HB_PI * (R0 * Tg + R1 * Tsc);                         // reflejo en la cuticula: del color del sol
   float3 inner = PES_HB_PI * ((T0 * absT + U0 * absTR) * Tg + (T1 * absT + U1 * absTR) * Tsc);
-  float3 ams = saturate(C - 0.05);                                         // dispersion multiple de vuelta: el color del pelo
-  float wrap = saturate((dot(N, L) + 0.5) / 1.5) * (0.85 + 0.3 * jit);
-  float lT = dot(Tall, LWp);
-  float3 back = ams * (lT + 0.3 * (Tall - lT)) * wrap;
-  float edge = 1.0 - saturate(abs(dot(N, V))), nV = 0.6 + 2.5 * edge * edge;   // pelos que cruza la luz hacia la camara
-  float bF = sqrt(BT * BT + 0.05 + 0.04 * nV), psi = acos(clamp(-VoL, -1.0, 1.0));
-  float fwd = 0.5 * exp(-0.5 * (psi / bF) * (psi / bF)) / (2.0 * PES_HB_PI * bF * bF) * (1.0 - exp(-nV));
-  float3 fwdC = pow(Tf, nV) * exp(-n * (1.0 - Tf)) * visSk * PES_HB_PI * fwd * ams / max(dot(ams, 1.0 / 3.0), 1e-3) * 0.5;
-  if (g_pesHbFibre) { back = 0.0; fwdC = 0.0; }
-  difRel = (inner + back + fwdC) / C;
+  // parte LOCAL de vuelta (Zinke 2008 ec. 11-14)
+  float3 af2 = af * af, q1 = max(1.0 - af2, 1e-3), ab3 = ab * ab * ab;
+  float3 Ab = ab * af2 / q1 + ab3 * af2 / (q1 * q1 * q1);
+  float3 Db = alb * (1.0 - 2.0 * ab * ab / (q1 * q1)) + alf * (2.0 * q1 * q1 + 4.0 * af2 * ab * ab) / (q1 * q1 * q1);
+  float3 Sb = (1.0 + 0.7 * af2) * (ab * sqrt(2.0 * btf * btf + btb * btb) + ab3 * sqrt(2.0 * btf * btf + 3.0 * btb * btb)) / (ab + ab3 * (2.0 * btf + 3.0 * btb));
+  float cd2 = cD * cD;
+  float3 fb = 2.0 * Ab * PesHbG3(Sb, th - Db) / (PES_HB_PI * cd2);
+  float3 fbs = 2.0 * Ab * PesHbG3(sqrt(Sb * Sb + sf2), th - Db) / (PES_HB_PI * cd2);
+  float3 back = PES_HB_PI * 0.7 * (Tg * fb + Tsc * PES_HB_PI * fbs);
+  if (g_pesHbFibre) back = 0.0;
+  difRel = (inner + back) / C;
   spcW = spec / 2.2;
-  float3 aC = exp(-0.5 * min(n, 1.5) * (1.0 - Tf));
-  { float l = dot(aC, LWp); ambC = l + 0.3 * (aC - l); }
+  float3 aO = exp(-0.5 * min(n, 1.5) * (1.0 - af));                      // el cielo tambien cruza pelos
+  ambC = g_pesHbFibre ? aO : aO * (exp(-5.88841475 * sqrt(sa)) + 0.14) / C;
 }
 
 void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float shadowAll, float shadowEng, float trans, float roughG,
@@ -201,6 +224,7 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     float nP = cvP >= 0.0 ? cvP * 1.5 : (od >= 0.0 ? od : 0.3);              // 0.17 de cobertura por mm (v10) x 1.5 = 0.26 pelos por mm (vista previa)
     float visSk = (cvP >= 0.0 || od >= 0.0) ? lerp(shadowAll, shadowEng, saturate(odK)) : shadowAll;   // la sombra propia del pelo la pone nP
     float3 dR, sW, aC;
+    g_pesHbBeard = saturate((h.pig - 0.095) / 0.085);                     // barba / cejas: mas feomelanina (mismo corte que PesHairPhysAlbedo)
     PesHairPhys(T, N, V, L, PesHairPhysAlbedo(h.pig), h.jit, 0.30 + 0.16 * farK, visSk, nP, dR, sW, aC);
     dif = lightC * dR * (P.z > 0.0 ? P.z : 1.0);
     spc = lightC * sW * gR;
