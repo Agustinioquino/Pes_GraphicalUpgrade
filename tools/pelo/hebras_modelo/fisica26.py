@@ -99,10 +99,10 @@ def wind(t,Xw):
     d=wind_dir(t); x=(Xw@d)                                            # la rafaga entra por un lado y sale por el otro (8 m/s de frente de onda)
     g=0.5+0.5*np.sin(2*np.pi*0.23*t-x*0.8)*np.sin(2*np.pi*0.11*t+1.3)
     g=np.clip(g,0,1)**2
-    turb=0.25*np.sin(2*np.pi*1.9*t+PHC[:,None,0])+0.15*np.sin(2*np.pi*3.7*t+PHC[:,None,1])                  # remolino por MECHON
+    tf=float(os.environ.get('TURBF','1.0')); turb=0.25*np.sin(2*np.pi*1.9*tf*t+PHC[:,None,0])+0.15*np.sin(2*np.pi*3.7*tf*t+PHC[:,None,1])                  # remolino por MECHON
     sp=(base+gust*g)*(1+turb)
     side=np.cross(d,[0,1,0]); up=np.array([0,1.0,0])
-    vec=sp[...,None]*d+(0.35*np.sin(2*np.pi*1.3*t+PHC[:,None,2])*sp)[...,None]*side+(0.25*sp*np.sin(2*np.pi*0.9*t+PHC[:,None,1]))[...,None]*up
+    vec=sp[...,None]*d+(0.35*np.sin(2*np.pi*1.3*tf*t+PHC[:,None,2])*sp)[...,None]*side+(0.25*sp*np.sin(2*np.pi*0.9*tf*t+PHC[:,None,1]))[...,None]*up
     return vec*EXPO[...,None]
 def toW(R,p,Xh): return (Xh-PIV)@R.T+PIV+p
 def toH(R,p,Xw): return (Xw-p-PIV)@R+PIV
@@ -116,6 +116,25 @@ KC=float(os.environ.get('KC','0.35'))*np.clip(1-s_,0,1)**1.5
 _cnt=np.bincount(CID,minlength=CID.max()+1).astype(np.float64)
 # ---- simulacion
 R,p=head(0.0); X=toW(R,p,X0); R1,p1=head(DT); Xp=2*X-toW(R1,p1,X0); frames=[]; NF=int(DUR*FPS)   # arranca con la velocidad que ya trae la cabeza (sin tiron); frames=[]; NF=int(DUR*FPS)   # arranca ya corriendo (sin tiron inicial)
+# (21/12, Agustin: "no se dejan caer ni abrirse los pelos, ademas de despeinarse para despues acomodarse") PLAST=1:
+#  1) friccion estatica del peinado: hasta YIELD grados el tramo vuelve fuerte a su forma (KS); pasado ese angulo el peinado "se rompe"
+#     y la forma tira poco (KS x KLO): el pelo se deja caer por su peso y se abre con el viento.
+#  2) memoria (plasticidad): si el tramo queda doblado mas alla de YIELD, su forma de reposo se corre hacia donde quedo (PR por segundo):
+#     queda despeinado; despues la forma vuelve sola hacia el peinado con tiempo TREC (se acomoda de a poco, no de golpe).
+#  3) cada hebra con su propia rigidez (+-30 %) dentro del mechon: las puntas se abren en abanico en vez de moverse en bloque.
+PLAST=os.environ.get('PLAST','0')=='1'
+D0=nz(np.diff(X0,axis=1)); D=D0.copy()                                 # direccion de reposo de cada tramo, en la cabeza (D cambia con la memoria)
+YC=np.cos(np.radians(np.minimum(float(os.environ.get('YIELD','9'))+30.0*(1-lenF),80.0))); YC3=YC[:,:,None]   # los pelos cortos (costados) casi no se rompen
+KLO=float(os.environ.get('KLO','0.22')); PR=float(os.environ.get('PR','5.0')); TREC=float(os.environ.get('TREC','2.5'))
+# 4) PESO: la forma tira con un tiempo de respuesta (TAU, en s) y no corrigiendo casi todo en cada paso: raiz 0.04 s, punta de los largos
+#    ~0.30 s, de los cortos ~0.10 s. El peso del pelo lo sostiene el peinado (friccion / producto) mientras no se rompe: la gravedad
+#    actua solo en los tramos que pasaron el angulo (hold = 0) -> el pelo quieto no se cae, el despeinado si cae con su peso.
+if PLAST:
+    KS=np.clip(KS*np.random.default_rng(5).uniform(0.75,1.25,(Ns,1)),0.06,0.9)   # rigidez de la forma (la de siempre, x KS) con +-25 % por hebra
+    KSF=KS*float(os.environ.get('KLO','0.3'))                          # peinado roto: tira menos (cae con su peso, se abre)
+    GFREE=float(os.environ.get('GFREE','0.6'))                        # parte del peso que cae cuando se rompe (el resto lo sostienen los vecinos)
+HOLD=np.ones((Ns,M,1))
+plast_log=[]
 GR=np.array([0,-9.81,0.0]); DRAG=float(os.environ.get('DRAG','3.0')); WK=float(os.environ.get('WK','0.010'))
 tip=[]; t0_=time.time()
 for f in range(NF):
@@ -123,21 +142,32 @@ for f in range(NF):
         t=(f*SUB+k+1)*DT; R,p=head(t); Xr=toW(R,p,X0)
         vel=(X-Xp); Xp=X.copy()
         rel=wind(t,X)*DT-vel                                          # aire: frena respecto del viento (mas en las puntas)
-        X=X+vel+GR*DT*DT+rel*(DRAG*DT+WK*s_[...,None])
+        X=X+vel+GR*DT*DT*((1-HOLD)*GFREE if PLAST else 1)+rel*(DRAG*DT+WK*s_[...,None])   # PLAST: el aire frena solo el pelo de afuera
         X[:,0]=Xr[:,0]
         for it in range(3):
             for j in range(1,M):                                      # forma: cada tramo vuelve a su direccion del peinado (girada con la cabeza)
-                tgt=X[:,j-1]+(Xr[:,j]-Xr[:,j-1]); X[:,j]+=(tgt-X[:,j])*KS[:,j:j+1]
+                if PLAST:
+                    dw=D[:,j-1]@R.T; cur=nz(X[:,j]-X[:,j-1]); c=(cur*dw).sum(-1,keepdims=True)
+                    hb=np.clip((c-YC+0.03)/0.03,0,1); kk=KS[:,j:j+1]*hb+KSF[:,j:j+1]*(1-hb)   # pasado el angulo: tira lento
+                    tgt=X[:,j-1]+dw*L0[:,j-1:j]; X[:,j]+=(tgt-X[:,j])*kk
+                else:
+                    tgt=X[:,j-1]+(Xr[:,j]-Xr[:,j-1]); X[:,j]+=(tgt-X[:,j])*KS[:,j:j+1]
                 d=X[:,j]-X[:,j-1]; l=np.linalg.norm(d,axis=-1,keepdims=True); X[:,j]=X[:,j-1]+d/np.maximum(l,1e-9)*L0[:,j-1:j]   # largo fijo
         if KC.max()>0:                                                # mechon: cada nodo vuelve hacia (centro del mechon + su lugar en el mechon en reposo)
             Xr2=Xr; cen_=np.zeros((CID.max()+1,M,3)); cr_=np.zeros_like(cen_)
             for c_ in range(3): cen_[...,c_]=np.stack([np.bincount(CID,weights=X[:,j,c_],minlength=len(_cnt)) for j in range(M)],1)/np.maximum(_cnt,1)[:,None]; cr_[...,c_]=np.stack([np.bincount(CID,weights=Xr2[:,j,c_],minlength=len(_cnt)) for j in range(M)],1)/np.maximum(_cnt,1)[:,None]
             tgtc=cen_[CID]+(Xr2-cr_[CID]); X[:,1:]+=(tgtc[:,1:]-X[:,1:])*(KC[:,1:,None]*0.5)
+        if PLAST:                                                     # memoria: el reposo sigue al tramo doblado y vuelve solo al peinado
+            cur=nz(np.diff(X,axis=1))@R; c=(cur*D).sum(-1,keepdims=True)
+            over=np.clip((YC3-c)/(1-YC3),0,1); D=nz(D+(cur-D)*over*min(PR*DT,1.0)); D=nz(D+(D0-D)*(DT/TREC))
+            HOLD[:,1:]=np.clip((c-YC3+0.03)/0.03,0,1)
         Xh=toH(R,p,X[:,1:].reshape(-1,3)); _,ki=SKT.query(Xh,workers=-1); h=((Xh-SP[ki])*SN[ki]).sum(1); push=np.minimum(np.maximum(HMIN-h,0),0.002)[:,None]*SN[ki]
         if (push!=0).any(): X[:,1:]=toW(R,p,(Xh+push)).reshape(Ns,M-1,3)
     Xh=toH(R,p,X.reshape(-1,3)).reshape(Ns,M,3); frames.append(Xh.astype(np.float32))
+    if PLAST: plast_log.append(np.degrees(np.arccos(np.clip((D*D0).sum(-1),-1,1)))[np.arange(Ns),np.maximum(nn-2,0)])   # ultimo tramo real
     dd=np.linalg.norm(Xh-X0,axis=-1); tip.append((np.percentile(dd[:,-1],50),np.percentile(dd[:,-1],95),dd.max()))
     if f%15==0: print('cuadro %d/%d t=%.2f s, punta p50 / p95 / max %.1f / %.1f / %.1f mm (%.0f s)'%(f,NF,t,*(np.array(tip[-1])*1000),time.time()-t0_),flush=True)
+    if f%15==0 and PLAST: print('   despeinado (reposo corrido en la punta) p50 / p95 %.1f / %.1f grados'%tuple(np.percentile(plast_log[-1],[50,95])),flush=True)
 np.save(OUT+'/frames.npy',np.array(frames)); np.save(OUT+'/tip.npy',np.array(tip))
 tp=np.array(tip)*1000; print('simulado. punta p50 / p95 / max (mm): media %.1f / %.1f, pico %.1f / %.1f / %.1f'%(tp[:,0].mean(),tp[:,1].mean(),tp[:,0].max(),tp[:,1].max(),tp[:,2].max()))
 # que grupos se mueven mas: largo de la hebra vs movimiento de la punta

@@ -289,6 +289,14 @@ def pel_vis(V,L,sh,mm_eq):
     return (1-sm_(0.35,0.7,mm_eq))*sm_(0.4,0.8,bk)*sm_(0.05,0.5,sh)
 def sm_(a,b,x):
     t=np.clip((np.asarray(x,np.float32)-a)/(b-a),0,1); return t*t*(3-2*t)
+_WR={}
+def wr_maps():
+    if not _WR:
+        from PIL import Image as _I
+        for k in 'ab':
+            T=np.asarray(_I.open('/home/user/Pes_GraphicalUpgrade/package/PES21FX/textures/pes_wrinkle_depth_%s.dds'%k).convert('RGBA')).astype(np.float32)/255
+            _WR[k]=T; _WR[k+'B']=cv2.GaussianBlur(T,(0,0),8.0)          # ~3 mips mas arriba (~4 mm): el promedio de los alrededores
+    return _WR
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True,cx=0.0):
     W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([cx,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
     S=sc.proj(R,C,dist,fpx,W,H); zb,tid,bc=rast(S[F,0],S[F,1],S[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,H,0.35)
@@ -302,6 +310,37 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         import piel_detalle; pd=piel_detalle.detalle(P,N,uv,isskin,mmpx,fuerza=float(os.environ.get('PORESK','1')))
         Ngeo_=N.copy(); N=np.where(isskin[...,None],pd['N'],N)
     alb=(np.where((sc.M[t]==1)[...,None],bil(sc.hair2,uv2[...,0],uv2[...,1])[...,:3],bil(sc.face,uv[...,0],uv[...,1])[...,:3]).astype(np.float32)/255)**2.2
+    if getattr(sc,'ORC',None) is not None and len(sc.ORC)==len(sc.V):   # (21/12) boca por dentro (cara_anim26): color por vertice
+        orc=(sc.M[t]==3)&m; alb=np.where(orc[...,None],itp(sc.ORC).astype(np.float32),alb)
+    wrkC=None; wrR=None
+    if getattr(sc,'wrW',None) is not None:               # (21/12) ARRUGAS DEL MOD (pes_wrdepth.hlsli, x15 = 2): mapas de profundidad por zona
+        wa,wb=[np.asarray(x,np.float32) for x in sc.wrW]; WD=wr_maps()
+        fr_,ce_,oj_,su_=wa; eG=np.clip(min(ce_,oj_)*max(su_,wb[2])*2,0,1); eS=np.sqrt(np.clip(oj_*su_,0,1))*np.clip(1-1.5*ce_,0,1)*(1-eG)
+        eA=ce_*np.clip(1-0.8*fr_,0,1)*(1-eS)*(1-eG); eU=fr_*np.clip(1-1.5*ce_,0,1)*np.clip(1-1.5*su_,0,1)      # PesWrEmotion
+        wa=np.clip(wa*np.array([(1-.6*eS)*(1-.5*eA)*(1+.25*eU),(1-.7*eS)*(1+.35*eA)*(1-.8*eU),(1+.3*eS)*(1-.35*eA)*(1-.8*eU),(1+.15*eS)*(1-.3*eU)]),0,1)
+        wb=np.clip(wb*np.array([(1-.75*eS)*(1+.3*eA),(1-.55*eS)*(1+.3*eA),1+.4*eG,(1+.45*eS)*(1-.6*eA)*(1-.6*eU)]),0,1)
+        emo=np.clip(1-.55*eS+.7*eA+.5*eG-.2*eU,0.4,1.8); ageK=0.5                                             # sin edad: adulto (PesWrAge)
+        tA=np.array([.2,.12,.2,.05])*(1-ageK); tB=np.array([.12,.22,.16,.08])*(1-ageK)
+        wa=np.clip((wa-tA)/(1-tA),0,1); wb=np.clip((wb-tB)/(1-tB),0,1)
+        gA=0.5*np.array([.65,.85,.65,.95])+0.5*np.array([1.4,1.25,1.45,1.2]); gB=0.5*np.array([.8,.6,.7,.9])+0.5*np.array([1.2,1.4,1.4,1.15])
+        sh_=(0.08+0.30*ageK)*emo; pa=1+sh_*wa; pb=1+sh_*wb
+        ka=np.array([3.44,3.91,3.08,3.64])*wa**0.8*gA; kb=np.array([2.20,3.13,4.32,2.29])*wb**0.8*gB
+        def dS(A,B): return (ka*np.maximum(A,1e-4)**pa).sum(-1)+(kb*np.maximum(B,1e-4)**pb).sum(-1)
+        sm_=lambda T,du=0,dv=0: bil(T,uv[...,0]+du,uv[...,1]+dv)
+        tw=WD['a'].shape[1]; e=1.5/tw; mmT=1.5*0.55*1024/tw
+        d=dS(sm_(WD['a']),sm_(WD['b'])); gx=(dS(sm_(WD['a'],e),sm_(WD['b'],e))-dS(sm_(WD['a'],-e),sm_(WD['b'],-e)))/(2*mmT)
+        gy=(dS(sm_(WD['a'],0,e),sm_(WD['b'],0,e))-dS(sm_(WD['a'],0,-e),sm_(WD['b'],0,-e)))/(2*mmT)
+        dB=dS(sm_(WD['aB']),sm_(WD['bB']))
+        sur=np.clip((d-dB)/0.45,0,1)*isskin; cre=0.7*np.clip((dB-d)/0.45,0,1)*isskin                          # surco / piel juntada
+        Px,Py=np.gradient(P,axis=1),np.gradient(P,axis=0); ux,uy=np.gradient(uv[...,0],axis=1),np.gradient(uv[...,0],axis=0); vx,vy=np.gradient(uv[...,1],axis=1),np.gradient(uv[...,1],axis=0)
+        det=ux*vy-uy*vx; det=np.where(np.abs(det)<1e-12,1e-12,det)
+        dPu=nz((Px*vy[...,None]-Py*vx[...,None])/det[...,None]); dPv=nz((Py*ux[...,None]-Px*uy[...,None])/det[...,None])   # dP/du, dP/dv (v hacia abajo)
+        N=np.where(isskin[...,None],nz(N+(dPu*gx[...,None]+dPv*gy[...,None])*float(os.environ.get('WRN','1.0'))),N)   # la normal se inclina hacia el fondo del surco
+        wrkC=1-0.55*sur; wrR=(sur,cre); sc.dbg_wr=dict(wa=wa,wb=wb,d=d)
+    if getattr(sc,'wrk',None) is not None:                # (21/12) sangre por tension de la piel (cara_anim26.strain): comprimida mas roja, estirada palida
+        wk=itp(sc.wrk); comp=np.clip(wk[...,0]*3.0,0,1)*isskin; strc=np.clip(wk[...,1]*3.0,0,1)*isskin
+        blood=np.stack([1+0.10*comp-0.04*strc,1-0.10*comp+0.02*strc,1-0.08*comp+0.03*strc],-1)
+        alb=np.where(isskin[...,None],alb*blood,alb).astype(np.float32)
     az=np.deg2rad(sunAz);el=np.deg2rad(sunEl); L=np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
     up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); yy=np.cross(L,xx); RL=np.stack([xx,yy,L]); SW=3000; sfp=SW/0.36
     SL=sc.proj(RL,C,1.0,sfp,SW,SW,ortho=True); zl,ltid,_=rast(SL[F,0],SL[F,1],SL[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,SW,SW,0.35)
@@ -343,6 +382,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if pd is not None:
         hzE=np.clip(((Ngeo_*L).sum(-1)+0.15)/0.30,0,1); E=E*np.where(isskin,hzE*hzE*(3-2*hzE),1.0)[...,None]
     if pd is not None: E=E*np.clip(np.abs(nl)+2*pd['ao']**2-1,0,1)[...,None]            # micro sombra del poro (Chan 2018, la del mod)
+    if wrkC is not None: E=E*wrkC[...,None]
     if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
     # (21/12, Agustin: "le falta paso de la luz ... al sss") mas luz que cruza (kS 1.4 -> TRK 1.9) y menos roja pura en el cartilago: lo que
     # cruza 2-4 mm de oreja / aleta de la nariz sale naranja rojizo (G/R ~0.4 en fotos a contraluz), no rojo (G/R 0.28 medido en el timelapse)

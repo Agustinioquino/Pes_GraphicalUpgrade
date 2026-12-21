@@ -57,6 +57,10 @@ def pose(fr, wgt=1.0):
         if i == 0 or n not in REL: continue
         pn = FASK[FPAR[i]]; R_, P_ = TR.get(n, ([], []))
         ql = interp(R_, fr, True) if R_ else np.array([0, 0, 0, 1.0]); pl = interp(P_, fr, False) if P_ else np.zeros(3)
+        # (21/12) parpados: el giro del clip se aplica al reves que el resto de los huesos. Comprobado con add_eyeblink_single.gani
+        # (parpadeo): arriba +25 grados en z y abajo -5; con la cuenta comun el parpado de arriba SUBIA 4 mm (el ojo se abria al
+        # parpadear). Invertido, los dos parpados se juntan. La mandibula con la cuenta comun si abre hacia abajo (no se toca).
+        if 'eyelid' in n and os.environ.get('PARPADO_COMUN') != '1': ql = ql * np.array([-1, -1, -1, 1.0])
         if wgt < 1.0: ql = np.array(G.qslerp((0, 0, 0, 1.0), tuple(ql), wgt)); pl = pl * wgt          # entra / sale del gesto desde la cara neutra (base_normal = reposo)
         Pw[n] = Pw[pn] + Qw[pn] @ (R_FACE.T @ REL[n] + pl); Qw[n] = Qw[pn] @ qmat(ql); Pb[n] = Pb[pn] + REL[n]
         Rd = Qw[n] @ R_FACE.T; out[n] = (Rd, Pw[n] - Rd @ Pb[n])
@@ -68,6 +72,24 @@ kp = np.ones(len(sc.F), bool); kp[np.nonzero(sc.M == 1)[0][:783]] = False
 sc.F, sc.K, sc.M, sc.Pv, sc.PEL, sc.KND = sc.F[kp], sc.K[kp], sc.M[kp], sc.Pv[kp], sc.PEL[kp], sc.KND[kp]
 sc.occ = np.ascontiguousarray(own[..., 2]); sc.occk = 0.55; sc.own = np.ascontiguousarray(own)
 sc.jit = np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F)) // 24 * 24 % len(sc.F)]; sc.ojos = 1; sc.hmod = 5
+# (21/12, Agustin: "por que no se ve el interior de la boca?") BOCA POR DENTRO: oral.fmdl de Messi (face.fpk) con sus pesos (mandibula,
+# comisuras, mejillas). Su textura (common oral_bsm) no esta en las carpetas: color aproximado por lugar (dientes adelante, encias y
+# lengua rojas, fondo oscuro). Va al final de la escena (M = 3).
+NOR = 0
+if os.environ.get('BOCA', '1') == '1' and os.path.exists('/tmp/ds/fpk7511/oral.fmdl'):
+    OF = fmdl.Fmdl('/tmp/ds/fpk7511/oral.fmdl'); om = fmdl.meshes(OF)[0]
+    op = om['pos'].astype(np.float64); onr = om['nrm'][:, :3].astype(np.float64); NOR = len(op); n0 = len(sc.V)
+    of = np.asarray(om['faces']).reshape(-1, 3) + n0
+    zf = op[:, 2].max(); yl = 1.632
+    teeth = ((op[:, 2] > zf - 0.010) & (np.abs(op[:, 1] - yl) < 0.012)).astype(np.float32)
+    dep = np.clip((zf - op[:, 2]) / 0.05, 0, 1)
+    col = np.where(teeth[:, None] > 0.5, np.array([0.50, 0.46, 0.39]), np.array([0.42, 0.10, 0.10]) * (1 - 0.75 * dep[:, None]))
+    sc.ORC = np.zeros((n0 + NOR, 3), np.float32); sc.ORC[n0:] = col
+    sc.V = np.concatenate([sc.V, op]); sc.N = np.concatenate([sc.N, onr]); sc.UV = np.concatenate([sc.UV, np.full((NOR, 2), 0.5)]); sc.UV2 = np.concatenate([sc.UV2, np.full((NOR, 2), 0.5)])
+    nf = len(of); sc.F = np.concatenate([sc.F, of]); sc.K = np.concatenate([sc.K, np.zeros(nf, sc.K.dtype)]); sc.M = np.concatenate([sc.M, np.full(nf, 3, sc.M.dtype)])
+    sc.Pv = np.concatenate([sc.Pv, np.tile(np.array([[0, 1.0, 0]], sc.Pv.dtype), (nf, 1))]); sc.PEL = np.concatenate([sc.PEL, np.zeros(nf, sc.PEL.dtype)]); sc.KND = np.concatenate([sc.KND, np.full(nf, -1, sc.KND.dtype)])
+    sc.jit = np.concatenate([sc.jit, np.zeros(nf, sc.jit.dtype)])
+    print('boca por dentro: %d vertices, %d caras, dientes %d' % (NOR, nf, int(teeth.sum())), flush=True)
 V0 = sc.V.copy(); NV = len(V0)
 names_all = sorted(set(WB) | set(REL)); BI = {n: i for i, n in enumerate(names_all)}; Wall = np.zeros((NV, len(names_all)), np.float32); known = np.zeros(NV, bool)
 fm = fmdl.meshes(FF); o = 0
@@ -80,15 +102,64 @@ for k_ in (1, 2, 3):                                   # piel: face_high con sus
     known[o:o + n_] = True; o += n_
 nv_face = o
 lens = [len(np.load(p)['V']) for p in (os.environ.get('STR', '/tmp/mr/strands_v24.npz'), os.environ.get('FILL', '/tmp/mr/fill_v25c.npz'))]
-o_news = NV - sum(lens); o2 = o_news
+o_news = NV - NOR - sum(lens); o2 = o_news
 for p, n_ in zip((os.environ.get('STR', '/tmp/mr/strands_v24.npz'), os.environ.get('FILL', '/tmp/mr/fill_v25c.npz')), lens):
     W = np.load(p)['W']
     for j in range(W.shape[1]): Wall[o2:o2 + n_, BI[HF.bones[j]['name']]] += W[:, j]
     known[o2:o2 + n_] = True; o2 += n_
+if NOR:
+    for j in range(om['w'].shape[1]):
+        for v_, (bi_, w_) in enumerate(zip(om['idx'][:, j], om['w'][:, j])):
+            if w_ > 0: Wall[NV - NOR + v_, BI[OF.bones[bi_]['name']]] += w_
+    known[NV - NOR:] = True
 Wall /= np.maximum(Wall.sum(1, keepdims=True), 1e-6)
 SKT = cKDTree(V0[:nv_face]); rest = ~known; _, NN = SKT.query(V0[rest], workers=-1)      # tarjetas alfa viejas / ojos: siguen la piel mas cercana
 EYEV = np.zeros(NV, bool)
 print('pesos: piel %d, hebras %d, sin pesos (siguen la piel) %d' % (nv_face, sum(lens), rest.sum()), flush=True)
+# (21/12, Agustin: "le faltan las arrugas y el sss cambiando por el movimiento") ARRUGAS Y SANGRE POR TENSION DE LA PIEL: en cada cuadro
+# se mide cuanto se comprime o se estira la piel (gradiente de la deformacion en el plano UV de cada triangulo, estiramientos
+# principales l1 <= l2). Comprimida (l1 < 1): arrugas perpendiculares a la compresion + la sangre se junta (mas roja, sombra en el
+# pliegue). Estirada (l2 > 1): la piel se aclara (la sangre sale, "blanqueo"). Es lo que hacen los motores con mapas de tension.
+_fs = (sc.F < nv_face).all(1) & (sc.K != 1); FS = sc.F[_fs]
+def _jac(Vx):
+    e1 = Vx[FS[:, 1]] - Vx[FS[:, 0]]; e2 = Vx[FS[:, 2]] - Vx[FS[:, 0]]; return e1, e2
+_u1 = sc.UV[FS[:, 1]] - sc.UV[FS[:, 0]]; _u2 = sc.UV[FS[:, 2]] - sc.UV[FS[:, 0]]
+_Uinv = np.linalg.inv(np.stack([np.stack([_u1[:, 0], _u2[:, 0]], 1), np.stack([_u1[:, 1], _u2[:, 1]], 1)], 1) + np.eye(2) * 1e-9)
+def _tang(Vx):                                          # dP/du, dP/dv (3x2) por triangulo
+    e1, e2 = _jac(Vx); E = np.stack([e1, e2], 2); return E @ _Uinv
+_T0 = _tang(V0); _G0 = np.transpose(_T0, (0, 2, 1)) @ _T0
+def strain(Vx):
+    T = _tang(Vx); G = np.transpose(T, (0, 2, 1)) @ T          # metrica deformada vs reposo -> C = G0^-1 G
+    C = np.linalg.solve(_G0 + np.eye(2) * 1e-12, G); w, v = np.linalg.eig(C); w = np.real(w); v = np.real(v)
+    o = np.argsort(w, 1); l1 = np.sqrt(np.maximum(np.take_along_axis(w, o[:, :1], 1)[:, 0], 1e-6)); l2 = np.sqrt(np.maximum(np.take_along_axis(w, o[:, 1:], 1)[:, 0], 1e-6))
+    d = np.take_along_axis(v, o[:, None, :1], 2)[:, :, 0]; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    d = d * np.where(d[:, :1] < 0, -1, 1)                       # direccion de la compresion en UV (signo fijo para promediar)
+    acc = np.zeros((NV, 5)); cnt = np.zeros(NV)
+    val = np.c_[np.clip(1 - l1, 0, 1), np.clip(l2 - 1, 0, 1), d, np.ones(len(FS))]
+    for k in range(3): np.add.at(acc, FS[:, k], val); np.add.at(cnt, FS[:, k], 1)
+    acc /= np.maximum(cnt, 1)[:, None]; return acc[:, :4].astype(np.float32)
+# (21/12, Agustin: "en el shader ya tenemos arrugas dinamicas y de expresiones") PESOS DE ARRUGAS POR ZONA como los que el motor le manda
+# al shader de la cara (g_tMat 3 / 4 -> pes_face_tess / pes_wrdepth): aca salen del movimiento de los huesos del gesto (ejes de la cara:
+# x arriba, y atras, z derecha). zonas a: frente, entrecejo, ojos, surco; b: menton, marioneta, cuello, mejilla.
+def _tr(n, fr, wgt):
+    R_, P_ = TR.get(n, ([], [])); pl = interp(P_, fr, False) * wgt if P_ else np.zeros(3)
+    ql = interp(R_, fr, True) if R_ else np.array([0, 0, 0, 1.0]); ang = 2 * np.degrees(np.arccos(min(1.0, abs(ql[3])))) * wgt
+    return pl * 1000, ang
+def zone_weights(fr, wgt=1.0):
+    P = {n: _tr(n, fr, wgt) for n in ('skf_brow_o_l', 'skf_brow_o_r', 'skf_brow_i_l', 'skf_brow_i_r', 'skf_glabella', 'skf_orbicularisoculi_b_l',
+         'skf_orbicularisoculi_b_r', 'skf_cheek_l', 'skf_cheek_r', 'skf_cheek_s_l', 'skf_cheek_s_r', 'skf_nasolabialfold_t_l', 'skf_nasolabialfold_t_r',
+         'skf_lip_s_l', 'skf_lip_s_r', 'skf_lip_b_c', 'skf_jaw', 'skf_eyelid_t_l', 'skf_eyelid_t_r')}
+    m2 = lambda a, b: 0.5 * (a + b); c = lambda v: float(np.clip(v, 0, 1))
+    up_b = m2(P['skf_brow_o_l'][0][0] + P['skf_brow_i_l'][0][0], P['skf_brow_o_r'][0][0] + P['skf_brow_i_r'][0][0]) * 0.5
+    inw = m2(P['skf_brow_i_l'][0][2], -P['skf_brow_i_r'][0][2])                                 # hacia el centro (izq en -z)
+    dn_i = -m2(P['skf_brow_i_l'][0][0], P['skf_brow_i_r'][0][0])
+    frente = c(up_b / 6.0); entre = c(max(dn_i, 0) / 7.0 + max(inw, 0) / 6.0 + max(-P['skf_glabella'][0][0], 0) / 10.0)
+    ojos = c(m2(P['skf_orbicularisoculi_b_l'][0][0], P['skf_orbicularisoculi_b_r'][0][0]) / 5.0 + 0.3 * m2(P['skf_eyelid_t_l'][1], P['skf_eyelid_t_r'][1]) / 25.0)
+    chk = m2(P['skf_cheek_l'][0][0], P['skf_cheek_r'][0][0]); surco = c(chk / 12.0 + m2(P['skf_nasolabialfold_t_l'][0][0], P['skf_nasolabialfold_t_r'][0][0]) / 10.0)
+    lips = m2(P['skf_lip_s_l'][0], P['skf_lip_s_r'][0]); menton = c(P['skf_lip_b_c'][0][0] / 5.0)
+    marion = c(-lips[0] / 6.0); cuello = c(P['skf_jaw'][1] / 18.0 * c(lips[1] / 8.0 + 0.3))
+    mejilla = c(m2(P['skf_cheek_s_l'][0][0], P['skf_cheek_s_r'][0][0]) / 12.0)
+    return np.array([frente, entre, ojos, surco]), np.array([menton, marion, cuello, mejilla])
 def deform(fr, wgt=1.0):
     P = pose(fr, wgt); X = np.zeros_like(V0); wsum = np.zeros(NV)
     for n, (R_, t_) in P.items():
@@ -111,11 +182,13 @@ def tl(t):
     if tc < NFR / 30.0: return tc * 30.0, 1.0
     u = min((tc - NFR / 30.0) / RAMP, 1.0); return float(NFR), 1 - u * u * (3 - 2 * u)
 N_out = int(np.ceil(DUR * FPS)); VW = dict(yaw=-28, pitch=-3, sunAz=-50, sunEl=40, fpx=2600, cy=1.70, cz=0.08)
+if os.environ.get('VISTA') == 'lejos': VW = dict(yaw=-22, pitch=-3, sunAz=-50, sunEl=40, fpx=1500, cy=1.68, cz=0.08)
 if os.environ.get('VISTA') == 'frente': VW = dict(yaw=8, pitch=-3, sunAz=-35, sunEl=42, fpx=2700, cy=1.70, cz=0.08)
 for i in range(N_out):
     if i % TOT != PART or os.path.exists('%s/c_%03d.png' % (OUT, i)): continue
     fr, wg = tl(i / FPS); t0 = time.time()
-    sc.V = deform(fr, wg); prev4.prep(sc); sc._hao = (None,)
+    sc.V = deform(fr, wg); sc.wrk = strain(sc.V) if os.environ.get('ARRUGAS', '1') == '1' else None; prev4.prep(sc); sc._hao = (None,)
+    sc.wrW = zone_weights(fr, wg) if os.environ.get('ARRUGAS', '1') == '1' else None
     kw = dict(VW); kw['fpx'] = kw['fpx'] * PW / 760
     Image.fromarray(prev4.render(sc, W=PW, H=PW, **kw)).save('%s/c_%03d.png' % (OUT, i))
-    d = np.linalg.norm(sc.V - V0, axis=1); print('cuadro %d/%d (clip %.0f/%d) mueve max %.1f mm %.0fs' % (i, N_out, fr, NFR, d.max() * 1000, time.time() - t0), flush=True)
+    d = np.linalg.norm(sc.V - V0, axis=1); print('cuadro %d/%d (clip %.0f/%d) mueve max %.1f mm %.0fs arrugas a %s b %s' % (i, N_out, fr, NFR, d.max() * 1000, time.time() - t0, np.round(sc.wrW[0], 2) if sc.wrW is not None else '-', np.round(sc.wrW[1], 2) if sc.wrW is not None else '-'), flush=True)
