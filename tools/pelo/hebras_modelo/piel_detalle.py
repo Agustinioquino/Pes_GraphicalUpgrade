@@ -33,6 +33,12 @@ def _tile(name, a, b, lvl):
     L = _pyr(name); T = L[min(lvl, len(L) - 1)]; s = T.shape[0]
     return cv2.remap(T, (np.mod(a, 1.0) * s - 0.5).astype(np.float32), (np.mod(b, 1.0) * s - 0.5).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
 
+def _poros(q):                                            # poros_zonas.py: pendientes u / v + hueco (uint8), con niveles para lejos y la varianza que se pierde en cada uno
+    if 'poros' not in _C:
+        a = np.load(q); L = [a]; g = a[..., :2].astype(np.float32) / 255 * 3.2 - 1.6; S = [cv2.resize((g * g).sum(-1), None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)]; del g
+        while L[-1].shape[0] > 256: L.append(cv2.resize(L[-1], None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)); S.append(cv2.resize(S[-1], None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA))
+        _C['poros'] = (L, S)
+    return _C['poros']
 def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig/face_nrm.png'), srm_path=os.environ.get('SRMTEX', '/tmp/mr/orig/face_srm.png'), fuerza=1.0):
     """P, N (HxWx3 mundo), uv (HxWx2), msk piel, mmpx = mm de piel por pixel (render a ss). Devuelve dict: N (normal con normal map +
     poros), rough (escala de la aspereza, 1 = la de siempre), spec (escala del brillo), ao (cavidad del poro para la micro sombra)"""
@@ -67,6 +73,8 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
     # menton, F frente, C parpados, L labios, N cuello; el entrecejo aparte) y una SEGUNDA capa mas fina (el mismo mosaico a 1 / 2.3 de tamano =
     # microporos y lineas de 0.05-0.2 mm) que solo mueve el BRILLO, no el color ni la sombra: se ve donde la luz roza y se apaga de lejos.
     ZG = [float(x) for x in os.environ.get('ZPORO', '1.35,1.45,0.95,1.0,0.8,1.1').split(',')]; ZM = [float(x) for x in os.environ.get('ZMICRO', '1.1,1.3,0.9,0.7,0.5,0.9').split(',')]
+    px = os.environ.get('POROTEX', ''); px = px if px and os.path.exists(px) else ''    # poros uno por uno (poros_zonas.py): los mosaicos quedan para las lineas finas, casi sin sus poros iguales
+    if px: ZG = [a * b for a, b in zip(ZG, (0.75, 0.25, 0.75, 1.0, 1.0, 0.8))]; ZM = [a * b for a, b in zip(ZM, (1.0, 0.5, 1.0, 1.0, 1.0, 1.0))]
     mic = np.clip((0.32 - mmpx) / 0.20, 0, 1) if os.environ.get('MICROZ', '1') == '1' else 0.0
     if os.environ.get('MICROZ', '1') != '1': ZG = [1.0] * 6
     gz = (wR * ZG[0] + wG * ZG[1] + wF * ZG[2] + wC * ZG[3] + wL * ZG[4] + wN * ZG[5]) * (1 - 0.45 * np.clip(zB[..., 1], 0, 1) * (os.environ.get('MICROZ', '1') == '1'))
@@ -100,14 +108,19 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
     wPore = np.clip(g2[..., 3] - g1[..., 3] - g2[..., 2], 0, 1); dens = 0.8 + (0.25 + g1[..., 0] - 0.8) * wPore
     skinM = 0.5 + 0.5 * zn[..., 3]
     str_ = 1.35 * near * 1.1 * skinM * dens * fuerza * gz                                  # x94 = 1.35 del ini vivo
+    hueco = 0.0; varp = 0.0
+    if px:
+        L, S = _poros(px); k = int(np.clip(np.round(np.log2(max(mmpx / 0.085, 1.0))), 0, len(L) - 1)); g = _uv(L[k], u, v).astype(np.float32) / 255; kp = float(os.environ.get('POROK', '2.2')) * near * skinM * fuerza / 0.9
+        gu, gv = (g[..., 0] * 3.2 - 1.6) * kp, (g[..., 1] * 3.2 - 1.6) * kp; hueco = g[..., 2] * np.clip(kp, 0, 1); Nn = Nn - gu[..., None] * Tu - gv[..., None] * Bv; Nn = Nn / np.maximum(np.linalg.norm(Nn, axis=-1, keepdims=True), 1e-9)
+        if k > 0: varp = np.clip(_uv(S[k - 1], u, v) * kp * kp - gu * gu - gv * gv, 0, 0.5)      # poros mas chicos que un pixel: el relieve perdido pasa a aspereza
     Np = Nn + str_[..., None] * dNm; Np = Np / np.maximum(np.linalg.norm(Np, axis=-1, keepdims=True), 1e-9)
     Ns = Np; cavM = 0.0
     if np.max(mic) > 0:
         dM = am[..., :3] - Ng * (am[..., :3] * Ng).sum(-1, keepdims=True); Ns = Np + (1.35 * float(os.environ.get('MICROZK', '1.8')) * mic * skinM)[..., None] * dM; Ns = Ns / np.maximum(np.linalg.norm(Ns, axis=-1, keepdims=True), 1e-9)
         cavM = np.clip(am[..., 3], 0, 1) * mic
-    poreA = acc[..., 3] * near * (0.5 + (0.3 + g1[..., 0] - 0.5) * wPore); poreC = poreA * close
+    poreA = acc[..., 3] * near * (0.5 + (0.3 + g1[..., 0] - 0.5) * wPore); poreA = np.clip(poreA * (0.35 if px else 1.0) + 0.55 * hueco, 0, 1); poreC = poreA * close
     tz = g1[..., 2]
-    rough = np.clip(1 + var * 0.30 / 0.42 + poreA * 0.20 / 0.42, 1, 2) * (1 + 0.12 * np.clip(poreA * 2 - 0.3, 0, 1))
+    rough = np.sqrt(1 + 1.5 * varp) * np.clip(1 + var * 0.30 / 0.42 + poreA * 0.20 / 0.42, 1, 2) * (1 + 0.12 * np.clip(poreA * 2 - 0.3, 0, 1))
     if srm_path and os.path.exists(srm_path):
         sr = _uv(_img(srm_path), u, v); rough = rough * np.clip(sr[..., 1] / 0.68, 0.45, 1.6); spec = np.clip(sr[..., 0] / 0.50, 0.2, 2.0)
     else: spec = np.ones_like(u)
@@ -125,5 +138,6 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
     # (21/12 noche) antes 1 - poreA: el fondo del poro quedaba en 0.1-0.2 y la micro sombra lo apagaba entero = puntos negros / rojos en la
     # nariz (Agustin: "los poros no me terminan de gustar"). Un poro real tapa ~30 % del cielo: MICROK 0.3.
     ao = 1 - np.clip(poreA, 0, 1) * float(os.environ.get('MICROK', '0.3'))
+    if px: ao = ao * (1 - 0.12 * hueco)                                                # poro propio: su hondura si se conoce (los grandes de la nariz tapan mas que los de la frente)
     okf = ok[..., None]
     return dict(N=np.where(okf, Np, N), Ns=np.where(okf, Ns, N), rough=np.where(ok, rough, 1.0), spec=np.where(ok, spec, 1.0), ao=np.where(ok, ao, 1.0), ok=ok, poreA=poreA)
