@@ -419,7 +419,7 @@ const FS = `#version 300 es
 precision highp float;
 in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig;
 uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform float uArrK; uniform float uLig; uniform int uMov;
-uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia;
+uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia; uniform int uPieza;
 uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
 uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH, uPasto, uHerida, uExpo, uAmb;
 uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform float uMel;
@@ -703,6 +703,16 @@ void main(){
       alb *= mix(1.0, mix(0.70, 1.06, lomo), clamp(tej, 0.0, 1.5));
       spec = mix(spec, mix(0.05, 0.30, lomo), clamp(tej, 0.0, 1.0)); rough = mix(rough, mix(0.95, 0.66, lomo), clamp(tej, 0.0, 1.0)); }
     if (uTipo==3) { vec4 s = texture(tS, vUV); spec = max(s.r, 0.04); rough = mix(0.25, 0.85, s.g); }   // botin: brillo y rugosidad de su textura
+    if (uPieza == 1) {   // (21/12 08:59, Agustin: "el color de la canillera? y su textura?") canillera: casco de plastico inyectado mate
+      vec2 q = vUV * 2.0 - 1.0; float rho = length(q);           // (UV = disco de la placa: 0 centro, 1 borde)
+      float borde = smoothstep(0.84, 0.90, rho);                 // canto de goma moldeado alrededor (mas oscuro y rugoso)
+      vec2 gq = vUV * 320.0; float fw = clamp(1.0 - length(fwidth(gq)) * 0.6, 0.0, 1.0);   // grano de ~0.5 mm, se apaga de lejos (sin muare)
+      float gr = (ns2(gq) + 0.5 * ns2(gq * 2.13 + 7.0)) / 1.5 - 0.5;
+      float nerv = exp(-sq(q.x / 0.10)) * smoothstep(0.80, 0.30, abs(q.y)) * (1.0 - borde);   // nervio central vertical (refuerzo del casco)
+      float h = 0.00012 * gr * fw * (1.0 - 0.5 * borde) + 0.0007 * nerv - 0.0006 * smoothstep(0.80, 0.86, rho) * (1.0 - smoothstep(0.90, 0.95, rho));   // surco entre casco y canto
+      N = bump(N, vP, h);
+      alb = mix(alb, alb * 0.55, borde) * (1.0 + 0.10 * gr * fw);
+      spec = mix(0.42, 0.10, borde); rough = mix(0.42, 0.88, borde) + 0.05 * gr * fw; }
   }
   float ocP = 0.0;
   if (uArr > 0 && uArrK > 0.0) { vec3 ar = arruga(vR, uArr); ocP = ar.z;
@@ -1039,7 +1049,7 @@ function dibujar() {
   const Lc = [[2.3, 2.2, 2.05].map(x => x*L.fuerza), [0.46, 0.47, 0.50].map(x => x*L.relleno), [1.1, 1.05, 1.0].map(x => x*L.relleno)];
   const arg = est.kit === 'arg', lista = [[partes.pierna, 0, [T.piel, T.pielN, T.pielS, T.pielT, T.venas], null, true]];
   if (est.media) lista.push([partes[est.media], 1, [arg ? T.kit : null, T.mediaN], [0.9, 0.9, 0.91], true]);
-  if (est.media === 'media_corta_canillera' && partes.canillera) lista.push([partes.canillera, 1, [null, null], [0.93, 0.93, 0.91], false]);   // placa que asoma sobre la media
+  if (est.media === 'media_corta_canillera' && partes.canillera) lista.push([partes.canillera, 1, [null, null], [0.030, 0.032, 0.036], false]);   // placa que asoma sobre la media
   if (est.botin && partes.botin) lista.push([partes.botin, 3, T.bot, null, true]);
   if (est.short) lista.push([partes.short, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91], false]);
   if (est.camiseta && partes.camiseta) lista.push([partes.camiseta, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91], false]);
@@ -1082,7 +1092,7 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.uniform1f(U.uSombra, est.modo === 0 ? est.sombra : 0); gl.uniform1f(U.uPelusa, est.pelusa); gl.uniform1f(U.uTejido, est.tejido); gl.uniform1f(U.uTono, est.tono);
   const pasar = (p, tipo, t, color, cull, wire) => {
-    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
+    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uPieza, p === partes.canillera ? 1 : 0); gl.uniform1i(U.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
     gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0);
     gl.uniform1i(U.uTipo, tipo === 2 ? 0 : tipo); gl.uniform1i(U.uWire, wire ? 1 : 0);
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });

@@ -167,6 +167,14 @@ if os.path.exists(_cp):
     # la rodilla / el tobillo la piel y la media se mueven con sus pesos y la placa no. Ahora cada vertice de la placa toma los pesos y
     # el empuje de musculo (SG) del vertice de pierna mas cercano: se mueve igual que la piel que tiene debajo (y que la media encima).
     _pl = parts['pierna']; _kdP = _KD(np.asarray(_pl['P'], np.float64)); _dd, _ii = _kdP.query(_V.astype(np.float64))
+    # UV de la placa = disco (q cos, q sin) por el orden de la rejilla polar de medias.py (centro + 8 anillos x 48 por lado; el 8 = canto)
+    _NQ, _NF = 7, 48; _per = 1 + (_NQ + 1) * _NF; _uv = np.zeros((len(_V), 2), np.float32)
+    for _o in range(0, len(_V), _per):
+        _uv[_o] = 0.5
+        for _iq in range(1, _NQ + 2):
+            _q = min(_iq / _NQ, 1.0) ** 0.8 if _iq <= _NQ else 0.985
+            for _k in range(_NF): _fi = 2 * np.pi * _k / _NF; _uv[_o + 1 + (_iq - 1) * _NF + _k] = (0.5 + 0.5 * _q * np.cos(_fi), 0.5 + 0.5 * _q * np.sin(_fi))
+    parts['canillera']['UV'] = _uv
     parts['canillera'].update(I=np.asarray(_pl['I'])[_ii].astype(np.uint8), W=np.asarray(_pl['W'])[_ii].astype(np.uint8), SG=leg['SG'][_ii])
     print('canillera: pesos de la pierna, dist max mm', round(float(_dd.max()) * 1000, 1))
 json.dump(huesos, open('/tmp/uv/huesos_visor.json', 'w')); print('huesos', len(huesos))
