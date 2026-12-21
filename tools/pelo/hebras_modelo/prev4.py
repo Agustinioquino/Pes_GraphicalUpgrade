@@ -497,8 +497,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     dp_=np.minimum(*[np.linalg.norm((P-c_)*np.array([0.8,1.1,0.6]),axis=-1) for c_ in EYE]); trans=trans*(1-float(os.environ.get('PARPLUZ','0.6'))*np.exp(-(np.maximum(dp_-0.012,0)/0.007)**2)*isskin)[...,None]      # parpado de abajo: mancha naranja en el borde de la sombra
     trans=trans*np.clip((P[...,1:2]-1.640)/0.015,0,1)      # el cuello mide mas de 100 mm: no lo cruza la luz (el corte abierto de la malla se veia como un borde rojo)
     # (21/12, informe) lo que cruza la oreja salia rojo puro (verde / rojo 0.07-0.2; en fotos a contraluz ~0.4): parte de esa luz cruza 1-2 mm de
-    # borde y sale naranja. Se lleva el color hacia (1, GRT, 0.45 GRT) con la MISMA luminancia (OREJAN = cuanto).
-    oN=float(os.environ.get('OREJAN','0.75')); tcN=np.array([1.0,0.40,0.20],np.float32); lw_=np.array([0.2126,0.7152,0.0722],np.float32)
+    # borde y sale naranja. Se lleva el color, con la MISMA luminancia, a uno que despues de pasar por el color
+    # de la piel (que se multiplica abajo) da verde / rojo ~0.4, como la oreja de la foto de la medalla (0.36-0.45). OREJAN = cuanto.
+    oN=float(os.environ.get('OREJAN','0.9')); tcN=np.array([1.0,0.68,0.44],np.float32); lw_=np.array([0.2126,0.7152,0.0722],np.float32)
     trans=trans*(1-oN)+oN*((trans@lw_)/float(tcN@lw_))[...,None]*tcN
     trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     if os.environ.get('MULTIREB','1')=='1':
