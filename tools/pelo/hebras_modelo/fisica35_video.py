@@ -67,6 +67,7 @@ _FD=np.load(FILL); _fs=_FD['sid']; _st=np.flatnonzero(np.r_[True,np.diff(_fs)!=0
 BOCA_Y=float(os.environ.get('BOCA_Y','1.655'))   # altura de los labios (m, cabeza en reposo)
 class Relleno:
     """pelos quietos (barba, nuca, cejas, pestanas): se mueven solo con la cara (sc.V de este cuadro)"""
+    fis=None
     def __init__(s,tipos=(0,1,2,3)):
         g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in tipos])
         # (Agustin 19:47 local: "en la barba y cejas?") fotos 2026: menton y perilla tupidos, cachete ralo. Los pelos del menton van dobles, corridos
@@ -104,7 +105,17 @@ class Relleno:
         # patillas: el pelo se pierde hacia abajo delante de la oreja y la barba arranca de a poco a la altura del lobulo
         for kk_,uu in ((1,np.clip((raiz[:,1]-PH.PATILLA_Y)/0.040,0,1)),(0,0.5+0.5*np.clip((PH.PATILLA_Y-0.015-raiz[:,1])/0.030,0,1))):
             q=np.flatnonzero((s.k==kk_)&(np.abs(raiz[:,0])>0.055)&(raiz[:,2]>0.045)); v_=uu[q]; v_=1-(1-v_*v_*(3-2*v_))*np.clip((raiz[q,2]-0.045)/0.015,0,1); s.largo[q]*=0.45+0.55*v_; s.HW[q]*=((0.45+0.55*v_)*(g.random(len(q))<0.45+0.55*v_))[:,None]
-    def X(s): a=(sc.V[s.ix]+sc.V[s.ix+1])/2; return (a[:,:1]+(a-a[:,:1])*s.largo[:,None,None]+s.d).astype(np.float32)
+    def X(s): a=(sc.V[s.ix]+sc.V[s.ix+1])/2; x=(a[:,:1]+(a-a[:,:1])*s.largo[:,None,None]+s.d).astype(np.float32); return x if s.fis is None else x+s.fis
+    def mover(s,f):
+        """(Agustin 20:28 local: barba y cejas "no tienen fisica como el pelo") la misma cuenta que el pelo, a su escala: cada pelo es una varilla con resorte en
+        la raiz, y su frecuencia sube con 1 / largo^2 (la hebra de 20.5 mm de fisica35.py da 6.1 Hz -> 4 mm: 160 Hz, 8 mm: 40 Hz). Tan duro responde al
+        instante: la punta se corre (gravedad vista desde la cabeza - aceleracion de la raiz) / w^2, sin memoria (cada cuadro se puede dibujar solo)."""
+        s.fis=None; x=s.X(); m=np.maximum(s.nn-1,1); tip=x[np.arange(len(x)),m]; t=tip-x[:,0]; Lh=np.maximum(np.linalg.norm(t,axis=1),3e-4); t/=Lh[:,None]
+        w2=(2*np.pi*FREF_BAR*(0.0205/Lh)**2)**2; g_=np.array([0,-9.81,0]); P=lambda i: (x[:,0]-PIV)@HPOSE[min(max(i,0),NF-1)][0].T+PIV+HPOSE[min(max(i,0),NF-1)][1]
+        aw=(P(f+1)-2*P(f)+P(f-1))*FPS**2 if 0<f<NF-1 else np.zeros((len(x),3)); d=((g_-aw)@HPOSE[f][0]-g_)/w2[:,None]; d-=t*(d*t).sum(1,keepdims=True)
+        q=np.linalg.norm(d,axis=1); d*=np.minimum(1,0.35*Lh/np.maximum(q,1e-12))[:,None]; fr=np.clip(np.arange(x.shape[1])[None]/m[:,None],0,1); s.fis=(d[:,None]*((3*fr**2-fr**3)/2)[...,None]).astype(np.float32)
+        return np.linalg.norm(d,axis=1),np.linalg.norm(aw,axis=1)
+FREF_BAR=float(os.environ.get('FREF_BAR','6.1'))                        # Hz de la hebra de 20.5 mm; 0 apaga la fisica de barba y cejas
 RF=Relleno(); RP=Relleno((4,5)); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
 def mkview(nm,kw,R,C,L,face):
     # R, C, L en el espacio de la cabeza (en reposo = mundo). face: imagen ya dibujada (uint8) de esa camara
@@ -259,6 +270,8 @@ FFMPEG=os.environ.get('FFMPEG','ffmpeg')
 for f in range(NF):
     if f%_cn!=_ci or os.path.exists(tmp+'/%04d.jpg'%f): continue
     XF=np.asarray(FR[f],np.float64); XF=np.where(np.arange(M)[None,:,None]<nn[:,None,None],XF,XF[np.arange(Ns),nn-1][:,None]); XF=PH.suavizar(XF.astype(np.float32),HJ.nn,PH.SUAVE).astype(np.float64); YF=HJ(XF)
+    if FREF_BAR>0:
+        _d,_a=RF.mover(f); print('barba y cejas, cuadro %d: sacudon de la raiz p95 %.1f m/s2; punta corrida mm p50 / p95 / max: barba %s  cejas %s  nuca %s'%((f,np.percentile(_a,95))+tuple(np.array2string(np.r_[np.percentile(_d[RF.k==k_],[50,95]),_d[RF.k==k_].max()]*1e3,precision=3) for k_ in (0,2,1))),flush=True)
     if MO is not None: MO.poner(sc,viento37.sudor((f+1)/FPS) if P37 else float(os.environ['SUDOR']),0,(f+1)/FPS+20)
     MAPAS.clear(); out=[]; t_c=time.time()
     if CARAANIM: cara_en((f+1)/FPS+float(os.environ.get('GANI_T0','0')))

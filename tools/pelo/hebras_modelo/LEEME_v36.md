@@ -33,6 +33,19 @@ Cada cambio se compara con sus fotos (`/mnt/project-files/pelo/referencias_agust
 | Cejas en bloque | todos los pelos iguales | 25 % menos pelos, mas finos, tono propio |
 | Noche plana | cuatro reflectores iguales | `luces36.py`: una imagen lineal por luz, pesos 1 / 0.2 / 0.9 / 1.1, fondo de tribuna |
 
+Tercera vuelta (20:20 local, Agustin: "el brillo en el pelo no deberia ser un poco mas?", "tenes que adaptar las fisicas? con el pelo nuevo"):
+
+| Falla | Causa | Arreglo |
+|---|---|---|
+| Peinado chato y peinado al costado (foto 2026: parado, con volumen) | en `strands_v34.npz` la punta del pelo de arriba queda 1 a 4 mm sobre el cuero | `groom36.py` -> `strands_v36.npz`: cada hebra de arriba gira sobre su raiz (`LEVANTA` 38 grados) y se acorta 22 %. Punta a 6 / 11 / 17 mm del cuero. HAY QUE SIMULAR DE NUEVO con `STR=strands_v36.npz` |
+| Pelo al sol apagado tras sacar el azul (p90 0.025, foto 0.034) | demasiada melanina para la luz que entra al pelo | `KCE` 1.5, `HRK` 1.2, `HTRT` 0.3 -> p90 0.037, rojo / azul 1.28 (foto 1.18). Barba x2.0 y cejas x0.93 para que no cambien |
+| Cejas en mancha | la textura de la cara trae la ceja pintada casi negra | `nuca_tex36.py` la aclara a la mitad bajo los pelos |
+| Piel pelada entre patilla y barba | no habia pelos en esa franja | copias cortas y finas de los pelos de abajo de la patilla, apoyadas sobre la piel (clase `Relleno`, `puente`) |
+
+Fisica (20:27 a 20:36 local): `fisica35.py` ahora es la copia v37 (con `PRUEBA37`) + `PARADO` 2.4: las hebras que salen a 30 grados o mas del cuero suben 2.4 veces de frecuencia (7746 hebras, 9.8 Hz). Festejo 1.5 s, alto p50 de las paradas (reposo 12.5 mm): sin `PARADO` 7.1 a 18.6 mm, con `PARADO` 9.2 a 15.9 mm; punta p95 18.8 -> 10.5 mm. Con `strands_v34.npz` casi no cambia nada (casi no hay hebras paradas).
+Barba, cejas y nuca: `Relleno.mover(f)` en `fisica35_video.py`, sin memoria: punta = (gravedad vista desde la cabeza - aceleracion de la raiz) / w^2, con f = `FREF_BAR` 6.1 Hz x (20.5 mm / largo)^2. Medido en el festejo (sacudon 3.5 a 4.5 m/s2): barba p95 0.02 mm (max 0.14), cejas 0.08 (0.17), nuca 0.14 (0.22). `FREF_BAR=0` la apaga.
+Resumen para Agustin: `pelo_v36_nuevo_y_aprendido_20261221.md`.
+
 PASO NUEVO antes de dibujar: `python nuca_tex36.py <textura de la cara> <salida.png>` y usar `FACETEX=<salida.png>`; `fisica35_video.py` busca `<salida>_mascara.png` al lado.
 Del v37 del hilo q6o44g: quedan enganchados `PRUEBA37`, `SUDOR` (viento37 / sudor37) y `PELOSS` (aca vale 2). `CURVA`, `ALISA` y `DESVIO` ya no hacen falta: los reemplazan `curvar`, `suavizar` e `INCL` de `pelo_hijos.py`. Barba, cejas, pestanas y pelusa ya no pasan por el dibujo de `prev4` (`PELOAA`, `KCE_BAR` no les llegan).
 
