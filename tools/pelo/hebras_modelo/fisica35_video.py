@@ -18,7 +18,7 @@ from prev2 import rast, nz, rotm
 import pelo_luz_mov as PL, pelo_hijos as PH; PL.valores_aprobados()
 if os.environ.get('HILOS'): numba.set_num_threads(int(os.environ['HILOS']))       # varios procesos dibujando a la vez: hilos por proceso
 from PIL import Image, ImageDraw, ImageFont
-SIM=sys.argv[1]; OUTV=sys.argv[2]; PW=int(os.environ.get('PW','640')); SS=2
+SIM=sys.argv[1]; OUTV=sys.argv[2]; PW=int(os.environ.get('PW','640')); SS=int(os.environ.get('PELOSS','2'))   # 2 alcanza con el borde de 16 muestras y las capas (v36); el v37 del otro hilo usaba 4
 STR=os.environ.get('STR',_PR+'/tmp/mr/strands_v34.npz'); FILL=os.environ.get('FILL',_PR+'/tmp/mr/fill_v25c.npz')
 FR=np.load(SIM+'/frames.npy',mmap_mode='r'); HD=np.load(SIM+'/head.npy') if os.path.exists(SIM+'/head.npy') else None; NF,Ns,M,_=FR.shape; FPS=30
 VW=[('tres cuartos',dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=1500,cy=1.745,cz=0.02)),
@@ -95,6 +95,9 @@ class Relleno:
         s.SA[c_]*=(0.7*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)
         # nuca (igual que en pelo_hijos): sin la punta en V
         q=np.flatnonzero(s.k==1); un=np.clip((raiz[q,1]-PH.NUCA_Y)/0.016,0,1); un=np.where(raiz[q,2]<0.02,un*un*(3-2*un),1.0); s.largo[q]*=0.5+0.5*un; s.HW[q]*=((0.4+0.6*un)*(g.random(len(q))<0.08+0.92*un))[:,None]
+        # patillas: el pelo se pierde hacia abajo delante de la oreja y la barba arranca de a poco a la altura del lobulo
+        for kk_,uu in ((1,np.clip((raiz[:,1]-PH.PATILLA_Y)/0.040,0,1)),(0,np.clip((PH.PATILLA_Y-0.015-raiz[:,1])/0.030,0,1))):
+            q=np.flatnonzero((s.k==kk_)&(np.abs(raiz[:,0])>0.055)&(raiz[:,2]>0.045)); v_=uu[q]; v_=1-(1-v_*v_*(3-2*v_))*np.clip((raiz[q,2]-0.045)/0.015,0,1); s.largo[q]*=0.45+0.55*v_; s.HW[q]*=((0.45+0.55*v_)*(g.random(len(q))<0.45+0.55*v_))[:,None]
     def X(s): a=(sc.V[s.ix]+sc.V[s.ix+1])/2; return (a[:,:1]+(a-a[:,:1])*s.largo[:,None,None]+s.d).astype(np.float32)
 RF=Relleno(); RP=Relleno((4,5)); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
 def mkview(nm,kw,R,C,L,face):
@@ -224,7 +227,12 @@ _rotm0=prev4.rotm
 if PERFRAME:
     for v in views:
         _bk=dict(v['kw']); _bk['cy']+=500.0; v['bg']=prev4.render(sc,W=PW,H=PW,ss=1,**_bk).astype(np.float32)/255   # solo fondo: la toma corrida 500 m hacia arriba (corrida 50 m de costado, de perfil se veia la cabeza chiquita al fondo)
+# (v37, hilo q6o44g) prueba de viento por etapas, sol que gira y piel que transpira: se enganchan aca tal cual estaban en su copia
+P37=os.environ.get('PRUEBA37','0')=='1'; MO=None
+if P37: import viento37; HD=None
+if P37 or os.environ.get('SUDOR'): import sudor37; MO=sudor37.Mojado(os.path.join(os.path.dirname(os.path.abspath(__file__)),'mojado_messi.npz'))
 def view_now(v,f):
+    if P37: a_,e_=viento37.sol((f+1)/FPS); v=dict(v,Lw=sunL(dict(sunAz=a_,sunEl=e_)))
     Rh,ph=HPOSE[f]; Rc=v['Rw']@Rh; Cc=(v['Cw'][f]-PIV-ph)@Rh+PIV; Lc=v['Lw']@Rh   # camara y sol pasados al espacio de la cabeza
     kw=dict(v['kw']); kw['sunEl']=float(np.degrees(np.arcsin(np.clip(Lc[1],-1,1)))); kw['sunAz']=float(np.degrees(np.arctan2(Lc[0],Lc[2])))
     kw.pop('cy'); kw.pop('cz'); kw.pop('cx',None)
@@ -244,7 +252,9 @@ _ci,_cn=[int(x) for x in os.environ.get('CUADROS','0/1').split('/')]
 FFMPEG=os.environ.get('FFMPEG','ffmpeg')
 for f in range(NF):
     if f%_cn!=_ci or os.path.exists(tmp+'/%04d.jpg'%f): continue
-    XF=np.asarray(FR[f],np.float64); XF=np.where(np.arange(M)[None,:,None]<nn[:,None,None],XF,XF[np.arange(Ns),nn-1][:,None]); XF=PH.suavizar(XF.astype(np.float32),HJ.nn,PH.SUAVE).astype(np.float64); YF=HJ(XF); MAPAS.clear(); out=[]; t_c=time.time()
+    XF=np.asarray(FR[f],np.float64); XF=np.where(np.arange(M)[None,:,None]<nn[:,None,None],XF,XF[np.arange(Ns),nn-1][:,None]); XF=PH.suavizar(XF.astype(np.float32),HJ.nn,PH.SUAVE).astype(np.float64); YF=HJ(XF)
+    if MO is not None: MO.poner(sc,viento37.sudor((f+1)/FPS) if P37 else float(os.environ['SUDOR']),0,(f+1)/FPS+20)
+    MAPAS.clear(); out=[]; t_c=time.time()
     if CARAANIM: cara_en((f+1)/FPS+float(os.environ.get('GANI_T0','0')))
     vnow=[view_now(v0,f) for v0 in views] if PERFRAME else views
     for v in vnow:
@@ -273,7 +283,7 @@ for f in range(NF):
                 if L_>2: d.line((ox,oy,ox+dx,oy+dy),fill=col,width=3); d.ellipse((ox+dx-4,oy+dy-4,ox+dx+4,oy+dy+4),fill=col)
             d.ellipse((ox-3,oy-3,ox+3,oy+3),fill=(255,255,255))
         d.text((12,PW-50),'verde: hacia donde va la cabeza (%.1f m/s)   naranja: hacia donde la inercia empuja el pelo'%np.linalg.norm(vh),fill=(230,230,230),font=F2)
-    d.text((12,10),'%.2f s  %s'%(t,phase(t)),fill=(255,255,255),font=F1)
+    d.text((12,10),'%.2f s  %s'%(t,viento37.texto(t) if P37 else phase(t)),fill=(255,255,255),font=F1)
     d.text((12,PW-26),'Vista previa mia (no es captura del juego). '+('La cabeza se mueve como en el gani; la camara la sigue (suave) y el sol queda fijo.' if CAMSIGUE else 'Camara y luz siguen a la cabeza: se ve cuanto se mueve el pelo respecto de ella.'),fill=(230,230,230),font=F2)
     fr.save(tmp+'/%04d.tmp.jpg'%f,quality=92); os.replace(tmp+'/%04d.tmp.jpg'%f,tmp+'/%04d.jpg'%f)
     print('cuadro',f,NF,'%.0f s'%(time.time()-t_c),flush=True)

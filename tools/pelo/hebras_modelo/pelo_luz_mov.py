@@ -164,7 +164,7 @@ class Rebote:
 def tangentes(X,VAL):
     T=nz(np.diff(X,axis=1)); T=np.concatenate([T,T[:,-1:]],1); u=np.zeros(VAL.shape,bool); u[:,:-1]=VAL[:,:-1]&~VAL[:,1:]; u[:,-1]=VAL[:,-1]     # la punta sigue al tramo anterior
     i,j=np.nonzero(u); T[i,j]=T[i,np.maximum(j-1,0)]; return np.where(VAL[...,None],T,[0,1.0,0]).astype(np.float32)
-AMBH=float(os.environ.get('AMBH','1.6')); AMBNEU=float(os.environ.get('AMBNEU','0.6'))          # v36: medido contra las fotos (pelo en sombra ~1/5 del claro de la piel, gris neutro, no azul)
+AMBH=float(os.environ.get('AMBH','1.6')); AMBNEU=float(os.environ.get('AMBNEU','0.9'))          # v36: medido contra las fotos (pelo en sombra ~1/5 del claro de la piel, gris neutro, no azul)
 # v35: AMBH=0.65, AMBNEU=0:                                            # ajustado para que el pelo en sombra mida lo mismo que en la imagen aprobada (daba 1.55 veces mas)
 @numba.njit(parallel=True,cache=True)
 def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc,amb,neu):

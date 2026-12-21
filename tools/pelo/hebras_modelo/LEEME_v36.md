@@ -18,4 +18,22 @@ En la nube: 45 a 56 s por cuadro con 2 vistas y dos procesos. Sin probar en la p
 
 Correr: igual que v35. HRK, HTRT, HROUGH y KCE los fija `pelo_luz_mov.py` aunque el lanzador mande los de v35 (para probar otros: HRK_V36, etc.). Los `rebote_reposo_*.npz` de v35 sirven.
 
-Falta: borde de la barba muy marcado, cejas oscuras y parejas, contorno liso, punto negro en la coronilla.
+## Segunda vuelta (21/12 noche, regla de Agustin: "busca fotorealismo")
+
+Cada cambio se compara con sus fotos (`/mnt/project-files/pelo/referencias_agustin_20261221`), mismo angulo y luz.
+
+| Falla | Causa | Arreglo |
+|---|---|---|
+| Contraluz rubio casi blanco | la luz cruzaba el pelo sin tenirse lo suficiente | `KTT` 0.34 (cuanta cruza) y `KABS` 2.5 (cuanto la tine), fijos en `pelo_luz_mov.LUZ` |
+| Brillo azulado arriba (rojo / azul 0.65, foto 1.18) | reflejo del cielo sin neutralizar | `AMBNEU` 0.9 -> 1.13 |
+| Franjas horizontales en la nuca y los costados, con cualquier luz | las raices vienen en hileras y en mechones de ~3 mm (tarjetas del juego) | `FILAS` 3 mm: cada pelo corto se corre sobre el cuero, y largos mas variados |
+| Nuca en punta en V | estaba en las hebras, en la textura de la cara y en la sombra horneada (`own`, canal azul) | `NUCA_Y` 1.640 + `nuca_tex36.py` (textura nueva y `_mascara.png`) |
+| Patilla maciza hasta la barba | idem: hebras, relleno y textura | `PATILLA_Y` 1.688: se pierde de a poco delante de la oreja |
+| Barba color paja y pareja | poca melanina, 18 % de canas, todos los pelos iguales | melanina x1.5, `GRIS_BAR36` 0.07, menton doble, largos y gruesos mezclados. Mide 0.25 de la piel, como la foto |
+| Cejas en bloque | todos los pelos iguales | 25 % menos pelos, mas finos, tono propio |
+| Noche plana | cuatro reflectores iguales | `luces36.py`: una imagen lineal por luz, pesos 1 / 0.2 / 0.9 / 1.1, fondo de tribuna |
+
+PASO NUEVO antes de dibujar: `python nuca_tex36.py <textura de la cara> <salida.png>` y usar `FACETEX=<salida.png>`; `fisica35_video.py` busca `<salida>_mascara.png` al lado.
+Del v37 del hilo q6o44g: quedan enganchados `PRUEBA37`, `SUDOR` (viento37 / sudor37) y `PELOSS` (aca vale 2). `CURVA`, `ALISA` y `DESVIO` ya no hacen falta: los reemplazan `curvar`, `suavizar` e `INCL` de `pelo_hijos.py`. Barba, cejas, pestanas y pelusa ya no pasan por el dibujo de `prev4` (`PELOAA`, `KCE_BAR` no les llegan).
+
+Falta: el peinado es mas largo y chato que en las fotos 2026, cejas algo macizas (la textura de abajo es oscura), hueco de piel entre patilla y barba, probar en la placa.

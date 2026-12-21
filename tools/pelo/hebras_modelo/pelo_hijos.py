@@ -17,6 +17,7 @@ INCL=float(os.environ.get('INCL','0.16')); TONOV=float(os.environ.get('TONOV','0
 ANCHOMAX=float(os.environ.get('ANCHOMAX','360'))*1e-6                         # habia hebras de 0.65 mm: en el borde de la frente se veian como un peine negro
 REMOLINO=np.array([-0.0061,1.7846,-0.0045])                            # centro del remolino de Messi (m, espacio de la cabeza)
 PARADAS=float(os.environ.get('PARADAS','0.08'))
+PATILLA_Y=float(os.environ.get('PATILLA_Y','1.688'))                  # altura donde la patilla ya casi no tiene pelo (m)
 FILAS=float(os.environ.get('FILAS','3.0'))*1e-3; NUCA_Y=float(os.environ.get('NUCA_Y','1.640'))
 MECHON=float(os.environ.get('MECHON','2.3'))*1e-3
 GRISP=float(os.environ.get('GRISP','0.30')); AZULP=float(os.environ.get('AZULP','0.6'))                               # las fotos: el claro del pelo es marron apagado (R/B ~1.1), el modelo daba naranja (1.7)
@@ -97,6 +98,8 @@ class Hijos:
         s.ll*=(1-0.25*corto*g.random(n)).astype(np.float32)
         # nuca: el nacimiento terminaba en una punta en V de ~2 cm; en las fotos baja parejo y se pierde de a poco (pelos mas cortos, finos y ralos)
         un=np.clip((root[:,1]-NUCA_Y)/0.016,0,1); un=np.where(root[:,2]<0.02,un*un*(3-2*un),1.0)[P]; s.ll*=(0.5+0.5*un).astype(np.float32); s.nuca=((0.4+0.6*un)*(g.random(n)<0.08+0.92*un)).astype(np.float32)
+        # patillas: delante de la oreja el pelo se pierde de a poco hacia abajo (fotos 2026)
+        upa=np.clip((root[:,1]-PATILLA_Y)/0.040,0,1); upa=(1-(1-upa*upa*(3-2*upa))*np.clip((root[:,2]-0.045)/0.015,0,1)*(np.abs(root[:,0])>0.055))[P]; s.ll*=(1-0.6*(1-upa)*g.random(n)).astype(np.float32); s.nuca*=((0.45+0.55*upa)*(g.random(n)<0.45+0.55*upa)).astype(np.float32)
         s.fa=g.uniform(0,6.28,n).astype(np.float32)
         r=np.exp(g.normal(0,mezcla,(Ns,nh))) if nh>1 else np.ones((Ns,1)); r/=r.sum(1,keepdims=True); s.parte=r.ravel().astype(np.float32)          # suma 1 por hebra
         u_=np.clip((s.frac-0.7)/0.3,0,1); s.HW=(np.minimum(HW,ANCHOMAX/2)*(1-0.6*u_)*np.clip(0.55+3*s.frac,0,1))[P]*(s.parte*(1-0.5*eb)*np.where((eb>0.3)&(g.random(n)<0.35),0.02,1)*s.nuca)[:,None]; s.VAL=VAL[P]; s.grosor=s.parte*nh                                                                              # 1 = pelo medio
