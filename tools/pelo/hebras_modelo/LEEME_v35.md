@@ -32,6 +32,10 @@ Dibujo contra la imagen aprobada (quieto, pelo de arriba): RGB 44 37 36 contra 4
 Al correr la camara 0.1 pixel por cuadro: 0.37 niveles de titileo contra 1.9 del dibujo anterior.
 Costo (nube, 4 nucleos, sin placa, 3 vistas de 560 px): 100-110 s por cuadro y 5.4 GB de RAM por proceso.
 
+## Cambios en el video fuera del pelo
+- El parpadeo salia al reves (cerrado al empezar y al terminar, abierto en el medio): el clip es aditivo respecto de su primer cuadro. Corregido en `fisica35_video.py`.
+- La vista de cerca sigue mas pegada a la cabeza (CAMSUAVE x 0.35): con el zoom la cabeza se salia del cuadro.
+
 ## Posibles errores
 - Con viento de 12 m/s las puntas se hunden hasta 3 mm en la simulacion; el dibujo las saca a la piel (pueden verse apoyadas).
 - El borde claro de los costados (rayas verticales) sigue: viene del peinado / textura, no de la fisica.

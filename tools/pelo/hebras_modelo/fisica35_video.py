@@ -66,6 +66,12 @@ CARAANIM=os.environ.get('CARAANIM','1')=='1' and bool(os.environ.get('HEAD_GANI'
 if CARAANIM:
     import cara_pose as CP
     DEF=CP.Deform(sc.V,[FILL]); CL_S=CP.Clip(CP.SMILE); CL_B=CP.Clip(CP.BLINK); V_REST=sc.V.copy()
+    # (v35) el parpadeo salia al reves (ojos cerrados al empezar y al terminar, abiertos en el medio): el clip es aditivo y su primer cuadro es el
+    # ojo ABIERTO. Se toma cada clave respecto del primer cuadro (en los parpados al reves, porque cara_pose les invierte el giro).
+    _cj=lambda q:np.array([-q[0],-q[1],-q[2],q[3]])
+    for n_,(R_,P_) in CL_B.TR.items():
+        if R_: k0=R_[0][1]; R_[:]=[(f_,CP.qmul(_cj(q_),k0) if 'eyelid' in n_ else CP.qmul(_cj(k0),q_)) for f_,q_ in R_]
+        if P_: p0_=P_[0][1]; P_[:]=[(f_,q_-p0_) for f_,q_ in P_]
     def cara_en(t):
         sc.V=DEF(CP.capas_en(t,CL_S,CL_B)); prev4.prep(sc); sc._hao=(None,)
     print('cara animada: %s (%d cuadros) + parpadeo (%d)'%(os.path.basename(CP.SMILE),CL_S.n,CL_B.n),flush=True)
@@ -138,11 +144,11 @@ if CAMSIGUE:
         ft=np.clip(G0*30+t*30,0,len(_HP)-1.001); i=int(ft); a=ft-i
         return _qmat(GB.qslerp(tuple(_HQ[i]),tuple(_HQ[i+1]),a))@_R0.T, _HP[i]*(1-a)+_HP[i+1]*a-_P0
     HPOSE=[head_at((f+1)/FPS) for f in range(NF)]                      # el cuadro f de la simulacion es el estado en t=(f+1)/30
-    CSU=float(os.environ.get('CAMSUAVE','0.15'))*FPS
+    CSU=float(os.environ.get('CAMSUAVE','0.15'))*FPS                    # la vista de cerca sigue mas pegada: con 3 veces de zoom la cabeza se salia del cuadro
     for v in views:
         tg=np.array([(v['C']-PIV)@Rh.T+PIV+ph for Rh,ph in HPOSE])     # el centro de la toma, llevado con la cabeza (mundo)
         _pd=int(4*CSU)+1; _k=np.arange(_pd,0,-1)[:,None]; tgx=np.r_[tg[0]-_k*(tg[1]-tg[0]),tg,tg[-1]+_k[::-1]*(tg[-1]-tg[-2])]
-        v['Cw']=_gf(tgx,CSU,axis=0)[_pd:-_pd]; v['Rw']=v['R']; v['Lw']=v['L']
+        v['Cw']=_gf(tgx,CSU*(0.35 if v['nm']=='de cerca' else 1),axis=0)[_pd:-_pd]; v['Rw']=v['R']; v['Lw']=v['L']
         print('camara %s: la cabeza se corre del centro de la toma hasta %.0f mm'%(v['nm'],1000*np.linalg.norm(tg-v['Cw'],axis=1).max()),flush=True)
 _rotm0=prev4.rotm
 if PERFRAME:
