@@ -116,6 +116,27 @@ template<class T11> static bool Share(ID3D12Resource* r, T11** out) {
     if (FAILED(hr) || !*out) { Log("rayos: el D3D11 del juego no pudo abrir el recurso compartido (0x%08x)", (unsigned)hr); return false; }
     return true;
 }
+// (21/12) compartir AL REVES. En la PC de Agustin el D3D11 del juego no abre NINGUN recurso creado en D3D12 (buffer el 19/12, textura
+// el 20/12: 0x80070057 las dos veces; la cerca compartida si abre). Ahora la textura la crea el D3D11 (SHARED_NTHANDLE | SHARED) y el
+// D3D12 la abre con OpenSharedHandle, el camino que usan D3D11On12 y los capturadores. Si el D3D12 la abre sin acceso simultaneo, la
+// mascara (UAV en D3D12) lleva barreras explicitas COMMON <-> UNORDERED_ACCESS alrededor del Dispatch (s_maskBar).
+static bool s_maskBar = false;
+static bool Shared11(const D3D11_TEXTURE2D_DESC& d0, ID3D11Texture2D** out11, ID3D12Resource** out12, const char* what, bool* sim) {
+    D3D11_TEXTURE2D_DESC d = d0; d.MiscFlags |= D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED;
+    HRESULT hr = g_dev.dev->CreateTexture2D(&d, nullptr, out11);
+    if (FAILED(hr) || !*out11) { Log("rayos: %s: el D3D11 no pudo crear la textura compartida (0x%08x)", what, (unsigned)hr); return false; }
+    IDXGIResource1* r1 = nullptr; HANDLE h = nullptr;
+    hr = (*out11)->QueryInterface(__uuidof(IDXGIResource1), (void**)&r1);
+    if (SUCCEEDED(hr) && r1) { hr = r1->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr, &h); r1->Release(); }
+    if (FAILED(hr) || !h) { Log("rayos: %s: el D3D11 no pudo dar el handle compartido (0x%08x)", what, (unsigned)hr); SafeRel(*out11); return false; }
+    hr = s_d12->OpenSharedHandle(h, __uuidof(ID3D12Resource), (void**)out12);
+    CloseHandle(h);
+    if (FAILED(hr) || !*out12) { Log("rayos: %s: el D3D12 no pudo abrir la textura del D3D11 (0x%08x)", what, (unsigned)hr); SafeRel(*out11); return false; }
+    const D3D12_RESOURCE_DESC rd = (*out12)->GetDesc();
+    const bool s = (rd.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) != 0; if (sim) *sim = s;
+    Log("rayos: %s compartida al reves (la crea el D3D11, la abre el D3D12): %ux%u, acceso simultaneo %s, flags 0x%x", what, (unsigned)rd.Width, rd.Height, s ? "si" : "NO", (unsigned)rd.Flags);
+    return true;
+}
 
 static bool InitD3D12() {
 #ifndef PES_HAVE_RTCS
@@ -138,6 +159,9 @@ static bool InitD3D12() {
     hr = pCreate(ad, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device5), (void**)&s_d12);
     ad->Release();
     if (FAILED(hr) || !s_d12) { Fail("D3D12CreateDevice", hr); return false; }
+    { const LUID l12 = s_d12->GetAdapterLuid();   // (21/12) misma placa los dos? (si no, nada compartido abre)
+      Log("rayos: placa del juego \"%ls\" (LUID %08x:%08x), placa del D3D12 LUID %08x:%08x%s", adesc.Description, (unsigned)adesc.AdapterLuid.HighPart, (unsigned)adesc.AdapterLuid.LowPart,
+          (unsigned)l12.HighPart, (unsigned)l12.LowPart, (l12.HighPart == adesc.AdapterLuid.HighPart && l12.LowPart == adesc.AdapterLuid.LowPart) ? "" : "  <<< DISTINTAS"); }
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5{};
     if (FAILED(s_d12->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5)) || o5.RaytracingTier < D3D12_RAYTRACING_TIER_1_1) { Fail("la placa no tiene DXR 1.1 (RayQuery)", E_FAIL); return false; }
     ID3D11Device5* d5 = nullptr;
@@ -182,8 +206,14 @@ static bool InitD3D12() {
       D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = kGeoW; rd.Height = kGeoRows; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
       rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN; rd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
       rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-      hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_geoTex12);
-      if (FAILED(hr) || !Share(s_geoTex12, &s_geoTex11) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_geoTex11, nullptr, &s_geoUAV))) { Fail("textura de geometria compartida", hr); return false; } }
+      D3D11_TEXTURE2D_DESC td{}; td.Width = kGeoW; td.Height = kGeoRows; td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+      td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
+      bool ok = Shared11(td, &s_geoTex11, &s_geoTex12, "textura de geometria", nullptr);   // (21/12) primero al reves
+      if (!ok) {   // como antes: la crea el D3D12
+          hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_geoTex12);
+          ok = SUCCEEDED(hr) && Share(s_geoTex12, &s_geoTex11);
+      }
+      if (!ok || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_geoTex11, nullptr, &s_geoUAV))) { Fail("textura de geometria compartida", hr); return false; } }
     // escena de rayos: tamanos para el tope de triangulos
     D3D12_RAYTRACING_GEOMETRY_DESC gd{}; gd.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES; gd.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT; gd.Triangles.VertexCount = kMaxVerts; gd.Triangles.VertexBuffer.StrideInBytes = kStride;
@@ -261,11 +291,22 @@ static bool EnsureScreen(UINT w, UINT h) {
     D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = w; rd.Height = h; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
     rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     rd.Format = DXGI_FORMAT_R32_FLOAT; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-    HRESULT hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_depth12);
-    if (FAILED(hr) || !Share(s_depth12, &s_depth11) || FAILED(g_dev.dev->CreateRenderTargetView(s_depth11, nullptr, &s_depthRTV))) { Fail("profundidad compartida", hr); return false; }
+    // (21/12) primero al reves (la crea el D3D11); si falla, como antes (la crea el D3D12)
+    D3D11_TEXTURE2D_DESC td{}; td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT;
+    td.Format = DXGI_FORMAT_R32_FLOAT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    HRESULT hr = S_OK;
+    bool ok = Shared11(td, &s_depth11, &s_depth12, "profundidad", nullptr);
+    if (!ok) { hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_depth12);
+               ok = SUCCEEDED(hr) && Share(s_depth12, &s_depth11); }
+    if (!ok || FAILED(g_dev.dev->CreateRenderTargetView(s_depth11, nullptr, &s_depthRTV))) { Fail("profundidad compartida", hr); return false; }
     rd.Format = DXGI_FORMAT_R8_UNORM; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-    hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_mask12);
-    if (FAILED(hr) || !Share(s_mask12, &s_mask11) || FAILED(g_dev.dev->CreateShaderResourceView(s_mask11, nullptr, &s_maskSRV))) { Fail("mascara compartida", hr); return false; }
+    td.Format = DXGI_FORMAT_R8_UNORM; td.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
+    bool sim = true;
+    ok = Shared11(td, &s_mask11, &s_mask12, "mascara", &sim);
+    if (!ok) { sim = true; hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_mask12);
+               ok = SUCCEEDED(hr) && Share(s_mask12, &s_mask11); }
+    s_maskBar = !sim;
+    if (!ok || FAILED(g_dev.dev->CreateShaderResourceView(s_mask11, nullptr, &s_maskSRV))) { Fail("mascara compartida", hr); return false; }
     D3D12_CPU_DESCRIPTOR_HANDLE c0 = s_heap->GetCPUDescriptorHandleForHeapStart(), c1 = c0; c1.ptr += s_descInc;
     D3D12_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32_FLOAT; sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; sv.Texture2D.MipLevels = 1;
     s_d12->CreateShaderResourceView(s_depth12, &sv, c0);
@@ -355,7 +396,10 @@ static bool RunTrace(UINT verts) {
     L->SetComputeRootShaderResourceView(1, s_tlas->GetGPUVirtualAddress());
     L->SetComputeRootShaderResourceView(2, s_geo12->GetGPUVirtualAddress());
     L->SetComputeRootDescriptorTable(3, s_heap->GetGPUDescriptorHandleForHeapStart());
+    D3D12_RESOURCE_BARRIER mb{}; mb.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; mb.Transition.pResource = s_mask12; mb.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    if (s_maskBar) { mb.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON; mb.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS; L->ResourceBarrier(1, &mb); }
     L->Dispatch((s_w + 7) / 8, (s_h + 7) / 8, 1);
+    if (s_maskBar) { mb.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS; mb.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON; L->ResourceBarrier(1, &mb); }
     if (s_qheap) { L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 2 + 1); if (s_qread) L->ResolveQueryData(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 2, 2, s_qread, ix * 2 * sizeof(UINT64)); }
     if (FAILED(hr = L->Close())) { Fail("Close de la lista D3D12", hr); return false; }
     // D3D11 -> D3D12 -> D3D11
