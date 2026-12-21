@@ -285,9 +285,10 @@ def pel_vis(V,L,sh,mm_eq):
     return (1-sm_(0.35,0.7,mm_eq))*sm_(0.4,0.8,bk)*sm_(0.05,0.5,sh)
 def sm_(a,b,x):
     t=np.clip((np.asarray(x,np.float32)-a)/(b-a),0,1); return t*t*(3-2*t)
-def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True):
-    W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([0,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
+def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True,cx=0.0):
+    W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([cx,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
     S=sc.proj(R,C,dist,fpx,W,H); zb,tid,bc=rast(S[F,0],S[F,1],S[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,H,0.35)
+    sc.dbg_tid=tid
     b=np.concatenate([bc,1-bc.sum(2,keepdims=True)],2); t=np.maximum(tid,0); f=F[t]
     itp=lambda A:A[f[...,0]]*b[...,0:1]+A[f[...,1]]*b[...,1:2]+A[f[...,2]]*b[...,2:3]
     uv=itp(sc.UV).astype(np.float32); uv2=itp(sc.UV2).astype(np.float32); N=nz(itp(sc.N)); P=itp(sc.V); m=tid>=0
@@ -373,7 +374,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'hmod',0):                             # luz del pelo con la cuenta del mod (pes_hair_bsdf.hlsli PesHairLight); hmod 2 = con la translucidez real (w645)
         if sc.hmod==5:                                   # (21/12) dispersion doble + mapa de opacidad + melanina (hair_light3)
             shSk=pcss(zls,lx,ly,lz,np.abs(nl)*0+0.6,sfp,rot); hm_=ishair
+            if os.environ.get('NOSKSH')=='1': shSk=np.ones_like(shSk)   # prueba: sin la sombra de la cabeza sobre el pelo
             sunH=np.zeros(m.shape+(3,),np.float32); sunH[hm_]=hair_light3(Tn[hm_],N[hm_],Vw[hm_],L,saH,jitA[hm_],shSk[hm_],nS[hm_])
+            sc.dbg_parts=dict(T=Tn,N=N,nS=nS,shSk=shSk,sun=sunH,hm=hm_)
             Ld=nz(np.array([0.15,1.0,0.25])); domU=hair_dom(sc,Ld,C); nU=np.zeros(m.shape,np.float32); nU[hm_]=domU(P[hm_])
             afH=np.stack([np.interp(saH[:,i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],-1).astype(np.float32)
             ambC=np.ones(m.shape+(3,),np.float32); ambC[hm_]=np.exp(-0.5*nU[hm_][:,None]*(1-afH))   # el cielo tambien cruza pelos (de arriba)
@@ -382,6 +385,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             # lados: a_f + a_b de un pelo opaco en la tabla). En pelo oscuro el reflejo pesa mas que el color: por eso se ve castano y no rojo.
             kRA=float(os.environ.get('KRA','0.14')); rA=(dual_tab()['af'][-1]+dual_tab()['ab'][-1])/0.082*kRA
             colH=sunH*sunc+(hms+rA)*Ea*1.6*ambC
+            _dp=os.environ.get('DBGPART','')
+            if _dp=='sun': colH=sunH*sunc
+            elif _dp=='amb': colH=(hms+rA)*Ea*1.6*ambC
             if sc.PEL.any() and os.environ.get('PELF','1')=='1':
                 ispel=ispelA; sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True); sc._pel=(ispel,sP*sunc+hc*Ea*0.25,pel_vis(Vw,L,shSk,mmpx*ss*W0/1920))
         elif sc.hmod==4:                                   # (20/12) luz del pelo fisica (hair_light2): sombra del sol solo por la PIEL + pelos cruzados
@@ -464,6 +470,9 @@ VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,c
        'frente_y_nariz':dict(yaw=16,pitch=-5,sunAz=-34,sunEl=48,fpx=3300,cy=1.725,cz=0.10),
        'ojos_de_cerca':dict(yaw=10,pitch=-2,sunAz=-38,sunEl=50,fpx=5600,cy=1.705,cz=0.12),
        'ojos_sol_bajo_de_frente':dict(yaw=10,pitch=-2,sunAz=-22,sunEl=20,fpx=5600,cy=1.705,cz=0.12),
+       'ojo_frente_cerca':dict(yaw=6,pitch=-2,sunAz=-30,sunEl=32,fpx=11000,cx=-0.032,cy=1.704,cz=0.15),    # (21/12) pestanas de un ojo
+       'ojo_tres_cuartos_cerca':dict(yaw=-42,pitch=-3,sunAz=-50,sunEl=32,fpx=10000,cx=-0.032,cy=1.704,cz=0.15),
+       'ojo_perfil_cerca':dict(yaw=-82,pitch=-2,sunAz=-60,sunEl=30,fpx=9000,cx=-0.040,cy=1.704,cz=0.14),
        'perfil_sol_bajo':dict(yaw=-74,pitch=-2,sunAz=-128,sunEl=16,fpx=1900,cy=1.685,cz=0.04,expo=0.6)}
 if __name__=='__main__':
     import os; from PIL import Image

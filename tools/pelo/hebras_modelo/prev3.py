@@ -25,8 +25,10 @@ class Scene:
             v,d,f=sphere(c,ER); parts.append((dict(pos=v,nrm=np.hstack([d,np.ones((len(d),1))]),uv=np.zeros((len(v),2)),faces=f),2,0))
         if not news: parts.append((hm(0),1,1))
         pel=[]                                                     # (21/12) caras de pelusa (relleno kind 4 / 5, pelusa18.py)
+        newsP=[]
         for nw in news:
             D=np.load(nw); parts.append((dict(pos=D['V'],nrm=D['N'],uv=D['UV'],uv2=D['UV2'],faces=D['F']),1,1)); pel.append((len(parts)-1,(D['kind'][D['F'][:,0]]>=4) if 'kind' in D.files else None))
+            newsP.append(len(parts)-1)
         V=[];N=[];U=[];U2=[];F=[];K=[];M=[];o=0
         for m,t,k in parts:
             V.append(m['pos']);N.append(m['nrm'][:,:3]);U.append(m['uv']);U2.append(m.get('uv2',m['uv']));F.append(m['faces']+o);K.append(np.full(len(m['faces']),k));M.append(np.full(len(m['faces']),t));o+=len(m['pos'])
@@ -38,12 +40,22 @@ class Scene:
         for pi,_ in pel:
             D=np.load(news[[i for i,(q,_) in enumerate(pel) if q==pi][0]])
             if 'kind' in D.files: s.KND[oF[pi]:oF[pi+1]]=D['kind'][D['F'][:,0]]
-        s.hair=np.array(Image.open(O+'hair_parts_bsm_alp.png')); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
-        _ir='/mnt/project-files/instalar/20261214_ojos_iris/png_para_mirar/eye_color_sub_01_brown.png'
+        s.hair=np.array(Image.open(os.environ.get('HAIRTEX',O+'hair_parts_bsm_alp.png'))); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
+        _ir=os.environ.get('IRISTEX','/mnt/project-files/instalar/20261215_ojo_messi_textura/iris_messi_1024.png')
         s.iris=np.array(Image.open(_ir).convert('RGB')) if os.path.exists(_ir) else np.full((256,256,3),(96,62,38),np.uint8)   # (19/12) sin el archivo: iris castano liso
         p0,p1,p2=s.V[s.F[:,0]],s.V[s.F[:,1]],s.V[s.F[:,2]]; a0,a1,a2=s.UV[s.F[:,0]],s.UV[s.F[:,1]],s.UV[s.F[:,2]]
         e1,e2=p1-p0,p2-p0; d1,d2=a1-a0,a2-a0; det=d1[:,0]*d2[:,1]-d1[:,1]*d2[:,0]; det=np.where(np.abs(det)<1e-14,1e-14,det)
         s.Pv=nz((e2*d1[:,0:1]-e1*d2[:,0:1])/det[:,None])
+        # (21/12) en las HEBRAS (cabeza y relleno) la direccion del pelo NO sale de la UV: tenian la UV de las tarjetas viejas, con el eje v
+        # girado o dado vuelta segun la tarjeta, y grupos enteros de hebras se iluminaban como si fueran de costado (TEJAS atras y en la
+        # nuca). Como en el juego (tangente del vertice), la direccion sale de la geometria: en la cinta [b, b+2, b+1] / [b+1, b+2, b+3] el
+        # lado que une dos vertices con 2 de diferencia va de la raiz a la punta.
+        for pi in newsP:
+            fr=slice(oF[pi],oF[pi+1]); Fq=s.F[fr]; best=np.zeros((len(Fq),3))
+            for i_,j_ in ((0,1),(0,2),(1,2)):
+                dd=Fq[:,j_]-Fq[:,i_]; ok=np.abs(dd)==2; lo=np.where(dd>0,Fq[:,i_],Fq[:,j_]); hi=np.where(dd>0,Fq[:,j_],Fq[:,i_])
+                best=np.where(ok[:,None],s.V[hi]-s.V[lo],best)
+            s.Pv[fr]=np.where((np.linalg.norm(best,axis=1)>1e-9)[:,None],nz(best),s.Pv[fr])
         s.ah=np.ascontiguousarray(s.hair[...,3].astype(np.float32)/255); s.af=np.ascontiguousarray(s.face[...,3].astype(np.float32)/255)
     def proj(s,R,C,dist,fpx,W,H,ortho=False):
         q=(s.V-C)@R.T; zc=dist-q[:,2]; k=fpx/dist if ortho else fpx/zc

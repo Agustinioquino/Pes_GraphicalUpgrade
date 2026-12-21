@@ -51,6 +51,12 @@ _U = np.stack([np.sin(_LO) * np.cos(_LA), np.sin(_LA), -np.cos(_LO) * np.cos(_LA
 _loc, _ir, _ = SKH.ray.intersects_location(np.tile(C0, (len(_U), 1)), _U, multiple_hits=True)
 _dh = np.linalg.norm(_loc - C0, axis=1); _R = np.zeros(len(_U)); np.maximum.at(_R, _ir, np.where(_dh < 0.16, _dh, 0)); _R = _R.reshape(_LA.shape)
 _j = distance_transform_edt(_R <= 0, return_distances=False, return_indices=True); RGRID = _R[_j[0], _j[1]]      # agujeros (oreja, cuello): el vecino
+# (21/12) la piel de la cabeza es de pocos poligonos (caras planas de ~1 cm atras): las hebras seguian ese radio y el peinado quedaba
+# FACETADO (tejas con bordes oscuros atras y en la nuca). El radio que siguen las capas se suaviza (~4 grados = ~6 mm); que no entren
+# en la piel lo siguen asegurando la raiz en la piel exacta y el empuje de abajo (1.2 mm contra los triangulos).
+from scipy.ndimage import gaussian_filter1d
+for _i, _a in enumerate(_la): RGRID[_i] = gaussian_filter1d(RGRID[_i], min(8.0 / max(np.cos(_a), 0.04), 300.0), mode='wrap')
+RGRID = gaussian_filter1d(RGRID, 8.0, axis=0, mode='nearest')
 def Rs(u):
     la = np.degrees(np.arcsin(np.clip(u[..., 1], -1, 1))); lo = np.degrees(np.arctan2(u[..., 0], -u[..., 2]))
     return map_coordinates(RGRID, [(la.ravel() + 90) * 2, (lo.ravel() + 180) * 2], order=1, mode='nearest').reshape(la.shape)
@@ -105,13 +111,20 @@ if MECH:
     #   cruza a otro lado: no todo va para el mismo lado.
     # - 4 % de PELOS SUELTOS (no en la frente): sin mechon, mas parados, con mas onda y para cualquier lado.
     rngM = np.random.default_rng(1919)
-    cell = np.where(wTop > 0.5, 0.008, 0.005); key = np.floor(r0 / cell[:, None]).astype(np.int64)
-    _, grp = np.unique(key[:, 0] * 1000003 + key[:, 1] * 1009 + key[:, 2] + (wTop > 0.5) * 7, return_inverse=True)
+    # (21/12) los mechones eran CUBOS de una grilla (celdas de 8 / 5 mm alineadas a los ejes) con un desvio distinto por celda: como el
+    # brillo del pelo depende de la direccion de la hebra, cada celda se iluminaba distinto y atras / en la nuca se veian tejas cuadradas.
+    # Ahora son celdas de Voronoi (semillas al azar entre las raices, cada raiz va a la semilla mas cercana): bordes irregulares como en
+    # un peinado real, y el desvio propio de cada mechon es chico (3.5 grados); la variacion grande la da el ruido suave dn.
+    _dens = np.array([len(x) for x in KR.query_ball_point(r0, 0.004)]) / (np.pi * 0.004 ** 2)
+    def _voronoi(csz, seed):
+        rr = np.random.default_rng(seed); sd = np.flatnonzero(rr.random(ns) < 1.0 / np.maximum(_dens * csz ** 2, 1.0))
+        _, g = cKDTree(r0[sd]).query(r0 + rr.normal(0, 0.15, (ns, 3)) * csz[:, None] * 0, workers=-1)
+        _, g = np.unique(g, return_inverse=True); return g
+    grp = _voronoi(0.005 + 0.003 * wTop, 2101)
     ng = grp.max() + 1; gc = np.zeros((ng, 3)); np.add.at(gc, grp, r0); gc /= np.bincount(grp, minlength=ng)[:, None]
-    gdev = rngM.normal(0, np.radians(7), (ng, 2))
+    gdev = rngM.normal(0, np.radians(3.5), (ng, 2))
     clump = rngM.uniform(0.15, 0.30, ng) * 0.5 / 0.6                   # grandes: la cuenta de abajo multiplica por 0.6
-    cell2 = np.where(wTop > 0.5, 0.0025, 0.0018); key2 = np.floor(r0 / cell2[:, None]).astype(np.int64)
-    _, grp2 = np.unique(key2[:, 0] * 1000003 + key2[:, 1] * 1009 + key2[:, 2] + (wTop > 0.5) * 7, return_inverse=True)
+    grp2 = _voronoi(0.0018 + 0.0007 * wTop, 2102)
     ng2 = grp2.max() + 1; clump2 = rngM.uniform(0.35, 0.60, ng2)
     dn = rngM.normal(0, 1, ns); dn = np.array([dn[i].mean() for i in KR.query_ball_point(r0, 0.015)]); dn /= dn.std()
     stray = (rngM.random(ns) < 0.04) & (u0[:, 2] < 0.45) & (wTop > 0.2)
@@ -126,6 +139,13 @@ if MECH:
 wavA = rng.uniform(0.0004, 0.0011, ns) * (0.4 + 0.6 * wTop); wavF = rng.uniform(1.0, 2.2, ns); wavP = rng.uniform(0, 6.283, ns)
 flick = front * wTop * rng.uniform(0.0, 1.0, ns) ** 2                  # flequillo: la punta se levanta un poco
 droop = rng.uniform(0.25, 0.5, ns) * (0.5 + 0.5 * wTop)
+if MECH:
+    # (21/12) TEJAS ATRAS: las hebras de la coronilla (salen del remolino hacia atras y abajo) terminaban todas a la misma distancia y con la
+    # punta levantada: sobre el pelo corto de atras quedaba un ESCALON con borde recto (brillo arriba, sombra abajo) que se veia como tejas.
+    # Ahora el largo de la coronilla varia mas (x0.6..1.35) y la punta se acuesta sobre el pelo de abajo.
+    _ck = sm(0.15, 0.5, crown)
+    L = L * np.where(_ck > 0, np.clip(rngM.lognormal(0.0, 0.22, ns), 0.6, 1.35) ** _ck, 1.0)
+    droop = np.minimum(droop + 0.40 * _ck, 0.9)
 # ---- integrar cada hebra sobre la esfera (radio propio de la raiz + altura h(s)), con la direccion del peinado
 NS = 24                                                                 # pasos finos; despues se toman los nodos que tiene la hebra
 s = np.linspace(0, 1, NS)
@@ -172,10 +192,19 @@ for it in range(3):
     mv_ = np.clip(lo_ - d_, 0, 0.012) - np.clip(d_ - 0.024, 0, None)
     P[:, 1:] = (Q + mv_[:, None] * n_).reshape(ns, NS - 1, 3)
 print('altura sobre la piel despues: min %.2f  p50 %.1f  max %.1f mm' % (d_.min() * 1000, np.median(d_) * 1000, d_.max() * 1000))
-# ---- rearmar los vertices con los nodos que tiene cada hebra
-oV = np.empty_like(V); oN = np.empty_like(N); oT = A['T'].copy()
+# ---- rearmar los vertices
+# (21/12) MAS NODOS EN LAS HEBRAS CORTAS: atras y en la nuca habia hebras de 12-17 mm con 3-5 nodos (tramos rectos de 4-6 mm). Un tramo
+# recto brilla como un espejo y los quiebres de las hebras vecinas caen a la misma altura: se veian TEJAS con brillo y un borde recto
+# (tambien con la luz vieja). Ahora cada hebra tiene tramos de 3 mm como maximo (hasta 14 nodos): ~1.37 veces los vertices del pelo de
+# la cabeza (+~180 mil, unos 10 MB). UV / UV2 / ancho se interpolan a lo largo de la hebra; pesos de hueso y numero de hebra se copian.
+TRAMO = float(os.environ.get('TRAMO', '0.003'))
+Lf = np.array([min(L[i], np.linalg.norm(np.diff(P[i], axis=0), axis=1).sum()) for i in range(ns)])
+mN = np.maximum(nn, np.minimum(np.ceil(Lf / TRAMO).astype(int) + 1, 14)) if TRAMO > 0 else nn.copy()
+nv = int(2 * mN.sum()); stN = np.r_[0, np.cumsum(2 * mN)[:-1]].astype(np.int64)
+oV = np.empty((nv, 3)); oN = np.empty((nv, 3)); oT = np.ones((nv, 4)); oUV = np.empty((nv, 2), A['UV'].dtype); oUV2 = np.empty((nv, 2), A['UV2'].dtype)
+oW = np.empty((nv, A['W'].shape[1]), A['W'].dtype); osid = np.empty(nv, A['sid'].dtype); oF = []
 for i in range(ns):
-    a, m = st[i], nn[i]
+    a, m0, b, m = st[i], nn[i], stN[i], mN[i]
     arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P[i], axis=0), axis=1))]      # cortar en el largo pedido (el cuero no esferico estira el camino)
     sf = np.linspace(0, min(L[i], arc[-1]), m); Cn = np.stack([np.interp(sf, arc, P[i, :, j]) for j in range(3)], 1)
     Cn[0] = r0[i]
@@ -183,11 +212,19 @@ for i in range(ns):
     out = nz(Cn - C0)
     hu = nz(np.cross(tgn, out)); X = nz(np.cross(hu, tgn))
     X = np.where(((X * out).sum(1) < 0)[:, None], -X, X)
-    hl = hw[a // 2:a // 2 + m][:, None]
-    oV[a:a + 2 * m:2] = Cn - hu * hl; oV[a + 1:a + 2 * m:2] = Cn + hu * hl
-    oN[a:a + 2 * m:2] = X * 0.876216 - hu * 0.481919; oN[a + 1:a + 2 * m:2] = X * 0.876216 + hu * 0.481919
-    oT[a:a + 2 * m:2, :3] = hu; oT[a + 1:a + 2 * m:2, :3] = hu
-A['V'], A['N'], A['T'] = oV.astype(V.dtype), oN.astype(N.dtype), oT.astype(A['T'].dtype)
+    t0 = np.linspace(0, 1, m0); t1 = np.linspace(0, 1, m)
+    hl = np.interp(t1, t0, hw[a // 2:a // 2 + m0])[:, None]
+    oV[b:b + 2 * m:2] = Cn - hu * hl; oV[b + 1:b + 2 * m:2] = Cn + hu * hl
+    oN[b:b + 2 * m:2] = X * 0.876216 - hu * 0.481919; oN[b + 1:b + 2 * m:2] = X * 0.876216 + hu * 0.481919
+    oT[b:b + 2 * m:2, :3] = hu; oT[b + 1:b + 2 * m:2, :3] = hu
+    for sd in (0, 1):
+        for j in (0, 1):
+            oUV[b + sd:b + 2 * m:2, j] = np.interp(t1, t0, A['UV'][a + sd:a + 2 * m0:2, j]); oUV2[b + sd:b + 2 * m:2, j] = np.interp(t1, t0, A['UV2'][a + sd:a + 2 * m0:2, j])
+    oW[b:b + 2 * m] = A['W'][a]; osid[b:b + 2 * m] = A['sid'][a]
+    k_ = b + 2 * np.arange(m - 1); oF.append(np.stack([k_, k_ + 2, k_ + 1, k_ + 1, k_ + 2, k_ + 3], 1).reshape(-1, 3))
+A['V'], A['N'], A['T'], A['UV'], A['UV2'], A['W'], A['sid'], A['F'] = oV.astype(V.dtype), oN.astype(N.dtype), oT.astype(A['T'].dtype), oUV, oUV2, oW, osid, np.concatenate(oF).astype(A['F'].dtype)
+print('nodos de la cabeza: %d -> %d (tramo maximo %.1f mm)' % (nn.sum(), mN.sum(), TRAMO * 1000))
+nn = mN; st = stN; en = st + 2 * mN; n = nv
 # (21/12) entre dos nodos la hebra es recta: en una hebra de pocos nodos la cuerda cortaba la curva de la frente (hasta 3 mm adentro).
 # Se mide el medio de cada tramo y, si queda adentro, se corren afuera los dos nodos del tramo (no la raiz).
 _s2v = np.repeat(np.arange(ns), nn)
