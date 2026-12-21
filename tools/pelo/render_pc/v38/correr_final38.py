@@ -1,4 +1,4 @@
-# (21/12 noche, q6o44g) V37 = v36 + bordes a 4x4, barba sin puntos dorados, tono de piel por zona, labios, sombra del parpado y de los pliegues de la boca.
+# (21/12 noche, q6o44g) V38 = piel v38 (ojos humedos, sombra con color de piel, brillo por zona) + pelo, barba y cejas v36 (mg7osx).
 # TODO JUNTO (vista previa, NO es el juego): piel v36 (poros y aspereza por zona) + pelo v35 (fisica por zonas, 110 mil pelos, sombra y luz
 # que siguen al movimiento) + cabeza, camara y cara moviendose con el gani. Vive en codigo38\.
 #   correr_final38.py          -> SEG (4) segundos del festejo -> salida\final\movimiento38_final_render_mio.mp4 (y _lento)
@@ -12,7 +12,7 @@ for k in ('FT','ZETA','ZETA_L','KC','KREP','FRIC','VARF','VARW','FASEP','TRR','R
 subprocess.run([PY,os.path.join(AQUI,'correr38.py'),'preparar'],env=E,check=True)                                                              # texturas, cejas y poros de datos\v38 (si faltan)
 s34=d('tmp/mr/strands_v34.npz')
 if not os.path.exists(s34): subprocess.run([PY,os.path.join(AQUI,'groom34.py'),d('tmp/mr/strands_v24.npz'),s34],env=E,check=True)
-for k,v in dict(STR=s34,FILL=os.path.join(T,'fill_v36.npz'),FACETEX=os.path.join(T,'face_bsm_v35.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
+for k,v in dict(STR=s34,FILL=d('tmp/mr/fill_v25c.npz'),FACETEX=os.path.join(T,'face_bsm_v38.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
     IRISTEX=os.path.join(T,'iris_messi_oscuro_1024.png'),SSSJ='1',PORES='1',PORESK='0.9',KCE='2.0',PHEO_BAR='0.40',GRIS_BAR='0.07',EARSAT='0.88',GPU='1',TURBF='0.5',BRISA='0.8',RAFAGA='1.5',MEZCLA='0.45').items(): E.setdefault(k,v)
 vi=os.environ.get('VIENTO')=='1'; seg=os.environ.get('SEG','9' if vi else '4'); pw=E.setdefault('PW','700'); n=int(os.environ.get('TRABAJOS','1')); nom=os.environ.get('NOMBRE') or ('viento' if vi else 'movimiento')
 if vi: E.update(WIND_TEST='1',PRUEBA37='1'); E.setdefault('VISTAS','tres cuartos,de cerca')          # viento por etapas (viento37.py), sol que gira y sudor
@@ -22,7 +22,7 @@ if os.path.exists(os.path.join(vieja,'listo.txt')) and not os.path.exists(os.pat
     import shutil
     for f in sorted(os.listdir(vieja),key=lambda f:f=='listo.txt'):
         if os.path.isfile(os.path.join(vieja,f)) and f!='pw.txt': shutil.copy2(os.path.join(vieja,f),SIM)
-t=time.time(); t=time.time()
+t=time.time()
 if not os.path.exists(os.path.join(SIM,'listo.txt')):
     subprocess.run([PY,os.path.join(AQUI,'fisica35.py'),SIM,seg],env=E,check=True); open(os.path.join(SIM,'listo.txt'),'w').write('ok'); print('FISICA en %.0f s'%(time.time()-t),flush=True)
 t=time.time(); out=os.path.join(SAL,nom+'_final_render_mio.mp4'); V=[PY,os.path.join(AQUI,'fisica35_video.py'),SIM,out]; mp=os.path.join(SIM,'fr'); mk=os.path.join(SIM,'pw.txt')
