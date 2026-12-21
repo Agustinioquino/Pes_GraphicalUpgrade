@@ -112,13 +112,20 @@ def side_sock(side, ln, sockm, tobm=None):
         a[i] = np.arccos(np.clip(d @ tgt_d / np.linalg.norm(d, axis=1), -1, 1))
     X = ENV.copy()
     if ln != 'short':
-        rho = (np.abs(a / GUARD_A) ** 3 + np.abs((ys[:, None] - GUARD_Y[0]) / GUARD_Y[1]) ** 3) ** (1 / 3.0)
-        thick = np.where(rho < 1, GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.45, 1 - rho)), 0.0)
+        rho = (np.abs(a / GUARD_A) ** 4 + np.abs((ys[:, None] - GUARD_Y[0]) / GUARD_Y[1]) ** 4) ** (1 / 4.0)
+        thick = np.where(rho < 1, GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.35, 1 - rho)), 0.0)
         X = np.maximum(X, np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick, 0.0))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
     X = X + 0.85 * (BR - X)
     sm = gaussian_filter(X, (1.6, 1.6), mode=('nearest', 'wrap'))      # (21/12 06:30, Agustin: "no se percibe la canillera por debajo") antes (2.5, 2.0)
     tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016
+    if ln != 'short':
+        # (21/12 07:4x, Agustin: "no se percibe la canillera por debajo") el suavizado de arriba borraba el canto de la placa. La placa es
+        # dura: vuelve entera despues del suavizado (canto de GUARD_BORDE del grosor) y la tela solo la puentea: tirante de costado
+        # (envolvente por anillo) y una carpa corta hacia arriba y abajo (1 anillo).
+        placa = np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick + 0.0016, 0.0)
+        t2 = np.maximum(tgt, placa); t2 = np.maximum(t2, gaussian_filter(t2, (0.9, 0.0), mode='nearest'))
+        B2 = np.array([hull_r(x, th) for x in t2]); tgt = t2 + 0.85 * (B2 - t2)
     # (21/12) la pierna esta modelada entera hasta el corte del pie: la media la sigue desde 0.185; mas abajo pasa a la de Konami (tobillo
     # que calza en el botin). Antes la mezcla con la de Konami llegaba hasta 0.30 (media canilla con forma ajena a la pierna).
     w = ss(0.135, 0.185, ys)[:, None]
