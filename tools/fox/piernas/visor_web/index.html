@@ -202,6 +202,8 @@ button:hover { border-color: var(--tenue); }
         <label><input type="radio" name="media" id="media-corta" value="media_corta" checked><span>Corta</span></label>
         <label><input type="radio" name="media" id="media-normal" value="media_normal"><span>Normal</span></label>
         <label><input type="radio" name="media" id="media-larga" value="media_larga"><span>Larga</span></label>
+        <label><input type="radio" name="media" id="media-corta-can" value="media_corta_canillera"><span>Corta con canillera</span></label>
+        <label><input type="radio" name="media" id="media-normal-cortes" value="media_normal_cortes"><span>Normal con cortes atrás</span></label>
       </div>
       <div>
         <div class="rotulo">Color de piel (los 6 del juego)</div>
@@ -831,6 +833,7 @@ const VECINOS = [[2, 3, 11], [2, 4], [0, 1, 3], [0, 2, 11], [1, 5], [4, 11], [7,
 let PS = null, US = null, texSombra = null, fbSombra = null;
 let sucio = true, partes = null, T = null, P = null, U = null, anim = null, texHuesos = null, bufHuesos = null;
 const FABRICA = {sss: 1, tras: 1, rel: 1, brillo: 1, rug: 1, sudor: 0, gotas: 0.6, gros: 1, barro: 0, barroH: 0.4, pasto: 0, herida: 0, expo: 1, pelusa: 0.6, tono: 0, sombra: 1};
+const mediaBase = () => ({media_corta_canillera: 'media_corta', media_normal_cortes: 'media_normal'})[est.media] || est.media;   // variantes: mismo largo para los musculos de la pierna
 const est = {media: 'media_corta', kit: 'arg', short: true, shortExe: true, botin: true, torso: false, camiseta: true, zona: 'todo', venas: 0.68, modo: 0, malla: false, solomalla: false,
   hueso: -1, esf: true, mov: true, rebote: 1, arr: 1, lig: 1, seguir: true, tonoP: 3, mus: new Array(12).fill(0), musMan: false, clip: '', vel: 1, t: 0, pausa: false, auto: true, act: [0, 0, 0, 0, 0], sin: true, fuerza: 1, actL: [0, 0, 0, 0, 0], actR: [0, 0, 0, 0, 0],
   luz: {giro: -55, alto: 38, fuerza: 1, amb: 1, relleno: 1, camara: true}, ...FABRICA};
@@ -1023,13 +1026,13 @@ function dibujar() {
     gl.useProgram(PS); gl.uniformMatrix4fv(US.uVP, false, LVP); gl.uniform1i(US.tHuesos, 5); gl.uniform1i(US.uHueso, -1);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, texHuesos); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.uniform4fv(US.uActL, est.actL.slice(0, 4).map(x => x*f)); gl.uniform4fv(US.uActR, est.actR.slice(0, 4).map(x => x*f)); gl.uniform2f(US.uAdu, est.actL[4]*f, est.actR[4]*f); gl.disable(gl.CULL_FACE);
-    gl.uniform1f(US.uMedia, ({media_corta: 0.350, media_normal: 0.512, media_larga: 0.588})[est.media] || 0);
+    gl.uniform1f(US.uMedia, ({media_corta: 0.300, media_normal: 0.480, media_larga: 0.625})[mediaBase()] || 0);
     { const pe_ = est.pierna; gl.uniform2f(US.uFlex, pe_ ? pe_.l.fl : 0, pe_ ? pe_.r.fl : 0); }
     gl.uniform1i(US.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
     { const pe = est.pierna || {l: {jig: [0,0,0]}, r: {jig: [0,0,0]}}; gl.uniform1fv(US.uMusL, new Float32Array((est.musL || new Array(12).fill(0)).map(x => x*f))); gl.uniform1fv(US.uMusR, new Float32Array((est.musR || new Array(12).fill(0)).map(x => x*f)));
       gl.uniform3fv(US.uJigL, jigs(pe.l)); gl.uniform3fv(US.uJigR, jigs(pe.r)); gl.uniform3fv(US.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(US.uActJR, [est.actR[2], est.actR[0], est.actR[1]]); }
     for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
-      if (p.formas) p.formas[est.media].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
+      if (p.formas) p.formas[mediaBase()].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -1048,7 +1051,7 @@ function dibujar() {
   gl.uniform3fv(U.uJigL, jigs(pe.l)); gl.uniform3fv(U.uJigR, jigs(pe.r));
   gl.uniform3fv(U.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(U.uActJR, [est.actR[2], est.actR[0], est.actR[1]]);
   gl.uniform2f(U.uFlex, pe.l.fl, pe.r.fl); gl.uniform2f(U.uTob, pe.l.tb, pe.r.tb); gl.uniform1f(U.uArrK, est.arr); gl.uniform1f(U.uLig, est.lig); gl.uniform1i(U.uMov, est.mov ? 1 : 0);
-  const TOPE = {media_corta: 0.350, media_normal: 0.512, media_larga: 0.588}; gl.uniform1f(U.uMedia, TOPE[est.media] || 0);
+  const TOPE = {media_corta: 0.300, media_normal: 0.480, media_larga: 0.625}; gl.uniform1f(U.uMedia, TOPE[mediaBase()] || 0);
   gl.uniform1i(U.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
   gl.uniform1i(U.uModo, est.modo); gl.uniform1i(U.uHueso, est.hueso); gl.uniformMatrix4fv(U.uLVP, false, LVP); gl.uniform1i(U.tSh, 6);
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
@@ -1060,7 +1063,7 @@ function dibujar() {
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });
     if (cull) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); } else gl.disable(gl.CULL_FACE);   // el juego: caras hacia adentro segun el orden de Konami
     gl.bindVertexArray(p.vao);
-    if (p.formas) p.formas[est.media].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
+    if (p.formas) p.formas[mediaBase()].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
     if (wire) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.lb); gl.drawElements(gl.LINES, p.nl, gl.UNSIGNED_INT, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); }
     else { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0); }
   };

@@ -20,6 +20,37 @@ TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625}   # (21/12 07:48, Agustin
 # (cuanto puentea la tela, holgura x, tobillo x, caida del puno atras en m)
 CALCE = {'short': (0.85, 1.15, 1.045, 0.0), 'middle': (0.85, 1.0, 1.0, 0.0), 'long': (0.55, 0.72, 0.985, 0.009)}
 #   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
+# (21/12 07:48, Agustin: "una version de media corta con canillera, y una version normal con cortes a lo bellingham atras") VARIANTES:
+# None = la media comun del largo; 'guard' (corta): canillera chica bajo la media; 'cortes' (normal): agujeros cortados atras, sobre el gemelo
+VARIANTE = None
+GUARD_CORTA = ((0.224, 0.052), 0.85)        # canillera chica de la corta: de 0.172 a 0.276 (10 cm), ~49 grados de medio ancho
+# cortes: (alto y m, angulo desde ATRAS en grados (+ afuera), medio alto mm, medio ancho mm)
+CORTES = [(0.388, -22, 12, 11), (0.384, 20, 13, 12), (0.352, -2, 14, 12), (0.320, -24, 12, 11), (0.317, 21, 12, 10), (0.288, 0, 10, 9)]
+HOYO = {}                                    # por lado: mascara (anillos, 64) de vertices de cada corte (-1 = ninguno)
+def guard_de(ln):
+    if ln == 'short': return GUARD_CORTA if VARIANTE == 'guard' else None
+    return (GUARD_Y, GUARD_A)
+def cortar(P, ys, TF, n_out):
+    """abre los cortes en la grilla (anillos, 64, 3): los vertices de adentro de cada corte van a su borde (elipse) deslizando sobre la
+    tela (interpolacion en la grilla), los de afuera se corren apenas; devuelve la mascara de vertices de cada corte"""
+    P0 = P[:n_out].copy(); nr, ns = P0.shape[:2]; M = np.full((len(P), ns), -1, int)
+    ctr = P0.mean(1, keepdims=True); Rm = np.linalg.norm((P0 - ctr)[:, :, [0, 2]], axis=2)
+    sgk = np.sign(np.median(np.angle(np.exp(1j * (np.roll(TF[:nr], -1, 1) - TF[:nr])))))          # hacia donde crece el angulo con la columna
+    I0, K0 = np.meshgrid(np.arange(nr, dtype=float), np.arange(ns, dtype=float), indexing='ij'); If = I0.copy(); Kf = K0.copy()
+    for h, (yc, ac, ry, rx) in enumerate(CORTES):
+        a0 = np.pi - np.radians(ac) if ac >= 0 else -np.pi - np.radians(ac)
+        dx = np.angle(np.exp(1j * (TF[:nr] - a0))) * Rm * 1000; dy = (ys[:nr, None] - yc) * 1000
+        rho = np.hypot(dx / rx, dy / ry); ins = rho < 1.0
+        f = np.where(ins, 1.0, np.where(rho < 1.6, 1.15 + (rho - 1.0) * 0.75, rho)) / np.maximum(rho, 1e-3)
+        f = np.where(rho < 0.08, 1.0, f); mv = (rho < 1.6)
+        ndx = dx * f; ndy = dy * f
+        Kf = np.where(mv, Kf + sgk * (ndx - dx) / (Rm * 1000 * 2 * np.pi / ns), Kf)
+        If = np.where(mv, np.interp(yc + ndy / 1000, ys[:nr], np.arange(nr)), If)
+        M[:nr][ins] = h
+    i0 = np.clip(np.floor(If).astype(int), 0, nr - 2); ti = (If - i0)[..., None]; k0 = np.floor(Kf).astype(int); tk = (Kf - k0)[..., None]
+    g = lambda i, k: P0[i, k % ns]
+    P[:n_out] = (g(i0, k0) * (1 - tk) + g(i0, k0 + 1) * tk) * (1 - ti) + (g(i0 + 1, k0) * (1 - tk) + g(i0 + 1, k0 + 1) * tk) * ti
+    return P, M
 NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -44,6 +75,7 @@ def heights(T, ln='middle'):
         if y > hem: return 0.007                                 # la capa doblada es lisa
         if 0.085 <= y < 0.235: return 0.004 if ln == 'short' else 0.005
         if ln != 'short' and 0.37 < y < 0.43: return 0.007
+        if VARIANTE == 'cortes' and 0.265 < y < 0.410: return 0.0055      # malla fina donde van los cortes (borde redondo)
         if ln == 'long' and abs(y - 0.543) < 0.05: return 0.007
         return shin
     for shin in (0.008, 0.009, 0.010, 0.011, 0.012, 0.014, 0.016):
@@ -114,9 +146,10 @@ def side_sock(side, ln, sockm, tobm=None):
         c, f, s_ = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s_
         tgt_d = np.array([0, 0, 1.0]) * np.cos(0.14) + med * np.sin(0.14)          # frente real, 8 grados hacia adentro (la tibia)
         a[i] = np.arccos(np.clip(d @ tgt_d / np.linalg.norm(d, axis=1), -1, 1))
-    X = ENV.copy()
-    if ln != 'short':
-        rho = (np.abs(a / GUARD_A) ** 4 + np.abs((ys[:, None] - GUARD_Y[0]) / GUARD_Y[1]) ** 4) ** (1 / 4.0)
+    X = ENV.copy(); GD = guard_de(ln)
+    if GD is not None:
+        (GY0, GY1), GA_ = GD
+        rho = (np.abs(a / GA_) ** 4 + np.abs((ys[:, None] - GY0) / GY1) ** 4) ** (1 / 4.0)
         thick = np.where(rho < 1, GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.35, 1 - rho)), 0.0)
         X = np.maximum(X, np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick, 0.0))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
@@ -124,7 +157,7 @@ def side_sock(side, ln, sockm, tobm=None):
     X = X + KH * (BR - X)
     sm = gaussian_filter(X, (1.6, 1.6), mode=('nearest', 'wrap'))      # (21/12 06:30, Agustin: "no se percibe la canillera por debajo") antes (2.5, 2.0)
     tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016 * KG
-    if ln != 'short':
+    if GD is not None:
         # (21/12 07:4x, Agustin: "no se percibe la canillera por debajo") el suavizado de arriba borraba el canto de la placa. La placa es
         # dura: vuelve entera despues del suavizado (canto de GUARD_BORDE del grosor) y la tela solo la puentea: tirante de costado
         # (envolvente por anillo) y una carpa corta hacia arriba y abajo (1 anillo).
@@ -189,7 +222,10 @@ def side_sock(side, ln, sockm, tobm=None):
     ro2 = np.array([np.interp(T - 0.010, ys, R[:, k]) for k in range(NS)])
     r2 = np.maximum(np.max([leg_r(op, T - 0.010) for op in 'ABC'], 0) + 0.0006, np.minimum(rin, ro2 - 0.0018))
     P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt, np.zeros(NS)], 1))
-    P = np.array(P); P = np.concatenate([P, P[:, :1]], 1)          # columna repetida (costura de la UV)
+    P = np.array(P)
+    if VARIANTE == 'cortes' and ln == 'middle':
+        P, M_ = cortar(P, ys, TF, len(ys)); HOYO[side] = np.concatenate([M_, M_[:, :1]], 1)
+    P = np.concatenate([P, P[:, :1]], 1)          # columna repetida (costura de la UV)
     return P, th, seam, np.repeat(np.concatenate([ys, [T, T, T - 0.010]])[:, None], NS + 1, 1)
 _KT = []
 def KM_TOB():
@@ -210,7 +246,8 @@ def faces_grid(nr, W, lat):
             a, b, c, d = i * W + j, i * W + j + 1, (i + 1) * W + j + 1, (i + 1) * W + j
             Fq += [(a, c, b), (a, d, c)] if lat > 0 else [(a, b, c), (a, c, d)]
     return np.array(Fq)
-def build(ln):
+def build(ln, var=None):
+    global VARIANTE; VARIANTE = var; HOYO.clear()
     src = FPK + 'socks_%s.fmdl' % ln; F0 = Fmdl(src); M0 = SP.read_mesh(F0, 0); km = FM.meshes(F0)[0]
     # atributos crudos de Konami: color (3) y uv2 (9)
     col = uv2 = None
@@ -220,7 +257,10 @@ def build(ln):
     Vs = []; Fs = []; Ps = []; o = 0; nudge = []; shapes = []; Yns = []
     for side in 'lr':
         P, th, seam, Yn_ = side_sock(side, ln, km, KM_TOB()); nr, W = P.shape[:2]; shapes.append((nr, W)); Yns.append(Yn_.ravel())
-        Vs.append(P.reshape(-1, 3)); Fs.append(faces_grid(nr, W, 1 if side == 'l' else -1) + o); o += nr * W
+        Fg = faces_grid(nr, W, 1 if side == 'l' else -1)
+        if side in HOYO:            # caras con los tres vertices dentro del mismo corte: afuera
+            hv = HOYO[side].ravel()[Fg]; Fg = Fg[~((hv[:, 0] >= 0) & (hv[:, 0] == hv[:, 1]) & (hv[:, 1] == hv[:, 2]))]
+        Vs.append(P.reshape(-1, 3)); Fs.append(Fg + o); o += nr * W
         # para leer la UV: la columna 0 mira un poquito despues de la costura y la ultima un poquito antes
         nj = np.zeros((nr, W)); nj[:, 0] = 1; nj[:, -1] = -1; nudge.append(nj.ravel())
     V = np.concatenate(Vs); Fc = np.concatenate(Fs); nud = np.concatenate(nudge)
@@ -483,7 +523,9 @@ def build(ln):
     return out, dict(nv=len(V), ni=len(Fc) * 3, uv_dist_mm=np.percentile(dist * 1000, [50, 95, 100]).round(1).tolist(), V=V, F=Fc, Yn=np.concatenate(Yns))
 if __name__ == '__main__':
     od = sys.argv[1] if len(sys.argv) > 1 else 'out_B'; os.makedirs(od, exist_ok=True)
-    for ln in ('short', 'middle', 'long'):
-        b, info = build(ln); open(os.path.join(od, 'socks_%s.fmdl' % ln), 'wb').write(b)
-        print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'socks_%s.fmdl' % ln)))
-        np.savez(os.path.join(od, 'socks_%s_geo.npz' % ln), V=info.pop('V'), F=info.pop('F'), Yn=info.pop('Yn'))   # Yn = alto del anillo antes de ondular los bordes (pliegues_medias.py); print(ln, info)
+    for ln, var in (('short', None), ('middle', None), ('long', None), ('short', 'guard'), ('middle', 'cortes')):
+        nom = ln + ('_' + var if var else '')
+        b, info = build(ln, var); open(os.path.join(od, 'socks_%s.fmdl' % nom), 'wb').write(b)
+        print(nom, info['nv'], 'v', info['ni'], 'indices')
+        print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'socks_%s.fmdl' % nom)))
+        np.savez(os.path.join(od, 'socks_%s_geo.npz' % nom), V=info.pop('V'), F=info.pop('F'), Yn=info.pop('Yn'))   # Yn = alto del anillo antes de ondular los bordes (pliegues_medias.py); print(ln, info)

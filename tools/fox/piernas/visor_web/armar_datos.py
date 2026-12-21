@@ -62,7 +62,11 @@ for k in (1, 2, 3, 4): agregar('c%d' % k, 'cuerpo_u_3', k, {})
 # salia corrido y estirado (canale del puno en la canilla). Cada media lleva su UV2 y las tangentes de esa UV2, como en el juego.
 import types as _t; sys.modules.setdefault('make_fpk_sin_short', _t.SimpleNamespace(entries=None)); sys.path.insert(0, '/home/user/w')
 import subdividir_publico as _SP
-for _nm, _f in (('media_corta', 'socks_short'), ('media_normal', 'socks_middle'), ('media_larga', 'socks_long')):
+# (21/12 07:48, Agustin) variantes de media: corta con canillera y normal con cortes atras (medias.py VARIANTE)
+VARIANTES_M = [(n_, f_) for n_, f_ in (('media_corta_canillera', 'socks_short_guard'), ('media_normal_cortes', 'socks_middle_cortes')) if os.path.exists('/home/user/w/piernas/modelo/out_B/' + f_ + '.fmdl')]
+for _nm, _f in VARIANTES_M:
+    C = '/home/user/w/piernas/modelo/out_B/'; agregar(_nm, _f, 0, {}); parts[_nm] = dict({k_: partes[-1][k_] for k_ in ('P', 'N', 'T', 'B', 'UV')}, F=np.array(partes[-1]['F']).reshape(-1)); partes.pop()
+for _nm, _f in [('media_corta', 'socks_short'), ('media_normal', 'socks_middle'), ('media_larga', 'socks_long')] + VARIANTES_M:
     _M = _SP.read_mesh(Fmdl('/home/user/w/piernas/modelo/out_B/' + _f + '.fmdl'), 0); _vf = [v for v in _M['vfs'] if v['usage'] == 9][0]; _a = _SP.get_attr(_M, _vf)
     _u2 = np.ascontiguousarray(_a).view(np.float16).reshape(len(_a), -1).astype(np.float64)[:, :2]; _p = dict(parts[_nm]); assert len(_u2) == len(_p['P'])
     _T, _B = tangentes(_p['P'].astype(np.float64), _p['F'].reshape(-1, 3).astype(np.int64), _u2, _p['N'].astype(np.float64))
@@ -102,6 +106,7 @@ FUENTE = {'pierna': (OUT_B + 'thigh_short.fmdl', [0]), 'media_corta': (OUT_B + '
           'media_larga': (OUT_B + 'socks_long.fmdl', [0]), 'short': (SHORT_DIR + SHORT_F + '.fmdl', [0]),  # + pants_0NN abajo 'torso': (CUERPO + 'cuerpo_u_3.fmdl', [1, 2, 3]),
           'brazos': (CUERPO + 'cuerpo_u_3.fmdl', [4])}
 FUENTE = {k: [v] for k, v in FUENTE.items()}
+for _nm, _f in VARIANTES_M: FUENTE[_nm] = [(OUT_B + _f + '.fmdl', [0])]
 if os.path.exists(PANTS_DIR + PANTS_N + '.fmdl'): FUENTE['short'].append((PANTS_DIR + PANTS_N + '.fmdl', [1, 2]))
 if CAMISETA: FUENTE['camiseta'] = [(REM + f_ + '.fmdl', ks_) for f_, ks_ in CAMISETA]
 huesos = []
