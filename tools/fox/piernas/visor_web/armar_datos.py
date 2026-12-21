@@ -179,6 +179,8 @@ TEX = os.environ.get('TEX_DIR', '/home/user/w/piernas/modelo/tex/')
 for a, dst in [('thigh_3_bsm', 'piel'), ('thigh_nrm', 'piel_normal'), ('thigh_srm', 'piel_brillo'), ('thigh_trm', 'piel_luz'), ('socks_nrm', 'media_relieve')]:
     im = decode(Ftex(open(TEX + a + '.ftex', 'rb').read()))
     im = (im[..., :3] * 255 + 0.5).astype(np.uint8)
+    if a == 'socks_nrm' and os.path.exists(TEX + 'socks_cavidad.png'):      # azul = hueco del tejido (el visor rehace z desde rg)
+        im = im.copy(); im[..., 2] = np.asarray(Image.open(TEX + 'socks_cavidad.png').resize(im.shape[1::-1], Image.BILINEAR))
     Image.fromarray(im).save(O + dst + '.webp', lossless=True, quality=70, method=4); print(dst, im.shape, os.path.getsize(O + dst + '.webp') >> 10, 'KB')
 if os.path.exists(BOTIN + 'boots.fmdl'):
     for a, dst in [('ek0051_c_L_bsm_alp', 'botin'), ('ek0051_n_L_nrm', 'botin_normal'), ('ek0051_s_L_srm', 'botin_brillo')]:

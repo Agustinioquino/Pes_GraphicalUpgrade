@@ -185,6 +185,10 @@ def main(out='tex'):
     open(os.path.join(out, 'socks_nrm.ftex'), 'wb').write(Ft.to_bytes())
     Image.fromarray((rgba[..., :3] * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, 'vista_socks_nrm.png'))
     np.save('/tmp/socks_h.npy', hf.astype(np.float32))
+    # hueco del tejido (para el material de la media en el visor): altura menos su promedio cercano, 0.5 = nivel medio, +-0.2 mm a tope
+    from scipy.ndimage import uniform_filter
+    cav = np.clip(0.5 + (hf - uniform_filter(hf, 13)) / 0.4, 0, 1); cav[~near] = 0.5
+    Image.fromarray((cav * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, 'socks_cavidad.png'))
     v = np.clip(0.5 + hf / 4.0, 0, 1); v[~near] = 0.5
     Image.fromarray((v * 255).astype(np.uint8)).resize((1632, 1632)).save(os.path.join(out, 'vista_socks_altura.png'))
 
