@@ -67,16 +67,18 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
     for name, w, ofs, vk in (('pes_skin_pores_round', wR, 0.0, 1.0), ('pes_skin_pores_large', wG, 0.23, 1.0), ('pes_skin_forehead', wF, 0.61, 1.0),
                              ('pes_skin_crepe', wC, 0.11, 0.6), ('pes_skin_lips', wL, 0.37, 0.0), ('pes_skin_neck', wN, 0.83, 0.8)):
         if (w > 0.02).sum() == 0: continue
-        qs = q + ofs
+        # (21/12 noche) solo los pixeles de piel que usan este mosaico (acomodados en filas de 4096 para cv2.remap)
+        sel = np.nonzero(((w > 0) & msk).ravel())[0]; nn = len(sel); sel = np.concatenate([sel, np.full(-nn % 4096, sel[-1])]).reshape(-1, 4096)
+        qa, wa, ga = q.reshape(-1, 3)[sel], w.ravel()[sel], wgt.reshape(-1, 3)[sel]; qs = qa + ofs
         mX = _tile(name, qs[..., 2], qs[..., 1] + 0.31, lvl); mY = _tile(name, qs[..., 0] + 0.57, qs[..., 2] + 0.13, lvl); mZ = _tile(name, qs[..., 0], qs[..., 1], lvl)
-        tX = mX[..., :3] * 2 - 1; tY = mY[..., :3] * 2 - 1; tZ = mZ[..., :3] * 2 - 1; wx, wy, wz = wgt[..., 0], wgt[..., 1], wgt[..., 2]
+        tX = mX[..., :3] * 2 - 1; tY = mY[..., :3] * 2 - 1; tZ = mZ[..., :3] * 2 - 1; wx, wy, wz = ga[..., 0], ga[..., 1], ga[..., 2]
         a4 = np.stack([wy * tY[..., 0] + wz * tZ[..., 0], wx * tX[..., 1] + wz * tZ[..., 1], wx * tX[..., 0] + wy * tY[..., 1],
                        wx * mX[..., 3] + wy * mY[..., 3] + wz * mZ[..., 3]], -1)
-        acc += a4 * w[..., None]
+        acc.reshape(-1, 4)[sel.ravel()[:nn]] += (a4 * wa[..., None]).reshape(-1, 4)[:nn]
         if vk > 0:
-            lX = np.linalg.norm(_tile(name, q[..., 2], q[..., 1] + 0.31, lvv)[..., :3] * 2 - 1, axis=-1); lY = np.linalg.norm(_tile(name, q[..., 0] + 0.57, q[..., 2] + 0.13, lvv)[..., :3] * 2 - 1, axis=-1)
-            lZ = np.linalg.norm(_tile(name, q[..., 0], q[..., 1], lvv)[..., :3] * 2 - 1, axis=-1)
-            var += np.clip((1 - (wx * lX + wy * lY + wz * lZ)) * 8, 0, 1) * w * vk
+            lX = np.linalg.norm(_tile(name, qa[..., 2], qa[..., 1] + 0.31, lvv)[..., :3] * 2 - 1, axis=-1); lY = np.linalg.norm(_tile(name, qa[..., 0] + 0.57, qa[..., 2] + 0.13, lvv)[..., :3] * 2 - 1, axis=-1)
+            lZ = np.linalg.norm(_tile(name, qa[..., 0], qa[..., 1], lvv)[..., :3] * 2 - 1, axis=-1)
+            var.reshape(-1)[sel.ravel()[:nn]] += (np.clip((1 - (wx * lX + wy * lY + wz * lZ)) * 8, 0, 1) * wa * vk).ravel()[:nn]
     dNm = acc[..., :3] - Ng * (acc[..., :3] * Ng).sum(-1, keepdims=True)
     near = np.clip((2.0 - mmpx) / 1.2, 0, 1); close = np.clip((0.4 - mmpx) / 0.25, 0, 1)
     wPore = np.clip(g2[..., 3] - g1[..., 3] - g2[..., 2], 0, 1); dens = 0.8 + (0.25 + g1[..., 0] - 0.8) * wPore
