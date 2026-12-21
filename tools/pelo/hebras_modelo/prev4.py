@@ -629,17 +629,17 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
             rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
-        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.50,0.46,0.44').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.46,0.42,0.395').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
         if os.environ.get('ESCLERA3D','1')=='1':       # (21/12 noche) la esclerotica no es un blanco parejo: rosada hacia los lagrimales y con venitas tenues, fijas al globo
             lat=np.clip((np.abs(ex)/0.49-1.25)/1.1,0,1)[...,None]; ven=0.5+0.5*np.sin(ex*38+7*np.sin(ey*21+3*np.sin(ex*13))+4*np.sin(ey*9)); ven=(ven**14*np.clip((rr-1.15)/0.8,0,1))[...,None]
-            scl=scl*(1-lat*np.array([0.10,0.30,0.32],np.float32))*(1-ven*np.array([0.03,0.20,0.20],np.float32))
+            scl=scl*(1-lat*np.array([0.14,0.40,0.42],np.float32))*(1-ven*np.array([0.06,0.36,0.36],np.float32))
         k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
         if getattr(sc,'ojos',1):      # (15/12, Agustin: "mejorar el sombreado de los ojos y su oclusion") el ojo no es una bola blanca suelta: esta hundido entre los parpados
             mu=me.astype(np.uint8); dl=cv2.distanceTransform(mu,cv2.DIST_L2,5)*mmpx                       # mm hasta el parpado mas cercano
             rows=np.arange(H,dtype=np.float32)[:,None]; anyc=me.any(0); ytop=np.where(anyc,me.argmax(0),0)[None,:]; ybot=np.where(anyc,H-1-me[::-1].argmax(0),0)[None,:]
             dv=(rows-ytop)*mmpx; dlow=(ybot-rows)*mmpx                                                      # mm bajo el borde del parpado de arriba / sobre el de abajo
-            occA=np.clip(1-0.55*np.exp(-dv/2.2)-0.32*np.exp(-dl/0.9),0.22,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
+            occA=np.clip(1-0.55*np.exp(-dv/2.2)-0.36*np.exp(-dl/1.5),0.20,1)[...,None]                      # oclusion de ambiente: el parpado de arriba tapa el cielo
             occS=(1-0.40*np.exp(-dv/1.1))[...,None]                                                         # sombra de contacto del parpado y las pestanas sobre el ojo
             scl2=scl*0.74*(1-np.clip((rr-1.6)/1.6,0,1)[...,None]*np.array([0.04,0.16,0.18],np.float32))          # esclerotica mas rosada hacia los lagrimales
             lt=L-g*(g@L); side=np.clip(-(ex*lt[0]+ey*lt[1])/(0.49*np.linalg.norm(lt)+1e-6),-1,1)            # caustica: la luz cruza la cornea y enciende el iris del lado contrario
