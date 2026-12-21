@@ -10,7 +10,7 @@ Mediciones: `fis_comparar.py`, `fis_frenada.py`, `fis_caida.py`, `fis_fuerzas.py
    Viento: `WIND_TEST=1 RAMPA=1` en vez de HEAD_GANI. Pruebas: `FRENADA=1` (frena y queda quieto), `CAIDA=1` (levanta el pelo y lo suelta).
 3. Dibujo: `fisica35_video.py sim_dir salida.mp4` con el mismo STR / FILL / HEAD_GANI y los valores de la cara de siempre.
    `PELOS=3` pelos por hebra (110 mil). `MEZCLA=0.45` cuanto varian finos y gruesos. `HILOS=n` hilos por proceso si se dibuja con varios.
-   Antes de lanzar los procesos en paralelo correr una vez con `SOLO_CARAS=1`: guarda `sim_dir/rebote_reposo_*.npy` para todos.
+   Antes de lanzar los procesos en paralelo correr una vez con `SOLO_CARAS=1`: guarda `sim_dir/rebote_reposo_*.npz` para todos.
 
 ## Valores por zona (mapa de Agustin: 1 flequillo, 2 arriba adelante, 3 arriba al medio, 4 coronilla, 5 costados y nuca)
 `ZHZ` = Hz de cada zona (mas bajo = se mueve mas), `ZFRENO` = freno, `ZSUELTO` = cuanto se despeina y tarda en volver.
@@ -28,12 +28,11 @@ Mediciones: `fis_comparar.py`, `fis_frenada.py`, `fis_caida.py`, `fis_fuerzas.py
 Frenada: el pico llega 2 cuadros despues, 1 rebote (1 a 2), quieto en 0.20 s, 90 % peinado en 0.37 s. Caida desde 17 mm: 0.06 s (una piedra: 0.06 s).
 Fuerza de la inercia sobre un pelo de 4 cm: 2.2 uN tipica, 3.3 p95 (pesa 2.6 uN). Las puntas van a 17-19 grados de donde empuja la inercia, un cuadro despues.
 Mechones vecinos: parecido 0.85 (v34 0.97). Dentro del mechon 0.95.
-Dibujo contra la imagen aprobada (quieto, pelo de arriba): RGB 42 34 31 contra 44 36 34; claros y oscuros p10/50/90 8/29/76 contra 8/30/79.
+Dibujo contra la imagen aprobada (quieto, pelo de arriba): RGB 44 37 36 contra 44 36 34; claros y oscuros p10/50/90 10/32/78 contra 8/30/79.
 Al correr la camara 0.1 pixel por cuadro: 0.37 niveles de titileo contra 1.9 del dibujo anterior.
 Costo (nube, 4 nucleos, sin placa, 3 vistas de 560 px): 100-110 s por cuadro y 5.4 GB de RAM por proceso.
 
 ## Posibles errores
-- El pelo en sombra sale ~10 % menos azul que en la imagen aprobada.
 - Con viento de 12 m/s las puntas se hunden hasta 3 mm en la simulacion; el dibujo las saca a la piel (pueden verse apoyadas).
 - El borde claro de los costados (rayas verticales) sigue: viene del peinado / textura, no de la fisica.
 - Las zonas 4 y 5 en las pruebas de solo pelo largo dan mas alto que en la cabeza entera (faltan los pelos cortos).

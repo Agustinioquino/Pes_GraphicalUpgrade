@@ -139,25 +139,29 @@ class Rebote:
     reposo) cuanta luz queda segun cuanto cielo le llega al nodo, y en cada cuadro se usa el cielo de ESE cuadro (mapas CIELO)."""
     def __init__(s,P,N,L,sc,cielo,scPelo=None,NM=6000,seed=4,cache=None):
         # cielo = cuanto cielo llega a cada nodo en reposo (0..1). TAPA: tabla cielo -> cuanta luz de prev4.gi queda (R,G,B)
-        g=np.random.default_rng(seed); s.i=np.sort(g.choice(len(P),min(NM,len(P)),replace=False)); s.N=N[s.i]; d,k=cKDTree(P[s.i]).query(P,k=6,workers=-1)
-        w=1/(d+2e-3); s.k=k; s.w=(w/w.sum(1,keepdims=True)).astype(np.float32); s.tx=np.array([0.0,1.0]); s.ty=np.ones((2,3))
-        if cache and os.path.exists(cache): z=np.load(cache); s.tx,s.ty=z['tx'],z['ty']
-        elif scPelo is not None:
-            a=s._gi(scPelo,P[s.i],L,96); b=s._gi(sc,P[s.i],L,96); r=np.clip(a/np.maximum(b,1e-4),0,1.5); c=cielo[s.i]; e=np.quantile(c,np.linspace(0,1,17)); u=np.clip(np.searchsorted(e,c,'right')-1,0,15)
-            q=[j for j in range(16) if (u==j).sum()>=20]; s.tx=np.array([c[u==j].mean() for j in q]); s.ty=np.array([r[u==j].mean(0) for j in q])
-            if cache: np.savez(cache,tx=s.tx,ty=s.ty)
+        # LMIN: las raices que quedan debajo de la piel no ven nada (cero contra cero) y no sirven para medir
+        g=np.random.default_rng(seed); s.i=np.sort(g.choice(len(P),min(NM,len(P)),replace=False)); s.N=N[s.i]; s.tx=np.array([0.0,1.0]); s.ty=np.ones((2,3)); LMIN=0.03
+        if cache and os.path.exists(cache): z=np.load(cache); s.tx,s.ty,ok=z['tx'],z['ty'],z['ok']
+        else:
+            b=s._gi(sc,P[s.i],L,96); ok=b[:,1]>LMIN
+            if scPelo is not None:
+                a=s._gi(scPelo,P[s.i],L,96); q=ok&(s.N[:,1]>0.3); r=np.clip(a[q]/b[q],0,1); c=cielo[s.i][q]; e=np.linspace(0,1,13); u=np.clip(np.searchsorted(e,c,'right')-1,0,11)
+                k=[j for j in range(12) if (u==j).sum()>=20]; s.tx=np.array([c[u==j].mean() for j in k]); s.ty=np.maximum.accumulate(np.array([np.median(r[u==j],0) for j in k]),0)
+                if cache: np.savez(cache,tx=s.tx,ty=s.ty,ok=ok)
+        s.i=s.i[ok]; s.N=s.N[ok]; d,k=cKDTree(P[s.i]).query(P,k=6,workers=-1); w=1/(d+2e-3); s.k=k; s.w=(w/w.sum(1,keepdims=True)).astype(np.float32)
     def _gi(s,sc,P,L,nray):
         C=C0; up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); RL=np.stack([xx,np.cross(L,xx),L]); SW=1500; sfp=SW/0.36; F=sc.F
         SL=sc.proj(RL,C,1.0,sfp,SW,SW,ortho=True); zl,_,_=prev4.rast(SL[F,0],SL[F,1],SL[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,SW,SW,0.35)
         def litf(c):
             qq=(c-C)@RL.T; ix=np.clip((sfp*qq[:,0]+SW/2).astype(int),0,SW-1); iy=np.clip((-sfp*qq[:,1]+SW/2).astype(int),0,SW-1); return (zl[iy,ix]<=-(1.0-qq[:,2])+0.002).astype(np.float32)
-        return prev4.gi(sc,P[:,None].astype(np.float32),s.N[:,None].astype(np.float32),np.ones((len(P),1),bool),L,color_sol(L),float(np.degrees(np.arcsin(L[1]))),litf,nray,luz=(zl,C,RL,sfp,SW))[:,0]
+        return prev4._gi_solo(sc,P[:,None].astype(np.float32),s.N[:,None].astype(np.float32),np.ones((len(P),1),bool),L,color_sol(L),float(np.degrees(np.arcsin(L[1]))),litf,nray,luz=(zl,C,RL,sfp,SW))[:,0]
     def __call__(s,sc,P,L):
         """Ea en cada nodo de las hebras simuladas, posicion P de este cuadro"""
         e=s._gi(sc,P[s.i],L,int(os.environ.get('NRAY','48'))); return (e[s.k]*s.w[...,None]).sum(1).astype(np.float32)
 def tangentes(X,VAL):
     T=nz(np.diff(X,axis=1)); T=np.concatenate([T,T[:,-1:]],1); u=np.zeros(VAL.shape,bool); u[:,:-1]=VAL[:,:-1]&~VAL[:,1:]; u[:,-1]=VAL[:,-1]     # la punta sigue al tramo anterior
     i,j=np.nonzero(u); T[i,j]=T[i,np.maximum(j-1,0)]; return np.where(VAL[...,None],T,[0,1.0,0]).astype(np.float32)
+AMBH=0.65                                                               # ajustado para que el pelo en sombra mida lo mismo que en la imagen aprobada (daba 1.55 veces mas)
 @numba.njit(parallel=True,cache=True)
 def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc):
     for i in prange(len(o)):
@@ -167,7 +171,7 @@ def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc):
         for k in range(3):
             s=0.0
             for d in range(len(w6)): s+=w6[d]*math.exp(-n6[d,i]*(1-af[i,k]))
-            o[i,k]=sol[i,k]*sunc[k]+(hms[i,k]+rA)*Ea[i,k]*_it(q,tx,ty[k])*1.6*s
+            o[i,k]=sol[i,k]*sunc[k]+(hms[i,k]+rA)*Ea[i,k]*_it(q,tx,ty[k])*1.6*AMBH*s
 KCIELO=0.35                                                             # cuanto apaga cada pelo al cielo (para la tabla TAPA)
 def cielo_en(ns): return sum(w*np.exp(-KCIELO*n) for n,(_,w) in zip(ns,CIELO))
 def luz_nodos(X,VAL,SA,JIT,L,ojo,visSk,Ea,mapas,relleno=None,act=None,tapa=(np.array([0.0,1.0]),np.ones((2,3)))):
@@ -193,6 +197,15 @@ if not hasattr(prev4,'_dom_solo'):
         f=prev4._dom_solo(sc,Ld,C,*a,**k); g=HEBRAS.get(_clave(Ld)) if getattr(sc,'con_hebras',False) else None
         return f if g is None else (lambda P,piel=False: f(P,piel)+g(P,piel))       # la sombra de las hebras va afuera del mapa que guarda prev4
     prev4.hair_dom=_dom_con_hebras
+    # el cielo que las hebras le tapan a la piel (bajo el flequillo quedaba azulada: los rayos de prev4.gi no ven las hebras simuladas)
+    prev4._gi_solo=prev4.gi
+    def _gi_con_hebras(sc,P,N,msk,*a,**k):
+        E=prev4._gi_solo(sc,P,N,msk,*a,**k)
+        if not(getattr(sc,'con_hebras',False) and HEBRAS): return E
+        i=np.nonzero(msk.ravel())[0]; p=P.reshape(-1,3)[i]; n=N.reshape(-1,3)[i]; t=np.zeros(len(i)); t0=np.zeros(len(i)); s=0.15*(1-n[:,1])          # s: lo que llega de abajo (pasto, camiseta) no lo tapa el pelo
+        for d,w in CIELO: c=w*np.clip(n@d,0,1); t0=t0+c; t+=c*np.exp(-HEBRAS[_clave(d)](p,True))
+        E=E.copy(); E.reshape(-1,3)[i]*=((t+s)/np.maximum(t0+s,1e-3))[:,None].astype(np.float32); return E
+    prev4.gi=_gi_con_hebras
 # ---- dibujo de las hebras ----------------------------------------------------------------------------------------------------------------
 CAPAS=np.array([0,.25,.5,.8,1.2,1.7,2.4,3.4,5.0,8.0,14.0],np.float32)*1e-3   # profundidad (m) detras del pelo de adelante de cada capa del dibujo
 @numba.njit(cache=True)

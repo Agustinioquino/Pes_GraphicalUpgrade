@@ -28,12 +28,13 @@
 #   - una hebra horizontal (arriba, hacia adelante) se hunde con cada pisada; una vertical (costados) casi no: el peso depende de la forma.
 # fisica29.py salida_dir [segundos]
 import sys, os, numpy as np, cv2, subprocess, time
-HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,'/tmp/mr/scr'); sys.path.insert(0,HERE); sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/fox')
+HERE=os.path.dirname(os.path.abspath(__file__)); _d=os.path.join(os.path.dirname(HERE),'datos'); _PR=(os.environ.get('PESR') or (_d if os.path.isdir(_d) else '')).replace('\\','/')      # raiz de los datos: en la PC render_pelo\\datos, en la nube vacio
+sys.path.insert(0,_PR+'/tmp/mr/scr'); sys.path.insert(0,HERE); sys.path.insert(0,(_PR+'/repo' if _PR else '/home/user/Pes_GraphicalUpgrade')+'/tools/fox')
 import fmdl
 from scipy.spatial import cKDTree
 from PIL import Image
 OUT=sys.argv[1]; os.makedirs(OUT,exist_ok=True); DUR=float(sys.argv[2]) if len(sys.argv)>2 else 4.2
-STR=os.environ.get('STR','/tmp/mr/strands_v34.npz'); FILL=os.environ.get('FILL','/tmp/mr/fill_v15.npz')
+STR=os.environ.get('STR',_PR+'/tmp/mr/strands_v34.npz'); FILL=os.environ.get('FILL',_PR+'/tmp/mr/fill_v25c.npz')
 FPS=30; SUB=4; DT=1.0/(FPS*SUB); nz=lambda a:a/np.maximum(np.linalg.norm(a,axis=-1,keepdims=True),1e-12)
 # ---- hebras de la cabeza -> nodos [S, M, 3] (centro de cada par izquierda / derecha)
 S=dict(np.load(STR)); V=S['V']; sid=S['sid']; st=np.flatnonzero(np.r_[True,np.diff(sid)!=0]); en=np.r_[st[1:],len(sid)]
@@ -49,14 +50,14 @@ s_=np.cumsum(np.c_[np.zeros(Ns),L0],1)/np.maximum(Lt,1e-6)[:,None]
 lenF=np.clip((Lt-0.010)/0.035,0,1)[:,None]
 KS=float(os.environ.get('KS','1.0'))*(0.85-0.55*s_**0.7*(0.35+0.65*lenF)); KS=np.clip(KS,0.12,0.9)
 # color de cada nodo (uv2 -> textura del pelo) y oclusion horneada aproximada (cuanto pelo hay por fuera)
-HT=np.asarray(Image.open('/tmp/mr/orig/hair_parts_bsm.png').convert('RGB')).astype(np.float32)/255
+HT=np.asarray(Image.open(_PR+'/tmp/mr/orig/hair_parts_bsm.png').convert('RGB')).astype(np.float32)/255
 u2=S['UV2'][0::2]; col=HT[np.clip((u2[:,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u2[:,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
 colN=np.zeros((Ns,M,3),np.float32); colN[nodeS,nodeJ]=np.clip((col**2.2)*2.2,0,1)
 KT=cKDTree(cen); outv=nz(cen-np.array([0,1.74,0.05])); tau=np.zeros(len(cen))
 for t_ in (0.002,0.005,0.009): tau+=KT.query_ball_point(cen+outv*t_,0.0018,return_length=True,workers=-1)
 aoN=np.ones((Ns,M),np.float32); aoN[nodeS,nodeJ]=np.exp(-tau/max(np.percentile(tau,60)/0.3,1.0))
 # ---- piel para el choque (cabeza en reposo)
-FF=fmdl.Fmdl('/tmp/mr/orig/face_high.fmdl'); fm=fmdl.meshes(FF); SP=np.concatenate([fm[i]['pos'] for i in (1,2,3)]).astype(np.float64); SN=nz(np.concatenate([fm[i]['nrm'][:,:3] for i in (1,2,3)]).astype(np.float64)); SKT=cKDTree(SP)
+FF=fmdl.Fmdl(_PR+'/tmp/mr/orig/face_high.fmdl'); fm=fmdl.meshes(FF); SP=np.concatenate([fm[i]['pos'] for i in (1,2,3)]).astype(np.float64); SN=nz(np.concatenate([fm[i]['nrm'][:,:3] for i in (1,2,3)]).astype(np.float64)); SKT=cKDTree(SP)
 _,k0=SKT.query(X0.reshape(-1,3),workers=-1); H0=((X0.reshape(-1,3)-SP[k0])*SN[k0]).sum(1).reshape(Ns,M)
 D0=np.linalg.norm(X0.reshape(-1,3)-SP[k0],axis=1).reshape(Ns,M)
 HMIN=np.where(D0<0.012,np.minimum(H0,0.0006),-1.0)[:,1:].reshape(-1)   # choque: no entrar mas que en reposo (la piel de la cara no cubre el cuero cabelludo)
@@ -64,7 +65,7 @@ print('nodos cerca de la piel %.0f %%, por debajo de la piel en reposo %.0f %%'%
 PIV=np.array([0,1.62,0.0])                                             # la cabeza gira alrededor del cuello
 RAMPA=os.environ.get('RAMPA','0')=='1'; VMAX=float(os.environ.get('VMAX','15')); GANI=os.environ.get('HEAD_GANI',''); WTEST=os.environ.get('WIND_TEST','0')=='1'; G0=float(os.environ.get('GANI_T0','0'))
 if GANI:
-    sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools'); import gani_cuerpo as GB
+    sys.path.insert(0,(_PR+'/repo' if _PR else '/home/user/Pes_GraphicalUpgrade')+'/tools'); import gani_cuerpo as GB
     _b=GB.Base(open(GANI,'rb').read()); _HP=[]; _HQ=[]
     for _f in range(_b.n+1):
         _o=GB.fk(_b.rot[_f],_b.root[_f],_b.hips[_f]); _HP.append(_o['head'][0]); _HQ.append(_o['head'][1])

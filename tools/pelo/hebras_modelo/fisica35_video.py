@@ -83,7 +83,10 @@ def preparar_luz(L):
     global RB,RELC
     if RB is not None: return
     ca=SIM+'/rebote_reposo_%s.npz'%os.path.basename(STR).replace('.npz',''); full=None if os.path.exists(ca) else prev4.Scene([STR,FILL],os.environ.get('FACETEX',_PR+'/tmp/mr/out/tex/face_bsm_alp.png'))
-    if full is not None: prev4.prep(full)
+    if full is not None:                                                # sin las tarjetas viejas del pelo del juego (783 caras), igual que sc: tapaban el cielo como un casco y el pelo en sombra quedaba negro
+        k_=np.ones(len(full.F),bool); k_[np.nonzero(full.M==1)[0][:783]]=False
+        for a_ in ('F','K','M','Pv','PEL','KND'): setattr(full,a_,getattr(full,a_)[k_])
+        prev4.prep(full)
     PR_=XR[VI,VJ]; RELC=[prev4._dom_solo(sc,d,CFIJO)(PR_) for d,_ in PL.CIELO]
     ci=PL.cielo_en([PL.opacidad(XR,HW,VAL,d)(PR_)+r_ for (d,_),r_ in zip(PL.CIELO,RELC)]) if full is not None else None
     RB=PL.Rebote(PR_,NOR[VI,VJ],L,sc,ci,full,cache=ca)
@@ -155,7 +158,7 @@ def view_now(v,f):
     finally: prev4.rotm=_rotm0
     nv=mkview(v['nm'],v['kw'],Rc,Cc,Lc,face)
     m=cv2.resize((nv['zb']>-1e8).astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA)[...,None]    # cabeza encima del fondo fijo
-    nv['face']=nv['face']*m+v['bg']*(1-m)
+    nv['fondo']=v['bg']; nv['face']=nv['face']*m+v['bg']*(1-m)
     return nv
 def proj(P,R,C,fpx,W):
     q=(P-C)@R.T; zc=0.6-q[...,2]; k=fpx/zc; return np.stack([k*q[...,0]+W/2,-k*q[...,1]+W/2],-1),-zc,k
@@ -175,8 +178,11 @@ for f in range(NF):
         P0=P[:,:-1][sg].astype(np.float32); P1=P[:,1:][sg].astype(np.float32)
         ac,aw,tr=PL.dibujar(P0,P1,Z[:,:-1][sg].astype(np.float32),Z[:,1:][sg].astype(np.float32),c[:,:-1][sg],c[:,1:][sg],wpx[:,:-1][sg],wpx[:,1:][sg],v['zb'],v['W'],v['W'])
         hc=ac/np.maximum(aw,1e-6)[...,None]; cov=1-tr
-        hc=prev4.aces(hc*0.42)**(1/2.2); hc=cv2.resize(hc*cov[...,None],(PW,PW),interpolation=cv2.INTER_AREA); cv_=cv2.resize(cov,(PW,PW),interpolation=cv2.INTER_AREA)[...,None]
-        img=v['face']*(1-cv_)+hc; out.append((np.clip(img,0,1)*255+0.5).astype(np.uint8))
+        # cara, fondo y pelo se juntan al doble de resolucion: antes el borde de la frente (mezclado con el cielo) quedaba como dientes claros contra el pelo
+        hc=prev4.aces(hc*0.42)**(1/2.2); ce=(v['zb']>-1e8); gr=lambda a:np.repeat(np.repeat(a,SS,0),SS,1)
+        m1=(cv2.resize(ce.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA)>0.99).astype(np.float32); wq=cv2.GaussianBlur(m1,(0,0),1.2); lim=cv2.GaussianBlur(v['face']*m1[...,None],(0,0),1.2)/np.maximum(wq,1e-4)[...,None]
+        piel=np.where(((m1>0)|(wq<0.02))[...,None],v['face'],lim); ba=np.where(ce[...,None],gr(piel),gr(v['fondo'])) if v.get('fondo') is not None else gr(v['face'])
+        img=cv2.resize((ba*tr[...,None]+hc*cov[...,None]).astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)*255+0.5).astype(np.uint8))
     fr=Image.fromarray(np.concatenate(out,1)); d=ImageDraw.Draw(fr); t=f/FPS
     if HD is not None:                                # (v30, Agustin: "el movimiento de la cabeza para ver hacia donde deberia moverse")
         vh=HD[f,:3]; ah=HD[f,3:]                      # flecha verde = hacia donde va la cabeza; naranja = hacia donde la inercia empuja el pelo (-aceleracion)
