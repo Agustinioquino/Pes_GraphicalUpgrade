@@ -49,6 +49,8 @@ def phase(t):
 # ---- cara fija por vista + profundidad + sombra de la piel vista desde el sol
 sc=prev4.Scene([FILL],os.environ.get('FACETEX',_PR+'/tmp/mr/out/tex/face_bsm_alp.png')); own=np.asarray(Image.open(_PR+'/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
 kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False; sc.F,sc.K,sc.M,sc.Pv,sc.PEL,sc.KND=sc.F[kp],sc.K[kp],sc.M[kp],sc.Pv[kp],sc.PEL[kp],sc.KND[kp]; sc.own=np.ascontiguousarray(own)
+_mk=os.environ.get('FACETEX','')[:-4]+'_mascara.png'                    # (v36) nuca sin la punta en V: nuca_tex36.py deja la textura y esta mascara
+if os.path.exists(_mk): own[...,2]*=1-cv2.resize(cv2.imread(_mk,0),own.shape[1::-1],interpolation=cv2.INTER_AREA).astype(np.float32)/255; sc.own=np.ascontiguousarray(own)
 sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prev4.prep(sc); sc.hmod=int(os.environ.get('VID_HMOD','5')); sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]; sc.ojos=1
 # ---- (v36, Agustin 19:15 local: "revisa erores de antialiasing") barba, nuca / patillas, cejas y pestanas salian del dibujo de triangulos de prev4:
 # un pelo de 0.1 mm mide menos que una muestra y quedaba como puntitos sueltos. Ahora se dibujan igual que el pelo de la cabeza (cada pelo tapa
@@ -62,16 +64,19 @@ def preparar_escena():
     for a_ in ('gm','gr','gAlb','gN','gC','gH'): setattr(sc,a_,getattr(scL,a_))
 preparar_escena()
 _FD=np.load(FILL); _fs=_FD['sid']; _st=np.flatnonzero(np.r_[True,np.diff(_fs)!=0]); _nf=(np.r_[_st[1:],len(_fs)]-_st)//2; _kf=_FD['kind'][_st]; _o0=len(sc.V)-len(_fs)
+BOCA_Y=float(os.environ.get('BOCA_Y','1.655'))   # altura de los labios (m, cabeza en reposo)
 class Relleno:
     """pelos quietos (barba, nuca, cejas, pestanas): se mueven solo con la cara (sc.V de este cuadro)"""
     def __init__(s,tipos=(0,1,2,3)):
-        g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in tipos]); s.k=_kf[r]; n=len(r); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
+        g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in tipos])
+        # (Agustin 19:47 local: "en la barba y cejas?") fotos 2026: menton y perilla tupidos, cachete ralo. Los pelos del menton van dobles, corridos
+        p0=sc.V[_o0+_st[r]]; me=(_kf[r]==0)&(np.abs(p0[:,0])<0.034)&(p0[:,1]<BOCA_Y-0.018); r=np.r_[r,r[me]]; s.k=_kf[r]; n=len(r); s.extra=np.arange(n)>=n-int(me.sum()); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
         s.VAL=np.arange(M)[None]<s.nn[:,None]; vv=sc.V; hw=np.linalg.norm(vv[s.ix+1]-vv[s.ix],axis=2)/2; f=np.arange(M)[None]/(s.nn[:,None]-1); s.HW=(hw*(1-0.6*np.clip((f-0.6)/0.4,0,1))*np.exp(g.normal(0,0.25,n))[:,None]*np.where(s.k==1,1/3,1.0)[:,None]).astype(np.float32)
         s.d=(g.normal(size=(n,1,3))*np.where(s.k==1,0.25e-3,0)[:,None,None]).astype(np.float32); s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32); u=sc.UV2[s.ix]; c=HT[np.clip((u[...,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u[...,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
         # barba: con cada pelo entero se notaba color paja; mas melanina y menos canas (fotos 2026: marron rojizo apagado, canas sueltas en el menton)
-        kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.18'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
-        q=(s.k==1)|(s.k==2); s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,0.2,n))*np.where(s.k==0,1.45,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0,:,1]*=1.2
-        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.45')),np.where(s.k==0,1.1,1.0))).astype(np.float32)
+        kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.07'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
+        q=(s.k==1)|(s.k==2); s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,np.where(s.k==0,0.35,0.2),n))*np.where(s.k==0,1.5,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0]*=np.array([0.88,1.28,1.3],np.float32)
+        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.45')),np.where(s.k==0,0.8,1.0))).astype(np.float32)
         s.rough=np.where(s.k==2,0.46,float(os.environ['HROUGH']))[:,None].astype(np.float32); s.nor=nz(sc.N[s.ix]+sc.N[s.ix+1]); s.RB=None
         # el borde de la barba y de las cejas se pierde de a poco (fotos): cerca del borde quedan menos pelos, mas cortos y finos. Donde la barba
         # sigue en la patilla no hay borde; contra los labios el borde es corto.
@@ -82,7 +87,14 @@ class Relleno:
             if kk_==0: bd=bd[cab.query(bd)[0]>8e-3]
             d=cKDTree(bd).query(p)[0]; fr_=np.where((np.abs(p[:,0])<0.030)&(kk_==0),3e-3,largo_); u=np.clip(d/fr_,0,1); u=u*u*(3-2*u)
             s.HW[q]*=((0.55+0.45*u)*(az[q]<0.25+0.75*u))[:,None]; s.largo[q]=0.45+0.55*u
-        s.HW[s.k==2]*=0.8; s.SA[s.k==2]*=0.7
+        # largos y gruesos mezclados: recien cortada, pero ningun pelo mide igual que el de al lado
+        b=s.k==0; s.largo[b]*=np.clip(np.exp(g.normal(-0.18,0.32,b.sum())),0.4,1.3); s.HW[b]*=(np.exp(g.normal(-0.05,0.25,b.sum())))[:,None]
+        e=np.flatnonzero(s.extra); t=g.normal(size=(len(e),3))*0.45e-3; N0=nz(s.nor[e,0]); s.d[e]=(t-(t*N0).sum(1,keepdims=True)*N0)[:,None]
+        # cejas: menos pelos, mas finos y con distinto tono, para que se vea la piel entre ellos y no una mancha; el verde sobraba (mas absorcion en G)
+        c_=np.flatnonzero(s.k==2); s.HW[c_]*=(0.62*np.exp(g.normal(0,0.3,len(c_)))*(g.random(len(c_))<0.75))[:,None]; s.largo[c_]*=np.clip(np.exp(g.normal(0,0.2,len(c_))),0.6,1.25)
+        s.SA[c_]*=(0.7*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)
+        # nuca (igual que en pelo_hijos): sin la punta en V
+        q=np.flatnonzero(s.k==1); un=np.clip((raiz[q,1]-PH.NUCA_Y)/0.016,0,1); un=np.where(raiz[q,2]<0.02,un*un*(3-2*un),1.0); s.largo[q]*=0.5+0.5*un; s.HW[q]*=((0.4+0.6*un)*(g.random(len(q))<0.08+0.92*un))[:,None]
     def X(s): a=(sc.V[s.ix]+sc.V[s.ix+1])/2; return (a[:,:1]+(a-a[:,:1])*s.largo[:,None,None]+s.d).astype(np.float32)
 RF=Relleno(); RP=Relleno((4,5)); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
 def mkview(nm,kw,R,C,L,face):

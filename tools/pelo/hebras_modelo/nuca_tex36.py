@@ -1,0 +1,28 @@
+# (21/12 v36 mg7osx, Agustin 19:53 local: "mas mejoras") VISTA PREVIA: la textura de la cara trae pintado el pelo de la nuca terminado en una
+# punta en V de ~2 cm; aunque se saquen las hebras, la V seguia ahi. Este paso rellena esa parte de la textura con la piel del cuello.
+# Uso: nuca_tex36.py textura_entrada.png textura_salida.png   (despues FACETEX=textura_salida.png)
+import sys,os; H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H)
+import numpy as np, cv2, prev4, pelo_hijos as PH
+ent,sal=sys.argv[1:3]; sc=prev4.Scene([os.environ['FILL']],ent); T=cv2.imread(ent,-1); n=T.shape[0]
+F=sc.F[(sc.M==0)&(sc.K==0)]; c=sc.V[F].mean(1); F=F[(c[:,2]<0.03)&(c[:,1]<1.70)&(np.abs(c[:,0])<0.07)]
+Y=np.zeros((n,n),np.float32); X=np.zeros((n,n),np.float32); m=np.zeros((n,n),np.uint8)
+for f in F:                                                             # altura (y) y costado (x) de cada texel de la nuca, interpolados dentro de cada triangulo
+    p=sc.UV[f].astype(np.float64)*n; x0,y0=np.floor(p.min(0)).astype(int); x1,y1=np.ceil(p.max(0)).astype(int)+1; x0,y0=max(x0,0),max(y0,0); x1,y1=min(x1,n),min(y1,n)
+    if x1<=x0 or y1<=y0: continue
+    gx,gy=np.meshgrid(np.arange(x0,x1)+0.5,np.arange(y0,y1)+0.5); A=np.array([[p[1,0]-p[0,0],p[2,0]-p[0,0]],[p[1,1]-p[0,1],p[2,1]-p[0,1]]]); d=np.linalg.det(A)
+    if abs(d)<1e-9: continue
+    b1=((gx-p[0,0])*A[1,1]-(gy-p[0,1])*A[0,1])/d; b2=((gy-p[0,1])*A[0,0]-(gx-p[0,0])*A[1,0])/d; b0=1-b1-b2; q=(b0>=-0.02)&(b1>=-0.02)&(b2>=-0.02); v=sc.V[f]
+    Y[y0:y1,x0:x1][q]=(b0*v[0,1]+b1*v[1,1]+b2*v[2,1])[q]; X[y0:y1,x0:x1][q]=(b0*v[0,0]+b1*v[1,0]+b2*v[2,0])[q]; m[y0:y1,x0:x1][q]=1
+sh=n//2; T=np.roll(T,sh,1); Y=np.roll(Y,sh,1); X=np.roll(X,sh,1); m=np.roll(m,sh,1)        # la costura de atras queda en el medio de la imagen
+u=np.clip((PH.NUCA_Y+0.011-Y)/0.016,0,1)*m*(np.abs(X)<0.05)*(Y>PH.NUCA_Y-0.035); u=u*u*(3-2*u)                # por altura: 1 = sin pelo pintado, 0 = queda como estaba
+L=T[...,:3].astype(np.float32); G=lambda a,r: cv2.GaussianBlur(a,(0,0),r); lum=G(L@np.array([.114,.587,.299],np.float32),2.5)
+ys,xs=np.nonzero(u>0.02); x0,x1,y0,y1=max(xs.min()-150,0),min(xs.max()+150,n),max(ys.min()-150,0),min(ys.max()+150,n); c=(slice(y0,y1),slice(x0,x1)); Lc=L[c]
+piel=(m[c]>0)&(Y[c]<PH.NUCA_Y-0.012)&(Y[c]>PH.NUCA_Y-0.035); lp=np.median(lum[c][piel]); osc=np.clip((0.97*lp-lum[c])/(0.10*lp),0,1)      # 1 = pelo pintado (bastante mas oscuro que la piel del cuello)
+w=((osc<0.05)&(m[c]>0)).astype(np.float32); base=G(Lc*w[...,None],25)/np.maximum(G(w,25),1e-3)[...,None]                      # color de la piel de alrededor, sin el pelo
+dy=int(np.ptp(ys)*1.1); grano=np.roll(Lc-G(Lc,3),-dy,0)*0.8                                                              # el grano de la piel de mas abajo
+k=u[c]*G(osc,1.5); k=np.where(m[c]>0,k,cv2.dilate(k,np.ones((1,9),np.uint8)))[...,None];                # la columna de la costura no la cubre ningun triangulo
+O=T.copy(); O[c][...,:3]=np.clip(Lc*(1-k)+(base+grano)*k,0,255).astype(np.uint8)
+print('piel del cuello (luz)',lp.round(1),'texeles cambiados',int((k>0.5).sum()))
+cv2.imwrite(sal.replace('.png','_ver.png'),np.hstack([T[c][...,:3],O[c][...,:3]])); cv2.imwrite(sal,np.roll(O,-sh,1))
+# la sombra horneada del pelo sobre el cuero (canal azul de 'own') tambien tenia la V: fisica35_video.py la apaga con esta mascara
+cv2.imwrite(sal.replace('.png','_mascara.png'),np.roll((cv2.GaussianBlur(u,(0,0),4)*255).astype(np.uint8),-sh,1))

@@ -15,7 +15,7 @@ from numba import prange
 from scipy.spatial import cKDTree
 import prev4
 nz=lambda a:a/np.maximum(np.linalg.norm(a,axis=-1,keepdims=True),1e-12)
-LUZ=dict(KTT='0.45',KABS='1.8',KCE='2.0',HTRT='0.1',HRK='1.0',HROUGH='0.42')                # v36: medidos contra sus fotos (v35: HTRT 0.35, HRK 1.8)
+LUZ=dict(KTT='0.34',KABS='2.5',KCE='2.0',HTRT='0.1',HRK='1.0',HROUGH='0.42')                # v36: medidos contra sus fotos (v35: HTRT 0.35, HRK 1.8)
 def valores_aprobados():
     # se imponen: los lanzadores viejos (correr36.py, correr_final.py) mandan los de v35 por entorno. Para probar otros: HRK_V36, HTRT_V36...
     for k,v in LUZ.items(): os.environ[k]=os.environ.get(k+'_V36',v)

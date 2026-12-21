@@ -17,6 +17,7 @@ INCL=float(os.environ.get('INCL','0.16')); TONOV=float(os.environ.get('TONOV','0
 ANCHOMAX=float(os.environ.get('ANCHOMAX','360'))*1e-6                         # habia hebras de 0.65 mm: en el borde de la frente se veian como un peine negro
 REMOLINO=np.array([-0.0061,1.7846,-0.0045])                            # centro del remolino de Messi (m, espacio de la cabeza)
 PARADAS=float(os.environ.get('PARADAS','0.08'))
+FILAS=float(os.environ.get('FILAS','3.0'))*1e-3; NUCA_Y=float(os.environ.get('NUCA_Y','1.640'))
 MECHON=float(os.environ.get('MECHON','2.3'))*1e-3
 GRISP=float(os.environ.get('GRISP','0.30')); AZULP=float(os.environ.get('AZULP','0.6'))                               # las fotos: el claro del pelo es marron apagado (R/B ~1.1), el modelo daba naranja (1.7)
 JUNTA=float(os.environ.get('JUNTA','0.4'))                               # 0 = los pelos quedan repartidos parejo hasta la punta, 1 = terminan juntos
@@ -36,7 +37,7 @@ def suavizar(X,nn,n_it):
             for k in range(3): Y[i,j,k]=Y[i,m-1,k]
     return Y
 @numba.njit(parallel=True, cache=True)
-def _mover(X,P,A,B,w,frac,nn,dr,dr2,d0,fa,ll,junta):
+def _mover(X,P,A,B,w,frac,nn,dr,dr2,d0,fa,ll,junta,dt):
     n=len(P); M=X.shape[1]; Y=np.empty((n,M,3),np.float32)
     for i in numba.prange(n):
         p=P[i]; a=A[i]; b=B[i]; np_=max(nn[p]-1,1); na=max(nn[a]-1,1); nb=max(nn[b]-1,1)
@@ -44,7 +45,7 @@ def _mover(X,P,A,B,w,frac,nn,dr,dr2,d0,fa,ll,junta):
             f=frac[p,j]*ll[i]; up=f*np_; jp=min(int(up),np_-1); tp=up-jp; ua=f*na; ja=min(int(ua),na-1); ta=ua-ja; ub=f*nb; jb=min(int(ub),nb-1); tb=ub-jb
             s=f*(0.6+0.4*np.sin(4.0*f+fa[i])); s2=f*np.sin(7.0*f+1.7*fa[i]); g=1-junta*f; wa=w[i,1]*g; wb=w[i,2]*g; wp=1-wa-wb          # hacia la punta los hermanos se juntan (mechoncitos)
             for k in range(3):
-                Y[i,j,k]=wp*(X[p,jp,k]*(1-tp)+X[p,jp+1,k]*tp)+wa*(X[a,ja,k]*(1-ta)+X[a,ja+1,k]*ta)+wb*(X[b,jb,k]*(1-tb)+X[b,jb+1,k]*tb)+s*dr[i,k]+s2*dr2[i,k]+(1-frac[p,j])*d0[i,k]
+                Y[i,j,k]=wp*(X[p,jp,k]*(1-tp)+X[p,jp+1,k]*tp)+wa*(X[a,ja,k]*(1-ta)+X[a,ja+1,k]*ta)+wb*(X[b,jb,k]*(1-tb)+X[b,jb+1,k]*tb)+s*dr[i,k]+s2*dr2[i,k]+(1-frac[p,j])*d0[i,k]+dt[i,k]
     return Y
 def curvar(a):
     """agrega el punto del medio de cada tramo sobre una curva suave (Catmull-Rom): a [N,M,...] -> [N,2M-1,...]"""
@@ -84,10 +85,22 @@ class Hijos:
         # puntas paradas: en las fotos el contorno no es liso, salen puntas de 1 a 5 mm del peinado
         pa=(k>0)&(g.random(n)<PARADAS)
         if nor is not None: s.dir+=(nor[P]*(pa*g.uniform(1.0,5.0,n)*1e-3*np.clip(L[P]/0.03,0.3,1.0))[:,None]).astype(np.float32)
-        s.ll=np.where(k>0,1-LARGOV*g.random(n)**1.5,1.0).astype(np.float32); s.fa=g.uniform(0,6.28,n).astype(np.float32)
+        s.ll=np.where(k>0,1-LARGOV*g.random(n)**1.5,1.0).astype(np.float32)
+        # (Agustin 19:53 local: "mas mejoras") nuca y costados: las hebras nacen en hileras (vienen de las tarjetas del juego) y, como miden casi lo
+        # mismo, las puntas tambien quedaban en hileras: de atras se veian franjas horizontales cada ~6 mm, con cualquier luz. Cada pelo se corre a lo
+        # largo de su caida (FILAS mm, sobre el cuero) y los cortos varian mas de largo.
+        fl=X0[np.arange(Ns),np.maximum(nn-1,0)]-root
+        if nor is not None: fl-=nor*(fl*nor).sum(1,keepdims=True)
+        fl/=np.maximum(np.linalg.norm(fl,axis=1,keepdims=True),1e-9); corto=np.clip((0.035-L)/0.015,0,1)[P]
+        la=np.cross(nor,fl) if nor is not None else np.zeros_like(fl); bd=root[bo>0.33]; de=cKDTree(bd).query(root,workers=-1)[0] if len(bd) else np.full(Ns,1.0)      # cerca del borde del pelo no se corren (saldrian a la piel)
+        s.dt=((fl[P]*g.normal(size=(n,1))+la[P]*g.normal(size=(n,1)))*(FILAS*np.minimum(1,L[P]/0.010)*(0.3+0.7*corto)*np.clip(de[P]/(2.5*FILAS)-0.2,0,1))[:,None]).astype(np.float32)
+        s.ll*=(1-0.25*corto*g.random(n)).astype(np.float32)
+        # nuca: el nacimiento terminaba en una punta en V de ~2 cm; en las fotos baja parejo y se pierde de a poco (pelos mas cortos, finos y ralos)
+        un=np.clip((root[:,1]-NUCA_Y)/0.016,0,1); un=np.where(root[:,2]<0.02,un*un*(3-2*un),1.0)[P]; s.ll*=(0.5+0.5*un).astype(np.float32); s.nuca=((0.4+0.6*un)*(g.random(n)<0.08+0.92*un)).astype(np.float32)
+        s.fa=g.uniform(0,6.28,n).astype(np.float32)
         r=np.exp(g.normal(0,mezcla,(Ns,nh))) if nh>1 else np.ones((Ns,1)); r/=r.sum(1,keepdims=True); s.parte=r.ravel().astype(np.float32)          # suma 1 por hebra
-        u_=np.clip((s.frac-0.7)/0.3,0,1); s.HW=(np.minimum(HW,ANCHOMAX/2)*(1-0.6*u_)*np.clip(0.55+3*s.frac,0,1))[P]*(s.parte*(1-0.5*eb)*np.where((eb>0.3)&(g.random(n)<0.35),0.02,1))[:,None]; s.VAL=VAL[P]; s.grosor=s.parte*nh                                                                              # 1 = pelo medio
+        u_=np.clip((s.frac-0.7)/0.3,0,1); s.HW=(np.minimum(HW,ANCHOMAX/2)*(1-0.6*u_)*np.clip(0.55+3*s.frac,0,1))[P]*(s.parte*(1-0.5*eb)*np.where((eb>0.3)&(g.random(n)<0.35),0.02,1)*s.nuca)[:,None]; s.VAL=VAL[P]; s.grosor=s.parte*nh                                                                              # 1 = pelo medio
         s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32)
         s.incl=(INCL*g.normal(size=(n,1,3))).astype(np.float32); b=np.exp(g.normal(0,BRILLOV,n)); s.brillo=(b/b.mean()).astype(np.float32); s.tono=np.exp(g.normal(0,TONOV,n)).astype(np.float32)
-    def __call__(s,X): return _mover(X.astype(np.float32),s.P,s.A,s.B,s.w,s.frac,s.nn,s.dir,s.dir2,s.d0,s.fa,s.ll,JUNTA)
+    def __call__(s,X): return _mover(X.astype(np.float32),s.P,s.A,s.B,s.w,s.frac,s.nn,s.dir,s.dir2,s.d0,s.fa,s.ll,JUNTA,s.dt)
     def pigmento(s,SA): return (apagar(SA)[s.P]*(s.tono*s.grosor**0.35)[:,None,None]).astype(np.float32)          # absorcion: mezcla chica para que no se sientan distintos
