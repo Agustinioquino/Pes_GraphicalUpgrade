@@ -15,9 +15,9 @@ d=lambda p: os.path.join(DAT,p)
 E.setdefault('STR',d('tmp/mr/strands_v24.npz')); E.setdefault('FILL',d('tmp/mr/fill_v25c.npz'))
 E.setdefault('FACETEX',d('tmp/ds/dl/face_bsm_alp_vista.png')); E.setdefault('SSSJ','1'); E.setdefault('PORES','1')
 # fisica v29 (resorte frenado por la friccion entre pelos, sin temblor; cabeza del gani suavizada). FISICA=26 vuelve a la v28.
-V29=os.environ.get('FISICA','29')=='29'
-FIS=dict(FT='3.6',FPOW='2',ZETA='1.3',ZETA_L='0.75',KW='2.0',SUELTOS='0.03',TURBF='0.5') if V29 else dict(PLAST='1',KS='1.15',YIELD='40',KLO='0.75',DRAG='4',KJIT='0.08',KC='0.6',PR='0.6',TREC='3.5',GFREE='0.2',SUELTOS='0.03',TURBF='0.5')
-SIMPY='fisica29.py' if V29 else 'fisica26.py'; VER='v30' if V29 else 'v28'   # v30 = fisica29 con FPOW 2 (los largos de arriba con inercia)
+FV=os.environ.get('FISICA','31'); V29=FV in ('29','31')   # v31 = fisica31 (cada hebra gira desde la raiz, gravedad completa, se estira un poco)
+FIS=(dict(SUELTOS='0.03',TURBF='0.5') if FV=='31' else dict(FT='3.6',FPOW='2',ZETA='1.3',ZETA_L='0.75',KW='2.0',SUELTOS='0.03',TURBF='0.5')) if V29 else dict(PLAST='1',KS='1.15',YIELD='40',KLO='0.75',DRAG='4',KJIT='0.08',KC='0.6',PR='0.6',TREC='3.5',GFREE='0.2',SUELTOS='0.03',TURBF='0.5')
+SIMPY={'31':'fisica31.py','29':'fisica29.py'}.get(FV,'fisica26.py'); VER={'31':'v31','29':'v30'}.get(FV,'v28')
 def ram_gb():
     try:
         import ctypes
