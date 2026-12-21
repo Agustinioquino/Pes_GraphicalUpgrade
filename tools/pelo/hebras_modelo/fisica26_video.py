@@ -48,7 +48,7 @@ def draw(P0,P1,Z0,Z1,C0,C1,W0,W1,zb,W,H,pas):
                     aw[iy,ix]+=w; tr[iy,ix]*=1.0-a
     return ac,aw,tr
 def font(sz):
-    for p in ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','/usr/share/fonts/dejavu/DejaVuSans.ttf'):
+    for p in ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','/usr/share/fonts/dejavu/DejaVuSans.ttf','C:/Windows/Fonts/arial.ttf'):
         if os.path.exists(p): return ImageFont.truetype(p,sz)
     return ImageFont.load_default()
 F1=font(18); F2=font(14)
@@ -84,7 +84,12 @@ def proj(P,R,C,fpx,W):
     q=(P-C)@R.T; zc=0.6-q[...,2]; k=fpx/zc; return np.stack([k*q[...,0]+W/2,-k*q[...,1]+W/2],-1),-zc,k
 sunc=np.array([1.0,0.95,0.86],np.float32)*3.3; amb=np.array([0.20,0.24,0.30],np.float32)*0.9; JIT=np.repeat(np.random.default_rng(9).random((Ns,1)),M,1).astype(np.float32)
 tmp=SIM+'/fr'; os.makedirs(tmp,exist_ok=True)
+# (21/12) CUADROS='i/N': este proceso dibuja solo los cuadros f %% N == i (varios procesos en paralelo, ver correr_video.py);
+# los cuadros que ya existen se saltean (se puede cortar y seguir). El video se arma cuando estan todos.
+_ci,_cn=[int(x) for x in os.environ.get('CUADROS','0/1').split('/')]
+FFMPEG=os.environ.get('FFMPEG','ffmpeg')
 for f in range(NF):
+    if f%_cn!=_ci or os.path.exists(tmp+'/%04d.jpg'%f): continue
     X=np.asarray(FR[f],np.float64); out=[]
     for v in views:
         T=nz(np.diff(X,axis=1)); P,Z,k=proj(X,v['R'],v['C'],v['fpx'],v['W'])
@@ -103,9 +108,10 @@ for f in range(NF):
     fr=Image.fromarray(np.concatenate(out,1)); d=ImageDraw.Draw(fr); t=f/FPS
     d.text((12,10),'%.2f s  %s'%(t,phase(t)),fill=(255,255,255),font=F1)
     d.text((12,PW-26),'Vista previa mia (no es captura del juego). Camara y luz siguen a la cabeza: se ve cuanto se mueve el pelo respecto de ella.',fill=(230,230,230),font=F2)
-    fr.save(tmp+'/%04d.jpg'%f,quality=92)
+    fr.save(tmp+'/%04d.tmp.jpg'%f,quality=92); os.replace(tmp+'/%04d.tmp.jpg'%f,tmp+'/%04d.jpg'%f)
     if f%20==0: print('cuadro',f,NF,flush=True)
-subprocess.run(['ffmpeg','-y','-loglevel','error','-framerate',str(FPS),'-i',tmp+'/%04d.jpg','-vf','tpad=stop_mode=clone:stop_duration=0.6','-c:v','libx264','-pix_fmt','yuv420p','-crf','19',OUTV],check=True)
+if _cn>1 or any(not os.path.exists(tmp+'/%04d.jpg'%f) for f in range(NF)): sys.exit(0)   # faltan cuadros de otros procesos
+subprocess.run([FFMPEG,'-y','-loglevel','error','-framerate',str(FPS),'-i',tmp+'/%04d.jpg','-vf','tpad=stop_mode=clone:stop_duration=0.6','-c:v','libx264','-pix_fmt','yuv420p','-crf','19',OUTV],check=True)
 # lento: la misma toma a un cuarto de velocidad (para ver el rebote de las puntas)
-subprocess.run(['ffmpeg','-y','-loglevel','error','-framerate',str(FPS/4),'-i',tmp+'/%04d.jpg','-r','30','-c:v','libx264','-pix_fmt','yuv420p','-crf','19',OUTV.replace('.mp4','_lento.mp4')],check=True)
+subprocess.run([FFMPEG,'-y','-loglevel','error','-framerate',str(FPS/4),'-i',tmp+'/%04d.jpg','-r','30','-c:v','libx264','-pix_fmt','yuv420p','-crf','19',OUTV.replace('.mp4','_lento.mp4')],check=True)
 print(OUTV)

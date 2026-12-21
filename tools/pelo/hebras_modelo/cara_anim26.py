@@ -184,11 +184,33 @@ def tl(t):
 N_out = int(np.ceil(DUR * FPS)); VW = dict(yaw=-28, pitch=-3, sunAz=-50, sunEl=40, fpx=2600, cy=1.70, cz=0.08)
 if os.environ.get('VISTA') == 'lejos': VW = dict(yaw=-22, pitch=-3, sunAz=-50, sunEl=40, fpx=1500, cy=1.68, cz=0.08)
 if os.environ.get('VISTA') == 'frente': VW = dict(yaw=8, pitch=-3, sunAz=-35, sunEl=42, fpx=2700, cy=1.70, cz=0.08)
+# (21/12, Agustin: "las cejas tambien deben tener cierto movimiento, poco, y la barba") INERCIA DE CEJAS Y BARBA: cada vertice de esos
+# pelos sigue a donde lo lleva la piel con un resorte (5 Hz, amortiguado 0.35): al moverse la cara la punta se atrasa un poco y rebota
+# apenas. La raiz no se mueve de la piel: el efecto crece con la altura sobre la piel (0 en la raiz, entero a 5 mm).
+SPR = os.environ.get('INERCIA', '1') == '1'
+if SPR:
+    vk = np.full(NV, -1, np.int16); fk = sc.KND.astype(np.int16)
+    for k_ in range(3): vk[sc.F[:, k_]] = np.maximum(vk[sc.F[:, k_]], np.where(sc.K == 1, fk, -1))
+    SV = np.nonzero(((vk == 0) | (vk == 2)) & (np.arange(NV) >= o_news))[0]
+    _, _ni = SKT.query(V0[SV], workers=-1); HSP = np.clip(np.linalg.norm(V0[SV] - V0[:nv_face][_ni], axis=1) / 0.005, 0, 1)[:, None]
+    print('inercia: %d vertices de cejas y barba' % len(SV), flush=True)
+    sx = None; sv = None; W_ = 2 * np.pi * float(os.environ.get('INF', '5')); ZT = 0.35; last_i = -1
+def spring_to(i):
+    """avanza el resorte hasta el cuadro de salida i (todas las cuadros en orden, aunque este proceso dibuje solo algunos)"""
+    global sx, sv, last_i
+    while last_i < i:
+        last_i += 1; f_, w_ = tl(last_i / FPS); T = deform(f_, w_)[SV]
+        if sx is None: sx = T.copy(); sv = np.zeros_like(T); continue
+        dt = 1.0 / FPS / 8
+        for _ in range(8): a = -W_ * W_ * (sx - T) - 2 * ZT * W_ * sv; sv += a * dt; sx += sv * dt
 for i in range(N_out):
     if i % TOT != PART or os.path.exists('%s/c_%03d.png' % (OUT, i)): continue
     fr, wg = tl(i / FPS); t0 = time.time()
-    sc.V = deform(fr, wg); sc.wrk = strain(sc.V) if os.environ.get('ARRUGAS', '1') == '1' else None; prev4.prep(sc); sc._hao = (None,)
+    if SPR: spring_to(i)
+    sc.V = deform(fr, wg)
+    if SPR: sc.V[SV] = sc.V[SV] + HSP * (sx - sc.V[SV])
+    sc.V = sc.V; sc.wrk = strain(sc.V) if os.environ.get('ARRUGAS', '1') == '1' else None; prev4.prep(sc); sc._hao = (None,)
     sc.wrW = zone_weights(fr, wg) if os.environ.get('ARRUGAS', '1') == '1' else None
-    kw = dict(VW); kw['fpx'] = kw['fpx'] * PW / 760
+    kw = dict(VW); kw['fpx'] = kw['fpx'] * PW / 760; kw['ss'] = int(os.environ.get('SS', '3'))
     Image.fromarray(prev4.render(sc, W=PW, H=PW, **kw)).save('%s/c_%03d.png' % (OUT, i))
     d = np.linalg.norm(sc.V - V0, axis=1); print('cuadro %d/%d (clip %.0f/%d) mueve max %.1f mm %.0fs arrugas a %s b %s' % (i, N_out, fr, NFR, d.max() * 1000, time.time() - t0, np.round(sc.wrW[0], 2) if sc.wrW is not None else '-', np.round(sc.wrW[1], 2) if sc.wrW is not None else '-'), flush=True)

@@ -15,7 +15,7 @@ B = dict(np.load(FIN)); kb = B['kind']; sid = B['sid']
 i2 = np.where(kb == 2)[0]; st = i2[np.r_[True, np.diff(sid[i2]) != 0]]; en = np.r_[st[1:], i2[-1] + 1]
 root = (B['V'][st] + B['V'][st + 1]) / 2; n = len(st)
 side = np.sign(root[:, 0]); ax = np.abs(root[:, 0])
-keepP = np.ones(n); hole_all = np.ones(n)
+keepP = np.ones(n); hole_all = np.ones(n); tl_all = np.zeros(n)
 for s_ in (-1, 1):
     m = side == s_; x0, x1 = np.percentile(ax[m], [1, 99]); t = np.clip((ax - x0) / (x1 - x0), 0, 1)
     # alto relativo dentro de la ceja en cada lugar (percentiles por tramo)
@@ -29,7 +29,7 @@ for s_ in (-1, 1):
     g = np.random.default_rng(777 + s_).random((40, 120)).astype(np.float32); g = cv2.GaussianBlur(g, (0, 0), 1.6); g = (g - g.mean()) / g.std()
     gy = np.clip(((root[:, 1] - 1.700) / 0.030) * 39, 0, 39).astype(int); gx = np.clip(((ax - 0.0) / 0.060) * 119, 0, 119).astype(int)
     nv = g[gy, gx]; hole = 1 - 0.85 * (1 - ss(-1.1, -0.35, nv))          # ~20 % del area casi sin pelo
-    keepP[m] = (p * hole)[m]; hole_all[m] = hole[m]
+    keepP[m] = (p * hole)[m]; hole_all[m] = hole[m]; tl_all[m] = t[m]
 # (21/12 02:08, Agustin: "el canal alfa en blanco parece marcar ese pelo") el alfa de face_bsm_alp (textura viva) marca cada trazo de
 # pelo pintado: la probabilidad sale de cuanto trazo hay alrededor de la raiz (UV de la piel bajo la raiz) -> los huecos caen donde la
 # pintura no tiene pelo y las hebras coinciden con lo pintado. Se mezcla con la forma de la ceja de arriba (cabeza / cola / borde).
@@ -61,7 +61,7 @@ pa = ss(0.03, 0.22, av)
 print('alfa bajo las raices: p10/50/90 %.2f / %.2f / %.2f' % tuple(np.percentile(av, [10, 50, 90])))
 # (02:10, Agustin: "me estaba gustando la forma nueva un equilibrio") equilibrio: la forma con huecos de la hoja v25 (a media fuerza)
 # + los trazos del alfa a media fuerza
-keepP = np.clip(np.clip(keepP / np.maximum(hole_all, 1e-3), 0, 1) * (0.45 + 0.55 * pa) * 1.12, 0, 1)   # (02:12 "sin huecos") sin las manchas de ruido
+keepP = np.clip(np.clip(keepP / np.maximum(hole_all, 1e-3), 0, 1) * (0.55 + 0.45 * pa) * 1.45, 0, 1) * (0.45 + 0.55 * ss(0.0, 0.22, tl_all))   # cabeza de la ceja rala y suave (foto 2026)   # (02:12 "sin huecos") sin las manchas de ruido
 keep_s = rng.random(n) < keepP
 print('cejas: %d hebras -> %d (%.0f %%); por lado: %s' % (n, keep_s.sum(), 100 * keep_s.mean(), [(int(s_), int((keep_s & (side == s_)).sum())) for s_ in (-1, 1)]))
 # color: mismos claros, menos saturados (castano gris)

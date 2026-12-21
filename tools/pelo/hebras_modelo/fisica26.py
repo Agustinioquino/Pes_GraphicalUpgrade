@@ -130,10 +130,16 @@ KLO=float(os.environ.get('KLO','0.22')); PR=float(os.environ.get('PR','5.0')); T
 #    ~0.30 s, de los cortos ~0.10 s. El peso del pelo lo sostiene el peinado (friccion / producto) mientras no se rompe: la gravedad
 #    actua solo en los tramos que pasaron el angulo (hold = 0) -> el pelo quieto no se cae, el despeinado si cae con su peso.
 if PLAST:
-    KS=np.clip(KS*np.random.default_rng(5).uniform(0.75,1.25,(Ns,1)),0.06,0.9)   # rigidez de la forma (la de siempre, x KS) con +-25 % por hebra
+    KS=np.clip(KS*np.random.default_rng(5).uniform(1-float(os.environ.get('KJIT','0.25')),1+float(os.environ.get('KJIT','0.25')),(Ns,1)),0.06,0.9)   # rigidez de la forma (la de siempre, x KS) con +-25 % por hebra
     KSF=KS*float(os.environ.get('KLO','0.3'))                          # peinado roto: tira menos (cae con su peso, se abre)
     GFREE=float(os.environ.get('GFREE','0.6'))                        # parte del peso que cae cuando se rompe (el resto lo sostienen los vecinos)
 HOLD=np.ones((Ns,M,1))
+# (21/12, Agustin: "algunos pelos sueltos si") unos pocos pelos largos sueltos (SUELTOS = fraccion): blandos y se rompen enseguida;
+# el resto del peinado queda firme cuando hay poca accion
+if PLAST and float(os.environ.get('SUELTOS','0'))>0:
+    LOOSE=(np.random.default_rng(17).random(Ns)<float(os.environ.get('SUELTOS','0')))&(lenF[:,0]>0.35)
+    KS[LOOSE]*=0.35; KSF[LOOSE]=KS[LOOSE]*0.7; YC[LOOSE]=np.cos(np.radians(10.0)); YC3=YC[:,:,None]
+    print('pelos sueltos', int(LOOSE.sum()), flush=True)
 plast_log=[]
 GR=np.array([0,-9.81,0.0]); DRAG=float(os.environ.get('DRAG','3.0')); WK=float(os.environ.get('WK','0.010'))
 tip=[]; t0_=time.time()

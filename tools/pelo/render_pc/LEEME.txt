@@ -1,0 +1,7 @@
+render_pelo (21/12/2026): vistas previas del pelo de Messi en tu PC. Es render mio, NO es captura del juego.
+1) instalar.bat   (una sola vez: crea .venv, instala numpy, scipy, opencv, pillow, numba, trimesh, imageio-ffmpeg y arma los datos)
+2) foto.bat       -> salida\foto_comparar.png (foto de Messi 2026 al lado del render con la misma luz)
+3) gani.bat       -> simula 9 s con el gani de la cabeza y arma salida\fisica_gani_v28_render_mio.mp4 (+ _lento)
+4) viento.bat     -> prueba de viento de 12 s y salida\fisica_viento_v28_render_mio.mp4 (+ _lento)
+No toca el juego, ni el ini, ni Sider. Todo queda dentro de esta carpeta. Para borrarlo, borra la carpeta.
+Usa varios procesos a la vez (la mitad de los nucleos, con unos 3 GB de RAM cada uno). Para cambiarlo: set TRABAJOS=4 antes de correr.

@@ -204,6 +204,23 @@ def hair_sigma(hc,jit,ispel=None,isbar=None,isceja=None):
         if isceja is not None:                           # (21/12, Agustin: "no me gusta como la luz reacciona a la ceja") las cejas de Messi son castano
             kc=float(os.environ.get('KCE_CEJA','1.8'))   # oscuro (casi negras en las fotos 2026): mas melanina, sin el dorado de la textura aclarada
             ce=np.where(isceja,ce*kc,ce); cp=np.where(isceja,cp*0.5,cp)
+        # (21/12, fotos de Agustin) reflejos naranjas en las puntas iluminadas: las hebras con textura clara quedaban con muy poca melanina.
+        # CEMIN = piso de melanina como fraccion de la mediana (pelo y barba por separado); las canas van aparte (abajo)
+        cm=float(os.environ.get('CEMIN','0'))
+        if cm>0:
+            for grp in ([np.ones(ce.shape,bool)] if isbar is None else [isbar,~isbar]):
+                g_=grp&msk
+                if g_.any(): ce=np.where(g_,np.maximum(ce,cm*np.median(ce[g_])),ce)
+            cp=r*ce
+        # (21/12, foto Messi 2026 f046) canas: la barba tiene pelos grises / blancos mezclados (sobre todo menton) y algunos en el pelo
+        gb=float(os.environ.get('GRIS_BAR','0')); gp=float(os.environ.get('GRIS_PELO','0'))
+        if (gb>0 and isbar is not None) or gp>0:
+            jr=(jit*7919.0)%1.0                           # otro azar por pelo (jit ya se usa para el brillo)
+            wh=(jr<gp) if gp>0 else np.zeros(jit.shape,bool)
+            if isbar is not None and gb>0: wh=np.where(isbar,jr<gb,wh)
+            if ispel is not None: wh&=~ispel
+            if isceja is not None: wh&=~isceja
+            ce=np.where(wh,0.05+0.10*jr,ce); cp=np.where(wh,0.02,cp)
     return (ce[...,None]*EUM+cp[...,None]*PHM).astype(np.float32)
 def hair_light3(T,N,V,L,sa,jit,visSk,n,rough=0.30,db=0.7,kspec=1.0):
     """luz del pelo con dispersion doble (ver arriba). sa = absorcion RGB, n = pelos cruzados hacia el sol (mapa de opacidad), visSk =
@@ -349,7 +366,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     eye=C+R.T@np.array([0,0,dist]); Vw=nz(eye-P); nl=(N*L).sum(-1).astype(np.float32); nv=np.clip((N*Vw).sum(-1),0,1); Hh=nz(Vw+L); nh=np.clip((N*Hh).sum(-1),0,1)
     rot=np.random.default_rng(11).uniform(0,2*np.pi,m.shape).astype(np.float32); sh=pcss(zl,lx,ly,lz,nl,sfp,rot)
     zc=cv2.remap(cv2.GaussianBlur(np.where(zl>-1e8,zl,0).astype(np.float32),(0,0),2),lx,ly,cv2.INTER_LINEAR); thick=np.clip(zc-lz,0,0.2)
-    sunc=np.array([1.0,0.95,0.86],np.float32)*sun
+    # (21/12) color del sol segun la altura (comparado con la foto de Messi 2026 a pleno sol: el render salia 10 grados mas amarillo):
+    # bajo (5 grados) calido, alto (60) casi blanco. SUNC=viejo deja el color fijo de antes.
+    if os.environ.get('SUNC')=='viejo': sunc=np.array([1.0,0.95,0.86],np.float32)*sun
+    else: _k=float(np.clip((sunEl-5)/55,0,1)); sunc=(np.array([1.0,0.86,0.70])*(1-_k)+np.array([1.0,0.97,0.93])*_k).astype(np.float32)*sun
     h5=getattr(sc,'hmod',0)==5
     if h5:                                               # (21/12) mapa de opacidad del pelo desde el sol + sombra del sol solo por la piel
         Fs_=F[sc.K!=1]; zls,_,_=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)
@@ -378,7 +398,14 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         mixc=(0.75,0.40,0.10); nlC=np.stack([((Ngeo_*mc+N*(1-mc))*L).sum(-1)/np.maximum(np.linalg.norm(Ngeo_*mc+N*(1-mc),axis=-1),1e-6) for mc in mixc],-1)
         nlC=np.where(isskin[...,None],nlC,nl[...,None]).astype(np.float32)
     else: nlC=nl[...,None]
-    E=np.clip(nlC,0,1)*sh[...,None]*sunc if not h5 else np.clip(nlC,0,1)*pcss(zls,lx,ly,lz,nl,sfp,rot)[...,None]*Tsk*sunc
+    s1=sh if not h5 else pcss(zls,lx,ly,lz,nl,sfp,rot)
+    # (21/12, Agustin: "la sombra con penumbra") PENUMBRA CON COLOR en la piel (Jimenez 2015 / Activision): la luz del sol entra por el lado
+    # iluminado y sale 1-2 mm adentro de la sombra, mas el rojo que el azul: el borde de la sombra es ancho y rojizo, no un corte (la sombra
+    # de la mandibula sobre el cuello salia casi dura). PEN = ancho en mm por canal (R,G,B); PEN=0 = sin esto.
+    _pen=[float(x) for x in os.environ.get('PEN','1.6,0.9,0.55').split(',')]
+    if max(_pen)>0: s1=np.stack([np.where(isskin,mblur(s1,skf,pw_/mmpx),s1) if pw_>0 else s1 for pw_ in _pen],-1)
+    else: s1=s1[...,None]
+    E=np.clip(nlC,0,1)*s1*sunc if not h5 else np.clip(nlC,0,1)*s1*Tsk*sunc
     if pd is not None:
         hzE=np.clip(((Ngeo_*L).sum(-1)+0.15)/0.30,0,1); E=E*np.where(isskin,hzE*hzE*(3-2*hzE),1.0)[...,None]
     if pd is not None: E=E*np.clip(np.abs(nl)+2*pd['ao']**2-1,0,1)[...,None]            # micro sombra del poro (Chan 2018, la del mod)
@@ -413,6 +440,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         dif=a2*Xs
     else:
         Xs=np.stack([sum(w*mblur(X[...,i],skf,sg/mmpx) for w,sg in prof[i]) for i in range(3)],-1); dif=a2*(0.35*X+0.65*Xs)
+    if float(os.environ.get('EARSAT','1'))!=1:           # (21/12, Agustin: "la oreja que solo cambie el tono, lo demas mantenlo"): solo saturacion
+        ear=(np.abs(P[...,0])>0.058)&isskin&(P[...,1]>1.60)&(P[...,1]<1.77)   # de la oreja (foto 2026: 0.46, render 0.50), misma luz y brillo
+        eM=(cv2.GaussianBlur(ear.astype(np.float32),(0,0),1.5/mmpx)*skf)[...,None]; Yd=(dif*np.array([0.2126,0.7152,0.0722],np.float32)).sum(-1,keepdims=True)
+        dif=dif+((Yd+(dif-Yd)*float(os.environ.get('EARSAT','1')))-dif)*eM
     fr=0.028+(1-0.028)*(1-np.clip((Vw*Hh).sum(-1),0,1))**5; D=lambda a:a*a/(np.pi*(nh*nh*(a*a-1)+1)**2)
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
