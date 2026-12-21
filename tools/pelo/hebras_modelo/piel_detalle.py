@@ -4,9 +4,10 @@
 # y micro sombra (Chan 2018, la del mod). Agustin 21/12 02:25: "falta un mapa de poros que se perciba con la luz"; "y un roughness".
 # La vista previa no tenia NADA de esto (piel lisa con la textura sola): el juego si lo tiene desde los poros v6 (04/11).
 # Signos del normal map de la cara medidos (21/12, integrabilidad + poros hundidos): x a lo largo de +dP/du, y a lo largo de -dP/dv.
+import os as _os_pr; _PR=(_os_pr.environ.get('PESR') or _os_pr.path.join(_os_pr.path.dirname(_os_pr.path.dirname(_os_pr.path.abspath(__file__))),'datos')).replace('\\','/')   # (paquete render_pelo) raiz de los datos
 import os, numpy as np, cv2
 from PIL import Image
-TEX = '/home/user/Pes_GraphicalUpgrade/package/PES21FX/textures/'
+TEX = _PR+'/repo/package/PES21FX/textures/'
 _C = {}
 def _img(p, mode='RGBA'):
     if p not in _C:                                       # los .dds BC7 / BC5 tardan segundos en leerse: se guarda una copia .npy al lado
@@ -39,7 +40,7 @@ def _poros(q):                                            # poros_zonas.py: pend
         while L[-1].shape[0] > 256: L.append(cv2.resize(L[-1], None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)); S.append(cv2.resize(S[-1], None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA))
         _C['poros'] = (L, S)
     return _C['poros']
-def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig/face_nrm.png'), srm_path=os.environ.get('SRMTEX', '/tmp/mr/orig/face_srm.png'), fuerza=1.0):
+def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', _PR+'/tmp/mr/orig/face_nrm.png'), srm_path=os.environ.get('SRMTEX', _PR+'/tmp/mr/orig/face_srm.png'), fuerza=1.0):
     """P, N (HxWx3 mundo), uv (HxWx2), msk piel, mmpx = mm de piel por pixel (render a ss). Devuelve dict: N (normal con normal map +
     poros), rough (escala de la aspereza, 1 = la de siempre), spec (escala del brillo), ao (cavidad del poro para la micro sombra)"""
     u, v = uv[..., 0], uv[..., 1]
@@ -132,6 +133,10 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
         RZ = [float(x) for x in os.environ.get('RZONA', '1.12,0.86,1.02,0.96,0.70,1.15').split(',')]
         rz = wR * RZ[0] + wG * RZ[1] + wF * RZ[2] + wC * RZ[3] + wL * RZ[4] + wN * RZ[5]
         rough = rough * rz * (1 + 0.22 * (0.5 - np.clip(g1[..., 0], 0, 1))); spec = np.maximum(spec, 0.9 * wL) * (1 + 0.25 * np.clip(1 - rz, 0, 0.4))
+    # (21/12, informe; Weyrich 2006, 149 personas: el brillo mas fuerte esta en nariz, cejas, parpados, labios y frente) la SRM original lo tiene al reves
+    # (mejilla 170, nariz 140, labio 76 de 255). ZBRILLO: R mejilla / resto, G nariz y menton, F frente, C parpados, L labios, N cuello.
+    ZB = [float(x) for x in os.environ.get('ZBRILLO', '0.86,1.24,1.02,1.12,1.25,0.90').split(',')]
+    spec = spec * (wR * ZB[0] + wG * ZB[1] + wF * ZB[2] + wC * ZB[3] + wL * ZB[4] + wN * ZB[5])
     spec = spec * (1 - 0.45 * poreC) * (0.95 + 0.17 * tz)
     # de cerca el relieve se ve de verdad (dos capas de normal): la aspereza ya no tiene que representarlo, el brillo queda mas cerrado y rompe en los poros
     rough = rough * (1 - 0.12 * mic); spec = spec * (1 - 0.35 * cavM)

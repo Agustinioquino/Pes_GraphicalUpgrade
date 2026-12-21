@@ -46,6 +46,11 @@ d = cv2.resize(np.clip(sur / 9.0, 0, 1), (Hn, Hn), interpolation=cv2.INTER_CUBIC
 gx = cv2.Sobel(d, cv2.CV_32F, 1, 0, ksize=3) / 8 / 1.0 * en; gy = cv2.Sobel(d, cv2.CV_32F, 0, 1, ksize=3) / 8 * en
 K = E('PORO_RELIEVE', '1.5')                                     # altura = -d: normal x = -dh/du = +gx, y guardada = +dh/dv = -gy
 n = N[..., :3][..., ::-1].astype(np.float32) / 127.5 - 1; ew = 1 - 0.65 * cv2.resize(ent, (Hn, Hn), interpolation=cv2.INTER_LINEAR); gr_ = cv2.resize(cv2.Sobel(raya.astype(np.float32), cv2.CV_32F, 1, 0, ksize=3) / 8 * e, (Hn, Hn)); nx = n[..., 0] * ew + K * gx + 0.30 * gr_; ny = n[..., 1] * ew - K * gy
+# (21/12, informe) el normal del juego trae ESCULPIDOS los pelos de las cejas y del nacimiento del pelo: con sol bajo se veian como gotas brillantes sobre
+# la ceja (ahora las cejas son hebras de verdad). Ahi queda solo la forma suave + CEJA_RELIEVE del detalle.
+yn, xn = np.mgrid[0:Hn, 0:Hn].astype(np.float32) / Hn; xa = np.abs(xn - .5); arco = .305 - .55 * np.clip(xa - .10, -.06, .05) ** 1 * .35
+mc = np.clip(1.7 * (1 - np.sqrt(((xa - .105) / .105) ** 2 + ((yn - arco) / .052) ** 2)), 0, 1); mc = np.maximum(mc, np.clip((.200 - yn) / .02, 0, 1) * np.clip((.36 - xa) / .03, 0, 1)); mc = mc * (1 - E('CEJA_RELIEVE', '0.18'))
+nx = nx + mc * (cv2.GaussianBlur(nx, (0, 0), 11 * en) - nx); ny = ny + mc * (cv2.GaussianBlur(ny, (0, 0), 11 * en) - ny)
 m = np.maximum(np.sqrt(nx * nx + ny * ny), 1e-6); f = np.minimum(1, 0.75 / m); nx *= f; ny *= f; nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
 R = np.dstack([nx, ny, nz]); R = ((R + 1) * 127.5).round().clip(0, 255).astype(np.uint8)[..., ::-1]
 cv2.imwrite(out + '/face_nrm_v35.png', np.dstack([R, N[..., 3:]]) if N.shape[-1] == 4 else R)
