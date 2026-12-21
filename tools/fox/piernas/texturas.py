@@ -128,6 +128,17 @@ if __name__ == '__main__':
     if nl and big.any():
         wn = np.clip((dslip - 200.0) / 220.0, 0, 1); wn = (wn * wn * (3 - 2 * wn))[..., None].astype(np.float32)
         nrm_f[..., :2] *= wn; nrm_f[..., 2] = np.sqrt(np.maximum(0, 1 - nrm_f[..., 0] ** 2 - nrm_f[..., 1] ** 2))
+    # 1b) (21/12, Agustin: "lo que no te gusta mucho el relieve fino") el normal del escaneo se horneo sobre la pierna vieja: ademas del
+    #     detalle de piel trae bultitos de 3-20 mm de esa forma (los "saltos" que se veian en la cebra) que ya no coinciden con la
+    #     pierna nueva (la forma la da la malla desde la anatomia interna). Se deja solo lo fino (< ~3 mm: pliegues de piel, poros
+    #     grandes, venitas) restando su pasa bajos. RELIEVE_V2=0 lo deja como antes.
+    if os.environ.get('RELIEVE_V2', '1') == '1':
+        pxmm_ = N * UV_SC / 1000.0; sg_ = 3.0 * pxmm_ / 2.0
+        mfn = mask.astype(np.float32)
+        lowxy = np.stack([gaussian_filter(nrm_f[..., c] * mfn, sg_) / np.maximum(gaussian_filter(mfn, sg_), 1e-4) for c in (0, 1)], -1)
+        nxy = np.where(mask[..., None], nrm_f[..., :2] - lowxy, 0.0)
+        nrm_f = np.concatenate([nxy, np.sqrt(np.maximum(0.0, 1.0 - (nxy ** 2).sum(-1, keepdims=True)))], -1).astype(np.float32)
+        print('relieve v2: pasa altos del normal del escaneo, sigma %.1f px (3 mm)' % sg_); del lowxy, nxy
     # 2) des-iluminar suave: la luz del estudio del escaneo (bajas frecuencias) se reparte a la mitad
     #    v2: la luz del escaneo era distinta en cada pierna (una mas clara atras, la otra adelante): se saca toda la variacion
     #    grande (> 3 cm) y el 60 % de la media (1-3 cm); el sombreado de musculos se vuelve a poner desde la malla (paso 3b)
@@ -153,6 +164,22 @@ if __name__ == '__main__':
     # 3b) sombreado de la forma horneado desde la malla nueva (curvatura media: vientre del musculo claro, surcos oscuros) y
     #     oclusion propia de cada pierna; asi el color tiene la definicion aunque no haya luz del shader
     A = np.load('ao_%d.npz' % N); hc = A['hc']; ao = A['ao'].astype(np.float32); sh = np.percentile(np.abs(hc[mask]), 95)
+    # 3a) (21/12, Agustin: "rehacer el color, tomando lo nuevo en cuenta" + "tener en cuenta la anatomia por dentro") TINTE POR TEJIDO
+    #     desde el modelo interno de la pierna nueva (tejido.py): donde el hueso queda bajo la piel (cara interna de la tibia, rotula,
+    #     tuberosidad, maleolos) la piel es mas palida y amarillenta (menos sangre debajo); sobre tendones (Aquiles, isquios, rotuliano)
+    #     algo mas palida; sobre los vientres de musculo (gemelos, tibial, peroneos) mas calida y apenas mas oscura. Es color de piel,
+    #     NO sombra: no depende de la luz. TEJIDO_K=0 lo apaga.
+    TJK = float(os.environ.get('TEJIDO_K', '1.0'))
+    if TJK > 0:
+        import tejido
+        ty, ta, TW = tejido.mapa('B', 'l')
+        yA_ = A['y'].astype(np.float32); thA_ = A['th'].astype(np.float32)
+        wh_, wt_, wm_ = (np.where(mask, tejido.muestrear(TW[k_], ty, ta, yA_, thA_), 0) for k_ in ('hueso', 'tendon', 'musculo'))
+        L[..., 0] += TJK * (2.4 * wh_ + 1.4 * wt_ - 0.8 * wm_)
+        L[..., 1] += TJK * (-2.0 * wh_ - 1.2 * wt_ + 1.3 * wm_)
+        L[..., 2] += TJK * (1.4 * wh_ + 0.5 * wt_ + 0.2 * wm_)
+        print('tinte por tejido: hueso %.0f %%, tendon %.0f %%, musculo %.0f %% de la piel' % tuple(100 * float((w_[mask] > 0.5).mean()) for w_ in (wh_, wt_, wm_)))
+        del wh_, wt_, wm_, yA_, thA_
     # (19/12, Agustin: "no me gusta como el color ... se ve incluso sin shader" / 15/12 "la sombra no en las texturas, el juego debe hacer
     # las sombras") sin oclusion ni curvatura horneadas en el color por defecto (AO_K / CURV_K = 0): el color queda limpio y la forma la
     # sombrea el juego
@@ -180,7 +207,11 @@ if __name__ == '__main__':
     SK = float(os.environ.get('SCULPT_K', '1.0')); hs = np.zeros((N, N), np.float32)
     if SK > 0:
         sel = mask & (A['y'] > 0.05)
-        hs[sel] = esculpir.altura(A['y'][sel].astype(np.float64), A['th'][sel].astype(np.float64)) * SK
+        # (21/12) con la pierna nueva (anatomia interna en la malla) los surcos entre musculos, cabezas del gemelo, banda iliotibial y
+        # cresta de la tibia ya estan en la forma: esculpir solo agrega lo que la malla no puede (pliegues finos de la corva y tendones
+        # de los isquios a los lados del hueco de la rodilla). ESCULPIR_TODO=1 = todos los rasgos como antes.
+        ras_ = esculpir.RASGOS if os.environ.get('ESCULPIR_TODO') == '1' else esculpir.RASGOS[:7]
+        hs[sel] = esculpir.altura(A['y'][sel].astype(np.float64), A['th'][sel].astype(np.float64), ras_) * SK
         hs = gaussian_filter(push_pull(hs[..., None], sel)[..., 0], 1.0)   # relleno afuera de la isla: sin escalon en el borde
         PXMM = N * UV_SC / 1000.0
         yv = A['y'].astype(np.float32); dyr = np.abs(np.gradient(yv, axis=0)) * 1000; dyr = np.where(sel & (dyr > 1e-3), dyr, 1 / PXMM)
