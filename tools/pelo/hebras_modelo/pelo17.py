@@ -66,6 +66,29 @@ _, grp = np.unique(key[:, 0] * 1000003 + key[:, 1] * 1009 + key[:, 2] + (wTop > 
 ng = grp.max() + 1; gc = np.zeros((ng, 3)); np.add.at(gc, grp, r0); gc /= np.bincount(grp, minlength=ng)[:, None]
 gdev = rng.normal(0, np.radians(9), (ng, 2))                           # cada mechon un poco para su lado
 clump = rng.uniform(0.15, 0.35, ng)
+MECH = os.environ.get('MECH', '0') == '1'
+if MECH:
+    # (21/12 00:07 local, Agustin: "encuentra un equilibrio entre mechones marcados con hebras y pelos sueltos. para que la fisica se sienta
+    # real no siempre el pelo se peina para un lado. no se separa tanto") como el "clump" de dos niveles de Houdini / XGen:
+    # - mechones GRANDES (8 mm arriba, 5 mm costados) que apenas se juntan y mechones CHICOS (2.5 / 1.8 mm) que se juntan en la punta:
+    #   se ve el mechon con sus hebras pero sin huecos grandes entre mechones.
+    # - la direccion del peinado cambia de a zonas (ruido suave de ~1.5 cm, +-16 grados arriba, +-8 a los costados) y un 6 % de hebras
+    #   cruza a otro lado: no todo va para el mismo lado.
+    # - 4 % de PELOS SUELTOS (no en la frente): sin mechon, mas parados, con mas onda y para cualquier lado.
+    rngM = np.random.default_rng(1919)
+    cell = np.where(wTop > 0.5, 0.008, 0.005); key = np.floor(r0 / cell[:, None]).astype(np.int64)
+    _, grp = np.unique(key[:, 0] * 1000003 + key[:, 1] * 1009 + key[:, 2] + (wTop > 0.5) * 7, return_inverse=True)
+    ng = grp.max() + 1; gc = np.zeros((ng, 3)); np.add.at(gc, grp, r0); gc /= np.bincount(grp, minlength=ng)[:, None]
+    gdev = rngM.normal(0, np.radians(7), (ng, 2))
+    clump = rngM.uniform(0.15, 0.30, ng) * 0.5 / 0.6                   # grandes: la cuenta de abajo multiplica por 0.6
+    cell2 = np.where(wTop > 0.5, 0.0025, 0.0018); key2 = np.floor(r0 / cell2[:, None]).astype(np.int64)
+    _, grp2 = np.unique(key2[:, 0] * 1000003 + key2[:, 1] * 1009 + key2[:, 2] + (wTop > 0.5) * 7, return_inverse=True)
+    ng2 = grp2.max() + 1; clump2 = rngM.uniform(0.35, 0.60, ng2)
+    dn = rngM.normal(0, 1, ns); dn = np.array([dn[i].mean() for i in KR.query_ball_point(r0, 0.015)]); dn /= dn.std()
+    stray = (rngM.random(ns) < 0.04) & (u0[:, 2] < 0.45) & (wTop > 0.2)
+    cross = (rngM.random(ns) < 0.06) & ~stray
+    dirx = dn * np.radians(16 * wTop + 8 * (1 - wTop)) + cross * rngM.normal(0, np.radians(28), ns) + stray * rngM.normal(0, np.radians(35), ns)
+    print('mechones: %d grandes, %d chicos; pelos sueltos %d, cruzados %d' % (ng, ng2, stray.sum(), cross.sum()))
 wavA = rng.uniform(0.0004, 0.0011, ns) * (0.4 + 0.6 * wTop); wavF = rng.uniform(1.0, 2.2, ns); wavP = rng.uniform(0, 6.283, ns)
 flick = front * wTop * rng.uniform(0.0, 1.0, ns) ** 2                  # flequillo: la punta se levanta un poco
 droop = rng.uniform(0.25, 0.5, ns) * (0.5 + 0.5 * wTop)
@@ -74,6 +97,8 @@ NS = 24                                                                 # pasos 
 s = np.linspace(0, 1, NS)
 P = np.zeros((ns, NS, 3)); u = u0.copy(); ang = np.zeros(ns)
 dev = gdev[grp]
+if MECH:
+    dev = dev + dirx[:, None]; lift = lift * np.where(stray, rngM.uniform(1.2, 1.6, ns), 1.0); hmax = hmax * np.where(stray, 1.25, 1.0)
 for k in range(NS):
     sk = s[k]
     h = hmax * (1 - np.exp(-sk * L * np.tan(lift) / np.maximum(hmax, 1e-4))) * (1 - droop * sm(0.55, 1.0, sk)) + flick * 0.003 * sm(0.6, 1.0, sk)   # punta peinada: se apoya sobre las de abajo
@@ -86,7 +111,16 @@ for k in range(NS):
 # mechones: acercar cada hebra a la guia de su celda de la raiz (0) a la punta (clump)
 G = np.zeros((ng, NS, 3)); np.add.at(G, grp, P); G /= np.bincount(grp, minlength=ng)[:, None, None]
 off0 = r0 - gc[grp]; Pg = G[grp] + off0[:, None, :]                    # la guia corrida a esta raiz
-P = P + (Pg - P) * (clump[grp][:, None] * s[None] ** 1.3)[..., None] * 0.6
+if not MECH:
+    P = P + (Pg - P) * (clump[grp][:, None] * s[None] ** 1.3)[..., None] * 0.6
+else:
+    kS = np.where(stray, 0.0, 1.0)[:, None]                             # los sueltos no entran en ningun mechon
+    P = P + (Pg - P) * (kS * clump[grp][:, None] * s[None] ** 1.6)[..., None] * 0.6
+    G2 = np.zeros((ng2, NS, 3)); np.add.at(G2, grp2, P); G2 /= np.bincount(grp2, minlength=ng2)[:, None, None]
+    gc2 = np.zeros((ng2, 3)); np.add.at(gc2, grp2, r0); gc2 /= np.bincount(grp2, minlength=ng2)[:, None]
+    Pg2 = G2[grp2] + (r0 - gc2[grp2])[:, None, :]
+    P = P + (Pg2 - P) * (kS * clump2[grp2][:, None] * s[None] ** 1.4)[..., None] * 0.7
+    wavA = wavA * np.where(stray, 2.5, 1.0)
 # onda propia (0 en la raiz)
 tg = np.gradient(P, axis=1); tg = nz(tg); e1 = nz(np.cross(tg, (P - C0))); e2 = np.cross(tg, e1)
 ph = 6.283 * wavF[:, None] * s[None] * (L[:, None] / 0.015) + wavP[:, None]

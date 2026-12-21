@@ -2725,7 +2725,12 @@ void main(
       // promedio 1). Las demas caras siguen con el brillo parejo. Fila 652 (x pelos / mm2, y largo, z grueso, w = 1 apaga)
       float fzTex = 1.0;
       { float4 tkF = PesThkLoad(uvC);
-        if (tkF.w > 0.6 && tkF.w < 0.9) fzTex = saturate((tkF.w - 0.62) / 0.26) * 6.0; }
+        if (tkF.w > 0.6 && tkF.w < 0.9) fzTex = saturate((tkF.w - 0.62) / 0.26) * 6.0;
+        // (21/12 q6o44g, Agustin: "que esto no choque con la pelusa a contraluz") con la PELUSA DE HEBRAS (hair_high v17: pelitos de
+        // verdad que dibuja la pasada propia del pelo; 803.x = 1 = la pasada dibujo hace menos de 0.5 s) la pelusa pintada de esta cara
+        // (brillo, filo de ambiente y halo a contraluz) se apaga: si no, el halo sale dos veces. Solo en caras con mapa propio (hoy Messi,
+        // la unica con pelusa de hebras). La linea de agua del ojo sigue igual.
+        if (tkF.w > 0.6 && tkF.w < 0.9 && IniParams.Load(int2(803, 0)).x > 0.5) fzTex = 0.0; }
       float nlF = dot(Nsk, LdF), nvF = saturate(dot(Nsk, Vc));
       float nlW = saturate((nlF + 0.25) / 1.25);          // la pelusa sobresale: pasa un poco el terminador
       float3 HF = normalize(LdF + Vc);

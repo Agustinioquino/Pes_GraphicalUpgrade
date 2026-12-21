@@ -336,7 +336,7 @@ float4 main(
     float cvP = PesHairDomCov(); float farP = saturate((g_pesHairMmPx - 0.5) / 2.0);
     float jP = lerp(pel ? 0.17 + 0.33 * (v1.z * 255.0 - 61.0) : h.jit, 0.5, 0.7 * farP);
     // pelusa: pelito suelto sobre la piel (casi sin pelos cruzados hacia el sol) y torcido (lobulos mas abiertos)
-    g_pesHbFibre = pel;
+    g_pesHbFibre = pel; g_pesHbBeard = (!pel && v1.y > 0.5) ? 1.0 : 0.0;   // barba (G 140..255): mas feomelanina
     PesHairPhys(T, N, V, L, saturate(alb * 2.2), jP, (pel ? 0.45 : 0.30) + 0.16 * farP, sh, pel ? 0.05 : (cvP >= 0.0 ? cvP * 1.5 : 0.3), dif, spc, ambPh);
     float gRo = IniParams.Load(int2(638, 0)).y; dif *= lightC; spc *= lightC * (gRo > 0.0 ? gRo : 1.0);
   } else if (sunOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);

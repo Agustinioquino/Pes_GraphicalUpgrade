@@ -34,6 +34,10 @@ class Scene:
         s.PEL=np.zeros(len(s.F),bool); oF=np.cumsum([0]+[len(m['faces']) for m,_,_ in parts])
         for pi,fk in pel:
             if fk is not None: s.PEL[oF[pi]:oF[pi+1]]=fk
+        s.KND=np.full(len(s.F),-1,np.int16)                       # (21/12) tipo de relleno por cara: 0 barba, 1 nuca, 2 cejas, 3 pestanas, 4 / 5 pelusa
+        for pi,_ in pel:
+            D=np.load(news[[i for i,(q,_) in enumerate(pel) if q==pi][0]])
+            if 'kind' in D.files: s.KND[oF[pi]:oF[pi+1]]=D['kind'][D['F'][:,0]]
         s.hair=np.array(Image.open(O+'hair_parts_bsm_alp.png')); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
         _ir='/mnt/project-files/instalar/20261214_ojos_iris/png_para_mirar/eye_color_sub_01_brown.png'
         s.iris=np.array(Image.open(_ir).convert('RGB')) if os.path.exists(_ir) else np.full((256,256,3),(96,62,38),np.uint8)   # (19/12) sin el archivo: iris castano liso
