@@ -1015,6 +1015,7 @@ function dibujar() {
   const Lc = [[2.3, 2.2, 2.05].map(x => x*L.fuerza), [0.46, 0.47, 0.50].map(x => x*L.relleno), [1.1, 1.05, 1.0].map(x => x*L.relleno)];
   const arg = est.kit === 'arg', lista = [[partes.pierna, 0, [T.piel, T.pielN, T.pielS, T.pielT, T.venas], null, true]];
   if (est.media) lista.push([partes[est.media], 1, [arg ? T.kit : null, T.mediaN], [0.9, 0.9, 0.91], true]);
+  if (est.media === 'media_corta_canillera' && partes.canillera) lista.push([partes.canillera, 1, [null, null], [0.93, 0.93, 0.91], false]);   // placa que asoma sobre la media
   if (est.botin && partes.botin) lista.push([partes.botin, 3, T.bot, null, true]);
   if (est.short) lista.push([partes.short, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91], false]);
   if (est.camiseta && partes.camiseta) lista.push([partes.camiseta, 1, [arg ? T.kit : null, null], [0.9, 0.9, 0.91], false]);
@@ -1057,7 +1058,7 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.uniform1f(U.uSombra, est.modo === 0 ? est.sombra : 0); gl.uniform1f(U.uPelusa, est.pelusa); gl.uniform1f(U.uTono, est.tono);
   const pasar = (p, tipo, t, color, cull, wire) => {
-    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
+    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
     gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0);
     gl.uniform1i(U.uTipo, tipo === 2 ? 0 : tipo); gl.uniform1i(U.uWire, wire ? 1 : 0);
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });

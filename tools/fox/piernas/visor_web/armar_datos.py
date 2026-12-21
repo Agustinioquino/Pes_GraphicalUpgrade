@@ -142,6 +142,18 @@ if os.path.exists(BOTIN + 'boots.fmdl'):
         I[sel, 0] = huesos.index('sk_foot_l' if lado == 'A' else 'sk_foot_r')
     bt['I'] = I; bt['W'] = W; parts['botin'] = bt
     print('botin', len(izq), 'v, y', bt['P'][:, 1].min().round(3), bt['P'][:, 1].max().round(3), 'x', bt['P'][izq][:, 0].min().round(3), bt['P'][izq][:, 0].max().round(3))
+# (21/12 08:01, Agustin: "la canillera que sobresalga de la media") placa de la media corta con canillera: malla aparte, rigida a la canilla
+_cp = OUT_B + 'canillera_corta.npz'
+if os.path.exists(_cp):
+    _g = np.load(_cp); _V = _g['V'].astype(np.float64); _F = _g['F'].astype(np.int64); _N = np.zeros_like(_V)
+    _fn = np.cross(_V[_F[:, 1]] - _V[_F[:, 0]], _V[_F[:, 2]] - _V[_F[:, 0]]); [np.add.at(_N, _F[:, j_], _fn) for j_ in range(3)]
+    _N /= np.linalg.norm(_N, axis=1, keepdims=True) + 1e-12
+    _eje = np.stack([np.where(_g['lado'] > 0, 0.1525, -0.1525), _V[:, 1], np.full(len(_V), 0.05)], 1)
+    if ((_N * (_V - _eje)).sum(1) < 0).mean() > 0.5: _N = -_N; _F = _F[:, ::-1]
+    _T = np.cross(np.array([0, 1.0, 0]), _N); _T /= np.linalg.norm(_T, axis=1, keepdims=True) + 1e-12
+    _I = np.zeros((len(_V), 4), np.uint8); _W = np.zeros((len(_V), 4), np.uint8); _W[:, 0] = 255
+    _I[:, 0] = np.where(_g['lado'] > 0, huesos.index('sk_leg_l'), huesos.index('sk_leg_r'))
+    parts['canillera'] = dict(P=_V.astype(np.float32), N=_N.astype(np.float32), T=_T.astype(np.float32), B=np.cross(_N, _T).astype(np.float32), UV=np.zeros((len(_V), 2), np.float32), F=_F.reshape(-1), I=_I, W=_W)
 json.dump(huesos, open('/tmp/uv/huesos_visor.json', 'w')); print('huesos', len(huesos))
 blob = bytearray(); meta = {}
 for nm, d in parts.items():

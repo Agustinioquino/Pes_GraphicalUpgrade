@@ -18,14 +18,19 @@ FPK = '/home/user/w/piernas/fpk/'
 TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625}   # (21/12 07:48, Agustin eligio en la imagen de opciones: corta 1, normal 4, larga 7 = 19 / 37 / 52 cm sobre el tobillo; antes 0.350 / 0.512 / 0.588)
 # (21/12 07:48, Agustin: "la 7 tenga cierta caida y aprete mas mientras la mas baja suelta mas el pie") calce por largo:
 # (cuanto puentea la tela, holgura x, tobillo x, caida del puno atras en m)
-CALCE = {'short': (0.85, 1.15, 1.045, 0.0), 'middle': (0.85, 1.0, 1.0, 0.0), 'long': (0.55, 0.72, 0.985, 0.009)}
+CALCE = {'short': (0.85, 1.15, 1.045, 0.0), 'middle': (0.85, 1.0, 1.0, 0.0), 'long': (0.55, 1.0, 0.985, 0.009)}   # (holgura de la larga 0.72 -> 1.0: con 0.72 el gemelo asomaba al correr, medido en 55 clips)
 #   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 # (21/12 07:48, Agustin: "una version de media corta con canillera, y una version normal con cortes a lo bellingham atras") VARIANTES:
 # None = la media comun del largo; 'guard' (corta): canillera chica bajo la media; 'cortes' (normal): agujeros cortados atras, sobre el gemelo
 VARIANTE = None
-GUARD_CORTA = ((0.224, 0.052), 0.85)        # canillera chica de la corta: de 0.172 a 0.276 (10 cm), ~49 grados de medio ancho
+# (21/12 08:01, Agustin: "la canillera que sobresalga de la media") canillera comun bajo la media corta: de 0.160 a 0.344, asoma 4.4 cm
+# por arriba del borde de la media (0.300). La placa visible es una malla aparte (PLACA, canillera_corta.npz).
+GUARD_CORTA = ((0.252, 0.092), 0.85)
+PLACA = {}
 # cortes: (alto y m, angulo desde ATRAS en grados (+ afuera), medio alto mm, medio ancho mm)
-CORTES = [(0.388, -22, 12, 11), (0.384, 20, 13, 12), (0.352, -2, 14, 12), (0.320, -24, 12, 11), (0.317, 21, 12, 10), (0.288, 0, 10, 9)]
+# (21/12 08:00, foto de Agustin "los agujeros mas asi") tres cortes GRANDES y anchos, uno arriba del otro sobre el gemelo, con tiras finas de
+# tela entre medio (8-10 mm); borde irregular (cortado a mano). Antes: 6 agujeros chicos y parejos (parecian lunares).
+CORTES = [(0.378, 2, 22, 31), (0.327, -3, 20, 33), (0.281, 1, 14, 22)]
 HOYO = {}                                    # por lado: mascara (anillos, 64) de vertices de cada corte (-1 = ninguno)
 def guard_de(ln):
     if ln == 'short': return GUARD_CORTA if VARIANTE == 'guard' else None
@@ -40,7 +45,8 @@ def cortar(P, ys, TF, n_out):
     for h, (yc, ac, ry, rx) in enumerate(CORTES):
         a0 = np.pi - np.radians(ac) if ac >= 0 else -np.pi - np.radians(ac)
         dx = np.angle(np.exp(1j * (TF[:nr] - a0))) * Rm * 1000; dy = (ys[:nr, None] - yc) * 1000
-        rho = np.hypot(dx / rx, dy / ry); ins = rho < 1.0
+        fi_ = np.arctan2(dy / ry, dx / rx); rgc = np.random.default_rng(77 + 13 * h + int(P0[0, 0, 0] > 0))
+        rho = np.hypot(dx / rx, dy / ry) / (1 + sum(a_ * np.sin(k_ * fi_ + rgc.uniform(0, 6.28)) for k_, a_ in ((2, 0.07), (3, 0.06), (5, 0.04)))); ins = rho < 1.0
         f = np.where(ins, 1.0, np.where(rho < 1.6, 1.15 + (rho - 1.0) * 0.75, rho)) / np.maximum(rho, 1e-3)
         f = np.where(rho < 0.08, 1.0, f); mv = (rho < 1.6)
         ndx = dx * f; ndy = dy * f
@@ -75,7 +81,7 @@ def heights(T, ln='middle'):
         if y > hem: return 0.007                                 # la capa doblada es lisa
         if 0.085 <= y < 0.235: return 0.004 if ln == 'short' else 0.005
         if ln != 'short' and 0.37 < y < 0.43: return 0.007
-        if VARIANTE == 'cortes' and 0.265 < y < 0.410: return 0.0055      # malla fina donde van los cortes (borde redondo)
+        if VARIANTE == 'cortes' and 0.262 < y < 0.405: return 0.0055      # malla fina donde van los cortes (borde redondo)
         if ln == 'long' and abs(y - 0.543) < 0.05: return 0.007
         return shin
     for shin in (0.008, 0.009, 0.010, 0.011, 0.012, 0.014, 0.016):
@@ -152,6 +158,26 @@ def side_sock(side, ln, sockm, tobm=None):
         rho = (np.abs(a / GA_) ** 4 + np.abs((ys[:, None] - GY0) / GY1) ** 4) ** (1 / 4.0)
         thick = np.where(rho < 1, GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.35, 1 - rho)), 0.0)
         X = np.maximum(X, np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick, 0.0))
+    if GD is not None and ln == 'short':
+        # placa visible: rejilla polar dentro de la superelipse (centro + 7 anillos x 48) sobre la pierna B suavizada, + canto
+        NQ, NF = 7, 48; Vp = []; Fp = []
+        def punto(q, fi, dentro=0.0):
+            cx = np.sign(np.cos(fi)) * abs(np.cos(fi)) ** 0.5; sy_ = np.sign(np.sin(fi)) * abs(np.sin(fi)) ** 0.5
+            aa = GA_ * q * cx; y = GY0 + GY1 * q * sy_; c, f, s_, n = frame_at(y)
+            e0 = tgt_d - n * (tgt_d @ n); e0 /= np.linalg.norm(e0); e1 = np.cross(n, e0); e1 *= np.sign(e1 @ np.array([1.0, 0, 0])) * (1 if side == 'l' else -1)
+            d = np.cos(aa) * e0 + np.sin(aa) * e1; thd = np.arctan2(d @ s_, d @ f) % (2 * np.pi)
+            rl = gaussian_filter(leg_r('B', y), 2.5, mode='wrap'); o_ = np.argsort(th); r = np.interp(thd, th[o_], rl[o_], period=2 * np.pi)
+            tk = GUARD_MM * 1e-3 * (GUARD_BORDE + (1 - GUARD_BORDE) * ss(0.0, 0.35, 1 - q))
+            return c + (r + (tk - 0.0006) * (1 - dentro) + 0.0004 * dentro) * d
+        Vp.append(punto(0.0, 0.0))
+        for iq in range(1, NQ + 2):
+            q = min(iq / NQ, 1.0) ** 0.8
+            for k in range(NF): Vp.append(punto(q if iq <= NQ else 0.985, 2 * np.pi * k / NF, dentro=1.0 if iq > NQ else 0.0))
+        for k in range(NF): Fp.append((0, 1 + k, 1 + (k + 1) % NF))
+        for iq in range(NQ):
+            for k in range(NF):
+                a_, b_ = 1 + iq * NF + k, 1 + iq * NF + (k + 1) % NF; Fp += [(a_, a_ + NF, b_ + NF), (a_, b_ + NF, b_)]
+        PLACA[side] = (np.array(Vp), np.array(Fp))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
     KH, KG, KT, CAI = CALCE[ln]
     X = X + KH * (BR - X)
@@ -527,5 +553,8 @@ if __name__ == '__main__':
         nom = ln + ('_' + var if var else '')
         b, info = build(ln, var); open(os.path.join(od, 'socks_%s.fmdl' % nom), 'wb').write(b)
         print(nom, info['nv'], 'v', info['ni'], 'indices')
+        if var == 'guard' and len(PLACA) == 2:
+            (Vl, Fl_), (Vr, Fr_) = PLACA['l'], PLACA['r']
+            np.savez(os.path.join(od, 'canillera_corta.npz'), V=np.concatenate([Vl, Vr]), F=np.concatenate([Fl_, Fr_ + len(Vl)]), lado=np.concatenate([np.ones(len(Vl)), -np.ones(len(Vr))]))
         print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'socks_%s.fmdl' % nom)))
         np.savez(os.path.join(od, 'socks_%s_geo.npz' % nom), V=info.pop('V'), F=info.pop('F'), Yn=info.pop('Yn'))   # Yn = alto del anillo antes de ondular los bordes (pliegues_medias.py); print(ln, info)
