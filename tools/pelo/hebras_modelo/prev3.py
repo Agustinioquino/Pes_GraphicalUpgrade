@@ -24,12 +24,16 @@ class Scene:
         for c in EYE:
             v,d,f=sphere(c,ER); parts.append((dict(pos=v,nrm=np.hstack([d,np.ones((len(d),1))]),uv=np.zeros((len(v),2)),faces=f),2,0))
         if not news: parts.append((hm(0),1,1))
+        pel=[]                                                     # (21/12) caras de pelusa (relleno kind 4 / 5, pelusa18.py)
         for nw in news:
-            D=np.load(nw); parts.append((dict(pos=D['V'],nrm=D['N'],uv=D['UV'],uv2=D['UV2'],faces=D['F']),1,1))
+            D=np.load(nw); parts.append((dict(pos=D['V'],nrm=D['N'],uv=D['UV'],uv2=D['UV2'],faces=D['F']),1,1)); pel.append((len(parts)-1,(D['kind'][D['F'][:,0]]>=4) if 'kind' in D.files else None))
         V=[];N=[];U=[];U2=[];F=[];K=[];M=[];o=0
         for m,t,k in parts:
             V.append(m['pos']);N.append(m['nrm'][:,:3]);U.append(m['uv']);U2.append(m.get('uv2',m['uv']));F.append(m['faces']+o);K.append(np.full(len(m['faces']),k));M.append(np.full(len(m['faces']),t));o+=len(m['pos'])
         s.V=np.concatenate(V).astype(np.float64); s.N=nz(np.concatenate(N).astype(np.float64)); s.UV=np.concatenate(U).astype(np.float64); s.UV2=np.concatenate(U2).astype(np.float64); s.F=np.concatenate(F); s.K=np.concatenate(K).astype(np.int32); s.M=np.concatenate(M)
+        s.PEL=np.zeros(len(s.F),bool); oF=np.cumsum([0]+[len(m['faces']) for m,_,_ in parts])
+        for pi,fk in pel:
+            if fk is not None: s.PEL[oF[pi]:oF[pi+1]]=fk
         s.hair=np.array(Image.open(O+'hair_parts_bsm_alp.png')); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
         _ir='/mnt/project-files/instalar/20261214_ojos_iris/png_para_mirar/eye_color_sub_01_brown.png'
         s.iris=np.array(Image.open(_ir).convert('RGB')) if os.path.exists(_ir) else np.full((256,256,3),(96,62,38),np.uint8)   # (19/12) sin el archivo: iris castano liso

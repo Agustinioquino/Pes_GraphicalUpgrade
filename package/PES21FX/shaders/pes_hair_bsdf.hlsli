@@ -70,6 +70,9 @@ float3 PesHairPhysAlbedo(float pig)          // pelo grueso de las pasadas del s
   float3 cH = float3(1.49, 0.876, 0.80), cB = float3(1.93, 0.77, 0.52);   // pelo de la cabeza / barba y cejas (medido en hair_parts_bsm), luminancia 1
   return saturate(2.2 * lum * lerp(cH, cB, saturate((pig - 0.095) / 0.085)));
 }
+// (21/12 q6o44g) fibra SUELTA (pelusa de la cara): sin la dispersion multiple de un peinado (back / fwdC: el color de la textura sale de
+// muchos pelos juntos); queda solo lo de una fibra: reflejo (R), lo que la cruza (TT) y el reflejo interno (TRT). Lo prende pes_hairown.
+static bool g_pesHbFibre = false;
 void PesHairPhys(float3 T, float3 N, float3 V, float3 L, float3 C, float jit, float rough, float visSk, float n,
                  out float3 difRel, out float3 spcW, out float3 ambC)
 {
@@ -117,6 +120,7 @@ void PesHairPhys(float3 T, float3 N, float3 V, float3 L, float3 C, float jit, fl
   float bF = sqrt(BT * BT + 0.05 + 0.04 * nV), psi = acos(clamp(-VoL, -1.0, 1.0));
   float fwd = 0.5 * exp(-0.5 * (psi / bF) * (psi / bF)) / (2.0 * PES_HB_PI * bF * bF) * (1.0 - exp(-nV));
   float3 fwdC = pow(Tf, nV) * exp(-n * (1.0 - Tf)) * visSk * PES_HB_PI * fwd * ams / max(dot(ams, 1.0 / 3.0), 1e-3) * 0.5;
+  if (g_pesHbFibre) { back = 0.0; fwdC = 0.0; }
   difRel = (inner + back + fwdC) / C;
   spcW = spec / 2.2;
   float3 aC = exp(-0.5 * min(n, 1.5) * (1.0 - Tf));

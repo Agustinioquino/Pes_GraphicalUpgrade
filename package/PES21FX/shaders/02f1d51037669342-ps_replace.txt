@@ -178,6 +178,9 @@ void main(
   // del juego y la pintada quedan siempre. Fila 653: x mm por pixel donde empieza (0 = 0.25), y donde terminan (0 = 0.5), w = 1 siempre
   // (15/12 q6o44g) solo la barba marcada sin numero de hebra (B = 0, hair_high v8): la barba con hebras v9 / v10 (B 1..60) no se apaga
   // de lejos, porque Messi ya no tiene barba pintada debajo y quedaba lampino
+  // (21/12 q6o44g, Agustin: "ver la pelusa en contraluz") PELUSA DE LA CARA (hair_high v17+: color de vertice B = 61..63): no va al
+  // G-buffer; la dibuja solo la pasada propia del pelo (802) con su luz. Con la pasada apagada no queda nada sobre la piel.
+  if (v1.z > 60.5 / 255.0 && v1.z < 0.25) discard;
   if (v1.z < 0.002 && v1.y > 0.5) {
     float4 P653 = IniParams.Load(int2(653, 0));
     if (P653.w < 0.5) {
