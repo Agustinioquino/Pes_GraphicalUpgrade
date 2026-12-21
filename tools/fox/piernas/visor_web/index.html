@@ -542,7 +542,7 @@ void main(){
 const FS = `#version 300 es
 precision highp float;
 in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in float vEsf; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig; in vec2 vZW; in vec2 vGro; in vec2 vPick; flat in float vPickM; in float vSel; in float vPro; in vec3 vNer; uniform float uShortOn;
-uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform float uArrK; uniform float uLig; uniform int uMov; uniform vec4 uTenL; uniform vec4 uTenR;
+uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform vec4 uPie; uniform float uArrK; uniform float uLig; uniform int uMov; uniform vec4 uTenL; uniform vec4 uTenR;
 uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia; uniform int uPieza;
 uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
 uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH, uPasto, uHerida, uExpo, uAmb;
@@ -689,7 +689,17 @@ float tend(vec3 r){
   h += 0.00035 * exp(-sq((ph - 58.0) * rad / 9.0) - sq((p.y - 506.0) / 9.0));                                                                                       // tuberculo de Gerdy (donde se agarra la cintilla)
   h += 0.00030 * exp(-sq((ph + 62.0) * rad / 12.0) - sq((p.y - 508.0) / 10.0));                                                                                     // condilo interno de la tibia
   h -= 0.00024 * (0.25 + 0.75 * te.x) * exp(-sq((ph + 72.0) * rad / 6.0)) * smoothstep(600.0, 640.0, p.y) * (1.0 - smoothstep(770.0, 830.0, p.y));                  // surco entre vasto interno y sartorio / aductores
-  h += 0.00030 * estirada * (1.0 - te.y) * exp(-sq(pb.x / 18.0) - sq((p.y - 556.0) / 16.0));                                                                        // grasa poplitea: con la pierna recta y floja la corva hace bulto
+  h += 0.00030 * estirada * (1.0 - te.y) * exp(-sq(pb.x / 18.0) - sq((p.y - 556.0) / 16.0));
+  // (21/12 22:29, Agustin sobre la lista: "lo que vos mas consideres") los que faltaban y mas se ven en un futbolista: puntos 27, 33 y 34
+  float pl = L ? uPie.x : uPie.y, iv = L ? uPie.z : uPie.w;                 // punta de pie 0..1; giro del pie: + planta hacia adentro, - hacia afuera
+  { float da = (pa - 150.0) / 30.0, yb = (ph < 0.0 ? 328.0 : 348.0) + 22.0 * da * da;                              // 27: escalon donde terminan los gemelos (el de adentro baja mas), solo con esfuerzo
+    h += 0.00085 * te.z * (0.55 + 0.45 * pl) * exp(-da * da) * smoothstep(yb - 5.0, yb + 7.0, p.y) * (1.0 - smoothstep(yb + 10.0, yb + 75.0, p.y)); }
+  { float w = exp(-sq(pb.x / 15.0)) * smoothstep(116.0, 126.0, p.y) * (1.0 - smoothstep(158.0, 176.0, p.y)), on = 0.5 + 0.5 * sin(p.y * 0.83 + 0.035 * pb.x * pb.x * 0.2);
+    h -= 0.00032 * pl * w * pow(on, 5.0); }                                                                           // 33: arrugas cruzadas sobre el Aquiles en punta de pie
+  { float af = clamp(-iv / 0.30, 0.0, 1.0), ad = clamp(iv / 0.30, 0.0, 1.0), tz = smoothstep(108.0, 122.0, p.y);       // 34: pie girado
+    h += 0.00034 * af * exp(-sq((ph - 128.0) * rad / 3.5)) * tz * (1.0 - smoothstep(170.0, 230.0, p.y));              //   hacia afuera: saltan los peroneos detras del maleolo
+    h += 0.00030 * ad * exp(-sq((ph + 126.0) * rad / 3.6)) * tz * (1.0 - smoothstep(165.0, 215.0, p.y));              //   hacia adentro: tibial posterior
+    h += 0.00024 * ad * exp(-sq((ph + 14.0) * rad / 4.0)) * tz * (1.0 - smoothstep(175.0, 235.0, p.y)); }             //   y tibial anterior                                                                        // grasa poplitea: con la pierna recta y floja la corva hace bulto
   return h;
 }
 // (19/12 21:15, Agustin: "podes mejorar el sudor?") sudor v2: pelicula de agua por manchas y por zonas (corva, canilla, cara de adentro
@@ -1214,7 +1224,8 @@ function piernaEstado(s) {   // s = 'l' / 'r': rodilla doblada 0..1, tobillo fue
   const fl = Math.min(1, ang(sub(r, c), sub(t, r)) / (Math.PI * 0.66));
   const pie = hrot('sk_foot_' + s, [0, 0, 1]), pie0 = norm(sub(P('tob'), P('rod')));
   const a0 = ang(sub(P('tob'), P('rod')), [0, 0, 1]), tb = Math.min(1, Math.abs(ang(sub(t, r), pie) - a0) / 0.7);
-  return {fl, tb, tobY: t[1], pant: [r[0]*0.6+t[0]*0.4, r[1]*0.6+t[1]*0.4, r[2]*0.6+t[2]*0.4], mus: [c[0]*0.45+r[0]*0.55, c[1]*0.45+r[1]*0.55, c[2]*0.45+r[2]*0.55]};
+  const sg_ = ang(sub(t, r), pie) - a0, lat = hrot('sk_foot_' + s, [x, 0, 0]), pl = Math.max(0, Math.min(1, -sg_ / 0.55)), iv = Math.max(-1, Math.min(1, dot(lat, norm(sub(t, r))) - dot([x, 0, 0], pie0)));
+  return {fl, tb, pl, iv, tobY: t[1], pant: [r[0]*0.6+t[0]*0.4, r[1]*0.6+t[1]*0.4, r[2]*0.6+t[2]*0.4], mus: [c[0]*0.45+r[0]*0.55, c[1]*0.45+r[1]*0.55, c[2]*0.45+r[2]*0.55]};
 }
 
 // (21/12 19:49, Agustin: "no me termina de gustar la inercia, y el esfuerzo muscular, ademas de los ligamentos") DINAMICA DEL CLIP. Se
@@ -1400,7 +1411,7 @@ function dibujar() {
   gl.uniform1fv(U.uMusL, new Float32Array((est.musL || new Array(NM).fill(0)).map(x => x*f_))); gl.uniform1fv(U.uMusR, new Float32Array((est.musR || new Array(NM).fill(0)).map(x => x*f_)));
   gl.uniform3fv(U.uJigL, jigs(pe.l)); gl.uniform3fv(U.uJigR, jigs(pe.r));
   gl.uniform3fv(U.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(U.uActJR, [est.actR[2], est.actR[0], est.actR[1]]);
-  gl.uniform2f(U.uFlex, pe.l.fl, pe.r.fl); gl.uniform2f(U.uTob, pe.l.tb, pe.r.tb); gl.uniform4fv(U.uTenL, (est.tenL || est.actL).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform4fv(U.uTenR, (est.tenR || est.actR).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform1f(U.uArrK, est.arr); gl.uniform1f(U.uLig, est.lig * definicion()); gl.uniform1i(U.uMov, est.mov ? 1 : 0);
+  gl.uniform2f(U.uFlex, pe.l.fl, pe.r.fl); gl.uniform2f(U.uTob, pe.l.tb, pe.r.tb); gl.uniform4f(U.uPie, pe.l.pl || 0, pe.r.pl || 0, pe.l.iv || 0, pe.r.iv || 0); gl.uniform4fv(U.uTenL, (est.tenL || est.actL).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform4fv(U.uTenR, (est.tenR || est.actR).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform1f(U.uArrK, est.arr); gl.uniform1f(U.uLig, est.lig * definicion()); gl.uniform1i(U.uMov, est.mov ? 1 : 0);
   const TOPE = {media_corta: 0.300, media_normal: 0.480, media_larga: 0.625}; gl.uniform1f(U.uMedia, TOPE[mediaBase()] || 0);
   gl.uniform1i(U.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
   gl.uniform1i(U.uModo, est.modo); gl.uniform1i(U.uHueso, est.hueso); gl.uniformMatrix4fv(U.uLVP, false, LVP); gl.uniform1i(U.tSh, 6);
