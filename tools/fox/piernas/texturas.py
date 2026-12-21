@@ -137,6 +137,7 @@ if __name__ == '__main__':
     #     detalle de piel trae bultitos de 3-20 mm de esa forma (los "saltos" que se veian en la cebra) que ya no coinciden con la
     #     pierna nueva (la forma la da la malla desde la anatomia interna). Se deja solo lo fino (< ~3 mm: pliegues de piel, poros
     #     grandes, venitas) restando su pasa bajos. RELIEVE_V2=0 lo deja como antes.
+    W_SURCO = None
     if os.environ.get('RELIEVE_V2', '1') == '1':
         pxmm_ = N * UV_SC / 1000.0; sg_ = 3.0 * pxmm_ / 2.0
         mfn = mask.astype(np.float32)
@@ -148,7 +149,23 @@ if __name__ == '__main__':
         yk_ = np.load('ao_%d.npz' % N)['y'].astype(np.float32); wk_ = np.where(mask, np.clip((yk_ - 0.45) / 0.04, 0, 1) * np.clip((0.67 - yk_) / 0.04, 0, 1), 0)
         wk_ = (wk_ * wk_ * (3 - 2 * wk_)).astype(np.float32); sg2_ = 14.0 * pxmm_ / 2.0
         low2 = np.stack([gaussian_filter(nrm_f[..., c] * mfn, sg2_) / np.maximum(gaussian_filter(mfn, sg2_), 1e-4) for c in (0, 1)], -1)
-        nxy = nxy + wk_[..., None] * np.where(mask[..., None], lowxy - low2, 0.0); del low2, yk_, wk_
+        nxy = nxy + float(os.environ.get('RODILLA_MEDIO', '0.3')) * wk_[..., None] * np.where(mask[..., None], lowxy - low2, 0.0); del low2, yk_
+        # (21/12 10:06, Agustin, con capturas de normales / brillo / translucidez: "sigue la linea en la rodilla derecha ... tiene mucha
+        # fuerza") el surco del escaneo atras / al costado de la rodilla derecha volvio con la banda media (ahora al 30 %) y ademas
+        # pasaba al brillo y a la translucidez por la cavidad. Se limita ACA, en el normal de partida: la parte ordenada (lo que queda al
+        # promediar ~1 mm) no pasa de SURCO0 de pendiente en la zona de la rodilla; los poros no se tocan.
+        LS0 = float(os.environ.get('SURCO0', '0.07'))
+        ox_ = np.stack([gaussian_filter(nxy[..., c], 2.5) for c in (0, 1)], -1); rk0 = np.hypot(ox_[..., 0], ox_[..., 1])
+        fk0 = wk_ * (1 - LS0 * np.tanh(rk0 / LS0) / np.maximum(rk0, 1e-6))
+        print('surco en el normal de partida: pendiente ordenada p99 %.3f max %.3f -> limite %.2f' % (float(np.percentile(rk0[wk_ > 0.9], 99)), float(rk0[wk_ > 0.9].max()), LS0))
+        nxy = nxy - fk0[..., None] * ox_
+        # (21/12 10:07, Agustin: "esa linea esta presente en todas las texturas al igual que la de adelante de la rodilla derecha") con
+        # el limite la raya seguia viendose (normal, brillo, translucidez, color). Ahora se ubica el surco (pendiente ordenada > 0.14
+        # en la zona de la rodilla), se ensancha 6 px y ahi el relieve queda al 10 %; el color se rellena con la piel de al lado (W_SURCO)
+        from scipy.ndimage import binary_dilation as _bd2
+        W_SURCO = np.clip(gaussian_filter(_bd2((rk0 > float(os.environ.get('SURCO_UMBRAL', '0.14'))) & (wk_ > 0.5), iterations=6).astype(np.float32), 4.0) * 1.3, 0, 1)
+        print('surco ubicado: %d texels' % int((W_SURCO > 0.5).sum()))
+        nxy = nxy * (1 - 0.9 * W_SURCO[..., None]); del ox_, rk0, fk0, wk_
         nrm_f = np.concatenate([nxy, np.sqrt(np.maximum(0.0, 1.0 - (nxy ** 2).sum(-1, keepdims=True)))], -1).astype(np.float32)
         print('relieve v2: pasa altos del normal del escaneo, sigma %.1f px (3 mm)' % sg_); del lowxy, nxy
     # 2) des-iluminar suave: la luz del estudio del escaneo (bajas frecuencias) se reparte a la mitad
@@ -158,6 +175,11 @@ if __name__ == '__main__':
     # (21/12 09:53, Agustin: "podes sacar los lunares de la piel?") lunares del escaneo: manchitas oscuras y redondeadas de 1 a 8 mm.
     # Se buscan como lo oscuro que desaparece con un cierre de 25 px (~1 cm), compactas (los pliegues, que son alargados, no se
     # tocan) y se rellenan con la piel de alrededor. LUNARES_ESCANEO=1 los deja.
+    if W_SURCO is not None and W_SURCO.max() > 0:      # el surco de la rodilla tambien sale del color
+        ok_ = mf * (W_SURCO < 0.05); den_ = np.maximum(gaussian_filter(ok_, 10), 1e-4)
+        for ch in range(3):
+            L[..., ch] = L[..., ch] * (1 - W_SURCO) + W_SURCO * gaussian_filter(L[..., ch] * ok_, 10) / den_
+        del ok_, den_
     if os.environ.get('LUNARES_ESCANEO', '0') != '1':
         from scipy.ndimage import grey_closing as _gc, label as _lb, find_objects as _fo, binary_dilation as _bd
         th_ = _gc(gaussian_filter(L[..., 0], 1.0), size=(25, 25)) - L[..., 0]
@@ -322,9 +344,9 @@ if __name__ == '__main__':
     #     tendones y musculos, borde de la rotula, huecos a los lados del tendon rotuliano = mas oscuros y apenas mas rojizos, como la
     #     piel real en los pliegues) y lomo (vientres, rotula, cresta de la tibia = apenas mas claros). FORMA_K=0 lo apaga.
     #     Fuerza: la primera prueba (FORMA_K 1.0) me parecio muy marcada (surcos como rayas rojizas); Agustin 21/12 09:51 UTC:
-    #     "si esta muy marcado baja este detalle un 17 %", 09:53 "mm mejor un 12%" -> FORMA_K 0.88.
+    #     "si esta muy marcado baja este detalle un 17 %", 09:53 "mm mejor un 12%" -> 0.88; 10:06 "bajarlo un 4% mas" -> FORMA_K 0.84.
     #     Va DESPUES de sacar las manchas del escaneo (si no, ese paso se lleva el 85 % de la banda ancha en la pierna de abajo).
-    FK = float(os.environ.get('FORMA_K', '0.88'))
+    FK = float(os.environ.get('FORMA_K', '0.84')); FORMA_D = None
     if FK > 0:
         import tejido
         ty, ta, FM = tejido.forma('B', 'l')
@@ -334,8 +356,10 @@ if __name__ == '__main__':
         x2 = np.where(mask, np.clip(tejido.muestrear(FM['ancho'], ty, ta, yA_, thA_) / s2_, -1.6, 1.6), 0)
         hue_ = np.minimum(x1, 0) * float(os.environ.get('FORMA_FINO', '3.2')) + np.minimum(x2, 0) * float(os.environ.get('FORMA_ANCHO', '2.4'))   # <= 0
         lom_ = 1.6 * np.maximum(x1, 0) + 1.8 * np.maximum(x2, 0)
-        L[..., 0] += FK * (hue_ + lom_)
-        L[..., 1] += FK * -0.32 * hue_; L[..., 2] += FK * -0.10 * hue_
+        # (21/12 10:06, Agustin: "veo un problema de costura en el color") sumada a L antes del paso de tonos, la forma se partia en
+        # fino / grueso con un filtro que ve distinto cada lado de la costura (atras, justo donde va el surco del gemelo y el Aquiles):
+        # ahora se guarda aparte y se suma DESPUES de ese paso, igual a los dos lados (es funcion de alto y angulo, continua).
+        FORMA_D = (FK * np.stack([1.4 * (hue_ + lom_), -0.32 * hue_, -0.10 * hue_], -1)).astype(np.float32)
         print('forma horneada en el color: p95 fino %.2f mm, ancho %.2f mm; L p1 / p99 del aporte %.1f / %.1f' % (
             s1_, s2_, *np.percentile((hue_ + lom_)[mask], [1, 99])))
         del x1, x2, hue_, lom_, yA_, thA_
@@ -371,6 +395,7 @@ if __name__ == '__main__':
         # (19/12) variacion de la piel igual a la de Konami del mismo tono (antes la mitad: piel plana y gris con la sombra horneada)
         # (21/12 09:22) el color (a, b) fino ya no se sube para igualar a Konami (tope 1.0; la luminancia sigue hasta 1.6)
         T = (base - lo_) * np.minimum(np.clip(ks / bs, 0.6, 1.6), np.array([1.6, 1.0, 1.0])) + (lo_ - bm) * np.clip(ks / bs, 0.6, 1.0) + km
+        if FORMA_D is not None: T = T + FORMA_D
         if t == 3: print('escala de variacion (L a b)', np.round(ks / bs, 2))
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * (KMI * kb)[..., None]), 0, 1)   # poros y lineas en el color
