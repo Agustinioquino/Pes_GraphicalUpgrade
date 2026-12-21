@@ -293,6 +293,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     itp=lambda A:A[f[...,0]]*b[...,0:1]+A[f[...,1]]*b[...,1:2]+A[f[...,2]]*b[...,2:3]
     uv=itp(sc.UV).astype(np.float32); uv2=itp(sc.UV2).astype(np.float32); N=nz(itp(sc.N)); P=itp(sc.V); m=tid>=0
     ishair=(sc.K[t]==1)&m; iseye=(sc.M[t]==2)&m; isskin=m&~ishair&~iseye; skf=isskin.astype(np.float32)
+    pd=None
+    if os.environ.get('PORES','0')=='1':                 # (21/12) normal map de la cara + poros + rugosidad del juego (piel_detalle.py)
+        import piel_detalle; pd=piel_detalle.detalle(P,N,uv,isskin,mmpx,fuerza=float(os.environ.get('PORESK','1')))
+        Ngeo_=N.copy(); N=np.where(isskin[...,None],pd['N'],N)
     alb=(np.where((sc.M[t]==1)[...,None],bil(sc.hair2,uv2[...,0],uv2[...,1])[...,:3],bil(sc.face,uv[...,0],uv[...,1])[...,:3]).astype(np.float32)/255)**2.2
     az=np.deg2rad(sunAz);el=np.deg2rad(sunEl); L=np.array([np.sin(az)*np.cos(el),np.sin(el),np.cos(az)*np.cos(el)])
     up=np.array([0,1.0,0]); xx=nz(np.cross(up,L)); yy=np.cross(L,xx); RL=np.stack([xx,yy,L]); SW=3000; sfp=SW/0.36
@@ -323,9 +327,19 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             Ea=np.where(full[...,None],cv2.resize(e,(W,H),interpolation=cv2.INTER_LINEAR),Ea)
     else: Ea=(np.array([0.55,0.68,0.95],np.float32)*0.34*(0.6+0.4*N[...,1:2])).astype(np.float32)
     # ---- piel
-    E=(np.clip(nl,0,1)*sh)[...,None]*sunc if not h5 else (np.clip(nl,0,1)*pcss(zls,lx,ly,lz,nl,sfp,rot))[...,None]*Tsk*sunc
+    if pd is not None and os.environ.get('NCOLOR','1')=='1':
+        # (21/12) NORMAL POR COLOR (UE5 / Activision, Jimenez 2015): la luz roja entra mas hondo en la piel y "no ve" el relieve fino: para el
+        # rojo la normal es casi la de la malla, el verde a medias y el azul la entera (poros, arrugas finas). El poro y la arruga se ven en el
+        # brillo y en los tonos frios, no quedan grabados en rojo.
+        mixc=(0.75,0.40,0.10); nlC=np.stack([((Ngeo_*mc+N*(1-mc))*L).sum(-1)/np.maximum(np.linalg.norm(Ngeo_*mc+N*(1-mc),axis=-1),1e-6) for mc in mixc],-1)
+        nlC=np.where(isskin[...,None],nlC,nl[...,None]).astype(np.float32)
+    else: nlC=nl[...,None]
+    E=np.clip(nlC,0,1)*sh[...,None]*sunc if not h5 else np.clip(nlC,0,1)*pcss(zls,lx,ly,lz,nl,sfp,rot)[...,None]*Tsk*sunc
+    if pd is not None: E=E*np.clip(np.abs(nl)+2*pd['ao']**2-1,0,1)[...,None]            # micro sombra del poro (Chan 2018, la del mod)
     if getattr(sc,'occ',None) is not None: E=E*(1-sc.occk*cv2.remap(sc.occ,uv[...,0]*sc.occ.shape[1]-0.5,uv[...,1]*sc.occ.shape[0]-0.5,cv2.INTER_LINEAR))[...,None]
-    trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True)*sunc; trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
+    # (21/12, Agustin: "le falta paso de la luz ... al sss") mas luz que cruza (kS 1.4 -> TRK 1.9) y menos roja pura en el cartilago: lo que
+    # cruza 2-4 mm de oreja / aleta de la nariz sale naranja rojizo (G/R ~0.4 en fotos a contraluz), no rojo (G/R 0.28 medido en el timelapse)
+    trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True,kS=float(os.environ.get('TRK','1.9')))*sunc*np.array([float(x) for x in os.environ.get('TRT','1,1.45,1.25').split(',')],np.float32); trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     a2=np.sqrt(alb); X=(E+Ea+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
@@ -350,6 +364,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if getattr(sc,'srm',None) is not None:               # mapa de brillo (R) y aspereza (G) de la cara, como los lee el sombreador de cara del juego (solo .xy)
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
     else: kR=1.0; kG=1.0
+    if pd is not None: kR=pd['spec']; kG=np.clip(pd['rough'],0.35,2.2)
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
@@ -364,6 +379,19 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nl,0,1)*sh*kR)[...,None]*sunc*0.34
     Rf=2*(N*Vw).sum(-1,keepdims=True)*N-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
     spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
+    if pd is not None or os.environ.get('SPECOCC','0')=='1':
+        # (21/12, Agustin eligio "Oclusion del brillo") OCLUSION DEL BRILLO como UE5 / Frostbite (Lagarde 2014): el reflejo del cielo se apaga
+        # dentro de cuencas, pliegues y orificios segun la oclusion del ambiente (ao = luz de cielo que llega / la de cielo abierto, de los rayos
+        # de la luz global) y la aspereza: SO = sat((N.V + ao)^(2^(-16 a - 1)) - 1 + ao); y el horizonte del normal map: si el reflejo apunta
+        # por debajo de la superficie real (geometria), no ve cielo (Jimenez 2016).
+        open_=(0.34*np.array([0.55,0.68,0.95],np.float32).mean()*(0.6+0.4*np.clip(N[...,1],-1,1))).astype(np.float32)
+        aoG=np.clip(Ea.mean(-1)/np.maximum(open_,1e-4),0,1)*(pd['ao'] if pd is not None else 1.0)
+        aR=np.clip(0.42*(kG if not np.isscalar(kG) else np.full(nv.shape,kG,np.float32)),0.05,1)
+        SO=np.clip((nv+aoG)**(2.0**(-16*aR-1))-1+aoG,0,1)
+        Ng0=itp(sc.N); Ng0=Ng0/np.maximum(np.linalg.norm(Ng0,axis=-1,keepdims=True),1e-9); hor=np.clip(1+1.3*(Rf*Ng0).sum(-1),0,1)**2
+        sc.dbg_SO=SO*hor
+        spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*(SO*hor)[...,None]*0.55*(kR if np.isscalar(kR) else kR[...,None])
+        spS=spS*(pd['ao'] if pd is not None else 1.0)[...,None]**2      # el sol tampoco brilla dentro del poro
     colS=dif+spS+spE
     if drop is not None: colS=dif*(1-0.06*film-0.08*drop-0.30*rim+(0.11*alb_tr if alb_tr is not None else 0))[...,None]+(spS+spE)*(1-drop)[...,None]+spD*drop[...,None]
     # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
@@ -377,9 +405,26 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             if os.environ.get('NOSKSH')=='1': shSk=np.ones_like(shSk)   # prueba: sin la sombra de la cabeza sobre el pelo
             sunH=np.zeros(m.shape+(3,),np.float32); sunH[hm_]=hair_light3(Tn[hm_],N[hm_],Vw[hm_],L,saH,jitA[hm_],shSk[hm_],nS[hm_])
             sc.dbg_parts=dict(T=Tn,N=N,nS=nS,shSk=shSk,sun=sunH,hm=hm_)
-            Ld=nz(np.array([0.15,1.0,0.25])); domU=hair_dom(sc,Ld,C); nU=np.zeros(m.shape,np.float32); nU[hm_]=domU(P[hm_])
             afH=np.stack([np.interp(saH[:,i],dual_tab()['SA'],dual_tab()['af']) for i in range(3)],-1).astype(np.float32)
-            ambC=np.ones(m.shape+(3,),np.float32); ambC[hm_]=np.exp(-0.5*nU[hm_][:,None]*(1-afH))   # el cielo tambien cruza pelos (de arriba)
+            nao=int(os.environ.get('HAO','6'))
+            if nao<=1:
+                Ld=nz(np.array([0.15,1.0,0.25])); domU=hair_dom(sc,Ld,C); nU=np.zeros(m.shape,np.float32); nU[hm_]=domU(P[hm_])
+                ambC=np.ones(m.shape+(3,),np.float32); ambC[hm_]=np.exp(-0.5*nU[hm_][:,None]*(1-afH))   # el cielo tambien cruza pelos (de arriba)
+            else:
+                # (21/12, Agustin: "le falta algo de sombra y paso de la luz al pelo") OCLUSION DEL CIELO ENTRE PELOS desde VARIAS direcciones
+                # (arriba + un anillo a 35 grados), no solo de arriba con la mitad: el cielo que llega adentro del peinado, entre mechones y en las
+                # raices es mucho menos que en la capa de afuera (como el "deep opacity" de ambiente de FC / Frostbite). Lo que cruza pelos sale
+                # tenido (1 - a_f: color de la luz que atraviesa un pelo). Los mapas del cielo no dependen del sol: se arman una vez por escena.
+                key=('hao',nao,tuple(np.round(C,4)))
+                if getattr(sc,'_hao',(None,))[0]!=key:
+                    dirs=[(np.array([0.0,1.0,0.0]),0.30)]+[(nz(np.array([np.sin(a_)*np.cos(0.61),np.sin(0.61),np.cos(a_)*np.cos(0.61)])),0.70/(nao-1)) for a_ in np.arange(nao-1)*2*np.pi/(nao-1)]
+                    sc._hao=(key,[(hair_dom(sc,d_,C),w_,d_) for d_,w_ in dirs])
+                ambC=np.ones(m.shape+(3,),np.float32); acc_=np.zeros((int(hm_.sum()),3),np.float32); Ph=P[hm_]; Nh=N[hm_]
+                kao=float(os.environ.get('HAOK','1.0'))
+                for dom_,w_,d_ in sc._hao[1]:
+                    acc_+=w_*np.exp(-kao*dom_(Ph)[:,None]*(1-afH))
+                ambC[hm_]=acc_
+                sc.dbg_ambC=ambC
             hms=np.zeros(m.shape+(3,),np.float32); hms[hm_]=hair_ms_color(saH)
             # ambiente = dispersion multiple (color de la melanina) + REFLEJO BLANCO del cielo en la cuticula (lobulo R, ~8 % entre los dos
             # lados: a_f + a_b de un pelo opaco en la tabla). En pelo oscuro el reflejo pesa mas que el color: por eso se ve castano y no rojo.
@@ -424,7 +469,26 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             lt=L-g*(g@L); side=np.clip(-(ex*lt[0]+ey*lt[1])/(0.49*np.linalg.norm(lt)+1e-6),-1,1)            # caustica: la luz cruza la cornea y enciende el iris del lado contrario
             base=scl2*(1-k)+ir*k*(1+0.40*side)[...,None]*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
             Fc=(0.025+0.975*(1-np.clip((d*Vw).sum(-1),0,1))**5)[...,None]; tear=0.55*np.exp(-(dlow/0.24)**2)[...,None]   # reflejo de la capa de lagrima y menisco del parpado de abajo
-            ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
+            if os.environ.get('OJORUG','1')=='1' and pd is not None:
+                # (21/12, Agustin: "la rugosidad tambien para el ojo") la CORNEA (sobre el iris) es un espejo liso (lagrima sobre la cornea), pero
+                # la ESCLEROTICA es conjuntiva humeda sobre un tejido con relieve (vasos, pliegues finos): brillo mas ancho (GGX a = 0.08-0.14,
+                # mas aspero hacia los lagrimales) y un relieve de 0.1-0.3 mm que rompe el reflejo. Relieve FIJO sobre el ojo (coordenadas del
+                # globo, no de la pantalla): no vibra al moverse.
+                if not hasattr(sc,'_eyebump'):
+                    rg=np.random.default_rng(21); nb=cv2.GaussianBlur(rg.standard_normal((512,512)).astype(np.float32),(0,0),3.0); nb2=cv2.GaussianBlur(rg.standard_normal((512,512)).astype(np.float32),(0,0),9.0)
+                    sc._eyebump=(nb/nb.std()*0.6+nb2/nb2.std()*0.4).astype(np.float32)
+                bu=(0.5+ex/0.49*0.235).astype(np.float32); bv=(0.5-ey/0.49*0.235).astype(np.float32); hb=bil(sc._eyebump[...,None].repeat(3,-1),bu,bv)[...,0]
+                gyb,gxb=np.gradient(hb); amp=0.035*(1-k[...,0])                           # solo la esclerotica
+                tu=nz(np.cross(np.broadcast_to(g,d.shape),d)+1e-9); tv=np.cross(d,tu); dB=nz(d+amp[...,None]*(gxb[...,None]*tu-gyb[...,None]*tv))
+                aS=(0.08+0.06*np.clip((rr-1.4)/1.4,0,1))[...,None]
+                heB=np.clip((dB*nz(Vw+L)).sum(-1),0,1)[...,None]; neB=np.clip((dB*L).sum(-1),0,1)[...,None]
+                DS=aS*aS/(np.pi*(heB*heB*(aS*aS-1)+1)**2); FcB=0.02+0.98*(1-np.clip((dB*Vw).sum(-1,keepdims=True),0,1))**5
+                specS=DS*FcB*neB*0.25; specC=(he**900*6+he**120*0.10)[...,None]
+                reB=2*(dB*Vw).sum(-1,keepdims=True)*dB-Vw
+                envB=k*env_rad(re,GRASS*sunc*np.sin(el))+(1-k)*(0.55*env_rad(reB,GRASS*sunc*np.sin(el))+0.45*env_rad(dB,GRASS*sunc*np.sin(el)))   # la esclerotica refleja borroso
+                ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(Fc,0.03)*envB*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
+            else:
+                ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
         else: ce=base*((0.25+0.75*ne)[...,None]*shh*sunc*0.8+Ea*1.25)+(he**900*6+he**120*0.25)[...,None]*shh*sunc+0.03*env_rad(re,GRASS*sunc*np.sin(el))
         col=np.where(me[...,None],ce,col)
     # ---- fondo: cancha y tribuna fuera de foco

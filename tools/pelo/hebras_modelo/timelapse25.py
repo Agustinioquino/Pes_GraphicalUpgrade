@@ -10,7 +10,7 @@ import prev4
 from PIL import Image
 out = sys.argv[1]; pw = int(sys.argv[2]); N = int(sys.argv[3]); part = int(sys.argv[4]) if len(sys.argv) > 4 else 0; tot = int(sys.argv[5]) if len(sys.argv) > 5 else 1
 os.makedirs(out, exist_ok=True)
-sc = prev4.Scene([os.environ.get('STR', '/tmp/mr/strands_v24.npz'), os.environ.get('FILL', '/tmp/mr/fill_v25c.npz')], '/tmp/mr/out/tex/face_bsm_alp.png')
+sc = prev4.Scene([os.environ.get('STR', '/tmp/mr/strands_v24.npz'), os.environ.get('FILL', '/tmp/mr/fill_v25c.npz')], os.environ.get('FACETEX', '/tmp/mr/out/tex/face_bsm_alp.png'))
 own = np.asarray(Image.open('/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32) / 255
 kp = np.ones(len(sc.F), bool); kp[np.nonzero(sc.M == 1)[0][:783]] = False
 sc.F, sc.K, sc.M, sc.Pv, sc.PEL, sc.KND = sc.F[kp], sc.K[kp], sc.M[kp], sc.Pv[kp], sc.PEL[kp], sc.KND[kp]
