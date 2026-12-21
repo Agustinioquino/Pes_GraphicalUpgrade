@@ -256,8 +256,10 @@ button:hover { border-color: var(--tenue); }
         <input type="range" id="s-gros" min="0" max="200" value="100">
       </div>
       <div>
-        <div class="fila"><label class="rotulo" for="s-forma">Detalle horneado en el color (pierna)</label><output id="s-forma-v">100 %</output></div>
+        <div class="fila"><label class="rotulo" for="s-forma">Detalle horneado con esfuerzo (pierna)</label><output id="s-forma-v">100 %</output></div>
         <input type="range" id="s-forma" min="0" max="250" value="100">
+        <div class="fila"><label class="rotulo" for="s-formar">Detalle horneado en reposo (sin esfuerzo)</label><output id="s-formar-v">35 %</output></div>
+        <input type="range" id="s-formar" min="0" max="100" value="35">
       </div>
       <div>
         <div class="fila"><label class="rotulo" for="s-rel">Relieve del normal</label><output id="s-rel-v">100 %</output></div>
@@ -358,11 +360,11 @@ layout(location=5) in vec4 aI; layout(location=6) in vec4 aW; layout(location=15
 layout(location=7) in vec3 aD0; layout(location=8) in vec3 aD1; layout(location=9) in vec3 aD2; layout(location=10) in vec3 aD3;
 layout(location=11) in vec3 aE0; layout(location=12) in vec3 aE1; layout(location=13) in vec3 aE2; layout(location=14) in vec3 aE3;
 uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uMusL[12]; uniform float uMusR[12]; uniform vec3 uJigL[12]; uniform vec3 uJigR[12]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform int uEsMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
-out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig;
+out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out float vEsf; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig;
 vec4 sg(int k){ int t = gl_VertexID * 25 + k; return texelFetch(tSG, ivec2(t % 2048, t / 2048), 0); }
 vec3 pal(float i){ return 0.5 + 0.5*cos(6.2831*(fract(i*0.6180339) + vec3(0.0, 0.33, 0.67))); }
 void main(){
-  vec3 p = aP, n = aN; vTen = 0.0;
+  vec3 p = aP, n = aN; vTen = 0.0; vEsf = 0.0;
   if (uMorph==1) {                       // blendshapes por grupo muscular: cuadriceps, isquios, gemelo (cada pierna con su activacion)
     vec4 a = aP.x > 0.0 ? uActL : uActR;      // cuadriceps, isquios, gemelo, canilla; arriba de la rodilla el cuarto es aductores
     if (aP.y >= 0.52) a.w = aP.x > 0.0 ? uAdu.x : uAdu.y;
@@ -378,8 +380,8 @@ void main(){
     // los 12 musculos es una masa con su resorte (antes 3 grupos): el vertice toma el rebote de los musculos que tiene debajo, en
     // proporcion a cuanto lo empuja cada uno; donde no hay ninguno marcado sigue al promedio de su grupo.
     float lk[12]; float sl = 0.0;
-    for (int k = 0; k < 12; k++) { vec3 dk = sg(k).xyz; lk[k] = length(dk); sl += lk[k]; float a = (L ? uMusL[k] : uMusR[k]) * fm; if (a <= 0.0) continue; p += a * dk; n += a * sg(12 + k).xyz; mt = max(mt, a); }
-    n = normalize(n); vTen = max(vTen, clamp(0.5 * mt, 0.0, 1.0));
+    for (int k = 0; k < 12; k++) { vec3 dk = sg(k).xyz; lk[k] = length(dk); sl += lk[k]; float a = (L ? uMusL[k] : uMusR[k]) * fm; if (a <= 0.0) continue; p += a * dk; n += a * sg(12 + k).xyz; mt = max(mt, a); vEsf = max(vEsf, a * smoothstep(0.0, 0.0006, lk[k])); }
+    n = normalize(n); vTen = max(vTen, clamp(0.5 * mt, 0.0, 1.0)); vEsf = clamp(max(vEsf, 0.4 * mt), 0.0, 1.0);
     vec3 jm = sg(24).xyz * fm; float jt = max(jm.x, max(jm.y, jm.z)), den = sl + 0.0006; vec3 jp = vec3(0.0);
     for (int k = 0; k < 12; k++) jp += (lk[k] / den) * (L ? uJigL[k] : uJigR[k]);
     vec3 gG, gQ, gH;
@@ -421,12 +423,12 @@ void main(){
   vP = sp; vN = sn; vT = st; vB = sb; vUV = aUV; vUV2 = aUV2; gl_Position = uVP * vec4(sp, 1.0); }`;
 const FS = `#version 300 es
 precision highp float;
-in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig;
+in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in float vEsf; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig;
 uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform float uArrK; uniform float uLig; uniform int uMov;
 uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia; uniform int uPieza;
 uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
 uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH, uPasto, uHerida, uExpo, uAmb;
-uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform sampler2D tF; uniform float uForma; uniform float uMel;
+uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform sampler2D tF; uniform float uForma; uniform float uFormaR; uniform float uMel;
 uniform int uHasB; uniform int uHasN; uniform int uUV2;
 out vec4 o;
 vec3 lin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }
@@ -682,7 +684,11 @@ void main(){
   // (21/12 10:35, Agustin: "un slider para subir o bajar los detalles horneados que hicimos en esta tanda") el detalle de la forma
   // (surcos mas oscuros, vientres / rotula / canilla mas claros) va en un mapa aparte (piel_forma: 0.5 = nada) y se suma aca con uForma;
   // 100 % = lo que se hornearia en la textura del juego (FORMA_K 0.84)
-  if (uHasB==1 && uTipo==0 && uArr==1 && uForma > 0.0) alb = lin(clamp(texture(tB, vUV).rgb * exp(uForma * 0.35 * (texture(tF, vUV).rgb * 2.0 - 1.0)), 0.0, 1.0));
+  // (21/12 18:30, Agustin: "se ven muy oscuros y no como detalles que se puedan subir con el esfuerzo") el detalle sube con el
+  // ESFUERZO del musculo de ese lugar (vEsf): en reposo queda uFormaR, a pleno llega a uForma. Y el surco oscurece la mitad: el
+  // volumen lo da el relieve con la luz, no la pintura
+  float fE = uForma * mix(uFormaR, 1.0, vEsf);
+  if (uHasB==1 && uTipo==0 && uArr==1 && uForma > 0.0) { vec3 fc = texture(tF, vUV).rgb * 2.0 - 1.0; fc = mix(fc * 0.6, fc, step(0.0, fc)); alb = lin(clamp(texture(tB, vUV).rgb * exp(fE * 0.35 * fc), 0.0, 1.0)); }
   float spec = 0.5, rough = 0.55, trans = 0.35, tej = 0.0, cav = 0.0;
   vec3 N = Ng, Nr = Ng, Ngr = Ng; vec2 tn = vec2(0.0); float vena = 0.0, gThin = -1.0, gHueso = 1.0;
   if (uTipo==0) {
@@ -734,9 +740,9 @@ void main(){
   if (uArr == 1 && uLig > 0.0) { float h = (lig(vR) + tend(vR)) * uLig; ocP = max(ocP, clamp(-h / 0.0009, 0.0, 1.0) * 0.30); N = bump(N, vP, h); Nr = bump(Nr, vP, h*0.8); Ngr = bump(Ngr, vP, h*0.92); }
   // (21/12 10:41, Agustin: "que este mapa no solo afecte a el color si no a lo demas tambien") el mismo mapa de la forma mueve el
   // relieve (surco hundido, lomo salido), el brillo (el surco brilla menos y es mas rugoso) y la luz que cruza (menos en el surco)
-  if (uHasB==1 && uTipo==0 && uArr==1 && uForma > 0.0) { vec3 fq = texture(tF, vUV).rgb * 2.0 - 1.0; float ff = (fq.r + fq.g + fq.b) / 3.0 * uForma;
-    float hf = 0.0007 * ff; N = bump(N, vP, hf); Nr = bump(Nr, vP, hf * 0.85); Ngr = bump(Ngr, vP, hf * 0.95);
-    spec *= clamp(1.0 + 0.9 * ff, 0.5, 1.5); rough = clamp(rough - 0.35 * ff, 0.0, 1.0); trans *= clamp(1.0 + 0.8 * ff, 0.4, 1.6); ocP = max(ocP, clamp(-ff * 0.6, 0.0, 0.20)); }
+  if (uHasB==1 && uTipo==0 && uArr==1 && uForma > 0.0) { vec3 fq = texture(tF, vUV).rgb * 2.0 - 1.0; float ff = (fq.r + fq.g + fq.b) / 3.0 * fE;
+    float hf = 0.0030 * ff; N = bump(N, vP, hf); Nr = bump(Nr, vP, hf * 0.85); Ngr = bump(Ngr, vP, hf * 0.95);
+    spec *= clamp(1.0 + 0.9 * ff, 0.5, 1.5); rough = clamp(rough - 0.35 * ff, 0.0, 1.0); trans *= clamp(1.0 + 0.8 * ff, 0.4, 1.6); ocP = max(ocP, clamp(-ff * 0.25, 0.0, 0.10)); }
   rough = clamp(rough * uRug, 0.12, 1.0); spec *= uBrillo;
   float cubB = 0.0;
   if ((uBarro > 0.0 || uPasto > 0.0 || uHerida > 0.0) && uModo != 3 && (uArr > 0 || uTipo == 3 || uTipo == 1)) { float hb; suciedad(vR, uBarro, clamp(length(tn) * 3.5, 0.0, 1.0), alb, rough, spec, hb, cubB);
@@ -884,7 +890,7 @@ const MASAS = [[0, 0.78, -0.035, 0.030, 4.2, 0.18], [0, 0.58, 0.050, 0.020, 3.8,
 const VECINOS = [[2, 3, 11], [2, 4], [0, 1, 3], [0, 2, 11], [1, 5], [4, 11], [7, 8], [6, 8, 10], [6, 7], [10], [7, 9], [0, 3, 5]];
 let PS = null, US = null, texSombra = null, fbSombra = null;
 let sucio = true, partes = null, T = null, P = null, U = null, anim = null, texHuesos = null, bufHuesos = null;
-const FABRICA = {sss: 1, tras: 1, rel: 1, brillo: 1, rug: 1, sudor: 0, gotas: 0.6, gros: 1, forma: 1, barro: 0, barroH: 0.4, pasto: 0, herida: 0, expo: 1, pelusa: 0.6, tejido: 1, tono: 0, sombra: 1};
+const FABRICA = {sss: 1, tras: 1, rel: 1, brillo: 1, rug: 1, sudor: 0, gotas: 0.6, gros: 1, forma: 1, formaR: 0.35, barro: 0, barroH: 0.4, pasto: 0, herida: 0, expo: 1, pelusa: 0.6, tejido: 1, tono: 0, sombra: 1};
 const mediaBase = () => ({media_corta_canillera: 'media_corta', media_normal_cortes: 'media_normal'})[est.media] || est.media;   // variantes: mismo largo para los musculos de la pierna
 const est = {media: 'media_corta', kit: 'arg', short: true, shortExe: true, botin: true, torso: false, camiseta: true, zona: 'todo', venas: 0.68, modo: 0, malla: false, solomalla: false,
   hueso: -1, esf: true, mov: true, rebote: 1, arr: 1, lig: 1, seguir: true, tonoP: 3, mus: new Array(12).fill(0), musMan: false, clip: '', vel: 1, t: 0, pausa: false, auto: true, act: [0, 0, 0, 0, 0], sin: true, fuerza: 1, actL: [0, 0, 0, 0, 0], actR: [0, 0, 0, 0, 0],
@@ -1098,7 +1104,7 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, texHuesos);
   gl.uniform4fv(U.uActL, est.actL.slice(0, 4).map(x => x*f)); gl.uniform4fv(U.uActR, est.actR.slice(0, 4).map(x => x*f)); gl.uniform2f(U.uAdu, est.actL[4]*f, est.actR[4]*f);
   gl.uniform1f(U.uSSS, est.sss); gl.uniform1f(U.uTras, est.tras); gl.uniform1f(U.uRel, est.rel); gl.uniform1f(U.uBrillo, est.brillo);
-  gl.uniform1f(U.uRug, est.rug); gl.uniform1f(U.uSudor, est.sudor); gl.uniform1f(U.uGros, est.gros); gl.uniform1f(U.uMel, [0.03, 0.06, 0.11, 0.19, 0.31, 0.46][(est.tonoP || 3) - 1]); gl.uniform1i(U.tG, 8); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.grosor); gl.uniform1i(U.tF, 9); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, T.forma); gl.uniform1f(U.uForma, est.forma); gl.uniform1f(U.uGotas, est.gotas); gl.uniform1f(U.uBarro, est.barro); gl.uniform1f(U.uBarroH, est.barroH); gl.uniform1f(U.uPasto, est.pasto || 0); gl.uniform1f(U.uHerida, est.herida || 0); gl.uniform1f(U.uExpo, est.expo); gl.uniform1f(U.uAmb, L.amb);
+  gl.uniform1f(U.uRug, est.rug); gl.uniform1f(U.uSudor, est.sudor); gl.uniform1f(U.uGros, est.gros); gl.uniform1f(U.uFormaR, est.formaR); gl.uniform1f(U.uMel, [0.03, 0.06, 0.11, 0.19, 0.31, 0.46][(est.tonoP || 3) - 1]); gl.uniform1i(U.tG, 8); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.grosor); gl.uniform1i(U.tF, 9); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, T.forma); gl.uniform1f(U.uForma, est.forma); gl.uniform1f(U.uGotas, est.gotas); gl.uniform1f(U.uBarro, est.barro); gl.uniform1f(U.uBarroH, est.barroH); gl.uniform1f(U.uPasto, est.pasto || 0); gl.uniform1f(U.uHerida, est.herida || 0); gl.uniform1f(U.uExpo, est.expo); gl.uniform1f(U.uAmb, L.amb);
   const f_ = est.fuerza, pe = est.pierna || {l: {fl: 0, tb: 0, jig: [0,0,0]}, r: {fl: 0, tb: 0, jig: [0,0,0]}};
   gl.uniform1fv(U.uMusL, new Float32Array((est.musL || new Array(12).fill(0)).map(x => x*f_))); gl.uniform1fv(U.uMusR, new Float32Array((est.musR || new Array(12).fill(0)).map(x => x*f_)));
   gl.uniform3fv(U.uJigL, jigs(pe.l)); gl.uniform3fv(U.uJigR, jigs(pe.r));
@@ -1195,7 +1201,7 @@ function controles() {
   pc('l-fuerza', v => { est.luz.fuerza = v/100; }); pc('l-amb', v => { est.luz.amb = v/100; }); pc('l-relleno', v => { est.luz.relleno = v/100; });
   $('l-camara').addEventListener('change', e => { est.luz.camara = e.target.checked; sucio = true; });
   // piel y shader
-  const SH = [['s-sss', 'sss'], ['s-tras', 'tras'], ['s-rel', 'rel'], ['s-brillo', 'brillo'], ['s-rug', 'rug'], ['s-sudor', 'sudor'], ['s-gros', 'gros'], ['s-forma', 'forma'], ['s-gotas', 'gotas'], ['s-barro', 'barro'], ['s-barroh', 'barroH'], ['s-pasto', 'pasto'], ['s-herida', 'herida'], ['s-expo', 'expo'], ['s-pelusa', 'pelusa'], ['s-tejido', 'tejido'], ['s-tono', 'tono'], ['s-sombra', 'sombra']];
+  const SH = [['s-sss', 'sss'], ['s-tras', 'tras'], ['s-rel', 'rel'], ['s-brillo', 'brillo'], ['s-rug', 'rug'], ['s-sudor', 'sudor'], ['s-gros', 'gros'], ['s-forma', 'forma'], ['s-formar', 'formaR'], ['s-gotas', 'gotas'], ['s-barro', 'barro'], ['s-barroh', 'barroH'], ['s-pasto', 'pasto'], ['s-herida', 'herida'], ['s-expo', 'expo'], ['s-pelusa', 'pelusa'], ['s-tejido', 'tejido'], ['s-tono', 'tono'], ['s-sombra', 'sombra']];
   SH.forEach(([id, k]) => pc(id, v => { est[k] = v/100; }));
   $('s-reset').addEventListener('click', () => { SH.forEach(([id, k]) => { est[k] = FABRICA[k]; $(id).value = Math.round(FABRICA[k]*100); $(id + '-v').textContent = Math.round(FABRICA[k]*100) + ' %'; }); sucio = true; });
   // vista
