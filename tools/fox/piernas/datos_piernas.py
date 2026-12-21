@@ -63,6 +63,17 @@ def main(od='out_B'):
             Lo[0, 0, 0] = 5.0 if L[0, 0, 0] > 2.5 else 4.0          # 2 -> 4, 3 (sin sk_leg) -> 5: pierna nueva (forma C con la tension)
             Lo[0, 0, 2] = len(VB)
             Lo[1] = (L[1][lv['faces'][t]] * b[:, :, None]).sum(1)
+            if os.environ.get('PESOS_KONAMI', '0') != '1':
+                # (19/12 noche, Agustin: "la tension deberia tensar mas partes y de una manera mas creible") MEDIDO: los pesos llevados
+                # desde la pierna corta de Konami no tenian pantorrilla debajo de y 0.35 ni grupo para la canilla o la cara de adentro
+                # del muslo. Ahora salen de la anatomia (pesos_musculo.py): x isquios, y pantorrilla, z cuadriceps, w canilla / aductores
+                import pesos_musculo as PM
+                RC_, ys_ = PM.cargar_anillos('.'); yv_, ph_ = PM.y_phi(VB, RC_, ys_); Lo[1] = PM.pesos(yv_, ph_)
+            if not classic:
+                # (19/12) pierna entera: bajo la media no hay tension ni bulto (la media no se deforma con el musculo y la piel
+                # la atravesaria); se apaga entre 3.5 y 0.5 cm por debajo del borde de la media de ese largo
+                top = exportar.SOCK_TOP[length]; yv = VB[:, 1]
+                tm = np.clip((yv - (top - 0.035)) / 0.030, 0, 1); Lo[1, :, :4] *= (tm * tm * (3 - 2 * tm))[:, None]
             wr(os.path.join(od, 'textures', 'pes_limb_thigh2_%s.dds' % suf), hl, Lo)
             rep.append('%-14s t126 tipo %d (Konami %d), pesos desde %.1f mm (p95)' % (suf, Lo[0, 0, 0], L[0, 0, 0], np.percentile(d * 1000, 95)))
     print('\n'.join(rep)); return rep

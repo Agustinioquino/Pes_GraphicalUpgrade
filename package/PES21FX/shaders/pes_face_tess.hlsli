@@ -36,6 +36,7 @@
 
 Texture1D<float4> IniParams : register(t120);
 #include "pes_face_tess_player.hlsli"   // (04/11 m) multiplicadores por jugador (b10)
+#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello: la union soldada con el torso
 #if PES_TESS_BODY
 #include "pes_limb_relief.hlsli"   // (08/11) relieve de manos, brazos y piernas (w376): alturas en 3D sobre el reposo
 // (08/11 n, Agustin: "agrega opciones de teselacion para las manos ... por partes tambien ... en especial en los dedos") opciones POR
@@ -207,9 +208,10 @@ PesTessConst PesTessPatch(InputPatch<PesTessVS, 3> p)
   float4 gO0 = PesBodyPartOpt(gP.x), gO1 = PesBodyPartOpt(gP.y), gO2 = PesBodyPartOpt(gP.z);
   if (!bGeo && bOpt.x < 0.5) ok = false;   // (08/11 n) esta parte apagada (417 / 419 / 420 .x = 0)
 #endif
-  // (04/11 f) los tres puntos por debajo del collar del torso (reposo y < 1.53): nada que dividir (el DS apaga todo ahi)
+  // (04/11 f) los tres puntos por debajo del collar del torso: nada que dividir (el DS apaga todo ahi). (14/12 azl302) la union es el
+  // ULTIMO anillo del cuello de la cara (antes reposo y < 1.53): el cuello que antes tapaba el torso ahora se ve y se tesela
 #if !PES_TESS_BODY
-  if (max(p[0].pR.y, max(p[1].pR.y, p[2].pR.y)) < 1.53) ok = false;
+  if (max(PesNeckRingH(p[0].pR.xyz), max(PesNeckRingH(p[1].pR.xyz), PesNeckRingH(p[2].pR.xyz))) < 0.002) ok = false;
 #endif
   if (ok) {
     float2 s0 = p[0].o0.xy / p[0].o0.w * 0.5 * g_pesTessVp.xy;
@@ -570,11 +572,14 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
   // base del menton en 1.58) el corrimiento, el relieve y la inclinacion de la normal se apagan en rampa; el torso no se tesela.
 #if !PES_TESS_BODY
   { float nh = clamp(IniParams.Load(int2(360, 0)).z, 0.0, 15.0) * 0.01;
-    seam *= smoothstep(1.53, 1.53 + max(nh, 0.01), PES_LERP3(pR).y); }
+    seam *= smoothstep(0.0, max(nh, 0.01), PesNeckRingH(PES_LERP3(pR).xyz)); }   // (14/12 azl302) desde el ultimo anillo del cuello (antes y 1.53)
 #else
   // (04/11 g) cuerpo: hombros, cuello y escote (reposo y > 1.40..1.47) quedan como el juego: ahi el torso se mete bajo la camiseta
   // y bajo el cuello de la cara (z352 / x351), un redondeo hacia afuera los haria asomar
   seam *= 1.0 - smoothstep(1.40, 1.47, PES_LERP3(pR).y);
+  // (14/12 azl302) el torso esta soldado al ultimo anillo del cuello de la cara, que baja en V hasta 1.385: el borde queda quieto
+  // (recto, igual que el lado de la cara) y el redondeo entra en 6 cm
+  seam *= smoothstep(0.005, 0.06, PesNeckRingDist(PES_LERP3(pR).xyz));
 #endif
   float dist = length(pl) * k.zs;   // (08/11 i) distancia corregida por el zoom (HS)
   float fade = 1.0 - smoothstep(U.x - max(U.y, 0.01), U.x, dist);
@@ -616,7 +621,7 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
       else if (q > 527.5 && q < 599.5) {   // tension por grupo en o1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
         float na = round((p[0].o1.y - 2.0) * 1024.0);
         float3 act = (p[0].o1.y > 1.99 && p[0].o1.y < 2.6) ? float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0 : float3(0.3, 0.3, 0.3);
-        hh = PesLegH(pm, fmod(q - 528.0, 8.0) / 7.0, saturate(act), crz);
+        hh = PesLegH(pm, (fmod(q - 528.0, 8.0) + saturate(((c0z - 7.0) * 1200.0 - q) / 0.45)) / 7.0, saturate(act), crz);   // (20/12 b) rodilla sin escalones (arrugas v2)
         hb = 0.0006 * PesLegFade(pm);
       }
       float dGr = IniParams.Load(int2(172, 0)).x; dGr = dGr > 0.01 ? clamp(dGr, 0.0, 3.0) : 1.0;
@@ -630,6 +635,14 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
       d += Nr * (hm * min(seam, seamR) * fade);
       { float dn = dot(d, Nr); if (dn < 0.0) d -= Nr * dn; }   // el redondeo tampoco mete nada hacia adentro
     }
+  }
+#endif
+#if PES_TESS_BODY
+  {   // (21/12 tc7k1c, Agustin: "la pierna atravesando las medias") debajo de la media (el VS manda x = definicion - 3 x debajo,
+      // pes_limbs.hlsli PesLegUnderSock) la pierna no se redondea ni sube con el relieve: la media no se tesela y quedaba adentro
+    float c0z = p[0].o1.z;
+    if (c0z > 6.5 && c0z < 7.5) { float q = round((c0z - 7.0) * 1200.0);
+      if (q > 527.5 && q < 599.5) { float uS = saturate(-dot(b, float3(p[0].o1.x, p[1].o1.x, p[2].o1.x)) / 3.0); d *= 1.0 - smoothstep(0.0, 0.5, uS); } }
   }
 #endif
   // (04/11 c) relieve desde la quinta textura (fila 359): por la normal interpolada, mm

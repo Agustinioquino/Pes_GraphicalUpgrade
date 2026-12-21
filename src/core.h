@@ -27,7 +27,9 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 802;   // (19/12 kwjiz1, filas 758..799 reservadas para el body mod vcc50i) 800 = PUENTE DX12, SOMBRA DEL SOL CON TRAZADO DE RAYOS (rtshadow.cpp + pes_rtshadow.hlsli, t64 de las 5 pasadas del sol: x = 1 prende (fila vacia = apagado), y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4); 801 la escribe la DLL (x mascara valida, y modo 1 mismo cuadro / 2 cuadro anterior, z ms de GPU, w miles de triangulos)
+constexpr int kParamCount = 805;   // (21/12 tc7k1c) 804 = FRANJA DE LAS CASCADAS DEL SOL (exepatch.cpp hk_ShadowExec: x largo maximo de la franja en m desde el jugador mas cercano 0 = como el juego, y margen despues del mas lejano 0 = 10 m del juego)
+// antes: constexpr int kParamCount = 804;   // (20/12 q6o44g) 802 = PASADA PROPIA DEL PELO CON HEBRAS (hairown.cpp + pes_hairown*: x = 1 prende (fila vacia = apagado), y fuerza del ambiente de la sonda del jugador 0 = 1, z fuerza de la cobertura 0 = 1, w = 1 vista de prueba magenta); 803 la escribe la DLL (x = 1 la pasada dibujo hace < 0.5 s, y = 1 marca suspendida por listas perdidas)
+// antes: constexpr int kParamCount = 802;   // (19/12 kwjiz1, filas 758..799 reservadas para el body mod vcc50i) 800 = PUENTE DX12, SOMBRA DEL SOL CON TRAZADO DE RAYOS (rtshadow.cpp + pes_rtshadow.hlsli, t64 de las 5 pasadas del sol: x = 1 prende (fila vacia = apagado), y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4); 801 la escribe la DLL (x mascara valida, y modo 1 mismo cuadro / 2 cuadro anterior, z ms de GPU, w miles de triangulos)
 // antes: constexpr int kParamCount = 758;   // (15/12 wa64mk) 757 = FOTO EN 2K (supershot.cpp, Ctrl + Alt + K: x = 1 empezar (la DLL lo vuelve a 0), y cuadros 0 = 12, z cuadros de espera 0 = 30, w enfoque 0 = 0.3 / negativo = sin enfoque)
 // antes: constexpr int kParamCount = 757;   // (15/12 vsm0dc) 723 = PLIEGUES DE LA REMERA SEGUN LA POSE (musculo.cpp ShirtPoseFrame + pes_shirtpose.hlsli, t47 pes_pliegues_remera.dds: x = 1 apaga, y fuerza 0 = 1, z = 1 todas las camisetas (0 = solo tela 2 = Argentina), w prueba 1..5); 724..756 las escribe la DLL (724 cabecera, 725 + i jugador i)
 // antes: constexpr int kParamCount = 723;   // (15/12 tc7k1c) 722 = SSS EN LA TEXTURA DEL CUERPO (skintex.cpp + pes_bodytex_*, aa7d t48 / t49 / b8: x = 1 apaga, y cuanto 0 = 1, z cuerpos con cuadro valido (lo escribe la DLL), w reservado)
@@ -677,6 +679,7 @@ bool MusclePhysiqueActive();                      // (24/10) el menu Fisico del 
 double MusclePhysiqueAge();                       // (24/10) segundos desde el ultimo cuadro con el menu Fisico activo (1e9 = nunca)
 double MusclePhysiqueSince();                     // segundos desde que se entro al menu Fisico
 std::string MuscleLatestPlayerName();             // nombre del ultimo jugador armado ("" si no hay)
+std::string MuscleLegDebugText(); std::string MuscleLegCsv();   // (20/12 b) musculo.cpp: reloj de los musculos y rodilla / tension / rebote de cada pierna (prueba Debug de piernas)
 float MuscleProfileGet(uint32_t id, int idx, int comp);                          // (24/10) valor propio del jugador o el general
 void MuscleProfileSet(uint32_t id, const char* name, int idx, int comp, float v); // crea el perfil si hace falta; se guarda solo
 int MusclePresetCount(); const char* MusclePresetName(int k); const char* MusclePresetDesc(int k);   // (26/10) tipos de cuerpo
@@ -811,7 +814,7 @@ bool SkinOwnOn(); ID3D11ShaderResourceView* SkinOwnGet(const std::string& id); v
 bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, int kind, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c); void HairGeoDrawn(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
-enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGpuZoneN };
+enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGzHairOwn, kGpuZoneN };
 void GpuMeterHookDevice(ID3D11Device* d); void GpuMeterPresent(); std::string GpuMeterSummary(); void GpuMeterCrashInfo(FILE* f, EXCEPTION_POINTERS* ep);
 int GpuZoneBegin(ID3D11DeviceContext* c, int zone); void GpuZoneEnd(ID3D11DeviceContext* c, int idx);
 // (13/11) perfil por shader (gpumeter.cpp); (13/11 v3) con cadena de marcas por contexto (listas diferidas incluidas)
@@ -847,8 +850,16 @@ struct PerfDrawScope { uint64_t t0 = 0, c0 = 0; bool imm = false, in = false, dr
 int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind); int HeadShadowCascadeMask(); int HeadShadowSlotCascade(int i);   // (03/12) sombra por personaje: cascada de cada dibujo / de cada caja
 // (13/12 tc7k1c) SSS en la textura de la piel (skintex.cpp)
 int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut, int* partOut, int* measOut); bool BodyTexBegin(ID3D11DeviceContext* c, int slot, int part); bool BodyTexMeasureBegin(ID3D11DeviceContext* c, int meas); ID3D11Buffer* BodyTexNoneCB(); int BodyTexPartOf(UINT indexCount); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
-bool FaceSelInfo(const std::string& id, float* d, float p[3]);
-void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
+bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge = 20);
+void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);
+std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
+struct FaceHud { char id[48]; float d; float p[3]; }; int FaceDistHud(FaceHud* out, int max); int SkinTexHudSlot(const char* id, float* weight); int HeadShadowSlotOfNode(const void* node, int* cas);
+void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB); bool PruebaProbeDeep(); const char* PruebaStepLabel(); void PruebaAfterOverlay(IDXGISwapChain* sc);   // (20/12) vista Debug real
+// (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos
+enum { kDcSsss, kDcGtao, kDcSsgi, kDcSunMeas, kDcSmBind, kDcSmDraw, kDcHsReplay, kDcFaceAtlas, kDcBodyAtlas, kDcBodyMeas, kDcFaceDraw, kDcFaceDrawTex, kDcBodyDraw, kDcBodyDrawTex, kDcN };
+extern std::atomic<int> g_dbgTexReq; std::string DbgTexText(); extern std::atomic<int> g_dbgInvReq; std::string DbgInvText();   // (20/12) inventario de modelos de un cuadro (hooks.cpp)
+   // bit 0: anotar las texturas del proximo dibujo de cara; bit 1: del cuerpo (hooks.cpp)
+extern std::atomic<unsigned> g_dbgCnt[kDcN]; inline void DbgCnt(int k, unsigned n = 1) { g_dbgCnt[k].fetch_add(n, std::memory_order_relaxed); }   // (20/12) prueba Debug SSS y piel   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
 int FaceHeadDists(float* out, int maxN);   // facegen.cpp: distancias "a zoom normal" de las cabezas medidas en los ultimos 20 cuadros (caras a menos de 15 cm = una), de menor a mayor; -1 = sin medidas   // facegen.cpp: ultima distancia medida (a zoom normal) y posicion de la cara
 ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* NamedSRVGet(const std::string& name);   // hooks.cpp: con AddRef (nullptr si no hay)
 // (19/12 kwjiz1) puente DX12, prueba 1: sombra del sol con trazado de rayos (rtshadow.cpp, filas 758 / 759)
@@ -861,6 +872,7 @@ bool HeadDomActive(); ID3D11RenderTargetView* HeadDomRTV(); ID3D11BlendState* He
 ID3D11GeometryShader* BrowDomGS(uint64_t vsHash); ID3D11PixelShader* BrowDomPS();   // (13/12) facegen.cpp
 bool HeadHairDomActive(); ID3D11RenderTargetView* HeadHairDomRTV(); ID3D11BlendState* HeadHairDomBlend(); ID3D11Buffer* HeadHairDomCB(int i); ID3D11ShaderResourceView* HeadHairDomSRV(); void HeadHairDomNoteDraw(); int HeadHairDomTakeDraws();   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo (headshadow.cpp)
 bool HairStrandIsModel(ID3D11DeviceContext* c, UINT idxCount); ID3D11PixelShader* HairDomPS();   // (15/12 q6o44g) hairtan.cpp
+bool HairOwnOn(); bool HairOwnArm(ID3D11DeviceContext* c, UINT cnt, UINT start, INT base, bool shell); ID3D11Buffer* HairOwnFlagCB(); int HairOwnBegin(ID3D11DeviceContext* c, bool editor); bool HairOwnBind(ID3D11DeviceContext* c, int i, UINT& cnt, UINT& start, INT& base); void HairOwnEnd(ID3D11DeviceContext* c, int drawn); void HairOwnPresent();   // (20/12 q6o44g) pasada propia del pelo con hebras (hairown.cpp, fila 802)
 void HeadShadowRelease(); extern std::atomic<int> g_headShadowReplays; ID3D11RasterizerState* HeadShadowNoCullRS(ID3D11RasterizerState* orig);
 ID3D11Resource* NamedSRVResource(const std::string& name);   // hooks.cpp: recurso detras de un SRV guardado por regla (sin referencia)
 ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c); ID3D11ShaderResourceView* SSSSSpecSRV(); void SSSSReloadShaders(); double SSSSEditorLightAge(); void SSSSRenderSize(unsigned& w, unsigned& h); extern std::atomic<int> g_ssssDraws;   // ssss.cpp
@@ -875,7 +887,7 @@ float MenuTestProgress(); const std::wstring& MenuTestDir();
 extern std::atomic<uint64_t> g_shaderOff, g_shaderHi; ID3D11PixelShader* PruebaHighlightPS();   // (30/11) prueba completa: apagar un shader del mod / pintarlo de blanco
 bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all, int tema = -1); int PruebaTemaCount(); const char* PruebaTemaName(int i); int PruebaTemaCards(int i); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
 void PruebaStopRequest();   // (08/12) cortar la prueba desde el menu (se corta en el proximo Present, sin g_cfgMutex)
-void PruebaSetGameCam(bool on); bool PruebaGameCam();   // (08/12) prueba por tema / Debug con la camara normal del juego
+void PruebaSetGameCam(bool on); bool PruebaGameCam(); void PruebaSetCamBtn(int b); int PruebaCamBtn(); const void* PruebaSubjectNode();   // (08/12) prueba por tema / Debug con la camara normal del juego
 int PruebaDebugCount(); const char* PruebaDebugName(int i); const char* PruebaDebugHelp(int i); void PruebaDebugStart(int i);   // (08/12 xkjcco) seccion Debug: cejas, sol, luz volumetrica, kit
 std::string BrowProbeText(int* onOut, int* candOut, int* drawsOut, bool* measuredOut);   // facegen.cpp (08/12 xkjcco): estado de la eleccion de cejas con hebras del ultimo cuadro
 struct SunProbe { bool ok = false; int frame = -1; double t = 0; float w[3] = {}, k[3] = {}, alt = 0, az = 0, skyAlt = 0, skyAz = 0, dev = 0, cam = 0, col[4] = {}, ex[4] = {}; uint32_t mask = 0; };
@@ -916,6 +928,7 @@ void RingReloadShaders();
 void RingPresent(IDXGISwapChain* sc);               // (24/10 e) el aro sobre la imagen final, con las marcas de este cuadro
 ID3D11ShaderResourceView* HandDataFor(uint64_t vsHash, UINT indexCount, UINT start, INT base);   // (25/10) manos.cpp: datos por vertice de la mano (t126 del VS)
 ID3D11ShaderResourceView* LimbDataFor(uint64_t vsHash, UINT indexCount, UINT start, INT base, bool* isArm);   // (26/10, v12.7) manos.cpp: brazos y piernas (t126 del VS)
+ID3D11ShaderResourceView* VeinTextureLeg();   // (19/12 vcc50i) manos.cpp: venas de la pierna nueva (t29 del PS, solo dibujos de pierna)
 ID3D11ShaderResourceView* VeinTexture();   // (26/10, v12.7) manos.cpp: venas de brazos y manos (t29 del PS)
 ID3D11ShaderResourceView* ArmAnatTexture(int which);   // (02/11) grupos musculares del brazo: 0 = pendientes (t26), 1 = cavidad (t30), 2 = grupo por texel (t36)
 // (27/10) brazos.cpp: brazos, manos y muslos de TorsoBody para las caras reales (la cara trae arm_bsm / thigh_bsm de 2048):
@@ -944,10 +957,12 @@ void MotorVistaHideEditor(bool on); bool MotorVistaEditorHidden(); void* FreeCam
 bool MotorUiChar(unsigned c);      // (17/11) motorgizmo.cpp: letras para el buscador de clips del Motor (true = las tomo)
 extern std::atomic<bool> g_menuTyping;      // (31/10) overlay.cpp: hay un campo de texto del menu activo (la camara libre no lee W A S D)
 void KeyBlockInstall();
+void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs, int btn = 0);   // (20/12) keyblock.cpp: la prueba Debug mueve la camara del juego (analogicos -1..1, dirs 1 arriba 2 abajo 4 izq 8 der)
+void KeyInjectOff();
 // (11/11 3icxbh) mouse en los menus nativos del juego (menumouse.cpp): ganchos en el primer Present; la rueda llega por la ventana; cursor para overlay.cpp
 void MotorPagePresent();   // (11/11) motorpage.cpp: filas nativas del Motor en el estudio 3D
 void MotorPageSeen(void* win); bool MotorPageActive(); bool MotorPageIs(void* win); bool MotorPageDrag(void* win, float mx, float my, bool down, bool edge, float tx, float ty, float tw);   // el estudio del Motor esta abierto (lo confirma menumouse.cpp en cada cuadro)
-void MenuMousePresent(); void MenuMouseWheel(int delta); bool MenuMouseCursor(float* x, float* y); bool MenuMouseOverRow(); bool MenuExitButton(float* x, float* y, float* w, float* h, int* state); bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save); bool MenuViewCamMoving(); bool MenuViewCamLive(); bool MenuViewCamOrtho(); void MenuViewCamOrthoButton(float x0, float y0, float x1, float y1); void ZoomIconNote(int dir); bool ZoomIconGet(float* age, int* dir); bool MenuViewCamHint(); bool MenuViewCamPulse(float* x, float* y, float* age, int* kind); bool MenuViewCamCenter(float* x, float* y); bool MenuViewCamDragging(); bool MenuViewCamWantsHead(); HWND OverlayHwnd(); bool MotorPanelOpen();
+void MenuMousePresent(); void MenuMouseWheel(int delta); bool MenuMouseCursor(float* x, float* y); bool MenuMouseOverRow(); bool MenuExitButton(float* x, float* y, float* w, float* h, int* state); bool MenuViewCamAdjust(unsigned char* cam, unsigned char* save); bool MenuViewCamMoving(); bool MenuViewCamLive(); bool MenuViewCamOrtho(); void MenuViewCamOrthoButton(float x0, float y0, float x1, float y1); void ZoomIconNote(int dir); bool ZoomIconGet(float* age, int* dir); bool MenuViewCamHint(); bool MenuViewCamPulse(float* x, float* y, float* age, int* kind); bool MenuViewCamCenter(float* x, float* y); bool MenuViewCamDragging(); bool MenuViewCamWantsHead(); void MenuViewCamTest(bool on, float yaw, float pitch, float zoom, int zone); HWND OverlayHwnd(); bool MotorPanelOpen();
 extern std::atomic<int> g_replacedCount, g_failedCount;
 extern std::vector<std::string> g_compileErrors;
 extern std::mutex g_errMutex;

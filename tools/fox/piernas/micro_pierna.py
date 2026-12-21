@@ -10,7 +10,8 @@ import sys, numpy as np
 from scipy.ndimage import gaussian_filter as gf, map_coordinates
 from scipy.special import erfinv
 N = 4096
-MM_NEW = 1000.0 / (N * 1.14)                  # mm por texel de la UV nueva
+from exportar import leg_parts
+MM_NEW = 1000.0 / (N * leg_parts('B')[1])     # mm por texel de la UV nueva (19/12: escala real de uvs.py)
 MM_EXC, MM_EXR = 0.28, 0.14                   # mm por texel del ejemplo (columna = alrededor, fila = a lo largo, hacia abajo)
 BAND = 5.0; CBAND = 4.0; MEANS = 16.0; CELL = 96
 RECTS = [(532, 1679, 1065, 1761), (2662, 3563, 1310, 1802), (737, 1884, 696, 1351)]   # frente del muslo, canilla, muslo afuera (filas, columnas)

@@ -103,6 +103,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_variants.hlsli"   // (26/10) variantes robusto / atletico (valor del jugador)
 #include "pes_nailfix.hlsli"   // (26/10, v12.6) unas de los jugadores con textura de brazo propia (x304)
 #include "pes_limb_relief.hlsli"   // (08/11) relieve 3D de manos y piernas
+#include "pes_leg_mud.hlsli"   // (20/12 vcc50i) barro de la pierna sobre la suciedad del juego (x760)
 #include "pes_skin2.hlsli"   // (12/11) PIEL v2 (w124): misma sangre, cavidades y rugosidad que la cara
 #include "pes_debug_cuerpo.hlsli"   // (16/11) vistas de diagnostico del cuerpo (fila 519): torso a traves, costuras, texturas
 #include "pes_sweat2.hlsli"  // (13/11) SUDOR 2 (x457): sudor por jugador + lluvia aparte
@@ -202,7 +203,7 @@ void main(
   // (07/12 azl302) mano: el VS manda 520 + cierre (0..7) en v1.z. En la mano R / G de pesVeins (t29) ya no son relieve de venas
   // (eran 128 planos): R = zona de piel que se estira sobre los nudillos con el puno cerrado (tools/fox/manos/zona_nudillo.py)
   bool hkHand = lbOn && abs(round((v1.z - 7.0) * 1200.0) - 521.5) < 6.0;
-  { float lbQ = round((v1.z - 7.0) * 1200.0); if (lbQ > 527.5) lbVein = 0.0; }   // (08/11) pierna: v1.y = tension por grupo, no venas
+  { float lbQ = round((v1.z - 7.0) * 1200.0); if (lbQ > 527.5) { float k758 = IniParams.Load(int2(758, 0)).x; lbVein = saturate(v1.y) * (k758 > 0.0 ? k758 : 1.0); } }   // (19/12 vcc50i) pierna: venas con la tension por grupo (v1.y), x758 cuanto (0 = 1); sin pes_veins_thigh.dds no cambia nada   // (08/11) pierna: v1.y = tension por grupo, no venas
   // (26/10) variante robusto / atletico del jugador: vrT (-1..1), cuanto de torso (VS) y de brazo (posicion de reposo en pR.xy (TEXCOORD10):
   // a mas de 20 cm del centro y arriba de la cadera; manos incluidas); x285 = (prendido, texturas, definicion)
   bool vrBody = v3.w > 1.999 && v3.w < 3.001;
@@ -213,6 +214,7 @@ void main(
   float vrArm = vrBody ? saturate((abs(pR.x) - 0.20) / 0.05) * step(1.0, pR.y) * (1.0 - vrTm) : 0.0;
   float4 dbgC = PesDbgCuerpo();   // (16/11) x519: el torso se ve a traves (pes_debug_cuerpo.hlsli)
   if (vrTm > 0.5 && PesDbgSeeThrough(dbgC, v0.xy)) discard;
+  float3 dbgAct = float3(-1.0, -1.0, -1.0); float dbgRel = -1.0;   // (20/12 tc7k1c) z519 = 4 / 5: tension por grupo y fuerza del relieve (vista Debug)
   if (vrBody && v5.w > 3.0) discard;   // (06/12 r6b39o) pecho / espalda tapados por la camiseta (VS: o5.w + 4 * PesTorsoHide)
   float vrDefK = P285.z > 0.0 ? P285.z : 1.0, vrTexK = P285.y > 0.0 ? P285.y : 1.0;
   // (26/10) los normal maps propios de TorsoBody (4096: torsob_nrm, arm_nrm, thigh_nrm) tienen el verde al reves para el juego:
@@ -298,7 +300,7 @@ void main(
       float4 stH = IniParams.Load(int2(194,0)); int stI = (int)round(v6.w) - 1000;
       if (stH.y > 0.5 && stI >= 0 && stI < min((int)(stH.x + 0.5), 20)) { float dP = IniParams.Load(int2(195 + 3 * stI, 0)).w; if (dP > 0.01) defM = clamp(dP, 0.0, 3.0); }
     }
-    { float lbQ6 = round((v1.z - 7.0) * 1200.0); if (!(lbQ6 > 515.5 && lbQ6 < 527.5)) defM += lbDef; }   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi (06/12: en la mano x = cierre del dedo, no definicion)
+    { float lbQ6 = round((v1.z - 7.0) * 1200.0); if (!(lbQ6 > 515.5 && lbQ6 < 527.5)) defM += lbDef; } dbgRel = defM;   // (26/10, v12.7) el musculo que trabaja: mas relieve solo ahi (06/12: en la mano x = cierre del dedo, no definicion)
     // (26/10) variantes: torso 1 - 0.75 robusto; brazos 1 + 0.10 atletico - 0.50 robusto (el atletico ya marca con la malla y los
     // mapas delta; con mas definicion las sombras del normal map se veian manchadas). (26/10 d) torso atletico +0.15 -> 0 y brazo
     // +0.20 -> +0.10: sumado a la malla y a la definicion del jugador llegaba a 80 grados en el esternon (manchas negras)
@@ -409,6 +411,7 @@ void main(
     }
   }
   float lrCav = 0.0, lrCr = 0.0, lrTense = 0.0;
+  float mudDirt = 0.0, mudWet = 0.0;   // (20/12 vcc50i) barro de la pierna (pes_leg_mud.hlsli)
   {   // (08/11, Agustin: "mejora las manos mas que nada y los brazos, asi como los muslos") relieve 3D de manos y piernas sobre la
       // posicion de reposo (pes_limb_relief.hlsli): tendones, nudillos, cubito y pliegues de la muneca; cuadriceps, rodilla, gemelos
       // y pliegues de la rodilla segun la pose. El VS manda la mano en 520 + cierre (0..7) y la pierna en 528 + rodilla (0..7) +
@@ -422,7 +425,7 @@ void main(
       float lrW = saturate(IniParams.Load(int2(376,0)).w);
       float4 hO = IniParams.Load(int2(417,0)); float hRel = dot(abs(hO), float4(1,1,1,1)) < 1e-4 ? 1.0 : clamp(hO.z, 0.0, 3.0);
       float lrGain = clamp(P305.y / 0.7, 0.0, 2.0) * dGl * (lrK == 1 ? (1.0 + 0.5 * lrW) * hRel : lrK == 3 ? 1.0 : (1.0 + 2.0 * lrW));
-      float la = lrK == 1 ? saturate((lrQ - 520.0) / 7.0) : fmod(lrQ - 528.0, 8.0) / 7.0;
+      float la = lrK == 1 ? saturate((lrQ - 520.0) / 7.0) : (fmod(lrQ - 528.0, 8.0) + saturate(((v1.z - 7.0) * 1200.0 - lrQ) / 0.45)) / 7.0;   // (20/12 b) pierna: + la parte fina de la rodilla (arrugas v2 sin escalones)
       // (08/11) pierna: tension de cada grupo (pes_limbs.hlsli PesLegAct) en v1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
       float na = round((v1.y - 2.0) * 1024.0);
       float3 lact = (lrK == 2 && v1.y > 1.99 && v1.y < 2.6) ? saturate(float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0) : float3(0.3, 0.3, 0.3);
@@ -435,9 +438,15 @@ void main(
         lact = float3(aB, saturate(max(aTr, 0.5 * aB * aFx)), saturate(max(aFx, 0.6 * aFl)));
         lrGain *= clamp(IniParams.Load(int2(263,0)).x, 0.0, 2.0);
       }
+      dbgAct = lact;
       float2 lc = PesLimbRelief(lrK, pR.xyz, la, lact, hpDPx, hpDPy, hpDUx, hpDUy, lrGain, r2.xy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy));
       lrCav = lc.x * (lrK == 1 ? 0.5 : lrK == 3 ? 0.35 : 1.0); lrCr = lc.y;   // (08/11 n) la mano: fondo de los surcos la mitad de oscuro
       if (lrK == 2) lrTense = PesLegTense(float3(abs(pR.x), pR.y, pR.z), lact) * saturate(lrGain);
+      if (lrK == 2) {   // (20/12 vcc50i) barro con relieve donde el juego ensucia la pierna (misma cantidad que Konami: Dirty x material 1)
+        mudDirt = saturate(dot(g_psMaterial.m_materials[1].yzw, g_tex_Dirty.Sample(g_sampler_Dirty_s, v2.xy).xyz)) * PesMudGain();
+        mudWet = sw2 ? saturate(max(sw2P.z, 0.6 * sw2P.x)) : 0.2;   // lluvia / sudor de este jugador
+        if (mudDirt > 0.001) PesMudNormal(pR.xyz, mudDirt, mudWet, 0.5, hpDPx, hpDPy, hpDUx, hpDUy, PesTanSigns(v4.xyz, v5.xyz, v3.xyz, hpDUx, hpDUy), r2.xy);
+      }
     }
   }
   float anatCav = 0.0;
@@ -822,6 +831,8 @@ void main(
   o0.xyz = r0.www * r3.xyz + r2.yzw;
   if (sk2) o0.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.84, 0.79, 0.78), 1.0 - bCav);   // (12/11) v2: poco y calido en el color (el brillo, abajo)
   else o0.xyz *= bCav;
+  PesMud mudM = (PesMud)0;
+  if (mudDirt > 0.001) { mudM = PesLegMud(pR.xyz, mudDirt, mudWet, 0.5); o0.xyz = PesMudAlbedo(o0.xyz, mudM); }   // (20/12 vcc50i) barro: despues del tono de piel (no lo tine)
   {   // (24/10) resaltado del musculo elegido en el menu Fisico (como el brillo que late en los menus de la cara): el VS
       // 1c02a92a deja el peso del vertice en v3.w (+2; otros VS no lo escriben) y la DLL manda el pulso en x174.
       // (24/10 b) y como en la cara, un aro y un punto blanco brillante sobre el musculo: posicion de reposo en v4.w..v6.w,
@@ -862,6 +873,14 @@ void main(
     }
   }
   o0.xyz = PesDbgColor(dbgC, o0.xyz, dbgTex, v2.xy, vrTm > 0.5 ? 0 : (vrArm > 0.5 ? 1 : 2));   // (16/11) z519: cuadricula de costuras / solo la textura
+  {   // (20/12 tc7k1c, Agustin: "valores de normales, relieve, tension") z519 = 3 normal final, 4 tension de cada grupo (rojo cuadriceps / biceps, verde isquios / triceps, azul gemelo / antebrazo; gris = sin dato), 5 relieve (rojo definicion / 3, verde venas, azul mascara de venas)
+    int dbm = (int)(dbgC.z + 0.5);
+    if (dbm == 3) o0.xyz = normalize(r0.xyz) * 0.5 + 0.5;
+    else if (dbm == 4) o0.xyz = dbgAct.x < -0.5 ? float3(0.18, 0.18, 0.18) : dbgAct;
+    else if (dbm == 5) o0.xyz = dbgRel < -0.5 ? float3(0.18, 0.18, 0.18) : float3(saturate(dbgRel / 3.0), saturate(lbVein), saturate(lbVM));
+    else if (dbm == 6) { uint dW = 0, dH = 0; g_tex_diffuse.GetDimensions(dW, dH); o0.xyz = PesDbgUvDensity(v2.xy, hpDUx, hpDUy, hpDPx, hpDPy, (float)max(dW, 1u), pR.w > 0.5); }   // (20/12 b) densidad y estiramiento de la UV
+    else if (dbm == 7) o0.xyz = float3(0.12, 0.12, 0.12);   // (20/12 b) UV2 del kit: la piel en gris
+  }
   o0.w = 1;
   r0.w = abs(r0.x) + abs(r0.y);
   r0.w = r0.w + abs(r0.z);
@@ -899,6 +918,7 @@ void main(
     }
   }
   r0.x = hpTrans * lerp(1.0, 0.78, lrTense);   // (08/11) sobre el musculo tenso pasa menos luz (trm)
+  r0.x *= 1.0 - 0.85 * saturate(mudM.cover);   // (20/12 vcc50i) el barro grueso tapa la translucidez
   r0.x = r0.x * 63 + 0.5;
   r0.x = (uint)r0.x;
   r0.x = (uint)r0.x << 4;
@@ -937,6 +957,11 @@ void main(
   if (lrTense > 0.001) {   // (08/11) musculo tenso (brazos / piernas): la piel queda tirante: menos rugosa y algo mas de brillo
     r0.x *= lerp(1.0, 0.84, lrTense);
     o2.y = saturate(o2.y * lerp(1.0, 1.15, lrTense));
+  }
+  if (mudM.cover > 0.001) {   // (20/12 vcc50i) barro: seco = mate y rugoso; grueso y mojado (lluvia / sudor) = liso y con brillo
+    float mR = lerp(lerp(0.62, 0.92, mudM.dry), 0.35, mudM.wetDark * (1.0 - mudM.dry) * mudWet);
+    r0.x = lerp(r0.x, mR, saturate(mudM.cover));
+    o2.y = lerp(o2.y, o2.y * lerp(0.55, 1.10, mudWet * mudM.wetDark), saturate(mudM.cover));
   }
   if (lmNail > 0.001 || lmVar > 0.0 || lmCav > 0.0) {   // (06/12 azl302) microdetalle de brazos y manos (ver arriba)
     r0.x = lerp(r0.x, min(r0.x, 0.30), lmNail);           // una: placa de queratina lisa y brillante

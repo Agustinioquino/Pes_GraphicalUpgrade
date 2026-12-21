@@ -8,7 +8,7 @@ names = sys.argv[1:] or ['tights_short', 'tights_middle', 'tights_long', 'spats'
 for op in 'ABC':
     V, UV, F, ys = assemble(op, 'short')
     for n in names:
-        g = np.load('out_B/%s_geo.npz' % n); P = g['V']; sel = (P[:, 1] > 0.33) & (P[:, 1] < 0.84); P = P[sel]
+        g = np.load('out_B/%s_geo.npz' % n); P = g['V']; sel = (P[:, 1] > float(__import__('os').environ.get('CHK_Y0', '0.33'))) & (P[:, 1] < 0.84); P = P[sel]
         t, b, d = closest_on_tris(P, V, F); cp = (V[F[t]] * b[:, :, None]).sum(1)
         cen = np.array([axis_pt(V, p[0] > 0, p[1]) for p in cp]); rad = cp - cen; rad[:, 1] = 0; rad /= np.linalg.norm(rad, axis=1, keepdims=True)
         sd = ((P - cp) * rad).sum(1)

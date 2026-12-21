@@ -354,7 +354,93 @@ static const uint64_t kSunPass[21] = {
     0x03b955fa0df6521bULL, 0x142c18270479a113ULL, 0x16c135a014d253b2ULL, 0x2a809f328b164023ULL, 0x5ae81b14fd75960eULL,
     0x68d58aa84c0256f5ULL, 0x7bd80690738f243fULL, 0x9ce9d8463800b399ULL, 0xc33576f12dd818bfULL, 0xca8a31c98b1584acULL,
     0xd5037e255559ea13ULL, 0xf9f5dc3e044ba823ULL };
-SunProbe g_sunProbe;
+SunProbe g_sunProbe; std::atomic<unsigned> g_dbgCnt[kDcN];
+// (20/12, Agustin: "vistas debugs de materiales texturas cargadas, que valores se le dan") las texturas que tiene puestas el PS en un dibujo
+// de cara (0) o de cuerpo (1): tamano, mips y formato de cada ranura. Lo pide la prueba Debug (g_dbgTexReq) y lo lee con DbgTexText()
+// (20/12, Agustin: "modelos separado por nombre") inventario de UN cuadro: cada modelo que se dibuja (cantidad de indices + VS + PS), cuantas
+// veces, si el mod le cambia el shader y, si se lo reconoce, que es. Lo pide la prueba Debug (g_dbgInvReq = 1) y lo lee DbgInvText()
+std::atomic<int> g_dbgInvReq{0}; static std::mutex s_invMx; static std::string s_invText;
+struct InvKey { uint64_t vs, ps; UINT idx; int kind; bool repl; unsigned n; uint64_t px = 0; int nq = 0, nqOk = 0; };
+// (20/12, Agustin: "ten en cuenta los modelos que no se ven, que estan abajo de") cada dibujo del cuadro anotado (solo el contexto inmediato) lleva
+// una consulta de oclusion: cuantos pixeles pasaron la prueba de profundidad. 0 = el modelo se dibuja entero pero queda tapado (o fuera de cuadro)
+static const int kInvQ = 768; static ID3D11Query* s_invQ[kInvQ] = {}; static int s_invQKey[kInvQ]; static int s_invQN = 0; static int s_invWait = 0;
+thread_local int t_invIdx = -1;
+static std::vector<InvKey> s_inv; static std::atomic<int> s_invState{0};
+static const char* DbgModelName(UINT idx, uint64_t vs, uint64_t ps) {
+    if (idx == 65280) return "boca (interior)";
+    if (ps == 0x5ce3ed8702271bc1ULL) return "cara: piel";
+    const int bp = BodyTexPartOf(idx);
+    if (bp == 0) return "brazo / mano";
+    if (bp == 1) return "pierna (muslo)";
+    if (bp == 2) return "torso";
+    if (ps == 0xaa7d1833f6a11481ULL) return "piel del cuerpo (otra parte)";
+    if (vs == 0x1c02a92ab4ae3362ULL) return "cuerpo (VS de la piel del cuerpo)";
+    if (idx == 9990 || idx == 9714 || idx == 8640) return "botin";
+    if (idx == 7284 || idx == 6006 || idx == 7512 || idx == 5550) return "remera (cuello / torso)";
+    return "";
+}
+static void DbgInvNote(uint64_t vs, uint64_t ps, UINT idx, int kind, bool repl) {
+    std::lock_guard<std::mutex> lk(s_invMx); t_invIdx = -1;
+    for (size_t i = 0; i < s_inv.size(); i++) { auto& e = s_inv[i]; if (e.vs == vs && e.ps == ps && e.idx == idx && e.kind == kind) { e.n++; t_invIdx = (int)i; return; } }
+    if (s_inv.size() < 1500) { InvKey k; k.vs = vs; k.ps = ps; k.idx = idx; k.kind = kind; k.repl = repl; k.n = 1; s_inv.push_back(k); t_invIdx = (int)s_inv.size() - 1; }
+}
+static ID3D11Query* DbgInvQBegin(ID3D11DeviceContext* c) {
+    const int ki = t_invIdx; t_invIdx = -1;
+    if (ki < 0 || c != g_dev.imm || s_invState.load(std::memory_order_relaxed) != 1 || s_invQN >= kInvQ || !g_dev.dev) return nullptr;
+    ID3D11Query*& q = s_invQ[s_invQN]; if (!q) { D3D11_QUERY_DESC d = { D3D11_QUERY_OCCLUSION, 0 }; if (FAILED(g_dev.dev->CreateQuery(&d, &q))) { q = nullptr; return nullptr; } }
+    s_invQKey[s_invQN++] = ki; c->Begin(q); return q;
+}
+static void DbgInvPresent() {   // cuadro 1: empieza a anotar; despues espera las consultas de oclusion (hasta 12 cuadros) y arma el texto
+    const int st = s_invState.load();
+    if (st == 1) { s_invState = 2; s_invWait = 0; return; }
+    if (st == 2) { bool all = true;
+        { std::lock_guard<std::mutex> lk(s_invMx);
+          for (int i = 0; i < s_invQN; i++) { const int ki = s_invQKey[i]; if (ki < 0) continue; UINT64 px = 0; const HRESULT hr = g_dev.imm->GetData(s_invQ[i], &px, sizeof px, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+              if (hr == S_OK) { if (ki < (int)s_inv.size()) { s_inv[ki].px += px; s_inv[ki].nqOk++; } s_invQKey[i] = -1; } else all = false; } }
+        if (!all && ++s_invWait < 12) return;
+        { std::lock_guard<std::mutex> lk(s_invMx); for (int i = 0; i < s_invQN; i++) { const int ki = s_invQKey[i]; if (ki >= 0 && ki < (int)s_inv.size()) s_inv[ki].nq++; } }
+        s_invState = 0; std::lock_guard<std::mutex> lk(s_invMx);
+        std::vector<InvKey> v = s_inv; s_inv.clear();
+        std::sort(v.begin(), v.end(), [](const InvKey& a, const InvKey& b) { const bool na = DbgModelName(a.idx, a.vs, a.ps)[0] != 0, nb = DbgModelName(b.idx, b.vs, b.ps)[0] != 0; if (na != nb) return na; return a.idx > b.idx; });
+        std::string o; char b[300]; unsigned tot = 0, totRepl = 0; for (auto& e : v) { tot += e.n; if (e.repl) totRepl += e.n; }
+        snprintf(b, sizeof b, "MODELOS DIBUJADOS EN UN CUADRO: %u dibujos, %u combinaciones distintas (modelo + shaders), %u con un shader del mod\r\n  indices  veces  tipo  VS                PS                mod  pixeles           que es\r\n", tot, (unsigned)v.size(), totRepl); o += b;
+        { int hid = 0; for (auto& e : v) if (e.nqOk && !e.px) hid++; snprintf(b, sizeof b, "  pixeles = los que pasaron la prueba de profundidad en su destino (pantalla o mapa de sombra); TAPADO = se dibuja pero no deja ver ni un pixel (%d combinaciones)\r\n", hid); o += b; }
+        int shown = 0;
+        for (auto& e : v) { if (e.idx < 600 && !DbgModelName(e.idx, e.vs, e.ps)[0]) continue; if (shown++ >= 160) { o += "  (mas, cortado)\r\n"; break; }
+            const char* nm = DbgModelName(e.idx, e.vs, e.ps);
+            char pxs[48]; if (e.nqOk) snprintf(pxs, sizeof pxs, e.px ? "%llu px" : "TAPADO (0 px)", (unsigned long long)e.px); else snprintf(pxs, sizeof pxs, "px sin medir");
+            snprintf(b, sizeof b, "  %7u  %5u  %s  %016llx  %016llx  %s  %-16s  %s\r\n", e.idx, e.n, e.kind == 1 ? "idx " : e.kind == 2 ? "inst" : "otro", (unsigned long long)e.vs, (unsigned long long)e.ps, e.repl ? "si " : "no ", pxs, nm[0] ? nm : "?"); o += b; }
+        o += "  (se listan los modelos de 600 indices o mas y todos los reconocidos; '?' = sin nombre conocido: el numero de indices identifica la malla)\r\n";
+        s_invText = o; return; }
+    if (st == 0 && g_dbgInvReq.exchange(0)) { std::lock_guard<std::mutex> lk(s_invMx); s_inv.clear(); s_invQN = 0; s_invState = 1; }
+}
+std::string DbgInvText() { std::lock_guard<std::mutex> lk(s_invMx); return s_invText; }
+std::atomic<int> g_dbgTexReq{0}; static std::mutex s_dbgTexMx; static std::string s_dbgTex[2];
+static const char* DbgFmtName(DXGI_FORMAT f, char* tmp, size_t n) {
+    switch ((int)f) { case 71: return "BC1"; case 72: return "BC1 sRGB"; case 74: return "BC2"; case 77: return "BC3"; case 78: return "BC3 sRGB"; case 80: return "BC4"; case 83: return "BC5"; case 95: return "BC6H"; case 98: return "BC7"; case 99: return "BC7 sRGB";
+    case 28: return "RGBA8"; case 29: return "RGBA8 sRGB"; case 87: return "BGRA8"; case 91: return "BGRA8 sRGB"; case 10: return "RGBA16F"; case 2: return "RGBA32F"; case 24: return "RGB10A2"; case 26: return "R11G11B10F"; case 34: return "RG16F";
+    case 41: return "R32F"; case 54: return "R16F"; case 56: return "R16"; case 61: return "R8"; case 49: return "RG8"; case 39: case 40: case 43: return "profundidad 32"; case 44: case 45: case 46: return "profundidad 24"; }
+    snprintf(tmp, n, "formato %d", (int)f); return tmp;
+}
+static void DbgTexNote(ID3D11DeviceContext* c, int which, UINT idxCount, uint64_t psHash, uint64_t vsHash) {
+    static const struct { int slot; const char* n; } kMod[] = { { 21, "piel real color" }, { 23, "quinta textura / cavidad" }, { 24, "piel real normal" }, { 26, "SSGI" }, { 27, "GTAO" }, { 29, "venas" }, { 30, "sombra por personaje (atlas)" },
+        { 43, "mascara de la boca" }, { 47, "pliegues de la remera" }, { 48, "SSS en textura (difundida)" }, { 49, "SSS en textura (luz)" }, { 62, "grosor / cavidad de la piel" }, { 63, "opacidad del pelo" }, { 64, "rayos" },
+        { 120, "parametros del mod" }, { 123, "musculos / rebote" }, { 126, "datos por vertice del cuerpo" }, { 127, "variantes del cuerpo" } };
+    std::string o; char b[300], t[32];
+    snprintf(b, sizeof b, "  %s: PS %016llx, VS %016llx, %u indices\r\n", which ? "CUERPO (ultimo dibujo de brazo / pierna / torso)" : "CARA (ultimo dibujo de piel de la cara)", (unsigned long long)psHash, (unsigned long long)vsHash, idxCount); o += b;
+    auto one = [&](int slot, const char* name) {
+        ID3D11ShaderResourceView* v = nullptr; c->PSGetShaderResources((UINT)slot, 1, &v); if (!v) return;
+        ID3D11Resource* r = nullptr; v->GetResource(&r); ID3D11Texture2D* tx = nullptr; if (r) r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tx);
+        if (tx) { D3D11_TEXTURE2D_DESC d; tx->GetDesc(&d); const double mb = (double)d.Width * d.Height * ((int)d.Format >= 70 && (int)d.Format <= 84 && (int)d.Format != 77 && (int)d.Format != 78 && (int)d.Format != 83 ? 0.5 : (int)d.Format >= 70 && (int)d.Format <= 99 ? 1.0 : 4.0) * (d.MipLevels > 1 ? 1.33 : 1.0) / 1048576.0;
+            const std::string org = which == 0 ? FaceGenOrigin(v) : std::string();
+            snprintf(b, sizeof b, "    t%-3d %5u x %-5u %2u mips  %-12s ~%5.1f MB  %s%s%s\r\n", slot, d.Width, d.Height, d.MipLevels, DbgFmtName(d.Format, t, sizeof t), mb, name, org.empty() ? "" : " | ", org.c_str()); o += b; tx->Release(); }
+        else { snprintf(b, sizeof b, "    t%-3d (no es una textura 2D)  %s\r\n", slot, name); o += b; }
+        if (r) r->Release(); v->Release(); };
+    for (int sl = 0; sl < 16; sl++) one(sl, "(del juego)");
+    for (auto& m : kMod) one(m.slot, m.n);
+    std::lock_guard<std::mutex> lk(s_dbgTexMx); s_dbgTex[which & 1] = o;
+}
+std::string DbgTexText() { std::lock_guard<std::mutex> lk(s_dbgTexMx); std::string o = s_dbgTex[0] + s_dbgTex[1]; return o.empty() ? "  (todavia no se dibujo ninguna cara ni cuerpo desde que empezo el paso)\r\n" : o; }
 static std::atomic<int> s_sunDraws[21];
 static inline void SunPassNote(uint64_t h) {
     for (int i = 0; i < 21; i++) if (kSunPass[i] == h) { s_sunDraws[i].fetch_add(1, std::memory_order_relaxed); return; }
@@ -451,7 +537,7 @@ static void SunPassPresent() {
               SunWatchFrame(w, dev, lf);
               {   SunProbe& sp = g_sunProbe; sp.ok = true; sp.frame = lf; sp.t = Now(); for (int i = 0; i < 3; i++) { sp.w[i] = w[i]; sp.k[i] = k[i]; }   // (08/12 xkjcco) para la seccion Debug
                   sp.alt = asinf(std::clamp(w[1], -1.0f, 1.0f)) * 57.2958f; sp.az = az; sp.skyAlt = asinf(std::clamp(k[1], -1.0f, 1.0f)) * 57.2958f; sp.skyAz = atan2f(k[2], k[0]) * 57.2958f;
-                  sp.dev = dev; sp.cam = cam; sp.mask = mask & 0x1ffu;
+                  sp.dev = dev; sp.cam = cam; sp.mask = mask & 0x1ffu; DbgCnt(kDcSunMeas);
                   for (int i = 0; i < 4; i++) { sp.col[i] = L.size() >= 8 ? L[4 + i] : 0.0f; sp.ex[i] = S.size() >= 80 ? S[76 + i] : 0.0f; } }
               // (27/10) registro del sol: estado una vez por segundo (pedido de Agustin: todo lo del sol y la luz en un txt)
               { static double nextSt = 0; double tn = Now();
@@ -1287,10 +1373,11 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                   if (t_drawKind == 1 && !g_cfg.bypass && svs && svs->repl && (svs->hash == 0xfaab87ee4ef8b783ULL || svs->hash == 0x455eb97bc2c3a958ULL) && (hash == 0x5ce3ed8702271bc1ULL || hash == 0xce188ae110354aeaULL)) {
                     ID3D11Buffer* scb = nullptr; ID3D11ShaderResourceView* sb = nullptr; ID3D11ShaderResourceView* se = nullptr;
                     FaceSelNote(c, ex.id);   // (19/12) medir la distancia de esta cara aunque no tenga cejas con hebras (sin medida el SSS en textura no la elige)
-                    const int sl = SkinTexPick(ex.id, &scb, &sb, &se);
+                    const int sl = SkinTexPick(ex.id, &scb, &sb, &se); DbgCnt(kDcFaceDraw); if (sl >= 0) DbgCnt(kDcFaceDrawTex);
                     if (scb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &scb); }
                     if (sl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &sb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &se);
-                      d.stSlot = sl; d.stVsB = svs->hash == 0x455eb97bc2c3a958ULL; d.stCnt = t_drawVerts; d.stStart = t_drawStart; d.stBase = t_drawBase; } } }
+                      d.stSlot = sl; d.stVsB = svs->hash == 0x455eb97bc2c3a958ULL; d.stCnt = t_drawVerts; d.stStart = t_drawStart; d.stBase = t_drawBase; }
+                    if ((g_dbgTexReq.load(std::memory_order_relaxed) & 1) && (g_dbgTexReq.fetch_and(~1) & 1)) DbgTexNote(c, 0, t_drawVerts, Ctx(c).ps ? Ctx(c).ps->hash : 0, svs->hash); } }
                 const ShaderEntry* bvs = Ctx(c).vs;
                 if (t_drawKind == 1 && bvs && bvs->repl && !g_cfg.bypass && BrowWanted(c, ex, bvs->hash)) {
                     Remember(c, d, true, true, 26); c->PSSetShaderResources(26, 1, &ex.seedMap);
@@ -1520,6 +1607,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (s.dev != g_dev.dev) return false;
     if (g_motorWire.load(std::memory_order_relaxed)) d.wire = MotorWireBegin(c, &d.wireRS, (s.vs ? s.vs->hash : 0) ^ ((uint64_t)t_drawVerts << 20) ^ ((uint64_t)t_drawStart << 40) ^ (uint64_t)(uint32_t)t_drawBase);   // (11/11 3icxbh) Motor en tiempo real: geometria del G-buffer en alambre (y429); se devuelve en FX_DRAW
     const ShaderEntry *ps = s.ps, *vs = s.vs;
+    if (s_invState.load(std::memory_order_relaxed) == 1) DbgInvNote(vs ? vs->hash : 0, ps ? ps->hash : 0, t_drawVerts, t_drawKind, (vs && vs->repl) || (ps && ps->repl));   // (20/12) inventario de modelos (prueba Debug)
     GpuShaderProfDraw(c, ps, vs, s.sp);   // (13/11) perfil por shader del medidor (solo con x375, 120 cuadros por minuto; v3 tambien en las listas diferidas)
     // (27/10 b) brazos, manos, muslos y torso de TorsoBody del tono de la cara (brazos.cpp, filas 321 / 327): son las texturas
     // del cuerpo, no un shader, asi que valen tambien con "Ver original" (el shader original lee el mismo t0)
@@ -1645,6 +1733,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (arm && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* ev = MuscleEffortSRV()) { Remember(c, d, false, true, 123); c->VSSetShaderResources(123, 1, &ev); }   // (02/11) venas por esfuerzo
         // (26/10, v12.7) venas: textura en t29 del PS de la piel para los brazos y las manos (no en la sombra)
         if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* vt = VeinTexture()) { Remember(c, d, true, true, 29); c->PSSetShaderResources(29, 1, &vt); }
+        // (19/12 vcc50i, Agustin: "tension con venas normales") venas de la pierna nueva: su textura en t29 del PS (solo dibujos de pierna)
+        if (hv && !hand && !arm && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* vl = VeinTextureLeg()) { Remember(c, d, true, true, 29); c->PSSetShaderResources(29, 1, &vl); }
         // (06/12 azl302) microdetalle de brazos y manos (pes_limb_micro.hlsli): dorso, palma y mascara del atlas de Konami en t51..t53
         // del PS de la piel, solo en esos dibujos (sin las tres texturas no se enlaza nada y el PS no lo usa)
         if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) {
@@ -1723,12 +1813,13 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     // Con cualquier otro VS el PS aa7d recibe "sin cuadro" en b8 (nunca un b8 viejo del juego)
     if (ps && ps->hash == 0xaa7d1833f6a11481ULL && ps->repl && !g_cfg.bypass) {
         ID3D11Buffer* bcb = nullptr; ID3D11ShaderResourceView* bb = nullptr; ID3D11ShaderResourceView* be = nullptr; int bpart = -1, bmeas = -1, bsl = -1;
-        if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1) bsl = BodyTexPick(c, t_drawVerts, &bcb, &bb, &be, &bpart, &bmeas);
+        if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1) { bsl = BodyTexPick(c, t_drawVerts, &bcb, &bb, &be, &bpart, &bmeas); DbgCnt(kDcBodyDraw); if (bsl >= 0) DbgCnt(kDcBodyDrawTex); }
         else bcb = BodyTexNoneCB();
         if (bcb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &bcb); }
         if (bsl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &bb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &be); d.btSlot = bsl; d.btPart = bpart; }
         if (bmeas >= 0) d.btMeas = bmeas;
         if (bsl >= 0 || bmeas >= 0) { d.btCnt = t_drawVerts; d.btStart = t_drawStart; d.btBase = t_drawBase; }
+        if (bsl >= 0 || BodyTexPartOf(t_drawVerts) >= 0) if ((g_dbgTexReq.load(std::memory_order_relaxed) & 2) && vs && vs->hash == 0x1c02a92ab4ae3362ULL && (g_dbgTexReq.fetch_and(~2) & 2)) DbgTexNote(c, 1, t_drawVerts, ps ? ps->hash : 0, vs->hash);
         // (15/12 tc7k1c, Agustin: "estos sss tienen mapa para el grosor de la piel?") brazos y manos: grosor, curvatura y cavidad horneados
         // (textures\\pes_body_thick_arm.dds) al buffer de grosor de la piel (t62), como la cara (skinthk.cpp)
         if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1 && SkinThkOn() && BodyTexPartOf(t_drawVerts) == 0) {
@@ -1767,7 +1858,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (ID3D11ShaderResourceView* gv = MotorGridCompSRV()) { Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &gv); gv->Release(); }
     // 19/10: SSS separable en pantalla antes de la composicion: la irradiancia (t9) llega ya difundida sobre la piel
     if (ps && (ps->hash == 0x619b86cb5691cdceULL || ps->hash == 0xf807e74d5b900a15ULL) && ps->repl) {
-        int gz_ = GpuZoneBegin(c, kGzSSSS); ID3D11ShaderResourceView* v0_ = SSSSBeforeComposition(c); GpuZoneEnd(c, gz_);
+        int gz_ = GpuZoneBegin(c, kGzSSSS); ID3D11ShaderResourceView* v0_ = SSSSBeforeComposition(c); GpuZoneEnd(c, gz_); if (v0_) DbgCnt(kDcSsss);
         if (ID3D11ShaderResourceView* v = v0_) { Remember(c, d, true, true, 9); c->PSSetShaderResources(9, 1, &v);
             if (ID3D11ShaderResourceView* sp = SSSSSpecSRV()) { Remember(c, d, true, true, 10); c->PSSetShaderResources(10, 1, &sp); } }   // (27/10 b) brillo con la luz de prueba del editor
     }
@@ -1776,7 +1867,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     // 20/10: GTAO (HBAO actual) para la luz global y la composicion: t27 (se calcula una vez por cuadro)
     // (08/11 b) tambien la composicion del editor (f807): ahi no habia GTAO y la oclusion de corto alcance de la boca no se veia
     if (ps && (ps->hash == 0x619b86cb5691cdceULL || ps->hash == 0xfda6da09737592b1ULL || ps->hash == 0xf807e74d5b900a15ULL) && ps->repl) {
-        int gz_ = GpuZoneBegin(c, kGzGTAO); ID3D11ShaderResourceView* v = GTAOBeforeComposition(c, s_presentNo.load()); GpuZoneEnd(c, gz_);
+        int gz_ = GpuZoneBegin(c, kGzGTAO); ID3D11ShaderResourceView* v = GTAOBeforeComposition(c, s_presentNo.load()); GpuZoneEnd(c, gz_); if (v) DbgCnt(kDcGtao);
         if (!v && g_cfg.live[132][0] > 0.5f) v = GTAONeutralSRV();   // (24/10 g) escena sin GTAO (editor): sin oclusion, no 0
         if (v) { Remember(c, d, true, true, 27); c->PSSetShaderResources(27, 1, &v); }
         // (23/11 ru34vc) 534: visibilidad del cielo de lejos (gtao.cpp) en t50 de la composicion y la luz global (neutra si no corrio)
@@ -1789,7 +1880,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     // REGLA FIJA de la boca: la composicion del editor recibe la mascara del interior de la boca (t43) y ahi deja todo como antes
     if (ssgiEd_ && ps->repl) if (ID3D11ShaderResourceView* mm = MouthMaskSRV()) { Remember(c, d, true, true, 43); c->PSSetShaderResources(43, 1, &mm); }
     if (ps && (ps->hash == 0x619b86cb5691cdceULL || ssgiEd_) && ps->repl) {
-        int gz_ = GpuZoneBegin(c, kGzSSGI); ID3D11ShaderResourceView* v0_ = SSGIBeforeComposition(c, s_presentNo.load(), ssgiEd_); GpuZoneEnd(c, gz_);
+        int gz_ = GpuZoneBegin(c, kGzSSGI); ID3D11ShaderResourceView* v0_ = SSGIBeforeComposition(c, s_presentNo.load(), ssgiEd_); GpuZoneEnd(c, gz_); if (v0_) DbgCnt(kDcSsgi);
         if (ID3D11ShaderResourceView* v = v0_) { Remember(c, d, true, true, 26); c->PSSetShaderResources(26, 1, &v); }
     }
     // (27/10) 323: ocultar la camiseta interior (inner / inner_cap / inner_glove de common_package.fpk: 9990 / 9714 / 8640 indices,
@@ -1865,9 +1956,10 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if ((kind) == 1 && g_lodAny) { if (!t_lodNoted && !ds.lod.count) { CtxState& cl_ = Ctx(c); LodNoteAnyDraw(c, cl_.vs ? cl_.vs->hash : 0, cl_.ps ? cl_.ps->hash : 0, verts, t_drawStart, t_drawBase, &ds.lod); } t_lodNoted = false; } \
     if ((kind) == 1 && !ds.lod.count && g_caraMallaAny.load(std::memory_order_relaxed) && CaraMallaAnyDraw(c, verts, t_drawStart, t_drawBase, &ds.lod)) ds.hdMesh = true; \
     if ((kind) == 1 && t_grassSub.count) { if (!ds.lod.count) ds.lod = t_grassSub; else t_grassSub.Release(); t_grassSub = LodIA(); } \
-    if (!ds.skip) { const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
+    if (ds.hairTan && !ds.lod.count && !ds.skip && HairOwnOn() && HairOwnArm(c, ds.hCnt, ds.hStart, ds.hBase, ds.hairShell)) { Remember(c, ds, false, false, 12); Remember(c, ds, true, false, 12); ID3D11Buffer* hof_ = HairOwnFlagCB(); c->VSSetConstantBuffers(12, 1, &hof_); c->PSSetConstantBuffers(12, 1, &hof_); r = true; } /* (20/12 q6o44g) pasada propia del pelo: solo el dibujo guardado para repetir lleva la marca b12 (sin parte fina en el G-buffer) */ \
+    if (!ds.skip) { ID3D11Query* oq_ = t_invIdx >= 0 ? DbgInvQBegin(c) : nullptr; const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (oq_) c->End(oq_); if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
     if (ds.ring.overlay && !ds.skip) { RingOverlayBegin(c, ds.ring); call; RingOverlayEnd(c, ds.ring); } \
-    { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
+    { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (!ds.skip) HairOwnReplay<V>(c, cm_.ps->hash == 0xf807e74d5b900a15ULL); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
     if (g_inspectOn) { CtxState& ci_ = Ctx(c); if (InspectBegin(c, ci_.ps, ci_.vs, kind, verts, inst)) { call; InspectEnd(c); } } \
     if (ds.mouth && !ds.skip) MouthMaskReplay<V>(c, ds); \
     if (ds.hairTan && !ds.skip) { HairStrandReplay<V>(c, ds); HairDomReplay<V>(c, ds); if (ds.hairGeo) HairGeoReplay<V>(c, ds); } \
@@ -2005,7 +2097,7 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
         c->VSSetConstantBuffers(2, 1, &cb);
         draw();
     }
-    g_headShadowReplays.fetch_add(drawn, std::memory_order_relaxed);
+    g_headShadowReplays.fetch_add(drawn, std::memory_order_relaxed); DbgCnt(kDcHsReplay, (unsigned)std::max(0, (int)drawn));
     o_OMSetRT[V](c, 8, rt, oldDsv);
     c->VSSetConstantBuffers(2, 1, &oldB2);
     if (nvp) c->RSSetViewports(nvp, vps); if (nsc) c->RSSetScissorRects(nsc, scs);
@@ -2058,6 +2150,17 @@ template<int V> static void MouthMaskReplay(ID3D11DeviceContext* c, DrawScope& d
 }
 // (14/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): el mismo DrawIndexed del pelo otra vez con pes_hairtan_ps sobre la textura
 // propia, profundidad del juego en modo IGUAL sin escribir y sin mezcla; despues vuelve todo como estaba. Funciones originales.
+// (20/12 q6o44g) PASADA PROPIA DEL PELO (hairown.cpp, fila 802): los dibujos de hebras guardados en el G-buffer, otra vez despues de la
+// composicion (619b partido, f807 editor) con pes_hairown_ps (cobertura real como transparencia, luz de fibra). Funcion original del dibujo, sin hooks.
+template<int V> static void HairOwnReplay(ID3D11DeviceContext* c, bool editor) {
+    const int n = HairOwnBegin(c, editor);
+    if (n <= 0) return;
+    const int gz = GpuZoneBegin(c, kGzHairOwn);
+    int drawn = 0;
+    for (int i = 0; i < n; i++) { UINT cnt = 0, st = 0; INT b = 0; if (!HairOwnBind(c, i, cnt, st, b)) continue; o_DrawIdx[V](c, cnt, st, b); drawn++; }
+    GpuZoneEnd(c, gz);
+    HairOwnEnd(c, drawn);
+}
 template<int V> static void HairStrandReplay(ID3D11DeviceContext* c, DrawScope& ds) {
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* dsv = nullptr; c->OMGetRenderTargets(8, rt, &dsv);
     UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
@@ -2902,7 +3005,9 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     PruebaPresent(sc, s_frameTex); PruebaFotoPresent(s_frameTex);   // (30/11 sg9jj5) prueba completa y foto con datos (pruebacompleta.cpp)
     MenuTestPresent(sc, s_frameTex);   // (08/11) prueba automatica v2: mide, fotografia y escribe PES21FX/diagnostico/<fecha>/ (OJO: nunca terminar un comentario // con barra invertida: continua la linea y se come la siguiente)
     MotorExtraPresent(sc);   // (15/11 q) vista extra del Motor: guarda la imagen de la camara extra y deja en pantalla la principal
+    DbgInvPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
+    PruebaAfterOverlay(sc);   // (20/12) la captura CON los datos en pantalla (vista Debug real)
     --t_perfDepth;
     const uint64_t pfT1 = __rdtsc();
     HRESULT hrP = o_Present(sc, sync, flags);

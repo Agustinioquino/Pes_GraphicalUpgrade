@@ -31,6 +31,8 @@ float3 PesHpxViewToWorld(float3 dV)   // direccion en la vista de la camara -> m
   return normalize(mul(mul(dV, PesHpxInv3(Mvw)), Mw));
 }
 
+// (20/12 q6o44g) marca de la pasada propia del pelo por dibujo (la enlaza hooks.cpp solo en el dibujo guardado; sin enlazar vale 0)
+cbuffer PESHairOwnMark : register(b12) { float4 g_pesHoMark; }
 // cp = posicion de recorte (x, y, z, w); tV = costado de la cinta (vista), bV = largo de la hebra (vista); devuelve el factor de cobertura
 float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col)
 {
@@ -48,13 +50,23 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
     ppm = length(float3(Pd._m00, Pd._m10, Pd._m20)) * hv.x;   // texeles por metro de la caja (ortografica)
   }
   // medio ancho real estimado: ~0.17 mm (0.38 arriba / 0.29 costados, raiz6 PES_ANCHO 0.72) y la punta afinada (R = raiz a punta)
-  float hw = 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
+  // (21/12) PELUSA de la cara (B = 61..63): la cinta del modelo mide 0.040-0.054 mm (= 2 pelitos reales), no 0.34 mm como el pelo: con el
+  // ancho del pelo se le daba ~7 veces mas cobertura de la que tiene.
+  bool pelV = col.z > 60.5 / 255.0;
+  float hw = pelV ? 0.0235e-3 : 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
   float2 sB = PesHpxD(bV, cp, hv);
   float lB = length(sB);
   if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro
   float2 perp = float2(-sB.y, sB.x) / lB;
   float along = dot(PesHpxD(tV, cp, hv), perp);
   float trueH = hw * ppm;                                   // medio ancho de un pelo redondo en pantalla
+  // (21/12, Agustin: "la pelusa no deberia renderizarse todo el tiempo") de lejos (mas de 0.75 mm por pixel: cualquier camara de partido)
+  // la cinta de la pelusa se cierra a ancho 0 (los dos costados sobre la linea de la hebra): no da pixeles ni costo. Solo existe de cerca.
+  if (pelV && !dom && ppm < 1000.0 / 0.75) {
+    float sideP = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
+    cp.xy -= perp * (sideP * hw * along) / hv * cp.w;
+    return -1.0;
+  }
   float tgtH = dom ? 0.5 : 0.5 * (P646.w > 0.0 ? clamp(P646.w, 0.5, 3.0) : 1.0);
   if (!dom && IniParams.Load(int2(721, 0)).z > 1.5) tgtH = max(tgtH, 0.5);
   float want = max(trueH, tgtH);
@@ -63,6 +75,10 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   float sgn = side * (along >= 0.0 ? 1.0 : -1.0);
   cp.xy += perp * (push * sgn) / hv * cp.w;
   if (dom) return saturate(trueH / want);   // en el mapa sin piso: es la cobertura que se suma
+  // (20/12 q6o44g) PASADA PROPIA DEL PELO (fila 802): la cobertura real sin piso ni trama. El G-buffer (02f1 / c75f) se queda solo con lo
+  // que cubre medio pixel o mas; el resto de la hebra lo dibuja la pasada propia con transparencia. Solo en los dibujos que la DLL guardo
+  // para repetir (marca b12 = 1, hairown.cpp HairOwnArm): los demas siguen con la trama de siempre y nunca les falta nada.
+  if (g_pesHoMark.x > 0.5) return saturate(trueH / max(want, 0.5));
   float cov = max(saturate(trueH / want), 0.35);   // piso 0.35 (antes 0.1: trama visible sin TAA)
   // (15/12 q6o44g, Agustin 22:54: "el antialiasing con el pelo de hebras de messi hace que se pierda calidad de lejos y de media
   // distancia") la trama de cobertura cambia de lugar en cada cuadro y el TAA del juego recorta la historia con el vecindario: en vez de

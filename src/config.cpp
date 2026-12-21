@@ -10,7 +10,7 @@
 // (23/11 8z607v v7d) camara (vista x proyeccion de SceneCB) para esconder a los suplentes que no entran en cuadro; secuencia par = lista
 std::atomic<unsigned> g_camSeq{0}; std::atomic<float> g_camPV[16]; std::atomic<double> g_camT{-1.0};
 // (23/11 8z607v v7d) relojes del juego para los suplentes (los escribe Present, los lee el hilo del juego)
-std::atomic<float> g_clkComp{0.0f}, g_clkPlayer{0.0f}; std::atomic<unsigned> g_clkCompN{0}, g_clkPlayerN{0}; static int g_clkCompF = -1, g_clkPlayerF = -1;
+std::atomic<float> g_clkComp{0.0f}, g_clkPlayer{0.0f}, g_clkCompZ{0.0f}; std::atomic<unsigned> g_clkCompN{0}, g_clkPlayerN{0}; static int g_clkCompF = -1, g_clkPlayerF = -1;
 
 namespace fx {
 
@@ -657,7 +657,7 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
 static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };   // (15/12 tc7k1c) 26 / 27 luz de ambiente por jugador (655)   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
-static const float kV3[] = { 1, 2, 3 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
+static const float kV3[] = { 1, 2, 3 }; static const float kV519[] = { 1, 2, 3, 4, 5, 6, 7 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const float kV526[] = { 3, 4, 5, 6, 7 };   // (15/12 tc7k1c) vistas de la sombra de contacto (Agustin: "y las sombras de contacto?")
 static const DebugParam kDebugParams[] = {
@@ -694,7 +694,7 @@ static const DebugParam kDebugParams[] = {
     { 322, 3, 0.5f, 0.0f, "Franja de la union cuello / cuerpo", "Piel", kV1, 1 },
     { 360, 0, 0.5f, 0.0f, "Teselacion: inflar cara y cuerpo / ver teselacion del cuerpo", "Piel", kV27, 2 },
     { 519, 0, 0.5f, 0.0f, "Cuerpo: ver a traves del torso", "Piel", kV1, 1 },   // (16/11 d9ybe2) pes_debug_cuerpo.hlsli
-    { 519, 2, 0.5f, 0.0f, "Cuerpo: cuadricula de costuras / solo la textura", "Piel", kV27, 2 },
+    { 519, 2, 0.5f, 0.0f, "Cuerpo: cuadricula de costuras / solo la textura / normal final / tension por grupo / fuerza del relieve / UV: densidad y estiramiento (kit: UV1) / UV2 del kit", "Piel", kV519, 7 },   // (20/12 b) 6 / 7: UV de pierna y media   // (20/12 tc7k1c) 3-5: aa7d
 };
 static const int kDebugN = (int)(sizeof(kDebugParams) / sizeof(kDebugParams[0]));
 int DebugParamCount() { return kDebugN; }
@@ -1307,7 +1307,7 @@ void UpdateTimeParams() {
           } } }
       // (23/11 8z607v v7d) relojes crudos para los suplentes (banca.cpp, hilo del juego): x de la composicion y x de la piel de la cara
       // (SysCBP), con el numero de cuadro de la copia; en la repeticion el de la composicion quedo quieto (log 23/11 06:50)
-      if (ok) { g_clkComp.store(Y[16], std::memory_order_relaxed); g_clkCompN.fetch_add(fr != g_clkCompF ? 1u : 0u, std::memory_order_relaxed); g_clkCompF = fr; }
+      if (ok) { g_clkComp.store(Y[16], std::memory_order_relaxed); g_clkCompZ.store(Y[18], std::memory_order_relaxed); g_clkCompN.fetch_add(fr != g_clkCompF ? 1u : 0u, std::memory_order_relaxed); g_clkCompF = fr; }
       { std::vector<float> P; int pf = -1;
         if (NamedCBRead("SysCBP", P, &pf) && P.size() >= 20) {
             g_clkPlayer.store(P[16], std::memory_order_relaxed); if (pf != g_clkPlayerF) g_clkPlayerN.fetch_add(1u, std::memory_order_relaxed); g_clkPlayerF = pf;
@@ -1345,6 +1345,13 @@ void UpdateTimeParams() {
     // de la camara, z estacion, w 1 = de dia con sol real). Antes cada shader lo derivaba a mano de m_view.
     { std::vector<float> L, S; int lf = -1, sf = -2;
       bool lok = NamedCBRead("LightCB", L, &lf) && L.size() >= 8, sok = NamedCBRead("SceneCB", S, &sf) && S.size() >= 120;
+      // (20/12 tc7k1c, log de Agustin 20/12 03:44-03:55 en el Editar: "caras, medida de distancia: 0 leidas, tiradas 400-880") la camara
+      // solo se tomaba con LightCB y SceneCB juntos; en el Editar no hay LightCB, g_eyeValid quedaba en false (o con la camara del
+      // ultimo partido) y facegen nunca leia las medidas: sin distancia, la cara nunca tenia cuadro del SSS en textura. La camara sale
+      // solo de SceneCB
+      if (sok && std::isfinite(S[80]) && std::isfinite(S[81]) && std::isfinite(S[82])) {
+          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true;
+          float py = fabsf(S[21]); if (py > 0.05f && py < 100.f) g_projY = py; }
       if (lok && sok) {
           float lx = L[0], ly = L[1], lz = L[2]; float n = sqrtf(lx * lx + ly * ly + lz * lz);
           // (26/10) el sol (espacio de vista) y la camara tienen que ser del mismo cuadro: si no, el sol en mundo sale girado

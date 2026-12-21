@@ -8,13 +8,14 @@ import subdividir_publico as SP
 from fmdl import Fmdl
 import fmdl as FM
 from scipy.ndimage import gaussian_filter
+from pliegues_medias import HEM as PL_HEM
 from secc import radii
 from geom import closest_on_tris, vnormals, tangents, weld_index
 from pesos import transfer
 import caras
 from exportar import fill_streams
 FPK = '/home/user/w/piernas/fpk/'
-TOP = {'short': 0.350, 'middle': 0.538, 'long': 0.627}
+TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588}   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 NS = 64; TH0 = np.arange(NS) * 2 * np.pi / NS
 THIGH_BONES = [b['name'] for b in Fmdl(FPK + 'thigh_short.fmdl').bones]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -88,8 +89,10 @@ def side_sock(side, ln, sockm):
     # el borde ensanchado del escaneo (talon) y dejaba un labio en el tobillo.
     w = ss(0.16, 0.30, ys)[:, None]
     R = (1 - w) * RK + w * tgt
-    wc = ss(0.27, 0.30, ys)[:, None]
-    R = R + wc * np.maximum(0, ENV + 0.0012 - R)
+    # (19/12) pierna ENTERA bajo la media (hasta 0.12): la tela queda siempre por fuera de la piel mas grande desde 0.17 (mas abajo la
+    # piel va metida 4 mm: tobillo dentro de media y botin)
+    wc = ss(0.16, 0.19, ys)[:, None]
+    R = R + wc * np.maximum(0, ENV + 0.0018 - R)
     # canillera (media y alta): placa rigida de ~3.5 mm adelante de la tibia, 8 cm de ancho, de 0.18 a 0.41; la tela la cubre y
     # marca su borde. Va un poco hacia adentro (la tibia se toca por la cara interna)
     if ln != 'short':
@@ -116,7 +119,7 @@ def side_sock(side, ln, sockm):
     Yg = np.repeat(ys[:, None], NS, 1)
     dh = PL.height(ln, Yg.ravel(), TF.ravel(), R.ravel(), sd, PL.rng_for(ln, sd), blur=PL.GEO_BLUR, geo=True).reshape(R.shape) / 1000
     R = R + dh
-    R = R + ss(0.27, 0.30, ys)[:, None] * np.maximum(0, ENV + 0.0008 - R)      # donde hay piel la tela no la atraviesa
+    R = R + ss(0.16, 0.19, ys)[:, None] * np.maximum(0, ENV + 0.0014 - R)      # donde hay piel la tela no la atraviesa
     # (15/12 v3, Agustin: "falta la parte de arriba de la media que se ve en el original, el doblez") PUNO DOBLADO: la capa de afuera
     # baja 3.4 cm desde el borde y queda 3.5 mm por encima de la media, con el dobladillo redondeado y la media apretada justo debajo
     hem = T - PL.HEM[ln]
@@ -129,7 +132,7 @@ def side_sock(side, ln, sockm):
     # borde doblado: arriba del todo la tela vuelve 2.4 mm hacia adentro y baja 1 cm por dentro
     c, f, s = FR[-1]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
     # (el borde de adentro apoya sobre la piel de la forma mas gruesa: no queda hueco oscuro entre media y pierna)
-    rin = np.maximum(np.max([leg_r(op, T) for op in 'ABC'], 0) + 0.0003, R[-1] - 0.0060)   # (v3) apoya sobre la forma mas grande (C en tension no la atraviesa)
+    rin = np.maximum(np.max([leg_r(op, T) for op in 'ABC'], 0) + 0.0008, R[-1] - 0.0060)   # (v3) apoya sobre la forma mas grande (C en tension no la atraviesa)
     # (v3) borde grueso y redondo como el de Konami: punta 1.8 mm arriba, la capa de adentro arranca 0.4 mm arriba del borde
     P.append(c + (0.5 * (R[-1] + rin))[:, None] * d + np.array([0, 0.0018, 0])); P.append(c + rin[:, None] * d + np.array([0, 0.0004, 0]))
     P.append(c + rin[:, None] * d - np.array([0, 0.010, 0]))
@@ -210,10 +213,25 @@ def build(ln):
         LUT = (np.roll(LUT, 1, 0) + 2 * LUT + np.roll(LUT, -1, 0)) / 4          # suave entre angulos vecinos
         fb = (aN + np.pi) / (2 * np.pi) * NB - 0.5; k0 = np.floor(fb).astype(int); t_ = fb - k0
         tK = (1 - t_) * topK[k0 % NB] + t_ * topK[(k0 + 1) % NB]
+        # (16/12, Agustin: "el uv marca la separacion de la media original abajo") en el kit el puno acanalado de Konami va de v 0.307
+        # a V_RIB = 0.349 (medido en el kit ARG 4K y el 1K, plantilla comun) y en Konami ocupa mas que nuestro puno doblado (6.5 cm):
+        # el borde del acanalado quedaba debajo del dobladillo. Ahora todo el acanalado cae en la capa doblada (hasta el dobladillo) y
+        # debajo se vuelve a la distancia de Konami en 10 cm. Solo medias con puno de 6.5 cm (la corta ya estaba bien).
+        V_RIB, BL = 0.349, 0.10
+        if PL_HEM.get(ln, 0) > 0.05:
+            Dk = np.array([dd[min(np.searchsorted(LUT[k], V_RIB), len(dd) - 1)] for k in range(NB)])
+            Drib = (1 - t_) * Dk[k0 % NB] + t_ * Dk[(k0 + 1) % NB]
+            Fh = PL_HEM[ln] + 0.0015
+            print('  %s lado %+d: acanalado Konami %.1f..%.1f cm -> dobladillo %.1f cm' % (ln, sgn, Drib.min() * 100, Drib.max() * 100, Fh * 100))
+        else:
+            Drib = None
         for i in range(nr_ - 3):
             y = V[idx[i], 1]; up = y > Y_ANK
             if not up.any(): continue
             dq = (topN - y) * (tK - Y_ANK) / (topN - Y_ANK)
+            if Drib is not None:
+                dq = np.where(dq <= Fh, dq * Drib / Fh,
+                              np.where(dq < Fh + BL, Drib + (dq - Fh) * (Fh + BL - Drib) / BL, dq))
             vq = (1 - t_) * np.array([np.interp(dq[j], dd, LUT[k0[j] % NB]) for j in range(W_)]) + \
                  t_ * np.array([np.interp(dq[j], dd, LUT[(k0[j] + 1) % NB]) for j in range(W_)])
             w8 = ss(Y_ANK, Y_ANK + 0.03, y)                                    # empalme suave con el pie
@@ -226,6 +244,25 @@ def build(ln):
             uv[o_ + (nr_ - 4 + k_) * W_: o_ + (nr_ - 3 + k_) * W_] = uv[top: top + W_] + np.array([0, dv])
         o_ += nr_ * W_
     u2 = (uv2[tri] * b[:, :, None]).sum(1) if uv2 is not None else None
+    # (16/12, Agustin: foto de la media normal con un corte en la cara de adentro) la isla de la UV2 de Konami tiene la costura en
+    # otro angulo (cara de adentro, ~-85 grados) que nuestra malla (costura en la columna 0 / ultima): ~350 triangulos cruzaban la
+    # isla entera y el relieve (socks_nrm se lee con la UV2) quedaba cortado ahi. Ahora la u2 es nuestra: columnas parejas, costura en
+    # la columna 0 (la misma de la UV del kit), ancho de cada fila segun su vuelta real (como Konami: el tobillo usa menos isla) y el
+    # mismo sentido que Konami. La v2 sigue siendo la de Konami. socks_nrm se vuelve a hornear con esta UV2 (pliegues_medias.py).
+    if u2 is not None:
+        o_ = 0
+        for nr_, W_ in shapes:
+            idx = np.arange(o_, o_ + nr_ * W_).reshape(nr_, W_); o_ += nr_ * W_
+            U = u2[idx, 0]; lo, hi = U.min(), U.max(); sp = hi - lo
+            d = np.diff((U - lo) / sp, axis=1); d -= np.round(d); sg = np.sign(np.median(d.sum(1)))
+            Pv = V[idx]; circ = np.linalg.norm(np.diff(Pv, axis=1), axis=2).sum(1)
+            k = (circ / circ.max())[:, None] * 0.98
+            cf = np.arange(W_)[None, :] / (W_ - 1)
+            u2[idx, 0] = lo + sp * (0.5 + sg * (cf - 0.5) * k)
+            # las dos piernas comparten la isla: u2 crece con el angulo (hacia afuera) en las dos, asi un texel de socks_nrm es el
+            # mismo lugar de la media en la izquierda y en la derecha (Konami las tenia en sentidos opuestos)
+            rm = nr_ // 2; cc = (cf[0] > 0.1) & (cf[0] < 0.9); aa = np.unwrap(ang(V[idx[rm]]))
+            if np.corrcoef(aa[cc], u2[idx[rm], 0][cc])[0, 1] < 0: u2[idx, 0] = lo + hi - u2[idx, 0]
     # (v3) UV2 de la parte de adentro del borde: arriba de la isla (relieve plano en socks_nrm; antes leia el de afuera y brillaba raro)
     if u2 is not None:
         o_ = 0
@@ -248,7 +285,11 @@ def build(ln):
             if ww == 0: continue
             if bn in local: LW[vi_, local[bn]] += ww
             else: miss[vi_] += ww
-    wl = ss(0.16, 0.24, V[:, 1]) * (miss < 0.05)
+    # (20/12, medido en el visor con el pique: en el tobillo la media seguia al pie (pesos de Konami: dsk_foot / sk_foot hasta y 0.24)
+    # y la piel de la pierna entera, debajo, solo a la canilla (dsk_leg): al doblar el pie la piel atravesaba la media por delante.
+    # Ahora la media usa los pesos de la pierna hasta el tobillo y los del pie recien adentro del botin (y < 0.125, el cuello del botin
+    # llega a 0.11), igual que la piel.
+    wl = ss(0.105, 0.125, V[:, 1]) * (miss < 0.05)
     W_ = KW * (1 - wl)[:, None] + LW * wl[:, None]
     order = np.argsort(-W_, 1)[:, :4]; ww = np.take_along_axis(W_, order, 1); ww /= ww.sum(1, keepdims=True)
     qw = np.floor(ww * 255).astype(int); qw[:, 0] += 255 - qw.sum(1); order = np.where(qw > 0, order, 0)

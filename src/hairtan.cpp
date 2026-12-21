@@ -135,6 +135,7 @@ void HairStrandPresent() {
     }
     // fila 639 (no va al ini): x = 1 el buffer existe y esta limpio -> los PS del pelo dejan de torcer la normal y el sol usa las hebras
     { float* R = g_cfg.live[639]; R[0] = (HairStrandOn() && s_clean.load() && s_ps[0] && s_ps[1]) ? 1.0f : 0.0f; R[1] = R[2] = R[3] = 0.0f; }
+    HairOwnPresent();   // (20/12 q6o44g) fila 803: pasada propia del pelo viva
     if (g_dev.imm) {   // resultados de la placa del contador de pelos (fila 640)
         std::lock_guard<std::mutex> lk(s_mx);
         for (int i = 0; i < kGeoQ; i++) if (s_geoQ[i] && s_geoQSt[i] == 2) {

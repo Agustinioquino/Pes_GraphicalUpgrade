@@ -105,64 +105,116 @@ void PesLegFrame(float3 p, out float s, out float th) {
     th = degrees(atan2(dot(r, lt), dot(r, fw)));
 }
 
+// (20/12 vcc50i, Agustin: "lleva todo al juego") LIGAMENTOS Y TENDONES de la pierna nueva, los mismos del visor (tools/fox/piernas/
+// visor_web/index.html lig() / tend(), aprobados en el visor 19/12): rotuliano con sus hoyuelos, colaterales, cabeza del perone, pata de
+// ganso; Aquiles y sus huecos, maleolos, peroneos, tibial anterior, extensores, cresta de la tibia, tendones de la corva, tendon del
+// cuadriceps y surco de la cintilla. Coordenadas: pR de reposo de la pierna izquierda (abs x), grados alrededor de la pierna en mm
+// aproximados. fl = rodilla doblada 0..1, tb = tobillo / gemelo trabajando 0..1 (el PS no tiene el tobillo: usa la tension del gemelo).
+// Solo la pierna nueva llega abajo de y 0.33 (la vieja de Konami terminaba ahi): arriba de eso tambien vale para la vieja.
+float PesLrSq(float x) { return x * x; }
+float PesLrCord(float2 p, float2 a, float2 b, float w) {
+    a.y *= 1000.0; b.y *= 1000.0; a.x *= 0.96; b.x *= 0.96;
+    float2 pa = p - a, ba = b - a; float t = saturate(dot(pa, ba) / dot(ba, ba)); float d = length(pa - ba * t);
+    return exp(-PesLrSq(d / w)) * sqrt(max(sin(3.14159265 * t), 0.0));
+}
+float PesLrBump(float2 p, float2 c, float w) { c.y *= 1000.0; c.x *= 0.96; float2 d = (p - c) / w; return exp(-dot(d, d)); }
+float PesLegLig(float3 r, float fl) {
+    if (r.y < 0.44 || r.y > 0.62) return 0.0;
+    float x = r.x - 0.1525, z = r.z - 0.056; float ph = degrees(atan2(x, z)); float2 p = float2(ph * 0.96, r.y * 1000.0);
+    float dob = smoothstep(0.10, 0.70, fl), est = 1.0 - smoothstep(0.05, 0.45, fl);
+    float h = 0.00055 * (0.5 + 0.7 * est) * PesLrCord(p, float2(0.0, 0.506), float2(0.0, 0.466), 6.0);                    // rotuliano
+    h -= 0.00040 * est * (PesLrBump(p, float2(-22.0, 0.503), 7.0) + PesLrBump(p, float2(22.0, 0.503), 7.0));               // hoyuelos
+    h += 0.00045 * (0.35 + 0.9 * dob) * PesLrCord(p, float2(92.0, 0.568), float2(80.0, 0.482), 2.8);                      // colateral externo
+    h += 0.00055 * PesLrBump(p, float2(100.0, 0.476), 7.0);                                                                // cabeza del perone
+    h += 0.00028 * (0.6 + 0.4 * dob) * PesLrCord(p, float2(-92.0, 0.588), float2(-98.0, 0.466), 8.0);                     // colateral interno
+    h += 0.00030 * PesLrCord(p, float2(-120.0, 0.506), float2(-150.0, 0.460), 5.0);                                        // pata de ganso
+    return h;
+}
+float PesLegTend(float3 r, float fl, float tb) {
+    if (r.y > 0.84 || r.y < 0.09) return 0.0;
+    float t = saturate((r.y - 0.11) / 0.43);
+    float cxp = r.y < 0.54 ? lerp(0.192, 0.1525, t) : lerp(0.1525, 0.105, saturate((r.y - 0.54) / 0.32));
+    float czp = r.y < 0.54 ? lerp(0.036, 0.056, t) : 0.056;
+    float x = r.x - cxp, z = r.z - czp; float ph = degrees(atan2(x, z)), pa = abs(ph);
+    float rad = r.y < 0.30 ? lerp(0.55, 0.85, saturate((r.y - 0.11) / 0.19)) : (r.y < 0.54 ? 0.95 : 1.25);
+    float py = r.y * 1000.0, pxx = ph * rad, pbx = (pa - 180.0) * rad;
+    float dob = smoothstep(0.10, 0.70, fl), est = 1.0 - smoothstep(0.05, 0.45, fl), tbk = saturate(tb);
+    float h = 0.0;
+    if (py < 470.0) {   // tobillo y canilla
+        float aq = exp(-PesLrSq(pbx / 7.0)) * smoothstep(105.0, 135.0, py) * (1.0 - smoothstep(215.0, 290.0, py));
+        h += 0.00050 * (0.45 + 0.75 * tbk) * aq;                                                                                            // Aquiles
+        h -= 0.00042 * (0.5 + 0.6 * tbk) * exp(-PesLrSq((abs(pbx) - 15.0) / 6.5)) * smoothstep(110.0, 130.0, py) * (1.0 - smoothstep(170.0, 215.0, py));   // huecos al costado
+        h += 0.00045 * exp(-PesLrSq((ph - 95.0) * rad / 11.0) - PesLrSq((py - 112.0) / 13.0));                                             // maleolo de afuera
+        h += 0.00040 * exp(-PesLrSq((ph + 92.0) * rad / 12.0) - PesLrSq((py - 122.0) / 14.0));                                             // maleolo de adentro
+        h += 0.00032 * (0.3 + 0.8 * tbk) * exp(-PesLrSq((ph - 128.0) * rad / 3.5)) * smoothstep(108.0, 122.0, py) * (1.0 - smoothstep(160.0, 200.0, py));   // peroneos
+        h += 0.00038 * (0.25 + 0.9 * tbk) * exp(-PesLrSq((ph + 14.0) * rad / 4.0)) * smoothstep(108.0, 125.0, py) * (1.0 - smoothstep(175.0, 235.0, py));   // tibial anterior
+        h += 0.00022 * (0.2 + 0.8 * tbk) * exp(-PesLrSq((ph - 12.0) * rad / 3.0)) * smoothstep(108.0, 120.0, py) * (1.0 - smoothstep(150.0, 190.0, py));    // extensor de los dedos
+        h += 0.00028 * exp(-PesLrSq((ph + 10.0) * rad / 5.0)) * smoothstep(200.0, 250.0, py) * (1.0 - smoothstep(420.0, 465.0, py));                       // cresta de la tibia
+    }
+    if (py > 515.0) {   // rodilla y muslo
+        float cv = smoothstep(520.0, 548.0, py) * (1.0 - smoothstep(600.0, 650.0, py));
+        h += 0.00060 * (0.25 + 1.0 * dob) * exp(-PesLrSq((ph - 142.0) * rad / 6.0)) * cv;                                                  // tendon del biceps
+        h += 0.00050 * (0.25 + 1.0 * dob) * exp(-PesLrSq((ph + 146.0) * rad / 5.0)) * cv;                                                  // semitendinoso
+        h -= 0.00035 * dob * exp(-PesLrSq(pbx / 16.0)) * cv;                                                                               // hueco popliteo
+        h += 0.00040 * (0.35 + 0.8 * est) * exp(-PesLrSq(pxx / 13.0)) * smoothstep(566.0, 580.0, py) * (1.0 - smoothstep(600.0, 640.0, py));   // tendon del cuadriceps
+        h -= 0.00022 * (0.4 + 0.6 * est) * exp(-PesLrSq((ph - 88.0) * rad / 7.0)) * smoothstep(585.0, 630.0, py) * (1.0 - smoothstep(760.0, 820.0, py));   // cintilla
+    }
+    return h;
+}
+
 // flex 0..1 rodilla doblada, act = tension de cada grupo (pes_limbs.hlsli PesLegAct: x cuadriceps, y isquios, z gemelo);
 // crease = pliegues de la pose (para oscurecer el fondo)
 // (08/11 l) el apagado del relieve de la pierna en los bordes de la malla (igual que en PesLegH)
-float PesLegFade(float3 p) { float s, th; PesLegFrame(p, s, th); return smoothstep(-0.201, -0.166, s) * (1.0 - smoothstep(0.259, 0.294, s)); }
+float PesLegFade(float3 p) { float s, th; PesLegFrame(p, s, th); return smoothstep(-0.400, -0.365, s) * (1.0 - smoothstep(0.259, 0.294, s)); }   // (20/12) pierna nueva hasta el tobillo
+
+// (20/12 b tc7k1c, Agustin: "las arrugas tiene que ser un sistema nuevo al igual que todo") ARRUGAS DE LA RODILLA v2: las del visor de
+// piernas (tools/fox/piernas/visor_web/index.html arruga(), parte 1) en lugar de las dos lineas rectas del 08/11. Atras (corva): un
+// pliegue principal y uno secundario IRREGULARES (ondulan y cambian de ancho alrededor de la pierna) y la piel que se junta entre los dos,
+// todo con la rodilla doblada; el fondo de cada pliegue y la corva entera con la rodilla muy doblada no reciben luz de ambiente (oc).
+// Adelante: con la pierna estirada se realza el relieve propio de la piel de la rodilla (g multiplica el normal map ahi; atras al doblar).
+// La forma depende SOLO del lugar (ruido fijo en el espacio, sin tiempo ni azar por pixel: no vibra) y de la rodilla, que ahora llega sin
+// escalones (pes_limbs.hlsli PesLimbOut: parte fina de la flexion). Alturas al 60 % de las del visor (Agustin: "no tan exagerado pero presente").
+// r = posicion de reposo con x positiva (pierna izquierda; la derecha es el espejo), fl = flexion de la rodilla 0..1.
+float PesLwHs(float x) { return frac(sin(x * 127.1) * 43758.5453); }
+float PesLwN2(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
+    float a = PesLwHs(i.x + i.y * 57.0), b = PesLwHs(i.x + 1.0 + i.y * 57.0), c = PesLwHs(i.x + (i.y + 1.0) * 57.0), d = PesLwHs(i.x + 1.0 + (i.y + 1.0) * 57.0);
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y); }
+float PesLwSq(float x) { return x * x; }
+float PesLegWrinkle(float3 r, float fl, out float oc, out float g) {
+    oc = 0.0; g = 1.0;
+    if (r.y < 0.47 || r.y > 0.64) return 0.0;
+    float x = r.x - 0.1525, z = r.z - 0.056, y = r.y; float ph = degrees(atan2(x, z));
+    float fr = exp(-PesLwSq(ph / 50.0)), bk = exp(-PesLwSq((abs(ph) - 180.0) / 60.0));
+    float zr = smoothstep(0.49, 0.52, y) * (1.0 - smoothstep(0.585, 0.615, y));
+    float doblada = smoothstep(0.10, 0.70, fl), estirada = 1.0 - smoothstep(0.05, 0.45, fl);
+    g = 1.0 + zr * (bk * 2.2 * doblada + fr * 1.3 * estirada);
+    float w1 = 0.0028 * (PesLwN2(float2(ph * 0.045, 1.0)) - 0.5), w2 = 0.0035 * (PesLwN2(float2(ph * 0.03, 7.0)) - 0.5);
+    float c1 = exp(-PesLwSq((y - 0.534 - w1) / (0.0022 + 0.0012 * PesLwN2(float2(ph * 0.05, 3.0)))));
+    float c2 = exp(-PesLwSq((y - 0.551 - w2) / 0.0018)) * (0.35 + 0.5 * PesLwN2(float2(ph * 0.04, 11.0)));
+    float roll = exp(-PesLwSq((y - 0.543 - 0.5 * (w1 + w2)) / 0.0045));
+    float h = (-0.0016 * c1 - 0.0009 * c2 + 0.0007 * roll) * bk * doblada * smoothstep(0.0, 0.25, bk);
+    oc = saturate((0.75 * c1 + 0.50 * c2) * bk * doblada + 0.40 * bk * zr * smoothstep(0.35, 0.95, fl) * exp(-PesLwSq((y - 0.545) / 0.03)));
+    return 0.6 * h;
+}
 
 float PesLegH(float3 p, float flex, float3 act, out float crease) {
     crease = 0.0;
     float s, th; PesLegFrame(p, s, th);
-    // (08/11) cada grupo se marca con su tension (al correr, saltar, patear: la velocidad de la rodilla y el esfuerzo), tono base 0.55
-    float kq = 0.55 + 0.95 * act.x;   // cuadriceps
-    float kh = 0.55 + 0.95 * act.y;   // isquios
-    float kc = 0.55 + 0.95 * act.z;   // gemelos
-    float h = 0.0, q = 0.0;
-    // cuadriceps
-    q += 0.0016 * PesLrG((s - 0.075) / 0.030) * PesLrG(PesLrDth(th, -55.0) / 24.0);          // vasto interno (la gota)
-    q += 0.0010 * PesLrG((s - 0.160) / 0.060) * PesLrG(PesLrDth(th, 70.0) / 30.0);           // vasto externo
-    q += 0.0008 * PesLrG((s - 0.200) / 0.070) * PesLrG(th / 18.0);                           // recto anterior
-    q -= 0.0005 * PesLrG(PesLrDth(th, 32.0) / 7.0) * PesLrWin(s, 0.10, 0.32);                // surco recto / vasto externo
-    q -= 0.0004 * PesLrG(PesLrDth(th, -28.0) / 7.0) * PesLrWin(s, 0.12, 0.32);               // surco recto / vasto interno
-    float rv = length(float2((s - 0.080) / 0.042, PesLrDth(th, -55.0) / 34.0));
-    q -= 0.0004 * PesLrG((rv - 1.0) / 0.22) * smoothstep(0.045, 0.07, s);                    // borde de arriba de la gota
-    h += kq * q;
-    h -= 0.0006 * PesLrG(PesLrDth(th, 100.0) / 9.0) * PesLrWin(s, 0.06, 0.32);               // banda de afuera del muslo
-    // isquios
-    float hm = -0.0005 * PesLrG(PesLrDth(th, 180.0) / 9.0) * PesLrWin(s, 0.08, 0.30);        // separacion de los isquios
-    hm += 0.0007 * (PesLrG(PesLrDth(th, 140.0) / 10.0) + PesLrG(PesLrDth(th, -140.0) / 10.0)) * PesLrWin(s, -0.005, 0.10);   // tendones detras de la rodilla
-    h += kh * hm;
-    // rodilla (hueso: siempre igual)
-    h -= 0.0005 * PesLrG((s - 0.045) / 0.012) * PesLrG(th / 22.0);                           // hoyuelo arriba de la rotula
-    float2 pt = float2((s - 0.008) / 0.022, th / 24.0);
-    h += 0.0012 * exp(-dot(pt, pt));                                                         // rotula (pow con base negativa da NaN)
-    float rp = length(float2((s - 0.008) / 0.024, th / 26.0));
-    h -= 0.0004 * PesLrG((rp - 1.15) / 0.20) * (1.0 - smoothstep(0.02, 0.035, s));          // borde de la rotula (abajo y costados)
-    h += 0.0006 * PesLrG(th / 7.0) * PesLrWin(s, -0.065, -0.015);                            // tendon rotuliano
-    h += 0.0006 * PesLrG((s + 0.035) / 0.012) * (PesLrG(PesLrDth(th, 22.0) / 9.0) + PesLrG(PesLrDth(th, -22.0) / 9.0));   // grasa a los costados
-    h += 0.0005 * PesLrG((s + 0.075) / 0.012) * PesLrG(th / 10.0);                           // tuberosidad de la tibia
-    h -= 0.0006 * PesLrG(s / 0.030) * PesLrG(PesLrDth(th, 180.0) / 35.0);                    // hueco de atras de la rodilla
-    // canilla y gemelos
-    h += 0.0005 * PesLrG(PesLrDth(th, -12.0) / 6.0) * PesLrWin(s, -0.22, -0.09);             // arista de la tibia
-    h += 0.0007 * PesLrG((s + 0.12) / 0.05) * PesLrG(PesLrDth(th, 35.0) / 18.0);             // tibial anterior
-    float hc = 0.0018 * PesLrG((s + 0.13) / 0.045) * PesLrG(PesLrDth(th, -150.0) / 24.0);    // gemelo interno
-    hc += 0.0013 * PesLrG((s + 0.10) / 0.040) * PesLrG(PesLrDth(th, 148.0) / 20.0);          // gemelo externo
-    hc -= 0.0005 * PesLrG(PesLrDth(th, 180.0) / 7.0) * PesLrWin(s, -0.20, -0.04);            // entre las dos cabezas
-    hc -= 0.0004 * PesLrG(PesLrDth(th, 110.0) / 7.0) * PesLrWin(s, -0.20, -0.07);            // borde de afuera del gemelo
-    h += kc * hc;
-    // pliegues de la pose
-    float tb = PesLrDth(th, 180.0);
-    float sb = s + 0.0015 * sin(radians(th) * 3.0);
-    float back = (PesLrG((sb - 0.004) / 0.0008) + 0.7 * PesLrG((sb + 0.012) / 0.0008)) * PesLrG(tb / 45.0);
-    float cb = 0.00035 * (0.25 + 0.75 * flex) * back;                                        // atras: se hunden al doblar
-    float sf = s + 0.0008 * sin(radians(th) * 7.0);
-    float fr = pow(max(0.0, cos(6.2831853 * sf / 0.0035)), 5.0) * PesLrG((s - 0.035) / 0.014) * PesLrG(th / 35.0);
-    float cf = 0.00015 * (1.0 - 0.85 * flex) * fr;                                           // adelante: piel floja estirada
+    // (20/12 c tc7k1c, Agustin: "creo que quedaron unas arrugas viejas de las piernas que hicimos mucho antes que nunca me cerraron")
+    // FUERA el relieve dibujado del 08/11 (cuadriceps con la gota y sus surcos, banda de afuera, separacion de los isquios, rotula con su
+    // borde y hoyuelo, grasa, tuberosidad, hueco de la corva, arista de la tibia, tibial, gemelos con sus surcos): se sumaba a la pierna
+    // nueva, que ya trae esa anatomia en la malla y en thigh_nrm, y con x3 en la luz y x4 en la teselacion salian surcos y cratera
+    // falsos. Queda solo lo del visor aprobado: ligamentos, tendones y arrugas v2 de la rodilla.
+    float h = 0.0;
+    // pliegues de la pose: (20/12 b) arrugas v2 (PesLegWrinkle, las del visor); las dos lineas rectas del 08/11 quedan fuera
+    float lwOc, lwG; float hw = PesLegWrinkle(p, flex, lwOc, lwG);
     // (08/11 j) en los bordes de la malla (tobillo con la media / el botin, arriba con el short) se apaga: un surco cortado en seco se ve
     // como costura
-    float fE = smoothstep(-0.201, -0.166, s) * (1.0 - smoothstep(0.259, 0.294, s));
-    crease = (cb + cf) * fE;
-    return (h - cb - cf) * fE;
+    // (20/12) ligamentos y tendones del visor; la pierna nueva llega al tobillo: abajo se apaga recien bajo la media (s -0.40)
+    h += PesLegLig(p, flex) + PesLegTend(p, flex, act.z);
+    float fE = smoothstep(-0.400, -0.365, s) * (1.0 - smoothstep(0.259, 0.294, s));
+    crease = 0.0004 * lwOc * fE;   // (20/12 b) PesLimbRelief lo pasa a 0..1 (/ 0.0004): fondo de los pliegues sin luz de ambiente
+    return (h + hw) * fE;
 }
 
 // (08/11) cuanto del musculo TENSO hay en este punto (0..1): la piel sobre el musculo que trabaja queda tirante: algo mas de brillo,
@@ -171,7 +223,7 @@ float PesLegTense(float3 p, float3 act) {
     float s, th; PesLegFrame(p, s, th);
     float mq = PesLrWin(s, 0.02, 0.32) * PesLrG(PesLrDth(th, 5.0) / 75.0);
     float mh = PesLrWin(s, 0.03, 0.30) * PesLrG(PesLrDth(th, 180.0) / 55.0);
-    float mc = PesLrWin(s, -0.24, -0.03) * PesLrG(PesLrDth(th, 180.0) / 65.0);
+    float mc = PesLrWin(s, -0.30, -0.03) * PesLrG(PesLrDth(th, 180.0) / 65.0);   // (20/12) con el soleo de la pierna nueva
     return saturate(act.x * mq + act.y * mh + act.z * mc);
 }
 
@@ -207,6 +259,7 @@ float2 PesLimbRelief(int kind, float3 pr, float a, float3 act, float3 dPx, float
         hu = (PesHandH(p + e * eu, a, c1) - PesHandH(p - e * eu, a, c2)) / (2.0 * e);
         hv = (PesHandH(p + e * ev, a, c3) - PesHandH(p - e * ev, a, c4)) / (2.0 * e);
     } else {
+        { float lo, lg; PesLegWrinkle(p, a, lo, lg); nxy *= 1.0 + 0.5 * (lg - 1.0) * fade * saturate(gain); }   // (20/12 b) relieve de la piel de la rodilla realzado donde se junta (arrugas v2)
         h0 = PesLegH(p, a, act, c0);
         hu = (PesLegH(p + e * eu, a, act, c1) - PesLegH(p - e * eu, a, act, c2)) / (2.0 * e);
         hv = (PesLegH(p + e * ev, a, act, c3) - PesLegH(p - e * ev, a, act, c4)) / (2.0 * e);
