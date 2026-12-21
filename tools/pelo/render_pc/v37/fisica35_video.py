@@ -155,10 +155,14 @@ if CAMSIGUE:
         v['Cw']=_gf(tgx,CSU*(0.35 if v['nm']=='de cerca' else 1),axis=0)[_pd:-_pd]; v['Rw']=v['R']; v['Lw']=v['L']
         print('camara %s: la cabeza se corre del centro de la toma hasta %.0f mm'%(v['nm'],1000*np.linalg.norm(tg-v['Cw'],axis=1).max()),flush=True)
 _rotm0=prev4.rotm
+P37=os.environ.get('PRUEBA37','0')=='1'; MO=None                                  # prueba de viento por etapas: el sol gira y baja, y la piel transpira cada vez mas
+if P37: import viento37; HD=None
+if P37 or os.environ.get('SUDOR'): import sudor37; MO=sudor37.Mojado(os.path.join(os.path.dirname(os.path.abspath(__file__)),'mojado_messi.npz'))
 if PERFRAME:
     for v in views:
         _bk=dict(v['kw']); _bk['cy']+=500.0; v['bg']=prev4.render(sc,W=PW,H=PW,ss=1,**_bk).astype(np.float32)/255   # solo fondo: la toma corrida 500 m hacia arriba (corrida 50 m de costado, de perfil se veia la cabeza chiquita al fondo)
 def view_now(v,f):
+    if P37: a_,e_=viento37.sol((f+1)/FPS); v=dict(v,Lw=sunL(dict(sunAz=a_,sunEl=e_)))
     Rh,ph=HPOSE[f]; Rc=v['Rw']@Rh; Cc=(v['Cw'][f]-PIV-ph)@Rh+PIV; Lc=v['Lw']@Rh   # camara y sol pasados al espacio de la cabeza
     kw=dict(v['kw']); kw['sunEl']=float(np.degrees(np.arcsin(np.clip(Lc[1],-1,1)))); kw['sunAz']=float(np.degrees(np.arctan2(Lc[0],Lc[2])))
     kw.pop('cy'); kw.pop('cz'); kw.pop('cx',None)
@@ -185,6 +189,7 @@ FFMPEG=os.environ.get('FFMPEG','ffmpeg')
 for f in range(NF):
     if f%_cn!=_ci or os.path.exists(tmp+'/%04d.jpg'%f): continue
     XF=np.asarray(FR[f],np.float64); XF=np.where(np.arange(M)[None,:,None]<nn[:,None,None],XF,XF[np.arange(Ns),nn-1][:,None]); YF=suave(HJ(XF)); MAPAS.clear(); out=[]; t_c=time.time()
+    if MO is not None: MO.poner(sc,viento37.sudor((f+1)/FPS) if P37 else float(os.environ['SUDOR']),0,(f+1)/FPS+20)
     if CARAANIM: cara_en((f+1)/FPS+float(os.environ.get('GANI_T0','0')))
     vnow=[view_now(v0,f) for v0 in views] if PERFRAME else views
     for v in vnow:
@@ -217,8 +222,8 @@ for f in range(NF):
                 if L_>2: d.line((ox,oy,ox+dx,oy+dy),fill=col,width=3); d.ellipse((ox+dx-4,oy+dy-4,ox+dx+4,oy+dy+4),fill=col)
             d.ellipse((ox-3,oy-3,ox+3,oy+3),fill=(255,255,255))
         d.text((12,PW-50),'verde: hacia donde va la cabeza (%.1f m/s)   naranja: hacia donde la inercia empuja el pelo'%np.linalg.norm(vh),fill=(230,230,230),font=F2)
-    d.text((12,10),'%.2f s  %s'%(t,phase(t)),fill=(255,255,255),font=F1)
-    d.text((12,PW-26),'Vista previa mia (no es captura del juego). '+('La cabeza se mueve como en el gani; la camara la sigue (suave) y el sol queda fijo.' if CAMSIGUE else 'Camara y luz siguen a la cabeza: se ve cuanto se mueve el pelo respecto de ella.'),fill=(230,230,230),font=F2)
+    d.text((12,10),'%.2f s  %s'%(t,viento37.texto(t) if P37 else phase(t)),fill=(255,255,255),font=F1)
+    d.text((12,PW-26),'Vista previa mia (no es captura del juego). '+('Cabeza quieta: viento por etapas, el sol gira y baja, y la piel transpira cada vez mas.' if P37 else 'La cabeza se mueve como en el gani; la camara la sigue (suave) y el sol queda fijo.' if CAMSIGUE else 'Camara y luz siguen a la cabeza: se ve cuanto se mueve el pelo respecto de ella.'),fill=(230,230,230),font=F2)
     fr.save(tmp+'/%04d.tmp.jpg'%f,quality=92); os.replace(tmp+'/%04d.tmp.jpg'%f,tmp+'/%04d.jpg'%f)
     print('cuadro',f,NF,'%.0f s'%(time.time()-t_c),flush=True)
 if _cn>1 or any(not os.path.exists(tmp+'/%04d.jpg'%f) for f in range(NF)): sys.exit(0)   # faltan cuadros de otros procesos

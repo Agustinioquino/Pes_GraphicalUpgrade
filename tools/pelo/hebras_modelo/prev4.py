@@ -226,7 +226,7 @@ def cavidad_boca(n=1024):
     """(21/12 noche, Agustin: "mejorar el sombreado en el pliegue de la boca") cuanta luz se pierde en el fondo de los pliegues de la boca, en
     las coordenadas de la textura de la cara (igual en todas las caras): surco de la nariz a la comisura, comisuras y bajo el labio inferior.
     La malla ahi es casi lisa y el mapa de oclusion no los tiene. SURCO / COMISURA = fuerza (0 = sin esto)."""
-    k=(n,os.environ.get('SURCO','0.34'),os.environ.get('COMISURA','0.75'))
+    k=(n,os.environ.get('SURCO','0.29'),os.environ.get('COMISURA','0.75'))
     if k in _CAV: return _CAV[k]
     yy,xx=(np.mgrid[0:n,0:n].astype(np.float32)+0.5)/n; m=np.zeros((n,n),np.float32)
     pt=np.array([(.417,.478),(.408,.505),(.398,.535),(.391,.565),(.390,.595),(.396,.622)]); t=np.linspace(0,1,60); q=np.linspace(0,1,len(pt)); cu=np.polyfit(q,pt[:,0],3); cv_=np.polyfit(q,pt[:,1],3)
@@ -505,7 +505,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
         Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
     # AMBTIN: el cielo azul dejaba las sombras de la cara gris violeta; la luz que entra en la piel en sombra vuelve mas calida (balance de blancos de la camara)
-    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.09,1.0,0.86').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1.4'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.06,1.0,0.94').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -582,7 +582,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     colS=dif+spS+spE
     if drop is not None: colS=dif*(1-0.06*film-0.08*drop-0.30*rim+(0.11*alb_tr if alb_tr is not None else 0))[...,None]+(spS+spE)*(1-drop)[...,None]+spD*drop[...,None]
     # ---- pelo de hebras: R blanco en banda, TRT del color del pelo, TT a contraluz, sombra entre mechones, luz global del pelo
-    Tn=sc.Pv[t]; tl=(Tn*L).sum(-1); tv=(Tn*Vw).sum(-1); sTL=np.sqrt(np.clip(1-tl*tl,0,1)); sTV=np.sqrt(np.clip(1-tv*tv,0,1)); cR=np.clip(sTL*sTV-tl*tv,0,1); shh=sh[...,None]
+    Tn=sc.Pv[t]; _dv=float(os.environ.get('DESVIO','0.22'))
+    if _dv>0 and getattr(sc,'hmod',0)==5 and getattr(sc,'KND',None) is not None:   # costados: cada pelo apunta un poco distinto (solo para la luz); sin esto queda una franja clara recortada (igual que fisica35_video)
+        if getattr(sc,'_dvT',None) is None or len(sc._dvT)<len(F)//24+1: sc._dvT=np.random.default_rng(21).normal(0,1,(len(F)//24+1,3)).astype(np.float32)
+        wd_=ishair&~sc.PEL[t]&(sc.M[t]==1)&(sc.KND[t]!=0)&(P[...,1]>1.66); w_=np.clip((np.abs(P[...,0])-0.045)/0.015,0,1)*np.clip((1.80-P[...,1])/0.02,0,1)*wd_
+        Tn=nz(Tn+sc._dvT[t//24]*(_dv*1.2*w_)[...,None]).astype(np.float32)
+    tl=(Tn*L).sum(-1); tv=(Tn*Vw).sum(-1); sTL=np.sqrt(np.clip(1-tl*tl,0,1)); sTV=np.sqrt(np.clip(1-tv*tv,0,1)); cR=np.clip(sTL*sTV-tl*tv,0,1); shh=sh[...,None]
     difH=(np.clip(0.2+0.8*sTL,0,1)*np.clip(nl*0.55+0.45,0,1))[...,None]*shh; hc=np.clip(alb*2.2,0,1)
     TT=(np.clip(-(L*Vw).sum(-1),0,1)**3)[...,None]*np.exp(-thick[...,None]*300)*np.sqrt(hc)*1.6
     colH=hc*(difH*sunc*0.9+Ea*1.6)+(0.045*cR[...,None]**70+0.30*hc*cR[...,None]**12)*shh*sunc+TT*sunc
@@ -644,7 +649,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         hp=ishair&~ispelA if sc.hmod==5 else ishair; wA=float(np.clip((mmpx-0.06)/0.12,0,1)); G_=lambda a,s_:cv2.GaussianBlur(a.astype(np.float32),(0,0),s_)
         if hp.any():
             hf=hp.astype(np.float32); Y_=col@np.array([.2126,.7152,.0722],np.float32); mY=G_(Y_*hf,2.5)/np.maximum(G_(hf,2.5),1e-3)
-            cc=np.where(hp[...,None],col*(1-wA+wA*np.minimum(1,1.4*mY/np.maximum(Y_,1e-6)))[...,None],col); bl=cv2.GaussianBlur(cc.astype(np.float32),(0,0),0.95)
+            cc=np.where(hp[...,None],col*(1-wA+wA*np.minimum(1,1.25*mY/np.maximum(Y_,1e-6)))[...,None],col); bl=cv2.GaussianBlur(cc.astype(np.float32),(0,0),0.80)
             k_=(np.clip(G_(hf,1.2)*6,0,1)*wA*(~iseye))[...,None]; col=cc*(1-k_)+bl*k_
     full_=(P,Vw,Ea,shh,iseye,col,H)                       # (21/12 noche) cada ojo se calcula solo en su rectangulo, no en toda la imagen
     for c in EYE:
@@ -713,13 +718,16 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     gy,gx=np.mgrid[0:H0,0:W0].astype(np.float32); dc=np.stack([(gx+0.5-W0/2)/(fpx/ss),(H0/2-gy-0.5)/(fpx/ss),-np.ones_like(gx)],-1); dw=nz(dc@R); y=dw[...,1:2]
     nzg=cv2.GaussianBlur(np.random.default_rng(5).random((H0,W0)).astype(np.float32),(0,0),3)[...,None]
     bg=np.where(y>0.16,sky_rad(dw)*1.15,np.where(y>0.0,np.array([0.16,0.17,0.20],np.float32)*(0.5+1.2*nzg),np.array([0.05,0.105,0.035],np.float32)*(sunc*np.sin(el)+0.4)*(0.75+0.5*nzg)))
-    bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bgL_=bg; bg=cv2.resize(bg,(Wf,Hf),interpolation=cv2.INTER_LINEAR)[y0_:y0_+H,x0_:x0_+W]
+    bg=bg*getattr(sc,'fondok',1.0); bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bgL_=bg; bg=cv2.resize(bg,(Wf,Hf),interpolation=cv2.INTER_LINEAR)[y0_:y0_+H,x0_:x0_+W]
     col=np.where(m[...,None],col,bg)
     if getattr(sc,'_pel',None) is not None:
         ispel,cP,kP=sc._pel; sc._pel=None; ok_=(~ispel).astype(np.float32); wq=cv2.GaussianBlur(ok_,(0,0),1.5)
         under=np.stack([cv2.GaussianBlur(col[...,i]*ok_,(0,0),1.5)/np.maximum(wq,1e-4) for i in range(3)],-1)   # lo que queda debajo del pelito (piel o fondo)
         kP=np.asarray(kP,np.float32).reshape(kP.shape[:2]+(1,)) if np.ndim(kP)>=2 else np.float32(kP)
-        col=np.where(ispel[...,None],under*(1-0.35*kP)+cP*kP,col)
+        cn_=np.where(ispel[...,None],under*(1-0.35*kP)+cP*kP,col); wP=float(np.clip((mmpx-0.06)/0.08,0,1)) if os.environ.get('PELOAA','1')=='1' else 0.0
+        if wP>0:                                             # vello mas fino que un pixel: a contraluz eran puntos blancos sueltos. Se topa su brillo y se reparte entre los vecinos
+            b0_=np.where(ispel[...,None],under,col); dl_=(cn_-b0_).astype(np.float32); tp=np.abs(dl_).max(-1,keepdims=True); tope=0.30/max(wP,1e-3); dl_=dl_*np.minimum(1,tope/np.maximum(tp,1e-6)); cn_=b0_+dl_*(1-wP)+wP*cv2.GaussianBlur(dl_,(0,0),1.6)
+        col=cn_
     ry_,rx_=y0_//ss,x0_//ss; hc_,wc_=H//ss,W//ss
     hm8=np.zeros((H0,W0),np.float32); hm8[ry_:ry_+hc_,rx_:rx_+wc_]=cv2.resize((ishair&~(sc.PEL[t] if getattr(sc,'PEL',None) is not None else False)).astype(np.float32),(wc_,hc_),interpolation=cv2.INTER_AREA); sc.dbg_hm=hm8   # mascara del pelo (medir)
     out_=(aces(bgL_*expo)**(1/2.2)).astype(np.float32); col=aces(f4(col)*expo)**(1/2.2)

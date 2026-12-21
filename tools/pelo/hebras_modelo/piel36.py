@@ -29,7 +29,7 @@ Lw = G(L2, 22); L2 = L2 + ent * np.clip(Lw - L2, 0, None); ab2 = ab2 + ent[..., 
 # (21/12 noche) TONO POR ZONA: la piel no es de un solo color. Punta de la nariz y mejillas con mas sangre (rojo), frente mas amarilla (hueso cerca),
 # labios mas rojos y humedos. (u, v, radio u, radio v, dL, da, db) en Lab; valores estimados a ojo, TONO_ZONA los escala. No toca pelo ni bordes (piel).
 kz = E('TONO_ZONA', '1'); elip = lambda u, v, ru, rv: np.exp(-(((xx - u) / ru) ** 2 + ((yy - v) / rv) ** 2))
-for u, v, ru, rv, dL, da, db in ((.50, .485, .045, .035, 0, 4.0, 1.0), (.37, .47, .075, .06, 0, 3.0, .8), (.63, .47, .075, .06, 0, 3.0, .8), (.50, .235, .17, .06, .5, -1.2, 2.0), (.50, .72, .22, .09, -.8, -1.5, -.5)):
+for u, v, ru, rv, dL, da, db in ((.50, .485, .045, .035, 0, 4.0, 1.0), (.37, .47, .075, .06, 0, 3.0, .8), (.63, .47, .075, .06, 0, 3.0, .8), (.50, .235, .17, .06, .5, -1.0, 1.0), (.50, .72, .22, .09, -.8, -1.5, -.5)):
     w = elip(u, v, ru, rv) * piel * kz; L2 = L2 + w * dL; ab2 = ab2 + w[..., None] * np.float32([da, db])
 labio = np.clip(1.5 * (1 - np.sqrt(((xx - .503) / .080) ** 2 + ((yy - .620) / .031) ** 2)), 0, 1) * kz; ab2 = ab2 + labio[..., None] * np.float32([5, 1.5]); L2 = L2 + 1.5 * labio
 o = cv2.cvtColor(np.dstack([L2, ab2]).astype(np.float32), cv2.COLOR_LAB2BGR); o = np.dstack([(o * 255).round().clip(0, 255).astype(np.uint8), A]) if A.shape[-1] else (o * 255).round().clip(0, 255).astype(np.uint8)

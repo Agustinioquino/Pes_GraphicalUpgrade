@@ -2,7 +2,7 @@
 # TODO JUNTO (vista previa, NO es el juego): piel v36 (poros y aspereza por zona) + pelo v35 (fisica por zonas, 110 mil pelos, sombra y luz
 # que siguen al movimiento) + cabeza, camara y cara moviendose con el gani. Vive en codigo37\.
 #   correr_final37.py          -> SEG (4) segundos del festejo -> salida\final\movimiento37_final_render_mio.mp4 (y _lento)
-# Variables: SEG, PW (pixeles por vista, 700), TRABAJOS (procesos, 1), VIENTO=1 (rampa de viento con la cabeza quieta en vez del festejo), NOMBRE.
+# Variables: SEG, PW (pixeles por vista, 700), TRABAJOS (procesos, 1), VIENTO=1 (9 s: viento por etapas con la cabeza quieta, el sol gira y la piel transpira), NOMBRE.
 # Se puede cortar y volver a correr: sigue donde quedo. Si cambia SEG se simula de nuevo en otra carpeta.
 import sys, os, subprocess, time
 AQUI=os.path.dirname(os.path.abspath(__file__)); RAIZ=os.path.dirname(AQUI); DAT=os.environ.get('PESR') or os.path.join(RAIZ,'datos'); PY=sys.executable; T=os.path.join(DAT,'v37')
@@ -13,9 +13,9 @@ subprocess.run([PY,os.path.join(AQUI,'correr37.py'),'preparar'],env=E,check=True
 s34=d('tmp/mr/strands_v34.npz')
 if not os.path.exists(s34): subprocess.run([PY,os.path.join(AQUI,'groom34.py'),d('tmp/mr/strands_v24.npz'),s34],env=E,check=True)
 for k,v in dict(STR=s34,FILL=os.path.join(T,'fill_v36.npz'),FACETEX=os.path.join(T,'face_bsm_v35.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
-    IRISTEX=os.path.join(T,'iris_messi_oscuro_1024.png'),SSSJ='1',PORES='1',PORESK='0.9',KCE='2.0',PHEO_BAR='0.40',GRIS_BAR='0.12',EARSAT='0.88',GPU='1',TURBF='0.5',BRISA='0.8',RAFAGA='1.5',MEZCLA='0.45').items(): E.setdefault(k,v)
-vi=os.environ.get('VIENTO')=='1'; seg=os.environ.get('SEG','4'); pw=E.setdefault('PW','700'); n=int(os.environ.get('TRABAJOS','1')); nom=os.environ.get('NOMBRE') or ('viento' if vi else 'movimiento')
-if vi: E.update(WIND_TEST='1',RAMPA='1')
+    IRISTEX=os.path.join(T,'iris_messi_oscuro_1024.png'),SSSJ='1',PORES='1',PORESK='0.9',KCE='2.0',PHEO_BAR='0.40',GRIS_BAR='0.07',EARSAT='0.88',GPU='1',TURBF='0.5',BRISA='0.8',RAFAGA='1.5',MEZCLA='0.45').items(): E.setdefault(k,v)
+vi=os.environ.get('VIENTO')=='1'; seg=os.environ.get('SEG','9' if vi else '4'); pw=E.setdefault('PW','700'); n=int(os.environ.get('TRABAJOS','1')); nom=os.environ.get('NOMBRE') or ('viento' if vi else 'movimiento')
+if vi: E.update(WIND_TEST='1',PRUEBA37='1'); E.setdefault('VISTAS','tres cuartos,de cerca')          # viento por etapas (viento37.py), sol que gira y sudor
 else: E.setdefault('HEAD_GANI',d('tmp/gani/dml_end_timeup01_win_hug01_sub01.gani'))
 nom+='37'; SIM=os.path.join(SAL,'sim_%s_%ss'%(nom,seg)); vieja=os.path.join(SAL,'sim_%s_%ss'%(nom[:-2],seg)); os.makedirs(SIM,exist_ok=True)
 if os.path.exists(os.path.join(vieja,'listo.txt')) and not os.path.exists(os.path.join(SIM,'listo.txt')):          # la fisica no cambio: se reusa la que ya esta hecha
