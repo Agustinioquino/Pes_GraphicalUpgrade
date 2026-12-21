@@ -139,6 +139,9 @@ for nm, fuentes in FUENTE.items():
 # mallas de la pierna sobre body.skl (pierna abierta ~7 grados, tobillo 0.194, 0.107, 0.041): se lleva a la pose de las mallas con
 # la inversa de la correccion de la canilla (animar.CORR) y va rigido al hueso del pie (sin doblez de la punta).
 BOTIN = os.environ.get('BOTIN', '/mnt/project-files/body_mod/botines/k0051/')
+FORMA_PNG = os.environ.get('TEX_DIR', '/home/user/w/piernas/modelo/tex/') + 'forma_color.png'
+if os.path.exists(FORMA_PNG):       # (21/12) detalle de la forma aparte, para el control "Detalle horneado" del visor
+    Image.open(FORMA_PNG).convert('RGB').save(O + 'piel_forma.webp', quality=96, method=4); print('piel_forma', os.path.getsize(O + 'piel_forma.webp') >> 10, 'KB')
 if os.path.exists(BOTIN + 'boots.fmdl'):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import animar

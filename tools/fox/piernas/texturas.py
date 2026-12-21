@@ -62,6 +62,44 @@ def igualar_costura(arr, mask, ancho=160, adentro=8):
     dist, (iy, ix) = distance_transform_edt(~hit, return_indices=True)
     w = np.clip(1 - dist / ancho, 0, 1); w = (w * w * (3 - 2 * w)).astype(np.float32)
     return arr + S[iy, ix] * w[..., None]
+def micro_costura(MI, mask, w0=60.0, w1=150.0):
+    """(21/12 10:30, Agustin, capturas de normales / mapa normal / relieve en gris de atras del muslo: "se ve la costura lo que afecta al
+    resultado final") el detalle fino de Konami (lineas cruzadas, poros) esta sintetizado en el espacio de la UV: las dos orillas de la
+    costura (atras de la pierna) no son paralelas en la UV (la isla es una cuna), asi que el rayado llegaba a la costura con otra
+    direccion y otra fase de cada lado = linea a lo largo de la pierna. Ahora, a menos de w0 texels de la costura, el detalle se lee de
+    UNA sola tira continua que cruza la costura (s = largo a lo largo de la costura, T = distancia con signo: + de un lado, - del
+    otro) y se funde con el de la UV entre w0 y w1. Los gradientes se giran a la UV de cada orilla."""
+    from scipy.ndimage import map_coordinates
+    n = mask.shape[0]; E, Dv, Sv, Sa, Sg = [], [], [], [], []
+    for P, uv, D in leg_parts('B')[0]:
+        k = np.arange(0, len(uv) - 1 + 1e-9, 0.02); i0 = np.minimum(k.astype(int), len(uv) - 2); f = (k - i0)[:, None]; arc = None
+        for c0, c1, sg in ((0, 1, 1.0), (-1, -2, -1.0)):
+            e = (uv[i0, c0] * (1 - f) + uv[i0 + 1, c0] * f) * n; q = (uv[i0, c1] * (1 - f) + uv[i0 + 1, c1] * f) * n
+            sh = np.gradient(e, axis=0); sh /= np.maximum(np.linalg.norm(sh, axis=1, keepdims=True), 1e-9)
+            d = q - e; d = d - (d * sh).sum(1, keepdims=True) * sh; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+            if arc is None: arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(e, axis=0), axis=1))])   # la otra orilla usa el mismo largo
+            E.append(e); Dv.append(d); Sv.append(sh); Sa.append(arc); Sg.append(np.full(len(e), sg))
+    E, Dv, Sv, Sa, Sg = (np.concatenate(x) for x in (E, Dv, Sv, Sa, Sg))
+    ids = np.full((n, n), -1, np.int32)
+    ids[np.clip(np.round(E[:, 1]).astype(int), 0, n - 1), np.clip(np.round(E[:, 0]).astype(int), 0, n - 1)] = np.arange(len(E))
+    dist, (iy, ix) = distance_transform_edt(ids < 0, return_indices=True)
+    sel = mask & (dist < w1); ys_, xs_ = np.where(sel); m = ids[iy[sel], ix[sel]]; del iy, ix
+    rel = np.stack([xs_, ys_], 1) - E[m]; t = np.maximum((rel * Dv[m]).sum(1), 0.0); sv = Sa[m] + (rel * Sv[m]).sum(1)
+    w = np.clip((w1 - dist[sel]) / (w1 - w0), 0, 1); w = w * w * (3 - 2 * w); kn = 1.0 / np.sqrt(w * w + (1 - w) ** 2)
+    rows = np.where(mask.any(1))[0]; R0, H = rows.min() + 8, rows.max() - rows.min() - 16
+    co = [R0 + np.mod(sv, H), n / 2.0 + Sg[m] * t]
+    that = Dv[m] * Sg[m][:, None]; sh = Sv[m]
+    lee = lambda a: map_coordinates(a, co, order=1, mode='nearest')
+    out = {k: np.array(MI[k], np.float32) for k in ('gu', 'gv', 'R', 'G', 'C')}
+    gt, gs = lee(out['gu']), lee(out['gv'])
+    out['gu'][sel] = (w * (gt * that[:, 0] + gs * sh[:, 0]) + (1 - w) * out['gu'][sel]) * kn
+    out['gv'][sel] = (w * (gt * that[:, 1] + gs * sh[:, 1]) + (1 - w) * out['gv'][sel]) * kn
+    for k in ('R', 'G'):
+        out[k][sel] = (w * lee(out[k]) + (1 - w) * out[k][sel]) * kn
+    for c in range(3):
+        cc = out['C'][..., c]; cc[sel] = (w * lee(cc) + (1 - w) * cc[sel]) * kn
+    print('micro en la costura: %d texels en la tira continua' % int((w > 0.5).sum()))
+    return out
 if __name__ == '__main__':
     d = np.load('bake_%d.npz' % N); col = d['col'].astype(np.float32); nrm = d['nrm'].astype(np.float32); mask = d['mask']
     # zona de la rodilla (y 0.49-0.63 entera, se apaga hacia 0.45 y 0.67): donde se conserva detalle real del escaneo
@@ -274,6 +312,7 @@ if __name__ == '__main__':
     # 4c) (15/12 v3, Agustin: "en el original se percibe cierto efecto de lineas en la piel o poros") detalle fino REAL de la piel
     #     de Konami (micro_pierna.py: lineas cruzadas, poros) sintetizado en la UV nueva; el del escaneo (vello) queda a la mitad
     MI = np.load('micro_%d.npz' % N) if os.path.exists('micro_%d.npz' % N) else None
+    if MI is not None and os.environ.get('MICRO_COSTURA', '1') == '1': MI = micro_costura(MI, mask)
     KMI = float(os.environ.get('MICRO_K', '1.0'))
     # (19/12, Agustin: "textura de atras de la rodilla le falta detalle") donde el escaneo no traia detalle (corva, cara de adentro del
     # muslo: zonas que el escaner veia mal) el detalle fino de Konami va hasta al doble, asi no quedan parches lisos
@@ -395,7 +434,16 @@ if __name__ == '__main__':
         # (19/12) variacion de la piel igual a la de Konami del mismo tono (antes la mitad: piel plana y gris con la sombra horneada)
         # (21/12 09:22) el color (a, b) fino ya no se sube para igualar a Konami (tope 1.0; la luminancia sigue hasta 1.6)
         T = (base - lo_) * np.minimum(np.clip(ks / bs, 0.6, 1.6), np.array([1.6, 1.0, 1.0])) + (lo_ - bm) * np.clip(ks / bs, 0.6, 1.0) + km
-        if FORMA_D is not None: T = T + FORMA_D
+        if FORMA_D is not None:
+            if os.environ.get('FORMA_APARTE', '0') == '1':
+                # (21/12 10:35, Agustin: "un slider [en el visor] para subir o bajar los detalles horneados") para el VISOR la forma no se
+                # hornea en el color: va aparte como cociente (con forma / sin forma, en log, 0.5 = nada, +-0.35) a 2048 = forma_color.png
+                # y el visor la multiplica con su control. Para el JUEGO se hornea adentro (FORMA_APARTE=0) con FORMA_K = 0.84 x control.
+                if t == TONOS[0] or t == 3:
+                    q_ = np.log(np.maximum(lab2rgb(T + FORMA_D), 1e-3) / np.maximum(lab2rgb(T), 1e-3)) / 0.35
+                    q_ = np.where(mask[..., None], np.clip(q_ * 0.5 + 0.5, 0, 1), 0.5).astype(np.float32)
+                    Image.fromarray((q_.reshape(2048, 2, 2048, 2, 3).mean((1, 3)) * 255 + 0.5).astype(np.uint8)).save(out + 'forma_color.png'); del q_
+            else: T = T + FORMA_D
         if t == 3: print('escala de variacion (L a b)', np.round(ks / bs, 2))
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * (KMI * kb)[..., None]), 0, 1)   # poros y lineas en el color
