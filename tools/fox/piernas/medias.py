@@ -180,6 +180,7 @@ def side_sock(side, ln, sockm, tobm=None):
         PLACA[side] = (np.array(Vp), np.array(Fp))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
     KH, KG, KT, CAI = CALCE[ln]
+    if VARIANTE == 'cortes': KG *= 1.4           # (21/12 08:43) la de cortes, mas holgada como la larga: la piel asomaba por la tela entre los cortes
     X = X + KH * (BR - X)
     sm = gaussian_filter(X, (1.6, 1.6), mode=('nearest', 'wrap'))      # (21/12 06:30, Agustin: "no se percibe la canillera por debajo") antes (2.5, 2.0)
     tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016 * KG
@@ -251,6 +252,15 @@ def side_sock(side, ln, sockm, tobm=None):
     P = np.array(P)
     if VARIANTE == 'cortes' and ln == 'middle':
         P, M_ = cortar(P, ys, TF, len(ys)); HOYO[side] = np.concatenate([M_, M_[:, :1]], 1)
+        # (21/12 08:43, Agustin: "lo mismo pasa con la media con cortes" = la pierna atraviesa en animaciones) el borde del corte quedaba
+        # pegado a la piel (0.8-2 mm): al doblar asomaba la piel por la tela del borde y el agujero se leia como un parche pintado. Ahora
+        # el borde cortado se levanta 1.2 mm (la tela cortada se abre y queda un canto con grosor) y la tela de alrededor 0.6 mm.
+        from scipy.ndimage import binary_dilation as _bd
+        nrw = len(ys); hm = M_[:nrw] >= 0; vec = np.zeros(hm.shape)
+        r1 = _bd(hm, structure=np.ones((3, 3)), iterations=1) & ~hm; r2 = _bd(hm, structure=np.ones((3, 3)), iterations=3) & ~hm & ~r1
+        vec[hm] = 1.2e-3; vec[r1] = 0.8e-3; vec[r2] = 0.4e-3
+        ctr_ = P[:nrw].mean(1, keepdims=True); rd = P[:nrw] - ctr_; rd[..., 1] = 0; rd /= np.linalg.norm(rd, axis=2, keepdims=True) + 1e-12
+        P[:nrw] = P[:nrw] + rd * vec[..., None]
     P = np.concatenate([P, P[:, :1]], 1)          # columna repetida (costura de la UV)
     return P, th, seam, np.repeat(np.concatenate([ys, [T, T, T - 0.010]])[:, None], NS + 1, 1)
 _KT = []

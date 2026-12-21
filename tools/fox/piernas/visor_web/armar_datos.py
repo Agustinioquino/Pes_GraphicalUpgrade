@@ -163,6 +163,12 @@ if os.path.exists(_cp):
     _I = np.zeros((len(_V), 4), np.uint8); _W = np.zeros((len(_V), 4), np.uint8); _W[:, 0] = 255
     _I[:, 0] = np.where(_g['lado'] > 0, huesos.index('sk_leg_l'), huesos.index('sk_leg_r'))
     parts['canillera'] = dict(P=_V.astype(np.float32), N=_N.astype(np.float32), T=_T.astype(np.float32), B=np.cross(_N, _T).astype(np.float32), UV=np.zeros((len(_V), 2), np.float32), F=_F.reshape(-1), I=_I, W=_W)
+    # (21/12 08:43, Agustin: "la canillera atraviesa la media y la pierna en animaciones") antes rigida a la canilla (sk_leg): al doblar
+    # la rodilla / el tobillo la piel y la media se mueven con sus pesos y la placa no. Ahora cada vertice de la placa toma los pesos y
+    # el empuje de musculo (SG) del vertice de pierna mas cercano: se mueve igual que la piel que tiene debajo (y que la media encima).
+    _pl = parts['pierna']; _kdP = _KD(np.asarray(_pl['P'], np.float64)); _dd, _ii = _kdP.query(_V.astype(np.float64))
+    parts['canillera'].update(I=np.asarray(_pl['I'])[_ii].astype(np.uint8), W=np.asarray(_pl['W'])[_ii].astype(np.uint8), SG=leg['SG'][_ii])
+    print('canillera: pesos de la pierna, dist max mm', round(float(_dd.max()) * 1000, 1))
 json.dump(huesos, open('/tmp/uv/huesos_visor.json', 'w')); print('huesos', len(huesos))
 blob = bytearray(); meta = {}
 for nm, d in parts.items():
