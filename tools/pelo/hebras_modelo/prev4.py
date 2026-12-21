@@ -21,7 +21,14 @@ def prep(sc):
     sc.gAlb=alb; sc.gN=nz(sc.N[F].mean(1)).astype(np.float32); sc.gC=sc.V[F].mean(1); sc.gH=(M==1)
 def vogel(i,n): return np.float32(np.sqrt((i+0.5)/n)), np.float32(i*2.3999632)
 def rmn(zl,x,y): return cv2.remap(zl,x.astype(np.float32),y.astype(np.float32),cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT,borderValue=-1e9)
+def pcf(zl,x,y,zr):                                       # (21/12) PCF bilineal: compara 4 texeles y mezcla (borde limpio, sin escalones)
+    x=x-0.5; y=y-0.5; x0=np.floor(x); y0=np.floor(y); fx=(x-x0).astype(np.float32); fy=(y-y0).astype(np.float32); H_,W_=zl.shape
+    def z(ix,iy):
+        ok=(ix>=0)&(ix<W_)&(iy>=0)&(iy<H_); return np.where(ok,zl[np.clip(iy,0,H_-1).astype(np.int32),np.clip(ix,0,W_-1).astype(np.int32)],-1e9)
+    a=(z(x0,y0)<=zr); b=(z(x0+1,y0)<=zr); c=(z(x0,y0+1)<=zr); d=(z(x0+1,y0+1)<=zr)
+    return (a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+d*fx)*fy
 def pcss(zl,lx,ly,lz,nl,sfp,rot):
+    if os.environ.get('PCF','1')=='1': return pcss2(zl,lx,ly,lz,nl,sfp,rot)
     bias=(0.0009+0.0016*(1-np.clip(nl,0,1))).astype(np.float32); zs=np.zeros(lz.shape,np.float32); cn=np.zeros(lz.shape,np.float32)
     for i in range(12):                                   # 1: a que distancia esta lo que tapa el sol
         r,a=vogel(i,12); zz=rmn(zl,lx+np.cos(rot+a)*r*10,ly+np.sin(rot+a)*r*10); b=zz>lz+bias; zs+=np.where(b,zz,0); cn+=b
@@ -29,6 +36,15 @@ def pcss(zl,lx,ly,lz,nl,sfp,rot):
     for i in range(20):                                   # 2: penumbra = distancia x tamano del sol
         r,a=vogel(i,20); zz=rmn(zl,lx+np.cos(rot+a+1.3)*r*w,ly+np.sin(rot+a+1.3)*r*w); sh+=(zz<=lz+bias)
     return sh/20
+SHIRT=None if os.environ.get('SHIRT','0.62,0.68,0.74')=='0' else np.array([float(x) for x in os.environ.get('SHIRT','0.62,0.68,0.74').split(',')],np.float32); SHIRTR=float(os.environ.get('SHIRTR','0.26'))
+def pcss2(zl,lx,ly,lz,nl,sfp,rot):
+    bias=(0.0009+0.0016*(1-np.clip(nl,0,1))).astype(np.float32); zs=np.zeros(lz.shape,np.float32); cn=np.zeros(lz.shape,np.float32)
+    for i in range(16):
+        r,a=vogel(i,16); zz=rmn(zl,lx+np.cos(rot+a)*r*12,ly+np.sin(rot+a)*r*12); b=zz>lz+bias; zs+=np.where(b,zz,0); cn+=b
+    d=np.where(cn>0,zs/np.maximum(cn,1)-lz,0); w=np.clip(d*SUNANG*sfp,1.0,18).astype(np.float32); sh=np.zeros(lz.shape,np.float32); N_=32
+    for i in range(N_):
+        r,a=vogel(i,N_); sh+=pcf(zl,lx+np.cos(rot+a+1.3)*r*w,ly+np.sin(rot+a+1.3)*r*w,lz+bias)
+    return sh/N_
 def gi(sc,P,N,msk,L,sunc,sunEl,litf,nray=48):
     idx=np.nonzero(msk.ravel())[0]; p=P.reshape(-1,3)[idx]; n=N.reshape(-1,3)[idx]; K=len(idx); E=np.zeros((K,3),np.float32); rng=np.random.default_rng(3)
     a=np.where(np.abs(n[:,1:2])<0.9,np.array([[0,1.0,0]]),np.array([[1.0,0,0]])); t=nz(np.cross(a,n)); b=np.cross(n,t)
@@ -37,6 +53,14 @@ def gi(sc,P,N,msk,L,sunc,sunEl,litf,nray=48):
         u1=(r+rng.random(K))/nray; ph=2*np.pi*(ph0+r*0.6180339887); rr=np.sqrt(u1); d=t*(rr*np.cos(ph))[:,None]+b*(rr*np.sin(ph))[:,None]+n*np.sqrt(1-u1)[:,None]
         tri=sc.gr.intersects_first(o,d); hit=tri>=0
         Lr=np.where(d[:,1:2]>=0,sky_rad(d),Lg).astype(np.float32)
+        if SHIRT is not None:
+            # (21/12, comparado con Lumen / juegos AAA y fotos: la sombra salia 3-4 veces mas oscura) debajo de la cara estan los hombros y el
+            # pecho con la camiseta (blanca / celeste de Argentina): rebota el sol hacia la papada, la nariz por debajo y el lado en sombra.
+            # Hombros = disco en y = 1.47 m, radio SHIRTR alrededor del cuello; el sol le llega casi siempre (salvo la sombra de la cabeza).
+            dn=d[:,1]<-0.05; tt_=np.where(dn,(1.47-p[:,1])/np.minimum(d[:,1],-0.05),1e9); hx=p[:,0]+d[:,0]*tt_; hz=p[:,2]+d[:,2]*tt_-0.0
+            onS=dn&(hx*hx+hz*hz<SHIRTR*SHIRTR)&(tt_<0.6)
+            Ls=SHIRT*(sunc*max(np.sin(np.deg2rad(sunEl)),0.0)*0.85+eup*0.9)      # misma convencion que el pasto y gi(): radiancia = albedo x (sol x cos + cielo); antes /pi = 3 veces menos
+            Lr=np.where(onS[:,None],Ls[None,:],Lr).astype(np.float32)
         if hit.any():
             h=tri[hit]; c=sc.gC[h]; nh=sc.gN[h]@L; nh=np.where(sc.gH[h],np.abs(nh)*0.6,np.clip(nh,0,1)); Lr[hit]=sc.gAlb[h]*(sunc*(nh*litf(c))[:,None]+ambh)
         E+=Lr
@@ -403,7 +427,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     # (21/12, Agustin: "la sombra con penumbra") PENUMBRA CON COLOR en la piel (Jimenez 2015 / Activision): la luz del sol entra por el lado
     # iluminado y sale 1-2 mm adentro de la sombra, mas el rojo que el azul: el borde de la sombra es ancho y rojizo, no un corte (la sombra
     # de la mandibula sobre el cuello salia casi dura). PEN = ancho en mm por canal (R,G,B); PEN=0 = sin esto.
-    _pen=[float(x) for x in os.environ.get('PEN','1.6,0.9,0.55').split(',')]
+    _pen=[float(x) for x in os.environ.get('PEN','2.6,1.4,0.8').split(',')]
     if max(_pen)>0: s1=np.stack([np.where(isskin,mblur(s1,skf,pw_/mmpx),s1) if pw_>0 else s1 for pw_ in _pen],-1)
     else: s1=s1[...,None]
     E=np.clip(nlC,0,1)*s1*sunc if not h5 else np.clip(nlC,0,1)*s1*Tsk*sunc
@@ -421,7 +445,16 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         thT=cv2.remap(sc.own[...,0],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)**2*30.0
         trans=trans*(1-np.clip((thT-12.0)/12.0,0,1))[...,None]        # 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
     trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
-    a2=np.sqrt(alb); X=(E+Ea+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    if os.environ.get('MULTIREB','1')=='1':
+        # (21/12, comparado con juegos AAA: COD / GTAO multi rebote, Jimenez 2016) la luz que entra en la sombra rebota VARIAS veces piel contra
+        # piel (gi() calcula un solo rebote): donde la piel se tapa a si misma (v baja: debajo de la nariz, cuencas, papada) vuelve mas luz y mas
+        # roja, porque la piel refleja mas rojo que azul. v = luz ambiente / la que veria sin nada alrededor; v' = curva con el albedo por canal.
+        eup_=(0.5*(SKYZ+SKYH)*0.8).astype(np.float32); Lgr_=(GRASS*(sunc*max(np.sin(np.deg2rad(sunEl)),0.0)+eup_)).astype(np.float32)
+        Eop=np.where((N[...,1:2]>0),eup_*(0.5+0.5*N[...,1:2]),eup_*0.5+(Lgr_-eup_*0.5)*np.clip(-N[...,1:2],0,1)).astype(np.float32)
+        vv=np.clip((Ea@np.array([0.3,0.59,0.11],np.float32))/np.maximum(Eop@np.array([0.3,0.59,0.11],np.float32),1e-4),0.02,1)[...,None]
+        rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
+        Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','1'))+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -552,8 +585,20 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         d=nz(P-c); me=iseye&(np.linalg.norm(P-c,axis=-1)<ER*1.05)
         if not me.any(): continue
         g=nz(np.array([0.0,-0.03,1.0])); ct=(d*g).sum(-1); ex=d[...,0]-g[0]*ct; ey=d[...,1]-g[1]*ct; rr=np.sqrt(ex*ex+ey*ey)/0.49
-        ir=bil(sc.iris,(0.5+ex/0.49*0.235).astype(np.float32),(0.5-ey/0.49*0.235).astype(np.float32)).astype(np.float32)/255
-        ir=ir**2.2*1.6; scl=np.array([0.80,0.74,0.70],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        exI,eyI=ex,ey
+        if os.environ.get('IRISREF','1')=='1':
+            # (21/12, Agustin: "los ojos no me convencen, el color"; comparado con Unreal / Unity HDRP: ojo de DOS capas) el iris es un disco plano
+            # ~2.4 mm detras de la cornea (camara anterior, IOR 1.376): se mira a traves de la cornea, que lo refracta. Se corre al girar el ojo
+            # respecto del reflejo y del borde (profundidad), en vez de estar pintado sobre la bola. Plano del iris a IRISD radios del centro.
+            eta=1/1.376; ci=np.clip((d*Vw).sum(-1),0,1); kk=1-eta*eta*(1-ci*ci); tr=-eta*Vw+(eta*ci-np.sqrt(np.maximum(kk,0)))[...,None]*d
+            tz=(tr*g).sum(-1); tx=tr[...,0]-g[0]*tz; ty=tr[...,1]-g[1]*tz; zi=float(os.environ.get('IRISD','0.80'))
+            sI=np.clip((ct-zi)/np.maximum(-tz,0.25),0,0.6); exI=ex+sI*tx; eyI=ey+sI*ty
+        ir=bil(sc.iris,(0.5+exI/0.49*0.235).astype(np.float32),(0.5-eyI/0.49*0.235).astype(np.float32)).astype(np.float32)/255
+        ir=ir**2.2*1.6
+        if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
+            rrI=np.sqrt(exI*exI+eyI*eyI)/0.49; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
+            ir=ir*(1-np.clip(lb,0,0.75))[...,None]
+        scl=np.array([0.80,0.74,0.70],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
         k=np.clip((1.02-rr)/0.06,0,1)[...,None]*(ct>0)[...,None]; base=scl*(1-k)+ir*k*(1-0.35*np.clip((rr-0.9)/0.1,0,1))[...,None]
         ne=np.clip((d*L).sum(-1),0,1); he=np.clip((d*nz(Vw+L)).sum(-1),0,1); re=2*(d*Vw).sum(-1,keepdims=True)*d-Vw
         if getattr(sc,'ojos',1):      # (15/12, Agustin: "mejorar el sombreado de los ojos y su oclusion") el ojo no es una bola blanca suelta: esta hundido entre los parpados
