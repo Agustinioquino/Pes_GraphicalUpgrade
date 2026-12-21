@@ -606,6 +606,63 @@ float3 pesRestFollow(float3 pb, float sw)
 }
 // (25/10 b) las costuras (escote, punos, cintura: el mod las sujeta con pin alto) no se corren: el cuello y los punos son mallas
 // aparte que siguen al esqueleto sin la musculatura, y si la tela de la costura se corria quedaba separada del cuello
+// (21/12 vsm0dc, Agustin: "el collar con el shirt de messi ... con las fisicas se ve el corte") ANILLO DEL ESCOTE: los cuellos del
+// juego (collar_NNN) se sueldan a este anillo de 40 puntos de shirt_out (pose de armado, igual en Konami, Argentina y Messi) y siguen
+// al esqueleto sin fisica. La franja de arriba del escote (s_tH1, radio 11 cm) no alcanzaba el frente en V / T del escote (17 cm mas
+// abajo y a 14-15 cm del eje): ahi la tela simulada se separaba del cuello. Ahora la costura se mide por distancia a este anillo.
+static const float3 kPesNeckRing[40] = {
+    float3(0.0702, 1.5334, -0.0419),
+    float3(0.0956, 1.5336, -0.0343),
+    float3(0.1044, 1.5484, -0.0069),
+    float3(0.1062, 1.5484, 0.0182),
+    float3(0.1074, 1.5397, 0.0336),
+    float3(0.1079, 1.5297, 0.0498),
+    float3(0.1073, 1.5141, 0.0689),
+    float3(0.1069, 1.4952, 0.0874),
+    float3(0.1064, 1.4813, 0.1034),
+    float3(0.0784, 1.4845, 0.1086),
+    float3(0.0542, 1.4835, 0.1172),
+    float3(0.0529, 1.4689, 0.1269),
+    float3(0.0514, 1.4484, 0.1401),
+    float3(0.0506, 1.4240, 0.1540),
+    float3(0.0500, 1.4001, 0.1649),
+    float3(0.0492, 1.3747, 0.1732),
+    float3(0.0253, 1.3760, 0.1740),
+    float3(0.0012, 1.3756, 0.1731),
+    float3(-0.0234, 1.3748, 0.1704),
+    float3(-0.0503, 1.3741, 0.1709),
+    float3(-0.0505, 1.3989, 0.1630),
+    float3(-0.0507, 1.4227, 0.1515),
+    float3(-0.0515, 1.4480, 0.1382),
+    float3(-0.0523, 1.4695, 0.1270),
+    float3(-0.0535, 1.4859, 0.1174),
+    float3(-0.0766, 1.4849, 0.1078),
+    float3(-0.1051, 1.4798, 0.1003),
+    float3(-0.1064, 1.4980, 0.0869),
+    float3(-0.1077, 1.5158, 0.0663),
+    float3(-0.1091, 1.5308, 0.0493),
+    float3(-0.1097, 1.5411, 0.0322),
+    float3(-0.1103, 1.5482, 0.0150),
+    float3(-0.1062, 1.5447, -0.0098),
+    float3(-0.0976, 1.5307, -0.0338),
+    float3(-0.0718, 1.5332, -0.0407),
+    float3(-0.0490, 1.5346, -0.0448),
+    float3(-0.0238, 1.5348, -0.0452),
+    float3(-0.0001, 1.5339, -0.0448),
+    float3(0.0234, 1.5332, -0.0441),
+    float3(0.0475, 1.5336, -0.0443)
+};
+float pesNeckRingK(float3 b, float w)   // 1 sobre el anillo, 0 a mas de w (m)
+{
+    if (b.y < 1.30 || b.y > 1.60 || abs(b.x) > 0.16) return 0.0;
+    float d = 1e9;
+    [loop] for (uint i = 0; i < 40; ++i) {
+        float3 a = kPesNeckRing[i], c = kPesNeckRing[(i + 1) % 40], ab = c - a;
+        float t = saturate(dot(b - a, ab) / max(dot(ab, ab), 1e-8));
+        d = min(d, length(b - (a + ab * t)));
+    }
+    return 1.0 - smoothstep(0.006, max(w, 0.012), d);
+}
 float pesPinRest(ParticleRest r) { return (PES_IS_COLLAR || PES_CLOTH_OFF) ? 1.0 : ((s_flags & 256) ? float((r.skin.w >> 2) & 63) / 63.0 : r.posPin.w); }
 float pesSeamFade(float pin) { return 1.0 - smoothstep(0.25, 0.85, pin); }
 float3 pesMusOf(ParticleRest r) { return pesRestFollow(r.posPin.xyz, g_legCount > 0 ? 0.0 : float((r.skin.w >> 8) & 255) / 255.0) * pesSeamFade(pesPinRest(r)); }
@@ -1391,9 +1448,12 @@ void collideParticle(uint p, float t, float h, float hh, inout float3 xPrev, ino
                 float radS = length(rl - s_tUp * hS);
                 if (radS < PES_NECK_RADIUS) seamK = smoothstep(s_tH1 - wS * 1.5, s_tH1 - wS * 0.3, hS);
             }
+            // (21/12) anillo del escote: todo el borde (tambien el frente en V / T), apuntando al reposo SIN correr (donde esta el cuello)
+            float ringK = (PES_IS_JACKET || PES_IS_BIBW) ? 0.0 : pesNeckRingK(g_rest[p].posPin.xyz, wS);
+            seamK = max(seamK, ringK);
             seamK = saturate(seamK * PES_SEAM_LOCK);
             if (seamK > 0.001) {
-                float3 dS = (restB - x) * seamK;   // (27/10) el reposo corrido afuera de la piel: la costura no mete la tela en el cuerpo
+                float3 dS = (lerp(restB, rest1, ringK) - x) * seamK;   // (27/10) el reposo corrido afuera de la piel: la costura no mete la tela en el cuerpo
                 x += dS; xPrev += dS;
             }
         }
