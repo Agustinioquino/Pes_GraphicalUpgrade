@@ -14,8 +14,18 @@ def sky_rad(d):
     h=(np.clip(1-d[...,1],0,1)**3)[...,None]; k=np.clip((d[...,1:2]-0.10)/0.18,0,1); k=k*k*(3-2*k); return (SKYZ*(1-h)+SKYH*h)*k+STANDS*(1-k)      # tribuna hasta ~15 grados sobre el horizonte
 def env_rad(d,Lg):                                    # entorno para reflejos asperos: el horizonte no es un corte
     k=np.clip((d[...,1:2]+0.22)/0.44,0,1); k=k*k*(3-2*k); return sky_rad(np.concatenate([d[...,:1],np.maximum(d[...,1:2],0.0),d[...,2:]],-1))*k+Lg*(1-k)
+def sin_moreton(T,k):
+    """(21/12, 8 luces: "mancha gris tipo moreton bajo un ojo") la textura de la cara trae pintada una mancha gris violeta debajo de cada ojo: ahi toma el tono de
+    la piel de al lado (pomulo de arriba) y parte de su claridad. Conserva el detalle fino. UV de la cara de Messi."""
+    h,w=T.shape[:2]; a=cv2.cvtColor(T[...,:3].astype(np.float32)/255,cv2.COLOR_RGB2LAB); lo=cv2.resize(cv2.GaussianBlur(cv2.resize(a,(512,512),interpolation=cv2.INTER_AREA),(0,0),5),(w,h),interpolation=cv2.INTER_LINEAR); yy,xx=np.mgrid[0:h,0:w].astype(np.float32); xx=xx/w; yy=yy/h; m=np.zeros((h,w),np.float32)
+    ref=np.median(np.concatenate([lo[int(.435*h):int(.455*h),int(x*w):int((x+.05)*w)].reshape(-1,3) for x in (.29,.655)]),0)
+    for cx,cy in ((.385,.402),(.605,.404)): m=np.maximum(m,np.exp(-(np.maximum(np.hypot((xx-cx)/.075,(yy-cy)/.030)-.55,0)/.40)**2))
+    m*=np.clip((yy-.380)/.012,0,1); d=ref-lo; d[...,0]=np.maximum(d[...,0],0)*0.55; d[...,1]=np.maximum(d[...,1],0)*0.8; d[...,2]=np.maximum(d[...,2],0)*0.9; b=np.clip(cv2.cvtColor(a+d*(k*m)[...,None],cv2.COLOR_LAB2RGB),0,1)*255
+    T=T.copy(); T[...,:3]=np.round(b).astype(T.dtype); return T
 def prep(sc):
     from trimesh.ray.ray_pyembree import RayMeshIntersector
+    km=float(os.environ.get('MORETON','1'))
+    if km>0 and not getattr(sc,'_sinm',False): sc._sinm=True; sc.face=np.ascontiguousarray(sin_moreton(sc.face,km))
     keep=np.nonzero(sc.K!=2)[0]; F=sc.F[keep]; sc.gm=trimesh.Trimesh(sc.V,F,process=False); sc.gr=RayMeshIntersector(sc.gm)
     cu=sc.UV[F].mean(1).astype(np.float32); cu2=sc.UV2[F].mean(1).astype(np.float32); M=sc.M[keep]
     px=lambda T,u:T[np.clip((u[:,1]*T.shape[0]).astype(int),0,T.shape[0]-1),np.clip((u[:,0]*T.shape[1]).astype(int),0,T.shape[1]-1),:3]; a0=px(sc.face,cu); a1=px(sc.hair2,cu2)
@@ -745,8 +755,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 # (contacto, pestanas, sombra): el reflejo del entorno y el menisco se apagan en los ultimos 0.8 mm junto al parpado.
                 lidO=np.clip(dl/0.8,0,1)[...,None]; lidO=lidO*lidO*(3-2*lidO); FcL=np.minimum(Fc,0.25)
                 # (21/12, prueba de 8 luces) en sombra, nublado y contraluz los ojos quedaban dos agujeros negros: el blanco recibe el cielo que rebota en mejilla y
-                # parpados (OJOAMB) y la cornea refleja el cielo como un espejo curvo: ventana clara arriba (OJOCIELO)
-                ojA=float(os.environ.get('OJOAMB','2.7')); ojC=float(os.environ.get('OJOCIELO','2.0')); vent=1+(ojC-1)*k*np.clip((re[...,1:2]-0.05)/0.35,0,1)
+                # parpados (OJOAMB) y la cornea refleja el cielo como un espejo curvo: la tribuna y el techo tapan hasta ~20 grados
+                # (OJOBORDE = seno) y arriba queda la abertura clara del estadio: ese es el brillo que da vida al ojo (OJOCIELO)
+                ojA=float(os.environ.get('OJOAMB','2.7')); ojC=float(os.environ.get('OJOCIELO','11.0')); vq=np.clip((re[...,1:2]-float(os.environ.get('OJOBORDE','0.34')))/0.16,0,1); vent=1+k*((ojC-1)*vq*vq*(3-2*vq)-0.35*(1-vq))
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+(Ea*0.45+0.55*Ea.mean(-1,keepdims=True)*np.array([1.07,0.97,0.94],np.float32))*1.25*ojA*(0.25+0.75*occA))+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(FcL,0.03)*envB*vent*(0.35+0.65*occA)*lidO+tear*(Ea*0.9+0.14*shh*sunc)*np.maximum(occA,0.45)*(0.45+0.55*lidO)+bounE+car*((0.06*np.clip(heB,0,1)**60)*shh*sunc+0.05*Ea)
             else:
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
