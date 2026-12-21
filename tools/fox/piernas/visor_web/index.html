@@ -415,7 +415,7 @@ out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2;
 const vec4 PRO_A[11] = vec4[11](vec4(0.62, 0.90, 10.0, 0.06), vec4(0.64, 0.93, -125.0, 0.06), vec4(0.57, 0.80, -160.0, 0.05), vec4(0.57, 0.76, 140.0, 0.05), vec4(0.465, 0.545, -172.0, 0.025), vec4(0.19, 0.45, -150.0, 0.05), vec4(0.17, 0.37, 30.0, 0.04),
   vec4(0.83, 0.96, 55.0, 0.04), vec4(0.76, 0.96, -62.0, 0.05), vec4(0.84, 0.97, 168.0, 0.04), vec4(0.14, 0.31, 102.0, 0.04));
 const vec2 PRO_B[11] = vec2[11](vec2(55.0, 0.0026), vec2(45.0, 0.0024), vec2(35.0, 0.0022), vec2(30.0, 0.0018), vec2(40.0, 0.0012), vec2(60.0, 0.0020), vec2(25.0, 0.0010), vec2(24.0, 0.0020), vec2(30.0, 0.0020), vec2(50.0, 0.0026), vec2(22.0, 0.0010));
-uniform float uProL[11]; uniform float uProR[11]; out float vPro; out vec3 vNer;
+uniform int uEsShort; uniform float uProL[11]; uniform float uProR[11]; out float vPro; out vec3 vNer;
 // NERVIO que maneja cada uno de los 16 musculos (para la vista "Nervios y capa profunda"): 0 femoral, 1 obturador, 2 ciatico (rama
 // tibial), 3 peroneo comun, 4 gluteo superior
 const int NERV[16] = int[16](0, 0, 0, 0, 2, 2, 2, 2, 2, 3, 3, 1, 1, 3, 2, 4);
@@ -485,6 +485,8 @@ void main(){
       // crecen de los dos lados), y = a la profundidad del hueso. El pixel lo suma al mapa horneado.
       { float rad0 = length(aP - mix(e0, e1, clamp(dot(aP - e0, e1 - e0) / dot(e1 - e0, e1 - e0), 0.0, 1.0)));
         vGro = 1000.0 * vec2(2.0 * gfa + 1.6 * gro + 2.0 * rad0 * gta, gfa + gro + rad0 * gta); }
+      // (21/12 22:5x) PROBADO Y DESCARTADO: abrir el puno de la media larga 1.6 mm al doblar la rodilla. La piel que se cuenta ahi no atraviesa
+      // la tela: se ve por la boca de la media, y abrirla la deja ver mas (28 -> 32 vistas de 180, la peor 159 -> 230 px).
       p += dr * gfa;        // grasa: suma o resta hasta 4 mm donde hay carne blanda (no en el tobillo)
       // (21/12 20:45, Agustin: "sliders para modificar la pierna hacerla mas grande que se modifique la media tambien") tamano: la pierna
       // engorda o afina alrededor del hueso; la media y la canillera pasan por esta misma cuenta, asi que acompañan. El pie no cambia (botin).
@@ -511,6 +513,13 @@ void main(){
       p += n * c * pr * (-0.009 * exp(-d1 * d1) + 0.004 * exp(-d2 * d2)); }
   }
   if (uCont == 2) p += n * 0.014 * (1.0 - smoothstep(1.02, 1.14, aP.y));     // la camiseta va por fuera del short: el faldon se separa 8 mm (el short del visor es el de camiseta adentro)
+  // (21/12 22:43, pendiente 6 aprobado por Agustin) el short acompaña el tamano del muslo y la grasa: misma cuenta que la piel
+  // (alrededor del eje cadera-rodilla), para que la pierna agrandada no quede mas ancha que la boca del short.
+  if (uEsShort == 1 && aP.y > 0.50 && aP.y < 0.962) { float fa = 1.0 - smoothstep(0.80, 0.94, aP.y), wl = smoothstep(-0.035, 0.035, aP.x); vec3 dd = vec3(0.0);
+    for (int q = 0; q < 2; q++) { float sx = q == 0 ? 1.0 : -1.0, w = q == 0 ? wl : 1.0 - wl; if (w <= 0.0) continue;      // en la entrepierna se mezclan los dos lados para que la tela no se corte
+      vec3 e0 = vec3(0.141 * sx, 0.543, 0.088), e1 = vec3(0.09 * sx, 0.96, 0.053), d = aP - mix(e0, e1, clamp(dot(aP - e0, e1 - e0) / dot(e1 - e0, e1 - e0), 0.0, 1.0));
+      dd += w * (d * (uTam + uTamZ.w) + d / max(length(d), 0.001) * max(uGrasa, 0.0) * 0.0040 * 0.85); }
+    p += dd * fa; }
   if (uSG == 1 && uMedia > 0.0) { float d1 = (aP.y - (uMedia - 0.012)) / 0.007, d2 = (aP.y - (uMedia + 0.007)) / 0.008; p += n * (-0.0012 * exp(-d1 * d1) + 0.0007 * exp(-d2 * d2)); }
   vec3 sp = vec3(0.0), sn = vec3(0.0), st = vec3(0.0), sb = vec3(0.0); vWc = vec3(0.0); float wsel = 0.0;
   for (int j = 0; j < 4; j++) {
@@ -544,7 +553,7 @@ precision highp float;
 in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in float vEsf; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig; in vec2 vZW; in vec2 vGro; in vec2 vPick; flat in float vPickM; in float vSel; in float vPro; in vec3 vNer; uniform float uShortOn;
 uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform vec4 uPie; uniform float uArrK; uniform float uLig; uniform int uMov; uniform vec4 uTenL; uniform vec4 uTenR;
 uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia; uniform int uPieza;
-uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
+uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena; uniform float uGraF;
 uniform float uSSS, uTras, uRel, uBrillo, uRug, uSudor, uGotas, uBarro, uBarroH, uPasto, uHerida, uExpo, uAmb;
 uniform sampler2D tB; uniform sampler2D tN; uniform sampler2D tS; uniform sampler2D tT; uniform sampler2D tV; uniform sampler2D tG; uniform float uGros; uniform sampler2D tF; uniform float uForma; uniform float uFormaR; uniform float uMel;
 uniform int uHasB; uniform int uHasN; uniform int uUV2;
@@ -862,13 +871,15 @@ void main(){
       gThin = clamp((118.0 - tmm) / 70.0, 0.0, 1.0) * (0.35 + 0.65 * hueso); gHueso = mix(1.0, 0.84 + 0.16 * hueso, uGros);      // (21/12 09:4x, "que es ese amarillo raro?") con 0.55 la piel sobre el hueso (canilla, costado de la rodilla) perdia la luz roja de abajo y quedaba amarilla en parches
       trans = mix(trans, trans * (0.80 + 0.85 * gThin), uGros);
     }
-    vec4 vv = texture(tV, vUV); float kv = uVena * vTen; vena = kv * vv.b;
-    vec2 dv = kv * (vv.rg*2.0-1.0);
+    // (21/12 22:43, pendiente 5 aprobado por Agustin) las venas siguen la grasa (con menos grasa se marcan mas, con mas grasa se tapan) y
+    // tienen un piso en reposo: en un futbolista se ven aunque el musculo este flojo. Relieve x1.5 para que se lean en la vista Final.
+    vec4 vv = texture(tV, vUV); float kv = uVena * (0.20 + 0.95 * vTen) * clamp(1.0 - 0.65 * uGraF, 0.25, 1.65); vena = kv * vv.b;
+    vec2 dv = 1.5 * kv * (vv.rg*2.0-1.0);
     tn = texture(tN, vUV).rg*2.0-1.0 + dv;
     N = nrm(tn, Ng, T, Bt);
     Nr = nrm(textureLod(tN, vUV, 4.5).rg*2.0-1.0 + dv*0.3, Ng, T, Bt);
     Ngr = nrm(textureLod(tN, vUV, 2.0).rg*2.0-1.0 + dv*0.6, Ng, T, Bt);
-    alb *= mix(vec3(1.0), vec3(0.93,0.95,0.99), clamp(vena, 0.0, 1.0)*0.5);
+    alb *= mix(vec3(1.0), vec3(0.90,0.945,0.99), clamp(vena * 1.3, 0.0, 1.0)*0.6);
     // (19/12 21:56, Agustin: "al mapa de venas le falta mucho detalle de otras propiedades de la piel") la vena hinchada no es solo
     // relieve: la piel estirada encima queda mas lisa y brillante, pierde los poros, y deja pasar menos luz roja (sangre venosa)
     { float vk = clamp(vena * 1.6, 0.0, 1.0); rough = mix(rough, rough * 0.72, vk); spec = mix(spec, min(spec * 1.35, 1.0), vk); trans *= 1.0 - 0.35 * vk;
@@ -1090,7 +1101,7 @@ async function main() {
   const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
   P = prog(VS, FS); partes = {}; U = {};
   PS = prog(VS, '#version 300 es\nprecision highp float; in vec3 vP; out vec4 o; void main(){ o = vec4(1.0); }'); US = {};
-  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont', 'uEsMedia', 'uGrasa', 'uShortOn', 'uTam', 'uTamZ', 'uSelK', 'uSelZ', 'uProL', 'uProR', 'uGraL', 'uGraR', 'uMusY']) US[n] = gl.getUniformLocation(PS, n);
+  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont', 'uEsMedia', 'uEsShort', 'uGrasa', 'uShortOn', 'uTam', 'uTamZ', 'uSelK', 'uSelZ', 'uProL', 'uProR', 'uGraL', 'uGraR', 'uMusY']) US[n] = gl.getUniformLocation(PS, n);
   texSombra = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 2048, 2048, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1392,7 +1403,7 @@ function dibujar() {
     gl.uniform1i(US.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
     { const pe = est.pierna || {l: {jig: [0,0,0]}, r: {jig: [0,0,0]}}; gl.uniform1fv(US.uMusL, new Float32Array((est.musL || new Array(NM).fill(0)).map(x => x*f))); gl.uniform1fv(US.uMusR, new Float32Array((est.musR || new Array(NM).fill(0)).map(x => x*f)));
       gl.uniform3fv(US.uJigL, jigs(pe.l)); gl.uniform3fv(US.uJigR, jigs(pe.r)); gl.uniform3fv(US.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(US.uActJR, [est.actR[2], est.actR[0], est.actR[1]]); }
-    for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); gl.uniform1i(US.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
+    for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); gl.uniform1i(US.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); gl.uniform1i(US.uEsShort, p === partes.short ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
       if (p.formas) p.formas[mediaBase()].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1418,8 +1429,8 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.uniform1f(U.uSombra, est.modo === 0 ? est.sombra : 0); gl.uniform1f(U.uPelusa, est.pelusa); gl.uniform1f(U.uTejido, est.tejido); gl.uniform1f(U.uTono, est.tono);
   const pasar = (p, tipo, t, color, cull, wire) => {
-    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uPieza, p === partes.canillera ? 1 : 0); gl.uniform1i(U.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
-    gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0);
+    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uPieza, p === partes.canillera ? 1 : 0); gl.uniform1i(U.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); gl.uniform1i(U.uEsShort, p === partes.short ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
+    gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0); gl.uniform1f(U.uGraF, est.grasa || 0);
     gl.uniform1i(U.uTipo, tipo === 2 ? 0 : tipo); gl.uniform1i(U.uWire, wire ? 1 : 0);
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });
     if (cull) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); } else gl.disable(gl.CULL_FACE);   // el juego: caras hacia adentro segun el orden de Konami
