@@ -290,6 +290,14 @@ float4 PesLegGain() {
     float4 g = IniParams.Load(int2(759, 0));
     return float4(g.x > 0.0 ? min(g.x, 2.0) : 1.0, g.y > 0.0 ? min(g.y, 2.0) : 1.0, g.z > 0.0 ? min(g.z, 2.0) : 1.0, g.w > 0.0 ? min(g.w, 2.0) : 1.0);
 }
+// (21/12 tc7k1c, Agustin: "podes revisar lo de la pierna atravesando las medias") DEBAJO DE LA MEDIA la pierna no sale hacia afuera:
+// la media se armo 1.6 mm por encima de la forma mas gruesa de la pierna (medias.py) y no sigue al bulto, el rebote, el contacto ni el
+// relieve de la teselacion (este ultimo ~2.4 mm en toda la pierna). La cabecera de t126 trae en w el borde de la media de ESE largo
+// (0.350 corta, 0.512 normal, 0.588 larga: exportar.py SOCK_TOP); 1 = debajo, con la misma rampa de 3 cm que los pesos (datos_piernas.py).
+float PesLegUnderSock(float3 rest) {
+    float top = g_handData.Load(int3(0, 0, 0)).w;
+    return top > 0.05 ? 1.0 - smoothstep(top - 0.035, top - 0.005, rest.y) : 0.0;
+}
 float PesLegBulge(uint vid, float3 rest) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     float kc = clamp(M3.x, 0.0, 2.0);
@@ -350,7 +358,7 @@ float PesLegBulge(uint vid, float3 rest) {
             cont = c * pr * (-0.009 * exp(-d1 * d1) + 0.004 * exp(-d2 * d2));
         }
     }
-    return clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0) + cont;   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
+    return (1.0 - PesLegUnderSock(rest)) * (clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0) + cont);   // (21/12) nada debajo de la media   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
 }
 // (20/12 vcc50i, Agustin: "le falta cierta inercia a los grupos musculares", "el rebote no entiende de movimiento: la pierna movida a la
 // derecha no rebota para abajo sino para el costado", "lleva todo al juego") INERCIA DE LA PIERNA, como PesArmInertia: la carne
@@ -445,7 +453,7 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float3 drag = dl < 1e-5 ? 0.0 : -(dpos / dl) * min(0.05 * dl, 0.004) * m;
     // rebote de la DLL: con los vientres de los 12 musculos y el mismo borde (fE)
     float3 spr = PesLegSpring(left, float3(abs(rest.x), rest.y, rest.z), Wv, S) * fE;   // (20/12 b) como el visor: sin hueco en la rodilla (ahi no hay vientres)
-    return (drag * kc + spr) * gk;   // el rebote no se achica con la contraccion (en el visor tampoco)
+    return (drag * kc + spr) * gk * (1.0 - PesLegUnderSock(rest));   // (21/12) nada debajo de la media   // el rebote no se achica con la contraccion (en el visor tampoco)
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en
@@ -536,6 +544,7 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         float f7 = saturate(flex) * 7.0, fc7 = min(floor(f7), 6.0);
         actCode = 528.0 + fc7 + 8.0 * round(effL * 7.0) + 0.45 * (f7 - fc7);
         veinB = 2.0 + (round(act.x * 7.0) + 8.0 * round(act.y * 7.0) + 64.0 * round(act.z * 7.0)) / 1024.0;
+        if (typ >= 4) defB -= 3.0 * PesLegUnderSock(rest);   // (21/12) debajo de la media: x negativa (el PS la deja en 0; el DS no empuja hacia afuera)
         return true;
     }
     defB *= max(L5.y, 0.0); veinB *= max(L5.z, 0.0);

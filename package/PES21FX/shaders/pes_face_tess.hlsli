@@ -637,6 +637,14 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
     }
   }
 #endif
+#if PES_TESS_BODY
+  {   // (21/12 tc7k1c, Agustin: "la pierna atravesando las medias") debajo de la media (el VS manda x = definicion - 3 x debajo,
+      // pes_limbs.hlsli PesLegUnderSock) la pierna no se redondea ni sube con el relieve: la media no se tesela y quedaba adentro
+    float c0z = p[0].o1.z;
+    if (c0z > 6.5 && c0z < 7.5) { float q = round((c0z - 7.0) * 1200.0);
+      if (q > 527.5 && q < 599.5) { float uS = saturate(-dot(b, float3(p[0].o1.x, p[1].o1.x, p[2].o1.x)) / 3.0); d *= 1.0 - smoothstep(0.0, 0.5, uS); } }
+  }
+#endif
   // (04/11 c) relieve desde la quinta textura (fila 359): por la normal interpolada, mm
   float4 R = IniParams.Load(int2(359, 0));   // x fuerza, y hundir surcos (mm), z levantar relieve (mm), w mip
 #if !PES_TESS_BODY
