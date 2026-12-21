@@ -26,6 +26,14 @@ Fl = leg['F'].reshape(-1, 3).astype(np.int64); VB = leg['P'].astype(np.float64);
 def vn(V):
     n = vnormals(V, Fl, wi); n *= np.sign((n * leg['N']).sum(1))[:, None]; return n
 N0 = vn(VB)
+# (21/12 20:41, Agustin: "otra vez problemas de costura ... ahora en la otra pierna") todos los mapas de la piel pasan por costura_uv:
+# los dos bordes del corte de atras de la UV quedan iguales y el relleno de afuera de cada borde es la piel del otro lado.
+import costura_uv as _CU
+_COST = _CU.costuras(VB, leg['UV'], Fl); _MASC = {}
+def cost(im):
+    im = np.asarray(im); n = im.shape[0]
+    if n not in _MASC: _MASC[n] = _CU.mascara(leg['UV'], Fl, n)
+    a = _CU.salto(im, _COST); o = _CU.igualar(im, _COST, _MASC[n]); print('  costura', im.shape[:2], 'salto antes', a, 'despues', _CU.salto(o, _COST)); return o
 for suf, f in (('', ''), ('m', '_middle'), ('l', '_long')):
     t = np.load('/tmp/uv/tension_kc1.00%s.npz' % f); assert t['VC'].shape == leg['P'].shape
     wm = t['WM'].astype(np.float64); sw0 = wm.sum(1); sw = np.clip(sw0, 0, 1); tot = np.zeros_like(VB)
@@ -49,7 +57,21 @@ NO = N0 * np.sign(((VB - cen) * N0).sum(1))[:, None]
 SG = np.zeros((len(VB), 2 * K_ + 1, 3), np.float32)
 for k, (nom, g, mm) in enumerate(PM.MUSCULOS):
     D = NO * (MS[:, k] * mm * 1e-3)[:, None]; SG[:, k, :3] = D; SG[:, K_ + k, :3] = vn(VB + D) - N0
-PW = PM.pesos(yv_, ph_); SG[:, 2 * K_, 0] = np.clip(PW[:, 1] * 1.6, 0, 1); SG[:, 2 * K_, 1] = np.clip(PW[:, 2] * 1.4, 0, 1); SG[:, 2 * K_, 2] = np.clip(PW[:, 0] * 1.4, 0, 1)
+# (21/12 20:39, Agustin: "pasa con la grasa y los musculos ademas de con la inercia que no llegan a toda la pierna" / "al igual que el
+# rebote muscular") la mascara del rebote era solo pantorrilla + cuadriceps + isquios: canilla, rodilla, cara de adentro del muslo y
+# todo lo que queda entre vientres quedaban en 0 (ni rebote ni grasa). Ahora es "cuanta carne blanda hay" en TODA la pierna: un piso
+# segun la zona (muslo 0.5 y mas adentro / atras, menos sobre la cintilla; rodilla 0.15; canilla 0.12 sobre la tibia hasta 0.57 atras;
+# se apaga en el tobillo) y encima los vientres de antes. x = bajo la rodilla, y = muslo adelante, z = muslo atras (a que grupo de
+# masas sigue donde no hay un musculo marcado).
+PW = PM.pesos(yv_, ph_)
+_ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+_atr = 0.5 - 0.5 * np.cos(np.radians(ph_)); _adn = np.exp(-((ph_ + 100) / 45.0) ** 2); _afu = np.exp(-((ph_ - 90) / 40.0) ** 2)
+_arr = _ss(0.585, 0.66, yv_); _aba = 1 - _ss(0.47, 0.525, yv_)
+_piso = (_arr * (0.50 + 0.15 * _atr + 0.30 * _adn - 0.15 * _afu) + _aba * (0.12 + 0.45 * _ss(0.25, 0.85, _atr)) * _ss(0.125, 0.215, yv_)
+         + np.clip(1 - _arr - _aba, 0, 1) * 0.15)
+_T = np.clip(np.maximum(np.maximum(PW[:, 1] * 1.6, PW[:, 2] * 1.4), np.maximum(PW[:, 0] * 1.4, _piso)), 0, 1)
+_kn = _ss(0.50, 0.58, yv_)
+SG[:, 2 * K_, 0] = _T * np.minimum(1, 2 * (1 - _kn)); SG[:, 2 * K_, 1] = _T * np.minimum(1, 2 * _kn) * np.minimum(1, 2 * (1 - _atr)); SG[:, 2 * K_, 2] = _T * np.minimum(1, 2 * _kn) * np.minimum(1, 2 * _atr)
 leg['SG'] = SG.astype(np.float16)
 # (21/12 10:29, Agustin: "ahora que cambiamos el modelo de la pierna tenemos que rehacer los grupos musculares las venas, y la
 # inercia?") MASAS DEL REBOTE re-medidas: el centro de cada masa = centro del vientre de su musculo sobre la pierna nueva (promedio
@@ -156,7 +178,7 @@ for nm, fuentes in FUENTE.items():
 BOTIN = os.environ.get('BOTIN', '/mnt/project-files/body_mod/botines/k0051/')
 FORMA_PNG = os.environ.get('TEX_DIR', '/home/user/w/piernas/modelo/tex/') + 'forma_color.png'
 if os.path.exists(FORMA_PNG):       # (21/12) detalle de la forma aparte, para el control "Detalle horneado" del visor
-    Image.open(FORMA_PNG).convert('RGB').save(O + 'piel_forma.webp', quality=96, method=4); print('piel_forma', os.path.getsize(O + 'piel_forma.webp') >> 10, 'KB')
+    Image.fromarray(cost(np.asarray(Image.open(FORMA_PNG).convert('RGB')))).save(O + 'piel_forma.webp', lossless=True, quality=70, method=4); print('piel_forma', os.path.getsize(O + 'piel_forma.webp') >> 10, 'KB')
 if os.path.exists(BOTIN + 'boots.fmdl'):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import animar
@@ -222,6 +244,7 @@ for a, dst in [('thigh_3_bsm', 'piel'), ('thigh_nrm', 'piel_normal'), ('thigh_sr
     im = (im[..., :3] * 255 + 0.5).astype(np.uint8)
     if a == 'socks_nrm' and os.path.exists(TEX + 'socks_cavidad.png'):      # azul = hueco del tejido (el visor rehace z desde rg)
         im = im.copy(); im[..., 2] = np.asarray(Image.open(TEX + 'socks_cavidad.png').resize(im.shape[1::-1], Image.BILINEAR))
+    if dst != 'media_relieve': im = cost(im)
     Image.fromarray(im).save(O + dst + '.webp', lossless=True, quality=70, method=4); print(dst, im.shape, os.path.getsize(O + dst + '.webp') >> 10, 'KB')
 if os.path.exists(BOTIN + 'boots.fmdl'):
     for a, dst in [('ek0051_c_L_bsm_alp', 'botin'), ('ek0051_n_L_nrm', 'botin_normal'), ('ek0051_s_L_srm', 'botin_brillo')]:
@@ -248,7 +271,7 @@ if not os.path.exists(O + 'torso_base.png'): Image.fromarray((to_ * 255).astype(
 to_ = np.asarray(Image.open(O + 'torso_base.png').convert('RGB')).astype(np.float32) / 255; lt = rgb2lab(to_)
 for t in range(1, 7):
     if t != 3:
-        im = dec(TEX + 'thigh_%d_bsm.ftex' % t); Image.fromarray((im * 255 + 0.5).astype(np.uint8)).save(O + 'piel_%d.webp' % t, quality=94, method=4)
+        im = dec(TEX + 'thigh_%d_bsm.ftex' % t); Image.fromarray(cost((im * 255 + 0.5).astype(np.uint8))).save(O + 'piel_%d.webp' % t, quality=94, method=4)
     an = dec(ARMS + 'arm_%d_bsm.ftex' % t); Image.fromarray((an * 255 + 0.5).astype(np.uint8)).save(O + 'brazo_%d.webp' % t, quality=94, method=4)
     d = rgb2lab(an[::8, ::8]).reshape(-1, 3).mean(0) - la2
     Image.fromarray((np.clip(lab2rgb(lt + d), 0, 1) * 255 + 0.5).astype(np.uint8)).save(O + 'torso_%d.webp' % t, quality=94, method=4)
@@ -256,4 +279,15 @@ for t in range(1, 7):
 k = np.asarray(Image.open('web/kit4k.png').convert('RGB')).astype(np.uint16)
 Image.fromarray(((k + 1) >> 1).astype(np.uint8)).save(O + 'kit_argentina.webp', lossless=True, quality=70, method=4)
 b = open('/home/user/w/piernas/modelo/out_B/textures/pes_veins_thigh.dds', 'rb').read()
-Image.fromarray(np.frombuffer(b, np.uint8, count=2048 * 2048 * 4, offset=148).reshape(2048, 2048, 4)[..., :3]).save(O + 'venas.webp', lossless=True, quality=70, method=4)
+Image.fromarray(cost(np.frombuffer(b, np.uint8, count=2048 * 2048 * 4, offset=148).reshape(2048, 2048, 4)[..., :3])).save(O + 'venas.webp', lossless=True, quality=70, method=4)
+# (21/12 20:44, Agustin: "hay que retocar el mapa de grosor para el sss") grosor.webp horneado sobre la pierna NUEVA (grosor_pierna.py):
+# rojo = carne que cruza la luz, verde = profundidad del hueso; igualado en la costura como los demas mapas. Los rayos tardan ~90 s:
+# quedan guardados junto a la malla mientras la malla no cambie.
+import grosor_pierna as _GP, hashlib as _hl
+_gk = '/home/user/w/piernas/modelo/grosor_rayos_%s.npy' % _hl.md5(np.ascontiguousarray(VB.astype(np.float32)).tobytes()).hexdigest()[:10]
+_gT = np.load(_gk) if os.path.exists(_gk) else None
+_g, _gm, _gT, _gH = _GP.hornear(VB, leg['UV'], Fl, NO, yv_, ph_, '/home/user/w/piernas/modelo', T=_gT); np.save(_gk, _gT)
+Image.fromarray(cost(_g)).save(O + 'grosor.webp', lossless=True, quality=70, method=4)
+print('grosor mm por vertice: tobillo %.0f, pantorrilla %.0f, rodilla %.0f, muslo %.0f; hueso a menos de 6 mm en %.0f %% de la piel bajo la rodilla' % (
+    np.median(_gT[(yv_ > 0.12) & (yv_ < 0.18)]), np.median(_gT[(yv_ > 0.36) & (yv_ < 0.46)]), np.median(_gT[(yv_ > 0.51) & (yv_ < 0.58)]),
+    np.median(_gT[(yv_ > 0.66) & (yv_ < 0.86)]), 100 * (_gH[(yv_ > 0.12) & (yv_ < 0.50)] < 6).mean()))

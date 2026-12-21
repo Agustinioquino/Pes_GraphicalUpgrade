@@ -27,6 +27,11 @@ body { background: var(--fondo); color: var(--texto); font: 400 15px/1.45 var(--
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 canvas:active { cursor: grabbing; }
 #estado { position: absolute; right: 14px; top: 16px; max-width: 300px; text-align: right; font-size: 12px !important; color: var(--tenue); font-size: 13px; pointer-events: none; }
+#pop { position: absolute; z-index: 5; width: 250px; background: var(--panel); border: 1px solid var(--linea); border-radius: 10px; padding: 10px 12px 8px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 13px; }
+#pop h3 { margin: 0 22px 6px 0; font: 600 14px var(--f-titulo); }
+#pop .sub { color: var(--tenue); font-size: 12px; margin: -4px 0 6px; }
+#pop button.x { position: absolute; right: 6px; top: 4px; border: 0; background: none; color: var(--tenue); font-size: 18px; cursor: pointer; padding: 2px 6px; }
+#pop input[type=range] { width: 100%; }
 #carga { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--tenue); font: 500 20px var(--f-titulo); letter-spacing: .04em; }
 aside { flex: 0 0 330px; background: var(--panel); border-left: 1px solid var(--linea); overflow-y: auto; display: flex; flex-direction: column; }
 aside header { padding: 16px 18px 4px; }
@@ -96,6 +101,7 @@ button:hover { border-color: var(--tenue); }
 <body>
 <div id="escena">
   <canvas id="c"></canvas>
+  <div id="pop" hidden></div>
   <div id="carga">Cargando el modelo…</div>
   <div id="arriba">
     <div class="barra vistas">
@@ -111,7 +117,7 @@ button:hover { border-color: var(--tenue); }
     </div>
     <div class="barra"><button type="button" id="panel-btn" title="Tecla H">Ocultar menú</button></div>
   </div>
-  <div id="estado">Arrastrar: girar · Rueda: zoom · Clic derecho: mover<br>Espacio: pausa · Flechas: cuadro · 1-4: vistas · H: menú<br>Doble clic en un control: valor de fábrica</div>
+  <div id="estado">Arrastrar: girar · Rueda: zoom · Clic derecho: mover<br>Tocar la pierna: tamaño y músculos de esa zona<br>Espacio: pausa · Flechas: cuadro · 1-4: vistas · H: menú<br>Doble clic en un control: valor de fábrica</div>
   <div id="abajo" class="barra">
     <button type="button" id="atras1" title="Flecha izquierda" aria-label="Cuadro anterior">◀</button>
     <button type="button" id="pausa" title="Barra espaciadora" class="ancho">Pausa</button>
@@ -184,6 +190,29 @@ button:hover { border-color: var(--tenue); }
       <div>
         <div class="fila"><label class="rotulo" for="grasa" title="Hacia la derecha suma grasa: mas rebote blando, menos musculo y tendon marcado. Hacia la izquierda resta: mas definido y firme. Doble clic: 0">Grasa (sumar o restar)</label><output id="grasa-v">0 %</output></div>
         <input type="range" id="grasa" min="-100" max="100" value="0">
+        <div class="fila"><label class="rotulo" for="tam" title="Engorda o afina toda la pierna alrededor del hueso. La media y la canillera acompañan. Doble clic: 0">Tamaño de la pierna</label><output id="tam-v">0 %</output></div>
+        <input type="range" id="tam" min="-10" max="20" value="0">
+        <details style="margin:2px 0 6px"><summary style="font-size:13px">Tamaño por zona</summary><div class="grupo" style="padding-top:8px">
+          <div class="fila"><label class="rotulo" for="tz-mus" title="Engorda o afina solo esa zona. La media acompaña">Muslo</label><output id="tz-mus-v">0 %</output></div><input type="range" id="tz-mus" min="-10" max="20" value="0">
+          <div class="fila"><label class="rotulo" for="tz-rod">Rodilla</label><output id="tz-rod-v">0 %</output></div><input type="range" id="tz-rod" min="-10" max="20" value="0">
+          <div class="fila"><label class="rotulo" for="tz-pan">Pantorrilla</label><output id="tz-pan-v">0 %</output></div><input type="range" id="tz-pan" min="-10" max="20" value="0">
+          <div class="fila"><label class="rotulo" for="tz-tob">Tobillo</label><output id="tz-tob-v">0 %</output></div><input type="range" id="tz-tob" min="-10" max="20" value="0">
+        </div></details>
+        <div class="fila"><label class="rotulo" for="g-cuad" title="Cuanto se marca cada grupo. Mismos grupos y escala que la fila 759 del juego: 100 = como esta, 0 = apagado, 200 = el doble">Marcar cuádriceps</label><output id="g-cuad-v">100 %</output></div>
+        <input type="range" id="g-cuad" min="0" max="200" value="100">
+        <div class="fila"><label class="rotulo" for="g-isq">Marcar isquios</label><output id="g-isq-v">100 %</output></div>
+        <input type="range" id="g-isq" min="0" max="200" value="100">
+        <div class="fila"><label class="rotulo" for="g-gem">Marcar gemelos</label><output id="g-gem-v">100 %</output></div>
+        <input type="range" id="g-gem" min="0" max="200" value="100">
+        <div class="fila"><label class="rotulo" for="g-can">Marcar canilla y aductores</label><output id="g-can-v">100 %</output></div>
+        <input type="range" id="g-can" min="0" max="200" value="100">
+        <details style="margin:2px 0 6px"><summary style="font-size:13px">Volumen de cada grupo en reposo</summary><div class="grupo" style="padding-top:8px">
+          <div class="fila"><label class="rotulo" for="v-cuad" title="Suma o resta carne al grupo, haga fuerza o no. Doble clic: 0">Volumen cuádriceps</label><output id="v-cuad-v">0 %</output></div><input type="range" id="v-cuad" min="-100" max="100" value="0">
+          <div class="fila"><label class="rotulo" for="v-isq">Volumen isquios</label><output id="v-isq-v">0 %</output></div><input type="range" id="v-isq" min="-100" max="100" value="0">
+          <div class="fila"><label class="rotulo" for="v-gem">Volumen gemelos</label><output id="v-gem-v">0 %</output></div><input type="range" id="v-gem" min="-100" max="100" value="0">
+          <div class="fila"><label class="rotulo" for="v-can">Volumen canilla y aductores</label><output id="v-can-v">0 %</output></div><input type="range" id="v-can" min="-100" max="100" value="0">
+        </div></details>
+        <details style="margin:2px 0 6px"><summary style="font-size:13px">Marcar músculo por músculo</summary><div class="grupo" id="musgan" style="padding-top:8px"></div></details>
         <div class="fila"><label class="rotulo" for="rebote">Rebote muscular al pisar</label><output id="rebote-v">100 %</output></div>
         <input type="range" id="rebote" min="0" max="300" value="100">
       </div>
@@ -361,8 +390,8 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 layout(location=5) in vec4 aI; layout(location=6) in vec4 aW; layout(location=15) in vec2 aUV2;
 layout(location=7) in vec3 aD0; layout(location=8) in vec3 aD1; layout(location=9) in vec3 aD2; layout(location=10) in vec3 aD3;
 layout(location=11) in vec3 aE0; layout(location=12) in vec3 aE1; layout(location=13) in vec3 aE2; layout(location=14) in vec3 aE3;
-uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uGrasa; uniform float uShortOn; uniform float uMusL[16]; uniform float uMusR[16]; uniform vec3 uJigL[16]; uniform vec3 uJigR[16]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform int uEsMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
-out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out float vEsf; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig; out vec2 vZW; uniform vec3 uCam;
+uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uGrasa; uniform float uShortOn; uniform float uTam; uniform vec4 uTamZ; uniform float uGraL[16]; uniform float uGraR[16]; uniform float uMusY[16]; uniform float uMusL[16]; uniform float uMusR[16]; uniform vec3 uJigL[16]; uniform vec3 uJigR[16]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform int uEsMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
+out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out float vEsf; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig; out vec2 vZW; out vec2 vGro; out vec2 vPick; flat out float vPickM; out float vSel; uniform int uSelK; uniform vec3 uSelZ; uniform vec3 uCam;
 vec4 sg(int k){ int t = gl_VertexID * 33 + k; return texelFetch(tSG, ivec2(t % 2048, t / 2048), 0); }
 vec3 pal(float i){ return 0.5 + 0.5*cos(6.2831*(fract(i*0.6180339) + vec3(0.0, 0.33, 0.67))); }
 void main(){
@@ -373,28 +402,70 @@ void main(){
     p += a.x*aD0 + a.y*aD1 + a.z*aD2 + a.w*aD3; n = normalize(n + a.x*aE0 + a.y*aE1 + a.z*aE2 + a.w*aE3);
     vTen = clamp(0.45 * max(max(a.x, a.y), max(a.z, a.w)) + dot(a, vec4(length(aD0), length(aD1), length(aD2), length(aD3))) / 0.004, 0.0, 1.0);   // venas y tendones: donde el musculo empuja
   }
-  vR = aP; vec3 jw = vec3(0.0);
+  vR = aP; vec3 jw = vec3(0.0); vGro = vec2(0.0); vPick = vec2(0.0); vPickM = 0.0; vSel = 0.0;
   if (uSG==1) {                          // musculos por separado (empuje + normal) y rebote de la carne al pisar
-    bool L = aP.x > 0.0; float mt = 0.0;
+    bool L = aP.x > 0.0; float mt = 0.0, gro = 0.0;
     float fm = 1.0;   // (21/12 08:30, Agustin: "estaba bien que se infle quiza habia que hacer la media un poco mas grande") el musculo empuja tambien bajo la media y la media copia el empuje de la piel de abajo (sus datos SG salen del vertice de pierna mas cercano)
-    fm *= 1.0 - smoothstep(0.66, 0.71, aP.y);                                         // ni debajo del short
+    // (21/12 20:39, Agustin: "la grasa y los musculos ademas de la inercia no llegan a toda la pierna") antes se cortaba todo arriba de
+    // y 0.66-0.71 (lo que tapa el short). Ahora llega hasta la ingle; solo se apaga en el borde de arriba, donde la pierna se une al torso.
+    fm *= 1.0 - smoothstep(0.925, 0.962, aP.y);
     // (19/12 22:02, Agustin: "el rebote muscular y los grupos tiene que ser extendido, mas grupos, mas acompañamiento") cada uno de
     // los 12 musculos es una masa con su resorte (antes 3 grupos): el vertice toma el rebote de los musculos que tiene debajo, en
     // proporcion a cuanto lo empuja cada uno; donde no hay ninguno marcado sigue al promedio de su grupo.
     float lk[16]; float sl = 0.0;
-    for (int k = 0; k < 16; k++) { vec3 dk = sg(k).xyz; lk[k] = length(dk); sl += lk[k]; float a = (L ? uMusL[k] : uMusR[k]) * fm; if (a <= 0.0) continue; p += a * dk; n += a * sg(16 + k).xyz; mt = max(mt, a); vEsf = max(vEsf, a * smoothstep(0.0, 0.0006, lk[k])); }
+    for (int k = 0; k < 16; k++) { vec3 dk = sg(k).xyz; lk[k] = length(dk); sl += lk[k]; float a = (L ? uMusL[k] : uMusR[k]) * fm; if (a == 0.0) continue;
+      // (21/12 20:38, "movimiento acompañado") el vientre se corre con el largo del musculo: acortado se junta hacia su origen (la bola
+      // del gemelo sube al ponerse en punta, los isquios se amontonan al doblar la rodilla), estirado se aplana y baja
+      a *= 1.0 + clamp((L ? uGraL[k] : uGraR[k]) * (aP.y - uMusY[k]) / 0.085, -0.55, 0.55);
+      // (21/12 21:2x, revision de 45 animaciones) con el esfuerzo mas visible asomaban rayitas de piel en la pantorrilla de la media
+      // normal (tiro, pase): la media tiene 120 columnas y la piel 65, entre vertices no curvan igual. La tela se despega 12 % mas
+      // que la piel donde el musculo empuja (1 mm a pleno esfuerzo) y 12 % menos donde se hunde.
+      p += a * dk * (uEsMedia == 1 ? (a > 0.0 ? 1.12 : 0.88) : 1.0); n += a * sg(16 + k).xyz; gro += a * lk[k]; mt = max(mt, a); vEsf = max(vEsf, max(a, 0.0) * smoothstep(0.0, 0.0006, lk[k])); }
     n = normalize(n); vTen = max(vTen, clamp(0.5 * mt, 0.0, 1.0)); vEsf = clamp(max(vEsf, 0.4 * mt), 0.0, 1.0);
+    // (21/12 21:10, Agustin: "mostralos sobre el grupo que se presione como en los sims 4") para saber que se toco: altura en reposo y
+    // el musculo que mas empuja en este vertice (0 = ninguno). uSelZ = zona elegida (y desde, y hasta, encendido) y uSelK = musculo
+    // elegido: se pintan apenas de celeste mientras el cuadro de sliders esta abierto.
+    { int km = -1; float lm = 0.00008; for (int k = 0; k < 16; k++) if (lk[k] > lm) { lm = lk[k]; km = k; }
+      vPick = vec2(aP.y, 0.5); vPickM = float(km + 1);
+      if (uSelZ.z > 0.5) vSel = max(0.55 * smoothstep(uSelZ.x - 0.012, uSelZ.x + 0.012, aP.y) * (1.0 - smoothstep(uSelZ.y - 0.012, uSelZ.y + 0.012, aP.y)), uSelK >= 0 ? smoothstep(0.0002, 0.0016, lk[uSelK]) : 0.0); }
     vec3 jm = sg(32).xyz * fm; float jt = max(jm.x, max(jm.y, jm.z)), den = sl + 0.0006; vec3 jp = vec3(0.0);
     for (int k = 0; k < 16; k++) jp += (lk[k] / den) * (L ? uJigL[k] : uJigR[k]);
     vec3 gG, gQ, gH;
     if (L) { gG = (uJigL[6] + uJigL[7] + uJigL[8]) / 3.0; gQ = (uJigL[0] + uJigL[1] + uJigL[2]) / 3.0; gH = (uJigL[4] + uJigL[5] + uJigL[11]) / 3.0; }
     else   { gG = (uJigR[6] + uJigR[7] + uJigR[8]) / 3.0; gQ = (uJigR[0] + uJigR[1] + uJigR[2]) / 3.0; gH = (uJigR[4] + uJigR[5] + uJigR[11]) / 3.0; }
-    jw = jt * jp + (0.0006 / den) * (jm.x * gG + jm.y * gQ + jm.z * gH);
+    jw = jt * jp + (0.0006 / den) * jt * (jm.x * gG + jm.y * gQ + jm.z * gH) / max(jm.x + jm.y + jm.z, 0.0001);
+    // (21/12 07:48, Agustin: "la 7 ... aprete mas mientras la mas baja suelta mas", "la inercia deberia cambiar dependiendo la altura de la
+    // media") la media aprieta la carne: bajo la tela el rebote baja (35 % la corta, 55 % la larga), piel y media por igual. Con el
+    // rebote mas exagerado del 21/12 20:42 el puno de la larga se sacudia de mas y el borde quedaba a los saltos.
+    if (uMedia > 0.0) jw *= 1.0 - mix(0.35, 0.55, smoothstep(0.30, 0.625, uMedia)) * (1.0 - smoothstep(uMedia - 0.010, uMedia + 0.030, aP.y));
     // (21/12 20:06, revision de medias) la grasa empuja desde el eje del hueso y no por la normal: en la costura de atras de la media las
     // normales de los dos lados no coinciden y la tela se abria en una raya por donde se veia la piel (media normal y larga, grasa al maximo)
     { float sx = aP.x > 0.0 ? 1.0 : -1.0; vec3 e0 = aP.y < 0.543 ? vec3(0.194 * sx, 0.107, 0.041) : vec3(0.141 * sx, 0.543, 0.088), e1 = aP.y < 0.543 ? vec3(0.141 * sx, 0.543, 0.088) : vec3(0.09 * sx, 0.96, 0.053);
       vec3 dr = aP - mix(e0, e1, clamp(dot(aP - e0, e1 - e0) / dot(e1 - e0, e1 - e0), 0.0, 1.0)); dr = dr / max(length(dr), 0.001);
-      p += dr * uGrasa * 0.0040 * clamp(0.35 + jt, 0.0, 1.0) * fm * smoothstep(0.13, 0.20, aP.y); }      // grasa: suma o resta hasta 4 mm donde hay carne blanda (no en el tobillo)
+      float gfa = uGrasa * 0.0040 * clamp(0.35 + jt, 0.0, 1.0) * fm * smoothstep(0.13, 0.20, aP.y), gta = uTam * smoothstep(0.125, 0.215, aP.y) * (1.0 - smoothstep(0.925, 0.962, aP.y))
+        // (21/12 21:04, Agustin: "en los sliders de tamaño y grupos tenemos que sumar mas opciones") tamano por zona: tobillo, pantorrilla, rodilla, muslo
+        + uTamZ.x * smoothstep(0.125, 0.16, aP.y) * (1.0 - smoothstep(0.20, 0.26, aP.y)) + uTamZ.y * smoothstep(0.20, 0.26, aP.y) * (1.0 - smoothstep(0.46, 0.51, aP.y))
+        + uTamZ.z * smoothstep(0.46, 0.51, aP.y) * (1.0 - smoothstep(0.585, 0.64, aP.y)) + uTamZ.w * smoothstep(0.585, 0.64, aP.y) * (1.0 - smoothstep(0.925, 0.962, aP.y));
+      // (21/12 21:03, Agustin: "el mapa de grosor tiene que cambiar con la grasa y el esfuerzo") lo que la grasa, el musculo hinchado y el
+      // tamano le suman (o sacan) a la carne en este punto, en mm: x = al camino de la luz que cruza la pierna (la grasa y el tamano
+      // crecen de los dos lados), y = a la profundidad del hueso. El pixel lo suma al mapa horneado.
+      { float rad0 = length(aP - mix(e0, e1, clamp(dot(aP - e0, e1 - e0) / dot(e1 - e0, e1 - e0), 0.0, 1.0)));
+        vGro = 1000.0 * vec2(2.0 * gfa + 1.6 * gro + 2.0 * rad0 * gta, gfa + gro + rad0 * gta); }
+      p += dr * gfa;        // grasa: suma o resta hasta 4 mm donde hay carne blanda (no en el tobillo)
+      // (21/12 20:45, Agustin: "sliders para modificar la pierna hacerla mas grande que se modifique la media tambien") tamano: la pierna
+      // engorda o afina alrededor del hueso; la media y la canillera pasan por esta misma cuenta, asi que acompañan. El pie no cambia (botin).
+      p += (aP - mix(e0, e1, clamp(dot(aP - e0, e1 - e0) / dot(e1 - e0, e1 - e0), 0.0, 1.0))) * gta;
+      // (21/12 20:38, Agustin: "le falta considerar algo mas de ligamentos cruzados") la rodilla del juego es una bisagra; la de verdad
+      // rueda y se desliza guiada por los cruzados: al doblarse el femur va hacia atras sobre la tibia, la tibia gira hacia adentro
+      // (unos 6 grados) y los condilos y la rotula empujan la piel de adelante en vez de aplastarse. Va igual para piel y media.
+      float flx = L ? uFlex.x : uFlex.y, sk = smoothstep(0.12, 0.85, flx);
+      if (sk > 0.0 && aP.y > 0.36 && aP.y < 0.66) {
+        float phk = atan(abs(aP.x) - 0.1525, aP.z - 0.056);
+        p += dr * 0.0050 * sk * exp(-(phk / 1.05) * (phk / 1.05)) * smoothstep(0.485, 0.525, aP.y) * (1.0 - smoothstep(0.585, 0.63, aP.y));          // condilos y rotula: la rodilla de frente no se aplasta
+        p -= dr * 0.0030 * sk * exp(-((abs(phk) - 3.1416) / 0.8) * ((abs(phk) - 3.1416) / 0.8)) * smoothstep(0.50, 0.535, aP.y) * (1.0 - smoothstep(0.56, 0.60, aP.y));   // el femur rueda hacia atras: la corva se hunde un poco mas arriba del pliegue
+        float tt = clamp((aP.y - 0.107) / 0.436, 0.0, 1.0), al = -sx * 0.10 * sk * smoothstep(0.36, 0.50, aP.y) * (1.0 - smoothstep(0.535, 0.572, aP.y));
+        vec2 cc = vec2(mix(0.194, 0.141, tt) * sx, mix(0.041, 0.088, tt)), q = p.xz - cc; float ca = cos(al), sa = sin(al);
+        p.xz = cc + vec2(q.x * ca + q.y * sa, -q.x * sa + q.y * ca); n.xz = vec2(n.x * ca + n.z * sa, -n.x * sa + n.z * ca); } }
   }
   // (19/12 22:17, Agustin: "faltan deformaciones por contacto") 1) al doblar mucho la rodilla la pantorrilla y la parte de atras
   // del muslo se aprietan una contra otra: se aplastan (hasta 9 mm) y la carne sale hacia los costados (4 mm). 2) el elastico de la
@@ -427,7 +498,7 @@ void main(){
     float cu = smoothstep(uMedia - 0.085, uMedia - 0.010, aP.y);   // y la canilla siguen el rebote de la carne de abajo; el puno, que no esta pegado, se mueve un 70 % mas
     // (21/12 20:06, Agustin: "revisa las medias con distintas poses") con el rebote nuevo el 70 % de mas metia el puno adentro de
     // la piel del lado contrario al golpe (media corta, caida rodando): lo de mas solo vale hacia afuera o de costado, nunca hacia la pierna
-    vec3 ex = 0.7 * cu * jw, nn = normalize(sn); float haciaAdentro = min(dot(ex, nn), 0.0);
+    vec3 ex = 0.4 * cu * jw, nn = normalize(sn); float haciaAdentro = min(dot(ex, nn), 0.0);
     jw += ex - nn * haciaAdentro; }                             // (ningun corrimiento hacia abajo: no se cae)
   sp += jw; vJig = jw;
   // (21/12 20:06) piel tapada por el short: en el visor la tela no choca contra la pierna (en el juego si) y en el costado del
@@ -436,7 +507,7 @@ void main(){
   vP = sp; vN = sn; vT = st; vB = sb; vUV = aUV; vUV2 = aUV2; gl_Position = uVP * vec4(sp, 1.0); }`;
 const FS = `#version 300 es
 precision highp float;
-in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in float vEsf; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig; in vec2 vZW; uniform float uShortOn;
+in vec3 vP; in vec3 vN; in vec3 vT; in vec3 vB; in vec2 vUV; in vec2 vUV2; in float vTen; in float vEsf; in vec3 vWc; in vec3 vR; in float vMov; in vec3 vJig; in vec2 vZW; in vec2 vGro; in vec2 vPick; flat in float vPickM; in float vSel; uniform float uShortOn;
 uniform int uArr; uniform vec2 uFlex; uniform vec2 uTob; uniform float uArrK; uniform float uLig; uniform int uMov; uniform vec4 uTenL; uniform vec4 uTenR;
 uniform mat4 uLVP; uniform highp sampler2DShadow tSh; uniform float uSombra, uPelusa, uTono, uTejido, uMedia; uniform int uPieza;
 uniform int uTipo; uniform int uModo; uniform int uWire; uniform vec3 uCam; uniform vec3 uLd[3]; uniform vec3 uLc[3]; uniform vec3 uColor; uniform float uVena;
@@ -518,8 +589,11 @@ float lig(vec3 r){
   //    tuberosidad de la tibia abajo y se hunde el hueco de arriba de la rotula
   //  - rodilla estirada y floja: la grasa de atras del tendon sale a los costados (dos almohadillas), sin cuerda
   vec4 te = L ? uTenL : uTenR; float cu = clamp(te.x, 0.0, 1.0);
-  float h = 0.00050 * (0.20 + 0.55 * doblada + 0.75 * cu) * cordon(p, vec2(0.0, 0.542), vec2(0.0, 0.498), 5.5);               // rotuliano
-  float ry = 0.556 + 0.008 * cu * estirada; vec2 dr = (p - vec2(0.0, ry * 1000.0)) / vec2(17.0, 19.0); float rr = dot(dr, dr);
+  // (21/12 20:38) la rotula va atada a la tibia por el tendon rotuliano (no se estira): al doblar la rodilla baja por el surco del
+  // femur (hasta 2 cm sobre la piel del muslo) y el tendon queda tirante; con el cuadriceps tenso y la pierna recta sube 8 mm
+  float ry = 0.556 + 0.008 * cu * estirada - 0.020 * doblada;
+  float h = 0.00050 * (0.20 + 0.75 * doblada + 0.75 * cu) * cordon(p, vec2(0.0, ry - 0.014), vec2(0.0, 0.498), 5.5);        // rotuliano
+  vec2 dr = (p - vec2(0.0, ry * 1000.0)) / vec2(17.0, 19.0); float rr = dot(dr, dr);
   h += (0.00040 * cu * estirada + 0.00050 * doblada) * exp(-rr * rr) ;                                                         // rotula: placa de borde definido
   h += 0.00060 * doblada * (bulto(p, vec2(-33.0, 0.560), 10.0) + 0.9 * bulto(p, vec2(34.0, 0.558), 10.0));                    // condilos del femur
   h += 0.00055 * (0.25 + 0.75 * doblada) * bulto(p, vec2(2.0, 0.496), 7.5);                                                    // tuberosidad de la tibia
@@ -714,7 +788,7 @@ void main(){
   // (21/12 18:30, Agustin: "se ven muy oscuros y no como detalles que se puedan subir con el esfuerzo") el detalle sube con el
   // ESFUERZO del musculo de ese lugar (vEsf): en reposo queda uFormaR, a pleno llega a uForma. Y el surco oscurece la mitad: el
   // volumen lo da el relieve con la luz, no la pintura
-  float fE = uForma * mix(uFormaR, 1.0, vEsf);
+  float fE = uForma * mix(uFormaR, 1.25, vEsf);      // (21/12 21:08, "un poco mas visible") a pleno esfuerzo el detalle pasa un 25 % el valor del slider
   if (uHasB==1 && uTipo==0 && uArr==1 && uForma > 0.0) { vec3 fc = texture(tF, vUV).rgb * 2.0 - 1.0; // (21/12 19:57, Agustin: "el esfuerzo deberia agrandar el musculo, marcar el musculo sin sombras") el surco oscuro queda fijo en
     // el nivel de reposo; con el esfuerzo solo se aclara el lomo (piel tirante sobre el vientre) y crece el relieve
     fc = mix(fc * 0.6 * uForma * uFormaR, fc * 0.8 * fE, step(0.0, fc)); alb = lin(clamp(texture(tB, vUV).rgb * exp(0.35 * fc), 0.0, 1.0)); }
@@ -723,7 +797,9 @@ void main(){
   if (uTipo==0) {
     vec4 s = texture(tS, vUV); spec = s.r; rough = mix(0.32, 0.85, s.g); trans = texture(tT, vUV).r;
     if (uArr == 1 && uGros > 0.0) {      // (19/12 21:18) mapa de grosor horneado de la pierna: fino = mas luz que cruza; sobre el hueso = casi nada
-      vec3 g = texture(tG, vUV).rgb; float tmm = g.r * g.r * 120.0, hueso = clamp(g.g * 40.0 / 12.0, 0.0, 1.0);
+      // grosor horneado (rojo: raiz(mm / 200); verde: hueso mm / 40) + lo que cambia en vivo: grasa, tamano y musculo hinchado (vGro), y el
+      // musculo en esfuerzo, que ademas es mas denso y con mas sangre: deja pasar menos luz (hasta 14 mm de carne equivalente)
+      vec3 g = texture(tG, vUV).rgb; float tmm = max(g.r * g.r * 200.0 + vGro.x + 14.0 * vEsf, 8.0), hueso = clamp((g.g * 40.0 + vGro.y) / 12.0, 0.0, 1.0);
       gThin = clamp((118.0 - tmm) / 70.0, 0.0, 1.0) * (0.35 + 0.65 * hueso); gHueso = mix(1.0, 0.84 + 0.16 * hueso, uGros);      // (21/12 09:4x, "que es ese amarillo raro?") con 0.55 la piel sobre el hueso (canilla, costado de la rodilla) perdia la luz roja de abajo y quedaba amarilla en parches
       trans = mix(trans, trans * (0.80 + 0.85 * gThin), uGros);
     }
@@ -810,8 +886,9 @@ void main(){
     o = vec4(mix(vec3(0.10), abs(d), m) * (0.5 + 0.5 * max(dot(Ng, normalize(uLd[0])), 0.0)) + vec3(0.9) * smoothstep(0.85, 1.0, m) * 0.3, 1.0); return; }
   if (uModo==13) { float sh_ = 0.45 + 0.55 * max(dot(N, normalize(uLd[0])), 0.0);
     o = vec4(mix(vec3(0.30), vec3(1.0, 0.55, 0.1), clamp(vTen, 0.0, 1.0)) * sh_ * (1.0 - 0.8 * clamp(vena * 2.5, 0.0, 1.0)) + vec3(0.1, 0.35, 1.0) * clamp(vena * 2.5, 0.0, 1.0), 1.0); return; }
-  if (uModo==10) { if (uArr != 1) { o = vec4(vec3(0.08), 1.0); return; } vec3 g = texture(tG, vUV).rgb; float t = clamp(g.r * g.r, 0.0, 1.0);
-    o = vec4(clamp(vec3(1.5 - abs(4.0*t - 3.0), 1.5 - abs(4.0*t - 2.0), 1.5 - abs(4.0*t - 1.0)), 0.0, 1.0) * (0.35 + 0.65 * clamp(g.g * 3.3, 0.0, 1.0)), 1.0); return; }
+  if (uModo==20) { o = vec4(vPick.x, vPickM / 32.0, vPick.y, 1.0); return; }      // pasada para saber que parte de la pierna se toco (no se muestra)
+  if (uModo==10) { if (uArr != 1) { o = vec4(vec3(0.08), 1.0); return; } vec3 g = texture(tG, vUV).rgb; float t = clamp((g.r * g.r * 200.0 + vGro.x + 14.0 * vEsf) / 170.0, 0.0, 1.0);      // azul 0 mm, verde 85, rojo 170: cambia con la grasa, el tamano y el esfuerzo
+    o = vec4(clamp(vec3(1.5 - abs(4.0*t - 3.0), 1.5 - abs(4.0*t - 2.0), 1.5 - abs(4.0*t - 1.0)), 0.0, 1.0) * (0.35 + 0.65 * clamp((g.g * 40.0 + vGro.y) / 12.0, 0.0, 1.0)), 1.0); return; }
   if (uModo==6) { o = uTipo==0 ? vec4(texture(tV, vUV).rgb, 1.0) : vec4(vec3(0.1), 1.0); return; }
   if (uModo==3) { alb = vec3(0.36); spec = 0.5; }
   float sh = 1.0;
@@ -857,6 +934,7 @@ void main(){
     col *= 1.0 - 0.06 * wet;       // la piel de abajo se ve un poco mas oscura y con mas contraste
   }
   if (any(isnan(col)) || any(isinf(col))) col = alb * 0.4;   // si algo da invalido en la placa, piel apagada en vez de negro
+  col = mix(col, col * 0.80 + vec3(0.06, 0.20, 0.42), 0.42 * vSel);      // zona / musculo elegido con un toque
   o = vec4(pow(max(aces(max(col, vec3(0.0))*0.82*uExpo), vec3(0.0)), vec3(1.0/2.2)), 1.0);
 }`;
 function prog(vs, fs) {
@@ -939,7 +1017,7 @@ async function main() {
   const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
   P = prog(VS, FS); partes = {}; U = {};
   PS = prog(VS, '#version 300 es\nprecision highp float; in vec3 vP; out vec4 o; void main(){ o = vec4(1.0); }'); US = {};
-  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont', 'uEsMedia', 'uGrasa', 'uShortOn']) US[n] = gl.getUniformLocation(PS, n);
+  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont', 'uEsMedia', 'uGrasa', 'uShortOn', 'uTam', 'uTamZ', 'uSelK', 'uSelZ', 'uGraL', 'uGraR', 'uMusY']) US[n] = gl.getUniformLocation(PS, n);
   texSombra = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 2048, 2048, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1015,8 +1093,30 @@ function posar() {
     if (est.musMan) m = est.mus.slice();
     else if (din && est.auto) m = din[s_].mus.map((v, k) => est.esf ? v : MED[MUS[k][1]]);      // sin "esfuerzo": tono parejo, para ver solo la inercia
     else m = MUS.map(([n, g]) => est.act[g]);
-    est['mus' + lado] = m; const md = (...i) => i.reduce((a, j) => a + m[j], 0) / i.length;
-    est[k_] = [md(0, 1, 2), md(4, 5), md(6, 7, 8), md(9, 10, 13), md(11, 12)]; }
+    // (21/12 21:08, Agustin: "lo mismo de mas exagerado del rebote el esfuerzo por grupo muscular acompañado un poco mas visible")
+    // 1) ACOMPAÑADO: ningun musculo de un grupo trabaja solo; los demas del grupo lo siguen al menos a la mitad (vastos + recto +
+    //    cintilla, biceps + semitendinoso, gemelos + soleo + flexores, tibial + peroneos + extensor, aductores + gracil + sartorio).
+    // 2) MAS VISIBLE: la respuesta sube 45 % y con curva (lo poco y lo medio se notan mas; el tope sigue en el slider de fuerza).
+    if (!est.musMan && din && est.auto && est.esf) {
+      for (const g of [[0, 1, 2, 15], [4, 5], [6, 7, 8, 14], [9, 10, 13], [3, 11, 12]]) { const mx = Math.max(...g.map(j => m[j])); for (const j of g) m[j] = Math.max(m[j], 0.5 * mx); }
+      for (let k = 0; k < NM; k++) m[k] = 1.45 * Math.pow(Math.max(0, m[k]), 0.8); }
+    // (21/12 20:38, Agustin: "ligamentos cruzados, movimiento acompañado") LARGO DE CADA MUSCULO. e = -1 acortado .. +1 estirado (0 = parado),
+    // sale de los angulos de cadera, rodilla y tobillo con el brazo de palanca de cada musculo (los que cruzan dos articulaciones
+    // dependen de las dos). Acortado y con esfuerzo: vientre mas alto y junto hacia su origen. Estirado: se aplana, y el tendon
+    // queda tirante aunque el musculo no haga fuerza (isquios al patear con la pierna recta, Aquiles con el pie hacia arriba).
+    const lar = din && est.auto && !est.musMan ? din[s_].lar : null, pas = new Array(NM).fill(0), gra = new Array(NM).fill(0), act0 = m.slice();
+    if (lar) for (let k = 0; k < NM; k++) { const e = lar[k], a = Math.min(1, m[k]);
+      m[k] = m[k] * (1 - 0.40 * e) + (e < 0 ? 0.14 * -e : -0.22 * e) * (1 - a); gra[k] = -0.55 * e; pas[k] = 0.9 * Math.max(0, Math.min(1, (e - 0.30) / 0.70)); }
+    // (21/12 20:45, Agustin: "en ciertos grupos musculares marcar mas o menos"; 20:47 "dentro del juego ya tenemos un editor de
+    // musculatura") los mismos cuatro grupos y la misma escala que la fila 759 del juego: x cuadriceps, y isquios, z gemelos, w canilla
+    // y aductores; 1 = como esta, 0 = apagado, 2 = el doble. Por arriba de 1 el grupo tambien queda mas grande en reposo.
+    // (21/12 21:04, "sumar mas opciones") ademas: volumen de cada grupo en reposo (suma o resta carne al grupo, se mueva o no) y el
+    // mismo "marcar" musculo por musculo (se multiplica con el de su grupo).
+    const GG = est.gan || [1, 1, 1, 1], GV = est.vol || [0, 0, 0, 0], GM = est.ganM || [];
+    for (let k = 0; k < NM; k++) { const gi = Math.min(3, MUS[k][1]), g = GG[gi] * (GM[k] === undefined ? 1 : GM[k]); m[k] = m[k] * g + 0.35 * (g - 1) * (g > 1 ? 1 : Math.min(1, Math.max(0, m[k]) * 4)) + 0.6 * GV[gi]; }
+    est['mus' + lado] = m; est['gra' + lado] = gra; const md = (...i) => i.reduce((a, j) => a + m[j], 0) / i.length, mx = (...i) => Math.max(...i.map(j => (act0[j] + pas[j]) * GG[Math.min(3, MUS[j][1])]));
+    est[k_] = [md(0, 1, 2), md(4, 5), md(6, 7, 8), md(9, 10, 13), md(11, 12)];
+    est['ten' + lado] = [mx(0, 1, 2), mx(4, 5), mx(6, 7, 8), mx(9, 10, 13)]; }
   est.pierna = rebote(din);
 }
 // articulaciones en reposo (body.skl, lado izquierdo; el derecho con x negativo)
@@ -1080,6 +1180,10 @@ function dinamica(nombre) {
     for (const [h, p, m, seg] of [[hM, mz(B('cad'), B('rod'), 0.20), 3.75, 0], [hM, mz(B('cad'), B('rod'), 0.68), 3.75, 0], [hP, mz(B('rod'), B('tob'), 0.18), 1.7, 1], [hP, mz(B('rod'), B('tob'), 0.70), 1.7, 1], [H('sk_foot_' + s), [x_*0.20, 0.05, 0.08], 1.1, 2]]) { const q = suave(lee(h, p), 0.75); masa.push({q, a: acel(q), m, seg}); }
     const cru = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
     const cad = new Float32Array(NF), rod = new Float32Array(NF), tob = new Float32Array(NF), ap = new Float32Array(NF), aduc = new Float32Array(NF), dob = new Float32Array(NF);
+    // angulos para el largo de cada musculo: cadera (muslo contra la pelvis, + hacia adelante), rodilla (+ doblada), tobillo (+ punta hacia arriba)
+    const col = (h, k) => suave(Array.from({length: N}, (_, f) => { const M = c.M, i = f*nb + h; return [M[i+k], M[i+4+k], M[i+8+k]]; }), 0.75), hC = H('dsk_hip'), pU = col(hC, 1), pF = col(hC, 2), fF = col(H('sk_foot_' + s), 2);
+    const u0 = sub(B('rod'), B('cad')), v0 = sub(B('tob'), B('rod')), th0 = Math.atan2(u0[2], -u0[1]), tk0 = ang(u0, v0), ta0 = ang(v0, [0, 0, 1]);
+    const aCad = new Float32Array(NF), aRod = new Float32Array(NF), aTob = new Float32Array(NF);
     for (let i = 0; i < NF; i++) {
       const o = s === 'l' ? 'r' : 'l', dh = q => { const a = pie[q].tal[i], b = pie[q].pun[i]; return Math.hypot((a[0]+b[0])/2 - cS[i][0], (a[2]+b[2])/2 - cS[i][2]); };
       // el peso va al pie que esta debajo del cuerpo (parado con un pie atras, ese pie casi no carga)
@@ -1090,7 +1194,8 @@ function dinamica(nombre) {
       const mom = (j, seg, e) => { let M = [0, 0, 0]; for (const w of masa) { if (w.seg < seg) continue; const r = w.q[i].map((v, d) => v - j[d]), f = [w.m*w.a[i][0], w.m*(w.a[i][1]+G), w.m*w.a[i][2]], k = cru(r, f); M = M.map((v, d) => v + k[d]); }
         const k = cru(cop.map((v, d) => v - j[d]), F); M = M.map((v, d) => v - k[d]); const n = Math.hypot(...e) || 1; return [(M[0]*e[0]+M[1]*e[1]+M[2]*e[2]) / n, M]; };
       const [mc, MC] = mom(jC[i], 0, eM[i]); cad[i] = mc; rod[i] = -mom(jR[i], 1, eP[i])[0]; tob[i] = mom(jT[i], 2, eP[i])[0]; aduc[i] = -x_ * MC[2];      // + extender cadera, + extender rodilla, + empujar con la punta
-      const u = sub(jR[i], jC[i]), v = sub(jT[i], jR[i]); dob[i] = Math.min(1, ang(u, v) / (Math.PI*0.66)); }
+      const u = sub(jR[i], jC[i]), v = sub(jT[i], jR[i]); dob[i] = Math.min(1, ang(u, v) / (Math.PI*0.66));
+      const un = norm(u); aCad[i] = Math.atan2(dot(un, pF[i]), -dot(un, pU[i])) - th0; aRod[i] = Math.max(0, ang(u, v) - tk0); aTob[i] = ang(v, fF[i]) - ta0; }
     // reparto por musculo (parte del maximo de un futbolista: rodilla 230 Nm, doblarla 120, cadera 220 / 150, tobillo 190 / 40)
     const p = v => Math.max(0, v), act = Array.from({length: NM}, () => new Float32Array(NF));
     for (let i = 0; i < NF; i++) {
@@ -1101,28 +1206,33 @@ function dinamica(nombre) {
       for (let k = 0; k < NM; k++) { const u = p(q[k]) + tono, v = u*u / (u + 0.25); act[k][i] = 1.15 * (1 - Math.exp(-1.5 * v)); } }      // cargas chicas (parado) casi no marcan; satura suave arriba
     // el musculo no se prende de golpe (~40 ms) y se adelanta un poco al golpe del pie (se prepara, ~25 ms)
     const ad_ = Math.round(0.025/dt); for (let k = 0; k < NM; k++) { const v = vuelta1(act[k], 0.040/dt); act[k] = v.map((_, i) => v[ix(i + ad_)]); }
+    const lar = Array.from({length: NM}, () => new Float32Array(NF)), c1 = v => Math.max(-1, Math.min(1, v));
+    for (let i = 0; i < NF; i++) { const k = aRod[i], hh = aCad[i], d = Math.max(-0.7, Math.min(0.6, aTob[i]));
+      const e = [k/2.2, k/2.2, (0.040*k - 0.035*hh)/0.075, (-0.040*hh - 0.020*k)/0.06, (0.060*hh - 0.035*k)/0.065, (0.062*hh - 0.038*k)/0.065, (0.045*d - 0.020*k)/0.030, (0.045*d - 0.020*k)/0.030,
+        d/0.45, -d/0.45, d/0.6, -0.25*hh, -k/2.4, -d/0.45, d/0.5, 0];
+      for (let q = 0; q < NM; q++) lar[q][i] = c1(e[q]); }
     // carne: 12 masas con resorte; tambien siente el peso (cuelga hacia abajo cuando la pierna se acuesta)
     const pt = MASAS.map(([hu, t, dx, dz]) => { const a = hu ? BIND.rod : BIND.cad, b = hu ? BIND.tob : BIND.rod; const q = suave(lee(hu ? hP : hM, [x_*(a[0]+t*(b[0]-a[0])+dx), a[1]+t*(b[1]-a[1]), a[2]+t*(b[2]-a[2])+dz]), 0.75); return acel(q); });
     const vert = h => suave(Array.from({length: N}, (_, f) => { const M = c.M, i = f*nb + h; return [M[i+1], M[i+5], M[i+9]]; }), 0.75), vM = vert(hM), vP = vert(hP);
     const jig = new Float32Array(NF * NM * 3), x = MASAS.map(() => [0,0,0]), xv = MASAS.map(() => [0,0,0]), SUB = 2, h = dt / SUB, prev = Math.max(NF, Math.round(1.2/dt));
     for (let i = cic ? -prev : -Math.round(0.6/dt); i < NF; i++) { const j = ix(i), gol = cic || i >= 0;
       for (let u = 0; u < SUB; u++) { const xa = x.map(q => q.slice());
-        for (let k = 0; k < NM; k++) { const m = MASAS[k], W = 2*Math.PI*m[4]*(1 - 0.25*gr)*(1 + 0.8*Math.min(1, act[k][j])), v = m[0] ? vP[j] : vM[j], A = pt[k][j], vec = VECINOS[k], zt = m[5]*(1 - 0.2*gr);
+        for (let k = 0; k < NM; k++) { const m = MASAS[k], W = 2*Math.PI*m[4]*(1 - 0.25*gr)*(1 + 0.8*Math.min(1, act[k][j]) + 0.35*Math.max(0, lar[k][j])), v = m[0] ? vP[j] : vM[j], A = pt[k][j], vec = VECINOS[k], zt = m[5]*0.78*(1 - 0.2*gr);
           for (let d = 0; d < 3; d++) { let cp = 0; for (const q of vec) cp += xa[q][d] - xa[k][d];
             const fg = 0.5 * ((d === 1 ? -G : 0) + G * v[d]);                                     // peso de ahora menos el de parado (el modelo ya esta parado)
             xv[k][d] += h * (-W*W*x[k][d] - 2*zt*W*xv[k][d] - (gol ? Math.max(-160, Math.min(160, A[d])) : 0) + fg + 0.30*W*W*cp/vec.length); x[k][d] += h*xv[k][d]; } } }
       // (21/12 20:01, Agustin: "cuando un musculo se marca por esfuerzo no es tanta la inercia") tenso: resorte mas duro (arriba) y ademas se mueve menos de la mitad
-      if (i >= 0) for (let k = 0; k < NM; k++) { const v = MASAS[k][0] ? vP[i] : vM[i], al = dot(x[k], v) * 0.75, te = 1 - 0.62 * Math.min(1, act[k][i]); for (let d = 0; d < 3; d++) jig[i*NM*3 + k*3 + d] = (x[k][d] - al*v[d]) * te * BLANDO[k] * Math.max(0.35, 1 + 0.9*gr); } }
+      if (i >= 0) for (let k = 0; k < NM; k++) { const v = MASAS[k][0] ? vP[i] : vM[i], al = dot(x[k], v) * 0.75, e_ = lar[k][i], a_ = Math.min(1, act[k][i]), te = (1 - 0.50 * a_) * (1 + 0.30 * Math.max(0, -e_) * (1 - a_)) * (1 - 0.30 * Math.max(0, e_)); for (let d = 0; d < 3; d++) jig[i*NM*3 + k*3 + d] = (x[k][d] - al*v[d]) * te * BLANDO[k] * Math.max(0.35, 1 + 0.9*gr); } }
     // esfuerzo de la pierna (para el cartel, el sudor y las venas) y reposo = promedio de 1.2 s
     const ef = new Float32Array(NF); for (let i = 0; i < NF; i++) { const o = act.map(a => a[i]).sort((a, b) => b - a); ef[i] = Math.min(1, (o[0]+o[1]+o[2]+o[3]) / 4); }
-    const em = vuelta1(ef, 0.6/dt); sal[s] = {act, jig, ef, em, ap, rod, cad, tob};
+    const em = vuelta1(ef, 0.6/dt); sal[s] = {act, jig, ef, em, ap, rod, cad, tob, lar, aCad, aRod, aTob};
   }
   return DIN[clave] = sal;
 }
 function leerDin(nombre, t) {      // estado de las dos piernas en el cuadro t (con decimales)
   const D = dinamica(nombre), u = t * FINO, i0 = Math.floor(u), k = u - i0, a = D.cic ? i0 % D.NF : Math.min(D.NF-1, i0), b = D.cic ? (i0+1) % D.NF : Math.min(D.NF-1, i0+1), m = v => v[a]*(1-k) + v[b]*k, o = {};
   for (const s of ['l', 'r']) { const E = D[s], jig = []; for (let q = 0; q < NM; q++) jig.push([0,1,2].map(d => E.jig[a*NM*3+q*3+d]*(1-k) + E.jig[b*NM*3+q*3+d]*k));
-    const em = m(E.em); o[s] = {mus: E.act.map(m), jig, ef: m(E.ef), reposo: 1 - Math.max(0, Math.min(1, (em - 0.12) / 0.20))}; }
+    const em = m(E.em); o[s] = {mus: E.act.map(m), lar: E.lar.map(m), jig, ef: m(E.ef), reposo: 1 - Math.max(0, Math.min(1, (em - 0.12) / 0.20))}; }
   return o;
 }
 // (19/12 20:49, Agustin: "un rebote muscular") la carne blanda (gemelo, cuadriceps, isquios) es un resorte que sigue al hueso con
@@ -1130,9 +1240,15 @@ function leerDin(nombre, t) {      // estado de las dos piernas en el cuadro t (
 function rebote(d) {
   const out = {};
   for (const s of ['l', 'r']) { const e = piernaEstado(s), q = d && d[s]; out[s] = e; e.ef = q ? q.ef : 0; e.reposo = q ? q.reposo : 0;
-    const g = 0.31 * est.rebote, T = 0.009;                                          // tope blando de 9 mm (antes corte seco a 11 mm: se veia trabado)
+    const g = 0.66 * est.rebote, T = 0.017;                                          // (21/12 20:42, Agustin: "el rebote muscular no es apreciable deberia ser mas exagerado") el doble de recorrido y tope blando de 17 mm (antes 0.31 y 9 mm)
     e.jig = q ? q.jig.map(v => { const w = v.map(z => z*g), n = Math.hypot(...w); return n < 1e-7 ? [0, 0, 0] : w.map(z => z * T * Math.tanh(n/T) / n); }) : MASAS.map(() => [0, 0, 0]); }
   return out;
+}
+// tamano de la pierna, corrimiento del vientre de cada musculo (por pierna) y altura del centro de cada vientre
+function musExtra(U_) {
+  gl.uniform1i(U_.uSelK, est.sel ? est.sel.k : -1); gl.uniform3fv(U_.uSelZ, est.sel ? [est.sel.y0, est.sel.y1, 1] : [0, 0, 0]); gl.uniform1f(U_.uTam, est.tam || 0); gl.uniform4fv(U_.uTamZ, est.tamZ || [0, 0, 0, 0]); const z = new Float32Array(NM);
+  gl.uniform1fv(U_.uGraL, est.graL ? new Float32Array(est.graL) : z); gl.uniform1fv(U_.uGraR, est.graR ? new Float32Array(est.graR) : z);
+  gl.uniform1fv(U_.uMusY, new Float32Array(MASAS.map(m => { const a = m[0] ? BIND.rod : BIND.cad, b = m[0] ? BIND.tob : BIND.rod; return a[1] + m[1] * (b[1] - a[1]); })));
 }
 const jigs = e => new Float32Array(e && Array.isArray(e.jig) && e.jig.length === NM ? e.jig.flat() : NM * 3);
 function dibujar() {
@@ -1164,7 +1280,7 @@ function dibujar() {
     gl.useProgram(PS); gl.uniformMatrix4fv(US.uVP, false, LVP); gl.uniform1i(US.tHuesos, 5); gl.uniform1i(US.uHueso, -1);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, texHuesos); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.uniform4fv(US.uActL, est.actL.slice(0, 4).map(x => x*f)); gl.uniform4fv(US.uActR, est.actR.slice(0, 4).map(x => x*f)); gl.uniform2f(US.uAdu, est.actL[4]*f, est.actR[4]*f); gl.disable(gl.CULL_FACE);
-    gl.uniform1f(US.uGrasa, est.grasa || 0); gl.uniform1f(US.uShortOn, est.short ? 1 : 0); gl.uniform1f(US.uMedia, ({media_corta: 0.300, media_normal: 0.480, media_larga: 0.625})[mediaBase()] || 0);
+    gl.uniform1f(US.uGrasa, est.grasa || 0); gl.uniform1f(US.uShortOn, est.short ? 1 : 0); musExtra(US); gl.uniform1f(US.uMedia, ({media_corta: 0.300, media_normal: 0.480, media_larga: 0.625})[mediaBase()] || 0);
     { const pe_ = est.pierna; gl.uniform2f(US.uFlex, pe_ ? pe_.l.fl : 0, pe_ ? pe_.r.fl : 0); }
     gl.uniform1i(US.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
     { const pe = est.pierna || {l: {jig: [0,0,0]}, r: {jig: [0,0,0]}}; gl.uniform1fv(US.uMusL, new Float32Array((est.musL || new Array(NM).fill(0)).map(x => x*f))); gl.uniform1fv(US.uMusR, new Float32Array((est.musR || new Array(NM).fill(0)).map(x => x*f)));
@@ -1183,12 +1299,12 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, texHuesos);
   gl.uniform4fv(U.uActL, est.actL.slice(0, 4).map(x => x*f)); gl.uniform4fv(U.uActR, est.actR.slice(0, 4).map(x => x*f)); gl.uniform2f(U.uAdu, est.actL[4]*f, est.actR[4]*f);
   gl.uniform1f(U.uSSS, est.sss); gl.uniform1f(U.uTras, est.tras); gl.uniform1f(U.uRel, est.rel); gl.uniform1f(U.uBrillo, est.brillo);
-  gl.uniform1f(U.uRug, est.rug); gl.uniform1f(U.uSudor, est.sudor); gl.uniform1f(U.uGros, est.gros); gl.uniform1f(U.uFormaR, est.formaR); gl.uniform1f(U.uMel, [0.03, 0.06, 0.11, 0.19, 0.31, 0.46][(est.tonoP || 3) - 1]); gl.uniform1i(U.tG, 8); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.grosor); gl.uniform1i(U.tF, 9); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, T.forma); gl.uniform1f(U.uForma, est.forma * definicion()); gl.uniform1f(U.uGrasa, est.grasa || 0); gl.uniform1f(U.uShortOn, est.short ? 1 : 0); gl.uniform1f(U.uGotas, est.gotas); gl.uniform1f(U.uBarro, est.barro); gl.uniform1f(U.uBarroH, est.barroH); gl.uniform1f(U.uPasto, est.pasto || 0); gl.uniform1f(U.uHerida, est.herida || 0); gl.uniform1f(U.uExpo, est.expo); gl.uniform1f(U.uAmb, L.amb);
+  gl.uniform1f(U.uRug, est.rug); gl.uniform1f(U.uSudor, est.sudor); gl.uniform1f(U.uGros, est.gros); gl.uniform1f(U.uFormaR, est.formaR); gl.uniform1f(U.uMel, [0.03, 0.06, 0.11, 0.19, 0.31, 0.46][(est.tonoP || 3) - 1]); gl.uniform1i(U.tG, 8); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.grosor); gl.uniform1i(U.tF, 9); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, T.forma); gl.uniform1f(U.uForma, est.forma * definicion()); gl.uniform1f(U.uGrasa, est.grasa || 0); gl.uniform1f(U.uShortOn, est.short ? 1 : 0); musExtra(U); gl.uniform1f(U.uGotas, est.gotas); gl.uniform1f(U.uBarro, est.barro); gl.uniform1f(U.uBarroH, est.barroH); gl.uniform1f(U.uPasto, est.pasto || 0); gl.uniform1f(U.uHerida, est.herida || 0); gl.uniform1f(U.uExpo, est.expo); gl.uniform1f(U.uAmb, L.amb);
   const f_ = est.fuerza, pe = est.pierna || {l: {fl: 0, tb: 0, jig: [0,0,0]}, r: {fl: 0, tb: 0, jig: [0,0,0]}};
   gl.uniform1fv(U.uMusL, new Float32Array((est.musL || new Array(NM).fill(0)).map(x => x*f_))); gl.uniform1fv(U.uMusR, new Float32Array((est.musR || new Array(NM).fill(0)).map(x => x*f_)));
   gl.uniform3fv(U.uJigL, jigs(pe.l)); gl.uniform3fv(U.uJigR, jigs(pe.r));
   gl.uniform3fv(U.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(U.uActJR, [est.actR[2], est.actR[0], est.actR[1]]);
-  gl.uniform2f(U.uFlex, pe.l.fl, pe.r.fl); gl.uniform2f(U.uTob, pe.l.tb, pe.r.tb); gl.uniform4fv(U.uTenL, [est.actL[0], est.actL[1], est.actL[2], est.actL[3]].map(x => Math.min(1.2, x*f_))); gl.uniform4fv(U.uTenR, [est.actR[0], est.actR[1], est.actR[2], est.actR[3]].map(x => Math.min(1.2, x*f_))); gl.uniform1f(U.uArrK, est.arr); gl.uniform1f(U.uLig, est.lig * definicion()); gl.uniform1i(U.uMov, est.mov ? 1 : 0);
+  gl.uniform2f(U.uFlex, pe.l.fl, pe.r.fl); gl.uniform2f(U.uTob, pe.l.tb, pe.r.tb); gl.uniform4fv(U.uTenL, (est.tenL || est.actL).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform4fv(U.uTenR, (est.tenR || est.actR).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform1f(U.uArrK, est.arr); gl.uniform1f(U.uLig, est.lig * definicion()); gl.uniform1i(U.uMov, est.mov ? 1 : 0);
   const TOPE = {media_corta: 0.300, media_normal: 0.480, media_larga: 0.625}; gl.uniform1f(U.uMedia, TOPE[mediaBase()] || 0);
   gl.uniform1i(U.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
   gl.uniform1i(U.uModo, est.modo); gl.uniform1i(U.uHueso, est.hueso); gl.uniformMatrix4fv(U.uLVP, false, LVP); gl.uniform1i(U.tSh, 6);
@@ -1255,9 +1371,13 @@ function controles() {
   $('sin').addEventListener('change', e => { est.sin = e.target.checked; sucio = true; });
   const manual = () => { est.musMan = false; if (est.auto) { est.auto = false; $('auto').checked = false; } };
   [['t-cua', 0], ['t-isq', 1], ['t-gem', 2], ['t-can', 3], ['t-adu', 4]].forEach(([id, g]) => { const al = pc(id, v => { est.act[g] = v/100; }); $(id).addEventListener('input', manual); });
-  pc('grasa', v => { est.grasa = v/100; }); pc('rebote', v => { est.rebote = v/100; }); pc('arr', v => { est.arr = v/100; }); pc('lig', v => { est.lig = v/100; });
+  pc('grasa', v => { est.grasa = v/100; }); pc('tam', v => { est.tam = v/100; }); est.tamZ = [0, 0, 0, 0]; ['tz-tob', 'tz-pan', 'tz-rod', 'tz-mus'].forEach((id, i) => pc(id, v => { est.tamZ[i] = v/100; })); est.vol = [0, 0, 0, 0]; ['v-cuad', 'v-isq', 'v-gem', 'v-can'].forEach((id, i) => pc(id, v => { est.vol[i] = v/100; })); est.gan = [1, 1, 1, 1]; ['g-cuad', 'g-isq', 'g-gem', 'g-can'].forEach((id, i) => pc(id, v => { est.gan[i] = v/100; })); pc('rebote', v => { est.rebote = v/100; }); pc('arr', v => { est.arr = v/100; }); pc('lig', v => { est.lig = v/100; });
   $('esf').addEventListener('change', e => { est.esf = e.target.checked; sucio = true; });
   $('mov').addEventListener('change', e => { est.mov = e.target.checked; sucio = true; });
+  est.ganM = MUS.map(() => 1);
+  MUS.forEach(([n, g], k) => { const d = document.createElement('div');
+    d.innerHTML = `<div class="fila"><label class="rotulo" for="gm-${k}">${n}</label><output id="gm-${k}-v">100 %</output></div><input type="range" id="gm-${k}" min="0" max="200" value="100">`;
+    $('musgan').appendChild(d); pc('gm-' + k, v => { est.ganM[k] = v/100; }); });
   MUS.forEach(([n, g], k) => { const d = document.createElement('div');
     d.innerHTML = `<div class="fila"><label class="rotulo" for="m-${k}">${n}</label><output id="m-${k}-v">0 %</output></div><input type="range" id="m-${k}" min="0" max="100" value="0">`;
     $('musculos').appendChild(d); pc('m-' + k, v => { est.mus[k] = v/100; }); $('m-' + k).addEventListener('input', () => { if (!est.musMan) { est.musMan = true; est.mus = (est.musL || est.mus).slice(); est.mus[k] = +$('m-' + k).value/100; } }); });
@@ -1295,8 +1415,35 @@ function controles() {
   document.querySelectorAll('.vistas button[data-yaw]').forEach(b => b.addEventListener('click', () => { cam.yaw = +b.dataset.yaw; cam.pitch = 4; zona(est.zona); }));
   const pts = new Map(); let pinza = 0;
   cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY, e.button === 2 || e.shiftKey]); });
-  cv.addEventListener('pointerup', e => { pts.delete(e.pointerId); pinza = 0; });
+  // (21/12 21:10, Agustin: "hacelo mas facil de acceder a esos sliders de tamaño mostralos sobre el grupo que se presione como en los
+  // sims 4") un toque sin arrastrar sobre la pierna (o la media) abre ahi mismo los sliders de esa zona y de ese musculo. Son los
+  // mismos del panel (se mueven juntos). Se sabe que se toco dibujando una pasada con la altura y el musculo en el color.
+  let toqueT = null;
+  const ZONAS_T = [['Tobillo', 'tz-tob', 0.125, 0.23], ['Pantorrilla', 'tz-pan', 0.23, 0.485], ['Rodilla', 'tz-rod', 0.485, 0.61], ['Muslo', 'tz-mus', 0.61, 0.962]];
+  const GRUPOS_T = [['cuádriceps', 'cuad'], ['isquios', 'isq'], ['gemelos', 'gem'], ['canilla y aductores', 'can']];
+  const cerrarPopT = () => { if (est.sel) { est.sel = null; sucio = true; } $('pop').hidden = true; };
+  function elegirT(e) {
+    const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) * cv.width / r.width), y = Math.floor((r.bottom - e.clientY) * cv.height / r.height), m0 = est.modo, px = new Uint8Array(4);
+    est.modo = 20; dibujar(); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); est.modo = m0; sucio = true;
+    if (Math.abs(px[2] - 128) > 6 || px[0] < 28) return cerrarPopT();
+    const yy = px[0] / 255, k = Math.round(px[1] / 255 * 32) - 1, z = ZONAS_T.find(q => yy < q[3]) || ZONAS_T[3], gi = k >= 0 && MUS[k] ? Math.min(3, MUS[k][1]) : -1;
+    est.sel = {k: k >= 0 && MUS[k] ? k : -1, y0: z[2], y1: z[3]};
+    const filas = [['Tamaño: ' + z[0].toLowerCase(), z[1]]];
+    if (gi >= 0) filas.push(['Marcar ' + MUS[k][0].toLowerCase(), 'gm-' + k], ['Marcar ' + GRUPOS_T[gi][0], 'g-' + GRUPOS_T[gi][1]], ['Volumen ' + GRUPOS_T[gi][0], 'v-' + GRUPOS_T[gi][1]]);
+    filas.push(['Tamaño de toda la pierna', 'tam'], ['Grasa', 'grasa']);
+    const pop = $('pop'); pop.innerHTML = `<button class="x" title="Cerrar">×</button><h3>${z[0]}${gi >= 0 ? ' · ' + MUS[k][0] : ''}</h3><div class="sub">Vale para las dos piernas. Doble clic: valor de fábrica</div>`;
+    for (const [rot, id] of filas) { const src = $(id); if (!src) continue; const d = document.createElement('div');
+      d.innerHTML = `<div class="fila"><label class="rotulo">${rot}</label><output>${$(id + '-v').textContent}</output></div><input type="range" min="${src.min}" max="${src.max}" value="${src.value}">`;
+      const inp = d.querySelector('input'), out = d.querySelector('output'), al = () => { src.value = inp.value; src.dispatchEvent(new Event('input')); out.textContent = $(id + '-v').textContent; };
+      inp.addEventListener('input', al); inp.addEventListener('dblclick', () => { inp.value = src.defaultValue; al(); }); pop.appendChild(d); }
+    pop.querySelector('button.x').addEventListener('click', cerrarPopT); pop.hidden = false;
+    const er = $('escena').getBoundingClientRect(), pw = 250, ph = pop.offsetHeight;
+    const cx_ = e.clientX - er.left, der = cx_ < er.width * 0.5;      // al costado de lo que se toco (del lado con mas lugar), para no taparlo
+    pop.style.left = Math.max(8, Math.min(er.width - pw - 8, der ? cx_ + 120 : cx_ - 120 - pw)) + 'px'; pop.style.top = Math.max(8, Math.min(er.height - ph - 8, e.clientY - er.top - ph / 2)) + 'px';
+  }
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY, e.button === 2 || e.shiftKey]); toqueT = pts.size === 1 && e.button === 0 && !e.shiftKey ? [e.clientX, e.clientY, performance.now()] : null; });
+  cv.addEventListener('pointerup', e => { pts.delete(e.pointerId); pinza = 0;
+    if (toqueT && Math.hypot(e.clientX - toqueT[0], e.clientY - toqueT[1]) < 5 && performance.now() - toqueT[2] < 600) elegirT(e); toqueT = null; });
   cv.addEventListener('pointercancel', e => { pts.delete(e.pointerId); pinza = 0; });
   cv.addEventListener('pointermove', e => {
     const p = pts.get(e.pointerId); if (!p) return;
