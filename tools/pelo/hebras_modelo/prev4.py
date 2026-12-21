@@ -83,6 +83,57 @@ def hair_light(T,N,V,L,pig,jit,shadowAll,atThk,real,trans=0.3,roughG=0.35,HTx=1.
         nw=float(os.environ.get('RN','0.6'))                # reflejo blanco mas angosto (x nw el ancho) con la misma altura
         if nw!=1.0: R=G(B0*nw*1.41421356*np.maximum(cHalf,0.05),sL+sV-a0)*nw*0.25*cHalf*Fr(np.sqrt(np.clip(0.5+0.5*VoL,0,1)))
     return (Dms*visS)[...,None]*msC+(np.pi*TRT*relTRT*visD)[...,None]*trtC+tt[...,None]*ttC, (np.pi*(R*glR+sheen)*visD*1.6)[...,None]
+def hair_light2(T,N,V,L,C,jit,visSk,thick,rough=0.30,KN=None):
+    """(20/12 noche, Agustin: "sigue sin convencerme el brillo de la luz. las sombras. la luz absorbida") LUZ DEL PELO FISICA, sin los
+    agregados a ojo de hair_light (halo de contorno, destellos al azar, difusa de Kajiya):
+    - ABSORCION de la melanina sacada del color como lo hace PBRT (Chiang 2016): sigma_a tal que la dispersion multiple de un pelo denso
+      de el color de la textura; cada paso por adentro de un pelo absorbe exp(-sigma_a 2 cos gt / cos tt) (TT) y el doble (TRT).
+    - R / TT / TRT de Marschner con la forma de Karis (Unreal): R blanco con Fresnel (eta 1.55), lobulos corridos por las escamas.
+    - SOMBRA EN VOLUMEN (dispersion doble simplificada, Zinke 2008): n = pelos cruzados hacia el sol. Por los huecos llega exp(-n) sin
+      desviarse; cruzando pelos llega exp(-n (1 - Tf)) por canal (Poisson), Tf = lo que un pelo deja pasar hacia adelante: lo de adentro
+      queda mas oscuro y mas saturado (la luz absorbida), y esa luz llega abierta (lobulos mas anchos, azimut parejo).
+    - Dispersion multiple de vuelta (el color de la textura) con esa transmitancia, y HACIA ADELANTE a contraluz: la luz que cruza la capa
+      de pelo hacia la camara (mas capa de canto), abierta segun los pelos cruzados.
+    Devuelve (sol RGB, factor de ambiente RGB)."""
+    KN=float(os.environ.get('KN','260')) if KN is None else KN
+    G=lambda B,th:np.exp(-0.5*th*th/(B*B))/(2.5066283*B)
+    def Fr(c): m_=1-np.clip(c,0,1); return 0.04652+(1-0.04652)*m_**5
+    C=np.clip(C,0.02,0.98).astype(np.float32)
+    bn=0.30; fC=5.969-0.215*bn+2.532*bn**2-10.73*bn**3+5.574*bn**4+0.245*bn**5
+    sa=(np.log(C)/fC)**2                                                 # sigma_a por radio de fibra (Chiang 2016, SigmaAFromReflectance de PBRT)
+    sL=np.clip((T*L).sum(-1),-1,1); sV=np.clip((T*V).sum(-1),-1,1); VoL=(V*L).sum(-1)
+    cD=np.maximum(np.cos(0.5*np.abs(np.arcsin(sV)-np.arcsin(sL))),0.05); cTt=np.sqrt(np.clip(1-(sV/1.55)**2,0.05,1))
+    Lp=L-sL[...,None]*T; Vp=V-sV[...,None]*T; cPhi=np.clip((Lp*Vp).sum(-1)/np.sqrt((Lp*Lp).sum(-1)*(Vp*Vp).sum(-1)+1e-8),-1,1); cHalf=np.sqrt(np.clip(0.5+0.5*cPhi,0,1))
+    r=rough+(jit-0.5)*0.05; shf=0.035+(jit-0.5)*0.02; aR,aT,aTR=-2*shf,shf,4*shf; BR,BT,BTR=r*r,0.5*r*r,2*r*r
+    npp=1.19/cD+0.36*cD; ia=1/npp; hh=np.clip(cHalf*(1+ia*(0.6-0.8*cPhi)),0,1)
+    cGt=np.sqrt(np.clip(1-(hh*ia)**2,0,1)); cGt2=np.sqrt(1-(0.5*ia)**2)
+    absT=np.exp(-sa*(2*cGt/cTt)[...,None]); absTR=np.exp(-sa*(4*cGt2/cTt)[...,None])
+    Tf=0.92*np.exp(-sa*1.7)+0.03                                          # un pelo hacia adelante (TT promedio + algo de R / TRT)
+    n=np.clip(thick-0.0012,0,0.05)*KN                                     # pelos cruzados hacia el sol
+    Tg=(np.exp(-n)*visSk)[...,None]; Tall=np.exp(-n[...,None]*(1-Tf))*visSk[...,None]
+    chT=float(os.environ.get('CHT','0.45')); lT_=(Tall*np.array([0.30,0.59,0.11],np.float32)).sum(-1,keepdims=True); Tall=lT_+chT*(Tall-lT_)   # (21/12) castano, no rojo
+    Tsc=np.maximum(Tall-Tg,0)
+    sf2=n*0.04; kAz=1-np.exp(-n)
+    fT=Fr(cD*np.sqrt(np.clip(1-hh*hh,0,1))); fTR=Fr(cD*0.5); fR=Fr(np.sqrt(np.clip(0.5+0.5*VoL,0,1)))
+    NR=0.25*cHalf; NT=np.exp(-3.65*cPhi-3.98); NTR=np.exp(17*cPhi-16.78)
+    def lob(ex,mixA):
+        bR=np.sqrt((BR*1.41421356*np.maximum(cHalf,0.05))**2+ex); bT=np.sqrt(BT*BT+ex); bTR=np.sqrt(BTR*BTR+ex)
+        R=G(bR,sL+sV-aR)*(NR*(1-mixA)+0.159*mixA)*fR
+        TT=G(bT,sL+sV-aT)*(NT*(1-mixA)+0.131*mixA)*(1-fT)**2
+        TRT=G(bTR,sL+sV-aTR)*(NTR*(1-mixA)+0.120*mixA)*(1-fTR)**2*fTR
+        return R[...,None]+TT[...,None]*absT+TRT[...,None]*absTR
+    single=np.pi*(lob(0.0,0.0)*Tg+lob(sf2,kAz)*Tsc)
+    ams=np.clip(C*float(os.environ.get('MSK','1.0'))-0.05,0,1)           # dispersion multiple de vuelta: el color de la textura
+    w=0.5; wrap=np.clip(((N*L).sum(-1)+w)/(1+w),0,1)*(0.85+0.3*jit)
+    # el color de la textura YA es el de la dispersion multiple: la luz que llega adentro se tine poco mas (si no, color al cuadrado = naranja)
+    chB=float(os.environ.get('CHB','0.3')); lumT=(Tall*np.array([0.30,0.59,0.11],np.float32)).sum(-1,keepdims=True)
+    back=ams*(lumT+chB*(Tall-lumT))*wrap[...,None]
+    edge=1-np.clip(np.abs((N*V).sum(-1)),0,1); nV=0.6+2.5*edge*edge                  # pelos que cruza la luz hacia la camara (mas de canto)
+    bF=np.sqrt(BT*BT+0.05+0.04*nV); psi=np.arccos(np.clip(-VoL,-1,1))
+    fwd=float(os.environ.get('FWK','0.5'))*np.exp(-0.5*(psi/bF)**2)/(2*np.pi*bF*bF)*(1-np.exp(-nV))
+    fwdC=Tf**nV[...,None]*np.exp(-n[...,None]*(1-Tf))*visSk[...,None]*np.pi*fwd[...,None]*ams/np.maximum(ams.mean(-1,keepdims=True),1e-3)*0.5
+    nA=np.minimum(n,1.5)[...,None]; ambC=np.exp(-0.5*nA*(1-Tf)); lA=(ambC*np.array([0.30,0.59,0.11],np.float32)).sum(-1,keepdims=True); ambC=lA+chB*(ambC-lA)
+    return single+back+fwdC, ambC
 def sweat_maps(sc,amount,face_fmdl='/tmp/mr/orig/face_high.fmdl',res=2048,seed=4):
     """Transpiracion como la arma el mod (5ce3 + pes_sweat2): pelicula por zonas (frente, nariz y labio de arriba primero) y perlado de
     gotitas quietas de 0.35 a 0.6 mm, alguna mas grande. Devuelve en la UV de la cara: pelicula 0..1 y altura de las gotas en mm."""
@@ -185,8 +236,14 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     TT=(np.clip(-(L*Vw).sum(-1),0,1)**3)[...,None]*np.exp(-thick[...,None]*300)*np.sqrt(hc)*1.6
     colH=hc*(difH*sunc*0.9+Ea*1.6)+(0.045*cR[...,None]**70+0.30*hc*cR[...,None]**12)*shh*sunc+TT*sunc
     if getattr(sc,'hmod',0):                             # luz del pelo con la cuenta del mod (pes_hair_bsdf.hlsli PesHairLight); hmod 2 = con la translucidez real (w645)
-        dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
-        colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
+        if sc.hmod==4:                                   # (20/12) luz del pelo fisica (hair_light2): sombra del sol solo por la PIEL + pelos cruzados
+            Fs_=F[sc.K!=1]; zls,_,_=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)
+            shSk=pcss(zls,lx,ly,lz,np.abs(nl)*0+0.6,sfp,rot)
+            sunH,ambC=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick)
+            colH=sunH*sunc+hc*Ea*1.6*ambC
+        else:
+            dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
+            colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
     col=np.where(ishair[...,None],colH,colS)
     for c in EYE:
         d=nz(P-c); me=iseye&(np.linalg.norm(P-c,axis=-1)<ER*1.05)
@@ -217,6 +274,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     col=np.where(m[...,None],col,bg); col=aces(col*expo)**(1/2.2)
     return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
 VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,cy=1.775,cz=0.10),      # (15/12) linea del nacimiento del pelo en la frente
+       'barba_tres_cuartos':dict(yaw=-28,pitch=-2,sunAz=-55,sunEl=38,fpx=3000,cy=1.64,cz=0.08),      # (20/12) barba y bigote de cerca
+       'barba_contraluz':dict(yaw=24,pitch=-2,sunAz=150,sunEl=28,fpx=3000,cy=1.64,cz=0.08,expo=0.85),
+       'cejas_sol_bajo_de_costado':dict(yaw=14,pitch=-4,sunAz=-80,sunEl=22,fpx=4400,cy=1.722,cz=0.12),
        'pelo_luz_sol_de_frente':dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=2100,cy=1.775,cz=0.03),   # (15/12) el mismo pelo con cuatro luces: color
        'pelo_luz_sol_alto':dict(yaw=-30,pitch=-6,sunAz=-10,sunEl=72,fpx=2100,cy=1.775,cz=0.03),
        'pelo_luz_sol_bajo_de_costado':dict(yaw=-30,pitch=-6,sunAz=-110,sunEl=11,fpx=2100,cy=1.775,cz=0.03,expo=0.8),
