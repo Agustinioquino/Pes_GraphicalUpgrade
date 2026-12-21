@@ -13,7 +13,7 @@ LUCES=[('mediodia de frente',        15,  58, 0,   0,    0,     0.0),
        ('noche con focos',          -45,  38, 0,   1,    0,     0.4),
        ('reflector de arriba',       10,  80, 0,   1,    0,     0.0),
        ('lluvia, mojado',            35,  35, 0.7, 0,    1,     0.5)]
-VISTAS=dict(cara=dict(yaw=14,pitch=-5,cy=1.695,cz=0.08,fpx=2500),perfil=dict(yaw=68,pitch=-5,cy=1.695,cz=0.075,fpx=2100),ojo=dict(yaw=24,pitch=-5,cy=1.708,cz=0.08,fpx=7600))
+VISTAS=dict(cara=dict(yaw=14,pitch=-5,cy=1.695,cz=0.08,fpx=2500),perfil=dict(yaw=68,pitch=-5,cy=1.695,cz=0.075,fpx=2100),ojo=dict(yaw=6,pitch=-5,cy=1.704,cz=0.08,fpx=5600))
 if __name__=='__main__':
     sc=prev4.Scene([E['STR'],E['FILL']],E['FACETEX']); own=np.asarray(Image.open(E['PESR']+'/tmp/mr/sss2/own/966b8f46d9e7_para_ver.png').convert('RGB')).astype(np.float32)/255
     kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False

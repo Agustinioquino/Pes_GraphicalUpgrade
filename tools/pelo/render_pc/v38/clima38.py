@@ -58,34 +58,72 @@ def r(a,b):
     assert s.count(a)==1,('fisica35_video.py cambio: ',s.count(a),a[:80]); s=s.replace(a,b)
 a=s.index("VW=[('tres cuartos'"); b=s.index("# (21/12 v33)",a); s=s[:a]+"VW=[('frente',dict(yaw=6,pitch=-5,cy=1.70,cz=0.06,fpx=1620,sunAz=20,sunEl=45)),('perfil',dict(yaw=70,pitch=-5,cy=1.70,cz=0.085,fpx=1620,sunAz=20,sunEl=45))]\n"+s[b:]
 a=s.index("FR=np.load(SIM+'/frames.npy'"); b=s.index("FPS=30",a); s=s[:a]+"HD=None; _q=np.load(STR)['sid']; _q=np.diff(np.r_[np.flatnonzero(np.r_[True,np.diff(_q)!=0]),len(_q)])//2; NF,Ns,M=N_,len(_q),int(_q.max()); "+s[b:]
-r("XF=np.asarray(FR[f],np.float64)","XF=XR.copy()"); r("    vnow=[view_now(v0,f)","    GUION_(f,globals())\n    vnow=[view_now(v0,f)"); r("aces(hc*0.42)","aces(hc*v['kw']['expo'])")
-r("interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)","interpolation=cv2.INTER_AREA); img=POST_(v,img); out.append((np.clip(img,0,1)")
+r("XF=np.asarray(FR[f],np.float64)","XF=MOJAR_(XR,VAL)"); r("aces(hc*0.42)","aces(hc*v['kw']['expo'])")
+r("interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)","interpolation=cv2.INTER_AREA); img=POST_(v,img,_kl); out.append((np.clip(img,0,1)")
+a=s.index("    vnow=[view_now(v0,f)"); b=s.index("\n",s.index("img=POST_(v,img,_kl)"))+1; s=s[:a]+"    for _kl in range(LUCES_DE_(f)):\n        GUION_(f,globals(),_kl); out=[]\n"+''.join('    '+l+'\n' for l in s[a:b].split('\n')[:-1])+s[b:]      # de noche, una pasada por foco
 a=s.index("    d.text((12,10),'%.2f s"); b=s.index("    fr.save(tmp+",a); s=s[:a]+"    ROTULO_(f,d,F1,F2)\n"+s[b:]; s=s.replace("tmp=SIM+'/fr'","tmp=SIM").replace("tmp+'/%04d","tmp+'/cl_%04d"); s=s[:s.index("if _cn>1 or any(")]
 C0={k:getattr(prev4,k).copy() for k in ('SKYZ','SKYH','GRASS','STANDS')}; SOL=[3.3]; Q={}; MO=sudor37.Mojado(os.path.join(AQUI,'mojado_messi.npz')); _cs=PL.color_sol; PL.color_sol=lambda L,sun=None: _cs(L,SOL[0]); TMP={}
 def estado(i):
     if modo=='luces': nm,az,el,nb,no,mj,su=LUCES[i]; return dict(txt=nm,az=az,el=el,nube=nb,noche=no,lluvia=mj,sudor=su,vol=0.0,t=20.0)
     t=i/max(N-1,1)*SEG; return dict(guion(t),t=t)
-def GUION_(i,g):
+# (hilo mg7osx, luces36.py) DE NOCHE un estadio ilumina desde varias torres: un solo foco dejaba media cara negra. Se dibuja una vez por foco en luz lineal
+# (sin la curva de la pelicula) y se suma. az relativo al foco principal, altura, fuerza. El cielo, el fondo y el rebote van solo en el primero.
+FOCOS=[(0,None,0.80),(88,34,0.42),(192,30,0.75)]; ESC=6.0; _ac=prev4.aces; SUMA={}
+def LUCES_DE_(i): return len(FOCOS) if estado(i)['noche'] and E.get('FOCOS','1')=='1' else 1
+# (21/12, Agustin: "como se veria con lluvia"; en la prueba de 8 luces la cara estaba mojada y el pelo seco) PELO MOJADO: el agua pega los pelos vecinos en
+# mechones que terminan en punta, los baja contra el cuero, los oscurece (menos reflejo entre pelo y aire) y los deja lisos (brillo angosto y fuerte).
+def _grupos(X0,paso):
+    """a que mechon va cada pelo: semillas separadas 'paso' (m) en la raiz; el mechon sigue al pelo mas cercano a la semilla"""
+    from scipy.spatial import cKDTree
+    c=X0[:,0]; _,q=np.unique(np.round(c/paso+np.random.default_rng(4).normal(0,0.35,c.shape)).astype(int),axis=0,return_index=True); return q[cKDTree(c[q]).query(c)[1]]
+def _juntar(X,nn,G,K,h):
+    """X [N,M,3], nn nodos validos, G pelo guia de cada uno, K cuanto se junta en la punta, h cuanto se aplasta"""
+    X=np.asarray(X,np.float64); M=X.shape[1]; n1=np.maximum(nn-1,1)[:,None]; f=np.minimum(np.arange(M)[None]/n1,1.0); ng=np.maximum(nn[G]-1,1)[:,None]; u=f*ng; j=np.minimum(u.astype(int),ng-1); t=(u-j)[...,None]
+    Xg=X[G]; ii=np.arange(len(X))[:,None]; guia=Xg[ii,j]*(1-t)+Xg[ii,np.minimum(j+1,M-1)]*t; w=(K*np.clip(f/0.85,0,1)**0.7)[...,None]; Y=X*(1-w)+guia*w
+    if h>0: r0=X[:,:1]; n_=r0-np.array([0,1.72,0.02]); n_/=np.linalg.norm(n_,axis=-1,keepdims=True); al=((Y-r0)*n_).sum(-1,keepdims=True); Y=Y-n_*np.maximum(al,0)*h
+    return Y
+def MOJAR_(XR,VAL):
+    mj=Q['q']['lluvia'] if Q else 0
+    if mj<0.02: return XR.copy()
+    nn=VAL.sum(1).astype(int)
+    if 'G' not in TMP: TMP['G']=_grupos(XR,float(E.get('MECHON_AGUA','6.0'))*1e-3)
+    return _juntar(XR,nn,TMP['G'],0.80*mj,0.22*mj)
+def _barba_mojada(R,mj):
+    """barba, cejas y nuca: mechoncitos cortos, mas oscuros y con brillo"""
+    if 'X0' not in R.__dict__: R.X0=R.X; R.SA0=R.SA; R.ro0=R.rough; R.br0=R.brillo; R.GM=_grupos(R.X0(),2.2e-3)
+    R.SA=R.SA0*(1+0.55*mj); R.rough=R.ro0*(1-0.45*mj); R.brillo=R.br0*(1+0.35*mj)
+    R.X=R.X0 if mj<0.02 else (lambda: _juntar(R.X0(),R.nn,R.GM,0.62*mj,0.0).astype(np.float32))
+def GUION_(i,g,kl=0):
     if not TMP:                                           # lo que se mide una sola vez, con luz de dia (de noche no hay luz para medir)
         TMP.update(sac=g['SAC'],hr=float(E.get('HROUGH','0.42'))); L0=g['views'][0]['L']; g['preparar_luz'](L0)
         for R_ in (g['RF'],g['RP']): R_.RB=PL.Rebote(R_.X().reshape(-1,3).astype(np.float64),R_.nor.reshape(-1,3),L0,g['scL'],None,NM=5000)
     q=Q['q']=estado(i); az,el,nb,no,mj=q['az'],q['el'],q['nube'],q['noche'],q['lluvia']; sc=g['sc']; gr=np.float32([0.42,0.45,0.50])
     for k in ('SKYZ','SKYH'): c=C0[k]*(1-nb)+gr*0.9*nb; setattr(prev4,k,(c*(1-no)+np.float32([0.095,0.103,0.125])*no).astype(np.float32))
     prev4.STANDS=(C0['STANDS']*(1-0.86*no)).astype(np.float32); prev4.GRASS=(C0['GRASS']*(1-0.70*no)).astype(np.float32); sc.fondok=1-0.70*no; SOL[0]=3.3*(1-0.90*nb)*(1-no)+2.9*no
+    nl=LUCES_DE_(i); prev4.aces=_ac if nl==1 else (lambda x: np.clip(np.asarray(x)/ESC,0,1))
+    if nl>1:
+        da,e2,w=FOCOS[kl]; az+=da; el=e2 or el; SOL[0]*=w
+        if kl: sc.fondok=0.0; [setattr(prev4,k,(getattr(prev4,k)*0.02).astype(np.float32)) for k in ('SKYZ','SKYH','STANDS')]
+    TMP['nl']=nl
     if q['sudor']>0 or mj>0: MO.poner(sc,q['sudor'],mj,q['t'])
     else: sc.swF=sc.swH=sc.swT=None
-    E['HROUGH']='%.3f'%(TMP['hr']*(1-0.25*mj)); g['SAC']=TMP['sac']*(1+0.35*mj)                     # pelo mojado: mas oscuro y mas liso
+    _barba_mojada(g['RF'],mj); E['HROUGH']='%.3f'%(TMP['hr']*(1-0.42*mj)); g['SAC']=TMP['sac']*(1+0.75*mj)                     # pelo mojado: mas oscuro y mas liso
     for v in g['views']:
-        kw=v['kw']; back=max(0.0,np.cos(np.radians(az-(kw['yaw']+180)))); kw.update(sunAz=az,sunEl=el,sun=SOL[0],expo=0.42+0.30*back*(1-no)+0.20*(1-min(el,40)/40)+0.40*nb*(1-no)+0.12*no); v['Lw']=v['L']=g['sunL'](kw)
+        kw=v['kw']; back=max(0.0,np.cos(np.radians(q['az']-(kw['yaw']+180)))); kw.update(sunAz=az,sunEl=el,sun=SOL[0],expo=0.42+0.12*back*(1-no)+0.20*(1-min(q['el'],40)/40)+0.40*nb*(1-no)+0.12*no); v['Lw']=v['L']=g['sunL'](kw)
         v['bg']=prev4.render(sc,W=pw,H=pw,ss=1,**dict(kw,cy=kw['cy']+500.0)).astype(np.float32)/255
     TMP['sc']=sc
-def POST_(v,img):
-    q=Q['q']
+def POST_(v,img,kl=0):
+    q=Q['q']; img=volumetrica(v,img,q)
+    if TMP['nl']==1: return img
+    S_=SUMA[v['nm']]=(0 if kl==0 else SUMA[v['nm']])+np.clip(img,0,1).astype(np.float32)**2.2*ESC; return _ac(S_)**(1/2.2)
+def volumetrica(v,img,q):
     if q['vol']<=0.01: return img
     kw=v['kw']; el=q['el']; warm=np.float32([1,.98,.95]) if q['noche'] else np.float32([1,.80,.56])+(np.float32([1,.97,.92])-np.float32([1,.80,.56]))*min(el/45,1)
-    h=volumen(TMP['sc'],kw,v['L'],kw['fpx'],pw)[...,None]*warm*q['vol']*(1-0.8*q['nube'])*float(E.get('BRUMA','1.25')); a=1-np.exp(-h); return 1-(1-img)*(1-a)
+    h=volumen(TMP['sc'],kw,v['L'],kw['fpx'],pw)[...,None]*warm*q['vol']*(1-0.8*q['nube'])*float(E.get('BRUMA','1.25')); a=1-np.exp(-h)
+    if TMP['nl']>1: return np.clip((np.clip(img,0,1)**2.2*ESC*(1-a)+a*0.55*min(SOL[0]/2.9,1))/ESC,0,1)**(1/2.2)          # en luz lineal: la bruma de cada foco se suma
+    return 1-(1-img)*(1-a)
 def ROTULO_(i,d,F1,F2):
     q=Q['q']; d.text((12,8),q['txt'],fill=(255,235,120),font=F1); d.text((12,pw-24),'Vista previa mia, no es captura del juego. Pelo quieto.  sudor %d %%  lluvia %d %%'%(100*q['sudor'],100*q['lluvia']),fill=(230,230,230),font=F2)
 E['PW']=str(pw); E['CERCA']='0'; E['CUADROS']=part+'/'+tot
 for k in ('VISTAS','HEAD_GANI','PRUEBA37','SUDOR','CARAFIJA'): E.pop(k,None)
-sys.argv=['x',out,out+'/x.mp4']; exec(compile(s,'fisica35_video.py','exec'),{'__name__':'clima','__file__':os.path.join(AQUI,'fisica35_video.py'),'N_':N,'GUION_':GUION_,'POST_':POST_,'ROTULO_':ROTULO_})
+sys.argv=['x',out,out+'/x.mp4']; exec(compile(s,'fisica35_video.py','exec'),{'__name__':'clima','__file__':os.path.join(AQUI,'fisica35_video.py'),'N_':N,'GUION_':GUION_,'LUCES_DE_':LUCES_DE_,'POST_':POST_,'MOJAR_':MOJAR_,'ROTULO_':ROTULO_})
