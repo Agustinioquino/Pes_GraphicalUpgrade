@@ -573,7 +573,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
-        film=rm(sc.swF)*skf; hD=cv2.GaussianBlur(rm(sc.swH)*skf,(0,0),0.8); kG=kG*(1-0.55*film); kR=np.maximum(kR*(1+0.9*film),1.1*film)
+        if not hasattr(sc,'_sinpelo'):               # (21/12, lluvia) en el nacimiento del pelo y las sienes el agua reflejaba el cielo como un parche celeste: ahi el pelo de arriba tapa el cielo. Mascara = donde la textura ya es piel clara
+            yl=cv2.resize(sc.face[...,:3].astype(np.float32),(512,512),interpolation=cv2.INTER_AREA)@np.array([.299,.587,.114],np.float32); vv_=np.linspace(0,1,512,dtype=np.float32)[:,None]; ml_=np.clip((cv2.GaussianBlur(yl,(0,0),2.5)-78)/38,0,1); ml_=ml_*ml_*(3-2*ml_); sc._sinpelo=np.where(vv_<0.30,ml_,1).astype(np.float32)
+        film=rm(sc.swF)*rm(sc._sinpelo)*skf; hD=cv2.GaussianBlur(rm(sc.swH)*rm(sc._sinpelo)*skf,(0,0),0.8); kG=kG*(1-0.55*film); kR=np.maximum(kR*(1+0.9*film),1.1*film)
         gy_,gx_=np.gradient(hD); Nd=nz(N-(gx_[...,None]*R[0]-gy_[...,None]*R[1])/mmpx); drop=np.clip(hD/0.08,0,1)
         if getattr(sc,'swT',None) is not None:           # camino de una gota que cayo: queda MOJADO (Agustin: "como si estuviera mojado en ciertas partes"):
             trl=np.clip(rm(sc.swT),0,1)*skf*(1-drop)      # mucho mas liso y brilloso que la pelicula de al lado, y la piel apenas mas oscura
