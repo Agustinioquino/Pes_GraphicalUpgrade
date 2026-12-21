@@ -78,7 +78,10 @@ def sun_scatter(zl,lx,ly,lz,nl,cVL,sfp,kS=1.4,z95=1.0,tex=0.00117,nrot=4,fix=Fal
         D2=((dx*dx+dy*dy)/12.0).astype(np.float32)
         cT=tex/np.sqrt(tex*tex+12.0*D2); gt=np.clip((cT-0.12)/0.33,0,1); GT=(gt*gt*(3-2*gt)).astype(np.float32)   # y la piel que el sol apenas roza (menos de ~25 grados) no cuenta como entrada: ese borde ya lo hace la dispersion en pantalla
     rot=np.random.default_rng(7).uniform(0,2*np.pi,nl.shape).astype(np.float32); lx=lx.astype(np.float32); ly=ly.astype(np.float32); lz=lz.astype(np.float32)
-    for r in range(nrot):
+    if os.environ.get('GPU','0')!='0':                    # (21/12) este lazo en la placa
+        import gpu_wp, prev3 as _p3; M=gpu_wp.scatter(Z,D2,GT if fix else None,kB,lx,ly,lz,rot,st,sfp,nrot,_p3)*nrot; nrot_=0
+    else: nrot_=nrot
+    for r in range(nrot_):
         for j in range(19):
             g=TS_G[j]; a=rot+j*2.3999632+r*2*np.pi/nrot; k=TS_Q[j]*TS_S[g]*sfp; s2=TS_S[g]**2
             ix=np.floor((lx+np.cos(a)*k)/st).astype(np.int32); iy=np.floor((ly-np.sin(a)*k)/st).astype(np.int32); ok=(ix>=0)&(ix<n)&(iy>=0)&(iy<n); ix=np.clip(ix,0,n-1); iy=np.clip(iy,0,n-1)

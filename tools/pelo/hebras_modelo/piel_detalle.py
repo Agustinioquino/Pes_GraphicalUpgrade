@@ -9,7 +9,15 @@ from PIL import Image
 TEX = '/home/user/Pes_GraphicalUpgrade/package/PES21FX/textures/'
 _C = {}
 def _img(p, mode='RGBA'):
-    if p not in _C: _C[p] = np.asarray(Image.open(p).convert(mode)).astype(np.float32) / 255
+    if p not in _C:                                       # los .dds BC7 / BC5 tardan segundos en leerse: se guarda una copia .npy al lado
+        q = p + '.' + mode + '.npy'
+        if os.path.exists(q) and os.path.getmtime(q) >= os.path.getmtime(p): a = np.load(q)
+        else:
+            a = np.asarray(Image.open(p).convert(mode))
+            if p.lower().endswith('.dds'):
+                try: t = q + '.%d.tmp.npy' % os.getpid(); np.save(t, a); os.replace(t, q)
+                except OSError: pass
+        _C[p] = a.astype(np.float32) / 255
     return _C[p]
 def _pyr(name):
     k = 'pyr_' + name
@@ -25,7 +33,7 @@ def _tile(name, a, b, lvl):
     L = _pyr(name); T = L[min(lvl, len(L) - 1)]; s = T.shape[0]
     return cv2.remap(T, (np.mod(a, 1.0) * s - 0.5).astype(np.float32), (np.mod(b, 1.0) * s - 0.5).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
 
-def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig/face_nrm.png'), srm_path='/tmp/mr/orig/face_srm.png', fuerza=1.0):
+def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig/face_nrm.png'), srm_path=os.environ.get('SRMTEX', '/tmp/mr/orig/face_srm.png'), fuerza=1.0):
     """P, N (HxWx3 mundo), uv (HxWx2), msk piel, mmpx = mm de piel por pixel (render a ss). Devuelve dict: N (normal con normal map +
     poros), rough (escala de la aspereza, 1 = la de siempre), spec (escala del brillo), ao (cavidad del poro para la micro sombra)"""
     u, v = uv[..., 0], uv[..., 1]
@@ -83,6 +91,8 @@ def detalle(P, N, uv, msk, mmpx, nrm_path=os.environ.get('NRMTEX', '/tmp/mr/orig
     else: spec = np.ones_like(u)
     rough = rough * (0.42 + (0.33 - 0.42) * tz) / 0.42                                   # piso 0.42 / 0.33 en la zona T (grasa)
     spec = spec * (1 - 0.45 * poreC) * (0.95 + 0.17 * tz)
-    ao = 1 - np.clip(poreA, 0, 1)
+    # (21/12 noche) antes 1 - poreA: el fondo del poro quedaba en 0.1-0.2 y la micro sombra lo apagaba entero = puntos negros / rojos en la
+    # nariz (Agustin: "los poros no me terminan de gustar"). Un poro real tapa ~30 % del cielo: MICROK 0.3.
+    ao = 1 - np.clip(poreA, 0, 1) * float(os.environ.get('MICROK', '0.3'))
     okf = ok[..., None]
     return dict(N=np.where(okf, Np, N), rough=np.where(ok, rough, 1.0), spec=np.where(ok, spec, 1.0), ao=np.where(ok, ao, 1.0), ok=ok, poreA=poreA)
