@@ -276,6 +276,15 @@ def sweat_maps(sc,amount,face_fmdl='/tmp/mr/orig/face_high.fmdl',res=2048,seed=4
         nb=cv2.GaussianBlur(rng.standard_normal((res,res)).astype(np.float32),(0,0),8.0/mmtx); nb=nb/nb.std(); patch=np.clip((nb-0.55)/0.5,0,1)*np.clip((film-0.3)/0.4,0,1)
         sc.swT=np.clip(cv2.GaussianBlur(TR,(0,0),1.6)+0.75*patch,0,1); print('caminos mojados: %d, manchas mojadas en %.0f %% de la piel con sudor'%(nt,100*(patch>0.3).sum()/max((film>0.3).sum(),1)))
 def aces(x): return np.clip(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14),0,1)
+def pel_vis(V,L,sh,mm_eq):
+    """(21/12, Agustin: "la pelusa no deberia renderizarse todo el tiempo") igual que pes_hairown: la pelusa solo de cerca (mm por pixel
+    de una pantalla de 1920: entera hasta 0.35, nada desde 0.7) y con el sol del otro lado (contraluz o rasante), fuera de la sombra"""
+    if os.environ.get('PELSIEMPRE')=='1': return 1.0
+    bk=np.clip(0.5-0.5*(V*L).sum(-1),0,1); sh=np.asarray(sh,np.float32)
+    if sh.ndim>2: sh=sh.mean(-1)
+    return (1-sm_(0.35,0.7,mm_eq))*sm_(0.4,0.8,bk)*sm_(0.05,0.5,sh)
+def sm_(a,b,x):
+    t=np.clip((np.asarray(x,np.float32)-a)/(b-a),0,1); return t*t*(3-2*t)
 def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.06,ss=3,sun=3.3,expo=0.42,gion=True):
     W0,H0=W,H;W*=ss;H*=ss;fpx*=ss; C=np.array([0,cy,cz]); R=rotm(yaw,pitch); F=sc.F; mmpx=dist/fpx*1000
     S=sc.proj(R,C,dist,fpx,W,H); zb,tid,bc=rast(S[F,0],S[F,1],S[F,2],sc.UV[F,0],sc.UV[F,1],sc.K,sc.ah,sc.af,W,H,0.35)
@@ -374,7 +383,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             kRA=float(os.environ.get('KRA','0.14')); rA=(dual_tab()['af'][-1]+dual_tab()['ab'][-1])/0.082*kRA
             colH=sunH*sunc+(hms+rA)*Ea*1.6*ambC
             if sc.PEL.any() and os.environ.get('PELF','1')=='1':
-                ispel=ispelA; sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True); sc._pel=(ispel,sP*sunc+hc*Ea*0.25)
+                ispel=ispelA; sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True); sc._pel=(ispel,sP*sunc+hc*Ea*0.25,pel_vis(Vw,L,shSk,mmpx*ss*W0/1920))
         elif sc.hmod==4:                                   # (20/12) luz del pelo fisica (hair_light2): sombra del sol solo por la PIEL + pelos cruzados
             Fs_=F[sc.K!=1]; zls,_,_=rast(SL[Fs_,0],SL[Fs_,1],SL[Fs_,2],sc.UV[Fs_,0],sc.UV[Fs_,1],sc.K[sc.K!=1],sc.ah,sc.af,SW,SW,0.35)
             shSk=pcss(zls,lx,ly,lz,np.abs(nl)*0+0.6,sfp,rot)
@@ -386,7 +395,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 # tiene debajo con opacidad 0.35: de frente casi no se ve y a contraluz cada pelito enciende.
                 ispel=ishair&sc.PEL[t]
                 sP,_=hair_light2(Tn,N,Vw,L,hc,sc.jit[t],shSk,thick*0,rough=0.45,single_only=True)
-                sc._pel=(ispel,sP*sunc+hc*Ea*0.25)
+                sc._pel=(ispel,sP*sunc+hc*Ea*0.25,pel_vis(Vw,L,shSk,mmpx*ss*W0/1920))
         else:
             dH,sH=hair_light(Tn,N,Vw,L,np.sqrt(np.clip(alb@np.array([0.3,0.59,0.11],np.float32),0,1)),sc.jit[t],sh,thick,(2 if sc.hmod==3 else sc.hmod==2))
             colH=hc*(dH*sunc+Ea*1.6)+sH*sunc
@@ -419,9 +428,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bg=cv2.resize(bg,(W,H),interpolation=cv2.INTER_LINEAR)
     col=np.where(m[...,None],col,bg)
     if getattr(sc,'_pel',None) is not None:
-        ispel,cP=sc._pel; sc._pel=None; ok_=(~ispel).astype(np.float32); wq=cv2.GaussianBlur(ok_,(0,0),1.5)
+        ispel,cP,kP=sc._pel; sc._pel=None; ok_=(~ispel).astype(np.float32); wq=cv2.GaussianBlur(ok_,(0,0),1.5)
         under=np.stack([cv2.GaussianBlur(col[...,i]*ok_,(0,0),1.5)/np.maximum(wq,1e-4) for i in range(3)],-1)   # lo que queda debajo del pelito (piel o fondo)
-        col=np.where(ispel[...,None],under*(1-0.35)+cP,col)
+        kP=np.asarray(kP,np.float32).reshape(kP.shape[:2]+(1,)) if np.ndim(kP)>=2 else np.float32(kP)
+        col=np.where(ispel[...,None],under*(1-0.35*kP)+cP*kP,col)
     sc.dbg_hm=cv2.resize((ishair&~(sc.PEL[t] if getattr(sc,'PEL',None) is not None else False)).astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA)   # mascara del pelo (medir)
     col=aces(col*expo)**(1/2.2)
     return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)

@@ -50,13 +50,23 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
     ppm = length(float3(Pd._m00, Pd._m10, Pd._m20)) * hv.x;   // texeles por metro de la caja (ortografica)
   }
   // medio ancho real estimado: ~0.17 mm (0.38 arriba / 0.29 costados, raiz6 PES_ANCHO 0.72) y la punta afinada (R = raiz a punta)
-  float hw = 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
+  // (21/12) PELUSA de la cara (B = 61..63): la cinta del modelo mide 0.040-0.054 mm (= 2 pelitos reales), no 0.34 mm como el pelo: con el
+  // ancho del pelo se le daba ~7 veces mas cobertura de la que tiene.
+  bool pelV = col.z > 60.5 / 255.0;
+  float hw = pelV ? 0.0235e-3 : 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
   float2 sB = PesHpxD(bV, cp, hv);
   float lB = length(sB);
   if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro
   float2 perp = float2(-sB.y, sB.x) / lB;
   float along = dot(PesHpxD(tV, cp, hv), perp);
   float trueH = hw * ppm;                                   // medio ancho de un pelo redondo en pantalla
+  // (21/12, Agustin: "la pelusa no deberia renderizarse todo el tiempo") de lejos (mas de 0.75 mm por pixel: cualquier camara de partido)
+  // la cinta de la pelusa se cierra a ancho 0 (los dos costados sobre la linea de la hebra): no da pixeles ni costo. Solo existe de cerca.
+  if (pelV && !dom && ppm < 1000.0 / 0.75) {
+    float sideP = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
+    cp.xy -= perp * (sideP * hw * along) / hv * cp.w;
+    return -1.0;
+  }
   float tgtH = dom ? 0.5 : 0.5 * (P646.w > 0.0 ? clamp(P646.w, 0.5, 3.0) : 1.0);
   if (!dom && IniParams.Load(int2(721, 0)).z > 1.5) tgtH = max(tgtH, 0.5);
   float want = max(trueH, tgtH);
