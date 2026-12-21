@@ -48,6 +48,13 @@ def main(od='out_B'):
                 O[4, :, :3] = VC[idx] - VB[idx]; O[5, :, :3] = NC[idx]; O[6, :, :3] = TC[idx]
                 O[8, :, :3] = NB[idx]; O[9, :, :3] = TB[idx]
                 return O
+            if not classic:
+                # (21/12) bajo la media la pierna queda en la forma base B: las medias nuevas visten esa forma (medias.py), no la mas
+                # grande de las tres. Las variantes A / C se apagan igual que la tension (entre 3.5 y 0.5 cm bajo el borde de la media).
+                tv = np.clip((VB[:, 1] - (exportar.SOCK_TOP[length] - 0.035)) / 0.030, 0, 1); tv = (tv * tv * (3 - 2 * tv))[:, None]
+                VA = VB + (VA - VB) * tv; VC = VB + (VC - VB) * tv
+                mez = lambda X, B_: (lambda Z: Z / (np.linalg.norm(Z, axis=1, keepdims=True) + 1e-12))(B_ + (X - B_) * tv)
+                NA, TA, NC, TC = mez(NA, NB), mez(TA, TB), mez(NC, NB), mez(TC, TB)
             wr(os.path.join(od, 'textures', 'pes_var_thigh2_%s.dds' % suf), hv, var_rows(np.arange(len(VB)), M[0]['pos']))
             dA = np.linalg.norm(VA - VB, axis=1) * 1000; dC = np.linalg.norm(VC - VB, axis=1) * 1000
             rep.append('%-14s piel %5d v  A p95 %.1f max %.1f mm  C p95 %.1f max %.1f mm' % (suf, len(VB), np.percentile(dA, 95), dA.max(), np.percentile(dC, 95), dC.max()))

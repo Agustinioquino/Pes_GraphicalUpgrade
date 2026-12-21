@@ -26,7 +26,12 @@ def leg_parts(op):
     L, R = full_legs(op)
     PL = L['V'].reshape(*L['shp'], 3); PR = R['V'].reshape(*R['shp'], 3)
     k0 = np.argmax(L['y'] >= Y0_LEG)                   # la UV de la piel arranca en el anillo mas bajo de la pierna corta
-    uvL, uvR, sc = layout(PL[k0:], PR[k0:])
+    # (21/12) la forma nueva (anatomia.py) conserva la UV de la v10: las texturas horneadas siguen valiendo. pierna_B_?_v10.npz = salida
+    # de malla.py antes de anatomia.py
+    if os.path.exists('pierna_B_l_v10.npz') and os.environ.get('UV_NUEVA', '0') != '1':
+        L0 = np.load('pierna_B_l_v10.npz'); R0 = np.load('pierna_B_r_v10.npz')
+        uvL, uvR, sc = layout(L0['V'].reshape(*L0['shp'], 3)[k0:], R0['V'].reshape(*R0['shp'], 3)[k0:])
+    else: uvL, uvR, sc = layout(PL[k0:], PR[k0:])
     pad = lambda uv: np.concatenate([np.repeat(uv[:1], k0, 0), uv])
     uvL, uvR = pad(uvL), pad(uvR)
     return [(PL, uvL, L), (PR, uvR, R)], sc

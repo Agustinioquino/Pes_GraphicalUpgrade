@@ -80,8 +80,9 @@ def height(kind, Y, TH, R, side, rng, blur=0.0, geo=False):
     if kind in ('middle', 'long'):
         # canillera: pliegues que abrazan el borde de abajo (0.17-0.19) y de arriba (0.40-0.42) de la placa (frente, 8 grados adentro)
         gc = lambda g: -0.14 + g.normal(0, 0.12)
-        F.add(Y, TH, S, R, rng, 3, 0.158, 0.182, (1.0, 1.5), (1.6, 2.4), (35, 55), gc, 0.05)
-        F.add(Y, TH, S, R, rng, 2, 0.418, 0.44, (0.7, 1.0), (1.6, 2.2), (30, 50), gc, 0.05)
+        # (21/12) canillera nueva de medias.py: de 0.205 a 0.405 (antes 0.168-0.415)
+        F.add(Y, TH, S, R, rng, 3, 0.186, 0.206, (1.0, 1.5), (1.6, 2.4), (35, 55), gc, 0.05)
+        F.add(Y, TH, S, R, rng, 2, 0.408, 0.428, (0.7, 1.0), (1.6, 2.2), (30, 50), gc, 0.05)
     if kind == 'long':
         # atras de la rodilla: pliegues en diagonal
         F.add(Y, TH, S, R, rng, 4, 0.50, 0.585, (1.1, 1.7), (2.0, 3.0), (35, 60), lambda g: np.pi + g.normal(0, 0.3), 0.35)
@@ -118,7 +119,13 @@ def main(out='tex'):
         m = tid >= 0
         tri = Fc[tid[m]]; b = bar[m]
         def interp(a): return (a[tri] * b).sum(1)
-        Y = interp(P[:, 1]); R = interp(r)
+        # (21/12) el puno nuevo tiene los bordes ondulados (vertices corridos en alto): el diseno se lee con el alto del anillo (Yn de
+        # socks_*_geo.npz), asi el acanalado de la vuelta empieza justo en el labio en toda la vuelta
+        Yv = P[:, 1]; gp = os.path.join('out_B', nm + '_geo.npz')
+        if os.path.exists(gp):
+            g_ = np.load(gp)
+            if 'Yn' in g_.files and len(g_['Yn']) == len(P) and np.abs(g_['V'] - P).max() < 2e-3: Yv = g_['Yn'].astype(np.float64)
+        Y = interp(Yv); R = interp(r)
         TH = np.arctan2(interp(np.sin(th)), interp(np.cos(th)))
         SD = np.sign(interp(side))
         # largo del texel: jacobiano de cada triangulo (m por unidad de uv) -> mm por texel

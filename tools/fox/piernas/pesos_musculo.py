@@ -52,12 +52,12 @@ def pesos(y, phi):
                _banda(y, 0.560, 0.93, 0.05, 0.03) * _ang(phi, -150, 32),       # semitendinoso / semimembranoso
                0.6 * _banda(y, 0.495, 0.600, 0.03, 0.03) * (_ang(phi, 140, 14) + _ang(phi, -142, 14)))   # tendones de la corva
     # pantorrilla
-    c = _union(_banda(y, 0.300, 0.535, 0.05, 0.035) * _ang(phi, -150, 38),     # gemelo interno
-               _banda(y, 0.320, 0.535, 0.05, 0.035) * _ang(phi, 148, 34),      # gemelo externo
+    c = _union(_banda(y, 0.300, 0.535, 0.05, 0.035) * _ang(phi, -146, 38),     # gemelo interno (21/12: centros medidos sobre el modelo interno, anatomia.py)
+               _banda(y, 0.320, 0.535, 0.05, 0.035) * _ang(phi, 152, 34),      # gemelo externo
                0.8 * _banda(y, 0.185, 0.400, 0.06, 0.08) * _ang(phi, 180, 78, 4.0),   # soleo
                0.7 * _banda(y, 0.125, 0.300, 0.03, 0.08) * _ang(phi, 180, 24, 2.0))   # tendon de Aquiles
     # canilla (abajo) y aductores (arriba): comparten el canal w
-    t = _union(_banda(y, 0.220, 0.495, 0.07, 0.04) * _ang(phi, 24, 20),        # tibial anterior
+    t = _union(_banda(y, 0.220, 0.495, 0.07, 0.04) * _ang(phi, 20, 20),        # tibial anterior
                0.7 * _banda(y, 0.220, 0.470, 0.07, 0.05) * _ang(phi, 56, 20),  # extensores de los dedos
                _banda(y, 0.240, 0.490, 0.06, 0.04) * _ang(phi, 92, 22))        # peroneos
     a = _banda(y, 0.640, 0.94, 0.06, 0.03) * _ang(phi, -100, 26)               # aductores / gracil / sartorio
@@ -91,10 +91,10 @@ def musculos(y, phi):
          _sartorio(y, phi),
          vientre(0.570, 0.93, 0.740, 0.110) * _ang(phi, 148, 24),          # biceps femoral
          vientre(0.560, 0.93, 0.730, 0.110) * _ang(phi, -152, 26),         # semitendinoso / semimembranoso
-         vientre(0.300, 0.535, 0.420, 0.065) * _ang(phi, -148, 30),        # gemelo interno (mas bajo y grande)
-         vientre(0.330, 0.535, 0.440, 0.055) * _ang(phi, 146, 26),         # gemelo externo
+         vientre(0.300, 0.535, 0.405, 0.065) * _ang(phi, -145, 30),        # gemelo interno (mas bajo y grande; 21/12 centro del modelo interno)
+         vientre(0.330, 0.535, 0.425, 0.055) * _ang(phi, 152, 26),         # gemelo externo
          vientre(0.180, 0.400, 0.300, 0.070) * (_ang(phi, 120, 26) + _ang(phi, -118, 26)) * 0.9,   # soleo: asoma a los costados
-         vientre(0.220, 0.495, 0.380, 0.080) * _ang(phi, 26, 18),          # tibial anterior
+         vientre(0.220, 0.495, 0.375, 0.080) * _ang(phi, 20, 18),          # tibial anterior
          vientre(0.240, 0.490, 0.370, 0.080) * _ang(phi, 92, 18),          # peroneos
          vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24)]         # aductores
     return np.clip(np.stack(M, 1), 0, 1).astype(np.float32)

@@ -54,6 +54,18 @@ def heights(T, ln='middle'):
         keep[-1] = T; ys = np.array(keep)
         if len(ys) <= 82: return ys
     raise ValueError('demasiados anillos')
+GUARD_Y = (0.305, 0.100)      # canillera: centro y media altura (m): de 0.205 a 0.405 (20 cm; antes 0.168-0.415)
+GUARD_A = 0.92                # medio ancho en el centro (rad, ~53 grados)
+GUARD_MM = 5.0                # grosor en el centro (el borde queda en la mitad)
+def hull_r(r, th):
+    """radio de la envolvente convexa de un anillo, en los mismos angulos (tela tensa alrededor: puentea los huecos)"""
+    from scipy.spatial import ConvexHull
+    Pp = np.stack([r * np.cos(th), r * np.sin(th)], 1); H = Pp[ConvexHull(Pp).vertices]
+    ah = np.arctan2(H[:, 1], H[:, 0]); o = np.argsort(ah); H = H[o]; ah = ah[o]
+    an = np.arctan2(np.sin(th), np.cos(th)); k = np.searchsorted(ah, an) % len(H); A = H[k - 1]; D = H[k] - A
+    uu = np.stack([np.cos(an), np.sin(an)], 1); cx = lambda p, q: p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]
+    den = cx(uu, D); t = cx(A, D) / np.where(np.abs(den) < 1e-12, 1e-12, den)
+    return np.maximum(r, np.where(np.isfinite(t) & (t > 0) & (t < 2 * r.max()), t, r))
 def side_sock(side, ln, sockm):
     D = {op: np.load('pierna_%s_%s.npz' % (op, side)) for op in 'ABC'}
     B = D['B']; ty = B['y']; RC, RF, RSd, th_leg = B['RC'], B['RF'], B['RSd'], B['th']
@@ -73,7 +85,12 @@ def side_sock(side, ln, sockm):
     ENV = []; RK = []; FR = []
     for y in ys:
         c, f, s, n = frame_at(y); FR.append((c, f, s))
-        env = np.max([leg_r(op, max(y, ty[0])) for op in 'ABC'], 0) if y >= ty[0] else np.zeros(NS)
+        # (21/12, Agustin: "despues van las medias sobre, para que no se sientan como algo puesto asi nomas") la media VISTE la forma base B;
+        # la mas grande de las tres (A / B / C) solo en los 3.5 cm de arriba, donde la pierna se ve y cambia con el jugador y la tension
+        # (datos_piernas.py apaga las variantes A / C bajo la media igual que la tension). Antes: la mas grande en todo el largo (+3 mm).
+        if y >= ty[0]:
+            rb = leg_r('B', y); env = rb + ss(T - 0.035, T - 0.005, y) * (np.max([leg_r(op, y) for op in 'ABC'], 0) - rb)
+        else: env = np.zeros(NS)
         # media de Konami por rayos desde el mismo centro (en los angulos th, 4 muestras por segmento)
         thf = (np.repeat(th, 4) + np.tile((np.arange(4) - 1.5) / 4 * 2 * np.pi / NS, NS))
         rk, _ = radii(sockm['pos'], sockm['faces'], c, n, (thf - 0) % (2 * np.pi), 0.2, f_s=(f, s))   # (15/12 v2) siempre el plano del anillo: cambiar de plano en 0.20 dejaba un escalon en el tobillo
@@ -85,33 +102,30 @@ def side_sock(side, ln, sockm):
         for i in range(len(RK)):
             if np.isnan(RK[i]).any(): RK[i] = RK[i - 1] if i else np.nanmean(RK, 0)
     RK = gaussian_filter(RK, (1.5, 1.0), mode=('nearest', 'wrap'))   # (15/12 v2) sin quiebres entre anillos (Agustin: "formas raras")
-    # tela: se apoya en lo saliente y puentea los huecos (no entra en cada surco del musculo)
-    sm = gaussian_filter(ENV, (2.5, 2.0), mode=('nearest', 'wrap'))
-    tgt = gaussian_filter(np.maximum(ENV, sm), (1.0, 1.0), mode=('nearest', 'wrap')) + 0.0016
-    # (15/12 v3) abajo de 0.30 la pierna nueva no se dibuja (corte mas bajo 0.316): ahi manda la media de Konami (tobillo que calza en el
-    # botin) y pasa suave a la forma de la pierna; el tope "no atravesar la piel" solo donde hay piel. Antes el tope empezaba en 0.12 con
-    # el borde ensanchado del escaneo (talon) y dejaba un labio en el tobillo.
-    w = ss(0.16, 0.30, ys)[:, None]
+    # (21/12) TELA TENSA: alrededor de la pierna la media es una banda elastica: puentea los huecos (envolvente convexa de cada anillo,
+    # al 85 %: algo se mete) y a lo largo sigue la forma suavizada. La CANILLERA es un volumen rigido bajo la tela (casco de 20 cm de
+    # alto, ~105 grados de ancho, 5 mm en el centro y 2.5 mm en el borde, esquinas redondas): la tela sale tangente de su borde hasta la
+    # pierna. Antes: placa mas plana que la canilla con corte en angulo y alto = marco rectangular con filos (Agustin 21/12).
+    a = np.zeros((len(ys), NS)); med = np.array([-1.0 if side == 'l' else 1.0, 0, 0])
+    for i in range(len(ys)):
+        c, f, s_ = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s_
+        tgt_d = np.array([0, 0, 1.0]) * np.cos(0.14) + med * np.sin(0.14)          # frente real, 8 grados hacia adentro (la tibia)
+        a[i] = np.arccos(np.clip(d @ tgt_d / np.linalg.norm(d, axis=1), -1, 1))
+    X = ENV.copy()
+    if ln != 'short':
+        rho = (np.abs(a / GUARD_A) ** 3 + np.abs((ys[:, None] - GUARD_Y[0]) / GUARD_Y[1]) ** 3) ** (1 / 3.0)
+        thick = np.where(rho < 1, GUARD_MM * 1e-3 * (0.5 + 0.5 * ss(0.0, 0.45, 1 - rho)), 0.0)
+        X = np.maximum(X, np.where(thick > 0, gaussian_filter(ENV, (2.0, 3.0), mode=('nearest', 'wrap')) + thick, 0.0))
+    BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
+    X = X + 0.85 * (BR - X)
+    sm = gaussian_filter(X, (2.5, 2.0), mode=('nearest', 'wrap'))
+    tgt = gaussian_filter(np.maximum(X, sm), (1.0, 1.0), mode=('nearest', 'wrap')) + 0.0016
+    # (21/12) la pierna esta modelada entera hasta el corte del pie: la media la sigue desde 0.185; mas abajo pasa a la de Konami (tobillo
+    # que calza en el botin). Antes la mezcla con la de Konami llegaba hasta 0.30 (media canilla con forma ajena a la pierna).
+    w = ss(0.135, 0.185, ys)[:, None]
     R = (1 - w) * RK + w * tgt
-    # (19/12) pierna ENTERA bajo la media (hasta 0.12): la tela queda siempre por fuera de la piel mas grande desde 0.17 (mas abajo la
-    # piel va metida 4 mm: tobillo dentro de media y botin)
     wc = ss(0.16, 0.19, ys)[:, None]
     R = R + wc * np.maximum(0, ENV + 0.0018 - R)
-    # canillera (media y alta): placa rigida de ~3.5 mm adelante de la tibia, 8 cm de ancho, de 0.18 a 0.41; la tela la cubre y
-    # marca su borde. Va un poco hacia adentro (la tibia se toca por la cara interna)
-    if ln != 'short':
-        # frente real de la pierna (+Z del juego) en el marco de cada anillo, corrido 8 grados hacia adentro (-X izq / +X der)
-        med = np.array([-1.0 if side == 'l' else 1.0, 0, 0])
-        a = np.zeros((len(ys), NS))
-        for i in range(len(ys)):
-            c, f, s_ = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s_
-            tgt_d = np.array([0, 0, 1.0]) * np.cos(0.14) + med * np.sin(0.14)
-            a[i] = np.arccos(np.clip(d @ tgt_d / np.linalg.norm(d, axis=1), -1, 1))
-        wa = ss(0.80, 0.62, a); wy = ss(0.168, 0.188, ys)[:, None] * (1 - ss(0.385, 0.415, ys))[:, None]
-        c0 = np.argmin(a, 1); R0 = gaussian_filter(R[np.arange(len(ys)), c0], 2.0, mode='nearest')
-        plate = (R0 + 0.0045)[:, None] / np.cos(0.6 * np.clip(a, 0, 0.9))   # placa curva, mas plana que la canilla
-        dR = (np.maximum(plate, R + 0.0015) - R) * wy * wa
-        R = R + gaussian_filter(dR, (0.8, 0.8), mode=('nearest', 'wrap'))   # la tela puentea el borde de la placa
     # (15/12 v3, Agustin: "pliegues reales en el modelo") pliegues en la malla: el mismo diseno que el mapa (pliegues_medias.py),
     # ensanchados GEO_BLUR para los anillos de 4-5 mm; el mapa de relieve lleva solo lo fino que falta
     import pliegues_medias as PL
@@ -124,24 +138,45 @@ def side_sock(side, ln, sockm):
     dh = PL.height(ln, Yg.ravel(), TF.ravel(), R.ravel(), sd, PL.rng_for(ln, sd), blur=PL.GEO_BLUR, geo=True).reshape(R.shape) / 1000
     R = R + dh
     R = R + ss(0.16, 0.19, ys)[:, None] * np.maximum(0, ENV + 0.0014 - R)      # donde hay piel la tela no la atraviesa
-    # (15/12 v3, Agustin: "falta la parte de arriba de la media que se ve en el original, el doblez") PUNO DOBLADO: la capa de afuera
-    # baja 3.4 cm desde el borde y queda 3.5 mm por encima de la media, con el dobladillo redondeado y la media apretada justo debajo
-    hem = T - PL.HEM[ln]
-    R += (0.0035 * ss(hem - 0.0012, hem + 0.0012, ys) + 0.0008 * np.exp(-((ys - (hem + 0.0016)) / 0.0011) ** 2)
-          - 0.0003 * np.exp(-((ys - (hem - 0.0022)) / 0.0012) ** 2))[:, None]
+    # (21/12, Agustin: "no me gusta el doblez de la manga de la media, se ve poco realista") PUNO DOBLADO v2. Antes: banda cilindrica
+    # perfecta con un cordon redondo abajo (parecia un cano). Ahora, como una vuelta de tejido doble: el borde de abajo CUELGA 1 mm por
+    # debajo de donde nace (labio con sombra propia: el anillo de la media sube 2.2 mm por dentro y el del labio baja 1 mm), grosor de
+    # 3.0-3.45 mm que cambia alrededor, borde de abajo y de arriba ondulados (+-1.6 / +-1.0 mm, ondas largas distintas por pierna y largo),
+    # labio apenas abierto e irregular, y arriba la vuelta se afina (el elastico aprieta). Mismos anillos: los vertices se corren en alto.
+    hem = T - PL.HEM[ln]; rg = PL.rng_for(ln, sd, 3); ih = int(np.argmin(np.abs(ys - hem)))
+    def onda(amp, ks, ang):
+        w_ = sum(a_ * np.cos(k_ * ang + rg.uniform(0, 2 * np.pi)) for k_, a_ in ks)
+        return amp * w_ / (2.2 * np.sqrt(sum(a_ * a_ for _, a_ in ks) / 2))
+    wv = onda(0.0016, ((1, 0.45), (2, 0.40), (3, 0.30), (5, 0.18)), TF[ih])        # alto del borde de abajo (m)
+    wt = onda(0.0010, ((1, 0.50), (2, 0.35), (4, 0.20)), TF[-1])                  # alto del borde de arriba
+    gro = 1.0 + onda(0.10, ((2, 0.4), (3, 0.4), (6, 0.25)), TF[ih])               # grosor de la vuelta
+    lab = np.clip(onda(0.00045, ((4, 0.3), (7, 0.4), (11, 0.3)), TF[ih]), -0.0002, None)   # labio abierto en ondas cortas
+    u = (ys - hem) * 1000
+    KU = [-6.0, -3.0, -1.5, 0.0, 1.2, 2.5, 4.0, 9.0]
+    dr = np.interp(u, KU, [0.0, -0.25, 0.2, 2.5, 3.3, 3.45, 3.3, 3.0]) * 1e-3
+    dr = np.where(u > 9.0, np.interp(T - ys, [0.0, 0.004, 0.010, 0.020], [2.5, 2.85, 3.0, 3.0]) * 1e-3, dr)
+    dyl = np.interp(u, KU, [0.0, 0.0, 2.2, -1.0, -0.8, 0.0, 0.0, 0.0]) * 1e-3
+    kl = np.interp(u, [-1.5, 0.0, 2.5, 5.0], [0.0, 1.0, 1.0, 0.0])                 # donde abre el labio
+    R = R + np.where(dr[:, None] > 0, dr[:, None] * gro[None], dr[:, None]) + kl[:, None] * lab[None]
+    DYv = dyl[:, None] + wv[None] * (1 - ss(0.006, 0.026, np.abs(ys - hem)))[:, None] + wt[None] * (1 - ss(0.004, 0.022, T - ys))[:, None]
     P = []
     for i, y in enumerate(ys):
         c, f, s = FR[i]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
-        P.append(c + R[i][:, None] * d)
-    # borde doblado: arriba del todo la tela vuelve 2.4 mm hacia adentro y baja 1 cm por dentro
+        P.append(c + R[i][:, None] * d + np.stack([np.zeros(NS), DYv[i], np.zeros(NS)], 1))
+    # borde doblado: arriba del todo la tela vuelve hacia adentro y baja 1 cm por dentro
     c, f, s = FR[-1]; d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
     # (el borde de adentro apoya sobre la piel de la forma mas gruesa: no queda hueco oscuro entre media y pierna)
     rin = np.maximum(np.max([leg_r(op, T) for op in 'ABC'], 0) + 0.0008, R[-1] - 0.0060)   # (v3) apoya sobre la forma mas grande (C en tension no la atraviesa)
-    # (v3) borde grueso y redondo como el de Konami: punta 1.8 mm arriba, la capa de adentro arranca 0.4 mm arriba del borde
-    P.append(c + (0.5 * (R[-1] + rin))[:, None] * d + np.array([0, 0.0018, 0])); P.append(c + rin[:, None] * d + np.array([0, 0.0004, 0]))
-    P.append(c + rin[:, None] * d - np.array([0, 0.010, 0]))
+    up = lambda mm: np.stack([np.zeros(NS), wt + mm * 1e-3, np.zeros(NS)], 1)
+    P.append(c + (rin + 0.60 * (R[-1] - rin))[:, None] * d + up(1.9)); P.append(c + rin[:, None] * d + up(0.4))
+    # (21/12) el labio de adentro baja 1 cm con el marco de ESA altura (la pierna va inclinada: con el marco de arriba se salia hasta
+    # 1.8 mm por fuera de la capa de afuera en la corta y la alta) y nunca a menos de 1.8 mm de la capa de afuera
+    c2, f2, s2, _n2 = frame_at(T - 0.010); d2 = np.cos(th)[:, None] * f2 + np.sin(th)[:, None] * s2
+    ro2 = np.array([np.interp(T - 0.010, ys, R[:, k]) for k in range(NS)])
+    r2 = np.maximum(np.max([leg_r(op, T - 0.010) for op in 'ABC'], 0) + 0.0006, np.minimum(rin, ro2 - 0.0018))
+    P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt, np.zeros(NS)], 1))
     P = np.array(P); P = np.concatenate([P, P[:, :1]], 1)          # columna repetida (costura de la UV)
-    return P, th, seam
+    return P, th, seam, np.repeat(np.concatenate([ys, [T, T, T - 0.010]])[:, None], NS + 1, 1)
 def dll_counts():
     import glob, re
     out = set()
@@ -162,9 +197,9 @@ def build(ln):
     for vf in M0['vfs']:
         if vf['usage'] == 3: col = SP.decode(vf, SP.get_attr(M0, vf))
         if vf['usage'] == 9: uv2 = SP.decode(vf, SP.get_attr(M0, vf))
-    Vs = []; Fs = []; Ps = []; o = 0; nudge = []; shapes = []
+    Vs = []; Fs = []; Ps = []; o = 0; nudge = []; shapes = []; Yns = []
     for side in 'lr':
-        P, th, seam = side_sock(side, ln, km); nr, W = P.shape[:2]; shapes.append((nr, W))
+        P, th, seam, Yn_ = side_sock(side, ln, km); nr, W = P.shape[:2]; shapes.append((nr, W)); Yns.append(Yn_.ravel())
         Vs.append(P.reshape(-1, 3)); Fs.append(faces_grid(nr, W, 1 if side == 'l' else -1) + o); o += nr * W
         # para leer la UV: la columna 0 mira un poquito despues de la costura y la ultima un poquito antes
         nj = np.zeros((nr, W)); nj[:, 0] = 1; nj[:, -1] = -1; nudge.append(nj.ravel())
@@ -425,10 +460,10 @@ def build(ln):
     while len(Fc) * 3 in used: Fc = np.concatenate([Fc, Fc[:1, [0, 0, 0]]])
     assert len(Fc) * 3 <= 65535, len(Fc) * 3
     out = SP.rebuild(F0, {0: (len(V), Fc, fill_streams(M0, len(V), attrs))})
-    return out, dict(nv=len(V), ni=len(Fc) * 3, uv_dist_mm=np.percentile(dist * 1000, [50, 95, 100]).round(1).tolist(), V=V, F=Fc)
+    return out, dict(nv=len(V), ni=len(Fc) * 3, uv_dist_mm=np.percentile(dist * 1000, [50, 95, 100]).round(1).tolist(), V=V, F=Fc, Yn=np.concatenate(Yns))
 if __name__ == '__main__':
     od = sys.argv[1] if len(sys.argv) > 1 else 'out_B'; os.makedirs(od, exist_ok=True)
     for ln in ('short', 'middle', 'long'):
         b, info = build(ln); open(os.path.join(od, 'socks_%s.fmdl' % ln), 'wb').write(b)
         print('  caras al derecho (sentido Konami):', caras.arreglar_archivo(os.path.join(od, 'socks_%s.fmdl' % ln)))
-        np.savez(os.path.join(od, 'socks_%s_geo.npz' % ln), V=info.pop('V'), F=info.pop('F')); print(ln, info)
+        np.savez(os.path.join(od, 'socks_%s_geo.npz' % ln), V=info.pop('V'), F=info.pop('F'), Yn=info.pop('Yn'))   # Yn = alto del anillo antes de ondular los bordes (pliegues_medias.py); print(ln, info)
