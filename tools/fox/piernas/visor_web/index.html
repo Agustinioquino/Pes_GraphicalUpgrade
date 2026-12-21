@@ -368,7 +368,7 @@ void main(){
   vR = aP; vec3 jw = vec3(0.0);
   if (uSG==1) {                          // musculos por separado (empuje + normal) y rebote de la carne al pisar
     bool L = aP.x > 0.0; float mt = 0.0;
-    float fm = uMedia > 0.0 ? smoothstep(uMedia - 0.035, uMedia - 0.005, aP.y) : 1.0;   // bajo la media el musculo no empuja (igual que en el juego)
+    float fm = 1.0;   // (21/12 08:30, Agustin: "estaba bien que se infle quiza habia que hacer la media un poco mas grande") el musculo empuja tambien bajo la media y la media copia el empuje de la piel de abajo (sus datos SG salen del vertice de pierna mas cercano)
     fm *= 1.0 - smoothstep(0.66, 0.71, aP.y);                                         // ni debajo del short
     // (19/12 22:02, Agustin: "el rebote muscular y los grupos tiene que ser extendido, mas grupos, mas acompañamiento") cada uno de
     // los 12 musculos es una masa con su resorte (antes 3 grupos): el vertice toma el rebote de los musculos que tiene debajo, en
@@ -895,7 +895,7 @@ async function main() {
     }
     if (m.SG !== undefined) {           // musculos por separado: textura de datos leida por numero de vertice
       const n = m.nv * 25, h = Math.ceil(n / 2048), d = new Uint16Array(2048 * h * 4); d.set(new Uint16Array(bin, m.SG, n * 4));
-      texSG = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
+      var tsg = gl.createTexture(); if (!texSG) texSG = tsg; gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tsg);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 2048, h, 0, gl.RGBA, gl.HALF_FLOAT, d);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.activeTexture(gl.TEXTURE0);
     }
@@ -908,7 +908,7 @@ async function main() {
       if (!vistos.has(k)) { vistos.add(k); lin.push(a, b); } }
     const lb = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(lin), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bindVertexArray(null);
-    partes[nombre] = {vao, n: m.ni, ib, lb, nl: lin.length, morph: !!formas, formas, sg: m.SG !== undefined, uv2: m.UV2 !== undefined};
+    partes[nombre] = {vao, n: m.ni, ib, lb, nl: lin.length, morph: !!formas, formas, sg: m.SG !== undefined, tsg: m.SG !== undefined ? tsg : null, uv2: m.UV2 !== undefined};
   }
   // huesos: una textura de 3 texeles por hueso (filas de la matriz 3x4), se reescribe en cada cuadro
   anim = aj; anim.nb = aj.huesos.length;
@@ -1053,7 +1053,7 @@ function dibujar() {
     gl.uniform1i(US.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
     { const pe = est.pierna || {l: {jig: [0,0,0]}, r: {jig: [0,0,0]}}; gl.uniform1fv(US.uMusL, new Float32Array((est.musL || new Array(12).fill(0)).map(x => x*f))); gl.uniform1fv(US.uMusR, new Float32Array((est.musR || new Array(12).fill(0)).map(x => x*f)));
       gl.uniform3fv(US.uJigL, jigs(pe.l)); gl.uniform3fv(US.uJigR, jigs(pe.r)); gl.uniform3fv(US.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(US.uActJR, [est.actR[2], est.actR[0], est.actR[1]]); }
-    for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
+    for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
       if (p.formas) p.formas[mediaBase()].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1079,7 +1079,7 @@ function dibujar() {
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.uniform1f(U.uSombra, est.modo === 0 ? est.sombra : 0); gl.uniform1f(U.uPelusa, est.pelusa); gl.uniform1f(U.uTejido, est.tejido); gl.uniform1f(U.uTono, est.tono);
   const pasar = (p, tipo, t, color, cull, wire) => {
-    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
+    gl.uniform1i(U.uMorph, p.morph ? 1 : 0); gl.uniform1i(U.uSG, p.sg ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(U.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.uniform1i(U.uArr, p === partes.pierna ? 1 : (tipo === 1 && p !== partes.short && p !== partes.camiseta && p !== partes.canillera ? 2 : 0)); gl.uniform1i(U.uHasB, t[0] ? 1 : 0); gl.uniform1i(U.uHasN, t[1] ? 1 : 0); gl.uniform1i(U.uUV2, p.uv2 ? 1 : 0);
     gl.uniform3fv(U.uColor, color || [1,1,1]); gl.uniform1f(U.uVena, tipo === 0 ? est.venas*0.85 : 0);
     gl.uniform1i(U.uTipo, tipo === 2 ? 0 : tipo); gl.uniform1i(U.uWire, wire ? 1 : 0);
     t.forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x || null); });

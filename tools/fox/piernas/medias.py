@@ -18,7 +18,7 @@ FPK = '/home/user/w/piernas/fpk/'
 TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625}   # (21/12 07:48, Agustin eligio en la imagen de opciones: corta 1, normal 4, larga 7 = 19 / 37 / 52 cm sobre el tobillo; antes 0.350 / 0.512 / 0.588)
 # (21/12 07:48, Agustin: "la 7 tenga cierta caida y aprete mas mientras la mas baja suelta mas el pie") calce por largo:
 # (cuanto puentea la tela, holgura x, tobillo x, caida del puno atras en m)
-CALCE = {'short': (0.85, 1.15, 1.045, 0.0), 'middle': (0.85, 1.0, 1.0, 0.0), 'long': (0.55, 1.0, 0.985, 0.009)}   # (holgura de la larga 0.72 -> 1.0: con 0.72 el gemelo asomaba al correr, medido en 55 clips)
+CALCE = {'short': (0.85, 1.15, 1.045, 0.0), 'middle': (0.85, 1.0, 1.0, 0.0), 'long': (0.55, 1.4, 0.985, 0.009)}   # (holgura de la larga 0.72 -> 1.0: con 0.72 el gemelo asomaba al correr, medido en 55 clips; 08:30 Agustin "hacer la media un poco mas grande" -> 1.4)
 #   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 # (21/12 07:48, Agustin: "una version de media corta con canillera, y una version normal con cortes a lo bellingham atras") VARIANTES:
 # None = la media comun del largo; 'guard' (corta): canillera chica bajo la media; 'cortes' (normal): agujeros cortados atras, sobre el gemelo

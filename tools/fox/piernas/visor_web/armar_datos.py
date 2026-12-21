@@ -71,6 +71,15 @@ for _nm, _f in [('media_corta', 'socks_short'), ('media_normal', 'socks_middle')
     _u2 = np.ascontiguousarray(_a).view(np.float16).reshape(len(_a), -1).astype(np.float64)[:, :2]; _p = dict(parts[_nm]); assert len(_u2) == len(_p['P'])
     _T, _B = tangentes(_p['P'].astype(np.float64), _p['F'].reshape(-1, 3).astype(np.int64), _u2, _p['N'].astype(np.float64))
     _p['T'] = _T.astype(np.float32); _p['B'] = _B.astype(np.float32); _p['UV2'] = _u2.astype(np.float32); parts[_nm] = _p
+# (21/12 08:30, Agustin: "estaba bien que se infle quiza habia que hacer la media un poco mas grande") la media copia el empuje de
+# los musculos de la piel que tiene debajo: cada vertice de media toma los datos SG (empuje, normal, mascara de rebote) del vertice de
+# pierna mas cercano del mismo lado. Asi la pantorrilla se infla bajo la media y la media se infla con ella (no la atraviesa).
+from scipy.spatial import cKDTree as _KD
+_kd = _KD(np.asarray(leg['P'], np.float64))
+for _nm in ['media_corta', 'media_normal', 'media_larga'] + [n_ for n_, f_ in VARIANTES_M]:
+    _P = np.asarray(parts[_nm]['P'], np.float64); _d, _i = _kd.query(_P)
+    _ok = np.sign(np.asarray(leg['P'])[_i, 0]) == np.sign(_P[:, 0]); _i = np.where(_ok, _i, _i)  # mismo lado (la pierna mas cercana siempre lo es)
+    parts[_nm]['SG'] = leg['SG'][_i]; print('SG media', _nm, 'dist max mm', round(float(_d.max()) * 1000, 1))
 def junta(ps):
     o = 0; d = {k: [] for k in ('P', 'N', 'T', 'B', 'UV', 'F')}
     for p in ps:
