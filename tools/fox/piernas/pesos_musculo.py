@@ -84,9 +84,14 @@ def _sartorio(y, phi):
     return _banda(y, 0.555, 0.90, 0.03, 0.04) * _ang(phi, c, 11, 2.0)
 
 MUSCULOS = [   # (nombre, grupo, mm)
-    ('Vasto interno', 0, 3.6), ('Vasto externo', 0, 3.0), ('Recto anterior', 0, 2.6), ('Sartorio', 4, 1.6),
-    ('Bíceps femoral', 1, 2.8), ('Semitendinoso', 1, 2.6), ('Gemelo interno', 2, 4.0), ('Gemelo externo', 2, 3.0),
-    ('Sóleo', 2, 2.0), ('Tibial anterior', 3, 2.2), ('Peroneos', 3, 1.6), ('Aductores', 4, 2.4)]
+    # (21/12 19:57, Agustin: "el esfuerzo deberia agrandar el musculo ... faltan grupos musculares") empuje ~30 % mayor y 4 musculos
+    # mas (van al final: los 12 primeros conservan su numero, que es el que usa la DLL del juego): gracil con su tendon de la pata de
+    # ganso, extensor de los dedos (antes iba pegado al tibial), flexores de los dedos (adentro, sobre el tobillo) y la cintilla
+    # iliotibial (banda tensa al costado de afuera del muslo, baja hasta la rodilla)
+    ('Vasto interno', 0, 4.6), ('Vasto externo', 0, 3.8), ('Recto anterior', 0, 3.4), ('Sartorio', 4, 1.8),
+    ('Bíceps femoral', 1, 3.6), ('Semitendinoso', 1, 3.2), ('Gemelo interno', 2, 5.0), ('Gemelo externo', 2, 3.8),
+    ('Sóleo', 2, 2.4), ('Tibial anterior', 3, 2.6), ('Peroneos', 3, 2.0), ('Aductores', 4, 2.8),
+    ('Grácil', 4, 1.8), ('Extensor de los dedos', 3, 1.6), ('Flexores de los dedos', 2, 1.3), ('Cintilla iliotibial', 0, 1.1)]
 
 def musculos(y, phi):
     """(n, len(MUSCULOS)) mascaras de vientre, en el orden de MUSCULOS"""
@@ -103,11 +108,14 @@ def musculos(y, phi):
          vientre(0.180, 0.400, 0.300, 0.070) * (_ang(phi, 120, 26) + _ang(phi, -118, 26)) * 0.9,   # soleo: asoma a los costados
          vientre(0.220, 0.495, 0.375, 0.080) * _ang(phi, 20, 18),          # tibial anterior
          vientre(0.240, 0.490, 0.370, 0.080) * _ang(phi, 92, 18),          # peroneos
-         vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24)]         # aductores
+         vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24),         # aductores
+         np.zeros_like(y), np.zeros_like(y), np.zeros_like(y),             # gracil, extensor y flexores de los dedos: solo del modelo interno
+         _banda(y, 0.545, 0.90, 0.03, 0.06) * _ang(phi, 98, 8, 2.0)]       # cintilla iliotibial
     if _anat():
         wa = _mezcla(y)
         for i, ns in enumerate(_ANAT_MUS):
-            an = _union(*[_am(n, y, phi) * (0.7 if n in ('biceps_tend', 'semitend', 'ext_dedos', 'gracil') else 1.0) for n in ns])
+            if not ns: continue
+            an = _union(*[_am(n, y, phi) * (0.7 if n in ('biceps_tend', 'semitend', 'pata_ganso') else 1.0) for n in ns])
             M[i] = wa * an + (1 - wa) * M[i]
     return np.clip(np.stack(M, 1), 0, 1).astype(np.float32)
 
@@ -135,7 +143,8 @@ def _am(n, y, phi):
     v = map_coordinates(M.astype(np.float64), [fj, fk], order=1, mode='grid-wrap')
     return v * (y >= A['ys'][0]) * (y <= A['ys'][-1])
 _ANAT_MUS = [('vasto_med',), ('vasto_lat',), ('recto',), ('sartorio',), ('biceps', 'biceps_tend'), ('semimem', 'semitend'),
-             ('gem_med',), ('gem_lat',), ('soleo',), ('tibial_ant', 'ext_dedos'), ('peroneos',), ('aductores', 'gracil')]   # en el orden de MUSCULOS
+             ('gem_med',), ('gem_lat',), ('soleo',), ('tibial_ant',), ('peroneos',), ('aductores',),
+             ('gracil', 'pata_ganso'), ('ext_dedos',), ('flexores',), ()]   # en el orden de MUSCULOS
 def _mezcla(y):
     return 1 - _ss(0.70, 0.76, y)          # 1 = anatomia, 0 = dibujado
 

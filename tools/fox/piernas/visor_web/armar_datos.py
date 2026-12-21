@@ -38,7 +38,7 @@ assert np.abs(m['thigh_middle']['P'] - leg['P']).max() < 1e-5 and np.abs(l['thig
 # (19/12 20:49, Agustin: "podes agregar mas grupos musculares y un rebote muscular?") MUSCULOS POR SEPARADO (pesos_musculo.MUSCULOS):
 # por vertice de la pierna, el empuje de cada musculo a tension 1 (normal hacia afuera * mm * vientre) y el cambio de la normal, mas
 # la mascara del rebote (x pantorrilla, y cuadriceps, z isquios: carne blanda que se sacude al pisar; los huesos no). Van en una
-# textura de datos que el visor lee por numero de vertice: 2 * 12 + 1 texeles por vertice (float16).
+# textura de datos que el visor lee por numero de vertice: 2 * K + 1 texeles RGB por vertice (float16; 21/12: 16 musculos = 33 texeles, sin canal alfa para que el archivo entre en 32 MiB).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pesos_musculo as PM
 RC_, ys_ = PM.cargar_anillos('/home/user/w/piernas/modelo'); yv_, ph_ = PM.y_phi(VB, RC_, ys_)
@@ -46,7 +46,7 @@ MS = PM.musculos(yv_, ph_); K_ = MS.shape[1]
 cen = np.stack([np.where(VB[:, 0] > 0, np.interp(yv_, ys_, RC_['l'][:, 0]), np.interp(yv_, ys_, RC_['r'][:, 0])), yv_,
                 np.where(VB[:, 0] > 0, np.interp(yv_, ys_, RC_['l'][:, 2]), np.interp(yv_, ys_, RC_['r'][:, 2]))], 1)
 NO = N0 * np.sign(((VB - cen) * N0).sum(1))[:, None]
-SG = np.zeros((len(VB), 2 * K_ + 1, 4), np.float32)
+SG = np.zeros((len(VB), 2 * K_ + 1, 3), np.float32)
 for k, (nom, g, mm) in enumerate(PM.MUSCULOS):
     D = NO * (MS[:, k] * mm * 1e-3)[:, None]; SG[:, k, :3] = D; SG[:, K_ + k, :3] = vn(VB + D) - N0
 PW = PM.pesos(yv_, ph_); SG[:, 2 * K_, 0] = np.clip(PW[:, 1] * 1.6, 0, 1); SG[:, 2 * K_, 1] = np.clip(PW[:, 2] * 1.4, 0, 1); SG[:, 2 * K_, 2] = np.clip(PW[:, 0] * 1.4, 0, 1)
@@ -87,11 +87,14 @@ for _nm, _f in [('media_corta', 'socks_short'), ('media_normal', 'socks_middle')
 # los musculos de la piel que tiene debajo: cada vertice de media toma los datos SG (empuje, normal, mascara de rebote) del vertice de
 # pierna mas cercano del mismo lado. Asi la pantorrilla se infla bajo la media y la media se infla con ella (no la atraviesa).
 from scipy.spatial import cKDTree as _KD
-_kd = _KD(np.asarray(leg['P'], np.float64))
+from geom import closest_on_tris as _cot
 for _nm in ['media_corta', 'media_normal', 'media_larga'] + [n_ for n_, f_ in VARIANTES_M]:
-    _P = np.asarray(parts[_nm]['P'], np.float64); _d, _i = _kd.query(_P)
-    _ok = np.sign(np.asarray(leg['P'])[_i, 0]) == np.sign(_P[:, 0]); _i = np.where(_ok, _i, _i)  # mismo lado (la pierna mas cercana siempre lo es)
-    parts[_nm]['SG'] = leg['SG'][_i]; print('SG media', _nm, 'dist max mm', round(float(_d.max()) * 1000, 1))
+    # (21/12 20:06, revision de medias pedida por Agustin) antes copiaba el vertice mas cercano: la media tiene 120 columnas y la pierna
+    # 65, asi que donde el empuje cambia rapido (borde interno de la tibia) la media quedaba en escalones y la piel asomaba en una
+    # raya a lo largo de la canilla. Ahora toma el punto mas cercano SOBRE los triangulos de la pierna y mezcla sus tres vertices.
+    _P = np.asarray(parts[_nm]['P'], np.float64); _ti, _b, _d = _cot(_P, VB, Fl)
+    _sg = leg['SG'].astype(np.float32)[Fl[_ti]]                                  # (n, 3, 2K+1, 3)
+    parts[_nm]['SG'] = (_sg * _b[:, :, None, None].astype(np.float32)).sum(1).astype(np.float16); print('SG media', _nm, 'dist max mm', round(float(_d.max()) * 1000, 1))
 def junta(ps):
     o = 0; d = {k: [] for k in ('P', 'N', 'T', 'B', 'UV', 'F')}
     for p in ps:
