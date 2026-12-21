@@ -275,6 +275,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     return (np.clip(cv2.resize(col.astype(np.float32),(W0,H0),interpolation=cv2.INTER_AREA),0,1)*255+0.5).astype(np.uint8)
 VIEWS={'frente_linea_del_pelo':dict(yaw=6,pitch=-8,sunAz=-30,sunEl=46,fpx=3000,cy=1.775,cz=0.10),      # (15/12) linea del nacimiento del pelo en la frente
        'barba_tres_cuartos':dict(yaw=-28,pitch=-2,sunAz=-55,sunEl=38,fpx=3000,cy=1.64,cz=0.08),      # (20/12) barba y bigote de cerca
+       'pelo_2026_frente':dict(yaw=16,pitch=-2,sunAz=-25,sunEl=42,fpx=1700,cy=1.725,cz=0.06),      # (20/12 noche) como la foto de Messi 2026
+       'pelo_2026_perfil':dict(yaw=-80,pitch=-3,sunAz=-40,sunEl=40,fpx=1500,cy=1.73,cz=0.06),
+       'pelusa_contraluz_perfil':dict(yaw=-75,pitch=-3,sunAz=105,sunEl=20,fpx=2600,cy=1.715,cz=0.10,expo=0.9),   # (20/12) pelusa y SSS a contraluz
        'barba_contraluz':dict(yaw=24,pitch=-2,sunAz=150,sunEl=28,fpx=3000,cy=1.64,cz=0.08,expo=0.85),
        'cejas_sol_bajo_de_costado':dict(yaw=14,pitch=-4,sunAz=-80,sunEl=22,fpx=4400,cy=1.722,cz=0.12),
        'pelo_luz_sol_de_frente':dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=2100,cy=1.775,cz=0.03),   # (15/12) el mismo pelo con cuatro luces: color
