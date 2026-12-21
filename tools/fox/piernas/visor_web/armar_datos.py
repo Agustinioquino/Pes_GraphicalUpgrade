@@ -51,7 +51,19 @@ for k, (nom, g, mm) in enumerate(PM.MUSCULOS):
     D = NO * (MS[:, k] * mm * 1e-3)[:, None]; SG[:, k, :3] = D; SG[:, K_ + k, :3] = vn(VB + D) - N0
 PW = PM.pesos(yv_, ph_); SG[:, 2 * K_, 0] = np.clip(PW[:, 1] * 1.6, 0, 1); SG[:, 2 * K_, 1] = np.clip(PW[:, 2] * 1.4, 0, 1); SG[:, 2 * K_, 2] = np.clip(PW[:, 0] * 1.4, 0, 1)
 leg['SG'] = SG.astype(np.float16)
-json.dump([[n, g] for n, g, mm in PM.MUSCULOS], open(O + 'musculos.json', 'w'), ensure_ascii=False)
+# (21/12 10:29, Agustin: "ahora que cambiamos el modelo de la pierna tenemos que rehacer los grupos musculares las venas, y la
+# inercia?") MASAS DEL REBOTE re-medidas: el centro de cada masa = centro del vientre de su musculo sobre la pierna nueva (promedio
+# de la piel que mueve, llevado 45 % hacia el eje de la pierna), escrito como lo usa el visor: hueso (0 muslo, 1 canilla), t a lo
+# largo del hueso, corrimiento x (+ afuera) y z desde la linea del hueso. Va en musculos.json; el visor pisa sus MASAS con esto.
+BIND_ = dict(cad=np.array([0.09, 0.96, 0.053]), rod=np.array([0.141, 0.543, 0.088]), tob=np.array([0.194, 0.107, 0.041]))
+izq_ = VB[:, 0] > 0; MASAS_ = []
+for k in range(K_):
+    w_ = MS[izq_, k].astype(np.float64) * PM.MUSCULOS[k][2]; c_ = ((VB[izq_] - 0.45 * (VB[izq_] - cen[izq_])) * w_[:, None]).sum(0) / max(w_.sum(), 1e-9)
+    hu_ = int(c_[1] < BIND_['rod'][1]); a_, b_ = (BIND_['rod'], BIND_['tob']) if hu_ else (BIND_['cad'], BIND_['rod'])
+    t_ = float(np.clip((c_[1] - a_[1]) / (b_[1] - a_[1]), 0.05, 0.95)); l_ = a_ + t_ * (b_ - a_)
+    MASAS_.append([hu_, round(t_, 3), round(float(c_[0] - l_[0]), 4), round(float(c_[2] - l_[2]), 4)])
+    print('masa %-16s hueso %d t %.2f dx %+.3f dz %+.3f (y %.3f)' % (PM.MUSCULOS[k][0], hu_, t_, c_[0] - l_[0], c_[2] - l_[2], c_[1]))
+json.dump([[n, g, MASAS_[k]] for k, (n, g, mm) in enumerate(PM.MUSCULOS)], open(O + 'musculos.json', 'w'), ensure_ascii=False)
 print('musculos', K_, 'empuje max mm', round(float(np.abs(SG[:, :K_, :3]).max()) * 1000, 2))
 parts = {'pierna': leg, 'media_corta': s['socks_short'], 'media_normal': m['socks_middle'], 'media_larga': l['socks_long'], 'short': s['short0']}
 # torso y brazos del modelo unico sin camiseta (tono 3)

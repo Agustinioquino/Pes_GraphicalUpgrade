@@ -61,6 +61,13 @@ def pesos(y, phi):
                0.7 * _banda(y, 0.220, 0.470, 0.07, 0.05) * _ang(phi, 56, 20),  # extensores de los dedos
                _banda(y, 0.240, 0.490, 0.06, 0.04) * _ang(phi, 92, 22))        # peroneos
     a = _banda(y, 0.640, 0.94, 0.06, 0.03) * _ang(phi, -100, 26)               # aductores / gracil / sartorio
+    if _anat():      # (21/12) los 4 canales desde la anatomia interna abajo de 0.70
+        wa = _mezcla(y); g = lambda *ns: _union(*[k_ * _am(n, y, phi) for n, k_ in ns])
+        q = wa * g(('recto', 1), ('vasto_lat', 1), ('vasto_med', 1), ('tendon_cuad', 0.6), ('tendon_rot', 0.6)) + (1 - wa) * q
+        h = wa * g(('biceps', 1), ('semimem', 1), ('biceps_tend', 0.6), ('semitend', 0.6)) + (1 - wa) * h
+        c = wa * g(('gem_med', 1), ('gem_lat', 1), ('soleo', 0.8), ('aquiles', 0.7)) + (1 - wa) * c
+        t = g(('tibial_ant', 1), ('ext_dedos', 0.7), ('peroneos', 1))
+        a = wa * g(('aductores', 1), ('gracil', 1), ('sartorio', 0.8)) + (1 - wa) * a
     w = np.where(y < Y_RODILLA, t, a)
     W = np.stack([h, c, q, w], 1)
     s = W.sum(1, keepdims=True)
@@ -97,7 +104,40 @@ def musculos(y, phi):
          vientre(0.220, 0.495, 0.375, 0.080) * _ang(phi, 20, 18),          # tibial anterior
          vientre(0.240, 0.490, 0.370, 0.080) * _ang(phi, 92, 18),          # peroneos
          vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24)]         # aductores
+    if _anat():
+        wa = _mezcla(y)
+        for i, ns in enumerate(_ANAT_MUS):
+            an = _union(*[_am(n, y, phi) * (0.7 if n in ('biceps_tend', 'semitend', 'ext_dedos', 'gracil') else 1.0) for n in ns])
+            M[i] = wa * an + (1 - wa) * M[i]
     return np.clip(np.stack(M, 1), 0, 1).astype(np.float32)
+
+
+# (21/12 10:29, Agustin: "ahora que cambiamos el modelo de la pierna tenemos que rehacer los grupos musculares ... los tendones y
+# ligamentos?" / "segui") GRUPOS DESDE LA ANATOMIA INTERNA: cada musculo / tendon del modelo interno (anatomia.py) marca la piel
+# donde queda justo debajo (tejido.py tabla -> anatomia_mapas.npz, y 0.09-0.76). Por debajo de y 0.70 mandan esos mapas (son la
+# misma forma que tiene la malla: el bulto de la tension cae sobre el vientre que se ve); arriba de 0.76 (siempre bajo el short)
+# siguen las mascaras dibujadas de antes, con una mezcla suave entre 0.70 y 0.76. ANAT_GRUPOS=0 = como antes.
+_AM = None
+def _anat():
+    global _AM
+    import os
+    if _AM is None:
+        f = os.environ.get('ANAT_MAPAS', '/home/user/w/piernas/modelo/anatomia_mapas.npz')
+        if os.environ.get('ANAT_GRUPOS', '1') != '1' or not os.path.exists(f): _AM = False
+        else:
+            Z = np.load(f); _AM = dict(ys=Z['ys'].astype(np.float64), ang=Z['ang'].astype(np.float64), M={str(n): m for n, m in zip(Z['nombres'], Z['M'])})
+    return _AM
+def _am(n, y, phi):
+    from scipy.ndimage import map_coordinates
+    A = _anat(); M = A['M'].get(n)
+    if M is None: return np.zeros_like(y)
+    fj = np.interp(y, A['ys'], np.arange(len(A['ys']))); k = len(A['ang']); fk = ((np.radians(phi) - A['ang'][0]) / (2 * np.pi) * k) % k
+    v = map_coordinates(M.astype(np.float64), [fj, fk], order=1, mode='grid-wrap')
+    return v * (y >= A['ys'][0]) * (y <= A['ys'][-1])
+_ANAT_MUS = [('vasto_med',), ('vasto_lat',), ('recto',), ('sartorio',), ('biceps', 'biceps_tend'), ('semimem', 'semitend'),
+             ('gem_med',), ('gem_lat',), ('soleo',), ('tibial_ant', 'ext_dedos'), ('peroneos',), ('aductores', 'gracil')]   # en el orden de MUSCULOS
+def _mezcla(y):
+    return 1 - _ss(0.70, 0.76, y)          # 1 = anatomia, 0 = dibujado
 
 
 def y_phi(V, RC, ys):

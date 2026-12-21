@@ -490,13 +490,15 @@ vec3 arruga(vec3 r, int parte){
 float cordon(vec2 p, vec2 a, vec2 b, float w){ a.y *= 1000.0; b.y *= 1000.0; a.x *= 0.96; b.x *= 0.96; vec2 pa = p - a, ba = b - a;
   float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); float d = length(pa - ba * t); return exp(-(d / w) * (d / w)) * sqrt(max(sin(3.1416 * t), 0.0)); }
 float bulto(vec2 p, vec2 c, float w){ c.y *= 1000.0; c.x *= 0.96; vec2 d = (p - c) / w; return exp(-dot(d, d)); }
+// (21/12 10:4x) posiciones re-medidas sobre el modelo interno de la pierna nueva (anatomia_medidas.json): tendon rotuliano y 0.50-0.54
+// (antes 0.466-0.506), tendon del biceps +118 grados y semitendinoso -126 (antes +142 / -146)
 float lig(vec3 r){
   if (r.y < 0.44 || r.y > 0.62) return 0.0;
   bool L = r.x > 0.0; float fl = L ? uFlex.x : uFlex.y;
   float x = abs(r.x) - 0.1525, z = r.z - 0.056; float ph = degrees(atan(x, z)); vec2 p = vec2(ph * 0.96, r.y * 1000.0);
   float doblada = smoothstep(0.10, 0.70, fl), estirada = 1.0 - smoothstep(0.05, 0.45, fl);
-  float h = 0.00055 * (0.5 + 0.7 * estirada) * cordon(p, vec2(0.0, 0.506), vec2(0.0, 0.466), 6.0);            // rotuliano
-  h -= 0.00040 * estirada * (bulto(p, vec2(-22.0, 0.503), 7.0) + bulto(p, vec2(22.0, 0.503), 7.0));            // hoyuelos al costado del rotuliano
+  float h = 0.00055 * (0.5 + 0.7 * estirada) * cordon(p, vec2(0.0, 0.540), vec2(0.0, 0.500), 6.0);            // rotuliano
+  h -= 0.00040 * estirada * (bulto(p, vec2(-22.0, 0.524), 7.0) + bulto(p, vec2(22.0, 0.524), 7.0));            // hoyuelos al costado del rotuliano
   h += 0.00045 * (0.35 + 0.9 * doblada) * cordon(p, vec2(92.0, 0.568), vec2(80.0, 0.482), 2.8);                // colateral externo
   h += 0.00055 * bulto(p, vec2(100.0, 0.476), 7.0);                                                             // cabeza del perone
   h += 0.00028 * (0.6 + 0.4 * doblada) * cordon(p, vec2(-92.0, 0.588), vec2(-98.0, 0.466), 8.0);               // colateral interno
@@ -532,8 +534,8 @@ float tend(vec3 r){
   h += 0.00028 * exp(-sq((ph + 10.0) * rad / 5.0)) * smoothstep(200.0, 250.0, p.y) * (1.0 - smoothstep(420.0, 465.0, p.y));                       // cresta de la tibia
   // rodilla y muslo
   float cv = smoothstep(520.0, 548.0, p.y) * (1.0 - smoothstep(600.0, 650.0, p.y));
-  h += 0.00060 * (0.25 + 1.0 * doblada) * exp(-sq((ph - 142.0) * rad / 6.0)) * cv;                                  // tendon del biceps (afuera)
-  h += 0.00050 * (0.25 + 1.0 * doblada) * exp(-sq((ph + 146.0) * rad / 5.0)) * cv;                                  // semitendinoso (adentro)
+  h += 0.00060 * (0.25 + 1.0 * doblada) * exp(-sq((ph - 120.0) * rad / 6.0)) * cv;                                  // tendon del biceps (afuera)
+  h += 0.00050 * (0.25 + 1.0 * doblada) * exp(-sq((ph + 128.0) * rad / 5.0)) * cv;                                  // semitendinoso (adentro)
   h -= 0.00035 * doblada * exp(-sq(pb.x / 16.0)) * cv;                                                              // hueco popliteo entre los dos
   h += 0.00040 * (0.35 + 0.8 * estirada) * exp(-sq(p.x / 13.0)) * smoothstep(566.0, 580.0, p.y) * (1.0 - smoothstep(600.0, 640.0, p.y));          // tendon del cuadriceps
   h -= 0.00022 * (0.4 + 0.6 * estirada) * exp(-sq((ph - 88.0) * rad / 7.0)) * smoothstep(585.0, 630.0, p.y) * (1.0 - smoothstep(760.0, 820.0, p.y));   // surco de la cintilla iliotibial
@@ -890,7 +892,7 @@ const est = {media: 'media_corta', kit: 'arg', short: true, shortExe: true, boti
 async function main() {
   if (!gl) { $('carga').textContent = 'Este navegador no tiene WebGL 2.'; return; }
   const [mj, aj, mu] = await Promise.all([fetch('modelo_datos.json').then(r => r.json()), fetch('anim.json').then(r => r.json()).then(async a => { for (let i = 2; i <= (a.partes || 1); i++) Object.assign(a.clips, (await fetch('anim' + i + '.json').then(r => r.json())).clips); return a; }), fetch('musculos.json').then(r => r.json())]);
-  MUS = mu;
+  MUS = mu; mu.forEach((m, k) => { if (m[2] && MASAS[k]) MASAS[k].splice(0, 4, ...m[2]); });   // (21/12) centros de las masas del rebote medidos sobre la pierna nueva (armar_datos.py)
   const meta = mj.partes;
   const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
   P = prog(VS, FS); partes = {}; U = {};
