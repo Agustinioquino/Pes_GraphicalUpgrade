@@ -52,15 +52,18 @@ jobs:
         run: |
           $fxc = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $fxc) { "fxc no encontrado" | Set-Content shadercheck.txt; Write-Host "fxc no encontrado"; exit 0 }
-          $bad = 0; $n = 0
           "" | Set-Content shadercheck.txt
-          Get-ChildItem package/PES21FX/shaders/*_replace.txt, package/PES21FX/shaders/*.hlsl, package/cloth-mod/*.hlsl, tools/asmcheck/*.hlsl | ForEach-Object {
-            $n++
+          New-Item -ItemType Directory -Force -Path shaderasm | Out-Null
+          # (22/12 q6o44g) de a 4 a la vez: uno por uno tardaba mas de 15 minutos
+          $files = @(Get-ChildItem package/PES21FX/shaders/*_replace.txt, package/PES21FX/shaders/*.hlsl, package/cloth-mod/*.hlsl, tools/asmcheck/*.hlsl)
+          $n = $files.Count; $fx = $fxc.FullName
+          $err = @($files | ForEach-Object -ThrottleLimit 4 -Parallel {
             $t = if ($_.Name -match '-ps_|_ps\.hlsl') { 'ps_5_0' } elseif ($_.Name -match '-vs_|_vs\.hlsl') { 'vs_5_0' } elseif ($_.Name -match '_gs\.hlsl') { 'gs_5_0' } elseif ($_.Name -match '_hs\.hlsl') { 'hs_5_0' } elseif ($_.Name -match '_ds\.hlsl') { 'ds_5_0' } else { 'cs_5_0' }
-            New-Item -ItemType Directory -Force -Path shaderasm | Out-Null
-            $r = & $fxc.FullName /nologo /T $t /E main /I package/PES21FX/shaders /Fo NUL /Fc ("shaderasm/" + $_.BaseName + ".asm") $_.FullName 2>&1 | Out-String
-            if ($LASTEXITCODE -ne 0) { $bad++; Add-Content shadercheck.txt ("==== " + $_.Name + "`n" + $r) }
-          }
+            $r = & $using:fx /nologo /T $t /E main /I package/PES21FX/shaders /Fo NUL /Fc ("shaderasm/" + $_.BaseName + ".asm") $_.FullName 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { "==== " + $_.Name + "`n" + $r }
+          })
+          $bad = $err.Count
+          if ($bad -gt 0) { Add-Content shadercheck.txt $err }
           Write-Host "shaders: $n, con errores: $bad"
           Add-Content shadercheck.txt "shaders: $n, con errores: $bad (fxc: $($fxc.FullName))"
           if ($bad -gt 0) { Get-Content shadercheck.txt; exit 1 }

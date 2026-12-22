@@ -26,7 +26,7 @@ namespace fx {
 
 void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);   // gpumeter.cpp
 static const char* const kZoneNm[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha",
-    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus" };
+    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus", "pelo, pasada propia", "pelo, movimiento" };
 
 struct Meas { double cpuMs = 0, gpuMs = 0; double zone[kGpuZoneN] = {}; int n = 0, gn = 0; PerfRun ps; };
 struct MenuTestResult { std::string group, section, shot; float diff = 0; int state = 0; float cpuSave = 0, gpuSave = 0; float zoneSave[kGpuZoneN] = {}; int kind = 1; PerfRun on, off; bool perf = false; };   // 0 sin cambio, 1 cambia, 2 no probado, 3 apagado (no se mide)
@@ -161,7 +161,8 @@ void MenuHangStartGroup(int tIdx, int tComp) {
 }
 bool MenuHangActive() { return s_h.active; }
 
-bool MenuTestActive() { return s_t.active || s_h.active; }
+bool PruebaActive();   // (30/11 sg9jj5) pruebacompleta.cpp: prueba completa o "probar una categoria" en curso (tampoco se guarda el ini)
+bool MenuTestActive() { return s_t.active || s_h.active || PruebaActive(); }
 int  MenuTestCount(int what) { return what == 0 ? s_t.tested : what == 1 ? s_t.changed : s_t.skipped; }
 float MenuTestNoise() { return s_t.noise; }
 const std::string& MenuTestStatus() { return s_t.status; }
@@ -228,7 +229,8 @@ static void Finish(bool cancelled) {
     PerfUse(false); GpuShaderProfHold(false);
     WriteReport(cancelled);
 }
-void MenuTestStop() { if (s_h.active) { HangFinish("cortada con Cancelar"); s_t.status = "Busqueda del cuelgue cortada. Todo quedo como estaba."; return; } if (s_t.active) Finish(true); }
+void MenuTestStop() { if (PruebaRunning()) { PruebaStopRequest(); return; }   // (08/12) se corta en el proximo Present, sin g_cfgMutex
+    if (s_h.active) { HangFinish("cortada con Cancelar"); s_t.status = "Busqueda del cuelgue cortada. Todo quedo como estaba."; return; } if (s_t.active) Finish(true); }
 
 static float Lum8(const unsigned char* p, bool bgr) { return bgr ? (0.0722f * p[0] + 0.7152f * p[1] + 0.2126f * p[2]) / 255.f : (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.f; }
 static float Half(unsigned short h) {
@@ -238,7 +240,7 @@ static float Half(unsigned short h) {
 }
 
 // muestrea la imagen en una grilla de 48x27 luminancias
-static bool Capture(IDXGISwapChain* sc, std::vector<float>& out) {
+static bool Capture(IDXGISwapChain* sc, std::vector<float>& out, int GW = 48, int GH = 27) {
     if (!g_dev.dev || !g_dev.imm) return false;
     ID3D11Texture2D* bb = nullptr;
     if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb)) || !bb) return false;
@@ -253,7 +255,6 @@ static bool Capture(IDXGISwapChain* sc, std::vector<float>& out) {
     bb->Release();
     D3D11_MAPPED_SUBRESOURCE m;
     if (FAILED(g_dev.imm->Map(s_stage, 0, D3D11_MAP_READ, 0, &m))) return false;
-    const int GW = 48, GH = 27;
     out.assign(GW * GH, 0.f);
     bool bgr = (d.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS);
     bool rgb8 = (d.Format == DXGI_FORMAT_R8G8B8A8_UNORM || d.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS);
@@ -263,7 +264,11 @@ static bool Capture(IDXGISwapChain* sc, std::vector<float>& out) {
         // promedio de 4x4 pixeles alrededor del centro de la celda (menos ruido)
         int cx = (int)((gx + 0.5f) * d.Width / GW), cy = (int)((gy + 0.5f) * d.Height / GH);
         float acc = 0; int n = 0;
-        for (int oy = -2; oy < 2; oy++) for (int ox = -2; ox < 2; ox++) {
+        // (13/12 prueba Cara 19:29: apagar las cejas con hebras daba 0.0030, por debajo del umbral 0.0042) con la grilla fina (prueba
+        // completa, 128x72) se promedia la celda ENTERA y no 4x4 pixeles del centro: un trazo fino (ceja, pestana, borde) caia entre
+        // los puntos y no contaba. La de 48x27 (prueba del menu) queda como estaba.
+        const int hx = GW >= 128 ? std::max(2, (int)(d.Width / GW / 2)) : 2, hy = GW >= 128 ? std::max(2, (int)(d.Height / GH / 2)) : 2;
+        for (int oy = -hy; oy < hy; oy++) for (int ox = -hx; ox < hx; ox++) {
             int x = cx + ox, y = cy + oy; if (x < 0 || y < 0 || x >= (int)d.Width || y >= (int)d.Height) continue;
             const unsigned char* p = (const unsigned char*)m.pData + (size_t)y * m.RowPitch + (size_t)x * (f16 ? 8 : 4);
             float l = 0;
@@ -282,6 +287,27 @@ static float Diff(const std::vector<float>& a, const std::vector<float>& b) {
     if (a.size() != b.size() || a.empty()) return 0;
     double s = 0; for (size_t i = 0; i < a.size(); i++) s += fabs(a[i] - b[i]);
     return (float)(s / a.size());
+}
+
+// (30/11 sg9jj5) para la prueba completa (pruebacompleta.cpp)
+// (30/11 16:0x, prueba de verano: casi todas las opciones de la cara salian "no cambia" con 0.001-0.002) la grilla de 48x27 solo miraba 4x4
+// pixeles en el centro de cada celda de 40x40 (1 % de la imagen) y el promedio diluia un cambio en la cara. Ahora 128x72 y la diferencia es
+// la mayor entre el promedio y un cuarto del percentil 98 (un cambio fuerte en una parte chica de la imagen tambien cuenta).
+bool MenuTestGrab(IDXGISwapChain* sc, std::vector<float>& out) { return Capture(sc, out, 128, 72); }
+float MenuTestDiff(const std::vector<float>& a, const std::vector<float>& b) {
+    if (a.size() != b.size() || a.empty()) return 0;
+    std::vector<float> d(a.size()); double s = 0;
+    for (size_t i = 0; i < a.size(); i++) { d[i] = fabsf(a[i] - b[i]); if (!std::isfinite(d[i])) d[i] = 1.0f; s += d[i]; }
+    const size_t k = (size_t)(0.98 * (d.size() - 1)); std::nth_element(d.begin(), d.begin() + k, d.end());
+    const float p98 = d[k];
+    // (13/12 prueba Cara 19:29: apagar las cejas con hebras daba 0.0030 contra un umbral de 0.0042: 309 opciones de la cara "nada")
+    // + la parte mas cambiada de la imagen: promedio de las celdas del 0.1 % que mas cambian (9 de 9216, ~0.1 % de la pantalla) x 0.2.
+    // Medido en sus fotos: cejas apagadas 0.20 -> 0.040; ruido de la escena 0.010 -> 0.002 (debajo del ruido del promedio, 0.0023),
+    // asi que el umbral (3 x ruido, misma cuenta) no sube y un cambio chico y fuerte (ceja, pestana, ojo) cuenta
+    const size_t nTop = std::max<size_t>(4, d.size() / 1000);
+    double top = 0;
+    if (d.size() > nTop) { std::nth_element(d.begin() + k, d.end() - nTop, d.end()); for (size_t i = d.size() - nTop; i < d.size(); i++) top += d[i]; top /= nTop; }
+    return std::max({ (float)(s / a.size()), 0.25f * p98, 0.2f * (float)top });
 }
 
 // aplica el cambio de prueba al grupo gi (devuelve false si no se puede probar)

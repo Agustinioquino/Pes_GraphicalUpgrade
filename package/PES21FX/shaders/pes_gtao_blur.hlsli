@@ -10,7 +10,12 @@ Texture2D<float4> inAO : register(t0);
 Texture2D<float4> inDepth : register(t1);
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
+#ifdef GTAO_LZ
+// (07/12 mlg551) t1 = profundidad lineal R32F de pes_gtao_lz_ps (mismo valor, sin la division ni la lectura de 8 bytes)
+float LinZ(float2 uv) { return inDepth.SampleLevel(sPoint, uv, 0).x; }
+#else
 float LinZ(float2 uv) { return m_projectionParam.z / (inDepth.SampleLevel(sPoint, uv, 0).x - m_projectionParam.w); }
+#endif
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float z0 = LinZ(uv); float2 px = m_renderBuffer.zw;
   float acc = 0, wsum = 0;

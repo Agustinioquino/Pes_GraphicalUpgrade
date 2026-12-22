@@ -50,8 +50,10 @@ add_library(PES21FX SHARED
   src/grass.cpp
   src/statecache.cpp
   src/menutest.cpp
+  src/pruebacompleta.cpp
   src/facegen.cpp
-  src/inspect.cpp src/ssss.cpp src/headshadow.cpp src/pitchwear.cpp src/wind.cpp src/redes.cpp src/banderin.cpp src/lod.cpp src/lightmeter.cpp src/gtao.cpp src/ssgi.cpp src/exedump.cpp src/asyncshot.cpp src/exepatch.cpp src/camhook.cpp src/soleditor.cpp src/solibre.cpp src/sudor.cpp src/musculo.cpp src/musculo_ui.cpp src/personajes.cpp src/fisico.cpp src/codewatch.cpp src/memwatch.cpp src/skintone.cpp src/glass.cpp src/ring.cpp src/cuerpo.cpp src/manos.cpp src/sunwatch.cpp src/solreloj.cpp src/grassdist.cpp src/brazos.cpp src/inflate.cpp src/keyblock.cpp src/expr.cpp src/exprbones.cpp src/faceinject.cpp src/facetess.cpp src/arrugasjug.cpp src/bocajug.cpp src/tiempo.cpp src/freecam.cpp src/caras_hd.cpp src/caramalla.cpp src/mouthmask.cpp src/gpumeter.cpp src/gani.cpp src/panel.cpp src/cmdlistguard.cpp src/relwatch.cpp src/cobertura.cpp src/rastro.cpp src/rastro_v4.cpp src/publico.cpp src/solluz.cpp src/motorlink.cpp src/menumouse.cpp src/motorpage.cpp src/motorgizmo.cpp src/perfrec.cpp src/menuvisual.cpp src/repeticion.cpp
+  src/lash3d.cpp
+  src/inspect.cpp src/ssss.cpp src/headshadow.cpp src/pitchwear.cpp src/wind.cpp src/redes.cpp src/banderin.cpp src/banca.cpp src/lod.cpp src/lightmeter.cpp src/gtao.cpp src/ssgi.cpp src/exedump.cpp src/asyncshot.cpp src/supershot.cpp src/exepatch.cpp src/camhook.cpp src/filmtone.cpp src/dof.cpp src/skintex.cpp src/soleditor.cpp src/solibre.cpp src/solgizmo.cpp src/camnombre.cpp src/debugvista.cpp src/sudor.cpp src/musculo.cpp src/musculo_ui.cpp src/personajes.cpp src/fisico.cpp src/codewatch.cpp src/memwatch.cpp src/skintone.cpp src/glass.cpp src/ring.cpp src/cuerpo.cpp src/manos.cpp src/sunwatch.cpp src/solreloj.cpp src/grassdist.cpp src/brazos.cpp src/inflate.cpp src/keyblock.cpp src/expr.cpp src/exprbones.cpp src/faceinject.cpp src/facetess.cpp src/arrugasjug.cpp src/bocajug.cpp src/tiempo.cpp src/freecam.cpp src/caras_hd.cpp src/caramalla.cpp src/mouthmask.cpp src/hairtan.cpp src/hairown.cpp src/hairsim.cpp src/skinthk.cpp src/skinbake.cpp src/skinown.cpp src/skinbake_core.cpp src/gpumeter.cpp src/gani.cpp src/panel.cpp src/cmdlistguard.cpp src/relwatch.cpp src/cobertura.cpp src/rastro.cpp src/rastro_v4.cpp src/publico.cpp src/solluz.cpp src/motorlink.cpp src/menumouse.cpp src/motorpage.cpp src/motorgizmo.cpp src/motorgrid.cpp src/motorextra.cpp src/motorsound.cpp src/borderless.cpp src/motorscene.cpp src/motorvista.cpp src/motorjug.cpp src/motorpj.cpp src/motorlab.cpp src/perfrec.cpp src/menuvisual.cpp src/repeticion.cpp src/kits_hd.cpp src/rtshadow.cpp
   ${imgui_SOURCE_DIR}/imgui.cpp
   ${imgui_SOURCE_DIR}/imgui_draw.cpp
   ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -69,4 +71,23 @@ set_target_properties(PES21FX PROPERTIES OUTPUT_NAME "d3d11" PREFIX "")
 # (07/11) mapa del enlazador (d3d11.map, junto a la DLL): el medidor de VRAM lo lee para nombrar el archivo del mod que creo cada recurso
 if(MSVC)
   target_link_options(PES21FX PRIVATE "/MAP")
+endif()
+# (19/12 kwjiz1) puente DX12, prueba 1: el shader de rayos (DXR 1.1, cs_6_5) lo compila dxc del Windows SDK y queda dentro de la DLL
+# (rtshadow_cs.h). Si no hay dxc la DLL se arma igual, sin la sombra de rayos (el log lo dice).
+file(GLOB _pes_dxc "C:/Program Files (x86)/Windows Kits/10/bin/10.*/x64/dxc.exe")
+if(_pes_dxc)
+  list(SORT _pes_dxc ORDER DESCENDING)
+  list(GET _pes_dxc 0 PES_DXC)
+  message(STATUS "dxc para el shader de rayos: ${PES_DXC}")
+  set(_pes_rt_h ${CMAKE_BINARY_DIR}/gen/rtshadow_cs.h)
+  add_custom_command(OUTPUT ${_pes_rt_h}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
+    COMMAND "${PES_DXC}" -nologo -T cs_6_5 -E main -O3 -Vn g_rtShadowCS -Fh ${_pes_rt_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
+    COMMENT "dxc: shader de rayos")
+  target_sources(PES21FX PRIVATE ${_pes_rt_h})
+  target_include_directories(PES21FX PRIVATE ${CMAKE_BINARY_DIR}/gen)
+  target_compile_definitions(PES21FX PRIVATE PES_HAVE_RTCS=1)
+else()
+  message(WARNING "dxc no encontrado: la DLL sale sin la sombra de rayos")
 endif()

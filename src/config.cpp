@@ -7,6 +7,10 @@
 #include <fstream>
 #include <sstream>
 #include <iterator>
+// (23/11 8z607v v7d) camara (vista x proyeccion de SceneCB) para esconder a los suplentes que no entran en cuadro; secuencia par = lista
+std::atomic<unsigned> g_camSeq{0}; std::atomic<float> g_camPV[16]; std::atomic<double> g_camT{-1.0};
+// (23/11 8z607v v7d) relojes del juego para los suplentes (los escribe Present, los lee el hilo del juego)
+std::atomic<float> g_clkComp{0.0f}, g_clkPlayer{0.0f}, g_clkCompZ{0.0f}; std::atomic<unsigned> g_clkCompN{0}, g_clkPlayerN{0}; static int g_clkCompF = -1, g_clkPlayerF = -1;
 
 namespace fx {
 
@@ -129,6 +133,7 @@ static bool LoadConfigLocked() {
             else if (kl == "sol_parche") c.motorSunFix = atoi(v.c_str()) != 0;   // (27/10) el sol en vista con la matriz al reves (exepatch.cpp)
             else if (kl == "sombra_parche") c.motorShadowFix = std::clamp(atoi(v.c_str()), 0, 4);   // (27/10) la matriz del shadow map con la vista al reves
             else if (kl == "sombra_resolucion") c.motorShadowRes = std::clamp(atoi(v.c_str()), 0, 8192);
+            else if (kl == "sombra_estadio_sigue_sol") c.motorStadiumShadow = atoi(v.c_str()) != 0;
             else if (kl == "sombra_cascadas") c.motorCascadeScale = std::clamp((float)atof(v.c_str()), 0.0f, 4.0f);
             else if (kl == "pasto_buscar") c.grassScan = atoi(v.c_str()) != 0;
             else if (kl == "pasto_sin_recorte") c.grassNoCull = atoi(v.c_str()) != 0;
@@ -142,10 +147,12 @@ static bool LoadConfigLocked() {
             else if (kl == "bloquear_mando") c.blockPad = std::clamp(atoi(v.c_str()), 0, 1);       // (14/11) el juego no ve el mando con el menu abierto
             else if (kl == "camara_hud") c.camHud = std::clamp(atoi(v.c_str()), 0, 2);              // (14/11) HUD de la camara libre / modo foto
             else if (kl == "camara_mando") c.camPad = std::clamp(atoi(v.c_str()), 0, 1);           // (14/11) el mando mueve la camara libre (modo foto)
+            else if (kl == "cursor_tamano") c.cursorScale = std::clamp((float)atof(v.c_str()), 0.75f, 2.0f);   // (15/11 p) tamano del cursor (menu Insert)
             else if (kl == "menu_cursor") { const int cv = std::clamp(atoi(v.c_str()), 0, 3); c.menuCursor = cv == 3 ? 1 : cv; }   // 0 no, 1 dardo + mano, 2 Windows           // (14/11) cursor del menu
             else if (kl == "menu_mando_abrir") c.menuPadOpen = atoi(v.c_str()) != 0;             // (14/11) L3 + R3 abre / cierra el menu
             else if (kl == "repeticion_barra") c.replayBar = atoi(v.c_str()) != 0 ? 1 : 0;      // (14/11 9vcq5h) barra propia de la repeticion
             else if (kl == "repeticion_corte") c.replayCut = atoi(v.c_str()) != 0 ? 1 : 0;      // (14/11 9vcq5h) desenfoque en los cortes
+            else if (kl == "camara_nombre") c.camName = atoi(v.c_str()) != 0 ? 1 : 0;           // (15/12 eupfdr) nombre de la camara en la repeticion
             else if (kl == "repeticion_corte_ms") c.replayCutMs = std::clamp(atoi(v.c_str()), 100, 1000);
             else if (kl == "mouse_menus") c.menuMouse = atoi(v.c_str()) != 0 ? 1 : 0;   // (11/11) mouse en los menus nativos del juego
             else if (kl == "mouse_menus_retraso") c.menuMouseDelay = std::clamp(atoi(v.c_str()), 0, 4);
@@ -154,9 +161,15 @@ static bool LoadConfigLocked() {
             else if (kl == "mouse_menus_dibujo") c.menuMouseDrawn = atoi(v.c_str()) != 0 ? 1 : 0;        // (14/11 e)
             else if (kl == "mouse_elegir_equipo") c.menuMouseTeamSel = atoi(v.c_str()) != 0 ? 1 : 0;
             else if (kl == "mouse_oculta_botones") c.menuMouseHideGuide = atoi(v.c_str()) != 0 ? 1 : 0;
+            else if (kl == "mouse_mando_reinicia") c.menuMousePadReset = atoi(v.c_str()) != 0 ? 1 : 0;   // (14/11 g)
+            else if (kl == "mouse_puntero_propio") c.menuMouseOwnPtr = atoi(v.c_str()) != 0 ? 1 : 0;   // (15/11)
+            else if (kl == "mouse_camara_editar") c.menuViewCam = atoi(v.c_str()) != 0 ? 1 : 0;   // (15/11)
+            else if (kl == "mouse_boton_salir") c.menuExitBtn = atoi(v.c_str()) != 0 ? 1 : 0;   // (15/11)
             else if (kl == "ayuda_mouse") c.mouseHint = atoi(v.c_str()) != 0 ? 1 : 0;   // (14/11 d) botones del mouse abajo a la derecha
             else if (kl == "camara_share") c.camShareHold = atoi(v.c_str()) != 0 ? 1 : 0;   // (14/11 j)
             else if (kl == "camara_sin_dof") c.camNoDof = atoi(v.c_str()) != 0 ? 1 : 0;   // (14/11 h)
+            else if (kl == "camara_sin_desenfoque_mov") c.camNoMblur = atoi(v.c_str()) != 0 ? 1 : 0;   // (15/11)
+            else if (kl == "camara_vertical") c.camVert = std::clamp((float)atof(v.c_str()), 0.1f, 5.0f);   // (15/11)
             else if (kl == "repeticion_lenta") c.replaySlow = atoi(v.c_str()) != 0 ? 1 : 0;   // (14/11 g)
             else if (kl == "tecla_cursor") c.cursorKey = (v == "0" || v.empty()) ? 0 : VkFromName(v);   // (14/11 c) F1 de fabrica
             else if (kl == "tecla_mouse_menus") c.menuMouseKey = (v == "0" || v.empty()) ? 0 : VkFromName(v);
@@ -164,8 +177,42 @@ static bool LoadConfigLocked() {
             else if (kl == "motor_pagina") c.motorPage = atoi(v.c_str()) != 0 ? 1 : 0;   // (11/11) filas nativas del Motor en el estudio
             else if (kl == "motor_panel_x") c.motorPanelX = (float)atof(v.c_str());   // (11/11) panel del Motor corrido con el mouse (escenario 1920 x 1080)
             else if (kl == "motor_panel_y") c.motorPanelY = (float)atof(v.c_str());
+            else if (kl == "motor_interfaz_juego") c.motorGameUi = atoi(v.c_str()) != 0;      // (15/11 b) 1 = con el menu propio del Motor igual se ve la interfaz del juego
+            else if (kl == "motor_menu_propio") c.motorOwnMenu = atoi(v.c_str()) != 0;        // (15/11) 1 = el Motor abre con su barra de iconos, sin la lista del Editar
+            else if (kl == "motor_escala") c.motorScale = std::clamp((float)atof(v.c_str()), 0.8f, 2.0f);   // (15/11 h) tamano de la interfaz del editor del Motor
+            else if (kl == "motor_panel_izq") c.motorPanelLW = std::clamp((float)atof(v.c_str()), 160.0f, 900.0f);   // (15/11 o) ancho del panel Escena (en puntos de 1080p)
+            else if (kl == "motor_panel_der") c.motorPanelRW = std::clamp((float)atof(v.c_str()), 200.0f, 900.0f);   // (15/11 o) ancho del panel Inspector
+            else if (kl == "motor_panel_izq_abierto") c.motorPanelLOn = atoi(v.c_str()) != 0 ? 1 : 0;
+            else if (kl == "motor_panel_der_abierto") c.motorPanelROn = atoi(v.c_str()) != 0 ? 1 : 0;
+            else if (kl == "motor_grilla_intensidad") c.motorGridAlpha = std::clamp(atoi(v.c_str()), 0, 200);   // (15/11 o) opciones de la grilla
+            else if (kl == "motor_grilla_celda") c.motorGridCell = std::clamp((float)atof(v.c_str()), 0.1f, 10.0f);
+            else if (kl == "motor_grilla_linea_fuerte") c.motorGridMajor = std::clamp(atoi(v.c_str()), 0, 50);
+            else if (kl == "motor_cerca") c.motorNear = std::clamp((float)atof(v.c_str()), 0.0f, 10.0f);      // (15/11 o) plano cercano de la camara del visor en el Motor (0 = como el juego)
+            else if (kl == "motor_lejos") c.motorFar = std::clamp((float)atof(v.c_str()), 0.0f, 100000.0f);   // (15/11 o) plano lejano (0 = como el juego)
+            // (15/11 p) segunda cadena: MSVC no acepta mas de ~128 "else if" seguidos (C1061)
+            if (kl == "motor_deshacer_pasos") c.motorUndoSteps = std::clamp(atoi(v.c_str()), 10, 200);   // (15/11 p) Editar > Preferencias: pasos de Ctrl+Z
+            else if (kl == "motor_panel_lugar") { int d0 = 0, d1 = 1; if (sscanf(v.c_str(), "%d,%d", &d0, &d1) == 2) { c.motorDock[0] = std::clamp(d0, 0, 2); c.motorDock[1] = std::clamp(d1, 0, 2); } }   // (15/11 q) 0 izquierda, 1 derecha, 2 flotante
+            else if (kl == "motor_resolucion") c.motorRes = std::clamp(atoi(v.c_str()), 0, 200);   // (15/11 q) visor del Motor: % de la pantalla (0 = como el Editar)
+            else if (kl == "motor_panel_division") c.motorSplit = std::clamp((float)atof(v.c_str()), 0.15f, 0.85f);
+            else if (kl == "motor_panel_arriba") c.motorStackTop = atoi(v.c_str()) != 0 ? 1 : 0;
+            else if (kl == "motor_panel_flotante") { float f[8]; if (sscanf(v.c_str(), "%f,%f,%f,%f,%f,%f,%f,%f", &f[0], &f[1], &f[2], &f[3], &f[4], &f[5], &f[6], &f[7]) == 8) for (int q = 0; q < 8; q++) c.motorFloat[q / 4][q % 4] = f[q]; }
+            else if (kl == "motor_autoguardado") c.motorAutoSave = atoi(v.c_str()) != 0 ? 1 : 0;                 // (15/11 p) guarda la escena sola (escena_autoguardado.txt)
+            else if (kl == "motor_autoguardado_minutos") c.motorAutoSaveMin = std::clamp(atoi(v.c_str()), 1, 60);
+            else if (kl == "motor_texto") c.motorText = std::clamp((float)atof(v.c_str()), 0.8f, 1.5f);            // (15/11 p) tamano del texto del editor (x el tamano de la interfaz)
+            else if (kl == "motor_camara_velocidad") c.motorCamSpeed = std::clamp((float)atof(v.c_str()), 0.0f, 50.0f);   // (15/11 p) 0 = la de la camara libre
+            else if (kl == "motor_camara_sensibilidad") c.motorCamSens = std::clamp((float)atof(v.c_str()), 0.0f, 10.0f);
+            else if (kl == "motor_grilla_ejes") c.motorGridAxes = atoi(v.c_str()) != 0 ? 1 : 0;
+            else if (kl == "motor_grilla_tamano") { const int gs = atoi(v.c_str()); c.motorGridSize = (gs <= 0 || gs >= 200) ? 0 : std::clamp(gs, 10, 400); }   // (15/11 r) 200 (lo que guardaban las DLL viejas) o mas = Maxima   // (15/11 q) 0 = maxima (hasta el horizonte)   // (15/11) lado de la grilla en metros
+            else if (kl == "motor_sonido") c.motorSound = atoi(v.c_str()) != 0 ? 1 : 0;                     // (15/11 m) motorsound.cpp: sonido de la transicion
+            else if (kl == "motor_sonido_volumen") c.motorSoundVol = std::clamp(atoi(v.c_str()), 0, 100);
+            else if (kl == "motor_carga_tiempos") c.motorLoadTimes = v;                                       // (15/11 n) tiempos aprendidos de la barra de carga
+            else if (kl == "motor_letra") c.motorFont = atoi(v.c_str()) != 0 ? 1 : 0;                       // (15/11 m) letra Lack UA del editor (textures\pes_motor*.ttf)
+            else if (kl == "motor_grilla") c.motorGrid = atoi(v.c_str()) != 0;               // (15/11) 1 = fondo con grilla de piso
+            else if (kl == "motor_jugador_al_abrir") c.motorStartPlayer = atoi(v.c_str()) != 0;   // (15/11) 1 = carga al jugador al abrir (0 = solo el menu)
             else if (kl == "motor_teclado") c.motorKeys = atoi(v.c_str()) != 0;      // (12/11) 1 = en el Motor el juego no ve el teclado (Esc = salir)
-            else if (kl == "motor_fondo") c.motorBg = atoi(v.c_str()) != 0;          // (11/11) 1 = fondo negro en el estudio del Motor
+            else if (kl == "motor_fondo") c.motorBg = atoi(v.c_str()) != 0;
+            else if (kl == "motor_escena") c.motorScene = atoi(v.c_str());
+            else if (kl == "motor_jugador_mover") c.motorJug = atoi(v.c_str());   // (17/11) 1 = mover / girar / animar al jugador del Motor (motorjug.cpp)   // (16/11) 1 = el jugador del Motor en la escena principal (como en el partido)          // (11/11) 1 = fondo negro en el estudio del Motor
             else if (kl == "motor_camara") c.motorCam = atoi(v.c_str()) != 0;        // (11/11) 1 = el Motor abre con la camara libre
             else if (kl == "motor_gizmo") c.motorGizmo = atoi(v.c_str()) != 0;       // (11/11) 1 = gizmo de ejes arriba a la derecha
             else if (kl == "motor_botones") c.motorHelpBar = atoi(v.c_str()) != 0;   // (11/11) 1 = deja la barra de botones del mando en la pagina del Motor
@@ -188,6 +235,8 @@ static bool LoadConfigLocked() {
             else if (kl == "menu_autoguardar") c.menuAutoSave = std::clamp(atoi(v.c_str()), 0, 2);    // (08/11) guardado automatico de los cambios del menu
             else if (kl == "menu_letra") c.menuFont = atoi(v.c_str()) != 0;                       // (08/11) letra Saira (textures\pes_ui.ttf)
             else if (kl == "language" || kl == "idioma") { const std::string lv = Lower(v); c.lang = (lv == "en" || lv == "english" || v == "1") ? 1 : (lv == "pt" || lv == "portugues" || lv == "portuguese" || v == "2") ? 2 : 0; }
+            else if (kl == "idioma_auto") c.langAuto = atoi(v.c_str()) != 0;                     // (15/11) el menu sigue el idioma de textos del juego
+            else if (kl == "idioma_juego_ids") { int a = -1, b = -1, d = -1; if (sscanf(v.c_str(), "%d , %d , %d", &a, &b, &d) >= 1) { c.langGame[0] = a; c.langGame[1] = b; c.langGame[2] = d; } }   // (15/11) numeros del juego para es, en, pt
             else if (kl == "auto_captura") c.autoCap = atoi(v.c_str()) != 0;
             else if (kl == "auto_captura_seg") c.autoCapSec = std::clamp((float)atof(v.c_str()), 3.0f, 600.0f);
             else if (kl == "auto_captura_max") c.autoCapMax = std::clamp(atoi(v.c_str()), 1, 2000);
@@ -211,6 +260,7 @@ static bool LoadConfigLocked() {
             else if (kl == "expr_paleta_blindaje") c.optExprBlindaje = atoi(v.c_str()) != 0;
             else if (kl == "expr_paleta_error") c.optExprPaletteErr = (float)atof(v.c_str());
             else if (kl == "congelado_seg") c.optHangSec = atoi(v.c_str());
+            else if (kl == "ventana_sin_bordes") c.borderless = atoi(v.c_str()) != 0 ? 1 : 0;   // (15/11) borderless.cpp
             else if (kl == "vigia_estados") c.relWatch = atoi(v.c_str()) != 0;
             else if (kl == "cobertura") c.coverOn = atoi(v.c_str()) != 0;
             else if (kl == "rastro") c.rastroOn = atoi(v.c_str()) != 0;
@@ -550,56 +600,84 @@ bool SaveCloth() {
 }
 
 // (02/11) fila 353: el viento cambia de partido a partido (pedido de Agustin: segun la hora, el clima, la estacion). Al leer un
-// match.ini nuevo (modulo de Sider PES21FX_match.lua: dia/noche, despejado/lluvia, verano/invierno) se escribe en cloth.ini
-// [sim] wind_x / wind_y / wind_z / wind_gust a partir del viento base del usuario (el de cloth.ini al abrir el juego):
-// rumbo al azar, fuerza x de noche 0.7, lluvia 1.6, invierno 1.25, verano 0.9, y un azar de partido (y353 = cuanto, 0..1).
-// x353 escala total, w353 on. El pelo toma la misma direccion (SaveCloth). wind_response (cuanto reacciona la tela) no se toca.
+// match.ini nuevo (modulo de Sider PES21FX_match.lua: dia/noche, despejado/lluvia, verano/invierno) sale la fuerza y el rumbo del
+// partido: rumbo al azar, fuerza x de noche 0.7, lluvia 1.6, invierno 1.25, verano 0.9, y un azar de partido (y353 = cuanto, 0..1).
+// x353 escala total, w353 on. wind_response (cuanto reacciona la tela) no se toca.
+// (15/11 sk9ema, Agustin: "el viento en la ropa ... se rompio un poco") ARREGLO DE UNA REALIMENTACION: antes el viento base se leia
+// de cloth.ini al abrir el juego y el resultado (base x fuerza del partido) se guardaba en las MISMAS claves, asi que la sesion
+// siguiente partia del valor ya multiplicado. Con la fuerza general alta (fuerza >= 2) wind_y se duplicaba en cada arranque: en su
+// PC llego a 296.96 m/s (2.32 x 2^7) y las rafagas se fueron a 0.02. Ahora:
+//  - la base es fija (2 m/s de costado, rafagas 3: lo que trae el cloth.ini del paquete) y nunca se lee de lo que se escribio;
+//  - wind_y (viento vertical) no se escribe nunca mas; si quedo en un valor imposible (> 3 m/s) se repara a 0.02 (el de fabrica);
+//  - con el viento unico prendido (z353) no se escribe nada en cloth.ini: la tela, el pasto, el pelo, las redes y los banderines
+//    leen la fila 494, que sale de g_matchWind (fuerza y rumbo) en wind.cpp. Solo sin viento unico se escribe wind_x / wind_z /
+//    wind_gust, como el 02/11.
 MatchWindOut g_matchWind;
 void MatchWind(const MatchInfo& m, unsigned long long seed) {
     Config& c = g_cfg;
     if (c.live[353][3] < 0.5f) return;
-    static bool haveBase = false; static float bx = 2.0f, by = 1.5f, bz = 0.0f, bg = 3.0f;
-    if (!haveBase) {
-        auto get = [&](const char* k, float d) { auto it = c.clothLoaded.find(k); return it != c.clothLoaded.end() ? it->second : d; };
-        bx = get("sim.wind_x", 2.0f); by = get("sim.wind_y", 1.5f); bz = get("sim.wind_z", 0.0f); bg = get("sim.wind_gust", 3.0f);
-        haveBase = true;
-    }
+    constexpr float kBaseSpeed = 2.0f, kBaseGust = 3.0f;
     unsigned long long h = seed ^ (0x9E3779B97F4A7C15ull * (unsigned long long)(m.stadium + 7)) ^ ((unsigned long long)(m.timeofday + 3) << 40) ^ ((unsigned long long)(m.weather + 5) << 48);
     auto rnd = [&]() { h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33; return (double)(h >> 11) * (1.0 / 9007199254740992.0); };
     const float var = std::clamp(c.live[353][1], 0.0f, 1.0f), sc = std::clamp(c.live[353][0], 0.0f, 3.0f);
-    float k = (m.timeofday == 1 ? 0.7f : 1.0f) * (m.weather == 1 ? 1.6f : 1.0f) * (m.season == 1 ? 1.25f : m.season == 0 ? 0.9f : 1.0f);
+    float k = (m.timeofday == 1 ? 0.7f : 1.0f) * (m.weather == 1 ? 1.6f : m.weather == 2 ? 1.3f : 1.0f) * (m.season == 1 ? 1.25f : m.season == 0 ? 0.9f : 1.0f);
     const double r1 = rnd(), r2 = rnd(), r3 = rnd();
     k *= (float)(1.0 + var * (r1 * 1.3 - 0.55));   // 0.45 .. 1.75 con var = 1
     k *= sc;
-    const float sp = sqrtf(bx * bx + bz * bz) * k, ang = (float)(r2 * 6.283185307);
-    // (13/11 sk9ema) el viento unico usa esto aunque no haya mod de ropa o su viento base sea 0 (PC de Agustin: base 0 -> todo en 0)
+    const float sp = kBaseSpeed * k, ang = (float)(r2 * 6.283185307);
+    // (13/11 sk9ema) el viento unico usa esto (wind.cpp)
     g_matchWind.valid = true; g_matchWind.k = k; g_matchWind.ang = ang;
     if (!c.clothFound) { Log("viento del partido (sin mod de ropa): fuerza x%.2f, rumbo %.0f grados", k, ang * 57.2958f); return; }
-    const float gust = bg * (m.weather == 1 ? 1.4f : 1.0f) * (float)(1.0 + var * (r3 * 0.6 - 0.3));
+    // reparacion del viento vertical que dejo la realimentacion (una vez: despues queda en 0.02 y no se vuelve a escribir)
+    bool repaired = false;
+    { auto it = c.clothVals.find("sim.wind_y");
+      if (it != c.clothVals.end() && !(fabsf(it->second) <= 3.0f)) {
+          Log("viento del partido: cloth.ini traia wind_y = %g m/s (valor imposible, lo dejo la DLL anterior al duplicarlo en cada arranque): reparado a 0.02", it->second);
+          it->second = 0.02f; repaired = true; } }
+    const bool unico = c.live[353][2] > 0.5f;
+    if (unico) {
+        if (repaired) SaveCloth();
+        Log("viento del partido: estadio %d, %s, %s, %s -> fuerza x%.2f, rumbo %.0f grados, %.2f m/s (viento unico: cloth.ini no se toca)",
+            m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?",
+            m.season == 1 ? "invierno" : m.season == 0 ? "verano" : "estacion ?", k, ang * 57.2958f, sp);
+        return;
+    }
+    const float gust = kBaseGust * ((m.weather == 1 || m.weather == 2) ? 1.4f : 1.0f) * (float)(1.0 + var * (r3 * 0.6 - 0.3));
     c.clothVals["sim.wind_x"] = roundf(sp * cosf(ang) * 100.0f) / 100.0f;
     c.clothVals["sim.wind_z"] = roundf(sp * sinf(ang) * 100.0f) / 100.0f;
-    c.clothVals["sim.wind_y"] = roundf(by * std::clamp(k, 0.3f, 2.0f) * 100.0f) / 100.0f;
     c.clothVals["sim.wind_gust"] = roundf(gust * 100.0f) / 100.0f;
     SaveCloth();
-    Log("viento del partido: estadio %d, %s, %s, %s -> fuerza x%.2f, rumbo %.0f grados (wind_x %.2f, wind_z %.2f, wind_y %.2f, rafagas %.2f)",
-        m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 0 ? "despejado" : "clima ?",
-        m.season == 1 ? "invierno" : m.season == 0 ? "verano" : "estacion ?", k, ang * 57.2958f, c.clothVals["sim.wind_x"], c.clothVals["sim.wind_z"], c.clothVals["sim.wind_y"], c.clothVals["sim.wind_gust"]);
+    Log("viento del partido: estadio %d, %s, %s, %s -> fuerza x%.2f, rumbo %.0f grados (wind_x %.2f, wind_z %.2f, rafagas %.2f; wind_y no se toca)",
+        m.stadium, m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?", m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?",
+        m.season == 1 ? "invierno" : m.season == 0 ? "verano" : "estacion ?", k, ang * 57.2958f, c.clothVals["sim.wind_x"], c.clothVals["sim.wind_z"], c.clothVals["sim.wind_gust"]);
 }
 
 // (08/11) vistas de depuracion: Agustin: "opciones de diagnostico y debug de opciones avanzadas, sombras, efectos". Se juntan aca
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
-static const float kV12[] = { 2, 3, 4, 5, 6, 7, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };   // (15/12 tc7k1c) 26 / 27 luz de ambiente por jugador (655)   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
+static const float kV3[] = { 1, 2, 3 }; static const float kV519[] = { 1, 2, 3, 4, 5, 6, 7 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
+static const float kV526[] = { 3, 4, 5, 6, 7 };   // (15/12 tc7k1c) vistas de la sombra de contacto (Agustin: "y las sombras de contacto?")
 static const DebugParam kDebugParams[] = {
     { 510, 0, 0.5f, 0.0f, "Viento: prueba (leve de costado, desde abajo, tormenta maxima, racha cada 3 s, calma, a mano)", "Viento", kV510, 6 },   // (14/11 sk9ema) wind.cpp
-    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, resolucion)", "Diagnostico", kV12, 7 },
+    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, resolucion)", "Diagnostico", kV12, 13 },
     { 380, 3, 0.5f, 0.0f, "Vista de prueba de la luz del editor", "Editor", kV380, 5 },
     { 393, 0, 0.5f, 0.0f, "Pasto del mod bajo el jugador (editor, experimento)", "Editor", kV1, 1 },
     { 392, 0, 0.5f, 0.0f, "Menus del juego ocultos (vista completa del editor)", "Editor", kV1, 1 },
     { 426, 0, 0.5f, 0.0f, "Esqueleto: huesos en escena", "Diagnostico", kV1, 1 },   // (09/11 f) overlay.cpp DrawSkeletonView
     { 429, 0, 0.5f, 0.0f, "Vista del motor (luz, normales, albedo, profundidad, oclusion, sombra, material)", "Diagnostico", kV429, 10 },   // (11/11 3icxbh) pes_vista_motor.hlsli
-    { 429, 1, 0.5f, 0.0f, "Vista del motor: alambre", "Diagnostico", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
+    { 429, 1, 0.5f, 0.0f, "Vista del motor: alambre", "Diagnostico", kV1, 1 },
+    // (03/12 sg9jj5, Agustin: "incluye vistas debug reales para la luz y todo lo visto en el shader") los valores que la composicion 619b USA de verdad
+    { 615, 0, 0.5f, 0.0f, "Vista real de la luz (oclusion final, parte de ambiente, oclusion de entrada, del juego, GTAO, capsulas, micro sombras, oclusion del brillo, materiales, sombra del sol, luz difusa, brillo)", "Luz", kV615, 27 },
+    // (14/12 tc7k1c, Agustin: "faltan vistas de diagnosticos para otras cosas como los ojos, ... pelos con hebras") fila 641, nunca se guarda
+    { 641, 0, 0.5f, 0.0f, "Ojos: iris y pupila / luz que recibe cada ojo / sombra del parpado", "Ojos", kV3, 3 },   // fccd955f (hilo de ojos)
+    { 641, 1, 0.5f, 0.0f, "Pelo con hebras: direccion de cada hebra / pigmento / luz por hebra", "Pelo", kV3, 3 },   // pasadas del sol (hilo de pelo)
+    { 641, 3, 0.5f, 0.0f, "Antialiasing: bordes que suaviza / movimiento de cada pixel / mezcla con el cuadro anterior", "Antialiasing", kV3, 3 },   // (15/12 tc7k1c) 1a7534929602c747 (resolve del TAA)
+    { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
+    { 526, 0, 2.5f, 2.0f, "Sombras de contacto: cuanto oscurece / que la proyecta / distancia / regla de cada punto / largo del rayo", "Contacto", kV526, 5 },   // (15/12 tc7k1c) pes_contact3.hlsli; al apagar vuelve a 2 (v4)
+    { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
     { 27, 2, 0.5f, 0.0f, "Transpiracion: zonas / UV", "Piel", kV27, 2 },
     { 459, 0, 0.01f, 0.0f, "Sudor 2: sudor de prueba", "Piel", kV1, 1 },   // (13/11) sudor.cpp / pes_sweat2.hlsli
@@ -607,7 +685,7 @@ static const DebugParam kDebugParams[] = {
     { 459, 2, 0.5f, 0.0f, "Sudor 2: sudor y calor de cada jugador / zonas", "Piel", kV27, 2 },
     { 80, 0, 0.5f, 0.0f, "Arrugas de la ropa: compresion", "Ropa", kV1, 1 },
     { 75, 2, 0.5f, 0.0f, "Cejas: hebras / semillas", "Cejas", kV75, 2 },
-    { 107, 3, 0.5f, 0.0f, "Cancha: UV / desgaste / normal / lejos-cerca / sombra real", "Pasto", kV107, 5 },
+    { 107, 3, 0.5f, 0.0f, "Cancha: UV / desgaste / normal / lejos-cerca / sombra real / reaccion / suelo copiado / cal", "Pasto", kV107, 8 },
     { 59, 2, 0.5f, 0.0f, "Pasto del mod en magenta", "Pasto", kV1, 1 },
     { 314, 2, 1.5f, 1.0f, "Sombra pegada al suelo: hojas / suelo", "Pasto", kV2, 1 },
     { 120, 3, 0.5f, 0.0f, "Reflejos de la cancha mojada: plano", "Pasto", kV1, 1 },
@@ -615,6 +693,8 @@ static const DebugParam kDebugParams[] = {
     { 147, 1, 0.5f, 0.0f, "Borde de la mascara de la cara", "Piel", kV1, 1 },
     { 322, 3, 0.5f, 0.0f, "Franja de la union cuello / cuerpo", "Piel", kV1, 1 },
     { 360, 0, 0.5f, 0.0f, "Teselacion: inflar cara y cuerpo / ver teselacion del cuerpo", "Piel", kV27, 2 },
+    { 519, 0, 0.5f, 0.0f, "Cuerpo: ver a traves del torso", "Piel", kV1, 1 },   // (16/11 d9ybe2) pes_debug_cuerpo.hlsli
+    { 519, 2, 0.5f, 0.0f, "Cuerpo: cuadricula de costuras / solo la textura / normal final / tension por grupo / fuerza del relieve / UV: densidad y estiramiento (kit: UV1) / UV2 del kit", "Piel", kV519, 7 },   // (20/12 b) 6 / 7: UV de pierna y media   // (20/12 tc7k1c) 3-5: aa7d
 };
 static const int kDebugN = (int)(sizeof(kDebugParams) / sizeof(kDebugParams[0]));
 int DebugParamCount() { return kDebugN; }
@@ -749,6 +829,7 @@ void PollKeys(bool focused) {
 
 std::atomic<int> g_matchGen{0};
 float g_eyePos[4] = {}; bool g_eyeValid = false;
+float g_projY = 1.73f;   // (08/12 esonaq) m_projection[1].y de la vista (zoom de la camara) para elegir las caras con hebras
 void OnTurfDrawn() {
     double t = Now();
     if (t - s_lastTurf > 20.0) { s_matchStart = t; FaceGenClear(); g_matchGen++; }   // cancha sin dibujarse 20 s y vuelve = partido nuevo
@@ -842,16 +923,78 @@ static void BuildSkyEnv(const V3& s, float turb, float skyRatio) {
     g_dev.imm->UpdateSubresource(s_envTex, 0, nullptr, sharp, W * 16, W * H * 16);
     g_dev.imm->UpdateSubresource(s_envTex, 1, nullptr, blur, W * 16, W * H * 16);
 }
+// (23/11 ru34vc) CIELO COMO LUZ (filas 525..533): la luz que el cielo le da a una superficie segun hacia donde mira, como 9
+// armonicos esfericos (L2, Ramamoorthi y Hanrahan 2001) ya convolucionados con el coseno: E(n) = sum c_i Y_i(n). Sale del mismo
+// modelo de atmosfera (SkyPhys) + el pasto de abajo (el sol y el cielo rebotando en la cancha) + las tribunas que tapan el
+// horizonte (y525 grados). Se arma en un marco atado al sol: y arriba, x hacia el sol por el piso, z al costado (el cielo es
+// simetrico respecto del plano vertical del sol, asi el shader no necesita el rumbo del mundo). Colores RELATIVOS al sol
+// (como 150): el shader multiplica por el color del sol del juego. Se recalcula solo cuando el sol se mueve (junto con 150).
+// 527..533 = 27 coeficientes (rgb de c0..c8 seguidos), w de 533 = 1 valido. 0 = sin dato (noche, nublado: el shader usa lo de antes).
+static float s_shRow[7][4] = {};
+static struct { bool ok; V3 s; float turb, skyRatio, sref[3]; int ver; } s_psk = {};   // (15/12) lo que usa la luz de ambiente por jugador (655)
+static void BuildSkySH(const V3& s, float turb, float skyRatio, const float sgE[3], const float sgZ[3], float atmo, float standDeg, float groundK) {
+    float c[9][3] = {};
+    const int NT = 12, NP = 24;               // hemisferio de arriba: 288 direcciones con el modelo de atmosfera
+    float cosEl = sqrtf((std::max)(1.0f - s.y * s.y, 0.0f));
+    V3 sf = V(cosEl, s.y, 0.0f);              // el sol en el marco del sol
+    float hb = std::clamp(standDeg, 0.0f, 40.0f) * 0.01745329f;   // tribunas: tapan desde el horizonte hasta hb
+    float gk = std::clamp(groundK, 0.0f, 2.0f);
+    // luz que llega al piso (sol + cielo), relativa al sol normal: el pasto la devuelve con su albedo (verde) y las tribunas con un gris oscuro
+    float Eg = (std::max)(s.y, 0.0f) + skyRatio;   // skyRatio = iluminancia horizontal del cielo / sol normal (res[3])
+    const float turfA[3] = { 0.10f, 0.17f, 0.05f }, standA[3] = { 0.12f, 0.12f, 0.13f };
+    auto add = [&](const V3& d, const float L[3], float dw) {
+        float x = d.x, y = d.y, z = d.z;
+        float Y[9] = { 0.282095f, 0.488603f * y, 0.488603f * z, 0.488603f * x, 1.092548f * x * y, 1.092548f * y * z,
+                       0.315392f * (3.0f * y * y - 1.0f), 1.092548f * x * z, 0.546274f * (x * x - z * z) };
+        for (int i = 0; i < 9; i++) for (int k = 0; k < 3; k++) c[i][k] += L[k] * Y[i] * dw;
+    };
+    for (int hemi = 0; hemi < 2; hemi++)
+        for (int i = 0; i < NT; i++) {
+            float th = (i + 0.5f) / NT * 1.5707963f, st = sinf(th), ct = cosf(th);   // th desde el cenit (o el nadir)
+            float dw = st * (1.5707963f / NT) * (6.2831853f / NP);
+            for (int j = 0; j < NP; j++) {
+                float ph = (j + 0.5f) / NP * 6.2831853f;
+                V3 d = V(st * cosf(ph), hemi == 0 ? ct : -ct, st * sinf(ph));
+                float L[3];
+                if (hemi == 0) {
+                    float el = 1.5707963f - th;
+                    if (el < hb) { for (int k = 0; k < 3; k++) L[k] = standA[k] * Eg / 3.14159265f * 0.6f; }   // tribuna (parte en su propia sombra)
+                    else { SkyPhys(d, sf, turb, 12, L); for (int k = 0; k < 3; k++) L[k] *= 0.31830989f; }   // SkyPhys trae pi x radiancia (ver acc / pi en 150)
+                } else {
+                    for (int k = 0; k < 3; k++) L[k] = turfA[k] * Eg / 3.14159265f * gk;   // la cancha
+                }
+                add(d, L, dw);
+            }
+        }
+    const float A[9] = { 3.14159265f, 2.0943951f, 2.0943951f, 2.0943951f, 0.785398f, 0.785398f, 0.785398f, 0.785398f, 0.785398f };
+    float out[28] = {};
+    for (int i = 0; i < 9; i++) for (int k = 0; k < 3; k++) {
+        float sref = sgE[k] + (sgZ[k] - sgE[k]) * atmo;               // relativo al color del sol (como 150)
+        out[i * 3 + k] = c[i][k] * A[i] / (std::max)(sref, 1e-6f);
+    }
+    out[27] = 1.0f;
+    for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) s_shRow[r][k] = out[r * 4 + k];
+    static double lastLog = -1e9; double now = (double)GetTickCount64() * 0.001;
+    if (now - lastLog > 60.0) { lastLog = now;
+        auto E = [&](float x, float y, float z) {   // luminancia de E(n)
+            float Y[9] = { 0.282095f, 0.488603f * y, 0.488603f * z, 0.488603f * x, 1.092548f * x * y, 1.092548f * y * z,
+                           0.315392f * (3.0f * y * y - 1.0f), 1.092548f * x * z, 0.546274f * (x * x - z * z) };
+            float e[3] = {}; for (int i = 0; i < 9; i++) for (int k = 0; k < 3; k++) e[k] += out[i * 3 + k] * Y[i];
+            return 0.2126f * e[0] + 0.7152f * e[1] + 0.0722f * e[2]; };
+        Log("cielo como luz: sol a %.1f grados, tribunas %.0f grados, E arriba %.3f, de costado hacia el sol %.3f, de espaldas al sol %.3f, al costado %.3f, abajo %.3f (relativo al sol)",
+            asinf(std::clamp(s.y, -1.0f, 1.0f)) * 57.29578f, hb * 57.29578f, E(0, 1, 0), E(1, 0, 0), E(-1, 0, 0), E(0, 0, 1), E(0, -1, 0)); }
+}
 // p150: x y z = color del cielo relativo al sol (luminancia 1), w = cielo horizontal / sol normal. 0 = sin dato
 static void UpdatePhysSky(float (*p)[4]) {
-    static float last[5] = { -9, -9, -9, -9, -9 }; static float res[4] = {};
+    static float last[7] = { -9, -9, -9, -9, -9, -9, -9 }; static float res[4] = {};
     bool sunny = p[114][3] > 0.5f; const float* SW = p[312][3] > 0.5f ? p[312] : p[111];   // (26/10) sol estable (no gira en las repeticiones)
     float sx = SW[0], sy = SW[1], sz = SW[2];
-    if (!sunny || sy < 0.017f) { for (int k = 0; k < 4; k++) p[150][k] = 0.0f; return; }
+    if (!sunny || sy < 0.017f) { for (int k = 0; k < 4; k++) p[150][k] = 0.0f; for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[527 + r][k] = 0.0f; s_psk.ok = false; return; }
     float turb = p[121][1] > 0.5f ? p[121][1] : 2.5f;
     float atmo = p[121][0] > 0.5f ? std::clamp(p[121][2] > 0.0f ? p[121][2] : 1.0f, 0.0f, 1.0f) : 0.0f;   // con el color fisico del sol (x121) prendido
-    if (fabsf(sx - last[0]) + fabsf(sy - last[1]) + fabsf(sz - last[2]) > 0.002f || fabsf(turb - last[3]) > 0.01f || fabsf(atmo - last[4]) > 0.01f) {
-        last[0] = sx; last[1] = sy; last[2] = sz; last[3] = turb; last[4] = atmo;
+    if (fabsf(sx - last[0]) + fabsf(sy - last[1]) + fabsf(sz - last[2]) > 0.002f || fabsf(turb - last[3]) > 0.01f || fabsf(atmo - last[4]) > 0.01f
+        || fabsf(p[525][1] - last[5]) > 0.01f || fabsf(p[525][2] - last[6]) > 0.01f) {
+        last[0] = sx; last[1] = sy; last[2] = sz; last[3] = turb; last[4] = atmo; last[5] = p[525][1]; last[6] = p[525][2];
         V3 s = V(sx, sy, sz);
         float acc[3] = {}; const int NT = 8, NP = 16;
         for (int i = 0; i < NT; i++) {
@@ -874,10 +1017,108 @@ static void UpdatePhysSky(float (*p)[4]) {
         for (int k = 0; k < 3; k++) res[k] = rel[k] / (std::max)(rl, 1e-6f);
         res[3] = skyL / 3.14159265f;   // iluminancia del cielo / del sol
         BuildSkyEnv(s, turb, res[3]);
+        BuildSkySH(s, turb, res[3], sgE, sgZ, atmo, p[525][1], p[525][2]);
+        s_psk.s = s; s_psk.turb = turb; s_psk.skyRatio = res[3]; s_psk.ver++;
+        for (int k = 0; k < 3; k++) s_psk.sref[k] = sgE[k] + (sgZ[k] - sgE[k]) * atmo;
     }
+    s_psk.ok = true;
     for (int k = 0; k < 4; k++) p[150][k] = res[k];
+    for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[527 + r][k] = s_shRow[r][k];
+}
+// (15/12 tc7k1c, Agustin: "enfocarnos en la iluminacion global ... aprovechar lo que ya tenemos para mejorar su integracion") 655 LUZ DE
+// AMBIENTE POR JUGADOR. Lo medido en sus pruebas de hoy: el rebote en pantalla (SSGI) no le llega a la cara en un primer plano (el pasto
+// esta fuera de cuadro) y la luz de ambiente del jugador a la sombra es la del juego, gris y pareja, con el cielo del mod sumado al 3 %.
+// Aca cada jugador cercano tiene su propia sonda de luz, como las sondas de Unreal / Unity / EA FC: 9 armonicos esfericos (L2, ya
+// convolucionados con el coseno, como 527..533) del cielo fisico (SkyPhys, el mismo de 150 / 525) y de las TRIBUNAS vistas desde donde
+// esta parado (en un corner la tribuna de al lado tapa mucho mas cielo de ese lado que en el medio de la cancha). El pasto de abajo lo
+// pone la composicion con la sombra real del suelo alrededor del jugador (mapa de sombras del sol). La composicion (619b) usa la sonda
+// para REPARTIR la luz de ambiente del juego (misma energia, el medidor de exposicion no cambia): mas luz y mas celeste en lo que mira
+// al cielo, verde del pasto al sol en lo que mira abajo, menos del lado de la tribuna. En el MUNDO (y arriba), colores relativos al sol.
+//   655 (ini): x fuerza del reparto (0 = 1), y lado de la tribuna (0 = 1), z 1 = deja tambien el cielo / pasto / ambiente de piel de
+//              antes (47, 42, 259; 0 = la sonda los reemplaza en el jugador), w 1 = apagado. Fila vacia = prendido
+//   656 (DLL): x cantidad de sondas, y luz del piso al sol (sol.y + cielo), z cielo / sol, w 1 valido
+//   657 + 8 i (DLL): 7 filas con los 27 coeficientes (rgb de c0..c8 seguidos; w de la septima = 1) y la octava = centro en el mundo + radio
+static const int kPrbMax = 8, kPrbRow = 657;
+static void UpdatePlayerSkySH(float (*p)[4]) {
+    float* I = p[656]; I[0] = I[1] = I[2] = I[3] = 0.0f;
+    const float* U = p[655];
+    if (U[3] > 0.5f || !s_psk.ok || p[533][3] < 0.5f) return;
+    static const int NT = 12, NP = 24;
+    static float Ls[NT][NP][3]; static int gridVer = -1;
+    if (gridVer != s_psk.ver) {   // el cielo (sin el sol) en una grilla del hemisferio, en el mundo: solo cuando el sol se mueve
+        gridVer = s_psk.ver;
+        for (int i = 0; i < NT; i++) { float th = (i + 0.5f) / NT * 1.5707963f, st = sinf(th), ct = cosf(th);
+            for (int j = 0; j < NP; j++) { float ph = (j + 0.5f) / NP * 6.2831853f; float L[3];
+                SkyPhys(V(st * cosf(ph), ct, st * sinf(ph)), s_psk.s, s_psk.turb, 12, L);
+                for (int k = 0; k < 3; k++) Ls[i][j][k] = L[k] * 0.31830989f; } }   // SkyPhys trae pi x radiancia
+    }
+    std::vector<float> S; int sf = -1;
+    if (!NamedCBRead("SceneCB", S, &sf) || S.size() < 88 || NamedAge("SceneCB") > 3) return;
+    const float* eye = &S[80];
+    static CharInfo ci[kCharSlots]; static bool alive[kCharSlots];
+    CharSnapshot(ci, alive);
+    struct Cand { float c[3], d; };
+    std::vector<Cand> cand;
+    for (int sl = 0; sl < kCharSlots; sl++) {
+        if (!alive[sl] || !ci[sl].node) continue;
+        float pos[3]; if (!CharNodeWorldPos(ci[sl].node, pos)) continue;
+        if (!(fabsf(pos[0]) < 400.0f && fabsf(pos[1]) < 60.0f && fabsf(pos[2]) < 400.0f)) continue;
+        Cand c; c.c[0] = pos[0]; c.c[1] = pos[1] + 1.1f; c.c[2] = pos[2];
+        const float ex = c.c[0] - eye[0], ey = c.c[1] - eye[1], ez = c.c[2] - eye[2];
+        c.d = sqrtf(ex * ex + ey * ey + ez * ez);
+        if (c.d < 80.0f) cand.push_back(c);
+    }
+    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    const int n = (std::min)((int)cand.size(), kPrbMax);
+    // tribunas: la misma altura que el cielo como luz (y525 grados vistos desde el medio de la cancha a la tribuna de costado, 42 m)
+    const float standDeg = std::clamp(p[525][1], 0.0f, 40.0f);
+    const float Hst = 42.0f * tanf(standDeg * 0.01745329f);
+    const float Bx = 60.0f, Bz = 42.0f;   // donde empiezan las tribunas (media cancha + el borde, x a lo largo)
+    const float Eg = (std::max)(s_psk.s.y, 0.0f) + s_psk.skyRatio;
+    const float sideK = U[1] > 0.0f ? std::clamp(U[1], 0.0f, 2.0f) : 1.0f;
+    const float standA[3] = { 0.12f, 0.12f, 0.13f };
+    const float A[9] = { 3.14159265f, 2.0943951f, 2.0943951f, 2.0943951f, 0.785398f, 0.785398f, 0.785398f, 0.785398f, 0.785398f };
+    for (int pi = 0; pi < n; pi++) {
+        const Cand& cd = cand[pi];
+        float c[9][3] = {};
+        for (int i = 0; i < NT; i++) {
+            const float th = (i + 0.5f) / NT * 1.5707963f, st = sinf(th), ct = cosf(th), el = 1.5707963f - th;
+            const float dw = st * (1.5707963f / NT) * (6.2831853f / NP);
+            for (int j = 0; j < NP; j++) {
+                const float ph = (j + 0.5f) / NP * 6.2831853f, cp = cosf(ph), sp = sinf(ph);
+                // distancia horizontal hasta la tribuna en esta direccion (rectangulo alrededor de la cancha)
+                float tx = 1e9f, tz = 1e9f;
+                if (cp > 1e-4f) tx = (Bx - cd.c[0]) / cp; else if (cp < -1e-4f) tx = (-Bx - cd.c[0]) / cp;
+                if (sp > 1e-4f) tz = (Bz - cd.c[2]) / sp; else if (sp < -1e-4f) tz = (-Bz - cd.c[2]) / sp;
+                const float dist = (std::max)((std::min)(tx, tz), 2.0f);
+                const float stEl = atanf((std::max)(Hst - cd.c[1], 0.0f) / dist) * (sideK > 1.0f ? 1.0f + 0.5f * (sideK - 1.0f) : sideK);
+                float L[3];
+                if (el < stEl) { for (int k = 0; k < 3; k++) L[k] = standA[k] * Eg / 3.14159265f * 0.6f; }   // tribuna (parte en su propia sombra)
+                else { for (int k = 0; k < 3; k++) L[k] = Ls[i][j][k]; }
+                const float x = st * cp, y = ct, z = st * sp;
+                const float Y[9] = { 0.282095f, 0.488603f * y, 0.488603f * z, 0.488603f * x, 1.092548f * x * y, 1.092548f * y * z,
+                                     0.315392f * (3.0f * y * y - 1.0f), 1.092548f * x * z, 0.546274f * (x * x - z * z) };
+                for (int q = 0; q < 9; q++) for (int k = 0; k < 3; k++) c[q][k] += L[k] * Y[q] * dw;
+            }
+        }
+        float out[32] = {};
+        for (int q = 0; q < 9; q++) for (int k = 0; k < 3; k++) out[q * 3 + k] = c[q][k] * A[q] / (std::max)(s_psk.sref[k], 1e-6f);
+        out[27] = 1.0f;
+        for (int r = 0; r < 7; r++) for (int k = 0; k < 4; k++) p[kPrbRow + 8 * pi + r][k] = out[r * 4 + k];
+        float* C = p[kPrbRow + 8 * pi + 7]; C[0] = cd.c[0]; C[1] = cd.c[1]; C[2] = cd.c[2]; C[3] = 0.75f;
+    }
+    for (int pi = n; pi < kPrbMax; pi++) p[kPrbRow + 8 * pi + 7][3] = 0.0f;
+    I[0] = (float)n; I[1] = Eg; I[2] = s_psk.skyRatio; I[3] = n > 0 ? 1.0f : 0.0f;
+    static double lastLog = -1e9; const double now = (double)GetTickCount64() * 0.001;
+    if (n > 0 && now - lastLog > 30.0) { lastLog = now;
+        const float* r0 = p[kPrbRow]; const float* r1 = p[kPrbRow + 1];
+        const float up = 0.2126f * (r0[0] * 0.282095f + r0[3] * 0.488603f) + 0.7152f * (r0[1] * 0.282095f + r1[0] * 0.488603f) + 0.0722f * (r0[2] * 0.282095f + r1[1] * 0.488603f);
+        const float av = 0.282095f * (0.2126f * r0[0] + 0.7152f * r0[1] + 0.0722f * r0[2]);
+        Log("luz de ambiente por jugador (655): %d sondas; la mas cercana en (%.1f, %.1f, %.1f): cielo arriba %.3f, promedio %.3f (relativo al sol); piso al sol %.3f, tribunas %.1f m",
+            n, cand[0].c[0], cand[0].c[1], cand[0].c[2], up, av, Eg, Hst); }
 }
 } // namespace
+ID3D11ShaderResourceView* SkyEnvSRV() { return s_envSRV; }   // (23/11 ru34vc h) tambien para el cielo dibujado (domo 9adf, t28)
 
 // ---------------------------------------------------------------- (13/11 tanda 2) fila 498: movimiento de la CAMARA (no va al ini)
 // Cuanto se corre la imagen por la camara entre dos cuadros, en px por cuadro a 1080 lineas: x / y = el centro de la pantalla (ndc: x a la
@@ -901,6 +1142,8 @@ static void CamaraFrame(float (*p)[4], double t) {
     if (!ok || age < 0 || age > 3) { o[0] = o[1] = o[2] = o[3] = 0.0f; havePrev = false; lastSf = -1; if (pendT >= 0.0) TaaVelProbeCancel(); pendT = -1.0; return; }
     if (sf != lastSf) {   // copia nueva de SceneCB (si es la misma, queda lo de antes)
         const float* PV = &S[0]; const float* P = &S[16];
+        { g_camSeq.fetch_add(1, std::memory_order_acq_rel); for (int i = 0; i < 16; i++) g_camPV[i].store(PV[i], std::memory_order_relaxed);   // (23/11 8z607v) para la banca
+          g_camT.store(t, std::memory_order_relaxed); g_camSeq.fetch_add(1, std::memory_order_acq_rel); }
         float VV[3][4];
         for (int i = 0; i < 4; i++) {
             VV[2][i] = PV[12 + i];
@@ -1048,8 +1291,28 @@ void UpdateTimeParams() {
               float ax = K[12], ay = K[13], az = K[14], bx = p[111][0], by = p[111][1], bz = p[111][2];
               float na = sqrtf(ax * ax + ay * ay + az * az), nb = sqrtf(bx * bx + by * by + bz * bz);
               float ang = (na > 1e-4f && nb > 1e-4f) ? acosf(std::clamp((ax * bx + ay * by + az * bz) / (na * nb), -1.0f, 1.0f)) * 57.2958f : -1.0f;
-              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados", ax, ay, az, bx, by, bz, ang);
+              // (13/12 tc7k1c) prueba decisiva de la cuenta del sol en mundo (09/12: la decompilacion dice que en la composicion m_view es
+              // camara -> mundo, o sea mundo = M l con M por filas; la fila 111 usa M^T l). Con la misma luz y la misma camara se anotan
+              // las dos: la que coincida con el sol del archivo del cielo en el juego normal (sin cinematicas) es la correcta.
+              float alt = -1.0f, cx = 0, cy = 0, cz = 0; float m1 = 0, m4 = 0;   // (13/12 e) sin rolido el eje derecho de la camara no tiene altura: M[4] ~ 0 si las columnas son los ejes (camara real), M[1] ~ 0 si son las filas
+              { std::vector<float> L2, S2; int lf2 = -1, sf2 = -2;
+                if (NamedCBRead("LightCB", L2, &lf2) && L2.size() >= 4 && NamedCBRead("SceneCB", S2, &sf2) && S2.size() >= 44 && lf2 == sf2) {
+                    float lx = L2[0], ly = L2[1], lz = L2[2]; const float* M = &S2[32]; m1 = M[1]; m4 = M[4];
+                    cx = M[0] * lx + M[1] * ly + M[2] * lz; cy = M[4] * lx + M[5] * ly + M[6] * lz; cz = M[8] * lx + M[9] * ly + M[10] * lz;
+                    float cn = sqrtf(cx * cx + cy * cy + cz * cz);
+                    if (cn > 1e-6f) { cx /= cn; cy /= cn; cz /= cn; if (cy < 0) { cx = -cx; cy = -cy; cz = -cz; }
+                        if (na > 1e-4f) alt = acosf(std::clamp((ax * cx + ay * cy + az * cz) / na, -1.0f, 1.0f)) * 57.2958f; } } }
+              Log("cielo: sol del archivo del cielo (%.3f, %.3f, %.3f) | sol de la luz (%.3f, %.3f, %.3f) | diferencia %.1f grados | con M por filas (%.3f, %.3f, %.3f) diferencia %.1f grados | camara M[1] %.3f M[4] %.3f%s",
+                  ax, ay, az, bx, by, bz, ang, cx, cy, cz, alt, m1, m4, alt < 0.0f ? " (sin la misma luz y camara)" : "");
           } } }
+      // (23/11 8z607v v7d) relojes crudos para los suplentes (banca.cpp, hilo del juego): x de la composicion y x de la piel de la cara
+      // (SysCBP), con el numero de cuadro de la copia; en la repeticion el de la composicion quedo quieto (log 23/11 06:50)
+      if (ok) { g_clkComp.store(Y[16], std::memory_order_relaxed); g_clkCompZ.store(Y[18], std::memory_order_relaxed); g_clkCompN.fetch_add(fr != g_clkCompF ? 1u : 0u, std::memory_order_relaxed); g_clkCompF = fr; }
+      { std::vector<float> P; int pf = -1;
+        if (NamedCBRead("SysCBP", P, &pf) && P.size() >= 20) {
+            g_clkPlayer.store(P[16], std::memory_order_relaxed); if (pf != g_clkPlayerF) g_clkPlayerN.fetch_add(1u, std::memory_order_relaxed); g_clkPlayerF = pf;
+            static double plog = 0.0; if (t - plog >= 30.0) { plog = t; Log("reloj de los jugadores (piel de la cara): m_timeParam = (%.3f, %.3f, %.3f, %.3f)", P[16], P[17], P[18], P[19]); }
+        } }
       cloudT += adv; if (cloudT > 100000.0) cloudT -= 100000.0;
       p[157][0] = (float)cloudT; p[157][1] = 1.0f; p[157][2] = (good > 120) ? rateS : 1.0f; p[157][3] = (good > 120) ? 1.0f : 0.0f; }
     CamaraFrame(p, t);   // (13/11 tanda 2) fila 498: movimiento de la camara (x436 de 18afff, w454 de la pasada final)
@@ -1057,22 +1320,38 @@ void UpdateTimeParams() {
     { extern float g_ownSmileEng; p[391][3] = std::clamp(g_ownSmileEng, 0.0f, 1.0f); }   // (09/11 e) sonrisa medida de la cara esculpida (exprbones.cpp); w391 la escribe la DLL   // (09/11 d) lengua contra el paladar (exprbones.cpp); z396 reservada, nunca se guarda
     // 19/10: pupila reactiva: brillo de la escena por la luz del sol/focos (m_lightColor0 de cPSLight), adaptado en el tiempo
     // como una pupila real (se contrae rapido, ~0.4 s; se dilata lento, ~3 s). x93 brillo adaptado 0 (noche) .. 1 (sol pleno)
-    { static double lastT = t; static float adapt = 0.7f; std::vector<float> L;
+    { static double lastT = t; static float adapt = 0.7f; std::vector<float> L; static float s_pupLum = 0.0f, s_pupSun = -1.0f, s_pupB = 0.0f;
       float dt = (float)std::clamp(t - lastT, 0.0, 0.5); lastT = t;
       if (NamedCBRead("LightCB", L) && L.size() >= 8) {
           float lum = 0.2126f * L[4] + 0.7152f * L[5] + 0.0722f * L[6];
           if (lum > 1.0f) {
               float b = std::clamp((log10f(lum) - 2.3f) / 1.6f, 0.0f, 1.0f);   // ~200 (focos) -> 0, ~8000 (sol) -> 1
+              // (14/12 68b8mw, Agustin: "la pupila reactiva creo que no detecta bien las luces") la luz del sol / foco principal es
+              // la de toda la escena: un jugador a la sombra de la tribuna tenia la pupila de sol pleno. Ahora cuenta cuanta piel
+              // visible esta de verdad a esa luz (medidor, mascara de sombra real): toda a la sombra = ~45 % de la luz (cielo y
+              // rebote), toda al sol = la luz entera. Sin dato del medidor (menos de 300 puntos de piel) queda como antes.
+              float sf = LightMeterSkinSunFrac(); s_pupSun = sf;
+              if (sf >= 0.0f) b *= 0.45f + 0.55f * sf;
+              s_pupLum = lum; s_pupB = b;
               float tau = b > adapt ? 0.4f : 3.0f;
               adapt += (b - adapt) * std::min(1.0f, dt / tau);
           }
       }
-      p[93][0] = adapt; }
+      p[93][0] = adapt;
+      static double plog = -100.0;
+      if (t - plog >= 30.0) { plog = t; Log("pupila: luz principal %.0f, piel a esa luz %s%.0f %%, objetivo %.2f, x93 %.2f (en partido %d)", s_pupLum, s_pupSun < 0.0f ? "sin dato " : "", s_pupSun < 0.0f ? 0.0f : s_pupSun * 100.0f, s_pupB, adapt, p[93][3] > 0.5f ? 1 : 0); } }
     // (20/10) inyeccion de luz: la DLL publica cada cuadro, para todos los shaders, el sol en espacio MUNDO (111: xyz + altura
     // en grados) y el estado de la escena (114: x suelo automatico 0 normal / 1 humedo (lluvia) / 2 seco, y altura
     // de la camara, z estacion, w 1 = de dia con sol real). Antes cada shader lo derivaba a mano de m_view.
     { std::vector<float> L, S; int lf = -1, sf = -2;
       bool lok = NamedCBRead("LightCB", L, &lf) && L.size() >= 8, sok = NamedCBRead("SceneCB", S, &sf) && S.size() >= 120;
+      // (20/12 tc7k1c, log de Agustin 20/12 03:44-03:55 en el Editar: "caras, medida de distancia: 0 leidas, tiradas 400-880") la camara
+      // solo se tomaba con LightCB y SceneCB juntos; en el Editar no hay LightCB, g_eyeValid quedaba en false (o con la camara del
+      // ultimo partido) y facegen nunca leia las medidas: sin distancia, la cara nunca tenia cuadro del SSS en textura. La camara sale
+      // solo de SceneCB
+      if (sok && std::isfinite(S[80]) && std::isfinite(S[81]) && std::isfinite(S[82])) {
+          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true;
+          float py = fabsf(S[21]); if (py > 0.05f && py < 100.f) g_projY = py; }
       if (lok && sok) {
           float lx = L[0], ly = L[1], lz = L[2]; float n = sqrtf(lx * lx + ly * ly + lz * lz);
           // (26/10) el sol (espacio de vista) y la camara tienen que ser del mismo cuadro: si no, el sol en mundo sale girado
@@ -1084,6 +1363,12 @@ void UpdateTimeParams() {
               float wn = sqrtf(wx * wx + wy * wy + wz * wz); if (wn > 1e-6f) { wx /= wn; wy /= wn; wz /= wn; }
               if (wy < 0) { wx = -wx; wy = -wy; wz = -wz; }   // siempre "hacia el sol"
               p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (13/12 tc7k1c e) fila 629: el sol en el mundo REAL. El log "cielo:" del 13/12 lo midio en todo un partido: con M por filas la luz
+              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta de la 111 (M^T) se va 3 a 22 grados segun la camara. La 111
+              // no se toca (las cejas la devuelven a la vista con la misma cuenta); la 629 la leen 619b y el medidor de luz.
+              { float rx = M[0] * lx + M[1] * ly + M[2] * lz, ry = M[4] * lx + M[5] * ly + M[6] * lz, rz = M[8] * lx + M[9] * ly + M[10] * lz;
+                float rn = sqrtf(rx * rx + ry * ry + rz * rz); if (rn > 1e-6f) { rx /= rn; ry /= rn; rz /= rn; if (ry < 0) { rx = -rx; ry = -ry; rz = -rz; }
+                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f; } }
               p[435][0] = M[1]; p[435][1] = M[5]; p[435][2] = M[9]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
               // (26/10) sol estable (312) para el cielo, el disco del sol, los rayos y las sombras de nubes: en la previa y en las
               // repeticiones el motor gira la luz de toma en toma (log de 7894072) y con la luz de cada toma el sol del cielo
@@ -1115,7 +1400,7 @@ void UpdateTimeParams() {
           // (27/10 o) la niebla / exposicion ya NO se publican en la fila 113: ningun shader las leia y la 113 es el slider de reflectores
           // de noche en el cesped (619b, x113 / y113): escribirla cada cuadro los pisaba y el menu guardaba w113 = 0.0001
           p[114][1] = S[81];                                                             // altura de la camara (m_eyepos.y)
-          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true;   // (20/10) para el LOD de caras
+          g_eyePos[0] = S[80]; g_eyePos[1] = S[81]; g_eyePos[2] = S[82]; g_eyePos[3] = 1; g_eyeValid = true; { float py = fabsf(S[21]); if (py > 0.05f && py < 100.f) g_projY = py; }   // (20/10) para el LOD de caras
           bool sunny = (cr / std::max(cb, 1e-4f)) > 1.06f && lum112 > 600.0f;         // luz calida y fuerte = sol (de noche: torres frias)
           p[114][3] = sunny ? 1.0f : 0.0f;
           // (08/11 ab, Agustin: "esto solo deberia pasar en las canchas despejadas ... de dia, hora pico de la luz del sol, verano") w414 =
@@ -1132,27 +1417,36 @@ void UpdateTimeParams() {
             // de altura del sol (atardecer / manana temprano), rampa hasta 1 a los 45 grados (mediodia de verano ~70)
             float hK = std::clamp((elev - 22.f) / 23.f, 0.f, 1.f);
             bool known = g_cfg.match.known;
-            float clear = (known && g_cfg.match.weather == 1) ? 0.08f : 1.f;
+            float clear = g_cfg.match.Precip() ? 0.08f : 1.f;   // (28/11) nieve igual que lluvia: sin sol que pinte el pasto
             float dayK = (known && g_cfg.match.timeofday == 1) ? 0.f : 1.f;
             float seas = !known ? 0.9f : (g_cfg.match.season == 0 ? 1.f : g_cfg.match.season == 1 ? 0.7f : 0.85f);
             float pw = (sunny ? 1.f : 0.f) * clear * dayK * seas * std::clamp(hK, 0.f, 1.f) * luxK;
             static float sm = 0.f; sm += (pw - sm) * 0.02f;   // ~1 s de suavizado: sin saltos al cambiar de toma
             p[414][3] = sm;
+            // (28/11 oct0yg) CALIMA (5f32caac, fila 551): calor del aire sobre la cancha 0..1 en la fila 552 (la escribe la DLL, no va al ini).
+            // Sale de la fuerza del sol de arriba (despejado, de dia, sol alto) pero SOLO en verano (primavera / otono 0.35, invierno 0), con la
+            // hora (pico 13-16 h) y menos con viento fuerte (mezcla el aire: desde 3 m/s baja, a 9 m/s queda en 0.3)
+            { const int se = known ? g_cfg.match.season : -1; float hz = sm * (se == 0 ? 1.f : se == 1 ? 0.f : 0.35f);
+              if (clk) { const float dh = (g_solClock.hour - 14.5f) / 3.5f; hz *= std::clamp(expf(-dh * dh) * 1.3f, 0.f, 1.f); }
+              if (g_windNow.on) hz *= std::clamp(1.f - (g_windNow.speed - 3.f) / 8.57f, 0.3f, 1.f);
+              static float hzS = 0.f; hzS += (hz - hzS) * 0.01f; p[552][0] = hzS; p[552][1] = p[552][2] = p[552][3] = 0.f; }
             // (08/11 ac, Agustin: "al atardecer el cielo se pinta de otro color ... al igual si es amanecer no es lo mismo") sol bajo: entre 2 y
             // 20 grados (maximo a 8), despejado y de dia: el pasto toma el tono de esa luz (naranja al atardecer, rosado / frio al amanecer) y
             // la transmision es menor. w415 (0..1); z415 dice si sube o baja
             lowSun = (sunny ? 1.f : 0.f) * clear * dayK * luxK * std::clamp((elev - 2.f) / 6.f, 0.f, 1.f) * std::clamp((20.f - elev) / 8.f, 0.f, 1.f);
             static float smL = 0.f; smL += (lowSun - smL) * 0.02f; p[415][3] = smL;
             static double nl = 0.0; if (t >= nl) { nl = t + 60.0; Log("pasto: fuerza del sol %.2f, sol bajo %.2f (sol a %.1f grados%s, luz %.0f, hora %.2f, %s, %s, %s, %s, %s)", sm, smL, elev, clk ? " (reloj del motor)" : "", lum112, p[415][0], clk ? (g_solClock.rising > 0 ? "sube" : "baja") : "sube/baja ?", sunny ? "sol real" : "sin sol",
-                known ? (g_cfg.match.weather == 1 ? "lluvia" : "despejado") : "clima ?", known ? (g_cfg.match.timeofday == 1 ? "noche" : "dia") : "hora ?",
+                known ? (g_cfg.match.weather == 1 ? "lluvia" : g_cfg.match.weather == 2 ? "nieve" : "despejado") : "clima ?", known ? (g_cfg.match.timeofday == 1 ? "noche" : "dia") : "hora ?",
                 known ? (g_cfg.match.season == 0 ? "verano" : g_cfg.match.season == 1 ? "invierno" : "otra estacion") : "estacion ?"); } }
       }
-      int ground = 0; if (g_cfg.match.known && g_cfg.match.weather == 1) ground = 1;
+      int ground = 0; if (g_cfg.match.Precip()) ground = 1;   // (28/11) con nieve la cancha tambien esta humeda
       p[114][0] = (float)ground; p[114][2] = g_cfg.match.known ? (float)g_cfg.match.season : -1.0f; }
     WindFrame(p, t);       // (13/11 sk9ema) viento unico: filas 494 / 495 (usa el reloj del juego de la fila 157)
     SolLibreFrame(p, t);   // (12/11 hefeaf) sol libre: filas 452 / 453 y la direccion para el motor
     UpdatePhysSky(p);   // (21/10) cielo fisico: color de la luz del cielo para la sombra y la luz de cielo (150)
+    UpdatePlayerSkySH(p);   // (15/12 tc7k1c) 655: luz de ambiente por jugador (filas 656..720)
     SudorFrame(p, t);   // (13/11) sudor 2: tabla por jugador (filas 460..492)
+    ShirtPoseFrame(p, t);   // (15/12 vsm0dc) pliegues de la remera segun la pose (filas 724..756)
     UpdateClothWet(t);
     UpdateClothFit(t);
 }
@@ -1170,7 +1464,7 @@ void UpdateClothWet(double t) {
     float sweat = (p[8][3] > 0.5 && t1 > t0 && p[24][1] > 0.5) ? std::clamp((tmin - t0) / (t1 - t0), 0.0f, 1.0f) : 0.0f;
     if (p[457][0] > 0.5f) sweat = p[24][1] > 0.5 ? std::clamp(SudorMedio() * (p[458][3] > 0.0f ? 1.0f : 0.0f), 0.0f, 1.0f) : 0.0f;   // (13/11) sudor 2: el sudor medio de los jugadores, no el reloj
     float wet = sweat * std::clamp(p[70][0], 0.0f, 1.0f);
-    if (g_cfg.match.known && g_cfg.match.weather == 1) wet = std::max(wet, std::clamp(p[70][1], 0.0f, 1.0f));
+    if (g_cfg.match.Precip()) wet = std::max(wet, std::clamp(p[70][1], 0.0f, 1.0f) * (g_cfg.match.Snow() ? 0.6f : 1.0f));   // (28/11) la nieve moja menos que la lluvia
     if (last >= 0 && fabsf(wet - last) < 0.08) return;
     std::wstring path = g_cfg.baseDir + L"..\\cloth-mod\\shaders\\cloth_sim.hlsl";
     std::ifstream f(path, std::ios::binary); if (!f) return;
@@ -1185,7 +1479,7 @@ void UpdateClothWet(double t) {
     if (t < 45.0) { next = 45.0; last = -1.0f; return; }   // nunca en el arranque del juego (el mod esta creando sus recursos)
     std::ofstream o(path, std::ios::binary | std::ios::trunc); if (!o) return;
     o << src; o.close();
-    Log("ropa: tela mojada = %.2f (sudor %.2f, lluvia %s)", wet, sweat, (g_cfg.match.known && g_cfg.match.weather == 1) ? "si" : "no");
+    Log("ropa: tela mojada = %.2f (sudor %.2f, lluvia %s)", wet, sweat, g_cfg.match.Precip() ? (g_cfg.match.Snow() ? "nieve" : "si") : "no");
 }
 
 // ---------------------------------------------------------------- ajuste al fisico -> shader del mod de ropa

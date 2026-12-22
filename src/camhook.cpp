@@ -70,7 +70,9 @@ static bool UseCuts() { return g_cfg.live[161][0] > 0.5f; }
 static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
     const unsigned char* b = (const unsigned char*)param;
     if (b) {
-        FreeCamApply((unsigned char*)param);   // (31/10) camara libre: pisa posicion / objetivo / arriba / campo de vision si esta prendida
+        FreeCamApply((unsigned char*)param);
+        SuperShotCam((unsigned char*)param);   // (15/12 wa64mk) foto en 2K: giro de una fraccion de pixel por cuadro (supershot.cpp)
+        // (31/10) camara libre: pisa posicion / objetivo / arriba / campo de vision si esta prendida
         int f = PresentNo();
         bool cont = b[0x48] != 0, rs = (reset & 0xff) != 0;
         s_applies++;
@@ -106,11 +108,43 @@ static bool ReadView(void* view, unsigned* fl, int* w, int* h) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
-static std::atomic<int> s_aaW{0}, s_aaH{0};
+// (16/11, Agustin 06:44: rastros al mover con el mouse la camara del visor en Apariencia) mientras la camara a mano se mueve
+// (menumouse.cpp) se prende el bit 0x80 de la camara de la vista: el TAA del juego dibuja "Cancel Temporal Pass" y no mezcla
+// cuadros viejos. Quieta, vuelve el TAA normal
+static bool CancelView(void* view) {
+    __try {
+        if (!view) return false;
+        void* cam = *(void* volatile*)((char*)view + 0x4a0);
+        if (!cam) return false;
+        *(volatile unsigned*)((char*)cam + 0xf0) |= 0x80u;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// (13/12 hpl6ke) prueba tema_post 13/12: el TAA del juego corre (1.00 por cuadro) pero el PS que el mod reemplaza (1a7534929602c747) no se
+// vio dibujar en 30 min de partido ("sin dibujo del TAA"): todas las opciones del TAA salian "nada". Mientras corre el TAA del juego
+// (este gancho, en su hilo) hooks.cpp anota que PS dibuja; el resumen de 30 s dice cuales y cuantas veces
+static thread_local bool t_inEngineAA = false;
+bool InEngineAA() { return t_inEngineAA; }
+static std::atomic<unsigned long long> s_aaPsHash[6]; static std::atomic<int> s_aaPsN[6];
+void NoteEngineAAPs(unsigned long long h) {
+    for (int i = 0; i < 6; i++) {
+        unsigned long long cur = s_aaPsHash[i].load(std::memory_order_relaxed);
+        if (cur == h) { s_aaPsN[i].fetch_add(1, std::memory_order_relaxed); return; }
+        if (cur == 0) { unsigned long long z = 0; if (s_aaPsHash[i].compare_exchange_strong(z, h) || z == h) { s_aaPsN[i].fetch_add(1, std::memory_order_relaxed); return; } }
+    }
+}
+static std::string EngineAAPsSummary() {
+    std::string o; char b[64];
+    for (int i = 0; i < 6; i++) { unsigned long long h = s_aaPsHash[i].exchange(0); int n = s_aaPsN[i].exchange(0); if (!h) continue;
+        snprintf(b, sizeof b, "%s%016llx x%d%s", o.empty() ? "" : ", ", h, n, h == 0x1a7534929602c747ull ? " (el del mod)" : ""); o += b; }
+    return o.empty() ? std::string("ninguno") : o;
+}
+static std::atomic<int> s_aaW{0}, s_aaH{0}; static std::atomic<int> g_vcAaCancel{0}, g_vcAaFail{0};
 static uintptr_t __fastcall hk_AA(void* self, void* a2, void* a3, void* view) {
     unsigned fl = 0; int w = 0, h = 0;
     s_aaCalls++;
     if (!s_aaTid.load()) s_aaTid = GetCurrentThreadId();
+    if (MenuViewCamMoving()) { if (CancelView(view)) { g_vcAaCancel.fetch_add(1); static std::atomic<int> n{0}; if (n.fetch_add(1) < 3) Log("camara del motor: camara del visor movida con el mouse: el TAA del juego descarta la historia mientras se mueve"); } else g_vcAaFail.fetch_add(1); }
     if (ReadView(view, &fl, &w, &h)) {
         s_aaW = w; s_aaH = h;
         if (fl & 0x80) {
@@ -119,7 +153,10 @@ static uintptr_t __fastcall hk_AA(void* self, void* a2, void* a3, void* view) {
             unsigned k = s_aaRingW.fetch_add(1); s_aaRing[k % 16] = f;
         }
     }
-    return o_aa(self, a2, a3, view);
+    t_inEngineAA = true;
+    const uintptr_t r = o_aa(self, a2, a3, view);
+    t_inEngineAA = false;
+    return r;
 }
 
 static void Install() {
@@ -223,6 +260,8 @@ void CamHookPresent() {
         (s_applies.load() - s_ap0) / (float)fr, (s_aaCalls.load() - s_aac0) / (float)fr, s_aaW.load(), s_aaH.load(), s_camTid.load(), s_aaTid.load(),
         g_cutUse[0].load(), g_cutUse[1].load(), g_cutUse[2].load(), UseCuts() ? "" : " (x161 = 0: no se usan)",
         pos[0], pos[1], pos[2], tgt[0], tgt[1], tgt[2], have ? "" : " (sin datos)");
+    Log("camara del motor (30 s): PS que dibujo el TAA del juego: %s", EngineAAPsSummary().c_str());
+    { const int nc = g_vcAaCancel.exchange(0), nf = g_vcAaFail.exchange(0); if (nc || nf || MenuViewCamLive()) Log("camara del motor (30 s): camara a mano del visor: TAA cancelado %d veces mientras se movia (%d sin camara de vista)", nc, nf); }
     s_t = t; s_c0 = s_cuts.load(); s_a0 = s_aaResets.load(); s_ap0 = s_applies.load(); s_aac0 = s_aaCalls.load(); s_f0 = now; s_maxStreak = 0;
 }
 
