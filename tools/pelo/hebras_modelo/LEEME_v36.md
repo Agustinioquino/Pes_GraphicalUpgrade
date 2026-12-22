@@ -82,3 +82,13 @@ Pedido de Agustin: "arregla esa linea del costado y a las cejas dale un poco mas
 Hay que rehacer hebras, fisica y textura. Valores de movimiento: los mismos de v36b.
 
 Medido (festejo 4 s, p95 mm): frente 14.3, arriba adelante 11.1, al medio 12.4, coronilla 9.2, costados 2.1, borde 7.5 (igual que v36b). La raya no vuelve en movimiento (cuadro 87). Sin probar: la placa, video entero, viento y otros clips con estas hebras.
+
+## v36d (22/12): la ceja con la forma de la textura original
+Agustin 23:20-23:23 local: "no me gusta la forma de la ceja ... le falta ser mas anchas ... y la reaccion con la luz", "compara con la textura original".
+- **Causa:** los pelos de ceja del relleno eran una franja recta, hasta 3 mm mas abajo que la ceja pintada y sin su arco. Ninguna version anterior lo corregia.
+- **`ceja_forma36.py` (nuevo):** lleva la textura original (`face_bsm_alp.png`) a la vista de frente, saca donde hay pelo y hacia donde va cada trazo, y siembra 3500 pelos siguiendolo, apoyados en la piel. Solo cambia las cejas.
+  Orden: `cejas36.py fill_v25c.npz fill_v36.npz` -> `ceja_forma36.py fill_v36.npz face_bsm_alp.png fill_v36d.npz` -> `FILL=fill_v36d.npz` en `nuca_tex36.py` (rehacer la textura) y en el dibujo.
+- **Color y luz (`fisica35_video.py`):** `CEJA_SA` 0.62, `CEJA_COLOR` 0.88,1.12,1.22, `CEJA_SPEC` 0.8 (mas claro y rojo se ponia naranja con el sol bajo). `nuca_tex36.py`: `CEJA_BASE` 0.38.
+- Con el relleno viejo `fisica35_video.py` ensancha las cejas con copias (`CEJA_MAS`, `CEJA_ANCHO`); con `fill_v36d.npz` eso se apaga solo.
+- **No cambian** las hebras de la cabeza (`strands_v36c.npz`) ni la fisica: lo ya simulado sirve.
+- **Posibles errores:** al levantar mucho las cejas los pelos usan los pesos de cara del pelo viejo mas cercano (sin probar con gesto fuerte); la punta de adentro puede verse algo cortada; mirar que no quede la textura vieja (la base pintada iria 2-3 mm mas abajo).
