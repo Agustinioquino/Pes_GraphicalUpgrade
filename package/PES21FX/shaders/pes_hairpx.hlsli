@@ -53,7 +53,11 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   // (21/12) PELUSA de la cara (B = 61..63): la cinta del modelo mide 0.040-0.054 mm (= 2 pelitos reales), no 0.34 mm como el pelo: con el
   // ancho del pelo se le daba ~7 veces mas cobertura de la que tiene.
   bool pelV = col.z > 60.5 / 255.0;
-  float hw = pelV ? 0.0235e-3 : 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
+  // (22/12 q6o44g) ANCHO DE CADA PELO: el modelo de juego41.py lo trae en cuanto se inclina la normal hacia el costado, |N . T| = 0.10 + 0.35 x
+  // (medio ancho / 180 micras), por nodo (la punta ya viene afinada). Los modelos de antes tienen 0.48 fijo: siguen con el ancho estimado.
+  float dNT = abs(dot(nObj, tObj.xyz)) * rsqrt(max(dot(nObj, nObj) * dot(tObj.xyz, tObj.xyz), 1e-12));
+  float hw = dNT < 0.465 ? max((dNT - 0.10) / 0.35, 0.015) * 0.18e-3
+           : (pelV ? 0.0235e-3 : 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w))));
   float2 sB = PesHpxD(bV, cp, hv);
   float lB = length(sB);
   if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro
@@ -69,6 +73,8 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   }
   float tgtH = dom ? 0.5 : 0.5 * (P646.w > 0.0 ? clamp(P646.w, 0.5, 3.0) : 1.0);
   if (!dom && IniParams.Load(int2(721, 0)).z > 1.5) tgtH = max(tgtH, 0.5);
+  // (22/12) en la pasada propia la cinta nunca es mas angosta que un pixel: con w646 = 0.29 cubria medio pixel y el pelo quedaba a la mitad
+  if (!dom && g_pesHoMark.x > 0.5) tgtH = max(tgtH, 0.5);
   float want = max(trueH, tgtH);
   float push = clamp(want - hw * abs(along), 0.0, 2.0);
   float side = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;

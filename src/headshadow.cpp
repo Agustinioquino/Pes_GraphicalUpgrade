@@ -63,6 +63,9 @@ static ID3D11Buffer* s_cb[kHsSlots] = {};
 // igual al de la caja pero con m_viewportSize = (texeles de la caja en el mapa, -1 en z = marca de "mapa de opacidad" para pes_hairpx.hlsli)
 static ID3D11Texture2D* s_hdTex = nullptr; static ID3D11RenderTargetView* s_hdRTV = nullptr; static ID3D11ShaderResourceView* s_hdSRV = nullptr;
 static ID3D11Buffer* s_hdCb[kHsSlots] = {};
+// (22/12 q6o44g) cajas donde puede caer el pelo del modelo con hebras (1,1 millones de triangulos): las demas no lo repiten. 15 = todas
+static std::atomic<int> s_strandMask{15};
+static std::atomic<uint64_t> s_strandKeys[256];   // dibujos de hebras vistos en el G-buffer (buffer de indices + comienzo + cantidad)
 static int s_count = 0;                    // cabezas con caja este cuadro
 static bool s_body = false;                // (04/11 piel) caja de las piernas del mas cercano este cuadro
 static bool s_reversed = false;            // el juego limpia su shadow map a 0 (profundidad invertida)
@@ -171,6 +174,21 @@ int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, 
     return cas;
 }
 int HeadShadowCascadeMask() { return s_casMask.load(std::memory_order_relaxed); }
+// (22/12 q6o44g) AHORRO SIN CAMBIO VISUAL: el pelo de hebras solo se repite en las cajas (sombra fina y mapa de opacidad) que lo pueden tener
+// adentro. En las pasadas de sombra no hay textura para reconocerlo: se recuerda cada dibujo cuando pasa por el G-buffer.
+static uint64_t StrandKey(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    ID3D11Buffer* ib = nullptr; DXGI_FORMAT f = DXGI_FORMAT_UNKNOWN; UINT o = 0; c->IAGetIndexBuffer(&ib, &f, &o); if (!ib) return 0;
+    uint64_t h = (uint64_t)(uintptr_t)ib; ib->Release();
+    h = (h ^ (h >> 29)) * 0x9E3779B97F4A7C15ull; h ^= ((uint64_t)cnt << 32) | (uint64_t)(start + o); h = (h ^ (h >> 31)) * 0xBF58476D1CE4E5B9ull; h ^= h >> 27;
+    return h ? h : 1;
+}
+void HeadStrandNote(ID3D11DeviceContext* c, UINT cnt, UINT start) { const uint64_t k = StrandKey(c, cnt, start); if (k) s_strandKeys[k & 255].store(k, std::memory_order_relaxed); }
+bool HeadStrandKnown(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    if (cnt < 3000) return false;   // ninguna malla de hebras es tan chica (la de pestanas, si lo es, va a todas: no pesa)
+    const uint64_t k = StrandKey(c, cnt, start); return k && s_strandKeys[k & 255].load(std::memory_order_relaxed) == k;
+}
+int HeadStrandMask() { return s_strandMask.load(std::memory_order_relaxed); }
+static bool StrandChar(uint32_t id) { return id == 7511; }   // jugadores con modelo de hebras (cara 7511). Si no aparece en la tabla: todas las cajas
 int HeadShadowSlotCascade(int i) { return (i >= 0 && i < kHsSlots) ? s_slotCas[i].load(std::memory_order_relaxed) : -1; }
 
 // (03/12 paso 2) capsulas de luz de ambiente: los personajes mas cercanos a la camara, en el mundo (sin atraso de camara: la
@@ -328,6 +346,20 @@ void HeadShadowPresent() {
     }
     s_cNoCas = noCas; s_cBudget = overB;
     int mask = 0;
+    {   // (22/12 q6o44g) en que cajas entra la cabeza de los jugadores con hebras (con 30 cm de margen; sin esqueleto al dia, 1 m desde la cadera)
+        int sm = 0; bool any = false;
+        for (int sl = 0; sl < kCharSlots; sl++) {
+            if (!alive[sl] || !ci[sl].node || !StrandChar(ci[sl].id)) continue;
+            float p[3]; if (!CharNodeWorldPos(ci[sl].node, p)) { any = false; sm = 0; break; }
+            any = true; p[1] += kHsUp; float m = 1.0f, hw[3];
+            if (ExprHeadOfNode(ci[sl].node, hw, 0.3)) { const float dx = hw[0] - p[0], dy = hw[1] - p[1], dz = hw[2] - p[2]; if (dx * dx + dy * dy + dz * dz < 1.5f * 1.5f) { p[0] = hw[0]; p[1] = hw[1]; p[2] = hw[2]; m = 0.3f; } }
+            for (int i = 0; i < n; i++) {
+                const float d[3] = { p[0] - sel[i].cw[0], p[1] - sel[i].cw[1], p[2] - sel[i].cw[2] }; const float dl = Dot(d, Lw);
+                if (fabsf(Dot(d, Rw)) < half + m && fabsf(Dot(d, Uw)) < half + m && dl < kHsFront + m && dl > -(s_back + m)) sm |= 1 << i;
+            }
+        }
+        s_strandMask.store(any ? sm : 15, std::memory_order_relaxed);
+    }
     for (int i = 0; i < kHsSlots; i++) s_slotCas[i].store(i < n ? sel[i].cas : -1);
     for (int i = 0; i < kHsSlots; i++) s_hudNode[i] = i < n ? sel[i].node : nullptr;   // (20/12) para las etiquetas de la vista Debug
     for (int i = 0; i < n; i++) {

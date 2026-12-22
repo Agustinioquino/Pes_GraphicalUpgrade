@@ -28,7 +28,7 @@
 
 namespace fx {
 
-static constexpr int kMaxDraws = 64, kVsCB = 14, kVsSRV = 16, kVB = 8, kRing = 3;
+static constexpr int kMaxDraws = 128, kVsCB = 14, kVsSRV = 16, kVB = 8, kRing = 3;
 static constexpr int kVsHi0 = 113, kVsHiN = 5;   // t113 fisica del pelo, t116 / t117 barba (pes_hairphys / pes_beard)
 struct OwnDraw {
     bool shell = false;

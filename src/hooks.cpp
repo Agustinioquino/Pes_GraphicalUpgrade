@@ -2071,14 +2071,17 @@ template<int V, class F> static void RtShadowCapture(ID3D11DeviceContext* c, UIN
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(topo);
     c->VSSetConstantBuffers(2, 1, &oldB2); if (oldB2) oldB2->Release();
 }
-template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1) {
+template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1, UINT rtStart = 0) {
     if (g_cfg.live[309][0] < 0.5f) return;   // (31/10) x309 = 0: la DLL tampoco repite dibujos (antes solo el shader dejaba de leer el atlas)
     int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV();
     if (n <= 0 || !dsv) return;
     // (03/12 sombra por personaje) cada caja repite los dibujos de SU cascada (antes siempre la 0); si ninguna caja usa esta, nada
     const int cas = HeadShadowCascadeProbe(c, gameDSV, kind);
     if (cas < 0 || !(HeadShadowCascadeMask() & (1 << cas))) return;
-    if (rtA) RtShadowCapture<V>(c, rtA, rtInst, draw);   // (19/12 kwjiz1) puente DX12: triangulos de los jugadores cercanos para los rayos
+    // (22/12 q6o44g) el pelo de hebras (1,1 millones de triangulos) solo se repite en las cajas donde puede estar su cabeza
+    int boxes = 15; const bool strand = kind == 1 && HeadStrandKnown(c, rtA, rtStart);
+    if (strand) { boxes = HeadStrandMask(); bool some = false; for (int i = 0; i < 4 && i < n; i++) if ((boxes & (1 << i)) && HeadShadowSlotCascade(i) == cas) some = true; if (!some) return; }
+    if (rtA && !strand) RtShadowCapture<V>(c, rtA, rtInst, draw);   // (19/12 kwjiz1) puente DX12: triangulos de los jugadores cercanos para los rayos (las hebras no: llenan solas el buffer de 200 mil)
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
     ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
     D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
@@ -2088,7 +2091,7 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
     o_OMSetRT[V](c, 0, nullptr, dsv);
     int drawn = 0;
     for (int i = 0; i < 4 && i < n; i++) {
-        if (HeadShadowSlotCascade(i) != cas) continue;
+        if (HeadShadowSlotCascade(i) != cas || !(boxes & (1 << i))) continue;
         ID3D11Buffer* cb = HeadShadowCB(i); if (!cb) continue;
         drawn++;
         D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
@@ -2199,6 +2202,8 @@ template<int V> static void HairDomReplay(ID3D11DeviceContext* c, DrawScope& ds)
     ID3D11RenderTargetView* drt = HeadHairDomRTV(); ID3D11BlendState* dbs = HeadHairDomBlend();
     if (!dps || !adSRV || !drt || !dbs) return;
     if (!HairStrandIsModel(c, ds.hCnt)) return;
+    HeadStrandNote(c, ds.hCnt, ds.hStart); const int boxes = HeadStrandMask();   // (22/12 q6o44g) solo las cajas que pueden tener esta cabeza
+    if (!(boxes & ((1 << n) - 1))) return;
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
     UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
     ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
@@ -2218,6 +2223,7 @@ template<int V> static void HairDomReplay(ID3D11DeviceContext* c, DrawScope& ds)
     static std::atomic<int> s_logged{0};
     if (s_logged.fetch_add(1) < 1) Log("pelo con hebras: dibujo en el mapa de opacidad de 4 capas (%d cajas, %u indices)", n, ds.hCnt);
     for (int i = 0; i < n; i++) {
+        if (!(boxes & (1 << i))) continue;
         ID3D11Buffer* cb = HeadHairDomCB(i); if (!cb) continue;
         D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
         vp.TopLeftX *= 0.5f; vp.TopLeftY *= 0.5f; vp.Width *= 0.5f; vp.Height *= 0.5f;   // el mapa es la mitad del atlas
@@ -2491,7 +2497,7 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     GrassStScope gst; GrassGameStates(c, gst);   // (26/10 g) solo el pasto del juego del G-buffer (lo marca GrassOnDraw)
     FX_DRAW(a, 1, 1, (ds.lod.count ? LodDrawSub<V>(c, ds) : o_DrawIdx[V](c, a, b, d)))
     GrassGameStatesRestore(c, gst);
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1); }   // (27/10 c) sombra de la cabeza
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
     // (25/10) pasto v3: al terminar la base de la cancha (PS 5e92 / c956, existe en todas las camaras) se emite el pasto del mod
     { CtxState& cb_ = Ctx(c); if (cb_.ps && (cb_.ps->hash == 0x5e92f2343848915aULL || cb_.ps->hash == 0xc9564b9b155f0a49ULL)) GrassOnBaseDraw(c); }
     // (08/11 c) x393: pasto del mod en el editor, despues de la cara (estado ya devuelto). (08/11 j, Agustin: "el pasto parpadea")
