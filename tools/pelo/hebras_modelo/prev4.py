@@ -561,9 +561,9 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         lw=np.array([0.2126,0.7152,0.0722],np.float32); Y0=(dif@lw)[...,None]; q0=np.maximum(alb[...,0],1e-4)/np.maximum(alb[...,1],1e-4); q=np.maximum(dif[...,0],1e-6)/np.maximum(dif[...,1],1e-6)/q0
         # (22/12, medido contra la foto de julio con sol bajo, cachete / barba / oreja en sombra: verde / rojo 0.55 / 0.43 / 0.40; aca daba 0.31 / 0.26 / 0.29: sombra y
         # barba anaranjadas) en la sombra manda el cielo, mas frio que el sol: los topes de rojo y azul se aflojan solo ahi (wo_); al sol quedan los de antes
-        wo_=(Ea@lw)*float(os.environ.get('AMBK','2.5')); wo_=wo_/np.maximum(wo_+E@lw,1e-6); wo_=np.clip((wo_-0.45)/0.45,0,1)*float(os.environ.get('SOMBRAFRIA','1')); wo_=wo_*wo_*(3-2*wo_)
+        wo_=(Ea@lw)*float(os.environ.get('AMBK','2.5')); wo_=wo_/np.maximum(wo_+E@lw,1e-6); wo_=np.clip((wo_-0.45)/0.45,0,1)*float(os.environ.get('SOMBRAFRIA','1')); wo_=mblur((wo_*wo_*(3-2*wo_)).astype(np.float32),(skf>0).astype(np.float32),2.5/mmpx)      # sin manchas en el borde de la sombra
         q=q*(1-float(os.environ.get('SOMROJO','0.10'))*wo_)
-        rmx=float(os.environ.get('ROJOTOPE','1.18'))+(1.0-1.18)*wo_; q2=np.where(q>rmx,rmx+0.42*(1-np.exp(-(q-rmx)/0.42)),q); rmn=float(os.environ.get('ROJOPISO','1.02'))+(0.55-1.02)*wo_; q2=np.where(q2<rmn,rmn-0.25*(rmn-q2),q2)   # piso: el rebote del pasto dejaba verdosas las cuencas de los ojos
+        rmx=float(os.environ.get('ROJOTOPE','1.18'))+(1.0-1.18)*wo_; q2=np.where(q>rmx,rmx+0.42*(1-np.exp(-(q-rmx)/0.42)),q); rmn=float(os.environ.get('ROJOPISO','1.02'))+(float(os.environ.get('SOMPISO','0.72'))-1.02)*wo_; q2=np.where(q2<rmn,rmn-0.25*(rmn-q2),q2)   # piso: el rebote del pasto dejaba verdosas las cuencas de los ojos
         wT=np.clip(1-1.6*(trans@lw)/np.maximum(X@lw/np.maximum(a2@lw,1e-4),1e-5),0,1)*skf
         qb=np.maximum(dif[...,2],1e-6)/np.maximum(dif[...,1],1e-6); qbm=np.maximum(alb[...,2],1e-4)/np.maximum(alb[...,1],1e-4)*(float(os.environ.get('AZULTOPE','0.95'))+(float(os.environ.get('SOMAZUL','1.14'))-0.95)*wo_); sB=np.where(qb>qbm,qbm+0.22*(qb-qbm),qb)
         d2=np.stack([dif[...,1]*q2*q0,dif[...,1],dif[...,1]*sB],-1); d2=d2*(Y0/np.maximum((d2@lw)[...,None],1e-6)); dif=np.where(isskin[...,None],dif+(d2-dif)*(wT*float(os.environ.get('ROJOMAX','1')))[...,None],dif).astype(np.float32)
@@ -729,7 +729,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         rI=np.sqrt(exI*exI+eyI*eyI)/IR_+1e-6; pT=0.36; pN=float(os.environ.get('PUPILA','0.27')); mr_=np.where(rI<pN,rI*pT/pN,np.where(rI<1,pT+(rI-pN)*(1-pT)/(1-pN),rI))/rI
         ir=bil(sc.iris,(0.5+exI*mr_/IR_*0.235).astype(np.float32),(0.5-eyI*mr_/IR_*0.235).astype(np.float32)).astype(np.float32)/255
         # iris castano oscuro real: refleja 3-8 % (medido en la textura: 0.8 / 0.16 / 0.01 %, casi negro y sin verde ni azul)
-        estr=np.clip((rI-pN*0.92)/(pN*0.16),0,1)[...,None]; ir=ir**2.2*float(os.environ.get("IRISK","2.6"))+estr*np.array([0.030,0.0165,0.0085],np.float32)
+        estr=np.clip((rI-pN*0.92)/(pN*0.16),0,1)[...,None]; ir=ir**2.2*float(os.environ.get("IRISK","1.0"))+estr*np.array([float(x) for x in os.environ.get("IRISPISO","0.018,0.0112,0.0080").split(",")],np.float32)      # (22/12, fotos de julio) al sol quedaba anaranjado: en las fotos es marron muy oscuro, verde / rojo 0.3 y azul / verde 0.6
         if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
             rrI=np.sqrt(exI*exI+eyI*eyI)/IR_; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
