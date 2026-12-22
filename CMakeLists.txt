@@ -85,7 +85,14 @@ if(_pes_dxc)
     COMMAND "${PES_DXC}" -nologo -T cs_6_5 -E main -O3 -Vn g_rtShadowCS -Fh ${_pes_rt_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
     DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
     COMMENT "dxc: shader de rayos")
-  target_sources(PES21FX PRIVATE ${_pes_rt_h})
+  # (22/12 tc7k1c) pasada 2: la penumbra
+  set(_pes_rtf_h ${CMAKE_BINARY_DIR}/gen/rtfilter_cs.h)
+  add_custom_command(OUTPUT ${_pes_rtf_h}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
+    COMMAND "${PES_DXC}" -nologo -T cs_6_0 -E main -O3 -Vn g_rtFilterCS -Fh ${_pes_rtf_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
+    COMMENT "dxc: filtro de la penumbra de los rayos")
+  target_sources(PES21FX PRIVATE ${_pes_rt_h} ${_pes_rtf_h})
   target_include_directories(PES21FX PRIVATE ${CMAKE_BINARY_DIR}/gen)
   target_compile_definitions(PES21FX PRIVATE PES_HAVE_RTCS=1)
 else()

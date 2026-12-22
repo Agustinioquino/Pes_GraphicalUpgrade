@@ -5,6 +5,7 @@
 // esa cascada) en un atlas propio de 2048 x 2048 (hasta 3 cabezas de 1024 x 1024: una caja de 1.8 m alrededor de la cabeza,
 // 1.8 mm por texel) con una proyeccion ortografica propia: el VS de la pasada de sombras del juego proyecta con
 // g_vsScene.m_projectionView (b2) sobre la posicion en el MUNDO (ver 81b5930d), asi que alcanza con darle un b2 propio.
+// (22/12 tc7k1c) eso vale para el PELO (81b5930d). Los VS del cuerpo y la ropa pasan por la vista de la luz: HeadShadowBuildWorld.
 // Los 7 shaders del sol leen el atlas (t30) con la misma caja (filas 310, 316..319 en espacio de vista) y multiplican la sombra.
 //   309 (ini): x prendido, y fuerza, z suavidad (texels), w sesgo (texels)
 //   310 (DLL): x cantidad de cabezas, yzw direccion hacia el sol en vista | 316: xyz eje "derecha" de la caja en vista, w medio lado
@@ -14,7 +15,8 @@
 // el grosor de la piel (pes_skinthick.hlsli: contraluz real en piernas y manos); la sombra de la cara no cambia.
 //   363 (DLL): xyz centro de la caja de las piernas en vista, w medio lado (0 = sin caja este cuadro)
 #include "core.h"
-#include <d3d11.h>
+#include <d3d11_1.h>
+#include <mutex>
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -558,6 +560,51 @@ ID3D11DepthStencilState* HeadShadowAtlasDSS() {
 ID3D11ShaderResourceView* HeadShadowSRV() { return s_count > 0 ? s_srv : nullptr; }
 ID3D11DepthStencilView* HeadShadowDSV() { return s_dsv; }
 ID3D11Buffer* HeadShadowCB(int i) { return (i >= 0 && i < kHsSlots) ? s_cb[i] : nullptr; }
+// (22/12 tc7k1c) b2 para los VS que proyectan con m_projection x m_viewWorld (cuerpo, ropa, botines): pes_hsworld_cs.hlsl. Se arma en la placa,
+// dentro de la misma lista, una vez por cascada (Build); false = no se pudo (queda como antes). w806 = 1 vuelve a lo de antes
+static ID3D11Buffer* s_cbW[kHsSlots] = {}; static ID3D11Buffer* s_cbU[kHsSlots] = {}; static ID3D11UnorderedAccessView* s_cbUAV[kHsSlots] = {};
+static ID3D11ComputeShader* s_worldCS = nullptr; static bool s_worldTried = false; static std::atomic<bool> s_worldOk{false}; static std::mutex s_worldMx;
+bool HeadShadowTwoStepVS(uint64_t h) { return h == 0x4ee98934df1d2b2cULL || h == 0xc6ef0c7519ec95a5ULL || h == 0xfc4ae056ff89f736ULL || h == 0xad793f5286a2e699ULL; }
+static bool EnsureWorld() {
+    if (s_worldOk.load(std::memory_order_acquire)) return true;
+    std::lock_guard<std::mutex> lk(s_worldMx);
+    if (s_worldTried) return s_worldOk.load();
+    s_worldTried = true;
+    if (ID3DBlob* b = CompileNamedShader(L"pes_hsworld_cs.hlsl", "cs_5_0")) { g_dev.dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_worldCS); b->Release(); }
+    bool ok = s_worldCS != nullptr;
+    D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 512; bd.Usage = D3D11_USAGE_DEFAULT;
+    D3D11_UNORDERED_ACCESS_VIEW_DESC ud{}; ud.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; ud.Buffer.NumElements = 32;
+    for (int i = 0; i < kHsSlots && ok; i++) {
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; ok = SUCCEEDED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cbW[i]));
+        bd.BindFlags = D3D11_BIND_UNORDERED_ACCESS; ok = ok && SUCCEEDED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cbU[i])) && SUCCEEDED(g_dev.dev->CreateUnorderedAccessView(s_cbU[i], &ud, &s_cbUAV[i]));
+    }
+    Log("sombra por personaje: cuerpo y ropa ubicados con la vista de la luz de su cascada: %s", ok ? "listo (w806 = 1 = como antes)" : "NO se pudo, queda como antes");
+    s_worldOk.store(ok, std::memory_order_release); return ok;
+}
+ID3D11Buffer* HeadShadowCBWorld(int i) { return (i >= 0 && i < kHsSlots) ? s_cbW[i] : nullptr; }
+bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas) {   // con el b2 de la cascada puesto en el VS
+    if (g_cfg.live[806][3] > 0.5f || !EnsureWorld()) return false;
+    ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; ID3D11DeviceContext1* c1 = nullptr;
+    if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); else c->VSGetConstantBuffers(2, 1, &b);
+    if (!b) { if (c1) c1->Release(); return false; }
+    D3D11_BUFFER_DESC bd; b->GetDesc(&bd);
+    if (bd.ByteWidth < first * 16 + 480) { b->Release(); if (c1) c1->Release(); return false; }
+    ID3D11ComputeShader* oCS = nullptr; c->CSGetShader(&oCS, nullptr, nullptr);
+    ID3D11Buffer* oB[2] = {}; UINT oF[2] = {}, oN[2] = {}; if (c1) c1->CSGetConstantBuffers1(0, 2, oB, oF, oN); else c->CSGetConstantBuffers(0, 2, oB);
+    ID3D11UnorderedAccessView* oU = nullptr; c->CSGetUnorderedAccessViews(0, 1, &oU); const UINT keep = (UINT)-1; ID3D11UnorderedAccessView* nu = nullptr;
+    c->CSSetShader(s_worldCS, nullptr, 0);
+    if (first && c1) c1->CSSetConstantBuffers1(0, 1, &b, &first, &num); else c->CSSetConstantBuffers(0, 1, &b);
+    for (int i = 0; i < kHsSlots; i++) {
+        if (s_slotCas[i].load(std::memory_order_relaxed) != cas || !s_cb[i]) continue;
+        c->CSSetConstantBuffers(1, 1, &s_cb[i]); c->CSSetUnorderedAccessViews(0, 1, &s_cbUAV[i], &keep); c->Dispatch(1, 1, 1);
+        c->CSSetUnorderedAccessViews(0, 1, &nu, &keep); c->CopyResource(s_cbW[i], s_cbU[i]);
+    }
+    c->CSSetShader(oCS, nullptr, 0); if (oCS) oCS->Release();
+    for (UINT k = 0; k < 2; k++) { if (c1 && oB[k] && (oF[k] || (oN[k] && oN[k] < 4096))) c1->CSSetConstantBuffers1(k, 1, &oB[k], &oF[k], &oN[k]); else c->CSSetConstantBuffers(k, 1, &oB[k]); if (oB[k]) oB[k]->Release(); }
+    c->CSSetUnorderedAccessViews(0, 1, &oU, &keep); if (oU) oU->Release();
+    b->Release(); if (c1) c1->Release();
+    return true;
+}
 void HeadShadowViewport(int i, D3D11_VIEWPORT& vp) { vp.TopLeftX = (float)((i % 2) * kHsSlotPx); vp.TopLeftY = (float)((i / 2) * kHsSlotPx); vp.Width = vp.Height = (float)kHsSlotPx; vp.MinDepth = 0; vp.MaxDepth = 1; }
 
 // el DSV es el shadow map del sol del juego? (se compara el recurso con el SRV que las reglas guardan como "ShadowMap")
