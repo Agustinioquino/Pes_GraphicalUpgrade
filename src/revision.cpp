@@ -73,7 +73,9 @@ void Evaluate() {
         // sombra por personaje (atlas)
         if (L(309, 0) < 0.5f) off.push_back(TRS("sombra por personaje"));
         else if (sun) {
-            if (!d[kDcSmDraw]) r.push_back({ "atlas", 0, TRS("Sombra por personaje: en espera, no hay jugadores cerca") });
+            int hc[4]; HeadShadowCounts(hc);
+            if (hc[0] > 0 && !hc[1]) r.push_back({ "atlas", 2, F(TRS("Sombra por personaje: %d jugadores a la vista y ninguno con sombra fina (sin cascada %d, fuera del tope de dibujos %d)"), hc[0], hc[2], hc[3]) });
+            else if (!d[kDcSmDraw]) r.push_back({ "atlas", 0, TRS("Sombra por personaje: en espera, no hay jugadores cerca") });
             else if (!d[kDcHsReplay]) r.push_back({ "atlas", 2, TRS("Sombra por personaje: prendida y no se dibuja nadie en su mapa") });
             else if (!d[kDcHsBody]) r.push_back({ "atlas", 2, TRS("Sombra por personaje: solo entran la cabeza y el pelo, el cuerpo y la ropa no") });
             else r.push_back({ "atlas", 0, F(TRS("Sombra por personaje: %.0f mallas por cuadro, %.0f de cuerpo y ropa"), (double)d[kDcHsReplay] / fr, (double)d[kDcHsBody] / fr) });
@@ -121,7 +123,7 @@ void Evaluate() {
 // ---------------------------------------------------------------- 2) "Hace algo?"
 constexpr int kGW = 192, kGH = 108, kPhases = 5, kSettle = 14;       // 14 cuadros: el antialiasing temporal y las historias (GTAO, SSGI) llegan a su valor
 struct CardTest {
-    bool on = false; std::string id, title; int idx = -1, comp = 0; float saved = 0, alt = 0; bool wasOn = false, slider = false; int phase = 0, wait = 0, pend = 0; double t0 = 0; std::vector<float> g[kPhases];
+    bool on = false; std::string id, title; int idx = -1, comp = 0; float saved = 0, alt = 0; bool wasOn = false, slider = false; int phase = 0, wait = 0, pend = 0; double t0 = 0; bool ctl = false; std::vector<float> g[kPhases + 1];   // g[kPhases] = control
 } s_ct;
 struct CardRes { int level = 1; std::string txt; double t = 0; }; std::map<std::string, CardRes> s_cres; std::vector<unsigned char> s_hot; double s_hotT = -100;
 ID3D11Texture2D* s_st = nullptr; UINT s_stW = 0, s_stH = 0; DXGI_FORMAT s_stF = DXGI_FORMAT_UNKNOWN;
@@ -152,6 +154,7 @@ void ReadGrid(const D3D11_MAPPED_SUBRESOURCE& m, std::vector<float>& o) {
 void CardEnd(int level, const std::string& txt) {
     CardTest& t = s_ct; if (!t.on) return;
     if (t.idx >= 0 && fabsf(g_cfg.live[t.idx][t.comp] - t.alt) < 1e-6f) g_cfg.live[t.idx][t.comp] = t.saved;
+    if (t.ctl) { g_cfg.live[12][3] = 0.0f; t.ctl = false; }
     CardRes& r = s_cres[t.id]; r.level = level; r.txt = txt; r.t = Now(); t.on = false; if (s_st) { s_st->Release(); s_st = nullptr; }
     Log("tarjeta '%s' (%c%d, %g contra %g): %s", t.title.c_str(), "xyzw"[t.comp], t.idx, t.saved, t.alt, txt.c_str());
 }
@@ -171,6 +174,8 @@ void CardJudge() {
     if (nHot >= 6) { s_hotT = Now(); const char* fuerte = mx > 0.15f ? "fuerte" : mx > 0.05f ? "medio" : "leve";
         CardEnd(0, F(TRS("Si: cambia el %.1f %% de la pantalla, sobre todo %s (cambio %s, hasta %.0f %%)%s"), pc, TRS(kZ[z]), TRS(fuerte), mx * 100.0f, moving ? TRS(". La imagen se movia: con la repeticion en pausa es mas exacto") : "")); }
     else if (moving) CardEnd(1, TRS("La imagen se mueve y no se puede comparar: pausa la repeticion y proba de nuevo"));
+    else if (!t.ctl && fabsf(g_cfg.live[12][3]) < 0.5f) { t.ctl = true; t.phase = kPhases; t.wait = 0; t.pend = 0; g_cfg.live[12][3] = 10.0f; return; }   // nada cambia: antes de culpar a la tarjeta, ver si la imagen responde a algo (en pausa el juego puede repetir el mismo cuadro)
+    else if (t.ctl && [&] { int n = 0; const auto &a = t.g[kPhases - 1], &b = t.g[kPhases]; for (size_t i = 0; i < a.size() && i < b.size(); i++) if (fabsf(a[i] - b[i]) > 0.02f) n++; return n < (int)a.size() / 50; }()) CardEnd(1, TRS("La imagen esta congelada: en esta pausa no responde a ningun ajuste. Proba en camara lenta o con el partido corriendo"));
     else if (t.slider) CardEnd(1, F(TRS("Con %g y con %g la imagen es igual en esta toma (en algunos ajustes 0 es el valor normal)"), t.saved, t.alt));
     else CardEnd(2, TRS("No cambia nada en esta toma. Si lo que toca esta tarjeta esta en pantalla, no esta andando"));
 }
@@ -182,7 +187,7 @@ void CardTick(ID3D11Texture2D* frame) {
         if (++t.pend < 3) return;
         D3D11_MAPPED_SUBRESOURCE m;
         if (s_st && SUCCEEDED(g_dev.imm->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) { ReadGrid(m, t.g[t.phase]); g_dev.imm->Unmap(s_st, 0); t.pend = 0; t.phase++; t.wait = 0;
-            if (t.phase >= kPhases) { CardJudge(); return; }
+            if (t.phase >= kPhases) { CardJudge(); return; }   // con el control en marcha phase pasa de kPhases a kPhases + 1 y se juzga otra vez
             g_cfg.live[t.idx][t.comp] = (t.phase & 1) ? t.alt : t.saved; }
         return;
     }
@@ -208,7 +213,7 @@ void CardTestStart(const std::string& id, int idx, int comp) {   // con g_cfgMut
 }
 bool CardTestActive() { return s_ct.on; }
 bool CardTestInfo(const std::string& id, std::string& txt, int& level) {
-    if (s_ct.on && s_ct.id == id) { txt = F(TRS("Probando: la doy vuelta dos veces y comparo la imagen... %d de %d"), s_ct.phase + 1, kPhases); level = 3; return true; }
+    if (s_ct.on && s_ct.id == id) { txt = F(TRS("Probando: la doy vuelta dos veces y comparo la imagen... %d de %d"), std::min(s_ct.phase + 1, kPhases), kPhases); level = 3; return true; }
     auto it = s_cres.find(id); if (it == s_cres.end() || Now() - it->second.t > 60.0) return false;
     txt = it->second.txt; level = it->second.level; return true;
 }

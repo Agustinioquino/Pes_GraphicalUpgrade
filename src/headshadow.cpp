@@ -55,8 +55,9 @@ static ID3D11Buffer* s_casStage[3] = {}; static UINT s_casStageSize[3] = {}; sta
 static std::atomic<int> s_casWant{7}, s_casCopied{0}, s_casMask{0};
 static std::atomic<int> s_casDraws[3]; static int s_casDrawsLast[3] = {};
 static float s_casPV[3][16] = {}; static bool s_casOk[3] = {}; static int s_casFrame[3] = { -100000, -100000, -100000 };
+static int s_casSeen[3] = { -100000, -100000, -100000 }, s_casHist[3][4] = {}, s_casCost[3] = {};   // ultimo cuadro con dibujos, dibujos de los ultimos 4, maximo de esos 4
 static std::atomic<int> s_slotCas[kHsSlots];
-static int s_cNoCas = 0, s_cBudget = 0; static void* s_hudNode[4] = {};
+static int s_cNoCas = 0, s_cBudget = 0, s_cPart = 0; static void* s_hudNode[4] = {};
 static ID3D11Texture2D* s_tex = nullptr; static ID3D11DepthStencilView* s_dsv = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
 // (13/12) mapa de opacidad de las cejas (ver EnsureDom)
 static ID3D11Texture2D* s_domTex = nullptr; static ID3D11RenderTargetView* s_domRTV = nullptr; static ID3D11ShaderResourceView* s_domSRV = nullptr;
@@ -129,22 +130,49 @@ static void CascadeRead() {
     }
     if (pend) s_casCopied.fetch_or(pend);
     s_casWant.store(7 & ~s_casCopied.load());
-    for (int cas = 0; cas < 3; cas++) s_casDrawsLast[cas] = s_casDraws[cas].exchange(0);
-}
-// la cascada mas chica que contiene la caja entera (-1 = ninguna). Sin ninguna matriz leida todavia: la 0, como antes
-static int CascadeOf(const float cw[3], float hf) {
-    const int f = PresentNo(); bool any = false;
+    const int f = PresentNo();
     for (int cas = 0; cas < 3; cas++) {
-        if (!s_casOk[cas] || f - s_casFrame[cas] > 90) continue;
-        any = true;
-        const float* M = s_casPV[cas];
-        const float w = M[12] * cw[0] + M[13] * cw[1] + M[14] * cw[2] + M[15]; if (fabsf(w) < 1e-6f) continue;
-        const float x = (M[0] * cw[0] + M[1] * cw[1] + M[2] * cw[2] + M[3]) / w, y = (M[4] * cw[0] + M[5] * cw[1] + M[6] * cw[2] + M[7]) / w;
+        const int d = s_casDraws[cas].exchange(0); s_casDrawsLast[cas] = d; s_casHist[cas][f & 3] = d; if (d > 0) s_casSeen[cas] = f;
+        s_casCost[cas] = (std::max)((std::max)(s_casHist[cas][0], s_casHist[cas][1]), (std::max)(s_casHist[cas][2], s_casHist[cas][3]));   // el juego graba las listas en otros hilos: un Present puede contar la mitad
+    }
+}
+// que cascada repite cada caja: la mas chica que contiene la caja entera (-1 = ninguna). Sin ninguna matriz leida todavia: la 0, como antes
+// (22/12 tc7k1c) CAMARA DE ZOOM: en un primer plano la camara de la repeticion abre 3 a 7 grados y las tres cascadas se achican a lo que se
+// ve: ninguna contiene los 2.4 m del cuerpo y el jugador de la foto se quedaba sin caja (log 22/12 18:03 a 18:20: "0 cajas, sin cascada 1").
+// Pero el juego dibuja mallas ENTERAS en cada cascada que tocan, asi que alcanza con la que tiene adentro lo que se ve de el: se miran cinco
+// alturas del cuerpo, primero las que estan en pantalla. Y no vale una cascada sin dibujos: su caja quedaba vacia y borraba la sombra del mapa
+static int CascadeOf(const float cw[3], float hf, const float* camPV) {
+    const int f = PresentNo(); bool any = false, ok[3];
+    for (int cas = 0; cas < 3; cas++) { ok[cas] = s_casOk[cas] && f - s_casFrame[cas] <= 90; any |= ok[cas]; }
+    if (!any) return 0;
+    if (f - (std::max)({ s_casSeen[0], s_casSeen[1], s_casSeen[2] }) <= 3) for (int cas = 0; cas < 3; cas++) ok[cas] = ok[cas] && f - s_casSeen[cas] <= 3;
+    auto clipOf = [](const float* M, const float p[3], float o[3]) {
+        const float w = M[12] * p[0] + M[13] * p[1] + M[14] * p[2] + M[15]; if (fabsf(w) < 1e-6f) return 0.0f;
+        for (int j = 0; j < 3; j++) o[j] = (M[4 * j] * p[0] + M[4 * j + 1] * p[1] + M[4 * j + 2] * p[2] + M[4 * j + 3]) / w;
+        return w;
+    };
+    for (int cas = 0; cas < 3; cas++) {
+        if (!ok[cas]) continue;
+        const float* M = s_casPV[cas]; float c[3]; const float w = clipOf(M, cw, c); if (w == 0.0f) continue;
         const float sx = sqrtf(M[0] * M[0] + M[1] * M[1] + M[2] * M[2]) / fabsf(w), sy = sqrtf(M[4] * M[4] + M[5] * M[5] + M[6] * M[6]) / fabsf(w);
         const float mg = hf * (std::max)(sx, sy);
-        if (fabsf(x) + mg <= 1.0f && fabsf(y) + mg <= 1.0f) return cas;
+        if (fabsf(c[0]) + mg <= 1.0f && fabsf(c[1]) + mg <= 1.0f) return cas;
     }
-    return any ? -1 : 0;
+    static const float kY[5] = { 0.67f, 0.35f, 0.0f, -0.45f, -0.85f };   // cabeza, pecho, cadera, rodillas, pies (desde el centro de la caja)
+    int best = -1; float bestS = 0.0f;
+    for (int cas = 0; cas < 3; cas++) {
+        if (!ok[cas]) continue;
+        float sc = 0.0f;
+        for (float dy : kY) {
+            const float p[3] = { cw[0], cw[1] + dy, cw[2] }; float c[3], s[3];
+            if (clipOf(s_casPV[cas], p, c) == 0.0f || fabsf(c[0]) > 1.0f || fabsf(c[1]) > 1.0f) continue;
+            const bool seen = clipOf(camPV, p, s) > 0.05f && fabsf(s[0]) <= 1.1f && fabsf(s[1]) <= 1.1f, deep = c[2] >= 0.0f && c[2] <= 1.0f;
+            sc += (seen ? 1.0f : 0.1f) * (deep ? 1.0f : 0.25f);          // fuera de la profundidad de la cascada: ese pedazo se ilumina con otra
+        }
+        if (sc > bestS + 1e-3f) { bestS = sc; best = cas; }              // empate: la mas chica
+    }
+    if (best >= 0) s_cPart++;
+    return best;
 }
 // (03/12) cada dibujo de la pasada de sombras del juego: en que cascada cae (el juego apila las 3 en vertical dentro del mismo mapa),
 // cuenta los dibujos por cascada y, una vez por cuadro y cascada, copia el b2 del VS (mundo -> recorte de esa cascada)
@@ -255,7 +283,7 @@ static void CapsulesPresent() {
 void HeadShadowPresent() {
     const float* U = g_cfg.live[kHsRowUser];
     float* I = g_cfg.live[kHsRowInfo];
-    s_count = 0; I[0] = 0.0f; s_casMask.store(0);
+    s_count = 0; I[0] = 0.0f; s_casMask.store(0); s_cOk = s_cNoCas = s_cBudget = 0;
     s_body = false; g_cfg.live[kHsRowBody][3] = 0.0f;
     g_cfg.live[kHsRowGeo][3] = 0.0f;
     for (int i = 0; i < kHsSlots; i++) g_cfg.live[kHsRowHead + i][3] = 0.0f;
@@ -356,12 +384,12 @@ void HeadShadowPresent() {
     // cada caja, contados en el cuadro anterior): el mas cercano entra siempre que no pase 3 veces el tope
     const float* V2 = g_cfg.live[kHsRowV2];
     const int budget = (std::max)(V2[2] > 0.5f ? (int)V2[2] : 0, 1000);   // (09/12 wn91iz) minimo 1000 (antes 320, el valor del ini de Agustin): con la camara del partido entran las 4 cajas (cada una repite su cascada); z559 solo lo sube
-    int n = 0, used = 0, noCas = 0, overB = 0; Cand sel[kHsSlots];
+    int n = 0, used = 0, noCas = 0, overB = 0; Cand sel[kHsSlots]; s_cPart = 0;
     for (size_t ci2 = 0; ci2 < cand.size() && n < kHsSlots; ci2++) {
         Cand c = cand[ci2];
-        c.cas = CascadeOf(c.cw, half);
+        c.cas = CascadeOf(c.cw, half, PV);
         if (c.cas < 0) { noCas++; continue; }
-        const int cost = s_casDrawsLast[c.cas];
+        const int cost = s_casCost[c.cas];
         if ((n > 0 && used + cost > budget) || (n == 0 && cost > 3 * budget)) { overB++; continue; }
         used += cost; sel[n++] = c;
     }
@@ -424,8 +452,8 @@ void HeadShadowPresent() {
     s_count = n;
     double t = Now();
     if (t - s_logT > 10.0) { s_logT = t; int r = g_headShadowReplays.exchange(0);
-        Log("sombra por personaje: %d cajas (cascadas %d %d %d %d), %d dibujos replicados en 10 s (z %s, fondo %.1f m); sin cascada %d, fuera del tope %d; dibujos por cascada en el ultimo cuadro %d / %d / %d; cara teselada en el atlas: %d dibujos, %d salteados, %d sin DS",
-            n, s_slotCas[0].load(), s_slotCas[1].load(), s_slotCas[2].load(), s_slotCas[3].load(), r, s_reversed ? "invertida" : "normal", s_back, s_cNoCas, s_cBudget,
+        Log("sombra por personaje: %d cajas (cascadas %d %d %d %d), %d dibujos replicados en 10 s (z %s, fondo %.1f m); sin cascada %d, con la cascada que tiene lo que se ve %d, fuera del tope %d; dibujos por cascada en el ultimo cuadro %d / %d / %d; cara teselada en el atlas: %d dibujos, %d salteados, %d sin DS",
+            n, s_slotCas[0].load(), s_slotCas[1].load(), s_slotCas[2].load(), s_slotCas[3].load(), r, s_reversed ? "invertida" : "normal", s_back, s_cNoCas, s_cPart, s_cBudget,
             s_casDrawsLast[0], s_casDrawsLast[1], s_casDrawsLast[2], s_tessDraws.exchange(0), s_tessEarly.exchange(0), s_tessNoDS.exchange(0));
         Log("capsulas de luz de ambiente: %d (con la cabeza del esqueleto %d)", s_capN, s_capHead);
         Log("sombra cabeza (diag): personajes %d (sin posicion %d, detras %d, fuera de pantalla %d, lejos %d, validos %d); el mas cercano en vista (%.2f %.2f %.2f) w %.2f; ojo %.2f %.2f %.2f",
@@ -659,6 +687,8 @@ void HeadShadowRelease() {
 
 int HeadShadowSlotOfNode(const void* node, int* cas) { if (node) for (int i = 0; i < kHsSlots; i++) if (s_hudNode[i] == node) { if (cas) *cas = s_slotCas[i].load(); return i; } return -1; }
 // (20/12, Agustin: "posicionamiento del sol angulos de la sombra, resolucion de la sombra, que proyecta sombra") prueba Debug: estado en vivo
+// (22/12 tc7k1c) revision.cpp: jugadores a la vista, cajas en uso, sin cascada, fuera del tope de dibujos
+void HeadShadowCounts(int o[4]) { o[0] = s_cOk; o[1] = s_count; o[2] = s_cNoCas; o[3] = s_cBudget; }
 std::string HeadShadowProbeText() {
     char b[1500]; const float* I = g_cfg.live[kHsRowInfo];
     snprintf(b, sizeof b, "shadow map del juego: cada cascada %d x %d px (3 apiladas), profundidad %s; dibujos que proyectan por cascada en el ultimo cuadro: cerca %d, media %d, lejos %d\r\n"
