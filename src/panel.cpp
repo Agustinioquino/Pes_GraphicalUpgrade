@@ -210,14 +210,15 @@ static std::string ApiSet(const std::string& body, const std::string& query) {
     std::string src = body;
     if (src.empty() && !query.empty()) src = QueryArg(query, "i") + " " + QueryArg(query, "c") + " " + QueryArg(query, "v");
     int n = 0, bad = 0;
-    std::lock_guard<std::mutex> lk(g_cfgMutex);
+    struct Movida { int i, c; float antes, v; }; std::vector<Movida> mov;   // (22/12 xzklxl) para la lista de cambios del codigo en vivo
+    std::unique_lock<std::mutex> lk(g_cfgMutex);
     size_t p = 0;
     while (p < src.size()) {
         size_t e = src.find('\n', p); if (e == std::string::npos) e = src.size();
         std::string line = src.substr(p, e - p); p = e + 1;
         int i = -1, c = -1; float v = 0;
         if (sscanf(line.c_str(), "%d %d %f", &i, &c, &v) == 3) {
-            if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && v == v) { if (s_test.load()) s_testOld.emplace(i * 4 + c, g_cfg.live[i][c]); g_cfg.live[i][c] = v; n++; } else bad++;
+            if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && v == v) { if (s_test.load()) s_testOld.emplace(i * 4 + c, g_cfg.live[i][c]); else mov.push_back({ i, c, g_cfg.live[i][c], v }); g_cfg.live[i][c] = v; n++; } else bad++;
         } else {
             // "ext seccion.clave valor": cloth-mod\cloth.ini (el mod de ropa lo relee solo)
             char key[128] = {}; float fv = 0;
@@ -225,6 +226,7 @@ static std::string ApiSet(const std::string& body, const std::string& query) {
             else if (!line.empty() && line != "\r") bad++;
         }
     }
+    lk.unlock(); for (auto& m : mov) VivoAnotarFila(m.i, m.c, m.antes, m.v);   // con el candado de la configuracion suelto
     return "{\"ok\":" + std::to_string(n) + ",\"bad\":" + std::to_string(bad) + "}";
 }
 static std::string ApiShots() {
@@ -289,6 +291,7 @@ static void Handle(SOCKET s) {
         if (s_datReq.exchange(0)) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
         std::string t; { std::lock_guard<std::mutex> lk(s_datMx); t = s_datTxt; } Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    { int vc = 200; std::string vo; if (VivoHttp(method, path, query, body, vc, vo)) { Send(s, vc, J, vo, origin); return; } }   // (22/12 xzklxl) codigo en vivo
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
