@@ -1,6 +1,6 @@
 // PES21 FX (22/12 tc7k1c) - LUZ DE AMBIENTE CON RAYOS EN LA COMPOSICION (619b, t65). La calcula rtshadow.cpp + src/rt/pes_rtamb_cs / pes_rtambf_cs
 // a media resolucion: a = cuanto de la luz de ambiente tapan los cuerpos cercanos, rgb = sol que rebota en ellos (relativo al color del sol).
-//   808 (ini): x = 1 prende (fila vacia = apagado), y fuerza de la oclusion (0 = 1), z fuerza del rebote (0 = 1, negativo = nada), w rayos (0 = 2)
+//   808 (ini): x = 1 prende (fila vacia = apagado), y fuerza de la oclusion (0 = 1), z fuerza del rebote (0 = 1, negativo = nada), w rayos (0 = 4)
 //   809 (DLL): x fuerza segun el tamano en pantalla (0 = nada en este cuadro), y alcance en metros, z ms de GPU, w = 1 con el color de cada cosa
 #ifndef PES_RTAMB_HLSLI
 #define PES_RTAMB_HLSLI

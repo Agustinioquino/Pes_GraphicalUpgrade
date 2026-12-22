@@ -31,7 +31,7 @@
 //   LUZ DE AMBIENTE CON LOS MISMOS RAYOS (22/12 tc7k1c, Agustin: "tenemos que mejorar la luz lumen hacerla real, acomodar las sombras y la luz
 //   apoyarse de los rayos"): con la escena ya armada, otra pasada a media resolucion mide cuanta luz de ambiente tapan los cuerpos y cuanto sol
 //   rebota en ellos (src/rt/pes_rtamb_cs + pes_rtambf_cs); la composicion 619b la lee en t65 (pes_rtamb.hlsli). Si falla se apaga solo esta parte
-//   808 (ini): x = 1 prende, y oclusion 0 = 1, z rebote 0 = 1, w rayos por pixel de media resolucion 0 = 2 (max 8)
+//   808 (ini): x = 1 prende, y oclusion 0 = 1, z rebote 0 = 1, w rayos por pixel de media resolucion 0 = 4 (max 8)
 //   809 (DLL): x fuerza segun el tamano en pantalla (0 = nada este cuadro), y alcance en metros, z ms de GPU, w = 1 con el color de lo que rebota
 #include "core.h"
 #include <d3d11_4.h>
@@ -468,7 +468,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     L->SetDescriptorHeaps(1, &s_heap);
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
     k.coneTan = kSunConeTan; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
-    const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 2u; k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
+    const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 4u; k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
     if (amb) {   // cuanto pesa este cuadro contra el anterior: 0.1 s de memoria a cualquier velocidad de cuadros. Sin anterior (corte, otra vista, recien prendida) vale entero
         const double t = Now(); const float dt = (float)(t - s_ambT); const bool cont = PresentNo() - s_ambLast <= 2 && !memcmp(&vp, &s_ambVp, sizeof vp);
         k.ambF[1] = cont ? (std::clamp)(1.0f - expf(-dt / 0.1f), 0.1f, 1.0f) : 1.0f; s_ambPar ^= 1; k.ambF[2] = (float)s_ambPar; s_ambT = t; s_ambLast = PresentNo(); s_ambVp = vp; }
