@@ -420,6 +420,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         d=dS(sm_(WD['a']),sm_(WD['b'])); gx=(dS(sm_(WD['a'],e),sm_(WD['b'],e))-dS(sm_(WD['a'],-e),sm_(WD['b'],-e)))/(2*mmT)
         gy=(dS(sm_(WD['a'],0,e),sm_(WD['b'],0,e))-dS(sm_(WD['a'],0,-e),sm_(WD['b'],0,-e)))/(2*mmT)
         dB=dS(sm_(WD['aB']),sm_(WD['bB']))
+        zE_=np.clip((0.352-uv[...,1])/0.022,0,1)*np.clip((0.085-np.abs(uv[...,0]-0.502))/0.03,0,1) if os.environ.get('ARRUZONA','1')=='1' else np.ones_like(d); gx=gx*zE_; gy=gy*zE_; d=dB+(d-dB)*zE_      # (22/12, Agustin marco el costado de la nariz) el mapa del entrecejo sigue hasta el lagrimal y la nariz: aca solo entre las cejas
         sur=np.clip((d-dB)/0.45,0,1)*isskin; cre=0.7*np.clip((dB-d)/0.45,0,1)*isskin                          # surco / piel juntada
         Px,Py=np.gradient(P,axis=1),np.gradient(P,axis=0); ux,uy=np.gradient(uv[...,0],axis=1),np.gradient(uv[...,0],axis=0); vx,vy=np.gradient(uv[...,1],axis=1),np.gradient(uv[...,1],axis=0)
         det=ux*vy-uy*vx; det=np.where(np.abs(det)<1e-12,1e-12,det)
