@@ -559,9 +559,13 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         # encima del de la propia piel): tope suave respecto del color de la piel, con la misma luz. No toca lo que cruza la oreja. Y en la sombra el
         # azul del cielo igualaba al verde (tono violaceo): azul / verde no pasa del de la piel x 1.05.
         lw=np.array([0.2126,0.7152,0.0722],np.float32); Y0=(dif@lw)[...,None]; q0=np.maximum(alb[...,0],1e-4)/np.maximum(alb[...,1],1e-4); q=np.maximum(dif[...,0],1e-6)/np.maximum(dif[...,1],1e-6)/q0
-        rmx=float(os.environ.get('ROJOTOPE','1.18')); q2=np.where(q>rmx,rmx+0.42*(1-np.exp(-(q-rmx)/0.42)),q); rmn=float(os.environ.get('ROJOPISO','1.02')); q2=np.where(q2<rmn,rmn-0.25*(rmn-q2),q2)   # piso: el rebote del pasto dejaba verdosas las cuencas de los ojos
+        # (22/12, medido contra la foto de julio con sol bajo, cachete / barba / oreja en sombra: verde / rojo 0.55 / 0.43 / 0.40; aca daba 0.31 / 0.26 / 0.29: sombra y
+        # barba anaranjadas) en la sombra manda el cielo, mas frio que el sol: los topes de rojo y azul se aflojan solo ahi (wo_); al sol quedan los de antes
+        wo_=(Ea@lw)*float(os.environ.get('AMBK','2.5')); wo_=wo_/np.maximum(wo_+E@lw,1e-6); wo_=np.clip((wo_-0.45)/0.45,0,1)*float(os.environ.get('SOMBRAFRIA','1')); wo_=wo_*wo_*(3-2*wo_)
+        q=q*(1-float(os.environ.get('SOMROJO','0.10'))*wo_)
+        rmx=float(os.environ.get('ROJOTOPE','1.18'))+(1.0-1.18)*wo_; q2=np.where(q>rmx,rmx+0.42*(1-np.exp(-(q-rmx)/0.42)),q); rmn=float(os.environ.get('ROJOPISO','1.02'))+(0.55-1.02)*wo_; q2=np.where(q2<rmn,rmn-0.25*(rmn-q2),q2)   # piso: el rebote del pasto dejaba verdosas las cuencas de los ojos
         wT=np.clip(1-1.6*(trans@lw)/np.maximum(X@lw/np.maximum(a2@lw,1e-4),1e-5),0,1)*skf
-        qb=np.maximum(dif[...,2],1e-6)/np.maximum(dif[...,1],1e-6); qbm=np.maximum(alb[...,2],1e-4)/np.maximum(alb[...,1],1e-4)*float(os.environ.get('AZULTOPE','0.95')); sB=np.where(qb>qbm,qbm+0.22*(qb-qbm),qb)
+        qb=np.maximum(dif[...,2],1e-6)/np.maximum(dif[...,1],1e-6); qbm=np.maximum(alb[...,2],1e-4)/np.maximum(alb[...,1],1e-4)*(float(os.environ.get('AZULTOPE','0.95'))+(float(os.environ.get('SOMAZUL','1.14'))-0.95)*wo_); sB=np.where(qb>qbm,qbm+0.22*(qb-qbm),qb)
         d2=np.stack([dif[...,1]*q2*q0,dif[...,1],dif[...,1]*sB],-1); d2=d2*(Y0/np.maximum((d2@lw)[...,None],1e-6)); dif=np.where(isskin[...,None],dif+(d2-dif)*(wT*float(os.environ.get('ROJOMAX','1')))[...,None],dif).astype(np.float32)
     if float(os.environ.get('EARSAT','1'))!=1:           # (21/12, Agustin: "la oreja que solo cambie el tono, lo demas mantenlo"): solo saturacion
         ear=(np.abs(P[...,0])>0.058)&isskin&(P[...,1]>1.60)&(P[...,1]<1.77)   # de la oreja (foto 2026: 0.46, render 0.50), misma luz y brillo
@@ -629,6 +633,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
             # la superficie real (malla) no, el sol esta tapado por la propia oreja / el pliegue: ni brillo ni luz directa ahi
             hzS=np.clip(((Ngeo_*L).sum(-1)+0.10)/0.30,0,1); hzS=hzS*hzS*(3-2*hzS)
             spS=spS*hzS[...,None]
+    if h5 and os.environ.get('BRILLOPELO','1')=='1': spS=np.where(isskin[...,None],spS*Tsk,spS).astype(np.float32)   # (22/12, mancha blanca en el nacimiento del pelo a mediodia) la sombra de las hebras tapaba el color de la piel pero no el brillo del sol
     if os.environ.get('DBGSKIN')=='nospe': spE=spE*0
     if os.environ.get('DBGSKIN')=='nosps': spS=spS*0
     spE=spE*np.array([float(x) for x in os.environ.get('CIELOTIN','1.12,1.0,0.76').split(',')],np.float32)   # balance de blancos: el reflejo del cielo dejaba malva la cara a contraluz

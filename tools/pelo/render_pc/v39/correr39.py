@@ -16,7 +16,7 @@ hc=hashlib.md5(b''.join(open(os.path.join(AQUI,f),'rb').read() for f in ('cejas3
 if not os.path.exists(d('tmp/mr/fill_v36e.npz')) or not os.path.exists(mc) or open(mc).read()!=hc:
     subprocess.run([PY,os.path.join(AQUI,'cejas36.py'),d('tmp/mr/fill_v25c.npz'),d('tmp/mr/fill_v36_base.npz')],env=E,check=True)
     subprocess.run([PY,os.path.join(AQUI,'ceja_forma36.py'),d('tmp/mr/fill_v36_base.npz'),d('tmp/mr/out/tex/face_bsm_alp.png'),d('tmp/mr/fill_v36d.npz')],env=E,check=True)
-    subprocess.run([PY,os.path.join(AQUI,'barba_forma36.py'),d('tmp/mr/fill_v36d.npz'),d('tmp/mr/fill_v36e.npz')],env=E,check=True); open(mc,'w').write(hc)
+    subprocess.run([PY,os.path.join(AQUI,'barba_forma36.py'),d('tmp/mr/fill_v36d.npz'),d('tmp/mr/fill_v36e.npz')],env=dict(E,FACETEX=d('tmp/mr/out/tex/face_bsm_alp.png')),check=True); open(mc,'w').write(hc)
 if not os.path.exists(os.path.join(T,'iris_messi_oscuro_1024.png')):
     import shutil; shutil.copy(os.path.join(DAT,'v36','iris_messi_oscuro_1024.png'),T)
 for k,v in dict(STR=d('tmp/mr/strands_v36c.npz'),FILL=d('tmp/mr/fill_v36e.npz'),FACETEX=os.path.join(T,'face_bsm_v39.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),
@@ -39,8 +39,8 @@ if modo=='luces':
     from PIL import Image
     im=[Image.open(os.path.join(o,'cl_%04d.jpg'%i)) for i in range(8)]; w,h=im[0].size; m=Image.new('RGB',(2*w,4*h))
     for i,x in enumerate(im): m.paste(x,(i%2*w,i//2*h))
-    f=os.path.join(SAL,'luces_v40_render_mio.png'); m.save(f); c=Image.new('RGB',(w,8*h)); [c.paste(x,(0,i*h)) for i,x in enumerate(im)]; c.resize((1080,8*h*1080//w),Image.LANCZOS).save(f[:-4]+'_celular.jpg',quality=90); print('IMAGEN:',f)
+    f=os.path.join(SAL,'luces_v40b_render_mio.png'); m.save(f); c=Image.new('RGB',(w,8*h)); [c.paste(x,(0,i*h)) for i,x in enumerate(im)]; c.resize((1080,8*h*1080//w),Image.LANCZOS).save(f[:-4]+'_celular.jpg',quality=90); print('IMAGEN:',f)
 if modo=='timelapse':                                     # 60 s: dia seco, sudor, nube, atardecer con luz volumetrica, lluvia, noche con reflector
     try: import imageio_ffmpeg; E.setdefault('FFMPEG',imageio_ffmpeg.get_ffmpeg_exe())
     except Exception: pass
-    subprocess.run([PY,CL,'armar',o,str(N),os.path.join(SAL,'timelapse_clima_v40_frente_perfil_render_mio.mp4')],env=E,check=True)
+    subprocess.run([PY,CL,'armar',o,str(N),os.path.join(SAL,'timelapse_clima_v40b_frente_perfil_render_mio.mp4')],env=E,check=True)

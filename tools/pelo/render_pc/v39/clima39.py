@@ -58,7 +58,7 @@ def r(a,b):
     global s
     assert s.count(a)==1,('fisica35_video.py cambio: ',s.count(a),a[:80]); s=s.replace(a,b)
 a=s.index("VW=[('tres cuartos'"); b=s.index("# (21/12 v33)",a); s=s[:a]+"VW=[('frente',dict(yaw=6,pitch=-5,cy=1.70,cz=0.06,fpx=1620,sunAz=20,sunEl=45)),('perfil',dict(yaw=70,pitch=-5,cy=1.70,cz=0.085,fpx=1620,sunAz=20,sunEl=45))]\n"+s[b:]
-if 'FAZ' in E: a=s.index("VW=[('frente'"); b=s.index('\n',a); s=s[:a]+"VW=[('foto',dict(yaw=float(os.environ.get('FY','-62')),pitch=float(os.environ.get('FP','4')),cy=1.70,cz=0.05,fpx=1500,sunAz=30,sunEl=25))]"+s[b:]
+if 'FAZ' in E: a=s.index("VW=[('frente'"); b=s.index('\n',a); s=s[:a]+"VW=[('foto',dict(yaw=float(os.environ.get('FY','-62')),pitch=float(os.environ.get('FP','4')),cy=float(os.environ.get('FCY','1.70')),cz=0.05,fpx=float(os.environ.get('FPX','1500')),sunAz=30,sunEl=25))]"+s[b:]
 a=s.index("FR=np.load(SIM+'/frames.npy'"); b=s.index("FPS=30",a); s=s[:a]+"HD=None; _q=np.load(STR)['sid']; _q=np.diff(np.r_[np.flatnonzero(np.r_[True,np.diff(_q)!=0]),len(_q)])//2; NF,Ns,M=N_,len(_q),int(_q.max()); "+s[b:]
 r("XF=np.asarray(FR[f],np.float64)","XF=MOJAR_(XR,VAL)"); r("aces(hc*C40.EXPO)","aces(hc*v['kw']['expo'])")
 r("interpolation=cv2.INTER_AREA); out.append((np.clip(img if C40","interpolation=cv2.INTER_AREA); img=POST_(v,img,_kl); out.append((np.clip(img if C40")
