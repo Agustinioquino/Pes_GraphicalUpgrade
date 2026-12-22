@@ -379,8 +379,6 @@ float4 main(
     float n41 = cv41 >= 0.0 ? cv41 : 1.6 * (1.0 - cielo41);              // sin mapa: segun que tan adentro del peinado esta
     float gR41 = IniParams.Load(int2(638, 0)).y;
     sol41 = lightC * PesHairSol41(T, V, L, sa41, jt41, (cl41 == 2 ? 0.46 : 0.42) + 0.16 * far41, (pel ? 1.0 : lerp(PesHairBrillo41(nH, cl41), 1.0, 0.5 * far41)) * (gR41 > 0.0 ? gR41 : 1.0), sh, n41);
-    // (22/12 tarde) la luz de "Prendida" tambien, como referencia del juego para el tope de abajo
-    PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
   } else if (luzOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
 
   // DE DONDE viene el ambiente: la sonda del jugador (655) segun hacia donde mira la hebra (normal doblada de la cinta, v10)
@@ -426,18 +424,18 @@ float4 main(
     float3 am41 = lerp(ambAbs, ambNear, nr.w) * ak; am41 = lerp(am41, dot(am41, LW).xxx, pel ? 0.0 : (cl41 == 0 ? 0.95 : 0.90));
     col = sol41 + am41 * (pel ? (exp(-5.88841475 * sqrt(sa41)) + 0.139) * 0.256 : PesHairCielo41(sa41, cl41, cielo41)) + (luzOn ? 0.0 : spc * cielo41);
     if (pel) cov *= kPel;                                                // el ancho del modelo ya trae lo transparente del vello
-    // (22/12 tarde, pruebas de Agustin en el partido: con 802 = 2 el pelo y la barba salian BLANCOS con halo, coronilla L77 contra L25
-    // con 802 = 1) la cuenta de la vista previa no esta en las unidades del juego. TOPE: el brillo de cada hebra no pasa de w805 (0 =
-    // 1.25) veces el que le da la luz de "Prendida" (calibrada en el juego); el color y lo que queda mas oscuro siguen siendo de v41.
-    // w805 negativo = sin tope (como antes)
-    { float tp = IniParams.Load(int2(805, 0)).w; tp = tp > 0.0 ? tp : 1.25;
-      if (IniParams.Load(int2(805, 0)).w >= 0.0) {
-        float3 cRef = pel ? alb * occ * (dif + amb * 0.25) + spc : alb * occ * (dif + amb) + spc;
-        float lR = dot(cRef, LW), l41 = dot(col, LW);
-        col *= min(1.0, tp * lR / max(l41, 1e-6)); } }
   } else
   if (pel) { col = alb * occ * (dif + amb * 0.25) + spc; cov *= 0.35 * kPel; col /= 0.35; }   // kPel: se apaga de a poco (no de golpe)
 
+  // (22/12 noche, prueba en el juego: con la pasada en 1, 2 o 3 el pelo y la barba salian grises / blancos con halo; apagada (0) castano
+  // natural) ANCLA AL JUEGO: el color sale del pelo tal como lo ilumina el juego en este pixel (albedo x luz difusa t9 + brillo t10), y de la
+  // cuenta propia solo cuanto mas claro u oscuro es cada pelo (entre 0.6 y w805, 0 = 1.15). w805 negativo = sin ancla (como antes)
+  { float tp = IniParams.Load(int2(805, 0)).w;
+    if (tp >= 0.0) { tp = tp > 0.0 ? tp : 1.15;
+      int2 ipA = int2(v0.xy);
+      float3 cRef = alb * occ * max(inLightDiffuse.Load(int3(ipA, 0)).xyz, 0.0) + max(inLightSpecular.Load(int3(ipA, 0)).xyz, 0.0) * 0.5;
+      float lR = max(dot(cRef, LW), 1e-6), lC = dot(col, LW);
+      col = cRef * clamp(lC / lR, 0.6, tp); } }
   // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
   float4 F = PesHoFog(uvS, abs(zH), sunOn ? L : float3(0, 0, 0), upV, cmpOn);
   float fogK = cmpOn ? saturate(IniParams.Load(int2(11, 0)).x) : 1.0;
