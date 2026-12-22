@@ -134,7 +134,7 @@ def luz3(T,V,L,sa,jit,vis,n,act=None,rough=None,db=0.7,kspec=1.0):
                  f(float(os.environ.get('HROUGH','0.42')) if rough is None else rough,0),db,f(kspec,0),float(os.environ.get('HRK','1')),float(os.environ.get('HTRT','1')),float(os.environ.get('KTT','1')),float(os.environ.get('KABS','1'))).reshape(sh+(3,))
 # KTT = cuanta luz atraviesa los pelos, KABS = cuanto la tine la melanina: a contraluz el pelo marron oscuro de Messi salia rubio casi blanco (v36)
 def color_sol(L,sun=3.3):                                              # el color del sol de prev4.render (SUNC: segun la altura)
-    k=float(np.clip((np.degrees(np.arcsin(np.clip(L[1],-1,1)))-5)/55,0,1)); return ((np.array([1.0,0.86,0.70])*(1-k)+np.array([1.0,0.97,0.93])*k)*sun).astype(np.float32)
+    k=float(np.clip((np.degrees(np.arcsin(np.clip(L[1],-1,1)))-5)/55,0,1)); k=1.0 if os.environ.get('SOLBLANCO','0')=='1' else k; return ((np.array([1.0,0.86,0.70])*(1-k)+np.array([1.0,0.97,0.93])*k)*sun).astype(np.float32)
 # ---- cielo + rebotes en el pelo ----------------------------------------------------------------------------------------------------------
 class Rebote:
     """luz del cielo y rebote (pasto, camiseta, piel) que recibe el pelo: prev4.gi en NM puntos del peinado, en cada cuadro. Los rayos de prev4

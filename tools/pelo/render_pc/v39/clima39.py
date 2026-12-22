@@ -110,6 +110,9 @@ def GUION_(i,g,kl=0):
     if not no:                                              # (22/12) el aire apaga el sol bajo; tribuna y cielo iluminan mas la sombra
         q['atm']=C40.atm(el); SOL[0]*=q['atm']
         for k in ('SKYZ','SKYH','STANDS'): setattr(prev4,k,(getattr(prev4,k)*C40.CIELOK).astype(np.float32))
+    if float(E.get('ESTUDIO','0'))>0:                         # (22/12, videos de ejemplo de Agustin) luz de estudio: una sola luz blanda de costado y fondo negro, para comparar igual con igual
+        for k in ('SKYZ','SKYH','STANDS','GRASS'): setattr(prev4,k,(getattr(prev4,k).mean()*np.float32([1,1,1.04])*float(E['ESTUDIO'])).astype(np.float32))
+        sc.fondok=0.10
     if 'ENT' not in TMP: TMP['ENT']=C40.Entrecerrar(sc,g['FILL'])
     if kl==0:                                               # con sol de frente se entrecierran los ojos (en todas las fotos al sol lo hace); de noche, nublado o contraluz casi nada
         fr=float(np.clip(0.35+0.75*np.cos(np.radians(q['az']))*np.cos(np.radians(q['el'])),0,1)) if abs(q['az'])<110 else 0.0; TMP['ENT'](sc,float(E['ENTRE']) if 'ENTRE' in E else fr*(1-0.85*nb)*(1-0.7*no)+0.12,g['preparar_escena'])
