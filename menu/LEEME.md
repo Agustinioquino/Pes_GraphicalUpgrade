@@ -28,6 +28,6 @@ Comprobado el 22/12 contra los JSON de la vista previa (hechos con Python): igua
 
 ## Prueba de manejo (teclado, mouse y mando)
 
-`PES21Menu.exe --pagina <carpeta de la página en modo juego> --prueba <carpeta de salida>` con el juego abierto: toma el foco, manda cinco flechas y un clic a la página, espera 10 s por el mando, deja tres capturas (`1_antes.bmp`, `2_teclas.bmp`, `3_clic.bmp`) y cierra solo. En `PES21Menu.log` queda qué le llegó a la página, de quién era el foco y cuántos cuadros por segundo dibujó la página. Solo manda teclas si el foco es de su propia ventana.
+`PES21Menu.exe --pagina <carpeta de la página en modo juego> --prueba <carpeta de salida>` con el juego abierto: pone el juego al frente, toma el foco, manda cinco flechas y un clic a la página, espera 10 s por el mando, deja tres capturas (`1_antes.bmp`, `2_teclas.bmp`, `3_clic.bmp`) y cierra solo. En `PES21Menu.log` queda qué le llegó a la página, de quién era el foco y cuántos cuadros por segundo dibujó la página. Solo manda teclas si el foco es de su propia ventana.
 
 El árbol trae ahora un sexto dato por jugador, la promesa (cuenta propia, no del juego), para armar "Más prometedores" sin ninguna lista guardada.

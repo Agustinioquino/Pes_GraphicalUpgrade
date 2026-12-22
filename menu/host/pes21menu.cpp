@@ -20,9 +20,10 @@
 //   --sin-juego  no busca el juego: cubre el monitor principal (para probar con el escritorio detras)
 //   --foto    4 s despues de cargar la pagina guarda en ese archivo una captura de la zona del juego y cierra (para comprobar la
 //             transparencia sin que nadie mire; no muestra carteles)
-//   --prueba  prueba de manejo sin que nadie toque nada: toma el foco, manda cinco flechas del teclado y un clic del mouse a la
+//   --prueba  prueba de manejo sin que nadie toque nada: pone el juego al frente, despues toma el foco, manda cinco flechas del teclado y un clic del mouse a la
 //             pagina, espera 10 s por si alguien mueve el mando, guarda tres capturas en esa carpeta y cierra. La pagina anota en
-//             el registro cada tecla, clic y boton que le llega. Solo manda teclas si el foco es de esta ventana.
+//             el registro cada tecla, clic y boton que le llega. Solo manda teclas si el foco es de esta ventana. Al final le devuelve el
+//             frente a la ventana que lo tenia.
 // Registro: PES21Menu.log al lado del programa.
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00   // Windows 10
@@ -185,13 +186,15 @@ static std::string Quien(HWND h) {   // de quien es una ventana: titulo y clase
     if (!h) return "ninguna"; if (h == g_win) return "la del menu nuevo"; if (h == g_juego) return "la del juego";
     wchar_t t[128] = L"", c[128] = L""; GetWindowTextW(h, t, 128); GetClassNameW(h, c, 128); return "\"" + U(t) + "\" (" + U(c) + ")";
 }
-static void TomaFoco() {
-    const HWND antes = GetForegroundWindow(); Log("foco antes: %s", Quien(antes).c_str());
-    SetForegroundWindow(g_win); BringWindowToTop(g_win); SetFocus(g_win);
-    if (GetForegroundWindow() != g_win && antes) {   // Windows no deja robar el foco desde un programa de fondo: pedirlo prestado a la ventana que lo tiene
+static HWND g_frenteAntes = nullptr;
+static void AlFrente(HWND h) {   // pone una ventana al frente con el teclado
+    const HWND antes = GetForegroundWindow(); if (antes == h) return;
+    SetForegroundWindow(h);
+    if (GetForegroundWindow() != h && antes) {   // Windows no deja robar el foco desde un programa de fondo: pedirlo prestado a la ventana que lo tiene
         const DWORD suyo = GetWindowThreadProcessId(antes, nullptr), mio = GetCurrentThreadId();
-        if (suyo && suyo != mio && AttachThreadInput(mio, suyo, TRUE)) { SetForegroundWindow(g_win); BringWindowToTop(g_win); SetFocus(g_win); AttachThreadInput(mio, suyo, FALSE); Log("foco pedido prestado"); }
+        if (suyo && suyo != mio && AttachThreadInput(mio, suyo, TRUE)) { SetForegroundWindow(h); AttachThreadInput(mio, suyo, FALSE); Log("foco pedido prestado a %s", Quien(antes).c_str()); }
     }
+    if (h == g_win) { BringWindowToTop(g_win); SetFocus(g_win); }
 }
 static void Tecla(WORD vk, const char* nombre) {
     if (GetForegroundWindow() != g_win) { Log("NO mando la tecla %s: el foco es de %s", nombre, Quien(GetForegroundWindow()).c_str()); return; }
@@ -208,16 +211,18 @@ static void Clic(double fx_, double fy_) {   // un clic en esa parte de la venta
 static void PasoPrueba() {   // un paso cada 700 ms
     std::error_code ec; fs::create_directories(g_prueba, ec);
     const int p = g_paso++;
-    if (p == 1) { SetTimer(g_win, 3, 700, nullptr); Log("juego: %s, %s", g_juego && IsIconic(g_juego) ? "MINIMIZADO" : "sin minimizar", g_juego && IsWindowVisible(g_juego) ? "visible" : "no visible"); TomaFoco(); }
-    else if (p == 2) { Log("foco ahora: %s", Quien(GetForegroundWindow()).c_str()); Foto(g_prueba / L"1_antes.bmp"); }
-    else if (p == 3 || p == 4) Tecla(VK_DOWN, "abajo");
-    else if (p == 5) Tecla(VK_UP, "arriba");
-    else if (p == 6) Tecla(VK_RIGHT, "derecha");
-    else if (p == 7) Tecla(VK_LEFT, "izquierda");
-    else if (p == 9) { Log("juego despues de las teclas: %s", g_juego && IsIconic(g_juego) ? "MINIMIZADO" : "sin minimizar"); Foto(g_prueba / L"2_teclas.bmp"); }
-    else if (p == 10) Clic(0.11, 0.63);
-    else if (p == 13) { Foto(g_prueba / L"3_clic.bmp"); Log("espero 10 s por el mando"); }
-    else if (p >= 28) { KillTimer(g_win, 3); Log("foco al final: %s", Quien(GetForegroundWindow()).c_str()); DestroyWindow(g_win); }
+    // primero el juego al frente, como cuando se abre el menu jugando; despues el menu nuevo le saca el teclado
+    if (p == 1) { SetTimer(g_win, 3, 700, nullptr); g_frenteAntes = GetForegroundWindow(); Log("foco al empezar: %s", Quien(g_frenteAntes).c_str()); if (g_juego) AlFrente(g_juego); }
+    else if (p == 3) { Log("juego: %s, %s; foco: %s", g_juego && IsIconic(g_juego) ? "MINIMIZADO" : "sin minimizar", g_juego && IsWindowVisible(g_juego) ? "visible" : "no visible", Quien(GetForegroundWindow()).c_str()); AlFrente(g_win); }
+    else if (p == 4) { Log("foco ahora: %s", Quien(GetForegroundWindow()).c_str()); Foto(g_prueba / L"1_antes.bmp"); }
+    else if (p == 5 || p == 6) Tecla(VK_DOWN, "abajo");
+    else if (p == 7) Tecla(VK_UP, "arriba");
+    else if (p == 8) Tecla(VK_RIGHT, "derecha");
+    else if (p == 9) Tecla(VK_LEFT, "izquierda");
+    else if (p == 11) { Log("juego despues de las teclas: %s", g_juego && IsIconic(g_juego) ? "MINIMIZADO" : "sin minimizar"); Foto(g_prueba / L"2_teclas.bmp"); }
+    else if (p == 12) Clic(0.11, 0.63);
+    else if (p == 15) { Foto(g_prueba / L"3_clic.bmp"); Log("espero 10 s por el mando"); }
+    else if (p >= 30) { KillTimer(g_win, 3); Log("foco al final: %s", Quien(GetForegroundWindow()).c_str()); if (g_frenteAntes && IsWindow(g_frenteAntes) && g_frenteAntes != g_win) AlFrente(g_frenteAntes); DestroyWindow(g_win); }
 }
 
 // ---------- ventana ----------
