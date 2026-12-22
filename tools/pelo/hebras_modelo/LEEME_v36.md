@@ -80,3 +80,5 @@ Pedido de Agustin: "arregla esa linea del costado y a las cejas dale un poco mas
 | Cejas algo livianas | al sacar la barra oscura quedo solo piel debajo de los pelos | `nuca_tex36.py` (`CEJA_BASE` 0.45): base marron que sale de la densidad de los pelos, con la cola que se pierde. `CEJA_SA` 0.62 -> 0.75 |
 
 Hay que rehacer hebras, fisica y textura. Valores de movimiento: los mismos de v36b.
+
+Medido (festejo 4 s, p95 mm): frente 14.3, arriba adelante 11.1, al medio 12.4, coronilla 9.2, costados 2.1, borde 7.5 (igual que v36b). La raya no vuelve en movimiento (cuadro 87). Sin probar: la placa, video entero, viento y otros clips con estas hebras.
