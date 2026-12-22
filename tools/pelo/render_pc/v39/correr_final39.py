@@ -36,6 +36,7 @@ nom+='39b'; SIM=os.path.join(SAL,'sim_%s_%ss'%(nom,seg)); os.makedirs(SIM,exist_
 t=time.time()
 if not os.path.exists(os.path.join(SIM,'listo.txt')):
     subprocess.run([PY,os.path.join(AQUI,'fisica35.py'),SIM,seg],env=E,check=True); open(os.path.join(SIM,'listo.txt'),'w').write('ok'); print('FISICA en %.0f s'%(time.time()-t),flush=True)
+if os.environ.get('SOLO_FISICA')=='1': print('solo fisica: lista en',SIM,flush=True); sys.exit(0)      # deja la fisica hecha; otra corrida sin SOLO_FISICA dibuja
 t=time.time(); out=os.path.join(SAL,nom+'_final_render_mio.mp4'); V=[PY,os.path.join(AQUI,'fisica35_video.py'),SIM,out]; mp=os.path.join(SIM,'fr'); mk=os.path.join(SIM,'pw.txt')
 if os.path.exists(mp) and (open(mk).read() if os.path.exists(mk) else '')!=pw: os.rename(mp,mp+'_%d'%int(time.time()))          # cuadros de otro tamano: se guardan aparte
 open(mk,'w').write(pw)
