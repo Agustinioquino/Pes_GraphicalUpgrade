@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -37,3 +37,22 @@ jobs:
         with:
           name: PES21Menu
           path: build-menu/Release/PES21Menu.exe
+
+      # igual que la DLL de graficos: el programa queda en una rama aparte (los artefactos de Actions no siempre se pueden bajar)
+      - name: Publicar en la rama menu-build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path salida | Out-Null
+          Copy-Item build-menu/Release/PES21Menu.exe salida/
+          Copy-Item menu-build.log salida/
+          (Get-FileHash salida/PES21Menu.exe -Algorithm SHA256).Hash | Set-Content salida/PES21Menu.exe.sha256.txt
+          "$env:GITHUB_SHA" | Set-Content salida/commit.txt
+          cd salida
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          $dest = 'menu-build-' + $env:GITHUB_REF_NAME
+          git checkout -q -b $dest
+          git add -A
+          git commit -q -m "menu $env:GITHUB_SHA"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" $dest
