@@ -14,8 +14,10 @@
 #    112..119 cejas, 120..126 pestanas, 140..255 barba;
 #  - A = raiz a punta; R = 0 (sin el mod el VS del juego no las mueve);
 #  - normal = hacia donde el pelo ve el cielo, perpendicular a la fibra; la inclinacion propia de cada pelo (incl) gira el marco entero;
-#  - orden: tres tandas al azar (T0 cada tercer pelo) y dentro de cada una de adentro hacia afuera: la mezcla con transparencia queda bien armada y
-#    dibujar solo la primera tanda es un pelo mas ralo y parejo (para distancias).
+#  - TANDAS para la distancia (Agustin 22/12 05:15 local: "no son muchos triangulos?"): 0 = 1/8 de los pelos, 1 = otro 1/8, 2 = 1/4, 3 = 1/2, 4 = pelusa.
+#    Parejas en toda la cabeza (salteadas por cercania de la raiz). De cerca van todas; al alejarse la camara la DLL deja de dibujar tandas y
+#    pes_hairpx.hlsli ensancha las que quedan. La tanda viaja en la U del alfa (2 texeles por tanda, dentro de un cuadro opaco; 5 = siempre).
+#    Dentro de cada tanda, de adentro hacia afuera: la mezcla con transparencia queda bien armada.
 import sys, os, numpy as np, numba
 AQUI=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[AQUI,AQUI+'/../../ojos',AQUI+'/../../fox']
 import pelo_hijos as PH, pelo_luz_mov as PL, ftexio, fmdl
@@ -75,6 +77,12 @@ srgb=lambda c:np.where(c<=0.04045,c/12.92,((c+0.055)/1.055)**2.4); L=(srgb(bsm[.
 yy,xx=np.nonzero((sd<0.06)&(me>0.004)); lum=me[yy,xx]; o=np.argsort(lum); yy,xx,lum=yy[o],xx[o],lum[o]
 def punto(alb):
     j=np.clip(np.searchsorted(lum,alb)+g.integers(-3,4,len(alb)),0,len(lum)-1); return np.c_[(xx[j]*4+2)/w,(yy[j]*4+2)/h],lum[j]
+def tandas(R):
+    """tanda de cada pelo: en orden de cercania de las raices (curva Z de 1024 pasos) se reparten de a 8"""
+    q=np.clip((R-R.min(0))/max(np.ptp(R,axis=0).max(),1e-6)*1023,0,1023).astype(np.int64); z=np.zeros(len(R),np.int64)
+    for b_ in range(10):
+        for k_ in range(3): z|=((q[:,k_]>>b_)&1)<<(3*b_+k_)
+    o=np.argsort(z,kind='stable'); pos=np.empty(len(R),np.int64); pos[o]=np.arange(len(R)); c8=pos//8; pr=g.permuted(np.tile(np.arange(8),(c8.max()+1,1)),axis=1); return np.array([0,1,2,2,3,3,3,3])[pr[c8,pos%8]]
 a=alp[...,3].astype(np.float32)/255; H_,W_=a.shape; bl=32; ab=a[:H_//bl*bl,:W_//bl*bl].reshape(H_//bl,bl,W_//bl,bl).min((1,3)); jy,jx=np.unravel_index(ab.argmax(),ab.shape); UVA=np.array([(jx+0.5)*bl/W_,(jy+0.5)*bl/H_]); print('punto del alfa: uv %.4f %.4f, alfa minimo en 32x32 texeles %.3f'%(*UVA,ab.max())); assert ab.max()>0.985
 CL=dict(cabeza=(0,79),nuca=(80,111),cejas=(112,119),pestanas=(120,126),barba=(140,255)); partes={0:[],1:[],2:[]}; inf=[]; nid=0
 for d in G_:
@@ -101,13 +109,14 @@ for d in G_:
     Fa=[]; a0=np.arange(len(c)-1); a0=a0[ih[1:]==ih[:-1]]*2; F=np.empty((2*len(a0),3),np.int64); F[0::2]=np.c_[a0,a0+2,a0+1]; F[1::2]=np.c_[a0+1,a0+2,a0+3]
     Wn=Wc[ih,ij]; Wn=np.repeat(Wn if d['nm']=='cabeza' else loc(Wn,d['g']),2,0)
     capa=np.bincount(ih,np.linalg.norm(c-np.array([0,1.72,0.03]),axis=1))/cn+(0 if pel else np.bincount(ih,q6)/cn*0.02)
-    partes[d['g']].append(dict(V=P,N=N,T=TT,UV=np.repeat(UVA[None],len(P),0),UV2=np.repeat(uv2,2*cn,0),W=Wn,F=F,sid=sid+nid,C=C,hs=nid+np.arange(n),capa=capa,cn=cn,tn=np.full(n,3) if pel else g.integers(0,3,n),pel=np.full(len(P),pel))); nid+=n
+    tnd=np.full(n,4) if pel and d['g']==0 else (tandas(X[:,0]) if d['g']==0 else np.full(n,5)); UVt=np.repeat(UVA[None],len(P),0); UVt[:,0]+=np.repeat(tnd-2,2*cn)*2/W_
+    partes[d['g']].append(dict(V=P,N=N,T=TT,UV=UVt,UV2=np.repeat(uv2,2*cn,0),W=Wn,F=F,sid=sid+nid,C=C,hs=nid+np.arange(n),capa=capa,cn=cn,tn=tnd,pel=np.full(len(P),pel))); nid+=n
     print('%-8s %6d pelos, %.1f nodos por pelo, %d vertices, grupo %d, cielo p5 / p50 / p95 %s'%(d['nm'],n,cn.mean(),2*cn.sum(),d['g'],np.percentile(q6,[5,50,95]).round(2)))
 print('\n'.join(inf)); tot=0
 for gr,ps in partes.items():
     nb=len(F0.groups[gr]); A={k_:np.concatenate([p[k_] for p in ps]) for k_ in ('V','N','T','UV','UV2','W','sid','C','pel')}; base=np.cumsum([0]+[len(p['V']) for p in ps]); F=np.concatenate([p['F']+b_ for p,b_ in zip(ps,base)])
     hs,capa,cn,tn=(np.concatenate([p[k_] for p in ps]) for k_ in ('hs','capa','cn','tn')); st=np.r_[0,np.cumsum(2*cn)[:-1]]; o=np.lexsort((capa,tn)); ln=2*cn[o]; ne=np.r_[0,np.cumsum(ln)[:-1]]
-    ix=np.repeat(st[o]-ne,ln)+np.arange(ln.sum()); inv=np.empty(len(ix),np.int64); inv[ix]=np.arange(len(ix)); B={k_:v[ix] for k_,v in A.items()}; B['sid']=np.repeat(np.arange(len(o)),ln); F=inv[F]; B['F']=F[np.argsort(F.min(1),kind='stable')]
+    ix=np.repeat(st[o]-ne,ln)+np.arange(ln.sum()); inv=np.empty(len(ix),np.int64); inv[ix]=np.arange(len(ix)); B={k_:v[ix] for k_,v in A.items()}; B['sid']=np.repeat(np.arange(len(o)),ln); B['tn']=np.repeat(tn[o],ln); F=inv[F]; B['F']=F[np.argsort(F.min(1),kind='stable')]
     assert B['W'].shape[1]==nb and (B['F'].max(1)-B['F'].min(1)<=3).all() and (B['sid'][B['F'][:,0]]==B['sid'][B['F'][:,2]]).all()
-    np.savez(OUT+'/g%d.npz'%gr,**B); tot+=len(ix); print('grupo %d: %d vertices, %d triangulos; tanda 0 %.0f %%'%(gr,len(ix),len(F),100*(tn[o]==0).mean()))
+    np.savez(OUT+'/g%d.npz'%gr,**B); tot+=len(ix); print('grupo %d: %d vertices, %d triangulos; por tanda %s'%(gr,len(ix),len(F),np.bincount(B['tn'][F[:,0]],minlength=6)))
 print('TOTAL %d vertices'%tot)

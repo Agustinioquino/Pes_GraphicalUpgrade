@@ -32,7 +32,7 @@ static constexpr int kMaxDraws = 128, kVsCB = 14, kVsSRV = 16, kVB = 8, kRing = 
 static constexpr int kVsHi0 = 113, kVsHiN = 5;   // t113 fisica del pelo, t116 / t117 barba (pes_hairphys / pes_beard)
 struct OwnDraw {
     bool shell = false;
-    UINT cnt = 0, start = 0; INT base = 0;
+    UINT cnt = 0, start = 0; INT base = 0; ID3D11Buffer* mark = nullptr;   // mark: b12 del VS (sin referencia propia)
     ID3D11InputLayout* il = nullptr; ID3D11Buffer* vb[kVB] = {}; UINT str[kVB] = {}, off[kVB] = {};
     ID3D11Buffer* ib = nullptr; DXGI_FORMAT ibFmt = DXGI_FORMAT_UNKNOWN; UINT ibOff = 0; D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
     ID3D11VertexShader* vs = nullptr;
@@ -68,12 +68,51 @@ static double s_logT = 0;
 
 bool HairOwnOn() { return g_cfg.live[802][0] > 0.5f; }
 
-static ID3D11Buffer* ConstCB(float x) {
+static ID3D11Buffer* ConstCB(float x, float y = 1.0f) {
     D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    const float v[4] = { x, 0, 0, 0 }; D3D11_SUBRESOURCE_DATA sd{}; sd.pSysMem = v;
+    const float v[4] = { x, y, 0, 0 }; D3D11_SUBRESOURCE_DATA sd{}; sd.pSysMem = v;
     ID3D11Buffer* b = nullptr; if (FAILED(g_dev.dev->CreateBuffer(&bd, &sd, &b))) b = nullptr; return b;
 }
-ID3D11Buffer* HairOwnFlagCB() { return s_flagCB; }
+// (22/12 q6o44g, Agustin 05:15 local: "no son muchos triangulos?") MENOS PELOS DE LEJOS. El modelo de juego41.py trae los pelos en tandas parejas
+// (1/8, 1/8, 1/4, 1/2 y la pelusa) y cada malla dice su tanda en la cantidad de triangulos (1024 k + 256 + tanda). Segun los milimetros por
+// pixel de la cabeza mas cercana (0.45 o menos: todos; de ahi para lejos, la parte justa hasta 1 de cada 8) no se dibujan las tandas que
+// sobran en ninguna pasada, y pes_hairpx.hlsli ensancha las que quedan (b12.y = parte de los pelos): la tanda del limite entra o sale de a
+// poco, sin salto. En un corte de camara van todos hasta tener la medida nueva. x802 = 3: siempre todos (para comparar).
+static constexpr int kLodN = 57;                                     // parte = (8 + i) / 64
+static ID3D11Buffer* s_lodCB[2][kLodN] = {};                         // [marca de la pasada propia][parte]
+static std::atomic<int> s_lodI{kLodN - 1}; static int s_lodHold = 0, s_lodCut = 0; static std::atomic<int> s_lodCutSeen{0};
+static std::mutex s_lodMx; static int s_lodFrame = -1, s_lodLatch = kLodN - 1; static std::atomic<int> s_lodSkip{0};
+static int LodIdx() {                                                // la misma para todo el cuadro
+    std::lock_guard<std::mutex> lk(s_lodMx); const int f = PresentNo();
+    if (f != s_lodFrame) { s_lodFrame = f; s_lodLatch = CamCutPeek(s_lodCutSeen.load()) ? kLodN - 1 : s_lodI.load(); }
+    return s_lodLatch;
+}
+int HairLodTanda(UINT cnt) { const UINT t = cnt / 3; if (cnt % 3 || t < 256) return -1; const int m = (int)(t % 1024) - 256; return m < 5 ? (m >= 0 ? m : -1) : -1; }
+static bool LodOut(int t, float f) { return t == 1 ? f <= 0.125f : t == 2 ? f <= 0.25f : t == 3 ? f <= 0.5f : t == 4 ? f < 0.5f : false; }
+// dibujo del pelo en el G-buffer: true = esta tanda no va en este cuadro
+bool HairLodSkip(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    const int t = HairLodTanda(cnt); if (t < 0 || !HairOwnOn() || !s_psOk.load() || !HairStrandIsModel(c, cnt)) return false;
+    HeadStrandNote(c, cnt, start);
+    if (!LodOut(t, (8 + LodIdx()) / 64.0f)) return false;
+    s_lodSkip.fetch_add(1, std::memory_order_relaxed); return true;
+}
+// sombras del juego y su repeticion: ahi la cinta no se ensancha, asi que va el doble de pelos que en la imagen
+bool HairLodSkipShadow(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    const int t = HairLodTanda(cnt); if (t < 1 || !HairOwnOn() || !s_psOk.load()) return false;
+    const float f = (std::min)(1.0f, (8 + LodIdx()) / 32.0f); if (!LodOut(t, f)) return false;
+    return HeadStrandKnown(c, cnt, start);
+}
+ID3D11Buffer* HairOwnFlagCB(bool own) { ID3D11Buffer* b = s_lodCB[own ? 1 : 0][LodIdx()]; return b ? b : (own ? s_flagCB : s_zeroCB); }
+static void LodPresent() {
+    if (CamCutSince(s_lodCut)) s_lodHold = 8;
+    s_lodCutSeen.store(s_lodCut);
+    const float mm = HeadStrandMmPx();                               // -1 = no se sabe
+    int want = kLodN - 1;
+    if (mm > 0.0f && s_lodHold <= 0 && g_cfg.live[802][0] < 2.5f) want = std::clamp((int)std::ceil(64.0f * 0.45f / mm) - 8, 0, kLodN - 1);
+    if (s_lodHold > 0) s_lodHold--;
+    const int cur = s_lodI.load(); static int s_tick = 0; s_tick++;
+    s_lodI.store(want >= cur ? want : ((s_tick & 1) ? cur - 1 : cur));   // sube en seguida, baja de a poco (medio segundo o mas)
+}
 
 static ID3D11Buffer* CopyBuf(ID3D11DeviceContext* c, ID3D11Buffer* src, ID3D11Buffer*& dst, UINT& dstSize) {
     if (!src || !g_dev.dev) return nullptr;
@@ -110,7 +149,8 @@ static void EnsureOwn() {
     if (!s_rs) { D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE;
         g_dev.dev->CreateRasterizerState(&rd, &s_rs); }
     if (!s_flagCB) s_flagCB = ConstCB(1.0f);
-    if (!s_zeroCB) s_zeroCB = ConstCB(0.0f);
+    if (!s_zeroCB) s_zeroCB = ConstCB(0.0f, 0.0f);
+    for (int k = 0; k < 2; k++) for (int i = 0; i < kLodN; i++) if (!s_lodCB[k][i]) s_lodCB[k][i] = ConstCB((float)k, (8 + i) / 64.0f);   // (22/12) parte de los pelos
     s_psOk.store(s_ps[0] && s_ps[1] && s_bs && s_dssOff && s_rs && s_flagCB && s_zeroCB);
 }
 
@@ -144,7 +184,7 @@ bool HairOwnArm(ID3D11DeviceContext* c, UINT cnt, UINT start, INT base, bool she
     if (L.n >= kMaxDraws) { s_full.fetch_add(1, std::memory_order_relaxed); return false; }
     OwnDraw& d = L.d[L.n];
     d.ReleaseRefs();
-    d.shell = shell; d.cnt = cnt; d.start = start; d.base = base;
+    d.shell = shell; d.cnt = cnt; d.start = start; d.base = base; d.mark = HairOwnFlagCB(true);
     c->IAGetInputLayout(&d.il);
     c->IAGetVertexBuffers(0, kVB, d.vb, d.str, d.off);
     c->IAGetIndexBuffer(&d.ib, &d.ibFmt, &d.ibOff);
@@ -273,7 +313,7 @@ bool HairOwnBind(ID3D11DeviceContext* c, int i, UINT& cnt, UINT& start, INT& bas
     c->VSSetShader(d.vs, nullptr, 0);
     ID3D11Buffer* cb[kVsCB] = {}; for (int k = 0; k < kVsCB; k++) cb[k] = d.cbUsed[k] ? d.cbCopy[k] : nullptr;
     c->VSSetConstantBuffers(0, kVsCB, cb);
-    c->VSSetConstantBuffers(12, 1, &s_flagCB);   // la misma marca que en el G-buffer: la misma cobertura en pes_hairpx
+    { ID3D11Buffer* fb = d.mark ? d.mark : s_flagCB; c->VSSetConstantBuffers(12, 1, &fb); }   // la misma marca que en el G-buffer: la misma cobertura y los mismos pelos en pes_hairpx
     c->VSSetShaderResources(0, kVsSRV, d.vsSrv);
     c->VSSetShaderResources(kVsHi0, kVsHiN, d.vsHi);
     { ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->VSSetShaderResources(120, 1, &prm); }
@@ -304,7 +344,7 @@ void HairOwnEnd(ID3D11DeviceContext* c, int drawn) {
 // Present: fila 803 (informativa) y registro cada 30 s
 void HairOwnPresent() {
     float* R = g_cfg.live[803];
-    R[0] = (HairOwnOn() && Now() - s_lastDraw.load() < 0.5) ? 1.0f : 0.0f; R[1] = Now() < s_blockUntil.load() ? 1.0f : 0.0f; R[2] = R[3] = 0.0f;
+    R[0] = (HairOwnOn() && Now() - s_lastDraw.load() < 0.5) ? 1.0f : 0.0f; R[1] = Now() < s_blockUntil.load() ? 1.0f : 0.0f; LodPresent(); R[2] = (8 + s_lodI.load()) / 64.0f; R[3] = HeadStrandMmPx();   // z = parte de los pelos que se dibuja, w = mm por pixel
     double t = Now();
     if (t - s_logT > 30.0) { s_logT = t;
         int a = s_capt.exchange(0), v = s_skipView.exchange(0), f = s_full.exchange(0), l = s_late.exchange(0), d = s_drawn.exchange(0), lo = s_lost.exchange(0);

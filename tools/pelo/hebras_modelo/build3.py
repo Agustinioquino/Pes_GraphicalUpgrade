@@ -53,15 +53,19 @@ def color(D,g):
     _col[id(D)]=C; return C
 jobs=[]         # (datos, desde, hasta, grupo de huesos)
 MAXI=65520      # (v7) el juego guarda la cantidad de indices de cada malla en 16 bits: con mas de 65535 dibuja solo el resto (se veia un 20 % del pelo)
+MARCA=256       # (22/12) mallas de juego41.py por tanda t (0..4): triangulos = 1024 k + 256 + t (se completa con triangulos vacios): asi la DLL sabe que tanda
+# es cada dibujo sin tablas aparte y puede saltearla de lejos (hairown.cpp HairLodTanda). Tanda 5 = siempre (cejas, pestanas): nunca 256..260.
 def partir(D,g):
+    tn=D.get('tn'); maxi=MAXI if tn is None else (21*1024+MARCA)*3
     nv=len(D['V']); f0=np.sort(D['F'][:,0]); c=0
     while c<nv:
         e=min(c+MAXV,nv); base=np.searchsorted(f0,c)
+        if tn is not None: e=min(e,c+int(np.searchsorted(tn[c:],tn[c],side='right')))
         while True:
             if e<nv:
                 while D['sid'][e]==D['sid'][e-1]: e-=1
-            if (np.searchsorted(f0,e)-base)*3<=MAXI: break
-            e=int(f0[base+MAXI//3])
+            if (np.searchsorted(f0,e)-base)*3<=maxi: break
+            e=int(f0[base+maxi//3])
         assert e>c; jobs.append((D,c,e,g)); c=e
 partir(main,0); partir(brow,1)
 if LISTO: partir(lashm,2)
@@ -81,6 +85,8 @@ open(OUT+'/_tmp.fmdl','wb').write(E.bytes()); F=fmdl.Fmdl(OUT+'/_tmp.fmdl'); M=s
 new={}; chk=[]
 for (D,a,z,g),mi in zip(jobs,ids):
     nc=z-a; fs=D['F']; sel=(fs[:,0]>=a)&(fs[:,0]<z); Fc=fs[sel]-a; assert Fc.min()>=0 and Fc.max()<nc
+    if D.get('tn') is not None:
+        t_=int(D['tn'][a]); assert (D['tn'][a:z]==t_).all(); n_=len(Fc); q_=(MARCA+t_-n_)%1024 if t_<5 else (1 if 0<=n_%1024-MARCA<5 else 0)*8; Fc=np.vstack([Fc,np.zeros((q_,3),Fc.dtype)]); assert len(Fc)*3<=65535 and (len(Fc)%1024-MARCA==t_ if t_<5 else not 0<=len(Fc)%1024-MARCA<5)
     streams=[]
     for si,st in enumerate(M['streams']):
         raw=np.zeros((nc,st['stride']),np.uint8); raw[:]=st['raw'][0]; streams.append(dict(st,raw=raw,moff=10**9+mi*10+si))

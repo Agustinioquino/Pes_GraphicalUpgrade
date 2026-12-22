@@ -34,7 +34,10 @@ float3 PesHpxViewToWorld(float3 dV)   // direccion en la vista de la camara -> m
 // (20/12 q6o44g) marca de la pasada propia del pelo por dibujo (la enlaza hooks.cpp solo en el dibujo guardado; sin enlazar vale 0)
 cbuffer PESHairOwnMark : register(b12) { float4 g_pesHoMark; }
 // cp = posicion de recorte (x, y, z, w); tV = costado de la cinta (vista), bV = largo de la hebra (vista); devuelve el factor de cobertura
-float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col)
+// uA = U del alfa: en el modelo de juego41.py dice la TANDA del pelo (0..4; 5 = siempre). (22/12, Agustin: "no son muchos triangulos?") De lejos
+// la DLL dibuja solo una parte de los pelos (g_pesHoMark.y, hairown.cpp LodIdx): los que quedan se ensanchan para tapar lo mismo y la tanda del
+// limite se afina hasta desaparecer (sin salto).
+float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col, float uA)
 {
   if (!(col.z > 0.002 && col.z < 0.25)) return 1.0;
   float4 P646 = IniParams.Load(int2(646, 0));
@@ -58,6 +61,12 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
   float dNT = abs(dot(nObj, tObj.xyz)) * rsqrt(max(dot(nObj, nObj) * dot(tObj.xyz, tObj.xyz), 1e-12));
   float hw = dNT < 0.465 ? max((dNT - 0.10) / 0.35, 0.015) * 0.18e-3
            : (pelV ? 0.0235e-3 : 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w))));
+  float lodF = g_pesHoMark.y;
+  if (dNT < 0.465 && lodF > 0.01 && lodF < 0.999 && !pelV) {
+    int tn = (int)round(uA * 1024.0) - 246;                  // punto opaco del alfa: u 496/2048, 2 texeles por tanda
+    float wL = tn <= 0 ? 1.0 : tn == 1 ? saturate(lodF * 8.0 - 1.0) : tn == 2 ? saturate(lodF * 4.0 - 1.0) : tn == 3 ? saturate(lodF * 2.0 - 1.0) : 1.0;
+    if (tn >= 0 && tn <= 3) hw *= wL / lodF;
+  }
   float2 sB = PesHpxD(bV, cp, hv);
   float lB = length(sB);
   if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro

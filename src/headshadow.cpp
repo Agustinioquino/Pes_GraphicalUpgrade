@@ -188,6 +188,8 @@ bool HeadStrandKnown(ID3D11DeviceContext* c, UINT cnt, UINT start) {
     const uint64_t k = StrandKey(c, cnt, start); return k && s_strandKeys[k & 255].load(std::memory_order_relaxed) == k;
 }
 int HeadStrandMask() { return s_strandMask.load(std::memory_order_relaxed); }
+static std::atomic<float> s_strandMm{-1.0f};   // milimetros por pixel en la cabeza con hebras mas cercana (-1 = no se sabe)
+float HeadStrandMmPx() { return s_strandMm.load(std::memory_order_relaxed); }
 static bool StrandChar(uint32_t id) { return id == 7511; }   // jugadores con modelo de hebras (cara 7511). Si no aparece en la tabla: todas las cajas
 int HeadShadowSlotCascade(int i) { return (i >= 0 && i < kHsSlots) ? s_slotCas[i].load(std::memory_order_relaxed) : -1; }
 
@@ -195,6 +197,22 @@ int HeadShadowSlotCascade(int i) { return (i >= 0 && i < kHsSlots) ? s_slotCas[i
 // composicion lleva cada punto al mundo con la camara de SU cuadro). Vale de dia y de noche, con o sin sombra por personaje
 static bool CapsOn() { const float* K = g_cfg.live[kCapRowUser]; return (K[0] == 0.0f && K[1] == 0.0f && K[2] == 0.0f && K[3] == 0.0f) || K[0] > 0.5f; }
 bool CapsWantsHead() { return CapsOn() || g_cfg.live[kHsRowUser][0] > 0.5f; }
+// (22/12 q6o44g) a que distancia se ve el pelo de hebras: decide cuantos pelos se dibujan (hairown.cpp). Vale con o sin sombras
+static void StrandDistPresent() {
+    float mm = -1.0f; std::vector<float> S; int sf = -1;
+    if (NamedCBRead("SceneCB", S, &sf) && S.size() >= 88 && NamedAge("SceneCB") <= 3 && g_bbH > 0 && fabsf(S[21]) > 1e-3f) {
+        static CharInfo ci[kCharSlots]; static bool alive[kCharSlots]; CharSnapshot(ci, alive); const float* eye = &S[80];
+        for (int sl = 0; sl < kCharSlots; sl++) {
+            if (!alive[sl] || !ci[sl].node || !StrandChar(ci[sl].id)) continue;
+            float p[3], hw[3]; if (!CharNodeWorldPos(ci[sl].node, p)) { mm = -1.0f; break; }
+            p[1] += 1.62f; float m = 1.2f;                           // sin esqueleto al dia: 1.2 m mas cerca, por las dudas
+            if (ExprHeadOfNode(ci[sl].node, hw, 0.3)) { const float dx = hw[0] - p[0], dy = hw[1] - p[1], dz = hw[2] - p[2]; if (dx * dx + dy * dy + dz * dz < 2.4f * 2.4f) { p[0] = hw[0]; p[1] = hw[1]; p[2] = hw[2]; m = 0.12f; } }
+            const float dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2], d = (std::max)(sqrtf(dx * dx + dy * dy + dz * dz) - m, 0.05f);
+            const float q = 2000.0f * d / (fabsf(S[21]) * (float)g_bbH); if (mm < 0.0f || q < mm) mm = q;
+        }
+    }
+    s_strandMm.store(mm, std::memory_order_relaxed);
+}
 static int s_capN = 0, s_capHead = 0;
 static void CapsulesPresent() {
     float* I = g_cfg.live[kCapRowInfo]; I[0] = I[1] = I[2] = I[3] = 0.0f; s_capN = 0; s_capHead = 0;
@@ -241,6 +259,7 @@ void HeadShadowPresent() {
     for (int i = 0; i < kHsSlots; i++) g_cfg.live[kHsRowHead + i][3] = 0.0f;
     CascadeRead();
     CapsulesPresent();
+    StrandDistPresent();
     { static int s_domLogF = 0; const int pf = PresentNo();   // (13/12) mapa de opacidad de las cejas: dibujos cada ~10 s
       if (pf - s_domLogF >= 600) { const int hd = HeadHairDomTakeDraws(); if (hd > 0) Log("pelo con hebras: mapa de opacidad de 4 capas: %d dibujos en %d cuadros, x721 %.2f", hd, pf - s_domLogF, g_cfg.live[721][0]); }
       if (pf - s_domLogF >= 600) { const int dn = HeadDomTakeDraws(); if (dn > 0 || s_domRTV) Log("cejas: mapa de opacidad: %d dibujos en %d cuadros (%.1f por cuadro), x630 %.0f", dn, pf - s_domLogF, s_domLogF ? (float)dn / (float)(pf - s_domLogF) : 0.0f, g_cfg.live[630][0]); s_domLogF = pf; } }
