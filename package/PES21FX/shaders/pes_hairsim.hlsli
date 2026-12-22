@@ -40,7 +40,7 @@ float HsActivity(HsEnv E) {
 #endif
 void HsStep(HsStrand S, HsEnv E, bool reset) {
   float3 x0[HS_M], X[HS_M], FN[HS_M], e0[HS_M], ec[HS_M], th[HS_M]; float L[HS_M], ss[HS_M], ms[HS_M], ex[HS_M], expo[HS_M];
-  int n = (int)S.n, J = n - 1, j, k; float idt = 1.0 / E.dt, idt2 = idt * idt;
+  float fl = E.flip > 0.5 ? -1.0 : 1.0, sr = E.rev > 0.5 ? -1.0 : 1.0; int n = (int)S.n, J = n - 1, j, k; float idt = 1.0 / E.dt, idt2 = idt * idt;
   HS_LOOP for (k = 0; k < n; k++) { float4 q = HS_NODE(S.first + k); x0[k] = q.xyz; expo[k] = q.w; ms[k] = 0.0; }
   float cum = 0.0; ss[0] = 0.0;
   HS_LOOP for (j = 0; j < J; j++) { float3 d = x0[j + 1] - x0[j]; float l = max(length(d), 1e-6); L[j] = l; e0[j] = d * (1.0 / l); cum += l; ss[j + 1] = cum / S.Lt; ms[j] += 0.5 * l; ms[j + 1] += 0.5 * l; }
@@ -51,10 +51,10 @@ void HsStep(HsStrand S, HsEnv E, bool reset) {
     th[j] = q.th; ex[j] = q.ex; c = c + th[j]; ec[j] = HsRod(c, e0[j]); X[j + 1] = X[j] + ec[j] * (L[j] * (1.0 + ex[j])); }
   float3 gL = HsRotT(E.h1, kHsG0);
   HS_LOOP for (k = 0; k < n; k++) {
-    HsState q = HS_STATE(S.first + k); float3 Vr = reset ? float3(0.0, 0.0, 0.0) : (X[k] - q.xp) * idt; q.xp = X[k]; HS_STATE(S.first + k) = q;
+    HsState q = HS_STATE(S.first + k); float3 Vr = reset ? float3(0.0, 0.0, 0.0) : (X[k] - q.xp) * (idt * fl); q.xp = X[k]; HS_STATE(S.first + k) = q;
     float3 wm = HsToW(E.h0, x0[k]), wc = HsToW(E.h1, x0[k]), wp = HsToW(E.h2, x0[k]);
     float3 aL = HsRotT(E.h1, (wp - wc * 2.0 + wm) * idt2), vL = HsRotT(E.h1, (wp - wm) * (0.5 * idt));
-    float3 air = (HsRotT(E.h1, HsWind(E, wc, S.phc, S.phz, S.flf)) - vL - Vr) * expo[k]; float3 T = ec[min(k, J - 1)]; air = air - T * (0.75 * dot(air, T));   // solo el aire de costado
+    float3 air = (HsRotT(E.h1, HsWind(E, wc, S.phc, S.phz, S.flf)) - vL * sr - Vr) * expo[k]; float3 T = ec[min(k, J - 1)]; air = air - T * (0.75 * dot(air, T));   // solo el aire de costado
     FN[k] = (gL - aL + air * (S.kws * (0.6 + 0.25 * length(air)) * ss[k])) * ms[k]; }
   // cuanto se hundio o se alejo la punta del peinado
   float3 dt3 = X[J] - x0[J]; float3 n0 = normalize(x0[0] - float3(0.0, 1.72, 0.06)); float u = dot(dt3, S.nt);
@@ -64,7 +64,7 @@ void HsStep(HsStrand S, HsEnv E, bool reset) {
   HS_LOOP for (j = J - 1; j >= 0; j--) {        // de la punta a la raiz: momento de todo lo que cuelga, menos el que el peinado ya aguanta
     A = A + cross(X[j + 1], FN[j + 1]); B = B + FN[j + 1]; A0 = A0 + cross(x0[j + 1], kHsG0) * ms[j + 1]; mc += ms[j + 1];
     float3 M = HsPerp(A - cross(X[j], B) - (A0 - cross(x0[j], kHsG0 * mc)), e0[j]); float sj = ss[j];
-    HsState q = HS_STATE(S.first + j);
+    HsState q = HS_STATE(S.first + j); q.om = q.om * fl; q.vx = q.vx * fl;                    // al cambiar de sentido el pelo desanda lo que hizo
     // estiramiento de la onda (hasta 4 %)
     float cj = 0.04 * ss[j + 1] * ss[j + 1] * S.lenF + 1e-4, wa2 = 9.81 / (cj * max(L[j], 1e-4));
     q.vx = (q.vx + E.dt * (dot(B - kHsG0 * mc, ec[j]) / max(mc, 1e-9) / max(L[j], 1e-4) - wa2 * q.ex)) / (1.0 + 2.0 * sqrt(wa2) * E.dt + wa2 * E.dt * E.dt); q.ex = clamp(q.ex + E.dt * q.vx, -0.02, 0.04);

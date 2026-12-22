@@ -661,12 +661,12 @@ int GaniCount(); const char* GaniName(int clip); const char* GaniAskBone(int b);
 // vuelve a escribir el esqueleto como antes.
 constexpr int kExprBones = 33;   // kDef[0..32] de exprbones.cpp (mandibula..ojos); dsk_* / sk_head / sk_neck siguen por el esqueleto
 struct ExprCharPose {
-    bool ok = false; unsigned frame = 0; uint32_t pid = 0; const void* skel = nullptr;
+    bool ok = false; unsigned frame = 0; uint32_t pid = 0; const void* skel = nullptr; double rpl = 0; bool rplOk = false;   // (22/12) cursor de la repeticion (cuadros) cuando se tomo esta pose
     bool worldOk = false; float W[12] = {};   // modelo -> mundo del nodo (CharNodeMatrix)
     float headT[3] = {}, headQ[4] = {}, headRestT[3] = {}, headRestQ[4] = {};   // sk_head actual y de reposo (espacio del modelo)
     struct Bone { bool has = false, moved = false, hasZ = false; float bq[4] = {}, bt[3] = {}, nq[4] = {}, nt[3] = {}, rq[4] = {}, rt[3] = {}, zq[4] = {}, zt[3] = {}; } b[kExprBones];   // base (juego) / nuevo (mod) / reposo / (08/11 g) cara neutra de este jugador llevada a la cabeza de ahora (hasZ)
 };
-int ExprBonesPoses(ExprCharPose* out, int max); extern std::atomic<int> g_hairStrandFrame; void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, double clk); void HairSimReload();   // (22/12 q6o44g) movimiento del pelo en vivo (hairsim.cpp, fila 806 z)
+int ExprBonesPoses(ExprCharPose* out, int max); extern std::atomic<int> g_hairStrandFrame; void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, double clk); void HairSimReload(); float MuscleClkRate(); bool ReplayCursor(double* pos);   // (22/12 q6o44g) movimiento del pelo en vivo (hairsim.cpp, fila 806 z)
 const char* ExprBoneName(int d);   // (14/12 tc7k1c) exprbones.cpp
 // (14/12 tc7k1c) debugvista.cpp: cartel con texto de las vistas de depuracion (leyenda, numeros del cuadro, % de pantalla de cada color) y tabla de los huesos de la cara
 bool DebugVistaWanted(); void DebugVistaDraw(bool menuOpen); void DebugVistaPresent(ID3D11Texture2D* frame); std::string DebugVistaText(); std::string DebugVistaExprHeader(); std::string DebugVistaExprRow();

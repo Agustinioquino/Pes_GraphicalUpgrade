@@ -33,6 +33,18 @@
 #include <tlhelp32.h>
 
 namespace fx {
+// (22/12 q6o44g) cursor del visor de repeticiones para el pelo en vivo (hairsim_pose.h Track): +0x14 = posicion en cuadros, con decimales en camara
+// lenta; da la vuelta al llegar al largo del anillo (+0x23a), asi que se lleva la cuenta corrida. Vale la linea que se movio ultima
+static std::atomic<double> s_curPos{0.0}; static std::atomic<unsigned long long> s_curMs{0};
+bool ReplayCursor(double* pos) { *pos = s_curPos.load(std::memory_order_relaxed); const unsigned long long t = s_curMs.load(std::memory_order_relaxed); return t != 0 && GetTickCount64() - t < 300; }
+static void ReplayCursorNote(const void* line) {      // hilo del juego (hk_rpl)
+    struct L4 { const void* o; float p; }; static L4 s_l[4] = {}; static int s_nx = 0; static const void* s_sel = nullptr;
+    __try {
+        const float p = *(const float*)((const char*)line + 0x14); const int n = *(const unsigned short*)((const char*)line + 0x23a); if (!(p > -1e6f && p < 1e6f) || n < 2) return;
+        L4* q = nullptr; for (L4& e : s_l) if (e.o == line) q = &e; if (!q) { q = &s_l[s_nx]; s_nx = (s_nx + 1) & 3; q->o = line; q->p = p; }
+        double d = (double)p - q->p; if (d > n * 0.5) d -= n; else if (d < -n * 0.5) d += n; q->p = p; if (fabs(d) > 1e-4) s_sel = line;
+        if (line == s_sel) { s_curPos.store(s_curPos.load(std::memory_order_relaxed) + d, std::memory_order_relaxed); s_curMs.store(GetTickCount64(), std::memory_order_relaxed); }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {} }
 
 std::atomic<int> g_simTick{-1};   // (12/11) tick del partido para el desgaste real (pitchwear.cpp), lo escribe hk_rel al final de cada tick
 std::atomic<unsigned long long> g_replayMs{0};   // (12/11 16:45) visor de repeticiones reproduciendo (ver hk_rpl)
@@ -146,6 +158,7 @@ float hk_rpl(void* obj, unsigned pad, unsigned char p3) {
     __try { if (obj && *(const int*)obj == 5) {
         pre = *((const unsigned char*)obj + 0xc);
         if (!v2) { g_replayMs.store(GetTickCount64(), std::memory_order_relaxed); g_replayPlay.fetch_add(1, std::memory_order_relaxed); }   // y448 0: como antes
+        if (RepeticionLineOk(obj)) ReplayCursorNote(obj);
         if (RepeticionLineOk(obj)) g_replayCallMs.store(GetTickCount64(), std::memory_order_relaxed);   // (14/11 n) solo el visor de repeticiones
         const unsigned cur = *(const unsigned*)((const char*)obj + 0x14), stp = *(const unsigned*)((const char*)obj + 0x18);
         const bool mv = RplCursorMoved(obj, cur) || (stp & 0x7fffffffu) != 0u;

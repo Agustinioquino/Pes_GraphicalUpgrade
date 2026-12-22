@@ -11,5 +11,5 @@ struct HsStrand {            // 28 datos por hebra (112 bytes)
   float flf; float lenF; float2 pad; };
 struct HsState { float3 th; float ex; float3 om; float vx; float3 to; float pad; float3 xp; float pad2; };   // 64 bytes por nodo (el tramo j vive en el nodo j)
 struct HsHead { float3 r0; float3 r1; float3 r2; float3 p; };                                                  // cabeza -> mundo (filas y corrimiento)
-struct HsEnv { HsHead h0; HsHead h1; HsHead h2; float3 wdir; float wbase; float wgust; float wturb; float t; float dt; float zk; float mem; float calm; };
+struct HsEnv { HsHead h0; HsHead h1; HsHead h2; float3 wdir; float wbase; float wgust; float wturb; float t; float dt; float zk; float mem; float calm; float rev; float flip; };   // rev = la repeticion va para atras, flip = recien cambio de sentido
 #endif

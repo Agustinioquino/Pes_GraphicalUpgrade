@@ -2155,7 +2155,7 @@ static void Publish(Skel& S, unsigned fr) {
     const bool pal = g_cfg.optExprPalette;
     if (!S.cur[D_HEAD]) return;
     Xf hc; if (!ReadXf(S.cur[D_HEAD], hc)) return;
-    P.frame = fr; P.pid = S.pKnown ? S.pid : 0; P.skel = S.skel;
+    P.frame = fr; P.pid = S.pKnown ? S.pid : 0; P.skel = S.skel; P.rplOk = ReplayCursor(&P.rpl);
     memcpy(P.headT, hc.t, sizeof P.headT); memcpy(P.headQ, hc.q, sizeof P.headQ); memcpy(P.headRestT, S.rest[D_HEAD].t, sizeof P.headRestT); memcpy(P.headRestQ, S.rest[D_HEAD].q, sizeof P.headRestQ);
     P.worldOk = S.node && CharNodeMatrix(const_cast<void*>(S.node), P.W);
     float hr[4]; { float c[4]; QConj(S.rest[D_HEAD].q, c); QMul(hc.q, c, hr); }   // (08/11 g) cabeza actual * reposo^-1 (como Neutral)

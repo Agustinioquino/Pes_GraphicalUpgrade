@@ -579,6 +579,7 @@ static float s_slotTv[kCharSlots] = {};   // (26/10) variante de los personajes 
 // musculos en el ultimo cuadro (para la prueba Debug de piernas): 0 reloj real (sin reloj del juego), 1 partido, 2 repeticion (esqueleto movido),
 // 3 cuadro a mano, 4 quieto (x del reloj quieta y esqueleto sin moverse: todo congelado), 5 repeticion para atras
 static int s_clkMode = -1; static float s_clkDt = 0.0f, s_clkZRate = 1.0f;
+float MuscleClkRate() { return s_clkMode == 5 ? -s_clkZRate : s_clkMode == 2 ? s_clkZRate : 1.0f; }   // (22/12 q6o44g) ritmo de la repeticion con signo, para el pelo (hairsim.cpp)
 static void LegMoments(float dt);   // (08/11) apoyo / empuje / frenada / patada / salto / caida por pierna (mas abajo)
 static void LegSprings(float dt);   // (20/12) rebote de la pierna (mas abajo)
 static void UpdateDynamics() {
