@@ -666,7 +666,7 @@ struct ExprCharPose {
     float headT[3] = {}, headQ[4] = {}, headRestT[3] = {}, headRestQ[4] = {};   // sk_head actual y de reposo (espacio del modelo)
     struct Bone { bool has = false, moved = false, hasZ = false; float bq[4] = {}, bt[3] = {}, nq[4] = {}, nt[3] = {}, rq[4] = {}, rt[3] = {}, zq[4] = {}, zt[3] = {}; } b[kExprBones];   // base (juego) / nuevo (mod) / reposo / (08/11 g) cara neutra de este jugador llevada a la cabeza de ahora (hasZ)
 };
-int ExprBonesPoses(ExprCharPose* out, int max);
+int ExprBonesPoses(ExprCharPose* out, int max); extern std::atomic<int> g_hairStrandFrame; void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, double clk); void HairSimReload();   // (22/12 q6o44g) movimiento del pelo en vivo (hairsim.cpp, fila 806 z)
 const char* ExprBoneName(int d);   // (14/12 tc7k1c) exprbones.cpp
 // (14/12 tc7k1c) debugvista.cpp: cartel con texto de las vistas de depuracion (leyenda, numeros del cuadro, % de pantalla de cada color) y tabla de los huesos de la cara
 bool DebugVistaWanted(); void DebugVistaDraw(bool menuOpen); void DebugVistaPresent(ID3D11Texture2D* frame); std::string DebugVistaText(); std::string DebugVistaExprHeader(); std::string DebugVistaExprRow();
@@ -815,7 +815,7 @@ bool SkinOwnOn(); ID3D11ShaderResourceView* SkinOwnGet(const std::string& id); v
 bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, int kind, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c); void HairGeoDrawn(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
-enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGzHairOwn, kGpuZoneN };
+enum { kGzSSSS, kGzGTAO, kGzSSGI, kGzLightMeter, kGzBody, kGzPitchWear, kGzGrass, kGzFaceGen, kGzCarasHd, kGzRing, kGzFrameCopy, kGzOverlay, kGzGlass, kGzHairOwn, kGzHairSim, kGpuZoneN };
 void GpuMeterHookDevice(ID3D11Device* d); void GpuMeterPresent(); std::string GpuMeterSummary(); void GpuMeterCrashInfo(FILE* f, EXCEPTION_POINTERS* ep);
 int GpuZoneBegin(ID3D11DeviceContext* c, int zone); void GpuZoneEnd(ID3D11DeviceContext* c, int idx);
 // (13/11) perfil por shader (gpumeter.cpp); (13/11 v3) con cadena de marcas por contexto (listas diferidas incluidas)

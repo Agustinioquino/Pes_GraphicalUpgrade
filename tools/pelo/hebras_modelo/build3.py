@@ -92,10 +92,17 @@ for (D,a,z,g),mi in zip(jobs,ids):
         raw=np.zeros((nc,st['stride']),np.uint8); raw[:]=st['raw'][0]; streams.append(dict(st,raw=raw,moff=10**9+mi*10+si))
     def put(usage,val):
         vf=[v for v in M['vfs'] if v['usage']==usage][0]; streams[vf['s']]['raw'][:,vf['voff']:vf['voff']+sp.SIZE[vf['fmt']]]=sp.encode(vf,val)
-    W=D['W'][a:z]; o=np.argsort(-W,1)[:,:4]; w4=np.take_along_axis(W,o,1); w4=w4/w4.sum(1,keepdims=True); wq=np.rint(w4*255).astype(int); wq[:,0]+=255-wq.sum(1); o=np.where(wq>0,o,0)
-    assert (wq>=0).all() and (wq.sum(1)==255).all() and o.max()<len(F0.groups[g])
-    put(0,D['V'][a:z]); put(2,np.hstack([D['N'][a:z],np.ones((nc,1))])); put(14,D['T'][a:z]); put(3,color(D,g)[a:z]); put(1,wq.astype(float)); put(7,o.astype(float)); put(8,D['UV'][a:z]); put(9,D['UV2'][a:z])
-    new[mi]=(nc,Fc,streams); chk.append((mi,D,a,z,Fc,g))
+    W=D['W'][a:z]; o=np.argsort(-W,1)[:,:4]; w4=np.take_along_axis(W,o,1); nod=D['nod'][a:z] if 'nod' in D else np.zeros(nc,np.int32)
+    w4[nod>0,2:]=0                                                         # (22/12) pelo que se mueve en vivo: hasta 2 huesos (el tercero pesaba menos de 3 %)
+    w4=w4/w4.sum(1,keepdims=True); wq=np.rint(w4*255).astype(int); wq[:,0]+=255-wq.sum(1); o=np.where(wq>0,o,0); oh=o.copy(); R=color(D,g)[a:z].copy()
+    # NUMERO DE NODO (pes_hairsim_vs.hlsli) en los lugares de hueso con peso 0: 24 bits con 1 hueso; con 2, 16 bits y los 4 de arriba en R (0..15)
+    u1=(nod>0)&(wq[:,1]==0); u2=(nod>0)&(wq[:,1]>0); assert (nod<1<<20).all() and (R[nod>0,0]==0).all()
+    for k_ in range(3): o[u1,1+k_]=nod[u1]>>(8*k_)&255
+    for k_ in range(2): o[u2,2+k_]=nod[u2]>>(8*k_)&255
+    R[u2,0]=nod[u2]>>16
+    assert (wq>=0).all() and (wq.sum(1)==255).all() and oh.max()<len(F0.groups[g])
+    put(0,D['V'][a:z]); put(2,np.hstack([D['N'][a:z],np.ones((nc,1))])); put(14,D['T'][a:z]); put(3,R); put(1,wq.astype(float)); put(7,o.astype(float)); put(8,D['UV'][a:z]); put(9,D['UV2'][a:z])
+    new[mi]=(nc,Fc,streams); chk.append((mi,D,a,z,Fc,g,R,nod,wq))
 SINCAP=os.environ.get('PES_SIN_CASQUETE')=='1'      # (v6) el casquete del pelo viejo (malla 1: capa pintada bajo el pelo) deja manchas en bloque en el nacimiento:
 if SINCAP:                                            # se dejan sus vertices y tablas como estan y todas sus caras pasan a tener area cero (no dibuja nada)
     M1=sp.read_mesh(F,1); new[1]=(M1['nvert'],np.zeros_like(M1['faces']),[dict(st,moff=10**9+500+si) for si,st in enumerate(M1['streams'])])
@@ -106,10 +113,11 @@ for m in (1,2,3):
     same=x['nvert']==y['nvert'] and all((p['raw']==q['raw']).all() for p,q in zip(x['streams'],y['streams'])) and ((y['faces']==0).all() and len(y['faces'])==len(x['faces']) if vac else (x['faces']==y['faces']).all()) and G.d[y['entry']:y['entry']+10]==F0.d[x['entry']:x['entry']+10]
     print('  malla %d %s: %s'%(m,'(casquete) con los mismos vertices y caras de area cero' if vac else 'original identica',same)); ok&=bool(same)
 tv=tf=0
-for mi,D,a,z,Fc,g in chk:
+for mi,D,a,z,Fc,g,R,nod,wq in chk:
     y=sp.read_mesh(G,mi); At={vf['usage']:sp.decode(vf,sp.get_attr(y,vf)) for vf in y['vfs']}; mat,grp=struct.unpack_from('<HH',G.d,y['entry']+4)
     e=np.abs(At[0]-D['V'][a:z]).max(); eu=(np.abs(At[8]-D['UV'][a:z])*2048).max()
-    ec=np.abs(At[3]-color(D,g)[a:z]).max(); good=ec<0.6 and At[3][:,2].max()<=63 and e<1e-6 and eu<1.1 and y['nvert']<=MAXV and y['faces'].size<=MAXI and (At[1].sum(1)==255).all() and mat==0 and grp==g and At[7].max()<len(G.groups[grp]) and (y['faces']==Fc).all()
+    ec=np.abs(At[3]-R).max(); I=At[7].astype(int); n2=I[:,2]|I[:,3]<<8|np.rint(At[3][:,0]).astype(int)<<16; n1=I[:,1]|I[:,2]<<8|I[:,3]<<16; lee=np.where(wq[:,1]>0,n2,n1); mv=(At[3][:,2]>=1)&(At[3][:,2]<=60)&(At[3][:,1]<=79)      # lo mismo que lee el VS
+    good=(np.where(mv,lee,0)==nod).all() and ec<0.6 and At[3][:,2].max()<=63 and e<1e-6 and eu<1.1 and y['nvert']<=MAXV and y['faces'].size<=MAXI and (At[1].sum(1)==255).all() and mat==0 and grp==g and np.where(wq>0,I,0).max()<len(G.groups[grp]) and (y['faces']==Fc).all()
     print('  malla %d: %d vertices, %d caras, grupo de huesos %d | error %.1g m, UV %.2f tex -> %s'%(mi,y['nvert'],len(y['faces']),grp,e,eu,'bien' if good else 'MAL')); ok&=bool(good); tv+=y['nvert']; tf+=len(y['faces'])
 print('  total hebras: %d vertices, %d triangulos en %d mallas'%(tv,tf,len(chk)))
 ok&=G.strings==F0.strings and G.bones==F0.bones and G.groups==F0.groups

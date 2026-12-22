@@ -54,7 +54,7 @@ X,H,nn=Z['p_X'],Z['p_HW'].copy(),Z['p_nn'].astype(int); M=X.shape[1]; V=np.arang
 for _ in range(2):
     a=np.where(q0>0,q0,9.0); j=a.argmin(1); q=(a.min(1)<CORTE*t)&((q0>0).sum(1)>1); q0[q,j[q]]=0
 f=np.where(q0.sum(1)>0,t/np.maximum(q0.sum(1),1e-12),0); ok=(q0>3e-6).ravel(); H*=np.repeat(f,3)[:,None]
-G_.append(dict(nm='cabeza',X=X[ok],H=H[ok],nn=nn[ok],sL=(Z['p_SA']@LW)[ok],incl=Z['p_incl'][ok],jit=Z['p_jit'][ok],W=Z['p_Wh'][Z['p_P'][ok]],br=Z['p_br'][ok],g=0,tol=TOL))
+G_.append(dict(nm='cabeza',X=X[ok],H=H[ok],nn=nn[ok],sL=(Z['p_SA']@LW)[ok],incl=Z['p_incl'][ok],jit=Z['p_jit'][ok],W=Z['p_Wh'][Z['p_P'][ok]],br=Z['p_br'][ok],g=0,tol=TOL,mov=np.flatnonzero(ok)))
 print('cabeza: %d pelos de %d; ancho p5 / p50 / p95 %s micras'%(ok.sum(),len(ok),np.percentile(2e6*np.where(V,H,0).max(1)[ok],[5,50,95]).round(0)))
 # ---- relleno
 X,H,nn,k=Z['r_X'],Z['r_HW'],Z['r_nn'].astype(int),Z['r_k']; M=X.shape[1]; V=np.arange(M)[None]<nn[:,None]; vivo=np.where(V,H,0).max(1)>3e-6
@@ -84,6 +84,18 @@ def tandas(R):
         for k_ in range(3): z|=((q[:,k_]>>b_)&1)<<(3*b_+k_)
     o=np.argsort(z,kind='stable'); pos=np.empty(len(R),np.int64); pos[o]=np.arange(len(R)); c8=pos//8; pr=g.permuted(np.tile(np.arange(8),(c8.max()+1,1)),axis=1); return np.array([0,1,2,2,3,3,3,3])[pr[c8,pos%8]]
 a=alp[...,3].astype(np.float32)/255; H_,W_=a.shape; bl=32; ab=a[:H_//bl*bl,:W_//bl*bl].reshape(H_//bl,bl,W_//bl,bl).min((1,3)); jy,jx=np.unravel_index(ab.argmax(),ab.shape); UVA=np.array([(jx+0.5)*bl/W_,(jy+0.5)*bl/H_]); print('punto del alfa: uv %.4f %.4f, alfa minimo en 32x32 texeles %.3f'%(*UVA,ab.max())); assert ab.max()>0.985
+MOV=os.environ.get('MOV','')                                            # MOV = carpeta con juego.npz (medir/fisica_vivo/exportar.py): escribe OUT/messi_7511_pelo.mov para la DLL (hairsim.cpp)
+def mover(cual,ih,fr):
+    """(22/12) MOVIMIENTO EN VIVO: cada nodo dibujado = pelo + lugar a lo largo; cada pelo = mezcla de 3 hebras madre (pelo_hijos.py _mover)"""
+    assert PH.JUNTA==0.4; J=np.load(MOV+'/juego.npz'); H,N=J['hebras'],J['nodos'].astype('<f4'); A,B,P_,w,ll=(Z[k_][cual] for k_ in ('p_A','p_B','p_P','p_w','p_ll'))
+    q=np.rint(np.clip(w[:,1:],0,1)*255).astype(np.uint32); ch=np.c_[P_.astype(np.uint32)|A.astype(np.uint32)<<16,B.astype(np.uint32)|q[:,0]<<16|q[:,1]<<24].astype('<u4'); f=np.clip(fr*ll[ih],0,1)
+    cn_=np.r_[np.uint32(0),ih.astype(np.uint32)|np.rint(f*32767).astype(np.uint32)<<17].astype('<u4'); cu=np.bincount(H['cid']).astype('<u4'); assert len(ch)<1<<17 and len(H)<1<<16 and len(cn_)<1<<20 and H.itemsize==112
+    open(OUT+'/messi_7511_pelo.mov','wb').write(np.array([0x31534850,1,len(H),len(N),len(cu),len(ch),len(cn_),7511],'<u4').tobytes()+H.tobytes()+N.tobytes()+cu.tobytes()+ch.tobytes()+cn_.tobytes())
+    # comprobacion: el pelo que es la madre misma tiene que caer sobre ella (la onda propia, la raiz repartida y las filas son fijas)
+    s1=np.flatnonzero(w[:,0]==1); X=N[:,:3]; e=[]
+    for k_ in (0.5,0.95): u=k_*ll[s1]*(H['n'][P_[s1]]-1); j_=np.minimum(u.astype(int),H['n'][P_[s1]]-2); a_=H['first'][P_[s1]]+j_; t_=(u-j_)[:,None]; m_=X[a_]*(1-t_)+X[a_+1]*t_; e.append(np.linalg.norm(m_-_en(cual[s1],k_),axis=1)*1000)
+    print('movimiento: %d hebras madre, %d pelos, %d nodos; pelo contra su madre al 50 / 95 %% del largo: p50 %s mm, p95 %s mm'%(len(H),len(ch),len(cn_)-1,np.percentile(e,50,axis=1).round(2),np.percentile(e,95,axis=1).round(2)))
+def _en(i,k_): n_=Z['p_nn'][i].astype(int)-1; u=k_*n_; j=np.minimum(u.astype(int),n_-1); t=(u-j)[:,None]; return Z['p_X'][i,j]*(1-t)+Z['p_X'][i,j+1]*t
 CL=dict(cabeza=(0,79),nuca=(80,111),cejas=(112,119),pestanas=(120,126),barba=(140,255)); partes={0:[],1:[],2:[]}; inf=[]; nid=0
 for d in G_:
     X,H,nn,W=d['X'],d['H'],d['nn'],d['W']; pel=d['nm']=='pelusa'; n=len(X); Y=PH.curvar(X.astype(np.float32)); hw=PH.medios(H.astype(np.float32)); Wc=PH.medios(W.astype(np.float32)); n2=2*nn-1; mx=np.where(np.arange(hw.shape[1])[None]<n2[:,None],hw,0).max(1)
@@ -100,7 +112,9 @@ for d in G_:
     nr=nz(nr); s_=np.cross(T,nr)                                        # VS: largo = cruz(N, T) w -> costado = cruz(largo, N)
     h_=hw[ih,ij].astype(np.float64); dd=D0+D1*np.clip(h_/HMAX,0,1); tt=(dd/np.sqrt(1-dd*dd))[:,None]
     P=np.empty((2*len(c),3)); N=np.empty_like(P); P[0::2]=c-s_*h_[:,None]; P[1::2]=c+s_*h_[:,None]; N[0::2]=nz(nr-tt*s_); N[1::2]=nz(nr+tt*s_); TT=np.repeat(np.c_[s_,np.ones(len(c))],2,0)
-    sid=np.repeat(ih,2); e=np.r_[0,np.linalg.norm(np.diff(c,axis=0),axis=1)]; e[st]=0; cs=np.cumsum(e); cs-=np.repeat(cs[st],cn); tot=np.repeat(cs[st+cn-1],cn)
+    sid=np.repeat(ih,2); e=np.r_[0,np.linalg.norm(np.diff(c,axis=0),axis=1)]; e[st]=0; cs=np.cumsum(e); cs-=np.repeat(cs[st],cn); nod=np.zeros(len(P),np.int32)
+    if 'mov' in d and MOV: nod=np.repeat(1+r,2).astype(np.int32); mover(d['mov'],ih,np.minimum(ij/2/(nn[ih]-1),1))
+    tot=np.repeat(cs[st+cn-1],cn)
     C=np.zeros((len(P),4)); C[:,3]=np.repeat(np.rint(255*cs/np.maximum(tot,1e-9)),2)
     if pel: C[:,2]=np.repeat(61+np.minimum((d['jit']*3).astype(int),2),2*cn); C[:,1]=115; uv2,_=punto(np.full(n,0.05))
     else:
@@ -110,11 +124,11 @@ for d in G_:
     Wn=Wc[ih,ij]; Wn=np.repeat(Wn if d['nm']=='cabeza' else loc(Wn,d['g']),2,0)
     capa=np.bincount(ih,np.linalg.norm(c-np.array([0,1.72,0.03]),axis=1))/cn+(0 if pel else np.bincount(ih,q6)/cn*0.02)
     tnd=np.full(n,4) if pel and d['g']==0 else (tandas(X[:,0]) if d['g']==0 else np.full(n,5)); UVt=np.repeat(UVA[None],len(P),0); UVt[:,0]+=np.repeat(tnd-2,2*cn)*2/W_
-    partes[d['g']].append(dict(V=P,N=N,T=TT,UV=UVt,UV2=np.repeat(uv2,2*cn,0),W=Wn,F=F,sid=sid+nid,C=C,hs=nid+np.arange(n),capa=capa,cn=cn,tn=tnd,pel=np.full(len(P),pel))); nid+=n
+    partes[d['g']].append(dict(V=P,N=N,T=TT,UV=UVt,UV2=np.repeat(uv2,2*cn,0),W=Wn,F=F,sid=sid+nid,C=C,hs=nid+np.arange(n),capa=capa,cn=cn,tn=tnd,pel=np.full(len(P),pel),nod=nod)); nid+=n
     print('%-8s %6d pelos, %.1f nodos por pelo, %d vertices, grupo %d, cielo p5 / p50 / p95 %s'%(d['nm'],n,cn.mean(),2*cn.sum(),d['g'],np.percentile(q6,[5,50,95]).round(2)))
 print('\n'.join(inf)); tot=0
 for gr,ps in partes.items():
-    nb=len(F0.groups[gr]); A={k_:np.concatenate([p[k_] for p in ps]) for k_ in ('V','N','T','UV','UV2','W','sid','C','pel')}; base=np.cumsum([0]+[len(p['V']) for p in ps]); F=np.concatenate([p['F']+b_ for p,b_ in zip(ps,base)])
+    nb=len(F0.groups[gr]); A={k_:np.concatenate([p[k_] for p in ps]) for k_ in ('V','N','T','UV','UV2','W','sid','C','pel','nod')}; base=np.cumsum([0]+[len(p['V']) for p in ps]); F=np.concatenate([p['F']+b_ for p,b_ in zip(ps,base)])
     hs,capa,cn,tn=(np.concatenate([p[k_] for p in ps]) for k_ in ('hs','capa','cn','tn')); st=np.r_[0,np.cumsum(2*cn)[:-1]]; o=np.lexsort((capa,tn)); ln=2*cn[o]; ne=np.r_[0,np.cumsum(ln)[:-1]]
     ix=np.repeat(st[o]-ne,ln)+np.arange(ln.sum()); inv=np.empty(len(ix),np.int64); inv[ix]=np.arange(len(ix)); B={k_:v[ix] for k_,v in A.items()}; B['sid']=np.repeat(np.arange(len(o)),ln); B['tn']=np.repeat(tn[o],ln); F=inv[F]; B['F']=F[np.argsort(F.min(1),kind='stable')]
     assert B['W'].shape[1]==nb and (B['F'].max(1)-B['F'].min(1)<=3).all() and (B['sid'][B['F'][:,0]]==B['sid'][B['F'][:,2]]).all()

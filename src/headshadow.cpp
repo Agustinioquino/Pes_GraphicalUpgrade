@@ -182,7 +182,7 @@ static uint64_t StrandKey(ID3D11DeviceContext* c, UINT cnt, UINT start) {
     h = (h ^ (h >> 29)) * 0x9E3779B97F4A7C15ull; h ^= ((uint64_t)cnt << 32) | (uint64_t)(start + o); h = (h ^ (h >> 31)) * 0xBF58476D1CE4E5B9ull; h ^= h >> 27;
     return h ? h : 1;
 }
-void HeadStrandNote(ID3D11DeviceContext* c, UINT cnt, UINT start) { const uint64_t k = StrandKey(c, cnt, start); if (k) s_strandKeys[k & 255].store(k, std::memory_order_relaxed); }
+void HeadStrandNote(ID3D11DeviceContext* c, UINT cnt, UINT start) { const uint64_t k = StrandKey(c, cnt, start); if (k) s_strandKeys[k & 255].store(k, std::memory_order_relaxed); g_hairStrandFrame.store(PresentNo(), std::memory_order_relaxed); }
 bool HeadStrandKnown(ID3D11DeviceContext* c, UINT cnt, UINT start) {
     if (cnt < 3000) return false;   // ninguna malla de hebras es tan chica (la de pestanas, si lo es, va a todas: no pesa)
     const uint64_t k = StrandKey(c, cnt, start); return k && s_strandKeys[k & 255].load(std::memory_order_relaxed) == k;

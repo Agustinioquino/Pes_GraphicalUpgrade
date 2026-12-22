@@ -3088,6 +3088,7 @@ void ReloadShaders() {
     FaceTessReloadShaders();
     GlassReloadShaders();
     RingReloadShaders();
+    HairSimReload();
     SSGIReloadShaders();
     BodyReloadShaders();
     std::unique_lock<std::shared_mutex> lk(s_shMutex);

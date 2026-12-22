@@ -1684,6 +1684,7 @@ static void HairPhysUpload(ID3D11DeviceContext* imm, const ExprCharPose* ps, int
         Log("pelo: fisica con resorte lista (t113 pes_hairphys, %d personajes como maximo)", kHpChars);
     }
     const double clk = HpClock(nullptr);
+    HairSimFrame(imm, ps, np, clk);   // (22/12 q6o44g) pelo de hebras del modelo: movimiento en vivo en la placa (hairsim.cpp)
     float H[4]; memcpy(H, g_cfg.live[49], sizeof H);   // sin candado, como el resto de DeltaUpload (la fila la escribe el menu)
     const bool on = H[3] > 0.5f;
     const float inert = (std::max)(H[0], 0.05f), lim = (std::max)(H[1], 0.1f) * 0.01f;

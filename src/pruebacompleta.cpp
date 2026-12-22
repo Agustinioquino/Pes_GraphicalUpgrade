@@ -53,7 +53,7 @@ bool PitchBallPos(float out[3]);                                      // pitchwe
 bool PitchBallPosFresh(float out[3], double maxGameAge);              // pitchwear.cpp (03/12): solo si la lectura es de ahora
 
 static const char* const kZoneNm2[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha",
-    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus", "pelo, pasada propia" };
+    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus", "pelo, pasada propia", "pelo, movimiento" };
 
 // (30/11) OJO: los tipos llevan el prefijo Pc: menutest.cpp ya tiene un fx::Step y banca.cpp un fx::State con otra forma; con el mismo
 // nombre el enlazador usa UNA sola copia de vector<Step>::... y la prueba completa se colgaba al empezar (cierre 23:24, d3d11+0x18696).

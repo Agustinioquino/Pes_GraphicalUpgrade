@@ -18,7 +18,7 @@ static const float3 kHsG0 = float3(0.0, -9.81, 0.0);     // gravedad en el peina
 float3 HsRot(HsHead h, float3 a) { return float3(dot(h.r0, a), dot(h.r1, a), dot(h.r2, a)); }
 float3 HsRotT(HsHead h, float3 a) { return h.r0 * a.x + h.r1 * a.y + h.r2 * a.z; }
 float3 HsToW(HsHead h, float3 a) { return HsRot(h, a - kHsPiv) + kHsPiv + h.p; }
-float3 HsRod(float3 p, float3 e) { float a = length(p); if (a < 1e-7) return e; float3 k = p * (1.0 / a); float c = cos(a), s = sin(a); return e * c + cross(k, e) * s + k * (dot(k, e) * (1.0 - c)); }
+#include "pes_hairsim_rod.hlsli"
 float3 HsPerp(float3 v, float3 e) { return v - e * dot(v, e); }
 // aire en un punto del mundo: viento parejo + rafaga que entra por un lado + remolino por mechon + aleteo de las puntas con viento fuerte
 float3 HsWind(HsEnv E, float3 Xw, float3 phc, float phz, float flf) {

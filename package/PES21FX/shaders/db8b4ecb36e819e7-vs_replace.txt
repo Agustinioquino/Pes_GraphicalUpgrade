@@ -82,6 +82,7 @@ Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_beard.hlsli"   // (04/11 k, variante con segundo uv: la barba 3D de Messi con skeleton hair) barba por los huesos de la cara
 #include "pes_hairphys.hlsli"   // (28/11) fisica del pelo con resorte (t113)
+#include "pes_hairsim_vs.hlsli"   // (22/12) movimiento del pelo en vivo (t114, fila 806 z)
 #include "pes_hairpx.hlsli"   // (15/12 q6o44g) hebras del modelo abiertas a un pixel con transparencia (fila 646 z / w)
 
 
@@ -140,6 +141,9 @@ void main(
   uint4 bitmask, uiDest;
   float4 fDest;
 
+  // (22/12 q6o44g) movimiento del pelo en vivo: el corrimiento de este nodo se suma en reposo, antes de los huesos (pes_hairsim_vs.hlsli)
+  float4 pesP = v0, pesQ = v0; float3 pesN = v1.xyz, pesT = v3.xyz;
+  PesHairSimMove(PesHairSimId(v4, v5, v2), pesP.xyz, pesQ.xyz, pesN, pesT);
   r0.x = cmp(g_vsObject.m_useWeightCount.x != 0.000000);
   if (r0.x != 0) {
     r0.xyzw = (int4)v4.xyzw * int4(3,3,3,3);
@@ -155,15 +159,15 @@ void main(
     r1.xyzw = g_vsBone.m_boneMatrices[v4.w]._m00_m10_m20_m30 * v5.wwww + r1.xyzw;
     r2.xyzw = g_vsBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.wwww + r2.xyzw;
     r3.xyzw = g_vsBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.wwww + r3.xyzw;
-    r4.x = dot(v0.xyzw, r1.xyzw);
-    r4.z = dot(v0.xyzw, r2.xyzw);
-    r4.y = dot(v0.xyzw, r3.xyzw);
-    r5.x = dot(v1.xyz, r1.xyz);
-    r5.y = dot(v1.xyz, r2.xyz);
-    r5.z = dot(v1.xyz, r3.xyz);
-    r1.x = dot(v3.xyz, r1.xyz);
-    r1.y = dot(v3.xyz, r2.xyz);
-    r1.z = dot(v3.xyz, r3.xyz);
+    r4.x = dot(pesP.xyzw, r1.xyzw);
+    r4.z = dot(pesP.xyzw, r2.xyzw);
+    r4.y = dot(pesP.xyzw, r3.xyzw);
+    r5.x = dot(pesN.xyz, r1.xyz);
+    r5.y = dot(pesN.xyz, r2.xyz);
+    r5.z = dot(pesN.xyz, r3.xyz);
+    r1.x = dot(pesT.xyz, r1.xyz);
+    r1.y = dot(pesT.xyz, r2.xyz);
+    r1.z = dot(pesT.xyz, r3.xyz);
     r2.xyzw = g_vsPrevBone.m_boneMatrices[v4.y]._m00_m10_m20_m30 * v5.yyyy;
     r3.xyzw = g_vsPrevBone.m_boneMatrices[v4.y]._m01_m11_m21_m31 * v5.yyyy;
     r6.xyzw = g_vsPrevBone.m_boneMatrices[v4.y]._m02_m12_m22_m32 * v5.yyyy;
@@ -176,16 +180,16 @@ void main(
     r2.xyzw = g_vsPrevBone.m_boneMatrices[v4.w]._m00_m10_m20_m30 * v5.wwww + r2.xyzw;
     r3.xyzw = g_vsPrevBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.wwww + r3.xyzw;
     r0.xyzw = g_vsPrevBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.wwww + r6.xyzw;
-    r2.x = dot(v0.xyzw, r2.xyzw);
-    r2.z = dot(v0.xyzw, r3.xyzw);
-    r2.y = dot(v0.xyzw, r0.xyzw);
+    r2.x = dot(pesQ.xyzw, r2.xyzw);
+    r2.z = dot(pesQ.xyzw, r3.xyzw);
+    r2.y = dot(pesQ.xyzw, r0.xyzw);
     // (04/11 c) barba por los huesos de la cara (pes_beard.hlsli): la posicion del objeto es r4.xzy / r2.xzy en este shader
     { float3 bp = r4.xzy, bq = r2.xzy; PesBeardFollow(pesVid, v0.xyz, bp, bq); r4.xzy = bp; r2.xzy = bq; }
   } else {
-    r5.xyz = v1.xyz;
-    r1.xyz = v3.xyz;
-    r4.xyz = v0.xzy;
-    r2.xyz = v0.xzy;
+    r5.xyz = pesN;
+    r1.xyz = pesT;
+    r4.xyz = pesP.xzy;
+    r2.xyz = pesQ.xzy;
   }
   r0.x = saturate(pesSwW);
   r4.w = v0.w;

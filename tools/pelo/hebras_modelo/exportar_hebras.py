@@ -11,7 +11,7 @@ s=s.replace(a,"s=s[:s.index('views=[]\\n')]+'EXPORTA_(globals())\\n'\n"+a).repla
 def EXPORTA_(g):
     PH=g['PH']; HJ=g['HJ']; XR=g['XR']; S=g['S']; st=g['st']; nn=g['nn']; o={}
     Y=HJ(PH.suavizar(XR.astype(np.float32),HJ.nn,PH.SUAVE)); med=lambda SA,V: (SA*V[...,None]).sum(1)/V.sum(1)[:,None]
-    Y=np.asarray(Y); o.update(p_X=Y,p_HW=HJ.HW.astype(np.float32),p_nn=nn[HJ.P].astype(np.int16),p_SA=med(g['SAC'],HJ.VAL),p_incl=HJ.incl[:,0],p_br=HJ.brillo,p_jit=HJ.JIT[:,0],p_P=HJ.P.astype(np.int32),p_N=g['NOR'][HJ.P][:,0])
+    Y=np.asarray(Y); o.update(p_X=Y,p_HW=HJ.HW.astype(np.float32),p_nn=nn[HJ.P].astype(np.int16),p_SA=med(g['SAC'],HJ.VAL),p_incl=HJ.incl[:,0],p_br=HJ.brillo,p_jit=HJ.JIT[:,0],p_P=HJ.P.astype(np.int32),p_N=g['NOR'][HJ.P][:,0],p_A=HJ.A.astype(np.int32),p_B=HJ.B.astype(np.int32),p_w=HJ.w,p_ll=HJ.ll)       # A, B, w, ll: de que hebras se mezcla cada pelo (movimiento en vivo)
     # pesos de hueso de la hebra madre, por nodo
     W=S['W']; Ns,M=HJ.VAL.shape[0]//HJ.nh,HJ.VAL.shape[1]; Wn=np.zeros((Ns,M,W.shape[1]),np.float32); Wn[g['nodeS'],g['nodeJ']]=W[0::2]; Wn=np.where(np.arange(M)[None,:,None]<nn[:,None,None],Wn,Wn[np.arange(Ns),nn-1][:,None]); o['p_Wh']=Wn
     F=g['_FD']; stf=g['_st']
