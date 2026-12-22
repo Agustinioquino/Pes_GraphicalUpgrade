@@ -508,6 +508,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         trans=trans*np.maximum(1-np.clip((thT-12.0)/12.0,0,1),orj)[...,None]        # (22/12: la oreja no pasa por este corte, el mapa la marca de 21 a 30 mm y apagaba 9 / 10 de su luz) 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
     ala=np.clip(1-np.maximum(np.abs(P[...,0])-0.022,0)/0.006,0,1)*isskin*(np.abs(P[...,1]-1.683)<0.022)*(P[...,2]>0.06); trans=trans*(1-float(os.environ.get('ALA','0.55'))*ala)[...,None]   # base de la aleta de la nariz: salia rojo encendido
     dp_=np.minimum(*[np.linalg.norm((P-c_)*np.array([0.8,1.1,0.6]),axis=-1) for c_ in EYE]); trans=trans*(1-float(os.environ.get('PARPLUZ','0.6'))*np.exp(-(np.maximum(dp_-0.012,0)/0.007)**2)*isskin)[...,None]      # parpado de abajo: mancha naranja en el borde de la sombra
+    if os.environ.get('LAGROSA','1')!='0': trans=trans*(1-0.92*np.exp(-((np.abs(P[...,0])-0.0195)*1000/2.6)**2-((P[...,1]-1.7035)*1000/3.5)**2)*(P[...,2]>0.10))[...,None]      # rincon del ojo en sombra: la lamina de la malla dejaba una rayita roja encendida
     trans=trans*np.clip((P[...,1:2]-1.640)/0.015,0,1)      # el cuello mide mas de 100 mm: no lo cruza la luz (el corte abierto de la malla se veia como un borde rojo)
     # (21/12, informe) lo que cruza la oreja salia rojo puro (verde / rojo 0.07-0.2; en fotos a contraluz ~0.4): parte de esa luz cruza 1-2 mm de
     # borde y sale naranja. Se lleva el color, con la MISMA luminancia, a uno que despues de pasar por el color
@@ -615,7 +616,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         if float(os.environ.get('LAGROSA','1'))>0:       # (22/12, video de estudio) borde del parpado de abajo rosado y lagrimal de carne mojada: antes el rincon era un hueco violeta y el borde, piel comun
             kl_=float(os.environ.get('LAGROSA','1'))*np.clip((0.9-mmpx)/0.5,0,1); wl_=(np.clip(1-dE/1.1,0,1)**0.7*(bL_>0)*0.75*kl_)[...,None]; wc_=(np.clip(cjM_*isskin*1.15,0,1)*0.85*kl_)[...,None]
             Yl=(dif@np.array([0.2126,0.7152,0.0722],np.float32))[...,None]; ro_=np.array([1.62,0.84,0.76],np.float32); dif=dif*(1-wl_)+Yl*ro_*wl_
-            ref_=Ea*1.35+sunc*sh[...,None]*0.32+0.05*sunc; dif=(dif*(1-wc_)+np.maximum(Yl*ro_*1.05,ref_*np.array([0.42,0.185,0.16],np.float32))*wc_).astype(np.float32)
+            frL_=np.clip((Ngeo_*L).sum(-1)+0.35,0,1)[...,None]; ref_=Ea*1.35+sunc*sh[...,None]*0.32+0.012*sunc*frL_; dif=(dif*(1-wc_)+np.maximum(Yl*ro_*1.05,ref_*np.array([0.42,0.185,0.16],np.float32))*wc_).astype(np.float32)
     drop=None
     if getattr(sc,'swF',None) is not None:               # transpiracion: pelicula (aspereza x 0.45, mas brillo, color 6 % mas oscuro: las cuentas del mod) y gotas casi espejo
         rm=lambda T_:cv2.remap(T_,uv[...,0]*T_.shape[1]-0.5,uv[...,1]*T_.shape[0]-0.5,cv2.INTER_LINEAR)
@@ -671,7 +672,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if iseye.any() and float(os.environ.get('LAGROSA','1'))>0 and mmpx<0.9:   # tejido mojado y arrugadito: el brillo se corta en puntitos de ~0.5 mm (fijos a la piel)
         q_=P*1000; nw_=np.stack([np.sin(q_[...,0]*7.1+2*np.sin(q_[...,1]*3.3)),np.sin(q_[...,1]*6.3+2*np.sin(q_[...,0]*4.1)),np.sin(q_[...,2]*5.7+q_[...,0]*3.0)],-1)*0.42
         mw_=np.clip(np.maximum(cjM_*1.1,0.8*np.clip(1-dE/0.7,0,1)*(bL_>0)),0,1)*isskin; hw_=np.clip((nz(Ngeo_+nw_)*Hh).sum(-1),0,1); aw_=0.13
-        spS=spS+(mw_*aw_*aw_/(np.pi*(hw_*hw_*(aw_*aw_-1)+1)**2)*fr*np.maximum(sh,0.12)*float(os.environ.get('LAGPUNTOS','1.0'))*np.clip((0.9-mmpx)/0.5,0,1))[...,None]*sunc*0.6
+        spS=spS+(mw_*aw_*aw_/(np.pi*(hw_*hw_*(aw_*aw_-1)+1)**2)*fr*np.maximum(sh,0.12)*np.clip((Ngeo_*L).sum(-1)+0.35,0,1)*float(os.environ.get('LAGPUNTOS','1.0'))*np.clip((0.9-mmpx)/0.5,0,1))[...,None]*sunc*0.6
     if h5 and os.environ.get('BRILLOPELO','1')=='1': spS=np.where(isskin[...,None],spS*Tsk,spS).astype(np.float32)   # (22/12, mancha blanca en el nacimiento del pelo a mediodia) la sombra de las hebras tapaba el color de la piel pero no el brillo del sol
     if os.environ.get('DBGSKIN')=='nospe': spE=spE*0
     if os.environ.get('DBGSKIN')=='nosps': spS=spS*0
@@ -827,7 +828,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 # (21/12, prueba de 8 luces) en sombra, nublado y contraluz los ojos quedaban dos agujeros negros: el blanco recibe el cielo que rebota en mejilla y
                 # parpados (OJOAMB) y la cornea refleja el cielo como un espejo curvo: la tribuna y el techo tapan hasta ~20 grados
                 # (OJOBORDE = seno) y arriba queda la abertura clara del estadio: ese es el brillo que da vida al ojo (OJOCIELO)
-                brk_=np.clip(0.35+1.1*np.sin(ex*63+1.3*np.sin(ex*25))*np.sin(ex*41+2.0),0,1.3)[...,None]   # el menisco no brilla parejo: tramos
+                hm_e=nz(Vw[me].mean(0)+L); brk_=(0.12+1.1*np.exp(-((ex-hm_e[0])/0.20)**2)*np.clip(hm_e[2]/0.3,0,1))[...,None]   # el menisco es un cilindro acostado: brilla en un solo tramo, donde refleja la luz
                 ojA=float(os.environ.get('OJOAMB','2.7')); ojC=float(os.environ.get('OJOCIELO','9.0')); vq=np.clip((re[...,1:2]-float(os.environ.get('OJOBORDE','0.34')))/0.16,0,1); vq=vq*vq*(3-2*vq)
                 # (22/12, 8 luces) el reflejo tapaba medio iris de celeste y los ojos marrones parecian azules: la abertura del estadio es angosta (OJOANCHO), el parpado y las pestanas de arriba
                 # tapan sus primeros 1.6 mm, y sale casi blanco (la camara lo ve quemado)
