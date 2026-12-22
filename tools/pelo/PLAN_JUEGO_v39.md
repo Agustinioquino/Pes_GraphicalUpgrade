@@ -105,5 +105,20 @@ Leido como: lo del JUEGO no alcanza frente a la vista previa. MANDA sobre la sec
 | Sombra del pelo | DOM 721: RGBA16F 2048 a media resolucion del atlas de 4 cuerpos (caja 2.4 m = 1.17 mm; DOM = 2.34 mm / texel), 4 capas; 32 MB | hair_dom: 0.35 mm / texel, caja 0.42 m | caja propia de la cabeza con hebras: 1024 px / 0.42 m = 0.41 mm, 12 capas (3 RGBA16F = 24 MB); el DOM viejo deja de crearse (-32 MB) si no hay otra cabeza con hebras |
 Memoria: 192 + 22 (mapas propios y sudor) - 32 (DOM viejo) = ~182 MB. ESTIMADO.
 
+## 10. LO NUEVO DE v40 (22/12, medido contra fotos reales; sin opinion de Agustin todavia)
+Que lleva cada cambio al juego. Nada hecho: primero su OK de las vistas previas.
+| Cambio | Vista previa | En el juego | Costo |
+| --- | --- | --- | --- |
+| Color de la piel, parpado, pecas | tono40.py sobre face_bsm (antes de nuca_tex36) | solo textura: exportar face_bsm_v39.png a ftex (etapa 1) | 0 |
+| Sombra menos anaranjada | SOMROJO 0.10, SOMAZUL 1.14, SOMPISO 0.72, topes que cambian solo donde manda el cielo (wo_ = cielo / (cielo + sol), difuminado 2.5 mm) | misma cuenta despues del SSS, con la luz directa y la de ambiente que el sombreador ya tiene por separado. Reemplaza los topes fijos de la seccion 9 | ~10 instrucciones |
+| Brillo del sol sin sombra del pelo | BRILLOPELO: spS x transmision del pelo | REVISAR SI EL JUEGO TIENE LA MISMA FALLA: el brillo de la piel tambien tiene que llevar la DOM (721), no solo el color | 0 |
+| Brillo cortado en la frente | GRASA: lobulo de aspereza 0.25 con el relieve x4.5, por manchas (_seb) | canal de brillo del mapa propio B + segundo lobulo; de lejos se apaga (Toksvig) para que no titile | 1 lobulo |
+| Ojos entrecerrados al sol | camara40.Entrecerrar: gesto segun sol y direccion de la cara + mapas de arrugas del mod | por DLL: sumar el gesto a los huesos de parpado y ceja (la inyeccion de huesos de cara que ya existe), con tope para no pisar el .gani | CPU minimo |
+| Iris | IRISK 1.0, IRISPISO 0.018,0.0112,0.008 | textura de iris (si acepta una propia por cara) o constante del sombreador de ojos | 0 |
+| Oreja a contraluz | OREJAK 1.8 con grosor supuesto 2.5 a 6 mm y rayo de 2 cm hacia el sol | hornear el grosor supuesto en R del mapa propio (hoy 21 a 30 mm, por eso no cruza luz) y usar 339 / 642 | 0 |
+| Sol segun la altura y camara | SOLATM, CIELOK, FOTOMETRO, CONTRASTE, LENTE, GRANO | NO va en la cara: es luz y post de todo el partido. Coordinar con los hilos de luz / post; el juego ya tiene su exposicion | aparte |
+| Tribuna desenfocada | TRIBUNA | ya la da el estadio + bokeh (632) | 0 |
+Posibles errores: sombra verdosa si los topes se aplican donde hay sol; oreja demasiado roja; gesto de ojos que pise una animacion; brillo que titile de lejos.
+
 ## Puntos sin verificar
 - Costo real en la RTX 4060 de todo lo anterior. - Si el juego acepta iris propio por cara. - Tira de pestanas con caras de area cero. - Slots t libres.
