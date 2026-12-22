@@ -101,6 +101,9 @@ struct Lists { ID3D11CommandList *sh, *gb, *sun; };
 static ID3D11DeviceContext *cSh, *cGb, *cSun; static ID3D11ShaderResourceView* g_mask = nullptr;
 static void common(ID3D11DeviceContext* c) { const UINT st = 12, z = 0; c->IASetVertexBuffers(0, 1, &g_vb, &st, &z); c->IASetIndexBuffer(g_ib, DXGI_FORMAT_R32_UINT, 0); c->IASetInputLayout(g_il); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); c->RSSetState(g_rs); }
 static ID3D11CommandList* finish(ID3D11DeviceContext* c) { ID3D11CommandList* l = nullptr; HR(c->FinishCommandList(FALSE, &l)); RtShadowOnFinish(c, l); return l; }
+// (22/12) como el juego: los huesos van cada cuadro en otro buffer de una reserva, y el orden de los jugadores cambia. Con buffers fijos y orden fijo
+// la prueba daba bien y en el partido cada cuadro capturaba otras mallas
+static const int kPool = 11; static ID3D11Buffer*& bonesOf(int i) { return g_bones[(i + s_present * 3 + (s_present / 4)) % kPool * 25 + i]; }
 static ID3D11CommandList* recShadows(const std::vector<Person>& ps, V3 sun) {
     ID3D11DeviceContext* c = cSh; common(c); c->OMSetRenderTargets(0, nullptr, g_shDSV); c->ClearDepthStencilView(g_shDSV, D3D11_CLEAR_DEPTH, 0, 0); c->VSSetShader(g_shVS, nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
     const V3 Z = sun * -1.0f, X = norm(cross({ 0, 1, 0 }, Z)), Y = cross(Z, X);
@@ -108,7 +111,7 @@ static ID3D11CommandList* recShadows(const std::vector<Person>& ps, V3 sun) {
         const float half = cas == 0 ? 8.0f : cas == 1 ? 25.0f : 80.0f; const M4 V = rowsView(X, Y, Z, sun * 60.0f + V3{ cas * 1.5f, 0, cas * -0.7f }); M4 P{}; P.m[0] = -1 / half; P.m[5] = -1 / half; P.m[3] = -0.0002f; P.m[10] = -1 / 200.0f; P.m[11] = 1; P.m[15] = 1;
         float b2[120] = {}; const M4 PV = mul(P, V); memcpy(b2, PV.m, 64); memcpy(b2 + 16, P.m, 64); memcpy(b2 + 32, V.m, 64); put(c, g_b2sh, b2, 480); c->VSSetConstantBuffers(2, 1, &g_b2sh);
         D3D11_VIEWPORT vp{ 0, cas * 512.0f, 512, 512, 0, 1 }; c->RSSetViewports(1, &vp);
-        for (int i = 0; i < (int)ps.size(); i++) { const M4 VW = mul(V, worldOf(ps[i])); put(c, g_b5, VW.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &g_bones[i]);
+        for (int j = 0; j < (int)ps.size(); j++) { const int i = (j * 7 + s_present) % (int)ps.size(); const M4 VW = mul(V, worldOf(ps[i])); put(c, g_b5, VW.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &bonesOf(i));
             for (int k = 0; k < (int)g_parts.size(); k++) { c->DrawIndexed(g_parts[k].count, g_parts[k].start, 0); capture(c, i, k, cas); } }
     }
     return finish(c);
@@ -119,7 +122,7 @@ static ID3D11CommandList* recGB(const std::vector<Person>& ps, const Cam& cam) {
     put(c, g_albCB, g_alb, 32); c->PSSetConstantBuffers(0, 1, &g_albCB);
     RtShadowNoteScene(c); const M4 id = ident(); put(c, g_b5, id.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &g_bones[0]);
     { const UINT st = 12, o = 0; c->IASetVertexBuffers(0, 1, &g_groundVB, &st, &o); c->Draw(6, 0); c->IASetVertexBuffers(0, 1, &g_vb, &st, &o); }
-    for (int i = 0; i < (int)ps.size(); i++) { const M4 w = worldOf(ps[i]); put(c, g_b5, w.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &g_bones[i]); for (auto& p : g_parts) c->DrawIndexed(p.count, p.start, 0); }
+    for (int i = 0; i < (int)ps.size(); i++) { const M4 w = worldOf(ps[i]); put(c, g_b5, w.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &bonesOf(i)); for (auto& p : g_parts) c->DrawIndexed(p.count, p.start, 0); }
     return finish(c);
 }
 static ID3D11CommandList* recSun(const Cam& cam) {
@@ -207,7 +210,7 @@ int wmain(int argc, wchar_t** argv) {
     { ID3DBlob* b = comp(kGbVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbVS)); b = comp(kGbPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbPS)); mkBuf(&g_albCB, 32, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_ambCB, 16, D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
       { ID3DBlob* x = nullptr; ID3DBlob* e = nullptr; char dir[600]; WideCharToMultiByte(CP_ACP, 0, (s_shDir + L"\\prueba.hlsl").c_str(), -1, dir, sizeof dir, nullptr, nullptr); HRESULT hr2 = D3DCompile(kAmbPS, strlen(kAmbPS), dir, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", "ps_5_0", 0, 0, &x, &e); if (e) Log("%s", (const char*)e->GetBufferPointer()); HR(hr2); HR(D->CreatePixelShader(x->GetBufferPointer(), x->GetBufferSize(), nullptr, &g_ambPS)); }
       b = comp(kSunVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunVS)); b = comp(kSunPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunPS)); }
-    mkBuf(&g_b2sh, 480, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_b2gb, 480, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_b5, 64, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); const float bone[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }; g_bones.resize(25); for (auto& b : g_bones) mkBuf(&b, 48, D3D11_BIND_CONSTANT_BUFFER, bone, false);
+    mkBuf(&g_b2sh, 480, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_b2gb, 480, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_b5, 64, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); const float bone[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }; g_bones.resize(25 * kPool); for (auto& b : g_bones) mkBuf(&b, 48, D3D11_BIND_CONSTANT_BUFFER, bone, false);
     { const V3 g[6] = { { -90, 0, -90 }, { -90, 0, 90 }, { 90, 0, 90 }, { -90, 0, -90 }, { 90, 0, 90 }, { 90, 0, -90 } }; mkBuf(&g_groundVB, sizeof g, D3D11_BIND_VERTEX_BUFFER, g, false); }
     { D3D11_TEXTURE2D_DESC td{}; td.Width = 512; td.Height = 1536; td.MipLevels = td.ArraySize = 1; td.SampleDesc.Count = 1; td.Format = DXGI_FORMAT_D32_FLOAT; td.BindFlags = D3D11_BIND_DEPTH_STENCIL; ID3D11Texture2D* t; HR(D->CreateTexture2D(&td, nullptr, &t)); HR(D->CreateDepthStencilView(t, nullptr, &g_shDSV)); }
     { D3D11_RASTERIZER_DESC r{}; r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.DepthClipEnable = TRUE; HR(D->CreateRasterizerState(&r, &g_rs)); D3D11_DEPTH_STENCIL_DESC d{}; d.DepthEnable = TRUE; d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; d.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL; HR(D->CreateDepthStencilState(&d, &g_dssW)); d.DepthEnable = FALSE; d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO; HR(D->CreateDepthStencilState(&d, &g_dssR)); }
@@ -239,14 +242,15 @@ int wmain(int argc, wchar_t** argv) {
     run("cuerpo_a_cuerpo", tight, [&](int k) { return Cam{ { 1.6f + 0.02f * k, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) }; }, 1280, 720, 6, 4, false, false);
     run("vista_del_editar", four, [&](int) { return Cam{ { 0, 1.6f, -4.5f }, { 0, 0.9f, 0.4f }, 0.8f, D3D11_VIEWPORT{ 240, 0, 900, 720, 0, 1 } }; }, 1280, 720, 14, 4, false, false);
     // quieto con la camara quieta, casi quieto cuando la camara se corre menos de un pixel, y el color de la ropa en lo que rebota
-    { Log("==== luz_quieta"); std::vector<float> last, lpos; double dStill = 0; std::vector<float> dl; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
+    { Log("==== luz_quieta"); std::vector<float> last, lpos, lsun; double dStill = 0, dSun = 0; unsigned triMin = ~0u, triMax = 0; std::vector<float> dl; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
       for (int k = 0; k < 16; k++) { if (k > 8) { c.eye.x += 0.0021f; c.at.x += 0.0021f; } if (k == 14) { g_alb[0] = 0.6f; g_alb[1] = g_alb[2] = 0.06f; }
-          exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); const auto a = readTex(g_rtT[4]), p = readTex(g_rtT[0]);
-          if (k > 5 && k <= 8) for (size_t i = 0; i < a.size(); i++) dStill = (std::max)(dStill, (double)fabsf(a[i] - last[i]));
+          exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); const auto a = readTex(g_rtT[4]), p = readTex(g_rtT[0]), su = readTex(g_rtT[3]);
+          if (k > 5 && k <= 8) for (size_t i = 0; i < a.size(); i++) { dStill = (std::max)(dStill, (double)fabsf(a[i] - last[i])); if (!(i & 3)) dSun = (std::max)(dSun, (double)fabsf(su[i] - lsun[i])); }
+          if (k > 5) { RtStatus st; RtShadowGetStatus(st); triMin = (std::min)(triMin, st.tris); triMax = (std::max)(triMax, st.tris); } lsun = su;
           if (k > 9 && k < 14) for (size_t i = 0; i < (size_t)W * H; i++) { if (p[i * 4 + 3] < 0.5f || lpos[i * 4 + 3] < 0.5f || a[i * 4 + 3] + last[i * 4 + 3] <= 0) continue; const float dx = p[i * 4] - lpos[i * 4], dy = p[i * 4 + 1] - lpos[i * 4 + 1], dz = p[i * 4 + 2] - lpos[i * 4 + 2]; if (dx * dx + dy * dy + dz * dz < 0.01f * 0.01f) dl.push_back(fabsf(a[i * 4 + 3] - last[i * 4 + 3])); }
           if (k == 15) { double r = 0, g = 0; for (size_t i = 0; i < (size_t)W * H; i++) if (p[i * 4 + 1] > 0.02f) { r += a[i * 4]; g += a[i * 4 + 1]; } check(r > 1.5 * g && g > 0, "la ropa roja rebota luz roja (rojo / verde)", g > 0 ? r / g : 0); }
           last = a; lpos = p; present(); }
-      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; check(dStill < 0.004, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
+      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; check(triMin == triMax && triMin > 0, "gente quieta: siempre los mismos triangulos (diferencia)", (double)triMax - triMin); check(dSun < 0.004, "todo quieto: la sombra del sol no cambia entre cuadros (maximo)", dSun); check(dStill < 0.004, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
       std::sort(dl.begin(), dl.end()); if (dl.empty()) check(false, "camara que se corre: sin puntos", 0); else { const double m = std::accumulate(dl.begin(), dl.end(), 0.0) / dl.size(); Log("  camara corrida ~0.4 pixeles por cuadro: cambio medio %.5f, 99 %% %.4f, 99.9 %% %.4f, maximo %.4f", m, dl[dl.size() * 99 / 100], dl[dl.size() * 999 / 1000], dl.back()); check(dl[dl.size() * 99 / 100] < 0.02, "camara que se corre: el 99 % cambia menos de 0.02", dl[dl.size() * 99 / 100]); }
       // corte de camara: el primer cuadro no puede traer nada del anterior
       Cam c2{ { -2.4f, 1.3f, -3.2f }, { 0.2f, 0.85f, 0.3f }, 0.6f, full(1280, 720) }; exec(recShadows(tight, sun)); exec(recGB(tight, c2)); exec(recSun(c2)); compose(c2); compareAmb("luz_corte", tight, c2, sun); present();
