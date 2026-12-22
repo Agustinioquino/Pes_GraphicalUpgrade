@@ -24,6 +24,7 @@
 #include <d3d11.h>
 #include <mutex>
 #include <atomic>
+#include <algorithm>
 #include <vector>
 
 namespace fx {
