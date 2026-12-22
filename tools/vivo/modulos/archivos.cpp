@@ -87,6 +87,23 @@ struct Visto { int veces = 0; double ultima = -100; int raiz = -1; uint64_t tam 
 struct Renglon { std::string s; uint32_t color; int tipo; };   // tipo: 0 juego, 1 mod, 2 problema
 static std::mutex g_mx; static std::deque<Renglon> g_ultimos; static int g_total, g_mods, g_problemas; static bool g_haySider;
 
+// texto <-> ruta sin excepciones: fs::u8path corta el programa si el nombre no es UTF-8 valido (un nombre raro cerraria el juego)
+#ifdef _WIN32
+static fs::path Ruta(const std::string& s) {
+    UINT cp = CP_UTF8; int n = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), nullptr, 0);
+    if (n <= 0) { cp = CP_ACP; n = MultiByteToWideChar(cp, 0, s.data(), (int)s.size(), nullptr, 0); }
+    std::wstring w(n > 0 ? n : 0, L'\0'); if (n > 0) MultiByteToWideChar(cp, 0, s.data(), (int)s.size(), &w[0], n);
+    return fs::path(w);
+}
+static std::string Texto(const fs::path& p) {
+    const std::wstring& w = p.native(); const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n > 0 ? n : 0, '\0'); if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr); return s;
+}
+#else
+static fs::path Ruta(const std::string& s) { return fs::path(s); }
+static std::string Texto(const fs::path& p) { return p.string(); }
+#endif
+
 static fs::path Carpeta() {         // PES21FX\vivo (este modulo corre desde vivo\_cargados)
 #ifdef _WIN32
     HMODULE m = nullptr; wchar_t w[1024] = {};
@@ -98,7 +115,7 @@ static fs::path Carpeta() {         // PES21FX\vivo (este modulo corre desde viv
 }
 static fs::path SiderIni(const fs::path& vivo) {
     std::ifstream f(vivo / "archivos_sider.txt"); std::string s;   // opcional: ruta escrita a mano
-    if (f && std::getline(f, s)) { while (!s.empty() && (unsigned char)s.back() <= 32) s.pop_back(); if (!s.empty()) return fs::u8path(s); }
+    if (f && std::getline(f, s)) { while (!s.empty() && (unsigned char)s.back() <= 32) s.pop_back(); if (!s.empty()) return Ruta(s); }
 #ifdef _WIN32
     if (HMODULE m = GetModuleHandleW(L"sider.dll")) { wchar_t w[1024] = {}; if (GetModuleFileNameW(m, w, 1023)) return fs::path(w).parent_path() / "sider.ini"; }
 #endif
@@ -119,8 +136,8 @@ static std::vector<Raiz> Raices(const fs::path& ini) {              // cpk.root 
 #endif
         while (l.size() > 1 && (l.back() == '\\' || l.back() == '/')) l.pop_back();
         if (l.empty()) continue;
-        Raiz r; r.dir = fs::u8path(l); if (r.dir.is_relative()) r.dir = ini.parent_path() / r.dir;
-        r.nombre = r.dir.filename().u8string(); v.push_back(r);
+        Raiz r; r.dir = Ruta(l); if (r.dir.is_relative()) r.dir = ini.parent_path() / r.dir;
+        r.nombre = Texto(r.dir.filename()); v.push_back(r);
     }
     return v;
 }
@@ -151,7 +168,7 @@ static void Resumen(const fs::path& p, const std::vector<Raiz>& raices, const st
     if (!n) o << "  ninguno\n";
 }
 
-static void Hilo() {
+static void Mirar() {
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #endif
@@ -161,11 +178,11 @@ static void Hilo() {
     std::ofstream o(lista, std::ios::app);
     o << "\n--- monitor de archivos prendido " << Hora() << ". Carpetas de mods leidas de sider.ini: " << raices.size() << (ini.empty() ? " (no encontre Sider: no puedo decir que es de un mod)" : "") << "\n"; o.flush();
     { std::lock_guard<std::mutex> lk(g_mx); g_haySider = !raices.empty(); }
-    std::map<std::string, Visto> vistos; int modo = -99; double tResumen = H->ahora(); bool cambio = false; uint64_t escritos = 0; const uint64_t TOPE = 40u << 20; bool aviso = false; double trabado = 0;
+    std::map<std::string, Visto> vistos; int modo = -99; double tResumen = H->ahora(); bool cambio = false; uint64_t escritos = 0; const uint64_t TOPE = 40u << 20; bool aviso = false; double trabado = 0; uint64_t faltan = 0;
     auto deWin = [](const std::string& r) { return r.size() > 1 && r[1] == ':'; };
     auto primera = [&](const std::string& ruta, Visto& v) {        // primera vez que aparece: que carpetas de mods lo tienen
         size_t k = 0; while (ruta[k] == '/' || ruta[k] == '\\') k++;
-        const fs::path rel = fs::u8path(ruta.substr(k));
+        const fs::path rel = Ruta(ruta.substr(k));
         for (size_t i = 0; i < raices.size(); i++) {
             const uint64_t t = fs::file_size(raices[i].dir / rel, ec); if (ec) continue;
             if (v.raiz < 0) { v.raiz = (int)i; v.tam = t; raices[i].usados++; } else v.tambien += (v.tambien.empty() ? "" : ", ") + raices[i].nombre;
@@ -173,7 +190,7 @@ static void Hilo() {
         std::lock_guard<std::mutex> lk(g_mx); g_total++; if (v.raiz >= 0) g_mods++;
     };
     {   // despues de una recarga: las cuentas siguen desde lo que ya esta en la lista de esta sesion
-        std::ifstream i(lista); std::string l;
+        std::ifstream i(lista); std::string l; const uint64_t largo = fs::file_size(lista, ec); if (!ec) escritos = largo;
         while (!g_parar && i && std::getline(i, l)) {
             size_t p = 0; int c = 0; while (c < 4 && (p = l.find('\t', p)) != std::string::npos) { p++; c++; } if (c < 4) continue;
             const std::string r = l.substr(p, l.find('\t', p) - p); if (r.empty()) continue;
@@ -184,18 +201,18 @@ static void Hilo() {
     static Fila f;
     while (!g_parar && E->version == g_mia) {
         const uint64_t cab = E->cabeza; bool algo = false;
-        if (cab - E->leido > N) { const uint64_t p = cab - N - E->leido; E->perdidos += p; E->leido += p; o << "    (faltan " << p << " renglones: el juego abrio mas rapido de lo que se pudo anotar)\n"; }
+        if (cab - E->leido > N) { const uint64_t p = cab - N - E->leido; faltan += p; E->leido += p; }
         while (E->leido < cab && !g_parar) {
             const Fila& q = E->f[E->leido % N];
-            if (q.seq != E->leido + 1) { if (q.seq > E->leido + 1) { E->perdidos++; E->leido++; continue; }   // la pisaron
+            if (q.seq != E->leido + 1) { if (q.seq > E->leido + 1) { faltan++; E->leido++; continue; }   // la pisaron
                 // todavia escribiendose: esperar; si en medio segundo no termino (una version anterior fallo ahi), saltearla
-                if (!trabado) trabado = H->ahora(); else if (H->ahora() - trabado > 0.5) { trabado = 0; E->perdidos++; E->leido++; continue; }
+                if (!trabado) trabado = H->ahora(); else if (H->ahora() - trabado > 0.5) { trabado = 0; faltan++; E->leido++; continue; }
                 break;
             }
             trabado = 0;
             memcpy((char*)&f + sizeof f.seq, (const char*)&q + sizeof q.seq, sizeof(Fila) - sizeof q.seq);
             std::atomic_thread_fence(std::memory_order_seq_cst);
-            if (q.seq != E->leido + 1) { E->perdidos++; E->leido++; continue; }                                          // la pisaron mientras la leia
+            if (q.seq != E->leido + 1) { faltan++; E->leido++; continue; }                                          // la pisaron mientras la leia
             E->leido++; algo = true;
             f.ruta[sizeof f.ruta - 1] = f.cont[sizeof f.cont - 1] = 0;
             std::string cont = f.cont; { size_t p = cont.find_last_of("\\/"); if (p != std::string::npos) cont = cont.substr(p + 1); }
@@ -223,12 +240,19 @@ static void Hilo() {
             l += Hora() + "\t" + de + "\t" + Que(ruta) + "\t" + (f.enCpk == 1 ? Tam(f.real) : "-") + "\t" + ruta + (v.tambien.empty() ? "" : "\t(tambien en: " + v.tambien + ")") + (f.enCpk == 1 && v.raiz >= 0 ? "\t[" + cont + " pos " + std::to_string(f.pos) + "]" : "") + "\n";
             o << l; escritos += l.size();
         }
+        if (faltan) { E->perdidos += faltan; o << "    (faltan " << faltan << " renglones: el juego abrio mas rapido de lo que se pudo anotar)\n"; faltan = 0; algo = true; }
         if (algo) o.flush();
         if (cambio && H->ahora() - tResumen > 5) { Resumen(dir / "archivos_por_mod.txt", raices, vistos); tResumen = H->ahora(); cambio = false; }
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
     if (cambio) Resumen(dir / "archivos_por_mod.txt", raices, vistos);
-    o.flush(); o.close(); g_listo = true;
+    o.flush();
+}
+
+static void Hilo() {
+    // una excepcion que se escapa de un hilo cierra el juego entero: aca se corta el monitor y nada mas
+    try { Mirar(); } catch (...) { std::lock_guard<std::mutex> lk(g_mx); g_ultimos.push_back({"EL MONITOR SE DETUVO por un error propio (el juego sigue)", 0xFFFF7060u, 2}); }
+    g_listo = true;
 }
 
 // ---------------------------------------------------------------- pantalla
@@ -257,7 +281,7 @@ static int Entrar(const VivoHost* h) {
     const int r = h->gancho(VIVO_ARCHIVOS_DIR, (void*)Abre, (void**)&AbreOriginal);
     if (r) { h->log("no se pudo mirar la carga de archivos (gancho %d)", r); return 1; }
     h->al_cuadro(Cuadro, 0);
-    g_listo = false; std::thread(Hilo).detach();   // sin join: si el juego se cierra de golpe no hay nada que esperar
+    g_listo = false; try { std::thread(Hilo).detach(); } catch (...) { g_listo = true; return 3; }   // sin join: si el juego se cierra de golpe no hay nada que esperar
     return 0;
 }
 static void Salir() { g_parar = true; for (int i = 0; i < 200 && !g_listo; i++) std::this_thread::sleep_for(std::chrono::milliseconds(5)); }

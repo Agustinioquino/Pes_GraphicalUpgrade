@@ -76,6 +76,7 @@ int main(int, char** argv) {
         if (l == "salir") break;
         if (l.rfind("modo ", 0) == 0) { g_modo = atoi(l.c_str() + 5); printf("R {}\n"); }
         else if (l.rfind("abrir ", 0) == 0) { const uint64_t a = g_abiertos; const uint64_t r = l[6] == '#' ? Abrir(nullptr, atoi(l.c_str() + 7), true) : Abrir(l.c_str() + 6, -1, l[7] != ':'); printf("R {\"r\":%llu,\"veces\":%llu}\n", (unsigned long long)r, (unsigned long long)(g_abiertos - a)); }
+        else if (l == "raro") { const uint64_t r = Abrir("/Assets/raro_\xff\xfe\xf1.bin", -1, true); printf("R {\"r\":%llu}\n", (unsigned long long)r); }   // nombre que no es UTF-8
         else if (l.rfind("rafaga ", 0) == 0) {   // 4 hilos de carga a la vez
             const int n = atoi(l.c_str() + 7); std::vector<std::thread> v; std::atomic<int> malos{0};
             for (int h = 0; h < 4; h++) v.emplace_back([&, h] { char b[96]; for (int i = 0; i < n; i++) { snprintf(b, sizeof b, "/Assets/rafaga/h%d/%05d.ftex", h, i); if (Abrir(b, -1, true) != 0) malos++; if (i % 8 == 7) std::this_thread::sleep_for(std::chrono::milliseconds(1)); } });

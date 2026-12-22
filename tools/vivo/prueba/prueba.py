@@ -82,7 +82,7 @@ try:
     def lista(cond, seg=8):
         t = time.time(); s = ''
         while time.time() - t < seg:
-            try: s = open(LISTA, encoding='utf-8').read()
+            try: s = open(LISTA, encoding='utf-8', errors='replace').read()
             except OSError: pass
             if cond(s): return s
             time.sleep(.05)
@@ -103,13 +103,16 @@ try:
     k = s.count('/Assets/rafaga/'); assert k == 6000 and len(set(re.findall(r'/Assets/rafaga/\S+', s))) == 6000, k; paso('6000 archivos desde 4 hilos: ni uno perdido ni repetido')
     archivos(ARCH.replace('0xB0101418', '0xB0101419')); espera(lambda r: next(m['versiones'] for m in r['vivo']['modulos'] if m['nombre'] == 'archivos') >= 2); lista(lambda s: s.count('monitor de archivos prendido') == 2)
     pide('abrir /Assets/pes16/tras.ftex'); lista(lambda s: 'tras.ftex' in s); x = pide('ver')['texto']; assert ' 6009 distintos, 3 de mods, 3 con problema' in x, x; paso('recargar el monitor: sigue en la misma lista y con la misma cuenta')
+    pide('raro'); pide('abrir /Assets/pes16/trasraro.ftex'); s = lista(lambda s: 'trasraro.ftex' in s); assert '/Assets/raro_' in s; paso('nombre con letras invalidas: lo anota y sigue')
+    archivos(ARCH.replace('E->leido++; algo = true;', 'E->leido++; algo = true; if (strstr(q.ruta, "explota")) throw 1;')); time.sleep(1.5); pide('abrir /Assets/explota.bin'); r, _ = espera(lambda r: next(m['versiones'] for m in r['vivo']['modulos'] if m['nombre'] == 'archivos') >= 3)
+    time.sleep(.5); assert pide('abrir /Assets/pes16/tras2.ftex') == {'r': 0, 'veces': 1}; time.sleep(.3); assert 'tras2' not in lista(lambda s: True); archivos(); lista(lambda s: 'tras2.ftex' in s); paso('error de C++ en el hilo del monitor: se detiene solo el monitor')
     if WIN:
         archivos(ARCH.replace('    const char* pedido =', '    *(volatile int*)8 = 1;\n    const char* pedido =')); time.sleep(1.5); a = pide('abrir /Assets/pes16/x1.ftex'); assert a == {'r': 0, 'veces': 1}, a
         espera(lambda r: 'apagado' in estado(r, 'archivos')); a = pide('abrir /Assets/pes16/x2.ftex'); assert a == {'r': 0, 'veces': 1}; paso('fallo adentro del monitor: el archivo se abre igual, una sola vez, y el monitor se apaga')
         archivos(); espera(lambda r: estado(r, 'archivos') == 'prendido'); pide('abrir /Assets/pes16/x3.ftex'); lista(lambda s: 'x3.ftex' in s); paso('arreglado: vuelve a anotar (no queda trabado en el renglon que fallo)')
     pide('modo 25'); espera(lambda r: 'online' in estado(r, 'archivos')); pide('abrir /Assets/pes16/online.ftex'); time.sleep(.5); pide('modo 8'); espera(lambda r: estado(r, 'archivos') == 'prendido')
     pide('abrir /Assets/pes16/despues.ftex'); s = lista(lambda s: 'despues.ftex' in s); assert 'online.ftex' not in s; paso('en modo online no anota nada')
-    os.remove(os.path.join(V, 'archivos.dll')); espera(lambda r: estado(r, 'archivos') == 'borrado'); s = open(os.path.join(V, 'archivos_por_mod.txt'), encoding='utf-8').read()
+    os.remove(os.path.join(V, 'archivos.dll')); espera(lambda r: estado(r, 'archivos') == 'borrado'); s = open(os.path.join(V, 'archivos_por_mod.txt'), encoding='utf-8', errors='replace').read()
     print('\n'.join('      ' + x for x in s.splitlines() if x)); assert re.search(r'^60\d\d archivos', s, re.M) and '1\tCaras' in s and 'tapados: Kits' in s and 'NoExiste   <- LA CARPETA NO EXISTE' in s; paso('resumen por mod')
     P.stdin.write('salir\n'); P.stdin.flush(); assert P.wait(10) == 0; paso('el juego cerro normal')
     print('TODO OK (%d)' % n)
