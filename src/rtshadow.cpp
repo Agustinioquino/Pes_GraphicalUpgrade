@@ -340,11 +340,11 @@ static bool InitD3D12() {
       std::vector<uint8_t> z(kZeroBytes, 0); D3D11_SUBRESOURCE_DATA zd{}; zd.pSysMem = z.data(); D3D11_BUFFER_DESC zb{}; zb.ByteWidth = kZeroBytes; zb.Usage = D3D11_USAGE_IMMUTABLE; zb.BindFlags = D3D11_BIND_VERTEX_BUFFER;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&zb, &zd, &s_zero))) { Fail("buffer de ceros", hr); return false; }
       pc.ByteWidth = 16 + kPeopleMax * 16; for (auto*& b : s_ppl) if (FAILED(hr = g_dev.dev->CreateBuffer(&pc, &zd, &b))) { Fail("cbuffer de las personas", hr); return false; }
-      static const wchar_t* kGs[2][2] = { { L"pes_rt_gse0.hlsl", L"pes_rt_gse1.hlsl" }, { L"pes_rt_gsp0.hlsl", L"pes_rt_gsp1.hlsl" } }; const D3D11_SO_DECLARATION_ENTRY so = { 0, "WPOS", 0, 0, 4, 0 }; const UINT st = kStride;
+      static const wchar_t* kGs[2][2] = { { L"pes_rt_e0_gs.hlsl", L"pes_rt_e1_gs.hlsl" }, { L"pes_rt_p0_gs.hlsl", L"pes_rt_p1_gs.hlsl" } }; const D3D11_SO_DECLARATION_ENTRY so = { 0, "WPOS", 0, 0, 4, 0 }; const UINT st = kStride;
       for (int i = 0; i < 4; i++) if (ID3DBlob* g = CompileNamedShader(kGs[i >> 1][i & 1], "gs_5_0")) { hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(g->GetBufferPointer(), g->GetBufferSize(), &so, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &s_gs[i >> 1][i & 1]); g->Release(); if (FAILED(hr)) break; }
       if (ID3DBlob* v = CompileNamedShader(L"pes_rt_reset_vs.hlsl", "vs_5_0")) { g_dev.dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &s_rstVS);
           g_dev.dev->CreateGeometryShaderWithStreamOutput(v->GetBufferPointer(), v->GetBufferSize(), &so, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &s_rstGS); v->Release(); }
-      if (!s_gs[0][0] || !s_gs[0][1] || !s_gs[1][0] || !s_gs[1][1] || !s_rstVS || !s_rstGS) { Fail("los GS de los rayos (pes_rt_gs*.hlsl, pes_rt_reset_vs) no se pudieron armar", hr); return false; } }
+      if (!s_gs[0][0] || !s_gs[0][1] || !s_gs[1][0] || !s_gs[1][1] || !s_rstVS || !s_rstGS) { Fail("los GS de los rayos (pes_rt_e0 / e1 / p0 / p1 _gs, pes_rt_reset_vs) no se pudieron armar", hr); return false; } }
     // primeros triangulos (posicion de las mallas que no entran) y sus copias de lectura; b2 del G-buffer
     { D3D11_BUFFER_DESC pb1{}; pb1.ByteWidth = kProbeN * 3 * kStride; pb1.Usage = D3D11_USAGE_DEFAULT; pb1.BindFlags = D3D11_BIND_STREAM_OUTPUT;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&pb1, nullptr, &s_probe))) { Fail("buffer de posiciones", hr); return false; }
