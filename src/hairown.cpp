@@ -23,6 +23,7 @@
 #include "core.h"
 #include <d3d11.h>
 #include <mutex>
+#include <cmath>
 #include <atomic>
 #include <algorithm>
 #include <vector>
@@ -53,7 +54,7 @@ struct OwnDraw {
         for (bool& u : cbUsed) u = false; matUsed = false;
     }
 };
-struct OwnList { int frame = -1; int n = 0; bool replayed = false; unsigned vpW = 0, vpH = 0; OwnDraw d[kMaxDraws]; };
+struct OwnList { int frame = -1; int n = 0; bool replayed = false; D3D11_VIEWPORT vp{}; OwnDraw d[kMaxDraws]; };
 static std::mutex s_mx;
 static OwnList s_L[kRing];
 static ID3D11PixelShader* s_ps[2] = {}; static std::atomic<bool> s_psOk{false}; static bool s_psTried = false;
@@ -62,6 +63,22 @@ static ID3D11RasterizerState* s_rs = nullptr;
 static ID3D11Buffer* s_flagCB = nullptr; static ID3D11Buffer* s_zeroCB = nullptr;
 static ID3D11Resource* s_dsvRes = nullptr; static ID3D11DepthStencilView* s_dsv = nullptr; static bool s_dsvTried = false;
 static std::atomic<unsigned> s_compW{0}, s_compH{0};
+// (22/12 q6o44g, Agustin: el pelo "no reacciona a la luz como deberia ni se renderiza bien con el antialiasing") VISTAS que se componen ahora.
+// Antes se comparaba la vista del G-buffer con el tamano de la TEXTURA de la composicion: en el visor del Editar el jugador va en una vista
+// de 1238x1080 dentro de 1920x1080, nunca coincidia y la pasada propia dibujaba 0 pelos. Ahora se guarda la vista (viewport) de cada composicion
+struct CompView { float x, y, w, h; double t; };
+static CompView s_view[4] = {}; static std::mutex s_viewMx;
+static bool SameView(const D3D11_VIEWPORT& a, float x, float y, float w, float h) { return fabsf(a.TopLeftX - x) <= 2.f && fabsf(a.TopLeftY - y) <= 2.f && fabsf(a.Width - w) <= 0.03f * w + 1.f && fabsf(a.Height - h) <= 0.03f * h + 1.f; }
+static void ViewSeen(const D3D11_VIEWPORT& v) {
+    std::lock_guard<std::mutex> lk(s_viewMx); int old = 0; const double t = Now();
+    for (int i = 0; i < 4; i++) { if (s_view[i].t > 0 && SameView(v, s_view[i].x, s_view[i].y, s_view[i].w, s_view[i].h)) { s_view[i] = { v.TopLeftX, v.TopLeftY, v.Width, v.Height, t }; return; } if (s_view[i].t < s_view[old].t) old = i; }
+    s_view[old] = { v.TopLeftX, v.TopLeftY, v.Width, v.Height, t };
+}
+static bool ViewRecent(const D3D11_VIEWPORT& v) {   // se compuso hace menos de 0.25 s y no es una miniatura al lado de la mayor
+    std::lock_guard<std::mutex> lk(s_viewMx); const double t = Now(); float big = 0; bool ok = false;
+    for (auto& s : s_view) if (s.t > 0 && t - s.t < 0.25) { big = big > s.w * s.h ? big : s.w * s.h; if (SameView(v, s.x, s.y, s.w, s.h)) ok = true; }
+    return ok && v.Width * v.Height >= 0.3f * big;
+}
 static std::atomic<double> s_lastDraw{-10.0}, s_compSeen{-10.0}, s_blockUntil{-10.0};
 static std::atomic<int> s_capt{0}, s_skipView{0}, s_full{0}, s_late{0}, s_drawn{0}, s_lost{0}, s_hwZ{0}, s_swZ{0}, s_editor{0}, s_blocked{0};
 static double s_lostT[3] = { -1e9, -1e9, -1e9 }; static int s_lostI = 0;
@@ -128,10 +145,6 @@ static ID3D11Buffer* CopyBuf(ID3D11DeviceContext* c, ID3D11Buffer* src, ID3D11Bu
     return dst;
 }
 
-static bool SizeMatch(unsigned w, unsigned h, unsigned cw, unsigned ch) {
-    return cw && ch && w >= 0.97f * cw && w <= 1.03f * cw && h >= 0.97f * ch && h <= 1.03f * ch;
-}
-
 static void EnsureOwn() {
     if (!g_dev.dev) return;
     if (!s_psTried) { s_psTried = true;
@@ -163,8 +176,7 @@ bool HairOwnArm(ID3D11DeviceContext* c, UINT cnt, UINT start, INT base, bool she
     if (t < s_blockUntil.load()) { s_blocked.fetch_add(1, std::memory_order_relaxed); return false; }
     if (t - s_compSeen.load() > 0.25) return false;   // no hay composicion en pantalla (cargas, menus)
     D3D11_VIEWPORT vp{}; UINT nv = 1; c->RSGetViewports(&nv, &vp);
-    const unsigned cw = s_compW.load(), ch = s_compH.load();
-    if (!nv || !SizeMatch((unsigned)(vp.Width + 0.5f), (unsigned)(vp.Height + 0.5f), cw, ch) || vp.TopLeftX > 1.f || vp.TopLeftY > 1.f) { s_skipView.fetch_add(1, std::memory_order_relaxed); return false; }
+    if (!nv || !ViewRecent(vp)) { s_skipView.fetch_add(1, std::memory_order_relaxed); return false; }
     if (!HairStrandIsModel(c, cnt)) return false;
     const int f = PresentNo();
     std::lock_guard<std::mutex> lk(s_mx);
@@ -178,9 +190,10 @@ bool HairOwnArm(ID3D11DeviceContext* c, UINT cnt, UINT start, INT base, bool she
             Log("pelo, pasada propia (802): una lista de %d dibujos no se repitio (cuadro %d); marca suspendida %.0f s", L.n, L.frame, three ? 60.0 : 2.0);
         }
         for (int i = 0; i < L.n; i++) L.d[i].ReleaseRefs();
-        L.frame = f; L.n = 0; L.replayed = false; L.vpW = (unsigned)(vp.Width + 0.5f); L.vpH = (unsigned)(vp.Height + 0.5f);
+        L.frame = f; L.n = 0; L.replayed = false; L.vp = vp;
         if (t < s_blockUntil.load()) return false;
     }
+    if (!SameView(vp, L.vp.TopLeftX, L.vp.TopLeftY, L.vp.Width, L.vp.Height)) { s_skipView.fetch_add(1, std::memory_order_relaxed); return false; }   // una lista = una sola vista
     if (L.replayed) { s_late.fetch_add(1, std::memory_order_relaxed); return false; }   // la composicion de este cuadro ya paso
     if (L.n >= kMaxDraws) { s_full.fetch_add(1, std::memory_order_relaxed); return false; }
     OwnDraw& d = L.d[L.n];
@@ -217,7 +230,7 @@ struct OwnSaved {
     ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr; ID3D11GeometryShader* gs = nullptr; ID3D11HullShader* hs = nullptr; ID3D11DomainShader* ds = nullptr;
     ID3D11Buffer* vsCb[kVsCB] = {}; ID3D11ShaderResourceView* vsSrv[kVsSRV] = {}; ID3D11ShaderResourceView* vsHi[kVsHiN] = {}; ID3D11ShaderResourceView* vsT120 = nullptr;
     ID3D11Buffer* psB4 = nullptr; ID3D11Buffer* psB13 = nullptr; ID3D11ShaderResourceView* psT44[2] = {};
-    ID3D11ShaderResourceView* psT30 = nullptr; ID3D11ShaderResourceView* psT63 = nullptr;
+    ID3D11ShaderResourceView* psT30 = nullptr; ID3D11ShaderResourceView* psT63 = nullptr; ID3D11ShaderResourceView* psT46 = nullptr; ID3D11Buffer* psB5 = nullptr;
     ID3D11BlendState* bs = nullptr; float bf[4] = {}; UINT sm = 0; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11RasterizerState* rs = nullptr;
 };
 static thread_local OwnSaved t_sv;
@@ -272,6 +285,8 @@ int HairOwnBegin(ID3D11DeviceContext* c, bool editor) {
     if (W <= 64 || H <= 64) return 0;
     // la vista principal es la composicion mas grande que se ve (las chicas: miniaturas, espejos)
     if (W * H >= (UINT)(0.9f * s_compW.load() * s_compH.load()) || Now() - s_compSeen.load() > 0.5) { s_compW.store(W); s_compH.store(H); s_compSeen.store(Now()); }
+    D3D11_VIEWPORT cvp{}; { UINT nv = 1; c->RSGetViewports(&nv, &cvp); if (!nv || cvp.Width < 64.f || cvp.Height < 64.f) return 0; }
+    ViewSeen(cvp);
     if (!HairOwnOn()) return 0;
     EnsureOwn();
     if (!s_psOk.load()) return 0;
@@ -279,7 +294,7 @@ int HairOwnBegin(ID3D11DeviceContext* c, bool editor) {
     { std::lock_guard<std::mutex> lk(s_mx);
       const int cur = PresentNo(); int best = -1;
       for (int k = 0; k < kRing; k++) { const OwnList& L = s_L[k];
-          if (L.n > 0 && !L.replayed && L.frame >= cur - 2 && L.frame <= cur + 1 && SizeMatch(L.vpW, L.vpH, W, H) && (best < 0 || L.frame < s_L[best].frame)) best = k; }
+          if (L.n > 0 && !L.replayed && L.frame >= cur - 2 && L.frame <= cur + 1 && SameView(cvp, L.vp.TopLeftX, L.vp.TopLeftY, L.vp.Width, L.vp.Height) && (best < 0 || L.frame < s_L[best].frame)) best = k; }
       if (best >= 0) { s_L[best].replayed = true; n = s_L[best].n; t_list = best; t_zf = s_L[best].d[0].zf; } }
     if (n <= 0) return 0;
     OwnSaved& s = t_sv;
@@ -301,6 +316,9 @@ int HairOwnBegin(ID3D11DeviceContext* c, bool editor) {
     c->OMSetDepthStencilState(t_hw ? s_dssZ[t_zf] : s_dssOff, 0); c->RSSetState(s_rs);
     { ID3D11ShaderResourceView* hs = HeadShadowSRV(); c->PSSetShaderResources(30, 1, &hs); }
     { ID3D11ShaderResourceView* dm = HeadHairDomActive() ? HeadHairDomSRV() : nullptr; c->PSSetShaderResources(63, 1, &dm); }
+    c->PSGetShaderResources(46, 1, &s.psT46);
+    { ID3D11ShaderResourceView* rf = editor ? SSSSRefSRV() : nullptr; c->PSSetShaderResources(46, 1, &rf); }   // (22/12) luz de prueba: su intensidad de referencia
+    s.psB5 = VistaBind(c, &cvp, W, H);   // (22/12) parte de la textura que ocupa la escena (pes_vista.hlsli)
     if (editor) c->PSSetConstantBuffers(13, 1, &s_zeroCB);   // el editor no trae el sol del juego: b13 en cero (no lo que haya quedado)
     t_n = n;
     return n;
@@ -333,6 +351,7 @@ void HairOwnEnd(ID3D11DeviceContext* c, int drawn) {
     c->VSSetConstantBuffers(0, kVsCB, s.vsCb); c->VSSetShaderResources(0, kVsSRV, s.vsSrv); c->VSSetShaderResources(kVsHi0, kVsHiN, s.vsHi); c->VSSetShaderResources(120, 1, &s.vsT120);
     c->PSSetConstantBuffers(4, 1, &s.psB4); c->PSSetConstantBuffers(13, 1, &s.psB13); c->PSSetShaderResources(44, 2, s.psT44);
     c->PSSetShaderResources(30, 1, &s.psT30); c->PSSetShaderResources(63, 1, &s.psT63);
+    c->PSSetShaderResources(46, 1, &s.psT46); if (s.psT46) s.psT46->Release(); s.psT46 = nullptr; VistaUnbind(c, s.psB5); s.psB5 = nullptr;
     c->OMSetBlendState(s.bs, s.bf, s.sm); c->OMSetDepthStencilState(s.dss, s.ref); c->RSSetState(s.rs);
     auto rel = [](auto*& p) { if (p) p->Release(); p = nullptr; };
     for (auto*& r : s.rt) rel(r); rel(s.dsv); rel(s.il); for (auto*& b : s.vb) rel(b); rel(s.ib);

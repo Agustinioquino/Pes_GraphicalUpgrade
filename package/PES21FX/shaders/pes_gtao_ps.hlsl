@@ -13,6 +13,7 @@ cbuffer cPSScene : register(b2) {
 cbuffer cPSSystem : register(b0) { float4 m_param; float4 m_renderInfo; float4 m_renderBuffer; float4 m_dominantLightDir; float4 m_timeParam; };
 Texture2D<float4> inDepth : register(t0);
 Texture2D<float4> inNrm   : register(t1);
+#include "pes_vista.hlsli"
 Texture1D<float4> IniParams : register(t120);
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
@@ -30,7 +31,7 @@ float LinZ(float2 uv) { return m_projectionParam.z / (inDepth.SampleLevel(sPoint
 bool TurfAt(float2 uv) { return (((uint)(inNrm.SampleLevel(sPoint, uv, 0).z * 1023.0 + 0.5)) & 15u) == 3u; }
 #endif
 float3 PosV(float2 uv, float z) {
-  float2 sC = uv * float2(2, -2) + float2(-1, 1);
+  float2 sC = PesUvAPant(uv);
   return float3((sC - m_cameraCenterOffset.xy) * m_projectionParam.xy * z, z);
 }
 float3 DecN(float2 uv) {
@@ -86,7 +87,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
       // mismo plano (no cruza bordes) y que no doblen mas de ~50 grados (no borra pliegues de verdad).
       {
         float2 pxn = m_renderBuffer.zw;
-        float pxmN = 1.0 / max(2.0 * abs(m_projectionParam.x) * z0 * pxn.x, 1e-5);
+        float pxmN = 1.0 / max(2.0 * abs(m_projectionParam.x) * z0 * pxn.x / PesVistaK().x, 1e-5);
         float rN = clamp(0.035 * pxmN, 1.5, 40.0);
         float tolP = 0.012 + 0.002 * z0;
         float3 acc = NgC;
@@ -103,7 +104,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     } }
   // radio en pantalla: metros -> pixeles a esta profundidad
   float radiusM = P.z > 0.02 ? P.z : 0.6;
-  float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * z0 * m_renderBuffer.z, 1e-5);   // pixeles por metro
+  float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * z0 * m_renderBuffer.z / PesVistaK().x, 1e-5);   // pixeles por metro
   float rPx = clamp(radiusM * pxm, 2.0, 160.0);
   float2 px = m_renderBuffer.zw;
   float4 G156 = IniParams.Load(int2(156, 0));

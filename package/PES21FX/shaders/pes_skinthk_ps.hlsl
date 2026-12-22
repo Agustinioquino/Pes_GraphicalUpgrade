@@ -67,6 +67,14 @@ void main(
   float2 v2 = v2in.zw;
 #endif
   float4 t = g_PesThkMap.SampleLevel(g_samplerLinear_Clamp_s, v2.xy, 0);
+  // (22/12 q6o44g) OREJA: en la malla del juego la oreja es maciza y esta pegada a la cabeza, asi que el rayo de grosor media de 13 a 27 mm
+  // donde el cartilago real tiene de 2 a 7 mm: a contraluz no se encendia. Dentro de la zona de la oreja (UV comun de las caras, la misma
+  // elipse que pes_facegen) se guarda el dibujo del mapa pero llevado a esos milimetros. Sirve igual para el sol del partido y el Editar
+  if (t.w > 0.5) {
+    float dO = length((float2(abs(v2.x - 0.5), v2.y) - float2(0.36, 0.46)) / float2(0.048, 0.110));
+    float mm = t.x * t.x * 30.0;
+    t.x = sqrt(lerp(mm, min(mm, 2.0 + 0.18 * mm), smoothstep(1.0, 0.8, dO)) / 30.0);
+  }
   // (14/12 q6o44g) A entre 0.6 y 0.9 = mapa PROPIO de la cara (skinown.cpp): B trae la oclusion; se deja pasar como 0.75
   // (15/12 tc7k1c) ahora 0.62..0.88 con los pelos de la pelusa adentro (sigue entre 0.6 y 0.9)
   o0 = float4(t.xyz, t.w > 0.5 ? (t.w < 0.9 ? 0.62 + 0.26 * saturate(PesFuzzField(v2.xy) / 6.0) : 1.0) : 0.0);

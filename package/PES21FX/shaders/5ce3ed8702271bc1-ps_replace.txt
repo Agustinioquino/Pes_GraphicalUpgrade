@@ -941,7 +941,7 @@ void main(
   if (sk2) {
     float flushF2 = sweatProg * P12.x;
     if (P12.y > 0.001) {   // sangre del esfuerzo por zona (y12), igual que la piel de antes
-      float bl = sssMap.w > 0.01 ? sssMap.z * sssMap.w : 0.5;
+      float bl = lerp(0.15, sssMap.z, saturate(sssMap.w));
       float zoneB = saturate(0.30 + 1.10 * bl + 0.45 * saturate(thin));
       float melA = saturate(log2(0.47 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-3)) / 2.85);
       flushF2 *= lerp(1.0, 1.6 * zoneB * (1.0 - 0.7 * melA), saturate(P12.y));
@@ -981,7 +981,7 @@ void main(
     // 0 = rubor parejo como antes
     float flushZ = 1.0;
     if (P12.y > 0.001) {
-      float bl = sssMap.w > 0.01 ? sssMap.z * sssMap.w : 0.5;               // sin mapa de SSS: zona media
+      float bl = lerp(0.15, sssMap.z, saturate(sssMap.w));               // sin mapa de SSS: zona media
       float zoneB = saturate(0.30 + 1.10 * bl + 0.45 * saturate(thin));
       float lA = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
       float melA = saturate(log2(0.47 / max(lA, 1e-3)) / 2.85);             // indice de melanina (PESMelanin)
@@ -1146,7 +1146,7 @@ void main(
   // mas sangre en la dermis = la hemoglobina se come el verde y el azul (absorbe fuerte entre 540 y 580 nm), el rojo casi no cambia.
   // Mismo reloj (sudor del jugador), cantidad x12 y zonas y12 (mejillas, nariz, orejas; menos en piel oscura) de la tarjeta Rubor
   if (pesV5 && P12.x > 0.0) {
-    float blV = sssMap.w > 0.01 ? sssMap.z * sssMap.w : 0.5;
+    float blV = lerp(0.15, sssMap.z, saturate(sssMap.w));
     float zoneV = saturate(0.30 + 1.10 * blV + 0.45 * saturate(thin));
     float melV = saturate(log2(0.47 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-3)) / 2.85);
     float flV = sweatProg * P12.x * lerp(1.0, 1.6 * zoneV * (1.0 - 0.7 * melV), saturate(P12.y)) * (1.0 - fhMask) * (1.0 - pesEdgeAll);
@@ -1166,11 +1166,12 @@ void main(
   // brillo) y las mismas zonas (mapa de sangre del SSS + piel fina: mejillas, nariz, orejas, parpados), menos en piel oscura.
   // 0 = 0.35 (rojo / verde +10-15 % en las zonas rojas, casi nada en la frente); negativo = nada
   if (p654 && P654.x >= 0.0) {
-    float blR = sssMap.w > 0.01 ? sssMap.z * sssMap.w : 0.5;
+    float blR = lerp(0.15, sssMap.z, saturate(sssMap.w));
     float zoneR = saturate(0.20 + 1.10 * blR + 0.45 * saturate(thin));
     float lumR0 = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
     float melR = saturate(log2(0.47 / max(lumR0, 1e-3)) / 2.85);
     float hbR = min(P654.x > 0.0 ? P654.x : 0.35, 1.0) * zoneR * (1.0 - 0.7 * melR) * (1.0 - fhMask) * (1.0 - pesEdgeAll);
+    hbR *= 1.0 - g_pesPorosPropios;   // (22/12 q6o44g, Agustin: "problemas en el sss") la cara con textura y relieve propios (Messi) ya trae pintada la rojez de sus fotos: sumarla otra vez la dejaba roja
     r2.xyz *= exp(-hbR * float3(0.05, 0.55, 0.42));
     r2.xyz *= lerp(1.0, lumR0 / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4), 0.5);
   }

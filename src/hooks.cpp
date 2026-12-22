@@ -2288,6 +2288,7 @@ template<int V> static void HairGeoReplay(ID3D11DeviceContext* c, DrawScope& ds)
       UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) { nrt = i + 1; rt[i]->Release(); }
       const bool ok = dsv && nrt >= 3; if (dsv) dsv->Release();
       if (!ok) return; }   // solo en el G-buffer
+    if (HairStrandOwnsMesh(c, ds.hCnt)) return;   // (22/12) el modelo ya trae sus hebras: no se le agregan las de las tarjetas
     if (!HairGeoBegin(c)) return;
     if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
     HairGeoDrawn(c);   // (14/12) cierra el contador de la placa: solo los pelos

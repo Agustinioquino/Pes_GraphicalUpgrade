@@ -24,6 +24,11 @@ float3 PesBrowLightDir(float3 c0, float3 c1, float3 c2, float3 dom, float vz)
   else if (preset == 7) { az = 30; el = 78; }
   else if (preset == 8) { az = 165; el = 10; }
   else if (preset == 9) { az = -45; el = 35; }
+  else if (preset == 10) { az = 170; el = 20; }
+  else if (preset == 11) { az = -35; el = 45; }
+  else if (preset == 12) { az = 55; el = 30; }
+  if (preset != 0 && preset != 4) az += E.z;   // (22/12) el Rumbo gira tambien los presets, igual que en la piel (faltaba: la ceja quedaba iluminada desde otro lado)
+  if (IniParams.Load(int2(378, 0)).w > 0.5) { az = E.z; el = E.w; }   // sol cercano: rumbo y altura de los deslizadores
   float zSgn = vz < 0.0 ? -1.0 : 1.0;
   float ca = cos(radians(az)), sa = sin(radians(az)), ce = cos(radians(el)), se = sin(radians(el));
   float3 Ltest = float3(ce * sa, se, -ce * ca * zSgn);                       // = PesDirL de pes_ssss_inc (ya en la vista)

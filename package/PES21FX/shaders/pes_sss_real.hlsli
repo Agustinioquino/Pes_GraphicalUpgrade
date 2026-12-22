@@ -40,7 +40,7 @@
 
 #include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
 float3 PesSssPos(float2 uv, float z) {
-  float2 pp = ((uv * float2(2, -2) + float2(-1, 1)) - m_cameraCenterOffset.xy) * m_projectionParam.xy;
+  float2 pp = (PesUvAPant(uv) - m_cameraCenterOffset.xy) * m_projectionParam.xy;
   return float3(pp * z, z);
 }
 // las seis capas: varianza (mm2), desvio (mm) y cuanto de cada color lleva cada una (cada color suma 1)
@@ -89,7 +89,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   if (skin0 <= 0.0) return float4(dbgOn ? float3(0.0, 0.90, 0.95) : c0, 1);
   float z0 = LinZ(uv);
   float2 rb; { uint lw, lh; inLight.GetDimensions(lw, lh); rb = 1.0 / float2(max(lw, 1u), max(lh, 1u)); }
-  float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * abs(z0) * m_renderBuffer.z, 1e-5);   // pixeles por metro a esta distancia
+  float pxm = 1.0 / max(2.0 * abs(m_projectionParam.x) * abs(z0) * rb.x / PesVistaK().x, 1e-5);   // pixeles por metro a esta distancia
   float mmToPx = 0.001 * pxm;
   bool v5 = PesSkinV5();
   float nearK = PesV5NearK(1.0 / max(pxm, 1e-5));   // la MISMA medida con la que las pasadas del sol apagan la pre-integrada

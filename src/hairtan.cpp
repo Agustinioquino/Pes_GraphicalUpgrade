@@ -93,11 +93,19 @@ ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell,
 // recuerda su textura de pelo (t0) y todo dibujo de pelo con esa textura (tambien las mallas chicas: cejas, pestanas, resto) se marca
 // en el buffer de hebras (b13 del PS, pes_hairtan.hlsli) para que la luz del sol lo trate como hebras de verdad.
 static void* s_modelTex[16] = {}; static int s_modelTexN = 0; static ID3D11Buffer* s_flagCB[2] = {};
+static void* s_modelBuf[32] = {}; static int s_modelBufI = 0; static double s_modelSeen = -10.0;
+static void StrandBufs(ID3D11DeviceContext* c, void* b[2]) {   // solo se comparan las direcciones, sin guardar referencias
+    ID3D11Buffer* ib = nullptr; DXGI_FORMAT f; UINT o = 0; c->IAGetIndexBuffer(&ib, &f, &o); b[0] = ib; if (ib) ib->Release();
+    ID3D11Buffer* vb = nullptr; UINT st = 0, of = 0; c->IAGetVertexBuffers(0, 1, &vb, &st, &of); b[1] = vb; if (vb) vb->Release();
+}
 ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount) {
     ID3D11ShaderResourceView* t0 = nullptr; c->PSGetShaderResources(0, 1, &t0);
     void* res = nullptr; if (t0) { ID3D11Resource* r = nullptr; t0->GetResource(&r); res = r; if (r) r->Release(); t0->Release(); }
     std::lock_guard<std::mutex> lk(s_mx);
     bool model = false; for (int i = 0; i < s_modelTexN; i++) if (s_modelTex[i] == res) { model = true; break; }
+    if (idxCount >= 60000) {   // (22/12) y sus memorias de indices y vertices: las otras mallas del mismo modelo (con otra textura) salen de ahi
+        void* b[2] = {}; StrandBufs(c, b); s_modelSeen = Now();
+        for (void* p : b) { bool have = !p; for (int i = 0; i < 32 && !have; i++) have = s_modelBuf[i] == p; if (!have) { s_modelBuf[s_modelBufI] = p; s_modelBufI = (s_modelBufI + 1) % 32; } } }
     if (!model && res && idxCount >= 60000) { s_modelTex[s_modelTexN < 16 ? s_modelTexN++ : 15] = res; model = true;
         Log("pelo con hebras: modelo con hebras reales visto (malla de %u indices); su pelo se marca para la luz de hebras", idxCount); }
     for (int k = 0; k < 2; k++) if (!s_flagCB[k]) { const float v[4] = { (float)k, 0, 0, 0 }; D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -108,6 +116,17 @@ ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount) {
 // (15/12 q6o44g) el dibujo actual es pelo de un modelo con hebras reales? (misma regla que HairStrandModelCB, sin registrar texturas nuevas)
 bool HairStrandIsModel(ID3D11DeviceContext* c, UINT idxCount) {
     return HairStrandModelCB(c, idxCount) == s_flagCB[1] && s_flagCB[1] != nullptr;
+}
+// (22/12 q6o44g, Agustin: "el pelo con los shaders sale con una forma distinta") esta malla es de un modelo que YA trae sus hebras? Las
+// cascaras chicas del modelo (2853 y 3015 indices, con la textura de la cara) no llevan la textura del pelo, asi que HairStrandIsModel no las
+// reconocia y la fila 640 les hacia crecer pelos gruesos y palidos encima de los nuestros (nuca, patillas, barba, cejas)
+bool HairStrandOwnsMesh(ID3D11DeviceContext* c, UINT idxCount) {
+    if (HairStrandIsModel(c, idxCount)) return true;
+    void* b[2] = {}; StrandBufs(c, b);
+    std::lock_guard<std::mutex> lk(s_mx);
+    if (Now() - s_modelSeen > 1.0) return false;
+    for (void* p : b) if (p) for (void* m : s_modelBuf) if (m == p) return true;
+    return idxCount == 2853 || idxCount == 3015;   // respaldo si el juego separa la memoria de cada malla: las dos cascaras de Messi 7511
 }
 // (15/12 q6o44g) PS del mapa de opacidad de 4 capas del pelo (headshadow.cpp / hooks.cpp HairDomReplay); se compila la primera vez
 ID3D11PixelShader* HairDomPS() {

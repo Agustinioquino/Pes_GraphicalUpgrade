@@ -25,6 +25,7 @@ Texture2D<float4> inSpec  : register(t5);   // (27/10 b) luz especular del juego
 Texture2D<float4> inRef   : register(t6);
 Texture2D<float>  inMouth : register(t7);   // (04/11 boca) mascara del interior de la boca de la DLL (mouthmask.cpp): 1 = boca   // (01/11) referencia de intensidad de la luz de prueba (1x1, suavizada)
 Texture1D<float4> IniParams : register(t120);
+#include "pes_vista.hlsli"     // (22/12) parte de la textura que ocupa la escena (visor del Editar)
 #include "pes_skinthk.hlsli"   // (14/12 tc7k1c v2) grosor y curvatura horneados de cada cara (t62, lo pone ssss.cpp en la pasada 1)
 SamplerState sPoint : register(s0);
 SamplerState sLinear : register(s1);
@@ -62,7 +63,7 @@ float BurleyF(float x) { return exp(-x) + exp(-x / 3.0); }
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float S = 0, Sall = 0;
   [unroll] for (int gj = 0; gj < 8; gj++) [unroll] for (int gi = 0; gi < 8; gi++) {
-    float2 ug = float2((gi + 0.5) / 8.0, (gj + 0.5) / 8.0);
+    float2 ug = float2((gi + 0.5) / 8.0, (gj + 0.5) / 8.0) * PesVistaK() + g_pesVista.zw;
     float l = Lum(inLight.SampleLevel(sPoint, ug, 0).xyz);
     Sall = max(Sall, l); if (IsSkin(ug)) S = max(S, l);
   }
@@ -137,8 +138,8 @@ float PesTraceShadow(float3 Pv, float3 L, float rawNL, float zC, float zSgn, flo
     float RzA = R.z * zSgn;
     if (RzA < 0.1) break;
     float2 s = R.xy / (R.z * m_projectionParam.xy) + m_cameraCenterOffset.xy;
-    float2 uvR = s * float2(0.5, -0.5) + 0.5;
-    if (any(uvR < 0.0) || any(uvR > 1.0)) break;
+    float2 uvR = PesPantAUv(s);
+    if (any(abs(s) > 1.0)) break;   // fuera de la vista (no de la textura)
     float zS = LinZ(uvR);
     float dz = (R.z - zS) * zSgn;
     float thick = 0.10 + 0.25 * t + 0.0015 * RzA;
@@ -156,7 +157,7 @@ float PesTraceShadow(float3 Pv, float3 L, float rawNL, float zC, float zSgn, flo
       [unroll] for (int bi = 0; bi < 4; bi++) {
         float tm = 0.5 * (ta0 + ta1); float3 Rm = Q + L * tm;
         float2 sm = Rm.xy / (Rm.z * m_projectionParam.xy) + m_cameraCenterOffset.xy;
-        float dzm = (Rm.z - LinZ(sm * float2(0.5, -0.5) + 0.5)) * zSgn;
+        float dzm = (Rm.z - LinZ(PesPantAUv(sm))) * zSgn;
         if (dzm > 0.003 + 0.0008 * Rm.z * zSgn) { ta1 = tm; dzH = dzm; } else ta0 = tm;
       }
       float fh = sqrt(saturate(ta1 / csLen));
@@ -165,7 +166,7 @@ float PesTraceShadow(float3 Pv, float3 L, float rawNL, float zC, float zSgn, flo
       // al buffer de profundidad como placas solidas: el flequillo tiraba sobre la frente una sombra entera de borde recto y
       // duro. El pelo real deja pasar luz entre las hebras: sombra parcial y blanda, mas tenue cuanto mas lejos esta el mechon
       { float2 sH = (Q.xy + L.xy * ta1) / ((Q.z + L.z * ta1) * m_projectionParam.xy) + m_cameraCenterOffset.xy;
-        float mz = inMat.SampleLevel(sPoint, sH * float2(0.5, -0.5) + 0.5, 0).z;
+        float mz = inMat.SampleLevel(sPoint, PesPantAUv(sH), 0).z;
         if (abs(mz - 0.98823529) < 0.002) occH *= 0.45 * (1.0 - 0.5 * fh) * (0.6 + 0.4 * ign); }
       occ = max(occ, occH);
       if (wHit > 0.99) break;
@@ -209,7 +210,7 @@ float3 PesVolumetric(float2 uv, float2 pxy, float3 Pv, float zA, bool geo, float
   float3 P = spot ? Pl : Lw * 50.0;
   if (P.z * zSgn > 0.2) {
     float2 sL = P.xy / (P.z * m_projectionParam.xy) + m_cameraCenterOffset.xy;
-    float2 uvL = sL * float2(0.5, -0.5) + 0.5;
+    float2 uvL = PesPantAUv(sL);
     float fr = floor(frac(m_timeParam.x * 0.25) * 4096.0);
     float ign = frac(52.9829189 * frac(dot(pxy + 5.588238 * fr, float2(0.06711056, 0.00583715))));
     float2 stp = (uvL - uv) / 16.0;
@@ -230,35 +231,7 @@ float3 PesVolumetric(float2 uv, float2 pxy, float3 Pv, float zA, bool geo, float
   return hc * haze * strength + col * shafts * strength;
 }
 
-// (08/11) color por temperatura en kelvin (aprox. de Tanner Helland), luminancia 1: 1800 vela, 3200 lampara, 5600 sol / flash, 9000 sombra
-float3 PesKelvin(float K) {
-  float t = clamp(K, 1000.0, 15000.0) / 100.0;
-  float r = t <= 66.0 ? 1.0 : saturate(1.2929 * pow(t - 60.0, -0.1332));
-  float gg = t <= 66.0 ? saturate(0.3901 * log(t) - 0.6318) : saturate(1.1298 * pow(t - 60.0, -0.0755));
-  float b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : saturate(0.5432 * log(t - 10.0) - 1.1962));
-  float3 c = float3(r, gg, b);
-  return c / max(Lum(c), 1e-4);
-}
-float3 PesTint(float warm) {   // azul frio .. naranja, luminancia 1
-  float3 t = lerp(float3(0.80, 0.88, 1.00), float3(1.00, 0.62, 0.32), saturate(warm));
-  return t / max(Lum(t), 1e-4);
-}
-
-// (08/11, Agustin: "al rotar no cambia la luz") z378 = 1: la luz queda fija en el MUNDO (rumbo medido en la cancha, altura sobre el
-// suelo real); al girar la camara alrededor de la cara la luz se queda donde estaba. 0 = como antes, pegada a la camara. El mundo
-// pasa a la vista con las columnas de m_view (igual que la luz real en pes_brow_light.hlsli)
-static bool g_lightWorld = false;
-float3 PesDirL(float az, float el, float zSgn) {   // rumbo 0 = de frente (hacia la camara), 90 = desde la derecha
-  float ca = cos(radians(az)), sa = sin(radians(az)), ce = cos(radians(el)), se = sin(radians(el));
-  float3 Lc = float3(ce * sa, se, -ce * ca * zSgn);
-  if (g_lightWorld) {
-    float3 W = float3(ce * sa, se, ce * ca);
-    float3 Lv = float3(dot(W, m_view._m00_m10_m20), dot(W, m_view._m01_m11_m21), dot(W, m_view._m02_m12_m22));
-    if (dot(Lv, Lv) > 0.25) Lc = Lv;   // m_view vacio (sin escena): queda la de la camara
-  }
-  return normalize(Lc);
-}
-
+#include "pes_edlight.hlsli"   // (22/12) presets, direccion y color de la luz de prueba (compartidos con el pelo)
 // (04/11 nariz) transmitancia de la piel (perfil de Jimenez, d en mm) y su color (z34): copia de PESSkinTransmittance /
 // PESTransColor de pes_common.hlsli (este archivo no lo incluye), para que la luz de prueba use la misma contraluz que el partido
 float3 PesSsTransmit(float d) {
@@ -320,7 +293,19 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
   float thin = saturate(trans * 1.6);
   float3 Lt = normalize(L + n * 0.3);
   float3 tr;
-  if (P34.w > 0.5) {
+  if (v5) {
+    // (22/12 q6o44g, capturas de Agustin en el Editar: mejillas, nariz y frente con manchas rojas, "problemas en el sss, problemas en la
+    // luz") la luz de prueba seguia dejando pasar luz segun el mapa PINTADO de zonas finas, que en la mejilla (0.35), la nariz (0.8) y la
+    // frente (0.25) no es cero: con la luz de atras esas zonas se encendian rojas atravesando la cabeza entera. Ahora es la misma cuenta
+    // que las pasadas del sol del partido (pes_skinlight PesSkTransThickM): manda el grosor medido de cada cara (oreja 2 a 7 mm si;
+    // mejilla, frente, labios y cuello, 1 cm o mas, nada) y el mapa solo dice donde puede haber
+    float back5 = dot(L, -n), thin5 = PesV5ThinT(thin, thickM);
+    float3 T5 = PesSsTransColor(PesSsTransmit(PesV5TransThick(thickM, back5) * PesV5TransDens(P64.w > 0 ? P64.w : 30.0, thin)), P34.z);
+    float k5 = smoothstep(0.0, 0.35, back5) * (1.0 - saturate(rawNL * 3.0)) * smoothstep(0.25, 0.75, thin5) * PesV5TransZone(thin5);
+    // sin sombra propia del lado de atras: la luz tiene que venir de verdad de atras de la camara y la zona estar cerca de la silueta
+    k5 *= smoothstep(0.0, 0.45, dot(L, -V)) * lerp(0.35, 1.0, silK);
+    tr = P64.x > 0.5 ? T5 * (k5 * max(P64.z, 0.0)) : 0.0;
+  } else if (P34.w > 0.5) {
     // (09/11, Agustin: "a contraluz las partes con mas cartilago no son reales como actuaria la piel con la luz") tres cambios:
     // 1) la luz que sale de una lamina fina (oreja, aleta de la nariz) es casi difusa: brilla toda la zona que recibe luz por
     //    detras (back), no solo el punto donde se mira directo al sol (antes pow(V.-L, 4) = mancha chica que seguia a la camara);
@@ -340,7 +325,7 @@ void PesOneLightMatch(float3 L, float3 col, float sh, float3 n, float3 V, float 
     // (09/11 c, Agustin eligio "las tres": borde rojizo, poros y mas luz en orejas y nariz a contraluz) x1.6 -> x2.3
     tr = PesSsTransColor(Tr * exitK * thinGate * P5.x * 2.3 * (P76.x > 0.0 ? P76.x : 1.0), P34.z);
   } else tr = PesSsTransColor(thin * smoothstep(0.45, 0.85, thin) * pow(saturate(dot(V, -Lt)), 3.0) * float3(1.0, 0.24, 0.10) * P5.x, P34.z);
-  if (P64.x > 0.5 && P64.z > 0.0) {
+  if (!v5 && P64.x > 0.5 && P64.z > 0.0) {
     float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
     float3 Tt = PesSsTransColor(PesSsTransmit(thickM * dens), P34.z);
     float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, thin));
@@ -458,115 +443,33 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
   // (sombra con agujeros y grano). Ahora la cantidad de pasos crece con el alcance: la misma densidad que a 0.45 m, tope 64
   g_shSteps = (int)min((float)g_shSteps * max(g_shLen / 0.45, 1.0) + 0.5, 64.0);
   bool geo = !(zA < 0.1 || zA > 60.0);   // fondo del editor, sin geometria: solo recibe la luz volumetrica
-  if (!geo) { float zc = LinZ(float2(0.5, 0.5)); zSgn = (abs(zc) >= 0.1 && abs(zc) <= 60.0) ? (zc < 0.0 ? -1.0 : 1.0) : (m_projectionParam.z < 0.0 ? -1.0 : 1.0); zA = 4.0; zC = zA * zSgn; }
-  // --- preset o manual ---
-  // (01/11) 4 = estudio: luz principal con los sliders manuales (rumbo, altura, intensidad, calidez, sombra) + relleno del
-  // lado opuesto (y319, sin sombra, apenas frio) + recorte desde atras (z319, contorno del pelo, orejas y mandibula), sin
-  // relleno de cielo ni rebote del suelo: la luz la controla uno, como en una sesion de fotos de piel
-  int preset = (int)(E.y + 0.5);
-  float az = E.z, el = E.w, inten = E2.x > 0 ? E2.x : 1.1, warm = E2.y, keep = E2.z, shK = E2.w;
-  if (preset == 1) { az = 50; el = 45; inten = 1.1; warm = 0.62; keep = 0.55; }   // (27/10 c) 2.5 quemaba la cara: el tonemap del editor expone para la luz de estudio        // dia: sol alto, calido
-  else if (preset == 2) { az = 70; el = 12; inten = 0.9; warm = 0.95; keep = 0.45; }   // tarde: sol bajo, naranja
-  else if (preset == 3) { az = -40; el = 60; inten = 0.8; warm = 0.15; keep = 0.35; }  // noche: torre alta, blanca azulada
-  // (04/11) presets de clima para comparar con capturas (pedido de Agustin). skyK / gndK = relleno de cielo y suelo (x sol),
-  // shMul = cuanto oscurece la sombra trazada, specMul = brillo (piel mojada con lluvia), tower2 = segunda torre con sombra
-  float skyK = 0.16, gndK = 0.05, shMul = 1.0, specMul = 1.0; bool tower2 = false;
-  if (preset == 5)      { az = 20;  el = 70; inten = 0.28; warm = 0.45; keep = 0.75; skyK = 0.70; gndK = 0.08; shMul = 0.15; }   // nublado: cielo cubierto, luz de arriba casi sin sombra (04/11 b: mas plana, en la captura se parecia al dia)
-  else if (preset == 6) { az = 20;  el = 70; inten = 0.20; warm = 0.30; keep = 0.62; skyK = 0.60; gndK = 0.04; shMul = 0.10; specMul = 2.5; }   // lluvia: cubierto, frio, piel mojada
-  else if (preset == 7) { az = 30;  el = 78; inten = 1.25; warm = 0.58; keep = 0.50; }   // mediodia: sol casi vertical (cuencas de los ojos oscuras)
-  else if (preset == 8) { az = 165; el = 10; inten = 1.00; warm = 0.95; keep = 0.45; }   // atardecer a contraluz: sol bajo detras del jugador
-  else if (preset == 9) { az = -45; el = 35; inten = 0.70; warm = 0.15; keep = 0.35; tower2 = true; }   // noche con dos torres opuestas (dos sombras)
-  // (08/11, Agustin: "mas opciones de luz, como un sol cercano para los contraluz, un foco de estadio cercano, una fuente de luz
-  // fuerte y otra apagada") 10 = sol cercano a contraluz (foco calido a 3 m detras del jugador: borde encendido y caida real),
-  // 11 = foco de estadio cercano (torre blanca fria a 5 m, alta, cono de 40 grados), 12 = una luz fuerte y la otra apagada
-  // (una sola luz dura, sin relleno de cielo ni suelo y casi sin la luz de estudio del juego: lado en sombra casi negro)
-  float pSpotD = 0.0, pSpotA = 0.0;
-  if (preset == 10)      { az = 170; el = 20; inten = 1.60; warm = 0.80; keep = 0.35; skyK = 0.08; gndK = 0.05; pSpotD = 3.0; pSpotA = 70.0; }
-  else if (preset == 11) { az = -35; el = 45; inten = 1.40; warm = 0.12; keep = 0.30; skyK = 0.04; gndK = 0.03; pSpotD = 5.0; pSpotA = 40.0; }
-  else if (preset == 12) { az = 55;  el = 30; inten = 1.80; warm = 0.55; keep = 0.04; skyK = 0.0;  gndK = 0.0; }
-  // (04/11 q, Agustin: "en el preset del dia por que no me permites rotar el sol") en los presets el Rumbo gira el sol alrededor del
-  // jugador: se suma al rumbo del preset (0 = el del preset)
-  if (preset != 0 && preset != 4) az += E.z;
-  if (preset == 0 && E5.x > 0.0) skyK = E5.x;   // (07/11) cielo en el manual
-  if (preset == 0 && E6.z > 0.0) gndK = E6.z * 0.05 / 0.5;   // (07/11 c) rebote del suelo en el manual (0.5 = como los presets)
-  shK *= shMul;
-  // (09/11, Agustin: "una opcion de timelapse para fingir que la luz pase un ciclo de dia y noche") w392 = ciclo de dia y noche
-  // (1 = 30 s, 2 = 1 min, 3 = 2 min, 4 = 5 min por vuelta). Reloj: w393 lo escribe la DLL en cada cuadro (segundos, vuelve a 0
-  // cada hora; los cuatro periodos dividen 3600, sin salto). Amanece a la derecha de la pantalla, mediodia alto y de frente,
-  // atardece a la izquierda (calido y bajo), y de noche una luna fria, baja y debil. El color, la fuerza, la luz de estudio que
-  // queda y el cielo van con la altura del sol; en el horizonte se funden sol y luna sin salto
-  int tlMode = (int)(IniParams.Load(int2(392, 0)).w + 0.5);
-  if (tlMode >= 1 && tlMode <= 4) {
-    // (10/11, Agustin: "el timelapse en 30s es poco natural, se pierde detalle") vueltas de 2 / 5 / 10 / 20 minutos
-    float tlPer = tlMode == 1 ? 120.0 : (tlMode == 2 ? 300.0 : (tlMode == 3 ? 600.0 : 1200.0));
-    float tlT = frac(IniParams.Load(int2(393, 0)).w / tlPer);
-    float sD = sin(6.2831853 * tlT);                      // > 0 de dia
-    float dayK = smoothstep(-0.10, 0.10, sD);
-    float sUp = saturate(sD);
-    // (09/11 e, Agustin: "no es suave, ni la luz recorre como si fuera un timelapse") la misma orbita que el sol real de la DLL
-    // (solluz.cpp): fija en el MUNDO (al girar la camara el sol se queda en el cielo), sale por un costado, arco hasta 65 grados
-    // al mediodia y se pone por el otro; de noche la luna hace el mismo arco. En el horizonte la fuerza baja a 0 (abajo), asi el
-    // cambio sol -> luna no salta
-    float tA = 6.2831853 * tlT, oCa = cos(tA), oSa = sin(tA);
-    float3 orb = float3(oCa, oSa * 0.9063078, oSa * 0.4226183);
-    if (oSa < 0.0) orb = -orb;
-    float orbFade = smoothstep(0.005, 0.20, orb.y);
-    az = degrees(atan2(orb.x, orb.z)); el = max(degrees(asin(saturate(orb.y))), 1.0);
-    float tWarmDay = lerp(0.98, 0.55, smoothstep(0.0, 0.6, sUp));
-    warm  = lerp(0.12, tWarmDay, dayK);
-    inten = lerp(0.22, lerp(0.55, 1.25, smoothstep(0.0, 0.5, sUp)), dayK);
-    // (10/11, Agustin: "los negros no son negros del todo") de noche casi no queda luz de estudio ni de cielo: manda la luna
-    keep  = lerp(0.05, lerp(0.40, 0.55, sUp), dayK);
-    skyK  = lerp(0.03, 0.16, dayK); gndK = lerp(0.0, 0.05, dayK) * (0.3 + 0.7 * sUp);
-    inten *= lerp(0.04, 1.0, orbFade);
-    pSpotD = 0.0; pSpotA = 0.0; g_lightWorld = true;
-  }
+  if (!geo) { float zc = LinZ(PesPantAUv(0.0.xx)); zSgn = (abs(zc) >= 0.1 && abs(zc) <= 60.0) ? (zc < 0.0 ? -1.0 : 1.0) : (m_projectionParam.z < 0.0 ? -1.0 : 1.0); zA = 4.0; zC = zA * zSgn; }
+  // --- preset o manual --- (22/12: la tabla, el ciclo de dia y noche, el sol cercano y las direcciones rapidas estan en pes_edlight.hlsli)
+  PesEd ed = PesEdLuz();
+  int preset = ed.preset, tlMode = ed.tlMode;
+  float az = ed.az, el = ed.el, inten = ed.inten, warm = ed.warm, keep = ed.keep, skyK = ed.skyK, gndK = ed.gndK, specMul = ed.specMul;
+  float shK = E2.w * ed.shMul, pSpotD = ed.pSpotD, pSpotA = ed.pSpotA;
+  bool tower2 = ed.tower2, nearSun = ed.nearSun;
+  if (nearSun) g_shRad = radians(0.53) * 0.5;
   bool studio = preset == 4;
   // --- referencia de intensidad: la irradiancia de estudio mas alta sobre la piel, suavizada en el tiempo (pasada 0, t6) ---
   float S = inRef.Load(int3(0, 0, 0)).x;
   if (S <= 1e-6) return o;
   float4 E9 = IniParams.Load(int2(386, 0));   // (08/11) x386 kelvin de la principal, y386 de la segunda (0 = calidez), z386 recorte, w386 relleno (manual)
-  float3 sunC = (preset == 0 && E9.x >= 1000.0 ? PesKelvin(E9.x) : PesTint(warm)) * (S * inten);
+  float3 sunC = PesEdColor(ed) * S;
   // --- geometria en vista, como la pasada de luz 1f623 (posicion desde la profundidad, normal del G-buffer) ---
-  float2 sC = uv * float2(2, -2) + float2(-1, 1);
+  float2 sC = PesUvAPant(uv);
   float2 pp = (sC - m_cameraCenterOffset.xy) * m_projectionParam.xy;
   float3 Pv = float3(pp * zC, zC);
   float3 V = -normalize(float3(pp, 1));
   float3 n = DecodeN(uv);
-  // (09/11, Agustin: "una opcion que coloque un sol cercano y permita cambiar sus angulos y posicion") w378 = 1: la luz principal
-  // de CUALQUIER preset pasa a ser un sol cercano con posicion: rumbo (z297) y altura (w297) tal cual los sliders (no sumados al
-  // preset), a y377 metros del jugador con un cono de z377 grados. Color e intensidad siguen siendo los del preset
-  // (09/11 b, Agustin: "la luz de sol cercano no se ve como un sol") antes heredaba el cono del foco (45 grados: recortaba la cara
-  // como una linterna), el color y la fuerza del preset (de noche, azul y debil). Un sol es: luz que baña todo (sin cono),
-  // calida y fuerte, sombra nitida del tamano del sol (0.53 grados), poco relleno de estudio y el resplandor / los haces en el
-  // aire hacia el sol. Rumbo, altura y distancia siguen siendo los sliders
-  bool nearSun = E5.w > 0.5;
-  if (nearSun) {
-    // (09/11 c, Agustin: "que funcione como funciona el sol de los partidos de dia") rayos paralelos como el sol del partido: sin
-    // posicion ni distancia (la direccion es la misma en toda la cara); solo rumbo y altura
-    az = E.z; el = E.w; pSpotD = 0.0; pSpotA = 0.0;
-    warm = 0.72; inten = max(inten, 1.6); keep = min(keep, 0.30); skyK = min(skyK, 0.12);
-    g_shRad = radians(0.53) * 0.5;
-    sunC = PesTint(warm) * (S * inten);
-  }
-  // (09/11, Agustin: "que sea mas facil de decidir... una opcion de sol por detras para probar el sss") z392 = de donde viene la
-  // luz, en pocas opciones y siempre respecto de la camara (lo que se ve en pantalla): 1 de frente, 2 de costado, 3 desde atras
-  // (contraluz: orejas, nariz y borde de la cara encendidos = SSS), 4 desde arriba. 0 = la del preset / los sliders
-  { int qd = (int)(IniParams.Load(int2(392, 0)).z + 0.5);
-    if (qd >= 1 && qd <= 4 && !(tlMode >= 1 && tlMode <= 4)) {
-      g_lightWorld = false;
-      if (qd == 1)      { az = 25.0;  el = 20.0; }
-      else if (qd == 2) { az = 90.0;  el = 20.0; }
-      else if (qd == 3) { az = 165.0; el = 12.0; }
-      else              { az = 10.0;  el = 78.0; }
-    } }
   float3 Lw = PesDirL(az, el, zSgn), L = Lw;
   // (07/11) foco en el manual: una luz con posicion a y377 m del jugador (el punto del centro de la pantalla) en la direccion del
   // rumbo / altura, cono de z377 grados con borde suave y caida con el cuadrado de la distancia (1 en el jugador)
   bool spot = (preset == 0 && E4.x > 0.5) || pSpotD > 0.0;
   float3 Pl = 0.0, lcol = sunC;
   if (spot) {
-    float zCen = LinZ(float2(0.5, 0.5)), zCA = abs(zCen);
+    float zCen = LinZ(PesPantAUv(0.0.xx)), zCA = abs(zCen);
     float3 Pc = (zCA >= 0.1 && zCA <= 60.0) ? float3(-m_cameraCenterOffset.xy * m_projectionParam.xy * zCen, zCen) : float3(0, 0, 1.5 * zSgn);
     float distL = clamp(pSpotD > 0.0 ? pSpotD : (E4.y > 0 ? E4.y : 2.0), 0.3, 12.0), ap = clamp(pSpotA > 0.0 ? pSpotA : (E4.z > 0 ? E4.z : 45.0), 5.0, 170.0);
     Pl = Pc + Lw * distL;
@@ -604,7 +507,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
   bool legacy = false;
   if (skin) {
     float W, H; inNrm.GetDimensions(W, H);
-    float mpp = max(2.0 * abs(m_projectionParam.x) * zA / max(W, 1.0), 1e-6);
+    float mpp = max(2.0 * abs(m_projectionParam.x) * zA / max(W * PesVistaK().x, 1.0), 1e-6);
     { // cavidad (boca abierta, fosas nasales): en cuantas de 8 direcciones aparece algo 5 mm o mas por delante, a 8..40 mm
       int enc = 0;
       [unroll] for (int di = 0; di < 8; di++) {
@@ -638,7 +541,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
         float2 uvS = uv + (sd == 0 ? dpx : -dpx);
         if (any(uvS < 0.0) || any(uvS > 1.0) || !IsSkin(uvS)) continue;
         float zS = LinZ(uvS);
-        float2 ppS = ((uvS * float2(2, -2) + float2(-1, 1)) - m_cameraCenterOffset.xy) * m_projectionParam.xy;
+        float2 ppS = (PesUvAPant(uvS) - m_cameraCenterOffset.xy) * m_projectionParam.xy;
         float3 PS = float3(ppS * zS, zS);
         if (length(PS - Pv) > 0.025) continue;   // salto de superficie
         if (sd == 0) { nA = DecodeN(uvS); pA = PS; } else { nB = DecodeN(uvS); pB = PS; }
@@ -720,6 +623,9 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
     // rebote del suelo (calido, de abajo), proporcional al sol. El cielo es mas azul cuanto mas calido (bajo) esta el sol.
     float3 skyC = lerp(float3(0.55, 0.70, 1.00), float3(0.35, 0.50, 1.00), saturate(warm)) * (S * inten) * skyK;
     float3 gndC = float3(1.00, 0.72, 0.50) * (S * inten) * gndK;
+    // (22/12 q6o44g) sobre la piel el cielo va casi neutro (la mitad de su azul), como en la vista previa aprobada: el lado en sombra y la
+    // piel bajo el pelo quedaban violetas (rojo de la piel x azul del cielo)
+    if (skin && !legacy) skyC = lerp(Lum(skyC).xxx, skyC, 0.4);
     if (preset == 5 || preset == 6) skyC = float3(0.80, 0.85, 0.95) * (S * inten) * skyK;   // cielo cubierto: gris, no azul
     float up = n.y * 0.5 + 0.5;   // normal en vista: y arriba
     // (07/11 c) el rebote del suelo depende de cuanto sol le llega al suelo (sol alto = mas rebote)
@@ -729,7 +635,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
     // (lo que esta por delante del pixel tapa parte del cielo); la boca (mascara t7 o cavidad) queda sin oclusion, como antes
     {
       float aW, aH; inNrm.GetDimensions(aW, aH);
-      float aMpp = max(2.0 * abs(m_projectionParam.x) * zA / max(aW, 1.0), 1e-6);
+      float aMpp = max(2.0 * abs(m_projectionParam.x) * zA / max(aW * PesVistaK().x, 1.0), 1e-6);
       float aoS = 0.0;
       [unroll] for (int ai = 0; ai < 8; ai++) {
         float aa = ai * 0.78539816 + 0.39 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))));
@@ -782,7 +688,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
     o.c = float4(outc + (dbgView <= 2 ? vol : 0.0), 1); o.s = float4(outs, 1);
     return o;
   }
-  float ev = exp2(clamp(E8.x, -6.0, 6.0));   // (07/11 d) exposicion de la luz de prueba
+  float ev = PesEdEv(preset);   // (07/11 d) exposicion de la luz de prueba (22/12: solo en Manual)
   dif *= ev; spec *= ev; vol *= ev;
   // (09/11, Agustin: "la luz no es muy buena, se ve todo muy plano", tambien en el modo Editar) la luz de estudio que queda (keep)
   // es la del EditFace: frontal y pareja, y con 0.55 de ella el lado en sombra nunca bajaba de ~1.3 pasos bajo el lado iluminado.

@@ -82,6 +82,11 @@ Texture1D<float4> IniParams : register(t120);
 #include "pes_headshadow.hlsli"   // t30 (lo enlaza hairown.cpp): lo usa el mapa de opacidad de 4 capas (pes_hairdom.hlsli)
 #include "pes_hair_bsdf.hlsli"
 #include "pes_hair41.hlsli"   // (22/12) la luz de la vista previa aprobada
+#include "pes_vista.hlsli"    // (22/12) parte de la textura que ocupa la escena (b5, visor del Editar)
+#define PES_ED_VIEW g_psScene.m_view
+#include "pes_edlight.hlsli"  // (22/12) la MISMA luz de prueba del Editar que ilumina la piel
+Texture2D<float4> g_edRef : register(t46);   // su intensidad de referencia (1x1, ssss.cpp); vacia en el partido
+float PesHoAnchoPx() { float2 k = PesVistaK(); return k.x < 0.999 ? max(g_psSystem.m_renderBuffer.x * k.x, 1.0) : max(g_psScene.m_viewportSize.x, 1.0); }
 
 // --- datos del motor que usa la composicion 619b (copias exactas; si cambian alla, cambiarlas aca) ---
 float3 PesMvAx(int i) {   // ejes del mundo vistos desde la camara (fila 628)
@@ -316,7 +321,7 @@ float4 main(
   // sombra encima. De frente, de lejos, a la sombra o en el editor (sin sol del juego) se descarta antes de calcular la luz.
   float kPel = 1.0;
   [branch] if (pel) {
-    float mmP = 2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zH) / max(g_psScene.m_viewportSize.x, 1.0);
+    float mmP = 2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zH) / PesHoAnchoPx();
     float bkP = saturate(0.5 - 0.5 * dot(V, L));                         // 0 sol detras de la camara .. 1 sol de frente a la camara
     kPel = (1.0 - smoothstep(0.35, 0.7, mmP)) * (sunOn ? smoothstep(0.4, 0.8, bkP) * smoothstep(0.05, 0.5, inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvS, 0).x) : 0.0);
     if (P.w > 0.5) kPel = 1.0;                                           // w802 = 1 (magenta): toda, para ver donde esta
@@ -335,29 +340,46 @@ float4 main(
   PesHairS h; h.T = T; h.pig = pig; h.jit = saturate(v1.z * 255.0 / 60.0); h.ok = true; h.model = true;
   // punto en la vista del atlas de cabezas (como las pasadas del sol): para el mapa de opacidad de 4 capas y el grosor
   float zs = zH < 0.0 ? -1.0 : 1.0;
-  float2 sc = uvS * float2(2.0, -2.0) + float2(-1.0, 1.0);
+  float2 sc = PesUvAPant(uvS);   // (22/12) la vista del Editar no llena la textura (pes_vista.hlsli)
   float3 hsP = float3((sc - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zH, zH);
   hsP *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * zs, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * zs, zs);
   PesHairDomSet(hsP);
-  PesHairPxSet(2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zH) / max(g_psScene.m_viewportSize.x, 1.0));
+  PesHairPxSet(2000.0 * abs(g_psScene.m_projectionParam.x) * abs(zH) / PesHoAnchoPx());
 
   bool cmpOn = IniParams.Load(int2(11, 0)).w > 0.5;
   float3 upV = normalize(PesMvAx(1)); if (sunOn && dot(L, upV) < 0.0) upV = -upV;   // como la composicion: "arriba" del lado del sol
   float elev = saturate(abs(dot(L, upV)));
   float sh = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvS, 0).x;
   float3 lightC = sunOn ? PesHoSunColor(pLc_color.xyz, elev) * g_psScene.m_exposure.zzz : float3(0, 0, 0);   // el mismo sol que el pelo opaco
+  // (22/12 q6o44g, Agustin: el pelo "no reacciona a la luz como deberia") LUZ DE PRUEBA DEL EDITAR: el juego no manda sol en el visor y el
+  // pelo solo copiaba la claridad de la piel de al lado: no tenia brillo, ni lado en sombra, ni contraluz. Ahora toma la direccion, el
+  // color y la fuerza de la misma luz que la piel. Sin mapa de sombra: el lado de atras se apaga con la normal del peinado y adentro del
+  // pelo con lo hundida que esta la hebra (cielo41)
+  bool edOn = !sunOn && IniParams.Load(int2(297, 0)).x > 0.5 && IniParams.Load(int2(44, 0)).w < 0.5 && IniParams.Load(int2(255, 0)).w > 0.5;
+  float edS = edOn ? g_edRef.Load(int3(0, 0, 0)).x : 0.0; edOn = edOn && edS > 1e-6;
+  float3 edAmb = 0.0;
+  [branch] if (edOn) {
+    PesEd ed = PesEdLuz();
+    float vz = zH < 0.0 ? -1.0 : 1.0, evE = PesEdEv(ed.preset);
+    L = PesDirL(ed.az, ed.el, vz);
+    lightC = PesEdColor(ed) * (edS * evE);
+    float nlE = dot(N, L), up = N.y * 0.5 + 0.5, wr = nlE * 0.5 + 0.5;
+    sh = lerp(1.0, smoothstep(-0.35, 0.25, nlE), saturate(IniParams.Load(int2(298, 0)).w * ed.shMul));
+    edAmb = (edS * 0.65 * ed.keep * lerp(0.45, 1.0, wr * wr)).xxx + (PesEdCielo(ed) * up + float3(1.00, 0.72, 0.50) * (ed.inten * ed.gndK * (1.0 - up))) * (edS * evE);
+  }
+  bool luzOn = sunOn || edOn;
   float3 dif = 0.0, spc = 0.0;
   int cl41; float cielo41; PesHairClase(v1.y, cl41, cielo41);
   float3 sa41 = pel ? float3(0.05, 0.08, 0.13) : PesHairSigma41(alb, cl41);   // pelusa: casi sin pigmento
   float3 sol41 = 0.0;
-  [branch] if (sunOn && h41) {   // (22/12) la cuenta de la vista previa aprobada (pes_hair41.hlsli)
+  [branch] if (luzOn && h41) {   // (22/12) la cuenta de la vista previa aprobada (pes_hair41.hlsli)
     g_pesHairDomFino = true;
-    float cv41 = PesHairDomCov(), far41 = saturate((g_pesHairMmPx - 0.5) / 2.0), nH = round(v1.z * 255.0);
+    float cv41 = sunOn ? PesHairDomCov() : -1.0, far41 = saturate((g_pesHairMmPx - 0.5) / 2.0), nH = round(v1.z * 255.0);
     float jt41 = lerp(pel ? 0.17 + 0.33 * (nH - 61.0) : saturate((nH - 0.5) / 60.0), 0.5, 0.7 * far41);
     float n41 = cv41 >= 0.0 ? cv41 : 1.6 * (1.0 - cielo41);              // sin mapa: segun que tan adentro del peinado esta
     float gR41 = IniParams.Load(int2(638, 0)).y;
     sol41 = lightC * PesHairSol41(T, V, L, sa41, jt41, (cl41 == 2 ? 0.46 : 0.42) + 0.16 * far41, (pel ? 1.0 : lerp(PesHairBrillo41(nH, cl41), 1.0, 0.5 * far41)) * (gR41 > 0.0 ? gR41 : 1.0), sh, n41);
-  } else if (sunOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
+  } else if (luzOn) PesHairLight(h, N, V, L, lightC, sh, sh, 0.3, 0.35, -1.0, 0.12, -1.0, dif, spc);
 
   // DE DONDE viene el ambiente: la sonda del jugador (655) segun hacia donde mira la hebra (normal doblada de la cinta, v10)
   float3 Erel = float3(0.22, 0.22, 0.22) * float3(0.85, 0.95, 1.10);   // sin datos del motor
@@ -392,14 +414,15 @@ float4 main(
   float aoM = cielo41;
   float occ = IniParams.Load(int2(645, 0)).w < 0.5 ? (0.45 + 0.55 * aoM) * 1.08 : 1.0;
   float ak = P.y > 0.0 ? min(P.y, 3.0) : 1.0;
+  if (edOn) { ambAbs = edAmb; ambNear = edAmb; }   // (22/12) lo de al lado ya trae la lampara: el relleno sale de la cuenta de la luz de prueba
   float3 amb = lerp(ambAbs, ambNear, nr.w) * ak;
-  if (!sunOn) spc = spcN * nr.w * saturate(pig * 1.5 + 0.2);            // editor: el brillo del mapa de estudio que tiene el pelo grueso de al lado
+  if (!luzOn) spc = spcN * nr.w * saturate(pig * 1.5 + 0.2);            // editor: el brillo del mapa de estudio que tiene el pelo grueso de al lado
   float3 col = alb * occ * (dif + amb) + spc;
   // (21/12) pelusa: fibra casi transparente (vello sin pigmento): de su ambiente queda poco (sin dispersion multiple) y tapa solo 35 %
   // de lo de abajo: de frente casi no se ve, a contraluz cada pelito enciende con lo que lo cruza (TT)
   if (h41) {   // (22/12) sol + ambiente con los numeros de la vista previa; el ambiente va casi neutro (en las fotos el pelo en sombra es gris, no azul)
     float3 am41 = lerp(ambAbs, ambNear, nr.w) * ak; am41 = lerp(am41, dot(am41, LW).xxx, pel ? 0.0 : (cl41 == 0 ? 0.95 : 0.90));
-    col = sol41 + am41 * (pel ? (exp(-5.88841475 * sqrt(sa41)) + 0.139) * 0.256 : PesHairCielo41(sa41, cl41, cielo41)) + (sunOn ? 0.0 : spc * cielo41);
+    col = sol41 + am41 * (pel ? (exp(-5.88841475 * sqrt(sa41)) + 0.139) * 0.256 : PesHairCielo41(sa41, cl41, cielo41)) + (luzOn ? 0.0 : spc * cielo41);
     if (pel) cov *= kPel;                                                // el ancho del modelo ya trae lo transparente del vello
   } else
   if (pel) { col = alb * occ * (dif + amb * 0.25) + spc; cov *= 0.35 * kPel; col /= 0.35; }   // kPel: se apaga de a poco (no de golpe)
