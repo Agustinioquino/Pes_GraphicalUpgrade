@@ -148,7 +148,7 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
         else { V3 n{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; if (dot(n, cam.eye - P) < 0) n = n * -1.0f; const float nl = dot(n, sun); if (nl < 0.25f || (m > 0.05f && m < 0.95f)) continue; const float t = traceCPU(ps, P + n * 0.01f, sun, 0.05f, who); bN++; if (t > 0 && !isNear(who)) continue; if (t > 0.75f && t < 39.0f) { bShadow++; if (m > 0.5f) bMiss++; } else if (t < 0 && m < 0.5f) bFalse++; } }
     Log("%s: piso %d puntos (%d en sombra, %d al sol, %d penumbra), cuerpo %d (%d en sombra)", name, gN, gShadow, gLit, pen, bN, bShadow);
     if (expectOff) { check(dark == 0, "camara abierta: mascara toda blanca (puntos oscuros)", dark); return; }
-    check(gShadow > 40, "hay sombra en el piso para comparar", gShadow);
+    check(gShadow > 40, "hay sombra en el piso para comparar", gShadow); if (!strcmp(name, "cuerpo_a_cuerpo")) check(bShadow > 40, "hay sombra en los cuerpos para comparar", bShadow);
     check(gMiss <= 0.01 * gShadow + 1, "piso: sombra que falta", gShadow ? (double)gMiss / gShadow : 0); check(gFalse <= 0.004 * gLit + 1, "piso: sombra de mas", gLit ? (double)gFalse / gLit : 0);
     check(bMiss <= 0.03 * bShadow + 2, "cuerpo: sombra que falta", bShadow ? (double)bMiss / bShadow : 0); check(bFalse <= 0.004 * bN + 1, "cuerpo: sombra de mas", bN ? (double)bFalse / bN : 0);
 }
@@ -193,6 +193,9 @@ int wmain(int argc, wchar_t** argv) {
     const std::vector<Person> four = { { { 0, 0, 0 }, 0.3f }, { { 1.1f, 0, 0.9f }, 1.2f }, { { -1.3f, 0, 0.6f }, 2.5f }, { { 0.4f, 0, 2.6f }, 4.0f } };
     run("cerca", four, [&](int k) { return Cam{ { 0.2f * k * 0.1f, 2.0f, -5.0f }, { 0.1f, 0.8f, 0.6f }, 0.7f, full(1280, 720) }; }, 1280, 720, 14, 4, false, false);
     run("camara_que_gira", four, [&](int k) { const float g = 0.12f * k; return Cam{ { 5.5f * sinf(g), 1.7f, -5.5f * cosf(g) }, { 0, 0.8f, 0.6f }, 0.7f, full(1280, 720) }; }, 1280, 720, 16, 4, false, true);
+    // sol a la espalda de la camara y gente encimada: sombra de uno sobre el cuerpo del otro y de los brazos sobre el propio cuerpo
+    const std::vector<Person> tight = { { { 0, 0, 0 }, 0.3f }, { { -0.45f, 0, 0.6f }, 1.2f }, { { 0.9f, 0, 0.1f }, 5.5f }, { { 0.5f, 0, 0.75f }, 4.0f } };
+    run("cuerpo_a_cuerpo", tight, [&](int k) { return Cam{ { 1.6f + 0.02f * k, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) }; }, 1280, 720, 6, 4, false, false);
     run("vista_del_editar", four, [&](int) { return Cam{ { 0, 1.6f, -4.5f }, { 0, 0.9f, 0.4f }, 0.8f, D3D11_VIEWPORT{ 240, 0, 900, 720, 0, 1 } }; }, 1280, 720, 14, 4, false, false);
     std::vector<Person> all; for (int i = 0; i < 25; i++) all.push_back({ { (i % 5) * 3.1f - 6.0f + 0.4f * (i / 5), 0, (i / 5) * 3.4f - 1.0f }, i * 0.7f });
     run("camara_abierta", all, [&](int) { return Cam{ { 0, 21, -60 }, { 0, 0, 5 }, 0.45f, full(1280, 720) }; }, 1280, 720, 10, 4, true, false);
