@@ -1314,6 +1314,7 @@ static void DrawGroup(MenuGroup& g, int gid) {
             if (ImGui::BeginPopup("ctx")) {   // (04/11 n) clic derecho sobre el slider
                 if (ImGui::MenuItem(TRS("Volver a lo guardado"), nullptr, false, slChanged)) { if (isExt) val = savedV; else SlRevert(sl); }
                 if (isExt && ImGui::MenuItem(TRS("Valor de fabrica"))) val = sl.def;
+                if (!isExt && sl.fmt != "color" && !FindDebugParam(sl.idx, sl.comp) && ImGui::MenuItem(TRS("\xC2\xBFHace algo? (prueba solo este ajuste)"), nullptr, false, !CardTestActive() && !MenuTestActive() && !g_cfg.bypass)) CardTestStart(g.id, sl.idx, sl.comp);   // (22/12 tc7k1c)
                 ImGui::EndPopup();
             }
             ImGui::SameLine();
@@ -1364,6 +1365,21 @@ static void DrawGroup(MenuGroup& g, int gid) {
         }
     }
     ImGui::PopStyleVar();   // aparicion del contenido
+    {   // (22/12 tc7k1c, Agustin: "que todo se pueda tocar en vivo ... y se considere para las vistas debugs") la tarjeta dice si hace algo de verdad
+        const std::string sk = SecKey(g); static const char* const kNo[] = { "C\xe1mara", "Camara", "Ajustes", "Diagn", "Debug", "Ropa", "Motor" };
+        bool can = hasT; if (!hasT) for (auto& sl : g.sliders) if (sl.ext.empty() && !FindDebugParam(sl.idx, sl.comp)) { can = true; break; }
+        for (auto* n : kNo) if (sk.rfind(n, 0) == 0) can = false;
+        std::string rt; int rl = 0; const bool info = CardTestInfo(g.id, rt, rl);
+        if (can) {
+            ImGui::BeginDisabled(CardTestActive() || MenuTestActive() || g_cfg.bypass);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.78f, 0.56f, 1));
+            if (ImGui::SmallButton(IcoL(kIcoEye, TRS("\xC2\xBFHace algo?")).c_str())) CardTestStart(g.id);
+            ImGui::PopStyleColor(2); ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", TRS("La apaga y la prende dos veces (unos 3 segundos), compara la imagen y marca en rosa lo que cambia. No guarda nada. Mejor con la repeticion en pausa o la camara quieta."));
+        }
+        if (info) { if (can) ImGui::SameLine(); ImGui::PushTextWrapPos(0); ImGui::PushStyleColor(ImGuiCol_Text, rl == 0 ? ImVec4(0.45f, 0.88f, 0.55f, 1) : rl == 1 ? ImVec4(0.95f, 0.80f, 0.35f, 1) : rl == 2 ? ImVec4(0.95f, 0.50f, 0.40f, 1) : ImVec4(0.70f, 0.74f, 0.80f, 1));
+            ImGui::TextUnformatted(rt.c_str()); ImGui::PopStyleColor(); ImGui::PopTextWrapPos(); }
+    }
     if (g.special == "musculatura_jugador") { ImGui::Spacing(); MuscleDrawPlayerPanel(); }
     if (g.special == "viento_ahora") DrawWindNowPanel();
     if (!g.buttons.empty()) {
@@ -1690,13 +1706,14 @@ static PerfStats PerfNow() {
     p.n = (int)v.size(); p.fpsAvg = (float)(1000.0 * v.size() / sum); p.fpsNow = nNow ? (float)(1000.0 * nNow / sumNow) : 0; p.low1 = 1000.0f / v[i99]; p.worst = v.back();
     return p;
 }
-struct DiagItem { int level; std::string text; };   // 0 ok, 1 aviso, 2 problema
+struct DiagItem { int level; std::string text; };   // 0 ok, 1 aviso, 2 problema, 3 dato (apagado)
 static std::vector<DiagItem> s_diag; static double s_diagT = -10;
 static std::wstring GameDir() { wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH); std::wstring d = exe; return d.substr(0, d.find_last_of(L"\\/") + 1); }
 static std::string W2U(const std::wstring& w) { int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr); std::string o(n > 0 ? n - 1 : 0, '\0'); if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, &o[0], n, nullptr, nullptr); return o; }
 static bool FileExists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 static void DiagRun() {   // con g_cfgMutex tomado
     std::vector<DiagItem> d; char b[512];
+    { std::vector<RevItem> rv; RevisionItems(rv); for (auto& x : rv) d.push_back({ x.level == 3 ? 3 : x.level, x.text }); }   // (22/12 tc7k1c) lo prendido contra lo que corrio en los ultimos 2 s (revision.cpp)
     {   const int rep = g_replacedCount.load(), fail = g_failedCount.load(); int nErr; { std::lock_guard<std::mutex> lk(g_errMutex); nErr = (int)g_compileErrors.size(); }
         snprintf(b, sizeof b, TRS("Shaders propios: %d activos, %d con error de compilacion"), rep, std::max(fail, nErr)); d.push_back({ (fail || nErr) ? 2 : 0, b }); }
     {   const wchar_t* files[] = { L"textures\\pes_icons.ttf", L"textures\\pes_ui.ttf", L"textures\\pes_ui_bold.ttf", L"PES21FX_menu_en.ini", L"PES21FX_menu_pt.ini", L"PES21FX_rules.ini" };
@@ -1711,7 +1728,7 @@ static void DiagRun() {   // con g_cfgMutex tomado
         }
         if (!out) d.push_back({ 0, TRS("Valores del ini dentro del rango de sus sliders") });
         else { snprintf(b, sizeof b, TRS("%d valores del ini fuera del rango de su slider (%s...): al guardar se recortan"), out, ex.c_str()); d.push_back({ 1, b }); }
-        if (undef) { snprintf(b, sizeof b, TRS("%d sliders sin su fila en el ini (%s...): usan 0 hasta que se guarden"), undef, exU.c_str()); d.push_back({ 1, b }); } }
+        if (undef) { snprintf(b, sizeof b, TRS("%d opciones sin fila en el ini (%s...): valen 0; si las cambias, Guardar les agrega la fila"), undef, exU.c_str()); d.push_back({ 0, b }); } }   // (22/12) antes no se guardaban
     {   std::vector<std::string> sus; std::string others;
         const std::wstring gd = GameDir(); std::wstring gl = gd; for (auto& ch : gl) ch = (wchar_t)towlower(ch);
         HMODULE mods[1024]; DWORD need = 0;
@@ -1741,8 +1758,8 @@ static void DiagRun() {   // con g_cfgMutex tomado
     s_diag.swap(d); s_diagT = Now();
 }
 static std::string DiagText() {
-    std::string t; const char* lv[3] = { "OK     ", "AVISO  ", "PROBLEMA " };
-    for (auto& x : s_diag) { t += lv[std::clamp(x.level, 0, 2)]; t += x.text; t += "\r\n"; }
+    std::string t; const char* lv[4] = { "OK     ", "AVISO  ", "PROBLEMA ", "       " };
+    for (auto& x : s_diag) { t += lv[std::clamp(x.level, 0, 3)]; t += x.text; t += "\r\n"; }
     return t;
 }
 std::string DiagReportText() { std::lock_guard<std::mutex> lk(g_cfgMutex); DiagRun(); return DiagText(); }   // (08/11) para la prueba automatica
@@ -1790,8 +1807,9 @@ static void DrawDiagPanel() {   // con g_cfgMutex tomado
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TRS("Tiempo de cada cuadro (ms) de los ultimos segundos: abajo es mejor; 16.7 = 60 cuadros/s, picos = tirones"));
     }
     for (auto& x : s_diag) {
-        const ImVec4 c = x.level == 0 ? ImVec4(0.45f, 0.88f, 0.55f, 1) : x.level == 1 ? ImVec4(0.95f, 0.80f, 0.35f, 1) : ImVec4(0.95f, 0.50f, 0.40f, 1);
-        ImGui::TextColored(c, "%s", s_iconsOk ? Ico(x.level == 0 ? kIcoDot : kIcoWarn).c_str() : (x.level == 0 ? "OK" : "!"));
+        const ImVec4 c = x.level == 0 ? ImVec4(0.45f, 0.88f, 0.55f, 1) : x.level == 1 ? ImVec4(0.95f, 0.80f, 0.35f, 1) : x.level == 3 ? ImVec4(0.50f, 0.54f, 0.60f, 1) : ImVec4(0.95f, 0.50f, 0.40f, 1);
+        const bool calm = x.level == 0 || x.level == 3;
+        ImGui::TextColored(c, "%s", s_iconsOk ? Ico(calm ? kIcoDot : kIcoWarn).c_str() : (calm ? "OK" : "!"));
         ImGui::SameLine(); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(Utf8(x.text).c_str()); ImGui::PopTextWrapPos();
     }
     ImGui::Spacing();
@@ -2077,27 +2095,52 @@ static void DrawToolsPage() {
         }
     }
     if (ImGui::CollapsingHeader(TRS("Todos los parametros"))) {
-        ImGui::TextDisabled("%s", TRS("Los valores crudos que leen los shaders (x0..w372). Lo que cambies aca tambien se guarda con Guardar."));
-        std::string lastComment;
+        // (22/12 tc7k1c, Agustin: "quiero que todo se pueda tocar en vivo desde el menu insert") buscador, solo los que no tienen tarjeta, y las filas
+        // que no estan en el ini. Un valor que el mod vuelve a escribir solo se detecta (se lo mira medio segundo despues) y no se guarda
+        ImGui::TextDisabled("%s", TRS("Los valores crudos que leen los shaders y la DLL (x0..w807). Se aplican al instante y se guardan con Guardar."));
         const char* cn = "xyzw";
+        static char q[48] = ""; static bool onlyNo = false, allRows = false;
+        ImGui::SetNextItemWidth(220 * UIK()); ImGui::InputTextWithHint("##rawq", TRS("Buscar: x800, sombra, piel..."), q, sizeof q);
+        ImGui::SameLine(); ImGui::Checkbox(TRS("Solo los que no tienen tarjeta"), &onlyNo); ImGui::SameLine(); ImGui::Checkbox(TRS("Tambien los que no estan en el ini"), &allRows);
+        static std::vector<std::string> card; static double cardT = -100;   // tarjeta de cada valor ("" = no tiene)
+        if (Now() - cardT > 3.0 || card.size() != (size_t)kParamCount * 4) { cardT = Now(); card.assign((size_t)kParamCount * 4, "");
+            auto put = [&](int i, int c, const std::string& t) { if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && card[i * 4 + c].empty()) card[i * 4 + c] = t; };
+            for (auto& g : g_cfg.groups) { if (g.tIdx >= 0) put(g.tIdx, g.tComp, g.title); for (auto& sl : g.sliders) if (sl.ext.empty()) for (int k = 0; k < SlSpan(sl); k++) put(sl.idx, sl.comp + k, g.title + ": " + sl.label); } }
+        struct Ed { int i, c; float v; double t; }; static std::vector<Ed> eds; static std::set<int> owned;
+        for (size_t e = 0; e < eds.size();) { if (Now() - eds[e].t < 0.5) { e++; continue; } const Ed x = eds[e]; eds.erase(eds.begin() + e);
+            if (fabsf(g_cfg.live[x.i][x.c] - x.v) > 1e-5f * std::max(1.0f, fabsf(x.v))) owned.insert(x.i * 4 + x.c); else { owned.erase(x.i * 4 + x.c); ConfigTouch(x.i, x.c); } }
+        std::string ql = q; for (auto& ch : ql) ch = (char)tolower((unsigned char)ch);
+        auto low = [](std::string t) { t = Utf8(t); for (auto& ch : t) ch = (char)tolower((unsigned char)ch); return t; };
+        std::string lastComment; int shown = 0;
         for (int i = 0; i < kParamCount; i++) {
-            bool any = false;
-            for (int c = 0; c < 4; c++) any |= g_cfg.info[i][c].defined;
-            if (!any) continue;
+            bool any = false, noCard = false, match = ql.empty();
+            for (int c = 0; c < 4; c++) { const bool def = g_cfg.info[i][c].defined; if (!def && !allRows) continue; any = true; const std::string& cd = card[i * 4 + c]; if (cd.empty()) noCard = true;
+                if (!match) { char nm[16]; if (i) snprintf(nm, sizeof nm, "%c%d", cn[c], i); else snprintf(nm, sizeof nm, "%c", cn[c]); char num[16]; snprintf(num, sizeof num, "%d", i);
+                    match = ql == nm || ql == num || (ql.size() > 2 && (low(cd).find(ql) != std::string::npos || low(g_cfg.info[i][c].comment).find(ql) != std::string::npos)); } }
+            if (!any || !match || (onlyNo && !noCard)) continue;
+            if (++shown > 300) { ImGui::TextDisabled("%s", TRS("Hay mas: busca por nombre o numero para acortar la lista")); break; }
             for (int c = 0; c < 4; c++) {
-                if (!g_cfg.info[i][c].defined) continue;
                 const std::string& cm = g_cfg.info[i][c].comment;
-                if (!cm.empty() && cm != lastComment) { ImGui::TextDisabled("%s", Utf8(cm).c_str()); lastComment = cm; }
+                if (g_cfg.info[i][c].defined && !cm.empty() && cm != lastComment) { ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(Utf8(cm.size() > 400 ? cm.substr(0, 400) + "..." : cm).c_str()); ImGui::PopTextWrapPos(); ImGui::PopStyleColor(); lastComment = cm; }
             }
             for (int c = 0; c < 4; c++) {
-                if (!g_cfg.info[i][c].defined) continue;
+                const bool def = g_cfg.info[i][c].defined; if (!def && !allRows) continue;
                 char name[16]; if (i) snprintf(name, sizeof(name), "%c%d", cn[c], i); else snprintf(name, sizeof(name), "%c", cn[c]);
-                ImGui::SetNextItemWidth(120 * UIK());
-                ImGui::DragFloat(name, &g_cfg.live[i][c], 0.01f, -100.0f, 100.0f, "%.3f");
+                const std::string& cd = card[i * 4 + c]; const bool own = owned.count(i * 4 + c) > 0;
+                ImGui::SetNextItemWidth(92 * UIK());
+                if (own || !def) ImGui::PushStyleColor(ImGuiCol_Text, own ? ImVec4(0.95f, 0.60f, 0.35f, 1) : ImVec4(0.55f, 0.60f, 0.66f, 1));
+                if (ImGui::DragFloat(name, &g_cfg.live[i][c], 0.01f, 0.0f, 0.0f, "%.3f")) { bool f = false; for (auto& e : eds) if (e.i == i && e.c == c) { e.v = g_cfg.live[i][c]; e.t = Now(); f = true; } if (!f) eds.push_back({ i, c, g_cfg.live[i][c], Now() }); }
+                if (own || !def) ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) { ImGui::BeginTooltip(); ImGui::PushTextWrapPos(380 * UIK());
+                    ImGui::TextUnformatted(cd.empty() ? TRS("No tiene tarjeta en el menu") : Utf8(cd).c_str());
+                    if (own) ImGui::TextUnformatted(TRS("Este lo escribe el mod en cada cuadro: no se puede cambiar a mano ni se guarda"));
+                    else if (!def) ImGui::TextUnformatted(TRS("No esta en el ini (vale 0). Si lo cambias, Guardar le agrega la fila"));
+                    ImGui::PopTextWrapPos(); ImGui::EndTooltip(); }
                 ImGui::SameLine();
             }
             ImGui::NewLine();
         }
+        if (!shown) ImGui::TextDisabled("%s", TRS("Nada coincide con esa busqueda"));
     }
 }
 static void DrawSettingsPage() {
@@ -2343,7 +2386,7 @@ static void DrawMenu() {
     // y no se esta arrastrando nada, se guarda solo; tambien al cerrar el menu. La firma ignora la camara libre (x344) y las vistas de
     // depuracion, que SaveConfigValues igual nunca deja prendidas: asi no se guarda una y otra vez por ellas.
     static bool s_autoSaving = false;
-    if (g_cfg.menuAutoSave > 0 && !MenuTestActive()) {
+    if (g_cfg.menuAutoSave > 0 && !MenuTestActive() && !CardTestActive()) {
         static uint64_t s_sig = 0, s_savedSig = 0; static double s_sigT = 0;
         uint64_t h = 1469598103934665603ull;
         {   std::lock_guard<std::mutex> lk(g_cfgMutex);
@@ -3093,8 +3136,9 @@ void OverlayPresent(IDXGISwapChain* sc) {
         const bool want = mmCur && g_cfg.mouseHint && g_cfg.menuCursor != 0;
         s_mh = std::clamp(s_mh + (want ? dt / 0.20f : -dt / 0.40f), 0.0f, 1.0f); mouseHintA = s_mh * s_mh * (3.0f - 2.0f * s_mh);
     }
+    const bool revHud = RevisionHudWanted();   // (22/12 tc7k1c) avisos de la revision, zonas de "Hace algo?" y texturas de trabajo (revision.cpp)
     const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
-    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
@@ -3278,6 +3322,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
     if (camFree) SolGizmoDraw(GetForegroundWindow() == s_hwnd && !g_menuTyping);   // (06/12 rsuxni) sol libre: L lo coloca desde la camara libre, icono tipo luz de Blender
     if (lightIcons) DrawEditorLightIcons();
     if (sunCompass && !g_menuOpen) DrawSunCompass();
+    if (revHud) RevisionHudDraw(g_menuOpen.load());
     if (dbgVista) DebugVistaDraw(g_menuOpen.load());   // (14/12 tc7k1c) leyenda, numeros y porcentajes de la vista prendida; tabla de huesos de la cara
     if (g_cfg.live[426][0] > 0.5f) DrawSkeletonView();   // (09/11 f) vista del esqueleto (Diagnostico)
     {   // (15/11) boton "Salir del juego" del menu principal (menumouse.cpp MenuExitButton: lugar, mouse encima, primer clic)

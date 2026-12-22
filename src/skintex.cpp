@@ -585,4 +585,5 @@ std::string SkinTexProbeText() {
     return b;
 }
 
+ID3D11ShaderResourceView* SkinTexDbgSRV(bool body) { return body ? s_btSrv[kA] : s_srv[kA]; }   // (22/12 tc7k1c) textura de trabajo a la vista (revision.cpp)
 } // namespace fx

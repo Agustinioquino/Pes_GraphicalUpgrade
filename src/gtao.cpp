@@ -275,4 +275,5 @@ ID3D11ShaderResourceView* GTAOBeforeComposition(ID3D11DeviceContext* c, int fram
     return outSRV;
 }
 
+ID3D11ShaderResourceView* GTAODbgSRV() { return PresentNo() - s_lastFrame.load() < 30 ? s_last : nullptr; }   // (22/12 tc7k1c) textura de trabajo a la vista (revision.cpp)
 } // namespace fx

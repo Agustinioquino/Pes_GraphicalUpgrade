@@ -286,4 +286,5 @@ ID3D11ShaderResourceView* SSGIBeforeComposition(ID3D11DeviceContext* c, int fram
     return s_srv[hNew];
 }
 
+ID3D11ShaderResourceView* SSGIDbgSRV() { return PresentNo() - s_lastFrame.load() < 30 ? s_last : nullptr; }   // (22/12 tc7k1c) textura de trabajo a la vista (revision.cpp)
 } // namespace fx

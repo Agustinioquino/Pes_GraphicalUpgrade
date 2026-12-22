@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 807;   // (22/12 q6o44g) 805 = PIEL DE LA VISTA PREVIA v41 (x = 1 perfil nuevo del SSS, pes_sss_real.hlsli y skintex.cpp; y freno de naranja y rosado; z poros propios en face_nrm; w reservada: ojos; fila vacia = como antes); 806 = x color de la sombra del pelo en la piel, y caminos del sudor (pes_sweat_paths.dds), z movimiento del pelo en vivo, w = 1 sombra por personaje sin ubicar el cuerpo y la ropa (como antes del 22/12, para comparar)
+constexpr int kParamCount = 808;   // (22/12 tc7k1c) 807 = REVISION Y TEXTURAS (revision.cpp: x = 1 avisos en pantalla de los sistemas prendidos que no hacen nada, y = textura de trabajo a la vista: nunca se guarda; z / w libres)
+// antes: constexpr int kParamCount = 807;   // (22/12 q6o44g) 805 = PIEL DE LA VISTA PREVIA v41 (x = 1 perfil nuevo del SSS, pes_sss_real.hlsli y skintex.cpp; y freno de naranja y rosado; z poros propios en face_nrm; w reservada: ojos; fila vacia = como antes); 806 = x color de la sombra del pelo en la piel, y caminos del sudor (pes_sweat_paths.dds), z movimiento del pelo en vivo, w = 1 sombra por personaje sin ubicar el cuerpo y la ropa (como antes del 22/12, para comparar)
 // antes: constexpr int kParamCount = 805;   // (21/12 tc7k1c) 804 = FRANJA DE LAS CASCADAS DEL SOL (exepatch.cpp hk_ShadowExec: x largo maximo de la franja en m desde el jugador mas cercano 0 = como el juego, y margen despues del mas lejano 0 = 10 m del juego)
 // antes: constexpr int kParamCount = 804;   // (20/12 q6o44g) 802 = PASADA PROPIA DEL PELO CON HEBRAS (hairown.cpp + pes_hairown*: x = 1 prende (fila vacia = apagado), y fuerza del ambiente de la sonda del jugador 0 = 1, z fuerza de la cobertura 0 = 1, w = 1 vista de prueba magenta); 803 la escribe la DLL (x = 1 la pasada dibujo hace < 0.5 s, y = 1 marca suspendida por listas perdidas)
 // antes: constexpr int kParamCount = 802;   // (19/12 kwjiz1, filas 758..799 reservadas para el body mod vcc50i) 800 = PUENTE DX12, SOMBRA DEL SOL CON TRAZADO DE RAYOS (rtshadow.cpp + pes_rtshadow.hlsli, t64 de las 5 pasadas del sol: x = 1 prende (fila vacia = apagado), y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w rayos por pixel 0 = 1, max 4); 801 la escribe la DLL (x mascara valida, y modo 1 mismo cuadro / 2 cuadro anterior, z ms de GPU, w miles de triangulos)
@@ -860,7 +861,7 @@ std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string Face
 struct FaceHud { char id[48]; float d; float p[3]; }; int FaceDistHud(FaceHud* out, int max); int SkinTexHudSlot(const char* id, float* weight); int HeadShadowSlotOfNode(const void* node, int* cas);
 void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB); bool PruebaProbeDeep(); const char* PruebaStepLabel(); void PruebaAfterOverlay(IDXGISwapChain* sc);   // (20/12) vista Debug real
 // (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos
-enum { kDcSsss, kDcGtao, kDcSsgi, kDcSunMeas, kDcSmBind, kDcSmDraw, kDcHsReplay, kDcFaceAtlas, kDcBodyAtlas, kDcBodyMeas, kDcFaceDraw, kDcFaceDrawTex, kDcBodyDraw, kDcBodyDrawTex, kDcN };
+enum { kDcSsss, kDcGtao, kDcSsgi, kDcSunMeas, kDcSmBind, kDcSmDraw, kDcHsReplay, kDcFaceAtlas, kDcBodyAtlas, kDcBodyMeas, kDcFaceDraw, kDcFaceDrawTex, kDcBodyDraw, kDcBodyDrawTex, kDcHsBody, kDcComp, kDcN };   // (22/12 tc7k1c) kDcHsBody: repeticiones de cuerpo / ropa / botines en el atlas con sus coordenadas bien; kDcComp: composiciones
 extern std::atomic<int> g_dbgTexReq; std::string DbgTexText(); extern std::atomic<int> g_dbgInvReq; std::string DbgInvText();   // (20/12) inventario de modelos de un cuadro (hooks.cpp)
    // bit 0: anotar las texturas del proximo dibujo de cara; bit 1: del cuerpo (hooks.cpp)
 extern std::atomic<unsigned> g_dbgCnt[kDcN]; inline void DbgCnt(int k, unsigned n = 1) { g_dbgCnt[k].fetch_add(n, std::memory_order_relaxed); }   // (20/12) prueba Debug SSS y piel   // (19/12) anota la posicion de esta cara para medir su distancia (skintex / cejas)
@@ -871,6 +872,16 @@ bool RtShadowCaptureOn(); int RtShadowWant(ID3D11DeviceContext* c, uint64_t key,
 void RtShadowOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void RtShadowBeforeExec(ID3D11DeviceContext* c, ID3D11CommandList* l);   // (22/12 tc7k1c) lo capturado viaja con su lista
 bool HeadShadowTwoStepVS(uint64_t h); bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas); ID3D11Buffer* HeadShadowCBWorld(int i);
 ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c); void RtShadowPresent();
+// (22/12 tc7k1c) estado de los rayos para la revision y las vistas: totales que solo suman (se restan entre dos momentos)
+struct RtStatus { bool on = false, tried = false, ready = false; std::string fail; unsigned frames = 0, runs = 0, why[4] = {}; float ms = 0, nearPx = 0, minPx = 0, k = 0, farM = 0; int people = 0, meshes = 0; unsigned tris = 0, asked = 0; bool all = false; };
+void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11ShaderResourceView* RtShadowMaskSRV();
+// (22/12 tc7k1c) REVISION DE SISTEMAS y boton "Hace algo?" de cada tarjeta (revision.cpp)
+struct RevItem { int level; std::string text; };   // 0 bien, 1 aviso, 2 prendido y no hace nada, 3 apagado
+void RevisionPresent(ID3D11Texture2D* frame); void RevisionItems(std::vector<RevItem>& out); std::string RevisionText(); bool RevisionHudWanted(); void RevisionHudDraw(bool menuOpen);
+ID3D11ShaderResourceView* GTAODbgSRV(); ID3D11ShaderResourceView* SSGIDbgSRV(); ID3D11ShaderResourceView* SkinTexDbgSRV(bool body);
+void CardTestStart(const std::string& id, int idx = -1, int comp = 0);   // idx = -1: el interruptor de la tarjeta (o su primer ajuste); si no, ese ajuste solo
+ bool CardTestActive(); bool CardTestInfo(const std::string& id, std::string& txt, int& level);
+void ConfigTouch(int idx, int comp);   // config.cpp: un valor cambiado a mano que no tiene fila en el ini (se agrega al guardar)
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);

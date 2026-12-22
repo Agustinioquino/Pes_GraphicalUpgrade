@@ -123,7 +123,7 @@ struct ProbeRead { std::vector<RtProbe> p; std::vector<RtRange> r; float h = 0; 
 static ProbeRead s_pr[4]; static int s_prIx = 0;
 static std::atomic<int> s_overflow{0}, s_skip[4];
 enum { kFar = 0, kNoScene, kNoTris, kNoScreen, kSameList, kLate, kWhyN };
-static int s_why[kWhyN] = {}; static int s_presents = 0; static UINT s_lastRanges = 0;
+static int s_why[kWhyN] = {}; static int s_presents = 0; static unsigned s_totFrames = 0, s_totWhy[4] = {}; static std::string s_failTxt; static UINT s_lastRanges = 0;
 static int s_mode = 0;
 static std::atomic<int> s_sunSeen{-100000};             // ultimo cuadro con pasada del sol: sin sol no se captura nada
 static float s_eye[3] = {}, s_eyeL[3] = {}, s_fwd[4] = {}, s_pxScale = 0; static bool s_eyeOk = false;   // camara de hace 1 a 3 cuadros (solo para elegir)
@@ -133,7 +133,7 @@ static UINT s_lastTris = 0;
 
 static bool On() { return g_cfg.live[kRowUser][0] > 0.5f && !s_failed.load(std::memory_order_relaxed); }
 static void Fail(const char* what, HRESULT hr) {
-    if (!s_failed.exchange(true)) Log("rayos: APAGADO para esta sesion: %s (0x%08x)", what, (unsigned)hr);
+    if (!s_failed.exchange(true)) { s_failTxt = what; Log("rayos: APAGADO para esta sesion: %s (0x%08x)", what, (unsigned)hr); }
     s_ready = false;
 }
 template<class T> static void SafeRel(T*& p) { if (p) { p->Release(); p = nullptr; } }
@@ -737,7 +737,7 @@ void RtShadowPresent() {
     if (!On()) { I[0] = I[1] = I[2] = I[3] = 0.0f; return; }
     if (!s_triedInit) { s_triedInit = true; InitD3D12(); }
     if (!s_ready) { I[0] = 0.0f; return; }
-    s_presents++;
+    s_presents++; s_totFrames++;
     ReadPositions(); ChoosePeople();
     I[0] = FreeSun() ? 0.0f : 1.0f; I[1] = (float)s_mode; I[2] = s_msAvg; I[3] = (float)s_lastTris / 1000.0f;   // la mascara siempre es de este cuadro o blanca
     const double t = Now();
@@ -750,8 +750,25 @@ void RtShadowPresent() {
             s_why[kFar], s_why[kNoScene], s_why[kNoTris], s_why[kNoScreen], s_why[kLate], s_why[kSameList], s_overflow.exchange(0),
             s_skip[0].exchange(0), s_skip[1].exchange(0), s_skip[2].exchange(0), s_skip[3].exchange(0), s_sunLog[0], s_sunLog[1], s_sunLog[2]);
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
-        for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
+        for (int i = 0; i < 4; i++) s_totWhy[i] += (unsigned)s_why[i]; for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }
 }
+
+// (22/12 tc7k1c) estado para la revision de sistemas y las vistas (hilo del Present)
+void RtShadowGetStatus(RtStatus& o) {
+    o = RtStatus(); o.on = g_cfg.live[kRowUser][0] > 0.5f; o.tried = s_triedInit; o.ready = s_ready; if (s_failed.load()) o.fail = s_failTxt;
+    o.frames = s_totFrames; o.runs = (unsigned)s_runs; for (int i = 0; i < 4; i++) o.why[i] = s_totWhy[i] + (unsigned)s_why[i];
+    o.ms = s_msN ? (float)(s_msAcc / s_msN) : s_msAvg; o.nearPx = s_nearPx; o.minPx = kPxOff; o.k = s_k; o.farM = s_farSel; o.people = s_people; o.meshes = s_selN; o.tris = s_lastTris; o.asked = s_needVerts / 3; o.all = s_all;
+}
+std::string RtShadowProbeText() {
+    RtStatus s; RtShadowGetStatus(s); char b[600];
+    if (!s.on) return "sombra del sol con rayos (RTX): apagada (x800 = 0)";
+    if (!s.fail.empty()) return "sombra del sol con rayos (RTX): NO arranco: " + s.fail;
+    if (!s.ready) return "sombra del sol con rayos (RTX): prendida, todavia sin arrancar";
+    snprintf(b, sizeof b, "sombra del sol con rayos (RTX): %u trazados en %u cuadros desde el arranque, %.2f ms de placa; %s %d personas (%d mallas) hasta %.1f m, %u triangulos de %u pedidos; el jugador mas cercano mide %.0f px (desde %.0f px se trazan), fuerza %.2f; sin trazar: camara abierta %u, sin camara %u, sin mallas %u, otra pantalla %u",
+        s.runs, s.frames, s.ms, s.all ? "entran todas:" : "las mas cercanas:", s.people, s.meshes, s.farM, s.tris, s.asked, s.nearPx, s.minPx, s.k, s.why[0], s.why[1], s.why[2], s.why[3]);
+    return b;
+}
+ID3D11ShaderResourceView* RtShadowMaskSRV() { return s_ready ? s_maskSRV : nullptr; }
 
 } // namespace fx
