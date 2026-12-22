@@ -2097,7 +2097,7 @@ static void DrawToolsPage() {
     if (ImGui::CollapsingHeader(TRS("Todos los parametros"))) {
         // (22/12 tc7k1c, Agustin: "quiero que todo se pueda tocar en vivo desde el menu insert") buscador, solo los que no tienen tarjeta, y las filas
         // que no estan en el ini. Un valor que el mod vuelve a escribir solo se detecta (se lo mira medio segundo despues) y no se guarda
-        ImGui::TextDisabled("%s", TRS("Los valores crudos que leen los shaders y la DLL (x0..w807). Se aplican al instante y se guardan con Guardar."));
+        ImGui::TextDisabled("%s", TRS("Los valores crudos que leen los shaders y la DLL (x0..w809). Se aplican al instante y se guardan con Guardar."));
         const char* cn = "xyzw";
         static char q[48] = ""; static bool onlyNo = false, allRows = false;
         ImGui::SetNextItemWidth(220 * UIK()); ImGui::InputTextWithHint("##rawq", TRS("Buscar: x800, sombra, piel..."), q, sizeof q);

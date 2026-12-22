@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 808;   // (22/12 tc7k1c) 807 = REVISION Y TEXTURAS (revision.cpp: x = 1 avisos en pantalla de los sistemas prendidos que no hacen nada, y = textura de trabajo a la vista: nunca se guarda; z / w libres)
+constexpr int kParamCount = 810;   // (22/12 tc7k1c) 808 = LUZ DE AMBIENTE CON RAYOS (rtshadow.cpp + pes_rtamb.hlsli: x = 1 prende, y oclusion 0 = 1, z rebote 0 = 1, w rayos por punto 0 = 2); 809 la escribe la DLL (x fuerza, y alcance m, z ms, w = 1 con albedo)
+// antes: constexpr int kParamCount = 808;   // (22/12 tc7k1c) 807 = REVISION Y TEXTURAS (revision.cpp: x = 1 avisos en pantalla de los sistemas prendidos que no hacen nada, y = textura de trabajo a la vista: nunca se guarda; z / w libres)
 // antes: constexpr int kParamCount = 807;   // (22/12 q6o44g) 805 = PIEL DE LA VISTA PREVIA v41 (x = 1 perfil nuevo del SSS, pes_sss_real.hlsli y skintex.cpp; y freno de naranja y rosado; z poros propios en face_nrm; w reservada: ojos; fila vacia = como antes); 806 = x color de la sombra del pelo en la piel, y caminos del sudor (pes_sweat_paths.dds), z movimiento del pelo en vivo, w = 1 sombra por personaje sin ubicar el cuerpo y la ropa (como antes del 22/12, para comparar)
 // antes: constexpr int kParamCount = 805;   // (21/12 tc7k1c) 804 = FRANJA DE LAS CASCADAS DEL SOL (exepatch.cpp hk_ShadowExec: x largo maximo de la franja en m desde el jugador mas cercano 0 = como el juego, y margen despues del mas lejano 0 = 10 m del juego)
 // antes: constexpr int kParamCount = 804;   // (20/12 q6o44g) 802 = PASADA PROPIA DEL PELO CON HEBRAS (hairown.cpp + pes_hairown*: x = 1 prende (fila vacia = apagado), y fuerza del ambiente de la sonda del jugador 0 = 1, z fuerza de la cobertura 0 = 1, w = 1 vista de prueba magenta); 803 la escribe la DLL (x = 1 la pasada dibujo hace < 0.5 s, y = 1 marca suspendida por listas perdidas)
@@ -875,8 +876,11 @@ void RtShadowOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void RtShad
 bool HeadShadowTwoStepVS(uint64_t h); bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas); ID3D11Buffer* HeadShadowCBWorld(int i);
 ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c); void RtShadowPresent();
 // (22/12 tc7k1c) estado de los rayos para la revision y las vistas: totales que solo suman (se restan entre dos momentos)
-struct RtStatus { bool on = false, tried = false, ready = false; std::string fail; unsigned frames = 0, runs = 0, why[4] = {}; float ms = 0, nearPx = 0, minPx = 0, k = 0, farM = 0; int people = 0, meshes = 0; unsigned tris = 0, asked = 0; bool all = false; };
+struct RtStatus { bool on = false, tried = false, ready = false; std::string fail; unsigned frames = 0, runs = 0, why[4] = {}; float ms = 0, nearPx = 0, minPx = 0, k = 0, farM = 0; int people = 0, meshes = 0; unsigned tris = 0, asked = 0; bool all = false;
+    bool amb = false, albedo = false; std::string ambFail; unsigned ambRuns = 0; float ambMs = 0; };   // luz de ambiente con rayos (x808)
 void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11ShaderResourceView* RtShadowMaskSRV();
+ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c); ID3D11ShaderResourceView* RtShadowAmbSRV(); bool RtShadowAmbOn();
+bool GrassSunPassGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[2]);   // grass.cpp: b10, t38 y t39 de pes_sunroof.hlsli (sombra del estadio de la pasada del sol)
 // (22/12 tc7k1c) REVISION DE SISTEMAS y boton "Hace algo?" de cada tarjeta (revision.cpp)
 struct RevItem { int level; std::string text; };   // 0 bien, 1 aviso, 2 prendido y no hace nada, 3 apagado
 void RevisionPresent(ID3D11Texture2D* frame); void RevisionItems(std::vector<RevItem>& out); std::string RevisionText(); bool RevisionHudWanted(); void RevisionHudDraw(bool menuOpen);

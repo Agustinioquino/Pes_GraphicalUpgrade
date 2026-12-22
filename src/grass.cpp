@@ -1068,10 +1068,12 @@ static bool SunVisFmtOk(DXGI_FORMAT f, bool& coarse) {
 }
 // BeforeDraw de las 9 pasadas del sol: su RT2 (se compara con el t14 de la composicion; 13/11: si es otro no se copia) y su mezcla (vistas chicas no)
 void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
-    if (g_cfg.bypass || GrassLive(447, 3) < 0.001f) return;
+    const bool puntas = GrassLive(447, 3) >= 0.001f;
+    if (g_cfg.bypass || (!puntas && !RtShadowAmbOn())) return;   // (22/12 tc7k1c) el rebote de luz con rayos tambien usa lo que copia SwNoteSun
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
     SwNoteSun(c);   // (09/12 wn91iz) w447 v2: matrices y texturas de la sombra del sol para el pasto del cuadro siguiente
+    if (!puntas) return;
     ID3D11RenderTargetView* rt[3] = {}; c->OMGetRenderTargets(3, rt, nullptr);
     const bool has2 = rt[2] != nullptr;
     if (rt[2]) { ID3D11Resource* r = nullptr; rt[2]->GetResource(&r); if (r) { s_svSunRT2.store((void*)r); r->Release(); } }
@@ -1212,7 +1214,7 @@ static bool SwCopyCbLocked(ID3D11DeviceContext* c, UINT slot, UINT dstReg, UINT 
 // BeforeDraw de la pasada del sol de pantalla completa (la primera del cuadro): b2 (30 registros: hasta m_shadowMapResolutions), b5 (14:
 // hasta m_localParam[4]) y t3 / t4 / t5
 static void SwNoteSun(ID3D11DeviceContext* c) {
-    if (!SwOn()) return;
+    if (!SwOn() && (t_editor || g_cfg.bypass || !g_dev.dev || !RtShadowAmbOn())) return;   // (22/12 tc7k1c) tambien la usa el rebote de luz con rayos
     const int f = PresentNo();
     { std::lock_guard<std::mutex> lk(s_bsMx); if (s_swSunF == f) return; }
     ID3D11ShaderResourceView* v[3] = {}; c->PSGetShaderResources(3, 3, v);
@@ -1250,6 +1252,16 @@ bool GrassSunWorldGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]) {
     if (age < 0 || age > 2 || !s_swCb || s_hyDev != g_dev.dev || !s_swSrv[0] || !s_swSrv[1]) { s_swStale++; return false; }
     *cb = s_swCb; s_swCb->AddRef();
     for (int i = 0; i < 3; i++) { srv[i] = s_swSrv[i]; if (srv[i]) srv[i]->AddRef(); }
+    return true;
+}
+// (22/12 tc7k1c) para la composicion 619b (rebote de luz con rayos): solo la pasada del sol de este cuadro (registros 0..43), sin pedir la camara
+bool GrassSunPassGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[2]) {
+    *cb = nullptr; srv[0] = srv[1] = nullptr;
+    std::lock_guard<std::mutex> lk(s_bsMx);
+    const int age = PresentNo() - s_swSunF;
+    if (age < 0 || age > 1 || !s_swCb || s_hyDev != g_dev.dev || !s_swSrv[1]) return false;
+    *cb = s_swCb; s_swCb->AddRef();
+    for (int i = 0; i < 2; i++) { srv[i] = s_swSrv[i + 1]; if (srv[i]) srv[i]->AddRef(); }
     return true;
 }
 // enlaza b10 / t37..t39 en el PS de las hojas guardando lo que habia (GrassStScope: swSet, b10, t37[3])

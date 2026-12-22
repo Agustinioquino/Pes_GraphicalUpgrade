@@ -655,14 +655,14 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // (08/11) vistas de depuracion: Agustin: "opciones de diagnostico y debug de opciones avanzadas, sombras, efectos". Se juntan aca
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
-static const float kVTex[] = { 1, 2, 3, 4, 5, 6 }; static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const float kVTex[] = { 1, 2, 3, 4, 5, 6, 7 }; static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };   // (15/12 tc7k1c) 26 / 27 luz de ambiente por jugador (655)   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
 static const float kV3[] = { 1, 2, 3 }; static const float kV519[] = { 1, 2, 3, 4, 5, 6, 7 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const float kV526[] = { 3, 4, 5, 6, 7 };   // (15/12 tc7k1c) vistas de la sombra de contacto (Agustin: "y las sombras de contacto?")
 static const DebugParam kDebugParams[] = {
     { 510, 0, 0.5f, 0.0f, "Viento: prueba (leve de costado, desde abajo, tormenta maxima, racha cada 3 s, calma, a mano)", "Viento", kV510, 6 },   // (14/11 sk9ema) wind.cpp
-    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, resolucion)", "Diagnostico", kV12, 14 },
+    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, rayos, resolucion)", "Diagnostico", kV12, 15 },
     { 380, 3, 0.5f, 0.0f, "Vista de prueba de la luz del editor", "Editor", kV380, 5 },
     { 393, 0, 0.5f, 0.0f, "Pasto del mod bajo el jugador (editor, experimento)", "Editor", kV1, 1 },
     { 392, 0, 0.5f, 0.0f, "Menus del juego ocultos (vista completa del editor)", "Editor", kV1, 1 },
@@ -678,7 +678,7 @@ static const DebugParam kDebugParams[] = {
     { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
     { 526, 0, 2.5f, 2.0f, "Sombras de contacto: cuanto oscurece / que la proyecta / distancia / regla de cada punto / largo del rayo", "Contacto", kV526, 5 },   // (15/12 tc7k1c) pes_contact3.hlsli; al apagar vuelve a 2 (v4)
     { 800, 2, 0.5f, 0.0f, "Rayos RTX: solo la sombra de rayos (sin el mapa del juego)", "Luz", kV1, 1 },   // (22/12 tc7k1c)
-    { 807, 1, 0.5f, 0.0f, "Texturas de trabajo del mod (sombra por personaje, rayos, pelo, grosor de la piel, SSS)", "Diagnostico", kVTex, 6 },
+    { 807, 1, 0.5f, 0.0f, "Texturas de trabajo del mod (sombra por personaje, rayos, pelo, grosor de la piel, SSS)", "Diagnostico", kVTex, 7 },
     { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
     { 27, 2, 0.5f, 0.0f, "Transpiracion: zonas / UV", "Piel", kV27, 2 },

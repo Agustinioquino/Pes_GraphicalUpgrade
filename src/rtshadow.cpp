@@ -28,6 +28,11 @@
 //   - SIN VIBRACION: un rayo fijo por pixel al centro del sol y la penumbra por filtro segun la distancia al que tapa (pes_rtfilter_cs).
 //   800 (ini): x = 1 prende, y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w miles de triangulos 0 = 300 (max 300)
 //   801 (DLL): x = 1 mascara valida, y modo (1 / 2), z ms de GPU del trazado (promedio), w miles de triangulos del ultimo cuadro
+//   LUZ DE AMBIENTE CON LOS MISMOS RAYOS (22/12 tc7k1c, Agustin: "tenemos que mejorar la luz lumen hacerla real, acomodar las sombras y la luz
+//   apoyarse de los rayos"): con la escena ya armada, otra pasada a media resolucion mide cuanta luz de ambiente tapan los cuerpos y cuanto sol
+//   rebota en ellos (src/rt/pes_rtamb_cs + pes_rtambf_cs); la composicion 619b la lee en t65 (pes_rtamb.hlsli). Si falla se apaga solo esta parte
+//   808 (ini): x = 1 prende, y oclusion 0 = 1, z rebote 0 = 1, w rayos por pixel de media resolucion 0 = 2 (max 8)
+//   809 (DLL): x fuerza segun el tamano en pantalla (0 = nada este cuadro), y alcance en metros, z ms de GPU, w = 1 con el color de lo que rebota
 #include "core.h"
 #include <d3d11_4.h>
 #include <d3d12.h>
@@ -43,11 +48,13 @@
 #ifdef PES_HAVE_RTCS
 #include "rtshadow_cs.h"
 #include "rtfilter_cs.h"
+#include "rtamb_cs.h"
+#include "rtambf_cs.h"
 #endif
 
 namespace fx {
 
-static const int kRowUser = 800, kRowInfo = 801;
+static const int kRowUser = 800, kRowInfo = 801, kRowAmb = 808, kRowAmbInfo = 809;
 static const UINT kSceneBytes = 512;                 // copia del b2 de la pasada del sol al principio del buffer de geometria
 static const UINT kMaxVerts = 900000;                // 300 000 triangulos (unas 6 personas a ~50 mil cada una)
 static const UINT kSoVerts = kMaxVerts + kMaxVerts / 3;   // anillo de la salida de vertices (19 MB). Entre cuadros no se pisa: la placa escribe el cuadro N + 1 despues de trazar el N
@@ -57,9 +64,10 @@ static const UINT kPvSlots = 64;                     // matrices de cascada copi
 static const float kPxOff = 130.0f, kPxOn = 200.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
 static const UINT kAllocs = 3;                       // cuadros en vuelo del D3D12
 static const UINT kStride = 16;                      // SV_Position float4
+static const float kAmbLen = 3.0f;                   // largo de los rayos de ambiente (m): mas lejos ya no es "al lado"
 static const float kSunConeTan = 0.0047f;            // radio angular del sol 0.27 grados
 
-struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; };
+struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; };
 struct RtRange { UINT off, verts, pv; uint64_t key; };
 struct RtProbe { UINT slot, pv; uint64_t key; };
 // lo que grabo un contexto (o una lista terminada, o lo que ya ejecuto el inmediato en este cuadro)
@@ -98,6 +106,13 @@ static ID3D12QueryHeap* s_qheap = nullptr; static ID3D12Resource* s_qread = null
 static UINT s_w = 0, s_h = 0;
 static ID3D12Resource* s_depth12 = nullptr; static ID3D11Texture2D* s_depth11 = nullptr; static ID3D11RenderTargetView* s_depthRTV = nullptr;
 static ID3D12Resource* s_mask12 = nullptr; static ID3D11Texture2D* s_mask11 = nullptr; static ID3D11ShaderResourceView* s_maskSRV = nullptr; static ID3D11UnorderedAccessView* s_maskUAV = nullptr;
+// ---- luz de ambiente con rayos (media resolucion)
+static ID3D12PipelineState* s_psoA = nullptr; static ID3D12PipelineState* s_psoAF = nullptr; static bool s_ambBar = false, s_ambZero = false; static std::string s_ambFail;
+static UINT s_w2 = 0, s_h2 = 0; static ID3D12Resource* s_ambRaw12 = nullptr; static ID3D12Resource* s_amb12 = nullptr; static ID3D11Texture2D* s_amb11 = nullptr;
+static ID3D11ShaderResourceView* s_ambSRV = nullptr; static ID3D11UnorderedAccessView* s_ambUAV = nullptr;
+static ID3D12Resource* s_alb12 = nullptr; static ID3D11Texture2D* s_alb11 = nullptr; static ID3D11RenderTargetView* s_albRTV = nullptr; static ID3D11PixelShader* s_albPS = nullptr;
+static std::mutex s_gbMx; static ID3D11Resource* s_gbRes[4] = {}; static int s_albIx = -1; static D3D11_SHADER_RESOURCE_VIEW_DESC s_albDesc{};   // las 4 texturas del G-buffer de este cuadro y cual es el albedo (se aprende en la composicion)
+static double s_msAmbAcc = 0; static int s_msAmbN = 0; static float s_msAmb = 0; static unsigned s_ambRuns = 0, s_ambLog = 0; static bool s_albUsed = false;
 static ID3D12Resource* s_raw12 = nullptr;    // RGBA16F: visibilidad, distancia al que tapa, 1 / z, radio de penumbra en pixeles (solo D3D12)
 // ---- D3D11 propio
 static ID3D11Buffer* s_so = nullptr;        // destino de la salida de vertices (kSoVerts x 16), en el recorte de la cascada
@@ -131,7 +146,10 @@ static float s_k = 0, s_view = 0, s_nearPx = 0; static float s_sunLog[3] = {};
 static double s_msAcc = 0; static int s_msN = 0; static float s_msAvg = 0; static int s_runs = 0, s_runsLog = 0; static double s_logT = 0;
 static UINT s_lastTris = 0;
 
-static bool On() { return g_cfg.live[kRowUser][0] > 0.5f && !s_failed.load(std::memory_order_relaxed); }
+static bool SunOn() { return g_cfg.live[kRowUser][0] > 0.5f && !s_failed.load(std::memory_order_relaxed); }
+static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !s_failed.load(std::memory_order_relaxed) && s_ambFail.empty(); }
+static bool On() { return SunOn() || AmbOn(); }
+static void AmbFail(const char* what, HRESULT hr) { if (s_ambFail.empty()) { s_ambFail = what; Log("rayos: luz de ambiente APAGADA para esta sesion: %s (0x%08x). La sombra del sol sigue", what, (unsigned)hr); } }
 static void Fail(const char* what, HRESULT hr) {
     if (!s_failed.exchange(true)) { s_failTxt = what; Log("rayos: APAGADO para esta sesion: %s (0x%08x)", what, (unsigned)hr); }
     s_ready = false;
@@ -220,10 +238,10 @@ static bool InitD3D12() {
     d5->Release();
     if (FAILED(hr) || !s_fence11) { Fail("cerca compartida D3D12 -> D3D11", hr); return false; }
     s_q->GetTimestampFrequency(&s_tsFreq);
-    // firma: b0 constantes, t0 escena (raiz), t1 geometria (raiz), tabla t2 profundidad + t3 rayo crudo + u0 mascara + u1 rayo crudo
+    // firma: b0 constantes, t0 escena (raiz), t1 geometria (raiz), tabla t2 profundidad, t3 rayo crudo, t4 albedo, t5 ambiente crudo + u0 mascara, u1 rayo crudo, u2 ambiente crudo, u3 ambiente
     D3D12_DESCRIPTOR_RANGE rg[2] = {};
-    rg[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; rg[0].NumDescriptors = 2; rg[0].BaseShaderRegister = 2; rg[0].OffsetInDescriptorsFromTableStart = 0;
-    rg[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg[1].NumDescriptors = 2; rg[1].BaseShaderRegister = 0; rg[1].OffsetInDescriptorsFromTableStart = 2;
+    rg[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; rg[0].NumDescriptors = 4; rg[0].BaseShaderRegister = 2; rg[0].OffsetInDescriptorsFromTableStart = 0;
+    rg[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg[1].NumDescriptors = 4; rg[1].BaseShaderRegister = 0; rg[1].OffsetInDescriptorsFromTableStart = 4;
     D3D12_ROOT_PARAMETER rp[4] = {};
     rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; rp[0].Constants.ShaderRegister = 0; rp[0].Constants.Num32BitValues = sizeof(RtConst) / 4;
     rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; rp[1].Descriptor.ShaderRegister = 0;
@@ -240,7 +258,11 @@ static bool InitD3D12() {
     if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_pso))) { Fail("CreateComputePipelineState (shader de rayos sin firmar o invalido)", hr); return false; }
     pd.CS.pShaderBytecode = g_rtFilterCS; pd.CS.BytecodeLength = sizeof(g_rtFilterCS);
     if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoF))) { Fail("CreateComputePipelineState (filtro de la penumbra)", hr); return false; }
-    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 4; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    pd.CS.pShaderBytecode = g_rtAmbCS; pd.CS.BytecodeLength = sizeof(g_rtAmbCS);
+    if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoA))) AmbFail("shader de la luz de ambiente", hr);
+    pd.CS.pShaderBytecode = g_rtAmbFilterCS; pd.CS.BytecodeLength = sizeof(g_rtAmbFilterCS);
+    if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoAF))) AmbFail("filtro de la luz de ambiente", hr);
+    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 8; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(hr = s_d12->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&s_heap))) { Fail("CreateDescriptorHeap", hr); return false; }
     s_descInc = s_d12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     // geometria compartida
@@ -280,9 +302,9 @@ static bool InitD3D12() {
       void* p = nullptr; D3D12_RANGE nr{ 0, 0 };
       if (FAILED(s_inst->Map(0, &nr, &p)) || !p) { Fail("Map de la instancia", E_FAIL); return false; }
       memcpy(p, &id, sizeof id); s_inst->Unmap(0, nullptr); }
-    D3D12_QUERY_HEAP_DESC qh{}; qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP; qh.Count = kAllocs * 2;
+    D3D12_QUERY_HEAP_DESC qh{}; qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP; qh.Count = kAllocs * 3;
     if (FAILED(s_d12->CreateQueryHeap(&qh, __uuidof(ID3D12QueryHeap), (void**)&s_qheap))) s_qheap = nullptr;
-    s_qread = MakeBuffer(kAllocs * 2 * sizeof(UINT64), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
+    s_qread = MakeBuffer(kAllocs * 3 * sizeof(UINT64), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
     // D3D11 propio: destino de la salida de vertices, matrices de cascada, copia de profundidad
     D3D11_BUFFER_DESC bd{}; bd.ByteWidth = kSoVerts * kStride; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_STREAM_OUTPUT;
     bd.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_SHADER_RESOURCE;   // (19/12 b) + lectura del empaquetador
@@ -307,6 +329,7 @@ static bool InitD3D12() {
     ID3DBlob* vb = CompileNamedShader(L"pes_fs_vs.hlsl", "vs_5_0"); ID3DBlob* pbz = CompileNamedShader(L"pes_rt_depth_ps.hlsl", "ps_5_0");
     if (vb) { g_dev.dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, &s_fsVS); vb->Release(); }
     if (pbz) { g_dev.dev->CreatePixelShader(pbz->GetBufferPointer(), pbz->GetBufferSize(), nullptr, &s_depthPS); pbz->Release(); }
+    if (ID3DBlob* pa = CompileNamedShader(L"pes_rt_albedo_ps.hlsl", "ps_5_0")) { g_dev.dev->CreatePixelShader(pa->GetBufferPointer(), pa->GetBufferSize(), nullptr, &s_albPS); pa->Release(); }   // sin el: rebote de color neutro
     if (!s_fsVS || !s_depthPS) { Fail("pes_fs_vs / pes_rt_depth_ps no compilaron", E_FAIL); return false; }
     { D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; g_dev.dev->CreateRasterizerState(&rd, &s_rs);
       D3D11_DEPTH_STENCIL_DESC dd{}; dd.DepthEnable = FALSE; dd.StencilEnable = FALSE; g_dev.dev->CreateDepthStencilState(&dd, &s_dss);
@@ -331,6 +354,7 @@ static bool EnsureScreen(UINT w, UINT h) {
         if (ev) { s_fence12->SetEventOnCompletion(s_fv, ev); WaitForSingleObject(ev, 500); CloseHandle(ev); }
     }
     SafeRel(s_depthRTV); SafeRel(s_depth11); SafeRel(s_depth12); SafeRel(s_maskSRV); SafeRel(s_maskUAV); SafeRel(s_mask11); SafeRel(s_mask12); SafeRel(s_raw12);
+    SafeRel(s_ambRaw12); SafeRel(s_ambSRV); SafeRel(s_ambUAV); SafeRel(s_amb11); SafeRel(s_amb12); SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12);
     s_w = s_h = 0;
     D3D12_HEAP_PROPERTIES hp{}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = w; rd.Height = h; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
@@ -355,20 +379,33 @@ static bool EnsureScreen(UINT w, UINT h) {
     s_maskWhite = false;
     rd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     if (FAILED(hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, __uuidof(ID3D12Resource), (void**)&s_raw12))) { Fail("textura del rayo crudo", hr); return false; }
-    D3D12_CPU_DESCRIPTOR_HANDLE c0 = s_heap->GetCPUDescriptorHandleForHeapStart(), c1 = c0, c2 = c0, c3 = c0; c1.ptr += s_descInc; c2.ptr += 2 * s_descInc; c3.ptr += 3 * s_descInc;
-    D3D12_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32_FLOAT; sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; sv.Texture2D.MipLevels = 1;
-    s_d12->CreateShaderResourceView(s_depth12, &sv, c0);
-    D3D12_UNORDERED_ACCESS_VIEW_DESC uv{}; uv.Format = DXGI_FORMAT_R8_UNORM; uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-    s_d12->CreateUnorderedAccessView(s_mask12, nullptr, &uv, c2);
-    sv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; s_d12->CreateShaderResourceView(s_raw12, &sv, c1);
-    uv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; s_d12->CreateUnorderedAccessView(s_raw12, nullptr, &uv, c3);
+    auto H = [](UINT i) { D3D12_CPU_DESCRIPTOR_HANDLE h = s_heap->GetCPUDescriptorHandleForHeapStart(); h.ptr += (SIZE_T)i * s_descInc; return h; };
+    auto srv = [&](ID3D12Resource* r, DXGI_FORMAT f, UINT i) { D3D12_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = f; v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; v.Texture2D.MipLevels = 1; s_d12->CreateShaderResourceView(r, &v, H(i)); };
+    auto uav = [&](ID3D12Resource* r, DXGI_FORMAT f, UINT i) { D3D12_UNORDERED_ACCESS_VIEW_DESC v{}; v.Format = f; v.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D; s_d12->CreateUnorderedAccessView(r, nullptr, &v, H(i)); };
+    srv(s_depth12, DXGI_FORMAT_R32_FLOAT, 0); srv(s_raw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 1); uav(s_mask12, DXGI_FORMAT_R8_UNORM, 4); uav(s_raw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 5);
+    // luz de ambiente: albedo RGBA8 y resultado RGBA16F compartidos, crudo solo D3D12. Si algo falla queda apagada solo esa parte
+    s_w2 = (w + 1) / 2; s_h2 = (h + 1) / 2; s_ambZero = false;
+    td.Width = s_w2; td.Height = s_h2; rd.Width = s_w2; rd.Height = s_h2;
+    srv(nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, 2); srv(nullptr, DXGI_FORMAT_R16G16B16A16_FLOAT, 3); uav(nullptr, DXGI_FORMAT_R16G16B16A16_FLOAT, 6); uav(nullptr, DXGI_FORMAT_R16G16B16A16_FLOAT, 7);
+    if (s_ambFail.empty()) {
+        hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, __uuidof(ID3D12Resource), (void**)&s_ambRaw12);
+        td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE; bool simA = true;
+        if (FAILED(hr) || !Shared11(td, &s_amb11, &s_amb12, "luz de ambiente", &simA) || FAILED(hr = g_dev.dev->CreateShaderResourceView(s_amb11, nullptr, &s_ambSRV)) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_amb11, nullptr, &s_ambUAV))) AmbFail("texturas de la luz de ambiente", hr);
+        else {
+            s_ambBar = !simA; srv(s_ambRaw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 3); uav(s_ambRaw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 6); uav(s_amb12, DXGI_FORMAT_R16G16B16A16_FLOAT, 7);
+            td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            if (s_albPS && Shared11(td, &s_alb11, &s_alb12, "albedo", nullptr) && SUCCEEDED(g_dev.dev->CreateRenderTargetView(s_alb11, nullptr, &s_albRTV))) srv(s_alb12, DXGI_FORMAT_R8G8B8A8_UNORM, 2);
+            else { SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12); Log("rayos: sin copia del albedo: la luz que rebota lleva un color neutro"); }
+        }
+    }
     s_w = w; s_h = h;
-    Log("rayos: pantalla %ux%u (profundidad R32F + mascara R8 compartidas + rayo crudo RGBA16F, %u MB)", w, h, (unsigned)(((UINT64)w * h * 13) >> 20));
+    Log("rayos: pantalla %ux%u (profundidad R32F + mascara R8 compartidas + rayo crudo RGBA16F, %u MB; luz de ambiente %ux%u, %u MB)", w, h, (unsigned)(((UINT64)w * h * 13) >> 20), s_w2, s_h2, (unsigned)(((UINT64)s_w2 * s_h2 * 20) >> 20));
     return true;
 }
 
 // D3D11 (contexto inmediato): avisar al D3D12, trazar, y que el D3D11 espere el resultado
-static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp) {
+static bool s_ambTimed[kAllocs] = {};
+static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     UINT tris = (std::min)(verts, kMaxVerts) / 3;
     if (!tris || !s_w) return false;
     // lista libre (la del cuadro de hace tres)
@@ -379,13 +416,14 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp) {
             if (wr != WAIT_OBJECT_0) { Fail("el trazado anterior no termino en 200 ms", E_FAIL); return false; } }
     }
     // tiempo de GPU de la vez anterior con esta lista
-    if (s_qread && s_qheap && s_allocFv[ix]) { UINT64* t = nullptr; D3D12_RANGE r{ ix * 2 * sizeof(UINT64), (ix * 2 + 2) * sizeof(UINT64) };
-        if (SUCCEEDED(s_qread->Map(0, &r, (void**)&t)) && t) { const UINT64 a = t[ix * 2], b = t[ix * 2 + 1]; D3D12_RANGE nr{ 0, 0 }; s_qread->Unmap(0, &nr);
+    if (s_qread && s_qheap && s_allocFv[ix]) { UINT64* t = nullptr; D3D12_RANGE r{ ix * 3 * sizeof(UINT64), (ix * 3 + 3) * sizeof(UINT64) };
+        if (SUCCEEDED(s_qread->Map(0, &r, (void**)&t)) && t) { const UINT64 a = t[ix * 3], b = t[ix * 3 + 1], b2 = t[ix * 3 + 2]; D3D12_RANGE nr{ 0, 0 }; s_qread->Unmap(0, &nr);
+            if (b2 > b && s_tsFreq && s_ambTimed[ix]) { s_msAmbAcc += (double)(b2 - b) * 1000.0 / (double)s_tsFreq; s_msAmbN++; }
             if (b > a && s_tsFreq) { s_msAcc += (double)(b - a) * 1000.0 / (double)s_tsFreq; s_msN++; } } }
     HRESULT hr = s_alloc[ix]->Reset(); if (SUCCEEDED(hr)) hr = s_list->Reset(s_alloc[ix], s_pso);
     if (FAILED(hr)) { Fail("Reset de la lista D3D12", hr); return false; }
     ID3D12GraphicsCommandList4* L = s_list;
-    if (s_qheap) L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 2);
+    if (s_qheap) L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 3);
     {   // (19/12 b) textura compartida -> buffer propio (b2 + vertices), solo las filas usadas
         const UINT rows = (std::min)(kGeoRows, (kSceneBytes / 16 + tris * 3 + kGeoW - 1) / kGeoW);
         D3D12_RESOURCE_BARRIER tb0{}; tb0.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; tb0.Transition.pResource = s_geo12; tb0.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
@@ -416,21 +454,32 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp) {
     L->SetDescriptorHeaps(1, &s_heap);
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
     k.coneTan = kSunConeTan; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
+    const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 2u; k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
     L->SetComputeRoot32BitConstants(0, sizeof(RtConst) / 4, &k, 0);
     L->SetComputeRootShaderResourceView(1, s_tlas->GetGPUVirtualAddress());
     L->SetComputeRootShaderResourceView(2, s_geo12->GetGPUVirtualAddress());
     L->SetComputeRootDescriptorTable(3, s_heap->GetGPUDescriptorHandleForHeapStart());
-    D3D12_RESOURCE_BARRIER mb{}; mb.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; mb.Transition.pResource = s_mask12; mb.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    if (s_maskBar) { mb.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON; mb.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS; L->ResourceBarrier(1, &mb); }
-    L->Dispatch((s_w + 7) / 8, (s_h + 7) / 8, 1);
-    {   // el filtro lee el rayo crudo
-        D3D12_RESOURCE_BARRIER rb{}; rb.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; rb.Transition.pResource = s_raw12; rb.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        rb.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS; rb.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; L->ResourceBarrier(1, &rb);
+    auto trans = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) { D3D12_RESOURCE_BARRIER t{}; t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; t.Transition.pResource = r; t.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; t.Transition.StateBefore = from; t.Transition.StateAfter = to; L->ResourceBarrier(1, &t); };
+    const D3D12_RESOURCE_STATES kUA = D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kSR = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kCo = D3D12_RESOURCE_STATE_COMMON;
+    if (sun) {
+        if (s_maskBar) trans(s_mask12, kCo, kUA);
+        L->Dispatch((s_w + 7) / 8, (s_h + 7) / 8, 1);
+        trans(s_raw12, kUA, kSR);   // el filtro lee el rayo crudo
         L->SetPipelineState(s_psoF); L->Dispatch((s_w + 7) / 8, (s_h + 7) / 8, 1);
-        rb.Transition.StateBefore = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; rb.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS; L->ResourceBarrier(1, &rb);
+        trans(s_raw12, kSR, kUA);
+        if (s_maskBar) trans(s_mask12, kUA, kCo);
     }
-    if (s_maskBar) { mb.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS; mb.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON; L->ResourceBarrier(1, &mb); }
-    if (s_qheap) { L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 2 + 1); if (s_qread) L->ResolveQueryData(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 2, 2, s_qread, ix * 2 * sizeof(UINT64)); }
+    if (s_qheap) L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 3 + 1);
+    if (amb) {
+        if (s_ambBar) trans(s_amb12, kCo, kUA);
+        L->SetPipelineState(s_psoA); L->Dispatch((s_w2 + 7) / 8, (s_h2 + 7) / 8, 1);
+        trans(s_ambRaw12, kUA, kSR);
+        L->SetPipelineState(s_psoAF); L->Dispatch((s_w2 + 7) / 8, (s_h2 + 7) / 8, 1);
+        trans(s_ambRaw12, kSR, kUA);
+        if (s_ambBar) trans(s_amb12, kUA, kCo);
+    }
+    s_ambTimed[ix] = amb;
+    if (s_qheap) { L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 3 + 2); if (s_qread) L->ResolveQueryData(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 3, 3, s_qread, ix * 3 * sizeof(UINT64)); }
     if (FAILED(hr = L->Close())) { Fail("Close de la lista D3D12", hr); return false; }
     // D3D11 -> D3D12 -> D3D11
     ID3D11DeviceContext4* c4 = nullptr;
@@ -447,7 +496,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp) {
     c4->Release();
     s_allocFv[ix] = vOut;
     if (s_d12->GetDeviceRemovedReason() != S_OK) { Fail("el dispositivo D3D12 se cayo", s_d12->GetDeviceRemovedReason()); return false; }
-    s_lastTris = tris; s_runs++;
+    s_lastTris = tris; s_runs++; if (amb) s_ambRuns++;
     return true;
 }
 
@@ -502,7 +551,9 @@ void RtShadowNoteScene(ID3D11DeviceContext* c) {
     { std::lock_guard<std::mutex> lk(s_mx); if (c == g_dev.imm) { if (s_gpu.scene) return; } else { auto it = s_rec.find(c); if (it != s_rec.end() && it->second.scene) return; } }
     UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; c->RSGetViewports(&nv, vp);
     if (!nv || (g_bbW && vp[0].Width < g_bbW * 0.6f)) return;
-    ID3D11RenderTargetView* rt[4] = {}; c->OMGetRenderTargets(4, rt, nullptr); const bool gb = rt[2] != nullptr; for (auto* r : rt) if (r) r->Release();
+    ID3D11RenderTargetView* rt[4] = {}; c->OMGetRenderTargets(4, rt, nullptr); const bool gb = rt[2] != nullptr;
+    if (gb && AmbOn()) { std::lock_guard<std::mutex> lk(s_gbMx); for (int i = 0; i < 4; i++) { ID3D11Resource* r = nullptr; if (rt[i]) rt[i]->GetResource(&r); if (s_gbRes[i]) s_gbRes[i]->Release(); s_gbRes[i] = r; } }   // el albedo es una de estas (RtShadowAmbForComp)
+    for (auto* r : rt) if (r) r->Release();
     if (!gb) return;   // solo el G-buffer
     ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; ID3D11DeviceContext1* c1 = nullptr;
     if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) { c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); c1->Release(); } else c->VSGetConstantBuffers(2, 1, &b);
@@ -520,14 +571,33 @@ static void MaskWhite() {   // sin trazado en este cuadro: todo al sol (nunca la
     if (s_maskWhite || !s_maskUAV) return;
     const float one[4] = { 1, 1, 1, 1 }; g_dev.imm->ClearUnorderedAccessViewFloat(s_maskUAV, one); s_maskWhite = true;
 }
+static void AmbClear() {   // sin trazado: nada que sumar (nunca lo de otro cuadro)
+    if (s_ambZero || !s_ambUAV) return;
+    const float z[4] = {}; g_dev.imm->ClearUnorderedAccessViewFloat(s_ambUAV, z); s_ambZero = true;
+}
+// el albedo del G-buffer de este cuadro, para leer (con referencia) o null
+static ID3D11ShaderResourceView* AlbedoForTrace() {
+    static ID3D11Resource* res[3] = {}; static ID3D11ShaderResourceView* view[3] = {}; static int next = 0;   // el juego puede alternar texturas
+    ID3D11Resource* r = nullptr; D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+    { std::lock_guard<std::mutex> lk(s_gbMx); if (s_albIx < 0 || !s_gbRes[s_albIx]) return nullptr; r = s_gbRes[s_albIx]; r->AddRef(); vd = s_albDesc; }
+    ID3D11ShaderResourceView* out = nullptr;
+    for (int i = 0; i < 3 && !out; i++) if (res[i] == r) out = view[i];
+    if (!out) {
+        D3D11_RESOURCE_DIMENSION dim; r->GetType(&dim); D3D11_TEXTURE2D_DESC td{}; if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) ((ID3D11Texture2D*)r)->GetDesc(&td);
+        ID3D11ShaderResourceView* nv = nullptr;
+        if (td.Width == s_w && td.Height == s_h && td.SampleDesc.Count == 1 && (td.BindFlags & D3D11_BIND_SHADER_RESOURCE) && SUCCEEDED(g_dev.dev->CreateShaderResourceView(r, &vd, &nv)) && nv) {
+            SafeRel(view[next]); SafeRel(res[next]); view[next] = nv; res[next] = r; r->AddRef(); next = (next + 1) % 3; out = nv; }
+    }
+    if (out) out->AddRef(); r->Release(); return out;
+}
 static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, UINT w, UINT h) {
     if (s_traced) return;   // segunda pasada del sol del mismo cuadro: vale la misma mascara
     std::lock_guard<std::mutex> lk(s_scrMx);
     ID3D11DeviceContext* c = g_dev.imm;
     if (!s_ready || !c || !s_w) return;
     s_traced = true;
-    if (w != s_w || h != s_h || !depth) { s_why[kNoScreen]++; MaskWhite(); return; }
-    if (!s_gpu.scene) { s_why[kNoScene]++; MaskWhite(); return; }
+    if (w != s_w || h != s_h || !depth) { s_why[kNoScreen]++; MaskWhite(); AmbClear(); return; }
+    if (!s_gpu.scene) { s_why[kNoScene]++; MaskWhite(); AmbClear(); return; }
     // tabla de mallas: destino corrido, sin repetidas, hasta el tope
     struct { UINT total, n, pad[2]; UINT r[kMaxRanges][4]; } pk{};
     std::unordered_set<uint64_t> seen; std::vector<RtRange> used;
@@ -544,8 +614,9 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
           c->CopySubresourceRegion(st, 0, kStPv, 0, 0, s_pv, 0, nullptr); c->CopySubresourceRegion(st, 0, kStScene, 0, 0, s_scene, 0, nullptr);
           q.p = s_gpu.p; q.r = used; q.h = vp.Height; q.frame = PresentNo(); s_prIx = (s_prIx + 1) & 3;
       } }
-    if (s_k <= 0.0f) { s_why[kFar]++; MaskWhite(); return; }
-    if (!pk.total) { s_why[kNoTris]++; MaskWhite(); return; }
+    if (s_k <= 0.0f) { s_why[kFar]++; MaskWhite(); AmbClear(); return; }
+    if (!pk.total) { s_why[kNoTris]++; MaskWhite(); AmbClear(); return; }
+    const bool sun = SunOn(), amb = AmbOn() && s_psoA && s_psoAF && s_ambUAV;
     // 1) profundidad -> R32F compartida (estado del juego guardado y devuelto)
     { ID3D11RenderTargetView* oRT[8] = {}; ID3D11DepthStencilView* oDS = nullptr; c->OMGetRenderTargets(8, oRT, &oDS);
       UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; D3D11_VIEWPORT ovp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; c->RSGetViewports(&nvp, ovp);
@@ -563,6 +634,11 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
       c->RSSetState(s_rs); c->OMSetDepthStencilState(s_dss, 0); float bf[4] = {}; c->OMSetBlendState(s_bs, bf, 0xffffffff);
       c->PSSetShaderResources(0, 1, &depth);
       c->Draw(3, 0);
+      // el color de lo que rebota: albedo a media resolucion (con el mismo estado)
+      s_albUsed = false;
+      if (amb && s_albRTV) if (ID3D11ShaderResourceView* al = AlbedoForTrace()) {
+          c->OMSetRenderTargets(1, &s_albRTV, nullptr); D3D11_VIEWPORT av{ 0, 0, (float)s_w2, (float)s_h2, 0, 1 }; c->RSSetViewports(1, &av);
+          c->PSSetShader(s_albPS, nullptr, 0); c->PSSetShaderResources(0, 1, &al); c->Draw(3, 0); al->Release(); s_albUsed = true; }
       c->PSSetShaderResources(0, 1, &oT0); if (oT0) oT0->Release();
       c->OMSetRenderTargets(8, oRT, oDS); for (auto* r : oRT) if (r) r->Release(); if (oDS) oDS->Release();
       c->RSSetViewports(nvp, ovp);
@@ -587,7 +663,9 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
       c->CSSetConstantBuffers(0, 1, &oCB); if (oCB) oCB->Release();
       c->CSSetUnorderedAccessViews(0, 1, &oU0, &keep); if (oU0) oU0->Release(); }
     s_lastRanges = pk.n;
-    if (RunTrace(pk.total, vp)) s_maskWhite = false; else if (s_maskUAV) { s_maskWhite = false; MaskWhite(); }
+    const bool ok = RunTrace(pk.total, vp, sun, amb);
+    if (sun) s_maskWhite = false; if (!ok || !sun) MaskWhite();
+    if (amb) s_ambZero = false; if (!ok || !amb) AmbClear();
 }
 static void GpuAdd(RtRec& r) {   // lo de una lista ya ejecutada, en el orden real de la placa
     if (s_traced) s_why[kLate] += (int)r.r.size(); else s_gpu.r.insert(s_gpu.r.end(), r.r.begin(), r.r.end());
@@ -639,6 +717,17 @@ ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c) {
     RtRec& r = s_rec[c]; SafeRel(r.depth); r.sun = true; r.depth = depth; r.vp = vp; r.w = td.Width; r.h = td.Height;
     return s_maskSRV ? s_maskSRV : s_neutral;
 }
+// la composicion (619b): lo que va en t65, null si esta apagado. De paso aprende cual de las texturas del G-buffer es el albedo (su t8)
+ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c) {
+    if (!AmbOn() || !s_ready) return nullptr;
+    ID3D11ShaderResourceView* t8 = nullptr; c->PSGetShaderResources(8, 1, &t8);
+    if (t8) { ID3D11Resource* r = nullptr; t8->GetResource(&r); std::lock_guard<std::mutex> lk(s_gbMx);
+        for (int i = 0; i < 4; i++) if (r && s_gbRes[i] == r) { if (s_albIx != i) Log("rayos: el albedo es la textura %d del G-buffer", i); s_albIx = i; t8->GetDesc(&s_albDesc); }
+        if (r) r->Release(); t8->Release(); }
+    return s_ambSRV;
+}
+ID3D11ShaderResourceView* RtShadowAmbSRV() { return s_ready ? s_ambSRV : nullptr; }
+bool RtShadowAmbOn() { return AmbOn(); }
 // FinishCommandList: lo grabado en este contexto pasa a la lista (l null = la grabacion fallo y se tira)
 void RtShadowOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l) {
     std::lock_guard<std::mutex> lk(s_mx);
@@ -734,15 +823,20 @@ static void ChoosePeople() {
 void RtShadowPresent() {
     float* I = g_cfg.live[kRowInfo];
     { std::lock_guard<std::mutex> lk(s_mx); s_gpu = RtRec{}; s_soSince = 0; } s_traced = false;
-    if (!On()) { I[0] = I[1] = I[2] = I[3] = 0.0f; return; }
+    float* J = g_cfg.live[kRowAmbInfo];
+    if (!On()) { for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; return; }
     if (!s_triedInit) { s_triedInit = true; InitD3D12(); }
-    if (!s_ready) { I[0] = 0.0f; return; }
+    if (!s_ready) { I[0] = J[0] = 0.0f; return; }
     s_presents++; s_totFrames++;
     ReadPositions(); ChoosePeople();
-    I[0] = FreeSun() ? 0.0f : 1.0f; I[1] = (float)s_mode; I[2] = s_msAvg; I[3] = (float)s_lastTris / 1000.0f;   // la mascara siempre es de este cuadro o blanca
+    J[0] = AmbOn() && !FreeSun() ? s_k : 0.0f; J[1] = s_view; J[2] = s_msAmb; J[3] = s_albUsed ? 1.0f : 0.0f;
+    I[0] = FreeSun() || !SunOn() ? 0.0f : 1.0f; I[1] = (float)s_mode; I[2] = s_msAvg; I[3] = (float)s_lastTris / 1000.0f;   // la mascara siempre es de este cuadro o blanca
     const double t = Now();
     if (t - s_logT > 10.0) {
         if (s_msN) { s_msAvg = (float)(s_msAcc / s_msN); }
+        if (s_msAmbN) s_msAmb = (float)(s_msAmbAcc / s_msAmbN);
+        if (AmbOn()) Log("rayos: luz de ambiente en %u cuadros, GPU %.2f ms, %s", s_ambRuns - s_ambLog, s_msAmb, s_albUsed ? "con el color de lo que rebota" : "color neutro (todavia sin el albedo)");
+        s_ambLog = s_ambRuns; s_msAmbAcc = 0; s_msAmbN = 0;
         const int runs = s_runs - s_runsLog;
         Log("rayos: %d trazados en %d cuadros (%s), GPU %.2f ms | %u triangulos en %u mallas | %s %d personas (%d mallas) hasta %.1f m, pedian %u triangulos, %d mallas conocidas | la mas cercana mide %.0f px, fuerza %.2f, alcance %.1f m, ojo %.1f %.1f %.1f | sin trazar: camara abierta %d, sin camara %d, sin mallas %d, otra pantalla %d | mallas tarde %d, en la lista del sol %d, sin lugar %d | salteados: pelo %d, no triangulos %d, HS / GS %d, sin salida %d | sol en el mundo %.3f %.3f %.3f",
             runs, s_presents, s_mode == 1 ? "en la pasada del sol" : s_mode == 2 ? "antes de la lista del sol" : "sin pasada del sol", s_msAvg, s_lastTris, s_lastRanges,
@@ -759,15 +853,20 @@ void RtShadowGetStatus(RtStatus& o) {
     o = RtStatus(); o.on = g_cfg.live[kRowUser][0] > 0.5f; o.tried = s_triedInit; o.ready = s_ready; if (s_failed.load()) o.fail = s_failTxt;
     o.frames = s_totFrames; o.runs = (unsigned)s_runs; for (int i = 0; i < 4; i++) o.why[i] = s_totWhy[i] + (unsigned)s_why[i];
     o.ms = s_msN ? (float)(s_msAcc / s_msN) : s_msAvg; o.nearPx = s_nearPx; o.minPx = kPxOff; o.k = s_k; o.farM = s_farSel; o.people = s_people; o.meshes = s_selN; o.tris = s_lastTris; o.asked = s_needVerts / 3; o.all = s_all;
+    o.amb = g_cfg.live[kRowAmb][0] > 0.5f; o.ambFail = s_ambFail; o.ambRuns = s_ambRuns; o.ambMs = s_msAmbN ? (float)(s_msAmbAcc / s_msAmbN) : s_msAmb; o.albedo = s_albUsed;
 }
 std::string RtShadowProbeText() {
     RtStatus s; RtShadowGetStatus(s); char b[600];
-    if (!s.on) return "sombra del sol con rayos (RTX): apagada (x800 = 0)";
+    if (!s.on && !s.amb) return "rayos (RTX): sombra del sol apagada (x800 = 0) y luz de ambiente apagada (x808 = 0)";
     if (!s.fail.empty()) return "sombra del sol con rayos (RTX): NO arranco: " + s.fail;
     if (!s.ready) return "sombra del sol con rayos (RTX): prendida, todavia sin arrancar";
-    snprintf(b, sizeof b, "sombra del sol con rayos (RTX): %u trazados en %u cuadros desde el arranque, %.2f ms de placa; %s %d personas (%d mallas) hasta %.1f m, %u triangulos de %u pedidos; el jugador mas cercano mide %.0f px (desde %.0f px se trazan), fuerza %.2f; sin trazar: camara abierta %u, sin camara %u, sin mallas %u, otra pantalla %u",
-        s.runs, s.frames, s.ms, s.all ? "entran todas:" : "las mas cercanas:", s.people, s.meshes, s.farM, s.tris, s.asked, s.nearPx, s.minPx, s.k, s.why[0], s.why[1], s.why[2], s.why[3]);
-    return b;
+    snprintf(b, sizeof b, "sombra del sol con rayos (RTX): %s%u trazados en %u cuadros desde el arranque, %.2f ms de placa; %s %d personas (%d mallas) hasta %.1f m, %u triangulos de %u pedidos; el jugador mas cercano mide %.0f px (desde %.0f px se trazan), fuerza %.2f; sin trazar: camara abierta %u, sin camara %u, sin mallas %u, otra pantalla %u",
+        s.on ? "" : "APAGADA; ", s.runs, s.frames, s.ms, s.all ? "entran todas:" : "las mas cercanas:", s.people, s.meshes, s.farM, s.tris, s.asked, s.nearPx, s.minPx, s.k, s.why[0], s.why[1], s.why[2], s.why[3]);
+    std::string o = b;
+    if (!s.amb) o += "\r\nluz de ambiente con rayos: apagada (x808 = 0)";
+    else if (!s.ambFail.empty()) o += "\r\nluz de ambiente con rayos: NO arranco: " + s.ambFail;
+    else { snprintf(b, sizeof b, "\r\nluz de ambiente con rayos: %u trazados, %.2f ms de placa, rebote %s", s.ambRuns, s.ambMs, s.albedo ? "con el color de cada cosa" : "de color neutro"); o += b; }
+    return o;
 }
 ID3D11ShaderResourceView* RtShadowMaskSRV() { return s_ready ? s_maskSRV : nullptr; }
 

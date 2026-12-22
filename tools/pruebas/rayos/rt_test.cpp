@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <numeric>
 
 namespace fx {
 Config g_cfg; std::mutex g_cfgMutex; DeviceState g_dev; UINT g_bbW = 0, g_bbH = 0;
@@ -48,9 +49,11 @@ static const char* kGbVS = R"(
 cbuffer S : register(b2) { float4 s[30]; }; cbuffer O : register(b5) { float4 o[4]; }; cbuffer B : register(b6) { float4 b[3]; };
 struct V { float4 p : SV_Position; float3 w : W; }; V main(float4 p : POSITION) { V v; float4 q = float4(dot(p, b[0]), dot(p, b[1]), dot(p, b[2]), 1); float4 r = float4(dot(q, o[0]), dot(q, o[1]), dot(q, o[2]), 1); v.w = r.xyz; v.p = float4(dot(r, s[0]), dot(r, s[1]), dot(r, s[2]), dot(r, s[3])); return v; })";
 static const char* kGbPS = R"(
-struct V { float4 p : SV_Position; float3 w : W; }; struct R { float4 a : SV_Target0, b : SV_Target1, c : SV_Target2; };
-R main(V v) { R r; r.a = float4(v.w, 1); r.b = float4(normalize(cross(ddx(v.w), ddy(v.w))), 1); r.c = 1; return r; })";
+struct V { float4 p : SV_Position; float3 w : W; }; struct R { float4 a : SV_Target0, b : SV_Target1, c : SV_Target2; }; cbuffer A : register(b0) { float4 body; float4 ground; };
+R main(V v) { R r; r.a = float4(v.w, 1); r.b = float4(normalize(cross(ddx(v.w), ddy(v.w))), 1); r.c = v.w.y > 0.02 ? body : ground; return r; })";
 static const char* kSunVS = "float4 main(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }";
+// lo que hace la composicion 619b con t65 (pes_rtamb.hlsli de verdad), a resolucion entera
+static const char* kAmbPS = "#include \"pes_rtamb.hlsli\"\nTexture2D<float4> dz : register(t0); cbuffer K : register(b0) { float4 prm; }; float4 main(float4 p : SV_Position) : SV_Target { return PESRtAmbAt(dz, prm, (uint2)p.xy); }";
 static const char* kSunPS = "Texture2D<float> d : register(t2); Texture2D<float> m : register(t64); float4 main(float4 p : SV_Position) : SV_Target { return float4(m.Load(int3(p.xy, 0)), d.Load(int3(p.xy, 0)), 0, 1); }";
 static ID3DBlob* comp(const char* src, const char* prof) { ID3DBlob* b = nullptr; ID3DBlob* e = nullptr; HRESULT hr = D3DCompile(src, strlen(src), nullptr, nullptr, nullptr, "main", prof, 0, 0, &b, &e); if (e) Log("%s", (const char*)e->GetBufferPointer()); if (FAILED(hr)) exit(2); return b; }
 
@@ -71,7 +74,7 @@ static ID3D11Device* D; static ID3D11DeviceContext* I;
 static ID3D11Buffer *g_vb, *g_ib, *g_b2sh, *g_b2gb, *g_b5, *g_groundVB; static std::vector<ID3D11Buffer*> g_bones;
 static ID3D11VertexShader *g_shVS, *g_gbVS, *g_sunVS; static ID3D11PixelShader *g_gbPS, *g_sunPS; static ID3D11GeometryShader* g_so; static ID3D11InputLayout* g_il;
 static ID3D11DepthStencilView* g_shDSV; static ID3D11RasterizerState* g_rs; static ID3D11DepthStencilState* g_dssW; static ID3D11DepthStencilState* g_dssR;
-static ID3D11Texture2D* g_depth; static ID3D11DepthStencilView* g_depthDSV; static ID3D11DepthStencilView* g_depthRO; static ID3D11ShaderResourceView* g_depthSRV; static ID3D11RenderTargetView* g_rt[4]; static ID3D11Texture2D* g_rtT[4];
+static ID3D11Texture2D* g_depth; static ID3D11DepthStencilView* g_depthDSV; static ID3D11DepthStencilView* g_depthRO; static ID3D11ShaderResourceView* g_depthSRV; static ID3D11RenderTargetView* g_rt[5]; static ID3D11Texture2D* g_rtT[5]; static ID3D11ShaderResourceView* g_albSRV; static ID3D11Buffer *g_albCB, *g_ambCB; static ID3D11PixelShader* g_ambPS; static float g_alb[8] = { 0.22f, 0.20f, 0.18f, 1, 0.22f, 0.20f, 0.18f, 1 };
 static UINT W = 0, H = 0;
 static void mkBuf(ID3D11Buffer** b, UINT n, UINT bind, const void* d, bool dyn) { D3D11_BUFFER_DESC bd{}; bd.ByteWidth = n; bd.BindFlags = bind; bd.Usage = dyn ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_DEFAULT; bd.CPUAccessFlags = dyn ? D3D11_CPU_ACCESS_WRITE : 0; D3D11_SUBRESOURCE_DATA sd{}; sd.pSysMem = d; HR(D->CreateBuffer(&bd, d ? &sd : nullptr, b)); }
 static void put(ID3D11DeviceContext* c, ID3D11Buffer* b, const void* d, size_t n) { D3D11_MAPPED_SUBRESOURCE m; HR(c->Map(b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)); memcpy(m.pData, d, n); c->Unmap(b, 0); }
@@ -79,7 +82,8 @@ static void screen(UINT w, UINT h) {
     W = w; H = h; D3D11_TEXTURE2D_DESC td{}; td.Width = w; td.Height = h; td.MipLevels = td.ArraySize = 1; td.SampleDesc.Count = 1; td.Format = DXGI_FORMAT_R32G8X24_TYPELESS; td.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
     HR(D->CreateTexture2D(&td, nullptr, &g_depth)); D3D11_DEPTH_STENCIL_VIEW_DESC dd{}; dd.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT; dd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D; HR(D->CreateDepthStencilView(g_depth, &dd, &g_depthDSV)); dd.Flags = D3D11_DSV_READ_ONLY_DEPTH; HR(D->CreateDepthStencilView(g_depth, &dd, &g_depthRO));
     D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS; sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sv.Texture2D.MipLevels = 1; HR(D->CreateShaderResourceView(g_depth, &sv, &g_depthSRV));
-    td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; td.BindFlags = D3D11_BIND_RENDER_TARGET; for (int i = 0; i < 4; i++) { HR(D->CreateTexture2D(&td, nullptr, &g_rtT[i])); HR(D->CreateRenderTargetView(g_rtT[i], nullptr, &g_rt[i])); }
+    td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE; for (int i = 0; i < 5; i++) { HR(D->CreateTexture2D(&td, nullptr, &g_rtT[i])); HR(D->CreateRenderTargetView(g_rtT[i], nullptr, &g_rt[i])); }
+    HR(D->CreateShaderResourceView(g_rtT[2], nullptr, &g_albSRV));
 }
 static std::vector<float> readTex(ID3D11Texture2D* t) { D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); D3D11_TEXTURE2D_DESC s = d; s.Usage = D3D11_USAGE_STAGING; s.BindFlags = 0; s.CPUAccessFlags = D3D11_CPU_ACCESS_READ; s.MiscFlags = 0; ID3D11Texture2D* st; HR(D->CreateTexture2D(&s, nullptr, &st)); I->CopyResource(st, t); D3D11_MAPPED_SUBRESOURCE m; HR(I->Map(st, 0, D3D11_MAP_READ, 0, &m)); std::vector<float> o((size_t)d.Width * d.Height * 4); for (UINT y = 0; y < d.Height; y++) memcpy(&o[(size_t)y * d.Width * 4], (char*)m.pData + (size_t)y * m.RowPitch, d.Width * 16); I->Unmap(st, 0); st->Release(); return o; }
 
@@ -110,6 +114,7 @@ static ID3D11CommandList* recShadows(const std::vector<Person>& ps, V3 sun) {
 static ID3D11CommandList* recGB(const std::vector<Person>& ps, const Cam& cam) {
     ID3D11DeviceContext* c = cGb; common(c); c->OMSetRenderTargets(3, g_rt, g_depthDSV); const float z[4] = {}; for (int i = 0; i < 3; i++) c->ClearRenderTargetView(g_rt[i], z); c->ClearDepthStencilView(g_depthDSV, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0, 0); c->OMSetDepthStencilState(g_dssW, 0);
     c->RSSetViewports(1, &cam.vp); c->VSSetShader(g_gbVS, nullptr, 0); c->PSSetShader(g_gbPS, nullptr, 0); float b2[120] = {}; const M4 PV = camPV(cam); memcpy(b2, PV.m, 64); put(c, g_b2gb, b2, 480); c->VSSetConstantBuffers(2, 1, &g_b2gb);
+    put(c, g_albCB, g_alb, 32); c->PSSetConstantBuffers(0, 1, &g_albCB);
     RtShadowNoteScene(c); const M4 id = ident(); put(c, g_b5, id.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &g_bones[0]);
     { const UINT st = 12, o = 0; c->IASetVertexBuffers(0, 1, &g_groundVB, &st, &o); c->Draw(6, 0); c->IASetVertexBuffers(0, 1, &g_vb, &st, &o); }
     for (int i = 0; i < (int)ps.size(); i++) { const M4 w = worldOf(ps[i]); put(c, g_b5, w.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &g_bones[i]); for (auto& p : g_parts) c->DrawIndexed(p.count, p.start, 0); }
@@ -122,12 +127,22 @@ static ID3D11CommandList* recSun(const Cam& cam) {
 static void exec(ID3D11CommandList* l) { RtShadowBeforeExec(I, l); I->ExecuteCommandList(l, FALSE); l->Release(); }
 static void present() { static ID3D11Query* q = nullptr; if (!q) { const D3D11_QUERY_DESC d{ D3D11_QUERY_EVENT, 0 }; HR(D->CreateQuery(&d, &q)); } I->End(q); I->Flush(); BOOL ok = FALSE; while (I->GetData(q, &ok, sizeof ok, 0) == S_FALSE) Sleep(0); s_present++; RtShadowPresent(); }   // espera a la placa: asi la prueba da siempre lo mismo
 
+// la composicion: enlaza el albedo en t8 como el juego (asi la DLL aprende cual es) y lee la luz de ambiente
+static bool compose(const Cam& cam) {
+    I->PSSetShaderResources(8, 1, &g_albSRV); ID3D11ShaderResourceView* a = RtShadowAmbForComp(I); ID3D11ShaderResourceView* z = nullptr; I->PSSetShaderResources(8, 1, &z);
+    const float n = 0.1f, f = 500.0f, k[4] = { 0, 0, n * f / (f - n), -n / (f - n) }, cl[4] = {}; put(I, g_ambCB, k, 16); I->ClearRenderTargetView(g_rt[4], cl); if (!a) return false;
+    I->OMSetRenderTargets(1, &g_rt[4], nullptr); I->OMSetDepthStencilState(g_dssR, 0); I->RSSetViewports(1, &cam.vp); I->RSSetState(g_rs); I->IASetInputLayout(nullptr); I->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); I->VSSetShader(g_sunVS, nullptr, 0); I->PSSetShader(g_ambPS, nullptr, 0);
+    I->PSSetConstantBuffers(0, 1, &g_ambCB); I->PSSetShaderResources(0, 1, &g_depthSRV); I->PSSetShaderResources(65, 1, &a); I->Draw(3, 0);
+    I->PSSetShaderResources(0, 1, &z); I->PSSetShaderResources(65, 1, &z); I->OMSetRenderTargets(0, nullptr, nullptr); return true;
+}
+
 static bool hitTri(V3 o, V3 d, V3 a, V3 b, V3 c, float& t) { const V3 e1 = b - a, e2 = c - a, p = cross(d, e2); const float det = dot(e1, p); if (fabsf(det) < 1e-12f) return false; const float id = 1 / det; const V3 s = o - a; const float u = dot(s, p) * id; if (u < 0 || u > 1) return false; const V3 q = cross(s, e1); const float v = dot(d, q) * id; if (v < 0 || u + v > 1) return false; t = dot(e2, q) * id; return t > 0; }
 // distancia al primer choque (o -1) y quien tapa
+static V3 g_hitN;   // normal de la cara tocada, en el mundo
 static float traceCPU(const std::vector<Person>& ps, V3 o, V3 d, float tmin, int& who) { float best = -1; who = -1;
     for (int i = 0; i < (int)ps.size(); i++) { const float c = cosf(ps[i].yaw), s = sinf(ps[i].yaw); const V3 r = o - ps[i].pos; const V3 lo{ c * r.x - s * r.z, r.y, s * r.x + c * r.z }, ld{ c * d.x - s * d.z, d.y, s * d.x + c * d.z };
         for (auto& p : g_parts) { const V3 m = p.c - lo; const float b = dot(m, ld), h2 = dot(m, m) - b * b; if (h2 > p.rad * p.rad || b < -p.rad) continue;
-            for (size_t k = 0; k < p.ix.size(); k += 3) { float t; if (hitTri(lo, ld, p.v[p.ix[k]], p.v[p.ix[k + 1]], p.v[p.ix[k + 2]], t) && t > tmin && (best < 0 || t < best)) { best = t; who = i; } } } }
+            for (size_t k = 0; k < p.ix.size(); k += 3) { float t; if (hitTri(lo, ld, p.v[p.ix[k]], p.v[p.ix[k + 1]], p.v[p.ix[k + 2]], t) && t > tmin && (best < 0 || t < best)) { best = t; who = i; const V3 q = cross(p.v[p.ix[k + 1]] - p.v[p.ix[k]], p.v[p.ix[k + 2]] - p.v[p.ix[k]]); g_hitN = norm(V3{ c * q.x + s * q.z, q.y, -s * q.x + c * q.z }); } } } }
     return best; }
 static void saveBmp(const char* name, const std::vector<unsigned char>& rgb, int w, int h) { FILE* f = fopen(name, "wb"); if (!f) return; const int row = (w * 3 + 3) & ~3; BITMAPFILEHEADER bf{}; bf.bfType = 0x4d42; bf.bfOffBits = 54; bf.bfSize = 54 + row * h; BITMAPINFOHEADER bi{}; bi.biSize = 40; bi.biWidth = w; bi.biHeight = h; bi.biPlanes = 1; bi.biBitCount = 24; fwrite(&bf, 14, 1, f); fwrite(&bi, 40, 1, f); std::vector<unsigned char> l(row); for (int y = h - 1; y >= 0; y--) { for (int x = 0; x < w; x++) for (int k = 0; k < 3; k++) l[x * 3 + k] = rgb[((size_t)y * w + x) * 3 + 2 - k]; fwrite(l.data(), 1, row, f); } fclose(f); }
 
@@ -152,6 +167,28 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
     check(gMiss <= 0.01 * gShadow + 1, "piso: sombra que falta", gShadow ? (double)gMiss / gShadow : 0); check(gFalse <= 0.004 * gLit + 1, "piso: sombra de mas", gLit ? (double)gFalse / gLit : 0);
     check(bMiss <= 0.03 * bShadow + 2, "cuerpo: sombra que falta", bShadow ? (double)bMiss / bShadow : 0); check(bFalse <= 0.004 * bN + 1, "cuerpo: sombra de mas", bN ? (double)bFalse / bN : 0);
 }
+// ---- luz de ambiente: la misma cuenta en la CPU con 128 rayos por punto (oclusion y sol que rebota con un albedo parejo)
+static float smooth(float a, float b, float x) { const float t = (std::clamp)((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
+static void ambCPU(const std::vector<Person>& ps, V3 P, V3 N, V3 sun, float& occ, float& bounce) {
+    const V3 T = norm(cross(fabsf(N.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }, N)), B = cross(N, T); const int n = 128; occ = bounce = 0; const V3 O = P + N * 0.004f;
+    for (int i = 0; i < n; i++) { const float u = (i + 0.5f) / n, st = sqrtf(u), ct = sqrtf(1 - u), a = i * 2.3999632f; const V3 d = T * (cosf(a) * st) + B * (sinf(a) * st) + N * ct; int who; const float t = traceCPU(ps, O, d, 0.003f, who);
+        if (t < 0 || t > 3.0f) continue; const V3 H = O + d * t; if (H.y < 0) continue; const float w = 1 - smooth(1.98f, 3.0f, t); occ += w / n; V3 hn = g_hitN; if (dot(hn, d) > 0) hn = hn * -1.0f; const float nl = dot(hn, sun); if (nl <= 0.02f) continue;
+        if (traceCPU(ps, H + hn * 0.004f, sun, 0.004f, who) > 0) continue; bounce += w * nl / n; }
+}
+static void compareAmb(const char* name, const std::vector<Person>& ps, const Cam& cam, V3 sun) {
+    const auto pos = readTex(g_rtT[0]), nor = readTex(g_rtT[1]), am = readTex(g_rtT[4]); double e[2] = {}, b[2] = {}, eb[2] = {}, bb[2] = {}, mo[2] = {}, mb[2] = {}; int n[2] = {}, big[2] = {};
+    std::vector<unsigned char> img((size_t)W * H * 3); for (size_t i = 0; i < (size_t)W * H; i++) for (int k = 0; k < 3; k++) img[i * 3 + k] = pos[i * 4 + 3] < 0.5f ? 40 : (unsigned char)(255 * (std::clamp)(0.7f * (1 - am[i * 4 + 3]) + 3 * am[i * 4 + k], 0.0f, 1.0f)); saveBmp((std::string("rayos_luz_") + name + ".bmp").c_str(), img, W, H);
+    FILE* f = fopen((std::string("rayos_luz_") + name + ".csv").c_str(), "w"); if (f) fprintf(f, "x,y,cuerpo,occ_gpu,occ_cpu,reb_gpu,reb_cpu\n");
+    for (UINT y = 5; y < H; y += 14) for (UINT x = 3; x < W; x += 14) { const size_t i = (size_t)y * W + x; if (pos[i * 4 + 3] < 0.5f) continue; const V3 P{ pos[i * 4], pos[i * 4 + 1], pos[i * 4 + 2] }, v = cam.eye - P; const float dist = sqrtf(dot(v, v)); if (dist > 14.0f) continue;
+        const int c = P.y > 0.001f; V3 N{ 0, 1, 0 }; if (c) { N = V3{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; if (dot(N, v) < 0) N = N * -1.0f; if (dot(N, v) < 0.2f * dist) continue; }
+        else { bool nearP = false; for (auto& p : ps) { const float dx = p.pos.x - P.x, dz = p.pos.z - P.z; if (dx * dx + dz * dz < 2.0f * 2.0f) nearP = true; } if (!nearP) continue; }
+        float o, r; ambCPU(ps, P, N, sun, o, r); const float go = am[i * 4 + 3], gr = am[i * 4 + 1] / 0.20f; if (f) fprintf(f, "%u,%u,%d,%.4f,%.4f,%.4f,%.4f\n", x, y, c, go, o, gr, r);
+        n[c]++; b[c] += go - o; e[c] += fabsf(go - o); if (fabsf(go - o) > 0.15f) big[c]++; bb[c] += gr - r; eb[c] += fabsf(gr - r); mo[c] += o; mb[c] += r; }
+    if (f) fclose(f);
+    for (int c = 0; c < 2; c++) { const int k = (std::max)(n[c], 1); const char* w = c ? "cuerpo" : "piso"; Log("%s, luz de ambiente en %s: %d puntos; oclusion media %.3f (corrida %.4f, diferencia media %.4f, muy distintos %d); rebote medio %.4f (corrida %.4f, diferencia media %.4f)", name, w, n[c], mo[c] / k, b[c] / k, e[c] / k, big[c], mb[c] / k, bb[c] / k, eb[c] / k);
+        check(n[c] > 100, "hay puntos para comparar", n[c]); check(fabs(b[c] / k) < 0.025, "oclusion: corrimiento medio", b[c] / k); check(e[c] / k < (c ? 0.05 : 0.03), "oclusion: diferencia media", e[c] / k); check(big[c] < 0.05 * k, "oclusion: puntos muy distintos (parte)", (double)big[c] / k);
+        check(fabs(bb[c] / k) < 0.02, "rebote: corrimiento medio", bb[c] / k); check(eb[c] / k < 0.04, "rebote: diferencia media", eb[c] / k); }
+}
 static void mesh(int seg) { g_v.clear(); g_i.clear(); g_parts.clear();
     capsule({ 0, 1.0f, 0 }, { 0, 1.4f, 0 }, 0.17f, seg); capsule({ 0, 1.68f, 0 }, { 0, 1.72f, 0.01f }, 0.11f, seg); capsule({ -0.24f, 1.42f, 0 }, { -0.42f, 0.95f, 0.2f }, 0.05f, seg); capsule({ 0.24f, 1.42f, 0 }, { 0.5f, 1.35f, 0.35f }, 0.05f, seg); capsule({ -0.1f, 0.95f, 0 }, { -0.13f, 0.09f, 0.15f }, 0.08f, seg); capsule({ 0.1f, 0.95f, 0 }, { 0.14f, 0.09f, -0.25f }, 0.08f, seg);
     if (g_vb) g_vb->Release(); if (g_ib) g_ib->Release(); mkBuf(&g_vb, (UINT)g_v.size() * 12, D3D11_BIND_VERTEX_BUFFER, g_v.data(), false); mkBuf(&g_ib, (UINT)g_i.size() * 4, D3D11_BIND_INDEX_BUFFER, g_i.data(), false); Log("persona: %u triangulos en %d mallas", (UINT)g_i.size() / 3, (int)g_parts.size()); }
@@ -161,11 +198,13 @@ int wmain(int argc, wchar_t** argv) {
     IDXGIFactory4* f = nullptr; HR(CreateDXGIFactory1(__uuidof(IDXGIFactory4), (void**)&f)); IDXGIAdapter* a = nullptr; HR(f->EnumWarpAdapter(__uuidof(IDXGIAdapter), (void**)&a));
     const D3D_FEATURE_LEVEL fl[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 }; HRESULT hr = D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_DEBUG, fl, 2, D3D11_SDK_VERSION, &D, nullptr, &I); const bool dbg = SUCCEEDED(hr);
     if (!dbg) HR(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, fl, 2, D3D11_SDK_VERSION, &D, nullptr, &I)); Log("D3D11 WARP listo, capa de depuracion: %s", dbg ? "si" : "no");
-    g_dev.dev = D; g_dev.imm = I; g_cfg.live[800][0] = 1;
+    g_dev.dev = D; g_dev.imm = I; g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 1;
     ID3D11InfoQueue* iq = nullptr; if (dbg) { D->QueryInterface(__uuidof(ID3D11InfoQueue), (void**)&iq); if (iq) iq->SetMessageCountLimit(4096); }
     { ID3DBlob* b = comp(kShVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_shVS)); const D3D11_INPUT_ELEMENT_DESC ie{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }; HR(D->CreateInputLayout(&ie, 1, b->GetBufferPointer(), b->GetBufferSize(), &g_il));
       const D3D11_SO_DECLARATION_ENTRY e{ 0, "SV_Position", 0, 0, 4, 0 }; const UINT st = 16; HR(D->CreateGeometryShaderWithStreamOutput(b->GetBufferPointer(), b->GetBufferSize(), &e, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &g_so)); }
-    { ID3DBlob* b = comp(kGbVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbVS)); b = comp(kGbPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbPS)); b = comp(kSunVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunVS)); b = comp(kSunPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunPS)); }
+    { ID3DBlob* b = comp(kGbVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbVS)); b = comp(kGbPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbPS)); mkBuf(&g_albCB, 32, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_ambCB, 16, D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
+      { ID3DBlob* x = nullptr; ID3DBlob* e = nullptr; char dir[600]; WideCharToMultiByte(CP_ACP, 0, (s_shDir + L"\\prueba.hlsl").c_str(), -1, dir, sizeof dir, nullptr, nullptr); HRESULT hr2 = D3DCompile(kAmbPS, strlen(kAmbPS), dir, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", "ps_5_0", 0, 0, &x, &e); if (e) Log("%s", (const char*)e->GetBufferPointer()); HR(hr2); HR(D->CreatePixelShader(x->GetBufferPointer(), x->GetBufferSize(), nullptr, &g_ambPS)); }
+      b = comp(kSunVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunVS)); b = comp(kSunPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunPS)); }
     mkBuf(&g_b2sh, 480, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_b2gb, 480, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_b5, 64, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); const float bone[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }; g_bones.resize(25); for (auto& b : g_bones) mkBuf(&b, 48, D3D11_BIND_CONSTANT_BUFFER, bone, false);
     { const V3 g[6] = { { -90, 0, -90 }, { -90, 0, 90 }, { 90, 0, 90 }, { -90, 0, -90 }, { 90, 0, 90 }, { 90, 0, -90 } }; mkBuf(&g_groundVB, sizeof g, D3D11_BIND_VERTEX_BUFFER, g, false); }
     { D3D11_TEXTURE2D_DESC td{}; td.Width = 512; td.Height = 1536; td.MipLevels = td.ArraySize = 1; td.SampleDesc.Count = 1; td.Format = DXGI_FORMAT_D32_FLOAT; td.BindFlags = D3D11_BIND_DEPTH_STENCIL; ID3D11Texture2D* t; HR(D->CreateTexture2D(&td, nullptr, &t)); HR(D->CreateDepthStencilView(t, nullptr, &g_shDSV)); }
@@ -182,8 +221,8 @@ int wmain(int argc, wchar_t** argv) {
         Log("==== %s", name); if (W != w || H != h) { screen(w, h); g_bbW = w; g_bbH = h; }
         ID3D11CommandList* early = nullptr; std::vector<Person> cur = ps, next = ps; const double t0 = Now();
         for (int k = 0; k < frames; k++) { cur = next; for (int i = 0; i < (int)next.size(); i++) { next[i].pos.x += 0.05f * ((i & 1) ? 1 : -1); next[i].yaw += 0.03f; }
-            ID3D11CommandList* sh = early ? early : recShadows(cur, sun); early = nullptr; const Cam c = cam(k); ID3D11CommandList* gb = recGB(cur, c); ID3D11CommandList* su = recSun(c); exec(sh); exec(gb); exec(su);
-            if (k == frames - 1) compare(name, cur, c, sun, nearN, off);
+            ID3D11CommandList* sh = early ? early : recShadows(cur, sun); early = nullptr; const Cam c = cam(k); ID3D11CommandList* gb = recGB(cur, c); ID3D11CommandList* su = recSun(c); exec(sh); exec(gb); exec(su); const bool am = compose(c);
+            if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); compareAmb(name, cur, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
             if (ahead && k < frames - 1) early = recShadows(next, sun);   // el juego empieza el cuadro siguiente antes del Present de este
             present(); }
         Log("  %d cuadros en %.1f s, mascara %s", frames, Now() - t0, g_mask ? "puesta" : "NO");
@@ -197,10 +236,24 @@ int wmain(int argc, wchar_t** argv) {
     const std::vector<Person> tight = { { { 0, 0, 0 }, 0.3f }, { { -0.45f, 0, 0.6f }, 1.2f }, { { 0.9f, 0, 0.1f }, 5.5f }, { { 0.5f, 0, 0.75f }, 4.0f } };
     run("cuerpo_a_cuerpo", tight, [&](int k) { return Cam{ { 1.6f + 0.02f * k, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) }; }, 1280, 720, 6, 4, false, false);
     run("vista_del_editar", four, [&](int) { return Cam{ { 0, 1.6f, -4.5f }, { 0, 0.9f, 0.4f }, 0.8f, D3D11_VIEWPORT{ 240, 0, 900, 720, 0, 1 } }; }, 1280, 720, 14, 4, false, false);
+    // quieto con la camara quieta, casi quieto cuando la camara se corre menos de un pixel, y el color de la ropa en lo que rebota
+    { Log("==== luz_quieta"); std::vector<float> last, lpos; double dStill = 0; std::vector<float> dl; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
+      for (int k = 0; k < 16; k++) { if (k > 8) { c.eye.x += 0.0021f; c.at.x += 0.0021f; } if (k == 14) { g_alb[0] = 0.6f; g_alb[1] = g_alb[2] = 0.06f; }
+          exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); const auto a = readTex(g_rtT[4]), p = readTex(g_rtT[0]);
+          if (k > 5 && k <= 8) for (size_t i = 0; i < a.size(); i++) dStill = (std::max)(dStill, (double)fabsf(a[i] - last[i]));
+          if (k > 9 && k < 14) for (size_t i = 0; i < (size_t)W * H; i++) { if (p[i * 4 + 3] < 0.5f || lpos[i * 4 + 3] < 0.5f || a[i * 4 + 3] + last[i * 4 + 3] <= 0) continue; const float dx = p[i * 4] - lpos[i * 4], dy = p[i * 4 + 1] - lpos[i * 4 + 1], dz = p[i * 4 + 2] - lpos[i * 4 + 2]; if (dx * dx + dy * dy + dz * dz < 0.01f * 0.01f) dl.push_back(fabsf(a[i * 4 + 3] - last[i * 4 + 3])); }
+          if (k == 15) { double r = 0, g = 0; for (size_t i = 0; i < (size_t)W * H; i++) if (p[i * 4 + 1] > 0.02f) { r += a[i * 4]; g += a[i * 4 + 1]; } check(r > 1.5 * g && g > 0, "la ropa roja rebota luz roja (rojo / verde)", g > 0 ? r / g : 0); }
+          last = a; lpos = p; present(); }
+      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; check(dStill == 0, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
+      std::sort(dl.begin(), dl.end()); if (dl.empty()) check(false, "camara que se corre: sin puntos", 0); else { const double m = std::accumulate(dl.begin(), dl.end(), 0.0) / dl.size(); Log("  camara corrida ~0.4 pixeles por cuadro: cambio medio %.5f, 99 %% %.4f, 99.9 %% %.4f, maximo %.4f", m, dl[dl.size() * 99 / 100], dl[dl.size() * 999 / 1000], dl.back()); check(dl[dl.size() * 99 / 100] < 0.02, "camara que se corre: el 99 % cambia menos de 0.02", dl[dl.size() * 99 / 100]); } }
+    { Log("==== solo_luz (sombra con rayos apagada)"); g_cfg.live[800][0] = 0; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
+      for (int k = 0; k < 5; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); if (k == 4) { const auto m = readTex(g_rtT[3]), a = readTex(g_rtT[4]); float mn = 1, mx = 0; for (size_t i = 0; i < (size_t)W * H; i++) { mn = (std::min)(mn, m[i * 4]); mx = (std::max)(mx, a[i * 4 + 3]); } check(mn == 1, "sin x800 la mascara del sol queda blanca", mn); check(mx > 0.3f, "sin x800 la luz de ambiente corre igual", mx); } present(); }
+      g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 0; for (int k = 0; k < 3; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); const bool a = compose(c); if (k == 2) check(!a, "con x808 = 0 no se enlaza nada", a); present(); } g_cfg.live[808][0] = 1; }
     std::vector<Person> all; for (int i = 0; i < 25; i++) all.push_back({ { (i % 5) * 3.1f - 6.0f + 0.4f * (i / 5), 0, (i / 5) * 3.4f - 1.0f }, i * 0.7f });
     run("camara_abierta", all, [&](int) { return Cam{ { 0, 21, -60 }, { 0, 0, 5 }, 0.45f, full(1280, 720) }; }, 1280, 720, 10, 4, true, false);
     mesh(66);   // ~52 mil triangulos por persona: 25 = 1.3 millones, como el log del partido
     run("cancha_llena", all, [&](int k) { return Cam{ { -5.5f + 0.02f * k, 1.9f, -6.0f }, { -4.5f, 0.8f, 0.5f }, 0.7f, full(1280, 720) }; }, 1280, 720, 14, 3, false, true);
+    { const double t0 = Now(); ID3DBlob* b = CompileNamedShader(L"619b86cb5691cdce-ps_replace.txt", "ps_5_0"); check(b != nullptr, "la composicion 619b compila (segundos)", Now() - t0); }
     if (iq) { const UINT64 n = iq->GetNumStoredMessages(); int bad = 0; for (UINT64 i = 0; i < n; i++) { SIZE_T l = 0; iq->GetMessage(i, nullptr, &l); std::vector<char> b(l); auto* m = (D3D11_MESSAGE*)b.data(); if (SUCCEEDED(iq->GetMessage(i, m, &l)) && m->Severity <= D3D11_MESSAGE_SEVERITY_WARNING) { if (bad++ < 40) Log("D3D11: %s", m->pDescription); } } check(bad == 0, "avisos de la capa de depuracion del D3D11", bad); }
     Log(s_bad ? "RESULTADO: %d MAL" : "RESULTADO: TODO BIEN", s_bad); if (s_logF) fclose(s_logF); return s_bad ? 1 : 0;
 }

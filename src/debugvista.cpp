@@ -89,6 +89,9 @@ static const View kViews[] = {
     { 12, 3, 14, "Rayos RTX contra el mapa del juego", "Quien hace cada sombra del sol: los rayos o el mapa de sombras del juego (con la sombra por personaje ya sumada). Sirve para ver si los rayos agregan algo y si las dos sombras caen en el mismo lugar.",
         { { C(255, 20, 13), "rojo = solo los rayos (lo que agregan)" }, { C(26, 64, 255), "azul = solo el mapa del juego" }, { C(8, 8, 8), "casi negro = los dos coinciden" }, { C(115, 38, 140), "violeta = los rayos no llegaron a esta imagen (apagados o sin mascara)" },
           { kGrayAny, "gris = al sol, o de espaldas al sol (mas oscuro)" }, { -1, "un borde rojo de un lado y azul del otro = las dos sombras estan corridas" }, { -1, "todo azul y nada negro = los rayos no estan trazando" } } },
+    { 12, 3, 15, "Luz de ambiente con rayos", "Lo que suman los rayos a la luz de ambiente (x808): cuanto tapan los cuerpos cercanos y que luz del sol rebota en ellos. La luz del cielo y del estadio no esta aca.",
+        { { kGrayAny, "gris claro = nada lo tapa; mas oscuro = lo tapa un cuerpo" }, { -1, "color = sol que rebota en la ropa, la piel o el pasto de al lado (3 veces mas fuerte que en la imagen)" }, { C(77, 26, 97), "violeta = los rayos no corrieron (apagados, camara abierta o interior de la boca)" },
+          { -1, "manchas que se mueven solas = error; tiene que quedar quieto con la camara quieta" } } },
     { 800, 2, 1, "Rayos RTX: solo su sombra", "La imagen normal con la sombra del sol de los rayos y sin el mapa de sombras del juego: el estadio y los jugadores lejanos quedan sin sombra, los jugadores cercanos la tienen que tener completa.",
         { { -1, "un jugador cercano sin sombra = no entro en los rayos (mirar abajo cuantos entran)" } } },
     { 12, 3, -3, "Resolucion de sombras: pixeles por texel", "Cuantos pixeles de pantalla ocupa cada texel del mapa de sombras. Mas de 3 px = el borde de la sombra sale en escalones.",
@@ -340,7 +343,7 @@ static void Wrapped(const std::string& t, ImVec4 col) {   // texto de varias lin
 }
 enum { kTpShadow = 1, kTpSss = 2, kTpMat = 4 };
 static int TopicOf(const View& v) {
-    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 12 || v.val == 14 || v.val == 4 || v.val == -3) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
+    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 12 || v.val == 14 || v.val == 15 || v.val == 4 || v.val == -3) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
     if (v.idx == 615) return (v.val == 10 || v.val == 13 || v.val == 6 || v.val == 7) ? kTpShadow : (v.val >= 16 && v.val <= 21) ? kTpSss : (v.val == 9 || (v.val >= 22 && v.val <= 25)) ? kTpMat : 0;
     if (v.idx == 614 || v.idx == 526 || v.idx == 800) return kTpShadow;
     if (v.idx == 429) return (v.val == 8) ? kTpShadow : (v.val == 5 || v.val == 3 || v.val == 4 || v.val == 10) ? kTpMat : 0;

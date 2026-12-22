@@ -70,6 +70,14 @@ void Evaluate() {
             else { const float pc = 100.0f * runs / fr;
                 r.push_back({ "rayos", pc < 60.0f || a.ms > 2.5f ? 1 : 0, F(TRS("Rayos RTX: %u de %d cuadros, %.1f ms, %d jugadores, %u triangulos%s%s"), runs, fr, a.ms, a.people, a.tris, pc < 60.0f ? TRS(". Faltan cuadros: la sombra puede parpadear") : "", a.ms > 2.5f ? TRS(". Caro: baja los triangulos") : "") }); }
         }
+        // luz de ambiente con los mismos rayos: tambien sin sol (la oclusion)
+        if (!a.amb) off.push_back(TRS("luz de ambiente con rayos"));
+        else if (!a.fail.empty() || !a.ambFail.empty()) r.push_back({ "rayosluz", 2, F(TRS("Luz de ambiente con rayos: no arranco: %s"), (a.fail.empty() ? a.ambFail : a.fail).c_str()) });
+        else if (!sun) r.push_back({ "rayosluz", 0, TRS("Luz de ambiente con rayos: en espera, en esta escena no hay pasada del sol") });
+        else { const unsigned ar = a.ambRuns - s_prev.rt.ambRuns;
+            if (!ar && a.k <= 0.0f) r.push_back({ "rayosluz", 0, TRS("Luz de ambiente con rayos: en espera a proposito (camara abierta)") });
+            else if (!ar) r.push_back({ "rayosluz", 2, TRS("Luz de ambiente con rayos: prendida y no traza") });
+            else r.push_back({ "rayosluz", !a.albedo || a.ambMs > 2.0f ? 1 : 0, F(TRS("Luz de ambiente con rayos: %u de %d cuadros, %.1f ms%s"), ar, fr, a.ambMs, !a.albedo ? TRS(". El rebote va sin el color de la ropa") : a.ambMs > 2.0f ? TRS(". Caro: baja los rayos por punto") : "") }); }
         // sombra por personaje (atlas)
         if (L(309, 0) < 0.5f) off.push_back(TRS("sombra por personaje"));
         else if (sun) {
@@ -247,15 +255,16 @@ void RevisionHudDraw(bool menuOpen) {   // hilo del Present, dentro del cuadro d
         if (ImGui::Begin("##pes21fx_revision", nullptr, wf)) { ImGui::SetWindowFontScale(0.92f); for (auto& x : v) if (x.level == 2) ImGui::TextColored(ImVec4(0.98f, 0.45f, 0.38f, 1), "%s", x.text.c_str()); }
         ImGui::End(); }
     static ID3D11ShaderResourceView* held = nullptr; if (held) { held->Release(); held = nullptr; }   // la del cuadro anterior ya se dibujo
-    const int tv = (int)(g_cfg.live[807][1] + 0.5f); if (tv < 1 || tv > 6) return;
-    static const struct { const char* n; const char* w; } kT[6] = {
+    const int tv = (int)(g_cfg.live[807][1] + 0.5f); if (tv < 1 || tv > 7) return;
+    static const struct { const char* n; const char* w; } kT[7] = {
         { "Mapa de la sombra por personaje", "4 cuadros, uno por jugador. Tiene que verse el jugador ENTERO en rojo mas oscuro (mas oscuro o mas claro = distancia al sol). Si solo aparece una cabeza suelta o esta vacio, falla." },
         { "Mascara de los rayos RTX", "La pantalla vista por los rayos: rojo = al sol, negro = sombra. Toda roja = no se trazo nada (camara abierta) o falla." },
         { "SSS de la cara en textura", "La luz de cada cara desplegada en su textura, ya difuminada. 4 cuadros = 4 caras. Negro = sin caras cerca." },
         { "SSS del cuerpo en textura", "La luz de los brazos, piernas y torso desplegada, ya difuminada. Negro = sin cuerpos cerca." },
         { "Oclusion GTAO", "Cuanto cierra cada rincon: claro = abierto, oscuro = rincon." },
-        { "Rebote de luz (SSGI)", "La luz que rebota de una superficie a otra. Negro = apagado o sin rebote." } };
-    ID3D11ShaderResourceView* v = tv == 1 ? HeadShadowDepthSRV() : tv == 2 ? RtShadowMaskSRV() : tv == 3 ? SkinTexDbgSRV(false) : tv == 4 ? SkinTexDbgSRV(true) : tv == 5 ? GTAODbgSRV() : SSGIDbgSRV();
+        { "Rebote de luz (SSGI)", "La luz que rebota de una superficie a otra. Negro = apagado o sin rebote." },
+        { "Luz de ambiente con rayos", "Solo el sol que rebota en los jugadores cercanos, con su color. Negro = nada rebota, camara abierta o apagada." } };
+    ID3D11ShaderResourceView* v = tv == 1 ? HeadShadowDepthSRV() : tv == 2 ? RtShadowMaskSRV() : tv == 3 ? SkinTexDbgSRV(false) : tv == 4 ? SkinTexDbgSRV(true) : tv == 5 ? GTAODbgSRV() : tv == 6 ? SSGIDbgSRV() : RtShadowAmbSRV();
     float w = 0, h = 0; char inf[80] = "";
     if (v) { v->AddRef(); held = v; ID3D11Resource* r = nullptr; v->GetResource(&r); ID3D11Texture2D* t2 = nullptr; if (r) { r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t2); r->Release(); }
         if (t2) { D3D11_TEXTURE2D_DESC d; t2->GetDesc(&d); t2->Release(); w = (float)d.Width; h = (float)d.Height; snprintf(inf, sizeof inf, "%u x %u", d.Width, d.Height); } }

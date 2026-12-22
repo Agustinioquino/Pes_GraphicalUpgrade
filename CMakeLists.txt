@@ -83,7 +83,7 @@ if(_pes_dxc)
   add_custom_command(OUTPUT ${_pes_rt_h}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
     COMMAND "${PES_DXC}" -nologo -T cs_6_5 -E main -O3 -Vn g_rtShadowCS -Fh ${_pes_rt_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
-    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli
     COMMENT "dxc: shader de rayos")
   # (22/12 tc7k1c) pasada 2: la penumbra
   set(_pes_rtf_h ${CMAKE_BINARY_DIR}/gen/rtfilter_cs.h)
@@ -92,7 +92,20 @@ if(_pes_dxc)
     COMMAND "${PES_DXC}" -nologo -T cs_6_0 -E main -O3 -Vn g_rtFilterCS -Fh ${_pes_rtf_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
     DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
     COMMENT "dxc: filtro de la penumbra de los rayos")
-  target_sources(PES21FX PRIVATE ${_pes_rt_h} ${_pes_rtf_h})
+  # (22/12 tc7k1c) luz de ambiente con los mismos rayos: trazado (cs_6_5) y promedio (cs_6_0)
+  set(_pes_rta_h ${CMAKE_BINARY_DIR}/gen/rtamb_cs.h)
+  add_custom_command(OUTPUT ${_pes_rta_h}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
+    COMMAND "${PES_DXC}" -nologo -T cs_6_5 -E main -O3 -Vn g_rtAmbCS -Fh ${_pes_rta_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtamb_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtamb_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli
+    COMMENT "dxc: luz de ambiente con rayos")
+  set(_pes_rtaf_h ${CMAKE_BINARY_DIR}/gen/rtambf_cs.h)
+  add_custom_command(OUTPUT ${_pes_rtaf_h}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
+    COMMAND "${PES_DXC}" -nologo -T cs_6_0 -E main -O3 -Vn g_rtAmbFilterCS -Fh ${_pes_rtaf_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtambf_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtambf_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli
+    COMMENT "dxc: promedio de la luz de ambiente")
+  target_sources(PES21FX PRIVATE ${_pes_rt_h} ${_pes_rtf_h} ${_pes_rta_h} ${_pes_rtaf_h})
   target_include_directories(PES21FX PRIVATE ${CMAKE_BINARY_DIR}/gen)
   target_compile_definitions(PES21FX PRIVATE PES_HAVE_RTCS=1)
 else()
