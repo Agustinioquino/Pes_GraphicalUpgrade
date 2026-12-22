@@ -598,6 +598,8 @@ void main(
             pesDPxw += across * dot(pesDPx, across) * k;
             pesDPyw += across * dot(pesDPy, across) * k; }
         } }
+      float pesHueco = 0.0;   // (22/12 q6o44g) fila 805 z: el relieve de esta cara trae sus poros (B: 16 de 255 = los trae, de ahi para arriba el hueco; el del juego tiene B = 0)
+      [branch] if (IniParams.Load(int2(805, 0)).z > 0.5) { float bP = g_tex_normal.SampleLevel(g_samplerAnisotropic_Clamp_s, v2.xy, pesLodN).z; g_pesPorosPropios = smoothstep(0.02, 0.05, bP); pesHueco = saturate((bP - 0.0627) / 0.9373); }
       PesPores pp = PesTriPores5(pesSkinMicro, pesSkinLarge, pesSkinFhead, pesSkinCrepe, pesSkinLips, pesSkinNeck, g_samplerAnisotropic_Clamp_s,
                                  pesPMw, pesDPxw, pesDPyw, pesDUx, pesDUy, float4(guide.g, guide.a, 1.0 - guide2.a, guide2.b), guide2.rg, pesHasR);
       float near = pp.near;
@@ -616,7 +618,7 @@ void main(
         str *= 1.0 + 0.45 * pesWrF - 0.5 * pesWrR;   // (07/11) poros mas marcados en el surco, mas chatos en la cresta estirada
         float2 pesTS = PesTanSigns(v4.xyz, v5.xyz, v3.xyz, pesDUx, pesDUy);
         r1.xyz = PesRNM(normalize(r1.xyz), normalize(float3(pp.dT * pesTS * str, 1.0)));   // en el espacio tangente del normal map
-        pesPoreA = pp.a * near * lerp(0.5, 0.3 + guide.r, wPore);
+        pesPoreA = pp.a * near * lerp(0.5, 0.3 + guide.r, wPore) + 0.30 * pesHueco;
         pesPoreA *= 1.0 + 0.3 * pesWrF - 0.4 * pesWrR;   // (07/11) idem para el hueco y el brillo cortado
         pesPoreC = pesPoreA * pp.close;   // hueco del poro solo en primer plano real (ver pes_pores.hlsli)
         // (04/11) el fondo del poro / surco apenas mas oscuro y CALIDO (sangre y sombra bajo la piel), no gris; lo que mas se nota
