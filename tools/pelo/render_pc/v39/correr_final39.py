@@ -1,8 +1,8 @@
 # (21/12 noche, q6o44g) V39 = piel v38c (ojos humedos, sombra con color de piel, brillo por zona) + pelo, barba y cejas v36 final (mg7osx): peinado 2026 parado y fisica propia de barba y cejas. La fisica se calcula de nuevo.
 # TODO JUNTO (vista previa, NO es el juego): piel v36 (poros y aspereza por zona) + pelo v35 (fisica por zonas, 110 mil pelos, sombra y luz
 # que siguen al movimiento) + cabeza, camara y cara moviendose con el gani. Vive en codigo39\.
-#   correr_final39.py con MOV=rodillas | caida | correr -> salida\final\<MOV>39_final_render_mio.mp4 (deslizada de rodillas, caida, carrera)
-#   correr_final39.py          -> SEG (4) segundos del festejo -> salida\final\movimiento39_final_render_mio.mp4 (y _lento)
+#   correr_final39.py con MOV=rodillas | caida | correr -> salida\final\<MOV>39b_final_render_mio.mp4 (deslizada de rodillas, caida, carrera)
+#   correr_final39.py          -> SEG (4) segundos del festejo -> salida\final\movimiento39b_final_render_mio.mp4 (y _lento)
 # Variables: SEG, PW (pixeles por vista, 700), TRABAJOS (procesos, 1), VIENTO=1 (9 s: viento por etapas con la cabeza quieta, el sol gira y la piel transpira), NOMBRE.
 # Se puede cortar y volver a correr: sigue donde quedo. Si cambia SEG se simula de nuevo en otra carpeta.
 import sys, os, subprocess, time
@@ -11,7 +11,7 @@ d=lambda p: os.path.join(DAT,*p.split('/')); SAL=os.path.join(os.environ.get('SA
 E=dict(os.environ,PESR=DAT,PYTHONUNBUFFERED='1')
 for k in ('FT','ZETA','ZETA_L','KC','KREP','FRIC','VARF','VARW','FASEP','TRR','RAIZK','SUELTOS','YDEG','TREC','STR','FILL'): E.pop(k,None)      # la fisica v35 trae sus valores
 subprocess.run([PY,os.path.join(AQUI,'correr39.py'),'preparar'],env=E,check=True)                                                              # texturas, cejas y poros de datos\v39 (si faltan)
-s36=d('tmp/mr/strands_v36.npz'); assert os.path.exists(s36)      # peinado 2026: lo arma 'preparar'
+s36=d('tmp/mr/strands_v36c.npz'); assert os.path.exists(s36)      # peinado 2026: lo arma 'preparar'
 for k,v in dict(STR=s36,FILL=d('tmp/mr/fill_v25c.npz'),FACETEX=os.path.join(T,'face_bsm_v39.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
     IRISTEX=os.path.join(T,'iris_messi_oscuro_1024.png'),SSSJ='1',PORES='1',PORESK='0.9',KCE='2.0',PHEO_BAR='0.40',GRIS_BAR='0.07',EARSAT='0.88',GPU='1',TURBF='0.5',BRISA='0.8',RAFAGA='1.5',MEZCLA='0.45').items(): E.setdefault(k,v)
 #        segundos, gesto de la cara y cuanto, clips del juego (xN = repetir el ciclo)
@@ -32,7 +32,7 @@ elif mov:                                                                       
     E.setdefault('VISTA_KW',CAR)
     if not os.path.exists(E['GESTO']): import shutil; shutil.copy(os.path.join(AQUI,ge+'.gani'),E['GESTO'])
 else: E.setdefault('HEAD_GANI',d('tmp/gani/dml_end_timeup01_win_hug01_sub01.gani'))
-nom+='39'; SIM=os.path.join(SAL,'sim_%s_%ss'%(nom,seg)); os.makedirs(SIM,exist_ok=True)
+nom+='39b'; SIM=os.path.join(SAL,'sim_%s_%ss'%(nom,seg)); os.makedirs(SIM,exist_ok=True)
 t=time.time()
 if not os.path.exists(os.path.join(SIM,'listo.txt')):
     subprocess.run([PY,os.path.join(AQUI,'fisica35.py'),SIM,seg],env=E,check=True); open(os.path.join(SIM,'listo.txt'),'w').write('ok'); print('FISICA en %.0f s'%(time.time()-t),flush=True)
