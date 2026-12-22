@@ -8,12 +8,12 @@ static float g_brillo = 1.0f;
 static volatile int* volatile g_nulo = 0;
 static float (*LuzOriginal)(float);
 static float MiLuz(float hora) {
-    VIVO_PROTEGIDO({
+    return vivo_protegido([&] {
 #ifdef FALLA_GANCHO
         *g_nulo = 1;
 #endif
         return LuzOriginal(hora) * g_brillo * 0.80f;
-    }, { return LuzOriginal(hora); })
+    }, [&] { return LuzOriginal(hora); });
 }
 static void Cuadro(void*) {
 #ifdef FALLA_CUADRO

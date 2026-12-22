@@ -73,15 +73,6 @@ typedef struct VivoModulo {
     void (*salir)(void);                 // opcional (puede ser NULL)
 } VivoModulo;
 
-// Ganchos: corren en hilos del juego, fuera de la proteccion de la base. Envolver el cuerpo asi: si falla, el modulo se apaga
-// solo y esa llamada sigue con lo de "si_falla" (normalmente la funcion original).
-//   static float MiFn(float h) { VIVO_PROTEGIDO({ return Original(h) * 2; }, { return Original(h); }) }
-#if defined(_WIN32)
-#define VIVO_PROTEGIDO(cuerpo, si_falla) __try cuerpo __except (1) si_falla
-#else
-#define VIVO_PROTEGIDO(cuerpo, si_falla) cuerpo
-#endif
-
 #ifdef _WIN32
 #define VIVO_EXPORTA extern "C" __declspec(dllexport)
 #else
@@ -90,4 +81,24 @@ typedef struct VivoModulo {
 
 #ifdef __cplusplus
 }
+
+// Ganchos: corren en hilos del juego, fuera de la proteccion de la base. Escribir el cuerpo asi: si falla, el modulo se apaga
+// solo y esa llamada sigue con la segunda parte (normalmente la funcion original).
+//   static float MiFn(float h) { return vivo_protegido([&] { return Original(h) * 2; }, [&] { return Original(h); }); }
+// OJO: con clang / zig un __try NO atrapa un acceso malo escrito directo adentro, solo los de una funcion que se llama desde
+// ahi. Por eso el cuerpo va en vivo_aparte, que nunca se incrusta. No escribir __try a mano en los modulos.
+#ifdef _WIN32
+#if defined(__clang__) || defined(__GNUC__)
+#define VIVO_NOINLINE __attribute__((noinline))
+#else
+#define VIVO_NOINLINE __declspec(noinline)
+#endif
+template <class F> VIVO_NOINLINE auto vivo_aparte(F& f) -> decltype(f()) { return f(); }
+template <class F, class G> auto vivo_protegido(F cuerpo, G si_falla) -> decltype(cuerpo()) {
+    __try { return vivo_aparte(cuerpo); } __except (1) { }
+    return si_falla();
+}
+#else
+template <class F, class G> auto vivo_protegido(F cuerpo, G) -> decltype(cuerpo()) { return cuerpo(); }
+#endif
 #endif
