@@ -18,6 +18,17 @@ def radial(P, idx_side, pts):
     ax = np.array([cen.get(b, cen[min(cen, key=lambda k: abs(k - b))]) for b in pb])
     r = pts - ax; r[:, 1] = 0; return r
 
+def tangentes_malla(path, k):
+    """(22/12, revisar_mallas.py) reescribe en el lugar las tangentes de la malla k desde su propia UV y su normal (no cambia nada mas)"""
+    import subdividir_publico as SP; from geom import tangents
+    f = Fmdl(path); M = SP.read_mesh(f, k); at = {v['usage']: SP.decode(v, SP.get_attr(M, v)) for v in M['vfs']}; m = FM.meshes(f)[k]; b = bytearray(f.d)
+    N = at[2][:, :3].astype(np.float64); T, w = tangents(at[0].astype(np.float64), m['faces'].astype(np.int64), at[8][:, :2].astype(np.float64), N)
+    vf = [v for v in M['vfs'] if v['usage'] == 14][0]; st = M['streams'][vf['s']]; assert vf['fmt'] == 6
+    bo = [struct.unpack_from('<IIII', f.d, f.b0[14][1] + 16 * i) for i in range(f.b0[14][0])]; o0 = f.b1[2][0] + bo[st['bidx']][2] + st['moff'] + vf['voff']
+    A = np.column_stack([T, -w]).astype(np.float16)
+    for i in range(M['nvert']): b[o0 + i * st['stride']: o0 + i * st['stride'] + 8] = A[i].tobytes()
+    open(path, 'wb').write(bytes(b))
+
 def medir(m):
     P = m['pos'].astype(np.float64); F = m['faces']; N = m['nrm'][:, :3].astype(np.float64)
     out = {}

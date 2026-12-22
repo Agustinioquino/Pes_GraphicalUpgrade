@@ -37,47 +37,77 @@ HOYO = {}                                    # por lado: mascara (anillos, 64) d
 #   'baja'      (corta)   tobillera: el puno queda a 0.225, apenas arriba del botin
 #   'enrollada' (corta)   el puno de arriba enrollado sobre si mismo (rollo de 14-16 mm, borde a ~0.266)
 #   'caida'     (normal)  floja, bajada a mano: borde a ~0.355 y la tela que sobra amontonada en pliegues sobre el tobillo
-BAJADA = {'baja': 0.225, 'enrollada': 0.266, 'caida': 0.355}
+# (22/12 08:06, Agustin: "puedes revisar las medias nuevas mejorarlas y agregar mas"). Mejoras: el puno de estas versiones quedaba parejo a 5 mm
+# de la piel (parecia un tubo): ahora 3 a 3.5 mm y cierra arriba; la baja junta tela en el tobillo; el rollo es chato e irregular.
+# Nuevas: 'tobillera' (corta, apenas asoma del botin), 'pantorrilla' (normal bajada a media pantorrilla, el alto de Grealish o Dybala con
+# canillera chica), 'doblada' (normal con el puno dado vuelta hacia afuera, 5.5 cm) y 'cuatro' (cuatro agujeros parejos sobre el gemelo:
+# segun SoccerBible 2024 lo comun son tres, a veces cuatro, a la misma distancia).
+BAJADA = {'baja': 0.225, 'enrollada': 0.266, 'caida': 0.355, 'tobillera': 0.176, 'pantorrilla': 0.390, 'doblada': 0.418}
+CORTES_4 = [(0.392, 1, 11, 20), (0.353, -2, 12, 21), (0.314, 2, 12, 20), (0.277, -1, 11, 18)]
+# pliegues sueltos de cada version: (alto del mas bajo, cada cuanto m, alto del pliegue abajo mm, arriba mm, parte del relieve de la media comun)
+FLOJA = {'caida': (0.158, (0.017, 0.024), 7.8, 3.8, 0.6), 'baja': (0.138, (0.013, 0.019), 4.2, 1.8, 0.8), 'tobillera': (0.126, (0.012, 0.017), 2.6, 1.4, 0.8), 'pantorrilla': (0.150, (0.030, 0.046), 3.4, 1.2, 1.0)}
 REM = {}                                     # por lado: grilla ya corrida (anillos, 65, 3)
 def bajar_media(var, ln, ys, R0, R, DYv, TF, frame_at, th, leg_r, sd):
     """R0 = radio de la tela sin pliegues ni puno, R = con todo; los dos en la altura original ys. Devuelve la grilla en las alturas nuevas."""
     from pliegues_medias import HEM, rng_for
-    T = TOP[ln]; hem = T - HEM[ln]; T2 = BAJADA[var]; Y0 = 0.150; rg = rng_for(ln, sd, 7)
+    T = TOP[ln]; hem = T - HEM[ln]; T2 = BAJADA[var]; Y0 = {'tobillera': 0.118, 'baja': 0.132}.get(var, 0.150); rg = rng_for(ln, sd, 7)
     piel = lambda y: np.max([leg_r(op, y) for op in 'ABC'], 0)
     base = lambda y: np.maximum(np.array([np.interp(y, ys, R0[:, k]) for k in range(NS)]), piel(y) + 0.0016)
-    H2 = HEM[ln] if var != 'enrollada' else 0.0
+    H2 = {'enrollada': 0.0, 'tobillera': 0.022, 'pantorrilla': 0.050, 'doblada': 0.055}.get(var, HEM[ln])
     yn = np.where(ys <= Y0, ys, np.where(ys <= hem, Y0 + (ys - Y0) * (T2 - H2 - Y0) / (hem - Y0), T2 - H2 + (ys - hem) * (H2 / HEM[ln])))
     G = R - R0; Rn = np.zeros_like(R); DY = DYv.copy()
-    if var == 'caida':
+    if var in FLOJA:
+        yb_, cada, a0_, a1_, kg_ = FLOJA[var]
         # la tela que sobra (~12 cm) se amontona: pliegues que no dan la vuelta entera, inclinados, mas gordos abajo (la tela se apila sobre
         # el tobillo) y mas atras y a los costados que sobre la tibia. Alto del pliegue 3 a 8 mm, uno cada 20-26 mm.
-        cs = []; y = 0.158
-        while y < T2 - H2 - 0.012: cs.append(y); y += rg.uniform(0.017, 0.024)
+        cs = []; y = yb_
+        while y < T2 - H2 - 0.012: cs.append(y); y += rg.uniform(*cada)
         F_ = np.zeros_like(R)
         for j, yc in enumerate(cs):
             for m in range(3):                                    # tres arcos por altura, de un cuarto a media vuelta, que se cruzan
                 a0 = rg.uniform(-np.pi, np.pi) if m == 0 else a0 + 2.1 + rg.uniform(-0.6, 0.6); an = rg.uniform(0.7, 1.7)
                 inc = rg.uniform(-0.020, 0.020); d_ = np.angle(np.exp(1j * (TF - a0)))
                 yy = yn[:, None] - (yc + rg.uniform(-0.008, 0.008) + inc * np.sin(d_) + 0.0025 * np.sin(3 * d_ + rg.uniform(0, 6)))
-                am = 0.0078 - 0.0040 * (yc - 0.158) / max(T2 - H2 - 0.17, 0.01)
+                am = 1e-3 * (a0_ - (a0_ - a1_) * np.clip((yc - yb_) / max(T2 - H2 - 0.012 - yb_, 0.01), 0, 1))
                 pr = np.where(yy > 0, np.exp(-(yy / 0.0085) ** 2), np.exp(-(yy / 0.0050) ** 2))                 # cae: redondo arriba, filo abajo
                 F_ = np.maximum(F_, am * rg.uniform(0.40, 1.25) * pr * np.exp(-(np.abs(d_) / an) ** 4))
         fr = 0.72 + 0.28 * np.clip((np.abs(TF) - 0.3) / 1.0, 0, 1)                                               # sobre la tibia, tirante
-        G = G * 0.6 + gaussian_filter(F_ * fr, (0.5, 0.7), mode=('nearest', 'wrap')) + 0.0008
+        en_ = (ys < hem - 1e-9)[:, None]; G = np.where(en_, G * kg_ + 0.0008, G) + gaussian_filter(np.where(en_, F_ * fr, 0.0), (0.5, 0.7), mode=('nearest', 'wrap')) * en_
+    if var not in ('enrollada', 'doblada'):
+        # el puno abraza la pierna: la capa doblada pasa de 5 a 3-3.5 mm y se cierra hacia el borde de arriba; no queda a nivel
+        up_ = np.clip((ys - hem) / HEM[ln], 0, 1)[:, None]; G = np.where(ys[:, None] >= hem - 1e-9, G * (0.55 - 0.18 * ss(0.4, 1.0, up_)), G)
+        # con el puno mas fino, el canto de abajo colgaba lo mismo (3 mm) sobre un escalon de la mitad y la cara quedaba dada vuelta
+        DY[(ys > hem - 0.0020) & (ys < hem + 0.0060)] = 0.0
+        DY += {'caida': 0.0045, 'baja': 0.0028}.get(var, 0.0018) * (np.cos(TF + rg.uniform(-0.6, 0.6)) + 0.35 * np.cos(2 * TF + rg.uniform(0, 6))) * ss(Y0, T2 - H2, yn)[:, None]
     for i, y in enumerate(yn): Rn[i] = (R0[i] if ys[i] <= Y0 else base(y)) + G[i]
     if var == 'enrollada':
-        # rollo: los anillos del puno dan la vuelta por afuera de un circulo de radio rr (de abajo-adentro, por afuera, hasta arriba-adentro)
-        k = np.where(ys >= hem - 1e-9)[0]; t = np.linspace(0, 1, len(k)); fi = np.deg2rad(-115 + 290 * t); dbl = 1 + 0.10 * np.cos(2 * TF[-1] + 1.0) + 0.06 * np.cos(5 * TF[-1] + 2.0)
-        rr = 0.0069 * dbl; y0 = T2 - 0.0074; rp = piel(y0) + 0.0008      # el elastico del rollo aprieta la pierna
-        bajo = np.where((ys < hem - 1e-9) & (ys > Y0))[0]; lim = y0 - 0.0060
+        # rollo: los anillos del puno dan la vuelta por afuera de un ovalo chato (de abajo-adentro, por afuera, hasta arriba-adentro). Un puno
+        # enrollado de verdad no es un aro: aprieta contra la pierna (9 mm de grueso, 17 de alto) y tiene partes mas gordas que otras.
+        k = np.where(ys >= hem - 1e-9)[0]; t = np.linspace(0, 1, len(k)); fi = np.deg2rad(-115 + 290 * t)
+        dbl = 1 + 0.16 * np.cos(2 * TF[-1] + 1.0) + 0.10 * np.cos(3 * TF[-1] + rg.uniform(0, 6)) + 0.07 * np.cos(5 * TF[-1] + 2.0)
+        rr = 0.0046 * dbl; rv = 0.0086 * (1 + 0.6 * (dbl - 1)); y0 = T2 - 0.0092; rp = piel(y0) + 0.0008      # el elastico del rollo aprieta la pierna
+        bajo = np.where((ys < hem - 1e-9) & (ys > Y0))[0]; lim = y0 - 0.0078
         yn[bajo] = Y0 + (ys[bajo] - Y0) * (lim - Y0) / (ys[bajo[-1]] - Y0)
         for i in bajo: Rn[i] = base(yn[i]) + G[i] * (1 - ss(0.02, 0.0, hem - ys[i]))
         DY[bajo] *= 1 - ss(0.03, 0.0, hem - ys[bajo])[:, None]
-        vuelta = 0.0022 * np.cos(TF[-1] + 0.6) + 0.0012 * np.cos(3 * TF[-1])                                     # el rollo no queda a nivel
+        vuelta = 0.0042 * np.cos(TF[-1] + 0.5) + 0.0015 * np.cos(3 * TF[-1])                                     # el rollo no queda a nivel
         DY[bajo] += vuelta[None] * ss(0.05, 0.0, hem - ys[bajo])[:, None]
         for q, i in enumerate(k):
-            yn[i] = y0; Rn[i] = rp + 0.0004 + rr * (1 + np.cos(fi[q])); DY[i] = rr * np.sin(fi[q]) + vuelta
+            yn[i] = y0; Rn[i] = rp + 0.0004 + rr * (1 + np.cos(fi[q])); DY[i] = rv * np.sin(fi[q]) + vuelta
         yn = np.array(yn)
+    if var == 'doblada':
+        # puno dado vuelta hacia afuera: por fuera se ve la capa que baja 5.5 cm, con su canto de abajo suelto y el doblez redondo arriba. Se
+        # modela como escalon (la cara de adentro de la solapa no se ve): canto que cuelga, solapa, doblez.
+        k = np.where(ys >= hem - 1e-9)[0]; n_ = len(k); yb = T2 - H2
+        canto = 0.0018 * np.cos(TF[-1] + 2.2) + 0.0014 * np.cos(2 * TF[-1] + rg.uniform(0, 6)) + 0.0009 * np.cos(5 * TF[-1] + rg.uniform(0, 6)); suelta = 1 + 0.30 * np.cos(2 * TF[-1] + rg.uniform(0, 6)) + 0.18 * np.cos(3 * TF[-1] + rg.uniform(0, 6))
+        cam = [(0.0010, 0.0), (0.0028, -0.0007), (0.0041, -0.0005), (0.0048, 0.0006), (0.0049, 0.0024)]; fin = [(0.0036, H2 - 0.0060), (0.0035, H2 - 0.0028), (0.0028, H2 - 0.0008), (0.0018, H2)]
+        med = n_ - len(cam) - len(fin); cam += [(0.0049 - 0.0013 * (q + 1) / (med + 1), 0.0024 + (H2 - 0.0084) * (q + 1) / (med + 1)) for q in range(med)] + fin
+        bajo = np.where((ys < hem - 1e-9) & (ys > Y0))[0]; DY[bajo] *= 1 - ss(0.03, 0.0, hem - ys[bajo])[:, None]
+        for q, i in enumerate(k):
+            dr_, dy_ = cam[q]; yn[i] = yb + dy_; f_ = 1 - ss(0.0, H2 * 0.7, dy_); Rn[i] = base(yn[i]) + dr_ + 0.0011 * (suelta - 1) * f_ * min(1.0, dr_ / 0.004); DY[i] = canto * f_ * (q > 0)
+        G[k] = 0; yn = np.array(yn)
+    if var not in ('enrollada', 'doblada'):      # ningun anillo del canto del puno queda por debajo del anterior (triangulos dados vuelta)
+        for i in np.where((ys > hem - 0.0080) & (ys < hem + 0.0080))[0]: DY[i] = np.maximum(DY[i], yn[i - 1] + DY[i - 1] + 0.0004 - yn[i])
     P = []
     for i, y in enumerate(yn):
         r_ = Rn[i] if ys[i] <= 0.16 else np.maximum(Rn[i], piel(max(y, 0.12)) + 0.0014)
@@ -85,7 +115,7 @@ def bajar_media(var, ln, ys, R0, R, DYv, TF, frame_at, th, leg_r, sd):
         P.append(c + r_[:, None] * d + np.stack([np.zeros(NS), DY[i], np.zeros(NS)], 1))
     # borde de adentro (3 filas), igual que la media comun pero en la altura nueva
     yt = yn[-1]; c, f, s, _n = frame_at(yt); d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s; ro = Rn[-1]
-    ri = np.maximum(piel(yt) + 0.0008, ro - 0.0060) if var != 'enrollada' else piel(yt) + 0.0006
+    ri = np.maximum(piel(yt) + 0.0008, ro - (0.0060 if var != 'doblada' else 0.0030)) if var != 'enrollada' else piel(yt) + 0.0006
     wt_ = DY[-1]; up = lambda mm: np.stack([np.zeros(NS), wt_ + mm * 1e-3, np.zeros(NS)], 1)
     if var == 'enrollada': P.append(c + (ri + 0.5 * (ro - ri))[:, None] * d + up(-0.8)); P.append(c + ri[:, None] * d + up(-2.0))
     else: P.append(c + (ri + 0.60 * (ro - ri))[:, None] * d + up(1.9)); P.append(c + ri[:, None] * d + up(0.4))
@@ -94,7 +124,7 @@ def bajar_media(var, ln, ys, R0, R, DYv, TF, frame_at, th, leg_r, sd):
     P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt_ if var != 'enrollada' else wt_ * 0, np.zeros(NS)], 1))
     P = np.array(P); return np.concatenate([P, P[:, :1]], 1)
 def guard_de(ln):
-    if VARIANTE == 'caida': return None              # bajada a mano: sin canillera grande debajo
+    if VARIANTE in ('caida', 'pantorrilla'): return None              # bajada a mano: sin canillera grande debajo
     if ln == 'short': return GUARD_CORTA if VARIANTE == 'guard' else None
     return (GUARD_Y, GUARD_A)
 def cortar(P, ys, TF, n_out):
@@ -104,7 +134,7 @@ def cortar(P, ys, TF, n_out):
     ctr = P0.mean(1, keepdims=True); Rm = np.linalg.norm((P0 - ctr)[:, :, [0, 2]], axis=2)
     sgk = np.sign(np.median(np.angle(np.exp(1j * (np.roll(TF[:nr], -1, 1) - TF[:nr])))))          # hacia donde crece el angulo con la columna
     I0, K0 = np.meshgrid(np.arange(nr, dtype=float), np.arange(ns, dtype=float), indexing='ij'); If = I0.copy(); Kf = K0.copy()
-    for h, (yc, ac, ry, rx) in enumerate(CORTES):
+    for h, (yc, ac, ry, rx) in enumerate(CORTES_4 if VARIANTE == 'cuatro' else CORTES):
         a0 = np.pi - np.radians(ac) if ac >= 0 else -np.pi - np.radians(ac)
         dx = np.angle(np.exp(1j * (TF[:nr] - a0))) * Rm * 1000; dy = (ys[:nr, None] - yc) * 1000
         fi_ = np.arctan2(dy / ry, dx / rx); rgc = np.random.default_rng(77 + 13 * h + int(P0[0, 0, 0] > 0))
@@ -143,7 +173,7 @@ def heights(T, ln='middle'):
         if y > hem: return 0.007                                 # la capa doblada es lisa
         if 0.085 <= y < 0.235: return 0.004 if ln == 'short' else 0.005
         if ln != 'short' and 0.37 < y < 0.43: return 0.007
-        if VARIANTE == 'cortes' and 0.262 < y < 0.405: return 0.0055      # malla fina donde van los cortes (borde redondo)
+        if VARIANTE in ('cortes', 'cuatro') and 0.262 < y < 0.405: return 0.0055      # malla fina donde van los cortes (borde redondo)
         if ln == 'long' and abs(y - 0.543) < 0.05: return 0.007
         return shin
     for shin in (0.008, 0.009, 0.010, 0.011, 0.012, 0.014, 0.016):
@@ -242,7 +272,7 @@ def side_sock(side, ln, sockm, tobm=None):
         PLACA[side] = (np.array(Vp), np.array(Fp))
     BR = np.array([hull_r(x, th) if x.max() > 0 else x for x in X])
     KH, KG, KT, CAI = CALCE[ln]
-    if VARIANTE == 'cortes': KG *= 1.4           # (21/12 08:43) la de cortes, mas holgada como la larga: la piel asomaba por la tela entre los cortes
+    if VARIANTE in ('cortes', 'cuatro'): KG *= 1.4           # (21/12 08:43) la de cortes, mas holgada como la larga: la piel asomaba por la tela entre los cortes
     X = X + KH * (BR - X)
     sm = gaussian_filter(X, (1.6, 1.6), mode=('nearest', 'wrap'))      # (21/12 06:30, Agustin: "no se percibe la canillera por debajo") antes (2.5, 2.0)
     tgt = gaussian_filter(np.maximum(X, sm), (0.8, 0.8), mode=('nearest', 'wrap')) + 0.0016 * KG
@@ -314,7 +344,7 @@ def side_sock(side, ln, sockm, tobm=None):
     P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt, np.zeros(NS)], 1))
     P = np.array(P)
     if VARIANTE in BAJADA: REM[side] = bajar_media(VARIANTE, ln, ys, R0_, R, DYv, TF, frame_at, th, leg_r, sd)
-    if VARIANTE == 'cortes' and ln == 'middle':
+    if VARIANTE in ('cortes', 'cuatro') and ln == 'middle':
         P, M_ = cortar(P, ys, TF, len(ys)); HOYO[side] = np.concatenate([M_, M_[:, :1]], 1)
         # (21/12 08:43, Agustin: "lo mismo pasa con la media con cortes" = la pierna atraviesa en animaciones) el borde del corte quedaba
         # pegado a la piel (0.8-2 mm): al doblar asomaba la piel por la tela del borde y el agujero se leia como un parche pintado. Ahora
@@ -616,7 +646,8 @@ def build(ln, var=None):
     W_ = KW * (1 - wl)[:, None] + LW * wl[:, None]
     order = np.argsort(-W_, 1)[:, :4]; ww = np.take_along_axis(W_, order, 1); ww /= ww.sum(1, keepdims=True)
     qw = np.floor(ww * 255).astype(int); qw[:, 0] += 255 - qw.sum(1); order = np.where(qw > 0, order, 0)
-    weld = weld_index(V); N = vnormals(V, Fc, weld); Tg, tw = tangents(V, Fc, u2 if u2 is not None else uv, N); tw = -tw
+    weld = weld_index(V); N = vnormals(V, Fc, weld); N[np.linalg.norm(N, axis=1) < 0.5] = (0.0, 1.0, 0.0)      # vertices sin caras (adentro de un corte): normal valida
+    Tg, tw = tangents(V, Fc, u2 if u2 is not None else uv, N); tw = -tw
     # (15/12) el relieve de la media (socks_nrm) se lee con la UV2: las tangentes de Konami siguen la UV2 (|cos| 1.0) y su w es -(el de tangents())
     attrs = {0: V, 2: np.concatenate([N, np.zeros((len(V), 1))], 1), 14: np.concatenate([Tg, tw[:, None]], 1), 1: qw.astype(float), 7: order.astype(float), 8: uv}
     if cl is not None: attrs[3] = cl
@@ -632,7 +663,7 @@ def build(ln, var=None):
     return out, dict(nv=len(V), ni=len(Fc) * 3, uv_dist_mm=np.percentile(dist * 1000, [50, 95, 100]).round(1).tolist(), V=V, F=Fc, Yn=np.concatenate(Yns))
 if __name__ == '__main__':
     od = sys.argv[1] if len(sys.argv) > 1 else 'out_B'; os.makedirs(od, exist_ok=True)
-    TODAS = (('short', None), ('middle', None), ('long', None), ('short', 'guard'), ('middle', 'cortes'), ('short', 'baja'), ('short', 'enrollada'), ('middle', 'caida'))
+    TODAS = (('short', None), ('middle', None), ('long', None), ('short', 'guard'), ('middle', 'cortes'), ('short', 'baja'), ('short', 'enrollada'), ('middle', 'caida'), ('short', 'tobillera'), ('middle', 'pantorrilla'), ('middle', 'doblada'), ('middle', 'cuatro'))
     solo = sys.argv[2].split(',') if len(sys.argv) > 2 else None      # medias.py <salida> [baja,enrollada,caida] = solo esas variantes
     for ln, var in [t_ for t_ in TODAS if solo is None or t_[1] in solo]:
         nom = ln + ('_' + var if var else '')

@@ -72,7 +72,9 @@ def build_fmdl(op, length):
     Vd = V[used]; Fd2 = remap[Fd]
     t, b, dist = closest_on_tris(Vd, md['pos'], md['faces'])
     uvd = (md['uv'][md['faces'][t]] * b[:, :, None]).sum(1)
-    attrs1 = {0: Vd, 2: attrs0[2][used], 14: attrs0[14][used], 1: attrs0[1][used], 7: attrs0[7][used], 8: uvd}
+    # (22/12, revisar_mallas.py) las tangentes de la capa de barro son de SU UV: copiaba las de la piel y en una pierna quedaban al reves
+    Td, twd = tangents(Vd, Fd2, uvd, attrs0[2][used][:, :3])
+    attrs1 = {0: Vd, 2: attrs0[2][used], 14: np.concatenate([Td, -twd[:, None]], 1), 1: attrs0[1][used], 7: attrs0[7][used], 8: uvd}
     # la DLL reconoce cada malla por su cantidad de indices: 65280 (muslo corto) es la de la boca (mouth.fmdl) -> 1 triangulo degenerado
     Fc = np.concatenate([Fc, np.repeat(Fc[:1, [0, 0, 0]], PAD[length], 0)])
     new = {0: (len(V), Fc, fill_streams(M0, len(V), attrs0)), 1: (len(Vd), Fd2, fill_streams(M1, len(Vd), attrs1))}

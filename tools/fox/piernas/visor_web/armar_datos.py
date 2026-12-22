@@ -97,7 +97,7 @@ for k in (1, 2, 3, 4): agregar('c%d' % k, 'cuerpo_u_3', k, {})
 import types as _t; sys.modules.setdefault('make_fpk_sin_short', _t.SimpleNamespace(entries=None)); sys.path.insert(0, '/home/user/w')
 import subdividir_publico as _SP
 # (21/12 07:48, Agustin) variantes de media: corta con canillera y normal con cortes atras (medias.py VARIANTE)
-VARIANTES_M = [(n_, f_) for n_, f_ in (('media_corta_canillera', 'socks_short_guard'), ('media_normal_cortes', 'socks_middle_cortes'), ('media_baja', 'socks_short_baja'), ('media_enrollada', 'socks_short_enrollada'), ('media_caida', 'socks_middle_caida')) if os.path.exists('/home/user/w/piernas/modelo/out_B/' + f_ + '.fmdl')]
+VARIANTES_M = [(n_, f_) for n_, f_ in (('media_corta_canillera', 'socks_short_guard'), ('media_normal_cortes', 'socks_middle_cortes'), ('media_baja', 'socks_short_baja'), ('media_enrollada', 'socks_short_enrollada'), ('media_caida', 'socks_middle_caida'), ('media_tobillera', 'socks_short_tobillera'), ('media_pantorrilla', 'socks_middle_pantorrilla'), ('media_doblada', 'socks_middle_doblada'), ('media_normal_cuatro', 'socks_middle_cuatro')) if os.path.exists('/home/user/w/piernas/modelo/out_B/' + f_ + '.fmdl')]
 for _nm, _f in VARIANTES_M:
     C = '/home/user/w/piernas/modelo/out_B/'; agregar(_nm, _f, 0, {}); parts[_nm] = dict({k_: partes[-1][k_] for k_ in ('P', 'N', 'T', 'B', 'UV')}, F=np.array(partes[-1]['F']).reshape(-1)); partes.pop()
 for _nm, _f in [('media_corta', 'socks_short'), ('media_normal', 'socks_middle'), ('media_larga', 'socks_long')] + VARIANTES_M:
@@ -171,6 +171,35 @@ for nm, fuentes in FUENTE.items():
   Wi = np.floor(W).astype(np.int64); r = 255 - Wi.sum(1); Wi[np.arange(len(Wi)), W.argmax(1)] += r      # que sumen 255 justo
   assert len(I) == len(parts[nm]['P']), (nm, len(I), len(parts[nm]['P'])); assert len(huesos) <= 255
   parts[nm]['I'] = I.astype(np.uint8); parts[nm]['W'] = Wi.astype(np.uint8)
+# (22/12 08:02, Agustin: "podes revisar las medias y huecos que pasan en algunos tipos de piernas") ANCLA de la media. Medido en los 13
+# tipos: la boca de la media normal se abria hasta 18 mm y la de la larga hasta 21 mm con la rodilla doblada, y la piel pasaba el puno.
+# La causa: cada vertice de media hacia las cuentas de forma / musculo / contacto en SU posicion y con SU normal, y en el borde
+# doblado del puno la normal mira hacia adentro: donde la piel se hundia, la tela salia. Ahora cada vertice lleva el punto de piel
+# que tiene debajo (AP, AN): el visor deforma ese punto y le suma la separacion de reposo. Los pesos de huesos tambien son los de ese
+# punto. Del tobillo para abajo (y 0.130-0.160) vuelve a ser la media sola, porque ahi no hay pierna debajo.
+# G0..G3 = el cambio de forma por grupo de la piel en ese punto (D0..D3 del mismo largo): bajo la media vale 0, pero en los ultimos
+# centimetros antes del borde ya empuja y la media no lo tenia (la piel de atras pasaba el puno 7 mm con la rodilla doblada).
+SUF_M = lambda nm: 'l' if nm == 'media_larga' else 'm' if nm in ('media_normal', 'media_normal_cortes', 'media_normal_cuatro', 'media_caida', 'media_doblada') else ''
+def anclar(nm):
+    d = parts[nm]; P_ = np.asarray(d['P'], np.float64); L_ = parts['pierna']; ti, b, dd = _cot(P_, VB, Fl); t3 = Fl[ti]
+    Q = (VB[t3] * b[:, :, None]).sum(1); Nq = (np.asarray(L_['N'], np.float64)[t3] * b[:, :, None]).sum(1); Nq /= np.linalg.norm(Nq, axis=1, keepdims=True) + 1e-12
+    if nm.startswith('media'):
+        # boca cerrada: en el juego el labio apoya sobre la forma mas gruesa del musculo (A / C) y en reposo quedan 2 a 7 mm de aire. Aca la
+        # media ya sigue a la piel, asi que el labio va a menos de 1 mm y el puno afina hacia el borde (de 7 a 3.6 mm en los ultimos 3 cm)
+        nr = len(P_) // 130; fil = np.tile(np.repeat(np.arange(nr), 65), 2); top = np.repeat(P_.reshape(2, nr, 65, 3)[:, :, :, 1].max(1)[:, None], nr, 1).reshape(-1)
+        cap = np.where(fil >= nr - 2, 0.9e-3, np.where(fil == nr - 3, 2.2e-3, 1.0))
+        if nm not in ('media_enrollada', 'media_doblada'): h_ = np.clip((top - P_[:, 1]) / 0.030, 0, None); cap = np.where(fil < nr - 3, 3.6e-3 + h_ * 3.5e-3 + np.clip(h_ - 1, 0, None) * 0.060, cap)      # solo los ultimos 3 cm: mas abajo, y el pie, quedan como estan
+        Pv = P_; P_ = Q + (P_ - Q) * np.minimum(1.0, cap / np.maximum(dd, 1e-9))[:, None]; print('   labio', nm, 'corrido hasta mm', round(float(np.linalg.norm(P_ - Pv, axis=1).max()) * 1000, 1), 'por debajo de los 3 cm', round(float(np.linalg.norm(P_ - Pv, axis=1)[top - Pv[:, 1] > 0.036].max()) * 1000, 2)); d['P'] = P_.astype(np.float32); dd = np.linalg.norm(P_ - Q, axis=1)
+    k = _ss(0.130, 0.160, P_[:, 1])[:, None]; d['AP'] = (P_ + k * (Q - P_)).astype(np.float32)
+    n_ = np.asarray(d['N'], np.float64) * (1 - k) + Nq * k; d['AN'] = (n_ / (np.linalg.norm(n_, axis=1, keepdims=True) + 1e-12)).astype(np.float16)
+    for g in range(4): d['G%d' % g] = ((np.asarray(L_['D%d%s' % (g, SUF_M(nm))], np.float64)[t3] * b[:, :, None]).sum(1) * k).astype(np.float16)
+    H = np.zeros((len(P_), len(huesos))); fi = np.arange(len(P_))
+    for j in range(4):
+        np.add.at(H, (fi, d['I'][:, j]), (1 - k[:, 0]) * d['W'][:, j])
+        for c in range(3): np.add.at(H, (fi, L_['I'][t3[:, c], j]), k[:, 0] * b[:, c] * L_['W'][t3[:, c], j])
+    o = np.argsort(-H, 1)[:, :4]; w = np.take_along_axis(H, o, 1); w = w * 255.0 / w.sum(1, keepdims=True); wi = np.floor(w).astype(np.int64); wi[fi, 0] += 255 - wi.sum(1)
+    d['I'] = o.astype(np.uint8); d['W'] = wi.astype(np.uint8); print('ancla', nm, len(P_), 'v, separacion max mm', round(float((dd * k[:, 0]).max()) * 1000, 1))
+for _nm in ['media_corta', 'media_normal', 'media_larga'] + [n_ for n_, f_ in VARIANTES_M]: anclar(_nm)
 # (19/12 19:23 Agustin: "no tenes unos botines para cargar") botin original de Konami k0051 (Data\\dt33_g4.cpk; lo extrajo el hilo
 # padre). Esta armado sobre el esqueleto de las animaciones en reposo (pierna recta, tobillo en boots.skl 0.0898, 0.1009, 0.0414) y las
 # mallas de la pierna sobre body.skl (pierna abierta ~7 grados, tobillo 0.194, 0.107, 0.041): se lleva a la pose de las mallas con
@@ -216,11 +245,12 @@ if os.path.exists(_cp):
             for _k in range(_NF): _fi = 2 * np.pi * _k / _NF; _uv[_o + 1 + (_iq - 1) * _NF + _k] = (0.5 + 0.5 * _q * np.cos(_fi), 0.5 + 0.5 * _q * np.sin(_fi))
     parts['canillera']['UV'] = _uv
     parts['canillera'].update(I=np.asarray(_pl['I'])[_ii].astype(np.uint8), W=np.asarray(_pl['W'])[_ii].astype(np.uint8), SG=leg['SG'][_ii])
+    anclar('canillera')
     print('canillera: pesos de la pierna, dist max mm', round(float(_dd.max()) * 1000, 1))
 json.dump(huesos, open('/tmp/uv/huesos_visor.json', 'w')); print('huesos', len(huesos))
-# (22/12, "mas versiones de medias") el archivo del modelo tiene tope de 32 MB: las versiones nuevas van en modelo_medias.json y el visor
-# lo baja recien cuando se elige una de esas
-APARTE = ('media_baja', 'media_enrollada', 'media_caida')
+# (22/12, "mas versiones de medias") el archivo del modelo tiene tope de 32 MB: cada media, menos la corta (la del arranque), va en su
+# propio archivo de 3 MB y el visor lo baja recien cuando se elige
+APARTE = tuple(k for k in parts if k.startswith('media_') and k != 'media_corta')
 import base64
 def empacar(cuales, archivo):
   blob = bytearray(); meta = {}
@@ -232,7 +262,7 @@ def empacar(cuales, archivo):
     meta[nm] = e
   json.dump({'partes': meta, 'datos': base64.b64encode(bytes(blob)).decode()}, open(O + archivo, 'w')); print(archivo, '%.1f MB' % (os.path.getsize(O + archivo) / 1e6))   # base64: el visor publicado no sirve .bin
 empacar({k: v for k, v in parts.items() if k not in APARTE}, 'modelo_datos.json')
-empacar({k: v for k, v in parts.items() if k in APARTE}, 'modelo_medias.json')
+for k in APARTE: empacar({k: parts[k]}, k + '.json')
 # animaciones del juego (clips de partido) sobre esa lista de huesos
 CL = os.environ.get('CLIPS', '/home/user/w/anim/clips')
 # (19/12 20:56, Agustin: "podrias incluir mas animaciones gani para probar") clips de partido: tiro, pase, control, gambeta, cabezazo,

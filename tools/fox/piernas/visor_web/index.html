@@ -236,8 +236,10 @@ html.movil canvas { cursor: default; }
         <details style="margin:2px 0 6px"><summary style="font-size:13px">Marcar músculo por músculo</summary><div class="grupo" id="musgan" style="padding-top:8px"></div></details>
         <div class="fila"><label class="rotulo" for="pro" title="Músculos que no tocan la piel y empujan a los de arriba cuando trabajan: vasto intermedio, aductor mayor, semimembranoso, cabeza corta del bíceps, poplíteo, tibial posterior y flexores, extensor del dedo gordo. Y cuatro que faltaban: tensor de la fascia lata, aductor largo y pectíneo, glúteo mayor (la parte que baja al muslo) y peroneo corto. Doble clic: 100">Músculos profundos</label><output id="pro-v">100 %</output></div>
         <input type="range" id="pro" min="0" max="200" value="100">
-        <div class="fila"><label class="rotulo" for="rebote">Rebote muscular al pisar</label><output id="rebote-v">100 %</output></div>
+        <div class="fila"><label class="rotulo" for="rebote">Rebote muscular al moverse</label><output id="rebote-v">100 %</output></div>
         <input type="range" id="rebote" min="0" max="300" value="100">
+        <div class="fila"><label class="rotulo" for="golpe" title="La sacudida de la carne cuando el pie, la rodilla o el muslo pegan contra el piso">Golpe al tocar el piso</label><output id="golpe-v">100 %</output></div>
+        <input type="range" id="golpe" min="0" max="300" value="100">
       </div>
       <div>
         <div class="fila"><label class="rotulo" for="arr">Arrugas (rodilla y medias)</label><output id="arr-v">100 %</output></div>
@@ -258,9 +260,13 @@ html.movil canvas { cursor: default; }
         <label><input type="radio" name="media" id="media-larga" value="media_larga"><span>Larga</span></label>
         <label><input type="radio" name="media" id="media-corta-can" value="media_corta_canillera"><span>Corta con canillera</span></label>
         <label><input type="radio" name="media" id="media-normal-cortes" value="media_normal_cortes"><span>Normal con cortes atrás</span></label>
-        <label><input type="radio" name="media" id="media-baja" value="media_baja"><span>Baja (tobillera)</span></label>
+        <label><input type="radio" name="media" id="media-baja" value="media_baja"><span>Baja</span></label>
+        <label><input type="radio" name="media" id="media-tobillera" value="media_tobillera"><span>Tobillera</span></label>
         <label><input type="radio" name="media" id="media-enrollada" value="media_enrollada"><span>Corta enrollada</span></label>
         <label><input type="radio" name="media" id="media-caida" value="media_caida"><span>Caída y arrugada</span></label>
+        <label><input type="radio" name="media" id="media-pantorrilla" value="media_pantorrilla"><span>Media pantorrilla</span></label>
+        <label><input type="radio" name="media" id="media-doblada" value="media_doblada"><span>Puño doblado</span></label>
+        <label><input type="radio" name="media" id="media-cuatro" value="media_normal_cuatro"><span>Normal con cuatro agujeros</span></label>
       </div>
       <div>
         <label class="check"><input type="checkbox" id="cinta-a"> Cinta bajo el puño</label>
@@ -437,11 +443,11 @@ const cv = document.getElementById('c');
 const gl = cv.getContext('webgl2', {antialias: true, alpha: false});
 const $ = id => document.getElementById(id);
 const VS = `#version 300 es
-layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aT; layout(location=3) in vec3 aB; layout(location=4) in vec2 aUV;
+layout(location=0) in vec3 aP0; layout(location=1) in vec3 aN0; layout(location=2) in vec3 aT; layout(location=3) in vec3 aB; layout(location=4) in vec2 aUV;
 layout(location=5) in vec4 aI; layout(location=6) in vec4 aW; layout(location=15) in vec2 aUV2;
 layout(location=7) in vec3 aD0; layout(location=8) in vec3 aD1; layout(location=9) in vec3 aD2; layout(location=10) in vec3 aD3;
 layout(location=11) in vec3 aE0; layout(location=12) in vec3 aE1; layout(location=13) in vec3 aE2; layout(location=14) in vec3 aE3;
-uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uGrasa; uniform float uShortOn; uniform float uTam; uniform vec4 uTamZ; uniform vec4 uForm; uniform vec3 uCinta; uniform float uGraL[16]; uniform float uGraR[16]; uniform float uMusY[16]; uniform float uMusL[16]; uniform float uMusR[16]; uniform vec3 uJigL[16]; uniform vec3 uJigR[16]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform int uEsMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
+uniform mat4 uVP; uniform int uHueso; uniform int uMorph; uniform int uSG; uniform highp sampler2D tSG; uniform float uGrasa; uniform float uShortOn; uniform float uTam; uniform vec4 uTamZ; uniform vec4 uForm; uniform vec3 uCinta; uniform float uGraL[16]; uniform float uGraR[16]; uniform float uMusY[16]; uniform float uMusL[16]; uniform float uMusR[16]; uniform vec4 uJigL[16]; uniform vec4 uJigR[16]; uniform vec3 uActJL; uniform vec3 uActJR; uniform float uMedia; uniform float uHundir; uniform int uEsMedia; uniform vec2 uFlex; uniform int uCont; uniform vec4 uActL; uniform vec4 uActR; uniform vec2 uAdu; uniform highp sampler2D tHuesos;
 out vec3 vP; out vec3 vN; out vec3 vT; out vec3 vB; out vec2 vUV; out vec2 vUV2; out float vTen; out float vEsf; out vec3 vWc; out vec3 vR; out float vMov; out vec3 vJig; out vec2 vZW; out vec2 vGro; out vec2 vPick; flat out float vPickM; out float vSel; uniform int uSelK; uniform vec3 uSelZ; uniform vec3 uCam;
 // (21/12 22:05, Agustin: "los musculos tienen mas grupos de musculos por debajo y de nervios eso tambien deberias tenerlo en cuenta")
 // CAPA PROFUNDA: los musculos que no tocan la piel pero empujan a los de arriba cuando trabajan. No llevan datos por vertice: son
@@ -476,6 +482,11 @@ vec3 forma(vec3 d, float y, float sx){
 vec4 sg(int k){ int t = gl_VertexID * 33 + k; return texelFetch(tSG, ivec2(t % 2048, t / 2048), 0); }
 vec3 pal(float i){ return 0.5 + 0.5*cos(6.2831*(fract(i*0.6180339) + vec3(0.0, 0.33, 0.67))); }
 void main(){
+  // (22/12 08:02, Agustin: "podes revisar las medias y huecos que pasan en algunos tipos de piernas") ANCLA: la media y la canillera no
+  // traen formas (aD0..aE3 libres): aD0 / aD1 = punto y normal de la piel que tienen debajo. Todas las cuentas de abajo se hacen con ese
+  // punto, igual que la piel, y al final se suma la separacion de reposo. Antes se hacian en la tela: en el borde doblado del puno la
+  // normal mira hacia adentro y donde la piel se hundia la tela se abria (boca abierta 18 a 21 mm con la rodilla doblada).
+  bool anc = uEsMedia == 1; vec3 aP = anc ? aD0 : aP0, aN = anc ? aD1 : aN0;
   vec3 p = aP, n = aN; vTen = 0.0; vEsf = 0.0;
   if (uMorph==1) {                       // blendshapes por grupo muscular: cuadriceps, isquios, gemelo (cada pierna con su activacion)
     vec4 a = aP.x > 0.0 ? uActL : uActR;      // cuadriceps, isquios, gemelo, canilla; arriba de la rodilla el cuarto es aductores
@@ -483,7 +494,9 @@ void main(){
     p += a.x*aD0 + a.y*aD1 + a.z*aD2 + a.w*aD3; n = normalize(n + a.x*aE0 + a.y*aE1 + a.z*aE2 + a.w*aE3);
     vTen = clamp(0.45 * max(max(a.x, a.y), max(a.z, a.w)) + dot(a, vec4(length(aD0), length(aD1), length(aD2), length(aD3))) / 0.004, 0.0, 1.0);   // venas y tendones: donde el musculo empuja
   }
-  vR = aP; vec3 jw = vec3(0.0); vGro = vec2(0.0); vPick = vec2(0.0); vPickM = 0.0; vSel = 0.0; vPro = 0.0; vNer = vec3(0.0);
+  // la forma por grupo de la piel tambien empuja en los ultimos centimetros bajo el borde: la media la sigue (aD2, aD3, aE0, aE1 = grupos 0 a 3)
+  if (anc) { vec4 a = aP.x > 0.0 ? uActL : uActR; if (aP.y >= 0.52) a.w = aP.x > 0.0 ? uAdu.x : uAdu.y; p += a.x*aD2 + a.y*aD3 + a.z*aE0 + a.w*aE1; }
+  vR = aP0; vec3 jw = vec3(0.0); vGro = vec2(0.0); vPick = vec2(0.0); vPickM = 0.0; vSel = 0.0; vPro = 0.0; vNer = vec3(0.0);
   if (uSG==1) {                          // musculos por separado (empuje + normal) y rebote de la carne al pisar
     bool L = aP.x > 0.0; float mt = 0.0, gro = 0.0;
     float fm = 1.0;   // (21/12 08:30, Agustin: "estaba bien que se infle quiza habia que hacer la media un poco mas grande") el musculo empuja tambien bajo la media y la media copia el empuje de la piel de abajo (sus datos SG salen del vertice de pierna mas cercano)
@@ -510,11 +523,11 @@ void main(){
     { int km = -1; float lm = 0.00008; for (int k = 0; k < 16; k++) if (lk[k] > lm) { lm = lk[k]; km = k; }
       vPick = vec2(aP.y, 0.5); vPickM = float(km + 1);
       if (uSelZ.z > 0.5) vSel = max(0.55 * smoothstep(uSelZ.x - 0.012, uSelZ.x + 0.012, aP.y) * (1.0 - smoothstep(uSelZ.y - 0.012, uSelZ.y + 0.012, aP.y)), uSelK >= 0 ? smoothstep(0.0002, 0.0016, lk[uSelK]) : 0.0); }
-    vec3 jm = sg(32).xyz * fm; float jt = max(jm.x, max(jm.y, jm.z)), den = sl + 0.0006; vec3 jp = vec3(0.0);
-    for (int k = 0; k < 16; k++) jp += (lk[k] / den) * (L ? uJigL[k] : uJigR[k]);
+    vec3 jm = sg(32).xyz * fm; float jt = max(jm.x, max(jm.y, jm.z)), den = sl + 0.0006, amon = 0.0; vec3 jp = vec3(0.0);
+    for (int k = 0; k < 16; k++) { vec4 jk = L ? uJigL[k] : uJigR[k]; jp += (lk[k] / den) * jk.xyz; amon -= (lk[k] / den) * jk.w * clamp((aP.y - uMusY[k]) / 0.075, -1.0, 1.0); }
     vec3 gG, gQ, gH;
-    if (L) { gG = (uJigL[6] + uJigL[7] + uJigL[8]) / 3.0; gQ = (uJigL[0] + uJigL[1] + uJigL[2]) / 3.0; gH = (uJigL[4] + uJigL[5] + uJigL[11]) / 3.0; }
-    else   { gG = (uJigR[6] + uJigR[7] + uJigR[8]) / 3.0; gQ = (uJigR[0] + uJigR[1] + uJigR[2]) / 3.0; gH = (uJigR[4] + uJigR[5] + uJigR[11]) / 3.0; }
+    if (L) { gG = (uJigL[6] + uJigL[7] + uJigL[8]).xyz / 3.0; gQ = (uJigL[0] + uJigL[1] + uJigL[2]).xyz / 3.0; gH = (uJigL[4] + uJigL[5] + uJigL[11]).xyz / 3.0; }
+    else   { gG = (uJigR[6] + uJigR[7] + uJigR[8]).xyz / 3.0; gQ = (uJigR[0] + uJigR[1] + uJigR[2]).xyz / 3.0; gH = (uJigR[4] + uJigR[5] + uJigR[11]).xyz / 3.0; }
     jw = jt * jp + (0.0006 / den) * jt * (jm.x * gG + jm.y * gQ + jm.z * gH) / max(jm.x + jm.y + jm.z, 0.0001);
     // (21/12 07:48, Agustin: "la 7 ... aprete mas mientras la mas baja suelta mas", "la inercia deberia cambiar dependiendo la altura de la
     // media") la media aprieta la carne: bajo la tela el rebote baja (35 % la corta, 55 % la larga), piel y media por igual. Con el
@@ -528,6 +541,8 @@ void main(){
         for (int k = 0; k < 11; k++) { float a = (L ? uProL[k] : uProR[k]) * fm; if (a <= 0.0) continue; vec4 q = PRO_A[k]; vec2 w = PRO_B[k];
           float dp = abs(ph - q.z); dp = min(dp, 360.0 - dp);
           pr += a * w.y * smoothstep(q.x, q.x + q.w, aP.y) * (1.0 - smoothstep(q.y - q.w, q.y, aP.y)) * exp(-(dp / w.x) * (dp / w.x)); }
+        // al pisar la carne baja y se amontona del lado de abajo del vientre (y del de arriba cuando vuelve): engorda hasta 5 mm de un lado y afina del otro
+        p += dr * clamp(amon * 0.42, -0.0045, 0.0055) * jt * fm * smoothstep(0.13, 0.20, aP.y);
         p += dr * pr * (uEsMedia == 1 ? 1.12 : 1.0); gro += pr; vPro = pr / 0.0025; }      // la media se despega igual que con los de arriba
       float gfa = uGrasa * 0.0040 * clamp(0.35 + jt, 0.0, 1.0) * fm * smoothstep(0.13, 0.20, aP.y), gta = uTam * smoothstep(0.125, 0.215, aP.y) * (1.0 - smoothstep(0.925, 0.962, aP.y))
         // (21/12 21:04, Agustin: "en los sliders de tamaño y grupos tenemos que sumar mas opciones") tamano por zona: tobillo, pantorrilla, rodilla, muslo
@@ -577,6 +592,10 @@ void main(){
   // la cinta aprieta: 1.4 mm bajo la venda y un rollito arriba y abajo (piel y media por igual, no se atraviesan)
   if (uSG == 1) for (int q = 0; q < 2; q++) { float yc = q == 0 ? uCinta.x : uCinta.y; if (yc <= 0.0) continue; float d = (aP.y - yc) / 0.0125, e = (abs(aP.y - yc) - 0.021) / 0.007; if (uEsMedia == 0) { d *= 0.62; e *= 1.0; } p += n * (uEsMedia == 1 ? -0.0011 * exp(-d * d * d * d) + 0.0008 * exp(-e * e) : -0.0026 * exp(-d * d * d * d)); }      // la piel tiene menos anillos que la tela: se hunde mas ancho y mas hondo para no asomar en el borde de la cinta
   if (uSG == 1 && uMedia > 0.0) { float d1 = (aP.y - (uMedia - 0.012)) / 0.007, d2 = (aP.y - (uMedia + 0.007)) / 0.008; p += n * (-0.0012 * exp(-d1 * d1) + 0.0007 * exp(-d2 * d2)); }
+  // (22/12 08:02) la piel tapada por la media se hunde 6 mm (desde 3.5 cm bajo el borde): al doblar la rodilla la piel de la corva cruzaba la
+  // tela en las puntas del pliegue (rayitas en la media larga). Con cortes no se hunde, porque ahi la piel se ve.
+  if (uSG == 1 && uEsMedia == 0 && uMedia > 0.0) p -= n * uHundir * (1.0 - smoothstep(uMedia - 0.035, uMedia - 0.018, aP.y)) * smoothstep(0.110, 0.135, aP.y);
+  if (anc) { p += aP0 - aP; n = normalize(aN0 + n - aN); }
   vec3 sp = vec3(0.0), sn = vec3(0.0), st = vec3(0.0), sb = vec3(0.0); vWc = vec3(0.0); float wsel = 0.0;
   for (int j = 0; j < 4; j++) {
     float w = aW[j]; if (w <= 0.0) continue; int b = int(aI[j] + 0.5) * 3;
@@ -594,7 +613,7 @@ void main(){
     vMov += w * length(pj - sp); }
   if (uHueso >= 0) vWc = wsel <= 0.0 ? vec3(0.05, 0.07, 0.22) : clamp(vec3(1.5 - abs(4.0*wsel - 3.0), 1.5 - abs(4.0*wsel - 2.0), 1.5 - abs(4.0*wsel - 1.0)), 0.0, 1.0);
   if (uEsMedia == 1 && uMedia > 0.0) {   // (21/12 07:48, Agustin: "agregarle un poco de movimiento a la media sin caerse") la tela del puno
-    float cu = smoothstep(uMedia - 0.085, uMedia - 0.010, aP.y);   // y la canilla siguen el rebote de la carne de abajo; el puno, que no esta pegado, se mueve un 70 % mas
+    float cu = smoothstep(uMedia - 0.085, uMedia - 0.010, aP0.y);   // y la canilla siguen el rebote de la carne de abajo; el puno, que no esta pegado, se mueve un 70 % mas
     // (21/12 20:06, Agustin: "revisa las medias con distintas poses") con el rebote nuevo el 70 % de mas metia el puno adentro de
     // la piel del lado contrario al golpe (media corta, caida rodando): lo de mas solo vale hacia afuera o de costado, nunca hacia la pierna
     vec3 ex = 0.4 * cu * jw, nn = normalize(sn); float haciaAdentro = min(dot(ex, nn), 0.0);
@@ -1192,13 +1211,13 @@ let sucio = true, partes = null, T = null, P = null, U = null, anim = null, texH
 const FABRICA = {sss: 1, tras: 1, rel: 1, brillo: 1, rug: 1, sudor: 0, gotas: 0.6, gros: 1, forma: 1, formaR: 0.35, barro: 0, barroH: 0.4, pasto: 0, herida: 0, expo: 1, pelusa: 0.6, tejido: 1, tono: 0, sombra: 1};
 // (22/12 01:21, Agustin: "ademas incluye mas versiones de medias") alto del borde de cada una, para el rebote, la suciedad y la cinta
 let mediaPedida = null, traerMedia = () => Promise.resolve();
-const ALTO_MEDIA = {media_corta: 0.300, media_corta_canillera: 0.300, media_normal: 0.480, media_normal_cortes: 0.480, media_larga: 0.625, media_baja: 0.225, media_enrollada: 0.268, media_caida: 0.355};
+const ALTO_MEDIA = {media_corta: 0.300, media_corta_canillera: 0.300, media_normal: 0.480, media_normal_cortes: 0.480, media_larga: 0.625, media_baja: 0.225, media_enrollada: 0.268, media_caida: 0.355, media_tobillera: 0.176, media_pantorrilla: 0.390, media_doblada: 0.418, media_normal_cuatro: 0.480};
 const altoMedia = () => ALTO_MEDIA[est.media] || 0;
 // cinta y corte: x = alto de la cinta de arriba (bajo el puno), y = cinta del tobillo, z = donde se corta la media (abajo va la antideslizante)
 const cintas = () => { const h = altoMedia(), L = {media_normal: 0.401, media_normal_cortes: 0.4135, media_larga: 0.470, media_caida: 0.277, media_corta: 0.252, media_corta_canillera: 0.252}[est.media] || 0; return h ? [est.cintaA ? L : 0, est.cintaT ? 0.148 : 0, est.cortada ? 0.166 : 0] : [0, 0, 0]; };
-const mediaBase = () => ({media_corta_canillera: 'media_corta', media_normal_cortes: 'media_normal', media_baja: 'media_corta', media_enrollada: 'media_corta', media_caida: 'media_normal'})[est.media] || est.media;   // variantes: mismo largo para los musculos de la pierna
+const mediaBase = () => ({media_corta_canillera: 'media_corta', media_normal_cortes: 'media_normal', media_baja: 'media_corta', media_enrollada: 'media_corta', media_caida: 'media_normal', media_tobillera: 'media_corta', media_pantorrilla: 'media_corta', media_doblada: 'media_normal', media_normal_cuatro: 'media_normal'})[est.media] || est.media;   // variantes: mismo largo para los musculos de la pierna
 const est = {pielN: 0, pielM: 0, pielS: 0, pielB: 0, pielZ: 0.6, forma: [0, 0, 0, 0], canH: 0.5, canD: 0.35, canX: 1, media: 'media_corta', kit: 'arg', short: true, shortExe: true, botin: true, torso: false, camiseta: true, zona: 'todo', venas: 0.68, modo: 0, malla: false, solomalla: false,
-  hueso: -1, esf: true, mov: true, grasa: 0, rebote: 1, arr: 1, lig: 1, seguir: true, tonoP: 3, mus: new Array(NM).fill(0), musMan: false, clip: '', vel: 1, t: 0, pausa: false, auto: true, act: [0, 0, 0, 0, 0], sin: true, fuerza: 1, actL: [0, 0, 0, 0, 0], actR: [0, 0, 0, 0, 0],
+  hueso: -1, esf: true, mov: true, grasa: 0, rebote: 1, golpe: 1, arr: 1, lig: 1, seguir: true, tonoP: 3, mus: new Array(NM).fill(0), musMan: false, clip: '', vel: 1, t: 0, pausa: false, auto: true, act: [0, 0, 0, 0, 0], sin: true, fuerza: 1, actL: [0, 0, 0, 0, 0], actR: [0, 0, 0, 0, 0],
   luz: {giro: -55, alto: 38, fuerza: 1, amb: 1, relleno: 1, camara: true}, ...FABRICA};
 async function main() {
   if (!gl) { $('carga').textContent = 'Este navegador no tiene WebGL 2.'; return; }
@@ -1208,7 +1227,7 @@ async function main() {
   const bin = Uint8Array.from(atob(mj.datos), c => c.charCodeAt(0)).buffer;   // la geometria va en base64 dentro del json
   P = prog(VS, FS); partes = {}; U = {};
   PS = prog(VS, '#version 300 es\nprecision highp float; in vec3 vP; out vec4 o; void main(){ o = vec4(1.0); }'); US = {};
-  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uFlex', 'uCont', 'uEsMedia', 'uEsShort', 'uGrasa', 'uShortOn', 'uTam', 'uTamZ', 'uForm', 'uCinta', 'uSelK', 'uSelZ', 'uProL', 'uProR', 'uGraL', 'uGraR', 'uMusY']) US[n] = gl.getUniformLocation(PS, n);
+  for (const n of ['uVP', 'uMorph', 'uActL', 'uActR', 'uAdu', 'tHuesos', 'uHueso', 'uSG', 'tSG', 'uMusL', 'uMusR', 'uJigL', 'uJigR', 'uActJL', 'uActJR', 'uMedia', 'uHundir', 'uFlex', 'uCont', 'uEsMedia', 'uEsShort', 'uGrasa', 'uShortOn', 'uTam', 'uTamZ', 'uForm', 'uCinta', 'uSelK', 'uSelZ', 'uProL', 'uProR', 'uGraL', 'uGraR', 'uMusY']) US[n] = gl.getUniformLocation(PS, n);
   texSombra = gl.createTexture(); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 2048, 2048, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1231,6 +1250,8 @@ async function main() {
     buf('W', Uint8Array); gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, 0, 0);
     // blendshapes por grupo: un juego por largo de media (bajo la media el musculo no empuja, igual que en el juego)
     let formas = null;
+    if (m.AP !== undefined) { buf('AP'); gl.enableVertexAttribArray(7); gl.vertexAttribPointer(7, 3, gl.FLOAT, false, 0, 0); buf('AN', Uint16Array); gl.enableVertexAttribArray(8); gl.vertexAttribPointer(8, 3, gl.HALF_FLOAT, false, 0, 0);
+      for (let g = 0; g < 4; g++) { buf('G' + g, Uint16Array); gl.enableVertexAttribArray(9 + g); gl.vertexAttribPointer(9 + g, 3, gl.HALF_FLOAT, false, 0, 0); } }      // ancla en la piel (media y canillera): punto, normal y forma por grupo
     if (m.D0 !== undefined) {
       const juego = s => ['D0','D1','D2','D3','E0','E1','E2','E3'].map(k => buf(k + s, Uint16Array));
       formas = {'': juego(''), media_normal: juego('m'), media_larga: juego('l')}; formas.media_corta = formas[''];
@@ -1253,8 +1274,8 @@ async function main() {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bindVertexArray(null);
     partes[nombre] = {vao, n: m.ni, ib, lb, nl: lin.length, morph: !!formas, formas, sg: m.SG !== undefined, tsg: m.SG !== undefined ? tsg : null, uv2: m.UV2 !== undefined};
   } };
-  subir(meta, bin); let bajando = null;
-  traerMedia = nombre => partes[nombre] || !nombre ? Promise.resolve() : (bajando = bajando || fetch('modelo_medias.json').then(r => r.json()).then(j => subir(j.partes, Uint8Array.from(atob(j.datos), c => c.charCodeAt(0)).buffer)));
+  subir(meta, bin); const bajando = {};
+  traerMedia = nombre => partes[nombre] || !nombre || nombre === 'sin' || !ALTO_MEDIA[nombre] ? Promise.resolve() : (bajando[nombre] = bajando[nombre] || fetch(nombre + '.json').then(r => r.json()).then(j => subir(j.partes, Uint8Array.from(atob(j.datos), c => c.charCodeAt(0)).buffer)).catch(e => { delete bajando[nombre]; throw e; }));
   // huesos: una textura de 3 texeles por hueso (filas de la matriz 3x4), se reescribe en cada cuadro
   anim = aj; anim.nb = aj.huesos.length;
   for (const c of Object.values(anim.clips)) { c.M = new Float32Array(c.M); if (c.MS) c.MS = new Float32Array(c.MS); c.act = c.act.map(a => new Float32Array(a)); }
@@ -1432,7 +1453,21 @@ function dinamica(nombre) {
     for (const v of pie[s].tal) piso = Math.min(piso, v[1]); }
   piso = Math.max(-0.06, Math.min(0.08, piso));
   const cont = {}; for (const s of ['l', 'r']) cont[s] = vuelta1(pie[s].tal.map((t, i) => 1 - ss(0.015, 0.055, Math.min(t[1], pie[s].pun[i][1]) - piso)), 5);
-  const sal = {cic, NF, l: null, r: null};
+  // (22/12 08:04, Agustin: "no noto cuando toque el suelo esa inercia") GOLPE CONTRA EL PISO. Las animaciones van a 30 cuadros por segundo
+  // y el frenazo del pie dura 10 a 20 ms: entre dos cuadros se pierde, y la carne casi no se enteraba (2 mm al trotar). Ahora se busca
+  // cada golpe (pie, y tambien rodilla, canilla, muslo o cadera en las caidas y barridas), se mide cuanta velocidad perdio ahi el hueso y
+  // la carne se queda con esa velocidad: sigue de largo hacia el piso y vuelve. El golpe sube: primero pantorrilla, despues muslo.
+  const golpes = {l: [], r: []}, ms = v => Math.max(1, Math.round(v / 1000 / dt)), vel = (q, a, b) => { const A = q[ix(a)], B = q[ix(b)], t = (b - a) * dt; return A.map((v, d) => (B[d] - v) / t); };
+  const buscar = (s, q, alto, pie_, zona) => { const h = q.map(alto); let ult = -1e9;
+    for (let i = cic ? 0 : ms(70); i < (cic ? NF : NF - ms(70)); i++) { if (!(h[i] <= 0.030 && h[ix(i - 1)] > 0.030) || i - ult < ms(140)) continue;
+      let c = i, mj = -1e9; for (let j = i - ms(20); j <= i + ms(70); j++) { const a = h[ix(j - ms(12))] - 2*h[ix(j)] + h[ix(j + ms(12))]; if (a > mj) { mj = a; c = j; } }      // el momento del frenazo
+      const a = vel(q, c - ms(60), c - ms(12)), b = vel(q, c + ms(12), c + ms(60)), dv = a.map((v, d) => v - b[d]); if (dv[1] > -0.20) continue;
+      dv[0] *= 0.5; dv[2] *= 0.5; const n = Math.hypot(...dv), k = Math.min(1, 3.5 / n); const g = {i: c, dv: dv.map(v => v*k), n: n*k, pie: pie_, zona}; ult = i;
+      const o = pie_ ? golpes[s].findIndex(e => e.pie && Math.abs(e.i - c) < ms(170)) : -1; if (o < 0) golpes[s].push(g); else if (g.n > golpes[s][o].n) golpes[s][o] = g; } };      // talon y punta del mismo paso: queda el mas fuerte
+  let bajo = 1; for (const s of ['l', 'r']) for (const q of ['tal', 'pun']) for (const v of pie[s][q]) bajo = Math.min(bajo, v[1]); bajo = Math.max(-0.06, Math.min(0.08, bajo));
+  for (const s of ['l', 'r']) { const x = s === 'l' ? 1 : -1; for (const q of ['tal', 'pun']) buscar(s, pie[s][q], v => v[1] - bajo, true, null);
+    ZON.forEach(([, hb, px, py, pz]) => { if (hb.includes('foot')) return; buscar(s, suave(lee(H(hb + s), [px * x, py, pz]), 0.6), q => q[1] - piso - 0.03, false, [hb.includes('leg') ? 1 : 0, px * x, py, pz]); }); }
+  const sal = {cic, NF, l: null, r: null, golpes, piso};
   for (const s of ['l', 'r']) {
     const x_ = s === 'l' ? 1 : -1, hM = H('sk_thigh_' + s), hP = H('sk_leg_' + s), B = k => [x_*BIND[k][0], BIND[k][1], BIND[k][2]], mz = (a, b, t) => a.map((v, d) => v + t*(b[d]-v));
     const jC = suave(lee(hM, B('cad')), 0.75), jR = suave(lee(hM, B('rod')), 0.75), jT = suave(lee(hP, B('tob')), 0.75);
@@ -1487,6 +1522,20 @@ function dinamica(nombre) {
     // carne: 12 masas con resorte; tambien siente el peso (cuelga hacia abajo cuando la pierna se acuesta)
     const pt = MASAS.map(([hu, t, dx, dz]) => { const a = hu ? BIND.rod : BIND.cad, b = hu ? BIND.tob : BIND.rod; const q = suave(lee(hu ? hP : hM, [x_*(a[0]+t*(b[0]-a[0])+dx), a[1]+t*(b[1]-a[1]), a[2]+t*(b[2]-a[2])+dz]), 0.75); return acel(q); });
     const vert = h => suave(Array.from({length: N}, (_, f) => { const M = c.M, i = f*nb + h; return [M[i+1], M[i+5], M[i+9]]; }), 0.75), vM = vert(hM), vP = vert(hP);
+    // cada golpe pone a vibrar la carne aparte del vaiven de la carrera (si no, al correr el vaiven ya esta en su tope y la pisada no se
+    // distingue): un resorte por masa, poco amortiguado (3 o 4 rebotes que se van en 0.35 s), que arranca con la velocidad que perdio el
+    // hueso. La velocidad se comprime (caminar 0.5 m/s da 4 a 5 mm, caer de un salto 2 m/s da 12 a 14) y una zona que pega varias veces en
+    // el mismo golpe cuenta una sola, la mas fuerte. La sacudida tarda en subir: 6 ms al tobillo, 30 a 45 ms al muslo.
+    const jgo = new Float32Array(NF * NM * 3);
+    for (let k = 0; k < NM; k++) { const m = MASAS[k], a = m[0] ? BIND.rod : BIND.cad, b = m[0] ? BIND.tob : BIND.rod, my = a[1] + m[1]*(b[1]-a[1]);
+      const L_ = golpes[s].map(g => { let w, ret; if (g.pie) { w = m[0] ? 1.0 : 0.72; ret = 0.006 + 0.050 * Math.max(0, my - 0.10); } else { const d = Math.abs(my - g.zona[2]); w = (m[0] === g.zona[0] ? 1 : 0.55) * Math.exp(-(d/0.20)*(d/0.20)); ret = 0.05 * d; }
+        const u = [g.dv[0], g.dv[1]*1.6, g.dv[2]], n = Math.hypot(...u) || 1; return {t: g.i*dt + ret, f: w * 1.10 * Math.tanh(g.n/1.5), u: u.map(v => v/n)}; });
+      const W = 2*Math.PI*m[4]*0.92, z = 0.15, Wd = W*Math.sqrt(1 - z*z);
+      for (const e of L_) { if (e.f < 0.03 || L_.some(o => o !== e && Math.abs(o.t - e.t) < 0.12 && (o.f > e.f || (o.f === e.f && L_.indexOf(o) < L_.indexOf(e))))) continue;
+        const i0 = Math.ceil(e.t/dt), M_ = Math.round(0.6/dt), hu = m[0] ? vP : vM;
+        for (let q = 0; q < M_; q++) { let i = i0 + q; if (cic) i = ((i % NF) + NF) % NF; else if (i < 0 || i >= NF) continue;
+          const t = i0*dt - e.t + q*dt, y = e.f / Wd * Math.exp(-z*W*t) * Math.sin(Wd*t) * (1 - 0.28*Math.min(1, act[k][i])) * (0.55 + 0.45*BLANDO[k]) * Math.max(0.5, 1 + 0.5*gr), v = hu[i], al = dot(e.u, v) * 0.35;
+          for (let d = 0; d < 3; d++) jgo[i*NM*3 + k*3 + d] += y * (e.u[d] - al*v[d]); } } }
     const jig = new Float32Array(NF * NM * 3), x = MASAS.map(() => [0,0,0]), xv = MASAS.map(() => [0,0,0]), SUB = 2, h = dt / SUB, prev = Math.max(NF, Math.round(1.2/dt));
     for (let i = cic ? -prev : -Math.round(0.6/dt); i < NF; i++) { const j = ix(i), gol = cic || i >= 0;
       for (let u = 0; u < SUB; u++) { const xa = x.map(q => q.slice());
@@ -1498,14 +1547,15 @@ function dinamica(nombre) {
       if (i >= 0) for (let k = 0; k < NM; k++) { const v = MASAS[k][0] ? vP[i] : vM[i], al = dot(x[k], v) * 0.75, e_ = lar[k][i], a_ = Math.min(1, act[k][i]), te = (1 - 0.50 * a_) * (1 + 0.30 * Math.max(0, -e_) * (1 - a_)) * (1 - 0.30 * Math.max(0, e_)); for (let d = 0; d < 3; d++) jig[i*NM*3 + k*3 + d] = (x[k][d] - al*v[d]) * te * BLANDO[k] * Math.max(0.35, 1 + 0.9*gr); } }
     // esfuerzo de la pierna (para el cartel, el sudor y las venas) y reposo = promedio de 1.2 s
     const ef = new Float32Array(NF); for (let i = 0; i < NF; i++) { const o = act.map(a => a[i]).sort((a, b) => b - a); ef[i] = Math.min(1, (o[0]+o[1]+o[2]+o[3]) / 4); }
-    const em = vuelta1(ef, 0.6/dt); sal[s] = {act, jig, ef, em, ap, rod, cad, tob, lar, aCad, aRod, aTob};
+    const em = vuelta1(ef, 0.6/dt); sal[s] = {act, jgo, vP, vM, jig, ef, em, ap, rod, cad, tob, lar, aCad, aRod, aTob};
   }
   return DIN[clave] = sal;
 }
 function leerDin(nombre, t) {      // estado de las dos piernas en el cuadro t (con decimales)
   const D = dinamica(nombre), u = t * FINO, i0 = Math.floor(u), k = u - i0, a = D.cic ? i0 % D.NF : Math.min(D.NF-1, i0), b = D.cic ? (i0+1) % D.NF : Math.min(D.NF-1, i0+1), m = v => v[a]*(1-k) + v[b]*k, o = {};
   for (const s of ['l', 'r']) { const E = D[s], jig = []; for (let q = 0; q < NM; q++) jig.push([0,1,2].map(d => E.jig[a*NM*3+q*3+d]*(1-k) + E.jig[b*NM*3+q*3+d]*k));
-    const em = m(E.em); o[s] = {mus: E.act.map(m), lar: E.lar.map(m), jig, ef: m(E.ef), reposo: 1 - Math.max(0, Math.min(1, (em - 0.12) / 0.20))}; }
+    const jgo = []; for (let q = 0; q < NM; q++) jgo.push([0,1,2].map(d => E.jgo[a*NM*3+q*3+d]*(1-k) + E.jgo[b*NM*3+q*3+d]*k)); const eje = MASAS.map(h => (h[0] ? E.vP : E.vM)[a]);
+    const em = m(E.em); o[s] = {mus: E.act.map(m), lar: E.lar.map(m), jig, jgo, eje, ef: m(E.ef), reposo: 1 - Math.max(0, Math.min(1, (em - 0.12) / 0.20))}; }
   return o;
 }
 // (19/12 20:49, Agustin: "un rebote muscular") la carne blanda (gemelo, cuadriceps, isquios) es un resorte que sigue al hueso con
@@ -1514,7 +1564,11 @@ function rebote(d) {
   const out = {};
   for (const s of ['l', 'r']) { const e = piernaEstado(s), q = d && d[s]; out[s] = e; e.ef = q ? q.ef : 0; e.reposo = q ? q.reposo : 0;
     const g = 0.66 * est.rebote, T = 0.017;                                          // (21/12 20:42, Agustin: "el rebote muscular no es apreciable deberia ser mas exagerado") el doble de recorrido y tope blando de 17 mm (antes 0.31 y 9 mm)
-    e.jig = q ? q.jig.map(v => { const w = v.map(z => z*g), n = Math.hypot(...w); return n < 1e-7 ? [0, 0, 0] : w.map(z => z * T * Math.tanh(n/T) / n); }) : MASAS.map(() => [0, 0, 0]); }
+    // (22/12 08:04, "no noto cuando toque el suelo esa inercia") al vaiven se le suma el golpe contra el piso, con su propio tope (22 mm los
+    // dos juntos). El cuarto numero es cuanto se corrio la carne a lo largo del hueso: el shader junta el bulto de ese lado (se amontona
+    // abajo cuando baja y arriba cuando vuelve), que es lo que mas se ve de una pisada.
+    const tope = (w, T) => { const n = Math.hypot(...w); return n < 1e-7 ? [0, 0, 0] : w.map(z => z * T * Math.tanh(n/T) / n); };
+    e.jig = q ? q.jig.map((v, k) => { const w = tope(v.map(z => z*g), T), h = q.jgo[k].map(z => z * est.golpe), o = tope(w.map((z, d) => z * (1 - 0.30 * Math.min(1, Math.hypot(...h)/0.008)) + h[d]), 0.022); return [...o, dot(o, q.eje[k])]; }) : MASAS.map(() => [0, 0, 0, 0]); }
   return out;
 }
 // tamano de la pierna, corrimiento del vientre de cada musculo (por pierna) y altura del centro de cada vientre
@@ -1536,7 +1590,7 @@ function musExtra(U_) {
   gl.uniform1fv(U_.uGraL, est.graL ? new Float32Array(est.graL) : z); gl.uniform1fv(U_.uGraR, est.graR ? new Float32Array(est.graR) : z);
   gl.uniform1fv(U_.uMusY, new Float32Array(MASAS.map(m => { const a = m[0] ? BIND.rod : BIND.cad, b = m[0] ? BIND.tob : BIND.rod; return a[1] + m[1] * (b[1] - a[1]); })));
 }
-const jigs = e => new Float32Array(e && Array.isArray(e.jig) && e.jig.length === NM ? e.jig.flat() : NM * 3);
+const jigs = e => new Float32Array(e && Array.isArray(e.jig) && e.jig.length === NM ? e.jig.flat() : NM * 4);
 function dibujar() {
   const dpr = Math.min(window.devicePixelRatio || 1, MOVIL ? 1.5 : 2), w = Math.round(cv.clientWidth*dpr), h = Math.round(cv.clientHeight*dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -1566,11 +1620,11 @@ function dibujar() {
     gl.useProgram(PS); gl.uniformMatrix4fv(US.uVP, false, LVP); gl.uniform1i(US.tHuesos, 5); gl.uniform1i(US.uHueso, -1);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, texHuesos); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.uniform4fv(US.uActL, est.actL.slice(0, 4).map(x => x*f)); gl.uniform4fv(US.uActR, est.actR.slice(0, 4).map(x => x*f)); gl.uniform2f(US.uAdu, est.actL[4]*f, est.actR[4]*f); gl.disable(gl.CULL_FACE);
-    gl.uniform1f(US.uGrasa, est.grasa || 0); gl.uniform1f(US.uShortOn, est.short ? 1 : 0); musExtra(US); gl.uniform1f(US.uMedia, altoMedia()); gl.uniform3fv(US.uCinta, cintas());
+    gl.uniform1f(US.uGrasa, est.grasa || 0); gl.uniform1f(US.uShortOn, est.short ? 1 : 0); musExtra(US); gl.uniform1f(US.uMedia, altoMedia()); gl.uniform1f(US.uHundir, /cortes|cuatro/.test(est.media || '') ? 0 : 0.006); gl.uniform3fv(US.uCinta, cintas());
     { const pe_ = est.pierna; gl.uniform2f(US.uFlex, pe_ ? pe_.l.fl : 0, pe_ ? pe_.r.fl : 0); }
     gl.uniform1i(US.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
     { const pe = est.pierna || {l: {jig: [0,0,0]}, r: {jig: [0,0,0]}}; gl.uniform1fv(US.uMusL, new Float32Array((est.musL || new Array(NM).fill(0)).map(x => x*f))); gl.uniform1fv(US.uMusR, new Float32Array((est.musR || new Array(NM).fill(0)).map(x => x*f)));
-      gl.uniform3fv(US.uJigL, jigs(pe.l)); gl.uniform3fv(US.uJigR, jigs(pe.r)); gl.uniform3fv(US.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(US.uActJR, [est.actR[2], est.actR[0], est.actR[1]]); }
+      gl.uniform4fv(US.uJigL, jigs(pe.l)); gl.uniform4fv(US.uJigR, jigs(pe.r)); gl.uniform3fv(US.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(US.uActJR, [est.actR[2], est.actR[0], est.actR[1]]); }
     for (const [p] of lista) { gl.uniform1i(US.uMorph, p.morph ? 1 : 0); gl.uniform1i(US.uSG, p.sg ? 1 : 0); gl.uniform1i(US.uEsMedia, p.sg && p !== partes.pierna ? 1 : 0); gl.uniform1i(US.uEsShort, p === partes.short ? 1 : 0); if (p.sg) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p.tsg); gl.activeTexture(gl.TEXTURE0); } gl.uniform1i(US.uCont, p === partes.pierna || p === partes[est.media] ? 1 : (p === partes.camiseta ? 2 : 0)); gl.bindVertexArray(p.vao);
       if (p.formas) p.formas[mediaBase()].forEach((b, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(7 + i, 3, gl.HALF_FLOAT, false, 0, 0); });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib); gl.drawElements(gl.TRIANGLES, p.n, gl.UNSIGNED_INT, 0); }
@@ -1588,10 +1642,10 @@ function dibujar() {
   gl.uniform4fv(U.uZonA, SUC.A); gl.uniform4fv(U.uZonB, SUC.B); gl.uniform1f(U.uZonOn, SUC.on ? 1 : 0); gl.uniform1f(U.uRug, est.rug); gl.uniform1f(U.uSudor, est.sudor); gl.uniform1f(U.uGros, est.gros); gl.uniform1f(U.uFormaR, est.formaR); gl.uniform1f(U.uMel, pielMel()); gl.uniform3fv(U.uPielG, pielGan()); gl.uniform1f(U.uPielZ, est.pielZ); gl.uniform1i(U.tG, 8); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.grosor); gl.uniform1i(U.tF, 9); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, T.forma); gl.uniform1f(U.uForma, est.forma * definicion()); gl.uniform1f(U.uGrasa, est.grasa || 0); gl.uniform1f(U.uShortOn, est.short ? 1 : 0); musExtra(U); gl.uniform1f(U.uGotas, est.gotas); gl.uniform1f(U.uBarro, est.barro); gl.uniform1f(U.uBarroH, est.barroH); gl.uniform1f(U.uPasto, est.pasto || 0); gl.uniform1f(U.uHerida, est.herida || 0); gl.uniform1f(U.uExpo, est.expo); gl.uniform1f(U.uAmb, L.amb);
   const f_ = est.fuerza, pe = est.pierna || {l: {fl: 0, tb: 0, jig: [0,0,0]}, r: {fl: 0, tb: 0, jig: [0,0,0]}};
   gl.uniform1fv(U.uMusL, new Float32Array((est.musL || new Array(NM).fill(0)).map(x => x*f_))); gl.uniform1fv(U.uMusR, new Float32Array((est.musR || new Array(NM).fill(0)).map(x => x*f_)));
-  gl.uniform3fv(U.uJigL, jigs(pe.l)); gl.uniform3fv(U.uJigR, jigs(pe.r));
+  gl.uniform4fv(U.uJigL, jigs(pe.l)); gl.uniform4fv(U.uJigR, jigs(pe.r));
   gl.uniform3fv(U.uActJL, [est.actL[2], est.actL[0], est.actL[1]]); gl.uniform3fv(U.uActJR, [est.actR[2], est.actR[0], est.actR[1]]);
   gl.uniform2f(U.uFlex, pe.l.fl, pe.r.fl); gl.uniform2f(U.uTob, pe.l.tb, pe.r.tb); gl.uniform4f(U.uPie, pe.l.pl || 0, pe.r.pl || 0, pe.l.iv || 0, pe.r.iv || 0); gl.uniform4fv(U.uTenL, (est.tenL || est.actL).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform4fv(U.uTenR, (est.tenR || est.actR).slice(0, 4).map(x => Math.min(1.2, x*f_))); gl.uniform1f(U.uArrK, est.arr); gl.uniform1f(U.uLig, est.lig * definicion()); gl.uniform1i(U.uMov, est.mov ? 1 : 0);
-  gl.uniform1f(U.uMedia, altoMedia()); gl.uniform3fv(U.uCinta, cintas());
+  gl.uniform1f(U.uMedia, altoMedia()); gl.uniform1f(U.uHundir, /cortes|cuatro/.test(est.media || '') ? 0 : 0.006); gl.uniform3fv(U.uCinta, cintas());
   gl.uniform1i(U.tSG, 7); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, texSG);
   gl.uniform1i(U.uModo, est.modo); gl.uniform1i(U.uHueso, est.hueso); gl.uniformMatrix4fv(U.uLVP, false, LVP); gl.uniform1i(U.tSh, 6);
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, texSombra);
@@ -1657,7 +1711,7 @@ function controles() {
   $('sin').addEventListener('change', e => { est.sin = e.target.checked; sucio = true; });
   const manual = () => { est.musMan = false; if (est.auto) { est.auto = false; $('auto').checked = false; } };
   [['t-cua', 0], ['t-isq', 1], ['t-gem', 2], ['t-can', 3], ['t-adu', 4]].forEach(([id, g]) => { const al = pc(id, v => { est.act[g] = v/100; }); $(id).addEventListener('input', manual); });
-  pc('grasa', v => { est.grasa = v/100; }); pc('tam', v => { est.tam = v/100; }); est.tamZ = [0, 0, 0, 0]; ['tz-tob', 'tz-pan', 'tz-rod', 'tz-mus'].forEach((id, i) => pc(id, v => { est.tamZ[i] = v/100; })); est.vol = [0, 0, 0, 0]; ['v-cuad', 'v-isq', 'v-gem', 'v-can'].forEach((id, i) => pc(id, v => { est.vol[i] = v/100; })); est.gan = [1, 1, 1, 1]; ['g-cuad', 'g-isq', 'g-gem', 'g-can'].forEach((id, i) => pc(id, v => { est.gan[i] = v/100; })); pc('pro', v => { est.pro = v/100; }); pc('rebote', v => { est.rebote = v/100; }); pc('arr', v => { est.arr = v/100; }); pc('lig', v => { est.lig = v/100; });
+  pc('grasa', v => { est.grasa = v/100; }); pc('tam', v => { est.tam = v/100; }); est.tamZ = [0, 0, 0, 0]; ['tz-tob', 'tz-pan', 'tz-rod', 'tz-mus'].forEach((id, i) => pc(id, v => { est.tamZ[i] = v/100; })); est.vol = [0, 0, 0, 0]; ['v-cuad', 'v-isq', 'v-gem', 'v-can'].forEach((id, i) => pc(id, v => { est.vol[i] = v/100; })); est.gan = [1, 1, 1, 1]; ['g-cuad', 'g-isq', 'g-gem', 'g-can'].forEach((id, i) => pc(id, v => { est.gan[i] = v/100; })); pc('pro', v => { est.pro = v/100; }); pc('rebote', v => { est.rebote = v/100; }); pc('golpe', v => { est.golpe = v/100; }); pc('arr', v => { est.arr = v/100; }); pc('lig', v => { est.lig = v/100; });
   $('esf').addEventListener('change', e => { est.esf = e.target.checked; sucio = true; });
   $('mov').addEventListener('change', e => { est.mov = e.target.checked; sucio = true; });
   est.ganM = MUS.map(() => 1);
