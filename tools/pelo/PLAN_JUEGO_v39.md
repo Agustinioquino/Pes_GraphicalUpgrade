@@ -93,5 +93,17 @@ Verificar decodificando el .ftex final con tools/ojos/ftexio.py (Pillow; etcpak.
 | Foto | 757 supershot.cpp (12 cuadros, Halton, solo partido / repeticion: en el Editar no hay gancho de camara) | subir cuadros; para el Editar hace falta otra via |
 Primero SIEMPRE: CRC de lo vivo contra el repo, interruptor propio por fila (proxima libre 805: pedirla al padre) y, apagado, diferencia CERO entre fotos.
 
+## 9. SEIS PARTES QUE SE REEMPLAZAN (Agustin 21/12 23:04 local, textual: "el sss no se ve tan bien ni toma tantos parametros la pelusa no es igual y el sudor tampoco. los poros tampoco ke gusta como se toman. la sombra del pelo ni el mapa propio")
+Leido como: lo del JUEGO no alcanza frente a la vista previa. MANDA sobre la seccion 8 en estas filas. Cada una con interruptor; apagada = identico a hoy.
+| Parte | Juego hoy (ee523075) | Vista previa | Que se hace |
+| --- | --- | --- | --- |
+| SSS | pes_sss_real: 6 capas de d'Eon, 26 lecturas giradas por pixel y por cuadro (x331), ancho 0.78..1.35 por grosor / curvatura (643) | LAS MISMAS 6 capas y el mismo ancho por zona (SSSJ = 1); la diferencia es lo que entra y lo que se corrige despues: PEN 1.6,1.4,1.3; ROJOTOPE 1.18 / ROJOPISO 1.02 / AZULTOPE 0.95 con la misma luz; ROJOPL; trans por grosor (12..24 mm) con tinte (1, 0.68, 0.44); cavidad_boca antes de difundir; AMBK 2.5 / AMBTIN | mismo perfil; sumar esos datos y topes; de cerca mas lecturas y SIN giro por cuadro |
+| Mapa propio | 1 dds 1024 (0.33 mm / texel): R grosor, G curvatura, B oclusion, A 0.75 (y por el buffer t62 la pelusa en A) | own 1024 + cavidad de la boca, zonas de brillo, aspereza y tono (piel35 / piel36 / piel_detalle) | 2 dds 2048 BC7 (5.6 MB cada uno). A: grosor, curvatura, oclusion, pliegue. B: tono / sangre, brillo, aspereza, propension al sudor. Necesita slot nuevo y otro destino en skinthk.cpp |
+| Poros | 6 mosaicos de 20 mm triplanares (PesTriPores5) | poros_zonas.py: 4096 en la UV comun, un poro a la vez; los mosaicos solo para lineas finas (crepe, labios, cuello) | con el mapa puesto, round / large / forehead = 0; relieve, brillo y Toksvig salen del MISMO mapa |
+| Pelusa | 652: campo de pelos en t62.a que reparte el brillo de contorno en 619b. No sale de la silueta | pelusa18.py: ~40 mil fibras (kind 4 / 5) | van en el modelo con B 61..63 (02f1 / c75f las descartan), solo pasada propia 802 y solo de cerca; 652 y 554 en 0 para esa cara |
+| Sudor | pes_sweat2: celdas y columnas en la UV | sudor37.py + mojado_messi.npz: gota por gota (nace, crece, baja 2.2 / 9 mm/s, camino que se seca) | hornear umbral de nacimiento, altura, fase y tiempo del camino en 2 texturas 2048; sudor.cpp (460..493) sigue dando CUANTO; el tiempo, del reloj del juego (pausa) |
+| Sombra del pelo | DOM 721: RGBA16F 2048 a media resolucion del atlas de 4 cuerpos (caja 2.4 m = 1.17 mm; DOM = 2.34 mm / texel), 4 capas; 32 MB | hair_dom: 0.35 mm / texel, caja 0.42 m | caja propia de la cabeza con hebras: 1024 px / 0.42 m = 0.41 mm, 12 capas (3 RGBA16F = 24 MB); el DOM viejo deja de crearse (-32 MB) si no hay otra cabeza con hebras |
+Memoria: 192 + 22 (mapas propios y sudor) - 32 (DOM viejo) = ~182 MB. ESTIMADO.
+
 ## Puntos sin verificar
 - Costo real en la RTX 4060 de todo lo anterior. - Si el juego acepta iris propio por cara. - Tira de pestanas con caras de area cero. - Slots t libres.
