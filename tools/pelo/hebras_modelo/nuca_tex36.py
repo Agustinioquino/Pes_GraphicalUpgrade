@@ -34,11 +34,13 @@ for uz,ref in ((uc,(Zm>0.14)&(Y>1.735)&(Y<1.750)&(np.abs(X)<0.04)),(u,(Y<PH.NUCA
     O[c][...,:3]=np.clip(Lc*(1-k)+(base+grano)*k,0,255).astype(np.uint8); kt[c]=np.maximum(kt[c],k[...,0]); print('zona: piel de al lado (luz) %.1f, texeles cambiados %d'%(lp,int((k>0.4).sum())))
 # (v36c, Agustin 22:52 local: "a las cejas dale un poco mas del estilo que tenia con la textura ... pero manten la forma") debajo de los pelos vuelve una base pintada marron
 # oscura, pero sale de los pelos mismos (densidad de cada zona, con la cola que se pierde igual que en fisica35_video.py): da cuerpo sin cambiar la forma ni dejar borde.
-CEJA_BASE=float(os.environ.get('CEJA_BASE','0.45'))
+CEJA_BASE=float(os.environ.get('CEJA_BASE','0.38'))
 if CEJA_BASE>0:
     from scipy.spatial import cKDTree
     D_=np.load(os.environ['FILL']); fs=D_['sid']; st=np.flatnonzero(np.r_[True,np.diff(fs)!=0]); nf=(np.r_[st[1:],len(fs)]-st)//2; hs=np.repeat(np.arange(len(st)),nf); V_=sc.V[len(sc.V)-len(fs):]; c_=(V_[0::2]+V_[1::2])/2; q=D_['kind'][st][hs]==2
-    pt=c_[q]; rx=np.abs(c_[st//2,0])[hs][q]; x0,x1=np.percentile(rx,[50,97]); co=np.clip((rx-x0)/(x1-x0),0,1); pe=1-0.55*co*co*(3-2*co); ys,xs=np.nonzero((m>0)&(Y>1.695)&(Y<1.740)&(Zm>0.10)&(np.abs(X)<0.075)); P_=np.c_[X[ys,xs],Y[ys,xs],Zm[ys,xs]]; t_=cKDTree(pt)
+    pt=c_[q]; rx=np.abs(c_[st//2,0])[hs][q]; x0,x1=np.percentile(rx,[50,97]); co=np.clip((rx-x0)/(x1-x0),0,1); pe=1-0.30*co*co*(3-2*co); u_=1-0.45*np.clip((rx-0.040)/0.014,0,1); pt=np.r_[pt,pt+np.c_[u_*0,u_*1.0e-3,u_*0],pt-np.c_[u_*0,u_*1.3e-3,u_*0]]; pe=np.r_[pe,0.7*pe,0.8*pe];      # (v36d) igual de ancha que las cejas dibujadas (CEJA_ANCHO)
+    if 'ceja36' in D_.files: pt=c_[q]; pe=np.ones(len(pt))     # ceja sembrada por ceja_forma36.py: ya tiene su contorno
+    ys,xs=np.nonzero((m>0)&(Y>1.695)&(Y<1.740)&(Zm>0.10)&(np.abs(X)<0.075)); P_=np.c_[X[ys,xs],Y[ys,xs],Zm[ys,xs]]; t_=cKDTree(pt)
     dd,ii=t_.query(P_,k=60,distance_upper_bound=4e-3,workers=-1); w_=np.where(np.isfinite(dd),np.exp(-0.5*(np.minimum(dd,1)/0.7e-3)**2)*np.r_[pe,0][np.minimum(ii,len(pe))],0).sum(1); w_=1-np.exp(-1.1*w_/np.percentile(w_[w_>0.5],70)); w_=np.clip((w_-0.30)/0.45,0,1); w_=w_*w_*(3-2*w_)*0.75;      # solo donde los pelos son tupidos: en el borde no hay base, asi no agranda la ceja
     De=np.zeros((n,n),np.float32); De[ys,xs]=w_; De=G(De,2.0)
     lo=np.where(np.isfinite(dd[:,0]),np.exp(-0.5*(np.minimum(dd[:,0],1)/0.16e-3)**2),0); Pe=np.zeros((n,n),np.float32); Pe[ys,xs]=lo; De=De*(0.62+0.38*np.clip(Pe/max(np.percentile(lo[w_>0.4],85),1e-3),0,1))      # con las vetas de los pelos, no una mancha pareja

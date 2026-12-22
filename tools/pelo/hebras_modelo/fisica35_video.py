@@ -84,6 +84,9 @@ def preparar_escena():
     for a_ in ('gm','gr','gAlb','gN','gC','gH'): setattr(sc,a_,getattr(scL,a_))
 preparar_escena()
 _FD=np.load(FILL); _fs=_FD['sid']; _st=np.flatnonzero(np.r_[True,np.diff(_fs)!=0]); _nf=(np.r_[_st[1:],len(_fs)]-_st)//2; _kf=_FD['kind'][_st]; _o0=len(sc.V)-len(_fs)
+CEJA_MAS=float(os.environ.get('CEJA_MAS','0.9')); CEJA_ANCHO=float(os.environ.get('CEJA_ANCHO','1.6'))*1e-3     # (v36d, Agustin 23:20 local: "le falta ser mas anchas") copias de los pelos de la ceja y cuanto se corren hacia arriba / abajo. Con el relleno de ceja_forma36.py (ceja ya sembrada con el contorno de la textura original) no hacen falta
+CEJA_NUEVA='ceja36' in _FD.files
+if CEJA_NUEVA: CEJA_MAS=0.0
 BOCA_Y=float(os.environ.get('BOCA_Y','1.655'))   # altura de los labios (m, cabeza en reposo)
 class Relleno:
     """pelos quietos (barba, nuca, cejas, pestanas): se mueven solo con la cara (sc.V de este cuadro)"""
@@ -91,19 +94,26 @@ class Relleno:
     def __init__(s,tipos=(0,1,2,3)):
         g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in tipos])
         # (Agustin 19:47 local: "en la barba y cejas?") fotos 2026: menton y perilla tupidos, cachete ralo. Los pelos del menton van dobles, corridos
-        p0=sc.V[_o0+_st[r]]; me=(_kf[r]==0)&(np.abs(p0[:,0])<0.034)&(p0[:,1]<BOCA_Y-0.018); pa_=np.flatnonzero((_kf[r]==1)&(np.abs(p0[:,0])>0.055)&(p0[:,2]>0.06)&(p0[:,1]<1.722)); pa_=np.unique(r[pa_]); r=np.r_[r,r[me],np.tile(pa_,3)]; s.k=_kf[r]; n=len(r); s.extra=(np.arange(n)>=n-int(me.sum())-3*len(pa_))&(np.arange(n)<n-3*len(pa_)); s.puente=np.arange(n)>=n-3*len(pa_); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
+        p0=sc.V[_o0+_st[r]]; me=(_kf[r]==0)&(np.abs(p0[:,0])<0.034)&(p0[:,1]<BOCA_Y-0.018); pa_=np.flatnonzero((_kf[r]==1)&(np.abs(p0[:,0])>0.055)&(p0[:,2]>0.06)&(p0[:,1]<1.722)); pa_=np.unique(r[pa_]); ce_=np.flatnonzero(_kf[r]==2); ce_=r[ce_[g.random(len(ce_))<CEJA_MAS]]; q_=[len(r),int(me.sum()),3*len(pa_),len(ce_)]; r=np.r_[r,r[me],np.tile(pa_,3),ce_]; s.k=_kf[r]; n=len(r)
+        q_=np.repeat(np.arange(4),q_); s.extra=q_==1; s.puente=q_==2; s.ceja2=q_==3; s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
         s.VAL=np.arange(M)[None]<s.nn[:,None]; vv=sc.V; hw=np.linalg.norm(vv[s.ix+1]-vv[s.ix],axis=2)/2; f=np.arange(M)[None]/(s.nn[:,None]-1); hw0=np.where(s.VAL,hw,0).sum(1); s.HW=(hw*(1-0.6*np.clip((f-0.6)/0.4,0,1))*np.exp(g.normal(0,0.25,n))[:,None]*np.where(s.k==1,1/3,1.0)[:,None]).astype(np.float32)
         s.d=(g.normal(size=(n,1,3))*np.where(s.k==1,0.25e-3,0)[:,None,None]).astype(np.float32); s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32); u=sc.UV2[s.ix]; c=HT[np.clip((u[...,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u[...,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
         # barba: con cada pelo entero se notaba color paja; mas melanina y menos canas (fotos 2026: marron rojizo apagado, canas sueltas en el menton)
         kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.07'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
         q=(s.k==1)|(s.k==2); s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,np.where(s.k==0,0.35,0.2),n))*np.where(s.k==0,2.0,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0]*=np.array([0.88,1.28,1.3],np.float32)
-        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.45')),np.where(s.k==0,0.8,1.0))).astype(np.float32)
+        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.8')),np.where(s.k==0,0.8,1.0))).astype(np.float32)
         s.rough=np.where(s.k==2,0.46,float(os.environ['HROUGH']))[:,None].astype(np.float32); s.nor=nz(sc.N[s.ix]+sc.N[s.ix+1]); s.RB=None
         # el borde de la barba y de las cejas se pierde de a poco (fotos): cerca del borde quedan menos pelos, mas cortos y finos. Donde la barba
         # sigue en la patilla no hay borde; contra los labios el borde es corto.
         s.largo=np.ones(n,np.float32); raiz=(vv[s.ix[:,0]]+vv[s.ix[:,0]+1])/2; cab=cKDTree(np.r_[XR[:,0],raiz[s.k==1]]); az=g.random(n)
         if tipos[0]>=4: s.SA[:]=np.array([0.05,0.08,0.13],np.float32); s.HW*=0.35; s.brillo[:]=1.0; return     # pelusa: vello casi sin pigmento, transparente (opacidad 0.35 como en prev4)
-        for kk_,paso,lejos,largo_ in ((0,1.5e-3,0.25,9e-3),(2,0.8e-3,0.25,1.6e-3)):
+        e=np.flatnonzero(s.ceja2)
+        if len(e):                                                       # cejas mas anchas: los pelos agregados van corridos hacia los dos bordes (un poco mas hacia abajo) y apoyados en la piel; los de la cola, menos
+            pk=np.unique(sc.F[(sc.M==0)&(sc.K==0)]); tk=cKDTree(sc.V[pk]); ax=np.abs(raiz[e,0]); co=np.clip((ax-0.040)/0.014,0,1); dy=np.where(g.random(len(e))<0.55,-1,0.8)*np.abs(g.normal(0.75,0.35,len(e)))*CEJA_ANCHO*(1-0.45*co)
+            p1=raiz[e]+np.c_[g.normal(0,0.5e-3,len(e)),dy,np.zeros(len(e))]; dd_,jj=tk.query(p1,k=6); w_=1/np.maximum(dd_,1e-5)**2; w_/=w_.sum(1,keepdims=True); pn=nz((sc.N[pk[jj]]*w_[...,None]).sum(1)); pp=(sc.V[pk[jj]]*w_[...,None]).sum(1)
+            p0_=raiz[e]; d0,j0=tk.query(p0_,k=6); w0=1/np.maximum(d0,1e-5)**2; w0/=w0.sum(1,keepdims=True); n0_=nz((sc.N[pk[j0]]*w0[...,None]).sum(1)); q0=(sc.V[pk[j0]]*w0[...,None]).sum(1)
+            p1-=pn*(((p1-pp)*pn).sum(1)-((p0_-q0)*n0_).sum(1))[:,None]; s.d[e]=(p1-p0_)[:,None]; raiz[e]=p1                  # misma altura sobre la piel que el pelo original
+        for kk_,paso,lejos,largo_ in ((0,1.5e-3,0.25,9e-3),(2,0.8e-3,0.25,1.1e-3)):
             q=np.flatnonzero(s.k==kk_); p=raiz[q]; gr=np.unique((p/paso).round(),axis=0)*paso; dn,ni=cKDTree(gr).query(gr,k=25); bo=np.linalg.norm(gr[ni].mean(1)-gr,axis=1)/dn[:,-1]; bd=gr[bo>lejos+0.1]
             if kk_==0: bd=bd[cab.query(bd)[0]>8e-3]
             d=cKDTree(bd).query(p)[0]; fr_=np.where((np.abs(p[:,0])<0.030)&(kk_==0),3e-3,largo_); u=np.clip(d/fr_,0,1); u=u*u*(3-2*u)
@@ -113,9 +123,9 @@ class Relleno:
         e=np.flatnonzero(s.extra); t=g.normal(size=(len(e),3))*0.45e-3; N0=nz(s.nor[e,0]); s.d[e]=(t-(t*N0).sum(1,keepdims=True)*N0)[:,None]
         # cejas: menos pelos, mas finos y con distinto tono, para que se vea la piel entre ellos y no una mancha; el verde sobraba (mas absorcion en G)
         c_=np.flatnonzero(s.k==2); s.HW[c_]*=(0.62*np.exp(g.normal(0,0.3,len(c_)))*(g.random(len(c_))<0.75))[:,None]; s.largo[c_]*=np.clip(np.exp(g.normal(0,0.2,len(c_))),0.6,1.25)
-        s.SA[c_]*=(float(os.environ.get('CEJA_SA','0.75'))*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)      # (v36b) 0.93 -> 0.75: en la foto de estudio la ceja mide 0.36 de la piel, no negra
+        s.SA[c_]*=(float(os.environ.get('CEJA_SA','0.62'))*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([float(x) for x in os.environ.get('CEJA_COLOR','0.88,1.12,1.22').split(',')],np.float32)      # (v36b) 0.93 -> 0.75: en la foto de estudio la ceja mide 0.36 de la piel, no negra. (v36d) 0.62 y algo mas marron, mirando la ceja pintada original; con 0.45 y mas rojo se ponia naranja con el sol bajo (rojo / azul 4.6, asi 3.3)
         # (v36b, "verifica la forma de las cejas") en las fotos el cuerpo esta en el medio y la cola se afina y se pierde; aca terminaba cuadrada
-        ax=np.abs(raiz[c_,0]); x0,x1=np.percentile(ax,[50,97]); co=np.clip((ax-x0)/(x1-x0),0,1); co=co*co*(3-2*co); s.HW[c_]*=((1-0.25*co)*(g.random(len(c_))<1-0.35*co))[:,None]; s.largo[c_]*=1-0.25*co
+        ax=np.abs(raiz[c_,0]); x0,x1=np.percentile(ax,[50,97]); co=np.clip((ax-x0)/(x1-x0),0,1); co=co*co*(3-2*co); co=co*(not CEJA_NUEVA); s.HW[c_]*=((1-0.20*co)*(g.random(len(c_))<1-0.20*co))[:,None]; s.largo[c_]*=1-0.12*co     # la ceja nueva ya trae su cola
         # nuca (igual que en pelo_hijos): sin la punta en V
         q=np.flatnonzero(s.k==1); un=np.clip((raiz[q,1]-PH.NUCA_Y)/0.016,0,1); un=np.where(raiz[q,2]<0.02,un*un*(3-2*un),1.0); s.largo[q]*=0.5+0.5*un; s.HW[q]*=((0.4+0.6*un)*(g.random(len(q))<0.08+0.92*un))[:,None]
         # entre la patilla y la barba las fotos muestran barba corta que las une y aca quedaba piel pelada: copias de los pelos de abajo de la patilla,
