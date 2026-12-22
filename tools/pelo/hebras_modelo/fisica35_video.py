@@ -16,6 +16,7 @@ os.environ.setdefault('HMOD','4'); os.environ.setdefault('TT19','1'); os.environ
 import prev4
 from prev2 import rast, nz, rotm
 import pelo_luz_mov as PL, pelo_hijos as PH; PL.valores_aprobados()
+import camara40 as C40
 if os.environ.get('HILOS'): numba.set_num_threads(int(os.environ['HILOS']))       # varios procesos dibujando a la vez: hilos por proceso
 from PIL import Image, ImageDraw, ImageFont
 SIM=sys.argv[1]; OUTV=sys.argv[2]; PW=int(os.environ.get('PW','640')); SS=int(os.environ.get('PELOSS','2'))   # 2 alcanza con el borde de 16 muestras y las capas (v36); el v37 del otro hilo usaba 4
@@ -166,6 +167,7 @@ def sunL(kw):
 # (21/12, Agustin: expresion de la cara que vaya con el clip y que las cejas tambien se muevan) CARAANIM=1 (con el gani del cuerpo): la
 # cara hace el gesto del festejo (smil_soft.gani, entra desde neutra y queda al 80 %, mas un parpadeo cada 3-4 s) con la deformacion de
 # cara_anim26.py (cara_pose.py): piel con sus pesos, barba / cejas / pestanas con los pesos W del juego. CARAANIM=0 lo apaga.
+ENTRE_V=float(os.environ.get('ENTRE_V','0.5'))      # (22/12) ojos algo entrecerrados por el sol durante el gesto (camara40.py)
 CARAANIM=os.environ.get('CARAANIM','1')=='1' and bool(os.environ.get('HEAD_GANI',''))
 if CARAANIM:
     import cara_pose as CP
@@ -177,7 +179,7 @@ if CARAANIM:
         if R_: k0=R_[0][1]; R_[:]=[(f_,CP.qmul(_cj(q_),k0) if 'eyelid' in n_ else CP.qmul(_cj(k0),q_)) for f_,q_ in R_]
         if P_: p0_=P_[0][1]; P_[:]=[(f_,q_-p0_) for f_,q_ in P_]
     def cara_en(t):
-        sc.V=DEF(CP.capas_en(t,CL_S,CL_B)); preparar_escena(); sc._hao=(None,)
+        sc.V=DEF(CP.capas_en(t,CL_S,CL_B)+([(CL_B,4.0,0.35*ENTRE_V)] if ENTRE_V>0 else [])); sc.wrW=C40.arrugas(ENTRE_V) if ENTRE_V>0 else None; preparar_escena(); sc._hao=(None,)
     print('cara animada: %s (%d cuadros) + parpadeo (%d)'%(os.path.basename(CP.SMILE),CL_S.n,CL_B.n),flush=True)
 # ---- pelos: hebras simuladas + hijos finos y gruesos, color de cada uno, rebote del cielo / pasto / camiseta / piel
 sc.con_hebras=True; NP=int(os.environ.get('PELOS','3')); SAH=prev4.hair_sigma(np.where(VAL[...,None],COL,np.median(COL[VAL],0)).reshape(-1,3),np.repeat(np.random.default_rng(9).random((Ns,1)),M,1).ravel()).reshape(Ns,M,3)
@@ -288,6 +290,9 @@ if CAMSIGUE:
             print('encuadre %s: la camara se corre hasta %.0f px en los cuadros %s'%(v['nm'],np.abs(cs).max(),' '.join(map(str,np.flatnonzero(np.abs(cs).max(1)>0)))),flush=True)
         print('camara %s: la cabeza se corre del centro de la toma hasta %.0f mm'%(v['nm'],1000*np.linalg.norm(tg-v['Cw'],axis=1).max()),flush=True)
 _rotm0=prev4.rotm
+if not C40.CLIMA:
+    for k_ in ('SKYZ','SKYH','STANDS'): setattr(prev4,k_,(getattr(prev4,k_)*C40.CIELOK).astype(np.float32))
+    _cs0=PL.color_sol; PL.color_sol=lambda L,sun=None: _cs0(L,C40.SOL)
 if PERFRAME:
     for v in views:
         _bk=dict(v['kw']); _bk['cy']+=500.0; v['bg']=prev4.render(sc,W=PW,H=PW,ss=1,**_bk).astype(np.float32)/255   # solo fondo: la toma corrida 500 m hacia arriba (corrida 50 m de costado, de perfil se veia la cabeza chiquita al fondo)
@@ -300,6 +305,8 @@ def view_now(v,f):
     Rh,ph=HPOSE[f]; Rc=v['Rw']@Rh; Cc=(v['Cw'][f]-PIV-ph)@Rh+PIV; Lc=v['Lw']@Rh   # camara y sol pasados al espacio de la cabeza
     kw=dict(v['kw']); kw['sunEl']=float(np.degrees(np.arcsin(np.clip(Lc[1],-1,1)))); kw['sunAz']=float(np.degrees(np.arctan2(Lc[0],Lc[2])))
     kw.pop('cy'); kw.pop('cz'); kw.pop('cx',None)
+    if not C40.CLIMA:                                      # (22/12) sol segun su altura en el mundo (no la de la cabeza) y la camara que lo compensa
+        a_=C40.atm(np.degrees(np.arcsin(np.clip(v['Lw'][1],-1,1)))); C40.SOL=3.3*a_; C40.EXPO=0.42*C40.expo(a_); kw['sun']=C40.SOL; kw['expo']=C40.EXPO
     if sc.con_hebras: PL.poner_hebras(mapas(Lc),Lc); sc._hao=(None,)                      # antes de dibujar la cara: las hebras de este cuadro le hacen sombra
     prev4.rotm=lambda y_,p_: Rc
     try: face=prev4.render(sc,W=PW,H=PW,ss=int(os.environ.get('FACESS','2')),cx=Cc[0],cy=Cc[1],cz=Cc[2],**kw)
@@ -328,7 +335,7 @@ for f in range(NF):
         hc=ac/np.maximum(aw,1e-6)[...,None]; cov=1-tr
         # cara, fondo y pelo se juntan al doble de resolucion. En el borde de la cabeza (frente contra el pelo de atras) cada pixel lleva las dos cosas:
         # lo de adelante (piel + pelo) y lo de atras (pelo + fondo), cada una completada desde sus vecinos y mezcladas segun cuanto tapa la cabeza (cub)
-        hc=prev4.aces(hc*0.42)**(1/2.2); ce=(v['zb']>-1e8); gr=lambda a:cv2.resize(a,(v['W'],v['W']),interpolation=cv2.INTER_LINEAR)
+        hc=prev4.aces(hc*C40.EXPO)**(1/2.2); ce=(v['zb']>-1e8); gr=lambda a:cv2.resize(a,(v['W'],v['W']),interpolation=cv2.INTER_LINEAR)
         m1=(cv2.resize(ce.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA)>0.99).astype(np.float32)
         def completar(a,ok,s_):                                         # a donde ok; lo demas, el promedio de los vecinos con ok
             w_=cv2.GaussianBlur(ok,(0,0),s_); return np.where((ok>0)[...,None],a,cv2.GaussianBlur(a*ok[...,None],(0,0),s_)/np.maximum(w_,1e-5)[...,None]).astype(np.float32)
@@ -337,7 +344,7 @@ for f in range(NF):
         else:
             cu=v['cub']; cuf=ce.astype(np.float32); den=gr(completar(v['face'],m1,1.2))*t3+hc*(1-t3); afu=gr(v['fondo'])*t3+hc*(1-t3)
             im=completar(den,cuf,1.0)*cu[...,None]+completar(afu,1-cuf,1.0)*(1-cu)[...,None]
-        img=cv2.resize(im.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)*255+0.5).astype(np.uint8))
+        img=cv2.resize(im.astype(np.float32),(PW,PW),interpolation=cv2.INTER_AREA); out.append((np.clip(img if C40.CLIMA else C40.camara(img,PW),0,1)*255+0.5).astype(np.uint8))
     fr=Image.fromarray(np.concatenate(out,1)); d=ImageDraw.Draw(fr); t=f/FPS
     if HD is not None:                                # (v30, Agustin: "el movimiento de la cabeza para ver hacia donde deberia moverse")
         vh=HD[f,:3]; ah=HD[f,3:]                      # flecha verde = hacia donde va la cabeza; naranja = hacia donde la inercia empuja el pelo (-aceleracion)

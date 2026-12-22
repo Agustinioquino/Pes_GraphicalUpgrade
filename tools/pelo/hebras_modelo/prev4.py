@@ -497,12 +497,13 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         tc=1-cav[...,None]*np.array([0.90,1.0,1.02],np.float32); E=E*tc; Ea=Ea*tc
     # (21/12, Agustin: "le falta paso de la luz ... al sss") mas luz que cruza (kS 1.4 -> TRK 1.9) y menos roja pura en el cartilago: lo que
     # cruza 2-4 mm de oreja / aleta de la nariz sale naranja rojizo (G/R ~0.4 en fotos a contraluz), no rojo (G/R 0.28 medido en el timelapse)
+    orj=np.clip((np.abs(P[...,0])-0.060)/0.006,0,1)*isskin*np.clip((P[...,1]-1.60)/0.01,0,1)*np.clip((1.77-P[...,1])/0.01,0,1)
     trans=sun_scatter(zsk,lx,ly,lz,nl,-(L*Vw).sum(-1),sfp,fix=True,kS=float(os.environ.get('TRK','1.9')))*sunc*np.array([float(x) for x in os.environ.get('TRT','1,1.45,1.25').split(',')],np.float32)
     if getattr(sc,'own',None) is not None and os.environ.get('TRGROSOR','1')=='1':
         # (21/12, mancha roja en el entrecejo) la luz que cruza solo donde la piel es FINA de verdad (grosor horneado del mapa propio, R = raiz(grosor
         # / 30 mm), como PesV5ThinT del juego: < 5-14 mm): en un pliegue de la frente el atlas veia "entra por un lado y sale por el otro"
         thT=cv2.remap(sc.own[...,0],uv[...,0]*sc.own.shape[1]-0.5,uv[...,1]*sc.own.shape[0]-0.5,cv2.INTER_LINEAR)**2*30.0
-        trans=trans*(1-np.clip((thT-12.0)/12.0,0,1))[...,None]        # 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
+        trans=trans*np.maximum(1-np.clip((thT-12.0)/12.0,0,1),orj)[...,None]        # (22/12: la oreja no pasa por este corte, el mapa la marca de 21 a 30 mm y apagaba 9 / 10 de su luz) 12 mm o menos entera (oreja 8, aletas 4-7, parpados 12), 24 mm o mas nada (entrecejo 26, frente 30)
     ala=np.clip(1-np.maximum(np.abs(P[...,0])-0.022,0)/0.006,0,1)*isskin*(np.abs(P[...,1]-1.683)<0.022)*(P[...,2]>0.06); trans=trans*(1-float(os.environ.get('ALA','0.55'))*ala)[...,None]   # base de la aleta de la nariz: salia rojo encendido
     dp_=np.minimum(*[np.linalg.norm((P-c_)*np.array([0.8,1.1,0.6]),axis=-1) for c_ in EYE]); trans=trans*(1-float(os.environ.get('PARPLUZ','0.6'))*np.exp(-(np.maximum(dp_-0.012,0)/0.007)**2)*isskin)[...,None]      # parpado de abajo: mancha naranja en el borde de la sombra
     trans=trans*np.clip((P[...,1:2]-1.640)/0.015,0,1)      # el cuello mide mas de 100 mm: no lo cruza la luz (el corte abierto de la malla se veia como un borde rojo)
@@ -511,6 +512,12 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     # de la piel (que se multiplica abajo) da verde / rojo ~0.4, como la oreja de la foto de la medalla (0.36-0.45). OREJAN = cuanto.
     oN=float(os.environ.get('OREJAN','0.9')); tcN=np.array([1.0,0.68,0.44],np.float32); lw_=np.array([0.2126,0.7152,0.0722],np.float32)
     trans=trans*(1-oN)+oN*((trans@lw_)/float(tcN@lw_))[...,None]*tcN
+    # (22/12, foto con el sol a 21 grados de atras: la oreja encendida) en la malla del juego la oreja es maciza, pegada a la cabeza, y la luz "cruzaba" 2 a 3 cm: no salia nada.
+    # Aca se usa el grosor de una oreja de verdad (2.5 mm en el borde, 6 mm contra la cabeza) si el sol le llega por atras (rayo que sale 2 cm hacia el sol y no choca con nada)
+    kO=float(os.environ.get('OREJAK','1.8')); mO=orj>0.02
+    if kO>0 and mO.any():
+        vO=(~sc.gr.intersects_any(np.asarray(P[mO],np.float64)+np.asarray(L,np.float64)*0.020,np.repeat(np.asarray(L,np.float64)[None],int(mO.sum()),0))).astype(np.float32); eO=np.zeros(nl.shape,np.float32); gO=2.5+3.5*np.clip((0.088-np.abs(P[...,0][mO]))/0.022,0,1)
+        eO[mO]=vO*np.clip((0.30-nl[mO])/0.45,0,1)*np.exp(-gO/3.0)*orj[mO]; eO=mblur(eO,skf,2.0/mmpx); trans=trans+eO[...,None]*np.array([1.0,0.42,0.24],np.float32)*sunc*0.95*kO
     trans=np.stack([mblur(trans[...,i],skf,0.8/mmpx) for i in range(3)],-1)
     if os.environ.get('MULTIREB','1')=='1':
         # (21/12, comparado con juegos AAA: COD / GTAO multi rebote, Jimenez 2016) la luz que entra en la sombra rebota VARIAS veces piel contra
@@ -521,10 +528,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         vv=np.clip((Ea@np.array([0.3,0.59,0.11],np.float32))/np.maximum(Eop@np.array([0.3,0.59,0.11],np.float32),1e-4),0.02,1)[...,None]
         rho=np.clip(alb,0,0.95); a_=2.0404*rho-0.3324; b_=-4.7951*rho+0.6417; c_=2.7552*rho+0.6903; v2=np.maximum(vv,((a_*vv+b_)*vv+c_)*vv)
         Ea=np.where(isskin[...,None],Ea*np.clip(v2/vv,1,3),Ea).astype(np.float32)
-    if float(os.environ.get('OJERA','0.55'))>0:         # (21/12, 8 luces) ojera gris: el hueco del ojo ya tiene la sombra pintada en la textura y encima la calculada
-        do_=np.minimum(*[np.linalg.norm((P-c_-np.array([0,-0.010,0]))*np.array([1.0,1.35,0.6]),axis=-1) for c_ in EYE]); wo_=(float(os.environ.get('OJERA','0.55'))*np.exp(-(np.maximum(do_-0.008,0)/0.011)**2)*isskin)[...,None]; Ea=(Ea*(1+wo_*np.array([1.05,1.0,0.95],np.float32))).astype(np.float32)
+    if float(os.environ.get('OJERA','0.2'))>0:         # (21/12, 8 luces) ojera gris: el hueco del ojo ya tiene la sombra pintada en la textura y encima la calculada
+        do_=np.minimum(*[np.linalg.norm((P-c_-np.array([0,-0.010,0]))*np.array([1.0,1.35,0.6]),axis=-1) for c_ in EYE]); wo_=(float(os.environ.get('OJERA','0.2'))*np.exp(-(np.maximum(do_-0.008,0)/0.011)**2)*isskin)[...,None]; Ea=(Ea*(1+wo_*np.array([1.05,1.0,0.95],np.float32))).astype(np.float32)
     # AMBTIN: el cielo azul dejaba las sombras de la cara gris violeta; la luz que entra en la piel en sombra vuelve mas calida (balance de blancos de la camara)
-    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','2.5'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.13,1.0,0.94').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
+    a2=np.sqrt(alb); X=(E+Ea*float(os.environ.get('AMBK','2.5'))*np.array([float(x) for x in os.environ.get('AMBTIN','1.05,1.0,1.0').split(',')],np.float32)+trans)*a2                                                         # mitad de la textura antes de dispersar, mitad despues (fila 643)
     prof=(((0.5,1.2),(0.5,4.0)),((0.6,0.7),(0.4,1.8)),((0.7,0.45),(0.3,1.0)))
     if os.environ.get('SSSJ','0')=='1' and getattr(sc,'own',None) is not None:
         # (21/12, Agustin: "acomodar el sss para que sea preciso en el rostro de messi") EL PERFIL DEL JUEGO (pes_sss_real.hlsli): 6 capas de
@@ -565,6 +572,10 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         sm_=cv2.remap(sc.srm,uv[...,0]*sc.srm.shape[1]-0.5,uv[...,1]*sc.srm.shape[0]-0.5,cv2.INTER_LINEAR); kR=sm_[...,0]/0.50; kG=np.clip(sm_[...,1]/0.68,0.45,1.6)
     else: kR=1.0; kG=1.0
     kCav=1 if cav is None else 1-0.75*np.clip(cav*1.3,0,1)
+    if float(os.environ.get('CUEROB','1'))>0 and pd is not None:   # (22/12) nacimiento del pelo: ahi la textura trae pelo pintado oscuro y brillaba como un parche gris blanco; el cuero entre los pelos es mate
+        if not hasattr(sc,'_cuero'):
+            yl=cv2.resize(sc.face[...,:3].astype(np.float32),(512,512),interpolation=cv2.INTER_AREA)@np.array([.299,.587,.114],np.float32); vv_=np.linspace(0,1,512,dtype=np.float32)[:,None]; q_=np.clip((104-cv2.GaussianBlur(yl,(0,0),2.0))/34,0,1); sc._cuero=np.where(vv_<0.285,q_*q_*(3-2*q_),0).astype(np.float32)
+        cu_=1-0.93*float(os.environ.get('CUEROB','1'))*cv2.remap(sc._cuero,uv[...,0]*512-0.5,uv[...,1]*512-0.5,cv2.INTER_LINEAR); kCav=kCav*cu_
     if pd is not None: kR=pd['spec']*kCav; kG=np.clip(pd['rough'],0.35,2.2); sc.dbg_rug=np.where(isskin,0.42*kG,0)[::ss,::ss]; sc.dbg_pd=np.where(isskin,kR,0)[::ss,::ss]
     if iseye.any() and float(os.environ.get('BORDEHUM','1'))>0:   # (21/12, informe) borde del parpado y lagrimal mojados: piel a menos de ~1 mm del ojo, mas lisa y con brillo
         dE=cv2.distanceTransform((~iseye).astype(np.uint8),cv2.DIST_L2,5)*mmpx; bw=np.clip(1-dE/1.3,0,1)*(P[...,1]<1.7032)
@@ -587,6 +598,14 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     if pd is not None and 'Ns' in pd:                    # (21/12 noche) el brillo lee tambien los microporos (segunda capa de piel_detalle), el color y la sombra no
         Nsp=np.where(isskin[...,None],pd['Ns'],N).astype(np.float32); nh=np.clip((Nsp*Hh).sum(-1),0,1); nlS=(Nsp*L).sum(-1); nv=np.clip((Nsp*Vw).sum(-1),0,1)
     spS=((0.7*D(0.42*kG)+0.3*D(0.24*kG))*fr*np.clip(nlS,0,1)*sh*kR)[...,None]*sunc*0.34*float(os.environ.get('BRILLOSOL','1.35'))   # BRILLOSOL: medido contra la foto de la medalla (frente y pomulo al sol: croma 15-19, la vista previa 20-24)
+    if float(os.environ.get('GRASA','1.0'))>0 and pd is not None:   # (22/12, foto del 7 de julio) la grasa de la piel no brilla pareja: frente, nariz y pomulos tienen manchas mucho mas lisas, y ahi el sol se corta en puntitos segun el relieve fino
+        if not hasattr(sc,'_seb'):
+            r_=np.random.default_rng(77); ng=512; y_,x_=np.mgrid[0:ng,0:ng].astype(np.float32)/ng; e_=lambda u,v,a_,b_: np.exp(-(((x_-u)/a_)**2+((y_-v)/b_)**2)); nz_=lambda s_: (lambda q_: q_/q_.std())(cv2.GaussianBlur(r_.standard_normal((ng,ng)).astype(np.float32),(0,0),s_))
+            z_=np.clip(1.0*e_(.40,.215,.065,.045)+1.1*e_(.605,.215,.065,.05)+0.5*e_(.5,.24,.10,.05)+0.9*e_(.5,.46,.035,.08)+0.6*e_(.35,.425,.06,.04)+0.6*e_(.65,.425,.06,.04)+0.35*e_(.5,.70,.07,.03),0,1.1)
+            sc._seb=(z_*np.clip(0.55+0.38*nz_(7)+0.30*nz_(2.6),0,1.3)).astype(np.float32)
+        sb=np.clip(cv2.remap(sc._seb,uv[...,0]*512-0.5,uv[...,1]*512-0.5,cv2.INTER_LINEAR)*float(os.environ.get('GRASA','1.0')),0,1)*skf*(cu_ if float(os.environ.get('CUEROB','1'))>0 else 1)
+        Nm=nz(Ngeo_+(Nsp-Ngeo_)*float(os.environ.get('GRASA_REL','4.5'))); nhm=np.clip((Nm*Hh).sum(-1),0,1); ag=float(os.environ.get('GRASA_A','0.25')); Dg=ag*ag/(np.pi*(nhm*nhm*(ag*ag-1)+1)**2)
+        spS=spS*(1-0.45*sb)[...,None]+(sb*Dg*fr*np.clip((Nm*L).sum(-1),0,1)*sh*float(os.environ.get('GRASA_F','5.0')))[...,None]*sunc*0.34*float(os.environ.get('BRILLOSOL','1.35'))
     Rf=2*(Nsp*Vw).sum(-1,keepdims=True)*Nsp-Vw; frv=(0.028+0.972*(1-nv)**5)[...,None]; amb_l=Ea.mean(-1,keepdims=True)/0.33
     spE=frv*env_rad(Rf,GRASS*sunc*np.sin(el))*np.clip(amb_l,0,1)*0.55*(kR if np.isscalar(kR) else kR[...,None])          # reflejo del cielo en la piel de canto, tapado por la oclusion
     if pd is not None or os.environ.get('SPECOCC','0')=='1':
@@ -709,7 +728,7 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         if os.environ.get('LIMBO','1')=='1':          # anillo oscuro del limbo (borde iris / blanco, 0.5-1 mm): la textura del juego aclaraba hacia el blanco
             rrI=np.sqrt(exI*exI+eyI*eyI)/IR_; lb=np.exp(-((rr-0.97)/0.06)**2)*0.6+np.clip((rrI-0.86)/0.10,0,1)*0.35
             ir=ir*(1-np.clip(lb,0,0.75))[...,None]
-        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.60,0.525,0.49').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
+        scl=np.array([float(x) for x in os.environ.get('ESCLERA','0.36,0.33,0.315').split(',')],np.float32)*(1-0.25*np.clip((rr-1.2)/1.5,0,1))[...,None]
         if os.environ.get('ESCLERA3D','1')=='1':       # (21/12 noche) la esclerotica no es un blanco parejo: rosada hacia los lagrimales y con venitas tenues, fijas al globo
             lat=np.clip((np.abs(ex)/IR_-1.25)/1.1,0,1)[...,None]; ven=0.5+0.5*np.sin(ex*38+7*np.sin(ey*21+3*np.sin(ex*13))+4*np.sin(ey*9)); ven=(ven**14*np.clip((rr-1.15)/0.8,0,1))[...,None]
             scl=scl*(1-lat*np.array([0.14,0.40,0.42],np.float32))*(1-ven*np.array([0.08,0.46,0.46],np.float32))
@@ -774,7 +793,13 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
     gy,gx=np.mgrid[0:H0,0:W0].astype(np.float32); dc=np.stack([(gx+0.5-W0/2)/(fpx/ss),(H0/2-gy-0.5)/(fpx/ss),-np.ones_like(gx)],-1); dw=nz(dc@R); y=dw[...,1:2]
     nzg=cv2.GaussianBlur(np.random.default_rng(5).random((H0,W0)).astype(np.float32),(0,0),3)[...,None]
     bg=np.where(y>0.16,sky_rad(dw)*1.15,np.where(y>0.0,np.array([0.16,0.17,0.20],np.float32)*(0.5+1.2*nzg),np.array([0.05,0.105,0.035],np.float32)*(sunc*np.sin(el)+0.4)*(0.75+0.5*nzg)))
-    bg=bg*getattr(sc,'fondok',1.0); bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/28); bgL_=bg; bg=cv2.resize(bg,(Wf,Hf),interpolation=cv2.INTER_LINEAR)[y0_:y0_+H,x0_:x0_+W]
+    if os.environ.get('TRIBUNA','1')=='1':                     # (22/12, contra la foto de la medalla) atras de la cara hay una tribuna llena fuera de foco, no una franja gris y pasto liso
+        if not hasattr(sc,'_trib'):
+            rg_=np.random.default_rng(17); nh,nw=150,1200; pal=np.float32([[.62,.66,.72],[.55,.60,.66],[.20,.34,.62],[.10,.17,.42],[.42,.10,.12],[.50,.42,.34],[.07,.07,.09],[.12,.11,.13],[.40,.24,.17],[.30,.38,.55]]); tb=pal[rg_.choice(10,(nh,nw),p=[.17,.10,.15,.12,.07,.06,.12,.08,.07,.06])]*rg_.uniform(.55,1.15,(nh,nw,1)).astype(np.float32)
+            zo=cv2.GaussianBlur(rg_.standard_normal((nh,nw)).astype(np.float32),(0,0),14); zo/=zo.std(); zc=cv2.GaussianBlur(rg_.standard_normal((nh,nw)).astype(np.float32),(0,0),12); zc/=zc.std(); zd=cv2.GaussianBlur(rg_.standard_normal((nh,nw)).astype(np.float32),(0,0),9); zd/=zd.std(); tb=tb*(1+0.34*zo[...,None])*(1+0.16*zc[...,None]*np.float32([-.7,-.2,1.0])+0.14*np.clip(zd,0,2)[...,None]*np.float32([1.0,-.5,-.4])); tb[::25]*=0.35; tb[:, ::97]*=0.55; tb[78:84]=tb[78:84]*0.25+np.float32([.10,.16,.34])*0.75; sc._trib=np.clip(tb,0.01,1.3).astype(np.float32)
+        yt=dw[...,1]; az_t=np.arctan2(dw[...,0],-dw[...,2]); mv=np.clip((0.62-yt)/1.04*150,0,149).astype(np.float32); mu=((az_t/(2*np.pi)+0.5)*1200%1199).astype(np.float32)
+        tri=cv2.remap(sc._trib,mu,mv,cv2.INTER_LINEAR)*(STANDS/np.float32([0.34,0.32,0.30]))*float(os.environ.get('TRIBK','0.48')); wt=(np.clip((yt+0.42)/0.04,0,1)*np.clip((0.62-yt)/0.05,0,1))[...,None]; bg=bg*(1-wt)+tri*wt
+    bg=bg*getattr(sc,'fondok',1.0); bg=cv2.GaussianBlur(bg.astype(np.float32),(0,0),W0/float(os.environ.get('BOKEH','34'))); bgL_=bg; bg=cv2.resize(bg,(Wf,Hf),interpolation=cv2.INTER_LINEAR)[y0_:y0_+H,x0_:x0_+W]
     col=np.where(m[...,None],col,bg)
     if getattr(sc,'_pel',None) is not None:
         ispel,cP,kP=sc._pel; sc._pel=None; ok_=(~ispel).astype(np.float32); wq=cv2.GaussianBlur(ok_,(0,0),1.5)

@@ -16,6 +16,7 @@ def guion(t):
 #        nombre                      az   el  nube noche lluvia sudor
 LUCES=[('mediodia de frente',15,58,0,0,0,0.0),('sol bajo de costado',80,14,0,0,0,0.0),('contraluz',168,22,0,0,0,0.0),('atardecer',-50,8,0,0,0,0.3),('nublado',20,50,1,0,0,0.0),
        ('noche con focos',-45,38,0,1,0,0.4),('reflector de arriba',10,80,0,1,0,0.0),('lluvia, mojado',35,35,0.7,0,1,0.5)]
+if 'FAZ' in os.environ: LUCES[0]=('',float(os.environ['FAZ']),float(os.environ.get('FEL','24')),float(os.environ.get('FNB','0')),0,0,float(os.environ.get('FSU','0')))      # una toma con la pose y el sol de una foto (FAZ, FEL, FY, FP)
 if sys.argv[1]=='armar':
     o,N,out=sys.argv[2],int(sys.argv[3]),sys.argv[4]; fps=30; seg=float(os.environ.get('SEG_V',SEG)); nf=int(seg*fps); a=cv2.imread(o+'/cl_0000.jpg'); H,W=a.shape[:2]; rg=np.random.default_rng(2)
     ns=520; X=rg.random(ns)*1.2-0.1; Y0=rg.random(ns); Zp=rg.uniform(0.35,1,ns); ff=os.environ.get('FFMPEG','ffmpeg')
@@ -40,7 +41,7 @@ if sys.argv[1]=='armar':
         p.stdin.write(im.tobytes())
     p.stdin.close(); assert p.wait()==0; print('VIDEO:',out); sys.exit()
 modo,out=sys.argv[1:3]; pw=int(sys.argv[3]); N=int(sys.argv[4]); part=sys.argv[5] if len(sys.argv)>5 else '0'; tot=sys.argv[6] if len(sys.argv)>6 else '1'; os.makedirs(out,exist_ok=True); E=os.environ
-import prev4, sudor37, pelo_luz_mov as PL
+import prev4, sudor37, pelo_luz_mov as PL, camara40 as C40; C40.CLIMA=True
 def volumen(sc,v,L,fpx,pw,n=132,pasos=44):
     """luz volumetrica: el aire (bruma) entre la camara y 1.5 m detras de la cabeza se enciende donde le llega el sol y queda oscuro en la sombra
     que tira la cabeza (rayos contra la malla de verdad). Brillo por angulo: Henyey-Greenstein g 0.72 (mirando hacia la luz enciende mas)."""
@@ -57,9 +58,10 @@ def r(a,b):
     global s
     assert s.count(a)==1,('fisica35_video.py cambio: ',s.count(a),a[:80]); s=s.replace(a,b)
 a=s.index("VW=[('tres cuartos'"); b=s.index("# (21/12 v33)",a); s=s[:a]+"VW=[('frente',dict(yaw=6,pitch=-5,cy=1.70,cz=0.06,fpx=1620,sunAz=20,sunEl=45)),('perfil',dict(yaw=70,pitch=-5,cy=1.70,cz=0.085,fpx=1620,sunAz=20,sunEl=45))]\n"+s[b:]
+if 'FAZ' in E: a=s.index("VW=[('frente'"); b=s.index('\n',a); s=s[:a]+"VW=[('foto',dict(yaw=float(os.environ.get('FY','-62')),pitch=float(os.environ.get('FP','4')),cy=1.70,cz=0.05,fpx=1500,sunAz=30,sunEl=25))]"+s[b:]
 a=s.index("FR=np.load(SIM+'/frames.npy'"); b=s.index("FPS=30",a); s=s[:a]+"HD=None; _q=np.load(STR)['sid']; _q=np.diff(np.r_[np.flatnonzero(np.r_[True,np.diff(_q)!=0]),len(_q)])//2; NF,Ns,M=N_,len(_q),int(_q.max()); "+s[b:]
-r("XF=np.asarray(FR[f],np.float64)","XF=MOJAR_(XR,VAL)"); r("aces(hc*0.42)","aces(hc*v['kw']['expo'])")
-r("interpolation=cv2.INTER_AREA); out.append((np.clip(img,0,1)","interpolation=cv2.INTER_AREA); img=POST_(v,img,_kl); out.append((np.clip(img,0,1)")
+r("XF=np.asarray(FR[f],np.float64)","XF=MOJAR_(XR,VAL)"); r("aces(hc*C40.EXPO)","aces(hc*v['kw']['expo'])")
+r("interpolation=cv2.INTER_AREA); out.append((np.clip(img if C40","interpolation=cv2.INTER_AREA); img=POST_(v,img,_kl); out.append((np.clip(img if C40")
 a=s.index("    vnow=[view_now(v0,f)"); b=s.index("\n",s.index("img=POST_(v,img,_kl)"))+1; s=s[:a]+"    for _kl in range(LUCES_DE_(f)):\n        GUION_(f,globals(),_kl); out=[]\n"+''.join('    '+l+'\n' for l in s[a:b].split('\n')[:-1])+s[b:]      # de noche, una pasada por foco
 a=s.index("    d.text((12,10),'%.2f s"); b=s.index("    fr.save(tmp+",a); s=s[:a]+"    ROTULO_(f,d,F1,F2)\n"+s[b:]; s=s.replace("tmp=SIM+'/fr'","tmp=SIM").replace("tmp+'/%04d","tmp+'/cl_%04d"); s=s[:s.index("if _cn>1 or any(")]
 C0={k:getattr(prev4,k).copy() for k in ('SKYZ','SKYH','GRASS','STANDS')}; SOL=[3.3]; Q={}; MO=sudor37.Mojado(os.path.join(AQUI,'mojado_messi.npz')); _cs=PL.color_sol; PL.color_sol=lambda L,sun=None: _cs(L,SOL[0]); TMP={}
@@ -105,17 +107,23 @@ def GUION_(i,g,kl=0):
         da,e2,w=FOCOS[kl]; az+=da; el=e2 or el; SOL[0]*=w
         if kl: sc.fondok=0.0; [setattr(prev4,k,(getattr(prev4,k)*0.02).astype(np.float32)) for k in ('SKYZ','SKYH','STANDS')]
     TMP['nl']=nl
+    if not no:                                              # (22/12) el aire apaga el sol bajo; tribuna y cielo iluminan mas la sombra
+        q['atm']=C40.atm(el); SOL[0]*=q['atm']
+        for k in ('SKYZ','SKYH','STANDS'): setattr(prev4,k,(getattr(prev4,k)*C40.CIELOK).astype(np.float32))
+    if 'ENT' not in TMP: TMP['ENT']=C40.Entrecerrar(sc,g['FILL'])
+    if kl==0:                                               # con sol de frente se entrecierran los ojos (en todas las fotos al sol lo hace); de noche, nublado o contraluz casi nada
+        fr=float(np.clip(0.35+0.75*np.cos(np.radians(q['az']))*np.cos(np.radians(q['el'])),0,1)) if abs(q['az'])<110 else 0.0; TMP['ENT'](sc,float(E['ENTRE']) if 'ENTRE' in E else fr*(1-0.85*nb)*(1-0.7*no)+0.12,g['preparar_escena'])
     if q['sudor']>0 or mj>0: MO.poner(sc,q['sudor'],mj,q['t'])
     else: sc.swF=sc.swH=sc.swT=None
     _barba_mojada(g['RF'],mj); E['HROUGH']='%.3f'%(TMP['hr']*(1-0.42*mj)); g['SAC']=TMP['sac']*(1+0.75*mj)                     # pelo mojado: mas oscuro y mas liso
     for v in g['views']:
-        kw=v['kw']; back=max(0.0,np.cos(np.radians(q['az']-(kw['yaw']+180)))); kw.update(sunAz=az,sunEl=el,sun=SOL[0],expo=0.42+0.12*back*(1-no)+0.20*(1-min(q['el'],40)/40)+0.40*nb*(1-no)+0.12*no); v['Lw']=v['L']=g['sunL'](kw)
+        kw=v['kw']; back=max(0.0,np.cos(np.radians(q['az']-(kw['yaw']+180)))); kw.update(sunAz=az,sunEl=el,sun=SOL[0],expo=0.42+0.04*back*(1-no)+0.20*(1-min(q['el'],40)/40)+0.40*nb*(1-no)+0.12*no); kw['expo']*=C40.expo(q.get('atm',1.0)); kw['expo']*=C40.medir(sc,kw['yaw'],kw['pitch'],az,el,q.get('atm',1.0)*(1-0.9*nb)) if not no and nb<0.5 else 1.0; v['Lw']=v['L']=g['sunL'](kw)
         v['bg']=prev4.render(sc,W=pw,H=pw,ss=1,**dict(kw,cy=kw['cy']+500.0)).astype(np.float32)/255
     TMP['sc']=sc
 def POST_(v,img,kl=0):
     q=Q['q']; img=volumetrica(v,img,q)
-    if TMP['nl']==1: return img
-    S_=SUMA[v['nm']]=(0 if kl==0 else SUMA[v['nm']])+np.clip(img,0,1).astype(np.float32)**2.2*ESC; return _ac(S_)**(1/2.2)
+    if TMP['nl']==1: return C40.camara(img,pw)
+    S_=SUMA[v['nm']]=(0 if kl==0 else SUMA[v['nm']])+np.clip(img,0,1).astype(np.float32)**2.2*ESC; return C40.camara(_ac(S_)**(1/2.2),pw)
 def volumetrica(v,img,q):
     if q['vol']<=0.01: return img
     kw=v['kw']; el=q['el']; warm=np.float32([1,.98,.95]) if q['noche'] else np.float32([1,.80,.56])+(np.float32([1,.97,.92])-np.float32([1,.80,.56]))*min(el/45,1)
