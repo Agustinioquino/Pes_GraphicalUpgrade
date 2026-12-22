@@ -12,6 +12,9 @@ face_bsm_alp 072C4FDF, eye_color_sub_00 FAFE61A0. COMPARAR CRC antes de pisar.
 - Medir por zona (mascaras en la UV comun): mediana de luz lineal, R/G, R/B, pelo / piel; titileo = diferencia media entre dos fotos quietas.
 - Si el juego y la vista previa difieren lo mismo en TODAS las zonas, es exposicion o curva: NO tocar piel ni pelo por eso.
 
+- META (Agustin 21/12 22:46 local, textual: "quiero conseguir el resultado igual"): que no se distingan lado a lado. Por zona dL <= 3 y dab <= 4 (Lab), ~5 %; las 8 luces
+  de clima39.LUCES despues de cada cambio; al final, prueba a ciegas con el (dos imagenes sin decir cual es el juego).
+
 ## 1. Texturas (sin DLL)
 | Vista previa | Juego |
 | --- | --- |
@@ -63,6 +66,32 @@ Verificar decodificando el .ftex final con tools/ojos/ftexio.py (Pillow; etcpak.
 ## 6. Clima
 - Agua: valor del sudor / lluvia del mod (pes_sweat2.hlsli). Seco = 0 tiene que dar la imagen IDENTICA (restar las dos fotos).
 - Mechones mojados: MECHON_AGUA 6 mm, aplastado 0.45, en el VS (acercar la hebra a su guia).
+
+## 7. Lo que la vista previa hace con rayos (para que quede IGUAL)
+- Rebote: transporte precalculado (PRT). Con los mismos rayos de gpu_wp.gi hornear por texel de la cara (512, UV comun) 9 coeficientes SH de cielo / rebote ya con la
+  sombra del pelo en reposo, + tinte; en el juego = producto con la SH de la sonda del jugador (fila 655). ~6 MB (3 texturas RGBA16F de 512). El sol directo NO entra ahi.
+  Riesgo: sumar dos veces la oclusion (GTAO de 619b, t62) -> apagar esas en la piel que use el horneado.
+- Sombra del pelo: mapa de opacidad 721 de 4 a 12 capas, caja ajustada a la cabeza, 1024 (3 RGBA16F = 24 MB). Lecturas fijas, sin azar por pixel.
+- Modo foto: en pausa acumular N pasadas con corrimiento de subpixel y de luz (base: foto 2K, fila 757); reiniciar si cambia la camara o la luz.
+  El azar aca SI vale porque la imagen esta quieta y converge.
+
+## 8. LO QUE YA EXISTE (Agustin 21/12 22:58 local: "revisa las cosas que ya tenemos para no pisarlas si no mejorar") - leido en tc7k1c ee523075
+| Tema | Existe (fila / archivo) | Choque a evitar |
+| --- | --- | --- |
+| Poros | 94, 622, pes_pores.hlsli PesTriPores5 (pes_skin_pores_round / _large, crepe, forehead, lips, neck), pes_face_zones.dds t25 | reemplazar SOLO round / large; crepe, lips, neck quedan |
+| Brillo | 616 (v5), 522 (sebo), 654 (manchas), zonas t25, 313 / sudor | si face_srm trae la zona horneada, la grasa de zona T va a 0 en esa cara |
+| Mapa por cara | 645, skinown.cpp, PES21FX\\mapas_piel\\<huella>.dds (R grosor, G curvatura, B oclusion, A 0.75) -> t62 | aca van la mascara de la boca (B) y, en un segundo dds, el PRT |
+| Rebote / ambiente | 153 (ssgi.cpp), 655 (SH por jugador), 613 GTAO, 623 | con PRT: GTAO y SSGI de esa piel x (1 - PRT) |
+| SSS | 626 (textura), 637, 642, 643, 95 | no tocar |
+| Ojos | 19, 90..93, 635, 636, 649, 650, fccd955f | valores, no sistema nuevo |
+| Sombra | 309 (atlas de 3 cabezas, 1.8 mm / texel), 721 (4 capas, t63), 800 (rayos), 88 (micro), 559 | 12 capas = mas texturas del MISMO mapa |
+| Luz del pelo | 638, 645, 339 (contraluz), 641, 802 / 803 | con 802.x = 2, 339 apagado para h.model |
+| Pelo de lejos | 646 (ancho 1 px), 721.z | mantener; elegir por tamano en pantalla |
+| Movimiento | 49 (pes_hairphys, t113, expr.cpp HairPhysUpload: cabeza en el mundo, pausa y camara lenta resueltas), 24 / 23 viento | las guias leen la MISMA cabeza y viento; en hebras del modelo 49 no se suma |
+| Cejas / pestanas / vello | 562, 611, 630, 635, 652, 554 | Messi: solo las del modelo |
+| Sudor / lluvia | 457..492, 646, sudor.cpp | falta solo el pelo mojado (02f1 / c75f no tienen nada) |
+| Foto | 757 supershot.cpp (12 cuadros, Halton, solo partido / repeticion: en el Editar no hay gancho de camara) | subir cuadros; para el Editar hace falta otra via |
+Primero SIEMPRE: CRC de lo vivo contra el repo, interruptor propio por fila (proxima libre 805: pedirla al padre) y, apagado, diferencia CERO entre fotos.
 
 ## Puntos sin verificar
 - Costo real en la RTX 4060 de todo lo anterior. - Si el juego acepta iris propio por cara. - Tira de pestanas con caras de area cero. - Slots t libres.
