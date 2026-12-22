@@ -138,6 +138,16 @@ float3 PESTurfTransmit(float3 sunC, float2 sC, float2 uvC, Texture2D<float4> dT,
   float trK = lerp(tr, tr * tr, nearQ);                  // (06/11) de lejos lineal (una hoja verde 0.4 -> 0.5 en vez de 0.25)
   float3 tint = lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.0, 0.42), saturate(PG.y));   // clorofila: amarillo verdoso (y313)
   float amt = k * lerp(saturate(P330.w), 1.0, nearQ) * trK * back * lobe;
+  // (08/12 yo8viw, Agustin: "mas efecto mas grafico mas reactividad") de cerca la luz que atraviesa sigue la ley de Beer-Lambert con el
+  // GROSOR de la lamina: la punta fina (translucidez alta) deja pasar mas y amarillo verdoso; la base gruesa menos y verde profundo. Y el
+  // camino dentro de la lamina crece cuando el sol entra rasante a la hoja (1 / |N.L|): de costado la hoja se apaga y se pone mas verde, con
+  // el sol justo detras brilla. Normalizado para que una hoja media (0.3 mm, sol a 45 grados de la lamina) quede como antes. Lejos como antes
+  { float thk = lerp(0.42, 0.14, tr);                          // mm de lamina: gruesa en la base / seca, fina en la punta
+    float pth = thk / max(abs(rawNdotL), 0.2);                 // camino dentro de la lamina
+    const float3 sig = float3(2.6, 0.55, 5.5);                  // absorcion por mm: la clorofila se come el rojo y el azul, deja el verde
+    float3 bl = exp(-sig * pth) / exp(-sig * (0.30 / 0.7071));   // relativo a la hoja media
+    bl = min(bl, float3(2.2, 1.6, 2.2));
+    tint = lerp(tint, tint * bl, nearQ * saturate(PG.y + 0.5)); }
   // (11/11 h, Agustin: "le falta ese detalle de luz atravesando") natural de cerca: la hoja a contraluz deja pasar 1.7x (lejos igual)
   if (IniParams.Load(int2(407, 0)).x < 0.5) amt *= lerp(1.0, 1.7, nearQ);
   return sunC * tint * amt;

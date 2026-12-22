@@ -60,6 +60,14 @@ float3 ToWorldDir(float3 v) { return float3(dot(v, float3(c[8].x, c[9].x, c[10].
 // (02/11 b) tope del factor de forma de una muestra: 0.35 cerca; menor en el anillo lejano de los pixeles lejanos (camara alejada),
 // donde 4 muestras con areas enormes caian en carteles o reflectores y salian puntos que vibraban (Agustin: "pasa cuando la camara se aleja")
 static float g_ffCap = 0.35;
+// (09/12 hkc1ax, Agustin: "el SSGI causa franjas oscuras") RUIDO SIN FRANJAS: antes el giro de las muestras salia del ruido de
+// gradiente entrelazado (IGN) en el MISMO lugar de la pantalla todos los cuadros (solo cambiaba un desfase comun) y el radio de cada
+// muestra era el mismo para todos los pixeles: la diagonal del IGN quedaba fija y la acumulacion en el tiempo no la borraba (se ve en
+// la vista de diagnostico del rebote como rayas diagonales sobre la cara). Ahora el IGN se corre de lugar cada cuadro (5.588238 px por
+// cuadro, Jimenez 2014) y el radio de cada pixel sale de un hash propio (pcg): el patron cambia de verdad y la historia lo promedia.
+static float g_rj = 0.0, g_rj2 = 0.0;   // desfase del radio por pixel (cercanas, anillo lejano)
+uint PESPcg(uint v) { uint st = v * 747796405u + 2891336453u; uint w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u; return (w >> 22u) ^ w; }
+float PESIgn(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
 float4 SampleV2(float2 uv, float2 uvS, float3 Pc, float3 Nc, float areaPx, bool skipTurf) {
   if (any(uvS < 0.0) || any(uvS > 1.0)) return 0.0;
   float dS = inDepth.SampleLevel(sPoint, uvS, 0).x;
@@ -140,7 +148,7 @@ float4 mainV2(float4 pos, float2 uv, float z0, float Rg, float fr0, float rot, f
     int nN = (int)clamp(x336 > 0.5 ? x336 : 8.0, 4.0, 16.0);
     float aNear = 3.14159265 * rPx * rPx / nN;
     [loop] for (int i = 0; i < nN; i++) {
-      float fr = sqrt(frac((i + 0.5) / nN + fr0 * 0.37));
+      float fr = sqrt(frac((i + 0.5) / nN + g_rj));   // (09/12) radio por pixel (antes fr0 * 0.37, igual en toda la pantalla)
       float ang = i * 2.39996323 + rot;
       acc += SampleV2(uv, uv + float2(cos(ang), sin(ang)) * fr * rPx * m_renderBuffer.zw, Pc, Nc, aNear, skipTurf);
     }
@@ -153,7 +161,7 @@ float4 mainV2(float4 pos, float2 uv, float z0, float Rg, float fr0, float rot, f
       float4 accF = 0;
       g_ffCap = lerp(0.08, 0.2, saturate(rPx / 24.0));   // (02/11 c) tope 0.2 en el anillo lejano (antes 0.35)
       [unroll] for (int j = 0; j < 4; j++) {
-        float u = frac((j + 0.5) / 4.0 + fr0 * 0.61);
+        float u = frac((j + 0.5) / 4.0 + g_rj2);   // (09/12) por pixel
         float rr = sqrt(rIn * rIn + u * (rOut * rOut - rIn * rIn));
         float ang = j * 1.5707963 + rot * 1.37 + 0.4;
         accF += SampleV2(uv, uv + float2(cos(ang), sin(ang)) * rr * m_renderBuffer.zw, Pc, Nc, aFar, skipTurf);
@@ -223,7 +231,11 @@ float4 main(float4 pos : SV_Position, float2 uvIn : TEXCOORD0) : SV_Target0 {
   float rPx = min(Rg * pxm, 320.0);
   if (rPx < 3.0 && IniParams.Load(int2(315, 0)).x <= 0.5) return float4(0, 0, 0, z0);
   float fr0 = frac(P155.y * 0.618034);
-  float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))) + fr0);
+  // (09/12 hkc1ax) IGN corrido de lugar cada cuadro + radio por pixel con pcg (ver PESPcg): sin rayas diagonales fijas
+  float fi = fmod(P155.y, 64.0);
+  float rot = 6.2831853 * PESIgn(pos.xy + 5.588238 * fi);
+  { uint hh = PESPcg((uint)pos.x + (uint)pos.y * 4099u + (uint)P155.y * 6151u);
+    g_rj = (hh & 0xffffu) * (1.0 / 65536.0); g_rj2 = (hh >> 16) * (1.0 / 65536.0); }
   if (IniParams.Load(int2(315, 0)).x > 0.5) return mainV2(pos, uv, z0, Rg, fr0, rot, pxm);
   float3 acc = 0;
   [unroll] for (int i = 0; i < 8; i++) {

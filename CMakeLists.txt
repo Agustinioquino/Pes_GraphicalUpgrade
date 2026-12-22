@@ -105,7 +105,13 @@ if(_pes_dxc)
     COMMAND "${PES_DXC}" -nologo -T cs_6_0 -E main -O3 -Vn g_rtAmbFilterCS -Fh ${_pes_rtaf_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtambf_cs.hlsl
     DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtambf_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli
     COMMENT "dxc: promedio de la luz de ambiente")
-  target_sources(PES21FX PRIVATE ${_pes_rt_h} ${_pes_rtf_h} ${_pes_rta_h} ${_pes_rtaf_h})
+  set(_pes_rtaf2_h ${CMAKE_BINARY_DIR}/gen/rtambf2_cs.h)
+  add_custom_command(OUTPUT ${_pes_rtaf2_h}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
+    COMMAND "${PES_DXC}" -nologo -T cs_6_0 -E main -O3 -D PASO=2 -Vn g_rtAmbFilter2CS -Fh ${_pes_rtaf2_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtambf_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtambf_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli
+    COMMENT "dxc: segundo promedio de la luz de ambiente, con el cuadro anterior")
+  target_sources(PES21FX PRIVATE ${_pes_rt_h} ${_pes_rtf_h} ${_pes_rta_h} ${_pes_rtaf_h} ${_pes_rtaf2_h})
   target_include_directories(PES21FX PRIVATE ${CMAKE_BINARY_DIR}/gen)
   target_compile_definitions(PES21FX PRIVATE PES_HAVE_RTCS=1)
 else()

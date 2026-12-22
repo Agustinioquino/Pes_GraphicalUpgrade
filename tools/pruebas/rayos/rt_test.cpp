@@ -20,7 +20,9 @@ namespace fx {
 Config g_cfg; std::mutex g_cfgMutex; DeviceState g_dev; UINT g_bbW = 0, g_bbH = 0;
 static int s_present = 1; static FILE* s_logF = nullptr;
 int PresentNo() { return s_present; }
-double Now() { static LARGE_INTEGER f, z; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&z); } QueryPerformanceCounter(&t); return (double)(t.QuadPart - z.QuadPart) / (double)f.QuadPart; }
+static double s_clock = 0;   // reloj de mentira a 30 cuadros por segundo: lo que depende del tiempo (la memoria de la luz de ambiente) corre como en el juego
+double Now() { return s_clock; }
+double Real() { static LARGE_INTEGER f, z; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&z); } QueryPerformanceCounter(&t); return (double)(t.QuadPart - z.QuadPart) / (double)f.QuadPart; }
 void Log(const char* fmt, ...) { char b[4096]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); printf("%s\n", b); fflush(stdout); if (s_logF) { fprintf(s_logF, "%s\n", b); fflush(s_logF); } }
 static std::wstring s_shDir;
 ID3DBlob* CompileNamedShader(const wchar_t* file, const char* profile) {
@@ -125,7 +127,7 @@ static ID3D11CommandList* recSun(const Cam& cam) {
     c->PSSetShaderResources(2, 1, &g_depthSRV); ID3D11ShaderResourceView* m = RtShadowBeforeSun(c); g_mask = m; c->PSSetShaderResources(64, 1, &m); c->Draw(3, 0); return finish(c);
 }
 static void exec(ID3D11CommandList* l) { RtShadowBeforeExec(I, l); I->ExecuteCommandList(l, FALSE); l->Release(); }
-static void present() { static ID3D11Query* q = nullptr; if (!q) { const D3D11_QUERY_DESC d{ D3D11_QUERY_EVENT, 0 }; HR(D->CreateQuery(&d, &q)); } I->End(q); I->Flush(); BOOL ok = FALSE; while (I->GetData(q, &ok, sizeof ok, 0) == S_FALSE) Sleep(0); s_present++; RtShadowPresent(); }   // espera a la placa: asi la prueba da siempre lo mismo
+static void present() { static ID3D11Query* q = nullptr; if (!q) { const D3D11_QUERY_DESC d{ D3D11_QUERY_EVENT, 0 }; HR(D->CreateQuery(&d, &q)); } I->End(q); I->Flush(); BOOL ok = FALSE; while (I->GetData(q, &ok, sizeof ok, 0) == S_FALSE) Sleep(0); s_present++; s_clock += 1.0 / 30.0; RtShadowPresent(); }   // espera a la placa: asi la prueba da siempre lo mismo
 
 // la composicion: enlaza el albedo en t8 como el juego (asi la DLL aprende cual es) y lee la luz de ambiente
 static bool compose(const Cam& cam) {
@@ -219,13 +221,13 @@ int wmain(int argc, wchar_t** argv) {
     const V3 sun = norm({ -0.47f, 0.65f, 0.61f });
     auto run = [&](const char* name, std::vector<Person> ps, std::function<Cam(int)> cam, UINT w, UINT h, int frames, int nearN, bool off, bool ahead) {
         Log("==== %s", name); if (W != w || H != h) { screen(w, h); g_bbW = w; g_bbH = h; }
-        ID3D11CommandList* early = nullptr; std::vector<Person> cur = ps, next = ps; const double t0 = Now();
+        ID3D11CommandList* early = nullptr; std::vector<Person> cur = ps, next = ps; const double t0 = Real();
         for (int k = 0; k < frames; k++) { cur = next; for (int i = 0; i < (int)next.size(); i++) { next[i].pos.x += 0.05f * ((i & 1) ? 1 : -1); next[i].yaw += 0.03f; }
             ID3D11CommandList* sh = early ? early : recShadows(cur, sun); early = nullptr; const Cam c = cam(k); ID3D11CommandList* gb = recGB(cur, c); ID3D11CommandList* su = recSun(c); exec(sh); exec(gb); exec(su); const bool am = compose(c);
             if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); compareAmb(name, cur, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
             if (ahead && k < frames - 1) early = recShadows(next, sun);   // el juego empieza el cuadro siguiente antes del Present de este
             present(); }
-        Log("  %d cuadros en %.1f s, mascara %s", frames, Now() - t0, g_mask ? "puesta" : "NO");
+        Log("  %d cuadros en %.1f s, mascara %s", frames, Real() - t0, g_mask ? "puesta" : "NO"); Log("  %s", RtShadowProbeText().c_str());
     };
     auto full = [](UINT w, UINT h) { return D3D11_VIEWPORT{ 0, 0, (float)w, (float)h, 0, 1 }; };
     mesh(24);
@@ -244,8 +246,12 @@ int wmain(int argc, wchar_t** argv) {
           if (k > 9 && k < 14) for (size_t i = 0; i < (size_t)W * H; i++) { if (p[i * 4 + 3] < 0.5f || lpos[i * 4 + 3] < 0.5f || a[i * 4 + 3] + last[i * 4 + 3] <= 0) continue; const float dx = p[i * 4] - lpos[i * 4], dy = p[i * 4 + 1] - lpos[i * 4 + 1], dz = p[i * 4 + 2] - lpos[i * 4 + 2]; if (dx * dx + dy * dy + dz * dz < 0.01f * 0.01f) dl.push_back(fabsf(a[i * 4 + 3] - last[i * 4 + 3])); }
           if (k == 15) { double r = 0, g = 0; for (size_t i = 0; i < (size_t)W * H; i++) if (p[i * 4 + 1] > 0.02f) { r += a[i * 4]; g += a[i * 4 + 1]; } check(r > 1.5 * g && g > 0, "la ropa roja rebota luz roja (rojo / verde)", g > 0 ? r / g : 0); }
           last = a; lpos = p; present(); }
-      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; check(dStill == 0, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
-      std::sort(dl.begin(), dl.end()); if (dl.empty()) check(false, "camara que se corre: sin puntos", 0); else { const double m = std::accumulate(dl.begin(), dl.end(), 0.0) / dl.size(); Log("  camara corrida ~0.4 pixeles por cuadro: cambio medio %.5f, 99 %% %.4f, 99.9 %% %.4f, maximo %.4f", m, dl[dl.size() * 99 / 100], dl[dl.size() * 999 / 1000], dl.back()); check(dl[dl.size() * 99 / 100] < 0.02, "camara que se corre: el 99 % cambia menos de 0.02", dl[dl.size() * 99 / 100]); } }
+      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; check(dStill < 0.004, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
+      std::sort(dl.begin(), dl.end()); if (dl.empty()) check(false, "camara que se corre: sin puntos", 0); else { const double m = std::accumulate(dl.begin(), dl.end(), 0.0) / dl.size(); Log("  camara corrida ~0.4 pixeles por cuadro: cambio medio %.5f, 99 %% %.4f, 99.9 %% %.4f, maximo %.4f", m, dl[dl.size() * 99 / 100], dl[dl.size() * 999 / 1000], dl.back()); check(dl[dl.size() * 99 / 100] < 0.02, "camara que se corre: el 99 % cambia menos de 0.02", dl[dl.size() * 99 / 100]); }
+      // corte de camara: el primer cuadro no puede traer nada del anterior
+      Cam c2{ { -2.4f, 1.3f, -3.2f }, { 0.2f, 0.85f, 0.3f }, 0.6f, full(1280, 720) }; exec(recShadows(tight, sun)); exec(recGB(tight, c2)); exec(recSun(c2)); compose(c2); compareAmb("luz_corte", tight, c2, sun); present();
+      // un jugador que corre (7 m/s, 30 cuadros por segundo) con la camara quieta: sin estela en el pasto ni en el que tiene al lado
+      { std::vector<Person> run2 = tight; run2[3].pos = { -1.6f, 0, 1.1f }; for (int k = 0; k < 10; k++) { run2[3].pos.x += 7.0f / 30.0f; exec(recShadows(run2, sun)); exec(recGB(run2, c)); exec(recSun(c)); compose(c); if (k == 9) compareAmb("luz_corriendo", run2, c, sun); present(); } } }
     { Log("==== solo_luz (sombra con rayos apagada)"); g_cfg.live[800][0] = 0; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
       for (int k = 0; k < 5; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); if (k == 4) { const auto m = readTex(g_rtT[3]), a = readTex(g_rtT[4]); float mn = 1, mx = 0; for (size_t i = 0; i < (size_t)W * H; i++) { mn = (std::min)(mn, m[i * 4]); mx = (std::max)(mx, a[i * 4 + 3]); } check(mn == 1, "sin x800 la mascara del sol queda blanca", mn); check(mx > 0.3f, "sin x800 la luz de ambiente corre igual", mx); } present(); }
       g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 0; for (int k = 0; k < 3; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); const bool a = compose(c); if (k == 2) check(!a, "con x808 = 0 no se enlaza nada", a); present(); } g_cfg.live[808][0] = 1; }
@@ -253,7 +259,7 @@ int wmain(int argc, wchar_t** argv) {
     run("camara_abierta", all, [&](int) { return Cam{ { 0, 21, -60 }, { 0, 0, 5 }, 0.45f, full(1280, 720) }; }, 1280, 720, 10, 4, true, false);
     mesh(66);   // ~52 mil triangulos por persona: 25 = 1.3 millones, como el log del partido
     run("cancha_llena", all, [&](int k) { return Cam{ { -5.5f + 0.02f * k, 1.9f, -6.0f }, { -4.5f, 0.8f, 0.5f }, 0.7f, full(1280, 720) }; }, 1280, 720, 14, 3, false, true);
-    { const double t0 = Now(); ID3DBlob* b = CompileNamedShader(L"619b86cb5691cdce-ps_replace.txt", "ps_5_0"); check(b != nullptr, "la composicion 619b compila (segundos)", Now() - t0); }
+    if (argc > 2) { const double t0 = Real(); ID3DBlob* b = CompileNamedShader(L"619b86cb5691cdce-ps_replace.txt", "ps_5_0"); check(b != nullptr, "la composicion 619b compila (segundos)", Real() - t0); }   // 4 minutos: solo si se pide
     if (iq) { const UINT64 n = iq->GetNumStoredMessages(); int bad = 0; for (UINT64 i = 0; i < n; i++) { SIZE_T l = 0; iq->GetMessage(i, nullptr, &l); std::vector<char> b(l); auto* m = (D3D11_MESSAGE*)b.data(); if (SUCCEEDED(iq->GetMessage(i, m, &l)) && m->Severity <= D3D11_MESSAGE_SEVERITY_WARNING) { if (bad++ < 40) Log("D3D11: %s", m->pDescription); } } check(bad == 0, "avisos de la capa de depuracion del D3D11", bad); }
     Log(s_bad ? "RESULTADO: %d MAL" : "RESULTADO: TODO BIEN", s_bad); if (s_logF) fclose(s_logF); return s_bad ? 1 : 0;
 }

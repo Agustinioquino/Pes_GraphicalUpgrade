@@ -13,7 +13,7 @@ cbuffer RtConst : register(b0) {
   float  g_k;         // fuerza de la entrada / salida segun el tamano de los jugadores en pantalla
   float2 g_pad;
   uint4  g_amb;       // luz de ambiente: ancho y alto de su textura (media resolucion), rayos por pixel, 1 = hay albedo
-  float4 g_ambF;      // x largo de los rayos de ambiente en metros
+  float4 g_ambF;      // x largo de los rayos de ambiente en metros, y cuanto pesa este cuadro contra el anterior (1 = sin anterior), z cual de las dos camaras guardadas es la de este
 };
 ByteAddressBuffer g_geo : register(t1);
 Texture2D<float> g_depth : register(t2);

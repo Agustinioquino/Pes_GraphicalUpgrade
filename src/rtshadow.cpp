@@ -50,6 +50,7 @@
 #include "rtfilter_cs.h"
 #include "rtamb_cs.h"
 #include "rtambf_cs.h"
+#include "rtambf2_cs.h"
 #endif
 
 namespace fx {
@@ -107,8 +108,10 @@ static UINT s_w = 0, s_h = 0;
 static ID3D12Resource* s_depth12 = nullptr; static ID3D11Texture2D* s_depth11 = nullptr; static ID3D11RenderTargetView* s_depthRTV = nullptr;
 static ID3D12Resource* s_mask12 = nullptr; static ID3D11Texture2D* s_mask11 = nullptr; static ID3D11ShaderResourceView* s_maskSRV = nullptr; static ID3D11UnorderedAccessView* s_maskUAV = nullptr;
 // ---- luz de ambiente con rayos (media resolucion)
-static ID3D12PipelineState* s_psoA = nullptr; static ID3D12PipelineState* s_psoAF = nullptr; static bool s_ambBar = false, s_ambZero = false; static std::string s_ambFail;
+static ID3D12PipelineState* s_psoA = nullptr; static ID3D12PipelineState* s_psoAF = nullptr; static ID3D12PipelineState* s_psoAF2 = nullptr; static bool s_ambBar = false, s_ambZero = false; static std::string s_ambFail;
 static UINT s_w2 = 0, s_h2 = 0; static ID3D12Resource* s_ambRaw12 = nullptr; static ID3D12Resource* s_amb12 = nullptr; static ID3D11Texture2D* s_amb11 = nullptr;
+static ID3D12Resource* s_ambTmp12 = nullptr; static ID3D12Resource* s_ambH12[2] = {}; static ID3D12Resource* s_ambZ12[2] = {}; static ID3D12Resource* s_ambCam12 = nullptr;   // promedio paso 1; luz y 1 / z del cuadro anterior (se alternan); camara de los dos cuadros
+static int s_ambPar = 0, s_ambLast = -100; static double s_ambT = 0; static D3D11_VIEWPORT s_ambVp{};   // cual de los dos toca, y cuando y con que recuadro se trazo la ultima vez
 static ID3D11ShaderResourceView* s_ambSRV = nullptr; static ID3D11UnorderedAccessView* s_ambUAV = nullptr;
 static ID3D12Resource* s_alb12 = nullptr; static ID3D11Texture2D* s_alb11 = nullptr; static ID3D11RenderTargetView* s_albRTV = nullptr; static ID3D11PixelShader* s_albPS = nullptr;
 static std::mutex s_gbMx; static ID3D11Resource* s_gbRes[4] = {}; static int s_albIx = -1; static D3D11_SHADER_RESOURCE_VIEW_DESC s_albDesc{};   // las 4 texturas del G-buffer de este cuadro y cual es el albedo (se aprende en la composicion)
@@ -238,17 +241,20 @@ static bool InitD3D12() {
     d5->Release();
     if (FAILED(hr) || !s_fence11) { Fail("cerca compartida D3D12 -> D3D11", hr); return false; }
     s_q->GetTimestampFrequency(&s_tsFreq);
-    // firma: b0 constantes, t0 escena (raiz), t1 geometria (raiz), tabla t2 profundidad, t3 rayo crudo, t4 albedo, t5 ambiente crudo + u0 mascara, u1 rayo crudo, u2 ambiente crudo, u3 ambiente
+    // firma: b0 constantes, t0 escena (raiz), t1 geometria (raiz), tabla t2 profundidad, t3 rayo crudo, t4 albedo, t5 entrada del promedio, t6 / t7 cuadro
+    // anterior + u0 mascara, u1 rayo crudo, u2 ambiente crudo, u3 salida del promedio, u4 / u5 para el cuadro que viene; u6 camaras (raiz). Tres juegos de 12: trazados
+    // y paso 1, y el paso 2 con los dos cuadros en cada orden
     D3D12_DESCRIPTOR_RANGE rg[2] = {};
-    rg[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; rg[0].NumDescriptors = 4; rg[0].BaseShaderRegister = 2; rg[0].OffsetInDescriptorsFromTableStart = 0;
-    rg[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg[1].NumDescriptors = 4; rg[1].BaseShaderRegister = 0; rg[1].OffsetInDescriptorsFromTableStart = 4;
-    D3D12_ROOT_PARAMETER rp[4] = {};
+    rg[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; rg[0].NumDescriptors = 6; rg[0].BaseShaderRegister = 2; rg[0].OffsetInDescriptorsFromTableStart = 0;
+    rg[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg[1].NumDescriptors = 6; rg[1].BaseShaderRegister = 0; rg[1].OffsetInDescriptorsFromTableStart = 6;
+    D3D12_ROOT_PARAMETER rp[5] = {};
     rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; rp[0].Constants.ShaderRegister = 0; rp[0].Constants.Num32BitValues = sizeof(RtConst) / 4;
     rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; rp[1].Descriptor.ShaderRegister = 0;
     rp[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; rp[2].Descriptor.ShaderRegister = 1;
     rp[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; rp[3].DescriptorTable.NumDescriptorRanges = 2; rp[3].DescriptorTable.pDescriptorRanges = rg;
+    rp[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; rp[4].Descriptor.ShaderRegister = 6;
     for (auto& p : rp) p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    D3D12_ROOT_SIGNATURE_DESC rsd{}; rsd.NumParameters = 4; rsd.pParameters = rp;
+    D3D12_ROOT_SIGNATURE_DESC rsd{}; rsd.NumParameters = 5; rsd.pParameters = rp;
     ID3DBlob* sig = nullptr; ID3DBlob* err = nullptr;
     hr = pSerialize(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err);
     if (FAILED(hr) || !sig) { if (err) { Log("rayos: firma: %s", (const char*)err->GetBufferPointer()); err->Release(); } Fail("D3D12SerializeRootSignature", hr); return false; }
@@ -262,7 +268,9 @@ static bool InitD3D12() {
     if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoA))) AmbFail("shader de la luz de ambiente", hr);
     pd.CS.pShaderBytecode = g_rtAmbFilterCS; pd.CS.BytecodeLength = sizeof(g_rtAmbFilterCS);
     if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoAF))) AmbFail("filtro de la luz de ambiente", hr);
-    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 8; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    pd.CS.pShaderBytecode = g_rtAmbFilter2CS; pd.CS.BytecodeLength = sizeof(g_rtAmbFilter2CS);
+    if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoAF2))) AmbFail("segundo filtro de la luz de ambiente", hr);
+    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 36; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(hr = s_d12->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&s_heap))) { Fail("CreateDescriptorHeap", hr); return false; }
     s_descInc = s_d12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     // geometria compartida
@@ -354,7 +362,7 @@ static bool EnsureScreen(UINT w, UINT h) {
         if (ev) { s_fence12->SetEventOnCompletion(s_fv, ev); WaitForSingleObject(ev, 500); CloseHandle(ev); }
     }
     SafeRel(s_depthRTV); SafeRel(s_depth11); SafeRel(s_depth12); SafeRel(s_maskSRV); SafeRel(s_maskUAV); SafeRel(s_mask11); SafeRel(s_mask12); SafeRel(s_raw12);
-    SafeRel(s_ambRaw12); SafeRel(s_ambSRV); SafeRel(s_ambUAV); SafeRel(s_amb11); SafeRel(s_amb12); SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12);
+    SafeRel(s_ambRaw12); SafeRel(s_ambTmp12); for (int i = 0; i < 2; i++) { SafeRel(s_ambH12[i]); SafeRel(s_ambZ12[i]); } s_ambLast = -100; SafeRel(s_ambSRV); SafeRel(s_ambUAV); SafeRel(s_amb11); SafeRel(s_amb12); SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12);
     s_w = s_h = 0;
     D3D12_HEAP_PROPERTIES hp{}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = w; rd.Height = h; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
@@ -382,24 +390,30 @@ static bool EnsureScreen(UINT w, UINT h) {
     auto H = [](UINT i) { D3D12_CPU_DESCRIPTOR_HANDLE h = s_heap->GetCPUDescriptorHandleForHeapStart(); h.ptr += (SIZE_T)i * s_descInc; return h; };
     auto srv = [&](ID3D12Resource* r, DXGI_FORMAT f, UINT i) { D3D12_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = f; v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; v.Texture2D.MipLevels = 1; s_d12->CreateShaderResourceView(r, &v, H(i)); };
     auto uav = [&](ID3D12Resource* r, DXGI_FORMAT f, UINT i) { D3D12_UNORDERED_ACCESS_VIEW_DESC v{}; v.Format = f; v.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D; s_d12->CreateUnorderedAccessView(r, nullptr, &v, H(i)); };
-    srv(s_depth12, DXGI_FORMAT_R32_FLOAT, 0); srv(s_raw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 1); uav(s_mask12, DXGI_FORMAT_R8_UNORM, 4); uav(s_raw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 5);
+    const DXGI_FORMAT kF16 = DXGI_FORMAT_R16G16B16A16_FLOAT, kF32 = DXGI_FORMAT_R32_FLOAT;
+    for (UINT b = 0; b < 36; b += 12) {   // los tres juegos: lo comun, y lo de la luz de ambiente vacio
+        srv(s_depth12, kF32, b); srv(s_raw12, kF16, b + 1); srv(nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, b + 2); srv(nullptr, kF16, b + 3); srv(nullptr, kF16, b + 4); srv(nullptr, kF32, b + 5);
+        uav(s_mask12, DXGI_FORMAT_R8_UNORM, b + 6); uav(s_raw12, kF16, b + 7); uav(nullptr, kF16, b + 8); uav(nullptr, kF16, b + 9); uav(nullptr, kF16, b + 10); uav(nullptr, kF32, b + 11); }
     // luz de ambiente: albedo RGBA8 y resultado RGBA16F compartidos, crudo solo D3D12. Si algo falla queda apagada solo esa parte
     s_w2 = (w + 1) / 2; s_h2 = (h + 1) / 2; s_ambZero = false;
     td.Width = s_w2; td.Height = s_h2; rd.Width = s_w2; rd.Height = s_h2;
-    srv(nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, 2); srv(nullptr, DXGI_FORMAT_R16G16B16A16_FLOAT, 3); uav(nullptr, DXGI_FORMAT_R16G16B16A16_FLOAT, 6); uav(nullptr, DXGI_FORMAT_R16G16B16A16_FLOAT, 7);
     if (s_ambFail.empty()) {
         hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, __uuidof(ID3D12Resource), (void**)&s_ambRaw12);
+        auto tex = [&](DXGI_FORMAT f, ID3D12Resource** o) { if (FAILED(hr)) return; D3D12_RESOURCE_DESC q = rd; q.Format = f; hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &q, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, __uuidof(ID3D12Resource), (void**)o); };
+        tex(kF16, &s_ambTmp12); for (int i = 0; i < 2; i++) { tex(kF16, &s_ambH12[i]); tex(kF32, &s_ambZ12[i]); }
+        if (!s_ambCam12) s_ambCam12 = MakeBuffer(256, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS); if (!s_ambCam12) hr = E_FAIL;
         td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE; bool simA = true;
         if (FAILED(hr) || !Shared11(td, &s_amb11, &s_amb12, "luz de ambiente", &simA) || FAILED(hr = g_dev.dev->CreateShaderResourceView(s_amb11, nullptr, &s_ambSRV)) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_amb11, nullptr, &s_ambUAV))) AmbFail("texturas de la luz de ambiente", hr);
         else {
-            s_ambBar = !simA; srv(s_ambRaw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 3); uav(s_ambRaw12, DXGI_FORMAT_R16G16B16A16_FLOAT, 6); uav(s_amb12, DXGI_FORMAT_R16G16B16A16_FLOAT, 7);
+            s_ambBar = !simA; srv(s_ambRaw12, kF16, 3); uav(s_ambRaw12, kF16, 8); uav(s_ambTmp12, kF16, 9);
+            for (int i = 0; i < 2; i++) { const UINT b = 12u + 12u * i; srv(s_ambTmp12, kF16, b + 3); srv(s_ambH12[1 - i], kF16, b + 4); srv(s_ambZ12[1 - i], kF32, b + 5); uav(s_amb12, kF16, b + 9); uav(s_ambH12[i], kF16, b + 10); uav(s_ambZ12[i], kF32, b + 11); }
             td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
             if (s_albPS && Shared11(td, &s_alb11, &s_alb12, "albedo", nullptr) && SUCCEEDED(g_dev.dev->CreateRenderTargetView(s_alb11, nullptr, &s_albRTV))) srv(s_alb12, DXGI_FORMAT_R8G8B8A8_UNORM, 2);
             else { SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12); Log("rayos: sin copia del albedo: la luz que rebota lleva un color neutro"); }
         }
     }
     s_w = w; s_h = h;
-    Log("rayos: pantalla %ux%u (profundidad R32F + mascara R8 compartidas + rayo crudo RGBA16F, %u MB; luz de ambiente %ux%u, %u MB)", w, h, (unsigned)(((UINT64)w * h * 13) >> 20), s_w2, s_h2, (unsigned)(((UINT64)s_w2 * s_h2 * 20) >> 20));
+    Log("rayos: pantalla %ux%u (profundidad R32F + mascara R8 compartidas + rayo crudo RGBA16F, %u MB; luz de ambiente %ux%u, %u MB)", w, h, (unsigned)(((UINT64)w * h * 13) >> 20), s_w2, s_h2, (unsigned)(((UINT64)s_w2 * s_h2 * 52) >> 20));
     return true;
 }
 
@@ -455,10 +469,14 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
     k.coneTan = kSunConeTan; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
     const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 2u; k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
+    if (amb) {   // cuanto pesa este cuadro contra el anterior: 0.1 s de memoria a cualquier velocidad de cuadros. Sin anterior (corte, otra vista, recien prendida) vale entero
+        const double t = Now(); const float dt = (float)(t - s_ambT); const bool cont = PresentNo() - s_ambLast <= 2 && !memcmp(&vp, &s_ambVp, sizeof vp);
+        k.ambF[1] = cont ? (std::clamp)(1.0f - expf(-dt / 0.1f), 0.1f, 1.0f) : 1.0f; s_ambPar ^= 1; k.ambF[2] = (float)s_ambPar; s_ambT = t; s_ambLast = PresentNo(); s_ambVp = vp; }
     L->SetComputeRoot32BitConstants(0, sizeof(RtConst) / 4, &k, 0);
     L->SetComputeRootShaderResourceView(1, s_tlas->GetGPUVirtualAddress());
     L->SetComputeRootShaderResourceView(2, s_geo12->GetGPUVirtualAddress());
     L->SetComputeRootDescriptorTable(3, s_heap->GetGPUDescriptorHandleForHeapStart());
+    if (amb) L->SetComputeRootUnorderedAccessView(4, s_ambCam12->GetGPUVirtualAddress());
     auto trans = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) { D3D12_RESOURCE_BARRIER t{}; t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; t.Transition.pResource = r; t.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; t.Transition.StateBefore = from; t.Transition.StateAfter = to; L->ResourceBarrier(1, &t); };
     const D3D12_RESOURCE_STATES kUA = D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kSR = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kCo = D3D12_RESOURCE_STATE_COMMON;
     if (sun) {
@@ -471,11 +489,16 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     }
     if (s_qheap) L->EndQuery(s_qheap, D3D12_QUERY_TYPE_TIMESTAMP, ix * 3 + 1);
     if (amb) {
+        const UINT gx = (s_w2 + 7) / 8, gy = (s_h2 + 7) / 8; const int o = 1 - s_ambPar;
         if (s_ambBar) trans(s_amb12, kCo, kUA);
-        L->SetPipelineState(s_psoA); L->Dispatch((s_w2 + 7) / 8, (s_h2 + 7) / 8, 1);
+        D3D12_RESOURCE_BARRIER cb{}; cb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; cb.UAV.pResource = s_ambCam12; L->ResourceBarrier(1, &cb);
+        L->SetPipelineState(s_psoA); L->Dispatch(gx, gy, 1);
         trans(s_ambRaw12, kUA, kSR);
-        L->SetPipelineState(s_psoAF); L->Dispatch((s_w2 + 7) / 8, (s_h2 + 7) / 8, 1);
-        trans(s_ambRaw12, kSR, kUA);
+        L->SetPipelineState(s_psoAF); L->Dispatch(gx, gy, 1);
+        trans(s_ambRaw12, kSR, kUA); trans(s_ambTmp12, kUA, kSR); trans(s_ambH12[o], kUA, kSR); trans(s_ambZ12[o], kUA, kSR);
+        D3D12_GPU_DESCRIPTOR_HANDLE h2 = s_heap->GetGPUDescriptorHandleForHeapStart(); h2.ptr += (UINT64)(12 + 12 * s_ambPar) * s_descInc; L->SetComputeRootDescriptorTable(3, h2);
+        L->SetPipelineState(s_psoAF2); L->Dispatch(gx, gy, 1);
+        trans(s_ambTmp12, kSR, kUA); trans(s_ambH12[o], kSR, kUA); trans(s_ambZ12[o], kSR, kUA);
         if (s_ambBar) trans(s_amb12, kUA, kCo);
     }
     s_ambTimed[ix] = amb;
@@ -616,7 +639,7 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
       } }
     if (s_k <= 0.0f) { s_why[kFar]++; MaskWhite(); AmbClear(); return; }
     if (!pk.total) { s_why[kNoTris]++; MaskWhite(); AmbClear(); return; }
-    const bool sun = SunOn(), amb = AmbOn() && s_psoA && s_psoAF && s_ambUAV;
+    const bool sun = SunOn(), amb = AmbOn() && s_psoA && s_psoAF && s_psoAF2 && s_ambUAV && s_ambCam12;
     // 1) profundidad -> R32F compartida (estado del juego guardado y devuelto)
     { ID3D11RenderTargetView* oRT[8] = {}; ID3D11DepthStencilView* oDS = nullptr; c->OMGetRenderTargets(8, oRT, &oDS);
       UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; D3D11_VIEWPORT ovp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; c->RSGetViewports(&nvp, ovp);
@@ -721,10 +744,12 @@ ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c) {
 ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c) {
     if (!AmbOn() || !s_ready) return nullptr;
     ID3D11ShaderResourceView* t8 = nullptr; c->PSGetShaderResources(8, 1, &t8);
+    bool same = false;   // solo la vista principal: una vista chica leeria un pedazo de la grande
     if (t8) { ID3D11Resource* r = nullptr; t8->GetResource(&r); std::lock_guard<std::mutex> lk(s_gbMx);
+        if (r) { D3D11_RESOURCE_DIMENSION dim; r->GetType(&dim); if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC td; ((ID3D11Texture2D*)r)->GetDesc(&td); same = td.Width == s_w && td.Height == s_h; } }
         for (int i = 0; i < 4; i++) if (r && s_gbRes[i] == r) { if (s_albIx != i) Log("rayos: el albedo es la textura %d del G-buffer", i); s_albIx = i; t8->GetDesc(&s_albDesc); }
         if (r) r->Release(); t8->Release(); }
-    return s_ambSRV;
+    return same ? s_ambSRV : nullptr;
 }
 ID3D11ShaderResourceView* RtShadowAmbSRV() { return s_ready ? s_ambSRV : nullptr; }
 bool RtShadowAmbOn() { return AmbOn(); }
