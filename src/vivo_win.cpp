@@ -1,8 +1,10 @@
 // vivo_win.cpp - codigo en vivo: como se une al mod (22/12 xzklxl).
 //   VivoStart()       una vez, al iniciar (despues de MH_Initialize): si existe PES21FX\vivo\ se prende el sistema.
 //   VivoPresent()     cada cuadro en hk_Present (hilo de dibujo): mira archivos, recarga, corre los modulos.
-//   VivoOverlayDraw() dentro del cuadro de imgui: dibuja los textos / rectangulos que pidieron los modulos.
-//   VivoHttp()        panel (127.0.0.1:21021): GET /api/vivo, POST /api/vivo/recargar?m=, /api/vivo/var?n=&v=, /api/vivo/deshacer
+//   VivoOverlayDraw() dentro del cuadro de imgui: dibuja los textos / rectangulos que pidieron los modulos y, con el menu abierto,
+//                     la ventana "Capa madre": modulos, variables, lista de cambios y "Dejar todo como estaba".
+//   VivoHttp()        panel (127.0.0.1:21021): GET /api/vivo, POST /api/vivo/recargar?m=, /api/vivo/var?n=&v=, /api/vivo/deshacer,
+//                     /api/vivo/apagar?m=, /api/vivo/como_estaba
 #include "core.h"
 #include "vivo_base.h"
 #include "imgui.h"
@@ -52,8 +54,46 @@ void VivoStart() {
 }
 void VivoPresent() { vivo::Cuadro(); }
 bool VivoWantsDraw() { return vivo::HayDibujos(); }
+float VivoFilaParaGuardar(int f, int c, float viva) { return vivo::FilaParaGuardar(f, c, viva); }
+void VivoAnotarFila(int f, int c, float antes, float puesto) { vivo::AnotarFila("panel", f, c, antes, puesto); }
+
+static void VentanaCapaMadre() {
+    static std::vector<vivo::InfoModulo> s_m; static std::vector<vivo::InfoVar> s_v; static std::vector<vivo::InfoCambio> s_c;
+    vivo::Estado(s_m, s_v, s_c);
+    const float k = ImGui::GetFontSize() / 19.0f;
+    ImGui::SetNextWindowPos(ImVec2(24 * k, 24 * k), ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize(ImVec2(470 * k, 420 * k), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
+    const std::string titulo = "Capa madre (" + std::to_string(s_c.size()) + " cambios)###capamadre";
+    if (ImGui::Begin(titulo.c_str(), nullptr, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings)) {
+        if (ImGui::Button("Dejar todo como estaba")) vivo::ComoEstaba();
+        ImGui::SameLine(); if (ImGui::Button("Prender todo")) vivo::Recargar("");
+        ImGui::TextWrapped("Devuelve lo que movieron los modulos y Claude. Lo que cambiaste a mano en el menu no se toca.");
+        ImGui::Separator();
+        if (s_m.empty()) ImGui::TextUnformatted("No hay modulos en PES21FX\\vivo");
+        for (auto& m : s_m) {
+            ImGui::PushID(m.nombre.c_str());
+            bool on = m.prendido; if (ImGui::Checkbox(m.nombre.c_str(), &on)) { if (on) vivo::Recargar(m.nombre); else vivo::ApagarModulo(m.nombre); }
+            ImGui::SameLine(); ImGui::TextDisabled("%s", m.prendido ? m.descripcion.c_str() : m.estado.c_str());
+            if (!m.error.empty()) ImGui::TextWrapped("%s", m.error.c_str());
+            if (m.prendido) for (auto& v : s_v) if (v.nombre.compare(0, m.nombre.size() + 1, m.nombre + ".") == 0) {
+                float x = v.valor; ImGui::SetNextItemWidth(190 * k);
+                const bool movio = ImGui::SliderFloat(v.nombre.c_str() + m.nombre.size() + 1, &x, v.minimo, v.maximo, "%.3g");
+                const bool primera = ImGui::IsItemActivated();   // un solo paso de deshacer por arrastre, no uno por cuadro
+                if (primera || movio) vivo::PonerVar(v.nombre, x, primera);
+                if (ImGui::IsItemHovered() && !v.ayuda.empty()) ImGui::SetTooltip("%s", v.ayuda.c_str());
+            }
+            ImGui::PopID();
+        }
+        ImGui::Separator(); ImGui::TextUnformatted("Lista de cambios");
+        for (auto& c : s_c) if (c.que == "modulo prendido") ImGui::BulletText("%s: prendido", c.quien.c_str()); else ImGui::BulletText("%s: %s  %g -> %g", c.quien.c_str(), c.que.c_str(), c.antes, c.ahora);
+        if (s_c.empty()) ImGui::TextDisabled("Nada: todo esta como siempre.");
+    }
+    ImGui::End();
+}
+
 void VivoOverlayDraw() {
     if (!vivo::Activo()) return;
+    if (g_menuOpen) VentanaCapaMadre();
     static std::vector<vivo::TextoCuadro> s_d; s_d.clear(); vivo::TomarDibujos(s_d);
     if (s_d.empty()) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();

@@ -39,5 +39,17 @@ bool HayDibujos();                           // hay algo para dibujar (con el me
 std::string Json();                          // estado para el panel
 std::string Http(const std::string& metodo, const std::string& ruta, const std::string& query, const std::string& cuerpo, int& codigo);
 void FalloEnDireccion(uint64_t rip, unsigned codigo);   // fallo de otro hilo (gancho): si cae en un modulo, se apaga
-void Recargar(const std::string& nombre);    // vacio = todos
+void Recargar(const std::string& nombre);    // vacio = todos (tambien vuelve a prender los apagados a mano)
+void ApagarModulo(const std::string& nombre);   // queda apagado hasta Recargar o hasta que cambie el archivo
+
+// LISTA DE CAMBIOS: todo lo que el codigo en vivo y el panel movieron y como estaba antes. ComoEstaba() devuelve todo junto.
+// Si despues alguien movio esa opcion a mano (el menu), manda la mano: esa no se toca.
+void AnotarFila(const std::string& quien, int f, int c, float antes, float puesto);   // un cambio hecho afuera de los modulos (panel)
+void ComoEstaba();                           // apaga los modulos, devuelve filas y variables (se hace en el proximo Cuadro)
+float FilaParaGuardar(int f, int c, float viva);   // lo que tiene que ir al ini: si la fila la puso un modulo, el valor de antes
+struct InfoModulo { std::string nombre, estado, descripcion, error; bool prendido; };
+struct InfoVar { std::string nombre, ayuda; float valor, minimo, maximo, defecto; };
+struct InfoCambio { std::string quien, que; float antes, ahora; };
+void Estado(std::vector<InfoModulo>& mods, std::vector<InfoVar>& vars, std::vector<InfoCambio>& cambios);   // para el menu
+bool PonerVar(const std::string& nombre, float v, bool conDeshacer);   // false = no existe o no esta viva
 }

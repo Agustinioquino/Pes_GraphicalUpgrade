@@ -766,7 +766,7 @@ ID3D11ShaderResourceView* SSGIBeforeComposition(ID3D11DeviceContext* c, int fram
 void LightMeterAfterComposition(ID3D11DeviceContext* c); void LightMeterPresent(); void LightMeterReloadShaders(); std::string LightMeterSummary();   // posicion de la camara (m_eyepos del SceneCB, config.cpp, 2 cuadros de atraso)
 void AutoCapturePresent(ID3D11Texture2D* frame);   // hooks.cpp
 // (08/11) panel en vivo (panel.cpp): HTTP solo en 127.0.0.1 para la pagina tools\visor; camara libre y camara del juego para el panel
-void VivoStart(); void VivoPresent(); void VivoOverlayDraw(); bool VivoWantsDraw(); bool VivoHttp(const std::string& metodo, const std::string& ruta, const std::string& query, const std::string& cuerpo, int& codigo, std::string& out);   // (22/12 xzklxl) codigo en vivo: modulos C++ de PES21FX\vivo (vivo_win.cpp)
+void VivoStart(); void VivoPresent(); void VivoOverlayDraw(); bool VivoWantsDraw(); float VivoFilaParaGuardar(int f, int c, float viva); void VivoAnotarFila(int f, int c, float antes, float puesto); bool VivoHttp(const std::string& metodo, const std::string& ruta, const std::string& query, const std::string& cuerpo, int& codigo, std::string& out);   // (22/12 xzklxl) codigo en vivo: modulos C++ de PES21FX\vivo (vivo_win.cpp)
 void PanelStart(int port); void PanelPresent(ID3D11Texture2D* frame); bool PanelTesting();   // (22/12 q6o44g) control remoto: hay valores de prueba puestos (no se guarda el ini)
 void FreeCamFaceView(float yaw, float pitch, float half, float lift); const char* GpuZoneName(int k); void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);
 extern std::atomic<unsigned> g_hairOwnTotal, g_hairSimTotal;   // dibujos de la pasada propia del pelo y cuadros de la simulacion, desde el arranque

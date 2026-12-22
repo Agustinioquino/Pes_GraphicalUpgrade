@@ -66,6 +66,16 @@ try:
     r, _ = espera(lambda r: any(m['nombre'] == 'otro' and m['estado'] == 'no quiso prender' for m in r['vivo']['modulos'])); assert cerca(r['luz'], .8); paso('dos modulos a la misma funcion: el segundo no entra'); os.remove(os.path.join(V, 'otro.dll'))
     open(os.path.join(V, 'roto.dll'), 'wb').write(b'esto no es una DLL' * 9)
     espera(lambda r: any(m['nombre'] == 'roto' and m['estado'] == 'error' for m in r['vivo']['modulos'])); paso('archivo que no es una DLL: error anotado'); os.remove(os.path.join(V, 'roto.dll'))
+    F = lambda c: pide('fila 0 %d' % c); cambios = lambda: {(c['quien'], c['que']): (c['antes'], c['ahora']) for c in pide('ver')['vivo']['cambios']}
+    ok, err, _ = compilar(FUENTE, '-DFILAS'); assert ok, err; espera(lambda r: F(2)['viva'] == 30)
+    assert F(0) == {'viva': 10, 'guardar': 1} and F(3) == {'viva': 4, 'guardar': 4}; assert cambios()[('prueba', 'opcion y0')] == (2, 20); paso('lista de cambios: que movio, como estaba, y el ini guarda el valor de antes')
+    pide('fila 0 1 7'); assert F(1) == {'viva': 7, 'guardar': 7}   # movida a mano despues
+    ok, err, _ = compilar(FUENTE, '-DFILAS', '-DFALLA_CUADRO'); assert ok, err; espera(lambda r: 'apagado' in mod(r)['estado']); assert [F(c)['viva'] for c in range(4)] == [1, 7, 3, 4], [F(c) for c in range(4)]; paso('un modulo que falla devuelve sus opciones; la movida a mano queda')
+    ok, err, _ = compilar(FUENTE, '-DFILAS'); assert ok, err; espera(lambda r: F(2)['viva'] == 30); pide('panel 5 0 9'); pide('http POST /api/vivo/var n=prueba.brillo&v=2'); assert ('panel', 'opcion x5') in cambios() and cambios()[('prueba', 'variable prueba.brillo')] == (1, 2)
+    pide('http POST /api/vivo/como_estaba -'); r, _ = espera(lambda r: mod(r)['estado'] == 'apagado a mano'); assert cerca(r['luz'], 1.0) and r['vivo']['cambios'] == [] and [F(c)['viva'] for c in range(4)] == [1, 7, 3, 4] and pide('fila 5 0')['viva'] == 0
+    time.sleep(1.2); assert mod(pide('ver'))['estado'] == 'apagado a mano'; paso('dejar todo como estaba: modulos, opciones, variables y panel; no se prende solo')
+    pide('http POST /api/vivo/recargar -'); r, _ = espera(lambda r: mod(r)['estado'] == 'prendido'); assert cerca(r['luz'], .8), r['luz']; pide('http POST /api/vivo/apagar m=prueba'); espera(lambda r: cerca(r['luz'], 1.0) and F(0)['viva'] == 1); paso('prender y apagar uno solo')
+    ok, err, _ = compilar(FUENTE); assert ok, err; espera(lambda r: cerca(r['luz'], .8))
     a = pide('ver'); v0 = next(m for m in a['vivo']['modulos'] if m['nombre'] == 'prueba')['versiones']
     for i in range(40): pide('http POST /api/vivo/recargar m=prueba'); time.sleep(.05)
     r, _ = espera(lambda r: next(m for m in r['vivo']['modulos'] if m['nombre'] == 'prueba')['versiones'] >= v0 + 35 and cerca(r['luz'], .8))

@@ -734,14 +734,16 @@ bool SaveConfigValues() {
             float& v = g_cfg.live[idx][comp];
             if (v < (std::min)(sl.lo, sl.hi) || v > (std::max)(sl.lo, sl.hi)) { float cl = std::clamp(v, (std::min)(sl.lo, sl.hi), (std::max)(sl.lo, sl.hi));   /* (11/11 n) slider al reves (lo > hi) */ Log("guardar: %s = %g fuera del rango %g..%g del slider '%s': guardado %g", k.c_str(), v, sl.lo, sl.hi, sl.label.c_str(), cl); v = cl; }
         }
-        char buf[64]; snprintf(buf, sizeof(buf), "%g", g_cfg.live[idx][comp]);
+        // (22/12 xzklxl) una opcion que puso un modulo en vivo no se guarda: va al ini el valor que tenia antes (vivo_base.cpp)
+        const float guardar = VivoFilaParaGuardar(idx, comp, g_cfg.live[idx][comp]);
+        char buf[64]; snprintf(buf, sizeof(buf), "%g", guardar);
         // (08/11) Agustin: "la camara libre nunca la dejes prendida al cerrar el juego": x344 se guarda siempre en 0 (apagada);
         // lo que se este usando en este momento sigue prendido hasta cerrar
         if (idx == 344 && comp == 0) { raw = k + " = 0"; g_cfg.base[idx][comp] = 0.0f; continue; }
         if (const DebugParam* dp = FindDebugParam(idx, comp)) if (DebugIsOn(*dp, g_cfg.live[idx][comp])) {   // (08/11) las vistas de depuracion tampoco
             snprintf(buf, sizeof(buf), "%g", dp->safe); raw = k + " = " + buf; g_cfg.base[idx][comp] = dp->safe; continue; }
         raw = k + " = " + buf;
-        g_cfg.base[idx][comp] = g_cfg.live[idx][comp];
+        g_cfg.base[idx][comp] = guardar;
     }
     std::ofstream f(IniPath(), std::ios::binary | std::ios::trunc);
     if (!f) return false;

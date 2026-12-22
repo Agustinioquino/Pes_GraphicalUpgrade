@@ -26,6 +26,9 @@ static int Entrar(const VivoHost* h) {
     h->var_float("brillo", &g_brillo, 0, 4, "prueba");
     int r = h->gancho(VIVO_LUZ, (void*)MiLuz, (void**)&LuzOriginal);
     if (r) { h->log("gancho: %d", r); return 1; }
+#ifdef FILAS
+    h->fila_set(0, 0, 10); h->fila_set(0, 1, 20); h->fila_set(0, 2, 30);
+#endif
     h->al_cuadro(Cuadro, 0); return 0;
 }
 static const VivoModulo M = { VIVO_API_VERSION, "prueba", "prueba", Entrar, 0 };

@@ -52,6 +52,10 @@ std::map<std::string, Bloque> g_estado;                      // estado() por nom
 std::map<std::string, Var> g_vars;                           // variables vivas (y el ultimo valor de las de modulos apagados)
 struct Deshacer { std::string nombre; float antes; };
 std::vector<Deshacer> g_deshacer;
+struct FilaCambio { std::string quien; float antes, puesto; };
+std::map<int, FilaCambio> g_filas;                           // fila * 4 + componente -> como estaba. Candado propio y corto: nunca se llama a
+std::mutex g_filasMx;                                        // vivo_plat::Fila* con el tomado (adentro usan el candado de la configuracion)
+std::atomic<bool> g_todoAtras{false}; std::vector<std::string> g_aApagar;
 std::map<uint64_t, Gancho> g_ganchos;
 std::vector<void*> g_zombis;                                 // DLL viejas que no se liberan (tenian ganchos)
 std::vector<vivo::TextoCuadro> g_dib;
@@ -130,7 +134,26 @@ uint64_t H_exe() { return vivo_plat::ExeBase(); }
 void* H_dev() { return vivo_plat::Device(); }
 void* H_ctx() { return vivo_plat::Contexto(); }
 float H_fila(int f, int c) { return vivo_plat::Fila(f, c); }
-void H_filaSet(int f, int c, float v) { vivo_plat::FilaSet(f, c, v); }
+void AnotarCambio(const std::string& quien, int f, int c, float antes, float puesto) {
+    std::lock_guard<std::mutex> lk(g_filasMx);
+    auto it = g_filas.find(f * 4 + c);
+    if (it == g_filas.end()) { if (antes != puesto) g_filas[f * 4 + c] = {quien, antes, puesto}; return; }
+    if (it->second.puesto != antes) it->second.antes = antes;   // en el medio la movieron a mano: "como estaba" pasa a ser eso
+    it->second.quien = quien; it->second.puesto = puesto;
+}
+void H_filaSet(int f, int c, float v) {
+    if (f < 0 || c < 0 || c > 3 || v != v) return;
+    // se anota ANTES de poner: si justo ahora se guarda el ini, ya sabe que ese valor no es de Agustin
+    AnotarCambio(t_actual ? t_actual->nombre : "modulo", f, c, vivo_plat::Fila(f, c), v);
+    vivo_plat::FilaSet(f, c, v);
+}
+// devuelve las filas que movio uno (vacio = todas). Las que despues se movieron a mano quedan como estan
+void DevolverFilas(const std::string& quien) {
+    std::vector<std::pair<int, FilaCambio>> v;
+    { std::lock_guard<std::mutex> lk(g_filasMx); for (auto& kv : g_filas) if (quien.empty() || kv.second.quien == quien) v.push_back(kv); }
+    for (auto& x : v) if (vivo_plat::Fila(x.first / 4, x.first % 4) == x.second.puesto) vivo_plat::FilaSet(x.first / 4, x.first % 4, x.second.antes);
+    std::lock_guard<std::mutex> lk(g_filasMx); for (auto& x : v) g_filas.erase(x.first);
+}
 void H_texto(float x, float y, uint32_t col, const char* s) { std::lock_guard<std::mutex> lk(g_dibMx); if (g_dib.size() < 4096) g_dib.push_back({x, y, 0, 0, col, s ? s : "", false}); }
 void H_rect(float x0, float y0, float x1, float y1, uint32_t col) { std::lock_guard<std::mutex> lk(g_dibMx); if (g_dib.size() < 4096) g_dib.push_back({x0, y0, x1, y1, col, "", true}); }
 uint64_t H_nCuadro() { return g_cuadro; }
@@ -166,6 +189,7 @@ void Apagar(Modulo* m, bool llamarSalir) {
         t_actual = prev;
     }
     m->cuadro.clear();
+    DevolverFilas(m->nombre);
     for (auto& kv : g_vars) if (kv.second.dueno == m) { if (kv.second.donde) kv.second.ultimo = *kv.second.donde; kv.second.donde = nullptr; kv.second.dueno = nullptr; }
     if (m->tuvoGanchos) g_zombis.push_back(m->lib); else vivo_plat::Liberar(m->lib);
     m->lib = nullptr; m->desc = nullptr; m->ini = m->fin = 0; m->tuvoGanchos = false;
@@ -280,6 +304,16 @@ void Cuadro() {
             if (!online && up->estado == "en espera (modo online)") up->mtime = 0;   // se carga de nuevo
         }
     }
+    if (g_todoAtras.exchange(false)) {
+        for (auto& up : g_mods) if (up->lib) { Apagar(up.get(), true); up->estado = "apagado a mano"; }
+        DevolverFilas("");
+        for (auto& kv : g_vars) kv.second.ultimo = kv.second.defecto;
+        g_deshacer.clear(); g_aApagar.clear(); g_pedido = false;
+        vivo_plat::LogLinea("[vivo] todo como estaba: modulos apagados, opciones y variables devueltas");
+    }
+    for (auto& n : g_aApagar) for (auto& up : g_mods) if (up->nombre == n && up->lib) { Apagar(up.get(), true); up->estado = "apagado a mano"; }
+    g_aApagar.clear();
+    for (auto& up : g_mods) if (up->lib && !up->prendido) DevolverFilas(up->nombre);   // fallo en un gancho (otro hilo): sus opciones vuelven aca
     if (g_online) return;
     if (g_pedido.exchange(false)) { const std::string n = g_pedidoNombre; Mirar(true, n); g_ultimaMirada = t; }
     if (t - g_ultimaMirada >= 0.5) { g_ultimaMirada = t; Mirar(false, ""); }
@@ -318,6 +352,34 @@ void FalloEnDireccion(uint64_t rip, unsigned codigo) {
     }
 }
 
+void ApagarModulo(const std::string& nombre) { if (!g_activo) return; std::lock_guard<std::recursive_mutex> lk(g_mx); g_aApagar.push_back(nombre); }
+void ComoEstaba() { g_todoAtras = true; }
+void AnotarFila(const std::string& quien, int f, int c, float antes, float puesto) { if (g_activo) AnotarCambio(quien, f, c, antes, puesto); }
+float FilaParaGuardar(int f, int c, float viva) {
+    std::lock_guard<std::mutex> lk(g_filasMx);
+    auto it = g_filas.find(f * 4 + c); return it != g_filas.end() && it->second.puesto == viva && it->second.quien != "panel" ? it->second.antes : viva;
+}
+bool PonerVar(const std::string& nombre, float nv, bool conDeshacer) {
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    auto it = g_vars.find(nombre); if (it == g_vars.end() || !it->second.donde || !std::isfinite(nv)) return false;
+    Var& v = it->second; nv = std::min(v.maximo, std::max(v.minimo, nv));
+    if (conDeshacer) { g_deshacer.push_back({v.nombre, *v.donde}); if (g_deshacer.size() > 256) g_deshacer.erase(g_deshacer.begin()); }
+    *v.donde = nv; v.ultimo = nv; return true;
+}
+void Estado(std::vector<InfoModulo>& mods, std::vector<InfoVar>& vars, std::vector<InfoCambio>& cambios) {
+    mods.clear(); vars.clear(); cambios.clear();
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_mx);
+        for (auto& up : g_mods) { mods.push_back({up->nombre, up->estado, up->descripcion, up->error, up->prendido.load()}); if (up->prendido) cambios.push_back({up->nombre, "modulo prendido", 0, 1}); }
+        for (auto& kv : g_vars) { const Var& v = kv.second; const float a = v.donde ? *v.donde : v.ultimo;
+            if (v.donde) vars.push_back({v.nombre, v.ayuda, a, v.minimo, v.maximo, v.defecto});
+            if (v.donde && a != v.defecto) cambios.push_back({v.dueno ? v.dueno->nombre : "", "variable " + v.nombre, v.defecto, a}); }
+    }
+    std::vector<std::pair<int, FilaCambio>> f;
+    { std::lock_guard<std::mutex> lk(g_filasMx); f.assign(g_filas.begin(), g_filas.end()); }
+    for (auto& x : f) cambios.push_back({x.second.quien, std::string("opcion ") + "xyzw"[x.first % 4] + std::to_string(x.first / 4), x.second.antes, vivo_plat::Fila(x.first / 4, x.first % 4)});
+}
+
 static std::string Esc(const std::string& s) {
     std::string o; for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if ((unsigned char)c < 32) o += ' '; else o += c; } return o;
 }
@@ -341,6 +403,10 @@ std::string Json() {
         o += std::string(first ? "" : ",") + "{\"nombre\":\"" + Esc(v.nombre) + "\"," + b + ",\"ayuda\":\"" + Esc(v.ayuda) + "\"}";
         first = false;
     }
+    o += "],\"cambios\":[";
+    first = true; std::vector<InfoModulo> im; std::vector<InfoVar> iv; std::vector<InfoCambio> ic; Estado(im, iv, ic);
+    for (auto& c : ic) { char b[96]; snprintf(b, sizeof b, "\"antes\":%g,\"ahora\":%g", c.antes, c.ahora);
+        o += std::string(first ? "" : ",") + "{\"quien\":\"" + Esc(c.quien) + "\",\"que\":\"" + Esc(c.que) + "\"," + b + "}"; first = false; }
     o += "],\"dll_inactivas_en_memoria\":" + std::to_string(g_zombis.size()) + ",\"deshacer\":" + std::to_string(g_deshacer.size()) + "}";
     return o;
 }
@@ -357,14 +423,13 @@ std::string Http(const std::string& metodo, const std::string& ruta, const std::
     if (metodo != "POST") { codigo = 405; return "{\"error\":\"usar POST\"}"; }
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     if (ruta == "/api/vivo/recargar") { g_pedidoNombre = Arg(query, "m"); g_pedido = true; return "{\"ok\":1}"; }
+    if (ruta == "/api/vivo/apagar") { ApagarModulo(Arg(query, "m")); return "{\"ok\":1}"; }
+    if (ruta == "/api/vivo/como_estaba") { ComoEstaba(); return "{\"ok\":1}"; }
     if (ruta == "/api/vivo/var") {
-        auto it = g_vars.find(Arg(query, "n"));
-        if (it == g_vars.end() || !it->second.donde) { codigo = 404; return "{\"error\":\"variable no esta viva\"}"; }
-        Var& v = it->second; const std::string vs = Arg(query, "v"); char* fin = nullptr; float nv = strtof(vs.c_str(), &fin);
+        const std::string vs = Arg(query, "v"); char* fin = nullptr; float nv = strtof(vs.c_str(), &fin);
         if (vs.empty() || *fin || !std::isfinite(nv)) { codigo = 400; return "{\"error\":\"no es un numero\"}"; }
-        nv = std::min(v.maximo, std::max(v.minimo, nv));
-        g_deshacer.push_back({v.nombre, *v.donde}); if (g_deshacer.size() > 256) g_deshacer.erase(g_deshacer.begin());
-        *v.donde = nv; v.ultimo = nv; return "{\"ok\":1}";
+        if (!PonerVar(Arg(query, "n"), nv, true)) { codigo = 404; return "{\"error\":\"variable no esta viva\"}"; }
+        return "{\"ok\":1}";
     }
     if (ruta == "/api/vivo/deshacer") {
         while (!g_deshacer.empty()) {

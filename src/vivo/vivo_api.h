@@ -49,7 +49,8 @@ typedef struct VivoHost {
     void*    (*d3d_device)(void);        // ID3D11Device* del juego (sin AddRef)
     void*    (*d3d_contexto)(void);      // ID3D11DeviceContext* inmediato (sin AddRef)
 
-    // filas del mod (PES21FX.ini, las de siempre: fila 0..kParamCount-1, componente 0..3 = x y z w). fila_set no guarda el ini.
+    // filas del mod (PES21FX.ini, las de siempre: fila 0..kParamCount-1, componente 0..3 = x y z w). fila_set no guarda
+    // el ini y la base anota como estaba: al apagar el modulo la fila vuelve sola, salvo que la hayan movido a mano despues.
     float (*fila)(int fila, int comp);
     void  (*fila_set)(int fila, int comp, float v);
 

@@ -3,6 +3,7 @@
   python vivo.py mirar  <carpeta PES21FX>     compila cada .cpp de PES21FX\\vivo\\fuente cuando se guarda (Ctrl+C corta)
   python vivo.py estado                       modulos y variables
   python vivo.py var <modulo.variable> <v>    cambia una variable      |  deshacer  |  recargar [modulo]
+  python vivo.py cambios                      lo que esta movido y como estaba  |  apagar <modulo>  |  como_estaba
 Compilador: zig (python -m pip install ziglang==0.13.0): una carpeta de Python, sin Visual Studio."""
 import json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 AQUI = os.path.dirname(os.path.abspath(__file__)); PANEL = 'http://127.0.0.1:21021'
@@ -47,5 +48,9 @@ if __name__ == '__main__':
     elif a == ['estado']: print(json.dumps(panel('/api/vivo'), indent=1, ensure_ascii=False))
     elif a[:1] == ['var'] and len(a) == 3: print(panel('/api/vivo/var?' + urllib.parse.urlencode({'n': a[1], 'v': a[2]}), True))
     elif a == ['deshacer']: print(panel('/api/vivo/deshacer', True))
+    elif a == ['cambios']:
+        for c in panel('/api/vivo')['cambios']: print('%s: %s  %g -> %g' % (c['quien'], c['que'], c['antes'], c['ahora']))
+    elif a[:1] == ['apagar'] and len(a) == 2: print(panel('/api/vivo/apagar?m=' + a[1], True))
+    elif a == ['como_estaba']: print(panel('/api/vivo/como_estaba', True))
     elif a[:1] == ['recargar']: print(panel('/api/vivo/recargar?m=' + (a[1] if len(a) > 1 else ''), True))
     else: print(__doc__)

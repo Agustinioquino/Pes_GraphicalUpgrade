@@ -17,7 +17,7 @@
 #else
 #define NOINLINE __attribute__((noinline))
 #endif
-float g_filas[16][4] = {};
+float g_filas[16][4] = {{1, 2, 3, 4}};
 static std::atomic<int> g_modo{8};
 namespace vivo_plat { int Modo() { return g_modo; } bool ExePermiteGanchos() { return true; } }
 static volatile float g_uno = 1.0f;
@@ -47,7 +47,8 @@ static uint64_t Abrir(const char* ruta, int id, bool paquetes) { static thread_l
 static float (*volatile g_luz)(float) = LuzDelSol;
 namespace vivo_plat {
 void* Device() { return nullptr; } void* Contexto() { return nullptr; }
-float Fila(int, int) { return 0; } void FilaSet(int, int, float) {}
+float Fila(int f, int c) { return (f >= 0 && f < 16 && c >= 0 && c < 4) ? g_filas[f][c] : 0; }
+void FilaSet(int f, int c, float v) { if (f >= 0 && f < 16 && c >= 0 && c < 4) g_filas[f][c] = v; }
 void LogLinea(const char* s) { printf("LOG %s\n", s); fflush(stdout); }
 double Ahora() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
@@ -76,6 +77,8 @@ int main(int, char** argv) {
         if (l == "salir") break;
         if (l.rfind("modo ", 0) == 0) { g_modo = atoi(l.c_str() + 5); printf("R {}\n"); }
         else if (l.rfind("abrir ", 0) == 0) { const uint64_t a = g_abiertos; const uint64_t r = l[6] == '#' ? Abrir(nullptr, atoi(l.c_str() + 7), true) : Abrir(l.c_str() + 6, -1, l[7] != ':'); printf("R {\"r\":%llu,\"veces\":%llu}\n", (unsigned long long)r, (unsigned long long)(g_abiertos - a)); }
+        else if (l.rfind("fila ", 0) == 0) { int f = 0, c = 0; float v = 0; const int n = sscanf(l.c_str() + 5, "%d %d %f", &f, &c, &v); if (n == 3) g_filas[f][c] = v; printf("R {\"viva\":%g,\"guardar\":%g}\n", g_filas[f][c], vivo::FilaParaGuardar(f, c, g_filas[f][c])); }
+        else if (l.rfind("panel ", 0) == 0) { int f = 0, c = 0; float v = 0; sscanf(l.c_str() + 6, "%d %d %f", &f, &c, &v); vivo::AnotarFila("panel", f, c, g_filas[f][c], v); g_filas[f][c] = v; printf("R {}\n"); }
         else if (l == "raro") { const uint64_t r = Abrir("/Assets/raro_\xff\xfe\xf1.bin", -1, true); printf("R {\"r\":%llu}\n", (unsigned long long)r); }   // nombre que no es UTF-8
         else if (l.rfind("rafaga ", 0) == 0) {   // 4 hilos de carga a la vez
             const int n = atoi(l.c_str() + 7); std::vector<std::thread> v; std::atomic<int> malos{0};
