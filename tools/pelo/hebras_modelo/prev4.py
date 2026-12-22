@@ -759,7 +759,11 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
                 # (21/12, prueba de 8 luces) en sombra, nublado y contraluz los ojos quedaban dos agujeros negros: el blanco recibe el cielo que rebota en mejilla y
                 # parpados (OJOAMB) y la cornea refleja el cielo como un espejo curvo: la tribuna y el techo tapan hasta ~20 grados
                 # (OJOBORDE = seno) y arriba queda la abertura clara del estadio: ese es el brillo que da vida al ojo (OJOCIELO)
-                ojA=float(os.environ.get('OJOAMB','2.7')); ojC=float(os.environ.get('OJOCIELO','11.0')); vq=np.clip((re[...,1:2]-float(os.environ.get('OJOBORDE','0.34')))/0.16,0,1); vent=1+k*((ojC-1)*vq*vq*(3-2*vq)-0.35*(1-vq))
+                ojA=float(os.environ.get('OJOAMB','2.7')); ojC=float(os.environ.get('OJOCIELO','9.0')); vq=np.clip((re[...,1:2]-float(os.environ.get('OJOBORDE','0.34')))/0.16,0,1); vq=vq*vq*(3-2*vq)
+                # (22/12, 8 luces) el reflejo tapaba medio iris de celeste y los ojos marrones parecian azules: la abertura del estadio es angosta (OJOANCHO), el parpado y las pestanas de arriba
+                # tapan sus primeros 1.6 mm, y sale casi blanco (la camara lo ve quemado)
+                az_=np.arctan2(re[...,0:1],re[...,2:3])-float(os.environ.get('OJOAZ','-0.30')); vq=vq*np.exp(-(az_/float(os.environ.get('OJOANCHO','0.32')))**4)*np.clip((dv-0.9)/0.9,0,1)[...,None]
+                vent=1+k*((ojC-1)*vq-0.45*(1-vq)); eg_=envB.mean(-1,keepdims=True); envB=envB*(1-0.75*k)+eg_*0.75*k
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+(Ea*0.45+0.55*Ea.mean(-1,keepdims=True)*np.array([1.07,0.97,0.94],np.float32))*1.25*ojA*(0.25+0.75*occA))+(specC*k+specS*(1-k))*shh*occS*sunc+np.maximum(FcL,0.03)*envB*vent*(0.35+0.65*occA)*lidO+tear*(Ea*0.9+0.14*shh*sunc)*np.maximum(occA,0.45)*(0.45+0.55*lidO)+bounE+car*((0.06*np.clip(heB,0,1)**60)*shh*sunc+0.05*Ea)
             else:
                 ce=base*((0.35+0.65*ne)[...,None]*shh*occS*sunc*0.8+Ea*1.25*occA)+(he**900*6+he**120*0.10)[...,None]*shh*occS*sunc+np.maximum(Fc,0.03)*env_rad(re,GRASS*sunc*np.sin(el))*occA+tear*(Ea*1.6+0.10*shh*sunc)*occA
