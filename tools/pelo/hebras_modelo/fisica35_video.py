@@ -25,6 +25,8 @@ VW=[('tres cuartos',dict(yaw=-30,pitch=-6,sunAz=-40,sunEl=38,fpx=1500,cy=1.745,c
     ('perfil',dict(yaw=-82,pitch=-4,sunAz=-55,sunEl=40,fpx=1350,cy=1.735,cz=0.06))]
 # (21/12 v33) vista cercana a la parte de arriba adelante del pelo (zoom ~3x) para ver pelos sueltos; CERCA=0 la saca
 if os.environ.get('CERCA','1')=='1': VW.append(('de cerca',dict(yaw=-25,pitch=-14,sunAz=-40,sunEl=38,fpx=float(os.environ.get('CERCA_FPX','4500')),cy=float(os.environ.get('CERCA_CY','1.815')),cz=float(os.environ.get('CERCA_CZ','0.05')))))
+for _t in filter(None,os.environ.get('VISTA_KW','').split(';')):                                    # (22/12) cambiar una toma: 'perfil:yaw=40,fpx=1200;tres cuartos:cy=1.72'. En la caida el perfil quedaba mirando el cuello por adentro
+    _n,_k=_t.split(':'); [kw.update({q.split('=')[0]:float(q.split('=')[1]) for q in _k.split(',')}) for nm,kw in VW if nm==_n]
 if os.environ.get('VISTAS'): VW=[v for v in VW if v[0] in os.environ['VISTAS'].split(',')]         # solo algunas vistas (pruebas)
 # ---- datos de las hebras (los mismos que fisica16: color por uv2, oclusion por cuanto pelo hay por fuera)
 S=dict(np.load(STR)); V=S['V']; sid=S['sid']; st=np.flatnonzero(np.r_[True,np.diff(sid)!=0]); en=np.r_[st[1:],len(sid)]; nn=(en-st)//2
