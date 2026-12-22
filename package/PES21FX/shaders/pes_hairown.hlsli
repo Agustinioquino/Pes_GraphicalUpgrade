@@ -430,16 +430,27 @@ float4 main(
   // (22/12 noche, prueba en el juego: con la pasada en 1, 2 o 3 el pelo y la barba salian grises / blancos con halo; apagada (0) castano
   // natural) ANCLA AL JUEGO: el color sale del pelo tal como lo ilumina el juego en este pixel (albedo x luz difusa t9 + brillo t10), y de la
   // cuenta propia solo cuanto mas claro u oscuro es cada pelo (entre 0.6 y w805, 0 = 1.15). w805 negativo = sin ancla (como antes)
+  // (22/12 22 h) probado en su partido: con el ancla la coronilla salio CIAN (L46 h148, meta L15 h62): APAGADA por defecto, solo con w805 > 0
   { float tp = IniParams.Load(int2(805, 0)).w;
-    if (tp >= 0.0) { tp = tp > 0.0 ? tp : 1.15;
+    if (tp > 0.0) {
       int2 ipA = int2(v0.xy);
       float3 cRef = alb * occ * max(inLightDiffuse.Load(int3(ipA, 0)).xyz, 0.0) + max(inLightSpecular.Load(int3(ipA, 0)).xyz, 0.0) * 0.5;
       float lR = max(dot(cRef, LW), 1e-6), lC = dot(col, LW);
       col = cRef * clamp(lC / lR, 0.6, tp); } }
+  float3 colD = col;
   // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
   float4 F = PesHoFog(uvS, abs(zH), sunOn ? L : float3(0, 0, 0), upV, cmpOn);
   float fogK = cmpOn ? saturate(IniParams.Load(int2(11, 0)).x) : 1.0;
   col = col * lerp(1.0, F.w, fogK) + F.xyz * fogK;
   if (P.w > 0.5) col = float3(1.0, 0.0, 1.0) * (0.3 + 0.7 * (sunOn ? sh : nr.w));
+  // (22/12 22 h) VISTAS DE LO QUE EL JUEGO TIENE EN EL PIXEL DEL PELO (para no adivinar otra vez), w802: 2 = luz difusa t9, 3 = brillo t10,
+  // 4 = albedo de la hebra, 5 = albedo x t9 (lo que usaba el ancla), 6 = la cuenta propia sin bruma. Pintadas opacas (cobertura 1)
+  int dv = (int)(P.w + 0.5);
+  if (dv >= 2 && dv <= 6) {
+    int2 ipD = int2(v0.xy);
+    float3 t9D = max(inLightDiffuse.Load(int3(ipD, 0)).xyz, 0.0), t10D = max(inLightSpecular.Load(int3(ipD, 0)).xyz, 0.0);
+    float3 o = dv == 2 ? t9D : (dv == 3 ? t10D : (dv == 4 ? alb : (dv == 5 ? alb * occ * t9D : colD)));
+    return float4(o, 1.0);
+  }
   return float4(col * cov, cov);   // premultiplicado: mezcla ONE / INV_SRC_ALPHA sobre la imagen compuesta
 }
