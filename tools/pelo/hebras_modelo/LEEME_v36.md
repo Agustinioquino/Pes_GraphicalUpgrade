@@ -50,3 +50,22 @@ PASO NUEVO antes de dibujar: `python nuca_tex36.py <textura de la cara> <salida.
 Del v37 del hilo q6o44g: quedan enganchados `PRUEBA37`, `SUDOR` (viento37 / sudor37) y `PELOSS` (aca vale 2). `CURVA`, `ALISA` y `DESVIO` ya no hacen falta: los reemplazan `curvar`, `suavizar` e `INCL` de `pelo_hijos.py`. Barba, cejas, pestanas y pelusa ya no pasan por el dibujo de `prev4` (`PELOAA`, `KCE_BAR` no les llegan).
 
 Falta: el peinado es mas largo y chato que en las fotos 2026, cejas algo macizas (la textura de abajo es oscura), hueco de piel entre patilla y barba, probar en la placa.
+
+## v36b (21/12, 22:11 a 22:45 local)
+
+Pedidos de Agustin: "me gusta el movimiento de las version de las 7, podrias darle un poco mas de ese movimiento"; "no busques acercarla si no darle un poco mas de movimiento en las zonas que deberia"; "podes dividir en zonas denuevo y hacer algo natural"; "verifica la forma de las cejas y que no quede la sombra vieja, ademas de proyectar sombra ocn este pelo".
+
+| Falla | Causa | Arreglo |
+|---|---|---|
+| Arriba se movia poco (frente 11 mm, arriba adelante 6 mm p95) | `PARADO` 2.4 muy duro; ademas, al cortar el pelo, 1959 hebras del flequillo caian en "arriba adelante" (zonas_pelo pide 30 mm) | `zonas_pelo.zonas36`: 6 zonas con el largo de antes de cortar, la 6 es el borde entre arriba y los costados. `groom36.py` las guarda en `zona`; `fisica35.py` las usa si estan |
+| Si se ablanda, el pelo parado se aplasta | el resorte era igual para los dos lados | `PARADO` 1.4 (se balancea) y `APLASTA` 3 (solo al hundirse es 3 veces mas duro) |
+| Barra oscura bajo cada ceja y bloque oscuro en la patilla | error de `nuca_tex36.py` v36: el promedio de piel de radio 25 se quedaba sin datos y daba negro | se completa con radios 60 y 140. HAY QUE VOLVER A HACER LA TEXTURA |
+| Sombra del peinado viejo en sien y frente | mapa horneado `own` (azul): sombra de las tarjetas del juego, encima de la de las hebras | `sin_sombra_vieja` en `fisica35_video.py`: quedan parpados, nariz, boca y orejas. `OCCVIEJA=1` = como antes |
+| Ceja y patilla macizas en la piel | la sombra salia del relleno original, no de los pelos que se dibujan | `sombra_como_se_ve`: cada pelo hace sombra con su ancho y largo de dibujo. `SOMVIEJA=1` = como antes |
+| Cejas negras y con la cola cuadrada (0.04 de la piel; foto de estudio 0.36, borrosa) | mucho pigmento, borde parejo | `CEJA_SA` 0.62 y cola que se afina |
+
+Con `strands_v34.npz` o `strands_v36.npz` (sin `zona`) la fisica queda igual que antes.
+
+Medido en el festejo (4 s, punta p50 / p95 en mm, zonas nuevas), v36 -> v36b: frente parada 2.8 / 10.5 -> 5.8 / 14.2; arriba adelante 1.9 / 6.1 -> 5.1 / 11.1; arriba al medio 3.8 / 9.6 -> 6.1 / 12.2; coronilla 3.3 / 7.7 -> 4.2 / 9.2; costados y nuca 0.3 / 2.1 -> 0.3 / 1.9; borde 3.7 / 10.8 -> 2.4 / 7.6. Alto p50 del pelo parado (reposo 15.0): 11.1 a 20.6 mm (v36 11.4 a 17.5). Viento de 9 a 15 m/s, 1.5 s, cabeza quieta: p95 12 a 21 mm, no se rompe; la punta entra en la piel hasta 2.9 mm (p99) antes del choque del dibujo.
+Sombra del pelo en la frente (sol az -35, el 48): sale de las hebras de cada cuadro; tapa 0.25 en reposo y 0.23 a 0.25 en el festejo.
+Sin probar: la placa, video entero, viento largo, clips que no son el festejo.

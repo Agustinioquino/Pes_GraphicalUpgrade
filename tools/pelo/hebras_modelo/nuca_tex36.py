@@ -25,7 +25,10 @@ for uz,ref in ((uc,(Zm>0.14)&(Y>1.735)&(Y<1.750)&(np.abs(X)<0.04)),(u,(Y<PH.NUCA
     if not len(ys): continue
     x0,x1,y0,y1=max(xs.min()-150,0),min(xs.max()+150,n),max(ys.min()-150,0),min(ys.max()+150,n); c=(slice(y0,y1),slice(x0,x1)); Lc=O[c][...,:3].astype(np.float32)
     piel=(m[c]>0)&ref[c]; lp=np.median(lum[c][piel]); osc=np.clip((0.97*lp-lum[c])/(0.10*lp),0,1)      # 1 = pelo pintado (mas oscuro que la piel de al lado)
-    w=((osc<0.05)&(m[c]>0)).astype(np.float32); base=G(Lc*w[...,None],25)/np.maximum(G(w,25),1e-3)[...,None]                      # color de la piel de alrededor, sin el pelo
+    w=((osc<0.05)&(m[c]>0)).astype(np.float32); base=np.zeros_like(Lc); conf=np.zeros(w.shape,np.float32)
+    for r_ in (25,60,140):                                              # (v36b) lejos de la piel sana el promedio de radio 25 quedaba sin datos y daba NEGRO (una barra oscura en medio de la ceja): se completa con radios mas grandes
+        gw=G(w,r_); k_=np.clip(gw/0.05,0,1)*(1-conf); base+=(G(Lc*w[...,None],r_)/np.maximum(gw,1e-4)[...,None])*k_[...,None]; conf+=k_
+    base=base/np.maximum(conf,1e-3)[...,None]
     dy=int(np.ptp(ys)*1.1); grano=np.roll(Lc-G(Lc,3),-dy,0)*(0.8 if uz is u else 0.0)                                         # el grano de la piel de mas abajo (nuca)
     k=uz[c]*G(osc,1.5); k=np.where(m[c]>0,k,cv2.dilate(k,np.ones((1,9),np.uint8)))[...,None]                # la columna de la costura no la cubre ningun triangulo
     O[c][...,:3]=np.clip(Lc*(1-k)+(base+grano)*k,0,255).astype(np.uint8); kt[c]=np.maximum(kt[c],k[...,0]); print('zona: piel de al lado (luz) %.1f, texeles cambiados %d'%(lp,int((k>0.4).sum())))

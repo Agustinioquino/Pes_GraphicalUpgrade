@@ -21,6 +21,10 @@ r0=np.linalg.norm(cen-CENTRO,axis=1); r2=np.linalg.norm(cen2-CENTRO,axis=1); baj
 Vn=np.empty_like(V); Vn[0::2]=cen2-half2; Vn[1::2]=cen2+half2; S['V']=Vn.astype(S['V'].dtype)
 for a in ('N','T'):
     if a in S: x=S[a].astype(np.float64); k2=np.repeat(k,2,0); c2=np.repeat(c,2,0); s2=np.repeat(s_,2,0); v=x[:,:3]; x[:,:3]=v*c2+np.cross(k2,v)*s2+k2*(k2*v).sum(1,keepdims=True)*(1-c2); S[a]=x.astype(S[a].dtype)
+# (v36b, 22:1x local) LAS ZONAS DE LA FISICA SE GUARDAN CON EL LARGO DE ANTES DE CORTAR: zonas_pelo pide 30 mm para el flequillo, y con el corte
+# 1959 hebras del flequillo (un tercio) pasaban a "arriba adelante" (mas firmes). Son las zonas nuevas del peinado parado (zonas_pelo.zonas36,
+# con la 6 = borde de arriba). fisica35.py usa S['zona'] si esta.
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import zonas_pelo as ZP; S['zona']=ZP.zonas36(root,L,cid).astype(np.int8)
 np.savez_compressed(OUT,**S); t2=cen2[b+nn-1]; q=w>0.5
 print('hebras levantadas (peso > 0.5): %d de %d'%(q.sum(),Ns)); print('punta sobre el cuero mm p10 / p50 / p90: antes %s  ahora %s'%(np.percentile(((tip-root)*n0).sum(1)[q]*1e3,[10,50,90]).round(1),np.percentile(((t2-root)*n0).sum(1)[q]*1e3,[10,50,90]).round(1)))
 print('alto maximo del pelo (y): antes %.3f  ahora %.3f'%(tip[:,1].max(),t2[:,1].max()))
