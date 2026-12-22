@@ -23,6 +23,9 @@ def fondo_noche(i,n=PW_):                                                # tribu
     im+=cv2.GaussianBlur(B,(0,0),n/500)+cv2.GaussianBlur(B,(0,0),n/14)*.35
     return np.clip(im/ESC,0,1)**(1/2.2)
 if noche: s=s.replace("v['bg']=prev4.render(sc,W=PW,H=PW,ss=1,**_bk).astype(np.float32)/255","v['bg']=FONDO_(int(v['nm'][3:]))"); assert 'FONDO_' in s
+if os.environ.get('GESTO_FIJO'):                                           # (22/12, Agustin: "proba con el gesto fuerte") cara quieta con un gesto: GESTO_FIJO=clip.gani, GESTO_PESO (1); los parpados quedan abiertos
+    b_="    MAPAS.clear(); out=[]; t_c=time.time()\n"; assert s.count(b_)==1
+    s=s.replace(b_,b_+"    import cara_pose as CP; sc.V=CP.Deform(sc.V,[FILL])([(CP.Clip(os.environ['GESTO_FIJO']),0,float(os.environ.get('GESTO_PESO','1')),0.0)]); preparar_escena(); sc._hao=(None,)\n")
 os.environ['CERCA']='0'; os.environ.pop('VISTAS',None); # MACRO=n: cada pelo se dibuja como n lineas una al lado de la otra (de muy cerca un pelo mide varios pixeles)
 MA=int(os.environ.get('MACRO','1'))
 if MA>1:

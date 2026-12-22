@@ -15,7 +15,7 @@ from numba import prange
 from scipy.spatial import cKDTree
 import prev4
 nz=lambda a:a/np.maximum(np.linalg.norm(a,axis=-1,keepdims=True),1e-12)
-LUZ=dict(KTT='0.34',KABS='2.5',KCE='1.5',HTRT='0.3',HRK='1.2',HROUGH='0.42')                # v36: medidos contra sus fotos (v35: HTRT 0.35, HRK 1.8)
+LUZ=dict(KTT='0.46',KABS='2.7',KCE='1.15',HTRT='0.6',HRK='1.4',HROUGH='0.42')              # v36e (Agustin: "perdio reactividad con la luz", "no muy oscuro", "siii mejor"); v36: KTT 0.34, KABS 2.5, KCE 1.5, HTRT 0.3, HRK 1.2; v35: HTRT 0.35, HRK 1.8
 def valores_aprobados():
     # se imponen: los lanzadores viejos (correr36.py, correr_final.py) mandan los de v35 por entorno. Para probar otros: HRK_V36, HTRT_V36...
     for k,v in LUZ.items(): os.environ[k]=os.environ.get(k+'_V36',v)
@@ -164,7 +164,7 @@ class Rebote:
 def tangentes(X,VAL):
     T=nz(np.diff(X,axis=1)); T=np.concatenate([T,T[:,-1:]],1); u=np.zeros(VAL.shape,bool); u[:,:-1]=VAL[:,:-1]&~VAL[:,1:]; u[:,-1]=VAL[:,-1]     # la punta sigue al tramo anterior
     i,j=np.nonzero(u); T[i,j]=T[i,np.maximum(j-1,0)]; return np.where(VAL[...,None],T,[0,1.0,0]).astype(np.float32)
-AMBH=float(os.environ.get('AMBH','1.6')); AMBNEU=float(os.environ.get('AMBNEU','0.9'))          # v36: medido contra las fotos (pelo en sombra ~1/5 del claro de la piel, gris neutro, no azul)
+AMBH=float(os.environ.get('AMBH','2.4')); AMBNEU=float(os.environ.get('AMBNEU','0.95'))          # v36: medido contra las fotos (pelo en sombra ~1/5 del claro de la piel, gris neutro, no azul)
 # v35: AMBH=0.65, AMBNEU=0:                                            # ajustado para que el pelo en sombra mida lo mismo que en la imagen aprobada (daba 1.55 veces mas)
 @numba.njit(parallel=True,cache=True)
 def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc,amb,neu):
@@ -176,9 +176,10 @@ def _amb(o,sol,sunc,n6,w6,af,hms,rA,Ea,act,tx,ty,kc,amb,neu):
         for k in range(3):
             s=0.0
             for d in range(len(w6)): s+=w6[d]*math.exp(-n6[d,i]*(1-af[i,k]))
-            o[i,k]=sol[i,k]*sunc[k]+(hms[i,k]+rA)*(Ea[i,k]*(1-neu)+Ey*neu)*_it(q,tx,ty[k])*1.6*amb*s
+            o[i,k]=sol[i,k]*sunc[k]+(hms[i,k]+rA)*(Ea[i,k]*(1-neu)+Ey*neu)*_it(q,tx,ty[k])*1.6*amb[i]*s
 KCIELO=0.35                                                             # cuanto apaga cada pelo al cielo (para la tabla TAPA)
 def cielo_en(ns): return sum(w*np.exp(-KCIELO*n) for n,(_,w) in zip(ns,CIELO))
+def _por_nodo(a,sh): a=np.asarray(a,np.float32); return np.ascontiguousarray(np.broadcast_to(a if a.ndim==0 else a[:,None],sh)).ravel()      # un valor, o uno por pelo (barba / cejas)
 def luz_nodos(X,VAL,SA,JIT,L,ojo,visSk,Ea,mapas,relleno=None,act=None,tapa=(np.array([0.0,1.0]),np.ones((2,3))),incl=None,brillo=None,amb=None,neu=None,rough=None):
     """color lineal de cada nodo (cualquier pelo). mapas = (sol, [6 del cielo]) de este cuadro; relleno = (n sol, n[6] cielo) de la barba, nuca y
     patillas (casi quietas en la cabeza); act = nodos que se van a ver"""
@@ -189,7 +190,7 @@ def luz_nodos(X,VAL,SA,JIT,L,ojo,visSk,Ea,mapas,relleno=None,act=None,tapa=(np.a
     nS=lee(mapas[0],None if relleno is None else relleno[0]); sol=luz3(T,V,L,SA,JIT,visSk,nS.reshape(sh),act,kspec=1.0 if brillo is None else brillo[:,None],rough=rough)
     D=prev4.dual_tab(); af=np.stack([np.interp(SA[...,i],D['SA'],D['af']) for i in range(3)],-1).astype(np.float32); rA=float((D['af'][-1]+D['ab'][-1])/0.082*float(os.environ.get('KRA','0.14')))
     n6=np.stack([lee(f,None if relleno is None else relleno[1][d]) for d,f in enumerate(mapas[1])]); o=np.zeros((VAL.size,3),np.float32)
-    _amb(o,sol.reshape(-1,3),color_sol(L),n6,np.array([w for _,w in CIELO],np.float32),af.reshape(-1,3),prev4.hair_ms_color(SA).reshape(-1,3).astype(np.float32),rA,np.ascontiguousarray(Ea.reshape(-1,3),np.float32),act.ravel(),np.asarray(tapa[0],np.float64),np.ascontiguousarray(tapa[1].T,np.float64),KCIELO,AMBH if amb is None else amb,AMBNEU if neu is None else neu)
+    _amb(o,sol.reshape(-1,3),color_sol(L),n6,np.array([w for _,w in CIELO],np.float32),af.reshape(-1,3),prev4.hair_ms_color(SA).reshape(-1,3).astype(np.float32),rA,np.ascontiguousarray(Ea.reshape(-1,3),np.float32),act.ravel(),np.asarray(tapa[0],np.float64),np.ascontiguousarray(tapa[1].T,np.float64),KCIELO,_por_nodo(AMBH if amb is None else amb,sh),AMBNEU if neu is None else neu)
     return o.reshape(sh+(3,))
 def mapas_de(X,HW,VAL,L): return (opacidad(X,HW,VAL,L),[opacidad(X,HW,VAL,d) for d,_ in CIELO])
 # ---- sombra de las hebras en todo lo que dibuja prev4 (piel, ojos, barba, cejas): se suma a su mapa de opacidad, sin tocar prev4 ---------
