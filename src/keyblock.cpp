@@ -142,6 +142,25 @@ template<int W> static HRESULT STDMETHODCALLTYPE hk_GDD(IDirectInputDevice8W* d,
     return hr;
 }
 
+// (22/12, Agustin: "el modo ventana a pantalla completa no me deja cambiar de ventana con alt tab") el juego pide el teclado de
+// DirectInput EXCLUSIVO + de adelante (FUN_141b623e0 -> SetCooperativeLevel con el valor de FUN_141b618f0: +0x1c = 6 =
+// DISCL_EXCLUSIVE | DISCL_FOREGROUND). Con el teclado exclusivo Windows no atiende Alt+Tab mientras el juego tiene el foco. Con la
+// ventana sin bordes (ventana_sin_bordes = 1) se le cambia el pedido a NO exclusivo + de adelante: el juego lee las mismas teclas
+// mientras esta adelante y Alt+Tab / la tecla Windows vuelven a andar. El mouse y los mandos quedan como los pide el juego.
+typedef HRESULT(STDMETHODCALLTYPE* PFN_SCL)(IDirectInputDevice8W*, HWND, DWORD);
+static PFN_SCL o_SCL[2] = {};
+template<int W> static HRESULT STDMETHODCALLTYPE hk_SCL(IDirectInputDevice8W* d, HWND h, DWORD fl) {
+    if (g_cfg.borderless && (fl & DISCL_EXCLUSIVE) && !FromSelf(_ReturnAddress()) && IsKeyboard(d)) {
+        const DWORD nf = (fl & ~(DWORD)(DISCL_EXCLUSIVE | DISCL_NOWINKEY)) | DISCL_NONEXCLUSIVE;
+        const HRESULT hr = o_SCL[W](d, h, nf);
+        static std::atomic<int> s_n{0};
+        if (s_n.fetch_add(1) < 4) Log("teclado: el juego pidio el teclado exclusivo (%lX); con la ventana sin bordes queda no exclusivo (%lX) para que ande Alt+Tab: %s",
+                                      fl, nf, SUCCEEDED(hr) ? "ok" : "fallo, se deja el pedido del juego");
+        if (SUCCEEDED(hr)) return hr;
+    }
+    return o_SCL[W](d, h, fl);
+}
+
 static void HookFn(void* target, void* detour, void** orig, const char* name) {
     if (!target) return;
     const MH_STATUS s = MH_CreateHook(target, detour, orig);
@@ -164,6 +183,8 @@ static void HookDirectInput() {
             void** vt = *(void***)dev;   // 9 = GetDeviceState, 10 = GetDeviceData
             if (w) { HookFn(vt[9], (void*)&hk_GDS<1>, (void**)&o_GDS[1], "GetDeviceState W"); HookFn(vt[10], (void*)&hk_GDD<1>, (void**)&o_GDD[1], "GetDeviceData W"); }
             else   { HookFn(vt[9], (void*)&hk_GDS<0>, (void**)&o_GDS[0], "GetDeviceState A"); HookFn(vt[10], (void*)&hk_GDD<0>, (void**)&o_GDD[0], "GetDeviceData A"); }
+            if (w) HookFn(vt[13], (void*)&hk_SCL<1>, (void**)&o_SCL[1], "SetCooperativeLevel W");   // 13 = SetCooperativeLevel (22/12 Alt+Tab)
+            else   HookFn(vt[13], (void*)&hk_SCL<0>, (void**)&o_SCL[0], "SetCooperativeLevel A");
             dev->Release();
         }
         dinput->Release();
@@ -171,6 +192,7 @@ static void HookDirectInput() {
     // A y W pueden compartir la misma funcion: entonces queda enganchada una vez (detour del A) y el W no se usa
     if (!o_GDS[1]) o_GDS[1] = o_GDS[0];
     if (!o_GDD[1]) o_GDD[1] = o_GDD[0];
+    if (!o_SCL[1]) o_SCL[1] = o_SCL[0];
 }
 
 // XInput: estado del mando quieto (conectado) con el numero de paquete propio, que cambia una vez al bloquear y otra al soltar
