@@ -236,7 +236,7 @@ def cavidad_boca(n=1024):
     """(21/12 noche, Agustin: "mejorar el sombreado en el pliegue de la boca") cuanta luz se pierde en el fondo de los pliegues de la boca, en
     las coordenadas de la textura de la cara (igual en todas las caras): surco de la nariz a la comisura, comisuras y bajo el labio inferior.
     La malla ahi es casi lisa y el mapa de oclusion no los tiene. SURCO / COMISURA = fuerza (0 = sin esto)."""
-    k=(n,os.environ.get('SURCO','0.29'),os.environ.get('COMISURA','0.75'))
+    k=(n,os.environ.get('SURCO','0.29'),os.environ.get('COMISURA','0.75'),os.environ.get('BOCA_MEZCLA','0.5'))      # BOCA_MEZCLA (21/12 23:56 local, Agustin: "la sombra de los labios no podes mezclarla con la original"): 0 = la original sin esto, 1 = la v37 entera
     if k in _CAV: return _CAV[k]
     yy,xx=(np.mgrid[0:n,0:n].astype(np.float32)+0.5)/n; m=np.zeros((n,n),np.float32)
     pt=np.array([(.417,.478),(.408,.505),(.398,.535),(.391,.565),(.390,.595),(.396,.622)]); t=np.linspace(0,1,60); q=np.linspace(0,1,len(pt)); cu=np.polyfit(q,pt[:,0],3); cv_=np.polyfit(q,pt[:,1],3)
@@ -248,7 +248,7 @@ def cavidad_boca(n=1024):
             dx=X[r]-u; lado=np.where(dx<0,1.0,1.9)                       # del lado de la mejilla la caida es mas corta (el cachete vuelca sobre el surco)
             m[r]=np.maximum(m[r],f*np.exp(-((dx*lado/w)**2+((yy[r]-v)/.010)**2)))
         m=np.maximum(m,float(k[2])*np.exp(-(((X-.424)/.0085)**2+((yy-.6185)/.0075)**2)))
-    m=np.maximum(m,0.18*np.exp(-(((xx-.5015)/.050)**2+((yy-.668)/.012)**2))); _CAV[k]=cv2.GaussianBlur(m,(0,0),n/1024*1.5); return _CAV[k]
+    m=np.maximum(m,0.18*np.exp(-(((xx-.5015)/.050)**2+((yy-.668)/.012)**2))); _CAV[k]=cv2.GaussianBlur(m,(0,0),n/1024*1.5)*float(k[3]); return _CAV[k]
 def hair_sigma(hc,jit,ispel=None,isbar=None,isceja=None):
     """absorcion por radio (RGB) de cada pixel de pelo. PCOL = nombre de COLORES (otros colores) o vacio = Messi (textura + tono por
     melanina, PHEO = feomelanina / eumelanina, KCE = escala); MEL=0 = la cuenta vieja (sigma de la textura, gris)"""
