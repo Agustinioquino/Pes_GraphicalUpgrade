@@ -1,10 +1,11 @@
 # hair_high.fmdl del Messi del juego: hebras de las tarjetas + hebras cortas de relleno (barba, pelo) + cejas (grupo de huesos 1).
 # build3.py strands.npz fill.npz salida_dir
+# (22/12) build3.py carpeta_de_juego41 - salida_dir : mallas ya listas por grupo de huesos (g0 / g1 / g2.npz de juego41.py), con su color de vertice (C)
 import sys, struct, os, zlib, numpy as np
 sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/fox'); sys.path.insert(0,'/home/user/Pes_GraphicalUpgrade/tools/crowd'); sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import fmdl, fpk_edit, subdividir_publico as sp, fed
 SRC='/tmp/mr/orig/hair_high.fmdl'; FPK='/mnt/project-files/pelo/messi_7511_juego/_win_face.fpk'; OUT=sys.argv[3]; os.makedirs(OUT,exist_ok=True)
-A=np.load(sys.argv[1]); B=np.load(sys.argv[2]); F0=fmdl.Fmdl(SRC); MAXV=65000; MI=0
+LISTO=sys.argv[2]=='-'; A,B=(None,None) if LISTO else (np.load(sys.argv[1]),np.load(sys.argv[2])); F0=fmdl.Fmdl(SRC); MAXV=65000; MI=0
 def loc(Wg,g):          # pesos por hueso del modelo -> por lugar en el grupo de huesos g
     ids=F0.groups[g]; W=Wg[:,ids].copy(); s=W.sum(1); head=ids.index([i for i,b in enumerate(F0.bones) if b['name']=='sk_head'][0]); W[s<0.05]=0; W[s<0.05,head]=1; return W/W.sum(1,keepdims=True)
 def sub(D,sel,W):
@@ -14,9 +15,10 @@ def sub(D,sel,W):
 def cat(a,b):
     o={k:np.concatenate([a[k],b[k]]) for k in ('V','N','T','UV','UV2','pel')}; nb=max(a['W'].shape[1],b['W'].shape[1])
     pad=lambda w:np.hstack([w,np.zeros((len(w),nb-w.shape[1]))]); o['W']=np.concatenate([pad(a['W']),pad(b['W'])]); o['F']=np.concatenate([a['F'],b['F']+len(a['V'])]); o['sid']=np.concatenate([a['sid'],b['sid']+a['sid'].max()+1]); return o
-kb=B['kind']; mk=(kb<2)|(kb==4); bk=(kb==2)|(kb==5)          # (21/12) pelusa: kind 4 con la cabeza (grupo 0), kind 5 (frente) con las cejas (grupo 1)
-main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid'],pel=np.zeros(len(A['V']),bool)),sub(B,mk,loc(B['W'][mk],0)))
-brow=sub(B,bk,loc(B['W'][bk],1))
+if not LISTO: kb=B['kind']; mk=(kb<2)|(kb==4); bk=(kb==2)|(kb==5)          # (21/12) pelusa: kind 4 con la cabeza (grupo 0), kind 5 (frente) con las cejas (grupo 1)
+if not LISTO: main=cat(dict(V=A['V'],N=A['N'],T=A['T'],UV=A['UV'],UV2=A['UV2'],W=A['W'],F=A['F'],sid=A['sid'],pel=np.zeros(len(A['V']),bool)),sub(B,mk,loc(B['W'][mk],0)))
+if not LISTO: brow=sub(B,bk,loc(B['W'][bk],1))
+else: main,brow,lashm=(dict(np.load(sys.argv[1]+'/g%d.npz'%i)) for i in (0,1,2))
 # (v11, 16/12: sin el mod el VS original del juego usa R como peso de balanceo / gravedad y B como fase del viento: las hebras se
 # movian y apuntaban a cualquier lado. R = 0 como la v7 y el lugar a lo largo de la hebra pasa a A)
 # (v9) COLOR DE VERTICE de las hebras: R = lugar a lo largo de la hebra (0 raiz, 255 punta), B = numero al azar de la hebra (1..60, siempre
@@ -26,6 +28,7 @@ brow=sub(B,bk,loc(B['W'][bk],1))
 _col={}
 def color(D,g):
     if id(D) in _col: return _col[id(D)]
+    if 'C' in D: return D['C']
     sidv=D['sid']; n=len(sidv); P=D['V']; C=np.zeros((n,4)); C[:,3]=255
     stv=np.flatnonzero(np.r_[True,np.diff(sidv)!=0]); env=np.r_[stv[1:],n]
     d=np.zeros(n); d[2:]=np.linalg.norm(P[2:]-P[:-2],axis=1); d[stv]=0; d[np.minimum(stv+1,n-1)]=0      # paso entre nodos (pares izquierda / derecha)
@@ -61,7 +64,8 @@ def partir(D,g):
             e=int(f0[base+MAXI//3])
         assert e>c; jobs.append((D,c,e,g)); c=e
 partir(main,0); partir(brow,1)
-if (kb==3).any(): lashm=sub(B,kb==3,loc(B['W'][kb==3],2)); partir(lashm,2)
+if LISTO: partir(lashm,2)
+elif (kb==3).any(): lashm=sub(B,kb==3,loc(B['W'][kb==3],2)); partir(lashm,2)
 nextra=len(jobs)-1
 E=fed.Fed(open(SRC,'rb').read()); b=E.b0
 e1=bytes(b[3][0x30*MI:0x30*MI+0x30]); fidx=struct.unpack_from('<H',e1,8)[0]; lod=struct.unpack_from('<Q',e1,0x18)[0]
