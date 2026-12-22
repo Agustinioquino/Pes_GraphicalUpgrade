@@ -1,6 +1,7 @@
 # (21/12 noche, q6o44g) V39 = piel v38c (ojos humedos, sombra con color de piel, brillo por zona) + pelo, barba y cejas v36 final (mg7osx): peinado 2026 parado y fisica propia de barba y cejas. La fisica se calcula de nuevo.
 # TODO JUNTO (vista previa, NO es el juego): piel v36 (poros y aspereza por zona) + pelo v35 (fisica por zonas, 110 mil pelos, sombra y luz
 # que siguen al movimiento) + cabeza, camara y cara moviendose con el gani. Vive en codigo39\.
+#   correr_final39.py con MOV=rodillas | caida | correr -> salida\final\<MOV>39_final_render_mio.mp4 (deslizada de rodillas, caida, carrera)
 #   correr_final39.py          -> SEG (4) segundos del festejo -> salida\final\movimiento39_final_render_mio.mp4 (y _lento)
 # Variables: SEG, PW (pixeles por vista, 700), TRABAJOS (procesos, 1), VIENTO=1 (9 s: viento por etapas con la cabeza quieta, el sol gira y la piel transpira), NOMBRE.
 # Se puede cortar y volver a correr: sigue donde quedo. Si cambia SEG se simula de nuevo en otra carpeta.
@@ -13,8 +14,20 @@ subprocess.run([PY,os.path.join(AQUI,'correr39.py'),'preparar'],env=E,check=True
 s36=d('tmp/mr/strands_v36.npz'); assert os.path.exists(s36)      # peinado 2026: lo arma 'preparar'
 for k,v in dict(STR=s36,FILL=d('tmp/mr/fill_v25c.npz'),FACETEX=os.path.join(T,'face_bsm_v39.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
     IRISTEX=os.path.join(T,'iris_messi_oscuro_1024.png'),SSSJ='1',PORES='1',PORESK='0.9',KCE='2.0',PHEO_BAR='0.40',GRIS_BAR='0.07',EARSAT='0.88',GPU='1',TURBF='0.5',BRISA='0.8',RAFAGA='1.5',MEZCLA='0.45').items(): E.setdefault(k,v)
+#        segundos, gesto de la cara y cuanto, clips del juego (xN = repetir el ciclo)
+MOVS=dict(rodillas=('4.3','smil_soft','0.9','run_4_4x2 dm_goal_Knee_slide01 dm_goal_Knee_slide01_loop'),
+          caida=('4.8','zfx_ceno','0.85','run_3_3x1 fall_upbody_3_0_000_fallforward'),
+          correr=('3.9','zfx_ceno','0.35','run_3_3x2 run_4_4x2 run_5_5x5'))
+mov=os.environ.get('MOV',''); assert not mov or mov in MOVS, 'MOV puede ser: '+' '.join(MOVS)
 vi=os.environ.get('VIENTO')=='1'; seg=os.environ.get('SEG','9' if vi else '4'); pw=E.setdefault('PW','700'); n=int(os.environ.get('TRABAJOS','1')); nom=os.environ.get('NOMBRE') or ('viento' if vi else 'movimiento')
 if vi: E.update(WIND_TEST='1',PRUEBA37='1'); E.setdefault('VISTAS','tres cuartos,de cerca')          # viento por etapas (viento37.py), sol que gira y sudor
+elif mov:                                                                                       # (22/12, Agustin 22:17 local) MOV=rodillas | caida | correr: clips del cuerpo del juego unidos por pista39.py
+    seg,ge,pe,clips=MOVS[mov]; seg=os.environ.get('SEG',seg); nom=os.environ.get('NOMBRE') or mov; pista=os.path.join(SAL,'pista_%s39.npz'%mov); G_=d('tmp/gani')
+    lista=os.path.join(AQUI,'pista_%s39.npz'%mov)                                       # recorrido ya armado (viene en el paquete); si no esta, se arma con los clips de datos\tmp\gani
+    if os.path.exists(lista): pista=lista
+    else: subprocess.run([PY,os.path.join(AQUI,'pista39.py'),pista,G_]+clips.split(),env=E,check=True)
+    E.update(HEAD_GANI=pista,GESTO=d('face_gani/'+ge+'.gani'),GESTO_PESO=pe,GESTO_T0='0.5'); E.setdefault('CAMSUAVE','0.07')      # movimientos bruscos: la camara sigue mas pegada
+    if not os.path.exists(E['GESTO']): import shutil; shutil.copy(os.path.join(AQUI,ge+'.gani'),E['GESTO'])
 else: E.setdefault('HEAD_GANI',d('tmp/gani/dml_end_timeup01_win_hug01_sub01.gani'))
 nom+='39'; SIM=os.path.join(SAL,'sim_%s_%ss'%(nom,seg)); os.makedirs(SIM,exist_ok=True)
 t=time.time()

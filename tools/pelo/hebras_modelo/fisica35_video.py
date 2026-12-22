@@ -218,9 +218,11 @@ if not CAMSIGUE:
 if CAMSIGUE:
     sys.path.insert(0,_PR+'/repo/tools'); import gani_cuerpo as GB
     from scipy.ndimage import gaussian_filter1d as _gf
-    _b=GB.Base(open(os.environ['HEAD_GANI'],'rb').read()); _HP=[]; _HQ=[]
-    for _f in range(_b.n+1):
-        _o=GB.fk(_b.rot[_f],_b.root[_f],_b.hips[_f]); _HP.append(_o['head'][0]); _HQ.append(_o['head'][1])
+    if os.environ['HEAD_GANI'].endswith('.npz'): _q=np.load(os.environ['HEAD_GANI']); _HP=list(_q['HP']); _HQ=list(_q['HQ']); _b=type('B',(),dict(n=len(_HP)-1))      # (22/12) pista de la cabeza ya armada por pista39.py (varios clips del juego unidos)
+    else:
+        _b=GB.Base(open(os.environ['HEAD_GANI'],'rb').read()); _HP=[]; _HQ=[]
+        for _f in range(_b.n+1):
+            _o=GB.fk(_b.rot[_f],_b.root[_f],_b.hips[_f]); _HP.append(_o['head'][0]); _HQ.append(_o['head'][1])
     _HP=np.array(_HP); _HQ=np.array(_HQ); _gs=float(os.environ.get('GSM','1.5')); G0=float(os.environ.get('GANI_T0','0'))
     if _gs>0:                                                          # igual que fisica29-33 (para que el pelo y la cabeza vayan juntos)
         for _i in range(1,len(_HQ)):
@@ -229,7 +231,7 @@ if CAMSIGUE:
         _HQ=_gf(_HQ,_gs,axis=0,mode='nearest'); _HQ/=np.linalg.norm(_HQ,axis=1,keepdims=True)
     def _qmat(q):
         x,y,z,w=q; return np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])
-    _f0=int(G0*30); _R0=_qmat(_HQ[_f0]); _P0=_HP[_f0]; PIV=np.array([0,1.62,0.0])
+    _f0=int(G0*30); _R0=np.eye(3) if os.environ['HEAD_GANI'].endswith('.npz') else _qmat(_HQ[_f0]); _P0=_HP[_f0]; PIV=np.array([0,1.62,0.0])
     def head_at(t):
         ft=np.clip(G0*30+t*30,0,len(_HP)-1.001); i=int(ft); a=ft-i
         return _qmat(GB.qslerp(tuple(_HQ[i]),tuple(_HQ[i+1]),a))@_R0.T, _HP[i]*(1-a)+_HP[i+1]*a-_P0

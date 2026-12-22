@@ -66,9 +66,11 @@ PIV=np.array([0,1.62,0.0])                                             # la cabe
 RAMPA=os.environ.get('RAMPA','0')=='1'; VMAX=float(os.environ.get('VMAX','15')); GANI=os.environ.get('HEAD_GANI',''); WTEST=os.environ.get('WIND_TEST','0')=='1'; G0=float(os.environ.get('GANI_T0','0'))
 if GANI:
     sys.path.insert(0,(_PR+'/repo' if _PR else '/home/user/Pes_GraphicalUpgrade')+'/tools'); import gani_cuerpo as GB
-    _b=GB.Base(open(GANI,'rb').read()); _HP=[]; _HQ=[]
-    for _f in range(_b.n+1):
-        _o=GB.fk(_b.rot[_f],_b.root[_f],_b.hips[_f]); _HP.append(_o['head'][0]); _HQ.append(_o['head'][1])
+    if GANI.endswith('.npz'): _q=np.load(GANI); _HP=list(_q['HP']); _HQ=list(_q['HQ']); _b=type('B',(),dict(n=len(_HP)-1))      # (22/12) pista de la cabeza ya armada por pista39.py (varios clips del juego unidos)
+    else:
+        _b=GB.Base(open(GANI,'rb').read()); _HP=[]; _HQ=[]
+        for _f in range(_b.n+1):
+            _o=GB.fk(_b.rot[_f],_b.root[_f],_b.hips[_f]); _HP.append(_o['head'][0]); _HQ.append(_o['head'][1])
     _HP=np.array(_HP); _HQ=np.array(_HQ)
     # (v29) el gani tiene claves a 30 cuadros con interpolacion lineal: la aceleracion sale a saltos (p95 27 m/s2, 3 g). La cabeza real al
     # correr acelera ~1-2 g y sin saltos: se suaviza posicion y giro (GSM cuadros, gaussiana) antes de sacar la aceleracion.
@@ -81,7 +83,7 @@ if GANI:
         _HQ=_gf(_HQ,_gs,axis=0,mode='nearest'); _HQ/=np.linalg.norm(_HQ,axis=1,keepdims=True)
     def _qmat(q):
         x,y,z,w=q; return np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])
-    _f0=int(G0*30); _R0=_qmat(_HQ[_f0]); _P0=_HP[_f0]
+    _f0=int(G0*30); _R0=np.eye(3) if GANI.endswith('.npz') else _qmat(_HQ[_f0]); _P0=_HP[_f0]
     print('gani', os.path.basename(GANI), 'cuadros', _b.n)
 def head_gani(t):
     ft=np.clip(G0*30+t*30,0,len(_HP)-1.001); i=int(ft); a=ft-i
