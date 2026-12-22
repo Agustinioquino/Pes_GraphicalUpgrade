@@ -12,7 +12,7 @@ E=dict(os.environ,PESR=DAT,PYTHONUNBUFFERED='1')
 for k in ('FT','ZETA','ZETA_L','KC','KREP','FRIC','VARF','VARW','FASEP','TRR','RAIZK','SUELTOS','YDEG','TREC','STR','FILL'): E.pop(k,None)      # la fisica v35 trae sus valores
 subprocess.run([PY,os.path.join(AQUI,'correr39.py'),'preparar'],env=E,check=True)                                                              # texturas, cejas y poros de datos\v39 (si faltan)
 s36=d('tmp/mr/strands_v36c.npz'); assert os.path.exists(s36)      # peinado 2026: lo arma 'preparar'
-for k,v in dict(STR=s36,FILL=d('tmp/mr/fill_v25c.npz'),FACETEX=os.path.join(T,'face_bsm_v39.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
+for k,v in dict(STR=s36,FILL=d('tmp/mr/fill_v36d.npz'),FACETEX=os.path.join(T,'face_bsm_v39.png'),NRMTEX=os.path.join(T,'face_nrm_v35.png'),SRMTEX=os.path.join(T,'face_srm_v35.png'),POROTEX=os.path.join(T,'poros_pendiente.npy'),
     IRISTEX=os.path.join(T,'iris_messi_oscuro_1024.png'),SSSJ='1',PORES='1',PORESK='0.9',KCE='2.0',PHEO_BAR='0.40',GRIS_BAR='0.07',EARSAT='0.88',GPU='1',TURBF='0.5',BRISA='0.8',RAFAGA='1.5',MEZCLA='0.45').items(): E.setdefault(k,v)
 #        segundos, gesto de la cara y cuanto, clips del juego (xN = repetir el ciclo)
 MOVS=dict(rodillas=('4.3','smil_soft','0.9','run_4_4x2 dm_goal_Knee_slide01 dm_goal_Knee_slide01_loop'),
