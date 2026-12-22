@@ -64,7 +64,7 @@ static const UINT kMaxVerts = 900000;                // 300 000 triangulos (unas
 static const UINT kGsMax = 9000000;                   // vertices por cuadro que pueden pasar por el GS (freno: nunca mas de 3 millones de triangulos)
 static const UINT kProbeN = 2048;                    // primeros triangulos de los dibujos (3 vertices cada uno)
 static const UINT kZeroBytes = 1u << 20;             // buffer de ceros para vaciar la salida de vertices
-static const int kPeopleMax = 32;                    // personas en la lista del GS (igual que en pes_rt_gs.hlsli)
+static const int kPeopleMax = 32, kOutMax = 16;      // personas en la lista del GS, y las pegadas que no entran (igual que en pes_rt_gs.hlsli)
 static const UINT kPvSlots = 64;                     // matrices de cascada copiadas (una por lista y cascada; anillo)
 static const float kPxOff = 70.0f, kPxOn = 100.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
 static const UINT kAllocs = 3;                       // cuadros en vuelo del D3D12
@@ -141,7 +141,7 @@ static std::unordered_map<ID3D11CommandList*, RtRec> s_lists;
 static std::unordered_map<uint64_t, unsigned> s_geo;   // por modelo (indices, sin huesos): en que cascadas lo usa una persona elegida. Si no esta, no se sabe: se captura
 static UINT s_gsSince = 0, s_gsLast = 0, s_probeHead = 0, s_probeSince = 0, s_pvHead = 0; static bool s_all = false, s_want = true, s_sel = false; static int s_selN = 0, s_people = 0; static UINT s_needVerts = 0; static float s_farSel = 0;
 static RtCasSamp s_samp[3]; static std::vector<RtPerson> s_ppls; static int s_sampAsk = -100000, s_cutF = -100000;   // solo el hilo del inmediato
-static UINT s_bound = 0, s_expect = 0, s_count = 0, s_cntMin = ~0u, s_cntMax = 0; static bool s_dirty = true; static unsigned s_totEmpty = 0; static int s_empty = 0, s_samples = 0, s_casN[3] = {};
+static UINT s_bound = 0, s_expect = 0, s_count = 0, s_cntMin = ~0u, s_cntMax = 0; static bool s_dirty = true; static unsigned s_totEmpty = 0, s_totFull = 0; static int s_full = 0, s_fullF = -100000; static float s_capK = 1.0f; static UINT s_heavy = 0, s_heavyN = 0; static int s_empty = 0, s_samples = 0, s_casN[3] = {};
 static std::mutex s_scrMx;                  // recursos de pantalla (EnsureScreen contra el trazado)
 static RtRec s_gpu;                         // solo el hilo del inmediato: lo ejecutado desde el ultimo trazado / Present
 static bool s_traced = false, s_maskWhite = false;
@@ -339,7 +339,7 @@ static bool InitD3D12() {
       if (FAILED(hr = g_dev.dev->CreateBuffer(&cb1, nullptr, &s_cnt)) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_cnt, &ud, &s_cntUAV))) { Fail("cuenta de vertices", hr); return false; }
       std::vector<uint8_t> z(kZeroBytes, 0); D3D11_SUBRESOURCE_DATA zd{}; zd.pSysMem = z.data(); D3D11_BUFFER_DESC zb{}; zb.ByteWidth = kZeroBytes; zb.Usage = D3D11_USAGE_IMMUTABLE; zb.BindFlags = D3D11_BIND_VERTEX_BUFFER;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&zb, &zd, &s_zero))) { Fail("buffer de ceros", hr); return false; }
-      pc.ByteWidth = 16 + kPeopleMax * 16; for (auto*& b : s_ppl) if (FAILED(hr = g_dev.dev->CreateBuffer(&pc, &zd, &b))) { Fail("cbuffer de las personas", hr); return false; }
+      pc.ByteWidth = 16 + (kPeopleMax + kOutMax) * 16; for (auto*& b : s_ppl) if (FAILED(hr = g_dev.dev->CreateBuffer(&pc, &zd, &b))) { Fail("cbuffer de las personas", hr); return false; }
       static const wchar_t* kGs[2][2] = { { L"pes_rt_e0_gs.hlsl", L"pes_rt_e1_gs.hlsl" }, { L"pes_rt_p0_gs.hlsl", L"pes_rt_p1_gs.hlsl" } }; const D3D11_SO_DECLARATION_ENTRY so = { 0, "WPOS", 0, 0, 4, 0 }; const UINT st = kStride;
       for (int i = 0; i < 4; i++) if (ID3DBlob* g = CompileNamedShader(kGs[i >> 1][i & 1], "gs_5_0")) { hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(g->GetBufferPointer(), g->GetBufferSize(), &so, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &s_gs[i >> 1][i & 1]); g->Release(); if (FAILED(hr)) break; }
       if (ID3DBlob* v = CompileNamedShader(L"pes_rt_reset_vs.hlsl", "vs_5_0")) { g_dev.dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &s_rstVS);
@@ -830,7 +830,8 @@ static bool ReadPositions() {   // true = hay lectura nueva de donde estan los d
             for (auto& p : q.p) { if (p.cas != k) continue; const float* v = f + (size_t)p.slot * 12; memcpy(s.pv, pv + (size_t)p.pv * 32, sizeof s.pv);
                 if (v[3] > 0.5f && fabsf(v[0]) < 1000.0f && fabsf(v[1]) < 200.0f && fabsf(v[2]) < 1000.0f) s.v.push_back({ { v[0], v[1], v[2] }, p.key, p.verts }); } }
         if (!q.p.empty()) { const float* V = pv + (size_t)q.p[0].pv * 32 + 24; for (int k = 0; k < 3; k++) s_sunLog[k] = V[1] > 0.0f ? V[k] : -V[k]; }
-        if (q.people) { UINT cnt = 0; memcpy(&cnt, f + kStR / 4, 4); s_count = cnt; const UINT t = cnt > 3 ? (cnt - 3) / 3 : 0; s_lastTris = t; s_cntMin = (std::min)(s_cntMin, t); s_cntMax = (std::max)(s_cntMax, t); if (!t) { s_empty++; s_totEmpty++; } }
+        if (q.people) { UINT cnt = 0; memcpy(&cnt, f + kStR / 4, 4); s_count = cnt; const UINT t = cnt > 3 ? (cnt - 3) / 3 : 0; s_lastTris = t; s_cntMin = (std::min)(s_cntMin, t); s_cntMax = (std::max)(s_cntMax, t); if (!t) { s_empty++; s_totEmpty++; }
+            if (cnt + 3072 >= kMaxVerts) { s_full++; s_totFull++; } }
         // ojo de la camara: el punto con x = y = w = 0 en el recorte (filas 0, 1 y 3 de m_projectionView)
         { const float* P = f + kStScene / 4; const float r[3] = { -P[3], -P[7], -P[15] }; float x[3];
           if (Solve3(P, P + 4, P + 12, r, x) && fabsf(x[0]) < 5000.0f && fabsf(x[1]) < 5000.0f && fabsf(x[2]) < 5000.0f) {
@@ -881,17 +882,27 @@ static void ChoosePeople(bool fresh) {
     s_needVerts = need; s_all = need <= cap - cap / 20 && (int)ord.size() <= kPeopleMax;
     s_nearPx = 0; if (!ord.empty()) { float d = 1e9f; for (auto* p : ord) d = (std::min)(d, p->d); s_nearPx = 1.8f * s_pxScale / (std::max)(d, 0.3f); }
     std::stable_sort(ord.begin(), ord.end(), [](const RtPerson* a, const RtPerson* b) { return a->d * (a->in ? 0.85f : 1.0f) < b->d * (b->in ? 0.85f : 1.0f); });
-    UINT tot = 0; bool full = false; s_selN = 0; s_people = 0; s_farSel = 0;
-    for (auto* p : ord) { const UINT n = p->verts[p->cas]; const bool in = s_all || (!full && s_people < kPeopleMax && tot + n <= cap); if (!in && n <= cap / 2) full = true;   // la primera persona que no entra cierra la lista (algo enorme no)
+    // (22/12, partido 20:29) la salida de vertices se llenaba: el GS deja pasar tambien a los que estan pegados a los elegidos, y lo que se cae es lo ultimo que se
+    // dibuja (pedazos de jugadores). Si se lleno se elige menos gente y entera; vuelve de a poco cuando sobra lugar, y de una en un corte de camara
+    if (cutc) { s_capK = 1.0f; s_fullF = now; }
+    else if (fresh && now - s_fullF > 20) { if (s_count + 3072 >= kMaxVerts) { s_capK = (std::max)(0.25f, s_capK * 0.8f); s_fullF = now; } else if (s_capK < 1.0f && s_count < kMaxVerts * 0.65f && now - s_fullF > 240) { s_capK = (std::min)(1.0f, s_capK * 1.2f); s_fullF = now; } }
+    s_all = s_all && s_capK >= 1.0f;
+    const UINT capE = (UINT)((std::min)((float)cap, kMaxVerts * 0.85f) * s_capK), capR = (UINT)(kMaxVerts * 0.85f * s_capK);   // personas, y con lo repetido de otras cascadas
+    UINT tot = 0; bool full = false; s_selN = 0; s_people = 0; s_farSel = 0; s_heavy = 0; s_heavyN = 0;
+    for (auto* p : ord) { const UINT n = p->verts[p->cas]; const bool in = s_all || (!full && s_people < kPeopleMax && (tot + n <= capE || !tot && n <= kMaxVerts)); if (!in && n <= capE / 2) full = true;   // la primera persona que no entra cierra la lista (algo enorme no). La mas cercana entra siempre
+        if (n > s_heavy) { s_heavy = n; s_heavyN = p->n[p->cas]; }
         p->in = in; if (in) { tot += n; s_people++; s_selN += p->n[p->cas]; s_farSel = (std::max)(s_farSel, p->d); } }
-    for (;; lv--) { UINT n = 0; for (auto& p : s_ppls) if (p.in) for (int c = 0; c < 3; c++) if (maskOf(p) & (1u << c)) n += p.verts[c]; s_expect = n; if (n <= kMaxVerts - kMaxVerts / 10 || !lv) break; }
+    for (;; lv--) { UINT n = 0; for (auto& p : s_ppls) if (p.in) for (int c = 0; c < 3; c++) if (maskOf(p) & (1u << c)) n += p.verts[c]; s_expect = n; if (n <= capR || !lv) break; }
     // cuanto se nota: alto en pixeles de la persona mas cercana. En un corte de camara vale el valor nuevo de una; si no, de a poco
     const float u = (std::clamp)((s_nearPx - kPxOff) / (kPxOn - kPxOff), 0.0f, 1.0f), kT = u * u * (3.0f - 2.0f * u), vT = s_all ? 120.0f : (std::max)(s_farSel, 2.0f);
     if (cutc || s_view <= 0.0f) { s_k = kT; s_view = vT; } else { s_k += (kT - s_k) * 0.15f; s_view += (vT - s_view) * (vT < s_view ? 0.3f : 0.1f); if (kT <= 0.0f && s_k < 0.02f) s_k = 0.0f; }
     // personas de cada cascada para el GS (se escribe entre un cuadro y otro: vale para todo lo que se ejecute despues)
-    struct { float n[4]; float p[kPeopleMax][4]; } cb[3] = {};
+    struct { float n[4]; float p[kPeopleMax][4]; float q[kOutMax][4]; } cb[3] = {};
     for (auto& p : s_ppls) { if (!p.in) continue; const float t = (float)(std::min)(now - p.f, 15), v = sqrtf(p.v[0] * p.v[0] + p.v[2] * p.v[2]), R = 1.5f + (std::min)(v * 2.0f, 0.5f);
         for (int c = 0; c < 3; c++) if (maskOf(p) & (1u << c)) { float* o = cb[c].p[(int)cb[c].n[0]]; o[0] = p.p[0] + p.v[0] * t; o[1] = p.p[1]; o[2] = p.p[2] + p.v[2] * t; o[3] = R * R; cb[c].n[0] += 1.0f; } }
+    if (s_capK < 1.0f) for (auto& p : s_ppls) { if (p.in) continue; const float t = (float)(std::min)(now - p.f, 15), x = p.p[0] + p.v[0] * t, z = p.p[2] + p.v[2] * t;   // falta lugar: los pegados a un elegido se quedan con lo suyo afuera
+        for (int c = 0; c < 3; c++) { bool nr = false; for (int i = 0; i < (int)cb[c].n[0] && !nr; i++) { const float dx = cb[c].p[i][0] - x, dz = cb[c].p[i][2] - z; nr = dx * dx + dz * dz < 3.5f * 3.5f; }
+            if (nr && cb[c].n[1] < kOutMax) { float* o = cb[c].q[(int)cb[c].n[1]]; o[0] = x; o[1] = p.p[1]; o[2] = z; cb[c].n[1] += 1.0f; } } }
     for (int c = 0; c < 3; c++) g_dev.imm->UpdateSubresource(s_ppl[c], 0, nullptr, &cb[c], 0, 0);
     // modelos que usa alguna de ellas, por cascada. Los que no se vieron en la ultima lectura no estan en la tabla: se capturan igual y elige el GS
     std::unordered_map<uint64_t, unsigned> geo;
@@ -937,12 +948,12 @@ void RtShadowPresent() {
         if (AmbOn()) Log("rayos: luz de ambiente en %u cuadros, GPU %.2f ms, %s", s_ambRuns - s_ambLog, s_msAmb, s_albUsed ? "con el color de lo que rebota" : "color neutro (todavia sin el albedo)");
         s_ambLog = s_ambRuns; s_msAmbAcc = 0; s_msAmbN = 0;
         const int runs = s_runs - s_runsLog;
-        Log("rayos: %d trazados en %d cuadros (%s), GPU %.2f ms | %u triangulos (de %u a %u en estos cuadros, vacios %d), %u por el GS, lugar %u | %s %d personas (%d mallas) hasta %.1f m, pedian %u triangulos; %d personas vistas en %d lecturas, %d modelos | la mas cercana mide %.0f px, fuerza %.2f, alcance %.1f m, ojo %.1f %.1f %.1f | cascadas con dibujos %d / %d / %d cuadros | sin trazar: camara abierta %d, sin camara %d, sin mallas %d, otra pantalla %d | mallas tarde %d, en la lista del sol %d, sin lugar %d | salteados: pelo %d, no triangulos %d, HS / GS %d, sin salida %d | sol en el mundo %.3f %.3f %.3f",
-            runs, s_presents, s_mode == 1 ? "en la pasada del sol" : s_mode == 2 ? "antes de la lista del sol" : "sin pasada del sol", s_msAvg, s_lastTris, s_cntMin == ~0u ? 0u : s_cntMin, s_cntMax, s_empty, s_gsLast / 3, s_bound / 3,
-            s_all ? "entran todas:" : "las mas cercanas:", s_people, s_selN, s_farSel, s_needVerts / 3, (int)s_ppls.size(), s_samples, (int)s_geo.size(), s_nearPx, s_k, s_view, s_eye[0], s_eye[1], s_eye[2], s_casN[0], s_casN[1], s_casN[2],
+        Log("rayos: %d trazados en %d cuadros (%s), GPU %.2f ms | %u triangulos (de %u a %u en estos cuadros, vacios %d, llenos %d, tope x%.2f), %u por el GS, lugar %u | %s %d personas (%d mallas) hasta %.1f m, pedian %u triangulos; %d personas vistas en %d lecturas, %d modelos, la mas pesada %u triangulos en %u mallas | la mas cercana mide %.0f px, fuerza %.2f, alcance %.1f m, ojo %.1f %.1f %.1f | cascadas con dibujos %d / %d / %d cuadros | sin trazar: camara abierta %d, sin camara %d, sin mallas %d, otra pantalla %d | mallas tarde %d, en la lista del sol %d, sin lugar %d | salteados: pelo %d, no triangulos %d, HS / GS %d, sin salida %d | sol en el mundo %.3f %.3f %.3f",
+            runs, s_presents, s_mode == 1 ? "en la pasada del sol" : s_mode == 2 ? "antes de la lista del sol" : "sin pasada del sol", s_msAvg, s_lastTris, s_cntMin == ~0u ? 0u : s_cntMin, s_cntMax, s_empty, s_full, s_capK, s_gsLast / 3, s_bound / 3,
+            s_all ? "entran todas:" : "las mas cercanas:", s_people, s_selN, s_farSel, s_needVerts / 3, (int)s_ppls.size(), s_samples, (int)s_geo.size(), s_heavy / 3, s_heavyN, s_nearPx, s_k, s_view, s_eye[0], s_eye[1], s_eye[2], s_casN[0], s_casN[1], s_casN[2],
             s_why[kFar], s_why[kNoScene], s_why[kNoTris], s_why[kNoScreen], s_why[kLate], s_why[kSameList], s_overflow.exchange(0),
             s_skip[0].exchange(0), s_skip[1].exchange(0), s_skip[2].exchange(0), s_skip[3].exchange(0), s_sunLog[0], s_sunLog[1], s_sunLog[2]);
-        s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_samples = 0; for (int& n : s_casN) n = 0;
+        s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_full = 0; s_samples = 0; for (int& n : s_casN) n = 0;
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
         for (int i = 0; i < 4; i++) s_totWhy[i] += (unsigned)s_why[i]; for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }
@@ -952,7 +963,7 @@ void RtShadowPresent() {
 void RtShadowGetStatus(RtStatus& o) {
     o = RtStatus(); o.on = g_cfg.live[kRowUser][0] > 0.5f; o.tried = s_triedInit; o.ready = s_ready; if (s_failed.load()) o.fail = s_failTxt;
     o.frames = s_totFrames; o.runs = (unsigned)s_runs; for (int i = 0; i < 4; i++) o.why[i] = s_totWhy[i] + (unsigned)s_why[i];
-    o.ms = s_msN ? (float)(s_msAcc / s_msN) : s_msAvg; o.nearPx = s_nearPx; o.minPx = kPxOff; o.k = s_k; o.farM = s_farSel; o.people = s_people; o.meshes = s_selN; o.tris = s_lastTris; o.asked = s_needVerts / 3; o.all = s_all; o.empty = s_totEmpty;
+    o.ms = s_msN ? (float)(s_msAcc / s_msN) : s_msAvg; o.nearPx = s_nearPx; o.minPx = kPxOff; o.k = s_k; o.farM = s_farSel; o.people = s_people; o.meshes = s_selN; o.tris = s_lastTris; o.asked = s_needVerts / 3; o.all = s_all; o.empty = s_totEmpty; o.full = s_totFull;
     o.amb = g_cfg.live[kRowAmb][0] > 0.5f; o.ambFail = s_ambFail; o.ambRuns = s_ambRuns; o.ambMs = s_msAmbN ? (float)(s_msAmbAcc / s_msAmbN) : s_msAmb; o.albedo = s_albUsed;
 }
 std::string RtShadowProbeText() {

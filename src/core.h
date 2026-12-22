@@ -882,7 +882,7 @@ void RtShadowOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void RtShad
 bool HeadShadowTwoStepVS(uint64_t h); bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas); ID3D11Buffer* HeadShadowCBWorld(int i);
 ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c); void RtShadowPresent();
 // (22/12 tc7k1c) estado de los rayos para la revision y las vistas: totales que solo suman (se restan entre dos momentos)
-struct RtStatus { bool on = false, tried = false, ready = false; std::string fail; unsigned frames = 0, runs = 0, empty = 0, why[4] = {}; float ms = 0, nearPx = 0, minPx = 0, k = 0, farM = 0; int people = 0, meshes = 0; unsigned tris = 0, asked = 0; bool all = false;
+struct RtStatus { bool on = false, tried = false, ready = false; std::string fail; unsigned frames = 0, runs = 0, empty = 0, full = 0, why[4] = {}; float ms = 0, nearPx = 0, minPx = 0, k = 0, farM = 0; int people = 0, meshes = 0; unsigned tris = 0, asked = 0; bool all = false;
     bool amb = false, albedo = false; std::string ambFail; unsigned ambRuns = 0; float ambMs = 0; };   // luz de ambiente con rayos (x808)
 void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11ShaderResourceView* RtShadowMaskSRV();
 ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c); ID3D11ShaderResourceView* RtShadowAmbSRV(); bool RtShadowAmbOn();

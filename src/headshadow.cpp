@@ -68,7 +68,8 @@ static ID3D11Texture2D* s_hdTex = nullptr; static ID3D11RenderTargetView* s_hdRT
 static ID3D11Buffer* s_hdCb[kHsSlots] = {};
 // (22/12 q6o44g) cajas donde puede caer el pelo del modelo con hebras (1,1 millones de triangulos): las demas no lo repiten. 15 = todas
 static std::atomic<int> s_strandMask{15};
-static std::atomic<uint64_t> s_strandKeys[256];   // dibujos de hebras vistos en el G-buffer (buffer de indices + comienzo + cantidad)
+static const int kStrandN = 2048;   // (22/12 tc7k1c) eran 256 de un solo lugar: Messi trae ~100 mallas de hebras y las que caian juntas se borraban entre si (pasaban por "cuerpo" en las cajas y en los rayos)
+static std::atomic<uint64_t> s_strandKeys[kStrandN]; static std::atomic<int> s_strandF[kStrandN];   // dibujos de hebras vistos en el G-buffer (buffer de indices + comienzo + cantidad) y en que cuadro
 static int s_count = 0;                    // cabezas con caja este cuadro
 static bool s_body = false;                // (04/11 piel) caja de las piernas del mas cercano este cuadro
 static bool s_reversed = false;            // el juego limpia su shadow map a 0 (profundidad invertida)
@@ -212,10 +213,16 @@ static uint64_t StrandKey(ID3D11DeviceContext* c, UINT cnt, UINT start) {
     h = (h ^ (h >> 29)) * 0x9E3779B97F4A7C15ull; h ^= ((uint64_t)cnt << 32) | (uint64_t)(start + o); h = (h ^ (h >> 31)) * 0xBF58476D1CE4E5B9ull; h ^= h >> 27;
     return h ? h : 1;
 }
-void HeadStrandNote(ID3D11DeviceContext* c, UINT cnt, UINT start) { const uint64_t k = StrandKey(c, cnt, start); if (k) s_strandKeys[k & 255].store(k, std::memory_order_relaxed); g_hairStrandFrame.store(PresentNo(), std::memory_order_relaxed); }
+void HeadStrandNote(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    const uint64_t k = StrandKey(c, cnt, start); const int now = PresentNo();
+    if (k) { const int a = (int)(k & (kStrandN - 1)), b = (int)((k >> 20) & (kStrandN - 1)); const uint64_t ka = s_strandKeys[a].load(std::memory_order_relaxed), kb = s_strandKeys[b].load(std::memory_order_relaxed);
+        const int i = ka == k ? a : kb == k ? b : s_strandF[a].load(std::memory_order_relaxed) <= s_strandF[b].load(std::memory_order_relaxed) ? a : b;   // dos lugares: se pisa el que hace mas que no se ve
+        s_strandKeys[i].store(k, std::memory_order_relaxed); s_strandF[i].store(now, std::memory_order_relaxed); }
+    g_hairStrandFrame.store(now, std::memory_order_relaxed);
+}
 bool HeadStrandKnown(ID3D11DeviceContext* c, UINT cnt, UINT start) {
     if (cnt < 3000) return false;   // ninguna malla de hebras es tan chica (la de pestanas, si lo es, va a todas: no pesa)
-    const uint64_t k = StrandKey(c, cnt, start); return k && s_strandKeys[k & 255].load(std::memory_order_relaxed) == k;
+    const uint64_t k = StrandKey(c, cnt, start); return k && (s_strandKeys[k & (kStrandN - 1)].load(std::memory_order_relaxed) == k || s_strandKeys[(k >> 20) & (kStrandN - 1)].load(std::memory_order_relaxed) == k);
 }
 int HeadStrandMask() { return s_strandMask.load(std::memory_order_relaxed); }
 static std::atomic<float> s_strandMm{-1.0f};   // milimetros por pixel en la cabeza con hebras mas cercana (-1 = no se sabe)

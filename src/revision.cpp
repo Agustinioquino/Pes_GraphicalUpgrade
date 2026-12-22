@@ -68,8 +68,8 @@ void Evaluate() {
             int iw = 0; for (int i = 1; i < 4; i++) if (w[i] > w[iw]) iw = i;
             if (!runs && tot && iw == 0) r.push_back({ "rayos", 0, F(TRS("Rayos RTX: en espera a proposito, el jugador mas cercano mide %.0f px (se trazan desde %.0f px)"), a.nearPx, a.minPx) });
             else if (!runs) r.push_back({ "rayos", 2, F(TRS("Rayos RTX: prendidos y no trazan (%s)"), TRS(tot ? kW[iw] : "ninguna pasada del sol los pidio")) });
-            else { const float pc = 100.0f * runs / fr;
-                r.push_back({ "rayos", pc < 90.0f && w[0] == 0 || a.ms > 2.5f ? 1 : 0, F(TRS("Rayos RTX: %u de %d cuadros, %.1f ms, %d jugadores, %u triangulos%s%s"), runs, fr, a.ms, a.people, a.tris, pc < 90.0f && w[0] == 0 ? TRS(". Faltan cuadros: la sombra puede parpadear") : "", a.ms > 2.5f ? TRS(". Caro: baja los triangulos") : "") }); }
+            else { const float pc = 100.0f * runs / fr; const bool lleno = a.full != s_prev.rt.full;
+                r.push_back({ "rayos", pc < 90.0f && w[0] == 0 || a.ms > 2.5f || lleno ? 1 : 0, F(TRS("Rayos RTX: %u de %d cuadros, %.1f ms, %d jugadores, %u triangulos%s%s%s"), runs, fr, a.ms, a.people, a.tris, lleno ? TRS(". Se lleno el lugar: a algun jugador le falta parte de la sombra") : "", pc < 90.0f && w[0] == 0 ? TRS(". Faltan cuadros: la sombra puede parpadear") : "", a.ms > 2.5f ? TRS(". Caro: baja los triangulos") : "") }); }
         }
         // luz de ambiente con los mismos rayos: tambien sin sol (la oclusion)
         if (!a.amb) off.push_back(TRS("luz de ambiente con rayos"));
