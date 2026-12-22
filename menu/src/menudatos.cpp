@@ -295,7 +295,7 @@ std::string MdArbolJson() {
     for (size_t k = 0; k < b.jugOrden.size(); k++) {
         const uint32_t id = b.jugOrden[k]; const size_t i = b.ix.at(id); const int16_t* p = &b.pr[i * 108]; auto it = b.pais.find(b.nac[i]);
         if (k) o += ",";
-        o += "\"" + std::to_string(id) + "\":[" + JStr(NombreJug(b, i)) + "," + std::to_string(p[0]) + "," + std::to_string(b.media[i]) + "," + std::to_string(p[45]) + "," + JStr(it == b.pais.end() ? "" : it->second) + "]";
+        o += "\"" + std::to_string(id) + "\":[" + JStr(NombreJug(b, i)) + "," + std::to_string(p[0]) + "," + std::to_string(b.media[i]) + "," + std::to_string(p[45]) + "," + JStr(it == b.pais.end() ? "" : it->second) + "," + std::to_string((long long)std::nearbyint(Promesa(b, i))) + "]";
     }
     return o + "}}";
 }

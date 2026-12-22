@@ -16,7 +16,7 @@ namespace fx {
 bool MdLoad(const std::filesystem::path& dir, std::string* err = nullptr);
 bool MdReady();
 std::string MdResumenJson();              // cantidades: jugadores, equipos, ligas, paises, de que carpeta y cuando se leyo
-std::string MdArbolJson();                // {paises:[{k,n,ligas:[{k,c,n,eq:[id]}]}], eq:{id:{n,j:[[jugador,dorsal]]}}, jug:{id:[nombre,puesto,media,edad,pais]}}
+std::string MdArbolJson();                // {paises:[{k,n,ligas:[{k,c,n,eq:[id]}]}], eq:{id:{n,j:[[jugador,dorsal]]}}, jug:{id:[nombre,puesto,media,edad,pais,promesa]}}
 std::string MdJugadorJson(uint32_t id);   // {id,n,m,p,pr:[108],nac,ap:[23]} o {"error":...}
 std::string MdListasJson();               // {botines:[[id,nombre,color]], guantes:[[id,nombre,color]], paises:{id:nombre}}
 

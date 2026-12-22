@@ -25,3 +25,9 @@ Comprobado el 22/12 contra los JSON de la vista previa (hechos con Python): igua
 2. El puente página <-> juego (pedir datos, cambiar valores con las funciones del juego, pedir animaciones al jugador del Editar).
 3. Abrirse sola en Editar jugador, ocultar la pantalla vieja y dejar el mando / teclado solo para el menú nuevo.
 4. Leer los cambios del archivo EDIT desde la memoria del juego (hoy se lee la copia de la base que deja `edit21_db.lua`).
+
+## Prueba de manejo (teclado, mouse y mando)
+
+`PES21Menu.exe --pagina <carpeta de la página en modo juego> --prueba <carpeta de salida>` con el juego abierto: toma el foco, manda cinco flechas y un clic a la página, espera 10 s por el mando, deja tres capturas (`1_antes.bmp`, `2_teclas.bmp`, `3_clic.bmp`) y cierra solo. En `PES21Menu.log` queda qué le llegó a la página, de quién era el foco y cuántos cuadros por segundo dibujó la página. Solo manda teclas si el foco es de su propia ventana.
+
+El árbol trae ahora un sexto dato por jugador, la promesa (cuenta propia, no del juego), para armar "Más prometedores" sin ninguna lista guardada.

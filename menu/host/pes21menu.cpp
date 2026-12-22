@@ -13,13 +13,16 @@
 // afuera: que la pagina se vea transparente encima del juego y que tome el teclado y el mouse. El paso siguiente es llevar esto
 // mismo adentro del juego (DLL cargada por un modulo de Sider) para ocultar la pantalla vieja y manejar al jugador real.
 //
-// Uso:  PES21Menu.exe [--modo 1|2|3] [--base <carpeta de los .bin>] [--pagina <carpeta>] [--sin-juego] [--foto <archivo.bmp>]
+// Uso:  PES21Menu.exe [--modo 1|2|3] [--base <carpeta de los .bin>] [--pagina <carpeta>] [--sin-juego] [--foto <archivo.bmp>] [--prueba <carpeta>]
 //   --modo 1  ventana sin superficie propia + navegador como ventana hija (lo mas simple)            [de fabrica]
 //   --modo 2  ventana comun con el fondo vaciado por el compositor de Windows + navegador como ventana hija
 //   --modo 3  ventana sin superficie propia + navegador dibujado en una capa de composicion (el mouse se le pasa a mano)
 //   --sin-juego  no busca el juego: cubre el monitor principal (para probar con el escritorio detras)
 //   --foto    4 s despues de cargar la pagina guarda en ese archivo una captura de la zona del juego y cierra (para comprobar la
 //             transparencia sin que nadie mire; no muestra carteles)
+//   --prueba  prueba de manejo sin que nadie toque nada: toma el foco, manda cinco flechas del teclado y un clic del mouse a la
+//             pagina, espera 10 s por si alguien mueve el mando, guarda tres capturas en esa carpeta y cierra. La pagina anota en
+//             el registro cada tecla, clic y boton que le llega. Solo manda teclas si el foco es de esta ventana.
 // Registro: PES21Menu.log al lado del programa.
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00   // Windows 10
@@ -70,7 +73,7 @@ template <class I, class... A> struct Cb final : I {
 
 // ---------- estado ----------
 static HWND g_win = nullptr, g_juego = nullptr;
-static int g_modo = 1; static bool g_sinJuego = false; static fs::path g_base, g_pagina, g_foto; static std::string g_baseErr;
+static int g_modo = 1; static bool g_sinJuego = false; static fs::path g_base, g_pagina, g_foto, g_prueba; static std::string g_baseErr; static int g_paso = 0;
 static P<ICoreWebView2Environment> g_env; static P<ICoreWebView2Controller> g_ctl; static P<ICoreWebView2> g_wv; static P<ICoreWebView2CompositionController> g_comp;
 static P<IDCompositionDesktopDevice> g_dc; static P<IDCompositionTarget> g_dcT; static P<IDCompositionVisual2> g_dcRaiz, g_dcWeb;
 
@@ -98,7 +101,7 @@ static RECT Zona() {   // donde va la ventana: la zona de dibujo del juego, en l
 }
 
 // ---------- puente con la pagina ----------
-// La pagina manda "N orden argumento" (texto) y recibe {"id":N,"r":<json>}. Ordenes: resumen, arbol, jugador <id>, listas, cerrar.
+// La pagina manda "N orden argumento" (texto) y recibe {"id":N,"r":<json>}. Ordenes: resumen, arbol, jugador <id>, listas, cerrar, registro <texto>.
 static void Responde(const std::string& id, const std::string& json) { if (g_wv) g_wv->PostWebMessageAsJson(W("{\"id\":" + id + ",\"r\":" + json + "}").c_str()); }
 static void Mensaje(const std::string& m) {
     const size_t a = m.find(' '); if (a == std::string::npos) return;
@@ -106,6 +109,7 @@ static void Mensaje(const std::string& m) {
     std::string resto = m.substr(a + 1), arg; const size_t b = resto.find(' '); if (b != std::string::npos) { arg = resto.substr(b + 1); resto.resize(b); }
     if (id.empty() || id.size() > 9) return;
     if (resto == "cerrar") { Log("la pagina pidio cerrar"); PostMessageW(g_win, WM_CLOSE, 0, 0); return; }
+    if (resto == "registro") { Log("pagina: %s", arg.substr(0, 400).c_str()); Responde(id, "1"); return; }
     std::string err; if (g_base.empty() || !fx::MdLoad(g_base, &err)) { Responde(id, "{\"error\":\"no pude leer la base del juego\"}"); if (err != g_baseErr) { g_baseErr = err; Log("base: %s", err.c_str()); } return; }
     if (resto == "resumen") Responde(id, fx::MdResumenJson());
     else if (resto == "arbol") Responde(id, fx::MdArbolJson());
@@ -129,9 +133,9 @@ static HRESULT Listo(HRESULT hr, ICoreWebView2Controller* ctl) {
     g_wv->add_WebMessageReceived(new Cb<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>([](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) -> HRESULT {
         LPWSTR s = nullptr; if (SUCCEEDED(a->TryGetWebMessageAsString(&s)) && s) { Mensaje(U(s)); CoTaskMemFree(s); } return S_OK; }), &tk);
     g_wv->add_NavigationCompleted(new Cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>([](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
-        BOOL ok = FALSE; a->get_IsSuccess(&ok); Log("pagina cargada: %s", ok ? "si" : "NO"); if (!g_foto.empty()) SetTimer(g_win, 2, 4000, nullptr); return S_OK; }), &tk);
+        BOOL ok = FALSE; a->get_IsSuccess(&ok); Log("pagina cargada: %s", ok ? "si" : "NO"); if (!g_foto.empty()) SetTimer(g_win, 2, 4000, nullptr); if (!g_prueba.empty() && g_paso == 0) { g_paso = 1; SetTimer(g_win, 3, 3000, nullptr); } return S_OK; }), &tk);
     Acomoda(); ctl->put_IsVisible(TRUE);
-    g_wv->Navigate(L"https://pes21menu.example/index.html?juego=1");
+    g_wv->Navigate(g_prueba.empty() ? L"https://pes21menu.example/index.html?juego=1" : L"https://pes21menu.example/index.html?juego=1&registro=1&tapa=0");
     ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     return S_OK;
 }
@@ -176,6 +180,46 @@ static void Foto(const fs::path& p) {
     if (bm) DeleteObject(bm); DeleteDC(mem); ReleaseDC(nullptr, sc);
 }
 
+// ---------- prueba de manejo (--prueba) ----------
+static std::string Quien(HWND h) {   // de quien es una ventana: titulo y clase
+    if (!h) return "ninguna"; if (h == g_win) return "la del menu nuevo"; if (h == g_juego) return "la del juego";
+    wchar_t t[128] = L"", c[128] = L""; GetWindowTextW(h, t, 128); GetClassNameW(h, c, 128); return "\"" + U(t) + "\" (" + U(c) + ")";
+}
+static void TomaFoco() {
+    const HWND antes = GetForegroundWindow(); Log("foco antes: %s", Quien(antes).c_str());
+    SetForegroundWindow(g_win); BringWindowToTop(g_win); SetFocus(g_win);
+    if (GetForegroundWindow() != g_win && antes) {   // Windows no deja robar el foco desde un programa de fondo: pedirlo prestado a la ventana que lo tiene
+        const DWORD suyo = GetWindowThreadProcessId(antes, nullptr), mio = GetCurrentThreadId();
+        if (suyo && suyo != mio && AttachThreadInput(mio, suyo, TRUE)) { SetForegroundWindow(g_win); BringWindowToTop(g_win); SetFocus(g_win); AttachThreadInput(mio, suyo, FALSE); Log("foco pedido prestado"); }
+    }
+}
+static void Tecla(WORD vk, const char* nombre) {
+    if (GetForegroundWindow() != g_win) { Log("NO mando la tecla %s: el foco es de %s", nombre, Quien(GetForegroundWindow()).c_str()); return; }
+    INPUT in[2]{}; in[0].type = in[1].type = INPUT_KEYBOARD; in[0].ki.wScan = in[1].ki.wScan = (WORD)MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+    in[0].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY; in[1].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP;
+    SendInput(1, &in[0], sizeof(INPUT)); Sleep(40); SendInput(1, &in[1], sizeof(INPUT)); Log("tecla mandada: %s", nombre);
+}
+static void Clic(double fx_, double fy_) {   // un clic en esa parte de la ventana (0..1); el mouse vuelve despues a donde estaba
+    RECT a; GetWindowRect(g_win, &a); POINT antes; GetCursorPos(&antes); const int x = a.left + (int)((a.right - a.left) * fx_), y = a.top + (int)((a.bottom - a.top) * fy_);
+    POINT p{ x, y }; const HWND abajo = WindowFromPoint(p); if (abajo != g_win && !IsChild(g_win, abajo)) { Log("NO hago el clic: en %d,%d la ventana de arriba es %s", x, y, Quien(GetAncestor(abajo, GA_ROOT)).c_str()); return; }
+    SetCursorPos(x, y); Sleep(120); INPUT in[2]{}; in[0].type = in[1].type = INPUT_MOUSE; in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN; in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(1, &in[0], sizeof(INPUT)); Sleep(40); SendInput(1, &in[1], sizeof(INPUT)); Sleep(60); SetCursorPos(antes.x, antes.y); Log("clic mandado en %d,%d", x, y);
+}
+static void PasoPrueba() {   // un paso cada 700 ms
+    std::error_code ec; fs::create_directories(g_prueba, ec);
+    const int p = g_paso++;
+    if (p == 1) { SetTimer(g_win, 3, 700, nullptr); Log("juego: %s, %s", g_juego && IsIconic(g_juego) ? "MINIMIZADO" : "sin minimizar", g_juego && IsWindowVisible(g_juego) ? "visible" : "no visible"); TomaFoco(); }
+    else if (p == 2) { Log("foco ahora: %s", Quien(GetForegroundWindow()).c_str()); Foto(g_prueba / L"1_antes.bmp"); }
+    else if (p == 3 || p == 4) Tecla(VK_DOWN, "abajo");
+    else if (p == 5) Tecla(VK_UP, "arriba");
+    else if (p == 6) Tecla(VK_RIGHT, "derecha");
+    else if (p == 7) Tecla(VK_LEFT, "izquierda");
+    else if (p == 9) { Log("juego despues de las teclas: %s", g_juego && IsIconic(g_juego) ? "MINIMIZADO" : "sin minimizar"); Foto(g_prueba / L"2_teclas.bmp"); }
+    else if (p == 10) Clic(0.11, 0.63);
+    else if (p == 13) { Foto(g_prueba / L"3_clic.bmp"); Log("espero 10 s por el mando"); }
+    else if (p >= 28) { KillTimer(g_win, 3); Log("foco al final: %s", Quien(GetForegroundWindow()).c_str()); DestroyWindow(g_win); }
+}
+
 // ---------- ventana ----------
 static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -187,6 +231,8 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const RECT z = Zona(); RECT a; GetWindowRect(h, &a);
             if (memcmp(&z, &a, sizeof z)) SetWindowPos(h, nullptr, z.left, z.top, z.right - z.left, z.bottom - z.top, SWP_NOZORDER | SWP_NOACTIVATE);
         } else if (w == 2) { KillTimer(h, 2); RECT a; GetWindowRect(h, &a); Log("ventana en %ld,%ld %ldx%ld, foco %s", a.left, a.top, a.right - a.left, a.bottom - a.top, GetForegroundWindow() == h ? "nuestro" : "de otra ventana"); Foto(g_foto); DestroyWindow(h); }
+        else if (w == 3) PasoPrueba();
+        else if (w == 4) { Log("tope de 45 s de la prueba"); DestroyWindow(h); }
         return 0;
     case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_MOUSEWHEEL:
         if (g_comp) {   // modo 3: el mouse llega a esta ventana y se le pasa al navegador
@@ -213,7 +259,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     for (int i = 1; a && i < n; i++) {
         const std::wstring k = a[i]; const bool mas = i + 1 < n;
         if (k == L"--modo" && mas) g_modo = _wtoi(a[++i]); else if (k == L"--base" && mas) g_base = a[++i]; else if (k == L"--pagina" && mas) g_pagina = a[++i];
-        else if (k == L"--foto" && mas) g_foto = a[++i]; else if (k == L"--sin-juego") g_sinJuego = true;
+        else if (k == L"--foto" && mas) g_foto = a[++i]; else if (k == L"--prueba" && mas) g_prueba = a[++i]; else if (k == L"--sin-juego") g_sinJuego = true;
     }
     if (a) LocalFree(a);
     if (g_modo < 1 || g_modo > 3) g_modo = 1;
@@ -223,11 +269,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (HMODULE u = GetModuleHandleW(L"user32.dll")) if (auto f = (BOOL(WINAPI*)(HANDLE))(void*)GetProcAddress(u, "SetProcessDpiAwarenessContext")) f((HANDLE)(INT_PTR)-4);
     if (!g_sinJuego) {
         Busca b; EnumWindows(EnumW, (LPARAM)&b); g_juego = b.h;
-        if (!g_juego) { Log("no encontre la ventana de PES2021.exe"); if (g_foto.empty()) MessageBoxW(nullptr, L"Abr\u00ed primero el juego (PES2021.exe) y volv\u00e9 a abrir este programa.", L"PES21 Menu", MB_OK | MB_ICONINFORMATION); return 1; }
+        if (!g_juego) { Log("no encontre la ventana de PES2021.exe"); if (g_foto.empty() && g_prueba.empty()) MessageBoxW(nullptr, L"Abr\u00ed primero el juego (PES2021.exe) y volv\u00e9 a abrir este programa.", L"PES21 Menu", MB_OK | MB_ICONINFORMATION); return 1; }
         if (g_base.empty()) g_base = BuscaBase(fs::path(b.exe).parent_path());
     }
     std::error_code ec;
-    if (!fs::exists(g_pagina / L"index.html", ec)) { Log("falta la carpeta de la pagina"); if (g_foto.empty()) MessageBoxW(nullptr, L"Falta la carpeta \"pagina\" al lado del programa.", L"PES21 Menu", MB_OK | MB_ICONWARNING); return 1; }
+    if (!fs::exists(g_pagina / L"index.html", ec)) { Log("falta la carpeta de la pagina"); if (g_foto.empty() && g_prueba.empty()) MessageBoxW(nullptr, L"Falta la carpeta \"pagina\" al lado del programa.", L"PES21 Menu", MB_OK | MB_ICONWARNING); return 1; }
     { std::string e; if (g_base.empty()) Log("base: no encontre <Sider>\\content\\edit21-db (el modulo edit21_db de Sider la crea)"); else if (fx::MdLoad(g_base, &e)) Log("base: %s", fx::MdResumenJson().c_str()); else Log("base: %s", e.c_str()); }
 
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco"); return 1; }
@@ -242,7 +288,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (!g_win) { Log("no pude crear la ventana (%lu)", GetLastError()); return 1; }
     if (g_modo == 2) { HRGN r = CreateRectRgn(0, 0, -1, -1); DWM_BLURBEHIND bb{}; bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION; bb.fEnable = TRUE; bb.hRgnBlur = r; const HRESULT h = DwmEnableBlurBehindWindow(g_win, &bb); DeleteObject(r); Log("fondo vaciado por el compositor: 0x%08lx", (unsigned long)h); }
     ShowWindow(g_win, SW_SHOW); SetForegroundWindow(g_win); SetFocus(g_win);
-    SetTimer(g_win, 1, 250, nullptr); if (!g_foto.empty()) SetTimer(g_win, 2, 15000, nullptr);   // tope: si la pagina no llego a cargar, captura igual y cierra
+    SetTimer(g_win, 1, 250, nullptr); if (!g_prueba.empty()) SetTimer(g_win, 4, 45000, nullptr);   // tope de la prueba de manejo: pase lo que pase, a los 45 s cierra
+    if (!g_foto.empty()) SetTimer(g_win, 2, 15000, nullptr);   // tope: si la pagina no llego a cargar, captura igual y cierra
     CreaNavegador();
     MSG msg; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     Log("cerrado"); CoUninitialize(); if (g_log) fclose(g_log);
