@@ -21,6 +21,7 @@ RWTexture2D<float4> g_histOut : register(u4);
 RWTexture2D<float> g_histZOut : register(u5);
 RWByteAddressBuffer g_cam : register(u6);
 groupshared float4 gs_p[4];   // m_projectionView del cuadro anterior
+groupshared uint gs_cut;       // 1 = corte de camara (otra direccion o se corrio mas de 1 m): no se usa el cuadro anterior
 #endif
 float Grad(float a, float c, float b) {   // a = antes, b = despues; el lado con el salto mas chico (0 = cielo, no sirve)
   if (a <= 0.0 && b <= 0.0) return 0.0;
@@ -35,6 +36,9 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gt : SV_
 #if PASO == 2
     const uint now = g_ambF.z > 0.5 ? 64u : 0u, old = 64u - now;
     for (uint r = 0; r < 4; r++) gs_p[r] = asfloat(g_cam.Load4(old + r * 16));
+    const float4 E = float4(gs_eye, 1.0);
+    const float mv = max(abs(dot(gs_p[3], E)), max(abs(dot(gs_p[0], E)) / max(length(gs_p[0].xyz), 1e-6), abs(dot(gs_p[1], E)) / max(length(gs_p[1].xyz), 1e-6)));
+    gs_cut = (mv < 1.0 && dot(gs_p[3].xyz, gs_m[3].xyz) > 0.97 * length(gs_p[3].xyz) * length(gs_m[3].xyz)) ? 0u : 1u;   // (NaN = corte)
     if (all(gid == 0)) for (uint q = 0; q < 4; q++) g_cam.Store4(now + q * 16, asuint(gs_m[q]));
 #endif
   }
@@ -63,7 +67,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gt : SV_
     res = sum / ws;   // el del centro siempre entra: ws >= 16
   }
 #if PASO == 2
-  [branch] if (g_ambF.y < 0.999 && z > 0.0) {
+  [branch] if (gs_cut == 0 && g_ambF.y < 0.999 && z > 0.0) {
     const int2 p = int2(id.xy) * 2; const float4 W = float4(WorldAt(p, g_depth[p]), 1.0);
     const float3 q = float3(dot(gs_p[0], W), dot(gs_p[1], W), dot(gs_p[3], W));   // el mismo punto del mundo en la camara de antes; q.z = profundidad de vista
     if (q.z > 0.05) {
