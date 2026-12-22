@@ -139,5 +139,14 @@ Posibles errores: sombra verdosa si los topes se aplican donde hay sol; oreja de
 - Topes: largo fijo (estira 4 % como mucho), no entra en la piel mas que en reposo, y el resorte se endurece con la distancia al peinado.
 - Prueba obligatoria: mismos movimientos de cabeza que la vista previa (festejo, rodillas, caida, correr, viento), punta de cada hebra contra frames.npy (nucleo.cpp / comparar.py).
 
+#### Hecho (22/12, sin probar en el juego)
+- DLL: src/hairsim.cpp (fila 806 z = 1), src/hairsim_pose.h (cabeza de cada cuadro -> pasos de 1/120 s; de lejos, mas de 1.5 mm por pixel, 1/60).
+- Placa: pes_hairsim.hlsli (cuentas), pes_hairsim_passes.hlsli (5 etapas, pes_hairsim0..4_cs.hlsl), pes_hairsim_vs.hlsli (lo leen los 4 VS, t114). 47 MB.
+- El pelo dibujado es la mezcla de 3 madres (pelo_hijos.py _mover). Se guarda por nodo: corrimiento actual, anterior y giro (16 bytes), y se suma en reposo, antes de los huesos.
+- Modelo: el numero de nodo va en los indices de hueso con peso 0 (24 bits con 1 hueso; con 2 huesos, 16 bits + 4 en el color R). f1a25ecd no recibe la normal.
+- Barba, cejas, pestanas y nuca siguen como antes (no se simulan). La rejilla de contacto entre pelos no va: cambia menos de lo que se ve y costaba 40 MB.
+- Al arrancar hay que acomodar el pelo con la cabeza a su velocidad: sin eso habia un latigazo falso de 23 mm.
+- Medicion: tools/pelo/medir/fisica_vivo (exportar.py, comparar_hlsl.py, comparar_hijos.py); numeros en el pruebas.txt del paquete.
+
 ## Puntos sin verificar
 - Costo real en la RTX 4060 de todo lo anterior. - Si el juego acepta iris propio por cara. - Tira de pestanas con caras de area cero. - Slots t libres.
