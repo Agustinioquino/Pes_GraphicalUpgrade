@@ -45,6 +45,23 @@ if CEJA_BASE>0:
     De=np.zeros((n,n),np.float32); De[ys,xs]=w_; De=G(De,2.0)
     lo=np.where(np.isfinite(dd[:,0]),np.exp(-0.5*(np.minimum(dd[:,0],1)/0.16e-3)**2),0); Pe=np.zeros((n,n),np.float32); Pe[ys,xs]=lo; De=De*(0.62+0.38*np.clip(Pe/max(np.percentile(lo[w_>0.4],85),1e-3),0,1))      # con las vetas de los pelos, no una mancha pareja
     O[...,:3]=np.clip(O[...,:3]*(1-CEJA_BASE*De[...,None]*np.array([1.10,1.05,0.88],np.float32)),0,255).astype(np.uint8); print('base de las cejas: %d texeles, oscurece hasta %.2f'%(int((De>0.3).sum()),CEJA_BASE))
+# (v36e, Agustin 23:49 local: "la barba esta muy negra"; en las fotos es una sombra marron continua, no palitos sueltos) base marron debajo de la barba, segun cuantos pelos hay
+BARBA_BASE=float(os.environ.get('BARBA_BASE','0.28'))
+if BARBA_BASE>0:
+    from scipy.spatial import cKDTree
+    D_=np.load(os.environ['FILL']); fs=D_['sid']; st=np.flatnonzero(np.r_[True,np.diff(fs)!=0]); nf=(np.r_[st[1:],len(fs)]-st)//2; hs=np.repeat(np.arange(len(st)),nf); V_=sc.V[len(sc.V)-len(fs):]; c_=(V_[0::2]+V_[1::2])/2; kh=D_['kind'][st]; pt=c_[(kh[hs]==0)|((kh[hs]==1)&(c_[:,2]>0.075)&(c_[:,1]<1.722))]
+    F2=sc.F[(sc.M==0)&(sc.K==0)]; cc=sc.V[F2].mean(1); F2=F2[(cc[:,1]>1.51)&(cc[:,1]<1.73)&(cc[:,2]>0.02)]; X2,Y2,Z2=[np.full((n,n),9.,np.float32) for _ in range(3)]
+    for f in F2:                                                        # lugar en la cabeza de cada texel de la mitad de abajo de la cara (la de arriba empieza en y 1.56)
+        p=sc.UV[f].astype(np.float64)*n; x0,y0=np.maximum(np.floor(p.min(0)).astype(int),0); x1,y1=np.minimum(np.ceil(p.max(0)).astype(int)+1,n)
+        if x1<=x0 or y1<=y0: continue
+        gx,gy=np.meshgrid(np.arange(x0,x1)+0.5,np.arange(y0,y1)+0.5); A=np.array([p[1]-p[0],p[2]-p[0]]).T; d=np.linalg.det(A)
+        if abs(d)<1e-9: continue
+        b1=((gx-p[0,0])*A[1,1]-(gy-p[0,1])*A[0,1])/d; b2=((gy-p[0,1])*A[0,0]-(gx-p[0,0])*A[1,0])/d; b0=1-b1-b2; q=(b0>=-.02)&(b1>=-.02)&(b2>=-.02); v=sc.V[f]
+        for M_,k_ in ((X2,0),(Y2,1),(Z2,2)): M_[y0:y1,x0:x1][q]=(b0*v[0,k_]+b1*v[1,k_]+b2*v[2,k_])[q]
+    ys,xs=np.nonzero(Y2<8); P_=np.c_[X2[ys,xs],Y2[ys,xs],Z2[ys,xs]]; dd,_=cKDTree(pt).query(P_,k=48,distance_upper_bound=5e-3,workers=-1); w_=np.where(np.isfinite(dd),np.exp(-0.5*(np.minimum(dd,1)/1.3e-3)**2),0).sum(1); w_=1-np.exp(-w_/np.percentile(w_[w_>1],72))
+    De=np.zeros((n,n),np.float32); De[ys,xs]=w_; De=G(De,9.0); lo=np.where(np.isfinite(dd[:,0]),np.exp(-0.5*(np.minimum(dd[:,0],1)/0.12e-3)**2),0); Pe=np.zeros((n,n),np.float32); Pe[ys,xs]=lo; De=De*(0.80+0.20*np.clip(G(Pe,0.7)/0.6,0,1))      # borde suave y un poco de grano de los pelos
+    De=np.roll(De,sh,1); L_=O[...,:3].astype(np.float32); ro=(L_[...,2]-L_[...,1])/np.maximum(L_[...,1],1); De*=1-np.clip((G(ro.astype(np.float32),4)-0.62)/0.15,0,1)             # los labios no
+    O[...,:3]=np.clip(O[...,:3]*(1-BARBA_BASE*De[...,None]*np.array([1.18,1.05,0.80],np.float32)),0,255).astype(np.uint8); print('base de la barba: %d texeles, oscurece hasta %.2f'%(int((De>0.3).sum()),BARBA_BASE))
 cv2.imwrite(sal.replace('.png','_ver.png'),np.hstack([T[...,:3],O[...,:3]])[::2,::2]); cv2.imwrite(sal,np.roll(O,-sh,1)); u=np.maximum(u,up)       # las cejas no van a la mascara: su sombra horneada queda
 # la sombra horneada del pelo sobre el cuero (canal azul de 'own') tambien tenia la V: fisica35_video.py la apaga con esta mascara
 cv2.imwrite(sal.replace('.png','_mascara.png'),np.roll((cv2.GaussianBlur(u,(0,0),4)*255).astype(np.uint8),-sh,1))

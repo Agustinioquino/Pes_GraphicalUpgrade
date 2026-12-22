@@ -92,3 +92,20 @@ Agustin 23:20-23:23 local: "no me gusta la forma de la ceja ... le falta ser mas
 - Con el relleno viejo `fisica35_video.py` ensancha las cejas con copias (`CEJA_MAS`, `CEJA_ANCHO`); con `fill_v36d.npz` eso se apaga solo.
 - **No cambian** las hebras de la cabeza (`strands_v36c.npz`) ni la fisica: lo ya simulado sirve.
 - **Posibles errores:** al levantar mucho las cejas los pelos usan los pesos de cara del pelo viejo mas cercano (sin probar con gesto fuerte); la punta de adentro puede verse algo cortada; mirar que no quede la textura vieja (la base pintada iria 2-3 mm mas abajo).
+
+## v36e (22/12): barba y pelo menos negros, y otra vez con reaccion a la luz
+Agustin 21/12 23:49 a 22/12 00:06 local: "la barba esta muy negra ... proba con el gesto fuerte", "siento que el pelo perdio reactividad con la luz. efecto de translucides brillo de borde", "compara con ... fotos", "el pelo de messi no muy oscuro", "siii mejor" (al ver el pelo con estos valores).
+
+| Falla | Causa | Arreglo |
+|---|---|---|
+| Pelo oscuro y apagado | el peinado v36c dejo el costado con la mitad de la luz (0.07 -> 0.04 de la piel) y en v36 se habian bajado los brillos | `pelo_luz_mov.LUZ`: KTT 0.46, KABS 2.7, KCE 1.15, HTRT 0.6, HRK 1.4; `AMBH` 2.4, `AMBNEU` 0.95 |
+| Barba negra | poca luz de cielo y piel en cada pelo, mas que el pigmento | `BARBA_AMB` 1.8, `BARBA_NEU` 0.9, `BARBA_SA` 1.3, `BARBA_COLOR` 0.74,1.15,1.45, `BARBA_SPEC` 0.6; cejas `CEJA_AMB` 1.3, `CEJA_SPEC` 0.9 |
+| Barba como palitos sueltos, con hueco delante de la oreja | en las fotos es una mancha marron continua | `nuca_tex36.py` `BARBA_BASE` 0.28 (base segun la densidad), `BARBA_HW` 0.80, `BARBA_LARGO` 0.88 y `barba_forma36.py` (nuevo: 1125 pelos delante de la oreja, 988 bajo la mandibula) |
+| Ceja separada hasta 2 mm de la piel con el gesto fuerte | cada pelo copiaba los pesos de cara del pelo viejo mas cercano | `ceja_forma36.py`: cada nodo lleva los pesos de la piel de abajo |
+
+**Orden:** `cejas36.py` (fill_v25c -> fill_v36) -> `ceja_forma36.py` (-> fill_v36d) -> `barba_forma36.py` (-> fill_v36e) -> `nuca_tex36.py` con `FILL=fill_v36e.npz` (REHACER LA TEXTURA) -> dibujar con `FILL=fill_v36e.npz`.
+Las hebras (`strands_v36c.npz`) y la fisica NO cambian. Los valores de luz del pelo se imponen en `valores_aprobados()`; si el lanzador manda `AMBH` o `AMBNEU`, sacarlos.
+Prueba de gesto: `GESTO_FIJO=clip.gani luces36.py ...` (cara quieta con el gesto al 100 %).
+
+Pelo / piel, medido: costado en sombra 0.09 -> 0.14 (fotos 0.10 a 0.14); arriba al sol 0.09 -> 0.14 (fotos 0.17 a 0.19). Los valores se eligieron a ojo y con esas medidas, no salen de una formula.
+**Posibles errores:** a contraluz la parte de arriba tira a dorado (no hay foto suya a contraluz para medir); el cuello con mucho giro puede mostrar los pelos nuevos de la mandibula; sin probar en la placa, en video ni mojado.

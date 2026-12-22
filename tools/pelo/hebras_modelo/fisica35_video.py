@@ -100,8 +100,8 @@ class Relleno:
         s.d=(g.normal(size=(n,1,3))*np.where(s.k==1,0.25e-3,0)[:,None,None]).astype(np.float32); s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32); u=sc.UV2[s.ix]; c=HT[np.clip((u[...,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u[...,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
         # barba: con cada pelo entero se notaba color paja; mas melanina y menos canas (fotos 2026: marron rojizo apagado, canas sueltas en el menton)
         kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.07'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
-        q=(s.k==1)|(s.k==2); s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,np.where(s.k==0,0.35,0.2),n))*np.where(s.k==0,2.0,1.0))[:,None,None].astype(np.float32); s.SA[s.k==0]*=np.array([0.88,1.28,1.3],np.float32)
-        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.8')),np.where(s.k==0,0.8,1.0))).astype(np.float32)
+        q=(s.k==1)|(s.k==2); s.SA[q]=PH.apagar(s.SA[q]); s.SA*=(np.exp(g.normal(0,np.where(s.k==0,0.35,0.2),n))*np.where(s.k==0,float(os.environ.get('BARBA_SA','1.3')),1.0))[:,None,None].astype(np.float32); s.SA[s.k==0]*=np.array([float(x) for x in os.environ.get('BARBA_COLOR','0.74,1.15,1.45').split(',')],np.float32)
+        s.incl=(0.12*g.normal(size=(n,1,3))).astype(np.float32); s.brillo=(np.exp(g.normal(0,0.4,n))*np.where(s.k==2,float(os.environ.get('CEJA_SPEC','0.9')),np.where(s.k==0,float(os.environ.get('BARBA_SPEC','0.6')),1.0))).astype(np.float32)
         s.rough=np.where(s.k==2,0.46,float(os.environ['HROUGH']))[:,None].astype(np.float32); s.nor=nz(sc.N[s.ix]+sc.N[s.ix+1]); s.RB=None
         # el borde de la barba y de las cejas se pierde de a poco (fotos): cerca del borde quedan menos pelos, mas cortos y finos. Donde la barba
         # sigue en la patilla no hay borde; contra los labios el borde es corto.
@@ -118,6 +118,7 @@ class Relleno:
             if kk_==0: bd=bd[cab.query(bd)[0]>8e-3]
             d=cKDTree(bd).query(p)[0]; fr_=np.where((np.abs(p[:,0])<0.030)&(kk_==0),3e-3,largo_); u=np.clip(d/fr_,0,1); u=u*u*(3-2*u)
             s.HW[q]*=((0.55+0.45*u)*(az[q]<0.25+0.75*u))[:,None]; s.largo[q]=0.45+0.55*u
+        b=s.k==0; s.HW[b]*=float(os.environ.get('BARBA_HW','0.80')); s.largo[b]*=float(os.environ.get('BARBA_LARGO','0.88'))      # (v36e) en las fotos la barba es fina y corta: la base marron de la piel (nuca_tex36.py) hace la mancha
         # largos y gruesos mezclados: recien cortada, pero ningun pelo mide igual que el de al lado
         b=s.k==0; s.largo[b]*=np.clip(np.exp(g.normal(-0.18,0.32,b.sum())),0.4,1.3); s.HW[b]*=(np.exp(g.normal(-0.05,0.25,b.sum())))[:,None]
         e=np.flatnonzero(s.extra); t=g.normal(size=(len(e),3))*0.45e-3; N0=nz(s.nor[e,0]); s.d[e]=(t-(t*N0).sum(1,keepdims=True)*N0)[:,None]
@@ -218,7 +219,7 @@ def luz_relleno(v,X,RF=RF):
     Ea=RF.RB(scL,P,v['L']).reshape(sh+(3,)); vis=sombra_cabeza(v,P,np.random.default_rng(5).uniform(0,2*np.pi,len(P))).reshape(sh)
     r6=[prev4._dom_solo(sc,d,CFIJO)(X) for d,_ in PL.CIELO]
     RF.sol=vis
-    return PL.luz_nodos(X,RF.VAL,RF.SA,RF.JIT,v['L'],v['cam'],vis,Ea,mapas(v['L']),(prev4._dom_solo(sc,v['L'],CFIJO)(X),r6),incl=RF.incl,brillo=RF.brillo,amb=1.0 if RF.k[0]<4 else 0.4,neu=0.0,rough=RF.rough)
+    return PL.luz_nodos(X,RF.VAL,RF.SA,RF.JIT,v['L'],v['cam'],vis,Ea,mapas(v['L']),(prev4._dom_solo(sc,v['L'],CFIJO)(X),r6),incl=RF.incl,brillo=RF.brillo,amb=np.where(RF.k==0,float(os.environ.get('BARBA_AMB','1.8')),np.where(RF.k==2,float(os.environ.get('CEJA_AMB','1.3')),1.0)).astype(np.float32) if RF.k[0]<4 else 0.4,neu=float(os.environ.get('BARBA_NEU','0.9')) if RF.k[0]<4 else 0.0,rough=RF.rough)
 def tramos(v,X,VAL,HW_,c):
     """segmentos en pantalla de un grupo de pelos, con la curva entre nodos"""
     P,Z,k=proj(PH.curvar(X),v['R'],v['C'],v['fpx'],v['W']); c=PH.medios(c); w=(PH.medios(HW_)*2*k).astype(np.float32); sg=np.repeat(VAL[:,1:]&VAL[:,:-1],2,1); e=lambda a:(a[:,:-1][sg].astype(np.float32),a[:,1:][sg].astype(np.float32))

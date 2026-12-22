@@ -9,14 +9,14 @@ import numpy as np, cv2, prev4
 from scipy.spatial import cKDTree
 ent,tex,sal=sys.argv[1:4]; NP=int(os.environ.get('CEJA_N','3500')); g=np.random.default_rng(36); nz=lambda a:a/np.maximum(np.linalg.norm(a,axis=-1,keepdims=True),1e-12); sm=lambda x:np.clip(x,0,1)**2*(3-2*np.clip(x,0,1))
 sc=prev4.Scene([ent],tex); T=cv2.imread(tex,-1); n=T.shape[0]; F=sc.F[(sc.M==0)&(sc.K==0)]; c=sc.V[F].mean(1); F=F[(c[:,1]>1.685)&(c[:,1]<1.75)&(c[:,2]>.085)]
-S=16; X0,Y1=-.075,1.735; w,h=int(150*S),int(45*S); im=np.zeros((h,w,3),np.float32); zb=np.full((h,w),-9.); px=lambda x,y:((x-X0)*1e3*S,(Y1-y)*1e3*S)
-for f in F:
+S=16; X0,Y1=-.075,1.735; w,h=int(150*S),int(45*S); im=np.zeros((h,w,3),np.float32); zb=np.full((h,w),-9.); TI=np.full((h,w),-1); BA=np.zeros((h,w,3),np.float32); px=lambda x,y:((x-X0)*1e3*S,(Y1-y)*1e3*S)
+for it,f in enumerate(F):
     v=sc.V[f]; p=np.c_[px(v[:,0],v[:,1])]; x0,y0=np.maximum(np.floor(p.min(0)).astype(int),0); x1,y1=np.minimum(np.ceil(p.max(0)).astype(int)+1,(w,h))
     if x1<=x0 or y1<=y0: continue
     gx,gy=np.meshgrid(np.arange(x0,x1)+.5,np.arange(y0,y1)+.5); A=np.array([p[1]-p[0],p[2]-p[0]]).T; d=np.linalg.det(A)
     if abs(d)<1e-9: continue
     b1=((gx-p[0,0])*A[1,1]-(gy-p[0,1])*A[0,1])/d; b2=((gy-p[0,1])*A[0,0]-(gx-p[0,0])*A[1,0])/d; b0=1-b1-b2; z=b0*v[0,2]+b1*v[1,2]+b2*v[2,2]; q=(b0>=-.01)&(b1>=-.01)&(b2>=-.01)&(z>zb[y0:y1,x0:x1]); uv=sc.UV[f]; U=((b0[...,None]*uv[0]+b1[...,None]*uv[1]+b2[...,None]*uv[2])*n).astype(np.float32)
-    im[y0:y1,x0:x1][q]=cv2.remap(T[...,:3],U[...,0]-.5,U[...,1]-.5,cv2.INTER_LINEAR,borderMode=cv2.BORDER_WRAP)[q]; zb[y0:y1,x0:x1][q]=z[q]
+    im[y0:y1,x0:x1][q]=cv2.remap(T[...,:3],U[...,0]-.5,U[...,1]-.5,cv2.INTER_LINEAR,borderMode=cv2.BORDER_WRAP)[q]; zb[y0:y1,x0:x1][q]=z[q]; TI[y0:y1,x0:x1][q]=it; BA[y0:y1,x0:x1][q]=np.stack([b0,b1,b2],-1)[q]
 G=lambda a,r:cv2.GaussianBlur(a,(0,0),r); L=im@np.array([.114,.587,.299],np.float32)
 # contorno amplio a mano (mm de |x| y de altura), solo para dejar afuera el pliegue del parpado y la cuenca; el borde fino sale de la textura
 pol=np.array([(140,232),(150,150),(230,88),(490,88),(560,165),(480,187),(400,183),(300,184),(236,204),(165,230)],np.float32)*S/8.0; mk=np.zeros((h,w),np.uint8); cv2.fillPoly(mk,[pol.astype(np.int32)],1); po2=pol.copy(); po2[:,0]=w-po2[:,0]; cv2.fillPoly(mk,[po2.astype(np.int32)],1)
@@ -40,10 +40,14 @@ Q=[p]
 for j in range(J-1): p=paso(p,1,j); Q.append(p)
 Q=np.stack(Q,1); alto=np.array([-0.15,0.10,0.28,0.42,0.52,0.58,0.60])[None]*np.exp(g.normal(0,0.35,(NP,1)))+g.uniform(0,0.35,(NP,1))*np.linspace(0,1,J)[None]; C=np.zeros((NP,J,3)); Nn=np.zeros((NP,J,3))
 for j in range(J): Nn[:,j]=nz(at(NO,Q[:,j])); C[:,j]=np.c_[Q[:,j,0]/S/1e3+X0,Y1-Q[:,j,1]/S/1e3,at(zs,Q[:,j])]+Nn[:,j]*alto[:,j,None]*1e-3
-# al relleno: se cambia el bloque de cejas (tipo 2); color, pesos de la cara y anchos salen del pelo viejo mas cercano
+# al relleno: se cambia el bloque de cejas (tipo 2); color y anchos salen del pelo viejo mas cercano
 D=dict(np.load(ent)); fs=D['sid']; st=np.flatnonzero(np.r_[True,np.diff(fs)!=0]); en=np.r_[st[1:],len(fs)]; kd=D['kind'][st]; q=np.flatnonzero(kd==2); assert (np.diff(q)==1).all() and (en[q]-st[q]==2*J).all(); a0,a1=st[q[0]],en[q[-1]]
 V=D['V']; ce=(V[0::2]+V[1::2])/2; ro=ce[st[q]//2]; _,ii=cKDTree(ro).query(C[:,0]); ix=(st[q[ii]][:,None]+np.arange(2*J)[None]).ravel(); hw=np.linalg.norm(V[1::2]-V[0::2],axis=1)/2; qv=q[hw[st[q]//2]>5e-6]; hw=hw[st[qv[g.integers(0,len(qv),NP)]]//2+np.arange(J)[:,None]].T; t=nz(np.gradient(C,axis=1)); bi=nz(np.cross(t,Nn)); Nv={k_:v_[ix].copy() for k_,v_ in D.items() if len(v_)==len(fs)}
 VV=np.zeros((NP,2*J,3)); VV[:,0::2]=C-bi*hw[...,None]; VV[:,1::2]=C+bi*hw[...,None]; Nv['V']=VV.reshape(-1,3); Nv['N'][:,:3]=np.repeat(Nn.reshape(-1,3),2,0); Nv['T'][:,:3]=np.repeat(t.reshape(-1,3),2,0); Nv['sid']=np.repeat(np.arange(NP)+int(fs.max())+1,2*J)
+# movimiento de la cara: cada nodo lleva los pesos de la piel que tiene justo debajo. Con los del pelo viejo mas cercano, al fruncir se separaban hasta 2 mm de la piel
+import cara_pose as CP
+DF=CP.Deform(sc.V,[ent]); hb=[DF.BI[b['name']] for b in CP.HF.bones][:D['W'].shape[1]]; iy,ix_=[np.clip(Q[...,k_].astype(int),0,m_-1) for k_,m_ in ((1,h),(0,w))]; ti=TI[iy,ix_]; Wp=(DF.W[F[np.maximum(ti,0)]]*np.clip(BA[iy,ix_],0,1)[...,None]).sum(2); fuera=1-Wp[...,hb].sum(-1)/np.maximum(Wp.sum(-1),1e-6); print('peso de la piel en huesos que el pelo no tiene: p95 %.3f; nodos sin piel debajo %d'%(np.percentile(fuera,95),(ti<0).sum()))
+Wn=Wp[...,hb]; ok=(ti>=0)&(Wn.sum(-1)>0.5); Wo=Nv['W'].reshape(NP,J,2,-1)[:,:,0]; Wn=np.where(ok[...,None],Wn/np.maximum(Wn.sum(-1,keepdims=True),1e-6),Wo); Nv['W']=np.repeat(Wn.reshape(NP*J,-1),2,0).astype(np.float64)
 Fo=D['F']; fm=Fo.min(1); mo=Fo[(fm>=st[q[0]])&(fm<en[q[0]])]-st[q[0]]; Fn=(mo[None]+(np.arange(NP)*2*J)[:,None,None]).reshape(-1,3)+a0; de=NP*2*J-(a1-a0); en_=(fm>=a0)&(fm<a1); i0=np.flatnonzero(en_)[0]; Fr=Fo[~en_]; Fr=np.where(Fr>=a1,Fr+de,Fr)
 O={k_:(np.concatenate([v_[:a0],Nv[k_].astype(v_.dtype),v_[a1:]]) if len(v_)==len(fs) else v_) for k_,v_ in D.items()}; O['F']=np.concatenate([Fr[:i0],Fn,Fr[i0:]]).astype(Fo.dtype); O['ceja36']=np.array([1]); np.savez_compressed(sal,**O)
 print('pelos de ceja: %d -> %d; largo p10/50/90 %s mm'%(len(q),NP,np.percentile(La,[10,50,90]).round(1)))
