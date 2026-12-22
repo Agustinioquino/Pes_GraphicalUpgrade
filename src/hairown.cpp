@@ -231,10 +231,36 @@ struct OwnSaved {
     ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr; ID3D11GeometryShader* gs = nullptr; ID3D11HullShader* hs = nullptr; ID3D11DomainShader* ds = nullptr;
     ID3D11Buffer* vsCb[kVsCB] = {}; ID3D11ShaderResourceView* vsSrv[kVsSRV] = {}; ID3D11ShaderResourceView* vsHi[kVsHiN] = {}; ID3D11ShaderResourceView* vsT120 = nullptr;
     ID3D11Buffer* psB4 = nullptr; ID3D11Buffer* psB13 = nullptr; ID3D11ShaderResourceView* psT44[2] = {};
-    ID3D11ShaderResourceView* psT30 = nullptr; ID3D11ShaderResourceView* psT63 = nullptr; ID3D11ShaderResourceView* psT46 = nullptr; ID3D11Buffer* psB5 = nullptr;
+    ID3D11ShaderResourceView* psT30 = nullptr; ID3D11ShaderResourceView* psT63 = nullptr; ID3D11ShaderResourceView* psT46 = nullptr; ID3D11ShaderResourceView* psT47 = nullptr; ID3D11Buffer* psB5 = nullptr;
     ID3D11BlendState* bs = nullptr; float bf[4] = {}; UINT sm = 0; ID3D11DepthStencilState* dss = nullptr; UINT ref = 0; ID3D11RasterizerState* rs = nullptr;
 };
 static thread_local OwnSaved t_sv;
+// (22/12 noche, pruebas en su partido: con la pasada propia el pelo salia blanco / gris / cian y SOLO apagada daba el castano del juego)
+// COPIA DE LA IMAGEN YA COMPUESTA antes de la pasada (t47): es el pelo tal como lo pinta el juego en cada pixel, el ancla del color (w805 > 0)
+// y la vista w802 = 8. Una textura del tamano de la pantalla (1080p RGBA16F = 16 MB), una copia por cuadro solo si la pasada dibuja.
+static std::mutex s_scnMx; static ID3D11Texture2D* s_scn = nullptr; static ID3D11ShaderResourceView* s_scnSRV = nullptr; static D3D11_TEXTURE2D_DESC s_scnD{};
+static ID3D11ShaderResourceView* SceneCopy(ID3D11DeviceContext* c, ID3D11RenderTargetView* rtv) {
+    if (!rtv || !g_dev.dev) return nullptr;
+    ID3D11Resource* r = nullptr; rtv->GetResource(&r); if (!r) return nullptr;
+    ID3D11Texture2D* t = nullptr; r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t); r->Release(); if (!t) return nullptr;
+    D3D11_TEXTURE2D_DESC d; t->GetDesc(&d);
+    D3D11_RENDER_TARGET_VIEW_DESC rd; rtv->GetDesc(&rd);
+    ID3D11ShaderResourceView* out = nullptr;
+    if (d.SampleDesc.Count == 1 && d.ArraySize == 1) {
+        std::lock_guard<std::mutex> lk(s_scnMx);
+        if (!s_scn || s_scnD.Width != d.Width || s_scnD.Height != d.Height || s_scnD.Format != d.Format) {   // la vieja queda (puede seguir en una lista de comandos)
+            D3D11_TEXTURE2D_DESC nd = d; nd.MipLevels = 1; nd.BindFlags = D3D11_BIND_SHADER_RESOURCE; nd.CPUAccessFlags = 0; nd.MiscFlags = 0; nd.Usage = D3D11_USAGE_DEFAULT;
+            ID3D11Texture2D* nt = nullptr; ID3D11ShaderResourceView* nv = nullptr;
+            D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = rd.Format; sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sv.Texture2D.MipLevels = 1;
+            if (SUCCEEDED(g_dev.dev->CreateTexture2D(&nd, nullptr, &nt)) && nt && SUCCEEDED(g_dev.dev->CreateShaderResourceView(nt, &sv, &nv))) { s_scn = nt; s_scnSRV = nv; s_scnD = d; Log("pelo, pasada propia (802): copia de la imagen compuesta %ux%u formato %d (ancla del color)", d.Width, d.Height, (int)rd.Format); }
+            else { if (nt) nt->Release(); s_scnD = d; }
+        }
+        if (s_scn && d.MipLevels == 1) { c->CopyResource(s_scn, t); out = s_scnSRV; }
+        else if (s_scn) { c->CopySubresourceRegion(s_scn, 0, 0, 0, 0, t, 0, nullptr); out = s_scnSRV; }
+    }
+    t->Release();
+    return out;
+}
 static thread_local int t_n = 0, t_list = -1, t_zf = 0;
 static thread_local bool t_hw = false;
 
@@ -318,6 +344,8 @@ int HairOwnBegin(ID3D11DeviceContext* c, bool editor) {
     { ID3D11ShaderResourceView* hs = HeadShadowSRV(); c->PSSetShaderResources(30, 1, &hs); }
     { ID3D11ShaderResourceView* dm = HeadHairDomActive() ? HeadHairDomSRV() : nullptr; c->PSSetShaderResources(63, 1, &dm); }
     c->PSGetShaderResources(46, 1, &s.psT46);
+    c->PSGetShaderResources(47, 1, &s.psT47);
+    { ID3D11ShaderResourceView* sc = (g_cfg.live[805][3] > 0.0f || g_cfg.live[802][3] > 7.5f) ? SceneCopy(c, s.rt[0]) : nullptr; c->PSSetShaderResources(47, 1, &sc); }
     { ID3D11ShaderResourceView* rf = editor ? SSSSRefSRV() : nullptr; c->PSSetShaderResources(46, 1, &rf); }   // (22/12) luz de prueba: su intensidad de referencia
     s.psB5 = VistaBind(c, &cvp, W, H);   // (22/12) parte de la textura que ocupa la escena (pes_vista.hlsli)
     if (editor) c->PSSetConstantBuffers(13, 1, &s_zeroCB);   // el editor no trae el sol del juego: b13 en cero (no lo que haya quedado)
@@ -352,7 +380,7 @@ void HairOwnEnd(ID3D11DeviceContext* c, int drawn) {
     c->VSSetConstantBuffers(0, kVsCB, s.vsCb); c->VSSetShaderResources(0, kVsSRV, s.vsSrv); c->VSSetShaderResources(kVsHi0, kVsHiN, s.vsHi); c->VSSetShaderResources(120, 1, &s.vsT120);
     c->PSSetConstantBuffers(4, 1, &s.psB4); c->PSSetConstantBuffers(13, 1, &s.psB13); c->PSSetShaderResources(44, 2, s.psT44);
     c->PSSetShaderResources(30, 1, &s.psT30); c->PSSetShaderResources(63, 1, &s.psT63);
-    c->PSSetShaderResources(46, 1, &s.psT46); if (s.psT46) s.psT46->Release(); s.psT46 = nullptr; VistaUnbind(c, s.psB5); s.psB5 = nullptr;
+    c->PSSetShaderResources(46, 1, &s.psT46); if (s.psT46) s.psT46->Release(); s.psT46 = nullptr; c->PSSetShaderResources(47, 1, &s.psT47); if (s.psT47) s.psT47->Release(); s.psT47 = nullptr; VistaUnbind(c, s.psB5); s.psB5 = nullptr;
     c->OMSetBlendState(s.bs, s.bf, s.sm); c->OMSetDepthStencilState(s.dss, s.ref); c->RSSetState(s.rs);
     auto rel = [](auto*& p) { if (p) p->Release(); p = nullptr; };
     for (auto*& r : s.rt) rel(r); rel(s.dsv); rel(s.il); for (auto*& b : s.vb) rel(b); rel(s.ib);
