@@ -32,6 +32,10 @@
 // Necesita antes: pes_common.hlsli, pes_headshadow.hlsli (PESHeadShadow, PESCharFaceW, g_pesTsmSun) y pes_skinthick.hlsli.
 #ifndef PES_SKINTSM_HLSLI
 #define PES_SKINTSM_HLSLI
+// (22/12 tc7k1c) fila del centro de cada caja: 317, 811, 812, 561. Antes 317 + i: con dos o mas cajas la DLL pisaba 318 (ojos) y 319 (luz de prueba)
+#ifndef PES_HS_CEN
+#define PES_HS_CEN(i) ((i) == 0 ? 317 : (i) == 3 ? 561 : 810 + (i))
+#endif
 #include "pes_skin5.hlsli"
 
 // REGLA de la boca (Agustin 02/11): el interior de la boca no cambia. La DLL pone en t43 la mascara del interior de la boca (mouthmask.cpp:
@@ -89,7 +93,7 @@ float3 PESSkinSunScatter(float3 Pv, SamplerState smp, float nl, float cVL, float
   float best = 0.0, zM0 = 0.0; float2 uv0 = 0.0, q0 = 0.0;
   [unroll] for (int i = 0; i < 4; i++) {
     if (i >= n) break;
-    float3 d = Pv - IniParams.Load(int2(i < 3 ? 317 + i : 561, 0)).xyz;
+    float3 d = Pv - IniParams.Load(int2(PES_HS_CEN(i), 0)).xyz;
     float x = dot(d, R) / hf, y = dot(d, Up) / hf, zM = dot(d, -L), z = (zM + front) / range;
     if (abs(x) > 1.0 || abs(y) > 1.0 || z < 0.0 || z > 1.0) continue;
     float e = 1.0 - saturate((max(abs(x), abs(y)) - 0.88) / 0.12);

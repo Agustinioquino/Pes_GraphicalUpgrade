@@ -4,9 +4,13 @@
 // espacio de vista y se devuelve la visibilidad (1 = al sol, 0 = en sombra), que multiplica la sombra del shadow map del juego.
 //   309 (ini): x prendido, y fuerza, z suavidad (texels del atlas), w sesgo (texels de profundidad)
 //   310 (DLL): x cantidad de cabezas, yzw direccion hacia el sol en vista | 316: xyz eje derecha de la caja en vista, w medio lado
-//   317..319 (DLL): centro de cada caja en vista (la de m_projection: V = P^-1 PV); 317.w bits: 1 z invertida, 2 / 4 signo de P0 / P5, 8 vista reflejada
+//   317, 811, 812, 561 (DLL): centro de cada caja en vista (la de m_projection: V = P^-1 PV); 317.w bits: 1 z invertida, 2 / 4 signo de P0 / P5, 8 vista reflejada
 #ifndef PES_HEADSHADOW_HLSLI
 #define PES_HEADSHADOW_HLSLI
+// (22/12 tc7k1c) fila del centro de cada caja: 317, 811, 812, 561. Antes 317 + i: con dos o mas cajas la DLL pisaba 318 (ojos) y 319 (luz de prueba)
+#ifndef PES_HS_CEN
+#define PES_HS_CEN(i) ((i) == 0 ? 317 : (i) == 3 ? 561 : 810 + (i))
+#endif
 Texture2D<float> PESHeadShadow : register(t30);
 // (13/12 hilo cejas) MAPA DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp + pes_browdom_ps, media resolucion del atlas, misma uv):
 // densidad optica de los pelos que cruza la luz del sol. Sin enlazar vale 0 (= como antes)
@@ -104,7 +108,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   float vis = 1.0;
   [unroll] for (int i = 0; i < 4; i++) {
     if (i >= n || (!v2 && i >= 3)) break;
-    float4 C = IniParams.Load(int2(i < 3 ? 317 + i : 561, 0));
+    float4 C = IniParams.Load(int2(PES_HS_CEN(i), 0));
     float3 d = Pv - C.xyz;
     float x = dot(d, R) / hf, y = dot(d, Up) / hf, zM = dot(d, -L), z = (zM + front) / range;
     if (abs(x) > 1.0 || abs(y) > 1.0 || z < 0.0 || z > 1.0) continue;

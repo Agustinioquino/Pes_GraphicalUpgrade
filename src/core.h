@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 811;   // (22/12 tc7k1c) 810 = SOMBRA CON RAYOS EN EL PASTO (pes_rtshadow.hlsli: x cuanto reemplaza a la borrosa del juego, 0 = entero, negativo = nada, solo suma; y / z / w libres)
+constexpr int kParamCount = 853;   // (22/12 tc7k1c) 811 / 812 = centro de las cajas 2 y 3 de la sombra por personaje (antes 318 / 319: pisaban los ojos y la luz de prueba), 813..852 = capsulas (antes 570..609: pisaban la distancia del detalle). Las escribe la DLL (headshadow.cpp), no van al ini
+// antes: constexpr int kParamCount = 811;   // (22/12 tc7k1c) 810 = SOMBRA CON RAYOS EN EL PASTO (pes_rtshadow.hlsli: x cuanto reemplaza a la borrosa del juego, 0 = entero, negativo = nada, solo suma; y / z / w libres)
 // antes: constexpr int kParamCount = 810;   // (22/12 tc7k1c) 808 = LUZ DE AMBIENTE CON RAYOS (rtshadow.cpp + pes_rtamb.hlsli: x = 1 prende, y oclusion 0 = 1, z rebote 0 = 1, w rayos por punto 0 = 4); 809 la escribe la DLL (x fuerza, y alcance m, z ms, w = 1 con albedo)
 // antes: constexpr int kParamCount = 808;   // (22/12 tc7k1c) 807 = REVISION Y TEXTURAS (revision.cpp: x = 1 avisos en pantalla de los sistemas prendidos que no hacen nada, y = textura de trabajo a la vista: nunca se guarda; z / w libres)
 // antes: constexpr int kParamCount = 807;   // (22/12 q6o44g) 805 = PIEL DE LA VISTA PREVIA v41 (x = 1 perfil nuevo del SSS, pes_sss_real.hlsli y skintex.cpp; y freno de naranja y rosado; z poros propios en face_nrm; w reservada: ojos; fila vacia = como antes); 806 = x color de la sombra del pelo en la piel, y caminos del sudor (pes_sweat_paths.dds), z movimiento del pelo en vivo, w = 1 sombra por personaje sin ubicar el cuerpo y la ropa (como antes del 22/12, para comparar)

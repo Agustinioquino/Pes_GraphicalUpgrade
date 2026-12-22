@@ -9,7 +9,7 @@
 // Los 7 shaders del sol leen el atlas (t30) con la misma caja (filas 310, 316..319 en espacio de vista) y multiplican la sombra.
 //   309 (ini): x prendido, y fuerza, z suavidad (texels), w sesgo (texels)
 //   310 (DLL): x cantidad de cabezas, yzw direccion hacia el sol en vista | 316: xyz eje "derecha" de la caja en vista, w medio lado
-//   317..319 (DLL): centro de cada caja en vista; w = 1 si la profundidad del juego es invertida (0 = cerca)
+//   317, 811, 812, 561 (DLL): centro de cada caja en vista; w = 1 si la profundidad del juego es invertida (0 = cerca)
 // (04/11 piel) cuarto cuadrante del atlas (libre: las cabezas usan como mucho 3) = PIERNAS del jugador mas cercano: caja de 1.2 m
 // (centro pos + 0.55 m, medio lado 0.6: de los pies a la cadera, 1.17 mm por texel) con los mismos ejes que las cabezas. Solo la lee
 // el grosor de la piel (pes_skinthick.hlsli: contraluz real en piernas y manos); la sombra de la cara no cambia.
@@ -38,15 +38,15 @@ namespace fx {
 //   559 (ini): x on (fila vacia = on), y penumbra (1 = fisica), z tope de dibujos repetidos por cuadro (0 = 320), w sombra fina en el piso
 //   560 (DLL): x frente m, y fondo m, z px de cada caja, w 2 = cajas de cuerpo entero | 561 (DLL): centro de la caja 4 en vista
 static const int kHsSlots = 4, kHsAtlas = 4096, kHsSlotPx = 2048;
-static const int kHsRowUser = 309, kHsRowInfo = 310, kHsRowAxis = 316, kHsRowCenter = 317, kHsRowBody = 363, kHsRowV2 = 559, kHsRowGeo = 560, kHsRowCenter4 = 561;
+static const int kHsRowUser = 309, kHsRowInfo = 310, kHsRowAxis = 316, kHsRowCenter = 317, kHsRowCenter2 = 811, kHsRowBody = 363, kHsRowV2 = 559, kHsRowGeo = 560, kHsRowCenter4 = 561;
 //   563..566 (DLL): la CABEZA del jugador de cada caja en vista (w = 1 si hay dato): las reglas de la cara (penumbra ancha, deja pasar
 //   luz, fuerza y309) valen solo cerca de la cabeza; la piel de brazos y piernas recibe la sombra del kit entera
 // (03/12 paso 2) CAPSULAS DE LUZ DE AMBIENTE, como las sombras indirectas por capsulas de Unreal: cada personaje cercano es una capsula
 // (de los pies a la cabeza) en el MUNDO; la composicion (619b, PESCapsOcc) calcula cuanto del cielo y del rebote le tapa a cada punto
 // del piso y de los otros jugadores, exacto y sin ruido, tambien cuando el que tapa esta fuera de la pantalla.
 //   567 (DLL): x cantidad de capsulas | 568 (ini): x on (fila vacia = on), y fuerza (0 = 1), z sol / ambiente (0 = 4), w radio cm (0 = 20)
-//   570..609 (DLL): 2 filas por capsula: xyz pie + radio, xyz cabeza
-static const int kHsRowHead = 563, kCapRowInfo = 567, kCapRowUser = 568, kCapRow0 = 570, kCapMax = 20;
+//   813..852 (DLL; hasta el 22/12 eran 570..609 y pisaban la 570 del menu, distancia del detalle): 2 filas por capsula: xyz pie + radio, xyz cabeza
+static const int kHsRowHead = 563, kCapRowInfo = 567, kCapRowUser = 568, kCapRow0 = 813, kCapMax = 20;
 static const float kHsUp = 0.95f, kHsFront = 1.5f;   // centro de la caja sobre la posicion del jugador; metros de caja hacia el sol
 static float s_back = 4.0f;                           // metros de caja hacia atras (segun la altura del sol)
 static std::atomic<float> s_biasScale{1.0f};          // el sesgo fijo del juego estaba pensado para una caja de 1.8 m de fondo
@@ -449,7 +449,7 @@ void HeadShadowPresent() {
         cb[32] = cb[37] = cb[42] = cb[47] = 1.0f;              // m_view = identidad
         g_dev.imm->UpdateSubresource(s_cb[i], 0, nullptr, cb, 0, 0);
         if (s_hdCb[i]) { cb[88] = cb[89] = (float)(kHsSlotPx / 2); cb[90] = -1.0f; cb[91] = 0.0f; g_dev.imm->UpdateSubresource(s_hdCb[i], 0, nullptr, cb, 0, 0); cb[88] = cb[89] = cb[90] = 0.0f; }   // (15/12 q6o44g)
-        float* C = g_cfg.live[i < 3 ? kHsRowCenter + i : kHsRowCenter4]; C[0] = c.cv[0]; C[1] = c.cv[1]; C[2] = c.cv[2]; C[3] = (s_reversed ? 1.0f : 0.0f) + (S[16] < 0 ? 2.0f : 0.0f) + (S[21] < 0 ? 4.0f : 0.0f) + (s_vDet < 0 ? 8.0f : 0.0f);   // bit 0 z invertida, 1 / 2 signo de P0 / P5, 3 vista reflejada
+        float* C = g_cfg.live[i == 0 ? kHsRowCenter : i == 3 ? kHsRowCenter4 : kHsRowCenter2 + i - 1]; C[0] = c.cv[0]; C[1] = c.cv[1]; C[2] = c.cv[2]; C[3] = (s_reversed ? 1.0f : 0.0f) + (S[16] < 0 ? 2.0f : 0.0f) + (S[21] < 0 ? 4.0f : 0.0f) + (s_vDet < 0 ? 8.0f : 0.0f);   // bit 0 z invertida, 1 / 2 signo de P0 / P5, 3 vista reflejada
     }
     s_casMask.store(mask);
     { float* G = g_cfg.live[kHsRowGeo]; G[0] = kHsFront; G[1] = s_back; G[2] = (float)kHsSlotPx; G[3] = 2.0f; }

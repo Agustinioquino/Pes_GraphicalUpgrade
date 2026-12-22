@@ -11,6 +11,10 @@
 // Necesita pes_headshadow.hlsli antes (PESHeadShadow, filas 309/310/316/317..319, 363).
 #ifndef PES_SKINTHICK_HLSLI
 #define PES_SKINTHICK_HLSLI
+// (22/12 tc7k1c) fila del centro de cada caja: 317, 811, 812, 561. Antes 317 + i: con dos o mas cajas la DLL pisaba 318 (ojos) y 319 (luz de prueba)
+#ifndef PES_HS_CEN
+#define PES_HS_CEN(i) ((i) == 0 ? 317 : (i) == 3 ? 561 : 810 + (i))
+#endif
 
 // una caja: grosor en metros (9 muestras cada 2.6 mm, cada una recortada a 8 cm, piso de 2 mm, como la del shadow map del juego);
 // devuelve el peso de la caja (1 adentro, con el fundido del borde, 0 afuera o sin nada dibujado en el atlas en ese punto).
@@ -59,7 +63,7 @@ float PESSkinThickAtlas(float3 Pv, SamplerState smp, out float inBox) {
   float atlasTx = 0.5 / (v2 ? max(G.z, 256.0) : 1024.0);
   [unroll] for (int i = 0; i < 4; i++) {
     if (i >= n || (!v2 && i >= 3)) break;
-    float tk; float e = PESSkThkBox(Pv, IniParams.Load(int2(i < 3 ? 317 + i : 561, 0)).xyz, hf, i, R, Up, L, rev, smp, front, range, atlasTx, v2, tk);
+    float tk; float e = PESSkThkBox(Pv, IniParams.Load(int2(PES_HS_CEN(i), 0)).xyz, hf, i, R, Up, L, rev, smp, front, range, atlasTx, v2, tk);
     if (e > inBox) { inBox = e; thk = tk; }
   }
   float4 B = IniParams.Load(int2(363, 0));

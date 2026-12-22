@@ -179,7 +179,7 @@ float PESCapsOcc(float3 pW, float3 nW, float selfK) {
   float occ = 0.0;
   [loop] for (int i = 0; i < 20; i++) {
     if (i >= n) break;
-    float4 A = IniParams.Load(int2(570 + 2 * i, 0)); float3 B = IniParams.Load(int2(571 + 2 * i, 0)).xyz;
+    float4 A = IniParams.Load(int2(813 + 2 * i, 0)); float3 B = IniParams.Load(int2(814 + 2 * i, 0)).xyz;
     float3 m = 0.5 * (A.xyz + B) - pW;
     if (dot(m, m) < 16.0) occ += PESCapsOne(pW, nW, A.xyz, B, max(A.w, 0.05), selfK);
   }

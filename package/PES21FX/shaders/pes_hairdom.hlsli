@@ -11,6 +11,10 @@
 // Necesita pes_headshadow.hlsli (t30, filas 309 / 310 / 316 / 317..319 / 560 / 561) e IniParams antes.
 #ifndef PES_HAIRDOM_HLSLI
 #define PES_HAIRDOM_HLSLI
+// (22/12 tc7k1c) fila del centro de cada caja: 317, 811, 812, 561. Antes 317 + i: con dos o mas cajas la DLL pisaba 318 (ojos) y 319 (luz de prueba)
+#ifndef PES_HS_CEN
+#define PES_HS_CEN(i) ((i) == 0 ? 317 : (i) == 3 ? 561 : 810 + (i))
+#endif
 Texture2D<float4> PESHairDOM : register(t63);
 
 static float3 g_pesHairDomPv = float3(0, 0, 0);   // punto (vista) del pelo que va a iluminar PesHairLight; lo pone PesHairDomSet
@@ -75,7 +79,7 @@ float PesHairDomCov()
   float best = 0.0, cov = -1.0;
   [unroll] for (int i = 0; i < 4; i++) {
     if (i >= n || (!v2 && i >= 3)) break;
-    float3 d = Pv - IniParams.Load(int2(i < 3 ? 317 + i : 561, 0)).xyz;
+    float3 d = Pv - IniParams.Load(int2(PES_HS_CEN(i), 0)).xyz;
     float x = dot(d, R) / hf, y = dot(d, Up) / hf, zM = dot(d, -L);
     float m = max(abs(x), abs(y));
     if (m > 1.0 || (zM + front) / range < 0.0 || (zM + front) / range > 1.0) continue;
