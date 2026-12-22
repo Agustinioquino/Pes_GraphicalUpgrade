@@ -53,6 +53,17 @@ sc=prev4.Scene([FILL],os.environ.get('FACETEX',_PR+'/tmp/mr/out/tex/face_bsm_alp
 kp=np.ones(len(sc.F),bool); kp[np.nonzero(sc.M==1)[0][:783]]=False; sc.F,sc.K,sc.M,sc.Pv,sc.PEL,sc.KND=sc.F[kp],sc.K[kp],sc.M[kp],sc.Pv[kp],sc.PEL[kp],sc.KND[kp]; sc.own=np.ascontiguousarray(own)
 _mk=os.environ.get('FACETEX','')[:-4]+'_mascara.png'                    # (v36) nuca sin la punta en V: nuca_tex36.py deja la textura y esta mascara
 if os.path.exists(_mk): own[...,2]*=1-cv2.resize(cv2.imread(_mk,0),own.shape[1::-1],interpolation=cv2.INTER_AREA).astype(np.float32)/255; sc.own=np.ascontiguousarray(own)
+# (v36b, Agustin 22:20 local: "que no quede la sombra vieja, ademas de proyectar sombra con este pelo") el mapa horneado trae tambien la sombra del
+# peinado VIEJO del juego (tarjetas) sobre el cuero, la sien y el borde de la frente, con un borde recto. La sombra de las hebras ya se calcula en
+# cada cuadro (sol y cielo, pelo_luz_mov), asi que era doble y no seguia al peinado. Quedan solo parpados, nariz, boca y orejas. OCCVIEJA=1 = como antes.
+def sin_sombra_vieja(o):
+    n=o.shape[0]; r=np.roll(o,n//2,1); k=n/1024; yy,xx=np.mgrid[:n,:n].astype(np.float32)/k
+    ore=np.zeros_like(r)                                                 # las orejas (dos ovalos) conservan lo suyo; atras de la oreja se funde de a poco
+    for cx in (364,660): ore=np.maximum(ore,np.clip((1.12-np.sqrt(((xx-cx)/36)**2+((yy-478)/104)**2))/0.24,0,1))
+    m=cv2.morphologyEx(((r>0.5)&(ore<0.5)).astype(np.uint8),cv2.MORPH_OPEN,np.ones((5,5),np.uint8)); _,l,st_,_=cv2.connectedComponentsWithStats(m); q=np.isin(l,1+np.nonzero(st_[1:,4]>20000*k*k)[0]).astype(np.uint8)
+    q=cv2.morphologyEx(q,cv2.MORPH_CLOSE,np.ones((25,25),np.uint8)); q=cv2.dilate(q,np.ones((21,21),np.uint8)); q[yy<200]=1                 # la parte de arriba de la textura es toda cuero cabelludo
+    q=cv2.GaussianBlur(q.astype(np.float32),(0,0),2.5*k)*(1-ore); return np.roll(r*(1-q),-(n//2),1).astype(np.float32)
+if os.environ.get('OCCVIEJA','0')!='1': own[...,2]=sin_sombra_vieja(own[...,2]); sc.own=np.ascontiguousarray(own)
 sc.occ=np.ascontiguousarray(own[...,2]); sc.occk=0.55; prev4.prep(sc); sc.hmod=int(os.environ.get('VID_HMOD','5')); sc.jit=np.random.default_rng(9).random(len(sc.F)).astype(np.float32)[np.arange(len(sc.F))//24*24%len(sc.F)]; sc.ojos=1
 # ---- (v36, Agustin 19:15 local: "revisa erores de antialiasing") barba, nuca / patillas, cejas y pestanas salian del dibujo de triangulos de prev4:
 # un pelo de 0.1 mm mide menos que una muestra y quedaba como puntitos sueltos. Ahora se dibujan igual que el pelo de la cabeza (cada pelo tapa
@@ -61,8 +72,15 @@ import copy
 from scipy.spatial import cKDTree
 scL=copy.copy(sc); _rq=~(sc.KND>=0)                       # tambien la pelusa (4 y 5): con la luz de costado salia como puntitos blancos en la frente
 for _a in ('F','K','M','Pv','PEL','KND','jit'): setattr(sc,_a,getattr(sc,_a)[_rq])
+RF=None
+def sombra_como_se_ve(V):
+    # (v36b, Agustin 22:20 local: "que no quede la sombra vieja") barba, nuca y cejas se dibujan con menos pelos, mas finos y mas cortos que los del
+    # relleno original, pero la sombra seguia saliendo del relleno original: una ceja y una patilla macizas pintadas en la piel. Aca cada pelo del
+    # relleno hace sombra con el ancho y el largo con que se dibuja (0 = sacado).
+    V=V.copy(); a=_o0+np.arange(0,len(_fs),2); h=np.repeat(np.arange(len(_st)),_nf); c=(V[a]+V[a+1])/2; w=(V[a+1]-V[a])/2*RF.sAN[h][:,None]; r=c[(_st//2)[h]]; c=r+(c-r)*RF.sLA[h][:,None]
+    V[a]=c-w; V[a+1]=c+w; return V
 def preparar_escena():
-    scL.V=sc.V; prev4.prep(scL)
+    scL.V=sc.V if RF is None or os.environ.get('SOMVIEJA','0')=='1' else sombra_como_se_ve(sc.V); prev4.prep(scL)
     for a_ in ('gm','gr','gAlb','gN','gC','gH'): setattr(sc,a_,getattr(scL,a_))
 preparar_escena()
 _FD=np.load(FILL); _fs=_FD['sid']; _st=np.flatnonzero(np.r_[True,np.diff(_fs)!=0]); _nf=(np.r_[_st[1:],len(_fs)]-_st)//2; _kf=_FD['kind'][_st]; _o0=len(sc.V)-len(_fs)
@@ -74,7 +92,7 @@ class Relleno:
         g=np.random.default_rng(21); r=np.concatenate([np.repeat(np.flatnonzero(_kf==k),3 if k==1 else 1) for k in tipos])
         # (Agustin 19:47 local: "en la barba y cejas?") fotos 2026: menton y perilla tupidos, cachete ralo. Los pelos del menton van dobles, corridos
         p0=sc.V[_o0+_st[r]]; me=(_kf[r]==0)&(np.abs(p0[:,0])<0.034)&(p0[:,1]<BOCA_Y-0.018); pa_=np.flatnonzero((_kf[r]==1)&(np.abs(p0[:,0])>0.055)&(p0[:,2]>0.06)&(p0[:,1]<1.722)); pa_=np.unique(r[pa_]); r=np.r_[r,r[me],np.tile(pa_,3)]; s.k=_kf[r]; n=len(r); s.extra=(np.arange(n)>=n-int(me.sum())-3*len(pa_))&(np.arange(n)<n-3*len(pa_)); s.puente=np.arange(n)>=n-3*len(pa_); s.nn=_nf[r]; M=int(s.nn.max()); j=np.minimum(np.arange(M)[None],s.nn[:,None]-1); s.ix=_o0+_st[r][:,None]+2*j
-        s.VAL=np.arange(M)[None]<s.nn[:,None]; vv=sc.V; hw=np.linalg.norm(vv[s.ix+1]-vv[s.ix],axis=2)/2; f=np.arange(M)[None]/(s.nn[:,None]-1); s.HW=(hw*(1-0.6*np.clip((f-0.6)/0.4,0,1))*np.exp(g.normal(0,0.25,n))[:,None]*np.where(s.k==1,1/3,1.0)[:,None]).astype(np.float32)
+        s.VAL=np.arange(M)[None]<s.nn[:,None]; vv=sc.V; hw=np.linalg.norm(vv[s.ix+1]-vv[s.ix],axis=2)/2; f=np.arange(M)[None]/(s.nn[:,None]-1); hw0=np.where(s.VAL,hw,0).sum(1); s.HW=(hw*(1-0.6*np.clip((f-0.6)/0.4,0,1))*np.exp(g.normal(0,0.25,n))[:,None]*np.where(s.k==1,1/3,1.0)[:,None]).astype(np.float32)
         s.d=(g.normal(size=(n,1,3))*np.where(s.k==1,0.25e-3,0)[:,None,None]).astype(np.float32); s.JIT=np.repeat(g.random((n,1)),M,1).astype(np.float32); u=sc.UV2[s.ix]; c=HT[np.clip((u[...,1]*HT.shape[0]).astype(int),0,HT.shape[0]-1),np.clip((u[...,0]*HT.shape[1]).astype(int),0,HT.shape[1]-1)]
         # barba: con cada pelo entero se notaba color paja; mas melanina y menos canas (fotos 2026: marron rojizo apagado, canas sueltas en el menton)
         kk=np.repeat(s.k[:,None],M,1).ravel(); gb_={k_:os.environ.get(k_) for k_ in ('GRIS_BAR','PHEO_BAR')}; os.environ.update(GRIS_BAR=os.environ.get('GRIS_BAR36','0.07'),PHEO_BAR=os.environ.get('PHEO_BAR36','0.75')); s.SA=prev4.hair_sigma(np.clip(c**2.2*2.2,0.02,0.98).reshape(-1,3),s.JIT.ravel(),None,kk==0,kk==2).reshape(n,M,3); [os.environ.__setitem__(k_,v_) if v_ is not None else os.environ.pop(k_) for k_,v_ in gb_.items()]
@@ -95,7 +113,9 @@ class Relleno:
         e=np.flatnonzero(s.extra); t=g.normal(size=(len(e),3))*0.45e-3; N0=nz(s.nor[e,0]); s.d[e]=(t-(t*N0).sum(1,keepdims=True)*N0)[:,None]
         # cejas: menos pelos, mas finos y con distinto tono, para que se vea la piel entre ellos y no una mancha; el verde sobraba (mas absorcion en G)
         c_=np.flatnonzero(s.k==2); s.HW[c_]*=(0.62*np.exp(g.normal(0,0.3,len(c_)))*(g.random(len(c_))<0.75))[:,None]; s.largo[c_]*=np.clip(np.exp(g.normal(0,0.2,len(c_))),0.6,1.25)
-        s.SA[c_]*=(0.93*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)
+        s.SA[c_]*=(float(os.environ.get('CEJA_SA','0.62'))*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)      # (v36b) 0.93 -> 0.62: en la foto de estudio la ceja mide 0.36 de la piel, no negra
+        # (v36b, "verifica la forma de las cejas") en las fotos el cuerpo esta en el medio y la cola se afina y se pierde; aca terminaba cuadrada
+        ax=np.abs(raiz[c_,0]); x0,x1=np.percentile(ax,[50,97]); co=np.clip((ax-x0)/(x1-x0),0,1); co=co*co*(3-2*co); s.HW[c_]*=((1-0.25*co)*(g.random(len(c_))<1-0.35*co))[:,None]; s.largo[c_]*=1-0.25*co
         # nuca (igual que en pelo_hijos): sin la punta en V
         q=np.flatnonzero(s.k==1); un=np.clip((raiz[q,1]-PH.NUCA_Y)/0.016,0,1); un=np.where(raiz[q,2]<0.02,un*un*(3-2*un),1.0); s.largo[q]*=0.5+0.5*un; s.HW[q]*=((0.4+0.6*un)*(g.random(len(q))<0.08+0.92*un))[:,None]
         # entre la patilla y la barba las fotos muestran barba corta que las une y aca quedaba piel pelada: copias de los pelos de abajo de la patilla,
@@ -107,6 +127,9 @@ class Relleno:
         # patillas: el pelo se pierde hacia abajo delante de la oreja y la barba arranca de a poco a la altura del lobulo
         for kk_,uu in ((1,np.clip((raiz[:,1]-PH.PATILLA_Y)/0.040,0,1)),(0,0.5+0.5*np.clip((PH.PATILLA_Y-0.015-raiz[:,1])/0.030,0,1))):
             q=np.flatnonzero((s.k==kk_)&(np.abs(raiz[:,0])>0.055)&(raiz[:,2]>0.045)); v_=uu[q]; v_=1-(1-v_*v_*(3-2*v_))*np.clip((raiz[q,2]-0.045)/0.015,0,1); s.largo[q]*=0.45+0.55*v_; s.HW[q]*=((0.45+0.55*v_)*(g.random(len(q))<0.45+0.55*v_))[:,None]
+        # lo que cada pelo del relleno original termina tapando (para su sombra): suma de sus copias
+        q=~s.puente; an=np.where(s.VAL,s.HW,0).sum(1)/np.maximum(hw0,1e-9); s.sAN=np.bincount(r[q],an[q],len(_st)); s.sLA=np.bincount(r[q],s.largo[q],len(_st))/np.maximum(np.bincount(r[q],minlength=len(_st)),1); s.sLA=np.where(np.bincount(r[q],minlength=len(_st))>0,s.sLA,1.0)
+        s.sAN=np.where(np.bincount(r[q],minlength=len(_st))>0,s.sAN,1.0).clip(0,2.5)
     def X(s): a=(sc.V[s.ix]+sc.V[s.ix+1])/2; x=(a[:,:1]+(a-a[:,:1])*s.largo[:,None,None]+s.d).astype(np.float32); return x if s.fis is None else x+s.fis
     def mover(s,f):
         """(Agustin 20:28 local: barba y cejas "no tienen fisica como el pelo") la misma cuenta que el pelo, a su escala: cada pelo es una varilla con resorte en
@@ -118,7 +141,7 @@ class Relleno:
         q=np.linalg.norm(d,axis=1); d*=np.minimum(1,0.35*Lh/np.maximum(q,1e-12))[:,None]; fr=np.clip(np.arange(x.shape[1])[None]/m[:,None],0,1); s.fis=(d[:,None]*((3*fr**2-fr**3)/2)[...,None]).astype(np.float32)
         return np.linalg.norm(d,axis=1),np.linalg.norm(aw,axis=1)
 FREF_BAR=float(os.environ.get('FREF_BAR','6.1'))                        # Hz de la hebra de 20.5 mm; 0 apaga la fisica de barba y cejas
-RF=Relleno(); RP=Relleno((4,5)); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
+RF=Relleno(); preparar_escena(); RP=Relleno((4,5)); sc.sa_ref=np.median(RF.SA[RF.VAL],0)
 def mkview(nm,kw,R,C,L,face):
     # R, C, L en el espacio de la cabeza (en reposo = mundo). face: imagen ya dibujada (uint8) de esa camara
     fpx=kw['fpx']; W=PW*SS; F=sc.F

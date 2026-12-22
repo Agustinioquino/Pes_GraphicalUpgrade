@@ -167,19 +167,21 @@ fT=np.clip(FT*(0.040/np.maximum(Lt,0.004))**FPOW,FT*0.8,FROOT)[:,None]*np.random
 # PELO REAL (para los valores): una hebra de 4 cm (d 75 um, E ~3.8 GPa) tiene f1 ~11 Hz y se comba ~3 mm con su peso; en mechon con
 # friccion se mueve todavia menos. Un pelo corto peinado casi no cambia de forma al correr; lo que salta es el flequillo (5-15 mm).
 import zonas_pelo as ZP
-_g=lambda k,d: np.array([0]+[float(x) for x in os.environ.get(k,d).split(',')])
-ZON=ZP.zonas(X0[:,0],Lt,CID); _Lm=np.array([1.0]+[max(Lt[ZON==k].mean() if (ZON==k).any() else .02,.005) for k in range(1,6)])
-FLQ=ZP.suave(X0[:,0],_g('ZSUELTO','1,0.8,0.8,0.25,0')[ZON])[:,None]     # 1 = zona suelta (se despeina y tarda en volver), 0 = firme
-_fz=np.exp(ZP.suave(X0[:,0],np.log(_g('ZHZ','3.0,3.5,3.5,4.8,13')[ZON])))  # Hz de la hebra de largo medio de cada zona
+_g=lambda k,d: (lambda v,dv: np.array([0]+v+dv[len(v):]))([float(x) for x in os.environ.get(k,d).split(',')],[float(x) for x in d.split(',')])   # si mandan 5 valores, el 6 (borde) sale del de aca
+ZON=S['zona'].astype(int) if 'zona' in S else ZP.zonas(X0[:,0],Lt,CID); _Lm=np.array([1.0]+[max(Lt[ZON==k].mean() if (ZON==k).any() else .02,.005) for k in range(1,7)])
+FLQ=ZP.suave(X0[:,0],_g('ZSUELTO','1,0.8,0.8,0.25,0,0.2')[ZON])[:,None]     # 1 = zona suelta (se despeina y tarda en volver), 0 = firme
+_fz=np.exp(ZP.suave(X0[:,0],np.log(_g('ZHZ','2.9,3.1,3.2,4.5,13,5.5' if 'zona' in S else '3.0,3.5,3.5,4.8,13,8')[ZON])))  # Hz de la hebra de largo medio de cada zona
 fT=(_fz*np.clip(_Lm[ZON]/np.maximum(Lt,.004),.6,1.8))[:,None]*np.random.default_rng(5).uniform(1-VARF,1+VARF,(Ns,1))*np.random.default_rng(15).uniform(1-VARFC,1+VARFC,NCL0)[CID][:,None]
 # (v36, Agustin 20:27 local: "tenes que adaptar las fisicas? con el pelo nuevo") PEINADO PARADO (strands_v36.npz, groom36.py). Con los Hz de un pelo
 # acostado, el pelo parado se aplastaba de 12.5 a 7 mm y rebotaba hasta 18.6 mm en el festejo (medido). Un pelo de 3 cm que se sostiene parado contra su
 # peso es mas duro (viga real de 3 cm: ~21 Hz) y lleva producto: PARADO = cuantas veces sube la frecuencia (y con ella la rigidez) de una hebra que
 # sale a 30 grados o mas del cuero. Las acostadas no cambian: con strands_v34.npz da lo mismo que antes.
-PARADO=float(os.environ.get('PARADO','2.4')); _n0=X0[:,0]-np.array([0,1.72,0.06]); _n0/=np.linalg.norm(_n0,axis=1,keepdims=True); _t=X0[np.arange(Ns),nn-1]-X0[:,0]
+# (v36b, Agustin 22:15 local: "darle un poco mas de movimiento en las zonas que deberia", "algo natural") con 2.4 el frente y arriba adelante quedaban
+# en 11 y 6 mm (p95 del festejo; v35: 17 y 15). Con las zonas nuevas: PARADO 1.4 (se balancea mas) y APLASTA 3 (solo al hundirse es 3 veces mas duro).
+PARADO=float(os.environ.get('PARADO','1.4' if 'zona' in S else '2.4')); APLASTA=float(os.environ.get('APLASTA','3' if 'zona' in S else '1')); _n0=X0[:,0]-np.array([0,1.72,0.06]); _n0/=np.linalg.norm(_n0,axis=1,keepdims=True); _t=X0[np.arange(Ns),nn-1]-X0[:,0]
 _el=np.degrees(np.arcsin(np.clip((_t*_n0).sum(1)/np.maximum(np.linalg.norm(_t,axis=1),1e-9),-1,1))); _pa=np.clip((_el-8)/22,0,1); fT=fT*(1+(PARADO-1)*_pa[:,None])
 print('hebras paradas (mas de 30 grados del cuero): %d; su frecuencia p50 %.1f Hz'%(int((_pa>=1).sum()),np.median(fT[_pa>=1]) if (_pa>=1).any() else 0),flush=True)
-ZETAZ=ZP.suave(X0[:,0],_g('ZFRENO','0.19,0.21,0.21,0.3,0.6')[ZON])[:,None]
+ZETAZ=ZP.suave(X0[:,0],_g('ZFRENO','0.19,0.21,0.21,0.3,0.6,0.35')[ZON])[:,None]
 print('flequillo: %d hebras (peso > 0.5)'%int((FLQ[:,0]>0.5).sum()),flush=True)
 sJ=s_[:,:-1]                                                            # posicion de cada articulacion a lo largo de la hebra (0 raiz)
 # rigidez de viga (no por articulacion): una hebra empotrada de largo L con frecuencia propia fT tiene EI/q = (2 pi fT / 3.516)^2 L^4
@@ -283,6 +285,7 @@ def step(t,zk=1.0,tl=None):
     wa=np.sqrt(WA2); VX=(VX+DT*(FA/mJ/np.maximum(L0,1e-4)-WA2*EX))/(1+2*1.0*wa*DT+WA2*DT*DT); EX=np.clip(EX+DT*VX,-0.02,ESTMAX)
     u=((X[np.arange(Ns),TIPI]-X0[np.arange(Ns),TIPI])*NT).sum(-1)        # punta hacia la cabeza (<0) o hacia afuera
     kin=1+(KIN-1)*np.clip(-u/0.0015,0,1)*NEAR                            # hacia la cabeza: duro (piel y pelo abajo); hacia afuera: liviano
+    if APLASTA>1: kin=kin+(APLASTA-1)*np.clip(-((X[np.arange(Ns),TIPI]-X0[np.arange(Ns),TIPI])*_n0).sum(-1)/0.003,0,1)*_pa    # (v36b) el pelo parado se balancea libre pero resiste que lo aplasten
     # (v34) la piel no cede: en la rampa de viento v33 el peinado "recordado" (THo) se iba metiendo en la cabeza (penetra p99 9.65 mm) porque el
     # resorte tiraba hacia THo. Hundida mas de 1.5 mm, ademas tira hacia el PEINADO (TH = 0), cada vez mas fuerte (KPIEL por cada 2 mm).
     kpi=(WJ*WJ)*(KPIEL*np.clip((-u-0.0015)/0.002,0,4)*NEAR)[:,None]
