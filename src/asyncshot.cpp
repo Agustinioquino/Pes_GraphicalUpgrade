@@ -21,7 +21,7 @@ static int s_frame = 0;
 // (03/12 sg9jj5, Agustin: "las capturas guardalas en una carpeta para mi y en alta calidad") calidad de las proximas capturas: 0.9 = la de
 // siempre; desde 0.94 ademas el color va sin reducir (4:4:4): sin los bordes de color corridos del JPEG comun. La prueba completa la sube a 0.98
 static float s_quality = 0.9f;
-void AsyncShotQuality(float q) { s_quality = (q >= 0.5f && q <= 1.0f) ? q : 0.9f; }
+float AsyncShotQuality(float q) { const float o = s_quality; s_quality = (q >= 0.5f && q <= 1.0f) ? q : 0.9f; return o; }   // devuelve la de antes
 
 static void EncodeJpeg(const ShotJob& j) {
     IWICImagingFactory* f = nullptr;

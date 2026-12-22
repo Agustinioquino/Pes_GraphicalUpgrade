@@ -80,6 +80,7 @@ static bool ViewRecent(const D3D11_VIEWPORT& v) {   // se compuso hace menos de 
     return ok && v.Width * v.Height >= 0.3f * big;
 }
 static std::atomic<double> s_lastDraw{-10.0}, s_compSeen{-10.0}, s_blockUntil{-10.0};
+std::atomic<unsigned> g_hairOwnTotal{0}, g_hairSimTotal{0};
 static std::atomic<int> s_capt{0}, s_skipView{0}, s_full{0}, s_late{0}, s_drawn{0}, s_lost{0}, s_hwZ{0}, s_swZ{0}, s_editor{0}, s_blocked{0};
 static double s_lostT[3] = { -1e9, -1e9, -1e9 }; static int s_lostI = 0;
 static double s_logT = 0;
@@ -358,7 +359,7 @@ void HairOwnEnd(ID3D11DeviceContext* c, int drawn) {
     rel(s.vs); rel(s.ps); rel(s.gs); rel(s.hs); rel(s.ds); for (auto*& b : s.vsCb) rel(b); for (auto*& v : s.vsSrv) rel(v); for (auto*& v : s.vsHi) rel(v); rel(s.vsT120);
     rel(s.psB4); rel(s.psB13); rel(s.psT44[0]); rel(s.psT44[1]); rel(s.psT30); rel(s.psT63); rel(s.bs); rel(s.dss); rel(s.rs);
     t_n = 0; t_list = -1;
-    if (drawn > 0) { s_lastDraw.store(Now()); s_drawn.fetch_add(drawn, std::memory_order_relaxed);
+    if (drawn > 0) { s_lastDraw.store(Now()); s_drawn.fetch_add(drawn, std::memory_order_relaxed); g_hairOwnTotal.fetch_add((unsigned)drawn, std::memory_order_relaxed);
         static std::atomic<int> lg{0}; if (lg.fetch_add(1) < 1) Log("pelo, pasada propia (802): primer cuadro con %d dibujos de hebras repetidos despues de la composicion", drawn); }
 }
 // Present: fila 803 (informativa) y registro cada 30 s

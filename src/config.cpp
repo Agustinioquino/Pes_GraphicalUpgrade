@@ -709,6 +709,7 @@ void DebugAllOff() {
 }
 
 bool SaveConfigValues() {
+    if (PanelTesting()) { Log("guardar: no se guarda durante una prueba del control remoto (panel.cpp)"); return false; }
     if (MenuTestActive()) { Log("guardar: no se guarda durante la prueba automatica (los valores de prueba no deben quedar en el ini)"); return false; }
     std::lock_guard<std::mutex> lk(g_cfgMutex);
     std::vector<std::string> lines;

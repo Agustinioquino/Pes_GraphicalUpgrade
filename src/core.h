@@ -757,7 +757,7 @@ unsigned CharTableGen();                          // sube cada vez que cambia la
 bool CamCutPeek(int seen);                        // hay un corte nuevo para este consumidor (sin consumirlo)
 void ZeroBuffer(ID3D11DeviceContext* c, ID3D11Buffer* b);   // pone en cero un buffer DEFAULT (cbuffer "anterior" -> sin historia)
 extern std::atomic<int> g_cutUse[3];              // cortes usados: 0 SSGI, 1 GTAO, 2 medidor (exposicion)
-bool AsyncShot(ID3D11Texture2D* frame, const std::wstring& path); void AsyncShotPresent(); void AsyncShotQuality(float q);
+bool AsyncShot(ID3D11Texture2D* frame, const std::wstring& path); void AsyncShotPresent(); float AsyncShotQuality(float q);
 void SuperShotCam(unsigned char* camParam); void SuperShotPresent(ID3D11Texture2D* frame, bool focused); bool SuperShotBusy();   // (15/12 wa64mk) foto en 2K multicuadro con todos los efectos (supershot.cpp)   // (20/10) capturas JPEG sin frenar el juego (asyncshot.cpp)   // (20/10) volcado de las secciones del exe desempaquetado en memoria (exedump.cpp)
 // (20/10) medidor de luz y luz ambiente calibrada (lightmeter.cpp): 125 = salida (x ganancia ambiente), 126 = controles
 extern std::atomic<bool> g_meterHook;
@@ -766,7 +766,9 @@ ID3D11ShaderResourceView* SSGIBeforeComposition(ID3D11DeviceContext* c, int fram
 void LightMeterAfterComposition(ID3D11DeviceContext* c); void LightMeterPresent(); void LightMeterReloadShaders(); std::string LightMeterSummary();   // posicion de la camara (m_eyepos del SceneCB, config.cpp, 2 cuadros de atraso)
 void AutoCapturePresent(ID3D11Texture2D* frame);   // hooks.cpp
 // (08/11) panel en vivo (panel.cpp): HTTP solo en 127.0.0.1 para la pagina tools\visor; camara libre y camara del juego para el panel
-void PanelStart(int port); void PanelPresent(ID3D11Texture2D* frame);
+void PanelStart(int port); void PanelPresent(ID3D11Texture2D* frame); bool PanelTesting();   // (22/12 q6o44g) control remoto: hay valores de prueba puestos (no se guarda el ini)
+void FreeCamFaceView(float yaw, float pitch, float half, float lift); const char* GpuZoneName(int k); void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);
+extern std::atomic<unsigned> g_hairOwnTotal, g_hairSimTotal;   // dibujos de la pasada propia del pelo y cuadros de la simulacion, desde el arranque
 void FreeCamSetPose(const float* pos, float yaw, float pitch); bool FreeCamGetPose(float* pos, float* yaw, float* pitch); bool FreeCamWrittenCam(float* pos, float* tgt, float* up, float* fov, float* asp);
 void FreeCamGizmoOrbit(float dyaw, float dpitch); void FreeCamGizmoAxis(int a); void FreeCamGizmoHome(); void FreeCamOrthoSet(int on); bool FreeCamOrtho(); void FreeCamExtraSet(int on); bool FreeCamExtra(); void FreeCamExtraSwap(); void FreeCamExtraTick(); bool FreeCamExtraBFrame(); void FreeCamExtraOrbit(float dyaw, float dpitch); void FreeCamExtraZoom(float f); void FreeCamExtraPreset(int p); void MotorExtraPresent(IDXGISwapChain* sc); void* MotorExtraSRV(float* aspect);   /* (15/11 q) vista ortografica del Motor (Num 5) */   // (11/11) gizmo de camara del Motor
 bool MotorGizmoPoll(); void MotorGizmoDraw(); void MotorPreCoverDraw(); void MotorGlitchCover(float a, float side); void MotorPreCoverPoll(); double MotorEditMenuSeenT(); void MotorCoverArrive(); void MotorCoverCancel(); void MotorGlitchSound(int which); void MotorCoverFlush(); ImFont* MotorFont(int i); void MenuFontsDirty(); bool MotorUiReady(); bool MotorGizmoOver(float px, float py);

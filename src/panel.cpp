@@ -19,6 +19,11 @@
 //   GET  /api/cam                      camara del juego (ultima aplicada) + camara libre
 //   POST /api/cam?x=&y=&z=&yaw=&pitch= pone la camara libre en esa pose (en grados); fov con /api/set 344 2
 //   POST /api/shot?name=               captura del cuadro final -> PES21FX\capturas\panel\<name>.jpg
+//   (22/12 q6o44g) CONTROL REMOTO, para probar en el juego real sin que Agustin toque nada (tools/control/control.py lo maneja):
+//   POST /api/prueba?on=1|0            empieza / termina una prueba: lo que cambie /api/set vuelve solo a su valor al terminar, o a los 30 s
+//                                      sin pedidos de prueba; mientras tanto el ini NO se guarda
+//   POST /api/cara?yaw=&pitch=&half=&lift=   camara que sigue la cara: angulo en grados (0 = de frente), media altura visible y subir en metros
+//   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -30,6 +35,8 @@
 #include <atomic>
 #include <cstring>
 #include <algorithm>
+#include <map>
+#include <mutex>
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -39,6 +46,15 @@ static std::atomic<bool> s_wantReload{false}, s_wantShaders{false};
 static std::mutex s_shotMx; static std::wstring s_shotPath; static std::atomic<int> s_shotState{0};   // 0 nada, 1 pedida, 2 lista, -1 fallo
 static std::atomic<bool> s_started{false};
 static int s_port = 0;
+// prueba del control remoto: valor de antes de cada fila tocada (con g_cfgMutex)
+static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld;
+bool PanelTesting() { return s_test.load(); }
+static void TestEnd(const char* why) {
+    std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) return;
+    for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
+    Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
+}
+static std::mutex s_datMx; static std::string s_datTxt; static std::atomic<int> s_datReq{0};   // el texto se arma en el hilo de render
 
 static std::string JStr(const std::string& s) {
     std::string o = "\"";
@@ -201,7 +217,7 @@ static std::string ApiSet(const std::string& body, const std::string& query) {
         std::string line = src.substr(p, e - p); p = e + 1;
         int i = -1, c = -1; float v = 0;
         if (sscanf(line.c_str(), "%d %d %f", &i, &c, &v) == 3) {
-            if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && v == v) { g_cfg.live[i][c] = v; n++; } else bad++;
+            if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && v == v) { if (s_test.load()) s_testOld.emplace(i * 4 + c, g_cfg.live[i][c]); g_cfg.live[i][c] = v; n++; } else bad++;
         } else {
             // "ext seccion.clave valor": cloth-mod\cloth.ini (el mod de ropa lo relee solo)
             char key[128] = {}; float fv = 0;
@@ -221,6 +237,22 @@ static std::string ApiShots() {
     for (size_t i = 0; i < names.size(); i++) { if (i) o += ','; o += JStr(names[i]); }
     return o + "]}";
 }
+
+static std::string DatosText() {   // hilo de render
+    std::string o; char b[400]; double g = 0, z[kGpuZoneN] = {}; int gn = 0; GpuMeterTotals(g, gn, z); double use = 0, bud = 0, peak = 0; GpuMeterMem(use, bud, peak);
+    snprintf(b, sizeof b, "cuadro=%d\nhora=%.3f\nescena=%s\nmenu=%d\nprueba=%d\n", PresentNo(), Now(), MotorPageActive() ? "motor" : (ReplayNow() || ReplayViewerCalled()) ? "repeticion" : g_simTick.load() >= 0 ? "partido" : "menu_o_editar", g_menuOpen.load() ? 1 : 0, s_test.load() ? 1 : 0); o += b;
+    snprintf(b, sizeof b, "vram_mb=%.0f\nvram_tope_mb=%.0f\nvram_pico_mb=%.0f\nshaders_activos=%d\nshaders_fallidos=%d\n", use, bud, peak, g_replacedCount.load(), g_failedCount.load()); o += b;
+    snprintf(b, sizeof b, "camara_libre=%d\nsigue_cara=%d\nojo=%.3f %.3f %.3f\nproy_y=%.4f\n", FreeCamActive() ? 1 : 0, g_cfg.live[346][2] > 0.5f ? 1 : 0, g_eyePos[0], g_eyePos[1], g_eyePos[2], g_projY); o += b;
+    // acumulados desde el arranque: control.py resta dos lecturas y divide por los cuadros
+    static const char* const kN[kDcN] = { "sss_pantalla", "gtao", "ssgi", "sol_medido", "shadowmap_arma", "shadowmap_dibujos", "sombra_personaje", "sss_cara_atlas", "sss_cuerpo_atlas", "sss_cuerpo_medidas", "caras", "caras_sss_textura", "cuerpo", "cuerpo_sss_textura" };
+    snprintf(b, sizeof b, "n_pelo_pasada_propia=%u\nn_pelo_en_vivo=%u\n", g_hairOwnTotal.load(), g_hairSimTotal.load()); o += b;
+    for (int k = 0; k < kDcN; k++) { snprintf(b, sizeof b, "n_%s=%u\n", kN[k], g_dbgCnt[k].load()); o += b; }
+    snprintf(b, sizeof b, "gpu_total_ms=%.3f\ngpu_cuadros=%d\n", g, gn); o += b;
+    for (int k = 0; k < kGpuZoneN; k++) { snprintf(b, sizeof b, "gpu_zona[%s]=%.3f\n", GpuZoneName(k), z[k]); o += b; }
+    { std::lock_guard<std::mutex> lk(g_errMutex); for (auto& e : g_compileErrors) { std::string l = e; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; o += "error_shader=" + l + "\n"; } }
+    return o;
+}
+static float QueryF(const std::string& q, const char* k, float def) { const std::string v = QueryArg(q, k); if (v.empty()) return def; const float f = (float)atof(v.c_str()); return f == f ? f : def; }
 
 static void Handle(SOCKET s) {
     DWORD to = 4000; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
@@ -251,6 +283,12 @@ static void Handle(SOCKET s) {
     if (!OriginOk(origin)) { Send(s, 403, "text/plain", "origen no permitido", origin); return; }
     const bool post = method == "POST";
     const char* J = "application/json";
+    if (post || path == "/api/datos") s_testT = Now();   // la prueba sigue viva mientras lleguen pedidos suyos
+    if (path == "/api/datos") {
+        s_datReq = 1; for (int i = 0; i < 300 && s_datReq.load(); i++) Sleep(10);
+        if (s_datReq.exchange(0)) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
+        std::string t; { std::lock_guard<std::mutex> lk(s_datMx); t = s_datTxt; } Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
+    }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
@@ -282,6 +320,12 @@ static void Handle(SOCKET s) {
         Send(s, 200, Mime(n), data, origin); return;
     }
     if (post) {
+        if (path == "/api/prueba") {
+            if (QueryArg(query, "on") == "1") { std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) { s_testOld.clear(); s_test = true; Log("control remoto: empieza una prueba (el ini no se guarda hasta que termine)"); } }
+            else TestEnd("pedido");
+            Send(s, 200, J, s_test.load() ? "{\"prueba\":1}" : "{\"prueba\":0}", origin); return;
+        }
+        if (path == "/api/cara") { FreeCamFaceView(QueryF(query, "yaw", 0) * 0.0174533f, QueryF(query, "pitch", 0) * 0.0174533f, QueryF(query, "half", 0.2f), QueryF(query, "lift", 0)); Send(s, 200, J, "{\"ok\":1}", origin); return; }
         if (path == "/api/set") { Send(s, 200, J, ApiSet(body, query), origin); return; }
         if (path == "/api/save") { bool ok = SaveConfigValues(); Log("panel: valores guardados (%s)", ok ? "ok" : "fallo"); Send(s, 200, J, ok ? "{\"ok\":1}" : "{\"ok\":0}", origin); return; }
         if (path == "/api/reload") { s_wantReload = true; Send(s, 200, J, "{\"ok\":1}", origin); return; }
@@ -335,11 +379,13 @@ void PanelStart(int port) {
 void PanelPresent(ID3D11Texture2D* frame) {
     if (s_wantReload.exchange(false)) { LoadConfig(); ReloadShaders(); Log("panel: config + shaders recargados"); }
     if (s_wantShaders.exchange(false)) { ReloadShaders(); Log("panel: shaders recargados"); }
+    if (s_test.load() && Now() - s_testT.load() > 30.0) TestEnd("30 s sin pedidos");
+    if (s_datReq.load()) { std::string t = DatosText(); { std::lock_guard<std::mutex> lk(s_datMx); s_datTxt.swap(t); } s_datReq = 0; }
     if (s_shotState.load() == 1) {
         std::wstring p; { std::lock_guard<std::mutex> lk(s_shotMx); p = s_shotPath; }
         if (!frame) { s_shotState = -1; Log("panel: captura pedida pero no hay copia del cuadro"); return; }
         EnsureComInit();
-        s_shotState = AsyncShot(frame, p) ? 2 : -1;
+        const float q0 = AsyncShotQuality(0.98f); s_shotState = AsyncShot(frame, p) ? 2 : -1; AsyncShotQuality(q0);
     }
 }
 

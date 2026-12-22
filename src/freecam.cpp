@@ -75,6 +75,10 @@ static float s_upOut[3] = { 0, 1, 0 };
 static const void* s_lockNode = nullptr; static double s_headT = 0;                                          // personaje seguido
 static std::atomic<int> s_headFrames{0};
 
+// (22/12 q6o44g) control remoto (panel.cpp): angulo (radianes, 0 / 0 = de frente), media altura visible (m) y subir / bajar (m) de la camara
+// que sigue la cara. Queda pendiente hasta que la camara siga una cara (344 x = 1 y 346 x = 1 o 2)
+static std::mutex s_fvMx; static bool s_fvReq = false; static float s_fv[4] = {};
+void FreeCamFaceView(float yaw, float pitch, float half, float lift) { std::lock_guard<std::mutex> lk(s_fvMx); s_fv[0] = yaw; s_fv[1] = pitch; s_fv[2] = half; s_fv[3] = lift; s_fvReq = true; }
 // (02/11) la captura de b6 (expr.cpp ExprCaptureHead) ya no se usa: daba la cabeza casi en cero
 bool FreeCamWantsHead() { return false; }
 static float s_pos[3] = {}, s_yaw = 0, s_pitch = 0;
@@ -516,6 +520,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
     }
     s_upOut[0] = 0.0f; s_upOut[1] = 1.0f; s_upOut[2] = 0.0f;
     if (s_follow) {
+        { std::lock_guard<std::mutex> lk(s_fvMx); if (s_fvReq) { s_fvReq = false; s_oYaw = s_fv[0]; s_oPitch = s_fv[1]; s_lift = s_fv[3]; s_fixHalf = std::clamp(s_fv[2], 0.03f, 2.0f); s_dist = s_fixHalf / tanHalf; } }
         // W / S acercan y alejan, A / D y flechas izquierda / derecha giran alrededor, flechas arriba / abajo giran por arriba / abajo,
         // Q / E bajan y suben la camara (y lo que mira), el mouse con el boton derecho tambien gira (en el modo fijo el angulo es
         // respecto de la cara y se mantiene)

@@ -142,7 +142,7 @@ void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, doub
     const int act = s_trk.Update(s_drv, n, I, true, E, [&](const SimEnv& e, bool r) { Step(imm, e, r); }, [&](int slot) { Save(imm, slot); });
     const bool nada = act == hsp::Track::kNada; if (nada && s_still && s_on) return;              // pausa: se publica una vez mas (vector de movimiento en cero) y despues nada
     const hsp::Mixer& M = s_trk.mx; if (!nada) { if (M.hard || M.soft) s_mixT = 0; else s_mixT += dr; }
-    Publish(imm, M, M.hard ? 0.0f : hsp::SoftK(s_mixT), !nada, org); s_on = true; s_still = nada; s_nFrames++;
+    Publish(imm, M, M.hard ? 0.0f : hsp::SoftK(s_mixT), !nada, org); s_on = true; s_still = nada; s_nFrames++; g_hairSimTotal.fetch_add(1, std::memory_order_relaxed);
     if (nw - s_logT > 30.0) { s_logT = nw; Log("pelo en vivo (806 z): %d cuadros, %d pasos; arranques: %d con recorrido, %d sin; %d veces para atras; reloj: %s, 1 cuadro de repeticion = %.4f s; recorrido %d puntos; cabeza en %.2f %.2f %.2f, viento %.1f m/s", s_nFrames, s_nSteps, s_trk.nWarm, s_trk.nCold, s_trk.nBack,
         s_trk.rep ? "cursor de la repeticion" : s_trk.dead > 3 ? "real por el ritmo de la repeticion" : "juego", s_trk.kC, (int)s_trk.v.size(), n.c[0], n.c[1], n.c[2], E.wbase); s_nFrames = s_nSteps = 0; }
 }
