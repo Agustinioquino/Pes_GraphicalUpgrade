@@ -102,6 +102,7 @@ void Evaluate() {
     }
     {   int nErr; { std::lock_guard<std::mutex> lk(g_errMutex); nErr = (int)g_compileErrors.size(); } nErr = std::max(nErr, g_failedCount.load());
         if (nErr > 0) r.push_back({ "shaders", 2, F(TRS("%d shaders no compilaron: su efecto falta aunque este prendido (el detalle esta en el registro)"), nErr) }); }
+    {   int wd = 0, wt = 0; if (ShaderWarmStatus(wd, wt) && wt > 0) r.push_back({ "cache", 1, F(TRS("Compilando shaders en segundo plano: %d de %d. Se puede seguir jugando; los cambios aparecen al terminar"), wd, wt) }); }
     {   const int nv = DebugActiveCount(); if (nv > 0) r.push_back({ "vistas", 1, F(TRS("Hay %d vistas de depuracion prendidas: lo que se ve no es la imagen final"), nv) }); }
     {   double u = 0, b = 0; if (VramNow(u, b)) { const double pc = 100.0 * u / b; r.push_back({ "vram", pc > 92.0 ? 2 : pc > 85.0 ? 1 : 0, F(TRS("Memoria de la placa: %.1f de %.1f GB (%.0f %%)%s"), u / 1024.0, b / 1024.0, pc, pc > 92.0 ? TRS(". Al limite: puede haber tirones") : "") }); } }
     if (!off.empty()) { std::string t; for (auto& o : off) t += (t.empty() ? "" : ", ") + o; r.push_back({ "apagados", 3, F(TRS("Apagados: %s"), t.c_str()) }); }

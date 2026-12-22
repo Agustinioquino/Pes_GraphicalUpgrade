@@ -12,6 +12,9 @@
 #include <WICTextureLoader.h>
 #include <algorithm>
 #include <set>
+#include <unordered_set>
+#include <condition_variable>
+#include <thread>
 #include <intrin.h>
 #include <cwctype>
 
@@ -19,6 +22,7 @@ namespace fx {
 
 DeviceState g_dev;
 std::atomic<int> g_replacedCount{0}, g_failedCount{0};
+static void ReloadPump();   // (22/12 tc7k1c) recarga de shaders sin parar el juego (abajo, con ReloadShaders)
 std::vector<std::string> g_compileErrors;
 std::mutex g_errMutex;
 
@@ -60,21 +64,23 @@ std::wstring ShaderPath(uint64_t hash, const char* type) {
 }
 
 static std::set<std::pair<uint64_t, char>> s_available;   // shaders que tenemos en la carpeta
+static std::mutex s_availMx;   // (22/12 tc7k1c) la leen los hilos de carga del juego (Register) mientras una recarga la rehace
 
 static void ScanShaderFolder() {
-    s_available.clear();
+    std::set<std::pair<uint64_t, char>> av;
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((g_cfg.baseDir + L"shaders\\*_replace.txt").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) { Log("no hay shaders en la carpeta shaders"); return; }
+    if (h == INVALID_HANDLE_VALUE) { std::lock_guard<std::mutex> lk(s_availMx); s_available.clear(); Log("no hay shaders en la carpeta shaders"); return; }
     do {
         std::wstring n = fd.cFileName;
         if (n.size() < 20 || n[16] != L'-') continue;
         uint64_t hash = wcstoull(n.substr(0, 16).c_str(), nullptr, 16);
         wchar_t t = n[17];   // 'p' / 'v' / 'c'
-        s_available.insert({hash, (char)t});
+        av.insert({hash, (char)t});
     } while (FindNextFileW(h, &fd));
     FindClose(h);
-    Log("shaders propios en la carpeta: %d", (int)s_available.size());
+    Log("shaders propios en la carpeta: %d", (int)av.size());
+    std::lock_guard<std::mutex> lk(s_availMx); s_available.swap(av);
 }
 
 static bool ReadFileA(const std::wstring& path, std::string& out) {
@@ -107,62 +113,71 @@ struct PesInclude : public ID3DInclude {
     HRESULT __stdcall Close(LPCVOID data) override { free((void*)data); return S_OK; }
 };
 static PesInclude s_include;
-// hash de todos los .hlsli (si cambia un include, se recompila todo lo que lo usa)
-static uint64_t IncludesHash() {
-    uint64_t h = 0; WIN32_FIND_DATAW fd;
-    HANDLE f = FindFirstFileW((g_cfg.baseDir + L"shaders\\*.hlsli").c_str(), &fd);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    do { std::string src; if (ReadFileA(g_cfg.baseDir + L"shaders\\" + fd.cFileName, src)) h ^= Fnv64(src.data(), src.size()) * 0x9E3779B97F4A7C15ULL; } while (FindNextFileW(f, &fd));
-    FindClose(f);
-    return h;
-}
-// (14/11) los #include "..." que no son .hlsli (la variante de las hojas 3D incluye 18afff...-ps_replace.txt): su contenido entra en la llave
-// de la cache, asi cambiar el archivo incluido recompila tambien la variante (IncludesHash solo mira los .hlsli)
-static uint64_t DirectIncludesHash(const std::string& src) {
-    uint64_t h = 0; size_t p = 0;
-    while ((p = src.find("#include \"", p)) != std::string::npos) {
-        p += 10; size_t e = src.find('"', p); if (e == std::string::npos) break;
-        std::string f = src.substr(p, e - p); p = e + 1;
-        if (f.size() >= 6 && f.compare(f.size() - 6, 6, ".hlsli") == 0) continue;
-        std::wstring w; for (char c : f) w.push_back((wchar_t)(unsigned char)c);
-        std::string inc; if (ReadFileA(g_cfg.baseDir + L"shaders\\" + w, inc)) h ^= Fnv64(inc.data(), inc.size()) * 0xC2B2AE3D27D4EB4FULL;
+// (22/12 tc7k1c) hash de los includes DE VERDAD: los #include "..." del archivo y los de adentro de esos. Antes la llave llevaba TODOS los .hlsli
+// de la carpeta: tocar uno solo (pes_hairown.hlsli, 18:30 de hoy) mandaba a compilar los 87 shaders y el juego quedaba congelado.
+static uint64_t IncludesHash(const std::string& src) {
+    std::unordered_set<std::string> seen; std::vector<std::string> todo; uint64_t h = 0;
+    auto scan = [&](const std::string& t) { size_t p = 0; while ((p = t.find("#include", p)) != std::string::npos) { p += 8; const size_t nl = t.find('\n', p), q = t.find('"', p); if (q == std::string::npos || (nl != std::string::npos && q > nl)) continue;
+        const size_t e = t.find('"', q + 1); if (e == std::string::npos) break; std::string f = t.substr(q + 1, e - q - 1); p = e + 1; if (seen.insert(f).second) todo.push_back(f); } };
+    scan(src);
+    while (!todo.empty()) {
+        const std::string f = todo.back(); todo.pop_back(); std::wstring w; for (char c : f) w.push_back((wchar_t)(unsigned char)c); std::string inc;
+        if (!ReadFileA(g_cfg.baseDir + L"shaders\\" + w, inc)) { h += Fnv64(f.data(), f.size()) * 3; continue; }
+        h += (Fnv64(inc.data(), inc.size()) ^ (Fnv64(f.data(), f.size()) << 1)) * 0x9E3779B97F4A7C15ULL;   // suma: el orden no importa
+        scan(inc);
     }
     return h;
 }
-
-static ID3DBlob* CompileFile(uint64_t hash, const char* type, const char* profile) {
-    if (!s_compile) return nullptr;
-    std::string src;
-    std::wstring path = ShaderPath(hash, type);
-    if (!ReadFileA(path, src)) return nullptr;
-    uint64_t srcHash = Fnv64(src.data(), src.size()) ^ 0x5045533231465831ULL;
-    if (src.find("#include") != std::string::npos) srcHash ^= IncludesHash();
-    std::wstring cpath = CachePath(hash, type, srcHash);
-    {
-        std::string bin;
-        if (s_createBlob && ReadFileA(cpath, bin) && !bin.empty()) {
-            ID3DBlob* b = nullptr;
-            if (SUCCEEDED(s_createBlob(bin.size(), &b)) && b) { memcpy(b->GetBufferPointer(), bin.data(), bin.size()); return b; }
-        }
-    }
+// un shader se compila una sola vez aunque lo pidan dos hilos (el de la carga del juego y el que prepara la cache): el segundo espera y lo lee
+static std::mutex s_busyMx; static std::condition_variable s_busyCv; static std::unordered_set<std::wstring> s_busy;
+struct CompileTurn { std::wstring k; explicit CompileTurn(const std::wstring& key) : k(key) { std::unique_lock<std::mutex> lk(s_busyMx); s_busyCv.wait(lk, [&] { return !s_busy.count(k); }); s_busy.insert(k); }
+    ~CompileTurn() { { std::lock_guard<std::mutex> lk(s_busyMx); s_busy.erase(k); } s_busyCv.notify_all(); } };
+static bool CacheExists(const std::wstring& cpath) { return GetFileAttributesW(cpath.c_str()) != INVALID_FILE_ATTRIBUTES; }
+static ID3DBlob* CacheRead(const std::wstring& cpath) {
+    std::string bin; ID3DBlob* b = nullptr;
+    if (!s_createBlob || !ReadFileA(cpath, bin) || bin.size() < 32 || memcmp(bin.data(), "DXBC", 4) || *(const uint32_t*)(bin.data() + 24) != bin.size()) return nullptr;   // cortado (PC apagada o juego cerrado a la mitad): no sirve
+    if (FAILED(s_createBlob(bin.size(), &b)) || !b) return nullptr;
+    memcpy(b->GetBufferPointer(), bin.data(), bin.size()); return b;
+}
+// quiet: el hilo que prepara la cache no anota errores (los anota el que de verdad usa el shader)
+static ID3DBlob* CompileCached(const std::string& src, const char* name, const char* profile, const std::wstring& cpath, bool quiet, bool count) {
+    if (ID3DBlob* b = CacheRead(cpath)) return b;
+    CompileTurn turn(cpath);
+    if (ID3DBlob* b = CacheRead(cpath)) return b;   // lo termino el otro hilo mientras esperaba
     ID3DBlob *code = nullptr, *err = nullptr;
-    char name[64]; snprintf(name, sizeof(name), "%016llx-%s_replace.txt", (unsigned long long)hash, type);
-    HRESULT hr = s_compile(src.data(), src.size(), name, nullptr, &s_include, "main", profile,
-                           D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
+    HRESULT hr = s_compile(src.data(), src.size(), name, nullptr, &s_include, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
     if (FAILED(hr)) {
-        std::string e = err ? std::string((const char*)err->GetBufferPointer(), err->GetBufferSize()) : "error desconocido";
-        Log("ERROR compilando %s:\n%s", name, e.c_str());
-        { std::lock_guard<std::mutex> lk(g_errMutex); g_compileErrors.push_back(std::string(name) + ": " + e.substr(0, 300)); }
+        if (!quiet) {
+            std::string e = err ? std::string((const char*)err->GetBufferPointer(), err->GetBufferSize()) : "error desconocido";
+            Log("ERROR compilando %s:\n%s", name, e.c_str());
+            { std::lock_guard<std::mutex> lk(g_errMutex); g_compileErrors.push_back(std::string(name) + ": " + e.substr(0, 300)); }
+            if (count) g_failedCount++;
+        }
         if (err) err->Release();
         if (code) code->Release();
-        g_failedCount++;
         return nullptr;
     }
     if (err) err->Release();
     CreateDirectoryW((g_cfg.baseDir + L"shaders\\cache").c_str(), nullptr);
-    HANDLE h = CreateFileW(cpath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (h != INVALID_HANDLE_VALUE) { DWORD wr; WriteFile(h, code->GetBufferPointer(), (DWORD)code->GetBufferSize(), &wr, nullptr); CloseHandle(h); }
+    const std::wstring tmp = cpath + L".tmp"; bool ok = false;   // se escribe aparte y se renombra: nunca queda uno a medias con el nombre bueno
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) { DWORD wr = 0; ok = WriteFile(h, code->GetBufferPointer(), (DWORD)code->GetBufferSize(), &wr, nullptr) && wr == code->GetBufferSize(); CloseHandle(h); }
+    if (!ok || !MoveFileExW(tmp.c_str(), cpath.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
     return code;
+}
+// fuente y archivo de cache de un reemplazo del juego (0 = no esta)
+static uint64_t ReplSource(uint64_t hash, const char* type, std::string& src) {
+    if (!ReadFileA(ShaderPath(hash, type), src)) return 0;
+    uint64_t k = Fnv64(src.data(), src.size()) ^ 0x5045533231465831ULL;
+    if (src.find("#include") != std::string::npos) k ^= IncludesHash(src);
+    return k ? k : 1;
+}
+static ID3DBlob* CompileFile(uint64_t hash, const char* type, const char* profile, uint64_t* keyOut = nullptr) {
+    if (!s_compile) return nullptr;
+    std::string src; const uint64_t k = ReplSource(hash, type, src); if (keyOut) *keyOut = k;
+    if (!k) return nullptr;
+    char name[64]; snprintf(name, sizeof(name), "%016llx-%s_replace.txt", (unsigned long long)hash, type);
+    return CompileCached(src, name, profile, CachePath(hash, type, k), false, true);
 }
 
 // shaders propios por nombre (generadores): shaders\<file>, con #include y cache como los demas
@@ -181,36 +196,96 @@ ID3DBlob* CompileSourceShader(const char* name, const char* src, const char* pro
     if (err) err->Release();
     return code;
 }
+static uint64_t NamedHash(const wchar_t* file) { uint64_t h = 0; for (const wchar_t* p = file; *p; p++) h = h * 31 + *p; return h; }
+static std::wstring NamedCache(const wchar_t* file, const char* profile, const std::string& src) {
+    uint64_t k = Fnv64(src.data(), src.size()) ^ 0x50455346414345ULL;
+    if (src.find("#include") != std::string::npos) k ^= IncludesHash(src);
+    return CachePath(NamedHash(file), profile, k);
+}
 ID3DBlob* CompileNamedShader(const wchar_t* file, const char* profile) {
     if (!s_compile) return nullptr;
     std::string src;
     if (!ReadFileA(g_cfg.baseDir + L"shaders\\" + file, src)) { Log("shader %ls: no encontrado", file); return nullptr; }
-    uint64_t srcHash = Fnv64(src.data(), src.size()) ^ 0x50455346414345ULL;
-    if (src.find("#include") != std::string::npos) srcHash ^= IncludesHash() ^ DirectIncludesHash(src);
-    uint64_t nameHash = 0; for (const wchar_t* p = file; *p; p++) nameHash = nameHash * 31 + *p;
-    std::wstring cpath = CachePath(nameHash, profile, srcHash);
-    {
-        std::string bin;
-        if (s_createBlob && ReadFileA(cpath, bin) && !bin.empty()) {
-            ID3DBlob* b = nullptr;
-            if (SUCCEEDED(s_createBlob(bin.size(), &b)) && b) { memcpy(b->GetBufferPointer(), bin.data(), bin.size()); return b; }
-        }
-    }
-    ID3DBlob *code = nullptr, *err = nullptr;
     char name[96]; snprintf(name, sizeof(name), "%ls", file);
-    HRESULT hr = s_compile(src.data(), src.size(), name, nullptr, &s_include, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-    if (FAILED(hr)) {
-        std::string e = err ? std::string((const char*)err->GetBufferPointer(), err->GetBufferSize()) : "error desconocido";
-        Log("ERROR compilando %s:\n%s", name, e.c_str());
-        { std::lock_guard<std::mutex> lk(g_errMutex); g_compileErrors.push_back(std::string(name) + ": " + e.substr(0, 300)); }
-        if (err) err->Release(); if (code) code->Release();
-        return nullptr;
+    return CompileCached(src, name, profile, NamedCache(file, profile, src), false, false);
+}
+
+// ---------------------------------------------------------------- (22/12 tc7k1c) preparar la cache sin parar el juego
+// Agustin: "evita errores". Al cambiar un shader (o al abrir el juego despues de instalar) todo lo que falta en la cache se compila en hilos
+// aparte de baja prioridad; recien cuando esta completo se cambian los shaders en uso. El juego no espera a nadie.
+struct WarmJob { std::string src, name, profile; std::wstring cpath; };
+static std::atomic<int> s_warmDone{0}, s_warmTotal{0}, s_warmLive{0}; static std::atomic<bool> s_warmBusy{false};
+static std::vector<WarmJob> s_warmJobs; static std::atomic<size_t> s_warmNext{0}; static double s_warmT = 0;
+bool ShaderWarmStatus(int& done, int& total) { done = s_warmDone.load(); total = s_warmTotal.load(); return s_warmBusy.load(); }
+static DWORD WINAPI WarmWorker(LPVOID) {
+    for (;;) {
+        const size_t i = s_warmNext.fetch_add(1); if (i >= s_warmJobs.size()) break;
+        const WarmJob& j = s_warmJobs[i];
+        if (ID3DBlob* b = CompileCached(j.src, j.name.c_str(), j.profile.c_str(), j.cpath, true, false)) b->Release();
+        s_warmDone++;
     }
-    if (err) err->Release();
-    CreateDirectoryW((g_cfg.baseDir + L"shaders\\cache").c_str(), nullptr);
-    HANDLE h = CreateFileW(cpath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (h != INVALID_HANDLE_VALUE) { DWORD wr; WriteFile(h, code->GetBufferPointer(), (DWORD)code->GetBufferSize(), &wr, nullptr); CloseHandle(h); }
-    return code;
+    if (s_warmLive.fetch_sub(1) == 1) {   // el ultimo cierra
+        if (!s_warmJobs.empty()) Log("shaders: %d preparados en segundo plano en %.1f s", (int)s_warmJobs.size(), Now() - s_warmT);
+        s_warmJobs.clear(); s_warmBusy.store(false);
+    }
+    return 0;
+}
+static DWORD WINAPI WarmMain(LPVOID) {   // junta lo que falta (lee la carpeta: por eso tampoco va en el hilo del dibujo) y reparte
+    std::vector<WarmJob> v; WIN32_FIND_DATAW fd; const std::wstring dir = g_cfg.baseDir + L"shaders\\";
+    std::set<std::pair<uint64_t, char>> av; { std::lock_guard<std::mutex> lk(s_availMx); av = s_available; }
+    for (auto& a : av) {
+        const char* t = a.second == 'p' ? "ps" : a.second == 'v' ? "vs" : a.second == 'c' ? "cs" : nullptr; if (!t) continue;
+        WarmJob j; const uint64_t k = ReplSource(a.first, t, j.src); if (!k) continue;
+        j.cpath = CachePath(a.first, t, k); if (CacheExists(j.cpath)) continue;
+        char nm[64]; snprintf(nm, sizeof nm, "%016llx-%s_replace.txt", (unsigned long long)a.first, t); j.name = nm; j.profile = std::string(t) + "_5_0"; v.push_back(std::move(j));
+    }
+    // los que el mod pide por nombre (pes_*_ps.hlsl, la variante del pasto): solo los que ya se usaron alguna vez (hay algo de ellos en la cache)
+    auto named = [&](const std::wstring& n, const std::string& t) {
+        WarmJob j; j.profile = t + "_5_0"; wchar_t pre[64]; swprintf(pre, 64, L"%016llx-%hs_*.cso", (unsigned long long)NamedHash(n.c_str()), j.profile.c_str());
+        WIN32_FIND_DATAW fc; HANDLE hc = FindFirstFileW((dir + L"cache\\" + pre).c_str(), &fc); if (hc == INVALID_HANDLE_VALUE) return; FindClose(hc);
+        if (!ReadFileA(dir + n, j.src)) return;
+        j.cpath = NamedCache(n.c_str(), j.profile.c_str(), j.src); if (CacheExists(j.cpath)) return;
+        for (wchar_t c : n) j.name.push_back((char)c); v.push_back(std::move(j)); };
+    for (const wchar_t* mask : { L"pes_*.hlsl", L"*_replace.txt" }) {
+        HANDLE f = FindFirstFileW((dir + mask).c_str(), &fd); if (f == INVALID_HANDLE_VALUE) continue;
+        do { const std::wstring n = fd.cFileName; std::string t;   // (el comodin de Windows tambien trae .hlsli)
+            if (n.size() > 8 && n.compare(n.size() - 5, 5, L".hlsl") == 0 && n[n.size() - 8] == L'_') { t.push_back((char)n[n.size() - 7]); t.push_back((char)n[n.size() - 6]); }
+            else if (n.size() > 20 && n[16] == L'-') { t.push_back((char)n[17]); t.push_back((char)n[18]); }
+            if (t == "ps" || t == "vs" || t == "gs" || t == "hs" || t == "ds" || t == "cs") named(n, t);
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    std::sort(v.begin(), v.end(), [](const WarmJob& a, const WarmJob& b) { return a.src.size() > b.src.size(); });   // los largos primero
+    const int hw = (int)std::thread::hardware_concurrency(), nt = (std::min)((int)v.size(), (std::clamp)(hw / 2 - 1, 1, 4));
+    s_warmJobs.swap(v); s_warmNext.store(0); s_warmDone.store(0); s_warmTotal.store((int)s_warmJobs.size()); s_warmT = Now();
+    if (!s_warmJobs.empty()) Log("shaders: faltan %d en la cache, se compilan en segundo plano (%d hilos)", (int)s_warmJobs.size(), nt);
+    s_warmLive.store(1);
+    for (int i = 1; i < nt; i++) { s_warmLive++; if (HANDLE h = CreateThread(nullptr, 0, WarmWorker, nullptr, 0, nullptr)) { SetThreadPriority(h, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(h); } else s_warmLive--; }
+    return WarmWorker(nullptr);
+}
+// el paquete trae los shaders ya compilados en un solo archivo (shaders\\cache_lista.bin: "PESC", cantidad, y por cada uno largo del nombre
+// de 16 bits, nombre, tamano de 32 bits, datos). El nombre lleva el hash de la fuente: si la fuente de la PC es otra, ese no se usa. Se reparte y se borra
+static void CacheUnpack() {
+    const std::wstring file = g_cfg.baseDir + L"shaders\\cache_lista.bin"; std::string d; if (!ReadFileA(file, d)) return;
+    size_t p = 8; int n = 0, wr = 0; uint32_t cnt = 0; bool bad = d.size() < 8 || memcmp(d.data(), "PESC", 4); if (!bad) memcpy(&cnt, d.data() + 4, 4);
+    const std::wstring dir = g_cfg.baseDir + L"shaders\\cache\\"; CreateDirectoryW(dir.c_str(), nullptr);
+    for (; !bad && n < (int)cnt; n++) {
+        uint16_t nl = 0; uint32_t sz = 0; if (p + 2 > d.size()) { bad = true; break; } memcpy(&nl, d.data() + p, 2); p += 2;
+        if (nl < 8 || nl > 80 || p + nl + 4 > d.size()) { bad = true; break; }
+        std::wstring nm; for (int i = 0; i < nl; i++) { const char c = d[p + i]; if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') bad = true; nm.push_back((wchar_t)c); } p += nl;
+        memcpy(&sz, d.data() + p, 4); p += 4; if (bad || p + sz > d.size() || nm.compare(nm.size() - 4, 4, L".cso")) { bad = true; break; }
+        if (!CacheExists(dir + nm)) { const std::wstring tmp = dir + nm + L".tmp"; HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE) { DWORD w = 0; const bool ok = WriteFile(h, d.data() + p, sz, &w, nullptr) && w == sz; CloseHandle(h); if (ok && MoveFileExW(tmp.c_str(), (dir + nm).c_str(), MOVEFILE_REPLACE_EXISTING)) wr++; else DeleteFileW(tmp.c_str()); } }
+        p += sz;
+    }
+    Log("shaders ya compilados del paquete: %d, %d nuevos en la cache%s", n, wr, bad ? " (el archivo esta cortado: el resto se compila aca)" : "");
+    DeleteFileW(file.c_str());
+}
+static bool WarmStart() {
+    if (!s_compile || s_warmBusy.exchange(true)) return false;
+    HANDLE h = CreateThread(nullptr, 0, WarmMain, nullptr, 0, nullptr);
+    if (!h) { s_warmBusy.store(false); return false; }
+    SetThreadPriority(h, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(h); return true;
 }
 
 // ---------------------------------------------------------------- tabla de shaders creados por el juego
@@ -1017,11 +1092,13 @@ static const std::vector<const Rule*>* PairRulesFor(uint64_t h) {   // (20/10) [
     return out.empty() ? nullptr : new std::vector<const Rule*>(std::move(out));
 }
 
-static ID3D11DeviceChild* BuildReplacement(ID3D11Device* dev, uint64_t h, char type) {
-    if (!dev || !g_cfg.optReplace || !s_available.count({h, type})) return nullptr;
+static ID3D11DeviceChild* BuildReplacement(ID3D11Device* dev, uint64_t h, char type, uint64_t* keyOut = nullptr) {
+    if (keyOut) *keyOut = 0;
+    if (!dev || !g_cfg.optReplace) return nullptr;
+    { std::lock_guard<std::mutex> lk(s_availMx); if (!s_available.count({h, type})) return nullptr; }
     const char* t = type == 'p' ? "ps" : type == 'v' ? "vs" : "cs";
     const char* prof = type == 'p' ? "ps_5_0" : type == 'v' ? "vs_5_0" : "cs_5_0";
-    ID3DBlob* b = CompileFile(h, t, prof);
+    ID3DBlob* b = CompileFile(h, t, prof, keyOut);
     if (!b) return nullptr;
     ID3D11DeviceChild* out = nullptr; HRESULT hr = E_FAIL;
     if (type == 'p') hr = o_CreatePS(dev, b->GetBufferPointer(), b->GetBufferSize(), nullptr, (ID3D11PixelShader**)&out);
@@ -1050,7 +1127,7 @@ static void Register(ID3D11Device* dev, void* obj, const void* code, SIZE_T len,
         Log("ropa: simulador del mod de ropa reconocido (%016llx): recibe los parametros de PES21 FX y la tabla de la musculatura", (unsigned long long)e.hash);
     }
     e.code = std::make_shared<std::vector<uint8_t>>((const uint8_t*)code, (const uint8_t*)code + len);
-    e.repl = BuildReplacement(dev, e.hash, type);
+    e.repl = BuildReplacement(dev, e.hash, type, &e.srcKey);
     e.rule = RuleFor(e.hash);
     if (type == 'p') e.pairRules = PairRulesFor(e.hash);
     std::unique_lock<std::shared_mutex> lk(s_shMutex);
@@ -3001,7 +3078,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
-    WatchShaderFolder();
+    WatchShaderFolder(); ReloadPump();
     PollMatch();
     CatalogPresent();
     LodPresent();
@@ -3085,11 +3162,20 @@ void WatchShaderFolder() {
     }
     if (sig == 0) return;
     if (lastSig == 0) { lastSig = sig; return; }
-    if (sig != lastSig) { lastSig = sig; Log("cambio en la carpeta de shaders: recargando"); ReloadShaders(); }
+    if (sig != lastSig) { lastSig = sig; Log("cambio en la carpeta de shaders: se prepara en segundo plano y despues se recarga"); ReloadShaders(); }
 }
 
+// (22/12 tc7k1c) pedir la recarga: las reglas y la lista de archivos cambian ya; los shaders, cuando la cache esta lista (ReloadPump, en el
+// Present). Antes se compilaba todo aca adentro con la tabla bloqueada: 87 shaders = juego congelado (22/12 17:53 y 18:30)
+static int s_reload = 0;   // 0 nada, 1 falta preparar, 2 preparando, 3 preparando y volvio a cambiar
 void ReloadShaders() {
     ScanShaderFolder();
+    { std::unique_lock<std::shared_mutex> lk(s_shMutex);
+      for (auto& kv : s_shaders) { ShaderEntry& e = kv.second; e.rule = RuleFor(e.hash); e.pairRules = (e.type == 'p') ? PairRulesFor(e.hash) : nullptr; } }
+    s_reload = s_reload == 2 || s_reload == 3 ? 3 : 1;
+}
+static void ReloadApply() {
+    const double t0 = Now();
     FaceGenReloadShaders();
     SSSSReloadShaders();
     MouthMaskReloadShaders();
@@ -3105,19 +3191,36 @@ void ReloadShaders() {
     HairSimReload();
     SSGIReloadShaders();
     BodyReloadShaders();
-    std::unique_lock<std::shared_mutex> lk(s_shMutex);
-    int n = 0;
     { std::lock_guard<std::mutex> lk2(g_errMutex); g_compileErrors.clear(); }
-    g_failedCount = 0; g_replacedCount = 0;
-    for (auto& kv : s_shaders) {
-        ShaderEntry& e = kv.second;
-        ID3D11DeviceChild* nr = BuildReplacement(e.dev, e.hash, e.type);
-        if (e.repl) { std::lock_guard<std::mutex> lk3(s_releaseMutex); s_deferredRelease.push_back(e.repl); s_replToObj.erase(e.repl); }
-        e.repl = nr; if (nr) { n++; s_replToObj[nr] = kv.first; }
-        e.rule = RuleFor(e.hash);
-        e.pairRules = (e.type == 'p') ? PairRulesFor(e.hash) : nullptr;
+    g_failedCount = 0;
+    // los que cambiaron de verdad se crean sin bloquear la tabla (los hilos de dibujo la leen en cada shader que pone el juego)
+    struct W { void* obj; uint64_t hash; char type; ID3D11Device* dev; uint64_t key; ID3D11DeviceChild* nr; };
+    std::vector<W> w; int keep = 0;
+    { std::shared_lock<std::shared_mutex> lk(s_shMutex); for (auto& kv : s_shaders) { const ShaderEntry& e = kv.second; w.push_back({ kv.first, e.hash, e.type, e.dev, e.repl ? e.srcKey : 0, nullptr }); } }
+    for (auto it = w.begin(); it != w.end();) {
+        bool there = g_cfg.optReplace; if (there) { std::lock_guard<std::mutex> lk(s_availMx); there = s_available.count({ it->hash, it->type }) > 0; }
+        const uint64_t was = it->key;
+        if (!there) { if (!was) { it = w.erase(it); continue; } it->key = 0; ++it; continue; }
+        std::string src; const uint64_t k = ReplSource(it->hash, it->type == 'p' ? "ps" : it->type == 'v' ? "vs" : "cs", src);
+        if (was && k == was) { keep++; it = w.erase(it); continue; }   // el mismo archivo: queda el que esta
+        it->nr = BuildReplacement(it->dev, it->hash, it->type, &it->key); ++it;
     }
-    Log("recarga: %d shaders propios", n);
+    int n = 0;
+    { std::unique_lock<std::shared_mutex> lk(s_shMutex);
+      for (auto& x : w) {
+          auto it = s_shaders.find(x.obj);
+          if (it == s_shaders.end() || it->second.hash != x.hash) { if (x.nr) { std::lock_guard<std::mutex> lk3(s_releaseMutex); s_deferredRelease.push_back(x.nr); } continue; }
+          ShaderEntry& e = it->second;
+          if (e.repl) { std::lock_guard<std::mutex> lk3(s_releaseMutex); s_deferredRelease.push_back(e.repl); s_replToObj.erase(e.repl); }
+          e.repl = x.nr; e.srcKey = x.nr ? x.key : 0; if (x.nr) { n++; s_replToObj[x.nr] = x.obj; }
+      }
+      int act = 0; for (auto& kv : s_shaders) if (kv.second.repl) act++; g_replacedCount = act; }
+    Log("recarga: %d shaders cambiados, %d iguales, %.2f s", n, keep, Now() - t0);
+}
+static void ReloadPump() {   // un paso por cuadro
+    if (!s_reload || s_warmBusy.load()) return;
+    if (s_reload == 1 || s_reload == 3) { if (WarmStart()) s_reload = 2; else if (!s_warmBusy.load()) { s_reload = 0; ReloadApply(); } return; }
+    s_reload = 0; ReloadApply();
 }
 
 // ---------------------------------------------------------------- arranque
@@ -3131,6 +3234,8 @@ bool InstallHooks() {
     if (comp) GetModuleFileNameW(comp, cpath, MAX_PATH);
     Log("compilador de shaders: %ls", s_compile ? cpath : L"NO ENCONTRADO");
     ScanShaderFolder();
+    if (s_compile) CacheUnpack();
+    WarmStart();   // (22/12 tc7k1c) lo que falte en la cache (despues de instalar) se adelanta en hilos aparte mientras el juego arranca
     if (MH_Initialize() != MH_OK) { Log("MinHook no inicio"); return false; }
     KeyBlockInstall();   // (31/10) teclas del juego bloqueadas mientras se escribe en el menu
     ExePatchInstall();   // (20/10) parches en memoria del motor (antes de que el juego lea su configuracion grafica)

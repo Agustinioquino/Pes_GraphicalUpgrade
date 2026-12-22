@@ -321,7 +321,8 @@ bool DeletePresetFile(const std::string& file);
 bool InstallHooks();
 void OnDeviceCreated(ID3D11Device* d);
 void NoteDeviceFlags(UINT flags, bool ok);   // (08/11 g) banderas con que el juego pidio el dispositivo (al log en el primer Present)
-void ReloadShaders();
+void ReloadShaders();   // (22/12 tc7k1c) pide la recarga: se compila en segundo plano y se aplica en un Present posterior
+bool ShaderWarmStatus(int& done, int& total);   // true mientras se compilan shaders en segundo plano
 void WatchShaderFolder();                      // recarga sola los shaders que cambian en disco
 std::wstring ShaderPath(uint64_t hash, const char* type);   // shaders\<hash>-ps_replace.txt
 
@@ -331,6 +332,7 @@ struct ShaderEntry {
     uint64_t hash = 0;
     char type = 0;                       // 'p' 'v' 'c'
     ID3D11DeviceChild* repl = nullptr;   // nuestro shader (o null)
+    uint64_t srcKey = 0;                 // (22/12 tc7k1c) hash de su fuente con los includes: la recarga solo rehace los que cambiaron
     const Rule* rule = nullptr;
     const std::vector<const Rule*>* pairRules = nullptr;  // (20/10) reglas de este PS que solo valen con cierto VS (25/10 d: lista inmutable;
                                                           // al recargar se cambia el puntero y la vieja no se libera, porque un dibujo puede estar recorriendola)
