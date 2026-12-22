@@ -5,6 +5,9 @@ on:
   push:
     branches: ['claude/project-thread-xzklxl']
     paths: ['src/**', 'tools/vivo/**', 'CMakeLists.txt', '.github/workflows/vivo.yml']
+concurrency:
+  group: vivo-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -21,7 +24,13 @@ jobs:
           cl /nologo /O2 /EHsc /std:c++17 /MT /W3 /Imh\include /Isrc tools\vivo\prueba\juego_falso.cpp src\vivo_base.cpp src\vivo_plat_win.cpp mh\src\buffer.c mh\src\hook.c mh\src\trampoline.c mh\src\hde\hde64.c /Fe:juego.exe
       - name: zig
         run: python -m pip install --quiet ziglang==0.13.0
+      - uses: actions/cache@v4
+        with:
+          path: zigcache
+          key: zig-0.13.0-win
       - name: Prueba
+        env:
+          ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}\zigcache
         run: python tools/vivo/prueba/prueba.py juego.exe
       - name: El ejemplo compila
         run: python -c "import sys; sys.path.insert(0,'tools/vivo'); import vivo; r=vivo.compilar('tools/vivo/ejemplos/hola.cpp','hola.dll'); print(r); sys.exit(not r[0])"

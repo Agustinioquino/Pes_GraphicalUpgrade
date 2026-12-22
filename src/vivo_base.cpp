@@ -47,7 +47,8 @@ std::string g_dir;
 bool g_activo = false;
 std::recursive_mutex g_mx;
 std::vector<std::unique_ptr<Modulo>> g_mods;
-std::map<std::string, std::vector<uint8_t>> g_estado;        // estado() por nombre (el vector no se achica)
+struct Bloque { uint8_t* p = nullptr; size_t n = 0; };
+std::map<std::string, Bloque> g_estado;                      // estado() por nombre
 std::map<std::string, Var> g_vars;                           // variables vivas (y el ultimo valor de las de modulos apagados)
 struct Deshacer { std::string nombre; float antes; };
 std::vector<Deshacer> g_deshacer;
@@ -73,8 +74,13 @@ void H_log(const char* fmt, ...) {
 void* H_estado(const char* nombre, size_t bytes) {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     std::string k = std::string(t_actual ? t_actual->nombre : "?") + "/" + (nombre ? nombre : "");
-    auto& v = g_estado[k]; if (v.size() < bytes) v.resize(bytes, 0);
-    return v.data();
+    Bloque& v = g_estado[k];
+    if (!v.p || v.n < bytes) {   // el bloque viejo NO se libera: un gancho de la version anterior puede seguir usandolo en otro hilo
+        uint8_t* p = (uint8_t*)calloc(1, bytes ? bytes : 1); if (!p) return nullptr;
+        if (v.p) memcpy(p, v.p, v.n);
+        v.p = p; v.n = bytes;
+    }
+    return v.p;
 }
 int H_var(const char* nombre, float* donde, float mn, float mx, const char* ayuda) {
     if (!t_actual || !donde || !nombre) return -1;
@@ -106,6 +112,9 @@ int H_gancho(uint64_t dir, void* detour, void** original) {
         void* orig = nullptr;
         int r = vivo_plat::Gancho(dir, t + 8, &orig);
         if (r != 0) return -3;
+        // PRIMERO el destino, DESPUES prender: apenas se prende, otro hilo del juego puede entrar (con el destino en 0 se cerraba)
+        Destino(t, orig);
+        if (vivo_plat::GanchoPrender(dir) != 0) return -3;
         Gancho g; g.dir = dir; g.trampolin = t; g.original = orig;
         it = g_ganchos.emplace(dir, g).first;
     } else if (it->second.dueno && it->second.dueno != t_actual && it->second.dueno->prendido) {
@@ -214,6 +223,7 @@ void Mirar(bool forzar, const std::string& solo) {
         const std::string nombre = f.substr(0, f.size() - 4);
         Modulo* m = nullptr;
         for (auto& x : g_mods) if (x->nombre == nombre) m = x.get();
+        if (!m && g_mods.size() >= 256) continue;
         if (!m) { g_mods.emplace_back(new Modulo()); m = g_mods.back().get(); m->nombre = nombre; m->archivo = g_dir + "/" + f; }
     }
     for (auto& up : g_mods) {
@@ -246,6 +256,7 @@ namespace vivo {
 void Iniciar(const std::string& carpeta) {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     g_dir = carpeta;
+    g_mods.reserve(256);   // FalloEnDireccion la recorre sin candado desde otros hilos: que nunca se mude de lugar
     uint64_t a, b;
     g_activo = vivo_plat::Fecha(carpeta, a, b);   // sin carpeta: no hace nada
     if (!g_activo) return;

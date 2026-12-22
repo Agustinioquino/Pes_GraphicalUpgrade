@@ -73,7 +73,10 @@ int Gancho(uint64_t dir, void* detour, void** orig) {
     if (mi.Protect != PAGE_EXECUTE) { const uint8_t* b = (const uint8_t*)dir; if (b[0] == 0xE9 || b[0] == 0xEB || (b[0] == 0xFF && b[1] == 0x25)) { AvisoMH("ya hay un salto (otro mod o puente):", dir, MH_ERROR_ALREADY_CREATED); return 101; } }
     MH_STATUS r = MH_CreateHook((void*)dir, detour, orig);
     if (r != MH_OK) { AvisoMH("MH_CreateHook", dir, r); return (int)r; }
-    r = MH_EnableHook((void*)dir);
+    return 0;
+}
+int GanchoPrender(uint64_t dir) {
+    MH_STATUS r = MH_EnableHook((void*)dir);
     if (r != MH_OK) { AvisoMH("MH_EnableHook", dir, r); MH_RemoveHook((void*)dir); return (int)r; }
     return 0;
 }

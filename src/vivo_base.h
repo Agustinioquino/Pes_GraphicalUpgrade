@@ -17,7 +17,8 @@ void   CrearCarpeta(const std::string& c);
 // corre fn(arg) atrapando fallos de memoria / division / etc. false = fallo (codigo y direccion donde paso)
 bool   Protegido(void (*fn)(void*), void* arg, unsigned& codigo, uint64_t& donde);
 void*  MemEjecutable(size_t bytes);
-int    Gancho(uint64_t dir, void* detour, void** original);   // 0 = ok (MinHook en el juego)
+int    Gancho(uint64_t dir, void* detour, void** original);   // 0 = ok: lo crea APAGADO (MinHook en el juego)
+int    GanchoPrender(uint64_t dir);                           // desde aca el juego puede entrar
 uint64_t ExeBase();
 void*  Device(); void* Contexto();
 float  Fila(int f, int c); void FilaSet(int f, int c, float v);

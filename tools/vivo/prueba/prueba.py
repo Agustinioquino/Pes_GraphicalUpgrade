@@ -15,10 +15,12 @@ def leer():
     for l in P.stdout:
         l = l.rstrip()
         if l.startswith('R ') or l.startswith('LISTO'): Q.put(l)
-        elif not re.search(r'version ([2-9]\d|1\d)', l): print('   ', l, flush=True)
-threading.Thread(target=leer, daemon=True).start()
+        elif l and not re.search(r'version ([2-9]\d|1\d)', l): print('   ', l, flush=True)
+def leer2():
+    leer(); Q.put(None)
+threading.Thread(target=leer2, daemon=True).start()
 LUZ = '0x' + Q.get(timeout=20).split()[1]
-def pide(o): P.stdin.write(o + '\n'); P.stdin.flush(); return json.loads(Q.get(timeout=20)[2:])
+def pide(o): P.stdin.write(o + '\n'); P.stdin.flush(); l = Q.get(timeout=20); assert l, 'el juego se cerro'; return json.loads(l[2:])
 FUENTE = open(os.path.join(AQUI, 'modulo_prueba.cpp')).read()
 def compilar(txt, *defs, nombre='prueba'):
     f = os.path.join(T, nombre + '.cpp'); open(f, 'w').write(txt); t = time.time()

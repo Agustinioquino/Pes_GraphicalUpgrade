@@ -40,7 +40,12 @@ bool Protegido(void (*fn)(void*), void* arg, unsigned& cod, uint64_t& rip) {
     return ok;
 }
 void* MemEjecutable(size_t b) { void* p = mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); return p == MAP_FAILED ? nullptr : p; }
-int Gancho(uint64_t dir, void* detour, void** orig) { void** slot = (void**)JuegoGanchoSlot(dir); if (!slot) return 1; *orig = *slot; *slot = detour; return 0; }
+static void* s_detour;
+int Gancho(uint64_t dir, void* detour, void** orig) { void** slot = (void**)JuegoGanchoSlot(dir); if (!slot) return 1; *orig = *slot; s_detour = detour; return 0; }
+int GanchoPrender(uint64_t dir) {
+    if (!*(uint64_t*)((uint8_t*)s_detour - 8)) { LogLinea("gancho prendido SIN destino: en el juego seria un cierre"); abort(); }   // el error que encontro la prueba en Windows
+    *(void**)JuegoGanchoSlot(dir) = s_detour; return 0;
+}
 uint64_t ExeBase() { return 0x140000000ull; }
 void* Device() { return nullptr; } void* Contexto() { return nullptr; }
 float Fila(int f, int c) { return (f >= 0 && f < 16 && c >= 0 && c < 4) ? g_filas[f][c] : 0; }
