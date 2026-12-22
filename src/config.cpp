@@ -728,14 +728,15 @@ bool SaveConfigValues() {
         // (20/10) una clave que no estaba cuando se leyo el ini (se agrego con el juego abierto, sin "Recargar config")
         // conserva el valor del archivo: antes se guardaba el valor vivo (0) y se perdian opciones nuevas
         if (!g_cfg.info[idx][comp].defined) continue;
+        // (22/12 xzklxl) una opcion que puso un modulo en vivo no se guarda ni se recorta: va al ini el valor que tenia antes (vivo_base.cpp)
+        const float antes = VivoFilaParaGuardar(idx, comp, g_cfg.live[idx][comp]); const bool deModulo = antes != g_cfg.live[idx][comp];
         // (31/10) nunca guardar fuera del rango del slider de la tarjeta (x318 se guardaba en -1.17 / 2.61 con rango 0..1)
-        for (auto& g : g_cfg.groups) for (auto& sl : g.sliders) {
+        if (!deModulo) for (auto& g : g_cfg.groups) for (auto& sl : g.sliders) {
             if (!sl.ext.empty() || sl.idx != idx || sl.comp != comp || !sl.optVals.empty()) continue;
             float& v = g_cfg.live[idx][comp];
             if (v < (std::min)(sl.lo, sl.hi) || v > (std::max)(sl.lo, sl.hi)) { float cl = std::clamp(v, (std::min)(sl.lo, sl.hi), (std::max)(sl.lo, sl.hi));   /* (11/11 n) slider al reves (lo > hi) */ Log("guardar: %s = %g fuera del rango %g..%g del slider '%s': guardado %g", k.c_str(), v, sl.lo, sl.hi, sl.label.c_str(), cl); v = cl; }
         }
-        // (22/12 xzklxl) una opcion que puso un modulo en vivo no se guarda: va al ini el valor que tenia antes (vivo_base.cpp)
-        const float guardar = VivoFilaParaGuardar(idx, comp, g_cfg.live[idx][comp]);
+        const float guardar = deModulo ? antes : g_cfg.live[idx][comp];
         char buf[64]; snprintf(buf, sizeof(buf), "%g", guardar);
         // (08/11) Agustin: "la camara libre nunca la dejes prendida al cerrar el juego": x344 se guarda siempre en 0 (apagada);
         // lo que se este usando en este momento sigue prendido hasta cerrar
