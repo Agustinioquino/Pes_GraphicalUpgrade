@@ -239,6 +239,15 @@ if CAMSIGUE:
         tg=np.array([(v['C']-PIV)@Rh.T+PIV+ph for Rh,ph in HPOSE])     # el centro de la toma, llevado con la cabeza (mundo)
         _pd=int(4*CSU)+1; _k=np.arange(_pd,0,-1)[:,None]; tgx=np.r_[tg[0]-_k*(tg[1]-tg[0]),tg,tg[-1]+_k[::-1]*(tg[-1]-tg[-2])]
         v['Cw']=_gf(tgx,CSU*(0.35 if v['nm']=='de cerca' else 1),axis=0)[_pd:-_pd]; v['Rw']=v['R']; v['Lw']=v['L']
+        if v['nm']!='de cerca' and os.environ.get('ENCUADRE','1')=='1':     # (22/12, festejo v39) en el cabezazo de los 3,5 s la cabeza se salia por la derecha: la camara se corre lo justo, y de a poco, para que entre entera
+            ph_=np.r_[XR[::97,0],XR[::97,-1],[[0,1.69,0.165],[0,1.70,0.13]]].astype(np.float64); fp_=v['kw']['fpx']; lim=0.485*PW; co=np.zeros((NF,2))
+            for f_,(Rh,ph) in enumerate(HPOSE):
+                q_=((ph_-PIV)@Rh.T+PIV+ph-v['Cw'][f_])@v['Rw'].T; k_=fp_/(0.6-q_[:,2]); a_,b_=k_*q_[:,0],k_*q_[:,1]
+                co[f_]=(max(a_.max()-lim,0)+min(a_.min()+lim,0),max(b_.max()-lim,0))
+            from scipy.ndimage import maximum_filter1d as _mx
+            cs=_gf(np.stack([_mx(np.maximum(co[:,0],0),9)-_mx(np.maximum(-co[:,0],0),9),_mx(co[:,1],9)],1),2.5,axis=0,mode='nearest'); cs[np.abs(cs).max(1)<0.5]=0
+            v['Cw']=v['Cw']+(cs[:,:1]*v['Rw'][0]+cs[:,1:]*v['Rw'][1])*0.6/fp_; v['corrida']=cs
+            print('encuadre %s: la camara se corre hasta %.0f px en los cuadros %s'%(v['nm'],np.abs(cs).max(),' '.join(map(str,np.flatnonzero(np.abs(cs).max(1)>0)))),flush=True)
         print('camara %s: la cabeza se corre del centro de la toma hasta %.0f mm'%(v['nm'],1000*np.linalg.norm(tg-v['Cw'],axis=1).max()),flush=True)
 _rotm0=prev4.rotm
 if PERFRAME:
