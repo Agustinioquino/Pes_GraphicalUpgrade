@@ -48,7 +48,7 @@ def JUEGO_(v,g):
     w=np.select([t<=0,t==1,t==2,t==3],[1.0,np.clip(f*8-1,0,1),np.clip(f*4-1,0,1),np.clip(f*2-1,0,1)],1.0); hw=(M['hw']*np.where(t<=3,w/f,1.0)).astype(np.float32); vivo=(w>0.001)&~(pel&(mm>0.75)); F=M['F'][vivo[M['F'][:,0]]]
     P=M['P']; n=len(P); L=np.asarray(v['L'],np.float64)
     # --- mapa de opacidad (2.4 m / 1024 texeles) con los mismos pelos
-    seg=F; Xs=P[seg]; Hs=hw[seg]; cv=PL.opacidad(Xs,Hs,np.ones(seg.shape,bool),L,px=2.34e-3)(P).astype(np.float32)
+    import probar_sombra_pelo as SP; px=2.34e-3; W=180; q_=(P-PL.C0)@PL.ejes(L).T; z0=np.full((W,W),-1e9); Fp=F[~pel[F[:,0]]]; O=SP.capas(q_,hw,Fp,px,W,SP.B4,z0); cv=SP.leer(q_,O,z0,px,W,SP.B4,1e-3,True)
     vis=g['sombra_cabeza'](v,P,np.random.default_rng(5).uniform(0,2*np.pi,n)).astype(np.float32); g['preparar_luz'](v['L'])
     if M['RB'] is None: M['RB']=PL.Rebote(P,M['N'],v['L'],g['scL'],None,NM=5000)
     Ea=2.5*np.asarray(M['RB'](g['scL'],P,v['L']),np.float32); sunc=np.asarray(PL.color_sol(v['L']),np.float32)

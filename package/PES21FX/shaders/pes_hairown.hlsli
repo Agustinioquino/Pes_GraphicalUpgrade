@@ -351,6 +351,7 @@ float4 main(
   float3 sa41 = pel ? float3(0.05, 0.08, 0.13) : PesHairSigma41(alb, cl41);   // pelusa: casi sin pigmento
   float3 sol41 = 0.0;
   [branch] if (sunOn && h41) {   // (22/12) la cuenta de la vista previa aprobada (pes_hair41.hlsli)
+    g_pesHairDomFino = true;
     float cv41 = PesHairDomCov(), far41 = saturate((g_pesHairMmPx - 0.5) / 2.0), nH = round(v1.z * 255.0);
     float jt41 = lerp(pel ? 0.17 + 0.33 * (nH - 61.0) : saturate((nH - 0.5) / 60.0), 0.5, 0.7 * far41);
     float n41 = cv41 >= 0.0 ? cv41 : 1.6 * (1.0 - cielo41);              // sin mapa: segun que tan adentro del peinado esta

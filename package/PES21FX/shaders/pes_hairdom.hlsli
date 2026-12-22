@@ -15,6 +15,7 @@ Texture2D<float4> PESHairDOM : register(t63);
 
 static float3 g_pesHairDomPv = float3(0, 0, 0);   // punto (vista) del pelo que va a iluminar PesHairLight; lo pone PesHairDomSet
 static bool g_pesHairDomSet = false;
+static bool g_pesHairDomFino = false;   // (22/12) lo prende la pasada propia con la luz v41: cada texel con SU frente, interpolado, y margen de 1 mm
 void PesHairDomSet(float3 Pv) { g_pesHairDomPv = Pv; g_pesHairDomSet = true; }
 
 float PesHairDomLayerB(int k, float last) { return k == 0 ? 0.0 : (k == 1 ? 0.002 : (k == 2 ? 0.006 : (k == 3 ? 0.014 : last))); }
@@ -26,6 +27,29 @@ float4 PesHairDomBilin(float2 uv, uint dw)   // bilineal a mano (sin sampler pro
   int mx = int(dw) - 1; int2 a = clamp(i0, 0, mx), b = clamp(i0 + 1, 0, mx);
   float4 c00 = PESHairDOM.Load(int3(a.x, a.y, 0)), c10 = PESHairDOM.Load(int3(b.x, a.y, 0)), c01 = PESHairDOM.Load(int3(a.x, b.y, 0)), c11 = PESHairDOM.Load(int3(b.x, b.y, 0));
   return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
+}
+
+// (22/12 q6o44g) lo mismo que la cuenta de abajo, pero cada uno de los 4 texeles vecinos usa su propia profundidad de adelante antes de
+// interpolar (con una sola para los 4 el borde del peinado quedaba con mas sol del que pasa: +12 % a contraluz). Medido contra el mapa de
+// 0.35 mm de la vista previa (tools/pelo/medir/probar_sombra_pelo.py): error medio por pelo 0.041 contra 0.055, y no hace falta un mapa mas grande.
+float PesHairDomFino(float2 uv, uint dw, bool rev, float zM, float front, float range, float last)
+{
+  float2 t = uv * float(dw) - 0.5; int2 i0 = int2(floor(t)); float2 f = t - float2(i0); int mx = int(dw) - 1; float c = 0.0;
+  [unroll] for (int j = 0; j < 4; j++) {
+    int2 o = int2(j & 1, j >> 1), x = clamp(i0 + o, 0, mx), a = x * 2;
+    float w = (o.x ? f.x : 1.0 - f.x) * (o.y ? f.y : 1.0 - f.y);
+    float s0 = PESHeadShadow.Load(int3(a, 0)), s1 = PESHeadShadow.Load(int3(a + int2(1, 0), 0));
+    float s2 = PESHeadShadow.Load(int3(a + int2(0, 1), 0)), s3 = PESHeadShadow.Load(int3(a + int2(1, 1), 0));
+    float s = rev ? 1.0 - max(max(s0, s1), max(s2, s3)) : min(min(s0, s1), min(s2, s3));
+    if (s > 0.9999) continue;                                    // nada dibujado en ese texel: pasa el sol
+    float dz = max(zM - (s * range - front) - 0.001, 0.0);
+    float4 Ly = PESHairDOM.Load(int3(x, 0));
+    [unroll] for (int k = 0; k < 4; k++) {
+      float b0 = PesHairDomLayerB(k, last), b1 = PesHairDomLayerB(k + 1, last);
+      c += w * Ly[k] * saturate((dz - b0) / (b1 - b0));
+    }
+  }
+  return c;
 }
 
 float PesHairDomCov()
@@ -59,6 +83,7 @@ float PesHairDomCov()
     if (e <= best) continue;
     float2 q = float2(i & 1, i >> 1) * 0.5;
     float2 uv = float2((x * 0.5 + 0.5) * 0.5, (0.5 - y * 0.5) * 0.5) + q;
+    if (g_pesHairDomFino) { best = e; cov = PesHairDomFino(uv, dw, rev, zM, front, range, last); continue; }
     // lo primero que ve el sol: el mas cercano de los 4 texeles del atlas de este texel del mapa (igual que pes_hairdom_ps)
     int2 a = int2(floor(uv * float(dw))) * 2;
     float s0 = PESHeadShadow.Load(int3(a, 0)), s1 = PESHeadShadow.Load(int3(a + int2(1, 0), 0));
