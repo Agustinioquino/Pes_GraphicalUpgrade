@@ -206,9 +206,12 @@ void SkinTexEnd(ID3D11DeviceContext* c) {
 }
 
 // d'Eon y Luebke 2007: varianzas (mm2) y pesos por color de las 6 gaussianas de la piel
-static const float kVar[6] = { 0.0064f, 0.0484f, 0.187f, 0.567f, 1.99f, 7.41f };
+static const float kVar[7] = { 0.0064f, 0.0484f, 0.187f, 0.567f, 1.99f, 7.41f, 36.0f };
 static const float kW[6][3] = { { 0.233f, 0.455f, 0.649f }, { 0.100f, 0.336f, 0.344f }, { 0.118f, 0.198f, 0.0f },
                                 { 0.113f, 0.007f, 0.007f }, { 0.358f, 0.004f, 0.0f }, { 0.078f, 0.0f, 0.0f } };
+// (22/12 q6o44g) fila 805 x = 1: el perfil de la vista previa v41 (los mismos pesos que kSkW41 de pes_sss_real.hlsli, con la capa de 6 mm). Sin esto
+// la luz del sol de la cara, que se difunde aca, seguia con el perfil de antes
+static const float kW41[7][3] = { { 0.21f, 0.27f, 0.27f }, { 0.11f, 0.19f, 0.19f }, { 0.12f, 0.18f, 0.18f }, { 0.14f, 0.17f, 0.17f }, { 0.18f, 0.13f, 0.13f }, { 0.11f, 0.06f, 0.06f }, { 0.13f, 0.00f, 0.00f } };
 static ID3D11ShaderResourceView** s_bSrv = s_srv;   // atlas que se difunde (cara o cuerpo) y lado del cuadro de cada jugador
 static float s_bCell = 0.f;
 static void BlurPass(ID3D11DeviceContext* c, int src, int nrt, ID3D11RenderTargetView** rt, float dx, float dy, float sig, float mode, const float* w) {
@@ -237,15 +240,16 @@ static void RunBlur(ID3D11DeviceContext* c, ID3D11ShaderResourceView** srv, ID3D
     float bf[4] = {};
     // A = w1 x E (la primera gaussiana, 0.08 mm, es mas fina que un texel: la luz tal cual)
     c->OMSetBlendState(s_bsOff, bf, 0xffffffff);
-    BlurPass(c, cur, 1, &rtv[kA], 0, 0, 0, 2.0f, kW[0]);
+    const bool v41 = g_cfg.live[805][0] > 0.5f;
+    BlurPass(c, cur, 1, &rtv[kA], 0, 0, 0, 2.0f, v41 ? kW41[0] : kW[0]);
     int prev = cur, g = kG0;
-    for (int k = 1; k < 6; k++) {
+    for (int k = 1; k < (v41 ? 7 : 6); k++) {
         const float sig = sqrtf(kVar[k] - kVar[k - 1]);   // lo que le falta a la anterior para llegar a esta varianza
         c->OMSetBlendState(s_bsOff, bf, 0xffffffff);
         BlurPass(c, prev, 1, &rtv[kT], 1, 0, sig, 0.0f, nullptr);
         ID3D11RenderTargetView* two[2] = { rtv[g], rtv[kA] };
         c->OMSetBlendState(s_bsAcc, bf, 0xffffffff);
-        BlurPass(c, kT, 2, two, 0, 1, sig, 1.0f, kW[k]);
+        BlurPass(c, kT, 2, two, 0, 1, sig, 1.0f, v41 ? kW41[k] : kW[k]);
         prev = g; g = (g == kG0) ? kG1 : kG0;
     }
     ID3D11ShaderResourceView* nul = nullptr; c->PSSetShaderResources(0, 1, &nul);

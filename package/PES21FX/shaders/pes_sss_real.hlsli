@@ -58,6 +58,21 @@ static const float kSmQ[32] = { 0.4172, 0.7585, 1.0383, 1.3232, 1.6651, 2.2293,
                                 0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393,
                                 0.4172, 0.7585, 1.0383, 1.3232, 1.6651, 2.2293 };
 
+// (22/12 q6o44g) FRENO DE COLOR DE LA VISTA PREVIA v41 (fila 805 y = fuerza): comparando la misma cara, sin esto el parpado y el costado de la nariz
+// quedaban naranjas y la frente con manchas rosadas. Es el color de la LUZ que sale de la piel (sin la textura): rojo / verde entre 1.02 y un
+// tope suave desde 1.18, azul / verde hasta 0.95. No cambia cuanta luz hay (misma luminancia ya con la textura). De noche (luz blanca o fria de
+// las torres) los topes se abren 10 %. Lo muy rojo (oreja a contraluz, de 1.8 a 2.6) no se toca: es luz que cruza la piel, no difusion.
+float3 PesSk41Freno(float3 o, float3 alb, float k) {
+  if (k <= 0.0 || min(o.x, min(o.y, o.z)) <= 1e-6) return o;
+  float ab = IniParams.Load(int2(114, 0)).w > 0.5 ? 1.0 : 1.10;
+  float q = o.x / o.y, b = o.z / o.y, hi = 1.18 * ab, lo = 1.02 / ab, bm = 0.95 * ab;
+  float q2 = q > hi ? hi + 1.1 * (1.0 - exp(-(q - hi) / 1.1)) : (q < lo ? lo - 0.25 * (lo - q) : q);
+  float b2 = b > bm ? bm + 0.22 * (b - bm) : b;
+  float3 a = max(alb, 0.02), n = float3(q2, 1.0, b2) * o.y;
+  n *= Lum(o * a) / max(Lum(n * a), 1e-6);
+  return lerp(o, n, saturate(k) * (1.0 - smoothstep(1.8, 2.6, q)));
+}
+
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float4 P = IniParams.Load(int2(95,0));
   float3 c0 = inLight.SampleLevel(sPoint, uv, 0).xyz;
@@ -194,6 +209,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // (14/12) y la parte de la textura que ya entro con la luz (pre0) se saca: la composicion multiplica por la textura entera
   float3 sss = acc / max(wsum, 1e-6) / cav0 / pre0;
   float3 o = lerp(c0, sss, nearK * skin0);
+  if (v5) o = PesSk41Freno(o, saturate(inAlb.SampleLevel(sPoint, uv, 0).xyz), IniParams.Load(int2(805, 0)).y * nearK * skin0);
   if (any(isnan(o)) || any(isinf(o))) o = c0;
   if (dbgOn) {
     float3 d = 0.0;
