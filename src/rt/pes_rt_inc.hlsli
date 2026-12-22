@@ -74,4 +74,11 @@ float3 NormalAt(int2 p, float3 P, float3 toEye, int2 lo, int2 hi) {
   N = nl > 1e-12 ? N / nl : normalize(toEye);
   return dot(N, toEye) < 0.0 ? -N : N;
 }
+float3 TriNormal(uint prim, float3 toward) {   // normal de la cara, del lado de "toward"
+  const uint o = 512 + prim * 48;
+  const float3 a = asfloat(g_geo.Load3(o)), b = asfloat(g_geo.Load3(o + 16)), c = asfloat(g_geo.Load3(o + 32));
+  float3 n = cross(b - a, c - a); const float l = length(n);
+  n = l > 1e-12 ? n / l : toward;
+  return dot(n, toward) < 0.0 ? -n : n;
+}
 #endif

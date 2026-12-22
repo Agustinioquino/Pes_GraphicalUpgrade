@@ -2132,10 +2132,15 @@ static int RtShadowLayoutOf(const ShaderEntry* vs) {
     Log("rayos: VS de sombra %016llx%s: %s", (unsigned long long)vs->hash, repl ? " (reemplazo)" : "", lay == 0 ? "solo la posicion" : lay == 1 ? "TEXCOORD0 y la posicion" : "sale de otra forma, no se captura");
     return lay;
 }
+// (22/12) malla de hebras: la que ya paso por el G-buffer, y tambien por su tamano (1024 k + 256 + tanda triangulos). Con el jugador fuera de cuadro sus
+// hebras hacen sombra igual y nunca se anotaron: 2.8 millones de triangulos por cuadro entraban como si fueran cuerpo (partido 20:48)
+static bool RtStrandMesh(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    return HeadStrandKnown(c, cnt, start) || (cnt >= 15000 && HairLodTanda(cnt) >= 0 && g_hairStrandFrame.load(std::memory_order_relaxed) >= 0);
+}
 template<int V, class F> static void RtShadowTry(ID3D11DeviceContext* c, bool indexed, UINT perInst, UINT inst, UINT start, INT base, F draw) {   // draw(indices, instancias)
     if (!RtShadowCaptureOn()) return;
     CtxState& cs = Ctx(c);
-    if (!cs.vs || (cs.ps && cs.ps->hash == 0x213f9f126b6af9c4ULL) || (indexed && HeadStrandKnown(c, perInst, start))) { RtShadowNoteSkip(0); return; }
+    if (!cs.vs || (cs.ps && cs.ps->hash == 0x213f9f126b6af9c4ULL) || (indexed && RtStrandMesh(c, perInst, start))) { RtShadowNoteSkip(0); return; }
     int cas = -1; { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT n = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&n, vp);
       if (n >= 1 && vp[0].TopLeftX < 0.5f && vp[0].Height >= 16.0f) cas = (int)(vp[0].TopLeftY / vp[0].Height + 0.5f); if (cas < 0 || cas > 2) return; }   // las 3 cascadas van apiladas en vertical
     D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo);

@@ -28,24 +28,31 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float fade = g_k * (1.0 - smoothstep(0.9 * g_maxView, 1.05 * g_maxView, dist));
   const float3 L = gs_sun.xyz;
   if (fade <= 0.003 || L.y < 0.03) { g_raw[p] = float4(1, 0, iz, 0); return; }
-  float3 N = NormalAt(p, P, toEye, lo, hi);
   // el piso y las hojas del pasto (menos de 4 cm): normal hacia arriba, asi la sombra no se llena de puntitos con cada hoja
   const bool ground = P.y < 0.04;
-  if (ground) N = float3(0, 1, 0);
+  // sobre un jugador el rayo sale de la MISMA malla que se traza (un rayo cortito desde la camara la busca alrededor de lo que se ve): la ropa que
+  // se ve y la de la pasada de sombras difieren 1 a 2 cm. Prueba de Agustin 22/12 20:48: saliendo de lo que se ve habia que tirar todo lo cercano, y
+  // con el sol rasante se perdia la sombra del hombro sobre el pecho y de la mano sobre el short
+  float3 N = float3(0, 1, 0), O = P; bool on = false;
+  if (!ground) {
+    const float3 V = -toEye / max(dist, 1e-6); RayDesc r; r.Origin = gs_eye; r.Direction = V; r.TMin = max(dist - 0.10, 0.0); r.TMax = dist + 0.05;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> qs; qs.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, r); qs.Proceed();
+    if (qs.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { on = true; N = TriNormal(qs.CommittedPrimitiveIndex(), -V); O = gs_eye + V * qs.CommittedRayT(); }
+    else N = NormalAt(p, P, toEye, lo, hi);
+  }
   const float NL = dot(N, L);
-  const float bias = max(0.006, 0.0015 * dist);
-  RayDesc ray; ray.Origin = P + N * bias + L * (0.5 * bias); ray.Direction = L; ray.TMax = g_maxDist;
-  // la ropa que se ve (simulada) y la de la pasada de sombras no son la misma malla: difieren 1 a 2 cm. Sobre el jugador el rayo arranca a
-  // 2 cm de altura; mas abajo que eso manda el mapa del juego
-  ray.TMin = ground ? 0.0 : 0.02 / max(NL, 0.1);
+  const float bias = on ? 0.002 : max(0.006, 0.0015 * dist);
+  RayDesc ray; ray.Origin = O + N * bias + L * (0.5 * bias); ray.Direction = L; ray.TMax = g_maxDist;
+  // lo que no esta en la malla (pelo, pelota, un borde): el rayo arranca a 2 cm de altura; mas abajo que eso manda el mapa del juego
+  ray.TMin = on ? 0.002 : ground ? 0.0 : 0.02 / max(NL, 0.1);
   RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray);
   q.Proceed();
   if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) { g_raw[p] = float4(1, 0, iz, ground ? -fade : 0.0); return; }
   const float t = q.CommittedRayT();
-  // choque cercano: cuenta segun la altura sobre la superficie (la propia curva del cuerpo y las caras planas del modelo no son sombra);
-  // de espaldas al sol lo cercano no cuenta (ahi la luz directa ya es 0)
-  const float near = ground ? 1.0 : smoothstep(0.02, 0.045, t * NL + bias);
+  // choque cercano. Sobre la malla cuenta desde 1 a 3 cm (los pliegues de la tela no); en una cara casi de espaldas al sol recien desde 5 a 12 cm:
+  // ahi las caras planas del modelo se tapan solas y se verian los triangulos. Fuera de la malla cuenta segun la altura sobre la superficie
+  const float near = ground ? 1.0 : on ? smoothstep(0.01, 0.03, t) * lerp(smoothstep(0.05, 0.12, t), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + bias);
   const float w = lerp(near, 1.0, smoothstep(0.35, 0.7, t));
   g_raw[p] = float4(1.0 - w * fade, w > 0.003 ? t * g_coneTan * gs_px * iz : 0.0, iz, ground ? 10.0 + clamp(P.y + t * L.y, 0.0, 5.0) : 0.0);
 }

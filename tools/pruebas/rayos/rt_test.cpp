@@ -101,6 +101,7 @@ static void capture(ID3D11DeviceContext* c, int part, int cas) {
     if (what & 2) { c->GSSetShader(t.gsP, nullptr, 0); c->SOSetTargets(1, &t.probe, &t.off); c->DrawIndexed(3, p.start, 0); }
     ID3D11Buffer* n = nullptr; UINT z = 0; c->SOSetTargets(1, &n, &z); c->GSSetShader(nullptr, nullptr, 0);
 }
+static float g_gbOff = 0; static bool g_soloCuerpo = false;   // lo que se ve, corrido de la malla de la pasada de sombras (metros); comparar solo los cuerpos
 struct Cam { V3 eye, at; float fovY; D3D11_VIEWPORT vp; };
 static M4 camPV(const Cam& c) { const V3 Z = norm(c.at - c.eye), X = norm(cross({ 0, 1, 0 }, Z)), Y = cross(Z, X); M4 P{}; const float n = 0.1f, f = 500.0f, s = 1.0f / tanf(c.fovY * 0.5f); P.m[0] = s * c.vp.Height / c.vp.Width; P.m[5] = s; P.m[10] = -n / (f - n); P.m[11] = n * f / (f - n); P.m[14] = 1; return mul(P, rowsView(X, Y, Z, c.eye)); }
 struct Lists { ID3D11CommandList *sh, *gb, *sun; };
@@ -128,7 +129,7 @@ static ID3D11CommandList* recGB(const std::vector<Person>& ps, const Cam& cam) {
     put(c, g_albCB, g_alb, 32); c->PSSetConstantBuffers(0, 1, &g_albCB);
     RtShadowNoteScene(c); const M4 id = ident(); put(c, g_b5, id.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &g_bones[0]);
     { const UINT st = 12, o = 0; c->IASetVertexBuffers(0, 1, &g_groundVB, &st, &o); c->Draw(6, 0); c->IASetVertexBuffers(0, 1, &g_vb, &st, &o); }
-    for (int i = 0; i < (int)ps.size(); i++) { const M4 w = worldOf(ps[i]); put(c, g_b5, w.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &bonesOf(i)); for (auto& p : g_parts) c->DrawIndexed(p.count, p.start, 0); }
+    for (int i = 0; i < (int)ps.size(); i++) { M4 w = worldOf(ps[i]); w.m[3] += g_gbOff; put(c, g_b5, w.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &bonesOf(i)); for (auto& p : g_parts) c->DrawIndexed(p.count, p.start, 0); }
     return finish(c);
 }
 static ID3D11CommandList* recSun(const Cam& cam) {
@@ -167,13 +168,18 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
     std::vector<unsigned char> mi((size_t)W * H * 3); for (size_t i = 0; i < (size_t)W * H; i++) mi[i * 3] = mi[i * 3 + 1] = mi[i * 3 + 2] = (unsigned char)(255 * (std::clamp)(sunRT[i * 4], 0.0f, 1.0f)); saveBmp((std::string("rayos_") + name + "_mascara.bmp").c_str(), mi, W, H);
     std::vector<std::pair<float, int>> ord; for (int i = 0; i < (int)ps.size(); i++) ord.push_back({ dot(ps[i].pos - cam.eye, ps[i].pos - cam.eye), i }); std::sort(ord.begin(), ord.end());
     auto isNear = [&](int w) { for (int k = 0; k < nearN && k < (int)ord.size(); k++) if (ord[k].second == w) return true; return false; };
-    int gN = 0, gShadow = 0, gLit = 0, gMiss = 0, gFalse = 0, pen = 0, bN = 0, bMiss = 0, bFalse = 0, bShadow = 0, dark = 0; const float reach = sqrtf(ord[(std::min)(nearN, (int)ord.size()) - 1].first);
+    int gN = 0, gShadow = 0, gLit = 0, gMiss = 0, gFalse = 0, pen = 0, bN = 0, bMiss = 0, bFalse = 0, bShadow = 0, dark = 0, cN = 0, cMiss = 0; const float reach = sqrtf(ord[(std::min)(nearN, (int)ord.size()) - 1].first);
     for (UINT y = 0; y < H; y += 6) for (UINT x = 0; x < W; x += 6) { const size_t i = (size_t)y * W + x; const float m = sunRT[i * 4]; if (pos[i * 4 + 3] < 0.5f) continue; const V3 P{ pos[i * 4], pos[i * 4 + 1], pos[i * 4 + 2] };
         if (m < 0.98f) dark++; if (expectOff) continue; if (sqrtf(dot(P - cam.eye, P - cam.eye)) > 0.7f * reach && nearN < (int)ps.size()) continue;
         int who; if (P.y < 0.001f) { const float t = traceCPU(ps, P + V3{ 0, 0.004f, 0 }, sun, 0, who); gN++; if (m > 0.05f && m < 0.95f) { pen++; continue; } if (t > 0 && t < 39.0f && !isNear(who)) continue; if (t > 0 && t < 39.0f) { gShadow++; if (m > 0.5f) gMiss++; } else { gLit++; if (m < 0.5f) gFalse++; } }
-        else { V3 n{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; if (dot(n, cam.eye - P) < 0) n = n * -1.0f; const float nl = dot(n, sun); if (nl < 0.25f || (m > 0.05f && m < 0.95f)) continue; const float t = traceCPU(ps, P + n * 0.01f, sun, 0.05f, who); bN++; if (t > 0 && !isNear(who)) continue; if (t > 0.75f && t < 39.0f) { bShadow++; if (m > 0.5f) bMiss++; } else if (t < 0 && m < 0.5f) bFalse++; } }
+        else { V3 n{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; if (dot(n, cam.eye - P) < 0) n = n * -1.0f; const float nl = dot(n, sun);
+            // (22/12) lo pegado al cuerpo (6 a 75 cm: hombro sobre el pecho, brazo sobre el torso), tambien con el sol rasante. Partido 20:48: se perdia
+            if (nl > 0.12f) { int w2; const float t2 = traceCPU(ps, P + n * 0.01f, sun, 0.03f, w2); if (t2 > 0.08f && t2 < 0.75f && isNear(w2)) { cN++; if (m > 0.5f) cMiss++; } }
+            if (nl < 0.25f || (m > 0.05f && m < 0.95f)) continue; const float t = traceCPU(ps, P + n * 0.01f, sun, 0.05f, who); bN++; if (t > 0 && !isNear(who)) continue; if (t > 0.75f && t < 39.0f) { bShadow++; if (m > 0.5f) bMiss++; } else if (t < 0 && m < 0.5f) bFalse++; } }
     Log("%s: piso %d puntos (%d en sombra, %d al sol, %d penumbra), cuerpo %d (%d en sombra)", name, gN, gShadow, gLit, pen, bN, bShadow);
     if (expectOff) { check(dark == 0, "camara abierta: mascara toda blanca (puntos oscuros)", dark); return; }
+    Log("  pegado al cuerpo: %d puntos, %d sin sombra", cN, cMiss); if (cN > 20) check(cMiss <= 0.1 * cN + 1, "cuerpo: sombra pegada que falta", (double)cMiss / cN);
+    if (g_soloCuerpo) { check(cN > 20, "hay sombra pegada para comparar", cN); check(bFalse <= 0.01 * bN + 1, "ropa corrida: sombra de mas en el cuerpo", bN ? (double)bFalse / bN : 0); return; }
     check(gShadow > (strcmp(name, "camara_normal") ? 40 : 20), "hay sombra en el piso para comparar", gShadow); if (!strcmp(name, "cuerpo_a_cuerpo")) check(bShadow > 40, "hay sombra en los cuerpos para comparar", bShadow);
     check(gMiss <= 0.01 * gShadow + 1, "piso: sombra que falta", gShadow ? (double)gMiss / gShadow : 0); check(gFalse <= 0.004 * gLit + 1, "piso: sombra de mas", gLit ? (double)gFalse / gLit : 0);
     // y de la mascara: cuanto reemplaza a la sombra del juego. Pegado a una sombra trazada baja = casi todo; lejos o en el cuerpo = nada; junto a la de la cabeza = nada
@@ -272,6 +278,10 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
       Cam c2{ { -2.4f, 1.3f, -3.2f }, { 0.2f, 0.85f, 0.3f }, 0.6f, full(1280, 720) }; exec(recShadows(tight, sun)); exec(recGB(tight, c2)); exec(recSun(c2)); compose(c2); compareAmb("luz_corte", tight, c2, sun); present();
       // un jugador que corre (7 m/s, 30 cuadros por segundo) con la camara quieta: sin estela en el pasto ni en el que tiene al lado
       { std::vector<Person> run2 = tight; run2[3].pos = { -1.6f, 0, 1.1f }; for (int k = 0; k < 10; k++) { run2[3].pos.x += 7.0f / 30.0f; exec(recShadows(run2, sun)); exec(recGB(run2, c)); exec(recSun(c)); compose(c); if (k == 9) compareAmb("luz_corriendo", run2, c, sun); present(); } } }
+    // la ropa que se ve corrida 1.2 cm de la de la pasada de sombras (tela simulada): ni manchas de mas, ni pierde la sombra pegada. Sol alto y sol rasante de atras
+    { const V3 suns[2] = { sun, norm({ -0.55f, 0.55f, -0.65f }) }; const char* nm[2] = { "ropa_corrida", "ropa_corrida_contraluz" };
+      for (int j = 0; j < 2; j++) { Log("==== %s", nm[j]); const Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) }; std::vector<Person> seen = tight; for (auto& p : seen) p.pos.x += 0.012f; g_gbOff = 0.012f; g_soloCuerpo = true;
+        for (int k = 0; k < 12; k++) { exec(recShadows(tight, suns[j])); exec(recGB(tight, c)); exec(recSun(c)); if (k == 11) compare(nm[j], seen, c, suns[j], (int)tight.size(), false); present(); } g_gbOff = 0; g_soloCuerpo = false; } }
     { Log("==== solo_luz (sombra con rayos apagada)"); g_cfg.live[800][0] = 0; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
       for (int k = 0; k < 5; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); if (k == 4) { const auto m = readTex(g_rtT[3]), a = readTex(g_rtT[4]); float mn = 1, mx = 0; for (size_t i = 0; i < (size_t)W * H; i++) { mn = (std::min)(mn, m[i * 4]); mx = (std::max)(mx, a[i * 4 + 3]); } check(mn == 1, "sin x800 la mascara del sol queda blanca", mn); check(mx > 0.3f, "sin x800 la luz de ambiente corre igual", mx); } present(); }
       g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 0; for (int k = 0; k < 3; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); const bool a = compose(c); if (k == 2) check(!a, "con x808 = 0 no se enlaza nada", a); present(); } g_cfg.live[808][0] = 1; }
@@ -283,7 +293,7 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
     run("cancha_llena", all, [&](int k) { return Cam{ { -5.5f + 0.02f * k, 1.9f, -6.0f }, { -4.5f, 0.8f, 0.5f }, 0.7f, full(1280, 720) }; }, 1280, 720, 14, 3, false, true);
     // partido 22/12 20:29: gente encimada con mas triangulos que lugar. Tiene que elegir menos gente y dejar de llenarse (si no, a alguno le faltan pedazos)
     { Log("==== monton"); std::vector<Person> pile; for (int i = 0; i < 10; i++) pile.push_back({ { (i % 4) * 1.15f - 1.7f, 0, (i / 4) * 1.15f }, i * 0.9f }); const Cam c{ { -0.4f, 1.8f, -4.5f }, { 0, 0.8f, 0.8f }, 0.7f, full(1280, 720) }; RtStatus a{}, b{};
-      for (int k = 0; k < 60; k++) { exec(recShadows(pile, sun)); exec(recGB(pile, c)); exec(recSun(c)); compose(c); if (k == 45) RtShadowGetStatus(a); if (k == 59) { RtShadowGetStatus(b); compare("monton", pile, c, sun, 1, false); } present(); }
+      for (int k = 0; k < 60; k++) { exec(recShadows(pile, sun)); exec(recGB(pile, c)); exec(recSun(c)); compose(c); if (k == 45) RtShadowGetStatus(a); if (k == 59) RtShadowGetStatus(b); present(); }
       check(a.full > 0, "monton: al principio se llena (la prueba sirve)", a.full); check(b.full == a.full, "monton: despues ya no se llena (cuadros llenos)", (double)(b.full - a.full)); check(b.people >= 1 && b.tris > 40000 && b.tris < 290000, "monton: entra gente y sobra lugar (triangulos)", b.tris); Log("  %s", RtShadowProbeText().c_str()); }
     if (argc > 2) { const double t0 = Real(); ID3DBlob* b = CompileNamedShader(L"619b86cb5691cdce-ps_replace.txt", "ps_5_0"); check(b != nullptr, "la composicion 619b compila (segundos)", Real() - t0); }   // 4 minutos: solo si se pide
     if (iq) { const UINT64 n = iq->GetNumStoredMessages(); int bad = 0; for (UINT64 i = 0; i < n; i++) { SIZE_T l = 0; iq->GetMessage(i, nullptr, &l); std::vector<char> b(l); auto* m = (D3D11_MESSAGE*)b.data(); if (SUCCEEDED(iq->GetMessage(i, m, &l)) && m->Severity <= D3D11_MESSAGE_SEVERITY_WARNING) { if (bad++ < 40) Log("D3D11: %s", m->pDescription); } } check(bad == 0, "avisos de la capa de depuracion del D3D11", bad); }

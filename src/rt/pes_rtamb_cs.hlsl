@@ -12,13 +12,6 @@ Texture2D<float4> g_alb : register(t4);
 RWTexture2D<float4> g_out : register(u2);
 static const uint kBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
-float3 TriNormal(uint prim, float3 toward) {   // normal de la cara, del lado de "toward"
-  const uint o = 512 + prim * 48;
-  const float3 a = asfloat(g_geo.Load3(o)), b = asfloat(g_geo.Load3(o + 16)), c = asfloat(g_geo.Load3(o + 32));
-  float3 n = cross(b - a, c - a); const float l = length(n);
-  n = l > 1e-12 ? n / l : toward;
-  return dot(n, toward) < 0.0 ? -n : n;
-}
 // color de lo que se toca: si ese punto se ve en pantalla, el suyo; si no, una tela / piel media. Devuelve w = cuanto se le cree
 float3 AlbedoAt(float3 H, float3 n, int2 lo, int2 hi) {
   const float3 mid = float3(0.22, 0.20, 0.18);
