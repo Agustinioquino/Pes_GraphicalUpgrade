@@ -85,6 +85,8 @@ typedef struct VivoModulo {
 // Ganchos: corren en hilos del juego, fuera de la proteccion de la base. Escribir el cuerpo asi: si falla, el modulo se apaga
 // solo y esa llamada sigue con la segunda parte (normalmente la funcion original).
 //   static float MiFn(float h) { return vivo_protegido([&] { return Original(h) * 2; }, [&] { return Original(h); }); }
+// Si la original CAMBIA algo (abre un archivo, suma un gol), llamarla afuera y proteger solo lo propio: si no, un fallo despues de
+// llamarla la correria dos veces. Modelo: tools/vivo/modulos/archivos.cpp.
 // OJO: con clang / zig un __try NO atrapa un acceso malo escrito directo adentro, solo los de una funcion que se llama desde
 // ahi. Por eso el cuerpo va en vivo_aparte, que nunca se incrusta. No escribir __try a mano en los modulos.
 #ifdef _WIN32

@@ -19,7 +19,7 @@ def leer():
 def leer2():
     leer(); Q.put(None)
 threading.Thread(target=leer2, daemon=True).start()
-LUZ = '0x' + Q.get(timeout=20).split()[1]
+_l = Q.get(timeout=20).split(); LUZ = '0x' + _l[1]; ABRIR = '0x' + _l[2]
 def pide(o): P.stdin.write(o + '\n'); P.stdin.flush(); l = Q.get(timeout=20); assert l, 'el juego se cerro'; return json.loads(l[2:])
 FUENTE = open(os.path.join(AQUI, 'modulo_prueba.cpp')).read()
 def compilar(txt, *defs, nombre='prueba'):
@@ -71,6 +71,46 @@ try:
     r, _ = espera(lambda r: next(m for m in r['vivo']['modulos'] if m['nombre'] == 'prueba')['versiones'] >= v0 + 35 and cerca(r['luz'], .8))
     assert r['raras'] == 0; paso('40 recargas seguidas con otro hilo adentro', '(%d llamadas, 0 valores raros)' % r['llamadas'])
     os.remove(os.path.join(V, 'prueba.dll')); espera(lambda r: cerca(r['luz'], 1.0)); paso('borrar el archivo descarga el modulo y vuelve lo original')
+    # ---- monitor de archivos (tools/vivo/modulos/archivos.cpp): los renglones que escribe contra lo que el juego abrio
+    ini = os.path.join(T, 'sider.ini'); cpk = os.path.join(T, 'livecpk')
+    for r_, f_, tam in (('Caras', 'Assets/pes16/a.ftex', 5000), ('Kits', 'Assets/pes16/a.ftex', 9), ('Kits', 'common/b.bin', 77), ('Kits', 'common/no_esta2.bin', 5)):
+        p = os.path.join(cpk, r_, *f_.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(b'x' * tam)
+    open(ini, 'w').write('[sider]\n;cpk.root = ".\\livecpk\\Apagado"\n' + ''.join('cpk.root = ".\\livecpk\\%s"\n' % x for x in ('Caras', 'Kits', 'NoExiste')))
+    open(os.path.join(V, 'archivos_sider.txt'), 'w').write(ini + '\n')
+    ARCH = open(os.path.join(os.path.dirname(AQUI), 'modulos', 'archivos.cpp')).read(); LISTA = os.path.join(V, 'archivos_abiertos.txt')
+    def archivos(txt=ARCH): ok, err, _ = compilar(txt, '-DVIVO_ARCHIVOS_DIR=' + ABRIR, nombre='archivos'); assert ok, err
+    def lista(cond, seg=8):
+        t = time.time(); s = ''
+        while time.time() - t < seg:
+            try: s = open(LISTA, encoding='utf-8').read()
+            except OSError: pass
+            if cond(s): return s
+            time.sleep(.05)
+        raise AssertionError('la lista no llego: ' + s[-1500:])
+    estado = lambda r, n_: next((m['estado'] for m in r['vivo']['modulos'] if m['nombre'] == n_), '')
+    pide('modo 19'); archivos(); r, _ = espera(lambda r: estado(r, 'archivos') == 'prendido'); lista(lambda s: 'prendido' in s)
+    for q, ret in (('/Assets/pes16/a.ftex', 0), ('common/b.bin', 0), ('/Assets/pes16/c.fmdl', 0), ('common/no_esta.bin', 0), ('common/no_esta2.bin', 0), ('common/roto.bin', 0xffffffff), ('C:/Juego/Data/dt10.cpk', 0), ('#42', 0)):
+        a = pide('abrir ' + q); assert a == {'r': ret, 'veces': 1}, (q, a)
+    s = lista(lambda s: 'numero 42' in s); g = lambda k: next(x for x in s.splitlines() if k in x)
+    assert '=== Liga Master ===' in s and s.count('/Assets/pes16/a.ftex') == 1
+    assert 'MOD Caras\ttextura\t5 KB' in g('a.ftex') and 'tambien en: Kits' in g('a.ftex') and 'OJO' not in g('a.ftex')
+    assert 'MOD Kits (OJO: otro tamano' in g('b.bin') and 'juego dt36_g4.cpk\tmodelo' in g('c.fmdl') and 'NO ESTA EN LOS PAQUETES' in g('no_esta.')
+    assert 'OJO: esta en el mod Kits y el juego no lo encontro' in g('no_esta2')
+    assert 'NO SE PUDO ABRIR' in g('roto') and 'archivo de Windows' in g('dt10') and 'juego dt36_g4.cpk' in g('numero 42')
+    assert pide('ver')['texto'].startswith('ARCHIVOS (todos)   8 distintos, 3 de mods, 3 con problema '), pide('ver')['texto']
+    paso('monitor de archivos: mod, juego, tapado por otro mod, falta, roto y por numero', '(la original corre 1 vez cada vez)'); print('\n'.join('      ' + x for x in s.splitlines()))
+    assert pide('rafaga 1500') == {'malos': 0}; s = lista(lambda s: sum('/Assets/rafaga/' in x for x in s.splitlines()) + sum(int(x) for x in re.findall(r'faltan (\d+)', s)) >= 6000 or 'h3/01499' in s and s.count('/Assets/rafaga/') == 6000)
+    k = s.count('/Assets/rafaga/'); assert k == 6000 and len(set(re.findall(r'/Assets/rafaga/\S+', s))) == 6000, k; paso('6000 archivos desde 4 hilos: ni uno perdido ni repetido')
+    archivos(ARCH.replace('0xB0101418', '0xB0101419')); espera(lambda r: next(m['versiones'] for m in r['vivo']['modulos'] if m['nombre'] == 'archivos') >= 2); lista(lambda s: s.count('monitor de archivos prendido') == 2)
+    pide('abrir /Assets/pes16/tras.ftex'); lista(lambda s: 'tras.ftex' in s); x = pide('ver')['texto']; assert ' 6009 distintos, 3 de mods, 3 con problema' in x, x; paso('recargar el monitor: sigue en la misma lista y con la misma cuenta')
+    if WIN:
+        archivos(ARCH.replace('    const char* pedido =', '    *(volatile int*)8 = 1;\n    const char* pedido =')); time.sleep(1.5); a = pide('abrir /Assets/pes16/x1.ftex'); assert a == {'r': 0, 'veces': 1}, a
+        espera(lambda r: 'apagado' in estado(r, 'archivos')); a = pide('abrir /Assets/pes16/x2.ftex'); assert a == {'r': 0, 'veces': 1}; paso('fallo adentro del monitor: el archivo se abre igual, una sola vez, y el monitor se apaga')
+        archivos(); espera(lambda r: estado(r, 'archivos') == 'prendido'); pide('abrir /Assets/pes16/x3.ftex'); lista(lambda s: 'x3.ftex' in s); paso('arreglado: vuelve a anotar (no queda trabado en el renglon que fallo)')
+    pide('modo 25'); espera(lambda r: 'online' in estado(r, 'archivos')); pide('abrir /Assets/pes16/online.ftex'); time.sleep(.5); pide('modo 8'); espera(lambda r: estado(r, 'archivos') == 'prendido')
+    pide('abrir /Assets/pes16/despues.ftex'); s = lista(lambda s: 'despues.ftex' in s); assert 'online.ftex' not in s; paso('en modo online no anota nada')
+    os.remove(os.path.join(V, 'archivos.dll')); espera(lambda r: estado(r, 'archivos') == 'borrado'); s = open(os.path.join(V, 'archivos_por_mod.txt'), encoding='utf-8').read()
+    print('\n'.join('      ' + x for x in s.splitlines() if x)); assert re.search(r'^60\d\d archivos', s, re.M) and '1\tCaras' in s and 'tapados: Kits' in s and 'NoExiste   <- LA CARPETA NO EXISTE' in s; paso('resumen por mod')
     P.stdin.write('salir\n'); P.stdin.flush(); assert P.wait(10) == 0; paso('el juego cerro normal')
     print('TODO OK (%d)' % n)
 finally:
