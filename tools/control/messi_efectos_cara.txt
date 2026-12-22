@@ -1,0 +1,9 @@
+# Messi de cerca: cada efecto de la cara prendido contra apagado, misma camara (repeticion en PAUSA o Editar, menu del mod cerrado).
+# En el partido (22/12) no se notaban: SSS, ojos, poros, brillo de piel, sombras de contacto, cejas / barba / pestanas de cerca.
+cuadros | 45
+siempre | cara 25 0 0.08 0 |
+base | |
+sin_sss | | x95=0
+base_2 | |
+ojos_cerca | cara 15 0 0.04 0.03 |
+piel_cerca_frente | cara 0 0 0.05 0.02 |
