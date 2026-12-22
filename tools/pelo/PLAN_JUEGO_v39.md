@@ -120,5 +120,24 @@ Que lleva cada cambio al juego. Nada hecho: primero su OK de las vistas previas.
 | Tribuna desenfocada | TRIBUNA | ya la da el estadio + bokeh (632) | 0 |
 Posibles errores: sombra verdosa si los topes se aplican donde hay sol; oreja demasiado roja; gesto de ojos que pise una animacion; brillo que titile de lejos.
 
+## 11. PASE AL JUEGO DE LA v41 (22/12, Agustin 04:58 local: "ok ahora tratemos pasar todo al juego")
+- Tanda 1 (instalada 09:1x UTC, sin probar): pelo, barba, cejas, pestanas y pelusa como hebras reales, texturas, relieve, iris. Paquete instalar/20261222_pelo_v41.
+- Tanda 2 (instalar/20261222_piel_v41_tanda2): SSS, freno de color, poros, brillo por zonas, color de la sombra del pelo, sudor.
+- Formato del pelo: ancho = |N.T|; UV2 = texel de hair_parts_bsm con la melanina; color B = numero de pelo, G = clase + cielo, A = raiz a punta; U del UV de alfa = tanda ((246 + t) / 1024).
+- De lejos: tandas 1/8, 1/8, 1/4, 1/2 de los pelos; parte = 0.45 / mm por pixel, ancho x 1 / parte.
+- Filas: 805 x perfil del SSS, y freno de naranja y rosado, z poros propios, w libre (ojos); 806 x color de la sombra del pelo, y caminos del sudor, z / w libres.
+- TRAMPA: el SSS de la cara va por DOS caminos. La luz del sol de las 4 cabezas cercanas se difunde en su textura (skintex.cpp, x626 prendido por defecto) y el resto en pantalla
+  (pes_sss_real.hlsli). Un perfil nuevo hay que ponerlo en los dos.
+- Ojos: el sombreador del juego (fccd955f) ya tiene refraccion, pupila, limbo, sombra del parpado y menisco (filas 90..93, 318, 635, 636). Comparar con una captura antes de tocar.
+
+### Movimiento en vivo (tanda 3)
+- Se simula cada una de las 36 760 hebras madre (hasta 14 nodos, 337 680 en total) en la placa, a 120 Hz fijos, con las cuentas de fisica35.py. Nada de poses guardadas.
+- Una vez por cuadro, antes de las sombras: simular, sumar la cabeza y guardar la posicion de cada pelo (hijos, barba y cejas incluidos). Todas las pasadas (sombras, G-buffer,
+  mapa de opacidad, pasada propia) leen esa posicion: hoy cada una la recalcula.
+- La luz NO se guarda: se calcula en cada cuadro con la posicion de ese cuadro.
+- Corte de camara, repeticion o cabeza que salta mas de 30 cm o 40 grados: arrancar del peinado. Pausa: congelar. Camara lenta: tiempo del juego.
+- Topes: largo fijo (estira 4 % como mucho), no entra en la piel mas que en reposo, y el resorte se endurece con la distancia al peinado.
+- Prueba obligatoria: mismos movimientos de cabeza que la vista previa (festejo, rodillas, caida, correr, viento), punta de cada hebra contra frames.npy (nucleo.cpp / comparar.py).
+
 ## Puntos sin verificar
 - Costo real en la RTX 4060 de todo lo anterior. - Si el juego acepta iris propio por cara. - Tira de pestanas con caras de area cero. - Slots t libres.
