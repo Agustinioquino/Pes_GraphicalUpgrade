@@ -106,7 +106,7 @@ struct Track {
         return true; }
     bool SameSeg(double a, double b) const { const int i = Idx(a), j = Idx(b); if (i < 0) return false; for (int k = i + 1; k <= j; k++) if (v[k].seg) return false; return true; }
     struct In { double game = 0, real = 0, cur = 0; bool curOk = false; float rate = 1; };                    // reloj del juego (en la repeticion queda quieto: medido 20/12), real, cursor de la repeticion y su ritmo con signo por si no hay cursor
-    In l; double aC = 0, aG = 0, aR = 0, kC = 1.0 / 60.0; int dead = 0, still = 0, lost = 0, frames = 0; bool rep = false, hid = true, onPath = false; Pose seen, pos; double syC = 0, syT = 0; float den = 0; bool lag = false; int lv = 0, nWarm = 0, nCold = 0, nBack = 0; double lastJumpR = -1e9; Mixer mx;
+    In l; double aC = 0, aG = 0, aR = 0, kC = 1.0 / 60.0; int dead = 0, still = 0, lost = 0, frames = 0; bool rep = false, hid = true, onPath = false, wasLong = false; Pose seen, pos; double syC = 0, syT = 0; float den = 0; bool lag = false; int lv = 0, nWarm = 0, nCold = 0, nBack = 0; double lastJumpR = -1e9; Mixer mx;
     void Zero() { aC = aG = aR = 0; still = frames = 0; }
     enum { kNada = 0, kMezcla = 1, kPasos = 2, kArranque = 3 };
     template <class G> void Live(float al, G&& guardar) { lv ^= 1; guardar(lv); mx.a = lv ^ 1; mx.b = lv; mx.al = al; }
@@ -121,7 +121,7 @@ struct Track {
         const bool useC = fabs(aC * kC) > 1e-5; double T = useC ? aC * kC : rep ? 0.0 : aG;
         const bool away = Dist(n, pos) > 2e-6f || Ang(n, pos) > 1e-3f; if (fabs(T) < 1e-5 && away && dead > 3) T = aR * in.rate;           // la cabeza se mueve y ningun reloj lo dice
         const bool jump = away && Jump(pos, n, (float)fabs(T)), show = vis && hid; hid = !vis;
-        if (jump || show) { Zero(); lag = back = onPath = false; pos = n;                                                        // corte o vuelta a cuadro
+        if (jump || show) { Zero(); lag = back = onPath = false; pos = n; dead = fabs(dC) > 1e-4 || fabs(dG) > 1e-5 ? 0 : 3;                                                        // corte o vuelta a cuadro
             double ta = 0; const bool cont = !jump && !v.empty() && !Jump(v.back().p, n, 0.1f); bool ok = cont || Find(n, -1e18, 1e18, &ta); if (cont) ta = End();
             const bool again = in.real - lastJumpR < 0.12; lastJumpR = in.real; lost = 0; syC = in.cur; syT = ta;
             D.t = ok ? At(ta).tw : D.t + (std::max)(T, 0.0); if (ok && !vis) { tau = ta; return kNada; }
@@ -145,7 +145,7 @@ struct Track {
         lag = frames >= 2 && (rep || fabs(T) < 1.0 / 200.0); den = (float)fabs(T);
         // sobre lo ya recorrido la cuenta usa la cabeza guardada (la repeticion la guarda redondeada y en camara lenta ese redondeo seria un temblor)
         const bool path = tau + T < End() - 0.02 && Idx(tau) >= 0 && SameSeg((std::min)(tau, tau + T), (std::max)(tau, tau + T)) && Cost(At(tau + T).p, n) < 1.0f; if (path != onPath || path) { D.last = path ? At(tau).p : pos; onPath = path; }
-        D.Frame(path ? At(tau + T).p : n, (float)T, E, paso); if (fabs(T) > 0.05) mx.soft = D.fresh = true;                      // cuadro muy largo: no se sabe que paso en el medio, el que sigue trae la velocidad
+        D.Frame(path ? At(tau + T).p : n, (float)T, E, paso); const bool lng = !path && fabs(T) > 0.05; if (lng && !wasLong) mx.soft = D.fresh = true; wasLong = lng;                      // cuadro muy largo: no se sabe que paso en el medio, el que sigue trae la velocidad
         tau += T; pos = n; Zero(); Live(lag ? 0.0f : 1.0f, guardar);
         if (tau > End() + 1.0 / 75.0) Add(n, D.t, false);
         else if (fabs(tau - syT) > 0.25 && tau < End() - 0.3) Sync(n, in, D.t);                                       // andando sobre lo ya recorrido: se controla que coincida y se ajusta el reloj
