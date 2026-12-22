@@ -663,6 +663,7 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
     if (!s_bound || !s_gpu.caps || !s_gpu.pvOk) { s_why[kNoTris]++; MaskWhite(); AmbClear(); return; }
     const UINT pk[4] = { s_bound, s_gpu.pv, kMaxVerts, 0 };
     const bool sun = SunOn(), amb = AmbOn() && s_psoA && s_psoAF && s_psoAF2 && s_ambUAV && s_ambCam12;
+    const int zn = GpuZoneBegin(c, kGzRtPrep);   // (22/12) el perfil de Agustin daba 18 ms en este tramo: se mide aparte lo que se dibuja y lo que se espera al DX12
     // 1) profundidad -> R32F compartida (estado del juego guardado y devuelto)
     { ID3D11RenderTargetView* oRT[8] = {}; ID3D11DepthStencilView* oDS = nullptr; c->OMGetRenderTargets(8, oRT, &oDS);
       UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; D3D11_VIEWPORT ovp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; c->RSGetViewports(&nvp, ovp);
@@ -709,7 +710,9 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
       c->CSSetConstantBuffers(0, 1, &oCB); if (oCB) oCB->Release();
       c->CSSetUnorderedAccessViews(0, 2, oU, keep); for (auto* r : oU) if (r) r->Release();
       if (st) { c->CopySubresourceRegion(st, 0, kStR, 0, 0, s_cnt, 0, nullptr); s_pr[(s_prIx + 3) & 3].people = true; } }
+    GpuZoneEnd(c, zn); const int zt = GpuZoneBegin(c, kGzRtTrace);
     const bool ok = RunTrace(s_bound, vp, sun, amb);
+    GpuZoneEnd(c, zt);
     if (sun) s_maskWhite = false; if (!ok || !sun) MaskWhite();
     if (amb) s_ambZero = false; if (!ok || !amb) AmbClear();
 }

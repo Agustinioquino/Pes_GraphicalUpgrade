@@ -303,7 +303,7 @@ static std::string ModKey(const LiveRes& r, bool& viaLoader) {
 // ---------------------------------------------------------------- consultas de tiempo en la GPU
 static const char* const kZoneName[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo (Present)",
     "desgaste de la cancha (Present)", "pasto (Present)", "caras (Present)", "caras HD (Present)", "aro del Fisico", "copia del cuadro",
-    "menu Insert", "vidrio de menus (Present)", "pelo, pasada propia", "pelo, movimiento" };
+    "menu Insert", "vidrio de menus (Present)", "pelo, pasada propia", "pelo, movimiento", "rayos, preparar", "rayos, trazar y esperar" };
 struct ZoneQ { ID3D11Query* dis = nullptr; ID3D11Query* a = nullptr; ID3D11Query* b = nullptr; std::atomic<int> tag{-1}; int zone = 0; };
 static const int kZoneQ = 96;
 static ZoneQ s_zq[kZoneQ]; static std::atomic<int> s_zqState{0}; static std::mutex s_zqMx;

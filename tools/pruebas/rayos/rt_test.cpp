@@ -20,6 +20,7 @@ namespace fx {
 Config g_cfg; std::mutex g_cfgMutex; DeviceState g_dev; UINT g_bbW = 0, g_bbH = 0;
 static int s_present = 1; static FILE* s_logF = nullptr;
 int PresentNo() { return s_present; }
+int GpuZoneBegin(ID3D11DeviceContext*, int) { return -1; } void GpuZoneEnd(ID3D11DeviceContext*, int) {}
 static double s_clock = 0;   // reloj de mentira a 30 cuadros por segundo: lo que depende del tiempo (la memoria de la luz de ambiente) corre como en el juego
 double Now() { return s_clock; }
 double Real() { static LARGE_INTEGER f, z; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&z); } QueryPerformanceCounter(&t); return (double)(t.QuadPart - z.QuadPart) / (double)f.QuadPart; }
