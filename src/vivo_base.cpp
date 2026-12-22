@@ -93,6 +93,7 @@ int H_cuadro(void (*fn)(void*), void* user) {
 }
 int H_gancho(uint64_t dir, void* detour, void** original) {
     if (!t_actual || !detour || !original) return -1;
+    if (!vivo_plat::ExePermiteGanchos()) return -5;
     if (dir < 0x10000000ull) dir += vivo_plat::ExeBase();
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_ganchos.find(dir);
@@ -124,11 +125,12 @@ void H_filaSet(int f, int c, float v) { vivo_plat::FilaSet(f, c, v); }
 void H_texto(float x, float y, uint32_t col, const char* s) { std::lock_guard<std::mutex> lk(g_dibMx); if (g_dib.size() < 4096) g_dib.push_back({x, y, 0, 0, col, s ? s : "", false}); }
 void H_rect(float x0, float y0, float x1, float y1, uint32_t col) { std::lock_guard<std::mutex> lk(g_dibMx); if (g_dib.size() < 4096) g_dib.push_back({x0, y0, x1, y1, col, "", true}); }
 uint64_t H_nCuadro() { return g_cuadro; }
+int H_modo() { return vivo_plat::Modo(); }
 double H_ahora() { return vivo_plat::Ahora(); }
 
 const VivoHost g_host = {
     VIVO_API_VERSION, (uint32_t)sizeof(VivoHost),
-    H_log, H_estado, H_var, H_cuadro, H_gancho, H_exe, H_dev, H_ctx, H_fila, H_filaSet, H_texto, H_rect, H_nCuadro, H_ahora,
+    H_log, H_estado, H_var, H_cuadro, H_gancho, H_exe, H_dev, H_ctx, H_fila, H_filaSet, H_texto, H_rect, H_nCuadro, H_ahora, H_modo,
 };
 
 // ---------------------------------------------------------------- llamadas protegidas
@@ -203,6 +205,10 @@ void Prender(Modulo* m) {
     t_actual = p;
 }
 
+// online: 2 TEST_ONLINE, 10 y 12 por las dudas (PD_VERSUS, COOP_MATCH: no se sabe si usan red), 24..44 ONLINE_* y MYCLUB*, 49 ONLINE_SETTINGS, 50 ONLINE_EVENT, 54..60 PES_LEAGUE* y MATCHDAY*
+bool EnLinea(int m) { return m == 2 || m == 10 || m == 12 || (m >= 24 && m <= 44) || m == 49 || m == 50 || (m >= 54 && m <= 60); }
+bool g_online = false;
+
 void Mirar(bool forzar, const std::string& solo) {
     for (const std::string& f : vivo_plat::Listar(g_dir, ".dll")) {
         const std::string nombre = f.substr(0, f.size() - 4);
@@ -254,6 +260,16 @@ void Cuadro() {
     g_cuadro++;
     { std::lock_guard<std::mutex> l2(g_dibMx); g_dib.clear(); }   // lo del cuadro anterior que nadie dibujo
     const double t = vivo_plat::Ahora();
+    const bool online = EnLinea(vivo_plat::Modo());
+    if (online != g_online) {
+        g_online = online;
+        vivo_plat::LogLinea(online ? "[vivo] modo online: todos los modulos apagados" : "[vivo] fuera del online: vuelven los modulos");
+        for (auto& up : g_mods) {
+            if (online && up->lib) { Apagar(up.get(), true); up->estado = "en espera (modo online)"; }
+            if (!online && up->estado == "en espera (modo online)") up->mtime = 0;   // se carga de nuevo
+        }
+    }
+    if (g_online) return;
     if (g_pedido.exchange(false)) { const std::string n = g_pedidoNombre; Mirar(true, n); g_ultimaMirada = t; }
     if (t - g_ultimaMirada >= 0.5) { g_ultimaMirada = t; Mirar(false, ""); }
     for (auto& up : g_mods) {
@@ -296,7 +312,7 @@ static std::string Esc(const std::string& s) {
 }
 std::string Json() {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
-    std::string o = "{\"activo\":" + std::string(g_activo ? "1" : "0") + ",\"cuadro\":" + std::to_string(g_cuadro) + ",\"modulos\":[";
+    std::string o = "{\"activo\":" + std::string(g_activo ? "1" : "0") + ",\"modo\":" + std::to_string(vivo_plat::Modo()) + ",\"online\":" + (g_online ? "1" : "0") + ",\"cuadro\":" + std::to_string(g_cuadro) + ",\"modulos\":[";
     bool first = true;
     for (auto& up : g_mods) {
         Modulo* m = up.get(); int ng = 0; for (auto& kv : g_ganchos) if (kv.second.dueno == m && m->prendido) ng++;

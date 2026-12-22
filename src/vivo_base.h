@@ -23,6 +23,8 @@ void*  Device(); void* Contexto();
 float  Fila(int f, int c); void FilaSet(int f, int c, float v);
 void   LogLinea(const char* s);
 double Ahora();
+bool   ExePermiteGanchos();                  // false = exe de otra version: las direcciones no valen
+int    Modo();                               // indice del modo de juego (tabla 0x14350aa70), -1 = sin dato
 bool   RangoDeModulo(void* lib, uint64_t& ini, uint64_t& fin);   // memoria de la DLL cargada (para saber de quien es un fallo)
 }
 

@@ -18,6 +18,8 @@
 #define NOINLINE __attribute__((noinline))
 #endif
 float g_filas[16][4] = {};
+static std::atomic<int> g_modo{8};
+namespace vivo_plat { int Modo() { return g_modo; } bool ExePermiteGanchos() { return true; } }
 static volatile float g_uno = 1.0f;
 NOINLINE float LuzDelSol(float hora) { float l = hora > 6 && hora < 19 ? 1.0f : 0.05f; for (int i = 0; i < 3; i++) l *= g_uno; return l; }
 #ifdef _WIN32
@@ -51,7 +53,8 @@ int main(int, char** argv) {
     while (std::getline(std::cin, l)) {
         while (!l.empty() && (l.back() == '\r' || l.back() == '\n')) l.pop_back();
         if (l == "salir") break;
-        if (l == "ver") { std::lock_guard<std::mutex> lk(mx); printf("R {\"luz\":%.3f,\"texto\":\"%s\",\"cuadro\":%d,\"llamadas\":%llu,\"raras\":%llu,\"vivo\":%s}\n", Luz(12), texto.c_str(), cuadro.load(), (unsigned long long)llamadas.load(), (unsigned long long)raras.load(), vivo::Json().c_str()); }
+        if (l.rfind("modo ", 0) == 0) { g_modo = atoi(l.c_str() + 5); printf("R {}\n"); }
+        else if (l == "ver") { std::lock_guard<std::mutex> lk(mx); printf("R {\"luz\":%.3f,\"texto\":\"%s\",\"cuadro\":%d,\"llamadas\":%llu,\"raras\":%llu,\"vivo\":%s}\n", Luz(12), texto.c_str(), cuadro.load(), (unsigned long long)llamadas.load(), (unsigned long long)raras.load(), vivo::Json().c_str()); }
         else { std::istringstream is(l); std::string h, m, r, q; is >> h >> m >> r >> q; int c = 0; std::string o = vivo::Http(m, r, q, "", c); printf("R %s\n", o.c_str()); }
         fflush(stdout);
     }

@@ -60,6 +60,9 @@ typedef struct VivoHost {
 
     uint64_t (*cuadro)(void);            // numero de cuadro de la base
     double   (*ahora)(void);             // segundos (reloj de alta precision)
+    // modo del juego: 7 menu, 8 amistoso, 9 copa, 13 editar, 18 liga, 19 Liga Master, 20 Ser Leyenda, 52 entrenamiento...
+    // -1 = no se sabe todavia. En los modos online la base apaga todos los modulos y los vuelve a prender al salir.
+    int      (*modo)(void);
 } VivoHost;
 
 typedef struct VivoModulo {

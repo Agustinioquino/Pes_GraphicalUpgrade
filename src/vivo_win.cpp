@@ -7,6 +7,7 @@
 #include "vivo_base.h"
 #include "imgui.h"
 using namespace fx;
+static const DWORD kExeStampVivo = 0x62787C6A;   // PES2021.exe 1.07.02, el mismo sello que camhook.cpp
 
 static std::string U8(const std::wstring& w) {
     if (w.empty()) return "";
@@ -21,6 +22,17 @@ float Fila(int f, int c) { if (f < 0 || f >= kParamCount || c < 0 || c > 3) retu
 void FilaSet(int f, int c, float v) { if (f < 0 || f >= kParamCount || c < 0 || c > 3 || v != v) return; std::lock_guard<std::mutex> lk(g_cfgMutex); g_cfg.live[f][c] = v; }
 void LogLinea(const char* s) { Log("%s", s); }
 double Ahora() { return Now(); }
+static bool ExeConocido() {   // direcciones del exe 1.07.02; con otro exe no hay modo ni ganchos
+    static const bool ok = [] { HMODULE m = GetModuleHandleW(nullptr); auto* nt = (IMAGE_NT_HEADERS64*)((uint8_t*)m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
+        return (uintptr_t)m == 0x140000000ull && nt->FileHeader.TimeDateStamp == kExeStampVivo; }();
+    return ok;
+}
+bool ExePermiteGanchos() { return ExeConocido(); }
+int Modo() {   // singleton [0x143713268] + 0xf0 (memoria modo-de-juego-global)
+    if (!ExeConocido()) return -1;
+    __try { const uint8_t* o = *(const uint8_t* const*)0x143713268ull; if (!o) return -1; const uint32_t i = *(const uint32_t*)(o + 0xf0); return i <= 60 ? (int)i : -1; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
 }
 
 namespace fx {

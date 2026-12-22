@@ -54,6 +54,8 @@ try:
     r, _ = espera(lambda r: 'apagado' in mod(r)['estado']); assert cerca(r['luz'], 1.0); c = r['cuadro']; time.sleep(.3); assert pide('ver')['cuadro'] > c; paso('modulo que lee memoria nula: se apaga, el juego sigue', mod(r)['error'])
     ok, err, _ = compilar(FUENTE); assert ok, err
     espera(lambda r: cerca(r['luz'], .8) and mod(r)['estado'] == 'prendido'); paso('arreglado: vuelve solo')
+    pide('modo 25'); espera(lambda r: cerca(r['luz'], 1.0) and 'online' in mod(r)['estado']); ok, err, _ = compilar(FUENTE.replace('0.80f', '0.70f')); assert ok, err; time.sleep(1.5); assert cerca(pide('ver')['luz'], 1.0)
+    pide('modo 19'); espera(lambda r: cerca(r['luz'], .7)); ok, err, _ = compilar(FUENTE); assert ok, err; espera(lambda r: cerca(r['luz'], .8)); paso('modo online: todo apagado; al salir vuelve (Liga Master incluida)')
     if WIN:
         ok, err, _ = compilar(FUENTE, '-DFALLA_GANCHO'); assert ok, err
         r, _ = espera(lambda r: 'apagado' in mod(r)['estado']); assert cerca(r['luz'], 1.0); c = r['cuadro']; time.sleep(.3); assert pide('ver')['cuadro'] > c; paso('fallo dentro de un gancho, en un hilo del juego: se apaga, el juego sigue')
