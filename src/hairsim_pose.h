@@ -40,7 +40,7 @@ struct Drv {
         E.dt = h; E.zk = 3.0f; E.mem = 0; E.calm = 1; for (int i = 0; i < steps; i++) { E.t = (float)t; paso(E, reset && i == 0); } }
     template <class Env, class F> void Start(const Pose& n, Env E, int steps, F&& paso) { init = fresh = true; last = n; for (int k = 0; k < 3; k++) v[k] = w[k] = 0; act = 0; Settle(E, steps, true, paso); }
     template <class Env, class F> int Frame(const Pose& n, float dt, Env E, F&& paso) {      // dt en segundos del juego; E trae el viento
-        const int ns = std::clamp((int)ceilf(dt * 120.0f - 0.1f), 1, kMaxSteps); const float h = (std::min)(dt / ns, 1.0f / 100.0f);
+        const int ns = std::clamp((int)ceilf(dt * hz - 0.1f), 1, kMaxSteps); const float h = (std::min)(dt / ns, 1.2f / hz);
         float qi[4] = { -last.q[0], -last.q[1], -last.q[2], last.q[3] }, dq[4], r[3], v1[3], w1[3]; QMul(n.q, qi, dq); QLog(dq, r); const float T = h * ns; for (int k = 0; k < 3; k++) { v1[k] = (n.c[k] - last.c[k]) / T; w1[k] = r[k] / T; }
         if (fresh) { fresh = false; memcpy(v, v1, sizeof v); memcpy(w, w1, sizeof w); Settle(E, kSettle2, true, paso); }
         for (int s = 0; s < ns; s++) {
@@ -48,6 +48,7 @@ struct Drv {
             ToHead(z, E.h0); ToHead(a, E.h1); ToHead(b, E.h2); E.dt = h; E.t = (float)t; E.zk = 1; E.mem = 1; act += (Activity(z, a, b, h) - act) * (std::min)(h / 0.5f, 1.0f); E.calm = std::clamp((0.3f - act - wind) / 0.15f, 0.0f, 1.0f);
             paso(E, false); memcpy(v, v1, sizeof v); memcpy(w, w1, sizeof w); t += h; }
         last = n; return ns; }
+    float hz = 120.0f;                                                  // pasos por segundo: de lejos alcanza con 60
     float wind = 0;                                                     // viento en la cabeza / 10 m/s: con viento el peinado no se da por quieto
     static float Activity(const Pose& z, const Pose& a, const Pose& b, float h) {            // aceleracion de la coronilla en g
         const float q[3] = { 0, 0.18f, 0.03f }; float s[3] = {}; const Pose* P[3] = { &z, &a, &b }; const float m[3] = { 1, -2, 1 };

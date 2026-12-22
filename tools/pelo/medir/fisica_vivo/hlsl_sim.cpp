@@ -3,6 +3,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 typedef unsigned int uint;
 struct float2{float x,y;};
 struct float3{ float x,y,z; float3():x(0),y(0),z(0){} float3(float a,float b,float c):x(a),y(b),z(c){} };
@@ -41,6 +42,6 @@ extern "C" void hs_paso(void*h,const HsStrand*S,int Ns,int NC,const float4*nodes
   E.t=t; E.dt=dt; E.zk=zk; E.mem=mem; if(mem)q.act+=(HsActivity(E)-q.act)*std::min(dt/0.5f,1.f); E.calm=sat_((0.3f-q.act)/0.15f); paso(q,S,Ns,NC,nodes,E,reset!=0); }
 // como en el juego: una pose de la cabeza por cuadro (hairsim_pose.h); reset = arranque con esa cantidad de pasos
 extern "C" int hs_cuadro(void*h,const HsStrand*S,int Ns,int NC,const float4*nodes,const float*m,const float*w,float dt,int reset){ Sim&q=*(Sim*)h; hsp::Pose P; hsp::QFromM(m,P.q); for(int k=0;k<3;k++)P.c[k]=m[9+k]+hsp::kPiv[k];
-  HsEnv E=aire(w); auto f=[&](const HsEnv&e,bool r){paso(q,S,Ns,NC,nodes,e,r);}; q.d.wind=(w[0]+0.3f*w[1])/10; if(reset){q.d.t=0; q.d.Start(P,E,reset,f); return reset;} int j=q.d.Jump(P); int n=q.d.Frame(P,dt,E,f); return j?-n:n; }
+  HsEnv E=aire(w); auto f=[&](const HsEnv&e,bool r){paso(q,S,Ns,NC,nodes,e,r);}; q.d.wind=(w[0]+0.3f*w[1])/10; if(const char*z=getenv("HZ"))q.d.hz=atof(z); if(reset){q.d.t=0; q.d.Start(P,E,reset,f); return reset;} int j=q.d.Jump(P); int n=q.d.Frame(P,dt,E,f); return j?-n:n; }
 extern "C" void hs_puntas(void*h,const HsStrand*S,int Ns,const float4*nodes,float3*out){ Sim&q=*(Sim*)h;
   for(int i=0;i<Ns;i++){ float3 c,X=nodes[S[i].first].xyz; for(uint j=0;j+1<S[i].n;j++){float3 d=nodes[S[i].first+j+1].xyz-nodes[S[i].first+j].xyz; HsState&s=q.s[S[i].first+j]; c=c+s.th; X=X+HsRod(c,d)*(1+s.ex);} out[i]=X; } }

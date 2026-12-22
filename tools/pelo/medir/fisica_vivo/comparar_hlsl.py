@@ -4,11 +4,14 @@ import os,sys,ctypes as C,numpy as np,time
 d=sys.argv[1]; J=np.load((sys.argv[2] if len(sys.argv)>2 else d)+'/juego.npz'); H,P=J['hebras'],np.ascontiguousarray(J['nodos'],np.float32); q=np.load(d+'/const.npz'); L=C.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)),'hlsl_sim.so')); L.hs_crear.restype=C.c_void_p
 assert H.itemsize==112 and L.hs_tam()==112064; f=C.c_float; vp=lambda a:a.ctypes.data_as(C.c_void_p); h=C.c_void_p(L.hs_crear(len(P))); ca=int(os.environ.get('CADA','1')); SEL=np.flatnonzero(H['cid']%ca==0); H=H[SEL].copy(); Ns=len(H); NC=int(H['cid'].max())+1; Ref=np.load(d+'/frames.npy',mmap_mode='r'); mt=q['mats'].astype(np.float32); DT=1/120; W=[float(x) for x in os.environ.get('VIENTO','2,4,1').split(',')]
 def paso(i,zk,mem,reset=0):
-    m=np.ascontiguousarray(mt[i+1:i+4]); t=i*DT; a=np.radians(-60+25*np.sin(2*np.pi*t/7)); w=np.array(W+[np.sin(a),0.06,np.cos(a)],np.float32); L.hs_paso(h,vp(H),Ns,NC,vp(P),vp(m),vp(w),f(t),f(DT),f(zk),mem,reset)
+    m=np.ascontiguousarray(mt[i+1:i+4]); t=i*DT; w=viento(t); L.hs_paso(h,vp(H),Ns,NC,vp(P),vp(m),vp(w),f(t),f(DT),f(zk),mem,reset)
 FPS=float(os.environ.get('FPS','0')); IR=float(os.environ.get('IRREG','0')); saltos=0; rg=np.random.default_rng(1)
 def pose(t):                        # mats[k] = cabeza en (k - 2) / 120 s
     u=t/DT+2; k=min(int(u),len(mt)-2); a=u-k; m=mt[k]*(1-a)+mt[k+1]*a; R=m[:9].reshape(3,3); U,_,V=np.linalg.svd(R); return np.ascontiguousarray(np.r_[(U@V).ravel(),m[9:]].astype(np.float32))
-def viento(t): a=np.radians(-60+25*np.sin(2*np.pi*t/7)); return np.array(W+[np.sin(a),0.06,np.cos(a)],np.float32)
+if os.environ.get('VIENTO37'): sys.path.insert(0,os.environ.get('CODIGO','.')); import viento37
+def viento(t):                      # VIENTO37=1: la prueba de viento por etapas
+    if os.environ.get('VIENTO37'): a=np.radians(viento37.direccion(t)); v=viento37.vel(t); return np.array([0.75*v,0.5*v,1,np.sin(a),0.06,np.cos(a)],np.float32)
+    a=np.radians(-60+25*np.sin(2*np.pi*t/7)); return np.array(W+[np.sin(a),0.06,np.cos(a)],np.float32)
 if FPS: L.hs_cuadro(h,vp(H),Ns,NC,vp(P),vp(pose(0)),vp(viento(0)),f(0),int(os.environ.get('ARRANQUE','8'))); tg=0.0
 else:
     for k in range(90): paso(2,3.0,0,int(k==0))

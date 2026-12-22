@@ -129,6 +129,7 @@ void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, doub
     // viento unico a la altura de la cabeza (como el resorte de las tarjetas)
     SimEnv E; if (g_windNow.on) { const float k = std::clamp(g_cfg.live[24][0] > 0.0f ? g_cfg.live[24][0] / 0.6f : 1.0f, 0.0f, 3.0f), a = g_windNow.dirDeg * 0.0174533f; E.wbase = (std::min)(g_windNow.speed * WindHeightK(g_windHeight, 1.75f) * sqrtf(k), 14.0f); E.wdir = { cosf(a), 0.0f, sinf(a) }; } else E.wdir = { 1, 0, 0 };
     s_drv.wind = E.wbase / 10.0f;
+    { const float mm = HeadStrandMmPx(); s_drv.hz = mm > 1.5f ? 60.0f : 120.0f; }                  // de lejos (mas de 1.5 mm por pixel) la mitad de pasos: medido, la punta cambia 0.5 mm (mediana), 2.3 mm (p95)
     const double dt = clk - s_clock; const bool moved = P->frame != s_poseFrame && dt > 1e-5;
     const bool start = !s_on || !s_drv.init || P->skel != s_skel || dt < 0.0 || dt > 0.5 || (moved && s_drv.Jump(n));
     if (!start && !moved && s_still) return;                                                  // pausa: se publica una vez mas (vector de movimiento en cero) y despues nada
