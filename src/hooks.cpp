@@ -2115,26 +2115,22 @@ void ShadowCasterLogPresent() {
         f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23], f[24], f[25], f[26], f[27], f[28], f[29], f[30], f[31],
         f[32], f[33], f[34], f[35], f[36], f[37], f[38], f[39], f[40], f[41], f[42], f[43], f[44], f[45], f[46], f[47]);
 }
-// (19/12 kwjiz1, rehecho 22/12 tc7k1c) PUENTE DX12 (rtshadow.cpp, fila 800): el mismo dibujo de la pasada de sombras otra vez, con un GS de
-// salida de vertices armado con el bytecode del VS que esta puesto (passthrough de D3D11), sin rasterizar. El b2 del juego queda puesto: sale el
-// recorte de la cascada (ya animado, con viento y ropa) y pes_rt_pack_cs lo lleva al mundo. Cada malla va entera si su persona entro entre las
-// mas cercanas; si no, solo su primer triangulo cada 8 cuadros, para saber donde esta. Solo listas de triangulos (las de 3 puntos de control van
-// como lista; con HS / DS o un GS puesto no se captura). Se saltea el pelo: tarjetas (PS de sombra 213f9f12, daria sombras de placas) y hebras
-static std::mutex s_rtGsMx; static std::unordered_map<uint64_t, ID3D11GeometryShader*> s_rtGs;   // por hash del VS (+1 si es nuestro reemplazo)
-static ID3D11GeometryShader* RtShadowGSFor(const ShaderEntry* vs) {
-    if (!vs || !g_dev.dev) return nullptr;
+// (19/12 kwjiz1, rehecho 22/12 tc7k1c) PUENTE DX12 (rtshadow.cpp, fila 800): el mismo dibujo de la pasada de sombras otra vez, con un GS que devuelve
+// cada triangulo (ya animado, con viento y ropa) al mundo con el b2 del juego y deja pasar solo los de las personas elegidas (pes_rt_gs.hlsli). Cada
+// 5 cuadros sale tambien el primer triangulo de todos los dibujos, para saber donde esta cada uno. Solo listas de triangulos (las de 3 puntos de
+// control van como lista; con HS / DS o un GS puesto no se captura). Se saltea el pelo: tarjetas (PS de sombra 213f9f12, daria sombras de placas) y hebras
+static std::mutex s_rtGsMx; static std::unordered_map<uint64_t, int> s_rtLay;   // como sale la posicion de cada VS, por hash (+1 si es nuestro reemplazo)
+static int RtShadowLayoutOf(const ShaderEntry* vs) {
+    if (!vs) return -1;
     const bool repl = vs->repl && !g_cfg.bypass;
     const uint64_t key = vs->hash ^ (repl ? 0x9e3779b97f4a7c15ULL : 0);
-    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtGs.find(key); if (it != s_rtGs.end()) return it->second; }
-    ID3D11GeometryShader* gs = nullptr;
-    const D3D11_SO_DECLARATION_ENTRY e = { 0, "SV_Position", 0, 0, 4, 0 }; const UINT stride = 16;
-    HRESULT hr = E_FAIL;
-    if (repl) { if (ID3DBlob* b = CompileFile(vs->hash, "vs", "vs_5_0")) { hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(b->GetBufferPointer(), b->GetBufferSize(), &e, 1, &stride, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &gs); b->Release(); } }
-    else if (vs->code && !vs->code->empty()) hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(vs->code->data(), vs->code->size(), &e, 1, &stride, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &gs);
-    if (FAILED(hr)) gs = nullptr;
-    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtGs.find(key); if (it != s_rtGs.end()) { if (gs) gs->Release(); return it->second; } s_rtGs[key] = gs; }
-    Log("rayos: salida de vertices para el VS %016llx%s: %s (0x%08x)", (unsigned long long)vs->hash, repl ? " (reemplazo)" : "", gs ? "lista" : "NO se pudo (no se captura ese dibujo)", (unsigned)hr);
-    return gs;
+    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtLay.find(key); if (it != s_rtLay.end()) return it->second; }
+    int lay = -1;
+    if (repl) { if (ID3DBlob* b = CompileFile(vs->hash, "vs", "vs_5_0")) { lay = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b->Release(); } }
+    else if (vs->code && !vs->code->empty()) lay = RtShadowLayout(vs->code->data(), vs->code->size());
+    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtLay.find(key); if (it != s_rtLay.end()) return it->second; s_rtLay[key] = lay; }
+    Log("rayos: VS de sombra %016llx%s: %s", (unsigned long long)vs->hash, repl ? " (reemplazo)" : "", lay == 0 ? "solo la posicion" : lay == 1 ? "TEXCOORD0 y la posicion" : "sale de otra forma, no se captura");
+    return lay;
 }
 template<int V, class F> static void RtShadowTry(ID3D11DeviceContext* c, bool indexed, UINT perInst, UINT inst, UINT start, INT base, F draw) {   // draw(indices, instancias)
     if (!RtShadowCaptureOn()) return;
@@ -2147,21 +2143,18 @@ template<int V, class F> static void RtShadowTry(ID3D11DeviceContext* c, bool in
     { ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
       const bool busy = hs || g0; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { RtShadowNoteSkip(2); return; } }
     const UINT outV = (perInst / 3) * 3 * (inst ? inst : 1); if (!outV) return;
-    ID3D11GeometryShader* gs = RtShadowGSFor(cs.vs); if (!gs) { RtShadowNoteSkip(3); return; }
-    // clave de la malla: sus indices (o vertices) y los huesos (b6 distingue a dos jugadores con el mismo modelo)
+    const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { RtShadowNoteSkip(3); return; }
+    // clave del MODELO: sus indices (o vertices). Sin los huesos: el juego los pone cada cuadro en otro buffer (partido 22/12 19:28)
     uint64_t key = 0; { ID3D11Buffer* b = nullptr; UINT o = 0, st = 0; DXGI_FORMAT f; if (indexed) c->IAGetIndexBuffer(&b, &f, &o); else c->IAGetVertexBuffers(0, 1, &b, &st, &o);
       auto mix = [&](uint64_t x) { key = (key ^ x) * 0x9E3779B97F4A7C15ull; key ^= key >> 29; };
-      mix((uint64_t)(uintptr_t)b); if (b) b->Release(); mix(((uint64_t)perInst << 32) | (start + o)); mix((uint64_t)(uint32_t)base);
-      ID3D11Buffer* b6 = nullptr; UINT fc = 0, nc = 0; ID3D11DeviceContext1* c1 = nullptr;
-      if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) { c1->VSGetConstantBuffers1(6, 1, &b6, &fc, &nc); c1->Release(); } else c->VSGetConstantBuffers(6, 1, &b6);
-      mix((uint64_t)(uintptr_t)b6 ^ ((uint64_t)fc << 48)); if (b6) b6->Release(); }
-    ID3D11Buffer* so = nullptr; UINT off = 0; const int what = RtShadowWant(c, key, cas, outV, &so, &off);
+      mix((uint64_t)(uintptr_t)b); if (b) b->Release(); mix(((uint64_t)perInst << 32) | (start + o)); mix((uint64_t)(uint32_t)base); }
+    RtTake t; const int what = RtShadowWant(c, key, cas, outV, lay, t);
     if (!what) return;
     ID3D11DomainShader* oldDS = nullptr; c->DSGetShader(&oldDS, nullptr, nullptr);
-    c->GSSetShader(gs, nullptr, 0); if (oldDS) c->DSSetShader(nullptr, nullptr, 0);
+    if (oldDS) c->DSSetShader(nullptr, nullptr, 0);
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    c->SOSetTargets(1, &so, &off);
-    if (what == 1) draw((perInst / 3) * 3, inst ? inst : 1); else draw(3u, 1u);
+    if (what & 1) { const UINT add = (UINT)-1; c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &add); draw((perInst / 3) * 3, inst ? inst : 1); }   // -1 = sigue donde quedo
+    if (what & 2) { c->GSSetShader(t.gsP, nullptr, 0); c->SOSetTargets(1, &t.probe, &t.off); draw(3u, 1u); }
     { ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); }
     c->GSSetShader(nullptr, nullptr, 0); if (oldDS) { c->DSSetShader(oldDS, nullptr, 0); oldDS->Release(); }
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(topo);

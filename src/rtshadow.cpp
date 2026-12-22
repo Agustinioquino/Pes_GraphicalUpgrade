@@ -22,8 +22,11 @@
 //     la LUZ: el b2 propio con "identidad" daba puntos en la vista de la luz, no en el mundo (los rayos chocaban contra gente corrida de lugar).
 //     Ahora se captura el recorte de la cascada con el b2 del juego puesto y se vuelve al mundo con la inversa de su m_projectionView, copiada en
 //     la misma lista (pes_rt_pack_cs). De ahi sale tambien el sol del cuadro (la vista de la luz), sin mezclar cbuffers de cuadros distintos.
-//   - LOS CERCANOS: cada malla se conoce por su clave (indices + huesos b6). Las que no entran mandan solo su primer triangulo cada 8
-//     cuadros (posicion en el mundo); en el Present se agrupan por persona y entran las personas mas cercanas a la camara, con histeresis.
+//   - LOS CERCANOS: primero cada malla se conocia por su clave (indices + huesos b6) y se elegia por clave. En el partido (22/12 19:28) el juego pone
+//     los huesos cada cuadro en otro buffer: cada malla parecia nueva, entraban de 1 a 28 mallas distintas por cuadro y un tercio de los cuadros
+//     sin ninguna. Ahora NADA depende de reconocer un dibujo: cada 5 cuadros se lee donde esta el primer triangulo de cada dibujo, con eso se
+//     arma la lista de personas (lugar y velocidad) y un GS (pes_rt_gs.hlsli) deja pasar solo los triangulos que estan al lado de las elegidas,
+//     todos seguidos en un buffer. La CPU solo descarta los modelos (sin huesos) que no usa ninguna persona elegida.
 //   - SOLO DONDE SE NOTA: con la camara abierta (jugadores de menos de ~130 pixeles) no se captura ni se traza; entra de a poco al acercarse.
 //   - SIN VIBRACION: un rayo fijo por pixel al centro del sol y la penumbra por filtro segun la distancia al que tapa (pes_rtfilter_cs).
 //   800 (ini): x = 1 prende, y fuerza 0 = 1, z = 1 vista de prueba (solo los rayos), w miles de triangulos 0 = 300 (max 300)
@@ -58,9 +61,10 @@ namespace fx {
 static const int kRowUser = 800, kRowInfo = 801, kRowAmb = 808, kRowAmbInfo = 809;
 static const UINT kSceneBytes = 512;                 // copia del b2 de la pasada del sol al principio del buffer de geometria
 static const UINT kMaxVerts = 900000;                // 300 000 triangulos (unas 6 personas a ~50 mil cada una)
-static const UINT kSoVerts = kMaxVerts + kMaxVerts / 3;   // anillo de la salida de vertices (19 MB). Entre cuadros no se pisa: la placa escribe el cuadro N + 1 despues de trazar el N
-static const UINT kProbeN = 1024;                    // primeros triangulos de las mallas que no entran (3 vertices cada uno)
-static const UINT kMaxRanges = 256;                  // mallas por trazado
+static const UINT kGsMax = 9000000;                   // vertices por cuadro que pueden pasar por el GS (freno: nunca mas de 3 millones de triangulos)
+static const UINT kProbeN = 2048;                    // primeros triangulos de los dibujos (3 vertices cada uno)
+static const UINT kZeroBytes = 1u << 20;             // buffer de ceros para vaciar la salida de vertices
+static const int kPeopleMax = 32;                    // personas en la lista del GS (igual que en pes_rt_gs.hlsli)
 static const UINT kPvSlots = 64;                     // matrices de cascada copiadas (una por lista y cascada; anillo)
 static const float kPxOff = 130.0f, kPxOn = 200.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
 static const UINT kAllocs = 3;                       // cuadros en vuelo del D3D12
@@ -69,12 +73,14 @@ static const float kAmbLen = 3.0f;                   // largo de los rayos de am
 static const float kSunConeTan = 0.0047f;            // radio angular del sol 0.27 grados
 
 struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; };
-struct RtRange { UINT off, verts, pv; uint64_t key; };
-struct RtProbe { UINT slot, pv; uint64_t key; };
+struct RtProbe { UINT slot, pv, verts; int cas; uint64_t key; };
 // lo que grabo un contexto (o una lista terminada, o lo que ya ejecuto el inmediato en este cuadro)
-struct RtRec { std::vector<RtRange> r; std::vector<RtProbe> p; bool scene = false, sun = false; int pvCas = -1; const void* pvB = nullptr; UINT pvOff = 0, pv = 0; ID3D11ShaderResourceView* depth = nullptr; D3D11_VIEWPORT vp{}; UINT w = 0, h = 0;
-    bool Empty() const { return r.empty() && p.empty() && !scene && !sun; } };
-struct RtKey { float pos[3] = {}; int posF = -100000, last = -100000, probeF = -100000, cas = -1; UINT verts = 0; bool sel = false; };
+struct RtRec { std::vector<RtProbe> p; int calls[3] = {}, caps = 0, sample = -1; bool scene = false, sun = false, pvOk = false; int pvCas = -1; const void* pvB = nullptr; UINT pvOff = 0, pv = 0; ID3D11ShaderResourceView* depth = nullptr; D3D11_VIEWPORT vp{}; UINT w = 0, h = 0;
+    bool Empty() const { return p.empty() && !caps && !calls[0] && !calls[1] && !calls[2] && !scene && !sun; }
+    void Add(const RtRec& r) { p.insert(p.end(), r.p.begin(), r.p.end()); for (int i = 0; i < 3; i++) calls[i] += r.calls[i]; caps += r.caps; scene |= r.scene; if (r.pvOk) { pvOk = true; pv = r.pv; } } };
+struct RtSamp { float p[3]; uint64_t key; UINT verts; };                                    // donde esta un dibujo
+struct RtCasSamp { std::vector<RtSamp> v; int frame = -100000; float pv[16] = {}; };         // la ultima lectura completa de cada cascada
+struct RtPerson { float p[3] = {}, v[3] = {}, d = 0; UINT verts[3] = {}, n[3] = {}; int cas = 0, f = 0; unsigned mask = 0; bool in = false; };   // v en metros por cuadro; mask = cascadas de las que se toma
 
 // ---- estado D3D12 (lo usa solo el hilo de dibujo del juego: la pasada del sol en el inmediato o el Present)
 static std::atomic<bool> s_failed{false};
@@ -118,8 +124,10 @@ static std::mutex s_gbMx; static ID3D11Resource* s_gbRes[4] = {}; static int s_a
 static double s_msAmbAcc = 0; static int s_msAmbN = 0; static float s_msAmb = 0; static unsigned s_ambRuns = 0, s_ambLog = 0; static bool s_albUsed = false;
 static ID3D12Resource* s_raw12 = nullptr;    // RGBA16F: visibilidad, distancia al que tapa, 1 / z, radio de penumbra en pixeles (solo D3D12)
 // ---- D3D11 propio
-static ID3D11Buffer* s_so = nullptr;        // destino de la salida de vertices (kSoVerts x 16), en el recorte de la cascada
-static ID3D11Buffer* s_probe = nullptr;     // primeros triangulos (kProbeN x 48)
+static ID3D11Buffer* s_so = nullptr;        // triangulos elegidos, en el mundo y seguidos (kMaxVerts x 16)
+static ID3D11Buffer* s_zero = nullptr; static ID3D11Buffer* s_ppl[3] = {}; static ID3D11GeometryShader* s_gs[2][2] = {};   // ceros; personas por cascada; GS [solo posicion][con TEXCOORD0]
+static ID3D11VertexShader* s_rstVS = nullptr; static ID3D11GeometryShader* s_rstGS = nullptr; static ID3D11Buffer* s_cnt = nullptr; static ID3D11UnorderedAccessView* s_cntUAV = nullptr;
+static ID3D11Buffer* s_probe = nullptr;     // primeros triangulos (kProbeN x 48), en el mundo
 static ID3D11Buffer* s_probeSt[4] = {};     // lectura de las posiciones, sin esperar a la placa
 static ID3D11Buffer* s_scene = nullptr; static ID3D11ShaderResourceView* s_sceneSRV = nullptr;   // copia del b2 del G-buffer (m_projectionView) del cuadro
 static ID3D11Buffer* s_pv = nullptr; static ID3D11ShaderResourceView* s_pvSRV = nullptr;         // kPvSlots x 128 bytes: m_projectionView y m_view de cada cascada
@@ -130,18 +138,20 @@ static ID3D11RasterizerState* s_rs = nullptr; static ID3D11DepthStencilState* s_
 static std::mutex s_mx;                     // s_rec, s_lists, s_keys, anillo
 static std::unordered_map<ID3D11DeviceContext*, RtRec> s_rec;
 static std::unordered_map<ID3D11CommandList*, RtRec> s_lists;
-static std::unordered_map<uint64_t, RtKey> s_keys;
-static UINT s_soHead = 0, s_soSince = 0, s_probeHead = 0, s_pvHead = 0; static bool s_all = false; static int s_selN = 0, s_people = 0; static UINT s_needVerts = 0; static float s_farSel = 0;
+static std::unordered_map<uint64_t, unsigned> s_geo;   // por modelo (indices, sin huesos): en que cascadas lo usa una persona elegida. Si no esta, no se sabe: se captura
+static UINT s_gsSince = 0, s_gsLast = 0, s_probeHead = 0, s_probeSince = 0, s_pvHead = 0; static bool s_all = false, s_want = true, s_sel = false; static int s_selN = 0, s_people = 0; static UINT s_needVerts = 0; static float s_farSel = 0;
+static RtCasSamp s_samp[3]; static std::vector<RtPerson> s_ppls; static int s_sampAsk = -100000, s_cutF = -100000;   // solo el hilo del inmediato
+static UINT s_bound = 0, s_expect = 0, s_count = 0, s_cntMin = ~0u, s_cntMax = 0; static bool s_dirty = true; static unsigned s_totEmpty = 0; static int s_empty = 0, s_samples = 0, s_casN[3] = {};
 static std::mutex s_scrMx;                  // recursos de pantalla (EnsureScreen contra el trazado)
 static RtRec s_gpu;                         // solo el hilo del inmediato: lo ejecutado desde el ultimo trazado / Present
 static bool s_traced = false, s_maskWhite = false;
-// lectura: primeros triangulos | primer vertice de cada malla entera | matrices de cascada | b2 del G-buffer
-static const UINT kStR = kProbeN * 3 * kStride, kStPv = kStR + kMaxRanges * kStride, kStScene = kStPv + kPvSlots * 128, kStBytes = kStScene + 512;
-struct ProbeRead { std::vector<RtProbe> p; std::vector<RtRange> r; float h = 0; int frame = -1; };
+// lectura: primeros triangulos | cuantos vertices entraron | matrices de cascada | b2 del G-buffer
+static const UINT kStR = kProbeN * 3 * kStride, kStPv = kStR + 16, kStScene = kStPv + kPvSlots * 128, kStBytes = kStScene + 512;
+struct ProbeRead { std::vector<RtProbe> p; int calls[3] = {}; bool people = false; float h = 0; int frame = -1; };
 static ProbeRead s_pr[4]; static int s_prIx = 0;
 static std::atomic<int> s_overflow{0}, s_skip[4];
 enum { kFar = 0, kNoScene, kNoTris, kNoScreen, kSameList, kLate, kWhyN };
-static int s_why[kWhyN] = {}; static int s_presents = 0; static unsigned s_totFrames = 0, s_totWhy[4] = {}; static std::string s_failTxt; static UINT s_lastRanges = 0;
+static int s_why[kWhyN] = {}; static int s_presents = 0; static unsigned s_totFrames = 0, s_totWhy[4] = {}; static std::string s_failTxt;
 static int s_mode = 0;
 static std::atomic<int> s_sunSeen{-100000};             // ultimo cuadro con pasada del sol: sin sol no se captura nada
 static float s_eye[3] = {}, s_eyeL[3] = {}, s_fwd[4] = {}, s_pxScale = 0; static bool s_eyeOk = false;   // camara de hace 1 a 3 cuadros (solo para elegir)
@@ -314,16 +324,27 @@ static bool InitD3D12() {
     if (FAILED(s_d12->CreateQueryHeap(&qh, __uuidof(ID3D12QueryHeap), (void**)&s_qheap))) s_qheap = nullptr;
     s_qread = MakeBuffer(kAllocs * 3 * sizeof(UINT64), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
     // D3D11 propio: destino de la salida de vertices, matrices de cascada, copia de profundidad
-    D3D11_BUFFER_DESC bd{}; bd.ByteWidth = kSoVerts * kStride; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_STREAM_OUTPUT;
+    D3D11_BUFFER_DESC bd{}; bd.ByteWidth = kMaxVerts * kStride; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_STREAM_OUTPUT;
     bd.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_SHADER_RESOURCE;   // (19/12 b) + lectura del empaquetador
     if (FAILED(hr = g_dev.dev->CreateBuffer(&bd, nullptr, &s_so))) { Fail("buffer de salida de vertices", hr); return false; }
-    { D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; sv.Buffer.FirstElement = 0; sv.Buffer.NumElements = kSoVerts;
+    { D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; sv.Buffer.FirstElement = 0; sv.Buffer.NumElements = kMaxVerts;
       if (FAILED(hr = g_dev.dev->CreateShaderResourceView(s_so, &sv, &s_soSRV))) { Fail("vista del buffer de salida de vertices", hr); return false; }
-      D3D11_BUFFER_DESC pc{}; pc.ByteWidth = 16 + kMaxRanges * 16; pc.Usage = D3D11_USAGE_DEFAULT; pc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+      D3D11_BUFFER_DESC pc{}; pc.ByteWidth = 16; pc.Usage = D3D11_USAGE_DEFAULT; pc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&pc, nullptr, &s_packCB))) { Fail("cbuffer del empaquetador", hr); return false; }
       ID3DBlob* cb = CompileNamedShader(L"pes_rt_pack_cs.hlsl", "cs_5_0");
       if (cb) { g_dev.dev->CreateComputeShader(cb->GetBufferPointer(), cb->GetBufferSize(), nullptr, &s_packCS); cb->Release(); }
-      if (!s_packCS) { Fail("pes_rt_pack_cs no compilo", E_FAIL); return false; } }
+      if (!s_packCS) { Fail("pes_rt_pack_cs no compilo", E_FAIL); return false; }
+      // cuantos vertices entraron, ceros, personas y los GS
+      D3D11_BUFFER_DESC cb1{}; cb1.ByteWidth = 16; cb1.Usage = D3D11_USAGE_DEFAULT; cb1.BindFlags = D3D11_BIND_UNORDERED_ACCESS; D3D11_UNORDERED_ACCESS_VIEW_DESC ud{}; ud.Format = DXGI_FORMAT_R32_UINT; ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; ud.Buffer.NumElements = 4;
+      if (FAILED(hr = g_dev.dev->CreateBuffer(&cb1, nullptr, &s_cnt)) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_cnt, &ud, &s_cntUAV))) { Fail("cuenta de vertices", hr); return false; }
+      std::vector<uint8_t> z(kZeroBytes, 0); D3D11_SUBRESOURCE_DATA zd{}; zd.pSysMem = z.data(); D3D11_BUFFER_DESC zb{}; zb.ByteWidth = kZeroBytes; zb.Usage = D3D11_USAGE_IMMUTABLE; zb.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+      if (FAILED(hr = g_dev.dev->CreateBuffer(&zb, &zd, &s_zero))) { Fail("buffer de ceros", hr); return false; }
+      pc.ByteWidth = 16 + kPeopleMax * 16; for (auto*& b : s_ppl) if (FAILED(hr = g_dev.dev->CreateBuffer(&pc, &zd, &b))) { Fail("cbuffer de las personas", hr); return false; }
+      static const wchar_t* kGs[2][2] = { { L"pes_rt_gse0.hlsl", L"pes_rt_gse1.hlsl" }, { L"pes_rt_gsp0.hlsl", L"pes_rt_gsp1.hlsl" } }; const D3D11_SO_DECLARATION_ENTRY so = { 0, "WPOS", 0, 0, 4, 0 }; const UINT st = kStride;
+      for (int i = 0; i < 4; i++) if (ID3DBlob* g = CompileNamedShader(kGs[i >> 1][i & 1], "gs_5_0")) { hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(g->GetBufferPointer(), g->GetBufferSize(), &so, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &s_gs[i >> 1][i & 1]); g->Release(); if (FAILED(hr)) break; }
+      if (ID3DBlob* v = CompileNamedShader(L"pes_rt_reset_vs.hlsl", "vs_5_0")) { g_dev.dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &s_rstVS);
+          g_dev.dev->CreateGeometryShaderWithStreamOutput(v->GetBufferPointer(), v->GetBufferSize(), &so, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &s_rstGS); v->Release(); }
+      if (!s_gs[0][0] || !s_gs[0][1] || !s_gs[1][0] || !s_gs[1][1] || !s_rstVS || !s_rstGS) { Fail("los GS de los rayos (pes_rt_gs*.hlsl, pes_rt_reset_vs) no se pudieron armar", hr); return false; } }
     // primeros triangulos (posicion de las mallas que no entran) y sus copias de lectura; b2 del G-buffer
     { D3D11_BUFFER_DESC pb1{}; pb1.ByteWidth = kProbeN * 3 * kStride; pb1.Usage = D3D11_USAGE_DEFAULT; pb1.BindFlags = D3D11_BIND_STREAM_OUTPUT;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&pb1, nullptr, &s_probe))) { Fail("buffer de posiciones", hr); return false; }
@@ -519,7 +540,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     c4->Release();
     s_allocFv[ix] = vOut;
     if (s_d12->GetDeviceRemovedReason() != S_OK) { Fail("el dispositivo D3D12 se cayo", s_d12->GetDeviceRemovedReason()); return false; }
-    s_lastTris = tris; s_runs++; if (amb) s_ambRuns++;
+    s_runs++; if (amb) s_ambRuns++;
     return true;
 }
 
@@ -530,43 +551,47 @@ bool RtShadowCaptureOn() { return On() && s_ready && !FreeSun() && PresentNo() -
 void RtShadowNoteSkip(int why) { if (why >= 0 && why < 4) s_skip[why].fetch_add(1, std::memory_order_relaxed); }
 static RtRec& RecOf(ID3D11DeviceContext* c) { return c == g_dev.imm ? s_gpu : s_rec[c]; }   // con s_mx tomado
 
-// que hacer con esta malla: 0 nada, 1 entera (con su lugar en el anillo), 2 solo el primer triangulo (para saber donde esta)
-int RtShadowWant(ID3D11DeviceContext* c, uint64_t key, int cas, UINT verts, ID3D11Buffer** so, UINT* offBytes) {
-    if (!s_so || !s_pv || !verts) return 0;
-    const int now = PresentNo(); int what = 0; UINT copyPv = kPvSlots;
-    ID3D11Buffer* b = nullptr; UINT first = 0, num = 0;
+// como sale la posicion del VS (tabla OSGN del bytecode): 0 = sola en o0, 1 = con TEXCOORD0.xy en o0 y la posicion en o1, -1 = otra cosa
+int RtShadowLayout(const void* code, size_t n) {
+    const uint8_t* b = (const uint8_t*)code; auto u = [&](size_t o) { uint32_t v = 0; if (o + 4 <= n) memcpy(&v, b + o, 4); return v; };
+    if (!b || n < 36 || u(0) != 0x43425844u) return -1;   // DXBC
+    for (uint32_t i = 0, k = u(28); i < k && i < 32; i++) { const size_t c = u(32 + i * 4); if (u(c) != 0x4e47534fu) continue;   // OSGN
+        int reg = -1; bool tex = false; const size_t d = c + 8; const uint32_t m = u(d);
+        for (uint32_t e = 0; e < m && e < 32; e++) { const size_t o = d + 8 + e * 24; const uint32_t r = u(o + 16), mask = u(o + 20) & 15u; const size_t nm = d + u(o); const char* s = nm + 9 <= n ? (const char*)b + nm : "";
+            if (u(o + 8) == 1) reg = (int)r; else if (r == 0 && mask == 3u && u(o + 4) == 0 && !_strnicmp(s, "TEXCOORD", 9)) tex = true; }
+        return reg == 0 ? 0 : reg == 1 && tex ? 1 : -1; }
+    return -1;
+}
+// que hacer con este dibujo de la pasada de sombras. bit 0: entero, por el GS que elige (t.gs, sigue donde quedo t.so); bit 1: su primer triangulo,
+// para saber donde esta (t.gsP, t.probe desde t.off). Deja puestos b10 y b11 del GS. key = el modelo, SIN los huesos (cambian de buffer cada cuadro)
+int RtShadowWant(ID3D11DeviceContext* c, uint64_t key, int cas, UINT verts, int layout, RtTake& t) {
+    if (!s_so || !s_pv || !verts || cas < 0 || cas > 2 || layout < 0 || layout > 1) return 0;
+    UINT copyPv = kPvSlots; ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; bool cap = false, probe = false;
     { std::lock_guard<std::mutex> lk(s_mx);
-      RtKey& e = s_keys[key];
-      // la misma malla se dibuja en varias cascadas: vale una sola (la primera en que aparecio, mientras siga ahi)
-      if (e.cas != cas) { if (e.cas >= 0 && now - e.last <= 2) return 0; e.cas = cas; }
-      e.last = now; e.verts = verts;
-      const bool full = s_k > 0.0f && (s_all || e.sel) && verts <= kMaxVerts;
-      if (!full && now - e.probeF < (e.posF < 0 ? 4 : 8)) return 0;
-      if (full && s_soSince + verts > kMaxVerts * 2) { s_overflow.fetch_add(1, std::memory_order_relaxed); return 0; }
+      RtRec& r = RecOf(c); if (r.sample < 0) r.sample = s_want ? 1 : 0;   // una lista mide todos sus dibujos o ninguno
+      r.calls[cas]++; probe = r.sample == 1 && s_probeSince < kProbeN;
+      auto it = s_geo.find(key); cap = s_sel && (it == s_geo.end() || (it->second & (1u << cas)));
+      if (cap && s_gsSince + verts > kGsMax) { s_overflow.fetch_add(1, std::memory_order_relaxed); cap = false; }
     }
-    // matriz de la cascada: b2 del VS en este momento. Una copia por lista y cascada
-    ID3D11DeviceContext1* c1 = nullptr;
-    if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) { c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); c1->Release(); } else c->VSGetConstantBuffers(2, 1, &b);
-    if (!b) return 0;
-    D3D11_BUFFER_DESC bd; b->GetDesc(&bd); const UINT o = first * 16;
-    if (o + 192 > bd.ByteWidth) { b->Release(); return 0; }
+    if (!cap && !probe) return 0;
+    // matriz de la cascada: b2 del VS en este momento. Va tambien al GS, y una copia por lista y cascada para el sol
+    ID3D11DeviceContext1* c1 = nullptr; if (FAILED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1))) c1 = nullptr;
+    if (c1) c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); else c->VSGetConstantBuffers(2, 1, &b);
+    D3D11_BUFFER_DESC bd{}; if (b) b->GetDesc(&bd); const UINT o = first * 16;
+    if (!b || o + 192 > bd.ByteWidth) { if (b) b->Release(); if (c1) c1->Release(); return 0; }
+    if (c1 && num >= 16) c1->GSSetConstantBuffers1(10, 1, &b, &first, &num); else c->GSSetConstantBuffers(10, 1, &b);
+    c->GSSetConstantBuffers(11, 1, &s_ppl[cas]); if (c1) c1->Release();
     { std::lock_guard<std::mutex> lk(s_mx);
-      RtKey& e = s_keys[key]; RtRec& r = RecOf(c);
-      if (r.pvCas != cas || r.pvB != b || r.pvOff != o) { r.pvCas = cas; r.pvB = b; r.pvOff = o; r.pv = s_pvHead; s_pvHead = (s_pvHead + 1) % kPvSlots; copyPv = r.pv; }
-      if (s_k > 0.0f && (s_all || e.sel) && verts <= kMaxVerts) {
-          if (s_soHead + verts > kSoVerts) s_soHead = 0;
-          r.r.push_back({ s_soHead, verts, r.pv, key });
-          *so = s_so; *offBytes = s_soHead * kStride; s_soHead += verts; s_soSince += verts; what = 1;
-      } else {
-          e.probeF = now; r.p.push_back({ s_probeHead, r.pv, key });
-          *so = s_probe; *offBytes = s_probeHead * 3 * kStride; s_probeHead = (s_probeHead + 1) % kProbeN; what = 2;
-      } }
+      RtRec& r = RecOf(c);
+      if (!r.pvOk || r.pvCas != cas || r.pvB != b || r.pvOff != o) { r.pvOk = true; r.pvCas = cas; r.pvB = b; r.pvOff = o; r.pv = s_pvHead; s_pvHead = (s_pvHead + 1) % kPvSlots; copyPv = r.pv; }
+      if (cap) { r.caps++; s_gsSince += verts; t.so = s_so; t.gs = s_gs[0][layout]; }
+      if (probe) { r.p.push_back({ s_probeHead, r.pv, verts, cas, key }); t.probe = s_probe; t.gsP = s_gs[1][layout]; t.off = s_probeHead * 3 * kStride; s_probeHead = (s_probeHead + 1) % kProbeN; s_probeSince++; } }
     if (copyPv < kPvSlots) {
         D3D11_BOX b0{ o, 0, 0, o + 64, 1, 1 }, b1{ o + 128, 0, 0, o + 192, 1, 1 };   // m_projectionView y m_view
         c->CopySubresourceRegion(s_pv, 0, copyPv * 128, 0, 0, b, 0, &b0); c->CopySubresourceRegion(s_pv, 0, copyPv * 128 + 64, 0, 0, b, 0, &b1);
     }
     b->Release();
-    return what;
+    return (cap ? 1 : 0) | (probe ? 2 : 0);
 }
 // la camara del cuadro: copia del b2 del VS en el primer dibujo del G-buffer de cada lista (al inmediato la pasada del sol todavia no llego)
 void RtShadowNoteScene(ID3D11DeviceContext* c) {
@@ -621,24 +646,21 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
     s_traced = true;
     if (w != s_w || h != s_h || !depth) { s_why[kNoScreen]++; MaskWhite(); AmbClear(); return; }
     if (!s_gpu.scene) { s_why[kNoScene]++; MaskWhite(); AmbClear(); return; }
-    // tabla de mallas: destino corrido, sin repetidas, hasta el tope
-    struct { UINT total, n, pad[2]; UINT r[kMaxRanges][4]; } pk{};
-    std::unordered_set<uint64_t> seen; std::vector<RtRange> used;
-    for (const RtRange& r : s_gpu.r) {
-        if (pk.n >= kMaxRanges || pk.total + r.verts > kMaxVerts || !seen.insert(r.key).second) continue;
-        pk.r[pk.n][0] = pk.total; pk.r[pk.n][1] = r.off; pk.r[pk.n][2] = r.verts; pk.r[pk.n][3] = r.pv; pk.n++; pk.total += r.verts; used.push_back(r);
-    }
-    // posiciones (primeros triangulos y primer vertice de cada malla entera), cascadas y camara: para la eleccion de los proximos cuadros
+    // posiciones de los dibujos (si este cuadro se midieron), cascadas y camara: para la eleccion de los proximos cuadros
+    ID3D11Buffer* st = nullptr;
     { ProbeRead& q = s_pr[s_prIx];
       if (q.frame < 0) {
-          ID3D11Buffer* st = s_probeSt[s_prIx];
-          c->CopySubresourceRegion(st, 0, 0, 0, 0, s_probe, 0, nullptr);
-          for (size_t i = 0; i < used.size(); i++) { D3D11_BOX b{ used[i].off * kStride, 0, 0, used[i].off * kStride + kStride, 1, 1 }; c->CopySubresourceRegion(st, 0, kStR + (UINT)i * kStride, 0, 0, s_so, 0, &b); }
+          st = s_probeSt[s_prIx];
+          bool some = false, whole = true; for (int i = 0; i < 3; i++) if (s_gpu.calls[i]) { int n = 0; for (auto& p : s_gpu.p) n += p.cas == i; if (n >= 0.9f * s_gpu.calls[i]) some = true; else whole = false; }
+          if (some && whole) { std::lock_guard<std::mutex> l2(s_mx); s_want = false; s_sampAsk = PresentNo(); }   // medido entero: descansa unos cuadros
+          if (!s_gpu.p.empty()) c->CopySubresourceRegion(st, 0, 0, 0, 0, s_probe, 0, nullptr);
           c->CopySubresourceRegion(st, 0, kStPv, 0, 0, s_pv, 0, nullptr); c->CopySubresourceRegion(st, 0, kStScene, 0, 0, s_scene, 0, nullptr);
-          q.p = s_gpu.p; q.r = used; q.h = vp.Height; q.frame = PresentNo(); s_prIx = (s_prIx + 1) & 3;
+          q.p = s_gpu.p; for (int i = 0; i < 3; i++) q.calls[i] = s_gpu.calls[i]; q.h = vp.Height; q.people = false; q.frame = PresentNo(); s_prIx = (s_prIx + 1) & 3;
       } }
+    for (int i = 0; i < 3; i++) if (s_gpu.calls[i]) s_casN[i]++;
     if (s_k <= 0.0f) { s_why[kFar]++; MaskWhite(); AmbClear(); return; }
-    if (!pk.total) { s_why[kNoTris]++; MaskWhite(); AmbClear(); return; }
+    if (!s_bound || !s_gpu.caps || !s_gpu.pvOk) { s_why[kNoTris]++; MaskWhite(); AmbClear(); return; }
+    const UINT pk[4] = { s_bound, s_gpu.pv, kMaxVerts, 0 };
     const bool sun = SunOn(), amb = AmbOn() && s_psoA && s_psoAF && s_psoAF2 && s_ambUAV && s_ambCam12;
     // 1) profundidad -> R32F compartida (estado del juego guardado y devuelto)
     { ID3D11RenderTargetView* oRT[8] = {}; ID3D11DepthStencilView* oDS = nullptr; c->OMGetRenderTargets(8, oRT, &oDS);
@@ -672,27 +694,26 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
       c->OMSetDepthStencilState(oDSS, oRef); if (oDSS) oDSS->Release();
       c->OMSetBlendState(oBS, oBF, oSM); if (oBS) oBS->Release(); }
     // 2) camara + sol + mallas -> textura compartida (pes_rt_pack_cs)
-    { c->UpdateSubresource(s_packCB, 0, nullptr, &pk, 0, 0);
+    { c->UpdateSubresource(s_packCB, 0, nullptr, pk, 0, 0);
       ID3D11ComputeShader* oCS = nullptr; c->CSGetShader(&oCS, nullptr, nullptr);
       ID3D11Buffer* oCB = nullptr; c->CSGetConstantBuffers(0, 1, &oCB);
       ID3D11ShaderResourceView* oT[3] = {}; c->CSGetShaderResources(0, 3, oT);
-      ID3D11UnorderedAccessView* oU0 = nullptr; c->CSGetUnorderedAccessViews(0, 1, &oU0);
-      ID3D11ShaderResourceView* t[3] = { s_soSRV, s_sceneSRV, s_pvSRV }; UINT keep = (UINT)-1;
-      c->CSSetShader(s_packCS, nullptr, 0); c->CSSetConstantBuffers(0, 1, &s_packCB); c->CSSetShaderResources(0, 3, t); c->CSSetUnorderedAccessViews(0, 1, &s_geoUAV, &keep);
-      c->Dispatch((kSceneBytes / 16 + pk.total + 255) / 256, 1, 1);
-      ID3D11UnorderedAccessView* nu = nullptr; c->CSSetUnorderedAccessViews(0, 1, &nu, &keep);
+      ID3D11UnorderedAccessView* oU[2] = {}; c->CSGetUnorderedAccessViews(0, 2, oU);
+      ID3D11ShaderResourceView* t[3] = { s_soSRV, s_sceneSRV, s_pvSRV }; const UINT keep[2] = { (UINT)-1, (UINT)-1 }; ID3D11UnorderedAccessView* u[2] = { s_geoUAV, s_cntUAV };
+      c->CSSetShader(s_packCS, nullptr, 0); c->CSSetConstantBuffers(0, 1, &s_packCB); c->CSSetShaderResources(0, 3, t); c->CSSetUnorderedAccessViews(0, 2, u, keep);
+      c->Dispatch((kSceneBytes / 16 + s_bound + 255) / 256, 1, 1);
+      ID3D11UnorderedAccessView* nu[2] = {}; c->CSSetUnorderedAccessViews(0, 2, nu, keep);
       c->CSSetShaderResources(0, 3, oT); for (auto* r : oT) if (r) r->Release();   // primero sueltan lo nuestro: s_so vuelve a ser destino de la salida de vertices
       c->CSSetShader(oCS, nullptr, 0); if (oCS) oCS->Release();
       c->CSSetConstantBuffers(0, 1, &oCB); if (oCB) oCB->Release();
-      c->CSSetUnorderedAccessViews(0, 1, &oU0, &keep); if (oU0) oU0->Release(); }
-    s_lastRanges = pk.n;
-    const bool ok = RunTrace(pk.total, vp, sun, amb);
+      c->CSSetUnorderedAccessViews(0, 2, oU, keep); for (auto* r : oU) if (r) r->Release();
+      if (st) { c->CopySubresourceRegion(st, 0, kStR, 0, 0, s_cnt, 0, nullptr); s_pr[(s_prIx + 3) & 3].people = true; } }
+    const bool ok = RunTrace(s_bound, vp, sun, amb);
     if (sun) s_maskWhite = false; if (!ok || !sun) MaskWhite();
     if (amb) s_ambZero = false; if (!ok || !amb) AmbClear();
 }
 static void GpuAdd(RtRec& r) {   // lo de una lista ya ejecutada, en el orden real de la placa
-    if (s_traced) s_why[kLate] += (int)r.r.size(); else s_gpu.r.insert(s_gpu.r.end(), r.r.begin(), r.r.end());
-    s_gpu.p.insert(s_gpu.p.end(), r.p.begin(), r.p.end()); s_gpu.scene |= r.scene;
+    if (s_traced) s_why[kLate] += r.caps; s_gpu.Add(r);
 }
 // la profundidad que lee la pasada del sol (t2). Si el juego le pasa una copia hecha en su misma lista, antes de ejecutarla tendria la del
 // cuadro anterior: en ese caso se lee la original (la que esta puesta como profundidad de la pasada). Devuelve una referencia propia
@@ -772,12 +793,12 @@ void RtShadowBeforeExec(ID3D11DeviceContext* c, ID3D11CommandList* l) {
       auto it = s_lists.find(l); if (it == s_lists.end()) return;
       r = std::move(it->second); s_lists.erase(it);
       if (c != g_dev.imm) {   // lista dentro de otra lista: viaja con la de afuera
-          RtRec& d = s_rec[c]; d.r.insert(d.r.end(), r.r.begin(), r.r.end()); d.p.insert(d.p.end(), r.p.begin(), r.p.end()); d.scene |= r.scene;
+          RtRec& d = s_rec[c]; d.Add(r); d.pvB = nullptr;
           if (r.sun) { SafeRel(d.depth); d.sun = true; d.depth = r.depth; d.vp = r.vp; d.w = r.w; d.h = r.h; }
           return;
       } }
     if (r.sun) {
-        s_why[kSameList] += (int)r.r.size(); r.r.clear();   // sombras grabadas en la misma lista que el sol: todavia no estan en la placa
+        s_why[kSameList] += r.caps;   // sombras grabadas en la misma lista que el sol: todavia no estan en la placa
         if (On()) TraceNow(r.depth, r.vp, r.w, r.h);
         SafeRel(r.depth);
     }
@@ -792,68 +813,117 @@ static bool Solve3(const float* a, const float* b, const float* c, const float r
     for (int k = 0; k < 3; k++) { float q[3][3]; for (int i = 0; i < 3; i++) { q[0][i] = a[i]; q[1][i] = b[i]; q[2][i] = c[i]; } for (int i = 0; i < 3; i++) q[i][k] = r[i]; x[k] = Det3(q[0], q[1], q[2]) / d; }
     return true;
 }
-static void ReadPositions() {
+static bool ReadPositions() {   // true = hay lectura nueva de donde estan los dibujos
+    bool fresh = false;
     for (int n = 0; n < 4; n++) {
         const int i = (s_prIx + n) & 3; ProbeRead& q = s_pr[i]; if (q.frame < 0) continue;   // de la mas vieja a la mas nueva
         D3D11_MAPPED_SUBRESOURCE m{};
         if (FAILED(g_dev.imm->Map(s_probeSt[i], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) || !m.pData) continue;
         const float* f = (const float*)m.pData; const float* pv = f + kStPv / 4;
-        { std::lock_guard<std::mutex> lk(s_mx);
-          auto put = [&](uint64_t key, const float* v, UINT slot) { auto it = s_keys.find(key); if (it == s_keys.end() || it->second.posF > q.frame) return;
-              const float* M = pv + (size_t)slot * 32; const float w = fabsf(v[3]) > 1e-6f ? v[3] : 1.0f; const float r[3] = { v[0] / w - M[3], v[1] / w - M[7], v[2] / w - M[11] }; float x[3];
-              if (!Solve3(M, M + 4, M + 8, r, x)) return;
-              for (int k = 0; k < 3; k++) if (!(fabsf(x[k]) < 1000.0f)) return;   // (tambien NaN)
-              for (int k = 0; k < 3; k++) it->second.pos[k] = x[k]; it->second.posF = q.frame; };
-          for (auto& p : q.p) put(p.key, f + (size_t)p.slot * 12, p.pv);
-          for (size_t k = 0; k < q.r.size(); k++) put(q.r[k].key, f + kStR / 4 + k * 4, q.r[k].pv);
-          if (!q.r.empty() || !q.p.empty()) { const float* V = pv + (size_t)(q.r.empty() ? q.p[0].pv : q.r[0].pv) * 32 + 24; for (int k = 0; k < 3; k++) s_sunLog[k] = V[1] > 0.0f ? V[k] : -V[k]; }
-        }
+        for (int k = 0; k < 3; k++) { UINT got = 0; for (auto& p : q.p) got += p.cas == k;
+            if (!got || got < 0.9f * q.calls[k] || q.frame < s_samp[k].frame) continue;   // a medias: vale la anterior
+            RtCasSamp& s = s_samp[k]; s.v.clear(); s.frame = q.frame; fresh = true;
+            for (auto& p : q.p) { if (p.cas != k) continue; const float* v = f + (size_t)p.slot * 12; memcpy(s.pv, pv + (size_t)p.pv * 32, sizeof s.pv);
+                if (v[3] > 0.5f && fabsf(v[0]) < 1000.0f && fabsf(v[1]) < 200.0f && fabsf(v[2]) < 1000.0f) s.v.push_back({ { v[0], v[1], v[2] }, p.key, p.verts }); } }
+        if (!q.p.empty()) { const float* V = pv + (size_t)q.p[0].pv * 32 + 24; for (int k = 0; k < 3; k++) s_sunLog[k] = V[1] > 0.0f ? V[k] : -V[k]; }
+        if (q.people) { UINT cnt = 0; memcpy(&cnt, f + kStR / 4, 4); s_count = cnt; const UINT t = cnt > 3 ? (cnt - 3) / 3 : 0; s_lastTris = t; s_cntMin = (std::min)(s_cntMin, t); s_cntMax = (std::max)(s_cntMax, t); if (!t) { s_empty++; s_totEmpty++; } }
         // ojo de la camara: el punto con x = y = w = 0 en el recorte (filas 0, 1 y 3 de m_projectionView)
         { const float* P = f + kStScene / 4; const float r[3] = { -P[3], -P[7], -P[15] }; float x[3];
           if (Solve3(P, P + 4, P + 12, r, x) && fabsf(x[0]) < 5000.0f && fabsf(x[1]) < 5000.0f && fabsf(x[2]) < 5000.0f) {
               for (int k = 0; k < 3; k++) s_eye[k] = x[k]; for (int k = 0; k < 4; k++) s_fwd[k] = P[12 + k]; s_eyeOk = true;
               s_pxScale = sqrtf(P[4] * P[4] + P[5] * P[5] + P[6] * P[6]) * 0.5f * q.h; } }
-        g_dev.imm->Unmap(s_probeSt[i], 0); q.frame = -1; q.p.clear(); q.r.clear();
+        g_dev.imm->Unmap(s_probeSt[i], 0); q.frame = -1; q.p.clear();
     }
+    return fresh;
+}
+static float EyeDist(const float* p) {
+    const float x = p[0] - s_eye[0], y = p[1] - s_eye[1], z = p[2] - s_eye[2]; float d = sqrtf(x * x + y * y + z * z);
+    if (s_fwd[0] * p[0] + s_fwd[1] * p[1] + s_fwd[2] * p[2] + s_fwd[3] < -1.0f) d *= 3.0f;   // detras de la camara
+    return d;
+}
+// lectura nueva -> personas: los dibujos a menos de 0.9 m van juntos. Se siguen de una lectura a la otra por cercania (de ahi la velocidad)
+static void FindPeople() {
+    int F = -100000; for (auto& s : s_samp) F = (std::max)(F, s.frame);
+    struct Pt { const RtSamp* s; int c; float d; }; std::vector<Pt> v;
+    for (int c = 0; c < 3; c++) if (F - s_samp[c].frame <= 6) for (auto& a : s_samp[c].v) if (a.verts <= kMaxVerts / 2) v.push_back({ &a, c, EyeDist(a.p) });
+    std::stable_sort(v.begin(), v.end(), [](const Pt& a, const Pt& b) { return a.d < b.d; });
+    struct Cl { float x, z, s[3]; int n; }; std::vector<Cl> cl; std::vector<RtPerson> ps;
+    for (auto& a : v) { size_t k = 0; for (; k < cl.size(); k++) { const float dx = cl[k].x - a.s->p[0], dz = cl[k].z - a.s->p[2]; if (dx * dx + dz * dz < 0.9f * 0.9f) break; }
+        if (k == cl.size()) { cl.push_back({ a.s->p[0], a.s->p[2], { 0, 0, 0 }, 0 }); ps.push_back({}); }
+        for (int i = 0; i < 3; i++) cl[k].s[i] += a.s->p[i]; cl[k].n++; ps[k].verts[a.c] += a.s->verts; ps[k].n[a.c]++; }
+    for (size_t k = 0; k < ps.size(); k++) { RtPerson& p = ps[k]; for (int i = 0; i < 3; i++) p.p[i] = cl[k].s[i] / cl[k].n; p.f = F;
+        const RtPerson* o = nullptr; float od = 1.2f * 1.2f; for (auto& q : s_ppls) { const float t = (float)(F - q.f), dx = q.p[0] + q.v[0] * t - p.p[0], dz = q.p[2] + q.v[2] * t - p.p[2], d = dx * dx + dz * dz; if (d < od) { od = d; o = &q; } }
+        // cascada: la que mas mallas suyas tiene; a igualdad queda la que ya tenia, si no la mas fina
+        int best = 0; for (int c = 1; c < 3; c++) if (p.n[c] > p.n[best]) best = c; if (o && p.n[o->cas] == p.n[best]) best = o->cas;
+        p.cas = best;
+        if (o) { p.in = o->in; const int dt = F - o->f; if (dt > 0) for (int i = 0; i < 3; i += 2) p.v[i] = (std::clamp)((p.p[i] - o->p[i]) / dt, -0.6f, 0.6f); else for (int i = 0; i < 3; i++) p.v[i] = o->v[i]; }
+        // cerca del borde de su cascada puede dejar de dibujarse ahi: se toma de todas (los repetidos no cambian la sombra)
+        const float* M = s_samp[best].pv; const float x = M[0] * p.p[0] + M[1] * p.p[1] + M[2] * p.p[2] + M[3], y = M[4] * p.p[0] + M[5] * p.p[1] + M[6] * p.p[2] + M[7];
+        p.mask = (std::max)(fabsf(x), fabsf(y)) > 0.8f ? 7u : 1u << best; }
+    s_ppls.swap(ps); s_samples++;
 }
 // las personas mas cercanas a la camara que entran en el tope. Histeresis: la que ya estaba cuenta 15 % mas cerca (no entra y sale)
-static void ChoosePeople() {
+static void ChoosePeople(bool fresh) {
     const float wt = g_cfg.live[kRowUser][3]; const UINT cap = wt > 0.0f ? (UINT)(std::clamp)(wt * 3000.0f, 60000.0f, (float)kMaxVerts) : kMaxVerts;
-    const int now = PresentNo(); std::lock_guard<std::mutex> lk(s_mx);
-    UINT need = 0;
-    for (auto it = s_keys.begin(); it != s_keys.end();) { if (now - it->second.last > 120) it = s_keys.erase(it); else { if (now - it->second.last <= 2) need += it->second.verts; ++it; } }
-    s_needVerts = need; s_all = need <= cap - cap / 20;
-    if (!s_eyeOk) return;
-    struct Pc { RtKey* k; float d; }; std::vector<Pc> v; v.reserve(s_keys.size());
-    for (auto& kv : s_keys) { RtKey& e = kv.second; if (now - e.last > 3 || e.posF < 0) { e.sel = false; continue; }
-        const float x = e.pos[0] - s_eye[0], y = e.pos[1] - s_eye[1], z = e.pos[2] - s_eye[2]; float d = sqrtf(x * x + y * y + z * z);
-        if (s_fwd[0] * e.pos[0] + s_fwd[1] * e.pos[1] + s_fwd[2] * e.pos[2] + s_fwd[3] < -1.0f) d *= 3.0f;   // detras de la camara
-        v.push_back({ &e, d }); }
-    std::sort(v.begin(), v.end(), [](const Pc& a, const Pc& b) { return a.d < b.d; });
-    struct Per { float x, z, d; UINT verts; bool was; std::vector<RtKey*> k; }; std::vector<Per> ps;
-    for (auto& a : v) { Per* q = nullptr; for (auto& p : ps) { const float dx = p.x - a.k->pos[0], dz = p.z - a.k->pos[2]; if (dx * dx + dz * dz < 0.9f * 0.9f) { q = &p; break; } }
-        if (!q) { ps.push_back({ a.k->pos[0], a.k->pos[2], a.d, 0, false, {} }); q = &ps.back(); }
-        q->verts += a.k->verts; q->was |= a.k->sel; q->k.push_back(a.k); }
-    std::stable_sort(ps.begin(), ps.end(), [](const Per& a, const Per& b) { return a.d * (a.was ? 0.85f : 1.0f) < b.d * (b.was ? 0.85f : 1.0f); });
-    UINT tot = 0; bool full = false; s_selN = 0; s_people = 0; s_farSel = 0;
-    for (auto& p : ps) { const bool in = s_all || (!full && tot + p.verts <= cap); if (!in && p.verts <= cap / 2) full = true;   // la primera persona que no entra cierra la lista (una malla enorme no)
-        for (auto* k : p.k) k->sel = in; if (in) { tot += p.verts; s_people++; s_selN += (int)p.k.size(); s_farSel = (std::max)(s_farSel, p.d); } }
-    // cuanto se nota: alto en pixeles de la persona mas cercana. En un corte de camara vale el valor nuevo de una; si no, de a poco
-    s_nearPx = ps.empty() ? 0.0f : 1.8f * s_pxScale / (std::max)(ps[0].d, 0.3f);
-    const float u = (std::clamp)((s_nearPx - kPxOff) / (kPxOn - kPxOff), 0.0f, 1.0f), kT = u * u * (3.0f - 2.0f * u), vT = s_all ? 120.0f : (std::max)(s_farSel, 2.0f);
+    const int now = PresentNo(); if (!s_eyeOk) return;
+    if (fresh) FindPeople();
     const float ex = s_eye[0] - s_eyeL[0], ey = s_eye[1] - s_eyeL[1], ez = s_eye[2] - s_eyeL[2]; const bool cutc = ex * ex + ey * ey + ez * ez > 2.0f * 2.0f;
     for (int i = 0; i < 3; i++) s_eyeL[i] = s_eye[i];
+    if (cutc) s_cutF = now;
+    const unsigned all3 = now - s_cutF < 12 ? 7u : 0u;   // despues de un corte las cascadas cambian de lugar: de todas
+    std::vector<RtPerson*> ord; UINT need = 0;
+    int lv = 2; auto maskOf = [&](const RtPerson& p) { return lv == 2 ? p.mask | all3 : lv == 1 ? p.mask : 1u << p.cas; };   // repetir de otras cascadas solo si sobra lugar: nunca saca a una persona
+    for (auto& p : s_ppls) { const float t = (float)(std::min)(now - p.f, 15); const float q[3] = { p.p[0] + p.v[0] * t, p.p[1], p.p[2] + p.v[2] * t }; p.d = EyeDist(q); need += p.verts[p.cas]; ord.push_back(&p); }
+    s_needVerts = need; s_all = need <= cap - cap / 20 && (int)ord.size() <= kPeopleMax;
+    s_nearPx = 0; if (!ord.empty()) { float d = 1e9f; for (auto* p : ord) d = (std::min)(d, p->d); s_nearPx = 1.8f * s_pxScale / (std::max)(d, 0.3f); }
+    std::stable_sort(ord.begin(), ord.end(), [](const RtPerson* a, const RtPerson* b) { return a->d * (a->in ? 0.85f : 1.0f) < b->d * (b->in ? 0.85f : 1.0f); });
+    UINT tot = 0; bool full = false; s_selN = 0; s_people = 0; s_farSel = 0;
+    for (auto* p : ord) { const UINT n = p->verts[p->cas]; const bool in = s_all || (!full && s_people < kPeopleMax && tot + n <= cap); if (!in && n <= cap / 2) full = true;   // la primera persona que no entra cierra la lista (algo enorme no)
+        p->in = in; if (in) { tot += n; s_people++; s_selN += p->n[p->cas]; s_farSel = (std::max)(s_farSel, p->d); } }
+    for (;; lv--) { UINT n = 0; for (auto& p : s_ppls) if (p.in) for (int c = 0; c < 3; c++) if (maskOf(p) & (1u << c)) n += p.verts[c]; s_expect = n; if (n <= kMaxVerts - kMaxVerts / 10 || !lv) break; }
+    // cuanto se nota: alto en pixeles de la persona mas cercana. En un corte de camara vale el valor nuevo de una; si no, de a poco
+    const float u = (std::clamp)((s_nearPx - kPxOff) / (kPxOn - kPxOff), 0.0f, 1.0f), kT = u * u * (3.0f - 2.0f * u), vT = s_all ? 120.0f : (std::max)(s_farSel, 2.0f);
     if (cutc || s_view <= 0.0f) { s_k = kT; s_view = vT; } else { s_k += (kT - s_k) * 0.15f; s_view += (vT - s_view) * (vT < s_view ? 0.3f : 0.1f); if (kT <= 0.0f && s_k < 0.02f) s_k = 0.0f; }
+    // personas de cada cascada para el GS (se escribe entre un cuadro y otro: vale para todo lo que se ejecute despues)
+    struct { float n[4]; float p[kPeopleMax][4]; } cb[3] = {};
+    for (auto& p : s_ppls) { if (!p.in) continue; const float t = (float)(std::min)(now - p.f, 15), v = sqrtf(p.v[0] * p.v[0] + p.v[2] * p.v[2]), R = 1.5f + (std::min)(v * 2.0f, 0.5f);
+        for (int c = 0; c < 3; c++) if (maskOf(p) & (1u << c)) { float* o = cb[c].p[(int)cb[c].n[0]]; o[0] = p.p[0] + p.v[0] * t; o[1] = p.p[1]; o[2] = p.p[2] + p.v[2] * t; o[3] = R * R; cb[c].n[0] += 1.0f; } }
+    for (int c = 0; c < 3; c++) g_dev.imm->UpdateSubresource(s_ppl[c], 0, nullptr, &cb[c], 0, 0);
+    // modelos que usa alguna de ellas, por cascada. Los que no se vieron en la ultima lectura no estan en la tabla: se capturan igual y elige el GS
+    std::unordered_map<uint64_t, unsigned> geo;
+    for (int c = 0; c < 3; c++) for (auto& a : s_samp[c].v) { unsigned& g = geo.try_emplace(a.key, 7u << 4).first->second; g &= ~(16u << c);
+        if (!(g & (1u << c))) for (auto& p : s_ppls) if (p.in && (maskOf(p) & (1u << c))) { const float dx = a.p[0] - p.p[0], dz = a.p[2] - p.p[2]; if (dx * dx + dz * dz < 3.5f * 3.5f) { g |= 1u << c; break; } } }
+    for (auto& g : geo) g.second = (g.second & 7u) | (g.second >> 4);
+    std::lock_guard<std::mutex> lk(s_mx);
+    s_geo.swap(geo); s_sel = s_k > 0.0f && s_people > 0;
+    if (cutc || now - s_sampAsk >= (s_k > 0.0f ? 5 : 10)) s_want = true;
+}
+// deja la salida de vertices vacia y en el principio para el cuadro que viene (el inmediato, entre el Present y la primera lista)
+static void ResetCapture() {
+    ID3D11DeviceContext* c = g_dev.imm;
+    if (!s_sel) { s_bound = 0; s_dirty = true; return; }
+    // lugares de este cuadro: lo que miden las personas elegidas, y nunca menos de lo que entro hace unos cuadros
+    const UINT last = s_bound; UINT b = (std::max)((UINT)(s_expect * 1.3f), (UINT)(s_count * 1.15f)) + 6144u; b = (std::min)(kMaxVerts, (b + 3071u) / 3072u * 3072u);
+    if (b < last && b > last - last / 5) b = last;   // no cambia por poco
+    const bool full = s_dirty || b > last || s_count > last; s_bound = b; s_dirty = false;
+    const UINT len = (full ? kMaxVerts : last) * kStride;
+    for (UINT o = 0; o < len; o += kZeroBytes) { D3D11_BOX x{ 0, 0, 0, (std::min)(kZeroBytes, len - o), 1, 1 }; c->CopySubresourceRegion(s_so, 0, o, 0, 0, s_zero, 0, &x); }
+    ID3D11VertexShader* oVS = nullptr; ID3D11PixelShader* oPS = nullptr; ID3D11GeometryShader* oGS = nullptr; ID3D11HullShader* oHS = nullptr; ID3D11DomainShader* oDS = nullptr; ID3D11InputLayout* oIL = nullptr; D3D11_PRIMITIVE_TOPOLOGY oT;
+    c->VSGetShader(&oVS, nullptr, nullptr); c->PSGetShader(&oPS, nullptr, nullptr); c->GSGetShader(&oGS, nullptr, nullptr); c->HSGetShader(&oHS, nullptr, nullptr); c->DSGetShader(&oDS, nullptr, nullptr); c->IAGetInputLayout(&oIL); c->IAGetPrimitiveTopology(&oT);
+    c->VSSetShader(s_rstVS, nullptr, 0); c->PSSetShader(nullptr, nullptr, 0); c->GSSetShader(s_rstGS, nullptr, 0); c->HSSetShader(nullptr, nullptr, 0); c->DSSetShader(nullptr, nullptr, 0); c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    UINT z = 0; c->SOSetTargets(1, &s_so, &z); c->Draw(3, 0); ID3D11Buffer* nb = nullptr; c->SOSetTargets(1, &nb, &z);
+    c->VSSetShader(oVS, nullptr, 0); c->PSSetShader(oPS, nullptr, 0); c->GSSetShader(oGS, nullptr, 0); c->HSSetShader(oHS, nullptr, 0); c->DSSetShader(oDS, nullptr, 0); c->IASetInputLayout(oIL); c->IASetPrimitiveTopology(oT);
+    if (oVS) oVS->Release(); if (oPS) oPS->Release(); if (oGS) oGS->Release(); if (oHS) oHS->Release(); if (oDS) oDS->Release(); if (oIL) oIL->Release();
 }
 void RtShadowPresent() {
     float* I = g_cfg.live[kRowInfo];
-    { std::lock_guard<std::mutex> lk(s_mx); s_gpu = RtRec{}; s_soSince = 0; } s_traced = false;
+    { std::lock_guard<std::mutex> lk(s_mx); s_gpu = RtRec{}; s_gsLast = s_gsSince; s_gsSince = 0; s_probeSince = 0; } s_traced = false;
     float* J = g_cfg.live[kRowAmbInfo];
-    if (!On()) { for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; return; }
+    if (!On()) { for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; s_sel = false; s_bound = 0; s_dirty = true; return; }
     if (!s_triedInit) { s_triedInit = true; InitD3D12(); }
     if (!s_ready) { I[0] = J[0] = 0.0f; return; }
     s_presents++; s_totFrames++;
-    ReadPositions(); ChoosePeople();
+    const bool fresh = ReadPositions(); ChoosePeople(fresh); ResetCapture();
     J[0] = AmbOn() && !FreeSun() ? s_k : 0.0f; J[1] = s_view; J[2] = s_msAmb; J[3] = s_albUsed ? 1.0f : 0.0f;
     I[0] = FreeSun() || !SunOn() ? 0.0f : 1.0f; I[1] = (float)s_mode; I[2] = s_msAvg; I[3] = (float)s_lastTris / 1000.0f;   // la mascara siempre es de este cuadro o blanca
     const double t = Now();
@@ -863,11 +933,12 @@ void RtShadowPresent() {
         if (AmbOn()) Log("rayos: luz de ambiente en %u cuadros, GPU %.2f ms, %s", s_ambRuns - s_ambLog, s_msAmb, s_albUsed ? "con el color de lo que rebota" : "color neutro (todavia sin el albedo)");
         s_ambLog = s_ambRuns; s_msAmbAcc = 0; s_msAmbN = 0;
         const int runs = s_runs - s_runsLog;
-        Log("rayos: %d trazados en %d cuadros (%s), GPU %.2f ms | %u triangulos en %u mallas | %s %d personas (%d mallas) hasta %.1f m, pedian %u triangulos, %d mallas conocidas | la mas cercana mide %.0f px, fuerza %.2f, alcance %.1f m, ojo %.1f %.1f %.1f | sin trazar: camara abierta %d, sin camara %d, sin mallas %d, otra pantalla %d | mallas tarde %d, en la lista del sol %d, sin lugar %d | salteados: pelo %d, no triangulos %d, HS / GS %d, sin salida %d | sol en el mundo %.3f %.3f %.3f",
-            runs, s_presents, s_mode == 1 ? "en la pasada del sol" : s_mode == 2 ? "antes de la lista del sol" : "sin pasada del sol", s_msAvg, s_lastTris, s_lastRanges,
-            s_all ? "entran todas:" : "las mas cercanas:", s_people, s_selN, s_farSel, s_needVerts / 3, (int)s_keys.size(), s_nearPx, s_k, s_view, s_eye[0], s_eye[1], s_eye[2],
+        Log("rayos: %d trazados en %d cuadros (%s), GPU %.2f ms | %u triangulos (de %u a %u en estos cuadros, vacios %d), %u por el GS, lugar %u | %s %d personas (%d mallas) hasta %.1f m, pedian %u triangulos; %d personas vistas en %d lecturas, %d modelos | la mas cercana mide %.0f px, fuerza %.2f, alcance %.1f m, ojo %.1f %.1f %.1f | cascadas con dibujos %d / %d / %d cuadros | sin trazar: camara abierta %d, sin camara %d, sin mallas %d, otra pantalla %d | mallas tarde %d, en la lista del sol %d, sin lugar %d | salteados: pelo %d, no triangulos %d, HS / GS %d, sin salida %d | sol en el mundo %.3f %.3f %.3f",
+            runs, s_presents, s_mode == 1 ? "en la pasada del sol" : s_mode == 2 ? "antes de la lista del sol" : "sin pasada del sol", s_msAvg, s_lastTris, s_cntMin == ~0u ? 0u : s_cntMin, s_cntMax, s_empty, s_gsLast / 3, s_bound / 3,
+            s_all ? "entran todas:" : "las mas cercanas:", s_people, s_selN, s_farSel, s_needVerts / 3, (int)s_ppls.size(), s_samples, (int)s_geo.size(), s_nearPx, s_k, s_view, s_eye[0], s_eye[1], s_eye[2], s_casN[0], s_casN[1], s_casN[2],
             s_why[kFar], s_why[kNoScene], s_why[kNoTris], s_why[kNoScreen], s_why[kLate], s_why[kSameList], s_overflow.exchange(0),
             s_skip[0].exchange(0), s_skip[1].exchange(0), s_skip[2].exchange(0), s_skip[3].exchange(0), s_sunLog[0], s_sunLog[1], s_sunLog[2]);
+        s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_samples = 0; for (int& n : s_casN) n = 0;
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
         for (int i = 0; i < 4; i++) s_totWhy[i] += (unsigned)s_why[i]; for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }
@@ -877,7 +948,7 @@ void RtShadowPresent() {
 void RtShadowGetStatus(RtStatus& o) {
     o = RtStatus(); o.on = g_cfg.live[kRowUser][0] > 0.5f; o.tried = s_triedInit; o.ready = s_ready; if (s_failed.load()) o.fail = s_failTxt;
     o.frames = s_totFrames; o.runs = (unsigned)s_runs; for (int i = 0; i < 4; i++) o.why[i] = s_totWhy[i] + (unsigned)s_why[i];
-    o.ms = s_msN ? (float)(s_msAcc / s_msN) : s_msAvg; o.nearPx = s_nearPx; o.minPx = kPxOff; o.k = s_k; o.farM = s_farSel; o.people = s_people; o.meshes = s_selN; o.tris = s_lastTris; o.asked = s_needVerts / 3; o.all = s_all;
+    o.ms = s_msN ? (float)(s_msAcc / s_msN) : s_msAvg; o.nearPx = s_nearPx; o.minPx = kPxOff; o.k = s_k; o.farM = s_farSel; o.people = s_people; o.meshes = s_selN; o.tris = s_lastTris; o.asked = s_needVerts / 3; o.all = s_all; o.empty = s_totEmpty;
     o.amb = g_cfg.live[kRowAmb][0] > 0.5f; o.ambFail = s_ambFail; o.ambRuns = s_ambRuns; o.ambMs = s_msAmbN ? (float)(s_msAmbAcc / s_msAmbN) : s_msAmb; o.albedo = s_albUsed;
 }
 std::string RtShadowProbeText() {

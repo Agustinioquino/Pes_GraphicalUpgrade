@@ -47,6 +47,9 @@ static void inv4(const M4& a, double out[16]) { double A[4][8]; for (int i = 0; 
 static const char* kShVS = R"(
 cbuffer S : register(b2) { float4 s[30]; }; cbuffer O : register(b5) { float4 o[4]; }; cbuffer B : register(b6) { float4 b[3]; };
 float4 main(float4 p : POSITION) : SV_Position { float4 q = float4(dot(p, b[0]), dot(p, b[1]), dot(p, b[2]), 1); float4 r = float4(dot(q, o[0]), dot(q, o[1]), dot(q, o[2]), dot(q, o[3])); return float4(dot(r, s[4]), dot(r, s[5]), dot(r, s[6]), dot(r, s[7])); })";
+static const char* kShVS1 = R"(
+cbuffer S : register(b2) { float4 s[30]; }; cbuffer O : register(b5) { float4 o[4]; }; cbuffer B : register(b6) { float4 b[3]; }; struct V { float2 t : TEXCOORD0; float4 p : SV_Position; };
+V main(float4 p : POSITION) { V v; float4 q = float4(dot(p, b[0]), dot(p, b[1]), dot(p, b[2]), 1); float4 r = float4(dot(q, o[0]), dot(q, o[1]), dot(q, o[2]), dot(q, o[3])); v.t = p.xy; v.p = float4(dot(r, s[4]), dot(r, s[5]), dot(r, s[6]), dot(r, s[7])); return v; })";
 static const char* kGbVS = R"(
 cbuffer S : register(b2) { float4 s[30]; }; cbuffer O : register(b5) { float4 o[4]; }; cbuffer B : register(b6) { float4 b[3]; };
 struct V { float4 p : SV_Position; float3 w : W; }; V main(float4 p : POSITION) { V v; float4 q = float4(dot(p, b[0]), dot(p, b[1]), dot(p, b[2]), 1); float4 r = float4(dot(q, o[0]), dot(q, o[1]), dot(q, o[2]), 1); v.w = r.xyz; v.p = float4(dot(r, s[0]), dot(r, s[1]), dot(r, s[2]), dot(r, s[3])); return v; })";
@@ -74,7 +77,7 @@ static M4 worldOf(const Person& p) { M4 r = ident(); const float c = cosf(p.yaw)
 
 static ID3D11Device* D; static ID3D11DeviceContext* I;
 static ID3D11Buffer *g_vb, *g_ib, *g_b2sh, *g_b2gb, *g_b5, *g_groundVB; static std::vector<ID3D11Buffer*> g_bones;
-static ID3D11VertexShader *g_shVS, *g_gbVS, *g_sunVS; static ID3D11PixelShader *g_gbPS, *g_sunPS; static ID3D11GeometryShader* g_so; static ID3D11InputLayout* g_il;
+static ID3D11VertexShader *g_shVS, *g_shVS1, *g_gbVS, *g_sunVS; static ID3D11PixelShader *g_gbPS, *g_sunPS; static ID3D11InputLayout* g_il;
 static ID3D11DepthStencilView* g_shDSV; static ID3D11RasterizerState* g_rs; static ID3D11DepthStencilState* g_dssW; static ID3D11DepthStencilState* g_dssR;
 static ID3D11Texture2D* g_depth; static ID3D11DepthStencilView* g_depthDSV; static ID3D11DepthStencilView* g_depthRO; static ID3D11ShaderResourceView* g_depthSRV; static ID3D11RenderTargetView* g_rt[5]; static ID3D11Texture2D* g_rtT[5]; static ID3D11ShaderResourceView* g_albSRV; static ID3D11Buffer *g_albCB, *g_ambCB; static ID3D11PixelShader* g_ambPS; static float g_alb[8] = { 0.22f, 0.20f, 0.18f, 1, 0.22f, 0.20f, 0.18f, 1 };
 static UINT W = 0, H = 0;
@@ -89,11 +92,13 @@ static void screen(UINT w, UINT h) {
 }
 static std::vector<float> readTex(ID3D11Texture2D* t) { D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); D3D11_TEXTURE2D_DESC s = d; s.Usage = D3D11_USAGE_STAGING; s.BindFlags = 0; s.CPUAccessFlags = D3D11_CPU_ACCESS_READ; s.MiscFlags = 0; ID3D11Texture2D* st; HR(D->CreateTexture2D(&s, nullptr, &st)); I->CopyResource(st, t); D3D11_MAPPED_SUBRESOURCE m; HR(I->Map(st, 0, D3D11_MAP_READ, 0, &m)); std::vector<float> o((size_t)d.Width * d.Height * 4); for (UINT y = 0; y < d.Height; y++) memcpy(&o[(size_t)y * d.Width * 4], (char*)m.pData + (size_t)y * m.RowPitch, d.Width * 16); I->Unmap(st, 0); st->Release(); return o; }
 
-// lo que hace hooks.cpp RtShadowTry
-static void capture(ID3D11DeviceContext* c, int person, int part, int cas) {
-    if (!RtShadowCaptureOn()) return; const Part& p = g_parts[part]; ID3D11Buffer* so = nullptr; UINT off = 0;
-    const int what = RtShadowWant(c, 1000ull + person * 100ull + part, cas, p.count, &so, &off); if (!what) return;
-    c->GSSetShader(g_so, nullptr, 0); c->SOSetTargets(1, &so, &off); c->DrawIndexed(what == 1 ? p.count : 3, p.start, 0); ID3D11Buffer* n = nullptr; UINT z = 0; c->SOSetTargets(1, &n, &z); c->GSSetShader(nullptr, nullptr, 0);
+// lo que hace hooks.cpp RtShadowTry. La mitad de las mallas usa el VS que saca TEXCOORD0 antes de la posicion, como 4ee98934 y ad793f52
+static int s_lay[2] = { -1, -1 };
+static void capture(ID3D11DeviceContext* c, int part, int cas) {
+    if (!RtShadowCaptureOn()) return; const Part& p = g_parts[part]; RtTake t; const int what = RtShadowWant(c, 1000ull + part, cas, p.count, s_lay[part & 1], t);
+    if (what & 1) { const UINT add = (UINT)-1; c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &add); c->DrawIndexed(p.count, p.start, 0); }
+    if (what & 2) { c->GSSetShader(t.gsP, nullptr, 0); c->SOSetTargets(1, &t.probe, &t.off); c->DrawIndexed(3, p.start, 0); }
+    ID3D11Buffer* n = nullptr; UINT z = 0; c->SOSetTargets(1, &n, &z); c->GSSetShader(nullptr, nullptr, 0);
 }
 struct Cam { V3 eye, at; float fovY; D3D11_VIEWPORT vp; };
 static M4 camPV(const Cam& c) { const V3 Z = norm(c.at - c.eye), X = norm(cross({ 0, 1, 0 }, Z)), Y = cross(Z, X); M4 P{}; const float n = 0.1f, f = 500.0f, s = 1.0f / tanf(c.fovY * 0.5f); P.m[0] = s * c.vp.Height / c.vp.Width; P.m[5] = s; P.m[10] = -n / (f - n); P.m[11] = n * f / (f - n); P.m[14] = 1; return mul(P, rowsView(X, Y, Z, c.eye)); }
@@ -112,7 +117,7 @@ static ID3D11CommandList* recShadows(const std::vector<Person>& ps, V3 sun) {
         float b2[120] = {}; const M4 PV = mul(P, V); memcpy(b2, PV.m, 64); memcpy(b2 + 16, P.m, 64); memcpy(b2 + 32, V.m, 64); put(c, g_b2sh, b2, 480); c->VSSetConstantBuffers(2, 1, &g_b2sh);
         D3D11_VIEWPORT vp{ 0, cas * 512.0f, 512, 512, 0, 1 }; c->RSSetViewports(1, &vp);
         for (int j = 0; j < (int)ps.size(); j++) { const int i = (j * 7 + s_present) % (int)ps.size(); const M4 VW = mul(V, worldOf(ps[i])); put(c, g_b5, VW.m, 64); c->VSSetConstantBuffers(5, 1, &g_b5); c->VSSetConstantBuffers(6, 1, &bonesOf(i));
-            for (int k = 0; k < (int)g_parts.size(); k++) { c->DrawIndexed(g_parts[k].count, g_parts[k].start, 0); capture(c, i, k, cas); } }
+            for (int k = 0; k < (int)g_parts.size(); k++) { c->VSSetShader(k & 1 ? g_shVS1 : g_shVS, nullptr, 0); c->DrawIndexed(g_parts[k].count, g_parts[k].start, 0); capture(c, k, cas); } }
     }
     return finish(c);
 }
@@ -206,7 +211,7 @@ int wmain(int argc, wchar_t** argv) {
     g_dev.dev = D; g_dev.imm = I; g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 1;
     ID3D11InfoQueue* iq = nullptr; if (dbg) { D->QueryInterface(__uuidof(ID3D11InfoQueue), (void**)&iq); if (iq) iq->SetMessageCountLimit(4096); }
     { ID3DBlob* b = comp(kShVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_shVS)); const D3D11_INPUT_ELEMENT_DESC ie{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }; HR(D->CreateInputLayout(&ie, 1, b->GetBufferPointer(), b->GetBufferSize(), &g_il));
-      const D3D11_SO_DECLARATION_ENTRY e{ 0, "SV_Position", 0, 0, 4, 0 }; const UINT st = 16; HR(D->CreateGeometryShaderWithStreamOutput(b->GetBufferPointer(), b->GetBufferSize(), &e, 1, &st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &g_so)); }
+s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(kShVS1, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_shVS1)); s_lay[1] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); check(s_lay[0] == 0 && s_lay[1] == 1, "los dos tipos de VS de sombra se reconocen", s_lay[0] * 10 + s_lay[1]); }
     { ID3DBlob* b = comp(kGbVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbVS)); b = comp(kGbPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_gbPS)); mkBuf(&g_albCB, 32, D3D11_BIND_CONSTANT_BUFFER, nullptr, true); mkBuf(&g_ambCB, 16, D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
       { ID3DBlob* x = nullptr; ID3DBlob* e = nullptr; char dir[600]; WideCharToMultiByte(CP_ACP, 0, (s_shDir + L"\\prueba.hlsl").c_str(), -1, dir, sizeof dir, nullptr, nullptr); HRESULT hr2 = D3DCompile(kAmbPS, strlen(kAmbPS), dir, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", "ps_5_0", 0, 0, &x, &e); if (e) Log("%s", (const char*)e->GetBufferPointer()); HR(hr2); HR(D->CreatePixelShader(x->GetBufferPointer(), x->GetBufferSize(), nullptr, &g_ambPS)); }
       b = comp(kSunVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunVS)); b = comp(kSunPS, "ps_5_0"); HR(D->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_sunPS)); }

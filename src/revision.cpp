@@ -63,13 +63,13 @@ void Evaluate() {
         else if (!a.fail.empty()) r.push_back({ "rayos", 2, F(TRS("Rayos RTX: no arrancaron: %s"), a.fail.c_str()) });
         else if (!sun) r.push_back({ "rayos", 0, TRS("Rayos RTX: en espera, en esta escena no hay sol") });
         else {
-            const unsigned runs = a.runs - s_prev.rt.runs; unsigned w[4], tot = 0; for (int i = 0; i < 4; i++) { w[i] = a.why[i] - s_prev.rt.why[i]; tot += w[i]; }
+            const unsigned all_ = a.runs - s_prev.rt.runs, runs = all_ - (std::min)(all_, a.empty - s_prev.rt.empty); unsigned w[4], tot = 0; for (int i = 0; i < 4; i++) { w[i] = a.why[i] - s_prev.rt.why[i]; tot += w[i]; }
             static const char* kW[4] = { "camara abierta", "no llego la camara del cuadro", "no llegaron las mallas de los jugadores", "la imagen del sol es de otro tamano" };
             int iw = 0; for (int i = 1; i < 4; i++) if (w[i] > w[iw]) iw = i;
             if (!runs && tot && iw == 0) r.push_back({ "rayos", 0, F(TRS("Rayos RTX: en espera a proposito, el jugador mas cercano mide %.0f px (se trazan desde %.0f px)"), a.nearPx, a.minPx) });
             else if (!runs) r.push_back({ "rayos", 2, F(TRS("Rayos RTX: prendidos y no trazan (%s)"), TRS(tot ? kW[iw] : "ninguna pasada del sol los pidio")) });
             else { const float pc = 100.0f * runs / fr;
-                r.push_back({ "rayos", pc < 60.0f || a.ms > 2.5f ? 1 : 0, F(TRS("Rayos RTX: %u de %d cuadros, %.1f ms, %d jugadores, %u triangulos%s%s"), runs, fr, a.ms, a.people, a.tris, pc < 60.0f ? TRS(". Faltan cuadros: la sombra puede parpadear") : "", a.ms > 2.5f ? TRS(". Caro: baja los triangulos") : "") }); }
+                r.push_back({ "rayos", pc < 90.0f && w[0] == 0 || a.ms > 2.5f ? 1 : 0, F(TRS("Rayos RTX: %u de %d cuadros, %.1f ms, %d jugadores, %u triangulos%s%s"), runs, fr, a.ms, a.people, a.tris, pc < 90.0f && w[0] == 0 ? TRS(". Faltan cuadros: la sombra puede parpadear") : "", a.ms > 2.5f ? TRS(". Caro: baja los triangulos") : "") }); }
         }
         // luz de ambiente con los mismos rayos: tambien sin sol (la oclusion)
         if (!a.amb) off.push_back(TRS("luz de ambiente con rayos"));
