@@ -13,7 +13,7 @@ trabajo de la dll de graficos?" (sí: esta carpeta no depende de `src/` ni de `d
 
 ## Probar afuera del juego
 
-    g++ -std=c++17 -O2 -Wall -Wextra -o prueba menu/prueba/prueba.cpp menu/src/menudatos.cpp -Imenu/src -lz
+    g++ -std=c++17 -O2 -Wall -Wextra -o prueba menu/prueba/prueba.cpp menu/src/menudatos.cpp menu/src/inflate.cpp -Imenu/src
     ./prueba <carpeta con los .bin> <carpeta de salida> 7511 4522
 
 Comprobado el 22/12 contra los JSON de la vista previa (hechos con Python): iguales, dato por dato, en la base de Agustin

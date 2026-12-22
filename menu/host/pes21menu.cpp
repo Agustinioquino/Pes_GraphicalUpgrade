@@ -1,0 +1,247 @@
+// PES21 MENU (22/12 vcc50i) - el menu nuevo de Editar jugador, aparte de la DLL de graficos.
+//
+// Agustin 22/12: "no quiero formatos de konami quiero que sea este menu"; "quiero que funcione en pantalla completa en ventana";
+// "si necesitas el navegador esta bien pero la idea es que tome bien los datos propio del juego"; "tiene que ser variabel no todas
+// las bases de datos son iguales"; "podemos separar este trabajo de la dll de graficos?".
+//
+// PRIMER PASO (este archivo): un programa chico que NO toca el juego. Con el juego abierto en ventana a pantalla completa:
+//   - busca la ventana de PES2021.exe y pone encima una ventana propia sin bordes, del mismo tamano, transparente;
+//   - muestra ahi la pagina del menu (carpeta "pagina" al lado del programa) con el navegador de Windows (WebView2);
+//   - la pagina le pide los datos a este programa (mensajes, sin servidor ni internet) y el los lee de la base que cargo el juego
+//     (menudatos.cpp: copia que deja el modulo de Sider edit21_db en <Sider>\content\edit21-db).
+// No inyecta nada, no engancha nada y no escribe en la carpeta del juego. Sirve para comprobar en la PC lo que no se puede probar
+// afuera: que la pagina se vea transparente encima del juego y que tome el teclado y el mouse. El paso siguiente es llevar esto
+// mismo adentro del juego (DLL cargada por un modulo de Sider) para ocultar la pantalla vieja y manejar al jugador real.
+//
+// Uso:  PES21Menu.exe [--modo 1|2|3] [--base <carpeta de los .bin>] [--pagina <carpeta>] [--sin-juego] [--foto <archivo.bmp>]
+//   --modo 1  ventana sin superficie propia + navegador como ventana hija (lo mas simple)            [de fabrica]
+//   --modo 2  ventana comun con el fondo vaciado por el compositor de Windows + navegador como ventana hija
+//   --modo 3  ventana sin superficie propia + navegador dibujado en una capa de composicion (el mouse se le pasa a mano)
+//   --sin-juego  no busca el juego: cubre el monitor principal (para probar con el escritorio detras)
+//   --foto    a los 6 s guarda una captura de la pantalla en ese archivo y cierra (para comprobar la transparencia sin mirar)
+// Registro: PES21Menu.log al lado del programa.
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00   // Windows 10
+#endif
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <windowsx.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <dwmapi.h>
+#include <dcomp.h>
+#include <cstdarg>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+#include "WebView2.h"
+#include "menudatos.h"
+
+namespace fs = std::filesystem;
+
+// ---------- registro ----------
+static fs::path g_dir; static FILE* g_log = nullptr;
+static void Log(const char* f, ...) {
+    if (!g_log) return;
+    SYSTEMTIME t; GetLocalTime(&t); fprintf(g_log, "%02d:%02d:%02d.%03d ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    va_list a; va_start(a, f); vfprintf(g_log, f, a); va_end(a); fputc('\n', g_log); fflush(g_log);
+}
+static std::wstring W(const std::string& s) { if (s.empty()) return L""; int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0); std::wstring w(n, 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n); return w; }
+static std::string U(const std::wstring& w) { if (w.empty()) return ""; int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr); std::string s(n, 0); WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr); return s; }
+
+// ---------- COM minimo (sin WRL) ----------
+template <class T> struct P {
+    T* p = nullptr; P() {} ~P() { if (p) p->Release(); } P(const P&) = delete; P& operator=(const P&) = delete;
+    T* operator->() const { return p; } T** operator&() { return &p; } explicit operator bool() const { return p != nullptr; }
+    void reset() { if (p) { p->Release(); p = nullptr; } }
+};
+template <class I, class... A> struct Cb final : I {
+    std::function<HRESULT(A...)> f; LONG rc = 1;
+    explicit Cb(std::function<HRESULT(A...)> fn) : f(std::move(fn)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** o) override { if (iid == __uuidof(IUnknown) || iid == __uuidof(I)) { *o = static_cast<I*>(this); AddRef(); return S_OK; } *o = nullptr; return E_NOINTERFACE; }
+    ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&rc); }
+    ULONG STDMETHODCALLTYPE Release() override { const LONG n = InterlockedDecrement(&rc); if (!n) delete this; return (ULONG)n; }
+    HRESULT STDMETHODCALLTYPE Invoke(A... a) override { return f(a...); }
+};
+
+// ---------- estado ----------
+static HWND g_win = nullptr, g_juego = nullptr;
+static int g_modo = 1; static bool g_sinJuego = false; static fs::path g_base, g_pagina, g_foto; static std::string g_baseErr;
+static P<ICoreWebView2Environment> g_env; static P<ICoreWebView2Controller> g_ctl; static P<ICoreWebView2> g_wv; static P<ICoreWebView2CompositionController> g_comp;
+static P<IDCompositionDesktopDevice> g_dc; static P<IDCompositionTarget> g_dcT; static P<IDCompositionVisual2> g_dcRaiz, g_dcWeb;
+
+// ---------- la ventana del juego y la carpeta de la base ----------
+struct Busca { HWND h = nullptr; LONG area = 0; std::wstring exe; };
+static BOOL CALLBACK EnumW(HWND h, LPARAM l) {
+    Busca& b = *(Busca*)l; if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
+    DWORD pid = 0; GetWindowThreadProcessId(h, &pid); HANDLE pr = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!pr) return TRUE;
+    wchar_t n[1024]; DWORD k = 1024; const BOOL ok = QueryFullProcessImageNameW(pr, 0, n, &k); CloseHandle(pr); if (!ok) return TRUE;
+    std::wstring f = fs::path(n).filename().wstring(); for (auto& c : f) c = (wchar_t)towlower(c);
+    if (f != L"pes2021.exe") return TRUE;
+    RECT r; GetClientRect(h, &r); const LONG a = r.right * r.bottom; if (a > b.area) { b.area = a; b.h = h; b.exe = n; }
+    return TRUE;
+}
+// <juego>\<cualquier carpeta>\content\edit21-db\Player.bin (la carpeta de Sider cambia de nombre segun el parche)
+static fs::path BuscaBase(const fs::path& juego) {
+    std::error_code ec;
+    for (auto& d : fs::directory_iterator(juego, ec)) { if (!d.is_directory(ec)) continue; const fs::path c = d.path() / "content" / "edit21-db"; if (fs::exists(c / "Player.bin", ec)) return c; }
+    return {};
+}
+static RECT Zona() {   // donde va la ventana: la zona de dibujo del juego, en la pantalla
+    RECT r{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+    if (g_juego && IsWindow(g_juego)) { RECT c; GetClientRect(g_juego, &c); POINT p{ 0, 0 }; ClientToScreen(g_juego, &p); r = { p.x, p.y, p.x + c.right, p.y + c.bottom }; }
+    return r;
+}
+
+// ---------- puente con la pagina ----------
+// La pagina manda "N orden argumento" (texto) y recibe {"id":N,"r":<json>}. Ordenes: resumen, arbol, jugador <id>, listas, cerrar.
+static void Responde(const std::string& id, const std::string& json) { if (g_wv) g_wv->PostWebMessageAsJson(W("{\"id\":" + id + ",\"r\":" + json + "}").c_str()); }
+static void Mensaje(const std::string& m) {
+    const size_t a = m.find(' '); if (a == std::string::npos) return;
+    const std::string id = m.substr(0, a); for (char c : id) if (c < '0' || c > '9') return;
+    std::string resto = m.substr(a + 1), arg; const size_t b = resto.find(' '); if (b != std::string::npos) { arg = resto.substr(b + 1); resto.resize(b); }
+    if (id.empty() || id.size() > 9) return;
+    if (resto == "cerrar") { Log("la pagina pidio cerrar"); PostMessageW(g_win, WM_CLOSE, 0, 0); return; }
+    std::string err; if (g_base.empty() || !fx::MdLoad(g_base, &err)) { Responde(id, "{\"error\":\"no pude leer la base del juego\"}"); if (err != g_baseErr) { g_baseErr = err; Log("base: %s", err.c_str()); } return; }
+    if (resto == "resumen") Responde(id, fx::MdResumenJson());
+    else if (resto == "arbol") Responde(id, fx::MdArbolJson());
+    else if (resto == "listas") Responde(id, fx::MdListasJson());
+    else if (resto == "jugador") Responde(id, fx::MdJugadorJson((uint32_t)strtoul(arg.c_str(), nullptr, 10)));
+    else Responde(id, "{\"error\":\"orden desconocida\"}");
+}
+
+// ---------- navegador ----------
+static void Acomoda() {
+    if (!g_win) return; RECT c; GetClientRect(g_win, &c);
+    if (g_ctl) g_ctl->put_Bounds(c);
+}
+static HRESULT Listo(HRESULT hr, ICoreWebView2Controller* ctl) {
+    if (FAILED(hr) || !ctl) { Log("navegador: no se pudo crear (0x%08lx)", (unsigned long)hr); PostMessageW(g_win, WM_CLOSE, 0, 0); return S_OK; }
+    g_ctl.p = ctl; ctl->AddRef(); ctl->get_CoreWebView2(&g_wv);
+    { P<ICoreWebView2Controller2> c2; if (SUCCEEDED(ctl->QueryInterface(__uuidof(ICoreWebView2Controller2), (void**)&c2)) && c2) { COREWEBVIEW2_COLOR tr{ 0, 0, 0, 0 }; const HRESULT h = c2->put_DefaultBackgroundColor(tr); Log("fondo transparente: 0x%08lx", (unsigned long)h); } else Log("este navegador no deja poner el fondo transparente (version vieja)"); }
+    { P<ICoreWebView2Settings> s; if (SUCCEEDED(g_wv->get_Settings(&s)) && s) { s->put_IsStatusBarEnabled(FALSE); s->put_AreDefaultContextMenusEnabled(FALSE); s->put_IsZoomControlEnabled(FALSE); } }
+    { P<ICoreWebView2_3> w3; if (SUCCEEDED(g_wv->QueryInterface(__uuidof(ICoreWebView2_3), (void**)&w3)) && w3) { const HRESULT h = w3->SetVirtualHostNameToFolderMapping(L"menu.pes21", g_pagina.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW); Log("carpeta de la pagina: 0x%08lx", (unsigned long)h); } else { Log("este navegador no deja servir una carpeta local (version vieja)"); } }
+    EventRegistrationToken tk{};
+    g_wv->add_WebMessageReceived(new Cb<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>([](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) -> HRESULT {
+        LPWSTR s = nullptr; if (SUCCEEDED(a->TryGetWebMessageAsString(&s)) && s) { Mensaje(U(s)); CoTaskMemFree(s); } return S_OK; }), &tk);
+    g_wv->add_NavigationCompleted(new Cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>([](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
+        BOOL ok = FALSE; a->get_IsSuccess(&ok); Log("pagina cargada: %s", ok ? "si" : "NO"); return S_OK; }), &tk);
+    Acomoda(); ctl->put_IsVisible(TRUE);
+    g_wv->Navigate(L"https://menu.pes21/index.html?juego=1");
+    ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    return S_OK;
+}
+static void CreaNavegador() {
+    wchar_t ap[MAX_PATH] = L""; SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, ap);
+    const fs::path datos = fs::path(ap) / L"PES21Menu" / L"navegador"; std::error_code ec; fs::create_directories(datos, ec);
+    const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, datos.c_str(), nullptr,
+        new Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>([](HRESULT h, ICoreWebView2Environment* env) -> HRESULT {
+            if (FAILED(h) || !env) { Log("navegador: no hay entorno (0x%08lx). Falta el WebView2 de Windows?", (unsigned long)h); PostMessageW(g_win, WM_CLOSE, 0, 0); return S_OK; }
+            g_env.p = env; env->AddRef();
+            if (g_modo == 3) {
+                P<ICoreWebView2Environment3> e3; if (FAILED(env->QueryInterface(__uuidof(ICoreWebView2Environment3), (void**)&e3)) || !e3) { Log("modo 3: este navegador no tiene capa de composicion"); PostMessageW(g_win, WM_CLOSE, 0, 0); return S_OK; }
+                return e3->CreateCoreWebView2CompositionController(g_win, new Cb<ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, HRESULT, ICoreWebView2CompositionController*>([](HRESULT h2, ICoreWebView2CompositionController* cc) -> HRESULT {
+                    if (FAILED(h2) || !cc) return Listo(h2, nullptr);
+                    g_comp.p = cc; cc->AddRef();
+                    HRESULT d = DCompositionCreateDevice2(nullptr, __uuidof(IDCompositionDesktopDevice), (void**)&g_dc);
+                    if (SUCCEEDED(d)) d = g_dc->CreateTargetForHwnd(g_win, TRUE, &g_dcT);
+                    if (SUCCEEDED(d)) d = g_dc->CreateVisual(&g_dcRaiz);
+                    if (SUCCEEDED(d)) d = g_dc->CreateVisual(&g_dcWeb);
+                    if (SUCCEEDED(d)) d = g_dcT->SetRoot(g_dcRaiz.p);
+                    if (SUCCEEDED(d)) d = g_dcRaiz->AddVisual(g_dcWeb.p, TRUE, nullptr);
+                    if (SUCCEEDED(d)) d = cc->put_RootVisualTarget(g_dcWeb.p);
+                    if (SUCCEEDED(d)) d = g_dc->Commit();
+                    Log("capa de composicion: 0x%08lx", (unsigned long)d);
+                    P<ICoreWebView2Controller> c; cc->QueryInterface(__uuidof(ICoreWebView2Controller), (void**)&c);
+                    return Listo(c ? S_OK : E_NOINTERFACE, c.p); }));
+            }
+            return env->CreateCoreWebView2Controller(g_win, new Cb<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>([](HRESULT h2, ICoreWebView2Controller* c) -> HRESULT { return Listo(h2, c); })); }));
+    if (FAILED(hr)) { Log("navegador: CreateCoreWebView2EnvironmentWithOptions 0x%08lx", (unsigned long)hr); PostMessageW(g_win, WM_CLOSE, 0, 0); }
+}
+
+// ---------- captura de la pantalla (para comprobar la transparencia sin que nadie mire) ----------
+static void Foto(const fs::path& p) {
+    const RECT z = Zona(); const int w = z.right - z.left, h = z.bottom - z.top; if (w <= 0 || h <= 0) return;
+    HDC sc = GetDC(nullptr), mem = CreateCompatibleDC(sc); BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 24;
+    void* bits = nullptr; HBITMAP bm = CreateDIBSection(sc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (bm && bits) {
+        HGDIOBJ old = SelectObject(mem, bm); BitBlt(mem, 0, 0, w, h, sc, z.left, z.top, SRCCOPY | CAPTUREBLT); GdiFlush(); SelectObject(mem, old);
+        const DWORD fila = ((DWORD)w * 3 + 3) & ~3u, n = fila * (DWORD)h; BITMAPFILEHEADER fh{}; fh.bfType = 0x4D42; fh.bfOffBits = sizeof fh + sizeof bi.bmiHeader; fh.bfSize = fh.bfOffBits + n;
+        if (FILE* f = _wfopen(p.c_str(), L"wb")) { fwrite(&fh, sizeof fh, 1, f); fwrite(&bi.bmiHeader, sizeof bi.bmiHeader, 1, f); fwrite(bits, 1, n, f); fclose(f); Log("captura guardada (%d x %d)", w, h); }
+    }
+    if (bm) DeleteObject(bm); DeleteDC(mem); ReleaseDC(nullptr, sc);
+}
+
+// ---------- ventana ----------
+static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_SIZE: Acomoda(); return 0;
+    case WM_SETFOCUS: if (g_ctl) g_ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return 0;
+    case WM_TIMER:
+        if (w == 1) {   // seguir a la ventana del juego; si el juego se cierra, cerrar
+            if (!g_sinJuego && (!g_juego || !IsWindow(g_juego))) { Log("el juego se cerro"); DestroyWindow(h); return 0; }
+            const RECT z = Zona(); RECT a; GetWindowRect(h, &a);
+            if (memcmp(&z, &a, sizeof z)) SetWindowPos(h, nullptr, z.left, z.top, z.right - z.left, z.bottom - z.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        } else if (w == 2) { KillTimer(h, 2); Foto(g_foto); DestroyWindow(h); }
+        return 0;
+    case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_MOUSEWHEEL:
+        if (g_comp) {   // modo 3: el mouse llega a esta ventana y se le pasa al navegador
+            POINT p{ GET_X_LPARAM(l), GET_Y_LPARAM(l) }; UINT datos = 0;
+            if (m == WM_MOUSEWHEEL) { ScreenToClient(h, &p); datos = (UINT)GET_WHEEL_DELTA_WPARAM(w); }
+            g_comp->SendMouseInput((COREWEBVIEW2_MOUSE_EVENT_KIND)m, (COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS)GET_KEYSTATE_WPARAM(w), datos, p);
+            if (m == WM_LBUTTONDOWN) { SetFocus(h); SetCapture(h); } else if (m == WM_LBUTTONUP) ReleaseCapture();
+            return 0;
+        }
+        break;
+    case WM_CLOSE: DestroyWindow(h); return 0;
+    case WM_DESTROY:
+        if (g_ctl) g_ctl->Close();
+        g_dcWeb.reset(); g_dcRaiz.reset(); g_dcT.reset(); g_dc.reset(); g_comp.reset(); g_wv.reset(); g_ctl.reset(); g_env.reset();
+        PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+    wchar_t yo[MAX_PATH]; GetModuleFileNameW(nullptr, yo, MAX_PATH); g_dir = fs::path(yo).parent_path(); g_pagina = g_dir / L"pagina";
+    g_log = _wfopen((g_dir / L"PES21Menu.log").c_str(), L"w");
+    int n = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n);
+    for (int i = 1; a && i < n; i++) {
+        const std::wstring k = a[i]; const bool mas = i + 1 < n;
+        if (k == L"--modo" && mas) g_modo = _wtoi(a[++i]); else if (k == L"--base" && mas) g_base = a[++i]; else if (k == L"--pagina" && mas) g_pagina = a[++i];
+        else if (k == L"--foto" && mas) g_foto = a[++i]; else if (k == L"--sin-juego") g_sinJuego = true;
+    }
+    if (a) LocalFree(a);
+    if (g_modo < 1 || g_modo > 3) g_modo = 1;
+    Log("PES21Menu, modo %d", g_modo);
+    HANDLE uno = CreateMutexW(nullptr, TRUE, L"PES21Menu_una_sola_vez"); if (uno && GetLastError() == ERROR_ALREADY_EXISTS) { Log("ya esta abierto"); return 0; }
+    // medidas en pixeles reales (Windows 10 1703 en adelante; en uno mas viejo sigue sin esto). (HANDLE)-4 = por monitor, version 2
+    if (HMODULE u = GetModuleHandleW(L"user32.dll")) if (auto f = (BOOL(WINAPI*)(HANDLE))(void*)GetProcAddress(u, "SetProcessDpiAwarenessContext")) f((HANDLE)(INT_PTR)-4);
+    if (!g_sinJuego) {
+        Busca b; EnumWindows(EnumW, (LPARAM)&b); g_juego = b.h;
+        if (!g_juego) { Log("no encontre la ventana de PES2021.exe"); MessageBoxW(nullptr, L"Abr\u00ed primero el juego (PES2021.exe) y volv\u00e9 a abrir este programa.", L"PES21 Menu", MB_OK | MB_ICONINFORMATION); return 1; }
+        if (g_base.empty()) g_base = BuscaBase(fs::path(b.exe).parent_path());
+    }
+    std::error_code ec;
+    if (!fs::exists(g_pagina / L"index.html", ec)) { Log("falta la carpeta de la pagina"); MessageBoxW(nullptr, L"Falta la carpeta \"pagina\" al lado del programa.", L"PES21 Menu", MB_OK | MB_ICONWARNING); return 1; }
+    { std::string e; if (g_base.empty()) Log("base: no encontre <Sider>\\content\\edit21-db (el modulo edit21_db de Sider la crea)"); else if (fx::MdLoad(g_base, &e)) Log("base: %s", fx::MdResumenJson().c_str()); else Log("base: %s", e.c_str()); }
+
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco"); return 1; }
+    WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = Proc; wc.hInstance = inst; wc.lpszClassName = L"PES21MenuVentana"; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.style = CS_DBLCLKS;
+    RegisterClassExW(&wc);
+    const RECT z = Zona();
+    // sin superficie propia (modos 1 y 3): lo unico que se ve de la ventana es lo que dibuja el navegador, con su transparencia
+    const DWORD ex = WS_EX_TOOLWINDOW | (g_modo != 2 ? WS_EX_NOREDIRECTIONBITMAP : 0);
+    g_win = CreateWindowExW(ex, wc.lpszClassName, L"PES21 Menu", WS_POPUP | WS_CLIPCHILDREN, z.left, z.top, z.right - z.left, z.bottom - z.top, g_juego, nullptr, inst, nullptr);   // duena = la ventana del juego: queda siempre encima de ella, sin ser "siempre visible" para las demas
+    if (!g_win) { Log("no pude crear la ventana (%lu)", GetLastError()); return 1; }
+    if (g_modo == 2) { HRGN r = CreateRectRgn(0, 0, -1, -1); DWM_BLURBEHIND bb{}; bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION; bb.fEnable = TRUE; bb.hRgnBlur = r; const HRESULT h = DwmEnableBlurBehindWindow(g_win, &bb); DeleteObject(r); Log("fondo vaciado por el compositor: 0x%08lx", (unsigned long)h); }
+    ShowWindow(g_win, SW_SHOW); SetForegroundWindow(g_win); SetFocus(g_win);
+    SetTimer(g_win, 1, 250, nullptr); if (!g_foto.empty()) SetTimer(g_win, 2, 6000, nullptr);
+    CreaNavegador();
+    MSG msg; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    Log("cerrado"); CoUninitialize(); if (g_log) fclose(g_log);
+    return 0;
+}
