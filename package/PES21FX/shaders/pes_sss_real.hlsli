@@ -33,6 +33,9 @@
 // Fila 643 (14/12): x = 1 apaga la textura antes y despues de difundir (solo despues, como antes), y mezcla (0 = 0.5), z fuerza del
 // alcance por zona con el grosor y la curvatura horneados (0 = 1), w = 1 apaga el alcance por zona.
 // Fila 95: w on, x ancho (1 = piel real), y luz dentro de poros y arrugas. y100 = lo fino difunde algo mas ancho. x331 = giro por cuadro.
+// Fila 805 (22/12 q6o44g, Agustin: "ahora tratemos pasar todo al juego"): x = 1 perfil de la vista previa v41: medido en un video de luz
+// dura (verde / rojo 0.70 al 50 % de luz, 0.42 al 8 %; el azul llega tan lejos como el verde: el borde vira a rosado, no a naranja).
+// Son las mismas capas con otro reparto y una septima de 6 mm (la cola larga del rojo). x = 0 = como antes, identico.
 // Fila 618 (09/12): y perfil por tono de piel (melanina; 0 = 1), w on (vacia = prendida). x618 = piso de la pre-integrada (pes_skin5).
 
 #include "pes_skin5.hlsli"   // (03/12 08uxdh) piel v5 (fila 616)
@@ -41,16 +44,19 @@ float3 PesSssPos(float2 uv, float z) {
   return float3(pp * z, z);
 }
 // las seis capas: varianza (mm2), desvio (mm) y cuanto de cada color lleva cada una (cada color suma 1)
-static const float  kSkV[6] = { 0.0064, 0.0484, 0.187, 0.567, 1.99, 7.41 };
-static const float  kSkS[6] = { 0.08, 0.22, 0.43243, 0.75299, 1.41067, 2.72213 };
+static const float  kSkV[7] = { 0.0064, 0.0484, 0.187, 0.567, 1.99, 7.41, 36.0 };
+static const float  kSkS[7] = { 0.08, 0.22, 0.43243, 0.75299, 1.41067, 2.72213, 6.0 };
 static const float3 kSkW[6] = { float3(0.233, 0.455, 0.649), float3(0.100, 0.336, 0.344), float3(0.118, 0.198, 0.000),
                                 float3(0.113, 0.007, 0.007), float3(0.358, 0.004, 0.000), float3(0.078, 0.000, 0.000) };
-static const float  kSkN[6] = { 1.0, 4.0, 4.0, 4.0, 8.0, 6.0 };   // lecturas de cada capa (la primera, 0.08 mm, queda siempre en el pixel)
-// las 26 lecturas: de que capa es cada una y a cuantos desvios cae (cuantiles de la gaussiana 2D: r = sqrt(-2 ln(1 - u)))
-static const int   kSmG[26] = { 5, 5, 5, 5, 5, 5,  4, 4, 4, 4, 4, 4, 4, 4,  3, 3, 3, 3,  2, 2, 2, 2,  1, 1, 1, 1 };
-static const float kSmQ[26] = { 0.4172, 0.7585, 1.0383, 1.3232, 1.6651, 2.2293,
+static const float3 kSkW41[7] = { float3(0.21, 0.27, 0.27), float3(0.11, 0.19, 0.19), float3(0.12, 0.18, 0.18), float3(0.14, 0.17, 0.17),
+                                  float3(0.18, 0.13, 0.13), float3(0.11, 0.06, 0.06), float3(0.13, 0.0, 0.0) };   // (22/12) vista previa v41 (SWR / SWG / SWB)
+static const float  kSkN[7] = { 1.0, 4.0, 4.0, 4.0, 8.0, 6.0, 6.0 };   // lecturas de cada capa (la primera, 0.08 mm, queda siempre en el pixel)
+// las 26 lecturas (32 con la fila 805: las 6 ultimas son la capa de 6 mm): de que capa es cada una y a cuantos desvios cae (cuantiles de la gaussiana 2D: r = sqrt(-2 ln(1 - u)))
+static const int   kSmG[32] = { 5, 5, 5, 5, 5, 5,  4, 4, 4, 4, 4, 4, 4, 4,  3, 3, 3, 3,  2, 2, 2, 2,  1, 1, 1, 1,  6, 6, 6, 6, 6, 6 };
+static const float kSmQ[32] = { 0.4172, 0.7585, 1.0383, 1.3232, 1.6651, 2.2293,
                                 0.3593, 0.6444, 0.8657, 1.0727, 1.2858, 1.5252, 1.8297, 2.3548,
-                                0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393 };
+                                0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393,  0.5168, 0.9695, 1.4006, 2.0393,
+                                0.4172, 0.7585, 1.0383, 1.3232, 1.6651, 2.2293 };
 
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float4 P = IniParams.Load(int2(95,0));
@@ -97,26 +103,29 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   // eso se encoge todo junto, con la misma forma (cada lectura lejos de la anterior es lo caro)
   float capS = min(1.0, 110.0 / max(6.0684 * wS * mmToPx, 1e-4));
   float sPx = wS * capS * mmToPx;   // pixeles por milimetro del perfil
+  bool v41 = v5 && IniParams.Load(int2(805, 0)).x > 0.5;
+  float capS7 = min(capS, 110.0 / max(13.376 * wS * mmToPx, 1e-4)), sPx7 = wS * capS7 * mmToPx;   // la capa de 6 mm tiene su propio tope: no encoge a las otras
   // que capas se resuelven a esta distancia (desvio de 0.25 a 0.5 px: entra de a poco); lo que no, queda en el pixel
-  float fG[6]; fG[0] = 0.0;
+  float fG[7]; fG[0] = 0.0; fG[6] = v41 ? saturate((kSkS[6] * sPx7 - 0.25) * 4.0) : 0.0;
   // (09/12 wn91iz, Agustin: "mejora el perfil del sss para ser mas preciso", "opciones no presentes en el sss anterior") PERFIL POR TONO
   // DE PIEL (fila 618, y = fuerza, 0 = 1). La melanina esta en la epidermis, arriba de todo: la luz que viaja lejos por la dermis (las
   // capas de 0.75 a 2.7 mm) la cruza dos veces, al entrar y al salir, y en una piel oscura vuelve mucha menos (Aliaga / Jarabo 2026: la
   // melanina acorta el camino que se ve). Sale mas cerca de donde entro: borde de sombra mas nitido y sin halo rojo-naranja en las pieles
   // oscuras; en las claras casi nada cambia. Lo que no viaja queda en el pixel (cada color sigue sumando 1: no aclara ni oscurece).
-  float3 kW[6];
-  [unroll] for (int g0 = 0; g0 < 6; g0++) kW[g0] = kSkW[g0];
+  float3 kW[7];
+  [unroll] for (int g0 = 0; g0 < 6; g0++) kW[g0] = v41 ? kSkW41[g0] : kSkW[g0];
+  kW[6] = v41 ? kSkW41[6] : 0.0;
   if (PesSk618On()) {
     float yM = IniParams.Load(int2(618, 0)).y;
     float3 aM = saturate(inAlb.SampleLevel(sPoint, uv, 0).xyz);
     float mel = saturate(log2(0.47 / max(Lum(aM), 1e-3)) / 2.85) * (yM > 0.0 ? saturate(yM) : 1.0);   // = PESMelanin (pes_common)
     float3 keep = 1.0 - mel * float3(0.40, 0.30, 0.0);
     float3 moved = 0.0;
-    [unroll] for (int g1 = 3; g1 < 6; g1++) { moved += kW[g1] * (1.0 - keep); kW[g1] *= keep; }
+    [unroll] for (int g1 = 3; g1 < 7; g1++) { moved += kW[g1] * (1.0 - keep); kW[g1] *= keep; }
     kW[0] += moved;
   }
   float3 wC = kW[0];
-  [unroll] for (int g = 1; g < 6; g++) { fG[g] = saturate((kSkS[g] * sPx - 0.25) * 4.0); wC += (1.0 - fG[g]) * kW[g]; }
+  [unroll] for (int g = 1; g < 7; g++) { fG[g] = saturate((kSkS[g] * sPx - 0.25) * 4.0); wC += (1.0 - fG[g]) * kW[g]; }
   // luz dentro de poros y arrugas: solo con la piel v5 y solo de cerca (cuando la capa de 0.43 mm ya se resuelve)
   float kCav = (v5 ? saturate(P.y) : 0.0) * fG[2];
   float L0 = 1.0;
@@ -132,17 +141,17 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float3 pre0 = mixP > 0.0 ? pow(clamp(inAlb.SampleLevel(sPoint, uv, 0).xyz, 0.02, 1.0), mixP) : 1.0;
   float3 P0 = PesSssPos(uv, z0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos.xy, float2(0.06711056, 0.00583715))) + (IniParams.Load(int2(331, 0)).x > 0.5 ? frac(m_timeParam.z * 7.31) : 0.0));
-  float3 sE[26]; float sW[26]; float sL[26];
+  float3 sE[32]; float sW[32]; float sL[32];
   float lSum = L0, lW = 1.0;
   float nTry = 0.0, nOk = 0.0;   // (06/12) lecturas anchas que caen en piel / que se intentaron: al lado del ojo, de la boca o del pelo faltan
-  [unroll] for (int i = 0; i < 26; i++) {
+  [unroll] for (int i = 0; i < 32; i++) {
     sE[i] = 0.0; sW[i] = 0.0; sL[i] = L0;
     int gi = kSmG[i];
     if (fG[gi] <= 0.0) continue;
     if (gi >= 3) nTry += 1.0;
     float rmm = kSmQ[i] * kSkS[gi];   // milimetros del perfil
     float a = rot + i * 2.3999632;
-    float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * sPx) * rb;
+    float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * (gi == 6 ? sPx7 : sPx)) * rb;
     if (any(uvS < 0.0) || any(uvS > 1.0) || !IsSkin(uvS)) continue;
     float skS = PesSkinK(uvS);
     if (skS <= 0.0) continue;
@@ -152,7 +161,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     if (gi >= 3) nOk += 1.0;
     // distancia real entre los dos puntos de la piel, en milimetros del perfil. La lectura se eligio a rmm sobre la pantalla: si de
     // verdad esta mas lejos (piel de costado, otro lado de un borde) pesa menos, lo que diga su gaussiana
-    float r3 = length(Ps - P0) * 1000.0 / (wS * capS);
+    float r3 = length(Ps - P0) * 1000.0 / (wS * (gi == 6 ? capS7 : capS));
     // (tope 1.6: la lectura cae en el centro de un pixel, que puede quedar algo mas cerca que rmm; sin tope, una que cae casi en el centro pesaria 8 veces)
     float eW = min(exp(-(r3 * r3 - rmm * rmm) / (2.0 * kSkV[gi])), 1.6);
     sW[i] = eW * skS * fG[gi] / kSkN[gi];
@@ -175,7 +184,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float q0 = L0 / lRef;
   float cav0 = 1.0 - kCav * skin0 * smoothstep(0.35, 0.6, q0) * (1.0 - clamp(q0, 0.6, 1.0));
   float3 acc = wC * c0 * pre0 * cav0, wsum = wC;
-  [unroll] for (int j = 0; j < 26; j++) {
+  [unroll] for (int j = 0; j < 32; j++) {
     float3 w = kW[kSmG[j]] * sW[j];
     float qj = sL[j] / lRef;
     acc += w * sE[j] * (1.0 - kCav * smoothstep(0.35, 0.6, qj) * (1.0 - clamp(qj, 0.6, 1.0)));
