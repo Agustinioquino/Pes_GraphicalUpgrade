@@ -678,6 +678,7 @@ static const DebugParam kDebugParams[] = {
     { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
     { 526, 0, 2.5f, 2.0f, "Sombras de contacto: cuanto oscurece / que la proyecta / distancia / regla de cada punto / largo del rayo", "Contacto", kV526, 5 },   // (15/12 tc7k1c) pes_contact3.hlsli; al apagar vuelve a 2 (v4)
     { 800, 2, 0.5f, 0.0f, "Rayos RTX: solo la sombra de rayos (sin el mapa del juego)", "Luz", kV1, 1 },   // (22/12 tc7k1c)
+    { 802, 3, 0.5f, 0.0f, "Pelo: pasada propia en magenta / luz del juego / brillo del juego / color de la hebra / color por luz / luz propia", "Pelo", kVTex, 6 },
     { 807, 1, 0.5f, 0.0f, "Texturas de trabajo del mod (sombra por personaje, rayos, pelo, grosor de la piel, SSS)", "Diagnostico", kVTex, 7 },
     { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
