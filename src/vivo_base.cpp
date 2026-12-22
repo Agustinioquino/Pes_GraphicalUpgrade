@@ -1,0 +1,355 @@
+// vivo_base.cpp - codigo en vivo de PES21FX (22/12 xzklxl): carga, recarga y apaga modulos con el juego abierto.
+//
+// COMO FUNCIONA (en simple):
+//  1. cada medio segundo se mira la fecha de PES21FX\vivo\*.dll (barato: una consulta por archivo).
+//  2. si un modulo cambio: se apaga la version vieja (sale, se quitan sus funciones por cuadro, sus ganchos vuelven al
+//     original, sus variables guardan el valor), se copia la DLL nueva a vivo\_cargados\<nombre>.<n>.dll (asi el
+//     compilador puede volver a escribir la original cuando quiera) y se prende la copia.
+//  3. cada llamada de la base al modulo va protegida: si el modulo falla (lee memoria nula, divide por cero), se apaga
+//     solo, se anota que paso y donde, y el juego sigue. Vuelve a probarse cuando el archivo cambie otra vez.
+//  4. ganchos: el gancho de MinHook al juego se pone UNA vez y salta a un trampolin propio de 14 bytes con un destino
+//     que se cambia de un solo golpe (8 bytes alineados). Modulo prendido = salta al modulo; apagado = al original.
+//     Una DLL que puso ganchos no se libera nunca (otro hilo del juego podria estar adentro): queda cargada e inactiva.
+#include "vivo_base.h"
+#include <map>
+#include <memory>
+#include <mutex>
+#include <atomic>
+#include <cstdarg>
+#include <cstring>
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
+#include <algorithm>
+
+namespace {
+
+struct Modulo;
+struct Var { std::string nombre; float* donde = nullptr; float minimo = 0, maximo = 1, ultimo = 0, defecto = 0; std::string ayuda; Modulo* dueno = nullptr; };
+struct PorCuadro { void (*fn)(void*); void* user; };
+struct Gancho { uint64_t dir = 0; uint8_t* trampolin = nullptr; void* original = nullptr; Modulo* dueno = nullptr; };
+
+struct Modulo {
+    std::string nombre;            // = archivo sin .dll
+    std::string archivo;
+    uint64_t mtime = 0, tam = 0;   // del archivo que se cargo (o del que fallo)
+    void* lib = nullptr; const VivoModulo* desc = nullptr;
+    uint64_t ini = 0, fin = 0;     // memoria de la copia cargada
+    int recargas = 0, copia = 0;
+    std::string estado = "sin cargar", error, descripcion;
+    std::vector<PorCuadro> cuadro;
+    bool tuvoGanchos = false;
+    std::atomic<bool> prendido{false};
+    double cargaMs = 0;
+};
+
+std::string g_dir;
+bool g_activo = false;
+std::recursive_mutex g_mx;
+std::vector<std::unique_ptr<Modulo>> g_mods;
+std::map<std::string, std::vector<uint8_t>> g_estado;        // estado() por nombre (el vector no se achica)
+std::map<std::string, Var> g_vars;                           // variables vivas (y el ultimo valor de las de modulos apagados)
+struct Deshacer { std::string nombre; float antes; };
+std::vector<Deshacer> g_deshacer;
+std::map<uint64_t, Gancho> g_ganchos;
+std::vector<void*> g_zombis;                                 // DLL viejas que no se liberan (tenian ganchos)
+std::vector<vivo::TextoCuadro> g_dib;
+std::mutex g_dibMx;
+uint64_t g_cuadro = 0;
+double g_ultimaMirada = -10;
+static std::atomic<bool> g_pedido{false}; std::string g_pedidoNombre;   // recarga pedida por el panel: se hace en Cuadro() (hilo de dibujo), nunca en el hilo HTTP
+thread_local Modulo* t_actual = nullptr;                     // modulo que esta corriendo ahora (registros y log)
+
+// cambia de un solo golpe a donde salta un gancho (8 bytes alineados)
+static_assert(sizeof(std::atomic<uint64_t>) == 8, "atomico de 8 bytes");
+void Destino(uint8_t* trampolin, void* a) { reinterpret_cast<std::atomic<uint64_t>*>(trampolin)->store((uint64_t)(uintptr_t)a); }
+
+// ---------------------------------------------------------------- lo que ve el modulo
+void H_log(const char* fmt, ...) {
+    char buf[2048]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    std::string s = std::string("[vivo:") + (t_actual ? t_actual->nombre : "?") + "] " + buf;
+    vivo_plat::LogLinea(s.c_str());
+}
+void* H_estado(const char* nombre, size_t bytes) {
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    std::string k = std::string(t_actual ? t_actual->nombre : "?") + "/" + (nombre ? nombre : "");
+    auto& v = g_estado[k]; if (v.size() < bytes) v.resize(bytes, 0);
+    return v.data();
+}
+int H_var(const char* nombre, float* donde, float mn, float mx, const char* ayuda) {
+    if (!t_actual || !donde || !nombre) return -1;
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    std::string k = t_actual->nombre + "." + nombre;
+    auto it = g_vars.find(k);
+    const float def = *donde;
+    // venia de la version anterior: sigue el valor que tenia, salvo que en el codigo hayan cambiado el numero de fabrica (ahi manda el codigo)
+    if (it != g_vars.end() && !it->second.donde && it->second.defecto == def) *donde = it->second.ultimo;
+    Var& v = g_vars[k]; v.nombre = k; v.donde = donde; v.minimo = mn; v.maximo = mx; v.ayuda = ayuda ? ayuda : ""; v.dueno = t_actual; v.ultimo = *donde; v.defecto = def;
+    return 0;
+}
+int H_cuadro(void (*fn)(void*), void* user) {
+    if (!t_actual || !fn) return -1;
+    t_actual->cuadro.push_back({fn, user}); return 0;
+}
+int H_gancho(uint64_t dir, void* detour, void** original) {
+    if (!t_actual || !detour || !original) return -1;
+    if (dir < 0x10000000ull) dir += vivo_plat::ExeBase();
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    auto it = g_ganchos.find(dir);
+    if (it == g_ganchos.end()) {
+        // trampolin: [0..7] destino (alineado a 8)  [8..13] jmp qword ptr [rip-14]
+        uint8_t* t = (uint8_t*)vivo_plat::MemEjecutable(16);
+        if (!t) return -2;
+        static const uint8_t jmp[6] = {0xFF, 0x25, 0xF2, 0xFF, 0xFF, 0xFF};
+        memcpy(t + 8, jmp, 6);
+        void* orig = nullptr;
+        int r = vivo_plat::Gancho(dir, t + 8, &orig);
+        if (r != 0) return -3;
+        Gancho g; g.dir = dir; g.trampolin = t; g.original = orig;
+        it = g_ganchos.emplace(dir, g).first;
+    } else if (it->second.dueno && it->second.dueno != t_actual && it->second.dueno->prendido) {
+        return -4;   // otro modulo prendido ya tiene esa funcion: no se encadena (evita pisarse)
+    }
+    Gancho& g = it->second;
+    *original = g.original;
+    g.dueno = t_actual; t_actual->tuvoGanchos = true;
+    Destino(g.trampolin, detour);
+    return 0;
+}
+uint64_t H_exe() { return vivo_plat::ExeBase(); }
+void* H_dev() { return vivo_plat::Device(); }
+void* H_ctx() { return vivo_plat::Contexto(); }
+float H_fila(int f, int c) { return vivo_plat::Fila(f, c); }
+void H_filaSet(int f, int c, float v) { vivo_plat::FilaSet(f, c, v); }
+void H_texto(float x, float y, uint32_t col, const char* s) { std::lock_guard<std::mutex> lk(g_dibMx); if (g_dib.size() < 4096) g_dib.push_back({x, y, 0, 0, col, s ? s : "", false}); }
+void H_rect(float x0, float y0, float x1, float y1, uint32_t col) { std::lock_guard<std::mutex> lk(g_dibMx); if (g_dib.size() < 4096) g_dib.push_back({x0, y0, x1, y1, col, "", true}); }
+uint64_t H_nCuadro() { return g_cuadro; }
+double H_ahora() { return vivo_plat::Ahora(); }
+
+const VivoHost g_host = {
+    VIVO_API_VERSION, (uint32_t)sizeof(VivoHost),
+    H_log, H_estado, H_var, H_cuadro, H_gancho, H_exe, H_dev, H_ctx, H_fila, H_filaSet, H_texto, H_rect, H_nCuadro, H_ahora,
+};
+
+// ---------------------------------------------------------------- llamadas protegidas
+struct LlamadaEntrar { const VivoModulo* d; int r; };
+void CallEntrar(void* a) { auto* l = (LlamadaEntrar*)a; l->r = l->d->entrar(&g_host); }
+void CallSalir(void* a) { auto* d = (const VivoModulo*)a; if (d->salir) d->salir(); }
+void CallCuadro(void* a) { auto* p = (PorCuadro*)a; p->fn(p->user); }
+
+std::string Hex(uint64_t v) { char b[32]; snprintf(b, sizeof b, "0x%llx", (unsigned long long)v); return b; }
+std::string Donde(Modulo* m, uint64_t rip) {
+    if (m && rip >= m->ini && rip < m->fin) return m->nombre + ".dll+" + Hex(rip - m->ini);
+    return Hex(rip);
+}
+
+// apaga el modulo: sus ganchos saltan al original, sin funciones por cuadro, variables guardan el valor
+void Apagar(Modulo* m, bool llamarSalir) {
+    if (!m->lib) return;
+    m->prendido = false;
+    for (auto& kv : g_ganchos) if (kv.second.dueno == m) Destino(kv.second.trampolin, kv.second.original);
+    if (llamarSalir && m->desc && m->desc->salir) {
+        unsigned cod = 0; uint64_t rip = 0;
+        Modulo* prev = t_actual; t_actual = m;
+        if (!vivo_plat::Protegido(CallSalir, (void*)m->desc, cod, rip)) H_log("fallo al salir (codigo %s en %s)", Hex(cod).c_str(), Donde(m, rip).c_str());
+        t_actual = prev;
+    }
+    m->cuadro.clear();
+    for (auto& kv : g_vars) if (kv.second.dueno == m) { if (kv.second.donde) kv.second.ultimo = *kv.second.donde; kv.second.donde = nullptr; kv.second.dueno = nullptr; }
+    if (m->tuvoGanchos) g_zombis.push_back(m->lib); else vivo_plat::Liberar(m->lib);
+    m->lib = nullptr; m->desc = nullptr; m->ini = m->fin = 0; m->tuvoGanchos = false;
+}
+
+void Fallo(Modulo* m, const char* donde, unsigned cod, uint64_t rip) {
+    char b[256]; snprintf(b, sizeof b, "fallo en %s: codigo %s en %s", donde, Hex(cod).c_str(), Donde(m, rip).c_str());
+    m->error = b; m->estado = "apagado por fallo";
+    Modulo* prev = t_actual; t_actual = m; H_log("%s -> modulo apagado; el juego sigue. Se vuelve a probar cuando cambie el archivo.", b); t_actual = prev;
+    Apagar(m, false);
+}
+
+void Prender(Modulo* m) {
+    const double t0 = vivo_plat::Ahora();
+    m->copia++;
+    const std::string dst = g_dir + "/_cargados/" + m->nombre + "." + std::to_string(m->copia) + ".dll";
+    if (!vivo_plat::Copiar(m->archivo, dst)) { m->estado = "error"; m->error = "no se pudo copiar a _cargados (archivo en uso?)"; return; }
+    std::string err;
+    void* lib = vivo_plat::Cargar(dst, err);
+    if (!lib) { m->estado = "error"; m->error = "no carga: " + err; Modulo* p = t_actual; t_actual = m; H_log("%s", m->error.c_str()); t_actual = p; return; }
+    typedef const VivoModulo* (*FnDesc)(void);
+    FnDesc f = (FnDesc)vivo_plat::Simbolo(lib, "vivo_modulo");
+    const VivoModulo* d = f ? f() : nullptr;
+    if (!d || d->version != VIVO_API_VERSION || !d->entrar) {
+        vivo_plat::Liberar(lib); m->estado = "error";
+        m->error = !f ? "no exporta vivo_modulo()" : (!d ? "vivo_modulo() devolvio NULL" : "version del contrato distinta (recompilar con el vivo_api.h nuevo)");
+        Modulo* p = t_actual; t_actual = m; H_log("%s", m->error.c_str()); t_actual = p; return;
+    }
+    m->lib = lib; m->desc = d; m->descripcion = d->descripcion ? d->descripcion : "";
+    vivo_plat::RangoDeModulo(lib, m->ini, m->fin);
+    LlamadaEntrar le{d, -1};
+    unsigned cod = 0; uint64_t rip = 0;
+    Modulo* prev = t_actual; t_actual = m;
+    bool ok = vivo_plat::Protegido(CallEntrar, &le, cod, rip);
+    t_actual = prev;
+    if (!ok) { Fallo(m, "entrar()", cod, rip); return; }
+    if (le.r != 0) {
+        m->error = "entrar() devolvio " + std::to_string(le.r); m->estado = "no quiso prender";
+        Modulo* p = t_actual; t_actual = m; H_log("%s", m->error.c_str()); t_actual = p;
+        Apagar(m, true); return;
+    }
+    m->prendido = true; m->estado = "prendido"; m->error.clear(); m->recargas++;
+    m->cargaMs = (vivo_plat::Ahora() - t0) * 1000.0;
+    Modulo* p = t_actual; t_actual = m;
+    H_log("prendido (%s, version %d de esta sesion, %.1f ms)", m->descripcion.c_str(), m->recargas, m->cargaMs);
+    t_actual = p;
+}
+
+void Mirar(bool forzar, const std::string& solo) {
+    for (const std::string& f : vivo_plat::Listar(g_dir, ".dll")) {
+        const std::string nombre = f.substr(0, f.size() - 4);
+        Modulo* m = nullptr;
+        for (auto& x : g_mods) if (x->nombre == nombre) m = x.get();
+        if (!m) { g_mods.emplace_back(new Modulo()); m = g_mods.back().get(); m->nombre = nombre; m->archivo = g_dir + "/" + f; }
+    }
+    for (auto& up : g_mods) {
+        Modulo* m = up.get();
+        uint64_t mt = 0, tam = 0;
+        const bool existe = vivo_plat::Fecha(m->archivo, mt, tam);
+        if (!existe) {   // lo borraron: se apaga
+            if (m->lib) { Apagar(m, true); m->estado = "borrado"; Modulo* p = t_actual; t_actual = m; H_log("archivo borrado: apagado"); t_actual = p; }
+            continue;
+        }
+        const bool cambio = mt != m->mtime || tam != m->tam;
+        const bool pedido = forzar && (solo.empty() || solo == m->nombre);
+        if (!cambio && !pedido) continue;
+        // el compilador puede estar escribiendo: esperar a que el tamano no cambie entre dos miradas
+        if (cambio && !pedido) {
+            static std::map<std::string, uint64_t> s_vistoTam;
+            auto& vt = s_vistoTam[m->nombre];
+            if (vt != tam) { vt = tam; continue; }
+        }
+        m->mtime = mt; m->tam = tam;
+        if (m->lib) Apagar(m, true);
+        Prender(m);
+    }
+}
+
+}  // namespace
+
+namespace vivo {
+
+void Iniciar(const std::string& carpeta) {
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    g_dir = carpeta;
+    uint64_t a, b;
+    g_activo = vivo_plat::Fecha(carpeta, a, b);   // sin carpeta: no hace nada
+    if (!g_activo) return;
+    vivo_plat::CrearCarpeta(carpeta + "/_cargados");
+    vivo_plat::LogLinea("[vivo] codigo en vivo activo: se miran los modulos de PES21FX\\vivo cada 0.5 s");
+}
+bool Activo() { return g_activo; }
+
+void Cuadro() {
+    if (!g_activo) return;
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    g_cuadro++;
+    { std::lock_guard<std::mutex> l2(g_dibMx); g_dib.clear(); }   // lo del cuadro anterior que nadie dibujo
+    const double t = vivo_plat::Ahora();
+    if (g_pedido.exchange(false)) { const std::string n = g_pedidoNombre; Mirar(true, n); g_ultimaMirada = t; }
+    if (t - g_ultimaMirada >= 0.5) { g_ultimaMirada = t; Mirar(false, ""); }
+    for (auto& up : g_mods) {
+        Modulo* m = up.get();
+        if (!m->prendido) continue;
+        for (size_t i = 0; i < m->cuadro.size() && m->prendido; i++) {
+            PorCuadro pc = m->cuadro[i];
+            unsigned cod = 0; uint64_t rip = 0;
+            t_actual = m;
+            const bool ok = vivo_plat::Protegido(CallCuadro, &pc, cod, rip);
+            t_actual = nullptr;
+            if (!ok) { Fallo(m, "al_cuadro", cod, rip); break; }
+        }
+    }
+    for (auto& kv : g_vars) if (kv.second.donde) kv.second.ultimo = *kv.second.donde;
+}
+
+void TomarDibujos(std::vector<TextoCuadro>& out) { std::lock_guard<std::mutex> lk(g_dibMx); out.swap(g_dib); g_dib.clear(); }
+
+bool HayDibujos() { if (!g_activo) return false; std::lock_guard<std::mutex> lk(g_dibMx); return !g_dib.empty(); }
+
+void Recargar(const std::string& nombre) { if (!g_activo) return; std::lock_guard<std::recursive_mutex> lk(g_mx); g_pedidoNombre = nombre; g_pedido = true; }
+
+void FalloEnDireccion(uint64_t rip, unsigned codigo) {
+    // llamado desde el manejador de excepciones (cualquier hilo): solo apagar los ganchos, sin tomar el candado
+    for (auto& up : g_mods) {
+        Modulo* m = up.get();
+        if (m->prendido && rip >= m->ini && rip < m->fin) {
+            m->prendido = false;
+            for (auto& kv : g_ganchos) if (kv.second.dueno == m) Destino(kv.second.trampolin, kv.second.original);
+            char b[160]; snprintf(b, sizeof b, "[vivo:%s] FALLO en un gancho (otro hilo): codigo %s en %s.dll+%s; ganchos al original", m->nombre.c_str(), Hex(codigo).c_str(), m->nombre.c_str(), Hex(rip - m->ini).c_str());
+            vivo_plat::LogLinea(b);
+            m->error = b; m->estado = "apagado por fallo (gancho)";
+        }
+    }
+}
+
+static std::string Esc(const std::string& s) {
+    std::string o; for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if ((unsigned char)c < 32) o += ' '; else o += c; } return o;
+}
+std::string Json() {
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    std::string o = "{\"activo\":" + std::string(g_activo ? "1" : "0") + ",\"cuadro\":" + std::to_string(g_cuadro) + ",\"modulos\":[";
+    bool first = true;
+    for (auto& up : g_mods) {
+        Modulo* m = up.get(); int ng = 0; for (auto& kv : g_ganchos) if (kv.second.dueno == m && m->prendido) ng++;
+        char b[64]; snprintf(b, sizeof b, "%.1f", m->cargaMs);
+        o += std::string(first ? "" : ",") + "{\"nombre\":\"" + Esc(m->nombre) + "\",\"estado\":\"" + Esc(m->estado) + "\",\"descripcion\":\"" + Esc(m->descripcion) +
+             "\",\"error\":\"" + Esc(m->error) + "\",\"versiones\":" + std::to_string(m->recargas) + ",\"ms_carga\":" + b + ",\"ganchos\":" + std::to_string(ng) +
+             ",\"por_cuadro\":" + std::to_string(m->cuadro.size()) + "}";
+        first = false;
+    }
+    o += "],\"variables\":[";
+    first = true;
+    for (auto& kv : g_vars) {
+        const Var& v = kv.second; char b[160];
+        snprintf(b, sizeof b, "\"valor\":%g,\"min\":%g,\"max\":%g,\"viva\":%d", v.donde ? *v.donde : v.ultimo, v.minimo, v.maximo, v.donde ? 1 : 0);
+        o += std::string(first ? "" : ",") + "{\"nombre\":\"" + Esc(v.nombre) + "\"," + b + ",\"ayuda\":\"" + Esc(v.ayuda) + "\"}";
+        first = false;
+    }
+    o += "],\"dll_inactivas_en_memoria\":" + std::to_string(g_zombis.size()) + ",\"deshacer\":" + std::to_string(g_deshacer.size()) + "}";
+    return o;
+}
+
+static std::string Arg(const std::string& q, const char* k) {
+    std::string key = std::string(k) + "=";
+    size_t p = 0;
+    while ((p = q.find(key, p)) != std::string::npos) { if (p == 0 || q[p - 1] == '&') { size_t e = q.find('&', p); return q.substr(p + key.size(), e == std::string::npos ? std::string::npos : e - p - key.size()); } p++; }
+    return "";
+}
+std::string Http(const std::string& metodo, const std::string& ruta, const std::string& query, const std::string&, int& codigo) {
+    codigo = 200;
+    if (ruta == "/api/vivo") return Json();
+    if (metodo != "POST") { codigo = 405; return "{\"error\":\"usar POST\"}"; }
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    if (ruta == "/api/vivo/recargar") { g_pedidoNombre = Arg(query, "m"); g_pedido = true; return "{\"ok\":1}"; }
+    if (ruta == "/api/vivo/var") {
+        auto it = g_vars.find(Arg(query, "n"));
+        if (it == g_vars.end() || !it->second.donde) { codigo = 404; return "{\"error\":\"variable no esta viva\"}"; }
+        Var& v = it->second; const std::string vs = Arg(query, "v"); char* fin = nullptr; float nv = strtof(vs.c_str(), &fin);
+        if (vs.empty() || *fin || !std::isfinite(nv)) { codigo = 400; return "{\"error\":\"no es un numero\"}"; }
+        nv = std::min(v.maximo, std::max(v.minimo, nv));
+        g_deshacer.push_back({v.nombre, *v.donde}); if (g_deshacer.size() > 256) g_deshacer.erase(g_deshacer.begin());
+        *v.donde = nv; v.ultimo = nv; return "{\"ok\":1}";
+    }
+    if (ruta == "/api/vivo/deshacer") {
+        while (!g_deshacer.empty()) {
+            Deshacer d = g_deshacer.back(); g_deshacer.pop_back();
+            auto it = g_vars.find(d.nombre);
+            if (it == g_vars.end()) continue;
+            if (it->second.donde) *it->second.donde = d.antes;
+            it->second.ultimo = d.antes; return "{\"ok\":1,\"variable\":\"" + Esc(d.nombre) + "\"}";
+        }
+        return "{\"ok\":0}";
+    }
+    codigo = 404; return "{\"error\":\"ruta desconocida\"}";
+}
+
+}  // namespace vivo

@@ -520,6 +520,7 @@ static int InitMod() {
     fx::Log("ganchos instalados");
     fx::BorderlessStart();   // (15/11) ventana sin bordes: antes de que el juego lea el tamano y cree la ventana (borderless.cpp)
     fx::StartHangWatch();   // (08/11 c) congelamientos: volcado automatico
+    fx::VivoStart();   // (22/12 xzklxl) codigo en vivo: solo si existe PES21FX\vivo
     fx::PanelStart(fx::g_cfg.panelPort);   // (08/11) panel en vivo: HTTP en 127.0.0.1 (panel.cpp)
     fx::MemWatchStart();   // (26/10) liberador de memoria del juego + VirtualProtect/VirtualFree (memwatch.cpp)
     fx::RastroV4Start();   // (10/11 d) rastro v4: solo crea un hilo que espera Ctrl+Shift+F9 (rastro_v4.ini); no engancha nada al arrancar

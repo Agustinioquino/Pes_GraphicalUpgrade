@@ -3094,7 +3094,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
         s_mh = std::clamp(s_mh + (want ? dt / 0.20f : -dt / 0.40f), 0.0f, 1.0f); mouseHintA = s_mh * s_mh * (3.0f - 2.0f * s_mh);
     }
     const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
-    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers() && !VivoWantsDraw()) {
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
@@ -3307,6 +3307,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
             }
         }
     }
+    VivoOverlayDraw();   // (22/12 xzklxl) textos y rectangulos de los modulos en vivo
     MotorPreCoverDraw();   // (15/11 j) tapa negra desde que se acepta el boton 12 del Editar hasta que el Motor dibuja su entrada
     if (gizmo) MotorGizmoDraw();   // (15/11 h, Agustin 03:17: "el cursor parece estar atras") el editor del Motor se dibuja ANTES que el cursor, asi la flecha queda arriba de los paneles
     // (15/11 p, Agustin 05:33: "cuando se vaya a agrandar o se pueda arrastrar para el tamano de las cartas ... darle al cursor un icono") en el

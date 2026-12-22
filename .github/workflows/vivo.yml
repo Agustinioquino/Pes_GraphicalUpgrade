@@ -1,0 +1,40 @@
+# Codigo en vivo (22/12 xzklxl). Job "prueba": Windows real, juego falso compilado con MSVC + MinHook y modulos compilados con
+# zig, igual que en la PC de Agustin. Job "dll": la d3d11.dll completa compila (no publica nada).
+name: vivo
+on:
+  push:
+    branches: ['claude/project-thread-xzklxl']
+    paths: ['src/**', 'tools/vivo/**', 'CMakeLists.txt', '.github/workflows/vivo.yml']
+permissions:
+  contents: read
+jobs:
+  prueba:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Juego falso (MSVC + MinHook)
+        shell: cmd
+        run: |
+          git clone -q --depth 1 -b v1.3.3 https://github.com/TsudaKageyu/minhook.git mh
+          for /f "usebackq delims=" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /O2 /EHsc /std:c++17 /MT /W3 /Imh\include /Isrc tools\vivo\prueba\juego_falso.cpp src\vivo_base.cpp src\vivo_plat_win.cpp mh\src\buffer.c mh\src\hook.c mh\src\trampoline.c mh\src\hde\hde64.c /Fe:juego.exe
+      - name: zig
+        run: python -m pip install --quiet ziglang==0.13.0
+      - name: Prueba
+        run: python tools/vivo/prueba/prueba.py juego.exe
+      - name: El ejemplo compila
+        run: python -c "import sys; sys.path.insert(0,'tools/vivo'); import vivo; r=vivo.compilar('tools/vivo/ejemplos/hola.cpp','hola.dll'); print(r); sys.exit(not r[0])"
+  dll:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d3d11-vivo
+          path: |
+            build/Release/d3d11.dll
+            build/Release/d3d11.map
