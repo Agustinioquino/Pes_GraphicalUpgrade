@@ -28,7 +28,7 @@ elif mov:                                                                       
     else: subprocess.run([PY,os.path.join(AQUI,'pista39.py'),pista,G_]+clips.split(),env=E,check=True)
     E.update(HEAD_GANI=pista,GESTO=d('face_gani/'+ge+'.gani'),GESTO_PESO=pe,GESTO_T0='0.5'); E.setdefault('CAMSUAVE','0.07')      # movimientos bruscos: la camara sigue mas pegada
     CAR='tres cuartos:fpx=1250,cy=1.725;perfil:fpx=1200,cy=1.72'                                 # toma un poco mas abierta: que entren la boca y la barba
-    if mov=='caida': CAR='tres cuartos:yaw=-8,fpx=1250,cy=1.725;perfil:yaw=40,fpx=1200,cy=1.72,sunAz=-20;de cerca:yaw=20'      # de costado se veia el cuello por adentro (la cabeza no tiene cuerpo)
+    if mov=='caida': CAR='tres cuartos:yaw=-8,fpx=1080,cy=1.685;perfil:yaw=40,fpx=1060,cy=1.69,sunAz=-20;de cerca:yaw=20'; os.environ.get('CAMSUAVE') or E.update(CAMSUAVE='0.045')      # de costado se veia el cuello por adentro (la cabeza no tiene cuerpo)
     E.setdefault('VISTA_KW',CAR)
     if not os.path.exists(E['GESTO']): import shutil; shutil.copy(os.path.join(AQUI,ge+'.gani'),E['GESTO'])
 else: E.setdefault('HEAD_GANI',d('tmp/gani/dml_end_timeup01_win_hug01_sub01.gani'))
