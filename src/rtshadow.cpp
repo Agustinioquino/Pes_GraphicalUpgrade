@@ -66,7 +66,7 @@ static const UINT kProbeN = 2048;                    // primeros triangulos de l
 static const UINT kZeroBytes = 1u << 20;             // buffer de ceros para vaciar la salida de vertices
 static const int kPeopleMax = 32;                    // personas en la lista del GS (igual que en pes_rt_gs.hlsli)
 static const UINT kPvSlots = 64;                     // matrices de cascada copiadas (una por lista y cascada; anillo)
-static const float kPxOff = 130.0f, kPxOn = 200.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
+static const float kPxOff = 70.0f, kPxOn = 100.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
 static const UINT kAllocs = 3;                       // cuadros en vuelo del D3D12
 static const UINT kStride = 16;                      // SV_Position float4
 static const float kAmbLen = 3.0f;                   // largo de los rayos de ambiente (m): mas lejos ya no es "al lado"
@@ -397,8 +397,8 @@ static bool EnsureScreen(UINT w, UINT h) {
     if (!ok) { hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_depth12);
                ok = SUCCEEDED(hr) && Share(s_depth12, &s_depth11); }
     if (!ok || FAILED(g_dev.dev->CreateRenderTargetView(s_depth11, nullptr, &s_depthRTV))) { Fail("profundidad compartida", hr); return false; }
-    rd.Format = DXGI_FORMAT_R8_UNORM; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-    td.Format = DXGI_FORMAT_R8_UNORM; td.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
+    rd.Format = DXGI_FORMAT_R8G8_UNORM; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+    td.Format = DXGI_FORMAT_R8G8_UNORM; td.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
     bool sim = true;
     ok = Shared11(td, &s_mask11, &s_mask12, "mascara", &sim);
     if (!ok) { sim = true; hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_mask12);
@@ -414,7 +414,7 @@ static bool EnsureScreen(UINT w, UINT h) {
     const DXGI_FORMAT kF16 = DXGI_FORMAT_R16G16B16A16_FLOAT, kF32 = DXGI_FORMAT_R32_FLOAT;
     for (UINT b = 0; b < 36; b += 12) {   // los tres juegos: lo comun, y lo de la luz de ambiente vacio
         srv(s_depth12, kF32, b); srv(s_raw12, kF16, b + 1); srv(nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, b + 2); srv(nullptr, kF16, b + 3); srv(nullptr, kF16, b + 4); srv(nullptr, kF32, b + 5);
-        uav(s_mask12, DXGI_FORMAT_R8_UNORM, b + 6); uav(s_raw12, kF16, b + 7); uav(nullptr, kF16, b + 8); uav(nullptr, kF16, b + 9); uav(nullptr, kF16, b + 10); uav(nullptr, kF32, b + 11); }
+        uav(s_mask12, DXGI_FORMAT_R8G8_UNORM, b + 6); uav(s_raw12, kF16, b + 7); uav(nullptr, kF16, b + 8); uav(nullptr, kF16, b + 9); uav(nullptr, kF16, b + 10); uav(nullptr, kF32, b + 11); }
     // luz de ambiente: albedo RGBA8 y resultado RGBA16F compartidos, crudo solo D3D12. Si algo falla queda apagada solo esa parte
     s_w2 = (w + 1) / 2; s_h2 = (h + 1) / 2; s_ambZero = false;
     td.Width = s_w2; td.Height = s_h2; rd.Width = s_w2; rd.Height = s_h2;
@@ -434,7 +434,7 @@ static bool EnsureScreen(UINT w, UINT h) {
         }
     }
     s_w = w; s_h = h;
-    Log("rayos: pantalla %ux%u (profundidad R32F + mascara R8 compartidas + rayo crudo RGBA16F, %u MB; luz de ambiente %ux%u, %u MB)", w, h, (unsigned)(((UINT64)w * h * 13) >> 20), s_w2, s_h2, (unsigned)(((UINT64)s_w2 * s_h2 * 52) >> 20));
+    Log("rayos: pantalla %ux%u (profundidad R32F + mascara RG8 compartidas + rayo crudo RGBA16F, %u MB; luz de ambiente %ux%u, %u MB)", w, h, (unsigned)(((UINT64)w * h * 14) >> 20), s_w2, s_h2, (unsigned)(((UINT64)s_w2 * s_h2 * 52) >> 20));
     return true;
 }
 
@@ -617,7 +617,8 @@ void RtShadowNoteScene(ID3D11DeviceContext* c) {
 // ---------------------------------------------------------------- inmediato: el trazado
 static void MaskWhite() {   // sin trazado en este cuadro: todo al sol (nunca la mascara de otro cuadro)
     if (s_maskWhite || !s_maskUAV) return;
-    const float one[4] = { 1, 1, 1, 1 }; g_dev.imm->ClearUnorderedAccessViewFloat(s_maskUAV, one); s_maskWhite = true;
+    const float one[4] = { 1, 0, 0, 0 }; g_dev.imm->ClearUnorderedAccessViewFloat(s_maskUAV, one);   // y = 0: no reemplaza nada
+    s_maskWhite = true;
 }
 static void AmbClear() {   // sin trazado: nada que sumar (nunca lo de otro cuadro)
     if (s_ambZero || !s_ambUAV) return;

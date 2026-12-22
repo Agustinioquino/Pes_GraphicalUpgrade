@@ -41,6 +41,8 @@
 #include <set>
 #include <map>
 #include <atomic>
+#include <thread>
+#include <initializer_list>
 
 // (espacio global, fuera de fx: config.cpp)
 extern std::atomic<unsigned> g_camSeq; extern std::atomic<float> g_camPV[16]; extern std::atomic<double> g_camT;   // config.cpp CamaraFrame
@@ -121,9 +123,11 @@ static float CloseDist(float halfH) {
     if (d >= minD) { s_lens = kTestFov; return d; }
     s_lens = 2.0f * atanf(halfH / minD); return minD;
 }
+static float s_camTgt[3] = {};   // (22/12 tc7k1c) lo que mira la ultima camara pedida (el centro de los giros)
 static float s_camSet[5] = {};   // (03/12) la ultima pose pedida (posicion, giro, altura) para el progreso
 static void SetPoseLog(const float* pos, float yaw, float pitch) { memcpy(s_camSet, pos, 12); s_camSet[3] = yaw; s_camSet[4] = pitch; FreeCamSetPose(pos, yaw, pitch); }
 static void LookAt(const float* pos, const float* tgt) {
+    memcpy(s_camTgt, tgt, 12);
     float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; float l = Len3(d); if (l < 1e-4f) { d[2] = 1; l = 1; }
     SetPoseLog(pos, atan2f(d[0], d[2]), asinf(std::clamp(d[1] / l, -1.0f, 1.0f)));
 }
@@ -180,7 +184,7 @@ static bool CamApply(int i, const char** why) {
     s_lens = kTestFov;
     if (i == kCJuego) FreeCamTestLens(-1.0f, -1.0f); else FreeCamTestLens(kTestFov, kTestNear);   // (03/12) lente propio (ver DistFor)
     switch (i) {
-    case kCJuego: if (!s_sub.home) { *why = "no se tomo la camara del juego"; return false; } SetPoseLog(s_sub.hp, s_sub.hyaw, s_sub.hpitch); return true;
+    case kCJuego: if (!s_sub.home) { *why = "no se tomo la camara del juego"; return false; } SetPoseLog(s_sub.hp, s_sub.hyaw, s_sub.hpitch); memcpy(s_camTgt, s_sub.face ? s_sub.c : g, 12); return true;
     case kCCara: {
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
         const float d = CloseDist(0.24f);
@@ -442,7 +446,7 @@ const char* PruebaDebugHelp(int i) {
         "Cada gesto del mod de a uno (enojo, sonrisa, asombro, hablar, grito, puchero, cejas, mordida, parpados, lengua...): foto y, por hueso de la cara, cuanto lo mueve el juego y el mod, el tope y cuales llegan al tope",
         "Mueve sola la camara del juego con las flechas y los analogicos, despacio (pone el juego en camara lenta antes): cuadro a cuadro si cada cara tiene SSS en textura, cabezas y cuerpos con cuadro, distancia; tarjetas de piel y SSS",
         "Mueve sola la camara del juego con las flechas y los analogicos, despacio: cuadro a cuadro el sol, la luz, la exposicion y la oclusion mientras gira; tarjetas de sombras y luz",
-        "TODO junto y a fondo: recorrido de camara con flechas y analogicos, cada vista de depuracion (SSS, contraluz, sombras, oclusion, bruma, materiales) con la camara girando y, por captura, rendimiento, que se recalcula por segundo, sol, sombras, texturas cargadas y errores del log",
+        "TODO junto y a fondo (larga; suena Windows al terminar): cambia sola de camara (juego, lejos, cuerpo, cara, pelo, torso, botines, pelota, pasto, red), gira y panea; cada vista de depuracion desde la camara donde se ve y, por captura, rendimiento, que se recalcula por segundo, sol, sombras, texturas cargadas y errores del log",
         "En el visor del Editar con la animacion que pongas (no aprieta flechas): gira y acerca la camara del mouse a piernas, rodilla, media y muslo; prende y apaga de a uno inercia, rebote, contraccion, cada grupo, venas y relieve; vistas de UV (pierna y media), normal, tension, relieve y esqueleto, con datos de cada pierna" };
     return k[std::clamp(i, 0, kDbgN - 1)]; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
@@ -456,6 +460,7 @@ struct PcStep { int kind = 0, cam = 0, cat = -1, gi = -1, si = -1, idx = -1, com
     float fov = -1.0f, secs = 0.0f; int gIdx = -1, gComp = 0; float gVal = 0.0f; int lv = 0;
     float in[4] = {}; int dirs = 0; bool inj = false; int btn = 0;
     int hIdx = -1, hComp = 0; float hVal = 0.0f;
+    int bCam = -1; float orb = 0.0f, pan = 0.0f, rise = 0.0f;   // (22/12 tc7k1c) kSMove con la camara libre: desde que camara (kC..., -1 = la del juego), giro alrededor del jugador (grados), paneo de costado (m, a un lado y al otro) y subida (m)
     bool vc = false; float vcYaw0 = 0.0f, vcSpan = 0.0f, vcPitch = 0.0f, vcZoom = 1.0f; int vcZone = 0; };   // (20/12 b) vc: camara del mouse del visor del Editar (grados; zona 0 todo, 1 piernas, 2 rodilla, 3 media, 4 muslo)   // (20/12) hIdx: gesto u opcion que se sostiene durante el movimiento (kSMove)   // (20/12) inj: kSMove con la camara del juego, flechas (dirs) y analogicos (in = lx, ly, rx, ry) inyectados   // (15/12 q6o44g) kSSun de "Boca: sombras segun el sol": gesto que se sostiene (gIdx / gComp / gVal) y vista real de la luz (lv = x615)
 //   // (08/12 xkjcco) kSMove: fov = factor de zoom del lente (< 0 = sin cambio), secs = duracion; val = metros hacia adelante, tv = grados de giro   // clip: grabacion del viento; sh: shader del mod que se apaga / pinta   // sweep: recorrido de opciones; tv >= 0: prende la tarjeta (tIdx / tComp) para probar la opcion
 struct PcShot { int cam = 0, kind = 0, cat = -1; std::string label, file; float diff = 0; bool measured = false; PerfRun pr; double gpuMs = 0, zone[kGpuZoneN] = {};
@@ -485,6 +490,7 @@ struct PcState {
     // (08/12 xkjcco) seccion Debug
     int probe = 0, maxShots = 0, nPhotos = 0, capped = 0;
     bool gameCam = false;   // (08/12 xkjcco) por tema / Debug con la camara normal del juego: no se prende la camara libre ni se mueve la camara
+    int mvCam = -1; float mvBase[5] = {}, mvTgt[3] = {}, mvLens = -1.0f; bool mvFar = false, bypassSet = false, bypassSaved = false; double partT = 0; size_t partSi = 0;   // (22/12 tc7k1c)
     double mvStart = 0; int mvFrames = 0, mvNoBrow = 0, mvNoMeas = 0, mvBlink = 0, mvLastOn = -1; bool mvShot = false; float mvFov0 = -1.0f;
     // (20/12) datos a fondo del paso en movimiento: tiempo de cada cuadro, ms de la placa y contadores de lo que se recalcula
     double mvLastT = 0, mvDt = 0, mvDtSum = 0, mvDtMax = 0, mvG0 = 0, mvZ0[kGpuZoneN] = {}; int mvDtN = 0, mvJerk = 0, mvG0N = 0; unsigned mvC0[kDcN] = {}; bool mvShotA = false;
@@ -885,7 +891,28 @@ static void AddProbeSteps(int c) {
     if (s_p.probe == kPrSss || s_p.probe == kPrLuz || s_p.probe == kPrTodo) {   // (20/12) recorrido apretando las flechas y los analogicos (despacio: 0.25-0.35 del recorrido)
         auto in = [&](const char* l, int dirs, float lx, float ly, float rx, float ry, float secs) { PcStep m; m.kind = kSMove; m.cam = c; m.label = l; m.fov = -1.0f; m.secs = secs;
             m.inj = true; m.dirs = dirs; m.in[0] = lx; m.in[1] = ly; m.in[2] = rx; m.in[3] = ry; s_p.steps.push_back(m); };
-        if (!s_p.gameCam) {   // camara libre: el mismo recorrido moviendola el mod
+        // (22/12 tc7k1c, Agustin: "no mueve la camara ni hace un paneo o cambiar la camara la vista debug completa") la vista completa usa la camara
+        // del mod: cambia de camara de verdad, gira alrededor del jugador y panea de costado. Los analogicos inyectados no movian la de la repeticion
+        const bool tour = s_p.probe == kPrTodo && !s_p.gameCam;
+        auto go = [&](const std::string& l, int cam, float orb, float pan, float yaw, float zoom, float rise, float secs) { PcStep m; m.kind = kSMove; m.cam = c; m.label = l; m.val = 0.0f; m.tv = yaw; m.fov = zoom; m.secs = secs;
+            m.bCam = cam; m.orb = orb; m.pan = pan; m.rise = rise; s_p.steps.push_back(m); return &s_p.steps.back(); };
+        auto cn = [&](int cam) { return std::string(kCamName[cam]); };
+        // un movimiento corto que sirve para cada camara: las que siguen al jugador giran a su alrededor, las abiertas panean de costado
+        auto shortMove = [&](const std::string& l, int cam, int k, float secs) { const float sg = (k & 1) ? 1.0f : -1.0f;
+            const bool wide = cam == kCJuego || cam == kCLejos;
+            return go(l + (wide ? ", paneo" : ", girando"), cam, wide ? 0.0f : 28.0f * sg, wide ? 3.0f * sg : 0.0f, wide ? 6.0f * sg : 0.0f, -1.0f, 0.0f, secs); };
+        if (tour) {
+            go("camara " + cn(kCJuego) + ": quieta 4 s", kCJuego, 0, 0, 0, -1, 0, 4.0f);
+            go("camara " + cn(kCJuego) + ": paneo de costado, 4 m a cada lado", kCJuego, 0, 4.0f, 0, -1, 0, 8.0f);
+            go("camara " + cn(kCJuego) + ": giro de 15 grados y vuelta", kCJuego, 0, 0, 15.0f, -1, 0, 6.0f);
+            go("camara " + cn(kCJuego) + ": zoom x3 y vuelta", kCJuego, 0, 0, 0, 3.0f, 0, 6.0f);
+            static const struct { int cam; float orb, pan, zoom, rise, secs; } kT[] = {
+                { kCLejos, 0, 8.0f, -1, 0, 8 }, { kCLejos, 0, 0, 2.5f, 0, 6 }, { kCFrente, 100.0f, 0, -1, 0, 9 }, { kCFrente, -100.0f, 0, -1, 0, 9 }, { kCFrente, 0, 1.5f, -1, 0, 6 },
+                { kCEspalda, 0, 1.5f, -1, 1.0f, 6 }, { kCCara, 70.0f, 0, -1, 0, 8 }, { kCCara, -70.0f, 0, -1, 0, 8 }, { kCCara, 0, 0.25f, -1, 0, 5 }, { kCPelo, -70.0f, 0, -1, 0, 7 },
+                { kCTorso, 60.0f, 0, -1, 0, 7 }, { kCPies, 70.0f, 0, -1, 0, 7 }, { kCPies, -70.0f, 0, -1, 0.4f, 7 }, { kCPelota, 60.0f, 0, -1, 0, 7 }, { kCPasto, 0, 1.5f, -1, 0, 7 }, { kCPasto, 0, 0, -1, 1.5f, 6 }, { kCRed, 0, 1.5f, -1, 0, 6 } };
+            for (auto& t : kT) { char d[120] = ""; if (t.orb != 0.0f) snprintf(d, sizeof d, "giro de %.0f grados", t.orb); else if (t.pan != 0.0f) snprintf(d, sizeof d, "paneo de costado de %.2g m%s", t.pan, t.rise > 0 ? " subiendo" : ""); else if (t.zoom > 1.0f) snprintf(d, sizeof d, "zoom x%.2g", t.zoom); else snprintf(d, sizeof d, "subir %.2g m", t.rise);
+                go("camara " + cn(t.cam) + ": " + d, t.cam, t.orb, t.pan, 0, t.zoom, t.rise, t.secs); }
+        } else if (!s_p.gameCam) {   // camara libre: el mismo recorrido moviendola el mod
             mv("camara quieta 4 s", 0.0f, 0.0f, -1.0f, 4.0f); mv("girar 30 grados y volver", 0.0f, 30.0f, -1.0f, 6.0f); mv("girar 30 grados al otro lado y volver", 0.0f, -30.0f, -1.0f, 6.0f);
             mv("acercar 1 m y volver", 1.0f, 0.0f, -1.0f, 5.0f); mv("alejar 3 m y volver", -3.0f, 0.0f, -1.0f, 5.0f); mv("zoom x2 y volver", 0.0f, 0.0f, 2.0f, 5.0f);
             // (Agustin 20/12: "probar con camaras y angulos, zooms, movimientos")
@@ -931,34 +958,43 @@ static void AddProbeSteps(int c) {
         std::vector<Vw> all;
         if (s_p.probe != kPrLuz) all.insert(all.end(), std::begin(kVS), std::end(kVS));
         if (s_p.probe != kPrSss) all.insert(all.end(), std::begin(kVL), std::end(kVL));
-        static std::vector<std::string> s_vwNames;   // (20/12, Agustin: "incluye sudor y mas temas de tarjetas que me estoy olvidando con vistas debug reales") la vista completa: TODAS las vistas de depuracion
+        std::vector<int> vCam; static std::vector<std::string> s_vwNames;   // (20/12, Agustin: "incluye sudor y mas temas de tarjetas que me estoy olvidando con vistas debug reales") la vista completa: TODAS las vistas de depuracion
         if (s_p.probe == kPrTodo) { all.clear(); s_vwNames.clear(); s_vwNames.reserve(256);
             for (int i = 0; i < DebugParamCount(); i++) { const DebugParam& d = DebugParamAt(i); const std::string sec = Norm(d.section);
                 if (sec == "editor" || sec == "viento" || (d.idx == 429 && d.comp == 1) || (d.idx == 641 && d.comp == 2)) continue;
-                for (int k = 0; k < d.nViews && s_vwNames.size() < 250; k++) { s_vwNames.push_back(ViewLabel(d, d.views[k])); all.push_back({ d.idx, d.comp, d.views[k], nullptr }); } }
+                for (int k = 0; k < d.nViews && s_vwNames.size() < 250; k++) { s_vwNames.push_back(ViewLabel(d, d.views[k])); all.push_back({ d.idx, d.comp, d.views[k], nullptr });
+                    // desde donde se ve mejor cada una: por el tema de la vista
+                    const std::string n = Norm(s_vwNames.back()); auto has = [&](std::initializer_list<const char*> w) { for (const char* x : w) if (n.find(x) != std::string::npos) return true; return false; };
+                    vCam.push_back(has({ "ojo", "pestana" }) ? kCOjos : has({ "pelo", "hebra" }) ? kCPelo : (sec == "pasto" || has({ "pasto", "cancha", "cesped", "hojas" })) ? kCPasto : has({ "pierna", "media ", "botin" }) ? kCPies
+                        : (sec == "piel" || sec == "boca" || sec == "cejas" || has({ "sss", "piel", "cara", "ceja", "labio", "boca", "grosor" })) ? kCCara : sec == "ropa" ? kCTorso
+                        : has({ "cascada", "nubes", "volum", "texel" }) ? kCLejos : has({ "rayos", "sombra", "contacto", "capsula" }) ? kCPies : (k & 1) ? kCJuego : kCFrente); } }
             for (size_t k = 0; k < all.size(); k++) all[k].n = s_vwNames[k].c_str(); (void)kVM; }
         const Vw* vw = all.data(); const int vn = (int)all.size();
-        for (int k = 0; k < vn; k++) { const std::string l = std::string("vista ") + vw[k].n + ", girando despacio";
+        if (tour) { std::vector<int> ord(vn); for (int k = 0; k < vn; k++) ord[k] = k;   // juntas las de la misma camara: se pierde menos tiempo cambiando
+            std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return vCam[x] < vCam[y]; });
+            for (int q = 0; q < vn; q++) { const int k = ord[q]; PcStep* m = shortMove(std::string("vista ") + vw[k].n, vCam[k], q, 5.0f); m->gIdx = vw[k].idx; m->gComp = vw[k].comp; m->gVal = vw[k].v; } }
+        else for (int k = 0; k < vn; k++) { const std::string l = std::string("vista ") + vw[k].n + ", girando despacio";
             if (s_p.probe == kPrTodo && s_p.gameCam && s_camBtn && k > 0 && k % 30 == 0) { in("CAMBIO DE CAMARA de repeticion: toque de boton", 0, 0, 0, 0, 0, 3.0f); s_p.steps.back().btn = s_camBtn; }   // las vistas se reparten entre varias camaras
             if (s_p.gameCam) in(l.c_str(), 0, (k & 1) ? 0.25f : -0.25f, 0, 0, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f);
             PcStep& m = s_p.steps.back(); m.gIdx = vw[k].idx; m.gComp = vw[k].comp; m.gVal = vw[k].v; }
         if (s_p.probe == kPrTodo) {   // (20/12, Agustin: "incluye pruebas de expresiones, movimiento muscular, boca oclusion sombra experimental")
-            auto turn = [&](const std::string& l, int k) { if (s_p.gameCam) in(l.c_str(), 0, (k & 1) ? 0.25f : -0.25f, 0, 0, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f); return &s_p.steps.back(); };
+            auto turn = [&](const std::string& l, int k, int cam) { if (tour) return shortMove(l, cam, k, 5.0f); if (s_p.gameCam) in(l.c_str(), 0, (k & 1) ? 0.25f : -0.25f, 0, 0, 0, 6.0f); else mv(l.c_str(), 0.0f, (k & 1) ? 25.0f : -25.0f, -1.0f, 6.0f); return &s_p.steps.back(); };
             static const struct { int idx, comp; float v; const char* n; } kGs[] = { { 347, 0, 1.0f, "boca abierta a fondo" }, { 356, 0, 1.5f, "grito" }, { 355, 1, 1.5f, "sonrisa" } };
             static const struct { int idx, comp; float v; const char* n; } kMv[] = { { -1, 0, 0, "imagen normal" }, { 615, 0, 1, "oclusion final" }, { 615, 0, 5, "GTAO sola" }, { 615, 0, 10, "sombra del sol que llega" }, { 18, 2, 1, "zonas de la boca" } };
             int k = 0;
             for (auto& g : kGs) for (auto& v : kMv) { if (&g == &kGs[2] && v.idx >= 0 && v.idx != 615) continue;
-                PcStep* m = turn(std::string("gesto ") + g.n + ": " + v.n, k++); m->hIdx = g.idx; m->hComp = g.comp; m->hVal = g.v; if (v.idx >= 0) { m->gIdx = v.idx; m->gComp = v.comp; m->gVal = v.v; } }
+                PcStep* m = turn(std::string("gesto ") + g.n + ": " + v.n, k++, kCCara); m->hIdx = g.idx; m->hComp = g.comp; m->hVal = g.v; if (v.idx >= 0) { m->gIdx = v.idx; m->gComp = v.comp; m->gVal = v.v; } }
             // musculos y piernas: con los efectos como estan y apagados (x305), y el esqueleto
-            { PcStep* m = turn("musculos y piernas: efectos apagados (x305 = 0)", k++); m->hIdx = 305; m->hComp = 0; m->hVal = 0.0f; }
-            { PcStep* m = turn("musculos y piernas: efectos prendidos (x305 = 1)", k++); m->hIdx = 305; m->hComp = 0; m->hVal = 1.0f; }
+            { PcStep* m = turn("musculos y piernas: efectos apagados (x305 = 0)", k++, kCPies); m->hIdx = 305; m->hComp = 0; m->hVal = 0.0f; }
+            { PcStep* m = turn("musculos y piernas: efectos prendidos (x305 = 1)", k++, kCPies); m->hIdx = 305; m->hComp = 0; m->hVal = 1.0f; }
             // (20/12, Agustin: "vistas de hueso ... modelos separado por nombre") el esqueleto con el nombre de cada hueso, por grupo (y426: 1 cara, 2 cuerpo, 3 ropa)
             { static const char* kGr[] = { "todos", "cara", "cuerpo", "ropa" };
-              for (int g = 0; g < 4; g++) { PcStep* m = turn(std::string("huesos con nombre: ") + kGr[g], k++); m->gIdx = 426; m->gComp = 0; m->gVal = 2.0f; m->hIdx = 426; m->hComp = 1; m->hVal = (float)g; } }
-            // sombra por rayos (experimental, fila 800): al reves de como esta, normal y con la vista de la sombra del sol
-            if (800 < kParamCount) { const float nv = g_cfg.live[800][0] > 0.5f ? 0.0f : 1.0f; const std::string l = std::string("sombra por rayos (experimental) ") + (nv > 0.5f ? "PRENDIDA" : "APAGADA");
-                { PcStep* m = turn(l + ": imagen normal", k++); m->hIdx = 800; m->hComp = 0; m->hVal = nv; }
-                { PcStep* m = turn(l + ": sombra del sol que llega", k++); m->hIdx = 800; m->hComp = 0; m->hVal = nv; m->gIdx = 615; m->gComp = 0; m->gVal = 10; } }
+              for (int g = 0; g < 4; g++) { PcStep* m = turn(std::string("huesos con nombre: ") + kGr[g], k++, g == 1 ? kCCara : kCFrente); m->gIdx = 426; m->gComp = 0; m->gVal = 2.0f; m->hIdx = 426; m->hComp = 1; m->hVal = (float)g; } }
+            // (22/12 tc7k1c) sombra y luz con rayos: prendidas y apagadas, una atras de la otra desde la misma camara (se comparan solas)
+            static const int kRc[] = { kCPies, kCFrente, kCCara, kCJuego };
+            for (int cam : kRc) for (int row = 800; row <= 808; row += 8) for (int on = 1; on >= 0; on--) {
+                const std::string l = std::string(row == 800 ? "sombra del sol con rayos " : "luz de ambiente con rayos (Lumen) ") + (on ? "PRENDIDA" : "APAGADA") + ", " + cn(cam);
+                PcStep* m = tour ? go(l, cam, 0, 0, 0, -1, 0, 4.0f) : turn(l, 0, cam); m->hIdx = row; m->hComp = 0; m->hVal = (float)on; }
         }
         mv("camara quieta al final 4 s", 0.0f, 0.0f, -1.0f, 4.0f);
         return;
@@ -1014,8 +1050,8 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     WriteFile(DataDir() + L"config.txt", ConfigText());
     WriteFile(DataDir() + L"filas.txt", RowsText());
     WriteFile(DataDir() + L"datos.csv", "camara,tipo,que,foto,diferencia_imagen,fps,ms_cuadro,ms_placa,ms_espera_placa,cpu_juego_pct,placa_3d_pct,ram_mb,ram_privada_mb,vram_mb,disco_mb_s\r\n");
-    if (tema >= 0) { s_p.probe = kTemas[tema].probe; s_p.maxShots = kTemas[tema].maxShots; s_p.gameCam = s_useGameCam && !FreeCamActive(); }
-    s_subCenter = s_p.gameCam && s_p.probe == kPrTodo; s_subChanges = 0;
+    if (tema >= 0) { s_p.probe = kTemas[tema].probe; s_p.maxShots = kTemas[tema].maxShots; s_p.gameCam = s_useGameCam && !FreeCamActive() && s_p.probe != kPrTodo; }   // (22/12) la vista completa mueve la camara: siempre con la del mod
+    s_subCenter = s_p.probe == kPrTodo; s_subChanges = 0;
     if (s_p.probe != kPrNone) WriteFile(ProbeFile(), std::string(ProbeHeader(s_p.probe)) + "\r\n");
     s_p.cats = BuildCats();
     const bool temaAll = tema >= 0 && kTemas[tema].secs[0] == '*';
@@ -1059,7 +1095,8 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     s_p.status = "Prueba completa: preparando (no toques nada; Esc corta)";
     if (tema >= 0) { s_p.sunBuilt = !kTemas[tema].sun; s_p.clipsBuilt = !kTemas[tema].clips;
         if (s_p.gameCam) Prog("CAMARA NORMAL DEL JUEGO: sin camara libre; el reloj del juego no se pone en pausa (cada cambio se compara con una foto tomada justo antes)");
-        Prog("PRUEBA POR TEMA: %s (%d tarjetas, %d prendidas); una sola camara: la que hay en pantalla, sin moverla", kTemas[tema].name, PruebaTemaCards(tema), (tema >= 0 && !temaAll) ? (int)s_p.cats.back().toggles.size() : -1); }
+        Prog("PRUEBA POR TEMA: %s (%d tarjetas, %d prendidas); %s", kTemas[tema].name, PruebaTemaCards(tema), (tema >= 0 && !temaAll) ? (int)s_p.cats.back().toggles.size() : -1,
+            s_p.probe == kPrTodo ? "cambia de camara, gira y panea sola" : "una sola camara: la que hay en pantalla"); }
     Prog("inicio: %d pasos de camaras, %d categorias, escena %s, %s, %s; %d opciones salteadas por colgar el juego antes", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(),
         solo ? "con cada categoria sola" : "sin categorias solas", all ? "despues el recorrido de todas las opciones" : "sin el recorrido de opciones", (int)s_p.hang.size());
     Log("prueba completa: inicio (%d pasos, %d categorias, escena %s, carpeta diagnostico\\%ls)", (int)s_p.steps.size(), (int)s_p.cats.size(), s_p.scene.c_str(), n);
@@ -1073,7 +1110,13 @@ static void BocaHold(bool on) {
     if (on) { if (s_p.tema >= 0 && !strcmp(kTemas[s_p.tema].slug, "boca_sol") && s_bocaHold < -900.0f) { s_bocaHold = g_cfg.live[347][0]; g_cfg.live[347][0] = 1.0f; Prog("boca: abierta a fondo durante el recorrido de opciones"); } }
     else if (s_bocaHold > -900.0f) { g_cfg.live[347][0] = s_bocaHold; s_bocaHold = -999.0f; }
 }
+// (22/12 tc7k1c, Agustin: "le falta un sonido de windows al terminar") dos avisos de Windows al terminar; uno de error si se corto
+static void EndSound(bool cancelled) {
+    std::thread([cancelled] { MessageBeep(cancelled ? MB_ICONHAND : MB_ICONASTERISK); if (!cancelled) { Sleep(900); MessageBeep(MB_ICONASTERISK); } }).detach();
+}
+static void BypassBack() { if (s_p.bypassSet) { g_cfg.bypass = s_p.bypassSaved; s_p.bypassSet = false; } }
 static void Finish(bool cancelled) {
+    BypassBack(); EndSound(cancelled);
     KeyInjectOff();   // (20/12) por si la prueba se corta en medio de un recorrido con teclas
     MenuViewCamTest(false, 0.0f, 0.0f, 1.0f, 0);   // (20/12 b) la camara del mouse del visor vuelve a la del juego
     Undo(s_p.touched); BocaHold(false);
@@ -1314,9 +1357,22 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     char b[400];
     switch (s_p.phase) {
     case 0: {   // aplicar
+        if (!s_p.gameCam) {   // (22/12 tc7k1c) los movimientos salen de su propia camara; al terminar vuelve la del juego
+            const int want = (sp.kind == kSMove && !sp.vc) ? (sp.bCam >= 0 ? sp.bCam : (int)kCJuego) : -1;
+            if (sp.kind == kSCam) s_p.mvCam = -1;
+            else if (want >= 0 ? want != s_p.mvCam : s_p.mvCam > (int)kCJuego) {
+                SubjectRefresh(); const char* why = ""; const int go = want >= 0 ? want : (int)kCJuego; const char* w2 = "";
+                const bool ok = CamApply(go, &why); if (!ok) CamApply(kCJuego, &w2);
+                s_p.mvCam = go; s_p.mvFar = !ok; s_p.mvLens = (ok && go != kCJuego) ? s_lens : -1.0f; memcpy(s_p.mvBase, s_camSet, 20); memcpy(s_p.mvTgt, s_camTgt, 12);
+                if (ok) Prog("CAMBIO DE CAMARA: %s, en (%.2f, %.2f, %.2f) giro %.0f", kCamName[go], s_camSet[0], s_camSet[1], s_camSet[2], s_camSet[3] * 57.2958f);
+                else Prog("CAMBIO DE CAMARA: %s no se puede (%s); sigue desde la del juego", kCamName[go], why);
+                s_p.wait = 40; return; } }
         if (sp.clip) snprintf(b, sizeof b, "Prueba completa - grabaciones del viento %d/%d - %s: %s (Esc corta)", (int)(s_p.si - s_p.clipFirst) + 1, (int)(s_p.steps.size() - s_p.clipFirst), kCamName[sp.cam], sp.label.c_str());
         else if (sp.sweep) snprintf(b, sizeof b, "Prueba completa - recorrido de todas las opciones %d/%d - %s (Esc corta)", (int)(s_p.si - s_p.sweepFirst) + 1, (int)(s_p.steps.size() - s_p.sweepFirst), sp.label.c_str());
         else snprintf(b, sizeof b, "Prueba completa %d/%d - %s: %s (Esc corta)", (int)s_p.si + 1, (int)s_p.steps.size(), kCamName[sp.cam], sp.label.c_str());
+        { const size_t p0 = sp.clip ? s_p.clipFirst : sp.sweep ? s_p.sweepFirst : 0;   // (22/12 tc7k1c) cuanto falta de esta parte, por lo que tardaron los pasos hechos
+          if (s_p.partT <= 0 || s_p.partSi != p0) { s_p.partT = Now(); s_p.partSi = p0; }
+          if (s_p.si > p0 + 5) { const double m = (Now() - s_p.partT) / (double)(s_p.si - p0) * (double)(s_p.steps.size() - s_p.si) / 60.0; const size_t l = strlen(b); snprintf(b + l, sizeof b - l, " - faltan unos %.0f min de esta parte", std::max(1.0, m)); } }
         s_p.status = b;
         Prog("paso %d: %s | %s%s", (int)s_p.si, kCamName[sp.cam], sp.label.c_str(), sp.idx >= 0 ? (" (" + std::string(1, "xyzw"[sp.comp & 3]) + std::to_string(sp.idx) + " = " + std::to_string(sp.val) + ")").c_str() : "");
         int settle = 12;
@@ -1340,7 +1396,11 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         case kSBase: case kSState: break;
         case kSProf: s_p.profRuns0 = GpuShaderProfRuns(); GpuShaderProfKick(); s_p.profT0 = Now(); s_p.phase = 6; return;
         case kSCatOff: CatOff(s_p.touched, s_p.cats[sp.cat]); settle = 24; break;
-        case kSCatSolo: for (int k = 0; k < (int)s_p.cats.size(); k++) if (k != sp.cat) CatOff(s_p.touched, s_p.cats[k]); settle = 30; break;
+        case kSCatSolo: for (int k = 0; k < (int)s_p.cats.size(); k++) if (k != sp.cat) CatOff(s_p.touched, s_p.cats[k]); settle = 30;
+            // (22/12 tc7k1c) "sin el mod" de verdad: por tema no hay categorias que apagar (la prueba de las 19:51 lo midio con todo prendido) y las sombras con rayos seguian
+            if (sp.cat < 0) { for (auto& ct : BuildCats()) CatOff(s_p.touched, ct); SetVal(s_p.touched, 800, 0, 0.0f); SetVal(s_p.touched, 808, 0, 0.0f); SetVal(s_p.touched, 802, 0, 0.0f);
+                if (!s_p.bypassSet) { s_p.bypassSaved = g_cfg.bypass; s_p.bypassSet = true; } g_cfg.bypass = true; settle = 60; }
+            break;
         case kSView: case kSSlider: SetVal(s_p.touched, sp.idx, sp.comp, sp.val);
             // (14/12 tc7k1c) los gestos de "Debug: expresiones" esperan su transicion (secs); las vistas con leyenda esperan a que
             // debugvista.cpp cuente que parte de la pantalla ocupa cada color (lee el cuadro cada 10)
@@ -1368,7 +1428,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             s_p.mvSeqT = 0; s_p.mvSeqN = 0; s_p.mvMoSum = 0; s_p.mvMoMax = 0; s_p.mvMoN = 0; s_p.recPrev.clear(); s_p.mvSeqDir.clear();
             if (sp.hIdx >= 0) SetVal(s_p.touched, sp.hIdx, sp.hComp, sp.hVal);   // (20/12) gesto u opcion sostenida durante el movimiento
             if (sp.gIdx >= 0) SetVal(s_p.touched, sp.gIdx, sp.gComp, sp.gVal);   // (20/12) vista de depuracion prendida durante el movimiento (se apaga al volver atras)
-            s_p.mvFov0 = FovNow(); if (!s_p.gameCam) FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); s_p.phase = 9; return;
+            s_p.mvFov0 = s_p.mvLens > 0.0f ? s_p.mvLens : FovNow(); s_p.phase = 9; return;   // la camara ya esta en su base (arriba)
         case kSOpt: HangMark(sp); if (sp.tv >= 0.0f) SetVal(s_p.touched, sp.tIdx, sp.tComp, sp.tv); SetVal(s_p.touched, sp.idx, sp.comp, sp.val); settle = 10;
             GpuMeterTotals(s_p.g0, s_p.g0N, s_p.z0); break;   // (30/11) ms de la placa mientras se asienta la opcion (sin medicion larga)
         }
@@ -1433,7 +1493,7 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             s_p.camShots[sp.cam].push_back(line); }
         s_p.phase = 4; return; }
     case 4:   // volver atras
-        Undo(s_p.touched); g_shaderOff = 0; g_shaderHi = 0; s_p.si++; s_p.phase = 0;
+        Undo(s_p.touched); BypassBack(); g_shaderOff = 0; g_shaderHi = 0; s_p.si++; s_p.phase = 0;
         if (sp.kind == kSClip) { FreeCamClockOverride(-1.0f); FreeCamPhotoPause(!s_p.gameCam); s_p.wait = 45; return; }   // vuelve el viento de antes (y el reloj en pausa)
         if (sp.kind == kSShOff || sp.kind == kSShHi) { s_p.wait = 3; return; }
         s_p.wait = (sp.kind == kSCatSolo || sp.kind == kSCatOff || sp.kind == kSCard) ? 12 : sp.kind == kSOpt ? 3 : 4; return;
@@ -1465,10 +1525,18 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (sp.vc) {   // (20/12 b) camara del mouse del visor del Editar: giro lineal a lo largo del paso, zona y distancia fijas (el suavizado del visor la lleva)
             const float yaw = sp.vcYaw0 + sp.vcSpan * (float)std::clamp(t / dur, 0.0, 1.0); s_vcNow[0] = yaw; s_vcNow[1] = sp.vcPitch; s_vcNow[2] = sp.vcZoom;
             MenuViewCamTest(true, yaw * 0.0174533f, sp.vcPitch * 0.0174533f, sp.vcZoom, sp.vcZone); }
-        if (!s_p.gameCam) { float f[3]; HomeFwd(f);
-            const float p[3] = { s_sub.hp[0] + f[0] * sp.val * u, std::max(0.3f, s_sub.hp[1] + f[1] * sp.val * u), s_sub.hp[2] + f[2] * sp.val * u };
-            SetPoseLog(p, s_sub.hyaw + sp.tv * u * 0.0174533f, s_sub.hpitch);
-            if (sp.fov > 1.0f) FreeCamTestLens(s_p.mvFov0 / (1.0f + (sp.fov - 1.0f) * u), -1.0f); }
+        if (!s_p.gameCam && !sp.vc) { const float* b0 = s_p.mvBase; const float e = u * u * (3.0f - 2.0f * u);   // sale y llega sin golpe
+            const float yaw0 = b0[3], f[3] = { sinf(yaw0) * cosf(b0[4]), sinf(b0[4]), cosf(yaw0) * cosf(b0[4]) }; const float orb = s_p.mvFar ? 0.0f : sp.orb;   // sin jugador a la vista: desde la camara del juego un giro grande la sacaria del estadio
+            float p[3], yaw = yaw0 + (sp.tv + (s_p.mvFar ? std::clamp(sp.orb * 0.2f, -15.0f, 15.0f) : 0.0f)) * e * 0.0174533f, pitch = b0[4];
+            for (int k = 0; k < 3; k++) p[k] = b0[k] + f[k] * sp.val * e;
+            if (sp.pan != 0.0f) { const float w = sp.pan * (float)sin(6.2831853 * std::clamp(t / dur, 0.0, 1.0)); p[0] += cosf(yaw0) * w; p[2] -= sinf(yaw0) * w; }   // a un lado, al otro y al medio
+            if (orb != 0.0f) { const float a = orb * e * 0.0174533f, cs = cosf(a), sn = sinf(a), dx = p[0] - s_p.mvTgt[0], dz = p[2] - s_p.mvTgt[2];
+                p[0] = s_p.mvTgt[0] + dx * cs - dz * sn; p[2] = s_p.mvTgt[2] + dx * sn + dz * cs; yaw -= a; }
+            if (sp.rise != 0.0f) { const float dx = s_p.mvTgt[0] - p[0], dz = s_p.mvTgt[2] - p[2], h = std::max(0.3f, sqrtf(dx * dx + dz * dz)), y1 = p[1] + sp.rise * e;
+                pitch += atan2f(s_p.mvTgt[1] - y1, h) - atan2f(s_p.mvTgt[1] - p[1], h); p[1] = y1; }   // sigue mirando lo mismo
+            p[1] = std::max(b0[1] < 0.3f ? b0[1] : 0.3f, p[1]);
+            SetPoseLog(p, yaw, pitch);
+            if (sp.fov > 1.0f) FreeCamTestLens(s_p.mvFov0 / (1.0f + (sp.fov - 1.0f) * e), s_p.mvLens > 0.0f ? kTestNear : -1.0f); }
         s_p.mvFrames++;
         { const double nw = Now(); if (s_p.mvLastT > 0) { s_p.mvDt = (nw - s_p.mvLastT) * 1000.0; if (s_p.mvDtN > 10 && s_p.mvDt > 2.0 * s_p.mvDtSum / s_p.mvDtN) s_p.mvJerk++;
             s_p.mvDtSum += s_p.mvDt; s_p.mvDtN++; s_p.mvDtMax = std::max(s_p.mvDtMax, s_p.mvDt); } s_p.mvLastT = nw; }
@@ -1501,12 +1569,12 @@ void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
                 const int now = draws > 0 ? 1 : 0; if (s_p.mvLastOn >= 0 && now != s_p.mvLastOn) s_p.mvBlink++; s_p.mvLastOn = now; } }
         if (t < dur) return;
         if (sp.inj) KeyInjectOff();
-        if (!s_p.gameCam) { FreeCamSetPose(s_sub.hp, s_sub.hyaw, s_sub.hpitch); if (sp.fov > 1.0f) FreeCamTestLens(-1.0f, -1.0f); }
+        if (!s_p.gameCam && !sp.vc) { FreeCamSetPose(s_p.mvBase, s_p.mvBase[3], s_p.mvBase[4]); if (sp.fov > 1.0f) FreeCamTestLens(s_p.mvLens, s_p.mvLens > 0.0f ? kTestNear : -1.0f); }
         char l[800];
         if (s_p.probe == kPrCejas) snprintf(l, sizeof l, "%s: %d cuadros; %d con caras cerca y SIN dibujar cejas con hebras; %d sin medidas; %d veces aparecen / desaparecen%s", sp.label.c_str(), s_p.mvFrames, s_p.mvNoBrow, s_p.mvNoMeas, s_p.mvBlink,
             (s_p.mvNoBrow == 0 && s_p.mvBlink == 0) ? " -> BIEN" : " -> FALLA");
         else if (deep) { const MvPerf m = MvPerfNow(); const int fr = std::max(1, m.frames);
-            const double moAvg = s_p.mvMoN ? s_p.mvMoSum / s_p.mvMoN : 0.0; const bool still = !sp.inj && sp.val == 0.0f && sp.tv == 0.0f && sp.fov < 1.0f;
+            const double moAvg = s_p.mvMoN ? s_p.mvMoSum / s_p.mvMoN : 0.0; const bool still = !sp.inj && sp.val == 0.0f && sp.tv == 0.0f && sp.fov < 1.0f && sp.orb == 0.0f && sp.pan == 0.0f && sp.rise == 0.0f;
             { char q[200]; snprintf(q, sizeof q, "%s: cambio de imagen entre lecturas: medio %.5f, maximo %.5f%s%s", sp.label.c_str(), moAvg, s_p.mvMoMax,
                 (still && s_p.mvMoMax > 0.004 && s_p.mvMoMax > 3.0 * moAvg) ? " -> SALTO CON LA CAMARA QUIETA (algo parpadea o vibra)" : "", s_p.mvSeqN ? " | secuencia en capturas\\secuencias" : ""); s_p.probeSum.push_back(q); Prog("  %s", q); }
             snprintf(l, sizeof l, "%s: %d cuadros, %.1f por segundo (cuadro promedio %.2f ms, peor %.2f ms, tirones %d), placa %.2f ms%s%s | por cuadro: caras con SSS en textura %.2f de %.2f, cuerpo %.2f de %.2f, shadow map %.0f dibujos, sombra por personaje %.0f",

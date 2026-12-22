@@ -848,7 +848,7 @@ static void PoseApplyPending() {
     if (!s_poseWant) return;
     s_poseWant = false; memcpy(s_pos, s_posePos, 12); s_yaw = s_poseYaw; s_pitch = std::clamp(s_posePitch, -1.55f, 1.55f);
     if (s_follow) { s_follow = false; s_lockNode = nullptr; s_headSeen = false; }
-    Log("camara libre: pose puesta desde el panel (%.2f, %.2f, %.2f) giro %.0f / %.0f", s_pos[0], s_pos[1], s_pos[2], s_yaw * 57.2958f, s_pitch * 57.2958f);
+    if (!PruebaRunning()) Log("camara libre: pose puesta desde el panel (%.2f, %.2f, %.2f) giro %.0f / %.0f", s_pos[0], s_pos[1], s_pos[2], s_yaw * 57.2958f, s_pitch * 57.2958f);
 }
 
 } // namespace fx

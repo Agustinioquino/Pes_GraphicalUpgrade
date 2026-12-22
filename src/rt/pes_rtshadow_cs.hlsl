@@ -5,7 +5,8 @@
 //   t1 geometria: bytes 0..479 = b2 del G-buffer de este cuadro (c0..c3 = m_projectionView, fila j en los bytes 16 j); 480..495 = hacia el sol
 //      en el mundo (sale de la vista de la luz de la cascada, pes_rt_pack_cs); desde 512 los vertices
 //   t2 profundidad del juego copiada a R32F
-//   u1 salida: x visibilidad 0..1, y ancho de la penumbra en pixeles (0 = al sol), z 1 / profundidad de vista (0 = cielo o fuera de la vista)
+//   u1 salida: x visibilidad 0..1, y ancho de la penumbra en pixeles (0 = al sol), z 1 / profundidad de vista (0 = cielo o fuera de la vista),
+//      w solo en el pasto: al sol = -(fuerza de los rayos ahi), en sombra = 10 + altura en metros del que tapa; 0 en todo lo demas
 // Un rayo por pixel al CENTRO del sol, siempre el mismo (Agustin: "ten en cuenta como puede vibrar no queremos eso"): la penumbra la
 // hace la pasada 2 (pes_rtfilter_cs) con la distancia al que tapa.
 #include "pes_rt_inc.hlsli"
@@ -24,7 +25,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   float3 P = WorldAt(p, d);
   float3 toEye = gs_eye - P; const float dist = length(toEye);
   const float vz = max(dot(gs_w, float4(P, 1.0)), 0.01), iz = 1.0 / vz;
-  const float fade = g_k * (1.0 - smoothstep(0.75 * g_maxView, g_maxView, dist));
+  const float fade = g_k * (1.0 - smoothstep(0.9 * g_maxView, 1.05 * g_maxView, dist));
   const float3 L = gs_sun.xyz;
   if (fade <= 0.003 || L.y < 0.03) { g_raw[p] = float4(1, 0, iz, 0); return; }
   float3 N = NormalAt(p, P, toEye, lo, hi);
@@ -40,11 +41,11 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray);
   q.Proceed();
-  if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) { g_raw[p] = float4(1, 0, iz, 0); return; }
+  if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) { g_raw[p] = float4(1, 0, iz, ground ? -fade : 0.0); return; }
   const float t = q.CommittedRayT();
   // choque cercano: cuenta segun la altura sobre la superficie (la propia curva del cuerpo y las caras planas del modelo no son sombra);
   // de espaldas al sol lo cercano no cuenta (ahi la luz directa ya es 0)
   const float near = ground ? 1.0 : smoothstep(0.02, 0.045, t * NL + bias);
   const float w = lerp(near, 1.0, smoothstep(0.35, 0.7, t));
-  g_raw[p] = float4(1.0 - w * fade, w > 0.003 ? t * g_coneTan * gs_px * iz : 0.0, iz, 0);
+  g_raw[p] = float4(1.0 - w * fade, w > 0.003 ? t * g_coneTan * gs_px * iz : 0.0, iz, ground ? 10.0 + clamp(P.y + t * L.y, 0.0, 5.0) : 0.0);
 }

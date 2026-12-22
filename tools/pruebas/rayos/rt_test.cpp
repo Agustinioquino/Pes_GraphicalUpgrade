@@ -59,7 +59,7 @@ R main(V v) { R r; r.a = float4(v.w, 1); r.b = float4(normalize(cross(ddx(v.w), 
 static const char* kSunVS = "float4 main(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }";
 // lo que hace la composicion 619b con t65 (pes_rtamb.hlsli de verdad), a resolucion entera
 static const char* kAmbPS = "#include \"pes_rtamb.hlsli\"\nTexture2D<float4> dz : register(t0); cbuffer K : register(b0) { float4 prm; }; float4 main(float4 p : SV_Position) : SV_Target { return PESRtAmbAt(dz, prm, (uint2)p.xy); }";
-static const char* kSunPS = "Texture2D<float> d : register(t2); Texture2D<float> m : register(t64); float4 main(float4 p : SV_Position) : SV_Target { return float4(m.Load(int3(p.xy, 0)), d.Load(int3(p.xy, 0)), 0, 1); }";
+static const char* kSunPS = "Texture2D<float> d : register(t2); Texture2D<float2> m : register(t64); float4 main(float4 p : SV_Position) : SV_Target { const float2 v = m.Load(int3(p.xy, 0)); return float4(v.x, d.Load(int3(p.xy, 0)), v.y, 1); }";
 static ID3DBlob* comp(const char* src, const char* prof) { ID3DBlob* b = nullptr; ID3DBlob* e = nullptr; HRESULT hr = D3DCompile(src, strlen(src), nullptr, nullptr, nullptr, "main", prof, 0, 0, &b, &e); if (e) Log("%s", (const char*)e->GetBufferPointer()); if (FAILED(hr)) exit(2); return b; }
 
 // ---- personas: capsulas (torso, cabeza, brazos, piernas), cada una una malla con su indice
@@ -175,6 +175,15 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
     if (expectOff) { check(dark == 0, "camara abierta: mascara toda blanca (puntos oscuros)", dark); return; }
     check(gShadow > 40, "hay sombra en el piso para comparar", gShadow); if (!strcmp(name, "cuerpo_a_cuerpo")) check(bShadow > 40, "hay sombra en los cuerpos para comparar", bShadow);
     check(gMiss <= 0.01 * gShadow + 1, "piso: sombra que falta", gShadow ? (double)gMiss / gShadow : 0); check(gFalse <= 0.004 * gLit + 1, "piso: sombra de mas", gLit ? (double)gFalse / gLit : 0);
+    // y de la mascara: cuanto reemplaza a la sombra del juego. Pegado a una sombra trazada baja = casi todo; lejos o en el cuerpo = nada; junto a la de la cabeza = nada
+    { int nearP = 0, nearBad = 0, farP = 0, farBad = 0, body = 0, headP = 0, headBad = 0; auto hit = [&](V3 P, float& h) { int who; const float t = traceCPU(ps, P + V3{ 0, 0.004f, 0 }, sun, 0, who); if (t <= 0 || t > 39.0f || !isNear(who)) return false; h = P.y + sun.y * t; return true; };
+      for (UINT y = 0; y < H; y += 5) for (UINT x = 0; x < W; x += 5) { const size_t i = (size_t)y * W + x; if (pos[i * 4 + 3] < 0.5f) continue; const V3 P{ pos[i * 4], pos[i * 4 + 1], pos[i * 4 + 2] }; const float rep = sunRT[i * 4 + 2];
+        if (P.y > 0.06f) { if (rep > 0.0f) body++; continue; } if (P.y > 0.001f || sqrtf(dot(P - cam.eye, P - cam.eye)) > 0.7f * reach) continue; float h; if (hit(P, h)) continue;
+        float d0 = 9, hMax = 0; for (int k = 0; k < 16; k++) for (float m = 0.02f; m < 0.30f; m += 0.02f) { const float a = k * 0.3926991f; if (hit(P + V3{ cosf(a) * m, 0, sinf(a) * m }, h)) { d0 = (std::min)(d0, m); if (m < 0.2f) hMax = (std::max)(hMax, h); } }
+        if (d0 > 0.25f) { farP++; if (rep > 0.0f) farBad++; } else if (d0 < 0.05f && hMax < 1.2f) { nearP++; if (rep < 0.6f) nearBad++; } else if (d0 < 0.05f && hMax > 1.6f) { headP++; if (rep > 0.5f) headBad++; } }
+      Log("  reemplazo: %d puntos pegados a la sombra (%d mal), %d lejos (%d mal), %d junto a la cabeza (%d mal)", nearP, nearBad, farP, farBad, headP, headBad);
+      check(nearP > 5 && nearBad <= 0.12 * nearP, "reemplazo: pegado a la sombra manda el rayo (parte que no)", nearP ? (double)nearBad / nearP : 1); check(farBad <= 0.002 * farP + 1, "reemplazo: lejos de la sombra no se toca el mapa", farP ? (double)farBad / farP : 0);
+      check(body == 0, "reemplazo: los cuerpos no se tocan", body); check(headBad <= 0.2 * headP + 1, "reemplazo: junto a la sombra de la cabeza queda la del juego", headP ? (double)headBad / headP : 0); }
     check(bMiss <= 0.03 * bShadow + 2, "cuerpo: sombra que falta", bShadow ? (double)bMiss / bShadow : 0); check(bFalse <= 0.004 * bN + 1, "cuerpo: sombra de mas", bN ? (double)bFalse / bN : 0);
 }
 // ---- luz de ambiente: la misma cuenta en la CPU con 128 rayos por punto (oclusion y sol que rebota con un albedo parejo)
@@ -232,7 +241,7 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
         ID3D11CommandList* early = nullptr; std::vector<Person> cur = ps, next = ps; const double t0 = Real();
         for (int k = 0; k < frames; k++) { cur = next; for (int i = 0; i < (int)next.size(); i++) { next[i].pos.x += 0.05f * ((i & 1) ? 1 : -1); next[i].yaw += 0.03f; }
             ID3D11CommandList* sh = early ? early : recShadows(cur, sun); early = nullptr; const Cam c = cam(k); ID3D11CommandList* gb = recGB(cur, c); ID3D11CommandList* su = recSun(c); exec(sh); exec(gb); exec(su); const bool am = compose(c);
-            if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); compareAmb(name, cur, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
+            if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); if (strcmp(name, "camara_normal")) compareAmb(name, cur, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
             if (ahead && k < frames - 1) early = recShadows(next, sun);   // el juego empieza el cuadro siguiente antes del Present de este
             present(); }
         Log("  %d cuadros en %.1f s, mascara %s", frames, Real() - t0, g_mask ? "puesta" : "NO"); Log("  %s", RtShadowProbeText().c_str());
@@ -255,7 +264,8 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
           if (k > 9 && k < 14) for (size_t i = 0; i < (size_t)W * H; i++) { if (p[i * 4 + 3] < 0.5f || lpos[i * 4 + 3] < 0.5f || a[i * 4 + 3] + last[i * 4 + 3] <= 0) continue; const float dx = p[i * 4] - lpos[i * 4], dy = p[i * 4 + 1] - lpos[i * 4 + 1], dz = p[i * 4 + 2] - lpos[i * 4 + 2]; if (dx * dx + dy * dy + dz * dz < 0.01f * 0.01f) dl.push_back(fabsf(a[i * 4 + 3] - last[i * 4 + 3])); }
           if (k == 15) { double r = 0, g = 0; for (size_t i = 0; i < (size_t)W * H; i++) if (p[i * 4 + 1] > 0.02f) { r += a[i * 4]; g += a[i * 4 + 1]; } check(r > 1.5 * g && g > 0, "la ropa roja rebota luz roja (rojo / verde)", g > 0 ? r / g : 0); }
           last = a; lpos = p; present(); }
-      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; const UINT whole = (UINT)(g_i.size() / 3 * tight.size()); check(triMin >= whole && triMin % whole == 0 && triMax % whole == 0, "gente quieta: siempre todos enteros (menos triangulos que vio / los de todos)", (double)triMin / whole);   // despues de un corte entran repetidos de las otras cascadas: no cambian la sombra check(dSun < 0.004, "todo quieto: la sombra del sol no cambia entre cuadros (maximo)", dSun); check(dStill < 0.004, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
+      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; const UINT whole = (UINT)(g_i.size() / 3 * tight.size()); check(triMin >= whole && triMin % whole == 0 && triMax % whole == 0, "gente quieta: siempre todos enteros (menos triangulos que vio / los de todos)", (double)triMin / whole);   // despues de un corte entran repetidos de las otras cascadas: no cambian la sombra
+      check(dSun < 0.004, "todo quieto: la sombra del sol no cambia entre cuadros (maximo)", dSun); check(dStill < 0.004, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
       std::sort(dl.begin(), dl.end()); if (dl.empty()) check(false, "camara que se corre: sin puntos", 0); else { const double m = std::accumulate(dl.begin(), dl.end(), 0.0) / dl.size(); Log("  camara corrida ~0.4 pixeles por cuadro: cambio medio %.5f, 99 %% %.4f, 99.9 %% %.4f, maximo %.4f", m, dl[dl.size() * 99 / 100], dl[dl.size() * 999 / 1000], dl.back()); check(dl[dl.size() * 99 / 100] < 0.02, "camara que se corre: el 99 % cambia menos de 0.02", dl[dl.size() * 99 / 100]); }
       // corte de camara: el primer cuadro no puede traer nada del anterior
       Cam c2{ { -2.4f, 1.3f, -3.2f }, { 0.2f, 0.85f, 0.3f }, 0.6f, full(1280, 720) }; exec(recShadows(tight, sun)); exec(recGB(tight, c2)); exec(recSun(c2)); compose(c2); compareAmb("luz_corte", tight, c2, sun); present();
@@ -264,6 +274,8 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
     { Log("==== solo_luz (sombra con rayos apagada)"); g_cfg.live[800][0] = 0; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
       for (int k = 0; k < 5; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); if (k == 4) { const auto m = readTex(g_rtT[3]), a = readTex(g_rtT[4]); float mn = 1, mx = 0; for (size_t i = 0; i < (size_t)W * H; i++) { mn = (std::min)(mn, m[i * 4]); mx = (std::max)(mx, a[i * 4 + 3]); } check(mn == 1, "sin x800 la mascara del sol queda blanca", mn); check(mx > 0.3f, "sin x800 la luz de ambiente corre igual", mx); } present(); }
       g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 0; for (int k = 0; k < 3; k++) { exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); const bool a = compose(c); if (k == 2) check(!a, "con x808 = 0 no se enlaza nada", a); present(); } g_cfg.live[808][0] = 1; }
+    // la camara normal del partido: jugadores de ~110 pixeles (Agustin 22/12: "esto deberia aplicarse a la vista original tambien")
+    run("camara_normal", four, [&](int k) { return Cam{ { 0.05f * k, 8.0f, -30.0f }, { 0.1f, 0.6f, 0.6f }, 0.39f, full(1280, 720) }; }, 1280, 720, 12, 4, false, false);
     std::vector<Person> all; for (int i = 0; i < 25; i++) all.push_back({ { (i % 5) * 3.1f - 6.0f + 0.4f * (i / 5), 0, (i / 5) * 3.4f - 1.0f }, i * 0.7f });
     run("camara_abierta", all, [&](int) { return Cam{ { 0, 21, -60 }, { 0, 0, 5 }, 0.45f, full(1280, 720) }; }, 1280, 720, 10, 4, true, false);
     mesh(66);   // ~52 mil triangulos por persona: 25 = 1.3 millones, como el log del partido

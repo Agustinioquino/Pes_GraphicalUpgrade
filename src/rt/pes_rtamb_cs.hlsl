@@ -45,7 +45,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float d = any(p < lo) || any(p > hi) ? 0.0 : g_depth[p];
   if (IsSky(d)) { g_out[id.xy] = 0.0; return; }
   const float3 P = WorldAt(p, d), toEye = gs_eye - P; const float dist = length(toEye);
-  const float fade = g_k * (1.0 - smoothstep(0.75 * g_maxView, g_maxView, dist));
+  const float fade = g_k * (1.0 - smoothstep(0.9 * g_maxView, 1.05 * g_maxView, dist));
   if (fade <= 0.003) { g_out[id.xy] = 0.0; return; }
   const float3 V = -toEye / max(dist, 1e-6), L = gs_sun.xyz;
   // el punto de partida va sobre la MISMA malla que se traza: un rayo cortito desde la camara la busca alrededor de lo que se ve. La tela

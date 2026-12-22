@@ -9,7 +9,7 @@ cbuffer RtConst : register(b0) {
   float2 g_vpWH;
   float  g_coneTan;   // tangente del radio angular del sol
   float  g_maxDist;   // largo maximo del rayo en metros
-  float  g_maxView;   // hasta que distancia de la camara valen los rayos (la ultima persona elegida); se apagan de a poco desde el 75 %
+  float  g_maxView;   // hasta que distancia de la camara valen los rayos (la ultima persona elegida); se apagan de a poco desde el 90 %
   float  g_k;         // fuerza de la entrada / salida segun el tamano de los jugadores en pantalla
   float2 g_pad;
   uint4  g_amb;       // luz de ambiente: ancho y alto de su textura (media resolucion), rayos por pixel, 1 = hay albedo

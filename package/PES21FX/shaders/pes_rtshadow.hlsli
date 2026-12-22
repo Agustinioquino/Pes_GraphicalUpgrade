@@ -4,10 +4,11 @@
 // de64 / e9c1) y se mezcla aca con la sombra dinamica (despues de la sombra por personaje, antes de nubes / techo / mascara del estadio).
 //   800 (ini): x = 1 prende (fila vacia = apagado), y fuerza 0..1 (0 = 1), z = 1 vista de prueba (solo la sombra de rayos, sin el mapa del
 //              juego), w miles de triangulos (0 = 300)
+//   810 (ini): x cuanto reemplaza a la sombra borrosa del juego en el pasto, pegado a la de los rayos (0 = entero, 0..1, negativo = nada, solo suma)
 //   801 (DLL): x = 1 hay mascara (22/12: siempre la de este cuadro, o blanca si no se trazo), y modo, z ms de GPU, w miles de triangulos
 #ifndef PES_RTSHADOW_HLSLI
 #define PES_RTSHADOW_HLSLI
-Texture2D<float> PESRtShadow : register(t64);
+Texture2D<float2> PESRtShadow : register(t64);
 #ifndef PES_RT_DBG
 #define PES_RT_DBG
 static float2 g_pesRtDbg = float2(1.0, -1.0);   // (22/12 tc7k1c) vista 14 "rayos contra el mapa": x sombra del mapa del juego, y la de los rayos (-1 = no hubo)
@@ -17,10 +18,11 @@ float PESRtShadowApply(float xMap, float2 uv) {
   if (U.x < 0.5 || IniParams.Load(int2(801, 0)).x < 0.5) return xMap;
   uint w, h; PESRtShadow.GetDimensions(w, h);
   if (w < 16 || h < 16) return xMap;                               // neutra 1x1 (no hubo trazado este cuadro)
-  float v = PESRtShadow.Load(int3(min((int2)(uv * float2(w, h)), int2(w, h) - 1), 0)).x;
+  const float2 m = PESRtShadow.Load(int3(min((int2)(uv * float2(w, h)), int2(w, h) - 1), 0)); const float v = m.x;
   g_pesRtDbg.y = v;
   if (U.z > 0.5) return v;                                         // vista de prueba: solo los rayos
   float k = U.y > 0.0 ? saturate(U.y) : 1.0;
-  return min(xMap, lerp(1.0, v, k));
+  const float R = IniParams.Load(int2(810, 0)).x, rep = R > 0.0 ? saturate(R) : (R < 0.0 ? 0.0 : 1.0), vk = lerp(1.0, v, k);
+  return lerp(min(xMap, vk), vk, m.y * rep * k);
 }
 #endif
