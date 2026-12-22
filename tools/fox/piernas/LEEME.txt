@@ -37,3 +37,11 @@ dentro", "modelar la pierna completa hasta el corte del pie y despues van las me
   Orden: anatomia.py -> exportar.py B out_B -> classic.py -> datos_piernas.py -> dirt_adentro.py -> medias.py -> ajustar_ropa.py ->
          chequeo_ropa.py (OJO: mide C entera contra la media; en el juego C esta apagada bajo la media) -> pliegues_medias.py tex
   Visor: visor_web/armar_datos.py con SIN_ANIM=1 no rehace los clips.
+
+MAS MEDIAS, TIPOS DE PIERNA, PIELES Y SUCIEDAD POR ZONA (22/12, Agustin: "ademas incluye mas versiones de medias, y de formas de piernas",
+"mejores colores de piel", "raspones marcas de pasto barro, deberia funcionar dinamicamente") - SOLO VISOR por ahora
+  medias.py <salida> [baja,enrollada,caida]   versiones con otra forma (BAJADA / bajar_media): la UV sale de la media de su largo y despues se
+                 corren los anillos. Salidas socks_short_baja, socks_short_enrollada, socks_middle_caida (mismos indices que su largo).
+  visor_web/armar_datos.py   esas tres van en modelo_medias.json (modelo_datos.json queda igual; tope de 32 MB por archivo).
+  visor_web/avance.py <clips> <avance.json> nombre=archivo.gani ...   velocidad del suelo y alto del pasto por cuadro (animar.py los quita).
+  visor_web/index.html   TIPOS (13 tipos: solo mueven sliders), forma() en el VS (uForm), PIELES (12, CIELAB), cintas(), ensuciar() / suciedad().

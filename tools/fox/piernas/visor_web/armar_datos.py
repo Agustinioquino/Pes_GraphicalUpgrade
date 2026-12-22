@@ -97,7 +97,7 @@ for k in (1, 2, 3, 4): agregar('c%d' % k, 'cuerpo_u_3', k, {})
 import types as _t; sys.modules.setdefault('make_fpk_sin_short', _t.SimpleNamespace(entries=None)); sys.path.insert(0, '/home/user/w')
 import subdividir_publico as _SP
 # (21/12 07:48, Agustin) variantes de media: corta con canillera y normal con cortes atras (medias.py VARIANTE)
-VARIANTES_M = [(n_, f_) for n_, f_ in (('media_corta_canillera', 'socks_short_guard'), ('media_normal_cortes', 'socks_middle_cortes')) if os.path.exists('/home/user/w/piernas/modelo/out_B/' + f_ + '.fmdl')]
+VARIANTES_M = [(n_, f_) for n_, f_ in (('media_corta_canillera', 'socks_short_guard'), ('media_normal_cortes', 'socks_middle_cortes'), ('media_baja', 'socks_short_baja'), ('media_enrollada', 'socks_short_enrollada'), ('media_caida', 'socks_middle_caida')) if os.path.exists('/home/user/w/piernas/modelo/out_B/' + f_ + '.fmdl')]
 for _nm, _f in VARIANTES_M:
     C = '/home/user/w/piernas/modelo/out_B/'; agregar(_nm, _f, 0, {}); parts[_nm] = dict({k_: partes[-1][k_] for k_ in ('P', 'N', 'T', 'B', 'UV')}, F=np.array(partes[-1]['F']).reshape(-1)); partes.pop()
 for _nm, _f in [('media_corta', 'socks_short'), ('media_normal', 'socks_middle'), ('media_larga', 'socks_long')] + VARIANTES_M:
@@ -218,14 +218,21 @@ if os.path.exists(_cp):
     parts['canillera'].update(I=np.asarray(_pl['I'])[_ii].astype(np.uint8), W=np.asarray(_pl['W'])[_ii].astype(np.uint8), SG=leg['SG'][_ii])
     print('canillera: pesos de la pierna, dist max mm', round(float(_dd.max()) * 1000, 1))
 json.dump(huesos, open('/tmp/uv/huesos_visor.json', 'w')); print('huesos', len(huesos))
-blob = bytearray(); meta = {}
-for nm, d in parts.items():
+# (22/12, "mas versiones de medias") el archivo del modelo tiene tope de 32 MB: las versiones nuevas van en modelo_medias.json y el visor
+# lo baja recien cuando se elige una de esas
+APARTE = ('media_baja', 'media_enrollada', 'media_caida')
+import base64
+def empacar(cuales, archivo):
+  blob = bytearray(); meta = {}
+  for nm, d in cuales.items():
     e = {'nv': len(d['P']), 'ni': len(d['F'])}
     for k, a in d.items():
         while len(blob) % 4: blob += b'\0'
         e[k] = len(blob); blob += np.ascontiguousarray(a if a.dtype in (np.uint8, np.float16) else a.astype(np.uint32 if k == 'F' else np.float32)).tobytes()
     meta[nm] = e
-import base64; json.dump({'partes': meta, 'datos': base64.b64encode(bytes(blob)).decode()}, open(O + 'modelo_datos.json', 'w'))   # base64: el visor publicado no sirve .bin; print('modelo.bin %.1f MB' % (len(blob) / 1e6))
+  json.dump({'partes': meta, 'datos': base64.b64encode(bytes(blob)).decode()}, open(O + archivo, 'w')); print(archivo, '%.1f MB' % (os.path.getsize(O + archivo) / 1e6))   # base64: el visor publicado no sirve .bin
+empacar({k: v for k, v in parts.items() if k not in APARTE}, 'modelo_datos.json')
+empacar({k: v for k, v in parts.items() if k in APARTE}, 'modelo_medias.json')
 # animaciones del juego (clips de partido) sobre esa lista de huesos
 CL = os.environ.get('CLIPS', '/home/user/w/anim/clips')
 # (19/12 20:56, Agustin: "podrias incluir mas animaciones gani para probar") clips de partido: tiro, pase, control, gambeta, cabezazo,

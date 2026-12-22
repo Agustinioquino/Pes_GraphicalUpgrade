@@ -32,7 +32,69 @@ PLACA = {}
 # tela entre medio (8-10 mm); borde irregular (cortado a mano). Antes: 6 agujeros chicos y parejos (parecian lunares).
 CORTES = [(0.378, 2, 22, 31), (0.327, -3, 20, 33), (0.281, 1, 14, 22)]
 HOYO = {}                                    # por lado: mascara (anillos, 64) de vertices de cada corte (-1 = ninguno)
+# (22/12 01:21, Agustin: "ademas incluye mas versiones de medias") VERSIONES CON OTRA FORMA. La media se arma igual que la de su largo (asi
+# la UV del kit, la UV2 y el color de Konami salen iguales) y recien despues se corre cada anillo a otra altura y se le cambia el radio:
+#   'baja'      (corta)   tobillera: el puno queda a 0.225, apenas arriba del botin
+#   'enrollada' (corta)   el puno de arriba enrollado sobre si mismo (rollo de 14-16 mm, borde a ~0.266)
+#   'caida'     (normal)  floja, bajada a mano: borde a ~0.355 y la tela que sobra amontonada en pliegues sobre el tobillo
+BAJADA = {'baja': 0.225, 'enrollada': 0.266, 'caida': 0.355}
+REM = {}                                     # por lado: grilla ya corrida (anillos, 65, 3)
+def bajar_media(var, ln, ys, R0, R, DYv, TF, frame_at, th, leg_r, sd):
+    """R0 = radio de la tela sin pliegues ni puno, R = con todo; los dos en la altura original ys. Devuelve la grilla en las alturas nuevas."""
+    from pliegues_medias import HEM, rng_for
+    T = TOP[ln]; hem = T - HEM[ln]; T2 = BAJADA[var]; Y0 = 0.150; rg = rng_for(ln, sd, 7)
+    piel = lambda y: np.max([leg_r(op, y) for op in 'ABC'], 0)
+    base = lambda y: np.maximum(np.array([np.interp(y, ys, R0[:, k]) for k in range(NS)]), piel(y) + 0.0016)
+    H2 = HEM[ln] if var != 'enrollada' else 0.0
+    yn = np.where(ys <= Y0, ys, np.where(ys <= hem, Y0 + (ys - Y0) * (T2 - H2 - Y0) / (hem - Y0), T2 - H2 + (ys - hem) * (H2 / HEM[ln])))
+    G = R - R0; Rn = np.zeros_like(R); DY = DYv.copy()
+    if var == 'caida':
+        # la tela que sobra (~12 cm) se amontona: pliegues que no dan la vuelta entera, inclinados, mas gordos abajo (la tela se apila sobre
+        # el tobillo) y mas atras y a los costados que sobre la tibia. Alto del pliegue 3 a 8 mm, uno cada 20-26 mm.
+        cs = []; y = 0.158
+        while y < T2 - H2 - 0.012: cs.append(y); y += rg.uniform(0.017, 0.024)
+        F_ = np.zeros_like(R)
+        for j, yc in enumerate(cs):
+            for m in range(3):                                    # tres arcos por altura, de un cuarto a media vuelta, que se cruzan
+                a0 = rg.uniform(-np.pi, np.pi) if m == 0 else a0 + 2.1 + rg.uniform(-0.6, 0.6); an = rg.uniform(0.7, 1.7)
+                inc = rg.uniform(-0.020, 0.020); d_ = np.angle(np.exp(1j * (TF - a0)))
+                yy = yn[:, None] - (yc + rg.uniform(-0.008, 0.008) + inc * np.sin(d_) + 0.0025 * np.sin(3 * d_ + rg.uniform(0, 6)))
+                am = 0.0078 - 0.0040 * (yc - 0.158) / max(T2 - H2 - 0.17, 0.01)
+                pr = np.where(yy > 0, np.exp(-(yy / 0.0085) ** 2), np.exp(-(yy / 0.0050) ** 2))                 # cae: redondo arriba, filo abajo
+                F_ = np.maximum(F_, am * rg.uniform(0.40, 1.25) * pr * np.exp(-(np.abs(d_) / an) ** 4))
+        fr = 0.72 + 0.28 * np.clip((np.abs(TF) - 0.3) / 1.0, 0, 1)                                               # sobre la tibia, tirante
+        G = G * 0.6 + gaussian_filter(F_ * fr, (0.5, 0.7), mode=('nearest', 'wrap')) + 0.0008
+    for i, y in enumerate(yn): Rn[i] = (R0[i] if ys[i] <= Y0 else base(y)) + G[i]
+    if var == 'enrollada':
+        # rollo: los anillos del puno dan la vuelta por afuera de un circulo de radio rr (de abajo-adentro, por afuera, hasta arriba-adentro)
+        k = np.where(ys >= hem - 1e-9)[0]; t = np.linspace(0, 1, len(k)); fi = np.deg2rad(-115 + 290 * t); dbl = 1 + 0.10 * np.cos(2 * TF[-1] + 1.0) + 0.06 * np.cos(5 * TF[-1] + 2.0)
+        rr = 0.0069 * dbl; y0 = T2 - 0.0074; rp = piel(y0) + 0.0008      # el elastico del rollo aprieta la pierna
+        bajo = np.where((ys < hem - 1e-9) & (ys > Y0))[0]; lim = y0 - 0.0060
+        yn[bajo] = Y0 + (ys[bajo] - Y0) * (lim - Y0) / (ys[bajo[-1]] - Y0)
+        for i in bajo: Rn[i] = base(yn[i]) + G[i] * (1 - ss(0.02, 0.0, hem - ys[i]))
+        DY[bajo] *= 1 - ss(0.03, 0.0, hem - ys[bajo])[:, None]
+        vuelta = 0.0022 * np.cos(TF[-1] + 0.6) + 0.0012 * np.cos(3 * TF[-1])                                     # el rollo no queda a nivel
+        DY[bajo] += vuelta[None] * ss(0.05, 0.0, hem - ys[bajo])[:, None]
+        for q, i in enumerate(k):
+            yn[i] = y0; Rn[i] = rp + 0.0004 + rr * (1 + np.cos(fi[q])); DY[i] = rr * np.sin(fi[q]) + vuelta
+        yn = np.array(yn)
+    P = []
+    for i, y in enumerate(yn):
+        r_ = Rn[i] if ys[i] <= 0.16 else np.maximum(Rn[i], piel(max(y, 0.12)) + 0.0014)
+        c, f, s, _n = frame_at(y); d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s
+        P.append(c + r_[:, None] * d + np.stack([np.zeros(NS), DY[i], np.zeros(NS)], 1))
+    # borde de adentro (3 filas), igual que la media comun pero en la altura nueva
+    yt = yn[-1]; c, f, s, _n = frame_at(yt); d = np.cos(th)[:, None] * f + np.sin(th)[:, None] * s; ro = Rn[-1]
+    ri = np.maximum(piel(yt) + 0.0008, ro - 0.0060) if var != 'enrollada' else piel(yt) + 0.0006
+    wt_ = DY[-1]; up = lambda mm: np.stack([np.zeros(NS), wt_ + mm * 1e-3, np.zeros(NS)], 1)
+    if var == 'enrollada': P.append(c + (ri + 0.5 * (ro - ri))[:, None] * d + up(-0.8)); P.append(c + ri[:, None] * d + up(-2.0))
+    else: P.append(c + (ri + 0.60 * (ro - ri))[:, None] * d + up(1.9)); P.append(c + ri[:, None] * d + up(0.4))
+    c2, f2, s2, _n2 = frame_at(yt - 0.010); d2 = np.cos(th)[:, None] * f2 + np.sin(th)[:, None] * s2
+    r2 = np.maximum(piel(yt - 0.010) + 0.0006, np.minimum(ri, base(yt - 0.010) - 0.0008) if var != 'enrollada' else 0)
+    P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt_ if var != 'enrollada' else wt_ * 0, np.zeros(NS)], 1))
+    P = np.array(P); return np.concatenate([P, P[:, :1]], 1)
 def guard_de(ln):
+    if VARIANTE == 'caida': return None              # bajada a mano: sin canillera grande debajo
     if ln == 'short': return GUARD_CORTA if VARIANTE == 'guard' else None
     return (GUARD_Y, GUARD_A)
 def cortar(P, ys, TF, n_out):
@@ -199,6 +261,7 @@ def side_sock(side, ln, sockm, tobm=None):
     R = R + wc * np.maximum(0, ENV + 0.0018 * KG - R)
     # (15/12 v3, Agustin: "pliegues reales en el modelo") pliegues en la malla: el mismo diseno que el mapa (pliegues_medias.py),
     # ensanchados GEO_BLUR para los anillos de 4-5 mm; el mapa de relieve lleva solo lo fino que falta
+    R0_ = R.copy()
     import pliegues_medias as PL
     sd = 1.0 if side == 'l' else -1.0
     TF = np.zeros((len(ys), NS))
@@ -250,6 +313,7 @@ def side_sock(side, ln, sockm, tobm=None):
     r2 = np.maximum(np.max([leg_r(op, T - 0.010) for op in 'ABC'], 0) + 0.0006, np.minimum(rin, ro2 - 0.0018))
     P.append(c2 + r2[:, None] * d2 + np.stack([np.zeros(NS), wt, np.zeros(NS)], 1))
     P = np.array(P)
+    if VARIANTE in BAJADA: REM[side] = bajar_media(VARIANTE, ln, ys, R0_, R, DYv, TF, frame_at, th, leg_r, sd)
     if VARIANTE == 'cortes' and ln == 'middle':
         P, M_ = cortar(P, ys, TF, len(ys)); HOYO[side] = np.concatenate([M_, M_[:, :1]], 1)
         # (21/12 08:43, Agustin: "lo mismo pasa con la media con cortes" = la pierna atraviesa en animaciones) el borde del corte quedaba
@@ -283,7 +347,7 @@ def faces_grid(nr, W, lat):
             Fq += [(a, c, b), (a, d, c)] if lat > 0 else [(a, b, c), (a, c, d)]
     return np.array(Fq)
 def build(ln, var=None):
-    global VARIANTE; VARIANTE = var; HOYO.clear()
+    global VARIANTE; VARIANTE = var; HOYO.clear(); REM.clear()
     src = FPK + 'socks_%s.fmdl' % ln; F0 = Fmdl(src); M0 = SP.read_mesh(F0, 0); km = FM.meshes(F0)[0]
     # atributos crudos de Konami: color (3) y uv2 (9)
     col = uv2 = None
@@ -530,6 +594,7 @@ def build(ln, var=None):
                     if sl[-1] <= 1e-6: continue
                     u2[idx[r0:r1 + 1, j], 1] = vz[0, j] + (vz[-1, j] - vz[0, j]) * sl / sl[-1]
     cl = (col[tri] * b[:, :, None]).sum(1) if col is not None else None
+    if len(REM) == 2: V = np.concatenate([REM[s_].reshape(-1, 3) for s_ in 'lr']);      # la forma corrida entra recien aca: UV y color ya salieron de la media comun
     # pesos: Konami abajo, pierna arriba (por nombre de hueso)
     names = [bn['name'] for bn in F0.bones]; grp = F0.groups[M0['bgroup']]; local = {names[g]: i for i, g in enumerate(grp)}
     KW = np.zeros((len(V), len(grp)))
@@ -567,7 +632,9 @@ def build(ln, var=None):
     return out, dict(nv=len(V), ni=len(Fc) * 3, uv_dist_mm=np.percentile(dist * 1000, [50, 95, 100]).round(1).tolist(), V=V, F=Fc, Yn=np.concatenate(Yns))
 if __name__ == '__main__':
     od = sys.argv[1] if len(sys.argv) > 1 else 'out_B'; os.makedirs(od, exist_ok=True)
-    for ln, var in (('short', None), ('middle', None), ('long', None), ('short', 'guard'), ('middle', 'cortes')):
+    TODAS = (('short', None), ('middle', None), ('long', None), ('short', 'guard'), ('middle', 'cortes'), ('short', 'baja'), ('short', 'enrollada'), ('middle', 'caida'))
+    solo = sys.argv[2].split(',') if len(sys.argv) > 2 else None      # medias.py <salida> [baja,enrollada,caida] = solo esas variantes
+    for ln, var in [t_ for t_ in TODAS if solo is None or t_[1] in solo]:
         nom = ln + ('_' + var if var else '')
         b, info = build(ln, var); open(os.path.join(od, 'socks_%s.fmdl' % nom), 'wb').write(b)
         print(nom, info['nv'], 'v', info['ni'], 'indices')
