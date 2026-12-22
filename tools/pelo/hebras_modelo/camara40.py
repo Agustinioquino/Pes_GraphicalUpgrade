@@ -21,7 +21,7 @@ def camara(im,pw):
     im=im+(im*im*(3-2*im)-im)*float(E.get('CONTRASTE','0.22'))
     rg=np.random.default_rng(3); g=cv2.GaussianBlur(rg.standard_normal(im.shape[:2]).astype(np.float32),(0,0),0.65); g/=g.std(); c=cv2.GaussianBlur(rg.standard_normal(im.shape).astype(np.float32),(0,0),1.3); c/=c.std()      # el grano es FIJO: en video no titila
     return np.clip(im+(g[...,None]*0.010+c*0.0045)*float(E.get('GRANO','0.45'))*(0.55+0.9*np.sqrt(np.clip(im*(1-im)*4,0,1))),0,1)
-ARRU=[float(x) for x in E.get('ARRU','0.1,1.0,0.6,0.2,0.1,0.15,0,0.05').split(',')]
+ARRU=[float(x) for x in E.get('ARRU','0,0.55,0.1,0,0,0,0,0').split(',')]
 def arrugas(en): return [[x*en for x in ARRU[:4]],[x*en for x in ARRU[4:]]]
 class Entrecerrar:
     def __init__(s,sc,fill):

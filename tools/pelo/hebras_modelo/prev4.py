@@ -8,7 +8,7 @@ from prev3 import Scene, sun_scatter, mblur, EYE, ER
 from prev2 import rast, nz, bil, rotm
 GP=None
 if os.environ.get('GPU','0')!='0': import gpu_wp as GP                    # (21/12) sombras, rebotes y luz en la piel en la placa (NVIDIA Warp)
-SUNANG=0.00465                                           # radio angular del sol (0.2665 grados), en radianes
+SUNANG=0.00465*float(os.environ.get('SOLBLANDO','2.2')) if 'os' in globals() else 0.00465                                           # radio angular del sol (0.2665 grados), en radianes
 SKYZ=np.array([0.13,0.23,0.46],np.float32); SKYH=np.array([0.40,0.45,0.52],np.float32); GRASS=np.array([0.055,0.10,0.04],np.float32); STANDS=np.array([0.34,0.32,0.30],np.float32)
 def sky_rad(d):
     h=(np.clip(1-d[...,1],0,1)**3)[...,None]; k=np.clip((d[...,1:2]-0.10)/0.18,0,1); k=k*k*(3-2*k); return (SKYZ*(1-h)+SKYH*h)*k+STANDS*(1-k)      # tribuna hasta ~15 grados sobre el horizonte
@@ -40,7 +40,7 @@ def pcf(zl,x,y,zr):                                       # (21/12) PCF bilineal
     a=(z(x0,y0)<=zr); b=(z(x0+1,y0)<=zr); c=(z(x0,y0+1)<=zr); d=(z(x0+1,y0+1)<=zr)
     return (a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+d*fx)*fy
 def pcss(zl,lx,ly,lz,nl,sfp,rot):
-    if GP is not None and os.environ.get('PCF','1')=='1': return GP.pcss2(zl,lx,ly,lz,nl,sfp,rot)
+    if GP is not None and os.environ.get('PCF','1')=='1': return GP.pcss2(zl,lx,ly,lz,nl,sfp,rot,SUNANG)
     if os.environ.get('PCF','1')=='1': return pcss2(zl,lx,ly,lz,nl,sfp,rot)
     bias=(0.0009+0.0016*(1-np.clip(nl,0,1))).astype(np.float32); zs=np.zeros(lz.shape,np.float32); cn=np.zeros(lz.shape,np.float32)
     for i in range(12):                                   # 1: a que distancia esta lo que tapa el sol
@@ -49,7 +49,7 @@ def pcss(zl,lx,ly,lz,nl,sfp,rot):
     for i in range(20):                                   # 2: penumbra = distancia x tamano del sol
         r,a=vogel(i,20); zz=rmn(zl,lx+np.cos(rot+a+1.3)*r*w,ly+np.sin(rot+a+1.3)*r*w); sh+=(zz<=lz+bias)
     return sh/20
-SHIRT=None if os.environ.get('SHIRT','0.62,0.68,0.74')=='0' else np.array([float(x) for x in os.environ.get('SHIRT','0.62,0.68,0.74').split(',')],np.float32); SHIRTR=float(os.environ.get('SHIRTR','0.26'))
+SHIRT=None if os.environ.get('SHIRT','0.62,0.68,0.74')=='0' else np.array([float(x) for x in os.environ.get('SHIRT','0.78,0.82,0.86').split(',')],np.float32); SHIRTR=float(os.environ.get('SHIRTR','0.26'))
 def pcss2(zl,lx,ly,lz,nl,sfp,rot):
     bias=(0.0009+0.0016*(1-np.clip(nl,0,1))).astype(np.float32); zs=np.zeros(lz.shape,np.float32); cn=np.zeros(lz.shape,np.float32)
     for i in range(16):
@@ -561,12 +561,21 @@ def render(sc,yaw,pitch,sunAz,sunEl,W=760,H=760,dist=0.6,fpx=2600,cy=1.70,cz=0.0
         lw=np.array([0.2126,0.7152,0.0722],np.float32); Y0=(dif@lw)[...,None]; q0=np.maximum(alb[...,0],1e-4)/np.maximum(alb[...,1],1e-4); q=np.maximum(dif[...,0],1e-6)/np.maximum(dif[...,1],1e-6)/q0
         # (22/12, medido contra la foto de julio con sol bajo, cachete / barba / oreja en sombra: verde / rojo 0.55 / 0.43 / 0.40; aca daba 0.31 / 0.26 / 0.29: sombra y
         # barba anaranjadas) en la sombra manda el cielo, mas frio que el sol: los topes de rojo y azul se aflojan solo ahi (wo_); al sol quedan los de antes
-        wo_=(Ea@lw)*float(os.environ.get('AMBK','2.5')); wo_=wo_/np.maximum(wo_+E@lw,1e-6); wo_=np.clip((wo_-0.45)/0.45,0,1)*float(os.environ.get('SOMBRAFRIA','1')); wo_=mblur((wo_*wo_*(3-2*wo_)).astype(np.float32),(skf>0).astype(np.float32),2.5/mmpx)      # sin manchas en el borde de la sombra
+        wo_=(Ea@lw)*float(os.environ.get('AMBK','2.5')); wo_=wo_/np.maximum(wo_+E@lw,1e-6); wo_=np.clip((wo_-0.45)/0.45,0,1)*1.0; wsh_=mblur((wo_*wo_*(3-2*wo_)).astype(np.float32),(skf>0).astype(np.float32),2.5/mmpx); bajo_=float(np.clip((48-sunEl)/22,0,1)); wo_=wsh_*float(os.environ.get('SOMBRAFRIA','1'))*bajo_      # sin manchas en el borde de la sombra
         q=q*(1-float(os.environ.get('SOMROJO','0.10'))*wo_)
         rmx=float(os.environ.get('ROJOTOPE','1.18'))+(1.0-1.18)*wo_; q2=np.where(q>rmx,rmx+0.42*(1-np.exp(-(q-rmx)/0.42)),q); rmn=float(os.environ.get('ROJOPISO','1.02'))+(float(os.environ.get('SOMPISO','0.72'))-1.02)*wo_; q2=np.where(q2<rmn,rmn-0.25*(rmn-q2),q2)   # piso: el rebote del pasto dejaba verdosas las cuencas de los ojos
         wT=np.clip(1-1.6*(trans@lw)/np.maximum(X@lw/np.maximum(a2@lw,1e-4),1e-5),0,1)*skf
         qb=np.maximum(dif[...,2],1e-6)/np.maximum(dif[...,1],1e-6); qbm=np.maximum(alb[...,2],1e-4)/np.maximum(alb[...,1],1e-4)*(float(os.environ.get('AZULTOPE','0.95'))+(float(os.environ.get('SOMAZUL','1.14'))-0.95)*wo_); sB=np.where(qb>qbm,qbm+0.22*(qb-qbm),qb)
-        d2=np.stack([dif[...,1]*q2*q0,dif[...,1],dif[...,1]*sB],-1); d2=d2*(Y0/np.maximum((d2@lw)[...,None],1e-6)); dif=np.where(isskin[...,None],dif+(d2-dif)*(wT*float(os.environ.get('ROJOMAX','1')))[...,None],dif).astype(np.float32)
+        d2=np.stack([dif[...,1]*q2*q0,dif[...,1],dif[...,1]*sB],-1); d2=d2*(Y0/np.maximum((d2@lw)[...,None],1e-6))
+        # (22/12, Agustin: "veo algunas sombras raras") dentro de una misma sombra la parte que ve el cielo salia violeta y la que ve la piel de al lado, amarilla:
+        # quedaba una franja bajo el ojo. En las fotos la sombra tiene un solo tono: a mediodia verde / rojo 0.33-0.36 y azul / verde 0.65-0.76; con sol bajo, 0.40-0.55 y 0.7-1.0
+        ku_=float(os.environ.get('SOMTONO','0.7'))*wsh_
+        if ku_.max()>0:
+            aGR=alb[...,1]/np.maximum(alb[...,0],1e-4); aBG=alb[...,2]/np.maximum(alb[...,1],1e-4); ok_=isskin&(alb@lw>0.10); m1,m2=(float(np.median(aGR[ok_])),float(np.median(aBG[ok_]))) if ok_.any() else (1.0,1.0)
+            tG=(0.37+0.10*bajo_)*np.clip(aGR/m1,0.7,1.3)**0.6; tB=(0.72+0.08*bajo_)*np.clip(aBG/m2,0.7,1.3)**0.6
+            gr_=d2[...,1]/np.maximum(d2[...,0],1e-6); bg_=d2[...,2]/np.maximum(d2[...,1],1e-6); gr_=gr_**(1-ku_)*tG**ku_; bg_=bg_**(1-ku_)*tB**ku_
+            d3=np.stack([d2[...,1]/np.maximum(gr_,1e-3),d2[...,1],d2[...,1]*bg_],-1); d2=d3*(Y0/np.maximum((d3@lw)[...,None],1e-6))
+        dif=np.where(isskin[...,None],dif+(d2-dif)*(wT*float(os.environ.get('ROJOMAX','1')))[...,None],dif).astype(np.float32)
     if float(os.environ.get('EARSAT','1'))!=1:           # (21/12, Agustin: "la oreja que solo cambie el tono, lo demas mantenlo"): solo saturacion
         ear=(np.abs(P[...,0])>0.058)&isskin&(P[...,1]>1.60)&(P[...,1]<1.77)   # de la oreja (foto 2026: 0.46, render 0.50), misma luz y brillo
         eM=(cv2.GaussianBlur(ear.astype(np.float32),(0,0),1.5/mmpx)*skf)[...,None]; Yd=(dif*np.array([0.2126,0.7152,0.0722],np.float32)).sum(-1,keepdims=True)
