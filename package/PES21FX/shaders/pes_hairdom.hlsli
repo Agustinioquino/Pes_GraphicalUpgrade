@@ -105,4 +105,22 @@ float PesHairDomCov()
   }
   return cov < 0.0 ? -1.0 : cov * (P721.x > 0.0 ? P721.x : 1.0);
 }
+
+// (22/12 q6o44g, Agustin 23:04: "la sombra del pelo" de la piel no le gusta) LUZ QUE CRUZA EL PELO Y LLEGA A LA PIEL, CON SU COLOR.
+// Medido con tools/pelo/medir/probar_sombra_piel.py: cuanta sombra hace el pelo sobre la piel ya coincide con la vista previa (0.14 contra
+// 0.11 en la cabeza); lo que faltaba es que la parte que pasa por adentro de los pelos sale calida: sombra gris en vez de castana.
+// La vista previa usa exp(-n (1 - a)) con a = cuanto sigue de largo la luz por color (melanina de Messi: 0.53 / 0.38 / 0.18) en vez de
+// exp(-n). Aca se devuelve el cociente para multiplicar la sombra que ya esta (v): n sale de la propia sombra, con tope en los pelos que
+// de verdad hay delante (mapa de 4 capas), asi la sombra de la nariz sobre el bigote no se aclara. x806 = fuerza (0 = como antes, 1 = medido).
+float3 PesHairPielTinte(float3 Pv, float v)
+{
+  float k = saturate(IniParams.Load(int2(806, 0)).x);
+  if (k <= 0.0 || v > 0.995) return 1.0;
+  float3 p0 = g_pesHairDomPv; bool s0 = g_pesHairDomSet, f0 = g_pesHairDomFino;
+  g_pesHairDomPv = Pv; g_pesHairDomSet = true; g_pesHairDomFino = true;
+  float c = PesHairDomCov();
+  g_pesHairDomPv = p0; g_pesHairDomSet = s0; g_pesHairDomFino = f0;
+  if (c <= 0.0) return 1.0;                                     // sin pelo de hebras delante (o sin mapa)
+  return exp(min(c, -log(max(v, 1e-3))) * float3(0.53, 0.38, 0.18) * k);
+}
 #endif
