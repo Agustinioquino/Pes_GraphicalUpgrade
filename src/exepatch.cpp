@@ -9,6 +9,7 @@
 #include <MinHook.h>
 #include <tlhelp32.h>
 #include <vector>
+#include <atomic>
 #include <cstring>
 #include <algorithm>
 #include <cmath>
@@ -474,7 +475,69 @@ static void StadiumShadowPresent() {
 }
 
 static int s_lodBase = -1, s_lodLast = -1; static bool s_lodChecked = false, s_lodOk = false; static double s_lodT = 0;
+// ---------------------------------------------------------------- (21/12) FRANJA DE LAS CASCADAS DEL SOL (fila 804)
+// PluginShadow::MainExec (0x1416c2ad0, rcx = PluginShadow). Leido del exe (21/12, desensamblado de 0x1416c320a..0x1416c32cb): con
+// el bit 1 de PS+0x124 el juego recorta el inicio y el fin de las 3 cascadas a la franja de profundidad donde hay jugadores:
+// cerca = max(cerca de la camara, PS+0x100), lejos = min(fin de la sombra, PS+0x104) (PS+0x104 = jugador mas lejano + 10 m, lo pone
+// SceneUpdateJob FUN_1419b0310 cada cuadro). Las 3 cascadas se reparten esa franja: franja mas corta = mas texeles por cm.
+// El gancho (1) REGISTRA cada 10 s que franja usa cada camara (para saber cuanto detalle hay hoy) y (2) con la fila 804 achica la
+// franja SOLO durante la llamada (el valor del juego se repone al volver):
+//   804.x = largo maximo de la franja en metros desde el jugador mas cercano (0 / fila vacia = sin tocar, como el juego)
+//   804.y = metros de margen despues del jugador mas lejano (0 = los 10 del juego; minimo 1)
+// Lo que quede mas lejos que la franja pierde la sombra de cascada (le queda la precalculada del estadio): por eso viene apagada.
+static const uintptr_t kShadowExec = 0x1416c2ad0ull;
+static const unsigned char kShadowExecSig[24] = { 0x40,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac,0x24,0x80,0xed,0xff,0xff,0xb8,0x80,0x13,0x00 };
+typedef void (*ShadowExecFn)(void*, void*, void*);
+static ShadowExecFn o_shadowExec = nullptr;
+static std::atomic<int> s_seCalls{0}, s_seRange{0}, s_seSphere{0}, s_seCut{0};
+static std::atomic<float> s_seMin{0}, s_seMax{0}, s_seMaxUsed{0};
+static void hk_ShadowExec(void* ps, void* a, void* b) {
+    unsigned char* p = (unsigned char*)ps;
+    float oldMax = 0.0f; bool put = false;
+    if (p) {
+        const unsigned fl = *(const unsigned*)(p + 0x124);
+        s_seCalls.fetch_add(1, std::memory_order_relaxed);
+        if (fl & 1) s_seSphere.fetch_add(1, std::memory_order_relaxed);
+        if (fl & 2) {
+            float mn, mx; memcpy(&mn, p + 0x100, 4); memcpy(&mx, p + 0x104, 4);
+            s_seRange.fetch_add(1, std::memory_order_relaxed); s_seMin.store(mn, std::memory_order_relaxed); s_seMax.store(mx, std::memory_order_relaxed);
+            const float len = g_cfg.live[804][0], mar = g_cfg.live[804][1];
+            float nx = mx;
+            if (mar >= 1.0f && std::isfinite(mar)) nx = mx - 10.0f + (std::min)(mar, 10.0f);
+            if (len >= 2.0f && std::isfinite(len) && std::isfinite(mn)) nx = (std::min)(nx, (std::max)(mn, 0.0f) + len);
+            if (std::isfinite(mn) && std::isfinite(mx) && nx < mx && nx > mn + 1.0f) { oldMax = mx; memcpy(p + 0x104, &nx, 4); put = true; s_seCut.fetch_add(1, std::memory_order_relaxed); }
+            s_seMaxUsed.store(put ? nx : mx, std::memory_order_relaxed);
+        }
+    }
+    o_shadowExec(ps, a, b);
+    if (put) memcpy(p + 0x104, &oldMax, 4);
+}
+static void ShadowRangePresent() {
+    static bool tried = false, ok = false; static double logT = 0.0;
+    if (!tried) {
+        tried = true;
+        if (!SigOk(kShadowExec, kShadowExecSig, sizeof kShadowExecSig)) Log("cascadas (804): la firma de 0x1416c2ad0 no coincide (exe distinto u otro mod): sin registro ni franja");
+        else if (MH_CreateHook((void*)kShadowExec, (void*)&hk_ShadowExec, (void**)&o_shadowExec) != MH_OK || MH_EnableHook((void*)kShadowExec) != MH_OK) Log("cascadas (804): no se pudo enganchar 0x1416c2ad0");
+        else { ok = true; Log("cascadas (804): enganchado; franja maxima %.1f m, margen %.1f m (0 = como el juego)", g_cfg.live[804][0], g_cfg.live[804][1]); }
+    }
+    if (!ok) return;
+    const double t = Now(); if (t - logT < 10.0) return; logT = t;
+    const int c = s_seCalls.exchange(0), r = s_seRange.exchange(0), sp = s_seSphere.exchange(0), cut = s_seCut.exchange(0);
+    if (!c) return;
+    const float mn = s_seMin.load(), mx = s_seMax.load(), us = s_seMaxUsed.load();
+    if (r) Log("cascadas (804) (10 s): %d pasadas, %d con franja de jugadores (ultima: de %.1f a %.1f m de la camara = %.1f m de largo%s), %d con esfera, %d recortadas por la fila 804 (hasta %.1f m)",
+               c, r, mn, mx, mx - mn, (mx - mn) > 40.0f ? ", LARGA: poco detalle de cerca" : "", sp, cut, us);
+    else   Log("cascadas (804) (10 s): %d pasadas, ninguna con franja de jugadores (cascadas enteras del juego), %d con esfera", c, sp);
+}
+// la franja que uso el juego en la ultima pasada (para el .txt de las capturas): false = sin franja
+bool ShadowRangeInfo(float* mn, float* mx, float* used) {
+    if (!o_shadowExec) return false;
+    if (mn) *mn = s_seMin.load(); if (mx) *mx = s_seMax.load(); if (used) *used = s_seMaxUsed.load();
+    return true;
+}
+
 void ExePatchPresent() {
+    ShadowRangePresent();
     if (!g_cfg.motorPatch) return;
     double t = Now(); if (t - s_lodT < 1.0) return; s_lodT = t;
     SolRelojPresent();   // (02/11) hora del dia, sol y sunLux del motor (solo registro)

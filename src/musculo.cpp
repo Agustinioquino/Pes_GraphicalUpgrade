@@ -1129,10 +1129,13 @@ static void LegPoseAct(DynState& d, float dt, float out[2][3]) {
     d.pFloor = d.pFloorOk ? (std::min)(lo, d.pFloor + 0.05f * dt) : lo; d.pFloorOk = 1;   // el piso sube despacio (saltos), baja enseguida
     for (int sd = 0; sd < 2; sd++) {
         if (!ok[sd]) { d.pAnkOk[sd] = 0; continue; }
+        // (20/12 d, Agustin: "soluciona esos posibles errores") velocidad del tobillo RESPECTO DE SU CADERA (el balanceo del cuerpo entero
+        // y el temblor de la animacion parada no cuentan) con zona muerta de 0.25 m/s: parado quieto el esfuerzo queda en 0 y el reposo en 1
+        float rel[3]; for (int c = 0; c < 3; c++) rel[c] = ank[sd][c] - hip[sd][c];
         float v = 0.0f;
-        if (d.pAnkOk[sd]) { float dd = 0.0f; for (int c = 0; c < 3; c++) dd += (ank[sd][c] - d.pAnk[sd][c]) * (ank[sd][c] - d.pAnk[sd][c]); v = (std::min)(sqrtf(dd) / dt, 12.0f); }
+        if (d.pAnkOk[sd]) { float dd = 0.0f; for (int c = 0; c < 3; c++) dd += (rel[c] - d.pAnk[sd][c]) * (rel[c] - d.pAnk[sd][c]); v = (std::min)(sqrtf(dd) / dt, 12.0f); v = (std::max)(0.0f, v - 0.25f); }
         d.pAnkSpd[sd] = d.pAnkOk[sd] ? d.pAnkSpd[sd] + (v - d.pAnkSpd[sd]) * (1.0f - expf(-dt / 0.6f)) : 0.0f;
-        memcpy(d.pAnk[sd], ank[sd], sizeof ank[sd]); d.pAnkOk[sd] = 1;
+        memcpy(d.pAnk[sd], rel, sizeof rel); d.pAnkOk[sd] = 1;
         const float hz = 0.5f * ((ok[0] ? hip[0][2] : hip[1][2]) + (ok[1] ? hip[1][2] : hip[0][2]));   // cadera = medio de las dos
         const float dz = ank[sd][2] - hz, fl = KneeFlex(d, sd) * 1.7f * 57.2958f;
         const float apoyo = 1.0f - PoseSm(0.015f, 0.075f, ank[sd][1] - d.pFloor), atras = PoseSm(0.0f, 0.22f, -dz), adel = PoseSm(0.05f, 0.30f, dz);
