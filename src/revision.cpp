@@ -27,7 +27,7 @@ namespace fx {
 
 namespace {
 // ---------------------------------------------------------------- 1) revision
-struct Snap { unsigned c[kDcN] = {}; RtStatus rt; unsigned hair = 0, hairSim = 0; int grass = 0; double t = 0; int frames = 0; };
+struct Snap { unsigned c[kDcN] = {}; RtStatus rt; unsigned hair = 0, hairSim = 0; unsigned long long geoD = 0, geoP = 0; unsigned simOut = 0; int simSt = 0; float simH = 0; int grass = 0; double t = 0; int frames = 0; };
 std::mutex s_mx; std::vector<RevItem> s_items;                      // lo ultimo, para el menu y las capturas
 Snap s_prev; bool s_have = false; int s_frames = 0;
 std::map<std::string, int> s_badRun; std::set<std::string> s_badNow; int s_logLines = 0; double s_nextSum = 0;
@@ -47,6 +47,7 @@ struct Raw { std::string key; int level; std::string text; };   // level 2 = pre
 
 void Evaluate() {
     Snap n; for (int k = 0; k < kDcN; k++) n.c[k] = g_dbgCnt[k].load(); RtShadowGetStatus(n.rt); n.hair = g_hairOwnTotal.load(); n.hairSim = g_hairSimTotal.load(); n.t = Now(); n.frames = s_frames;
+    n.geoD = g_hairGeoDibujos.load(); n.geoP = g_hairGeoPelos.load(); { std::lock_guard<std::mutex> lk(g_hairSimDbgMx); n.simOut = g_hairSimDbg.fuera; n.simSt = g_hairSimDbg.estado; n.simH = g_hairSimDbg.alto; }
     if (!s_have) { s_prev = n; s_have = true; return; }
     const int fr = std::max(1, n.frames - s_prev.frames); unsigned d[kDcN]; for (int k = 0; k < kDcN; k++) d[k] = n.c[k] - s_prev.c[k];
     auto L = [](int i, int c) { return g_cfg.live[i][c]; };
@@ -106,6 +107,14 @@ void Evaluate() {
         else { const bool vis = PresentNo() - g_hairStrandFrame.load() < 60; const unsigned hd = n.hair - s_prev.hair;
             if (vis && !hd) r.push_back({ "pelo", 2, TRS("Pelo con hebras: hay un pelo de hebras en pantalla y su pasada no lo dibuja") });
             else if (vis) r.push_back({ "pelo", 0, F(TRS("Pelo con hebras: %.0f mallas por cuadro"), (double)hd / fr) }); }
+        // pelo que se mueve (806 z): que siga pegado a la cabeza, no solo que corra (Agustin 22/12: "verificar el funcionamiento, pegado a la cabeza")
+        if (L(806, 2) < 0.5f) off.push_back(TRS("movimiento del pelo"));
+        else if (PresentNo() - g_hairStrandFrame.load() < 60) { const unsigned hs = n.hairSim - s_prev.hairSim;
+            if (n.simSt == 2 && n.simOut != s_prev.simOut) r.push_back({ "pelomov", 2, F(TRS("Movimiento del pelo: la cabeza llego fuera de lugar (%.2f m de alto), el pelo queda pegado y quieto"), n.simH) });
+            else if (!hs) r.push_back({ "pelomov", 1, TRS("Movimiento del pelo: hay un pelo de hebras en pantalla y no se esta moviendo (falta la pose de ese jugador)") });
+            else r.push_back({ "pelomov", 0, F(TRS("Movimiento del pelo: corre, cabeza a %.2f m del piso del jugador"), n.simH) }); }
+        // hebras que salen de las tarjetas (640): medido en la placa
+        if (n.geoD > s_prev.geoD) r.push_back(n.geoP == s_prev.geoP ? Raw{ "pelotar", 1, TRS("Hebras desde tarjetas: se dibujan y no sale ningun pelo") } : Raw{ "pelotar", 0, F(TRS("Hebras desde tarjetas: %.0f mil pelos por dibujo"), (double)(n.geoP - s_prev.geoP) / (double)(n.geoD - s_prev.geoD) / 1000.0) });
         if (L(93, 3) > 0.5f && sun && g_grassDbg.why && !g_grassDbg.patches) r.push_back({ "pasto", 1, F(TRS("Pasto del mod: no se dibuja (%s)"), g_grassDbg.why) });
     }
     {   int nErr; { std::lock_guard<std::mutex> lk(g_errMutex); nErr = (int)g_compileErrors.size(); } nErr = std::max(nErr, g_failedCount.load());

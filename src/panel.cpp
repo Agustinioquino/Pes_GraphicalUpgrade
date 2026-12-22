@@ -248,6 +248,11 @@ static std::string DatosText() {   // hilo de render
     snprintf(b, sizeof b, "n_pelo_pasada_propia=%u\nn_pelo_en_vivo=%u\n", g_hairOwnTotal.load(), g_hairSimTotal.load()); o += b;
     for (int k = 0; k < kDcN; k++) { snprintf(b, sizeof b, "n_%s=%u\n", kN[k], g_dbgCnt[k].load()); o += b; }
     { std::vector<RevItem> rv; RevisionItems(rv); for (auto& x : rv) o += std::string("revision=") + (x.level == 2 ? "MAL " : x.level == 1 ? "aviso " : x.level == 0 ? "bien " : "- ") + x.text + "\n"; }   // (22/12 tc7k1c) revision.cpp
+    // (22/12 noche) PELO: para verificar que funciona, no solo que corre. 640 = hebras desde tarjetas (acumulados: restar dos lecturas)
+    snprintf(b, sizeof b, "n_pelo640_pelos=%llu\nn_pelo640_dibujos=%llu\nn_pelo640_dibujos_sin_pelos=%llu\n", g_hairGeoPelos.load(), g_hairGeoDibujos.load(), g_hairGeoCeros.load()); o += b;
+    { HairSimDbg d; { std::lock_guard<std::mutex> lk(g_hairSimDbgMx); d = g_hairSimDbg; }
+      snprintf(b, sizeof b, "pelo_vivo_estado=%s\npelo_vivo_cabeza=%.3f %.3f %.3f\npelo_vivo_cabeza_alto_m=%.3f\npelo_vivo_arranques_sin_recorrido=%u\npelo_vivo_arranques_con_recorrido=%u\npelo_vivo_cabeza_fuera=%u\n",
+               d.estado == 1 ? "andando" : d.estado == 2 ? "cabeza_fuera_de_lugar" : "apagado", d.head[0], d.head[1], d.head[2], d.alto, d.frio, d.tibio, d.fuera); o += b; }
     snprintf(b, sizeof b, "gpu_total_ms=%.3f\ngpu_cuadros=%d\n", g, gn); o += b;
     for (int k = 0; k < kGpuZoneN; k++) { snprintf(b, sizeof b, "gpu_zona[%s]=%.3f\n", GpuZoneName(k), z[k]); o += b; }
     { std::lock_guard<std::mutex> lk(g_errMutex); for (auto& e : g_compileErrors) { std::string l = e; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; o += "error_shader=" + l + "\n"; } }
