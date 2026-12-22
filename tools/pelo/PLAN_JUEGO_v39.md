@@ -12,6 +12,9 @@ face_bsm_alp 072C4FDF, eye_color_sub_00 FAFE61A0. COMPARAR CRC antes de pisar.
 - Medir por zona (mascaras en la UV comun): mediana de luz lineal, R/G, R/B, pelo / piel; titileo = diferencia media entre dos fotos quietas.
 - Si el juego y la vista previa difieren lo mismo en TODAS las zonas, es exposicion o curva: NO tocar piel ni pelo por eso.
 
+- META (Agustin 21/12 22:46 local, textual: "quiero conseguir el resultado igual"): que no se distingan lado a lado. Por zona dL <= 3 y dab <= 4 (Lab), ~5 %; las 8 luces
+  de clima39.LUCES despues de cada cambio; al final, prueba a ciegas con el (dos imagenes sin decir cual es el juego).
+
 ## 1. Texturas (sin DLL)
 | Vista previa | Juego |
 | --- | --- |
@@ -63,6 +66,14 @@ Verificar decodificando el .ftex final con tools/ojos/ftexio.py (Pillow; etcpak.
 ## 6. Clima
 - Agua: valor del sudor / lluvia del mod (pes_sweat2.hlsli). Seco = 0 tiene que dar la imagen IDENTICA (restar las dos fotos).
 - Mechones mojados: MECHON_AGUA 6 mm, aplastado 0.45, en el VS (acercar la hebra a su guia).
+
+## 7. Lo que la vista previa hace con rayos (para que quede IGUAL)
+- Rebote: transporte precalculado (PRT). Con los mismos rayos de gpu_wp.gi hornear por texel de la cara (512, UV comun) 9 coeficientes SH de cielo / rebote ya con la
+  sombra del pelo en reposo, + tinte; en el juego = producto con la SH de la sonda del jugador (fila 655). ~6 MB (3 texturas RGBA16F de 512). El sol directo NO entra ahi.
+  Riesgo: sumar dos veces la oclusion (GTAO de 619b, t62) -> apagar esas en la piel que use el horneado.
+- Sombra del pelo: mapa de opacidad 721 de 4 a 12 capas, caja ajustada a la cabeza, 1024 (3 RGBA16F = 24 MB). Lecturas fijas, sin azar por pixel.
+- Modo foto: en pausa acumular N pasadas con corrimiento de subpixel y de luz (base: foto 2K, fila 757); reiniciar si cambia la camara o la luz.
+  El azar aca SI vale porque la imagen esta quieta y converge.
 
 ## Puntos sin verificar
 - Costo real en la RTX 4060 de todo lo anterior. - Si el juego acepta iris propio por cara. - Tira de pestanas con caras de area cero. - Slots t libres.
