@@ -150,6 +150,9 @@ Texture2D<float4> StereoParams : register(t125);
 #define PES_SW_HAS_SCENE
 #include "pes_vello_cerca.hlsli"   // (03/12 t9v02e) vello de cerca: pelos finos en la ceja / barba pintadas (fila 611)
 #include "pes_skin5.hlsli"     // (03/12 08uxdh) piel v5 (fila 616): material de Konami sin retoques + la luz de piel
+Texture2D<float4> pesSweatPaths : register(t54);   // (22/12 q6o44g) caminos del sudor de la vista previa (pes_sweat_paths.dds, y806)
+#define PES_SWEAT_MAP pesSweatPaths
+#define PES_SWEAT_SMP g_samplerLinear_Clamp_s
 #include "pes_sweat2.hlsli"    // (13/11) SUDOR 2 (x457): sudor por jugador + lluvia aparte; reemplaza al del juego
 #ifdef PES_HL_ACC
 RWByteAddressBuffer gHlAcc : register(u7);   // (24/10 e) medicion del color de la cara (ring.cpp / skintone.cpp; u5 / u6 son las semillas de las cejas)
