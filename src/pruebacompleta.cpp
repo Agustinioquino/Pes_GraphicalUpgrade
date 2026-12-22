@@ -657,7 +657,7 @@ static std::wstring ProbeFile() { return DataDir() + L"sonda.csv"; }
 static const char* const kDcNm[kDcN] = { "SSS de pantalla: pasadas", "GTAO: composiciones que la reciben", "SSGI: composiciones que la reciben", "sol: veces que se mide direccion y color",
     "shadow map del juego: veces que se arma", "shadow map del juego: dibujos que proyectan sombra", "sombra por personaje del mod: dibujos replicados en el atlas",
     "SSS en textura de la cara: dibujos en el atlas", "SSS en textura del cuerpo: dibujos en el atlas", "SSS del cuerpo: medidas de distancia",
-    "caras dibujadas (reciben SSS de pantalla)", "caras dibujadas con SSS en textura", "partes del cuerpo dibujadas (brazos, piernas, torso)", "partes del cuerpo con SSS en textura" };
+    "caras dibujadas (reciben SSS de pantalla)", "caras dibujadas con SSS en textura", "partes del cuerpo dibujadas (brazos, piernas, torso)", "partes del cuerpo con SSS en textura", "sombra por personaje: cuerpo, ropa y botines en el atlas", "composiciones del cuadro" };
 struct MvPerf { double secs = 0, avg = 0, gpu = 0, zone[kGpuZoneN] = {}; int top = -1, frames = 0; unsigned c[kDcN] = {}; };
 static MvPerf MvPerfNow() {
     MvPerf m; m.secs = std::max(0.001, Now() - s_p.mvStart); m.frames = s_p.mvDtN; m.avg = s_p.mvDtN ? s_p.mvDtSum / s_p.mvDtN : 0.0;
@@ -742,7 +742,7 @@ static std::string DeepText(const PcStep& sp, const std::string& photo, float u)
         Now() - su.t, su.w[0], su.w[1], su.w[2], su.alt, su.az, su.skyAlt, su.skyAz, su.dev, su.cam, fabsf(remainderf(su.az - su.cam, 360.0f)),
         su.alt > 1.0f ? 1.8f / tanf(su.alt * 0.0174533f) : 99.0f, su.col[0], su.col[1], su.col[2], su.col[3], su.ex[0], su.ex[1], su.ex[2], su.ex[3], su.mask); o += b; }
     o += RowText(101);
-    o += "\r\nSOMBRAS: QUE PROYECTA Y CON QUE RESOLUCION\r\n" + HeadShadowProbeText() + "\r\n";
+    o += "\r\nSOMBRAS: QUE PROYECTA Y CON QUE RESOLUCION\r\n" + HeadShadowProbeText() + "\r\n" + RtShadowProbeText() + "\r\n\r\nREVISION DE SISTEMAS (ultimos 2 s)\r\n" + RevisionText() + "\r\n";
     { static const int r[] = { 559, 309, 132, 526, 568, 387, 800, 88 }; for (int i : r) if (i < kParamCount) o += RowText(i); }
     o += "\r\nSSS: QUIEN LO RECIBE Y COMO\r\n  cara, SSS en textura: " + SkinTexProbeText() + "\r\n  caras, distancia: " + FaceDistProbeText() + "\r\n  cuerpo, SSS en textura: " + BodyTexProbeText() + "\r\n";
     { static const int r[] = { 95, 626, 722, 625, 642, 46, 554, 652, 638, 639, 721, 641, 426 }; for (int i : r) if (i < kParamCount) o += RowText(i); }

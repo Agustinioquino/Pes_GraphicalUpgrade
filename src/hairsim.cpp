@@ -24,8 +24,8 @@
 #include <string>
 
 namespace fx {
-std::atomic<int> g_hairStrandFrame{-1000};
-HairSimDbg g_hairSimDbg; std::mutex g_hairSimDbgMx;      // ultimo cuadro en que se dibujo un pelo de hebras del modelo (headshadow.cpp HeadStrandNote)
+std::atomic<int> g_hairStrandFrame{-1000};      // ultimo cuadro en que se dibujo un pelo de hebras del modelo (headshadow.cpp HeadStrandNote)
+HairSimDbg g_hairSimDbg; std::mutex g_hairSimDbgMx;
 namespace {
 struct F3 { float x, y, z; };
 struct SimHead { F3 r0, r1, r2, p; };
@@ -134,8 +134,9 @@ void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, doub
     for (float v : n.c) if (!std::isfinite(v)) { Off(imm); return; } for (float v : n.q) if (!std::isfinite(v)) { Off(imm); return; }
     const float org[3] = { W[3], W[7], W[11] };                            // origen del modelo en el mundo
     // (22/12 noche) en el partido la cabeza salio a 5 cm del piso ("cabeza en -1.47 0.05 10.45") y el pelo se despegaba: si la cabeza no
-    // queda entre 1.0 y 2.3 m sobre el origen del modelo, la pose es mala -> pelo pegado a la cabeza (como antes) y se cuenta
-    { const float alto = (n.c[1] - org[1]) / s; const bool ok = alto > 1.0f && alto < 2.3f;
+    // queda a entre 0.35 y 2.4 m del origen del modelo, la pose es mala -> pelo pegado a la cabeza (como antes) y se cuenta. (tc7k1c) Distancia y
+    // no altura: arrodillado, en una barrida o tirado en el piso la cabeza baja de 1 m con la pose buena, y el pelo no puede saltar ahi
+    { const float alto = (n.c[1] - org[1]) / s, dx = n.c[0] - org[0], dy = n.c[1] - org[1], dz = n.c[2] - org[2], dist = sqrtf(dx * dx + dy * dy + dz * dz) / s; const bool ok = dist > 0.35f && dist < 2.4f;
       { std::lock_guard<std::mutex> lk(g_hairSimDbgMx); memcpy(g_hairSimDbg.head, n.c, 12); g_hairSimDbg.alto = alto; g_hairSimDbg.frio = s_trk.nCold; g_hairSimDbg.tibio = s_trk.nWarm; if (!ok) g_hairSimDbg.fuera++; g_hairSimDbg.estado = ok ? 1 : 2; }
       if (!ok) { static double tl = 0; if (Now() - tl > 10.0) { tl = Now(); Log("pelo en vivo (806 z): cabeza fuera de lugar (%.2f m sobre el origen; en %.2f %.2f %.2f): pelo pegado a la cabeza", alto, n.c[0], n.c[1], n.c[2]); } Off(imm); return; } }
     // viento unico a la altura de la cabeza (como el resorte de las tarjetas)

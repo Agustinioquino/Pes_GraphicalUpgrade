@@ -86,6 +86,20 @@ static const View kViews[] = {
     { 12, 3, 13, "COBERTURA: piel", "Colores planos para contar que parte de la pantalla es piel y como la trata el SSS.",
         { { C(38, 217, 51), "verde = piel con el grosor medido" }, { C(255, 128, 0), "naranja = piel medida que ademas cruza luz del sol" }, { C(242, 0, 242), "magenta = piel sin medir" },
           { C(0, 230, 242), "cian = piel con el SSS apagado" }, { C(56, 56, 56), "gris = no es piel" } } },
+    { 12, 3, 14, "Rayos RTX contra el mapa del juego", "Quien hace cada sombra del sol: los rayos o el mapa de sombras del juego (con la sombra por personaje ya sumada). Sirve para ver si los rayos agregan algo y si las dos sombras caen en el mismo lugar.",
+        { { C(255, 20, 13), "rojo = solo los rayos (lo que agregan)" }, { C(26, 64, 255), "azul = solo el mapa del juego" }, { C(8, 8, 8), "casi negro = los dos coinciden" }, { C(115, 38, 140), "violeta = los rayos no llegaron a esta imagen (apagados o sin mascara)" },
+          { kGrayAny, "gris = al sol, o de espaldas al sol (mas oscuro)" }, { -1, "un borde rojo de un lado y azul del otro = las dos sombras estan corridas" }, { -1, "todo azul y nada negro = los rayos no estan trazando" } } },
+    { 12, 3, 15, "Luz de ambiente con rayos", "Lo que suman los rayos a la luz de ambiente (x808): cuanto tapan los cuerpos cercanos y que luz del sol rebota en ellos. La luz del cielo y del estadio no esta aca.",
+        { { kGrayAny, "gris claro = nada lo tapa; mas oscuro = lo tapa un cuerpo" }, { -1, "color = sol que rebota en la ropa, la piel o el pasto de al lado (3 veces mas fuerte que en la imagen)" }, { C(77, 26, 97), "violeta = los rayos no corrieron (apagados, camara abierta o interior de la boca)" },
+          { -1, "manchas que se mueven solas = error; tiene que quedar quieto con la camara quieta" } } },
+    { 802, 3, 1, "Pelo: que dibuja la pasada propia", "En magenta las hebras que dibuja la pasada propia del pelo (x802).", { { C(255, 0, 255), "magenta = lo dibuja la pasada propia" }, { -1, "pelo sin magenta = lo dibuja el juego" } } },
+    { 802, 3, 2, "Pelo: luz del juego", "La luz difusa que el juego dejo en cada pixel del pelo, sin el color.", { { -1, "si tiene un color raro (celeste, verde), esa luz no sirve para el pelo" } } },
+    { 802, 3, 3, "Pelo: brillo del juego", "El brillo que el juego dejo en cada pixel del pelo.", { { -1, "mas claro = mas brillo" } } },
+    { 802, 3, 4, "Pelo: color de la hebra", "El color del pelo sin luz.", { { -1, "tiene que ser el castano del jugador, sin gris ni blanco" } } },
+    { 802, 3, 5, "Pelo: color por la luz del juego", "El color de la hebra con la luz difusa del juego.", { { -1, "comparar con la imagen con la pasada apagada (x802 = 0)" } } },
+    { 802, 3, 6, "Pelo: luz propia sola", "Lo que calcula la pasada propia, antes de la bruma del estadio.", { { -1, "gris o blanco aca = la cuenta propia da luz de mas" } } },
+    { 800, 2, 1, "Rayos RTX: solo su sombra", "La imagen normal con la sombra del sol de los rayos y sin el mapa de sombras del juego: el estadio y los jugadores lejanos quedan sin sombra, los jugadores cercanos la tienen que tener completa.",
+        { { -1, "un jugador cercano sin sombra = no entro en los rayos (mirar abajo cuantos entran)" } } },
     { 12, 3, -3, "Resolucion de sombras: pixeles por texel", "Cuantos pixeles de pantalla ocupa cada texel del mapa de sombras. Mas de 3 px = el borde de la sombra sale en escalones.",
         { { C(38, 217, 51), "verde = 1 px o menos (nitido)" }, { C(255, 235, 38), "amarillo = 2 px" }, { C(255, 128, 13), "naranja = 4 px" }, { C(230, 20, 20), "rojo = 8 px o mas (serrucho)" },
           { C(77, 77, 77), "gris = fuera del mapa" }, { -1, "rejilla negra = borde de cada texel; mas oscuro = en sombra" } } },
@@ -315,7 +329,7 @@ static void BounceLines() {
 // la vista, sombras (resolucion, cajas, quien proyecta), SSS (quien lo recibe y por que no) o las texturas que tiene puestas la piel
 static const char* const kLvZone[kGpuZoneN] = { "SSS de pantalla", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha", "pasto", "caras generadas", "caras HD", "aro del musculo", "copia del cuadro", "menu del mod", "vidrio de los menus", "pelo, pasada propia", "pelo, movimiento" };
 static const char* const kLvCnt[kDcN] = { "SSS de pantalla", "GTAO", "SSGI", "sol medido", "shadow map armado", "dibujos que proyectan sombra", "sombra por personaje (dibujos)", "SSS textura cara (atlas)", "SSS textura cuerpo (atlas)",
-    "medidas de distancia del cuerpo", "caras dibujadas", "caras con SSS en textura", "partes del cuerpo dibujadas", "partes del cuerpo con SSS en textura" };
+    "medidas de distancia del cuerpo", "caras dibujadas", "caras con SSS en textura", "partes del cuerpo dibujadas", "partes del cuerpo con SSS en textura", "cuerpo y ropa en la sombra por personaje", "composiciones" };
 static struct { double t0 = 0, lastT = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0, frames = 0; unsigned c0[kDcN] = {}; double dtMax = 0;
     double secs = 0, fps = 0, worst = 0, gpu = 0, zone[kGpuZoneN] = {}, rate[kDcN] = {}, perFrame[kDcN] = {}; bool ok = false; } s_lv;
 static void LiveTick() {   // una vez por cuadro (DebugVistaDraw): cierra la ventana cada segundo
@@ -335,9 +349,9 @@ static void Wrapped(const std::string& t, ImVec4 col) {   // texto de varias lin
 }
 enum { kTpShadow = 1, kTpSss = 2, kTpMat = 4 };
 static int TopicOf(const View& v) {
-    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 13 || v.val == 4) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
+    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 12 || v.val == 14 || v.val == 15 || v.val == 4 || v.val == -3) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
     if (v.idx == 615) return (v.val == 10 || v.val == 13 || v.val == 6 || v.val == 7) ? kTpShadow : (v.val >= 16 && v.val <= 21) ? kTpSss : (v.val == 9 || (v.val >= 22 && v.val <= 25)) ? kTpMat : 0;
-    if (v.idx == 614 || v.idx == 526) return kTpShadow;
+    if (v.idx == 614 || v.idx == 526 || v.idx == 800) return kTpShadow;
     if (v.idx == 429) return (v.val == 8) ? kTpShadow : (v.val == 5 || v.val == 3 || v.val == 4 || v.val == 10) ? kTpMat : 0;
     return 0;
 }
@@ -348,11 +362,13 @@ static void LiveLines(const View& v) {
     { int ord[kGpuZoneN]; for (int k = 0; k < kGpuZoneN; k++) ord[k] = k; std::sort(ord, ord + kGpuZoneN, [](int a, int b) { return s_lv.zone[a] > s_lv.zone[b]; });
       char l[300]; int n = snprintf(l, sizeof l, TRS("Placa: %.1f ms por cuadro"), s_lv.gpu); for (int i = 0; i < 4 && s_lv.zone[ord[i]] > 0.05 && n < 260; i++) n += snprintf(l + n, sizeof l - n, " | %s %.1f", TRS(kLvZone[ord[i]]), s_lv.zone[ord[i]]);
       Line("%s", l); }
+    {   // (22/12 tc7k1c) lo que esta prendido y no corre, en TODAS las vistas (revision.cpp)
+        std::vector<RevItem> rv; RevisionItems(rv); for (auto& x : rv) if (x.level == 2) Wrapped(x.text, kBad); }
     const int tp = TopicOf(v);
     LineC(kDim, "%s", TRS("Se recalcula (por segundo / por cuadro):"));
     for (int k = 0; k < kDcN; k++) { const bool mine = (tp & kTpShadow) ? (k >= kDcSunMeas && k <= kDcHsReplay) : (tp & kTpSss) ? (k == kDcSsss || k >= kDcFaceAtlas) : (k <= kDcSsgi || k == kDcSmDraw || k == kDcFaceDraw || k == kDcBodyDraw);
         if (!mine) continue; LineC(s_lv.rate[k] > 0 ? kOk : kBad, "  %-34s %7.0f / %6.2f%s", TRS(kLvCnt[k]), s_lv.rate[k], s_lv.perFrame[k], s_lv.rate[k] > 0 ? "" : TRS("   NO CORRE")); }
-    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
+    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); Wrapped(RtShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
     if (tp & kTpSss) { ImGui::Spacing(); LineC(kHead, "%s", TRS("SSS: quien lo recibe"));
         LineC(g_eyeValid ? kOk : kBad, TRS("Camara %s  |  caras con SSS en textura %.0f de %.1f dibujadas  |  cuerpos %.0f"), TRS(g_eyeValid ? "valida" : "SIN DATOS (no puede medir distancias)"), g_cfg.live[626][2], s_lv.perFrame[kDcFaceDraw], g_cfg.live[722][2]);
         Wrapped("Cara: " + SkinTexProbeText(), kDim); Wrapped("Distancia: " + FaceDistProbeText(), kDim); Wrapped("Cuerpo: " + BodyTexProbeText(), kDim); }

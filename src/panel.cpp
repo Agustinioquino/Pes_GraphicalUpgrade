@@ -244,9 +244,10 @@ static std::string DatosText() {   // hilo de render
     snprintf(b, sizeof b, "vram_mb=%.0f\nvram_tope_mb=%.0f\nvram_pico_mb=%.0f\nshaders_activos=%d\nshaders_fallidos=%d\n", use, bud, peak, g_replacedCount.load(), g_failedCount.load()); o += b;
     snprintf(b, sizeof b, "camara_libre=%d\nsigue_cara=%d\nojo=%.3f %.3f %.3f\nproy_y=%.4f\n", FreeCamActive() ? 1 : 0, g_cfg.live[346][2] > 0.5f ? 1 : 0, g_eyePos[0], g_eyePos[1], g_eyePos[2], g_projY); o += b;
     // acumulados desde el arranque: control.py resta dos lecturas y divide por los cuadros
-    static const char* const kN[kDcN] = { "sss_pantalla", "gtao", "ssgi", "sol_medido", "shadowmap_arma", "shadowmap_dibujos", "sombra_personaje", "sss_cara_atlas", "sss_cuerpo_atlas", "sss_cuerpo_medidas", "caras", "caras_sss_textura", "cuerpo", "cuerpo_sss_textura" };
+    static const char* const kN[kDcN] = { "sss_pantalla", "gtao", "ssgi", "sol_medido", "shadowmap_arma", "shadowmap_dibujos", "sombra_personaje", "sss_cara_atlas", "sss_cuerpo_atlas", "sss_cuerpo_medidas", "caras", "caras_sss_textura", "cuerpo", "cuerpo_sss_textura", "sombra_personaje_cuerpo", "composiciones" };
     snprintf(b, sizeof b, "n_pelo_pasada_propia=%u\nn_pelo_en_vivo=%u\n", g_hairOwnTotal.load(), g_hairSimTotal.load()); o += b;
     for (int k = 0; k < kDcN; k++) { snprintf(b, sizeof b, "n_%s=%u\n", kN[k], g_dbgCnt[k].load()); o += b; }
+    { std::vector<RevItem> rv; RevisionItems(rv); for (auto& x : rv) o += std::string("revision=") + (x.level == 2 ? "MAL " : x.level == 1 ? "aviso " : x.level == 0 ? "bien " : "- ") + x.text + "\n"; }   // (22/12 tc7k1c) revision.cpp
     // (22/12 noche) PELO: para verificar que funciona, no solo que corre. 640 = hebras desde tarjetas (acumulados: restar dos lecturas)
     snprintf(b, sizeof b, "n_pelo640_pelos=%llu\nn_pelo640_dibujos=%llu\nn_pelo640_dibujos_sin_pelos=%llu\n", g_hairGeoPelos.load(), g_hairGeoDibujos.load(), g_hairGeoCeros.load()); o += b;
     { HairSimDbg d; { std::lock_guard<std::mutex> lk(g_hairSimDbgMx); d = g_hairSimDbg; }

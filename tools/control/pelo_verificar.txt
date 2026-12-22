@@ -1,5 +1,5 @@
 # Verificar el pelo de Messi en el partido (repeticion en PAUSA con Messi de cerca, menu cerrado). Leer /api/datos antes y despues de cada foto:
-# n_pelo640_* (hebras desde tarjetas: pelos y dibujos con 0 pelos), pelo_vivo_* (cabeza_alto_m tiene que dar 1.0..2.3; "cabeza_fuera" = pose mala).
+# n_pelo640_* (hebras desde tarjetas: pelos y dibujos con 0 pelos), pelo_vivo_* (cabeza_alto_m parado da 1.4..1.9; "cabeza_fuera" = pose mala).
 # Vistas w802: 1 donde pinta la pasada, 2 luz t9, 3 brillo t10, 4 albedo, 5 albedo x t9, 6 cuenta propia.
 cuadros | 45
 base | | x802=0
