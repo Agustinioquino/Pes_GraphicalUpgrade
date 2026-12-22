@@ -17,10 +17,23 @@ th=np.clip(th-np.maximum(ya,0)*w,0,None)                                        
 ax=nz(np.cross(d,n0)); k=ax[hs]; c=np.cos(th)[hs,None]; s_=np.sin(th)[hs,None]
 rot=lambda v:v*c+np.cross(k,v)*s_+k*(k*v).sum(1,keepdims=True)*(1-c)                                             # Rodrigues: gira d hacia la normal
 esc=(1-CORTA*w)[hs,None]; cen2=root[hs]+rot(cen-root[hs])*esc; half2=rot(half)
+# (v36c, Agustin 22:52 local: "arregla esa linea del costado") en el costado y atras, entre y 1.77 y 1.78, el pelo pasaba de golpe de caer (punta 10 mm mas abajo que la
+# raiz) a salir hacia arriba: una raya recta con una franja de brillo debajo. Cerca de esa altura cada hebra gira hacia la direccion media de las que tiene a ~1 cm, con
+# algo de desorden por mechon: la direccion cambia de a poco y no queda borde. El nacimiento de la frente (z > 0.10) no se toca.
+UNE=float(os.environ.get('UNE','0.9')); giros=[]
+if UNE>0:
+    from scipy.spatial import cKDTree
+    m_=UNE*sm((root[:,1]-1.738)/0.016)*(1-sm((root[:,1]-1.788)/0.018))*(1-sm((root[:,2]-0.085)/0.02)); q=np.flatnonzero(m_>0.01); tr=cKDTree(root); d_i,i_i=tr.query(root[q],k=600,workers=-1)
+    for vuelta in range(2):                                                                                     # dos pasadas: la transicion se reparte en ~3 cm
+        dd=nz(cen2[b+nn-1]-root); g_=np.exp(-0.5*(d_i/float(os.environ.get('UNE_R','0.010')))**2); av=(dd[i_i]*g_[...,None]).sum(1)/g_.sum(1)[:,None]; n_=n0[q]; av=nz(av+n_*(0.10-np.minimum((av*n_).sum(1),0.10))[:,None])
+        if vuelta==1: av=nz(av+(g.normal(0,0.16,(cid.max()+1,3))[cid]+g.normal(0,0.09,(Ns,3)))[q])
+        de=dd[q]; meta=nz(de*(1-m_[q,None])+av*m_[q,None]); ej=np.cross(de,meta); si=np.linalg.norm(ej,axis=1); an=np.arctan2(si,(de*meta).sum(1)); K=np.zeros((Ns,3)); K[:,0]=1; K[q]=np.where(si[:,None]>1e-6,ej/np.maximum(si,1e-9)[:,None],K[q]); A=np.zeros(Ns); A[q]=an
+        R_=lambda v,h_,K=K,A=A: v*np.cos(A)[h_,None]+np.cross(K[h_],v)*np.sin(A)[h_,None]+K[h_]*(K[h_]*v).sum(1,keepdims=True)*(1-np.cos(A)[h_,None])
+        cen2=root[hs]+R_(cen2-root[hs],hs); half2=R_(half2,hs); giros.append(R_)
 r0=np.linalg.norm(cen-CENTRO,axis=1); r2=np.linalg.norm(cen2-CENTRO,axis=1); bajo=r2<r0-3e-4; cen2[bajo]=CENTRO+(cen2[bajo]-CENTRO)*((r0[bajo]-3e-4)/r2[bajo])[:,None]      # nunca mas adentro que antes
 Vn=np.empty_like(V); Vn[0::2]=cen2-half2; Vn[1::2]=cen2+half2; S['V']=Vn.astype(S['V'].dtype)
 for a in ('N','T'):
-    if a in S: x=S[a].astype(np.float64); k2=np.repeat(k,2,0); c2=np.repeat(c,2,0); s2=np.repeat(s_,2,0); v=x[:,:3]; x[:,:3]=v*c2+np.cross(k2,v)*s2+k2*(k2*v).sum(1,keepdims=True)*(1-c2); S[a]=x.astype(S[a].dtype)
+    if a in S: x=S[a].astype(np.float64); k2=np.repeat(k,2,0); c2=np.repeat(c,2,0); s2=np.repeat(s_,2,0); v=x[:,:3]; x[:,:3]=v*c2+np.cross(k2,v)*s2+k2*(k2*v).sum(1,keepdims=True)*(1-c2); h2=np.repeat(hs,2); x[:,:3]=__import__('functools').reduce(lambda v_,R_:R_(v_,h2),giros,x[:,:3]); S[a]=x.astype(S[a].dtype)
 # (v36b, 22:1x local) LAS ZONAS DE LA FISICA SE GUARDAN CON EL LARGO DE ANTES DE CORTAR: zonas_pelo pide 30 mm para el flequillo, y con el corte
 # 1959 hebras del flequillo (un tercio) pasaban a "arriba adelante" (mas firmes). Son las zonas nuevas del peinado parado (zonas_pelo.zonas36,
 # con la 6 = borde de arriba). fisica35.py usa S['zona'] si esta.

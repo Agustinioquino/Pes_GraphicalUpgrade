@@ -69,3 +69,14 @@ Con `strands_v34.npz` o `strands_v36.npz` (sin `zona`) la fisica queda igual que
 Medido en el festejo (4 s, punta p50 / p95 en mm, zonas nuevas), v36 -> v36b: frente parada 2.8 / 10.5 -> 5.8 / 14.2; arriba adelante 1.9 / 6.1 -> 5.1 / 11.1; arriba al medio 3.8 / 9.6 -> 6.1 / 12.2; coronilla 3.3 / 7.7 -> 4.2 / 9.2; costados y nuca 0.3 / 2.1 -> 0.3 / 1.9; borde 3.7 / 10.8 -> 2.4 / 7.6. Alto p50 del pelo parado (reposo 15.0): 11.1 a 20.6 mm (v36 11.4 a 17.5). Viento de 9 a 15 m/s, 1.5 s, cabeza quieta: p95 12 a 21 mm, no se rompe; la punta entra en la piel hasta 2.9 mm (p99) antes del choque del dibujo.
 Sombra del pelo en la frente (sol az -35, el 48): sale de las hebras de cada cuadro; tapa 0.25 en reposo y 0.23 a 0.25 en el festejo.
 Sin probar: la placa, video entero, viento largo, clips que no son el festejo.
+
+## v36c (21/12, 22:52 a 23:10 local)
+
+Pedido de Agustin: "arregla esa linea del costado y a las cejas dale un poco mas del estilo que tenia con la textura con ese estilo pero manten la forma".
+
+| Falla | Causa | Arreglo |
+|---|---|---|
+| Raya recta en el costado y atras, con una franja de brillo debajo | entre y 1.77 y 1.78 el pelo pasaba de golpe de caer (punta 10 mm mas abajo que la raiz) a salir hacia arriba | `groom36.py` (`UNE` 0.9, `UNE_R` 10 mm): cada hebra de esa altura gira hacia la direccion media de sus vecinas, dos pasadas, con desorden por mechon. La frente no se toca. Hebras nuevas: `strands_v36c.npz` |
+| Cejas algo livianas | al sacar la barra oscura quedo solo piel debajo de los pelos | `nuca_tex36.py` (`CEJA_BASE` 0.45): base marron que sale de la densidad de los pelos, con la cola que se pierde. `CEJA_SA` 0.62 -> 0.75 |
+
+Hay que rehacer hebras, fisica y textura. Valores de movimiento: los mismos de v36b.

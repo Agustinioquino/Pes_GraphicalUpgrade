@@ -32,6 +32,16 @@ for uz,ref in ((uc,(Zm>0.14)&(Y>1.735)&(Y<1.750)&(np.abs(X)<0.04)),(u,(Y<PH.NUCA
     dy=int(np.ptp(ys)*1.1); grano=np.roll(Lc-G(Lc,3),-dy,0)*(0.8 if uz is u else 0.0)                                         # el grano de la piel de mas abajo (nuca)
     k=uz[c]*G(osc,1.5); k=np.where(m[c]>0,k,cv2.dilate(k,np.ones((1,9),np.uint8)))[...,None]                # la columna de la costura no la cubre ningun triangulo
     O[c][...,:3]=np.clip(Lc*(1-k)+(base+grano)*k,0,255).astype(np.uint8); kt[c]=np.maximum(kt[c],k[...,0]); print('zona: piel de al lado (luz) %.1f, texeles cambiados %d'%(lp,int((k>0.4).sum())))
+# (v36c, Agustin 22:52 local: "a las cejas dale un poco mas del estilo que tenia con la textura ... pero manten la forma") debajo de los pelos vuelve una base pintada marron
+# oscura, pero sale de los pelos mismos (densidad de cada zona, con la cola que se pierde igual que en fisica35_video.py): da cuerpo sin cambiar la forma ni dejar borde.
+CEJA_BASE=float(os.environ.get('CEJA_BASE','0.45'))
+if CEJA_BASE>0:
+    from scipy.spatial import cKDTree
+    D_=np.load(os.environ['FILL']); fs=D_['sid']; st=np.flatnonzero(np.r_[True,np.diff(fs)!=0]); nf=(np.r_[st[1:],len(fs)]-st)//2; hs=np.repeat(np.arange(len(st)),nf); V_=sc.V[len(sc.V)-len(fs):]; c_=(V_[0::2]+V_[1::2])/2; q=D_['kind'][st][hs]==2
+    pt=c_[q]; rx=np.abs(c_[st//2,0])[hs][q]; x0,x1=np.percentile(rx,[50,97]); co=np.clip((rx-x0)/(x1-x0),0,1); pe=1-0.55*co*co*(3-2*co); ys,xs=np.nonzero((m>0)&(Y>1.695)&(Y<1.740)&(Zm>0.10)&(np.abs(X)<0.075)); P_=np.c_[X[ys,xs],Y[ys,xs],Zm[ys,xs]]; t_=cKDTree(pt)
+    dd,ii=t_.query(P_,k=60,distance_upper_bound=4e-3,workers=-1); w_=np.where(np.isfinite(dd),np.exp(-0.5*(np.minimum(dd,1)/0.9e-3)**2)*np.r_[pe,0][np.minimum(ii,len(pe))],0).sum(1); w_=1-np.exp(-1.1*w_/np.percentile(w_[w_>0.5],70)); De=np.zeros((n,n),np.float32); De[ys,xs]=w_; De=G(De,2.0)
+    lo=np.where(np.isfinite(dd[:,0]),np.exp(-0.5*(np.minimum(dd[:,0],1)/0.16e-3)**2),0); Pe=np.zeros((n,n),np.float32); Pe[ys,xs]=lo; De=De*(0.62+0.38*np.clip(Pe/max(np.percentile(lo[w_>0.4],85),1e-3),0,1))      # con las vetas de los pelos, no una mancha pareja
+    O[...,:3]=np.clip(O[...,:3]*(1-CEJA_BASE*De[...,None]*np.array([1.10,1.05,0.88],np.float32)),0,255).astype(np.uint8); print('base de las cejas: %d texeles, oscurece hasta %.2f'%(int((De>0.3).sum()),CEJA_BASE))
 cv2.imwrite(sal.replace('.png','_ver.png'),np.hstack([T[...,:3],O[...,:3]])[::2,::2]); cv2.imwrite(sal,np.roll(O,-sh,1)); u=np.maximum(u,up)       # las cejas no van a la mascara: su sombra horneada queda
 # la sombra horneada del pelo sobre el cuero (canal azul de 'own') tambien tenia la V: fisica35_video.py la apaga con esta mascara
 cv2.imwrite(sal.replace('.png','_mascara.png'),np.roll((cv2.GaussianBlur(u,(0,0),4)*255).astype(np.uint8),-sh,1))

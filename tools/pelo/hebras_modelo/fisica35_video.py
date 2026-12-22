@@ -113,7 +113,7 @@ class Relleno:
         e=np.flatnonzero(s.extra); t=g.normal(size=(len(e),3))*0.45e-3; N0=nz(s.nor[e,0]); s.d[e]=(t-(t*N0).sum(1,keepdims=True)*N0)[:,None]
         # cejas: menos pelos, mas finos y con distinto tono, para que se vea la piel entre ellos y no una mancha; el verde sobraba (mas absorcion en G)
         c_=np.flatnonzero(s.k==2); s.HW[c_]*=(0.62*np.exp(g.normal(0,0.3,len(c_)))*(g.random(len(c_))<0.75))[:,None]; s.largo[c_]*=np.clip(np.exp(g.normal(0,0.2,len(c_))),0.6,1.25)
-        s.SA[c_]*=(float(os.environ.get('CEJA_SA','0.62'))*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)      # (v36b) 0.93 -> 0.62: en la foto de estudio la ceja mide 0.36 de la piel, no negra
+        s.SA[c_]*=(float(os.environ.get('CEJA_SA','0.75'))*np.exp(g.normal(0,0.35,len(c_))))[:,None,None]*np.array([0.85,1.2,1.25],np.float32)      # (v36b) 0.93 -> 0.75: en la foto de estudio la ceja mide 0.36 de la piel, no negra
         # (v36b, "verifica la forma de las cejas") en las fotos el cuerpo esta en el medio y la cola se afina y se pierde; aca terminaba cuadrada
         ax=np.abs(raiz[c_,0]); x0,x1=np.percentile(ax,[50,97]); co=np.clip((ax-x0)/(x1-x0),0,1); co=co*co*(3-2*co); s.HW[c_]*=((1-0.25*co)*(g.random(len(c_))<1-0.35*co))[:,None]; s.largo[c_]*=1-0.25*co
         # nuca (igual que en pelo_hijos): sin la punta en V
