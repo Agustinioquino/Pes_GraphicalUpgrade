@@ -38,6 +38,20 @@ jobs:
           name: PES21Menu
           path: build-menu/Release/PES21Menu.exe
 
+      # Prueba en Windows sin PES: un juego falso carga la DLL y abre / cierra el menu dos veces. No frena el resto si falla
+      # (el escritorio del servidor puede no dejar apretar teclas); el registro queda publicado para leerlo.
+      - name: Probar la DLL con un juego falso
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path falso/PES21Menu | Out-Null
+          Copy-Item build-menu/Release/PES21MenuJuego.dll falso/PES21Menu/
+          Copy-Item -Recurse menu/prueba/pagina_prueba falso/PES21Menu/pagina
+          & build-menu/Release/juego_falso.exe (Resolve-Path falso/PES21Menu/PES21MenuJuego.dll).Path 2>&1 | Tee-Object -FilePath prueba-falso.txt
+          "--- PES21Menu.log ---" | Add-Content prueba-falso.txt
+          if (Test-Path falso/PES21Menu/PES21Menu.log) { Get-Content falso/PES21Menu/PES21Menu.log | Add-Content prueba-falso.txt }
+          Get-Content prueba-falso.txt
+
       # igual que la DLL de graficos: el programa queda en una rama aparte (los artefactos de Actions no siempre se pueden bajar)
       - name: Publicar en la rama menu-build
         shell: pwsh
@@ -47,6 +61,7 @@ jobs:
           Copy-Item build-menu/Release/PES21MenuJuego.dll salida/
           (Get-FileHash salida/PES21MenuJuego.dll -Algorithm SHA256).Hash | Set-Content salida/PES21MenuJuego.dll.sha256.txt
           Copy-Item menu-build.log salida/
+          if (Test-Path prueba-falso.txt) { Copy-Item prueba-falso.txt salida/ }
           (Get-FileHash salida/PES21Menu.exe -Algorithm SHA256).Hash | Set-Content salida/PES21Menu.exe.sha256.txt
           "$env:GITHUB_SHA" | Set-Content salida/commit.txt
           cd salida

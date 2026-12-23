@@ -29,3 +29,8 @@ target_include_directories(PES21MenuJuego PRIVATE src ${WV2_DIR}/build/native/in
 target_compile_definitions(PES21MenuJuego PRIVATE MENU_DLL UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(PES21MenuJuego PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(PES21MenuJuego PRIVATE ${WV2_DIR}/build/native/x64/WebView2LoaderStatic.lib dcomp dwmapi shell32 ole32 version advapi32)
+
+# Juego falso: carga la DLL y aprieta la tecla, para probar abrir / cerrar / volver a abrir en Windows sin PES (lo corre el CI)
+add_executable(juego_falso prueba/juego_falso.cpp)
+target_compile_definitions(juego_falso PRIVATE UNICODE _UNICODE)
+target_compile_options(juego_falso PRIVATE /W4 /utf-8 /permissive-)
