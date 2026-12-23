@@ -73,7 +73,7 @@ template <class I, class... A> struct Cb final : I {
 };
 
 // ---------- estado ----------
-static HWND g_win = nullptr, g_juego = nullptr; static int g_tecla = VK_F7;
+static HWND g_win = nullptr, g_juego = nullptr; static int g_tecla = VK_F9;   // F7 la usa el cursor de otro modulo de Agustin
 static int g_modo = 1; static bool g_sinJuego = false; static fs::path g_base, g_pagina, g_foto, g_prueba; static std::string g_baseErr; static int g_paso = 0; static uint32_t g_jugador = 0;   // jugador que se estaba editando en el juego al abrir (0 = ninguno)
 static P<ICoreWebView2Environment> g_env; static P<ICoreWebView2Controller> g_ctl; static P<ICoreWebView2> g_wv; static P<ICoreWebView2CompositionController> g_comp;
 static P<IDCompositionDesktopDevice> g_dc; static P<IDCompositionTarget> g_dcT; static P<IDCompositionVisual2> g_dcRaiz, g_dcWeb;
@@ -329,7 +329,7 @@ static int Ventana(HINSTANCE inst) {
 // ====================== ADENTRO DEL JUEGO ======================
 // PES21Menu.dll la carga un modulo de Sider (PES21Menu.lua, una linea en sider.ini). No engancha ninguna funcion del juego ni de
 // Sider y no llama a ninguna: solo LEE memoria, con ReadProcessMemory sobre el propio proceso (una direccion mala devuelve error,
-// no cierra el juego). Un hilo propio espera la tecla (F7 de fabrica, PES21Menu.ini) con la ventana del juego al frente; al
+// no cierra el juego). Un hilo propio espera la tecla (F9 de fabrica, PES21Menu.ini) con la ventana del juego al frente; al
 // apretarla abre el menu encima del juego y al cerrarlo le devuelve el teclado al juego.
 static bool Lee(uintptr_t a, void* o, size_t n) { SIZE_T k = 0; return a > 0x10000 && ReadProcessMemory(GetCurrentProcess(), (LPCVOID)a, o, n, &k) && k == n; }
 // Jugador que se esta editando: edit::Manager [exe + 0x38040a8] (tabla exe + 0x2ba6ac0), +0xe0 clave {u16 clase, u16 0, u32 id}.
@@ -349,7 +349,9 @@ static DWORD WINAPI Hilo(LPVOID mod) {
     { wchar_t v[32] = L""; GetPrivateProfileStringW(L"PES21Menu", L"tecla", L"", v, 32, (g_dir / L"PES21Menu.ini").c_str()); const int t = (int)wcstol(v, nullptr, 0); if (t >= 8 && t <= 254) g_tecla = t; }
     Log("PES21Menu adentro del juego, tecla 0x%02X", g_tecla);
     std::error_code ec; if (!fs::exists(g_pagina / L"index.html", ec)) { Log("falta la carpeta de la pagina: no hago nada"); return 0; }
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco: no hago nada"); return 0; }
+    // OJO (23/12, el juego no pasaba del arranque con el modulo cargado): este hilo NO inicia COM mientras espera la tecla. Un hilo con
+    // COM de un solo hilo tiene una ventana escondida y, si no atiende mensajes (aca solo duerme), cuelga a quien le mande uno.
+    // COM se prende al abrir el menu (ahi si se atienden mensajes) y se apaga al cerrarlo.
     bool antes = true; int veces = 0;
     for (;;) {
         Sleep(50);
@@ -359,7 +361,9 @@ static DWORD WINAPI Hilo(LPVOID mod) {
         if (g_base.empty()) { wchar_t ex[MAX_PATH]; GetModuleFileNameW(nullptr, ex, MAX_PATH); g_base = BuscaBase(fs::path(ex).parent_path()); }
         { std::string e; if (g_base.empty()) Log("base: no encontre <Sider>\\content\\edit21-db"); else if (fx::MdLoad(g_base, &e)) { if (!veces) Log("base: %s", fx::MdResumenJson().c_str()); } else Log("base: %s", e.c_str()); }
         g_jugador = JugadorEnEdicion(); Log("abrir (%d). Jugador en edicion: %u", ++veces, g_jugador);
+        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco: no abro"); antes = true; continue; }
         Ventana((HINSTANCE)mod);   // vuelve al cerrarse
+        CoUninitialize();
         if (g_juego && IsWindow(g_juego)) SetForegroundWindow(g_juego);
         Log("cerrado, el teclado vuelve al juego"); antes = true;
     }

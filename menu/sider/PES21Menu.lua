@@ -1,7 +1,7 @@
 --[[
     PES21 Menu - carga el menu nuevo de Editar jugador (PES21MenuJuego.dll) adentro del juego.
     Este modulo no hace nada mas: no lee memoria del juego, no llama funciones del juego y no atiende eventos.
-    La DLL abre el menu con una tecla (F7 de fabrica; se cambia en PES21Menu.ini, al lado de la DLL).
+    La DLL abre el menu con una tecla (F9 de fabrica; se cambia en PES21Menu.ini, al lado de la DLL).
     Instalacion: copiar la carpeta PES21Menu (DLL, PES21Menu.ini y carpeta pagina) dentro de la carpeta modules de Sider,
     este archivo a modules, y agregar en sider.ini:
         lua.module = "PES21Menu.lua"

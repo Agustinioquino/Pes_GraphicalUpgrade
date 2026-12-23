@@ -34,6 +34,6 @@ El árbol trae ahora un sexto dato por jugador, la promesa (cuenta propia, no de
 
 ## Adentro del juego
 
-`PES21MenuJuego.dll` es el mismo programa como DLL. La carga `sider/PES21Menu.lua` (una línea en sider.ini) desde `modules\PES21Menu\`, junto con `PES21Menu.ini` (tecla) y la carpeta `pagina`. No engancha ni llama ninguna función del juego ni de Sider: un hilo propio espera la tecla (F7) con el juego al frente, abre el menú encima y al cerrarlo (la misma tecla, o Salir) devuelve el teclado al juego. Lo único que lee de la memoria del juego es la clave del jugador en edición (edit::Manager +0xe0), con ReadProcessMemory sobre el propio proceso, para abrir directo en ese jugador. Registro: `PES21Menu.log` al lado de la DLL.
+`PES21MenuJuego.dll` es el mismo programa como DLL. La carga `sider/PES21Menu.lua` (una línea en sider.ini) desde `modules\PES21Menu\`, junto con `PES21Menu.ini` (tecla) y la carpeta `pagina`. No engancha ni llama ninguna función del juego ni de Sider: un hilo propio espera la tecla (F9) con el juego al frente, abre el menú encima y al cerrarlo (la misma tecla, o Salir) devuelve el teclado al juego. Lo único que lee de la memoria del juego es la clave del jugador en edición (edit::Manager +0xe0), con ReadProcessMemory sobre el propio proceso, para abrir directo en ese jugador. Registro: `PES21Menu.log` al lado de la DLL.
 
 Falta: abrirse solo al entrar a Editar jugador y ocultar la pantalla vieja, que el mando no mueva el menú del juego, leer lo editado en el archivo EDIT y escribir los valores.
