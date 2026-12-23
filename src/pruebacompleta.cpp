@@ -298,7 +298,7 @@ static std::vector<PcCat> BuildCats() {
 struct PcTema { const char* name; const char* slug; const char* secs; const char* titles; const char* nots; const char* views; bool sun, clips, shaders;
     const char* notSecs; int probe; int maxShots; };   // (08/12 xkjcco) notSecs: categorias que no entran; probe: datos propios cuadro a cuadro (kPr*); maxShots: tope de fotos (0 = sin tope)
 // (08/12 xkjcco) seccion Debug: sondas de datos de cada tema (datos_para_claude\sonda.csv)
-enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr, kPrSss, kPrLuz, kPrTodo, kPrPier };   // (20/12 b) kPrPier: piernas en el Editar con la camara del mouse   // (20/12) kPrTodo: vista completa (piel, luz, sombras, materiales y texturas en la misma prueba)   // (20/12 tc7k1c) kPrSss / kPrLuz: recorrido con la camara del juego (flechas y analogicos inyectados)   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
+enum { kPrNone = 0, kPrCejas, kPrSol, kPrVol, kPrKit, kPrExpr, kPrSss, kPrLuz, kPrTodo, kPrPier, kPrMov };   // (20/12 b) kPrPier: piernas en el Editar con la camara del mouse   // (20/12) kPrTodo: vista completa (piel, luz, sombras, materiales y texturas en la misma prueba)   // (20/12 tc7k1c) kPrSss / kPrLuz: recorrido con la camara del juego (flechas y analogicos inyectados)   // (14/12 tc7k1c) kPrExpr: cada gesto, huesos, topes y parpados
 static const PcTema kTemas[] = {
     { "Sombras y oclusion", "sombras", "sombras", "sombra|oclusi|gtao|cavidades|tipo lumen|ssgi", "", "pasto|contacto", true, false, false },
     { "Luz e iluminacion global", "luz", "iluminaci|cancha y cielo", "rebote|reflejo|luz de|brillo", "editor", "pasto", true, false, false },
@@ -373,9 +373,11 @@ static const PcTema kTemas[] = {
     // inercia y rebote, cada grupo, venas, relieve) y pone las vistas de piernas (UV y su estiramiento, UV de la media, normal, tension, relieve,
     // esqueleto). Sin tarjetas ni sol (el Editar no tiene sol). Por captura, ademas, el reloj de los musculos y la rodilla / tension / rebote de cada pierna
     { "Debug: piernas en el Editar (camara del mouse)", "debug_piernas", "", "", "", "", false, false, false, "", kPrPier, 0 },
+    // (23/12 tc7k1c) al mover la camara y el sol: pruebamov.inl (no usa los pasos de aca)
+    { "Debug: en movimiento (sombras, rayos, SSS, bordes)", "debug_movimiento", "", "", "", "", false, false, false, "", kPrMov, 0 },
 };
 constexpr int kTemaN = (int)(sizeof kTemas / sizeof kTemas[0]);
-constexpr int kDbgN = 9, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
+constexpr int kDbgN = 10, kDbgFirst = kTemaN - kDbgN;   // los ultimos kDbgN son la seccion Debug
 // minusculas y sin acentos (el menu esta en latin-1; por las dudas tambien UTF-8)
 static std::string Norm(const std::string& s) {
     std::string o; o.reserve(s.size());
@@ -447,7 +449,8 @@ const char* PruebaDebugHelp(int i) {
         "Mueve sola la camara del juego con las flechas y los analogicos, despacio (pone el juego en camara lenta antes): cuadro a cuadro si cada cara tiene SSS en textura, cabezas y cuerpos con cuadro, distancia; tarjetas de piel y SSS",
         "Mueve sola la camara del juego con las flechas y los analogicos, despacio: cuadro a cuadro el sol, la luz, la exposicion y la oclusion mientras gira; tarjetas de sombras y luz",
         "TODO junto y a fondo (larga; suena Windows al terminar): cambia sola de camara (juego, lejos, cuerpo, cara, pelo, torso, botines, pelota, pasto, red), gira y panea; cada vista de depuracion desde la camara donde se ve y, por captura, rendimiento, que se recalcula por segundo, sol, sombras, texturas cargadas y errores del log",
-        "En el visor del Editar con la animacion que pongas (no aprieta flechas): gira y acerca la camara del mouse a piernas, rodilla, media y muslo; prende y apaga de a uno inercia, rebote, contraccion, cada grupo, venas y relieve; vistas de UV (pierna y media), normal, tension, relieve y esqueleto, con datos de cada pierna" };
+        "En el visor del Editar con la animacion que pongas (no aprieta flechas): gira y acerca la camara del mouse a piernas, rodilla, media y muslo; prende y apaga de a uno inercia, rebote, contraccion, cada grupo, venas y relieve; vistas de UV (pierna y media), normal, tension, relieve y esqueleto, con datos de cada pierna",
+        "Unos 3 minutos, en un partido o una repeticion con un jugador cerca. Mide si las flechas y el analogico mueven la camara; despues pasa por los mismos puntos quieta y en movimiento (lento, rapido, de costado) y cambia una cosa por vez: sombras, rayos, SSS, bordes, un shader y el sol. Deja un texto por paso, las cosas raras y un RESUMEN que dice que sirve y que empeora" };
     return k[std::clamp(i, 0, kDbgN - 1)]; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
 int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
@@ -503,13 +506,14 @@ static const char* const kVcZone[5] = { "cuerpo entero", "piernas", "rodillas", 
 
 // aislamiento manual (PruebaIsolate)
 static std::vector<PcTouch> s_iso; static int s_isoCat = -1, s_isoMode = 0; static std::string s_isoName;
-bool PruebaActive() { return s_p.active || !s_iso.empty(); }
-bool PruebaRunning() { return s_p.active; }
-bool PruebaProbeDeep() { return s_p.active && (s_p.probe == kPrSss || s_p.probe == kPrLuz || s_p.probe == kPrTodo || s_p.probe == kPrPier); }   // (20/12) debugvista.cpp: vista Debug real en pantalla
-const char* PruebaStepLabel() { return (s_p.active && s_p.si < s_p.steps.size()) ? s_p.steps[s_p.si].label.c_str() : ""; }
+static bool MovOn(); static float MovProgress(); static const char* MovLabel(); static void MovStart();   // pruebamov.inl
+bool PruebaActive() { return s_p.active || !s_iso.empty() || MovOn(); }
+bool PruebaRunning() { return s_p.active || MovOn(); }
+bool PruebaProbeDeep() { return MovOn() || s_p.active && (s_p.probe == kPrSss || s_p.probe == kPrLuz || s_p.probe == kPrTodo || s_p.probe == kPrPier); }   // (20/12) debugvista.cpp: vista Debug real en pantalla
+const char* PruebaStepLabel() { if (MovOn()) return MovLabel(); return (s_p.active && s_p.si < s_p.steps.size()) ? s_p.steps[s_p.si].label.c_str() : ""; }
 bool PruebaProbeIsExpr() { return s_p.active && s_p.probe == kPrExpr; }   // (14/12 tc7k1c) debugvista.cpp: muestra la tabla de huesos de la cara
 const std::string& PruebaStatus() { return s_p.status; }
-float PruebaProgress() { return s_p.steps.empty() ? 0.f : (float)s_p.si / (float)s_p.steps.size(); }
+float PruebaProgress() { if (MovOn()) return MovProgress(); return s_p.steps.empty() ? 0.f : (float)s_p.si / (float)s_p.steps.size(); }
 
 static void Prog(const char* fmt, ...) {
     char b[900]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
@@ -1033,6 +1037,7 @@ void PruebaStart(bool solo, unsigned camMask, bool all, int tema) {
     if (s_p.active) return;
     if (!s_iso.empty()) { Undo(s_iso); s_isoCat = -1; s_isoMode = 0; s_isoName.clear(); }
     if (MenuTestActive()) return;   // la prueba automatica o la busqueda del cuelgue en curso
+    if (tema >= 0 && tema < kTemaN && kTemas[tema].probe == kPrMov) { MovStart(); return; }
     s_p = PcState();
     if (tema >= kTemaN) tema = -1;
     if (tema >= 0) { solo = false; all = true; camMask = 1u << kCJuego; }   // (03/12) por tema: solo la camara que hay en pantalla
@@ -1322,7 +1327,13 @@ static std::wstring SweepShotDir(int k) {
 }
 static void SkipCam(int cam) { while (s_p.si + 1 < s_p.steps.size() && s_p.steps[s_p.si + 1].cam == cam && s_p.steps[s_p.si + 1].kind != kSCam) s_p.si++; }
 
+#include "pruebamov.inl"
+static bool MovOn() { return s_mv.on; }
+static float MovProgress() { return (float)(s_mv.part == 1 ? s_mv.i : kMovKeyN + (s_mv.part == 3 ? s_mv.i : 0)) / (float)(kMovKeyN + kMovN); }
+static const char* MovLabel() { return s_mv.part == 3 && s_mv.i < kMovN ? kMov[s_mv.i].name : s_mv.part == 1 && s_mv.i < kMovKeyN ? kMovKey[s_mv.i].n : "preparando"; }
+
 void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
+    if (s_mv.on) { if (s_stopReq.exchange(false)) MovFinish(true); else MovPresent(sc, frame); return; }
     if (s_stopReq.exchange(false) && s_p.active) { PruebaStop(); s_p.status = "Prueba cortada desde el menu. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
     if (!s_p.active) return;
     if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) { PruebaStop(); s_p.status = "Prueba completa cortada con Esc. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
