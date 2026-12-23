@@ -2068,11 +2068,19 @@ void main(
         if (tyC == 3) { float w810 = IniParams.Load(int2(810,0)).w; ambR = lerp(ambR, 1.0, saturate((w810 > 0.0 ? min(w810, 2.0) : (w810 < 0.0 ? 0.0 : 1.0)) * smoothstep(0.35, 0.75, rA.w))); }
         // lo que tapa tambien devuelve algo de la luz de ambiente que le llega: 0.85 sin sol, y con sol ese rebote ya viene en rA.xyz con su color
         float3 vR = saturate(1.0 - (solR ? 0.95 : 0.85) * rA.w * (P8.y > 0.0 ? min(P8.y, 2.0) : 1.0) * ambR);
+        // (23/12) 853 PIEL Y PELO EN LOS RAYOS. Agustin: "podes apoyar a la piel con sus efectos de sss y el pelo o detalles en el cuerpo en el pasto".
+        // x: la luz que falta en una zona tapada vuelve en parte por adentro de la piel, mas el rojo: los mismos exponentes que la oclusion fina (z11)
+        // y: el pelo es ralo, la luz pasa y rebota entre los pelos: se oscurece menos y toma su color
+        // z: el sol que rebota en el jugador y tine el pasto de al lado (abajo, kR). En las tres 0 = 1, negativo = nada
+        float4 P853 = IniParams.Load(int2(853,0)); float3 k853 = P853.xyz > 0.0 ? min(P853.xyz, float3(2.0, 2.0, 3.0)) : (P853.xyz < 0.0 ? float3(0.0, 0.0, 0.0) : float3(1.0, 1.0, 1.0));
+        bool hairR = tyC == 0 && !skinC && (abs(gmC.z - 0.98823529) < 0.0015 || abs(gmC.z - 0.98431373) < 0.0015);
+        if (skinC) vR = pow(max(vR, 1e-3), lerp(float3(1.0, 1.0, 1.0), float3(0.72, 1.0, 1.08), k853.x));
+        else if (hairR) { float3 cH = sqrt(saturate(r7.xyz)); cH /= max(max(cH.x, max(cH.y, cH.z)), 1e-3); vR = max(pow(max(vR, 1e-3), 1.0 - 0.3 * k853.y * cH), 0.2 + 0.1 * k853.y); }
         if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), float3(0.50, 0.42, 0.40), ambR));      // la piel siempre deja pasar algo de luz por los costados
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vR = max(vR, 0.55);       // el blanco del ojo se tiene que ver
         if (tyC == 3) { vR = min(vR / max(pesVPie * pesVCap, 0.05), 1.0); aoRaw *= vR.x; occRGB *= vR; }   // el pasto: por encima de la oclusion entre las hojas
         else pesRtV = max(vR, 0.2);   // se une al final (PESRtOcc)
-        float kR = P8.z > 0.0 ? min(P8.z, 3.0) : (P8.z < 0.0 ? 0.0 : 1.0); uint rwR = 0, rhR = 0; PESSWRoof.GetDimensions(rwR, rhR);
+        float kR = (P8.z > 0.0 ? min(P8.z, 3.0) : (P8.z < 0.0 ? 0.0 : 1.0)) * (tyC == 3 ? k853.z : 1.0); uint rwR = 0, rhR = 0; PESSWRoof.GetDimensions(rwR, rhR);
         [branch] if (solR && kR > 0.0 && rwR > 1 && max(abs(rA.x), max(abs(rA.y), abs(rA.z))) > 0.0005) {   // sin la sombra del estadio no se sabe si ahi da el sol: no se suma nada
           float3 sR = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * (kR * PESSWRoofVis(Pgeo));
           r2.xyz += sR * max(rA.xyz, 0.0) / max(PESRtOcc(occRGB, pesRtV), 0.35);   // despues se multiplica por la oclusion: ya viene medido
