@@ -42,6 +42,7 @@ cbuffer PESHair : register(b11)
 }
 Texture1D<float4> IniParams : register(t120);
 #include "pes_face_tess_player.hlsli"   // (04/11 m) teselacion por jugador: la DLL copia el b10 del DS de la cara al GS
+#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello
 #ifdef PES_SHADOW
 // (04/11 k) modo SOMBRA DE CONTACTO (pes_browsh_*_gs): la luz principal del dibujo (b0 del PS, la DLL la pasa al GS)
 cbuffer cPSSystem : register(b0)
@@ -186,8 +187,8 @@ float3 PesTessDisp(FaceV v[3], float3 b, float2 uvT)
   seam = saturate(dot(b, wPh));
   float seamR = saturate(dot(b, saturate(wv) * (1.0 - isEye - isSoft)));
   { float nh = clamp(IniParams.Load(int2(360, 0)).z, 0.0, 15.0) * 0.01;
-    float ry = b.x * v[0].pR.y + b.y * v[1].pR.y + b.z * v[2].pR.y;
-    seam *= smoothstep(1.53, 1.53 + max(nh, 0.01), ry); }
+    float3 rr = b.x * v[0].pR.xyz + b.y * v[1].pR.xyz + b.z * v[2].pR.xyz;
+    seam *= smoothstep(0.0, max(nh, 0.01), PesNeckRingH(rr)); }   // (14/12 azl302) desde el ultimo anillo del cuello (antes y 1.53)
   float fade = 1.0 - smoothstep(U.x - max(U.y, 0.01), U.x, length(pl));
   float3 d = (pp - pl) * (saturate(T.y) * seam * fade * (T.x > 0.5 ? 1.0 : 0.0));
   float dl = length(d), tope = lerp(max(U.z, 0.0), clamp(EB.y, 0.0, max(U.z, 0.0)), saturate(eyeMix * 2.0)) * 0.001;

@@ -890,6 +890,7 @@ void main(
     shadowRGB = lerp(sh.xxx, shC, saturate(saturate(trans * 2.0) * sssBleed));
     if (PesSkinV5() && PesPenScOn() && !(PesSkTexActive() && PESCharFaceW(pesHsP) > 0.5)) shadowRGB = PesPenumbraScatter(saturate(r0.x), pesShG, abs(pesHsP.z), g_psScene.m_viewportSize.x, g_psScene.m_projectionParam.x, trans);   // (13/12) borde de la sombra con la difusion medida
   }
+  if (isSkin) shadowRGB *= PesHairPielTinte(pesHsP, saturate(r0.x));   // (22/12 q6o44g) la luz que cruza el pelo llega calida a la piel (fila 806)
   o0.xyz = r3.xyz * shadowRGB;
   if (isSkin) o0.xyz *= PesThkOcc(uvG);   // (14/12 q6o44g) oclusion horneada de la cara con mapa propio (fila 645)
   if (isSkin) o0.xyz *= PesThkMicro(uvG, rawNdotL);   // (19/12 tc7k1c) micro sombra por angulo del sol con la cavidad de la cara (mapa propio o quinta textura; y88 / x88)

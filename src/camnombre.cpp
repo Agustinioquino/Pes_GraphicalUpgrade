@@ -56,6 +56,18 @@ uintptr_t ActivePluginVt() {
         return vt >= 0x140000000ull && vt < 0x150000000ull ? vt : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
+// (23/12 tc7k1c) giro de la camara de repeticion que esta puesta (plugin + 0xc: Baja y Alta en radianes, Caminando en grados) y su +0x10
+// (Baja: distancia 3..7.5 m; Alta: lente 40..600 mm). zoom puede ser nulo
+bool PluginAngle(float* rad, float* zoom, bool write) {
+    __try {
+        const uintptr_t vt = ActivePluginVt(); const bool walk = vt == 0x142BDFBD0ull; if (vt != 0x142BDFB40ull && vt != 0x142BDFB88ull && !walk) return false;
+        const uintptr_t mgr = *(const uintptr_t*)0x143802e88ull, lst = *(const uintptr_t*)(mgr + 8), ctrl = *(const uintptr_t*)(lst + 0x10), plug = *(const uintptr_t*)ctrl;
+        float* a = (float*)(plug + 0xc); const float k = walk ? 57.29578f : 1.0f; const float v = *a; if (!(v == v) || v > 1.0e4f || v < -1.0e4f) return false;
+        if (write) *a = *rad * k; else *rad = v / k;
+        if (zoom && !walk) { float* z = (float*)(plug + 0x10); if (write) *z = *zoom; else *zoom = *z; }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 const CamName* Find(uintptr_t vt) { for (const CamName& c : kCams) if (c.vt == vt) return &c; return nullptr; }
 
 // estado estable (el plugin puede cambiar a mitad de un cuadro): se acepta un cambio despues de 2 lecturas iguales
@@ -82,6 +94,7 @@ void Update() {
 }
 }  // namespace
 
+bool CamReplayAngle(float* rad, float* zoom, bool write) { return PluginAngle(rad, zoom, write); }   // prueba en movimiento con la camara real
 // hooks.cpp (fotos automaticas): nombre corto de la camara de la repeticion para el nombre del archivo, o nullptr
 const char* CamNombreCorto() { return s_show && s_slug[0] ? s_slug : nullptr; }
 

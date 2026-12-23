@@ -34,7 +34,10 @@ float3 PesHpxViewToWorld(float3 dV)   // direccion en la vista de la camara -> m
 // (20/12 q6o44g) marca de la pasada propia del pelo por dibujo (la enlaza hooks.cpp solo en el dibujo guardado; sin enlazar vale 0)
 cbuffer PESHairOwnMark : register(b12) { float4 g_pesHoMark; }
 // cp = posicion de recorte (x, y, z, w); tV = costado de la cinta (vista), bV = largo de la hebra (vista); devuelve el factor de cobertura
-float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col)
+// uA = U del alfa: en el modelo de juego41.py dice la TANDA del pelo (0..4; 5 = siempre). (22/12, Agustin: "no son muchos triangulos?") De lejos
+// la DLL dibuja solo una parte de los pelos (g_pesHoMark.y, hairown.cpp LodIdx): los que quedan se ensanchan para tapar lo mismo y la tanda del
+// limite se afina hasta desaparecer (sin salto).
+float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 tObj, float4 col, float uA)
 {
   if (!(col.z > 0.002 && col.z < 0.25)) return 1.0;
   float4 P646 = IniParams.Load(int2(646, 0));
@@ -50,15 +53,37 @@ float PesHairPxWiden(inout float4 cp, float3 tV, float3 bV, float3 nObj, float4 
     ppm = length(float3(Pd._m00, Pd._m10, Pd._m20)) * hv.x;   // texeles por metro de la caja (ortografica)
   }
   // medio ancho real estimado: ~0.17 mm (0.38 arriba / 0.29 costados, raiz6 PES_ANCHO 0.72) y la punta afinada (R = raiz a punta)
-  float hw = 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w)));
+  // (21/12) PELUSA de la cara (B = 61..63): la cinta del modelo mide 0.040-0.054 mm (= 2 pelitos reales), no 0.34 mm como el pelo: con el
+  // ancho del pelo se le daba ~7 veces mas cobertura de la que tiene.
+  bool pelV = col.z > 60.5 / 255.0;
+  // (22/12 q6o44g) ANCHO DE CADA PELO: el modelo de juego41.py lo trae en cuanto se inclina la normal hacia el costado, |N . T| = 0.10 + 0.35 x
+  // (medio ancho / 180 micras), por nodo (la punta ya viene afinada). Los modelos de antes tienen 0.48 fijo: siguen con el ancho estimado.
+  float dNT = abs(dot(nObj, tObj.xyz)) * rsqrt(max(dot(nObj, nObj) * dot(tObj.xyz, tObj.xyz), 1e-12));
+  float hw = dNT < 0.465 ? max((dNT - 0.10) / 0.35, 0.015) * 0.18e-3
+           : (pelV ? 0.0235e-3 : 0.17e-3 * lerp(1.0, 0.3, smoothstep(0.7, 1.0, saturate(col.w))));
+  float lodF = g_pesHoMark.y;
+  if (dNT < 0.465 && lodF > 0.01 && lodF < 0.999 && !pelV) {
+    int tn = (int)round(uA * 1024.0) - 246;                  // punto opaco del alfa: u 496/2048, 2 texeles por tanda
+    float wL = tn <= 0 ? 1.0 : tn == 1 ? saturate(lodF * 8.0 - 1.0) : tn == 2 ? saturate(lodF * 4.0 - 1.0) : tn == 3 ? saturate(lodF * 2.0 - 1.0) : 1.0;
+    if (tn >= 0 && tn <= 3) hw *= wL / lodF;
+  }
   float2 sB = PesHpxD(bV, cp, hv);
   float lB = length(sB);
   if (lB < 0.05 * ppm) return dom ? saturate(hw * ppm / 0.5) : 1.0;   // hebra que apunta a la camara (o al sol): no hay costado claro
   float2 perp = float2(-sB.y, sB.x) / lB;
   float along = dot(PesHpxD(tV, cp, hv), perp);
   float trueH = hw * ppm;                                   // medio ancho de un pelo redondo en pantalla
+  // (21/12, Agustin: "la pelusa no deberia renderizarse todo el tiempo") de lejos (mas de 0.75 mm por pixel: cualquier camara de partido)
+  // la cinta de la pelusa se cierra a ancho 0 (los dos costados sobre la linea de la hebra): no da pixeles ni costo. Solo existe de cerca.
+  if (pelV && !dom && ppm < 1000.0 / 0.75) {
+    float sideP = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;
+    cp.xy -= perp * (sideP * hw * along) / hv * cp.w;
+    return -1.0;
+  }
   float tgtH = dom ? 0.5 : 0.5 * (P646.w > 0.0 ? clamp(P646.w, 0.5, 3.0) : 1.0);
   if (!dom && IniParams.Load(int2(721, 0)).z > 1.5) tgtH = max(tgtH, 0.5);
+  // (22/12) en la pasada propia la cinta nunca es mas angosta que un pixel: con w646 = 0.29 cubria medio pixel y el pelo quedaba a la mitad
+  if (!dom && g_pesHoMark.x > 0.5) tgtH = max(tgtH, 0.5);
   float want = max(trueH, tgtH);
   float push = clamp(want - hw * abs(along), 0.0, 2.0);
   float side = dot(nObj, tObj.xyz) >= 0.0 ? 1.0 : -1.0;

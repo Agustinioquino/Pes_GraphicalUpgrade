@@ -1,0 +1,12 @@
+# Pelo blanco con halo en el partido (22/12): la luz fisica del pelo (x802 = 2) suma demasiada luz de ambiente.
+# Abrir una repeticion con Messi en primer plano, PAUSA, menu del mod cerrado. Mismo encuadre en todas.
+cuadros | 45
+siempre | cara 30 10 0.14 0.03 |
+luz_vieja_x802_1 | | x802=1
+fisica_amb_1 | | x802=2, y802=1
+fisica_amb_075 | | x802=2, y802=0.75
+fisica_amb_05 | | x802=2, y802=0.5
+fisica_amb_035 | | x802=2, y802=0.35
+fisica_amb_025 | | x802=2, y802=0.25
+fisica_amb_015 | | x802=2, y802=0.15
+apagada_x802_0 | | x802=0

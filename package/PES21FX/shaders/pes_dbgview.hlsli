@@ -13,13 +13,17 @@
 //
 // Valores de w12: 2 rebote (composicion), 3 sol y grosor de piel, 4 sombras de contacto, 5 nubes (cielo), 6 cascadas, 7 sombra del sol con
 // penumbra, 8 angulo del sol, 9 luz que cruza la piel, 10 luz del sol sin texturas, 11 luz volumetrica (composicion), -3 tamano del texel
-// del mapa de sombras, 12 cobertura de sombras, 13 cobertura de piel.
+// del mapa de sombras, 12 cobertura de sombras, 13 cobertura de piel, 14 rayos contra el mapa (22/12).
 #ifndef PES_DBGVIEW_HLSLI
 #define PES_DBGVIEW_HLSLI
 #define PES_DBG_K 16.0
+#ifndef PES_RT_DBG
+#define PES_RT_DBG
+static float2 g_pesRtDbg = float2(1.0, -1.0);   // (22/12 tc7k1c) lo escribe pes_rtshadow.hlsli: x sombra del mapa del juego, y la de los rayos (-1 = no hubo)
+#endif
 
 // vistas que pinta la pasada del sol y la composicion muestra sin albedo
-bool PesDbgLightView(float w) { return (w > 2.5 && w < 4.5) || (w > 5.5 && w < 10.5) || (w > 11.5 && w < 13.5) || w < -0.5; }
+bool PesDbgLightView(float w) { return (w > 2.5 && w < 4.5) || (w > 5.5 && w < 10.5) || (w > 11.5 && w < 14.5) || w < -0.5; }
 bool PesDbgIs(float w, float v) { return abs(w - v) < 0.5; }
 
 // arcilla: gris segun la irradiancia (comprimida para que el sol directo no queme)
@@ -89,6 +93,11 @@ float3 PesDbgSunPass(float w, float3 irr, bool skinPx, bool sssSkin, bool tookSM
   // 13 COBERTURA DE PIEL: gris = no es piel, verde = piel con el grosor medido, naranja = ademas la cruza luz del sol, magenta = piel sin
   // medir, cian = marcada como piel pero con el SSS apagado
   float3 c13 = !skinPx ? float3(0.22, 0.22, 0.22) : (!sssSkin ? float3(0.0, 0.90, 0.95) : (tookSM ? (dot(tr, float3(0.3333, 0.3333, 0.3333)) > 0.02 ? float3(1.0, 0.50, 0.0) : float3(0.15, 0.85, 0.20)) : float3(0.95, 0.0, 0.95)));
-  return w < -0.5 ? cN : (w < 3.5 ? c3 : (w < 4.5 ? c4 : (w < 6.5 ? c6 : (w < 7.5 ? c7 : (w < 8.5 ? c8 : (w < 9.5 ? c9 : (w < 10.5 ? c10 : (w < 12.5 ? c12 : c13))))))));
+  // 14 RAYOS CONTRA EL MAPA (22/12 tc7k1c): rojo = solo los rayos oscurecen (lo que suman), azul = solo el mapa del juego (y la sombra por
+  // personaje), casi negro = los dos, gris = al sol en los dos, violeta = los rayos no llegaron a esta pasada
+  float dMap = 1.0 - saturate(g_pesRtDbg.x), dRay = 1.0 - saturate(g_pesRtDbg.y);
+  float3 c14 = ndl <= 0.0 ? clay * 0.35 : (g_pesRtDbg.y < -0.5 ? float3(0.45, 0.15, 0.55) * (0.4 + 0.6 * (1.0 - dMap)) :
+    lerp(lerp(clay, float3(0.10, 0.25, 1.0), dMap), lerp(float3(1.0, 0.08, 0.05), float3(0.03, 0.03, 0.03), dMap), dRay));
+  return w < -0.5 ? cN : (w < 3.5 ? c3 : (w < 4.5 ? c4 : (w < 6.5 ? c6 : (w < 7.5 ? c7 : (w < 8.5 ? c8 : (w < 9.5 ? c9 : (w < 10.5 ? c10 : (w < 12.5 ? c12 : (w < 13.5 ? c13 : c14)))))))));
 }
 #endif

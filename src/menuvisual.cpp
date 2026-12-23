@@ -2251,12 +2251,12 @@ bool MvCamWidget(MvCamIn& in) {
     // --- 3) seguir la cara ---
     if (in.follow) {
         ImGui::Dummy(ImVec2(0, 2.0f * k));
-        const int f = std::clamp((int)lroundf(*in.follow), 0, 2);
-        const float cw = (avail - 2 * 6.0f * k) / 3.0f;
-        static const char* kF[3] = { "No seguir", "Fija al rostro", "Orbitar la cabeza" };
-        static const char* kFs[3] = { "camara libre", "pegada a la cara", "angulo del mundo" };
-        static const int kFi[3] = { kSiNo, kSiFace, kSiOrbit };
-        for (int i = 0; i < 3; i++) { if (i) ImGui::SameLine(0, 6.0f * k); ImGui::PushID(i + 20);
+        const int f = std::clamp((int)lroundf(*in.follow), 0, 4);   // (23/12) + cuerpo y pelota
+        const int nc = avail > 520.0f * k ? 5 : 3; const float cw = (avail - (nc - 1) * 6.0f * k) / (float)nc;
+        static const char* kF[5] = { "No seguir", "Fija al rostro", "Girar en la cara", "Girar en el cuerpo", "Girar en la pelota" };
+        static const char* kFs[5] = { "camara libre", "pegada a la cara", "Tab cambia de jugador", "Tab cambia de jugador", "tecla T: lo siguiente" };
+        static const int kFi[5] = { kSiNo, kSiFace, kSiOrbit, kSiShirt, kSiPitch };
+        for (int i = 0; i < 5; i++) { if (i % nc) ImGui::SameLine(0, 6.0f * k); ImGui::PushID(i + 20);
             if (Chip("##cf", kFi[i], TRS(kF[i]), TRS(kFs[i]), f == i, cw, k, t, in.anim)) { *in.follow = (float)i; changed = true; }
             ImGui::PopID(); }
     }
@@ -2274,8 +2274,8 @@ bool MvCamWidget(MvCamIn& in) {
                 { kLgR1, "Rapido", "x3 mientras se mantiene" }, { kPadTriangle, "Volver", "a la camara del juego" },
                 { kPadShare, "HUD", "mostrar / esconder" }, { kPadOptions, "Soltar", "el juego vuelve a ver el mando" },
                 { kPadR3, "Desenf. profundidad", "prender / apagar" }, { kPadL3, "Desenf. movimiento", "prender / apagar" },   // (15/11)
-                { kLgL3R3, "Menu", "abrir y cerrar el Insert" } };
-            const int n = (int)(sizeof kIt / sizeof kIt[0]); LgItem it[16];
+                { kLgL1, "L1 + cuadrado", "girar en cara / cuerpo / pelota" }, { kLgL3R3, "Menu", "abrir y cerrar el Insert" } };
+            const int n = (int)(sizeof kIt / sizeof kIt[0]); LgItem it[sizeof kIt / sizeof kIt[0]];
             for (int i = 0; i < n; i++) { it[i] = kIt[i]; it[i].label = TRS(kIt[i].label); it[i].sub = TRS(kIt[i].sub); }
             LgGrid(it, n, in.pad, cols, k, acc, in.anim, !on || !in.pad.connected);
         } else {
@@ -2284,8 +2284,9 @@ bool MvCamWidget(MvCamIn& in) {
                 { -1, "Moverse", "", "W A S D" }, { -1, "Bajar / subir", "", "Q E" }, { -1, "Mirar", "mantener y mover el mouse", "Clic der." },
                 { -1, "Zoom", "o Re Pag / Av Pag", "Rueda" }, { -1, "Velocidad", "de a 10 %", "[ ]" }, { -1, "Rapido / lento", "mientras se mantiene", "Shift / Ctrl" },
                 { -1, "Volver", "a la camara del juego", "Inicio" }, { -1, "HUD", "mostrar / esconder", "H" },
-                { -1, "Desenf. profundidad", "prender / apagar", "B" }, { -1, "Desenf. movimiento", "prender / apagar", "M" } };   // (15/11)
-            const int n = (int)(sizeof kIt / sizeof kIt[0]); LgItem it[16];
+                { -1, "Desenf. profundidad", "prender / apagar", "B" }, { -1, "Desenf. movimiento", "prender / apagar", "M" },   // (15/11)
+                { -1, "Que mira", "cara / cuerpo / pelota", "T" }, { -1, "Otro jugador", "el siguiente", "Tab" } };   // (23/12)
+            const int n = (int)(sizeof kIt / sizeof kIt[0]); LgItem it[sizeof kIt / sizeof kIt[0]];
             for (int i = 0; i < n; i++) { it[i] = kIt[i]; it[i].label = TRS(kIt[i].label); it[i].sub = TRS(kIt[i].sub); }
             LgGrid(it, n, in.pad, cols, k, acc, in.anim, false);
         }

@@ -81,6 +81,7 @@ cbuffer VSBones : register(b6)
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_hairphys.hlsli"   // (28/11) fisica del pelo con resorte (t113)
+#include "pes_hairsim_vs.hlsli"   // (22/12) movimiento del pelo en vivo (t114, fila 806 z)
 
 
 void main(
@@ -127,6 +128,9 @@ void main(
   uint4 bitmask, uiDest;
   float4 fDest;
 
+  // (22/12 q6o44g) movimiento del pelo en vivo: el corrimiento de este nodo se suma en reposo, antes de los huesos (pes_hairsim_vs.hlsli)
+  float4 pesP = v0, pesQ = v0; float3 pesN = 0.0, pesT = 0.0;
+  PesHairSimMove(PesHairSimId(v4, v5, v2), pesP.xyz, pesQ.xyz, pesN, pesT);
   r0.x = cmp(g_vsObject.m_useWeightCount.x != 0.000000);
   if (r0.x != 0) {
     r0.xyzw = (int4)v4.xyzw * int4(3,3,3,3);
@@ -142,11 +146,11 @@ void main(
     r1.xyzw = g_vsBone.m_boneMatrices[v4.w]._m00_m10_m20_m30 * v5.wwww + r1.xyzw;
     r2.xyzw = g_vsBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.wwww + r2.xyzw;
     r0.xyzw = g_vsBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.wwww + r3.xyzw;
-    r1.x = dot(v0.xyzw, r1.xyzw);
-    r1.y = dot(v0.xyzw, r2.xyzw);
-    r1.z = dot(v0.xyzw, r0.xyzw);
+    r1.x = dot(pesP.xyzw, r1.xyzw);
+    r1.y = dot(pesP.xyzw, r2.xyzw);
+    r1.z = dot(pesP.xyzw, r0.xyzw);
   } else {
-    r1.xyz = v0.xyz;
+    r1.xyz = pesP.xyz;
   }
   // (28/11) fisica del pelo: el MISMO corrimiento que el G-buffer (antes esta pasada dibujaba el pelo sin la reaccion)
   { float3 hp = r1.xyz; PesHairPhysApplyCur(v0.xyz, pesSwW, hp); r1.xyz = hp; }

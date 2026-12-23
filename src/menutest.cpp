@@ -26,7 +26,7 @@ namespace fx {
 
 void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);   // gpumeter.cpp
 static const char* const kZoneNm[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha",
-    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus", "pelo, pasada propia" };
+    "pasto", "caras", "caras HD", "aro del Fisico", "copia del cuadro", "menu Insert", "vidrio de menus", "pelo, pasada propia", "pelo, movimiento", "rayos, preparar", "rayos, trazar y esperar" }; const char* GpuZoneName(int k) { return k >= 0 && k < kGpuZoneN ? kZoneNm[k] : ""; }
 
 struct Meas { double cpuMs = 0, gpuMs = 0; double zone[kGpuZoneN] = {}; int n = 0, gn = 0; PerfRun ps; };
 struct MenuTestResult { std::string group, section, shot; float diff = 0; int state = 0; float cpuSave = 0, gpuSave = 0; float zoneSave[kGpuZoneN] = {}; int kind = 1; PerfRun on, off; bool perf = false; };   // 0 sin cambio, 1 cambia, 2 no probado, 3 apagado (no se mide)

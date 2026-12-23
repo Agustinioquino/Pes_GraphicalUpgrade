@@ -138,6 +138,29 @@ float2 PesSwPaths(float2 uv, float scaleUv, float amount, float fpUv) {
   return float2(smoothstep(0.0, 0.35, wet) * k, wet > 0.001 ? edge * k : 0.0);
 }
 
+#ifdef PES_SWEAT_MAP
+// (22/12 q6o44g) CAMINOS DEL SUDOR DE LA VISTA PREVIA (pes_sweat_paths.dds, tools/pelo/hebras_modelo/sudor_juego41.py): los de arriba bajan derecho
+// en la UV; estos siguen la gravedad sobre la malla de la cara y tienen vida: la gota baja a 2.2 mm por segundo, deja el camino mojado y al
+// llegar abajo se seca en 4 a 9 s. R perfil, G lugar (mm / 128), B sudor con el que aparece, A largo (mm / 128). x = mojado, y = gota, zw = relieve.
+float4 PesSwPathMap(float2 uv, float amount, float fpUv, float t) {
+  uint w = 0, h = 0; PES_SWEAT_MAP.GetDimensions(w, h);
+  if (w < 16) return 0.0;
+  float lod = max(log2(max(fpUv * (float)w, 1e-4)), 0.0), px = exp2(lod) / (float)w;
+  float4 s = PES_SWEAT_MAP.SampleLevel(PES_SWEAT_SMP, uv, lod);
+  if (s.r < 0.004) return 0.0;
+  float b = round(s.b * 31.0) / 31.0, L = max(round(s.a * 31.0) / 31.0 * 128.0, 4.0), al = s.g * 128.0;
+  float on = saturate((amount - b) / 0.06);
+  if (on <= 0.0) return 0.0;
+  float dry = 4.0 + 5.0 * psw_h(float2(b * 31.0, L)), cyc = L / 2.2 + dry, u = frac(t / cyc + psw_h(float2(L, b * 57.0))) * cyc;
+  float pos = min(u * 2.2, L), left = saturate(1.0 - (u - L / 2.2) / dry);                 // left < 1: ya llego, se esta secando
+  float wet = al < pos ? saturate(al / 12.0 + 0.3) * (0.70 + 0.30 * al / max(pos, 1.0)) * left : 0.0;
+  float d = (al - pos) / 1.2, q = saturate(1.0 - d * d - (1.0 - s.r) * 0.65) * step(u, L / 2.2);  // la gota, al frente del camino
+  float2 g = float2(PES_SWEAT_MAP.SampleLevel(PES_SWEAT_SMP, uv + float2(px, 0), lod).r, PES_SWEAT_MAP.SampleLevel(PES_SWEAT_SMP, uv + float2(0, px), lod).r) - s.r;
+  float k = saturate(1.6 - 0.4 * lod);                                                      // de lejos queda solo lo mojado
+  return float4(smoothstep(0.0, 0.35, s.r) * wet * on, sqrt(q) * on * k, g * k * on * (0.12 * wet + 0.9 * q));
+}
+#endif
+
 struct PesSwOut {
   float film;      // pelicula humeda 0..1 (baja la rugosidad, sube apenas el brillo)
   float drop;      // gota 0..1 (casi espejo)
@@ -181,7 +204,15 @@ PesSwOut PesSwSkin(float4 P, float2 uv, float zone, float upK, float fpUv, float
   if (W.x < 0.5 && drops && dropK > 0.0) {
     float wk = W.y > 0.0 ? min(W.y, 2.0) : 1.0;
     float pAmt = saturate((loc - 0.50) / 0.50) * 0.55 * wk * dropK;
-    if (pAmt > 0.001) {
+    bool mapa = false;
+#ifdef PES_SWEAT_MAP
+    mapa = IniParams.Load(int2(806, 0)).y > 0.5;                // y806 = 1: los caminos de la vista previa
+    if (mapa && P.x > 0.2) {
+      float4 pm = PesSwPathMap(uv, saturate(P.x * amt) * wk, fpUv, tSec) * float4(dropK, dropK, dropK, dropK);
+      film = max(film, pm.x); drop = max(drop, max(pm.x * 0.55, pm.y)); grad += pm.zw;
+    }
+#endif
+    if (!mapa && pAmt > 0.001) {
       float2 pw = PesSwPaths(uv, scaleUv, pAmt, fpUv);
       film = max(film, pw.x); drop = max(drop, pw.x * 0.55);
       grad.x -= pw.y * pw.x * 0.05;                           // borde apenas levantado

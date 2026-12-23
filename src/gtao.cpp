@@ -192,6 +192,7 @@ ID3D11ShaderResourceView* GTAOBeforeComposition(ID3D11DeviceContext* c, int fram
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->PSSetShaderResources(120, 1, &prm);
     c->PSSetConstantBuffers(2, 1, &scb); if (sys) c->PSSetConstantBuffers(0, 1, &sys);
     ID3D11ShaderResourceView* sv0[2] = { depth, nrm };
+    ID3D11Buffer* oB5 = VistaBind(c, nvp ? &ovp[0] : nullptr, td.Width, td.Height);   // (22/12) parte de la textura que ocupa la escena
     // 0) (07/12 mlg551) camino rapido: profundidad lineal + marca de pasto una vez por pixel
     const bool fast = s_lzps && s_fastps && s_fastbh && s_fastbv && EnsureLZTargets(td.Width, td.Height);
     if (!s_lzLogged) { s_lzLogged = true; Log("gtao: %s", fast ? "camino rapido en uso (profundidad lineal R32F precalculada)" : "camino de siempre"); }
@@ -256,6 +257,7 @@ ID3D11ShaderResourceView* GTAOBeforeComposition(ID3D11DeviceContext* c, int fram
     }
     g_cfg.live[156][1] = temporal ? 1.0f : 0.0f;
     // restaurar
+    VistaUnbind(c, oB5);
     c->OMSetRenderTargets(8, oRT, oDS); for (auto* r : oRT) if (r) r->Release(); if (oDS) oDS->Release();
     c->RSSetViewports(nvp, ovp);
     c->VSSetShader(oVS, nullptr, 0); c->PSSetShader(oPS, nullptr, 0); c->GSSetShader(oGS, nullptr, 0); c->HSSetShader(oHS, nullptr, 0); c->DSSetShader(oDSh, nullptr, 0);
@@ -273,4 +275,5 @@ ID3D11ShaderResourceView* GTAOBeforeComposition(ID3D11DeviceContext* c, int fram
     return outSRV;
 }
 
+ID3D11ShaderResourceView* GTAODbgSRV() { return PresentNo() - s_lastFrame.load() < 30 ? s_last : nullptr; }   // (22/12 tc7k1c) textura de trabajo a la vista (revision.cpp)
 } // namespace fx

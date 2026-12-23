@@ -106,6 +106,8 @@ cbuffer PESLightCopyC : register(b13)
 #include "pes_microsh.hlsli"   // PES21 (13/11): micro sombras v4, sombra de relieve con direccion
 #include "pes_vista_motor.hlsli"   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429)
 #include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
+#include "pes_rtamb.hlsli"   // (22/12 tc7k1c) luz de ambiente con rayos (fila 808, t65)
+#include "pes_sunroof.hlsli"   // (22/12 tc7k1c) sombra del estadio (b10, t38, t39) para el rebote de luz con rayos
 #include "pes_skinthk.hlsli"   // (15/12 q6o44g) oclusion horneada de la cara sobre la luz de ambiente (t62, lo pone hooks.cpp)
 // PES21 (12/11 20:50, fila 445): azar y ruido fijos al mundo (sin seno: estables lejos del centro de la cancha) y luz del sol en un
 // punto del aire (espacio de vista; shadow map del sol con la misma cuenta que la luz volumetrica 335)
@@ -177,7 +179,7 @@ float PESCapsOcc(float3 pW, float3 nW, float selfK) {
   float occ = 0.0;
   [loop] for (int i = 0; i < 20; i++) {
     if (i >= n) break;
-    float4 A = IniParams.Load(int2(570 + 2 * i, 0)); float3 B = IniParams.Load(int2(571 + 2 * i, 0)).xyz;
+    float4 A = IniParams.Load(int2(813 + 2 * i, 0)); float3 B = IniParams.Load(int2(814 + 2 * i, 0)).xyz;
     float3 m = 0.5 * (A.xyz + B) - pW;
     if (dot(m, m) < 16.0) occ += PESCapsOne(pW, nW, A.xyz, B, max(A.w, 0.05), selfK);
   }
@@ -196,6 +198,18 @@ int PESProbeFind(float3 pW) {
     if (C.w <= 0.0) continue;
     float2 dh = pW.xz - C.xz; float d2 = dot(dh, dh);
     if (d2 < C.w * C.w && pW.y > C.y - 1.4 && pW.y < C.y + 1.2 && d2 < bd) { bd = d2; best = i; }
+  }
+  return best;
+}
+int PESProbeNear(float3 pW) {   // (23/12) la mas cercana sin tope: un brazo estirado o el noveno jugador no se quedan sin su luz (el cielo cambia poco de un lugar a otro)
+  int n = (int)(IniParams.Load(int2(656, 0)).x + 0.5);
+  int best = -1; float bd = 1e9;
+  [loop] for (int i = 0; i < 8; i++) {
+    if (i >= n) break;
+    float4 C = IniParams.Load(int2(664 + 8 * i, 0));
+    if (C.w <= 0.0) continue;
+    float2 dh = pW.xz - C.xz; float d2 = dot(dh, dh);
+    if (d2 < bd) { bd = d2; best = i; }
   }
   return best;
 }
@@ -992,6 +1006,7 @@ void main(
   // === PES21 (15/12 tc7k1c) 655 LUZ DE AMBIENTE POR JUGADOR: la sonda que le toca a este pixel (solo personajes, nunca la boca por dentro,
   // regla) y el pasto al sol alrededor de su pie. La usa la oclusion nueva (613, abajo) para repartir la luz de ambiente del juego; con la
   // sonda, el cielo (47), el rebote del pasto (42) y el ambiente de la piel (259 a) no se suman aparte en el jugador (z655 = 1 los deja)
+  float pesRtL = 0.0;   // (23/12) 810 z: cuanto reparte la luz del cielo y del pasto la luz de ambiente con rayos (808), con 613 apagada
   int pesPrb = -1; float pesPrbKeep = 1.0; float4 pesPrbG = float4(1, 0, 0, 0); float3 pesPrbUpV = float3(0, 1, 0);
   { float4 P655 = IniParams.Load(int2(655,0));
     [branch] if (cmpOn && P655.w < 0.5 && tyC == 0 && !mouthM && IniParams.Load(int2(656,0)).w > 0.5 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
@@ -999,7 +1014,12 @@ void main(
       if (zP > 0.1 && zP < 80.0) {
         float3 PvP = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zP, zP);
         float4 bxP, byP, bzP; PESViewBasis(bxP, byP, bzP);
-        pesPrb = PESProbeFind(PESViewToWorld(PvP, bxP, byP, bzP));
+        float3 pWP = PESViewToWorld(PvP, bxP, byP, bzP);
+        pesPrb = PESProbeFind(pWP);
+        { float4 P613r = IniParams.Load(int2(613,0)), I9 = IniParams.Load(int2(809,0)); float z810 = IniParams.Load(int2(810,0)).z;
+          if (!(all(P613r == 0.0) || P613r.x > 0.5) && IniParams.Load(int2(808,0)).x > 0.5 && I9.x > 0.001 && z810 >= 0.0) {
+            pesRtL = (z810 > 0.0 ? min(z810, 2.0) : 1.0) * saturate(I9.x) * (1.0 - smoothstep(0.9, 1.05, length(PvP) / max(I9.y, 0.1)));   // se va con la distancia igual que los rayos
+            if (pesPrb < 0 && pesRtL > 0.0) pesPrb = PESProbeNear(pWP); } }
         if (pesPrb >= 0) {
           // (15/12 tc7k1c b) el reparto de abajo vive dentro de la oclusion nueva (613) y del bloque de "Oclusion ambiental mejorada" (w48):
           // si alguno esta apagado no se reparte nada, asi que el cielo (47), el pasto (42) y el ambiente de la piel quedan como siempre
@@ -1007,7 +1027,8 @@ void main(
           { float4 P613k = IniParams.Load(int2(613,0)); bool redis = all(P613k == 0.0) || P613k.x > 0.5;   // (c) ya no depende de w48
             pesPrbKeep = (P655.z > 0.5 || !redis) ? 1.0 : 0.0; }
           pesPrbUpV = normalize(PesMvAx(1)); if (dot(normalize(pLc_dir.xyz), pesPrbUpV) < 0) pesPrbUpV = -pesPrbUpV;
-          pesPrbG = PESProbeGround(PvP, pesPrbUpV);
+          if (pesRtL > 0.0) pesPrbG = float4(PESSWRoofVis(PvP), 0, 0, 0);   // la sombra de los jugadores en el pasto la descuentan los rayos (810 y); aca solo la del estadio
+          else pesPrbG = PESProbeGround(PvP, pesPrbUpV);
         }
       } } }
   // === PES21 rebote de luz del pasto (16/10) ===
@@ -1992,12 +2013,13 @@ void main(
       float k = saturate(1.0 - GA.x * lerp(1.0, 0.5, r3D));   // solo la mitad del SSAO del motor vuelve, y solo en la zona de hojas 3D
       aoRaw = lerp(1.0, aoRaw, k); occRGB = lerp(float3(1,1,1), occRGB, k); }
   }
+  float pesVPie = 1.0;   // (22/12 tc7k1c) lo que ya bajo esa sombra: los rayos (808) no la cuentan dos veces
   { // (23/11 ru34vc d) 536 SOMBRA DE LOS PIES EN EL PASTO: despues del alivio de x108, lo que tapan solo los jugadores, la pelota y lo que
     // no es pasto (pes_skyvis_ps, .a del pasto en t50). Oscurece toda la luz ahi (debajo del botin tampoco entra el sol). z536 fuerza
     float4 PF = IniParams.Load(int2(536,0));
     [branch] if (cmpOn && tyC == 3 && PF.x > 0.5 && PF.z > 0.001) {
       float vF = PESSkyVisAt(uvC, PESLinZ(uvC)).w;
-      vF = lerp(1.0, vF, saturate(PF.z));
+      vF = lerp(1.0, vF, saturate(PF.z)); pesVPie = vF;
       aoRaw *= vF; occRGB *= vF;
     }
   }
@@ -2018,6 +2040,57 @@ void main(
         float ambK = (pesAmbN && tyC != 3) ? 1.0 : 1.0 / (1.0 + (PK.z > 0.01 ? PK.z : 4.0) * sunK * nlK);   // (03/12) con 613 el reparto sol / ambiente lo hace la oclusion nueva (abajo)
         float vK = saturate(1.0 - min(occK, 0.7) * ((all(PK == 0.0) || PK.y <= 0.0) ? 1.0 : min(PK.y, 2.0)) * ambK);
         aoRaw *= vK; occRGB *= vK; pesVCap = vK;
+      }
+    }
+  }
+  // (23/12) lo que tapan los rayos va aparte hasta el final (pesRtV): metido en occRGB / aoRaw, la piel lo perdia entero (mas abajo occRGB se
+  // vuelve a armar desde r0.x) y en la ropa w48 lo dejaba a la mitad. Agustin: "esos rayos deberian hacer un cambio"
+  float3 pesRtV = 1.0;
+  float4 pesVRt = float4(0.0, 0.0, 0.0, -1.0);   // vista w12 = 15: rebote y oclusion de los rayos (-1 = no corrio)
+  { // === PES21 (22/12 tc7k1c) 808 LUZ DE AMBIENTE CON RAYOS ("Lumen" de verdad, rtshadow.cpp + pes_rtamb.hlsli) ===
+    // Agustin 22/12: "tenemos que mejorar la luz lumen hacerla real, acomodar las sombras y la luz apoyarse de los rayos". Con las mallas reales
+    // de los jugadores cercanos: 1) lo que un cuerpo le tapa de la luz de AMBIENTE a otro punto (axila, cuello bajo el menton, entre las piernas,
+    // el pasto junto al botin); al sol casi nada: el sol directo no se ensucia; 2) el sol que rebota en la remera, la piel o el short y llega
+    // a la parte en sombra, con su color. A la sombra de la tribuna no rebota sol (PESSWRoofVis). Nunca en el interior de la boca (regla).
+    float4 P8 = IniParams.Load(int2(808,0)), I8 = IniParams.Load(int2(809,0));
+    [branch] if (cmpOn && !mouthM && P8.x > 0.5 && I8.x > 0.001 && zsk > 0.05 && zsk < 150.0) {
+      float4 rA = PESRtAmbAt(inDepth, g_psScene.m_projectionParam, (uint2)v0.xy); pesVRt = rA;
+      [branch] if (max(max(abs(rA.x), abs(rA.y)), max(abs(rA.z), rA.w)) > 0.0005) {
+        float3 LdR = pLc_dir.xyz; bool solR = dot(LdR, LdR) > 1e-6; float nlR = 0.0;
+        if (solR) { LdR = normalize(LdR); float3 nR = PESDecN(uvC); nR.z = -nR.z;
+          if (tyC == 3) { nR = normalize(PesMvAx(1)); if (dot(nR, LdR) < 0.0) nR = -nR; }   // la cancha: plana hacia arriba
+          nlR = saturate(dot(nR, LdR)); }
+        float shR8 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shR8 *= shR8;   // el juego usa la visibilidad al cuadrado
+        bool repR = pesAmbN && tyC != 3 && IniParams.Load(int2(48,0)).w > 0.5;   // con la oclusion nueva (48 + 613) el reparto sol / ambiente lo hace ella
+        float ambR = repR ? 1.0 : 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shR8 * nlR);
+        // (23/12) 810 w CONTACTO: el pasto casi tapado por el botin (mas de la mitad del cielo) queda oscuro aunque de al lado le de el sol: entre las hojas no
+        // entra. Agustin: "hay zonas donde no se consigue la sombra" (la punta del botin del arquero a contraluz)
+        if (tyC == 3) { float w810 = IniParams.Load(int2(810,0)).w; ambR = lerp(ambR, 1.0, saturate((w810 > 0.0 ? min(w810, 2.0) : (w810 < 0.0 ? 0.0 : 1.0)) * smoothstep(0.35, 0.75, rA.w))); }
+        // (23/12) 853 w: "las sombras del cesped y la translucidez de las puntas?" (Agustin). Lo que un cuerpo tapa cuenta mas en la base de la hoja, metida
+        // entre las otras, y menos en la punta fina, que asoma y deja pasar la luz (translucidez del G-buffer, la misma de w57 / x512). El promedio casi no cambia
+        if (tyC == 3) { float w853 = IniParams.Load(int2(853,0)).w; w853 = w853 > 0.0 ? min(w853, 2.0) : (w853 < 0.0 ? 0.0 : 1.0);
+          rA.w = saturate(rA.w * (1.0 + w853 * lerp(0.15, -0.30, smoothstep(0.15, 0.85, saturate(trCn))))); }
+        // lo que tapa tambien devuelve algo de la luz de ambiente que le llega: 0.85 sin sol, y con sol ese rebote ya viene en rA.xyz con su color
+        float3 vR = saturate(1.0 - (solR ? 0.95 : 0.85) * rA.w * (P8.y > 0.0 ? min(P8.y, 2.0) : 1.0) * ambR);
+        // (23/12) 853 PIEL Y PELO EN LOS RAYOS. Agustin: "podes apoyar a la piel con sus efectos de sss y el pelo o detalles en el cuerpo en el pasto".
+        // x: la luz que falta en una zona tapada vuelve en parte por adentro de la piel, mas el rojo: los mismos exponentes que la oclusion fina (z11)
+        // y: el pelo es ralo, la luz pasa y rebota entre los pelos: se oscurece menos y toma su color
+        // z: el sol que rebota en el jugador y tine el pasto de al lado (abajo, kR). En las tres 0 = 1, negativo = nada
+        float4 P853 = IniParams.Load(int2(853,0)); float3 k853 = P853.xyz > 0.0 ? min(P853.xyz, float3(2.0, 2.0, 3.0)) : (P853.xyz < 0.0 ? float3(0.0, 0.0, 0.0) : float3(1.0, 1.0, 1.0));
+        bool hairR = tyC == 0 && !skinC && (abs(gmC.z - 0.98823529) < 0.0015 || abs(gmC.z - 0.98431373) < 0.0015);
+        if (skinC) vR = pow(max(vR, 1e-3), lerp(float3(1.0, 1.0, 1.0), float3(0.72, 1.0, 1.08), k853.x));
+        else if (hairR) { float3 cH = sqrt(saturate(r7.xyz)); cH /= max(max(cH.x, max(cH.y, cH.z)), 1e-3); vR = max(pow(max(vR, 1e-3), 1.0 - 0.3 * k853.y * cH), 0.2 + 0.1 * k853.y); }
+        if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), float3(0.50, 0.42, 0.40), ambR));      // la piel siempre deja pasar algo de luz por los costados
+        if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vR = max(vR, 0.55);       // el blanco del ojo se tiene que ver
+        if (tyC == 3) { vR = min(vR / max(pesVPie * pesVCap, 0.05), 1.0); aoRaw *= vR.x; occRGB *= vR; }   // el pasto: por encima de la oclusion entre las hojas
+        else pesRtV = max(vR, 0.2);   // se une al final (PESRtOcc)
+        float kR = (P8.z > 0.0 ? min(P8.z, 3.0) : (P8.z < 0.0 ? 0.0 : 1.0)) * (tyC == 3 ? k853.z : 1.0); uint rwR = 0, rhR = 0; PESSWRoof.GetDimensions(rwR, rhR);
+        [branch] if (solR && kR > 0.0 && rwR > 1 && max(abs(rA.x), max(abs(rA.y), abs(rA.z))) > 0.0005) {   // sin la sombra del estadio no se sabe si ahi da el sol: no se suma nada
+          float3 sR = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * (kR * PESSWRoofVis(Pgeo));
+          r2.xyz += sR * max(rA.xyz, 0.0) / max(PESRtOcc(occRGB, pesRtV), 0.35);   // despues se multiplica por la oclusion: ya viene medido
+          // (23/12) el pasto que el propio jugador (u otro) deja a la sombra no devuelve sol: se descuenta, nunca mas del 45 % de la luz (piel 30 %, ojo 20 %)
+          r2.xyz = max(r2.xyz - sR * max(-rA.xyz, 0.0), r2.xyz * ((tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : (skinC ? 0.7 : 0.55)));
+        }
       }
     }
   }
@@ -2360,9 +2433,10 @@ void main(
   // donde mira (normalizado al promedio de la sonda: la energia del ambiente del juego no cambia), ambP655 = parte de la luz difusa que es
   // de ambiente (la que el sol no pisa). Lo usan la oclusion nueva (613, con w48) o, con w48 apagada, directo sobre la luz difusa (abajo)
   float3 mP655 = 1.0; float kP655 = 0.0; float ambP655 = 0.0;
-  [branch] if (pesPrb >= 0 && pesAmbN) {
+  [branch] if (pesPrb >= 0 && (pesAmbN || pesRtL > 0.0)) {
     float4 P655 = IniParams.Load(int2(655,0));
     kP655 = P655.x > 0.0 ? min(P655.x, 2.0) : 1.0;
+    if (!pesAmbN) kP655 = min(kP655 * pesRtL, 2.0);
     float3 nN = PESDecN(uvC); nN.z = -nN.z;
     if (geoOk) nN = normalize(Nsk + pesDB);
     if (dot(nN, nN) > 1e-6) nN = normalize(nN); else nN = pesPrbUpV;
@@ -2593,9 +2667,12 @@ void main(
         aoD = lerp(1.0, vN * lerp(sN, 1.0, saturate(kP655)) * lerp(1.0, mP655, kP655), ambN); pesVAmb = ambN;
       }
     }
+    if (pesAoOn && !pesAmbN) aoD *= f655;   // (23/12) 810 z: la luz del cielo y del pasto segun hacia donde mira (sin w48 ya entro arriba)
+    aoD = PESRtOcc(aoD, pesRtV); aoS *= lerp(1.0, pesRtV.y, 0.7); aoRaw = min(aoRaw, pesRtV.y);   // (23/12) 808: lo que tapan los rayos
     pesVAoD = aoD; pesVAoS = aoS; pesVRaw = aoRaw; pesVDif = r2.xyz * aoD; pesVSpc = specC * aoS;   // 615
     r0.xyw = diffC * aoD + specC * aoS;
   } else {
+    occRGB = PESRtOcc(occRGB, pesRtV); aoRaw = min(aoRaw, pesRtV.y);   // (23/12) 808: lo que tapan los rayos
     r1.xyz = r7.xyz * r2.xyz * f655 + r1.xyz;   // (15/12 c) 655 sin w48 (1 sin sonda)
     pesVAoD = occRGB * f655; pesVRaw = aoRaw; pesVDif = r2.xyz * occRGB * f655; pesVSpc = r1.xyz - r7.xyz * r2.xyz * f655;   // (15/12 c) 615: las vistas 1 / 11 / 12 tambien sin w48 (antes negras)
     r0.xyw = r1.xyz * occRGB;
@@ -2725,7 +2802,12 @@ void main(
       // promedio 1). Las demas caras siguen con el brillo parejo. Fila 652 (x pelos / mm2, y largo, z grueso, w = 1 apaga)
       float fzTex = 1.0;
       { float4 tkF = PesThkLoad(uvC);
-        if (tkF.w > 0.6 && tkF.w < 0.9) fzTex = saturate((tkF.w - 0.62) / 0.26) * 6.0; }
+        if (tkF.w > 0.6 && tkF.w < 0.9) fzTex = saturate((tkF.w - 0.62) / 0.26) * 6.0;
+        // (21/12 q6o44g, Agustin: "que esto no choque con la pelusa a contraluz") con la PELUSA DE HEBRAS (hair_high v17: pelitos de
+        // verdad que dibuja la pasada propia del pelo; 803.x = 1 = la pasada dibujo hace menos de 0.5 s) la pelusa pintada de esta cara
+        // (brillo, filo de ambiente y halo a contraluz) se apaga: si no, el halo sale dos veces. Solo en caras con mapa propio (hoy Messi,
+        // la unica con pelusa de hebras). La linea de agua del ojo sigue igual.
+        if (tkF.w > 0.6 && tkF.w < 0.9 && IniParams.Load(int2(803, 0)).x > 0.5) fzTex = 0.0; }
       float nlF = dot(Nsk, LdF), nvF = saturate(dot(Nsk, Vc));
       float nlW = saturate((nlF + 0.25) / 1.25);          // la pelusa sobresale: pasa un poco el terminador
       float3 HF = normalize(LdF + Vc);
@@ -3259,6 +3341,8 @@ void main(
     // luz rebotada y el gris parejo (0.05) = pixel sin rebote (fuera de alcance, cielo o rebote apagado)
     if (dbgV > 1.5 && dbgV < 2.5) o0.xyz = 0.05 + 0.95 * (1.0 - exp(-max(giDbg, 0.0) * 10.0));
     // w12 = 11 SOLO LA LUZ VOLUMETRICA (335). Estaba en w12 = 4 y pisaba la vista de sombras de contacto (por eso se veia una silueta oscura)
+    // w12 = 15 (22/12 tc7k1c) LUZ DE AMBIENTE CON RAYOS: gris = lo que NO tapan los cuerpos, color = el sol que rebota en ellos (x 3). VIOLETA = no corrio
+    if (dbgV > 14.5 && dbgV < 15.5) o0.xyz = pesVRt.w < -0.5 ? float3(0.30, 0.10, 0.38) : saturate(0.55 * pow(saturate(1.0 - pesVRt.w), 1.5) + 3.0 * pesVRt.xyz);
     if (dbgV > 10.5 && dbgV < 11.5) o0.xyz = 1.0 - exp(-max(vlDbg, 0.0) * 4.0);
     float dbg = dbgV;
     // w12 = 3 (Ctrl+Alt+F11): brujula del sol arriba al centro. Linea = hacia donde esta el sol en pantalla;

@@ -90,6 +90,30 @@ bool Ball(const unsigned char* f, int i, float p[3]) {
 int Wrap(int a, int n) { a %= n; return a < 0 ? a + n : a; }
 } // namespace
 
+// (23/12 tc7k1c) LA CAMARA REAL DE LA REPETICION, a pedido (leido FUN_1420bfce0, el cuadro de match::Replay): +0x64c = que camara (0 Baja, 1 Alta,
+// 2 Jugada, 3 Caminando; al cambiarlo el juego arma la camara nueva), +0x64d = a quien mira (0 la pelota, 1..22 los jugadores) y +0x64e + i = si ese
+// existe. La posicion de cada uno la da la linea (+0x120 + i * 8, vf 1). Se escribe en el hilo del juego, solo con la vtable de match::Replay
+static std::atomic<int> s_camMode{-1}, s_camTgt{-1}, s_camModeNow{-1}, s_camTgtNow{-1}; static std::atomic<unsigned long long> s_camMs{0};
+static SRWLOCK s_tpLk = SRWLOCK_INIT; static float s_tp[23][3]; static bool s_tpOk[23] = {};
+static void ReplayCamTick(void* line) {
+    __try {
+        unsigned char* R = (unsigned char*)line - 0x50; if (*(const uintptr_t*)R != kReplayVt) return;
+        const int m = s_camMode.exchange(-1), t = s_camTgt.exchange(-1);
+        if (m >= 0 && m <= 3) R[0x64c] = (unsigned char)m;
+        if (t == 0 || (t > 0 && t < 23 && R[0x64e + t])) R[0x64d] = (unsigned char)t;
+        s_camModeNow.store(R[0x64c]); s_camTgtNow.store(R[0x64d]); s_camMs.store(GetTickCount64());
+        if (!FreeCamActive() && !FreeCamTestHolding()) return;   // las posiciones solo si alguien las usa
+        float p[23][3]; bool ok[23] = {};
+        for (int i = 0; i < 23; i++) { void** o = *(void***)((unsigned char*)line + 0x120 + i * 8); if (!o || (i && !R[0x64e + i])) continue;
+            const float* w = ((const float* (*)(void*))(*(void***)o)[1])(o); if (!w || !(fabsf(w[0]) < 200.0f) || !(fabsf(w[2]) < 100.0f) || !(fabsf(w[1]) < 60.0f)) continue; memcpy(p[i], w, 12); ok[i] = true; }
+        AcquireSRWLockExclusive(&s_tpLk); memcpy(s_tp, p, sizeof s_tp); memcpy(s_tpOk, ok, sizeof s_tpOk); ReleaseSRWLockExclusive(&s_tpLk);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+static bool ReplayCamFresh() { return GetTickCount64() - s_camMs.load() < 1000; }
+bool ReplayCamSet(int mode, int target) { if (!ReplayCamFresh()) return false; if (mode >= 0) s_camMode.store(mode); if (target >= 0) s_camTgt.store(target); return true; }
+bool ReplayCamGet(int* mode, int* target) { if (!ReplayCamFresh()) return false; *mode = s_camModeNow.load(); *target = s_camTgtNow.load(); return true; }
+bool ReplayCamPos(int i, float out[3]) { if (i < 0 || i > 22 || !ReplayCamFresh()) return false; AcquireSRWLockShared(&s_tpLk); const bool ok = s_tpOk[i]; if (ok) memcpy(out, s_tp[i], 12); ReleaseSRWLockShared(&s_tpLk); return ok; }
+
 bool RepeticionWantsHook() { return g_cfg.replayBar != 0 || g_cfg.replayCut != 0; }
 // (14/11 n) la linea es la del visor de repeticiones (match::Replay o anillo del largo de la repeticion): la camara libre y la repeticion
 // lenta solo tocan esa (rastro.cpp hk_rpl)
@@ -97,6 +121,7 @@ bool RepeticionLineOk(const void* line) { return line && Check() && IsReplayLine
 
 // hilo del juego, desde hk_rpl (rastro.cpp) ANTES del control del visor
 void RepeticionRplHook(void* line) {
+    if (line && Check()) ReplayCamTick(line);
     if (!line || !RepeticionWantsHook() || !Check() || !IsReplayLine(line)) return;
     __try {
         unsigned char* L = (unsigned char*)line;

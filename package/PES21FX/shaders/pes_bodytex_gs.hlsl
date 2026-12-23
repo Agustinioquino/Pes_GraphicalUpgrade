@@ -5,7 +5,10 @@
 // reparte: brazos y manos arriba (1024 x 668), muslos abajo a la izquierda, torso (v 0..0.5) abajo a la derecha, con 12 texels de
 // separacion (la difusion no cruza de una parte a otra).
 // b8: g_btDst = lugar de esta parte en el atlas (xy origen, zw tamano, 0..1); g_btSrc = parte de la UV que entra (xy origen, zw tamano)
-cbuffer PESBodyTexPart : register(b8) { float4 g_btDst; float4 g_btSrc; float4 g_btInfo; }
+// (23/12) g_btDst = lugar en el PRIMER cuadro; el cuadro de este cuerpo sale de su lugar en la cancha (pes_bodyslot.hlsli)
+cbuffer PESBodyTexPart : register(b8) { float4 g_btDst; float4 g_btSrc; float4 g_btInfo; }   // g_btInfo.z = parte (0 brazos, 1 muslos, 2 torso)
+#define PES_BT_LOOKUP
+#include "pes_bodyslot.hlsli"
 
 struct BodyV {   // salida del VS 1c02a92a (piel del cuerpo)
   float4 pos : SV_Position0;
@@ -30,6 +33,9 @@ struct STOut {
 
 [maxvertexcount(3)]
 void main(triangle BodyV v[3], inout TriangleStream<STOut> s) {
+  float btW; int btS = PesBtSlot((int)(g_btInfo.z + 0.5), btW);
+  if (btS < 0) return;   // este cuerpo no tiene cuadro
+  float2 btO = g_btDst.xy + PesBtCell(btS);
   float2 q0 = (v[0].uv - g_btSrc.xy) / g_btSrc.zw, q1 = (v[1].uv - g_btSrc.xy) / g_btSrc.zw, q2 = (v[2].uv - g_btSrc.xy) / g_btSrc.zw;
   float2 lo = min(q0, min(q1, q2)), hi = max(q0, max(q1, q2));
   if (any(hi < 0.0) || any(lo > 1.0)) return;   // fuera de la parte de la UV que entra
@@ -37,7 +43,7 @@ void main(triangle BodyV v[3], inout TriangleStream<STOut> s) {
   [unroll] for (int i = 0; i < 3; i++) {
     STOut o;
     float2 q = (i == 0) ? q0 : ((i == 1) ? q1 : q2);
-    o.pos = float4((g_btDst.xy + saturate(q) * g_btDst.zw) * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.5, 1.0);
+    o.pos = float4((btO + saturate(q) * g_btDst.zw) * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.5, 1.0);
     o.cp = v[i].pos; o.pG = v[i].pV.xyz; o.nG = v[i].nrm.xyz;
     s.Append(o);
   }

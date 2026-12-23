@@ -12,6 +12,9 @@
 #include <WICTextureLoader.h>
 #include <algorithm>
 #include <set>
+#include <unordered_set>
+#include <condition_variable>
+#include <thread>
 #include <intrin.h>
 #include <cwctype>
 
@@ -19,6 +22,7 @@ namespace fx {
 
 DeviceState g_dev;
 std::atomic<int> g_replacedCount{0}, g_failedCount{0};
+static void ReloadPump();   // (22/12 tc7k1c) recarga de shaders sin parar el juego (abajo, con ReloadShaders)
 std::vector<std::string> g_compileErrors;
 std::mutex g_errMutex;
 
@@ -60,21 +64,23 @@ std::wstring ShaderPath(uint64_t hash, const char* type) {
 }
 
 static std::set<std::pair<uint64_t, char>> s_available;   // shaders que tenemos en la carpeta
+static std::mutex s_availMx;   // (22/12 tc7k1c) la leen los hilos de carga del juego (Register) mientras una recarga la rehace
 
 static void ScanShaderFolder() {
-    s_available.clear();
+    std::set<std::pair<uint64_t, char>> av;
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((g_cfg.baseDir + L"shaders\\*_replace.txt").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) { Log("no hay shaders en la carpeta shaders"); return; }
+    if (h == INVALID_HANDLE_VALUE) { std::lock_guard<std::mutex> lk(s_availMx); s_available.clear(); Log("no hay shaders en la carpeta shaders"); return; }
     do {
         std::wstring n = fd.cFileName;
         if (n.size() < 20 || n[16] != L'-') continue;
         uint64_t hash = wcstoull(n.substr(0, 16).c_str(), nullptr, 16);
         wchar_t t = n[17];   // 'p' / 'v' / 'c'
-        s_available.insert({hash, (char)t});
+        av.insert({hash, (char)t});
     } while (FindNextFileW(h, &fd));
     FindClose(h);
-    Log("shaders propios en la carpeta: %d", (int)s_available.size());
+    Log("shaders propios en la carpeta: %d", (int)av.size());
+    std::lock_guard<std::mutex> lk(s_availMx); s_available.swap(av);
 }
 
 static bool ReadFileA(const std::wstring& path, std::string& out) {
@@ -107,62 +113,71 @@ struct PesInclude : public ID3DInclude {
     HRESULT __stdcall Close(LPCVOID data) override { free((void*)data); return S_OK; }
 };
 static PesInclude s_include;
-// hash de todos los .hlsli (si cambia un include, se recompila todo lo que lo usa)
-static uint64_t IncludesHash() {
-    uint64_t h = 0; WIN32_FIND_DATAW fd;
-    HANDLE f = FindFirstFileW((g_cfg.baseDir + L"shaders\\*.hlsli").c_str(), &fd);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    do { std::string src; if (ReadFileA(g_cfg.baseDir + L"shaders\\" + fd.cFileName, src)) h ^= Fnv64(src.data(), src.size()) * 0x9E3779B97F4A7C15ULL; } while (FindNextFileW(f, &fd));
-    FindClose(f);
-    return h;
-}
-// (14/11) los #include "..." que no son .hlsli (la variante de las hojas 3D incluye 18afff...-ps_replace.txt): su contenido entra en la llave
-// de la cache, asi cambiar el archivo incluido recompila tambien la variante (IncludesHash solo mira los .hlsli)
-static uint64_t DirectIncludesHash(const std::string& src) {
-    uint64_t h = 0; size_t p = 0;
-    while ((p = src.find("#include \"", p)) != std::string::npos) {
-        p += 10; size_t e = src.find('"', p); if (e == std::string::npos) break;
-        std::string f = src.substr(p, e - p); p = e + 1;
-        if (f.size() >= 6 && f.compare(f.size() - 6, 6, ".hlsli") == 0) continue;
-        std::wstring w; for (char c : f) w.push_back((wchar_t)(unsigned char)c);
-        std::string inc; if (ReadFileA(g_cfg.baseDir + L"shaders\\" + w, inc)) h ^= Fnv64(inc.data(), inc.size()) * 0xC2B2AE3D27D4EB4FULL;
+// (22/12 tc7k1c) hash de los includes DE VERDAD: los #include "..." del archivo y los de adentro de esos. Antes la llave llevaba TODOS los .hlsli
+// de la carpeta: tocar uno solo (pes_hairown.hlsli, 18:30 de hoy) mandaba a compilar los 87 shaders y el juego quedaba congelado.
+static uint64_t IncludesHash(const std::string& src) {
+    std::unordered_set<std::string> seen; std::vector<std::string> todo; uint64_t h = 0;
+    auto scan = [&](const std::string& t) { size_t p = 0; while ((p = t.find("#include", p)) != std::string::npos) { p += 8; const size_t nl = t.find('\n', p), q = t.find('"', p); if (q == std::string::npos || (nl != std::string::npos && q > nl)) continue;
+        const size_t e = t.find('"', q + 1); if (e == std::string::npos) break; std::string f = t.substr(q + 1, e - q - 1); p = e + 1; if (seen.insert(f).second) todo.push_back(f); } };
+    scan(src);
+    while (!todo.empty()) {
+        const std::string f = todo.back(); todo.pop_back(); std::wstring w; for (char c : f) w.push_back((wchar_t)(unsigned char)c); std::string inc;
+        if (!ReadFileA(g_cfg.baseDir + L"shaders\\" + w, inc)) { h += Fnv64(f.data(), f.size()) * 3; continue; }
+        h += (Fnv64(inc.data(), inc.size()) ^ (Fnv64(f.data(), f.size()) << 1)) * 0x9E3779B97F4A7C15ULL;   // suma: el orden no importa
+        scan(inc);
     }
     return h;
 }
-
-static ID3DBlob* CompileFile(uint64_t hash, const char* type, const char* profile) {
-    if (!s_compile) return nullptr;
-    std::string src;
-    std::wstring path = ShaderPath(hash, type);
-    if (!ReadFileA(path, src)) return nullptr;
-    uint64_t srcHash = Fnv64(src.data(), src.size()) ^ 0x5045533231465831ULL;
-    if (src.find("#include") != std::string::npos) srcHash ^= IncludesHash();
-    std::wstring cpath = CachePath(hash, type, srcHash);
-    {
-        std::string bin;
-        if (s_createBlob && ReadFileA(cpath, bin) && !bin.empty()) {
-            ID3DBlob* b = nullptr;
-            if (SUCCEEDED(s_createBlob(bin.size(), &b)) && b) { memcpy(b->GetBufferPointer(), bin.data(), bin.size()); return b; }
-        }
-    }
+// un shader se compila una sola vez aunque lo pidan dos hilos (el de la carga del juego y el que prepara la cache): el segundo espera y lo lee
+static std::mutex s_busyMx; static std::condition_variable s_busyCv; static std::unordered_set<std::wstring> s_busy;
+struct CompileTurn { std::wstring k; explicit CompileTurn(const std::wstring& key) : k(key) { std::unique_lock<std::mutex> lk(s_busyMx); s_busyCv.wait(lk, [&] { return !s_busy.count(k); }); s_busy.insert(k); }
+    ~CompileTurn() { { std::lock_guard<std::mutex> lk(s_busyMx); s_busy.erase(k); } s_busyCv.notify_all(); } };
+static bool CacheExists(const std::wstring& cpath) { return GetFileAttributesW(cpath.c_str()) != INVALID_FILE_ATTRIBUTES; }
+static ID3DBlob* CacheRead(const std::wstring& cpath) {
+    std::string bin; ID3DBlob* b = nullptr;
+    if (!s_createBlob || !ReadFileA(cpath, bin) || bin.size() < 32 || memcmp(bin.data(), "DXBC", 4) || *(const uint32_t*)(bin.data() + 24) != bin.size()) return nullptr;   // cortado (PC apagada o juego cerrado a la mitad): no sirve
+    if (FAILED(s_createBlob(bin.size(), &b)) || !b) return nullptr;
+    memcpy(b->GetBufferPointer(), bin.data(), bin.size()); return b;
+}
+// quiet: el hilo que prepara la cache no anota errores (los anota el que de verdad usa el shader)
+static ID3DBlob* CompileCached(const std::string& src, const char* name, const char* profile, const std::wstring& cpath, bool quiet, bool count) {
+    if (ID3DBlob* b = CacheRead(cpath)) return b;
+    CompileTurn turn(cpath);
+    if (ID3DBlob* b = CacheRead(cpath)) return b;   // lo termino el otro hilo mientras esperaba
     ID3DBlob *code = nullptr, *err = nullptr;
-    char name[64]; snprintf(name, sizeof(name), "%016llx-%s_replace.txt", (unsigned long long)hash, type);
-    HRESULT hr = s_compile(src.data(), src.size(), name, nullptr, &s_include, "main", profile,
-                           D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
+    HRESULT hr = s_compile(src.data(), src.size(), name, nullptr, &s_include, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
     if (FAILED(hr)) {
-        std::string e = err ? std::string((const char*)err->GetBufferPointer(), err->GetBufferSize()) : "error desconocido";
-        Log("ERROR compilando %s:\n%s", name, e.c_str());
-        { std::lock_guard<std::mutex> lk(g_errMutex); g_compileErrors.push_back(std::string(name) + ": " + e.substr(0, 300)); }
+        if (!quiet) {
+            std::string e = err ? std::string((const char*)err->GetBufferPointer(), err->GetBufferSize()) : "error desconocido";
+            Log("ERROR compilando %s:\n%s", name, e.c_str());
+            { std::lock_guard<std::mutex> lk(g_errMutex); g_compileErrors.push_back(std::string(name) + ": " + e.substr(0, 300)); }
+            if (count) g_failedCount++;
+        }
         if (err) err->Release();
         if (code) code->Release();
-        g_failedCount++;
         return nullptr;
     }
     if (err) err->Release();
     CreateDirectoryW((g_cfg.baseDir + L"shaders\\cache").c_str(), nullptr);
-    HANDLE h = CreateFileW(cpath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (h != INVALID_HANDLE_VALUE) { DWORD wr; WriteFile(h, code->GetBufferPointer(), (DWORD)code->GetBufferSize(), &wr, nullptr); CloseHandle(h); }
+    const std::wstring tmp = cpath + L".tmp"; bool ok = false;   // se escribe aparte y se renombra: nunca queda uno a medias con el nombre bueno
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) { DWORD wr = 0; ok = WriteFile(h, code->GetBufferPointer(), (DWORD)code->GetBufferSize(), &wr, nullptr) && wr == code->GetBufferSize(); CloseHandle(h); }
+    if (!ok || !MoveFileExW(tmp.c_str(), cpath.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
     return code;
+}
+// fuente y archivo de cache de un reemplazo del juego (0 = no esta)
+static uint64_t ReplSource(uint64_t hash, const char* type, std::string& src) {
+    if (!ReadFileA(ShaderPath(hash, type), src)) return 0;
+    uint64_t k = Fnv64(src.data(), src.size()) ^ 0x5045533231465831ULL;
+    if (src.find("#include") != std::string::npos) k ^= IncludesHash(src);
+    return k ? k : 1;
+}
+static ID3DBlob* CompileFile(uint64_t hash, const char* type, const char* profile, uint64_t* keyOut = nullptr) {
+    if (!s_compile) return nullptr;
+    std::string src; const uint64_t k = ReplSource(hash, type, src); if (keyOut) *keyOut = k;
+    if (!k) return nullptr;
+    char name[64]; snprintf(name, sizeof(name), "%016llx-%s_replace.txt", (unsigned long long)hash, type);
+    return CompileCached(src, name, profile, CachePath(hash, type, k), false, true);
 }
 
 // shaders propios por nombre (generadores): shaders\<file>, con #include y cache como los demas
@@ -181,36 +196,96 @@ ID3DBlob* CompileSourceShader(const char* name, const char* src, const char* pro
     if (err) err->Release();
     return code;
 }
+static uint64_t NamedHash(const wchar_t* file) { uint64_t h = 0; for (const wchar_t* p = file; *p; p++) h = h * 31 + *p; return h; }
+static std::wstring NamedCache(const wchar_t* file, const char* profile, const std::string& src) {
+    uint64_t k = Fnv64(src.data(), src.size()) ^ 0x50455346414345ULL;
+    if (src.find("#include") != std::string::npos) k ^= IncludesHash(src);
+    return CachePath(NamedHash(file), profile, k);
+}
 ID3DBlob* CompileNamedShader(const wchar_t* file, const char* profile) {
     if (!s_compile) return nullptr;
     std::string src;
     if (!ReadFileA(g_cfg.baseDir + L"shaders\\" + file, src)) { Log("shader %ls: no encontrado", file); return nullptr; }
-    uint64_t srcHash = Fnv64(src.data(), src.size()) ^ 0x50455346414345ULL;
-    if (src.find("#include") != std::string::npos) srcHash ^= IncludesHash() ^ DirectIncludesHash(src);
-    uint64_t nameHash = 0; for (const wchar_t* p = file; *p; p++) nameHash = nameHash * 31 + *p;
-    std::wstring cpath = CachePath(nameHash, profile, srcHash);
-    {
-        std::string bin;
-        if (s_createBlob && ReadFileA(cpath, bin) && !bin.empty()) {
-            ID3DBlob* b = nullptr;
-            if (SUCCEEDED(s_createBlob(bin.size(), &b)) && b) { memcpy(b->GetBufferPointer(), bin.data(), bin.size()); return b; }
-        }
-    }
-    ID3DBlob *code = nullptr, *err = nullptr;
     char name[96]; snprintf(name, sizeof(name), "%ls", file);
-    HRESULT hr = s_compile(src.data(), src.size(), name, nullptr, &s_include, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-    if (FAILED(hr)) {
-        std::string e = err ? std::string((const char*)err->GetBufferPointer(), err->GetBufferSize()) : "error desconocido";
-        Log("ERROR compilando %s:\n%s", name, e.c_str());
-        { std::lock_guard<std::mutex> lk(g_errMutex); g_compileErrors.push_back(std::string(name) + ": " + e.substr(0, 300)); }
-        if (err) err->Release(); if (code) code->Release();
-        return nullptr;
+    return CompileCached(src, name, profile, NamedCache(file, profile, src), false, false);
+}
+
+// ---------------------------------------------------------------- (22/12 tc7k1c) preparar la cache sin parar el juego
+// Agustin: "evita errores". Al cambiar un shader (o al abrir el juego despues de instalar) todo lo que falta en la cache se compila en hilos
+// aparte de baja prioridad; recien cuando esta completo se cambian los shaders en uso. El juego no espera a nadie.
+struct WarmJob { std::string src, name, profile; std::wstring cpath; };
+static std::atomic<int> s_warmDone{0}, s_warmTotal{0}, s_warmLive{0}; static std::atomic<bool> s_warmBusy{false};
+static std::vector<WarmJob> s_warmJobs; static std::atomic<size_t> s_warmNext{0}; static double s_warmT = 0;
+bool ShaderWarmStatus(int& done, int& total) { done = s_warmDone.load(); total = s_warmTotal.load(); return s_warmBusy.load(); }
+static DWORD WINAPI WarmWorker(LPVOID) {
+    for (;;) {
+        const size_t i = s_warmNext.fetch_add(1); if (i >= s_warmJobs.size()) break;
+        const WarmJob& j = s_warmJobs[i];
+        if (ID3DBlob* b = CompileCached(j.src, j.name.c_str(), j.profile.c_str(), j.cpath, true, false)) b->Release();
+        s_warmDone++;
     }
-    if (err) err->Release();
-    CreateDirectoryW((g_cfg.baseDir + L"shaders\\cache").c_str(), nullptr);
-    HANDLE h = CreateFileW(cpath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (h != INVALID_HANDLE_VALUE) { DWORD wr; WriteFile(h, code->GetBufferPointer(), (DWORD)code->GetBufferSize(), &wr, nullptr); CloseHandle(h); }
-    return code;
+    if (s_warmLive.fetch_sub(1) == 1) {   // el ultimo cierra
+        if (!s_warmJobs.empty()) Log("shaders: %d preparados en segundo plano en %.1f s", (int)s_warmJobs.size(), Now() - s_warmT);
+        s_warmJobs.clear(); s_warmBusy.store(false);
+    }
+    return 0;
+}
+static DWORD WINAPI WarmMain(LPVOID) {   // junta lo que falta (lee la carpeta: por eso tampoco va en el hilo del dibujo) y reparte
+    std::vector<WarmJob> v; WIN32_FIND_DATAW fd; const std::wstring dir = g_cfg.baseDir + L"shaders\\";
+    std::set<std::pair<uint64_t, char>> av; { std::lock_guard<std::mutex> lk(s_availMx); av = s_available; }
+    for (auto& a : av) {
+        const char* t = a.second == 'p' ? "ps" : a.second == 'v' ? "vs" : a.second == 'c' ? "cs" : nullptr; if (!t) continue;
+        WarmJob j; const uint64_t k = ReplSource(a.first, t, j.src); if (!k) continue;
+        j.cpath = CachePath(a.first, t, k); if (CacheExists(j.cpath)) continue;
+        char nm[64]; snprintf(nm, sizeof nm, "%016llx-%s_replace.txt", (unsigned long long)a.first, t); j.name = nm; j.profile = std::string(t) + "_5_0"; v.push_back(std::move(j));
+    }
+    // los que el mod pide por nombre (pes_*_ps.hlsl, la variante del pasto): solo los que ya se usaron alguna vez (hay algo de ellos en la cache)
+    auto named = [&](const std::wstring& n, const std::string& t) {
+        WarmJob j; j.profile = t + "_5_0"; wchar_t pre[64]; swprintf(pre, 64, L"%016llx-%hs_*.cso", (unsigned long long)NamedHash(n.c_str()), j.profile.c_str());
+        WIN32_FIND_DATAW fc; HANDLE hc = FindFirstFileW((dir + L"cache\\" + pre).c_str(), &fc); if (hc == INVALID_HANDLE_VALUE) return; FindClose(hc);
+        if (!ReadFileA(dir + n, j.src)) return;
+        j.cpath = NamedCache(n.c_str(), j.profile.c_str(), j.src); if (CacheExists(j.cpath)) return;
+        for (wchar_t c : n) j.name.push_back((char)c); v.push_back(std::move(j)); };
+    for (const wchar_t* mask : { L"pes_*.hlsl", L"*_replace.txt" }) {
+        HANDLE f = FindFirstFileW((dir + mask).c_str(), &fd); if (f == INVALID_HANDLE_VALUE) continue;
+        do { const std::wstring n = fd.cFileName; std::string t;   // (el comodin de Windows tambien trae .hlsli)
+            if (n.size() > 8 && n.compare(n.size() - 5, 5, L".hlsl") == 0 && n[n.size() - 8] == L'_') { t.push_back((char)n[n.size() - 7]); t.push_back((char)n[n.size() - 6]); }
+            else if (n.size() > 20 && n[16] == L'-') { t.push_back((char)n[17]); t.push_back((char)n[18]); }
+            if (t == "ps" || t == "vs" || t == "gs" || t == "hs" || t == "ds" || t == "cs") named(n, t);
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    std::sort(v.begin(), v.end(), [](const WarmJob& a, const WarmJob& b) { return a.src.size() > b.src.size(); });   // los largos primero
+    const int hw = (int)std::thread::hardware_concurrency(), nt = (std::min)((int)v.size(), (std::clamp)(hw / 2 - 1, 1, 4));
+    s_warmJobs.swap(v); s_warmNext.store(0); s_warmDone.store(0); s_warmTotal.store((int)s_warmJobs.size()); s_warmT = Now();
+    if (!s_warmJobs.empty()) Log("shaders: faltan %d en la cache, se compilan en segundo plano (%d hilos)", (int)s_warmJobs.size(), nt);
+    s_warmLive.store(1);
+    for (int i = 1; i < nt; i++) { s_warmLive++; if (HANDLE h = CreateThread(nullptr, 0, WarmWorker, nullptr, 0, nullptr)) { SetThreadPriority(h, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(h); } else s_warmLive--; }
+    return WarmWorker(nullptr);
+}
+// el paquete trae los shaders ya compilados en un solo archivo (shaders\\cache_lista.bin: "PESC", cantidad, y por cada uno largo del nombre
+// de 16 bits, nombre, tamano de 32 bits, datos). El nombre lleva el hash de la fuente: si la fuente de la PC es otra, ese no se usa. Se reparte y se borra
+static void CacheUnpack() {
+    const std::wstring file = g_cfg.baseDir + L"shaders\\cache_lista.bin"; std::string d; if (!ReadFileA(file, d)) return;
+    size_t p = 8; int n = 0, wr = 0; uint32_t cnt = 0; bool bad = d.size() < 8 || memcmp(d.data(), "PESC", 4); if (!bad) memcpy(&cnt, d.data() + 4, 4);
+    const std::wstring dir = g_cfg.baseDir + L"shaders\\cache\\"; CreateDirectoryW(dir.c_str(), nullptr);
+    for (; !bad && n < (int)cnt; n++) {
+        uint16_t nl = 0; uint32_t sz = 0; if (p + 2 > d.size()) { bad = true; break; } memcpy(&nl, d.data() + p, 2); p += 2;
+        if (nl < 8 || nl > 80 || p + nl + 4 > d.size()) { bad = true; break; }
+        std::wstring nm; for (int i = 0; i < nl; i++) { const char c = d[p + i]; if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') bad = true; nm.push_back((wchar_t)c); } p += nl;
+        memcpy(&sz, d.data() + p, 4); p += 4; if (bad || p + sz > d.size() || nm.compare(nm.size() - 4, 4, L".cso")) { bad = true; break; }
+        if (!CacheExists(dir + nm)) { const std::wstring tmp = dir + nm + L".tmp"; HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE) { DWORD w = 0; const bool ok = WriteFile(h, d.data() + p, sz, &w, nullptr) && w == sz; CloseHandle(h); if (ok && MoveFileExW(tmp.c_str(), (dir + nm).c_str(), MOVEFILE_REPLACE_EXISTING)) wr++; else DeleteFileW(tmp.c_str()); } }
+        p += sz;
+    }
+    Log("shaders ya compilados del paquete: %d, %d nuevos en la cache%s", n, wr, bad ? " (el archivo esta cortado: el resto se compila aca)" : "");
+    DeleteFileW(file.c_str());
+}
+static bool WarmStart() {
+    if (!s_compile || s_warmBusy.exchange(true)) return false;
+    HANDLE h = CreateThread(nullptr, 0, WarmMain, nullptr, 0, nullptr);
+    if (!h) { s_warmBusy.store(false); return false; }
+    SetThreadPriority(h, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(h); return true;
 }
 
 // ---------------------------------------------------------------- tabla de shaders creados por el juego
@@ -709,7 +784,8 @@ static void UploadParams() {
 }
 
 // ---------------------------------------------------------------- estado por contexto
-struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; SpCtx sp; };   // shadowDSV: (27/10 c) el DSV puesto es el shadow map del sol del juego (sombra de la cabeza)   // clothCS: el CS puesto es el simulador del mod de ropa (diagnostico en Dispatch)   // lastHairCB: b11 de la ultima cara dibujada en este contexto (la boca la hereda)
+struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
+   // shadowDSV: (27/10 c) el DSV puesto es el shadow map del sol del juego (sombra de la cabeza)   // clothCS: el CS puesto es el simulador del mod de ropa (diagnostico en Dispatch)   // lastHairCB: b11 de la ultima cara dibujada en este contexto (la boca la hereda)
 static std::unordered_map<ID3D11DeviceContext*, CtxState> s_ctx;
 static std::shared_mutex s_ctxMutex;
 // (14/11 0kygek) ~30 llamadas por dibujo: el ultimo contexto de cada hilo queda en cache (sin candado ni busqueda). Seguro porque
@@ -769,12 +845,12 @@ template<int V> static void STDMETHODCALLTYPE hk_Dispatch(ID3D11DeviceContext* c
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRT(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);
     o_OMSetRT[V](c, n, v, d); MotorDepthDiagRT(n, v, d);
-    Ctx(c).shadowDSV = HeadShadowBind(n, v, d); Ctx(c).gameShadow = HeadShadowIsGameRes(d);
+    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.hsCas = -1; }
 }
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRTU(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d, UINT us, UINT un, ID3D11UnorderedAccessView* const* u, const UINT* ic) { PerfDrawScope pds_(c, false);
     if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);   // solo UAVs: los targets no cambian
     o_OMSetRTU[V](c, n, v, d, us, un, u, ic); if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) MotorDepthDiagRT(n, v, d);
-    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { Ctx(c).shadowDSV = HeadShadowBind(n, v, d); Ctx(c).gameShadow = HeadShadowIsGameRes(d); }
+    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.hsCas = -1; } }
 }
 template<int V> static void STDMETHODCALLTYPE hk_ClearState(ID3D11DeviceContext* c) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 5, 0);
@@ -968,9 +1044,10 @@ template<int V> static void STDMETHODCALLTYPE hk_UpdSub(ID3D11DeviceContext* c, 
 }
 template<int V> static void STDMETHODCALLTYPE hk_ExecCL(ID3D11DeviceContext* c, ID3D11CommandList* l, BOOL r) {
     GrassBaseFlush(c, 4, 0);   // (26/10 g) lo pendiente de este contexto va antes que la lista
-    BodyOnExecute(c, l);
+    BodyOnExecute(c, l); BodyTexOnExecute(c, l);
     GrassOnExecuteCL(c, l);   // (26/10 d) pasto: demora grabacion -> ejecucion, listas anidadas
     GpuShaderProfExec(c, Ctx(c).sp);   // (13/11) perfil por shader: lo que sigue es la lista diferida
+    RtShadowBeforeExec(c, l);   // (22/12 tc7k1c) rayos: si la lista trae la pasada del sol se traza aca, en el mismo cuadro
     const uint64_t pe0 = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0;   // (13/11) rendimiento: CPU del driver al ejecutar la lista
     o_ExecCL[V](c, l, r);
     if (pe0) PerfExecTicks(__rdtsc() - pe0);
@@ -986,7 +1063,8 @@ template<int V> static HRESULT STDMETHODCALLTYPE hk_FinishCL(ID3D11DeviceContext
             Log("FinishCommandList fallo: hr 0x%08x (contexto %p, dispositivo 0x%08x)", (unsigned)hr, (void*)c, (unsigned)rr);
             if (FAILED(rr)) OnDeviceLost((unsigned)rr); }   // (08/11 e) placa reiniciada (TDR): aviso y cierre ordenado
     }
-    if (SUCCEEDED(hr) && l && *l) BodyOnFinish(c, *l);
+    if (SUCCEEDED(hr) && l && *l) { BodyOnFinish(c, *l); BodyTexOnFinish(c, *l); }
+    RtShadowOnFinish(c, (SUCCEEDED(hr) && l) ? *l : nullptr); Ctx(c).hsCas = -1;   // (22/12 tc7k1c) rayos: lo capturado viaja con su lista
     GrassOnFinishCL(c, (SUCCEEDED(hr) && l) ? *l : nullptr);   // (26/10 d) pasto: la grabacion termino (siempre, aunque falle)
     return hr;
 }
@@ -1014,11 +1092,13 @@ static const std::vector<const Rule*>* PairRulesFor(uint64_t h) {   // (20/10) [
     return out.empty() ? nullptr : new std::vector<const Rule*>(std::move(out));
 }
 
-static ID3D11DeviceChild* BuildReplacement(ID3D11Device* dev, uint64_t h, char type) {
-    if (!dev || !g_cfg.optReplace || !s_available.count({h, type})) return nullptr;
+static ID3D11DeviceChild* BuildReplacement(ID3D11Device* dev, uint64_t h, char type, uint64_t* keyOut = nullptr) {
+    if (keyOut) *keyOut = 0;
+    if (!dev || !g_cfg.optReplace) return nullptr;
+    { std::lock_guard<std::mutex> lk(s_availMx); if (!s_available.count({h, type})) return nullptr; }
     const char* t = type == 'p' ? "ps" : type == 'v' ? "vs" : "cs";
     const char* prof = type == 'p' ? "ps_5_0" : type == 'v' ? "vs_5_0" : "cs_5_0";
-    ID3DBlob* b = CompileFile(h, t, prof);
+    ID3DBlob* b = CompileFile(h, t, prof, keyOut);
     if (!b) return nullptr;
     ID3D11DeviceChild* out = nullptr; HRESULT hr = E_FAIL;
     if (type == 'p') hr = o_CreatePS(dev, b->GetBufferPointer(), b->GetBufferSize(), nullptr, (ID3D11PixelShader**)&out);
@@ -1047,7 +1127,7 @@ static void Register(ID3D11Device* dev, void* obj, const void* code, SIZE_T len,
         Log("ropa: simulador del mod de ropa reconocido (%016llx): recibe los parametros de PES21 FX y la tabla de la musculatura", (unsigned long long)e.hash);
     }
     e.code = std::make_shared<std::vector<uint8_t>>((const uint8_t*)code, (const uint8_t*)code + len);
-    e.repl = BuildReplacement(dev, e.hash, type);
+    e.repl = BuildReplacement(dev, e.hash, type, &e.srcKey);
     e.rule = RuleFor(e.hash);
     if (type == 'p') e.pairRules = PairRulesFor(e.hash);
     std::unique_lock<std::shared_mutex> lk(s_shMutex);
@@ -1178,7 +1258,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false, skinThkC = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btSlot = -1, btPart = -1, btMeas = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false, skinThkC = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btPart = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1687,6 +1767,13 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL)) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
     // (15/12 q6o44g) la composicion (619b) lee el mismo buffer en t62 para la oclusion horneada sobre la luz de ambiente de la piel (PesThkOccAmb)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL) { ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
+    // (22/12 tc7k1c) luz de ambiente con rayos (rtshadow.cpp, fila 808) en t65, y la sombra del estadio para el rebote (b10, t38, t39)
+    if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL && !g_cfg.bypass) if (ID3D11ShaderResourceView* av = RtShadowAmbForComp(c)) {
+        Remember(c, d, true, true, 65); c->PSSetShaderResources(65, 1, &av);
+        ID3D11Buffer* rcb = nullptr; ID3D11ShaderResourceView* rv[2] = {}; GrassSunPassGet(&rcb, rv);   // sin datos van vacios: el shader lo ve y no suma rebote
+        Remember(c, d, true, false, 10); c->PSSetConstantBuffers(10, 1, &rcb);
+        for (int i_ = 0; i_ < 2; i_++) { Remember(c, d, true, true, 38 + i_); c->PSSetShaderResources(38 + i_, 1, &rv[i_]); }
+        if (rcb) rcb->Release(); for (auto* x_ : rv) if (x_) x_->Release(); }
     if (ps && ps->hash == 0x63fab7735eee149cULL) MouthCheck(c, ps);
     // (04/11 boca) mascara del interior de la boca: el mismo dibujo se repite despues con el PS de la mascara (MouthMaskReplay)
     if (ps && ps->hash == 0x63fab7735eee149cULL && t_drawKind == 1 && MouthMaskOn()) { d.mouth = true; d.mCnt = t_drawVerts; d.mStart = t_drawStart; d.mBase = t_drawBase; }   // (03/11) la boca tiene sus 4 texturas del mod? (log 'recursos por dibujo')
@@ -1812,13 +1899,13 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     // sin difundir; y se anota el dibujo para repetirlo desplegado en su UV (cuerpos con cuadro) y para medir la distancia del cuerpo.
     // Con cualquier otro VS el PS aa7d recibe "sin cuadro" en b8 (nunca un b8 viejo del juego)
     if (ps && ps->hash == 0xaa7d1833f6a11481ULL && ps->repl && !g_cfg.bypass) {
-        ID3D11Buffer* bcb = nullptr; ID3D11ShaderResourceView* bb = nullptr; ID3D11ShaderResourceView* be = nullptr; int bpart = -1, bmeas = -1, bsl = -1;
-        if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1) { bsl = BodyTexPick(c, t_drawVerts, &bcb, &bb, &be, &bpart, &bmeas); DbgCnt(kDcBodyDraw); if (bsl >= 0) DbgCnt(kDcBodyDrawTex); }
+        ID3D11Buffer* bcb = nullptr; ID3D11ShaderResourceView* bb = nullptr; ID3D11ShaderResourceView* be = nullptr; ID3D11ShaderResourceView* bl = nullptr; int bsl = -1;
+        if (vs && vs->hash == 0x1c02a92ab4ae3362ULL && vs->repl && t_drawKind == 1) { bsl = BodyTexPick(c, t_drawVerts, &bcb, &bb, &be, &bl); DbgCnt(kDcBodyDraw); if (bsl >= 0) DbgCnt(kDcBodyDrawTex); }
         else bcb = BodyTexNoneCB();
         if (bcb) { Remember(c, d, true, false, 8); c->PSSetConstantBuffers(8, 1, &bcb); }
-        if (bsl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &bb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &be); d.btSlot = bsl; d.btPart = bpart; }
-        if (bmeas >= 0) d.btMeas = bmeas;
-        if (bsl >= 0 || bmeas >= 0) { d.btCnt = t_drawVerts; d.btStart = t_drawStart; d.btBase = t_drawBase; }
+        if (bsl >= 0) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &bb); Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &be);
+            Remember(c, d, true, true, 47); c->PSSetShaderResources(47, 1, &bl); Remember(c, d, true, false, 10); BodyTexBones(c, true); d.btPart = bsl; }   // (23/12) lista de cuerpos y huesos de este dibujo
+        if (bsl >= 0) { d.btCnt = t_drawVerts; d.btStart = t_drawStart; d.btBase = t_drawBase; }
         if (bsl >= 0 || BodyTexPartOf(t_drawVerts) >= 0) if ((g_dbgTexReq.load(std::memory_order_relaxed) & 2) && vs && vs->hash == 0x1c02a92ab4ae3362ULL && (g_dbgTexReq.fetch_and(~2) & 2)) DbgTexNote(c, 1, t_drawVerts, ps ? ps->hash : 0, vs->hash);
         // (15/12 tc7k1c, Agustin: "estos sss tienen mapa para el grosor de la piel?") brazos y manos: grosor, curvatura y cavidad horneados
         // (textures\\pes_body_thick_arm.dds) al buffer de grosor de la piel (t62), como la cara (skinthk.cpp)
@@ -1858,7 +1945,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (ID3D11ShaderResourceView* gv = MotorGridCompSRV()) { Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &gv); gv->Release(); }
     // 19/10: SSS separable en pantalla antes de la composicion: la irradiancia (t9) llega ya difundida sobre la piel
     if (ps && (ps->hash == 0x619b86cb5691cdceULL || ps->hash == 0xf807e74d5b900a15ULL) && ps->repl) {
-        int gz_ = GpuZoneBegin(c, kGzSSSS); ID3D11ShaderResourceView* v0_ = SSSSBeforeComposition(c); GpuZoneEnd(c, gz_); if (v0_) DbgCnt(kDcSsss);
+        int gz_ = GpuZoneBegin(c, kGzSSSS); DbgCnt(kDcComp); ID3D11ShaderResourceView* v0_ = SSSSBeforeComposition(c); GpuZoneEnd(c, gz_); if (v0_) DbgCnt(kDcSsss);
         if (ID3D11ShaderResourceView* v = v0_) { Remember(c, d, true, true, 9); c->PSSetShaderResources(9, 1, &v);
             if (ID3D11ShaderResourceView* sp = SSSSSpecSRV()) { Remember(c, d, true, true, 10); c->PSSetShaderResources(10, 1, &sp); } }   // (27/10 b) brillo con la luz de prueba del editor
     }
@@ -1956,7 +2043,9 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if ((kind) == 1 && g_lodAny) { if (!t_lodNoted && !ds.lod.count) { CtxState& cl_ = Ctx(c); LodNoteAnyDraw(c, cl_.vs ? cl_.vs->hash : 0, cl_.ps ? cl_.ps->hash : 0, verts, t_drawStart, t_drawBase, &ds.lod); } t_lodNoted = false; } \
     if ((kind) == 1 && !ds.lod.count && g_caraMallaAny.load(std::memory_order_relaxed) && CaraMallaAnyDraw(c, verts, t_drawStart, t_drawBase, &ds.lod)) ds.hdMesh = true; \
     if ((kind) == 1 && t_grassSub.count) { if (!ds.lod.count) ds.lod = t_grassSub; else t_grassSub.Release(); t_grassSub = LodIA(); } \
-    if (ds.hairTan && !ds.lod.count && !ds.skip && HairOwnOn() && HairOwnArm(c, ds.hCnt, ds.hStart, ds.hBase, ds.hairShell)) { Remember(c, ds, false, false, 12); Remember(c, ds, true, false, 12); ID3D11Buffer* hof_ = HairOwnFlagCB(); c->VSSetConstantBuffers(12, 1, &hof_); c->PSSetConstantBuffers(12, 1, &hof_); r = true; } /* (20/12 q6o44g) pasada propia del pelo: solo el dibujo guardado para repetir lleva la marca b12 (sin parte fina en el G-buffer) */ \
+    if ((kind) == 1 && !ds.skip && !ds.lod.count && HairOwnOn()) { \
+        if (ds.hairTan ? HairLodSkip(c, ds.hCnt, ds.hStart) : HairLodSkipShadow(c, verts, t_drawStart)) ds.skip = true;   /* (22/12 q6o44g) pelo de hebras: de lejos van menos pelos */ \
+        else if (ds.hairTan) { const bool own_ = HairOwnArm(c, ds.hCnt, ds.hStart, ds.hBase, ds.hairShell); if (own_ || HairLodTanda(ds.hCnt) >= 0) { Remember(c, ds, false, false, 12); Remember(c, ds, true, false, 12); ID3D11Buffer* hof_ = HairOwnFlagCB(own_); c->VSSetConstantBuffers(12, 1, &hof_); c->PSSetConstantBuffers(12, 1, &hof_); r = true; } } } /* (20/12 q6o44g) pasada propia del pelo: solo el dibujo guardado para repetir lleva la marca b12 (sin parte fina en el G-buffer) */ \
     if (!ds.skip) { ID3D11Query* oq_ = t_invIdx >= 0 ? DbgInvQBegin(c) : nullptr; const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (oq_) c->End(oq_); if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
     if (ds.ring.overlay && !ds.skip) { RingOverlayBegin(c, ds.ring); call; RingOverlayEnd(c, ds.ring); } \
     { CtxState& cm_ = Ctx(c); if (cm_.ps && (cm_.ps->hash == 0x619b86cb5691cdceULL || cm_.ps->hash == 0xf807e74d5b900a15ULL)) { if (cm_.ps->hash == 0x619b86cb5691cdceULL && !ds.skip) GrassSunVisAfterComposition(c); /* (12/11 23:45) w447: copia de t14 para las hojas */ if (!ds.skip) HairFwdAfterComposition(c); if (!ds.skip) HairOwnReplay<V>(c, cm_.ps->hash == 0xf807e74d5b900a15ULL); if (g_meterHook) { int gz_ = GpuZoneBegin(c, kGzLightMeter); LightMeterAfterComposition(c); GpuZoneEnd(c, gz_); } } } \
@@ -1966,7 +2055,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ds.skinThk && !ds.skip) SkinThkReplay<V>(c, ds); \
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
-    if (ds.btMeas >= 0 && !ds.skip) BodyMeasDraw<V>(c, ds); if (ds.btSlot >= 0 && !ds.skip) BodyTexDraw<V>(c, ds); \
+    if (ds.btPart >= 0 && !ds.skip) BodyTexDraw<V>(c, ds); \
     if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
 // (26/10 g) antes de cada dibujo que no sea de la base de la cancha: la emision pendiente del pasto del mod (ver GrassBaseFlush)
 #define GRASS_FLUSH(c) if (g_grassPendN.load(std::memory_order_relaxed) > 0) { CtxState& cf_ = Ctx(c); GrassBaseFlush(c, 0, cf_.ps ? cf_.ps->hash : 0); }
@@ -2026,61 +2115,70 @@ void ShadowCasterLogPresent() {
         f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23], f[24], f[25], f[26], f[27], f[28], f[29], f[30], f[31],
         f[32], f[33], f[34], f[35], f[36], f[37], f[38], f[39], f[40], f[41], f[42], f[43], f[44], f[45], f[46], f[47]);
 }
-// (19/12 kwjiz1) PUENTE DX12, prueba 1 (rtshadow.cpp, fila 800): el mismo dibujo de la pasada de sombras otra vez, con un GS de salida de
-// vertices armado con el bytecode del VS que esta puesto (passthrough de D3D11) y un b2 propio con m_projectionView = identidad: el VS
-// deja en SV_Position el punto en el MUNDO (ya animado, con viento y ropa) y la salida de vertices lo guarda en el buffer de rayos, en
-// una porcion propia de cada dibujo (sin rasterizar). Solo listas de triangulos (las de 3 puntos de control van como lista; con HS / DS
-// o un GS puesto no se captura). Se saltea el pelo de tarjetas (PS de sombra 213f9f12: daria sombras de placas; queda la del mapa)
-static std::mutex s_rtGsMx; static std::unordered_map<uint64_t, ID3D11GeometryShader*> s_rtGs;   // por hash del VS (+1 si es nuestro reemplazo)
-static ID3D11GeometryShader* RtShadowGSFor(const ShaderEntry* vs) {
-    if (!vs || !g_dev.dev) return nullptr;
+// (19/12 kwjiz1, rehecho 22/12 tc7k1c) PUENTE DX12 (rtshadow.cpp, fila 800): el mismo dibujo de la pasada de sombras otra vez, con un GS que devuelve
+// cada triangulo (ya animado, con viento y ropa) al mundo con el b2 del juego y deja pasar solo los de las personas elegidas (pes_rt_gs.hlsli). Cada
+// 5 cuadros sale tambien el primer triangulo de todos los dibujos, para saber donde esta cada uno. Solo listas de triangulos (las de 3 puntos de
+// control van como lista; con HS / DS o un GS puesto no se captura). Se saltea el pelo: tarjetas (PS de sombra 213f9f12, daria sombras de placas) y hebras
+static std::mutex s_rtGsMx; static std::unordered_map<uint64_t, int> s_rtLay;   // como sale la posicion de cada VS, por hash (+1 si es nuestro reemplazo)
+static int RtShadowLayoutOf(const ShaderEntry* vs) {
+    if (!vs) return -1;
     const bool repl = vs->repl && !g_cfg.bypass;
     const uint64_t key = vs->hash ^ (repl ? 0x9e3779b97f4a7c15ULL : 0);
-    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtGs.find(key); if (it != s_rtGs.end()) return it->second; }
-    ID3D11GeometryShader* gs = nullptr;
-    const D3D11_SO_DECLARATION_ENTRY e = { 0, "SV_Position", 0, 0, 4, 0 }; const UINT stride = 16;
-    HRESULT hr = E_FAIL;
-    if (repl) { if (ID3DBlob* b = CompileFile(vs->hash, "vs", "vs_5_0")) { hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(b->GetBufferPointer(), b->GetBufferSize(), &e, 1, &stride, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &gs); b->Release(); } }
-    else if (vs->code && !vs->code->empty()) hr = g_dev.dev->CreateGeometryShaderWithStreamOutput(vs->code->data(), vs->code->size(), &e, 1, &stride, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &gs);
-    if (FAILED(hr)) gs = nullptr;
-    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtGs.find(key); if (it != s_rtGs.end()) { if (gs) gs->Release(); return it->second; } s_rtGs[key] = gs; }
-    Log("rayos: salida de vertices para el VS %016llx%s: %s (0x%08x)", (unsigned long long)vs->hash, repl ? " (reemplazo)" : "", gs ? "lista" : "NO se pudo (no se captura ese dibujo)", (unsigned)hr);
-    return gs;
+    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtLay.find(key); if (it != s_rtLay.end()) return it->second; }
+    int lay = -1;
+    if (repl) { if (ID3DBlob* b = CompileFile(vs->hash, "vs", "vs_5_0")) { lay = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b->Release(); } }
+    else if (vs->code && !vs->code->empty()) lay = RtShadowLayout(vs->code->data(), vs->code->size());
+    { std::lock_guard<std::mutex> lk(s_rtGsMx); auto it = s_rtLay.find(key); if (it != s_rtLay.end()) return it->second; s_rtLay[key] = lay; }
+    Log("rayos: VS de sombra %016llx%s: %s", (unsigned long long)vs->hash, repl ? " (reemplazo)" : "", lay == 0 ? "solo la posicion" : lay == 1 ? "TEXCOORD0 y la posicion" : "sale de otra forma, no se captura");
+    return lay;
 }
-template<int V, class F> static void RtShadowCapture(ID3D11DeviceContext* c, UINT perInst, UINT inst, F draw) {
+// (22/12) malla de hebras: la que ya paso por el G-buffer, y tambien por su tamano (1024 k + 256 + tanda triangulos). Con el jugador fuera de cuadro sus
+// hebras hacen sombra igual y nunca se anotaron: 2.8 millones de triangulos por cuadro entraban como si fueran cuerpo (partido 20:48)
+static bool RtStrandMesh(ID3D11DeviceContext* c, UINT cnt, UINT start) {
+    return HeadStrandKnown(c, cnt, start) || (cnt >= 15000 && HairLodTanda(cnt) >= 0 && g_hairStrandFrame.load(std::memory_order_relaxed) >= 0);
+}
+template<int V, class F> static void RtShadowTry(ID3D11DeviceContext* c, bool indexed, UINT perInst, UINT inst, UINT start, INT base, F draw) {   // draw(indices, instancias)
     if (!RtShadowCaptureOn()) return;
     CtxState& cs = Ctx(c);
-    if (!cs.vs || (cs.ps && cs.ps->hash == 0x213f9f126b6af9c4ULL)) { RtShadowNoteSkip(0); return; }
+    if (!cs.vs || (cs.ps && cs.ps->hash == 0x213f9f126b6af9c4ULL) || (indexed && RtStrandMesh(c, perInst, start))) { RtShadowNoteSkip(0); return; }
+    int cas = -1; { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT n = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&n, vp);
+      if (n >= 1 && vp[0].TopLeftX < 0.5f && vp[0].Height >= 16.0f) cas = (int)(vp[0].TopLeftY / vp[0].Height + 0.5f); if (cas < 0 || cas > 2) return; }   // las 3 cascadas van apiladas en vertical
     D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo);
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST && topo != D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST) { RtShadowNoteSkip(1); return; }
     { ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
       const bool busy = hs || g0; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { RtShadowNoteSkip(2); return; } }
     const UINT outV = (perInst / 3) * 3 * (inst ? inst : 1); if (!outV) return;
-    ID3D11GeometryShader* gs = RtShadowGSFor(cs.vs); if (!gs) { RtShadowNoteSkip(3); return; }
-    ID3D11Buffer* so = nullptr; ID3D11Buffer* cb = nullptr; UINT off = 0;
-    if (!RtShadowAlloc(outV, &so, &off, &cb)) return;
-    ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
+    const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { RtShadowNoteSkip(3); return; }
+    // clave del MODELO: sus indices (o vertices). Sin los huesos: el juego los pone cada cuadro en otro buffer (partido 22/12 19:28)
+    uint64_t key = 0; { ID3D11Buffer* b = nullptr; UINT o = 0, st = 0; DXGI_FORMAT f; if (indexed) c->IAGetIndexBuffer(&b, &f, &o); else c->IAGetVertexBuffers(0, 1, &b, &st, &o);
+      auto mix = [&](uint64_t x) { key = (key ^ x) * 0x9E3779B97F4A7C15ull; key ^= key >> 29; };
+      mix((uint64_t)(uintptr_t)b); if (b) b->Release(); mix(((uint64_t)perInst << 32) | (start + o)); mix((uint64_t)(uint32_t)base); }
+    RtTake t; const int what = RtShadowWant(c, key, cas, outV, lay, t);
+    if (!what) return;
     ID3D11DomainShader* oldDS = nullptr; c->DSGetShader(&oldDS, nullptr, nullptr);
-    c->GSSetShader(gs, nullptr, 0); if (oldDS) c->DSSetShader(nullptr, nullptr, 0);
+    if (oldDS) c->DSSetShader(nullptr, nullptr, 0);
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    c->VSSetConstantBuffers(2, 1, &cb);
-    c->SOSetTargets(1, &so, &off);
-    draw();
+    if (what & 1) { const UINT add = (UINT)-1; c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &add); draw((perInst / 3) * 3, inst ? inst : 1); }   // -1 = sigue donde quedo
+    if (what & 2) { c->GSSetShader(t.gsP, nullptr, 0); c->SOSetTargets(1, &t.probe, &t.off); draw(3u, 1u); }
     { ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); }
     c->GSSetShader(nullptr, nullptr, 0); if (oldDS) { c->DSSetShader(oldDS, nullptr, 0); oldDS->Release(); }
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(topo);
-    c->VSSetConstantBuffers(2, 1, &oldB2); if (oldB2) oldB2->Release();
 }
-template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1) {
+template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1, UINT rtStart = 0) {
     if (g_cfg.live[309][0] < 0.5f) return;   // (31/10) x309 = 0: la DLL tampoco repite dibujos (antes solo el shader dejaba de leer el atlas)
     int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV();
     if (n <= 0 || !dsv) return;
     // (03/12 sombra por personaje) cada caja repite los dibujos de SU cascada (antes siempre la 0); si ninguna caja usa esta, nada
     const int cas = HeadShadowCascadeProbe(c, gameDSV, kind);
     if (cas < 0 || !(HeadShadowCascadeMask() & (1 << cas))) return;
-    if (rtA) RtShadowCapture<V>(c, rtA, rtInst, draw);   // (19/12 kwjiz1) puente DX12: triangulos de los jugadores cercanos para los rayos
+    // (22/12 q6o44g) el pelo de hebras (1,1 millones de triangulos) solo se repite en las cajas donde puede estar su cabeza
+    int boxes = 15; const bool strand = kind == 1 && HeadStrandKnown(c, rtA, rtStart);
+    if (strand) { boxes = HeadStrandMask(); bool some = false; for (int i = 0; i < 4 && i < n; i++) if ((boxes & (1 << i)) && HeadShadowSlotCascade(i) == cas) some = true; if (!some) return; }
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
     ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
+    // (22/12 tc7k1c) cuerpo, ropa y botines: su VS pasa por la vista de la luz; b2 del atlas armado en la placa, una vez por cascada y lista
+    CtxState& cs = Ctx(c); bool world = false;
+    if (cs.vs && HeadShadowTwoStepVS(cs.vs->hash)) { if (cs.hsCas != cas || cs.hsB2 != oldB2) { cs.hsCas = cas; cs.hsB2 = oldB2; cs.hsWorld = HeadShadowBuildWorld(c, cas); } world = cs.hsWorld; }
     D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
     D3D11_RECT scs[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nsc = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetScissorRects(&nsc, scs);
     ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);
@@ -2088,8 +2186,8 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
     o_OMSetRT[V](c, 0, nullptr, dsv);
     int drawn = 0;
     for (int i = 0; i < 4 && i < n; i++) {
-        if (HeadShadowSlotCascade(i) != cas) continue;
-        ID3D11Buffer* cb = HeadShadowCB(i); if (!cb) continue;
+        if (HeadShadowSlotCascade(i) != cas || !(boxes & (1 << i))) continue;
+        ID3D11Buffer* cb = world ? HeadShadowCBWorld(i) : HeadShadowCB(i); if (!cb) continue;
         drawn++;
         D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
         D3D11_RECT rc{ (LONG)vp.TopLeftX, (LONG)vp.TopLeftY, (LONG)(vp.TopLeftX + vp.Width), (LONG)(vp.TopLeftY + vp.Height) };
@@ -2097,7 +2195,7 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
         c->VSSetConstantBuffers(2, 1, &cb);
         draw();
     }
-    g_headShadowReplays.fetch_add(drawn, std::memory_order_relaxed); DbgCnt(kDcHsReplay, (unsigned)std::max(0, (int)drawn));
+    g_headShadowReplays.fetch_add(drawn, std::memory_order_relaxed); DbgCnt(kDcHsReplay, (unsigned)std::max(0, (int)drawn)); if (world) DbgCnt(kDcHsBody, (unsigned)drawn);
     o_OMSetRT[V](c, 8, rt, oldDsv);
     c->VSSetConstantBuffers(2, 1, &oldB2);
     if (nvp) c->RSSetViewports(nvp, vps); if (nsc) c->RSSetScissorRects(nsc, scs);
@@ -2115,12 +2213,7 @@ template<int V> static void SkinTexDraw(ID3D11DeviceContext* c, DrawScope& ds) {
 // (15/12 tc7k1c) SSS en la textura del cuerpo: el mismo dibujo de la piel del cuerpo, desplegado en su UV (cuerpos con cuadro) y la medida
 // de su distancia a la camara (todos los cuerpos, una vez por cuadro)
 template<int V> static void BodyTexDraw(ID3D11DeviceContext* c, DrawScope& ds) {
-    if (!BodyTexBegin(c, ds.btSlot, ds.btPart)) return;
-    if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.btCnt, ds.btStart, ds.btBase);
-    SkinTexEnd(c);
-}
-template<int V> static void BodyMeasDraw(ID3D11DeviceContext* c, DrawScope& ds) {
-    if (!BodyTexMeasureBegin(c, ds.btMeas)) return;
+    if (!BodyTexBegin(c, ds.btPart)) return;
     if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.btCnt, ds.btStart, ds.btBase);
     SkinTexEnd(c);
 }
@@ -2199,6 +2292,8 @@ template<int V> static void HairDomReplay(ID3D11DeviceContext* c, DrawScope& ds)
     ID3D11RenderTargetView* drt = HeadHairDomRTV(); ID3D11BlendState* dbs = HeadHairDomBlend();
     if (!dps || !adSRV || !drt || !dbs) return;
     if (!HairStrandIsModel(c, ds.hCnt)) return;
+    HeadStrandNote(c, ds.hCnt, ds.hStart); const int boxes = HeadStrandMask();   // (22/12 q6o44g) solo las cajas que pueden tener esta cabeza
+    if (!(boxes & ((1 << n) - 1))) return;
     ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
     UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
     ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
@@ -2218,6 +2313,7 @@ template<int V> static void HairDomReplay(ID3D11DeviceContext* c, DrawScope& ds)
     static std::atomic<int> s_logged{0};
     if (s_logged.fetch_add(1) < 1) Log("pelo con hebras: dibujo en el mapa de opacidad de 4 capas (%d cajas, %u indices)", n, ds.hCnt);
     for (int i = 0; i < n; i++) {
+        if (!(boxes & (1 << i))) continue;
         ID3D11Buffer* cb = HeadHairDomCB(i); if (!cb) continue;
         D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
         vp.TopLeftX *= 0.5f; vp.TopLeftY *= 0.5f; vp.Width *= 0.5f; vp.Height *= 0.5f;   // el mapa es la mitad del atlas
@@ -2280,6 +2376,7 @@ template<int V> static void HairGeoReplay(ID3D11DeviceContext* c, DrawScope& ds)
       UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) { nrt = i + 1; rt[i]->Release(); }
       const bool ok = dsv && nrt >= 3; if (dsv) dsv->Release();
       if (!ok) return; }   // solo en el G-buffer
+    if (HairStrandOwnsMesh(c, ds.hCnt)) return;   // (22/12) el modelo ya trae sus hebras: no se le agregan las de las tarjetas
     if (!HairGeoBegin(c)) return;
     if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, ds.hCnt, ds.hStart, ds.hBase);
     HairGeoDrawn(c);   // (14/12) cierra el contador de la placa: solo los pelos
@@ -2487,11 +2584,12 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
       if (gvs && gvs->hash == 0x1c02a92ab4ae3362ULL) BodyOnDraw(c, a, b, d);   // (25/10) piel del cuerpo -> la ropa choca con ella (es fisica: no depende de "Ver original")
       else if (cg.ps && ShirtPSKind(cg.ps->hash) >= 0 && g_cfg.live[327][3] > 0.5f) BodyOnDraw(c, a, b, d, 1);   // (27/10 d) camiseta: medicion contra el torso
       if (g_autoDumpAny) InspectAutoDump(c, cg.ps); }
+    { CtxState& cr_ = Ctx(c); if ((cr_.vs && cr_.vs->hash == 0x1c02a92ab4ae3362ULL) || (cr_.ps && (cr_.ps->hash == 0x5e92f2343848915aULL || cr_.ps->hash == 0xc9564b9b155f0a49ULL))) RtShadowNoteScene(c); }   // (22/12 tc7k1c) rayos: camara de este cuadro
     t_drawStart = b; t_drawBase = d;
     GrassStScope gst; GrassGameStates(c, gst);   // (26/10 g) solo el pasto del juego del G-buffer (lo marca GrassOnDraw)
     FX_DRAW(a, 1, 1, (ds.lod.count ? LodDrawSub<V>(c, ds) : o_DrawIdx[V](c, a, b, d)))
     GrassGameStatesRestore(c, gst);
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1); }   // (27/10 c) sombra de la cabeza
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
     // (25/10) pasto v3: al terminar la base de la cancha (PS 5e92 / c956, existe en todas las camaras) se emite el pasto del mod
     { CtxState& cb_ = Ctx(c); if (cb_.ps && (cb_.ps->hash == 0x5e92f2343848915aULL || cb_.ps->hash == 0xc9564b9b155f0a49ULL)) GrassOnBaseDraw(c); }
     // (08/11 c) x393: pasto del mod en el editor, despues de la cara (estado ya devuelto). (08/11 j, Agustin: "el pasto parpadea")
@@ -2499,13 +2597,13 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     // de cuadro o en otra pasada) el pasto no se emitia ese cuadro y parpadeaba; el primero de los dos por cuadro emite.
     { CtxState& ce_ = Ctx(c); if (!ds.faceId.empty() || (ce_.vs && ce_.vs->hash == 0x1c02a92ab4ae3362ULL)) GrassEditorAfterFace(c); } }
 template<int V> static void STDMETHODCALLTYPE hk_Draw(ID3D11DeviceContext* c, UINT a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 0, 1, o_Draw[V](c, a, b))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
 // (25/10) dibujo indirecto (pasto v3): pasa por BeforeDraw como cualquier dibujo (reglas, t120); vertices e instancias desconocidos
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInstInd(ID3D11DeviceContext* c, ID3D11Buffer* a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(0, 3, 0, o_DrawIdxInstInd[V](c, a, b)) }
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, INT e, UINT f) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 3, b, o_DrawIdxInst[V](c, a, b, d, e, f))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
 template<int V> static void STDMETHODCALLTYPE hk_DrawInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, UINT e) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 2, b, o_DrawInst[V](c, a, b, d, e))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
 
 // ---------------------------------------------------------------- instalacion sobre vtables
 static std::set<void*> s_hookedFns;
@@ -2976,11 +3074,11 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
     SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
-    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: trazado pendiente (cuadro anterior), fila 801 ANTES de subir t120
+    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
-    WatchShaderFolder();
+    WatchShaderFolder(); ReloadPump();
     PollMatch();
     CatalogPresent();
     LodPresent();
@@ -3001,6 +3099,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     if (!SuperShotBusy()) AutoCapturePresent(s_frameTex);   // durante la foto en 2K no: la serie A/B cambia opciones
     PanelPresent(s_frameTex);   // (08/11) panel en vivo: recargas pedidas por HTTP y capturas (panel.cpp)
     FisicoCapturePresent(s_frameTex);   // (26/10 c) paginas del menu Fisico
+    RevisionPresent(s_frameTex);   // (22/12 tc7k1c) revision de sistemas (2 s) y prueba de una tarjeta (revision.cpp)
     DebugVistaPresent(s_frameTex);   // (14/12 tc7k1c) vistas de depuracion con texto: lee el cuadro para el % de pantalla de cada color (debugvista.cpp)
     PruebaPresent(sc, s_frameTex); PruebaFotoPresent(s_frameTex);   // (30/11 sg9jj5) prueba completa y foto con datos (pruebacompleta.cpp)
     MenuTestPresent(sc, s_frameTex);   // (08/11) prueba automatica v2: mide, fotografia y escribe PES21FX/diagnostico/<fecha>/ (OJO: nunca terminar un comentario // con barra invertida: continua la linea y se come la siguiente)
@@ -3063,11 +3162,20 @@ void WatchShaderFolder() {
     }
     if (sig == 0) return;
     if (lastSig == 0) { lastSig = sig; return; }
-    if (sig != lastSig) { lastSig = sig; Log("cambio en la carpeta de shaders: recargando"); ReloadShaders(); }
+    if (sig != lastSig) { lastSig = sig; Log("cambio en la carpeta de shaders: se prepara en segundo plano y despues se recarga"); ReloadShaders(); }
 }
 
+// (22/12 tc7k1c) pedir la recarga: las reglas y la lista de archivos cambian ya; los shaders, cuando la cache esta lista (ReloadPump, en el
+// Present). Antes se compilaba todo aca adentro con la tabla bloqueada: 87 shaders = juego congelado (22/12 17:53 y 18:30)
+static int s_reload = 0;   // 0 nada, 1 falta preparar, 2 preparando, 3 preparando y volvio a cambiar
 void ReloadShaders() {
     ScanShaderFolder();
+    { std::unique_lock<std::shared_mutex> lk(s_shMutex);
+      for (auto& kv : s_shaders) { ShaderEntry& e = kv.second; e.rule = RuleFor(e.hash); e.pairRules = (e.type == 'p') ? PairRulesFor(e.hash) : nullptr; } }
+    s_reload = s_reload == 2 || s_reload == 3 ? 3 : 1;
+}
+static void ReloadApply() {
+    const double t0 = Now();
     FaceGenReloadShaders();
     SSSSReloadShaders();
     MouthMaskReloadShaders();
@@ -3080,21 +3188,39 @@ void ReloadShaders() {
     FaceTessReloadShaders();
     GlassReloadShaders();
     RingReloadShaders();
+    HairSimReload();
     SSGIReloadShaders();
     BodyReloadShaders();
-    std::unique_lock<std::shared_mutex> lk(s_shMutex);
-    int n = 0;
     { std::lock_guard<std::mutex> lk2(g_errMutex); g_compileErrors.clear(); }
-    g_failedCount = 0; g_replacedCount = 0;
-    for (auto& kv : s_shaders) {
-        ShaderEntry& e = kv.second;
-        ID3D11DeviceChild* nr = BuildReplacement(e.dev, e.hash, e.type);
-        if (e.repl) { std::lock_guard<std::mutex> lk3(s_releaseMutex); s_deferredRelease.push_back(e.repl); s_replToObj.erase(e.repl); }
-        e.repl = nr; if (nr) { n++; s_replToObj[nr] = kv.first; }
-        e.rule = RuleFor(e.hash);
-        e.pairRules = (e.type == 'p') ? PairRulesFor(e.hash) : nullptr;
+    g_failedCount = 0;
+    // los que cambiaron de verdad se crean sin bloquear la tabla (los hilos de dibujo la leen en cada shader que pone el juego)
+    struct W { void* obj; uint64_t hash; char type; ID3D11Device* dev; uint64_t key; ID3D11DeviceChild* nr; };
+    std::vector<W> w; int keep = 0;
+    { std::shared_lock<std::shared_mutex> lk(s_shMutex); for (auto& kv : s_shaders) { const ShaderEntry& e = kv.second; w.push_back({ kv.first, e.hash, e.type, e.dev, e.repl ? e.srcKey : 0, nullptr }); } }
+    for (auto it = w.begin(); it != w.end();) {
+        bool there = g_cfg.optReplace; if (there) { std::lock_guard<std::mutex> lk(s_availMx); there = s_available.count({ it->hash, it->type }) > 0; }
+        const uint64_t was = it->key;
+        if (!there) { if (!was) { it = w.erase(it); continue; } it->key = 0; ++it; continue; }
+        std::string src; const uint64_t k = ReplSource(it->hash, it->type == 'p' ? "ps" : it->type == 'v' ? "vs" : "cs", src);
+        if (was && k == was) { keep++; it = w.erase(it); continue; }   // el mismo archivo: queda el que esta
+        it->nr = BuildReplacement(it->dev, it->hash, it->type, &it->key); ++it;
     }
-    Log("recarga: %d shaders propios", n);
+    int n = 0;
+    { std::unique_lock<std::shared_mutex> lk(s_shMutex);
+      for (auto& x : w) {
+          auto it = s_shaders.find(x.obj);
+          if (it == s_shaders.end() || it->second.hash != x.hash) { if (x.nr) { std::lock_guard<std::mutex> lk3(s_releaseMutex); s_deferredRelease.push_back(x.nr); } continue; }
+          ShaderEntry& e = it->second;
+          if (e.repl) { std::lock_guard<std::mutex> lk3(s_releaseMutex); s_deferredRelease.push_back(e.repl); s_replToObj.erase(e.repl); }
+          e.repl = x.nr; e.srcKey = x.nr ? x.key : 0; if (x.nr) { n++; s_replToObj[x.nr] = x.obj; }
+      }
+      int act = 0; for (auto& kv : s_shaders) if (kv.second.repl) act++; g_replacedCount = act; }
+    Log("recarga: %d shaders cambiados, %d iguales, %.2f s", n, keep, Now() - t0);
+}
+static void ReloadPump() {   // un paso por cuadro
+    if (!s_reload || s_warmBusy.load()) return;
+    if (s_reload == 1 || s_reload == 3) { if (WarmStart()) s_reload = 2; else if (!s_warmBusy.load()) { s_reload = 0; ReloadApply(); } return; }
+    s_reload = 0; ReloadApply();
 }
 
 // ---------------------------------------------------------------- arranque
@@ -3108,6 +3234,8 @@ bool InstallHooks() {
     if (comp) GetModuleFileNameW(comp, cpath, MAX_PATH);
     Log("compilador de shaders: %ls", s_compile ? cpath : L"NO ENCONTRADO");
     ScanShaderFolder();
+    if (s_compile) CacheUnpack();
+    WarmStart();   // (22/12 tc7k1c) lo que falte en la cache (despues de instalar) se adelanta en hilos aparte mientras el juego arranca
     if (MH_Initialize() != MH_OK) { Log("MinHook no inicio"); return false; }
     KeyBlockInstall();   // (31/10) teclas del juego bloqueadas mientras se escribe en el menu
     ExePatchInstall();   // (20/10) parches en memoria del motor (antes de que el juego lea su configuracion grafica)

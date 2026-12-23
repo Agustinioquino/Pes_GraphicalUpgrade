@@ -53,6 +53,11 @@ void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs, int btn) {  
     s_injDirs.store(dirs & 15); s_injBtn.store(btn & 0xF3F0); s_injOn.store(lx != 0.0f || ly != 0.0f || rx != 0.0f || ry != 0.0f || (dirs & 15) != 0 || (btn & 0xF3F0) != 0);
 }
 void KeyInjectOff() { KeyInjectSet(0, 0, 0, 0, 0, 0); }
+// (23/12, Agustin: "revisa que mueva correctamente la camara") tres pruebas apretaron teclas y la camara no se movio ni un centimetro (0.00 m) sin que
+// nada lo dijera. Cuantas veces leyo el juego cada entrada MIENTRAS habia algo inyectado: si todas dan 0, el juego lee por otro lado
+static std::atomic<unsigned> s_rd[4];   // 0 GetAsyncKeyState / GetKeyState / GetKeyboardState, 1 DirectInput estado, 2 DirectInput buffer, 3 XInput
+static void Rd(int i) { if (s_injOn.load(std::memory_order_relaxed)) s_rd[i].fetch_add(1, std::memory_order_relaxed); }
+void KeyInjectReads(unsigned out[4]) { for (int i = 0; i < 4; i++) out[i] = s_rd[i].load(); }
 static bool InjVk(int vk) { if (!s_injOn.load(std::memory_order_relaxed)) return false; const int d = s_injDirs.load(std::memory_order_relaxed);
     return (vk == VK_UP && (d & 1)) || (vk == VK_DOWN && (d & 2)) || (vk == VK_LEFT && (d & 4)) || (vk == VK_RIGHT && (d & 8)); }
 static SHORT AddAx(SHORT v, int add) { return (SHORT)std::clamp((int)v + add, -32767, 32767); }
@@ -70,7 +75,9 @@ static PFN_GAKS o_GetAsyncKeyState = nullptr;
 static PFN_GKS o_GetKeyState = nullptr;
 static PFN_GKBS o_GetKeyboardState = nullptr;
 
+static bool ArrowVk(int vk) { return vk >= VK_LEFT && vk <= VK_DOWN; }
 static SHORT WINAPI hk_GetAsyncKeyState(int vk) {
+    if (ArrowVk(vk) && !FromSelf(_ReturnAddress())) Rd(0);
     if (g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && vk != g_cfg.menuKey) {
         o_GetAsyncKeyState(vk);   // consume el bit de "se apreto desde la ultima consulta"
         Hit(2); return InjVk(vk) ? (SHORT)0x8000 : 0;
@@ -79,12 +86,14 @@ static SHORT WINAPI hk_GetAsyncKeyState(int vk) {
     return o_GetAsyncKeyState(vk);
 }
 static SHORT WINAPI hk_GetKeyState(int vk) {
+    if (ArrowVk(vk) && !FromSelf(_ReturnAddress())) Rd(0);
     if (g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && vk != g_cfg.menuKey) { Hit(3); return InjVk(vk) ? (SHORT)0x8000 : 0; }
     if (InjVk(vk) && !FromSelf(_ReturnAddress())) return (SHORT)0x8000;
     return o_GetKeyState(vk);
 }
 static BOOL WINAPI hk_GetKeyboardState(PBYTE k) {
     const BOOL r = o_GetKeyboardState(k);
+    if (!FromSelf(_ReturnAddress())) Rd(0);
     if (r && k && g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) { memset(k, 0, 256); Hit(4); }
     if (r && k && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) { const int vks[4] = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT }; for (int v : vks) if (InjVk(v)) k[v] |= 0x80; }
     return r;
@@ -128,6 +137,7 @@ static void JoyBlock(IDirectInputDevice8W* d, DWORD cb, void* data) {
 }
 template<int W> static HRESULT STDMETHODCALLTYPE hk_GDS(IDirectInputDevice8W* d, DWORD cb, LPVOID data) {
     const HRESULT hr = o_GDS[W](d, cb, data);
+    if (cb == 256 && !FromSelf(_ReturnAddress())) Rd(1);
     if (SUCCEEDED(hr) && data && cb == 256 && g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) { memset(data, 0, cb); Hit(0); }
     else if (SUCCEEDED(hr) && data && (cb == sizeof(DIJOYSTATE) || cb == sizeof(DIJOYSTATE2)) && !FromSelf(_ReturnAddress()) && !MvPadPolling() && IsPad(d)) JoyBlock(d, cb, data);
     if (SUCCEEDED(hr) && data && cb == 256 && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {   // (20/12) flechas inyectadas
@@ -137,9 +147,29 @@ template<int W> static HRESULT STDMETHODCALLTYPE hk_GDS(IDirectInputDevice8W* d,
 }
 template<int W> static HRESULT STDMETHODCALLTYPE hk_GDD(IDirectInputDevice8W* d, DWORD cb, LPDIDEVICEOBJECTDATA od, LPDWORD n, DWORD fl) {
     const HRESULT hr = o_GDD[W](d, cb, od, n, fl);   // se vacia el buffer igual: al cerrar el menu no llegan las teclas viejas
+    if (s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && IsKeyboard(d)) Rd(2);
     if (SUCCEEDED(hr) && n && g_blockGameKeys.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && IsKeyboard(d)) { *n = 0; Hit(1); }
     else if (SUCCEEDED(hr) && n && *n && g_blockGamePad.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress()) && !MvPadPolling() && IsPad(d)) { *n = 0; Hit(6); }
     return hr;
+}
+
+// (22/12, Agustin: "el modo ventana a pantalla completa no me deja cambiar de ventana con alt tab") el juego pide el teclado de
+// DirectInput EXCLUSIVO + de adelante (FUN_141b623e0 -> SetCooperativeLevel con el valor de FUN_141b618f0: +0x1c = 6 =
+// DISCL_EXCLUSIVE | DISCL_FOREGROUND). Con el teclado exclusivo Windows no atiende Alt+Tab mientras el juego tiene el foco. Con la
+// ventana sin bordes (ventana_sin_bordes = 1) se le cambia el pedido a NO exclusivo + de adelante: el juego lee las mismas teclas
+// mientras esta adelante y Alt+Tab / la tecla Windows vuelven a andar. El mouse y los mandos quedan como los pide el juego.
+typedef HRESULT(STDMETHODCALLTYPE* PFN_SCL)(IDirectInputDevice8W*, HWND, DWORD);
+static PFN_SCL o_SCL[2] = {};
+template<int W> static HRESULT STDMETHODCALLTYPE hk_SCL(IDirectInputDevice8W* d, HWND h, DWORD fl) {
+    if (g_cfg.borderless && (fl & DISCL_EXCLUSIVE) && !FromSelf(_ReturnAddress()) && IsKeyboard(d)) {
+        const DWORD nf = (fl & ~(DWORD)(DISCL_EXCLUSIVE | DISCL_NOWINKEY)) | DISCL_NONEXCLUSIVE;
+        const HRESULT hr = o_SCL[W](d, h, nf);
+        static std::atomic<int> s_n{0};
+        if (s_n.fetch_add(1) < 4) Log("teclado: el juego pidio el teclado exclusivo (%lX); con la ventana sin bordes queda no exclusivo (%lX) para que ande Alt+Tab: %s",
+                                      fl, nf, SUCCEEDED(hr) ? "ok" : "fallo, se deja el pedido del juego");
+        if (SUCCEEDED(hr)) return hr;
+    }
+    return o_SCL[W](d, h, fl);
 }
 
 static void HookFn(void* target, void* detour, void** orig, const char* name) {
@@ -164,6 +194,8 @@ static void HookDirectInput() {
             void** vt = *(void***)dev;   // 9 = GetDeviceState, 10 = GetDeviceData
             if (w) { HookFn(vt[9], (void*)&hk_GDS<1>, (void**)&o_GDS[1], "GetDeviceState W"); HookFn(vt[10], (void*)&hk_GDD<1>, (void**)&o_GDD[1], "GetDeviceData W"); }
             else   { HookFn(vt[9], (void*)&hk_GDS<0>, (void**)&o_GDS[0], "GetDeviceState A"); HookFn(vt[10], (void*)&hk_GDD<0>, (void**)&o_GDD[0], "GetDeviceData A"); }
+            if (w) HookFn(vt[13], (void*)&hk_SCL<1>, (void**)&o_SCL[1], "SetCooperativeLevel W");   // 13 = SetCooperativeLevel (22/12 Alt+Tab)
+            else   HookFn(vt[13], (void*)&hk_SCL<0>, (void**)&o_SCL[0], "SetCooperativeLevel A");
             dev->Release();
         }
         dinput->Release();
@@ -171,15 +203,17 @@ static void HookDirectInput() {
     // A y W pueden compartir la misma funcion: entonces queda enganchada una vez (detour del A) y el W no se usa
     if (!o_GDS[1]) o_GDS[1] = o_GDS[0];
     if (!o_GDD[1]) o_GDD[1] = o_GDD[0];
+    if (!o_SCL[1]) o_SCL[1] = o_SCL[0];
 }
 
 // XInput: estado del mando quieto (conectado) con el numero de paquete propio, que cambia una vez al bloquear y otra al soltar
 struct XGamepadB { WORD wButtons; BYTE bLeftTrigger, bRightTrigger; SHORT sThumbLX, sThumbLY, sThumbRX, sThumbRY; };
 struct XStateB { DWORD dwPacketNumber; XGamepadB Gamepad; };
 typedef DWORD(WINAPI* PFN_XGS)(DWORD, XStateB*);
-static PFN_XGS o_XGS[4] = {};
+static constexpr int kXgsN = 8; static PFN_XGS o_XGS[kXgsN] = {};
 template<int I> static DWORD WINAPI hk_XGS(DWORD user, XStateB* st) {
     DWORD r = o_XGS[I](user, st);
+    if (user == 0 && !FromSelf(_ReturnAddress())) Rd(3);
     if (st && user == 0 && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {   // (20/12) analogicos y cruceta inyectados (prueba Debug)
         if (r != 0) { memset(st, 0, sizeof(*st)); r = 0; }
         st->Gamepad.sThumbLX = AddAx(st->Gamepad.sThumbLX, s_injAx[0].load()); st->Gamepad.sThumbLY = AddAx(st->Gamepad.sThumbLY, s_injAx[1].load());
@@ -195,22 +229,27 @@ template<int I> static DWORD WINAPI hk_XGS(DWORD user, XStateB* st) {
     }
     return r;
 }
+// (23/12) los modulos quedan FIJOS en memoria (PIN): si el juego o Steam soltaban la DLL de XInput y la volvian a cargar, el enganche se perdia y
+// el bloqueo del mando y las teclas de las pruebas dejaban de llegar sin aviso (causa probable de las pruebas con 0.00 m de movimiento). Se puede
+// llamar otra vez (KeyInjectRescan, al empezar una prueba): engancha las que se cargaron despues
 static void HookXInput() {
     const wchar_t* dlls[3] = { L"xinput1_3.dll", L"xinput1_4.dll", L"xinput9_1_0.dll" };
-    void* seen[4] = {}; int n = 0;
+    static void* seen[kXgsN] = {}; static int n = 0; const int n0 = n;
+    static void* const det[kXgsN] = { (void*)&hk_XGS<0>, (void*)&hk_XGS<1>, (void*)&hk_XGS<2>, (void*)&hk_XGS<3>, (void*)&hk_XGS<4>, (void*)&hk_XGS<5>, (void*)&hk_XGS<6>, (void*)&hk_XGS<7> };
     for (int i = 0; i < 3; i++) {
         HMODULE m = GetModuleHandleW(dlls[i]); if (!m && i == 0) m = LoadLibraryW(dlls[i]);   // la del juego (importada): se carga igual
         if (!m) continue;
-        for (int ord = 0; ord < 2 && n < 4; ord++) {   // XInputGetState y XInputGetStateEx (ordinal 100: con el boton guia)
+        { HMODULE pin = nullptr; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, dlls[i], &pin); }
+        for (int ord = 0; ord < 2 && n < kXgsN; ord++) {   // XInputGetState y XInputGetStateEx (ordinal 100: con el boton guia)
             void* f = ord == 0 ? (void*)GetProcAddress(m, "XInputGetState") : (void*)GetProcAddress(m, (LPCSTR)100);
             if (!f) continue; bool dup = false; for (int j = 0; j < n; j++) dup |= seen[j] == f; if (dup) continue;
             seen[n] = f;
-            static void* const det[4] = { (void*)&hk_XGS<0>, (void*)&hk_XGS<1>, (void*)&hk_XGS<2>, (void*)&hk_XGS<3> };
             HookFn(f, det[n], (void**)&o_XGS[n], "XInputGetState"); n++;
         }
     }
-    Log("mando: %d funciones de XInput enganchadas (el juego no ve el mando con el menu abierto, bloquear_mando = %d)", n, g_cfg.blockPad);
+    if (n != n0 || n == 0) Log("mando: %d funciones de XInput enganchadas (el juego no ve el mando con el menu abierto, bloquear_mando = %d)", n, g_cfg.blockPad);
 }
+void KeyInjectRescan() { HookXInput(); }
 
 // llamado una vez despues de MH_Initialize (InstallHooks)
 void KeyBlockInstall() {

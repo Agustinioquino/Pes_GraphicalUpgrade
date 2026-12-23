@@ -24,18 +24,38 @@ class Scene:
         for c in EYE:
             v,d,f=sphere(c,ER); parts.append((dict(pos=v,nrm=np.hstack([d,np.ones((len(d),1))]),uv=np.zeros((len(v),2)),faces=f),2,0))
         if not news: parts.append((hm(0),1,1))
+        pel=[]                                                     # (21/12) caras de pelusa (relleno kind 4 / 5, pelusa18.py)
+        newsP=[]
         for nw in news:
-            D=np.load(nw); parts.append((dict(pos=D['V'],nrm=D['N'],uv=D['UV'],uv2=D['UV2'],faces=D['F']),1,1))
+            D=np.load(nw); parts.append((dict(pos=D['V'],nrm=D['N'],uv=D['UV'],uv2=D['UV2'],faces=D['F']),1,1)); pel.append((len(parts)-1,(D['kind'][D['F'][:,0]]>=4) if 'kind' in D.files else None))
+            newsP.append(len(parts)-1)
         V=[];N=[];U=[];U2=[];F=[];K=[];M=[];o=0
         for m,t,k in parts:
             V.append(m['pos']);N.append(m['nrm'][:,:3]);U.append(m['uv']);U2.append(m.get('uv2',m['uv']));F.append(m['faces']+o);K.append(np.full(len(m['faces']),k));M.append(np.full(len(m['faces']),t));o+=len(m['pos'])
         s.V=np.concatenate(V).astype(np.float64); s.N=nz(np.concatenate(N).astype(np.float64)); s.UV=np.concatenate(U).astype(np.float64); s.UV2=np.concatenate(U2).astype(np.float64); s.F=np.concatenate(F); s.K=np.concatenate(K).astype(np.int32); s.M=np.concatenate(M)
-        s.hair=np.array(Image.open(O+'hair_parts_bsm_alp.png')); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
-        _ir='/mnt/project-files/instalar/20261214_ojos_iris/png_para_mirar/eye_color_sub_01_brown.png'
+        s.PEL=np.zeros(len(s.F),bool); oF=np.cumsum([0]+[len(m['faces']) for m,_,_ in parts])
+        for pi,fk in pel:
+            if fk is not None: s.PEL[oF[pi]:oF[pi+1]]=fk
+        s.KND=np.full(len(s.F),-1,np.int16)                       # (21/12) tipo de relleno por cara: 0 barba, 1 nuca, 2 cejas, 3 pestanas, 4 / 5 pelusa
+        for pi,_ in pel:
+            D=np.load(news[[i for i,(q,_) in enumerate(pel) if q==pi][0]])
+            if 'kind' in D.files: s.KND[oF[pi]:oF[pi+1]]=D['kind'][D['F'][:,0]]
+        s.hair=np.array(Image.open(os.environ.get('HAIRTEX',O+'hair_parts_bsm_alp.png'))); s.hair2=np.array(Image.open(O+'hair_parts_bsm.png')); s.face=np.array(Image.open(facetex))
+        _ir=os.environ.get('IRISTEX','/mnt/project-files/instalar/20261215_ojo_messi_textura/iris_messi_1024.png')
         s.iris=np.array(Image.open(_ir).convert('RGB')) if os.path.exists(_ir) else np.full((256,256,3),(96,62,38),np.uint8)   # (19/12) sin el archivo: iris castano liso
         p0,p1,p2=s.V[s.F[:,0]],s.V[s.F[:,1]],s.V[s.F[:,2]]; a0,a1,a2=s.UV[s.F[:,0]],s.UV[s.F[:,1]],s.UV[s.F[:,2]]
         e1,e2=p1-p0,p2-p0; d1,d2=a1-a0,a2-a0; det=d1[:,0]*d2[:,1]-d1[:,1]*d2[:,0]; det=np.where(np.abs(det)<1e-14,1e-14,det)
         s.Pv=nz((e2*d1[:,0:1]-e1*d2[:,0:1])/det[:,None])
+        # (21/12) en las HEBRAS (cabeza y relleno) la direccion del pelo NO sale de la UV: tenian la UV de las tarjetas viejas, con el eje v
+        # girado o dado vuelta segun la tarjeta, y grupos enteros de hebras se iluminaban como si fueran de costado (TEJAS atras y en la
+        # nuca). Como en el juego (tangente del vertice), la direccion sale de la geometria: en la cinta [b, b+2, b+1] / [b+1, b+2, b+3] el
+        # lado que une dos vertices con 2 de diferencia va de la raiz a la punta.
+        for pi in newsP:
+            fr=slice(oF[pi],oF[pi+1]); Fq=s.F[fr]; best=np.zeros((len(Fq),3))
+            for i_,j_ in ((0,1),(0,2),(1,2)):
+                dd=Fq[:,j_]-Fq[:,i_]; ok=np.abs(dd)==2; lo=np.where(dd>0,Fq[:,i_],Fq[:,j_]); hi=np.where(dd>0,Fq[:,j_],Fq[:,i_])
+                best=np.where(ok[:,None],s.V[hi]-s.V[lo],best)
+            s.Pv[fr]=np.where((np.linalg.norm(best,axis=1)>1e-9)[:,None],nz(best),s.Pv[fr])
         s.ah=np.ascontiguousarray(s.hair[...,3].astype(np.float32)/255); s.af=np.ascontiguousarray(s.face[...,3].astype(np.float32)/255)
     def proj(s,R,C,dist,fpx,W,H,ortho=False):
         q=(s.V-C)@R.T; zc=dist-q[:,2]; k=fpx/dist if ortho else fpx/zc
@@ -58,7 +78,10 @@ def sun_scatter(zl,lx,ly,lz,nl,cVL,sfp,kS=1.4,z95=1.0,tex=0.00117,nrot=4,fix=Fal
         D2=((dx*dx+dy*dy)/12.0).astype(np.float32)
         cT=tex/np.sqrt(tex*tex+12.0*D2); gt=np.clip((cT-0.12)/0.33,0,1); GT=(gt*gt*(3-2*gt)).astype(np.float32)   # y la piel que el sol apenas roza (menos de ~25 grados) no cuenta como entrada: ese borde ya lo hace la dispersion en pantalla
     rot=np.random.default_rng(7).uniform(0,2*np.pi,nl.shape).astype(np.float32); lx=lx.astype(np.float32); ly=ly.astype(np.float32); lz=lz.astype(np.float32)
-    for r in range(nrot):
+    if os.environ.get('GPU','0')!='0':                    # (21/12) este lazo en la placa
+        import gpu_wp, prev3 as _p3; M=gpu_wp.scatter(Z,D2,GT if fix else None,kB,lx,ly,lz,rot,st,sfp,nrot,_p3)*nrot; nrot_=0
+    else: nrot_=nrot
+    for r in range(nrot_):
         for j in range(19):
             g=TS_G[j]; a=rot+j*2.3999632+r*2*np.pi/nrot; k=TS_Q[j]*TS_S[g]*sfp; s2=TS_S[g]**2
             ix=np.floor((lx+np.cos(a)*k)/st).astype(np.int32); iy=np.floor((ly-np.sin(a)*k)/st).astype(np.int32); ok=(ix>=0)&(ix<n)&(iy>=0)&(iy<n); ix=np.clip(ix,0,n-1); iy=np.clip(iy,0,n-1)

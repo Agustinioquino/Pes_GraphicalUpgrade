@@ -89,6 +89,7 @@ float4 PESStrand(Texture2D<float4> tex, float2 uv, float4 HP)
   float v = saturate(HP.y);
   return float4(1.0 + (r1 - 0.5) * 2.0 * v * fade, (r2 - 0.5) * 1.5 * v * fade, fade, acrossU ? 1.0 : 0.0);
 }
+#include "pes_hair41.hlsli"
 #include "pes_hair_detail.hlsli"   // (14/12 q6o44g) pelo con hebras reales (fila 638): relieve y contraste de cada hebra pintada
 // === PES21 brillo de pelo anisotropico (17/10) ===
 // En el pelo real el brillo es una banda perpendicular a las hebras (Kajiya-Kay / Marschner), no un punto.
@@ -178,6 +179,9 @@ void main(
   // del juego y la pintada quedan siempre. Fila 653: x mm por pixel donde empieza (0 = 0.25), y donde terminan (0 = 0.5), w = 1 siempre
   // (15/12 q6o44g) solo la barba marcada sin numero de hebra (B = 0, hair_high v8): la barba con hebras v9 / v10 (B 1..60) no se apaga
   // de lejos, porque Messi ya no tiene barba pintada debajo y quedaba lampino
+  // (21/12 q6o44g, Agustin: "ver la pelusa en contraluz") PELUSA DE LA CARA (hair_high v17+: color de vertice B = 61..63): no va al
+  // G-buffer; la dibuja solo la pasada propia del pelo (802) con su luz. Con la pasada apagada no queda nada sobre la piel.
+  if (v1.z > 60.5 / 255.0 && v1.z < 0.25) discard;
   if (v1.z < 0.002 && v1.y > 0.5) {
     float4 P653 = IniParams.Load(int2(653, 0));
     if (P653.w < 0.5) {
@@ -295,7 +299,7 @@ void main(
   if (v1.z > 0.002 && v1.z < 0.25) r6.y = frac(r6.y + round(v1.z * 255.0) * 0.618034);
   // (20/12 q6o44g) pasada propia del pelo: solo en el dibujo que la DLL guardo para repetir (marca b12, hairown.cpp) va sin trama y en el
   // G-buffer queda solo la hebra que cubre medio pixel o mas; el resto lo dibuja la pasada propia despues de la composicion
-  if (v1.z > 0.002 && v1.z < 0.25 && g_pesHoMark.x > 0.5) r6.y = 0.5;
+  if (v1.z > 0.002 && v1.z < 0.25 && g_pesHoMark.x > 0.5) r6.y = 0.66;
   r0.xy = -r6.xy + r4.xy;
   r0.xy = cmp(r0.xy < float2(0,0));
   r0.x = (int)r0.y | (int)r0.x;
@@ -323,7 +327,7 @@ void main(
   // (G: 0..115 sin barba, 140..255 barba; B = 1..60 marca que el modelo lo trae; tarjetas del juego B = 128, modelos viejos B = 0: no
   // entran). Oscurece el color del pelo tapado hasta la mitad y aclara apenas el que asoma, para todas las luces (sol, cielo, focos). w645 = 1: apagado.
   if (v1.z > 0.002 && v1.z < 0.25 && IniParams.Load(int2(645,0)).w < 0.5) {
-    float aoM = saturate((v1.y > 0.5 ? v1.y * 255.0 - 140.0 : v1.y * 255.0) / 115.0);
+    int clM; float aoM; PesHairClase(v1.y, clM, aoM);   // (22/12) G = clase del pelo + cielo que le llega (juego41.py, pes_hair41.hlsli)
     o0.xyz *= (0.45 + 0.55 * aoM) * 1.08;   // x 1.08: el promedio del peinado queda con el color de antes (pedido: mantener el color)
   }
   r0.x = r2.y * 0.0361702144 + 0.0904255286;

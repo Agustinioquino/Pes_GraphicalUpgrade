@@ -33,6 +33,18 @@
 #include <tlhelp32.h>
 
 namespace fx {
+// (22/12 q6o44g) cursor del visor de repeticiones para el pelo en vivo (hairsim_pose.h Track): +0x14 = posicion en cuadros, con decimales en camara
+// lenta; da la vuelta al llegar al largo del anillo (+0x23a), asi que se lleva la cuenta corrida. Vale la linea que se movio ultima
+static std::atomic<double> s_curPos{0.0}; static std::atomic<unsigned long long> s_curMs{0};
+bool ReplayCursor(double* pos) { *pos = s_curPos.load(std::memory_order_relaxed); const unsigned long long t = s_curMs.load(std::memory_order_relaxed); return t != 0 && GetTickCount64() - t < 300; }
+static void ReplayCursorNote(const void* line) {      // hilo del juego (hk_rpl)
+    struct L4 { const void* o; float p; }; static L4 s_l[4] = {}; static int s_nx = 0; static const void* s_sel = nullptr;
+    __try {
+        const float p = *(const float*)((const char*)line + 0x14); const int n = *(const unsigned short*)((const char*)line + 0x23a); if (!(p > -1e6f && p < 1e6f) || n < 2) return;
+        L4* q = nullptr; for (L4& e : s_l) if (e.o == line) q = &e; if (!q) { q = &s_l[s_nx]; s_nx = (s_nx + 1) & 3; q->o = line; q->p = p; }
+        double d = (double)p - q->p; if (d > n * 0.5) d -= n; else if (d < -n * 0.5) d += n; q->p = p; if (fabs(d) > 1e-4) s_sel = line;
+        if (line == s_sel) { s_curPos.store(s_curPos.load(std::memory_order_relaxed) + d, std::memory_order_relaxed); s_curMs.store(GetTickCount64(), std::memory_order_relaxed); }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {} }
 
 std::atomic<int> g_simTick{-1};   // (12/11) tick del partido para el desgaste real (pitchwear.cpp), lo escribe hk_rel al final de cada tick
 std::atomic<unsigned long long> g_replayMs{0};   // (12/11 16:45) visor de repeticiones reproduciendo (ver hk_rpl)
@@ -102,14 +114,16 @@ float RplSpeedConst(uintptr_t mulss, float def) {
 // con mando y con teclado") SIN CHOQUES: si en ESTE cuadro el control del propio juego cambio +0xC (vio un boton: el mando devuelto con
 // OPTIONS, o el teclado si no esta bloqueado), la camara toma ese cambio en vez de pisarlo; y si el juego pidio una velocidad propia
 // (avance / retroceso lento, palanca, saltos de escena) esa velocidad pasa tal cual. Solo lineas del visor de repeticiones de verdad.
-static int s_pauseLogs = 0;
+static int s_pauseLogs = 0; static bool s_holdTook = false; static unsigned char s_holdPlay = 1;   // (23/12) prueba con la camara real: al terminar el visor queda andando o en pausa como estaba
 static void PauseLog(const char* who, bool paused) { if (s_pauseLogs < 40) { s_pauseLogs++; Log("repeticion: %s -> %s", who, paused ? "PAUSA" : "ANDA"); } }
 bool PhotoReplayCtl(void* line, unsigned char pre, float nat, float* ret) {
-    if (!line || !FreeCamActive() || lroundf(g_cfg.live[344][0]) == 2 || !RepeticionLineOk(line)) { s_pfLine = nullptr; return false; }
+    if (line && s_holdTook && !FreeCamTestHolding()) { s_holdTook = false; if (RepeticionLineOk(line)) { __try { ((unsigned char*)line)[0xc] = s_holdPlay; } __except (EXCEPTION_EXECUTE_HANDLER) {} FreeCamPhotoPause(s_holdPlay == 0); } }
+    if (!line || !(FreeCamActive() || FreeCamTestHolding()) || lroundf(g_cfg.live[344][0]) == 2 || !RepeticionLineOk(line)) { s_pfLine = nullptr; return false; }
     __try {
         unsigned char* L = (unsigned char*)line;
         if (*(const int*)L != 5) { s_pfLine = nullptr; return false; }
         const unsigned char post = L[0xc];
+        if (FreeCamTestHolding() && !s_holdTook) { s_holdTook = true; s_holdPlay = pre == 0xff ? post : pre; }
         if (s_pfLine != line) {
             s_pfLine = line;
             FreeCamPhotoPause(post == 0);
@@ -146,6 +160,7 @@ float hk_rpl(void* obj, unsigned pad, unsigned char p3) {
     __try { if (obj && *(const int*)obj == 5) {
         pre = *((const unsigned char*)obj + 0xc);
         if (!v2) { g_replayMs.store(GetTickCount64(), std::memory_order_relaxed); g_replayPlay.fetch_add(1, std::memory_order_relaxed); }   // y448 0: como antes
+        if (RepeticionLineOk(obj)) ReplayCursorNote(obj);
         if (RepeticionLineOk(obj)) g_replayCallMs.store(GetTickCount64(), std::memory_order_relaxed);   // (14/11 n) solo el visor de repeticiones
         const unsigned cur = *(const unsigned*)((const char*)obj + 0x14), stp = *(const unsigned*)((const char*)obj + 0x18);
         const bool mv = RplCursorMoved(obj, cur) || (stp & 0x7fffffffu) != 0u;
