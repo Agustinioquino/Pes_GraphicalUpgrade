@@ -18,11 +18,24 @@ RWStructuredBuffer<float4> g_list : register(u0);   // 0..11 lista (lugar, peso)
 
 groupshared float3 gsNow[REC_MAX]; groupshared float3 gsPrev[REC_MAX]; groupshared float gsDist[REC_MAX]; groupshared bool gsFree[REC_MAX];
 
+uint PartOf(uint k) { return g_selPart[k >> 2][k & 3]; }
+// el dibujo sin lugar mas cercano de una parte (DIST_IN como mucho): x = cual, REC_MAX = ninguno. El numero de "ninguno" nunca se usa como
+// indice: el compilador de shaders (fxc) mira los dos lados de cada condicion y rechaza un indice -1 aunque no se llegue a usar
+uint Nearest(uint part, uint n, out float dist) {
+  uint best = REC_MAX; dist = DIST_IN;
+  [loop] for (uint k = 0; k < n; k++) if (gsFree[k] && PartOf(k) == part && gsDist[k] < dist) { dist = gsDist[k]; best = k; }
+  return best;
+}
+// las demas mallas de esa parte del mismo cuerpo van al mismo lugar
+void Claim(uint part, uint n, float3 p) {
+  [loop] for (uint k = 0; k < n; k++) if (PartOf(k) == part && length(gsNow[k] - p) < 0.02) gsFree[k] = false;
+}
+
 [numthreads(1, 1, 1)]
 void main() {
   uint n = min(g_selN.x, REC_MAX); float dt = clamp(g_selT.x, 0.001, 0.25);
   float minD = 1e4; float lost = 0.0, active = 0.0, fresh = 0.0, bad = 0.0;
-  for (uint i = 0; i < n; i++) {
+  [loop] for (uint i = 0; i < n; i++) {
     uint r = i * REC_F4;
     float3 now = float3(g_rec[r + 4].w, g_rec[r + 5].w, g_rec[r + 6].w);
     float4 p = float4(now, 1.0);   // la vista: columnas de m_viewWorld, como el VS 1c02
@@ -32,44 +45,42 @@ void main() {
     gsNow[i] = now; gsPrev[i] = float3(g_rec[r + 7].w, g_rec[r + 8].w, g_rec[r + 9].w); gsDist[i] = ok ? length(v) : 1e4; gsFree[i] = ok;
     if (!ok) bad += 1.0; else minD = min(minD, gsDist[i]);
   }
-  for (uint part = 0; part < 3; part++) {
-    uint s, k, b = part * PES_BT_SLOTS;
+  [loop] for (uint part = 0; part < 3; part++) {
+    uint s, b = part * PES_BT_SLOTS;
     float3 pos[PES_BT_SLOTS]; float w[PES_BT_SLOTS]; float dist[PES_BT_SLOTS];
     for (s = 0; s < PES_BT_SLOTS; s++) { float4 L = g_list[b + s]; pos[s] = L.xyz; w[s] = L.w; dist[s] = 1e4; }
     // 1) los que ya tenian lugar: el mismo cuerpo en este cuadro
     for (s = 0; s < PES_BT_SLOTS; s++) {
       if (w[s] < 0.0) continue;
-      int best = -1; float bd = 1.0;
-      for (k = 0; k < n; k++) {
-        if (!gsFree[k] || ((g_selPart[k >> 2][k & 3]) != part)) continue;
+      uint best = REC_MAX; float bd = 1.0; float3 bp = pos[s]; float bdist = 1e4;
+      [loop] for (uint k = 0; k < n; k++) {
+        if (!gsFree[k] || PartOf(k) != part) continue;
         float d = PesBtDiff(gsNow[k], gsPrev[k], pos[s]);
-        if (d < bd) { bd = d; best = (int)k; }
+        if (d < bd) { bd = d; best = k; bp = gsNow[k]; bdist = gsDist[k]; }
       }
-      if (best < 0) { if (w[s] > 0.0) lost += 1.0; w[s] = -1.0; continue; }   // ya no se dibuja
-      pos[s] = gsNow[best]; dist[s] = gsDist[best];
-      // las demas mallas de esa parte del mismo cuerpo van al mismo lugar
-      for (k = 0; k < n; k++) if ((g_selPart[k >> 2][k & 3]) == part && length(gsNow[k] - pos[s]) < 0.02) gsFree[k] = false;
+      if (best == REC_MAX) { if (w[s] > 0.0) lost += 1.0; w[s] = -1.0; continue; }   // ya no se dibuja
+      pos[s] = bp; dist[s] = bdist;
+      Claim(part, n, bp);
     }
     // 2) el mas cercano de los que esperan
-    int cand = -1;
-    for (k = 0; k < n; k++) if (gsFree[k] && (g_selPart[k >> 2][k & 3]) == part && gsDist[k] < DIST_IN && (cand < 0 || gsDist[k] < gsDist[cand])) cand = (int)k;
+    float candD; uint cand = Nearest(part, n, candD);
     // 3) pesos: sube, o baja el que se aleja o el mas lejano si otro lo pasa con 20 % de ventaja
-    int lejos = -1, freeN = 0;
-    for (s = 0; s < PES_BT_SLOTS; s++) { if (w[s] < 0.0) freeN++; else if (lejos < 0 || dist[s] > dist[lejos]) lejos = (int)s; }
+    uint lejos = PES_BT_SLOTS, freeN = 0; float lejosD = -1.0;
+    for (s = 0; s < PES_BT_SLOTS; s++) { if (w[s] < 0.0) freeN++; else if (dist[s] > lejosD) { lejosD = dist[s]; lejos = s; } }
     for (s = 0; s < PES_BT_SLOTS; s++) {
       if (w[s] < 0.0) continue;
-      bool leave = dist[s] > DIST_OUT || (freeN == 0 && cand >= 0 && (int)s == lejos && gsDist[cand] < 0.8 * dist[s]);
+      bool leave = dist[s] > DIST_OUT || (freeN == 0 && cand != REC_MAX && s == lejos && candD < 0.8 * lejosD);
       if (leave) { w[s] -= dt / FADE_S; if (w[s] <= 0.0) w[s] = -1.0; }
       else w[s] = min(1.0, w[s] + dt / FADE_S);
     }
     // 4) lugares libres para los que esperan. Entran con peso 0: su luz recien se guarda en el cuadro que sigue
     for (s = 0; s < PES_BT_SLOTS; s++) {
       if (w[s] >= 0.0) continue;
-      cand = -1;
-      for (k = 0; k < n; k++) if (gsFree[k] && (g_selPart[k >> 2][k & 3]) == part && gsDist[k] < DIST_IN && (cand < 0 || gsDist[k] < gsDist[cand])) cand = (int)k;
-      if (cand < 0) break;
-      pos[s] = gsNow[cand]; dist[s] = gsDist[cand]; w[s] = 0.0; fresh += 1.0;
-      for (k = 0; k < n; k++) if ((g_selPart[k >> 2][k & 3]) == part && length(gsNow[k] - pos[s]) < 0.02) gsFree[k] = false;
+      cand = Nearest(part, n, candD);
+      if (cand == REC_MAX) break;
+      float3 np = gsNow[min(cand, REC_MAX - 1)];
+      pos[s] = np; dist[s] = candD; w[s] = 0.0; fresh += 1.0;
+      Claim(part, n, np);
     }
     for (s = 0; s < PES_BT_SLOTS; s++) { g_list[b + s] = float4(pos[s], w[s]); g_list[12 + b + s] = float4(dist[s], 0.0, 0.0, 0.0); if (w[s] > 0.0) active += 1.0; }
   }

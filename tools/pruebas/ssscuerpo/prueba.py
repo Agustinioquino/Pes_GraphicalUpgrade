@@ -9,7 +9,7 @@ lee = lambda n: open(os.path.join(V, n), encoding='latin-1').read()
 slot, sel = lee('pes_bodyslot.hlsli'), lee('pes_bodytex_sel_cs.hlsl')
 def cxx(t):
     t = re.sub(r'cbuffer \w+ : register\(\w+\) \{(.*?)\n?\}', lambda m: m[1], t, flags=re.S)
-    t = re.sub(r' : register\(\w+\)', '', t); t = t.replace('groupshared ', 'static ').replace('[numthreads(1, 1, 1)]', '').replace('[unroll] ', '')
+    t = re.sub(r' : register\(\w+\)', '', t); t = t.replace('groupshared ', 'static ').replace('[numthreads(1, 1, 1)]', '').replace('[unroll] ', '').replace('[loop] ', '').replace('out float dist)', 'float& dist)')
     t = t.replace('out float weight', 'float& weight').replace('.xyz', '.xyz()').replace('float2 PesBtCell(int slot) { return float2(slot & 1, slot >> 1) * 0.5; }', '')
     return re.sub(r'(?<![\w.])(\d+\.\d+|\d+e-?\d+)(?![\w.])', r'\1f', t)
 src = r'''
