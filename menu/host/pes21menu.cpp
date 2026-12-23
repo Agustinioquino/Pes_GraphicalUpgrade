@@ -241,7 +241,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (memcmp(&z, &a, sizeof z)) SetWindowPos(h, nullptr, z.left, z.top, z.right - z.left, z.bottom - z.top, SWP_NOZORDER | SWP_NOACTIVATE);
 #ifdef MENU_DLL
             // la ventana es "siempre visible": si se pasa a otro programa (Alt+Tab) se esconde, y al volver al juego vuelve con el teclado
-            { const HWND f = GetForegroundWindow(); const bool nuestro = f == h || f == g_juego, visible = IsWindowVisible(h) != 0;
+            { const HWND f = GetForegroundWindow(); const bool nuestro = !f || f == h || f == g_juego, visible = IsWindowVisible(h) != 0;
               if (!nuestro && visible) ShowWindow(h, SW_HIDE); else if (nuestro && !visible) ShowWindow(h, SW_SHOWNA);
               if (f == g_juego) { SetForegroundWindow(h); SetFocus(h); } }
 #endif

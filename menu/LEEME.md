@@ -31,3 +31,9 @@ Comprobado el 22/12 contra los JSON de la vista previa (hechos con Python): igua
 `PES21Menu.exe --pagina <carpeta de la página en modo juego> --prueba <carpeta de salida>` con el juego abierto: pone el juego al frente, toma el foco, manda cinco flechas y un clic a la página, espera 10 s por el mando, deja tres capturas (`1_antes.bmp`, `2_teclas.bmp`, `3_clic.bmp`) y cierra solo. En `PES21Menu.log` queda qué le llegó a la página, de quién era el foco y cuántos cuadros por segundo dibujó la página. Solo manda teclas si el foco es de su propia ventana.
 
 El árbol trae ahora un sexto dato por jugador, la promesa (cuenta propia, no del juego), para armar "Más prometedores" sin ninguna lista guardada.
+
+## Adentro del juego
+
+`PES21MenuJuego.dll` es el mismo programa como DLL. La carga `sider/PES21Menu.lua` (una línea en sider.ini) desde `modules\PES21Menu\`, junto con `PES21Menu.ini` (tecla) y la carpeta `pagina`. No engancha ni llama ninguna función del juego ni de Sider: un hilo propio espera la tecla (F7) con el juego al frente, abre el menú encima y al cerrarlo (la misma tecla, o Salir) devuelve el teclado al juego. Lo único que lee de la memoria del juego es la clave del jugador en edición (edit::Manager +0xe0), con ReadProcessMemory sobre el propio proceso, para abrir directo en ese jugador. Registro: `PES21Menu.log` al lado de la DLL.
+
+Falta: abrirse solo al entrar a Editar jugador y ocultar la pantalla vieja, que el mando no mueva el menú del juego, leer lo editado en el archivo EDIT y escribir los valores.
