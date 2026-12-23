@@ -15,3 +15,33 @@ Orden (rutas absolutas de la sesion: /home/user/w/piernas; correr con KNEE_S=0.5
 Cantidades de indices (la DLL reconoce cada malla por eso): muslo 65283 / 47616 / 34560, dirt 50214 / 32550 / 19494,
 classic 65289 / 49158 / 33030, medias 33024 / 52224 / 65286 (65280 es la boca, mouth.fmdl).
 Shader: pes_limbs.hlsli PesLegMorphT (VS 1c02a92a): valor del jugador (-1 A .. 0 B .. +1 C) llevado hacia C por la tension.
+
+FORMA DESDE LA ANATOMIA INTERNA (21/12, Agustin: "no se ve como una pierna real y menos de un futbolista", "tener en cuenta la anatomia por
+dentro", "modelar la pierna completa hasta el corte del pie y despues van las medias sobre")
+  anatomia.py <salida> [ABC]   va DESPUES de malla.py (cwd = carpeta de los npz). Lee pierna_X_s_v10.npz si existe (= salida de malla.py
+                 guardada antes de la primera corrida) o pierna_X_s.npz, y escribe pierna_X_s.npz (mismos anillos y vertices),
+                 denso_X_s.npz (radio cada 2 mm x 256 angulos) y anatomia_interna.json (37 huesos / musculos / tendones / almohadillas:
+                 sirve para ubicar venas, grupos, masas del rebote, tendones y ligamentos).
+                 Metodo: forma grande = pierna vieja pasada por un pasa bajos (22 mm x 25 grados) + correcciones de volumen (VOL);
+                 relieve = modelo interno 3D (union suave de elipses, cierre de fascia, grasa ISAK) registrado por altura, x "relieve"
+                 de la variante (A 0.40, B 0.62, C 0.88); rodilla con lo chico suavizado. NO correr malla.py sin volver a correr esto.
+  Revision (usar siempre antes de entregar forma): arcilla con normales suaves + rayas de cebra, mapa de bultos (malla - Taubin),
+                 contornos por altura contra futbolistas (ISAK elite: pantorrilla 37.5 +- 2.0 cm; nuestra pierna es 5 % mas larga),
+                 silueta contra Gray 1239 / 1240.
+  exportar.py    conserva la UV de la v10 (layout sobre pierna_B_?_v10.npz): las texturas horneadas siguen valiendo. UV_NUEVA=1 = recalcular.
+  medias.py      la media viste la forma B (la mas grande de A / B / C solo en los 3.5 cm de arriba), tela tensa = envolvente convexa por
+                 anillo al 85 %, canillera como casco suave (GUARD_*), sigue a la pierna desde y 0.185, puno doblado v2 (labio que cuelga,
+                 bordes ondulados). Mismos conteos (51456 / 62976 / 63744). socks_*_geo.npz trae Yn (alto del anillo sin ondular).
+  datos_piernas.py  apaga las variantes A / C bajo la media (igual que la tension): la pierna bajo la media queda en B.
+  pesos_musculo.py  centros de gemelos y tibial anterior medidos sobre el modelo interno.
+  Orden: anatomia.py -> exportar.py B out_B -> classic.py -> datos_piernas.py -> dirt_adentro.py -> medias.py -> ajustar_ropa.py ->
+         chequeo_ropa.py (OJO: mide C entera contra la media; en el juego C esta apagada bajo la media) -> pliegues_medias.py tex
+  Visor: visor_web/armar_datos.py con SIN_ANIM=1 no rehace los clips.
+
+MAS MEDIAS, TIPOS DE PIERNA, PIELES Y SUCIEDAD POR ZONA (22/12, Agustin: "ademas incluye mas versiones de medias, y de formas de piernas",
+"mejores colores de piel", "raspones marcas de pasto barro, deberia funcionar dinamicamente") - SOLO VISOR por ahora
+  medias.py <salida> [baja,enrollada,caida]   versiones con otra forma (BAJADA / bajar_media): la UV sale de la media de su largo y despues se
+                 corren los anillos. Salidas socks_short_baja, socks_short_enrollada, socks_middle_caida (mismos indices que su largo).
+  visor_web/armar_datos.py   esas tres van en modelo_medias.json (modelo_datos.json queda igual; tope de 32 MB por archivo).
+  visor_web/avance.py <clips> <avance.json> nombre=archivo.gani ...   velocidad del suelo y alto del pasto por cuadro (animar.py los quita).
+  visor_web/index.html   TIPOS (13 tipos: solo mueven sliders), forma() en el VS (uForm), PIELES (12, CIELAB), cintas(), ensuciar() / suciedad().

@@ -52,15 +52,22 @@ def pesos(y, phi):
                _banda(y, 0.560, 0.93, 0.05, 0.03) * _ang(phi, -150, 32),       # semitendinoso / semimembranoso
                0.6 * _banda(y, 0.495, 0.600, 0.03, 0.03) * (_ang(phi, 140, 14) + _ang(phi, -142, 14)))   # tendones de la corva
     # pantorrilla
-    c = _union(_banda(y, 0.300, 0.535, 0.05, 0.035) * _ang(phi, -150, 38),     # gemelo interno
-               _banda(y, 0.320, 0.535, 0.05, 0.035) * _ang(phi, 148, 34),      # gemelo externo
+    c = _union(_banda(y, 0.300, 0.535, 0.05, 0.035) * _ang(phi, -146, 38),     # gemelo interno (21/12: centros medidos sobre el modelo interno, anatomia.py)
+               _banda(y, 0.320, 0.535, 0.05, 0.035) * _ang(phi, 152, 34),      # gemelo externo
                0.8 * _banda(y, 0.185, 0.400, 0.06, 0.08) * _ang(phi, 180, 78, 4.0),   # soleo
                0.7 * _banda(y, 0.125, 0.300, 0.03, 0.08) * _ang(phi, 180, 24, 2.0))   # tendon de Aquiles
     # canilla (abajo) y aductores (arriba): comparten el canal w
-    t = _union(_banda(y, 0.220, 0.495, 0.07, 0.04) * _ang(phi, 24, 20),        # tibial anterior
+    t = _union(_banda(y, 0.220, 0.495, 0.07, 0.04) * _ang(phi, 20, 20),        # tibial anterior
                0.7 * _banda(y, 0.220, 0.470, 0.07, 0.05) * _ang(phi, 56, 20),  # extensores de los dedos
                _banda(y, 0.240, 0.490, 0.06, 0.04) * _ang(phi, 92, 22))        # peroneos
     a = _banda(y, 0.640, 0.94, 0.06, 0.03) * _ang(phi, -100, 26)               # aductores / gracil / sartorio
+    if _anat():      # (21/12) los 4 canales desde la anatomia interna abajo de 0.70
+        wa = _mezcla(y); g = lambda *ns: _union(*[k_ * _am(n, y, phi) for n, k_ in ns])
+        q = wa * g(('recto', 1), ('vasto_lat', 1), ('vasto_med', 1), ('tendon_cuad', 0.6), ('tendon_rot', 0.6)) + (1 - wa) * q
+        h = wa * g(('biceps', 1), ('semimem', 1), ('biceps_tend', 0.6), ('semitend', 0.6)) + (1 - wa) * h
+        c = wa * g(('gem_med', 1), ('gem_lat', 1), ('soleo', 0.8), ('aquiles', 0.7)) + (1 - wa) * c
+        t = g(('tibial_ant', 1), ('ext_dedos', 0.7), ('peroneos', 1))
+        a = wa * g(('aductores', 1), ('gracil', 1), ('sartorio', 0.8)) + (1 - wa) * a
     w = np.where(y < Y_RODILLA, t, a)
     W = np.stack([h, c, q, w], 1)
     s = W.sum(1, keepdims=True)
@@ -77,9 +84,14 @@ def _sartorio(y, phi):
     return _banda(y, 0.555, 0.90, 0.03, 0.04) * _ang(phi, c, 11, 2.0)
 
 MUSCULOS = [   # (nombre, grupo, mm)
-    ('Vasto interno', 0, 3.6), ('Vasto externo', 0, 3.0), ('Recto anterior', 0, 2.6), ('Sartorio', 4, 1.6),
-    ('Bíceps femoral', 1, 2.8), ('Semitendinoso', 1, 2.6), ('Gemelo interno', 2, 4.0), ('Gemelo externo', 2, 3.0),
-    ('Sóleo', 2, 2.0), ('Tibial anterior', 3, 2.2), ('Peroneos', 3, 1.6), ('Aductores', 4, 2.4)]
+    # (21/12 19:57, Agustin: "el esfuerzo deberia agrandar el musculo ... faltan grupos musculares") empuje ~30 % mayor y 4 musculos
+    # mas (van al final: los 12 primeros conservan su numero, que es el que usa la DLL del juego): gracil con su tendon de la pata de
+    # ganso, extensor de los dedos (antes iba pegado al tibial), flexores de los dedos (adentro, sobre el tobillo) y la cintilla
+    # iliotibial (banda tensa al costado de afuera del muslo, baja hasta la rodilla)
+    ('Vasto interno', 0, 4.6), ('Vasto externo', 0, 3.8), ('Recto anterior', 0, 3.4), ('Sartorio', 4, 1.8),
+    ('Bíceps femoral', 1, 3.6), ('Semitendinoso', 1, 3.2), ('Gemelo interno', 2, 5.0), ('Gemelo externo', 2, 3.8),
+    ('Sóleo', 2, 2.4), ('Tibial anterior', 3, 2.6), ('Peroneos', 3, 2.0), ('Aductores', 4, 2.8),
+    ('Grácil', 4, 1.8), ('Extensor de los dedos', 3, 1.6), ('Flexores de los dedos', 2, 1.3), ('Cintilla iliotibial', 0, 1.1)]
 
 def musculos(y, phi):
     """(n, len(MUSCULOS)) mascaras de vientre, en el orden de MUSCULOS"""
@@ -91,13 +103,50 @@ def musculos(y, phi):
          _sartorio(y, phi),
          vientre(0.570, 0.93, 0.740, 0.110) * _ang(phi, 148, 24),          # biceps femoral
          vientre(0.560, 0.93, 0.730, 0.110) * _ang(phi, -152, 26),         # semitendinoso / semimembranoso
-         vientre(0.300, 0.535, 0.420, 0.065) * _ang(phi, -148, 30),        # gemelo interno (mas bajo y grande)
-         vientre(0.330, 0.535, 0.440, 0.055) * _ang(phi, 146, 26),         # gemelo externo
+         vientre(0.300, 0.535, 0.405, 0.065) * _ang(phi, -145, 30),        # gemelo interno (mas bajo y grande; 21/12 centro del modelo interno)
+         vientre(0.330, 0.535, 0.425, 0.055) * _ang(phi, 152, 26),         # gemelo externo
          vientre(0.180, 0.400, 0.300, 0.070) * (_ang(phi, 120, 26) + _ang(phi, -118, 26)) * 0.9,   # soleo: asoma a los costados
-         vientre(0.220, 0.495, 0.380, 0.080) * _ang(phi, 26, 18),          # tibial anterior
+         vientre(0.220, 0.495, 0.375, 0.080) * _ang(phi, 20, 18),          # tibial anterior
          vientre(0.240, 0.490, 0.370, 0.080) * _ang(phi, 92, 18),          # peroneos
-         vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24)]         # aductores
+         vientre(0.640, 0.94, 0.790, 0.090) * _ang(phi, -100, 24),         # aductores
+         np.zeros_like(y), np.zeros_like(y), np.zeros_like(y),             # gracil, extensor y flexores de los dedos: solo del modelo interno
+         _banda(y, 0.545, 0.90, 0.03, 0.06) * _ang(phi, 98, 8, 2.0)]       # cintilla iliotibial
+    if _anat():
+        wa = _mezcla(y)
+        for i, ns in enumerate(_ANAT_MUS):
+            if not ns: continue
+            an = _union(*[_am(n, y, phi) * (0.7 if n in ('biceps_tend', 'semitend', 'pata_ganso') else 1.0) for n in ns])
+            M[i] = wa * an + (1 - wa) * M[i]
     return np.clip(np.stack(M, 1), 0, 1).astype(np.float32)
+
+
+# (21/12 10:29, Agustin: "ahora que cambiamos el modelo de la pierna tenemos que rehacer los grupos musculares ... los tendones y
+# ligamentos?" / "segui") GRUPOS DESDE LA ANATOMIA INTERNA: cada musculo / tendon del modelo interno (anatomia.py) marca la piel
+# donde queda justo debajo (tejido.py tabla -> anatomia_mapas.npz, y 0.09-0.76). Por debajo de y 0.70 mandan esos mapas (son la
+# misma forma que tiene la malla: el bulto de la tension cae sobre el vientre que se ve); arriba de 0.76 (siempre bajo el short)
+# siguen las mascaras dibujadas de antes, con una mezcla suave entre 0.70 y 0.76. ANAT_GRUPOS=0 = como antes.
+_AM = None
+def _anat():
+    global _AM
+    import os
+    if _AM is None:
+        f = os.environ.get('ANAT_MAPAS', '/home/user/w/piernas/modelo/anatomia_mapas.npz')
+        if os.environ.get('ANAT_GRUPOS', '1') != '1' or not os.path.exists(f): _AM = False
+        else:
+            Z = np.load(f); _AM = dict(ys=Z['ys'].astype(np.float64), ang=Z['ang'].astype(np.float64), M={str(n): m for n, m in zip(Z['nombres'], Z['M'])})
+    return _AM
+def _am(n, y, phi):
+    from scipy.ndimage import map_coordinates
+    A = _anat(); M = A['M'].get(n)
+    if M is None: return np.zeros_like(y)
+    fj = np.interp(y, A['ys'], np.arange(len(A['ys']))); k = len(A['ang']); fk = ((np.radians(phi) - A['ang'][0]) / (2 * np.pi) * k) % k
+    v = map_coordinates(M.astype(np.float64), [fj, fk], order=1, mode='grid-wrap')
+    return v * (y >= A['ys'][0]) * (y <= A['ys'][-1])
+_ANAT_MUS = [('vasto_med',), ('vasto_lat',), ('recto',), ('sartorio',), ('biceps', 'biceps_tend'), ('semimem', 'semitend'),
+             ('gem_med',), ('gem_lat',), ('soleo',), ('tibial_ant',), ('peroneos',), ('aductores',),
+             ('gracil', 'pata_ganso'), ('ext_dedos',), ('flexores',), ()]   # en el orden de MUSCULOS
+def _mezcla(y):
+    return 1 - _ss(0.70, 0.76, y)          # 1 = anatomia, 0 = dibujado
 
 
 def y_phi(V, RC, ys):

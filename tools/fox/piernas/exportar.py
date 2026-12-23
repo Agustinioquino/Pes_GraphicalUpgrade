@@ -16,7 +16,8 @@ Y_BOT = 0.12
 CUT = {'short': Y_BOT, 'middle': Y_BOT, 'long': Y_BOT}
 # la DLL reconoce cada malla por su cantidad de indices: 65280 es la boca; triangulos degenerados al final -> 65283 / 65292 / 65295
 PAD = {'short': 1, 'middle': 4, 'long': 5}
-SOCK_TOP = {'short': 0.350, 'middle': 0.512, 'long': 0.588}   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
+SOCK_TOP = {'short': 0.300, 'middle': 0.480, 'long': 0.625}   # (21/12 07:48, Agustin eligio en la imagen de opciones: corta 1, normal 4, larga 7 = 19 / 37 / 52 cm sobre el tobillo; antes 0.350 / 0.512 / 0.588)
+#   # (19/12 noche) normal 2.6 cm mas abajo, larga 3.9 cm mas corta
 DIRT_TOP = 0.76
 Y0_LEG = Y_BOT - 0.006
 def full_legs(op):
@@ -26,7 +27,12 @@ def leg_parts(op):
     L, R = full_legs(op)
     PL = L['V'].reshape(*L['shp'], 3); PR = R['V'].reshape(*R['shp'], 3)
     k0 = np.argmax(L['y'] >= Y0_LEG)                   # la UV de la piel arranca en el anillo mas bajo de la pierna corta
-    uvL, uvR, sc = layout(PL[k0:], PR[k0:])
+    # (21/12) la forma nueva (anatomia.py) conserva la UV de la v10: las texturas horneadas siguen valiendo. pierna_B_?_v10.npz = salida
+    # de malla.py antes de anatomia.py
+    if os.path.exists('pierna_B_l_v10.npz') and os.environ.get('UV_NUEVA', '0') != '1':
+        L0 = np.load('pierna_B_l_v10.npz'); R0 = np.load('pierna_B_r_v10.npz')
+        uvL, uvR, sc = layout(L0['V'].reshape(*L0['shp'], 3)[k0:], R0['V'].reshape(*R0['shp'], 3)[k0:])
+    else: uvL, uvR, sc = layout(PL[k0:], PR[k0:])
     pad = lambda uv: np.concatenate([np.repeat(uv[:1], k0, 0), uv])
     uvL, uvR = pad(uvL), pad(uvR)
     return [(PL, uvL, L), (PR, uvR, R)], sc
@@ -66,7 +72,9 @@ def build_fmdl(op, length):
     Vd = V[used]; Fd2 = remap[Fd]
     t, b, dist = closest_on_tris(Vd, md['pos'], md['faces'])
     uvd = (md['uv'][md['faces'][t]] * b[:, :, None]).sum(1)
-    attrs1 = {0: Vd, 2: attrs0[2][used], 14: attrs0[14][used], 1: attrs0[1][used], 7: attrs0[7][used], 8: uvd}
+    # (22/12, revisar_mallas.py) las tangentes de la capa de barro son de SU UV: copiaba las de la piel y en una pierna quedaban al reves
+    Td, twd = tangents(Vd, Fd2, uvd, attrs0[2][used][:, :3])
+    attrs1 = {0: Vd, 2: attrs0[2][used], 14: np.concatenate([Td, -twd[:, None]], 1), 1: attrs0[1][used], 7: attrs0[7][used], 8: uvd}
     # la DLL reconoce cada malla por su cantidad de indices: 65280 (muslo corto) es la de la boca (mouth.fmdl) -> 1 triangulo degenerado
     Fc = np.concatenate([Fc, np.repeat(Fc[:1, [0, 0, 0]], PAD[length], 0)])
     new = {0: (len(V), Fc, fill_streams(M0, len(V), attrs0)), 1: (len(Vd), Fd2, fill_streams(M1, len(Vd), attrs1))}

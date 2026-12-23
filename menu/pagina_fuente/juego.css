@@ -1,0 +1,10 @@
+/* modo juego: atras se ve el juego. Fuera el estadio, el piso y el jugador de la vista previa. */
+html, body.juego { background: transparent !important; }
+body.juego #fondo, body.juego #suelo, body.juego #c, body.juego #foto, body.juego #gu, body.juego #globo, body.juego #prueba, body.juego #espera { display: none !important; }
+/* mientras la pantalla vieja del juego siga dibujada detras: la columna del menu la tapa entera y se abre hacia el jugador */
+body.juego #velo { background: linear-gradient(90deg, rgb(3,10,16) 0, rgb(3,10,16) var(--tapa, 54%), rgba(3,10,16,0) calc(var(--tapa, 54%) + 14%)) !important; }
+/* en el juego todos los jugadores tienen su modelo: la marca "3D" de la vista previa no va */
+body.juego .fila.jg:not(.sin3d) .n::after { content: none !important; }
+/* tarjetas de Destacados con la foto que trae el juego */
+body.juego .carta .mij { display: grid; place-items: center; width: 100%; height: 100%; }
+body.juego .carta .mij .mf { width: 62%; height: auto; aspect-ratio: 1; }
