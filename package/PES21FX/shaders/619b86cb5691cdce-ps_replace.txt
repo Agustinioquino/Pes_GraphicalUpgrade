@@ -2066,6 +2066,10 @@ void main(
         // (23/12) 810 w CONTACTO: el pasto casi tapado por el botin (mas de la mitad del cielo) queda oscuro aunque de al lado le de el sol: entre las hojas no
         // entra. Agustin: "hay zonas donde no se consigue la sombra" (la punta del botin del arquero a contraluz)
         if (tyC == 3) { float w810 = IniParams.Load(int2(810,0)).w; ambR = lerp(ambR, 1.0, saturate((w810 > 0.0 ? min(w810, 2.0) : (w810 < 0.0 ? 0.0 : 1.0)) * smoothstep(0.35, 0.75, rA.w))); }
+        // (23/12) 853 w: "las sombras del cesped y la translucidez de las puntas?" (Agustin). Lo que un cuerpo tapa cuenta mas en la base de la hoja, metida
+        // entre las otras, y menos en la punta fina, que asoma y deja pasar la luz (translucidez del G-buffer, la misma de w57 / x512). El promedio casi no cambia
+        if (tyC == 3) { float w853 = IniParams.Load(int2(853,0)).w; w853 = w853 > 0.0 ? min(w853, 2.0) : (w853 < 0.0 ? 0.0 : 1.0);
+          rA.w = saturate(rA.w * (1.0 + w853 * lerp(0.15, -0.30, smoothstep(0.15, 0.85, saturate(trCn))))); }
         // lo que tapa tambien devuelve algo de la luz de ambiente que le llega: 0.85 sin sol, y con sol ese rebote ya viene en rA.xyz con su color
         float3 vR = saturate(1.0 - (solR ? 0.95 : 0.85) * rA.w * (P8.y > 0.0 ? min(P8.y, 2.0) : 1.0) * ambR);
         // (23/12) 853 PIEL Y PELO EN LOS RAYOS. Agustin: "podes apoyar a la piel con sus efectos de sss y el pelo o detalles en el cuerpo en el pasto".
