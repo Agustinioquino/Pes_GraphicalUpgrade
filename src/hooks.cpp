@@ -1940,6 +1940,16 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (sk >= 8) ShirtPSNoteNew(ps->hash, t_drawVerts);
         TorsoShirtNote(c, (sk & 3) | ((t_drawVerts == 7284 || t_drawVerts == 6006 || t_drawVerts == 7512 || t_drawVerts == 5550) ? 4 : 0) | (int)((t_drawVerts & 0x7fffffu) << 8));   // (16/11) + indices del dibujo en los bits altos (registro)   // (01/11) +4 = camiseta ajustada (indices de [shirt_tight] detect de cloth.ini)   // (31/10 b) camiseta por jugador
     }
+    // (23/12 vcc50i) la manga larga del arquero (y la camiseta interior larga) es la pieza de fabrica inner / inner_cap / inner_glove
+    // (9990 / 9714 / 8640 indices), que se dibuja con otro PS y no pasa por ShirtPSKind: Agustin, con el Dibu, "se ven los brazos
+    // nada mas". Aca solo se MARCA (+16: no crea entrada en la lista) al personaje que ya esta en la lista por su camiseta: su
+    // brazo no se dibuja (fila 879). Con la interior oculta (x323) no cuenta.
+    if (!d.skip && (t_drawVerts == 9990 || t_drawVerts == 9714 || t_drawVerts == 8640) && kParamCount > 879 && g_cfg.live[879][0] > 0.5f && g_cfg.live[323][0] < 0.5f) {
+        // sin exigir VS ni PS: los datos salen de b2 / b5; una pasada de sombra da otro origen y no coincide con ninguna entrada
+        static std::atomic<int> n{0};
+        if (n.fetch_add(1) < 20) Log("manga interior (fila 879): %u indices, vs %016llx ps %016llx", t_drawVerts, (unsigned long long)(vs ? vs->hash : 0), (unsigned long long)(ps ? ps->hash : 0));
+        TorsoShirtNote(c, 16 | (int)((t_drawVerts & 0x7fffffu) << 8));
+    }
     // (17/11 07:08) grilla del piso del Motor en t49 de la composicion: el shader la mezcla donde el z buffer esta vacio (motorgrid.cpp)
     if (ps && (ps->hash == 0x619b86cb5691cdceULL || ps->hash == 0xf807e74d5b900a15ULL) && ps->repl)
         if (ID3D11ShaderResourceView* gv = MotorGridCompSRV()) { Remember(c, d, true, true, 49); c->PSSetShaderResources(49, 1, &gv); gv->Release(); }
