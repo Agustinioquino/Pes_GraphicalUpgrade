@@ -393,14 +393,27 @@ float2 PesGaze(float t, float seed, float amp)
               sin(tt * 0.51 + seed * 2.0) * 0.0015 + sin(tt * 1.13 + seed * 0.7) * 0.0008);
   return g * amp;
 }
-// semilla por jugador: la misma cuenta que el parpadeo (tabla de tonos de piel por la posicion del hueso 0 en el mundo)
+// semilla por jugador, la misma para la mirada y el parpadeo. (23/12) filas 861 / 862..877 de la DLL: posicion (x, z) y semilla fija del
+// jugador. Antes era el lugar en la tabla de tonos, que cambia cuando los jugadores se mueven: el ojo saltaba
+float PesSeedAt(float3 wp)
+{
+  float4 H = IniParams.Load(int2(861, 0));
+  float seed = 0.37, bd = H.z * H.z;
+  int n = H.y > 0.5 ? min((int)(H.x + 0.5), 16) : 0;
+  [loop] for (int i = 0; i < n; i++) {
+    float4 R = IniParams.Load(int2(862 + i, 0));
+    float2 d = wp.xz - R.xy;
+    float d2 = dot(d, d);
+    if (d2 < bd) { bd = d2; seed = R.z; }
+  }
+  return seed;
+}
 float PesExprSeed()
 {
   bool sk = g_vsObject.m_useWeightCount.x != 0;
   float3 b0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
   float3 b0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
-  int se = PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
-  return se >= 0 ? (float)se * 0.6180339 : 0.37;
+  return PesSeedAt(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
 }
 // giro de la mirada aplicado a un punto respecto del centro del ojo: g.x gira alrededor del eje y (mirar a los lados; +x = a la
 // izquierda del jugador = a su derecha en pantalla), g.y alrededor del eje x (+ = arriba)
@@ -501,8 +514,7 @@ void PesBlinkApply(float4 p, float3 rest, uint4 I, float4 W, float3 n,
   bool sk = g_vsObject.m_useWeightCount.x != 0;
   float3 b0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
   float3 b0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
-  int se = PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
-  float seed = se >= 0 ? (float)se * 0.6180339 : 0.37;
+  float seed = PesSeedAt(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
   float t = IniParams.Load(int2(157, 0)).x;
   float b = amt > 0.0 ? PesBlinkCurve(t, seed) * saturate(amt) : 0.0;
   float bp = amtP > 0.0 ? PesBlinkCurve(t - 1.0 / 60.0, seed) * saturate(amtP) : 0.0;   // cuadro anterior (vectores de movimiento)

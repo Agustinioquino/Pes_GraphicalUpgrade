@@ -118,7 +118,10 @@ void main(
         float3 fwd1 = mul(float3(0.0, 0.0, 1.0), (float3x3)g_vsBone.m_boneMatrices[eb]);
         float3 fwd0 = mul(float3(0.0, 0.0, 1.0), (float3x3)g_vsPrevBone.m_boneMatrices[eb]);
         float rate = length(fwd1 - fwd0);
-        gAmp *= 1.0 - smoothstep(0.0026, 0.0105, rate);
+        // (23/12, Agustin: la parte negra del ojo se va a otro lado) 'rate' cuenta tambien el giro de la CABEZA: al correr o girar la
+        // cabeza la mirada se apagaba y volvia de un cuadro al otro (salto de hasta ~4 grados) y el parpado, que no tenia ese corte,
+        // quedaba en otro lado. Ahora la mirada es continua (chica, sumada a la del juego), igual que en la DLL. z650 = 1: como antes
+        if (IniParams.Load(int2(650, 0)).z > 0.5) gAmp *= 1.0 - smoothstep(0.0026, 0.0105, rate);
         float2 g = PesGaze(t, seed, gAmp), gp = PesGaze(t - 1.0 / 60.0, seed, gAmp);
         v0g.xyz = E.xyz + PesGazeRot(v0.xyz - E.xyz, g);
         v0p.xyz = E.xyz + PesGazeRot(v0.xyz - E.xyz, gp);

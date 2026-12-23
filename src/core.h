@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 861;   // (23/12) 860 = CARAS CONVERTIDAS, ARREGLO AUTOMATICO (caras_hd.cpp + caranormal.h: x 0 no / 1 solo el Dibu / 2 todas, y cuanto baja el grano del relieve 0..1.5, z 1 = completar mipmaps)
+constexpr int kParamCount = 878;   // (23/12 mhop1p) 861..877 (DLL) = semilla de la mirada viva por jugador (skintone.cpp GazeSeedPresent); 650 y = claridad del iris contraria a la luz, z = mirada viva cortada como antes, w = tope del corrimiento de lo negro al ver el ojo de costado (0 = 0.03 UV, 1 = sin tope)
+// antes: constexpr int kParamCount = 861;   // (23/12) 860 = CARAS CONVERTIDAS, ARREGLO AUTOMATICO (caras_hd.cpp + caranormal.h: x 0 no / 1 solo el Dibu / 2 todas, y cuanto baja el grano del relieve 0..1.5, z 1 = completar mipmaps)
 // antes: constexpr int kParamCount = 860;   // (23/12) 859 = CAMARA LIBRE CON LOS EFECTOS DE LA BAJA (x 1 = si, y numero f, z desenfoque de movimiento, w metros nitidos adelante y atras; 0 = 5.6 / 0.3 / 1; freecam.cpp)
 // antes: constexpr int kParamCount = 859;   // (23/12) 858 = SOL REAL del sol libre (x = 1: la atmosfera del motor pone color, cielo y ambiente segun la altura; solibre.cpp)
 // antes: constexpr int kParamCount = 858;   // (23/12 tc7k1c) 854..856 (DLL) = vista con la que se escribieron las cajas de la sombra por personaje (pes_hsview.hlsli); 857 = CAMARA EN MOVIMIENTO (para comparar: x = 1 la sombra fina como antes, y = 1 los rayos sin el refuerzo al girar)
