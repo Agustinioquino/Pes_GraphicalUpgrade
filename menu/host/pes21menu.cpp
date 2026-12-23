@@ -30,6 +30,8 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <winsock2.h>   // antes de windows.h
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -148,11 +150,12 @@ static void SueltosArma() {
     }
     Log("sueltos: %d carpetas cpk.root, %d archivos vistos, %d imagenes distintas", (int)raices.size(), n, (int)g_sueltos.size());
 }
+static bool JuegoLee();
 static std::string SueltosJson() {
     if (!g_sueltosListos) SueltosArma();
     std::string o[3]; static const char* const kT[3] = { "player/", "flag/", "emb/" };
     for (auto& [k, x] : g_sueltos) for (int i = 0; i < 3; i++) { const size_t n = strlen(kT[i]); if (!k.compare(0, n, kT[i])) { if (!o[i].empty()) o[i] += ","; o[i] += k.substr(n); } }
-    return "{\"player\":[" + o[0] + "],\"flag\":[" + o[1] + "],\"emb\":[" + o[2] + "]}";
+    return "{\"player\":[" + o[0] + "],\"flag\":[" + o[1] + "],\"emb\":[" + o[2] + "],\"juego\":" + (JuegoLee() ? "1" : "0") + "}";
 }
 static std::string B64(const std::vector<unsigned char>& d) {
     static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::string o; o.reserve((d.size() + 2) / 3 * 4);
@@ -160,12 +163,55 @@ static std::string B64(const std::vector<unsigned char>& d) {
         o += T[v >> 18]; o += T[v >> 12 & 63]; o += i + 1 < d.size() ? T[v >> 6 & 63] : '='; o += i + 2 < d.size() ? T[v & 63] : '='; }
     return o;
 }
-// solo claves que esten en la lista armada (la pagina no puede pedir un archivo cualquiera); tope 8 MB
+// ---------- imagenes leidas por el PROPIO JUEGO (23/12) ----------
+// Agustin 23/12: "ves por eso deberia estar en el juego" / "para leer los archivos cpk directamente dle jueg". La DLL de graficos (que el
+// parche tolera) tiene un lector que le pide el archivo al juego (src/archivojuego.cpp, GET /api/archivo?ruta= en 127.0.0.1:<panel>): asi
+// se ven los escudos y minifaces de cualquier cpk o carpeta de Sider, igual que en el menu Editar. Si esa DLL no lo trae, quedan las sueltas.
+static int g_panel = 21021, g_juegoLee = -1;   // -1 sin probar, 0 no, 1 si
+static bool PanelGet(const std::string& ruta, std::string& cuerpo, int& codigo) {
+    cuerpo.clear(); codigo = 0;
+    static bool ini = false; if (!ini) { WSADATA w; if (WSAStartup(MAKEWORD(2, 2), &w)) return false; ini = true; }
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); if (s == INVALID_SOCKET) return false;
+    DWORD ms = 4000; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&ms, sizeof ms); setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&ms, sizeof ms);
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)g_panel); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    std::string todo; bool ok = false;
+    if (connect(s, (const sockaddr*)&a, sizeof a) == 0) {
+        const std::string p = "GET " + ruta + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        if (send(s, p.data(), (int)p.size(), 0) == (int)p.size()) { char b[65536]; int n; while ((n = recv(s, b, sizeof b, 0)) > 0 && todo.size() <= (17u << 20)) todo.append(b, n); ok = true; }
+    }
+    closesocket(s); if (!ok) return false;
+    const size_t f = todo.find("\r\n\r\n"); if (f == std::string::npos || todo.size() < 12 || todo.compare(0, 5, "HTTP/")) return false;
+    codigo = atoi(todo.c_str() + 9); cuerpo = todo.substr(f + 4); return true;
+}
+static bool JuegoLee() {
+    if (g_juegoLee < 0) {
+        std::string c; int cod = 0;
+        g_juegoLee = PanelGet("/api/archivo_existe?ruta=cpk_dat/common/render/symbol/blank/player-dummy.png", c, cod) && cod == 200 && c.find("\"r\":0") != std::string::npos ? 1 : 0;
+        Log("imagenes por el juego: %s (panel %d, respuesta %d %s)", g_juegoLee ? "si" : "no", g_panel, cod, c.substr(0, 40).c_str());
+    }
+    return g_juegoLee == 1;
+}
+// clave "player/ID", "flag/EQUIPO" o "emb/COMPETICION" -> nombres que prueba, en el orden de preferencia de las sueltas
+static bool DelJuego(const std::string& k, std::vector<unsigned char>& d) {
+    const size_t b = k.find('/'); if (b == std::string::npos || k.size() - b - 1 > 9) return false;
+    for (size_t i = b + 1; i < k.size(); i++) if (k[i] < '0' || k[i] > '9') return false;
+    const int id = atoi(k.c_str() + b + 1); const std::string t = k.substr(0, b); char n[96]; std::vector<std::string> v;
+    if (t == "player") { snprintf(n, sizeof n, "player/%d.dds", id); v.push_back(n); snprintf(n, sizeof n, "player/%d_l.dds", id); v.push_back(n); }
+    else if (t == "flag") for (const char* x : { "_r_l", "_r_ll", "_r", "_f_l" }) { snprintf(n, sizeof n, "flag/e_%06d%s.png", id, x); v.push_back(n); }
+    else if (t == "emb") for (const char* x : { "_w_l", "_l", "_e_l" }) { snprintf(n, sizeof n, "emblemLc/emb_%04d%s.png", id, x); v.push_back(n); }
+    for (auto& x : v) { std::string c; int cod = 0; if (!PanelGet("/api/archivo?ruta=cpk_dat/common/render/symbol/" + x, c, cod)) return false; if (cod == 200 && c.size() >= 16) { d.assign(c.begin(), c.end()); return true; } if (cod != 404) return false; }
+    return false;
+}
+// la pagina solo puede pedir claves de la lista de sueltas o de las tres clases de arriba (nunca un archivo cualquiera); tope 8 MB
 static std::string ImagenJson(const std::string& k) {
     if (!g_sueltosListos) SueltosArma();
-    const auto it = g_sueltos.find(k); if (it == g_sueltos.end()) return "null";
-    FILE* f = _wfopen(it->second.ruta.c_str(), L"rb"); if (!f) return "null";
-    std::vector<unsigned char> d; unsigned char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && d.size() <= (8u << 20)) d.insert(d.end(), b, b + n); fclose(f);
+    std::vector<unsigned char> d;
+    const auto it = g_sueltos.find(k);
+    if (it != g_sueltos.end()) {
+        FILE* f = _wfopen(it->second.ruta.c_str(), L"rb");
+        if (f) { unsigned char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && d.size() <= (8u << 20)) d.insert(d.end(), b, b + n); fclose(f); }
+    }
+    if (d.size() < 16 && JuegoLee()) { d.clear(); DelJuego(k, d); }
     if (d.size() < 16 || d.size() > (8u << 20)) return "null";
     const bool dds = !memcmp(d.data(), "DDS ", 4), png = !memcmp(d.data(), "\x89PNG", 4); if (!dds && !png) return "null";
     return std::string("{\"t\":\"") + (dds ? "dds" : "png") + "\",\"b\":\"" + B64(d) + "\"}";
@@ -360,6 +406,7 @@ static uint32_t JugadorDesdeAfuera(HWND juego) {
 // tecla. Termina solo cuando el juego, despues de haberlo visto, se cierra.
 static int Residente(HINSTANCE inst) {
     { wchar_t v[32] = L""; GetPrivateProfileStringW(L"PES21Menu", L"tecla", L"", v, 32, (g_dir / L"PES21Menu.ini").c_str()); const int t = (int)wcstol(v, nullptr, 0); if (t >= 8 && t <= 254) g_tecla = t; }
+    g_panel = (int)GetPrivateProfileIntW(L"PES21Menu", L"panel", 21021, (g_dir / L"PES21Menu.ini").c_str());
     Log("espero la tecla 0x%02X con el juego al frente", g_tecla);
     bool antes = true, visto = false; int veces = 0, cuenta = 0;
     for (;;) {
@@ -419,6 +466,7 @@ static int Ventana(HINSTANCE inst) {
     // de este programa podria trabar el del juego. Asi son dos ventanas sueltas.
     const DWORD ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | (g_modo != 2 ? WS_EX_NOREDIRECTIONBITMAP : 0);
     g_sueltosListos = false;   // las imagenes sueltas se vuelven a listar en cada apertura
+    g_juegoLee = -1;           // y se vuelve a preguntar si el juego puede leer imagenes
     g_win = CreateWindowExW(ex, wc.lpszClassName, L"PES21 Menu", WS_POPUP | WS_CLIPCHILDREN, z.left, z.top, z.right - z.left, z.bottom - z.top, nullptr, nullptr, inst, nullptr);
     if (!g_win) { Log("no pude crear la ventana (%lu)", GetLastError()); return 1; }
     if (g_modo == 2) { HRGN r = CreateRectRgn(0, 0, -1, -1); DWM_BLURBEHIND bb{}; bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION; bb.fEnable = TRUE; bb.hRgnBlur = r; const HRESULT h = DwmEnableBlurBehindWindow(g_win, &bb); DeleteObject(r); Log("fondo vaciado por el compositor: 0x%08lx", (unsigned long)h); }
@@ -453,6 +501,7 @@ static DWORD WINAPI Hilo(LPVOID mod) {
     wchar_t yo[MAX_PATH]; GetModuleFileNameW((HMODULE)mod, yo, MAX_PATH); g_dir = fs::path(yo).parent_path(); g_pagina = g_dir / L"pagina";
     g_log = _wfopen((g_dir / L"PES21Menu.log").c_str(), L"w");
     { wchar_t v[32] = L""; GetPrivateProfileStringW(L"PES21Menu", L"tecla", L"", v, 32, (g_dir / L"PES21Menu.ini").c_str()); const int t = (int)wcstol(v, nullptr, 0); if (t >= 8 && t <= 254) g_tecla = t; }
+    g_panel = (int)GetPrivateProfileIntW(L"PES21Menu", L"panel", 21021, (g_dir / L"PES21Menu.ini").c_str());
     Log("PES21Menu adentro del juego, tecla 0x%02X", g_tecla);
     std::error_code ec; if (!fs::exists(g_pagina / L"index.html", ec)) { Log("falta la carpeta de la pagina: no hago nada"); return 0; }
     // OJO (23/12, el juego no pasaba del arranque con el modulo cargado): este hilo NO inicia COM mientras espera la tecla. Un hilo con

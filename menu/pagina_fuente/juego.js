@@ -68,7 +68,7 @@ if (/[?&]registro=1/.test(location.search)) {
 // entrega por el puente. Lo que no esta suelto sigue con la imagen de las hojas de Konami. Los dds (DXT1 / DXT3 / DXT5 / BC7 /
 // sin comprimir) los descomprime la placa: se suben como textura a un lienzo WebGL chico y de ahi sale la imagen.
 const SUELTO = (() => {
-  const set = {player: new Set(), flag: new Set(), emb: new Set()}, cache = new Map(); let glx = null;
+  const set = {player: new Set(), flag: new Set(), emb: new Set()}, cache = new Map(); let glx = null, juego = false;   // juego: el propio juego lee las imagenes (todas se piden)
   const bytes = b => { const z = atob(b), y = new Uint8Array(z.length); for (let i = 0; i < z.length; i++) y[i] = z.charCodeAt(i); return y; };
   function dds(y) {
     const v = new DataView(y.buffer, y.byteOffset, y.byteLength); if (y.length < 128 || v.getUint32(0, true) !== 0x20534444) return null;
@@ -97,8 +97,8 @@ const SUELTO = (() => {
   const url = k => { if (!cache.has(k)) cache.set(k, PUENTE.pide('imagen ' + k).then(r => { if (!r || !r.b) return null; if (r.t === 'png') return 'data:image/png;base64,' + r.b; try { return dds(bytes(r.b)); } catch (e) { console.error('dds', k, e); return null; } })); return cache.get(k); };
   const pinta = raiz => { for (const el of (raiz.querySelectorAll ? raiz.querySelectorAll('[data-su]:not([data-sv])') : [])) { el.dataset.sv = 1; const k = el.dataset.su;
     url(k).then(u => { if (!u) return; el.style.backgroundImage = `url(${u})`; el.style.backgroundSize = k[0] === 'p' ? 'cover' : 'contain'; el.style.backgroundPosition = 'center'; el.style.backgroundRepeat = 'no-repeat'; el.classList.remove('no', 'ini'); el.classList.add('su'); el.textContent = ''; }); } };
-  return {set, tiene: (k, id) => set[k] && set[k].has(+id), url, _dds: dds, _bytes: bytes,
-    async init() { const r = await PUENTE.pide('sueltos'); if (r && !r.error) for (const k in set) set[k] = new Set(r[k] || []);
+  return {set, tiene: (k, id) => !!set[k] && (juego || set[k].has(+id)), url, _dds: dds, _bytes: bytes,
+    async init() { const r = await PUENTE.pide('sueltos'); if (r && !r.error) { for (const k in set) set[k] = new Set(r[k] || []); juego = !!r.juego; }
       new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.dataset && n.dataset.su && !n.dataset.sv) pinta(n.parentNode || document); else pinta(n); } }).observe(document.documentElement, {childList: true, subtree: true}); pinta(document); }};
 })();
 window.SUELTO = SUELTO;
