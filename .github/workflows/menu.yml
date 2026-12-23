@@ -64,10 +64,16 @@ jobs:
           Copy-Item -Recurse menu/prueba/pagina_prueba aparte/menu/pagina
           $m = Start-Process -FilePath (Resolve-Path aparte/menu/PES21Menu.exe).Path -ArgumentList '--residente' -PassThru
           Start-Sleep -Seconds 1
+          # --mirar (solo lectura de Editar jugador): con el juego falso tiene que salir solo diciendo que no es el exe estudiado, sin colgarse
+          $exeM = (Resolve-Path aparte/menu/PES21Menu.exe).Path
+          $mi = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ping -n 6 127.0.0.1 >nul & `"$exeM`" --mirar 3" -PassThru
           & aparte/juego/PES2021.exe - 2>&1 | Tee-Object -FilePath prueba-aparte.txt
           $fin = $m.WaitForExit(10000)
           "el programa del menu termino solo al cerrarse el juego: $fin" | Add-Content prueba-aparte.txt
           if (-not $fin) { Stop-Process -Id $m.Id -Force }
+          $finM = $mi.WaitForExit(15000); if (-not $finM) { Stop-Process -Id $mi.Id -Force }
+          "--- mirar_editar.txt (termino solo: $finM) ---" | Add-Content prueba-aparte.txt
+          if (Test-Path aparte/menu/mirar_editar.txt) { Get-Content aparte/menu/mirar_editar.txt -Encoding UTF8 | Add-Content prueba-aparte.txt } else { "NO se escribio mirar_editar.txt" | Add-Content prueba-aparte.txt }
           "--- PES21Menu.log ---" | Add-Content prueba-aparte.txt
           if (Test-Path aparte/menu/PES21Menu.log) { Get-Content aparte/menu/PES21Menu.log | Add-Content prueba-aparte.txt }
           Get-Content prueba-aparte.txt

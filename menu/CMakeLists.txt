@@ -17,7 +17,7 @@ if(NOT EXISTS ${WV2_DIR}/build/native/include/WebView2.h)
   file(ARCHIVE_EXTRACT INPUT ${CMAKE_BINARY_DIR}/webview2.zip DESTINATION ${WV2_DIR})
 endif()
 
-add_executable(PES21Menu WIN32 host/pes21menu.cpp src/menudatos.cpp src/inflate.cpp)
+add_executable(PES21Menu WIN32 host/pes21menu.cpp host/mirar.cpp src/menudatos.cpp src/inflate.cpp)
 target_include_directories(PES21Menu PRIVATE src ${WV2_DIR}/build/native/include)
 target_compile_definitions(PES21Menu PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(PES21Menu PRIVATE /W4 /utf-8 /permissive-)
