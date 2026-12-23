@@ -561,8 +561,10 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float3 drag = dl < 1e-5 ? 0.0 : -(dpos / dl) * min(0.05 * dl, 0.004) * m;
     // rebote de la DLL: con los vientres de los 12 musculos y el mismo borde (fE)
     // (23/12 paquete B) con los 16 musculos: la carne de la DLL (vaiven + golpe de la pisada) reemplaza al arrastre y al rebote de antes
-    float w16 = 0.0; int rb16 = h == 7 ? PesLeg16Row(left, w16) : -1;
-    float3 s16 = rb16 >= 0 ? PesLeg16Jig(vid, float3(abs(rest.x), rest.y, rest.z), rb16, S) * fE * (IniParams.Load(int2(879, 0)).w > 1.5 ? 3.0 : 1.0) : 0.0;
+    float w16 = 0.0; int rb16 = -1; float3 s16 = 0.0;
+    if (h == 7) rb16 = PesLeg16Row(left, w16);   // (con if: el "?:" de HLSL llama a los dos lados y dejaria el peso puesto sin datos)
+    if (rb16 >= 0) s16 = PesLeg16Jig(vid, float3(abs(rest.x), rest.y, rest.z), rb16, S) * fE * (IniParams.Load(int2(879, 0)).w > 1.5 ? 3.0 : 1.0);
+    else w16 = 0.0;
     float3 spr = 0.0;
     if (w16 < 0.999) spr = PesLegSpring(left, float3(abs(rest.x), rest.y, rest.z), Wv, S) * fE;   // (20/12 b) como el visor: sin hueco en la rodilla (ahi no hay vientres)
     return ((drag * kc + spr) * (1.0 - w16) + s16) * gk * (1.0 - PesLegUnderSock(rest));   // (21/12) nada debajo de la media   // el rebote no se achica con la contraccion (en el visor tampoco)
