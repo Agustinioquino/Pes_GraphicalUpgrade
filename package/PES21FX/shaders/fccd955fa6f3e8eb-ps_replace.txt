@@ -111,6 +111,12 @@ void main(
   r0.x = (int)r0.y | (int)r0.x;
   if (r0.x != 0) discard;
   r0.xyz = float3(1,-1,1) * v4.xyz;
+  // (23/12 mhop1p, Agustin: "el problema es con la parte negra del ojo en algunos jugadores y en algunas animaciones") LO NEGRO SE IBA AL COSTADO
+  // EN UN SOLO OJO. El ojo derecho del jugador tiene el dibujo en espejo (tangente con w = -1) y el VS del juego manda la vista horizontal ya
+  // multiplicada por ese signo: el paralaje del iris (y la refraccion del mod, que usa la misma vista) corria la pupila para el lado contrario.
+  // Medido con eye.fmdl: mirando 35 grados al costado, 1.4 mm en ese ojo contra 0.1 mm en el otro. El juego original tambien lo hace, pero con la
+  // pupila grande y el iris oscuro se nota menos. Se deshace el signo con la base de la malla (v5, v6, v7). w650 = 1: como antes
+  if (IniParams.Load(int2(650,0)).w < 0.5 && dot(cross(v7.xyz, v5.xyz), v6.xyz) < 0.0) r0.x = -r0.x;
   r0.w = dot(r0.xyz, r0.xyz);
   r0.w = rsqrt(r0.w);
   r0.xyz = r0.xyz * r0.www;

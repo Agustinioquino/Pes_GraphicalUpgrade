@@ -25,11 +25,13 @@ def ojo(C,th,L,modo,hs=.2,lux=.9,n=260,**o):
     Vw=np.array([0,0,1.])@R; vx,vy,vz=T@Vw,B@Vw,P@Vw; Le=np.asarray(L)/np.linalg.norm(L)@R
     h=smp(H,u,v); m=1-(1-h)**4; scl=smp(S,u,v); uvx,uvy=u,v
     tope=o.get('tope'); dz=np.maximum(vz,.05) if tope else np.maximum(vz,1e-3)
-    ox,oy=-vx*h*hs*.25/dz,-vy*h*hs*.25/dz
+    sg=-1. if o.get('ojo')=='der' else 1.   # el juego usa la horizontal al reves en el ojo derecho del jugador (w = -1 en la tangente)
+    if o.get('arreglado'): sg=1.
+    ox,oy=-sg*vx*h*hs*.25/dz,-vy*h*hs*.25/dz
     if modo=='orig':
         c=smp(C,u+ox,v+oy); col=lerp(scl,c,m[...,None]); return col*vis[...,None],vis,m,N
     s1=np.hypot(vx,vy)+1e-6; st=s1/1.336; ct=np.sqrt(np.maximum(1-st*st,.04))
-    if o.get('refr',1): l=np.minimum(st/ct*.03*(.6+.4*h)*m,.012); ox-=vx/s1*l; oy-=vy/s1*l
+    if o.get('refr',1): l=np.minimum(st/ct*.03*(.6+.4*h)*m,.012); ox-=sg*vx/s1*l; oy-=vy/s1*l
     if tope: l=np.hypot(ox,oy)+1e-9; f=tope*np.tanh(l/tope)/l; ox*=f; oy*=f
     dx,dy=u+ox-.5,v+oy-.5; d=np.hypot(dx,dy)+1e-6; ux,uy=dx/d,dy/d
     irad=np.full(d.shape,.245); found=np.zeros(d.shape,bool); pe=np.ones(d.shape); pr=.06
@@ -63,17 +65,15 @@ def negro(col,vis,m,N):
     s=w.sum(); a=I.sum(); return ((w*X).sum()/s-X[I].mean(),(w*Y).sum()/s-Y[I].mean(),w.astype(bool).sum()/a)
 srgb=lambda c:(np.clip(np.where(c<=.0031308,c*12.92,1.055*np.maximum(c,1e-9)**(1/2.4)-.055),0,1)*255).astype(np.uint8)
 if __name__=='__main__':
-    sal=sys.argv[1]; C=lin(ld(V+'eye_color_sub_02_lightbrown.png')); L=(-.7,.5,.5)
-    casos=[('original','orig',{}),('mod (tu ini)','mod',{}),('arreglado','mod',dict(tope=.03,cresDir=.3))]
-    for hs in (.2,.45):
-        G=[0,20,35,50,65]; im=Image.new('RGB',(150+len(G)*265,len(casos)*285),(60,60,60)); D=ImageDraw.Draw(im); print('HeightScale',hs)
-        for j,(nm,md,o) in enumerate(casos):
-            D.text((8,j*285+130),nm,fill=(255,255,255)); f=[]
-            for i,t in enumerate(G):
-                r=ojo(C,t,L,md,hs,**o); s=negro(*r); f.append('%3d: %+.2f/%+.2f mm area %.2f'%(t,*s)); lit=(np.clip(r[3]@(np.array(L)/np.linalg.norm(L)),0,1)*.8+.45)[...,None]
-                im.paste(Image.fromarray(srgb(np.where(r[1][...,None],r[0]*lit*1.3,.04))),(150+i*265,j*285+20)); D.text((155+i*265,j*285+4),'%d grados'%t,fill=(255,255,0))
-            print(' %-13s'%nm,' | '.join(f))
-        im.save('%s_hs%d.png'%(sal,hs*100))
-    print('partes a 50 grados (HeightScale 0.2): x/y mm')
-    for nm,o in dict(todo={},sin_refraccion=dict(refr=0),sin_pupila=dict(pupila=0),sin_limbo=dict(limbo=0),sin_costado=dict(graze=0),claridad_pareja=dict(cresDir=0.),tope=dict(tope=.03)).items():
-        s=negro(*ojo(C,50,L,'mod',**o)); print('  %-16s %+.2f %+.2f area %.2f'%(nm,*s))
+    sal=sys.argv[1]; C=lin(ld(V+'eye_color_sub_02_lightbrown.png')); L=(-.4,.5,.75)
+    casos=[('juego original','orig',{}),('mod de hoy','mod',{}),('mod arreglado','mod',dict(arreglado=1,cresDir=.3))]
+    G=[-50,-35,-20,0,20,35,50]; im=Image.new('RGB',(130+len(G)*300,len(casos)*190),(60,60,60)); D=ImageDraw.Draw(im)
+    for j,(nm,md,o) in enumerate(casos):
+        D.text((8,j*190+85),nm,fill=(255,255,255))
+        for i,t in enumerate(G):
+            D.text((135+i*300,j*190+4),'mira %d grados al costado'%t,fill=(255,255,0)); v=[]
+            for e,ojo_ in enumerate(('der','izq')):   # de frente al jugador: su ojo derecho queda a la izquierda de la foto
+                r=ojo(C,t,L,md,.2,n=140,**dict(o,ojo=ojo_)); v.append(negro(*r)[0]); lit=(np.clip(r[3]@(np.array(L)/np.linalg.norm(L)),0,1)*.8+.45)[...,None]
+                im.paste(Image.fromarray(srgb(np.where(r[1][...,None],r[0]*lit*1.4,.04))),(135+i*300+e*146,j*190+22))
+            D.text((135+i*300,j*190+168),'lo negro contra el centro: %+.1f / %+.1f mm'%tuple(v),fill=(255,255,255)); print(nm,t,'der %+.2f izq %+.2f mm'%tuple(v))
+    im.save(sal+'.png')

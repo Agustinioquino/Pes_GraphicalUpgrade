@@ -1,12 +1,15 @@
-# (23/12 mhop1p) agrega a [MenuEyesV2], despues de x650, y650 (claridad del iris contraria a la luz) y z650
+# (23/12 mhop1p) agrega a [MenuEyesV2], despues de x650, w650 (pupila centrada en los dos ojos), y650 (claridad del iris contraria a la luz) y z650
 # (mirada viva cortada como antes, para comparar). Uso: python3 menu_650yz.py <ini> <es|en|pt>. Conserva latin-1 y fines de linea; no repite.
 import sys
 T = {
- "es": ["slider = y650 | Claridad del iris contra la luz | -1 | 1 | Cuánto se aclara más el lado del iris contrario al sol. 0 = 0.3 (recomendado); 1 = como antes (lo negro parece correrse hacia el sol); negativo = pareja en todo el iris. | %.2f",
+ "es": ["choice = w650 | Pupila centrada en los dos ojos | Sí;No | Sí = la pupila del ojo derecho del jugador ya no se va al costado cuando el ojo se ve de costado. No = como antes, para comparar.",
+        "slider = y650 | Claridad del iris contra la luz | -1 | 1 | Cuánto se aclara más el lado del iris contrario al sol. 0 = 0.3 (recomendado); 1 = como antes (lo negro parece correrse hacia el sol); negativo = pareja en todo el iris. | %.2f",
         "choice = z650 | Mirada viva continua | Sí;No | Sí = la mirada no se corta cuando gira la cabeza (el ojo no salta). No = como antes, para comparar."],
- "en": ["slider = y650 | Iris brightness away from the light | -1 | 1 | How much brighter the side of the iris away from the sun gets. 0 = 0.3 (recommended); 1 = as before (the black seems to move toward the sun); negative = even over the whole iris. | %.2f",
+ "en": ["choice = w650 | Pupil centered in both eyes | Yes;No | Yes = the pupil of the player's right eye no longer slides sideways when the eye is seen from the side. No = as before, to compare.",
+        "slider = y650 | Iris brightness away from the light | -1 | 1 | How much brighter the side of the iris away from the sun gets. 0 = 0.3 (recommended); 1 = as before (the black seems to move toward the sun); negative = even over the whole iris. | %.2f",
         "choice = z650 | Continuous living gaze | Yes;No | Yes = the gaze does not cut off when the head turns (the eye does not jump). No = as before, to compare."],
- "pt": ["slider = y650 | Claridade da íris contra a luz | -1 | 1 | Quanto clareia mais o lado da íris contrário ao sol. 0 = 0.3 (recomendado); 1 = como antes (o preto parece ir para o sol); negativo = igual em toda a íris. | %.2f",
+ "pt": ["choice = w650 | Pupila centrada nos dois olhos | Sim;Não | Sim = a pupila do olho direito do jogador não vai mais para o lado quando o olho é visto de lado. Não = como antes, para comparar.",
+        "slider = y650 | Claridade da íris contra a luz | -1 | 1 | Quanto clareia mais o lado da íris contrário ao sol. 0 = 0.3 (recomendado); 1 = como antes (o preto parece ir para o sol); negativo = igual em toda a íris. | %.2f",
         "choice = z650 | Olhar vivo contínuo | Sim;Não | Sim = o olhar não é cortado quando a cabeça gira (o olho não salta). Não = como antes, para comparar."],
 }
 fn, lang = sys.argv[1], sys.argv[2]
