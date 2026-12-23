@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 859;   // (23/12) 858 = SOL REAL del sol libre (x = 1: la atmosfera del motor pone color, cielo y ambiente segun la altura; solibre.cpp)
+constexpr int kParamCount = 860;   // (23/12) 859 = CAMARA LIBRE CON LOS EFECTOS DE LA BAJA (x 1 = si, y numero f, z desenfoque de movimiento, w metros nitidos adelante y atras; 0 = 5.6 / 0.3 / 1; freecam.cpp)
+// antes: constexpr int kParamCount = 859;   // (23/12) 858 = SOL REAL del sol libre (x = 1: la atmosfera del motor pone color, cielo y ambiente segun la altura; solibre.cpp)
 // antes: constexpr int kParamCount = 858;   // (23/12 tc7k1c) 854..856 (DLL) = vista con la que se escribieron las cajas de la sombra por personaje (pes_hsview.hlsli); 857 = CAMARA EN MOVIMIENTO (para comparar: x = 1 la sombra fina como antes, y = 1 los rayos sin el refuerzo al girar)
 // antes: constexpr int kParamCount = 854;   // (23/12 tc7k1c) 853 = PIEL Y PELO EN LOS RAYOS (619b, va con 808: x piel, lo tapado se tine de rojo como la luz que viaja por adentro; y pelo, deja pasar luz con su color; z color del jugador que rebota en el pasto; w pasto: lo tapado pesa mas en la base de la hoja y menos en la punta; 0 = 1, negativo = nada)
 // antes: constexpr int kParamCount = 853;   // (22/12 tc7k1c) 811 / 812 = centro de las cajas 2 y 3 de la sombra por personaje (antes 318 / 319: pisaban los ojos y la luz de prueba), 813..852 = capsulas (antes 570..609: pisaban la distancia del detalle). Las escribe la DLL (headshadow.cpp), no van al ini
@@ -724,7 +725,13 @@ bool CharNodeWorldPos(void* node, float out[3]);   // (26/10) posicion en el mun
 bool CharNodeToWorld(void* node, const float p[3], float out[3], bool point);   // (02/11) modelo -> mundo con la matriz del nodo (skintone.cpp)
 bool CharNodeMatrix(void* node, float out[12]);   // (08/11) la matriz entera modelo -> mundo del nodo, 3x4 fila mayor: mundo[r] = out[r*4+0..2] . p + out[r*4+3]
 bool ExprFaceCycle(const float* camPos, const float* camFwd, const void** lock, int dir);   // (14/11 g) cambiar de cara seguida
-bool ExprFaceAny(); bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
+bool ExprFaceAny(); float ExprFaceOnAxis(const float* camPos, const float* camFwd);   // (23/12) distancia al jugador que esta en el centro de la imagen, -1 = nadie
+struct FaceItem { const void* node; float c[3]; char name[40]; unsigned id; }; int ExprFaceList(FaceItem* out, int max);   // (23/12) jugadores de pie en la cancha, para el recorrido de la prueba
+bool PitchBallPosFresh(float out[3], double maxGameAge);
+void FreeCamTestHold(bool on); bool FreeCamTestHolding(); bool CamReplayAngle(float* rad, float* zoom, bool write);
+bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]);   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
+std::string CarasTexInfo(const std::string& id);   // (23/12) prueba con la camara real de la repeticion (freecam.cpp, camnombre.cpp)
+bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
 bool ExprHeadOfNode(const void* node, float c[3], double maxAge); bool CapsWantsHead();   // (03/12 sg9jj5) cabeza de un personaje por su nodo; capsulas / sombra por personaje la piden
 bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge);   // (03/12) prueba completa: jugador de la cancha mas cerca de pt
 bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge, bool onPitch = false);   // (30/11 17:0x) onPitch: prefiere caras dentro de la cancha   // (30/11) con antiguedad maxima
@@ -921,6 +928,7 @@ extern std::atomic<uint64_t> g_shaderOff, g_shaderHi; ID3D11PixelShader* PruebaH
 bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame); void PruebaStart(bool solo, unsigned camMask, bool all, int tema = -1); int PruebaTemaCount(); const char* PruebaTemaName(int i); int PruebaTemaCards(int i); void PruebaStop(); bool PruebaActive(); bool PruebaRunning();
 void PruebaStopRequest();   // (08/12) cortar la prueba desde el menu (se corta en el proximo Present, sin g_cfgMutex)
 void PruebaSetGameCam(bool on); bool PruebaGameCam(); void PruebaSetCamBtn(int b); int PruebaCamBtn(); const void* PruebaSubjectNode();   // (08/12) prueba por tema / Debug con la camara normal del juego
+extern bool g_movTour, g_movTopic, g_movCmp;   // (23/12) partes de la prueba en movimiento
 int PruebaDebugCount(); const char* PruebaDebugName(int i); const char* PruebaDebugHelp(int i); void PruebaDebugStart(int i);   // (08/12 xkjcco) seccion Debug: cejas, sol, luz volumetrica, kit
 std::string BrowProbeText(int* onOut, int* candOut, int* drawsOut, bool* measuredOut);   // facegen.cpp (08/12 xkjcco): estado de la eleccion de cejas con hebras del ultimo cuadro
 struct SunProbe { bool ok = false; int frame = -1; double t = 0; float w[3] = {}, k[3] = {}, alt = 0, az = 0, skyAlt = 0, skyAz = 0, dev = 0, cam = 0, col[4] = {}, ex[4] = {}; uint32_t mask = 0; };

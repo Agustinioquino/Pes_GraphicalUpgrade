@@ -97,7 +97,7 @@ bool FreeCamActive() { const float v = g_cfg.live[344][0]; return v > 2.5f ? (Re
 // vez por cuadro del juego; con el pasto pesado el juego iba a 10 cuadros por segundo y un toque corto de cruz / P (menos de 100 ms)
 // caia entre dos cuadros: no pasaba nada. Mientras la camara libre esta prendida un hilo propio mira el mando (MvPadPoll cuenta cada
 // boton que se aprieta) y las teclas de toque cada ~4 ms; Update usa esas cuentas para los toques (lo mantenido sigue con el estado).
-static const int kTapVk[] = { 'P', 'N', 'B', 'M', VK_OEM_COMMA, VK_OEM_PERIOD, VK_TAB, VK_HOME, VK_OEM_4, VK_OEM_6 };   // (15/11) M = desenfoque de movimiento
+static const int kTapVk[] = { 'P', 'N', 'B', 'M', VK_OEM_COMMA, VK_OEM_PERIOD, VK_TAB, VK_HOME, VK_OEM_4, VK_OEM_6, 'T' };   // (15/11) M = desenfoque de movimiento; (23/12) T = lo que mira
 static std::atomic<uint32_t> s_keyPress[256];
 static uint32_t s_keySeen[256] = {}; static bool s_keyWas[256] = {};
 static uint32_t s_padSeen[kPadCount] = {};
@@ -159,10 +159,15 @@ bool FreeCamPadWanted() {
     return lroundf(g_cfg.live[344][0]) != 2;   // "sin bloquear el teclado": el juego sigue con todo, el mando no vuela
 }
 // reloj del juego pedido por el modo foto (-1 = no pide nada: queda lo del menu)
+// (23/12 tc7k1c) la prueba en movimiento usa la CAMARA REAL de la repeticion (Baja, Alta, Caminando) con la libre apagada: la pausa del visor
+// la pone igual el modo foto (rastro.cpp PhotoReplayCtl)
+static std::atomic<bool> s_testHold{false};
+void FreeCamTestHold(bool on) { s_testHold.store(on); }
+bool FreeCamTestHolding() { return s_testHold.load(); }
 static std::atomic<float> s_clockOv{-1.0f};   // (30/11 sg9jj5) reloj pedido por la prueba completa (grabaciones: normal / camara lenta)
 void FreeCamClockOverride(float v) { s_clockOv = v; }
 float FreeCamPhotoScale() {
-    if (!FreeCamActive()) return -1.0f;
+    if (!FreeCamActive() && !s_testHold.load()) return -1.0f;
     if (const float ov = s_clockOv.load(); ov >= 0.0f) return ov;
     const int st = s_phStep.load();
     if (st < 0 || st >= kPhotoN) return -1.0f;
@@ -261,6 +266,37 @@ static bool GameInFront() {
     DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     return pid == GetCurrentProcessId();
 }
+// ---- (23/12 tc7k1c) QUE MIRA Y DONDE ENFOCA ----
+// Agustin: "lo unico que no me gusta de la camara libre es que no entendes los targets ni haces una rotacion apuntando sobre la cara, como hace
+// las camaras reales del modo repeticion ademas de no tener los efectos de camara y post procesado".
+//  * El motor enfoca a |objetivo - posicion| (Camera+0xf4). La camara libre escribia el objetivo a 1 m: todo lo que estaba a 5 m salia unas 6
+//    veces mas borroso que en la Baja. Ahora el objetivo va a la distancia de lo que hay en el centro: el jugador, la pelota o el piso.
+//  * x346: 0 libre, 1 fija al rostro, 2 gira alrededor de la cara, 3 del cuerpo, 4 de la pelota (T o L1 + cuadrado pasan de uno a otro).
+//  * fila 859: los efectos que la Baja (CameraLow) le pide al motor.
+static const char* const kLook[5] = { "libre", "fija al rostro", "gira alrededor de la cara", "gira alrededor del cuerpo", "gira alrededor de la pelota" };
+static float s_gameTgt[3] = {}; static bool s_gameTgtOk = false;   // lo que mira la camara del juego en este cuadro
+static float s_focInv = 0.0f; static double s_focHold = -1.0; static float s_focHeld = 0.0f;
+static bool OnPitch(const float* p) { return p[0] == p[0] && p[1] == p[1] && p[2] == p[2] && fabsf(p[0]) < 60.0f && fabsf(p[2]) < 45.0f && p[1] > -0.5f && p[1] < 30.0f; }
+// la pelota: la del pasto 3D si es de este momento; si no, el punto que sigue la camara del juego (en el partido es la pelota, suavizada)
+static bool BallNow(float out[3]) {
+    if (ReplayCamPos(0, out) && OnPitch(out)) { out[1] = std::max(out[1], 0.11f); return true; }   // la repeticion la sabe siempre
+    if (PitchBallPosFresh(out, 1.0) && OnPitch(out)) { out[1] = std::max(out[1], 0.11f); return true; }
+    if (s_gameTgtOk && OnPitch(s_gameTgt)) { memcpy(out, s_gameTgt, 12); out[1] = std::max(out[1], 0.11f); return true; }
+    return false;
+}
+// distancia (m) a lo que esta en el centro de la imagen, sin saltos: se suaviza 1 / distancia (lo que ve el lente)
+static float FocusDist(const float* f, double t, float dt) {
+    float d = ExprFaceOnAxis(s_pos, f); bool who = d > 0.0f;
+    { float b[3]; if ((ReplayCamPos(0, b) || PitchBallPosFresh(b, 1.0)) && OnPitch(b)) { const float v[3] = { b[0] - s_pos[0], b[1] - s_pos[1], b[2] - s_pos[2] };
+        const float a = v[0] * f[0] + v[1] * f[1] + v[2] * f[2], l2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - a * a;
+        if (a > 0.3f && l2 < (0.25f + 0.02f * a) * (0.25f + 0.02f * a) && (!who || a < d)) { d = a; who = true; } } }
+    if (who) { s_focHold = t; s_focHeld = d; }
+    else if (s_focHold >= 0.0 && t - s_focHold < 0.35) d = s_focHeld;   // el jugador salio del centro un instante: el foco espera
+    else { d = 60.0f; if (f[1] < -0.02f && s_pos[1] > 0.0f) d = std::clamp(s_pos[1] / -f[1], 0.5f, 60.0f); }   // el piso, o lejos
+    const float inv = 1.0f / std::clamp(d, 0.3f, 60.0f);
+    if (s_focInv <= 0.0f) s_focInv = inv; else s_focInv += (inv - s_focInv) * (1.0f - expf(-dt / 0.25f));
+    return 1.0f / s_focInv;
+}
 static float Len3(const float* v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
 
 static void TakeFromGame(const float* pos, const float* tgt) {
@@ -278,12 +314,15 @@ static void TakeFromGame(const float* pos, const float* tgt) {
 // Devuelve false si la camara libre esta apagada (no toca nada).
 static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, const char* origen, const float* extra) {
     if (!FreeCamActive()) {
+        s_focInv = 0.0f; s_focHold = -1.0;
         if (s_on) { s_on = false; s_follow = false; s_headSeen = false; s_lockNode = nullptr; g_cfg.live[345][3] = -1.0f; Log("camara libre: apagada"); }
-        if (s_phStep.load() >= 0 || s_phPause.load()) { PhotoReset(); Log("modo foto: el reloj del juego vuelve a lo del menu"); }
+        if ((s_phStep.load() >= 0 || s_phPause.load()) && !s_testHold.load()) { PhotoReset(); Log("modo foto: el reloj del juego vuelve a lo del menu"); }
         s_padFly = false; s_padGive = false; memset(s_pv, 0, sizeof s_pv); memset(s_lv, 0, sizeof s_lv); s_kbRplDir = 0; s_r3 = s_l3 = false;
         return false;
     }
-    const bool real = strcmp(origen, "motor") != 0;
+    const bool real = strcmp(origen, "motor") != 0, match = strcmp(origen, "partido") == 0;
+    s_gameTgtOk = match; if (match) memcpy(s_gameTgt, tgt, 12);
+    int lookReq = 0;   // (23/12) T / L1 + cuadrado: pasar a lo siguiente que se puede mirar
     if (real) s_realT.store(Now(), std::memory_order_relaxed);
     if (s_on && real && s_virtual) {     // llego la camara del visor despues de la de mentira: se toma su pose
         s_virtual = false; TakeFromGame(pos, tgt);
@@ -376,7 +415,8 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
             if (!pad.b[kPadL3] && s_l3) { s_l3 = false; if (!s_l3Combo) FreeCamMblurToggle("L3"); }
         }
         if (ed[kPadOptions]) { s_padGive = true; Log("camara libre: OPTIONS, el mando vuelve al juego hasta que se apague la camara libre"); }
-        s_phAdv = s_phPause.load() && pad.b[kPadSquare];
+        if (l1 && ed[kPadSquare]) lookReq = 1;
+        s_phAdv = s_phPause.load() && pad.b[kPadSquare] && !l1;
     } else { memset(s_padWas, 0, sizeof s_padWas); s_phAdv = false; MvPadPresses(s_padSeen);   // sin volar con el mando: los toques contados se descartan
              // (15/11) R3 / L3 apretado y cortado (L3 + R3 abrio el menu en el medio, otra ventana, OPTIONS): al soltarlo no cambia nada
              if (s_r3) s_r3Combo = true; if (s_l3) s_l3Combo = true; }
@@ -386,7 +426,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         // (15/11) con Alt apretado las letras no son de la camara: Alt + Shift + B / N / M son atajos de la DLL (piel del cuerpo, tejido,
         // esconder los menus) y antes B / N de la camara se disparaban tambien
         const bool kbL = kbOk && !Key(VK_MENU);
-        const bool tab = KeyTap(VK_TAB, kbOk), kP = KeyTap('P', kbL), kC = KeyTap(VK_OEM_COMMA, kbL), kD = KeyTap(VK_OEM_PERIOD, kbL), kN = KeyTap('N', kbL), kB = KeyTap('B', kbL), kM = KeyTap('M', kbL);
+        const bool tab = KeyTap(VK_TAB, kbOk), kP = KeyTap('P', kbL), kC = KeyTap(VK_OEM_COMMA, kbL), kD = KeyTap(VK_OEM_PERIOD, kbL), kN = KeyTap('N', kbL), kB = KeyTap('B', kbL), kM = KeyTap('M', kbL), kT = KeyTap('T', kbL);
         const bool kO = kbOk && Key('O'), kI = kbOk && Key('I');
         const bool rep = ReplayNow() || ReplayViewerCalled();
         s_kbRplDir = (kbOk && rep) ? (kO && !kI ? 1 : kI && !kO ? -1 : 0) : 0;   // (14/11 n) en la repeticion: O adelante lento, I atras lento
@@ -397,6 +437,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
             if (kC || kD) { int st = s_phStep.load(); if (st < 0) st = NearestStep(cur()); st = std::clamp(st + (kD ? 1 : -1), 0, kPhotoN - 1); s_phStep = st; Log("modo foto: reloj x%.2f (teclado)", kPhotoSteps[st]); }
             if (kN) { PhotoReset(); Log("modo foto: velocidad del menu (N)"); }
             if (kB && FreeCamActive()) FreeCamDofToggle("B");   // (14/11 i) B = desenfoque si / no
+            if (kT) lookReq = Key(VK_SHIFT) ? -1 : 1;
             if (kM && FreeCamActive()) FreeCamMblurToggle("M");   // (15/11) M = desenfoque de movimiento si / no
             if (!padOk) s_phAdv = s_phPause.load() && kO;
             else if (kO && s_phPause.load()) s_phAdv = true;
@@ -476,11 +517,23 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         navWas = mid || alt;
     }
     // --- seguir la cara: el centro de la cara es el objetivo; la camara va fija al rostro (1) u orbita en el mundo (2) ---
-    const int mode = std::clamp((int)(g_cfg.live[346][0] + 0.5f), 0, 2);
+    if (lookReq != 0) {   // libre, cara, cuerpo, pelota, fija al rostro; lo que ahora no se puede mirar se saltea
+        static const int kOrd[5] = { 0, 2, 3, 4, 1 }; int at = 0; const int cur = std::clamp((int)(g_cfg.live[346][0] + 0.5f), 0, 4);
+        for (int i = 0; i < 5; i++) if (kOrd[i] == cur) at = i;
+        for (int n = 0; n < 5; n++) { at = (at + (lookReq > 0 ? 1 : 4)) % 5; float b[3]; const int m2 = kOrd[at]; if (m2 == 0 || (m2 == 4 ? BallNow(b) : ExprFaceAny())) break; }
+        g_cfg.live[346][0] = (float)kOrd[at]; Log("camara libre: ahora %s", kLook[kOrd[at]]);
+    }
+    const int mode = std::clamp((int)(g_cfg.live[346][0] + 0.5f), 0, 4);
     const bool wantFollow = mode >= 1;
     float hc[3], hf[3], hu[3]; double age = 1e9;
     if (s_subjReq != 0) { if (wantFollow && ExprFaceCycle(s_pos, f, &s_lockNode, s_subjReq)) Log("camara libre: sigue otra cara (%s)", s_subjReq > 0 ? "siguiente" : "anterior"); s_subjReq = 0; }
-    const bool haveHead = wantFollow && ExprFaceFrame(s_pos, f, &s_lockNode, hc, hf, hu, &age) && age < 0.5;
+    // (23/12) en pausa el juego puede dejar de evaluar los esqueletos: el dato viejo sirve (nadie se mueve)
+    const double maxAge = match && s_phPause.load() ? 60.0 : 0.5;
+    bool haveHead = false;
+    if (mode == 4) { if (BallNow(hc)) { haveHead = true; age = 0.0; hf[0] = 0; hf[1] = 0; hf[2] = 1; hu[0] = 0; hu[1] = 1; hu[2] = 0; } }
+    else haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge) && age < maxAge;
+    if (haveHead && mode == 3) hc[1] = std::max(0.45f, hc[1] * 0.56f);   // el medio del cuerpo, como la Baja (0.9 m de alto)
+    if (haveHead && s_headSeen && s_follow && mode != s_followMode) s_headSeen = false;   // otra cosa que mirar: la camara se queda donde esta y apunta, no la arrastra
     if (haveHead) {
         const float tau = std::clamp(g_cfg.live[346][1], 0.0f, 2.0f);   // suavizado (s)
         const float k = (tau > 1e-3f && s_headSeen) ? 1.0f - expf(-dt / tau) : 1.0f;
@@ -511,11 +564,11 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
             s_lift = 0.0f;
         }
         s_follow = true; s_followMode = mode;
-        Log("camara libre: siguiendo la cara (%s) en (%.2f, %.2f, %.2f), frente (%.2f, %.2f, %.2f), distancia %.2f m",
-            mode == 1 ? "fija al rostro" : "orbitando la cabeza", s_head[0], s_head[1], s_head[2], F[0], F[1], F[2], s_dist);
+        Log("camara libre: %s en (%.2f, %.2f, %.2f), frente (%.2f, %.2f, %.2f), distancia %.2f m",
+            kLook[mode], s_head[0], s_head[1], s_head[2], F[0], F[1], F[2], s_dist);
     } else if (!follow && s_follow) {
         if (s_followMode == 1) s_fixHalf = std::clamp(s_dist * tanHalf, 0.05f, 2.0f);
-        s_follow = false; s_lockNode = nullptr; s_headSeen = false; if (wantFollow) s_headLostT = Now();
+        s_follow = false; s_lockNode = nullptr; s_headSeen = false; if (wantFollow && mode != 4) s_headLostT = Now();
         Log("camara libre: deja de seguir la cara%s", wantFollow ? " (sin dato de la cabeza: el personaje tiene que verse y la boca por huesos tiene que reconocer su cara)" : "");
     }
     s_upOut[0] = 0.0f; s_upOut[1] = 1.0f; s_upOut[2] = 0.0f;
@@ -557,6 +610,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
             if (s_upOut[1] < 0.2f) { s_upOut[0] = 0.0f; s_upOut[1] = 1.0f; s_upOut[2] = 0.0f; }   // cabeza dada vuelta (chilena, caida): sin dar vuelta la imagen
         } else {
             s_pos[0] = s_center[0] + s_dist * ocp * sinf(s_oYaw); s_pos[1] = s_center[1] + s_dist * osp; s_pos[2] = s_center[2] + s_dist * ocp * cosf(s_oYaw);
+            if (match && s_pos[1] < 0.15f) s_pos[1] = 0.15f;   // (23/12) nunca debajo del pasto
         }
         float d[3] = { s_center[0] - s_pos[0], s_center[1] - s_pos[1], s_center[2] - s_pos[2] }; float l = Len3(d);
         if (l > 1e-5f) { f[0] = d[0] / l; f[1] = d[1] / l; f[2] = d[2] / l; s_yaw = atan2f(f[0], f[2]); s_pitch = asinf(std::clamp(f[1], -1.0f, 1.0f)); }
@@ -585,8 +639,8 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
     g_cfg.live[346][2] = s_follow ? 1.0f : 0.0f; g_cfg.live[346][3] = haveHead ? (float)age : -1.0f;
     // --- escribir la camara ---
     pos[0] = s_pos[0]; pos[1] = s_pos[1]; pos[2] = s_pos[2];
-    if (s_follow) { tgt[0] = s_center[0]; tgt[1] = s_center[1]; tgt[2] = s_center[2]; }
-    else { tgt[0] = s_pos[0] + f[0]; tgt[1] = s_pos[1] + f[1]; tgt[2] = s_pos[2] + f[2]; }
+    if (s_follow) { tgt[0] = s_center[0]; tgt[1] = s_center[1]; tgt[2] = s_center[2]; s_focInv = 1.0f / std::clamp(s_dist, 0.3f, 60.0f); }
+    else { const float fd = match ? FocusDist(f, t, dt) : 1.0f; for (int i = 0; i < 3; i++) tgt[i] = s_pos[i] + f[i] * fd; }   // (23/12) el objetivo a la distancia real: ahi enfoca el motor
     up[0] = s_upOut[0]; up[1] = s_upOut[1]; up[2] = s_upOut[2];
     float fovApplied = -1.0f;
     if (proj == 0) {
@@ -618,7 +672,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
     if (++s_applies % 600 == 0 && s_logged < 20) {   // cada ~10 s de uso
         Log("camara libre (%s): (%.2f, %.2f, %.2f) giro %.0f / %.0f, zoom x%.2f (campo de vision %.4f), %s%s", origen, s_pos[0], s_pos[1], s_pos[2],
             s_yaw * 57.2958f, s_pitch * 57.2958f, g_cfg.live[344][2], fovApplied, front ? "ventana al frente" : "ventana atras: sin teclas",
-            s_follow ? " - siguiendo la cara" : wantFollow ? " - seguir la cara pedido pero sin dato de la cabeza" : "");
+            s_follow ? kLook[s_followMode] : wantFollow ? " - seguir la cara pedido pero sin dato de la cabeza" : "");
         s_logged++;
     }
     return true;
@@ -634,6 +688,13 @@ void FreeCamApply(unsigned char* b) {
     if (!Update(pos, tgt, up, &fov, proj, "partido", extra)) return;
     memcpy(b, pos, 12); memcpy(b + 0x0c, tgt, 12); memcpy(b + 0x18, up, 12); memcpy(b + 0x30, &fov, 4);
     if (proj == 0) { float nr; memcpy(&nr, b + 0x24, 4); const float n0 = nr; LensNear(&nr); if (nr != n0) memcpy(b + 0x24, &nr, 4); }   // (03/12) +0x24 = cerca (log "cerca / lejos / aspecto")
+    // (23/12) EFECTOS DE CAMARA de la Baja (CameraLow): enfoque f/5.6 con 1 m nitido adelante y atras, desenfoque de movimiento 0.3 y el SSS del
+    // juego. El motor los vuelve a escribir cada cuadro: al apagar la libre queda lo de la camara del juego. B y M siguen prendiendo y apagando
+    if (const float* e = g_cfg.live[859]; e[0] > 0.5f) {
+        const float fn = e[1] > 0.0f ? std::clamp(e[1], 0.7f, 32.0f) : 5.6f, mb = e[2] > 0.0f ? std::min(e[2], 1.0f) : e[1] > 0.0f ? 0.0f : 0.3f, mg = e[3] > 0.0f ? std::min(e[3], 20.0f) : 1.0f;
+        b[0x49] = 1; memcpy(b + 0x4c, &fn, 4); memcpy(b + 0x54, &mg, 4); memcpy(b + 0x58, &mg, 4); b[0x6c] = mb > 0.0f ? 1 : 0; memcpy(b + 0x70, &mb, 4); b[0xf4] = 1;
+        static bool said = false; if (!said) { said = true; const float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; Log("camara libre: efectos de la Baja (enfoque f/%.1f a %.2f m, margen %.1f m, desenfoque de movimiento %.2f, SSS del juego)", fn, Len3(d), mg, mb); }
+    }
     b[0x48] = 1;   // continua: sin reinicio de la historia temporal (TAA del juego, SSGI, GTAO) en cada cuadro
 }
 

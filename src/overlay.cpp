@@ -1859,6 +1859,8 @@ static void DrawSectionExtras(const std::string& sname) {
                     ImGui::PopID();
                     if (i % 2 == 0 && i + 1 < PruebaDebugCount()) ImGui::SameLine();
                 }
+                ImGui::TextUnformatted(TRS("En movimiento, que partes corre:"));   // (23/12) pruebamov.inl
+                ImGui::SameLine(); ImGui::Checkbox(TRS("Recorrido por jugadores"), &g_movTour); ImGui::SameLine(); ImGui::Checkbox(TRS("Por tema (piel, SSS, pelo, sol...)"), &g_movTopic); ImGui::SameLine(); ImGui::Checkbox(TRS("Comparar al mover"), &g_movCmp);
             } else {
                 if (ImGui::Button(IcoL(kIcoX, TRS("Cortar la prueba")).c_str())) PruebaStopRequest();   // (08/12) fuera de g_cfgMutex (ver pruebacompleta.cpp)
                 ImGui::SameLine(); ImGui::ProgressBar(PruebaProgress(), ImVec2(std::max(120.0f * UIK(), ImGui::GetContentRegionAvail().x), 0));

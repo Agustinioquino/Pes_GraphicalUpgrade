@@ -415,6 +415,7 @@ struct Skel {
     float effort = 0.0f, brPh = 0.0f, anT = -1.0f;                 // (08/11) esfuerzo por velocidad (sube ~1 s, baja ~4 s), fase de la respiracion
    // (08/11) velocidad del jugador (cabeza en el mundo, m/s) y cuanto lleva quieto
     int ptype = -1;   // (14/11 l) tipo de personaje de HumanList: 0 / 2 jugadores local / visitante, 1 / 3 arqueros, 4 arbitro, 5 jueces de linea
+    char pname[40] = {};   // (23/12) nombre, para la prueba
     uint32_t pid = 0; bool pKnown = false; int prof = -1; unsigned profGen = 0xffffffffu; unsigned profFrame = 0; bool profLogged = false;
 };
 static const int kMaxSkel = 48;
@@ -1225,7 +1226,7 @@ static void Secondary(Skel& S, const float* hr, float sm, float open) {
 // esqueleto (el mismo que mueve la boca por huesos, revalidado cada cuadro): sk_head actual (espacio del modelo) -> centro de la
 // cara (entre los ojos y la boca, un poco adelante) y los ejes frente / arriba de la cabeza -> mundo con la matriz del nodo.
 namespace {
-struct HeadPub { const void* node = nullptr; float c[3] = {}, fw[3] = {}, up[3] = {}; double t = 0; int ptype = -1; };   // (03/12) + tipo (0 / 2 jugadores, 1 / 3 arqueros, 4 arbitro, 5 jueces)
+struct HeadPub { const void* node = nullptr; float c[3] = {}, fw[3] = {}, up[3] = {}; double t = 0; int ptype = -1; unsigned id = 0; char name[40] = {}; };   // (03/12) + tipo (0 / 2 jugadores, 1 / 3 arqueros, 4 arbitro, 5 jueces)
 // (14/11 k, Agustin: "seguir rostro esta rota, no elije un solo sujeto y va cambiando") antes 8 lugares para 22+ personajes: el de la
 // cara seguida se pisaba con otro y la camara elegia otra cara. Ahora 32 lugares, el seguido nunca se pisa, y si deja de llegar un
 // rato (fuera del cuadro, LOD, pausa) se espera 3 s antes de elegir otra
@@ -1251,7 +1252,7 @@ static void PublishHead(const Skel& S) {
     static const float kOff[3] = { 0.0f, 0.030f, 0.080f }, Z[3] = { 0.0f, 0.0f, 1.0f }, Y[3] = { 0.0f, 1.0f, 0.0f };
     float o[3], fm[3], um[3]; QRot(hr, kOff, o); QRot(hr, Z, fm); QRot(hr, Y, um);
     const float pm[3] = { hc.t[0] + o[0], hc.t[1] + o[1], hc.t[2] + o[2] };
-    HeadPub h; h.node = S.node; h.ptype = S.ptype;
+    HeadPub h; h.node = S.node; h.ptype = S.ptype; h.id = S.pid; memcpy(h.name, S.pname, sizeof h.name);
     void* nd = const_cast<void*>(S.node);
     if (!CharNodeToWorld(nd, pm, h.c, true) || !CharNodeToWorld(nd, fm, h.fw, false) || !CharNodeToWorld(nd, um, h.up, false) || !Norm3(h.fw) || !Norm3(h.up)) {
         s_hpFail.fetch_add(1, std::memory_order_relaxed); return;
@@ -1278,6 +1279,24 @@ bool ExprFaceAny() {   // (08/11 e) hay alguna cara con dato fresco (< 0.5 s): l
     std::lock_guard<std::mutex> lk(s_hpMx); const double now = Now();
     for (int i = 0; i < kHpN; i++) if (s_hp[i].node && now - s_hp[i].t < 0.5) return true;
     return false;
+}
+// (23/12 tc7k1c) EL JUGADOR QUE ESTA EN EL CENTRO DE LA IMAGEN: el eje de la camara pasa a menos de medio metro de su cuerpo (del piso a la
+// cabeza). Devuelve a que distancia, o -1. Lo usa el enfoque de la camara libre
+float ExprFaceOnAxis(const float* P, const float* f) {
+    std::lock_guard<std::mutex> lk(s_hpMx); const double now = Now(); float best = -1.0f; const float h2 = f[0] * f[0] + f[2] * f[2]; if (h2 < 1e-4f) return -1.0f;
+    for (int i = 0; i < kHpN; i++) { const HeadPub& h = s_hp[i]; if (!h.node || now - h.t > 60.0) continue;
+        const float dx = h.c[0] - P[0], dz = h.c[2] - P[2], s = (dx * f[0] + dz * f[2]) / h2;   // punto del eje mas cercano a la vertical del jugador
+        if (s < 0.15f || (best > 0.0f && s >= best)) continue;
+        const float ex = dx - f[0] * s, ez = dz - f[2] * s, y = P[1] + f[1] * s, r = 0.35f + 0.015f * s;
+        if (ex * ex + ez * ez < r * r && y > -0.2f && y < h.c[1] + 0.3f) best = s; }
+    return best;
+}
+int ExprFaceList(FaceItem* out, int max) {
+    std::lock_guard<std::mutex> lk(s_hpMx); const double now = Now(); int n = 0;
+    for (int i = 0; i < kHpN && n < max; i++) { const HeadPub& h = s_hp[i];
+        if (!h.node || now - h.t > 60.0 || h.ptype < 0 || h.ptype > 3 || fabsf(h.c[0]) > 52.0f || fabsf(h.c[2]) > 33.5f || h.c[1] < 1.3f || h.c[1] > 2.4f) continue;
+        FaceItem& o = out[n++]; o.node = h.node; memcpy(o.c, h.c, 12); memcpy(o.name, h.name, sizeof o.name); o.id = h.id; }
+    return n;
 }
 bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age) {
     return ExprFaceFrameAge(camPos, camFwd, lock, c, fw, up, age, 0.5);
@@ -1386,7 +1405,7 @@ static void ProfResolve(Skel& S, unsigned fr) {
     const int slot = CharSlotForSkel(S.skel);
     CharInfo ci; if (slot < 0 || !CharGet(slot, ci) || !ci.known) { S.pKnown = false; S.prof = -1; S.ptype = -1; return; }
     if (ci.type != S.ptype && ci.type > 5) { static int s_tl = 0; if (s_tl++ < 12) Log("camara libre: personaje tipo %d id %u '%s': la camara no sigue su cara (solo jugadores, arbitro y jueces de linea)", ci.type, ci.id, ci.name); }
-    S.ptype = ci.type;
+    S.ptype = ci.type; snprintf(S.pname, sizeof S.pname, "%s", ci.name);
     const bool changed = !S.pKnown || S.pid != ci.id;
     S.pKnown = true; S.pid = ci.id;
     const int was = S.prof; S.prof = ProfFind(ci.id, ci.name);
@@ -1688,7 +1707,7 @@ static void FrameBody(const void* skel) {
         if (nt || nb) { s_ganiLid[0] = nt ? -(at / nt - 0.43633f) * gW : 0.0f; s_ganiLid[1] = nb ? -(ab2 / nb + 0.08727f) * gW : 0.0f; s_ganiLidOn = true; }
     }
     s_poseG[0] = pNeu; s_poseG[1] = pAng; s_poseG[2] = pSmi; s_poseG[3] = pSur; s_poseG[4] = pGri; s_poseG[5] = pPuc; s_poseProf = PF;
-    if ((FreeCamActive() && g_cfg.live[346][0] > 0.5f) || MenuViewCamWantsHead() || PruebaWantsHead() || CapsWantsHead()) PublishHead(*S);   // (30/11 sg9jj5) + la prueba completa (antes sin 'seguir la cara' no habia ninguna cara: 'no hay ninguna cara a la vista')   // (02/11) camara libre "seguir la cara"; (15/11) doble clic por zonas del visor de Apariencia (menumouse.cpp)
+    if (FreeCamActive() || MenuViewCamWantsHead() || PruebaWantsHead() || CapsWantsHead()) PublishHead(*S);   // (30/11 sg9jj5) + la prueba completa (antes sin 'seguir la cara' no habia ninguna cara: 'no hay ninguna cara a la vista')   // (02/11) camara libre "seguir la cara"; (15/11) doble clic por zonas del visor de Apariencia (menumouse.cpp)
     float deg = 0.0f; if (JawAngle(*S, jc, &deg)) { S->angMin = (std::min)(S->angMin, deg); S->angMax = (std::max)(S->angMax, deg); S->angN++; }
     // (03/11, Agustin: con x340 = 0 "no cambia nada") al apagar, lo ultimo escrito quedaba puesto: el juego no reescribe todos los
     // huesos de la cara en cada cuadro (editor quieto), asi que la cara seguia deformada. Ahora al apagar se devuelve la base del juego

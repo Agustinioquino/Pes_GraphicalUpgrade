@@ -65,6 +65,8 @@ static std::atomic<bool> s_on{true}, s_dump{true}, s_pelo{false};   // (04/11 c)
 static std::atomic<int> s_max4k{4}, s_near{4};
 static double s_iniNext = 0;
 
+static std::unordered_map<std::string, std::string> s_texTxt;
+std::string CarasTexInfo(const std::string& id) { std::lock_guard<std::mutex> lk(s_mx); auto it = s_texTxt.find(id); return it == s_texTxt.end() ? std::string() : it->second; }
 static std::wstring Dir() { return g_cfg.baseDir + L"caras_hd\\"; }
 static std::wstring W(const std::string& a) { return std::wstring(a.begin(), a.end()); }
 static bool Exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
@@ -213,6 +215,11 @@ void CarasHdNewFace(ID3D11DeviceContext* c, const std::string& id, ID3D11ShaderR
         if (s_on && any2k && !f.tried2k && !f.loading) {   // (08/11 h) activo = 0: no se carga nada (se cargaba la trm_2k de Messi antes del cierre 08:19)
          f.tried2k = true; f.loading = true; Queue(id, false); }
     }
+    {   // (23/12) tamano, mipmaps y formato de las 4 texturas de cada cara, para la prueba (una textura sin mipmaps se ve aspera y titila de lejos)
+        std::string t; for (int i = 0; i < 4; i++) { ID3D11Resource* r = nullptr; if (in[i]) in[i]->GetResource(&r); if (!r) continue; ID3D11Texture2D* x = nullptr;
+            if (SUCCEEDED(r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&x)) && x) { D3D11_TEXTURE2D_DESC d; x->GetDesc(&d); char b[96]; snprintf(b, sizeof b, "%s%s %ux%u mips %u fmt %d%s", t.empty() ? "" : ", ", kTexName[i], d.Width, d.Height, d.MipLevels, (int)d.Format, d.MipLevels == 1 && d.Width > 64 ? " (SIN MIPMAPS)" : ""); t += b; x->Release(); }
+            r->Release(); }
+        std::lock_guard<std::mutex> lk(s_mx); s_texTxt[id] = t; }
     if (!doDump) return;
     std::wstring od = Dir(); CreateDirectoryW(od.c_str(), nullptr); od += L"originales\\"; CreateDirectoryW(od.c_str(), nullptr);
     int wrote = 0, fail = 0;

@@ -114,14 +114,16 @@ float RplSpeedConst(uintptr_t mulss, float def) {
 // con mando y con teclado") SIN CHOQUES: si en ESTE cuadro el control del propio juego cambio +0xC (vio un boton: el mando devuelto con
 // OPTIONS, o el teclado si no esta bloqueado), la camara toma ese cambio en vez de pisarlo; y si el juego pidio una velocidad propia
 // (avance / retroceso lento, palanca, saltos de escena) esa velocidad pasa tal cual. Solo lineas del visor de repeticiones de verdad.
-static int s_pauseLogs = 0;
+static int s_pauseLogs = 0; static bool s_holdTook = false; static unsigned char s_holdPlay = 1;   // (23/12) prueba con la camara real: al terminar el visor queda andando o en pausa como estaba
 static void PauseLog(const char* who, bool paused) { if (s_pauseLogs < 40) { s_pauseLogs++; Log("repeticion: %s -> %s", who, paused ? "PAUSA" : "ANDA"); } }
 bool PhotoReplayCtl(void* line, unsigned char pre, float nat, float* ret) {
-    if (!line || !FreeCamActive() || lroundf(g_cfg.live[344][0]) == 2 || !RepeticionLineOk(line)) { s_pfLine = nullptr; return false; }
+    if (line && s_holdTook && !FreeCamTestHolding()) { s_holdTook = false; if (RepeticionLineOk(line)) { __try { ((unsigned char*)line)[0xc] = s_holdPlay; } __except (EXCEPTION_EXECUTE_HANDLER) {} FreeCamPhotoPause(s_holdPlay == 0); } }
+    if (!line || !(FreeCamActive() || FreeCamTestHolding()) || lroundf(g_cfg.live[344][0]) == 2 || !RepeticionLineOk(line)) { s_pfLine = nullptr; return false; }
     __try {
         unsigned char* L = (unsigned char*)line;
         if (*(const int*)L != 5) { s_pfLine = nullptr; return false; }
         const unsigned char post = L[0xc];
+        if (FreeCamTestHolding() && !s_holdTook) { s_holdTook = true; s_holdPlay = pre == 0xff ? post : pre; }
         if (s_pfLine != line) {
             s_pfLine = line;
             FreeCamPhotoPause(post == 0);

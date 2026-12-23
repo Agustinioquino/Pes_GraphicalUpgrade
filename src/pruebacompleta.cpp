@@ -154,7 +154,7 @@ static void Place(float* p, const float* t, float minY = 0.25f) {
 // la camara sigue al mismo jugador; si no hay dato nuevo queda el ultimo
 static void SubjectRefresh() {
     // (03/12) solo una pelota de AHORA (1 s de juego): la ultima que dio el pasto 3D del juego podia ser de antes de la pausa (otra jugada)
-    float b[3]; if (PitchBallPosFresh(b, 1.0) && FinitePt(b) && fabsf(b[0]) < 60.0f && fabsf(b[2]) < 45.0f && b[1] > -0.5f && b[1] < 30.0f) { memcpy(s_sub.b, b, 12); s_sub.ball = true; } else s_sub.ball = false;
+    float b[3]; if ((ReplayCamPos(0, b) || PitchBallPosFresh(b, 1.0)) && FinitePt(b) && fabsf(b[0]) < 60.0f && fabsf(b[2]) < 45.0f && b[1] > -0.5f && b[1] < 30.0f) { memcpy(s_sub.b, b, 12); s_sub.ball = true; } else s_sub.ball = false;
     float ref[3] = { 0, 0, 0 };
     if (s_sub.ball) memcpy(ref, s_sub.b, 12);
     else if (s_sub.home) {   // sin pelota: el punto del piso que mira la camara del juego
@@ -450,7 +450,7 @@ const char* PruebaDebugHelp(int i) {
         "Mueve sola la camara del juego con las flechas y los analogicos, despacio: cuadro a cuadro el sol, la luz, la exposicion y la oclusion mientras gira; tarjetas de sombras y luz",
         "TODO junto y a fondo (larga; suena Windows al terminar): cambia sola de camara (juego, lejos, cuerpo, cara, pelo, torso, botines, pelota, pasto, red), gira y panea; cada vista de depuracion desde la camara donde se ve y, por captura, rendimiento, que se recalcula por segundo, sol, sombras, texturas cargadas y errores del log",
         "En el visor del Editar con la animacion que pongas (no aprieta flechas): gira y acerca la camara del mouse a piernas, rodilla, media y muslo; prende y apaga de a uno inercia, rebote, contraccion, cada grupo, venas y relieve; vistas de UV (pierna y media), normal, tension, relieve y esqueleto, con datos de cada pierna",
-        "Unos 3 minutos, en un partido o una repeticion con un jugador cerca. Mide si las flechas y el analogico mueven la camara; despues pasa por los mismos puntos quieta y en movimiento (lento, rapido, de costado) y cambia una cosa por vez: sombras, rayos, SSS, bordes, un shader y el sol. Deja un texto por paso, las cosas raras y un RESUMEN que dice que sirve y que empeora" };
+        "Mejor en una repeticion con jugadores cerca; tarda de 4 a 10 minutos y dice cuanto falta. Recorre 5 jugadores con las camaras reales, la cara de cerca y el cuerpo desde arriba, con el sol moviendose, y la pelota. Despues, por tema (piel, SSS, pelo, ojos, boca, kits, piernas, sombras, luz y rayos, sol, pasto, redes, bordes, color, estadio): apaga lo del tema, dice si se nota y saca cada vista. Al final gira por el mismo camino cambiando una cosa por vez. Deja textos, fotos y un RESUMEN" };
     return k[std::clamp(i, 0, kDbgN - 1)]; }
 const char* PruebaTemaName(int i) { return kTemas[std::clamp(i, 0, kTemaN - 1)].name; }
 int PruebaTemaCards(int i) { int n = 0; for (auto& g : g_cfg.groups) if (TemaHasGroup(i, g)) n++; return n; }   // con g_cfgMutex tomado (lo llama el menu)
@@ -1329,8 +1329,8 @@ static void SkipCam(int cam) { while (s_p.si + 1 < s_p.steps.size() && s_p.steps
 
 #include "pruebamov.inl"
 static bool MovOn() { return s_mv.on; }
-static float MovProgress() { return (float)(s_mv.part == 1 ? s_mv.i : kMovKeyN + (s_mv.part == 3 ? s_mv.i : 0)) / (float)(kMovKeyN + kMovN); }
-static const char* MovLabel() { return s_mv.part == 3 && s_mv.i < kMovN ? kMov[s_mv.i].name : s_mv.part == 1 && s_mv.i < kMovKeyN ? kMovKey[s_mv.i].n : "preparando"; }
+static float MovProgress() { const int n = (int)s_mv.seg.size(); return s_mv.part == 1 ? 0.05f * s_mv.i / kMovKeyN : s_mv.part == 3 && n ? 0.05f + 0.95f * (float)s_mv.i / (float)n : 0.05f; }
+static const char* MovLabel() { return s_mv.part == 3 && s_mv.i < (int)s_mv.seg.size() ? s_mv.seg[s_mv.i].name.c_str() : s_mv.part == 1 && s_mv.i < kMovKeyN ? kMovKey[s_mv.i].n : "preparando"; }
 
 void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     if (s_mv.on) { if (s_stopReq.exchange(false)) MovFinish(true); else MovPresent(sc, frame); return; }
