@@ -418,7 +418,7 @@ struct Skel {
     char pname[40] = {};   // (23/12) nombre, para la prueba
     uint32_t pid = 0; bool pKnown = false; int prof = -1; unsigned profGen = 0xffffffffu; unsigned profFrame = 0; bool profLogged = false;
 };
-static const int kMaxSkel = 48;
+static const int kMaxSkel = 96;   // (23/12) era 48: con 49 personajes en la cancha se echaba uno por cuadro y se rearmaba (parpados y suavizados arrancaban de cero)
 static std::mutex s_mx;
 static Skel s_sk[kMaxSkel]; static int s_nSk = 0;
 static std::atomic<unsigned> s_frame{0};
@@ -516,8 +516,9 @@ static bool Build(Skel& S, const void* skel) {
 }
 static Skel* Get(const void* skel) {   // con s_mx tomado
     for (int i = 0; i < s_nSk; i++) if (s_sk[i].skel == skel) return &s_sk[i];
-    int at = s_nSk < kMaxSkel ? s_nSk++ : 0;
-    if (s_nSk >= kMaxSkel) {   // lleno: se reemplaza el que hace mas que no se ve
+    const bool full = s_nSk >= kMaxSkel;
+    int at = full ? 0 : s_nSk++;
+    if (full) {   // lleno: se reemplaza el que hace mas que no se ve
         unsigned oldest = 0xffffffffu;
         for (int i = 0; i < kMaxSkel; i++) if (s_sk[i].lastFrame < oldest) { oldest = s_sk[i].lastFrame; at = i; }
     }
@@ -962,7 +963,8 @@ static float HeadSpaceMove(Skel& S, int d, const Xf& hc, const float* hrInv) {
     return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm, bool lidsOnly = false) {
-    const float amp = std::clamp(g_cfg.live[347][3], 0.0f, 2.0f), blinkAmt = std::clamp(g_cfg.live[342][3], 0.0f, 1.0f);
+    // (23/12) la mirada viva se apaga con su tarjeta (x340); antes seguia moviendo el ojo con las expresiones apagadas. Igual en PesGazeAmp
+    const float amp = g_cfg.live[340][0] > 0.5f ? std::clamp(g_cfg.live[347][3], 0.0f, 2.0f) : 0.0f, blinkAmt = std::clamp(g_cfg.live[342][3], 0.0f, 1.0f);
     // (02/11 c, Agustin con video: "por shader los ojos vivos funcionan bien, con los huesos no se mueven y vibran") el globo NO
     // se escribe: el juego vuelve a poner el hueso del ojo despues del Eval del cuello (control propio de la mirada), asi que lo
     // escrito aca no se veia y alternaba con lo del juego. El globo lo vuelve a girar el VS 69758ab9 (PesGaze) y aca solo se
@@ -988,16 +990,16 @@ static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm, bool lid
     }
     auto ease = [&](float a) { return 1.0f - powf(1.0f - a, S.clockK); };
     {
-        const float* H = g_cfg.live[194];
+        const float* H = g_cfg.live[861];   // (23/12) tabla propia de semillas (antes el lugar en la tabla de tonos, que cambia al moverse los jugadores)
         float wp[3];
         if (H[1] > 0.5f && CharNodeWorldPos(const_cast<void*>(S.node), wp)) {   // la tabla esta escrita (la rehace el Present)
             int best = -1; float bd = H[2] * H[2];
-            const int n = (std::min)((int)(H[0] + 0.5f), 20);
-            for (int i = 0; i < n; i++) { const float* q = g_cfg.live[195 + 3 * i]; const float dx = wp[0] - q[0], dz = wp[2] - q[2], d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; best = i; } }
+            const int n = (std::min)((int)(H[0] + 0.5f), 16);
+            for (int i = 0; i < n; i++) { const float* q = g_cfg.live[862 + i]; const float dx = wp[0] - q[0], dz = wp[2] - q[1], d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; best = i; } }
             // (02/11 e, Agustin: "los parpados vibran a lo lejos y de cerca") la tabla la rehace el Present en otro hilo: leida a
             // mitad de camino daba otra entrada un cuadro si y otro no -> la mirada de los parpados saltaba entre dos semillas.
             // La semilla cambia solo si la misma entrada nueva se ve 30 cuadros seguidos
-            const float cand = best >= 0 ? (float)best * 0.6180339f : 0.37f;
+            const float cand = best >= 0 ? g_cfg.live[862 + best][2] : 0.37f;
             if (!S.seedHave) { S.seed = cand; S.seedHave = true; S.seedCandN = 0; }
             else if (cand != S.seed) {
                 if (cand == S.seedCand) { if (++S.seedCandN >= 30) { S.seed = cand; S.seedCandN = 0; } }
@@ -1735,6 +1737,8 @@ static void FrameBody(const void* skel) {
         if (!lidFollow) { for (int d = D_LID_TL; d <= D_LID_BR; d++) if (S->wHave[d]) Release(*S, d); return; }
         Xf hc0; if (!ReadXf(S->cur[D_HEAD], hc0)) return;
         float c0[4], hr0[4]; QConj(S->rest[D_HEAD].q, c0); QMul(hc0.q, c0, hr0);
+        // (23/12) la cabeza de este cuadro tambien con las expresiones apagadas: ReadBase la usa para llevar la base del parpado
+        memcpy(S->ahc, hc0.t, sizeof S->ahc); memcpy(S->ahr, hr0, sizeof S->ahr); S->ahFrame = s_frame.load(std::memory_order_relaxed);
         EyesFrame(*S, hc0, hr0, 0.0f, true);
         return;
     }
@@ -2205,11 +2209,12 @@ static void Publish(Skel& S, unsigned fr) {
     }
     P.ok = true;
 }
+static void RpPublish(int i, const void* skel);   // abajo: copia sin candado para el gancho de las matrices
 void ExprBonesFrame(const void* skel) {
     FrameBody(skel);
     if (!skel) return;   // (09/11 g) tambien sin paleta: Publish deja solo la cabeza
     std::lock_guard<std::mutex> lk(s_mx);
-    for (int i = 0; i < s_nSk; i++) if (s_sk[i].skel == skel) { if (s_sk[i].jawFound) Publish(s_sk[i], s_frame.load(std::memory_order_relaxed)); else s_sk[i].pub.ok = false; break; }
+    for (int i = 0; i < s_nSk; i++) if (s_sk[i].skel == skel) { if (s_sk[i].jawFound) Publish(s_sk[i], s_frame.load(std::memory_order_relaxed)); else s_sk[i].pub.ok = false; RpPublish(i, skel); break; }
 }
 // (14/12 tc7k1c) nombre del hueso d de ExprCharPose::b (debugvista.cpp: tabla de expresiones y sonda.csv)
 const char* ExprBoneName(int d) { return (d >= 0 && d < (int)(sizeof kDef / sizeof kDef[0])) ? kDef[d].name : "?"; }
@@ -2238,29 +2243,95 @@ int ExprBonesPoses(ExprCharPose* out, int max) {
 // restricciones de la cara (mirada, parpados), que corren solo cuando nodo+0xf1 esta prendido. faceinject.cpp llama a esto justo antes
 // de que 0x1419f8820 arme las matrices del rig (cuerpo o cara): se vuelve a poner lo escrito en este cuadro, asi lo del mod queda
 // ultimo. Sin candado bloqueante (try_lock): si el hilo del Eval lo tiene, este rig sale como estaba.
+// (23/12, Agustin: "la causa del temblor ni en todos los arreglos de expresiones mas marcadas pude solucionarlo") el try_lock era la falla:
+// en partido 8 hilos arman caras a la vez y el candado de la tabla casi siempre esta tomado. Registro 23/12 05:28, con los parpados
+// prendidos medio minuto: 3068 huesos repuestos y 62629 pasadas perdidas; en el Editar (un jugador, un hilo) 0 perdidas y sin temblor.
+// Cada pasada perdida dejaba ese cuadro con el parpado / la comisura del juego y el siguiente con el del mod. Ahora cada personaje tiene
+// su copia propia de lo escrito (s_rp), que se publica al final del Eval y se lee sin candado (numero de secuencia).
+// Memoria: solo se escribe en el rig que el motor esta armando AHORA (vivo), por su propio arreglo de huesos, y solo si el hueso sigue
+// apuntando a la misma transformacion. No hace falta StillValid (que copia la tabla de personajes en cada pasada).
 std::atomic<unsigned> g_exprReapplied{0}, g_exprReapplyBusy{0}, g_exprReapplyStale{0}, g_exprReapplyFar{0};
+std::atomic<unsigned> g_exprTrem[4];   // cuadros mirados / con temblor: 0, 1 parpado de arriba; 2, 3 comisura
+struct RpBone { void* cur; int idx; short d; bool face; float q[4], t[3]; };
+struct RpSlot {
+    std::atomic<const void*> skel{ nullptr }, face{ nullptr };
+    std::atomic<unsigned> seq{ 0 };   // impar = escribiendose
+    unsigned frame = 0; int n = 0; RpBone b[kND];
+    void* mCur[2] = {}; int mIdx[2] = {};   // parpado de arriba y comisura, para medir el temblor aunque el mod no escriba
+    // solo los toca el hilo que arma esa cara (una vez por cuadro)
+    unsigned mFrame = 0; int mHave = 0; float m1[2][7] = {}, m2[2][7] = {};
+};
+static RpSlot s_rp[kMaxSkel];
+static void RpPublish(int i, const void* skel) {   // con s_mx tomado
+    Skel& S = s_sk[i]; RpSlot& R = s_rp[i];
+    const unsigned fr = s_frame.load(std::memory_order_relaxed), q = R.seq.load(std::memory_order_relaxed);
+    R.seq.store(q + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
+    if (R.skel.load(std::memory_order_relaxed) != skel || R.face.load(std::memory_order_relaxed) != S.face) R.mHave = 0;
+    R.skel.store(skel, std::memory_order_relaxed); R.face.store(S.face, std::memory_order_relaxed);
+    R.frame = fr; int n = 0;
+    if (S.jawFound && S.face) for (int d = 0; d < kND; d++) {
+        if (!S.wHave[d] || !S.cur[d] || fr - S.wFrame[d] > 1) continue;
+        RpBone& B = R.b[n++]; B.cur = S.cur[d]; B.idx = S.idx[d]; B.d = (short)d; B.face = S.src[d] == S.fbones;
+        memcpy(B.q, S.wq[d], sizeof B.q); memcpy(B.t, S.wt[d], sizeof B.t);
+    }
+    R.n = n;
+    const int md[2] = { D_LID_TL, D_LIPS_L };
+    for (int k = 0; k < 2; k++) { const int d = md[k]; const bool ok = S.jawFound && S.cur[d] && S.src[d] == S.fbones; R.mCur[k] = ok ? S.cur[d] : nullptr; R.mIdx[k] = ok ? S.idx[d] : 0; }
+    std::atomic_thread_fence(std::memory_order_release); R.seq.store(q + 2, std::memory_order_relaxed);
+}
+// temblor = la pose vuelve casi a la de hace dos cuadros pero la del medio esta corrida (ida y vuelta): un gesto real no hace eso
+static bool TremVuelta(const float* a, const float* b, const float* c, float ang, float mm) {   // a = hace 2, b = anterior, c = ahora
+    auto da = [](const float* x, const float* y) { float d = fabsf(x[0] * y[0] + x[1] * y[1] + x[2] * y[2] + x[3] * y[3]); return 2.0f * acosf((std::min)(d, 1.0f)); };
+    auto dt = [](const float* x, const float* y) { const float u = x[4] - y[4], v = x[5] - y[5], w = x[6] - y[6]; return sqrtf(u * u + v * v + w * w); };
+    return (da(a, b) > ang && da(b, c) > ang && da(a, c) < 0.4f * da(a, b)) || (dt(a, b) > mm && dt(b, c) > mm && dt(a, c) < 0.4f * dt(a, b));
+}
 void ExprBonesReapply(const void* rig) {
     if (!rig) return;
-    std::unique_lock<std::mutex> lk(s_mx, std::try_to_lock);
-    if (!lk.owns_lock()) { g_exprReapplyBusy.fetch_add(1, std::memory_order_relaxed); return; }
     const unsigned fr = s_frame.load(std::memory_order_relaxed);
-    for (int i = 0; i < s_nSk; i++) {
-        Skel& S = s_sk[i];
-        if (S.skel != rig && S.face != rig) continue;
-        if (fr - S.lastFrame > 1) continue;   // validado (StillValid) en este cuadro o el anterior
-        // (10/11, Agustin: "las expresiones hacen que los modelos se rompan al cargar") entre el Eval del cuadro anterior y este gancho
-        // el juego puede cambiar de jugador / de cara (editor, carga de un modelo): los punteros a las transformaciones ya no son de
-        // este esqueleto y se escribia la cara vieja sobre el modelo nuevo (o en memoria liberada). Se revalida aca tambien, y no se
-        // vuelve a poner nada si el juego dejo el hueso en otra pose (mas de 3.5 cm / ~40 grados de lo nuestro: carga, cambio de cara)
-        if (!StillValid(S)) { g_exprReapplyStale.fetch_add(1, std::memory_order_relaxed); continue; }
-        for (int d = 0; d < kND; d++) {
-            if (!S.wHave[d] || !S.cur[d] || fr - S.wFrame[d] > 1) continue;
-            Xf now; if (!ReadXf(S.cur[d], now)) continue;
-            {   const float dx = now.t[0] - S.wt[d][0], dy = now.t[1] - S.wt[d][1], dz = now.t[2] - S.wt[d][2];
-                const float dot = fabsf(now.q[0] * S.wq[d][0] + now.q[1] * S.wq[d][1] + now.q[2] * S.wq[d][2] + now.q[3] * S.wq[d][3]);
+    const bool on = g_cfg.live[350][0] > 0.5f && g_cfg.live[340][0] > 0.5f, lids = g_cfg.live[650][0] < 0.5f;
+    for (int i = 0; i < kMaxSkel; i++) {
+        RpSlot& R = s_rp[i];
+        const bool isFace = R.face.load(std::memory_order_relaxed) == rig;
+        if (!isFace && R.skel.load(std::memory_order_relaxed) != rig) continue;
+        if (isFace) { void* par = nullptr; if (!ReadPtr((const char*)rig + 0x120, par) || par != R.skel.load(std::memory_order_relaxed)) continue; }   // la cara ya cuelga de otro cuerpo: lugar viejo
+        RpBone b[kND]; int n = 0; unsigned frame = 0; void* mCur[2]; int mIdx[2]; bool got = false;
+        for (int tr = 0; tr < 8 && !got; tr++) {
+            const unsigned q = R.seq.load(std::memory_order_acquire); if (q & 1u) { YieldProcessor(); continue; }
+            n = std::clamp(R.n, 0, kND); memcpy(b, R.b, sizeof(RpBone) * n); frame = R.frame; memcpy(mCur, R.mCur, sizeof mCur); memcpy(mIdx, R.mIdx, sizeof mIdx);
+            std::atomic_thread_fence(std::memory_order_acquire); got = R.seq.load(std::memory_order_relaxed) == q;
+        }
+        if (!got) { g_exprReapplyBusy.fetch_add(1, std::memory_order_relaxed); continue; }
+        void* arrP = nullptr; int cnt = 0;   // el arreglo de huesos del rig que se esta armando
+        if (!ReadPtr((const char*)rig + 0x28, arrP) || !arrP || !SafeCopy(&cnt, (const char*)rig + 0x30, 4) || cnt < 2 || cnt > 1024) continue;
+        const char* arr = (const char*)arrP;
+        auto same = [&](int idx, void* cur) { void* c = nullptr; int ix = -1; const char* bn = arr + (size_t)idx * 0xc0;
+            return idx >= 0 && idx < cnt && ReadPtr(bn + 0x18, c) && c == cur && SafeCopy(&ix, bn, 4) && ix == idx; };
+        // cara: en camara lenta y en pausa el motor arma la cara en todos los cuadros pero el Eval del cuello corre en algunos; antes a los 2
+        // cuadros se soltaba y la cara alternaba. Las transformaciones de la cara son relativas a la cabeza: siguen valiendo. Cuerpo: 1 cuadro
+        if (fr - frame <= (isFace ? 600u : 1u)) for (int k = 0; k < n; k++) {
+            const RpBone& B = b[k]; if (B.face != isFace) continue;
+            if (!on && !(lids && B.d >= D_LID_TL && B.d <= D_LID_BR)) continue;   // apagado en vivo
+            if (!same(B.idx, B.cur)) { g_exprReapplyStale.fetch_add(1, std::memory_order_relaxed); break; }
+            Xf now; if (!ReadXf(B.cur, now)) continue;
+            {   // nada si el juego dejo el hueso en otra pose (mas de 3.5 cm / ~40 grados: carga, cambio de cara)
+                const float dx = now.t[0] - B.t[0], dy = now.t[1] - B.t[1], dz = now.t[2] - B.t[2];
+                const float dot = fabsf(now.q[0] * B.q[0] + now.q[1] * B.q[1] + now.q[2] * B.q[2] + now.q[3] * B.q[3]);
                 if (dx * dx + dy * dy + dz * dz > 0.035f * 0.035f || dot < 0.94f) { g_exprReapplyFar.fetch_add(1, std::memory_order_relaxed); continue; } }
-            float out[7] = { S.wq[d][0], S.wq[d][1], S.wq[d][2], S.wq[d][3], S.wt[d][0], S.wt[d][1], S.wt[d][2] };
-            if (SafeCopy((char*)S.cur[d] + 16, out, 28)) g_exprReapplied.fetch_add(1, std::memory_order_relaxed);
+            float out[7] = { B.q[0], B.q[1], B.q[2], B.q[3], B.t[0], B.t[1], B.t[2] };
+            if (SafeCopy((char*)B.cur + 16, out, 28)) g_exprReapplied.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (isFace && R.mFrame != fr) {   // lo que de verdad se dibuja este cuadro
+            const bool seg = fr - R.mFrame == 1; R.mFrame = fr; if (!seg) R.mHave = 0;
+            float m[2][7] = {}; bool ok = true;
+            for (int k = 0; k < 2; k++) { Xf x; if (!mCur[k] || !same(mIdx[k], mCur[k]) || !ReadXf(mCur[k], x)) { ok = false; break; } memcpy(m[k], x.q, 16); memcpy(m[k] + 4, x.t, 12); }
+            if (!ok) R.mHave = 0;
+            else {
+                if (R.mHave >= 2) for (int k = 0; k < 2; k++) {
+                    g_exprTrem[k * 2].fetch_add(1, std::memory_order_relaxed);
+                    if (TremVuelta(R.m2[k], R.m1[k], m[k], 0.0087f, 0.0003f)) g_exprTrem[k * 2 + 1].fetch_add(1, std::memory_order_relaxed);   // 0.5 grados / 0.3 mm
+                }
+                memcpy(R.m2, R.m1, sizeof R.m2); memcpy(R.m1, m, sizeof R.m1); if (R.mHave < 2) R.mHave++;
+            }
         }
     }
 }

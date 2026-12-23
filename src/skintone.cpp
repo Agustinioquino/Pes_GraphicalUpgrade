@@ -345,7 +345,29 @@ void SkinMeasureReport(const uint32_t* body, const uint32_t* face, uint32_t yMin
 // personajes que estan cerca de alguno de ellos: si no, en un corner o una marca personal el VS del rival encontraria como
 // mas cercana la entrada del jugador con tono propio y se pintaria con su tono
 static const int kTabMax = 20;   // filas 195..254 (3 por entrada: posicion, cara, cuerpo)
+// (23/12, Agustin: el ojo salta de lugar) SEMILLA DE LA MIRADA VIVA Y DEL PARPADEO por jugador, filas 861 (x cuantas, y activa, z radio m) y
+// 862..877 (x, z del mundo, semilla). Antes la semilla era el LUGAR del jugador en la tabla de tonos: los "tapones" se ordenan por cercania
+// en cada cuadro, asi que al moverse cambiaban de lugar y el ojo saltaba a otro punto. Ahora sale del id del jugador; van los 16 mas
+// cercanos a la camara (mas lejos el ojo no se ve)
+static void GazeSeedPresent() {
+    static CharInfo ci[kCharSlots]; static bool alive[kCharSlots];
+    CharSnapshot(ci, alive);
+    struct G { float x, z, s, d; }; G g[kCharSlots]; int n = 0;
+    float cp[3] = {}, ct[3] = {}; int cf = 0; const bool cam = EngineCamera(cp, ct, &cf);
+    for (int sl = 0; sl < kCharSlots; sl++) {
+        if (!alive[sl] || !ci[sl].node) continue;
+        float p[3]; if (!NodePos(ci[sl].node, p)) continue;
+        const uint32_t k = ci[sl].known && ci[sl].id ? ci[sl].id : (uint32_t)((uintptr_t)ci[sl].node >> 6);
+        const float dx = p[0] - cp[0], dy = p[1] - cp[1], dz = p[2] - cp[2];
+        g[n++] = { p[0], p[2], (float)((k * 2654435761u) >> 20) * (12.0f / 4096.0f), cam ? dx * dx + dy * dy + dz * dz : (float)sl };
+    }
+    std::sort(g, g + n, [](const G& a, const G& b) { return a.d < b.d; });
+    n = (std::min)(n, 16);
+    for (int i = 0; i < 16; i++) { float* R = g_cfg.live[862 + i]; R[0] = i < n ? g[i].x : 1e6f; R[1] = i < n ? g[i].z : 1e6f; R[2] = i < n ? g[i].s : 0.37f; R[3] = 0.0f; }
+    float* H = g_cfg.live[861]; H[0] = (float)n; H[1] = n > 0 ? 1.0f : 0.0f; H[2] = 1.0f; H[3] = 0.0f;
+}
 void SkinTonePresent() {
+    GazeSeedPresent();
     { std::lock_guard<std::mutex> lk(s_skinMx); if (s_skinDirty && Now() - s_skinDirtyT > 0.6) { s_skinDirty = false; SaveSkin(); } }
     for (int r = 194; r < 195 + 3 * kTabMax; r++) for (int c = 0; c < 4; c++) g_cfg.live[r][c] = 0.0f;
     // (26/10) variantes robusto / atletico de TorsoBody (pes_variants.hlsli): 264 = (t general, 1 = la tabla vale, prendido, -) y
@@ -356,6 +378,7 @@ void SkinTonePresent() {
     g_cfg.live[264][0] = varGen; g_cfg.live[264][2] = varOn ? 1.0f : 0.0f;
     // (26/10 b) la tabla tambien lleva la definicion muscular propia de cada jugador (w de la fila de la posicion; 0 = la general):
     // un jugador entra si tiene tono propio (x184 prendido), definicion propia o (26/10) variante propia
+    g_cfg.live[194][3] = (float)s_posMode.load();   // (23/12) tambien sin tabla: PesSkinPoint lo usa para la semilla de la mirada
     const bool toneOn = g_cfg.live[184][0] > 0.5f, defOn = g_cfg.live[164][0] > 0.5f;
     if (!toneOn && !defOn) return;
     static CharInfo ci[kCharSlots]; static bool alive[kCharSlots];

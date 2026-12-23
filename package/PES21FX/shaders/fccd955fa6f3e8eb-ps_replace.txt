@@ -111,6 +111,12 @@ void main(
   r0.x = (int)r0.y | (int)r0.x;
   if (r0.x != 0) discard;
   r0.xyz = float3(1,-1,1) * v4.xyz;
+  // (23/12 mhop1p, Agustin: "el problema es con la parte negra del ojo en algunos jugadores y en algunas animaciones") LO NEGRO SE IBA AL COSTADO
+  // EN UN SOLO OJO. El ojo derecho del jugador tiene el dibujo en espejo (tangente con w = -1) y el VS del juego manda la vista horizontal ya
+  // multiplicada por ese signo: el paralaje del iris (y la refraccion del mod, que usa la misma vista) corria la pupila para el lado contrario.
+  // Medido con eye.fmdl: mirando 35 grados al costado, 1.4 mm en ese ojo contra 0.1 mm en el otro. El juego original tambien lo hace, pero con la
+  // pupila grande y el iris oscuro se nota menos. Se deshace el signo con la base de la malla (v5, v6, v7). w650 = 1: como antes
+  if (IniParams.Load(int2(650,0)).w < 0.5 && dot(cross(v7.xyz, v5.xyz), v6.xyz) < 0.0) r0.x = -r0.x;
   r0.w = dot(r0.xyz, r0.xyz);
   r0.w = rsqrt(r0.w);
   r0.xyz = r0.xyz * r0.www;
@@ -138,6 +144,12 @@ void main(
   // juego + y318 (no se suman); (b) un solo oscurecido del limbo; (c) iris con luz propia y caustica; (d) sombra del parpado con forma.
   float4 P636 = IniParams.Load(int2(636,0));
   bool eyeV2 = P636.x < 0.5;
+  // (23/12, Agustin: "el iris que reacciona a la luz ... mueve la parte negra del ojo ... adonde esta el sol") la claridad de la cornea
+  // aclaraba solo el lado del iris contrario a la luz: el lado del sol quedaba un tercio mas oscuro, se juntaba con la pupila y parecia
+  // que lo negro se corria. Ahora esa misma claridad va pareja en todo el iris y solo una parte sigue la luz. y650: 0 = 0.3, 1 = como
+  // antes, negativo = pareja del todo
+  float cresDir = IniParams.Load(int2(650,0)).y; cresDir = cresDir == 0.0 ? 0.3 : saturate(cresDir);
+  if (!eyeV2) cresDir = 1.0;
   // (14/12 00:04, Agustin: "no estoy seguro de que tome bien la direccion de la luz y el movimiento de la camara") v2: la luz del ojo
   // sale de PesBrowLightDir (pes_brow_light.hlsli), la misma que usan cejas, pestanas y piel: apunta HACIA la luz y es la luz real
   // del cuadro (fila 111, la que el motor gira en cada toma), el sol del cielo o la luz de prueba del editor. Antes el ojo usaba
@@ -440,7 +452,7 @@ void main(
         float2 lt = float2(dot(Lv, r3.xyz), dot(Lv, r2.xyz));   // parte tangente de la luz en el marco (T = u, B = v) del ojo
         float ltl = length(lt); float2 ltd = ltl > 1e-4 ? lt / ltl : float2(0, 1);
         float2 rad = normalize(irisD + 1e-5);
-        float caus = saturate(dot(rad, -ltd)) * saturate(ltl * 2.0);          // lado opuesto a la luz
+        float caus = lerp(0.32, saturate(dot(rad, -ltd)), cresDir) * saturate(ltl * 2.0);   // lado opuesto a la luz (0.32 = su promedio en la vuelta)
         float lit = saturate(dot(Lv, eyeNc)) * 0.5 + 0.5;                    // de espaldas a la luz apenas
         float irisW = irisOn * (1.0 - 0.5 * irisVt);                          // mas cerca de la pupila
         base *= 1.0 + eyeClr * lit * (0.35 * caus + 0.12) * irisW;
@@ -502,7 +514,7 @@ void main(
       float2 lt3 = float2(dot(Lv3, r3.xyz), dot(Lv3, r2.xyz));
       float ltl3 = length(lt3); float2 ltd3 = ltl3 > 1e-4 ? lt3 / ltl3 : float2(0, 1);
       float2 rad3 = normalize(irisD + 1e-5);
-      float cres = saturate(dot(rad3, -ltd3)) * saturate(ltl3 * 2.5);
+      float cres = lerp(0.32, saturate(dot(rad3, -ltd3)), cresDir) * saturate(ltl3 * 2.5);
       cres *= smoothstep(pupF, pupF + 0.19, irisR) * (1.0 - smoothstep(0.80, 1.0, irisR));          // media luna entre la pupila y el limbo
       float ndl3 = saturate(dot(Lv3, eyeNc)) * 0.6 + 0.4;
       float li = dot(base, float3(0.2126, 0.7152, 0.0722));
