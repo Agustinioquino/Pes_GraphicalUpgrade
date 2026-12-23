@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 861;   // (23/12) 860 = CARAS CONVERTIDAS, ARREGLO AUTOMATICO (caras_hd.cpp + caranormal.h: x 0 no / 1 solo el Dibu / 2 todas, y cuanto baja el grano del relieve 0..1.5, z 1 = completar mipmaps)
+constexpr int kParamCount = 879;   // (23/12 vcc50i) 878 = ESFUERZO POR PIERNA COMO EL VISOR (musculo.cpp LegDin: x 1 = si, y 1 = solo jugadores en pantalla, z alto minimo en px, w tope de jugadores); 861..877 las usa el hilo de los parpados (PR 138)
+// antes: constexpr int kParamCount = 861;   // (23/12) 860 = CARAS CONVERTIDAS, ARREGLO AUTOMATICO (caras_hd.cpp + caranormal.h: x 0 no / 1 solo el Dibu / 2 todas, y cuanto baja el grano del relieve 0..1.5, z 1 = completar mipmaps)
 // antes: constexpr int kParamCount = 860;   // (23/12) 859 = CAMARA LIBRE CON LOS EFECTOS DE LA BAJA (x 1 = si, y numero f, z desenfoque de movimiento, w metros nitidos adelante y atras; 0 = 5.6 / 0.3 / 1; freecam.cpp)
 // antes: constexpr int kParamCount = 859;   // (23/12) 858 = SOL REAL del sol libre (x = 1: la atmosfera del motor pone color, cielo y ambiente segun la altura; solibre.cpp)
 // antes: constexpr int kParamCount = 858;   // (23/12 tc7k1c) 854..856 (DLL) = vista con la que se escribieron las cajas de la sombra por personaje (pes_hsview.hlsli); 857 = CAMARA EN MOVIMIENTO (para comparar: x = 1 la sombra fina como antes, y = 1 los rayos sin el refuerzo al girar)
