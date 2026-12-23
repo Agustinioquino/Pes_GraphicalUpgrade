@@ -25,8 +25,8 @@
     {  152,  3, "Vendaje: Color vendaje muñeca (segundo valor)" },   // 22
     {  155,  3, "Vendaje: Color vendaje muñeca" },   // 23
     {  158,  2, "Vendaje muñeca" },   // 24
-    {  160,  3, "(sin fila en el menú)" },   // 25
-    {  163,  3, "(sin fila en el menú)" },   // 26
+    {  160,  3, "Forma de vestir: Accesorio extra: color" },   // 25
+    {  163,  3, "Forma de vestir: Accesorio extra: tipo (0 no, 1 a 7)" },   // 26
     {  166,  2, "Forma de vestir: Manga" },   // 27
     {  168,  2, "Forma de vestir: Camiseta interior" },   // 28
     {  170,  2, "Forma de vestir: Largo de las medias" },   // 29
