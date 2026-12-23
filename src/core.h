@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 860;   // (23/12) 859 = CAMARA LIBRE CON LOS EFECTOS DE LA BAJA (x 1 = si, y numero f, z desenfoque de movimiento, w metros nitidos adelante y atras; 0 = 5.6 / 0.3 / 1; freecam.cpp)
+constexpr int kParamCount = 861;   // (23/12) 860 = CARAS CONVERTIDAS, ARREGLO AUTOMATICO (caras_hd.cpp + caranormal.h: x 0 no / 1 solo el Dibu / 2 todas, y cuanto baja el grano del relieve 0..1.5, z 1 = completar mipmaps)
+// antes: constexpr int kParamCount = 860;   // (23/12) 859 = CAMARA LIBRE CON LOS EFECTOS DE LA BAJA (x 1 = si, y numero f, z desenfoque de movimiento, w metros nitidos adelante y atras; 0 = 5.6 / 0.3 / 1; freecam.cpp)
 // antes: constexpr int kParamCount = 859;   // (23/12) 858 = SOL REAL del sol libre (x = 1: la atmosfera del motor pone color, cielo y ambiente segun la altura; solibre.cpp)
 // antes: constexpr int kParamCount = 858;   // (23/12 tc7k1c) 854..856 (DLL) = vista con la que se escribieron las cajas de la sombra por personaje (pes_hsview.hlsli); 857 = CAMARA EN MOVIMIENTO (para comparar: x = 1 la sombra fina como antes, y = 1 los rayos sin el refuerzo al girar)
 // antes: constexpr int kParamCount = 854;   // (23/12 tc7k1c) 853 = PIEL Y PELO EN LOS RAYOS (619b, va con 808: x piel, lo tapado se tine de rojo como la luz que viaja por adentro; y pelo, deja pasar luz con su color; z color del jugador que rebota en el pasto; w pasto: lo tapado pesa mas en la base de la hoja y menos en la punta; 0 = 1, negativo = nada)
