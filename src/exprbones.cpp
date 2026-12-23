@@ -1291,12 +1291,25 @@ float ExprFaceOnAxis(const float* P, const float* f) {
         if (ex * ex + ez * ez < r * r && y > -0.2f && y < h.c[1] + 0.3f) best = s; }
     return best;
 }
-int ExprFaceList(FaceItem* out, int max) {
+// (23/12 tc7k1c) es el jugador pedido: numero de jugador exacto o parte del nombre, sin mirar mayusculas
+bool FaceItemIs(const FaceItem& f, const std::string& who) {
+    if (who.empty()) return false;
+    if (who.size() < 8 && who.find_first_not_of("0123456789") == std::string::npos) return std::to_string(f.id) == who;
+    std::string a = f.name, b = who; for (auto& c : a) c = (char)tolower((unsigned char)c); for (auto& c : b) c = (char)tolower((unsigned char)c); return a.find(b) != std::string::npos;
+}
+// loose: tambien los agachados o en el piso (un arquero que ataja) y los que hace rato no se ven; para buscar a UN jugador pedido
+int ExprFaceList(FaceItem* out, int max, bool loose) {
     std::lock_guard<std::mutex> lk(s_hpMx); const double now = Now(); int n = 0;
     for (int i = 0; i < kHpN && n < max; i++) { const HeadPub& h = s_hp[i];
-        if (!h.node || now - h.t > 60.0 || h.ptype < 0 || h.ptype > 3 || fabsf(h.c[0]) > 52.0f || fabsf(h.c[2]) > 33.5f || h.c[1] < 1.3f || h.c[1] > 2.4f) continue;
-        FaceItem& o = out[n++]; o.node = h.node; memcpy(o.c, h.c, 12); memcpy(o.name, h.name, sizeof o.name); o.id = h.id; }
+        if (!h.node || now - h.t > (loose ? 900.0 : 60.0) || h.ptype < 0 || h.ptype > 3 || fabsf(h.c[0]) > (loose ? 54.5f : 52.0f) || fabsf(h.c[2]) > 33.5f || h.c[1] < (loose ? 0.31f : 1.3f) || h.c[1] > 2.4f) continue;
+        FaceItem& o = out[n++]; o.node = h.node; o.age = (float)(now - h.t); memcpy(o.c, h.c, 12); memcpy(o.name, h.name, sizeof o.name); o.id = h.id; }
     return n;
+}
+std::string ExprFaceListText() {   // todos los que publicaron la cabeza, aunque no sirvan: para saber por que no se encontro a alguien
+    std::lock_guard<std::mutex> lk(s_hpMx); const double now = Now(); std::string o; char b[160];
+    for (int i = 0; i < kHpN; i++) { const HeadPub& h = s_hp[i]; if (!h.node || h.ptype > 3) continue;
+        snprintf(b, sizeof b, "%s%u %s tipo %d (%.1f, %.2f, %.1f) hace %.0f s", o.empty() ? "" : "; ", h.id, h.name, h.ptype, h.c[0], h.c[1], h.c[2], now - h.t); o += b; }
+    return o.empty() ? "nadie" : o;
 }
 bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age) {
     return ExprFaceFrameAge(camPos, camFwd, lock, c, fw, up, age, 0.5);
@@ -1346,7 +1359,7 @@ bool ExprHeadOfNode(const void* node, float c[3], double maxAge) {
 bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge) {
     std::lock_guard<std::mutex> lk(s_hpMx);
     const double now = Now();
-    auto ok = [&](int i) { const HeadPub& h = s_hp[i]; return h.node && h.ptype >= 0 && h.ptype <= 3 && fabsf(h.c[0]) < 53.0f && fabsf(h.c[2]) < 34.5f && h.c[1] > 0.3f && h.c[1] < 2.4f; };
+    auto ok = [&](int i) { const HeadPub& h = s_hp[i]; return h.node && h.ptype >= 0 && h.ptype <= 3 && fabsf(h.c[0]) < 55.0f && fabsf(h.c[2]) < 34.5f && h.c[1] > 0.3f && h.c[1] < 2.4f; };
     int best = -1;
     if (lock && *lock) for (int i = 0; i < kHpN; i++) if (s_hp[i].node == *lock && ok(i)) { best = i; break; }
     if (best < 0) {
