@@ -728,7 +728,7 @@ bool CharNodeToWorld(void* node, const float p[3], float out[3], bool point);   
 bool CharNodeMatrix(void* node, float out[12]);   // (08/11) la matriz entera modelo -> mundo del nodo, 3x4 fila mayor: mundo[r] = out[r*4+0..2] . p + out[r*4+3]
 bool ExprFaceCycle(const float* camPos, const float* camFwd, const void** lock, int dir);   // (14/11 g) cambiar de cara seguida
 bool ExprFaceAny(); float ExprFaceOnAxis(const float* camPos, const float* camFwd);   // (23/12) distancia al jugador que esta en el centro de la imagen, -1 = nadie
-struct FaceItem { const void* node; float c[3]; char name[40]; unsigned id; }; int ExprFaceList(FaceItem* out, int max);   // (23/12) jugadores de pie en la cancha, para el recorrido de la prueba
+struct FaceItem { const void* node; float c[3]; char name[40]; unsigned id; float age; }; int ExprFaceList(FaceItem* out, int max, bool loose = false); std::string ExprFaceListText(); bool FaceItemIs(const FaceItem& f, const std::string& who); bool FreeCamFaceWho(const std::string& who, std::string& name, unsigned& id);   // (23/12) jugadores de pie en la cancha, para el recorrido de la prueba
 bool PitchBallPosFresh(float out[3], double maxGameAge);
 void FreeCamTestHold(bool on); bool FreeCamTestHolding(); bool CamReplayAngle(float* rad, float* zoom, bool write);
 bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]);   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
