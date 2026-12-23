@@ -1,0 +1,8 @@
+
+==== pes_bodytex_sel_cs.hlsl
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_bodytex_sel_cs.hlsl(55,5-27): warning X3557: loop only executes for 0 iteration(s), forcing loop to unroll
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\package\PES21FX\shaders\pes_bodytex_sel_cs.hlsl(61,89-100): error X3504: array index out of bounds
+
+compilation failed; no code produced
+
+shaders: 213, con errores: 1 (fxc: C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe)
