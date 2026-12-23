@@ -1,0 +1,44 @@
+34379D05 03635FF5 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\#Win\common_package.fpk
+291F3E01 E294BAC7 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_1_bsm.ftex
+59F619C7 5BD209C8 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_2_bsm.ftex
+1FF998FF 3728779A Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_3_bsm.ftex
+85572D6F 53AC4FDF Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_4_bsm.ftex
+2296ABA7 9066E559 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_5_bsm.ftex
+7C692114 88EF3E68 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_6_bsm.ftex
+12A79F61 22E022F0 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_nrm.ftex
+B9282F1E 464D05D3 Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_srm.ftex
+2876F659 9CCD1A7A Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\thigh_trm.ftex
+0974ABDB FB25DFEA Dream Patch Sider\livecpk\TorsoBody\Asset\model\character\common\sourceimages\#windx11\socks_nrm.ftex
+C99A21FC 94E95C0C PES21FX\textures\pes_limb_thigh2_long.dds
+93D5270E 4ED01ED0 PES21FX\textures\pes_limb_thigh2_long_classic.dds
+05F978B7 14C4E009 PES21FX\textures\pes_limb_thigh2_middle.dds
+198762C7 2FBA52CA PES21FX\textures\pes_limb_thigh2_middle_classic.dds
+46A60E2E 243E9A39 PES21FX\textures\pes_limb_thigh2_short.dds
+556067FB F7106D3E PES21FX\textures\pes_limb_thigh2_short_classic.dds
+87DA363A C90792B5 PES21FX\textures\pes_var_thigh2_long.dds
+2A2B8CD5 2340371F PES21FX\textures\pes_var_thigh2_long_classic.dds
+AE7E16AA 747FBA50 PES21FX\textures\pes_var_thigh2_long_dirt.dds
+87DA363A B3906587 PES21FX\textures\pes_var_thigh2_middle.dds
+3D0C3A4B 8AB1E9C3 PES21FX\textures\pes_var_thigh2_middle_classic.dds
+AE7E16AA 5A79FEDD PES21FX\textures\pes_var_thigh2_middle_dirt.dds
+87DA363A 369540D8 PES21FX\textures\pes_var_thigh2_short.dds
+7E9F2348 A968558C PES21FX\textures\pes_var_thigh2_short_classic.dds
+AE7E16AA D256369F PES21FX\textures\pes_var_thigh2_short_dirt.dds
+50C9D5EF 7A57048B PES21FX\textures\pes_veins_thigh.dds
+9D2DE583 A48CBCBA Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\thigh_short.fmdl
+3761E397 EAA32CE1 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\thigh_short_classic.fmdl
+47CCCDB1 E9EA308C Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\thigh_middle.fmdl
+4B75087D 2FA8BE1C Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\thigh_middle_classic.fmdl
+28836A0F 03C1F72D Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\thigh_long.fmdl
+14D98932 D7381546 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\thigh_long_classic.fmdl
+C8F0548D 3683931A Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\socks_middle.fmdl
+C59754A3 80D4BF68 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\socks_noguard.fmdl
+EE0F866A 30E51305 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\spats.fmdl
+5FE9F403 7D986004 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\spats_classic.fmdl
+E1D58B0E B10AB3A1 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\tights_short.fmdl
+B9B0AD49 6FD37E19 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\tights_short_classic.fmdl
+D976E34B 8425C4B1 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\tights_middle.fmdl
+F5FEB4C9 360EE5DB Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\tights_middle_classic.fmdl
+B27FF6AD 67D7B348 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\tights_long.fmdl
+36F165D4 242D8DD2 Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\#Win\tights_long_classic.fmdl
+1FF998FF 3728779A Dream Patch Sider\livecpk\Dream Patch 21 Faces\Asset\model\character\face\real\7511\sourceimages\#windx11\thigh_bsm.ftex
