@@ -52,6 +52,26 @@ jobs:
           if (Test-Path falso/PES21Menu/PES21Menu.log) { Get-Content falso/PES21Menu/PES21Menu.log | Add-Content prueba-falso.txt }
           Get-Content prueba-falso.txt
 
+      # El menu como PROGRAMA APARTE: el juego falso (copiado con el nombre PES2021.exe) no carga nada; PES21Menu.exe --residente
+      # espera la tecla afuera, abre encima, cierra, y termina solo cuando el juego falso se cierra.
+      - name: Probar el programa aparte con un juego falso
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path aparte/juego, aparte/menu | Out-Null
+          Copy-Item build-menu/Release/juego_falso.exe aparte/juego/PES2021.exe
+          Copy-Item build-menu/Release/PES21Menu.exe aparte/menu/
+          Copy-Item -Recurse menu/prueba/pagina_prueba aparte/menu/pagina
+          $m = Start-Process -FilePath (Resolve-Path aparte/menu/PES21Menu.exe).Path -ArgumentList '--residente' -PassThru
+          Start-Sleep -Seconds 1
+          & aparte/juego/PES2021.exe - 2>&1 | Tee-Object -FilePath prueba-aparte.txt
+          $fin = $m.WaitForExit(10000)
+          "el programa del menu termino solo al cerrarse el juego: $fin" | Add-Content prueba-aparte.txt
+          if (-not $fin) { Stop-Process -Id $m.Id -Force }
+          "--- PES21Menu.log ---" | Add-Content prueba-aparte.txt
+          if (Test-Path aparte/menu/PES21Menu.log) { Get-Content aparte/menu/PES21Menu.log | Add-Content prueba-aparte.txt }
+          Get-Content prueba-aparte.txt
+
       # igual que la DLL de graficos: el programa queda en una rama aparte (los artefactos de Actions no siempre se pueden bajar)
       - name: Publicar en la rama menu-build
         shell: pwsh
@@ -62,6 +82,7 @@ jobs:
           (Get-FileHash salida/PES21MenuJuego.dll -Algorithm SHA256).Hash | Set-Content salida/PES21MenuJuego.dll.sha256.txt
           Copy-Item menu-build.log salida/
           if (Test-Path prueba-falso.txt) { Copy-Item prueba-falso.txt salida/ }
+          if (Test-Path prueba-aparte.txt) { Copy-Item prueba-aparte.txt salida/ }
           (Get-FileHash salida/PES21Menu.exe -Algorithm SHA256).Hash | Set-Content salida/PES21Menu.exe.sha256.txt
           "$env:GITHUB_SHA" | Set-Content salida/commit.txt
           cd salida

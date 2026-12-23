@@ -25,8 +25,9 @@ int wmain(int argc, wchar_t** argv) {
     HWND h = CreateWindowExW(0, wc.lpszClassName, L"Juego falso", WS_POPUP | WS_VISIBLE, 0, 0, 1280, 720, nullptr, nullptr, wc.hInstance, nullptr);
     if (!h) { printf("sin ventana\n"); return 2; }
     SetForegroundWindow(h); g_main = GetCurrentThreadId();
-    HMODULE d = LoadLibraryW(argv[1]); if (!d) { printf("LoadLibrary fallo: %lu\n", GetLastError()); return 3; }
-    printf("DLL cargada. Ventana al frente: %s\n", GetForegroundWindow() == h ? "si" : "NO");
+    // "-" en vez de la DLL: no se carga nada adentro (prueba del menu como programa aparte, PES21Menu.exe --residente)
+    if (wcscmp(argv[1], L"-")) { HMODULE d = LoadLibraryW(argv[1]); if (!d) { printf("LoadLibrary fallo: %lu\n", GetLastError()); return 3; } } else printf("sin DLL adentro (programa aparte)\n");
+    printf("Listo. Ventana al frente: %s\n", GetForegroundWindow() == h ? "si" : "NO");
     // pasos (ms desde el arranque): abrir 2000, cerrar 12000, abrir 15000, cerrar 23000, salir 26000
     const DWORD t0 = GetTickCount(); const DWORD cuando[] = { 2000, 12000, 15000, 23000 }; int paso = 0;
     for (;;) {
