@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 #include "WebView2.h"
@@ -110,8 +111,68 @@ static RECT Zona() {   // donde va la ventana: la zona de dibujo del juego, en l
     return r;
 }
 
+// ---------- imagenes sueltas de las carpetas de Sider (23/12) ----------
+// Agustin: "no se cargan los escudos reales ni las minifaces reales que si existen en mods lua o cpk". Lo que el juego muestra
+// sale primero de las carpetas cpk.root de sider.ini (gana la primera de la lista que tenga el archivo). Aca se arma, en cada
+// apertura, la lista de lo que hay suelto en common\render\symbol: player\<id>.dds (miniface), flag\e_<equipo>_*.png (escudo) y
+// emblemLc\emb_<competicion>_*.png (liga). Los cpk cifrados de Dream Patch NO se abren.
+struct Suelto { fs::path ruta; int orden = 1 << 30; };
+static std::map<std::string, Suelto> g_sueltos; static bool g_sueltosListos = false;
+static void SueltoPon(const std::string& k, const fs::path& r, int orden) { Suelto& x = g_sueltos[k]; if (orden < x.orden) { x.orden = orden; x.ruta = r; } }
+static bool Cifras(const std::wstring& t, size_t a, size_t n) { if (t.size() < a + n) return false; for (size_t i = 0; i < n; i++) if (t[a + i] < L'0' || t[a + i] > L'9') return false; return true; }
+static void SueltosArma() {
+    g_sueltos.clear(); g_sueltosListos = true; if (g_base.empty()) return;
+    const fs::path sider = g_base.parent_path().parent_path(); FILE* f = _wfopen((sider / L"sider.ini").c_str(), L"rb"); if (!f) { Log("sueltos: no pude abrir sider.ini"); return; }
+    std::vector<fs::path> raices; char l[2048];
+    while (fgets(l, sizeof l, f)) {
+        std::string t = l; const size_t c = t.find_first_not_of(" \t"); if (c == std::string::npos || t.compare(c, 8, "cpk.root")) continue;
+        const size_t a = t.find('"'), b = a == std::string::npos ? a : t.find('"', a + 1); if (b == std::string::npos) continue;
+        fs::path r = W(t.substr(a + 1, b - a - 1)); if (r.is_relative()) r = sider / r; raices.push_back(r.lexically_normal());
+    }
+    fclose(f);
+    std::error_code ec; int n = 0;
+    for (size_t i = 0; i < raices.size(); i++) {
+        const fs::path sym = raices[i] / L"common" / L"render" / L"symbol"; const int base = (int)i * 16;
+        for (auto& d : fs::directory_iterator(sym / L"player", ec)) { if (!d.is_regular_file(ec)) continue; const std::wstring t = d.path().stem().wstring(); std::wstring e = d.path().extension().wstring(); for (auto& ch : e) ch = (wchar_t)towlower(ch);
+            if (e == L".dds" && !t.empty() && t.size() <= 9 && Cifras(t, 0, t.size())) { SueltoPon("player/" + U(t), d.path(), base); n++; } }
+        // escudo: e_<6 cifras>_r_l.png es el que usan los menus; despues los otros tamanos
+        static const wchar_t* const kEsc[] = { L"_r_l", L"_r_ll", L"_r", L"_f_l", L"_f_ll", L"_f", L"_r_w_l", L"_r_b_l" };
+        for (auto& d : fs::directory_iterator(sym / L"flag", ec)) { if (!d.is_regular_file(ec)) continue; std::wstring t = d.path().filename().wstring(); for (auto& ch : t) ch = (wchar_t)towlower(ch);
+            if (t.size() < 12 || t.compare(0, 2, L"e_") || !Cifras(t, 2, 6) || t.size() < 4 || t.compare(t.size() - 4, 4, L".png")) continue; const std::wstring v = t.substr(8, t.size() - 12);
+            for (int k = 0; k < 8; k++) if (v == kEsc[k]) { SueltoPon("flag/" + std::to_string(wcstoul(t.substr(2, 6).c_str(), nullptr, 10)), d.path(), base + k); n++; break; } }
+        // el menu es oscuro: primero la variante _w (letras claras), despues la comun
+        static const wchar_t* const kEmb[] = { L"_w_l", L"_w_ll", L"_l", L"_ll", L"_e_l", L"_s1_l", L"_b_l", L"_b_ll" };
+        for (auto& d : fs::directory_iterator(sym / L"emblemLc", ec)) { if (!d.is_regular_file(ec)) continue; std::wstring t = d.path().filename().wstring(); for (auto& ch : t) ch = (wchar_t)towlower(ch);
+            if (t.size() < 12 || t.compare(0, 4, L"emb_") || !Cifras(t, 4, 4) || t.compare(t.size() - 4, 4, L".png")) continue; const std::wstring v = t.substr(8, t.size() - 12);
+            for (int k = 0; k < 8; k++) if (v == kEmb[k]) { SueltoPon("emb/" + std::to_string(wcstoul(t.substr(4, 4).c_str(), nullptr, 10)), d.path(), base + k); n++; break; } }
+    }
+    Log("sueltos: %d carpetas cpk.root, %d archivos vistos, %d imagenes distintas", (int)raices.size(), n, (int)g_sueltos.size());
+}
+static std::string SueltosJson() {
+    if (!g_sueltosListos) SueltosArma();
+    std::string o[3]; static const char* const kT[3] = { "player/", "flag/", "emb/" };
+    for (auto& [k, x] : g_sueltos) for (int i = 0; i < 3; i++) { const size_t n = strlen(kT[i]); if (!k.compare(0, n, kT[i])) { if (!o[i].empty()) o[i] += ","; o[i] += k.substr(n); } }
+    return "{\"player\":[" + o[0] + "],\"flag\":[" + o[1] + "],\"emb\":[" + o[2] + "]}";
+}
+static std::string B64(const std::vector<unsigned char>& d) {
+    static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::string o; o.reserve((d.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < d.size(); i += 3) { const unsigned a = d[i], b = i + 1 < d.size() ? d[i + 1] : 0, c = i + 2 < d.size() ? d[i + 2] : 0, v = a << 16 | b << 8 | c;
+        o += T[v >> 18]; o += T[v >> 12 & 63]; o += i + 1 < d.size() ? T[v >> 6 & 63] : '='; o += i + 2 < d.size() ? T[v & 63] : '='; }
+    return o;
+}
+// solo claves que esten en la lista armada (la pagina no puede pedir un archivo cualquiera); tope 8 MB
+static std::string ImagenJson(const std::string& k) {
+    if (!g_sueltosListos) SueltosArma();
+    const auto it = g_sueltos.find(k); if (it == g_sueltos.end()) return "null";
+    FILE* f = _wfopen(it->second.ruta.c_str(), L"rb"); if (!f) return "null";
+    std::vector<unsigned char> d; unsigned char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && d.size() <= (8u << 20)) d.insert(d.end(), b, b + n); fclose(f);
+    if (d.size() < 16 || d.size() > (8u << 20)) return "null";
+    const bool dds = !memcmp(d.data(), "DDS ", 4), png = !memcmp(d.data(), "\x89PNG", 4); if (!dds && !png) return "null";
+    return std::string("{\"t\":\"") + (dds ? "dds" : "png") + "\",\"b\":\"" + B64(d) + "\"}";
+}
+
 // ---------- puente con la pagina ----------
-// La pagina manda "N orden argumento" (texto) y recibe {"id":N,"r":<json>}. Ordenes: resumen, arbol, jugador <id>, listas, cerrar, registro <texto>.
+// La pagina manda "N orden argumento" (texto) y recibe {"id":N,"r":<json>}. Ordenes: resumen, arbol, jugador <id>, listas, sueltos, imagen <clave>, cerrar, registro <texto>.
 static void Responde(const std::string& id, const std::string& json) { if (g_wv) g_wv->PostWebMessageAsJson(W("{\"id\":" + id + ",\"r\":" + json + "}").c_str()); }
 static void Mensaje(const std::string& m) {
     const size_t a = m.find(' '); if (a == std::string::npos) return;
@@ -121,7 +182,9 @@ static void Mensaje(const std::string& m) {
     if (resto == "cerrar") { Log("la pagina pidio cerrar"); PostMessageW(g_win, WM_CLOSE, 0, 0); return; }
     if (resto == "registro") { Log("pagina: %s", arg.substr(0, 400).c_str()); Responde(id, "1"); return; }
     std::string err; if (g_base.empty() || !fx::MdLoad(g_base, &err)) { Responde(id, "{\"error\":\"no pude leer la base del juego\"}"); if (err != g_baseErr) { g_baseErr = err; Log("base: %s", err.c_str()); } return; }
-    if (resto == "resumen") Responde(id, fx::MdResumenJson());
+    if (resto == "sueltos") Responde(id, SueltosJson());
+    else if (resto == "imagen") Responde(id, ImagenJson(arg));
+    else if (resto == "resumen") Responde(id, fx::MdResumenJson());
     else if (resto == "arbol") Responde(id, fx::MdArbolJson());
     else if (resto == "listas") Responde(id, fx::MdListasJson());
     else if (resto == "jugador") Responde(id, fx::MdJugadorJson((uint32_t)strtoul(arg.c_str(), nullptr, 10)));
@@ -152,6 +215,8 @@ static HRESULT Listo(HRESULT hr, ICoreWebView2Controller* ctl) {
 static void CreaNavegador() {
     wchar_t ap[MAX_PATH] = L""; SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, ap);
     const fs::path datos = fs::path(ap) / L"PES21Menu" / L"navegador"; std::error_code ec; fs::create_directories(datos, ec);
+    // que el menu pueda sonar desde que carga, sin esperar la primera tecla (el primer sonido llegaba tarde)
+    SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--autoplay-policy=no-user-gesture-required");
     const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, datos.c_str(), nullptr,
         new Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>([](HRESULT h, ICoreWebView2Environment* env) -> HRESULT {
             if (FAILED(h) || !env) { Log("navegador: no hay entorno (0x%08lx). Falta el WebView2 de Windows?", (unsigned long)h); PostMessageW(g_win, WM_CLOSE, 0, 0); return S_OK; }
@@ -353,6 +418,7 @@ static int Ventana(HINSTANCE inst) {
     // Siempre visible y SIN duena: si la duena fuera la ventana del juego (otro programa), Windows les ataria el teclado y un cuelgue
     // de este programa podria trabar el del juego. Asi son dos ventanas sueltas.
     const DWORD ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | (g_modo != 2 ? WS_EX_NOREDIRECTIONBITMAP : 0);
+    g_sueltosListos = false;   // las imagenes sueltas se vuelven a listar en cada apertura
     g_win = CreateWindowExW(ex, wc.lpszClassName, L"PES21 Menu", WS_POPUP | WS_CLIPCHILDREN, z.left, z.top, z.right - z.left, z.bottom - z.top, nullptr, nullptr, inst, nullptr);
     if (!g_win) { Log("no pude crear la ventana (%lu)", GetLastError()); return 1; }
     if (g_modo == 2) { HRGN r = CreateRectRgn(0, 0, -1, -1); DWM_BLURBEHIND bb{}; bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION; bb.fEnable = TRUE; bb.hRgnBlur = r; const HRESULT h = DwmEnableBlurBehindWindow(g_win, &bb); DeleteObject(r); Log("fondo vaciado por el compositor: 0x%08lx", (unsigned long)h); }

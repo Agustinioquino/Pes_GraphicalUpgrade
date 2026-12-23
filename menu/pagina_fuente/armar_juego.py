@@ -45,6 +45,13 @@ rep("b.innerHTML = `${o.mi ? `<i class=\"mi\"", "b.innerHTML = `${f.jugs && o.id
 rep("Media ${j.m}, ${j.e} años, ${j.alt} cm.`", "Media ${j.m}, ${j.e} años${j.alt ? ', ' + j.alt + ' cm' : ''}.`")
 rep("G = 'Para esto el juego no tiene una animación aparte: reproduce la carrera normal (run_3_3) y le gira la columna y los brazos unos grados según el número. Acá ves esa misma carrera real, la que usa su menú Editar. Los grados de cada número ya están leídos del juego; falta confirmar a qué hueso va cada uno, y hasta entonces no los sumo.'", "G = 'El juego usa la carrera normal y le gira la columna y los brazos unos grados según el número.'")
 # Salir del menu: en el juego se cierra la capa y el teclado vuelve al juego
+# imagenes sueltas de Sider (miniface, escudo, emblema de liga): la misma tarjeta, con la marca data-su para que SUELTO la pinte
+rep("  const MINI = id => {", "  const MINI_0 = id => {")
+rep("  const ESCU = (id, n, cls = '') => {", "  const SU = (h, k, id) => SUELTO.tiene(k, id) ? h.replace('<i ', `<i data-su=\"${k}/${+id}\" `) : h, MINI = id => SU(MINI_0(id), 'player', id), ESCU = (id, n, cls = '') => SU(ESCU_0(id, n, cls), 'flag', id), LIGE = (l, pais, cls = '') => SU(LIGE_0(l, pais, cls), 'emb', l.c);\n  const ESCU_0 = (id, n, cls = '') => {")
+rep("  const LIGE = (l, pais, cls = '') => {", "  const LIGE_0 = (l, pais, cls = '') => {")
+# sonidos: el primero no se perdia mas (el audio tarda en arrancar): se reintenta al arrancar, y juego.js lo deja prendido al cargar
+rep("} catch (e) { return; } if (AC.state !== 'running') return;", "} catch (e) { return; } if (AC.state !== 'running') { if (!son.r) { son.r = 1; AC.resume().then(() => { son.r = 0; son(k); }).catch(() => { son.r = 0; }); } return; }")
+rep("  return {listo, tocar, avance,", "  return {son, listo, tocar, avance,")
 rep("function sal() { if (afuera) return;", "function sal() { if (PUENTE.hay) { PUENTE.pide('cerrar'); return; } if (afuera) return;")
 # --- pagina
 i = h.index('<script src="escena.js">'); cab = h[:i]

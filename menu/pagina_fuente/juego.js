@@ -21,7 +21,7 @@ const SUC = {avance: null};
 const ESC = {listo: false, S: {hora: 15, clima: 0, pasa: 0, climaSolo: 0, viento: .12, dof: .6}, JU: {d: 0, s: 1, of: null}, jug() {}, avanza() {}, img() {},
   // "cargar el estadio" pasa a ser: traer del juego el arbol de paises, ligas, equipos y jugadores, y armar con eso los destacados
   init: async () => {
-    const [A, mu] = await Promise.all([PUENTE.pide('arbol'), fetch('musculos.json').then(r => r.json()).catch(() => [])]);
+    const [A, mu] = await Promise.all([PUENTE.pide('arbol'), fetch('musculos.json').then(r => r.json()).catch(() => []), SUELTO.init().catch(e => console.error('sueltos', e))]);
     MUS = Array.isArray(mu) ? mu : (mu.musculos || []);
     if (!A || !A.paises) { JUG.error = (A && A.error) || 'no llegó la base del juego'; return; }
     JUG.arbol = A; const J = JUG.CB.J, liga = {}, equipo = {};
@@ -61,3 +61,46 @@ if (/[?&]registro=1/.test(location.search)) {
 // (?jugador=ID) el jugador que se estaba editando en el juego al abrir el menu: se abre directo en su Editar jugador
 { const t = /[?&]jugador=(\d+)/.exec(location.search); JUG.pedido = t ? +t[1] : 0;
   if (JUG.pedido) { const v = setInterval(() => { if (!document.body.classList.contains('listo') || !window.MENU) return; clearInterval(v); if (JUG.arbol && JUG.arbol.jug[JUG.pedido] && MENU.menu === 'paises') MENU.ponPag('inicio', 1); }, 100); } }
+
+// ---------- IMAGENES SUELTAS DE SIDER (23/12) ----------
+// Agustin: "no se cargan los escudos reales ni las minifaces reales que si existen en mods lua o cpk". El programa lista lo que hay
+// suelto en las carpetas cpk.root de sider.ini (miniface dds por jugador, escudo png por equipo, emblema png por competicion) y lo
+// entrega por el puente. Lo que no esta suelto sigue con la imagen de las hojas de Konami. Los dds (DXT1 / DXT3 / DXT5 / BC7 /
+// sin comprimir) los descomprime la placa: se suben como textura a un lienzo WebGL chico y de ahi sale la imagen.
+const SUELTO = (() => {
+  const set = {player: new Set(), flag: new Set(), emb: new Set()}, cache = new Map(); let glx = null;
+  const bytes = b => { const z = atob(b), y = new Uint8Array(z.length); for (let i = 0; i < z.length; i++) y[i] = z.charCodeAt(i); return y; };
+  function dds(y) {
+    const v = new DataView(y.buffer, y.byteOffset, y.byteLength); if (y.length < 128 || v.getUint32(0, true) !== 0x20534444) return null;
+    const h = v.getUint32(12, true), w = v.getUint32(16, true), pf = v.getUint32(80, true), cc = String.fromCharCode(y[84], y[85], y[86], y[87]), bits = v.getUint32(88, true);
+    if (!w || !h || w > 4096 || h > 4096) return null;
+    let of = 128, f = '', dx = 0; if ((pf & 4) && cc === 'DX10') { dx = v.getUint32(128, true); of = 148; }
+    if (pf & 4) f = cc === 'DXT1' || dx === 71 || dx === 72 ? 'bc1' : cc === 'DXT3' || cc === 'DXT2' || dx === 74 || dx === 75 ? 'bc2' : cc === 'DXT5' || cc === 'DXT4' || dx === 77 || dx === 78 ? 'bc3' : dx === 98 || dx === 99 ? 'bc7' : dx === 28 || dx === 29 ? 'rgba' : dx === 87 || dx === 91 ? 'bgra' : '';
+    else if (bits === 32) f = v.getUint32(92, true) === 0xff ? 'rgba' : 'bgra';
+    if (!f) return null;
+    const n = f === 'bc1' ? Math.ceil(w / 4) * Math.ceil(h / 4) * 8 : f === 'rgba' || f === 'bgra' ? w * h * 4 : Math.ceil(w / 4) * Math.ceil(h / 4) * 16; if (y.length < of + n) return null;
+    if (!glx) { const c = document.createElement('canvas'), g = c.getContext('webgl', {alpha: true, premultipliedAlpha: false, antialias: false}); if (!g) return null;
+      const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; }, p = g.createProgram();
+      g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 a;varying vec2 u;void main(){u=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}'));
+      g.attachShader(p, sh(g.FRAGMENT_SHADER, 'precision mediump float;varying vec2 u;uniform sampler2D t;uniform float z;void main(){vec4 c=texture2D(t,u);gl_FragColor=z>.5?c.bgra:c;}')); g.linkProgram(p); g.useProgram(p);
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); g.useProgram(p); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+      glx = {c, g, z: g.getUniformLocation(p, 'z'), s3: g.getExtension('WEBGL_compressed_texture_s3tc'), bp: g.getExtension('EXT_texture_compression_bptc')}; }
+    const {c, g, s3, bp} = glx, d = y.subarray(of, of + n), t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    if (f === 'rgba' || f === 'bgra') g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, d);
+    else { const k = f === 'bc7' ? bp && bp.COMPRESSED_RGBA_BPTC_UNORM_EXT : s3 && (f === 'bc1' ? s3.COMPRESSED_RGBA_S3TC_DXT1_EXT : f === 'bc2' ? s3.COMPRESSED_RGBA_S3TC_DXT3_EXT : s3.COMPRESSED_RGBA_S3TC_DXT5_EXT); if (!k) { g.deleteTexture(t); return null; } g.compressedTexImage2D(g.TEXTURE_2D, 0, k, w, h, 0, d); }
+    // una miniface grande (hasta 2048) se achica en pasos de a la mitad para que no quede con serrucho
+    let cw = w, ch = h; while (Math.max(cw, ch) > 512) { cw >>= 1; ch >>= 1; }
+    c.width = cw; c.height = ch; g.viewport(0, 0, cw, ch); g.uniform1f(glx.z, f === 'bgra' ? 1 : 0); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+    const u = g.getError() ? null : c.toDataURL('image/png'); g.deleteTexture(t); return u;
+  }
+  const url = k => { if (!cache.has(k)) cache.set(k, PUENTE.pide('imagen ' + k).then(r => { if (!r || !r.b) return null; if (r.t === 'png') return 'data:image/png;base64,' + r.b; try { return dds(bytes(r.b)); } catch (e) { console.error('dds', k, e); return null; } })); return cache.get(k); };
+  const pinta = raiz => { for (const el of (raiz.querySelectorAll ? raiz.querySelectorAll('[data-su]:not([data-sv])') : [])) { el.dataset.sv = 1; const k = el.dataset.su;
+    url(k).then(u => { if (!u) return; el.style.backgroundImage = `url(${u})`; el.style.backgroundSize = k[0] === 'p' ? 'cover' : 'contain'; el.style.backgroundPosition = 'center'; el.style.backgroundRepeat = 'no-repeat'; el.classList.remove('no', 'ini'); el.classList.add('su'); el.textContent = ''; }); } };
+  return {set, tiene: (k, id) => set[k] && set[k].has(+id), url, _dds: dds, _bytes: bytes,
+    async init() { const r = await PUENTE.pide('sueltos'); if (r && !r.error) for (const k in set) set[k] = new Set(r[k] || []);
+      new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.dataset && n.dataset.su && !n.dataset.sv) pinta(n.parentNode || document); else pinta(n); } }).observe(document.documentElement, {childList: true, subtree: true}); pinta(document); }};
+})();
+window.SUELTO = SUELTO;
+// el audio se prende al cargar la pagina (el programa le permite sonar sin esperar una tecla), asi el primer sonido no llega tarde
+addEventListener('load', () => setTimeout(() => { try { window.MENU && MENU.son && MENU.son('calienta'); } catch (e) {} }, 300));
