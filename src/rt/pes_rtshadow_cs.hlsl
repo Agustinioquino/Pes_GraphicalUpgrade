@@ -44,7 +44,8 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float bias = on ? 0.002 : max(0.006, 0.0015 * dist);
   RayDesc ray; ray.Origin = O + N * bias + L * (0.5 * bias); ray.Direction = L; ray.TMax = g_maxDist;
   // lo que no esta en la malla (pelo, pelota, un borde): el rayo arranca a 2 cm de altura; mas abajo que eso manda el mapa del juego
-  ray.TMin = on ? 0.002 : ground ? 0.0 : 0.02 / max(NL, 0.1);
+  // en una cara de espaldas al sol el rayo cruza primero su propio triangulo: se saltea, si no quedaba "al sol" y con puntitos
+  ray.TMin = on ? (NL > 0.05 ? 0.002 : 0.03) : ground ? 0.0 : 0.02 / max(NL, 0.1);
   RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray);
   q.Proceed();
