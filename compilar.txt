@@ -1,0 +1,9 @@
+MSBuild version 18.13.1-1.26561.2+ed0dd0e9b for .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/tools/pruebas/rayos/CMakeLists.txt
+  rt_test.cpp
+  rtshadow.cpp
+  Generating Code...
+  rt_test.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build_rayos\Release\rt_test.exe
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/tools/pruebas/rayos/CMakeLists.txt
