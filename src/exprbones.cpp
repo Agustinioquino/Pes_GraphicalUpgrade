@@ -963,7 +963,8 @@ static float HeadSpaceMove(Skel& S, int d, const Xf& hc, const float* hrInv) {
     return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 static void EyesFrame(Skel& S, const Xf& hc, const float* hr, float sm, bool lidsOnly = false) {
-    const float amp = std::clamp(g_cfg.live[347][3], 0.0f, 2.0f), blinkAmt = std::clamp(g_cfg.live[342][3], 0.0f, 1.0f);
+    // (23/12) la mirada viva se apaga con su tarjeta (x340); antes seguia moviendo el ojo con las expresiones apagadas. Igual en PesGazeAmp
+    const float amp = g_cfg.live[340][0] > 0.5f ? std::clamp(g_cfg.live[347][3], 0.0f, 2.0f) : 0.0f, blinkAmt = std::clamp(g_cfg.live[342][3], 0.0f, 1.0f);
     // (02/11 c, Agustin con video: "por shader los ojos vivos funcionan bien, con los huesos no se mueven y vibran") el globo NO
     // se escribe: el juego vuelve a poner el hueso del ojo despues del Eval del cuello (control propio de la mirada), asi que lo
     // escrito aca no se veia y alternaba con lo del juego. El globo lo vuelve a girar el VS 69758ab9 (PesGaze) y aca solo se

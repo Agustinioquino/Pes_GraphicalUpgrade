@@ -106,7 +106,7 @@ void main(
   float4 v0g = v0, v0p = v0;      // posicion de reposo girada: este cuadro / cuadro anterior (vectores de movimiento)
   float3 nrm = v1.xyz, tng = v2.xyz;
   {
-    float gAmp = IniParams.Load(int2(347, 0)).w;
+    float gAmp = PesGazeAmp();   // 347.w, 0 con la tarjeta apagada
     if (gAmp > 0.0 && g_pesExprMesh.w == 2u) {
       float4 E = v3.x == 0u ? g_pesExprEye[0] : g_pesExprEye[1];   // centro (xyz) y radio del ojo de este vertice
       if (E.w > 0.0) {

@@ -368,6 +368,9 @@ float2 PesGazeTarget(float n, float seed)
   float back = step(0.67, frac(h.x * 7.1 + h.y * 3.3));
   return lerp(g, g * 0.2, back);
 }
+// (23/12, Agustin: "aunque este apagado puede ser por eso?") la mirada viva es de la tarjeta Expresiones mas marcadas (x340): apagada la
+// tarjeta, el ojo queda como el del juego. Antes seguia moviendolo
+float PesGazeAmp() { return IniParams.Load(int2(340, 0)).x > 0.5 ? IniParams.Load(int2(347, 0)).w : 0.0; }
 float2 PesGaze(float t, float seed, float amp)
 {
   // (03/11, Agustin: "un slider para poder mover los ojos en circulos") 354.x vueltas por segundo (0 = apagado), 354.y radio en
@@ -427,7 +430,7 @@ float3 PesGazeRot(float3 q, float2 g)
 // el de la DLL si lo tiene (g_pesExprEye), si no (+-0.0295, 1.6968, 0.138) como el parpadeo.
 float3 PesGazeEye(float3 rest, float3 center, float t, float seed)
 {
-  float amp = IniParams.Load(int2(347, 0)).w;
+  float amp = PesGazeAmp();
   if (amp <= 0.0 && IniParams.Load(int2(354, 0)).x <= 0.0) return rest;
   float2 g = PesGaze(t, seed, amp);
   return center + PesGazeRot(rest - center, g);
@@ -526,7 +529,7 @@ void PesBlinkApply(float4 p, float3 rest, uint4 I, float4 W, float3 n,
   // con la correccion de la mirada del juego. Vuelven a seguir la mirada DEL MOD aca, en el VS: es lo ultimo antes de dibujar y el
   // juego no lo pisa (la mirada del juego ya viene en los huesos de los parpados). La paleta por malla ya coincide en todas las
   // mallas de la cara (registro "parpados por malla", fd86e36). Solo el de arriba; el de abajo sigue quieto (ranuras azules)
-  float gz = IniParams.Load(int2(347, 0)).w;
+  float gz = PesGazeAmp();
   float gy = 0.0, gyp = 0.0;
   if (gz > 0.0 || IniParams.Load(int2(354, 0)).x > 0.0) { gy = PesGaze(t, seed, gz).y; gyp = PesGaze(t - 1.0 / 60.0, seed, gz).y; }
   if (b <= 0.0 && bp <= 0.0 && abs(gy) < 0.0005 && abs(gyp) < 0.0005 && !ges) return;
