@@ -343,6 +343,12 @@ static uint32_t JugadorEnEdicion() {
     return k.id;
 }
 static bool JuegoAlFrente() { const HWND f = GetForegroundWindow(); DWORD pid = 0; if (f) GetWindowThreadProcessId(f, &pid); return f && f != g_win && pid == GetCurrentProcessId(); }
+static DWORD WINAPI HiloMenu(LPVOID mod) {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco: no abro"); return 0; }
+    Ventana((HINSTANCE)mod);   // vuelve al cerrarse
+    CoUninitialize();
+    return 0;
+}
 static DWORD WINAPI Hilo(LPVOID mod) {
     wchar_t yo[MAX_PATH]; GetModuleFileNameW((HMODULE)mod, yo, MAX_PATH); g_dir = fs::path(yo).parent_path(); g_pagina = g_dir / L"pagina";
     g_log = _wfopen((g_dir / L"PES21Menu.log").c_str(), L"w");
@@ -361,9 +367,9 @@ static DWORD WINAPI Hilo(LPVOID mod) {
         if (g_base.empty()) { wchar_t ex[MAX_PATH]; GetModuleFileNameW(nullptr, ex, MAX_PATH); g_base = BuscaBase(fs::path(ex).parent_path()); }
         { std::string e; if (g_base.empty()) Log("base: no encontre <Sider>\\content\\edit21-db"); else if (fx::MdLoad(g_base, &e)) { if (!veces) Log("base: %s", fx::MdResumenJson().c_str()); } else Log("base: %s", e.c_str()); }
         g_jugador = JugadorEnEdicion(); Log("abrir (%d). Jugador en edicion: %u", ++veces, g_jugador);
-        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco: no abro"); antes = true; continue; }
-        Ventana((HINSTANCE)mod);   // vuelve al cerrarse
-        CoUninitialize();
+        // Cada apertura corre en un hilo nuevo que termina al cerrar: asi este hilo nunca tiene ventanas (ni las escondidas que
+        // Windows y COM crean solas, que quedaban vivas despues de cerrar) y no puede dejar a nadie esperando una respuesta.
+        if (HANDLE h = CreateThread(nullptr, 0, HiloMenu, mod, 0, nullptr)) { WaitForSingleObject(h, INFINITE); CloseHandle(h); } else { Log("no pude crear el hilo del menu"); antes = true; continue; }
         if (g_juego && IsWindow(g_juego)) SetForegroundWindow(g_juego);
         Log("cerrado, el teclado vuelve al juego"); antes = true;
     }
