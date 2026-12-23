@@ -47,6 +47,9 @@ static const int kHsRowUser = 309, kHsRowInfo = 310, kHsRowAxis = 316, kHsRowCen
 //   567 (DLL): x cantidad de capsulas | 568 (ini): x on (fila vacia = on), y fuerza (0 = 1), z sol / ambiente (0 = 4), w radio cm (0 = 20)
 //   813..852 (DLL; hasta el 22/12 eran 570..609 y pisaban la 570 del menu, distancia del detalle): 2 filas por capsula: xyz pie + radio, xyz cabeza
 static const int kHsRowHead = 563, kCapRowInfo = 567, kCapRowUser = 568, kCapRow0 = 813, kCapMax = 20;
+//   854..856 (DLL, 23/12): la vista (mundo -> vista) con la que se escribieron las filas de las cajas (pes_hsview.hlsli lleva cada punto de la camara
+//   de su cuadro a esta) | 857 (ini): x = 1 sin esa correccion (para comparar), y = 1 los rayos sin el refuerzo al mover la camara (rtshadow.cpp)
+static const int kHsRowView = 854, kHsRowSync = 857;
 static const float kHsUp = 0.95f, kHsFront = 1.5f;   // centro de la caja sobre la posicion del jugador; metros de caja hacia el sol
 static float s_back = 4.0f;                           // metros de caja hacia atras (segun la altura del sol)
 static std::atomic<float> s_biasScale{1.0f};          // el sesgo fijo del juego estaba pensado para una caja de 1.8 m de fondo
@@ -287,6 +290,23 @@ static void CapsulesPresent() {
 }
 
 // Present (antes de subir t120): elige los jugadores, arma las matrices y publica las filas
+// (23/12, Agustin: "las sombras dan problemas al mover la camara") EL SOL EN EL MUNDO NO GIRA CON LA CAMARA. Sale de la direccion en la vista
+// (LightCB) y de la camara (SceneCB), que se copian en pasadas distintas: si un cuadro no tuvo pasada del sol, la direccion es de un cuadro y la
+// camara de otro, y al girar el sol del mundo (y con el toda la caja) se torcia lo mismo que giro la camara. Se guarda la ultima buena y solo se
+// cambia si la nueva esta cerca (el sol que baja), si la camara esta quieta, o si la nueva se queda fija un rato (sol movido desde el menu)
+static float s_sunW[3] = {}, s_sunCand[3] = {}, s_sunFwd[3] = {}, s_camTurn = 0.0f; static int s_sunOkF = -100000, s_sunCandN = 0, s_sunHeld = 0, s_camStillN = 0;
+static void SunWorldHold(float Lw[3], const float fwdRow[4], bool sameFrame) {
+    const int now = PresentNo(); float fw[3] = { fwdRow[0], fwdRow[1], fwdRow[2] }; Norm(fw);
+    s_camTurn = acosf(std::clamp(Dot(fw, s_sunFwd), -1.0f, 1.0f)) * 57.2958f; memcpy(s_sunFwd, fw, sizeof fw);
+    s_camStillN = s_camTurn < 0.05f ? s_camStillN + 1 : 0;
+    const float d = acosf(std::clamp(Dot(Lw, s_sunW), -1.0f, 1.0f)) * 57.2958f;
+    const bool fresh = now - s_sunOkF < 120, still = s_camStillN >= 4;   // 4 cuadros sin girar: luz y camara dicen lo mismo aunque una venga atrasada
+    s_sunCandN = Dot(Lw, s_sunCand) > 0.99985f ? s_sunCandN + 1 : 0; if (!s_sunCandN) memcpy(s_sunCand, Lw, sizeof s_sunCand);
+    if (!fresh || still || (sameFrame && d < 0.25f) || s_sunCandN > 90) { memcpy(s_sunW, Lw, sizeof s_sunW); s_sunOkF = now; return; }
+    s_sunOkF = now; s_sunHeld++; memcpy(Lw, s_sunW, sizeof s_sunW);
+}
+float HeadShadowCamTurn() { return s_camTurn; }   // grados que giro la camara entre los dos ultimos cuadros leidos
+
 void HeadShadowPresent() {
     const float* U = g_cfg.live[kHsRowUser];
     float* I = g_cfg.live[kHsRowInfo];
@@ -294,6 +314,7 @@ void HeadShadowPresent() {
     s_body = false; g_cfg.live[kHsRowBody][3] = 0.0f;
     g_cfg.live[kHsRowGeo][3] = 0.0f;
     for (int i = 0; i < kHsSlots; i++) g_cfg.live[kHsRowHead + i][3] = 0.0f;
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 4; k++) g_cfg.live[kHsRowView + i][k] = 0.0f;
     CascadeRead();
     CapsulesPresent();
     StrandDistPresent();
@@ -338,6 +359,8 @@ void HeadShadowPresent() {
     // direccion hacia el sol en el mundo: la traspuesta de la rotacion de la vista
     float Lw[3]; for (int i = 0; i < 3; i++) Lw[i] = Lv[0] * VV[0][i] + Lv[1] * VV[1][i] + Lv[2] * VV[2][i];
     if (!Norm(Lw)) return;
+    SunWorldHold(Lw, VV[2], lf == sf);
+    for (int j = 0; j < 3; j++) Lv[j] = VV[j][0] * Lw[0] + VV[j][1] * Lw[1] + VV[j][2] * Lw[2];
     float up[3] = { 0, 1, 0 }; if (fabsf(Lw[1]) > 0.98f) { up[0] = 1; up[1] = 0; }
     float Rw[3]; Cross(up, Lw, Rw); if (!Norm(Rw)) return;
     float Uw[3]; Cross(Lw, Rw, Uw);
@@ -453,6 +476,7 @@ void HeadShadowPresent() {
     }
     s_casMask.store(mask);
     { float* G = g_cfg.live[kHsRowGeo]; G[0] = kHsFront; G[1] = s_back; G[2] = (float)kHsSlotPx; G[3] = 2.0f; }
+    if (g_cfg.live[kHsRowSync][0] < 0.5f) for (int j = 0; j < 3; j++) for (int k = 0; k < 4; k++) g_cfg.live[kHsRowView + j][k] = VV[j][k];
     float Rv[3]; toV(Rw, Rv, false);
     I[0] = (float)n; I[1] = Lv[0]; I[2] = Lv[1]; I[3] = Lv[2];
     float* A = g_cfg.live[kHsRowAxis]; A[0] = Rv[0]; A[1] = Rv[1]; A[2] = Rv[2]; A[3] = half;
@@ -462,6 +486,8 @@ void HeadShadowPresent() {
         Log("sombra por personaje: %d cajas (cascadas %d %d %d %d), %d dibujos replicados en 10 s (z %s, fondo %.1f m); sin cascada %d, con la cascada que tiene lo que se ve %d, fuera del tope %d; dibujos por cascada en el ultimo cuadro %d / %d / %d; cara teselada en el atlas: %d dibujos, %d salteados, %d sin DS",
             n, s_slotCas[0].load(), s_slotCas[1].load(), s_slotCas[2].load(), s_slotCas[3].load(), r, s_reversed ? "invertida" : "normal", s_back, s_cNoCas, s_cPart, s_cBudget,
             s_casDrawsLast[0], s_casDrawsLast[1], s_casDrawsLast[2], s_tessDraws.exchange(0), s_tessEarly.exchange(0), s_tessNoDS.exchange(0));
+        Log("sombra por personaje, camara en movimiento: %s; el sol del mundo se sostuvo %d cuadros de estos 10 s (la luz y la camara venian de cuadros distintos)",
+            g_cfg.live[kHsRowSync][0] < 0.5f ? "cada punto va a la vista de sus cajas" : "SIN corregir (x857 = 1)", s_sunHeld); s_sunHeld = 0;
         Log("capsulas de luz de ambiente: %d (con la cabeza del esqueleto %d)", s_capN, s_capHead);
         Log("sombra cabeza (diag): personajes %d (sin posicion %d, detras %d, fuera de pantalla %d, lejos %d, validos %d); el mas cercano en vista (%.2f %.2f %.2f) w %.2f; ojo %.2f %.2f %.2f",
             s_cAlive, s_cNoPos, s_cBehind, s_cOff, s_cFar, s_cOk, s_cNear[0], s_cNear[1], s_cNear[2], s_cNear[3], s_cEye[0], s_cEye[1], s_cEye[2]);

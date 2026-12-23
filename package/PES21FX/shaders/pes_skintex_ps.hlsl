@@ -129,7 +129,7 @@ float4 main(STOut i) : SV_Target0 {
   float3 sg = sign(Pv * i.pG + 1.0e4 * (ddx(Pv) * ddx(i.pG) + ddy(Pv) * ddy(i.pG)));
   sg = (sg == 0.0) ? 1.0 : sg;
   float3 N = normalize(i.nG * sg);
-  float3 L = normalize(I.yzw);
+  float3 L = normalize(PesHsDirNow(I.yzw));   // (23/12) el sol en la vista de este cuadro, como N
   float nl = dot(N, L);
   float3 E = 0.0;
   if ((int)(I.x + 0.5) > 0 && nl > 0.0) {

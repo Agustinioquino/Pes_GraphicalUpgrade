@@ -56,6 +56,7 @@ float PESSkinThickAtlas(float3 Pv, SamplerState smp, out float inBox) {
   bool v2 = G.w > 1.5;
   int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);
   Pv.x *= (hsFl & 2) ? -1.0 : 1.0; Pv.y *= (hsFl & 4) ? -1.0 : 1.0;
+  Pv = PesHsPoint(Pv);
   float3 L = normalize(I.yzw), R = normalize(A.xyz); float hf = max(A.w, 0.1);
   float3 Up = cross(L, R) * ((hsFl & 8) ? -1.0 : 1.0);
   bool rev = (hsFl & 1) != 0;

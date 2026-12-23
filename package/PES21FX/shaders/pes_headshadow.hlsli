@@ -11,6 +11,7 @@
 #ifndef PES_HS_CEN
 #define PES_HS_CEN(i) ((i) == 0 ? 317 : (i) == 3 ? 561 : 810 + (i))
 #endif
+#include "pes_hsview.hlsli"   // (23/12) la caja y el punto en la misma camara
 Texture2D<float> PESHeadShadow : register(t30);
 // (13/12 hilo cejas) MAPA DE OPACIDAD DE LAS CEJAS CON HEBRAS (headshadow.cpp + pes_browdom_ps, media resolucion del atlas, misma uv):
 // densidad optica de los pelos que cruza la luz del sol. Sin enlazar vale 0 (= como antes)
@@ -43,7 +44,7 @@ float PESCharFaceW(float3 Pv) {
   if (IniParams.Load(int2(560, 0)).w < 1.5) return 1.0;
   int n = (int)(IniParams.Load(int2(310, 0)).x + 0.5);
   int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);
-  Pv *= float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0);
+  Pv = PesHsPoint(Pv * float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0));
   float w = 0.0, any = 0.0;
   [unroll] for (int i = 0; i < 4; i++) {
     float4 H = IniParams.Load(int2(563 + i, 0));
@@ -72,7 +73,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   float penK = (all(V2 == 0.0) || V2.y <= 0.0) ? 1.0 : V2.y;
   int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);         // bit 0 z invertida, bits 1 / 2: signo de P0 / P5 de m_projection
   float3 sg = float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0);
-  Pv *= sg; dPx *= sg; dPy *= sg;
+  Pv = PesHsPoint(Pv * sg); dPx = PesHsDir(dPx * sg); dPy = PesHsDir(dPy * sg);
   float3 L = normalize(I.yzw), R = normalize(A.xyz); float hf = max(A.w, 0.1);
   float3 Up = cross(L, R) * ((hsFl & 8) ? -1.0 : 1.0);            // (27/10 f) bit 8: la vista es un reflejo, el producto cruz sale al reves
   float front = v2 ? max(G.x, 0.1) : hf, back = v2 ? max(G.y, 0.1) : hf, range = front + back;
