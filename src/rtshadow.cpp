@@ -490,6 +490,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
     k.coneTan = kSunConeTan; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
     const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 4u; k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
+    { const float gl = g_cfg.live[810][1]; k.ambF[3] = gl > 0.0f ? (std::min)(gl, 2.0f) : gl < 0.0f ? 0.0f : 1.0f; }   // (23/12) la sombra propia en el rebote del pasto
     if (amb) {   // cuanto pesa este cuadro contra el anterior: 0.1 s de memoria a cualquier velocidad de cuadros. Sin anterior (corte, otra vista, recien prendida) vale entero
         const double t = Now(); const float dt = (float)(t - s_ambT); const bool cont = PresentNo() - s_ambLast <= 2 && !memcmp(&vp, &s_ambVp, sizeof vp);
         k.ambF[1] = cont ? (std::clamp)(1.0f - expf(-dt / 0.1f), 0.1f, 1.0f) : 1.0f; s_ambPar ^= 1; k.ambF[2] = (float)s_ambPar; s_ambT = t; s_ambLast = PresentNo(); s_ambVp = vp; }

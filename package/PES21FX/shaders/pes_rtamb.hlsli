@@ -1,10 +1,13 @@
 // PES21 FX (22/12 tc7k1c) - LUZ DE AMBIENTE CON RAYOS EN LA COMPOSICION (619b, t65). La calcula rtshadow.cpp + src/rt/pes_rtamb_cs / pes_rtambf_cs
-// a media resolucion: a = cuanto de la luz de ambiente tapan los cuerpos cercanos, rgb = sol que rebota en ellos (relativo al color del sol).
+// a media resolucion: a = cuanto de la luz de ambiente tapan los cuerpos cercanos, rgb = sol que rebota en ellos (relativo al color del sol; negativo = pasto que un cuerpo deja a la sombra y no devuelve sol, y810).
 //   808 (ini): x = 1 prende (fila vacia = apagado), y fuerza de la oclusion (0 = 1), z fuerza del rebote (0 = 1, negativo = nada), w rayos (0 = 4)
 //   809 (DLL): x fuerza segun el tamano en pantalla (0 = nada en este cuadro), y alcance en metros, z ms de GPU, w = 1 con el color de cada cosa
 #ifndef PES_RTAMB_HLSLI
 #define PES_RTAMB_HLSLI
 Texture2D<float4> PESRtAmb : register(t65);
+// (23/12) la oclusion fina del juego (pliegues, costuras) con lo que tapan los cuerpos (rayos): manda la mas honda y la fina suma la mitad (raiz).
+// Donde los rayos no ven nada (v = 1) queda la del juego tal cual, y nunca aclara
+float3 PESRtOcc(float3 fina, float3 v) { return fina * min(v / sqrt(clamp(fina, 1e-4, 1.0)), 1.0); }   // = min(fina, v x raiz(fina)); fina puede pasar de 1 (reparto 655)
 // los 4 de media resolucion de alrededor (el pixel 2 x h de cada uno), solo de la misma superficie. depth y prm = los de la composicion
 float4 PESRtAmbAt(Texture2D<float4> depth, float4 prm, uint2 px) {
   uint w = 0, h = 0; PESRtAmb.GetDimensions(w, h);

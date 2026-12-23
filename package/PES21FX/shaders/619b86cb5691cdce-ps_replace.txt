@@ -2024,6 +2024,9 @@ void main(
       }
     }
   }
+  // (23/12) lo que tapan los rayos va aparte hasta el final (pesRtV): metido en occRGB / aoRaw, la piel lo perdia entero (mas abajo occRGB se
+  // vuelve a armar desde r0.x) y en la ropa w48 lo dejaba a la mitad. Agustin: "esos rayos deberian hacer un cambio"
+  float3 pesRtV = 1.0;
   float4 pesVRt = float4(0.0, 0.0, 0.0, -1.0);   // vista w12 = 15: rebote y oclusion de los rayos (-1 = no corrio)
   { // === PES21 (22/12 tc7k1c) 808 LUZ DE AMBIENTE CON RAYOS ("Lumen" de verdad, rtshadow.cpp + pes_rtamb.hlsli) ===
     // Agustin 22/12: "tenemos que mejorar la luz lumen hacerla real, acomodar las sombras y la luz apoyarse de los rayos". Con las mallas reales
@@ -2033,7 +2036,7 @@ void main(
     float4 P8 = IniParams.Load(int2(808,0)), I8 = IniParams.Load(int2(809,0));
     [branch] if (cmpOn && !mouthM && P8.x > 0.5 && I8.x > 0.001 && zsk > 0.05 && zsk < 150.0) {
       float4 rA = PESRtAmbAt(inDepth, g_psScene.m_projectionParam, (uint2)v0.xy); pesVRt = rA;
-      [branch] if (max(max(rA.x, rA.y), max(rA.z, rA.w)) > 0.0005) {
+      [branch] if (max(max(abs(rA.x), abs(rA.y)), max(abs(rA.z), rA.w)) > 0.0005) {
         float3 LdR = pLc_dir.xyz; bool solR = dot(LdR, LdR) > 1e-6; float nlR = 0.0;
         if (solR) { LdR = normalize(LdR); float3 nR = PESDecN(uvC); nR.z = -nR.z;
           if (tyC == 3) { nR = normalize(PesMvAx(1)); if (dot(nR, LdR) < 0.0) nR = -nR; }   // la cancha: plana hacia arriba
@@ -2043,13 +2046,17 @@ void main(
         float ambR = repR ? 1.0 : 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shR8 * nlR);
         // 0.85: lo que tapa tambien devuelve algo de la luz de ambiente que le llega
         float3 vR = saturate(1.0 - 0.85 * rA.w * (P8.y > 0.0 ? min(P8.y, 2.0) : 1.0) * ambR);
-        if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), float3(0.34, 0.27, 0.25), ambR));      // la piel siempre deja pasar algo de luz por los costados
+        if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), float3(0.50, 0.42, 0.40), ambR));      // la piel siempre deja pasar algo de luz por los costados
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vR = max(vR, 0.55);       // el blanco del ojo se tiene que ver
         if (tyC == 3) { vR = min(vR / max(pesVPie * pesVCap, 0.05), 1.0); aoRaw *= vR.x; occRGB *= vR; }   // el pasto: por encima de la oclusion entre las hojas
-        else { aoRaw = min(aoRaw, vR.y); occRGB = min(occRGB, vR); }   // no se apilan: manda la mas honda de las dos
+        else pesRtV = max(vR, 0.2);   // se une al final (PESRtOcc)
         float kR = P8.z > 0.0 ? min(P8.z, 3.0) : (P8.z < 0.0 ? 0.0 : 1.0); uint rwR = 0, rhR = 0; PESSWRoof.GetDimensions(rwR, rhR);
-        [branch] if (solR && kR > 0.0 && rwR > 1 && max(rA.x, max(rA.y, rA.z)) > 0.0005)   // sin la sombra del estadio no se sabe si ahi da el sol: no se suma nada
-          r2.xyz += max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * rA.xyz * (kR * PESSWRoofVis(Pgeo)) / max(occRGB, 0.35);   // despues se multiplica por la oclusion: ya viene medido
+        [branch] if (solR && kR > 0.0 && rwR > 1 && max(abs(rA.x), max(abs(rA.y), abs(rA.z))) > 0.0005) {   // sin la sombra del estadio no se sabe si ahi da el sol: no se suma nada
+          float3 sR = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * (kR * PESSWRoofVis(Pgeo));
+          r2.xyz += sR * max(rA.xyz, 0.0) / max(PESRtOcc(occRGB, pesRtV), 0.35);   // despues se multiplica por la oclusion: ya viene medido
+          // (23/12) el pasto que el propio jugador (u otro) deja a la sombra no devuelve sol: se descuenta, nunca mas del 45 % de la luz (piel 30 %, ojo 20 %)
+          r2.xyz = max(r2.xyz - sR * max(-rA.xyz, 0.0), r2.xyz * ((tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : (skinC ? 0.7 : 0.55)));
+        }
       }
     }
   }
@@ -2625,9 +2632,11 @@ void main(
         aoD = lerp(1.0, vN * lerp(sN, 1.0, saturate(kP655)) * lerp(1.0, mP655, kP655), ambN); pesVAmb = ambN;
       }
     }
+    aoD = PESRtOcc(aoD, pesRtV); aoS *= lerp(1.0, pesRtV.y, 0.7); aoRaw = min(aoRaw, pesRtV.y);   // (23/12) 808: lo que tapan los rayos
     pesVAoD = aoD; pesVAoS = aoS; pesVRaw = aoRaw; pesVDif = r2.xyz * aoD; pesVSpc = specC * aoS;   // 615
     r0.xyw = diffC * aoD + specC * aoS;
   } else {
+    occRGB = PESRtOcc(occRGB, pesRtV); aoRaw = min(aoRaw, pesRtV.y);   // (23/12) 808: lo que tapan los rayos
     r1.xyz = r7.xyz * r2.xyz * f655 + r1.xyz;   // (15/12 c) 655 sin w48 (1 sin sonda)
     pesVAoD = occRGB * f655; pesVRaw = aoRaw; pesVDif = r2.xyz * occRGB * f655; pesVSpc = r1.xyz - r7.xyz * r2.xyz * f655;   // (15/12 c) 615: las vistas 1 / 11 / 12 tambien sin w48 (antes negras)
     r0.xyw = r1.xyz * occRGB;

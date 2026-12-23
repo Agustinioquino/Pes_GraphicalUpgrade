@@ -49,7 +49,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gt : SV_
     const bool in_ = all(h >= 0) && all(h < int2(g_amb.xy)) && all(p >= lo) && all(p <= hi);
     const float d = in_ ? g_depth[p] : 0.0; const float4 v = in_ ? g_in[h] : 0.0;
     gs_v[k] = v; gs_z[k] = IsSky(d) ? 0.0 : gs_iz.x * d + gs_iz.y;
-    if (any(v > 0.0005)) InterlockedOr(gs_any, 1u);
+    if (any(abs(v) > 0.0005)) InterlockedOr(gs_any, 1u);
   }
   GroupMemoryBarrierWithGroupSync();
   if (any(id.xy >= g_amb.xy)) return;

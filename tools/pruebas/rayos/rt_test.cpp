@@ -209,6 +209,7 @@ static float smooth(float a, float b, float x) { const float t = (std::clamp)((x
 static void ambCPU(const std::vector<Person>& ps, V3 P, V3 N, V3 sun, float& occ, float& bounce) {
     const V3 T = norm(cross(fabsf(N.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }, N)), B = cross(N, T); const int n = 128; occ = bounce = 0; const V3 O = P + N * 0.004f;
     for (int i = 0; i < n; i++) { const float u = (i + 0.5f) / n, st = sqrtf(u), ct = sqrtf(1 - u), a = i * 2.3999632f; const V3 d = T * (cosf(a) * st) + B * (sinf(a) * st) + N * ct; int who; const float t = traceCPU(ps, O, d, 0.003f, who);
+        const float tf = P.y > 0.001f && d.y < -1e-3f ? O.y / -d.y : 9.0f; if (tf < 3.0f && (t < 0 || t > tf)) { V3 G = O + d * tf; G.y = 0.004f; const float wf = 1 - smooth(1.98f, 3.0f, tf); if (traceCPU(ps, G, sun, 0, who) > 0) bounce -= wf * sun.y * (0.15f / 0.20f) / n; continue; }   // (23/12) el pasto a la sombra de un cuerpo
         if (t < 0 || t > 3.0f) continue; const V3 H = O + d * t; if (H.y < 0) continue; const float w = 1 - smooth(1.98f, 3.0f, t); occ += w / n; V3 hn = g_hitN; if (dot(hn, d) > 0) hn = hn * -1.0f; const float nl = dot(hn, sun); if (nl <= 0.02f) continue;
         if (traceCPU(ps, H + hn * 0.004f, sun, 0.004f, who) > 0) continue; bounce += w * nl / n; }
 }
@@ -225,6 +226,19 @@ static void compareAmb(const char* name, const std::vector<Person>& ps, const Ca
     for (int c = 0; c < 2; c++) { const int k = (std::max)(n[c], 1); const char* w = c ? "cuerpo" : "piso"; Log("%s, luz de ambiente en %s: %d puntos; oclusion media %.3f (corrida %.4f, diferencia media %.4f, muy distintos %d); rebote medio %.4f (corrida %.4f, diferencia media %.4f)", name, w, n[c], mo[c] / k, b[c] / k, e[c] / k, big[c], mb[c] / k, bb[c] / k, eb[c] / k);
         check(n[c] > 100, "hay puntos para comparar", n[c]); check(fabs(b[c] / k) < 0.025, "oclusion: corrimiento medio", b[c] / k); check(e[c] / k < (c ? 0.05 : 0.03), "oclusion: diferencia media", e[c] / k); check(big[c] < 0.05 * k, "oclusion: puntos muy distintos (parte)", (double)big[c] / k);
         check(fabs(bb[c] / k) < 0.02, "rebote: corrimiento medio", bb[c] / k); check(eb[c] / k < 0.04, "rebote: diferencia media", eb[c] / k); }
+}
+// (23/12) cuanto cambia lo que se ve: piel pareja con sol 1 y ambiente 0.15 (la sonda del partido del 22/12 dio 0.11 a 0.24), sin y con los rayos, con la
+// cuenta nueva de 619b (pesRtV, y808 1.5, z808 2 = el ini de Agustin). Antes en la piel la oclusion de los rayos se perdia: "sin" = lo que se veia. No es el juego
+static void visible(const char* name, const Cam& cam, V3 sun) {
+    const auto pos = readTex(g_rtT[0]), nor = readTex(g_rtT[1]), su = readTex(g_rtT[3]), am = readTex(g_rtT[4]); std::vector<unsigned char> A((size_t)W * H * 3), B2(A); std::vector<float> d;
+    for (size_t i = 0; i < (size_t)W * H; i++) { const bool sky = pos[i * 4 + 3] < 0.5f, body = !sky && pos[i * 4 + 1] > 0.05f; const float alb[3] = { body ? 0.42f : 0.10f, body ? 0.28f : 0.17f, body ? 0.21f : 0.05f }; float nl = 1;
+        if (!sky) { V3 n{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; const V3 P{ pos[i * 4], pos[i * 4 + 1], pos[i * 4 + 2] }; if (dot(n, cam.eye - P) < 0) n = n * -1.0f; nl = body ? (std::max)(0.0f, dot(n, sun)) : sun.y; }
+        const float sh = su[i * 4] * su[i * 4], amb = 1.0f / (1 + 6.6f * sh * nl), v = (std::max)(1 - 0.85f * am[i * 4 + 3] * 1.5f * amb, body ? 1 + (0.42f - 1) * amb : 0.0f); float s0 = 0, s1 = 0;
+        for (int k = 0; k < 3; k++) { const float E = 0.15f + sh * nl, r = am[i * 4 + k] * 2, E1 = (std::max)(E + (std::max)(r, 0.0f) / (std::max)(v, 0.35f) + (std::min)(r, 0.0f), 0.7f * E) * v; auto T = [&](float e) { return sky ? 160.0f : 255 * powf((std::min)(1.0f, e * alb[k] * 1.6f), 1 / 2.2f); };
+            const float a = T(E), b = T(E1); A[i * 3 + k] = (unsigned char)a; B2[i * 3 + k] = (unsigned char)b; s0 += a / 3; s1 += b / 3; }
+        if (body && sh * nl < 0.05f) d.push_back(s0 - s1); }
+    saveBmp((std::string("rayos_ver_") + name + "_sin.bmp").c_str(), A, W, H); saveBmp((std::string("rayos_ver_") + name + "_con.bmp").c_str(), B2, W, H);
+    if (d.empty()) return; std::sort(d.begin(), d.end()); double m = 0; for (float x : d) m += x / d.size(); Log("  %s, lo que se ve en la piel a la sombra: oscurece %.1f de 255 en promedio, la mitad mas de %.1f, uno de cada diez mas de %.1f, el que mas aclara %.1f", name, m, d[d.size() / 2], d[d.size() * 9 / 10], -d[0]);
 }
 static void mesh(int seg) { g_v.clear(); g_i.clear(); g_parts.clear();
     capsule({ 0, 1.0f, 0 }, { 0, 1.4f, 0 }, 0.17f, seg); capsule({ 0, 1.68f, 0 }, { 0, 1.72f, 0.01f }, 0.11f, seg); capsule({ -0.24f, 1.42f, 0 }, { -0.42f, 0.95f, 0.2f }, 0.05f, seg); capsule({ 0.24f, 1.42f, 0 }, { 0.5f, 1.35f, 0.35f }, 0.05f, seg); capsule({ -0.1f, 0.95f, 0 }, { -0.13f, 0.09f, 0.15f }, 0.08f, seg); capsule({ 0.1f, 0.95f, 0 }, { 0.14f, 0.09f, -0.25f }, 0.08f, seg);
@@ -259,7 +273,7 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
         ID3D11CommandList* early = nullptr; std::vector<Person> cur = ps, next = ps; const double t0 = Real();
         for (int k = 0; k < frames; k++) { cur = next; for (int i = 0; i < (int)next.size(); i++) { next[i].pos.x += 0.05f * ((i & 1) ? 1 : -1); next[i].yaw += 0.03f; }
             ID3D11CommandList* sh = early ? early : recShadows(cur, sun); early = nullptr; const Cam c = cam(k); ID3D11CommandList* gb = recGB(cur, c); ID3D11CommandList* su = recSun(c); exec(sh); exec(gb); exec(su); const bool am = compose(c);
-            if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); if (strcmp(name, "camara_normal")) compareAmb(name, cur, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
+            if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); if (strcmp(name, "camara_normal")) compareAmb(name, cur, c, sun); visible(name, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
             if (ahead && k < frames - 1) early = recShadows(next, sun);   // el juego empieza el cuadro siguiente antes del Present de este
             present(); }
         Log("  %d cuadros en %.1f s, mascara %s", frames, Real() - t0, g_mask ? "puesta" : "NO"); Log("  %s", RtShadowProbeText().c_str());
@@ -274,17 +288,19 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
     run("cuerpo_a_cuerpo", tight, [&](int k) { return Cam{ { 1.6f + 0.02f * k, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) }; }, 1280, 720, 6, 4, false, false);
     run("vista_del_editar", four, [&](int) { return Cam{ { 0, 1.6f, -4.5f }, { 0, 0.9f, 0.4f }, 0.8f, D3D11_VIEWPORT{ 240, 0, 900, 720, 0, 1 } }; }, 1280, 720, 14, 4, false, false);
     // quieto con la camara quieta, casi quieto cuando la camara se corre menos de un pixel, y el color de la ropa en lo que rebota
-    { Log("==== luz_quieta"); std::vector<float> last, lpos, lsun; double dStill = 0, dSun = 0; unsigned triMin = ~0u, triMax = 0; std::vector<float> dl; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
+    { Log("==== luz_quieta"); std::vector<float> last, lpos, lsun; double dStill = 0, dSun = 0; std::vector<float> dg; unsigned triMin = ~0u, triMax = 0; std::vector<float> dl; Cam c{ { 1.6f, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) };
       for (int k = 0; k < 16; k++) { if (k > 8) { c.eye.x += 0.0021f; c.at.x += 0.0021f; } if (k == 14) { g_alb[0] = 0.6f; g_alb[1] = g_alb[2] = 0.06f; }
           exec(recShadows(tight, sun)); exec(recGB(tight, c)); exec(recSun(c)); compose(c); const auto a = readTex(g_rtT[4]), p = readTex(g_rtT[0]), su = readTex(g_rtT[3]);
           if (k > 5 && k <= 8) for (size_t i = 0; i < a.size(); i++) { dStill = (std::max)(dStill, (double)fabsf(a[i] - last[i])); if (!(i & 3)) dSun = (std::max)(dSun, (double)fabsf(su[i] - lsun[i])); }
           if (k > 5) { RtStatus st; RtShadowGetStatus(st); triMin = (std::min)(triMin, st.tris); triMax = (std::max)(triMax, st.tris); } lsun = su;
-          if (k > 9 && k < 14) for (size_t i = 0; i < (size_t)W * H; i++) { if (p[i * 4 + 3] < 0.5f || lpos[i * 4 + 3] < 0.5f || a[i * 4 + 3] + last[i * 4 + 3] <= 0) continue; const float dx = p[i * 4] - lpos[i * 4], dy = p[i * 4 + 1] - lpos[i * 4 + 1], dz = p[i * 4 + 2] - lpos[i * 4 + 2]; if (dx * dx + dy * dy + dz * dz < 0.01f * 0.01f) dl.push_back(fabsf(a[i * 4 + 3] - last[i * 4 + 3])); }
+          if (k > 9 && k < 14) for (size_t i = 0; i < (size_t)W * H; i++) { if (p[i * 4 + 3] < 0.5f || lpos[i * 4 + 3] < 0.5f || a[i * 4 + 3] + last[i * 4 + 3] <= 0) continue; const float dx = p[i * 4] - lpos[i * 4], dy = p[i * 4 + 1] - lpos[i * 4 + 1], dz = p[i * 4 + 2] - lpos[i * 4 + 2]; if (dx * dx + dy * dy + dz * dz < 0.01f * 0.01f) { dl.push_back(fabsf(a[i * 4 + 3] - last[i * 4 + 3])); if (p[i * 4 + 1] > 0.02f) dg.push_back(fabsf(a[i * 4 + 1] - last[i * 4 + 1])); } }
+          if (k == 13) g_cfg.live[810][1] = -1;   // el color de lo que rebota se mira sin el descuento del pasto
           if (k == 15) { double r = 0, g = 0; for (size_t i = 0; i < (size_t)W * H; i++) if (p[i * 4 + 1] > 0.02f) { r += a[i * 4]; g += a[i * 4 + 1]; } check(r > 1.5 * g && g > 0, "la ropa roja rebota luz roja (rojo / verde)", g > 0 ? r / g : 0); }
           last = a; lpos = p; present(); }
-      g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; const UINT whole = (UINT)(g_i.size() / 3 * tight.size()); check(triMin >= whole && triMin % whole == 0 && triMax % whole == 0, "gente quieta: siempre todos enteros (menos triangulos que vio / los de todos)", (double)triMin / whole);   // despues de un corte entran repetidos de las otras cascadas: no cambian la sombra
+      g_cfg.live[810][1] = 0; g_alb[0] = 0.22f; g_alb[1] = 0.20f; g_alb[2] = 0.18f; const UINT whole = (UINT)(g_i.size() / 3 * tight.size()); check(triMin >= whole && triMin % whole == 0 && triMax % whole == 0, "gente quieta: siempre todos enteros (menos triangulos que vio / los de todos)", (double)triMin / whole);   // despues de un corte entran repetidos de las otras cascadas: no cambian la sombra
       check(dSun < 0.004, "todo quieto: la sombra del sol no cambia entre cuadros (maximo)", dSun); check(dStill < 0.004, "todo quieto: la luz no cambia entre cuadros (maximo)", dStill);
       std::sort(dl.begin(), dl.end()); if (dl.empty()) check(false, "camara que se corre: sin puntos", 0); else { const double m = std::accumulate(dl.begin(), dl.end(), 0.0) / dl.size(); Log("  camara corrida ~0.4 pixeles por cuadro: cambio medio %.5f, 99 %% %.4f, 99.9 %% %.4f, maximo %.4f", m, dl[dl.size() * 99 / 100], dl[dl.size() * 999 / 1000], dl.back()); check(dl[dl.size() * 99 / 100] < 0.02, "camara que se corre: el 99 % cambia menos de 0.02", dl[dl.size() * 99 / 100]); }
+      std::sort(dg.begin(), dg.end()); if (!dg.empty()) check(dg[dg.size() * 99 / 100] < 0.004, "camara que se corre: la luz que rebota, el 99 % cambia menos de 0.004", dg[dg.size() * 99 / 100]);
       // corte de camara: el primer cuadro no puede traer nada del anterior
       Cam c2{ { -2.4f, 1.3f, -3.2f }, { 0.2f, 0.85f, 0.3f }, 0.6f, full(1280, 720) }; exec(recShadows(tight, sun)); exec(recGB(tight, c2)); exec(recSun(c2)); compose(c2); compareAmb("luz_corte", tight, c2, sun); present();
       // un jugador que corre (7 m/s, 30 cuadros por segundo) con la camara quieta: sin estela en el pasto ni en el que tiene al lado

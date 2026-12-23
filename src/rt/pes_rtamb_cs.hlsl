@@ -3,6 +3,8 @@
 // Media resolucion (pixel p = 2 x h). Desde cada punto de los jugadores cercanos y del pasto que los rodea salen g_amb.z rayos repartidos segun
 // el coseno: a = cuanto de la luz de ambiente tapan los cuerpos (brazo contra el torso, menton sobre el cuello, piernas, pie en el pasto);
 // rgb = la luz del sol que rebota en esos cuerpos y llega aca (relativa al sol: se multiplica por el color del sol en la composicion).
+// (23/12) El pasto al sol devuelve luz a los cuerpos y la composicion la suma como si todo el piso estuviera al sol. Un rayo que llega al piso donde
+// un cuerpo tapa el sol descuenta esa parte: rgb puede salir NEGATIVO (g_ambF.w = cuanto, fila 810 y). Es lo que mas se ve a contraluz.
 // Sin ruido de tiempo (Agustin: "ten en cuenta como puede vibrar no queremos eso"): 16 x N direcciones fijas repartidas en un cuadro de 4 x 4
 // pixeles; la pasada 2 (pes_rtambf_cs) promedia justo ese cuadro.
 //   t0 escena, t1 geometria, t2 profundidad, t4 albedo a media resolucion (raiz cuadrada; vale si g_amb.w = 1) -> u2
@@ -10,6 +12,7 @@
 RaytracingAccelerationStructure g_scene : register(t0);
 Texture2D<float4> g_alb : register(t4);
 RWTexture2D<float4> g_out : register(u2);
+static const float kTurf = 0.15;   // cuanta luz del sol devuelve el pasto (casi gris: el tinte verde lo pone la composicion)
 static const uint kBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
 // color de lo que se toca: si ese punto se ve en pantalla, el suyo; si no, una tela / piel media. Devuelve w = cuanto se le cree
@@ -54,7 +57,8 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float s = N.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (s + N.z), b = N.x * N.y * a;
   const float3 T = float3(1.0 + s * N.x * N.x * a, s * b, -s * N.x), B = float3(b, s + N.y * N.y * a, -N.y);
   const uint n = clamp(g_amb.z, 1u, 8u); const uint j = kBayer[(id.y & 3) * 4 + (id.x & 3)];
-  const float len = g_ambF.x; float occ = 0.0; float3 bl = 0.0;
+  const float len = g_ambF.x; float occ = 0.0, loss = 0.0; float3 bl = 0.0;
+  const bool turf = !ground && L.y >= 0.03 && g_ambF.w > 0.0;
   [loop] for (uint i = 0; i < n; i++) {
     const float u = (float(j + 16 * i) + 0.5) / float(16 * n), st = sqrt(u), ct = sqrt(1.0 - u);
     float sn, cs; sincos(float(j + 16 * i) * 2.3999632, sn, cs);
@@ -63,7 +67,14 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     if (r.Direction.y < -1e-3) r.TMax = min(len, O.y / -r.Direction.y);   // hasta el piso: del otro lado no hay nada
     if (r.TMax <= r.TMin) continue;
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q; q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, r); q.Proceed();
-    if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) continue;
+    if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+      const float tf = r.Direction.y < -1e-3 ? O.y / -r.Direction.y : len;   // llego al pasto sin tocar a nadie: esta a la sombra de un cuerpo?
+      if (!turf || tf <= 0.0 || tf >= len) continue;
+      RayDesc rg; rg.Origin = O + r.Direction * tf; rg.Origin.y = 0.004; rg.Direction = L; rg.TMin = 0.0; rg.TMax = g_maxDist;
+      RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> qg; qg.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, rg); qg.Proceed();
+      if (qg.CommittedStatus() == COMMITTED_TRIANGLE_HIT) loss += 1.0 - smoothstep(0.66 * len, len, tf);
+      continue;
+    }
     const float t = q.CommittedRayT();
     float w = 1.0 - smoothstep(0.66 * len, len, t);
     if (!on && !ground) w *= smoothstep(0.02, 0.045, t * ct + bias);
@@ -77,5 +88,6 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     if (qs.CommittedStatus() == COMMITTED_TRIANGLE_HIT) continue;
     bl += w * nl * AlbedoAt(H, hn, lo, hi);
   }
+  bl -= loss * L.y * kTurf * g_ambF.w;
   g_out[id.xy] = float4(bl, occ) * (fade / float(n));
 }
