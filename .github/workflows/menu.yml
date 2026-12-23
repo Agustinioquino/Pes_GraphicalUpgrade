@@ -44,6 +44,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path salida | Out-Null
           Copy-Item build-menu/Release/PES21Menu.exe salida/
+          Copy-Item build-menu/Release/PES21MenuJuego.dll salida/
+          (Get-FileHash salida/PES21MenuJuego.dll -Algorithm SHA256).Hash | Set-Content salida/PES21MenuJuego.dll.sha256.txt
           Copy-Item menu-build.log salida/
           (Get-FileHash salida/PES21Menu.exe -Algorithm SHA256).Hash | Set-Content salida/PES21Menu.exe.sha256.txt
           "$env:GITHUB_SHA" | Set-Content salida/commit.txt

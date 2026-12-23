@@ -73,8 +73,8 @@ template <class I, class... A> struct Cb final : I {
 };
 
 // ---------- estado ----------
-static HWND g_win = nullptr, g_juego = nullptr;
-static int g_modo = 1; static bool g_sinJuego = false; static fs::path g_base, g_pagina, g_foto, g_prueba; static std::string g_baseErr; static int g_paso = 0;
+static HWND g_win = nullptr, g_juego = nullptr; static int g_tecla = VK_F7;
+static int g_modo = 1; static bool g_sinJuego = false; static fs::path g_base, g_pagina, g_foto, g_prueba; static std::string g_baseErr; static int g_paso = 0; static uint32_t g_jugador = 0;   // jugador que se estaba editando en el juego al abrir (0 = ninguno)
 static P<ICoreWebView2Environment> g_env; static P<ICoreWebView2Controller> g_ctl; static P<ICoreWebView2> g_wv; static P<ICoreWebView2CompositionController> g_comp;
 static P<IDCompositionDesktopDevice> g_dc; static P<IDCompositionTarget> g_dcT; static P<IDCompositionVisual2> g_dcRaiz, g_dcWeb;
 
@@ -85,7 +85,11 @@ static BOOL CALLBACK EnumW(HWND h, LPARAM l) {
     DWORD pid = 0; GetWindowThreadProcessId(h, &pid); HANDLE pr = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!pr) return TRUE;
     wchar_t n[1024]; DWORD k = 1024; const BOOL ok = QueryFullProcessImageNameW(pr, 0, n, &k); CloseHandle(pr); if (!ok) return TRUE;
     std::wstring f = fs::path(n).filename().wstring(); for (auto& c : f) c = (wchar_t)towlower(c);
+#ifdef MENU_DLL
+    (void)f; if (pid != GetCurrentProcessId() || h == g_win) return TRUE;   // adentro del juego: la ventana es la de este mismo proceso
+#else
     if (f != L"pes2021.exe") return TRUE;
+#endif
     RECT r; GetClientRect(h, &r); const LONG a = r.right * r.bottom; if (a > b.area) { b.area = a; b.h = h; b.exe = n; }
     return TRUE;
 }
@@ -136,7 +140,7 @@ static HRESULT Listo(HRESULT hr, ICoreWebView2Controller* ctl) {
     g_wv->add_NavigationCompleted(new Cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>([](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
         BOOL ok = FALSE; a->get_IsSuccess(&ok); Log("pagina cargada: %s", ok ? "si" : "NO"); if (!g_foto.empty()) SetTimer(g_win, 2, 4000, nullptr); if (!g_prueba.empty() && g_paso == 0) { g_paso = 1; SetTimer(g_win, 3, 3000, nullptr); } return S_OK; }), &tk);
     Acomoda(); ctl->put_IsVisible(TRUE);
-    g_wv->Navigate(g_prueba.empty() ? L"https://pes21menu.example/index.html?juego=1" : L"https://pes21menu.example/index.html?juego=1&registro=1&tapa=0");
+    { std::wstring u = L"https://pes21menu.example/index.html?juego=1"; if (!g_prueba.empty()) u += L"&registro=1&tapa=0"; if (g_jugador) u += L"&jugador=" + std::to_wstring(g_jugador); g_wv->Navigate(u.c_str()); }
     ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     return S_OK;
 }
@@ -235,9 +239,16 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!g_sinJuego && (!g_juego || !IsWindow(g_juego))) { Log("el juego se cerro"); DestroyWindow(h); return 0; }
             const RECT z = Zona(); RECT a; GetWindowRect(h, &a);
             if (memcmp(&z, &a, sizeof z)) SetWindowPos(h, nullptr, z.left, z.top, z.right - z.left, z.bottom - z.top, SWP_NOZORDER | SWP_NOACTIVATE);
+#ifdef MENU_DLL
+            // la ventana es "siempre visible": si se pasa a otro programa (Alt+Tab) se esconde, y al volver al juego vuelve con el teclado
+            { const HWND f = GetForegroundWindow(); const bool nuestro = f == h || f == g_juego, visible = IsWindowVisible(h) != 0;
+              if (!nuestro && visible) ShowWindow(h, SW_HIDE); else if (nuestro && !visible) ShowWindow(h, SW_SHOWNA);
+              if (f == g_juego) { SetForegroundWindow(h); SetFocus(h); } }
+#endif
         } else if (w == 2) { KillTimer(h, 2); RECT a; GetWindowRect(h, &a); Log("ventana en %ld,%ld %ldx%ld, foco %s", a.left, a.top, a.right - a.left, a.bottom - a.top, GetForegroundWindow() == h ? "nuestro" : "de otra ventana"); Foto(g_foto); DestroyWindow(h); }
         else if (w == 3) PasoPrueba();
         else if (w == 4) { Log("tope de 45 s de la prueba"); DestroyWindow(h); }
+        else if (w == 5) { static bool antes = true; const bool ab = (GetAsyncKeyState(g_tecla) & 0x8000) != 0; if (ab && !antes && g_wv) { Log("tecla: cerrar"); DestroyWindow(h); antes = true; return 0; } antes = ab; }
         return 0;
     case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_MOUSEWHEEL:
         if (g_comp) {   // modo 3: el mouse llega a esta ventana y se le pasa al navegador
@@ -252,11 +263,14 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_DESTROY:
         if (g_ctl) g_ctl->Close();
         g_dcWeb.reset(); g_dcRaiz.reset(); g_dcT.reset(); g_dc.reset(); g_comp.reset(); g_wv.reset(); g_ctl.reset(); g_env.reset();
+        g_win = nullptr; g_paso = 0;
         PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
 
+static int Ventana(HINSTANCE inst);
+#ifndef MENU_DLL
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wchar_t yo[MAX_PATH]; GetModuleFileNameW(nullptr, yo, MAX_PATH); g_dir = fs::path(yo).parent_path(); g_pagina = g_dir / L"pagina";
     g_log = _wfopen((g_dir / L"PES21Menu.log").c_str(), L"w");
@@ -282,6 +296,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     { std::string e; if (g_base.empty()) Log("base: no encontre <Sider>\\content\\edit21-db (el modulo edit21_db de Sider la crea)"); else if (fx::MdLoad(g_base, &e)) Log("base: %s", fx::MdResumenJson().c_str()); else Log("base: %s", e.c_str()); }
 
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco"); return 1; }
+    const int r = Ventana(inst);
+    Log("cerrado"); CoUninitialize(); if (g_log) fclose(g_log);
+    return r;
+}
+#endif   // !MENU_DLL
+
+// la ventana del menu y su bucle de mensajes; vuelve cuando la ventana se cierra
+static int Ventana(HINSTANCE inst) {
     WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = Proc; wc.hInstance = inst; wc.lpszClassName = L"PES21MenuVentana"; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.style = CS_DBLCLKS;
     RegisterClassExW(&wc);
     const RECT z = Zona();
@@ -296,7 +318,58 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetTimer(g_win, 1, 250, nullptr); if (!g_prueba.empty()) SetTimer(g_win, 4, 45000, nullptr);   // tope de la prueba de manejo: pase lo que pase, a los 45 s cierra
     if (!g_foto.empty()) SetTimer(g_win, 2, 15000, nullptr);   // tope: si la pagina no llego a cargar, captura igual y cierra
     CreaNavegador();
+#ifdef MENU_DLL
+    SetTimer(g_win, 5, 50, nullptr);   // la misma tecla que lo abre lo cierra
+#endif
     MSG msg; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
-    Log("cerrado"); CoUninitialize(); if (g_log) fclose(g_log);
     return 0;
 }
+
+#ifdef MENU_DLL
+// ====================== ADENTRO DEL JUEGO ======================
+// PES21Menu.dll la carga un modulo de Sider (PES21Menu.lua, una linea en sider.ini). No engancha ninguna funcion del juego ni de
+// Sider y no llama a ninguna: solo LEE memoria, con ReadProcessMemory sobre el propio proceso (una direccion mala devuelve error,
+// no cierra el juego). Un hilo propio espera la tecla (F7 de fabrica, PES21Menu.ini) con la ventana del juego al frente; al
+// apretarla abre el menu encima del juego y al cerrarlo le devuelve el teclado al juego.
+static bool Lee(uintptr_t a, void* o, size_t n) { SIZE_T k = 0; return a > 0x10000 && ReadProcessMemory(GetCurrentProcess(), (LPCVOID)a, o, n, &k) && k == n; }
+// Jugador que se esta editando: edit::Manager [exe + 0x38040a8] (tabla exe + 0x2ba6ac0), +0xe0 clave {u16 clase, u16 0, u32 id}.
+// El menu Editar la deja invalida (FF FF ... / 0xFFFFFFFF) mientras no se eligio jugador. Leido en el exe 1.07.02; si la tabla
+// no coincide (otra version del juego) no se usa.
+static uint32_t JugadorEnEdicion() {
+    const uintptr_t exe = (uintptr_t)GetModuleHandleW(nullptr); uintptr_t mgr = 0, vt = 0;
+    if (!Lee(exe + 0x38040a8, &mgr, 8) || !Lee(mgr, &vt, 8) || vt != exe + 0x2ba6ac0) return 0;
+    struct { uint16_t clase, cero; uint32_t id; } k{}; if (!Lee(mgr + 0xe0, &k, 8)) return 0;
+    if (k.clase == 0xFFFF || k.id == 0xFFFFFFFF || k.id == 0 || k.id >= 0x80000000u) return 0;   // sin jugador, o jugador creado (no esta en la base leida)
+    return k.id;
+}
+static bool JuegoAlFrente() { const HWND f = GetForegroundWindow(); DWORD pid = 0; if (f) GetWindowThreadProcessId(f, &pid); return f && f != g_win && pid == GetCurrentProcessId(); }
+static DWORD WINAPI Hilo(LPVOID mod) {
+    wchar_t yo[MAX_PATH]; GetModuleFileNameW((HMODULE)mod, yo, MAX_PATH); g_dir = fs::path(yo).parent_path(); g_pagina = g_dir / L"pagina";
+    g_log = _wfopen((g_dir / L"PES21Menu.log").c_str(), L"w");
+    { wchar_t v[32] = L""; GetPrivateProfileStringW(L"PES21Menu", L"tecla", L"", v, 32, (g_dir / L"PES21Menu.ini").c_str()); const int t = (int)wcstol(v, nullptr, 0); if (t >= 8 && t <= 254) g_tecla = t; }
+    Log("PES21Menu adentro del juego, tecla 0x%02X", g_tecla);
+    std::error_code ec; if (!fs::exists(g_pagina / L"index.html", ec)) { Log("falta la carpeta de la pagina: no hago nada"); return 0; }
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Log("COM no arranco: no hago nada"); return 0; }
+    bool antes = true; int veces = 0;
+    for (;;) {
+        Sleep(50);
+        const bool ab = (GetAsyncKeyState(g_tecla) & 0x8000) != 0, toque = ab && !antes; antes = ab;
+        if (!toque || !JuegoAlFrente()) continue;
+        Busca b; EnumWindows(EnumW, (LPARAM)&b); g_juego = b.h; if (!g_juego) { Log("tecla, pero no encuentro la ventana del juego"); continue; }
+        if (g_base.empty()) { wchar_t ex[MAX_PATH]; GetModuleFileNameW(nullptr, ex, MAX_PATH); g_base = BuscaBase(fs::path(ex).parent_path()); }
+        { std::string e; if (g_base.empty()) Log("base: no encontre <Sider>\\content\\edit21-db"); else if (fx::MdLoad(g_base, &e)) { if (!veces) Log("base: %s", fx::MdResumenJson().c_str()); } else Log("base: %s", e.c_str()); }
+        g_jugador = JugadorEnEdicion(); Log("abrir (%d). Jugador en edicion: %u", ++veces, g_jugador);
+        Ventana((HINSTANCE)mod);   // vuelve al cerrarse
+        if (g_juego && IsWindow(g_juego)) SetForegroundWindow(g_juego);
+        Log("cerrado, el teclado vuelve al juego"); antes = true;
+    }
+}
+BOOL WINAPI DllMain(HINSTANCE mod, DWORD motivo, LPVOID) {
+    if (motivo == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(mod);
+        HMODULE fijo = nullptr; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&DllMain, &fijo);   // que nadie la descargue con el hilo andando
+        if (HANDLE h = CreateThread(nullptr, 0, Hilo, mod, 0, nullptr)) CloseHandle(h);
+    }
+    return TRUE;
+}
+#endif

@@ -36,7 +36,7 @@ const JUG = {arbol: null, liga: {}, equipo: {}, error: '', GE: {mano: 0, modo: 0
   CB: {J: {ligas: {}, jug: {}, hab: [], pn: JUEGO_PN, apn: JUEGO_APN, bases: ['La base de tu juego'], minis: []}, act: null, pelo: [1, 1, 1]},
   // ficha liviana (lo que trae el arbol) para listas; la completa se pide al elegirlo
   liviano(id) { const J = JUG.CB.J, a = JUG.arbol.jug[id]; if (!a || J.jug[id]) return J.jug[id]; const e = JUG.arbol.eq[JUG.equipo[id]] || {n: ''}; return J.jug[id] = {n: a[0], pos: a[1], m: a[2], p: a[5] || a[2], e: a[3], eq: e.n, tid: JUG.equipo[id], liga: JUG.liga[id], mi: null, db: null}; },
-  inicial() { const A = JUG.arbol; if (!A) return 0; let m = 0; for (const id in A.jug) if (!m || A.jug[id][2] > A.jug[m][2]) m = +id; return m; },
+  inicial() { const A = JUG.arbol; if (!A) return 0; if (JUG.pedido && A.jug[JUG.pedido]) return JUG.pedido; let m = 0; for (const id in A.jug) if (!m || A.jug[id][2] > A.jug[m][2]) m = +id; return m; },
   // "poner al jugador": pedirle al juego todos sus valores. El modelo, la cara y el kit los carga el juego, no la pagina.
   async pon(id, antes) {
     if (!id || !JUG.arbol) return; const r = await PUENTE.pide('jugador ' + id); if (!r || r.error) { console.error('jugador', id, r && r.error); return; }
@@ -58,3 +58,6 @@ if (/[?&]registro=1/.test(location.search)) {
 }
 // (?tapa=N) cuanto del ancho tapa el fondo oscuro del menu; con 0 se ve el juego detras de todo (para las pruebas)
 { const t = /[?&]tapa=(\d+)/.exec(location.search); if (t) document.documentElement.style.setProperty('--tapa', t[1] + '%'); }
+// (?jugador=ID) el jugador que se estaba editando en el juego al abrir el menu: se abre directo en su Editar jugador
+{ const t = /[?&]jugador=(\d+)/.exec(location.search); JUG.pedido = t ? +t[1] : 0;
+  if (JUG.pedido) { const v = setInterval(() => { if (!document.body.classList.contains('listo') || !window.MENU) return; clearInterval(v); if (JUG.arbol && JUG.arbol.jug[JUG.pedido] && MENU.menu === 'paises') MENU.ponPag('inicio', 1); }, 100); } }

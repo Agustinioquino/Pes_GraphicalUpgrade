@@ -44,6 +44,8 @@ rep("'El valor real del jugador. En la vista previa la camiseta no cambia.'", "'
 rep("b.innerHTML = `${o.mi ? `<i class=\"mi\"", "b.innerHTML = `${f.jugs && o.id ? `<span class=\"mij\">${MINI(o.id)}</span>` : o.mi ? `<i class=\"mi\"")
 rep("Media ${j.m}, ${j.e} años, ${j.alt} cm.`", "Media ${j.m}, ${j.e} años${j.alt ? ', ' + j.alt + ' cm' : ''}.`")
 rep("G = 'Para esto el juego no tiene una animación aparte: reproduce la carrera normal (run_3_3) y le gira la columna y los brazos unos grados según el número. Acá ves esa misma carrera real, la que usa su menú Editar. Los grados de cada número ya están leídos del juego; falta confirmar a qué hueso va cada uno, y hasta entonces no los sumo.'", "G = 'El juego usa la carrera normal y le gira la columna y los brazos unos grados según el número.'")
+# Salir del menu: en el juego se cierra la capa y el teclado vuelve al juego
+rep("function sal() { if (afuera) return;", "function sal() { if (PUENTE.hay) { PUENTE.pide('cerrar'); return; } if (afuera) return;")
 # --- pagina
 i = h.index('<script src="escena.js">'); cab = h[:i]
 cab = cab.replace('<body>', '<body class="juego">', 1).replace('</style>', open(os.path.join(A, 'juego', 'juego.css')).read() + '</style>', 1)

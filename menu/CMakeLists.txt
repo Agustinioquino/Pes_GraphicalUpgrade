@@ -22,3 +22,10 @@ target_include_directories(PES21Menu PRIVATE src ${WV2_DIR}/build/native/include
 target_compile_definitions(PES21Menu PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(PES21Menu PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(PES21Menu PRIVATE ${WV2_DIR}/build/native/x64/WebView2LoaderStatic.lib dcomp dwmapi shell32 ole32 version advapi32)
+
+# El mismo menu adentro del juego: DLL que carga un modulo de Sider (sider/PES21Menu.lua). No engancha nada del juego.
+add_library(PES21MenuJuego SHARED host/pes21menu.cpp src/menudatos.cpp src/inflate.cpp)
+target_include_directories(PES21MenuJuego PRIVATE src ${WV2_DIR}/build/native/include)
+target_compile_definitions(PES21MenuJuego PRIVATE MENU_DLL UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_compile_options(PES21MenuJuego PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(PES21MenuJuego PRIVATE ${WV2_DIR}/build/native/x64/WebView2LoaderStatic.lib dcomp dwmapi shell32 ole32 version advapi32)
