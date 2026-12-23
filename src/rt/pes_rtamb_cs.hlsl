@@ -12,6 +12,7 @@
 RaytracingAccelerationStructure g_scene : register(t0);
 Texture2D<float4> g_alb : register(t4);
 RWTexture2D<float4> g_out : register(u2);
+static const float kAmb2 = 0.10;   // (23/12) segundo rebote: la luz de ambiente (relativa al sol) que tiene una parte a la sombra y devuelve con su color. Sin rayos de mas
 static const float kTurf = 0.15;   // cuanta luz del sol devuelve el pasto (casi gris: el tinte verde lo pone la composicion)
 static const uint kBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
@@ -81,12 +82,15 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     if (w <= 0.0) continue;
     occ += w;
     const float3 hn = TriNormal(q.CommittedPrimitiveIndex(), -r.Direction); const float nl = dot(hn, L);
-    if (nl <= 0.02 || L.y < 0.03) continue;
+    if (L.y < 0.03) continue;
     const float3 H = O + r.Direction * t;
+    float E = kAmb2;
+    if (nl > 0.02) {
     RayDesc rs; rs.Origin = H + hn * 0.004; rs.Direction = L; rs.TMin = 0.004; rs.TMax = g_maxDist;
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> qs; qs.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, rs); qs.Proceed();
-    if (qs.CommittedStatus() == COMMITTED_TRIANGLE_HIT) continue;
-    bl += w * nl * AlbedoAt(H, hn, lo, hi);
+    if (qs.CommittedStatus() != COMMITTED_TRIANGLE_HIT) E += nl;
+    }
+    bl += w * E * AlbedoAt(H, hn, lo, hi);
   }
   bl -= loss * L.y * kTurf * g_ambF.w;
   g_out[id.xy] = float4(bl, occ) * (fade / float(n));

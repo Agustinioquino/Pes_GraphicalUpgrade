@@ -2063,8 +2063,8 @@ void main(
         float shR8 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shR8 *= shR8;   // el juego usa la visibilidad al cuadrado
         bool repR = pesAmbN && tyC != 3 && IniParams.Load(int2(48,0)).w > 0.5;   // con la oclusion nueva (48 + 613) el reparto sol / ambiente lo hace ella
         float ambR = repR ? 1.0 : 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shR8 * nlR);
-        // 0.85: lo que tapa tambien devuelve algo de la luz de ambiente que le llega
-        float3 vR = saturate(1.0 - 0.85 * rA.w * (P8.y > 0.0 ? min(P8.y, 2.0) : 1.0) * ambR);
+        // lo que tapa tambien devuelve algo de la luz de ambiente que le llega: 0.85 sin sol, y con sol ese rebote ya viene en rA.xyz con su color
+        float3 vR = saturate(1.0 - (solR ? 0.95 : 0.85) * rA.w * (P8.y > 0.0 ? min(P8.y, 2.0) : 1.0) * ambR);
         if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), float3(0.50, 0.42, 0.40), ambR));      // la piel siempre deja pasar algo de luz por los costados
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vR = max(vR, 0.55);       // el blanco del ojo se tiene que ver
         if (tyC == 3) { vR = min(vR / max(pesVPie * pesVCap, 0.05), 1.0); aoRaw *= vR.x; occRGB *= vR; }   // el pasto: por encima de la oclusion entre las hojas

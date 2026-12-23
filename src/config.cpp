@@ -1122,7 +1122,12 @@ static void UpdatePlayerSkySH(float (*p)[4]) {
                 const float dist = (std::max)((std::min)(tx, tz), 2.0f);
                 const float stEl = atanf((std::max)(Hst - cd.c[1], 0.0f) / dist) * (sideK > 1.0f ? 1.0f + 0.5f * (sideK - 1.0f) : sideK);
                 float L[3];
-                if (el < stEl) { for (int k = 0; k < 3; k++) L[k] = standA[k] * Eg / 3.14159265f * 0.6f; }   // tribuna (parte en su propia sombra)
+                if (el < stEl) {   // tribuna. (23/12 tc7k1c) la de enfrente del sol le da de lleno y devuelve luz; la del lado del sol esta en su propia sombra (techo)
+                    const float nx = tx < tz ? (cp > 0 ? -1.0f : 1.0f) : 0.0f, nz = tx < tz ? 0.0f : (sp > 0 ? -1.0f : 1.0f);   // hacia la cancha
+                    const float back = -(nx * s_psk.s.x + nz * s_psk.s.z);                       // > 0 = el sol viene de atras de esa tribuna
+                    const float lit = std::clamp(1.0f - 1.2f * back / ((std::max)(s_psk.s.y, 0.0f) + 0.05f), 0.0f, 1.0f);
+                    const float nls = (std::max)(0.5f * (nx * s_psk.s.x + nz * s_psk.s.z) + 0.866f * s_psk.s.y, 0.0f);   // gradas a 30 grados
+                    for (int k = 0; k < 3; k++) L[k] = standA[k] * (lit * nls * 0.8f + s_psk.skyRatio * 0.6f) / 3.14159265f; }
                 else { for (int k = 0; k < 3; k++) L[k] = Ls[i][j][k]; }
                 const float x = st * cp, y = ct, z = st * sp;
                 const float Y[9] = { 0.282095f, 0.488603f * y, 0.488603f * z, 0.488603f * x, 1.092548f * x * y, 1.092548f * y * z,

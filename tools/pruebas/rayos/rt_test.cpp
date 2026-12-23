@@ -210,7 +210,7 @@ static void ambCPU(const std::vector<Person>& ps, V3 P, V3 N, V3 sun, float& occ
     const V3 T = norm(cross(fabsf(N.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }, N)), B = cross(N, T); const int n = 128; occ = bounce = 0; const V3 O = P + N * 0.004f;
     for (int i = 0; i < n; i++) { const float u = (i + 0.5f) / n, st = sqrtf(u), ct = sqrtf(1 - u), a = i * 2.3999632f; const V3 d = T * (cosf(a) * st) + B * (sinf(a) * st) + N * ct; int who; const float t = traceCPU(ps, O, d, 0.003f, who);
         const float tf = P.y > 0.001f && d.y < -1e-3f ? O.y / -d.y : 9.0f; if (tf < 3.0f && (t < 0 || t > tf)) { V3 G = O + d * tf; G.y = 0.004f; const float wf = 1 - smooth(1.98f, 3.0f, tf); if (traceCPU(ps, G, sun, 0, who) > 0) bounce -= wf * sun.y * (0.15f / 0.20f) / n; continue; }   // (23/12) el pasto a la sombra de un cuerpo
-        if (t < 0 || t > 3.0f) continue; const V3 H = O + d * t; if (H.y < 0) continue; const float w = 1 - smooth(1.98f, 3.0f, t); occ += w / n; V3 hn = g_hitN; if (dot(hn, d) > 0) hn = hn * -1.0f; const float nl = dot(hn, sun); if (nl <= 0.02f) continue;
+        if (t < 0 || t > 3.0f) continue; const V3 H = O + d * t; if (H.y < 0) continue; const float w = 1 - smooth(1.98f, 3.0f, t); occ += w / n; V3 hn = g_hitN; if (dot(hn, d) > 0) hn = hn * -1.0f; const float nl = dot(hn, sun); bounce += w * 0.10f / n; if (nl <= 0.02f) continue;
         if (traceCPU(ps, H + hn * 0.004f, sun, 0.004f, who) > 0) continue; bounce += w * nl / n; }
 }
 static void compareAmb(const char* name, const std::vector<Person>& ps, const Cam& cam, V3 sun) {
