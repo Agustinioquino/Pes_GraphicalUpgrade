@@ -1,0 +1,14 @@
+# (23/12 mhop1p) Lo negro del ojo que se corre en el ojo derecho del jugador: cada angulo con el arreglo (w650=0) y como antes (w650=1).
+# Partido con la repeticion en pausa y la cara elegida, menu cerrado. Mirar el ojo derecho del jugador (a la izquierda de la foto de frente).
+cuadros | 20
+siempre | | x318=0, w347=0
+frente_arreglo | cara 0 0 0.07 0.02 | w650=0
+frente_antes | cara 0 0 0.07 0.02 | w650=1
+der25_arreglo | cara 25 0 0.07 0.02 | w650=0
+der25_antes | cara 25 0 0.07 0.02 | w650=1
+der45_arreglo | cara 45 0 0.07 0.02 | w650=0
+der45_antes | cara 45 0 0.07 0.02 | w650=1
+izq25_arreglo | cara -25 0 0.07 0.02 | w650=0
+izq25_antes | cara -25 0 0.07 0.02 | w650=1
+izq45_arreglo | cara -45 0 0.07 0.02 | w650=0
+izq45_antes | cara -45 0 0.07 0.02 | w650=1
