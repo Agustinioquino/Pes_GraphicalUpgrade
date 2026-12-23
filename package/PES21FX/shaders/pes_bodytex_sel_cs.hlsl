@@ -11,14 +11,14 @@
 cbuffer PESBtSel : register(b0) {
   uint4 g_selN;                 // x = dibujos anotados
   float4 g_selT;                // x = segundos del cuadro
-  uint4 g_selPart[REC_MAX / 4]; // parte de cada dibujo
+  uint4 g_selRec[REC_MAX / 4];  // por dibujo EJECUTADO en este cuadro: lugar en g_rec | parte << 16
 }
 Buffer<float4> g_rec : register(t0);        // por dibujo: 0..3 m_viewWorld, 4..6 hueso 0, 7..9 hueso 0 del cuadro anterior
 RWStructuredBuffer<float4> g_list : register(u0);   // 0..11 lista (lugar, peso); 12..23 (distancia, se va, 0, 0); 24, 25 numeros para el registro
 
 groupshared float3 gsNow[REC_MAX]; groupshared float3 gsPrev[REC_MAX]; groupshared float gsDist[REC_MAX]; groupshared bool gsFree[REC_MAX];
 
-uint PartOf(uint k) { return g_selPart[k >> 2][k & 3]; }
+uint PartOf(uint k) { return g_selRec[k >> 2][k & 3] >> 16; }
 // el dibujo sin lugar mas cercano de una parte (DIST_IN como mucho): x = cual, REC_MAX = ninguno. El numero de "ninguno" nunca se usa como
 // indice: el compilador de shaders (fxc) mira los dos lados de cada condicion y rechaza un indice -1 aunque no se llegue a usar
 uint Nearest(uint part, uint n, out float dist) {
@@ -34,13 +34,12 @@ void Claim(uint part, uint n, float3 p) {
 [numthreads(1, 1, 1)]
 void main() {
   uint n = min(g_selN.x, REC_MAX); float dt = clamp(g_selT.x, 0.001, 0.25);
-  float minD = 1e4; float lost = 0.0, active = 0.0, fresh = 0.0, bad = 0.0;
+  float minD = 1e4; float lost = 0.0, active = 0.0, fresh = 0.0, bad = 0.0, lostA = 0.0, lostB = 0.0;
   [loop] for (uint i = 0; i < n; i++) {
-    uint r = i * REC_F4;
+    uint r = (g_selRec[i >> 2][i & 3] & 0xffff) * REC_F4;
     float3 now = float3(g_rec[r + 4].w, g_rec[r + 5].w, g_rec[r + 6].w);
     float4 p = float4(now, 1.0);   // la vista: columnas de m_viewWorld, como el VS 1c02
     float3 v = float3(dot(g_rec[r], p), dot(g_rec[r + 1], p), dot(g_rec[r + 2], p));
-    // un dibujo que no llego a copiarse queda en cero (la DLL borra la tabla en cada cuadro)
     bool ok = dot(g_rec[r].xyz, g_rec[r].xyz) > 1e-6 && all(isfinite(v)) && dot(now, now) > 1e-8;
     gsNow[i] = now; gsPrev[i] = float3(g_rec[r + 7].w, g_rec[r + 8].w, g_rec[r + 9].w); gsDist[i] = ok ? length(v) : 1e4; gsFree[i] = ok;
     if (!ok) bad += 1.0; else minD = min(minD, gsDist[i]);
@@ -52,13 +51,14 @@ void main() {
     // 1) los que ya tenian lugar: el mismo cuerpo en este cuadro
     for (s = 0; s < PES_BT_SLOTS; s++) {
       if (w[s] < 0.0) continue;
-      uint best = REC_MAX; float bd = 1.0; float3 bp = pos[s]; float bdist = 1e4;
+      uint best = REC_MAX; float bd = 1.0; float3 bp = pos[s]; float bdist = 1e4, na = 9.0, nb = 9.0;
       [loop] for (uint k = 0; k < n; k++) {
         if (!gsFree[k] || PartOf(k) != part) continue;
+        na = min(na, length(gsPrev[k] - pos[s])); nb = min(nb, length(gsNow[k] - pos[s]));   // para el registro si se pierde
         float d = PesBtDiff(gsNow[k], gsPrev[k], pos[s]);
         if (d < bd) { bd = d; best = k; bp = gsNow[k]; bdist = gsDist[k]; }
       }
-      if (best == REC_MAX) { if (w[s] > 0.0) lost += 1.0; w[s] = -1.0; continue; }   // ya no se dibuja
+      if (best == REC_MAX) { if (w[s] > 0.0) { lost += 1.0; lostA += na; lostB += nb; } w[s] = -1.0; continue; }   // ya no se dibuja
       pos[s] = bp; dist[s] = bdist;
       Claim(part, n, bp);
     }
@@ -85,5 +85,5 @@ void main() {
     for (s = 0; s < PES_BT_SLOTS; s++) { g_list[b + s] = float4(pos[s], w[s]); g_list[12 + b + s] = float4(dist[s], 0.0, 0.0, 0.0); if (w[s] > 0.0) active += 1.0; }
   }
   g_list[24] = float4(minD, active, lost, fresh);
-  g_list[25] = float4(n, bad, 0.0, 0.0);
+  g_list[25] = float4(n, bad, lostA, lostB);
 }

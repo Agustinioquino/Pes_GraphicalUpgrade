@@ -44,7 +44,7 @@ int main() {
   int malos = 0; auto bien = [&](bool ok, const char* q, double v) { printf("%s  %s (%.4g)\n", ok ? "BIEN" : "MAL ", q, v); if (!ok) malos++; };
   for (int fps : { 60, 9 }) for (int modo = 0; modo < 2; modo++) {   // modo 1: el juego no da los huesos del cuadro anterior
     if (modo && fps == 9) continue;   // sin huesos anteriores y a 9 FPS no hay forma de reconocer a uno que corre (el juego si los da)
-    g_rec.v.assign(REC_MAX * REC_F4, float4(0, 0, 0, 0)); g_list.v.assign(26, float4(0, 0, 0, 0)); for (int i = 0; i < 12; i++) g_list[i].w = -1;
+    g_rec.v.assign(1024 * REC_F4, float4(0, 0, 0, 0)); g_list.v.assign(26, float4(0, 0, 0, 0)); for (int i = 0; i < 12; i++) g_list[i].w = -1;
     std::vector<J> js(23); for (auto& j : js) { j.p = j.q = float3(U(-25, 25), 1, U(-25, 25)); j.vx = U(-8, 8); j.vz = U(-8, 8); }
     js[0].p = js[0].q = float3(0, 1, 6); js[1].p = js[1].q = float3(0.5f, 1, 6.2f); js[0].vx = js[1].vx = 6; js[0].vz = js[1].vz = 0;   // dos que corren pegados
     float camx = 0, dt = 1.f / fps; int nf = fps * 20;
@@ -68,9 +68,9 @@ int main() {
         de[s] = d.j; }
       for (int s = 0; s < 12; s++) dueno[s] = de[s];
       // Present
-      for (size_t i = 0; i < ds.size(); i++) { const J& j = js[ds[i].j]; float4* r = &g_rec[i * REC_F4];
+      for (size_t i = 0; i < ds.size(); i++) { const J& j = js[ds[i].j]; float4* r = &g_rec[((i + f * 97) % 1024) * REC_F4];
         r[0] = float4(1, 0, 0, -camx); r[1] = float4(0, 1, 0, -1); r[2] = float4(0, 0, 1, 0); r[4].w = j.p.x; r[5].w = j.p.y; r[6].w = j.p.z;
-        r[7].w = modo ? 0 : j.q.x; r[8].w = modo ? 0 : j.q.y; r[9].w = modo ? 0 : j.q.z; g_selPart[i >> 2][i & 3] = ds[i].part; }
+        r[7].w = modo ? 0 : j.q.x; r[8].w = modo ? 0 : j.q.y; r[9].w = modo ? 0 : j.q.z; g_selRec[i >> 2][i & 3] = (uint)((i + f * 97) % 1024) | ds[i].part << 16; }
       g_selN.x = (uint)ds.size(); g_selT.x = dt; csmain();
       cortes += (int)g_list[24].z; if (pausa) perdidosQuieto += (int)g_list[24].z;
       for (int s = 0; s < 12; s++) { float w = std::max(g_list[s].w, 0.f); if (!corte) salto = std::max(salto, fabsf(w - peso[s])); peso[s] = w; }

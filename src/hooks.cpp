@@ -1044,7 +1044,7 @@ template<int V> static void STDMETHODCALLTYPE hk_UpdSub(ID3D11DeviceContext* c, 
 }
 template<int V> static void STDMETHODCALLTYPE hk_ExecCL(ID3D11DeviceContext* c, ID3D11CommandList* l, BOOL r) {
     GrassBaseFlush(c, 4, 0);   // (26/10 g) lo pendiente de este contexto va antes que la lista
-    BodyOnExecute(c, l);
+    BodyOnExecute(c, l); BodyTexOnExecute(c, l);
     GrassOnExecuteCL(c, l);   // (26/10 d) pasto: demora grabacion -> ejecucion, listas anidadas
     GpuShaderProfExec(c, Ctx(c).sp);   // (13/11) perfil por shader: lo que sigue es la lista diferida
     RtShadowBeforeExec(c, l);   // (22/12 tc7k1c) rayos: si la lista trae la pasada del sol se traza aca, en el mismo cuadro
@@ -1063,7 +1063,7 @@ template<int V> static HRESULT STDMETHODCALLTYPE hk_FinishCL(ID3D11DeviceContext
             Log("FinishCommandList fallo: hr 0x%08x (contexto %p, dispositivo 0x%08x)", (unsigned)hr, (void*)c, (unsigned)rr);
             if (FAILED(rr)) OnDeviceLost((unsigned)rr); }   // (08/11 e) placa reiniciada (TDR): aviso y cierre ordenado
     }
-    if (SUCCEEDED(hr) && l && *l) BodyOnFinish(c, *l);
+    if (SUCCEEDED(hr) && l && *l) { BodyOnFinish(c, *l); BodyTexOnFinish(c, *l); }
     RtShadowOnFinish(c, (SUCCEEDED(hr) && l) ? *l : nullptr); Ctx(c).hsCas = -1;   // (22/12 tc7k1c) rayos: lo capturado viaja con su lista
     GrassOnFinishCL(c, (SUCCEEDED(hr) && l) ? *l : nullptr);   // (26/10 d) pasto: la grabacion termino (siempre, aunque falle)
     return hr;

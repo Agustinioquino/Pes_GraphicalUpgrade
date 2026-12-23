@@ -36,7 +36,9 @@ static ID3D11PixelShader* s_ps = nullptr; static ID3D11PixelShader* s_blur = nul
 // E[2] = luz sin difundir (cuadro actual / anterior), T = temporal, G[2] = gaussianas encadenadas, A = resultado difundido
 static ID3D11Texture2D* s_tex[6] = {}; static ID3D11RenderTargetView* s_rtv[6] = {}; static ID3D11ShaderResourceView* s_srv[6] = {};
 enum { kE0 = 0, kE1 = 1, kT = 2, kG0 = 3, kG1 = 4, kA = 5 };
-static int s_cur = 0;   // E que se escribe en este cuadro
+// (23/12 tc7k1c) la E se escribe siempre en kE0 y el Present la copia a kE1 (la que se difunde y la que leen los PS). Antes se turnaban kE0 / kE1
+// segun el cuadro, pero el juego graba sus listas (contextos diferidos) mientras el Present del cuadro anterior todavia no paso: lo grabado antes
+// apuntaba a la E equivocada y ese cuadro quedaba vacio
 static ID3D11Buffer* s_slotCB[kStSlots] = {}; static ID3D11Buffer* s_noneCB = nullptr; static ID3D11Buffer* s_blurCB = nullptr;
 static ID3D11RasterizerState* s_rs = nullptr; static ID3D11RasterizerState* s_rsFs = nullptr; static ID3D11DepthStencilState* s_dss = nullptr;
 static ID3D11BlendState* s_bsOff = nullptr; static ID3D11BlendState* s_bsAcc = nullptr;
@@ -53,21 +55,37 @@ static std::atomic<int> s_draws{0}, s_logged{0};
 // (23/12 tc7k1c) QUE CUERPO ES CADA DIBUJO: antes por la direccion del buffer de huesos (b6). El juego llena unos pocos buffers una y otra vez para
 // todos los jugadores (partido 22/12: 15 personajes en 3.4 direcciones por cuadro): varios cuerpos caian en el mismo cuadro del atlas y el
 // SSS quedaba valido la mitad de los cuadros. Ahora por su LUGAR en la cancha, en la placa: ver pes_bodyslot.hlsli y pes_bodytex_sel_cs.hlsl
-static const int kBtAtlas = 2048, kBtCell = 1024, kBtRing = 8, kBtRec = 160, kBtRecF4 = 12, kBtList = 26;   // iguales en los shaders
+static const int kBtAtlas = 2048, kBtCell = 1024, kBtRing = 8, kBtRec = 160, kBtRecRing = 1024, kBtRecF4 = 12, kBtList = 26;   // iguales en los shaders
 static ID3D11GeometryShader* s_btGs = nullptr; static ID3D11ComputeShader* s_btSel = nullptr;
 static ID3D11Texture2D* s_btTex[6] = {}; static ID3D11RenderTargetView* s_btRtv[6] = {}; static ID3D11ShaderResourceView* s_btSrv[6] = {};
-static int s_btCur = 0;
 static ID3D11Buffer* s_btPartCB[3] = {}; static ID3D11Buffer* s_btNoneCB = nullptr;
 static ID3D11Buffer* s_psFaceCB = nullptr; static ID3D11Buffer* s_psBodyCB = nullptr;   // b9 del PS del atlas (sombra del estadio)
 static ID3D11Buffer* s_btRec = nullptr; static ID3D11ShaderResourceView* s_btRecSrv = nullptr; static ID3D11UnorderedAccessView* s_btRecUav = nullptr;   // vista y hueso 0 de cada dibujo
 static ID3D11Buffer* s_btList = nullptr; static ID3D11ShaderResourceView* s_btListSrv = nullptr; static ID3D11UnorderedAccessView* s_btListUav = nullptr;  // cuerpos elegidos
 static ID3D11Buffer* s_btSelCB = nullptr; static ID3D11Buffer* s_btStage[kBtRing] = {}; static bool s_btStageOn[kBtRing] = {};
-static int s_btPresent = 0; static uint32_t s_btRecPart[kBtRec] = {}; static int s_btRecN = 0;   // bajo s_mx: partes de los dibujos anotados en este cuadro
+// (23/12, partido 03:42 local: "15.8 mallas anotadas por cuadro, sin copiar 8293, lugares perdidos 910") el juego graba los dibujos en contextos
+// diferidos mientras el cuadro anterior no paso por el Present: contar al grabar mezclaba dos cuadros. Cada nota viaja con su lista de comandos y
+// cuenta cuando la lista se ejecuta (como cuerpo.cpp). Nota = lugar en s_btRec | parte << 16 | se repitio en el atlas << 24. Bajo s_mx
+static int s_btPresent = 0; static uint32_t s_btRecNext = 0; static std::vector<uint32_t> s_btExec;
+static std::map<ID3D11DeviceContext*, std::vector<uint32_t>> s_btPendCtx; static std::map<ID3D11CommandList*, std::vector<uint32_t>> s_btPendList;
+void BodyTexOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l) {
+    if (!l) return; std::lock_guard<std::mutex> lk(s_mx);
+    auto it = s_btPendCtx.find(c); if (it == s_btPendCtx.end() || it->second.empty()) { if (!s_btPendList.empty()) s_btPendList.erase(l); return; }
+    if (s_btPendList.size() >= 256) s_btPendList.clear();   // listas que nunca se ejecutaron
+    s_btPendList[l] = std::move(it->second); it->second.clear();
+}
+void BodyTexOnExecute(ID3D11DeviceContext* c, ID3D11CommandList* l) {
+    if (!l) return; std::lock_guard<std::mutex> lk(s_mx);
+    auto it = s_btPendList.find(l); if (it == s_btPendList.end()) return;
+    std::vector<uint32_t>& d = c->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? s_btPendCtx[c] : s_btExec;
+    if (d.size() < 4096) d.insert(d.end(), it->second.begin(), it->second.end());
+    s_btPendList.erase(it);
+}
 static std::atomic<bool> s_btNear{true};   // hay un cuerpo a menos de 25 m (medida de hace 2 cuadros): si no, no se repite ningun dibujo
-static std::atomic<bool> s_btNoteNow{true}; static std::atomic<int> s_btDrawn{0}, s_btDraws{0}, s_btLogged{0}, s_btShort{0};
+static std::atomic<bool> s_btNoteNow{true}; static std::atomic<int> s_btDraws{0}, s_btLogged{0}, s_btShort{0};
 static float s_btMinD = 0; static int s_btBodies = 0;
 // numeros de la ventana del log (30 s)
-static int s_btDgFrames = 0, s_btDgNearF = 0, s_btDgRec = 0, s_btDgBad = 0, s_btDgLost = 0, s_btDgNew = 0, s_btDgRead = 0, s_btDgOver = 0; static double s_btDgActive = 0;
+static int s_btDgFrames = 0, s_btDgNearF = 0, s_btDgRec = 0, s_btDgBad = 0, s_btDgLost = 0, s_btDgNew = 0, s_btDgRead = 0, s_btDgOver = 0; static double s_btDgActive = 0, s_btDgLostA = 0, s_btDgLostB = 0;
 
 static bool StOn() { return g_cfg.live[626][0] < 0.5f; }
 static bool BtOn() { return g_cfg.live[722][0] < 0.5f; }   // el cuerpo no depende de la cara (x626)
@@ -132,7 +150,7 @@ void SkinTexReload() {
     for (ID3D11ShaderResourceView** v : { &s_btRecSrv, &s_btListSrv }) if (*v) { (*v)->Release(); *v = nullptr; }
     for (ID3D11UnorderedAccessView** v : { &s_btRecUav, &s_btListUav }) if (*v) { (*v)->Release(); *v = nullptr; }
     for (int i = 0; i < kBtRing; i++) { if (s_btStage[i]) s_btStage[i]->Release(); s_btStage[i] = nullptr; s_btStageOn[i] = false; }
-    { std::lock_guard<std::mutex> lk(s_mx); s_btRecN = 0; } s_btNear.store(true);
+    { std::lock_guard<std::mutex> lk(s_mx); s_btExec.clear(); s_btPendCtx.clear(); s_btPendList.clear(); } s_btNear.store(true);
     s_btTried = false;
     s_tried = false;
 }
@@ -147,7 +165,7 @@ int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourc
     int slot = -1;
     { std::lock_guard<std::mutex> lk(s_mx); s_seen.insert(id); auto it = s_idSlot.find(id); if (it != s_idSlot.end()) slot = it->second; }
     if (slot < 0) return -1;
-    *cbOut = s_slotCB[slot]; *bOut = s_srv[kA]; *eOut = s_srv[s_cur ^ 1];
+    *cbOut = s_slotCB[slot]; *bOut = s_srv[kA]; *eOut = s_srv[kE1];
     return slot;
 }
 
@@ -172,7 +190,7 @@ bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB) {
     c->GSGetConstantBuffers(8, 1, &s.gsB8); c->PSGetConstantBuffers(3, 1, &s.psB3); c->PSGetConstantBuffers(9, 1, &s.psB9);
     c->PSGetShaderResources(3, 1, &s.psT3); c->PSGetShaderResources(30, 1, &s.psT30); c->PSGetShaderResources(120, 1, &s.psT120); c->PSGetSamplers(0, 2, s.psS);
     // destino: E del cuadro actual, todo el atlas como vista y el cuadro de este jugador como recorte (lo de fuera de 0..1 no pisa a otro)
-    c->OMSetRenderTargets(1, &s_rtv[s_cur], nullptr);
+    c->OMSetRenderTargets(1, &s_rtv[kE0], nullptr);
     D3D11_VIEWPORT vp{ 0, 0, (float)kStAtlas, (float)kStAtlas, 0, 1 }; c->RSSetViewports(1, &vp);
     const LONG ox = (slot & 1) * kStSlot, oy = (slot >> 1) * kStSlot; D3D11_RECT rc{ ox, oy, ox + kStSlot, oy + kStSlot }; c->RSSetScissorRects(1, &rc);
     c->HSSetShader(nullptr, nullptr, 0); c->DSSetShader(nullptr, nullptr, 0); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -279,7 +297,7 @@ static void FaceTexPresent() {
       if (!anyNow && !s_idSlot.empty() && s_idle < 6) { s_idle++; s_skipped++; return; } }
     s_idle = 0;
     for (int i = 0; i < kStSlots; i++) { drawn[i] = s_drawn[i].exchange(0) != 0; any = any || drawn[i]; }
-    if (any) RunBlur(c, s_srv, s_rtv, s_cur, kStAtlas, 0);
+    if (any) { c->CopyResource(s_tex[kE1], s_tex[kE0]); RunBlur(c, s_srv, s_rtv, kE1, kStAtlas, 0); }
     // cuadros del cuadro siguiente: las caras vistas, juntadas por cabeza (15 cm), las 4 cabezas mas cercanas (las que ya tenian cuadro,
     // 10 % de ventaja: no saltan cuando dos estan a la par)
     std::lock_guard<std::mutex> lk(s_mx);
@@ -334,8 +352,8 @@ static void FaceTexPresent() {
     for (int s = 0; s < kStSlots; s++) s_slotHead[s] = newHead[s];
     s_idSlot.swap(newIdSlot); s_seen.clear();
     g_cfg.live[626][2] = (float)active;   // las pasadas del sol: cerca de estas cabezas sin la difusion de pantalla (pes_skinpen)
-    // la E del cuadro siguiente, limpia (la de este cuadro queda para que la cara la compare con la difundida)
-    s_cur ^= 1; float z[4] = {}; c->ClearRenderTargetView(s_rtv[s_cur], z);
+    // la E del cuadro siguiente, limpia (la de este cuadro queda en kE1 para que la cara la compare con la difundida)
+    float z[4] = {}; c->ClearRenderTargetView(s_rtv[kE0], z);
     static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("sss en textura: %d cabezas con cuadro valido, %d dibujos de piel en el atlas (ultimos 30 s) | Present sin dibujos saltados %d, caras sin distancia medida %d, cuadros con validez %d, cortes de la misma cabeza %d", active, s_draws.exchange(0), s_skipped.exchange(0), s_noSel.exchange(0), s_validN.exchange(0), s_flips.exchange(0)); }
 }
 
@@ -353,10 +371,10 @@ static void EnsureBody() {
     }
     // anotacion de cada dibujo (vista y hueso 0), lista de los elegidos y copias para leer los numeros sin esperar a la placa
     bool ok = true;
-    { D3D11_BUFFER_DESC b{}; b.ByteWidth = kBtRec * kBtRecF4 * 16; b.Usage = D3D11_USAGE_DEFAULT; b.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+    { D3D11_BUFFER_DESC b{}; b.ByteWidth = kBtRecRing * kBtRecF4 * 16; b.Usage = D3D11_USAGE_DEFAULT; b.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
       ok = SUCCEEDED(g_dev.dev->CreateBuffer(&b, nullptr, &s_btRec));
-      D3D11_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; v.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; v.Buffer.NumElements = kBtRec * kBtRecF4;
-      D3D11_UNORDERED_ACCESS_VIEW_DESC u{}; u.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = kBtRec * kBtRecF4;
+      D3D11_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; v.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; v.Buffer.NumElements = kBtRecRing * kBtRecF4;
+      D3D11_UNORDERED_ACCESS_VIEW_DESC u{}; u.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = kBtRecRing * kBtRecF4;
       ok = ok && SUCCEEDED(g_dev.dev->CreateShaderResourceView(s_btRec, &v, &s_btRecSrv)) && SUCCEEDED(g_dev.dev->CreateUnorderedAccessView(s_btRec, &u, &s_btRecUav));
       float l0[kBtList][4] = {}; for (int i = 0; i < 12; i++) l0[i][3] = -1.f; l0[24][0] = 1e4f;   // todos los lugares libres
       D3D11_SUBRESOURCE_DATA s0{ l0, 0, 0 };
@@ -377,7 +395,6 @@ static void EnsureBody() {
                                 { 518.f / A, 680.f / A, 506.f / A, 344.f / A, 0.f, 0.f, 1.f, 0.5f, 1.f, A, 2.f, 0.f } };
     for (int p = 0; p < 3; p++) { D3D11_SUBRESOURCE_DATA sd{ part[p], 0, 0 }; g_dev.dev->CreateBuffer(&bd, &sd, &s_btPartCB[p]); }
     { float z[12] = {}; D3D11_SUBRESOURCE_DATA sd{ z, 0, 0 }; g_dev.dev->CreateBuffer(&bd, &sd, &s_btNoneCB); }
-    s_btDrawn.store(0);
     if (texOk) for (int i = 0; i < 6; i++) { float c[4] = {}; g_dev.imm->ClearRenderTargetView(s_btRtv[i], c); }
     if (ok) { float c[4] = {}; g_dev.imm->ClearUnorderedAccessViewFloat(s_btRecUav, c); }
     Log("sss en textura del cuerpo: shaders %s, atlas %s, lista de cuerpos %s", (s_btGs && s_btSel) ? "listos" : "NO compilaron (ver errores)",
@@ -426,9 +443,11 @@ int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, I
     if (!nearOn && !s_btNoteNow.load(std::memory_order_relaxed)) return -1;
     BtWin w5, w6; UINT o5 = 0, o6 = 0; const bool win = BtWindow(c, 5, 64, &w5, &o5) & BtWindow(c, 6, kBtBoneBytes, &w6, &o6);
     if (win) {
-        int i; { std::lock_guard<std::mutex> lk(s_mx); i = s_btRecN++; if (i < kBtRec) s_btRecPart[i] = (uint32_t)part; }
-        if (i < kBtRec) {
-            const UINT dst = (UINT)i * kBtRecF4 * 16;
+        UINT i; { std::lock_guard<std::mutex> lk(s_mx); i = s_btRecNext++ % kBtRecRing;
+            std::vector<uint32_t>& l = c->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? s_btPendCtx[c] : s_btExec;
+            if (l.size() < 4096) l.push_back(i | (uint32_t)part << 16 | (nearOn ? 1u << 24 : 0u)); }
+        {
+            const UINT dst = i * kBtRecF4 * 16;
             D3D11_BOX x = { o6, 0, 0, o6 + 48, 1, 1 }; c->CopySubresourceRegion(s_btRec, 0, dst + 64, 0, 0, w6.b, 0, &x);
             x.left = o6 + 1536; x.right = x.left + 48; c->CopySubresourceRegion(s_btRec, 0, dst + 112, 0, 0, w6.b, 0, &x);
             x.left = o5; x.right = o5 + 64; c->CopySubresourceRegion(s_btRec, 0, dst, 0, 0, w5.b, 0, &x);
@@ -436,7 +455,7 @@ int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, I
     } else s_btShort++;
     if (w5.b) w5.b->Release(); if (w6.b) w6.b->Release();
     if (!nearOn || !win) return -1;
-    *cbOut = s_btPartCB[part]; *bOut = s_btSrv[kA]; *eOut = s_btSrv[s_btCur ^ 1]; *listOut = s_btListSrv;
+    *cbOut = s_btPartCB[part]; *bOut = s_btSrv[kA]; *eOut = s_btSrv[kE1]; *listOut = s_btListSrv;
     return part;
 }
 
@@ -450,7 +469,7 @@ bool BodyTexBegin(ID3D11DeviceContext* c, int part) {
     c->GSGetConstantBuffers(8, 1, &s.gsB8); c->PSGetConstantBuffers(3, 1, &s.psB3); c->PSGetConstantBuffers(9, 1, &s.psB9);
     c->PSGetShaderResources(3, 1, &s.psT3); c->PSGetShaderResources(30, 1, &s.psT30); c->PSGetShaderResources(120, 1, &s.psT120); c->PSGetSamplers(0, 2, s.psS);
     s.body = true; c->GSGetConstantBuffers(10, 1, &s.gsB10); c->GSGetShaderResources(47, 1, &s.gsT47);
-    c->OMSetRenderTargets(1, &s_btRtv[s_btCur], nullptr);
+    c->OMSetRenderTargets(1, &s_btRtv[kE0], nullptr);
     D3D11_VIEWPORT vp{ 0, 0, (float)kBtAtlas, (float)kBtAtlas, 0, 1 }; c->RSSetViewports(1, &vp);
     D3D11_RECT rc{ 0, 0, kBtAtlas, kBtAtlas }; c->RSSetScissorRects(1, &rc);   // el GS deja cada parte adentro de su lugar
     c->HSSetShader(nullptr, nullptr, 0); c->DSSetShader(nullptr, nullptr, 0); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -461,27 +480,27 @@ bool BodyTexBegin(ID3D11DeviceContext* c, int part) {
     ID3D11ShaderResourceView* hs = HeadShadowSRV(); c->PSSetShaderResources(30, 1, &hs);
     ID3D11ShaderResourceView* prm = g_dev.paramSRV; c->PSSetShaderResources(120, 1, &prm);
     ID3D11SamplerState* ss[2] = { s_sPt, s_sCmp }; c->PSSetSamplers(0, 2, ss);
-    s_btDrawn.store(1); s_btDraws.fetch_add(1); DbgCnt(kDcBodyAtlas);
+    s_btDraws.fetch_add(1); DbgCnt(kDcBodyAtlas);
     if (s_btLogged.fetch_add(1) < 2) Log("sss en textura del cuerpo: primer dibujo en el atlas (parte %d)", part);
     return true;
 }
 // Present del cuerpo: difundir lo que se dibujo, elegir los cuerpos del cuadro que sigue (en la placa) y limpiar
 static void BodyTexPresent() {
     if (!g_dev.dev || !g_dev.imm) return;
-    if (!BtOn()) { g_cfg.live[722][2] = 0.0f; std::lock_guard<std::mutex> lk(s_mx); s_btRecN = 0; return; }
+    if (!BtOn()) { g_cfg.live[722][2] = 0.0f; std::lock_guard<std::mutex> lk(s_mx); s_btExec.clear(); return; }
     EnsureShaders(); EnsureBody();
     if (!BtReady()) { g_cfg.live[722][2] = 0.0f; return; }
     ID3D11DeviceContext* c = g_dev.imm;
     static int s_idle = 0; static LARGE_INTEGER s_t0 = {}; static float s_dt = 0.0f;
     { LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f); if (s_t0.QuadPart) s_dt += (float)((double)(q.QuadPart - s_t0.QuadPart) / (double)f.QuadPart); s_t0 = q; }
-    struct { uint32_t n, z[3]; float dt, y[3]; uint32_t part[kBtRec]; } cb = {}; int noted;
-    { std::lock_guard<std::mutex> lk(s_mx); noted = s_btRecN; s_btRecN = 0; memcpy(cb.part, s_btRecPart, sizeof cb.part); }
+    struct { uint32_t n, z[3]; float dt, y[3]; uint32_t rec[kBtRec]; } cb = {}; int noted; bool drawn = false;
+    { std::lock_guard<std::mutex> lk(s_mx); noted = (int)s_btExec.size(); for (int i = 0; i < noted; i++) { if (s_btExec[i] >> 24) drawn = true; if (i < kBtRec) cb.rec[i] = s_btExec[i] & 0xffffffu; } s_btExec.clear(); }
     // cuadro en el que no se anoto nada: Present de mas (como la cara) o el cuadro que se saltea sin cuerpos cerca. La lista queda como esta
     const bool skipNote = !s_btNoteNow.load() && !s_btNear.load();
     s_btPresent++; s_btNoteNow.store((s_btPresent & 3) == 0);
     if (noted == 0 && (skipNote || s_idle < 6)) { if (!skipNote) s_idle++; return; }
     s_idle = 0;
-    if (s_btDrawn.exchange(0)) RunBlur(c, s_btSrv, s_btRtv, s_btCur, kBtAtlas, kBtCell);
+    if (drawn) { c->CopyResource(s_btTex[kE1], s_btTex[kE0]); RunBlur(c, s_btSrv, s_btRtv, kE1, kBtAtlas, kBtCell); }
     // leer los numeros de los cuadros anteriores que la placa ya termino (sin esperar)
     const int wr = s_btPresent % kBtRing;
     for (int age = kBtRing - 1; age >= 1; age--) {
@@ -490,7 +509,7 @@ static void BodyTexPresent() {
         if (FAILED(c->Map(s_btStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) || !m.pData) continue;
         const float (*l)[4] = (const float (*)[4])m.pData; int most = 0;
         for (int p = 0; p < 3; p++) { int k = 0; for (int s = 0; s < 4; s++) if (l[p * 4 + s][3] > 0.f) k++; most = (std::max)(most, k); }
-        s_btBodies = most; s_btMinD = l[24][0]; s_btDgRead++; s_btDgActive += l[24][1]; s_btDgLost += (int)(l[24][2] + 0.5f); s_btDgNew += (int)(l[24][3] + 0.5f); s_btDgBad += (int)(l[25][1] + 0.5f);
+        s_btBodies = most; s_btMinD = l[24][0]; s_btDgRead++; s_btDgActive += l[24][1]; s_btDgLost += (int)(l[24][2] + 0.5f); s_btDgNew += (int)(l[24][3] + 0.5f); s_btDgBad += (int)(l[25][1] + 0.5f); s_btDgLostA += l[25][2]; s_btDgLostB += l[25][3];
         if (s_btMinD < 20.f) s_btDgNearF++;
         s_btNear.store(s_btMinD < 25.f);
         c->Unmap(s_btStage[rd], 0); s_btStageOn[rd] = false;
@@ -507,11 +526,10 @@ static void BodyTexPresent() {
       c->CSSetUnorderedAccessViews(0, 1, &oU, nullptr); c->CSSetShaderResources(0, 1, &oT); c->CSSetConstantBuffers(0, 1, &oB); c->CSSetShader(oCS, nullptr, 0);
       if (oU) oU->Release(); if (oT) oT->Release(); if (oB) oB->Release(); if (oCS) oCS->Release(); }
     c->CopyResource(s_btStage[wr], s_btList); s_btStageOn[wr] = true;
-    float z[4] = {}; c->ClearUnorderedAccessViewFloat(s_btRecUav, z);   // un dibujo que no llega a copiarse queda en cero y no cuenta
-    s_btCur ^= 1; c->ClearRenderTargetView(s_btRtv[s_btCur], z);
+    if (drawn) { float z[4] = {}; c->ClearRenderTargetView(s_btRtv[kE0], z); }
     s_btDgFrames++; s_btDgRec += noted; g_cfg.live[722][2] = (float)s_btBodies;
     static int s_logT = 0; if (++s_logT >= 1800) { s_logT = 0; Log("%s", ("sss en textura del cuerpo: " + BodyTexProbeText()).c_str());
-        s_btDgFrames = s_btDgNearF = s_btDgRec = s_btDgBad = s_btDgLost = s_btDgNew = s_btDgRead = s_btDgOver = 0; s_btDgActive = 0; s_btDraws.store(0); s_btShort.store(0); }
+        s_btDgFrames = s_btDgNearF = s_btDgRec = s_btDgBad = s_btDgLost = s_btDgNew = s_btDgRead = s_btDgOver = 0; s_btDgActive = s_btDgLostA = s_btDgLostB = 0; s_btDraws.store(0); s_btShort.store(0); }
 }
 
 void SkinTexPresent() { FaceTexPresent(); BodyTexPresent(); }
@@ -519,9 +537,9 @@ void SkinTexPresent() { FaceTexPresent(); BodyTexPresent(); }
 // (20/12) prueba Debug "SSS y piel" y log: estado del SSS del cuerpo en la ventana en curso (1800 cuadros). "perdidos" deberia ser casi 0 salvo
 // cortes de camara y jugadores que salen de la pantalla: si es alto con la camara quieta, el lugar del cuadro anterior no coincide
 std::string BodyTexProbeText() {
-    char b[500];
-    snprintf(b, sizeof b, "%d cuerpos con SSS ahora, el mas cercano a %.1f m | %d cuadros leidos, %d con un cuerpo a menos de 20 m, %.1f mallas con SSS por cuadro, lugares nuevos %d, perdidos %d | %.1f mallas anotadas por cuadro, sin copiar %d, ventana corta %d, cuadros con mas de %d %d, dibujos en el atlas %d",
-        s_btBodies, s_btMinD < 9000.f ? s_btMinD : 0.f, s_btDgRead, s_btDgNearF, s_btDgRead ? s_btDgActive / s_btDgRead : 0.0, s_btDgNew, s_btDgLost, s_btDgFrames ? (float)s_btDgRec / s_btDgFrames : 0.f, s_btDgBad, s_btShort.load(), kBtRec, s_btDgOver, s_btDraws.load());
+    char b[640];
+    snprintf(b, sizeof b, "%d cuerpos con SSS ahora, el mas cercano a %.1f m | %d cuadros leidos, %d con un cuerpo a menos de 20 m, %.1f mallas con SSS por cuadro, lugares nuevos %d, perdidos %d (a %.3f m del lugar guardado con el hueso anterior, %.3f con el de ahora) | %.1f mallas anotadas por cuadro, sin copiar %d, ventana corta %d, cuadros con mas de %d %d, dibujos en el atlas %d",
+        s_btBodies, s_btMinD < 9000.f ? s_btMinD : 0.f, s_btDgRead, s_btDgNearF, s_btDgRead ? s_btDgActive / s_btDgRead : 0.0, s_btDgNew, s_btDgLost, s_btDgLost ? s_btDgLostA / s_btDgLost : 0.0, s_btDgLost ? s_btDgLostB / s_btDgLost : 0.0, s_btDgFrames ? (float)s_btDgRec / s_btDgFrames : 0.f, s_btDgBad, s_btShort.load(), kBtRec, s_btDgOver, s_btDraws.load());
     return b;
 }
 int SkinTexHudSlot(const char* id, float* weight) {   // cuadro del atlas de esta cara (-1 = sin SSS en textura) y su peso
