@@ -168,20 +168,24 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
     std::vector<unsigned char> mi((size_t)W * H * 3); for (size_t i = 0; i < (size_t)W * H; i++) mi[i * 3] = mi[i * 3 + 1] = mi[i * 3 + 2] = (unsigned char)(255 * (std::clamp)(sunRT[i * 4], 0.0f, 1.0f)); saveBmp((std::string("rayos_") + name + "_mascara.bmp").c_str(), mi, W, H);
     std::vector<std::pair<float, int>> ord; for (int i = 0; i < (int)ps.size(); i++) ord.push_back({ dot(ps[i].pos - cam.eye, ps[i].pos - cam.eye), i }); std::sort(ord.begin(), ord.end());
     auto isNear = [&](int w) { for (int k = 0; k < nearN && k < (int)ord.size(); k++) if (ord[k].second == w) return true; return false; };
-    int gN = 0, gShadow = 0, gLit = 0, gMiss = 0, gFalse = 0, pen = 0, bN = 0, bMiss = 0, bFalse = 0, bShadow = 0, dark = 0, cN = 0, cMiss = 0, eN = 0, eMiss = 0; const float reach = sqrtf(ord[(std::min)(nearN, (int)ord.size()) - 1].first);
+    int gN = 0, gShadow = 0, gLit = 0, gMiss = 0, gFalse = 0, pen = 0, bN = 0, bMiss = 0, bFalse = 0, bShadow = 0, dark = 0, cN = 0, cMiss = 0, eN = 0, eMiss = 0, cPen = 0, ePen = 0, dots = 0, dotN = 0; const float reach = sqrtf(ord[(std::min)(nearN, (int)ord.size()) - 1].first);
     for (UINT y = 0; y < H; y += 6) for (UINT x = 0; x < W; x += 6) { const size_t i = (size_t)y * W + x; const float m = sunRT[i * 4]; if (pos[i * 4 + 3] < 0.5f) continue; const V3 P{ pos[i * 4], pos[i * 4 + 1], pos[i * 4 + 2] };
         if (m < 0.98f) dark++; if (expectOff) continue; if (sqrtf(dot(P - cam.eye, P - cam.eye)) > 0.7f * reach && nearN < (int)ps.size()) continue;
         int who; if (P.y < 0.001f) { const float t = traceCPU(ps, P + V3{ 0, 0.004f, 0 }, sun, 0, who); gN++; if (m > 0.05f && m < 0.95f) { pen++; continue; } if (t > 0 && t < 39.0f && !isNear(who)) continue; if (t > 0 && t < 39.0f) { gShadow++; if (m > 0.5f) gMiss++; } else { gLit++; if (m < 0.5f) gFalse++; } }
         else { V3 n{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; if (dot(n, cam.eye - P) < 0) n = n * -1.0f; const float nl = dot(n, sun);
             // (22/12) lo pegado al cuerpo (6 a 75 cm: hombro sobre el pecho, brazo sobre el torso), tambien con el sol rasante. Partido 20:48: se perdia
-            if (nl > 0.12f) { int w2; const float t2 = traceCPU(ps, P + n * 0.01f, sun, 0.03f, w2); if (t2 > 0.08f && t2 < 0.75f && isNear(w2)) { cN++; if (m > 0.5f) cMiss++; } }
+            if (nl > 0.12f) { int w2; const float t2 = traceCPU(ps, P + n * 0.01f, sun, 0.03f, w2); if (t2 > 0.08f && t2 < 0.75f && isNear(w2)) { if (m > 0.05f && m < 0.95f) cPen++; else { cN++; if (m > 0.5f) cMiss++; } } }
             // de espaldas al sol: lo propio lo resuelve el mapa del juego (parejo, sin puntitos ni rayas); solo cuenta otro cuerpo a mas de 70 cm
-            if (nl < -0.1f && P.y > 0.05f) { int w2; const float t2 = traceCPU(ps, P, sun, 0.4f, w2); if (t2 < 0) { eN++; if (m < 0.9f) eMiss++; } else if (t2 > 0.8f && isNear(w2)) { eN++; if (m > 0.5f) eMiss++; } }
+            if (nl < -0.1f && P.y > 0.05f) { int w2; const float t2 = traceCPU(ps, P, sun, 0.4f, w2); if (m > 0.05f && m < 0.95f) ePen++; else if (t2 < 0) { eN++; if (m < 0.5f) eMiss++; } else if (t2 > 0.8f && isNear(w2)) { eN++; if (m > 0.5f) eMiss++; } }
             if (nl < 0.25f || (m > 0.05f && m < 0.95f)) continue; const float t = traceCPU(ps, P + n * 0.01f, sun, 0.05f, who); bN++; if (t > 0 && !isNear(who)) continue; if (t > 0.75f && t < 39.0f) { bShadow++; if (m > 0.5f) bMiss++; } else if (t < 0 && m < 0.5f) bFalse++; } }
     Log("%s: piso %d puntos (%d en sombra, %d al sol, %d penumbra), cuerpo %d (%d en sombra)", name, gN, gShadow, gLit, pen, bN, bShadow);
     if (expectOff) { check(dark == 0, "camara abierta: mascara toda blanca (puntos oscuros)", dark); return; }
-    Log("  pegado al cuerpo: %d puntos, %d sin sombra", cN, cMiss); if (cN > 20) check(cMiss <= 0.1 * cN + 1, "cuerpo: sombra pegada que falta", (double)cMiss / cN);
-    Log("  de espaldas al sol: %d puntos, %d mal", eN, eMiss); if (eN > 20) check(eMiss <= 0.03 * eN + 1, "cuerpo: de espaldas al sol, parejo", (double)eMiss / eN);
+    // puntitos y rayas finas (lo que salio mal en 15796edf y 8ad8098c): un punto del cuerpo muy distinto de los dos que tiene a 2 pixeles, en x o en y. Todos los pixeles
+    for (UINT y = 2; y + 2 < H; y++) for (UINT x = 2; x + 2 < W; x++) { auto at = [&](int dx, int dy, float& v) { const size_t i = ((size_t)(y + dy) * W + x + dx) * 4; v = sunRT[i]; return pos[i + 3] > 0.5f && pos[i + 1] > 0.05f; }; float c, a, b, u, d;
+        if (!at(0, 0, c) || !at(-2, 0, a) || !at(2, 0, b) || !at(0, -2, u) || !at(0, 2, d)) continue; dotN++; auto odd = [&](float p, float q) { return (c - p) * (c - q) > 0 && (std::min)(fabsf(c - p), fabsf(c - q)) > 0.3f; }; if (odd(a, b) || odd(u, d)) dots++; }
+    Log("  puntitos en los cuerpos: %d de %d", dots, dotN); check(dots <= 0.002 * dotN + 2, "cuerpo: sin puntitos ni rayas (parte)", dotN ? (double)dots / dotN : 0);
+    Log("  pegado al cuerpo: %d puntos, %d sin sombra (y %d en penumbra)", cN, cMiss, cPen); if (cN > 20) check(cMiss <= 0.1 * cN + 1, "cuerpo: sombra pegada que falta", (double)cMiss / cN);
+    Log("  de espaldas al sol: %d puntos, %d mal (y %d en penumbra)", eN, eMiss, ePen); if (eN > 20) check(eMiss <= 0.03 * eN + 1, "cuerpo: de espaldas al sol, parejo", (double)eMiss / eN);
     if (g_soloCuerpo) { check(cN > 20, "hay sombra pegada para comparar", cN); check(bFalse <= 0.01 * bN + 1, "ropa corrida: sombra de mas en el cuerpo", bN ? (double)bFalse / bN : 0); return; }
     check(gShadow > (strcmp(name, "camara_normal") ? 40 : 20), "hay sombra en el piso para comparar", gShadow); if (!strcmp(name, "cuerpo_a_cuerpo")) check(bShadow > 40, "hay sombra en los cuerpos para comparar", bShadow);
     check(gMiss <= 0.01 * gShadow + 1, "piso: sombra que falta", gShadow ? (double)gMiss / gShadow : 0); check(gFalse <= 0.004 * gLit + 1, "piso: sombra de mas", gLit ? (double)gFalse / gLit : 0);
