@@ -12,5 +12,5 @@ costura_sin_coser | | x181=0, y80=0
 costura_cosida_del_todo | | x181=0, y80=1
 sin_seguir_la_musculatura | | x181=0, z255=0
 sin_bulto_del_brazo | | x181=0, x263=0
-guantes_e_interior_con_fisica | | x181=0, z879=0
+guantes_con_fisica | | x181=0, z879=0
 fisica_prendida_otra_vez | | x181=0
