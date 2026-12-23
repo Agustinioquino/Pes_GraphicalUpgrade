@@ -124,14 +124,7 @@ void main(
   float eyeIris = r0.w;
   r0.xy = g_psMaterial.m_materials[1].xx * r0.xy;
   r0.xy = float2(0.25,0.25) * r0.xy;
-  // (23/12, Agustin: "el problema es con la parte negra del ojo en algunos jugadores y en algunas animaciones") el paralaje del juego
-  // divide por r0.z (vista / normal) sin tope: con el ojo de costado el dibujo del iris se corre y su borde (la mascara eyeIris) no, asi
-  // lo negro se iba contra el borde (medido con eye.fmdl y sus texturas: 24 % del iris a 50 grados, 38 % a 70, y mucho mas en un ojo con HeightScale
-  // mayor que el 0.2 del comun). Ahora el corrimiento TOTAL (juego + refraccion) tiene un tope suave, abajo. w650: 0 = 0.03 UV
-  // (~0.9 mm), 1 = como antes (sin tope), entre medio = mas corrimiento, negativo = lo negro siempre en el centro
-  float corrW = IniParams.Load(int2(650,0)).w;
-  bool corrTope = corrW < 0.99;
-  r0.xy = r0.xy / (corrTope ? max(r0.z, 0.05) : r0.z);
+  r0.xy = r0.xy / r0.zz;
   r0.xy = v2.xy + -r0.xy;
   // (04/11, Agustin: "les hace falta una mayor naturalidad a los modelos eye, quizas colocando el iris con profundidad?") y318:
   // PROFUNDIDAD DEL IRIS por refraccion de la cornea. El iris real esta ~2.5 mm detras de la cornea (camara anterior, n = 1.376):
@@ -178,11 +171,6 @@ void main(
       float2 dir = s1 > 1e-4 ? eyeVt.xy / s1 : float2(0, 0);
       r0.xy -= dir * (st / ct) * 0.10 * dep * eyeH * eyeIris;
     } }
-  if (corrTope) {
-    float tope = corrW < 0.0 ? 1e-4 : lerp(0.03, 0.15, corrW);
-    float2 corr = r0.xy - v2.xy; float cl = length(corr);
-    r0.xy = v2.xy + corr * (tope * tanh(cl / tope) / max(cl, 1e-6));
-  }
   // === PES21 (19/10) iris realista: la textura del ojo esta centrada en (0.5, 0.5); el iris llega a r = 0.245 y la pupila a 0.088
   // (medido en las texturas volcadas). Con eso se pasa a polares y se leen las texturas de detalle del mod (t20/t21),
   // que sirven para cualquier color: el color sigue saliendo de la textura del juego (t6).
