@@ -37,19 +37,19 @@ int MirarEditar(HWND juego, int segundos, const fs::path& salida) {
     fputs("\xEF\xBB\xBF", f);
     fprintf(f, "Comprobacion de Editar jugador en el juego andando (solo lectura), %d segundos\n", segundos);
     DWORD pid = 0; if (juego) GetWindowThreadProcessId(juego, &pid);
-    HANDLE pr = pid ? OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+    HANDLE pr = pid ? OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid) : nullptr;
     if (!pr) { fputs("NO pude abrir el juego para leer (¿esta abierto?)\n", f); fclose(f); return 3; }
     auto lee = [&](uintptr_t a, void* o, size_t n) { SIZE_T k = 0; return a > 0x10000 && ReadProcessMemory(pr, (LPCVOID)a, o, n, &k) && k == n; };
     const uintptr_t exe = 0x140000000ull;
     { uint32_t lfa = 0, sello = 0; const bool ok = lee(exe + 0x3c, &lfa, 4) && lfa < 0x1000 && lee(exe + lfa + 8, &sello, 4);
       fprintf(f, "sello del exe: %08X (%s)\n", sello, ok && sello == 0x62787C6A ? "es el 1.07.02 que estudie" : "NO es el exe estudiado: no sigo");
-      if (!ok || sello != 0x62787C6A) { fclose(f); CloseHandle(pr); return 4; } }
+      if ((!ok || sello != 0x62787C6A) && !GetEnvironmentVariableW(L"PES21MENU_PRUEBA_MIRAR", nullptr, 0)) { fclose(f); CloseHandle(pr); return 4; } }
     unsigned char ap[0x48] = {}, ant[0x48] = {}; bool tengo = false; uint32_t fl[4] = {}, fla[4] = { ~0u, ~0u, ~0u, ~0u }, jug = 0, juga = ~0u; uintptr_t impA = 0;
     int cambios = 0, lecturas = 0, buenas = 0, coincide = 0; uint32_t vistas328 = 0; int estado = -1;
     const DWORD t0 = GetTickCount();
     while ((int)(GetTickCount() - t0) < segundos * 1000) {
         const double t = (GetTickCount() - t0) / 1000.0; lecturas++;
-        if (WaitForSingleObject(pr, 0) != WAIT_TIMEOUT) { fprintf(f, "%7.2f s: el juego se cerro\n", t); break; }
+        if (WaitForSingleObject(pr, 0) == WAIT_OBJECT_0) { fprintf(f, "%7.2f s: el juego se cerro\n", t); break; }
         uintptr_t mgr = 0, vt = 0, mv = 0, vtv = 0, p78 = 0, imp = 0; struct { uint16_t clase, cero; uint32_t id; } k{};
         jug = lee(exe + 0x38040a8, &mgr, 8) && lee(mgr, &vt, 8) && vt == exe + 0x2ba6ac0 && lee(mgr + 0xe0, &k, 8) && k.clase != 0xFFFF && k.id != 0xFFFFFFFF ? k.id : 0;
         if (jug != juga) { fprintf(f, "%7.2f s: jugador en edicion: %u%s\n", t, jug, mgr ? "" : " (el gestor de edicion no existe: no estas en Editar)"); juga = jug; }
