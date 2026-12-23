@@ -1470,6 +1470,24 @@ void solveConstraint(uint4 cn, float L, float hh)
     gx[cn.x] += wa * corr;
     gx[cn.y] -= wb * corr;
 }
+// PES21 FX (23/12 vcc50i, Agustin: "sacar guantes de la fisica") PRENDA QUE NO ES UNA REMERA: guantes, camiseta interior de manga
+// larga, munequeras. Se miran 64 vertices repartidos de la pose de armado: una remera mide mas de 25 cm de ancho y mas de 35 cm de
+// alto y tiene tela cerca del eje del cuerpo (medido en cloth.log: remeras 40-79 cm x 52-67 cm; guantes 22 cm de ancho y de un solo
+// lado; munequeras 7 cm de alto; interior 32 cm de alto y nada a menos de 23 cm del eje). z879 = 1 prende. El short, el cuello,
+// y la pechera no pasan por aca.
+bool pesNotShirt()
+{
+    if (g_legCount > 0 || PES_IS_COLLAR || PES_IS_BIB || PES_IS_BIBW) return false;   // la campera pasa por la forma: es ancha y alta
+    if (IniParams.Load(int2(879, 0)).z < 0.5) return false;
+    uint n = g_vertexCount;
+    if (n < 8) return false;
+    float3 lo = 1e9, hi = -1e9; float ax = 1e9;
+    [loop] for (uint k = 0; k < 64; ++k) {
+        float3 v = asfloat(g_bindPos.Load3(min(k * n / 64, n - 1) * 12));
+        lo = min(lo, v); hi = max(hi, v); ax = min(ax, abs(v.x));
+    }
+    return !(hi.x - lo.x > 0.25 && hi.y - lo.y > 0.35 && ax < 0.10);
+}
 [numthreads(THREADS, 1, 1)]
 void main(uint gi : SV_GroupIndex, uint3 gid : SV_GroupID)
 {
@@ -1534,6 +1552,7 @@ void main(uint gi : SV_GroupIndex, uint3 gid : SV_GroupID)
         bool stale = !claimed || (!preStep && (s_stamp - lastSeen) > 30);
         bool near = distance(anchor, hdrA.yzw) < g_matchRadius;
         bool tracked = preStep ? complete : (stale ? complete : near);
+        if (pesNotShirt()) tracked = false;   // PES21 FX (23/12 vcc50i): guantes, interior, munequeras: sin fisica, dibujo original
         uint mode = 0;
         if (tracked) {
             mode |= 1;

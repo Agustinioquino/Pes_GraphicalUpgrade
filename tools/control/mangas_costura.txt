@@ -1,0 +1,16 @@
+# (23/12 vcc50i) Caida / escalon en la union de la camiseta con la manga, con la fisica de la ropa prendida (Agustin: "se ve caida en
+# las uniones de el shirt con las mangas, en algunos tipos de manga" / "y de arquero" / "solo pasa con las fisicas encendidas").
+# Correr dos veces con el menu cerrado y la camara quieta en el hombro: un jugador de manga larga y el arquero. Cada linea apaga UNA
+# sola cosa de la fisica; la foto donde el escalon desaparece dice de donde viene. Todo vuelve solo a su valor al terminar.
+cuadros | 90
+fisica_prendida | | x181=0
+fisica_apagada | | x181=1
+sin_ajuste_al_fisico | | x181=0, x78=0
+sin_choque_con_el_cuerpo | | x181=0, x256=0
+choque_solo_al_dibujar | | x181=0, x256=2
+costura_sin_coser | | x181=0, y80=0
+costura_cosida_del_todo | | x181=0, y80=1
+sin_seguir_la_musculatura | | x181=0, z255=0
+sin_bulto_del_brazo | | x181=0, x263=0
+guantes_e_interior_con_fisica | | x181=0, z879=0
+fisica_prendida_otra_vez | | x181=0
