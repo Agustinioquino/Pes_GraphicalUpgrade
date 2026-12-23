@@ -38,6 +38,7 @@ struct MovState {
     std::vector<MovSeg> seg; std::vector<MovRes> res; std::vector<MovWho> who; int left = 0;
     std::vector<MovF> plan; std::vector<float> ref[2], ref2, prev; float errC[3][2] = {}; int latC[3][2] = {};
     RtStatus rt; unsigned dc0[kDcN] = {}, rd0[4] = {}; float eye0[3] = {}, move = 0, turn = 0; int grabbed = 100; std::vector<float> recent;
+    std::string askWho; bool askOnly = false;   // jugador pedido desde el panel: parte del nombre o id de la cara
     std::string csv, rare, keyTxt; int nRare = 0, nRarePh = 0, rareF = -1000; bool keyMoved = false; long long logOff = 0;
 };
 static MovState s_mv;
@@ -162,12 +163,17 @@ static void MovTopics() {
     MovTopic("ESTADIO Y PUBLICO", "estadio", kCLejos, 0, {}, { { 12, 3, 5, "nubes" } });
 }
 // a quien se visita (los mas cerca de la pelota; antes los que tienen texturas de cara sin mipmaps) y la lista de pasos
+static bool MovHas(const char* s, const std::string& k) {   // contiene, sin mirar mayusculas
+    std::string a = s, b = k; for (auto& c : a) c = (char)tolower((unsigned char)c); for (auto& c : b) c = (char)tolower((unsigned char)c); return a.find(b) != std::string::npos;
+}
 static void MovBuild() {
     s_mv.who.clear(); s_mv.seg.clear(); FaceItem L[64]; const int n = ExprFaceList(L, 64); float ref[3] = { 0, 0, 0 }; if (s_sub.face) memcpy(ref, s_sub.c, 12); else if (s_sub.ball) memcpy(ref, s_sub.b, 12);
-    FaceHud H[40]; const int nh = FaceDistHud(H, 40); std::vector<std::pair<float, MovWho>> v; int bare = 0;
+    FaceHud H[40]; const int nh = FaceDistHud(H, 40); std::vector<std::pair<float, MovWho>> v; int bare = 0; bool found = false;
     for (int i = 0; i < n; i++) { MovWho w; w.f = L[i]; float d = hypotf(L[i].c[0] - ref[0], L[i].c[2] - ref[2]);
         for (int k = 0; k < nh; k++) if (hypotf(H[k].p[0] - L[i].c[0], H[k].p[2] - L[i].c[2]) < 0.6f) { w.face = H[k].id; w.tex = CarasTexInfo(w.face); }
-        if (w.f.node == s_sub.lock) d = -1000.0f; else if (w.tex.find("SIN MIPMAPS") != std::string::npos && bare < 2) { bare++; d -= 100.0f; } v.push_back({ d, w }); }
+        const bool asked = !s_mv.askWho.empty() && (w.face == s_mv.askWho || MovHas(w.f.name, s_mv.askWho)); if (asked) found = true; else if (s_mv.askOnly) continue;
+        if (asked) d = -2000.0f; else if (w.f.node == s_sub.lock) d = -1000.0f; else if (w.tex.find("SIN MIPMAPS") != std::string::npos && bare < 2) { bare++; d -= 100.0f; } v.push_back({ d, w }); }
+    if (!s_mv.askWho.empty()) Log("prueba en movimiento: jugador pedido '%s' %s", s_mv.askWho.c_str(), found ? "encontrado" : "NO ESTA en la cancha");
     std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     int m0 = -1, t0 = -1; s_mv.replay = ReplayCamGet(&m0, &t0); if (s_mv.replay && m0 <= 3) { s_mv.rep0 = m0; s_mv.repT0 = t0; } else s_mv.replay = false;
     for (auto& x : v) { if (s_mv.who.size() >= 5) break; float p[3]; for (int i = 1; i < 23; i++) if (ReplayCamPos(i, p) && hypotf(p[0] - x.second.f.c[0], p[2] - x.second.f.c[2]) < 0.8f) x.second.idx = i; s_mv.who.push_back(x.second); }

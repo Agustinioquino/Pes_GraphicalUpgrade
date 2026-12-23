@@ -1332,7 +1332,23 @@ static bool MovOn() { return s_mv.on; }
 static float MovProgress() { const int n = (int)s_mv.seg.size(); return s_mv.part == 1 ? 0.05f * s_mv.i / kMovKeyN : s_mv.part == 3 && n ? 0.05f + 0.95f * (float)s_mv.i / (float)n : 0.05f; }
 static const char* MovLabel() { return s_mv.part == 3 && s_mv.i < (int)s_mv.seg.size() ? s_mv.seg[s_mv.i].name.c_str() : s_mv.part == 1 && s_mv.i < kMovKeyN ? kMovKey[s_mv.i].n : "preparando"; }
 
+// (23/12, Agustin: "no quiero hacer yo los cambios de modo y jugador deberias hacerlo vos") pedido del panel: se anota aca y arranca en el Present
+static std::mutex s_reqMx; static bool s_reqOn = false; static int s_reqParts = 7; static std::string s_reqWho, s_reqState = "sin prueba"; static bool s_reqOnly = false;
+void PruebaMovRequest(int parts, const std::string& who, bool only) { std::lock_guard<std::mutex> lk(s_reqMx); s_reqOn = true; s_reqParts = parts & 7 ? parts & 7 : 7; s_reqWho = who; s_reqOnly = only; s_reqState = "pedida"; }
+std::string PruebaMovState() { std::lock_guard<std::mutex> lk(s_reqMx); return s_reqState; }
+static void MovReqPresent() {
+    static int n = 0; std::string who; int parts = 0; bool only = false, go = false;
+    if (n++ % 10 != 0) return;
+    { std::lock_guard<std::mutex> lk(s_reqMx); if (s_reqOn) { s_reqOn = false; go = true; who = s_reqWho; parts = s_reqParts; only = s_reqOnly; } }
+    if (go && !PruebaRunning() && !MenuTestActive()) {
+        g_movTour = (parts & 1) != 0; g_movTopic = (parts & 2) != 0; g_movCmp = (parts & 4) != 0; g_menuOpen = false; s_stopReq = false;
+        MovStart(); s_mv.askWho = who; s_mv.askOnly = only && !who.empty(); Log("prueba en movimiento: pedida desde el panel (partes %d, jugador '%s'%s)", parts, who.c_str(), s_mv.askOnly ? ", solo ese" : ""); }
+    std::string st = s_mv.on ? MovFmt("corriendo %d %% | ", (int)(MovProgress() * 100.0f)) + MovLabel() : "parada | " + s_p.status;
+    std::lock_guard<std::mutex> lk(s_reqMx); if (!s_reqOn) s_reqState.swap(st);
+}
+
 void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
+    MovReqPresent();
     if (s_mv.on) { if (s_stopReq.exchange(false)) MovFinish(true); else MovPresent(sc, frame); return; }
     if (s_stopReq.exchange(false) && s_p.active) { PruebaStop(); s_p.status = "Prueba cortada desde el menu. Todo quedo como estaba; el informe parcial esta en diagnostico."; return; }
     if (!s_p.active) return;
