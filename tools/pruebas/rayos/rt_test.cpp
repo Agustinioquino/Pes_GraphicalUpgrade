@@ -175,12 +175,13 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
         else { V3 n{ nor[i * 4], nor[i * 4 + 1], nor[i * 4 + 2] }; if (dot(n, cam.eye - P) < 0) n = n * -1.0f; const float nl = dot(n, sun);
             // (22/12) lo pegado al cuerpo (6 a 75 cm: hombro sobre el pecho, brazo sobre el torso), tambien con el sol rasante. Partido 20:48: se perdia
             if (nl > 0.12f) { int w2; const float t2 = traceCPU(ps, P + n * 0.01f, sun, 0.03f, w2); if (t2 > 0.08f && t2 < 0.75f && isNear(w2)) { cN++; if (m > 0.5f) cMiss++; } }
-            if (nl < -0.15f) { int w2; const float t2 = traceCPU(ps, P - n * 0.004f, sun, 0.02f, w2); if (t2 > 0.16f && isNear(w2)) { eN++; if (m > 0.5f) eMiss++; } }   // de espaldas al sol: el propio cuerpo tapa, pareja y sin puntitos
+            // de espaldas al sol: lo propio lo resuelve el mapa del juego (parejo, sin puntitos ni rayas); solo cuenta otro cuerpo a mas de 70 cm
+            if (nl < -0.1f && P.y > 0.05f) { int w2; const float t2 = traceCPU(ps, P, sun, 0.4f, w2); if (t2 < 0) { eN++; if (m < 0.9f) eMiss++; } else if (t2 > 0.8f && isNear(w2)) { eN++; if (m > 0.5f) eMiss++; } }
             if (nl < 0.25f || (m > 0.05f && m < 0.95f)) continue; const float t = traceCPU(ps, P + n * 0.01f, sun, 0.05f, who); bN++; if (t > 0 && !isNear(who)) continue; if (t > 0.75f && t < 39.0f) { bShadow++; if (m > 0.5f) bMiss++; } else if (t < 0 && m < 0.5f) bFalse++; } }
     Log("%s: piso %d puntos (%d en sombra, %d al sol, %d penumbra), cuerpo %d (%d en sombra)", name, gN, gShadow, gLit, pen, bN, bShadow);
     if (expectOff) { check(dark == 0, "camara abierta: mascara toda blanca (puntos oscuros)", dark); return; }
     Log("  pegado al cuerpo: %d puntos, %d sin sombra", cN, cMiss); if (cN > 20) check(cMiss <= 0.1 * cN + 1, "cuerpo: sombra pegada que falta", (double)cMiss / cN);
-    Log("  de espaldas al sol: %d puntos, %d sin sombra", eN, eMiss); if (eN > 20) check(eMiss <= 0.04 * eN + 1, "cuerpo: de espaldas al sol, en sombra", (double)eMiss / eN);
+    Log("  de espaldas al sol: %d puntos, %d mal", eN, eMiss); if (eN > 20) check(eMiss <= 0.03 * eN + 1, "cuerpo: de espaldas al sol, parejo", (double)eMiss / eN);
     if (g_soloCuerpo) { check(cN > 20, "hay sombra pegada para comparar", cN); check(bFalse <= 0.01 * bN + 1, "ropa corrida: sombra de mas en el cuerpo", bN ? (double)bFalse / bN : 0); return; }
     check(gShadow > (strcmp(name, "camara_normal") ? 40 : 20), "hay sombra en el piso para comparar", gShadow); if (!strcmp(name, "cuerpo_a_cuerpo")) check(bShadow > 40, "hay sombra en los cuerpos para comparar", bShadow);
     check(gMiss <= 0.01 * gShadow + 1, "piso: sombra que falta", gShadow ? (double)gMiss / gShadow : 0); check(gFalse <= 0.004 * gLit + 1, "piso: sombra de mas", gLit ? (double)gFalse / gLit : 0);

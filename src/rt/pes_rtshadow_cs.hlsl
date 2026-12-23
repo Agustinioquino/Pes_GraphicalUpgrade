@@ -44,16 +44,27 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float bias = on ? 0.002 : max(0.006, 0.0015 * dist);
   RayDesc ray; ray.Origin = O + N * bias + L * (0.5 * bias); ray.Direction = L; ray.TMax = g_maxDist;
   // lo que no esta en la malla (pelo, pelota, un borde): el rayo arranca a 2 cm de altura; mas abajo que eso manda el mapa del juego
-  // en una cara de espaldas al sol el rayo cruza primero su propio triangulo: se saltea, si no quedaba "al sol" y con puntitos
-  ray.TMin = on ? (NL > 0.05 ? 0.002 : 0.03) : ground ? 0.0 : 0.02 / max(NL, 0.1);
-  RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-  q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray);
-  q.Proceed();
-  if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) { g_raw[p] = float4(1, 0, iz, ground ? -fade : 0.0); return; }
-  const float t = q.CommittedRayT();
-  // choque cercano. Sobre la malla cuenta desde 1 a 3 cm (los pliegues de la tela no); en una cara casi de espaldas al sol recien desde 5 a 12 cm:
-  // ahi las caras planas del modelo se tapan solas y se verian los triangulos. Fuera de la malla cuenta segun la altura sobre la superficie
-  const float near = ground ? 1.0 : on ? smoothstep(0.01, 0.03, t) * lerp(smoothstep(0.05, 0.12, t), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + bias);
-  const float w = lerp(near, 1.0, smoothstep(0.35, 0.7, t));
+  // una cara de espaldas al sol no se mira de cerca (el rayo cruza su propio cuerpo): ahi la luz directa ya es 0 y manda el mapa del juego
+  const bool back = on && NL < 0.02;
+  ray.TMin = back ? 0.35 : on ? 0.002 : ground ? 0.0 : 0.02 / max(NL, 0.1);
+  float t = 0.0, w = 0.0; bool hit = false;
+  {
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+    q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray); q.Proceed();
+    if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+      hit = true; t = q.CommittedRayT();
+      // choque cercano. Sobre la malla cuenta desde 1 a 3 cm (los pliegues de la tela no); en una cara casi de costado al sol recien desde 5 a 12 cm
+      // y de a poco: ahi las caras planas del modelo se tapan solas y se verian los triangulos. Fuera de la malla cuenta segun la altura sobre la superficie
+      const float near = ground ? 1.0 : back ? 0.0 : on ? smoothstep(0.01, 0.03, t) * lerp(smoothstep(0.05, 0.12, t) * smoothstep(0.02, 0.08, NL), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + bias);
+      w = lerp(near, 1.0, smoothstep(0.35, 0.7, t));
+    }
+  }
+  if (hit && w < 0.99 && t < 0.35) {   // lo primero que toca no cuenta entero: puede haber otro cuerpo mas lejos que si
+    ray.TMin = 0.35;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+    q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray); q.Proceed();
+    if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { const float t2 = q.CommittedRayT(), w2 = smoothstep(0.35, 0.7, t2); if (w2 > w) { w = w2; t = t2; } }
+  }
+  if (!hit) { g_raw[p] = float4(1, 0, iz, ground ? -fade : 0.0); return; }
   g_raw[p] = float4(1.0 - w * fade, w > 0.003 ? t * g_coneTan * gs_px * iz : 0.0, iz, ground ? 10.0 + clamp(P.y + t * L.y, 0.0, 5.0) : 0.0);
 }
