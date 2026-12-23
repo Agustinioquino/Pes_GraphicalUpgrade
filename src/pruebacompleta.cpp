@@ -1327,6 +1327,7 @@ static std::wstring SweepShotDir(int k) {
 }
 static void SkipCam(int cam) { while (s_p.si + 1 < s_p.steps.size() && s_p.steps[s_p.si + 1].cam == cam && s_p.steps[s_p.si + 1].kind != kSCam) s_p.si++; }
 
+static bool s_reqQuick = false;   // pedida desde el panel para un solo jugador y sin recorrido
 #include "pruebamov.inl"
 static bool MovOn() { return s_mv.on; }
 static float MovProgress() { const int n = (int)s_mv.seg.size(); return s_mv.part == 1 ? 0.05f * s_mv.i / kMovKeyN : s_mv.part == 3 && n ? 0.05f + 0.95f * (float)s_mv.i / (float)n : 0.05f; }
@@ -1342,7 +1343,7 @@ static void MovReqPresent() {
     { std::lock_guard<std::mutex> lk(s_reqMx); if (s_reqOn) { s_reqOn = false; go = true; who = s_reqWho; parts = s_reqParts; only = s_reqOnly; } }
     if (go && !PruebaRunning() && !MenuTestActive()) {
         g_movTour = (parts & 1) != 0; g_movTopic = (parts & 2) != 0; g_movCmp = (parts & 4) != 0; g_menuOpen = false; s_stopReq = false;
-        MovStart(); s_mv.askWho = who; s_mv.askOnly = only && !who.empty(); Log("prueba en movimiento: pedida desde el panel (partes %d, jugador '%s'%s)", parts, who.c_str(), s_mv.askOnly ? ", solo ese" : ""); }
+        s_reqQuick = only && !(parts & 1); MovStart(); s_reqQuick = false; s_mv.askWho = who; s_mv.askOnly = only && !who.empty(); Log("prueba en movimiento: pedida desde el panel (partes %d, jugador '%s'%s)", parts, who.c_str(), s_mv.askOnly ? ", solo ese" : ""); }
     std::string st = s_mv.on ? MovFmt("corriendo %d %% | ", (int)(MovProgress() * 100.0f)) + MovLabel() : "parada | " + s_p.status;
     std::lock_guard<std::mutex> lk(s_reqMx); if (!s_reqOn) s_reqState.swap(st);
 }

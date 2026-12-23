@@ -79,6 +79,14 @@ static std::atomic<int> s_headFrames{0};
 // que sigue la cara. Queda pendiente hasta que la camara siga una cara (344 x = 1 y 346 x = 1 o 2)
 static std::mutex s_fvMx; static bool s_fvReq = false; static float s_fv[4] = {};
 void FreeCamFaceView(float yaw, float pitch, float half, float lift) { std::lock_guard<std::mutex> lk(s_fvMx); s_fv[0] = yaw; s_fv[1] = pitch; s_fv[2] = half; s_fv[3] = lift; s_fvReq = true; }
+// (23/12 tc7k1c) fijar a un jugador pedido por nombre (o parte), numero de jugador; el panel lo usa para no seguir al que quede en el centro
+static std::atomic<const void*> s_lockReq{ nullptr };
+bool FreeCamFaceWho(const std::string& who, std::string& name, unsigned& id) {
+    FaceItem L[64]; const int n = ExprFaceList(L, 64, true); const FaceItem* hit = nullptr;
+    for (int i = 0; i < n; i++) if (FaceItemIs(L[i], who) && (!hit || L[i].age < hit->age)) hit = &L[i];
+    if (!hit) { Log("camara libre: jugador pedido '%s' NO ESTA en la cancha; con dato: %s", who.c_str(), ExprFaceListText().c_str()); return false; }
+    name = hit->name; id = hit->id; s_lockReq = hit->node; Log("camara libre: jugador pedido '%s': %u %s en (%.2f, %.2f, %.2f)", who.c_str(), id, hit->name, hit->c[0], hit->c[1], hit->c[2]); return true;
+}
 // (02/11) la captura de b6 (expr.cpp ExprCaptureHead) ya no se usa: daba la cabeza casi en cero
 bool FreeCamWantsHead() { return false; }
 static float s_pos[3] = {}, s_yaw = 0, s_pitch = 0;
@@ -527,11 +535,12 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
     const bool wantFollow = mode >= 1;
     float hc[3], hf[3], hu[3]; double age = 1e9;
     if (s_subjReq != 0) { if (wantFollow && ExprFaceCycle(s_pos, f, &s_lockNode, s_subjReq)) Log("camara libre: sigue otra cara (%s)", s_subjReq > 0 ? "siguiente" : "anterior"); s_subjReq = 0; }
+    if (const void* q = s_lockReq.exchange(nullptr)) { s_lockNode = q; s_headSeen = false; }   // otro jugador: sin arrastrar la posicion del anterior
     // (23/12) en pausa el juego puede dejar de evaluar los esqueletos: el dato viejo sirve (nadie se mueve)
     const double maxAge = match && s_phPause.load() ? 60.0 : 0.5;
     bool haveHead = false;
     if (mode == 4) { if (BallNow(hc)) { haveHead = true; age = 0.0; hf[0] = 0; hf[1] = 0; hf[2] = 1; hu[0] = 0; hu[1] = 1; hu[2] = 0; } }
-    else haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge) && age < maxAge;
+    else haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge, match && !s_lockNode) && age < maxAge;
     if (haveHead && mode == 3) hc[1] = std::max(0.45f, hc[1] * 0.56f);   // el medio del cuerpo, como la Baja (0.9 m de alto)
     if (haveHead && s_headSeen && s_follow && mode != s_followMode) s_headSeen = false;   // otra cosa que mirar: la camara se queda donde esta y apunta, no la arrastra
     if (haveHead) {

@@ -22,7 +22,7 @@
 //   (22/12 q6o44g) CONTROL REMOTO, para probar en el juego real sin que Agustin toque nada (tools/control/control.py lo maneja):
 //   POST /api/prueba?on=1|0            empieza / termina una prueba: lo que cambie /api/set vuelve solo a su valor al terminar, o a los 30 s
 //                                      sin pedidos de prueba; mientras tanto el ini NO se guarda
-//   POST /api/cara?yaw=&pitch=&half=&lift=   camara que sigue la cara: angulo en grados (0 = de frente), media altura visible y subir en metros
+//   POST /api/cara?yaw=&pitch=&half=&lift=   camara que sigue la cara: angulo en grados (0 = de frente), media altura visible y subir en metros; jugador=<nombre o numero> lo fija a ese
 //   POST /api/movimiento?partes=&jugador=&solo=1   (23/12) corre la prueba en movimiento: partes 1 recorrido + 2 por tema + 4 comparar; jugador = parte del nombre o
 //                                      id de la cara (va primero; con solo=1, solo ese); on=0 la corta.  GET /api/movimiento = como va
 //   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
@@ -334,7 +334,10 @@ static void Handle(SOCKET s) {
             else TestEnd("pedido");
             Send(s, 200, J, s_test.load() ? "{\"prueba\":1}" : "{\"prueba\":0}", origin); return;
         }
-        if (path == "/api/cara") { FreeCamFaceView(QueryF(query, "yaw", 0) * 0.0174533f, QueryF(query, "pitch", 0) * 0.0174533f, QueryF(query, "half", 0.2f), QueryF(query, "lift", 0)); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+        if (path == "/api/cara") {
+            const std::string who = QueryArg(query, "jugador"); std::string nm; unsigned id = 0;
+            if (!who.empty() && !FreeCamFaceWho(who, nm, id)) { Send(s, 200, J, "{\"ok\":0,\"error\":\"ese jugador no esta en la cancha\"}", origin); return; }
+            FreeCamFaceView(QueryF(query, "yaw", 0) * 0.0174533f, QueryF(query, "pitch", 0) * 0.0174533f, QueryF(query, "half", 0.2f), QueryF(query, "lift", 0)); Send(s, 200, J, "{\"ok\":1,\"id\":" + std::to_string(id) + "}", origin); return; }
         if (path == "/api/movimiento") {   // (23/12) prueba en movimiento sin tocar el menu
             if (QueryArg(query, "on") == "0") PruebaStopRequest();
             else { const std::string p = QueryArg(query, "partes"); PruebaMovRequest(p.empty() ? 7 : atoi(p.c_str()), QueryArg(query, "jugador"), QueryArg(query, "solo") == "1"); }
