@@ -15,7 +15,10 @@ def una(lista, pat):
 if any(l.startswith(b"choice = y628 ") for l in L):
     sys.exit("ya estaba: no se toca " + dst)
 for f in (b"w802 | ", b"w805 | "):
-    L[una(L, f)] = S[una(S, f)]
+    at = [i for i, l in enumerate(L) if l.startswith((b"choice = " + f, b"slider = " + f))]
+    assert at and all(L[i] == L[at[0]] for i in at), "%r: %d renglones distintos" % (f, len(at))
+    L[at[0]] = S[una(S, f)]
+    for i in reversed(at[1:]): del L[i]   # el ini vivo trae el renglon de w805 repetido
 k = una(L, b"x858 | "); L.insert(k + 1, S[una(S, b"y628 | ")])
 if any(l.startswith(b"y628 =") for l in S) and not any(l.startswith(b"y628 =") for l in L):
     i = una(S, b"y628 ="); k = una(L, b"w805 ="); L[k + 1:k + 1] = S[i - 1:i + 1]
