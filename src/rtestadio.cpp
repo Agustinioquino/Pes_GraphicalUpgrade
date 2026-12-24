@@ -61,7 +61,7 @@ static std::atomic<int> s_state{kIdle}; static std::string s_why; static bool s_
 static const char* kStN[] = { "esperando la pasada del estadio", "grabando", "leyendo", "ordenando", "armando la escena", "calculando el sol", "calculando la luz", "listo", "apagado" };
 static int s_copyF = -100, s_noCapN = 0; static double s_tCap = 0, s_tState = 0; static bool s_ask = false;
 static std::shared_ptr<Geo> s_geo; static std::atomic<int> s_workR{0}; static std::shared_ptr<Geo> s_workGeo; static std::string s_workTxt; static float s_capSun[3] = {};
-static float s_sun[3] = {}, s_pubSun[3] = {}; static float s_wSol = 0, s_wLuz = 0; static bool s_pub = false;
+static float s_sun[3] = {}, s_pubSun[3] = {}; static float s_wSol = 0, s_wLuz = 0; static bool s_pub = false; static float s_size = 1.0f;   // s_size: tamano del sol (x894) con que se calcula
 
 // ---- D3D12
 static ID3D12Device5* s_d = nullptr; static ID3D12CommandQueue* s_q = nullptr; static ID3D12CommandAllocator* s_al = nullptr; static ID3D12GraphicsCommandList4* s_l = nullptr; static ID3D12Fence* s_fe = nullptr; static UINT64 s_fv = 0;
@@ -233,7 +233,7 @@ static bool BuildStep() {
 // una tanda de la cuenta; el tamano se ajusta solo para gastar los ms pedidos
 static bool BakeStep(bool luz) {
     const int back = 1 - s_front; const UINT total = luz ? kVolX * kVolZ * kVolY : kMapH; UINT n = (std::min)(s_batch, total - s_step); if (!Begin()) return false; Table(back);
-    Cons k{}; k.reg[0] = kX0; k.reg[1] = kZ0; k.reg[2] = kSX; k.reg[3] = kSZ; memcpy(k.sun, s_sun, 12); k.sun[3] = kSunTan; k.n[0] = luz ? kVolX : kMapW; k.n[1] = luz ? kVolZ : kMapH; k.n[2] = s_step; k.n[3] = n; k.m[0] = kVolRays; k.m[3] = s_geo->tris;
+    Cons k{}; k.reg[0] = kX0; k.reg[1] = kZ0; k.reg[2] = kSX; k.reg[3] = kSZ; memcpy(k.sun, s_sun, 12); k.sun[3] = kSunTan * s_size; k.n[0] = luz ? kVolX : kMapW; k.n[1] = luz ? kVolZ : kMapH; k.n[2] = s_step; k.n[3] = n; k.m[0] = kVolRays; k.m[3] = s_geo->tris;
     ID3D12Resource* t = s_t12[back][luz]; const D3D12_RESOURCE_STATES ua = D3D12_RESOURCE_STATE_UNORDERED_ACCESS, co = D3D12_RESOURCE_STATE_COMMON; if (s_bar[back][luz]) Trans(t, co, ua);
     s_l->SetPipelineState(luz ? s_psL : s_psS); s_l->SetComputeRoot32BitConstants(0, sizeof k / 4, &k, 0); s_l->SetComputeRootShaderResourceView(1, s_tlas->GetGPUVirtualAddress()); s_l->SetComputeRootShaderResourceView(2, s_nrD->GetGPUVirtualAddress());
     if (luz) s_l->Dispatch((n + 31) / 32, 1, 1); else s_l->Dispatch(kMapW / 8, (n + 7) / 8, 1);
@@ -262,7 +262,7 @@ void EstadioPresent() {
     } else if (st == kWork && s_workR.load() && Quiet()) { c->Unmap(s_st, 0); Rel(s_st);
         Log("estadio: %s (%.1f s desde la pasada)", s_workTxt.c_str(), t - s_tCap);
         { std::lock_guard<std::mutex> lk(s_mx); Rel(s_so); if (!s_workGeo) { s_badRes = s_lastRes.load(); s_tBad = t; s_ask = true; } }
-        s_have = s_workGeo != nullptr; if (s_workGeo) { s_geo = s_workGeo; s_workGeo.reset(); s_noCapN = 0; if (!RtShadowSunWorld(s_sun) || Ang(s_sun, s_capSun) > 3.0f) memcpy(s_sun, s_capSun, 12); s_msTot = 0; FreeScene(); Go(kBuild); } else Go(kIdle);
+        s_have = s_workGeo != nullptr; if (s_workGeo) { s_geo = s_workGeo; s_workGeo.reset(); s_noCapN = 0; if (!RtShadowSunWorld(s_sun) || Ang(s_sun, s_capSun) > 3.0f) memcpy(s_sun, s_capSun, 12); s_size = RtSunSize(); s_msTot = 0; FreeScene(); Go(kBuild); } else Go(kIdle);
     } else if (st >= kBuild && st <= kLuz && Quiet()) {
         const float ms = s_fv ? LastMs() : 0; if (ms > 0) { s_msLast = ms; s_msTot += ms; } const float want = g_cfg.live[kRowL][2] > 0.0f ? (std::clamp)(g_cfg.live[kRowL][2], 0.2f, 8.0f) : 1.5f;
         if (st != kBuild && s_step && ms > 0.01f) s_batch = (UINT)(std::clamp)((float)s_lastBatch * (std::clamp)(want / ms, 0.25f, 2.0f), st == kSol ? 8.0f : 32.0f, st == kSol ? 1024.0f : 8192.0f) & ~(st == kSol ? 7u : 31u);
@@ -271,8 +271,8 @@ void EstadioPresent() {
         else if (s_step < kVolX * kVolZ * kVolY) BakeStep(true);
         else { s_front = 1 - s_front; memcpy(s_pubSun, s_sun, 12); s_pub = true; Go(kDone); Log("estadio: LISTO en %.1f s: %u triangulos, %.0f ms de placa repartidos, escena %llu MB (se suelta), sol %.3f %.3f %.3f", t - s_tCap, s_geo->tris, s_msTot, (unsigned long long)s_vramMB, s_sun[0], s_sun[1], s_sun[2]); }
     } else if (st == kDone) { if (s_tlas && Quiet() && t - s_tState > 20.0) FreeScene();
-        float sn[3]; if (inMatch && RtShadowSunWorld(sn) && sn[1] > 0.03f && Ang(sn, s_pubSun) > 0.35f && t - s_tState > 3.0) {   // el sol se movio: se calcula otra vez, mientras se ve el de antes
-            memcpy(s_sun, sn, 12); s_tCap = t; s_msTot = 0; s_step = 0; s_batch = 32; if (s_tlas) Go(kSol); else Go(kBuild); } }
+        float sn[3]; const bool okS = RtShadowSunWorld(sn) && sn[1] > 0.03f; if (!okS) memcpy(sn, s_pubSun, 12); if (inMatch && t - s_tState > 3.0 && (Ang(sn, s_pubSun) > 0.35f || fabsf(RtSunSize() / s_size - 1.0f) > 0.02f)) {   // el sol se movio: se calcula otra vez, mientras se ve el de antes
+            memcpy(s_sun, sn, 12); s_size = RtSunSize(); s_tCap = t; s_msTot = 0; s_step = 0; s_batch = 32; if (s_tlas) Go(kSol); else Go(kBuild); } }
     // el boton "calcular de nuevo" y el partido que no paso por la pasada (la DLL llego tarde): se le pide al motor que la dibuje otra vez
     const float rd = g_cfg.live[kRowL][3]; const bool btn = rd > 0.5f && redoL <= 0.5f; redoL = rd; st = s_state.load();
     if ((btn && (st == kDone || st == kIdle)) || (st == kIdle && inMatch && t - s_tState > 6.0 && s_noCapN < 2)) { if (!btn) s_noCapN++; s_tState = t; s_ask = true; s_badRes = nullptr; const bool ok = StadiumShadowRedraw(); Log("estadio: se le pide al motor que dibuje la sombra del estadio otra vez%s", ok ? "" : ": NO se pudo (exe distinto o sin partido)"); }

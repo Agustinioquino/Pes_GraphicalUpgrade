@@ -71,6 +71,8 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   bool v2 = G.w > 1.5;                                            // DLL nueva: cajas de cuerpo entero
   float4 V2 = IniParams.Load(int2(559, 0));
   float penK = (all(V2 == 0.0) || V2.y <= 0.0) ? 1.0 : V2.y;
+  // (24/12 tc7k1c) x894: el mismo sol que los rayos (0.0047 m de radio por metro, antes 0.012 = 2.5 veces mas ancho: quedaba un borde blando por fuera del duro)
+  float4 PS894 = IniParams.Load(int2(894, 0)); float penS = PS894.w > 0.5 ? 0.012 : 0.0047 * (PS894.x > 0.0 ? clamp(PS894.x, 0.25, 6.0) : 1.0);
   int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);         // bit 0 z invertida, bits 1 / 2: signo de P0 / P5 de m_projection
   float3 sg = float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0);
   Pv = PesHsPoint(Pv * sg); dPx = PesHsDir(dPx * sg); dPy = PesHsDir(dPy * sg);
@@ -157,11 +159,11 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         rM = clamp(soft * (0.006 + 0.06 * dBlk), 0.004 + max(0.008 * nearF, 0.004 * (1.0 - smoothstep(0.06, 0.20, dBlk))), 0.03);
         farF = 1.0 - smoothstep(0.06, 0.20, dBlk);
         // piel del cuerpo (brazos, piernas): penumbra fisica como la tela, apenas mas blanda en el contacto (la luz se difunde en la piel)
-        rM = lerp(clamp(penK * (0.003 + 0.012 * dBlk), 0.003, searchM), rM, faceW);
-        if (facePhys) { rM = clamp(penK * (0.002 + 0.012 * dBlk), 0.0025, searchM); nearF = 0.0; farF = 0.0; }   // (08/12) sin luz que pasa: la pone el SSS
+        rM = lerp(clamp(penK * (0.003 + penS * dBlk), 0.003, searchM), rM, faceW);
+        if (facePhys) { rM = clamp(penK * (0.002 + penS * dBlk), 0.0025, searchM); nearF = 0.0; farF = 0.0; }   // (08/12) sin luz que pasa: la pone el SSS
       } else {
         // penumbra fisica del sol (0.53 grados = 0.9 cm por metro) con algo de bruma: dura en el contacto, abierta lejos
-        rM = clamp(penK * (0.0015 + 0.012 * dBlk), 0.002, searchM);
+        rM = clamp(penK * (0.0015 + penS * dBlk), 0.002, searchM);
       }
       lit = 0.0;
       [unroll] for (int k = 0; k < 16; k++) {

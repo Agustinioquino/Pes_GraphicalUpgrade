@@ -79,6 +79,7 @@ static const UINT kAllocs = 3;                       // cuadros en vuelo del D3D
 static const UINT kStride = 16;                      // SV_Position float4
 static const float kAmbLen = 3.0f;                   // largo de los rayos de ambiente (m): mas lejos ya no es "al lado"
 static const float kSunConeTan = 0.0047f;            // radio angular del sol 0.27 grados
+float RtSunSize() { const float v = g_cfg.live[894][0]; return v > 0.0f && g_cfg.live[894][3] <= 0.5f ? (std::clamp)(v, 0.25f, 6.0f) : 1.0f; }   // (24/12) x894: tamano del sol para la penumbra, 1 = el real
 
 struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; };
 struct RtProbe { UINT slot, pv, verts; int cas; uint64_t key; };
@@ -498,7 +499,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     L->SetComputeRootSignature(s_rootSig);
     L->SetDescriptorHeaps(1, &s_heap);
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
-    k.coneTan = kSunConeTan; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
+    k.coneTan = kSunConeTan * RtSunSize(); k.pad[0] = g_cfg.live[894][3] > 0.5f ? 1.0f : 0.0f; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
     const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 6u;   // (24/12) 4 -> 6: con 4 costaba 0.33 a 0.45 ms en la prueba del 23/12
     k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
     { const float gl = g_cfg.live[810][1]; k.ambF[3] = gl > 0.0f ? (std::min)(gl, 2.0f) : gl < 0.0f ? 0.0f : 1.0f; }   // (23/12) la sombra propia en el rebote del pasto

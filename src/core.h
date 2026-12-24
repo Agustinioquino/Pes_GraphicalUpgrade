@@ -27,7 +27,7 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 894;   // (24/12 tc7k1c) 890 a 893 = EL ESTADIO EN LOS RAYOS (rtestadio.cpp, pes_estadio.hlsli). (24/12 u0pb22) 889 = PASTO EN LA CAMARA DE JUEGO (grass.cpp, 498b30, pes_grass_cull_cs): x pasto desde el saque, y ancho minimo px. Antes: kParamCount = 889
+constexpr int kParamCount = 895;   // (24/12 tc7k1c) 894 = PENUMBRA REAL en las tres sombras del jugador y en la del estadio: x tamano del sol (0 = 1 = el real), w 1 = como antes. (24/12 tc7k1c) 890 a 893 = EL ESTADIO EN LOS RAYOS (rtestadio.cpp, pes_estadio.hlsli). (24/12 u0pb22) 889 = PASTO EN LA CAMARA DE JUEGO (grass.cpp, 498b30, pes_grass_cull_cs): x pasto desde el saque, y ancho minimo px. Antes: kParamCount = 889
 // (24/12 vcc50i) 882 = ROPA CON FISICA EN LA SOMBRA (headshadow.cpp HeadShadowKit*, hooks.cpp KitAtlas, pes_headshadow.hlsli: x prende, y margen mm, z corrimiento de la quieta cm, w vista), 883 (DLL) = su estado. 884 = camisetas por personaje (cuerpo.cpp ShAssign): x 1 = como antes, por lugar. (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
 // antes: constexpr int kParamCount = 888;   // (23/12 noche) PASTO DE CERCA Y EN GAMEPLAY (hilo del pasto de cerca): 885 = x 1 contar las tarjetas con el alto real, y alto minimo en pantalla px, z cuanto puede crecer, w pasto del mod hasta la camara (0 no / 1 si el juego no dibuja el suyo / 2 siempre); 886 = x relieve de lejos, y luz dentro de la mata, z translucidez de cerca; 887 = x capas lejos, y capas a media distancia, z tarjetas bajo las hojas 3D
 // antes: constexpr int kParamCount = 882;   // (24/12 tc7k1c) 881 = MALLAS LIVIANAS EN LOS RAYOS (rtshadow.cpp + pes_rt_gs.hlsli: x 1 = como antes (mallas enteras, entran 2 o 3 jugadores), y detalle 0 = 1, 0.25..1, z miles de triangulos que mira la placa por cuadro 0 = 1600); 880 la usa vcc50i (piernas), 885..888 u0pb22 / q6o44g
@@ -917,7 +917,7 @@ void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11Shad
 struct EstTake { ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* so = nullptr; UINT off = 0; };
 bool EstadioOn(); int EstadioBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* d); void EstadioNoteSkip(int why); bool EstadioVsSkinned(const void* code, size_t n); bool EstadioPsDiscards(const void* code, size_t n);
 bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t); void EstadioNoteSun(); void EstadioPresent(); std::string EstadioText(); void EstadioBindPS(ID3D11DeviceContext* c); ID3D11ShaderResourceView* EstadioSRV(int k);
-bool RtShadowSunWorld(float out[3]);   // rtshadow.cpp: hacia el sol en el mundo segun las cascadas del juego
+float RtSunSize(); bool RtShadowSunWorld(float out[3]);   // rtshadow.cpp: hacia el sol en el mundo segun las cascadas del juego
 bool StadiumShadowRedraw();            // exepatch.cpp: el motor vuelve a dibujar la sombra del estadio
 ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c); ID3D11ShaderResourceView* RtShadowAmbSRV(); bool RtShadowAmbOn();
 bool GrassSunPassGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[2]);   // grass.cpp: b10, t38 y t39 de pes_sunroof.hlsli (sombra del estadio de la pasada del sol)

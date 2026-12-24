@@ -18,7 +18,7 @@ float PESRtShadowApply(float xMap, float2 uv) {
   if (U.x < 0.5 || IniParams.Load(int2(801, 0)).x < 0.5) return xMap;
   uint w, h; PESRtShadow.GetDimensions(w, h);
   if (w < 16 || h < 16) return xMap;                               // neutra 1x1 (no hubo trazado este cuadro)
-  const float2 m = PESRtShadow.Load(int3(min((int2)(uv * float2(w, h)), int2(w, h) - 1), 0)); const float v = m.x;
+  const float2 m = PESRtShadow.Load(int3(min((int2)(uv * float2(w, h)), int2(w, h) - 1), 0)); const float v = IniParams.Load(int2(894, 0)).w > 0.5 ? m.x : sqrt(saturate(m.x));   // (24/12) el juego eleva esto al cuadrado: sin la raiz la penumbra salia mas dura y mas oscura que la real (w894 = 1: como antes)
   g_pesRtDbg.y = v;
   if (U.z > 0.5) return v;                                         // vista de prueba: solo los rayos
   float k = U.y > 0.0 ? saturate(U.y) : 1.0;

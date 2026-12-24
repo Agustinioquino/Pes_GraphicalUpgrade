@@ -83,14 +83,14 @@ if(_pes_dxc)
   add_custom_command(OUTPUT ${_pes_rt_h}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
     COMMAND "${PES_DXC}" -nologo -T cs_6_5 -E main -O3 -Vn g_rtShadowCS -Fh ${_pes_rt_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl
-    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtshadow_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_sun.hlsli
     COMMENT "dxc: shader de rayos")
   # (22/12 tc7k1c) pasada 2: la penumbra
   set(_pes_rtf_h ${CMAKE_BINARY_DIR}/gen/rtfilter_cs.h)
   add_custom_command(OUTPUT ${_pes_rtf_h}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gen
-    COMMAND "${PES_DXC}" -nologo -T cs_6_0 -E main -O3 -Vn g_rtFilterCS -Fh ${_pes_rtf_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
-    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
+    COMMAND "${PES_DXC}" -nologo -T cs_6_5 -E main -O3 -Vn g_rtFilterCS -Fh ${_pes_rtf_h} ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/rt/pes_rtfilter_cs.hlsl ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_inc.hlsli ${CMAKE_SOURCE_DIR}/src/rt/pes_rt_sun.hlsli
     COMMENT "dxc: filtro de la penumbra de los rayos")
   # (22/12 tc7k1c) luz de ambiente con los mismos rayos: trazado (cs_6_5) y promedio (cs_6_0)
   set(_pes_rta_h ${CMAKE_BINARY_DIR}/gen/rtamb_cs.h)

@@ -205,6 +205,18 @@ static void compare(const char* name, const std::vector<Person>& ps, const Cam& 
       check(body == 0, "reemplazo: los cuerpos no se tocan", body); check(headBad <= 0.2 * headP + 1, "reemplazo: junto a la sombra de la cabeza queda la del juego", headP ? (double)headBad / headP : 0); }
     check(bMiss <= 0.03 * bShadow + 2, "cuerpo: sombra que falta", bShadow ? (double)bMiss / bShadow : 0); check(bFalse <= 0.004 * bN + 1, "cuerpo: sombra de mas", bN ? (double)bFalse / bN : 0);
 }
+// (24/12, Agustin: "tiene que ser real con penumbra en las sombras mas lejanas") el borde de la sombra contra el disco del sol trazado en la CPU (150 rayos)
+static float g_penE = 0; static int g_penN = 0;
+static void comparePen(const char* name, const std::vector<Person>& ps, V3 sun, bool cuenta) {
+    const auto pos = readTex(g_rtT[0]), nor = readTex(g_rtT[1]), sunRT = readTex(g_rtT[3]); const float size = RtSunSize() * 0.0047f; const V3 T = norm(cross(sun, { 0, 1, 0 })), B = cross(T, sun);
+    std::vector<unsigned char> mi((size_t)W * H * 3); for (size_t i = 0; i < (size_t)W * H; i++) mi[i * 3] = mi[i * 3 + 1] = mi[i * 3 + 2] = (unsigned char)(255 * (std::clamp)(sunRT[i * 4], 0.0f, 1.0f)); saveBmp((std::string("rayos_") + name + ".bmp").c_str(), mi, W, H);
+    for (int body = 0; body < 2; body++) { double e = 0, sg = 0, wide = 0; int n = 0, big = 0, all = 0; for (UINT y = 3; y < H; y += body ? 5 : 4) for (UINT x = 3; x < W; x += body ? 5 : 4) { const size_t i = ((size_t)y * W + x) * 4; if (pos[i + 3] < 0.5f || (pos[i + 1] > 0.05f) != (body == 1) || (!body && pos[i + 1] > 0.002f)) continue; const V3 P{ pos[i], pos[i + 1], pos[i + 2] }; V3 N{ 0, 1, 0 };
+            if (body) { N = { nor[i], nor[i + 1], nor[i + 2] }; if (dot(N, sun) < 0) N = N * -1.0f; if (dot(N, sun) < 0.35f) continue; } const float g = sunRT[i]; const V3 O = P + N * 0.006f; int who; float c = 0, tm = 0; int h = 0; auto ray = [&](float a, float rr) { return traceCPU(ps, O, norm(sun + (T * cosf(a) + B * sinf(a)) * (rr * size)), body ? 0.35f : 0.0f, who); };
+            bool any = false, lit = false; for (int k = 0; k < 9; k++) { const float t = k ? ray(k * 0.785398f, 0.97f) : ray(0, 0); (t > 0 ? any : lit) = true; if (t > 0) tm = (std::max)(tm, t); } all++; if (!(any && lit) && (g < 0.02f || g > 0.98f)) { if ((any && g > 0.5f) || (!any && g < 0.5f)) big++; continue; } if (body && any && tm < 0.8f) continue;   /* lo pegado al cuerpo entra de a poco (reglas de la ropa) */
+            for (int k = 0; k < 150; k++) h += ray(k * 2.3999632f, sqrtf((k + 0.5f) / 150)) <= 0; c = h / 150.0f; n++; e += fabsf(g - c); sg += g - c; wide += tm; if (fabsf(g - c) > 0.3f) big++; }
+        Log("  borde en %s: %d puntos de %d en la penumbra (lo que tapa esta a %.1f m), diferencia media %.4f, corrida %.4f, muy distintos %d", body ? "los cuerpos" : "el piso", n, all, n ? wide / n : 0, n ? e / n : 0, n ? sg / n : 0, big);
+        if (!body) { g_penE = n ? (float)(e / n) : 1; g_penN = n; } if (cuenta && n > 60) { check(e / n < (body ? 0.08 : 0.045), "borde igual al del sol real (diferencia media)", e / n); check(fabs(sg / n) < 0.03, "borde: ni mas claro ni mas oscuro", sg / n); check(big <= 0.02 * n + 2, "borde: muy distintos (parte)", (double)big / n); } }
+}
 // ---- luz de ambiente: la misma cuenta en la CPU con 128 rayos por punto (oclusion y sol que rebota con un albedo parejo)
 static float smooth(float a, float b, float x) { const float t = (std::clamp)((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
 static void ambCPU(const std::vector<Person>& ps, V3 P, V3 N, V3 sun, float& occ, float& bounce) {
@@ -275,7 +287,7 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
         ID3D11CommandList* early = nullptr; std::vector<Person> cur = ps, next = ps; const double t0 = Real();
         for (int k = 0; k < frames; k++) { cur = next; for (int i = 0; i < (int)next.size(); i++) { next[i].pos.x += 0.05f * ((i & 1) ? 1 : -1); next[i].yaw += 0.03f; }
             ID3D11CommandList* sh = early ? early : recShadows(cur, sun); early = nullptr; const Cam c = cam(k); ID3D11CommandList* gb = recGB(cur, c); ID3D11CommandList* su = recSun(c); exec(sh); exec(gb); exec(su); const bool am = compose(c);
-            if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); if (strcmp(name, "camara_normal")) compareAmb(name, cur, c, sun); visible(name, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
+            if (k == frames - 1 && !strncmp(name, "penumbra", 8)) comparePen(name, cur, sun, !strstr(name, "antes")); else if (k == frames - 1) { compare(name, cur, c, sun, nearN, off); if (!off && nearN >= (int)ps.size()) { check(am, "la composicion recibe la luz de ambiente", am); if (strcmp(name, "camara_normal")) compareAmb(name, cur, c, sun); visible(name, c, sun); } else if (off) { const auto a = readTex(g_rtT[4]); float mx = 0; for (float x : a) mx = (std::max)(mx, x); check(mx == 0, "camara abierta: sin luz de ambiente de los rayos", mx); } }
             if (ahead && k < frames - 1) early = recShadows(next, sun);   // el juego empieza el cuadro siguiente antes del Present de este
             present(); }
         Log("  %d cuadros en %.1f s, mascara %s", frames, Real() - t0, g_mask ? "puesta" : "NO"); Log("  %s", RtShadowProbeText().c_str());
@@ -285,6 +297,10 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
     const std::vector<Person> four = { { { 0, 0, 0 }, 0.3f }, { { 1.1f, 0, 0.9f }, 1.2f }, { { -1.3f, 0, 0.6f }, 2.5f }, { { 0.4f, 0, 2.6f }, 4.0f } };
     run("cerca", four, [&](int k) { return Cam{ { 0.2f * k * 0.1f, 2.0f, -5.0f }, { 0.1f, 0.8f, 0.6f }, 0.7f, full(1280, 720) }; }, 1280, 720, 14, 4, false, false);
     run("camara_que_gira", four, [&](int k) { const float g = 0.12f * k; return Cam{ { 5.5f * sinf(g), 1.7f, -5.5f * cosf(g) }, { 0, 0.8f, 0.6f }, 0.7f, full(1280, 720) }; }, 1280, 720, 16, 4, false, true);
+    // (24/12) la penumbra: la sombra entera (botin nitido, cabeza blanda), y la de la cabeza muy de cerca; con el sol real y con uno 3 veces mas grande
+    for (int j = 0; j < 5; j++) { const bool antes = j < 2, zoom = j & 1; g_cfg.live[894][3] = antes ? 1.0f : 0.0f; g_cfg.live[894][0] = j == 4 ? 3.0f : 0.0f; const char* nm[5] = { "penumbra_entera_antes", "penumbra_cabeza_antes", "penumbra_entera", "penumbra_cabeza", "penumbra_entera_sol_x3" };
+        run(nm[j], four, [&](int k) { return Cam{ { 2.6f + 0.01f * k, 2.4f, -5.0f }, zoom ? V3{ 1.0f, 0, -1.6f } : V3{ 0.8f, 0.2f, -0.9f }, zoom ? 0.10f : 0.42f, full(1280, 720) }; }, 1280, 720, 12, 4, false, false); }
+    g_cfg.live[894][0] = g_cfg.live[894][3] = 0; check(g_penN > 200, "hubo penumbra para comparar", g_penN);
     // sol a la espalda de la camara y gente encimada: sombra de uno sobre el cuerpo del otro y de los brazos sobre el propio cuerpo
     const std::vector<Person> tight = { { { 0, 0, 0 }, 0.3f }, { { -0.45f, 0, 0.6f }, 1.2f }, { { 0.9f, 0, 0.1f }, 5.5f }, { { 0.5f, 0, 0.75f }, 4.0f } };
     run("cuerpo_a_cuerpo", tight, [&](int k) { return Cam{ { 1.6f + 0.02f * k, 1.7f, 4.2f }, { 0.1f, 0.95f, 0.2f }, 0.65f, full(1280, 720) }; }, 1280, 720, 6, 4, false, false);
