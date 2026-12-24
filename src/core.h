@@ -901,7 +901,7 @@ bool RtShadowCaptureOn(); int RtShadowLayout(const void* vsCode, size_t n); stru
 int RtShadowWant(ID3D11DeviceContext* c, uint64_t key, int cas, UINT verts, int layout, RtTake& t); void RtShadowNoteSkip(int why); void RtShadowNoteScene(ID3D11DeviceContext* c);
 void RtShadowOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void RtShadowBeforeExec(ID3D11DeviceContext* c, ID3D11CommandList* l);   // (22/12 tc7k1c) lo capturado viaja con su lista
 // (24/12 vcc50i) ropa con fisica en el atlas (filas 882 / 883)
-bool HeadShadowKitWant(); bool HeadShadowKitRoom(int boxes); void HeadShadowKitNote(bool sim, int boxes); bool HeadShadowBuildScene(ID3D11DeviceContext* c); ID3D11Buffer* HeadShadowCBScene(int i);
+bool HeadShadowKitWant(); bool HeadShadowKitRoom(int boxes); void HeadShadowKitOrder(int what); void HeadShadowKitNote(bool sim, int boxes); bool HeadShadowBuildScene(ID3D11DeviceContext* c); ID3D11Buffer* HeadShadowCBScene(int i);
 bool HeadShadowKitKnown(ID3D11DeviceContext* c); void HeadShadowKitAdd(ID3D11DeviceContext* c); bool HeadShadowKitStill(ID3D11DeviceContext* c); void HeadShadowKitPush(D3D11_VIEWPORT& vp); void HeadShadowKitPresent();
 void HeadShadowOrdRun(int bits); void HeadShadowOrdFinish(ID3D11CommandList* l, int bits); void HeadShadowOrdExec(ID3D11CommandList* l);
 bool HeadShadowTwoStepVS(uint64_t h); bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas); ID3D11Buffer* HeadShadowCBWorld(int i);

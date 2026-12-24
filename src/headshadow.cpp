@@ -694,6 +694,8 @@ static bool KitOn() { return kParamCount > kKitInfo && !g_cfg.bypass && g_cfg.li
 bool HeadShadowKitWant() { return KitOn() && !s_kitQuit.load(std::memory_order_relaxed) && s_count > 0 && s_dsv && s_clearFrame >= PresentNo() - 1; }   // -1: el juego graba parte del cuadro que sigue antes del Present
 bool HeadShadowKitRoom(int boxes) { s_kitCand.fetch_add(boxes, std::memory_order_relaxed); return !s_kitWide.load(std::memory_order_relaxed); }
 void HeadShadowKitNote(bool sim, int boxes) { s_kitDraws.fetch_add(boxes, std::memory_order_relaxed); if (sim) s_kitSim.fetch_add(1, std::memory_order_relaxed); }
+static std::atomic<int> s_kitOrd[4];   // 0 / 1 torso sin / con remera ya dibujada en su lista, 2 / 3 remera sin / con torso ya dibujado
+void HeadShadowKitOrder(int what) { s_kitOrd[what & 3].fetch_add(1, std::memory_order_relaxed); }
 bool HeadShadowBuildScene(ID3D11DeviceContext* c) { return BuildWorldInto(c, -1, s_cbS); }
 ID3D11Buffer* HeadShadowCBScene(int i) { return (i >= 0 && i < kHsSlots) ? s_cbS[i] : nullptr; }
 // modelos (buffer de indices: el mod de ropa no lo cambia) con alguna prenda repetida desde el G-buffer en los ultimos cuadros
@@ -754,7 +756,10 @@ void HeadShadowKitPresent() {
     s_k = on ? (std::min)(s_k + dt / 0.3f, 1.0f) : 0.0f;   // entra de a poco; se va de golpe (sin la ropa repetida el margen chico mancha)
     float* I = g_cfg.live[kKitInfo]; I[0] = s_k; I[1] = (float)dr; I[2] = (float)st; I[3] = s_kitOrdOk ? 1.0f : 0.0f;
     s_nD += dr; s_nS += sm; s_nQ += st; if (dr) s_nF++;
-    if (t - s_log > 10.0) { s_log = t; if (KitOn() && (s_nF || s_count > 0))
+    if (t - s_log > 10.0) { s_log = t;
+        { int o[4]; for (int k = 0; k < 4; k++) o[k] = s_kitOrd[k].exchange(0);
+          if (o[0] + o[1] > 0) Log("orden de dibujo remera / torso (10 s, por lista): torso antes que toda remera %d, torso despues de alguna %d; remera antes que todo torso %d, remera despues de alguno %d", o[0], o[1], o[2], o[3]); }
+        if (KitOn() && (s_nF || s_count > 0))
         Log("ropa con fisica en la sombra (x882): %s; en 10 s %d cuadros, %d dibujos en el atlas, %d prendas con la tela simulada, %d prendas quietas corridas, %d cuadros con el orden al reves; margen %.1f mm",
             on ? "ACTIVA" : s_kitWide ? "en espera (camara abierta)" : s_kitQuit ? "no se puede" : !s_kitOrdOk ? "comprobando el orden" : "no se reconoce la prenda quieta", s_nF, s_nD, s_nS, s_nQ, s_nBad, 20.0f + ((g_cfg.live[kKitRow][1] > 0.0f ? std::clamp(g_cfg.live[kKitRow][1], 1.0f, 20.0f) : 8.0f) - 20.0f) * s_k);
         s_nD = s_nS = s_nQ = s_nF = s_nBad = 0; }

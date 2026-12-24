@@ -785,7 +785,7 @@ static void UploadParams() {
 }
 
 // ---------------------------------------------------------------- estado por contexto
-struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
+struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; int kitSeen = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
    // shadowDSV: (27/10 c) el DSV puesto es el shadow map del sol del juego (sombra de la cabeza)   // clothCS: el CS puesto es el simulador del mod de ropa (diagnostico en Dispatch)   // lastHairCB: b11 de la ultima cara dibujada en este contexto (la boca la hereda)
 static std::unordered_map<ID3D11DeviceContext*, CtxState> s_ctx;
 static std::shared_mutex s_ctxMutex;
@@ -1067,7 +1067,7 @@ template<int V> static HRESULT STDMETHODCALLTYPE hk_FinishCL(ID3D11DeviceContext
     }
     if (SUCCEEDED(hr) && l && *l) { BodyOnFinish(c, *l); BodyTexOnFinish(c, *l); }
     RtShadowOnFinish(c, (SUCCEEDED(hr) && l) ? *l : nullptr); Ctx(c).hsCas = -1;   // (22/12 tc7k1c) rayos: lo capturado viaja con su lista
-    { CtxState& ck_ = Ctx(c); HeadShadowOrdFinish((SUCCEEDED(hr) && l) ? *l : nullptr, ck_.hsOrd); ck_.hsOrd = 0; ck_.kitB2 = nullptr; }   // (24/12 vcc50i)
+    { CtxState& ck_ = Ctx(c); HeadShadowOrdFinish((SUCCEEDED(hr) && l) ? *l : nullptr, ck_.hsOrd); ck_.hsOrd = 0; ck_.kitB2 = nullptr; ck_.kitSeen = 0; }   // (24/12 vcc50i)
     GrassOnFinishCL(c, (SUCCEEDED(hr) && l) ? *l : nullptr);   // (26/10 d) pasto: la grabacion termino (siempre, aunque falle)
     return hr;
 }
@@ -2602,7 +2602,11 @@ template<int V> static void TessAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
 // escribe un compute: los del juego no tienen esa marca) o si es de un modelo que ya se repitio
 template<int V> static void KitAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
     CtxState& cs = Ctx(c); if (!cs.ps) return;
+    // registro: la remera se dibuja antes o despues del torso? (hace falta para mostrar el torso solo donde la tela se levanta). Torso = las tres
+    // mallas de cuerpo_u por su cantidad de indices (las de kVars, manos.cpp)
+    if (cs.vs && cs.vs->hash == 0x1c02a92ab4ae3362ULL && (t_drawVerts == 26634 || t_drawVerts == 27201 || t_drawVerts == 34683)) { HeadShadowKitOrder((cs.kitSeen & 1) ? 1 : 0); cs.kitSeen |= 2; return; }
     const bool shirt = ShirtPSKind(cs.ps->hash) >= 0; if (!shirt && cs.ps->hash != 0x55297925e0c66085ULL) return;
+    if (shirt) { HeadShadowKitOrder((cs.kitSeen & 2) ? 3 : 2); cs.kitSeen |= 1; }
     if (cs.gameShadow || t_drawVerts < 3 || !HeadShadowKitWant()) return;
     const int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV(); if (n <= 0 || !dsv) return;
     bool sim = false; { ID3D11Buffer* vb = nullptr; UINT st = 0, of = 0; c->IAGetVertexBuffers(0, 1, &vb, &st, &of); if (vb) { D3D11_BUFFER_DESC bd; vb->GetDesc(&bd); sim = (bd.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0; vb->Release(); } }
