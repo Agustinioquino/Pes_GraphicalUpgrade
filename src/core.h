@@ -27,7 +27,7 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 889;   // (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
+constexpr int kParamCount = 889;   // (24/12 vcc50i) 882 = ROPA CON FISICA EN LA SOMBRA (headshadow.cpp HeadShadowKit*, hooks.cpp KitAtlas, pes_headshadow.hlsli: x prende, y margen mm, z corrimiento de la quieta cm, w vista), 883 (DLL) = su estado. (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
 // antes: constexpr int kParamCount = 888;   // (23/12 noche) PASTO DE CERCA Y EN GAMEPLAY (hilo del pasto de cerca): 885 = x 1 contar las tarjetas con el alto real, y alto minimo en pantalla px, z cuanto puede crecer, w pasto del mod hasta la camara (0 no / 1 si el juego no dibuja el suyo / 2 siempre); 886 = x relieve de lejos, y luz dentro de la mata, z translucidez de cerca; 887 = x capas lejos, y capas a media distancia, z tarjetas bajo las hojas 3D
 // antes: constexpr int kParamCount = 882;   // (24/12 tc7k1c) 881 = MALLAS LIVIANAS EN LOS RAYOS (rtshadow.cpp + pes_rt_gs.hlsli: x 1 = como antes (mallas enteras, entran 2 o 3 jugadores), y detalle 0 = 1, 0.25..1, z miles de triangulos que mira la placa por cuadro 0 = 1600); 880 la usa vcc50i (piernas), 885..888 u0pb22 / q6o44g
 // antes: constexpr int kParamCount = 881;   // (23/12 vcc50i) 880 = LIGAMENTOS Y TENDONES DE LA PIERNA (pes_limb_relief.hlsli PesLegH: x fuerza, 0 = apagado, 0.35 = como el visor; solo shader)
@@ -900,6 +900,10 @@ ID3D11Buffer* NamedCBGet(const std::string& name); ID3D11ShaderResourceView* Nam
 bool RtShadowCaptureOn(); int RtShadowLayout(const void* vsCode, size_t n); struct RtTake { ID3D11GeometryShader* gs = nullptr; ID3D11GeometryShader* gsP = nullptr; ID3D11Buffer* so = nullptr; ID3D11Buffer* probe = nullptr; UINT off = 0; };
 int RtShadowWant(ID3D11DeviceContext* c, uint64_t key, int cas, UINT verts, int layout, RtTake& t); void RtShadowNoteSkip(int why); void RtShadowNoteScene(ID3D11DeviceContext* c);
 void RtShadowOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void RtShadowBeforeExec(ID3D11DeviceContext* c, ID3D11CommandList* l);   // (22/12 tc7k1c) lo capturado viaja con su lista
+// (24/12 vcc50i) ropa con fisica en el atlas (filas 882 / 883)
+bool HeadShadowKitWant(); bool HeadShadowKitRoom(int boxes); void HeadShadowKitNote(bool sim, int boxes); bool HeadShadowBuildScene(ID3D11DeviceContext* c); ID3D11Buffer* HeadShadowCBScene(int i);
+bool HeadShadowKitKnown(ID3D11DeviceContext* c); void HeadShadowKitAdd(ID3D11DeviceContext* c); bool HeadShadowKitStill(ID3D11DeviceContext* c); void HeadShadowKitPush(D3D11_VIEWPORT& vp); void HeadShadowKitPresent();
+void HeadShadowOrdRun(int bits); void HeadShadowOrdFinish(ID3D11CommandList* l, int bits); void HeadShadowOrdExec(ID3D11CommandList* l);
 bool HeadShadowTwoStepVS(uint64_t h); bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas); ID3D11Buffer* HeadShadowCBWorld(int i);
 ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c); void RtShadowPresent();
 // (22/12 tc7k1c) estado de los rayos para la revision y las vistas: totales que solo suman (se restan entre dos momentos)
@@ -917,7 +921,7 @@ void CardTestStart(const std::string& id, int idx = -1, int comp = 0);   // idx 
 void ConfigTouch(int idx, int comp);   // config.cpp: un valor cambiado a mano que no tiene fila en el ini (se agrega al guardar)
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);
-bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
+bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); bool HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
 bool HeadDomActive(); ID3D11RenderTargetView* HeadDomRTV(); ID3D11BlendState* HeadDomBlend(); ID3D11ShaderResourceView* HeadDomSRV(); ID3D11ShaderResourceView* HeadShadowDepthSRV(); void HeadDomNoteDraw(); int HeadDomTakeDraws();   // (13/12) mapa de opacidad de las cejas
 ID3D11GeometryShader* BrowDomGS(uint64_t vsHash); ID3D11PixelShader* BrowDomPS();   // (13/12) facegen.cpp
 bool HeadHairDomActive(); ID3D11RenderTargetView* HeadHairDomRTV(); ID3D11BlendState* HeadHairDomBlend(); ID3D11Buffer* HeadHairDomCB(int i); ID3D11ShaderResourceView* HeadHairDomSRV(); void HeadHairDomNoteDraw(); int HeadHairDomTakeDraws();   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo (headshadow.cpp)
