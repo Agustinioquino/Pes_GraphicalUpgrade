@@ -95,6 +95,30 @@ def imagen(t, n, color=False, uv=None, caja=0.0, vec=None):
     return i
 
 
+def esquinas(im, color):
+    """saca de la esquina de adentro de los ojos los hilitos claros pintados en el color y el relieve roto (daban manchas blancas como espuma)"""
+    w, h = im.size
+    a = np.empty(w * h * 4, np.float32)
+    im.pixels.foreach_get(a)
+    a = a.reshape(h, w, 4)
+    for (x0, y0), (x1, y1) in (((0.3916, 0.5813), (0.4578, 0.6509)), ((0.5420, 0.5772), (0.6117, 0.6564))):
+        X0, X1, Y0, Y1 = int(x0 * w), int(x1 * w), int(y0 * h), int(y1 * h)
+        p = a[Y0:Y1, X0:X1, :3].copy()
+        s = (3.5 if color else 2.5) * w / 2048
+        n = int(3 * s) + 1
+        g = np.exp(-0.5 * (np.arange(-n, n + 1) / s) ** 2)
+        g /= g.sum()
+        b = np.pad(p, ((n, n), (n, n), (0, 0)), "edge")
+        b = np.apply_along_axis(np.convolve, 0, b, g, "valid")
+        b = np.apply_along_axis(np.convolve, 1, b, g, "valid")
+        yy, xx = np.mgrid[-1:1:p.shape[0] * 1j, -1:1:p.shape[1] * 1j]
+        k = np.clip((1 - np.hypot(xx, yy)) / 0.35, 0, 1)[..., None]
+        q = np.minimum(p, b * 1.01 + 0.004) if color else b * 0.65 + p * 0.35
+        a[Y0:Y1, X0:X1, :3] = p + (q - p) * k
+    im.pixels.foreach_set(a.ravel())
+    im.update()
+
+
 def piel_brazo():
     m, t, o = material("piel_brazo")
     p = nodo(t, "ShaderNodeBsdfPrincipled")
@@ -144,6 +168,7 @@ def piel():
     p = nodo(t, "ShaderNodeBsdfPrincipled")
     p.subsurface_method = "RANDOM_WALK_SKIN"
     col = imagen(t, "cara_color.png", True)
+    esquinas(col.image, True)
     hs = nodo(t, "ShaderNodeHueSaturation")
     poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
     L(col.outputs[0], hs.inputs["Color"])
@@ -160,7 +185,7 @@ def piel():
     L(tc.outputs["Object"], es.inputs[0])
     h = None
     k = f("poros", 1.0) * 2e-3
-    for n, w, a in (("pores_round", pa[0], 0.039), ("pores_large", pa[1], 0.075), ("forehead", pa[2], 0.030), ("crepe", pb[0], 0.012), ("lips", pb[1], 0.045), ("neck", pb[2], 0.022)):
+    for n, w, a in (("pores_round", pa[0], 0.039), ("pores_large", pa[1], 0.075), ("forehead", pa[2], 0.030), ("crepe", pb[0], 0.012), ("lips", pb[1], 0.090), ("neck", pb[2], 0.022)):
         x = imagen(t, "poro_%s.png" % n, caja=0.25, vec=es.outputs[0])
         y = cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", x.outputs[0], 0.5), cuenta(t, "MULTIPLY", w, a * k))
         h = y if h is None else cuenta(t, "ADD", h, y)
@@ -171,7 +196,9 @@ def piel():
     nm = nodo(t, "ShaderNodeNormalMap")
     nm.uv_map = "UVMap"
     nm.inputs["Strength"].default_value = f("relieve", 0.75)
-    L(imagen(t, "cara_normal.png").outputs[0], nm.inputs["Color"])
+    rel = imagen(t, "cara_normal.png")
+    esquinas(rel.image, False)
+    L(rel.outputs[0], nm.inputs["Color"])
     bu = nodo(t, "ShaderNodeBump")
     bu.inputs["Strength"].default_value = 1.0
     bu.inputs["Distance"].default_value = 1.0
@@ -180,11 +207,15 @@ def piel():
     L(bu.outputs[0], p.inputs["Normal"])
     # brillo: rugosidad de su mapa; encima, una capa fina de grasa y transpiracion a manchas
     ro = imagen(t, "cara_rugosidad.png")
-    L(cuenta(t, "MULTIPLY", ro.outputs[0], f("rug", 1.0)), p.inputs["Roughness"])
+    zo = nodo(t, "ShaderNodeTexNoise")           # zonas secas y zonas con grasa, de 1 a 3 cm: con una sola rugosidad parecia plastico mojado
+    poner(zo, Scale=70.0, Detail=4.0, Roughness=0.6)
+    L(tc.outputs["Object"], zo.inputs["Vector"])
+    va = cuenta(t, "MULTIPLY_ADD", zo.outputs[0], f("zonas", 0.7), 1.12 - 0.5 * f("zonas", 0.7))
+    L(cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", ro.outputs[0], va), f("rug", 1.0)), p.inputs["Roughness"])
     ma = nodo(t, "ShaderNodeTexNoise")
     poner(ma, Scale=38.0, Detail=5.0, Roughness=0.62)
     L(tc.outputs["Object"], ma.inputs["Vector"])
-    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", 0.22))
+    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", 0.15))
     L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
     poner(p, Coat_Roughness=0.24, Coat_IOR=1.36)
     L(bu.outputs[0], p.inputs["Coat Normal"])
@@ -227,8 +258,8 @@ def ojos():
     mz.inputs[0].default_value = 1.0
     L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (2.6, 2.3, 2.0, 1)
-    cr.color_ramp.elements[1].color = (1.28, 1.27, 1.34, 1)
+    cr.color_ramp.elements[0].color = (1.9, 1.7, 1.5, 1)
+    cr.color_ramp.elements[1].color = (1.05, 1.03, 1.07, 1)
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
     # blanco del ojo: mas rosado hacia las esquinas y venas finas que se pierden antes de llegar al iris
@@ -272,7 +303,7 @@ def ojos():
         q = e + np.array([0, 0, -0.0004])
         g = (f("mira_x", 8.0), f("mira_y", -3.0))
         r = np.linspace(0, ri, 60)
-        z = zl - 0.00055 - 0.00035 * (r / ri - 0.35).clip(0) * -1 - 0.0002 * np.cos(r / ri * np.pi)
+        z = zl - 0.00095 - 0.00035 * (r / ri - 0.35).clip(0) * -1 - 0.0002 * np.cos(r / ri * np.pi)
         an = np.linspace(math.asin(ri / R), math.radians(130), 120)
         rr = np.r_[r, R * np.sin(an)]
         zz = np.r_[z, R * np.cos(an)]
@@ -420,8 +451,8 @@ def lugar():
     tc = nodo(t, "ShaderNodeTexCoord")
     t.links.new(tc.outputs["Object"], no.inputs["Vector"])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (0.048, 0.092, 0.028, 1)
-    cr.color_ramp.elements[1].color = (0.085, 0.145, 0.045, 1)
+    cr.color_ramp.elements[0].color = (0.052, 0.080, 0.032, 1)
+    cr.color_ramp.elements[1].color = (0.088, 0.125, 0.052, 1)
     t.links.new(no.outputs[0], cr.inputs[0])
     t.links.new(cr.outputs[0], p.inputs["Base Color"])
     poner(p, Roughness=0.8)
@@ -431,7 +462,7 @@ def lugar():
     p = nodo(t, "ShaderNodeBsdfPrincipled")
     tc = nodo(t, "ShaderNodeTexCoord")
     v = nodo(t, "ShaderNodeTexVoronoi")
-    poner(v, Scale=f("publico", 2.6))
+    poner(v, Scale=f("publico", 3.6))
     t.links.new(tc.outputs["Object"], v.inputs["Vector"])
     cr = nodo(t, "ShaderNodeValToRGB")
     cr.color_ramp.interpolation = "CONSTANT"
@@ -510,8 +541,8 @@ malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"],
 ojos()
 lagrimal()
 if A.get("pelo", "1") == "1":
-    pelo("pelo", f("mel_pelo", 0.72), f("rojo", 0.28))
-    pelo("nuca", f("mel_pelo", 0.72), f("rojo", 0.28))
+    pelo("pelo", f("mel_pelo", 0.82), f("rojo", 0.14))
+    pelo("nuca", f("mel_pelo", 0.82), f("rojo", 0.14))
     pelo("barba", f("mel_barba", 0.70), 0.45, rug=0.32, var=0.35)
     pelo("ceja", 0.78, 0.32, rug=0.35, var=0.25)
     pelo("pestana", 0.95, 0.30, afina=0.85)
