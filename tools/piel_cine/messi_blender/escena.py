@@ -148,9 +148,9 @@ def piel():
     poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
     L(col.outputs[0], hs.inputs["Color"])
     L(hs.outputs[0], p.inputs["Base Color"])
-    # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 2.2 = ~8 mm en rojo:
+    # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 1.6 = ~6 mm en rojo (con 2.2 la oreja a contraluz queda naranja):
     # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
-    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 2.2), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 1.6), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.373, 0.185)
     pa, pb = separar(t, imagen(t, "peso_a.png").outputs[0]), separar(t, imagen(t, "peso_b.png").outputs[0])
     # poros: seis mosaicos de 20 mm con la altura real en metros
@@ -323,8 +323,8 @@ def lagrimal():
     i, j = np.meshgrid(np.arange(32), np.arange(48), indexing="ij")
     k = np.stack([i * 49 + j, (i + 1) * 49 + j, (i + 1) * 49 + j + 1, i * 49 + j + 1], -1).reshape(-1, 4)
     F = np.r_[k[:, [0, 1, 2]], k[:, [0, 2, 3]]]
-    r = np.array([0.0016, 0.0010, 0.0010])
-    for n, c in enumerate(((-0.0169, 1.7029, 0.1492), (0.0178, 1.7013, 0.1498))):        # esquinas medidas en la malla del parpado
+    r = np.array([0.0014, 0.0009, 0.0009])
+    for n, c in enumerate(((-0.0168, 1.7029, 0.1489), (0.0177, 1.7013, 0.1495))):        # esquinas medidas en la malla del parpado
         malla("lagrimal%d" % n, q * r + np.array(c), F, np.stack([a, b], -1).reshape(-1, 2), q / r / np.linalg.norm(q / r, axis=1, keepdims=True), m)
 
 
