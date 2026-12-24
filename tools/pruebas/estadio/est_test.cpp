@@ -5,6 +5,7 @@
 #include "core.h"
 #include <d3d11_1.h>
 #include <dxgi1_4.h>
+#include <dxgi1_3.h>
 #include <d3dcompiler.h>
 #include <cstdarg>
 #include <cstdio>
@@ -116,7 +117,8 @@ int wmain(int argc, wchar_t** argv) {
     drawPass(L1); if (!runUntilDone(60, peak)) { Log("MAL: no termino. %s", EstadioText().c_str()); return 1; } Log("  VRAM: antes %.0f MB, maximo %.0f, al terminar %.0f", v0, peak, vram()); compare("sol_alto", L1);
     drawPass(L2); for (int i = 0; i < 20; i++) frame(true); check(g_cfg.live[893][3] == 7.0f, "en pleno partido la pasada repetida no se vuelve a leer", g_cfg.live[893][3]);
     g_cfg.live[891][3] = 1; frame(true); g_cfg.live[891][3] = 0; check(s_redraw, "el boton pide la pasada", s_redraw); if (s_redraw) drawPass(L2); for (int i = 0; i < 4; i++) frame(true); peak = 0; if (!runUntilDone(60, peak)) { Log("MAL: el segundo no termino. %s", EstadioText().c_str()); return 1; } compare("sol_bajo", L2);
-    const double t0 = Now(); while (Now() - t0 < 22) frame(true); Log("  VRAM con la escena suelta %.0f MB (al empezar %.0f)", vram(), v0); check(vram() - v0 < 90, "memoria que queda ocupada (MB)", vram() - v0);
+    const double t0 = Now(); while (Now() - t0 < 22) frame(true); Log("  VRAM con la escena suelta %.0f MB (al empezar %.0f)", vram(), v0); I->ClearState(); for (auto*& c : g_def) { c->Release(); c = nullptr; } I->Flush(); frame(true); const float v1 = vram(); { IDXGIDevice3* dx = nullptr; if (SUCCEEDED(D->QueryInterface(__uuidof(IDXGIDevice3), (void**)&dx))) { dx->Trim(); dx->Release(); } } for (int i = 0; i < 30; i++) frame(true);
+    Log("  VRAM soltando las listas del juego de mentira %.0f MB, y vaciando lo que el controlador guarda para reusar %.0f MB", v1, vram()); check(vram() - v0 < 90, "memoria que queda ocupada de verdad (MB)", vram() - v0);
     UINT64 warn = 0; if (iq) { const UINT64 n = iq->GetNumStoredMessages(); for (UINT64 i = 0; i < n; i++) { SIZE_T l = 0; iq->GetMessage(i, nullptr, &l); std::vector<char> mb(l); auto* ms = (D3D11_MESSAGE*)mb.data(); if (SUCCEEDED(iq->GetMessage(i, ms, &l)) && ms->Severity <= D3D11_MESSAGE_SEVERITY_WARNING) { if (warn++ < 8) Log("  D3D11: %s", ms->pDescription); } } } check(warn == 0, "avisos de la capa de depuracion", (double)warn);
     Log(g_bad ? "%d COSAS MAL" : "TODO BIEN", g_bad); return g_bad ? 1 : 0;
 }
