@@ -1,0 +1,155 @@
+MSBuild version 18.13.1-1.26561.2+ed0dd0e9b for .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/CMakeLists.txt
+  buffer.c
+  hook.c
+  trampoline.c
+  hde64.c
+  Generating Code...
+  minhook.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\Release\minhook.lib
+  dxc: shader de rayos
+  dxc: filtro de la penumbra de los rayos
+  dxc: luz de ambiente con rayos
+  dxc: promedio de la luz de ambiente
+  dxc: segundo promedio de la luz de ambiente, con el cuadro anterior
+  dxc: el estadio en los rayos (sol)
+  dxc: el estadio en los rayos (luz)
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/CMakeLists.txt
+  Assembling D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\src\d3d11_exports.asm...
+  main.cpp
+  d3d11_proxy.cpp
+  config.cpp
+  hooks.cpp
+  overlay.cpp
+  siderui.cpp
+  lang.cpp
+  presets.cpp
+  catalog.cpp
+  grass.cpp
+  statecache.cpp
+  menutest.cpp
+  pruebacompleta.cpp
+  facegen.cpp
+  lash3d.cpp
+  inspect.cpp
+  ssss.cpp
+  headshadow.cpp
+  pitchwear.cpp
+  wind.cpp
+  Generating Code...
+  Compiling...
+  redes.cpp
+  banderin.cpp
+  banca.cpp
+  lod.cpp
+  lightmeter.cpp
+  gtao.cpp
+  ssgi.cpp
+  exedump.cpp
+  asyncshot.cpp
+  supershot.cpp
+  exepatch.cpp
+  camhook.cpp
+  filmtone.cpp
+  dof.cpp
+  skintex.cpp
+  soleditor.cpp
+  solibre.cpp
+  solgizmo.cpp
+  camnombre.cpp
+  debugvista.cpp
+  Generating Code...
+  Compiling...
+  revision.cpp
+  sudor.cpp
+  musculo.cpp
+  musculo_ui.cpp
+  personajes.cpp
+  fisico.cpp
+  codewatch.cpp
+  memwatch.cpp
+  skintone.cpp
+  glass.cpp
+  ring.cpp
+  cuerpo.cpp
+  manos.cpp
+  sunwatch.cpp
+  solreloj.cpp
+  grassdist.cpp
+  brazos.cpp
+  inflate.cpp
+  keyblock.cpp
+  expr.cpp
+  Generating Code...
+  Compiling...
+  exprbones.cpp
+  faceinject.cpp
+  facetess.cpp
+  arrugasjug.cpp
+  bocajug.cpp
+  tiempo.cpp
+  freecam.cpp
+  caras_hd.cpp
+  carapiel.cpp
+  caramalla.cpp
+  mouthmask.cpp
+  hairtan.cpp
+  hairown.cpp
+  hairsim.cpp
+  skinthk.cpp
+  skinbake.cpp
+  skinown.cpp
+  skinbake_core.cpp
+  gpumeter.cpp
+  gani.cpp
+  Generating Code...
+  Compiling...
+  panel.cpp
+  cmdlistguard.cpp
+  relwatch.cpp
+  cobertura.cpp
+  rastro.cpp
+  rastro_v4.cpp
+  publico.cpp
+  solluz.cpp
+  motorlink.cpp
+  menumouse.cpp
+  motorpage.cpp
+  motorgizmo.cpp
+  motorgrid.cpp
+  motorextra.cpp
+  motorsound.cpp
+  borderless.cpp
+  motorscene.cpp
+  motorvista.cpp
+  motorjug.cpp
+  motorpj.cpp
+  Generating Code...
+  Compiling...
+  motorlab.cpp
+  perfrec.cpp
+  tiron.cpp
+  menuvisual.cpp
+  repeticion.cpp
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\src\menuvisual.cpp(18,9): warning C4005: 'WIN32_LEAN_AND_MEAN': macro redefinition [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
+      D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\src\menuvisual.cpp(18,9):
+      'WIN32_LEAN_AND_MEAN' previously declared on the command line
+  
+  kits_hd.cpp
+  rtshadow.cpp
+  rtestadio.cpp
+  archivojuego.cpp
+  imgui.cpp
+  imgui_draw.cpp
+  imgui_tables.cpp
+  imgui_widgets.cpp
+  imgui_impl_dx11.cpp
+  imgui_impl_win32.cpp
+  DDSTextureLoader.cpp
+  ScreenGrab.cpp
+  WICTextureLoader.cpp
+  Generating Code...
+     Creating library D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/build/Release/d3d11.lib and object D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/build/Release/d3d11.exp
+tiron.obj : error LNK2019: unresolved external symbol "bool __cdecl fx::VramNow(double &,double &)" (?VramNow@fx@@YA_NAEAN0@Z) referenced in function "void __cdecl fx::TironPresent(unsigned __int64,unsigned __int64,unsigned __int64)" (?TironPresent@fx@@YAX_K00@Z) [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\Release\d3d11.dll : fatal error LNK1120: 1 unresolved externals [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build\PES21FX.vcxproj]
