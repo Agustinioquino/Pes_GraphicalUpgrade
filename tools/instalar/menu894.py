@@ -16,6 +16,8 @@ if any(l.startswith(b"slider = x894 |") for l in L):
     sys.exit("ya estaba: no se toca " + dst)
 i = una(L, b"choice = z800 |") + 1
 L[i:i] = [S[una(S, b"slider = x894 |")], S[una(S, b"choice = w894 |")]]
+i = una(L, b"choice = w137 |") + 1   # del hilo del pasto (PR 146): la raya recta donde empieza el desenfoque
+L[i:i] = [S[una(S, b"choice = w889 |")]]
 if any(l.startswith(b"x894 =") for l in S):   # el ini principal (los de idioma no llevan valores)
     a = una(S, b"; (24/12) PENUMBRA REAL"); z = una(S, b"w894 =") + 1; i = una(L, b"w891 =") + 1
     L[i:i] = S[a:z]

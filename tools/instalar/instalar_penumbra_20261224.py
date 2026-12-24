@@ -1,4 +1,4 @@
-"""Instala la penumbra real (fila 894): d3d11.dll / .map, siete shaders y tres ini.
+"""Instala la penumbra real (fila 894): d3d11.dll / .map, ocho shaders y tres ini.
 Uso: python instalar_penumbra_20261224.py <repo> <git.exe> <commit> <carpeta con d3d11.dll, .map y cache\\ de precompilar.py> <carpeta del juego> [--probar]
 No sigue si el juego esta abierto o si algo vivo no es lo del paquete anterior (22fa33aa, DLL 8A242598). Comprueba todo, guarda copia de seguridad y
 recien ahi escribe. En los ini solo se SUMAN valores. Para volver atras: copiar el respaldo encima."""
@@ -15,7 +15,7 @@ BASE = "22fa33aa"
 BK = os.path.join(G, "PES21FX", "backup_20261224_penumbra")
 VIVA = {"d3d11.dll": "8A242598", "d3d11.map": "525F8161"}
 SH = ["PES21FX/shaders/" + n for n in ("a748f426e9b978cc-ps_replace.txt", "b8a29991599380d3-ps_replace.txt", "d51409f5f8d54cbd-ps_replace.txt", "de643fcb8d6a6bea-ps_replace.txt",
-                                       "e9c13241d7bc9625-ps_replace.txt", "pes_headshadow.hlsli", "pes_rtshadow.hlsli")]
+                                       "e9c13241d7bc9625-ps_replace.txt", "b9d609bc416e6858-ps_replace.txt", "pes_headshadow.hlsli", "pes_rtshadow.hlsli")]
 GUIONES = ("menu894.py",)
 NUEVOS = {c + n for n in ("894",) for c in "xyzw"}
 INIS = ("PES21FX.ini", "PES21FX_menu_en.ini", "PES21FX_menu_pt.ini")
