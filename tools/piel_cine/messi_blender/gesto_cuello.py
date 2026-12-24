@@ -14,7 +14,7 @@ def _musculo(ang, y, r, ancho, corre=0.0):
     lin = np.radians(A0 + (A1 - A0) * t)
     pend = np.radians(A0 - A1) * r / (Y0 - Y1)
     d = (ang - lin) * r / np.sqrt(1 + pend**2) - corre
-    pu = np.clip((t + 0.02) / 0.6, 0, 1) * np.clip((1.10 - t) / 0.2, 0, 1)
+    pu = np.clip((t - 0.10) / 0.62, 0, 1) * np.clip((1.10 - t) / 0.2, 0, 1)          # arriba nace de a poco: antes dejaba un bulto debajo de la oreja
     pu = pu * pu * (3 - 2 * pu)
     return np.exp(-0.5 * (d / ancho) ** 2) * pu
 
@@ -49,7 +49,7 @@ def ceno(P, k=1.0):
         o[..., 0] -= s * 0.0016 * ad * ce * fu * k
         o[..., 2] += 0.0013 * (ad + 0.6 * me) * np.exp(-0.5 * (((y - 1.7145) / 0.0055) ** 2)) * ade * lib * k
         su = np.exp(-0.5 * ((s * x - 0.0064) / 0.0013) ** 2) * np.exp(-0.5 * (((y - 1.7215) / 0.0075) ** 2)) * ade      # los dos surcos parados del entrecejo
-        o[..., 2] -= 0.0011 * su * k * (1.15 if s < 0 else 0.85)
+        o[..., 2] -= 0.0008 * su * k * (1.15 if s < 0 else 0.85)
         me = np.exp(-0.5 * (((s * x - 0.036) / 0.0140) ** 2 + ((y - 1.6830) / 0.0080) ** 2)) * ade * lib                      # mejilla que sube y hace bolsa debajo del ojo
         o[..., 1] += 0.0017 * me * k
         o[..., 2] += 0.0012 * me * k
@@ -71,9 +71,17 @@ def campo(P, cuello=1.0, gesto=1.0, sol=0.0):
     f /= r[..., None]
     for s, k in ((1, 1.15), (-1, 0.9)):                    # el lado hacia donde mira se marca un poco mas
         a = np.arctan2(s * P[..., 0], P[..., 2] - (0.045 + np.clip(1.56 - P[..., 1], -0.05, 0.10) * 0.35))
-        m = _musculo(a, P[..., 1], r, 0.0075)
-        v = _musculo(a, P[..., 1], r, 0.0065, -0.016) + 0.7 * _musculo(a, P[..., 1], r, 0.008, 0.018)      # el surco de adelante y el de atras
+        m = _musculo(a, P[..., 1], r, 0.0095)
+        v = 0.7 * _musculo(a, P[..., 1], r, 0.0085, -0.018)      # solo el surco de adelante: con dos parecia un tubo retorcido
         o += f * ((0.0036 * m - 0.0021 * v) * k * cuello)[..., None]
+    # Agustin 24/12 18:21: "el cuello se ve un poco deforme en algunas vistas". El del juego es tan ancho como la mandibula: se angosta 7 % y se hunde debajo del hueso, asi se lee la quijada
+    ax, y_, z_ = np.abs(P[..., 0]), P[..., 1], P[..., 2]
+    hueso = 1.627 - 0.046 * np.clip((z_ - 0.055) / 0.090, -0.15, 1.1)
+    bajo = np.clip((hueso - 0.002 - y_) / 0.020, 0, 1)
+    bajo = bajo * bajo * (3 - 2 * bajo) * np.clip((y_ - 1.488) / 0.045, 0, 1) * np.clip((z_ + 0.03) / 0.03, 0, 1)
+    o[..., 0] -= 0.070 * P[..., 0] * bajo * np.clip(cuello * 1.8, 0, 1)
+    hu = np.exp(-0.5 * (((hueso - 0.013 - y_) / 0.0075) ** 2)) * np.clip((ax - 0.012) / 0.02, 0, 1) * np.clip((z_ - 0.035) / 0.03, 0, 1)
+    o -= f * (0.0026 * hu * np.clip(cuello * 1.8, 0, 1))[..., None]
     o += f * ((0.0040 * _bulto(P, NUEZ, (0.0085, 0.0095, 0.03)) - 0.0050 * _bulto(P, HUECO, (0.010, 0.010, 0.03))) * cuello)[..., None]
     # gesto: ninguna cara es pareja. Comisura izquierda un milimetro mas alta, ceja derecha mas baja, mandibula apenas corrida, entrecejo por el sol
     y = np.zeros(P.shape[:-1])
@@ -86,7 +94,7 @@ def campo(P, cuello=1.0, gesto=1.0, sol=0.0):
 
 
 # medido en la malla (cabeza inclinada hacia adelante): lobulo a 1.655, menton 1.58, quiebre del cuello con el pecho 1.52
-Y0, Y1, A0, A1 = 1.628, 1.492, 105.0, 10.0       # altura y angulo (0 = adelante) de las dos puntas del musculo
+Y0, Y1, A0, A1 = 1.650, 1.492, 104.0, 12.0       # altura y angulo (0 = adelante) de las dos puntas del musculo
 NUEZ, HUECO = (0.0, 1.547, 0.108), (0.0, 1.488, 0.106)
 
 

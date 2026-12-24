@@ -6,9 +6,11 @@ import heapq
 import numpy as np
 
 # tipo, ancho, alto, fondo (mm), alto de la punta (mm), cuspides, giro propio (grados), corrimiento hacia adelante (mm). Los giros y corrimientos chicos evitan la dentadura de catalogo
-ARRIBA = [("i", 8.5, 10.4, 7.0, 0.25, 1, 2.0, 0.0), ("i", 6.6, 9.1, 6.0, 0.45, 1, -4.0, -0.5), ("c", 7.6, 10.0, 8.0, 1.5, 1, 5.0, 0.35), ("p", 7.1, 8.5, 9.0, 1.5, 1, 1.0, 0.0),
-          ("p", 6.8, 8.2, 9.0, 1.1, 1, -2.0, 0.0), ("m", 10.0, 7.5, 11.0, 1.0, 2, 0.0, 0.0), ("m", 9.2, 7.0, 11.0, 0.8, 2, 0.0, 0.0)]
-ABAJO = [("i", 5.2, 8.9, 6.0, 0.12, 1, -3.0, 0.15), ("i", 5.7, 9.2, 6.5, 0.18, 1, 4.0, -0.25), ("c", 6.9, 10.6, 7.7, 1.5, 1, -4.0, 0.3), ("p", 7.0, 8.5, 7.7, 1.4, 1, 2.0, 0.0),
+# Los de Messi, medidos en las fotos que paso Agustin (24/12 18:15 a 18:17; boca de ~66 mm de punta a punta): paletas anchas y casi cuadradas (9.3 mm) de borde recto, laterales de poco mas de la
+# mitad (5.8), colmillos chicos y sin punta marcada, todos casi a la misma altura y pegados; se ven hasta el segundo premolar. Abajo cuatro incisivos parecidos y uno apenas corrido. Casi sin encia
+ARRIBA = [("i", 9.2, 9.9, 7.2, 0.12, 1, 1.5, 0.0), ("i", 6.1, 9.0, 6.0, 0.22, 1, -3.0, -0.25), ("c", 7.0, 9.3, 7.8, 0.75, 1, 4.0, 0.25), ("p", 6.8, 8.6, 9.0, 0.95, 1, 1.0, 0.0),
+          ("p", 6.7, 8.2, 9.0, 0.85, 1, -2.0, 0.0), ("m", 10.0, 7.5, 11.0, 0.9, 2, 0.0, 0.0), ("m", 9.2, 7.0, 11.0, 0.8, 2, 0.0, 0.0)]
+ABAJO = [("i", 5.6, 8.8, 6.0, 0.10, 1, -3.0, 0.20), ("i", 6.0, 9.0, 6.4, 0.14, 1, 5.0, -0.35), ("c", 6.8, 9.8, 7.6, 0.9, 1, -4.0, 0.25), ("p", 7.0, 8.5, 7.7, 1.1, 1, 2.0, 0.0),
          ("p", 7.0, 8.0, 8.0, 1.0, 1, 0.0, 0.0), ("m", 10.8, 7.5, 10.5, 0.9, 2, 0.0, 0.0), ("m", 10.2, 7.0, 10.0, 0.8, 2, 0.0, 0.0)]
 
 
@@ -58,11 +60,11 @@ def corona(d, g, nh=90, na=128):
     a = np.linspace(0, 2 * np.pi, na, endpoint=False)
     hh = h.clip(0, 1)[:, None]
     dist = 1.0 + 0.0 * a
-    ancho = W / 2 * (0.76 + 0.24 * _s(hh / 0.72))                                    # cuello angosto, contacto a tres cuartos
-    redondo = {"i": 0.21, "c": 0.32, "p": 0.26, "m": 0.10}[tipo]
-    ancho = ancho * (1 - redondo * ((hh - 0.80) / 0.20).clip(0, 1) ** 2.4)
+    ancho = W / 2 * (({"i": 0.86, "c": 0.84}.get(tipo, 0.82)) + {"i": 0.14, "c": 0.16}.get(tipo, 0.18) * _s(hh / 0.50))      # contacto largo, desde media corona: asi no queda triangulo entre dientes
+    redondo = {"i": 0.13, "c": 0.24, "p": 0.24, "m": 0.10}[tipo]
+    ancho = ancho * (1 - redondo * ((hh - 0.84) / 0.16).clip(0, 1) ** 2.6)
     ca, sa = np.cos(a)[None], np.sin(a)[None]
-    ex = 2 / (2.7 if tipo in "im" else 2.3)
+    ex = 2 / (3.1 if tipo in "im" else 2.5)
     m = ancho * np.sign(ca) * np.abs(ca) ** ex * dist
     if tipo == "i":                                                                     # el angulo de afuera es mas redondo que el del medio
         m = m - 0.05 * W * (m > 0) * ((hh - 0.75) / 0.25).clip(0, 1) ** 2 * (m / (W / 2)) ** 2
@@ -114,7 +116,7 @@ def dentadura(lado, z0, ancho, fondo, y0, curva, semilla=3):
             P[:, 2] -= np.tan(inc) * P[:, 1]
             p, t, n = A.en(np.array(q * c))
             corre = d[7] + g.normal(0, 0.12) - d[3] * {"i": 0.36, "c": 0.42, "p": 0.40, "m": 0.40}[d[0]]
-            alto = y0 * 1000 + lado * curva * (c / 40.0) ** 2 + lado * (0.55 if (d[0] == "i" and i == 1 and lado > 0) else 0.0) + g.normal(0, 0.10)
+            alto = y0 * 1000 + lado * curva * (c / 40.0) ** 2 + lado * (0.45 if (d[0] == "i" and i == 1 and lado > 0) else 0.0) + g.normal(0, 0.10)
             X = np.stack([p[0] + P[:, 0] * t[0] + (P[:, 2] + corre) * n[0], alto + lado * P[:, 1], p[1] + P[:, 0] * t[1] + (P[:, 2] + corre) * n[1]], 1) / 1000
             F = _tira(h.shape[0], h.shape[1], True)
             N = normales(X, F)
@@ -131,7 +133,7 @@ def dentadura(lado, z0, ancho, fondo, y0, curva, semilla=3):
     u = ((s - cs[k]) / (cw[k] / 2)).clip(-1.2, 1.2)
     base = np.interp(s, cs, ca)
     alto = np.interp(s, cs, ch) * 0.96
-    borde = alto - (alto * 0.46) * np.abs(u) ** 2.6                                      # la papila llega a media corona
+    borde = alto - (alto * 0.30) * np.abs(u.clip(-1, 1)) ** 3.0                           # papila corta, tapada por el contacto largo
     v = np.r_[np.linspace(0, 1, 26), np.linspace(1, 14, 50)[1:]]                        # mm desde el borde; el primer milimetro es el rodete
     y = borde[:, None] + (v[None] - 0.0)
     p, t, n = A.en(s)
@@ -160,6 +162,51 @@ def bulto(c, r, semilla=0, nudos=0.0, abierto=None):
     if abierto is not None:
         F = F[(P[F, 2] < abierto).all(1)]
     return P.astype(np.float32), F, np.stack([a / np.pi, b / 6.2832], -1).reshape(-1, 2).astype(np.float32)
+
+
+def saco(V, F, n=192):
+    """forro de la boca: nace en el borde de adentro de los labios (el agujero de la malla de la cara), pasa por delante de la encia y va a la garganta. Asi no queda
+    ningun borde suelto en las comisuras (Agustin 24/12 18:13: "pedazos de poligonos mezclados")"""
+    V = V.astype(np.float64)
+    _, uno, inv = np.unique(np.round(V / 2e-5).astype(int), axis=0, return_index=True, return_inverse=True)
+    G = inv.ravel()[F]
+    P = V[uno]
+    e = np.concatenate([G[:, [0, 1]], G[:, [1, 2]], G[:, [2, 0]]])
+    u, c = np.unique(np.sort(e, 1), axis=0, return_counts=True)
+    b = u[c == 1]
+    b = b[(P[b][:, :, 1] > 1.59).all(1) & (P[b][:, :, 1] < 1.67).all(1) & (np.abs(P[b][:, :, 0]) < 0.045).all(1)]
+    vec = {}
+    for q, r in b:
+        vec.setdefault(q, []).append(r)
+        vec.setdefault(r, []).append(q)
+    a = max(vec, key=lambda k: P[k, 0])
+    orden, ant = [a], None
+    while True:
+        s = [k for k in vec[orden[-1]] if k != ant]
+        ant = orden[-1]
+        if s[0] == a or len(orden) > 400:
+            break
+        orden.append(s[0])
+    L = P[orden + [a]]
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]
+    L = np.stack([np.interp(np.linspace(0, s[-1], n, endpoint=False), s, L[:, k]) for k in range(3)], 1)
+    cen = np.array([0.0008, L[:, 1].mean()])
+    d = L[:, :2] - cen
+    an = np.arctan2(d[:, 1] / 0.017, d[:, 0] / 0.027)
+    t = np.linspace(0, 1, 60)
+    aros = []
+    for k in t:
+        w = _s(k / 0.16)                                             # primero se abre (surco entre labio y encia), despues va para atras y al final se cierra
+        cie = 1 - 0.93 * _s((k - 0.62) / 0.38)
+        z = np.where(k < 0.16, 0, 1) * (0.075 * _s((k - 0.10) / 0.90)) + 0.004 * w
+        E = np.stack([cen[0] + 0.0365 * cie * np.cos(an), cen[1] - 0.002 + 0.0300 * cie * np.sin(an)], 1)
+        aros.append(np.c_[L[:, :2] + (E - L[:, :2]) * w, L[:, 2] * (1 - _s((k - 0.05) / 0.4)) + 0.1450 * _s((k - 0.05) / 0.4) - z])
+    X = np.array(aros)
+    f = _tira(60, n, True)
+    N = normales(X.reshape(-1, 3), f)
+    if ((X.reshape(-1, 3) - np.array([cen[0], cen[1], 0.11])) * N)[60 * n // 3: 60 * n // 2].sum() > 0:           # mira hacia adentro
+        f = f[:, ::-1]
+    return X.reshape(-1, 3).astype(np.float32), f, np.stack([np.repeat(t, n), np.tile(np.linspace(0, 1, n), 60)], 1).astype(np.float32)
 
 
 # ------------------------------------------------------------------ la cara con la boca abierta
@@ -191,8 +238,9 @@ def girar(P, grados):
     return EJE + np.stack([q[..., 0], q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a), q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)], -1)
 
 
-def sonrisa(V, F, abre=3.2, risa=1.45):
-    """cuanto se mueve cada punto de la piel: mandibula que gira, comisuras afuera y arriba, labio de arriba que sube y se estira, mejilla que empuja"""
+def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
+    """cuanto se mueve cada punto de la piel: mandibula que gira, comisuras afuera y arriba, labio de arriba que sube y se estira, mejilla que empuja. enojo: labios que se
+    corren y dejan los dientes a la vista (elevador del labio, risorio y depresor), nariz fruncida, surco hondo y mandibula apretada"""
     V = V.astype(np.float64)
     _, uno, inv = np.unique(np.round(V / 2e-5).astype(int), axis=0, return_index=True, return_inverse=True)
     inv = inv.ravel()
@@ -228,12 +276,30 @@ def sonrisa(V, F, abre=3.2, risa=1.45):
     la = np.exp(-(((P[:, 1] - 1.6400) / 0.0085) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 4)) * (1 - man) * (P[:, 2] > 0.135)
     o += la[:, None] * np.array([0, 0.0058, -0.0022]) * risa                              # sube el labio de arriba y se aplana contra los dientes
     lb = np.exp(-(((P[:, 1] - 1.6280) / 0.0080) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 4)) * man * (P[:, 2] > 0.135)
-    o += lb[:, None] * np.array([0, -0.0010, -0.0016]) * risa
+    o += lb[:, None] * np.array([0, -0.0040, -0.0016]) * risa                              # el de abajo baja y muestra los dientes de abajo
+    if enojo:
+        x, y = np.abs(P[:, 0]), P[:, 1]
+        fr = _s((P[:, 2] - 0.118) / 0.022)
+        cuad = np.exp(-((x / 0.0265) ** 6))                                                # boca cuadrada: sube y baja parejo hasta cerca de las comisuras
+        o[:, 1] += enojo * 0.0070 * np.exp(-(((y - 1.6385) / 0.0085) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
+        o[:, 2] += enojo * 0.0010 * np.exp(-(((y - 1.6440) / 0.0060) ** 2)) * cuad * (1 - man) * fr
+        o[:, 1] -= enojo * 0.0095 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
+        o[:, 2] -= enojo * 0.0012 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
+        for s, k in ((1, 1.05), (-1, 0.95)):                                                 # un lado tira mas que el otro
+            d = lambda c, r: np.exp(-((np.linalg.norm(P - np.array([s * c[0], c[1], c[2]]), axis=1) / r) ** 2)) * k * enojo  # noqa: E731
+            o += d((0.0262, 1.6318, 0.1500), 0.0150)[:, None] * np.array([s * 0.0085, -0.0006, -0.0052])
+            o += d((0.0160, 1.6680, 0.1720), 0.0085)[:, None] * np.array([s * 0.0012, 0.0012, -0.0004])       # ala de la nariz
+            o += d((0.0330, 1.6680, 0.1480), 0.0150)[:, None] * np.array([s * 0.0014, 0.0030, 0.0032])       # mejilla que se junta debajo del ojo
+            o += d((0.0600, 1.6260, 0.0760), 0.0170)[:, None] * np.array([s * 0.0030, 0.0, 0.0006])          # masetero
+            a, b = np.array([s * 0.0185, 1.6700, 0.1660]), np.array([s * 0.0360, 1.6270, 0.1440])
+            t = (((P - a) @ (b - a)) / ((b - a) @ (b - a))).clip(0, 1)
+            ds = np.linalg.norm(P - (a + t[:, None] * (b - a)), axis=1)
+            o[:, 2] -= 0.0030 * np.exp(-((ds / 0.0030) ** 2)) * np.sin(np.pi * (0.18 + 0.72 * t)) * k * enojo
     fino = np.exp(-((boca / 0.010) ** 2)) * (P[:, 2] > 0.135)
     o[:, 0] += 0.05 * P[:, 0] * fino * risa
     e = E[zona[E].all(1)]                                                                  # se empareja entre vecinos: sin esto quedaban pellizcos en las comisuras. No cruza de un labio al otro
     n = np.maximum(np.bincount(e.ravel(), minlength=len(P)), 1)[:, None]
-    for _ in range(45):
+    for _ in range(25 if enojo else 45):
         q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
         o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
     return o[inv].astype(np.float32)

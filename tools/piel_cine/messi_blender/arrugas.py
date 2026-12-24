@@ -1,5 +1,6 @@
 # RENDER META DE MESSI (24/12 tc7k1c): lineas de la cara y del cuello, pecas y manchas de sol, puestas a mano mirando fotos reales del 2026 (la textura del juego no las trae).
 # python3 arrugas.py <datos con messi.npz> -> arrugas.png (altura: 0.5 = nada, 0 a 1 = 2 mm) y pecas.png (color que multiplica)
+# con "enojo" al final escribe solo arrugas_enojo.png al lado de este archivo: lo que se suma cuando frunce toda la cara (musculos: corrugador, procero, elevador del labio, platisma)
 import os
 import sys
 
@@ -37,6 +38,34 @@ def linea(pts, hondo, ancho, corta=0.0, labio=0.35, sem=0):
     H[m] += (-hondo * np.exp(-((d / ancho) ** 2)) + hondo * labio * np.exp(-(((d - 2.1 * ancho) / (1.2 * ancho)) ** 2))) * fu[i]
 
 
+if sys.argv[-1] == "enojo":
+    for L, q in ((-1, 0.9), (1, 1.1)):
+        linea([(L * 0.0065, 1.7080), (L * 0.0082, 1.7160), (L * 0.0085, 1.7240), (L * 0.0058, 1.7330)], 0.50e-3 * q, 0.0017, 0.0, 0.5, sem=120 + L)          # entrecejo, dos surcos hondos
+        linea([(L * 0.0145, 1.7170), (L * 0.0165, 1.7245), (L * 0.0150, 1.7315)], 0.24e-3 * q, 0.0013, 0.2, 0.5, sem=124 + L)
+        for k in range(4):                                                                                     # costado de la nariz
+            linea([(L * (0.0045 + 0.0004 * k), 1.6985 - 0.0042 * k), (L * 0.0095, 1.6965 - 0.0046 * k), (L * 0.0145, 1.6915 - 0.0048 * k)], (0.34 - 0.05 * k) * 1e-3 * q, 0.0008, 0.3, 0.5, sem=130 + k + 9 * L)
+        linea([(L * 0.0165, 1.6975), (L * 0.024, 1.6905), (L * 0.034, 1.6880), (L * 0.045, 1.6925)], 0.42e-3 * q, 0.0011, 0.2, 0.5, sem=150 + L)              # bolsa del ojo
+        linea([(L * 0.0180, 1.6930), (L * 0.026, 1.6850), (L * 0.037, 1.6825)], 0.32e-3 * q, 0.0011, 0.2, 0.5, sem=152 + L)
+        for k, (g_, h) in enumerate(((38, 0.24), (20, 0.34), (2, 0.38), (-16, 0.32), (-34, 0.24), (-50, 0.16))):                                              # patas de gallo
+            t_ = np.radians(g_ + 3 * L)
+            linea([(L * 0.0465, 1.7010 + 0.0040 * np.sin(t_)), (L * (0.0465 + 0.011 * np.cos(t_)), 1.7010 + 0.013 * np.sin(t_)), (L * (0.0465 + 0.021 * np.cos(t_)), 1.7000 + 0.023 * np.sin(t_))], h * 1e-3 * q, 0.0007, 0.3, 0.5, sem=160 + k + 7 * L)
+        linea([(L * 0.0170, 1.6705), (L * 0.0255, 1.6600), (L * 0.0320, 1.6450), (L * 0.0345, 1.6270)], 1.00e-3 * q, 0.0017, 0.0, 0.6, sem=180 + L)              # de la nariz a la boca
+        linea([(L * 0.0230, 1.6680), (L * 0.0330, 1.6560), (L * 0.0390, 1.6400), (L * 0.0400, 1.6240)], 0.45e-3 * q, 0.0014, 0.2, 0.5, sem=184 + L)              # segundo pliegue, en la mejilla
+        linea([(L * 0.0300, 1.6240), (L * 0.0290, 1.6140), (L * 0.0265, 1.6050)], 0.50e-3 * q, 0.0014, 0.2, 0.5, sem=188 + L)                                      # de la comisura al menton
+        for k in range(4):                                                                                     # tendones del cuello (platisma), parados
+            xa = 0.010 + 0.011 * k
+            linea([(L * xa * 0.9, 1.578), (L * xa * 1.05, 1.548), (L * xa * 1.25, 1.515)], -0.55e-3 * q, 0.0024, 0.2, 0.4, sem=200 + k + 5 * L)
+    for k, (yy, h) in enumerate(((1.7065, 0.55), (1.7100, 0.45), (1.7030, 0.35))):                              # raiz de la nariz, atravesadas
+        linea([(-0.0085, yy + 0.0008), (0.0, yy - 0.0008), (0.0085, yy + 0.0008)], h * 1e-3, 0.0008, 0.1, 0.5, sem=210 + k)
+    for k, (yy, h) in enumerate(((1.7335, 0.22), (1.7405, 0.26), (1.7480, 0.24), (1.7560, 0.16))):
+        linea([(-0.040, yy - 0.004), (-0.020, yy + 0.0002), (0.0, yy - 0.0032), (0.020, yy + 0.0002), (0.040, yy - 0.004)], h * 1e-3, 0.0009, 0.5, sem=k)
+    m = vale & (P[..., 2] > 0.10) & (np.abs(P[..., 0]) < 0.022) & (np.abs(P[..., 1] - 1.6060) < 0.012)          # menton con hoyitos
+    b = np.exp(-(((P[..., 0] / 0.013) ** 2 + ((P[..., 1] - 1.6060) / 0.0075) ** 2)))
+    c = np.stack([g.uniform(-0.018, 0.018, 70), g.uniform(1.596, 1.617, 70)], 1)
+    d = cKDTree(c).query(P[m][:, :2])[0]
+    H[m] -= (0.45e-3 * np.exp(-((d / 0.0013) ** 2)) * b[m]).astype(np.float32)
+    Image.fromarray((np.clip(H / 4e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_enojo.png"))      # 0 a 1 = 4 mm
+    sys.exit()
 for k, (yy, h) in enumerate(((1.7335, 0.10), (1.7405, 0.17), (1.7480, 0.19), (1.7560, 0.12))):          # frente
     linea([(-0.040, yy - 0.004), (-0.022, yy + 0.0012), (0.0, yy - 0.0012), (0.022, yy + 0.0012), (0.040, yy - 0.004)], h * 1e-3, 0.0008, 0.8, sem=k)
 for L in (-1, 1):

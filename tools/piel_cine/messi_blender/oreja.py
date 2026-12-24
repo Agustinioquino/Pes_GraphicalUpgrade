@@ -75,15 +75,28 @@ def relieve(V, F, N, fuerza=1.0, vueltas=26):
         mira = np.clip((lado * n[:, 0] - 0.05) / 0.35, 0, 1)      # solo la cara de afuera; atras no se toca
         h = np.zeros(len(P))
         for c, alto, an, p0, p1 in ((ANTIHELIX, 2.5, 1.75, 0.10, 1.0), (CRUS_ARRIBA, 1.7, 2.1, 1.0, 0.25), (CRUS_ADELANTE, 2.0, 1.45, 1.0, 0.45), (ANTITRAGO, 1.3, 1.6, 1.0, 1.0),
-                                    (CANAL, -1.7, 1.5, 0.15, 0.7), (FOSA, -1.5, 1.7, 0.9, 0.9), (CONCHA, -1.8, 3.6, 1.0, 1.0), (CYMBA, -1.2, 1.9, 1.0, 1.0)):
+                                    (CANAL, -1.0, 2.0, 0.15, 0.7), (FOSA, -1.5, 1.7, 0.9, 0.9), (CONCHA, -1.8, 3.6, 1.0, 1.0), (CYMBA, -1.2, 1.9, 1.0, 1.0)):
             d, t = _dist(q, c)
             g = alto * np.exp(-0.5 * (d / an) ** 2) * np.interp(t, (0, 0.25, 0.75, 1), (p0, 1, 1, p1))
             h = np.maximum(h, g) if alto > 0 else h
             h = h + (g if alto < 0 else 0)
         h *= np.clip(db / 2.6, 0, 1) * den * zona * mira * fu * fuerza
         P = P + h[:, None] * 1e-3 * (0.75 * np.array([lado, 0, 0]) + 0.25 * n)
-        P = _alisar(P, e, w * 0.6, 4)
-        toca = np.maximum(toca, w)
+        P = _alisar(P, e, w * 0.7, 10)
+        # donde la oreja se pega a la cara (Agustin 24/12 18:24: "esta parte de la oreja se ve rara"): la malla trae un filo y una muesca en punta que brillaba como una astilla.
+        # Se funde con la mejilla y se le pone el trago, el botoncito que tapa el canal
+        b = lambda c, r_: np.exp(-0.5 * (((P[:, 1:] - np.array(c)) / np.array(r_)) ** 2).sum(1)) * (lado * P[:, 0] > 0.058)  # noqa: E731
+        une = np.clip(1.25 * b((1.6640, 0.0790), (0.0075, 0.0050)) + 1.0 * b((1.6820, 0.0790), (0.0120, 0.0045)) + 0.8 * b((1.7010, 0.0780), (0.0060, 0.0060)), 0, 1)
+        for _ in range(26):
+            s = np.stack([np.bincount(e[:, 0], P[e[:, 1], q_], len(P)) + np.bincount(e[:, 1], P[e[:, 0], q_], len(P)) for q_ in range(3)], -1)
+            P = P + (une * 0.5)[:, None] * (s / np.maximum(np.bincount(e.ravel(), minlength=len(P)), 1)[:, None] - P)
+        tr = b((1.6765, 0.0745), (0.0036, 0.0030)) * fu
+        P = P + tr[:, None] * np.array([lado * 0.0022, 0, -0.0026])
+        P = _alisar(P, e, np.clip(une + tr, 0, 1) * 0.6, 6)
+        q = np.stack([(P[:, 2] - 0.005) * 1000 + corre, (1.745 - P[:, 1]) * 1000 - corre * 0.6], -1)          # un poco mas pegada a la cabeza, como en sus fotos de perfil
+        ce = np.where(_dentro(q, BORDE), 1.0, 1 - _dist(q, BORDE)[0] / 12.0).clip(0, 1) * np.clip((lado * P[:, 0] - 0.050) / 0.010, 0, 1)
+        P[:, 0] -= lado * 0.0032 * np.clip((0.076 - P[:, 2]) / 0.034, 0, 1.1) * ce * ce * (3 - 2 * ce)
+        toca = np.maximum(toca, np.maximum(w, une))
     n = normal(P) * signo
     t = np.clip(toca[k] * 1.5, 0, 1)[:, None]
     M = N * (1 - t) + n[k] * t
