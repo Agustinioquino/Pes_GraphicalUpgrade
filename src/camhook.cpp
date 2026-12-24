@@ -140,13 +140,34 @@ static std::string EngineAAPsSummary() {
     return o.empty() ? std::string("ninguno") : o;
 }
 static std::atomic<int> s_aaW{0}, s_aaH{0}; static std::atomic<int> g_vcAaCancel{0}, g_vcAaFail{0};
+// (24/12 tc7k1c, Agustin: "dlaa puede ser?") el DLAA pide cuanto corre el juego la imagen en cada cuadro. Leido del exe: FUN_1416ab500
+// (GrPluginAntiAliasingPreprocess) usa Halton 2 y 3 con 8 pasos, (h - 0.5) x vista+0x6a0, y FUN_141689170 lo guarda en vista +0x58c /
+// +0x590. Solo se lee y se anota: los ultimos 8 cuadros y la fuerza, en el resumen de 30 s
+static std::mutex s_jitMx; static float s_jit[8][2] = {}; static float s_jitK = 0.0f; static unsigned s_jitN = 0;
+static bool ReadJitter(void* view, float j[2], float* k) {
+    __try {
+        if (!view) return false;
+        j[0] = *(volatile float*)((char*)view + 0x58c); j[1] = *(volatile float*)((char*)view + 0x590); *k = *(volatile float*)((char*)view + 0x6a0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static void NoteJitter(void* view) {
+    float j[2], k; if (!ReadJitter(view, j, &k)) return;
+    std::lock_guard<std::mutex> lk(s_jitMx); s_jit[s_jitN % 8][0] = j[0]; s_jit[s_jitN % 8][1] = j[1]; s_jitK = k; s_jitN++;
+}
+static std::string JitterSummary() {
+    std::lock_guard<std::mutex> lk(s_jitMx); if (s_jitN < 8) return "sin datos";
+    std::string o; char t[48];
+    for (unsigned i = 0; i < 8; i++) { const float* v = s_jit[(s_jitN + i) % 8]; snprintf(t, sizeof t, " (%.3f, %.3f)", v[0], v[1]); o += t; }
+    snprintf(t, sizeof t, " | fuerza %.3f", s_jitK); return o + t;
+}
 static uintptr_t __fastcall hk_AA(void* self, void* a2, void* a3, void* view) {
     unsigned fl = 0; int w = 0, h = 0;
     s_aaCalls++;
     if (!s_aaTid.load()) s_aaTid = GetCurrentThreadId();
     if (MenuViewCamMoving()) { if (CancelView(view)) { g_vcAaCancel.fetch_add(1); static std::atomic<int> n{0}; if (n.fetch_add(1) < 3) Log("camara del motor: camara del visor movida con el mouse: el TAA del juego descarta la historia mientras se mueve"); } else g_vcAaFail.fetch_add(1); }
     if (ReadView(view, &fl, &w, &h)) {
-        s_aaW = w; s_aaH = h;
+        s_aaW = w; s_aaH = h; NoteJitter(view);
         if (fl & 0x80) {
             int f = PresentNo();
             s_aaResetFrame = f; s_aaResets++;
@@ -261,6 +282,7 @@ void CamHookPresent() {
         g_cutUse[0].load(), g_cutUse[1].load(), g_cutUse[2].load(), UseCuts() ? "" : " (x161 = 0: no se usan)",
         pos[0], pos[1], pos[2], tgt[0], tgt[1], tgt[2], have ? "" : " (sin datos)");
     Log("camara del motor (30 s): PS que dibujo el TAA del juego: %s", EngineAAPsSummary().c_str());
+    Log("camara del motor (30 s): corrimiento del TAA en los ultimos 8 cuadros:%s", JitterSummary().c_str());
     { const int nc = g_vcAaCancel.exchange(0), nf = g_vcAaFail.exchange(0); if (nc || nf || MenuViewCamLive()) Log("camara del motor (30 s): camara a mano del visor: TAA cancelado %d veces mientras se movia (%d sin camara de vista)", nc, nf); }
     s_t = t; s_c0 = s_cuts.load(); s_a0 = s_aaResets.load(); s_ap0 = s_applies.load(); s_aac0 = s_aaCalls.load(); s_f0 = now; s_maxStreak = 0;
 }
