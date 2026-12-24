@@ -1919,8 +1919,8 @@ void main(
     }
   }
   // (24/12 u0pb22, Agustin: "abajo del todo ... sigue faltando pasto") el desenfoque de esa oclusion lee fuera de la pantalla en el borde: las
-  // ultimas 10 filas salian 5, 13 y 22 % mas claras (medido en 11 fotos suyas) y el pasto quedaba plano. Ahi se lee 11 px hacia adentro
-  { float2 mO = 11.0 * g_psSystem.m_renderBuffer.zw; r0.xy = clamp(r0.xy, mO, 1.0 - mO); }
+  // ultimas 10 filas salian 5, 13 y 22 % mas claras (medido en 11 fotos suyas) y el pasto quedaba plano. Ahi se lee en espejo desde 11 px del borde (sin linea)
+  { float2 mO = 11.0 * g_psSystem.m_renderBuffer.zw; r0.xy = r0.xy + 2.0 * (max(mO - r0.xy, 0.0) - max(r0.xy - (1.0 - mO), 0.0)); }
   r0.x = inOcclusion.Sample(g_samplerLinear_Clamp_s, r0.xy).x;
   // === PES21 (03/12 sg9jj5) 613 OCLUSION AMBIENTAL NUEVA. Agustin (capturas 12:19-12:26 con cada opcion apagada): "parece que muchas
   // funciones no hacen nada, hay que rehacer la oclusion ambiental", "habria que re hacer la oclusion del juego". Medido en sus capturas:
