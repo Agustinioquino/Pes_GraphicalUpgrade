@@ -15,7 +15,6 @@
 //     hicimos y pruebas por tema"): la camara quieta donde se ve cada tema; como esta, con todas las tarjetas del tema apagadas (si la imagen no
 //     cambia, el tema NO HACE NADA y se dice), cada vista de depuracion con su leyenda medida, y al final otra vez como estaba (tiene que volver).
 // Salida en diagnostico\movimiento_FECHA\: RESUMEN.txt, paso_NN.txt (uno por paso), sonda.csv (un renglon por cuadro), rarezas.txt, fotos\.
-bool ExprHeadNow(const void* node, float c[3], float fw[3], float up[3], double* age);   // exprbones.cpp
 void KeyInjectReads(unsigned out[4]); void KeyInjectRescan();   // keyblock.cpp
 
 struct MovSet { int i, c; float v; };
@@ -39,7 +38,7 @@ struct MovState {
     std::vector<MovSeg> seg; std::vector<MovRes> res; std::vector<MovWho> who; int left = 0;
     std::vector<MovF> plan; std::vector<float> ref[2], ref2, prev; float errC[3][2] = {}; int latC[3][2] = {};
     RtStatus rt; unsigned dc0[kDcN] = {}, rd0[4] = {}; float eye0[3] = {}, move = 0, turn = 0; int grabbed = 100; std::vector<float> recent;
-    std::string askWho; bool askOnly = false; int askWait = 0; int hold = 0; bool wide = false; double pauseT = 0; std::vector<std::pair<const void*, std::array<int, 23>>> link;   // jugador pedido desde el panel: parte del nombre o id de la cara
+    std::string askWho; bool askOnly = false; int askWait = 0; int hold = 0; bool wide = false; int faceOwn = -1; float angV = 0, angW = 0; double pauseT = 0;   // jugador pedido desde el panel: parte del nombre o id de la cara
     std::string csv, rare, keyTxt; int nRare = 0, nRarePh = 0, rareF = -1000; bool keyMoved = false; long long logOff = 0;
 };
 static MovState s_mv;
@@ -175,18 +174,10 @@ static std::string MovFaceOf(const FaceItem* L, int n, const float* c) {
 }
 // (24/12, Agustin: "veo que todavia tiene problemas para seguir caras") LA CABEZA GUARDADA PUEDE SER VIEJA: el juego no anima a los que no se ven, y el
 // jugador siguio corriendo hasta la pausa; la camara iba a donde habia estado. El visor de la repeticion si sabe donde esta cada uno ahora (1..22).
-// MovLink anota, con cabezas del momento, que numero del visor es cada personaje; MovAim da la cara solo si es de ahora, y si no el lugar
-static void MovLink() {
-    FaceItem L[64]; const int n = ExprFaceList(L, 64, true); float p[23][3]; bool ok[23] = {}; for (int i = 1; i < 23; i++) ok[i] = ReplayCamPos(i, p[i]);
-    for (int k = 0; k < n; k++) { if (L[k].age > 0.05f) continue; int b = -1; float bd = 9.0f, b2 = 9.0f;
-        for (int i = 1; i < 23; i++) if (ok[i]) { const float d = hypotf(p[i][0] - L[k].c[0], p[i][2] - L[k].c[2]); if (d < bd) { b2 = bd; bd = d; b = i; } else b2 = std::min(b2, d); }
-        if (b < 0 || bd > 0.9f || b2 < bd + 0.5f) continue;   // con otro pegado no se sabe cual es
-        auto it = std::find_if(s_mv.link.begin(), s_mv.link.end(), [&](const auto& e) { return e.first == L[k].node; });
-        if (it == s_mv.link.end()) { s_mv.link.push_back({ L[k].node, {} }); it = s_mv.link.end() - 1; } it->second[b]++; } }
-static int MovIdx(const void* node) { for (auto& e : s_mv.link) if (e.first == node) { int b = 0; for (int i = 1; i < 23; i++) if (e.second[i] > e.second[b]) b = i; return b > 0 && e.second[b] >= 5 ? b : -1; } return -1; }
+// HeadVisorTick (exprbones.cpp) anota que numero del visor es cada personaje; MovAim da la cara solo si es de ahora, y si no el lugar
 static float s_aimOff = -1.0f;   // a cuanto del jugador estaba la cabeza guardada (m), para el registro
 static int MovAim(int who) {   // 1 la cara de ahora, 0 solo el lugar del jugador, -1 nada
-    MovWho& w = s_mv.who[who]; if (const int ix = MovIdx(w.f.node); ix > 0) w.idx = ix;
+    MovWho& w = s_mv.who[who]; if (const int ix = HeadVisor(w.f.node); ix > 0) w.idx = ix;
     float c[3], fw[3], up[3], tp[3]; double age = 1e9; const bool has = ExprHeadNow(w.f.node, c, fw, up, &age) && FinitePt(c) && Len3(fw) > 0.5f, at = w.idx > 0 && ReplayCamPos(w.idx, tp) && FinitePt(tp);
     s_aimOff = has && at ? hypotf(c[0] - tp[0], c[2] - tp[2]) : -1.0f; s_sub.lock = w.f.node; const bool now = has && (age < 0.3 || Now() - age >= s_mv.pauseT) && c[1] > 0.3f && c[1] < 2.4f;
     if (now && (!at || hypotf(c[0] - tp[0], c[2] - tp[2]) < 1.0f)) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; return 1; }
@@ -310,7 +301,7 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (s_mv.f < 30) return;
             if (!FreeCamActive() || !FreeCamGetPose(hp, &hy, &hpt)) { if (s_mv.f > 500) { MovFinish(true); s_p.status = "Prueba en movimiento: la camara libre no arranco (hace falta un partido o una repeticion en pantalla)"; } return; }
             memcpy(s_sub.hp, hp, 12); s_sub.hyaw = hy; s_sub.hpitch = hpt; s_sub.home = true; }
-        MovLink(); if (s_mv.f % 15 == 0 && !s_sub.face) { SubjectRefresh(); s_mv.tries++; }
+        HeadVisorTick(); if (s_mv.f % 15 == 0 && !s_sub.face) { SubjectRefresh(); s_mv.tries++; }
         if (!s_sub.face && s_mv.tries < 20) return;
         FreeCamPhotoPause(true); if (s_mv.f < 90) return;   // el visor tarda unos cuadros en frenar
         if (!s_mv.askWho.empty() && s_mv.askWait < 5 * 50) {   // el pedido todavia no publico su cabeza: la repeticion avanza de a poco (hasta 5 veces) y se vuelve a frenar
@@ -319,8 +310,13 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         SubjectRefresh(); MovBuild(); s_mv.pauseT = Now() - 0.3; s_mv.part = 3; s_mv.i = 0; s_mv.f = 0; s_mv.cam = -1; return;
     }
     if (s_mv.i >= (int)s_mv.seg.size()) { MovFinish(false); return; }
+    HeadVisorTick();
+    // (24/12, Agustin: "pense que ibas a usar las funciones propias del juego para el target o una mezcla") el primer plano es la camara ALTA del juego: ella
+    // sigue la cara, enfoca y pone sus efectos; el mod solo le pide el jugador y la gira para quedar de frente. La del mod queda si el juego no la da
+    if (s_mv.f == 0 && s_mv.hold == 0 && s_mv.seg[s_mv.i].kind == kMvFace) { MovSeg& q = s_mv.seg[s_mv.i]; q.rep = -1;
+        if (s_mv.replay && s_mv.faceOwn != s_mv.i && q.who >= 0 && q.who < (int)s_mv.who.size()) { MovWho& w = s_mv.who[q.who]; if (const int ix = HeadVisor(w.f.node); ix > 0) w.idx = ix; float tp[3]; if (w.idx > 0 && ReplayCamPos(w.idx, tp)) q.rep = 1; } }
     const MovSeg& g = s_mv.seg[s_mv.i]; MovRes& r = s_mv.res[s_mv.i]; const bool real = g.rep >= 0;
-    MovLink(); int aimWho = g.who >= 0 && g.who < (int)s_mv.who.size() ? g.who : g.kind == kMvCmp && !s_mv.who.empty() ? 0 : -1;
+    int aimWho = g.who >= 0 && g.who < (int)s_mv.who.size() ? g.who : g.kind == kMvCmp && !s_mv.who.empty() ? 0 : -1;
     if (s_mv.f == 0 && aimWho >= 0 && !real) {   // la cara de AHORA; si no hay, la camara va al lugar del jugador y espera a que el juego lo anime
         if (s_mv.hold == 0) { s_sub.lock = s_mv.who[aimWho].f.node; SubjectRefresh(); }   // la pelota de ahora
         int a = MovAim(aimWho); const std::string nm0 = s_mv.who[aimWho].f.name; bool other = false; const bool needFace = g.kind != kMvFace && g.kind != kMvTop && (g.cam == kCCara || g.cam == kCOjos || g.cam == kCPelo);
@@ -334,7 +330,7 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         if (a == 0 && needFace) { MovSkip(nm + ": no se vio su cara (el juego no la animo en 90 cuadros)"); return; }
     }
     if (s_mv.f == 20 && g.kind == kMvFace) g_dbgInvReq.store(1);   // que modelos y shaders dibujan este primer plano: queda en paso_NN.txt
-    if (s_mv.f == 12 && aimWho >= 0 && (g.kind == kMvFace || g.kind == kMvTop) && MovAim(aimWho) == 1) {   // ya en cuadro: se corrige antes de tomar la referencia
+    if (s_mv.f == 12 && aimWho >= 0 && !real && (g.kind == kMvFace || g.kind == kMvTop) && MovAim(aimWho) == 1) {   // ya en cuadro: se corrige antes de tomar la referencia
         float t[3]; memcpy(t, s_sub.c, 12); if (g.kind == kMvTop) t[1] = std::max(0.45f, t[1] * 0.56f); const float e[3] = { t[0] - s_mv.tgt[0], t[1] - s_mv.tgt[1], t[2] - s_mv.tgt[2] };
         if (Len3(e) > 0.02f) { r.aim += MovFmt(", corregida %.0f cm", Len3(e) * 100.0f); memcpy(s_mv.tgt, t, 12); s_mv.ang0 = atan2f(s_sub.fw[0], s_sub.fw[2]); } }
     if (s_mv.f == 0) {
@@ -361,8 +357,14 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     }
     if (s_mv.f % 10 == 0) { int done = std::min(s_mv.f, MovSegFrames(g)); const double ms = r.frames > 5 ? r.dt / r.frames : 60.0; s_p.status = MovFmt("Prueba en movimiento %d/%d: %s | faltan %d s (Esc corta)", s_mv.i + 1, (int)s_mv.seg.size(), g.name.c_str(), (int)(std::max(0, s_mv.left - done) * ms * 0.001)); }
     if (real && !s_mv.angOk && g.rep != 2) {   // el juego arma la camara nueva en 1 o 2 cuadros
-        int m = -1, t = -1; const bool there = ReplayCamGet(&m, &t) && m == g.rep; float z = 0; if (s_mv.f >= 6 && there && CamReplayAngle(&s_mv.ang0, &z, false)) s_mv.angOk = true;
+        int m = -1, t = -1; const bool there = ReplayCamGet(&m, &t) && m == g.rep; float z = 0; if (s_mv.f >= 6 && there && CamReplayAngle(&s_mv.ang0, &z, false)) { s_mv.angOk = true; s_mv.angV = s_mv.ang0; float tp[3]; s_mv.angW = g.who >= 0 && ReplayCamPos(s_mv.who[g.who].idx, tp) ? atan2f(g_eyePos[0] - tp[0], g_eyePos[2] - tp[2]) : 9.0f; }
+        else if (s_mv.f > 40 && g.kind == kMvFace) { s_mv.faceOwn = s_mv.i; s_mv.f = 0; Undo(s_mv.t); return; }   // con la del mod
         else if (s_mv.f > 40) { MovSkip("la camara real no aparecio"); return; } }
+    if (real && g.kind == kMvFace && s_mv.f == 14) {   // ya en cuadro y animado: de frente. El angulo de la Alta crece igual que el rumbo en el mundo (medido con 2 jugadores el 23/12)
+        const int a = s_mv.angOk && s_mv.angW < 8.0f ? MovAim(aimWho) : -1; s_mv.wide = false;
+        if (a == 1) { float e = atan2f(s_sub.fw[0], s_sub.fw[2]) - s_mv.angW; e = atan2f(sinf(e), cosf(e)); s_mv.ang0 = s_mv.angV + e; r.aim = MovFmt("camara Alta del juego siguiendo su cara, girada %.0f grados para quedar de frente", e * 57.29578f); }
+        else r.aim = "camara Alta del juego siguiendo su cara, desde donde la puso el juego (sin dato de hacia donde mira)";
+        Log("prueba en movimiento: paso %d, %s (visor %d): %s", s_mv.i + 1, s_mv.who[g.who].f.name, s_mv.who[g.who].idx, r.aim.c_str()); }
     // una pose alrededor de lo que se mira (grados) y un giro en el lugar
     auto pose = [&](float yaw, float turn) {
         const float a = yaw * 0.0174533f;

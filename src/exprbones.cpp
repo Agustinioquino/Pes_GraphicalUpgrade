@@ -1364,6 +1364,24 @@ bool ExprHeadNow(const void* node, float c[3], float fw[3], float up[3], double*
     for (int i = 0; i < kHpN; i++) if (s_hp[i].node == node) { memcpy(c, s_hp[i].c, 12); memcpy(fw, s_hp[i].fw, 12); memcpy(up, s_hp[i].up, 12); *age = Now() - s_hp[i].t; s_hpKeep = node; return true; }
     return false;
 }
+// (24/12 tc7k1c) EL JUGADOR DEL JUEGO: el visor de la repeticion numera a los jugadores 1..22 y sabe donde esta cada uno aunque no se vea; las cabezas del
+// esqueleto no traen ese numero. Se juntan por lugar, solo con cabezas del momento y sin otro pegado, y se queda el numero que mas veces salio
+static std::mutex s_hvMx; struct HvRow { const void* node; double t; int v[23]; }; static std::vector<HvRow> s_hv;
+void HeadVisorTick() {
+    static std::atomic<unsigned long long> last{ 0 }; const unsigned long long ms = GetTickCount64(); if (ms - last.exchange(ms) < 5) return;
+    float p[23][3]; bool ok[23] = {}, any = false; for (int i = 1; i < 23; i++) any |= ok[i] = ReplayCamPos(i, p[i]); if (!any) return;
+    FaceItem L[64]; const int n = ExprFaceList(L, 64, true); const double now = Now(); std::lock_guard<std::mutex> lk(s_hvMx);
+    s_hv.erase(std::remove_if(s_hv.begin(), s_hv.end(), [&](const HvRow& r) { return now - r.t > 120.0; }), s_hv.end());   // otro partido: otros nodos
+    for (int k = 0; k < n; k++) { if (L[k].age > 0.05f) continue; int b = -1; float bd = 9.0f, b2 = 9.0f;
+        for (int i = 1; i < 23; i++) if (ok[i]) { const float d = hypotf(p[i][0] - L[k].c[0], p[i][2] - L[k].c[2]); if (d < bd) { b2 = bd; bd = d; b = i; } else b2 = (std::min)(b2, d); }
+        if (b < 0 || bd > 0.9f || b2 < bd + 0.5f) continue;
+        HvRow* r = nullptr; for (auto& e : s_hv) if (e.node == L[k].node) r = &e;
+        if (!r) { s_hv.push_back(HvRow{ L[k].node, now, {} }); r = &s_hv.back(); }
+        r->t = now; if (++r->v[b] > 600) for (int& x : r->v) x /= 2; }
+}
+static int HvBest(const HvRow& r) { int b = 1; for (int i = 2; i < 23; i++) if (r.v[i] > r.v[b]) b = i; return r.v[b] >= 5 ? b : -1; }
+int HeadVisor(const void* node) { std::lock_guard<std::mutex> lk(s_hvMx); for (auto& r : s_hv) if (r.node == node) return HvBest(r); return -1; }
+const void* HeadOfVisor(int idx) { std::lock_guard<std::mutex> lk(s_hvMx); const HvRow* b = nullptr; for (auto& r : s_hv) if (idx > 0 && idx < 23 && HvBest(r) == idx && (!b || r.t > b->t)) b = &r; return b ? b->node : nullptr; }
 bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge) {
     std::lock_guard<std::mutex> lk(s_hpMx);
     const double now = Now();

@@ -80,7 +80,7 @@ static std::atomic<int> s_headFrames{0};
 static std::mutex s_fvMx; static bool s_fvReq = false; static float s_fv[4] = {};
 void FreeCamFaceView(float yaw, float pitch, float half, float lift) { std::lock_guard<std::mutex> lk(s_fvMx); s_fv[0] = yaw; s_fv[1] = pitch; s_fv[2] = half; s_fv[3] = lift; s_fvReq = true; }
 // (23/12 tc7k1c) fijar a un jugador pedido por nombre (o parte), numero de jugador; el panel lo usa para no seguir al que quede en el centro
-static std::atomic<const void*> s_lockReq{ nullptr };
+static std::atomic<const void*> s_lockReq{ nullptr }; static int s_visor = -1;   // (24/12) numero (1..22) del jugador seguido en el visor de la repeticion
 bool FreeCamFaceWho(const std::string& who, std::string& name, unsigned& id) {
     FaceItem L[64]; const int n = ExprFaceList(L, 64, true); const FaceItem* hit = nullptr;
     for (int i = 0; i < n; i++) if (FaceItemIs(L[i], who) && (!hit || L[i].age < hit->age)) hit = &L[i];
@@ -534,12 +534,25 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
     const int mode = std::clamp((int)(g_cfg.live[346][0] + 0.5f), 0, 4);
     const bool wantFollow = mode >= 1;
     float hc[3], hf[3], hu[3]; double age = 1e9;
-    if (s_subjReq != 0) { if (wantFollow && ExprFaceCycle(s_pos, f, &s_lockNode, s_subjReq)) Log("camara libre: sigue otra cara (%s)", s_subjReq > 0 ? "siguiente" : "anterior"); s_subjReq = 0; }
-    if (const void* q = s_lockReq.exchange(nullptr)) { s_lockNode = q; s_headSeen = false; }   // otro jugador: sin arrastrar la posicion del anterior
+    // (24/12, Agustin: "quiero que la camara libre use ese mismo codigo de target") EN LA REPETICION SE SIGUE AL OBJETIVO DEL JUEGO: el jugador que tienen
+    // elegido sus camaras (match::Replay +0x64d). Si el juego cambia de jugador, la libre tambien; si se cambia desde la libre, se le avisa al juego
+    static int gtWas = -1; int gm = -1, gt = -1; const bool rpl = match && wantFollow && mode != 4 && ReplayCamGet(&gm, &gt); const void* cycled = nullptr;
+    if (match) HeadVisorTick(); if (!rpl) { gtWas = -1; s_visor = -1; }
+    if (rpl && gt != gtWas) { gtWas = gt; if (gt > 0 && gt != s_visor) { s_visor = gt; s_lockNode = HeadOfVisor(gt); s_headSeen = false; Log("camara libre: sigue al jugador %d, el que tiene elegido la camara del juego", gt); } }
+    if (s_subjReq != 0) { if (wantFollow && ExprFaceCycle(s_pos, f, &s_lockNode, s_subjReq)) Log("camara libre: sigue otra cara (%s)", s_subjReq > 0 ? "siguiente" : "anterior"); if (rpl) cycled = s_lockNode; s_subjReq = 0; }
+    if (const void* q = s_lockReq.exchange(nullptr)) { s_lockNode = q; s_headSeen = false; if (rpl) cycled = q; }   // otro jugador: sin arrastrar la posicion del anterior
+    if (cycled) { s_visor = HeadVisor(cycled); if (s_visor > 0) ReplayCamSet(-1, s_visor); }
     // (23/12) en pausa el juego puede dejar de evaluar los esqueletos: el dato viejo sirve (nadie se mueve)
     const double maxAge = match && s_phPause.load() ? 60.0 : 0.5;
     bool haveHead = false;
     if (mode == 4) { if (BallNow(hc)) { haveHead = true; age = 0.0; hf[0] = 0; hf[1] = 0; hf[2] = 1; hu[0] = 0; hu[1] = 1; hu[2] = 0; } }
+    else if (float tp[3]; rpl && s_visor > 0 && ReplayCamPos(s_visor, tp)) {   // la cara del esqueleto si es de ahora; si no, el lugar que da el juego: nunca otro jugador
+        if (!s_lockNode) s_lockNode = HeadOfVisor(s_visor);
+        if (!s_lockNode) { FaceItem L[64]; const int n = ExprFaceList(L, 64, true); float bd = 0.6f; for (int i = 0; i < n; i++) { const float e = hypotf(L[i].c[0] - tp[0], L[i].c[2] - tp[2]); if (e < bd) { bd = e; s_lockNode = L[i].node; } } }   // en pausa desde antes: el que esta en ese lugar
+        haveHead = true; if (!(s_lockNode && ExprHeadNow(s_lockNode, hc, hf, hu, &age) && hypotf(hc[0] - tp[0], hc[2] - tp[2]) < (age < 0.3 ? 1.0f : 0.5f))) {
+            hc[0] = tp[0]; hc[1] = s_headSeen ? s_head[1] : 1.62f; hc[2] = tp[2]; hu[0] = 0; hu[1] = 1; hu[2] = 0;
+            if (s_headSeen) memcpy(hf, s_hfw, 12); else { hf[0] = s_pos[0] - tp[0]; hf[1] = 0; hf[2] = s_pos[2] - tp[2]; const float l = Len3(hf); if (l > 1e-3f) for (float& v : hf) v /= l; else hf[2] = 1; } }
+        age = 0.0; }
     else haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge, match && !s_lockNode) && age < maxAge;
     if (haveHead && mode == 3) hc[1] = std::max(0.45f, hc[1] * 0.56f);   // el medio del cuerpo, como la Baja (0.9 m de alto)
     if (haveHead && s_headSeen && s_follow && mode != s_followMode) s_headSeen = false;   // otra cosa que mirar: la camara se queda donde esta y apunta, no la arrastra

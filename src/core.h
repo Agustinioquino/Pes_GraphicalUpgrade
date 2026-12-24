@@ -736,6 +736,8 @@ void FreeCamTestHold(bool on); bool FreeCamTestHolding(); bool CamReplayAngle(fl
 bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]);   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
 std::string CarasTexInfo(const std::string& id);   // (23/12) prueba con la camara real de la repeticion (freecam.cpp, camnombre.cpp)
 bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
+bool ExprHeadNow(const void* node, float c[3], float fw[3], float up[3], double* age);   // (24/12) la cabeza de ESE personaje, con su antiguedad
+void HeadVisorTick(); int HeadVisor(const void* node); const void* HeadOfVisor(int idx);   // (24/12) que numero (1..22) del visor de la repeticion es cada personaje: el mismo que usan las camaras del juego para su objetivo
 bool ExprHeadOfNode(const void* node, float c[3], double maxAge); bool CapsWantsHead();   // (03/12 sg9jj5) cabeza de un personaje por su nodo; capsulas / sombra por personaje la piden
 bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge);   // (03/12) prueba completa: jugador de la cancha mas cerca de pt
 bool ExprFaceFrameAge(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age, double maxAge, bool onPitch = false);   // (30/11 17:0x) onPitch: prefiere caras dentro de la cancha   // (30/11) con antiguedad maxima

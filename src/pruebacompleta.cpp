@@ -34,7 +34,6 @@
 #include <d3d11_1.h>
 #include <psapi.h>
 #include <vector>
-#include <array>
 #include <string>
 #include <cmath>
 #include <algorithm>
