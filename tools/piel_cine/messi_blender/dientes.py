@@ -59,7 +59,7 @@ def corona(d, g, nh=90, na=128):
     hh = h.clip(0, 1)[:, None]
     dist = 1.0 + 0.0 * a
     ancho = W / 2 * (0.76 + 0.24 * _s(hh / 0.72))                                    # cuello angosto, contacto a tres cuartos
-    redondo = {"i": 0.17, "c": 0.30, "p": 0.26, "m": 0.10}[tipo]
+    redondo = {"i": 0.21, "c": 0.32, "p": 0.26, "m": 0.10}[tipo]
     ancho = ancho * (1 - redondo * ((hh - 0.80) / 0.20).clip(0, 1) ** 2.4)
     ca, sa = np.cos(a)[None], np.sin(a)[None]
     ex = 2 / (2.7 if tipo in "im" else 2.3)
@@ -69,7 +69,7 @@ def corona(d, g, nh=90, na=128):
     fuera = D * {"i": 0.36, "c": 0.42, "p": 0.40, "m": 0.40}[tipo] * (0.80 + 0.20 * np.exp(-(((hh - 0.28) / 0.30) ** 2)) - (0.30 if tipo in "ic" else 0.16) * hh**2.2)
     if tipo in "ic":
         dentro = D * 0.62 * (1 - 0.94 * _s((hh - 0.10) / 0.92) ** 0.75)                  # cingulo gordo atras y borde de 1 mm
-        fuera = np.where(hh > 0.86, fuera * (1 - 0.62 * ((hh - 0.86) / 0.14) ** 2.5), fuera)
+        fuera = np.where(hh > 0.86, fuera * (1 - 0.62 * ((hh - 0.86) / 0.14).clip(0, 1) ** 2.5), fuera)
         eje = -D * 0.02 * hh
     else:
         dentro = D * 0.56 * (1 - 0.25 * hh**2)
@@ -136,8 +136,8 @@ def dentadura(lado, z0, ancho, fondo, y0, curva, semilla=3):
     y = borde[:, None] + (v[None] - 0.0)
     p, t, n = A.en(s)
     tan = np.tan(np.interp(s, cs, ci))[:, None]
-    gordo = -2.2 + 2.75 * _s(v / 0.75) ** 0.6                                            # sale de atras del diente y hace el rodete
-    raiz = 0.55 * np.cos(np.pi * u.clip(-1, 1) / 2)[:, None] * np.exp(-((v / 7.0) ** 2))
+    gordo = -2.0 + 2.10 * _s(v / 0.60) ** 0.5                                            # sale de atras del diente y hace el rodete
+    raiz = 0.40 * np.cos(np.pi * u.clip(-1, 1) / 2)[:, None] * np.exp(-((v / 7.0) ** 2))
     papila = -0.75 * np.abs(u[:, None]) ** 3 * np.exp(-((v / 2.5) ** 2))
     gr = g.normal(0, 1, (900, len(v)))
     f = gordo[None] + raiz + papila - tan * y - 0.05 + 0.02 * gr * 0 + 0.10 * (v[None] - 4).clip(0, 20) ** 0.9 * 0.3
@@ -191,7 +191,7 @@ def girar(P, grados):
     return EJE + np.stack([q[..., 0], q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a), q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)], -1)
 
 
-def sonrisa(V, F, abre=5.0, risa=1.0):
+def sonrisa(V, F, abre=3.2, risa=1.45):
     """cuanto se mueve cada punto de la piel: mandibula que gira, comisuras afuera y arriba, labio de arriba que sube y se estira, mejilla que empuja"""
     V = V.astype(np.float64)
     _, uno, inv = np.unique(np.round(V / 2e-5).astype(int), axis=0, return_index=True, return_inverse=True)
@@ -217,7 +217,7 @@ def sonrisa(V, F, abre=5.0, risa=1.0):
         c = np.array([s * 0.0262, 1.6318, 0.1500])
         d = np.linalg.norm(P - c, axis=1)
         w = np.exp(-((d / 0.0170) ** 2)) * k * risa
-        o += w[:, None] * np.array([s * 0.0052, 0.0046, -0.0046])
+        o += w[:, None] * np.array([s * 0.0058, 0.0044, -0.0046])
         m = np.array([s * 0.0400, 1.6640, 0.1400])                                        # mejilla
         w = np.exp(-((np.linalg.norm((P - m) * np.array([1, 1.1, 0.8]), axis=1) / 0.0170) ** 2)) * k * risa
         o += w[:, None] * np.array([s * 0.0022, 0.0040, 0.0030])
@@ -226,9 +226,14 @@ def sonrisa(V, F, abre=5.0, risa=1.0):
         ds = np.linalg.norm(P - (a + t[:, None] * (b - a)), axis=1)
         o[:, 2] -= 0.0020 * np.exp(-((ds / 0.0030) ** 2)) * np.sin(np.pi * (0.12 + 0.8 * t)) * k * risa
     la = np.exp(-(((P[:, 1] - 1.6400) / 0.0085) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 4)) * (1 - man) * (P[:, 2] > 0.135)
-    o += la[:, None] * np.array([0, 0.0044, -0.0020]) * risa                              # sube el labio de arriba y se aplana contra los dientes
+    o += la[:, None] * np.array([0, 0.0058, -0.0022]) * risa                              # sube el labio de arriba y se aplana contra los dientes
     lb = np.exp(-(((P[:, 1] - 1.6280) / 0.0080) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 4)) * man * (P[:, 2] > 0.135)
     o += lb[:, None] * np.array([0, -0.0010, -0.0016]) * risa
     fino = np.exp(-((boca / 0.010) ** 2)) * (P[:, 2] > 0.135)
-    o[:, 0] += 0.07 * P[:, 0] * fino * risa
+    o[:, 0] += 0.05 * P[:, 0] * fino * risa
+    e = E[zona[E].all(1)]                                                                  # se empareja entre vecinos: sin esto quedaban pellizcos en las comisuras. No cruza de un labio al otro
+    n = np.maximum(np.bincount(e.ravel(), minlength=len(P)), 1)[:, None]
+    for _ in range(45):
+        q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
+        o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
     return o[inv].astype(np.float32)

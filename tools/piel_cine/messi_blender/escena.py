@@ -38,6 +38,9 @@ TOMAS = {
     "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.1, luz="orlando_stadium"),
     "lluvia": dict(mira=(0.015, 1.665, 0.06), giro=24, alto=-1, ancho=0.50, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0, wb=6700),
     "oreja": dict(mira=(0.078, 1.690, 0.075), giro=58, alto=0, ancho=0.17, sol=(20, 46), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
+    # van solas, con boca=1: la cara se mueve
+    "sonrisa": dict(mira=(0.015, 1.672, 0.07), giro=20, alto=-1, ancho=0.46, sol=(-24, 30), expo=1.1, luz="orlando_stadium"),
+    "dientes": dict(mira=(0.004, 1.632, 0.155), giro=12, alto=-3, ancho=0.125, sol=(-20, 22), expo=1.05, luz="orlando_stadium"),
     "flequillo": dict(mira=(0.0, 1.752, 0.11), giro=18, alto=-1, ancho=0.20, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
     "barba": dict(mira=(0.012, 1.625, 0.13), giro=22, alto=-1, ancho=0.24, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
     "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0, luz="orlando_stadium"),
@@ -809,6 +812,104 @@ def placa():
 t0 = time.time()
 sc.render.engine = "CYCLES"
 placa()
+if A.get("boca") == "1":
+    import dientes as di
+    from mathutils.kdtree import KDTree
+
+    ABRE = f("abre", 3.2)
+    v0 = gc.boca_sana(dict(np.load(os.path.join(D, "messi.npz")))["piel_V"], Z["piel_F"])
+    dv = di.sonrisa(v0, Z["piel_F"], ABRE, f("risa", 1.45))
+    kd_ = KDTree(len(dv))
+    for i_, q_ in enumerate(Z["piel_V"]):
+        kd_.insert(q_, i_)
+    kd_.balance()
+    for n in ("barba", "barba2", "nuca", "ceja", "pestana", "pelusa"):         # cada pelo se mueve con la piel donde nace
+        if n + "_X" in Z:
+            k_ = np.array([[q_[1] for q_ in kd_.find_n(x_, 3)] for x_ in Z[n + "_X"][:, 0]])
+            Z[n + "_X"] = Z[n + "_X"] + dv[k_].mean(1)[:, None]
+    v1 = Z["piel_V"] + dv
+    Z["piel_N"] = gc.normales(Z["piel_V"], Z["piel_F"], v1, Z["piel_N"])
+    Z["piel_V"] = v1
+
+    def esmalte():
+        """diente: dentina amarillenta en el cuello, esmalte que deja pasar la luz y tira a gris azulado en el borde; ondas finisimas (periquimatas) y saliva"""
+        m, t, o = material("esmalte")
+        L = t.links.new
+        p = nodo(t, "ShaderNodeBsdfPrincipled")
+        p.subsurface_method = "RANDOM_WALK"
+        uv = separar(t, nodo(t, "ShaderNodeUVMap").outputs[0])
+        no = nodo(t, "ShaderNodeTexNoise")
+        poner(no, Scale=260.0, Detail=4.0)
+        tc = nodo(t, "ShaderNodeTexCoord").outputs["Object"]
+        L(tc, no.inputs["Vector"])
+        cr = nodo(t, "ShaderNodeValToRGB")
+        e = cr.color_ramp.elements
+        e[0].position, e[0].color = 0.0, (0.66, 0.52, 0.38, 1)
+        e[1].position, e[1].color = 1.0, (0.58, 0.57, 0.56, 1)
+        for po_, co_ in ((0.30, (0.76, 0.65, 0.52, 1)), (0.72, (0.79, 0.70, 0.59, 1)), (0.90, (0.68, 0.64, 0.58, 1))):
+            q = e.new(po_)
+            q.color = co_
+        L(cuenta(t, "ADD", uv[0], cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.16, -0.08)), cr.inputs[0])
+        hs = nodo(t, "ShaderNodeHueSaturation")
+        L(cr.outputs[0], hs.inputs["Color"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.10, 0.83), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.35, 1.18), hs.inputs["Saturation"])
+        L(hs.outputs[0], p.inputs["Base Color"])
+        p.inputs["Subsurface Radius"].default_value = (1.0, 0.80, 0.62)
+        poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0011, IOR=1.62, Roughness=0.30, Coat_Weight=1.0, Coat_Roughness=0.05, Coat_IOR=1.34)
+        wa = nodo(t, "ShaderNodeTexWave")
+        wa.bands_direction = "Z"
+        poner(wa, Scale=900.0, Distortion=3.0, Detail=2.0)
+        L(tc, wa.inputs["Vector"])
+        n2 = nodo(t, "ShaderNodeTexNoise")
+        poner(n2, Scale=700.0, Detail=3.0)
+        L(tc, n2.inputs["Vector"])
+        bu = nodo(t, "ShaderNodeBump")
+        poner(bu, Strength=1.0, Distance=1.0)
+        L(cuenta(t, "ADD", cuenta(t, "MULTIPLY", wa.outputs[1], 5e-6), cuenta(t, "MULTIPLY", n2.outputs[0], 5e-5)), bu.inputs["Height"])
+        L(bu.outputs[0], p.inputs["Normal"])
+        L(bu.outputs[0], p.inputs["Coat Normal"])
+        L(p.outputs[0], o.inputs[0])
+        return m
+
+    def mucosa(n, a, b, sss, esc_, prof, brillo):
+        m, t, o = material(n)
+        L = t.links.new
+        p = nodo(t, "ShaderNodeBsdfPrincipled")
+        p.subsurface_method = "RANDOM_WALK"
+        tc = nodo(t, "ShaderNodeTexCoord").outputs["Object"]
+        n1, n2 = nodo(t, "ShaderNodeTexNoise"), nodo(t, "ShaderNodeTexNoise")
+        poner(n1, Scale=190.0, Detail=5.0)
+        poner(n2, Scale=esc_, Detail=3.0)
+        L(tc, n1.inputs["Vector"])
+        L(tc, n2.inputs["Vector"])
+        mx = nodo(t, "ShaderNodeMix", data_type="RGBA")
+        L(cuenta(t, "MULTIPLY_ADD", n1.outputs[0], 2.2, -0.6, tope=True), mx.inputs[0])
+        mx.inputs[6].default_value, mx.inputs[7].default_value = a + (1,), b + (1,)
+        L(mx.outputs[2], p.inputs["Base Color"])
+        p.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.25)
+        poner(p, Subsurface_Weight=sss, Subsurface_Scale=0.0016, Roughness=0.45, Coat_Weight=1.0, Coat_Roughness=brillo, Coat_IOR=1.34)
+        bu = nodo(t, "ShaderNodeBump")
+        poner(bu, Strength=1.0, Distance=prof)
+        L(n2.outputs[0], bu.inputs["Height"])
+        L(bu.outputs[0], p.inputs["Normal"])
+        L(bu.outputs[0], p.inputs["Coat Normal"])
+        L(p.outputs[0], o.inputs[0])
+        return m
+
+    es_, en_ = esmalte(), mucosa("encia", (0.60, 0.25, 0.22), (0.70, 0.37, 0.33), 0.0, 1500.0, 0.00012, 0.13)
+    for la_, args in ((1, (0.1612, 29.5, 44, 1.6306, -1.3)), (-1, (0.1583, 27.0, 42, 1.6325, 1.0))):
+        ds_, ge_ = di.dentadura(la_, *args)
+        mu_ = (lambda x: di.girar(x, ABRE).astype(np.float32)) if la_ < 0 else (lambda x: x)
+        for i_, (p_, f_, u_) in enumerate(ds_):
+            malla("diente%d_%d" % (la_, i_), mu_(p_), f_, u_, di.normales(mu_(p_).astype(np.float64), f_), es_)
+        malla("encia%d" % la_, mu_(ge_[0]), ge_[1], ge_[2], di.normales(mu_(ge_[0]).astype(np.float64), ge_[1]), en_)
+    p_, f_, u_ = di.bulto((0.0008, 1.6215, 0.1290), (0.0225, 0.0085, 0.0270))
+    p_[:, 1] -= 0.0022 * np.exp(-((p_[:, 0] / 0.0035) ** 2)) * (p_[:, 1] > 1.6215)      # surco del medio de la lengua
+    p_ = di.girar(p_, ABRE).astype(np.float32)
+    malla("lengua", p_, f_, u_, di.normales(p_.astype(np.float64), f_), mucosa("lengua", (0.55, 0.23, 0.21), (0.66, 0.36, 0.33), 1.0, 1100.0, 0.00045, 0.16))
+    p_, f_, u_ = di.bulto((0.0008, 1.6330, 0.1120), (0.0345, 0.0290, 0.0520), abierto=0.150)
+    malla("fondo_boca", p_, f_[:, ::-1], u_, -di.normales(p_.astype(np.float64), f_), mucosa("paladar", (0.36, 0.10, 0.09), (0.45, 0.16, 0.14), 0.0, 500.0, 0.0003, 0.25))
 ob = malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
 if V4:
     from mathutils.kdtree import KDTree
