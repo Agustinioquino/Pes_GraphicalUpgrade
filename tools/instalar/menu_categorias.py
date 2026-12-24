@@ -21,6 +21,7 @@ CAT = [   # (es, en, pt, tarjetas)
     ("Cara: boca y labios", "Face: mouth and lips", "Rosto: boca e lábios", "Lips Mouth BocaFormaAO"),
     ("Piel: luz y SSS", "Skin: light and SSS", "Pele: luz e SSS", "SkinAmbient SSSS SkinTrans FinoPielSss"),
     ("Pelo: hebras", "Hair: strands", "Cabelo: fios", "HairFiber HairGeo HairStrands ScalpStrands"),
+    ("Pelo", "Hair", "Cabelo", "HairTypes"),   # estaba en Cara
     ("Pelo: cejas y barba", "Hair: brows and beard", "Cabelo: sobrancelha e barba", "Brows Lashes VelloCerca CaraGTA"),
     ("Cuerpo: músculos", "Body: muscles", "Corpo: músculos",
      "Muscle MuscleHighlight MusclePlayers MuscleAlive MuscleTexture MuscleVariants MuscleArms MuscleTorso MuscleCore MuscleLegs"),

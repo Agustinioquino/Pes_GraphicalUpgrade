@@ -297,6 +297,11 @@ static void Handle(SOCKET s) {
         if (s_datReq.exchange(0)) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
         std::string t; { std::lock_guard<std::mutex> lk(s_datMx); t = s_datTxt; } Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    if (path == "/api/inventario") {   // (24/12 tc7k1c) que modelos y que shaders dibujan ESTE cuadro (solo lectura): para saber quien dibuja una cara sin correr la prueba completa
+        g_dbgInvReq.store(1); Sleep(900);
+        const std::string t = DbgInvText(); if (g_dbgInvReq.load() || t.empty()) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
+        Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
+    }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
