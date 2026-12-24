@@ -1392,18 +1392,25 @@ void UpdateTimeParams() {
           // tanto como se movio la camara entre los dos (se queda el del ultimo cuadro en que coincidieron)
           static int mism = 0; mism = (lf == sf) ? 0 : mism + 1;   // por las dudas: si nunca coinciden (30 cuadros), como antes
           if (n > 1e-6f && (lf == sf || mism > 30)) { lx /= n; ly /= n; lz /= n;
-              const float* M = &S[32];   // m_view (filas = ejes de la camara en el mundo)
+              const float* M = &S[32];   // m_view de la composicion: camara -> mundo por filas (mundo = M l)
               float wx = lx * M[0] + ly * M[4] + lz * M[8], wy = lx * M[1] + ly * M[5] + lz * M[9], wz = lx * M[2] + ly * M[6] + lz * M[10];
               float wn = sqrtf(wx * wx + wy * wy + wz * wz); if (wn > 1e-6f) { wx /= wn; wy /= wn; wz /= wn; }
               if (wy < 0) { wx = -wx; wy = -wy; wz = -wz; }   // siempre "hacia el sol"
-              p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (24/12 q6o44g, Agustin: "errores de la luz que quedaron") la 111 salia de M^T l y giraba con la camara: en su prueba del 23/12, con el
+              // sol fijo a 50 grados, daba 34, 48 y 24 segun la toma, y 65 o 1 con el sol a 5. De ahi leen el pasto (sol bajo, tinte calido), la
+              // calibracion de sombra y piel (lightmeter) y el halo del cesped, que cambiaban al girar. Ahora la 111 es el sol REAL del mundo (la
+              // cuenta de la 629, 0.0 a 3 grados contra el cielo). La de antes queda en la 888 solo para las cejas. 628.y = 1 = como antes
+              p[888][0] = wx; p[888][1] = wy; p[888][2] = wz; p[888][3] = 1.f;
+              const bool sunOld = p[628][1] > 0.5f;
               // (13/12 tc7k1c e) fila 629: el sol en el mundo REAL. El log "cielo:" del 13/12 lo midio en todo un partido: con M por filas la luz
-              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta de la 111 (M^T) se va 3 a 22 grados segun la camara. La 111
-              // no se toca (las cejas la devuelven a la vista con la misma cuenta); la 629 la leen 619b y el medidor de luz.
+              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta vieja de la 111 (M^T) se va 3 a 22 grados segun la camara.
               { float rx = M[0] * lx + M[1] * ly + M[2] * lz, ry = M[4] * lx + M[5] * ly + M[6] * lz, rz = M[8] * lx + M[9] * ly + M[10] * lz;
                 float rn = sqrtf(rx * rx + ry * ry + rz * rz); if (rn > 1e-6f) { rx /= rn; ry /= rn; rz /= rn; if (ry < 0) { rx = -rx; ry = -ry; rz = -rz; }
-                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f; } }
-              p[435][0] = M[1]; p[435][1] = M[5]; p[435][2] = M[9]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
+                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f;
+                    if (!sunOld) { wx = rx; wy = ry; wz = rz; } } }
+              p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (24/12) "arriba" en la vista = fila 1 de M; la vista de los materiales tiene la z al reves que la de la luz (con la columna giraba con la camara)
+              p[435][0] = sunOld ? M[1] : M[4]; p[435][1] = M[5]; p[435][2] = sunOld ? M[9] : -M[6]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
               // (26/10) sol estable (312) para el cielo, el disco del sol, los rayos y las sombras de nubes: en la previa y en las
               // repeticiones el motor gira la luz de toma en toma (log de 7894072) y con la luz de cada toma el sol del cielo
               // saltaba de lugar y el dibujo de las nubes sobre la cancha cambiaba entero en cada corte. Se toma la ultima
