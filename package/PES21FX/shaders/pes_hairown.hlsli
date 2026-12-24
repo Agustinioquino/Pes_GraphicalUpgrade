@@ -71,6 +71,7 @@ Texture2D<float4> g_tex_diffuse2 : register(t45);  // t5 del dibujo
 #endif
 Texture2D<float4> inGBufferNormal : register(t0);   // de la composicion: normal y tipo de material
 Texture2D<float4> inGBufferMaterial : register(t1); // de la composicion: marca de pelo (252/255) / piel (250/255)
+Texture2D<float4> inAlbedo : register(t8);         // de la composicion: color sin luz de cada pixel
 Texture2D<float4> inLightDiffuse : register(t9);    // de la composicion: luz difusa que el juego le dio a cada pixel
 Texture2D<float4> inLightSpecular : register(t10);  // de la composicion: brillo (en el editor, el del mapa de estudio)
 Texture2D<float4> inDepth : register(t11);          // de la composicion
@@ -270,6 +271,43 @@ float4 PesHoAmbNear(float2 px, float2 dR, float zH, float dzdp, float3 L, bool s
   return float4(lum * tint, saturate(wS / 0.6));
 }
 
+// (23/12, Agustin: "errores de la luz que quedaron") EL PELO YA COMPUESTO MAS CERCANO, para el ancla (w805). Esta pasada pinta sobre todo la parte
+// fina de la hebra, que el G-buffer NO dibujo: en ese pixel la imagen compuesta es el pasto, la tribuna o la piel de atras, no pelo, y el ancla
+// tomaba ese color. Ahora se camina hacia la raiz (las mismas 7 lecturas fijas de PesHoAmbNear) y solo valen pixeles de pelo o de piel a la
+// profundidad de la hebra. Pelo: su color ya iluminado, llevado al albedo de esta hebra. Piel (barba, nacimiento): solo CUANTA luz le llego
+// (compuesta / albedo), con el albedo de la hebra; su rojo es de la piel y no pasa. w = cuanto se encontro (0..1)
+float4 PesHoSceneNear(float2 px, float2 dR, float zH, float dzdp, float3 albS) {
+  static const float kT[7] = { 0.0, 2.0, 4.0, 8.0, 14.0, 24.0, 40.0 };
+  static const float3 LW = float3(0.2126, 0.7152, 0.0722);
+  int2 mx = int2(max(g_psSystem.m_renderBuffer.xy, 1.0)) - 1;
+  float lS = max(dot(albS, LW), 1e-4);
+  float3 cH = 0.0; float wH = 0.0, eK = 0.0, wK = 0.0;
+  [unroll] for (int k = 0; k < 7; k++) {
+    int2 ip = clamp(int2(px + dR * kT[k]), int2(0, 0), mx);
+    float d = inDepth.Load(int3(ip, 0)).x;
+    float zk = g_psScene.m_projectionParam.z / (d - g_psScene.m_projectionParam.w);
+    float zE = abs(zH) + clamp(dzdp * kT[k], -0.05, 0.05);
+    float tol = 0.012 + 0.0012 * kT[k];
+    float w = (1.0 - smoothstep(0.5 * tol, tol, abs(abs(zk) - zE))) / (1.0 + 0.06 * kT[k]);
+    uint qz = (uint)(inGBufferNormal.Load(int3(ip, 0)).z * 1023 + 0.5);
+    float mz = inGBufferMaterial.Load(int3(ip, 0)).z;
+    bool hairK = (qz & 15) == 0 && (abs(mz - 0.98823529) < 0.0015 || abs(mz - 0.98431373) < 0.0015);
+    bool skinK = (qz & 15) == 0 && abs(mz - 0.98039216) < 0.003;
+    if (w > 1e-4 && (hairK || skinK)) {
+      float3 sc = max(inScene.Load(int3(ip, 0)).xyz, 0.0);
+      float lA = max(dot(inAlbedo.Load(int3(ip, 0)).xyz, LW), 1e-3);
+      if (hairK) { cH += w * sc * clamp(lS / lA, 0.6, 1.5); wH += w; }
+      else { eK += w * dot(sc, LW) / lA; wK += w; }
+    }
+  }
+  float3 cK = albS * (eK / max(wK, 1e-4));
+  float kH = saturate(wH / 0.25);                                         // con pelo al lado manda el pelo; la piel completa lo que falta
+  float wT = wH + wK;
+  if (wT < 1e-4) return float4(0, 0, 0, 0);
+  float3 o = wH > 1e-4 ? (wK > 1e-4 ? lerp(cK, cH / wH, kH) : cH / wH) : cK;
+  return float4(o, saturate(wT / 0.4));
+}
+
 float4 main(
   float4 v0 : SV_Position0,
   float4 v1 : COLOR0,
@@ -435,12 +473,12 @@ float4 main(
   // (22/12 22 h) probado en su partido: con el ancla la coronilla salio CIAN (L46 h148, meta L15 h62): APAGADA por defecto, solo con w805 > 0
   { float tp = IniParams.Load(int2(805, 0)).w;
     if (tp > 0.0) {
-      int2 ipA = int2(v0.xy);
-      // (22/12 noche) alb x t9 dio CIAN en su partido (t9 sobre el pelo llega casi vacio; la composicion le pone su luz por otro lado).
-      // Ahora: la imagen ya compuesta en ese pixel = exactamente lo que se ve con la pasada apagada
-      float3 cRef = max(inScene.Load(int3(ipA, 0)).xyz, 0.0);
-      float lR = max(dot(cRef, LW), 1e-6), lC = dot(col, LW);
-      col = cRef * clamp(lC / lR, 0.6, tp); ancla = true; } }   // la imagen compuesta ya trae la bruma
+      // (22/12) alb x t9 dio CIAN en su partido (t9 sobre el pelo llega casi vacio; la composicion le pone su luz por otro lado).
+      // (23/12) la referencia es el pelo YA COMPUESTO mas cercano hacia la raiz (PesHoSceneNear), no este pixel: aca puede haber pasto o piel.
+      // Sin pelo ni piel al lado no hay de donde sacar la luz: la hebra se apaga de a poco en vez de salir blanca
+      float4 cRef = PesHoSceneNear(v0.xy, dR, zH, dzdp, alb * occ);
+      float lR = max(dot(cRef.xyz, LW), 1e-6), lC = dot(col, LW);
+      col = cRef.xyz * clamp(lC / lR, 0.6, max(tp, 0.6)); cov *= cRef.w; ancla = true; } }   // la imagen compuesta ya trae la bruma
   float3 colD = col;
   // bruma del estadio (la composicion ya la puso en lo de atras: la hebra fina tiene que quedar en el mismo aire)
   float4 F = PesHoFog(uvS, abs(zH), sunOn ? L : float3(0, 0, 0), upV, cmpOn);
@@ -452,13 +490,14 @@ float4 main(
   // (22/12 22:40) en su partido las 5 salieron iguales casi negras: estan en las unidades de la escena (luz ya multiplicada por la exposicion),
   // donde un albedo de 0.1 o una luz chica no se ve. 2..6 = el dato escalado por el sol de la escena (albedo x |sol|); 12..16 = el MISMO dato
   // en MAPA DE CALOR de su brillo en escala log (negro = 0 exacto, azul 2^-14 .. verde 2^-7 .. rojo 2^0 y mas, contra el brillo del sol),
-  // para ver si llega vacio o solo chico; 7 = el sol de la escena (lightC), 8 = la imagen compuesta bajo la hebra (t47, el ancla); 17 / 18 su calor
+  // para ver si llega vacio o solo chico; 7 = el sol de la escena (lightC), 8 = la imagen compuesta bajo la hebra (t47); 9 = la referencia del ancla (el pelo compuesto mas
+  // cercano; negro = no encontro); 17 / 18 / 19 su calor
   int dv = (int)(P.w + 0.5);
-  if ((dv >= 2 && dv <= 8) || (dv >= 12 && dv <= 18)) {
+  if ((dv >= 2 && dv <= 9) || (dv >= 12 && dv <= 19)) {
     int2 ipD = int2(v0.xy); int q = dv >= 12 ? dv - 10 : dv;
     float3 t9D = max(inLightDiffuse.Load(int3(ipD, 0)).xyz, 0.0), t10D = max(inLightSpecular.Load(int3(ipD, 0)).xyz, 0.0);
     float sunL = max(dot(lightC, LW), 1e-6);
-    float3 o = q == 2 ? t9D : (q == 3 ? t10D : (q == 4 ? alb * sunL : (q == 5 ? alb * occ * t9D : (q == 6 ? colD : (q == 7 ? lightC : max(inScene.Load(int3(ipD, 0)).xyz, 0.0))))));
+    float3 o = q == 2 ? t9D : (q == 3 ? t10D : (q == 4 ? alb * sunL : (q == 5 ? alb * occ * t9D : (q == 6 ? colD : (q == 7 ? lightC : (q == 8 ? max(inScene.Load(int3(ipD, 0)).xyz, 0.0) : PesHoSceneNear(v0.xy, dR, zH, dzdp, alb * occ).xyz))))));
     if (dv >= 12) {
       float l = dot(o, LW);
       float k = saturate((log2(max(l / sunL, 1e-12)) + 14.0) / 14.0);
