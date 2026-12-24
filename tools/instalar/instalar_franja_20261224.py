@@ -1,7 +1,7 @@
 """Instala el arreglo de la franja de pasto aplastada (PR 143): d3d11.dll / .map, pes_grass_cull_cs.hlsl y los tres ini (menu887.py).
 Uso: python instalar_franja_20261224.py <repo> <git.exe> <commit> <carpeta con d3d11.dll y .map> <carpeta del juego> [--probar]
 No sigue si el juego esta abierto o si la DLL, el mapa o el shader vivos no son los del paquete anterior (87bb9abe, DLL 46D971BD).
-Comprueba todo, guarda copia de seguridad y recien ahi escribe. En los ini solo cambia w887; lo que Agustin guardo desde el menu queda igual."""
+Comprueba todo, guarda copia de seguridad y recien ahi escribe. En los ini solo cambian textos y se suma un deslizador: ningun valor."""
 import os
 import re
 import subprocess
@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as t:
         va, vb = valores(viejo[f]), valores(nuevo[f])
         dif = {k: (va.get(k), vb.get(k)) for k in set(va) | set(vb) if va.get(k) != vb.get(k)}
         print(n, "valores que cambian:", dif)
-        if set(dif) - {"w887"}:
+        if dif:
             mal.append(n + ": cambian valores de mas")
 if mal:
     sys.exit("ALTO, no se toco nada:\n  " + "\n  ".join(mal))

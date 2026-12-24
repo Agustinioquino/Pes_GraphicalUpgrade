@@ -485,7 +485,7 @@ static bool EnsureGPU() {
         Log("pasto v3: %s", s_bladeIb ? "mallas de las hojas 3D listas (trozos de 512 hojas: comun de 9 vertices y angosta de 15, z410 / x432)" : "no se pudo crear la malla de las hojas 3D: z410 sin efecto");
     }
     auto cb = [](UINT bytes, ID3D11Buffer** out) { if (*out) return; D3D11_BUFFER_DESC d = {}; d.ByteWidth = bytes; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; ID3D11Buffer* nb = nullptr; if (SUCCEEDED(g_dev.dev->CreateBuffer(&d, nullptr, &nb)) && nb) *out = nb; };
-    cb(224, &s_cullCb);   // (23/12 noche) 192 -> 224: gPad[7] / gPad[8]   // (11/11) 160 -> 176: gPad[5] = hojas 3D
+    cb(240, &s_cullCb);   // (24/12) 224 -> 240: gPad[9]   // (23/12 noche) 192 -> 224: gPad[7] / gPad[8]   // (11/11) 160 -> 176: gPad[5] = hojas 3D
     cb(64, &s_cpVs0); cb(80, &s_cpVs4); cb(80, &s_cpPs0); cb(352, &s_sceneCb); cb(512, &s_cpVs2);
     if (!s_instG || !s_instGSRV || !s_instGUAV) {
         if (s_instGSRV) { s_instGSRV->Release(); s_instGSRV = nullptr; } if (s_instGUAV) { s_instGUAV->Release(); s_instGUAV = nullptr; } if (s_instG) { s_instG->Release(); s_instG = nullptr; }
@@ -1526,8 +1526,8 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // gP2 (celdas a lo ancho, margen, semi largo, semi ancho) gP3 (ancho de la hoja m, ancho minimo px, C base, indices por tarjeta)
         // gP4 (tarjetas de la malla, subniveles, alto de la hoja, tope de capas) gPad[0] (piso de capas D, p0, p1 de la rampa, alto cerca / alto)
         // gPad[1] (margen del fundido en pHi, indices por tarjeta de los niveles 0 / 1 / 2)
-        float cull[56];
-        for (int k = 0; k < 56; k++) cull[k] = 0.f;
+        float cull[60];
+        for (int k = 0; k < 60; k++) cull[k] = 0.f;
         cull[4] = halfH; cull[5] = (float)kSlotCap; cull[9] = fadeM; cull[10] = halfL; cull[11] = halfW;
         cull[13] = minPx; cull[14] = cBase; cull[15] = (float)mIpc[0]; cull[16] = (float)mCards; cull[17] = (float)kBins;
         // gP4.z alto de la hoja (m), gP4.w tope de capas de hojas por pixel: con la camara baja la celda se ve como una banda angosta y la
@@ -1548,7 +1548,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             cull[51] = g_cfg.live[887][1] >= 0.5f ? std::clamp(g_cfg.live[887][1], 0.5f, 30.0f) : 0.0f;
         }
         // (24/12) gPad[8].z borde real de las hojas 3D (px/m): las tarjetas se cuentan bajas (relleno y403) solo donde el VS las baja (fila 648).
-        // gPad[8].w (w887) capas de cerca: con Ultra eran ~10 por pixel y con 6 ya no se ve el suelo; paga las de la franja
+        // gPad[8].w (w887) capas de cerca (0 = sin tope: el pasto de cerca queda igual de tupido)
         if (!t_editor) { cull[54] = BladeEdgePx(); if (cull[50] > 0.0f || cull[51] > 0.0f) cull[55] = g_cfg.live[887][3] >= 0.5f ? std::clamp(g_cfg.live[887][3], 3.0f, 30.0f) : 0.0f; }
         if (natN && !t_editor && GrassLive(432, 3) > 0.5f && g_cfg.live[885][1] > 0.01f) {   // y885 / z885: alto minimo en pantalla (misma cuenta que el VS)
             cull[48] = std::clamp(g_cfg.live[885][1], 0.0f, 8.0f); cull[49] = std::clamp(g_cfg.live[885][2], 1.0f, 3.0f);
@@ -1557,6 +1557,17 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             // (24/12) solo donde las hojas 3D estan de verdad: en la franja sin hojas van las tarjetas enteras (antes z887 raleaba desde x294)
             const float eP = BladeEdgePx();
             cull[52] = eP >= 1.0e8f ? 0.0f : (std::max)(T0Game(), eP * 1.1f); cull[53] = g_cfg.live[887][2] > 0.01f ? std::clamp(g_cfg.live[887][2], 0.1f, 1.0f) : 1.0f;
+        }
+        // (24/12, Agustin: "evita esos errores") gPad[9], con w885 >= 1: x entrada gradual de las hojas 3D (3 franjas = de 0 a todas en ~1.7 veces la
+        // distancia, sin borde) | y descarte ajustado de las celdas que no se ven, con el alto maximo de una hoja (corte x tipo x zonas y matas x
+        // la mayor entre crecer en gameplay z885 y las hojas sueltas y439). Lo que se ahorra afuera de la pantalla paga la franja nueva
+        const bool newFill = !t_editor && g_cfg.live[885][3] > 0.5f;
+        if (newFill) {
+            const int ty = (int)(g_cfg.live[104][1] + 0.5f);
+            const float hN = NatCutK() * (ty == 2 ? 1.45f : (ty == 0 ? 0.9f : 1.0f));
+            const float hB = natN ? (GrassLive(432, 3) > 0.99f ? hN : (std::max)(hN, tall)) : (std::max)(tall, 1.5f) * 1.5f;
+            cull[56] = 3.0f;
+            cull[57] = std::clamp(0.058f * hB * 1.7f * (std::max)(std::clamp(g_cfg.live[885][2], 1.0f, 3.0f), std::clamp(g_cfg.live[439][1], 1.0f, 3.0f)), 0.10f, 0.80f);
         }
         cull[25] = (float)mIpc[0]; cull[26] = (float)mIpc[1]; cull[27] = (float)mIpc[2];
         cull[28] = wGame; cull[29] = wClose; cull[30] = pRamp0; cull[31] = pRamp1;   // gPad[2]: rampa del ancho del nivel 0 (como el VS)
@@ -1603,6 +1614,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // (11/11, Agustin: "solo de cerca siiiii", "para primerisimos primer plano nada mas") HOJAS 3D (z410, solo el natural): celdas de 0.5 m
         // que miden >= w410 px/m (1200 si 0); z408 cantidad (hojas por celda hasta 4096 x z408 y un tope total de 200000 x z408 x adaptativa, minimo 0.6)
         /* (11/11 m) cull[40..43] se llenan arriba, antes de los niveles 0..2 */ cull[40] = bladeThr; cull[41] = bladePerCell; cull[42] = 200000.0f * bladeAmt * s_bladeAd.load();   /* (11/11 l) sin adaptativa; (03/12) con la v3 */   // (11/11 g) 60000 -> 200000: en la captura 13.54 habia 219 hojas por celda de 0.5 m (se veia el suelo negro entre las hojas); la adaptativa no baja de 0.6 (solo primerisimos planos) cull[43] = (float)kBladeIpb;
+        if (newFill) cull[42] *= 0.75f;   // (24/12) sin las hojas de afuera de la pantalla, con 3/4 del tope llegan igual de lejos y cuestan menos
         if (bladeOn && !(lvOff & 8)) {
             UINT gw = (UINT)ceilf(2.0f * halfL / 0.5f), gh = (UINT)ceilf(2.0f * halfW / 0.5f);
             cull[0] = 5.0f; cull[1] = 0.5f; cull[7] = (float)gw; cull[8] = (float)gh;

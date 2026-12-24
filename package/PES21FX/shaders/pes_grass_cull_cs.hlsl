@@ -15,7 +15,7 @@ cbuffer PESGrassCull : register(b0) {
   float4 gP2;       // x celdas a lo ancho | y margen del fundido (fraccion) | z semi largo de la grilla (m) | w semi ancho (m)
   float4 gP3;       // x ancho de la hoja (m) | y ancho minimo (px) | z C base | w indices por tarjeta
   float4 gP4;       // x tarjetas de la malla | y subniveles | z alto de la hoja (m) | w tope de capas de hojas por pixel
-  float4 gPad[9];   // [0]: x piso de capas por pixel de suelo (nivel 0) | y, z rampa en px/m | w alto cerca / alto
+  float4 gPad[10];   // [0]: x piso de capas por pixel de suelo (nivel 0) | y, z rampa en px/m | w alto cerca / alto
                     // [1]: x margen del fundido en pHi | y, z, w indices por tarjeta de los niveles 0 / 1 / 2
                     // [2]: (nivel 0) x ancho de la hoja en camaras de juego (m) | y ancho con la camara al ras (m) | z, w rampa en px/m
                     // [4]: x 1 = editor | (11/11 m) y relleno del atlas bajo las hojas 3D (y403; la DLL lo manda solo con las hojas 3D prendidas)
@@ -26,6 +26,8 @@ cbuffer PESGrassCull : register(b0) {
                     //      (45 px/m o menos; x887, 0 = sin este tope) | w capas a media distancia (110 px/m .. rampa de cerca; y887, 0 = sin este tope)
                     // [8]: x px/m desde donde el nivel 0 dibuja lo que le tocaba al pasto del juego (0 = no) | y parte de las tarjetas ahi (z887, 1 = todas)
                     //      (24/12) z borde real de las hojas 3D (px/m; 0 = sin dato, 1 = entran todas) | w capas de cerca (w887, 0 = sin este tope)
+                    // [9]: (24/12) x ancho de la entrada gradual de las hojas 3D (franjas de 1/4 de octava de px/m; 0 = corte en una franja, como antes)
+                    //      | y descarte ajustado: alto maximo de una hoja (m; 0 = solo el margen de antes)
 }
 RWStructuredBuffer<float4> Inst : register(u0);
 RWByteAddressBuffer Count : register(u1);   // 18 contadores (uint), uno por ranura; [18] = 1 si esta emision se quedo con el cuadro; [20] trozos de hojas 3D (11/11 n), [21] celdas, [22] hojas pedidas;
@@ -35,6 +37,37 @@ RWByteAddressBuffer Args : register(u2);    // 18 x 5 uints: indices, instancias
 // cada Present), [1..18] instancias por ranura de la emision que dibujo, [19] _m11 de su camara, [20..22] ojo. Solo la PRIMERA emision
 // que la GPU ejecuta en el cuadro dibuja; las demas (grabadas en otra lista para el mismo cuadro) salen con 0 instancias.
 RWByteAddressBuffer Claim : register(u3);
+
+// (24/12, Agustin: "evita esos errores": sin perder pasto ni FPS y sin corte) DESCARTE AJUSTADO. El margen de siempre (el radio de la celda en
+// px, tambien hacia arriba y abajo) deja pasar celdas que no se ven: con zoom, 0.5 m a 2400 px/m son 1200 px por debajo del borde. Rehecha la
+// cuenta con las camaras del registro del 24/12, ~40 % de las hojas 3D caian fuera de la pantalla y gastaban el tope: por eso las hojas
+// llegaban tan poco lejos. Aca se prueba la caja real de la celda (con lugar para la hoja inclinada y su alto): si las 8 esquinas quedan
+// del mismo lado de un borde de la pantalla no hay ningun punto visible adentro
+bool PESCellOut(float x, float z, float halfC) {
+  float h = halfC + gPad[9].y + 0.02; bool4 o = true;
+  [unroll] for (uint i = 0u; i < 8u; i++) {
+    float4 P = float4(x + ((i & 1u) ? h : -h), (i & 4u) ? gPad[9].y : -0.03, z + ((i & 2u) ? h : -h), 1.0);
+    float4 v = float4(dot(P, cb2[8]), dot(P, cb2[9]), dot(P, cb2[10]), dot(P, cb2[11]));
+    float3 c = float3(dot(v, cb2[4]), dot(v, cb2[5]), dot(v, cb2[7]));
+    o = o && bool4(c.x < -c.z, c.x > c.z, c.y < -c.z, c.y > c.z);
+  }
+  return any(o);
+}
+// (24/12) ENTRADA GRADUAL DE LAS HOJAS 3D: con el tope lleno las hojas aparecian enteras de una franja a la otra (un borde recto). Ahora van de 0 a
+// todas en gPad[9].x franjas; esta es la franja donde empiezan, la que reparte justo el tope (la suma crece al bajar 'e': biseccion).
+// -100 = entran todas
+float PESBladeStart(float tot, float W) {
+  float m[32]; float sum = 0.0;
+  [loop] for (uint i = 0u; i < 32u; i++) { m[i] = (float)Count.Load(128 + i * 4) / 16.0; sum += m[i]; }
+  if (sum <= tot) return -100.0;
+  float lo = -W, hi = 32.0;
+  [loop] for (uint k = 0u; k < 12u; k++) {
+    float e = 0.5 * (lo + hi), s = 0.0;
+    [loop] for (uint j = 0u; j < 32u; j++) s += m[j] * saturate(((float)j + 0.5 - e) / W);
+    if (s > tot) lo = e; else hi = e;
+  }
+  return hi;
+}
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -108,6 +141,7 @@ void main(uint3 id : SV_DispatchThreadID)
       float totE = gPad[5].z, cumE = 0.0, edgeE = -100.0, sumE = 0.0;
       [loop] for (uint qe = 0u; qe < 32u; qe++) sumE += (float)Count.Load(128 + qe * 4) / 16.0;
       if (sumE < 0.5) edgeE = 100.0;
+      else if (gPad[9].x > 0.01) { float eS = PESBladeStart(totE, gPad[9].x); if (eS > -50.0) edgeE = eS + 0.5 * gPad[9].x - 0.5; }   // (24/12) el VS baja las tarjetas (rampa de franja y media) en el medio de la entrada
       else if (sumE > totE) {
         [loop] for (int be = 31; be >= 0; be--) {
           float mE = (float)Count.Load(128 + (uint)be * 4) / 16.0;
@@ -157,6 +191,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (kB < 0.01 && kExtB < 0.002) return;
     float pxB = (abs(cb2[4].x) + abs(cb2[4].z)) * radB, pyB = (abs(cb2[5].y) + abs(cb2[5].z)) * radB;
     if (ccB.x < -wB - pxB || ccB.x > wB + pxB || ccB.y < -wB - pyB || ccB.y > wB + pyB) return;
+    if (gPad[9].y > 0.01 && gPad[4].x < 0.5 && PESCellOut(xB, zB, cellB * 0.5)) return;
     // (11/11 n, Agustin: "dejarme subir la distancia" + "partes donde los manojos 3D no llegan a tapar") las celdas pegadas a la camara
     // (>= 3x el umbral) llevan todas las hojas; hacia el umbral bajan hasta 35 %: al alejar las hojas 3D no se ralean las de adelante
     float NvB = kB * max(gPad[5].y, 1.0);
@@ -195,6 +230,10 @@ void main(uint3 id : SV_DispatchThreadID)
     float mineB = (float)Count.Load(128 + binB * 4) / 16.0;
     float remB = totB - nearer;
     float scD = remB <= 0.0 ? 0.0 : (mineB > remB ? remB / max(mineB, 0.001) : 1.0);
+    if (gPad[9].x > 0.01 && gPad[4].x < 0.5) {   // (24/12) entrada gradual
+      float eG = PESBladeStart(totB, gPad[9].x);
+      scD = eG > -50.0 ? saturate(((log2(max(pB, 1.0) / thr) + 4.0) * 4.0 - eG) / gPad[9].x) : 1.0;
+    }
     float NvT = (NvB + NvR) * scD;
     float n0 = NvT * kN * nMul, n1 = NvT * (1.0 - kN);   // angostas / comunes
     uint capB = (uint)(gP1.y + 0.5), dumB;
@@ -236,6 +275,7 @@ void main(uint3 id : SV_DispatchThreadID)
   // descarte por pantalla con margen del tamano de la celda (como el VS)
   float px = (abs(cb2[4].x) + abs(cb2[4].z)) * rad, py = (abs(cb2[5].y) + abs(cb2[5].z)) * rad;
   if (cc.x < -w - px || cc.x > w + px || cc.y < -w - py || cc.y > w + py) return;
+  if (gPad[9].y > 0.01 && gPad[4].x < 0.5 && PESCellOut(x, z, cell * 0.5)) return;
   // tarjetas que cubren la celda en pantalla
   float pc = clamp(p, 4.0, 2000.0);
   // (26/10 e) nivel 0: el ancho que se cuenta sigue la misma rampa que el VS (ancho de juego -> ancho al ras entre gPad[2].z y .w px/m)
