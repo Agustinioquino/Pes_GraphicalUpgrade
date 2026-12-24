@@ -27,7 +27,7 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 882;   // (24/12 tc7k1c) 881 = MALLAS LIVIANAS EN LOS RAYOS (rtshadow.cpp + pes_rt_gs.hlsli: x 1 = como antes (mallas enteras, entran 2 o 3 jugadores), y detalle 0 = 1, 0.25..1, z miles de triangulos que mira la placa por cuadro 0 = 1200); 880 la usa vcc50i (piernas), 885..888 u0pb22 / q6o44g
+constexpr int kParamCount = 882;   // (24/12 tc7k1c) 881 = MALLAS LIVIANAS EN LOS RAYOS (rtshadow.cpp + pes_rt_gs.hlsli: x 1 = como antes (mallas enteras, entran 2 o 3 jugadores), y detalle 0 = 1, 0.25..1, z miles de triangulos que mira la placa por cuadro 0 = 1600); 880 la usa vcc50i (piernas), 885..888 u0pb22 / q6o44g
 // antes: constexpr int kParamCount = 880;   // (23/12 vcc50i) 879 = BRAZO BAJO LA MANGA LARGA (cuerpo.cpp KitClsPresent + pes_skintone.hlsli PesArmSleeveHide: x 1 = el brazo del cuerpo propio no se dibuja en los jugadores de manga larga, camiseta interior o manga de arquero; y 1 = prueba, se lo saca a todos)
 // antes: constexpr int kParamCount = 879;   // (23/12 vcc50i) 878 = ESFUERZO POR PIERNA COMO EL VISOR (musculo.cpp LegDin: x 1 = si, y 1 = solo jugadores en pantalla, z alto minimo en px, w tope de jugadores); 861..877 las usa el hilo de los parpados (PR 138)
 // antes: constexpr int kParamCount = 878;   // (23/12 mhop1p) 861..877 (DLL) = semilla de la mirada viva por jugador (skintone.cpp GazeSeedPresent); 650 y = claridad del iris contraria a la luz, z = mirada viva cortada como antes, w = 1 pupila corrida en el ojo derecho como antes

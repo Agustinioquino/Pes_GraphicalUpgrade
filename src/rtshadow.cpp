@@ -72,7 +72,7 @@ static const int kPeopleMax = 32, kOutMax = 16;      // personas en la lista del
 // persona lleva un tamano de triangulo en metros (T) que crece con la distancia: el GS junta los triangulos mas chicos que eso (pes_rt_gs.hlsli) y entran todas.
 // Medido sin el juego (cuerpo de 192 mil): T 12 mm = 90 mil, 20 mm = 29 mil, 30 mm = 14 mil, 45 mm = 7 mil; huecos en la sombra 0.01 / 0.07 / 0.6 / 2.3 %
 static const float kLodMin = 0.003f, kLodMax = 0.045f, kLodTris = 11.6f, kLodPx = 45.0f;   // T minimo y maximo (m), triangulos de una persona = 11.6 / T^2, alto minimo en pixeles
-static const UINT kLodGs = 1200000;                  // triangulos que mira el GS por cuadro como mucho (en el partido miraba 770 mil, con picos de 4 millones)
+static const UINT kLodGs = 1600000;                  // triangulos que mira el GS por cuadro como mucho (prueba del 23/12 a la noche: 910 mil de mitad, 1.8 millones uno de cada diez cuadros; los 23 que se ven piden 1.5 millones)
 static const UINT kPvSlots = 64;                     // matrices de cascada copiadas (una por lista y cascada; anillo)
 static const float kPxOff = 70.0f, kPxOn = 100.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
 static const UINT kAllocs = 3;                       // cuadros en vuelo del D3D12
