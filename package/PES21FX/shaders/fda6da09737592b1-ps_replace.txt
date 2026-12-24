@@ -55,6 +55,8 @@ Texture2D<float4> PESGtao : register(t27);   // PES21 (20/10): GTAO de la DLL
 Texture2D<float4> PESSkyVis : register(t50);   // PES21 (23/11 ru34vc) 534: visibilidad del cielo de lejos (media res.: rgb normal doblada, a visibilidad)
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> pesGbSpec : register(t9);   // (12/12 tc7k1c) G-buffer de material (lo guardan las pasadas del sol: ref_srv 1 GbSpec): marca de piel 250/255 en .z
+Texture2D<float4> PesHebra : register(t61);   // (24/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): fila 899
+#include "pes_hair41.hlsli"
 #include "pes_common.hlsli"   // PES21 (18/10): curva del dia
 // PES21 (18/10): copia del cbuffer de luz del sol (regla cb = 13 LightCB); si no hay sol queda en cero
 cbuffer PESLightCopyC : register(b13)
@@ -188,6 +190,24 @@ void main(float4 v0 : SV_Position0, out float4 o0 : SV_Target0, out float4 o1 : 
         } }
     }
   }
+  // === (24/12 q6o44g) fila 899, LUZ DE AMBIENTE DEL PELO. Agustin: "se pierde la luz". Medido en su video del 23/12: los costados de Messi devuelven 0.008
+  // y la piel de al lado 0.27. El sol ya va por la cuenta de fibras (pes_hair_bsdf.hlsli), pero el ambiente multiplicaba el color de la fibra como si
+  // fuera pintura. Un pelo devuelve ademas el reflejo blanco de la cuticula y lo que rebota entre las hebras: PesHairCielo41, la cuenta de la vista
+  // previa aprobada, que solo usaba la pasada propia (802). Con las hebras reales de Messi: x1.6 en los costados, x1.7 en la barba. No dibuja nada de mas.
+  // x fuerza (0 = como antes, 1 = la de la vista previa), y cuanto se alivia la oclusion de pantalla en el pelo (el modelo ya trae la suya), z tope
+  { float4 P899 = IniParams.Load(int2(899, 0));
+    [branch] if (P899.x > 0.0 && (((uint)(nb.z * 1023.0 + 0.5)) & 15u) == 0u) {
+      uint hw = 0, hh = 0, gw = 0, gh = 0; PesHebra.GetDimensions(hw, hh); pesGbSpec.GetDimensions(gw, gh);
+      if (hw > 0 && gw > 0) {
+        float mz = pesGbSpec.Load(int3(min((uint2)px.xy, uint2(gw - 1, gh - 1)), 0)).z; float4 H = PesHebra.Load(int3(min((uint2)px.xy, uint2(hw - 1, hh - 1)), 0));
+        uint v = (uint)(H.z * 65535.0 + 0.5), c = v & 255u;
+        if (abs(mz - 0.98823529) < 0.0015 && H.w > 128.5 / 255.0 && c < 255u) {      // pelo de un modelo con hebras, a la vista
+          int cl = (int)(c / 51u); float ci = (float)(c % 51u) / 50.0, pg = (float)(v >> 8) / 255.0, Y = max(pg * pg, 0.0015);
+          float pide = dot(PesHairCielo41(PesHairSigma41(Y.xxx, cl), cl, ci), float3(0.2126, 0.7152, 0.0722));
+          float da = Y * (0.45 + 0.55 * ci) * 1.08;                                    // lo que devuelve hoy: el color guardado (02f1d510)
+          irr *= lerp(1.0, clamp(pide / da, 1.0, P899.z > 0.0 ? P899.z : 6.0), saturate(P899.x));
+          aoW = lerp(aoW, 1.0, saturate(P899.y));
+        } } } }
   o0.xyz = aoW * pesSVa * g_psScene.m_exposure.z * irr;   // (23/11 ru34vc) pesSVa: techos, gradas, banco (534)
   o0.w = 1.0;
   o1.xyz = 0;

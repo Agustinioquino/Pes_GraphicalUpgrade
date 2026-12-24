@@ -71,6 +71,7 @@ Texture2D<float4> PESShadowMap : register(t29);   // PES21 (23/10): atlas del sh
 
 // 3Dmigoto declarations
 #define cmp -
+Texture2D<float4> PesHebra : register(t61);   // (24/12 q6o44g) buffer de hebras del pelo (hairtan.cpp): fila 899
 Texture1D<float4> IniParams : register(t120);
 #include "pes_common.hlsli"   // PES21 (18/10): curva del dia
 // (13/12 tc7k1c e) fila 628: en esta pasada (composicion) m_view es camara -> mundo por filas de memoria, o sea en HLSL los ejes del mundo
@@ -2458,6 +2459,13 @@ void main(
   // relleno, y la luz de ambiente en la piel no baja de ~0.4 (rojo) / 0.3: la piel siempre deja entrar algo de luz por los costados.
   if (skinC && PesSkinV3On()) faceK = 0.0;
   if (faceK > 0.0) { aoRaw = pow(aoRaw, 1.0 + 0.8 * faceK); occRGB = pow(max(occRGB, 1e-4), 1.0 + 0.8 * faceK); }
+  // (24/12 q6o44g) fila 899.y: el pelo con hebras ya trae en el modelo cuanto cielo le llega a cada una. La oclusion de pantalla ve los huecos entre las
+  // hebras como pozos y lo volvia a oscurecer. Lo que tapan otros cuerpos y la tribuna (pesRtV, 890, 534) queda entero
+  { float4 P899 = IniParams.Load(int2(899, 0));
+    [branch] if (cmpOn && P899.x > 0.0 && P899.y > 0.0 && tyC == 0 && !skinC && !mouthM && abs(gmC.z - 0.98823529) < 0.0015) {
+      uint hbW = 0, hbH = 0; PesHebra.GetDimensions(hbW, hbH);
+      if (hbW > 0 && PesHebra.Load(int3(min((uint2)v0.xy, uint2(hbW - 1, hbH - 1)), 0)).w > 128.5 / 255.0) { float k899 = saturate(P899.y); aoRaw = lerp(aoRaw, 1.0, k899); occRGB = lerp(occRGB, 1.0, k899); }
+    } }
   // (14/12 tc7k1c, Agustin: "las micro sombras no son casi notables") las micro-sombras (fila 88) estaban DENTRO de este bloque: con
   // "Oclusion ambiental mejorada" (w48) apagada no hacian nada aunque su tarjeta estuviera prendida. Ahora el bloque corre si esta
   // prendida cualquiera de las dos; con w48 apagada la oclusion queda como la del juego (occRGB, igual que la rama de abajo)
