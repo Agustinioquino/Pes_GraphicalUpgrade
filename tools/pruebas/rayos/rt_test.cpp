@@ -210,7 +210,7 @@ static void ambCPU(const std::vector<Person>& ps, V3 P, V3 N, V3 sun, float& occ
     const V3 T = norm(cross(fabsf(N.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }, N)), B = cross(N, T); const int n = 128; occ = bounce = 0; const V3 O = P + N * 0.004f;
     for (int i = 0; i < n; i++) { const float u = (i + 0.5f) / n, st = sqrtf(u), ct = sqrtf(1 - u), a = i * 2.3999632f; const V3 d = T * (cosf(a) * st) + B * (sinf(a) * st) + N * ct; int who; const float t = traceCPU(ps, O, d, 0.003f, who);
         const float tf = P.y > 0.001f && d.y < -1e-3f ? O.y / -d.y : 9.0f; if (tf < 3.0f && (t < 0 || t > tf)) { V3 G = O + d * tf; G.y = 0.004f; const float wf = 1 - smooth(1.98f, 3.0f, tf); if (traceCPU(ps, G, sun, 0, who) > 0) bounce -= wf * sun.y * (0.15f / 0.20f) / n; continue; }   // (23/12) el pasto a la sombra de un cuerpo
-        if (t < 0 || t > 3.0f) continue; const V3 H = O + d * t; if (H.y < 0) continue; const float w = 1 - smooth(1.98f, 3.0f, t); occ += w / n; V3 hn = g_hitN; if (dot(hn, d) > 0) hn = hn * -1.0f; const float nl = dot(hn, sun); bounce += w * 0.10f / n; if (nl <= 0.02f) continue;
+        if (t < 0 || t > 3.0f) continue; const V3 H = O + d * t; if (H.y < 0) continue; const float w = 1 - smooth(1.98f, 3.0f, t); occ += w / n; V3 hn = g_hitN; if (dot(hn, d) > 0) hn = hn * -1.0f; const float nl = dot(hn, sun); { const float up = 0.5f + 0.5f * hn.y; bounce += w * (0.6f * 0.15f * sun.y * (1 - up) + 0.15f * up) / n; } if (nl <= 0.02f) continue;
         if (traceCPU(ps, H + hn * 0.004f, sun, 0.004f, who) > 0) continue; bounce += w * nl / n; }
 }
 static void compareAmb(const char* name, const std::vector<Person>& ps, const Cam& cam, V3 sun) {
@@ -317,11 +317,21 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
     std::vector<Person> all; for (int i = 0; i < 25; i++) all.push_back({ { (i % 5) * 3.1f - 6.0f + 0.4f * (i / 5), 0, (i / 5) * 3.4f - 1.0f }, i * 0.7f });
     run("camara_abierta", all, [&](int) { return Cam{ { 0, 21, -60 }, { 0, 0, 5 }, 0.45f, full(1280, 720) }; }, 1280, 720, 10, 4, true, false);
     mesh(66);   // ~52 mil triangulos por persona: 25 = 1.3 millones, como el log del partido
+    g_cfg.live[881][0] = 1;   // primero como antes: mallas enteras, los que entren
     run("cancha_llena", all, [&](int k) { return Cam{ { -5.5f + 0.02f * k, 1.9f, -6.0f }, { -4.5f, 0.8f, 0.5f }, 0.7f, full(1280, 720) }; }, 1280, 720, 14, 3, false, true);
     // partido 22/12 20:29: gente encimada con mas triangulos que lugar. Tiene que elegir menos gente y dejar de llenarse (si no, a alguno le faltan pedazos)
     { Log("==== monton"); std::vector<Person> pile; for (int i = 0; i < 10; i++) pile.push_back({ { (i % 4) * 1.15f - 1.7f, 0, (i / 4) * 1.15f }, i * 0.9f }); const Cam c{ { -0.4f, 1.8f, -4.5f }, { 0, 0.8f, 0.8f }, 0.7f, full(1280, 720) }; RtStatus a{}, b{};
       for (int k = 0; k < 60; k++) { exec(recShadows(pile, sun)); exec(recGB(pile, c)); exec(recSun(c)); compose(c); if (k == 45) RtShadowGetStatus(a); if (k == 59) RtShadowGetStatus(b); present(); }
       check(a.full > 0, "monton: al principio se llena (la prueba sirve)", a.full); check(b.full == a.full, "monton: despues ya no se llena (cuadros llenos)", (double)(b.full - a.full)); check(b.people >= 1 && b.tris > 40000 && b.tris < 290000, "monton: entra gente y sobra lugar (triangulos)", b.tris); Log("  %s", RtShadowProbeText().c_str()); }
+    // (24/12) mallas livianas (fila 881): en la misma cancha llena entran TODOS y la sombra es la misma que con las mallas enteras. z881 = 2 millones: los 25
+    g_cfg.live[881][0] = 0; g_cfg.live[881][2] = 2000;
+    run("todos_livianos", all, [&](int k) { return Cam{ { -5.5f + 0.02f * k, 1.9f, -6.0f }, { -4.5f, 0.8f, 0.5f }, 0.7f, full(1280, 720) }; }, 1280, 720, 24, 25, false, true);
+    { RtStatus st; RtShadowGetStatus(st); check(st.people == 25, "todos livianos: entran los 25", st.people); check(st.tris > 60000 && st.tris < 400000, "todos livianos: triangulos dentro del lugar", st.tris); }
+    g_cfg.live[881][2] = 0;
+    { Log("==== monton_liviano"); std::vector<Person> pile; for (int i = 0; i < 10; i++) pile.push_back({ { (i % 4) * 1.15f - 1.7f, 0, (i / 4) * 1.15f }, i * 0.9f }); const Cam c{ { -0.4f, 1.8f, -4.5f }, { 0, 0.8f, 0.8f }, 0.7f, full(1280, 720) }; RtStatus a{}, b{}; std::vector<float> last; double dS = 0, dA = 0;
+      for (int k = 0; k < 60; k++) { exec(recShadows(pile, sun)); exec(recGB(pile, c)); exec(recSun(c)); compose(c); if (k == 30) RtShadowGetStatus(a); if (k == 59) { RtShadowGetStatus(b); compareAmb("monton_liviano", pile, c, sun); }
+        if (k >= 50) { auto m = readTex(g_rtT[3]); const auto l = readTex(g_rtT[4]); for (size_t i = 0; i < l.size(); i += 4) { m[i + 1] = l[i + 3]; } if (!last.empty()) for (size_t i = 0; i < m.size(); i += 4) { dS = (std::max)(dS, (double)fabsf(m[i] - last[i])); dA = (std::max)(dA, (double)fabsf(m[i + 1] - last[i + 1])); } last = m; } present(); }
+      check(b.people == 10, "monton liviano: entran los 10", b.people); check(b.full == a.full, "monton liviano: no se llena", (double)(b.full - a.full)); check(dS < 0.004, "monton liviano, todo quieto: la sombra no cambia entre cuadros (maximo)", dS); check(dA < 0.004, "monton liviano, todo quieto: la luz no cambia entre cuadros (maximo)", dA); Log("  %s", RtShadowProbeText().c_str()); }
     if (argc > 2) { const double t0 = Real(); ID3DBlob* b = CompileNamedShader(L"619b86cb5691cdce-ps_replace.txt", "ps_5_0"); check(b != nullptr, "la composicion 619b compila (segundos)", Real() - t0); }   // 4 minutos: solo si se pide
     if (iq) { const UINT64 n = iq->GetNumStoredMessages(); int bad = 0; for (UINT64 i = 0; i < n; i++) { SIZE_T l = 0; iq->GetMessage(i, nullptr, &l); std::vector<char> b(l); auto* m = (D3D11_MESSAGE*)b.data(); if (SUCCEEDED(iq->GetMessage(i, m, &l)) && m->Severity <= D3D11_MESSAGE_SEVERITY_WARNING) { if (bad++ < 40) Log("D3D11: %s", m->pDescription); } } check(bad == 0, "avisos de la capa de depuracion del D3D11", bad); }
     Log(s_bad ? "RESULTADO: %d MAL" : "RESULTADO: TODO BIEN", s_bad); if (s_logF) fclose(s_logF); return s_bad ? 1 : 0;
