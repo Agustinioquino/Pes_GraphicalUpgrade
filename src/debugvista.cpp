@@ -461,7 +461,7 @@ static void ViewLines(const View& v) {
             LineC(own && Q[3] < 0.5f && g_cfg.live[178][0] < 0.5f ? kBad : kOk, TRS("Pasto propio del juego: %s  |  el del mod llega hasta la camara: %s (w885 = %.0f, x178 = %.0f)"),
                 own ? TRS("NO lo dibuja en esta camara") : TRS("si lo dibuja"), g_cfg.live[63][1] > 5000.0f ? TRS("si") : TRS("no"), Q[3], g_cfg.live[178][0]);
             Line(TRS("Alto real en la cuenta x885 = %.0f  |  alto minimo y885 = %.1f px (hasta x%.1f)  |  relieve de lejos x886 = %.2f  |  luz en la mata y886 = %.2f  |  translucidez z886 = %.2f"), Q[0], Q[1], Q[2], R[0], R[1], R[2]);
-            Line(TRS("Capas lejos x887 = %.1f  |  a media distancia y887 = %.1f  |  tarjetas bajo las hojas 3D z887 = %.2f"), S[0], S[1], S[2]); }
+            Line(TRS("Capas lejos x887 = %.1f  |  a media distancia y887 = %.1f  |  tarjetas bajo las hojas 3D z887 = %.2f  |  capas de cerca w887 = %.1f"), S[0], S[1], S[2], S[3]); }
         LineC(kDim, "%s", TRS("Colores planos sobre el pasto; el resto de la pantalla queda en gris oscuro. Se pueden usar con la camara en movimiento.")); }
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);

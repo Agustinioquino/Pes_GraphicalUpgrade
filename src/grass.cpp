@@ -778,10 +778,34 @@ struct Level { float cell; UINT cap; UINT target; float widthMul; };
 // camara libre) el juego no dibuja NADA de su pasto: en su registro del 23/12, 120 de 382 lecturas con hojas 3D en pantalla. Ahi quedaban
 // solo las hojas 3D sueltas sobre el suelo. 1 = el nivel 0 llega hasta la camara cuando el juego lleva 4 cuadros sin dibujar el suyo;
 // 2 = siempre (el del juego se apaga en el VS por y63); 0 = como antes
-static bool FillNear() {
+// (24/12, Agustin: "el pasto sigue viendose aplastado", capturas 22:28:20 a 22:28:36) LA FRANJA APLASTADA: con el tope de hojas 3D lleno, las
+// hojas llegan solo hasta 1950-2420 px/m (fila 648) y las tarjetas del mod se cortaban en x294 = 1268: en el medio quedaba solo el pasto
+// propio del juego, corto y acostado (en la captura 3 los bordes dan 1268 y ~2490 px/m; el registro, 1268 y 2414). Ahi el juego SI dibuja su
+// pasto, asi que la condicion de arriba no lo veia. Ahora 1 tambien vale cuando las hojas 3D no llegan hasta x294. Se decide una vez por
+// cuadro (los hilos que graban ven todos lo mismo) y al dejar de hacer falta se sostiene 2 s: sin idas y vueltas al mover la camara
+static std::atomic<bool> s_fillNear{false};
+static bool FillNear() { return s_fillNear.load(std::memory_order_relaxed); }
+static float T0Game() { const float t0 = g_cfg.live[294][0]; return t0 >= 200.0f ? (std::min)(t0, 6000.0f) : 1000.0f; }
+// borde real de las hojas 3D en px/m (de ahi hacia la camara hay hojas): 0 = sin dato, 1 = entran todas, 1e9 = ninguna en pantalla
+static float BladeEdgePx() {
+    const float e = s_bladeEdge.load(), t = s_bladeEdgeThr.load();
+    if (t <= 1.0f) return 0.0f;
+    if (e <= -50.0f) return 1.0f;
+    if (e >= 50.0f) return 1.0e9f;
+    return t * exp2f(e * 0.25f - 4.0f);
+}
+static void FillNearUpdate() {   // en GrassFrameBoundary, con s_missing y el borde ya al dia
+    static double hold = -1.0;
     const int m = (int)(g_cfg.live[885][3] + 0.5f);
-    if (m <= 0 || g_cfg.live[58][3] < 0.5f || s_missing.load()) return false;
-    return m >= 2 || PresentNo() - g_grassSeenFrame.load(std::memory_order_relaxed) > 4;
+    bool f = false;
+    if (m > 0 && g_cfg.live[58][3] > 0.5f && !s_missing.load()) {
+        const float e = BladeEdgePx();
+        const bool gap = e > T0Game() * 0.9f && e < 1.0e8f;
+        const double now = Now();
+        if (gap) hold = now + 2.0;
+        f = m >= 2 || gap || now < hold || PresentNo() - g_grassSeenFrame.load(std::memory_order_relaxed) > 4;
+    }
+    if (f != s_fillNear.exchange(f)) { static int nLog = 0; if (nLog < 12) { nLog++; Log("pasto w885 = %d: el del mod %s (hojas 3D desde %.0f px/m, x294 = %.0f)", m, f ? "llega hasta la camara, el del juego no se dibuja" : "se corta en x294", BladeEdgePx(), T0Game()); } }
 }
 
 // umbrales de tamano en pantalla (pixeles por metro): mas = mas cerca. x58 (densidad) los corre: 1.5 = cada nivel llega
@@ -794,8 +818,7 @@ static void Thresholds(float* T) {
     // (26/10 f) x294: T0 regulable desde el menu (Agustin: "el cambio al pasto de cerca solo pasa muy cerca"). (26/10 g) 1000 por defecto
     // (el doble de distancia; con 1000 o mas sigue sin la malla densa, ver DensePick): el pasto del juego ahora recibe los estados de las
     // hojas del mod (w290, GrassGameStates), sin el borde oscuro de cuando T0 era 240
-    const float t0 = g_cfg.live[294][0];
-    T[0] = t0 >= 200.0f ? (std::min)(t0, 6000.0f) : 1000.0f; T[1] = 110.0f; T[2] = 45.0f;
+    T[0] = T0Game(); T[1] = 110.0f; T[2] = 45.0f;
     // (2/11) x178 pasto del juego apagado (pedido de Agustin: 'cientos de tarjetas' que cuestan FPS y se ven peor): el nivel 0 del mod llega
     // hasta la camara y los dibujos del pasto del juego en el G-buffer se omiten (GrassOnDraw / BeforeDraw). Solo si el mod esta emitiendo
     if (g_cfg.live[178][0] > 0.5f && g_cfg.live[58][3] > 0.5f && !s_missing.load()) T[0] = 6000.0f;
@@ -881,6 +904,7 @@ void GrassFrameBoundary(UINT flags) {
         s_missing.store(missing);
         g_cfg.live[63][0] = missing ? 1.0f : 0.0f;
     }
+    FillNearUpdate();
     // umbrales para el VS del pasto del juego (y63 = 0: modo viejo por distancia)
     float T[4]; Thresholds(T);
     { bool px = s_cs && on; g_cfg.live[63][1] = px ? T[0] : 0.0f; g_cfg.live[63][2] = 0.5f * (float)(g_bbH ? g_bbH : 1080); }
@@ -1523,12 +1547,16 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             cull[50] = g_cfg.live[887][0] >= 0.5f ? std::clamp(g_cfg.live[887][0], 0.5f, 30.0f) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
             cull[51] = g_cfg.live[887][1] >= 0.5f ? std::clamp(g_cfg.live[887][1], 0.5f, 30.0f) : 0.0f;
         }
+        // (24/12) gPad[8].z borde real de las hojas 3D (px/m): las tarjetas se cuentan bajas (relleno y403) solo donde el VS las baja (fila 648).
+        // gPad[8].w (w887) capas de cerca: con Ultra eran ~10 por pixel y con 6 ya no se ve el suelo; paga las de la franja
+        if (!t_editor) { cull[54] = BladeEdgePx(); if (cull[50] > 0.0f || cull[51] > 0.0f) cull[55] = g_cfg.live[887][3] >= 0.5f ? std::clamp(g_cfg.live[887][3], 3.0f, 30.0f) : 0.0f; }
         if (natN && !t_editor && GrassLive(432, 3) > 0.5f && g_cfg.live[885][1] > 0.01f) {   // y885 / z885: alto minimo en pantalla (misma cuenta que el VS)
             cull[48] = std::clamp(g_cfg.live[885][1], 0.0f, 8.0f); cull[49] = std::clamp(g_cfg.live[885][2], 1.0f, 3.0f);
         }
         if (!t_editor && bladeOn && FillNear() && g_cfg.live[178][0] < 0.5f) {   // z887: tarjetas debajo de las hojas 3D en lo que le tocaba al pasto del juego
-            const float t0 = g_cfg.live[294][0];
-            cull[52] = t0 >= 200.0f ? (std::min)(t0, 6000.0f) : 1000.0f; cull[53] = g_cfg.live[887][2] > 0.01f ? std::clamp(g_cfg.live[887][2], 0.1f, 1.0f) : 1.0f;
+            // (24/12) solo donde las hojas 3D estan de verdad: en la franja sin hojas van las tarjetas enteras (antes z887 raleaba desde x294)
+            const float eP = BladeEdgePx();
+            cull[52] = eP >= 1.0e8f ? 0.0f : (std::max)(T0Game(), eP * 1.1f); cull[53] = g_cfg.live[887][2] > 0.01f ? std::clamp(g_cfg.live[887][2], 0.1f, 1.0f) : 1.0f;
         }
         cull[25] = (float)mIpc[0]; cull[26] = (float)mIpc[1]; cull[27] = (float)mIpc[2];
         cull[28] = wGame; cull[29] = wClose; cull[30] = pRamp0; cull[31] = pRamp1;   // gPad[2]: rampa del ancho del nivel 0 (como el VS)
@@ -1893,8 +1921,9 @@ void GrassOnDraw(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntr
     if (ps->hash == kGrassPS) { t_gameGB = true; g_grassSeenFrame.store(PresentNo(), std::memory_order_relaxed); }   // (13/11 sk9ema) viento bajo techo: se vio la cancha   // (26/10 g) dibujo del pasto del juego en el G-buffer: GrassGameStates le pone los estados de las hojas
     // (2/11) x178: con el mod emitiendo, el pasto del juego no se dibuja (se omite el DrawIndexed en BeforeDraw); la captura del estado,
     // la pelota, los recortes y la emision de abajo siguen igual. Se anota una vez.
-    if (ps->hash == kGrassPS && g_cfg.live[178][0] > 0.5f && extraOn && !s_missing.load()) { t_skipGame = true;
-        static std::atomic<int> nLog{0}; if (nLog.fetch_add(1) == 0) Log("pasto: x178 = 1, el pasto propio del juego no se dibuja (el nivel 0 del mod llega hasta la camara)"); }
+    // (24/12) lo mismo con w885 (FillNear): el VS ya lo anulaba entero, eran ~4000 dibujos por nada
+    if (ps->hash == kGrassPS && (g_cfg.live[178][0] > 0.5f || FillNear()) && extraOn && !s_missing.load()) { t_skipGame = true;
+        static std::atomic<int> nLog{0}; if (nLog.fetch_add(1) == 0) Log("pasto: x178 = 1 o w885, el pasto propio del juego no se dibuja (el nivel 0 del mod llega hasta la camara)"); }
     const int f = s_frame.load();
     // (25/10) estado del dibujo de pasto del juego, una vez por grabacion: con el se emite desde la base de la cancha
     if (extraOn && RecClaim(c, &GRec::captured)) CaptureState(c, vs, ps);

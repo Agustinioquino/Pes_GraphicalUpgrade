@@ -25,6 +25,7 @@ cbuffer PESGrassCull : register(b0) {
                     // [7]: (23/12 noche) x alto minimo de la hoja en pantalla (px, y885; 0 = no) | y cuantas veces puede crecer (z885) | z capas de hojas por pixel lejos
                     //      (45 px/m o menos; x887, 0 = sin este tope) | w capas a media distancia (110 px/m .. rampa de cerca; y887, 0 = sin este tope)
                     // [8]: x px/m desde donde el nivel 0 dibuja lo que le tocaba al pasto del juego (0 = no) | y parte de las tarjetas ahi (z887, 1 = todas)
+                    //      (24/12) z borde real de las hojas 3D (px/m; 0 = sin dato, 1 = entran todas) | w capas de cerca (w887, 0 = sin este tope)
 }
 RWStructuredBuffer<float4> Inst : register(u0);
 RWByteAddressBuffer Count : register(u1);   // 18 contadores (uint), uno por ranura; [18] = 1 si esta emision se quedo con el cuadro; [20] trozos de hojas 3D (11/11 n), [21] celdas, [22] hojas pedidas;
@@ -262,7 +263,8 @@ void main(uint3 id : SV_DispatchThreadID)
     // (11/11 m) nivel 0 en la zona de las hojas 3D: el VS 498b30 deja las tarjetas como relleno al 48-90 % del alto (y403): se cuentan con
     // ese alto (69 % en promedio) para que cubran lo mismo (mas tarjetas, mas bajas)
     if (lvl == 0 && gPad[5].x > 1.0 && gPad[4].y > 0.001 && gPad[4].x < 0.5)
-      hM *= lerp(1.0, 0.69, smoothstep(gPad[5].x * 0.8, gPad[5].x * 1.25, pc) * lerp(0.35, 1.0, smoothstep(gPad[5].x, gPad[5].x * 3.0, pc)) * saturate(gPad[4].y));   // (16/11) como el VS: segun cuantas hojas 3D hay
+      hM *= lerp(1.0, 0.69, smoothstep(gPad[5].x * 0.8, gPad[5].x * 1.25, pc) * lerp(0.35, 1.0, smoothstep(gPad[5].x, gPad[5].x * 3.0, pc)) * saturate(gPad[4].y)
+        * (gPad[8].z > 0.5 ? smoothstep(-0.25, 1.25, 4.0 * log2(pc / gPad[8].z)) : 1.0));   // (24/12) donde no llegan las hojas 3D el VS no las baja (fila 648)   // (16/11) como el VS: segun cuantas hojas 3D hay
     // (23/12 noche) y885: el VS sube la hoja hasta y885 px de alto (tope z885 veces) en las camaras de juego: se cuenta con ese alto
     if (gPad[7].x > 0.01) hM *= clamp(gPad[7].x / max(hM * pc, 0.01), 1.0, clamp(gPad[7].y, 1.0, 3.0));
     float hpx = max(hM * pc, 1.0);
@@ -287,7 +289,7 @@ void main(uint3 id : SV_DispatchThreadID)
       float lF = gPad[7].z > 0.01 ? gPad[7].z : 100.0, lM = gPad[7].w > 0.01 ? gPad[7].w : 100.0;
       float lay = lerp(min(lF, 100.0), min(lM, 100.0), smoothstep(45.0, 110.0, pc));
       float kNr = smoothstep(hP0, hP1, pc);
-      cards = min(cards, lerp(lay, max(lay, 30.0), kNr * kNr) * band / (wpx * hpx));
+      cards = min(cards, lerp(lay, max(lay, gPad[8].w > 0.5 ? gPad[8].w : 30.0), kNr * kNr) * band / (wpx * hpx));
     }
     // (23/12 noche) lo que le tocaba al pasto del juego y ahora dibuja el mod: debajo de las hojas 3D, con menos tarjetas (z887)
     if (lvl == 0 && gPad[8].x > 1.0) cards *= lerp(1.0, saturate(gPad[8].y), smoothstep(gPad[8].x * 0.88, gPad[8].x * 1.12, pc));
