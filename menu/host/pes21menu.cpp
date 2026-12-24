@@ -185,9 +185,13 @@ static bool PanelGet(const std::string& ruta, std::string& cuerpo, int& codigo) 
     codigo = atoi(todo.c_str() + 9); cuerpo = todo.substr(f + 4); return true;
 }
 static bool JuegoLee() {
-    if (g_juegoLee < 0) {
+    static ULONGLONG proxima = 0;
+    if (g_juegoLee < 0 && GetTickCount64() >= proxima) {
         std::string c; int cod = 0;
-        g_juegoLee = PanelGet("/api/archivo_existe?ruta=cpk_dat/common/render/symbol/blank/player-dummy.png", c, cod) && cod == 200 && c.find("\"r\":0") != std::string::npos ? 1 : 0;
+        const bool llego = PanelGet("/api/archivo_existe?ruta=cpk_dat/common/render/symbol/blank/player-dummy.png", c, cod);
+        // si el juego todavia esta arrancando (r = 3) o el panel no contesta, se vuelve a preguntar a los 3 s en vez de darlo por perdido
+        if (!llego || (cod == 200 && (c.find("\"r\":3") != std::string::npos || c.find("\"r\":4") != std::string::npos))) { proxima = GetTickCount64() + 3000; return false; }
+        g_juegoLee = cod == 200 && c.find("\"r\":0") != std::string::npos ? 1 : 0;
         Log("imagenes por el juego: %s (panel %d, respuesta %d %s)", g_juegoLee ? "si" : "no", g_panel, cod, c.substr(0, 40).c_str());
     }
     return g_juegoLee == 1;

@@ -799,6 +799,8 @@ void LightMeterAfterComposition(ID3D11DeviceContext* c); void LightMeterPresent(
 void AutoCapturePresent(ID3D11Texture2D* frame);   // hooks.cpp
 // (08/11) panel en vivo (panel.cpp): HTTP solo en 127.0.0.1 para la pagina tools\visor; camara libre y camara del juego para el panel
 void PanelStart(int port); void PanelPresent(ID3D11Texture2D* frame); bool PanelTesting();   // (22/12 q6o44g) control remoto: hay valores de prueba puestos (no se guarda el ini)
+// (23/12 vcc50i) archivojuego.cpp: leer una imagen de los simbolos del menu con el lector del propio juego (para el menu nuevo). 0 = bien, 1 = no existe, 2 = ruta no permitida, 3 = juego no listo, 4 = fallo
+int GameFileExists(const std::string& ruta); int GameFileRead(const std::string& ruta, std::vector<unsigned char>& out); void GameFileStats(unsigned& ped, unsigned& ok, unsigned& noEsta, unsigned& fallo);
 void FreeCamFaceView(float yaw, float pitch, float half, float lift); const char* GpuZoneName(int k); void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);
 extern std::atomic<unsigned> g_hairOwnTotal, g_hairSimTotal;   // dibujos de la pasada propia del pelo y cuadros de la simulacion, desde el arranque
 // (22/12 noche, Agustin: "haz que la depuracion sirva para arreglar lo demas y verificar el funcionamiento, pegado a la cabeza") estado del pelo para /api/datos
