@@ -207,6 +207,20 @@ static const View kViews[] = {
     { 107, 3, 7, "Pasto: suelo que copia cada hoja", "El color del suelo que copia cada hoja (lineas, franjas, desgaste).", { { C(255, 0, 255), "magenta = sin copia del suelo: esa hoja no recibe lineas, franjas ni desgaste" }, { -1, "resto = el color del suelo copiado" } },
         "Shader 18afff0f79d9aaa5 (hojas, PS), variable pesGnd. Lee: la copia del suelo que guarda la DLL (grass.cpp)." },
     { 107, 3, 8, "Pasto: hojas pintadas de cal", "Que hojas quedan pintadas por las lineas de la cancha.", { { -1, "rojo = hoja pintada de cal" }, { -1, "azul = lejos" } }, "Shader 18afff0f79d9aaa5 (hojas, PS), dato v5.w del VS 498b30bad256e8ed." },
+    // (23/12 noche) 9..12: colores planos, sin luz encima (los muestra 619b tal cual): sirven con la camara en movimiento
+    { 107, 3, 9, "Pasto: quien dibuja cada pixel", "Que sistema puso la hoja que se ve en cada punto. El % es la parte de la pantalla, en vivo.",
+        { { C(0, 217, 242), "celeste = hoja 3D angosta (la mas cercana)" }, { C(26, 217, 38), "verde = hoja 3D comun" }, { C(255, 230, 26), "amarillo = tarjetas de cerca (nivel 0)" }, { C(255, 128, 13), "naranja = tarjetas de media distancia" },
+          { C(217, 217, 217), "blanco = tarjetas de lejos" }, { C(242, 13, 217), "magenta = pasto propio del juego" }, { C(41, 23, 13), "marron = suelo pelado: ninguna hoja encima" } },
+        "Shaders 18afff0f79d9aaa5 (hojas) y 5e92f2343848915a / c9564b9b155f0a49 (base); los muestra 619b86cb5691cdce. Filas 294, 410, 432, 880." },
+    { 107, 3, 10, "Pasto: alto de la hoja en pantalla", "Cuantos pixeles mide de alto una hoja a esa distancia. Con menos de 2 o 3 no se ve como pasto.",
+        { { C(242, 20, 20), "rojo = menos de 1.5 px (no se ve)" }, { C(255, 128, 13), "naranja = 1.5 a 3 px" }, { C(255, 230, 26), "amarillo = 3 a 8 px" }, { C(26, 217, 38), "verde = 8 a 25 px" }, { C(0, 217, 242), "celeste = mas de 25 px" }, { C(41, 23, 13), "marron = suelo sin hojas" } },
+        "Shader 18afff0f79d9aaa5 (hojas): px por metro x alto (w296, y104) x y880. Lo muestra 619b86cb5691cdce." },
+    { 107, 3, 11, "Pasto: de donde sale el rojo", "Marca los puntos del pasto donde el rojo le gana al verde y quien lo provoca.",
+        { { C(242, 20, 20), "rojo = el color propio de la hoja o del suelo (seco, tierra)" }, { C(255, 0, 255), "magenta = la luz (sol, rebote, brillo)" }, { C(255, 230, 26), "amarillo = la bruma o la luz volumetrica" }, { C(5, 56, 10), "verde oscuro = pasto sin rojo" }, { kGrayAny, "gris = cal o no es pasto" } },
+        "Shader 619b86cb5691cdce: albedo, luz antes del limite y512 y color final despues de la bruma. Filas 512, 11, 54, 335." },
+    { 107, 3, 12, "Pasto: luz que entra en la mata", "Cuanto oscurece la sombra entre hojas a cada punto (sin contar el sol ni la sombra del estadio).",
+        { { C(26, 38, 242), "azul = queda menos del 30 % de la luz" }, { C(0, 217, 242), "celeste = 30 a 50 %" }, { C(26, 217, 38), "verde = 50 a 70 %" }, { C(255, 230, 26), "amarillo = 70 a 90 %" }, { C(242, 242, 242), "blanco = 90 % o mas (sin sombra entre hojas)" }, { C(41, 23, 13), "marron = suelo sin hojas" } },
+        "Shader 18afff0f79d9aaa5 (hojas): todas las oclusiones de la mata juntas. Filas 10, 106, 413, 496, 513, 881." },
 };
 constexpr int kViewN = (int)(sizeof kViews / sizeof kViews[0]);
 // que shader pinta la vista y que lee, para las que no lo traen escrito
@@ -422,7 +436,14 @@ static void ViewLines(const View& v) {
             const float e = g_cfg.live[648][0], t = g_cfg.live[648][1];
             if (t > 1.0f && e > -50.0f && e < 50.0f) Line(TRS("Hojas 3D hasta %.0f px/m (tope lleno: mas lejos solo tarjetas, a su alto entero)  |  umbral w410 = %.0f px/m  |  pasto del juego desde x294 = %.0f px/m"), t * exp2f(e * 0.25f - 4.0f), t, g_cfg.live[294][0]);
             else Line(TRS("Hojas 3D: %s  |  pasto del juego desde x294 = %.0f px/m"), t <= 1.0f ? TRS("sin dato (CS viejo o pasto del mod apagado)") : (e <= -50.0f ? TRS("todas entran en el tope") : TRS("ninguna en pantalla")), g_cfg.live[294][0]); }
-        LineC(kDim, "%s", TRS("Estas vistas solo se ven sobre las hojas del pasto del mod (cerca de la camara).")); }
+        {   // (23/12 noche) quien pone el pasto pegado a la camara y las filas 880..882
+            const float* Q = g_cfg.live[880]; const float* R = g_cfg.live[881]; const float* S = g_cfg.live[882];
+            const int last = PresentNo() - g_grassSeenFrame.load(std::memory_order_relaxed); const bool own = last > 4;
+            LineC(own && Q[3] < 0.5f && g_cfg.live[178][0] < 0.5f ? kBad : kOk, TRS("Pasto propio del juego: %s  |  el del mod llega hasta la camara: %s (w880 = %.0f, x178 = %.0f)"),
+                own ? TRS("NO lo dibuja en esta camara") : TRS("si lo dibuja"), g_cfg.live[63][1] > 5000.0f ? TRS("si") : TRS("no"), Q[3], g_cfg.live[178][0]);
+            Line(TRS("Alto real en la cuenta x880 = %.0f  |  alto minimo y880 = %.1f px (hasta x%.1f)  |  relieve de lejos x881 = %.2f  |  luz en la mata y881 = %.2f  |  translucidez z881 = %.2f"), Q[0], Q[1], Q[2], R[0], R[1], R[2]);
+            Line(TRS("Capas lejos x882 = %.1f  |  a media distancia y882 = %.1f  |  tarjetas bajo las hojas 3D z882 = %.2f"), S[0], S[1], S[2]); }
+        LineC(kDim, "%s", TRS("Colores planos sobre el pasto; el resto de la pantalla queda en gris oscuro. Se pueden usar con la camara en movimiento.")); }
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);
         if (g_cfg.live[48][3] < 0.5f) LineC(kDim, "%s", TRS("  con w48 apagada la oclusion es la del juego; las micro sombras siguen si y88 = 1")); }

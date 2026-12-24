@@ -64,6 +64,7 @@ float3 PESTurfDiffuse2(float3 sunC, float rawNdotL, float wrapD, float4 PG, floa
   float mNL = sqrt(saturate(1.0 - nUpS * nUpS)) * 0.63662 * dot(Vh, Lh) + nUpS * uL;   // N.L medio de las normales que miran a la camara
   float dir = max(max(upNL + 0.7 * (rawNdotL - mNL), 0.15 * upNL), 0.0);     // 0.7 = contraste; el medio = el suelo
   float bk = saturate(-rawNdotL) * saturate(trans) * 0.5 * vis;              // a traves de la hoja: nada en la sombra de verdad, sin piso
+  bk *= 1.0 + clamp(IniParams.Load(int2(881, 0)).z, 0.0, 2.0);               // (23/12 noche, Agustin: sin translucidez de cerca) z881: 1 = una hoja deja pasar casi tanto como refleja (medido en hojas reales); 0 = como antes
   return lerp(o, (dir + bk * leaf) * sunC * warm, kBl);
 }
 

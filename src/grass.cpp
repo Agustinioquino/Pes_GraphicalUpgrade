@@ -485,7 +485,7 @@ static bool EnsureGPU() {
         Log("pasto v3: %s", s_bladeIb ? "mallas de las hojas 3D listas (trozos de 512 hojas: comun de 9 vertices y angosta de 15, z410 / x432)" : "no se pudo crear la malla de las hojas 3D: z410 sin efecto");
     }
     auto cb = [](UINT bytes, ID3D11Buffer** out) { if (*out) return; D3D11_BUFFER_DESC d = {}; d.ByteWidth = bytes; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; ID3D11Buffer* nb = nullptr; if (SUCCEEDED(g_dev.dev->CreateBuffer(&d, nullptr, &nb)) && nb) *out = nb; };
-    cb(192, &s_cullCb);   // (11/11) 160 -> 176: gPad[5] = hojas 3D
+    cb(224, &s_cullCb);   // (23/12 noche) 192 -> 224: gPad[7] / gPad[8]   // (11/11) 160 -> 176: gPad[5] = hojas 3D
     cb(64, &s_cpVs0); cb(80, &s_cpVs4); cb(80, &s_cpPs0); cb(352, &s_sceneCb); cb(512, &s_cpVs2);
     if (!s_instG || !s_instGSRV || !s_instGUAV) {
         if (s_instGSRV) { s_instGSRV->Release(); s_instGSRV = nullptr; } if (s_instGUAV) { s_instGUAV->Release(); s_instGUAV = nullptr; } if (s_instG) { s_instG->Release(); s_instG = nullptr; }
@@ -773,6 +773,17 @@ static void CaptureState(ID3D11DeviceContext* c, const ShaderEntry* vs, const Sh
 // niveles de la grilla: celda, tope de instancias, objetivo de indices de la malla, ensanche de la hoja
 struct Level { float cell; UINT cap; UINT target; float widthMul; };
 
+// (23/12 noche, Agustin: "al acercar mucho la camara en ciertos angulos el pasto 3d no se renderiza completo") w880 PASTO COMPLETO HASTA LA
+// CAMARA. El nivel 0 del mod se corta en x294 (T0) porque mas cerca iba el pasto del juego, pero en muchas camaras (repeticion, cinematica,
+// camara libre) el juego no dibuja NADA de su pasto: en su registro del 23/12, 120 de 382 lecturas con hojas 3D en pantalla. Ahi quedaban
+// solo las hojas 3D sueltas sobre el suelo. 1 = el nivel 0 llega hasta la camara cuando el juego lleva 4 cuadros sin dibujar el suyo;
+// 2 = siempre (el del juego se apaga en el VS por y63); 0 = como antes
+static bool FillNear() {
+    const int m = (int)(g_cfg.live[880][3] + 0.5f);
+    if (m <= 0 || g_cfg.live[58][3] < 0.5f || s_missing.load()) return false;
+    return m >= 2 || PresentNo() - g_grassSeenFrame.load(std::memory_order_relaxed) > 4;
+}
+
 // umbrales de tamano en pantalla (pixeles por metro): mas = mas cerca. x58 (densidad) los corre: 1.5 = cada nivel llega
 // 1.5x mas lejos. T0: hasta aca el pasto del juego (una hoja de 1.2 cm mide >= 2 px); T1 / T2: limites de los niveles.
 static void Thresholds(float* T) {
@@ -788,6 +799,7 @@ static void Thresholds(float* T) {
     // (2/11) x178 pasto del juego apagado (pedido de Agustin: 'cientos de tarjetas' que cuestan FPS y se ven peor): el nivel 0 del mod llega
     // hasta la camara y los dibujos del pasto del juego en el G-buffer se omiten (GrassOnDraw / BeforeDraw). Solo si el mod esta emitiendo
     if (g_cfg.live[178][0] > 0.5f && g_cfg.live[58][3] > 0.5f && !s_missing.load()) T[0] = 6000.0f;
+    if (FillNear()) T[0] = 6000.0f;
     T[3] = 8.0f;    // (25/10) limite inferior del nivel lejano cuando el cesped lejano de la base (y61) esta prendido. (26/10 d) 15 -> 8:
                     // con 15 las camaras abiertas quedaban sin hojas 3D en el tercio lejano (anillo fijo a 60-75 m); a 8-15 px/m
                     // son 50-90 tarjetas por celda de 2 m, barato
@@ -1490,14 +1502,34 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // gP2 (celdas a lo ancho, margen, semi largo, semi ancho) gP3 (ancho de la hoja m, ancho minimo px, C base, indices por tarjeta)
         // gP4 (tarjetas de la malla, subniveles, alto de la hoja, tope de capas) gPad[0] (piso de capas D, p0, p1 de la rampa, alto cerca / alto)
         // gPad[1] (margen del fundido en pHi, indices por tarjeta de los niveles 0 / 1 / 2)
-        float cull[48];
-        for (int k = 0; k < 48; k++) cull[k] = 0.f;
+        float cull[56];
+        for (int k = 0; k < 56; k++) cull[k] = 0.f;
         cull[4] = halfH; cull[5] = (float)kSlotCap; cull[9] = fadeM; cull[10] = halfL; cull[11] = halfW;
         cull[13] = minPx; cull[14] = cBase; cull[15] = (float)mIpc[0]; cull[16] = (float)mCards; cull[17] = (float)kBins;
         // gP4.z alto de la hoja (m), gP4.w tope de capas de hojas por pixel: con la camara baja la celda se ve como una banda angosta y la
         // cuenta de frente ((celda * p)^2) sobraba 14-46x; el tope sigue a Calidad / Densidad
         cull[18] = 0.058f * tall; cull[19] = 4.0f * cMul[q] * dens;   // (26/10 e) tope de capas 6 -> 4 (camara baja: menos solapamiento)
         cull[21] = pRamp0; cull[22] = pRamp1; cull[23] = tallNear * NatCutK() / tall;   // (11/11 m) natural: alto cercano real (w296); antes se contaba como de 6 cm y salia la mitad de tarjetas
+        // (23/12 noche, Agustin: "el pasto medio cercano desde cierta distancia se ve aplastado como si la pelota hubiera pasado por encima") x880
+        // CONTAR CON EL ALTO REAL. Desde el 12/11 (w432 = 1) el VS dibuja la hoja del natural con el mismo alto a toda distancia (w296 y el tipo
+        // y104: 46 mm con lo suyo), pero aca se seguia contando con x59 (137 mm): el compute ponia un tercio de las tarjetas a media distancia
+        // (3 capas en vez de 9) y el pasto quedaba ralo y bajo justo detras de la zona tupida de cerca. 0 = como antes
+        const bool natN = g_cfg.live[104][0] > 0.5f && g_cfg.live[407][0] < 0.5f;
+        if (natN && g_cfg.live[880][0] > 0.5f) {
+            const int ty = (int)(g_cfg.live[104][1] + 0.5f);
+            const float real = NatCutK() * (ty == 2 ? 1.45f : (ty == 0 ? 0.9f : 1.0f)), eq = std::clamp(GrassLive(432, 3), 0.0f, 1.0f);
+            const float farT = tall + (real - tall) * eq;
+            cull[18] = 0.058f * farT; cull[23] = real / farT;
+            cull[50] = g_cfg.live[882][0] >= 0.5f ? std::clamp(g_cfg.live[882][0], 0.5f, 30.0f) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
+            cull[51] = g_cfg.live[882][1] >= 0.5f ? std::clamp(g_cfg.live[882][1], 0.5f, 30.0f) : 0.0f;
+        }
+        if (natN && !t_editor && GrassLive(432, 3) > 0.5f && g_cfg.live[880][1] > 0.01f) {   // y880 / z880: alto minimo en pantalla (misma cuenta que el VS)
+            cull[48] = std::clamp(g_cfg.live[880][1], 0.0f, 8.0f); cull[49] = std::clamp(g_cfg.live[880][2], 1.0f, 3.0f);
+        }
+        if (!t_editor && bladeOn && FillNear() && g_cfg.live[178][0] < 0.5f) {   // z882: tarjetas debajo de las hojas 3D en lo que le tocaba al pasto del juego
+            const float t0 = g_cfg.live[294][0];
+            cull[52] = t0 >= 200.0f ? (std::min)(t0, 6000.0f) : 1000.0f; cull[53] = g_cfg.live[882][2] > 0.01f ? std::clamp(g_cfg.live[882][2], 0.1f, 1.0f) : 1.0f;
+        }
         cull[25] = (float)mIpc[0]; cull[26] = (float)mIpc[1]; cull[27] = (float)mIpc[2];
         cull[28] = wGame; cull[29] = wClose; cull[30] = pRamp0; cull[31] = pRamp1;   // gPad[2]: rampa del ancho del nivel 0 (como el VS)
         // (2/11 paso 10) gPad[3]: z333 tope de capas en las camaras de juego (x el de la Calidad; 0.6 natural), w333 alto minimo de la hoja en
