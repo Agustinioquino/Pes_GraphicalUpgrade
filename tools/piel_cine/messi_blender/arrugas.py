@@ -1,0 +1,75 @@
+# RENDER META DE MESSI (24/12 tc7k1c): lineas de la cara y del cuello, pecas y manchas de sol, puestas a mano mirando fotos reales del 2026 (la textura del juego no las trae).
+# python3 arrugas.py <datos con messi.npz> -> arrugas.png (altura: 0.5 = nada, 0 a 1 = 2 mm) y pecas.png (color que multiplica)
+import os
+import sys
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+from scipy.interpolate import LinearNDInterpolator
+from scipy.spatial import cKDTree
+
+D = sys.argv[1]
+T = 2048
+Z = np.load(os.path.join(D, "messi.npz"))
+V, U, N = Z["piel_V"], Z["piel_U"], Z["piel_N"]
+s = (N[:, 2] > -0.35) & (V[:, 1] > 1.40) & ~((np.abs(V[:, 0]) < 0.033) & (np.abs(V[:, 1] - 1.632) < 0.016) & (V[:, 2] < 0.135))      # sin el interior de la boca
+y, x = np.mgrid[0:T, 0:T]
+P = LinearNDInterpolator(U[s], V[s])(np.stack([(x + 0.5) / T, 1 - (y + 0.5) / T], -1)).astype(np.float32)
+vale = np.isfinite(P[..., 0])
+P = np.nan_to_num(P)
+g = np.random.default_rng(4)
+H = np.zeros((T, T), np.float32)          # metros
+
+
+def linea(pts, hondo, ancho, corta=0.0, labio=0.35, sem=0):
+    """surco a lo largo de una curva (x, y de frente): fondo angosto, dos bordes apenas levantados y puntas que se pierden"""
+    r = np.random.default_rng(sem)
+    p = np.array(pts, float)
+    t = np.linspace(0, len(p) - 1, 400)
+    c = np.stack([np.interp(t, np.arange(len(p)), p[:, k]) for k in (0, 1)], -1)
+    c = nd.gaussian_filter1d(c, 28, axis=0, mode="nearest")
+    u = np.linspace(0, 1, 400)
+    c[:, 1] += 0.00035 * nd.gaussian_filter1d(r.normal(size=400), 14) * 5
+    fu = np.clip(u / 0.22, 0, 1) * np.clip((1 - u) / 0.22, 0, 1) * (1 - corta * np.clip(nd.gaussian_filter1d(r.normal(size=400), 16) * 6, 0, 1))
+    m = vale & (P[..., 2] > 0.0) & (np.abs(P[..., 0] - c[:, 0].mean()) < np.ptp(c[:, 0]) / 2 + 0.02) & (np.abs(P[..., 1] - c[:, 1].mean()) < np.ptp(c[:, 1]) / 2 + 0.02)
+    d, i = cKDTree(c).query(P[m][:, :2])
+    H[m] += (-hondo * np.exp(-((d / ancho) ** 2)) + hondo * labio * np.exp(-(((d - 2.1 * ancho) / (1.2 * ancho)) ** 2))) * fu[i]
+
+
+for k, (yy, h) in enumerate(((1.7335, 0.10), (1.7405, 0.17), (1.7480, 0.19), (1.7560, 0.12))):          # frente
+    linea([(-0.040, yy - 0.004), (-0.022, yy + 0.0012), (0.0, yy - 0.0012), (0.022, yy + 0.0012), (0.040, yy - 0.004)], h * 1e-3, 0.0008, 0.8, sem=k)
+for L in (-1, 1):
+    linea([(L * 0.0088, 1.7140), (L * 0.0098, 1.7215), (L * 0.0085, 1.7290)], 0.28e-3, 0.0011, sem=20 + L)                           # entrecejo
+    for k, (a, h) in enumerate(((30, 0.13), (12, 0.20), (-7, 0.22), (-25, 0.17), (-42, 0.12))):                                      # patas de gallo
+        a, z = np.radians(a + 4 * L), 0.017 - 0.002 * abs(k - 2)
+        linea([(L * (0.0475 + 0.0 * k), 1.7015 + 0.0035 * np.sin(a)), (L * (0.0475 + z * 0.5 * np.cos(a)), 1.7015 + (0.0035 + z * 0.55) * np.sin(a)), (L * (0.0475 + z * np.cos(a)), 1.7010 + (0.0035 + z) * np.sin(a) - 0.0008)], h * 1e-3, 0.0006, 0.4, sem=30 + k + 7 * L)
+    linea([(L * 0.0165, 1.6975), (L * 0.024, 1.6915), (L * 0.034, 1.6890), (L * 0.044, 1.6925)], 0.22e-3, 0.0010, 0.3, sem=50 + L)      # ojeras
+    linea([(L * 0.0185, 1.6915), (L * 0.027, 1.6850), (L * 0.037, 1.6835)], 0.14e-3, 0.0011, 0.3, sem=55 + L)
+    linea([(L * 0.0175, 1.6690), (L * 0.0255, 1.6580), (L * 0.0305, 1.6450), (L * 0.0320, 1.6340)], 0.50e-3, 0.0024, 0.1, 0.5, sem=60 + L)   # de la nariz a la boca
+    linea([(L * 0.0185, 1.6680), (L * 0.0262, 1.6575), (L * 0.0308, 1.6450)], 0.18e-3, 0.0007, 0.5, sem=65 + L)
+for k, (yy, h) in enumerate(((1.5720, 0.22), (1.5530, 0.30), (1.5310, 0.26), (1.5130, 0.18))):          # cuello
+    linea([(-0.050, yy + 0.010), (-0.026, yy + 0.002), (0.0, yy - 0.002), (0.026, yy + 0.002), (0.050, yy + 0.010)], h * 1e-3, 0.0010, 0.7, sem=70 + k)
+Image.fromarray((np.clip(H / 2e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(D, "arrugas.png"))
+
+# pecas y manchas de sol: de 0.4 a 2 mm, mas en pomulos, nariz, frente y cuello; flojas y de forma irregular
+C = np.ones((T, T, 3), np.float32)
+cara = np.flatnonzero(s & (N[:, 2] > 0.0))
+w = np.ones(len(cara)) + 2.0 * (np.abs(V[cara, 1] - 1.685) < 0.015) + 1.0 * (V[cara, 1] > 1.73) + 1.2 * (V[cara, 1] < 1.57)
+n = 620
+q = V[g.choice(cara, n, p=w / w.sum())] + g.normal(0, 0.0012, (n, 3))
+r = np.exp(g.normal(np.log(0.00042), 0.42, n)).clip(0.0002, 0.0016)
+f = g.uniform(0.06, 0.26, n) * np.clip(0.0007 / r, 0.45, 1)
+ii = np.flatnonzero(vale)
+k = cKDTree(P.reshape(-1, 3)[ii])
+ru = nd.gaussian_filter(g.normal(size=(T, T)).astype(np.float32), 3)
+ru /= ru.std()
+K = np.zeros(T * T, np.float32)
+for c, a, b in zip(q, r, f):
+    j = ii[k.query_ball_point(c, a * 2.6)]
+    if len(j):
+        d = np.linalg.norm(P.reshape(-1, 3)[j] - c, axis=1) / a * (1 + 0.16 * ru.ravel()[j])
+        K[j] = np.maximum(K[j], b * np.exp(-(d**4) * 0.5))
+C *= 1 - K.reshape(T, T)[..., None] * np.array([0.62, 1.0, 1.25], np.float32)          # marrones: sacan mas azul que rojo
+Image.fromarray((C.clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(D, "pecas.png"))
+print("LISTO; surco mas hondo %.2f mm, pixeles con peca %.1f %%" % (H.min() * -1e3, (K > 0.03).mean() * 100))

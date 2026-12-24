@@ -26,13 +26,16 @@ TOMAS = {
     "cerca": dict(mira=(0.0, 1.712, 0.12), giro=14, alto=0, ancho=0.50, sol=(-34, 33), expo=1.0),
     "ojos": dict(mira=(0.004, 1.702, 0.15), giro=8, alto=0, ancho=0.155, sol=(-30, 32), expo=1.0),
     "perfil": dict(mira=(0.0, 1.680, 0.06), giro=70, alto=-1, ancho=0.62, sol=(196, 28), expo=2.4),
-    "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.4),
+    "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.0, sss=1.6, look="AgX - High Contrast"),
     "frente": dict(mira=(0.0, 1.680, 0.08), giro=2, alto=0, ancho=0.60, sol=(-38, 36), expo=1.0),
     # la misma camara con cuatro luces de dia de un partido real (fuerza = cuanto queda del sol; gris = cielo cubierto)
-    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.0),
-    "tarde": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-52, 13), expo=1.3, color=(1.0, 0.80, 0.56)),
-    "sombra": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 45), expo=3.0, fuerza=0.0),
-    "nublado": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0),
+    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.1),
+    "tarde": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-52, 28), expo=1.25, color=(1.0, 0.86, 0.68), wb=5700),
+    "sombra": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 45), expo=2.8, fuerza=0.0, wb=7300),
+    "nublado": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 50), expo=2.5, fuerza=0.0, gris=1.0, wb=6700),
+    # estas dos van solas, con clima=sudor o clima=lluvia: el agua es malla y el pelo se moja
+    "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.0),
+    "lluvia": dict(mira=(0.015, 1.665, 0.06), giro=24, alto=-1, ancho=0.50, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0, wb=6700),
     "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0),
 }
 
@@ -40,6 +43,54 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 Z = dict(np.load(os.path.join(D, "messi.npz")))
 Z.update(np.load(os.path.join(D, "pelo.npz")))
+if f("gesto", 1.0) > 0 or f("cuello", 1.0) > 0:          # comisura izquierda sana, musculos del cuello, nuez y cara no tan pareja: gesto_cuello.py
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gesto_cuello as gc
+
+    v0 = Z["piel_V"]
+    v1 = gc.boca_sana(v0, Z["piel_F"])
+    v1 = v1 + gc.campo(v1, f("cuello", 1.0), f("gesto", 1.0))
+    Z["piel_N"] = gc.normales(v0, Z["piel_F"], v1, Z["piel_N"])
+    Z["piel_V"] = v1
+    for n in ("barba", "nuca", "ceja", "pestana", "pelusa"):         # cada pelo entero se mueve con su raiz
+        Z[n + "_X"] = Z[n + "_X"] + gc.campo(Z[n + "_X"][:, 0], f("cuello", 1.0), f("gesto", 1.0))[:, None]
+    Z["lagrima_V"] = Z["lagrima_V"] + gc.campo(Z["lagrima_V"], f("cuello", 1.0), f("gesto", 1.0))
+
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clima as cl  # noqa: E402
+
+CLIMA = A.get("clima", "")
+Z["pestana_X"], Z["pestana_R"] = cl.pestanas(Z["pestana_X"], Z["pestana_R"])
+
+
+def ralear(n, queda, grueso=1.0, corto=0.0, semilla=21):
+    """saca pelos al azar: en las fotos reales (24/12) la ceja refleja 0.6 de la piel de al lado y la barba 0.4; con todos los pelos daban 0.1"""
+    g = np.random.default_rng(semilla)
+    s = g.random(len(Z[n + "_X"])) < queda
+    X, r = Z[n + "_X"][s], Z[n + "_R"][s] * grueso
+    if corto:                                    # largos distintos: con todos iguales el borde parecia cortado con molde
+        k = (1 - corto * g.random(len(X)) ** 1.5)[:, None, None]
+        u = np.linspace(0, 1, X.shape[1])[None, :, None] * k * (X.shape[1] - 1)
+        i = np.clip(u.astype(int), 0, X.shape[1] - 2)
+        a, b = np.take_along_axis(X, np.repeat(i, 3, 2), 1), np.take_along_axis(X, np.repeat(i + 1, 3, 2), 1)
+        X = a + (b - a) * (u - i)
+    Z[n + "_X"], Z[n + "_R"] = X.astype(np.float32), r.astype(np.float32)
+
+
+ralear("ceja", f("ceja_queda", 0.80), 0.85, 0.35)
+ralear("barba", f("barba_queda", 0.72), 0.90, 0.45)
+ralear("pelo", 1.0, 1.0, 0.18)
+if CLIMA == "lluvia":
+    for n, q, k in (("pelo", 2600, 0.85), ("nuca", 900, 0.6), ("barba", 3000, 0.55)):
+        Z[n + "_X"] = cl.mojar(Z[n + "_X"], q, k)
+else:                                            # seco: mechones flojos; transpirado: un poco mas pegado
+    Z["pelo_X"] = cl.mojar(Z["pelo_X"], 7000, 0.55 if CLIMA else f("mechon", 0.38))
+
+
+def direccion(giro, alto):
+    g, a = math.radians(giro), math.radians(alto)
+    return np.array([math.sin(g) * math.cos(a), math.sin(a), math.cos(g) * math.cos(a)])
 
 
 def g2b(v):
@@ -109,19 +160,23 @@ def esquinas(im, color):
     for (x0, y0), (x1, y1) in (((0.3916, 0.5813), (0.4578, 0.6509)), ((0.5420, 0.5772), (0.6117, 0.6564))):
         X0, X1, Y0, Y1 = int(x0 * w), int(x1 * w), int(y0 * h), int(y1 * h)
         p = a[Y0:Y1, X0:X1, :3].copy()
-        s = (3.5 if color else 2.5) * w / 2048
+        yy, xx = np.mgrid[-1:1:p.shape[0] * 1j, -1:1:p.shape[1] * 1j]
+        k = np.clip((1 - np.hypot(xx, yy)) / 0.35, 0, 1)[..., None]
+        if color == "rug":
+            a[Y0:Y1, X0:X1, :3] = np.clip(p * (1 + (f("esq_rug", 1.3) - 1) * k), 0, 1)
+            continue
+        s = (3.5 if color else f("esq_px", 6.0)) * w / 2048
         n = int(3 * s) + 1
         g = np.exp(-0.5 * (np.arange(-n, n + 1) / s) ** 2)
         g /= g.sum()
         b = np.pad(p, ((n, n), (n, n), (0, 0)), "edge")
         b = np.apply_along_axis(np.convolve, 0, b, g, "valid")
         b = np.apply_along_axis(np.convolve, 1, b, g, "valid")
-        yy, xx = np.mgrid[-1:1:p.shape[0] * 1j, -1:1:p.shape[1] * 1j]
-        k = np.clip((1 - np.hypot(xx, yy)) / 0.35, 0, 1)[..., None]
-        q = np.minimum(p, b * 1.01 + 0.004) if color else b * 0.65 + p * 0.35
+        q = np.minimum(p, b * 1.01 + 0.004) if color else b * 0.85 + p * 0.15
         a[Y0:Y1, X0:X1, :3] = p + (q - p) * k
     im.pixels.foreach_set(a.ravel())
     im.update()
+    im.pack()          # sin esto Cycles vuelve a leer el archivo del disco y la limpieza no llega al render
 
 
 def piel_brazo():
@@ -194,7 +249,7 @@ def piel():
     col = imagen(t, nue + "_color.png", True)
     esquinas(col.image, True)
     hs = nodo(t, "ShaderNodeHueSaturation")
-    poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
+    poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25 if nue == "cara" else 1.0))
     L(col.outputs[0], hs.inputs["Color"])
     at = nodo(t, "ShaderNodeAttribute")
     at.attribute_name = "borde"
@@ -208,16 +263,23 @@ def piel():
         poner(nz, Scale=es_, Detail=de, Roughness=0.6)
         L(tm.outputs["Object"], nz.inputs["Vector"])
         mm = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
-        L(cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", nz.outputs[0], 3.0, -1.1, tope=True), fu * f("manchas", 1.0)), mm.inputs[0])
+        L(cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", nz.outputs[0], 3.0, -1.1, tope=True), fu * f("manchas", 0.6)), mm.inputs[0])
         L(ult, mm.inputs[6])
         mm.inputs[7].default_value = tinte
+        ult = mm.outputs[2]
+    if os.path.exists(os.path.join(D, "pecas.png")):
+        mm = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+        mm.inputs[0].default_value = f("pecas", 1.0)
+        L(ult, mm.inputs[6])
+        L(imagen(t, "pecas.png").outputs[0], mm.inputs[7])
         ult = mm.outputs[2]
     L(ult, ro_.inputs[6])
     ro_.inputs[7].default_value = (0.72, 0.42, 0.38, 1)
     L(ro_.outputs[2], p.inputs["Base Color"])
     # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 1.6 = ~6 mm en rojo (con 2.2 la oreja a contraluz queda naranja):
     # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
-    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 1.6), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 1.0), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
+    p.name = "piel_luz"           # el ancho cambia por toma: 1 = medido en piel real; 1.6 solo a contraluz (en las demas daba cera: Agustin 24/12)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.373, 0.185)
     pa, pb = separar(t, imagen(t, "peso_a.png").outputs[0]), separar(t, imagen(t, "peso_b.png").outputs[0])
     # poros: seis mosaicos de 20 mm con la altura real en metros
@@ -226,7 +288,7 @@ def piel():
     es.inputs["Scale"].default_value = 50.0
     L(tc.outputs["Object"], es.inputs[0])
     h = None
-    k = f("poros", 1.0) * 2e-3
+    k = f("poros", 1.3) * 2e-3
     for n, w, a in (("pores_round", pa[0], 0.039), ("pores_large", pa[1], 0.075), ("forehead", pa[2], 0.030), ("crepe", pb[0], 0.012), ("lips", pb[1], 0.090), ("neck", pb[2], 0.022)):
         x = imagen(t, "poro_%s.png" % n, caja=0.25, vec=es.outputs[0])
         y = cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", x.outputs[0], 0.5), cuenta(t, "MULTIPLY", w, a * k))
@@ -239,6 +301,9 @@ def piel():
     L(gm.outputs[0], gr.inputs["Vector"])
     gz = cuenta(t, "POWER", cuenta(t, "ABSOLUTE", cuenta(t, "MULTIPLY_ADD", gr.outputs[0], 2.0, -1.0)), 0.5)
     h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", gz, cuenta(t, "MULTIPLY", pb[1], f("grietas", 0.00011))))
+    if os.path.exists(os.path.join(D, "arrugas.png")):      # lineas de la cara y del cuello puestas mirando las fotos reales: arrugas.py (0.5 = nada, 1 = 1 mm)
+        ar = imagen(t, "arrugas.png")
+        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 2e-3 * f("arrugas", 1.0)))
     ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
     poner(ru, Scale=5200.0, Detail=3.0)
     L(tc.outputs["Object"], ru.inputs["Vector"])
@@ -257,6 +322,7 @@ def piel():
     L(bu.outputs[0], p.inputs["Normal"])
     # brillo: rugosidad de su mapa; encima, una capa fina de grasa y transpiracion a manchas
     ro = imagen(t, nue + "_rugosidad.png")
+    esquinas(ro.image, "rug")
     zo = nodo(t, "ShaderNodeTexNoise")           # zonas secas y zonas con grasa, de 1 a 3 cm: con una sola rugosidad parecia plastico mojado
     poner(zo, Scale=70.0, Detail=4.0, Roughness=0.6)
     L(tc.outputs["Object"], zo.inputs["Vector"])
@@ -265,7 +331,7 @@ def piel():
     ma = nodo(t, "ShaderNodeTexNoise")
     poner(ma, Scale=38.0, Detail=5.0, Roughness=0.62)
     L(tc.outputs["Object"], ma.inputs["Vector"])
-    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", 0.15))
+    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", {"sudor": 0.75, "lluvia": 1.0}.get(CLIMA, 0.15)))
     L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
     poner(p, Coat_Roughness=0.24, Coat_IOR=1.36)
     L(bu.outputs[0], p.inputs["Coat Normal"])
@@ -309,7 +375,7 @@ def ojos():
     L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
     cr.color_ramp.elements[0].color = (1.9, 1.7, 1.5, 1)
-    cr.color_ramp.elements[1].color = (1.05, 1.03, 1.07, 1)
+    cr.color_ramp.elements[1].color = (1.04, 1.13, 1.27, 1)
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
     # blanco del ojo: mas rosado hacia las esquinas y venas finas que se pierden antes de llegar al iris
@@ -332,7 +398,11 @@ def ojos():
     L(k, rs.inputs[0])
     L(mz.outputs[2], rs.inputs[6])
     rs.inputs[7].default_value = (0.92, 0.50, 0.46, 1)
-    L(rs.outputs[2], p.inputs["Base Color"])
+    an_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")       # anillo oscuro donde termina el iris: sin el, el ojo parecia de vidrio
+    L(cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", 1.0, cuenta(t, "DIVIDE", cuenta(t, "ABSOLUTE", cuenta(t, "SUBTRACT", d, 0.229)), 0.016), tope=True), f("limbo", 0.75)), an_.inputs[0])
+    L(rs.outputs[2], an_.inputs[6])
+    an_.inputs[7].default_value = (0.12, 0.08, 0.06, 1)
+    L(an_.outputs[2], p.inputs["Base Color"])
     poner(p, Subsurface_Scale=0.0012, IOR=1.38, Roughness=0.42, Coat_Roughness=0.05, Coat_IOR=1.376)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.55, 0.40)
     L(cuenta(t, "MULTIPLY", esc, 0.7), p.inputs["Subsurface Weight"])
@@ -432,7 +502,7 @@ def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
     m, t, o = material(n)
     h = nodo(t, "ShaderNodeBsdfHairPrincipled")
     h.parametrization = "MELANIN"
-    poner(h, Melanin=melanina, Roughness=rug, Radial_Roughness=0.32, IOR=1.55, Random_Color=var, Random_Roughness=0.25)
+    poner(h, Melanin=melanina, Roughness=rug, Radial_Roughness=0.32, IOR=1.55, Random_Color=var, Random_Roughness=0.4)
     h.inputs["Melanin Redness"].default_value = rojo
     i = nodo(t, "ShaderNodeHairInfo")
     t.links.new(i.outputs["Random"], h.inputs["Random"])
@@ -443,7 +513,7 @@ def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
     c.attributes["position"].data.foreach_set("vector", g2b(X).ravel())
     a = c.attributes.get("radius") or c.attributes.new("radius", "FLOAT", "POINT")
     u = np.linspace(0, 1, K)
-    a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** 3)).astype(np.float32).ravel())
+    a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** (1.6 if n in ("pestana", "ceja", "barba") else 3))).astype(np.float32).ravel())
     c.materials.append(m)
     ob = bpy.data.objects.new(n, c)
     sc.collection.objects.link(ob)
@@ -456,7 +526,7 @@ def ropa():
     L = t.links.new
     p = nodo(t, "ShaderNodeBsdfPrincipled")
     im = imagen(t, "kit_color.png", True)
-    L(im.outputs[0], p.inputs["Base Color"])
+    base = im.outputs[0]
     poner(p, Roughness=0.72, Sheen_Weight=0.25, Sheen_Roughness=0.4, IOR=1.45, Subsurface_Weight=0.25, Subsurface_Scale=0.0015)
     tc = nodo(t, "ShaderNodeTexCoord")
     es = nodo(t, "ShaderNodeVectorMath", operation="SCALE")
@@ -464,17 +534,30 @@ def ropa():
     L(tc.outputs["Object"], es.inputs[0])
     x = imagen(t, "tela_punto.png", caja=0.15, vec=es.outputs[0])
     bu = nodo(t, "ShaderNodeBump")
-    poner(bu, Strength=1.0, Distance=0.00035)
+    poner(bu, Strength=1.0, Distance=f("punto_alto", 0.00055))
     L(x.outputs[0], bu.inputs["Height"])
     L(bu.outputs[0], p.inputs["Normal"])
+    if CLIMA == "lluvia":                        # tela mojada a manchones: mas oscura y con brillo de agua
+        mj = nodo(t, "ShaderNodeTexNoise")
+        poner(mj, Scale=16.0, Detail=5.0, Roughness=0.6)
+        L(tc.outputs["Object"], mj.inputs["Vector"])
+        w = cuenta(t, "MULTIPLY_ADD", mj.outputs[0], 5.0, -2.1, tope=True)
+        os_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+        L(w, os_.inputs[0])
+        L(base, os_.inputs[6])
+        os_.inputs[7].default_value = (0.62, 0.62, 0.62, 1)
+        base = os_.outputs[2]
+        L(cuenta(t, "MULTIPLY", w, 0.35), p.inputs["Coat Weight"])
+        poner(p, Coat_Roughness=0.35)
+    L(base, p.inputs["Base Color"])
     tl = nodo(t, "ShaderNodeBsdfTranslucent")
-    L(im.outputs[0], tl.inputs["Color"])
+    L(base, tl.inputs["Color"])
     mt = nodo(t, "ShaderNodeMixShader")
     mt.inputs[0].default_value = f("tela_luz", 0.22)
     L(p.outputs[0], mt.inputs[1])
     L(tl.outputs[0], mt.inputs[2])
     L(mt.outputs[0], o.inputs[0])
-    sim = os.path.join(D, "ropa_sim.npz")
+    sim = os.path.join(D, A.get("tela", "ropa_sim.npz"))
     if os.path.exists(sim) and A.get("ropa", "sim") != "quieta":
         z = np.load(sim)
         malla("ropa", z["V"], z["F"], z["U"], z["N"], m)
@@ -551,10 +634,14 @@ def cielo():
     w.use_nodes = True
     t = w.node_tree
     k = t.nodes.new("ShaderNodeTexSky")
-    k.sky_type = "NISHITA"
+    try:
+        k.sky_type = "NISHITA"                  # Blender 4.5
+    except TypeError:
+        k.sky_type = "SINGLE_SCATTERING"        # el mismo cielo con el nombre de Blender 5
     k.sun_disc = False
     k.altitude = 20
-    k.air_density, k.dust_density, k.ozone_density = 1.0, 1.4, 1.0
+    k.air_density, k.ozone_density = 1.0, 1.0
+    setattr(k, "dust_density" if hasattr(k, "dust_density") else "aerosol_density", 1.4)
     b = next(n for n in t.nodes if n.type == "BACKGROUND")
     g = t.nodes.new("ShaderNodeMix")            # cielo cubierto: blanco parejo, un poco mas claro arriba
     g.name = "gris"
@@ -577,11 +664,6 @@ def cielo():
     so = bpy.data.objects.new("sol", s)
     sc.collection.objects.link(so)
     return k, b, so
-
-
-def direccion(giro, alto):
-    g, a = math.radians(giro), math.radians(alto)
-    return np.array([math.sin(g) * math.cos(a), math.sin(a), math.cos(g) * math.cos(a)])
 
 
 def placa():
@@ -611,12 +693,29 @@ malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"],
 ojos()
 lagrimal()
 if A.get("pelo", "1") == "1":
-    pelo("pelo", f("mel_pelo", 0.76), f("rojo", 0.18))
-    pelo("nuca", f("mel_pelo", 0.76), f("rojo", 0.18))
-    pelo("barba", f("mel_barba", 0.80), f("rojo_barba", 0.20), rug=0.32, var=0.35)
-    pelo("ceja", 0.90, 0.10, rug=0.35, var=0.25)
-    pelo("pestana", 0.95, 0.30, afina=0.85)
+    mo = CLIMA == "lluvia"
+    for n in ("pelo", "nuca"):
+        pelo(n, f("mel_pelo", 0.76 if mo else 0.70), f("rojo", 0.20), rug=0.15 if mo else 0.31, var=0.30)
+    pelo("barba", f("mel_barba", 0.60), f("rojo_barba", 0.48), rug=0.36, var=0.45, afina=0.85)
+    pelo("ceja", f("mel_ceja", 0.62), 0.26, rug=0.36, var=0.35, afina=0.9)
+    pelo("pestana", 0.92, 0.25, afina=0.95)
     pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)
+if CLIMA:
+    pv, pf, pn = Z["piel_V"], Z["piel_F"], Z["piel_N"]
+    sud = CLIMA == "sudor"
+    gm, gt, go = vidrio("gota", 1.333, 0.0)
+    v_, f_, n_ = cl.gotas(pv, pf, pn, OJOS, CLIMA, *((4200, 0.00022, 0.00110) if sud else (3200, 0.00035, 0.0020)))
+    malla("gotas", v_, f_, np.zeros((len(v_), 2)), n_, gm)
+    v_, f_, n_ = cl.hilos(pv, pn, OJOS, CLIMA, *((16, 0.0006) if sud else (46, 0.0010)))
+    malla("hilos", v_, f_, np.zeros((len(v_), 2)), n_, gm)
+    if not sud:
+        x_, r_ = cl.lluvia(np.array([0.015, 1.665, 0.06]), direccion(24, -1), 1500)
+        cu = bpy.data.hair_curves.new("lluvia")
+        cu.add_curves([3] * len(x_))
+        cu.attributes["position"].data.foreach_set("vector", g2b(x_).ravel())
+        (cu.attributes.get("radius") or cu.attributes.new("radius", "FLOAT", "POINT")).data.foreach_set("value", np.repeat(r_, 3))
+        cu.materials.append(gm)
+        sc.collection.objects.link(bpy.data.objects.new("lluvia", cu))
 malla("brazos", Z["brazo_V"], Z["brazo_F"], Z["brazo_U"], Z["brazo_N"], piel_brazo())
 ropa()
 lugar()
@@ -687,9 +786,10 @@ for nom in A.get("tomas", "retrato").split(","):
     sol.data.energy = math.pi * T.get("fuerza", 1.0)
     sol.data.color = T.get("color", (1.0, 0.945, 0.87))
     sc.world.node_tree.nodes["gris"].inputs[0].default_value = T.get("gris", 0.0)
+    bpy.data.materials["piel"].node_tree.nodes["piel_luz"].inputs["Subsurface Scale"].default_value = 0.00367 * f("sss", T.get("sss", 1.0))
     fondo.inputs[1].default_value = 1.0
     e = medir_cielo()
-    fondo.inputs[1].default_value = f("cielo", 0.28) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
+    fondo.inputs[1].default_value = f("cielo", 0.42) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
     print("cielo sin ajustar", e, "-> fuerza", fondo.inputs[1].default_value)
     dist = f("dist", 7.0)
     mi = np.array(T["mira"])
@@ -713,6 +813,13 @@ for nom in A.get("tomas", "retrato").split(","):
     except AttributeError:
         pass
     sc.view_settings.exposure = T["expo"] + f("expo", 0.0)
+    try:                          # revelado: contraste de camara normal (High Contrast hundia ojos, barba y pelo) y balance de blancos de cada luz
+        sc.view_settings.look = T.get("look", A.get("look", "AgX - Medium High Contrast"))
+        sc.view_settings.use_white_balance = True
+        sc.view_settings.white_balance_temperature = T.get("wb", 6300)
+        sc.view_settings.white_balance_tint = 10
+    except (TypeError, AttributeError) as x:
+        print("revelado:", x)
     sc.render.filepath = os.path.join(S, "%s%s.png" % (nom, A.get("sufijo", "")))
     t1 = time.time()
     bpy.ops.render.render(write_still=True)
