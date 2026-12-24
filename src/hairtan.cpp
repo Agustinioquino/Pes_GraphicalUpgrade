@@ -65,12 +65,13 @@ ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetView* rt0, bool shell,
     if (!s_ps[0] || !s_ps[1]) return nullptr;
     if (s_w != td.Width || s_h != td.Height) {
         ReleaseTex();
-        D3D11_TEXTURE2D_DESC md{}; md.Width = td.Width; md.Height = td.Height; md.MipLevels = 1; md.ArraySize = 1; md.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        D3D11_TEXTURE2D_DESC md{}; md.Width = td.Width; md.Height = td.Height; md.MipLevels = 1; md.ArraySize = 1; md.Format = DXGI_FORMAT_R16G16B16A16_UNORM;   // (24/12) 16 bits: en los 8 de abajo de z viaja la clase del pelo y cuanto cielo le llega (fila 899); + 8 MB a 1080
+       
         md.SampleDesc.Count = 1; md.Usage = D3D11_USAGE_DEFAULT; md.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         if (FAILED(g_dev.dev->CreateTexture2D(&md, nullptr, &s_tex)) || FAILED(g_dev.dev->CreateRenderTargetView(s_tex, nullptr, &s_rtv)) ||
             FAILED(g_dev.dev->CreateShaderResourceView(s_tex, nullptr, &s_srv))) { ReleaseTex(); s_fail++; Log("pelo con hebras: no se pudo crear la textura %ux%u", td.Width, td.Height); return nullptr; }
         s_w = td.Width; s_h = td.Height;
-        Log("pelo con hebras: buffer de hebras %ux%u RGBA8", s_w, s_h);
+        Log("pelo con hebras: buffer de hebras %ux%u RGBA16", s_w, s_h);
         // nace sin limpiar (D3D11 no garantiza ceros): se limpia en el contexto inmediato en el proximo Present; mientras, nadie la lee
         s_dirty = true;
         return nullptr;

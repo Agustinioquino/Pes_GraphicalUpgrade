@@ -644,8 +644,10 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
             if (s_upOut[1] < 0.2f) { s_upOut[0] = 0.0f; s_upOut[1] = 1.0f; s_upOut[2] = 0.0f; }   // cabeza dada vuelta (chilena, caida): sin dar vuelta la imagen
         } else {
             s_pos[0] = s_center[0] + s_dist * ocp * sinf(s_oYaw); s_pos[1] = s_center[1] + s_dist * osp; s_pos[2] = s_center[2] + s_dist * ocp * cosf(s_oYaw);
-            if (match && s_pos[1] < 0.15f) s_pos[1] = 0.15f;   // (23/12) nunca debajo del pasto
         }
+        // (23/12) nunca debajo del pasto. (24/12, Agustin: "la camara libre puede atravesar el piso por eso falla") tambien en los ejes de la cara: con el
+        // jugador mirando hacia abajo y la camara de lejos, "de frente" caia bajo la cancha
+        if (match && s_pos[1] < 0.15f) s_pos[1] = 0.15f;
         float d[3] = { s_center[0] - s_pos[0], s_center[1] - s_pos[1], s_center[2] - s_pos[2] }; float l = Len3(d);
         if (l > 1e-5f) { f[0] = d[0] / l; f[1] = d[1] / l; f[2] = d[2] / l; s_yaw = atan2f(f[0], f[2]); s_pitch = asinf(std::clamp(f[1], -1.0f, 1.0f)); }
     } else if (front && !typing && (!motor || look)) {
@@ -669,6 +671,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         const float kk = 1.0f - expf(-dt / 0.12f);
         for (int i = 0; i < 3; i++) { s_pv[i] += (tv[i] - s_pv[i]) * kk; if (!s_follow) s_pos[i] += s_pv[i] * dt; }
     }
+    if (match && !s_follow && s_pos[1] < 0.06f) { s_pos[1] = 0.06f; s_pv[1] = (std::max)(s_pv[1], 0.0f); }   // (24/12) volando a mano: el pasto es el piso
     s_mouse = m; s_mouseWas = look;
     g_cfg.live[346][2] = s_follow ? 1.0f : 0.0f; g_cfg.live[346][3] = haveHead ? (float)age : -1.0f;
     // --- escribir la camara ---

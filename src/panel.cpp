@@ -26,6 +26,8 @@
 //   POST /api/movimiento?partes=&jugador=&solo=1   (23/12) corre la prueba en movimiento: partes 1 recorrido + 2 por tema + 4 comparar; jugador = parte del nombre o
 //                                      id de la cara (va primero; con solo=1, solo ese); on=0 la corta.  GET /api/movimiento = como va
 //   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
+//   GET  /api/archivo?ruta=cpk_dat/common/render/symbol/...   (23/12) una imagen de los simbolos del menu (escudo, miniface) leida por el
+//                                      lector del propio juego (archivojuego.cpp); /api/archivo_existe?ruta= solo pregunta si esta
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -303,6 +305,14 @@ static void Handle(SOCKET s) {
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
+    if (path == "/api/archivo" || path == "/api/archivo_existe") {   // (23/12 vcc50i) imagen de los simbolos del menu leida por el propio juego (menu nuevo)
+        const std::string ruta = UrlDecode(QueryArg(query, "ruta"));
+        if (path == "/api/archivo_existe") { char t[64]; snprintf(t, sizeof t, "{\"r\":%d}", GameFileExists(ruta)); Send(s, 200, J, t, origin); return; }
+        std::vector<unsigned char> b; const int r = GameFileRead(ruta, b);
+        if (r == 0) Send(s, 200, ruta.size() > 4 && ruta.compare(ruta.size() - 4, 4, ".png") == 0 ? "image/png" : "application/octet-stream", std::string((const char*)b.data(), b.size()), origin);
+        else Send(s, r == 1 ? 404 : r == 2 ? 400 : 503, "text/plain", r == 1 ? "no existe" : r == 2 ? "ruta no permitida" : r == 3 ? "el juego no esta listo" : "no se pudo leer", origin);
+        return;
+    }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
     if (path == "/api/log") {

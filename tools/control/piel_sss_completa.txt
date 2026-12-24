@@ -1,0 +1,36 @@
+# (24/12, Agustin: "problemas en la caras de konami podes hacer una prueba de todo lo relacionado con piel y sss") UNA opcion por foto, misma cara.
+# Uso: python control.py fotos piel_sss_completa.txt <carpeta> --jugador <nombre o id>   (repeticion en pausa, menu del mod cerrado)
+cuadros | 24
+siempre | cara 15 0 0.16 0 |
+base_1 | | x860=2
+original | | bypass=1
+sin_ssss | | w95=0
+sin_sss_en_textura | | x626=1
+solo_suma_sss | | x637=1
+sin_piel_v5 | | x616=0
+sin_piel_v2 | | w124=0
+sin_poros | | w94=0
+normal_suave | | y32=1.2
+sin_relieve_teselado | | x423=0, x359=0
+sin_grasa_ni_sebo | | w616=0, x522=0
+sin_micro_sombras | | w88=0
+sin_contacto | | w52=0
+sin_oclusion | | w54=0
+base_2 | | x860=2
+sin_estadio | | x890=0
+penumbra_de_antes | | w894=1
+sin_luz_de_rayos | | x808=0
+sin_arreglo_automatico | | x860=0
+sin_color_con_la_luz | | x643=1
+vista_materiales | | x615=9
+vista_translucidez | | x615=24
+vista_rugosidad | | x615=22
+vista_brillo | | x615=23
+vista_canal_w | | x615=25
+vista_sss_medida | | x615=16
+vista_piel_en_el_sol | | w12=13
+perfil | cara 75 0 0.16 0 | x860=2
+perfil_original | cara 75 0 0.16 0 | bypass=1
+cuerpo | cara 15 5 0.7 -0.5 | x860=2
+cuerpo_original | cara 15 5 0.7 -0.5 | bypass=1
+base_3 | | x860=2

@@ -27,7 +27,7 @@ ID3DBlob* CompileNamedShader(const wchar_t* file, const char* profile) {
     ID3DBlob* b = nullptr; ID3DBlob* e = nullptr; HRESULT hr = D3DCompileFromFile((s_shDir + L"\\" + file).c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e);
     if (e) { Log("%ls: %s", file, (const char*)e->GetBufferPointer()); e->Release(); } return SUCCEEDED(hr) ? b : nullptr;
 }
-bool StadiumShadowRedraw() { s_redraw = true; return true; }
+std::string StadiumPassText() { return "prueba"; } bool StadiumShadowRedraw() { s_redraw = true; return true; }
 }
 using namespace fx;
 #define HR(x) do { HRESULT h_ = (x); if (FAILED(h_)) { Log("ERROR %d %s 0x%08x", __LINE__, #x, (unsigned)h_); exit(2); } } while (0)
@@ -72,9 +72,9 @@ static float vram() { DXGI_QUERY_VIDEO_MEMORY_INFO i{}; if (g_ad) g_ad->QueryVid
 static void drawPass(V3 L, int jit = 0) {
     const V3 X = norm(cross({ 0, 0, 1 }, L)), Y = cross(L, X); float m[120] = {}; const V3 ax[3] = { X * (1 / 135.0f), Y * (1 / 115.0f), L * (-1 / 400.0f) }; for (int i = 0; i < 3; i++) { m[i * 4] = ax[i].x; m[i * 4 + 1] = ax[i].y; m[i * 4 + 2] = ax[i].z; } m[11] = 0.5f; m[15] = 1; m[3] = (jit & 1) * 0.5f / 4096; m[7] = (jit >> 1) * 0.5f / 4096; float mc[120]; memcpy(mc, m, sizeof m); for (int i = 0; i < 8; i++) mc[i] *= 9.0f;
     ID3D11CommandList* cl[2] = {}; for (int t = 0; t < 2; t++) { ID3D11DeviceContext* c = g_def[t]; auto mat = [&](const float* q) { D3D11_MAPPED_SUBRESOURCE mp; HR(c->Map(g_b2, 0, D3D11_MAP_WRITE_DISCARD, 0, &mp)); memcpy(mp.pData, q, sizeof m); c->Unmap(g_b2, 0); };
-        if (!t) c->ClearDepthStencilView(g_dsv, D3D11_CLEAR_DEPTH, 1, 0); D3D11_VIEWPORT vp{ 0, 0, 4096, 4096, 0, 1 }; c->RSSetViewports(1, &vp); c->OMSetRenderTargets(0, nullptr, g_dsv); const int k = EstadioBind(0, nullptr, g_dsv); c->IASetInputLayout(g_il); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); c->VSSetConstantBuffers(2, 1, &g_b2); const UINT st = 12, z = 0;
+        if (!t) c->ClearDepthStencilView(g_dsv, D3D11_CLEAR_DEPTH, 1, 0); D3D11_VIEWPORT vp{ 0, (float)(jit % 3) * 4096, 4096, 4096, 0, 1 }; c->RSSetViewports(1, &vp); c->OMSetRenderTargets(0, nullptr, g_dsv); const int k = EstadioBind(0, nullptr, g_dsv); c->IASetInputLayout(g_il); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); c->VSSetConstantBuffers(2, 1, &g_b2); const UINT st = 12, z = 0;
         auto dr = [&](ID3D11Buffer* vb, UINT at, UINT n, UINT inst, int lay) { c->IASetVertexBuffers(0, 1, &vb, &st, &z); c->VSSetShader(lay ? g_vs1 : g_vs, nullptr, 0); const UINT ni = inst ? inst : 1; c->DrawInstanced(n, ni, at, 0); EstTake q; if (k != 1 || !EstadioWant(c, n * ni, g_lay[lay], 100 + lay, 0, q)) return; c->GSSetShader(q.gs, nullptr, 0); c->SOSetTargets(1, &q.so, &q.off); c->DrawInstanced(n, ni, at, 0); ID3D11Buffer* nb = nullptr; c->SOSetTargets(1, &nb, &z); c->GSSetShader(nullptr, nullptr, 0); };
-        auto deco = [&] { mat(mc); dr(g_vb, g_dr[0].at, g_dr[0].n, 0, 0); D3D11_VIEWPORT v2 = vp; v2.TopLeftY = 4096; c->RSSetViewports(1, &v2); mat(m); dr(g_vb, g_dr[1].at, g_dr[1].n, 0, 0); c->RSSetViewports(1, &vp); }; deco(); mat(m);
+        auto deco = [&] { mat(mc); dr(g_vb, g_dr[0].at, g_dr[0].n, 0, 0); D3D11_VIEWPORT v2 = vp; v2.TopLeftY = 4096; c->RSSetViewports(1, &v2); mat(mc); dr(g_vb, g_dr[1].at, g_dr[1].n, 0, 0); c->RSSetViewports(1, &vp); }; deco(); mat(m);
         if (!t) dr(g_pitch, 0, 6, 0, 0); for (size_t i = 0; i < g_dr.size(); i++) if ((i & 1) == (size_t)t) dr(g_vb, g_dr[i].at, g_dr[i].n, g_dr[i].inst, g_dr[i].inst ? 0 : (int)(i / 2) & 1); dr(g_vb, g_dr[1].at, g_dr[1].n, 0, 1); deco();   // el segundo pedazo, repetido
         HR(c->FinishCommandList(FALSE, &cl[t])); }
     for (int t = 1; t >= 0; t--) { I->ExecuteCommandList(cl[t], FALSE); cl[t]->Release(); }

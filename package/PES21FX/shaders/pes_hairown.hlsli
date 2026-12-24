@@ -376,7 +376,7 @@ float4 main(
   float pig = sqrt(saturate(dot(alb, float3(0.299, 0.587, 0.114))));
   float t2 = tip * tip; pig = saturate(pig * (1.0 + 0.45 * t2) + 0.06 * t2);
 
-  PesHairS h; h.T = T; h.pig = pig; h.jit = saturate(v1.z * 255.0 / 60.0); h.ok = true; h.model = true;
+  PesHairS h; h.T = T; h.pig = pig; h.jit = saturate(v1.z * 255.0 / 60.0); h.ok = true; h.model = true; h.cls = -1; h.cielo = 1.0;   // clase: la cuenta 41 va aparte, mas abajo
   // punto en la vista del atlas de cabezas (como las pasadas del sol): para el mapa de opacidad de 4 capas y el grosor
   float zs = zH < 0.0 ? -1.0 : 1.0;
   float2 sc = PesUvAPant(uvS);   // (22/12) la vista del Editar no llena la textura (pes_vista.hlsli)

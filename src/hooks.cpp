@@ -1261,7 +1261,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false, skinThkC = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btPart = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { CaraPielScope caraPiel; Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false, skinThkC = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btPart = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1425,6 +1425,8 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
             ID3D11ShaderResourceView* v = nullptr;
             if (a.name.rfind("file:", 0) == 0) v = FileTexture(a.name);
             else { std::lock_guard<std::mutex> lk(s_namedMutex); auto it = s_named.find(a.name); if (it != s_named.end()) v = it->second.srv; }
+            // (24/12 q6o44g) t25 (zonas) va en la regla DESPUES de facegen: aca ya se sabe de que cara es
+            if (ps && a.slot == 25 && !d.faceId.empty()) { ID3D11ShaderResourceView* z4[4]; if (SkinOwnZonas(d.faceId, z4) && z4[1]) v = z4[1]; }
             if (v) { Remember(c, d, ps, true, a.slot); if (ps) c->PSSetShaderResources(a.slot, 1, &v); else c->VSSetShaderResources(a.slot, 1, &v); }
             break; }
         case RuleAction::EventTurf: OnTurfDrawn(); break;
@@ -1444,6 +1446,9 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                 // (04/11) caras en alta (caras_hd.cpp): t0 bsm, t1 normal, t2 srm, t3 trm reescaladas, si existen en PES21FX\caras_hd
                 if (!ex.id.empty()) { ID3D11ShaderResourceView* hd[4];
                     if (CarasHdGet(ex.id, hd)) for (int i = 0; i < 4; i++) if (hd[i]) { Remember(c, d, true, true, i); c->PSSetShaderResources(i, 1, &hd[i]); } }
+                // (24/12 q6o44g) mapas de piel propios de esta cara en lugar de los comunes: t22 piel fina / sangre, t28 y t42 poros (skinown.cpp, fila 897)
+                if (!ex.id.empty()) { ID3D11ShaderResourceView* z4[4]; if (SkinOwnZonas(ex.id, z4)) { static const UINT sl4[4] = { 22, 25, 28, 42 };
+                    for (int i = 0; i < 4; i++) if (z4[i]) { Remember(c, d, true, true, sl4[i]); c->PSSetShaderResources(sl4[i], 1, &z4[i]); } } }
                 Remember(c, d, true, true, a.slot); c->PSSetShaderResources(a.slot, 1, &fa);
                 Remember(c, d, true, true, a.idx);  c->PSSetShaderResources(a.idx, 1, &fb);
                 // 18/10 pelo: parametros del tipo de pelo de ESTA cara (PES21FX_hair.ini) en b11
@@ -1689,6 +1694,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     }
     if (s.dev != g_dev.dev) return false;
     if (g_motorWire.load(std::memory_order_relaxed)) d.wire = MotorWireBegin(c, &d.wireRS, (s.vs ? s.vs->hash : 0) ^ ((uint64_t)t_drawVerts << 20) ^ ((uint64_t)t_drawStart << 40) ^ (uint64_t)(uint32_t)t_drawBase);   // (11/11 3icxbh) Motor en tiempo real: geometria del G-buffer en alambre (y429); se devuelve en FX_DRAW
+    if (t_drawKind == 1 && !g_cfg.bypass) CaraPielBegin(c, s.ps, s.vs, t_drawVerts, t_drawStart, t_drawBase, d.caraPiel);   // (24/12) caras convertidas: se dibujan como piel
     const ShaderEntry *ps = s.ps, *vs = s.vs;
     if (s_invState.load(std::memory_order_relaxed) == 1) DbgInvNote(vs ? vs->hash : 0, ps ? ps->hash : 0, t_drawVerts, t_drawKind, (vs && vs->repl) || (ps && ps->repl));   // (20/12) inventario de modelos (prueba Debug)
     GpuShaderProfDraw(c, ps, vs, s.sp);   // (13/11) perfil por shader del medidor (solo con x375, 120 cuadros por minuto; v3 tambien en las listas diferidas)
@@ -1768,6 +1774,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && (ps->hash == 0x5ce3ed8702271bc1ULL || ps->hash == 0xce188ae110354aeaULL) && t_drawKind == 1 && !g_cfg.bypass && SkinThkOn() && Ctx(c).vs && Ctx(c).vs->repl && (Ctx(c).vs->hash == 0xfaab87ee4ef8b783ULL || Ctx(c).vs->hash == 0x455eb97bc2c3a958ULL)) { d.skinThk = true; d.skinThkB = ps->hash == 0xce188ae110354aeaULL; d.kCnt = t_drawVerts; d.kStart = t_drawStart; d.kBase = t_drawBase; }
     // y las 5 pasadas del sol lo leen en t61 (pes_hair_bsdf.hlsli); sin buffer va vacio y el pelo se ilumina como antes
     if (ps && ps->repl && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL)) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
+    // (24/12 q6o44g) la pasada final tambien: nitidez solo en las hebras y en su direccion (fila 898); y la luz global, para el ambiente del pelo (fila 899)
+    if (ps && ps->repl && (ps->hash == 0x0f5c2b9995c3a601ULL || ps->hash == 0xfda6da09737592b1ULL || ps->hash == 0x619b86cb5691cdceULL) && !g_cfg.bypass) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); }
     // (15/12 q6o44g) la composicion (619b) lee el mismo buffer en t62 para la oclusion horneada sobre la luz de ambiente de la piel (PesThkOccAmb)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL) { ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
     // (24/12 tc7k1c) el estadio en los rayos (rtestadio.cpp): t66 / t67 en la composicion y en las dos pasadas del sol que usan la sombra del estadio
@@ -2068,7 +2076,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if ((kind) == 1 && g_lodAny) { if (!t_lodNoted && !ds.lod.count) { CtxState& cl_ = Ctx(c); LodNoteAnyDraw(c, cl_.vs ? cl_.vs->hash : 0, cl_.ps ? cl_.ps->hash : 0, verts, t_drawStart, t_drawBase, &ds.lod); } t_lodNoted = false; } \
     if ((kind) == 1 && !ds.lod.count && g_caraMallaAny.load(std::memory_order_relaxed) && CaraMallaAnyDraw(c, verts, t_drawStart, t_drawBase, &ds.lod)) ds.hdMesh = true; \
     if ((kind) == 1 && t_grassSub.count) { if (!ds.lod.count) ds.lod = t_grassSub; else t_grassSub.Release(); t_grassSub = LodIA(); } \
-    if ((kind) == 1 && !ds.skip && !ds.lod.count && HairOwnOn()) { \
+    if ((kind) == 1 && !ds.skip && !ds.lod.count && HairLodOn()) { \
         if (ds.hairTan ? HairLodSkip(c, ds.hCnt, ds.hStart) : HairLodSkipShadow(c, verts, t_drawStart)) ds.skip = true;   /* (22/12 q6o44g) pelo de hebras: de lejos van menos pelos */ \
         else if (ds.hairTan) { const bool own_ = HairOwnArm(c, ds.hCnt, ds.hStart, ds.hBase, ds.hairShell); if (own_ || HairLodTanda(ds.hCnt) >= 0) { Remember(c, ds, false, false, 12); Remember(c, ds, true, false, 12); ID3D11Buffer* hof_ = HairOwnFlagCB(own_); c->VSSetConstantBuffers(12, 1, &hof_); c->PSSetConstantBuffers(12, 1, &hof_); r = true; } } } /* (20/12 q6o44g) pasada propia del pelo: solo el dibujo guardado para repetir lleva la marca b12 (sin parte fina en el G-buffer) */ \
     if (!ds.skip) { ID3D11Query* oq_ = t_invIdx >= 0 ? DbgInvQBegin(c) : nullptr; const uint64_t pc0_ = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0; call; if (oq_) c->End(oq_); if (pc0_) t_perfCall += __rdtsc() - pc0_; } if (ds.wire) MotorWireEnd(c, ds.wireRS); if (ds.restorePS) { c->PSSetShader(ds.restorePS, nullptr, 0); ds.restorePS->Release(); } if (ds.lashPass) Lash3DPassEnd(c); if (ds.glass.on) GlassAfterDraw(c, ds.glass); if (ds.ring.on) RingAfterDraw(c, ds.ring); \
@@ -2081,7 +2089,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
     if (ds.btPart >= 0 && !ds.skip) BodyTexDraw<V>(c, ds); \
-    if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if ((kind) == 1 && !ds.skip) KitAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
+    if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if ((kind) == 1 && !ds.skip) KitAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.caraPiel.on) CaraPielEnd(c, ds.caraPiel); if (ds.lod.count) ds.lod.Release();
 // (26/10 g) antes de cada dibujo que no sea de la base de la cancha: la emision pendiente del pasto del mod (ver GrassBaseFlush)
 #define GRASS_FLUSH(c) if (g_grassPendN.load(std::memory_order_relaxed) > 0) { CtxState& cf_ = Ctx(c); GrassBaseFlush(c, 0, cf_.ps ? cf_.ps->hash : 0); }
 // (27/10 c) sombra de la cabeza: el mismo dibujo de la pasada de sombras del juego (cascada mas cercana) se repite en el atlas
@@ -3155,13 +3163,14 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     EditorBgPresent();   // (08/11 qk2yxa) x424: cuadro nuevo, el fondo vuelve a ir antes de la escena
     { GpuZoneScope gz_(g_dev.imm, kGzGlass); GlassPresent(); }        // (24/10) vidrio de los menus: lectura de lo anotado por el PS y plan de copias del fondo
     MuscleHookPresent();   // (23/10) musculatura: ganchos a los huesos de musculo del motor (primer Present)
-    ExprPresent();         // (31/10) expresiones faciales: mallas de cara nuevas (cabeza en la paleta)
+    { TironTramo tr_("expresiones"); ExprPresent(); }         // (31/10) expresiones faciales: mallas de cara nuevas (cabeza en la paleta)
     WrPlayerPresent();     // (10/11) arrugas por jugador
+    CaraPielPresent();     // (24/12) caras convertidas con el shader de piel: resumen
     FaceTessPresent();     // (04/11 b) teselacion de la cara: resumen
-    { GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
+    { TironTramo tr_("cuerpo"); GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
     MouthMaskPresent();    // (04/11 boca) mascara del interior de la boca: limpiar para el cuadro siguiente
-    SkinThkPresent(); SkinBakePresent();      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
-    HairStrandPresent();   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
+    { TironTramo tr_("grosor de piel"); SkinThkPresent(); SkinBakePresent(); }      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
+    { TironTramo tr_("pelo"); HairStrandPresent(); }   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
     ArmsPresent();         // (27/10) brazos de TorsoBody para las caras reales: huellas de los torsos del juego, claves del cuadro
     { static unsigned s_noShirt = 1000; s_noShirt = g_shirtSeen.exchange(false) ? 0 : (std::min)(s_noShirt + 1, 1000u);   // (27/10 c) fila 320.z: camisetas en los ultimos 30 Present
       // (27/10 d) en el menu Fisico el jugador se ve sin camiseta: aunque haya camisetas de otros modelos, el torso va entero
@@ -3171,14 +3180,14 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       if (on != g_cfg.live[320][2]) Log("torso bajo la camiseta: %s", on > 0.5f ? "hay camisetas en escena (el torso se mete x320 mm)" : fis ? "menu Fisico (torso entero)" : "sin camisetas en escena (torso entero)");
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
-    SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
-    EstadioPresent();      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
-    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
+    { TironTramo tr_("SSS en textura"); SkinTexPresent(); }      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
+    { TironTramo tr_("estadio"); EstadioPresent(); }      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
+    { TironTramo tr_("rayos"); RtShadowPresent(); }     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
     HeadShadowKitPresent();   // (24/12 vcc50i) ropa con fisica en la sombra: orden comprobado y fila 883
-    HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
+    { TironTramo tr_("sombra de cabeza"); HeadShadowPresent(); }   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
-    WatchShaderFolder(); ReloadPump();
+    { TironTramo tr_("shaders"); WatchShaderFolder(); ReloadPump(); }
     PollMatch();
     CatalogPresent();
     LodPresent();
@@ -3187,9 +3196,9 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     GrassDistPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzPitchWear); PitchWearPresent(flags); }
     PublicoPresent();   // (08/11) gestos del publico: sube el buffer que calcula el hilo de la CPU (fila 394)
-    { GpuZoneScope gz_(g_dev.imm, kGzGrass); GrassPresent(); }
-    { GpuZoneScope gz_(g_dev.imm, kGzFaceGen); FaceGenPresent(); }
-    { GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }
+    { TironTramo tr_("pasto"); GpuZoneScope gz_(g_dev.imm, kGzGrass); GrassPresent(); }
+    { TironTramo tr_("mapas de caras"); GpuZoneScope gz_(g_dev.imm, kGzFaceGen); FaceGenPresent(); }
+    { TironTramo tr_("caras en alta"); GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }
     KitsHdPresent();   // (13/12 359zia) kits en alta: huella, volcado, catalogo y carga   // (08/11 p) cara con mas poligonos
     InspectPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzFrameCopy); FrameCopyPresent(sc); }   // antes del menu, para que el menu no se refleje en los ojos
@@ -3205,12 +3214,12 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     MenuTestPresent(sc, s_frameTex);   // (08/11) prueba automatica v2: mide, fotografia y escribe PES21FX/diagnostico/<fecha>/ (OJO: nunca terminar un comentario // con barra invertida: continua la linea y se come la siguiente)
     MotorExtraPresent(sc);   // (15/11 q) vista extra del Motor: guarda la imagen de la camara extra y deja en pantalla la principal
     DbgInvPresent();
-    { GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
+    { TironTramo tr_("menu"); GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
     PruebaAfterOverlay(sc);   // (20/12) la captura CON los datos en pantalla (vista Debug real)
     --t_perfDepth;
     const uint64_t pfT1 = __rdtsc();
     HRESULT hrP = o_Present(sc, sync, flags);
-    PerfPresent(sc, sync, pfT0, pfT1, __rdtsc());
+    { const uint64_t pfT2 = __rdtsc(); PerfPresent(sc, sync, pfT0, pfT1, pfT2); TironPresent(pfT0, pfT1, pfT2); }
     if (hrP == DXGI_ERROR_DEVICE_REMOVED || hrP == DXGI_ERROR_DEVICE_RESET) {   // (08/11 e) placa reiniciada (TDR)
         ID3D11Device* d = g_dev.dev; HRESULT rr = d ? d->GetDeviceRemovedReason() : hrP;
         OnDeviceLost((unsigned)(FAILED(rr) ? rr : hrP));

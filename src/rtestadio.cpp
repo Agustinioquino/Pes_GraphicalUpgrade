@@ -53,7 +53,7 @@ static std::mutex s_mx;                                   // captura (contextos 
 static ID3D11Buffer* s_so = nullptr; static ID3D11Buffer* s_pv = nullptr; static ID3D11Buffer* s_st = nullptr;
 static std::vector<Cap> s_cap; static UINT s_head = 0, s_pvN = 0; static int s_f0 = -1, s_fLast = -1;
 static std::unordered_map<uint64_t, std::pair<UINT, UINT>> s_byVs;   // VS -> dibujos, vertices (para el log)
-static UINT s_full = 0, s_skLay = 0, s_skBone = 0, s_skMask = 0, s_skTopo = 0, s_skCas = 0; static std::unordered_map<uint64_t, UINT> s_skVs;   // VS que no entraron
+static UINT s_full = 0, s_skLay = 0, s_skBone = 0, s_skMask = 0, s_skTopo = 0; static std::atomic<UINT> s_skCas{0}, s_skGs{0}, s_skCb{0}; static std::unordered_map<uint64_t, UINT> s_skVs;   // VS que no entraron
 static std::atomic<int> s_winF{-1000}; static const int kWin = 12;   // cuadro en que se pidio la pasada, y cuantos cuadros se mira el mapa
 static int s_sid = -2; static double s_tIn = 0;   // estadio de esta geometria / desde cuando se ve la cancha
 static bool s_recOn = false; static std::atomic<bool> s_newCap{false};   // se esta grabando (con s_mx) / avisa al Present que empezo otra pasada
@@ -62,7 +62,7 @@ static std::atomic<bool> s_arm{false}; static std::atomic<int> s_sunF{-100000}; 
 enum { kIdle = 0, kRec, kCopy, kWork, kBuild, kSol, kLuz, kDone, kOff };
 static std::atomic<int> s_state{kIdle}; static std::string s_why; static bool s_init = false;
 static const char* kStN[] = { "esperando la pasada del estadio", "grabando", "leyendo", "ordenando", "armando la escena", "calculando el sol", "calculando la luz", "listo", "apagado" };
-static int s_copyF = -100, s_noCapN = 0; static double s_tCap = 0, s_tState = 0; static bool s_ask = false;
+static int s_copyF = -100, s_noCapN = 0; static double s_tCap = 0, s_tState = 0; static bool s_ask = false, s_dry = false; std::string StadiumPassText();   // exepatch.cpp
 static std::shared_ptr<Geo> s_geo; static std::atomic<int> s_workR{0}; static std::shared_ptr<Geo> s_workGeo; static std::string s_workTxt; static float s_capSun[3] = {};
 static float s_sun[3] = {}, s_pubSun[3] = {}; static float s_wSol = 0, s_wLuz = 0; static bool s_pub = false; static float s_size = 1.0f;   // s_size: tamano del sol (x894) con que se calcula
 
@@ -109,8 +109,8 @@ bool EstadioPsDiscards(const void* code, size_t n) {
 // un dibujo de la pasada del estadio: donde escribe. Deja puesto b10 del GS con la matriz de la pasada
 bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t) {
     if (!s_arm.load() || !g_dev.dev || !verts || !Win()) return false;
-    { D3D11_VIEWPORT vp{}; UINT nv = 1; c->RSGetViewports(&nv, &vp); if (nv && vp.TopLeftY > 1.0f) { std::lock_guard<std::mutex> lk(s_mx); s_skCas++; return false; } }   // segunda y tercera cascada
-    ID3D11GeometryShader* gs = RtShadowAllGS(layout); if (!gs) return false;
+    { D3D11_VIEWPORT vp{}; UINT nv = 1; c->RSGetViewports(&nv, &vp); if (nv && vp.TopLeftY > 1.0f) s_skCas++; }   // solo se cuenta: que matriz es la del estadio se decide en Work
+    ID3D11GeometryShader* gs = RtShadowAllGS(layout); if (!gs) { s_skGs++; return false; }
     ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; ID3D11DeviceContext1* c1 = nullptr;
     if (FAILED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1))) c1 = nullptr;
     if (c1) c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); else c->VSGetConstantBuffers(2, 1, &b);
@@ -126,6 +126,7 @@ bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, ui
             s_cap.push_back({ s_head, verts, pv, vs, ps, f }); auto& q = s_byVs[vs]; q.first++; q.second += verts; t.gs = gs; t.so = s_so; t.off = s_head * kStr; s_head += verts; s_fLast = f; } }
     if (ok) { if (c1 && num >= 16) c1->GSSetConstantBuffers1(10, 1, &b, &first, &num); else c->GSSetConstantBuffers(10, 1, &b);
         if (copy < kPvN) { D3D11_BOX x{ o, 0, 0, o + 64, 1, 1 }; c->CopySubresourceRegion(s_pv, 0, copy * 64, 0, 0, b, 0, &x); } }
+    else if (!b || o + 64 > bd.ByteWidth) s_skCb++;
     if (b) b->Release(); if (c1) c1->Release(); return ok;
 }
 void EstadioNoteSun() { s_sunF.store(PresentNo(), std::memory_order_relaxed); }   // pasada del sol que usa el mapa del estadio (b8a2 / e9c1)
@@ -257,6 +258,9 @@ void EstadioPresent() {
     // otro estadio (lo informa Sider), o un rato largo sin ver la cancha y no se sabe cual es: lo calculado ya no vale
     { const int sid = g_cfg.match.known ? g_cfg.match.stadium : -1; static int s_gapF = 0; const bool back = inMatch && s_gapF > 900 && sid < 0; s_gapF = inMatch ? 0 : s_gapF + 1;
       if ((st == kDone || st == kIdle) && Quiet() && (sid != s_sid || back)) { if (s_have.load()) { Log("estadio: es otro (%d, antes %d): se lee de nuevo", sid, s_sid); FreeScene(); } s_have = false; s_pub = false; s_wSol = s_wLuz = 0; s_geo.reset(); s_noCapN = 0; s_sid = sid; Go(kIdle); st = kIdle; } }
+    // se cerro la ventana y no se leyo nada: por que (el partido del 24/12 04:00 no dejo ningun dato)
+    if (s_dry && !Win()) { s_dry = false; std::lock_guard<std::mutex> lk(s_mx); if (!s_recOn && st == kIdle) { std::string w; for (auto& q : s_skVs) { char x[48]; snprintf(x, sizeof x, " %016llx x%u;", (unsigned long long)q.first, q.second); if (w.size() < 900) w += x; }
+        Log("estadio: NO se leyo nada en %d cuadros: %s; mapa de sombras puesto %d veces; afuera: VS que sale de otra forma %u, con huesos %u, con agujeros %u, otra cosa %u, sin GS %u, sin matriz %u |%s", kWin, StadiumPassText().c_str(), s_seenRT.load(), s_skLay, s_skBone, s_skMask, s_skTopo, s_skGs.load(), s_skCb.load(), w.c_str()); } }
     if (st == kRec) {   // termino la pasada: unos cuadros despues ya la ejecuto la placa
         std::lock_guard<std::mutex> lk(s_mx);
         if (!Win() && now - s_fLast > 4) { s_recOn = false; { Rel(s_st); D3D11_BUFFER_DESC d{}; d.ByteWidth = s_head * kStr + kPvN * 64; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; g_dev.dev->CreateBuffer(&d, nullptr, &s_st); }
@@ -264,7 +268,7 @@ void EstadioPresent() {
             else { D3D11_BOX b{ 0, 0, 0, s_head * kStr, 1, 1 }; c->CopySubresourceRegion(s_st, 0, 0, 0, 0, s_so, 0, &b); c->CopySubresourceRegion(s_st, 0, s_head * kStr, 0, 0, s_pv, 0, nullptr); s_copyF = now; Go(kCopy);
                 std::string v; for (auto& q : s_byVs) { char x[80]; snprintf(x, sizeof x, " %016llx: %u dibujos %u triangulos;", (unsigned long long)q.first, q.second.first, q.second.second / 3); if (v.size() < 900) v += x; }
                 std::string w; for (auto& q : s_skVs) { char x[48]; snprintf(x, sizeof x, " %016llx x%u;", (unsigned long long)q.first, q.second); if (w.size() < 500) w += x; }
-                Log("estadio: %d cuadros leidos (jugadores y estadio juntos): %u dibujos, %u triangulos, %u matrices; no entraron: sin lugar %u, VS que sale de otra forma %u, con huesos %u, con agujeros %u, otra cosa %u, otras cascadas %u |%s | afuera:%s", s_fLast - s_f0 + 1, (UINT)s_cap.size(), s_head / 3, s_pvN, s_full, s_skLay, s_skBone, s_skMask, s_skTopo, s_skCas, v.c_str(), w.c_str()); } }
+                Log("estadio: %d cuadros leidos (jugadores y estadio juntos): %u dibujos, %u triangulos, %u matrices; no entraron: sin lugar %u, VS que sale de otra forma %u, con huesos %u, con agujeros %u, otra cosa %u, en otra parte del mapa %u |%s | afuera:%s", s_fLast - s_f0 + 1, (UINT)s_cap.size(), s_head / 3, s_pvN, s_full, s_skLay, s_skBone, s_skMask, s_skTopo, s_skCas.load(), v.c_str(), w.c_str()); } }
     } else if (st == kCopy) { D3D11_MAPPED_SUBRESOURCE m{};
         if (SUCCEEDED(c->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) && m.pData) { s_workR = 0; Go(kWork); const float* v = (const float*)m.pData; std::thread(Work, v, v + (size_t)s_head * 4, s_cap, g_cfg.baseDir.empty() ? std::wstring() : g_cfg.baseDir + L"estadio_captura.bin").detach(); }
     } else if (st == kWork && s_workR.load() && Quiet()) { c->Unmap(s_st, 0); Rel(s_st);
@@ -283,7 +287,7 @@ void EstadioPresent() {
             memcpy(s_sun, sn, 12); s_size = RtSunSize(); s_tCap = t; s_msTot = 0; s_step = 0; s_batch = 32; if (s_tlas) Go(kSol); else Go(kBuild); } }
     // el boton "calcular de nuevo" y el partido que no paso por la pasada (la DLL llego tarde): se le pide al motor que la dibuje otra vez
     const float rd = g_cfg.live[kRowL][3]; const bool btn = rd > 0.5f && redoL <= 0.5f; redoL = rd; st = s_state.load();
-    if ((btn && (st == kDone || st == kIdle)) || (st == kIdle && !s_have.load() && inMatch && t - s_tIn > 2.0 && t - s_tState > (s_noCapN ? 8.0 : 0.0) && s_noCapN < 3)) { if (!btn) s_noCapN++; s_tState = t; { std::lock_guard<std::mutex> lk(s_mx); s_ask = true; s_skLay = s_skBone = s_skMask = s_skTopo = s_skCas = 0; s_skVs.clear(); } s_winF = now; const bool ok = StadiumShadowRedraw(); Log("estadio: se le pide al motor que dibuje la sombra del estadio otra vez%s", ok ? "" : ": NO se pudo (exe distinto o sin partido)"); }
+    if ((btn && (st == kDone || st == kIdle)) || (st == kIdle && !s_have.load() && inMatch && t - s_tIn > 2.0 && t - s_tState > (s_noCapN ? 8.0 : 0.0) && s_noCapN < 3)) { if (!btn) s_noCapN++; s_tState = t; { std::lock_guard<std::mutex> lk(s_mx); s_ask = true; s_skLay = s_skBone = s_skMask = s_skTopo = 0; s_skCas = s_skGs = s_skCb = 0; s_skVs.clear(); } StadiumPassText(); s_seenRT = 0; s_dry = true; s_winF = now; const bool ok = StadiumShadowRedraw(); Log("estadio: se le pide al motor que dibuje la sombra del estadio otra vez%s", ok ? "" : ": NO se pudo (exe distinto o sin partido)"); }
     // publicado: entra de a poco. Con otro sol (mas de 2 grados) o fuera del partido no vale
     float cur[3]; const bool same = !RtShadowSunWorld(cur) || Ang(cur, s_pubSun) < 2.0f, val = s_pub && inMatch && same; s_wSol = (std::clamp)(s_wSol + (val ? dt : -dt * 4), 0.0f, 1.0f); s_wLuz = s_wSol; if (!s_pub) s_wSol = s_wLuz = 0;
     for (int k = 0; k < 3; k++) S[k] = s_pubSun[k]; S[3] = s_wSol; I[0] = s_wLuz; I[1] = s_geo ? s_geo->tris / 1000.0f : 0.0f; I[2] = (float)s_msTot; I[3] = (float)s_state.load();

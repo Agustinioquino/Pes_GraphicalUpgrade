@@ -1,0 +1,7 @@
+# (24/12) Caras convertidas con el shader de piel (x895). Correr una vez por jugador: control.py fotos caras_895.txt carpeta --jugador Enzo (o el nombre del jugador)
+# Partido DE DIA, repeticion en PAUSA, menu cerrado. Mirar: borde de la sombra, brillo y si la piel deja de verse aspera.
+cuadros | 60
+frente_como_antes | cara 0 0 0.16 0 | x895=1
+frente_nuevo | cara 0 0 0.16 0 | x895=0
+lado_como_antes | cara 60 0 0.16 0 | x895=1
+lado_nuevo | cara 60 0 0.16 0 | x895=0

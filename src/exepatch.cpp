@@ -498,6 +498,13 @@ typedef void (*ShadowExecFn)(void*, void*, void*);
 static ShadowExecFn o_shadowExec = nullptr;
 static std::atomic<int> s_seCalls{0}, s_seRange{0}, s_seSphere{0}, s_seCut{0};
 static std::atomic<float> s_seMin{0}, s_seMax{0}, s_seMaxUsed{0};
+// (24/12 tc7k1c) la pasada de la sombra del estadio (0x1416c0410) corre DENTRO de esta funcion: si el pedido (S+0xa1) o el trabajo de varios cuadros
+// (ShadowRendering = PS+0x128: +0x1c activo, +0x28 cuadro, +0x2c cuantos) estan prendidos. Se cuenta para saber si el motor la hizo cuando se la pidieron
+static std::atomic<int> s_spPed{0}, s_spRun{0}, s_spStep{-1}, s_spOf{-1};
+std::string StadiumPassText() {
+    char t[160]; if (!o_shadowExec) return "sin gancho en la pasada de sombras";
+    snprintf(t, sizeof t, "el motor tomo el pedido %d veces y dibujo la pasada en %d cuadros (paso %d de %d)", s_spPed.exchange(0), s_spRun.exchange(0), s_spStep.load(), s_spOf.load()); return t;
+}
 static void hk_ShadowExec(void* ps, void* a, void* b) {
     unsigned char* p = (unsigned char*)ps;
     float oldMax = 0.0f; bool put = false;
@@ -516,7 +523,10 @@ static void hk_ShadowExec(void* ps, void* a, void* b) {
             s_seMaxUsed.store(put ? nx : mx, std::memory_order_relaxed);
         }
     }
+    const uintptr_t S = *(uintptr_t*)0x143756950ull; if (S >= 0x10000ull && *(volatile unsigned char*)(S + 0xa1)) s_spPed.fetch_add(1, std::memory_order_relaxed);
+    const unsigned char* R = p ? *(unsigned char**)(p + 0x128) : nullptr; int k0 = 0; if ((uintptr_t)R >= 0x10000ull) memcpy(&k0, R + 0x28, 4);
     o_shadowExec(ps, a, b);
+    if ((uintptr_t)R >= 0x10000ull) { int k = 0, n = 0; memcpy(&k, R + 0x28, 4); memcpy(&n, R + 0x2c, 4); if (k != k0 || R[0x1c]) { s_spRun.fetch_add(1, std::memory_order_relaxed); s_spStep.store(k); s_spOf.store(n); } }
     if (put) memcpy(p + 0x104, &oldMax, 4);
 }
 static void ShadowRangePresent() {

@@ -403,9 +403,9 @@ void PesOneLight(float3 L, float3 col, float sh, float3 n, float3 V, bool skin, 
 
 PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
   PreOut o;
-  float3 c0 = inLight.SampleLevel(sPoint, uv, 0).xyz;
+  float4 c0w = inLight.SampleLevel(sPoint, uv, 0); float3 c0 = c0w.xyz;   // (24/12) .w = 1 donde el juego dice piel: pasa tal cual a la pasada 2
   float3 s0 = inSpec.SampleLevel(sPoint, uv, 0).xyz;
-  o.c = float4(c0, 1); o.s = float4(s0, 1);
+  o.c = float4(c0, c0w.w); o.s = float4(s0, 1);
   float4 E = IniParams.Load(int2(297, 0)), E2 = IniParams.Load(int2(298, 0)), E3 = IniParams.Load(int2(319, 0));
   bool noSun = IniParams.Load(int2(44, 0)).w < 0.5 && IniParams.Load(int2(255, 0)).w > 0.5;
   if (E.x < 0.5) return o;
@@ -423,7 +423,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
         float duskK = (1.0 - nightK) * (1.0 - smoothstep(0.04, 0.40, sE));
         float3 amb = lerp(1.0.xxx, float3(1.10, 0.90, 0.72), duskK);
         amb = lerp(amb, float3(0.10, 0.12, 0.18), nightK);   // (10/11) negros de noche (antes 0.26: "los negros no son negros")
-        o.c = float4(c0 * amb, 1); o.s = float4(s0 * dot(amb, float3(0.3, 0.5, 0.2)), 1);
+        o.c = float4(c0 * amb, c0w.w); o.s = float4(s0 * dot(amb, float3(0.3, 0.5, 0.2)), 1);
       }
       return o;
     } }
@@ -685,7 +685,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
     else if (dbgView == 4) { float nl = dot(n, L); outc = geo ? (nl >= 0 ? lerp(float3(0.1, 0.1, 0.5), float3(1, 1, 0.2), nl) : lerp(float3(0.1, 0.1, 0.5), float3(0.6, 0, 0), -nl)) * S * 0.5 : 0.0; }
         else if (dbgView == 5) { outc = (geo ? (skin ? float3(0.2, 0.9, 0.2) : float3(0.25, 0.25, 0.25)) : 0.0) * S * 0.5; if (legacy && skin) outc = float3(0.9, 0.2, 0.2) * S * 0.5; }
     if (!geo) outc = S * 0.06;   // fondo gris neutro
-    o.c = float4(outc + (dbgView <= 2 ? vol : 0.0), 1); o.s = float4(outs, 1);
+    o.c = float4(outc + (dbgView <= 2 ? vol : 0.0), c0w.w); o.s = float4(outs, 1);
     return o;
   }
   float ev = PesEdEv(preset);   // (07/11 d) exposicion de la luz de prueba (22/12: solo en Manual)
@@ -704,7 +704,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
     if (PesMouthAt(pos.xy, mW, mH)) mouthPx = true;   // (10/11) RECUADRO DE LA BOCA: con '> 0' la piel que tapa la malla de la boca quedaba sin el factor de la luz (mas clara, con la forma de la malla); ahora solo la boca visible
     if (!mouthPx) { float wrapK = saturate(dot(n, L) * 0.5 + 0.5); keepC *= lerp(0.45, 1.0, wrapK * wrapK); }
   }
-  o.c = float4(c0 * keepC + dif + vol, 1);
+  o.c = float4(c0 * keepC + dif + vol, c0w.w);
   if (E7.z > 0.0) specMul *= E7.z;   // (07/11 c) brillo de la luz en el manual
   if (wetK > 0.0 && geo && !legacy) {   // (09/11) lluvia: brillo de la pelicula de agua y piel apenas mas oscura
     specMul *= 1.0 + (wetSkin ? 1.6 : 0.6) * wetK;
@@ -715,7 +715,7 @@ PreOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0) {
   // Mismo factor que la difusa (la boca queda igual: keepC no cambia ahi)
   o.s = float4(s0 * keepC + spec * specMul, 1);
   // (08/11) un NaN / infinito aca lo arrastra el TAA a toda la cara cuadro tras cuadro: se queda la luz del juego
-  if (any(isnan(o.c.xyz)) || any(isinf(o.c.xyz))) o.c = float4(c0, 1);
+  if (any(isnan(o.c.xyz)) || any(isinf(o.c.xyz))) o.c = float4(c0, c0w.w);
   if (any(isnan(o.s.xyz)) || any(isinf(o.s.xyz))) o.s = float4(s0, 1);
   o.c.xyz = min(o.c.xyz, 65000.0); o.s.xyz = min(o.s.xyz, 65000.0);
   return o;
