@@ -294,6 +294,32 @@ float4 PesLegGain() {
 // la media se armo 1.6 mm por encima de la forma mas gruesa de la pierna (medias.py) y no sigue al bulto, el rebote, el contacto ni el
 // relieve de la teselacion (este ultimo ~2.4 mm en toda la pierna). La cabecera de t126 trae en w el borde de la media de ESE largo
 // (0.350 corta, 0.512 normal, 0.588 larga: exportar.py SOCK_TOP); 1 = debajo, con la misma rampa de 3 cm que los pesos (datos_piernas.py).
+// (24/12 vcc50i, Agustin: "hay que acomodar ... los calentadores con las piernas nuevas") PRENDA SOBRE LA PIERNA (calentadores: tights_*,
+// spats). Sus datos de t126 (tools/fox/piernas/datos_calentadores.py) son los de una pierna (tipo 4 / 5, 7 filas, los mismos 16 empujes
+// calculados en los vertices de la prenda) y por eso PesLegBulge / PesLegInertia la mueven igual que a la piel de abajo. La DLL los enlaza
+// por la cantidad de indices del dibujo, y en el VS de medias / calentadores hay muchas mallas: para que otra malla con la misma cantidad
+// no se mueva, la cabecera trae en el texel 9 la caja de la prenda (xyz minimo, w = 1: "comprobar") y en el 10 el maximo, y la fila 6
+// trae en w la suma x + 3 y + 7 z del reposo de ese vertice. La piel (w = 0 en el texel 9) no se comprueba.
+bool PesLimbRestOk(uint vid, float3 rest) {
+    float4 B0 = g_handData.Load(int3(9, 0, 0));
+    if (B0.w < 0.5) return true;
+    float3 B1 = g_handData.Load(int3(10, 0, 0)).xyz;
+    if (any(rest < B0.xyz - 0.002) || any(rest > B1 + 0.002)) return false;
+    return abs(dot(rest, float3(1.0, 3.0, 7.0)) - g_handData.Load(int3(vid, 6, 0)).w) < 0.0008;
+}
+// este dibujo trae datos de pierna nueva (piel o prenda): para saber si hace falta la posicion del cuadro anterior (VS de sombras)
+bool PesLegDataDraw(uint vid) {
+    if (IniParams.Load(int2(305, 0)).x < 0.5) return false;
+    uint w = 0, h = 0; g_handData.GetDimensions(w, h);
+    if ((h != 2 && h != 7) || vid >= w) return false;
+    int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
+    return typ == 4 || typ == 5;
+}
+// es una prenda (calentador) con sus datos puestos: el VS de medias no le suma la inercia de tejido (seguiria otro camino que la piel)
+bool PesLegClothDraw(uint vid, float3 rest) {
+    if (!PesLegDataDraw(vid)) return false;
+    return g_handData.Load(int3(9, 0, 0)).w > 0.5 && PesLimbRestOk(vid, rest);
+}
 float PesLegUnderSock(float3 rest) {
     float top = g_handData.Load(int3(0, 0, 0)).w;
     return top > 0.05 ? 1.0 - smoothstep(top - 0.035, top - 0.005, rest.y) : 0.0;
@@ -408,6 +434,7 @@ float PesLegBulge(uint vid, float3 rest) {
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     int typ = (int)round(H0.x);
     if (typ < 2 || typ > 5) return 0.0;   // 2 / 3 = pierna (1 = brazo: PesArmBulge); 4 / 5 = pierna nueva (15/12 vcc50i)
+    if (typ >= 4 && !PesLimbRestOk(vid, rest)) return 0.0;   // (24/12) prenda sobre la pierna: solo si es de verdad esa malla
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;
@@ -545,6 +572,7 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     if ((h != 2 && h != 7) || vid >= w) return 0.0;
     int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
     if (typ < 4 || typ > 5) return 0.0;
+    if (!PesLimbRestOk(vid, rest)) return 0.0;   // (24/12) prenda sobre la pierna: solo si es de verdad esa malla
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float4 Wv = g_handData.Load(int3(vid, 1, 0));
