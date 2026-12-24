@@ -1,4 +1,4 @@
-# Agrega las filas 882 y 884 (valores, solo al ini en castellano) y sus renglones de menu (sombra de la ropa con fisica; camisetas por personaje).
+# Agrega las filas 882, 884 y z / w 880 (valores, solo al ini en castellano) y sus renglones de menu (sombra de la ropa con fisica; camisetas por personaje).
 # Uso: python menu882.py <ini vivo> <ini del repo del mismo idioma>. Conserva latin-1, fines de linea y todos los valores; no repite.
 import sys
 dst, src = sys.argv[1], sys.argv[2]
@@ -25,4 +25,7 @@ if any(l.startswith(b"x882 =") for l in S) and not any(l.startswith(b"x882 =") f
 k = una(L, b"choice = y879 "); L[k + 1:k + 1] = [S[una(S, b"choice = x884 ")]]   # brazo: comparar con la lista por lugar
 if any(l.startswith(b"x884 =") for l in S) and not any(l.startswith(b"x884 =") for l in L):
     i = una(S, b"x884 ="); k = una(L, b"w879 ="); L[k + 1:k + 1] = S[i - 1:i + 1]
+k = una(L, b"choice = y880 "); i = una(S, b"slider = z880 "); L[k + 1:k + 1] = S[i:i + 2]   # muslo bajo el short
+if any(l.startswith(b"z880 =") for l in S) and not any(l.startswith(b"z880 =") for l in L):
+    i = una(S, b"z880 ="); k = una(L, b"y880 ="); L[k + 1:k + 1] = S[i - 1:i + 3]
 open(dst, 'wb').write(nl.join(L)); print("listo", dst)

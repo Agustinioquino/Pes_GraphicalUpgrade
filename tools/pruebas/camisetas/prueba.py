@@ -14,7 +14,7 @@ main = r'''
 #include <cstring>
 #include <vector>
 typedef unsigned DWORD; typedef unsigned UINT;
-constexpr int kCharSlots = 64, kParamCount = 889; static const UINT kShMax = 64, kShTail = 4 + 4 * kShMax, kShStages = 3;
+constexpr int kCharSlots = 64, kParamCount = 889; static const UINT kShMax = 64, kShTail = 4 + 4 * kShMax, kShStages = 8;
 struct CharInfo { void* node; }; struct { float live[889][4]; } g_cfg; static float s_shList[kShTail];
 std::atomic<float> g_camPV[16]; static float g_pos[22][3];
 int CharSnapshot(CharInfo* o, bool* al) { for (int i = 0; i < 64; i++) { al[i] = i < 22; o[i].node = i < 22 ? (void*)g_pos[i] : nullptr; } return 22; }
@@ -42,7 +42,23 @@ void run(float step, int lag, bool execMoves) {
     }
     printf("paso %4.2f m por cuadro, dibujo %s%s: antes falla %5.1f %%, ahora no lo encuentra %4.1f %%, tipo de otro %4.1f %%\n", step, lag ? "un cuadro atras" : "al dia", execMoves ? ", se mueve entre Present y ejecucion" : "", 100.0 * oldBad / tot, 100.0 * miss / tot, 100.0 * wrong / tot);
 }
-int main() { for (float v : { 0.0f, 0.13f, 0.5f, 2.0f, 6.0f }) { run(v, 0, false); run(v, 1, false); run(v, 0, true); } }
+// (24/12) la placa atrasada: en cada cuadro la lectura solo llega con probabilidad 1 - perdida y con el atraso "age"; la camiseta interior (que marca
+// manga larga) falta en 1 de cada 3 lecturas. Antes = la ultima lista que llego, quieta en su lugar
+void lost(float step, float perdida, int age) {
+    for (auto& S : s_shNode) S = ShNode(); s_shUn = 0; s_shNo = 16; srand(7);
+    float dir[22]; for (int i = 0; i < 22; i++) { g_pos[i][0] = rnd() * 100 - 50; g_pos[i][1] = 0; g_pos[i][2] = rnd() * 60 - 30; dir[i] = rnd() * 6.2832f; }
+    std::vector<std::vector<float>> drawn; std::vector<float> old(88, 1e6f); int oldBad = 0, bad = 0, tot = 0;
+    for (int f = 0; f < 900; f++) {
+        for (int i = 0; i < 22; i++) { dir[i] += (rnd() - 0.5f) * 0.4f; g_pos[i][0] += cosf(dir[i]) * step; g_pos[i][2] += sinf(dir[i]) * step; }
+        std::vector<float> d(88); for (int i = 0; i < 22; i++) { memcpy(&d[4 * i], g_pos[i], 12); d[4 * i + 3] = type(i) > 0 && rnd() < 0.67f ? 0.25f : 0.0f; }
+        drawn.push_back(d); ShSample(false);
+        if (f >= age && rnd() > perdida) { old = drawn[f - age]; ShAssign((const float(*)[4])old.data(), 22, s_shNo - age); }
+        s_shNo++; ShSample(true); bool ok = ShBuild();
+        if (f > 60) for (int i = 0; i < 22; i++) { tot++; bad += !ok || look(s_shList + 4, (int)s_shList[0], g_pos[i], type(i)) != 0; oldBad += look(old.data(), 22, g_pos[i], type(i)) != 0; }
+    }
+    printf("paso %4.2f m, se pierde %2.0f %% de las lecturas, atraso %d: antes falla %5.1f %%, ahora %4.1f %%\n", step, 100 * perdida, age, 100.0 * oldBad / tot, 100.0 * bad / tot);
+}
+int main() { for (float v : { 0.0f, 0.13f, 0.5f }) { lost(v, 0.83f, 2); lost(v, 0.0f, 4); lost(v, 0.5f, 7); } for (float v : { 0.0f, 0.13f, 0.5f, 2.0f, 6.0f }) { run(v, 0, false); run(v, 1, false); run(v, 0, true); } }
 '''
 d = tempfile.mkdtemp(); p = os.path.join(d, "t.cpp"); open(p, "w", encoding="latin-1").write(main)
 subprocess.run(["g++", "-std=c++20", "-O1", "-w", p, "-o", os.path.join(d, "t")], check=True); print(subprocess.run([os.path.join(d, "t")], check=True, capture_output=True, text=True).stdout)

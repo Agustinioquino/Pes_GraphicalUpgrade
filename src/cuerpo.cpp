@@ -112,10 +112,10 @@ static std::vector<float> s_mapCpu;
 // el orden de dibujo; ese personaje figuraba "sin camiseta" (sin x320, cuello hundido 5 mm en vez de z352, x349) y el torso
 // atravesaba la tela. Ahora entran 512 dibujos y, si hay mas de 32 personajes (lo que lee el shader), quedan los 32 mas cerca de
 // la camara (de lejos no se ve)
-static const UINT kShMax = 64, kShTail = 4 + 4 * kShMax, kShSlot = 128, kShDraws = 512, kShStages = 3, kShCand = 128;
+static const UINT kShMax = 64, kShTail = 4 + 4 * kShMax, kShSlot = 128, kShDraws = 512, kShStages = 8, kShCand = 128;   // (24/12 vcc50i) 8 copias en vez de 3: con el juego limitado por la placa se perdian 8 de cada 10 lecturas
 static ID3D11Buffer* s_shStage[kShStages] = {};
 static std::atomic<int> s_shW{0}, s_shCount{0};
-static int s_shN[kShStages] = { -1, -1, -1 };
+static int s_shN[kShStages] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static uint8_t s_shKind[kShStages][kShDraws];
 static uint32_t s_shIdx[kShStages][kShDraws];   // (16/11) indices de cada dibujo de kit (para separar camiseta de short / medias en el registro)
 static float s_shList[kShTail]; static int s_shAge = 1000, s_shMiss = 0; static double s_shLog = 0;
@@ -888,11 +888,11 @@ static void KitClsPresent() {
 // (24/12 vcc50i) LA CAMISETA QUEDA PEGADA AL PERSONAJE, NO A UN LUGAR. Agustin: "al mover el gameclock y avanzar las animaciones en el modo repetir
 // los brazos vuelven a renderizarse" / "este es un error constante". La lista de camisetas llega 2 o 3 cuadros tarde y el shader busca al personaje a
 // menos de 30 cm: al adelantar la repeticion el jugador salta metros por cuadro, no se encontraba y volvian el brazo y el pecho. Ahora cada lectura se
-// asigna a un personaje (su nodo de la escena) comparando con donde estaba en ESE cuadro (se guardan 8 cuadros de lugares), y la lista que ve el shader
+// asigna a un personaje (su nodo de la escena) comparando con donde estaba en ESE cuadro (se guardan 16 cuadros de lugares), y la lista que ve el shader
 // se arma con el lugar de AHORA: en Present y otra vez justo antes de ejecutar la primera lista del cuadro (BodyShirtRefresh). Con el lugar anterior de
 // los que se movieron, por si el dibujo va un cuadro corrido. Lo que no es de ningun nodo va como antes. 884 (ini): x 1 = como antes (para comparar)
-static const int kShHist = 8;
-struct ShNode { void* node = nullptr; bool has = false; float type = 0; int miss = 0; float a[kShHist][3] = {}, b[kShHist][3] = {}; int fa[kShHist] = {}, fb[kShHist] = {}; float last[3] = {}, prev[3] = {}; bool okL = false, okP = false; };
+static const int kShHist = 16;   // mas que kShStages + 2
+struct ShNode { void* node = nullptr; bool has = false; float type = 0; int miss = 0, lmiss = 0; float a[kShHist][3] = {}, b[kShHist][3] = {}; int fa[kShHist] = {}, fb[kShHist] = {}; float last[3] = {}, prev[3] = {}; bool okL = false, okP = false; };
 static ShNode s_shNode[kCharSlots];
 static int s_shNo = 16, s_shF[kShStages] = {}, s_shOff[5] = {}, s_shMatched = 0, s_shLoose = 0;   // s_shOff: con que cuadro coincidio cada lectura (registro)
 static float s_shU[kShMax][4]; static int s_shUn = 0; static DWORD s_shTid = 0; static bool s_shFresh = false;
@@ -918,7 +918,8 @@ static void ShSample(bool exec) {
 }
 // una lectura (lugares de los dibujos cerrados en el cuadro F): de que personaje es cada una
 static void ShAssign(const float (*L)[4], int n, int F) {
-    bool seen[kCharSlots] = {}; s_shUn = 0; s_shMatched = s_shLoose = 0;
+    bool seen[kCharSlots] = {}, lng[kCharSlots] = {}, was[kCharSlots]; s_shUn = 0;
+    for (int i = 0; i < kCharSlots; i++) was[i] = s_shNode[i].has && fmodf(s_shNode[i].type, 1.0f) > 0.125f; s_shMatched = s_shLoose = 0;
     for (int k = 0; k < n; k++) {
         int best = -1, off = 0; float bd = 0.09f;
         for (int i = 0; i < kCharSlots; i++) { ShNode& S = s_shNode[i]; if (!S.node) continue;
@@ -928,8 +929,10 @@ static void ShAssign(const float (*L)[4], int n, int F) {
         if (best < 0) { s_shLoose++; if (s_shUn < (int)kShMax) memcpy(s_shU[s_shUn++], L[k], 16); continue; }
         ShNode& S = s_shNode[best]; s_shMatched++; if (S.okP) s_shOff[off + 2]++;   // solo cuentan los que se mueven: quietos coinciden con cualquiera
         if (!seen[best]) S.type = L[k][3]; else if (fmodf(L[k][3], 1.0f) > 0.125f && fmodf(S.type, 1.0f) < 0.125f) S.type += 0.25f;
-        S.has = true; S.miss = 0; seen[best] = true;
+        S.has = true; S.miss = 0; seen[best] = true; if (fmodf(L[k][3], 1.0f) > 0.125f) lng[best] = true;
     }
+    // la manga larga (la interior del arquero es otro dibujo) no se olvida porque falte en una lectura: hacen falta 10 seguidas sin ella
+    for (int i = 0; i < kCharSlots; i++) { ShNode& S = s_shNode[i]; if (!seen[i]) continue; if (lng[i]) S.lmiss = 0; else if (was[i] && ++S.lmiss < 10) S.type += 0.25f; else S.lmiss = 0; }
     // se saco la remera (festejo): 10 lecturas en pantalla sin ninguna. Fuera de pantalla se recuerda: al volver ya esta en la lista
     for (int i = 0; i < kCharSlots; i++) { ShNode& S = s_shNode[i]; if (!S.has || seen[i] || !S.okL) continue; bool on; ShDepth(S.last, &on); if (on && ++S.miss >= 10) { S.has = false; S.miss = 0; } }
 }
@@ -960,13 +963,20 @@ static void TorsoShirtPresent() {
     const int raw = s_shCount.exchange(0);   // (28/11) puede pasar el tope (se cuentan aunque no entren)
     s_shN[w] = (std::min)(raw, (int)kShDraws); s_shF[w] = s_shNo; s_shTid = GetCurrentThreadId();
     const bool byNode = ShirtListOn() && !ShOld(); if (byNode) ShSample(false);   // (24/12 vcc50i) donde esta cada personaje en este cuadro
-    const int rd = (w + 1) % kShStages;
+    // (24/12 vcc50i) registro de Agustin (repeticion a 7-15 cuadros por segundo): 350 lecturas perdidas de unas 420. Se probaba una sola vez, a los 2
+    // cuadros, y si la placa no habia terminado se tiraba: la lista quedaba vieja y volvia el brazo aun caminando. Ahora se prueba de la mas nueva (2
+    // cuadros) a la mas vieja (kShStages - 1) y vale la primera terminada; las que siguen en la placa quedan para el cuadro que viene
+    const int nw = (w + 1) % kShStages; int rd = (w + kShStages - 2) % kShStages; D3D11_MAPPED_SUBRESOURCE m{}; HRESULT hr = E_FAIL;
+    if (ShirtListOn()) for (int age = 2; age <= (byNode ? (int)kShStages - 1 : 2); age++) {
+        const int q = (w + kShStages - age) % kShStages; if (s_shN[q] < 0) continue;
+        if (SUCCEEDED(hr = g_dev.imm->Map(s_shStage[q], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) {
+            rd = q; for (int o = age + 1; o < (int)kShStages; o++) s_shN[(w + kShStages - o) % kShStages] = -1;   // las mas viejas ya no aportan
+            break; }
+    }
     const int pn = s_shN[rd];
     bool changed = false; int got = -1;   // (28/11) personajes leidos en este cuadro (-1 = sin lectura)
     if (!ShirtListOn()) { if (s_shList[1] != 0.0f) { s_shList[0] = s_shList[1] = 0.0f; changed = true; } s_shAge = 1000; }
     else if (pn >= 0) {
-        D3D11_MAPPED_SUBRESOURCE m;
-        HRESULT hr = g_dev.imm->Map(s_shStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
         if (SUCCEEDED(hr)) {
             static float L[kShCand][4], D[kShCand]; int n = 0;
             static float X[128][3]; int nx = 0;   // (23/12 vcc50i) dibujos con + 16 (camiseta interior larga, los anota hooks.cpp): no crean entrada, solo marcan manga larga en la que ya existe
@@ -1018,10 +1028,10 @@ static void TorsoShirtPresent() {
                     for (int i = 0; i < pn && i < 24 && li < 380; i++) li += snprintf(idx + li, sizeof idx - li, " %u", s_shIdx[rd][i]);
                     int nl = 0; for (int k = 0; k < n; k++) if (fmodf(L[k][3], 1.0f) > 0.125f) nl++;
                     if (byNode) { Log("camisetas por personaje: %d lecturas asignadas a su personaje, %d sueltas; con el cuadro -2 / -1 / 0 / +1 / +2: %d %d %d %d %d (solo los que se mueven)", s_shMatched, s_shLoose, s_shOff[0], s_shOff[1], s_shOff[2], s_shOff[3], s_shOff[4]); memset(s_shOff, 0, sizeof s_shOff); }
-                    Log("torso bajo la camiseta: %d personajes con camiseta (de %d encontrados en %d dibujos, %d lecturas perdidas), %d con MANGA LARGA (fila 879 %s, %d dibujos de manga larga desde el ultimo aviso):%s | indices:%s", n, found, pn, s_shMiss, nl, SleeveHideOn() ? "prendida: su brazo no se dibuja" : "apagada", s_longSeen.exchange(0), line, idx); s_shMiss = 0;
+                    Log("torso bajo la camiseta: %d personajes con camiseta (de %d encontrados en %d dibujos, %d cuadros sin lectura), %d con MANGA LARGA (fila 879 %s, %d dibujos de manga larga desde el ultimo aviso):%s | indices:%s", n, found, pn, s_shMiss, nl, SleeveHideOn() ? "prendida: su brazo no se dibuja" : "apagada", s_longSeen.exchange(0), line, idx); s_shMiss = 0;
                 }
             } else if (++s_shAge == 30) { s_shList[0] = 0.0f; s_shList[1] = 0.0f; changed = true; s_shUn = 0; for (ShNode& S : s_shNode) S.has = false; }   // 30 cuadros sin camisetas: vale la fila 320.z
-        } else { s_shN[rd] = -1; s_shMiss++; }   // la GPU todavia no termino (o fallo): se pierde ese cuadro, la lista anterior sigue
+        } else { if (!byNode) s_shN[rd] = -1; s_shMiss++; }   // ningun cuadro terminado todavia: la lista sigue (y con x884 = 0 el personaje ya tiene su lugar de ahora)
     }
     // (28/11) diagnostico: en los 24 cuadros tras cada corte de camara (hasta 30 cortes) que lista quedo: personajes / dibujos
     // leidos, '-' = cuadro sin lectura (la GPU no termino: queda la lista anterior). Para ver si la piel asoma por la camiseta al
@@ -1036,7 +1046,7 @@ static void TorsoShirtPresent() {
             if (age >= 24) { Log("%s", cutLine); cutPos = 0; cutLogs++; }
         }
     }
-    s_shW.store(rd);
+    s_shN[nw] = -1; s_shW.store(nw);
     if (byNode && s_shList[1] > 0.5f && ShBuild()) changed = true;   // tambien en los cuadros sin lectura: el personaje se movio
     s_shFresh = byNode; s_shNo++;
     if (changed) ShUpload();
