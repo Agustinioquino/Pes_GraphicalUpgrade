@@ -773,13 +773,13 @@ static void CaptureState(ID3D11DeviceContext* c, const ShaderEntry* vs, const Sh
 // niveles de la grilla: celda, tope de instancias, objetivo de indices de la malla, ensanche de la hoja
 struct Level { float cell; UINT cap; UINT target; float widthMul; };
 
-// (23/12 noche, Agustin: "al acercar mucho la camara en ciertos angulos el pasto 3d no se renderiza completo") w880 PASTO COMPLETO HASTA LA
+// (23/12 noche, Agustin: "al acercar mucho la camara en ciertos angulos el pasto 3d no se renderiza completo") w885 PASTO COMPLETO HASTA LA
 // CAMARA. El nivel 0 del mod se corta en x294 (T0) porque mas cerca iba el pasto del juego, pero en muchas camaras (repeticion, cinematica,
 // camara libre) el juego no dibuja NADA de su pasto: en su registro del 23/12, 120 de 382 lecturas con hojas 3D en pantalla. Ahi quedaban
 // solo las hojas 3D sueltas sobre el suelo. 1 = el nivel 0 llega hasta la camara cuando el juego lleva 4 cuadros sin dibujar el suyo;
 // 2 = siempre (el del juego se apaga en el VS por y63); 0 = como antes
 static bool FillNear() {
-    const int m = (int)(g_cfg.live[880][3] + 0.5f);
+    const int m = (int)(g_cfg.live[885][3] + 0.5f);
     if (m <= 0 || g_cfg.live[58][3] < 0.5f || s_missing.load()) return false;
     return m >= 2 || PresentNo() - g_grassSeenFrame.load(std::memory_order_relaxed) > 4;
 }
@@ -1510,25 +1510,25 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // cuenta de frente ((celda * p)^2) sobraba 14-46x; el tope sigue a Calidad / Densidad
         cull[18] = 0.058f * tall; cull[19] = 4.0f * cMul[q] * dens;   // (26/10 e) tope de capas 6 -> 4 (camara baja: menos solapamiento)
         cull[21] = pRamp0; cull[22] = pRamp1; cull[23] = tallNear * NatCutK() / tall;   // (11/11 m) natural: alto cercano real (w296); antes se contaba como de 6 cm y salia la mitad de tarjetas
-        // (23/12 noche, Agustin: "el pasto medio cercano desde cierta distancia se ve aplastado como si la pelota hubiera pasado por encima") x880
+        // (23/12 noche, Agustin: "el pasto medio cercano desde cierta distancia se ve aplastado como si la pelota hubiera pasado por encima") x885
         // CONTAR CON EL ALTO REAL. Desde el 12/11 (w432 = 1) el VS dibuja la hoja del natural con el mismo alto a toda distancia (w296 y el tipo
         // y104: 46 mm con lo suyo), pero aca se seguia contando con x59 (137 mm): el compute ponia un tercio de las tarjetas a media distancia
         // (3 capas en vez de 9) y el pasto quedaba ralo y bajo justo detras de la zona tupida de cerca. 0 = como antes
         const bool natN = g_cfg.live[104][0] > 0.5f && g_cfg.live[407][0] < 0.5f;
-        if (natN && g_cfg.live[880][0] > 0.5f) {
+        if (natN && g_cfg.live[885][0] > 0.5f) {
             const int ty = (int)(g_cfg.live[104][1] + 0.5f);
             const float real = NatCutK() * (ty == 2 ? 1.45f : (ty == 0 ? 0.9f : 1.0f)), eq = std::clamp(GrassLive(432, 3), 0.0f, 1.0f);
             const float farT = tall + (real - tall) * eq;
             cull[18] = 0.058f * farT; cull[23] = real / farT;
-            cull[50] = g_cfg.live[882][0] >= 0.5f ? std::clamp(g_cfg.live[882][0], 0.5f, 30.0f) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
-            cull[51] = g_cfg.live[882][1] >= 0.5f ? std::clamp(g_cfg.live[882][1], 0.5f, 30.0f) : 0.0f;
+            cull[50] = g_cfg.live[887][0] >= 0.5f ? std::clamp(g_cfg.live[887][0], 0.5f, 30.0f) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
+            cull[51] = g_cfg.live[887][1] >= 0.5f ? std::clamp(g_cfg.live[887][1], 0.5f, 30.0f) : 0.0f;
         }
-        if (natN && !t_editor && GrassLive(432, 3) > 0.5f && g_cfg.live[880][1] > 0.01f) {   // y880 / z880: alto minimo en pantalla (misma cuenta que el VS)
-            cull[48] = std::clamp(g_cfg.live[880][1], 0.0f, 8.0f); cull[49] = std::clamp(g_cfg.live[880][2], 1.0f, 3.0f);
+        if (natN && !t_editor && GrassLive(432, 3) > 0.5f && g_cfg.live[885][1] > 0.01f) {   // y885 / z885: alto minimo en pantalla (misma cuenta que el VS)
+            cull[48] = std::clamp(g_cfg.live[885][1], 0.0f, 8.0f); cull[49] = std::clamp(g_cfg.live[885][2], 1.0f, 3.0f);
         }
-        if (!t_editor && bladeOn && FillNear() && g_cfg.live[178][0] < 0.5f) {   // z882: tarjetas debajo de las hojas 3D en lo que le tocaba al pasto del juego
+        if (!t_editor && bladeOn && FillNear() && g_cfg.live[178][0] < 0.5f) {   // z887: tarjetas debajo de las hojas 3D en lo que le tocaba al pasto del juego
             const float t0 = g_cfg.live[294][0];
-            cull[52] = t0 >= 200.0f ? (std::min)(t0, 6000.0f) : 1000.0f; cull[53] = g_cfg.live[882][2] > 0.01f ? std::clamp(g_cfg.live[882][2], 0.1f, 1.0f) : 1.0f;
+            cull[52] = t0 >= 200.0f ? (std::min)(t0, 6000.0f) : 1000.0f; cull[53] = g_cfg.live[887][2] > 0.01f ? std::clamp(g_cfg.live[887][2], 0.1f, 1.0f) : 1.0f;
         }
         cull[25] = (float)mIpc[0]; cull[26] = (float)mIpc[1]; cull[27] = (float)mIpc[2];
         cull[28] = wGame; cull[29] = wClose; cull[30] = pRamp0; cull[31] = pRamp1;   // gPad[2]: rampa del ancho del nivel 0 (como el VS)

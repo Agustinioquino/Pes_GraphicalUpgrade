@@ -891,14 +891,14 @@ void main(
     // al acercar la camara (rampa y294 .. z294 px/m). w432 = 1: el natural mide w296 a TODA distancia (0 = como antes)
     float pesEqH = IniParams.Load(int2(407, 0)).x < 0.5 ? saturate(IniParams.Load(int2(432, 0)).w) : 0.0;
     pesTallE = lerp(pesTallE, cb5[10].y > 0.05 ? cb5[10].y : 1.0, pesEqH);
-    // (23/12 noche, Agustin: "en la camara de gameplay original no se ve ningun pasto 3d") y880 ALTO MINIMO EN PANTALLA: en la camara de juego la
-    // hoja del natural (46 mm) mide 1.5 px y no se lee. Por debajo de y880 px crece hasta ese alto, como mucho z880 veces (misma cuenta que
+    // (23/12 noche, Agustin: "en la camara de gameplay original no se ve ningun pasto 3d") y885 ALTO MINIMO EN PANTALLA: en la camara de juego la
+    // hoja del natural (46 mm) mide 1.5 px y no se lee. Por debajo de y885 px crece hasta ese alto, como mucho z885 veces (misma cuenta que
     // el CS, gPad[7]). De cerca y a media distancia ya mide mas: no cambia nada. 0 = como antes
-    { float4 P880 = IniParams.Load(int2(880, 0));
-      if (P880.y > 0.01 && pesEqH > 0.5 && !pesBlade) {
+    { float4 P885 = IniParams.Load(int2(885, 0));
+      if (P885.y > 0.01 && pesEqH > 0.5 && !pesBlade) {
         int ty88 = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
         float h88 = 0.058 * PES_NAT_CUT * (ty88 == 2 ? 1.45 : (ty88 == 0 ? 0.9 : 1.0)) * max(pesPx, 1.0);
-        pesTallE *= clamp(P880.y / max(h88, 0.01), 1.0, clamp(P880.z, 1.0, 3.0));
+        pesTallE *= clamp(P885.y / max(h88, 0.01), 1.0, clamp(P885.z, 1.0, 3.0));
       } }
     v0.y = pesVin.y * pesTallE * k;
     pesExtW = float3(pesExtRoot.x, v0.y, pesExtRoot.y);

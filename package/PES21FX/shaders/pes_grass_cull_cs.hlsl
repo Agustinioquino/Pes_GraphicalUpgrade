@@ -22,9 +22,9 @@ cbuffer PESGrassCull : register(b0) {
                     //      (21/11) z 1 = corte en z del editor | w ese z (m): la celda que queda por debajo de ese z no se emite (laboratorio de animaciones: foso del banco)
                     // [5]: (11/11) HOJAS 3D: x umbral (px/m; 0 = hojas 3D apagadas en los niveles 0..2) | y hojas de la celda mas cercana (la DLL lo ajusta al total) | z tope total de hojas | w indices por hoja
                     // [6]: (12/11) HOJAS ANGOSTAS de primerisimo plano (x432): x umbral (px/m; 0 = sin escalon angosto) | y hojas angostas por hoja comun | z indices por hoja angosta
-                    // [7]: (23/12 noche) x alto minimo de la hoja en pantalla (px, y880; 0 = no) | y cuantas veces puede crecer (z880) | z capas de hojas por pixel lejos
-                    //      (45 px/m o menos; x882, 0 = sin este tope) | w capas a media distancia (110 px/m .. rampa de cerca; y882, 0 = sin este tope)
-                    // [8]: x px/m desde donde el nivel 0 dibuja lo que le tocaba al pasto del juego (0 = no) | y parte de las tarjetas ahi (z882, 1 = todas)
+                    // [7]: (23/12 noche) x alto minimo de la hoja en pantalla (px, y885; 0 = no) | y cuantas veces puede crecer (z885) | z capas de hojas por pixel lejos
+                    //      (45 px/m o menos; x887, 0 = sin este tope) | w capas a media distancia (110 px/m .. rampa de cerca; y887, 0 = sin este tope)
+                    // [8]: x px/m desde donde el nivel 0 dibuja lo que le tocaba al pasto del juego (0 = no) | y parte de las tarjetas ahi (z887, 1 = todas)
 }
 RWStructuredBuffer<float4> Inst : register(u0);
 RWByteAddressBuffer Count : register(u1);   // 18 contadores (uint), uno por ranura; [18] = 1 si esta emision se quedo con el cuadro; [20] trozos de hojas 3D (11/11 n), [21] celdas, [22] hojas pedidas;
@@ -263,7 +263,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // ese alto (69 % en promedio) para que cubran lo mismo (mas tarjetas, mas bajas)
     if (lvl == 0 && gPad[5].x > 1.0 && gPad[4].y > 0.001 && gPad[4].x < 0.5)
       hM *= lerp(1.0, 0.69, smoothstep(gPad[5].x * 0.8, gPad[5].x * 1.25, pc) * lerp(0.35, 1.0, smoothstep(gPad[5].x, gPad[5].x * 3.0, pc)) * saturate(gPad[4].y));   // (16/11) como el VS: segun cuantas hojas 3D hay
-    // (23/12 noche) y880: el VS sube la hoja hasta y880 px de alto (tope z880 veces) en las camaras de juego: se cuenta con ese alto
+    // (23/12 noche) y885: el VS sube la hoja hasta y885 px de alto (tope z885 veces) en las camaras de juego: se cuenta con ese alto
     if (gPad[7].x > 0.01) hM *= clamp(gPad[7].x / max(hM * pc, 0.01), 1.0, clamp(gPad[7].y, 1.0, 3.0));
     float hpx = max(hM * pc, 1.0);
     // (02/11 paso 4) recorte por alto en pantalla (gPad[3].y / .z px, por defecto 1.2 / 3.0): una hoja de < 1.2 px de alto no se dibuja,
@@ -281,7 +281,7 @@ void main(uint3 id : SV_DispatchThreadID)
     float Dn = gPad[0].x * smoothstep(gPad[0].y, gPad[0].z, pc);
     float capF = Dn * (cell * pc) * (cell * pc) * sinE;
     cards = min(cards, max(capB, capF) / (wpx * hpx));
-    // (23/12 noche) x882 / y882 TOPE DE CAPAS LEJOS Y A MEDIA DISTANCIA con el alto real: en la camara de juego 2-3 capas ya tapan el suelo y las
+    // (23/12 noche) x887 / y887 TOPE DE CAPAS LEJOS Y A MEDIA DISTANCIA con el alto real: en la camara de juego 2-3 capas ya tapan el suelo y las
     // demas quedan escondidas (el nivel medio y el lejano costaban ~28 ms por cuadro). Hacia la rampa de cerca se suelta: ahi mandan capB / capF
     if (gPad[7].z > 0.01 || gPad[7].w > 0.01) {
       float lF = gPad[7].z > 0.01 ? gPad[7].z : 100.0, lM = gPad[7].w > 0.01 ? gPad[7].w : 100.0;
@@ -289,7 +289,7 @@ void main(uint3 id : SV_DispatchThreadID)
       float kNr = smoothstep(hP0, hP1, pc);
       cards = min(cards, lerp(lay, max(lay, 30.0), kNr * kNr) * band / (wpx * hpx));
     }
-    // (23/12 noche) lo que le tocaba al pasto del juego y ahora dibuja el mod: debajo de las hojas 3D, con menos tarjetas (z882)
+    // (23/12 noche) lo que le tocaba al pasto del juego y ahora dibuja el mod: debajo de las hojas 3D, con menos tarjetas (z887)
     if (lvl == 0 && gPad[8].x > 1.0) cards *= lerp(1.0, saturate(gPad[8].y), smoothstep(gPad[8].x * 0.88, gPad[8].x * 1.12, pc));
   }
   cards = clamp(cards * kf * kH * kD, 0.0, (float)cardsMax);
