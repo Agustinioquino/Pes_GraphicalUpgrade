@@ -1,0 +1,18 @@
+# Donde se pierde el SSS de la cara en el partido (repeticion en PAUSA, menu del mod cerrado). 22/12 tarde: SSS apagado y ancho 0.3 / 6
+# no cambiaban la cara. Estas fotos muestran lo que la pasada del SSS escribe (vistas 615 = 16 / 17 / 18) y si la luz del sol de la
+# cara llega a la imagen que el SSS difunde (t9) o va por otro lado (SSS en textura, fila 626).
+#   17 casi negro en toda la cara = la luz que difunde el SSS no tiene el sol: el sol de la cara va por otro camino.
+#   cian = marcada como piel pero sin peso de SSS; violeta = "de lejos"; sin color = el G-buffer no la marca como piel.
+cuadros | 45
+siempre | cara 25 0 0.08 0 |
+base | |
+v16_alcance | | x615=16
+v17_cambio | | x615=17
+v17_ancho6 | | x615=17 x95=6
+v17_ancho03 | | x615=17 x95=0.3
+v18_capas | | x615=18
+sss_pantalla_off | | w95=0
+sss_textura_off | | x626=1
+sss_los_dos_off | | w95=0 x626=1
+sin_rojez | | w654=1
+base_2 | |

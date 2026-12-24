@@ -1,0 +1,105 @@
+name: menu
+
+# Programa del menu nuevo (carpeta menu/). No compila ni toca la DLL de graficos.
+on:
+  push:
+    branches: ['claude/project-thread-vcc50i']
+    paths: ['menu/**', '.github/workflows/menu.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar
+        run: cmake -S menu -B build-menu -A x64
+
+      - name: Compilar
+        shell: pwsh
+        run: |
+          cmake --build build-menu --config Release --parallel 2>&1 | Tee-Object -FilePath menu-build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Guardar el registro si fallo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-build-log
+          path: menu-build.log
+
+      - name: Guardar el programa
+        uses: actions/upload-artifact@v4
+        with:
+          name: PES21Menu
+          path: build-menu/Release/PES21Menu.exe
+
+      # Prueba en Windows sin PES: un juego falso carga la DLL y abre / cierra el menu dos veces. No frena el resto si falla
+      # (el escritorio del servidor puede no dejar apretar teclas); el registro queda publicado para leerlo.
+      - name: Probar la DLL con un juego falso
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path falso/PES21Menu | Out-Null
+          Copy-Item build-menu/Release/PES21MenuJuego.dll falso/PES21Menu/
+          Copy-Item -Recurse menu/prueba/pagina_prueba falso/PES21Menu/pagina
+          & build-menu/Release/juego_falso.exe (Resolve-Path falso/PES21Menu/PES21MenuJuego.dll).Path 2>&1 | Tee-Object -FilePath prueba-falso.txt
+          "--- PES21Menu.log ---" | Add-Content prueba-falso.txt
+          if (Test-Path falso/PES21Menu/PES21Menu.log) { Get-Content falso/PES21Menu/PES21Menu.log | Add-Content prueba-falso.txt }
+          Get-Content prueba-falso.txt
+
+      # El menu como PROGRAMA APARTE: el juego falso (copiado con el nombre PES2021.exe) no carga nada; PES21Menu.exe --residente
+      # espera la tecla afuera, abre encima, cierra, y termina solo cuando el juego falso se cierra.
+      - name: Probar el programa aparte con un juego falso
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path aparte/juego, aparte/menu | Out-Null
+          Copy-Item build-menu/Release/juego_falso.exe aparte/juego/PES2021.exe
+          Copy-Item build-menu/Release/PES21Menu.exe aparte/menu/
+          Copy-Item -Recurse menu/prueba/pagina_prueba aparte/menu/pagina
+          $m = Start-Process -FilePath (Resolve-Path aparte/menu/PES21Menu.exe).Path -ArgumentList '--residente' -PassThru
+          Start-Sleep -Seconds 1
+          # --mirar (solo lectura de Editar jugador): con el juego falso tiene que salir solo diciendo que no es el exe estudiado, sin colgarse
+          $exeM = (Resolve-Path aparte/menu/PES21Menu.exe).Path
+          $env:PES21MENU_PRUEBA_MIRAR = '1'   # sigue aunque el sello no sea el del juego: prueba el bucle de lectura (tiene que durar los 3 s y no decir que el juego se cerro)
+          $mi = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ping -n 6 127.0.0.1 >nul & `"$exeM`" --mirar 3" -PassThru
+          $env:PES21MENU_PRUEBA_MIRAR = $null
+          & aparte/juego/PES2021.exe - 2>&1 | Tee-Object -FilePath prueba-aparte.txt
+          $fin = $m.WaitForExit(10000)
+          "el programa del menu termino solo al cerrarse el juego: $fin" | Add-Content prueba-aparte.txt
+          if (-not $fin) { Stop-Process -Id $m.Id -Force }
+          $finM = $mi.WaitForExit(15000); if (-not $finM) { Stop-Process -Id $mi.Id -Force }
+          "--- mirar_editar.txt (termino solo: $finM) ---" | Add-Content prueba-aparte.txt
+          if (Test-Path aparte/menu/mirar_editar.txt) { Get-Content aparte/menu/mirar_editar.txt -Encoding UTF8 | Add-Content prueba-aparte.txt } else { "NO se escribio mirar_editar.txt" | Add-Content prueba-aparte.txt }
+          "--- PES21Menu.log ---" | Add-Content prueba-aparte.txt
+          if (Test-Path aparte/menu/PES21Menu.log) { Get-Content aparte/menu/PES21Menu.log | Add-Content prueba-aparte.txt }
+          Get-Content prueba-aparte.txt
+
+      # igual que la DLL de graficos: el programa queda en una rama aparte (los artefactos de Actions no siempre se pueden bajar)
+      - name: Publicar en la rama menu-build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path salida | Out-Null
+          Copy-Item build-menu/Release/PES21Menu.exe salida/
+          Copy-Item build-menu/Release/PES21MenuJuego.dll salida/
+          foreach ($t in 'prueba_vacia','prueba_hilo','prueba_dcomp') { if (Test-Path build-menu/Release/$t.dll) { Copy-Item build-menu/Release/$t.dll salida/; "$t " + (Get-FileHash salida/$t.dll -Algorithm SHA256).Hash | Add-Content salida/pruebas.sha256.txt } }
+          (Get-FileHash salida/PES21MenuJuego.dll -Algorithm SHA256).Hash | Set-Content salida/PES21MenuJuego.dll.sha256.txt
+          Copy-Item menu-build.log salida/
+          if (Test-Path prueba-falso.txt) { Copy-Item prueba-falso.txt salida/ }
+          if (Test-Path prueba-aparte.txt) { Copy-Item prueba-aparte.txt salida/ }
+          (Get-FileHash salida/PES21Menu.exe -Algorithm SHA256).Hash | Set-Content salida/PES21Menu.exe.sha256.txt
+          "$env:GITHUB_SHA" | Set-Content salida/commit.txt
+          cd salida
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          $dest = 'menu-build-' + $env:GITHUB_REF_NAME
+          git checkout -q -b $dest
+          git add -A
+          git commit -q -m "menu $env:GITHUB_SHA"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" $dest

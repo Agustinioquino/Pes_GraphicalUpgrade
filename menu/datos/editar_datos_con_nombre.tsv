@@ -1,0 +1,251 @@
+tabla	id	nombre	pantalla	nota	desplazamiento	bit	ancho_bits	maximo	grupo_del_juego
+jugador	0	Clave interna	-		0x0	0	32	-1	-
+jugador	1	Marca: nombre editado	-	la pone el juego al guardar, comparando con el original	0x1c	31	1	1	-
+jugador	2	Marca: datos básicos editado	-	la pone el juego al guardar, comparando con el original	0x20	31	1	1	-
+jugador	3	Marca: posición registrada editado	-	la pone el juego al guardar, comparando con el original	0x28	31	1	1	-
+jugador	4	Marca: posiciones editado	-	la pone el juego al guardar, comparando con el original	0x2c	22	1	1	-
+jugador	5	Marca: habilidades editado	-	la pone el juego al guardar, comparando con el original	0x2c	23	1	1	-
+jugador	6	Marca: habilidades de jugador editado	-	la pone el juego al guardar, comparando con el original	0x2f	0	1	1	-
+jugador	7	Marca: estilo de juego editado	-	la pone el juego al guardar, comparando con el original	0x2c	25	1	1	-
+jugador	8	Marca: estilos COM editado	-	la pone el juego al guardar, comparando con el original	0x2c	26	1	1	-
+jugador	9	Marca: movimiento editado	-	la pone el juego al guardar, comparando con el original	0x2c	27	1	1	-
+jugador	10	Marca: apariencia copiada / cara editada	-	decide si aparece Restablecer	0x2c	28	1	1	-
+jugador	11	Id del jugador	-		0x4	0	32	-1	-
+jugador	12	Nacionalidad/Región	Datos básicos		0x8	0	16	65535	-
+jugador	13	Edad	Datos básicos		0x20	7	6	50	-
+jugador	14	Posición registrada	Posición		0x20	13	5	31	-
+jugador	15	Pie dominante	Datos básicos		0x2c	29	1	1	-
+jugador	16	Altura (cm)	Físico		0xa	0	8	250	-
+jugador	17	Peso (kg)	Físico		0xb	0	8	150	-
+jugador	18	Actitud ofensiva	Habilidades		0xe	0	7	99	-
+jugador	19	Control de balón	Habilidades		0xc	23	7	99	-
+jugador	20	Drible	Habilidades		0x28	0	7	99	-
+jugador	21	Posesión del balón	Habilidades		0x10	0	7	99	-
+jugador	22	Pase al ras	Habilidades		0x10	7	7	99	-
+jugador	23	Pase bombeado	Habilidades		0x10	14	7	99	-
+jugador	24	Finalización	Habilidades		0x10	21	7	99	-
+jugador	25	Cabeceador	Habilidades		0x24	14	7	99	-
+jugador	26	Balón parado	Habilidades		0x14	0	7	99	-
+jugador	27	Efecto	Habilidades		0x14	7	7	99	-
+jugador	28	Velocidad	Habilidades		0x14	14	7	99	-
+jugador	29	Aceleración	Habilidades		0x14	21	7	99	-
+jugador	30	Potencia de tiro	Habilidades		0x2c	13	7	99	-
+jugador	31	Salto	Habilidades		0x18	0	7	99	-
+jugador	32	Contacto Físico	Habilidades		0x18	7	7	99	-
+jugador	33	Equilibrio	Habilidades		0x18	14	7	99	-
+jugador	34	Resistencia	Habilidades		0x18	21	7	99	-
+jugador	35	Actitud defensiva	Habilidades		0x24	0	7	99	-
+jugador	36	Recup. de balón	Habilidades		0x1c	0	7	99	-
+jugador	37	Agresividad	Habilidades		0x1c	7	7	99	-
+jugador	38	Actitud de portero	Habilidades		0x1c	14	7	99	-
+jugador	39	Atajar (PT)	Habilidades		0x1c	21	7	99	-
+jugador	40	Despejar (PT)	Habilidades		0x24	7	7	99	-
+jugador	41	Reflejos (PT)	Habilidades		0x2c	6	7	99	-
+jugador	42	Cobertura (PT)	Habilidades		0x20	0	7	99	-
+jugador	43	Uso de pie malo	Habilidades	en pantalla se muestra el valor + 1	0xc	30	2	3	-
+jugador	44	Precisión de pie malo	Habilidades	en pantalla se muestra el valor + 1	0x24	30	2	3	-
+jugador	45	Estabilidad	Habilidades	en pantalla se muestra el valor + 1	0x1c	28	3	7	-
+jugador	46	Resist. a lesiones	Habilidades	en pantalla se muestra el valor + 1	0x28	7	2	2	-
+jugador	47	Dato oculto	-	ningún menú lo muestra; al cargar el jugador el juego lo toma SIEMPRE de la base, nunca de lo editado	0x20	28	3	7	-
+jugador	48	Dato oculto	-	ningún menú lo muestra; al cargar el jugador el juego lo toma SIEMPRE de la base, nunca de lo editado	0x28	9	2	3	-
+jugador	49	Dato oculto (probable mano hábil, deducido: está pegado al pie dominante)	-	ningún menú lo muestra; al cargar el jugador el juego lo toma SIEMPRE de la base, nunca de lo editado	0x2c	30	1	1	-
+jugador	50	Dato oculto	-	ningún menú lo muestra; al cargar el jugador el juego lo toma SIEMPRE de la base, nunca de lo editado	0x28	11	2	2	-
+jugador	51	Posición PT	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	13	2	2	-
+jugador	52	Posición DEC	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	15	2	2	-
+jugador	53	Posición LI	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	17	2	2	-
+jugador	54	Posición LD	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	19	2	2	-
+jugador	55	Posición MCD	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	21	2	2	-
+jugador	56	Posición MC	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	23	2	2	-
+jugador	57	Posición II	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	25	2	2	-
+jugador	58	Posición ID	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	27	2	2	-
+jugador	59	Posición MO	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x28	29	2	2	-
+jugador	60	Posición EXI	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x2c	20	2	2	-
+jugador	61	Posición EXD	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x2c	0	2	2	-
+jugador	62	Posición SD	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x2c	2	2	2	-
+jugador	63	Posición DC	Posición	0 no, 1 parcial, 2 sí; el orden de las 13 es el conocido de PES (deducido)	0x2c	4	2	2	-
+jugador	64	Estilo de juego	Estilo de juego	0 ninguno; 1 a 21: 1 Cazagoles, 2 Señuelo, 3 Hombre de área, 4 Referente, 5 Creador de jugadas, 6 Extremo prolífico, 7 Extremo móvil, 8 Especialista en centros, 9 Diez clásico, 10 Jugador de huecos, 11 Omnipresente, 12 El destructor, 13 Organizador, 14 Medio escudo, 15 Lateral ofensivo, 16 Lateral finalizador, 17 Lateral defensivo, 18 Creación, 19 Atacante extra, 20 Portero ofensivo, 21 Portero defensivo	0x20	18	5	31	-
+jugador	65	COM: Mago del balón	Estilos de juego COM	0 o 1	0x2c	31	1	1	-
+jugador	66	COM: Esquivo	Estilos de juego COM	0 o 1	0x30	0	1	1	-
+jugador	67	COM: Misil con el balón	Estilos de juego COM	0 o 1	0x30	1	1	1	-
+jugador	68	COM: Llegador	Estilos de juego COM	0 o 1	0x30	2	1	1	-
+jugador	69	COM: Experto pases largos	Estilos de juego COM	0 o 1	0x30	3	1	1	-
+jugador	70	COM: Centrador	Estilos de juego COM	0 o 1	0x30	4	1	1	-
+jugador	71	COM: Cañonero	Estilos de juego COM	0 o 1	0x30	5	1	1	-
+jugador	72	Habilidad: Tijera	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	6	1	1	-
+jugador	73	Habilidad: Doble toque	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	7	1	1	-
+jugador	74	Habilidad: Gambeta	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	8	1	1	-
+jugador	75	Habilidad: Marsellesa	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	9	1	1	-
+jugador	76	Habilidad: Sombrerito	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	10	1	1	-
+jugador	77	Habilidad: Cortada	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	11	1	1	-
+jugador	78	Habilidad: Amago por detrás y giro	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	12	1	1	-
+jugador	79	Habilidad: Rebote interior	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	13	1	1	-
+jugador	80	Habilidad: Pisar el balón	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	14	1	1	-
+jugador	81	Habilidad: Cabeceador	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	15	1	1	-
+jugador	82	Habilidad: Cañonero	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x32	0	1	1	-
+jugador	83	Habilidad: Sombrero	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	17	1	1	-
+jugador	84	Habilidad: Tiro de larga distancia	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	18	1	1	-
+jugador	85	Habilidad: Tiro con empeine	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	19	1	1	-
+jugador	86	Habilidad: Disparo descendente	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	20	1	1	-
+jugador	87	Habilidad: Disparo ascendente	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	21	1	1	-
+jugador	88	Habilidad: Finaliz. acrobática	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	22	1	1	-
+jugador	89	Habilidad: Taconazo	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	23	1	1	-
+jugador	90	Habilidad: Remate primer toque	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x33	0	1	1	-
+jugador	91	Habilidad: Pase al primer toque	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	25	1	1	-
+jugador	92	Habilidad: Pase en profundidad	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	26	1	1	-
+jugador	93	Habilidad: Pase a profundidad	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	27	1	1	-
+jugador	94	Habilidad: Pase cruzado	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	28	1	1	-
+jugador	95	Habilidad: Centro con rosca	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	29	1	1	-
+jugador	96	Habilidad: Rabona	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	30	1	1	-
+jugador	97	Habilidad: Pase sin mirar	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x30	31	1	1	-
+jugador	98	Habilidad: Pase bombeado bajo	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	0	1	1	-
+jugador	99	Habilidad: Patadón en corto	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	1	1	1	-
+jugador	100	Habilidad: Patadón en largo	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	2	1	1	-
+jugador	101	Habilidad: Saque largo de banda	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	3	1	1	-
+jugador	102	Habilidad: Saq. meta largo	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	4	1	1	-
+jugador	103	Habilidad: Especialista en penales	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	5	1	1	-
+jugador	104	Habilidad: Parapenales	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	6	1	1	-
+jugador	105	Habilidad: Malicia	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	7	1	1	-
+jugador	106	Habilidad: Marcar hombre	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	8	1	1	-
+jugador	107	Habilidad: Delantero atrasado	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	9	1	1	-
+jugador	108	Habilidad: Interceptador	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	10	1	1	-
+jugador	109	Habilidad: Despeje acrobático	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	11	1	1	-
+jugador	110	Habilidad: Capitanía	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	12	1	1	-
+jugador	111	Habilidad: Súper refuerzo	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	13	1	1	-
+jugador	112	Habilidad: Espíritu de lucha	Habilidades de jugador	0 o 1; el menú deja 10 como máximo	0x34	14	1	1	-
+jugador	113	Drible: Encorvadura	Movimiento		0x24	21	3	7	-
+jugador	114	Drible: Mov. de brazo	Movimiento		0x10	28	4	15	-
+jugador	115	Carrera: Encorvadura	Movimiento		0x27	0	3	7	-
+jugador	116	Carrera: Mov. de brazo	Movimiento		0x14	28	4	15	-
+jugador	117	Tiro de esquina	Movimiento		0x18	28	4	15	-
+jugador	118	Tiro libre	Movimiento		0x20	23	5	31	-
+jugador	119	Penal	Movimiento		0x24	27	3	7	-
+jugador	120	Celebración completa 1	Movimiento		0xc	0	8	255	-
+jugador	121	Celebración completa 2	Movimiento		0xd	0	8	255	-
+apariencia	0	Id del jugador	-		0x0	0	32	-1	0x0
+apariencia	1	Marca: cara editada	-	la pone el juego al guardar	0x4	0	1	1	0x0
+apariencia	2	Marca: peinado editado	-	la pone el juego al guardar	0x4	1	1	1	0x0
+apariencia	3	Marca: físico editado	-	la pone el juego al guardar	0x4	2	1	1	0x0
+apariencia	4	Marca: forma de vestir editada	-	la pone el juego al guardar	0x4	3	1	1	0x0
+apariencia	5	Botines	Forma de vestir		0x4	4	14	16383	0x80
+apariencia	6	Guantes de arquero	Forma de vestir		0x4	18	14	16383	0x80
+apariencia	7	Jugador del que se copió la apariencia	Copiar base		0x8	0	32	-1	0x0
+apariencia	8	Longitud del cuello	Físico		0xc	0	4	14	0x40
+apariencia	9	Anchura del cuello	Físico		0xc	4	4	14	0x40
+apariencia	10	Altura de hombros	Físico		0xc	8	4	14	0x40
+apariencia	11	Anchura de hombros	Físico		0xc	12	4	14	0x40
+apariencia	12	Medida del pecho	Físico		0xe	0	4	14	0x40
+apariencia	13	Grosor cintura	Físico		0xc	20	4	14	0x40
+apariencia	14	Medida de brazos	Físico		0xf	0	4	14	0x40
+apariencia	15	Longitud del brazo	Físico		0xc	28	4	14	0x40
+apariencia	16	Grosor muslos	Físico		0x10	0	4	14	0x40
+apariencia	17	Grosor pantorrillas	Físico		0x10	4	4	14	0x40
+apariencia	18	Longitud de piernas	Físico		0x10	8	4	14	0x40
+apariencia	19	Altura de la cabeza	Cara: Color de piel/Propor. cabeza	deslizador	0x10	12	4	14	0x11
+apariencia	20	Anchura de la cabeza	Cara: Color de piel/Propor. cabeza	deslizador	0x12	0	4	14	0x11
+apariencia	21	Profundidad cabeza	Cara: Color de piel/Propor. cabeza	deslizador	0x10	20	4	14	0x11
+apariencia	22	Color vendaje muñeca (segundo valor)	Vendaje	se escribe junto con el 23	0x13	0	3	3	0x80
+apariencia	23	Color vendaje muñeca	Vendaje		0x10	27	3	3	0x80
+apariencia	24	Vendaje muñeca	Vendaje		0x10	30	2	3	0x80
+apariencia	25	Accesorio extra: color	Forma de vestir	sin fila en el menú de PES 21; qué accesorio es, sin confirmar	0x14	0	3	7	0x80
+apariencia	26	Accesorio extra: tipo (0 no, 1 a 7)	Forma de vestir	sin fila en el menú de PES 21; el juego arma la pieza 9 + valor del modelo	0x14	3	3	7	0x80
+apariencia	27	Manga	Forma de vestir		0x14	6	2	2	0x80
+apariencia	28	Camiseta interior	Forma de vestir		0x14	8	2	2	0x80
+apariencia	29	Largo de las medias	Forma de vestir		0x14	10	2	2	0x80
+apariencia	30	Calzas	Forma de vestir		0x14	12	2	3	0x80
+apariencia	31	Camiseta afuera	Forma de vestir		0x14	14	1	1	0x80
+apariencia	32	Vendaje tobillo	Vendaje		0x14	15	1	1	0x80
+apariencia	33	Guantes de jugador	Forma de vestir		0x16	0	1	1	0x80
+apariencia	34	Color de guantes de jugador	Forma de vestir		0x14	17	3	7	0x80
+apariencia	35	Línea del maxilar	Cara: Mejillas/Maxilar/Mentón	deslizador	0x14	20	4	14	0x13
+apariencia	36	Altura del maxilar	Cara: Mejillas/Maxilar/Mentón	deslizador	0x17	0	4	14	0x13
+apariencia	37	(pareja de Línea del maxilar)	Cara: Mejillas/Maxilar/Mentón	el juego le escribe el mismo valor que al 35	0x14	28	4	14	0x13
+apariencia	38	Pómulos	Cara: Mejillas/Maxilar/Mentón	deslizador	0x18	0	4	14	0x13
+apariencia	39	(sin fila en el menú)	Cara: Mejillas/Maxilar/Mentón	guardado en la ficha; el menú del juego no lo muestra	0x18	4	4	14	0x13
+apariencia	40	(pareja de Pómulos)	Cara: Mejillas/Maxilar/Mentón	el juego le escribe el mismo valor que al 38	0x18	8	4	14	0x13
+apariencia	41	(sin fila en el menú)	Cara: Frente/Cejas	guardado en la ficha; el menú del juego no lo muestra	0x18	12	4	14	0x14
+apariencia	42	(sin fila en el menú)	Cara: Frente/Cejas	guardado en la ficha; el menú del juego no lo muestra	0x1a	0	4	14	0x14
+apariencia	43	Ancho del entrecejo	Cara: Frente/Cejas	deslizador	0x18	20	4	14	0x14
+apariencia	44	Altura interior cejas	Cara: Frente/Cejas	deslizador	0x1b	0	4	14	0x14
+apariencia	45	Profundidad de las cejas	Cara: Frente/Cejas	deslizador	0x18	28	4	14	0x14
+apariencia	46	Ancho de la sien	Cara: Frente/Cejas	deslizador	0x1c	0	4	14	0x14
+apariencia	47	Altura exterior cejas	Cara: Frente/Cejas	deslizador	0x1c	4	4	14	0x14
+apariencia	48	(sin fila en el menú)	Cara: Frente/Cejas	guardado en la ficha; el menú del juego no lo muestra	0x1c	8	4	14	0x14
+apariencia	49	Tamaño del iris	Cara: Ojos	deslizador	0x1c	12	4	14	0x15
+apariencia	50	Prof. de los ojos	Cara: Ojos	deslizador	0x1e	0	4	14	0x15
+apariencia	51	Posición interior de ojos	Cara: Ojos	deslizador	0x1c	20	4	14	0x15
+apariencia	52	Altura interior ojos	Cara: Ojos	deslizador	0x1f	0	4	14	0x15
+apariencia	53	Posición exterior de ojos	Cara: Ojos	deslizador	0x1c	28	4	14	0x15
+apariencia	54	Altura exterior ojos	Cara: Ojos	deslizador	0x20	0	4	14	0x15
+apariencia	55	Ancho Párpado sup. (I.)	Cara: Ojos	deslizador	0x20	4	4	14	0x15
+apariencia	56	Alt. Párpado sup. (I.)	Cara: Ojos	deslizador	0x20	8	4	14	0x15
+apariencia	57	Ancho Párpado sup. (E.)	Cara: Ojos	deslizador	0x20	12	4	14	0x15
+apariencia	58	Alt. Párpado sup. (E.)	Cara: Ojos	deslizador	0x22	0	4	14	0x15
+apariencia	59	(sin fila en el menú)	Cara: Ojos	guardado en la ficha; el menú del juego no lo muestra	0x20	20	4	14	0x15
+apariencia	60	Altura Párpado Inferior	Cara: Ojos	deslizador	0x23	0	4	14	0x15
+apariencia	61	Posición horizontal ojos	Cara: Ojos	deslizador	0x20	28	4	14	0x15
+apariencia	62	Altura de los ojos	Cara: Ojos	deslizador	0x24	0	4	14	0x15
+apariencia	63	Altura de la nariz	Cara: Nariz	deslizador	0x24	4	4	14	0x17
+apariencia	64	Profundidad punta nariz	Cara: Nariz	deslizador	0x24	8	4	14	0x17
+apariencia	65	Tamaño fosas nasales	Cara: Nariz	deslizador	0x24	12	4	14	0x17
+apariencia	66	(sin fila en el menú)	Cara: Nariz	guardado en la ficha; el menú del juego no lo muestra	0x26	0	4	14	0x17
+apariencia	67	Profundidad nariz	Cara: Nariz	deslizador	0x24	20	4	14	0x17
+apariencia	68	Grosor de la nariz	Cara: Nariz	deslizador	0x27	0	4	14	0x17
+apariencia	69	(sin fila en el menú)	Cara: Nariz	guardado en la ficha; el menú del juego no lo muestra	0x24	28	4	14	0x17
+apariencia	70	Posición de la boca	Cara: Boca	deslizador	0x28	0	4	14	0x18
+apariencia	71	Profundidad de boca	Cara: Boca	deslizador	0x28	4	4	14	0x18
+apariencia	72	Tamaño labios	Cara: Boca	deslizador	0x28	8	4	14	0x18
+apariencia	73	(sin fila en el menú)	Cara: Boca	guardado en la ficha; el menú del juego no lo muestra	0x28	12	4	14	0x18
+apariencia	74	Alt. comisuras lab.	Cara: Boca	deslizador	0x2a	0	4	14	0x18
+apariencia	75	Ancho de labio	Cara: Boca	deslizador	0x28	20	4	14	0x18
+apariencia	76	(pareja de Profundidad de boca)	Cara: Boca	el juego le escribe el mismo valor que al 71	0x2b	0	4	14	0x18
+apariencia	77	Ancho del mentón	Cara: Mejillas/Maxilar/Mentón	deslizador	0x28	28	4	14	0x13
+apariencia	78	Altura del mentón	Cara: Mejillas/Maxilar/Mentón	deslizador	0x2c	0	4	14	0x13
+apariencia	79	Profundidad del mentón	Cara: Mejillas/Maxilar/Mentón	deslizador	0x2c	4	4	14	0x13
+apariencia	80	Color de piel	Cara: Color de piel/Propor. cabeza	paleta de color	0x2c	8	3	6	0x11
+apariencia	81	Tipo mejillas	Cara: Mejillas/Maxilar/Mentón	abre una lista de tipos con miniaturas	0x2c	11	5	5	0x11
+apariencia	82	Frente	Cara: Frente/Cejas	abre una lista de tipos con miniaturas	0x2e	0	3	6	0x11
+apariencia	83	Tipo vello fac.	Cara: Vello facial	abre una lista de tipos con miniaturas	0x2c	19	5	19	0x19
+apariencia	84	Arrugas	Cara: Nariz	abre una lista de tipos con miniaturas	0x2f	0	3	4	0x11
+apariencia	85	Tipo de párpado superior	Cara: Ojos	abre una lista de tipos con miniaturas	0x2c	27	5	7	0x15
+apariencia	86	Tipo de párpado inferior	Cara: Ojos	abre una lista de tipos con miniaturas	0x30	0	4	6	0x15
+apariencia	87	Largo de orejas	Cara: Orejas	deslizador	0x30	4	4	14	0x16
+apariencia	88	Ancho de orejas	Cara: Orejas	deslizador	0x30	8	4	14	0x16
+apariencia	89	Ángulo de la oreja	Cara: Orejas	deslizador	0x30	12	4	14	0x16
+apariencia	90	Estilo de cejas	Cara: Frente/Cejas	abre una lista de tipos con miniaturas	0x32	0	5	7	0x14
+apariencia	91	Tipo de línea del cuello	Cara: Mejillas/Maxilar/Mentón	abre una lista de tipos con miniaturas	0x30	21	3	3	0x13
+apariencia	92	Tamaño de la cara	Cara: Color de piel/Propor. cabeza	deslizador	0x33	0	4	14	0x11
+apariencia	93	Largo de la cara	Cara: Color de piel/Propor. cabeza	deslizador	0x30	28	4	14	0x11
+apariencia	94	Tipo de nariz	Cara: Nariz	abre una lista de tipos con miniaturas	0x34	0	6	7	0x17
+apariencia	95	(sin fila en el menú)	Cara: Color de piel/Propor. cabeza	guardado en la ficha; el menú del juego no lo muestra	0x34	6	2	2	0x11
+apariencia	96	Tipo labio sup.	Cara: Boca	abre una lista de tipos con miniaturas	0x34	8	3	4	0x18
+apariencia	97	Tipo labio inf.	Cara: Boca	abre una lista de tipos con miniaturas	0x34	11	3	4	0x18
+apariencia	98	Color de pelo a medida (primer valor)	Peinado: Color del pelo	0 a 63	0x34	14	6	63	0x20
+apariencia	99	Color de pelo a medida (segundo valor)	Peinado: Color del pelo	0 a 63	0x34	20	6	63	0x20
+apariencia	100	Color de pelo a medida (tercer valor)	Peinado: Color del pelo	0 a 63	0x34	26	6	63	0x20
+apariencia	101	Estilo	Peinado	1 Normal, 2 Seco, 3 Mohicano, 4 Afro, 5 Rastas, 6 Trenzado, 7 Especial; 0 = no corresponde a ese estilo	0x38	0	4	7	0x20
+apariencia	102	Lateral/Atrás: Recortado	Peinado	lista con miniaturas; 0 = no corresponde a ese estilo	0x38	4	4	6	0x20
+apariencia	103	Color de cejas	Cara: Frente/Cejas	paleta de color	0x38	8	6	63	0x14
+apariencia	104	Tipo de cejas	Cara: Frente/Cejas	deslizador	0x38	14	2	2	0x14
+apariencia	105	Color de cejas (segundo valor)	Cara: Frente/Cejas		0x3a	0	6	63	0x14
+apariencia	106	Densidad de cejas	Cara: Frente/Cejas	deslizador	0x38	22	2	3	0x14
+apariencia	107	Color de cejas (tercer valor)	Cara: Frente/Cejas		0x3b	0	6	63	0x14
+apariencia	108	Espesor de cejas	Cara: Frente/Cejas	deslizador	0x38	30	2	2	0x14
+apariencia	109	Longitud	Peinado	1 Afeitado, 2 Muy corto, 3 Corto, 4 Mediano, 5 Largo; 0 = no corresponde a ese estilo	0x3c	0	3	5	0x20
+apariencia	110	Ondulado	Peinado	1 a 7; 0 = no corresponde a ese estilo	0x3c	3	3	7	0x20
+apariencia	111	(sin fila en el menú)	Cara: Ojos	guardado en la ficha; el menú del juego no lo muestra	0x3c	6	2	3	0x15
+apariencia	112	Color del pelo/Accesorios: Accesorios	Peinado	0 No, 1 Sí	0x3c	8	1	1	0x20
+apariencia	113	Color del pelo/Accesorios: Color de accesorio	Peinado	paleta, desde 0	0x3c	9	3	7	0x20
+apariencia	114	Color del vello facial	Cara: Vello facial	paleta de color	0x3c	12	6	63	0x19
+apariencia	115	Color del vello facial (segundo valor)	Cara: Vello facial		0x3c	18	6	63	0x19
+apariencia	116	Color del vello facial (tercer valor)	Cara: Vello facial		0x3f	0	6	63	0x19
+apariencia	117	Espesura	Cara: Vello facial	deslizador	0x3c	30	2	3	0x19
+apariencia	118	Color del iris	Cara: Ojos	paleta de color	0x40	0	4	10	0x15
+apariencia	119	Variación del pelo	Peinado	lista con miniaturas; en pantalla valor tal cual; 0 = no corresponde a ese estilo	0x40	4	8	29	0x20
+apariencia	120	Color del pelo/Accesorios: Color del pelo	Peinado	paleta, desde 0	0x40	12	4	8	0x20
+apariencia	121	Delante: Estilo	Peinado	1 Arriba, 2 Abajo, 3 Hacia atrás; 0 = no corresponde a ese estilo	0x42	0	3	3	0x20
+apariencia	122	Delante: Con raya	Peinado	1 No, 2 Izquierda 2, 3 Izquierda 1, 4 Centro, 5 Derecha 1, 6 Derecha 2; 0 = no corresponde a ese estilo	0x40	19	3	6	0x20
+apariencia	123	Lateral/Atrás: Estilo	Peinado	1 Normal, 2 Menos volumen, 3 Menos lateral, 4 Recortado; 0 = no corresponde a ese estilo	0x40	22	3	4	0x20
+apariencia	124	Delante: A raíz	Peinado	1 a 3; 0 = no corresponde a ese estilo	0x40	25	3	3	0x20
+apariencia	125	Delante: Ancho de frente	Peinado	1 Estrecha, 2 Normal, 3 Amplia; 0 = no corresponde a ese estilo	0x40	28	2	3	0x20
+apariencia	126	(interno)	-	el juego lo pone en 0 al cargar	0x44	0	12	12	0x0
+apariencia	127	(interno)	-	el juego lo pone en 0 al cargar	0x44	12	1	1	0x0

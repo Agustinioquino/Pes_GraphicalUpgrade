@@ -1,0 +1,35 @@
+# De donde sale la "cascara de naranja" de la piel al sol (23/12, cara del Dibu): camara del juego quieta sobre la cara, menu cerrado.
+# Una opcion por foto; las lineas base repetidas dan cuanto cambia sola la imagen.
+cuadros | 30
+base_1 | | x860=2
+sin_poros | | w94=0
+sin_mapa_nitido | | w32=0
+normal_un_nivel_mas_suave | | y32=0.7
+normal_dos_niveles_mas_suave | | y32=1.7
+sin_relieve_hd_teselado | | x423=0
+sin_relieve_teselado | | x423=0, x359=0
+sin_teselacion | | x357=0
+difusa_suave_2 | | x622=2
+difusa_suave_2_ancho | | x622=2, y622=6
+difusa_entera | | x622=0.001
+base_2 | | x860=2
+sin_piel_v5 | | x616=0
+sin_piel_v2 | | w124=0
+sin_marcas | | y124=0
+sin_grasa | | w616=0, x522=0
+sin_corte_brillo_en_poro | | z654=0.01, y654=-1
+sin_huecos | | w35=0
+sin_micro_sombras | | w88=0
+sin_contacto | | w52=0
+sin_oclusion | | w54=0
+sin_sss_en_textura | | x626=1
+sin_ssss | | w95=0
+sin_color_con_la_luz | | x643=1
+sin_nitidez | | w440=0, w454=0
+base_3 | | x860=2
+poros_y_normal_suave | | w94=0, y32=0.7
+poros_normal_y_teselado | | w94=0, y32=0.7, x423=0, x359=0
+todo_junto | | w94=0, y32=0.7, x423=0, x359=0, x622=2, w35=0
+arreglo_al_maximo | | x860=2, y860=1.5
+sin_arreglo | | x860=0
+base_4 | | x860=2

@@ -1,0 +1,16 @@
+# (23/12) La cara y el cuello salen como "tela" en las vistas del mod: que codigo los dibuja y que marca escriben. Camara del juego quieta
+# sobre la cara, menu cerrado.
+cuadros | 20
+base | | x860=2
+materiales | | x615=9
+materiales_v5_forzada | | x615=9, x616=1, w11=1
+translucidez | | x615=24
+translucidez_del_trm | | x615=24, y625=1
+rugosidad | | x615=22
+brillo | | x615=23
+canal_w | | x615=25
+poros_mosaico | | x94=2
+piel_en_el_sol | | w12=13
+grosor_en_el_sol | | w12=3
+sss_medida | | x615=16
+sin_sss_materiales | | w95=0, x615=9
