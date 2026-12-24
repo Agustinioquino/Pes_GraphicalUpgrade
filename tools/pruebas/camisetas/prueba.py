@@ -4,7 +4,7 @@ Uso: python3 prueba.py   (necesita g++)"""
 import os, re, subprocess, tempfile
 R = os.path.dirname(os.path.abspath(__file__)); s = open(os.path.join(R, "../../../src/cuerpo.cpp"), encoding="latin-1").read()
 a = s.index("static const int kShHist"); b = s.index("static void ShUpload()")
-src = s[a:b].replace("extern std::atomic<float> g_camPV[16];", "")
+src = s[a:b]
 main = r'''
 #include <atomic>
 #include <algorithm>

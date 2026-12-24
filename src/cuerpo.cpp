@@ -32,6 +32,7 @@
 #include <unordered_map>
 #include <vector>
 
+extern std::atomic<float> g_camPV[16];   // config.cpp CamaraFrame (espacio global)
 namespace fx {
 
 static const UINT kCells = 8192, kTabStride = 16 + kCells, kTables = 128;
@@ -896,7 +897,6 @@ struct ShNode { void* node = nullptr; bool has = false; float type = 0; int miss
 static ShNode s_shNode[kCharSlots];
 static int s_shNo = 16, s_shF[kShStages] = {}, s_shOff[5] = {}, s_shMatched = 0, s_shLoose = 0;   // s_shOff: con que cuadro coincidio cada lectura (registro)
 static float s_shU[kShMax][4]; static int s_shUn = 0; static DWORD s_shTid = 0; static bool s_shFresh = false;
-extern std::atomic<float> g_camPV[16];   // config.cpp CamaraFrame
 static bool ShOld() { return kParamCount > 884 && g_cfg.live[884][0] > 0.5f; }
 static float ShDepth(const float p[3], bool* on) {   // distancia a la camara (w) del pecho y si esta en pantalla
     float c[4]; for (int j = 0; j < 4; j++) c[j] = g_camPV[4 * j].load(std::memory_order_relaxed) * p[0] + g_camPV[4 * j + 1].load(std::memory_order_relaxed) * (p[1] + 1.2f) + g_camPV[4 * j + 2].load(std::memory_order_relaxed) * p[2] + g_camPV[4 * j + 3].load(std::memory_order_relaxed);
