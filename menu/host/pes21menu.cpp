@@ -15,6 +15,7 @@
 //
 // Uso:  PES21Menu.exe [--modo 1|2|3] [--base <carpeta de los .bin>] [--pagina <carpeta>] [--sin-juego] [--foto <archivo.bmp>] [--prueba <carpeta>] [--mirar <segundos>]
 //   --mirar   no abre el menu: lee desde afuera, sin tocar nada, los datos de Editar jugador del juego y los anota en mirar_editar.txt (mirar.cpp)
+//   --mirartodo <segundos>  lo mismo para TODOS los menus de edicion: anota cada dato que cambia en mirar_todo.txt (mirartodo.cpp)
 //   --modo 1  ventana sin superficie propia + navegador como ventana hija (lo mas simple)            [de fabrica]
 //   --modo 2  ventana comun con el fondo vaciado por el compositor de Windows + navegador como ventana hija
 //   --modo 3  ventana sin superficie propia + navegador dibujado en una capa de composicion (el mouse se le pasa a mano)
@@ -430,19 +431,21 @@ static int Residente(HINSTANCE inst) {
     }
 }
 int MirarEditar(HWND juego, int segundos, const fs::path& salida);   // mirar.cpp
+int MirarTodo(HWND juego, int segundos, const fs::path& salida);     // mirartodo.cpp
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wchar_t yo[MAX_PATH]; GetModuleFileNameW(nullptr, yo, MAX_PATH); g_dir = fs::path(yo).parent_path(); g_pagina = g_dir / L"pagina";
     if (!wcsstr(GetCommandLineW(), L"--mirar")) g_log = _wfopen((g_dir / L"PES21Menu.log").c_str(), L"w");   // --mirar no pisa el registro del menu abierto
-    int n = 0, mirar = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n);
+    int n = 0, mirar = 0, todo = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n);
     for (int i = 1; a && i < n; i++) {
         const std::wstring k = a[i]; const bool mas = i + 1 < n;
         if (k == L"--modo" && mas) g_modo = _wtoi(a[++i]); else if (k == L"--base" && mas) g_base = a[++i]; else if (k == L"--pagina" && mas) g_pagina = a[++i];
-        else if (k == L"--foto" && mas) g_foto = a[++i]; else if (k == L"--prueba" && mas) g_prueba = a[++i]; else if (k == L"--sin-juego") g_sinJuego = true; else if (k == L"--residente") g_residente = true; else if (k == L"--mirar" && mas) mirar = _wtoi(a[++i]);
+        else if (k == L"--foto" && mas) g_foto = a[++i]; else if (k == L"--prueba" && mas) g_prueba = a[++i]; else if (k == L"--sin-juego") g_sinJuego = true; else if (k == L"--residente") g_residente = true; else if (k == L"--mirar" && mas) mirar = _wtoi(a[++i]); else if (k == L"--mirartodo" && mas) todo = _wtoi(a[++i]);
     }
     if (a) LocalFree(a);
     // --mirar <segundos>: comprobacion de solo lectura de Editar jugador (mirar.cpp). No abre el menu ni toma el foco; va antes del
     // "una sola vez" para que ande aunque el menu residente este abierto.
-    if (mirar > 0) { Busca b; EnumWindows(EnumW, (LPARAM)&b); return MirarEditar(b.h, mirar > 600 ? 600 : mirar, g_dir / L"mirar_editar.txt"); }
+    if (mirar > 0) { Busca b; EnumWindows(EnumW, (LPARAM)&b); return MirarEditar(b.h, mirar > 3600 ? 3600 : mirar, g_dir / L"mirar_editar.txt"); }
+    if (todo > 0) { Busca b; EnumWindows(EnumW, (LPARAM)&b); return MirarTodo(b.h, todo > 3600 ? 3600 : todo, g_dir / L"mirar_todo.txt"); }   // todos los menus de edicion, solo lectura
     if (g_modo < 1 || g_modo > 3) g_modo = 1;
     Log("PES21Menu, modo %d", g_modo);
     HANDLE uno = CreateMutexW(nullptr, TRUE, L"PES21Menu_una_sola_vez"); if (uno && GetLastError() == ERROR_ALREADY_EXISTS) { Log("ya esta abierto"); return 0; }
