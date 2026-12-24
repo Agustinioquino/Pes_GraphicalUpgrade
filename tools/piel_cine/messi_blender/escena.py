@@ -1,0 +1,631 @@
+# RENDER META DE MESSI (24/12 tc7k1c) paso 2: arma la escena de dia con sol y la calcula con Cycles (luz completa, como en cine).
+# Es una IMAGEN META hecha en Blender con el modelo del juego: no es una captura del juego ni una foto.
+# blender -b --factory-startup -P escena.py -- datos=C:\ruta\datos salida=C:\ruta\salida tomas=retrato,cerca ancho=960 muestras=96 [ropa=sim]
+import math
+import os
+import sys
+import time
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+A = dict(x.split("=", 1) for x in sys.argv[sys.argv.index("--") + 1:])
+D = A["datos"]
+S = A["salida"]
+os.makedirs(S, exist_ok=True)
+AN = int(A.get("ancho", 960))
+MU = int(A.get("muestras", 96))
+f = lambda k, d: float(A.get(k, d))  # noqa: E731
+OJOS = [np.array([-0.0288, 1.7037, 0.1408]), np.array([0.0290, 1.7032, 0.1398])]
+R_OJO = 0.0122
+
+# camara: punto que mira, giro (0 = de frente, + = hacia la izquierda de la imagen), altura, ancho del cuadro en metros; sol: giro y altura
+TOMAS = {
+    "retrato": dict(mira=(0.02, 1.660, 0.06), giro=26, alto=-1, ancho=0.66, sol=(-36, 34), expo=1.0),
+    "cerca": dict(mira=(0.0, 1.712, 0.12), giro=14, alto=0, ancho=0.50, sol=(-34, 33), expo=1.0),
+    "ojos": dict(mira=(0.004, 1.702, 0.15), giro=8, alto=0, ancho=0.155, sol=(-30, 32), expo=1.0),
+    "perfil": dict(mira=(0.0, 1.680, 0.06), giro=70, alto=-1, ancho=0.62, sol=(196, 28), expo=2.4),
+    "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.4),
+    "frente": dict(mira=(0.0, 1.680, 0.08), giro=2, alto=0, ancho=0.60, sol=(-38, 36), expo=1.0),
+    "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0),
+}
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+Z = dict(np.load(os.path.join(D, "messi.npz")))
+Z.update(np.load(os.path.join(D, "pelo.npz")))
+
+
+def g2b(v):
+    """juego (Y arriba, Z hacia adelante) -> Blender (Z arriba)"""
+    v = np.asarray(v, np.float32)
+    return np.stack([v[..., 0], -v[..., 2], v[..., 1]], -1)
+
+
+# ------------------------------------------------------------------ ayudas de nodos
+def material(n):
+    m = bpy.data.materials.new(n)
+    m.use_nodes = True
+    t = m.node_tree
+    t.nodes.clear()
+    o = t.nodes.new("ShaderNodeOutputMaterial")
+    return m, t, o
+
+
+def nodo(t, tipo, **k):
+    n = t.nodes.new(tipo)
+    for a, v in k.items():
+        if hasattr(n, a):
+            setattr(n, a, v)
+        else:
+            n.inputs[a.replace("_", " ")].default_value = v
+    return n
+
+
+def poner(n, **k):
+    for a, v in k.items():
+        n.inputs[a.replace("_", " ")].default_value = v
+
+
+def cuenta(t, op, a, b=None, c=None, tope=False):
+    n = t.nodes.new("ShaderNodeMath")
+    n.operation = op
+    n.use_clamp = tope
+    for i, x in enumerate((a, b, c)):
+        if x is None:
+            continue
+        if isinstance(x, (int, float)):
+            n.inputs[i].default_value = x
+        else:
+            t.links.new(x, n.inputs[i])
+    return n.outputs[0]
+
+
+def imagen(t, n, color=False, uv=None, caja=0.0, vec=None):
+    i = t.nodes.new("ShaderNodeTexImage")
+    i.image = bpy.data.images.load(os.path.join(D, n), check_existing=True)
+    i.image.colorspace_settings.name = "sRGB" if color else "Non-Color"
+    i.interpolation = "Cubic"
+    if caja:
+        i.projection = "BOX"
+        i.projection_blend = caja
+    if vec is not None:
+        t.links.new(vec, i.inputs["Vector"])
+    return i
+
+
+def piel_brazo():
+    m, t, o = material("piel_brazo")
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.subsurface_method = "RANDOM_WALK_SKIN"
+    hs = nodo(t, "ShaderNodeHueSaturation")
+    poner(hs, Value=f("piel_val", 1.25))
+    t.links.new(imagen(t, "brazo_color.png", True).outputs[0], hs.inputs["Color"])
+    t.links.new(hs.outputs[0], p.inputs["Base Color"])
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0030, Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4, Roughness=0.46)
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.373, 0.185)
+    t.links.new(p.outputs[0], o.inputs[0])
+    return m
+
+
+def separar(t, c):
+    n = t.nodes.new("ShaderNodeSeparateColor")
+    t.links.new(c, n.inputs[0])
+    return n.outputs
+
+
+def malla(n, V, F, U, N, m):
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    if (fn * N[F[:, 0]]).sum() < 0:
+        F = F[:, ::-1]
+    me = bpy.data.meshes.new(n)
+    me.vertices.add(len(V))
+    me.vertices.foreach_set("co", g2b(V).ravel())
+    me.loops.add(F.size)
+    me.loops.foreach_set("vertex_index", F.astype(np.int32).ravel())
+    me.polygons.add(len(F))
+    me.polygons.foreach_set("loop_start", np.arange(0, F.size, 3, dtype=np.int32))
+    me.update(calc_edges=True)
+    uv = me.uv_layers.new(name="UVMap")
+    uv.data.foreach_set("uv", U[F.ravel()].astype(np.float32).ravel())
+    me.polygons.foreach_set("use_smooth", np.ones(len(F), bool))
+    me.normals_split_custom_set_from_vertices(g2b(N))
+    me.materials.append(m)
+    o = bpy.data.objects.new(n, me)
+    sc.collection.objects.link(o)
+    return o
+
+
+# ------------------------------------------------------------------ piel
+def piel():
+    m, t, o = material("piel")
+    L = t.links.new
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.subsurface_method = "RANDOM_WALK_SKIN"
+    col = imagen(t, "cara_color.png", True)
+    hs = nodo(t, "ShaderNodeHueSaturation")
+    poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
+    L(col.outputs[0], hs.inputs["Color"])
+    L(hs.outputs[0], p.inputs["Base Color"])
+    # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 2.2 = ~8 mm en rojo:
+    # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 2.2), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.373, 0.185)
+    pa, pb = separar(t, imagen(t, "peso_a.png").outputs[0]), separar(t, imagen(t, "peso_b.png").outputs[0])
+    # poros: seis mosaicos de 20 mm con la altura real en metros
+    tc = nodo(t, "ShaderNodeTexCoord")
+    es = nodo(t, "ShaderNodeVectorMath", operation="SCALE")
+    es.inputs["Scale"].default_value = 50.0
+    L(tc.outputs["Object"], es.inputs[0])
+    h = None
+    k = f("poros", 1.0) * 2e-3
+    for n, w, a in (("pores_round", pa[0], 0.039), ("pores_large", pa[1], 0.075), ("forehead", pa[2], 0.030), ("crepe", pb[0], 0.012), ("lips", pb[1], 0.045), ("neck", pb[2], 0.022)):
+        x = imagen(t, "poro_%s.png" % n, caja=0.25, vec=es.outputs[0])
+        y = cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", x.outputs[0], 0.5), cuenta(t, "MULTIPLY", w, a * k))
+        h = y if h is None else cuenta(t, "ADD", h, y)
+    ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
+    poner(ru, Scale=5200.0, Detail=3.0)
+    L(tc.outputs["Object"], ru.inputs["Vector"])
+    h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ru.outputs[0], 0.5), 8e-6))
+    nm = nodo(t, "ShaderNodeNormalMap")
+    nm.uv_map = "UVMap"
+    nm.inputs["Strength"].default_value = f("relieve", 0.75)
+    L(imagen(t, "cara_normal.png").outputs[0], nm.inputs["Color"])
+    bu = nodo(t, "ShaderNodeBump")
+    bu.inputs["Strength"].default_value = 1.0
+    bu.inputs["Distance"].default_value = 1.0
+    L(h, bu.inputs["Height"])
+    L(nm.outputs[0], bu.inputs["Normal"])
+    L(bu.outputs[0], p.inputs["Normal"])
+    # brillo: rugosidad de su mapa; encima, una capa fina de grasa y transpiracion a manchas
+    ro = imagen(t, "cara_rugosidad.png")
+    L(cuenta(t, "MULTIPLY", ro.outputs[0], f("rug", 1.0)), p.inputs["Roughness"])
+    ma = nodo(t, "ShaderNodeTexNoise")
+    poner(ma, Scale=38.0, Detail=5.0, Roughness=0.62)
+    L(tc.outputs["Object"], ma.inputs["Vector"])
+    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", 0.22))
+    L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
+    poner(p, Coat_Roughness=0.24, Coat_IOR=1.36)
+    L(bu.outputs[0], p.inputs["Coat Normal"])
+    L(p.outputs[0], o.inputs[0])
+    return m
+
+
+# ------------------------------------------------------------------ ojos: esclera, iris hundido y cornea que refracta
+def torno(n, r, z, c, giro, m, uv, seg=192):
+    """gira un perfil (r, z) alrededor del eje del ojo"""
+    a = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    P = np.stack([r[:, None] * np.cos(a), r[:, None] * np.sin(a), np.repeat(z[:, None], seg, 1)], -1).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(len(r) - 1), np.arange(seg), indexing="ij")
+    q = np.stack([i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg], -1).reshape(-1, 4)
+    F = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]
+    dr, dz = np.gradient(r), np.gradient(z)
+    e = np.stack([-dz[:, None] * np.cos(a), -dz[:, None] * np.sin(a), np.repeat(dr[:, None], seg, 1)], -1).reshape(-1, 3)
+    e /= np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-12)
+    U = np.stack([0.5 + uv[:, None] * np.cos(a), 0.5 + uv[:, None] * np.sin(a)], -1).reshape(-1, 2)
+    y, x = math.radians(giro[0]), math.radians(giro[1])
+    Ry = np.array([[math.cos(y), 0, math.sin(y)], [0, 1, 0], [-math.sin(y), 0, math.cos(y)]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(x), -math.sin(x)], [0, math.sin(x), math.cos(x)]])
+    G = Ry @ Rx
+    return malla(n, P @ G.T + c, F, U, e @ G.T, m)
+
+
+def ojos():
+    m, t, o = material("ojo")
+    L = t.links.new
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.subsurface_method = "RANDOM_WALK"
+    im = imagen(t, "iris.png", True)
+    uv = nodo(t, "ShaderNodeUVMap")
+    vm = nodo(t, "ShaderNodeVectorMath", operation="DISTANCE")
+    vm.inputs[1].default_value = (0.5, 0.5, 0.0)
+    L(uv.outputs[0], vm.inputs[0])
+    d = vm.outputs["Value"]
+    esc = cuenta(t, "MULTIPLY_ADD", d, 28.0, -6.44, tope=True)      # 0 = iris, 1 = blanco del ojo
+    mz = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+    mz.inputs[0].default_value = 1.0
+    L(im.outputs[0], mz.inputs[6])
+    cr = nodo(t, "ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (2.6, 2.3, 2.0, 1)
+    cr.color_ramp.elements[1].color = (1.28, 1.27, 1.34, 1)
+    L(esc, cr.inputs[0])
+    L(cr.outputs[0], mz.inputs[7])
+    # blanco del ojo: mas rosado hacia las esquinas y venas finas que se pierden antes de llegar al iris
+    tv = nodo(t, "ShaderNodeTexCoord")
+    ru = nodo(t, "ShaderNodeTexNoise")
+    poner(ru, Scale=420.0, Detail=3.0)
+    L(tv.outputs["Object"], ru.inputs["Vector"])
+    co = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY_ADD")
+    co.inputs[1].default_value = (0.0022, 0.0022, 0.0022)
+    L(ru.outputs[1], co.inputs[0])
+    L(tv.outputs["Object"], co.inputs[2])
+    vo = nodo(t, "ShaderNodeTexVoronoi")
+    vo.feature = "DISTANCE_TO_EDGE"
+    poner(vo, Scale=230.0)
+    L(co.outputs[0], vo.inputs["Vector"])
+    vena = cuenta(t, "SUBTRACT", 1.0, cuenta(t, "MULTIPLY", vo.outputs["Distance"], 22.0, tope=True))
+    lejos = cuenta(t, "MULTIPLY_ADD", d, 4.0, -1.15, tope=True)          # 0 junto al iris, 1 cerca de las esquinas
+    k = cuenta(t, "ADD", cuenta(t, "MULTIPLY", lejos, 0.35), cuenta(t, "MULTIPLY", vena, cuenta(t, "MULTIPLY", lejos, f("venas", 0.45))), tope=True)
+    rs = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+    L(k, rs.inputs[0])
+    L(mz.outputs[2], rs.inputs[6])
+    rs.inputs[7].default_value = (0.92, 0.50, 0.46, 1)
+    L(rs.outputs[2], p.inputs["Base Color"])
+    poner(p, Subsurface_Scale=0.0012, IOR=1.38, Roughness=0.42, Coat_Roughness=0.05, Coat_IOR=1.376)
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.55, 0.40)
+    L(cuenta(t, "MULTIPLY", esc, 0.7), p.inputs["Subsurface Weight"])
+    L(esc, p.inputs["Coat Weight"])
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=900.0, Detail=2.0)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    L(tc.outputs["Object"], no.inputs["Vector"])
+    bu = nodo(t, "ShaderNodeBump")
+    poner(bu, Strength=0.5, Distance=0.00004)
+    L(no.outputs[0], bu.inputs["Height"])
+    L(bu.outputs[0], p.inputs["Coat Normal"])
+    L(p.outputs[0], o.inputs[0])
+    c, tt, oo = vidrio("cornea", 1.376, 0.025)
+    ri, R = 0.00565, R_OJO
+    zl = math.sqrt(R * R - ri * ri)
+    for k, e in enumerate(OJOS):
+        q = e + np.array([0, 0, -0.0004])
+        g = (f("mira_x", 8.0), f("mira_y", -3.0))
+        r = np.linspace(0, ri, 60)
+        z = zl - 0.00055 - 0.00035 * (r / ri - 0.35).clip(0) * -1 - 0.0002 * np.cos(r / ri * np.pi)
+        an = np.linspace(math.asin(ri / R), math.radians(130), 120)
+        rr = np.r_[r, R * np.sin(an)]
+        zz = np.r_[z, R * np.cos(an)]
+        u = np.r_[r / ri * 0.235, (0.235 * (an * R) / (math.asin(ri / R) * R)).clip(0, 0.7)]
+        torno("ojo%d" % k, rr, zz, q, g, m, u)
+        rc, Rc = 0.00578, 0.0084
+        x = np.linspace(0, rc, 70)
+        zc = math.sqrt(R * R - rc * rc) - 0.00003 + np.sqrt(Rc**2 - x**2) - math.sqrt(Rc**2 - rc**2)
+        torno("cornea%d" % k, x, zc, q, g, c, x)
+
+
+def agua():
+    """borde humedo del parpado: la tira del juego es ancha y con vidrio puro quedaba una linea blanca seguida"""
+    m, t, o = vidrio("agua", 1.336, 0.09)
+    a = o.inputs[0].links[0].from_socket
+    tr = nodo(t, "ShaderNodeBsdfTransparent")
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=1400.0, Detail=2.0)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    t.links.new(tc.outputs["Object"], no.inputs["Vector"])
+    mx = nodo(t, "ShaderNodeMixShader")
+    t.links.new(cuenta(t, "MULTIPLY_ADD", no.outputs[0], 2.0, -0.7 + f("agua", 0.0), tope=True), mx.inputs[0])
+    t.links.new(tr.outputs[0], mx.inputs[1])
+    t.links.new(a, mx.inputs[2])
+    t.links.new(mx.outputs[0], o.inputs[0])
+    return m
+
+
+def lagrimal():
+    """carne rosada y humeda en la esquina de adentro del ojo (caruncula), hundida en el borde del parpado para que no se vea el corte"""
+    m, t, o = material("lagrimal")
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.subsurface_method = "RANDOM_WALK"
+    p.inputs["Base Color"].default_value = (0.60, 0.25, 0.21, 1)
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.25)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0015, Roughness=0.38, Coat_Weight=0.8, Coat_Roughness=0.10, Coat_IOR=1.34)
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=2200.0, Detail=2.0)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    t.links.new(tc.outputs["Object"], no.inputs["Vector"])
+    bu = nodo(t, "ShaderNodeBump")
+    poner(bu, Strength=0.6, Distance=0.00012)
+    t.links.new(no.outputs[0], bu.inputs["Height"])
+    t.links.new(bu.outputs[0], p.inputs["Normal"])
+    t.links.new(p.outputs[0], o.inputs[0])
+    a, b = np.meshgrid(np.linspace(0, np.pi, 33), np.linspace(0, 2 * np.pi, 49), indexing="ij")
+    q = np.stack([np.cos(a), np.sin(a) * np.cos(b), np.sin(a) * np.sin(b)], -1).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(32), np.arange(48), indexing="ij")
+    k = np.stack([i * 49 + j, (i + 1) * 49 + j, (i + 1) * 49 + j + 1, i * 49 + j + 1], -1).reshape(-1, 4)
+    F = np.r_[k[:, [0, 1, 2]], k[:, [0, 2, 3]]]
+    r = np.array([0.0016, 0.0010, 0.0010])
+    for n, c in enumerate(((-0.0169, 1.7029, 0.1492), (0.0178, 1.7013, 0.1498))):        # esquinas medidas en la malla del parpado
+        malla("lagrimal%d" % n, q * r + np.array(c), F, np.stack([a, b], -1).reshape(-1, 2), q / r / np.linalg.norm(q / r, axis=1, keepdims=True), m)
+
+
+def vidrio(n, ior, rug=0.0):
+    """refracta para la camara y deja pasar la luz del sol (sin caustica ruidosa)"""
+    m, t, o = material(n)
+    g = nodo(t, "ShaderNodeBsdfPrincipled")
+    poner(g, Transmission_Weight=1.0, IOR=ior, Roughness=rug)
+    g.inputs["Base Color"].default_value = (1, 1, 1, 1)
+    tr = nodo(t, "ShaderNodeBsdfTransparent")
+    lp = nodo(t, "ShaderNodeLightPath")
+    mx = nodo(t, "ShaderNodeMixShader")
+    k = cuenta(t, "MAXIMUM", lp.outputs["Is Shadow Ray"], lp.outputs["Is Diffuse Ray"])
+    t.links.new(k, mx.inputs[0])
+    t.links.new(g.outputs[0], mx.inputs[1])
+    t.links.new(tr.outputs[0], mx.inputs[2])
+    t.links.new(mx.outputs[0], o.inputs[0])
+    return m, t, o
+
+
+# ------------------------------------------------------------------ pelo
+def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
+    X, R = Z[n + "_X"], Z[n + "_R"]
+    m, t, o = material(n)
+    h = nodo(t, "ShaderNodeBsdfHairPrincipled")
+    h.parametrization = "MELANIN"
+    poner(h, Melanin=melanina, Roughness=rug, Radial_Roughness=0.32, IOR=1.55, Random_Color=var, Random_Roughness=0.25)
+    h.inputs["Melanin Redness"].default_value = rojo
+    i = nodo(t, "ShaderNodeHairInfo")
+    t.links.new(i.outputs["Random"], h.inputs["Random"])
+    t.links.new(h.outputs[0], o.inputs[0])
+    c = bpy.data.hair_curves.new(n)
+    N, K = X.shape[:2]
+    c.add_curves([K] * N)
+    c.attributes["position"].data.foreach_set("vector", g2b(X).ravel())
+    a = c.attributes.get("radius") or c.attributes.new("radius", "FLOAT", "POINT")
+    u = np.linspace(0, 1, K)
+    a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** 3)).astype(np.float32).ravel())
+    c.materials.append(m)
+    ob = bpy.data.objects.new(n, c)
+    sc.collection.objects.link(ob)
+    return ob
+
+
+# ------------------------------------------------------------------ ropa
+def ropa():
+    m, t, o = material("tela")
+    L = t.links.new
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    im = imagen(t, "kit_color.png", True)
+    L(im.outputs[0], p.inputs["Base Color"])
+    poner(p, Roughness=0.72, Sheen_Weight=0.25, Sheen_Roughness=0.4, IOR=1.45, Subsurface_Weight=0.25, Subsurface_Scale=0.0015)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    es = nodo(t, "ShaderNodeVectorMath", operation="SCALE")
+    es.inputs["Scale"].default_value = 1 / f("punto_mm", 14.0) * 1000
+    L(tc.outputs["Object"], es.inputs[0])
+    x = imagen(t, "tela_punto.png", caja=0.15, vec=es.outputs[0])
+    bu = nodo(t, "ShaderNodeBump")
+    poner(bu, Strength=1.0, Distance=0.00035)
+    L(x.outputs[0], bu.inputs["Height"])
+    L(bu.outputs[0], p.inputs["Normal"])
+    L(p.outputs[0], o.inputs[0])
+    sim = os.path.join(D, "ropa_sim.npz")
+    if os.path.exists(sim) and A.get("ropa", "sim") != "quieta":
+        z = np.load(sim)
+        malla("ropa", z["V"], z["F"], z["U"], z["N"], m)
+        return
+    for n in ("remera", "manga", "cuello"):
+        malla(n, Z[n + "_V"], Z[n + "_F"], Z[n + "_U"], Z[n + "_N"], m)
+
+
+# ------------------------------------------------------------------ cancha, tribuna y cielo
+def disco(n, r0, r1, z0, z1, m, seg=256):
+    a = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    P = np.r_[np.stack([r0 * np.sin(a), np.full(seg, z0), r0 * np.cos(a)], -1), np.stack([r1 * np.sin(a), np.full(seg, z1), r1 * np.cos(a)], -1)]
+    i = np.arange(seg)
+    j = (i + 1) % seg
+    F = np.r_[np.stack([i, i + seg, j + seg], -1), np.stack([i, j + seg, j], -1)]
+    U = np.r_[np.stack([i / seg, i * 0], -1), np.stack([i / seg, i * 0 + 1], -1)]
+    fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+    N = np.zeros_like(P)
+    for k in range(3):
+        np.add.at(N, F[:, k], fn)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    return malla(n, P, F, U, N, m)
+
+
+def lugar():
+    m, t, o = material("pasto")
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=1.4, Detail=8.0)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    t.links.new(tc.outputs["Object"], no.inputs["Vector"])
+    cr = nodo(t, "ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (0.048, 0.092, 0.028, 1)
+    cr.color_ramp.elements[1].color = (0.085, 0.145, 0.045, 1)
+    t.links.new(no.outputs[0], cr.inputs[0])
+    t.links.new(cr.outputs[0], p.inputs["Base Color"])
+    poner(p, Roughness=0.8)
+    t.links.new(p.outputs[0], o.inputs[0])
+    disco("cancha", 0.0, 75.0, 0.0, 0.0, m)
+    m, t, o = material("tribuna")            # publico: manchas de color del tamano de una persona, con pasillos y sombra del techo
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    tc = nodo(t, "ShaderNodeTexCoord")
+    v = nodo(t, "ShaderNodeTexVoronoi")
+    poner(v, Scale=f("publico", 2.6))
+    t.links.new(tc.outputs["Object"], v.inputs["Vector"])
+    cr = nodo(t, "ShaderNodeValToRGB")
+    cr.color_ramp.interpolation = "CONSTANT"
+    e = cr.color_ramp.elements
+    e[0].color = (0.30, 0.31, 0.32, 1)
+    e[1].position, e[1].color = 0.20, (0.09, 0.19, 0.32, 1)
+    for x, c in ((0.36, (0.02, 0.025, 0.04, 1)), (0.56, (0.20, 0.12, 0.08, 1)), (0.68, (0.04, 0.035, 0.03, 1)), (0.86, (0.16, 0.05, 0.04, 1)), (0.91, (0.22, 0.20, 0.16, 1))):
+        q = e.new(x)
+        q.color = c
+    t.links.new(separar(t, v.outputs["Color"])[0], cr.inputs[0])
+    t.links.new(cr.outputs[0], p.inputs["Base Color"])
+    poner(p, Roughness=0.9)
+    t.links.new(p.outputs[0], o.inputs[0])
+    disco("tribuna", 62.0, 100.0, 1.6, 30.0, m)
+    m, t, o = material("cartel")
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.inputs["Base Color"].default_value = (0.10, 0.20, 0.42, 1)
+    t.links.new(p.outputs[0], o.inputs[0])
+    disco("cartel", 60.0, 60.0, 0.0, 1.0, m)
+    m, t, o = material("techo")
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.inputs["Base Color"].default_value = (0.55, 0.55, 0.55, 1)
+    t.links.new(p.outputs[0], o.inputs[0])
+    disco("techo", 78.0, 108.0, 37.0, 40.0, m)
+
+
+def cielo():
+    w = bpy.data.worlds.new("cielo")
+    sc.world = w
+    w.use_nodes = True
+    t = w.node_tree
+    k = t.nodes.new("ShaderNodeTexSky")
+    k.sky_type = "NISHITA"
+    k.sun_disc = False
+    k.altitude = 20
+    k.air_density, k.dust_density, k.ozone_density = 1.0, 1.4, 1.0
+    b = next(n for n in t.nodes if n.type == "BACKGROUND")
+    t.links.new(k.outputs[0], b.inputs[0])
+    s = bpy.data.lights.new("sol", "SUN")
+    s.angle = math.radians(0.53)
+    s.color = (1.0, 0.945, 0.87)
+    s.energy = math.pi          # un papel blanco al sol = 1.0
+    so = bpy.data.objects.new("sol", s)
+    sc.collection.objects.link(so)
+    return k, b, so
+
+
+def direccion(giro, alto):
+    g, a = math.radians(giro), math.radians(alto)
+    return np.array([math.sin(g) * math.cos(a), math.sin(a), math.cos(g) * math.cos(a)])
+
+
+def placa():
+    pr = bpy.context.preferences.addons["cycles"].preferences
+    for tipo in ("OPTIX", "CUDA", "HIP", "METAL"):
+        try:
+            pr.compute_device_type = tipo
+        except TypeError:
+            continue
+        pr.refresh_devices()
+        dv = [d for d in pr.devices if d.type == tipo]
+        if dv:
+            for d in pr.devices:
+                d.use = d.type == tipo or (d.type == "CPU" and A.get("cpu", "1") == "1")
+            sc.cycles.device = "GPU"
+            print("PLACA", tipo, [d.name for d in pr.devices if d.use])
+            return
+    print("PLACA ninguna: solo procesador")
+
+
+t0 = time.time()
+sc.render.engine = "CYCLES"
+placa()
+malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
+malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], agua())
+ojos()
+lagrimal()
+if A.get("pelo", "1") == "1":
+    pelo("pelo", f("mel_pelo", 0.72), f("rojo", 0.28))
+    pelo("nuca", f("mel_pelo", 0.72), f("rojo", 0.28))
+    pelo("barba", f("mel_barba", 0.70), 0.45, rug=0.32, var=0.35)
+    pelo("ceja", 0.78, 0.32, rug=0.35, var=0.25)
+    pelo("pestana", 0.95, 0.30, afina=0.85)
+    pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)
+malla("brazos", Z["brazo_V"], Z["brazo_F"], Z["brazo_U"], Z["brazo_N"], piel_brazo())
+ropa()
+lugar()
+sky, fondo, sol = cielo()
+c = sc.cycles
+c.use_adaptive_sampling = True
+c.adaptive_threshold = f("ruido", 0.01)
+c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces, c.transparent_max_bounces = 16, 6, 6, 16, 32
+c.sample_clamp_indirect = 8.0
+c.caustics_reflective = c.caustics_refractive = False
+c.blur_glossy = 0.5
+sc.cycles_curves.shape = "THICK"
+sc.render.use_persistent_data = True
+sc.view_settings.view_transform = "AgX"
+try:
+    sc.view_settings.look = A.get("look", "AgX - Punchy")
+except TypeError as e:
+    print("look:", e)
+sc.render.image_settings.file_format = "PNG"
+cam = bpy.data.objects.new("camara", bpy.data.cameras.new("camara"))
+sc.collection.objects.link(cam)
+sc.camera = cam
+cam.data.sensor_width = 36.0
+cam.data.clip_end = 1000
+
+
+def medir_cielo():
+    """cuanta luz da el cielo solo sobre un papel blanco acostado, para fijar cielo / sol como un dia despejado real (~15 %)"""
+    oc = [o for o in sc.objects if o.type not in ("CAMERA",)]
+    for o in oc:
+        o.hide_render = True
+    me = bpy.data.meshes.new("papel")
+    me.from_pydata([(-5, -5, 500), (5, -5, 500), (5, 5, 500), (-5, 5, 500)], [], [(0, 1, 2, 3)])
+    m, t, o = material("papel")
+    b = nodo(t, "ShaderNodeBsdfDiffuse")
+    b.inputs[0].default_value = (1, 1, 1, 1)
+    t.links.new(b.outputs[0], o.inputs[0])
+    me.materials.append(m)
+    p = bpy.data.objects.new("papel", me)
+    sc.collection.objects.link(p)
+    cam.matrix_world = Matrix.Translation((0, 0, 505))
+    cam.data.lens = 200
+    cam.data.dof.use_dof = False
+    sc.render.resolution_x = sc.render.resolution_y = 16
+    c.samples, c.use_denoising = 256, False
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    sc.render.filepath = os.path.join(S, "_cielo.exr")
+    bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(sc.render.filepath, check_existing=False)
+    v = np.array(im.pixels[:]).reshape(-1, 4)[:, :3].mean(0)
+    bpy.data.images.remove(im)
+    bpy.data.objects.remove(p)
+    for o in oc:
+        o.hide_render = False
+    sc.render.image_settings.file_format = "PNG"
+    return v
+
+
+print("escena lista en %.1f s" % (time.time() - t0))
+for nom in A.get("tomas", "retrato").split(","):
+    T = TOMAS[nom]
+    gs, as_ = T["sol"]
+    d = Vector(g2b(direccion(gs, as_)))
+    sol.rotation_mode = "QUATERNION"
+    sol.rotation_quaternion = d.to_track_quat("Z", "Y")
+    sky.sun_elevation = math.radians(as_)
+    sky.sun_rotation = math.atan2(d.x, d.y)
+    fondo.inputs[1].default_value = 1.0
+    e = medir_cielo()
+    fondo.inputs[1].default_value = f("cielo", 0.20) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
+    print("cielo sin ajustar", e, "-> fuerza", fondo.inputs[1].default_value)
+    dist = f("dist", 7.0)
+    mi = np.array(T["mira"])
+    po = mi + direccion(T["giro"], T["alto"]) * dist
+    P, M = Vector(g2b(po)), Vector(g2b(mi))
+    cam.matrix_world = Matrix.Translation(P) @ (M - P).to_track_quat("-Z", "Y").to_matrix().to_4x4()
+    cam.data.lens = 36.0 * dist / T["ancho"]
+    cam.data.dof.use_dof = True
+    oj = OJOS[1] if T["giro"] > 0 else OJOS[0]
+    cam.data.dof.focus_distance = (Vector(g2b(oj + np.array([0, 0, 0.011]))) - P).dot((M - P).normalized())
+    cam.data.dof.aperture_fstop = f("f", 4.0) * (1.0 if T["ancho"] > 0.3 else 2.2)
+    cam.data.dof.aperture_blades = 9
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = AN, int(AN * 9 / 16) // 2 * 2, 100
+    c.samples = MU
+    c.use_denoising = A.get("limpiar", "1") == "1"
+    c.denoiser = "OPENIMAGEDENOISE"
+    c.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+    c.denoising_prefilter = "ACCURATE"
+    try:
+        c.denoising_use_gpu = True
+    except AttributeError:
+        pass
+    sc.view_settings.exposure = T["expo"] + f("expo", 0.0)
+    sc.render.filepath = os.path.join(S, "%s%s.png" % (nom, A.get("sufijo", "")))
+    t1 = time.time()
+    bpy.ops.render.render(write_still=True)
+    print("TOMA %s %dx%d %d muestras: %.1f s -> %s" % (nom, AN, sc.render.resolution_y, MU, time.time() - t1, sc.render.filepath))
+    for q in A.get("vistas", "").split(","):          # la misma cuenta revelada de otra forma: transformacion:look:exposicion
+        if q:
+            tr, lo, ex = q.split(":")
+            an = sc.view_settings.view_transform, sc.view_settings.look, sc.view_settings.exposure
+            sc.view_settings.view_transform, sc.view_settings.look, sc.view_settings.exposure = tr, lo.replace("_", " "), T["expo"] + float(ex)
+            bpy.data.images["Render Result"].save_render(sc.render.filepath[:-4] + "_" + q.replace(":", "_").replace(" ", "") + ".png")
+            sc.view_settings.view_transform, sc.view_settings.look, sc.view_settings.exposure = an
+    if A.get("chica", "1") == "1":
+        im = bpy.data.images.load(sc.render.filepath, check_existing=False)
+        im.scale(min(AN, 1600), int(sc.render.resolution_y * min(AN, 1600) / AN))
+        im.file_format = "JPEG"
+        im.save(filepath=sc.render.filepath[:-4] + "_vista.jpg", quality=88)
+        bpy.data.images.remove(im)
+if A.get("guardar"):
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(S, A["guardar"]))
+print("FIN %.1f s" % (time.time() - t0))
