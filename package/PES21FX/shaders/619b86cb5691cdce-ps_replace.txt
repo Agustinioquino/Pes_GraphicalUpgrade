@@ -2115,6 +2115,8 @@ void main(
         float am9 = 1.0 / (1.0 + 3.0 * sh9 * nl9);   // que parte de la luz de este punto es ambiente
         float kS9 = L9.x > 0.0 ? min(L9.x, 3.0) : (L9.x < 0.0 ? 0.0 : 1.0), kB9 = L9.y > 0.0 ? min(L9.y, 4.0) : (L9.y < 0.0 ? 0.0 : 1.0);
         float v9 = clamp(1.0 + (pow(max(e9.a, 0.02), kS9) - 1.0) * am9, 0.35, 1.6);
+        // el pelo ya trae su oclusion horneada (a los costados sale casi negro) y el blanco del ojo se tiene que ver: ahi oscurece poco
+        if (tyC == 0 && (abs(gmC.z - 0.98823529) < 0.0015 || abs(gmC.z - 0.98431373) < 0.0015 || abs(gmC.z - 0.99608) < 0.0015)) v9 = max(v9, 0.8);
         float3 r9b = sol9 ? max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * max(e9.rgb, 0.0) * kB9 : 0.0;
         r2.xyz = r2.xyz * v9 + r9b;
         pesVEst.zw = float2(c9, 1.0); pesVEstR = e9.rgb;
