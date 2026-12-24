@@ -264,26 +264,28 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     for s, k in ((1, 1.06), (-1, 0.94)):
         c = np.array([s * 0.0262, 1.6318, 0.1500])
         d = np.linalg.norm(P - c, axis=1)
-        w = np.exp(-((d / 0.0170) ** 2)) * k * risa
-        o += w[:, None] * np.array([s * 0.0058, 0.0044, -0.0046])
+        w = np.exp(-((d / (0.0170 if enojo else 0.0195)) ** 2)) * k * risa
+        o += w[:, None] * (np.array([s * 0.0058, 0.0044, -0.0046]) if enojo else np.array([s * 0.0088, 0.0052, -0.0068]))      # en sus fotos la boca pasa de 52 a casi 70 mm
         m = np.array([s * 0.0400, 1.6640, 0.1400])                                        # mejilla
         w = np.exp(-((np.linalg.norm((P - m) * np.array([1, 1.1, 0.8]), axis=1) / 0.0170) ** 2)) * k * risa
-        o += w[:, None] * np.array([s * 0.0022, 0.0040, 0.0030])
+        o += w[:, None] * (np.array([s * 0.0022, 0.0040, 0.0030]) if enojo else np.array([s * 0.0024, 0.0046, 0.0040]))
         a, b = np.array([s * 0.0205, 1.6625, 0.1660]), np.array([s * 0.0345, 1.6330, 0.1480])      # surco de la nariz a la boca
         t = (((P - a) @ (b - a)) / ((b - a) @ (b - a))).clip(0, 1)
         ds = np.linalg.norm(P - (a + t[:, None] * (b - a)), axis=1)
         o[:, 2] -= 0.0020 * np.exp(-((ds / 0.0030) ** 2)) * np.sin(np.pi * (0.12 + 0.8 * t)) * k * risa
-    la = np.exp(-(((P[:, 1] - 1.6400) / 0.0085) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 4)) * (1 - man) * (P[:, 2] > 0.135)
-    o += la[:, None] * np.array([0, 0.0058, -0.0022]) * risa                              # sube el labio de arriba y se aplana contra los dientes
-    lb = np.exp(-(((P[:, 1] - 1.6280) / 0.0080) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 4)) * man * (P[:, 2] > 0.135)
-    o += lb[:, None] * np.array([0, -0.0040, -0.0016]) * risa                              # el de abajo baja y muestra los dientes de abajo
-    if enojo:
+    an = 0.0200 if enojo else 0.0255
+    # el borde libre del labio se mueve mas que el borde de la piel: al sonreir los labios se afinan (al reves quedaban gruesos y rojos en las puntas)
+    la = np.exp(-(((P[:, 1] - (1.6400 if enojo else 1.6366)) / 0.0085) ** 2)) * np.exp(-((P[:, 0] / an) ** 4)) * (1 - man) * (P[:, 2] > 0.130)
+    o += la[:, None] * np.array([0, 0.0050 if enojo else 0.0034, -0.0042]) * (0.92 + 0.40 * np.clip((np.abs(P[:, 0]) - 0.006) / 0.014, 0, 1))[:, None] * risa                              # sube el labio de arriba y se aplana contra los dientes
+    lb = np.exp(-(((P[:, 1] - (1.6280 if enojo else 1.6318)) / 0.0080) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 2)) * man * (P[:, 2] > 0.135)
+    o += lb[:, None] * np.array([0, -0.0046 if enojo else -0.0034, -0.0014]) * risa                              # el de abajo baja y muestra los dientes de abajo
+    if enojo:                          # en los cuadros donde esta enojado de verdad (Weghorst 2022, clasico 2018, San Jose 2025) abre bien los ojos, muestra sobre todo los dientes de ABAJO y el labio de arriba casi no sube
         x, y = np.abs(P[:, 0]), P[:, 1]
         fr = _s((P[:, 2] - 0.118) / 0.022)
         cuad = np.exp(-((x / 0.0265) ** 6))                                                # boca cuadrada: sube y baja parejo hasta cerca de las comisuras
-        o[:, 1] += enojo * 0.0098 * np.exp(-(((y - 1.6350) / 0.0066) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
+        o[:, 1] += enojo * 0.0066 * np.exp(-(((y - 1.6350) / 0.0066) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
         o[:, 2] += enojo * -0.0012 * np.exp(-(((y - 1.6370) / 0.0050) ** 2)) * cuad * (1 - man) * fr
-        o[:, 1] -= enojo * 0.0102 * np.exp(-(((y - 1.6305) / 0.0072) ** 2)) * cuad * man * fr
+        o[:, 1] -= enojo * 0.0128 * np.exp(-(((y - 1.6305) / 0.0072) ** 2)) * cuad * man * fr
         o[:, 2] -= enojo * 0.0012 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
         for s, k in ((1, 1.05), (-1, 0.95)):                                                 # un lado tira mas que el otro
             d = lambda c, r: np.exp(-((np.linalg.norm(P - np.array([s * c[0], c[1], c[2]]), axis=1) / r) ** 2)) * k * enojo  # noqa: E731
@@ -304,7 +306,7 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     o[:, 0] += 0.05 * P[:, 0] * fino * risa
     e = E[zona[E].all(1)]                                                                  # se empareja entre vecinos: sin esto quedaban pellizcos en las comisuras. No cruza de un labio al otro
     n = np.maximum(np.bincount(e.ravel(), minlength=len(P)), 1)[:, None]
-    for _ in range(16 if enojo else 45):
+    for _ in range(16 if enojo else 30):
         q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
         o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
     return o[inv].astype(np.float32)

@@ -65,6 +65,13 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
             x = max(x, 0.85 * np.exp(-(((p[2] - (0.094 + (p[1] - 1.69) * 0.05)) / 0.0085) ** 2)))
         if 1.606 < p[1] < 1.626:                                  # a los costados de la mosca se ve la piel, como en sus fotos
             x *= 1 - 0.72 * np.exp(-0.5 * (((abs(p[0]) - 0.0175) / 0.0052) ** 2 + ((p[1] - 1.6175) / 0.0042) ** 2))
+        ax_ = abs(p[0])
+        labio_ = 1.6340 + 0.0078 * np.sqrt(max(1 - (ax_ / 0.0275) ** 2, 0))                      # borde de arriba del labio
+        if ax_ < 0.036 and labio_ < p[1] < 1.660:                 # bigote cerrado tambien en el medio: el modelo lo traia ralo debajo de la nariz
+            x = max(x, 0.95 * min((p[1] - labio_) / 0.0012, 1) * float(np.clip((1.6600 - ax_ * 0.18 - p[1]) / 0.0050, 0, 1)))
+        x = max(x, 0.92 * np.exp(-(((ax_ - 0.0365) / 0.0068) ** 2)) * float(np.clip((1.650 - p[1]) / 0.008, 0, 1)) * float(np.clip((p[1] - 1.596) / 0.008, 0, 1)) * (p[2] > 0.115))      # puente del bigote a la barba
+        if ax_ > 0.040 and p[1] < 1.655:                          # mandibula y mejilla baja: mas cerrada, el borde de arriba queda igual
+            x = x ** 0.65
         w[j] = x * borde_cuello(p)[0]
     vs = np.zeros(len(V))
     cu = np.zeros(len(V))
@@ -78,6 +85,8 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     P, n, _ = sembrar(V, F, N, w, cuantos, g)
     k0 = np.array([[q[1] for q in kd.find_n(p, 5)] for p in P])
     d = _n(D0[s][k0].mean(1))
+    bg = np.clip((0.034 - np.abs(P[:, 0])) / 0.004, 0, 1) * np.clip((P[:, 1] - 1.6370) / 0.002, 0, 1) * (P[:, 1] < 1.662)      # bigote: del medio para afuera y abajo
+    d = _n(d * (1 - bg[:, None]) + bg[:, None] * _n(np.stack([np.sign(P[:, 0]) * (0.25 + np.abs(P[:, 0]) / 0.034 * 0.75), np.full(len(P), -0.85), np.zeros(len(P))], -1)))
     L = np.median(L0[s][k0], 1)
     pat = (np.abs(P[:, 0]) > 0.060) & (P[:, 1] > 1.645)
     d[pat] = _n(np.array([0, -1.0, 0.12]) + g.normal(0, 0.12, (pat.sum(), 3)))
@@ -90,11 +99,11 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     y, ax = P[:, 1], np.abs(P[:, 0])
     s_ = lambda q: np.clip(q, 0, 1) ** 2 * (3 - 2 * np.clip(q, 0, 1))  # noqa: E731
     L = 0.0052 + 0.0026 * s_((1.665 - y) / 0.045)                                                       # mejilla corta, mandibula mas larga
-    L = L + 0.0052 * s_((1.622 - y) / 0.020) * s_((0.046 - ax) / 0.022) * s_((P[:, 2] - 0.105) / 0.03)       # menton
-    L = np.where(bigote, 0.0088, L) * np.where(pat, 0.95, 1.0)
+    L = L + 0.0078 * s_((1.622 - y) / 0.020) * s_((0.046 - ax) / 0.022) * s_((P[:, 2] - 0.105) / 0.03)       # menton
+    L = np.where(bigote, 0.0112, L) * np.where(pat, 0.95, 1.0)
     L = L * np.exp(g.normal(0, 0.24, len(P))) * np.where(g.random(len(P)) < 0.22, 0.5, 1.0) * largo      # uno de cada cinco esta creciendo
     L = L * (0.45 + 0.55 * borde_cuello(P, 0.013))                                                       # recortada cerca de la linea del cuello
-    L = np.clip(L, 0.0016, 0.0215)
+    L = np.clip(L, 0.0016, 0.0240)
     K = 9
     u = np.linspace(0, 1, K)
     sale = np.radians(np.where(g.random(len(P)) < 0.10, g.normal(58, 9, len(P)), g.normal(40, 11, len(P))).clip(12, 75))[:, None]      # grados que se levanta de la piel en la raiz; hacia la punta se acuesta
@@ -114,11 +123,14 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     r = np.clip(np.exp(g.normal(np.log(5.6e-5), 0.22, len(P))), 3.2e-5, 8.5e-5) * np.where(pat, 0.85, 1.0)
     # color: mezcla de tres pelos. En las fotos al sol los de la mejilla y la mandibula son dorados; bigote, mosca y abajo del menton, castaños oscuros
     mosca = (np.abs(P[:, 0]) < 0.014) & (P[:, 1] > 1.598) & (P[:, 1] < 1.622)
-    q = np.where(baja & (P[:, 2] < 0.150), 0.72, np.where(bigote | mosca, 0.66, np.where(pat, 0.60, 0.46)))
+    # por zona, segun sus fotos de 2024 y 2025 (la barba larga; en las del Mundial 2026 la lleva casi al ras): menton y abajo casi negros, mejilla y costados de la boca cobrizos
+    men = s_((0.034 - ax) / 0.016) * s_((1.612 - y) / 0.012)
+    q = np.where(bigote, 0.60, np.where(mosca, 0.52, np.where(pat, 0.52, 0.34)))
+    q = q + (0.80 - q) * np.maximum(men, 0.85 * s_((1.600 - y) / 0.012) * (P[:, 2] < 0.150))
     z = g.random(len(P))
     osc, cana = z < q, z > 0.985
     mel = np.where(osc, g.normal(0.74, 0.07, len(P)), g.normal(0.47, 0.09, len(P)))
-    roj = np.where(osc, 0.34, 0.50)
+    roj = np.where(osc, 0.36, 0.54) - 0.10 * men
     mel, roj = np.where(cana, 0.08, mel), np.where(cana, 0.3, roj)
     return X.astype(np.float32), r.astype(np.float32), mel.clip(0.05, 0.9).astype(np.float32), roj.astype(np.float32), sombra
 

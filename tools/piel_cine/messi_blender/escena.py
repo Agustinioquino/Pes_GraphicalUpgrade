@@ -42,6 +42,7 @@ TOMAS = {
     "sonrisa": dict(mira=(0.015, 1.672, 0.07), giro=20, alto=-1, ancho=0.46, sol=(-24, 30), expo=1.1, luz="orlando_stadium"),
     "dientes": dict(mira=(0.004, 1.632, 0.155), giro=12, alto=-3, ancho=0.125, sol=(-20, 22), expo=1.05, luz="orlando_stadium"),
     "enojo": dict(mira=(0.008, 1.664, 0.09), giro=16, alto=1, ancho=0.40, sol=(-26, 30), expo=1.1, luz="orlando_stadium"),          # con boca=enojo
+    "ceno": dict(mira=(0.010, 1.672, 0.09), giro=14, alto=0, ancho=0.40, sol=(-28, 34), expo=1.1, luz="orlando_stadium"),          # con cara=ceno
     "nariz": dict(mira=(0.004, 1.676, 0.165), giro=20, alto=-2, ancho=0.105, sol=(-30, 50), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
     "nariz_abajo": dict(mira=(0.002, 1.668, 0.168), giro=24, alto=-38, ancho=0.085, sol=(-30, 30), expo=1.3, luz="orlando_stadium"),
     # luz de estudio y encuadre de los escaneos de jugadores que paso Agustin (24/12 18:30), para comparar lado a lado: fondo gris 0.023, principal grande de frente, dos contraluces
@@ -61,13 +62,19 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
 
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
-    gc.PARPADO = f("parpado", 0.34 if A.get("boca") == "enojo" else 0.55)      # enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
+    CENO = A.get("cara") == "ceno"
+    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else 0.55))      # enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
-    CE = f("ceno", 1.25 if ENOJO else 0.36)
+    CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.36)))
     if ENOJO:                                 # mira a la camara, cuello tenso
-        for k_, x_ in (("mira_x", "13"), ("mira_y", "-1"), ("cuello", "0.9"), ("abre", "0"), ("risa", "0")):
+        for k_, x_ in (("mira_x", "13"), ("mira_y", "-1"), ("cuello", "1.25"), ("abre", "0"), ("risa", "0")):
             A.setdefault(k_, x_)
+    if CENO:
+        for k_, x_ in (("mira_x", "10"), ("mira_y", "-1"), ("cuello", "0.8")):
+            A.setdefault(k_, x_)
+    V_NEUTRA = v1 + gc.campo(v1, f("cuello", 0.55), 0.0, 0.0)          # cara sin gesto, para la vista de tension
     v1 = v1 + gc.campo(v1, f("cuello", 0.55), f("gesto", 1.0), CE)
+    GESTO = v1 - V_NEUTRA
     Z["piel_N"] = gc.normales(v0, Z["piel_F"], v1, Z["piel_N"])
     Z["piel_V"] = v1
     for n in ("barba", "nuca", "ceja", "pestana", "pelusa"):         # cada pelo entero se mueve con su raiz
@@ -78,6 +85,7 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clima as cl  # noqa: E402
 
+PIEL_ANTES = Z["piel_V"].copy()
 if f("oreja", 1.0) > 0:
     import oreja
 
@@ -87,6 +95,25 @@ import nariz  # noqa: E402
 POROS_NARIZ = np.zeros(len(Z["piel_V"]), np.float32)
 if f("nariz", 1.0) > 0:
     Z["piel_V"], Z["piel_N"], POROS_NARIZ = nariz.relieve(Z["piel_V"], Z["piel_F"], Z["piel_N"], f("nariz", 1.0))
+co_ = Z["piel_V"] - PIEL_ANTES                      # la pelusa y la nuca siguen a la oreja y a la nariz esculpidas: si no quedaban flotando 3 mm afuera, como una linea clara detras de la oreja
+mv_ = np.flatnonzero(np.linalg.norm(co_, axis=1) > 1e-4)
+if len(mv_):
+    from mathutils.kdtree import KDTree
+
+    c_ = np.round(PIEL_ANTES[mv_].min(0) - 0.004, 4), np.round(PIEL_ANTES[mv_].max(0) + 0.004, 4)
+    ce_ = np.flatnonzero((PIEL_ANTES > c_[0]).all(1) & (PIEL_ANTES < c_[1]).all(1))
+    kd_ = KDTree(len(ce_))
+    for i_ in ce_:
+        kd_.insert(PIEL_ANTES[i_], int(i_))
+    kd_.balance()
+    for n in ("pelusa", "nuca"):
+        x_ = Z[n + "_X"].copy()
+        for i_ in np.flatnonzero((x_[:, 0] > c_[0]).all(1) & (x_[:, 0] < c_[1]).all(1)):
+            q_ = kd_.find_n(x_[i_, 0], 3)
+            w_ = np.array([1 / (h[2] + 2e-4) for h in q_])
+            if q_[0][2] < 0.004:
+                x_[i_] += (co_[[h[1] for h in q_]] * (w_ / w_.sum())[:, None]).sum(0).astype(np.float32)
+        Z[n + "_X"] = x_
 
 CLIMA = A.get("clima", "")
 Z["pestana_X"], Z["pestana_R"] = cl.pestanas(Z["pestana_X"], Z["pestana_R"])
@@ -113,7 +140,7 @@ if V4:
 
     Xb = Z["barba_X"]
     ralear("barba", 0.22, 0.90, 0.60)          # de la barba vieja queda solo el pelito corto del fondo
-    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"], SOMBRA = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 150.0), f("barba_largo", 1.22))
+    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"], SOMBRA = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 165.0), f("barba_largo", 1.22))
     Z["ceja_X"], Z["ceja_R"], Z["ceja_M"], SOMBRA_CEJA, UV_CEJA = pr.cejas(Z["piel_V"], Z["piel_F"], Z["piel_N"], Z["ceja_X"])
     print("barba nueva: %d pelos, largo medio %.1f mm" % (len(Z["barba2_X"]), 1000 * np.linalg.norm(np.diff(Z["barba2_X"], axis=1), axis=2).sum(1).mean()))
     Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
@@ -459,9 +486,9 @@ def piel():
     if os.path.exists(os.path.join(D, "arrugas.png")):      # lineas de la cara y del cuello puestas mirando las fotos reales: arrugas.py (0.5 = nada, 1 = 1 mm)
         ar = imagen(t, "arrugas.png")
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 2e-3 * f("arrugas", 1.0)))
-    if A.get("boca") == "enojo":
+    if A.get("boca") == "enojo" or A.get("cara") == "ceno":
         ar = imagen(t, os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_enojo.png"))
-        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_enojo", 0.75)))
+        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_enojo", 0.75 if A.get("boca") == "enojo" else 0.55)))
     ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
     poner(ru, Scale=5200.0, Detail=3.0)
     L(tc.outputs["Object"], ru.inputs["Vector"])
@@ -969,9 +996,9 @@ if A.get("boca"):
     import dientes as di
     from mathutils.kdtree import KDTree
 
-    ABRE = f("abre", 3.2)
+    ABRE = f("abre", 2.4)
     v0 = gc.boca_sana(dict(np.load(os.path.join(D, "messi.npz")))["piel_V"], Z["piel_F"])
-    dv = di.sonrisa(v0, Z["piel_F"], ABRE, f("risa", 1.45), ENOJO)
+    dv = di.sonrisa(v0, Z["piel_F"], ABRE, f("risa", 1.75), ENOJO)
     kd_ = KDTree(len(dv))
     for i_, q_ in enumerate(Z["piel_V"]):
         kd_.insert(q_, i_)
@@ -980,6 +1007,7 @@ if A.get("boca"):
         if n + "_X" in Z:
             k_ = np.array([[q_[1] for q_ in kd_.find_n(x_, 3)] for x_ in Z[n + "_X"][:, 0]])
             Z[n + "_X"] = Z[n + "_X"] + dv[k_].mean(1)[:, None]
+    GESTO = GESTO + dv
     v1 = Z["piel_V"] + dv
     Z["piel_N"] = gc.normales(Z["piel_V"], Z["piel_F"], v1, Z["piel_N"])
     Z["piel_V"] = v1
@@ -1208,6 +1236,68 @@ def medir_cielo():
 MUNDO, FOCOS = sc.world, []
 
 
+def vista_tecnica(modo):
+    """vistas para revisar (Agustin 24/12 18:59: "podrias agregar vistas de tension. normales y sombras"). normales = relieve con poros y arrugas, visto desde la camara; sombras = todo del
+    mismo gris, queda solo la luz; tension = cuanto cambia la superficie contra la cara sin gesto: rojo se estira, azul se junta, gris no cambia"""
+    e = np.concatenate([Z["piel_F"][:, [0, 1]], Z["piel_F"][:, [1, 2]], Z["piel_F"][:, [2, 0]]])
+    F_ = Z["piel_F"]
+    ar = lambda P: np.linalg.norm(np.cross(P[F_[:, 1]] - P[F_[:, 0]], P[F_[:, 2]] - P[F_[:, 0]]), axis=1)  # noqa: E731
+    a0, a1 = np.zeros(len(Z["piel_V"])), np.zeros(len(Z["piel_V"]))
+    base = Z["piel_V"] - GESTO
+    for k in range(3):
+        np.add.at(a0, F_[:, k], ar(base.astype(np.float64)))
+        np.add.at(a1, F_[:, k], ar(Z["piel_V"].astype(np.float64)))
+    te = np.log2(np.maximum(a1, 1e-12) / np.maximum(a0, 1e-12)).clip(-1, 1)
+    n_ = np.maximum(np.bincount(e.ravel(), minlength=len(te)), 1)
+    for _ in range(4):
+        te = 0.5 * te + 0.5 * (np.bincount(e[:, 0], te[e[:, 1]], len(te)) + np.bincount(e[:, 1], te[e[:, 0]], len(te))) / n_
+    print("tension: se estira hasta %.0f %%, se junta hasta %.0f %%" % (100 * (2 ** np.percentile(te, 99.8) - 1), 100 * (1 - 2 ** np.percentile(te, 0.2))))
+    ob.data.attributes.new("tension", "FLOAT", "POINT").data.foreach_set("value", te.astype(np.float32))
+    for m in bpy.data.materials:
+        if not m.use_nodes:
+            continue
+        t = m.node_tree
+        p = next((n for n in t.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        o = next((n for n in t.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if o is None:
+            continue
+        nr = p.inputs["Normal"].links[0].from_socket if p is not None and p.inputs["Normal"].links else None
+        pelo_ = any(n.type == "BSDF_HAIR_PRINCIPLED" for n in t.nodes)
+        if modo == "sombras":
+            b = nodo(t, "ShaderNodeBsdfDiffuse")
+            b.inputs[0].default_value = (0.42, 0.42, 0.42, 1) if not pelo_ else (0.30, 0.30, 0.30, 1)
+            if nr:
+                t.links.new(nr, b.inputs["Normal"])
+            t.links.new(b.outputs[0], o.inputs[0])
+            continue
+        ge = nodo(t, "ShaderNodeNewGeometry")
+        vt = nodo(t, "ShaderNodeVectorTransform", vector_type="NORMAL", convert_from="WORLD", convert_to="CAMERA")
+        t.links.new(nr or ge.outputs["Normal"], vt.inputs[0])
+        em = nodo(t, "ShaderNodeEmission")
+        if modo == "normales":
+            ma = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY_ADD")
+            ma.inputs[1].default_value, ma.inputs[2].default_value = (0.5, 0.5, -0.5), (0.5, 0.5, 0.5)
+            t.links.new(vt.outputs[0], ma.inputs[0])
+            t.links.new(ma.outputs[0], em.inputs[0])
+        else:
+            sx = nodo(t, "ShaderNodeSeparateXYZ")
+            t.links.new(vt.outputs[0], sx.inputs[0])
+            luz_ = cuenta(t, "MULTIPLY_ADD", sx.outputs[2], -0.75, 0.25, tope=True)
+            cr = nodo(t, "ShaderNodeValToRGB")
+            el = cr.color_ramp.elements
+            pa_ = ((0.0, (0.01, 0.05, 0.75)), (0.28, (0.05, 0.40, 0.95)), (0.5, (0.42, 0.42, 0.42)), (0.72, (0.98, 0.42, 0.04)), (1.0, (0.80, 0.01, 0.01)))
+            for k, (po_, co) in enumerate(pa_):
+                q = el[0] if k == 0 else (el[1] if k == 1 else el.new(po_))
+                q.position, q.color = po_, co + (1,)
+            t.links.new(cuenta(t, "MULTIPLY_ADD", _atributo(t, "tension").outputs["Fac"], 0.5 / 0.45, 0.5, tope=True), cr.inputs[0])
+            mx = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+            mx.inputs[0].default_value = 1.0
+            t.links.new(cr.outputs[0], mx.inputs[6])
+            t.links.new(luz_, mx.inputs[7])
+            t.links.new(mx.outputs[2], em.inputs[0])
+        t.links.new(em.outputs[0], o.inputs[0])
+
+
 def estudio(lista, mi):
     """focos cuadrados: (giro, alto, distancia, lado, vatios). El fondo que ve la camara es gris liso y casi no alumbra"""
     w = bpy.data.worlds.get("estudio") or bpy.data.worlds.new("estudio")
@@ -1232,6 +1322,8 @@ def estudio(lista, mi):
         FOCOS.append(o)
 
 
+if A.get("vista"):
+    vista_tecnica(A["vista"])
 print("escena lista en %.1f s" % (time.time() - t0))
 for nom in A.get("tomas", "retrato").split(","):
     T = TOMAS[nom]
@@ -1311,7 +1403,10 @@ for nom in A.get("tomas", "retrato").split(","):
         sc.view_settings.white_balance_tint = 10
     except (TypeError, AttributeError) as x:
         print("revelado:", x)
-    sc.render.filepath = os.path.join(S, "%s%s.png" % (nom, A.get("sufijo", "")))
+    if A.get("vista") in ("normales", "tension"):          # sin revelado: el color es un dato
+        sc.view_settings.view_transform, sc.view_settings.look, sc.view_settings.exposure = "Standard", "None", 0.0
+        sc.view_settings.use_white_balance = False
+    sc.render.filepath = os.path.join(S, "%s%s%s.png" % (nom, "_" + A["vista"] if A.get("vista") else "", A.get("sufijo", "")))
     t1 = time.time()
     bpy.ops.render.render(write_still=True)
     print("TOMA %s %dx%d %d muestras: %.1f s -> %s" % (nom, AN, sc.render.resolution_y, MU, time.time() - t1, sc.render.filepath))
