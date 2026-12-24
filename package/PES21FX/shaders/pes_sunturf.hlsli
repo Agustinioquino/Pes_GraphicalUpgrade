@@ -10,7 +10,26 @@
 //      la cancha (w313 - 1 = cuanto). Las hojas 3D tienen normales casi horizontales: con el sol a 39 grados recibian la mitad que
 //      el suelo y la cancha al sol quedaba a 0.64x de Ver original (cancha 9, 03/11). 1 = como antes. pass upNL = N cancha . L
 // (04/11) z330 / w330: translucidez a contraluz (PESTurfTransmit), fuerza y cuanto queda de lejos
-// Se incluye despues de declarar IniParams (lee la fila 111 para la altura del sol).
+// Se incluye despues de declarar IniParams (lee la fila 629 / 111 para la altura del sol).
+
+// (24/12, Agustin: "visto desde arriba en algunos angulos el pasto se ve rojo") EJES DEL MUNDO EN LA VISTA para las 5 pasadas del sol. Aca m_view
+// es camara -> mundo (la decompilacion de PluginSunlight::vf8 y la de643 original: x del mundo = dot(p, _m00_m10_m20_m30)), asi que el eje i del
+// mundo es la COLUMNA i. Se leian las filas: al bajar la camara la altura del sol salia entre 0 y 85 grados segun el rumbo (con el sol a 40) y cerca
+// de 0 la atmosfera (x121) lo pintaba rojo; ademas el N.L de la cancha bajaba y el pasto quedaba apagado. La composicion ya estaba bien desde el
+// 13/12 (fila 628). x628 = 1: como antes, en las dos
+float3 PesLuzEje(float4x4 M, int i)
+{
+  float3 f = i == 0 ? float3(M._m00, M._m01, M._m02) : (i == 1 ? float3(M._m10, M._m11, M._m12) : float3(M._m20, M._m21, M._m22));
+  float3 c = i == 0 ? float3(M._m00, M._m10, M._m20) : (i == 1 ? float3(M._m01, M._m11, M._m21) : float3(M._m02, M._m12, M._m22));
+  return IniParams.Load(int2(628, 0)).x > 0.5 ? f : c;
+}
+// sol en el mundo: la fila 629 (cuenta real); la 111 se corria con la camara
+float PesLuzSolAlto()
+{
+  float4 R = IniParams.Load(int2(629, 0)), W = IniParams.Load(int2(111, 0));
+  if (IniParams.Load(int2(628, 0)).x < 0.5 && dot(R.xyz, R.xyz) > 0.5) return R.y;
+  return dot(W.xyz, W.xyz) > 0.5 ? W.y : 1.0;
+}
 
 // (04/11) el sol del CIELO en vista para el pasto. En repeticiones y cortes el motor gira la luz con la camara (rumbo = cielo + 2 x
 // (camara + 90), hasta 113 grados en el log del 04/11) y el brillo de las hojas, el contraluz y la sombra entre hojas la seguian (Agustin:
@@ -18,7 +37,7 @@
 // matriz de la escena (las mismas cuentas que la sombra de las nubes). La sombra del shadow map sigue siendo la del motor
 float3 PESTurfSunView(float3 Lv, float4x4 Mv)
 {
-  float3 vX = float3(Mv._m00, Mv._m01, Mv._m02), vY = float3(Mv._m10, Mv._m11, Mv._m12), vZ = float3(Mv._m20, Mv._m21, Mv._m22);
+  float3 vX = PesLuzEje(Mv, 0), vY = PesLuzEje(Mv, 1), vZ = PesLuzEje(Mv, 2);
   float3 Lw = normalize(float3(dot(Lv, vX), dot(Lv, vY), dot(Lv, vZ)));
   float3 Sw = PESSunStable(Lw);
   return normalize(Sw.x * vX + Sw.y * vY + Sw.z * vZ);
@@ -33,8 +52,7 @@ float3 PESTurfDiffuse(float3 sunC, float rawNdotL, float wrapD, float4 PG, float
   // mide con la N.L propia de la hoja: antes se restaba la directa ya mezclada con el manto (w313 1.7) y la translucidez quedaba en ~0
   float through = max(saturate(wrapD) - saturate(rawNdotL), 0.0);
   float3 leaf = lerp(float3(1.0, 1.0, 1.0), float3(1.0, 0.96, 0.72), saturate(PG.y) * saturate((trans - 0.15) / 0.25));   // (27/10) la mitad: el pasto al sol salia lima
-  float4 SW = IniParams.Load(int2(111, 0));
-  float sunUp = dot(SW.xyz, SW.xyz) > 0.5 ? SW.y : 1.0;
+  float sunUp = PesLuzSolAlto();
   float low = 1.0 - smoothstep(0.17, 0.42, sunUp);   // (27/10) solo con el sol bajo de verdad: de ~10 a ~25 grados
   float3 warm = lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.0, 0.84), saturate(PG.z) * low);
   return (dirD + through * leaf) * sunC * warm;
@@ -56,7 +74,7 @@ float3 PESTurfDiffuse2(float3 sunC, float rawNdotL, float wrapD, float4 PG, floa
   float kBl = saturate(IniParams.Load(int2(496, 0)).x) * saturate((1.0 - abs(nUpS)) * 2.0);   // 0 en el suelo y en las tarjetas planas
   if (kBl < 0.001) return o;
   float3 leaf = lerp(float3(1.0, 1.0, 1.0), float3(1.0, 0.96, 0.72), saturate(PG.y) * saturate((trans - 0.15) / 0.25));   // = PESTurfDiffuse
-  float4 SW = IniParams.Load(int2(111, 0)); float sunUp = dot(SW.xyz, SW.xyz) > 0.5 ? SW.y : 1.0;
+  float sunUp = PesLuzSolAlto();
   float3 warm = lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.0, 0.84), saturate(PG.z) * (1.0 - smoothstep(0.17, 0.42, sunUp)));   // = PESTurfDiffuse
   float uL = dot(upU, L);                                                      // = upNL
   float3 Vh = V - upU * dot(V, upU); Vh *= rsqrt(max(dot(Vh, Vh), 1e-8));     // hacia el ojo, en el plano de la cancha
