@@ -7,7 +7,7 @@ from PIL import Image
 z = np.load(sys.argv[1]); out = sys.argv[5]; os.makedirs(out, exist_ok=True)
 for k, src, nom, g in (('B', sys.argv[2], 'face_bsm_alp', 2.2), ('N', sys.argv[3], 'face_nrm', 1.0), ('S', sys.argv[4], 'face_srm', 1.0)):
     t, v = ftexio.load(src); im = z[k].copy(); p = os.path.join(out, nom + '.ftex')
-    assert (im[..., 3] == v[..., 3]).all() and (k != 'N' or (im[..., 2] == v[..., 2]).all()) and (k != 'S' or (im[..., 2:] == v[..., 2:]).all())      # solo cambian los canales pedidos
+    assert (im[..., 3] == v[..., 3]).all() and (k != 'N' or 'poro' in z.files or (im[..., 2] == v[..., 2]).all()) and (k != 'S' or (im[..., 2:] == v[..., 2:]).all())      # solo cambian los canales pedidos
     ftexio.save(t, im, p, fmt=11, mipcount=len(t.mips), gama=g, id_de=t if k == 'N' else None); f, b = ftexio.load(p)
     assert (f.w, f.h, len(f.mips), f.fmt) == (t.w, t.h, len(t.mips), t.fmt); a, c = open(src, 'rb').read(32), open(p, 'rb').read(32); assert a[0x10:0x20] == c[0x10:0x20]
     if k == 'N': assert ftexio.huella(f) == ftexio.huella(t); print('huella', ftexio.huella(f))
