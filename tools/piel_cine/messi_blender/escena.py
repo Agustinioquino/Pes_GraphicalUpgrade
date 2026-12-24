@@ -133,6 +133,23 @@ def piel_brazo():
     return m
 
 
+def borde_parpado(ob):
+    """marca (atributo borde, 0 a 1) la piel pegada al borde del parpado: ahi es fina, rosada y humeda; con el color de la cara quedaba una franja blanca"""
+    from mathutils.kdtree import KDTree
+    q = Z["lagrima_V"]
+    k = KDTree(len(q))
+    for i, v in enumerate(q):
+        k.insert(v, i)
+    k.balance()
+    V = Z["piel_V"]
+    d = np.ones(len(V), np.float32)
+    lo, hi = q.min(0) - 0.004, q.max(0) + 0.004
+    for i in np.flatnonzero(((V > lo) & (V < hi)).all(1)):
+        d[i] = k.find(V[i])[2]
+    a = ob.data.attributes.new("borde", "FLOAT", "POINT")
+    a.data.foreach_set("value", np.clip(1 - (d - 0.0006) / 0.0014, 0, 1).astype(np.float32))
+
+
 def separar(t, c):
     n = t.nodes.new("ShaderNodeSeparateColor")
     t.links.new(c, n.inputs[0])
@@ -172,7 +189,13 @@ def piel():
     hs = nodo(t, "ShaderNodeHueSaturation")
     poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
     L(col.outputs[0], hs.inputs["Color"])
-    L(hs.outputs[0], p.inputs["Base Color"])
+    at = nodo(t, "ShaderNodeAttribute")
+    at.attribute_name = "borde"
+    ro_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+    L(at.outputs["Fac"], ro_.inputs[0])
+    L(hs.outputs[0], ro_.inputs[6])
+    ro_.inputs[7].default_value = (0.72, 0.42, 0.38, 1)
+    L(ro_.outputs[2], p.inputs["Base Color"])
     # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 1.6 = ~6 mm en rojo (con 2.2 la oreja a contraluz queda naranja):
     # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
     poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 1.6), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
@@ -195,7 +218,7 @@ def piel():
     h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ru.outputs[0], 0.5), 8e-6))
     nm = nodo(t, "ShaderNodeNormalMap")
     nm.uv_map = "UVMap"
-    nm.inputs["Strength"].default_value = f("relieve", 0.75)
+    nm.inputs["Strength"].default_value = f("relieve", 0.45)
     rel = imagen(t, "cara_normal.png")
     esquinas(rel.image, False)
     L(rel.outputs[0], nm.inputs["Color"])
@@ -417,7 +440,13 @@ def ropa():
     poner(bu, Strength=1.0, Distance=0.00035)
     L(x.outputs[0], bu.inputs["Height"])
     L(bu.outputs[0], p.inputs["Normal"])
-    L(p.outputs[0], o.inputs[0])
+    tl = nodo(t, "ShaderNodeBsdfTranslucent")
+    L(im.outputs[0], tl.inputs["Color"])
+    mt = nodo(t, "ShaderNodeMixShader")
+    mt.inputs[0].default_value = f("tela_luz", 0.22)
+    L(p.outputs[0], mt.inputs[1])
+    L(tl.outputs[0], mt.inputs[2])
+    L(mt.outputs[0], o.inputs[0])
     sim = os.path.join(D, "ropa_sim.npz")
     if os.path.exists(sim) and A.get("ropa", "sim") != "quieta":
         z = np.load(sim)
@@ -536,15 +565,16 @@ def placa():
 t0 = time.time()
 sc.render.engine = "CYCLES"
 placa()
-malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
+ob = malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
+borde_parpado(ob)
 malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], agua())
 ojos()
 lagrimal()
 if A.get("pelo", "1") == "1":
     pelo("pelo", f("mel_pelo", 0.82), f("rojo", 0.14))
     pelo("nuca", f("mel_pelo", 0.82), f("rojo", 0.14))
-    pelo("barba", f("mel_barba", 0.70), 0.45, rug=0.32, var=0.35)
-    pelo("ceja", 0.78, 0.32, rug=0.35, var=0.25)
+    pelo("barba", f("mel_barba", 0.80), f("rojo_barba", 0.20), rug=0.32, var=0.35)
+    pelo("ceja", 0.90, 0.10, rug=0.35, var=0.25)
     pelo("pestana", 0.95, 0.30, afina=0.85)
     pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)
 malla("brazos", Z["brazo_V"], Z["brazo_F"], Z["brazo_U"], Z["brazo_N"], piel_brazo())
@@ -616,7 +646,7 @@ for nom in A.get("tomas", "retrato").split(","):
     sky.sun_rotation = math.atan2(d.x, d.y)
     fondo.inputs[1].default_value = 1.0
     e = medir_cielo()
-    fondo.inputs[1].default_value = f("cielo", 0.20) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
+    fondo.inputs[1].default_value = f("cielo", 0.28) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
     print("cielo sin ajustar", e, "-> fuerza", fondo.inputs[1].default_value)
     dist = f("dist", 7.0)
     mi = np.array(T["mira"])
