@@ -1,3 +1,4 @@
+#include "pes_luzeje.hlsli"
 // PES21 (23/11 ru34vc) SOMBRAS DE CONTACTO v3 (x526 = 1; usa la fila 52 como la v2: x fuerza, y largo m, z suavidad, w on)
 // Agustin 23/11: "las sombras de contacto estan mal". La v2 (17/10) marchaba 12 pasos con t^2 en METROS: en un primer plano un rayo de
 // 35 cm cubre cientos de pixeles y los pasos quedan separados 30-40 px (se saltea dedos, pelo, el borde de la camiseta: sombra cortada
@@ -203,7 +204,7 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   // hojas (hasta 30 cm sobre la cancha); lo que esta mas arriba tapa. Fila vacia = prendido, w555 = 0 o y555 = 0 = como antes
   float4 C55 = IniParams.Load(int2(555,0));
   bool clipOcc = turfSkip && (all(C55 == 0.0) || (C55.w > 0.5 && C55.y > 0.5));
-  float3 upC = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+  float3 upC = normalize(PesLuzEje(g_psScene.m_view, 1));
   if (dot(upC, Lc) < 0.0) upC = -upC;                                   // como el resto: la luz siempre arriba
   float3 Pv = float3((sC - cco) * pp.xy * zC, zC);
   float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA);

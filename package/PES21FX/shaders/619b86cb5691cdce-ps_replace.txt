@@ -2982,6 +2982,7 @@ void main(
   // VERDE SIEMPRE VERDE: la luz no vuelve marron ni rojo al pasto: el rojo del color final (luz por albedo mas brillo) queda como mucho en
   // 0.92 del verde, o en el del propio albedo x1.08 (la punta seca, la tierra gastada y el color elegido x456 quedan como son: solo se saca
   // lo que agrega la luz calida). El azul como mucho 0.95 del verde; mismo brillo. Lo casi blanco (cal, rocio, chispas) no se toca. 0 = como antes
+  float pesRgLit = max(r0.x, 0.0) / max(r0.y, 1e-6);   // (23/12 noche) vista w107 = 11: rojo / verde del pasto con la luz puesta, antes de y512
   {
     float kG = saturate(P512.y);
     if (cmpOn && kG > 0.001 && tyC == 3) {
@@ -3368,6 +3369,27 @@ void main(
       float elev = saturate(abs(dot(Ld, upV)));
       float2 b = v0.xy - float2(C.x - R, C.y + R * 1.25);
       if (b.y > 0 && b.y < 6.0 && b.x > 0 && b.x < 2.0 * R) o0.xyz = (b.x < 2.0 * R * elev) ? float3(1.0, 0.6, 0.1) : float3(0.25, 0.25, 0.25);
+    } }
+  // (23/12 noche, Agustin: "podes aprovechar las vistas debugs de pasto mejorarlas y hacer que se vean en movimiento") VISTAS DEL PASTO (w107)
+  // SIN LUZ ENCIMA: las hojas y la base escriben la vista en el albedo; antes pasaba por el sol, la sombra, la bruma y el rebote y los colores
+  // no se podian leer (menos en movimiento). Ahora se muestra el albedo tal cual en el pasto y el resto de la imagen queda en gris oscuro.
+  // 11 = DE DONDE SALE EL ROJO (rojo / verde > 0.95): ROJO = el color propio de la hoja o del suelo; MAGENTA = la luz; AMARILLO = la bruma o la
+  // luz volumetrica, que van despues del limite y512; verde oscuro = pasto sin rojo
+  { int v107 = (int)(IniParams.Load(int2(107,0)).w + 0.5);
+    if (v107 >= 1 && v107 <= 12) {
+      float g107 = 0.02 + 0.10 * saturate(dot(max(o0.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)));
+      if (tyC != 3) o0.xyz = g107.xxx;
+      else if (v107 == 11) {
+        const float lim = 0.95;
+        float rA = pesAlbG.r / max(pesAlbG.g, 1e-4), rF = max(o0.x, 0.0) / max(o0.y, 1e-6);
+        float mn = min(pesAlbG.r, min(pesAlbG.g, pesAlbG.b)), mx = max(pesAlbG.r, max(pesAlbG.g, pesAlbG.b));
+        if (mn > 0.72 * mx) o0.xyz = 0.30;   // cal: blanca o gris, no cuenta
+        else if (rA > lim) o0.xyz = float3(0.95, 0.08, 0.08);
+        else if (pesRgLit > lim) o0.xyz = float3(1.0, 0.0, 1.0);
+        else if (rF > lim) o0.xyz = float3(1.0, 0.90, 0.10);
+        else o0.xyz = float3(0.02, 0.22, 0.04);
+      }
+      else o0.xyz = pesAlbG;
     } }
   // (14/12) w12 = -3 ya no dibuja los bits de m_shadowMapResolutions: los numeros los escribe la DLL en texto (debugvista.cpp)
   PESVistaMotor(o0, v0.xy, 0.01);   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429); va ultima para ganarle a las otras vistas de prueba
