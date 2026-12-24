@@ -102,7 +102,7 @@ struct Leg {
     Golpe gol[4];
     bool ok;
 };
-struct St { Leg leg[2]; Pt cad; float piso; bool pisoOk; };
+struct St { Leg leg[2]; Pt cad; float piso; bool pisoOk; float hm, fr[2][NM]; };   // hm = tiempo de juego entre imagenes (suavizado; 0 = recien empieza), fr = freno del rebote
 inline void Reset(St& s) { memset(&s, 0, sizeof s); }
 
 struct In {
@@ -111,6 +111,7 @@ struct In {
     float nodeY;             // altura del personaje en el mundo (m): el piso se busca en el mundo
     float aChar[3], vChar[3];// aceleracion y velocidad del personaje llevadas al espacio del modelo (m/s2, m/s)
     float grasa;             // -1 .. +1 (0 = el futbolista de siempre)
+    bool sinFreno;           // true = rebote entero tambien con el juego lento (para comparar)
 };
 struct Out {
     float act[2][NM];        // activacion 0..~1.15 de cada musculo
@@ -119,6 +120,7 @@ struct Out {
     float jgo[2][NM][3];     // golpe de la pisada (m, espacio del modelo)
     float eje[2][NM][3];     // eje del hueso de cada masa (a lo largo), espacio del modelo
     float ef[2], reposo[2], ap[2];   // esfuerzo de la pierna 0..1, reposo 0..1, parte del peso del cuerpo que carga
+    float fr[2];             // freno del rebote por juego lento, promedio de los 16 (1 = entero, 0 = quieto)
     float cad[2], rod[2], tob[2];    // momentos (Nm): + extender cadera, + extender rodilla, + empujar con la punta
 };
 
@@ -129,7 +131,11 @@ static const struct { int hu; float p[3]; } kZona[3] = { { 1, { 0.141f, 0.515f, 
 // aceleraciones ni golpes y la carne se apaga suave (la animacion al reves no es fisica).
 inline void Step(St& s, const In& in, float h, bool rev, Out& o) {
     memset(&o, 0, sizeof o);
-    h = std::clamp(h, 1.0f / 480.0f, 0.1f);
+    h = std::clamp(h, 1.0f / 480.0f, 0.25f);   // (24/12) antes 0.1: con menos de 10 imagenes por segundo se perdia tiempo y la velocidad salia mas alta que la real
+    // (24/12, Agustin: "veo que las piernas se mueven pero a saltos") la carne oscila de 5 a 20 veces por segundo; con 6 a 15 imagenes por segundo
+    // entre una y otra pasa medio ciclo o mas y el rebote se ve como un salto. Segun cuantos ciclos de CADA musculo entran en una imagen: entero
+    // hasta 0.20, nada desde 0.45. h es tiempo del juego: en camara lenta entra poco tiempo por imagen y el rebote queda entero
+    const bool fr0 = s.hm <= 0.0f; const float kfr = fr0 ? 1.0f : Kf(h, 0.3f); s.hm += (h - s.hm) * kfr;
     const float gr = std::clamp(in.grasa, -1.0f, 1.0f);
     float jC[2][3], jR[2][3], jT[2][3], fw[2][3], eM[2][3], eP[2][3], vM[2][3], vP[2][3];
     // corte de animacion: una articulacion a mas de 15 m/s
@@ -252,7 +258,7 @@ inline void Step(St& s, const In& in, float h, bool rev, Out& o) {
                     L.altoT[z] = 0.0f; } }
             L.alto[z] = al; }
         // carne: 16 masas con resorte (pasos de 1/480 s como el visor) + el resorte del golpe
-        const int n = (std::min)(48, (std::max)(1, (int)ceilf(h * 480.0f))); const float hs = h / (float)n;
+        const int n = (std::min)(120, (std::max)(1, (int)ceilf(h * 480.0f))); const float hs = h / (float)n;
         if (rev) { const float kd = expf(-h / 0.12f); for (int k = 0; k < NM; k++) for (int c = 0; c < 3; c++) { L.x[k][c] *= kd; L.xv[k][c] *= kd; L.gx[k][c] *= kd; L.gv[k][c] *= kd; } for (auto& g : L.gol) g.vivo = false; }
         else {
             float W[NM], zt[NM], A[NM][3], fg[NM][3];
@@ -277,10 +283,14 @@ inline void Step(St& s, const In& in, float h, bool rev, Out& o) {
             for (int k = 0; k < NM; k++) { const float Wg = 6.2831853f * kMasa[k].hz * 0.92f;
                 for (int it = 0; it < n; it++) for (int c = 0; c < 3; c++) { L.gv[k][c] += hs * (-Wg * Wg * L.gx[k][c] - 2.0f * 0.15f * Wg * L.gv[k][c]); L.gx[k][c] += hs * L.gv[k][c]; } }
         }
+        o.fr[sd] = 0.0f;
         for (int k = 0; k < NM; k++) { const float* ax = kMasa[k].hu ? vP[sd] : vM[sd]; const float a_ = (std::min)(1.0f, L.act[k]), e_ = o.lar[sd][k];
+            const float hz = kMasa[k].hz * (1.0f - 0.25f * gr) * (1.0f + 0.8f * a_ + 0.35f * (std::max)(0.0f, e_));   // la misma W del resorte
+            s.fr[sd][k] += (1.0f - SS(0.20f, 0.45f, hz * s.hm) - s.fr[sd][k]) * kfr;
+            const float fr = in.sinFreno ? 1.0f : s.fr[sd][k]; o.fr[sd] += fr / (float)NM;
             const float al = Dot(L.x[k], ax) * 0.75f, te = (1.0f - 0.50f * a_) * (1.0f + 0.30f * (std::max)(0.0f, -e_) * (1.0f - a_)) * (1.0f - 0.30f * (std::max)(0.0f, e_));
             const float ag = Dot(L.gx[k], ax) * 0.35f, kg = (1.0f - 0.28f * a_) * (0.55f + 0.45f * kBlando[k]) * (std::max)(0.5f, 1.0f + 0.5f * gr);
-            for (int c = 0; c < 3; c++) { o.jig[sd][k][c] = (L.x[k][c] - al * ax[c]) * te * kBlando[k] * (std::max)(0.35f, 1.0f + 0.9f * gr); o.jgo[sd][k][c] = (L.gx[k][c] - ag * ax[c]) * kg; o.eje[sd][k][c] = ax[c]; } }
+            for (int c = 0; c < 3; c++) { o.jig[sd][k][c] = (L.x[k][c] - al * ax[c]) * te * kBlando[k] * (std::max)(0.35f, 1.0f + 0.9f * gr) * fr; o.jgo[sd][k][c] = (L.gx[k][c] - ag * ax[c]) * kg * fr; o.eje[sd][k][c] = ax[c]; } }
     }
 }
 
