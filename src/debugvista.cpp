@@ -401,7 +401,7 @@ static void LiveLines(const View& v) {
     LineC(kDim, "%s", TRS("Se recalcula (por segundo / por cuadro):"));
     for (int k = 0; k < kDcN; k++) { const bool mine = (tp & kTpShadow) ? (k >= kDcSunMeas && k <= kDcHsReplay) : (tp & kTpSss) ? (k == kDcSsss || k >= kDcFaceAtlas) : (k <= kDcSsgi || k == kDcSmDraw || k == kDcFaceDraw || k == kDcBodyDraw);
         if (!mine) continue; LineC(s_lv.rate[k] > 0 ? kOk : kBad, "  %-34s %7.0f / %6.2f%s", TRS(kLvCnt[k]), s_lv.rate[k], s_lv.perFrame[k], s_lv.rate[k] > 0 ? "" : TRS("   NO CORRE")); }
-    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); Wrapped(RtShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
+    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); Wrapped(RtShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); Wrapped(EstadioText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
     if (tp & kTpSss) { ImGui::Spacing(); LineC(kHead, "%s", TRS("SSS: quien lo recibe"));
         LineC(g_eyeValid ? kOk : kBad, TRS("Camara %s  |  caras con SSS en textura %.0f de %.1f dibujadas  |  cuerpos %.0f"), TRS(g_eyeValid ? "valida" : "SIN DATOS (no puede medir distancias)"), g_cfg.live[626][2], s_lv.perFrame[kDcFaceDraw], g_cfg.live[722][2]);
         Wrapped("Cara: " + SkinTexProbeText(), kDim); Wrapped("Distancia: " + FaceDistProbeText(), kDim); Wrapped("Cuerpo: " + BodyTexProbeText(), kDim); }
@@ -461,7 +461,9 @@ static void ViewLines(const View& v) {
             LineC(own && Q[3] < 0.5f && g_cfg.live[178][0] < 0.5f ? kBad : kOk, TRS("Pasto propio del juego: %s  |  el del mod llega hasta la camara: %s (w885 = %.0f, x178 = %.0f)"),
                 own ? TRS("NO lo dibuja en esta camara") : TRS("si lo dibuja"), g_cfg.live[63][1] > 5000.0f ? TRS("si") : TRS("no"), Q[3], g_cfg.live[178][0]);
             Line(TRS("Alto real en la cuenta x885 = %.0f  |  alto minimo y885 = %.1f px (hasta x%.1f)  |  relieve de lejos x886 = %.2f  |  luz en la mata y886 = %.2f  |  translucidez z886 = %.2f"), Q[0], Q[1], Q[2], R[0], R[1], R[2]);
-            Line(TRS("Capas lejos x887 = %.1f  |  a media distancia y887 = %.1f  |  tarjetas bajo las hojas 3D z887 = %.2f"), S[0], S[1], S[2]); }
+            Line(TRS("Capas lejos x887 = %.1f  |  a media distancia y887 = %.1f  |  tarjetas bajo las hojas 3D z887 = %.2f  |  capas de cerca w887 = %.1f"), S[0], S[1], S[2], S[3]);
+            const float* U = g_cfg.live[889]; float fms = -1.0f; const float fk = GrassFarBudget(&fms);   // (24/12) camara de juego
+            Line(TRS("Camara de juego: pasto desde el saque x889 = %.0f  |  ancho minimo y889 = %.1f px  |  costo %.1f de %.1f ms (z889)  |  capas de lejos al %.0f %%"), U[0], U[1], (std::max)(fms, 0.0f), U[2], fk * 100.0f); }
         LineC(kDim, "%s", TRS("Colores planos sobre el pasto; el resto de la pantalla queda en gris oscuro. Se pueden usar con la camara en movimiento.")); }
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);

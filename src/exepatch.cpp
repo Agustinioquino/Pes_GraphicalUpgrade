@@ -446,6 +446,13 @@ static void CasterFixLog() {
 // (Daylight Engine en tiempo real, sol libre) esa sombra quedaba con el sol de la carga: sombras del estadio corridas o que faltan.
 // Aca: cuando el sol del mod (fila 111, mundo) giro mas de 0.5 grados desde el ultimo dibujo se escribe S+0xa1 = 1 (como mucho una vez por
 // segundo: ExePatchPresent). Solo con el exe conocido y la memoria escribible. [Motor] sombra_estadio_sigue_sol = 0 lo apaga.
+// (24/12 tc7k1c) pedirla a mano una vez (rtestadio.cpp): si el partido ya estaba cargado, la geometria del estadio sale de ese dibujo
+bool StadiumShadowRedraw() {
+    HMODULE mod = GetModuleHandleW(nullptr); auto dos = (const IMAGE_DOS_HEADER*)mod; auto nt = (const IMAGE_NT_HEADERS64*)((const char*)mod + dos->e_lfanew); MEMORY_BASIC_INFORMATION mi{};
+    if ((uintptr_t)mod != 0x140000000ull || nt->FileHeader.TimeDateStamp != kExeStamp || !VirtualQuery((void*)0x143756950ull, &mi, sizeof mi) || mi.State != MEM_COMMIT || (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+    const uintptr_t S = *(uintptr_t*)0x143756950ull; if (S < 0x10000ull || !VirtualQuery((void*)(S + 0xa1), &mi, sizeof mi) || mi.State != MEM_COMMIT || !(mi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE))) return false;
+    *(volatile unsigned char*)(S + 0xa1) = 1; return true;
+}
 static void StadiumShadowPresent() {
     static int s_ok = -1; static float s_last[3] = { 0, 0, 0 }; static bool s_have = false; static int s_n = 0;
     if (!g_cfg.motorStadiumShadow || s_ok == 0) return;
@@ -491,6 +498,13 @@ typedef void (*ShadowExecFn)(void*, void*, void*);
 static ShadowExecFn o_shadowExec = nullptr;
 static std::atomic<int> s_seCalls{0}, s_seRange{0}, s_seSphere{0}, s_seCut{0};
 static std::atomic<float> s_seMin{0}, s_seMax{0}, s_seMaxUsed{0};
+// (24/12 tc7k1c) la pasada de la sombra del estadio (0x1416c0410) corre DENTRO de esta funcion: si el pedido (S+0xa1) o el trabajo de varios cuadros
+// (ShadowRendering = PS+0x128: +0x1c activo, +0x28 cuadro, +0x2c cuantos) estan prendidos. Se cuenta para saber si el motor la hizo cuando se la pidieron
+static std::atomic<int> s_spPed{0}, s_spRun{0}, s_spStep{-1}, s_spOf{-1};
+std::string StadiumPassText() {
+    char t[160]; if (!o_shadowExec) return "sin gancho en la pasada de sombras";
+    snprintf(t, sizeof t, "el motor tomo el pedido %d veces y dibujo la pasada en %d cuadros (paso %d de %d)", s_spPed.exchange(0), s_spRun.exchange(0), s_spStep.load(), s_spOf.load()); return t;
+}
 static void hk_ShadowExec(void* ps, void* a, void* b) {
     unsigned char* p = (unsigned char*)ps;
     float oldMax = 0.0f; bool put = false;
@@ -509,7 +523,10 @@ static void hk_ShadowExec(void* ps, void* a, void* b) {
             s_seMaxUsed.store(put ? nx : mx, std::memory_order_relaxed);
         }
     }
+    const uintptr_t S = *(uintptr_t*)0x143756950ull; if (S >= 0x10000ull && *(volatile unsigned char*)(S + 0xa1)) s_spPed.fetch_add(1, std::memory_order_relaxed);
+    const unsigned char* R = p ? *(unsigned char**)(p + 0x128) : nullptr; int k0 = 0; if ((uintptr_t)R >= 0x10000ull) memcpy(&k0, R + 0x28, 4);
     o_shadowExec(ps, a, b);
+    if ((uintptr_t)R >= 0x10000ull) { int k = 0, n = 0; memcpy(&k, R + 0x28, 4); memcpy(&n, R + 0x2c, 4); if (k != k0 || R[0x1c]) { s_spRun.fetch_add(1, std::memory_order_relaxed); s_spStep.store(k); s_spOf.store(n); } }
     if (put) memcpy(p + 0x104, &oldMax, 4);
 }
 static void ShadowRangePresent() {

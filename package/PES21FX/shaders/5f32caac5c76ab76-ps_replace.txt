@@ -94,6 +94,23 @@ float3 PESSkyLView() {
   return L;
 }
 
+// ===== COLOR NUEVO (24/12 tc7k1c), fila 896: x 1 = como antes, y = tono conservado (lo usa filmtone.cpp), z = caracter del estadio (0 = 1, negativo = nada),
+// w = cuanto queda del tono calido / frio de la fila 6 (0 = 0.4, negativo = nada). Con la curva del motor (fila 620) solamente.
+// la LUT del estadio entera (codificar, leer, decodificar): lo mismo que hace el juego abajo, para un color cualquiera de la escena
+float3 PESEstadioLut(float3 lin) {
+  float3 c = float3(dot(float3(0.627403975, 0.329281986, 0.0433136001), lin), dot(float3(0.0690969974, 0.919539988, 0.0113612004), lin), dot(float3(0.0163915996, 0.088013202, 0.895595014), lin));
+  c = pow(max(0.01 * c, 1e-10), 0.159301758); c = pow((c * 18.8515625 + 0.8359375) / (c * 18.6875 + 1.0), 78.84375);
+  c = g_CubeLut.SampleLevel(g_samplerLinear_Clamp_s, (c * 32.0 + 0.5) * 0.0303030312, 0).xyz;
+  c = pow(max(c, 1e-6), 0.0126833133); c = max(c - 0.8359375, 0.0) / (18.8515625 - 18.6875 * c); c = pow(max(c, 1e-12), 6.27739477);
+  c = float3(dot(float3(1.66049027, -0.587639093, -0.0728515983), c), dot(float3(-0.12454997, 1.13289988, -0.00834796391), c), dot(float3(-0.0181511194, -0.100578725, 1.11872983), c));
+  return pow(max(c / (9.99999975e-005 * max(g_psObject.m_localParam[5].x, 1e-3)), 1e-5), 0.454545468);
+}
+// ningun canal llega al tope por color: lo que se pasa de 0.92 baja el croma y el brillo queda igual (una camiseta blanca sigue blanca)
+float3 PESTope(float3 c) {
+  const float l = saturate(dot(c, float3(0.2126, 0.7152, 0.0722))), m = max(c.r, max(c.g, c.b)), k0 = 0.92;
+  if (m > k0 && m > l + 1e-4) { const float t = k0 + (1.0 - k0) * (1.0 - exp(-(m - k0) / (1.0 - k0))); c = l + (c - l) * saturate((t - l) / (m - l)); }
+  return saturate(c);
+}
 void main(
   float2 v0 : TEXCOORD0,
   float4 v1 : SV_Position0,
@@ -667,13 +684,31 @@ void main(
   // (13/12 hpl6ke, Agustin: "una mejora en colores dependiendo el clima y el lut de estadio") fila 631: con la curva del motor la LUT de cada
   // estadio (su intencion de color: verde del pasto, tribuna, cielo) se perdia entera. Ahora se le suma SOLO SU TONO: el brillo lo pone la
   // curva del motor y el color de cada pixel se corre hacia el de la LUT en y633 (fila vacia = 0.35). El clima lo hace la DLL en la tabla.
+  const float4 CN = IniParams.Load(int2(896,0)); const bool colorNuevo = filmOn && filmOld < 0.5 && CN.x < 0.5;   // (24/12) fila 896
   { float4 WC = IniParams.Load(int2(633,0)); bool wEmpty = all(WC == 0.0);
     float lutK = filmOn && (wEmpty || WC.w > 0.5) ? (wEmpty ? 0.35 : saturate(WC.y)) * (1.0 - filmOld) : 0.0;
     if (lutK > 0.001) {
       const float3 LW = float3(0.2126, 0.7152, 0.0722);
       float lF = dot(r0.xyz, LW), lL = max(dot(pesLutCol, LW), 1e-4);
+      if (colorNuevo) {
+        // caracter del estadio: 1) hacia donde tine un gris de ese mismo brillo; 2) cuanto mas o menos color tiene que la curva. Antes se copiaba el croma
+        // entero multiplicado hasta por 3 y el rojo de la piel al sol terminaba en el tope
+        const float kE = CN.z < 0.0 ? 0.0 : (CN.z > 0.0 ? min(CN.z, 2.0) : 1.0);
+        if (kE > 0.0) {
+          const float Yh = dot(max(pesHdrIn, 0.0), LW);
+          float3 tn = PESEstadioLut(Yh.xxx); tn = clamp(tn / max(dot(tn, LW), 1e-3), 0.88, 1.14);
+          const float3 pl = pesLutCol / tn;
+          const float sL = (max(pl.r, max(pl.g, pl.b)) - min(pl.r, min(pl.g, pl.b))) / max(dot(pl, LW), 0.02);
+          const float sF = (max(r0.x, max(r0.y, r0.z)) - min(r0.x, min(r0.y, r0.z))) / max(lF, 0.02);
+          const float sr = clamp((sL + 0.05) / (sF + 0.05), 0.75, 1.35);
+          float3 c2 = lF + (r0.xyz - lF) * (1.0 + (sr - 1.0) * 0.6 * kE);
+          c2 *= 1.0 + (tn - 1.0) * kE; c2 *= lF / max(dot(c2, LW), 1e-4);
+          r0.xyz = PESTope(max(c2, 0.0));
+        }
+      } else {
       float3 tinted = saturate(lF + (pesLutCol - lL) * min(lF / lL, 3.0));   // croma de la LUT con el brillo de la curva del motor
       r0.xyz = lerp(r0.xyz, tinted, lutK);
+      }
     } }
   // ================= GRADACION =================
   if (grade) {
@@ -708,6 +743,9 @@ void main(
     float stK = saturate(P6.y);
     float lum2 = dot(c, float3(0.2126, 0.7152, 0.0722));
     float3 tint = lerp(float3(0.975, 1.0, 1.035), float3(1.03, 1.0, 0.965), smoothstep(0.15, 0.75, lum2));
+    if (colorNuevo) {   // menos calido en lo claro (la piel al sol ya es calida), con el mismo brillo y sin pasar del tope
+      float3 ct = c * lerp(float3(1.0, 1.0, 1.0), tint, stK * (CN.w < 0.0 ? 0.0 : (CN.w > 0.0 ? min(CN.w, 1.0) : 0.4))); c = PESTope(ct * (lum2 / max(dot(ct, float3(0.2126, 0.7152, 0.0722)), 1e-4)));
+    } else
     c = saturate(lerp(c, c * tint, stK));
     // nubes con volumen (solo cielo)
     if (skyM > 0) {   // PES21 cielo v2: la curva S solo en lo claro (nubes), no oscurece el azul

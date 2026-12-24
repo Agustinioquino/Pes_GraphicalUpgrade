@@ -182,7 +182,10 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
       float texPerM = length(g_psScene.m_shadowProjection._m00_m10_m20) * abs(casS) * res * 0.5;
       float distM = avgB / refPerM;
       float penTex = distM * tan(radians((P64s.x > 0.5 && P64s.y > 1.0) ? P64s.y : 0.53)) * texPerM * (SQ.x > 0 ? SQ.x / 200.0 : 1.0);   // x21 = 200 -> 1:1 fisico
-      radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
+      // (24/12 tc7k1c) x894: el mismo sol que los rayos. Esta cuenta usaba el diametro como radio: el borde abria de mas y quedaba por fuera del de los rayos
+      float4 PS = IniParams.Load(int2(894,0)); float sizeS = PS.x > 0.0 ? clamp(PS.x, 0.25, 6.0) : 1.0;
+      if (PS.w < 0.5) penTex = distM * 0.0047 * sizeS * texPerM * (SQ.x > 0 ? SQ.x / 150.0 : 1.0);
+      radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale * (PS.w < 0.5 ? max(sizeS, 1.0) : 1.0));   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
     } else radius = clamp(avgB * SQ.x * rsN * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);
   }
   float sum = 0;

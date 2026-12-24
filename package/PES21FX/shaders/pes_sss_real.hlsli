@@ -73,10 +73,23 @@ float3 PesSk41Freno(float3 o, float3 alb, float k) {
   return lerp(o, n, saturate(k) * (1.0 - smoothstep(1.8, 2.6, q)));
 }
 
+// (24/12 tc7k1c, Agustin: "haces la prueba de los jugadores con piel aspera tambien?") CARAS ASPERAS. Las caras convertidas (Enzo, Nico Paz, el
+// Dibu) no usan el shader de piel del juego (5ce3) sino uno comun con recorte (PS 2403607a): no llevan la marca 250/255 ni translucidez.
+// Esta pasada las salteaba y, con w95, los compute del juego (87c07ee8 / 551d79df) tambien dejaban la luz como estaba: quedaban sin
+// ninguna difusion y la normal se veia cruda. El propio juego sabe que son piel: el alfa del buffer de luz es la mascara con la que sus
+// compute eligen los pixeles, y llega entera hasta aca. Fila 637: y = 0 el SSS del mod tambien ahi, 1 = como antes (sin difusion), 2 = ahi
+// el del juego (lo hacen los compute); z = 1 vista: rojo piel marcada, verde piel que solo conoce el juego.
+bool PesGameSkin(float2 uv) { return inLight.SampleLevel(sPoint, uv, 0).w > 0.5; }
+static bool g_sssGame = false;   // y637 = 0
+bool PesSssIs(float2 uv) { return IsSkin(uv) || (g_sssGame && PesGameSkin(uv)); }
+float PesSssK(float2 uv) { return IsSkin(uv) ? PesSkinK(uv) : 1.0; }   // sin marca no hay translucidez que diga donde hay pelo pintado: toda la pieza difunde, como en el juego
+
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   float4 P = IniParams.Load(int2(95,0));
   float3 c0 = inLight.SampleLevel(sPoint, uv, 0).xyz;
-  if (P.w < 0.5 || !IsSkin(uv)) return float4(c0, 1);
+  float4 P637 = IniParams.Load(int2(637, 0)); g_sssGame = P637.y < 0.5;
+  if (P637.z > 0.5) { float lv = 0.15 + 0.5 * Lum(c0); if (IsSkin(uv)) return float4(lv, 0, 0, 1); if (PesGameSkin(uv)) return float4(0, lv, 0, 1); return float4(c0 * 0.3, 1); }
+  if (P.w < 0.5 || !PesSssIs(uv)) return float4(c0, 1);
   // (15/12 tc7k1c, Agustin: "para el sss tambien mas informacion debug real") VISTAS REALES DEL SSS, x615 = 16 / 17 / 18: esta pasada
   // escribe sobre la piel el dato que ELLA usa (no una copia de la cuenta) y la composicion 619b lo muestra tal cual, sin textura.
   //  16 = alcance por zona (el ancho del perfil de este pixel respecto del ancho base x95), 17 = cuanto cambia la luz del pixel al
@@ -85,7 +98,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   int dbgS = (int)(IniParams.Load(int2(615, 0)).x + 0.5); bool dbgOn = dbgS >= 16 && dbgS <= 18;
   uint mmW2 = 0, mmH2 = 0; inMouth.GetDimensions(mmW2, mmH2);
   if (PesMouthAt(pos.xy, mmW2, mmH2)) return float4(dbgOn ? float3(0.03, 0.03, 0.03) : c0, 1);   // el interior de la boca queda como sin SSS (regla de la boca)
-  float skin0 = PesSkinK(uv);
+  float skin0 = PesSssK(uv);
   if (skin0 <= 0.0) return float4(dbgOn ? float3(0.0, 0.90, 0.95) : c0, 1);
   float z0 = LinZ(uv);
   float2 rb; { uint lw, lh; inLight.GetDimensions(lw, lh); rb = 1.0 / float2(max(lw, 1u), max(lh, 1u)); }
@@ -167,8 +180,8 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float rmm = kSmQ[i] * kSkS[gi];   // milimetros del perfil
     float a = rot + i * 2.3999632;
     float2 uvS = uv + float2(cos(a), sin(a)) * (rmm * (gi == 6 ? sPx7 : sPx)) * rb;
-    if (any(uvS < 0.0) || any(uvS > 1.0) || !IsSkin(uvS)) continue;
-    float skS = PesSkinK(uvS);
+    if (any(uvS < 0.0) || any(uvS > 1.0) || !PesSssIs(uvS)) continue;
+    float skS = PesSssK(uvS);
     if (skS <= 0.0) continue;
     float dRaw = inDepth.SampleLevel(sPoint, uvS, 0).x;   // una sola lectura de profundidad: posicion y prueba de boca visible
     if (mmW2 > 0) { float mz = inMouth.Load(int3(min((uint2)(uvS / rb), uint2(mmW2 - 1, mmH2 - 1)), 0)); if (mz > 0.0 && abs(mz - dRaw) <= 1e-6 + 2e-4 * abs(dRaw)) continue; }

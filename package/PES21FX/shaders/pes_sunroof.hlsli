@@ -3,6 +3,7 @@
 // con rayos: a la sombra de la tribuna no rebota sol. Se incluye despues de declarar IniParams.
 #ifndef PES_SUNROOF_HLSLI
 #define PES_SUNROOF_HLSLI
+#include "pes_estadio.hlsli"   // (24/12) la sombra del estadio con rayos
 cbuffer PESSunWorldCB : register(b10) { float4 g_pesSW[74]; }   // [0..29] b2 de la pasada del sol, [30..43] su b5, [44..73] b2 de 619b
 Texture2D<float4> PESSWRoof : register(t38);   // t4 (momentos de la sombra precalculada del estadio)
 Texture2D<float4> PESSWMask : register(t39);   // t5 (mascara de esa sombra)
@@ -13,7 +14,9 @@ float4 PESSWBil(Texture2D<float4> t, float2 uv, uint w, uint h) {
   return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 // sombra precalculada del estadio, igual que b8a2 (pesRoofN: sin su piso), con la alineacion de w337 (PESShadowAlign) y el m_view de la pasada del sol
-float PESSWRoofVis(float3 pv) {
+// juego = lo que dice solo el mapa del juego (para las vistas de prueba)
+float PESSWRoofVis2(float3 pv, out float juego) {
+  juego = 1.0;
   uint w = 0, h = 0; PESSWRoof.GetDimensions(w, h);
   if (w < 2 || h < 2) return 1.0;
   float on = IniParams.Load(int2(337, 0)).w; float3 pa = pv;
@@ -37,6 +40,9 @@ float PESSWRoofVis(float3 pv) {
   if (m.x < d) { float var = max(m.y - m.x * m.x, 0.0); float dd = d - m.x; v = var / max(dd * dd + var, 1e-12); v = saturate((v - 0.001 - L4.w) / max(1.0 - L4.w, 1e-4)); }
   uint mw = 0, mh = 0; PESSWMask.GetDimensions(mw, mh);
   float mk = (mw > 0 && mh > 0) ? PESSWBil(PESSWMask, uv, mw, mh).x : 1.0;
+  juego = v * mk;
+  v = PESEstSol(v, g_pesSW[20].xyz + float3(dot(pv, g_pesSW[8].xyz), dot(pv, g_pesSW[9].xyz), dot(pv, g_pesSW[10].xyz)));   // (24/12) la misma que usa la pasada del sol
   return v * mk;
 }
+float PESSWRoofVis(float3 pv) { float j; return PESSWRoofVis2(pv, j); }
 #endif

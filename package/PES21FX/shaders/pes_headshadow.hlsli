@@ -71,6 +71,8 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   bool v2 = G.w > 1.5;                                            // DLL nueva: cajas de cuerpo entero
   float4 V2 = IniParams.Load(int2(559, 0));
   float penK = (all(V2 == 0.0) || V2.y <= 0.0) ? 1.0 : V2.y;
+  // (24/12 tc7k1c) x894: el mismo sol que los rayos (0.0047 m de radio por metro, antes 0.012 = 2.5 veces mas ancho: quedaba un borde blando por fuera del duro)
+  float4 PS894 = IniParams.Load(int2(894, 0)); float penS = PS894.w > 0.5 ? 0.012 : 0.0047 * (PS894.x > 0.0 ? clamp(PS894.x, 0.25, 6.0) : 1.0);
   int hsFl = (int)(IniParams.Load(int2(317, 0)).w + 0.5);         // bit 0 z invertida, bits 1 / 2: signo de P0 / P5 de m_projection
   float3 sg = float3((hsFl & 2) ? -1.0 : 1.0, (hsFl & 4) ? -1.0 : 1.0, 1.0);
   Pv = PesHsPoint(Pv * sg); dPx = PesHsDir(dPx * sg); dPy = PesHsDir(dPy * sg);
@@ -94,7 +96,12 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   // sesgo en METROS (antes en fracciones de una caja de 1.8 m: w309 x 1.76 mm). Tela: + 2 cm: la ropa que se ve esta simulada
   // (cloth-mod) y la de la pasada de sombras no, pueden estar a mas de 1 cm una de otra y la camiseta se manchaba sola. La sombra
   // del brazo sobre el torso o del menton sobre el pecho (a mas de 2 cm) no cambia
-  float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? 0.020 : 0.0);
+  // (24/12 vcc50i, Agustin: "las sombras bajo la remera que no estan") con la fila 883 activa la prenda del atlas es la MISMA que se ve (la DLL la
+  // repite desde el G-buffer con la tela simulada): el margen baja de 2 cm a y882 mm (0 = 8) y el ruedo da sombra sobre el short
+  float4 K2 = IniParams.Load(int2(882, 0));
+  float kitB = lerp(0.020, (K2.y > 0.0 ? clamp(K2.y, 1.0, 20.0) : 8.0) * 0.001, saturate(IniParams.Load(int2(883, 0)).x));
+  bool kitDbg = kind == 1 && K2.w > 0.5;                           // vista de prueba: damero donde la sombra es nueva (con 2 cm no estaba)
+  float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? kitB : 0.0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
   float2 cs = float2(cos(rot), sin(rot));
   float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
@@ -142,7 +149,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
       if (min(sMin, s0 * range - front) > zM + 0.25) continue;
     }
     g_pesHsDbg = 3.0;
-    float lit = 1.0;
+    float lit = 1.0, lit2 = 0.0;
     if (bN > 0.0) {
       float dBlk = max(zM - bSum / bN, 0.0);                       // metros entre el receptor y lo que lo tapa
       float rM, nearF = 0.0, farF = 0.0;
@@ -152,11 +159,11 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         rM = clamp(soft * (0.006 + 0.06 * dBlk), 0.004 + max(0.008 * nearF, 0.004 * (1.0 - smoothstep(0.06, 0.20, dBlk))), 0.03);
         farF = 1.0 - smoothstep(0.06, 0.20, dBlk);
         // piel del cuerpo (brazos, piernas): penumbra fisica como la tela, apenas mas blanda en el contacto (la luz se difunde en la piel)
-        rM = lerp(clamp(penK * (0.003 + 0.012 * dBlk), 0.003, searchM), rM, faceW);
-        if (facePhys) { rM = clamp(penK * (0.002 + 0.012 * dBlk), 0.0025, searchM); nearF = 0.0; farF = 0.0; }   // (08/12) sin luz que pasa: la pone el SSS
+        rM = lerp(clamp(penK * (0.003 + penS * dBlk), 0.003, searchM), rM, faceW);
+        if (facePhys) { rM = clamp(penK * (0.002 + penS * dBlk), 0.0025, searchM); nearF = 0.0; farF = 0.0; }   // (08/12) sin luz que pasa: la pone el SSS
       } else {
         // penumbra fisica del sol (0.53 grados = 0.9 cm por metro) con algo de bruma: dura en el contacto, abierta lejos
-        rM = clamp(penK * (0.0015 + 0.012 * dBlk), 0.002, searchM);
+        rM = clamp(penK * (0.0015 + penS * dBlk), 0.002, searchM);
       }
       lit = 0.0;
       [unroll] for (int k = 0; k < 16; k++) {
@@ -165,6 +172,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         if (rev) s = 1.0 - s;
         float zR = zM + clamp(dot(gR, o), -0.12, 0.12);
         lit += (s * range - front + biasM > zR) ? 1.0 : 0.0;
+        if (kitDbg) lit2 += (s * range - front + biasM + 0.020 - kitB > zR) ? 1.0 : 0.0;
       }
       lit /= 16.0;
       // (29/11 ru34vc u) solo piel y pelo: la sombra de la propia cabeza deja pasar luz (se difunde bajo la piel, el pelo es ralo)
@@ -178,6 +186,7 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
       // Lo que tapa a menos de 3-5 cm en esa franja es la propia tela del mismo pliegue: ahi la caida la da la normal suave (N.L), no un
       // corte. La manga sobre el brazo, el brazo sobre el torso o el menton sobre el pecho (mas de 5 cm) no cambian. w626 = 1 vuelve al corte.
       if (kind == 1 && IniParams.Load(int2(626, 0)).w < 0.5) lit = lerp(lit, 1.0, (1.0 - smoothstep(0.030, 0.050, dBlk)) * (1.0 - smoothstep(0.08, 0.40, nDotL)));
+      if (kitDbg && lit2 / 16.0 - lit > 0.2) lit = ((frac(Pv.x * 40.0) < 0.5) != (frac(Pv.y * 40.0) < 0.5)) ? 0.0 : 1.0;
     }
     // (13/12 hilo cejas, Agustin: "las cejas con hebras no tienen translucidez") la luz que CRUZA los pelos de la ceja: exp(-densidad del
     // mapa de opacidad). La piel de abajo recibe toda la atenuacion; una hebra (delante de la piel del atlas, que ya no tiene hebras)

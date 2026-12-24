@@ -101,6 +101,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_sunturf.hlsli"   // (27/10) el sol sobre el pasto (313)
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)
 #include "pes_rtshadow.hlsli"   // (19/12 kwjiz1) puente DX12: sombra del sol con trazado de rayos (t64, fila 800)
+#include "pes_estadio.hlsli"   // (24/12 tc7k1c) sombra del estadio hecha con rayos (t66, filas 890 a 893)
 #include "pes_contact3.hlsli"   // (23/11 ru34vc) sombras de contacto v3 (x526)
 #include "pes_skinthick.hlsli"   // (04/11) grosor real de la piel con el atlas de la cabeza (t30)
 #include "pes_skintsm.hlsli"
@@ -185,7 +186,10 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
       float texPerM = length(g_psScene.m_shadowProjection._m00_m10_m20) * abs(casS) * res * 0.5;
       float distM = avgB / refPerM;
       float penTex = distM * tan(radians((P64s.x > 0.5 && P64s.y > 1.0) ? P64s.y : 0.53)) * texPerM * (SQ.x > 0 ? SQ.x / 200.0 : 1.0);   // x21 = 200 -> 1:1 fisico
-      radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
+      // (24/12 tc7k1c) x894: el mismo sol que los rayos. Esta cuenta usaba el diametro como radio: el borde abria de mas y quedaba por fuera del de los rayos
+      float4 PS = IniParams.Load(int2(894,0)); float sizeS = PS.x > 0.0 ? clamp(PS.x, 0.25, 6.0) : 1.0;
+      if (PS.w < 0.5) penTex = distM * 0.0047 * sizeS * texPerM * (SQ.x > 0 ? SQ.x / 150.0 : 1.0);
+      radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale * (PS.w < 0.5 ? max(sizeS, 1.0) : 1.0));   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
     } else radius = clamp(avgB * SQ.x * rsN * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);
   }
   float sum = 0;
@@ -580,6 +584,9 @@ void main(
   } else {
     r0.y = 1;
   }
+  // (24/12 tc7k1c, Agustin: "darle sombras reales ... mejores sombras en el estadio") la sombra del techo y las tribunas calculada con rayos reemplaza a la del juego
+  { float3 pesEj0 = PesLuzEje(g_psScene.m_view, 0), pesEj1 = PesLuzEje(g_psScene.m_view, 1), pesEj2 = PesLuzEje(g_psScene.m_view, 2);
+    r0.y = PESEstSol(r0.y, g_psScene.m_eyepos.xyz + float3(dot(pesFootP, pesEj0), dot(pesFootP, pesEj1), dot(pesFootP, pesEj2))); }
   r5.zw = float2(0.5,0) + r8.xw;
   r1.x = g_ShadowAlphaMask.Sample(g_samplerLinear_Clamp_s, r5.zw).x;
   r0.y = r1.x * r0.y;
@@ -587,6 +594,7 @@ void main(
   float kRoof = IniParams.Load(int2(334,0)).w;
   float flR = g_psObject.m_localParam[4].x;
   if (matType == 3 && kRoof > 0.001) flR *= 1.0 - saturate(kRoof);
+  flR *= 1.0 - saturate(IniParams.Load(int2(890,0)).w) * saturate(IniParams.Load(int2(892,0)).w) * (IniParams.Load(int2(890,0)).x > 0.5 ? 1.0 : 0.0);   // (24/12) w890: el sol falso que el juego deja a la sombra
   float pesRoofN = r0.y;   // (12/11 23:45) w447: el techo sin su piso (1 = al sol, 0 = sombra entera del techo)
   r1.x = 1 + -flR;
   r0.y = r0.y * r1.x + flR;

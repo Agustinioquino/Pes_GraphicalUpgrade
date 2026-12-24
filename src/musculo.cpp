@@ -580,14 +580,14 @@ static float s_slotTv[kCharSlots] = {};   // (26/10) variante de los personajes 
 // (20/12 tc7k1c, Agustin: "hay muchos problemas de las piernas crea una vista de debug especifica para el modo editar") reloj que usaron los
 // musculos en el ultimo cuadro (para la prueba Debug de piernas): 0 reloj real (sin reloj del juego), 1 partido, 2 repeticion (esqueleto movido),
 // 3 cuadro a mano, 4 quieto (x del reloj quieta y esqueleto sin moverse: todo congelado), 5 repeticion para atras
-static int s_clkMode = -1; static float s_clkDt = 0.0f, s_clkZRate = 1.0f;
+static int s_clkMode = -1; static float s_clkDt = 0.0f, s_clkZRate = 1.0f, s_pdDt = 0.0f, s_pdFr = 1.0f;   // s_pdDt = el mismo tiempo con tope 0.25 s (LegDin); s_pdFr = freno medio del rebote
 float MuscleClkRate() { return s_clkMode == 5 ? -s_clkZRate : s_clkMode == 2 ? s_clkZRate : 1.0f; }   // (22/12 q6o44g) ritmo de la repeticion con signo, para el pelo (hairsim.cpp)
 static void LegMoments(float dt);   // (08/11) apoyo / empuje / frenada / patada / salto / caida por pierna (mas abajo)
 static void LegSprings(float dt);   // (20/12) rebote de la pierna (mas abajo)
 static void LegDin(float dt);       // (23/12 vcc50i) esfuerzo por pierna como el visor, solo jugadores en pantalla (mas abajo)
 static void UpdateDynamics() {
     const double t = Now();
-    static double tPrev = 0; float dt = tPrev > 0 ? (float)std::clamp(t - tPrev, 0.0, 0.1) : 0.0f; tPrev = t;
+    static double tPrev = 0; float dt = tPrev > 0 ? (float)std::clamp(t - tPrev, 0.0, 0.1) : 0.0f; const float dtL = tPrev > 0 ? (float)std::clamp(t - tPrev, 0.0, 0.25) : 0.0f; tPrev = t; s_pdDt = dtL;
     // (14/11 0kygek, Agustin: "las deformaciones de musculo al estar muy cerca a veces se rompen o vibran") en partido manda el reloj del
     // juego, como los gestos (exprbones.cpp AnimT) y las arrugas (expr.cpp WrClock): con el reloj real, en la repeticion lenta o en pausa
     // la velocidad salia de posiciones que avanzan a saltos (cuadro igual / cuadro que salta) y la contraccion y la respiracion latian
@@ -608,7 +608,7 @@ static void UpdateDynamics() {
         if (fabs(z - zLast) > 0.5) { const double el = t - zT, secs = fabs(z - zLast) / 1.618034;
             if (el > 0.05 && el < 10.0 && secs < 4.0) zRate += ((float)std::clamp(secs / el, 0.05, 2.0) - zRate) * 0.5f;
             zDir = z > zLast ? 1 : -1; zLast = z; zT = t; }
-        if (dG > 1e-5) { dt = (float)std::clamp(dG, 0.0, 0.1); s_clkMode = 1; }   // partido corriendo
+        if (dG > 1e-5) { dt = (float)std::clamp(dG, 0.0, 0.1); s_pdDt = (float)std::clamp(dG, 0.0, 0.25); s_clkMode = 1; }   // partido corriendo
         else {
             bool moved = false;
             static float lastTh[kCharSlots][3];
@@ -619,6 +619,7 @@ static void UpdateDynamics() {
             // el visor (index.html rebote: "pausa, cuadro a mano o vuelta del clip"), la posicion nueva se toma sin aceleracion
             const bool manual = moved && (t - zT) > (std::max)(1.5, 1.5 / (double)zRate);
             dt = !moved ? 0.0f : manual ? (1.0f / 30.0f) : (float)std::clamp(dt * zRate, 0.0f, 0.1f);
+            s_pdDt = !moved ? 0.0f : manual ? dt : (float)std::clamp(dtL * zRate, 0.0f, 0.25f);
             s_dynRev = moved && (zDir < 0 || manual);
             s_clkMode = !moved ? 4 : manual ? 3 : zDir < 0 ? 5 : 2; s_clkZRate = zRate;
         }
@@ -876,7 +877,7 @@ static void EffortPresent() {
     memcpy(m.pData, d, sizeof d); imm->Unmap(s_effBuf, 0);
     memcpy(s_effData, d, sizeof d); s_effSent = true;
     const double t = Now();
-    if (n > 0 && t > s_effLog) { s_effLog = t + 30.0; Log("venas por esfuerzo (30 s): %d personajes, agitacion media %.0f %%, maxima %.0f %%; rebote de pierna maximo %.1f mm", n, 100.0f * sum / n, 100.0f * mx, 1000.0f * s_jigMax); s_jigMax = 0.0f; }
+    if (n > 0 && t > s_effLog) { s_effLog = t + 30.0; Log("venas por esfuerzo (30 s): %d personajes, agitacion media %.0f %%, maxima %.0f %%; rebote de pierna maximo %.1f mm, freno por juego lento %.2f (1 = entero)%s", n, 100.0f * sum / n, 100.0f * mx, 1000.0f * s_jigMax, s_pdFr, kParamCount > 884 && g_cfg.live[884][1] > 0.5f ? " APAGADO (y884)" : ""); s_jigMax = 0.0f; }
 }
 // las zonas de un juego de factores desde la fila "base" (cabecera) de la tabla; devuelve cuantas. (26/10) z de la cabecera = variante
 // del torso de ese juego (cloth_sim: pesTorsoField, la tela con la misma forma grande que la piel)
@@ -1352,7 +1353,8 @@ static void PdXf(const float* q, const float* rq, const float* t, const float* r
     for (int j = 0; j < 3; j++) { float e[3] = { 0, 0, 0 }, a[3], b[3]; e[j] = 1.0f; QRotInv(rq, e, a); QRot(q, a, b); M.m[j] = b[0]; M.m[4 + j] = b[1]; M.m[8 + j] = b[2]; }
     for (int r = 0; r < 3; r++) M.m[4 * r + 3] = t[r] - (M.m[4 * r] * rt[0] + M.m[4 * r + 1] * rt[1] + M.m[4 * r + 2] * rt[2]);
 }
-static void LegDin(float dt) {
+static void LegDin(float) {
+    const float dt = s_pdDt;   // (24/12) tope 0.25 s: con el juego a menos de 10 imagenes por segundo el de 0.1 perdia tiempo
     if (!PdOn()) {
         if (s_pdWas) { for (PdSlot& p : s_pd) { p.w = 0.0f; p.run = p.sel = p.calc = false; } s_pdWas = false; s_pdN = s_pdSkip = 0;
             for (DynState& d : s_dyn) { d.jOk[0] = d.jOk[1] = 0; memset(d.jJ, 0, sizeof d.jJ); } }   // LegSprings arranca de cero
@@ -1375,7 +1377,7 @@ static void LegDin(float dt) {
     }
     while (nw > cap) { int lo = -1; for (int i = 0; i < kCharSlots; i++) if (want[i] && (lo < 0 || px[i] < px[lo])) lo = i; if (lo < 0) break; want[lo] = false; nw--; }
     const float* G = g_cfg.live[759]; float gan[4]; for (int c = 0; c < 4; c++) gan[c] = G[c] > 0.0f ? (std::min)(G[c], 2.0f) : 1.0f;
-    int nc = 0, ns = 0;
+    int nc = 0, ns = 0, nfr = 0; float sfr = 0.0f;
     for (int i = 0; i < kCharSlots; i++) {
         DynState& d = s_dyn[i]; PdSlot& p = s_pd[i];
         if (!alive[i]) { p.w = 0.0f; p.run = p.sel = p.calc = false; p.pOk = 0; continue; }
@@ -1397,9 +1399,9 @@ static void LegDin(float dt) {
                 memcpy(p.pPrev, d.pos, sizeof p.pPrev);
                 p.acc += dt;
                 const unsigned seq = d.thSeq[0] + 7u * d.shSeq[0] + 31u * d.thSeq[1] + 217u * d.shSeq[1];
-                if (seq == p.seq) { if (p.acc > 0.3f) p.run = p.calc = false; }   // el esqueleto dejo de medirse: de cero cuando vuelva
+                if (seq == p.seq) { if (p.acc > 0.6f) p.run = p.calc = false; }   // el esqueleto dejo de medirse: de cero cuando vuelva
                 else {
-                    p.seq = seq; const float h = (std::min)(p.acc, 0.1f); p.acc = 0.0f;
+                    p.seq = seq; const float h = (std::min)(p.acc, 0.25f); p.acc = 0.0f;
                     pdin::In in{};
                     for (int sd = 0; sd < 2; sd++) {
                         bool ok = d.thOk[sd] && d.shOk[sd];
@@ -1407,13 +1409,14 @@ static void LegDin(float dt) {
                         in.ok[sd] = ok;
                         if (ok) { PdXf(d.thQ[sd], d.thRq[sd], d.thP[sd], d.thRt[sd], in.th[sd]); PdXf(d.shQ[sd], d.shRq[sd], d.shP[sd], d.shRt[sd], in.sh[sd]); }
                     }
-                    in.nodeY = d.pos[1];
+                    in.nodeY = d.pos[1]; in.sinFreno = kParamCount > 884 && g_cfg.live[884][1] > 0.5f;
                     if (void* node = s_slotInfo[i].node) {   // al espacio del modelo (los ejes del nodo en el mundo)
                         for (int c = 0; c < 3; c++) { float u[3] = { 0, 0, 0 }, e[3]; u[c] = 1.0f;
                             if (!CharNodeToWorld(node, u, e, false)) continue;
                             const float n2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; if (!(n2 > 0.25f && n2 < 4.0f)) continue;
                             in.aChar[c] = (p.aW[0] * e[0] + p.aW[1] * e[1] + p.aW[2] * e[2]) / n2; in.vChar[c] = (p.vW[0] * e[0] + p.vW[1] * e[1] + p.vW[2] * e[2]) / n2; } }
                     pdin::Step(p.st, in, h, s_dynRev, p.out); p.calc = in.ok[0] || in.ok[1];
+                    for (int sd = 0; sd < 2; sd++) if (in.ok[sd]) { sfr += p.out.fr[sd]; nfr++; }
                     for (int sd = 0; sd < 2; sd++) { if (!in.ok[sd]) continue;
                         pdin::PostProc(p.out.act[sd], p.out.lar[sd], gan, 1.0f, p.post[sd]);
                         for (int k = 0; k < pdin::NM; k++) pdin::Carne(p.out.jig[sd][k], p.out.jgo[sd][k], p.out.eje[sd][k], 1.0f, 1.0f, p.carne[sd][k]); }
@@ -1431,7 +1434,7 @@ static void LegDin(float dt) {
             d.jOk[sd] = 1;
         }
     }
-    s_pdN = nc; s_pdSkip = ns;
+    s_pdN = nc; s_pdSkip = ns; if (nfr) s_pdFr = sfr / (float)nfr;
     s_pdMs += ((float)((Now() - t0) * 1000.0) - s_pdMs) * 0.05f;
 }
 static int s_iArm = -2, s_iFore = -1, s_iThigh = -1, s_iKnee = -1, s_iPect = -1;

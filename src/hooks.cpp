@@ -785,7 +785,7 @@ static void UploadParams() {
 }
 
 // ---------------------------------------------------------------- estado por contexto
-struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
+struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int est = 0; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; int kitSeen = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
    // shadowDSV: (27/10 c) el DSV puesto es el shadow map del sol del juego (sombra de la cabeza)   // clothCS: el CS puesto es el simulador del mod de ropa (diagnostico en Dispatch)   // lastHairCB: b11 de la ultima cara dibujada en este contexto (la boca la hereda)
 static std::unordered_map<ID3D11DeviceContext*, CtxState> s_ctx;
 static std::shared_mutex s_ctxMutex;
@@ -846,12 +846,12 @@ template<int V> static void STDMETHODCALLTYPE hk_Dispatch(ID3D11DeviceContext* c
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRT(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);
     o_OMSetRT[V](c, n, v, d); MotorDepthDiagRT(n, v, d);
-    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.hsCas = -1; }
+    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; }
 }
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRTU(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d, UINT us, UINT un, ID3D11UnorderedAccessView* const* u, const UINT* ic) { PerfDrawScope pds_(c, false);
     if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);   // solo UAVs: los targets no cambian
     o_OMSetRTU[V](c, n, v, d, us, un, u, ic); if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) MotorDepthDiagRT(n, v, d);
-    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.hsCas = -1; } }
+    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; } }
 }
 template<int V> static void STDMETHODCALLTYPE hk_ClearState(ID3D11DeviceContext* c) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 5, 0);
@@ -1048,6 +1048,7 @@ template<int V> static void STDMETHODCALLTYPE hk_ExecCL(ID3D11DeviceContext* c, 
     BodyOnExecute(c, l); BodyTexOnExecute(c, l);
     GrassOnExecuteCL(c, l);   // (26/10 d) pasto: demora grabacion -> ejecucion, listas anidadas
     GpuShaderProfExec(c, Ctx(c).sp);   // (13/11) perfil por shader: lo que sigue es la lista diferida
+    if (c == g_dev.imm) { BodyShirtRefresh(); HeadShadowOrdExec(l); }   // (24/12 vcc50i) ropa en el atlas: orden real de las listas
     RtShadowBeforeExec(c, l);   // (22/12 tc7k1c) rayos: si la lista trae la pasada del sol se traza aca, en el mismo cuadro
     const uint64_t pe0 = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0;   // (13/11) rendimiento: CPU del driver al ejecutar la lista
     o_ExecCL[V](c, l, r);
@@ -1066,13 +1067,14 @@ template<int V> static HRESULT STDMETHODCALLTYPE hk_FinishCL(ID3D11DeviceContext
     }
     if (SUCCEEDED(hr) && l && *l) { BodyOnFinish(c, *l); BodyTexOnFinish(c, *l); }
     RtShadowOnFinish(c, (SUCCEEDED(hr) && l) ? *l : nullptr); Ctx(c).hsCas = -1;   // (22/12 tc7k1c) rayos: lo capturado viaja con su lista
+    { CtxState& ck_ = Ctx(c); HeadShadowOrdFinish((SUCCEEDED(hr) && l) ? *l : nullptr, ck_.hsOrd); ck_.hsOrd = 0; ck_.kitB2 = nullptr; ck_.kitSeen = 0; }   // (24/12 vcc50i)
     GrassOnFinishCL(c, (SUCCEEDED(hr) && l) ? *l : nullptr);   // (26/10 d) pasto: la grabacion termino (siempre, aunque falle)
     return hr;
 }
 // cejas (18/10): para dibujar las hebras hace falta saber si el juego usa profundidad invertida (limpia a 0) o normal (limpia a 1)
 std::atomic<int> g_depthClearZero{0}, g_depthClearOne{0};
 template<int V> static void STDMETHODCALLTYPE hk_ClearDSV(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, UINT f, FLOAT d, UINT8 st) { PerfDrawScope pds_(c, false);
-    if (f & D3D11_CLEAR_DEPTH) { if (d < 0.5f) g_depthClearZero++; else g_depthClearOne++; HeadShadowOnClear(c, v, d); }   // (27/10 c) el atlas de la cabeza se limpia con el shadow map del juego
+    if (f & D3D11_CLEAR_DEPTH) { if (d < 0.5f) g_depthClearZero++; else g_depthClearOne++; if (HeadShadowOnClear(c, v, d)) { if (c == g_dev.imm) HeadShadowOrdRun(1); else { CtxState& co_ = Ctx(c); co_.hsOrd |= (co_.hsOrd & 2) ? 5 : 1; } } }   // (27/10 c) el atlas de la cabeza se limpia con el shadow map del juego
     GrassBaseFlush(c, 2, 0);   // (26/10 g) antes de borrar la profundidad de la pasada
     if (f & D3D11_CLEAR_DEPTH) MotorDepthDiagClear(v, d);
     o_ClearDSV[V](c, v, f, d, st);
@@ -1259,7 +1261,7 @@ template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, I
 // lo que una regla enlaza se devuelve a como estaba despues del dibujo (como "post ps-t20 = ..." en 3DMigoto)
 struct Saved { bool ps; bool srv; int slot; IUnknown* prev; };
 static const int kSavedMax = 64;   // (02/11) 24 -> 64: con los grupos del brazo (t26/t30/t36/t123) los dibujos del brazo pasaban de 24 y lo enlazado despues no se devolvia (se filtraba al dibujo siguiente: la boca tomaba texturas ajenas)
-struct DrawScope { Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false, skinThkC = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btPart = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
+struct DrawScope { CaraPielScope caraPiel; Saved s[kSavedMax]; int n = 0; FaceGenExtra brow; std::string faceId; bool skip = false; ID3D11PixelShader* restorePS = nullptr; LodIA lod; GlassScope glass; RingScope ring; FaceTessScope tess; bool hdMesh = false; bool mouth = false; bool lash3d = false; bool lashPass = false; UINT lCnt = 0, lStart = 0; INT lBase = 0; UINT mCnt = 0, mStart = 0; INT mBase = 0; bool hairTan = false, hairShell = false, hairGeo = false; UINT hCnt = 0, hStart = 0; INT hBase = 0; bool skinThk = false, skinThkB = false, skinThkC = false; UINT kCnt = 0, kStart = 0; INT kBase = 0; int kMesh = 0; bool wire = false; ID3D11RasterizerState* wireRS = nullptr; int stSlot = -1; bool stVsB = false; UINT stCnt = 0, stStart = 0; INT stBase = 0; int btPart = -1; UINT btCnt = 0, btStart = 0; INT btBase = 0; };   // wire: vista en alambre del Motor (motorlink.cpp)   // tess: teselacion de la cara (facetess.cpp)   // glass: vidrio de los menus (glass.cpp)   // lod.count > 0: dibujar con la geometria de LOD0 (lod.cpp)
 
 static void Remember(ID3D11DeviceContext* c, DrawScope& d, bool ps, bool srv, int slot) {
     if (d.n >= kSavedMax) {   // (26/10 d) 12 -> 24, (02/11) -> 64: lo que no entra no se devolveria
@@ -1687,6 +1689,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     }
     if (s.dev != g_dev.dev) return false;
     if (g_motorWire.load(std::memory_order_relaxed)) d.wire = MotorWireBegin(c, &d.wireRS, (s.vs ? s.vs->hash : 0) ^ ((uint64_t)t_drawVerts << 20) ^ ((uint64_t)t_drawStart << 40) ^ (uint64_t)(uint32_t)t_drawBase);   // (11/11 3icxbh) Motor en tiempo real: geometria del G-buffer en alambre (y429); se devuelve en FX_DRAW
+    if (t_drawKind == 1 && !g_cfg.bypass) CaraPielBegin(c, s.ps, s.vs, t_drawVerts, t_drawStart, t_drawBase, d.caraPiel);   // (24/12) caras convertidas: se dibujan como piel
     const ShaderEntry *ps = s.ps, *vs = s.vs;
     if (s_invState.load(std::memory_order_relaxed) == 1) DbgInvNote(vs ? vs->hash : 0, ps ? ps->hash : 0, t_drawVerts, t_drawKind, (vs && vs->repl) || (ps && ps->repl));   // (20/12) inventario de modelos (prueba Debug)
     GpuShaderProfDraw(c, ps, vs, s.sp);   // (13/11) perfil por shader del medidor (solo con x375, 120 cuadros por minuto; v3 tambien en las listas diferidas)
@@ -1768,6 +1771,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL)) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
     // (15/12 q6o44g) la composicion (619b) lee el mismo buffer en t62 para la oclusion horneada sobre la luz de ambiente de la piel (PesThkOccAmb)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL) { ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
+    // (24/12 tc7k1c) el estadio en los rayos (rtestadio.cpp): t66 / t67 en la composicion y en las dos pasadas del sol que usan la sombra del estadio
+    if (ps && ps->repl && !g_cfg.bypass && EstadioOn()) { if (ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xe9c13241d7bc9625ULL) { EstadioNoteSun(); EstadioBindPS(c); } else if (ps->hash == 0x619b86cb5691cdceULL) EstadioBindPS(c); }
     // (22/12 tc7k1c) luz de ambiente con rayos (rtshadow.cpp, fila 808) en t65, y la sombra del estadio para el rebote (b10, t38, t39)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL && !g_cfg.bypass) if (ID3D11ShaderResourceView* av = RtShadowAmbForComp(c)) {
         Remember(c, d, true, true, 65); c->PSSetShaderResources(65, 1, &av);
@@ -1890,7 +1895,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && (ps->hash == 0x5e92f2343848915aULL || ps->hash == 0xc9564b9b155f0a49ULL)) { ID3D11Buffer* swCb = nullptr; ID3D11ShaderResourceView* swV[3] = {};
         if (GrassSunWorldForBase(c, &swCb, swV)) { Remember(c, d, true, false, 10); c->PSSetConstantBuffers(10, 1, &swCb);
             for (int i_ = 0; i_ < 3; i_++) { Remember(c, d, true, true, 37 + i_); c->PSSetShaderResources(37 + i_, 1, &swV[i_]); }
-            swCb->Release(); for (auto* x_ : swV) if (x_) x_->Release(); } }
+            EstadioBindPS(c); swCb->Release(); for (auto* x_ : swV) if (x_) x_->Release(); } }
     // (04/11 boca) d0e9 / 7dbbc: mascara del interior de la boca en t43 (donde hay boca, la contraluz de antes)
     if (ps && ps->repl && (ps->hash == 0xd0e9d81c09b3da66ULL || ps->hash == 0x7dbbc922c9ae74c5ULL || ps->hash == 0x619b86cb5691cdceULL
         /* (10/11) focos: la sombra fina sobre la cara no entra en la boca */ || ps->hash == 0x142c18270479a113ULL || ps->hash == 0x68d58aa84c0256f5ULL || ps->hash == 0x9ce9d8463800b399ULL || ps->hash == 0xc33576f12dd818bfULL || ps->hash == 0xd5037e255559ea13ULL
@@ -2077,7 +2082,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ds.lash3d && !ds.skip) { Lash3DLayers<V>(c, ds); LashAtlas<V>(c, ds); } \
     if (ds.stSlot >= 0 && !ds.skip) SkinTexDraw<V>(c, ds); \
     if (ds.btPart >= 0 && !ds.skip) BodyTexDraw<V>(c, ds); \
-    if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.lod.count) ds.lod.Release();
+    if (ds.brow.browVS && !ds.skip) BrowStrands<V>(c, ds); if (ds.tess.on && !ds.skip && (kind) == 1) TessAtlas<V>(c, ds); if ((kind) == 1 && !ds.skip) KitAtlas<V>(c, ds); if (ds.tess.on) FaceTessEnd(c, ds.tess); if (r) Restore(c, ds); if (ds.caraPiel.on) CaraPielEnd(c, ds.caraPiel); if (ds.lod.count) ds.lod.Release();
 // (26/10 g) antes de cada dibujo que no sea de la base de la cancha: la emision pendiente del pasto del mod (ver GrassBaseFlush)
 #define GRASS_FLUSH(c) if (g_grassPendN.load(std::memory_order_relaxed) > 0) { CtxState& cf_ = Ctx(c); GrassBaseFlush(c, 0, cf_.ps ? cf_.ps->hash : 0); }
 // (27/10 c) sombra de la cabeza: el mismo dibujo de la pasada de sombras del juego (cascada mas cercana) se repite en el atlas
@@ -2185,6 +2190,25 @@ template<int V, class F> static void RtShadowTry(ID3D11DeviceContext* c, bool in
     c->GSSetShader(nullptr, nullptr, 0); if (oldDS) { c->DSSetShader(oldDS, nullptr, 0); oldDS->Release(); }
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(topo);
 }
+// (24/12 tc7k1c) EL ESTADIO EN LOS RAYOS (rtestadio.cpp): el dibujo con que el juego hace, una vez por carga, la sombra del estadio. Cada uno escribe sus
+// triangulos en el mundo en un lugar propio. No entran los que tienen huesos (gente) ni los que tienen agujeros (redes, rejas: siguen en la mascara del juego)
+static bool EstSkip(const ShaderEntry* e, bool vs) {
+    static std::mutex mx; static std::unordered_map<uint64_t, bool> known; if (!e) return false;
+    { std::lock_guard<std::mutex> lk(mx); auto it = known.find(e->hash); if (it != known.end()) return it->second; }
+    const bool k = e->code && !e->code->empty() && (vs ? EstadioVsSkinned(e->code->data(), e->code->size()) : EstadioPsDiscards(e->code->data(), e->code->size()));
+    std::lock_guard<std::mutex> lk(mx); known[e->hash] = k; return k;
+}
+template<int V, class F> static void EstadioTry(ID3D11DeviceContext* c, int kind, UINT perInst, UINT inst, F draw) {
+    CtxState& cs = Ctx(c); if (!cs.vs || perInst < 3) return;
+    if (kind == 2 || EstSkip(cs.ps, false)) { EstadioNoteSkip(2, cs.vs->hash); return; }
+    if (EstSkip(cs.vs, true)) { EstadioNoteSkip(1, cs.vs->hash); return; }
+    D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo); ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
+    const bool busy = hs || g0 || topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { EstadioNoteSkip(3, cs.vs->hash); return; }
+    const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { EstadioNoteSkip(0, cs.vs->hash); return; }
+    const UINT ni = inst ? inst : 1, nv = (perInst / 3) * 3; EstTake t; if (!EstadioWant(c, nv * ni, lay, cs.vs->hash, cs.ps ? cs.ps->hash : 0, t)) return;
+    c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &t.off); draw(nv, ni);
+    ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); c->GSSetShader(nullptr, nullptr, 0);
+}
 template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1, UINT rtStart = 0) {
     if (g_cfg.live[309][0] < 0.5f) return;   // (31/10) x309 = 0: la DLL tampoco repite dibujos (antes solo el shader dejaba de leer el atlas)
     int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV();
@@ -2205,6 +2229,7 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
     ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);
     if (ID3D11RasterizerState* nc = HeadShadowNoCullRS(oldRS)) c->RSSetState(nc);   // (27/10 f) sin descarte de caras
     o_OMSetRT[V](c, 0, nullptr, dsv);
+    const bool still = kind == 1 && !strand && world && HeadShadowKitStill(c);   // (24/12 vcc50i) la prenda que se ve entra desde el G-buffer: esta (sin fisica) va detras
     int drawn = 0;
     for (int i = 0; i < 4 && i < n; i++) {
         if (HeadShadowSlotCascade(i) != cas || !(boxes & (1 << i))) continue;
@@ -2212,6 +2237,7 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
         drawn++;
         D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
         D3D11_RECT rc{ (LONG)vp.TopLeftX, (LONG)vp.TopLeftY, (LONG)(vp.TopLeftX + vp.Width), (LONG)(vp.TopLeftY + vp.Height) };
+        if (still) HeadShadowKitPush(vp);
         c->RSSetViewports(1, &vp); c->RSSetScissorRects(1, &rc);
         c->VSSetConstantBuffers(2, 1, &cb);
         draw();
@@ -2593,6 +2619,58 @@ template<int V> static void TessAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
     for (auto* r : rt) if (r) r->Release(); if (oldDsv) oldDsv->Release(); if (oldPS) oldPS->Release(); if (oldDS) oldDS->Release(); if (oldB12) oldB12->Release();
     if (oldRS) oldRS->Release(); if (oldDSS) oldDSS->Release();
 }
+// (24/12 vcc50i) ROPA CON FISICA EN EL ATLAS (headshadow.cpp, fila 882): el dibujo de la prenda del G-buffer otra vez, sin PS, en cada caja. Aca el mod de
+// ropa ya puso sus vertices. Remeras y mangas siempre; el resto de la ropa (short, cuello, medias: PS 5529) solo si lleva la tela simulada (buffer que
+// escribe un compute: los del juego no tienen esa marca) o si es de un modelo que ya se repitio
+template<int V> static void KitAtlas(ID3D11DeviceContext* c, DrawScope& ds) {
+    CtxState& cs = Ctx(c); if (!cs.ps) return;
+    // registro: la remera se dibuja antes o despues del torso? (hace falta para mostrar el torso solo donde la tela se levanta). Torso = las tres
+    // mallas de cuerpo_u por su cantidad de indices (las de kVars, manos.cpp)
+    if (cs.vs && cs.vs->hash == 0x1c02a92ab4ae3362ULL && (t_drawVerts == 26634 || t_drawVerts == 27201 || t_drawVerts == 34683)) { HeadShadowKitOrder((cs.kitSeen & 1) ? 1 : 0); cs.kitSeen |= 2; return; }
+    const bool shirt = ShirtPSKind(cs.ps->hash) >= 0; if (!shirt && cs.ps->hash != 0x55297925e0c66085ULL) return;
+    if (shirt) { HeadShadowKitOrder((cs.kitSeen & 2) ? 3 : 2); cs.kitSeen |= 1; }
+    if (cs.gameShadow || t_drawVerts < 3 || !HeadShadowKitWant()) return;
+    const int n = HeadShadowSlots(); ID3D11DepthStencilView* dsv = HeadShadowDSV(); if (n <= 0 || !dsv) return;
+    bool sim = false; { ID3D11Buffer* vb = nullptr; UINT st = 0, of = 0; c->IAGetVertexBuffers(0, 1, &vb, &st, &of); if (vb) { D3D11_BUFFER_DESC bd; vb->GetDesc(&bd); sim = (bd.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0; vb->Release(); } }
+    if (!shirt && !sim && !HeadShadowKitKnown(c)) return;
+    if (!HeadShadowKitRoom((std::min)(n, 4))) return;
+    { D3D11_PRIMITIVE_TOPOLOGY tp = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&tp); if (tp != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) return; }
+    ID3D11RenderTargetView* rt[8] = {}; ID3D11DepthStencilView* oldDsv = nullptr; c->OMGetRenderTargets(8, rt, &oldDsv);
+    UINT nrt = 0; for (UINT i = 0; i < 8; i++) if (rt[i]) nrt = i + 1;
+    // b2 del juego (con su lugar dentro del buffer) y el de cada caja, armado una vez por pasada y lista
+    ID3D11DeviceContext1* c1 = nullptr; ID3D11Buffer* oldB2 = nullptr; UINT bF = 0, bN = 0;
+    if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) c1->VSGetConstantBuffers1(2, 1, &oldB2, &bF, &bN); else c->VSGetConstantBuffers(2, 1, &oldB2);
+    bool ok = nrt > 0 && oldDsv && oldB2;
+    if (ok && (cs.kitB2 != oldB2 || cs.kitB2o != bF)) { ok = HeadShadowBuildScene(c); cs.kitB2 = ok ? oldB2 : nullptr; cs.kitB2o = bF; }
+    if (ok) {
+        ID3D11PixelShader* oldPS = nullptr; c->PSGetShader(&oldPS, nullptr, nullptr);
+        D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
+        D3D11_RECT scs[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nsc = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetScissorRects(&nsc, scs);
+        ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);
+        ID3D11DepthStencilState* oldDSS = nullptr; UINT oldRef = 0; c->OMGetDepthStencilState(&oldDSS, &oldRef);
+        o_OMSetRT[V](c, 0, nullptr, dsv);
+        o_SetPS[V](c, nullptr, nullptr, 0);
+        if (ID3D11RasterizerState* rs = HeadShadowAtlasRS(oldRS)) c->RSSetState(rs);
+        if (ID3D11DepthStencilState* dss = HeadShadowAtlasDSS()) c->OMSetDepthStencilState(dss, 0);
+        int boxes = 0;
+        for (int i = 0; i < 4 && i < n; i++) {
+            ID3D11Buffer* cb = HeadShadowSlotCascade(i) >= 0 ? HeadShadowCBScene(i) : nullptr; if (!cb) continue;
+            D3D11_VIEWPORT vp; HeadShadowViewport(i, vp);
+            D3D11_RECT rc{ (LONG)vp.TopLeftX, (LONG)vp.TopLeftY, (LONG)(vp.TopLeftX + vp.Width), (LONG)(vp.TopLeftY + vp.Height) };
+            c->RSSetViewports(1, &vp); c->RSSetScissorRects(1, &rc);
+            c->VSSetConstantBuffers(2, 1, &cb);
+            if (ds.lod.count) LodDrawSub<V>(c, ds); else o_DrawIdx[V](c, t_drawVerts, t_drawStart, t_drawBase);
+            boxes++;
+        }
+        if (c1 && bN) c1->VSSetConstantBuffers1(2, 1, &oldB2, &bF, &bN); else c->VSSetConstantBuffers(2, 1, &oldB2);
+        o_OMSetRT[V](c, nrt, rt, oldDsv);
+        o_SetPS[V](c, oldPS, nullptr, 0); if (oldPS) oldPS->Release();
+        if (nvp) c->RSSetViewports(nvp, vps); if (nsc) c->RSSetScissorRects(nsc, scs);
+        c->RSSetState(oldRS); c->OMSetDepthStencilState(oldDSS, oldRef); if (oldRS) oldRS->Release(); if (oldDSS) oldDSS->Release();
+        if (boxes) { HeadShadowKitAdd(c); HeadShadowKitNote(sim, boxes); if (c == g_dev.imm) HeadShadowOrdRun(2); else cs.hsOrd |= 2; }
+    }
+    for (auto* r : rt) if (r) r->Release(); if (oldDsv) oldDsv->Release(); if (oldB2) oldB2->Release(); if (c1) c1->Release();
+}
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c, UINT a, UINT b, INT d) {
     PerfDrawScope pds_(c);   // (13/11) rendimiento: CPU del mod en este gancho (perfrec.cpp)
     // (13/11 tanda 2) D10 pelota vieja: si este dibujo del pasto del juego (G-buffer, PS de las hojas) va a disparar la emision pendiente de la
@@ -2610,7 +2688,7 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     GrassStScope gst; GrassGameStates(c, gst);   // (26/10 g) solo el pasto del juego del G-buffer (lo marca GrassOnDraw)
     FX_DRAW(a, 1, 1, (ds.lod.count ? LodDrawSub<V>(c, ds) : o_DrawIdx[V](c, a, b, d)))
     GrassGameStatesRestore(c, gst);
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
     // (25/10) pasto v3: al terminar la base de la cancha (PS 5e92 / c956, existe en todas las camaras) se emite el pasto del mod
     { CtxState& cb_ = Ctx(c); if (cb_.ps && (cb_.ps->hash == 0x5e92f2343848915aULL || cb_.ps->hash == 0xc9564b9b155f0a49ULL)) GrassOnBaseDraw(c); }
     // (08/11 c) x393: pasto del mod en el editor, despues de la cara (estado ya devuelto). (08/11 j, Agustin: "el pasto parpadea")
@@ -2618,13 +2696,13 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     // de cuadro o en otra pasada) el pasto no se emitia ese cuadro y parpadeaba; el primero de los dos por cuadro emite.
     { CtxState& ce_ = Ctx(c); if (!ds.faceId.empty() || (ce_.vs && ce_.vs->hash == 0x1c02a92ab4ae3362ULL)) GrassEditorAfterFace(c); } }
 template<int V> static void STDMETHODCALLTYPE hk_Draw(ID3D11DeviceContext* c, UINT a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 0, 1, o_Draw[V](c, a, b))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
 // (25/10) dibujo indirecto (pasto v3): pasa por BeforeDraw como cualquier dibujo (reglas, t120); vertices e instancias desconocidos
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInstInd(ID3D11DeviceContext* c, ID3D11Buffer* a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(0, 3, 0, o_DrawIdxInstInd[V](c, a, b)) }
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, INT e, UINT f) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 3, b, o_DrawIdxInst[V](c, a, b, d, e, f))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
 template<int V> static void STDMETHODCALLTYPE hk_DrawInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, UINT e) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 2, b, o_DrawInst[V](c, a, b, d, e))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
 
 // ---------------------------------------------------------------- instalacion sobre vtables
 static std::set<void*> s_hookedFns;
@@ -3080,6 +3158,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     MuscleHookPresent();   // (23/10) musculatura: ganchos a los huesos de musculo del motor (primer Present)
     ExprPresent();         // (31/10) expresiones faciales: mallas de cara nuevas (cabeza en la paleta)
     WrPlayerPresent();     // (10/11) arrugas por jugador
+    CaraPielPresent();     // (24/12) caras convertidas con el shader de piel: resumen
     FaceTessPresent();     // (04/11 b) teselacion de la cara: resumen
     { GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
     MouthMaskPresent();    // (04/11 boca) mascara del interior de la boca: limpiar para el cuadro siguiente
@@ -3095,7 +3174,9 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
     SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
+    EstadioPresent();      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
     RtShadowPresent();     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
+    HeadShadowKitPresent();   // (24/12 vcc50i) ropa con fisica en la sombra: orden comprobado y fila 883
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();

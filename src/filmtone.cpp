@@ -23,6 +23,7 @@
 // (13/12 hpl6ke) con w1 = 1, z1 (contraste) escala la pendiente x(1 + 0.4 z1) y w2 (levantar sombras) el pie x(1 - 2 w2), salvo que 621 los fije.
 // Reconstruccion nuestra de la cuenta de Unreal 4 / ACES; no es el fuente de Konami.
 #include "core.h"
+#include "colornuevo.h"
 #include <MinHook.h>
 #include <algorithm>
 #include <atomic>
@@ -258,7 +259,7 @@ static const int kN = 33;
 static ID3D11Texture3D* s_tex = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
 static float s_last[10] = { -1 }; static double s_lastT = -100; static bool s_logged = false; static int s_builds = 0;
 
-static void Build(const FilmP& fp, double tempK, double tint, double ev, double sat, std::vector<uint16_t>& px) {
+static void Build(const FilmP& fp, double tempK, double tint, double ev, double sat, double soft, std::vector<uint16_t>& px) {   // soft > 0 = COLOR NUEVO (fila 896, colornuevo.h)
     const M3 s2ap1 = Mul(kXYZ2AP1, Mul(kD65toD60, kSRGB2XYZ));
     const M3 ap12s = Inv(s2ap1);
     const M3 ap12ap0 = Mul(kXYZ2AP0, Inv(kXYZ2AP1)), ap02ap1 = Inv(ap12ap0);
@@ -266,6 +267,9 @@ static void Build(const FilmP& fp, double tempK, double tint, double ev, double 
     const M3 to709 = Inv(k709to2020), wb = WhiteBalance(tempK, tint);
     const double gain = std::pow(2.0, ev);
     px.resize((size_t)kN * kN * kN * 4);
+    // la curva sobre un gris (para el color nuevo), en una tabla de 512 pasos: hacerla entera por cada punto duplicaba el costo de rehacer la tabla
+    std::vector<double> gris; const double g0 = -18.0, gd = 32.0 / 511.0;
+    if (soft > 0.0) { gris.resize(512); for (int i = 0; i < 512; i++) { const double y = std::exp2(g0 + gd * i), gr[3] = { y, y, y }; double t[3]; Film(gr, fp, s2ap1, ap12ap0, ap02ap1, ap12s, ap1Y, t); gris[i] = colornuevo::Lum(t); } }
     for (int b = 0; b < kN; b++) for (int g = 0; g < kN; g++) for (int r = 0; r < kN; r++) {
         // entrada = lo que el 5f32 usa de coordenada: PQ(0.01 x BT.2020 lineal) -> lineal de escena (1 = 100 nits)
         double l2020[3] = { PQDecode(r / (kN - 1.0)) * 100.0, PQDecode(g / (kN - 1.0)) * 100.0, PQDecode(b / (kN - 1.0)) * 100.0 };
@@ -273,6 +277,11 @@ static void Build(const FilmP& fp, double tempK, double tint, double ev, double 
         Ap(wb, lin, lin);
         if (sat != 1.0) { const double Y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]; for (double& c : lin) c = (std::max)(Y + (c - Y) * sat, 0.0); }   // (13/12 hpl6ke) clima
         double o[3]; Film(lin, fp, s2ap1, ap12ap0, ap02ap1, ap12s, ap1Y, o);
+        if (soft > 0.0) {   // (24/12 tc7k1c) la misma curva sobre la luminancia: el tono de la piel no se corre a amarillo y el rojo no se aplana
+            const double q = std::fmin(std::fmax((std::log2((std::max)(colornuevo::Lum(lin), 1e-9)) - g0) / gd, 0.0), 510.999); const int qi = (int)q; double n[3];
+            for (double& c : o) c = std::fmin(std::fmax(c, 0.0), 1.0);
+            colornuevo::Merge(lin, o, gris[qi] + (gris[qi + 1] - gris[qi]) * (q - qi), soft, n); for (int c = 0; c < 3; c++) o[c] = n[c];
+        }
         size_t i = (((size_t)b * kN + g) * kN + r) * 4;
         for (int c = 0; c < 3; c++) px[i + c] = ToHalf((float)std::pow(std::fmin(std::fmax(o[c], 0.0), 1.0), 1.0 / 2.2));
         px[i + 3] = ToHalf(1.0f);
@@ -339,11 +348,16 @@ void FilmTonePresent() {
     { const float* F = g_cfg.live[651]; const float kw = F[3] > 0.0f ? std::fmin(F[3], 2.0f) : 1.0f;
       const double kn = std::round(g_cfg.live[648][3] * 10.0) / 10.0;
       if (F[0] < 0.5f && kn > 0.0) fp.shoulder = std::fmin(fp.shoulder + (0.95 - fp.shoulder) * 0.45 * kn * kw, 0.95); }
-    float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, 0 };
+    // (24/12 tc7k1c) fila 896 COLOR NUEVO: x 1 = la curva por canal de antes, y cuanto se conserva el tono (0 = 0.6)
+    const float* CN = g_cfg.live[896]; const double soft = CN[0] > 0.5f ? 0.0 : (CN[1] > 0.0f ? std::fmin((double)CN[1], 1.0) : 0.6);
+    float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, (float)soft };
     double now = GetTickCount64() / 1000.0;
     bool changed = memcmp(key, s_last, sizeof key) != 0;
+    // (24/12 tc7k1c) volver a ponerla ANTES de salir: al apagar la curva (w620 = 0) la tabla se saca, y al prenderla de nuevo con los mismos
+    // valores se salia aca sin ponerla: la curva quedaba apagada hasta mover otro valor (piel "quemada" en las fotos del 24/12)
+    if (s_srv) NamedSetSRV("pes_filmlut", s_srv);
     if (s_srv && (!changed || now - s_lastT < 0.5)) return;   // como mucho 2 veces por segundo, solo si algo cambio
-    std::vector<uint16_t> px; Build(fp, tempK, tint, ev, sat, px);
+    std::vector<uint16_t> px; Build(fp, tempK, tint, ev, sat, soft, px);
     if (!s_tex) {
         D3D11_TEXTURE3D_DESC td{}; td.Width = td.Height = td.Depth = kN; td.MipLevels = 1; td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -355,8 +369,8 @@ void FilmTonePresent() {
     memcpy(s_last, key, sizeof key); s_lastT = now; s_builds++;
     if (!s_logged || s_builds % 50 == 0 || s_builds <= 6) {
         s_logged = true;
-        Log("tonemap del motor (fila 620): tabla 33^3 #%d  pendiente %.3f pie %.3f hombro %.3f negros %.3f blancos %.3f  blanco %.0f K tinte %.3f  EV %+.2f  color %.2f clima %d | %s (modo %.0f, velocidad de la exposicion %.3f, llamadas %d)",
-            s_builds, fp.slope, fp.toe, fp.shoulder, fp.black, fp.white, tempK, tint, ev, sat, wth,
+        Log("tonemap del motor (fila 620): tabla 33^3 #%d  pendiente %.3f pie %.3f hombro %.3f negros %.3f blancos %.3f  blanco %.0f K tinte %.3f  EV %+.2f  color %.2f  tono conservado %.2f  clima %d | %s (modo %.0f, velocidad de la exposicion %.3f, llamadas %d)",
+            s_builds, fp.slope, fp.toe, fp.shoulder, fp.black, fp.white, tempK, tint, ev, sat, soft, wth,
             eok ? "valores del estadio leidos del motor" : (s_hookOk ? "todavia sin valores del motor: defaults del exe" : "sin gancho: defaults del exe"), e.mode, e.adapt, s_engCalls.load());
     }
 }

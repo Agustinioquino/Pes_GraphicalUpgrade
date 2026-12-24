@@ -54,7 +54,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q; q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, r); q.Proceed();
     if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { on = true; N = TriNormal(q.CommittedPrimitiveIndex(), -V); O = gs_eye + V * q.CommittedRayT() + N * (0.002 + 0.0004 * min(dist, 40.0)); tmin = 0.002; } }
   const bool ground = !on && P.y < 0.06;
-  const float bias = max(0.006, 0.0015 * dist);
+  const float bias = max(0.006, 0.0015 * min(dist, 40.0));   // (24/12) tope: con teleobjetivo salia de 13 cm
   if (ground) { N = float3(0, 1, 0); O.y = max(O.y, 0.0) + 0.005; tmin = 0.0; }        // el pasto: plano, desde el piso
   else if (!on) { N = NormalAt(p, P, toEye, lo, hi); O = P + N * bias; tmin = 0.0; }   // lo que no esta en la escena (pelota, arco, un jugador lejano)
   const float s = N.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (s + N.z), b = N.x * N.y * a;

@@ -167,7 +167,7 @@ float3 PesCharOrigin(float4x4 VW, float4x4 V) {
 // 1 = lleva camiseta (o no hay lista: vale la fila 320.z), 0 = este personaje no
 float PesCharHasShirt(float3 org) {
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 1.0;
-  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   if (n <= 0) return 1.0;
   [loop] for (int i = 0; i < n; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;
@@ -180,7 +180,7 @@ float PesCharHasShirt(float3 org) {
 // (01/11) tipo de camiseta del personaje: -1 = no esta en la lista (o no hay lista), 0..2 = PS de la camiseta, +4 = ajustada
 float PesCharShirtType(float3 org) {
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return -1.0;
-  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   [loop] for (int i = 0; i < n; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;
     float3 p = float3(g_torsoNeed.Load(b), g_torsoNeed.Load(b + 1), g_torsoNeed.Load(b + 2));
@@ -220,7 +220,7 @@ float PesArmSleeveHide(float3 rest, float3 org) {
   if (arm <= 0.0) return 0.0;
   if (IniParams.Load(int2(320, 0)).z < 0.5) return 0.0;   // la DLL: no hay camisetas en escena
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 0.0;
-  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   float dmin = 0.09, typ = -1.0;
   [loop] for (int i = 0; i < cnt; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;
@@ -242,7 +242,7 @@ float PesTorsoHideBody(float3 rest, float3 n, bool known, float3 org) {
   if (H.x < 0.5) return 0.0;
   if (IniParams.Load(int2(320, 0)).z < 0.5) return 0.0;   // la DLL: no hay camisetas en escena
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 0.0;
-  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   float dmin = 1e9;
   [loop] for (int i = 0; i < cnt; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;

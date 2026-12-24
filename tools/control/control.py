@@ -12,6 +12,7 @@ Todo lo que cambia vuelve a su valor al terminar (y a los 30 s si este programa 
 lista.txt, una prueba por linea (lo que falte queda como esta):
   nombre | cara giro altura media_altura_m subir_m | y297=3, x381=0
   'cara 0 0 0.16 0' = de frente; giro y altura en grados; media altura = metros visibles del centro al borde.
+  'bypass=1' = la imagen original del juego. 'fotos lista.txt carpeta --jugador <nombre o id>' fija la cara de ese jugador.
   La linea 'siempre | ... | ...' se aplica a todas. 'cuadros | 40' = cuadros de espera antes de cada foto.
 """
 import io
@@ -77,7 +78,7 @@ def leer_lista(ruta):
         elif p[0] == "siempre":
             siempre = (p[1], p[2])
         else:
-            pruebas.append((re.sub(r"[^A-Za-z0-9_-]", "_", p[0]), p[1] or siempre[0], filas(siempre[1]) + filas(p[2])))
+            pruebas.append((re.sub(r"[^A-Za-z0-9_-]", "_", p[0]), p[1] or siempre[0], filas(siempre[1]) + filas(p[2]), "bypass=1" in p[2]))
     return cuadros, pruebas
 
 
@@ -121,14 +122,14 @@ def medir(jpg):
     return im, ["", "color medio por zona (8 x 8, R G B):"] + ["  " + "  ".join("%3d %3d %3d" % ch.getpixel((x, y)) for x in range(8)) for y in range(8)]
 
 
-def fotos(lista, salida):
+def fotos(lista, salida, jugador=""):
     cuadros, pruebas = leer_lista(lista)
     os.makedirs(salida, exist_ok=True)
     if datos()["menu"] == "1":
         sys.exit("Cerra el menu del mod (Insert) antes de probar.")
     marca, chicas = time.strftime("%H%M%S"), []
     try:
-        for i, (nombre, cam, fs) in enumerate(pruebas):
+        for i, (nombre, cam, fs, orig) in enumerate(pruebas):
             mandar("/api/prueba", on=1)
             fs = [(0, 375, 1.0)] + fs                        # medidor de la placa
             if cam.startswith("cara"):
@@ -137,12 +138,19 @@ def fotos(lista, salida):
             poner(fs)
             if cam.startswith("cara"):                       # despues de prenderla: al empezar a seguir la cara el angulo arranca de frente
                 esperar(6)
-                mandar("/api/cara", yaw=v[0], pitch=v[1], half=v[2], lift=v[3])
+                q = {"jugador": jugador} if jugador else {}
+                e = json.loads(mandar("/api/cara", yaw=v[0], pitch=v[1], half=v[2], lift=v[3], **q))
+                if not e.get("ok"):
+                    sys.exit(e.get("error"))
+            if orig:
+                mandar("/api/bypass", on=1)
             esperar(cuadros)
             a = datos()
             esperar(20)
             b = datos()
             jpg = foto("%s_%02d_%s" % (marca, i + 1, nombre))
+            if orig:
+                mandar("/api/bypass", on=0)
             mandar("/api/prueba", on=0)                      # cada prueba parte de los valores de siempre
             im, med = medir(jpg)
             ruta = os.path.join(salida, "%02d_%s" % (i + 1, nombre))
@@ -153,6 +161,7 @@ def fotos(lista, salida):
                 chicas.append((nombre, im.resize((480, 480 * im.height // im.width))))
             print("%d/%d %s" % (i + 1, len(pruebas), nombre))
     finally:
+        mandar("/api/bypass", on=0)
         mandar("/api/prueba", on=0)
     if chicas:
         from PIL import Image, ImageDraw
@@ -198,6 +207,7 @@ if __name__ == "__main__":
         t = [x for x in a[1:] if not x.isdigit() and x != "solo"]
         movimiento(" ".join(t), "solo" in a[1:], int(n[0]) if n else 7)
     elif a[:1] == ["fotos"] and len(a) > 1:
-        fotos(a[1], a[2] if len(a) > 2 else time.strftime("fotos_%Y%m%d_%H%M%S"))
+        jug = a[a.index("--jugador") + 1] if "--jugador" in a else ""
+        fotos(a[1], a[2] if len(a) > 2 and a[2] != "--jugador" else time.strftime("fotos_%Y%m%d_%H%M%S"), jug)
     else:
         print(__doc__)
