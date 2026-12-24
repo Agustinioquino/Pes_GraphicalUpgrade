@@ -31,6 +31,14 @@ def sembrar(V, F, N, w, cuantos, g):
     return (V[F[i]] * b[..., None]).sum(1), _n((N[F[i]] * b[..., None]).sum(1)), i
 
 
+def borde_cuello(P, ancho=0.006):
+    """linea prolija del cuello, como en sus fotos de perfil: sube desde abajo del menton hasta el angulo de la mandibula. 0 = cuello limpio, 1 = barba"""
+    P = np.atleast_2d(P)
+    linea = 1.5655 + 0.036 * np.clip((0.116 - P[:, 2]) / 0.032, 0, 1)
+    q = np.clip((P[:, 1] - linea) / ancho, 0, 1)
+    return q * q * (3 - 2 * q)
+
+
 def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     """pelos nuevos sembrados donde el modelo ya tenia barba, mas la patilla que la une con el pelo y pelos sueltos en el borde de la mejilla.
     Devuelve X (n, 9, 3), radio, melanina y rojez por pelo, y cuanta barba hay en cada vertice (para pintar la sombra debajo).
@@ -57,7 +65,7 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
             x = max(x, 0.85 * np.exp(-(((p[2] - (0.094 + (p[1] - 1.69) * 0.05)) / 0.0085) ** 2)))
         if 1.606 < p[1] < 1.626:                                  # a los costados de la mosca se ve la piel, como en sus fotos
             x *= 1 - 0.72 * np.exp(-0.5 * (((abs(p[0]) - 0.0175) / 0.0052) ** 2 + ((p[1] - 1.6175) / 0.0042) ** 2))
-        w[j] = x
+        w[j] = x * borde_cuello(p)[0]
     vs = np.zeros(len(V))
     cu = np.zeros(len(V))
     for k in range(3):
@@ -85,6 +93,7 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     L = L + 0.0052 * s_((1.622 - y) / 0.020) * s_((0.046 - ax) / 0.022) * s_((P[:, 2] - 0.105) / 0.03)       # menton
     L = np.where(bigote, 0.0088, L) * np.where(pat, 0.95, 1.0)
     L = L * np.exp(g.normal(0, 0.24, len(P))) * np.where(g.random(len(P)) < 0.22, 0.5, 1.0) * largo      # uno de cada cinco esta creciendo
+    L = L * (0.45 + 0.55 * borde_cuello(P, 0.013))                                                       # recortada cerca de la linea del cuello
     L = np.clip(L, 0.0016, 0.0215)
     K = 9
     u = np.linspace(0, 1, K)

@@ -281,7 +281,7 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
         x, y = np.abs(P[:, 0]), P[:, 1]
         fr = _s((P[:, 2] - 0.118) / 0.022)
         cuad = np.exp(-((x / 0.0265) ** 6))                                                # boca cuadrada: sube y baja parejo hasta cerca de las comisuras
-        o[:, 1] += enojo * 0.0070 * np.exp(-(((y - 1.6385) / 0.0085) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
+        o[:, 1] += enojo * 0.0082 * np.exp(-(((y - 1.6385) / 0.0085) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
         o[:, 2] += enojo * 0.0010 * np.exp(-(((y - 1.6440) / 0.0060) ** 2)) * cuad * (1 - man) * fr
         o[:, 1] -= enojo * 0.0095 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
         o[:, 2] -= enojo * 0.0012 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
