@@ -150,6 +150,15 @@ for nom, fn in (("remera", "shirt_out.fmdl"), ("manga", "sleeve_short_001.fmdl")
     out.update({nom + "_V": p.astype(np.float32), nom + "_N": n.astype(np.float32), nom + "_U": u.astype(np.float32), nom + "_F": f.astype(np.int32)})
     print(nom, len(p), len(f), p.min(0).round(3), p.max(0).round(3), "uv", u.min(0).round(3), u.max(0).round(3))
 
+br = []
+for fn in ("cuerpo_u_1.fmdl", "hand_l.fmdl", "hand_r.fmdl"):
+    with open(os.path.join(ORI, fn), "rb") as a:
+        br += [m for mat, m in mallas(a.read()) if mat == "arm_mat"]
+p, n, u, f = juntar(br)
+v, m, t, g_ = pn(p, soldar(p, nz(n)), u, f, 2)
+out.update(brazo_V=v, brazo_N=m, brazo_U=np.c_[t[:, 0], 1 - t[:, 1]], brazo_F=g_)
+print("brazos", len(v), len(g_))
+
 # ------------------------------------------------------------------ pelo: las hebras aprobadas, con sus pelos hijos (pelo_hijos.py)
 tp = cKDTree(pV)
 
@@ -392,5 +401,5 @@ wG = np.clip(g1[..., 1] + 0.5 * g2[..., 1], 0, 1) * rem
 wR = np.maximum(rem - wG, 0)
 guardar("peso_a.png", (np.dstack([wR, wG, wF]) * 255).astype(np.uint8))
 guardar("peso_b.png", (np.dstack([wC, wL, wN]) * 255).astype(np.uint8))
-for a, b in (("iris_messi_1024.png", "iris.png"), ("k7a611c691e23_bsm_4k.dds", "kit_color.png")):
+for a, b in (("iris_messi_1024.png", "iris.png"), ("arm_bsm_messi_nuevo.png", "brazo_color.png"), ("k7a611c691e23_bsm_4k.dds", "kit_color.png")):
     Image.open(os.path.join(ORI, a)).convert("RGB").save(os.path.join(SAL, b), compress_level=3)
