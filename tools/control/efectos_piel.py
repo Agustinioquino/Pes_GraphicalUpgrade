@@ -19,7 +19,8 @@ CARA = [("SSS", [("sin SSS en caras sin marca", "y637=1"), ("SSS del juego", "w9
         ("Vistas del SSS", [("que toma como piel", "z637=1"), ("alcance por zona", "x615=16"), ("cuanto cambia la luz", "x615=17"), ("capas que se ven", "x615=18")]),
         ("Borde de la sombra", [("como antes del 24/12", "w894=1"), ("como esta", ""), ("sol 3 veces mas grande", "x894=3"), ("borde ancho en la cara", "x34=4")]),
         ("Que sombra pone cada una", [("sin la propia de la cabeza", "x309=0"), ("sin sombra por personaje", "x559=0"), ("sin rayos RTX", "x800=0"), ("sin contacto", "w387=0,w52=0")]),
-        ("Piel en el borde", [("sin normal difusa por color", "x805=0"), ("sin piel v5", "x616=0"), ("sin caras auto", "x860=0"), ("original", "bypass")])]
+        ("Piel en el borde", [("sin normal difusa por color", "x805=0"), ("sin piel v5", "x616=0"), ("sin caras auto", "x860=0"), ("original", "bypass")]),
+        ("Cejas", [("sin hebras de las cartas", "x640=0"), ("sin vello de cerca", "w611=0"), ("sin las dos", "x640=0,w611=0"), ("sin brillo de hebra", "w33=0,w36=0")])]
 CONTRA = [("sin contraluz", "z64=0"), ("como esta", ""), ("contraluz al maximo", "z64=2.5"), ("original", "bypass")]
 DIENTES = [("como esta", ""), ("original", "bypass"), ("vista materiales", "x615=9"), ("sin sombra de labios (sol)", "w387=0"), ("sin cavidad fija", "x17=0"), ("sin sombra por la forma", "x388=0"),
            ("sin fondo de boca", "w388=0"), ("sin sombra del labio", "w96=0"), ("sin linea de encia", "y97=0"), ("sin garganta", "z98=0"), ("sin sombra entre dientes", "y98=0"),
