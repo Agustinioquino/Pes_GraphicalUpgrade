@@ -703,20 +703,20 @@ if A.get("pelo", "1") == "1":
 if CLIMA:
     pv, pf, pn = Z["piel_V"], Z["piel_F"], Z["piel_N"]
     sud = CLIMA == "sudor"
-    gm, gt, go = vidrio("gota", 1.333, f("gota_rug", 0.10 if sud else 0.03))      # con 0 el reflejo del sol en una gota de 1 mm mide micras: el limpiador lo borraba y no se veia ninguna
+    gm, gt, go = vidrio("gota", 1.333, f("gota_rug", 0.10 if sud else 0.05))      # con 0 el reflejo del sol en una gota de 1 mm mide micras: el limpiador lo borraba y no se veia ninguna
     # una gota de verdad es una lente: del lado del sol queda oscura y del otro junta la luz en una medialuna. Cycles no calcula eso sobre piel con SSS: se dibuja en la sombra de la gota
     luz = direccion(*TOMAS[CLIMA]["sol"]) if sud else np.array([0.0, 1.0, 0.3])
     uv_ = separar(gt, nodo(gt, "ShaderNodeUVMap").outputs[0])
     q_ = cuenta(gt, "ADD", cuenta(gt, "POWER", cuenta(gt, "ABSOLUTE", cuenta(gt, "SUBTRACT", uv_[0], 0.28)), 2.0), cuenta(gt, "POWER", cuenta(gt, "ABSOLUTE", uv_[1]), 2.0))
-    k_ = cuenta(gt, "MULTIPLY_ADD", cuenta(gt, "EXPONENT", cuenta(gt, "MULTIPLY", q_, -7.0)), 2.0 if sud else 0.7, 0.48 if sud else 0.70)
+    k_ = cuenta(gt, "MULTIPLY_ADD", cuenta(gt, "EXPONENT", cuenta(gt, "MULTIPLY", q_, -7.0)), 2.0 if sud else 1.2, 0.48 if sud else 0.50)
     cg = nodo(gt, "ShaderNodeCombineColor")
     for c_ in range(3):
         gt.links.new(k_, cg.inputs[c_])
     gt.links.new(cg.outputs[0], next(x for x in gt.nodes if x.type == "BSDF_TRANSPARENT").inputs[0])
     b_ = next(x for x in gt.nodes if x.type == "BSDF_PRINCIPLED")          # el brillo del sol en una gota chica no llega a un pixel: se refuerza
-    b_.inputs["Specular IOR Level"].default_value = 1.0 if sud else 0.5        # nublado: el reflejo del cielo entero ya alcanza (con mas parecian perlas blancas)
+    b_.inputs["Specular IOR Level"].default_value = 1.0
     bri, su_ = nodo(gt, "ShaderNodeBsdfGlossy"), nodo(gt, "ShaderNodeAddShader")
-    bri.inputs["Color"].default_value = (0.10, 0.10, 0.10, 1) if sud else (0.0, 0.0, 0.0, 1)
+    bri.inputs["Color"].default_value = (0.10, 0.10, 0.10, 1) if sud else (0.062, 0.062, 0.062, 1)        # nublado refleja el cielo entero: con 0.10 eran perlas blancas y con 0.03 no se veian
     bri.inputs["Roughness"].default_value = 0.14
     de_ = b_.outputs[0].links[0].to_socket
     gt.links.new(b_.outputs[0], su_.inputs[0])
