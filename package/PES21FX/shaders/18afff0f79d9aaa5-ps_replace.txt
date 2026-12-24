@@ -908,7 +908,8 @@ void main(
   // cientos de miles de hojas (30-40 ms) que no se veian. Ahora conserva el color del suelo (cal, franjas, desgaste) pero con su propio
   // claro y oscuro: raiz en sombra, punta clara, y un poco de variacion por hoja. El promedio queda igual que el suelo. Se apaga al entrar el
   // sombreado propio de cerca (pesCf) y por debajo de 12-28 px/m (ahi titilaria). 0 = como antes
-  float pesRelK = (pesFB && v5.w < 0.5 && v4.w > 0.0) ? clamp(IniParams.Load(int2(886,0)).x, 0.0, 1.5) * (1.0 - pesCf) * smoothstep(12.0, 28.0, v4.w) * (1.0 - 0.6 * pesPaintF) : 0.0;
+  // (24/12) con y889 no se corta en z291 (60 px/m: el borde de abajo de la camara de juego) sino que cede de a poco al sombreado propio (pesCfN)
+  float pesRelK = (pesFB && v5.w < 0.5 && v4.w > 0.0) ? clamp(IniParams.Load(int2(886,0)).x, 0.0, 1.5) * (1.0 - (IniParams.Load(int2(889,0)).y > 0.5 ? max(pesCfN, 0.5 * pesCf) : pesCf)) * smoothstep(12.0, 28.0, v4.w) * (1.0 - 0.6 * pesPaintF) : 0.0;
   if (pesRelK > 0.001) {
     float rlH = saturate((0.995 - v1.y) / 0.985);
     o0.xyz = saturate(o0.xyz * max(1.0 + pesRelK * ((rlH - 0.52) * 0.75 + (pesHvR - 0.5) * 0.18), 0.35));

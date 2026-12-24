@@ -1509,7 +1509,12 @@ void main(
     // (02/11 paso 4) ancho continuo: sin el multiplicador por nivel (cb5[10].z 1/1.6/2 x pesExtScale 1/2/4 = cintas de 3.8-9.6 cm a media distancia)
     float wid = pesIsExt ? pesWidB * pesWmul : 0.012 * max(FAR.x, 1.0) * max(FA2.y, 0.0) * pesFarK;   // (27/10 m) ancho por hoja (y328)
     // (25/10 c) ancho minimo en pixeles (cb5[10].x): una hoja de menos de ~1.4 px titila al mover la camara
-    if (pesIsExt && cb5[10].x > 0.0 && pesPx > 1.0) wid = max(wid, cb5[10].x / pesPx);
+    // (24/12, Agustin: "el pasto en gameplay sigue sin verse") y889: en la camara de juego (menos de 70 px/m) ese minimo es mayor, hasta 140 vuelve
+    // al de siempre. Misma cuenta que el CS (gPad[9].z). Una hoja de 1.3 px se pierde en el suavizado del juego
+    if (pesIsExt && cb5[10].x > 0.0 && pesPx > 1.0) {
+      float w889 = IniParams.Load(int2(889, 0)).y;
+      wid = max(wid, ((w889 > 0.5 && cb5[13].w < 0.5) ? lerp(clamp(w889, 1.0, 4.0), cb5[10].x, smoothstep(70.0, 140.0, pesPx)) : cb5[10].x) / pesPx);
+    }
     if (pesBlade) wid = 0.0;   // (11/11) hojas 3D: el ancho es el de la hoja (geometria), sin ensanche hacia la camara
     // (26/10 d) el ensanche se afina hacia la punta como la malla (antes era constante y anulaba el afinado: cintas)
     r6.xyz += camRight * ((pesUV1.x - 0.5) * wid * (pesIsExt ? (1.0 - 0.3 * saturate((0.995 - pesUV1.y) / 0.985)) : 1.0));
