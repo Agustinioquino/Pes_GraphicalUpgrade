@@ -329,10 +329,11 @@ s_lay[0] = RtShadowLayout(b->GetBufferPointer(), b->GetBufferSize()); b = comp(k
     run("todos_livianos", all, [&](int k) { return Cam{ { -5.5f + 0.02f * k, 1.9f, -6.0f }, { -4.5f, 0.8f, 0.5f }, 0.7f, full(1280, 720) }; }, 1280, 720, 24, 25, false, true);
     { RtStatus st; RtShadowGetStatus(st); check(st.meshes == 25 * (int)g_parts.size(), "todos livianos: entran las mallas de los 25 (los que se cruzan cuentan como uno)", st.meshes); check(st.tris > 60000 && st.tris < 400000, "todos livianos: triangulos dentro del lugar", st.tris); }
     g_cfg.live[881][2] = 0;
-    // (24/12, videos de Agustin: puntitos negros en la ropa) zoom de la repeticion: un jugador a 25 m llena la pantalla y el resto queda afuera. Tiene que
-    // llevar la malla entera. Con w881 = 1 (sin mirar quien se ve) se reproduce la falla: ahi solo se muestran los numeros
+    // (24/12, videos de Agustin: puntitos negros en la ropa) teleobjetivo desde la tribuna: todos quedan casi a la misma distancia (~85 m), uno o dos llenan
+    // la pantalla y el resto queda afuera. El que se ve tiene que llevar la malla entera. Con w881 = 1 (sin mirar quien se ve) se reproduce la falla del
+    // partido (triangulos de 45 mm en el que se mira): ahi solo se muestran los numeros
     for (int seen = 0; seen < 2; seen++) { const int bad0 = s_bad; g_cfg.live[881][3] = seen ? 0.0f : 1.0f;
-        run(seen ? "zoom_repeticion" : "zoom_repeticion_como_antes (los MAL de aca no cuentan)", all, [&](int k) { const float x = 1.0f - 0.05f * k; return Cam{ { x - 15.0f, 1.6f, -14.0f }, { x, 1.0f, 5.8f }, 0.085f, full(1280, 720) }; }, 1280, 720, 24, 25, false, true);
+        run(seen ? "teleobjetivo" : "teleobjetivo_como_antes (los MAL de aca no cuentan)", all, [&](int k) { const float x = 1.0f - 0.05f * k; return Cam{ { x - 45.0f, 28.0f, -60.0f }, { x, 0.9f, 5.8f }, 0.032f, full(1280, 720) }; }, 1280, 720, 40, 25, false, true);
         if (!seen) s_bad = bad0; }
     { Log("==== monton_liviano"); std::vector<Person> pile; for (int i = 0; i < 10; i++) pile.push_back({ { (i % 4) * 1.15f - 1.7f, 0, (i / 4) * 1.15f }, i * 0.9f }); const Cam c{ { -0.4f, 1.8f, -4.5f }, { 0, 0.8f, 0.8f }, 0.7f, full(1280, 720) }; RtStatus a{}, b{}; std::vector<float> last; double dS = 0, dA = 0;
       for (int k = 0; k < 60; k++) { exec(recShadows(pile, sun)); exec(recGB(pile, c)); exec(recSun(c)); compose(c); if (k == 30) RtShadowGetStatus(a); if (k == 59) { RtShadowGetStatus(b); compareAmb("monton_liviano", pile, c, sun); }
