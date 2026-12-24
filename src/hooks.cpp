@@ -1425,6 +1425,8 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
             ID3D11ShaderResourceView* v = nullptr;
             if (a.name.rfind("file:", 0) == 0) v = FileTexture(a.name);
             else { std::lock_guard<std::mutex> lk(s_namedMutex); auto it = s_named.find(a.name); if (it != s_named.end()) v = it->second.srv; }
+            // (24/12 q6o44g) t25 (zonas) va en la regla DESPUES de facegen: aca ya se sabe de que cara es
+            if (ps && a.slot == 25 && !d.faceId.empty()) { ID3D11ShaderResourceView* z4[4]; if (SkinOwnZonas(d.faceId, z4) && z4[1]) v = z4[1]; }
             if (v) { Remember(c, d, ps, true, a.slot); if (ps) c->PSSetShaderResources(a.slot, 1, &v); else c->VSSetShaderResources(a.slot, 1, &v); }
             break; }
         case RuleAction::EventTurf: OnTurfDrawn(); break;
@@ -1444,6 +1446,9 @@ static void RunRuleActions(ID3D11DeviceContext* c, const Rule* rule, bool ps, ui
                 // (04/11) caras en alta (caras_hd.cpp): t0 bsm, t1 normal, t2 srm, t3 trm reescaladas, si existen en PES21FX\caras_hd
                 if (!ex.id.empty()) { ID3D11ShaderResourceView* hd[4];
                     if (CarasHdGet(ex.id, hd)) for (int i = 0; i < 4; i++) if (hd[i]) { Remember(c, d, true, true, i); c->PSSetShaderResources(i, 1, &hd[i]); } }
+                // (24/12 q6o44g) mapas de piel propios de esta cara en lugar de los comunes: t22 piel fina / sangre, t28 y t42 poros (skinown.cpp, fila 897)
+                if (!ex.id.empty()) { ID3D11ShaderResourceView* z4[4]; if (SkinOwnZonas(ex.id, z4)) { static const UINT sl4[4] = { 22, 25, 28, 42 };
+                    for (int i = 0; i < 4; i++) if (z4[i]) { Remember(c, d, true, true, sl4[i]); c->PSSetShaderResources(sl4[i], 1, &z4[i]); } } }
                 Remember(c, d, true, true, a.slot); c->PSSetShaderResources(a.slot, 1, &fa);
                 Remember(c, d, true, true, a.idx);  c->PSSetShaderResources(a.idx, 1, &fb);
                 // 18/10 pelo: parametros del tipo de pelo de ESTA cara (PES21FX_hair.ini) en b11
