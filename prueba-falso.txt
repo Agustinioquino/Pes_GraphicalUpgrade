@@ -1,0 +1,24 @@
+Listo. Ventana al frente: si
+1500 ms: menu cerrado, ventanas de otros hilos: 0 bien
+2000 ms: F9 (al frente: Juego falso)
+12000 ms: F9 (al frente: PES21 Menu)
+13515 ms: menu cerrado, ventanas de otros hilos: 0 bien
+15000 ms: F9 (al frente: Juego falso)
+23000 ms: F9 (al frente: PES21 Menu)
+24515 ms: menu cerrado, ventanas de otros hilos: 0 bien
+--- PES21Menu.log ---
+10:23:36.023 PES21Menu adentro del juego, tecla 0x78
+10:23:38.046 base: no encontre <Sider>\content\edit21-db
+10:23:38.046 abrir (1). Jugador en edicion: 0
+10:23:45.076 fondo transparente: 0x00000000
+10:23:45.112 carpeta de la pagina: 0x00000000
+10:23:46.079 pagina cargada: si
+10:23:48.049 tecla: cerrar
+10:23:48.240 cerrado, el teclado vuelve al juego
+10:23:51.039 base: no encontre <Sider>\content\edit21-db
+10:23:51.039 abrir (2). Jugador en edicion: 0
+10:23:51.297 fondo transparente: 0x00000000
+10:23:51.299 carpeta de la pagina: 0x00000000
+10:23:51.475 pagina cargada: si
+10:23:59.063 tecla: cerrar
+10:23:59.087 cerrado, el teclado vuelve al juego

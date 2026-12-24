@@ -1,0 +1,60 @@
+sin DLL adentro (programa aparte)
+edicion falsa armada
+Listo. Ventana al frente: si
+1516 ms: menu cerrado, ventanas de otros hilos: 0 bien
+2000 ms: F9 (al frente: C:\Windows\system32\cmd.exe)
+12000 ms: F9 (al frente: C:\Windows\system32\cmd.exe)
+13500 ms: menu cerrado, ventanas de otros hilos: 0 bien
+15000 ms: F9 (al frente: C:\Windows\system32\cmd.exe)
+23000 ms: F9 (al frente: Juego falso)
+24500 ms: menu cerrado, ventanas de otros hilos: 0 bien
+el programa del menu termino solo al cerrarse el juego: True
+--- mirar_editar.txt (termino solo: True) ---
+Comprobacion de Editar jugador en el juego andando (solo lectura), 3 segundos
+sello del exe: 00000000 (NO es el exe estudiado: no sigo)
+   0.00 s: jugador en edicion: 0
+   0.00 s: visor del jugador: no existe todavia
+
+RESUMEN: 52 lecturas, 0 con el visor leido, 0 con el id de la copia igual al jugador en edicion, 0 cambios de datos anotados, partes pendientes vistas: ninguna
+--- mirar_todo.txt (termino solo: True) ---
+Todos los menus de edicion en el juego andando (solo lectura), 14 segundos
+sello del exe: 00000000 (NO es el exe estudiado)
+    0.00 s: encontre el bloque de datos de edicion
+    0.00 s: primera copia. Registros: JUGADOR 5 [10..40] EQUIPO 2 [100..101] DT 0 CAMPEONATO 1 [7..7] ESTADIO 0 UNIFORME 0 PLANTEL 1 [100..100] ESTRATEGIA 1 [100..100]
+    0.41 s: EQUIPO 101  texto en +0x68: "Equipo viejo" -> "Equipo nuevo"
+    1.03 s: ESTRATEGIA 100, tactica 2  Estilos de ataque (0 contraataque, 1 posesion): 1 -> 0
+    1.64 s: ESTRATEGIA 100, tactica 1  Instruccion avanzada de ataque 1: 5 -> 6
+    2.47 s: PLANTEL 100  lugar 3: jugador 900 -> 901
+    3.08 s: CABECERA  cantidad de jugadores: 5 -> 4
+    3.08 s: JUGADOR 15: REGISTRO BORRADO
+    3.91 s: ORGANIZACION DE LIGAS  lista 2, lugar 2: equipo 700 -> 701
+    4.51 s: CAMPEONATO 7  texto en +0x22: "Liga A" -> "Liga B"
+    5.34 s: EQUIPO 101  texto en +0x68: "Equipo nuevo" -> "Equipo viejo"
+    5.97 s: ESTRATEGIA 100, tactica 2  Estilos de ataque (0 contraataque, 1 posesion): 0 -> 1
+    6.78 s: ESTRATEGIA 100, tactica 1  Instruccion avanzada de ataque 1: 6 -> 5
+    7.41 s: PLANTEL 100  lugar 3: jugador 901 -> 900
+    8.02 s: CABECERA  cantidad de jugadores: 4 -> 5
+    8.02 s: JUGADOR 15: REGISTRO NUEVO (lugar 1)
+    8.84 s: ORGANIZACION DE LIGAS  lista 2, lugar 2: equipo 701 -> 700
+    9.45 s: CAMPEONATO 7  texto en +0x22: "Liga B" -> "Liga A"
+   10.28 s: EQUIPO 101  texto en +0x68: "Equipo viejo" -> "Equipo nuevo"
+   10.91 s: ESTRATEGIA 100, tactica 2  Estilos de ataque (0 contraataque, 1 posesion): 1 -> 0
+   11.72 s: ESTRATEGIA 100, tactica 1  Instruccion avanzada de ataque 1: 5 -> 6
+   12.34 s: PLANTEL 100  lugar 3: jugador 900 -> 901
+   13.16 s: CABECERA  cantidad de jugadores: 5 -> 4
+   13.16 s: JUGADOR 15: REGISTRO BORRADO
+   13.78 s: ORGANIZACION DE LIGAS  lista 2, lugar 2: equipo 700 -> 701
+
+RESUMEN: 69 vueltas, la mas lenta 3 ms. Registros con cambios: CABECERA 3, JUGADOR 3, EQUIPO 3, DT 0, CAMPEONATO 2, ESTADIO 0, UNIFORME 0, PLANTEL 3, ORGANIZACION DE LIGAS 3, ESTRATEGIA 6, base viva 0, plan de juego 0
+--- PES21Menu.log ---
+10:24:02.528 PES21Menu, modo 1
+10:24:02.529 espero la tecla 0x78 con el juego al frente
+10:24:26.663 base: no encontre <Sider>\content\edit21-db
+10:24:26.663 abrir (1). Jugador en edicion: 0
+10:24:26.675 foco pedido prestado a la del juego
+10:24:26.971 fondo transparente: 0x00000000
+10:24:26.971 carpeta de la pagina: 0x00000000
+10:24:27.095 pagina cargada: si
+10:24:29.694 el juego se cerro
+10:24:29.726 cerrado, el teclado vuelve al juego
+10:24:31.037 el juego se cerro: termino

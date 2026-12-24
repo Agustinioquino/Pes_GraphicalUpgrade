@@ -1,0 +1,32 @@
+MSBuild version 18.13.1-1.26561.2+ed0dd0e9b for .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
+  pes21menu.cpp
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
+  dll_prueba.cpp
+  dll_prueba.cpp
+  pes21menu.cpp
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
+  juego_falso.cpp
+  dll_prueba.cpp
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\menu\prueba\juego_falso.cpp(32,17): warning C4996: 'strcpy': This function or variable may be unsafe. Consider using strcpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\juego_falso.vcxproj]
+D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\menu\prueba\juego_falso.cpp(39,17): warning C4996: 'strcpy': This function or variable may be unsafe. Consider using strcpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\juego_falso.vcxproj]
+  prueba_dcomp.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\Release\prueba_dcomp.dll
+  prueba_hilo.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\Release\prueba_hilo.dll
+  juego_falso.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\Release\juego_falso.exe
+  prueba_vacia.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\Release\prueba_vacia.dll
+  menudatos.cpp
+  mirar.cpp
+  mirartodo.cpp
+  inflate.cpp
+  Generating Code...
+  menudatos.cpp
+  inflate.cpp
+  Generating Code...
+  PES21MenuJuego.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\Release\PES21MenuJuego.dll
+  PES21Menu.vcxproj -> D:\a\Pes_GraphicalUpgrade\Pes_GraphicalUpgrade\build-menu\Release\PES21Menu.exe
+  Building Custom Rule D:/a/Pes_GraphicalUpgrade/Pes_GraphicalUpgrade/menu/CMakeLists.txt
