@@ -105,17 +105,24 @@ def main():
     mandar("/api/prueba", on=1)
     filas_, bases, origs, corte, t0 = [], [], {}, [], time.time()
     try:
-        mandar("/api/set", "344 0 1\n346 0 1")
+        zoom = float(json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"][344][2] or 0)
+        mandar("/api/set", "344 0 1\n346 0 1\n344 2 1")   # sin teleobjetivo: con zoom la camara se va a 20 m
         esperar(6)
         q = {"jugador": jug} if jug else {}
 
         def camara(torso):
-            e = json.loads(mandar("/api/cara", yaw=float(arg("--giro", "15")), pitch=0, half=0.42 if torso else 0.16, lift=-0.28 if torso else 0, **q))
-            if not e.get("ok"):
-                sys.exit(e.get("error"))
-            esperar(60)
-            if datos()["sigue_cara"] != "1":
-                sys.exit("la camara no encontro la cara")
+            for alto in (0, 10, 20, 30, 45, 60):   # con el jugador mirando al piso, "de frente" cae debajo del pasto: se sube hasta salir
+                e = json.loads(mandar("/api/cara", yaw=float(arg("--giro", "15")), pitch=alto, half=0.42 if torso else 0.16, lift=-0.28 if torso else 0, **q))
+                if not e.get("ok"):
+                    sys.exit(e.get("error"))
+                esperar(60)
+                if datos()["sigue_cara"] != "1":
+                    sys.exit("la camara no encontro la cara")
+                y = json.loads(pedir("/api/cam").decode("utf-8", "replace"))["free"]["pos"][1]
+                print("camara: subida %d grados, altura %.2f m" % (alto, y), flush=True)
+                if y > 0.25:
+                    return
+            sys.exit("la camara queda debajo del pasto")
         torso = ops[0]["tema"] == "torso"
         camara(torso)
         n = 0
@@ -165,6 +172,7 @@ def main():
         base()
     finally:
         mandar("/api/bypass", on=0)
+        mandar("/api/set", "344 2 %g" % (zoom or 1))
         mandar("/api/prueba", on=0)
     ruido = sorted(dif(bases[i], bases[i + 1]) for i in range(len(bases) - 1) if i not in corte)
     piso = ruido[len(ruido) // 2]
