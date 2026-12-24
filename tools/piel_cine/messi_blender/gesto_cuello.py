@@ -55,8 +55,7 @@ def ceno(P, k=1.0):
         o[..., 2] += 0.0012 * me * k
     pr = np.exp(-0.5 * ((x / 0.0075) ** 2 + ((y - 1.7075) / 0.0016) ** 2)) * ade     # raya atravesada en la raiz de la nariz (procero)
     o[..., 2] -= 0.0008 * pr * k
-    ma = np.exp(-0.5 * (((np.abs(x) - 0.058) / 0.012) ** 2 + ((y - 1.606) / 0.016) ** 2)) * np.clip((z - 0.055) / 0.03, 0, 1)      # mandibula un poco mas cuadrada
-    o[..., 0] += np.sign(x) * 0.0024 * ma
+    # la mandibula queda como en el juego: ensancharla 2.4 mm por lado cambiaba la cara (Agustin 24/12 19:57: "es como que se modifico la cara, cuando modificaste la mandibula")
     return o.astype(np.float32)
 
 
@@ -79,9 +78,9 @@ def campo(P, cuello=1.0, gesto=1.0, sol=0.0):
     hueso = 1.627 - 0.046 * np.clip((z_ - 0.055) / 0.090, -0.15, 1.1)
     bajo = np.clip((hueso - 0.002 - y_) / 0.020, 0, 1)
     bajo = bajo * bajo * (3 - 2 * bajo) * np.clip((y_ - 1.488) / 0.045, 0, 1) * np.clip((z_ + 0.03) / 0.03, 0, 1)
-    o[..., 0] -= 0.070 * P[..., 0] * bajo * np.clip(cuello * 1.8, 0, 1)
+    o[..., 0] -= 0.035 * P[..., 0] * bajo * np.clip(cuello * 1.8, 0, 1)
     hu = np.exp(-0.5 * (((hueso - 0.013 - y_) / 0.0075) ** 2)) * np.clip((ax - 0.012) / 0.02, 0, 1) * np.clip((z_ - 0.035) / 0.03, 0, 1)
-    o -= f * (0.0026 * hu * np.clip(cuello * 1.8, 0, 1))[..., None]
+    o -= f * (0.0007 * hu * np.clip(cuello * 1.8, 0, 1))[..., None]
     o += f * ((0.0040 * _bulto(P, NUEZ, (0.0085, 0.0095, 0.03)) - 0.0050 * _bulto(P, HUECO, (0.010, 0.010, 0.03))) * cuello)[..., None]
     # gesto: ninguna cara es pareja. Comisura izquierda un milimetro mas alta, ceja derecha mas baja, mandibula apenas corrida, entrecejo por el sol
     y = np.zeros(P.shape[:-1])

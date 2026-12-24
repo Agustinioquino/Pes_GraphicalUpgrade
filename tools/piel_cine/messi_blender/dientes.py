@@ -164,13 +164,8 @@ def bulto(c, r, semilla=0, nudos=0.0, abierto=None):
     return P.astype(np.float32), F, np.stack([a / np.pi, b / 6.2832], -1).reshape(-1, 2).astype(np.float32)
 
 
-def saco(V, F, n=192):
-    """forro de la boca: nace en el borde de adentro de los labios (el agujero de la malla de la cara), pasa por delante de la encia y va a la garganta. Asi no queda
-    ningun borde suelto en las comisuras (Agustin 24/12 18:13: "pedazos de poligonos mezclados")"""
-    V = V.astype(np.float64)
-    _, uno, inv = np.unique(np.round(V / 2e-5).astype(int), axis=0, return_index=True, return_inverse=True)
-    G = inv.ravel()[F]
-    P = V[uno]
+def borde_boca(P, G):
+    """vecinos y recorrido del contorno abierto de la boca (el mas largo)"""
     e = np.concatenate([G[:, [0, 1]], G[:, [1, 2]], G[:, [2, 0]]])
     u, c = np.unique(np.sort(e, 1), axis=0, return_counts=True)
     b = u[c == 1]
@@ -179,14 +174,33 @@ def saco(V, F, n=192):
     for q, r in b:
         vec.setdefault(q, []).append(r)
         vec.setdefault(r, []).append(q)
-    a = max(vec, key=lambda k: P[k, 0])
-    orden, ant = [a], None
-    while True:
-        s = [k for k in vec[orden[-1]] if k != ant]
-        ant = orden[-1]
-        if s[0] == a or len(orden) > 400:
-            break
-        orden.append(s[0])
+    mejor, visto = [], set()
+    for a in sorted(vec, key=lambda k: -P[k, 0]):
+        if a in visto:
+            continue
+        orden, ant = [a], None
+        while True:
+            s = [k for k in vec[orden[-1]] if k != ant]
+            ant = orden[-1]
+            if not s or s[0] == a or s[0] in visto:
+                break
+            orden.append(s[0])
+            visto.add(s[0])
+        visto.add(a)
+        if len(orden) > len(mejor):
+            mejor = orden
+    return vec, mejor
+
+
+def saco(V, F, n=192):
+    """forro de la boca: nace en el borde de adentro de los labios (el agujero de la malla de la cara), pasa por delante de la encia y va a la garganta. Asi no queda
+    ningun borde suelto en las comisuras (Agustin 24/12 18:13: "pedazos de poligonos mezclados")"""
+    V = V.astype(np.float64)
+    _, uno, inv = np.unique(np.round(V / 2e-5).astype(int), axis=0, return_index=True, return_inverse=True)
+    G = inv.ravel()[F]
+    P = V[uno]
+    vec, orden = borde_boca(P, G)
+    a = orden[0]
     L = P[orden + [a]]
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]
     L = np.stack([np.interp(np.linspace(0, s[-1], n, endpoint=False), s, L[:, k]) for k in range(3)], 1)
@@ -238,6 +252,124 @@ def girar(P, grados):
     return EJE + np.stack([q[..., 0], q[..., 1] * np.cos(a) - q[..., 2] * np.sin(a), q[..., 1] * np.sin(a) + q[..., 2] * np.cos(a)], -1)
 
 
+# Sonrisa de Messi medida en cuatro fotos (Agustin 24/12 19:56: "la sonrisa nop se parece"), en distancias entre ojos: boca 1.01 a 1.19 de ancho (media 1.06 = 61 mm; la nuestra daba 77),
+# y 1.00 en un doble digital hecho sobre su escaneo (Luc Begin); comisuras 1.05 por debajo de los ojos, a la misma altura que el medio del labio de arriba, y 0.19 a 0.37 de abertura (15 mm), con el labio de abajo en U
+MEDIA, ALTO, ABIERTA, CENTRO = 0.0295, 1.6425, 0.0130, 0.0008
+
+
+# la boca cerrada del modelo, leida de la malla: comisuras y las dos lineas donde el labio se junta con la piel (x, y)
+COMISURAS = np.array([(-0.0226, 1.6331), (0.0264, 1.6320)])
+LINEA_ARRIBA = np.array([(-0.0226, 1.6340), (-0.0185, 1.6368), (-0.0130, 1.6392), (-0.0085, 1.6411), (0.0, 1.6408), (0.0080, 1.6418), (0.0128, 1.6406), (0.0172, 1.6382), (0.0220, 1.6356), (0.0264, 1.6330)])
+LINEA_ABAJO = np.array([(-0.0226, 1.6322), (-0.0200, 1.6304), (-0.0130, 1.6268), (-0.0050, 1.6247), (0.0065, 1.6249), (0.0132, 1.6256), (0.0187, 1.6272), (0.0230, 1.6304), (0.0264, 1.6312)])
+
+
+def labios_de(P, G):
+    """puntos de afuera del labio de arriba y del de abajo, entre las dos comisuras (de ahi se mide el camino por la piel que separa un labio del otro)"""
+    N = np.zeros_like(P)
+    c = np.cross(P[G[:, 1]] - P[G[:, 0]], P[G[:, 2]] - P[G[:, 0]])
+    for k in range(3):
+        np.add.at(N, G[:, k], c)
+    nz = N[:, 2] / np.maximum(np.linalg.norm(N, axis=1), 1e-12)
+    nz *= np.sign(np.median(nz[(np.abs(P[:, 0]) < 0.02) & (P[:, 1] > 1.645) & (P[:, 1] < 1.655) & (P[:, 2] > 0.165)]))
+    x, y = P[:, 0], P[:, 1]
+    raya = np.interp(x, [COMISURAS[0, 0], 0.0, COMISURAS[1, 0]], [COMISURAS[0, 1], 1.6333, COMISURAS[1, 1]])
+    ok = (nz > 0.25) & (P[:, 2] > 0.150) & (x > COMISURAS[0, 0] + 0.0006) & (x < COMISURAS[1, 0] - 0.0006)
+    la, lb = np.interp(x, *LINEA_ARRIBA.T), np.interp(x, *LINEA_ABAJO.T)
+    return np.flatnonzero(ok & (y > 0.5 * (raya + la)) & (y < la + 0.0010)), np.flatnonzero(ok & (y < 0.5 * (raya + lb)) & (y > lb - 0.0010))
+
+
+def arco(x, h):
+    """frente de los dientes de arriba, corrido h hacia afuera"""
+    return 0.1192 + (0.0435 + h) * np.sqrt(np.clip(1 - ((x - 0.0008) / (0.0312 + h)) ** 2, 0.02, 1))
+
+
+CORTE = None                                                                                # triangulos que tapaban la abertura en la ultima sonrisa (ver a_medida)
+
+
+def a_medida(P, o, dA, dB, e, G, zona, fuerza):
+    """corre los labios hasta las medidas de las fotos: marcas en las comisuras y en los cuatro bordes de los labios, y el resto de la piel las sigue de a poco"""
+    global CORTE
+    cx, med = COMISURAS[:, 0].mean(), np.ptp(COMISURAS[:, 0]) / 2
+    tn = np.abs(P[:, 0] - cx) / med
+    duro = 0.55 + 3.0 * (1 - _s((tn - 0.86) / 0.14))
+    sup = 1 - _s(0.5 + duro * (dA - dB) / (np.minimum(dA, dB) + 0.0004))                    # 1 = labio de arriba. Entre las comisuras corta justo en la raya; mas afuera pasa de a poco, como un abanico
+    raya = np.interp(P[:, 0], [COMISURAS[0, 0], 0.0, COMISURAS[1, 0]], [COMISURAS[0, 1], 1.6333, COMISURAS[1, 1]])
+    hondo = _s((np.minimum(dA, dB) - 0.0135) / 0.0020) * (1 - _s((tn - 0.90) / 0.08))       # adentro de la boca el camino por la piel engania (pasa por la union de las puntas): manda la altura
+    sup = sup + ((P[:, 1] > raya) * 1.0 - sup) * hondo
+    # por dentro el modelo trae los dos labios pegados hasta 6 a 10 mm antes de la comisura (nunca se penso para abrir la boca): ahi se cortan, si no queda una cortina delante de los dientes
+    cruza = lambda k: (sup[k] > 0.5).any(1) & (sup[k] <= 0.5).any(1) & (tn[k] < 0.95).all(1) & (P[k][:, :, 1] > 1.620).all(1) & (P[k][:, :, 1] < 1.650).all(1) & (P[k][:, :, 2] > 0.120).all(1)  # noqa: E731
+    CORTE = cruza(G)
+    e = e[~cruza(e)]
+    n = np.maximum(np.bincount(e.ravel(), minlength=len(P)), 1)[:, None]
+    fr = zona & (P[:, 1] > 1.612) & (P[:, 1] < 1.650) & (P[:, 2] > 0.140)
+    marcas, meta, grupo = [], [], []
+
+    def marca(i, q, g):
+        marcas.append(int(i))
+        meta.append(q)
+        grupo.append(g)
+
+    for s, (xc, yc) in zip((-1, 1), COMISURAS):
+        d = np.where(fr, np.hypot(P[:, 0] - xc, P[:, 1] - yc) - 0.2 * P[:, 2], 9)
+        marca(d.argmin(), (CENTRO + s * MEDIA, ALTO, arco(CENTRO + s * MEDIA, 0.0050)), 2)
+    for t in (-0.92, -0.80, -0.62, -0.42, -0.21, 0.0, 0.21, 0.42, 0.62, 0.80, 0.92):
+        x, xm = cx + t * med, CENTRO + t * MEDIA
+        yl = ALTO - ABIERTA * (1 - abs(t) ** 2.6)                                           # borde del labio de abajo, en U
+        for arriba in (True, False):
+            c = np.flatnonzero(fr & (np.abs(P[:, 0] - x) < 0.0011) & ((sup > 0.6) if arriba else (sup < 0.4)))
+            c = c[P[c, 2] > P[c, 2].max() - 0.0060]
+            y = P[c, 1]
+            libre = c[y.argmin() if arriba else y.argmax()]
+            borde = c[np.abs(y - np.interp(x, *(LINEA_ARRIBA if arriba else LINEA_ABAJO).T)).argmin()]
+            if arriba:
+                marca(libre, (xm, ALTO + 0.0004 * (1 - abs(t)), arco(xm, 0.0040)), 0)
+                marca(borde, (xm, ALTO + 0.0050 - 0.0034 * t**2, arco(xm, 0.0066 - 0.0012 * t**2)), 0)
+            else:
+                marca(libre, (xm, yl, arco(xm, 0.0036)), 1)
+                marca(borde, (xm, yl - 0.0086 + 0.0070 * t**2, arco(xm, 0.0060 - 0.0008 * t**2)), 1)
+    marcas, meta, grupo = np.array(marcas), np.array(meta), np.array(grupo)
+    z_ = np.flatnonzero(zona & (np.linalg.norm(P - np.array([0, 1.632, 0.155]), axis=1) < 0.060))
+    for vuelta in range(4):
+        for g, peso in ((0, sup), (1, 1 - sup)):
+            k = (grupo == g) | (grupo == 2)
+            p = P[marcas[k]]
+            r = (meta[k] - p - o[marcas[k]]) * fuerza
+            nu = lambda a, b: np.exp(-((np.linalg.norm(a[:, None] - b[None], axis=2) / 0.0095) ** 2))  # noqa: E731
+            w = np.linalg.solve(nu(p, p) + 0.03 * np.eye(len(p)), r)
+            o[z_] += (nu(P[z_], p) @ w) * peso[z_, None]
+        for _ in range(6):
+            q = np.stack([np.bincount(e[:, 0], o[e[:, 1], j], len(P)) + np.bincount(e[:, 1], o[e[:, 0], j], len(P)) for j in range(3)], 1) / n
+            o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
+    # lo humedo de adentro no cuelga por debajo del borde del labio (hacia una lengueta en cada punta): se dobla para adentro, delante de los dientes
+    cerca = zona & (np.minimum(dA, dB) < 0.030) & (P[:, 1] > 1.618) & (P[:, 1] < 1.648) & (P[:, 2] > 0.120)
+    for vuelta in range(3):
+        q = P + o
+        t = np.abs(q[:, 0] - CENTRO) / MEDIA
+        dentro = cerca & (t < 1.0)
+        sobra = np.where(dentro & (sup > 0.5), ALTO + 0.0004 * (1 - t) - q[:, 1], 0).clip(0, None)
+        o[:, 1] += 1.35 * sobra
+        sobra = np.where(dentro & (sup <= 0.5), q[:, 1] - (ALTO - ABIERTA * (1 - t.clip(0, 1) ** 2.6)), 0).clip(0, None)
+        o[:, 1] -= 1.35 * sobra
+        for _ in range(3):
+            q = np.stack([np.bincount(e[:, 0], o[e[:, 1], j], len(P)) + np.bincount(e[:, 1], o[e[:, 0], j], len(P)) for j in range(3)], 1) / n
+            o = np.where(cerca[:, None], 0.5 * o + 0.5 * q, o)
+    m = (P + o)[G].mean(1)                                                                  # retazos de adentro que quedaron asomando en la abertura
+    t = np.abs(m[:, 0] - CENTRO) / MEDIA
+    CORTE |= (t < 0.96) & (m[:, 1] < ALTO - 0.0002) & (m[:, 1] > ALTO - ABIERTA * (1 - t.clip(0, 1) ** 2.6) + 0.0002) & (np.minimum(dA, dB)[G].min(1) > 0.0015) & (P[G][:, :, 1].min(1) > 1.618) & (P[G][:, :, 1].max(1) < 1.652) & (P[G][:, :, 2].min(1) > 0.120)
+    # y el filo de los dos lados del corte: alli atras solo tiene que verse la sombra de la mejilla
+    b = np.stack([(P[:, 0] + 0.05) / 0.0008, (P[:, 1] - 1.60) / 0.0008], 1).round().astype(int).clip(0, 129)
+    ok = (np.abs(P[:, 0]) < 0.05) & (P[:, 1] > 1.60) & (P[:, 1] < 1.70)
+    frente = np.zeros((132, 132))
+    np.maximum.at(frente, (b[ok, 0] + 1, b[ok, 1] + 1), P[ok, 2])
+    frente = np.max([np.roll(frente, (i, j), (0, 1)) for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)[b[:, 0] + 1, b[:, 1] + 1]
+    filo = ok & (P[:, 2] < frente - 0.0032) & (np.abs(P[:, 1] - raya) < 0.0045) & (tn > 0.45) & (tn < 0.985) & (P[:, 2] > 0.144)      # solo lo que esta tapado por el labio
+    CORTE |= filo[G].all(1)
+    q = P[marcas] + o[marcas]
+    print("sonrisa a medida: boca %.0f mm de ancho, comisuras a %.1f y %.1f mm bajo los ojos, abierta %.0f mm; error medio %.1f mm" % (
+        1e3 * (q[1, 0] - q[0, 0]), 1e3 * (1.7035 - q[0, 1]), 1e3 * (1.7035 - q[1, 1]), 1e3 * (q[2 + 20, 1] - q[2 + 22, 1]), 1e3 * np.linalg.norm(q - meta, axis=1).mean()))
+    return o
+
+
 def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     """cuanto se mueve cada punto de la piel: mandibula que gira, comisuras afuera y arriba, labio de arriba que sube y se estira, mejilla que empuja. enojo: labios que se
     corren y dejan los dientes a la vista (elevador del labio, risorio y depresor), nariz fruncida, surco hondo y mandibula apretada"""
@@ -252,9 +384,7 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     for a, b in E[zona[E].all(1)]:
         vec[a].append(b)
         vec[b].append(a)
-    lin = np.abs(P[:, 0]) < 0.021                                                          # linea de cada labio, por fuera
-    arr = np.flatnonzero(lin & (np.abs(P[:, 1] - (1.6400 - 5.0 * P[:, 0] ** 2)) < 0.0010) & (P[:, 2] > 0.1605))
-    aba = np.flatnonzero(lin & (np.abs(P[:, 1] - (1.6275 + 5.0 * P[:, 0] ** 2)) < 0.0010) & (P[:, 2] > 0.1555))
+    arr, aba = labios_de(P, G)
     dA, dB = _geo(P, vec, arr, 0.2), _geo(P, vec, aba, 0.2)
     man = _s((dA - dB + 0.008) / 0.018)                                                    # 1 = va con la mandibula
     man = np.where(zona, man, (P[:, 1] < 1.62) * 1.0)
@@ -311,9 +441,11 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     for _ in range(16 if enojo else 30):
         q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
         o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
+    if not enojo:
+        o = a_medida(P, o, dA, dB, e, G, zona, risa / 1.75)
     if not enojo:                      # el labio de arriba no se mete en los dientes (en 2K quedaba detras y parecia que no habia labio): guarda al menos la mitad de la distancia que tenia
         def fuera(q):                  # distancia al frente de los dientes de arriba, en metros
-            a, b, c = 0.0330, 0.0435, 0.1612 - 0.0420
+            a, b, c = 0.0312, 0.0435, 0.1612 - 0.0420
             r = np.hypot((q[:, 0] - 0.0008) / a, (q[:, 2] - c).clip(0.001, None) / b)
             return (r - 1) * np.hypot(q[:, 0], q[:, 2] - c) / np.maximum(r, 0.2)
 

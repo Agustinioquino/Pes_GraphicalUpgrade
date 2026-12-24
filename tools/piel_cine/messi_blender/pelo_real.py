@@ -64,16 +64,16 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
         if abs(p[0]) > 0.060 and 1.645 < p[1] < 1.722:            # patilla
             x = max(x, 0.85 * np.exp(-(((p[2] - (0.094 + (p[1] - 1.69) * 0.05)) / 0.0085) ** 2)))
         if 1.606 < p[1] < 1.626:                                  # a los costados de la mosca se ve la piel, como en sus fotos
-            x *= 1 - 0.72 * np.exp(-0.5 * (((abs(p[0]) - 0.0175) / 0.0052) ** 2 + ((p[1] - 1.6175) / 0.0042) ** 2))
+            x *= 1 - 0.90 * np.exp(-0.5 * (((abs(p[0]) - 0.0200) / 0.0058) ** 2 + ((p[1] - 1.6175) / 0.0050) ** 2))
         ax_ = abs(p[0])
         labio_ = 1.6340 + 0.0078 * np.sqrt(max(1 - (ax_ / 0.0275) ** 2, 0))                      # borde de arriba del labio
         if ax_ < 0.036 and labio_ < p[1] < 1.660:                 # bigote cerrado tambien en el medio: el modelo lo traia ralo debajo de la nariz
-            x = max(x, 0.95 * min((p[1] - labio_) / 0.0012, 1) * float(np.clip((1.6600 - ax_ * 0.18 - p[1]) / 0.0050, 0, 1)))
-        x = max(x, 0.92 * np.exp(-(((ax_ - 0.0365) / 0.0068) ** 2)) * float(np.clip((1.650 - p[1]) / 0.008, 0, 1)) * float(np.clip((p[1] - 1.596) / 0.008, 0, 1)) * (p[2] > 0.115))      # puente del bigote a la barba
-        if ax_ > 0.040 and p[1] < 1.655:                          # mandibula y mejilla baja: mas cerrada, el borde de arriba queda igual
-            x = x ** 0.65
+            x = max(x, 0.80 * min((p[1] - labio_) / 0.0012, 1) * float(np.clip((1.6600 - ax_ * 0.18 - p[1]) / 0.0050, 0, 1)))
+        x = max(x, 0.62 * np.exp(-(((ax_ - 0.0355) / 0.0060) ** 2)) * float(np.clip((1.650 - p[1]) / 0.008, 0, 1)) * float(np.clip((p[1] - 1.596) / 0.008, 0, 1)) * (p[2] > 0.115))      # puente del bigote a la barba
         if ax_ > 0.036 and p[1] > 1.632:                          # en sus fotos de 2023 a 2025 la mejilla de adelante esta limpia: la barba baja de la patilla a la comisura y arriba se deshace en pelitos
-            x *= 1 - 0.80 * float(np.clip((p[1] - (1.6385 + (ax_ - 0.036) * 0.95)) / 0.010, 0, 1)) * float(np.clip((0.068 - ax_) / 0.008, 0, 1))
+            x *= 1 - 0.94 * float(np.clip((p[1] - (1.6340 + (ax_ - 0.040) * 1.35)) / 0.011, 0, 1)) * float(np.clip((0.071 - ax_) / 0.006, 0, 1))
+        # foto de su cara al lado del escaneo de Eisko (la que paso Agustin 24/12 20:11): entre los pelos de la mejilla y la mandibula se ve la piel, cerrada solo en el menton
+        x *= 0.74 + 0.26 * float(np.clip((0.046 - ax_) / 0.012, 0, 1)) * float(np.clip((1.624 - p[1]) / 0.012, 0, 1)) + 0.24 * (ax_ < 0.034 and p[1] > 1.634)
         w[j] = x * borde_cuello(p)[0]
     vs = np.zeros(len(V))
     cu = np.zeros(len(V))
@@ -100,10 +100,14 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     bigote = (np.abs(P[:, 0]) < 0.036) & (P[:, 1] > 1.636) & (P[:, 1] < 1.662)
     y, ax = P[:, 1], np.abs(P[:, 0])
     s_ = lambda q: np.clip(q, 0, 1) ** 2 * (3 - 2 * np.clip(q, 0, 1))  # noqa: E731
-    L = 0.0052 + 0.0026 * s_((1.665 - y) / 0.045)                                                       # mejilla corta, mandibula mas larga
-    L = L + 0.0092 * s_((1.620 - y) / 0.022) * s_((0.042 - ax) / 0.026) * s_((P[:, 2] - 0.105) / 0.03)       # menton
-    L = np.where(bigote, 0.0112, L) * np.where(pat, 0.95, 1.0)
-    L = L * np.exp(g.normal(0, 0.24, len(P))) * np.where(g.random(len(P)) < 0.22, 0.5, 1.0) * largo      # uno de cada cinco esta creciendo
+    # Agustin 24/12 19:56 sobre la version 8: "es mucho pelo en la barba", "algunos pelos son muy largos". Largos medidos en la foto del escaneo (boca cerrada = 50 mm): mejilla 5 a 9 mm, menton 10 a 14
+    L = 0.0056 + 0.0022 * s_((1.665 - y) / 0.045)                                                       # mejilla corta, mandibula mas larga
+    men_ = s_((1.618 - y) / 0.024) * s_((0.042 - ax) / 0.024) * s_((P[:, 2] - 0.105) / 0.03)
+    L = L + 0.0056 * men_                                                                              # menton
+    L = np.where(bigote, 0.0085, L) * np.where(pat, 0.85, 1.0)
+    tope = np.where(bigote, 0.0095, 0.0090 + 0.0055 * men_)                                             # tope por zona: ningun pelo suelto se escapa
+    L = L * np.exp(g.normal(0, 0.17, len(P))) * np.where(g.random(len(P)) < 0.25, 0.55, 1.0) * largo     # uno de cada cuatro esta creciendo
+    L = np.minimum(L, tope * largo)
     L = L * (0.45 + 0.55 * borde_cuello(P, 0.013))                                                       # recortada cerca de la linea del cuello
     # bigote recortado como lo lleva el: la punta llega al borde del labio y no lo tapa. Sin esto, al sonreir caia sobre los dientes y escondia el labio de arriba
     borde_ = 1.6340 + 0.0078 * np.sqrt(np.clip(1 - (ax / 0.0275) ** 2, 0, 1))
@@ -111,7 +115,7 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     L = np.clip(L, 0.0012, 0.0240)
     K = 9
     u = np.linspace(0, 1, K)
-    sale = np.radians(np.where(g.random(len(P)) < 0.10, g.normal(58, 9, len(P)), g.normal(40, 11, len(P))).clip(12, 75))[:, None]      # grados que se levanta de la piel en la raiz; hacia la punta se acuesta
+    sale = np.radians(np.where(g.random(len(P)) < 0.05, g.normal(46, 6, len(P)), g.normal(31, 8, len(P))).clip(12, 55))[:, None]      # grados que se levanta de la piel en la raiz; hacia la punta se acuesta
     a = sale * (1 - 0.72 * u[None] ** 0.8)
     giro = g.normal(0, 0.75, (len(P), 1)) * u[None]               # cada pelo dobla para su lado
     t = np.cos(a)[..., None] * (np.cos(giro)[..., None] * d[:, None] + np.sin(giro)[..., None] * lat[:, None]) + np.sin(a)[..., None] * n[:, None]
@@ -130,12 +134,12 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     mosca = (np.abs(P[:, 0]) < 0.014) & (P[:, 1] > 1.598) & (P[:, 1] < 1.622)
     # por zona, segun sus fotos de 2024 y 2025 (la barba larga; en las del Mundial 2026 la lleva casi al ras): menton y abajo casi negros, mejilla y costados de la boca cobrizos
     men = s_((0.034 - ax) / 0.016) * s_((1.612 - y) / 0.012)
-    q = np.where(bigote, 0.60, np.where(mosca, 0.52, np.where(pat, 0.52, 0.34)))
-    q = q + (0.80 - q) * np.maximum(men, 0.85 * s_((1.600 - y) / 0.012) * (P[:, 2] < 0.150))
+    q = np.where(bigote, 0.44, np.where(mosca, 0.36, np.where(pat, 0.46, 0.24)))
+    q = q + (0.80 - q) * np.maximum(men, 0.95 * s_((1.602 - y) / 0.014) * (P[:, 2] < 0.156))
     # foto de cerca (Inter Miami): casi negra en los costados del menton y en las puntas del bigote, cobriza en el medio del menton y en la mandibula
-    ani = np.exp(-(((ax - 0.0265) / 0.0095) ** 2) - ((y - 1.6040) / 0.0170) ** 2) + 0.7 * np.exp(-(((ax - 0.0290) / 0.0060) ** 2) - ((y - 1.6370) / 0.0080) ** 2)
-    med = np.exp(-((ax / 0.0125) ** 2) - ((y - 1.6010) / 0.0110) ** 2)
-    q = (q + (0.97 - q) * ani.clip(0, 1)) * (1 - 0.45 * med)
+    ani = np.exp(-(((ax - 0.0300) / 0.0095) ** 2) - ((y - 1.6030) / 0.0160) ** 2) + 0.5 * np.exp(-(((ax - 0.0290) / 0.0060) ** 2) - ((y - 1.6370) / 0.0080) ** 2)
+    med = np.exp(-((ax / 0.0150) ** 2) - ((y - 1.5960) / 0.0130) ** 2)
+    q = (q + (0.97 - q) * ani.clip(0, 1)) * (1 - 0.60 * med)
     z = g.random(len(P))
     osc, cana = z < q, z > 0.985
     mel = np.where(osc, g.normal(0.74, 0.07, len(P)) + 0.11 * ani.clip(0, 1), g.normal(0.45, 0.10, len(P)))
@@ -322,6 +326,136 @@ def copete(X, R, M, V, N, semilla=71):
     R = np.concatenate([R, g.normal(2.3e-5, 0.4e-5, nb).clip(1.4e-5, 3.4e-5)])
     M = np.concatenate([M, g.normal(0.60, 0.08, nb)])
     return X.astype(np.float32), R.astype(np.float32), M.clip(0.05, 0.95).astype(np.float32)
+
+
+def melena(X, V, N, semilla=91, vol=1.0):
+    """el pelo de sus ultimos partidos (Agustin 24/12 20:17: "crear el pelo de los ulitmos partidos de messi con el inter miami"). Leido en fotos del 21 y 27 de noviembre de 2026
+    contra Columbus y del 6 de octubre contra Benin: ya no lleva los costados rapados. Arriba 5 a 6 cm, sale para arriba en la frente y se va para atras y hacia su derecha, con raya
+    floja del lado izquierdo; los costados van para atras y pasan por detras del borde de la oreja; la nuca es larga y la punta sale un poco hacia afuera. Mechones sueltos, nada de casco.
+    Devuelve X (n, 14, 3), radio y melanina"""
+    g = np.random.default_rng(semilla)
+    K = 14
+    u = np.linspace(0, 1, K)
+    s_ = lambda q: np.clip(q, 0, 1) ** 2 * (3 - 2 * np.clip(q, 0, 1))  # noqa: E731
+    p = X[:, 0].astype(np.float64)
+    m = (V[:, 1] > 1.60) & ~((np.abs(V[:, 0]) > 0.0785) & (V[:, 1] < 1.757) & (V[:, 2] < 0.097) & (V[:, 2] > -0.012))      # sin la oreja: el pelo pasa por detras
+    sk, sn = V[m].astype(np.float64), N[m].astype(np.float64)
+    kd = _kd(sk)
+
+    def piel(c, k=4):
+        j = [x[1] for x in kd.find_n(c, k)]
+        return sk[j].mean(0), _n(sn[j].mean(0))
+
+    def zonas(q, n):
+        """arriba, frente, sien, detras y nuca (0 a 1) segun la raiz"""
+        ar = s_((n[:, 1] - 0.30) / 0.40)
+        fr = s_((q[:, 2] - 0.085) / 0.045)
+        si = s_((q[:, 2] - 0.045) / 0.040) * (1 - ar)
+        de = s_((0.012 - q[:, 2]) / 0.030) * (1 - ar)
+        nu = s_((1.690 - q[:, 1]) / 0.030) * s_((0.030 - q[:, 2]) / 0.020)
+        return ar, fr, si, de, nu
+
+    G = 2600
+    gi = g.choice(len(p), G, replace=False)
+    c0 = p[gi]
+    n0 = np.array([piel(q)[1] for q in c0])
+    ar, fr, si, de, nu = zonas(c0, n0)
+    raya = np.where(c0[:, 0] > 0.030 + g.normal(0, 0.004, G), 1.0, -1.0)
+    L = (0.030 + 0.008 * de) * (1 - ar) + ar * (0.050 + 0.008 * fr)
+    L = L * (1 - nu) + nu * 0.034
+    L = L * (1 - 0.42 * si * s_((1.752 - c0[:, 1]) / 0.030))                                 # adelante de la oreja, corto
+    L *= np.exp(g.normal(0, 0.13, G))
+    az, le, on_ = g.normal(0, 0.20, G), g.normal(0, 0.13, G), g.uniform(0, 6.28, G)
+    capa = g.random(G)                                                                       # 0 = pegado a la cabeza, 1 = la capa de afuera
+    Q = np.zeros((G, K, 3))
+    for i in range(G):
+        c = c0[i].copy()
+        a_, f_, t_, d_, w_ = ar[i], fr[i], si[i], de[i], nu[i]
+        arriba = np.array([0.74 * raya[i] * (1 - 0.15 * f_) + az[i], 0.0, -0.80 + az[i] * 0.4])
+        lado = np.array([0.0, -0.30 - 0.55 * d_ - 0.25 * (1 - t_) * (1 - d_), -0.95 + 0.62 * d_ + az[i] * 0.4])
+        base = _n(arriba * a_ + lado * (1 - a_))
+        base = _n(base * (1 - w_) + np.array([-np.sign(c0[i, 0]) * 0.10, -1.0, -0.10]) * w_)
+        alza = (0.74 + 0.10 * f_) * a_ + (0.36 + 0.10 * d_) * (1 - a_) + le[i]
+        for k in range(K):
+            v = u[k]
+            a, n = piel(c)
+            h = (c - a) @ n
+            piso = 0.0003 + (0.0020 + 0.0050 * (1 - a_) + 0.0088 * a_) * vol * capa[i] * np.sin(np.pi * min(v * 0.9 + 0.02, 0.62))
+            if k and h < piso:
+                c = c + n * (piso - h)
+            Q[i, k] = c
+            t = base.copy()
+            cos_ = abs(c[0]) > 0.060 and a_ > 0.5                                            # lo de arriba que llega al costado dobla para atras y abajo
+            if cos_:
+                t = _n(t * 0.45 + np.array([0, -0.55, -0.70]))
+            if f_ > 0.2 and v < 0.35:                                                        # adelante primero sube y se asoma apenas sobre la frente
+                t = _n(t + np.array([-0.35, 0.30, 0.60]) * f_ * (1 - v / 0.35))
+            t = _n(t - n * (t @ n))
+            sube = alza * (1 - (1.42 + 0.10 * a_) * v ** 0.85) + 0.42 * w_ * max(v - 0.55, 0)
+            d = t * np.cos(sube) + n * np.sin(sube) + np.array([0, -0.16 * v, 0])
+            d = d + np.cross(n, t) * 0.17 * np.sin(on_[i] + 4.2 * v)                          # onda floja, igual para todo el mechon
+            c = c + _n(d) * L[i] / (K - 1)
+    kg = _kd(c0)
+    v = [kg.find_n(q, 3) for q in p]
+    j = np.array([[x[1] for x in q] for q in v])
+    w = 1 / (np.array([[x[2] for x in q] for q in v]) + 0.0010) ** 2
+    w = w * np.where(raya[j] * raya[j[:, :1]] * ar[j[:, :1]] < -0.5, 0.02, 1.0)              # no mezcla los dos lados de la raya
+    w[:, 0] *= 1.8
+    w /= w.sum(1, keepdims=True)
+    of = ((Q - Q[:, :1])[j] * w[..., None, None]).sum(1)
+    n = np.array([sn[kd.find(q)[1]] for q in p])
+    ar, fr, si, de, nu = zonas(p, n)
+    esc = np.exp(g.normal(0, 0.09, len(p))) * np.where(g.random(len(p)) < 0.22, g.uniform(0.40, 0.8, len(p)), 1.0)
+    # borde de la frente: pelos mas cortos y finos, linea irregular con entradas
+    ad = p[:, 2] > 0.085
+    b = np.round(p[:, 0] / 0.004).astype(int)
+    ymin = {}
+    for q, y in zip(b[ad], p[ad, 1]):
+        ymin[q] = min(ymin.get(q, 9), y)
+    alto = np.array([y - ymin[q] if f_ else 9.0 for q, y, f_ in zip(b, p[:, 1], ad)])
+    borde = np.clip(alto / 0.006, 0, 1)
+    esc *= 0.40 + 0.60 * borde
+    cm = p[g.choice(len(p), 1500, replace=False)]                                            # mechones de 4 a 7 mm, cada uno con su largo, su giro y su altura
+    kc = _kd(cm)
+    jm = np.array([kc.find(q)[1] for q in p])
+    esc *= g.uniform(0.76, 1.16, len(cm))[jm]
+    gm = np.radians(g.normal(0, 13, len(cm)))[jm][:, None, None]
+    n_ = n[:, None]
+    of = of * np.cos(gm) + np.cross(np.broadcast_to(n_, of.shape), of) * np.sin(gm) + n_ * (of * n_).sum(-1, keepdims=True) * (1 - np.cos(gm))
+    of = of + n_ * ((np.abs(g.normal(0, 0.11, len(cm)))[jm] * (1 + 0.9 * ar)) * np.linalg.norm(of[:, -1], axis=1))[:, None, None] * u[None, :, None]
+    on = g.normal(0, 1, (len(p), 3))
+    f1, f2 = g.uniform(1.5, 4.0, len(p)), g.uniform(0, 6.28, len(p))
+    on = (np.sin(f1[:, None] * u[None] * 2 + f2[:, None]) - np.sin(f2)[:, None])[..., None] * on[:, None] * 0.0007
+    su = g.random(len(p)) < 0.026 * (0.35 + ar)                                               # sueltos: los que se prenden a contraluz arriba de la cabeza
+    esc = np.where(su, esc * g.uniform(1.0, 1.35, len(p)), esc)
+    Y = p[:, None] + of * esc[:, None, None] + on
+    Y = Y + (n * (g.normal(0, 0.0010, len(p)) + su * np.abs(g.normal(0.010, 0.006, len(p))))[:, None])[:, None] * u[None, :, None] ** 1.3
+    Y = cl.mojar(Y.astype(np.float32), len(p) // 9, 0.50, semilla + 1)
+    ce = np.stack([np.bincount(jm, Y[:, k_, e_], len(cm)) for e_ in range(3) for k_ in range(K)], 1).reshape(len(cm), 3, K).transpose(0, 2, 1) / np.maximum(np.bincount(jm, minlength=len(cm)), 1)[:, None, None]
+    ju = u[None, :, None] ** 1.5 * np.where(su, 0.0, g.uniform(0.30, 0.62, len(p)))[:, None, None]          # la punta de cada mechon se junta
+    Y = (Y + (ce[jm] + (Y - Y.mean(1, keepdims=True)) * 0.25 + (Y.mean(1, keepdims=True) - ce[jm].mean(1, keepdims=True)) * 0.30 - Y) * ju).astype(np.float32)
+    R = np.clip(np.exp(g.normal(np.log(3.6e-5), 0.16, len(p))), 2.2e-5, 5.0e-5) * (0.60 + 0.40 * borde)     # 72 micras de ancho; adelante, mas finos
+    M = 0.72 + g.uniform(-0.06, 0.06, len(cm))[jm] + g.normal(0, 0.05, len(p))
+    M = np.where(g.random(len(p)) < 0.012 * (1.4 - ar), 0.15, M)                             # alguna cana en los costados
+    ro = 0.5 + 0.5 * np.clip(_ruido(p, g, (170, 330, 620)), -1, 1)
+    ent = np.exp(-(((np.abs(p[:, 0]) - 0.043) / 0.012) ** 2))
+    fuera = alto < (0.0035 * ro + 0.0060 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))
+    # pelitos nuevos delante de la linea del pelo
+    fb = np.flatnonzero(ad & (borde < 0.55))
+    nb = 4200
+    i = g.choice(fb, nb)
+    P = p[i] + np.stack([g.normal(0, 0.0022, nb), -np.abs(g.normal(0, 0.0030, nb)), 0 * i], 1)
+    pn = [piel(q) for q in P]
+    a, n = np.array([q[0] for q in pn]), np.array([q[1] for q in pn])
+    P = P - n * (((P - a) * n).sum(1) - 0.0001)[:, None]
+    d = np.stack([g.normal(-0.35, 0.45, nb), g.normal(0.85, 0.35, nb), 0 * i - 0.1], 1)
+    d = _n(d - n * (d * n).sum(1, keepdims=True))
+    lb = g.lognormal(np.log(0.0068), 0.42, nb).clip(0.002, 0.018)
+    al = np.radians(g.normal(38, 14, nb).clip(8, 75))[:, None] * (1 - 0.8 * u[None])
+    T = np.cos(al)[..., None] * d[:, None] + np.sin(al)[..., None] * n[:, None]
+    B = P[:, None] + np.concatenate([np.zeros((nb, 1, 3)), np.cumsum((T[:, 1:] + T[:, :-1]) / 2, axis=1)], 1) * (lb / (K - 1))[:, None, None]
+    return (np.concatenate([Y[~fuera], B]).astype(np.float32), np.concatenate([R[~fuera], g.normal(2.2e-5, 0.4e-5, nb).clip(1.4e-5, 3.2e-5)]).astype(np.float32),
+            np.concatenate([M[~fuera], g.normal(0.60, 0.08, nb)]).clip(0.05, 0.95).astype(np.float32))
 
 
 def peinar(X, R, V, N, semilla=41):

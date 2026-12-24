@@ -49,8 +49,12 @@ TOMAS = {
     "ceno": dict(mira=(0.010, 1.672, 0.09), giro=14, alto=0, ancho=0.40, sol=(-28, 34), expo=1.1, luz="orlando_stadium"),          # con cara=ceno
     "nariz": dict(mira=(0.004, 1.676, 0.165), giro=20, alto=-2, ancho=0.105, sol=(-30, 50), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
     "nariz_abajo": dict(mira=(0.002, 1.668, 0.168), giro=24, alto=-38, ancho=0.085, sol=(-30, 30), expo=1.3, luz="orlando_stadium"),
+    "boca": dict(mira=(0.0, 1.638, 0.155), giro=0, alto=0, ancho=0.095, sol=(-24, 40), expo=1.0, luz="orlando_stadium"),          # de frente, para revisar la forma de la sonrisa
     # luz de estudio y encuadre de los escaneos de jugadores que paso Agustin (24/12 18:30), para comparar lado a lado: fondo gris 0.023, principal grande de frente, dos contraluces
     "estudio": dict(mira=(0.010, 1.668, 0.055), giro=-34, alto=-7, ancho=0.335, sol=(0, 45), fuerza=0.0, expo=0.55, wb=6500, forma=1.09, look="AgX - Medium High Contrast", sat=0.80, estudio=((14, 36, 1.5, 0.70, 26.0), (-128, 26, 1.5, 0.35, 4.5), (140, 22, 1.5, 0.35, 3.0), (-62, 8, 2.2, 1.6, 9.0))),
+    # mismo angulo que las fotos de sus ultimos partidos: tres cuartos desde su izquierda y desde su derecha
+    "miami": dict(mira=(0.0, 1.706, 0.050), giro=48, alto=-6, ancho=0.50, sol=(-6, 46), expo=1.1, luz="orlando_stadium"),
+    "miami_der": dict(mira=(0.0, 1.706, 0.050), giro=-44, alto=-1, ancho=0.50, sol=(-70, 46), expo=1.1, luz="orlando_stadium"),
     # luz que atraviesa pelo y cejas (Agustin 24/12 19:26): sol bajo de atras para el pelo, y casi de costado para las cejas
     "luz_pelo": dict(foco=(0.050, 1.775, 0.095), mira=(0.022, 1.765, 0.055), giro=30, alto=-1, ancho=0.24, sol=(168, 24), expo=1.7, luz="orlando_stadium", fondo=0.60, fondo_luz=0.40),
     "luz_ceja": dict(mira=(0.030, 1.712, 0.145), giro=26, alto=-1, ancho=0.085, sol=(98, 24), expo=1.4, luz="orlando_stadium"),
@@ -70,7 +74,7 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
     CENO = A.get("cara") == "ceno"
-    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 3.0) if A.get("boca") else 0.30)))      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
+    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 1.9) if A.get("boca") else 0.30)))      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
     CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.36)))
     if ENOJO:                                 # mira a la camara, cuello tenso
@@ -147,11 +151,16 @@ if V4:
 
     Xb = Z["barba_X"]
     ralear("barba", 0.22, 0.90, 0.60)          # de la barba vieja queda solo el pelito corto del fondo
-    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"], SOMBRA = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 165.0), f("barba_largo", 1.22))
+    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"], SOMBRA = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 160.0), f("barba_largo", 1.0))
     Z["ceja_X"], Z["ceja_R"], Z["ceja_M"], SOMBRA_CEJA, UV_CEJA = pr.cejas(Z["piel_V"], Z["piel_F"], Z["piel_N"], Z["ceja_X"])
     print("barba nueva: %d pelos, largo medio %.1f mm" % (len(Z["barba2_X"]), 1000 * np.linalg.norm(np.diff(Z["barba2_X"], axis=1), axis=2).sum(1).mean()))
-    Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
-    if A.get("copete", "1") == "1":
+    PEINADO = A.get("peinado", "2026")         # 2026 = ultimos partidos con Inter Miami (noviembre); 2025 = corto a los costados, como hasta la version 8
+    if PEINADO != "2026":
+        Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
+    if PEINADO == "2026":
+        Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.melena(Z["pelo_X"], Z["piel_V"], Z["piel_N"])
+        print("pelo 2026: %d pelos, largo medio %.0f mm" % (len(Z["pelo_X"]), 1000 * np.linalg.norm(np.diff(Z["pelo_X"], axis=1), axis=2).sum(1).mean()))
+    elif A.get("copete", "1") == "1":
         Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.copete(Z["pelo_X"], Z["pelo_R"], Z["pelo_M"], Z["piel_V"], Z["piel_N"])
     else:
         fx = pr.flequillo(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
@@ -412,7 +421,7 @@ def piel():
             m2.inputs[7].default_value = co_
             ult = m2.outputs[2]
         # textura debajo de las hebras: sombra de la raiz y pelitos pintados. Barba: puntos y rayitas hacia abajo; ceja: rayitas en el sentido del pelo
-        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.22))):
+        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.52)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.22))):
             v_ = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")
             L(_atributo(t, uv_n).outputs["Vector"] if uv_n else tm.outputs["Object"], v_.inputs[0])
             v_.inputs[1].default_value = esc_
@@ -1070,6 +1079,9 @@ if A.get("boca"):
     GESTO = GESTO + dv
     v1 = Z["piel_V"] + dv
     Z["piel_N"] = gc.normales(Z["piel_V"], Z["piel_F"], v1, Z["piel_N"])
+    CARA_ENTERA = Z["piel_F"]                                                  # el forro de la boca sale del agujero original
+    if di.CORTE is not None:
+        Z["piel_F"] = Z["piel_F"][~di.CORTE]
     Z["piel_V"] = v1
 
     def esmalte():
@@ -1085,16 +1097,16 @@ if A.get("boca"):
         L(tc, no.inputs["Vector"])
         cr = nodo(t, "ShaderNodeValToRGB")
         e = cr.color_ramp.elements
-        e[0].position, e[0].color = 0.0, (0.62, 0.455, 0.335, 1)
-        e[1].position, e[1].color = 1.0, (0.58, 0.55, 0.555, 1)
-        for po_, co_ in ((0.30, (0.75, 0.60, 0.485, 1)), (0.72, (0.78, 0.65, 0.545, 1)), (0.90, (0.69, 0.62, 0.58, 1))):
+        e[0].position, e[0].color = 0.0, (0.68, 0.565, 0.465, 1)
+        e[1].position, e[1].color = 1.0, (0.66, 0.64, 0.645, 1)
+        for po_, co_ in ((0.30, (0.80, 0.715, 0.635, 1)), (0.72, (0.83, 0.765, 0.70, 1)), (0.90, (0.76, 0.72, 0.69, 1))):
             q = e.new(po_)
             q.color = co_
         L(cuenta(t, "ADD", uv[0], cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.16, -0.08)), cr.inputs[0])
         hs = nodo(t, "ShaderNodeHueSaturation")
         L(cr.outputs[0], hs.inputs["Color"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.12, 0.74), hs.inputs["Value"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.30, 1.05), hs.inputs["Saturation"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.07, 0.86), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.20, 1.00), hs.inputs["Saturation"])
         L(hs.outputs[0], p.inputs["Base Color"])
         p.inputs["Subsurface Radius"].default_value = (1.0, 0.80, 0.62)
         poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0011, IOR=1.62, Roughness=0.30, Coat_Weight=1.0, Coat_Roughness=0.05, Coat_IOR=1.34)
@@ -1139,7 +1151,7 @@ if A.get("boca"):
         return m
 
     es_, en_ = esmalte(), mucosa("encia", (0.58, 0.29, 0.26), (0.66, 0.39, 0.35), 0.0, 1500.0, 0.00012, 0.13)
-    for la_, args in ((1, (0.1612, 31.5, 42, 1.6304, 2.2)), (-1, (0.1583, 26.5, 42, 1.6326, -2.2))):
+    for la_, args in ((1, (0.1612, 30.2, 42, 1.6335, 2.4)), (-1, (0.1583, 25.5, 42, 1.6312, -2.2))):
         ds_, ge_ = di.dentadura(la_, *args)
         mu_ = (lambda x: di.girar(x, ABRE).astype(np.float32)) if la_ < 0 else (lambda x: x)
         for i_, (p_, f_, u_) in enumerate(ds_):
@@ -1149,7 +1161,7 @@ if A.get("boca"):
     p_[:, 1] -= 0.0022 * np.exp(-((p_[:, 0] / 0.0035) ** 2)) * (p_[:, 1] > 1.6215)      # surco del medio de la lengua
     p_ = di.girar(p_, ABRE).astype(np.float32)
     malla("lengua", p_, f_, u_, di.normales(p_.astype(np.float64), f_), mucosa("lengua", (0.55, 0.23, 0.21), (0.66, 0.36, 0.33), 1.0, 1100.0, 0.00045, 0.16))
-    p_, f_, u_ = di.saco(Z["piel_V"], Z["piel_F"])
+    p_, f_, u_ = di.saco(Z["piel_V"], CARA_ENTERA)
     malla("fondo_boca", p_, f_, u_, di.normales(p_.astype(np.float64), f_), mucosa("paladar", (0.42, 0.13, 0.12), (0.52, 0.21, 0.19), 0.0, 700.0, 0.0002, 0.20))
 ob = malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
 if A.get("arcilla") == "1":                  # para mirar el modelo solo: gris parejo, sin pelo ni textura
