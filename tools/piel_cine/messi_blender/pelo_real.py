@@ -158,7 +158,7 @@ def cejas(V, F, N, X0, semilla=61):
             return y
 
         def ancho(t):                                             # media altura de la ceja
-            return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0030, 0.0044, 0.0048, 0.0040, 0.0022, 0.0009))
+            return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0040, 0.0058, 0.0062, 0.0053, 0.0031, 0.0012))
 
         def lugar(P, s=s):
             a = P[:, 0] * s
@@ -175,7 +175,7 @@ def cejas(V, F, N, X0, semilla=61):
         c = V[F].mean(1)
         w = lugar(c)[2] * (np.abs(c[:, 0] * s - 0.033) < 0.030)
         w *= np.clip(1 + 0.45 * _ruido(c, g, (500, 900, 1500)), 0.35, 1.6)
-        for cuantos, l0, ra, me, sale in ((620, 0.0042, 2.5e-5, 0.50, 15), (470, 0.0070, 3.2e-5, 0.60, 20), (230, 0.0096, 3.9e-5, 0.68, 25)):
+        for cuantos, l0, ra, me, sale in ((800, 0.0046, 2.7e-5, 0.57, 15), (620, 0.0076, 3.4e-5, 0.66, 20), (300, 0.0100, 4.1e-5, 0.74, 25)):
             P, n, _ = sembrar(V, F, N, w, cuantos, g)
             t, e, _ = lugar(P)
             gr = np.interp(t, (0, 0.12, 0.30, 0.55, 0.80, 1.0), (74, 58, 24, 8, -10, -24)) - e.clip(-1.2, 1.2) * np.interp(t, (0, 0.25, 0.6), (4, 20, 17)) + g.normal(0, 9, cuantos)
@@ -225,7 +225,7 @@ def copete(X, R, M, V, N, semilla=71):
     c0 = p[gi]
     ade = np.clip((c0[:, 2] - 0.060) / 0.075, 0, 1)                                          # 1 = borde de la frente
     lado = np.clip(c0[:, 0] / 0.055, -1, 1)
-    L = np.interp(c0[:, 2], (-0.02, 0.03, 0.09, 0.14), (0.018, 0.026, 0.036, 0.035)) * (1 - 0.30 * np.abs(lado) ** 2) * np.exp(g.normal(0, 0.15, G))
+    L = np.interp(c0[:, 2], (-0.02, 0.03, 0.09, 0.14), (0.018, 0.025, 0.031, 0.027)) * (1 - 0.30 * np.abs(lado) ** 2) * np.exp(g.normal(0, 0.15, G))
     Q = np.zeros((G, K, 3))
     az, le = g.normal(0, 0.22, G), g.normal(0, 0.12, G)
     for i in range(G):
@@ -241,7 +241,7 @@ def copete(X, R, M, V, N, semilla=71):
                 c = c + n * (piso - h)
             Q[i, k] = c
             # peinado: hacia su izquierda (+x); adelante sale un poco hacia la frente y se vuelve atras; atras de la coronilla cae
-            t = np.array([0.92 + az[i] * 0.4, 0.10, -0.30 * ade[i] - 0.10 + az[i] * 0.6 + (0.55 * (1 - 2.2 * u) * ade[i] if u < 0.5 else 0)])
+            t = np.array([0.92 + az[i] * 0.4, 0.10, -0.30 * ade[i] - 0.10 + az[i] * 0.6 + (0.30 * (1 - 2.2 * u) * ade[i] if u < 0.5 else 0)])
             t = _n(t - n * (t @ n))
             sube = (0.95 + le[i]) * (0.62 + 0.38 * ade[i]) * (1 - 0.25 * max(lado[i], 0)) * (1 - 1.22 * u ** 1.1)
             d = _n(t * np.cos(sube * 1.25) + n * np.sin(sube * 1.25) + np.array([0, -0.10 * u, 0]))
@@ -264,17 +264,35 @@ def copete(X, R, M, V, N, semilla=71):
         ymin[q] = min(ymin.get(q, 9), y)
     borde = np.array([np.clip((y - ymin[q]) / 0.006, 0, 1) if f_ else 1.0 for q, y, f_ in zip(b, p[s, 1], fr)])
     esc *= 0.45 + 0.55 * borde
+    # mechones de 5 a 8 mm: cada uno con su largo y su giro. Todo parejo se veia como un bloque con una cornisa sobre la frente
+    cm = p[s][g.choice(len(s), 520, replace=False)]
+    kc = _kd(cm)
+    jm = np.array([kc.find(q)[1] for q in p[s]])
+    esc *= g.uniform(0.70, 1.22, len(cm))[jm]
+    gm = np.radians(g.normal(0, 15, len(cm)))[jm][:, None, None]
+    n_ = n[:, None]
+    of = of * np.cos(gm) + np.cross(np.broadcast_to(n_, of.shape), of) * np.sin(gm) + n_ * (of * n_).sum(-1, keepdims=True) * (1 - np.cos(gm))
+    of = of + n_ * (g.normal(0, 0.16, len(cm))[jm] * np.linalg.norm(of[:, -1], axis=1))[:, None, None] * u[None, :, None]
     on = g.normal(0, 1, (len(s), 3))
     f1, f2 = g.uniform(1.5, 4.0, len(s)), g.uniform(0, 6.28, len(s))
     on = (np.sin(f1[:, None] * u[None] * 2 + f2[:, None]) - np.sin(f2)[:, None])[..., None] * on[:, None] * 0.00055
     Y = p[s][:, None] + of * esc[:, None, None] + on + (n * (g.normal(0, 0.0012, len(s)))[:, None])[:, None] * u[None, :, None]
     Y = cl.mojar(Y.astype(np.float32), len(s) // 9, 0.55, semilla + 1)                        # mechones finos
-    Y = cl.mojar(Y, 1500, 0.34, semilla + 2)
+    ju = np.linspace(0, 1, K)[None, :, None] ** 1.5 * g.uniform(0.40, 0.72, (len(s), 1, 1))      # la punta de cada mechon se junta
+    kg_ = np.array([kc.find(q)[1] for q in p[s]])
+    ce = np.stack([np.bincount(kg_, Y[:, k_, e_], len(cm)) for e_ in range(3) for k_ in range(K)], 1).reshape(len(cm), 3, K).transpose(0, 2, 1) / np.maximum(np.bincount(kg_, minlength=len(cm)), 1)[:, None, None]
+    Y = (Y + (ce[kg_] + (Y - Y.mean(1, keepdims=True)) * 0.25 + (Y.mean(1, keepdims=True) - ce[kg_].mean(1, keepdims=True)) * 0.30 - Y) * ju).astype(np.float32)
     X[s] = X[s] + (Y - X[s]) * ap[s][:, None, None]
     M = M.copy()
     M[s] = M[s] - 0.07 * ap[s] + g.normal(0, 0.05, len(s))
     R = R.copy()
     R[s] *= 0.55 + 0.45 * borde
+    # nacimiento irregular, con las entradas de sus fotos: se sacan pelos de los primeros milimetros, mas en las entradas
+    ro = 0.5 + 0.5 * np.clip(_ruido(p[s], g, (170, 330, 620)), -1, 1)
+    ent = np.exp(-(((np.abs(p[s, 0]) - 0.043) / 0.012) ** 2))
+    alto_ = np.array([y - ymin.get(q, y) if f_ else 9.0 for q, y, f_ in zip(b, p[s, 1], fr)])
+    fuera = np.zeros(len(X), bool)
+    fuera[s] = alto_ < (0.0035 * ro + 0.0065 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(s))
     # pelitos sueltos delante de la linea del pelo: sin ellos el borde era un corte recto de peluca. Nacen hasta 7 mm mas abajo, cada vez menos, cortos y finos
     fb = s[fr & (borde < 0.55)]
     nb = 4200
@@ -289,6 +307,7 @@ def copete(X, R, M, V, N, semilla=71):
     al = np.radians(g.normal(38, 14, nb).clip(8, 75))[:, None] * (1 - 0.8 * u[None])
     T = np.cos(al)[..., None] * d[:, None] + np.sin(al)[..., None] * n[:, None]
     B = P[:, None] + np.concatenate([np.zeros((nb, 1, 3)), np.cumsum((T[:, 1:] + T[:, :-1]) / 2, axis=1)], 1) * (lb / (K - 1))[:, None, None]
+    X, R, M = X[~fuera], R[~fuera], M[~fuera]
     X = np.concatenate([X, B])
     R = np.concatenate([R, g.normal(2.3e-5, 0.4e-5, nb).clip(1.4e-5, 3.4e-5)])
     M = np.concatenate([M, g.normal(0.60, 0.08, nb)])

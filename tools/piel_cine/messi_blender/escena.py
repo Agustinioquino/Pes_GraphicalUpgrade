@@ -63,7 +63,7 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
     CENO = A.get("cara") == "ceno"
-    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else 0.55))      # enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
+    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 3.0) if A.get("boca") else 0.55)))      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
     CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.36)))
     if ENOJO:                                 # mira a la camara, cuello tenso
@@ -402,7 +402,7 @@ def piel():
             m2.inputs[7].default_value = co_
             ult = m2.outputs[2]
         # textura debajo de las hebras: sombra de la raiz y pelitos pintados. Barba: puntos y rayitas hacia abajo; ceja: rayitas en el sentido del pelo
-        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.30, 0.22, 0.18, 1), f("sombra_ceja", 0.36))):
+        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.50))):
             v_ = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")
             L(_atributo(t, uv_n).outputs["Vector"] if uv_n else tm.outputs["Object"], v_.inputs[0])
             v_.inputs[1].default_value = esc_
@@ -489,6 +489,9 @@ def piel():
     if A.get("boca") == "enojo" or A.get("cara") == "ceno":
         ar = imagen(t, os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_enojo.png"))
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_enojo", 0.75 if A.get("boca") == "enojo" else 0.55)))
+    elif A.get("boca"):
+        ar = imagen(t, os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_sonrisa.png"))
+        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_risa", 1.0)))
     ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
     poner(ru, Scale=5200.0, Detail=3.0)
     L(tc.outputs["Object"], ru.inputs["Vector"])
@@ -738,7 +741,7 @@ def vidrio(n, ior, rug=0.0):
 # Los numeros son absorcion de la fibra (rojo, verde, azul), no color: con el modo "color" de Blender el pelo salia rubio ceniza
 TINTES = {"pelo": ((0.10, (0.03, 0.035, 0.045)), (0.50, (0.38, 0.55, 0.73)), (0.72, (0.76, 1.03, 1.30)), (0.92, (1.60, 1.95, 2.30))),
           "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.12, 0.25, 0.43)), (0.72, (0.44, 0.78, 1.14)), (0.92, (1.10, 1.50, 1.90))),
-          "ceja": ((0.30, (0.09, 0.16, 0.26)), (0.60, (0.26, 0.41, 0.60)), (0.80, (0.60, 0.86, 1.15)), (0.95, (1.20, 1.50, 1.80)))}
+          "ceja": ((0.30, (0.14, 0.20, 0.28)), (0.60, (0.42, 0.57, 0.74)), (0.80, (0.92, 1.15, 1.38)), (0.95, (1.50, 1.80, 2.05)))}
 TINTES["nuca"], TINTES["barba2"] = TINTES["pelo"], TINTES["barba"]
 
 
@@ -1033,8 +1036,8 @@ if A.get("boca"):
         L(cuenta(t, "ADD", uv[0], cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.16, -0.08)), cr.inputs[0])
         hs = nodo(t, "ShaderNodeHueSaturation")
         L(cr.outputs[0], hs.inputs["Color"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.08, 0.80), hs.inputs["Value"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.35, 1.18), hs.inputs["Saturation"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.17, 0.68), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.45, 1.32), hs.inputs["Saturation"])
         L(hs.outputs[0], p.inputs["Base Color"])
         p.inputs["Subsurface Radius"].default_value = (1.0, 0.80, 0.62)
         poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0011, IOR=1.62, Roughness=0.30, Coat_Weight=1.0, Coat_Roughness=0.05, Coat_IOR=1.34)
@@ -1079,7 +1082,7 @@ if A.get("boca"):
         return m
 
     es_, en_ = esmalte(), mucosa("encia", (0.58, 0.29, 0.26), (0.66, 0.39, 0.35), 0.0, 1500.0, 0.00012, 0.13)
-    for la_, args in ((1, (0.1612, 29.5, 44, 1.6304, 2.2)), (-1, (0.1583, 26.5, 42, 1.6326, -2.2))):
+    for la_, args in ((1, (0.1612, 31.5, 42, 1.6304, 2.2)), (-1, (0.1583, 26.5, 42, 1.6326, -2.2))):
         ds_, ge_ = di.dentadura(la_, *args)
         mu_ = (lambda x: di.girar(x, ABRE).astype(np.float32)) if la_ < 0 else (lambda x: x)
         for i_, (p_, f_, u_) in enumerate(ds_):

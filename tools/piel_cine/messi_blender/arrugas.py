@@ -1,6 +1,6 @@
 # RENDER META DE MESSI (24/12 tc7k1c): lineas de la cara y del cuello, pecas y manchas de sol, puestas a mano mirando fotos reales del 2026 (la textura del juego no las trae).
 # python3 arrugas.py <datos con messi.npz> -> arrugas.png (altura: 0.5 = nada, 0 a 1 = 2 mm) y pecas.png (color que multiplica)
-# con "enojo" al final escribe solo arrugas_enojo.png al lado de este archivo: lo que se suma cuando frunce toda la cara (musculos: corrugador, procero, elevador del labio, platisma)
+# con "enojo" o "sonrisa" al final escribe solo arrugas_enojo.png o arrugas_sonrisa.png al lado de este archivo: lo que se suma cuando hace el gesto
 import os
 import sys
 
@@ -38,6 +38,20 @@ def linea(pts, hondo, ancho, corta=0.0, labio=0.35, sem=0):
     H[m] += (-hondo * np.exp(-((d / ancho) ** 2)) + hondo * labio * np.exp(-(((d - 2.1 * ancho) / (1.2 * ancho)) ** 2))) * fu[i]
 
 
+if sys.argv[-1] == "sonrisa":            # musculos: cigomatico y orbicular. Mirado en sus fotos riendo (Miami 2023 a 2025): patas de gallo largas, pliegues que bajan por el pomulo y bolsa debajo del ojo
+    for L, q in ((-1, 1.08), (1, 0.95)):
+        for k, (g_, h, z) in enumerate(((34, 0.26, 0.017), (17, 0.40, 0.022), (1, 0.50, 0.025), (-15, 0.52, 0.026), (-31, 0.46, 0.025), (-47, 0.34, 0.021))):
+            t_ = np.radians(g_ + 4 * L)
+            linea([(L * 0.0460, 1.7005 + 0.0042 * np.sin(t_)), (L * (0.0460 + 0.5 * z * np.cos(t_)), 1.7005 + 0.55 * z * np.sin(t_)), (L * (0.0460 + z * np.cos(t_)), 1.6990 + 1.10 * z * np.sin(t_))], h * 1e-3 * q, 0.0010, 0.25, 0.6, sem=300 + k + 9 * L)
+        linea([(L * 0.0160, 1.6965), (L * 0.024, 1.6915), (L * 0.034, 1.6900), (L * 0.044, 1.6930)], 0.46e-3 * q, 0.0010, 0.15, 0.6, sem=320 + L)                     # debajo del parpado
+        linea([(L * 0.0200, 1.6905), (L * 0.030, 1.6845), (L * 0.041, 1.6835), (L * 0.052, 1.6870)], 0.40e-3 * q, 0.0012, 0.2, 0.6, sem=322 + L)
+        linea([(L * 0.0420, 1.6870), (L * 0.0510, 1.6815), (L * 0.0570, 1.6740), (L * 0.0600, 1.6650)], 0.44e-3 * q, 0.0013, 0.2, 0.6, sem=324 + L)                    # baja por el pomulo
+        linea([(L * 0.0500, 1.6880), (L * 0.0585, 1.6820), (L * 0.0640, 1.6740)], 0.30e-3 * q, 0.0012, 0.3, 0.5, sem=326 + L)
+        linea([(L * 0.0175, 1.6695), (L * 0.0265, 1.6600), (L * 0.0335, 1.6470), (L * 0.0365, 1.6340)], 0.80e-3 * q, 0.0018, 0.05, 0.6, sem=328 + L)                    # de la nariz a la boca
+    for k, (yy, h) in enumerate(((1.7335, 0.10), (1.7405, 0.14), (1.7480, 0.12))):
+        linea([(-0.040, yy - 0.004), (-0.020, yy + 0.0002), (0.0, yy - 0.002), (0.020, yy + 0.0002), (0.040, yy - 0.004)], h * 1e-3, 0.0009, 0.6, sem=340 + k)
+    Image.fromarray((np.clip(H / 4e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_sonrisa.png"))
+    sys.exit()
 if sys.argv[-1] == "enojo":
     for L, q in ((-1, 0.9), (1, 1.1)):
         linea([(L * 0.0065, 1.7080), (L * 0.0082, 1.7160), (L * 0.0085, 1.7240), (L * 0.0058, 1.7330)], 0.50e-3 * q, 0.0017, 0.0, 0.5, sem=120 + L)          # entrecejo, dos surcos hondos
