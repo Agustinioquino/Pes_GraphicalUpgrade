@@ -863,6 +863,7 @@ void GpuShaderProfFinish(ID3D11DeviceContext* c, SpCtx& x); void GpuShaderProfKi
 // (13/11) rendimiento del cuadro y del equipo (perfrec.cpp): reparto del cuadro, CPU / hilos, placa en %, VRAM, RAM, disco, tirones
 extern std::atomic<bool> g_perfOn; extern thread_local uint64_t t_perfCall; extern thread_local int t_perfDepth;
 void PerfDrawDone(uint64_t t0, uint64_t c0, bool imm, bool draw); void PerfExecTicks(uint64_t ticks); void PerfFinishList();
+struct TironTramo { const char* n; double t0; explicit TironTramo(const char* nombre); ~TironTramo(); }; void TironPresent(uint64_t entra, uint64_t antes, uint64_t despues);   // (24/12 q6o44g) que paso en cada tiron (tiron.cpp)
 void PerfPresent(IDXGISwapChain* sc, UINT sync, uint64_t tEntry, uint64_t tBefore, uint64_t tAfter);
 struct PerfWin { int64_t f0 = 0, f1 = 0; double t0 = 0, t1 = 0; };
 struct PerfTop { DWORD tid = 0; float pct = 0; char name[112] = {}; };

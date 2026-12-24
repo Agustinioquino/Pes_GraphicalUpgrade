@@ -3161,14 +3161,14 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     EditorBgPresent();   // (08/11 qk2yxa) x424: cuadro nuevo, el fondo vuelve a ir antes de la escena
     { GpuZoneScope gz_(g_dev.imm, kGzGlass); GlassPresent(); }        // (24/10) vidrio de los menus: lectura de lo anotado por el PS y plan de copias del fondo
     MuscleHookPresent();   // (23/10) musculatura: ganchos a los huesos de musculo del motor (primer Present)
-    ExprPresent();         // (31/10) expresiones faciales: mallas de cara nuevas (cabeza en la paleta)
+    { TironTramo tr_("expresiones"); ExprPresent(); }         // (31/10) expresiones faciales: mallas de cara nuevas (cabeza en la paleta)
     WrPlayerPresent();     // (10/11) arrugas por jugador
     CaraPielPresent();     // (24/12) caras convertidas con el shader de piel: resumen
     FaceTessPresent();     // (04/11 b) teselacion de la cara: resumen
-    { GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
+    { TironTramo tr_("cuerpo"); GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
     MouthMaskPresent();    // (04/11 boca) mascara del interior de la boca: limpiar para el cuadro siguiente
-    SkinThkPresent(); SkinBakePresent();      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
-    HairStrandPresent();   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
+    { TironTramo tr_("grosor de piel"); SkinThkPresent(); SkinBakePresent(); }      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
+    { TironTramo tr_("pelo"); HairStrandPresent(); }   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
     ArmsPresent();         // (27/10) brazos de TorsoBody para las caras reales: huellas de los torsos del juego, claves del cuadro
     { static unsigned s_noShirt = 1000; s_noShirt = g_shirtSeen.exchange(false) ? 0 : (std::min)(s_noShirt + 1, 1000u);   // (27/10 c) fila 320.z: camisetas en los ultimos 30 Present
       // (27/10 d) en el menu Fisico el jugador se ve sin camiseta: aunque haya camisetas de otros modelos, el torso va entero
@@ -3178,14 +3178,14 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       if (on != g_cfg.live[320][2]) Log("torso bajo la camiseta: %s", on > 0.5f ? "hay camisetas en escena (el torso se mete x320 mm)" : fis ? "menu Fisico (torso entero)" : "sin camisetas en escena (torso entero)");
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
-    SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
-    EstadioPresent();      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
-    RtShadowPresent();     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
+    { TironTramo tr_("SSS en textura"); SkinTexPresent(); }      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
+    { TironTramo tr_("estadio"); EstadioPresent(); }      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
+    { TironTramo tr_("rayos"); RtShadowPresent(); }     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
     HeadShadowKitPresent();   // (24/12 vcc50i) ropa con fisica en la sombra: orden comprobado y fila 883
-    HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
+    { TironTramo tr_("sombra de cabeza"); HeadShadowPresent(); }   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
-    WatchShaderFolder(); ReloadPump();
+    { TironTramo tr_("shaders"); WatchShaderFolder(); ReloadPump(); }
     PollMatch();
     CatalogPresent();
     LodPresent();
@@ -3194,9 +3194,9 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     GrassDistPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzPitchWear); PitchWearPresent(flags); }
     PublicoPresent();   // (08/11) gestos del publico: sube el buffer que calcula el hilo de la CPU (fila 394)
-    { GpuZoneScope gz_(g_dev.imm, kGzGrass); GrassPresent(); }
-    { GpuZoneScope gz_(g_dev.imm, kGzFaceGen); FaceGenPresent(); }
-    { GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }
+    { TironTramo tr_("pasto"); GpuZoneScope gz_(g_dev.imm, kGzGrass); GrassPresent(); }
+    { TironTramo tr_("mapas de caras"); GpuZoneScope gz_(g_dev.imm, kGzFaceGen); FaceGenPresent(); }
+    { TironTramo tr_("caras en alta"); GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }
     KitsHdPresent();   // (13/12 359zia) kits en alta: huella, volcado, catalogo y carga   // (08/11 p) cara con mas poligonos
     InspectPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzFrameCopy); FrameCopyPresent(sc); }   // antes del menu, para que el menu no se refleje en los ojos
@@ -3212,12 +3212,12 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     MenuTestPresent(sc, s_frameTex);   // (08/11) prueba automatica v2: mide, fotografia y escribe PES21FX/diagnostico/<fecha>/ (OJO: nunca terminar un comentario // con barra invertida: continua la linea y se come la siguiente)
     MotorExtraPresent(sc);   // (15/11 q) vista extra del Motor: guarda la imagen de la camara extra y deja en pantalla la principal
     DbgInvPresent();
-    { GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
+    { TironTramo tr_("menu"); GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
     PruebaAfterOverlay(sc);   // (20/12) la captura CON los datos en pantalla (vista Debug real)
     --t_perfDepth;
     const uint64_t pfT1 = __rdtsc();
     HRESULT hrP = o_Present(sc, sync, flags);
-    PerfPresent(sc, sync, pfT0, pfT1, __rdtsc());
+    { const uint64_t pfT2 = __rdtsc(); PerfPresent(sc, sync, pfT0, pfT1, pfT2); TironPresent(pfT0, pfT1, pfT2); }
     if (hrP == DXGI_ERROR_DEVICE_REMOVED || hrP == DXGI_ERROR_DEVICE_RESET) {   // (08/11 e) placa reiniciada (TDR)
         ID3D11Device* d = g_dev.dev; HRESULT rr = d ? d->GetDeviceRemovedReason() : hrP;
         OnDeviceLost((unsigned)(FAILED(rr) ? rr : hrP));
