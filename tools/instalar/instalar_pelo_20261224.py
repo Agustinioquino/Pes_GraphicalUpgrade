@@ -129,7 +129,7 @@ if messi:
             mal.append("paquete: %s llego mal" % n)
         sumar(os.path.join(viva, "sourceimages", "#windx11", n), b, (x,), n)
     b = b"".join(leer(os.path.join(paq, "face.fpk.part%d" % i)) for i in range(5))
-    p = os.path.join(viva, "face.fpk")
+    p = os.path.join(viva, "#Win", "face.fpk")
     if crcb(b) != CARA[1]:
         mal.append("paquete: face.fpk llego mal")
     sumar(p, b, (CARA[0],), "face.fpk")
