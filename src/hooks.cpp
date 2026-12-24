@@ -444,6 +444,7 @@ static std::vector<InvKey> s_inv; static std::atomic<int> s_invState{0};
 static const char* DbgModelName(UINT idx, uint64_t vs, uint64_t ps) {
     if (idx == 65280) return "boca (interior)";
     if (ps == 0x5ce3ed8702271bc1ULL) return "cara: piel";
+    if (ps == 0xce188ae110354aeaULL) return "cara: piel (de cerca, con gestos)";
     const int bp = BodyTexPartOf(idx);
     if (bp == 0) return "brazo / mano";
     if (bp == 1) return "pierna (muslo)";
@@ -1732,7 +1733,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         }
         t_sparseGrass = false;
     }
-    if (ps && ps->hash == 0x5ce3ed8702271bc1ULL) {   // 18/10 c: diagnostico de la cara: cuantos dibujos llegan aca y con que
+    if (ps && (ps->hash == 0x5ce3ed8702271bc1ULL || ps->hash == 0xce188ae110354aeaULL)) {   // (24/12) tambien ce188: la cara de cerca no se contaba. 18/10 c: diagnostico de la cara: cuantos dibujos llegan aca y con que
         g_stFaceDraws++; if (ps->rule) g_stFaceRule++;
         if (c->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) g_stFaceCtxDef++;
     }

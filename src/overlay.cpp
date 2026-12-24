@@ -547,6 +547,10 @@ enum : unsigned {
 static void SecInfo(const std::string& s, int& cat, int& ord, unsigned& ico) {
     struct E { const char* pre; int cat, ord; unsigned ico; };
     static const E kE[] = {
+        // (24/12 tc7k1c, Agustin: "faltan categorias para muchas opciones nuevas como, ojos, hebras") subcategorias "Cara: ojos": van primero
+        // (empiezan igual que su categoria: mismo orden, solo cambia el icono)
+        { "Cara: ojos", 1, 0, kIcoEye }, { "Pelo: hebras", 1, 2, kIcoSliders }, { "Pelo: cejas", 1, 2, kIcoPen }, { "Sombras: rayos", 0, 1, kIcoLight },
+        { "Cuerpo: m\xfasculos", 1, 4, kIcoMuscle }, { "Cuerpo: manos", 1, 4, kIcoHand }, { "Kits: botines", 1, 5, kIcoBall },
         { "Ilumin", 0, 0, kIcoLight }, { "Sombra", 0, 1, kIcoShadow }, { "Color", 0, 2, kIcoPalette }, { "Post", 0, 3, kIcoWand },
         { "Cancha", 0, 4, kIcoBall }, { "Pasto", 0, 5, kIcoSeedling }, { "Estadio", 0, 6, kIcoStadium }, { "Viento", 0, 7, kIcoWind },   // (13/11 sk9ema) Viento: seccion propia   // (11/11 m) Pasto: seccion propia (Agustin: "separado de la cancha y cielo")
         { "Cara", 1, 0, kIcoFace }, { "Piel", 1, 1, kIcoHand }, { "Pelo", 1, 2, kIcoHair }, { "Sudor", 1, 3, kIcoDrop },
