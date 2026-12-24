@@ -1,5 +1,6 @@
 #ifndef PES_HAIR_BSDF_HLSLI
 #define PES_HAIR_BSDF_HLSLI
+#include "pes_hair41.hlsli"    // (24/12 q6o44g) la cuenta de la vista previa aprobada, ahora tambien en la luz del juego (fila 899.w)
 #include "pes_hairdom.hlsli"   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo con hebras (t63, fila 721)
 // PES21 FX (14/12, hilo "Mejorar el pelo real de las caras") - LUZ DEL SOL SOBRE EL PELO COMO FIBRAS. Agustin: "quiero que se vea como
 // hair strand real que reaccione al sol como lo puede hacer el pelo real", "al ser 3d permitir que la luz lo atraviese como pelo
@@ -22,7 +23,7 @@ Texture2D<float4> g_PesHairStrand : register(t61);
 static float g_pesHairMmPx = 0.0;
 void PesHairPxSet(float mm) { g_pesHairMmPx = mm; }
 
-struct PesHairS { float3 T; float pig; float jit; bool ok; bool model; };   // model: el pelo es de un modelo con hebras reales (lo marca la DLL, hairtan.cpp)
+struct PesHairS { float3 T; float pig; float jit; bool ok; bool model; int cls; float cielo; };   // model: el pelo es de un modelo con hebras reales (lo marca la DLL, hairtan.cpp)
 
 PesHairS PesHairStrandAt(float2 uvG, SamplerState sp)
 {
@@ -37,6 +38,14 @@ PesHairS PesHairStrandAt(float2 uvG, SamplerState sp)
   h.pig = s.z;
   float wv = s.w * 255.0; h.model = wv > 128.5;
   h.jit = saturate((wv - (h.model ? 129.0 : 1.0)) / 126.0);
+  // (24/12) clase del pelo y cuanto cielo le llega (byte de abajo de z, pes_hairtan.hlsli); -1 = sin dato. Se lee el pixel exacto: no se puede interpolar
+  h.cls = -1; h.cielo = 1.0;
+  [branch] if (h.model) {
+    uint tw = 0, th = 0; g_PesHairStrand.GetDimensions(tw, th);
+    float4 e0 = g_PesHairStrand.Load(int3(min((uint2)(saturate(uvG) * float2(tw, th)), uint2(tw - 1, th - 1)), 0));
+    uint v = (uint)(e0.z * 65535.0 + 0.5), c = v & 255u;
+    if (e0.w > 128.5 / 255.0 && c < 255u) { h.cls = (int)(c / 51u); h.cielo = (float)(c % 51u) / 50.0; h.pig = (float)(v >> 8) / 255.0; }
+  }
   return h;
 }
 
@@ -360,6 +369,21 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
   }
   dif = lightC * (Dms * visS * msC + PES_HB_PI * TRT * relTRT * visD * gR * trtC + tt * ttC);
   spc = lightC * (PES_HB_PI * (R * glR + sheen) * visD * gR * 1.6);
+  // === (24/12 q6o44g) fila 899.w, LA LUZ QUE ATRAVIESA LAS HEBRAS, en la luz del juego. Agustin: "me gustaba la idea de que la luz pase directamente a las
+  // hebras como hacen los juegos mas modernos ... una alternativa que se apoye de mapas y que tambien realmente la luz atraviese". La cuenta aprobada en la
+  // vista previa (reflejo de la cuticula, luz que cruza la fibra, segundo reflejo con color y dispersion doble de Zinke) solo corria en la pasada propia
+  // (802), que volvia a dibujar el pelo. Aca corre en el pixel que el juego YA dibujo, con su sol, su sombra y su exposicion: no hay segundo dibujo, ni
+  // lista que se pierda, ni luz de al lado. MAPAS: direccion, pigmento, clase y cielo de cada hebra (t61) y pelos cruzados hacia el sol (4 capas, t63).
+  // Sale entera por el brillo porque ya trae el color del pelo. w: 0 = la de siempre, 1 = toda esta, en el medio mezcla
+  float k41 = saturate(IniParams.Load(int2(899, 0)).w);
+  [branch] if (k41 > 0.0 && h.model && h.cls >= 0) {
+    g_pesHairDomFino = true; float c41 = PesHairDomCov(); g_pesHairDomFino = false;
+    float n41 = c41 >= 0.0 ? c41 : (od >= 0.0 ? od : 1.6 * (1.0 - h.cielo));
+    float vis41 = (c41 >= 0.0 || od >= 0.0) ? lerp(shadowAll, shadowEng, saturate(odK)) : shadowAll;   // la sombra del propio pelo ya la pone n41
+    float ks41 = lerp(PesHairBrillo41(round(h.jit * 60.0), h.cls), 1.0, 0.5 * farK) * gR;
+    float3 s41 = PesHairSol41(T, V, L, PesHairSigma41(max(h.pig * h.pig, 0.0015).xxx, h.cls), h.jit, (h.cls == 2 ? 0.46 : 0.42) + 0.16 * farK, ks41, vis41, n41);
+    dif *= 1.0 - k41; spc = lerp(spc, lightC * s41, k41);
+  }
   // (14/12, pedido del hilo padre para las pruebas por tema) VISTAS DE DIAGNOSTICO, fila 641.y: 1 = direccion de cada hebra en color
   // (vista de la pasada de luz, 0.5 + 0.5 T), 2 = pigmento (rojo) y numero de hebra (verde), 3 = solo la luz de fibras (R + TT + TRT,
   // sin la difusa entre fibras). Van al buffer de luz difusa (la composicion las multiplica por el color del pelo) y sin brillo.
