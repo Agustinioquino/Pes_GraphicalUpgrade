@@ -1,0 +1,61 @@
+# Estudio (24/12 xzklxl): el programa que usa el PES real como motor de render (tools/estudio).
+# "programa": Windows real, compilado con el csc que trae Windows (igual que en la PC de Agustin) y probado entero contra un juego falso.
+# "sider": el modulo de Sider en LuaJIT con solo los globales del Sider de Agustin, junto con el PES21FX_match.lua de verdad.
+# "dll": la d3d11.dll EXACTA que se instalaria = DLL viva (tc7k1c 299c248e) + la parte del Estudio (commit ESTUDIO_DLL), sin nada mas.
+name: estudio
+on:
+  push:
+    branches: ['claude/project-thread-xzklxl']
+    paths: ['tools/estudio/**', 'src/estudio.cpp', 'src/keyblock.cpp', 'src/panel.cpp', 'package/sider/PES21FX_match.lua', '.github/workflows/estudio.yml']
+  workflow_dispatch:
+concurrency:
+  group: estudio-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  ESTUDIO_DLL: fd89d7e35a84750dc4522249aa2bbaaeddcbf89a
+jobs:
+  programa:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install --quiet pillow
+      - name: Compilar (csc de .NET Framework)
+        shell: cmd
+        run: |
+          mkdir salida
+          call tools\estudio\compilar.bat "%CD%\salida"
+      - name: Prueba entera contra el juego falso
+        run: python tools/estudio/prueba/prueba.py salida
+      - uses: actions/upload-artifact@v4
+        with:
+          name: estudio-programa
+          path: salida/*.exe
+  sider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet lupa
+      - run: python3 tools/estudio/prueba/prueba_lua.py
+  dll:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.ESTUDIO_DLL }}' }
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - name: Huella
+        shell: pwsh
+        run: Get-FileHash build/Release/d3d11.dll -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d3d11-estudio
+          path: |
+            build/Release/d3d11.dll
+            build/Release/d3d11.map

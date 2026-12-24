@@ -112,7 +112,7 @@ float3 PESSunColor() {
   float4 S = IniParams.Load(int2(4,0));      // z4 = realismo del sol (0 = original), w4 = intensidad
   bool sunReal = S.z > 0;
   float3 L = normalize(g_psLight.m_lightDir0.xyz);
-  float elev = saturate(abs(dot(L, float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12))));
+  float elev = saturate(abs(dot(L, PesLuzEje(g_psScene.m_view, 1))));
   float low = 1 - smoothstep(0.10, 0.60, elev);
   float3 tint = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), low);
   const float3 LW = float3(0.2126, 0.7152, 0.0722);
@@ -182,7 +182,10 @@ float PESShadowFilter(float2 uv, float ref, float cas, float2 pix, float orig, f
       float texPerM = length(g_psScene.m_shadowProjection._m00_m10_m20) * abs(casS) * res * 0.5;
       float distM = avgB / refPerM;
       float penTex = distM * tan(radians((P64s.x > 0.5 && P64s.y > 1.0) ? P64s.y : 0.53)) * texPerM * (SQ.x > 0 ? SQ.x / 200.0 : 1.0);   // x21 = 200 -> 1:1 fisico
-      radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
+      // (24/12 tc7k1c) x894: el mismo sol que los rayos. Esta cuenta usaba el diametro como radio: el borde abria de mas y quedaba por fuera del de los rayos
+      float4 PS = IniParams.Load(int2(894,0)); float sizeS = PS.x > 0.0 ? clamp(PS.x, 0.25, 6.0) : 1.0;
+      if (PS.w < 0.5) penTex = distM * 0.0047 * sizeS * texPerM * (SQ.x > 0 ? SQ.x / 150.0 : 1.0);
+      radius = clamp(penTex * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale * (PS.w < 0.5 ? max(sizeS, 1.0) : 1.0));   // (08/11) x34 (rscale) tambien en PCSS: antes se perdia
     } else radius = clamp(avgB * SQ.x * rsN * rscale, max(0.5, g_pesDynMinR), max(SQ.y * rsN, 1.0) * rscale);
   }
   float sum = 0;
@@ -428,7 +431,7 @@ void main(
   { float4 DS = IniParams.Load(int2(53,0));
     if (DS.w > 0.5) {
       float slope = abs(ddx(pesShRef)) + abs(ddy(pesShRef));
-      float3 upW = float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12);
+      float3 upW = PesLuzEje(g_psScene.m_view, 1);
       float sunUp = saturate(abs(dot(normalize(pesLDir.xyz), normalize(upW))));
       float lowSun = 1.0 - smoothstep(0.08, 0.45, sunUp);
       float b = slope * max(DS.x, 0.0) * (1.0 + 2.0 * lowSun);
@@ -518,9 +521,9 @@ void main(
       float dC0 = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvG, 0).x;
       float zC0 = g_psScene.m_projectionParam.z / (dC0 - g_psScene.m_projectionParam.w);
       float3 PvC = float3((v0.xy / v0.ww - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC0, zC0);
-      float3 vXc = float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02);
-      float3 vYc = float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12);
-      float3 vZc = float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22);
+      float3 vXc = PesLuzEje(g_psScene.m_view, 0);
+      float3 vYc = PesLuzEje(g_psScene.m_view, 1);
+      float3 vZc = PesLuzEje(g_psScene.m_view, 2);
       float3 pWc = g_psScene.m_eyepos.xyz + float3(dot(PvC, vXc), dot(PvC, vYc), dot(PvC, vZc));
       float3 Lc0 = normalize(pesLDir.xyz);
       float3 sunWc = PESSunStable(normalize(float3(dot(Lc0, vXc), dot(Lc0, vYc), dot(Lc0, vZc))));   // (26/10) sol estable: el dibujo de las nubes no cambia en cada corte de la repeticion
@@ -600,7 +603,7 @@ void main(
   float3 pesLT = normalize(pesLDir.xyz);
   if (pesTurf) pesLT = PESTurfSunView(pesLT, g_psScene.m_view);
   if (pesTurf) { float rawT = rawNdotL; float wrapT = r2.x; float rawS = dot(pesNT, pesLT);
-    float3 upT = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));   // arriba (cancha) en vista
+    float3 upT = normalize(PesLuzEje(g_psScene.m_view, 1));   // arriba (cancha) en vista
     float upNL = dot(upT, normalize(pesLDir.xyz)); if (upNL < -0.2 && pesPG.w > 1.0) upNL = -upNL;   // (03/11) como el rebote: el sol siempre arriba
     r3.xyz = PESTurfDiffuse2(r8.xyz, rawT, wrapT, pesPG, trans, upNL, pesNT, normalize(pesLDir.xyz), upT, normalize(-r7.xyz), 1.0);   // (13/11 tanda 2) x496 un solo sol
     // (04/11) z330: la luz que atraviesa la hoja hacia la camara (contraluz), fina de cerca y suave de lejos (pes_sunturf.hlsli)
@@ -838,7 +841,7 @@ void main(
       // z71 cuanto se estira la banda, w71 on/off
       { float4 KA = IniParams.Load(int2(71,0));
         if (KA.w > 0.5) {
-          float3 upK = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+          float3 upK = normalize(PesLuzEje(g_psScene.m_view, 1));
           float3 TK = upK - nK * dot(upK, nK);
           float tl = length(TK);
           if (tl > 1e-3) {

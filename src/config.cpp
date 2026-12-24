@@ -655,14 +655,14 @@ void MatchWind(const MatchInfo& m, unsigned long long seed) {
 // (08/11) vistas de depuracion: Agustin: "opciones de diagnostico y debug de opciones avanzadas, sombras, efectos". Se juntan aca
 // para que (1) nunca se guarden ni arranquen prendidas, (2) "Apagar todo el debug" las apague de una y (3) la prueba automatica
 // fotografie cada vista. minOn = desde que valor (absoluto) es depuracion; safe = valor al apagarla (z314: 2 = depuracion, 1 = normal prendido)
-static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const float kVTex[] = { 1, 2, 3, 4, 5, 6, 7 }; static const float kV12[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, -3 }, kV380[] = { 1, 2, 3, 4, 5 }, kV107[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, kV75[] = { 1, 2 }, kV27[] = { 1, 2 }, kV1[] = { 1 }, kV2[] = { 2 }, kV429[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 static const float kV615[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };   // (15/12 tc7k1c) 26 / 27 luz de ambiente por jugador (655)   // (15/12 tc7k1c) 16..21 SSS, 22..25 materiales   // (14/12 tc7k1c) 13 = sombra del juego contra la del mapa
 static const float kV3[] = { 1, 2, 3 }; static const float kV519[] = { 1, 2, 3, 4, 5, 6, 7 };   // (14/12 tc7k1c) fila 641: vistas de ojos y de pelo con hebras   // (03/12 sg9jj5) vista real de la luz (619b)
 static const float kV510[] = { 1, 2, 3, 4, 5, 6 };   // (14/11 sk9ema) "Probar el viento"
 static const float kV526[] = { 3, 4, 5, 6, 7 };   // (15/12 tc7k1c) vistas de la sombra de contacto (Agustin: "y las sombras de contacto?")
 static const DebugParam kDebugParams[] = {
     { 510, 0, 0.5f, 0.0f, "Viento: prueba (leve de costado, desde abajo, tormenta maxima, racha cada 3 s, calma, a mano)", "Viento", kV510, 6 },   // (14/11 sk9ema) wind.cpp
-    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, resolucion)", "Diagnostico", kV12, 13 },
+    { 12, 3, 0.5f, 0.0f, "Vista de diagnostico (rebote, sol y piel, contacto, nubes, cascadas, sombra, angulo del sol, luz que cruza la piel, luz del sol, volumetrica, coberturas, rayos, resolucion)", "Diagnostico", kV12, 15 },
     { 380, 3, 0.5f, 0.0f, "Vista de prueba de la luz del editor", "Editor", kV380, 5 },
     { 393, 0, 0.5f, 0.0f, "Pasto del mod bajo el jugador (editor, experimento)", "Editor", kV1, 1 },
     { 392, 0, 0.5f, 0.0f, "Menus del juego ocultos (vista completa del editor)", "Editor", kV1, 1 },
@@ -677,6 +677,9 @@ static const DebugParam kDebugParams[] = {
     { 641, 3, 0.5f, 0.0f, "Antialiasing: bordes que suaviza / movimiento de cada pixel / mezcla con el cuadro anterior", "Antialiasing", kV3, 3 },   // (15/12 tc7k1c) 1a7534929602c747 (resolve del TAA)
     { 641, 2, 0.5f, 0.0f, "Expresiones: tabla de los huesos de la cara (juego, mod, topes, parpados)", "Expresiones", kV1, 1 },   // (14/12 tc7k1c) debugvista.cpp: solo texto en pantalla
     { 526, 0, 2.5f, 2.0f, "Sombras de contacto: cuanto oscurece / que la proyecta / distancia / regla de cada punto / largo del rayo", "Contacto", kV526, 5 },   // (15/12 tc7k1c) pes_contact3.hlsli; al apagar vuelve a 2 (v4)
+    { 800, 2, 0.5f, 0.0f, "Rayos RTX: solo la sombra de rayos (sin el mapa del juego)", "Luz", kV1, 1 },   // (22/12 tc7k1c)
+    { 802, 3, 0.5f, 0.0f, "Pelo: pasada propia en magenta / luz del juego / brillo del juego / color de la hebra / color por luz / luz propia", "Pelo", kVTex, 6 },
+    { 807, 1, 0.5f, 0.0f, "Texturas de trabajo del mod (sombra por personaje, rayos, pelo, grosor de la piel, SSS)", "Diagnostico", kVTex, 7 },
     { 614, 0, 0.5f, 0.0f, "Sombra por personaje: que camino toma cada pixel (damero = usa el atlas, rayas = no llega, franjas = fuera de las cajas)", "Luz", kV1, 1 },   // (11/11 3icxbh) motorlink.cpp
     { 18, 2, 0.5f, 0.0f, "Zonas de la boca (dientes / encia / cavidad)", "Boca", kV1, 1 },
     { 27, 2, 0.5f, 0.0f, "Transpiracion: zonas / UV", "Piel", kV27, 2 },
@@ -685,7 +688,7 @@ static const DebugParam kDebugParams[] = {
     { 459, 2, 0.5f, 0.0f, "Sudor 2: sudor y calor de cada jugador / zonas", "Piel", kV27, 2 },
     { 80, 0, 0.5f, 0.0f, "Arrugas de la ropa: compresion", "Ropa", kV1, 1 },
     { 75, 2, 0.5f, 0.0f, "Cejas: hebras / semillas", "Cejas", kV75, 2 },
-    { 107, 3, 0.5f, 0.0f, "Cancha: UV / desgaste / normal / lejos-cerca / sombra real / reaccion / suelo copiado / cal", "Pasto", kV107, 8 },
+    { 107, 3, 0.5f, 0.0f, "Cancha: UV / desgaste / normal / lejos-cerca / sombra real / reaccion / suelo copiado / cal / quien dibuja / alto en pantalla / rojo / luz en la mata", "Pasto", kV107, 12 },
     { 59, 2, 0.5f, 0.0f, "Pasto del mod en magenta", "Pasto", kV1, 1 },
     { 314, 2, 1.5f, 1.0f, "Sombra pegada al suelo: hojas / suelo", "Pasto", kV2, 1 },
     { 120, 3, 0.5f, 0.0f, "Reflejos de la cancha mojada: plano", "Pasto", kV1, 1 },
@@ -708,23 +711,30 @@ void DebugAllOff() {
     Log("menu: apagar todo el debug (%d vistas apagadas)", n);
 }
 
+// (22/12 tc7k1c) valores tocados a mano (lista de Avanzado) que no tienen fila en el ini. Los de las tarjetas se miran solos al guardar
+static std::vector<std::pair<int, int>> s_touched;
+void ConfigTouch(int idx, int comp) { if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3) return; for (auto& t : s_touched) if (t.first == idx && t.second == comp) return; s_touched.push_back({ idx, comp }); }
 bool SaveConfigValues() {
+    if (CardTestActive()) return false;   // (22/12) la prueba de una tarjeta la tiene apagada un momento
     if (PanelTesting()) { Log("guardar: no se guarda durante una prueba del control remoto (panel.cpp)"); return false; }
     if (MenuTestActive()) { Log("guardar: no se guarda durante la prueba automatica (los valores de prueba no deben quedar en el ini)"); return false; }
     std::lock_guard<std::mutex> lk(g_cfgMutex);
     std::vector<std::string> lines;
     if (!ReadLines(IniPath(), lines)) return false;
-    std::string section;
+    std::string section; size_t lastConst = 0, li = 0; std::vector<std::pair<int, int>> inFile;
     for (auto& raw : lines) {
+        li++;
         std::string l = Trim(raw);
         if (l.empty() || l[0] == ';') continue;
-        if (l[0] == '[') { section = Lower(l.substr(1, l.find(']') - 1)); continue; }
+        if (l[0] == '[') { section = Lower(l.substr(1, l.find(']') - 1)); if (section == "constants") lastConst = li; continue; }
         if (section != "constants") continue;
+        lastConst = li;
         size_t eq = l.find('=');
         if (eq == std::string::npos) continue;
         std::string k = Trim(l.substr(0, eq));
         int idx, comp;
         if (!ParseParamName(k, idx, comp)) continue;
+        inFile.push_back({ idx, comp });
         // (20/10) una clave que no estaba cuando se leyo el ini (se agrego con el juego abierto, sin "Recargar config")
         // conserva el valor del archivo: antes se guardaba el valor vivo (0) y se perdian opciones nuevas
         if (!g_cfg.info[idx][comp].defined) continue;
@@ -746,6 +756,24 @@ bool SaveConfigValues() {
         raw = k + " = " + buf;
         g_cfg.base[idx][comp] = guardar;
     }
+    // (22/12 tc7k1c, Agustin: "quiero que todo se pueda tocar en vivo desde el menu insert") una opcion del menu SIN fila en el ini se tocaba, se
+    // veia, y al guardar se perdia (47 de su ini: SSS en la textura de la cara y del cuerpo, ojos v2, rojez, pelusa, luz por jugador...). Ahora la
+    // fila se agrega al final de [Constants] con el nombre de la opcion. Las vistas de depuracion y la camara libre nunca se guardan.
+    std::sort(inFile.begin(), inFile.end());
+    std::vector<std::string> add; int nAdd = 0;
+    auto addCell = [&](int idx, int comp, const std::string& what) {
+        if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3 || idx == 344 || FindDebugParam(idx, comp)) return;
+        if (std::binary_search(inFile.begin(), inFile.end(), std::make_pair(idx, comp))) return;
+        const float v = g_cfg.live[idx][comp]; if (!std::isfinite(v) || fabsf(v - g_cfg.base[idx][comp]) < 1e-6f) return;
+        char b[96]; if (idx) snprintf(b, sizeof b, "%c%d = %g", "xyzw"[comp], idx, v); else snprintf(b, sizeof b, "%c = %g", "xyzw"[comp], v);
+        add.push_back("; (guardado desde el menu) " + what); add.push_back(b); nAdd++;
+        inFile.insert(std::lower_bound(inFile.begin(), inFile.end(), std::make_pair(idx, comp)), std::make_pair(idx, comp));
+        g_cfg.info[idx][comp].defined = true; g_cfg.info[idx][comp].comment = what; g_cfg.base[idx][comp] = v; };
+    for (auto& g : g_cfg.groups) {
+        if (g.tIdx >= 0) addCell(g.tIdx, g.tComp, g.title);
+        for (auto& sl : g.sliders) if (sl.ext.empty()) for (int k = 0; k < ((sl.fmt == "color" && sl.comp <= 1) ? 3 : 1); k++) addCell(sl.idx, sl.comp + k, g.title + ": " + sl.label); }
+    for (auto& t : s_touched) addCell(t.first, t.second, "valor de la lista de Avanzado");
+    if (nAdd && lastConst > 0 && lastConst <= lines.size()) { add.insert(add.begin(), ""); lines.insert(lines.begin() + lastConst, add.begin(), add.end()); Log("guardar: %d opciones del menu no tenian fila en el ini: agregadas", nAdd); }
     std::ofstream f(IniPath(), std::ios::binary | std::ios::trunc);
     if (!f) return false;
     for (auto& l : lines) f << l << "\r\n";
@@ -1097,7 +1125,12 @@ static void UpdatePlayerSkySH(float (*p)[4]) {
                 const float dist = (std::max)((std::min)(tx, tz), 2.0f);
                 const float stEl = atanf((std::max)(Hst - cd.c[1], 0.0f) / dist) * (sideK > 1.0f ? 1.0f + 0.5f * (sideK - 1.0f) : sideK);
                 float L[3];
-                if (el < stEl) { for (int k = 0; k < 3; k++) L[k] = standA[k] * Eg / 3.14159265f * 0.6f; }   // tribuna (parte en su propia sombra)
+                if (el < stEl) {   // tribuna. (23/12 tc7k1c) la de enfrente del sol le da de lleno y devuelve luz; la del lado del sol esta en su propia sombra (techo)
+                    const float nx = tx < tz ? (cp > 0 ? -1.0f : 1.0f) : 0.0f, nz = tx < tz ? 0.0f : (sp > 0 ? -1.0f : 1.0f);   // hacia la cancha
+                    const float back = -(nx * s_psk.s.x + nz * s_psk.s.z);                       // > 0 = el sol viene de atras de esa tribuna
+                    const float lit = std::clamp(1.0f - 1.2f * back / ((std::max)(s_psk.s.y, 0.0f) + 0.05f), 0.0f, 1.0f);
+                    const float nls = (std::max)(0.5f * (nx * s_psk.s.x + nz * s_psk.s.z) + 0.866f * s_psk.s.y, 0.0f);   // gradas a 30 grados
+                    for (int k = 0; k < 3; k++) L[k] = standA[k] * (lit * nls * 0.8f + s_psk.skyRatio * 0.6f) / 3.14159265f; }
                 else { for (int k = 0; k < 3; k++) L[k] = Ls[i][j][k]; }
                 const float x = st * cp, y = ct, z = st * sp;
                 const float Y[9] = { 0.282095f, 0.488603f * y, 0.488603f * z, 0.488603f * x, 1.092548f * x * y, 1.092548f * y * z,
@@ -1362,18 +1395,25 @@ void UpdateTimeParams() {
           // tanto como se movio la camara entre los dos (se queda el del ultimo cuadro en que coincidieron)
           static int mism = 0; mism = (lf == sf) ? 0 : mism + 1;   // por las dudas: si nunca coinciden (30 cuadros), como antes
           if (n > 1e-6f && (lf == sf || mism > 30)) { lx /= n; ly /= n; lz /= n;
-              const float* M = &S[32];   // m_view (filas = ejes de la camara en el mundo)
+              const float* M = &S[32];   // m_view de la composicion: camara -> mundo por filas (mundo = M l)
               float wx = lx * M[0] + ly * M[4] + lz * M[8], wy = lx * M[1] + ly * M[5] + lz * M[9], wz = lx * M[2] + ly * M[6] + lz * M[10];
               float wn = sqrtf(wx * wx + wy * wy + wz * wz); if (wn > 1e-6f) { wx /= wn; wy /= wn; wz /= wn; }
               if (wy < 0) { wx = -wx; wy = -wy; wz = -wz; }   // siempre "hacia el sol"
-              p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (24/12 q6o44g, Agustin: "errores de la luz que quedaron") la 111 salia de M^T l y giraba con la camara: en su prueba del 23/12, con el
+              // sol fijo a 50 grados, daba 34, 48 y 24 segun la toma, y 65 o 1 con el sol a 5. De ahi leen el pasto (sol bajo, tinte calido), la
+              // calibracion de sombra y piel (lightmeter) y el halo del cesped, que cambiaban al girar. Ahora la 111 es el sol REAL del mundo (la
+              // cuenta de la 629, 0.0 a 3 grados contra el cielo). La de antes queda en la 888 solo para las cejas. 628.y = 1 = como antes
+              p[888][0] = wx; p[888][1] = wy; p[888][2] = wz; p[888][3] = 1.f;
+              const bool sunOld = p[628][1] > 0.5f;
               // (13/12 tc7k1c e) fila 629: el sol en el mundo REAL. El log "cielo:" del 13/12 lo midio en todo un partido: con M por filas la luz
-              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta de la 111 (M^T) se va 3 a 22 grados segun la camara. La 111
-              // no se toca (las cejas la devuelven a la vista con la misma cuenta); la 629 la leen 619b y el medidor de luz.
+              // del cuadro da el sol del archivo del cielo con 0.0 grados; la cuenta vieja de la 111 (M^T) se va 3 a 22 grados segun la camara.
               { float rx = M[0] * lx + M[1] * ly + M[2] * lz, ry = M[4] * lx + M[5] * ly + M[6] * lz, rz = M[8] * lx + M[9] * ly + M[10] * lz;
                 float rn = sqrtf(rx * rx + ry * ry + rz * rz); if (rn > 1e-6f) { rx /= rn; ry /= rn; rz /= rn; if (ry < 0) { rx = -rx; ry = -ry; rz = -rz; }
-                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f; } }
-              p[435][0] = M[1]; p[435][1] = M[5]; p[435][2] = M[9]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
+                    p[629][0] = rx; p[629][1] = ry; p[629][2] = rz; p[629][3] = asinf(std::clamp(ry, -1.f, 1.f)) * 57.2958f;
+                    if (!sunOld) { wx = rx; wy = ry; wz = rz; } } }
+              p[111][0] = wx; p[111][1] = wy; p[111][2] = wz; p[111][3] = asinf(std::clamp(wy, -1.f, 1.f)) * 57.2958f;
+              // (24/12) "arriba" en la vista = fila 1 de M; la vista de los materiales tiene la z al reves que la de la luz (con la columna giraba con la camara)
+              p[435][0] = sunOld ? M[1] : M[4]; p[435][1] = M[5]; p[435][2] = sunOld ? M[9] : -M[6]; p[435][3] = 1.f;   // (12/11 4wp0pj) "arriba" del mundo en espacio de vista (botines sucios: la suela primero); no va al ini
               // (26/10) sol estable (312) para el cielo, el disco del sol, los rayos y las sombras de nubes: en la previa y en las
               // repeticiones el motor gira la luz de toma en toma (log de 7894072) y con la luz de cada toma el sol del cielo
               // saltaba de lugar y el dibujo de las nubes sobre la cancha cambiaba entero en cada corte. Se toma la ultima

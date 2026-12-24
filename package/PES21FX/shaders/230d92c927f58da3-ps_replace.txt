@@ -77,6 +77,7 @@ Texture2D<float4> g_MaterialTexture : register(t10);
 #define cmp -
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
+#include "pes_luzeje.hlsli"
 #include "pes_common.hlsli"
 #include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
 #include "pes_headshadow.hlsli"   // (27/10 c) sombra propia de la cabeza (t30)   // PES21 (18/10): curva del dia, transmision de piel, tamano del sol
@@ -89,7 +90,7 @@ float3 PESSunColor() {
   float4 S = IniParams.Load(int2(4,0));      // z4 = realismo del sol (0 = original), w4 = intensidad
   bool sunReal = S.z > 0;
   float3 L = normalize(g_psLight.m_lightDir0.xyz);
-  float elev = saturate(abs(dot(L, float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12))));
+  float elev = saturate(abs(dot(L, PesLuzEje(g_psScene.m_view, 1))));
   float low = 1 - smoothstep(0.10, 0.60, elev);
   float3 tint = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), low);
   const float3 LW = float3(0.2126, 0.7152, 0.0722);

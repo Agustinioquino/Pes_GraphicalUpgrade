@@ -86,6 +86,20 @@ static const View kViews[] = {
     { 12, 3, 13, "COBERTURA: piel", "Colores planos para contar que parte de la pantalla es piel y como la trata el SSS.",
         { { C(38, 217, 51), "verde = piel con el grosor medido" }, { C(255, 128, 0), "naranja = piel medida que ademas cruza luz del sol" }, { C(242, 0, 242), "magenta = piel sin medir" },
           { C(0, 230, 242), "cian = piel con el SSS apagado" }, { C(56, 56, 56), "gris = no es piel" } } },
+    { 12, 3, 14, "Rayos RTX contra el mapa del juego", "Quien hace cada sombra del sol: los rayos o el mapa de sombras del juego (con la sombra por personaje ya sumada). Sirve para ver si los rayos agregan algo y si las dos sombras caen en el mismo lugar.",
+        { { C(255, 20, 13), "rojo = solo los rayos (lo que agregan)" }, { C(26, 64, 255), "azul = solo el mapa del juego" }, { C(8, 8, 8), "casi negro = los dos coinciden" }, { C(115, 38, 140), "violeta = los rayos no llegaron a esta imagen (apagados o sin mascara)" },
+          { kGrayAny, "gris = al sol, o de espaldas al sol (mas oscuro)" }, { -1, "un borde rojo de un lado y azul del otro = las dos sombras estan corridas" }, { -1, "todo azul y nada negro = los rayos no estan trazando" } } },
+    { 12, 3, 15, "Luz de ambiente con rayos", "Lo que suman los rayos a la luz de ambiente (x808): cuanto tapan los cuerpos cercanos y que luz del sol rebota en ellos. La luz del cielo y del estadio no esta aca.",
+        { { kGrayAny, "gris = nada lo tapa" }, { C(8, 26, 153), "azul = lo tapa un cuerpo (mas azul = mas tapado)" }, { -1, "naranja o verde = sol que rebota en la ropa, la piel o el pasto de al lado (3 veces mas fuerte que en la imagen)" }, { C(77, 26, 97), "violeta = los rayos no corrieron (apagados, camara abierta o interior de la boca)" },
+          { -1, "manchas que se mueven solas = error; tiene que quedar quieto con la camara quieta" } } },
+    { 802, 3, 1, "Pelo: que dibuja la pasada propia", "En magenta las hebras que dibuja la pasada propia del pelo (x802).", { { C(255, 0, 255), "magenta = lo dibuja la pasada propia" }, { -1, "pelo sin magenta = lo dibuja el juego" } } },
+    { 802, 3, 2, "Pelo: luz del juego", "La luz difusa que el juego dejo en cada pixel del pelo, sin el color.", { { -1, "si tiene un color raro (celeste, verde), esa luz no sirve para el pelo" } } },
+    { 802, 3, 3, "Pelo: brillo del juego", "El brillo que el juego dejo en cada pixel del pelo.", { { -1, "mas claro = mas brillo" } } },
+    { 802, 3, 4, "Pelo: color de la hebra", "El color del pelo sin luz.", { { -1, "tiene que ser el castano del jugador, sin gris ni blanco" } } },
+    { 802, 3, 5, "Pelo: color por la luz del juego", "El color de la hebra con la luz difusa del juego.", { { -1, "comparar con la imagen con la pasada apagada (x802 = 0)" } } },
+    { 802, 3, 6, "Pelo: luz propia sola", "Lo que calcula la pasada propia, antes de la bruma del estadio.", { { -1, "gris o blanco aca = la cuenta propia da luz de mas" } } },
+    { 800, 2, 1, "Rayos RTX: solo su sombra", "La imagen normal con la sombra del sol de los rayos y sin el mapa de sombras del juego: el estadio y los jugadores lejanos quedan sin sombra, los jugadores cercanos la tienen que tener completa.",
+        { { -1, "un jugador cercano sin sombra = no entro en los rayos (mirar abajo cuantos entran)" } } },
     { 12, 3, -3, "Resolucion de sombras: pixeles por texel", "Cuantos pixeles de pantalla ocupa cada texel del mapa de sombras. Mas de 3 px = el borde de la sombra sale en escalones.",
         { { C(38, 217, 51), "verde = 1 px o menos (nitido)" }, { C(255, 235, 38), "amarillo = 2 px" }, { C(255, 128, 13), "naranja = 4 px" }, { C(230, 20, 20), "rojo = 8 px o mas (serrucho)" },
           { C(77, 77, 77), "gris = fuera del mapa" }, { -1, "rejilla negra = borde de cada texel; mas oscuro = en sombra" } } },
@@ -193,6 +207,20 @@ static const View kViews[] = {
     { 107, 3, 7, "Pasto: suelo que copia cada hoja", "El color del suelo que copia cada hoja (lineas, franjas, desgaste).", { { C(255, 0, 255), "magenta = sin copia del suelo: esa hoja no recibe lineas, franjas ni desgaste" }, { -1, "resto = el color del suelo copiado" } },
         "Shader 18afff0f79d9aaa5 (hojas, PS), variable pesGnd. Lee: la copia del suelo que guarda la DLL (grass.cpp)." },
     { 107, 3, 8, "Pasto: hojas pintadas de cal", "Que hojas quedan pintadas por las lineas de la cancha.", { { -1, "rojo = hoja pintada de cal" }, { -1, "azul = lejos" } }, "Shader 18afff0f79d9aaa5 (hojas, PS), dato v5.w del VS 498b30bad256e8ed." },
+    // (23/12 noche) 9..12: colores planos, sin luz encima (los muestra 619b tal cual): sirven con la camara en movimiento
+    { 107, 3, 9, "Pasto: quien dibuja cada pixel", "Que sistema puso la hoja que se ve en cada punto. El % es la parte de la pantalla, en vivo.",
+        { { C(0, 217, 242), "celeste = hoja 3D angosta (la mas cercana)" }, { C(26, 217, 38), "verde = hoja 3D comun" }, { C(255, 230, 26), "amarillo = tarjetas de cerca (nivel 0)" }, { C(255, 128, 13), "naranja = tarjetas de media distancia" },
+          { C(217, 217, 217), "blanco = tarjetas de lejos" }, { C(242, 13, 217), "magenta = pasto propio del juego" }, { C(41, 23, 13), "marron = suelo pelado: ninguna hoja encima" } },
+        "Shaders 18afff0f79d9aaa5 (hojas) y 5e92f2343848915a / c9564b9b155f0a49 (base); los muestra 619b86cb5691cdce. Filas 294, 410, 432, 885." },
+    { 107, 3, 10, "Pasto: alto de la hoja en pantalla", "Cuantos pixeles mide de alto una hoja a esa distancia. Con menos de 2 o 3 no se ve como pasto.",
+        { { C(242, 20, 20), "rojo = menos de 1.5 px (no se ve)" }, { C(255, 128, 13), "naranja = 1.5 a 3 px" }, { C(255, 230, 26), "amarillo = 3 a 8 px" }, { C(26, 217, 38), "verde = 8 a 25 px" }, { C(0, 217, 242), "celeste = mas de 25 px" }, { C(41, 23, 13), "marron = suelo sin hojas" } },
+        "Shader 18afff0f79d9aaa5 (hojas): px por metro x alto (w296, y104) x y885. Lo muestra 619b86cb5691cdce." },
+    { 107, 3, 11, "Pasto: de donde sale el rojo", "Marca los puntos del pasto donde el rojo le gana al verde y quien lo provoca.",
+        { { C(242, 20, 20), "rojo = el color propio de la hoja o del suelo (seco, tierra)" }, { C(255, 0, 255), "magenta = la luz (sol, rebote, brillo)" }, { C(255, 230, 26), "amarillo = la bruma o la luz volumetrica" }, { C(5, 56, 10), "verde oscuro = pasto sin rojo" }, { kGrayAny, "gris = cal o no es pasto" } },
+        "Shader 619b86cb5691cdce: albedo, luz antes del limite y512 y color final despues de la bruma. Filas 512, 11, 54, 335." },
+    { 107, 3, 12, "Pasto: luz que entra en la mata", "Cuanto oscurece la sombra entre hojas a cada punto (sin contar el sol ni la sombra del estadio).",
+        { { C(26, 38, 242), "azul = queda menos del 30 % de la luz" }, { C(0, 217, 242), "celeste = 30 a 50 %" }, { C(26, 217, 38), "verde = 50 a 70 %" }, { C(255, 230, 26), "amarillo = 70 a 90 %" }, { C(242, 242, 242), "blanco = 90 % o mas (sin sombra entre hojas)" }, { C(41, 23, 13), "marron = suelo sin hojas" } },
+        "Shader 18afff0f79d9aaa5 (hojas): todas las oclusiones de la mata juntas. Filas 10, 106, 413, 496, 513, 886." },
 };
 constexpr int kViewN = (int)(sizeof kViews / sizeof kViews[0]);
 // que shader pinta la vista y que lee, para las que no lo traen escrito
@@ -265,8 +293,27 @@ static const View* ActiveView() {
 static bool ExprWanted() { return g_cfg.live[641][2] > 0.5f || PruebaProbeIsExpr(); }
 
 // ---------------------------------------------------------------- numeros del cuadro
-static void Line(const char* fmt, ...) { char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); ImGui::TextUnformatted(b); }
-static void LineC(ImVec4 c, const char* fmt, ...) { char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); ImGui::TextColored(c, "%s", b); }
+// (24/12 tc7k1c, Agustin: "mantener los menus quietos mucho texto vibra") TEXTO QUIETO: los numeros cambiaban en cada cuadro y con ellos el largo de
+// los renglones y el tamano del cartel. Mientras hay un Hold puesto, los renglones se arman cada 0.5 s (o al cambiar de paso) y los cuadros de
+// en medio repiten los mismos, uno por uno y en el mismo orden
+struct Hold { double t = 0; uint64_t key = 0; bool fresh = true; size_t i = 0; std::vector<std::pair<std::string, ImVec4>> v; float minH = 0; };
+static Hold* s_hold = nullptr;
+static void HeldLine(ImVec4 c, const char* s) {
+    if (s_hold) { Hold& h = *s_hold;
+        if (h.fresh) h.v.push_back({ s, c });
+        else { if (h.i >= h.v.size()) return; c = h.v[h.i].second; s = h.v[h.i].first.c_str(); h.i++; } }
+    ImGui::PushStyleColor(ImGuiCol_Text, c); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor();
+}
+static void HoldBegin(Hold& h, uint64_t key) {
+    const double n = Now(); if (n - h.t > 3.0) h.minH = 0;   // estuvo cerrado: el alto se vuelve a medir
+    h.fresh = key != h.key || n - h.t > 0.5; if (h.fresh) { h.t = n; h.key = key; h.v.clear(); } h.i = 0; s_hold = &h;
+}
+static void HoldEnd() {   // renglones que este cuadro no llego a pedir: se dibujan igual (si no, el cartel saltaba de alto)
+    Hold* h = s_hold; s_hold = nullptr; if (!h || h->fresh) return;
+    for (; h->i < h->v.size(); h->i++) { ImGui::PushStyleColor(ImGuiCol_Text, h->v[h->i].second); ImGui::TextWrapped("%s", h->v[h->i].first.c_str()); ImGui::PopStyleColor(); }
+}
+static void Line(const char* fmt, ...) { char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); HeldLine(ImGui::GetStyleColorVec4(ImGuiCol_Text), b); }
+static void LineC(ImVec4 c, const char* fmt, ...) { char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); HeldLine(c, b); }
 static const ImVec4 kOk(0.50f, 0.92f, 0.58f, 1.0f), kBad(1.0f, 0.45f, 0.40f, 1.0f), kDim(0.72f, 0.74f, 0.78f, 1.0f), kHead(1.0f, 0.86f, 0.45f, 1.0f);
 
 static void SunLines() {
@@ -294,7 +341,7 @@ static void ThickLines() {
     ImGui::Spacing(); LineC(kHead, "%s", TRS("Para medir el grosor hacen falta TODAS estas:"));
     std::vector<float> S; const bool sOk = NamedCBRead("SceneCB", S) && S.size() >= 120; const float res = sOk ? S[116] : 0.0f;
     const float* P64 = g_cfg.live[64]; const bool freeSh = g_cfg.live[101][0] > 0.5f && g_cfg.live[452][3] < 1.5f; const bool mis = g_cfg.live[258][0] > 0.5f || g_cfg.live[258][1] > 0.5f;
-    auto it = [](bool ok, const char* fmt, ...) { char b[300]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); ImGui::TextColored(ok ? kOk : kBad, "  %s %s", ok ? "[si]" : "[NO]", b); };
+    auto it = [](bool ok, const char* fmt, ...) { char b[300]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); LineC(ok ? kOk : kBad, "  %s %s", ok ? "[si]" : "[NO]", b); };
     it(P64[2] > 0.0f, TRS("luz que atraviesa la piel prendida (z64 = %.2f)"), P64[2]);
     it(res > 1.0f, TRS("mapa de sombras del juego (%.0f px)"), res);
     it(!freeSh, "%s", TRS(freeSh ? "sol libre girando solo la luz: el mapa es del sol real, no sirve" : "el mapa de sombras es del mismo sol que la luz"));
@@ -313,9 +360,9 @@ static void BounceLines() {
 // "que se recalcula por segundo ... resolucion de la sombra, que proyecta sombra que la recibe, que recibe sss", "texturas cargadas") DATOS EN VIVO en
 // el cartel de CUALQUIER vista: tiempo de cuadro y ms de la placa por efecto, lo que se recalcula por segundo (ventana de 1 s) y, segun el tema de
 // la vista, sombras (resolucion, cajas, quien proyecta), SSS (quien lo recibe y por que no) o las texturas que tiene puestas la piel
-static const char* const kLvZone[kGpuZoneN] = { "SSS de pantalla", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha", "pasto", "caras generadas", "caras HD", "aro del musculo", "copia del cuadro", "menu del mod", "vidrio de los menus", "pelo, pasada propia", "pelo, movimiento" };
+static const char* const kLvZone[kGpuZoneN] = { "SSS de pantalla", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo", "desgaste de la cancha", "pasto", "caras generadas", "caras HD", "aro del musculo", "copia del cuadro", "menu del mod", "vidrio de los menus", "pelo, pasada propia", "pelo, movimiento", "rayos, preparar", "rayos, trazar y esperar" };
 static const char* const kLvCnt[kDcN] = { "SSS de pantalla", "GTAO", "SSGI", "sol medido", "shadow map armado", "dibujos que proyectan sombra", "sombra por personaje (dibujos)", "SSS textura cara (atlas)", "SSS textura cuerpo (atlas)",
-    "medidas de distancia del cuerpo", "caras dibujadas", "caras con SSS en textura", "partes del cuerpo dibujadas", "partes del cuerpo con SSS en textura" };
+    "medidas de distancia del cuerpo", "caras dibujadas", "caras con SSS en textura", "partes del cuerpo dibujadas", "partes del cuerpo con SSS en textura", "cuerpo y ropa en la sombra por personaje", "composiciones" };
 static struct { double t0 = 0, lastT = 0, g0 = 0, z0[kGpuZoneN] = {}; int g0N = 0, frames = 0; unsigned c0[kDcN] = {}; double dtMax = 0;
     double secs = 0, fps = 0, worst = 0, gpu = 0, zone[kGpuZoneN] = {}, rate[kDcN] = {}, perFrame[kDcN] = {}; bool ok = false; } s_lv;
 static void LiveTick() {   // una vez por cuadro (DebugVistaDraw): cierra la ventana cada segundo
@@ -331,13 +378,13 @@ static void LiveTick() {   // una vez por cuadro (DebugVistaDraw): cierra la ven
 }
 static void Wrapped(const std::string& t, ImVec4 col) {   // texto de varias lineas (\r\n) de los informes de estado
     size_t a = 0; while (a < t.size()) { size_t e = t.find('\n', a); if (e == std::string::npos) e = t.size(); std::string l = t.substr(a, e - a); while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
-        if (!l.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, col); ImGui::TextWrapped("%s", l.c_str()); ImGui::PopStyleColor(); } a = e + 1; }
+        if (!l.empty()) HeldLine(col, l.c_str()); a = e + 1; }
 }
 enum { kTpShadow = 1, kTpSss = 2, kTpMat = 4 };
 static int TopicOf(const View& v) {
-    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 13 || v.val == 4) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
+    if (v.idx == 12) return (v.val == 6 || v.val == 7 || v.val == 8 || v.val == 12 || v.val == 14 || v.val == 15 || v.val == 4 || v.val == -3) ? kTpShadow : (v.val == 3 || v.val == 9) ? kTpSss : 0;
     if (v.idx == 615) return (v.val == 10 || v.val == 13 || v.val == 6 || v.val == 7) ? kTpShadow : (v.val >= 16 && v.val <= 21) ? kTpSss : (v.val == 9 || (v.val >= 22 && v.val <= 25)) ? kTpMat : 0;
-    if (v.idx == 614 || v.idx == 526) return kTpShadow;
+    if (v.idx == 614 || v.idx == 526 || v.idx == 800) return kTpShadow;
     if (v.idx == 429) return (v.val == 8) ? kTpShadow : (v.val == 5 || v.val == 3 || v.val == 4 || v.val == 10) ? kTpMat : 0;
     return 0;
 }
@@ -348,11 +395,13 @@ static void LiveLines(const View& v) {
     { int ord[kGpuZoneN]; for (int k = 0; k < kGpuZoneN; k++) ord[k] = k; std::sort(ord, ord + kGpuZoneN, [](int a, int b) { return s_lv.zone[a] > s_lv.zone[b]; });
       char l[300]; int n = snprintf(l, sizeof l, TRS("Placa: %.1f ms por cuadro"), s_lv.gpu); for (int i = 0; i < 4 && s_lv.zone[ord[i]] > 0.05 && n < 260; i++) n += snprintf(l + n, sizeof l - n, " | %s %.1f", TRS(kLvZone[ord[i]]), s_lv.zone[ord[i]]);
       Line("%s", l); }
+    {   // (22/12 tc7k1c) lo que esta prendido y no corre, en TODAS las vistas (revision.cpp)
+        std::vector<RevItem> rv; RevisionItems(rv); for (auto& x : rv) if (x.level == 2) Wrapped(x.text, kBad); }
     const int tp = TopicOf(v);
     LineC(kDim, "%s", TRS("Se recalcula (por segundo / por cuadro):"));
     for (int k = 0; k < kDcN; k++) { const bool mine = (tp & kTpShadow) ? (k >= kDcSunMeas && k <= kDcHsReplay) : (tp & kTpSss) ? (k == kDcSsss || k >= kDcFaceAtlas) : (k <= kDcSsgi || k == kDcSmDraw || k == kDcFaceDraw || k == kDcBodyDraw);
         if (!mine) continue; LineC(s_lv.rate[k] > 0 ? kOk : kBad, "  %-34s %7.0f / %6.2f%s", TRS(kLvCnt[k]), s_lv.rate[k], s_lv.perFrame[k], s_lv.rate[k] > 0 ? "" : TRS("   NO CORRE")); }
-    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
+    if (tp & kTpShadow) { ImGui::Spacing(); LineC(kHead, "%s", TRS("Sombras: resolucion y quien proyecta")); Wrapped(HeadShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); Wrapped(RtShadowProbeText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); Wrapped(EstadioText(), ImVec4(0.9f, 0.9f, 0.9f, 1.0f)); }
     if (tp & kTpSss) { ImGui::Spacing(); LineC(kHead, "%s", TRS("SSS: quien lo recibe"));
         LineC(g_eyeValid ? kOk : kBad, TRS("Camara %s  |  caras con SSS en textura %.0f de %.1f dibujadas  |  cuerpos %.0f"), TRS(g_eyeValid ? "valida" : "SIN DATOS (no puede medir distancias)"), g_cfg.live[626][2], s_lv.perFrame[kDcFaceDraw], g_cfg.live[722][2]);
         Wrapped("Cara: " + SkinTexProbeText(), kDim); Wrapped("Distancia: " + FaceDistProbeText(), kDim); Wrapped("Cuerpo: " + BodyTexProbeText(), kDim); }
@@ -406,7 +455,16 @@ static void ViewLines(const View& v) {
             const float e = g_cfg.live[648][0], t = g_cfg.live[648][1];
             if (t > 1.0f && e > -50.0f && e < 50.0f) Line(TRS("Hojas 3D hasta %.0f px/m (tope lleno: mas lejos solo tarjetas, a su alto entero)  |  umbral w410 = %.0f px/m  |  pasto del juego desde x294 = %.0f px/m"), t * exp2f(e * 0.25f - 4.0f), t, g_cfg.live[294][0]);
             else Line(TRS("Hojas 3D: %s  |  pasto del juego desde x294 = %.0f px/m"), t <= 1.0f ? TRS("sin dato (CS viejo o pasto del mod apagado)") : (e <= -50.0f ? TRS("todas entran en el tope") : TRS("ninguna en pantalla")), g_cfg.live[294][0]); }
-        LineC(kDim, "%s", TRS("Estas vistas solo se ven sobre las hojas del pasto del mod (cerca de la camara).")); }
+        {   // (23/12 noche) quien pone el pasto pegado a la camara y las filas 885..887
+            const float* Q = g_cfg.live[885]; const float* R = g_cfg.live[886]; const float* S = g_cfg.live[887];
+            const int last = PresentNo() - g_grassSeenFrame.load(std::memory_order_relaxed); const bool own = last > 4;
+            LineC(own && Q[3] < 0.5f && g_cfg.live[178][0] < 0.5f ? kBad : kOk, TRS("Pasto propio del juego: %s  |  el del mod llega hasta la camara: %s (w885 = %.0f, x178 = %.0f)"),
+                own ? TRS("NO lo dibuja en esta camara") : TRS("si lo dibuja"), g_cfg.live[63][1] > 5000.0f ? TRS("si") : TRS("no"), Q[3], g_cfg.live[178][0]);
+            Line(TRS("Alto real en la cuenta x885 = %.0f  |  alto minimo y885 = %.1f px (hasta x%.1f)  |  relieve de lejos x886 = %.2f  |  luz en la mata y886 = %.2f  |  translucidez z886 = %.2f"), Q[0], Q[1], Q[2], R[0], R[1], R[2]);
+            Line(TRS("Capas lejos x887 = %.1f  |  a media distancia y887 = %.1f  |  tarjetas bajo las hojas 3D z887 = %.2f  |  capas de cerca w887 = %.1f"), S[0], S[1], S[2], S[3]);
+            const float* U = g_cfg.live[889]; float fms = -1.0f; const float fk = GrassFarBudget(&fms);   // (24/12) camara de juego
+            Line(TRS("Camara de juego: pasto desde el saque x889 = %.0f  |  ancho minimo y889 = %.1f px  |  costo %.1f de %.1f ms (z889)  |  capas de lejos al %.0f %%"), U[0], U[1], (std::max)(fms, 0.0f), U[2], fk * 100.0f); }
+        LineC(kDim, "%s", TRS("Colores planos sobre el pasto; el resto de la pantalla queda en gris oscuro. Se pueden usar con la camara en movimiento.")); }
     if (v.idx == 615 && (v.val == 1 || v.val == 3 || v.val == 5 || v.val == 7)) {
         Line(TRS("Oclusion ambiental mejorada w48 = %.0f  |  micro sombras y88 = %.0f, fuerza x88 = %.2f"), g_cfg.live[48][3], g_cfg.live[88][1], g_cfg.live[88][0]);
         if (g_cfg.live[48][3] < 0.5f) LineC(kDim, "%s", TRS("  con w48 apagada la oclusion es la del juego; las micro sombras siguen si y88 = 1")); }
@@ -518,11 +576,24 @@ static bool HudProj(const float* M, const float* w, ImVec2& out, float* depth = 
     if (!(cw > 0.05f)) return false; const float x = cx / cw, y = cy / cw; if (fabsf(x) > 1.1f || fabsf(y) > 1.1f) return false;
     const ImGuiViewport* vp = ImGui::GetMainViewport(); out = ImVec2(vp->Pos.x + (0.5f + 0.5f * x) * vp->Size.x, vp->Pos.y + (0.5f - 0.5f * y) * vp->Size.y); if (depth) *depth = cw; return true;
 }
-static void HudLabel(ImDrawList* dl, ImVec2 at, const char* const* lines, const ImU32* cols, int n) {
-    const float lh = ImGui::GetTextLineHeight(); float w = 0; for (int i = 0; i < n; i++) w = (std::max)(w, ImGui::CalcTextSize(lines[i]).x);
-    const ImVec2 a(at.x - w * 0.5f - 4.0f, at.y - lh * n - 6.0f), b(at.x + w * 0.5f + 4.0f, at.y - 2.0f);
-    dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, 170), 3.0f); dl->AddLine(ImVec2(at.x, at.y - 2.0f), ImVec2(at.x, at.y + 10.0f), IM_COL32(255, 255, 255, 160));
-    for (int i = 0; i < n; i++) dl->AddText(ImVec2(a.x + 4.0f, a.y + 2.0f + lh * i), cols[i], lines[i]);
+// (24/12 tc7k1c, Agustin: "al marcar donde estan los jugadores con su nombre la pelota ... mucho texto vibra") cada etiqueta recuerda su lugar, su
+// ancho y su texto. La matriz de la camara trae el corrimiento del antialiasing del juego (cambia en cada cuadro) y el cartel se centraba con el
+// ancho del texto: temblaba aunque el jugador estuviera quieto. Ahora menos de 1.5 px no la mueve, lo demas se sigue suave, siempre en pixeles
+// enteros; los numeros se refrescan 3 veces por segundo y el ancho solo crece (se achica al segundo y medio)
+struct HudTag { ImVec2 p = ImVec2(0, 0); float w = 0; double seen = 0, tTxt = 0, tW = 0; const void* who = nullptr; int n = 0; char l[3][96] = {}; ImU32 c[3] = {}; };
+static HudTag s_tag[kCharSlots + 1];   // la ultima es la pelota
+static void HudLabel(ImDrawList* dl, HudTag& g, const void* who, ImVec2 at, const char* const* lines, const ImU32* cols, int n) {
+    const double nw = Now(); const bool nuevo = g.who != who || nw - g.seen > 0.3; g.who = who; g.seen = nw;
+    if (nuevo || n != g.n || nw - g.tTxt > 0.33) { g.tTxt = nw; g.n = n; for (int i = 0; i < n; i++) { snprintf(g.l[i], sizeof g.l[i], "%s", lines[i]); g.c[i] = cols[i]; } }
+    const float dx = at.x - g.p.x, dy = at.y - g.p.y, d = sqrtf(dx * dx + dy * dy);
+    if (nuevo || d > 120.0f) g.p = at;
+    else if (d > 1.5f) { const float s = (std::min)(1.0f, 0.25f + d / 24.0f); g.p.x += dx * s; g.p.y += dy * s; }
+    const float lh = ImGui::GetTextLineHeight(); float w = 0; for (int i = 0; i < n; i++) w = (std::max)(w, ImGui::CalcTextSize(g.l[i]).x);
+    if (nuevo || w >= g.w || nw - g.tW > 1.5) { g.w = w; g.tW = nw; }
+    const float px = floorf(g.p.x + 0.5f), py = floorf(g.p.y + 0.5f), hw = floorf(g.w * 0.5f + 0.5f);
+    const ImVec2 a(px - hw - 4.0f, py - floorf(lh * n + 6.5f)), e(px + hw + 4.0f, py - 2.0f);
+    dl->AddRectFilled(a, e, IM_COL32(0, 0, 0, 170), 3.0f); dl->AddLine(ImVec2(px, py - 2.0f), ImVec2(px, py + 10.0f), IM_COL32(255, 255, 255, 160));
+    for (int i = 0; i < n; i++) dl->AddText(ImVec2(a.x + 4.0f, a.y + 2.0f + floorf(lh * i)), g.c[i], g.l[i]);
 }
 static struct { void* node = nullptr; float pos[3] = {}; double t = 0; float speed = 0; } s_hudSp[kCharSlots];
 static struct { float pos[3] = {}; double t = 0; float speed = 0; bool ok = false; } s_hudBall;
@@ -543,7 +614,8 @@ static void HudDraw(bool menuOpen) {
             auto& sp = s_hudSp[sl]; if (sp.node != ci[sl].node) { sp.node = ci[sl].node; sp.t = nw; sp.speed = 0; for (int i = 0; i < 3; i++) sp.pos[i] = r.pos[i]; }
             else if (nw - sp.t > 0.25) { const float dx = r.pos[0] - sp.pos[0], dz = r.pos[2] - sp.pos[2]; sp.speed = sqrtf(dx * dx + dz * dz) / (float)(nw - sp.t); sp.t = nw; for (int i = 0; i < 3; i++) sp.pos[i] = r.pos[i]; }
             const float d[3] = { r.pos[0] - g_eyePos[0], r.pos[1] + 0.9f - g_eyePos[1], r.pos[2] - g_eyePos[2] }; r.d = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); if (r.d < 45.0f || ci[sl].node == subj) rs.push_back(r); }
-        std::sort(rs.begin(), rs.end(), [](const R& a, const R& b) { return a.d < b.d; });
+        { const double tn = nw; auto dk = [tn](const R& x) { return x.d - (tn - s_tag[x.sl].seen < 0.3 ? 1.5f : 0.0f); };   // la que ya se ve tiene 1.5 m de ventaja: no entran y salen en el limite de las 12
+          std::sort(rs.begin(), rs.end(), [&](const R& a, const R& b) { return dk(a) < dk(b); }); }
         int shown = 0; const float* nearPos = nullptr;   // (20/12, Agustin: "que se centre en un solo jugador") datos completos solo del jugador seguido
         for (auto& r : rs) { if (shown >= 12 && !(subj && ci[r.sl].node == subj)) continue; const float top[3] = { r.pos[0], r.pos[1] + 1.95f, r.pos[2] }; ImVec2 at; if (!HudProj(M, top, at)) continue;
             const bool isSub = subj && ci[r.sl].node == subj; if (isSub || (!subj && !nearPos)) nearPos = r.pos;
@@ -554,12 +626,12 @@ static void HudDraw(bool menuOpen) {
             float wgt = 0; const int ss = fb >= 0 ? SkinTexHudSlot(fh[fb].id, &wgt) : -1;
             if (fb < 0) snprintf(l2, sizeof l2, "%s", TRS("cara: sin distancia medida"));
             else if (ss >= 0) snprintf(l2, sizeof l2, TRS("SSS cara: textura, cuadro %d (peso %.2f)"), ss + 1, wgt); else snprintf(l2, sizeof l2, TRS("SSS cara: solo pantalla (%.1f m)"), fh[fb].d);
-            const char* ls[3] = { l0, l1, l2 }; const ImU32 cs[3] = { isSub ? cHead : cW, hs >= 0 ? cOk : cDim, ss >= 0 ? cOk : (fb < 0 ? cBad : cDim) }; HudLabel(dl, at, ls, cs, isSub ? 3 : subj ? 1 : (r.d < 25.0f ? 3 : 1)); shown++; }
+            const char* ls[3] = { l0, l1, l2 }; const ImU32 cs[3] = { isSub ? cHead : cW, hs >= 0 ? cOk : cDim, ss >= 0 ? cOk : (fb < 0 ? cBad : cDim) }; HudLabel(dl, s_tag[r.sl], ci[r.sl].node, at, ls, cs, isSub ? 3 : subj ? 1 : (r.d < (s_tag[r.sl].n == 3 ? 27.0f : 25.0f) ? 3 : 1)); shown++; }
         // pelota
         float bp[3]; if (PitchBallPosFresh(bp, 1.0)) {
             if (!s_hudBall.ok) { s_hudBall.ok = true; s_hudBall.t = nw; s_hudBall.speed = 0; for (int i = 0; i < 3; i++) s_hudBall.pos[i] = bp[i]; }
             else if (nw - s_hudBall.t > 0.2) { float q = 0; for (int i = 0; i < 3; i++) { const float dd = bp[i] - s_hudBall.pos[i]; q += dd * dd; s_hudBall.pos[i] = bp[i]; } s_hudBall.speed = sqrtf(q) / (float)(nw - s_hudBall.t); s_hudBall.t = nw; }
-            const float bt[3] = { bp[0], bp[1] + 0.35f, bp[2] }; ImVec2 at; if (HudProj(M, bt, at)) { char l0[64]; snprintf(l0, sizeof l0, TRS("pelota  %.1f m/s  alto %.2f m"), s_hudBall.speed, bp[1]); const char* ls[1] = { l0 }; const ImU32 cs[1] = { cHead }; HudLabel(dl, at, ls, cs, 1); } }
+            const float bt[3] = { bp[0], bp[1] + 0.35f, bp[2] }; ImVec2 at; if (HudProj(M, bt, at)) { char l0[64]; snprintf(l0, sizeof l0, TRS("pelota  %.1f m/s  alto %.2f m"), s_hudBall.speed, bp[1]); const char* ls[1] = { l0 }; const ImU32 cs[1] = { cHead }; HudLabel(dl, s_tag[kCharSlots], &s_hudBall, at, ls, cs, 1); } }
         else s_hudBall.ok = false;
         // sol: desde el jugador mas cercano, la flecha hacia el sol y su sombra en el piso
         if (sunOk && nearPos) { const float base[3] = { nearPos[0], nearPos[1] + 0.02f, nearPos[2] }, head[3] = { nearPos[0], nearPos[1] + 1.8f, nearPos[2] };
@@ -571,18 +643,20 @@ static void HudDraw(bool menuOpen) {
     }
     // tablero
     ImGui::SetNextWindowPos(ImVec2(menuOpen ? vp->Pos.x + 14.0f * k : vp->Pos.x + vp->Size.x - 14.0f * k, vp->Pos.y + 14.0f * k), ImGuiCond_Always, ImVec2(menuOpen ? 0.0f : 1.0f, 0.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(380.0f * k, 0), ImVec2(560.0f * k, vp->Size.y - 28.0f * k)); ImGui::SetNextWindowBgAlpha(0.72f);
+    static Hold s_hh; const char* st0 = PruebaStepLabel(); uint64_t kh = 1469598103934665603ull; for (const char* q = st0 ? st0 : ""; *q; q++) kh = (kh ^ (unsigned char)*q) * 1099511628211ull;
+    const float maxH = vp->Size.y - 28.0f * k; ImGui::SetNextWindowSizeConstraints(ImVec2(560.0f * k, (std::min)(s_hh.minH, maxH)), ImVec2(560.0f * k, maxH)); ImGui::SetNextWindowBgAlpha(0.72f);
     if (ImGui::Begin("##pes21fx_debughud", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-        ImGui::SetWindowFontScale(0.88f); ImGui::PushTextWrapPos(540.0f * k);
-        LineC(kHead, "%s", TRS("VISTA DEBUG COMPLETA")); { const char* st = PruebaStepLabel(); if (st && *st) ImGui::TextWrapped("%s: %s", TRS("Paso"), st); }
+        ImGui::SetWindowFontScale(0.88f); ImGui::PushTextWrapPos(540.0f * k); HoldBegin(s_hh, kh);
+        LineC(kHead, "%s", TRS("VISTA DEBUG COMPLETA")); { const char* st = PruebaStepLabel(); const float y0 = ImGui::GetCursorPosY(); if (st && *st) ImGui::TextWrapped("%s: %s", TRS("Paso"), st);
+          const float fin = y0 + 3.0f * ImGui::GetTextLineHeightWithSpacing(); if (ImGui::GetCursorPosY() < fin) ImGui::SetCursorPosY(fin); }   // siempre 3 renglones: lo de abajo no sube ni baja con cada paso
         if (!pv) LineC(kBad, "%s", TRS("sin matriz de camara de la escena: no hay etiquetas sobre los jugadores"));
         { float ord[120]; const int n = (std::min)(s_hudFtN, 120); float mx = 1.0f; for (int i = 0; i < n; i++) { ord[i] = s_hudFt[(s_hudFtN - n + i) % 120]; mx = (std::max)(mx, ord[i]); }
           char ov[64]; snprintf(ov, sizeof ov, TRS("cuadro: hasta %.0f ms"), mx); ImGui::PlotLines("##ft", ord, n, 0, ov, 0.0f, (std::max)(33.0f, mx), ImVec2(360.0f * k, 46.0f * k)); }
         if (s_lv.ok) {
             LineC(s_lv.worst > 2.5 * 1000.0 / (std::max)(1.0, s_lv.fps) ? kBad : kOk, TRS("%.1f cuadros por segundo (%.1f ms), peor cuadro %.1f ms"), s_lv.fps, 1000.0 / (std::max)(1.0, s_lv.fps), s_lv.worst);
             Line(TRS("Placa: %.1f ms por cuadro"), s_lv.gpu);
-            for (int z = 0; z < kGpuZoneN; z++) if (s_lv.zone[z] > 0.05) { char ov[80]; snprintf(ov, sizeof ov, "%s %.2f ms", TRS(kLvZone[z]), s_lv.zone[z]); ImGui::ProgressBar((float)(std::min)(1.0, s_lv.zone[z] / 8.0), ImVec2(360.0f * k, ImGui::GetTextLineHeight() + 2.0f), ov); }
+            static bool zoneOn[kGpuZoneN] = {}; for (int z = 0; z < kGpuZoneN; z++) if (zoneOn[z] = zoneOn[z] || s_lv.zone[z] > 0.05) {   /* la que aparecio una vez se queda */ char ov[80]; snprintf(ov, sizeof ov, "%s %.2f ms", TRS(kLvZone[z]), s_lv.zone[z]); ImGui::ProgressBar((float)(std::min)(1.0, s_lv.zone[z] / 8.0), ImVec2(360.0f * k, ImGui::GetTextLineHeight() + 2.0f), ov); }
         }
         { double use = 0, bud = 0, peak = 0; GpuMeterMem(use, bud, peak); if (bud > 1) { char ov[96]; snprintf(ov, sizeof ov, TRS("memoria de la placa %.0f de %.0f MB (pico %.0f)"), use, bud, peak);
             ImGui::PushStyleColor(ImGuiCol_PlotHistogram, use > 0.9 * bud ? ImVec4(0.9f, 0.3f, 0.25f, 1.0f) : ImVec4(0.3f, 0.65f, 0.4f, 1.0f)); ImGui::ProgressBar((float)(use / bud), ImVec2(360.0f * k, ImGui::GetTextLineHeight() + 2.0f), ov); ImGui::PopStyleColor(); } }
@@ -596,7 +670,7 @@ static void HudDraw(bool menuOpen) {
         Wrapped("Cara: " + SkinTexProbeText(), kDim); Wrapped("Distancia: " + FaceDistProbeText(), kDim); Wrapped("Cuerpo: " + BodyTexProbeText(), kDim);
         { const MatchInfo& mi = g_cfg.match; ImGui::Spacing(); LineC(kHead, "%s", TRS("Escena")); Line(TRS("Estadio %d, %s, %s  |  viento %.1f m/s"), mi.stadium, TRS(mi.timeofday == 1 ? "noche" : mi.timeofday == 0 ? "dia" : "hora ?"),
             TRS(mi.weather == 1 ? "lluvia" : mi.weather == 2 ? "nieve" : mi.weather == 0 ? "despejado" : "clima ?"), g_windNow.speed); }
-        ImGui::PopTextWrapPos();
+        HoldEnd(); ImGui::PopTextWrapPos(); s_hh.minH = (std::max)(s_hh.minH, ImGui::GetWindowSize().y);
     }
     ImGui::End();
 }
@@ -640,13 +714,14 @@ void DebugVistaDraw(bool menuOpen) {
     if (!v && !expr && other.empty()) return;
     const ImGuiViewport* vp = ImGui::GetMainViewport(); const float k = (std::max)(0.6f, vp->Size.y / 1080.0f);
     ImGui::SetNextWindowPos(ImVec2(menuOpen ? vp->Pos.x + vp->Size.x - 14.0f * k : vp->Pos.x + 14.0f * k, vp->Pos.y + 14.0f * k), ImGuiCond_Always, ImVec2(menuOpen ? 1.0f : 0.0f, 0.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(360.0f * k, 0), ImVec2(640.0f * k, vp->Size.y - 28.0f * k));
+    static Hold s_hv; const float maxH = vp->Size.y - 28.0f * k; const uint64_t kv = v ? (uint64_t)(v - kViews) + 1 : 0; if (kv != s_hv.key) s_hv.minH = 0;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(640.0f * k, (std::min)(s_hv.minH, maxH)), ImVec2(640.0f * k, maxH));
     ImGui::SetNextWindowBgAlpha(0.74f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f * k); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * k, 3.0f * k));
     if (ImGui::Begin("##pes21fx_debugvista", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
         ImGui::SetWindowFontScale(0.92f);
-        ImGui::PushTextWrapPos(620.0f * k);
+        ImGui::PushTextWrapPos(620.0f * k); HoldBegin(s_hv, kv);
         if (v) {
             ImGui::SetWindowFontScale(1.15f); LineC(kHead, "%s", TRS(v->title)); ImGui::SetWindowFontScale(0.92f);
             ImGui::TextWrapped("%s", TRS(v->what));
@@ -673,7 +748,7 @@ void DebugVistaDraw(bool menuOpen) {
         if (!other.empty()) { if (v) { ImGui::Spacing(); ImGui::Separator(); }
             for (auto* d : other) LineC(kHead, TRS("Vista prendida: %s (%c%d = %g)"), TRS(d->name), "xyzw"[d->comp], d->idx, g_cfg.live[d->idx][d->comp]); }
         if (expr) { if (v || !other.empty()) { ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing(); } ExprPanel(); }
-        ImGui::PopTextWrapPos();
+        HoldEnd(); ImGui::PopTextWrapPos(); s_hv.minH = (std::max)(s_hv.minH, ImGui::GetWindowSize().y);
     }
     ImGui::End(); ImGui::PopStyleVar(2);
 }

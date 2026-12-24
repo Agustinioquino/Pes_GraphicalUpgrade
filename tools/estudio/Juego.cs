@@ -1,0 +1,384 @@
+// Abrir el juego, decirle que cargar (Estudio.lua de Sider) y llevarlo solo por los menus hasta la escena (src/estudio.cpp).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+static class Obra   // lo que se esta haciendo: para contarlo y para poder pararlo
+{
+    public static Action<string> Decir = Console.WriteLine; public static volatile bool Parar;
+    public static void Seguir() { if (Parar) throw new Aviso("Parado."); }
+    public static void Dormir(int ms) { for (int t = 0; t < ms; t += 50) { Seguir(); Thread.Sleep(Math.Min(50, ms - t)); } }
+}
+
+class Ini   // "clave = valor"; ; y # comentan; una clave puede repetirse
+{
+    public readonly List<KeyValuePair<string, string>> Todo = new List<KeyValuePair<string, string>>();
+    public Ini(string ruta) { foreach (var l in File.ReadAllLines(ruta, Encoding.UTF8)) { var s = l.Trim(); int i = s.IndexOf('='); if (i > 0 && s[0] != ';' && s[0] != '#') Agregar(s.Substring(0, i), s.Substring(i + 1)); } }
+    public Ini() { }
+    public void Agregar(string k, string v) { Todo.Add(new KeyValuePair<string, string>(k.Trim().ToLowerInvariant(), v.Trim())); }
+    public string Uno(string k, string def = "") { var r = Todo.LastOrDefault(x => x.Key == k); return string.IsNullOrEmpty(r.Value) ? def : r.Value; }
+    public IEnumerable<string> Varios(string k) { return Todo.Where(x => x.Key == k && x.Value != "").Select(x => x.Value); }
+}
+
+class Pedido   // que tiene que cargar el juego. Lo lee Estudio.lua; vence solo, asi nunca queda nada puesto si el Estudio se cierra
+{
+    public static readonly string[] Claves = { "estadio", "hora", "clima", "estacion", "archivo", "carpeta", "anotar" };
+    static readonly Dictionary<string, string[]> Valores = new Dictionary<string, string[]> {
+        { "hora", new[] { "dia", "noche" } }, { "clima", new[] { "sol", "lluvia", "nieve" } }, { "estacion", new[] { "verano", "invierno" } } };
+    public readonly Ini Datos = new Ini();
+    public bool Vacio { get { return Datos.Todo.Count == 0; } }
+    public bool PideEscena { get { return Datos.Uno("estadio") + Datos.Uno("hora") + Datos.Uno("clima") + Datos.Uno("estacion") != ""; } }
+
+    static string Disco(string ruta, bool carpeta)   // una ruta del disco que el Lua de Sider pueda abrir
+    {
+        if (ruta.Any(c => c > 126 || c < 32)) throw new Aviso("La ruta no puede tener acentos ni letras raras (Sider no la abre): " + ruta);
+        string r = Path.GetFullPath(ruta);
+        if (carpeta ? !Directory.Exists(r) : !File.Exists(r) || new FileInfo(r).Length == 0) throw new Aviso((carpeta ? "No encuentro la carpeta " : "No encuentro el archivo ") + r);
+        return r.TrimEnd('\\', '/');
+    }
+    public void Agregar(string k, string v)
+    {
+        k = k.Trim().ToLowerInvariant(); v = v.Trim(); if (v == "") return;
+        if (Array.IndexOf(Claves, k) < 0) throw new Aviso("No se que es \"" + k + "\". Se puede pedir: " + string.Join(", ", Claves));
+        string[] ok; int n;
+        if (Valores.TryGetValue(k, out ok) && Array.IndexOf(ok, v.ToLowerInvariant()) < 0) throw new Aviso(k + " tiene que ser: " + string.Join(" o ", ok));
+        if (k == "estadio" && (!int.TryParse(v, out n) || n < 1 || n > 999)) throw new Aviso("El estadio va por numero (1 a 999).");
+        if (k == "archivo")
+        {
+            int i = v.IndexOf('>'); if (i < 1) throw new Aviso("Un archivo se pide asi: archivo = nombre o ruta en el juego > archivo del disco");
+            string adentro = v.Substring(0, i).Trim().Replace('/', '\\').TrimStart('\\').ToLowerInvariant(), afuera = Disco(v.Substring(i + 1).Trim(), false);
+            if (adentro == "" || adentro.IndexOf(':') >= 0 || adentro.Contains("..") || adentro.Any(c => c > 126 || c < 32)) throw new Aviso("La ruta del juego empieza en \"common\\...\" o es solo el nombre del archivo: " + adentro);
+            if (Path.GetExtension(adentro) != Path.GetExtension(afuera).ToLowerInvariant()) throw new Aviso("Los dos archivos tienen que ser del mismo tipo: " + adentro + " y " + Path.GetFileName(afuera));
+            v = adentro + " > " + afuera;
+        }
+        else if (k == "carpeta") v = Disco(v, true);
+        else v = v.ToLowerInvariant();
+        if (v.IndexOf('\n') >= 0 || v.IndexOf('\r') >= 0) throw new Aviso("Valor de mas de un renglon.");
+        Datos.Agregar(k, v);
+    }
+    public static Pedido De(Ini i) { var p = new Pedido(); foreach (var kv in i.Todo) if (Array.IndexOf(Claves, kv.Key) >= 0) p.Agregar(kv.Key, kv.Value); return p; }
+    public string Texto(long vence, long serie)
+    {
+        return "vence = " + vence + "\r\nserie = " + serie + "\r\n" + string.Concat(Datos.Todo.Select(x => x.Key + " = " + x.Value + "\r\n"));
+    }
+    public override string ToString() { return Vacio ? "nada" : string.Join(", ", Datos.Todo.Select(x => x.Key + " " + x.Value)); }
+}
+
+class Paso { public string Nodo; public bool Opcional, Fin; public List<KeyValuePair<string, int>> Botones = new List<KeyValuePair<string, int>>(); }
+class Camino   // la lista ORDENADA de pantallas por las que pasa el juego y que se aprieta en cada una
+{
+    public readonly List<Paso> Pasos = new List<Paso>(); public readonly HashSet<string> Lentas = new HashSet<string>();
+    public Camino(string ruta)
+    {
+        string arch = Path.GetFileName(ruta); int n = 0;
+        foreach (var l in File.ReadAllLines(ruta, Encoding.UTF8))
+        {
+            n++; string s = l.Trim(); int c = s.IndexOf(';'); if (c >= 0) s = s.Substring(0, c).Trim(); if (s == "" || s[0] == '#') continue;
+            var p = s.Split('|').Select(x => x.Trim()).ToArray(); string donde = arch + ", renglon " + n + ": ";
+            if (p.Length < 2 || p[0] == "" || p[1] == "") throw new Aviso(donde + "va \"pantalla | botones | espera\"");
+            if (Pasos.Count > 0 && Pasos[Pasos.Count - 1].Fin) throw new Aviso(donde + "despues de FIN no va nada");
+            bool opc = p[0][0] == '?'; string nodo = opc ? p[0].Substring(1).Trim() : p[0], que = p[1].ToUpperInvariant(); int ms = 350;
+            if (p.Length > 2 && p[2] != "" && (!int.TryParse(p[2], out ms) || ms < 0 || ms > 60000)) throw new Aviso(donde + "la espera va en milisegundos (0 a 60000)");
+            if (que == "ESPERAR") { Lentas.Add(nodo); continue; }
+            var u = Pasos.Count > 0 ? Pasos[Pasos.Count - 1] : null;
+            if (u == null || u.Nodo != nodo || u.Opcional != opc || que == "FIN") Pasos.Add(u = new Paso { Nodo = nodo, Opcional = opc });
+            if (que == "FIN") { u.Fin = true; continue; }
+            foreach (var b in p[1].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) { Juego.Boton(b); u.Botones.Add(new KeyValuePair<string, int>(b, ms)); }
+        }
+        if (Pasos.Count == 0 || !Pasos[Pasos.Count - 1].Fin) throw new Aviso(arch + ": tiene que terminar con \"pantalla | FIN\"");
+    }
+    // el paso que toca en esta pantalla, sabiendo cual fue el ultimo hecho (-1 = recien empieza); -1 = ninguno
+    public int Toca(string nodo, int hecho)
+    {
+        if (hecho < 0) return Pasos.FindIndex(x => x.Nodo == nodo);   // al empezar se engancha donde este el juego
+        for (int j = hecho + 1; j < Pasos.Count; j++) { if (Pasos[j].Nodo == nodo) return j; if (!Pasos[j].Opcional) break; }
+        return -1;
+    }
+}
+
+class Juego
+{
+    public readonly string Dir; public readonly Ini Cfg; public readonly Mod P; readonly string proceso, sider; readonly int esperaVentana, latidoSeg, esperaPantalla; long logDesde; DateTime latidoT;
+    static readonly bool Windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
+
+    public Juego(string dir)
+    {
+        Dir = dir; string f = Path.Combine(dir, "estudio.ini"); Cfg = File.Exists(f) ? new Ini(f) : new Ini();
+        P = new Mod(int.Parse(Cfg.Uno("puerto", "21021"))); proceso = Cfg.Uno("proceso", "PES2021"); sider = Cfg.Uno("sider"); esperaVentana = int.Parse(Cfg.Uno("espera_ventana", "180")); latidoSeg = int.Parse(Cfg.Uno("latido", "15")); esperaPantalla = int.Parse(Cfg.Uno("espera_pantalla", "90"));
+    }
+    public string En(string carpeta, string nombre)
+    {
+        string r = Path.IsPathRooted(nombre) ? nombre : Path.Combine(Path.Combine(Dir, carpeta), nombre); if (!Path.HasExtension(r)) r += ".txt";
+        if (!File.Exists(r) && File.Exists(nombre)) r = Path.GetFullPath(nombre);
+        if (!File.Exists(r)) throw new Aviso("No encuentro " + r); return r;
+    }
+    public string[] Lista(string carpeta) { string d = Path.Combine(Dir, carpeta); return Directory.Exists(d) ? Directory.GetFiles(d, "*.txt").Select(Path.GetFileNameWithoutExtension).Where(x => !x.StartsWith("LEEME", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x).ToArray() : new string[0]; }
+
+    // ---------------------------------------------------------------- que cargar (pedido para Estudio.lua)
+    string RutaPedido { get { if (sider == "" || !Directory.Exists(sider)) throw new Aviso("Falta en estudio.ini la carpeta de Sider (sider = ...)."); return Path.Combine(Path.Combine(sider, "estudio"), "pedido.txt"); } }
+    string RegistroSider { get { return Path.Combine(sider, "sider.log"); } }
+    static long Hora() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds; }
+    static void Escribir(string ruta, string texto)   // de una sola vez: el Lua nunca lee medio archivo
+    {
+        string n = ruta + "." + Process.GetCurrentProcess().Id + ".nuevo"; File.WriteAllText(n, texto, new UTF8Encoding(false));
+        for (int i = 0; ; i++)
+        {
+            try { if (File.Exists(ruta)) File.Replace(n, ruta, null); else File.Move(n, ruta); return; }
+            catch (IOException) { if (i >= 40) throw new Aviso("No pude escribir " + ruta + " (otro programa lo tiene abierto)."); Thread.Sleep(50); }   // Sider lo esta leyendo justo ahora: se reintenta
+        }
+    }
+    bool Online() { return P.Vive() && P.Pantalla().Online; }
+    readonly object candado = new object();   // el pedido lo escriben el trabajo en curso y el reloj de la ventana: de a uno
+    public void Cargar(Pedido p)
+    {
+        string r = RutaPedido; if (Online()) throw new Aviso("El juego esta en un modo online: no se carga nada.");
+        lock (candado)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(r)); logDesde = Largo(RegistroSider);
+            Escribir(r, p.Texto(Hora() + 90, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds)); latidoT = DateTime.UtcNow;   // serie en milisegundos: dos pedidos nunca comparten numero
+        }
+        Thread.Sleep(1200);   // Estudio.lua lo relee una vez por segundo
+        Obra.Decir("Pedido al juego: " + p);
+    }
+    public void Soltar()   // saca el pedido y "desenchufa" el mando fingido
+    {
+        lock (candado) { if (sider != "" && File.Exists(RutaPedido)) Escribir(RutaPedido, "vence = 0\r\n"); }
+        try { if (P.Vive()) P.Pedir("/api/mando?b=0", ""); } catch (WebException) { }
+    }
+    // El pedido vale 90 segundos. Mientras el Estudio trabaja lo renueva; en un modo online lo suelta
+    public void Latido()
+    {
+        bool online = false;
+        lock (candado)
+        {
+            if (sider == "" || (DateTime.UtcNow - latidoT).TotalSeconds < latidoSeg) return; latidoT = DateTime.UtcNow;
+            string r = RutaPedido; if (!File.Exists(r)) return; var l = File.ReadAllLines(r); if (l.Length < 2 || l[0] == "vence = 0") return;
+            online = Online();
+            if (!online) { l[0] = "vence = " + (Hora() + 90); Escribir(r, string.Join("\r\n", l) + "\r\n"); }
+        }
+        if (online) { Soltar(); Obra.Decir("El juego entro a un modo online: solte el pedido."); }
+    }
+    static long Largo(string f) { return File.Exists(f) ? new FileInfo(f).Length : 0; }
+    public List<string> Anotado()   // lo que anoto Estudio.lua en sider.log desde el ultimo pedido
+    {
+        var o = new List<string>(); if (sider == "" || !File.Exists(RegistroSider)) return o;
+        using (var s = new FileStream(RegistroSider, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            if (logDesde <= s.Length) s.Position = logDesde;   // si ahora es mas corto, Sider empezo un registro nuevo: se lee entero
+            using (var r = new StreamReader(s, Encoding.UTF8)) for (string l; (l = r.ReadLine()) != null; ) { int i = l.IndexOf("ESTUDIO ", StringComparison.Ordinal); if (i >= 0) o.Add(l.Substring(i + 8)); }
+        }
+        int k = o.FindLastIndex(l => l.StartsWith("pedido nuevo", StringComparison.Ordinal)); if (k > 0) o.RemoveRange(0, k);   // solo lo del ultimo pedido
+        return o;
+    }
+    void ContarCargado(Pedido p)
+    {
+        var a = Anotado(); if (!a.Any(l => l.StartsWith("pedido nuevo", StringComparison.Ordinal) || l.StartsWith("entrega", StringComparison.Ordinal) || l.StartsWith("estadio", StringComparison.Ordinal)))
+        { Obra.Decir("OJO: en sider.log no aparece Estudio.lua. Sin ese modulo el juego no carga lo pedido."); return; }
+        var dados = a.Where(l => l.StartsWith("entrega ", StringComparison.Ordinal)).Select(l => { int i = l.IndexOf(" <- ", StringComparison.Ordinal); return i < 0 ? l.Substring(8) : l.Substring(8, i - 8); }).ToList();
+        foreach (var v in p.Datos.Varios("archivo"))
+        {
+            string adentro = v.Substring(0, v.IndexOf('>')).Trim();
+            bool si = dados.Any(x => x == adentro || x.EndsWith("\\" + adentro, StringComparison.Ordinal));
+            Obra.Decir((si ? "El juego cargo tu archivo: " : "OJO, el juego NO pidio este archivo en esta escena: ") + adentro);
+        }
+        if (p.Datos.Varios("carpeta").Any()) Obra.Decir("Archivos entregados desde tus carpetas y pedidos: " + dados.Count);
+    }
+
+    // ---------------------------------------------------------------- abrir y cuidar
+    bool Corre() { return Process.GetProcessesByName(proceso).Length > 0; }
+    public bool Abierto { get { return P.Vive() || Corre(); } }
+    public void Abrir()
+    {
+        if (!Abierto)
+        {
+            var q = Cfg.Varios("abrir").ToList(); if (q.Count == 0) throw new Aviso("El juego esta cerrado y estudio.ini no dice como abrirlo (abrir = ...).");
+            foreach (var a in q)
+            {
+                if (!File.Exists(a)) throw new Aviso("No encuentro " + a + " (estudio.ini, abrir)");
+                Obra.Decir("Abriendo " + Path.GetFileName(a)); Process.Start(new ProcessStartInfo(a) { WorkingDirectory = Path.GetDirectoryName(a), UseShellExecute = true }); Obra.Dormir(2500);
+            }
+        }
+        var tope = DateTime.UtcNow.AddMinutes(4); bool visto = false;
+        while (!P.Vive())
+        {
+            bool hay = Corre(); if (visto && !hay) throw new Aviso("El juego se cerro mientras abria."); visto |= hay;
+            if (DateTime.UtcNow > tope) throw new Aviso("Pasaron 4 minutos y el mod no contesta (el juego abrio? el panel del mod esta prendido?)."); Latido(); Obra.Dormir(1000);
+        }
+    }
+    DateTime tempT; int temp;
+    public int Temperatura()   // de la placa, en grados; 0 = no se sabe
+    {
+        if ((DateTime.UtcNow - tempT).TotalSeconds < 10) return temp; tempT = DateTime.UtcNow; temp = 0; if (!Windows) return 0;
+        try
+        {
+            using (var p = Process.Start(new ProcessStartInfo("nvidia-smi", "--query-gpu=temperature.gpu --format=csv,noheader") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true }))
+            { string s = p.StandardOutput.ReadLine(); if (!p.WaitForExit(3000)) p.Kill(); int.TryParse((s ?? "").Trim(), out temp); }
+        }
+        catch (System.ComponentModel.Win32Exception) { } catch (InvalidOperationException) { }
+        return temp;
+    }
+    public void Cuidar(Dictionary<string, string> d)   // entre prueba y prueba: parar a tiempo
+    {
+        Obra.Seguir(); Latido();
+        double v = Mod.Num(d, "vram_mb"), tope = Mod.Num(d, "vram_tope_mb");
+        if (tope > 0 && v > tope) throw new Aviso("La memoria de la placa se lleno (" + (int)v + " de " + (int)tope + " MB): paro aca.");
+        if (Mod.Num(d, "menu") != 0) throw new Aviso("El menu del mod esta abierto: cerralo (Insert) y volve a empezar.");
+        for (int i = 0; Temperatura() >= 83; i++)
+        {
+            if (i == 0) Obra.Decir("La placa esta a " + temp + " grados: espero a que baje."); if (i > 30) throw new Aviso("La placa sigue a " + temp + " grados: paro aca.");
+            P.Datos(); Latido(); Obra.Dormir(10000);   // pedir los datos mantiene viva la prueba en el mod
+        }
+    }
+
+    // ---------------------------------------------------------------- botones
+    static readonly string[] Nombres = { "ARRIBA", "ABAJO", "IZQ", "DER", "START", "BACK", "L3", "R3", "LB", "RB", "", "", "A", "B", "X", "Y" };
+    // "A", "LB+RB" o "A:800" (mantenido 800 ms) -> bits del mando y cuanto se mantiene
+    public static KeyValuePair<int, int> Boton(string texto)
+    {
+        var p = texto.ToUpperInvariant().Split(':'); int b = 0, ms = 90;
+        if (p.Length > 2 || (p.Length == 2 && (!int.TryParse(p[1], out ms) || ms < 40 || ms > 1500))) throw new Aviso("No entiendo \"" + texto + "\" (mantener: A:800, de 40 a 1500 ms)");
+        foreach (var n in p[0].Split('+')) { int i = n == "" ? -1 : Array.IndexOf(Nombres, n); if (i < 0) throw new Aviso("No conozco el boton \"" + texto + "\". Son: " + string.Join(" ", Nombres.Where(x => x != ""))); b |= 1 << i; }
+        return new KeyValuePair<int, int>(b, ms);
+    }
+    public static string Nombre(int bits) { return string.Join("+", Enumerable.Range(0, 16).Where(i => (bits >> i & 1) != 0 && Nombres[i] != "").Select(i => Nombres[i])); }
+
+    // seq = el "seq" de la pantalla en la que hay que apretar: si la pantalla ya cambio NO aprieta y devuelve false (lo comprueba el propio mod, en el juego)
+    public bool Apretar(string boton, long seq = -1)
+    {
+        var b = Boton(boton); bool dijo = false; int conVentana = 0;
+        for (var tope = DateTime.UtcNow.AddSeconds(esperaVentana); ; )
+        {
+            Latido();
+            var r = P.Json("/api/mando?b=" + b.Key + "&ms=" + b.Value + (seq >= 0 ? "&seq=" + seq : ""), ""); if (Mod.Num(r, "ok") != 0) return true;
+            string e = Convert.ToString(r["error"]); if (e.StartsWith("la pantalla cambio", StringComparison.Ordinal)) return false;
+            if (!e.StartsWith("el juego no miro", StringComparison.Ordinal)) throw new Aviso("No aprete " + boton + ": " + e);
+            // el juego no esta leyendo el mando: suele ser porque hay otra ventana adelante
+            if (TraerAdelante()) { if (++conVentana > 3) throw new Aviso("El juego no lee el mando ni con su ventana adelante."); Obra.Dormir(700); continue; }
+            if (DateTime.UtcNow > tope) throw new Aviso("El juego no lee el mando: su ventana tiene que estar adelante y no pude ponerla.");
+            if (!dijo) { Obra.Decir("El juego no lee el mando con otra ventana adelante. Espero a que sueltes teclado y mouse 15 segundos para ponerlo adelante."); dijo = true; }
+            Obra.Dormir(3000);
+        }
+    }
+
+    // ---------------------------------------------------------------- llegar solo a la escena
+    // En cada pantalla ya puesta hace el paso que toca. Antes de CADA boton comprueba que el juego sigue en esa pantalla: nunca aprieta a ciegas.
+    public void Ir(string nombre)
+    {
+        var c = new Camino(En("caminos", nombre)); int hecho = -1; string antes = null; var tope = DateTime.UtcNow.AddMinutes(10);
+        Func<Pantalla> mirar = () => { Latido(); return P.Pantalla(); };   // el pedido se renueva tambien mientras se espera una carga larga
+        for (;;)
+        {
+            Obra.Dormir(100); var p = mirar();
+            if (!p.Gancho) throw new Aviso("El mod no puede leer en que pantalla esta el juego (mira PES21FX.log, renglones \"estudio:\").");
+            if (p.Online) throw new Aviso("El juego esta en un modo online: no toco nada.");
+            if (DateTime.UtcNow > tope) Trabado(p, "pasaron 10 minutos");
+            if (p.Nodo != antes) { Obra.Decir("  pantalla: " + (p.Nodo == "" ? "(ninguna todavia)" : p.Nodo)); antes = p.Nodo; }
+            if (!p.Firme) continue;
+            if (hecho < 0 && c.Pasos.Count(x => x.Nodo == p.Nodo) > 1) Trabado(p, "esta pantalla aparece mas de una vez en el camino y no se desde cual seguir (lleva el juego al principio del camino)");
+            int k = c.Toca(p.Nodo, hecho);
+            if (k < 0) { if (Math.Min(p.Hace, p.QuietaHace) > (c.Lentas.Contains(p.Nodo) ? 300 : esperaPantalla)) Trabado(p, "el camino no dice que hacer en esta pantalla"); continue; }
+            var paso = c.Pasos[k]; if (paso.Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
+            bool cambio = false; string apretado = string.Join(" ", paso.Botones.Select(x => x.Key));
+            for (int vez = 0; !cambio && vez < (paso.Botones.Count == 1 ? 4 : 1); vez++)   // un solo boton se puede repetir; una lista no, porque ya quedo corrida
+            {
+                foreach (var b in paso.Botones)
+                {
+                    // entre boton y boton la pantalla puede estar moviendose (un cursor, una lista): se espera a que vuelva a estar puesta
+                    for (int i = 0; i < 80 && !cambio; i++) { var q = mirar(); if (q.Seq != p.Seq) cambio = true; else if (q.Quieta) break; else Obra.Dormir(100); }
+                    if (cambio || !Apretar(b.Key, p.Seq)) { cambio = true; break; }
+                    Obra.Dormir(b.Value);
+                }
+                for (int i = 0; i < 120 && !cambio; i++) { var q = mirar(); cambio = q.Seq != p.Seq || !q.Quieta; if (!cambio) Obra.Dormir(100); }
+                if (!cambio && !P.Pantalla().Adelante && !TraerAdelante()) Obra.Decir("  (el juego no esta adelante y no reacciono a " + apretado + ")");
+            }
+            if (!cambio) Trabado(p, "aprete " + apretado + " y la pantalla no cambio");
+            // espera a que pase a otra pantalla, o a que vuelva a quedar firme en la misma (un boton que no cambia de pantalla): ahi sigue con el paso que venga
+            for (;;) { var q = mirar(); if (q.Seq != p.Seq || q.Firme) break; if (DateTime.UtcNow > tope) Trabado(p, "no termina de cambiar"); Obra.Dormir(100); }
+            hecho = k;
+        }
+    }
+    void Trabado(Pantalla p, string motivo)
+    {
+        string f = Path.Combine(Dir, "trabado.jpg"); try { File.WriteAllBytes(f, P.Foto("trabado")); } catch (Exception) { f = "(no pude sacarla)"; }
+        throw new Aviso("Pare en la pantalla \"" + p.Nodo + "\": " + motivo + ". Foto de como quedo: " + f);
+    }
+
+    public void Grabar(bool on) { P.Pedir("/api/mando?grabar=" + (on ? 1 : 0), ""); }
+    // Lo anotado por el mod -> un camino. La pantalla en la que esta el juego al guardar es el FIN
+    public string GuardarCamino(string nombre)
+    {
+        Grabar(false); string fin = P.Pantalla().Nodo; if (fin == "") throw new Aviso("El mod no sabe en que pantalla esta el juego.");
+        var l = P.Texto("/api/mando").Split('\n').Select(x => x.TrimEnd('\r').Split('\t')).Where(x => x.Length == 4 && x[3] != "").ToList();
+        while (l.Count > 0 && l[l.Count - 1][3] == fin) l.RemoveAt(l.Count - 1);   // lo apretado ya en la escena no hace falta para llegar
+        if (l.Count == 0) throw new Aviso("No quedo ningun boton anotado antes de esta pantalla.");
+        if (l.Any(x => (int.Parse(x[2]) & 15) != 0 && int.Parse(x[1]) > 400)) Obra.Decir("OJO: mantuviste apretada una flecha. Al repetirlo el menu puede avanzar distinta cantidad de renglones: conviene grabarlo de nuevo con toques cortos.");
+        var o = new StringBuilder("; pantalla | boton | espera despues (ms). Grabado el " + DateTime.Now.ToString("dd/MM/yyyy HH:mm") + "\r\n");
+        for (int i = 0; i < l.Count; i++)
+        {
+            int bits = int.Parse(l[i][2]), dura = int.Parse(l[i][1]), ms = i + 1 < l.Count && l[i + 1][3] == l[i][3] ? Math.Max(250, Math.Min(5000, int.Parse(l[i + 1][0]))) : 350;
+            o.Append(l[i][3] + " | " + Nombre(bits) + (dura > 400 ? ":" + Math.Min(1500, dura) : "") + " | " + ms + "\r\n");
+        }
+        o.Append(fin + " | FIN\r\n");
+        string f = Path.Combine(Path.Combine(Dir, "caminos"), Path.GetFileNameWithoutExtension(nombre) + ".txt"); Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, o.ToString(), new UTF8Encoding(false));
+        new Camino(f); return f;   // se relee: si no se entiende, que salte ahora
+    }
+
+    // ---------------------------------------------------------------- una escena completa
+    public Ini Escena(string nombre)
+    {
+        var e = new Ini(En("escenas", nombre));
+        var raras = e.Todo.Select(x => x.Key).Where(k => Array.IndexOf(Pedido.Claves, k) < 0 && Array.IndexOf(new[] { "titulo", "camino", "pausa", "camara" }, k) < 0).Distinct().ToList();
+        if (raras.Count > 0) throw new Aviso("En la escena " + nombre + " no se que es: " + string.Join(", ", raras) + ". Se puede poner: titulo, camino, pausa, camara, " + string.Join(", ", Pedido.Claves));
+        var p = Pedido.De(e); Obra.Decir("Escena: " + e.Uno("titulo", nombre));
+        if (!p.Vacio) Cargar(p);
+        Abrir();
+        if (e.Uno("camino") != "") Ir(e.Uno("camino"));
+        if (!p.Vacio) ContarCargado(p);
+        if (p.PideEscena && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
+        return e;
+    }
+    Dictionary<string, object> Match() { return (Dictionary<string, object>)P.Json("/api/ping")["match"]; }
+    public string Partido()
+    {
+        var m = Match(); if (Mod.Num(m, "known") == 0) return "un partido sin datos";
+        int t = (int)Mod.Num(m, "timeofday"), w = (int)Mod.Num(m, "weather"), s = (int)Mod.Num(m, "season");
+        return "estadio " + (int)Mod.Num(m, "stadium") + ", " + (t == 0 ? "dia" : "noche") + ", " + (w == 0 ? "sol" : w == 1 ? "lluvia" : "nieve") + ", " + (s == 0 ? "verano" : "invierno");
+    }
+    bool Coincide(Pedido p)
+    {
+        var c = p.Datos; string hay = ", " + Partido() + ",";
+        return new[] { c.Uno("estadio") == "" ? "" : "estadio " + int.Parse(c.Uno("estadio")), c.Uno("hora"), c.Uno("clima"), c.Uno("estacion") }.All(x => x == "" || hay.Contains(", " + x + ","));
+    }
+
+    // ---------------------------------------------------------------- ventana del juego
+    [StructLayout(LayoutKind.Sequential)] struct Ultimo { public uint cb, t; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Ultimo u);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    // Pone el juego adelante SOLO si nadie toco teclado ni mouse en los ultimos 15 segundos (nunca se le saca la ventana a quien esta escribiendo)
+    bool TraerAdelante()
+    {
+        if (!Windows) return false;
+        var p = Process.GetProcessesByName(proceso).FirstOrDefault(); IntPtr h = p == null ? IntPtr.Zero : p.MainWindowHandle; if (h == IntPtr.Zero) return false;
+        IntPtr ad = GetForegroundWindow(); if (ad == h) return true;
+        var u = new Ultimo { cb = 8 }; if (!GetLastInputInfo(ref u) || unchecked((uint)Environment.TickCount - u.t) < 15000) return false;
+        uint pid, yo = GetCurrentThreadId(), otro = ad == IntPtr.Zero ? 0 : GetWindowThreadProcessId(ad, out pid);
+        if (IsIconic(h)) ShowWindow(h, 9);
+        if (otro != 0 && otro != yo) AttachThreadInput(yo, otro, true);
+        SetForegroundWindow(h); BringWindowToTop(h);
+        if (otro != 0 && otro != yo) AttachThreadInput(yo, otro, false);
+        Thread.Sleep(600); bool ok = GetForegroundWindow() == h; Obra.Decir(ok ? "  (puse el juego adelante)" : "  (Windows no me dejo poner el juego adelante)"); return ok;
+    }
+}

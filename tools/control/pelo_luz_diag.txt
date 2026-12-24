@@ -1,0 +1,16 @@
+# Pelo de Messi en el partido: de donde sale el BLANCO, el halo, el verde y el agujero negro. Repeticion en PAUSA, menu cerrado.
+# El paquete messi_arreglos ya esta puesto (DLL B1266951, tope w805). Cada foto cambia UNA cosa contra "base".
+cuadros | 45
+siempre | cara 25 0 0.08 0 |
+base | |
+donde_pinta_802 | | w802=1
+prendida | | x802=1
+fisica_y_todos | | x802=3
+sin_pasada | | x802=0
+fisica_amb0 | | x802=2 y802=0.01
+fisica_tope100 | | x802=2 w805=1
+fisica_tope050 | | x802=2 w805=0.5
+fisica_sin_tope | | x802=2 w805=-1
+sin_hebras640 | | x640=0
+prendida_sin640 | | x802=1 x640=0
+base_2 | |

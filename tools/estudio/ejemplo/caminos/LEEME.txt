@@ -1,0 +1,18 @@
+Aca van los caminos: por que pantallas pasa el juego y que boton se aprieta en cada una.
+Se graban solos: en la ventana, "1. Empezar a anotar mis botones", ir con el mando hasta la escena, "2. Guardar".
+(Claude los graba por su cuenta con: EstudioCmd grabar / apretar A ... / guardar NOMBRE.)
+
+Un camino es un texto, un paso por renglon y en orden:
+
+    pantalla | botones | espera despues de cada boton (milisegundos)
+
+    Intro/MenuTitle | A
+    TopMenu/TopMenuNew | A | 500
+    ? Common/AlgunCartel | A            el ? adelante = pantalla que a veces aparece y a veces no
+    Match/MatchSetup | ESPERAR          pantalla lenta (carga): se la espera hasta 5 minutos sin apretar nada
+    Match/MatchPause | ABAJO ABAJO A
+    Match/MatchReplay | FIN             la escena: al llegar aca termina
+
+Botones: A B X Y START BACK ARRIBA ABAJO IZQ DER LB RB L3 R3. Mantenido: A:800. Juntos: LB+RB.
+El Estudio aprieta SOLO cuando el juego esta quieto en la pantalla que dice el renglon. Si aparece otra cosa, para,
+saca una foto (trabado.jpg) y avisa. Nunca aprieta a ciegas.

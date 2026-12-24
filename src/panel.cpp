@@ -22,8 +22,11 @@
 //   (22/12 q6o44g) CONTROL REMOTO, para probar en el juego real sin que Agustin toque nada (tools/control/control.py lo maneja):
 //   POST /api/prueba?on=1|0            empieza / termina una prueba: lo que cambie /api/set vuelve solo a su valor al terminar, o a los 30 s
 //                                      sin pedidos de prueba; mientras tanto el ini NO se guarda
-//   POST /api/cara?yaw=&pitch=&half=&lift=   camara que sigue la cara: angulo en grados (0 = de frente), media altura visible y subir en metros
+//   POST /api/cara?yaw=&pitch=&half=&lift=   camara que sigue la cara: angulo en grados (0 = de frente), media altura visible y subir en metros; jugador=<nombre o numero> lo fija a ese
+//   POST /api/movimiento?partes=&jugador=&solo=1   (23/12) corre la prueba en movimiento: partes 1 recorrido + 2 por tema + 4 comparar; jugador = parte del nombre o
+//                                      id de la cara (va primero; con solo=1, solo ese); on=0 la corta.  GET /api/movimiento = como va
 //   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
+//   GET  /api/pantalla, POST/GET /api/mando, POST /api/pausa   (24/12) llevar el juego solo a una escena: ver estudio.cpp (lo maneja tools/estudio)
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -47,12 +50,13 @@ static std::mutex s_shotMx; static std::wstring s_shotPath; static std::atomic<i
 static std::atomic<bool> s_started{false};
 static int s_port = 0;
 // prueba del control remoto: valor de antes de cada fila tocada (con g_cfgMutex)
-static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld;
+static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld; static std::atomic<bool> s_pausa{false};   // s_pausa: la puso /api/pausa
 bool PanelTesting() { return s_test.load(); }
 static void TestEnd(const char* why) {
     std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) return;
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
+    if (s_pausa.exchange(false)) { FreeCamPhotoPause(false); FreeCamTestHold(false); }
 }
 static std::mutex s_datMx; static std::string s_datTxt; static std::atomic<int> s_datReq{0};   // el texto se arma en el hilo de render
 
@@ -246,9 +250,15 @@ static std::string DatosText() {   // hilo de render
     snprintf(b, sizeof b, "vram_mb=%.0f\nvram_tope_mb=%.0f\nvram_pico_mb=%.0f\nshaders_activos=%d\nshaders_fallidos=%d\n", use, bud, peak, g_replacedCount.load(), g_failedCount.load()); o += b;
     snprintf(b, sizeof b, "camara_libre=%d\nsigue_cara=%d\nojo=%.3f %.3f %.3f\nproy_y=%.4f\n", FreeCamActive() ? 1 : 0, g_cfg.live[346][2] > 0.5f ? 1 : 0, g_eyePos[0], g_eyePos[1], g_eyePos[2], g_projY); o += b;
     // acumulados desde el arranque: control.py resta dos lecturas y divide por los cuadros
-    static const char* const kN[kDcN] = { "sss_pantalla", "gtao", "ssgi", "sol_medido", "shadowmap_arma", "shadowmap_dibujos", "sombra_personaje", "sss_cara_atlas", "sss_cuerpo_atlas", "sss_cuerpo_medidas", "caras", "caras_sss_textura", "cuerpo", "cuerpo_sss_textura" };
+    static const char* const kN[kDcN] = { "sss_pantalla", "gtao", "ssgi", "sol_medido", "shadowmap_arma", "shadowmap_dibujos", "sombra_personaje", "sss_cara_atlas", "sss_cuerpo_atlas", "sss_cuerpo_medidas", "caras", "caras_sss_textura", "cuerpo", "cuerpo_sss_textura", "sombra_personaje_cuerpo", "composiciones" };
     snprintf(b, sizeof b, "n_pelo_pasada_propia=%u\nn_pelo_en_vivo=%u\n", g_hairOwnTotal.load(), g_hairSimTotal.load()); o += b;
     for (int k = 0; k < kDcN; k++) { snprintf(b, sizeof b, "n_%s=%u\n", kN[k], g_dbgCnt[k].load()); o += b; }
+    { std::vector<RevItem> rv; RevisionItems(rv); for (auto& x : rv) o += std::string("revision=") + (x.level == 2 ? "MAL " : x.level == 1 ? "aviso " : x.level == 0 ? "bien " : "- ") + x.text + "\n"; }   // (22/12 tc7k1c) revision.cpp
+    // (22/12 noche) PELO: para verificar que funciona, no solo que corre. 640 = hebras desde tarjetas (acumulados: restar dos lecturas)
+    snprintf(b, sizeof b, "n_pelo640_pelos=%llu\nn_pelo640_dibujos=%llu\nn_pelo640_dibujos_sin_pelos=%llu\n", g_hairGeoPelos.load(), g_hairGeoDibujos.load(), g_hairGeoCeros.load()); o += b;
+    { HairSimDbg d; { std::lock_guard<std::mutex> lk(g_hairSimDbgMx); d = g_hairSimDbg; }
+      snprintf(b, sizeof b, "pelo_vivo_estado=%s\npelo_vivo_cabeza=%.3f %.3f %.3f\npelo_vivo_cabeza_alto_m=%.3f\npelo_vivo_arranques_sin_recorrido=%u\npelo_vivo_arranques_con_recorrido=%u\npelo_vivo_cabeza_fuera=%u\n",
+               d.estado == 1 ? "andando" : d.estado == 2 ? "cabeza_fuera_de_lugar" : "apagado", d.head[0], d.head[1], d.head[2], d.alto, d.frio, d.tibio, d.fuera); o += b; }
     snprintf(b, sizeof b, "gpu_total_ms=%.3f\ngpu_cuadros=%d\n", g, gn); o += b;
     for (int k = 0; k < kGpuZoneN; k++) { snprintf(b, sizeof b, "gpu_zona[%s]=%.3f\n", GpuZoneName(k), z[k]); o += b; }
     { std::lock_guard<std::mutex> lk(g_errMutex); for (auto& e : g_compileErrors) { std::string l = e; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; o += "error_shader=" + l + "\n"; } }
@@ -292,6 +302,13 @@ static void Handle(SOCKET s) {
         std::string t; { std::lock_guard<std::mutex> lk(s_datMx); t = s_datTxt; } Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
     { int vc = 200; std::string vo; if (VivoHttp(method, path, query, body, vc, vo)) { Send(s, vc, J, vo, origin); return; } }   // (22/12 xzklxl) codigo en vivo
+    if (path == "/api/inventario") {   // (24/12 tc7k1c) que modelos y que shaders dibujan ESTE cuadro (solo lectura): para saber quien dibuja una cara sin correr la prueba completa
+        g_dbgInvReq.store(1); Sleep(900);
+        const std::string t = DbgInvText(); if (g_dbgInvReq.load() || t.empty()) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
+        Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
+    }
+    if (path == "/api/pantalla") { Send(s, 200, J, EstudioPantalla(), origin); return; }   // (24/12) estudio.cpp
+    if (path == "/api/mando" && !post) { Send(s, 200, "text/plain; charset=utf-8", EstudioAnotado(), origin); return; }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
@@ -315,6 +332,7 @@ static void Handle(SOCKET s) {
             JNum(g_cfg.live[344][2]).c_str(), JNum(g_cfg.live[345][3]).c_str(), JNum(g_cfg.live[344][1]).c_str());
         Send(s, 200, J, b, origin); return;
     }
+    if (path == "/api/movimiento" && !post) { Send(s, 200, J, "{\"estado\":" + JStr(PruebaMovState()) + "}", origin); return; }
     if (path == "/api/shots") { Send(s, 200, J, ApiShots(), origin); return; }
     if (path.rfind("/capturas/", 0) == 0) {
         std::string n = path.substr(10);
@@ -328,7 +346,28 @@ static void Handle(SOCKET s) {
             else TestEnd("pedido");
             Send(s, 200, J, s_test.load() ? "{\"prueba\":1}" : "{\"prueba\":0}", origin); return;
         }
-        if (path == "/api/cara") { FreeCamFaceView(QueryF(query, "yaw", 0) * 0.0174533f, QueryF(query, "pitch", 0) * 0.0174533f, QueryF(query, "half", 0.2f), QueryF(query, "lift", 0)); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+        if (path == "/api/cara") {
+            const std::string who = QueryArg(query, "jugador"); std::string nm; unsigned id = 0;
+            if (!who.empty() && !FreeCamFaceWho(who, nm, id)) { Send(s, 200, J, "{\"ok\":0,\"error\":\"ese jugador no esta en la cancha\"}", origin); return; }
+            FreeCamFaceView(QueryF(query, "yaw", 0) * 0.0174533f, QueryF(query, "pitch", 0) * 0.0174533f, QueryF(query, "half", 0.2f), QueryF(query, "lift", 0)); Send(s, 200, J, "{\"ok\":1,\"id\":" + std::to_string(id) + "}", origin); return; }
+        if (path == "/api/movimiento") {   // (23/12) prueba en movimiento sin tocar el menu
+            if (QueryArg(query, "on") == "0") PruebaStopRequest();
+            else { const std::string p = QueryArg(query, "partes"); PruebaMovRequest(p.empty() ? 7 : atoi(p.c_str()), QueryArg(query, "jugador"), QueryArg(query, "solo") == "1"); }
+            Send(s, 200, J, "{\"ok\":1}", origin); return;
+        }
+        if (path == "/api/mando") {
+            const std::string g = QueryArg(query, "grabar"), b = QueryArg(query, "b"), c = QueryArg(query, "campo"), q = QueryArg(query, "seq");
+            if (!c.empty()) { EstudioCampo(atoi(c.c_str())); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            if (!g.empty()) { EstudioGrabar(g == "1"); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            if (b.empty() || b == "0") { EstudioSoltarMando(); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            const std::string e = EstudioApretar(atoi(b.c_str()), (int)QueryF(query, "ms", 90), q.empty() ? -1 : atoll(q.c_str()));
+            Send(s, 200, J, e.empty() ? "{\"ok\":1}" : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+        }
+        if (path == "/api/pausa") {   // solo dentro de una prueba: al terminar (o a los 30 s sin pedidos) el juego sigue solo
+            const bool on = QueryArg(query, "on") == "1" && s_test.load();
+            if (s_pausa.exchange(on) != on) { FreeCamPhotoPause(on); FreeCamTestHold(on); }   // solo si cambia: no toca una pausa que haya puesto Agustin en el modo foto
+            Send(s, 200, J, on ? "{\"pausa\":1}" : "{\"pausa\":0}", origin); return;
+        }
         if (path == "/api/set") { Send(s, 200, J, ApiSet(body, query), origin); return; }
         if (path == "/api/save") { bool ok = SaveConfigValues(); Log("panel: valores guardados (%s)", ok ? "ok" : "fallo"); Send(s, 200, J, ok ? "{\"ok\":1}" : "{\"ok\":0}", origin); return; }
         if (path == "/api/reload") { s_wantReload = true; Send(s, 200, J, "{\"ok\":1}", origin); return; }
@@ -380,6 +419,7 @@ void PanelStart(int port) {
 
 // hilo de render (hk_Present): lo que no se puede hacer desde el hilo del servidor
 void PanelPresent(ID3D11Texture2D* frame) {
+    EstudioPresent();
     if (s_wantReload.exchange(false)) { LoadConfig(); ReloadShaders(); Log("panel: config + shaders recargados"); }
     if (s_wantShaders.exchange(false)) { ReloadShaders(); Log("panel: shaders recargados"); }
     if (s_test.load() && Now() - s_testT.load() > 30.0) TestEnd("30 s sin pedidos");

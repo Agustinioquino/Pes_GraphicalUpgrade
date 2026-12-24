@@ -1,0 +1,64 @@
+ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (24/12/2026)
+=====================================================================================
+
+QUE ES
+Un programa aparte (Estudio.exe con ventana, EstudioCmd.exe por ordenes) que NO dibuja nada propio:
+maneja el PES real. Abre el juego, lo lleva solo por los menus hasta una escena fija, le pide que
+cargue lo que se le diga (estadio, hora, clima, estacion, archivos sueltos o carpetas enteras),
+cambia valores del mod, saca las fotos que dibuja el juego y arma el antes / despues con medidas.
+Todo lo que se ve es el Fox Engine con el mod puesto, igual que al jugar.
+
+TRES PIEZAS
+1. En la d3d11.dll del mod (src/estudio.cpp): dice en que pantalla del menu esta el juego y aprieta
+   botones de un mando que solo ve el juego. Sin filas nuevas en el menu Insert, sin shaders.
+2. Un modulo de Sider (sider\Estudio.lua): cuando hay un pedido, entrega al juego los archivos
+   pedidos y fuerza estadio / hora / clima / estacion del proximo partido. Sin pedido no hace nada.
+   El pedido vence solo a los 90 segundos si el programa no lo renueva.
+3. El programa (esta carpeta): escenas\, caminos\, pruebas\ son textos que se pueden abrir y cambiar.
+
+QUE CAMBIA EN LA PC AL INSTALARLO (nada de esto esta instalado todavia)
+- d3d11.dll: la viva (tc7k1c 299c248e) + la parte del Estudio. Nada mas.
+- Dream Patch Sider\modules\Estudio.lua y un renglon lua.module = "Estudio.lua" PRIMERO en la lista
+  de sider.ini (con el juego cerrado).
+- Una carpeta B:\VisualPes21\estudio con el programa. Se arma ahi con compilar.bat (usa el
+  compilador que ya trae Windows; no instala nada).
+No se copia ni se cambia ningun archivo del juego. Los modos online no se tocan: ahi el Estudio no
+aprieta, no anota y no carga nada.
+
+COMO SE USA (ventana)
+- "Llevar el juego a esta escena": abre el juego si esta cerrado y lo lleva solo.
+- "Probar esta lista aca": corre pruebas\LISTA.txt donde este el juego y abre la pagina con el
+  antes / despues (mantener apretada la foto de la derecha muestra el antes en el mismo lugar).
+- "Ensenarle un camino nuevo": boton 1, ir con el mando hasta la escena, boton 2. Queda guardado.
+- PARAR corta lo que este haciendo y devuelve los valores.
+
+COMO SE USA (ordenes, asi lo usa Claude)
+  EstudioCmd estado | escena NOMBRE | probar LISTA [ESCENA] | foto | pantalla
+  EstudioCmd cargar estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
+  EstudioCmd cargar "archivo=edit_idle_loop.gani > B:\pruebas\mia.gani"
+  EstudioCmd anotado | soltar | apretar A ABAJO A | grabar | guardar NOMBRE | ir CAMINO
+
+CUIDADOS QUE YA TIENE
+- Nunca aprieta a ciegas: antes de cada boton comprueba (dentro del propio juego) que la pantalla
+  sigue siendo la que dice el camino. Si aparece otra cosa, para, saca una foto y avisa.
+- Nunca le saca la ventana a quien esta escribiendo: solo pone el juego adelante si nadie toco
+  teclado ni mouse en 15 segundos.
+- Cada prueba devuelve lo que toco; si el programa se corta, el mod lo devuelve solo a los 30 s.
+  Nunca guarda el ini. Al final compara que todo quedo como estaba y lo dice.
+- Entre prueba y prueba mira la memoria de la placa y su temperatura (espera desde 83 grados).
+- Si el exe del juego no es el 1.07.02 la parte de la DLL no se engancha y lo anota en PES21FX.log.
+
+LO QUE TODAVIA NO SE SABE (se ve en la primera sesion con el juego, la maneja Claude)
+1. Si el nombre de la pantalla sale bien del juego. Si no sale, el programa lo dice y no aprieta
+   nada; se puede elegir otro de los 5 textos del nodo sin instalar de nuevo (EstudioCmd campo N).
+2. Si el juego ve los botones sin un mando de verdad enchufado. Con el mando enchufado no cambia nada.
+3. Si el juego lee el mando con otra ventana adelante. Si no, el programa espera y lo pone adelante.
+4. Con StadiumServer, "estadio = N" pone el estadio N del juego; puede salir con archivos del ultimo
+   estadio elegido en StadiumServer. Elegir un estadio de StadiumServer por nombre es el paso que sigue.
+5. Mientras hay un pedido con estadio o condiciones, los modulos de Sider que siguen no reciben ese
+   aviso (por eso el pedido vence solo). El mod igual anota bien el partido (probado con su modulo).
+6. Los caminos de menus hay que grabarlos una vez (el programa los graba mirando el mando).
+
+PROBADO SIN EL JUEGO
+prueba\prueba.py (programa entero contra un juego de mentira) y prueba\prueba_lua.py (el modulo de
+Sider con el PES21FX_match.lua de verdad). La DLL se compila en GitHub; falta verla en el juego.

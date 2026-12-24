@@ -62,8 +62,49 @@ def igualar_costura(arr, mask, ancho=160, adentro=8):
     dist, (iy, ix) = distance_transform_edt(~hit, return_indices=True)
     w = np.clip(1 - dist / ancho, 0, 1); w = (w * w * (3 - 2 * w)).astype(np.float32)
     return arr + S[iy, ix] * w[..., None]
+def micro_costura(MI, mask, w0=60.0, w1=150.0):
+    """(21/12 10:30, Agustin, capturas de normales / mapa normal / relieve en gris de atras del muslo: "se ve la costura lo que afecta al
+    resultado final") el detalle fino de Konami (lineas cruzadas, poros) esta sintetizado en el espacio de la UV: las dos orillas de la
+    costura (atras de la pierna) no son paralelas en la UV (la isla es una cuna), asi que el rayado llegaba a la costura con otra
+    direccion y otra fase de cada lado = linea a lo largo de la pierna. Ahora, a menos de w0 texels de la costura, el detalle se lee de
+    UNA sola tira continua que cruza la costura (s = largo a lo largo de la costura, T = distancia con signo: + de un lado, - del
+    otro) y se funde con el de la UV entre w0 y w1. Los gradientes se giran a la UV de cada orilla."""
+    from scipy.ndimage import map_coordinates
+    n = mask.shape[0]; E, Dv, Sv, Sa, Sg = [], [], [], [], []
+    for P, uv, D in leg_parts('B')[0]:
+        k = np.arange(0, len(uv) - 1 + 1e-9, 0.02); i0 = np.minimum(k.astype(int), len(uv) - 2); f = (k - i0)[:, None]; arc = None
+        for c0, c1, sg in ((0, 1, 1.0), (-1, -2, -1.0)):
+            e = (uv[i0, c0] * (1 - f) + uv[i0 + 1, c0] * f) * n; q = (uv[i0, c1] * (1 - f) + uv[i0 + 1, c1] * f) * n
+            sh = np.gradient(e, axis=0); sh /= np.maximum(np.linalg.norm(sh, axis=1, keepdims=True), 1e-9)
+            d = q - e; d = d - (d * sh).sum(1, keepdims=True) * sh; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+            if arc is None: arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(e, axis=0), axis=1))])   # la otra orilla usa el mismo largo
+            E.append(e); Dv.append(d); Sv.append(sh); Sa.append(arc); Sg.append(np.full(len(e), sg))
+    E, Dv, Sv, Sa, Sg = (np.concatenate(x) for x in (E, Dv, Sv, Sa, Sg))
+    ids = np.full((n, n), -1, np.int32)
+    ids[np.clip(np.round(E[:, 1]).astype(int), 0, n - 1), np.clip(np.round(E[:, 0]).astype(int), 0, n - 1)] = np.arange(len(E))
+    dist, (iy, ix) = distance_transform_edt(ids < 0, return_indices=True)
+    sel = mask & (dist < w1); ys_, xs_ = np.where(sel); m = ids[iy[sel], ix[sel]]; del iy, ix
+    rel = np.stack([xs_, ys_], 1) - E[m]; t = np.maximum((rel * Dv[m]).sum(1), 0.0); sv = Sa[m] + (rel * Sv[m]).sum(1)
+    w = np.clip((w1 - dist[sel]) / (w1 - w0), 0, 1); w = w * w * (3 - 2 * w); kn = 1.0 / np.sqrt(w * w + (1 - w) ** 2)
+    rows = np.where(mask.any(1))[0]; R0, H = rows.min() + 8, rows.max() - rows.min() - 16
+    co = [R0 + np.mod(sv, H), n / 2.0 + Sg[m] * t]
+    that = Dv[m] * Sg[m][:, None]; sh = Sv[m]
+    lee = lambda a: map_coordinates(a, co, order=1, mode='nearest')
+    out = {k: np.array(MI[k], np.float32) for k in ('gu', 'gv', 'R', 'G', 'C')}
+    gt, gs = lee(out['gu']), lee(out['gv'])
+    out['gu'][sel] = (w * (gt * that[:, 0] + gs * sh[:, 0]) + (1 - w) * out['gu'][sel]) * kn
+    out['gv'][sel] = (w * (gt * that[:, 1] + gs * sh[:, 1]) + (1 - w) * out['gv'][sel]) * kn
+    for k in ('R', 'G'):
+        out[k][sel] = (w * lee(out[k]) + (1 - w) * out[k][sel]) * kn
+    for c in range(3):
+        cc = out['C'][..., c]; cc[sel] = (w * lee(cc) + (1 - w) * cc[sel]) * kn
+    print('micro en la costura: %d texels en la tira continua' % int((w > 0.5).sum()))
+    return out
 if __name__ == '__main__':
     d = np.load('bake_%d.npz' % N); col = d['col'].astype(np.float32); nrm = d['nrm'].astype(np.float32); mask = d['mask']
+    # zona de la rodilla (y 0.49-0.63 entera, se apaga hacia 0.45 y 0.67): donde se conserva detalle real del escaneo
+    WK_ROD = np.load('ao_%d.npz' % N)['y'].astype(np.float32); WK_ROD = np.where(mask, np.clip((WK_ROD - 0.45) / 0.04, 0, 1) * np.clip((0.67 - WK_ROD) / 0.04, 0, 1), 0)
+    WK_ROD = (WK_ROD * WK_ROD * (3 - 2 * WK_ROD)).astype(np.float32); RODILLA_FOTO = float(os.environ.get('RODILLA_FOTO', '0.0'))   # 0: el paso de manchas igual saca esa banda en la rodilla (raya del pliegue del escaneo)
     hy = np.load('bake_%d_y.npy' % N) if False else None
     # (19/12, Agustin: "sin vello pls") el vello venia de la foto del escaneo: pelos = lineas oscuras de 1-3 texels. Cierre morfologico
     # por canal (maximo y despues minimo en 9 texels = 1.9 mm): borra lo oscuro y fino, deja manchas, venitas y el tono. VELLO=1 lo deja.
@@ -82,10 +123,12 @@ if __name__ == '__main__':
             from scipy.ndimage import zoom
             lq = col.mean(-1)[iy_, ix_][::4, ::4]
             b = np.log(np.maximum(gaussian_filter(lq, 1.5), 1e-3)) - np.log(np.maximum(gaussian_filter(lq, 18.0), 1e-3))
-            k = np.exp(-0.6 * zoom(b, 4, order=1))[:col.shape[0], :col.shape[1]].astype(np.float32)
+            # (21/12 09:25, Agustin: "me gusta que el color tenga ciertos detalles horneados ... en la rodilla") en la rodilla esa banda
+            # de la foto es detalle real (borde de la rotula, almohadillas, pliegues) y la rodilla no cambio de lugar: ahi queda al 88 %
+            k = np.exp(-0.6 * (1 - RODILLA_FOTO * WK_ROD) * zoom(b, 4, order=1)[:col.shape[0], :col.shape[1]]).astype(np.float32)
             col = np.where(mask[..., None], np.clip(col * k[..., None], 0, 1), col); del lq, b, k
         del cc, cf, iy_, ix_
-    out = '/home/user/w/piernas/modelo/tex/'; os.makedirs(out, exist_ok=True)
+    out = os.environ.get('TEX_OUT', '/home/user/w/piernas/modelo/tex/'); os.makedirs(out, exist_ok=True)
     # 1) zona del slip del escaneo (arriba, bajo el short) y huecos: se rellena con piel de alrededor
     lum = col.mean(-1); med = np.median(lum[mask])
     skin = mask & (lum > 0.55 * med) & (col[..., 0] > col[..., 2] * 1.05)
@@ -128,13 +171,71 @@ if __name__ == '__main__':
     if nl and big.any():
         wn = np.clip((dslip - 200.0) / 220.0, 0, 1); wn = (wn * wn * (3 - 2 * wn))[..., None].astype(np.float32)
         nrm_f[..., :2] *= wn; nrm_f[..., 2] = np.sqrt(np.maximum(0, 1 - nrm_f[..., 0] ** 2 - nrm_f[..., 1] ** 2))
+    # 1b) (21/12, Agustin: "lo que no te gusta mucho el relieve fino") el normal del escaneo se horneo sobre la pierna vieja: ademas del
+    #     detalle de piel trae bultitos de 3-20 mm de esa forma (los "saltos" que se veian en la cebra) que ya no coinciden con la
+    #     pierna nueva (la forma la da la malla desde la anatomia interna). Se deja solo lo fino (< ~3 mm: pliegues de piel, poros
+    #     grandes, venitas) restando su pasa bajos. RELIEVE_V2=0 lo deja como antes.
+    W_SURCO = None
+    if os.environ.get('RELIEVE_V2', '1') == '1':
+        pxmm_ = N * UV_SC / 1000.0; sg_ = 3.0 * pxmm_ / 2.0
+        mfn = mask.astype(np.float32)
+        lowxy = np.stack([gaussian_filter(nrm_f[..., c] * mfn, sg_) / np.maximum(gaussian_filter(mfn, sg_), 1e-4) for c in (0, 1)], -1)
+        nxy = np.where(mask[..., None], nrm_f[..., :2] - lowxy, 0.0)
+        # (21/12 09:2x, visto en la rodilla del visor: "quedo demasiado lisa") la rodilla no cambio de lugar ni de forma con la pierna
+        # nueva y la malla ahi va suavizada (RODILLA_SUAVE): el relieve medio del escaneo (3-14 mm: borde de la rotula, almohadillas,
+        # pliegues) es detalle real de rodilla y se conserva en esa zona (y 0.49-0.63, se apaga hacia 0.45 y 0.67).
+        yk_ = np.load('ao_%d.npz' % N)['y'].astype(np.float32); wk_ = np.where(mask, np.clip((yk_ - 0.45) / 0.04, 0, 1) * np.clip((0.67 - yk_) / 0.04, 0, 1), 0)
+        wk_ = (wk_ * wk_ * (3 - 2 * wk_)).astype(np.float32); sg2_ = 14.0 * pxmm_ / 2.0
+        low2 = np.stack([gaussian_filter(nrm_f[..., c] * mfn, sg2_) / np.maximum(gaussian_filter(mfn, sg2_), 1e-4) for c in (0, 1)], -1)
+        nxy = nxy + float(os.environ.get('RODILLA_MEDIO', '0.3')) * wk_[..., None] * np.where(mask[..., None], lowxy - low2, 0.0); del low2, yk_
+        # (21/12 10:06, Agustin, con capturas de normales / brillo / translucidez: "sigue la linea en la rodilla derecha ... tiene mucha
+        # fuerza") el surco del escaneo atras / al costado de la rodilla derecha volvio con la banda media (ahora al 30 %) y ademas
+        # pasaba al brillo y a la translucidez por la cavidad. Se limita ACA, en el normal de partida: la parte ordenada (lo que queda al
+        # promediar ~1 mm) no pasa de SURCO0 de pendiente en la zona de la rodilla; los poros no se tocan.
+        LS0 = float(os.environ.get('SURCO0', '0.07'))
+        ox_ = np.stack([gaussian_filter(nxy[..., c], 2.5) for c in (0, 1)], -1); rk0 = np.hypot(ox_[..., 0], ox_[..., 1])
+        fk0 = wk_ * (1 - LS0 * np.tanh(rk0 / LS0) / np.maximum(rk0, 1e-6))
+        print('surco en el normal de partida: pendiente ordenada p99 %.3f max %.3f -> limite %.2f' % (float(np.percentile(rk0[wk_ > 0.9], 99)), float(rk0[wk_ > 0.9].max()), LS0))
+        nxy = nxy - fk0[..., None] * ox_
+        # (21/12 10:07, Agustin: "esa linea esta presente en todas las texturas al igual que la de adelante de la rodilla derecha") con
+        # el limite la raya seguia viendose (normal, brillo, translucidez, color). Ahora se ubica el surco (pendiente ordenada > 0.14
+        # en la zona de la rodilla), se ensancha 6 px y ahi el relieve queda al 10 %; el color se rellena con la piel de al lado (W_SURCO)
+        from scipy.ndimage import binary_dilation as _bd2
+        W_SURCO = np.clip(gaussian_filter(_bd2((rk0 > float(os.environ.get('SURCO_UMBRAL', '0.14'))) & (wk_ > 0.5), iterations=6).astype(np.float32), 4.0) * 1.3, 0, 1)
+        print('surco ubicado: %d texels' % int((W_SURCO > 0.5).sum()))
+        nxy = nxy * (1 - 0.9 * W_SURCO[..., None]); del ox_, rk0, fk0, wk_
+        nrm_f = np.concatenate([nxy, np.sqrt(np.maximum(0.0, 1.0 - (nxy ** 2).sum(-1, keepdims=True)))], -1).astype(np.float32)
+        print('relieve v2: pasa altos del normal del escaneo, sigma %.1f px (3 mm)' % sg_); del lowxy, nxy
     # 2) des-iluminar suave: la luz del estudio del escaneo (bajas frecuencias) se reparte a la mitad
     #    v2: la luz del escaneo era distinta en cada pierna (una mas clara atras, la otra adelante): se saca toda la variacion
     #    grande (> 3 cm) y el 60 % de la media (1-3 cm); el sombreado de musculos se vuelve a poner desde la malla (paso 3b)
     L = rgb2lab(np.clip(col_f, 0, 1)); mf = mask.astype(np.float32)
+    # (21/12 09:53, Agustin: "podes sacar los lunares de la piel?") lunares del escaneo: manchitas oscuras y redondeadas de 1 a 8 mm.
+    # Se buscan como lo oscuro que desaparece con un cierre de 25 px (~1 cm), compactas (los pliegues, que son alargados, no se
+    # tocan) y se rellenan con la piel de alrededor. LUNARES_ESCANEO=1 los deja.
+    if W_SURCO is not None and W_SURCO.max() > 0:      # el surco de la rodilla tambien sale del color
+        ok_ = mf * (W_SURCO < 0.05); den_ = np.maximum(gaussian_filter(ok_, 10), 1e-4)
+        for ch in range(3):
+            L[..., ch] = L[..., ch] * (1 - W_SURCO) + W_SURCO * gaussian_filter(L[..., ch] * ok_, 10) / den_
+        del ok_, den_
+    if os.environ.get('LUNARES_ESCANEO', '0') != '1':
+        from scipy.ndimage import grey_closing as _gc, label as _lb, find_objects as _fo, binary_dilation as _bd
+        th_ = _gc(gaussian_filter(L[..., 0], 1.0), size=(25, 25)) - L[..., 0]
+        lbm, nm = _lb(mask & (th_ > 3.0)); luna = np.zeros(mask.shape, bool); nlu = 0
+        for i_, sl_ in enumerate(_fo(lbm), 1):
+            hh_, ww_ = sl_[0].stop - sl_[0].start, sl_[1].stop - sl_[1].start; bl_ = lbm[sl_] == i_; ar_ = int(bl_.sum())
+            if 10 <= ar_ <= 900 and max(hh_, ww_) <= 2.2 * min(hh_, ww_) and ar_ >= 0.45 * hh_ * ww_ and th_[sl_][bl_].max() > 5.0:
+                luna[sl_] |= bl_; nlu += 1
+        if nlu:
+            luna = _bd(luna, iterations=4); wl_ = gaussian_filter(luna.astype(np.float32), 1.5); ok_ = (mask & ~luna).astype(np.float32)
+            den_ = np.maximum(gaussian_filter(ok_, 7), 1e-4)
+            for ch in range(3):
+                L[..., ch] = L[..., ch] * (1 - wl_) + wl_ * gaussian_filter(L[..., ch] * ok_, 7) / den_
+            del wl_, ok_, den_
+        print('lunares del escaneo sacados:', nlu); del th_, lbm, luna
     nlow = lambda x, s: gaussian_filter(x * mf, s) / np.maximum(gaussian_filter(mf, s), 1e-4)
     l40 = nlow(L[..., 0], 40); l150 = nlow(L[..., 0], 150)
-    L[..., 0] = L[..., 0] - (l150 - np.median(l150[mask])) - 0.6 * (l40 - l150)
+    L[..., 0] = L[..., 0] - (l150 - np.median(l150[mask])) - (0.6 - 0.45 * RODILLA_FOTO * WK_ROD) * (l40 - l150)
     # (19/12) lo mismo con el tono (a, b): el escaneo trae la cara de adentro del muslo lisa y mas naranja (las piernas se tapaban una
     #    a otra) y la marca del short mas palida: en el juego eran parches de otro color con borde recto. Se saca el 65 % de la variacion
     #    grande del tono y el 35 % de la media; lo chico (venitas, rojeces, vello) queda igual
@@ -153,6 +254,24 @@ if __name__ == '__main__':
     # 3b) sombreado de la forma horneado desde la malla nueva (curvatura media: vientre del musculo claro, surcos oscuros) y
     #     oclusion propia de cada pierna; asi el color tiene la definicion aunque no haya luz del shader
     A = np.load('ao_%d.npz' % N); hc = A['hc']; ao = A['ao'].astype(np.float32); sh = np.percentile(np.abs(hc[mask]), 95)
+    # 3a) (21/12, Agustin: "rehacer el color, tomando lo nuevo en cuenta" + "tener en cuenta la anatomia por dentro") TINTE POR TEJIDO
+    #     desde el modelo interno de la pierna nueva (tejido.py): donde el hueso queda bajo la piel (cara interna de la tibia, rotula,
+    #     tuberosidad, maleolos) la piel es mas palida y amarillenta (menos sangre debajo); sobre tendones (Aquiles, isquios, rotuliano)
+    #     algo mas palida; sobre los vientres de musculo (gemelos, tibial, peroneos) mas calida y apenas mas oscura. Es color de piel,
+    #     NO sombra: no depende de la luz. TEJIDO_K=0 lo apaga.
+    TJK = float(os.environ.get('TEJIDO_K', '1.0'))
+    if TJK > 0:
+        import tejido
+        ty, ta, TW = tejido.mapa('B', 'l')
+        yA_ = A['y'].astype(np.float32); thA_ = A['th'].astype(np.float32)
+        wh_, wt_, wm_ = (np.where(mask, tejido.muestrear(TW[k_], ty, ta, yA_, thA_), 0) for k_ in ('hueso', 'tendon', 'musculo'))
+        # (21/12 09:22, Agustin, sobre la canilla: "que es ese amarillo raro?") el tinte de hueso subia el amarillo (b +1.4): ahora
+        # hueso y tendon solo bajan la saturacion sobre el MISMO tono de la piel (a y b bajan juntos, proporcion 0.7 : 1) y aclaran.
+        L[..., 0] += TJK * (2.0 * wh_ + 1.2 * wt_ - 0.8 * wm_)
+        L[..., 1] += TJK * (-1.0 * wh_ - 0.6 * wt_ + 1.0 * wm_)
+        L[..., 2] += TJK * (-1.4 * wh_ - 0.8 * wt_ + 0.3 * wm_)
+        print('tinte por tejido: hueso %.0f %%, tendon %.0f %%, musculo %.0f %% de la piel' % tuple(100 * float((w_[mask] > 0.5).mean()) for w_ in (wh_, wt_, wm_)))
+        del wh_, wt_, wm_, yA_, thA_
     # (19/12, Agustin: "no me gusta como el color ... se ve incluso sin shader" / 15/12 "la sombra no en las texturas, el juego debe hacer
     # las sombras") sin oclusion ni curvatura horneadas en el color por defecto (AO_K / CURV_K = 0): el color queda limpio y la forma la
     # sombrea el juego
@@ -180,7 +299,11 @@ if __name__ == '__main__':
     SK = float(os.environ.get('SCULPT_K', '1.0')); hs = np.zeros((N, N), np.float32)
     if SK > 0:
         sel = mask & (A['y'] > 0.05)
-        hs[sel] = esculpir.altura(A['y'][sel].astype(np.float64), A['th'][sel].astype(np.float64)) * SK
+        # (21/12) con la pierna nueva (anatomia interna en la malla) los surcos entre musculos, cabezas del gemelo, banda iliotibial y
+        # cresta de la tibia ya estan en la forma: esculpir solo agrega lo que la malla no puede (pliegues finos de la corva y tendones
+        # de los isquios a los lados del hueco de la rodilla). ESCULPIR_TODO=1 = todos los rasgos como antes.
+        ras_ = esculpir.RASGOS if os.environ.get('ESCULPIR_TODO') == '1' else esculpir.RASGOS[:7]
+        hs[sel] = esculpir.altura(A['y'][sel].astype(np.float64), A['th'][sel].astype(np.float64), ras_) * SK
         hs = gaussian_filter(push_pull(hs[..., None], sel)[..., 0], 1.0)   # relleno afuera de la isla: sin escalon en el borde
         PXMM = N * UV_SC / 1000.0
         yv = A['y'].astype(np.float32); dyr = np.abs(np.gradient(yv, axis=0)) * 1000; dyr = np.where(sel & (dyr > 1e-3), dyr, 1 / PXMM)
@@ -189,6 +312,7 @@ if __name__ == '__main__':
     # 4c) (15/12 v3, Agustin: "en el original se percibe cierto efecto de lineas en la piel o poros") detalle fino REAL de la piel
     #     de Konami (micro_pierna.py: lineas cruzadas, poros) sintetizado en la UV nueva; el del escaneo (vello) queda a la mitad
     MI = np.load('micro_%d.npz' % N) if os.path.exists('micro_%d.npz' % N) else None
+    if MI is not None and os.environ.get('MICRO_COSTURA', '1') == '1': MI = micro_costura(MI, mask)
     KMI = float(os.environ.get('MICRO_K', '1.0'))
     # (19/12, Agustin: "textura de atras de la rodilla le falta detalle") donde el escaneo no traia detalle (corva, cara de adentro del
     # muslo: zonas que el escaner veia mal) el detalle fino de Konami va hasta al doble, asi no quedan parches lisos
@@ -244,12 +368,40 @@ if __name__ == '__main__':
         ws = (ws * ws * (3 - 2 * ws)).astype(np.float32)
         wf = np.maximum(ws, 0.75 * wkz)   # junto al slip y en la rodilla (raya del pliegue) tambien lo fino (6-30 px)
         dL = np.maximum(np.maximum(0.85 * wl, ws), 0.6 * wkz) * (g30 - g250)[..., 0] + wf * (g6 - g30)[..., 0]
-        dab = np.maximum(0.8 * mf, ws)[..., None] * (g30 - g600)[..., 1:] + wf[..., None] * (g6 - g30)[..., 1:]
+        # (21/12 09:22, "amarillo raro") las manchitas anaranjadas / amarillas de 1-6 mm del escaneo (banda 6-30 px del color a, b)
+        # quedaban enteras y despues se subian x1.4-1.6: ahora se saca el 60 % en toda la pierna. MOTEADO_AB=0 = como antes.
+        wfab = np.maximum(wf, float(os.environ.get('MOTEADO_AB', '0.6')) * mf)
+        dab = np.maximum(0.8 * mf, ws)[..., None] * (g30 - g600)[..., 1:] + wfab[..., None] * (g6 - g30)[..., 1:]
         L = L - np.concatenate([dL[..., None], dab], -1)
         del g6, g30, g250, g600, dL, dab
         print('manchas: desvio antes', np.round(bs0, 2), 'despues', np.round(L[mask].std(0), 2))
     if RODILLA:   # detalle propio de la rodilla en el color (despues de sacar las manchas, para que no se lo lleve)
         L[..., 0] += -1.6 * pz + 1.2 * hw + 0.8 * mm_; L[..., 1] += 1.3 * pz + 0.45 * mm_; L[..., 2] += 0.5 * pz
+    # 3c) (21/12 09:25, Agustin: "me gusta que el color tenga ciertos detalles horneados sobre ella, en la rodilla y en los musculos" /
+    #     "no que sea lisa"; matiza lo del 15/12 y 19/12) SOMBREADO DE LA FORMA horneado en el color, medido sobre la pierna nueva
+    #     (tejido.forma: relieve del modelo interno en dos bandas). No es sombra de una luz con direccion: es cavidad (surcos entre
+    #     tendones y musculos, borde de la rotula, huecos a los lados del tendon rotuliano = mas oscuros y apenas mas rojizos, como la
+    #     piel real en los pliegues) y lomo (vientres, rotula, cresta de la tibia = apenas mas claros). FORMA_K=0 lo apaga.
+    #     Fuerza: la primera prueba (FORMA_K 1.0) me parecio muy marcada (surcos como rayas rojizas); Agustin 21/12 09:51 UTC:
+    #     "si esta muy marcado baja este detalle un 17 %", 09:53 "mm mejor un 12%" -> 0.88; 10:06 "bajarlo un 4% mas" -> FORMA_K 0.84.
+    #     Va DESPUES de sacar las manchas del escaneo (si no, ese paso se lleva el 85 % de la banda ancha en la pierna de abajo).
+    FK = float(os.environ.get('FORMA_K', '0.84')); FORMA_D = None
+    if FK > 0:
+        import tejido
+        ty, ta, FM = tejido.forma('B', 'l')
+        yA_ = A['y'].astype(np.float32); thA_ = A['th'].astype(np.float32)
+        s1_, s2_ = (float(np.percentile(np.abs(FM[k_]), 95)) for k_ in ('fino', 'ancho'))
+        x1 = np.where(mask, np.clip(tejido.muestrear(FM['fino'], ty, ta, yA_, thA_) / s1_, -1.6, 1.6), 0)
+        x2 = np.where(mask, np.clip(tejido.muestrear(FM['ancho'], ty, ta, yA_, thA_) / s2_, -1.6, 1.6), 0)
+        hue_ = np.minimum(x1, 0) * float(os.environ.get('FORMA_FINO', '3.2')) + np.minimum(x2, 0) * float(os.environ.get('FORMA_ANCHO', '2.4'))   # <= 0
+        lom_ = 1.6 * np.maximum(x1, 0) + 1.8 * np.maximum(x2, 0)
+        # (21/12 10:06, Agustin: "veo un problema de costura en el color") sumada a L antes del paso de tonos, la forma se partia en
+        # fino / grueso con un filtro que ve distinto cada lado de la costura (atras, justo donde va el surco del gemelo y el Aquiles):
+        # ahora se guarda aparte y se suma DESPUES de ese paso, igual a los dos lados (es funcion de alto y angulo, continua).
+        FORMA_D = (FK * np.stack([1.4 * (hue_ + lom_), -0.32 * hue_, -0.10 * hue_], -1)).astype(np.float32)
+        print('forma horneada en el color: p95 fino %.2f mm, ancho %.2f mm; L p1 / p99 del aporte %.1f / %.1f' % (
+            s1_, s2_, *np.percentile((hue_ + lom_)[mask], [1, 99])))
+        del x1, x2, hue_, lom_, yA_, thA_
     # (19/12 20:30, Agustin: "un poco mas de realismo") piel viva: moteado rojizo muy leve de 3-9 mm (la sangre bajo la piel) y
     # unos pocos lunares chicos por pierna. Sin vello, sin manchas grandes, sin dibujos. REAL=0 lo saca.
     if os.environ.get('REAL', '1') == '1':
@@ -258,7 +410,7 @@ if __name__ == '__main__':
         from scipy.ndimage import zoom as _zm
         mt_ = _zm(mt_, 4, order=1) * mask
         L[..., 0] -= 0.35 * mt_; L[..., 1] += 0.55 * mt_; L[..., 2] -= 0.15 * mt_; del w_, mt_
-        ysk, xsk = np.where(edt(mask) > 40); pick = rr_.choice(len(ysk), 18, replace=False)
+        ysk, xsk = np.where(edt(mask) > 40); pick = rr_.choice(len(ysk), int(os.environ.get('LUNARES', '0')), replace=False)   # (21/12 09:53, Agustin: "podes sacar los lunares") antes 18 lunares chicos por textura
         for cy_, cx_ in zip(ysk[pick], xsk[pick]):
             r_ = rr_.uniform(3.0, 7.5); k_ = rr_.uniform(5, 13); R_ = int(r_ * 2.5) + 2
             yy_, xx_ = np.mgrid[-R_:R_ + 1, -R_:R_ + 1]; e_ = rr_.uniform(0.75, 1.3); an_ = rr_.uniform(0, 3.14)
@@ -274,12 +426,24 @@ if __name__ == '__main__':
         lo_ = gmv(base, 30)[0]
     else:
         lo_ = np.broadcast_to(bm, base.shape).astype(np.float32)
-    for t in (range(1, 7) if os.environ.get('SOLO_NRM') != '1' else []):
+    TONOS = [int(x_) for x_ in os.environ.get('TONOS', '1,2,3,4,5,6').split(',')]     # TONOS=3 SOLO_COLOR=1 = prueba rapida del color
+    for t in (TONOS if os.environ.get('SOLO_NRM') != '1' else []):
         F = Ftex(open(tex_path('thigh_%d_bsm' % t), 'rb').read()); k = MTP.decode(F, 2)[..., :3]; h_, w_ = k.shape[:2]
         kk = k[h_ // 10: h_ * 9 // 10, w_ // 20: w_ * 9 // 20].reshape(-1, 3); kk = kk[kk.mean(1) > 0.15]
         KL = rgb2lab(kk); km, ks = KL.mean(0), KL.std(0)
         # (19/12) variacion de la piel igual a la de Konami del mismo tono (antes la mitad: piel plana y gris con la sombra horneada)
-        T = (base - lo_) * np.clip(ks / bs, 0.6, 1.6) + (lo_ - bm) * np.clip(ks / bs, 0.6, 1.0) + km
+        # (21/12 09:22) el color (a, b) fino ya no se sube para igualar a Konami (tope 1.0; la luminancia sigue hasta 1.6)
+        T = (base - lo_) * np.minimum(np.clip(ks / bs, 0.6, 1.6), np.array([1.6, 1.0, 1.0])) + (lo_ - bm) * np.clip(ks / bs, 0.6, 1.0) + km
+        if FORMA_D is not None:
+            if os.environ.get('FORMA_APARTE', '0') == '1':
+                # (21/12 10:35, Agustin: "un slider [en el visor] para subir o bajar los detalles horneados") para el VISOR la forma no se
+                # hornea en el color: va aparte como cociente (con forma / sin forma, en log, 0.5 = nada, +-0.35) a 2048 = forma_color.png
+                # y el visor la multiplica con su control. Para el JUEGO se hornea adentro (FORMA_APARTE=0) con FORMA_K = 0.84 x control.
+                if t == TONOS[0] or t == 3:
+                    q_ = np.log(np.maximum(lab2rgb(T + FORMA_D), 1e-3) / np.maximum(lab2rgb(T), 1e-3)) / 0.35
+                    q_ = np.where(mask[..., None], np.clip(q_ * 0.5 + 0.5, 0, 1), 0.5).astype(np.float32)
+                    Image.fromarray((q_.reshape(2048, 2, 2048, 2, 3).mean((1, 3)) * 255 + 0.5).astype(np.uint8)).save(out + 'forma_color.png'); del q_
+            else: T = T + FORMA_D
         if t == 3: print('escala de variacion (L a b)', np.round(ks / bs, 2))
         rgb = lab2rgb(T)
         if MI is not None: rgb = np.clip(rgb * np.exp(np.clip(MI['C'], -0.5, 0.5) * (KMI * kb)[..., None]), 0, 1)   # poros y lineas en el color
@@ -290,6 +454,7 @@ if __name__ == '__main__':
         Image.fromarray((rgb * 255).astype(np.uint8)).resize((1024, 1024)).save(out + 'vista_thigh_%d_bsm.png' % t)
         if t == 3: Image.fromarray((rgb * 255).astype(np.uint8)).save(out + 'thigh_3_bsm_4096.png')
         print('tono', t, 'konami Lab', km.round(1), 'resultado', rgb2lab(rgb[mask][::997]).mean(0).round(1))
+    if os.environ.get('SOLO_COLOR') == '1': sys.exit()
     # 6) relieve (BC5: R = x, G = -y como el juego)
     # 6a) (19/12, Agustin: "veo algunos escalones") las bandas de 4-35 mm se suben ACA, en flotante (relieve_bandas.py lo hacia
     #     sobre la textura BC5 ya decodificada: cada escalon de 8 bits y de bloque x2.4 quedaba como un escalon visible en el juego)

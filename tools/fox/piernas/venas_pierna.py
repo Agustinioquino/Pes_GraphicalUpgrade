@@ -46,6 +46,16 @@ VENAS = [
     ([('m', 150, 0.24), ('m', 140, 0.30), ('m', 146, 0.37), ('m', 136, 0.43)], 0.85, 0.5),
     ([('l', 64, 0.30), ('l', 56, 0.36), ('l', 66, 0.42), ('l', 60, 0.48)], 0.8, 0.45),
     ([('m', 30, 0.30), ('m', 26, 0.37), ('m', 32, 0.43), ('m', 24, 0.49)], 0.85, 0.5),
+    # (21/12 10:31, Agustin: "las que ya tenemos no estan tan mal pero si unas venas mejores por surcos") VENAS POR LOS SURCOS entre
+    # musculos, trazadas sobre la pierna nueva (minimo del relieve del modelo interno entre dos vientres vecinos, tejido.forma)
+    ([('m', 80, 0.300), ('m', 81, 0.330), ('m', 80, 0.360), ('m', 79, 0.390), ('m', 77, 0.420), ('m', 76, 0.440)], 0.85, 0.5),      # gemelo interno / soleo
+    ([('l', 70, 0.300), ('l', 73, 0.340), ('l', 74, 0.380), ('l', 71, 0.420), ('l', 63, 0.460)], 0.85, 0.5),                        # gemelo externo / peroneos
+    ([('l', 125, 0.220), ('l', 121, 0.270), ('l', 120, 0.320), ('l', 121, 0.370), ('l', 120, 0.420), ('l', 118, 0.440)], 0.85, 0.5),   # peroneos / tibial
+    ([('m', 103, 0.580), ('m', 101, 0.610), ('m', 102, 0.640), ('m', 103, 0.670), ('m', 105, 0.700)], 0.85, 0.5),                   # vasto interno / sartorio
+    ([('l', 78, 0.600), ('l', 76, 0.630), ('l', 76, 0.660), ('l', 76, 0.690), ('l', 76, 0.720)], 0.85, 0.5),                        # vasto externo / biceps
+    ([('m', 156, 0.620), ('m', 153, 0.650), ('m', 150, 0.680), ('m', 147, 0.710), ('m', 146, 0.740)], 0.85, 0.5),                   # recto / vasto interno
+    ([('m', 67, 0.180), ('m', 75, 0.210), ('m', 81, 0.240), ('m', 83, 0.270), ('m', 83, 0.300)], 0.85, 0.5),                        # abajo, adentro (borde del soleo)
+    ([('l', 30, 0.160), ('l', 39, 0.190), ('l', 53, 0.220), ('l', 62, 0.250), ('l', 67, 0.280), ('l', 69, 0.300)], 0.85, 0.5),      # abajo, afuera
 ]
 # (19/12 20:28, Agustin: "faltan marcar tendones, y demas partes de la anatomia") TENDONES y SURCOS entre musculos que aparecen con
 # la tension, en el mismo mapa (solo relieve: no entran en la mascara azul de la vena). (recorrido, ancho mm = sigma, alto mm; alto

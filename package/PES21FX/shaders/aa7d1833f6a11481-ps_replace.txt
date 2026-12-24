@@ -69,6 +69,8 @@ Texture2D<float4> pesTorsoArm  : register(t46);   // (16/11) torso_N del jugador
 // b8 = lugar de esta parte en el atlas de los cuerpos (g_btDst), parte de la UV que entra (g_btSrc), x valido / y lado del atlas;
 // t48 = luz del sol difundida en mm reales, t49 = la misma sin difundir (las dos del cuadro anterior)
 cbuffer PESBodyTexPart : register(b8) { float4 g_btDst; float4 g_btSrc; float4 g_btInfo; }
+#define PES_BT_LOOKUP
+#include "pes_bodyslot.hlsli"   // (23/12) que cuadro es el de este cuerpo, por su lugar en la cancha (b10 huesos, t47 lista)
 Texture2D<float4> pesBdTexB : register(t48);
 Texture2D<float4> pesBdTexE : register(t49);
 Texture2D<float4> pesArmAnatC  : register(t30);   // (02/11) cavidad de esos surcos (1 = nada)
@@ -989,12 +991,15 @@ void main(
   // (15/12 tc7k1c) SSS EN LA TEXTURA DEL CUERPO (como la cara en 5ce3): la luz del sol de brazos, manos, muslos y torso se guardo en su UV
   // y se difundio con los 6 perfiles de la piel en milimetros reales. Se escribe B - E con signo (la luz que entra en la sombra sale del
   // lado del sol; tope -45 % de E) como luz propia del material (RT4). Fila 722: x = 1 apaga (DLL), y cuanto (0 = 1); x637 = 1 solo suma
-  if (pesV5b && g_btInfo.x > 0.5 && o2.z < 0.99) {
+  float btWt = 0.0; int btSl = -1;
+  if (pesV5b && g_btInfo.x > 0.5 && o2.z < 0.99) btSl = PesBtSlot((int)(g_btInfo.z + 0.5), btWt);
+  if (btSl >= 0 && btWt > 0.0) {
+    float2 btO = g_btDst.xy + PesBtCell(btSl);
     float2 qB = saturate((v2.xy - g_btSrc.xy) / g_btSrc.zw);
     float aS = g_btInfo.y > 0.5 ? g_btInfo.y : 2048.0;
-    float2 btP = (g_btDst.xy + qB * g_btDst.zw) * aS - 0.5;
+    float2 btP = (btO + qB * g_btDst.zw) * aS - 0.5;
     int2 bt0 = int2(floor(btP)); float2 btF = btP - (float2)bt0;
-    int2 btLo = int2(floor(g_btDst.xy * aS + 0.5)), btHi = btLo + int2(floor(g_btDst.zw * aS + 0.5)) - 1;
+    int2 btLo = int2(floor(btO * aS + 0.5)), btHi = btLo + int2(floor(g_btDst.zw * aS + 0.5)) - 1;
     float3 bB = 0.0, bE = 0.0; float bW = 0.0;
     [unroll] for (int btK = 0; btK < 4; btK++) {
       int2 so = int2(btK & 1, btK >> 1); int2 q = clamp(bt0 + so, btLo, btHi);
@@ -1004,6 +1009,6 @@ void main(
     if (bW > 0.0) { float y722 = IniParams.Load(int2(722, 0)).y;
       float3 bD = (bB - bE) / bW;
       if (IniParams.Load(int2(637, 0)).x > 0.5) bD = max(bD, 0.0); else bD = max(bD, -0.45 * bE / bW);
-      o4.xyz = bD * (y722 > 0.0 ? y722 : 1.0); } }
+      o4.xyz = bD * ((y722 > 0.0 ? y722 : 1.0) * btWt); } }
   return;
 }

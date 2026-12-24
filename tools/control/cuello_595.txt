@@ -1,0 +1,8 @@
+# (23/12) Falla de luz en la union cara / torso: la fila 595 quedo prendida con valores viejos (19.5, 1.62, 6, 0). Una vez de costado y
+# otra de atras, con el menu cerrado y sin mover la camara. La ultima deja la camiseta interior en el registro (x323 / w323) y se repone sola.
+cuadros | 20
+como_esta | | x595=19.5, y595=1.62
+apagada | | x595=0
+union_4cm | | x595=1, y595=4, z595=0
+como_esta_otra_vez | | x595=19.5, y595=1.62
+sin_camiseta_interior | | x323=1, w323=1

@@ -97,7 +97,7 @@ float PesArmTwistPush(uint vid, uint4 bi, float4 bw, bool cur) {
     float4 L5 = IniParams.Load(int2(305, 0)), P0 = IniParams.Load(int2(300, 0));
     if (L5.x < 0.5 || P0.y <= 0.0) return 0.0;
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
-    if (h != 2 || vid >= w) return 0.0;
+    if ((h != 2 && h != 7) || vid >= w) return 0.0;
     if ((int)round(g_handData.Load(int3(0, 0, 0)).x) != 1) return 0.0;
     float4 Q = 0, q0 = 0; float ws = 0.0; int nb = 0;
     [unroll] for (int k = 0; k < 4; k++) {
@@ -144,7 +144,7 @@ float PesArmBulge(uint vid, float3 rest) {
     float kc = clamp(M3.x, 0.0, 2.0);
     if (L5.x < 0.5) return 0.0;
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
-    if (h != 2 || vid >= w) return 0.0;
+    if ((h != 2 && h != 7) || vid >= w) return 0.0;
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     if ((int)round(H0.x) != 1) return 0.0;
     // (02/11 g) Agustin: "el slider de codo modifica mucha area y no la punta del codo exactamente". El slider "Codos" (w166) ya no
@@ -204,7 +204,7 @@ float3 PesArmInertia(uint vid, float3 rest, float3 dpos) {
     float kc = clamp(M3.x, 0.0, 2.0);
     if (L5.x < 0.5 || kc <= 0.0) return 0.0;
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
-    if (h != 2 || vid >= w) return 0.0;
+    if ((h != 2 && h != 7) || vid >= w) return 0.0;
     if ((int)round(g_handData.Load(int3(0, 0, 0)).x) != 1) return 0.0;
     float4 Wv = g_handData.Load(int3(vid, 1, 0));
     float3 rp = float3(abs(rest.x), rest.y, rest.z);
@@ -294,19 +294,158 @@ float4 PesLegGain() {
 // la media se armo 1.6 mm por encima de la forma mas gruesa de la pierna (medias.py) y no sigue al bulto, el rebote, el contacto ni el
 // relieve de la teselacion (este ultimo ~2.4 mm en toda la pierna). La cabecera de t126 trae en w el borde de la media de ESE largo
 // (0.350 corta, 0.512 normal, 0.588 larga: exportar.py SOCK_TOP); 1 = debajo, con la misma rampa de 3 cm que los pesos (datos_piernas.py).
+// (24/12 vcc50i, Agustin: "hay que acomodar ... los calentadores con las piernas nuevas") PRENDA SOBRE LA PIERNA (calentadores: tights_*,
+// spats). Sus datos de t126 (tools/fox/piernas/datos_calentadores.py) son los de una pierna (tipo 4 / 5, 7 filas, los mismos 16 empujes
+// calculados en los vertices de la prenda) y por eso PesLegBulge / PesLegInertia la mueven igual que a la piel de abajo. La DLL los enlaza
+// por la cantidad de indices del dibujo, y en el VS de medias / calentadores hay muchas mallas: para que otra malla con la misma cantidad
+// no se mueva, la cabecera trae en el texel 9 la caja de la prenda (xyz minimo, w = 1: "comprobar") y en el 10 el maximo, y la fila 6
+// trae en w la suma x + 3 y + 7 z del reposo de ese vertice. La piel (w = 0 en el texel 9) no se comprueba.
+bool PesLimbRestOk(uint vid, float3 rest) {
+    float4 B0 = g_handData.Load(int3(9, 0, 0));
+    if (B0.w < 0.5) return true;
+    float3 B1 = g_handData.Load(int3(10, 0, 0)).xyz;
+    if (any(rest < B0.xyz - 0.002) || any(rest > B1 + 0.002)) return false;
+    return abs(dot(rest, float3(1.0, 3.0, 7.0)) - g_handData.Load(int3(vid, 6, 0)).w) < 0.0008;
+}
+// este dibujo trae datos de pierna nueva (piel o prenda): para saber si hace falta la posicion del cuadro anterior (VS de sombras)
+bool PesLegDataDraw(uint vid) {
+    if (IniParams.Load(int2(305, 0)).x < 0.5) return false;
+    uint w = 0, h = 0; g_handData.GetDimensions(w, h);
+    if ((h != 2 && h != 7) || vid >= w) return false;
+    int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
+    return typ == 4 || typ == 5;
+}
+// es una prenda (calentador) con sus datos puestos: el VS de medias no le suma la inercia de tejido (seguiria otro camino que la piel)
+bool PesLegClothDraw(uint vid, float3 rest) {
+    if (!PesLegDataDraw(vid)) return false;
+    return g_handData.Load(int3(9, 0, 0)).w > 0.5 && PesLimbRestOk(vid, rest);
+}
 float PesLegUnderSock(float3 rest) {
     float top = g_handData.Load(int3(0, 0, 0)).w;
     return top > 0.05 ? 1.0 - smoothstep(top - 0.035, top - 0.005, rest.y) : 0.0;
+}
+// (23/12 vcc50i, paquete B; Agustin: "deberia considerar por pierna como hace el visor", "tenemos que usar el mod con los musculos de
+// ahora") LOS 16 MUSCULOS DEL VISOR POR VERTICE. La DLL (musculo.cpp LegDin, fila 878) deja por pierna, detras de la tabla vieja de
+// t123: filas 0..3 empuje de los 16 musculos, 4..7 corrimiento del vientre, 8..10 capa profunda (11) y en la w de la 10 el peso con
+// que entra / sale el personaje, 12.w = vale, 13..28 carne de cada musculo (xyz en el reposo de su hueso, w a lo largo del hueso).
+// Los datos por vertice van en t126 cuando trae 7 filas (tools/fox/piernas/datos_musculos16.py): filas 2..5 = empuje de cada musculo
+// a tension 1 (m, sobre la normal), fila 6 = carne blanda (bajo la rodilla, muslo adelante, muslo atras). Es la cuenta del VS del
+// visor (index.html, uSG): empuje + vientre que se corre + carne que se amontona al pisar + capa profunda + rodilla que rueda.
+// w879: 0 = el shader de antes (bultos dibujados), 1 = los 16 musculos, 2 = lo mismo x3 para verlo. Sin datos o sin tabla = el de antes.
+static const int PL16_OLD = 1 + 29 * 64;   // musculo.cpp kEffOld
+static const float PL16_Y[16] = { 0.6431, 0.6994, 0.7344, 0.6873, 0.6731, 0.6723, 0.4432, 0.4732, 0.3437, 0.3581, 0.3608, 0.7857, 0.5747, 0.2801, 0.1776, 0.6877 };   // altura del vientre (musculos.json)
+static const float4 PL16_PA[11] = { float4(0.62, 0.90, 10.0, 0.06), float4(0.64, 0.93, -125.0, 0.06), float4(0.57, 0.80, -160.0, 0.05), float4(0.57, 0.76, 140.0, 0.05),
+    float4(0.465, 0.545, -172.0, 0.025), float4(0.19, 0.45, -150.0, 0.05), float4(0.17, 0.37, 30.0, 0.04), float4(0.83, 0.96, 55.0, 0.04), float4(0.76, 0.96, -62.0, 0.05),
+    float4(0.84, 0.97, 168.0, 0.04), float4(0.14, 0.31, 102.0, 0.04) };   // capa profunda: y desde, y hasta, angulo, borde
+static const float2 PL16_PB[11] = { float2(55.0, 0.0026), float2(45.0, 0.0024), float2(35.0, 0.0022), float2(30.0, 0.0018), float2(40.0, 0.0012), float2(60.0, 0.0020),
+    float2(25.0, 0.0010), float2(24.0, 0.0020), float2(30.0, 0.0020), float2(50.0, 0.0026), float2(22.0, 0.0010) };   // ancho en grados, empuje en m
+// fila base de ESTA pierna en t123 (-1 = no hay: se usa el shader de antes); wP = peso 0..1 con que el personaje entra / sale
+int PesLeg16Row(bool left, out float wP) {
+    wP = 0.0;
+    if (IniParams.Load(int2(879, 0)).w < 0.5) return -1;
+    uint ne = 0, st = 0; g_effort.GetDimensions(ne, st);
+    if (ne < PL16_OLD + 1 + 58 * 64) return -1;
+    float4 H = g_effort[0], H2 = g_effort[PL16_OLD];
+    if (H.y < 0.5 || H2.x < 15.5 || H2.x > 16.5 || H2.y < 28.5 || H2.y > 29.5 || H2.z < 0.5) return -1;
+    bool skE = g_vsObject.m_useWeightCount.x != 0;
+    float3 b0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
+    float3 b0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
+    float3 wp = PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, skE);
+    int n = min((int)(H.x + 0.5), 64);
+    float bd = 1.96; int bi = -1;
+    [loop] for (int i = 0; i < n; i++) {
+        float2 dd = wp.xz - g_effort[1 + i].xz;
+        float d2 = dot(dd, dd);
+        if (d2 < bd) { bd = d2; bi = i; }
+    }
+    if (bi < 0) return -1;
+    int rb = PL16_OLD + 1 + 58 * bi + (left ? 0 : 29);
+    if (g_effort[rb + 12].w < 0.5) return -1;
+    wP = saturate(g_effort[rb + 10].w);
+    return wP > 0.0 ? rb : -1;
+}
+// empuje sobre la normal (m) de los 16 musculos en este vertice; rest con x positiva (lado izquierdo)
+float PesLeg16Push(uint vid, float3 ap, int rb, float flex) {
+    float y = ap.y, fm = 1.0 - smoothstep(0.925, 0.962, y);   // se apaga en la ingle, donde la pierna se une al torso
+    float3 jm = g_handData.Load(int3(vid, 6, 0)).xyz * fm; float jt = max(jm.x, max(jm.y, jm.z));
+    float b = 0.0, sl = 0.0, am = 0.0;
+    [unroll] for (int r = 0; r < 4; r++) {
+        float4 E = g_handData.Load(int3(vid, 2 + r, 0)), Mu = g_effort[rb + r], Gr = g_effort[rb + 4 + r];
+        [unroll] for (int c = 0; c < 4; c++) {
+            int k = 4 * r + c; float e = E[c], l = abs(e), dy = y - PL16_Y[k]; sl += l;
+            // el vientre se corre con el largo del musculo: acortado se junta hacia su origen, estirado se aplana y baja
+            b += Mu[c] * fm * (1.0 + clamp(Gr[c] * dy / 0.085, -0.55, 0.55)) * e;
+            am -= l * g_effort[rb + 13 + k].w * clamp(dy / 0.075, -1.0, 1.0);
+        }
+    }
+    // al pisar la carne baja y se amontona del lado de abajo del vientre (y del de arriba cuando vuelve)
+    b += clamp(am / (sl + 0.0006) * 0.42, -0.0045, 0.0055) * jt * fm * smoothstep(0.13, 0.20, y);
+    // capa profunda: musculos que no tocan la piel pero empujan a los de arriba (anchos, por altura y angulo alrededor del hueso)
+    float3 e0 = y < 0.543 ? float3(0.194, 0.107, 0.041) : float3(0.141, 0.543, 0.088), e1 = y < 0.543 ? float3(0.141, 0.543, 0.088) : float3(0.09, 0.96, 0.053);
+    float3 axp = lerp(e0, e1, saturate(dot(ap - e0, e1 - e0) / dot(e1 - e0, e1 - e0)));
+    float ph = degrees(atan2(ap.x - axp.x, ap.z - axp.z));
+    float4 Q0 = g_effort[rb + 8], Q1 = g_effort[rb + 9], Q2 = g_effort[rb + 10];
+    float pro[11] = { Q0.x, Q0.y, Q0.z, Q0.w, Q1.x, Q1.y, Q1.z, Q1.w, Q2.x, Q2.y, Q2.z };
+    [unroll] for (int j = 0; j < 11; j++) {
+        float4 q = PL16_PA[j]; float2 wq = PL16_PB[j];
+        float dp = abs(ph - q.z); dp = min(dp, 360.0 - dp); dp /= wq.x;
+        b += max(pro[j], 0.0) * fm * wq.y * smoothstep(q.x, q.x + q.w, y) * (1.0 - smoothstep(q.y - q.w, q.y, y)) * exp(-dp * dp);
+    }
+    // la rodilla de verdad rueda y se desliza (ligamentos cruzados): de frente no se aplasta y la corva se hunde un poco mas arriba
+    float sk = smoothstep(0.12, 0.85, flex);
+    if (sk > 0.0 && y > 0.36 && y < 0.66) {
+        float phk = atan2(ap.x - 0.1525, ap.z - 0.056), q1 = phk / 1.05, q2 = (abs(phk) - 3.14159265) / 0.8;
+        b += 0.0050 * sk * exp(-q1 * q1) * smoothstep(0.485, 0.525, y) * (1.0 - smoothstep(0.585, 0.63, y));
+        b -= 0.0030 * sk * exp(-q2 * q2) * smoothstep(0.50, 0.535, y) * (1.0 - smoothstep(0.56, 0.60, y));
+    }
+    return clamp(b, -0.0060, 0.0120);
+}
+// rebote de la carne (m, ya girado con los huesos de este cuadro): cada vertice toma el de los musculos que tiene debajo, en
+// proporcion a cuanto lo empuja cada uno; donde no hay ninguno marcado sigue al promedio de su grupo. Ya viene con el peso del personaje.
+float3 PesLeg16Jig(uint vid, float3 ap, int rb, float4 S) {
+    float fm = 1.0 - smoothstep(0.925, 0.962, ap.y);
+    float3 jm = g_handData.Load(int3(vid, 6, 0)).xyz * fm; float jt = max(jm.x, max(jm.y, jm.z));
+    if (jt <= 0.0) return 0.0;
+    float sl = 0.0; float3 vt = 0.0, vs = 0.0, gG = 0.0, gQ = 0.0, gH = 0.0;
+    [unroll] for (int r = 0; r < 4; r++) {
+        float4 E = g_handData.Load(int3(vid, 2 + r, 0));
+        [unroll] for (int c = 0; c < 4; c++) {
+            int k = 4 * r + c; float l = abs(E[c]); sl += l;
+            float3 jk = g_effort[rb + 13 + k].xyz;
+            if ((k >= 6 && k <= 10) || k == 13 || k == 14) vs += l * jk; else vt += l * jk;   // masas de la pierna (S.y) / del muslo (S.x)
+            if (k >= 6 && k <= 8) gG += jk / 3.0;
+            if (k <= 2) gQ += jk / 3.0;
+            if (k == 4 || k == 5 || k == 11) gH += jk / 3.0;
+        }
+    }
+    float den = sl + 0.0006;
+    float3x3 Rt = PesBoneR(PesBone(true, (int)round(S.x))), Rs = PesBoneR(PesBone(true, (int)round(S.y)));
+    float3 o = jt * (mul(Rt, vt) + mul(Rs, vs)) / den
+             + (0.0006 / den) * jt * (jm.x * mul(Rs, gG) + mul(Rt, jm.y * gQ + jm.z * gH)) / max(jm.x + jm.y + jm.z, 0.0001);
+    float ol = length(o);
+    return ol > 0.015 ? o * (0.015 / ol) : o;
+}
+// (24/12 vcc50i) MUSLO BAJO EL SHORT. Video de Agustin (repeticion a 8-15 cuadros por segundo): la piel del muslo atraviesa el short con fisica a
+// parches. La tela choca con la pierna de reposo (cloth-mod sigue los vertices del modelo, no lo que empuja este shader) y va un paso atras: la
+// mitad del short esta a menos de 23 mm de la piel y un decimo a menos de 10 (cloth.log). Bajo el short no se ve la forma del musculo: ahi no hay
+// empuje, ni contacto, ni rebote, y la piel se mete z880 mm. Entra de a poco desde 1 cm arriba del ruedo (w880, altura de reposo en m) hasta 9 cm:
+// lo que asoma por el ruedo queda igual. Vale tambien para la sombra y las calzas (las mismas funciones). z880 = 0: como antes
+float PesLegUnderShort(float3 rest) {
+    float4 K = IniParams.Load(int2(880, 0));
+    if (K.z <= 0.0) return 0.0;
+    float hem = K.w > 0.3 ? K.w : 0.61;
+    return smoothstep(hem + 0.01, hem + 0.09, rest.y);
 }
 float PesLegBulge(uint vid, float3 rest) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     float kc = clamp(M3.x, 0.0, 2.0);
     if (L5.x < 0.5 || kc <= 0.0) return 0.0;
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
-    if (h != 2 || vid >= w) return 0.0;
+    if ((h != 2 && h != 7) || vid >= w) return 0.0;
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     int typ = (int)round(H0.x);
     if (typ < 2 || typ > 5) return 0.0;   // 2 / 3 = pierna (1 = brazo: PesArmBulge); 4 / 5 = pierna nueva (15/12 vcc50i)
+    if (typ >= 4 && !PesLimbRestOk(vid, rest)) return 0.0;   // (24/12) prenda sobre la pierna: solo si es de verdad esa malla
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;
@@ -358,7 +497,16 @@ float PesLegBulge(uint vid, float3 rest) {
             cont = c * pr * (-0.009 * exp(-d1 * d1) + 0.004 * exp(-d2 * d2));
         }
     }
-    return (1.0 - PesLegUnderSock(rest)) * (clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0) + cont);   // (21/12) nada debajo de la media   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
+    float bOld = clamp(b, -0.0030, 0.0070) * kc * fE * (typ >= 4 ? 1.6 : 1.0);
+    // (23/12 paquete B) los 16 musculos del visor en lugar de los bultos dibujados; el contacto queda igual. Mismo borde fE que antes:
+    // arriba de ~0.80 m la piel va bajo el short, que en el juego no sigue al musculo (en el visor llega hasta la ingle)
+    if (typ >= 4 && h == 7) {
+        float w16 = 0.0; int rb = PesLeg16Row(left, w16);
+        if (rb >= 0) bOld = lerp(bOld, PesLeg16Push(vid, float3(abs(rest.x), rest.y, rest.z), rb, flex) * kc * fE * (IniParams.Load(int2(879, 0)).w > 1.5 ? 3.0 : 1.0), w16);
+    }
+    float us = typ >= 4 ? PesLegUnderShort(rest) : 0.0;
+    if (us > 0.0) return (1.0 - us) * (bOld + cont) - us * min(IniParams.Load(int2(880, 0)).z, 25.0) * 0.001;   // el ruedo queda lejos de la media
+    return (1.0 - PesLegUnderSock(rest)) * (bOld + cont);   // (21/12) nada debajo de la media   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
 }
 // (20/12 vcc50i, Agustin: "le falta cierta inercia a los grupos musculares", "el rebote no entiende de movimiento: la pierna movida a la
 // derecha no rebota para abajo sino para el costado", "lleva todo al juego") INERCIA DE LA PIERNA, como PesArmInertia: la carne
@@ -434,9 +582,10 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float kc = clamp(M3.x, 0.0, 2.0);
     if (L5.x < 0.5 || kc <= 0.0) return 0.0;
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
-    if (h != 2 || vid >= w) return 0.0;
+    if ((h != 2 && h != 7) || vid >= w) return 0.0;
     int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
     if (typ < 4 || typ > 5) return 0.0;
+    if (!PesLimbRestOk(vid, rest)) return 0.0;   // (24/12) prenda sobre la pierna: solo si es de verdad esa malla
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float4 Wv = g_handData.Load(int3(vid, 1, 0));
@@ -452,8 +601,14 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     float gk = g.x < 0.0 ? 0.0 : (g.x > 0.0 ? min(g.x, 2.0) : 1.0);
     float3 drag = dl < 1e-5 ? 0.0 : -(dpos / dl) * min(0.05 * dl, 0.004) * m;
     // rebote de la DLL: con los vientres de los 12 musculos y el mismo borde (fE)
-    float3 spr = PesLegSpring(left, float3(abs(rest.x), rest.y, rest.z), Wv, S) * fE;   // (20/12 b) como el visor: sin hueco en la rodilla (ahi no hay vientres)
-    return (drag * kc + spr) * gk * (1.0 - PesLegUnderSock(rest));   // (21/12) nada debajo de la media   // el rebote no se achica con la contraccion (en el visor tampoco)
+    // (23/12 paquete B) con los 16 musculos: la carne de la DLL (vaiven + golpe de la pisada) reemplaza al arrastre y al rebote de antes
+    float w16 = 0.0; int rb16 = -1; float3 s16 = 0.0;
+    if (h == 7) rb16 = PesLeg16Row(left, w16);   // (con if: el "?:" de HLSL llama a los dos lados y dejaria el peso puesto sin datos)
+    if (rb16 >= 0) s16 = PesLeg16Jig(vid, float3(abs(rest.x), rest.y, rest.z), rb16, S) * fE * (IniParams.Load(int2(879, 0)).w > 1.5 ? 3.0 : 1.0);
+    else w16 = 0.0;
+    float3 spr = 0.0;
+    if (w16 < 0.999) spr = PesLegSpring(left, float3(abs(rest.x), rest.y, rest.z), Wv, S) * fE;   // (20/12 b) como el visor: sin hueco en la rodilla (ahi no hay vientres)
+    return ((drag * kc + spr) * (1.0 - w16) + s16) * gk * (1.0 - PesLegUnderSock(rest)) * (1.0 - PesLegUnderShort(rest));   // (21/12) nada debajo de la media   // el rebote no se achica con la contraccion (en el visor tampoco)
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en
@@ -465,7 +620,7 @@ float PesLegMorphT(uint vid, float3 rest, float tvPlayer) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     if (L5.x < 0.5) return tvPlayer;
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
-    if (h != 2 || vid >= w) return tvPlayer;
+    if ((h != 2 && h != 7) || vid >= w) return tvPlayer;
     int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
     if (typ < 4 || typ > 5) return tvPlayer;
     float kc = clamp(M3.x, 0.0, 2.0);
@@ -510,7 +665,7 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         if (h >= 8 && vid < w) { float4 h0 = g_handData.Load(int3(vid, 0, 0)); if (h0.x > 0.5) defB = PesFingerCurl((int)round(h0.z)); }
         return true;
     }
-    if (h != 2 || vid >= w) return false;
+    if ((h != 2 && h != 7) || vid >= w) return false;
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     int typ = (int)round(H0.x);
     if (typ < 1 || typ > 5) return false;   // (15/12 vcc50i) 4 / 5 = pierna nueva

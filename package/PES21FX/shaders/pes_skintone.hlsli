@@ -167,7 +167,7 @@ float3 PesCharOrigin(float4x4 VW, float4x4 V) {
 // 1 = lleva camiseta (o no hay lista: vale la fila 320.z), 0 = este personaje no
 float PesCharHasShirt(float3 org) {
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 1.0;
-  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   if (n <= 0) return 1.0;
   [loop] for (int i = 0; i < n; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;
@@ -180,7 +180,7 @@ float PesCharHasShirt(float3 org) {
 // (01/11) tipo de camiseta del personaje: -1 = no esta en la lista (o no hay lista), 0..2 = PS de la camiseta, +4 = ajustada
 float PesCharShirtType(float3 org) {
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return -1.0;
-  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   [loop] for (int i = 0; i < n; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;
     float3 p = float3(g_torsoNeed.Load(b), g_torsoNeed.Load(b + 1), g_torsoNeed.Load(b + 2));
@@ -201,13 +201,48 @@ float PesCharShirtType(float3 org) {
 // Fila 595: x on, y cm de la union bajo el anillo (4), w cintura en m (1.10); z sin uso. El personaje tiene que estar en la lista
 // de camisetas a menos de 30 cm (la lista de PesCharHasShirt acepta 60 cm por el atraso de 2-3 cuadros; aca menos, para no
 // vaciar el torso de uno sin camiseta abrazado a otro)
+// (23/12 vcc50i) fila 879: BRAZO BAJO LA MANGA LARGA. Agustin: "los brazos atraviesan las mangas largas y las mangas de arquero".
+// Con manga larga, camiseta interior o manga de arquero el juego no carga el brazo (solo el pedacito de piel de la muneca que trae
+// el fmdl de la manga); el cuerpo propio (cuerpo_u malla 4) lo dibuja siempre y asoma por la tela (en reposo hasta 9-14 mm, mas
+// con el biceps, el giro del antebrazo y el relieve). La DLL (cuerpo.cpp KitClsPresent) mira cada malla del kit y, si es una manga
+// larga, el tipo del personaje en la lista de camisetas lleva + 0.25. Aca: en ese personaje no se dibuja la piel que rodea el eje
+// del brazo desde 1.6 cm de la costura del hombro (lo de antes queda: es el borde del torso, que llega a 0.6 cm) hasta 39 cm (lo de despues es la muneca
+// que el juego si muestra: el pedacito de la manga ocupa 39.5 a 43 cm y la mano empieza en 43). Devuelve cuanto se oculta (el PS
+// descarta con v5.w > 3, igual que el pecho bajo la camiseta). x879 on; y879 = 1: prueba, se le saca el brazo a todo personaje que
+// este en la lista de camisetas (para ver que el mecanismo anda aunque la DLL no reconozca la manga). A menos de 30 cm de la lista.
+float PesArmSleeveHide(float3 rest, float3 org) {
+  float4 A = IniParams.Load(int2(879, 0));
+  if (A.x < 0.5) return 0.0;
+  float3 p = float3(abs(rest.x), rest.y, rest.z);
+  const float3 cA = float3(0.2631, 1.3704, 0.0195), nA = float3(0.7611, -0.6432, -0.0839);
+  float3 qa = p - cA; float sA = dot(qa, nA); float rA = length(qa - sA * nA);
+  float arm = PesSS(0.008, 0.016, sA) * (1.0 - PesSS(0.385, 0.395, sA)) * (1.0 - PesSS(0.11, 0.13, rA));
+  if (arm <= 0.0) return 0.0;
+  if (IniParams.Load(int2(320, 0)).z < 0.5) return 0.0;   // la DLL: no hay camisetas en escena
+  if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 0.0;
+  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
+  float dmin = 0.09, typ = -1.0;
+  [loop] for (int i = 0; i < cnt; i++) {
+    int b = PES_SHIRT_BASE + 4 + 4 * i;
+    float3 q = float3(g_torsoNeed.Load(b), g_torsoNeed.Load(b + 1), g_torsoNeed.Load(b + 2));
+    float2 dd = org.xz - q.xz; float d2 = dot(dd, dd);
+    if (abs(org.y - q.y) < 1.0 && d2 < dmin) { dmin = d2; typ = g_torsoNeed.Load(b + 3); }
+  }
+  if (typ < 0.0) return 0.0;
+  if (A.y < 0.5 && frac(typ) < 0.125) return 0.0;   // sin manga larga: el brazo se ve
+  return arm;
+}
+float PesTorsoHideBody(float3 rest, float3 n, bool known, float3 org);
 float PesTorsoHide(float3 rest, float3 n, bool known, float3 org) {
+  return max(PesTorsoHideBody(rest, n, known, org), PesArmSleeveHide(rest, org));
+}
+float PesTorsoHideBody(float3 rest, float3 n, bool known, float3 org) {
   if (!known) return 0.0;
   float4 H = IniParams.Load(int2(595, 0));
   if (H.x < 0.5) return 0.0;
   if (IniParams.Load(int2(320, 0)).z < 0.5) return 0.0;   // la DLL: no hay camisetas en escena
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 0.0;
-  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 32);
+  int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
   float dmin = 1e9;
   [loop] for (int i = 0; i < cnt; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;

@@ -90,6 +90,9 @@ void main(
   uint4 bitmask, uiDest;
   float4 fDest;
 
+  // (24/12 u0pb22) v8.y = oclusion de la mata + 2 x escalon del manojo (VS, w886); sin manojos el escalon es 0
+  float pesAoV = v8.y, pesMano = 0.0;
+  if (v8.y > 1.5) { float qM = floor((v8.y + 0.5) * 0.5); pesAoV = v8.y - 2.0 * qM; pesMano = clamp((qM - 32.0) / 32.0, -1.0, 1.0); }
   r0.xyzw = v6.xyzw / v7.xxyy;
   r0.xyzw = r0.xyzw * float4(0.5,0.5,0.5,0.5) + float4(0.5,0.5,0.5,0.5);
   r0.xyzw = r0.zwxy * float4(1,-1,1,-1) + float4(0,1,0,1);
@@ -133,7 +136,7 @@ void main(
   float4 P412n = IniParams.Load(int2(412,0)), P409n = IniParams.Load(int2(409,0));
   // (11/11 g) los recortes que vuelan (pes_clip_vs: o8.y = 0 y raiz 9 = sin raiz) usan el atlas de particulas (t8 / t9 = pes_debris.dds):
   // con el natural tomaban el atlas del natural (t11 / t12) y los terrones y el polvo salian como hojas
-  bool pesClipP = PES_BLADE3D ? false : (v8.y < 0.05 && v7.z > 8.5);   // (14/11) las hojas 3D no son recortes
+  bool pesClipP = PES_BLADE3D ? false : (pesAoV < 0.05 && v7.z > 8.5);   // (14/11) las hojas 3D no son recortes
   bool pesNat = pesV3 && !pesArt && P412n.z < 0.5 && !pesClipP;
   // opciones propias del natural (menu "Pasto natural"): y412 detalle de la hoja, w412 parte de hojas secas / amarillentas, z409 brillo de
   // la hoja (cera), w409 translucidez de la lamina. 0 en y412 / z409 / w409 = 1 (ini sin la linea)
@@ -389,6 +392,7 @@ void main(
     { float gsK = IniParams.Load(int2(10,0)).y; r0.y = max(0.0, 1.0 - (1.0 - r0.y) * (1.0 + 0.45 * saturate(gsK))); }   // PES21 v2: sombreado entre hojas mas marcado (y10)
   }
   r1.xyz = v3.xyz * r0.yyy;
+  float pesOccV = 1.0;   // (23/12 noche) vista w107 = 12: cuanta luz deja pasar la mata en este pixel
   const float3 pesPreOcc = r1.xyz;   // (06/12) el color antes de las sombras de la mata (lo usa la oclusion que responde al sol, abajo)
   if (pesV3 && pxA > 0.0 && !pesFar) {   // (27/10 p) tambien las parcelas del juego pegadas a la camara (v4.w < 0)
     // (26/10 d) hojas del mod: sombra raiz -> punta por la altura en la hoja (estable con la distancia; la del atlas se funde con el
@@ -439,7 +443,11 @@ void main(
     { float sideO = saturate(0.5 + 0.5 * dot(normalize(float3(pesN.x * 2.0 - 1.0, 0.0, pesN.y * 2.0 - 1.0) + 1e-4), normalize(float3(pesSky.x, 0.0, pesSky.z) + 1e-4)));
       float kOpen = pesDayK * pesSunV * smoothstep(0.10, 0.70, sunUpC) * lerp(0.55, 1.0, sideO) * pesCf;
       float3 ratO = saturate(r1.xyz / max(pesPreOcc, 1e-5));
-      r1.xyz = pesPreOcc * pow(max(ratO, 1e-4), lerp(1.0, 0.5, kOpen)); }
+      // (23/12 noche, Agustin: "el sol apagado de cerca") y886 LUZ DENTRO DE LA MATA: con el sol cruzando la mata la oclusion junta seguia dejando
+      // la hoja de cerca ~30 % mas oscura que la cancha de lejos. y886 la abre mas donde da el sol (kOpen); en la sombra queda igual. 0 = como antes
+      float kLit = saturate(IniParams.Load(int2(886,0)).y) * kOpen;
+      r1.xyz = pesPreOcc * pow(max(ratO, 1e-4), lerp(1.0, 0.5, kOpen) * (1.0 - 0.6 * kLit)); }
+    pesOccV = dot(r1.xyz, float3(0.333,0.333,0.333)) / max(dot(pesPreOcc, float3(0.333,0.333,0.333)), 1e-5);
   }
   o0.xyz = v1.zzz * r1.xyz;
   float clar = 1.0;   // (27/10 j) claridad del atlas, la usa tambien la hoja pintada despues del grade
@@ -898,16 +906,34 @@ void main(
     }
     o0.xyz = lerp(o0.xyz, gSelF, kGndF);
   }
+  // (23/12 noche, Agustin: "en la camara de gameplay original no se ve ningun pasto 3d") x886 RELIEVE DE LEJOS. En la camara de juego la
+  // cancha entera mide 25-45 px/m, por debajo de y291: cada hoja tomaba EXACTO el color del suelo que tiene detras, asi que se dibujaban
+  // cientos de miles de hojas (30-40 ms) que no se veian. Ahora conserva el color del suelo (cal, franjas, desgaste) pero con su propio
+  // claro y oscuro: raiz en sombra, punta clara, y un poco de variacion por hoja. El promedio queda igual que el suelo. Se apaga al entrar el
+  // sombreado propio de cerca (pesCf) y por debajo de 12-28 px/m (ahi titilaria). 0 = como antes
+  // (24/12) con y889 no se corta en z291 (60 px/m: el borde de abajo de la camara de juego) sino que cede de a poco al sombreado propio (pesCfN)
+  float pesRelK = (pesFB && v5.w < 0.5 && v4.w > 0.0) ? clamp(IniParams.Load(int2(886,0)).x, 0.0, 1.5) * (1.0 - (IniParams.Load(int2(889,0)).y > 0.5 ? max(pesCfN, 0.5 * pesCf) : pesCf)) * smoothstep(12.0, 28.0, v4.w) * (1.0 - 0.6 * pesPaintF) : 0.0;
+  if (pesRelK > 0.001) {
+    float rlH = saturate((0.995 - v1.y) / 0.985);
+    // (24/12 u0pb22) w886: el lado oscuro de cada hoja baja a un tercio (los puntos negros: raices al 52 % del suelo, y con la
+    // mata encima al 40 %), se descuenta lo que eso aclara el promedio, y lo que se ve pasa a los manojos (sobreviven al antialiasing)
+    float kMn = saturate(IniParams.Load(int2(886,0)).w), rlF = (rlH - 0.52) * 0.75 + (pesHvR - 0.5) * 0.18;
+    if (rlF < 0.0) rlF *= lerp(1.0, 0.35, kMn);
+    rlF -= 0.06 * kMn;
+    o0.xyz = saturate(o0.xyz * max(1.0 + pesRelK * rlF, lerp(0.35, 0.70, kMn)));
+    float kMg = pesRelK * clamp(IniParams.Load(int2(886,0)).w, 0.0, 2.0);
+    o0.xyz = saturate(o0.xyz * max(1.0 + kMg * (pesMano * (pesMano > 0.0 ? 0.45 : 0.27) - (pesMano != 0.0 ? 0.015 : 0.0)), 0.5));
+  }
   // (27/10 m) tanda 10, z328: oclusion entre matas. v8.y la manda el VS por hoja (0.5..1): las matas bajas, los bordes de cada mata y las hojas
   // cortas reciben menos luz que las altas que asoman; mas en la raiz que en la punta. Va DESPUES de la mezcla con el suelo para que a media
   // distancia (30-110 px/m), donde la hoja ya toma el color del suelo, el pasto siga leyendose como matas de 12 cm (claras / oscuras,
   // coherentes) y no como un verde liso con ruido por pixel. Se apaga por debajo de 15-40 px/m (ahi titilaria)
   float4 P328 = IniParams.Load(int2(328,0));
-  if (pesV3 && v4.w > 0.0 && P328.z > 0.001 && v8.y < 0.999) {
-    float kA = clamp(P328.z, 0.0, 2.0) * smoothstep(15.0, 40.0, v4.w) * (1.0 - 0.5 * pesPaintF) * lerp(0.35, 1.0, pesCf);   // (02/11 paso 4) lejos se funde con el suelo
+  if (pesV3 && v4.w > 0.0 && P328.z > 0.001 && pesAoV < 0.999) {
+    float kA = clamp(P328.z, 0.0, 2.0) * smoothstep(15.0, 40.0, v4.w) * (1.0 - 0.5 * pesPaintF) * lerp(lerp(0.35, 0.8, saturate(pesRelK)), 1.0, pesCf);   // (02/11 paso 4) lejos se funde con el suelo; (23/12 noche) con x886 la mata se lee tambien de lejos
     // (04/11) la oclusion de la mata promedia ~0.78: de cerca y a media distancia toda la cancha bajaba ~20 % contra lejos. Ahora reparte:
     // matas bajas y bordes mas oscuros, las altas un poco mas claras, con el mismo promedio (solo hojas del mod: las del juego llevan 1)
-    float cAO = v8.y < 0.999 ? min(v8.y * 1.22, 1.12) : 1.0;
+    float cAO = pesAoV < 0.999 ? min(pesAoV * 1.22, 1.12) : 1.0;
     float ao = lerp(1.0, cAO, saturate(kA * lerp(1.0, 0.45, relH)));
     o0.xyz = saturate(o0.xyz * ao);
   }
@@ -925,16 +951,27 @@ void main(
   if (pesV3) {   // depuracion w107: 1 = uv del atlas (rojo u, verde v), 2 = desgaste (rojo seco, verde oclusion de la mata), 3 = normal; (12/11 23:45) 5 = w447 (blanco = al sol, negro = sombra)
     int dbg = (int)(Q7.w + 0.5);
     if (dbg == 1) o0.xyz = float3(v1.x, v1.y, 0.0);
-    else if (dbg == 2) o0.xyz = float3(v8.x, v8.y, 0.0);
+    else if (dbg == 2) o0.xyz = float3(v8.x, pesAoV, 0.0);
     else if (dbg == 3) o0.xyz = pesN.xyz;
     else if (dbg == 4) o0.xyz = float3(1.0 - pesCf, pesCf, pesFB ? 1.0 : 0.0);   // (26/10 f) rojo = lejos (color del suelo), verde = cerca; azul = mezcla activa
     else if (dbg == 5) o0.xyz = pesSunV.xxx;   // (12/11 23:45) w447: lo que las hojas leen de la sombra del cuadro anterior
     // (02/12 f) 6 = reaccion (rojo aplastado, verde inclinado; lo arma el VS), 7 = el suelo que copia la hoja (magenta = sin copia del suelo:
     // esa hoja no recibe lineas, franjas ni desgaste), 8 = pintura (rojo = hoja pintada de cal, azul = lejos)
-    else if (dbg == 6) o0.xyz = float3(v8.x, v8.y, 0.0);
+    else if (dbg == 6) o0.xyz = float3(v8.x, pesAoV, 0.0);
     else if (dbg == 7) o0.xyz = pesFB ? pesGnd : float3(1.0, 0.0, 1.0);
     else if (dbg == 8) o0.xyz = float3(saturate(-v5.w), 0.15, 1.0 - pesCf);
-    if (dbg >= 1 && dbg <= 8) o0.w = 1.0;
+    // (23/12 noche, Agustin: "podes aprovechar las vistas debugs de pasto mejorarlas y hacer que se vean en movimiento") 9 = quien dibuja cada hoja,
+    // 10 = alto de la hoja en pantalla, 12 = cuanta luz deja pasar la mata. La 11 (rojo) la arma 619b. 619b muestra 1..12 sin luz encima
+    else if (dbg == 9) o0.xyz = v4.w < 0.0 ? float3(0.95, 0.05, 0.85) : (pesBladeM ? (pesNarM ? float3(0.0, 0.85, 0.95) : float3(0.10, 0.85, 0.15))
+                              : (v4.w >= 110.0 ? float3(1.0, 0.90, 0.10) : (v4.w >= 45.0 ? float3(1.0, 0.50, 0.05) : float3(0.85, 0.85, 0.85))));
+    else if (dbg == 10) {
+      float4 P885v = IniParams.Load(int2(885,0));
+      float hPx = natMM * 0.001 * abs(v4.w);
+      if (v4.w > 0.0 && P885v.y > 0.01) hPx = max(hPx, min(P885v.y, hPx * clamp(P885v.z, 1.0, 3.0)));
+      o0.xyz = hPx < 1.5 ? float3(0.95, 0.08, 0.08) : (hPx < 3.0 ? float3(1.0, 0.50, 0.05) : (hPx < 8.0 ? float3(1.0, 0.90, 0.10) : (hPx < 25.0 ? float3(0.10, 0.85, 0.15) : float3(0.0, 0.85, 0.95))));
+    }
+    else if (dbg == 12) o0.xyz = pesOccV < 0.3 ? float3(0.10, 0.15, 0.95) : (pesOccV < 0.5 ? float3(0.0, 0.85, 0.95) : (pesOccV < 0.7 ? float3(0.10, 0.85, 0.15) : (pesOccV < 0.9 ? float3(1.0, 0.90, 0.10) : float3(0.95, 0.95, 0.95))));
+    if (dbg >= 1 && dbg <= 12) o0.w = 1.0;
   }
   return;
 }

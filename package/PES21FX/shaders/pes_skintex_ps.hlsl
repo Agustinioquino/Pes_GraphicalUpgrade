@@ -60,6 +60,9 @@ float3 PESSunColor() {
   bool sunReal = S.z > 0;
   float3 L = normalize(g_psLight.m_lightDir0.xyz);
   float elev = saturate(abs(dot(L, float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12))));
+  // (24/12) esta pasada corre en el dibujo de la cara (geometria) con la luz de la pasada del sol: la z de una y otra es contraria y la altura
+  // cambiaba con la camara. Se usa el sol real del mundo (629); x628 = 1 = como antes
+  { float4 R = IniParams.Load(int2(629, 0)); if (IniParams.Load(int2(628, 0)).x < 0.5 && dot(R.xyz, R.xyz) > 0.5) elev = saturate(abs(normalize(R.xyz).y)); }
   float low = 1 - smoothstep(0.10, 0.60, elev);
   float3 tint = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), low);
   const float3 LW = float3(0.2126, 0.7152, 0.0722);
@@ -129,7 +132,7 @@ float4 main(STOut i) : SV_Target0 {
   float3 sg = sign(Pv * i.pG + 1.0e4 * (ddx(Pv) * ddx(i.pG) + ddy(Pv) * ddy(i.pG)));
   sg = (sg == 0.0) ? 1.0 : sg;
   float3 N = normalize(i.nG * sg);
-  float3 L = normalize(I.yzw);
+  float3 L = normalize(PesHsDirNow(I.yzw));   // (23/12) el sol en la vista de este cuadro, como N
   float nl = dot(N, L);
   float3 E = 0.0;
   if ((int)(I.x + 0.5) > 0 && nl > 0.0) {

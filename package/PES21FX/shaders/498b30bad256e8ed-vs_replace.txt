@@ -392,6 +392,19 @@ float2 PESBallDeform(float2 p, float hW0, float2 rootB, float3 bA, float3 bB, fl
   return dqB;
 }
 
+// (24/12 u0pb22, Agustin: "abajo del todo en la vista mas cercana sigue faltando pasto") con la camara pegada al suelo se ve ~1 m de ancho y las
+// celdas son de 50 cm: cerca de la mitad de las hojas 3D caian fuera de la pantalla y corrian el VS entero. Esta cuenta las corta
+// apenas se conoce su raiz: caja de raiz p, alto hy y margen m (metros) contra los 4 lados de la pantalla. Solo descarta lo que no se ve
+bool PESOutScreen(float2 p, float hy, float m) {
+  float4 X = cb2[4].x * cb2[8] + cb2[4].y * cb2[9] + cb2[4].z * cb2[10] + cb2[4].w * cb2[11];
+  float4 Y = cb2[5].x * cb2[8] + cb2[5].y * cb2[9] + cb2[5].z * cb2[10] + cb2[5].w * cb2[11];
+  float4 W = cb2[7].x * cb2[8] + cb2[7].y * cb2[9] + cb2[7].z * cb2[10] + cb2[7].w * cb2[11];
+  float4 C = float4(p.x, 0.5 * hy, p.y, 1.0); float3 e = float3(m, 0.5 * hy + 0.03, m);
+  float4 a = W + X, b = W - X, c = W + Y, d = W - Y;
+  float4 q = float4(dot(a, C) + dot(abs(a.xyz), e), dot(b, C) + dot(abs(b.xyz), e), dot(c, C) + dot(abs(c.xyz), e), dot(d, C) + dot(abs(d.xyz), e));
+  return any(q < 0.0);
+}
+
 void main(
   float4 v0_in : POSITION0,
   float2 v1 : TEXCOORD0,
@@ -561,6 +574,14 @@ void main(
       float opT = lerp(1.0, lerp(0.45, 2.1, PESBu(sT, 6u)), saturate(kVsC));   // macollo cerrado / abierto
       float2 root = rootT + F0 * (0.0015 + 0.0025 * PESBu(sB, 2u)) * opT;   // las hojas del macollo salen un poco corridas hacia su cara
       pesBRoot = root;
+      {   // (24/12 u0pb22) fuera de la pantalla: afuera. Alto maximo: corte x tipo x (zonas, matas y azar: 1.7) x las sueltas altas (y439)
+        int tyO = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
+        float hO = 0.058 * PES_NAT_CUT * (tyO == 2 ? 1.45 : 1.0) * 1.7 * max(clamp(IniParams.Load(int2(439, 0)).y, 1.0, 3.0), 1.8) * (IniParams.Load(int2(432, 0)).w > 0.99 ? 1.0 : 2.0) + 0.02;
+        [branch] if (PESOutScreen(ins.xy + float2(csR * root.x + snR * root.y, -snR * root.x + csR * root.y), hO, hO)) {
+          o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+          return;
+        }
+      }
       // (11/11 o, Agustin: "que no todas tengan las puntas iguales", "en las partes pintadas de la cancha es mas normal que este cortada y que la
       // punta si sea mas recta") tipo de punta por hoja con el MISMO azar que le llega al PS (frac(v8.z * 32) = frac(pesHv * 37.1 + 0.13) x 0.999,
       // pesHv de las hojas del mod, ver abajo): cortada recta, cortada en diagonal, desgarrada (cuchilla gastada: el centro queda en pico o en
@@ -891,12 +912,32 @@ void main(
     // al acercar la camara (rampa y294 .. z294 px/m). w432 = 1: el natural mide w296 a TODA distancia (0 = como antes)
     float pesEqH = IniParams.Load(int2(407, 0)).x < 0.5 ? saturate(IniParams.Load(int2(432, 0)).w) : 0.0;
     pesTallE = lerp(pesTallE, cb5[10].y > 0.05 ? cb5[10].y : 1.0, pesEqH);
+    // (23/12 noche, Agustin: "en la camara de gameplay original no se ve ningun pasto 3d") y885 ALTO MINIMO EN PANTALLA: en la camara de juego la
+    // hoja del natural (46 mm) mide 1.5 px y no se lee. Por debajo de y885 px crece hasta ese alto, como mucho z885 veces (misma cuenta que
+    // el CS, gPad[7]). De cerca y a media distancia ya mide mas: no cambia nada. 0 = como antes
+    { float4 P885 = IniParams.Load(int2(885, 0));
+      if (P885.y > 0.01 && pesEqH > 0.5 && !pesBlade) {
+        int ty88 = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
+        float h88 = 0.058 * PES_NAT_CUT * (ty88 == 2 ? 1.45 : (ty88 == 0 ? 0.9 : 1.0)) * max(pesPx, 1.0);
+        pesTallE *= clamp(P885.y / max(h88, 0.01), 1.0, clamp(P885.z, 1.0, 3.0));
+      } }
     v0.y = pesVin.y * pesTallE * k;
     pesExtW = float3(pesExtRoot.x, v0.y, pesExtRoot.y);
     // descarte por pantalla: centro de la parcela con margen del tamano de la parcela
     float rad = 0.5 * pesExtScale + 0.15;
     float px = abs(cb2[4].x) * rad + abs(cb2[4].z) * rad, py = abs(cb2[5].y) * rad + abs(cb2[5].z) * rad;
     if (cc.w < -rad || cc.x < -cc.w - px || cc.x > cc.w + px || cc.y < -cc.w - py || cc.y > cc.w + py || k < 0.01) pesKill = true;
+    // (24/12 u0pb22) y cada tarjeta por su raiz (las hojas 3D ya salieron arriba): antes las anuladas corrian el VS entero. Alto maximo como la DLL
+    // (cull[57]); el pasto alto (artificial o sin w432) con mas margen, y de lejos el ensanche minimo en pixeles
+    if (pesCard >= 0 && !pesBlade && !pesKill) {
+      int tyO = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
+      float hO = (pesNatV0 && pesEqH > 0.99) ? 0.058 * PES_NAT_CUT * (tyO == 2 ? 1.45 : 1.0) * 1.7 * clamp(IniParams.Load(int2(885, 0)).z, 1.3, 3.0) + 0.02 : 0.60;
+      if (PESOutScreen(pesCardRoot, hO, hO + 0.06 + 6.0 / max(pesPx, 8.0))) pesKill = true;
+    }
+    [branch] if (pesKill) {
+      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+      return;
+    }
   }
   // (25/10) x63 lo escribe la DLL: 1 = en el cuadro anterior el mod NO emitio pasto (camara sin pasto del juego, pasada
   // secundaria, camara todavia sin leer...). Entonces el pasto del juego se queda como esta: antes se apagaba igual y la
@@ -1037,6 +1078,24 @@ void main(
     // ese giro: el lado de la mata que da al sol claro y el de atras en sombra, un manojo con volumen en vez de puntos sueltos
     float lnL = length(pesClumpLean);
     if (kM > 0.001 && lnL > 1e-4) pesYaw = frac(atan2(pesClumpLean.y, pesClumpLean.x) * 0.15915494 + 1.0);
+  }
+  // (24/12 u0pb22, Agustin: "en gameplay si se ve el pasto pero el antialiasing hace que se pierda mucho y un poco con puntos negros") w886
+  // MANOJOS DE LA CAMARA DE JUEGO. Medido en su foto de las 01:18: el 80-87 % del dibujo del pasto mide menos de 5 px (claro / oscuro hoja por
+  // hoja) y eso es lo que el antialiasing promedia hasta borrarlo. Aca se arma un relieve de manojos de ~9 px o mas (el tamano en metros
+  // sale de los px/m, entre dos escalas fijas a la cancha: no nada con la camara) iluminado de costado por el sol. Lo aplica 18afff.
+  // Viaja en v8.y: oclusion de la mata + 2 x escalon (0..64, 32 = neutro); sin manojos v8.y queda como antes
+  float pesManoQ = 0.0;
+  if (pesV3 && pesIsExt && pesCard >= 0 && !pesBlade && pesNatV0 && IniParams.Load(int2(886, 0)).w > 0.001 && pesPx < 150.0) {
+    float lM = log2(clamp(4.5 / max(pesPx, 4.0), 0.03, 1.2) / 0.03), l0 = floor(lM), fM = smoothstep(0.0, 1.0, lM - l0);
+    float2 sM = PESSunSky().xz; sM /= max(length(sM), 1e-3);
+    float mT = 0.0;
+    [unroll] for (int iM = 0; iM < 2; iM++) {
+      float cM = 0.03 * exp2(l0 + (float)iM);
+      float2 qM = pesCardRoot / cM + 17.3 * (l0 + (float)iM);
+      float hA = PESGnoise(qM), hB = PESGnoise(qM + sM * 0.8);
+      mT += (iM == 0 ? 1.0 - fM : fM) * (0.7 * (hA - 0.5) + 1.3 * (hA - hB));   // las matas altas mas claras + la cara que mira al sol
+    }
+    pesManoQ = 2.0 * floor(32.5 + 32.0 * clamp(mT * 1.3, -1.0, 1.0));
   }
   float pesLiveW = 0.0;   // (12/11 20:30) desgaste en vivo en la raiz (z443 lineas gastadas, w443 franjas que se borran)
   if (pesV3) {
@@ -1500,7 +1559,12 @@ void main(
     // (02/11 paso 4) ancho continuo: sin el multiplicador por nivel (cb5[10].z 1/1.6/2 x pesExtScale 1/2/4 = cintas de 3.8-9.6 cm a media distancia)
     float wid = pesIsExt ? pesWidB * pesWmul : 0.012 * max(FAR.x, 1.0) * max(FA2.y, 0.0) * pesFarK;   // (27/10 m) ancho por hoja (y328)
     // (25/10 c) ancho minimo en pixeles (cb5[10].x): una hoja de menos de ~1.4 px titila al mover la camara
-    if (pesIsExt && cb5[10].x > 0.0 && pesPx > 1.0) wid = max(wid, cb5[10].x / pesPx);
+    // (24/12, Agustin: "el pasto en gameplay sigue sin verse") y889: en la camara de juego (menos de 70 px/m) ese minimo es mayor, hasta 140 vuelve
+    // al de siempre. Misma cuenta que el CS (gPad[9].z). Una hoja de 1.3 px se pierde en el suavizado del juego
+    if (pesIsExt && cb5[10].x > 0.0 && pesPx > 1.0) {
+      float w889 = IniParams.Load(int2(889, 0)).y;
+      wid = max(wid, ((w889 > 0.5 && cb5[13].w < 0.5) ? lerp(clamp(w889, 1.0, 4.0), cb5[10].x, smoothstep(70.0, 140.0, pesPx)) : cb5[10].x) / pesPx);
+    }
     if (pesBlade) wid = 0.0;   // (11/11) hojas 3D: el ancho es el de la hoja (geometria), sin ensanche hacia la camara
     // (26/10 d) el ensanche se afina hacia la punta como la malla (antes era constante y anulaba el afinado: cintas)
     r6.xyz += camRight * ((pesUV1.x - 0.5) * wid * (pesIsExt ? (1.0 - 0.3 * saturate((0.995 - pesUV1.y) / 0.985)) : 1.0));
@@ -1946,7 +2010,7 @@ void main(
     if (pesPlanOff) o3.xyz *= kB;
     else o1.z = min(o1.z, kB);   // (12/11) con la sombra plana: la mas oscura de las dos (o1.z multiplica el color de la hoja en el PS)
   }
-  o8 = float4(pesWear.x * (pesWShort ? 0.6 : 1.0), pesIsExt ? pesClumpAO : 1.0, (min(floor(pesYaw * 32.0), 31.0) + frac(pesHv * 37.1 + 0.13) * 0.999) / 32.0, pesV3 ? 1.0 + pesBand + ((pesFl & 2) != 0 ? 8.0 : 0.0) + (pesBlade ? (pesNarV ? 48.0 : 16.0) : 0.0) : 0.0);   // z (27/10 h) valor al azar por hoja (antes pesH, el PS no lo leia); (04/11) z = (sector de 32 del giro + azar) / 32; w = 1 + banda del atlas (0 = sin v3) + 8 si se mezcla con el suelo (igual en todo el dibujo) + 16 hojas 3D (11/11)
+  o8 = float4(pesWear.x * (pesWShort ? 0.6 : 1.0), pesIsExt ? pesClumpAO + pesManoQ : 1.0, (min(floor(pesYaw * 32.0), 31.0) + frac(pesHv * 37.1 + 0.13) * 0.999) / 32.0, pesV3 ? 1.0 + pesBand + ((pesFl & 2) != 0 ? 8.0 : 0.0) + (pesBlade ? (pesNarV ? 48.0 : 16.0) : 0.0) : 0.0);   // z (27/10 h) valor al azar por hoja (antes pesH, el PS no lo leia); (04/11) z = (sector de 32 del giro + azar) / 32; w = 1 + banda del atlas (0 = sin v3) + 8 si se mezcla con el suelo (igual en todo el dibujo) + 16 hojas 3D (11/11)
   // (02/12 f) depuracion w107 = 6 "Reaccion": rojo = cuanto aplastan la pelota / el rastro / las pisadas, verde = inclinacion de la hoja
   if ((int)(IniParams.Load(int2(107, 0)).w + 0.5) == 6) o8.xy = float2(saturate(pesSinkF), saturate(length(pesBend) / max(pesYY, 0.004)));
   if (pesKill) o0 = float4(0.0, 0.0, -2.0, 1.0);   // todos los vertices iguales: triangulos nulos, no se rasteriza

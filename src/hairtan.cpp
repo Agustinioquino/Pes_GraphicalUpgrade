@@ -114,6 +114,7 @@ ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount) {
 }
 
 // (15/12 q6o44g) el dibujo actual es pelo de un modelo con hebras reales? (misma regla que HairStrandModelCB, sin registrar texturas nuevas)
+std::atomic<unsigned long long> g_hairGeoPelos{0}, g_hairGeoDibujos{0}, g_hairGeoCeros{0};
 bool HairStrandIsModel(ID3D11DeviceContext* c, UINT idxCount) {
     return HairStrandModelCB(c, idxCount) == s_flagCB[1] && s_flagCB[1] != nullptr;
 }
@@ -160,6 +161,7 @@ void HairStrandPresent() {
         for (int i = 0; i < kGeoQ; i++) if (s_geoQ[i] && s_geoQSt[i] == 2) {
             D3D11_QUERY_DATA_PIPELINE_STATISTICS st{};
             if (g_dev.imm->GetData(s_geoQ[i], &st, sizeof(st), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK) {
+                g_hairGeoPelos += st.GSPrimitives / 2; g_hairGeoDibujos++; if (st.IAPrimitives > 0 && st.GSPrimitives == 0) g_hairGeoCeros++;
                 s_geoIn += st.IAPrimitives; s_geoGsTri += st.GSPrimitives; s_geoRasTri += st.CPrimitives; s_geoPix += st.PSInvocations; s_geoQRead++;
                 s_geoQSt[i] = 0;
             }

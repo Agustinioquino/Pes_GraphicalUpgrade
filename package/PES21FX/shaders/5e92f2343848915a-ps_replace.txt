@@ -497,5 +497,7 @@ void main(
       if (kFar > 0.001) { float3 cg = o0.xyz; float sp = o2.y; PESFarTurf(cg, sp, pesV, v9.xz, pxm, kFar * saturate(Q61.y) * (1.0 - pesLine), Q61.z, Q61.w); o0.xyz = cg; o2.y = sp; }
     }
   }
+  { int d107 = (int)(IniParams.Load(int2(107,0)).w + 0.5);   // (23/12 noche) vistas del pasto 9 / 10 / 12: marron = suelo sin ninguna hoja encima
+    if (d107 == 9 || d107 == 10 || d107 == 12) o0.xyz = float3(0.16, 0.09, 0.05); }
   return;
 }

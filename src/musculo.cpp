@@ -48,7 +48,9 @@
 #include <vector>
 #include <imgui.h>
 #include "musculo_ui.h"
+#include "piernadin.h"   // (23/12 vcc50i) esfuerzo por pierna como el visor (solo cuentas)
 
+extern std::atomic<unsigned> g_camSeq; extern std::atomic<float> g_camPV[16]; extern std::atomic<double> g_camT;   // config.cpp CamaraFrame (espacio global)
 extern std::atomic<float> g_clkCompZ;   // config.cpp (espacio global): z de m_timeParam de SysCB = reloj de la repeticion (pasos de 1.618 por segundo)
 namespace fx {
 
@@ -578,13 +580,14 @@ static float s_slotTv[kCharSlots] = {};   // (26/10) variante de los personajes 
 // (20/12 tc7k1c, Agustin: "hay muchos problemas de las piernas crea una vista de debug especifica para el modo editar") reloj que usaron los
 // musculos en el ultimo cuadro (para la prueba Debug de piernas): 0 reloj real (sin reloj del juego), 1 partido, 2 repeticion (esqueleto movido),
 // 3 cuadro a mano, 4 quieto (x del reloj quieta y esqueleto sin moverse: todo congelado), 5 repeticion para atras
-static int s_clkMode = -1; static float s_clkDt = 0.0f, s_clkZRate = 1.0f;
+static int s_clkMode = -1; static float s_clkDt = 0.0f, s_clkZRate = 1.0f, s_pdDt = 0.0f, s_pdFr = 1.0f;   // s_pdDt = el mismo tiempo con tope 0.25 s (LegDin); s_pdFr = freno medio del rebote
 float MuscleClkRate() { return s_clkMode == 5 ? -s_clkZRate : s_clkMode == 2 ? s_clkZRate : 1.0f; }   // (22/12 q6o44g) ritmo de la repeticion con signo, para el pelo (hairsim.cpp)
 static void LegMoments(float dt);   // (08/11) apoyo / empuje / frenada / patada / salto / caida por pierna (mas abajo)
 static void LegSprings(float dt);   // (20/12) rebote de la pierna (mas abajo)
+static void LegDin(float dt);       // (23/12 vcc50i) esfuerzo por pierna como el visor, solo jugadores en pantalla (mas abajo)
 static void UpdateDynamics() {
     const double t = Now();
-    static double tPrev = 0; float dt = tPrev > 0 ? (float)std::clamp(t - tPrev, 0.0, 0.1) : 0.0f; tPrev = t;
+    static double tPrev = 0; float dt = tPrev > 0 ? (float)std::clamp(t - tPrev, 0.0, 0.1) : 0.0f; const float dtL = tPrev > 0 ? (float)std::clamp(t - tPrev, 0.0, 0.25) : 0.0f; tPrev = t; s_pdDt = dtL;
     // (14/11 0kygek, Agustin: "las deformaciones de musculo al estar muy cerca a veces se rompen o vibran") en partido manda el reloj del
     // juego, como los gestos (exprbones.cpp AnimT) y las arrugas (expr.cpp WrClock): con el reloj real, en la repeticion lenta o en pausa
     // la velocidad salia de posiciones que avanzan a saltos (cuadro igual / cuadro que salta) y la contraccion y la respiracion latian
@@ -605,7 +608,7 @@ static void UpdateDynamics() {
         if (fabs(z - zLast) > 0.5) { const double el = t - zT, secs = fabs(z - zLast) / 1.618034;
             if (el > 0.05 && el < 10.0 && secs < 4.0) zRate += ((float)std::clamp(secs / el, 0.05, 2.0) - zRate) * 0.5f;
             zDir = z > zLast ? 1 : -1; zLast = z; zT = t; }
-        if (dG > 1e-5) { dt = (float)std::clamp(dG, 0.0, 0.1); s_clkMode = 1; }   // partido corriendo
+        if (dG > 1e-5) { dt = (float)std::clamp(dG, 0.0, 0.1); s_pdDt = (float)std::clamp(dG, 0.0, 0.25); s_clkMode = 1; }   // partido corriendo
         else {
             bool moved = false;
             static float lastTh[kCharSlots][3];
@@ -616,6 +619,7 @@ static void UpdateDynamics() {
             // el visor (index.html rebote: "pausa, cuadro a mano o vuelta del clip"), la posicion nueva se toma sin aceleracion
             const bool manual = moved && (t - zT) > (std::max)(1.5, 1.5 / (double)zRate);
             dt = !moved ? 0.0f : manual ? (1.0f / 30.0f) : (float)std::clamp(dt * zRate, 0.0f, 0.1f);
+            s_pdDt = !moved ? 0.0f : manual ? dt : (float)std::clamp(dtL * zRate, 0.0f, 0.25f);
             s_dynRev = moved && (zDir < 0 || manual);
             s_clkMode = !moved ? 4 : manual ? 3 : zDir < 0 ? 5 : 2; s_clkZRate = zRate;
         }
@@ -649,6 +653,7 @@ static void UpdateDynamics() {
     }
     LegMoments(dt);
     LegSprings(dt);
+    LegDin(dt);
     for (int i = 0; i < kDynFb; i++) {   // sin personaje conocido: respiracion tranquila
         DynState& d = s_dyn[kCharSlots + i];
         d.ex = 0.0f; d.breath = kb * 0.0025f * sinf(6.2831853f * 0.22f * s_dynT + 1.7f * (float)i);
@@ -771,7 +776,25 @@ ID3D11ShaderResourceView* MuscleClothSRV() { return s_mzSRV.load(std::memory_ord
 // (20/12 vcc50i b, como el visor) [1 + 5 kCharSlots + 24 n + 12 lado + k] = rebote de la pierna (LegSprings): corrimiento de la masa k
 // (los 12 musculos del visor, kMasas) en el espacio de REPOSO de su hueso (muslo o pierna), metros; w = 1 si vale. El shader
 // (pes_limbs.hlsli PesLegSpring) lo reparte por los vientres de los musculos y lo gira con la matriz del hueso. Tabla de este largo = la trae.
-static const int kEffRows = 1 + 29 * kCharSlots;
+// (23/12 vcc50i) ESFUERZO POR PIERNA COMO EL VISOR (fila 878, LegDin): detras de todo lo anterior (kEffOld filas, sin cambios: el shader
+// de hoy sigue leyendo lo suyo) va [kEffOld] = (16 musculos, kPdLeg filas por pierna, 1 = hay datos, 0) y por personaje n (mismo orden)
+// y lado, desde kEffOld + 1 + 2 kPdLeg n + kPdLeg lado: filas 0..3 empuje de los 16 musculos (ya con acompanamiento, curva, largo y la
+// fila 759, como el visor), 4..7 corrimiento del vientre de cada uno, 8..10 capa profunda (11) y en la w de la fila 10 el peso 0..1 con
+// que entra / sale el personaje, 11 tension de los tendones (cuadriceps, isquios, gemelos, canilla), 12 = (esfuerzo de la pierna,
+// reposo, parte del peso que carga, 1 = vale), 13..28 carne de cada musculo: vaiven + golpe de la pisada en el espacio de REPOSO de
+// su hueso (m) y en w lo que va a lo largo del hueso. Lo lee el shader de los 16 musculos (paquete aparte); el de hoy no lo mira.
+static const int kEffOld = 1 + 29 * kCharSlots, kPdLeg = 29;
+static const int kEffRows = kEffOld + 1 + 2 * kPdLeg * kCharSlots;
+struct PdSlot {
+    pdin::St st; pdin::Out out; pdin::Post post[2]; float carne[2][pdin::NM][4];
+    float w, px;                 // peso con que entra / sale (0..1) y alto en pantalla (px a 1080)
+    bool sel, run, calc;         // elegido en este cuadro, estado andando, ya tiene un resultado
+    unsigned seq; float acc;     // ultima medida del esqueleto usada y tiempo juntado desde entonces
+    float pPrev[3], vW[3], aW[3]; unsigned char pOk;   // personaje en el mundo: lugar anterior, velocidad y aceleracion
+};
+static PdSlot s_pd[kCharSlots];
+static int s_pdN = 0, s_pdSkip = 0; static bool s_pdCam = false, s_pdWas = false; static float s_pdMs = 0.0f;
+static bool PdOn() { return kParamCount > 878 && g_cfg.live[878][0] > 0.5f; }
 // (20/12 b) las 12 masas del visor (tools/fox/piernas/visor_web/index.html MASAS / VECINOS), en el orden de los 12 musculos de
 // pesos_musculo.py MUSCULOS: hueso (0 muslo, 1 pierna), lugar a lo largo (0 cadera / rodilla .. 1 rodilla / tobillo), corrimiento afuera y
 // adelante (m), frecuencia propia (Hz), amortiguacion, grupo de tension (0 cuadriceps, 1 isquios, 2 pantorrilla, 3 canilla, 4 aductores)
@@ -813,7 +836,7 @@ static void EffortPresent() {
     }
     if (!s_effBuf) return;
     static float d[kEffRows][4]; memset(d, 0, sizeof d);
-    int n = 0; float mx = 0.0f, sum = 0.0f;
+    int n = 0; float mx = 0.0f, sum = 0.0f; bool pdAny = false;
     if (s_dynOn) {
         for (int i = 0; i < kCharSlots && n < kCharSlots; i++) {
             const DynState& ds = s_dyn[i];
@@ -828,18 +851,33 @@ static void EffortPresent() {
                 float* o = d[1 + 5 * kCharSlots + 24 * n + 12 * sd + g]; o[0] = t1[0]; o[1] = t1[1]; o[2] = t1[2]; o[3] = 1.0f;
                 s_jigMax = (std::max)(s_jigMax, sqrtf(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]));
             }
+            if (const PdSlot& pd = s_pd[i]; pd.run && pd.calc && pd.w > 0.0f) {   // (23/12) los 16 musculos de cada pierna (ver kEffOld)
+                for (int sd = 0; sd < 2; sd++) {
+                    if (!pd.st.leg[sd].ok) continue;
+                    float (*o)[4] = d + kEffOld + 1 + 2 * kPdLeg * n + kPdLeg * sd; const pdin::Post& P = pd.post[sd];
+                    for (int k = 0; k < pdin::NM; k++) { o[k / 4][k % 4] = P.mus[k]; o[4 + k / 4][k % 4] = P.gra[k]; }
+                    for (int k = 0; k < pdin::NPRO; k++) o[8 + k / 4][k % 4] = P.pro[k];
+                    o[10][3] = pd.w; memcpy(o[11], P.ten, 16);
+                    o[12][0] = pd.out.ef[sd]; o[12][1] = pd.out.reposo[sd]; o[12][2] = pd.out.ap[sd]; o[12][3] = 1.0f;
+                    for (int k = 0; k < pdin::NM; k++) { const bool sh = pdin::kMasa[k].hu != 0; float t0[3], t1[3];
+                        QRotInv(sh ? ds.shQ[sd] : ds.thQ[sd], pd.carne[sd][k], t0); QRot(sh ? ds.shRq[sd] : ds.thRq[sd], t0, t1);
+                        float* c = o[13 + k]; c[0] = t1[0] * pd.w; c[1] = t1[1] * pd.w; c[2] = t1[2] * pd.w; c[3] = pd.carne[sd][k][3] * pd.w; }
+                    pdAny = true;
+                }
+            }
             float* e = d[1 + n++]; e[0] = ds.pos[0]; e[1] = ds.pos[1]; e[2] = ds.pos[2]; e[3] = std::clamp(ds.ex, 0.0f, 1.0f);
             mx = (std::max)(mx, e[3]); sum += e[3];
         }
     }
     d[0][0] = (float)n; d[0][1] = n > 0 ? 1.0f : 0.0f; d[0][2] = n > 0 ? 1.0f : 0.0f; d[0][3] = n > 0 ? 1.0f : 0.0f;
+    d[kEffOld][0] = (float)pdin::NM; d[kEffOld][1] = (float)kPdLeg; d[kEffOld][2] = pdAny ? 1.0f : 0.0f;
     if (s_effSent && !memcmp(d, s_effData, sizeof d)) return;
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(imm->Map(s_effBuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return;
     memcpy(m.pData, d, sizeof d); imm->Unmap(s_effBuf, 0);
     memcpy(s_effData, d, sizeof d); s_effSent = true;
     const double t = Now();
-    if (n > 0 && t > s_effLog) { s_effLog = t + 30.0; Log("venas por esfuerzo (30 s): %d personajes, agitacion media %.0f %%, maxima %.0f %%; rebote de pierna maximo %.1f mm", n, 100.0f * sum / n, 100.0f * mx, 1000.0f * s_jigMax); s_jigMax = 0.0f; }
+    if (n > 0 && t > s_effLog) { s_effLog = t + 30.0; Log("venas por esfuerzo (30 s): %d personajes, agitacion media %.0f %%, maxima %.0f %%; rebote de pierna maximo %.1f mm, freno por juego lento %.2f (1 = entero)%s", n, 100.0f * sum / n, 100.0f * mx, 1000.0f * s_jigMax, s_pdFr, kParamCount > 884 && g_cfg.live[884][1] > 0.5f ? " APAGADO (y884)" : ""); s_jigMax = 0.0f; }
 }
 // las zonas de un juego de factores desde la fila "base" (cabecera) de la tabla; devuelve cuantas. (26/10) z de la cabecera = variante
 // del torso de ese juego (cloth_sim: pesTorsoField, la tela con la misma forma grande que la piel)
@@ -1203,6 +1241,7 @@ static void LegMoments(float dt) {
 // Reloj: el de UpdateDynamics (partido / repeticion al ritmo de la z). Repeticion para atras o cuadro a mano (s_dynRev): la pose nueva sin
 // aceleracion y el resorte se apaga suave, como el visor con dtA <= 0. Sin medida nueva del esqueleto no avanza (junta el tiempo).
 static void LegSprings(float dt) {
+    if (PdOn()) return;   // (23/12) con la fila 878 el rebote lo hace LegDin (16 masas, solo jugadores en pantalla)
     for (int i = 0; i < kCharSlots; i++) {
         DynState& d = s_dyn[i];
         const bool alive = s_slotAlive[i] && d.posOk;
@@ -1275,6 +1314,128 @@ static void LegSprings(float dt) {
             }
         }
     }
+}
+// (23/12 vcc50i, Agustin: "el calculo de esfuerzo deberia tener rendimiento es decir que solo se calculen los jugadores en pantalla ... y
+// deberia considerar por pierna como hace el visor", "en reposo deberia tenerlo en cuenta", "tenemos que usar el mod con los musculos de
+// ahora", "este apagado y encendido tiene que ser rapido casi sin que se note") ESFUERZO POR PIERNA COMO EL VISOR, fila 878:
+//   x 1 = prendido (0 = lo de antes: LegPoseAct + LegSprings, para comparar en vivo)
+//   y 1 = solo los jugadores que se ven en pantalla (0 = todos)
+//   z alto minimo del jugador en pantalla, en px a 1080 (0 = 50); sale recien con el 80 % (sin parpadeo en el borde)
+//   w tope de jugadores a la vez (0 = sin tope); quedan los mas grandes en pantalla
+// Cuentas: piernadin.h (la dinamica() del visor en tiempo real: peso repartido por pie, momentos de cadera / rodilla / tobillo de cada
+// pierna, 16 musculos, largo, reposo, 16 masas de carne y golpe de la pisada), probadas contra el visor en tools/pruebas/esfuerzo.
+// Quien: los pies y la cabeza del personaje (su nodo y 1.85 m arriba) con la matriz de la camara del cuadro (g_camPV); entra si se ve
+// (con margen) y mide z px o mas. Camara sin leer (mas de 0.5 s) = todos. El que entra arranca en el acto: el primer paso no usa
+// aceleraciones (peso parado), y su peso sube 0 -> 1 en 0.15 s (y baja igual al salir), asi no hay salto. El que no esta elegido no se
+// calcula: queda con la tension barata de LegMoments y sin rebote.
+// Para el shader de hoy: los 3 grupos salen de los 16 musculos (el mayor de cada grupo) y las 12 masas viejas de las 12 primeras nuevas
+// (mismo orden), con el tope viejo de 11 mm. Los 16 enteros van en las filas nuevas de la tabla (EffortPresent).
+static bool PdCamRead(float M[16]) {
+    for (int tries = 0; tries < 3; tries++) { const unsigned a = g_camSeq.load(std::memory_order_acquire); if (a & 1u) continue;
+        for (int i = 0; i < 16; i++) M[i] = g_camPV[i].load(std::memory_order_relaxed);
+        if (g_camSeq.load(std::memory_order_acquire) == a) return a != 0 && Now() - g_camT.load(std::memory_order_relaxed) < 0.5; }
+    return false;
+}
+static bool PdScreen(const float* M, const float* pos, float& px) {
+    const float hd[3] = { pos[0], pos[1] + 1.85f, pos[2] }; float c[2][3];
+    for (int k = 0; k < 2; k++) { const float* w = k ? hd : pos;
+        c[k][0] = M[0] * w[0] + M[1] * w[1] + M[2] * w[2] + M[3]; c[k][1] = M[4] * w[0] + M[5] * w[1] + M[6] * w[2] + M[7]; c[k][2] = M[12] * w[0] + M[13] * w[1] + M[14] * w[2] + M[15]; }
+    const bool f0 = c[0][2] > 0.05f, f1 = c[1][2] > 0.05f;
+    if (!f0 && !f1) { px = 0.0f; return false; }              // detras de la camara
+    if (!f0 || !f1) { px = 4000.0f; return true; }            // cruza el plano de la camara: esta encima
+    const float x0 = c[0][0] / c[0][2], y0 = c[0][1] / c[0][2], x1 = c[1][0] / c[1][2], y1 = c[1][1] / c[1][2];
+    px = fabsf(y1 - y0) * 540.0f;
+    const float my = 1.15f, mx = 1.15f + 0.30f * fabsf(y1 - y0);   // margen: el cuerpo es ancho y las piernas se abren
+    return (std::min)(x0, x1) <= mx && (std::max)(x0, x1) >= -mx && (std::min)(y0, y1) <= my && (std::max)(y0, y1) >= -my;
+}
+// piel de un hueso desde lo que mide DynAdd: p_ahora = R p_reposo + T, R = giro(q_ahora) giro(q_reposo)^-1, T = t_ahora - R t_reposo
+static void PdXf(const float* q, const float* rq, const float* t, const float* rt, pdin::M34& M) {
+    for (int j = 0; j < 3; j++) { float e[3] = { 0, 0, 0 }, a[3], b[3]; e[j] = 1.0f; QRotInv(rq, e, a); QRot(q, a, b); M.m[j] = b[0]; M.m[4 + j] = b[1]; M.m[8 + j] = b[2]; }
+    for (int r = 0; r < 3; r++) M.m[4 * r + 3] = t[r] - (M.m[4 * r] * rt[0] + M.m[4 * r + 1] * rt[1] + M.m[4 * r + 2] * rt[2]);
+}
+static void LegDin(float) {
+    const float dt = s_pdDt;   // (24/12) tope 0.25 s: con el juego a menos de 10 imagenes por segundo el de 0.1 perdia tiempo
+    if (!PdOn()) {
+        if (s_pdWas) { for (PdSlot& p : s_pd) { p.w = 0.0f; p.run = p.sel = p.calc = false; } s_pdWas = false; s_pdN = s_pdSkip = 0;
+            for (DynState& d : s_dyn) { d.jOk[0] = d.jOk[1] = 0; memset(d.jJ, 0, sizeof d.jJ); } }   // LegSprings arranca de cero
+        return; }
+    s_pdWas = true;
+    const double t0 = Now();
+    static double tPrev = 0; const float dtR = tPrev > 0 ? (float)std::clamp(t0 - tPrev, 0.0, 0.1) : 0.0f; tPrev = t0;
+    const float* R = g_cfg.live[878];
+    const float pxOn = R[2] > 0.5f ? std::clamp(R[2], 10.0f, 1000.0f) : 50.0f; const int cap = R[3] > 0.5f ? (int)(R[3] + 0.5f) : kCharSlots;
+    float M[16]; const bool cam = R[1] > 0.5f && PdCamRead(M); s_pdCam = cam;
+    static float px[kCharSlots]; static bool want[kCharSlots], alive[kCharSlots]; int nw = 0;
+    for (int i = 0; i < kCharSlots; i++) {
+        const DynState& d = s_dyn[i]; PdSlot& p = s_pd[i];
+        alive[i] = s_slotAlive[i] && d.posOk && ((d.thOk[0] && d.shOk[0]) || (d.thOk[1] && d.shOk[1]));
+        px[i] = 0.0f; want[i] = false;
+        if (!alive[i]) continue;
+        if (!cam) { want[i] = true; px[i] = 1000.0f; }   // sin camara o con "todos": todos
+        else { float h = 0.0f; const bool vis = PdScreen(M, d.pos, h); px[i] = h; want[i] = vis && h >= (p.sel ? 0.8f * pxOn : pxOn); }
+        if (want[i]) nw++;
+    }
+    while (nw > cap) { int lo = -1; for (int i = 0; i < kCharSlots; i++) if (want[i] && (lo < 0 || px[i] < px[lo])) lo = i; if (lo < 0) break; want[lo] = false; nw--; }
+    const float* G = g_cfg.live[759]; float gan[4]; for (int c = 0; c < 4; c++) gan[c] = G[c] > 0.0f ? (std::min)(G[c], 2.0f) : 1.0f;
+    int nc = 0, ns = 0, nfr = 0; float sfr = 0.0f;
+    for (int i = 0; i < kCharSlots; i++) {
+        DynState& d = s_dyn[i]; PdSlot& p = s_pd[i];
+        if (!alive[i]) { p.w = 0.0f; p.run = p.sel = p.calc = false; p.pOk = 0; continue; }
+        p.sel = want[i]; p.px = px[i];
+        p.w = std::clamp(p.w + (p.sel ? dtR : -dtR) / 0.15f, 0.0f, 1.0f);
+        if (!p.sel && p.w <= 0.0f) { p.run = p.calc = false; ns++; }
+        else {
+            if (!p.run) { pdin::Reset(p.st); memset(&p.out, 0, sizeof p.out); memset(p.post, 0, sizeof p.post); memset(p.carne, 0, sizeof p.carne);
+                p.run = true; p.calc = false; p.seq = 0xffffffffu; p.acc = 0.0f; p.pOk = 0; }
+            nc++;
+            if (dt > 0.0f) {
+                // el personaje en el mundo (su nodo): velocidad y aceleracion, sin cortes ni la repeticion para atras
+                if (p.pOk && !s_dynRev) { float v[3], v2 = 0.0f; for (int c = 0; c < 3; c++) { v[c] = (d.pos[c] - p.pPrev[c]) / dt; v2 += v[c] * v[c]; }
+                    if (v2 < 15.0f * 15.0f) { const float k = 1.0f - expf(-dt / 0.06f);
+                        for (int c = 0; c < 3; c++) { const float a = p.pOk >= 2 ? std::clamp((v[c] - p.vW[c]) / dt, -30.0f, 30.0f) : 0.0f; p.aW[c] += (a - p.aW[c]) * k; p.vW[c] = v[c]; }
+                        p.pOk = 2; }
+                    else { memset(p.vW, 0, sizeof p.vW); memset(p.aW, 0, sizeof p.aW); p.pOk = 1; } }
+                else { memset(p.vW, 0, sizeof p.vW); memset(p.aW, 0, sizeof p.aW); p.pOk = 1; }
+                memcpy(p.pPrev, d.pos, sizeof p.pPrev);
+                p.acc += dt;
+                const unsigned seq = d.thSeq[0] + 7u * d.shSeq[0] + 31u * d.thSeq[1] + 217u * d.shSeq[1];
+                if (seq == p.seq) { if (p.acc > 0.6f) p.run = p.calc = false; }   // el esqueleto dejo de medirse: de cero cuando vuelva
+                else {
+                    p.seq = seq; const float h = (std::min)(p.acc, 0.25f); p.acc = 0.0f;
+                    pdin::In in{};
+                    for (int sd = 0; sd < 2; sd++) {
+                        bool ok = d.thOk[sd] && d.shOk[sd];
+                        if (ok) { float l2 = 0.0f; for (int c = 0; c < 3; c++) l2 += (d.shP[sd][c] - d.thP[sd][c]) * (d.shP[sd][c] - d.thP[sd][c]); ok = l2 > 0.25f * 0.25f && l2 < 0.75f * 0.75f; }   // muslo de 25 a 75 cm
+                        in.ok[sd] = ok;
+                        if (ok) { PdXf(d.thQ[sd], d.thRq[sd], d.thP[sd], d.thRt[sd], in.th[sd]); PdXf(d.shQ[sd], d.shRq[sd], d.shP[sd], d.shRt[sd], in.sh[sd]); }
+                    }
+                    in.nodeY = d.pos[1]; in.sinFreno = kParamCount > 884 && g_cfg.live[884][1] > 0.5f;
+                    if (void* node = s_slotInfo[i].node) {   // al espacio del modelo (los ejes del nodo en el mundo)
+                        for (int c = 0; c < 3; c++) { float u[3] = { 0, 0, 0 }, e[3]; u[c] = 1.0f;
+                            if (!CharNodeToWorld(node, u, e, false)) continue;
+                            const float n2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; if (!(n2 > 0.25f && n2 < 4.0f)) continue;
+                            in.aChar[c] = (p.aW[0] * e[0] + p.aW[1] * e[1] + p.aW[2] * e[2]) / n2; in.vChar[c] = (p.vW[0] * e[0] + p.vW[1] * e[1] + p.vW[2] * e[2]) / n2; } }
+                    pdin::Step(p.st, in, h, s_dynRev, p.out); p.calc = in.ok[0] || in.ok[1];
+                    for (int sd = 0; sd < 2; sd++) if (in.ok[sd]) { sfr += p.out.fr[sd]; nfr++; }
+                    for (int sd = 0; sd < 2; sd++) { if (!in.ok[sd]) continue;
+                        pdin::PostProc(p.out.act[sd], p.out.lar[sd], gan, 1.0f, p.post[sd]);
+                        for (int k = 0; k < pdin::NM; k++) pdin::Carne(p.out.jig[sd][k], p.out.jgo[sd][k], p.out.eje[sd][k], 1.0f, 1.0f, p.carne[sd][k]); }
+                }
+            }
+        }
+        // a lo que lee el shader de hoy
+        for (int sd = 0; sd < 2; sd++) {
+            if (!p.run || !p.calc || !p.st.leg[sd].ok) { d.jOk[sd] = 0; memset(d.jJ[sd], 0, sizeof d.jJ[sd]); continue; }   // queda la tension de LegMoments
+            const float* a = p.out.act[sd];
+            const float g3[3] = { (std::min)(1.0f, (std::max)({ a[0], a[1], a[2] })), (std::min)(1.0f, (std::max)(a[4], a[5])), (std::min)(1.0f, (std::max)({ a[6], a[7], a[8] })) };
+            for (int g = 0; g < 3; g++) d.act[sd][g] += (g3[g] - d.act[sd][g]) * p.w;
+            for (int k = 0; k < 12; k++) { const float* c = p.carne[sd][k]; const float n = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]), s = (n > 0.011f ? 0.011f / n : 1.0f) * p.w;
+                for (int q = 0; q < 3; q++) d.jJ[sd][k][q] = c[q] * s; }
+            d.jOk[sd] = 1;
+        }
+    }
+    s_pdN = nc; s_pdSkip = ns; if (nfr) s_pdFr = sfr / (float)nfr;
+    s_pdMs += ((float)((Now() - t0) * 1000.0) - s_pdMs) * 0.05f;
 }
 static int s_iArm = -2, s_iFore = -1, s_iThigh = -1, s_iKnee = -1, s_iPect = -1;
 static void DynFindClasses() {
@@ -1869,6 +2030,11 @@ std::string MuscleLegDebugText() {
         s_clkMode >= 0 && s_clkMode <= 5 ? kClk[s_clkMode] : "(todavia no corrio)", s_clkDt, s_clkZRate, g_cfg.live[157][0], g_cfg.live[157][3], s_dynT); o += b;
     int alive = 0; for (int i = 0; i < kCharSlots; i++) if (s_slotAlive[i]) alive++;
     snprintf(b, sizeof b, "  personajes reconocidos %d (los que no: esqueletos sin personaje, sin rebote ni tension por jugador)\r\n", alive); o += b;
+    if (PdOn()) { const float* R = g_cfg.live[878];
+        snprintf(b, sizeof b, "  ESFUERZO POR PIERNA (fila 878 prendida): calculados %d, sin calcular (fuera de pantalla o chicos) %d | %s | alto minimo %.0f px, tope %s | costo %.3f ms por cuadro\r\n",
+            s_pdN, s_pdSkip, R[1] <= 0.5f ? "se calculan todos (y878 = 0)" : s_pdCam ? "solo los de pantalla" : "CAMARA SIN LEER: se calculan todos", R[2] > 0.5f ? R[2] : 50.0f,
+            R[3] > 0.5f ? "puesto" : "sin tope", s_pdMs); o += b; }
+    else o += "  esfuerzo por pierna como el visor APAGADO (x878 = 0): tension por pose y rebote de 12 masas de antes, todos los personajes\r\n";
     int shown = 0;
     for (int i = 0; i < kCharSlots + kDynFb && shown < 4; i++) {
         const DynState& d = s_dyn[i];
@@ -1884,6 +2050,14 @@ std::string MuscleLegDebugText() {
             snprintf(b, sizeof b, "    pierna %s: medida %s / %s, rodilla %.2f (velocidad %.2f), tension cuadriceps %.2f isquios %.2f gemelo %.2f, rebote %s, mayor corrimiento %.2f mm (%s)\r\n",
                 sd == 0 ? "izquierda" : "derecha", d.thOk[sd] ? "muslo si" : "muslo NO", d.shOk[sd] ? "pierna si" : "pierna NO", d.kf[sd], d.kv[sd], d.act[sd][0], d.act[sd][1], d.act[sd][2],
                 d.jOk[sd] ? "corriendo" : "sin arrancar", mx * 1000.0f, km >= 0 ? kMn[km] : "-"); o += b;
+            if (i < kCharSlots && PdOn()) { const PdSlot& p = s_pd[i];
+                if (!p.run || !p.calc || !p.st.leg[sd].ok) snprintf(b, sizeof b, "      por pierna: SIN CALCULAR (%s, alto en pantalla %.0f px, peso %.2f)\r\n", p.sel ? "elegido, esperando la primera medida" : "no elegido", p.px, p.w);
+                else { const float* a = p.out.act[sd]; float am = 0.0f; int ak = 0; for (int k = 0; k < pdin::NM; k++) if (a[k] > am) { am = a[k]; ak = k; }
+                    static const char* kM16[pdin::NM] = { "vasto interno", "vasto externo", "recto anterior", "sartorio", "biceps femoral", "semitendinoso", "gemelo interno", "gemelo externo",
+                        "soleo", "tibial anterior", "peroneos", "aductores", "gracil", "extensor de los dedos", "flexores de los dedos", "cintilla iliotibial" };
+                    snprintf(b, sizeof b, "      por pierna: esfuerzo %.2f, reposo %.2f, carga %.2f del peso, momentos cadera %.0f rodilla %.0f tobillo %.0f Nm, musculo mas tenso %s %.2f, alto en pantalla %.0f px, peso %.2f\r\n",
+                        p.out.ef[sd], p.out.reposo[sd], p.out.ap[sd], p.out.cad[sd], p.out.rod[sd], p.out.tob[sd], kM16[ak], am, p.px, p.w); }
+                o += b; }
         }
     }
     if (!shown) o += "  NINGUNA PIERNA MEDIDA: el rebote y la tension por grupo no tienen datos (las piernas quedan como en reposo)\r\n";

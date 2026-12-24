@@ -446,6 +446,13 @@ static void CasterFixLog() {
 // (Daylight Engine en tiempo real, sol libre) esa sombra quedaba con el sol de la carga: sombras del estadio corridas o que faltan.
 // Aca: cuando el sol del mod (fila 111, mundo) giro mas de 0.5 grados desde el ultimo dibujo se escribe S+0xa1 = 1 (como mucho una vez por
 // segundo: ExePatchPresent). Solo con el exe conocido y la memoria escribible. [Motor] sombra_estadio_sigue_sol = 0 lo apaga.
+// (24/12 tc7k1c) pedirla a mano una vez (rtestadio.cpp): si el partido ya estaba cargado, la geometria del estadio sale de ese dibujo
+bool StadiumShadowRedraw() {
+    HMODULE mod = GetModuleHandleW(nullptr); auto dos = (const IMAGE_DOS_HEADER*)mod; auto nt = (const IMAGE_NT_HEADERS64*)((const char*)mod + dos->e_lfanew); MEMORY_BASIC_INFORMATION mi{};
+    if ((uintptr_t)mod != 0x140000000ull || nt->FileHeader.TimeDateStamp != kExeStamp || !VirtualQuery((void*)0x143756950ull, &mi, sizeof mi) || mi.State != MEM_COMMIT || (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+    const uintptr_t S = *(uintptr_t*)0x143756950ull; if (S < 0x10000ull || !VirtualQuery((void*)(S + 0xa1), &mi, sizeof mi) || mi.State != MEM_COMMIT || !(mi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE))) return false;
+    *(volatile unsigned char*)(S + 0xa1) = 1; return true;
+}
 static void StadiumShadowPresent() {
     static int s_ok = -1; static float s_last[3] = { 0, 0, 0 }; static bool s_have = false; static int s_n = 0;
     if (!g_cfg.motorStadiumShadow || s_ok == 0) return;

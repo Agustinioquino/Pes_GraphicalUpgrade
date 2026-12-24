@@ -6,6 +6,8 @@ Todo lo que cambia vuelve a su valor al terminar (y a los 30 s si este programa 
   python control.py estado                 que ve el mod ahora (escena, cuadros, VRAM, errores)
   python control.py fotos lista.txt [dir]  una foto + un .txt de datos por linea de la lista, y hoja.jpg con todas
   python control.py shaders                recargar los shaders sin cerrar el juego
+  python control.py movimiento [jugador] [solo] [partes]   corre la prueba en movimiento y espera: el juego cambia solo de jugador, camara y sol
+                                           jugador = parte del nombre o id de la cara; partes: 1 recorrido + 2 por tema + 4 comparar
 
 lista.txt, una prueba por linea (lo que falte queda como esta):
   nombre | cara giro altura media_altura_m subir_m | y297=3, x381=0
@@ -13,6 +15,7 @@ lista.txt, una prueba por linea (lo que falte queda como esta):
   La linea 'siempre | ... | ...' se aplica a todas. 'cuadros | 40' = cuadros de espera antes de cada foto.
 """
 import io
+import json
 import os
 import re
 import sys
@@ -162,6 +165,23 @@ def fotos(lista, salida):
         hoja.save(os.path.join(salida, "hoja.jpg"), quality=90)
 
 
+def movimiento(jugador="", solo=False, partes=7):
+    mandar("/api/movimiento", jugador=jugador, solo=int(solo), partes=partes)
+    antes, corrio, tope = "", False, time.time() + 20
+    while True:
+        time.sleep(1)
+        e = json.loads(pedir("/api/movimiento").decode("utf-8", "replace"))["estado"]
+        if e != antes:
+            print(e, flush=True)
+            antes = e
+        if e.startswith("corriendo"):
+            corrio = True
+        elif corrio:
+            return
+        elif time.time() > tope:
+            sys.exit("la prueba no arranco (hace falta un partido o una repeticion en pausa, sin otra prueba corriendo)")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["estado"]:
@@ -173,6 +193,10 @@ if __name__ == "__main__":
         esperar(5)
         x = datos()
         print("activos %s, fallidos %s" % (x["shaders_activos"], x["shaders_fallidos"]), *x["error_shader"], sep="\n")
+    elif a[:1] == ["movimiento"]:
+        n = [x for x in a[1:] if x.isdigit()]
+        t = [x for x in a[1:] if not x.isdigit() and x != "solo"]
+        movimiento(" ".join(t), "solo" in a[1:], int(n[0]) if n else 7)
     elif a[:1] == ["fotos"] and len(a) > 1:
         fotos(a[1], a[2] if len(a) > 2 else time.strftime("fotos_%Y%m%d_%H%M%S"))
     else:
