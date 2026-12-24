@@ -82,7 +82,7 @@ if __name__ == "__main__":
     # pelo al ras: donde el corte viejo tapaba y las hebras nuevas son ralas (patillas, sobre la oreja, nuca) queda piel con la sombra de los foliculos
     ras = np.clip(G(np.maximum(casco, .75 * G(patilla, 14)), 16) * (1 - nuevo) * (1 - fijo), 0, 1); g = np.random.default_rng(11); A2 = up(ar) / 4
     pun = (g.random((n, n)) < A2 * 2.4e6 * ras).astype(np.float32); pun = np.clip(cv2.GaussianBlur(pun, (0, 0), .85) * 2.2, 0, 1)
-    u = .60 * ras[..., None]; K = (K * (1 - u) + np.array([100, 76, 67], np.float32) * u) * (1 - .24 * pun[..., None])
+    u = .34 * ras[..., None]; K = (K * (1 - u) + np.array([100, 76, 67], np.float32) * u) * (1 - .24 * pun[..., None])
     q = np.clip(1.15 * nuevo, 0, 1)[..., None]; des = K * (1 - q) + cal * q
     vc = np.maximum(banda, nuevo * (yy < .72 * n)) * (1 - fijo); vc = np.maximum(vc, sm(68 - lb, 0, 10) * (yy < .72 * n) * (1 - fijo) * (nuevo > .3)); vc = np.maximum(vc, hondo); B2 = B.copy(); B2[..., :3] = B[..., :3] * (1 - vc[..., None]) + des * vc[..., None]
     q8 = lambda a: np.clip(a + 0.5, 0, 255).astype(np.uint8); np.savez(sys.argv[6], S=q8(S2), N=q8(N2), B=q8(B2), viejo=viejo.astype(np.float16), nuevo=nuevo.astype(np.float16), casco=casco.astype(np.float16), fijo=fijo.astype(np.float16), limpio=limpio.astype(np.float16), bn=bn.astype(np.float16), vc=vc.astype(np.float16))
