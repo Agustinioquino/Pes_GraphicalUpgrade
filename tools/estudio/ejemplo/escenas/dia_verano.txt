@@ -1,0 +1,22 @@
+; Una escena = que tiene que cargar el juego + por que camino de menus se llega + como se mira.
+titulo = Partido de dia en verano, repeticion en pausa
+
+; lo que se le pide al juego para el proximo partido (lo que no se pone queda como lo elija el juego)
+hora = dia
+clima = sol
+estacion = verano
+;estadio = 9
+
+; archivos tuyos en lugar de los del juego (la ruta del juego, o solo el nombre, y despues el archivo del disco)
+;archivo = edit_idle_loop.gani > B:\VisualPes21\pruebas\mi_animacion.gani
+; o una carpeta entera armada como las del juego (common\..., Asset\...)
+;carpeta = B:\VisualPes21\pruebas\mi_estadio
+; anotar en sider.log lo que el juego pide y tenga este texto en el nombre
+;anotar = fixdemo
+
+; camino de menus hasta la escena (caminos\NOMBRE.txt). Se graba una vez: boton "Ensenarle un camino nuevo"
+camino = amistoso_repeticion
+
+; para las pruebas: frenar la repeticion y camara pegada a la cara (giro, altura, medio alto en metros, subir)
+pausa = si
+camara = cara 0 0 0.16 0

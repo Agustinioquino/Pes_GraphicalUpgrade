@@ -1,0 +1,6 @@
+; Lista de pruebas. Cada renglon: nombre | camara | valores del mod (los mismos del menu Insert: x fila, y, z, w)
+; La camara vacia = la de la escena. El Estudio saca solo la foto "como esta" y compara cada prueba contra esa.
+cuadros | 40
+sin_curva       | | w620=0
+curva_mas_clara | | z620=-0.40
+de_costado      | cara 60 0 0.16 0 | z620=-0.40
