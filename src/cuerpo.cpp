@@ -901,7 +901,7 @@ static void TorsoShirtPresent() {
         HRESULT hr = g_dev.imm->Map(s_shStage[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
         if (SUCCEEDED(hr)) {
             static float L[kShCand][4], D[kShCand]; int n = 0;
-            static float X[32][3]; int nx = 0;   // (23/12 vcc50i) dibujos con + 16 (camiseta interior larga, los anota hooks.cpp): no crean entrada, solo marcan manga larga en la que ya existe
+            static float X[128][3]; int nx = 0;   // (23/12 vcc50i) dibujos con + 16 (camiseta interior larga, los anota hooks.cpp): no crean entrada, solo marcan manga larga en la que ya existe
             for (int i = 0; i < pn; i++) {
                 const float* q = (const float*)((const uint8_t*)m.pData + i * kShSlot);
                 const float d[3] = { q[19] - q[3], q[23] - q[7], q[27] - q[11] };   // traslacion de m_viewWorld - traslacion de m_view (vista)
@@ -909,7 +909,10 @@ static void TorsoShirtPresent() {
                 if (!(fabsf(o[0]) < 200.0f && fabsf(o[1]) < 20.0f && fabsf(o[2]) < 200.0f)) continue;   // NaN o basura
                 const float r0 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
                 if (!(r0 > 0.5f && r0 < 2.0f)) continue;   // sin rotacion de vista valida
-                if (s_shKind[rd][i] & 16) { if (nx < 32) { X[nx][0] = o[0]; X[nx][1] = o[1]; X[nx][2] = o[2]; nx++; } continue; }
+                if (s_shKind[rd][i] & 16) {   // sin repetidos (la interior se dibuja varias veces por cuadro: G-buffer, sombras)
+                    bool rep = false; for (int k = 0; k < nx && !rep; k++) rep = fabsf(X[k][0] - o[0]) < 0.05f && fabsf(X[k][1] - o[1]) < 0.05f && fabsf(X[k][2] - o[2]) < 0.05f;
+                    if (!rep && nx < 128) { X[nx][0] = o[0]; X[nx][1] = o[1]; X[nx][2] = o[2]; nx++; }
+                    continue; }
                 bool dup = false;
                 for (int k = 0; k < n; k++) if (fabsf(L[k][0] - o[0]) < 0.05f && fabsf(L[k][1] - o[1]) < 0.05f && fabsf(L[k][2] - o[2]) < 0.05f) {
                     dup = true; if ((s_shKind[rd][i] & 4) && L[k][3] < 3.5f) L[k][3] += 4.0f;

@@ -100,6 +100,26 @@ void main(
       r2 += g_vsBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.w;
       r3 += g_vsBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.w;
       p.x = dot(v0m, r1); p.y = dot(v0m, r2); p.z = dot(v0m, r3);
+      // (24/12 vcc50i, Agustin: "hay que acomodar las sombras en la pierna nueva") la pasada principal (1c02) corre ademas la carne de
+      // la pierna (PesLegInertia: rebote de los 16 musculos, hasta 15 mm) y la sombra no: la pierna que se ve quedaba dentro o fuera
+      // de su propia sombra. Misma funcion y mismos datos del cuadro (t123 / t126 los enlaza hooks.cpp tambien en este VS); la
+      // posicion del cuadro anterior solo se calcula en los dibujos de pierna (y de calentador).
+      if (PesLegDataDraw(vid)) {
+        float4 q1 = g_vsPrevBone.m_boneMatrices[v4.y]._m00_m10_m20_m30 * v5.y;
+        float4 q2 = g_vsPrevBone.m_boneMatrices[v4.y]._m01_m11_m21_m31 * v5.y;
+        float4 q3 = g_vsPrevBone.m_boneMatrices[v4.y]._m02_m12_m22_m32 * v5.y;
+        q1 += g_vsPrevBone.m_boneMatrices[v4.x]._m00_m10_m20_m30 * v5.x;
+        q2 += g_vsPrevBone.m_boneMatrices[v4.x]._m01_m11_m21_m31 * v5.x;
+        q3 += g_vsPrevBone.m_boneMatrices[v4.x]._m02_m12_m22_m32 * v5.x;
+        q1 += g_vsPrevBone.m_boneMatrices[v4.z]._m00_m10_m20_m30 * v5.z;
+        q2 += g_vsPrevBone.m_boneMatrices[v4.z]._m01_m11_m21_m31 * v5.z;
+        q3 += g_vsPrevBone.m_boneMatrices[v4.z]._m02_m12_m22_m32 * v5.z;
+        q1 += g_vsPrevBone.m_boneMatrices[v4.w]._m00_m10_m20_m30 * v5.w;
+        q2 += g_vsPrevBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.w;
+        q3 += g_vsPrevBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.w;
+        float3 pp = float3(dot(v0m, q1), dot(v0m, q2), dot(v0m, q3));
+        p.xyz += PesLegInertia(vid, v0.xyz, p.xyz - pp);
+      }
     }
   }
   p.w = v0.w;

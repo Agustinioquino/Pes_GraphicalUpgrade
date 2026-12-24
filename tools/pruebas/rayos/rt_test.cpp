@@ -2,7 +2,7 @@
 // Usa el rtshadow.cpp de verdad con una escena que imita como dibuja el PES: contextos diferidos (sombras en una lista, G-buffer en otra, sol
 // en otra), VS de sombra que hace m_projection x m_viewWorld con la vista de la LUZ adentro, el mismo b2 reescrito para cada cascada, jugadores
 // que se mueven y camara que se mueve. Compara la mascara pixel por pixel con un trazado hecho en la CPU contra los mismos triangulos.
-// Corre con la placa de software de Windows (WARP). Sale 0 si todo da bien.
+// Corre con la placa de software de Windows (WARP), o con la real si el segundo argumento es "placa". Sale 0 si todo da bien.
 #include "core.h"
 #include <d3d11_1.h>
 #include <dxgi1_4.h>
@@ -246,9 +246,10 @@ static void mesh(int seg) { g_v.clear(); g_i.clear(); g_parts.clear();
 
 int wmain(int argc, wchar_t** argv) {
     s_shDir = argc > 1 ? argv[1] : L"."; s_logF = fopen("rayos_prueba.txt", "w");
-    IDXGIFactory4* f = nullptr; HR(CreateDXGIFactory1(__uuidof(IDXGIFactory4), (void**)&f)); IDXGIAdapter* a = nullptr; HR(f->EnumWarpAdapter(__uuidof(IDXGIAdapter), (void**)&a));
+    IDXGIFactory4* f = nullptr; HR(CreateDXGIFactory1(__uuidof(IDXGIFactory4), (void**)&f)); IDXGIAdapter* a = nullptr; const bool placa = argc > 2 && !wcscmp(argv[2], L"placa");   // "placa" = la placa de video real (en la PC de Agustin tarda segundos)
+    if (placa) HR(f->EnumAdapters(0, &a)); else HR(f->EnumWarpAdapter(__uuidof(IDXGIAdapter), (void**)&a));
     const D3D_FEATURE_LEVEL fl[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 }; HRESULT hr = D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_DEBUG, fl, 2, D3D11_SDK_VERSION, &D, nullptr, &I); const bool dbg = SUCCEEDED(hr);
-    if (!dbg) HR(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, fl, 2, D3D11_SDK_VERSION, &D, nullptr, &I)); Log("D3D11 WARP listo, capa de depuracion: %s", dbg ? "si" : "no");
+    if (!dbg) HR(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, fl, 2, D3D11_SDK_VERSION, &D, nullptr, &I)); Log("D3D11 %s listo, capa de depuracion: %s", placa ? "con la placa" : "WARP", dbg ? "si" : "no");
     g_dev.dev = D; g_dev.imm = I; g_cfg.live[800][0] = 1; g_cfg.live[808][0] = 1;
     ID3D11InfoQueue* iq = nullptr; if (dbg) { D->QueryInterface(__uuidof(ID3D11InfoQueue), (void**)&iq); if (iq) iq->SetMessageCountLimit(4096); }
     { ID3DBlob* b = comp(kShVS, "vs_5_0"); HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_shVS)); const D3D11_INPUT_ELEMENT_DESC ie{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }; HR(D->CreateInputLayout(&ie, 1, b->GetBufferPointer(), b->GetBufferSize(), &g_il));
