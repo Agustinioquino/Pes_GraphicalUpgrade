@@ -550,7 +550,7 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         if (!s_lockNode) s_lockNode = HeadOfVisor(s_visor);
         if (!s_lockNode) { FaceItem L[64]; const int n = ExprFaceList(L, 64, true); float bd = 0.6f; for (int i = 0; i < n; i++) { const float e = hypotf(L[i].c[0] - tp[0], L[i].c[2] - tp[2]); if (e < bd) { bd = e; s_lockNode = L[i].node; } } }   // en pausa desde antes: el que esta en ese lugar
         haveHead = true; if (!(s_lockNode && ExprHeadNow(s_lockNode, hc, hf, hu, &age) && hypotf(hc[0] - tp[0], hc[2] - tp[2]) < (age < 0.3 ? 1.0f : 0.5f))) {
-            hc[0] = tp[0]; hc[1] = s_headSeen ? s_head[1] : 1.62f; hc[2] = tp[2]; hu[0] = 0; hu[1] = 1; hu[2] = 0;
+            hc[0] = tp[0]; hc[1] = s_headSeen && mode != 3 ? s_head[1] : 1.62f; hc[2] = tp[2]; hu[0] = 0; hu[1] = 1; hu[2] = 0;
             if (s_headSeen) memcpy(hf, s_hfw, 12); else { hf[0] = s_pos[0] - tp[0]; hf[1] = 0; hf[2] = s_pos[2] - tp[2]; const float l = Len3(hf); if (l > 1e-3f) for (float& v : hf) v /= l; else hf[2] = 1; } }
         age = 0.0; }
     else haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge, match && !s_lockNode) && age < maxAge;
