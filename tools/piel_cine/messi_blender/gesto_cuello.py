@@ -19,7 +19,51 @@ def _musculo(ang, y, r, ancho, corre=0.0):
     return np.exp(-0.5 * (d / ancho) ** 2) * pu
 
 
-def campo(P, cuello=1.0, gesto=1.0):
+PARPADO = 1.0           # cuanto se cierran los parpados cuando frunce el ceno
+OJOS, R_OJO = ((-0.0288, 1.7037, 0.1408), (0.0290, 1.7032, 0.1398)), 0.0122
+
+
+def ceno(P, k=1.0):
+    """version 4: cara al sol como en las fotos de mediodia (frunce el ceno y entrecierra los ojos). Musculos: corrugador y procero (cejas abajo y adentro, pliegues del
+    entrecejo), orbicular (parpados que se cierran un tercio y mejilla que sube). El parpado GIRA alrededor del ojo, asi no lo atraviesa"""
+    P = np.asarray(P, np.float64)
+    o = np.zeros_like(P)
+    x, y, z = P[..., 0], P[..., 1], P[..., 2]
+    ade = np.clip((z - 0.095) / 0.03, 0, 1)
+    for e, s, fu in ((OJOS[0], -1, 1.08), (OJOS[1], 1, 0.95)):
+        c = np.array(e)
+        q = P - c
+        r = np.linalg.norm(q[..., 1:], axis=-1)
+        R = np.sqrt(np.maximum(R_OJO**2 - np.clip(np.abs(q[..., 0]), 0, 0.0115) ** 2, 1e-8))
+        pega = np.exp(-np.clip(np.abs(r - R) - 0.0012, 0, None) / 0.0042) * np.exp(-((q[..., 0] / 0.0150) ** 4)) * (q[..., 2] > -0.002)
+        al = np.arctan2(q[..., 1], np.maximum(q[..., 2], 1e-5))                 # altura sobre el globo del ojo, en radianes
+        gi = np.where(al > 0.10, -0.150, np.where(al < -0.18, 0.105, np.interp(al, (-0.18, 0.10), (0.105, -0.150)))) * pega * fu * k * PARPADO
+        co, se = np.cos(gi), np.sin(gi)
+        o[..., 1] += co * q[..., 1] + se * q[..., 2] - q[..., 1]
+        o[..., 2] += co * q[..., 2] - se * q[..., 1] - q[..., 2]
+        lib = 1 - pega
+        ce = np.exp(-0.5 * (((y - 1.7185) / 0.0085) ** 2)) * ade * lib
+        ad = np.exp(-0.5 * ((s * x - 0.013) / 0.0100) ** 2)                    # cabeza de la ceja: es lo que mas baja
+        me = np.exp(-0.5 * ((s * x - 0.031) / 0.0130) ** 2)
+        o[..., 1] -= (0.0034 * ad + 0.0021 * me) * ce * fu * k
+        o[..., 0] -= s * 0.0016 * ad * ce * fu * k
+        o[..., 2] += 0.0013 * (ad + 0.6 * me) * np.exp(-0.5 * (((y - 1.7145) / 0.0055) ** 2)) * ade * lib * k
+        su = np.exp(-0.5 * ((s * x - 0.0064) / 0.0013) ** 2) * np.exp(-0.5 * (((y - 1.7215) / 0.0075) ** 2)) * ade      # los dos surcos parados del entrecejo
+        o[..., 2] -= 0.0011 * su * k * (1.15 if s < 0 else 0.85)
+        me = np.exp(-0.5 * (((s * x - 0.036) / 0.0140) ** 2 + ((y - 1.6830) / 0.0080) ** 2)) * ade * lib                      # mejilla que sube y hace bolsa debajo del ojo
+        o[..., 1] += 0.0017 * me * k
+        o[..., 2] += 0.0012 * me * k
+    pr = np.exp(-0.5 * ((x / 0.0075) ** 2 + ((y - 1.7075) / 0.0016) ** 2)) * ade     # raya atravesada en la raiz de la nariz (procero)
+    o[..., 2] -= 0.0008 * pr * k
+    ma = np.exp(-0.5 * (((np.abs(x) - 0.058) / 0.012) ** 2 + ((y - 1.606) / 0.016) ** 2)) * np.clip((z - 0.055) / 0.03, 0, 1)      # mandibula un poco mas cuadrada
+    o[..., 0] += np.sign(x) * 0.0024 * ma
+    return o.astype(np.float32)
+
+
+def campo(P, cuello=1.0, gesto=1.0, sol=0.0):
+    if sol:
+        a = campo(P, cuello, gesto)
+        return a + ceno(np.asarray(P) + a, sol)
     P = np.asarray(P, np.float64)
     o = np.zeros_like(P)
     f = np.stack([P[..., 0], np.zeros(P.shape[:-1]), P[..., 2] - (0.045 + np.clip(1.56 - P[..., 1], -0.05, 0.10) * 0.35)], -1)      # hacia afuera del cuello, que va inclinado

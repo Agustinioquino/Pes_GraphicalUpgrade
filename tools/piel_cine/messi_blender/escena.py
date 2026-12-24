@@ -1,6 +1,7 @@
 # RENDER META DE MESSI (24/12 tc7k1c) paso 2: arma la escena de dia con sol y la calcula con Cycles (luz completa, como en cine).
 # Es una IMAGEN META hecha en Blender con el modelo del juego: no es una captura del juego ni una foto.
 # blender -b --factory-startup -P escena.py -- datos=C:\ruta\datos salida=C:\ruta\salida tomas=retrato,cerca ancho=960 muestras=96 [ropa=sim]
+import json
 import math
 import os
 import sys
@@ -24,21 +25,22 @@ R_OJO = 0.0122
 TOMAS = {
     "retrato": dict(mira=(0.02, 1.660, 0.06), giro=26, alto=-1, ancho=0.66, sol=(-36, 34), expo=1.0),
     "cerca": dict(mira=(0.0, 1.712, 0.12), giro=14, alto=0, ancho=0.50, sol=(-34, 33), expo=1.0),
-    "ojos": dict(mira=(0.004, 1.702, 0.15), giro=8, alto=0, ancho=0.155, sol=(-30, 32), expo=1.0),
+    "ojos": dict(mira=(0.004, 1.702, 0.15), giro=8, alto=0, ancho=0.155, sol=(-28, 25), expo=1.0, luz="orlando_stadium"),
     "perfil": dict(mira=(0.0, 1.680, 0.06), giro=70, alto=-1, ancho=0.62, sol=(196, 28), expo=2.4),
-    "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.0, sss=1.6, look="AgX - High Contrast"),
+    "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.0, sss=1.6, look="AgX - High Contrast", luz="stadium_01", cielo=0.30, fondo=0.66, fondo_luz=0.45),
     "frente": dict(mira=(0.0, 1.680, 0.08), giro=2, alto=0, ancho=0.60, sol=(-38, 36), expo=1.0),
     # la misma camara con cuatro luces de dia de un partido real (fuerza = cuanto queda del sol; gris = cielo cubierto)
-    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.2),
-    "tarde": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-52, 28), expo=1.25, color=(1.0, 0.86, 0.68), wb=5700),
-    "sombra": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 45), expo=2.8, fuerza=0.0, wb=7300),
+    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.2, luz="orlando_stadium"),
+    "tarde": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-52, 28), expo=1.25, color=(1.0, 0.86, 0.68), wb=5700, luz="stadium_01", cielo=0.26, fondo=0.70, fondo_luz=0.6),
+    "sombra": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 45), expo=2.8, fuerza=0.0, wb=7300, luz="stadium_01", cielo=0.42, fondo=0.73, fondo_luz=0.55),
     "nublado": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 50), expo=2.5, fuerza=0.0, gris=1.0, wb=6700),
     # estas dos van solas, con clima=sudor o clima=lluvia: el agua es malla y el pelo se moja
-    "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.1),
+    "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.1, luz="orlando_stadium"),
     "lluvia": dict(mira=(0.015, 1.665, 0.06), giro=24, alto=-1, ancho=0.50, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0, wb=6700),
-    "oreja": dict(mira=(0.078, 1.690, 0.075), giro=58, alto=0, ancho=0.17, sol=(20, 46), expo=1.1),          # para revisar de cerca
-    "barba": dict(mira=(0.012, 1.625, 0.13), giro=22, alto=-1, ancho=0.24, sol=(-30, 60), expo=1.1),
-    "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0),
+    "oreja": dict(mira=(0.078, 1.690, 0.075), giro=58, alto=0, ancho=0.17, sol=(20, 46), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
+    "flequillo": dict(mira=(0.0, 1.752, 0.11), giro=18, alto=-1, ancho=0.20, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
+    "barba": dict(mira=(0.012, 1.625, 0.13), giro=22, alto=-1, ancho=0.24, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
+    "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0, luz="orlando_stadium"),
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -51,16 +53,23 @@ if f("gesto", 1.0) > 0 or f("cuello", 1.0) > 0:          # comisura izquierda sa
 
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
-    v1 = v1 + gc.campo(v1, f("cuello", 1.0), f("gesto", 1.0))
+    gc.PARPADO = f("parpado", 0.55)
+    CE = f("ceno", 0.65)
+    v1 = v1 + gc.campo(v1, f("cuello", 1.0), f("gesto", 1.0), CE)
     Z["piel_N"] = gc.normales(v0, Z["piel_F"], v1, Z["piel_N"])
     Z["piel_V"] = v1
     for n in ("barba", "nuca", "ceja", "pestana", "pelusa"):         # cada pelo entero se mueve con su raiz
-        Z[n + "_X"] = Z[n + "_X"] + gc.campo(Z[n + "_X"][:, 0], f("cuello", 1.0), f("gesto", 1.0))[:, None]
-    Z["lagrima_V"] = Z["lagrima_V"] + gc.campo(Z["lagrima_V"], f("cuello", 1.0), f("gesto", 1.0))
+        Z[n + "_X"] = Z[n + "_X"] + gc.campo(Z[n + "_X"][:, 0], f("cuello", 1.0), f("gesto", 1.0), CE)[:, None]
+    Z["lagrima_V"] = Z["lagrima_V"] + gc.campo(Z["lagrima_V"], f("cuello", 1.0), f("gesto", 1.0), CE)
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clima as cl  # noqa: E402
+
+if f("oreja", 1.0) > 0:
+    import oreja
+
+    Z["piel_V"], Z["piel_N"] = oreja.relieve(Z["piel_V"], Z["piel_F"], Z["piel_N"], f("oreja", 1.0))
 
 CLIMA = A.get("clima", "")
 Z["pestana_X"], Z["pestana_R"] = cl.pestanas(Z["pestana_X"], Z["pestana_R"])
@@ -90,6 +99,8 @@ if V4:
     Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"] = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 78.0), f("barba_largo", 1.0))
     print("barba nueva: %d pelos, largo medio %.1f mm" % (len(Z["barba2_X"]), 1000 * np.linalg.norm(np.diff(Z["barba2_X"], axis=1), axis=2).sum(1).mean()))
     Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
+    fx = pr.flequillo(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
+    Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = (np.concatenate([a_, b_]) for a_, b_ in zip((Z["pelo_X"], Z["pelo_R"], Z["pelo_M"]), fx))
 else:
     ralear("barba", f("barba_queda", 0.92), 0.90, 0.45)
     ralear("pelo", 1.0, 1.0, 0.18)
@@ -285,6 +296,18 @@ def piel():
         L(ult, mm.inputs[6])
         L(imagen(t, "pecas.png").outputs[0], mm.inputs[7])
         ult = mm.outputs[2]
+    if V4:                      # medido en las fotos: G/B 1.1 a 1.5 y R/G 1.8 a 2.2; la nuestra daba rosada (poco verde contra el azul)
+        mm = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+        mm.inputs[0].default_value = f("tono", 1.0)
+        L(ult, mm.inputs[6])
+        mm.inputs[7].default_value = (0.96, 1.00, 0.86, 1)
+        cu_ = nodo(t, "ShaderNodeAttribute")          # sombra del pelo naciente sobre el cuero cabelludo: sin esto se veia la piel clara entre mechones
+        cu_.attribute_name = "raices"
+        m2 = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+        L(cu_.outputs["Fac"], m2.inputs[0])
+        L(mm.outputs[2], m2.inputs[6])
+        m2.inputs[7].default_value = (0.20, 0.17, 0.15, 1)
+        ult = m2.outputs[2]
     L(ult, ro_.inputs[6])
     ro_.inputs[7].default_value = (0.72, 0.42, 0.38, 1)
     L(ro_.outputs[2], p.inputs["Base Color"])
@@ -386,7 +409,7 @@ def ojos():
     mz.inputs[0].default_value = 1.0
     L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (1.9, 1.7, 1.5, 1)
+    cr.color_ramp.elements[0].color = (2.8, 2.75, 2.5, 1)
     cr.color_ramp.elements[1].color = (1.04, 1.13, 1.27, 1)
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
@@ -411,9 +434,9 @@ def ojos():
     L(mz.outputs[2], rs.inputs[6])
     rs.inputs[7].default_value = (0.92, 0.50, 0.46, 1)
     an_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")       # anillo oscuro donde termina el iris: sin el, el ojo parecia de vidrio
-    L(cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", 1.0, cuenta(t, "DIVIDE", cuenta(t, "ABSOLUTE", cuenta(t, "SUBTRACT", d, 0.229)), 0.016), tope=True), f("limbo", 0.75)), an_.inputs[0])
+    L(cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", 1.0, cuenta(t, "DIVIDE", cuenta(t, "ABSOLUTE", cuenta(t, "SUBTRACT", d, 0.226)), 0.030), tope=True), f("limbo", 0.70)), an_.inputs[0])
     L(rs.outputs[2], an_.inputs[6])
-    an_.inputs[7].default_value = (0.12, 0.08, 0.06, 1)
+    an_.inputs[7].default_value = (0.20, 0.17, 0.16, 1)
     L(an_.outputs[2], p.inputs["Base Color"])
     poner(p, Subsurface_Scale=0.0012, IOR=1.38, Roughness=0.42, Coat_Roughness=0.05, Coat_IOR=1.376)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.55, 0.40)
@@ -429,22 +452,66 @@ def ojos():
     L(bu.outputs[0], p.inputs["Coat Normal"])
     L(p.outputs[0], o.inputs[0])
     c, tt, oo = vidrio("cornea", 1.376, 0.025)
-    ri, R = 0.00565, R_OJO
+    ri, R = 0.0059, R_OJO
     zl = math.sqrt(R * R - ri * ri)
     for k, e in enumerate(OJOS):
         q = e + np.array([0, 0, -0.0004])
         g = (f("mira_x", 8.0), f("mira_y", -3.0))
         r = np.linspace(0, ri, 60)
-        z = zl - 0.00095 - 0.00035 * (r / ri - 0.35).clip(0) * -1 - 0.0002 * np.cos(r / ri * np.pi)
+        b = ((r - 0.0043) / (ri - 0.0043)).clip(0, 1)              # el iris sube hasta la esclera en 1.5 mm: con un escalon el borde salia recortado como una lente
+        z = zl - (0.00105 + 0.0002 * np.cos(r / ri * np.pi)) * (1 - b * b * (3 - 2 * b))
         an = np.linspace(math.asin(ri / R), math.radians(130), 120)
         rr = np.r_[r, R * np.sin(an)]
         zz = np.r_[z, R * np.cos(an)]
         u = np.r_[r / ri * 0.235, (0.235 * (an * R) / (math.asin(ri / R) * R)).clip(0, 0.7)]
         torno("ojo%d" % k, rr, zz, q, g, m, u)
-        rc, Rc = 0.00578, 0.0084
+        rc, Rc = 0.0060, 0.0084
         x = np.linspace(0, rc, 70)
         zc = math.sqrt(R * R - rc * rc) - 0.00003 + np.sqrt(Rc**2 - x**2) - math.sqrt(Rc**2 - rc**2)
         torno("cornea%d" % k, x, zc, q, g, c, x)
+    if V4:
+        rincon()
+
+
+def rincon():
+    """conjuntiva de la esquina de adentro (pliegue semilunar): entre el globo y el lagrimal el juego deja un pozo de 4 mm que salia negro"""
+    m, t, o = material("rincon")          # sin SSS: es una lamina abierta y ahi la luz se pierde (salia negra)
+    L = t.links.new
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    x = separar(t, nodo(t, "ShaderNodeUVMap").outputs[0])[0]                     # 0 = junto al globo, 1 = junto al lagrimal
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=900.0, Detail=3.0)
+    L(nodo(t, "ShaderNodeTexCoord").outputs["Object"], no.inputs["Vector"])
+    mx = nodo(t, "ShaderNodeMix", data_type="RGBA")
+    L(cuenta(t, "ADD", x, cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.6, -0.3), tope=True), mx.inputs[0])
+    mx.inputs[6].default_value = (0.66, 0.52, 0.47, 1)
+    mx.inputs[7].default_value = (0.62, 0.27, 0.23, 1)
+    L(mx.outputs[2], p.inputs["Base Color"])
+    poner(p, Roughness=0.40, Coat_Weight=1.0, Coat_Roughness=0.07, Coat_IOR=1.34)
+    bu = nodo(t, "ShaderNodeBump")
+    poner(bu, Strength=0.6, Distance=0.00010)
+    L(no.outputs[0], bu.inputs["Height"])
+    L(bu.outputs[0], p.inputs["Normal"])
+    L(bu.outputs[0], p.inputs["Coat Normal"])
+    L(p.outputs[0], o.inputs[0])
+    n = 61
+    for k, (c, s, z0, fin) in enumerate(((OJOS[0], -1, 0.1495, 0.0211), (OJOS[1], 1, 0.1491, 0.0232))):
+        a, b = np.meshgrid(np.linspace(0.0168, fin, n), np.linspace(-0.0055, 0.0055, n), indexing="ij")
+        gl = c[2] + np.sqrt(np.maximum(R_OJO**2 - (a - s * c[0]) ** 2 - b**2, 1e-9)) - 0.00006
+        pl = z0 + 0.0004 * np.exp(-0.5 * ((a - 0.0193) / 0.0009) ** 2) - 0.25 * (a - 0.0195).clip(0, 9) - 14.0 * b**2
+        q = 0.0002
+        z = q * np.logaddexp(gl / q, pl / q)                                    # maximo suave: se apoya en el globo sin costura
+        P = np.stack([s * a, c[1] + b - 0.0006, z], -1)
+        z = np.gradient(P, axis=0), np.gradient(P, axis=1)
+        N = np.cross(z[0], z[1]) * s
+        N /= np.linalg.norm(N, axis=-1, keepdims=True)
+        N *= np.sign(N[..., 2:])
+        i, j = np.meshgrid(np.arange(n - 1), np.arange(n - 1), indexing="ij")
+        f_ = np.stack([i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1, i * n + j + 1], -1).reshape(-1, 4)
+        if s < 0:
+            f_ = f_[:, ::-1]
+        U = np.stack([((0.0212 - a) / 0.0030).clip(0, 1), b * 100 + 0.5], -1)
+        malla("rincon%d" % k, P.reshape(-1, 3).astype(np.float32), np.r_[f_[:, [0, 1, 2]], f_[:, [0, 2, 3]]], U.reshape(-1, 2), N.reshape(-1, 3), m)
 
 
 def agua():
@@ -677,7 +744,41 @@ def cielo():
     t.links.new(s3.outputs[2], cr.inputs[0])
     t.links.new(k.outputs[0], g.inputs[6])
     t.links.new(cr.outputs[0], g.inputs[7])
-    t.links.new(g.outputs[2], b.inputs[0])
+    e = t.nodes.new("ShaderNodeTexEnvironment")  # luz medida en una cancha de verdad (luz_estadio.py): cielo, tribunas y rebote del pasto con sus colores
+    e.name, e.interpolation = "estadio", "Cubic"
+    ma = t.nodes.new("ShaderNodeMapping")
+    ma.name = "giro"
+    t.links.new(tc.outputs["Generated"], ma.inputs[0])
+    t.links.new(ma.outputs[0], e.inputs[0])
+    g2 = t.nodes.new("ShaderNodeMix")
+    g2.name, g2.data_type = "real", "RGBA"
+    g2.inputs[0].default_value = 0.0
+    t.links.new(g.outputs[2], g2.inputs[6])
+    # fondo que ve la camara: la misma captura, girada hacia una tribuna que quede bien y abierta 3 veces (a 7 m con teleobjetivo entraban 5 grados y salia un gris liso). No cambia la luz
+    vm = [t.nodes.new("ShaderNodeVectorMath") for _ in range(3)]
+    for v_, op, no_ in zip(vm, ("SUBTRACT", "SCALE", "ADD"), ("eje1", "abrir", "eje2")):
+        v_.operation, v_.name = op, no_
+    vm[1].inputs["Scale"].default_value = 3.0
+    t.links.new(tc.outputs["Generated"], vm[0].inputs[0])
+    t.links.new(vm[0].outputs[0], vm[1].inputs[0])
+    t.links.new(vm[1].outputs[0], vm[2].inputs[0])
+    m2 = t.nodes.new("ShaderNodeMapping")
+    m2.name = "giro2"
+    t.links.new(vm[2].outputs[0], m2.inputs[0])
+    e2 = t.nodes.new("ShaderNodeTexEnvironment")
+    e2.name, e2.interpolation = "estadio2", "Cubic"
+    t.links.new(m2.outputs[0], e2.inputs[0])
+    os_ = t.nodes.new("ShaderNodeVectorMath")
+    os_.operation, os_.name = "SCALE", "fondo_luz"
+    t.links.new(e2.outputs[0], os_.inputs[0])
+    lp = t.nodes.new("ShaderNodeLightPath")
+    g3 = t.nodes.new("ShaderNodeMix")
+    g3.data_type = "RGBA"
+    t.links.new(lp.outputs["Is Camera Ray"], g3.inputs[0])
+    t.links.new(e.outputs[0], g3.inputs[6])
+    t.links.new(os_.outputs[0], g3.inputs[7])
+    t.links.new(g3.outputs[2], g2.inputs[7])
+    t.links.new(g2.outputs[2], b.inputs[0])
     s = bpy.data.lights.new("sol", "SUN")
     s.angle = math.radians(0.53)
     s.color = (1.0, 0.945, 0.87)
@@ -709,6 +810,18 @@ t0 = time.time()
 sc.render.engine = "CYCLES"
 placa()
 ob = malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
+if V4:
+    from mathutils.kdtree import KDTree
+
+    x_ = np.concatenate([Z["pelo_X"][:, 0], Z["nuca_X"][:, 0]])
+    kd_ = KDTree(len(x_))
+    for i_, q_ in enumerate(x_):
+        kd_.insert(q_, i_)
+    kd_.balance()
+    d_ = np.zeros(len(Z["piel_V"]), np.float32)
+    for i_ in np.flatnonzero(Z["piel_V"][:, 1] > 1.60):
+        d_[i_] = kd_.find_n(Z["piel_V"][i_], 6)[-1][2]                # distancia a la sexta raiz: poca = zona con pelo
+    ob.data.attributes.new("raices", "FLOAT", "POINT").data.foreach_set("value", (0.85 * np.clip((0.0030 - d_) / 0.0018, 0, 1) * (Z["piel_V"][:, 1] > 1.60)).astype(np.float32))
 borde_parpado(ob)
 malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], agua())
 ojos()
@@ -760,7 +873,9 @@ if CLIMA:
 malla("brazos", Z["brazo_V"], Z["brazo_F"], Z["brazo_U"], Z["brazo_N"], piel_brazo())
 ropa()
 lugar()
+LUGAR = [bpy.data.objects[n] for n in ("cancha", "tribuna", "cartel", "techo") if n in bpy.data.objects]
 sky, fondo, sol = cielo()
+LUZ = json.load(open(os.path.join(D, "luz.json"))) if os.path.exists(os.path.join(D, "luz.json")) and A.get("estadio", "1") == "1" else {}
 c = sc.cycles
 c.use_adaptive_sampling = True
 c.adaptive_threshold = f("ruido", 0.01)
@@ -828,16 +943,40 @@ for nom in A.get("tomas", "retrato").split(","):
     sol.data.color = T.get("color", (1.0, 0.945, 0.87))
     sc.world.node_tree.nodes["gris"].inputs[0].default_value = T.get("gris", 0.0)
     bpy.data.materials["piel"].node_tree.nodes["piel_luz"].inputs["Subsurface Scale"].default_value = 0.00367 * f("sss", T.get("sss", 1.0))
-    fondo.inputs[1].default_value = 1.0
-    e = medir_cielo()
-    fondo.inputs[1].default_value = f("cielo", 0.42) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
-    print("cielo sin ajustar", e, "-> fuerza", fondo.inputs[1].default_value)
+    q = LUZ.get(T.get("luz", ""))
+    w_ = sc.world.node_tree.nodes
+    w_["real"].inputs[0].default_value = 1.0 if q else 0.0
+    for o_ in LUGAR:
+        o_.hide_render = bool(q)
+    if q:                                 # el sol de la captura queda en la misma direccion que el de la escena; un papel blanco de frente al sol sigue valiendo 1
+        w_["estadio"].image = bpy.data.images.load(os.path.join(D, "luz_%s.exr" % T["luz"]), check_existing=True)
+        w_["giro"].inputs["Rotation"].default_value = (0, 0, q["azimut"] - math.atan2(d.y, d.x))
+        lum = np.array([0.2126, 0.7152, 0.0722])
+        if "sol" in q:
+            c_ = np.array(q["sol"])
+            sol.data.color = tuple(c_ / c_.max() * np.array(T.get("color", (1, 1, 1))))
+            esc = math.pi / float(c_ @ lum)
+        else:
+            esc = math.pi * T.get("cielo", 0.30) / float(np.array(q["cielo"]) @ lum)
+        fondo.inputs[1].default_value = esc * T.get("abre", 1.0) * f("cielo_real", 1.0)
+        print("luz de", T["luz"], "fuerza %.3f" % fondo.inputs[1].default_value)
+    else:
+        fondo.inputs[1].default_value = 1.0
+        e = medir_cielo()
+        fondo.inputs[1].default_value = f("cielo", 0.42) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
+        print("cielo sin ajustar", e, "-> fuerza", fondo.inputs[1].default_value)
     dist = f("dist", 7.0)
     mi = np.array(T["mira"])
     po = mi + direccion(T["giro"], T["alto"]) * dist
     P, M = Vector(g2b(po)), Vector(g2b(mi))
     cam.matrix_world = Matrix.Translation(P) @ (M - P).to_track_quat("-Z", "Y").to_matrix().to_4x4()
     cam.data.lens = 36.0 * dist / T["ancho"]
+    if q:
+        ax = (M - P).normalized()
+        w_["estadio2"].image = w_["estadio"].image
+        w_["eje1"].inputs[1].default_value = w_["eje2"].inputs[1].default_value = ax
+        w_["giro2"].inputs["Rotation"].default_value = (0, 0, math.pi * (1 - 2 * T.get("fondo", 0.42)) - math.atan2(ax.y, ax.x))
+        w_["fondo_luz"].inputs["Scale"].default_value = T.get("fondo_luz", 1.0)
     cam.data.dof.use_dof = True
     oj = OJOS[1] if T["giro"] > 0 else OJOS[0]
     cam.data.dof.focus_distance = (Vector(g2b(oj + np.array([0, 0, 0.011]))) - P).dot((M - P).normalized())

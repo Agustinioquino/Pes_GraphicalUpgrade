@@ -91,7 +91,7 @@ def barba(V, F, N, X0, por_cm2=78.0, largo=1.0, semilla=31):
     z = g.random(len(P))
     osc, cana = z < q, z > 0.985
     mel = np.where(osc, g.normal(0.66, 0.06, len(P)), g.normal(0.43, 0.08, len(P)))
-    roj = np.where(osc, 0.42, 0.62)
+    roj = np.where(osc, 0.34, 0.50)
     mel, roj = np.where(cana, 0.08, mel), np.where(cana, 0.3, roj)
     return X.astype(np.float32), r.astype(np.float32), mel.clip(0.05, 0.9).astype(np.float32), roj.astype(np.float32)
 
@@ -111,7 +111,7 @@ def peinar(X, R, V, N, semilla=41):
     costado = np.clip((np.abs(p[:, 0]) - 0.052) / 0.012, 0, 1) * np.clip((1.785 - p[:, 1]) / 0.03, 0, 1)
     frente = np.clip((p[:, 2] - 0.085) / 0.03, 0, 1) * (1 - costado)
     # largo: el mechon manda y cada pelo varia un poco
-    corte = 1 - frente * por(0.0, 0.42) - costado * (0.30 + por(0.0, 0.25)) - 0.16 * g.random(len(X))
+    corte = 1 - frente * (0.62 * por(0.0, 1.0) ** 1.6) - costado * (0.10 + por(0.0, 0.20)) - 0.16 * g.random(len(X))
     k = np.clip(corte, 0.25, 1)[:, None] * u[None] * (K - 1)
     i = np.clip(k.astype(int), 0, K - 2)
     a = np.take_along_axis(X, np.repeat(i[..., None], 3, 2), 1)
@@ -120,13 +120,61 @@ def peinar(X, R, V, N, semilla=41):
     L = np.linalg.norm(X[:, -1] - X[:, 0], axis=1)
     lado = _n(np.cross(n, _n(X[:, -1] - X[:, 0])))
     # cada mechon gira y se levanta un poco; los costados, bastante
-    al = (costado * (0.30 + por(-0.10, 0.25)) + frente * por(-0.05, 0.22) + 0.05 * g.random(len(X))) * L
+    al = (costado * (0.20 + por(-0.05, 0.16)) + frente * por(-0.05, 0.22) + 0.05 * g.random(len(X))) * L
     la = (por(-0.16, 0.16) * (1 + 0.8 * frente) + g.normal(0, 0.07, len(X))) * L
     X += (n * al[:, None])[:, None] * u[None, :, None] ** 0.9 + (lado * la[:, None])[:, None] * u[None, :, None] ** 1.4
-    X = cl.mojar(X.astype(np.float32), 5200, 0.60, semilla + 1).astype(np.float64)
-    X = cl.mojar(X.astype(np.float32), 1500, 0.30, semilla + 2).astype(np.float64)
+    Y = X                                                         # mechones: finos en todos lados; en los costados casi nada, si no se ve el cuero cabelludo entre uno y otro
+    Y = cl.mojar(Y.astype(np.float32), 15000, 0.62, semilla + 1).astype(np.float64)
+    Y = cl.mojar(Y.astype(np.float32), 2600, 0.30, semilla + 2).astype(np.float64)
+    X = X + (Y - X) * (1 - 0.70 * costado)[:, None, None]
     su = g.random(len(X)) < 0.035                                # sueltos: los que se ven a contraluz en el borde de la cabeza
     X[su] += (_n(n[su] * 0.8 + g.normal(0, 0.6, (su.sum(), 3))) * (L[su] * g.uniform(0.15, 0.45, su.sum()))[:, None])[:, None] * u[None, :, None] ** 1.3
     mel = 0.72 + por(-0.06, 0.06) + g.normal(0, 0.05, len(X)) - 0.05 * costado
     mel = np.where(g.random(len(X)) < 0.012 * (1 + costado), 0.15, mel)      # alguna cana, mas en los costados
     return X.astype(np.float32), (R * g.uniform(0.9, 1.25, len(R))).astype(np.float32), mel.clip(0.05, 0.95).astype(np.float32)
+
+
+def flequillo(X, R, V, N, cuantos=7500, semilla=51):
+    """puntas del flequillo que caen sobre la frente, cada mechon a otra altura (fotos de mediodia y nublado). Salen de las raices de adelante y bajan casi tocando la piel"""
+    g = np.random.default_rng(semilla)
+    p = X[:, 0].astype(np.float64)
+    fr = V[(V[:, 2] > 0.09) & (V[:, 1] > 1.72) & (np.abs(V[:, 0]) < 0.075)].astype(np.float64)
+    nf = N[(V[:, 2] > 0.09) & (V[:, 1] > 1.72) & (np.abs(V[:, 0]) < 0.075)].astype(np.float64)
+    kd = _kd(fr)
+    # linea del pelo: la raiz mas baja de cada franja de 3 mm
+    b = np.round(p[:, 0] / 0.003).astype(int)
+    s = np.flatnonzero((p[:, 2] > 0.105) & (np.abs(p[:, 0]) < 0.058))
+    baja = {}
+    for i in s:
+        baja[b[i]] = min(baja.get(b[i], 9), p[i, 1])
+    e = np.array([p[i, 1] - baja[b[i]] for i in s])
+    s = s[e < 0.011]
+    # 125 mechones gruesos que terminan en punta (los que se ven en las fotos) y 300 finitos sueltos
+    g1, g2 = 125, 300
+    m = g.choice(s, g1 + g2)
+    pe = np.r_[g.lognormal(0, 0.55, g1) * 1.6, np.full(g2, 0.28)]
+    j = g.choice(len(m), cuantos, p=pe / pe.sum())
+    fino = j >= g1
+    q = p[m[j]] + g.normal(0, 1, (cuantos, 3)) * np.where(fino, 0.0008, 0.0015)[:, None]
+    lm = np.r_[np.clip(g.normal(0.0195, 0.0065, g1), 0.007, 0.033), np.clip(g.normal(0.0110, 0.0045, g2), 0.004, 0.022)]
+    largo = lm[j] * g.triangular(0.35, 0.85, 1.08, cuantos)
+    corre = np.r_[g.normal(-0.45, 0.32, g1), g.normal(-0.35, 0.50, g2)][j] + g.normal(0, 0.05, cuantos)       # hacia un costado, como lo peina
+    alza = np.clip(np.r_[g.normal(0.0024, 0.0010, g1), g.normal(0.0014, 0.0008, g2)], 0.0004, 0.005)[j]
+    K = X.shape[1]
+    u = np.linspace(0, 1, K)
+    Y = np.zeros((cuantos, K, 3))
+    for i in range(cuantos):
+        c = q[i].copy()
+        for k in range(K):
+            v = kd.find_n(c, 3)
+            a = fr[[x[1] for x in v]].mean(0)
+            n = _n(nf[[x[1] for x in v]].mean(0))
+            c = c - n * ((c - a) @ n) + n * (alza[i] * np.sin(np.pi * min(0.15 + u[k] * 0.75, 1)) + 0.0002)
+            Y[i, k] = c
+            d = np.array([corre[i] * (0.4 + u[k]), -1.0, 0.0])
+            d = _n(d - n * (d @ n))
+            c = c + d * largo[i] / (K - 1)
+    eje = np.stack([Y[j == i].mean(0) if (j == i).any() else np.zeros((K, 3)) for i in range(len(m))])     # el mechon se afina hacia la punta alrededor de su eje
+    Y = Y + (eje[j] - Y) * (0.88 * u[None, :, None] ** 0.9) * np.where(fino, 0.3, 1.0)[:, None, None]
+    Y = Y.astype(np.float32)
+    return Y, g.normal(3.9e-5, 0.5e-5, cuantos).clip(2.5e-5, 5.5e-5).astype(np.float32), g.normal(0.70, 0.06, cuantos).clip(0.3, 0.9).astype(np.float32)
