@@ -1,0 +1,204 @@
+"""Prueba del Estudio contra el juego falso (prueba/juego_falso.py).   python prueba.py CARPETA_CON_LOS_EXE
+En Windows corre los .exe tal cual; en Linux, con mono (y la ventana con xvfb-run)."""
+import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+WIN = os.name == "nt"
+EXE = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
+OK = [0, 0]
+
+
+def ver(cond, que, detalle=""):
+    OK[0 if cond else 1] += 1
+    print(("ok   " if cond else "MAL  ") + que + ("" if cond or not detalle else "\n       " + detalle.strip().replace("\n", "\n       ")), flush=True)
+
+
+def main():
+    d = tempfile.mkdtemp(prefix="estudio_")
+    for f in os.listdir(EXE):
+        if f.lower().endswith(".exe"): shutil.copy(os.path.join(EXE, f), d)
+    sider = os.path.join(d, "sider"); os.makedirs(sider)
+    for c in ("caminos", "escenas", "pruebas"): os.makedirs(os.path.join(d, c))
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); puerto = s.getsockname()[1]; s.close()
+    open(os.path.join(d, "estudio.ini"), "w").write("puerto = %d\nsider = %s\nproceso = no_hay_ninguno\nespera_ventana = 2\nlatido = 1\nespera_pantalla = 6\n" % (puerto, sider))
+    mio = os.path.join(d, "mi_animacion.gani"); open(mio, "wb").write(b"gani")
+    otro = os.path.join(d, "otra.gani"); open(otro, "wb").write(b"gani")
+
+    def cmd(*a, tope=120):
+        r = subprocess.run(([] if WIN else ["mono"]) + [os.path.join(d, "EstudioCmd.exe")] + list(a), capture_output=True, text=True, timeout=tope, cwd=d)
+        return r.returncode, r.stdout + r.stderr
+
+    def falso(**q):
+        u = "http://127.0.0.1:%d/falso" % puerto + ("?" + "&".join("%s=%s" % kv for kv in q.items()) if q else "")
+        return json.loads(urllib.request.urlopen(urllib.request.Request(u, data=b"" if q else None), timeout=5).read())
+
+    c, o = cmd("estado")
+    ver(c == 0 and "cerrado" in o, "con el juego cerrado lo dice", o)
+    c, o = cmd("probar", "nada")
+    ver(c == 1 and "No encuentro" in o, "una lista que no existe: lo dice y no hace nada", o)
+
+    juego = subprocess.Popen([sys.executable, os.path.join(AQUI, "juego_falso.py"), str(puerto), sider], stdout=subprocess.PIPE)
+    juego.stdout.readline()
+    try:
+        c, o = cmd("estado")
+        ver(c == 0 and "Intro/MenuTitle" in o and "3000 de 7000" in o, "estado: pantalla y placa", o)
+
+        # ---- ensenarle el camino apretando botones, y despues que lo haga solo
+        cmd("grabar")
+        pasos = ["A", "A", "DER", "A", "A", "A", "A"]
+        for b in pasos:
+            c, o = cmd("apretar", b); time.sleep(0.9)
+        time.sleep(4.0)                       # carga del partido y cinematica del saque
+        c, o = cmd("apretar", "START"); time.sleep(0.5)
+        c, o = cmd("apretar", "ABAJO", "ABAJO", "A")
+        ver("Match/MatchReplay" in o, "apretando botones a mano se llega a la repeticion", o)
+        c, o = cmd("apretar", "X")            # ya en la escena: no tiene que quedar en el camino
+        c, o = cmd("guardar", "amistoso")
+        cam = open(os.path.join(d, "caminos", "amistoso.txt")).read()
+        ver(c == 0 and cam.strip().endswith("Match/MatchReplay | FIN") and "Exhibition/ExhibiSideSetting | DER" in cam and " X " not in cam, "el camino anotado queda guardado y se entiende", o + cam)
+        falso(nodo="Intro/MenuTitle", reiniciar=1)
+        c, o = cmd("ir", "amistoso")
+        f = falso()
+        ver(c == 0 and f["nodo"] == "Match/MatchReplay", "con el camino guardado llega solo a la repeticion", o)
+        ver(f["ciegas"] == 0, "nunca apreto un boton mientras la pantalla cambiaba", str(f))
+        falso(nodo="TopMenu/TopMenuNew", reiniciar=1)
+        c, o = cmd("ir", "amistoso")
+        ver(c == 0 and falso()["nodo"] == "Match/MatchReplay", "si el juego ya esta mas adelante, se engancha desde ahi", o)
+        c, o = cmd("ir", "amistoso")
+        ver(c == 0 and "Llego" in o and falso()["apretados"] == f["apretados"] - 1, "si ya esta en la escena no aprieta nada", o + str(falso()))
+
+        # ---- un cartel que a veces aparece, y una pantalla que nadie espera
+        falso(nodo="Intro/MenuTitle", reiniciar=1, aviso=1)
+        c, o = cmd("ir", "amistoso", tope=200)
+        f = falso()
+        ver(c == 1 and "Common/Aviso" in o and "no dice que hacer" in o and f["nodo"] == "Common/Aviso" and os.path.exists(os.path.join(d, "trabado.jpg")), "cartel inesperado: para, lo dice y deja la foto; no aprieta nada ahi", o + str(f))
+        open(os.path.join(d, "caminos", "con_cartel.txt"), "w").write(cam.replace("Exhibition/ExhibiSideSetting | DER", "? Common/Aviso | A\nExhibition/ExhibiSideSetting | DER", 1))
+        for con in (1, 0):
+            falso(nodo="Intro/MenuTitle", reiniciar=1, aviso=con)
+            c, o = cmd("ir", "con_cartel")
+            ver(c == 0 and falso()["nodo"] == "Match/MatchReplay", "paso opcional: llega %s el cartel" % ("con" if con else "sin"), o)
+        falso(nodo="Intro/MenuTitle", reiniciar=1, aviso=0, sorpresa=1)
+        c, o = cmd("ir", "amistoso", tope=200)
+        f = falso()
+        ver(c == 1 and "Common/Raro" in o and f["ciegas"] == 0, "pantalla desconocida: para sin apretar nada", o + str(f))
+        falso(sorpresa=0)
+
+        # ---- botones seguidos con la pantalla animando, y una pantalla por la que se pasa dos veces
+        open(os.path.join(d, "caminos", "rapido.txt"), "w").write(cam.replace("Exhibition/ExhibiSideSetting | DER | ", "Exhibition/ExhibiSideSetting | DER | 50 ; ", 1))
+        falso(nodo="Intro/MenuTitle", reiniciar=1)
+        c, o = cmd("ir", "rapido")
+        f = falso()
+        ver(c == 0 and f["nodo"] == "Match/MatchReplay" and f["ciegas"] == 0, "entre boton y boton espera a que la pantalla termine de moverse", o + str(f) + open(os.path.join(d, "caminos", "rapido.txt")).read())
+        open(os.path.join(d, "caminos", "dos_veces.txt"), "w").write("Menu/Lista | A\nMenu/Sub | B\nMenu/Lista | X\nMatch/MatchReplay | FIN\n")
+        falso(nodo="Menu/Lista", reiniciar=1)
+        c, o = cmd("ir", "dos_veces", tope=200)
+        f = falso()
+        ver(c == 1 and "mas de una vez" in o and f["apretados"] == 0, "si no se sabe en cual de las dos pasadas esta el juego, no aprieta nada", o + str(f))
+        open(os.path.join(d, "caminos", "desde_inicio.txt"), "w").write("Menu/Inicio | A\nMenu/Lista | A\nMenu/Sub | B\nMenu/Lista | X\nMatch/MatchReplay | FIN\n")
+        falso(nodo="Menu/Inicio", reiniciar=1)
+        c, o = cmd("ir", "desde_inicio", tope=200)
+        f = falso()
+        ver(c == 0 and f["nodo"] == "Match/MatchReplay" and f["apretados"] == 4 and f["ciegas"] == 0, "empezando antes, pasa dos veces por la misma pantalla y hace lo que toca en cada pasada", o + str(f))
+        open(os.path.join(d, "caminos", "ida_vuelta.txt"), "w").write("Menu/Sub | B\nMenu/Lista | A\nMenu/Sub | B\nMenu/Lista | X\nMatch/MatchReplay | FIN\n")
+        falso(nodo="Menu/Sub", reiniciar=1)
+        c, o = cmd("ir", "ida_vuelta", tope=200)
+        ver(c == 1 and "mas de una vez" in o, "lo mismo si empieza en la otra pantalla repetida", o)
+        c, o = cmd("campo", "3"); c2, o2 = cmd("pantalla"); cmd("campo", "4"); c3, o3 = cmd("pantalla")
+        ver("Menu," in o2 and "Menu/Sub" in o3 and "Textos del nodo" in o2, "se puede elegir cual de los textos del nodo es el nombre de la pantalla", o2 + o3)
+
+        # ---- online y mando que no se lee
+        falso(nodo="Intro/MenuTitle", reiniciar=1, modo=30)
+        c1, o1 = cmd("ir", "amistoso"); c2, o2 = cmd("cargar", "estadio=3"); c3, o3 = cmd("apretar", "A")
+        f = falso()
+        ver(c1 == 1 and "online" in o1 and c2 == 1 and "online" in o2 and c3 == 1 and "online" in o3 and f["apretados"] == 0 and not os.path.exists(os.path.join(sider, "estudio", "pedido.txt")), "modo online: no aprieta, no carga, no deja pedido", o1 + o2 + o3)
+        falso(modo=8, lee_mando=0)
+        c, o = cmd("apretar", "A")
+        ver(c == 1 and "no lee el mando" in o, "si el juego no lee el mando lo dice (y no insiste para siempre)", o)
+        falso(lee_mando=1)
+        c, o = cmd("apretar", "Z")
+        ver(c == 1 and "No conozco el boton" in o, "boton mal escrito", o)
+
+        # ---- escena: pedido + camino + comprobacion
+        open(os.path.join(d, "escenas", "dia.txt"), "w").write("titulo = Dia de verano\nestadio = 9\nhora = dia\nclima = sol\nestacion = verano\narchivo = edit_idle_loop.gani > %s\narchivo = common\\demo\\no_se_usa.gani > %s\ncamino = amistoso\npausa = si\ncamara = cara 0 0 0.16 0\n" % (mio, otro))
+        falso(nodo="Intro/MenuTitle", reiniciar=1)
+        c, o = cmd("escena", "dia")
+        ped = open(os.path.join(sider, "estudio", "pedido.txt")).read()
+        ver(c == 0 and "estadio 9, dia, sol, verano" in o and "El juego cargo tu archivo: edit_idle_loop.gani" in o and "NO pidio este archivo en esta escena: common\\demo\\no_se_usa.gani" in o, "escena: el juego queda en lo pedido y dice que archivo cargo y cual no", o)
+        ver(int(ped.split()[2]) > time.time() + 60 and "serie = " in ped, "el pedido se renueva mientras trabaja", ped)
+        falso(nodo="Intro/MenuTitle", reiniciar=1, sin_lua=1)
+        c, o = cmd("escena", "dia")
+        ver(c == 1 and "NO ve la escena pedida" in o and "no aparece Estudio.lua" in o, "si el juego no hizo caso al pedido, lo dice", o)
+        falso(sin_lua=0)
+        antes = falso()["soltados"]
+        c, o = cmd("soltar")
+        ver(open(os.path.join(sider, "estudio", "pedido.txt")).read().strip() == "vence = 0" and falso()["soltados"] == antes + 1, "soltar deja el pedido sin efecto y desenchufa el mando fingido", o)
+        c, o = cmd("cargar", "archivo=a.gani > %s" % os.path.join(d, "no_esta.gani"))
+        c2, o2 = cmd("cargar", "archivo=a.ftex > %s" % mio)
+        c3, o3 = cmd("cargar", "estadio=cancha")
+        ver(c == 1 and "No encuentro" in o and c2 == 1 and "mismo tipo" in o2 and c3 == 1 and "numero" in o3, "pedidos mal armados: los rechaza antes de mandarlos", o + o2 + o3)
+
+        # ---- lista de pruebas en la escena
+        open(os.path.join(d, "pruebas", "luz.txt"), "w").write("cuadros | 8\nsiempre | | x345=1\nefecto | | x100=0.8\nnada | | x200=5\ncurva | | w620=0\notra_camara | cara 60 0 0.16 0 | x200=1\n")
+        falso(nodo="Intro/MenuTitle", reiniciar=1)
+        c, o = cmd("probar", "luz", "dia", tope=300)
+        f = falso()
+        res = sorted(x for x in os.listdir(os.path.join(d, "resultados"))); r = os.path.join(d, "resultados", res[-1]) if res else ""
+        txt = open(os.path.join(r, "resultados.txt"), encoding="utf-8-sig").read() if r else ""
+        ver(c == 0 and "efecto: ACTUA" in txt and "nada: no se nota" in txt and "curva: ACTUA" in txt and "otra_camara: no se nota" in txt, "pruebas: distingue lo que actua de lo que no se nota", o + txt)
+        ver("Todo volvio a como estaba" in txt and f["iguales"] and not f["prueba"] and not f["pausa"] and f["curva"], "al terminar todo vuelve a su valor (tambien la curva de color)", str(f) + txt)
+        ver("NO quedo igual" not in txt and "casi lisa" not in txt, "sin falsas alarmas en una corrida limpia", txt)
+        ver(all(os.path.exists(os.path.join(r, x)) for x in ("hoja_1.jpg", "index.html", "01_efecto.jpg", "00_como_esta_camara1.jpg")) and f["guardados"] == 0, "deja las fotos, la hoja y la pagina; nunca guarda el ini", str(os.listdir(r) if r else ""))
+        ver("ms por cuadro" in txt and "Placa 6.80 -> 9.20" in txt, "mide el costo en la placa", txt)
+        open(os.path.join(d, "pruebas", "siempre_curva.txt"), "w").write("cuadros | 6\nsiempre | | w620=0\na | cara 0 0 0.16 0 | x100=0.8\nb | | x100=0.8\n")
+        c, o = cmd("probar", "siempre_curva", tope=200)
+        f = falso()
+        fb = [v for k, v in f["libre_en_fotos"].items() if k.endswith("_b")]
+        ver(c == 0 and f["curva"] and f["iguales"] and "Todo volvio" in o, "si la lista apaga la curva de color para todas las pruebas, al final vuelve a prender", o + str(f))
+        ver(fb == [0.0], "una prueba sin camara, despues de otra con camara, se saca con la camara del juego", str(f["libre_en_fotos"]))
+
+        open(os.path.join(d, "pruebas", "sola.txt"), "w").write("cuadros | 6\nuna | | x100=0.9\n")
+        falso(deriva=1)
+        c, o = cmd("probar", "sola", tope=200)
+        ver(c == 0 and ("se mueve sola" in o or "se movio sola" in o), "si la escena se mueve sola durante la prueba, avisa", o)
+        falso(deriva=0)
+        open(os.path.join(d, "pruebas", "pega.txt"), "w").write("cuadros | 6\npega | cara 0 0 0.16 0 | x621=1\n")
+        c, o = cmd("probar", "pega", tope=200)
+        ver(c == 0 and "NO quedo igual" in o and "Todo volvio" in o, "si un efecto queda puesto aunque el valor vuelva, avisa", o)
+        falso(reiniciar=1)
+        falso(menu=1)
+        c, o = cmd("probar", "sola")
+        ver(c == 1 and "menu del mod" in o, "con el menu del mod abierto no empieza", o)
+        falso(menu=0, vram=7500)
+        c, o = cmd("probar", "sola")
+        f = falso()
+        ver(c == 1 and "memoria de la placa" in o and f["iguales"] and not f["prueba"], "placa llena: no empieza y no deja nada tocado", o + str(f))
+        falso(vram=3000)
+        open(os.path.join(d, "pruebas", "fila.txt"), "w").write("una | | x5000=1\n")
+        open(os.path.join(d, "escenas", "rara.txt"), "w").write("estdio = 9\nhora = dia\n")
+        c, o = cmd("probar", "fila"); c2, o2 = cmd("escena", "rara")
+        f = falso()
+        ver(c == 1 and "no tiene estas filas" in o and c2 == 1 and "estdio" in o2 and f["iguales"] and not f["prueba"], "una fila que el mod no tiene o una palabra mal escrita en la escena: lo dice antes de tocar nada", o + o2 + str(f))
+        open(os.path.join(d, "pruebas", "mala.txt"), "w").write("una | | x100=abc\n")
+        open(os.path.join(d, "pruebas", "nadie.txt"), "w").write("una | cara 0 0 0.16 0 nadie | x100=1\n")
+        c, o = cmd("probar", "mala"); c2, o2 = cmd("probar", "nadie")
+        f = falso()
+        ver(c == 1 and "renglon 1" in o and c2 == 1 and "no esta en la cancha" in o2 and f["iguales"] and not f["prueba"], "lista mal escrita o jugador que no esta: lo dice y no deja nada tocado", o + o2 + str(f))
+
+        # ---- mod viejo (sin la parte del Estudio): las pruebas andan igual
+        falso(sin_estudio=1); cmd("soltar")
+        c, o = cmd("estado"); c2, o2 = cmd("probar", "sola"); c3, o3 = cmd("ir", "amistoso")
+        ver(c == 0 and "todavia no trae" in o and c2 == 0 and "una" in o2 and c3 == 1 and "todavia no trae" in o3, "con la DLL de hoy: fotos y pruebas si, llevar el juego solo no (y lo dice)", o + o2 + o3)
+        falso(sin_estudio=0)
+
+        # ---- la ventana abre y cierra
+        v = ([] if WIN else ["xvfb-run", "-a", "mono"]) + [os.path.join(d, "Estudio.exe"), "ventana", "--probar"]
+        r = subprocess.run(v, capture_output=True, text=True, timeout=90, cwd=d)
+        ver(r.returncode == 0, "la ventana abre y cierra sin errores", r.stdout + r.stderr)
+    finally:
+        juego.kill()
+    print("%d bien, %d mal   (%s)" % (OK[0], OK[1], d))
+    return OK[1]
+
+
+if __name__ == "__main__":
+    sys.exit(1 if main() else 0)

@@ -26,6 +26,7 @@
 //   POST /api/movimiento?partes=&jugador=&solo=1   (23/12) corre la prueba en movimiento: partes 1 recorrido + 2 por tema + 4 comparar; jugador = parte del nombre o
 //                                      id de la cara (va primero; con solo=1, solo ese); on=0 la corta.  GET /api/movimiento = como va
 //   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
+//   GET  /api/pantalla, POST/GET /api/mando, POST /api/pausa   (24/12) llevar el juego solo a una escena: ver estudio.cpp (lo maneja tools/estudio)
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -49,12 +50,13 @@ static std::mutex s_shotMx; static std::wstring s_shotPath; static std::atomic<i
 static std::atomic<bool> s_started{false};
 static int s_port = 0;
 // prueba del control remoto: valor de antes de cada fila tocada (con g_cfgMutex)
-static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld;
+static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld; static std::atomic<bool> s_pausa{false};   // s_pausa: la puso /api/pausa
 bool PanelTesting() { return s_test.load(); }
 static void TestEnd(const char* why) {
     std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) return;
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
+    if (s_pausa.exchange(false)) { FreeCamPhotoPause(false); FreeCamTestHold(false); }
 }
 static std::mutex s_datMx; static std::string s_datTxt; static std::atomic<int> s_datReq{0};   // el texto se arma en el hilo de render
 
@@ -302,6 +304,8 @@ static void Handle(SOCKET s) {
         const std::string t = DbgInvText(); if (g_dbgInvReq.load() || t.empty()) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    if (path == "/api/pantalla") { Send(s, 200, J, EstudioPantalla(), origin); return; }   // (24/12) estudio.cpp
+    if (path == "/api/mando" && !post) { Send(s, 200, "text/plain; charset=utf-8", EstudioAnotado(), origin); return; }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
@@ -347,6 +351,19 @@ static void Handle(SOCKET s) {
             if (QueryArg(query, "on") == "0") PruebaStopRequest();
             else { const std::string p = QueryArg(query, "partes"); PruebaMovRequest(p.empty() ? 7 : atoi(p.c_str()), QueryArg(query, "jugador"), QueryArg(query, "solo") == "1"); }
             Send(s, 200, J, "{\"ok\":1}", origin); return;
+        }
+        if (path == "/api/mando") {
+            const std::string g = QueryArg(query, "grabar"), b = QueryArg(query, "b"), c = QueryArg(query, "campo"), q = QueryArg(query, "seq");
+            if (!c.empty()) { EstudioCampo(atoi(c.c_str())); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            if (!g.empty()) { EstudioGrabar(g == "1"); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            if (b.empty() || b == "0") { EstudioSoltarMando(); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            const std::string e = EstudioApretar(atoi(b.c_str()), (int)QueryF(query, "ms", 90), q.empty() ? -1 : atoll(q.c_str()));
+            Send(s, 200, J, e.empty() ? "{\"ok\":1}" : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+        }
+        if (path == "/api/pausa") {   // solo dentro de una prueba: al terminar (o a los 30 s sin pedidos) el juego sigue solo
+            const bool on = QueryArg(query, "on") == "1" && s_test.load();
+            if (s_pausa.exchange(on) != on) { FreeCamPhotoPause(on); FreeCamTestHold(on); }   // solo si cambia: no toca una pausa que haya puesto Agustin en el modo foto
+            Send(s, 200, J, on ? "{\"pausa\":1}" : "{\"pausa\":0}", origin); return;
         }
         if (path == "/api/set") { Send(s, 200, J, ApiSet(body, query), origin); return; }
         if (path == "/api/save") { bool ok = SaveConfigValues(); Log("panel: valores guardados (%s)", ok ? "ok" : "fallo"); Send(s, 200, J, ok ? "{\"ok\":1}" : "{\"ok\":0}", origin); return; }
@@ -399,6 +416,7 @@ void PanelStart(int port) {
 
 // hilo de render (hk_Present): lo que no se puede hacer desde el hilo del servidor
 void PanelPresent(ID3D11Texture2D* frame) {
+    EstudioPresent();
     if (s_wantReload.exchange(false)) { LoadConfig(); ReloadShaders(); Log("panel: config + shaders recargados"); }
     if (s_wantShaders.exchange(false)) { ReloadShaders(); Log("panel: shaders recargados"); }
     if (s_test.load() && Now() - s_testT.load() > 30.0) TestEnd("30 s sin pedidos");

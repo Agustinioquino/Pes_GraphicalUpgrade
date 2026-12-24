@@ -53,6 +53,12 @@ void KeyInjectSet(float lx, float ly, float rx, float ry, int dirs, int btn) {  
     s_injDirs.store(dirs & 15); s_injBtn.store(btn & 0xF3F0); s_injOn.store(lx != 0.0f || ly != 0.0f || rx != 0.0f || ry != 0.0f || (dirs & 15) != 0 || (btn & 0xF3F0) != 0);
 }
 void KeyInjectOff() { KeyInjectSet(0, 0, 0, 0, 0, 0); }
+// (24/12 estudio) mientras el programa Estudio maneja el juego, si NO hay un mando de verdad el mando 0 figura conectado y quieto tambien ENTRE boton
+// y boton (si no, el juego lo veria enchufarse y desenchufarse en cada uno). Con un mando de verdad enchufado no cambia nada: sigue todo por el camino
+// de siempre (bloqueo con el menu abierto, SHARE). estudio.cpp anota los botones que ve el juego (EstudioMando)
+static std::atomic<bool> s_injConn{false};
+void KeyInjectConnect(bool on) { s_injConn.store(on); }
+void EstudioMando(unsigned botones, int lx, int ly);
 // (23/12, Agustin: "revisa que mueva correctamente la camara") tres pruebas apretaron teclas y la camara no se movio ni un centimetro (0.00 m) sin que
 // nada lo dijera. Cuantas veces leyo el juego cada entrada MIENTRAS habia algo inyectado: si todas dan 0, el juego lee por otro lado
 static std::atomic<unsigned> s_rd[4];   // 0 GetAsyncKeyState / GetKeyState / GetKeyboardState, 1 DirectInput estado, 2 DirectInput buffer, 3 XInput
@@ -214,12 +220,13 @@ static constexpr int kXgsN = 8; static PFN_XGS o_XGS[kXgsN] = {};
 template<int I> static DWORD WINAPI hk_XGS(DWORD user, XStateB* st) {
     DWORD r = o_XGS[I](user, st);
     if (user == 0 && !FromSelf(_ReturnAddress())) Rd(3);
-    if (st && user == 0 && s_injOn.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {   // (20/12) analogicos y cruceta inyectados (prueba Debug)
+    if (st && user == 0 && (s_injOn.load(std::memory_order_relaxed) || (r != 0 && s_injConn.load(std::memory_order_relaxed))) && !FromSelf(_ReturnAddress())) {   // (20/12) analogicos y cruceta inyectados (prueba Debug)
         if (r != 0) { memset(st, 0, sizeof(*st)); r = 0; }
         st->Gamepad.sThumbLX = AddAx(st->Gamepad.sThumbLX, s_injAx[0].load()); st->Gamepad.sThumbLY = AddAx(st->Gamepad.sThumbLY, s_injAx[1].load());
         st->Gamepad.sThumbRX = AddAx(st->Gamepad.sThumbRX, s_injAx[2].load()); st->Gamepad.sThumbRY = AddAx(st->Gamepad.sThumbRY, s_injAx[3].load());
         st->Gamepad.wButtons = (WORD)(st->Gamepad.wButtons | (WORD)s_injDirs.load() | (WORD)s_injBtn.load());   // XINPUT_GAMEPAD_DPAD_UP 1, DOWN 2, LEFT 4, RIGHT 8
         st->dwPacketNumber = 0x40000000u + (s_injPk.fetch_add(1) & 0x0FFFFFFFu);
+        EstudioMando(st->Gamepad.wButtons, st->Gamepad.sThumbLX, st->Gamepad.sThumbLY);
         return r; }
     if (r == 0 && st && g_blockGamePad.load(std::memory_order_relaxed) && !FromSelf(_ReturnAddress())) {
         const DWORD pk = st->dwPacketNumber; memset(st, 0, sizeof(*st)); st->dwPacketNumber = pk ^ 0x80000000u; Hit(5);
@@ -227,6 +234,7 @@ template<int I> static DWORD WINAPI hk_XGS(DWORD user, XStateB* st) {
         const bool down = (st->Gamepad.wButtons & 0x0020) != 0, see = ShareSee(down);
         if (see != down) { st->Gamepad.wButtons = (WORD)(see ? (st->Gamepad.wButtons | 0x0020) : (st->Gamepad.wButtons & ~0x0020)); st->dwPacketNumber ^= 0x20000000u; }
     }
+    if (r == 0 && st && user == 0 && !FromSelf(_ReturnAddress())) EstudioMando(st->Gamepad.wButtons, st->Gamepad.sThumbLX, st->Gamepad.sThumbLY);
     return r;
 }
 // (23/12) los modulos quedan FIJOS en memoria (PIN): si el juego o Steam soltaban la DLL de XInput y la volvian a cargar, el enganche se perdia y

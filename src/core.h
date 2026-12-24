@@ -952,6 +952,7 @@ bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* 
 void PruebaStopRequest();   // (08/12) cortar la prueba desde el menu (se corta en el proximo Present, sin g_cfgMutex)
 void PruebaSetGameCam(bool on); bool PruebaGameCam(); void PruebaSetCamBtn(int b); int PruebaCamBtn(); const void* PruebaSubjectNode();   // (08/12) prueba por tema / Debug con la camara normal del juego
 extern bool g_movTour, g_movTopic, g_movCmp;   // (23/12) partes de la prueba en movimiento
+void EstudioPresent(); std::string EstudioPantalla(); std::string EstudioApretar(int botones, int ms, long long seq); void EstudioSoltarMando(); void EstudioCampo(int c); void EstudioGrabar(bool on); std::string EstudioAnotado();   // (24/12) estudio.cpp: llevar el juego a una escena desde un programa aparte
 void PruebaMovRequest(int parts, const std::string& who, bool only); std::string PruebaMovState();   // (23/12) arrancarla desde el panel, sin tocar el menu (cualquier hilo)
 int PruebaDebugCount(); const char* PruebaDebugName(int i); const char* PruebaDebugHelp(int i); void PruebaDebugStart(int i);   // (08/12 xkjcco) seccion Debug: cejas, sol, luz volumetrica, kit
 std::string BrowProbeText(int* onOut, int* candOut, int* drawsOut, bool* measuredOut);   // facegen.cpp (08/12 xkjcco): estado de la eleccion de cejas con hebras del ultimo cuadro
