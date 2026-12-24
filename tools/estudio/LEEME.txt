@@ -1,0 +1,104 @@
+ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (31/12/2026)
+=====================================================================================
+
+QUE ES
+Un programa aparte (Estudio.exe con ventana, EstudioCmd.exe por ordenes) que NO dibuja nada propio:
+maneja el PES real. Abre el juego, lo lleva solo por los menus hasta una escena fija, le pide que
+cargue lo que se le diga (estadio, hora, clima, estacion, archivos sueltos o carpetas enteras),
+cambia valores del mod, saca las fotos que dibuja el juego y arma el antes / despues con medidas.
+Todo lo que se ve es el Fox Engine con el mod puesto, igual que al jugar.
+
+TRES PIEZAS
+1. En la d3d11.dll del mod (src/estudio.cpp): dice en que pantalla del menu esta el juego y aprieta
+   botones de un mando que solo ve el juego. Sin filas nuevas en el menu Insert, sin shaders.
+2. Un modulo de Sider (sider\Estudio.lua): cuando hay un pedido, entrega al juego los archivos
+   pedidos y fuerza estadio / hora / clima / estacion del proximo partido. Sin pedido no hace nada.
+   El pedido vence solo a los 90 segundos si el programa no lo renueva.
+3. El programa (esta carpeta): escenas\, caminos\, pruebas\ son textos que se pueden abrir y cambiar.
+
+QUE CAMBIA EN LA PC AL INSTALARLO (nada de esto esta instalado todavia)
+- d3d11.dll: la del mod + la parte del Estudio (src/estudio.cpp y unas lineas en panel, keyblock y
+  rastro). Sin filas nuevas, sin shaders. La instala el hilo de siempre, con el juego cerrado.
+- Lo demas lo hace UN paso, con el juego y Sider cerrados:
+      powershell -ExecutionPolicy Bypass -File instalar.ps1 -Sider "X:\...\Dream Patch Sider"
+  Arma Estudio.exe y EstudioCmd.exe en esta carpeta (compilador que ya trae Windows), copia
+  sider\Estudio.lua a modules, pone lua.module = "Estudio.lua" PRIMERO en sider.ini (deja una copia
+  del anterior al lado), copia los ejemplos que falten y muestra que quedo puesto y que falta.
+  Con -Probar dice lo que haria sin tocar nada. Con -Deshacer saca lo de Sider.
+No se copia ni se cambia ningun archivo del juego. Los modos online no se tocan: ahi el Estudio no
+aprieta, no anota y no carga nada.
+
+COMO SE USA (ventana)
+- "Llevar el juego a esta escena": abre el juego si esta cerrado y lo lleva solo.
+- "Probar esta lista aca": corre pruebas\LISTA.txt donde este el juego y abre la pagina con el
+  antes / despues (mantener apretada la foto de la derecha muestra el antes en el mismo lugar).
+- "Ensenarle un camino nuevo": boton 1, ir con el mando hasta la escena, boton 2. Queda guardado.
+- "Revisar que esta puesto y que falta": lo mismo que EstudioCmd revisar.
+- PARAR corta lo que este haciendo y devuelve los valores.
+
+PRUEBAS EN MOVIMIENTO (31/12)
+Una lista puede llevar el renglon   movimiento | todo | giro=8, zoom=1.3, tiempo=15
+(o solo algunas: parpadeo giro zoom tiempo corte). Hace falta una escena con pausa = si.
+Con la repeticion frenada, para "como esta" y para cada prueba mueve UNA cosa por vez y mide:
+  parpadeo  con todo quieto, cuanto cambia la imagen de un cuadro a otro
+  giro      gira la camara y vuelve: cuanto tarda la imagen en acomodarse y si vuelve igual
+  zoom      acerca la camara y vuelve
+  tiempo    avanza (o retrocede) la repeticion unos cuadros y vuelve EXACTO al mismo momento
+  corte     salta la camara 120 grados y vuelve: el primer cuadro despues del corte
+Cada prueba se compara con "como esta": si alguna medida sale bastante peor dice EMPEORA y guarda
+las fotos de ese paso en la carpeta mov. Si "como esta" ya queda distinto al volver, lo avisa
+(algo de la imagen depende de lo que paso antes).
+El tiempo lo mueve la DLL con el mismo control de la repeticion del juego (/api/tiempo): solo en
+pausa, dentro de una prueba, hasta 120 cuadros por pedido, y al final vuelve al momento de partida.
+
+CAMARAS DE UNA LISTA
+  cara giro altura medio_alto subir [jugador]     camara libre pegada a la cara
+  cuerpo giro altura medio_alto subir [jugador]   igual, al medio del cuerpo (pies, manos)
+  libre x y z giro altura                         camara libre en un punto de la cancha
+  baja giro distancia [jugador]                   la camara Baja REAL de la repeticion (3 a 7.5 m)
+  alta giro lente [jugador]                       la camara Alta REAL de la repeticion (40 a 600 mm)
+  (nada)                                          la que tenga el juego
+Al terminar, la camara de la repeticion vuelve a la que estaba (modo, jugador, giro y distancia).
+OJO: en pausa la camara real (baja / alta) no mueve la imagen al girar o acercar; para esas dos
+medidas usar cara o cuerpo. El Estudio lo nota solo y descarta la medida.
+
+IMAGEN ORIGINAL Y SHADERS APAGADOS
+En los valores de una prueba:  bypass=1  (la imagen del juego sin el mod)  y
+sin_shader=NUMERO de 16 letras  (apaga ese shader del mod y vuelve el del juego).
+Cuidado de la placa (regla del 30/12): si el juego va a menos de fps_minimo cuadros por segundo
+(estudio.ini, 15 si no se pone) esas pruebas se SALTEAN; nunca se alterna con la placa al tope, se
+cambia una cosa por vez y se espera medio segundo antes y despues.
+
+COMO SE USA (ordenes, asi lo usa Claude)
+  EstudioCmd estado | revisar | escena NOMBRE | probar LISTA [ESCENA] | foto | pantalla
+  EstudioCmd cargar estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
+  EstudioCmd cargar "archivo=edit_idle_loop.gani > B:\pruebas\mia.gani"
+  EstudioCmd anotado | soltar | apretar A ABAJO A | grabar | guardar NOMBRE | ir CAMINO
+
+CUIDADOS QUE YA TIENE
+- Nunca aprieta a ciegas: antes de cada boton comprueba (dentro del propio juego) que la pantalla
+  sigue siendo la que dice el camino. Si aparece otra cosa, para, saca una foto y avisa.
+- Nunca le saca la ventana a quien esta escribiendo: solo pone el juego adelante si nadie toco
+  teclado ni mouse en 15 segundos.
+- Cada prueba devuelve lo que toco; si el programa se corta, el mod lo devuelve solo a los 30 s.
+  Nunca guarda el ini. Al final compara que todo quedo como estaba y lo dice.
+- Entre prueba y prueba mira la memoria de la placa y su temperatura (espera desde 83 grados).
+- Si el exe del juego no es el 1.07.02 la parte de la DLL no se engancha y lo anota en PES21FX.log.
+
+LO QUE TODAVIA NO SE SABE (se ve en la primera sesion con el juego, la maneja Claude)
+1. Si el nombre de la pantalla sale bien del juego. Si no sale, el programa lo dice y no aprieta
+   nada; se puede elegir otro de los 5 textos del nodo sin instalar de nuevo (EstudioCmd campo N).
+2. Si el juego ve los botones sin un mando de verdad enchufado. Con el mando enchufado no cambia nada.
+3. Si el juego lee el mando con otra ventana adelante. Si no, el programa espera y lo pone adelante.
+4. Con StadiumServer, "estadio = N" pone el estadio N del juego; puede salir con archivos del ultimo
+   estadio elegido en StadiumServer. Elegir un estadio de StadiumServer por nombre es el paso que sigue.
+5. Mientras hay un pedido con estadio o condiciones, los modulos de Sider que siguen no reciben ese
+   aviso (por eso el pedido vence solo). El mod igual anota bien el partido (probado con su modulo).
+6. Los caminos de menus hay que grabarlos una vez (el programa los graba mirando el mando).
+7. El control del tiempo sale de leer el exe (la funcion que mueve la repeticion suma la velocidad
+   que le da el control). Falta verlo en el juego: si no llega al momento pedido en 8 segundos lo
+   suelta y el Estudio lo dice y sigue sin esa medida.
+
+PROBADO SIN EL JUEGO
+prueba\prueba.py (programa entero contra un juego de mentira) y prueba\prueba_lua.py (el modulo de
+Sider con el PES21FX_match.lua de verdad). La DLL se compila en GitHub; falta verla en el juego.

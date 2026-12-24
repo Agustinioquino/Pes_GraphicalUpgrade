@@ -116,9 +116,19 @@ float RplSpeedConst(uintptr_t mulss, float def) {
 // (avance / retroceso lento, palanca, saltos de escena) esa velocidad pasa tal cual. Solo lineas del visor de repeticiones de verdad.
 static int s_pauseLogs = 0; static bool s_holdTook = false; static unsigned char s_holdPlay = 1;   // (23/12) prueba con la camara real: al terminar el visor queda andando o en pausa como estaba
 static void PauseLog(const char* who, bool paused) { if (s_pauseLogs < 40) { s_pauseLogs++; Log("repeticion: %s -> %s", who, paused ? "PAUSA" : "ANDA"); } }
+// (31/12) Estudio: si una prueba se corto con la repeticion corrida (el programa se cerro a mitad de un movimiento), la devuelve al punto de partida.
+// Solo corre con una vuelta pendiente, fuera de la prueba, sin camara libre, con el visor en pausa y sin que el juego pida moverla (estudio.cpp)
+static bool EstudioVueltaCtl(void* line, float nat, float* ret) {
+    if (!line || !EstudioVueltaPend() || !RepeticionLineOk(line)) return false;
+    __try {
+        const unsigned char* L = (const unsigned char*)line; if (*(const int*)L != 5) return false;
+        float er = 0.0f; if (!EstudioRplVuelta(L[0xc] != 0, nat == nat ? nat : 1.0f, &er)) return false;
+        *ret = er; return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 bool PhotoReplayCtl(void* line, unsigned char pre, float nat, float* ret) {
     if (line && s_holdTook && !FreeCamTestHolding()) { s_holdTook = false; if (RepeticionLineOk(line)) { __try { ((unsigned char*)line)[0xc] = s_holdPlay; } __except (EXCEPTION_EXECUTE_HANDLER) {} FreeCamPhotoPause(s_holdPlay == 0); } }
-    if (!line || !(FreeCamActive() || FreeCamTestHolding()) || lroundf(g_cfg.live[344][0]) == 2 || !RepeticionLineOk(line)) { s_pfLine = nullptr; return false; }
+    if (!line || !(FreeCamActive() || FreeCamTestHolding()) || lroundf(g_cfg.live[344][0]) == 2 || !RepeticionLineOk(line)) { s_pfLine = nullptr; return EstudioVueltaCtl(line, nat, ret); }
     __try {
         unsigned char* L = (unsigned char*)line;
         if (*(const int*)L != 5) { s_pfLine = nullptr; return false; }
@@ -126,7 +136,7 @@ bool PhotoReplayCtl(void* line, unsigned char pre, float nat, float* ret) {
         if (FreeCamTestHolding() && !s_holdTook) { s_holdTook = true; s_holdPlay = pre == 0xff ? post : pre; }
         if (s_pfLine != line) {
             s_pfLine = line;
-            FreeCamPhotoPause(post == 0);
+            FreeCamPhotoPause(post == 0 || (FreeCamTestHolding() && PanelPausaPedida()));   // (31/12) si la pausa la pidio la prueba (/api/pausa), se queda en pausa aunque el visor viniera andando
             Log("camara libre en la repeticion: toma el visor (%s)", post ? "andando" : "en pausa");
         } else if (pre != 0xff && (pre != 0) != (post != 0)) {   // el control del juego cambio la pausa en este cuadro: manda el juego
             FreeCamPhotoPause(post == 0);
@@ -136,8 +146,9 @@ bool PhotoReplayCtl(void* line, unsigned char pre, float nat, float* ret) {
         const FreeCamPadInfo pi = FreeCamPadState();
         const float ph = FreeCamPhotoScale(); const int dpad = FreeCamReplayDpad();
         const bool natMove = nat == nat && nat != 0.0f && fabsf(nat - 1.0f) > 1e-4f && fabsf(nat) < 8.0f;   // velocidad propia del juego (sus botones)
-        float rate;
-        if (natMove) rate = nat;
+        float rate, er = 0.0f;
+        if (pi.paused && FreeCamTestHolding() && EstudioRplRate(&er)) rate = er;   // (31/12) Estudio: la prueba lleva la repeticion en pausa a un punto exacto (estudio.cpp)
+        else if (natMove) rate = nat;
         else if (dpad > 0 || (pi.paused && pi.advancing)) rate = spd * RplSpeedConst(0x14217C133ull, 0.5f);
         else if (dpad < 0) rate = spd * RplSpeedConst(0x14217C154ull, -0.5f);
         else if (pi.paused) rate = 0.0f;

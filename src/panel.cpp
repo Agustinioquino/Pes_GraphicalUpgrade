@@ -30,6 +30,7 @@
 //   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
 //   GET  /api/archivo?ruta=cpk_dat/common/render/symbol/...   (23/12) una imagen de los simbolos del menu (escudo, miniface) leida por el
 //                                      lector del propio juego (archivojuego.cpp); /api/archivo_existe?ruta= solo pregunta si esta
+//   GET  /api/pantalla, POST/GET /api/mando, POST /api/pausa, GET/POST /api/tiempo   (24/12, 31/12) llevar el juego solo a una escena y mover la repeticion en pausa: ver estudio.cpp (lo maneja tools/estudio)
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -54,7 +55,10 @@ static std::mutex s_shotMx; static std::wstring s_shotPath; static std::atomic<i
 static std::atomic<bool> s_started{false};
 static int s_port = 0;
 // prueba del control remoto: valor de antes de cada fila tocada (con g_cfgMutex)
-static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld;
+static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld; static std::atomic<bool> s_pausa{false};   // s_pausa: la puso /api/pausa
+static std::atomic<bool> s_bypTest{false}; static std::atomic<double> s_anyT{-1e9};   // (31/12) bypass prendido DENTRO de una prueba (vuelve al terminar) / ultimo pedido al panel
+bool PanelPausaPedida() { return s_pausa.load(std::memory_order_relaxed); }   // rastro.cpp: la prueba pidio la repeticion en pausa
+double PanelUltimoPedido() { return s_anyT.load(std::memory_order_relaxed); }   // estudio.cpp
 bool PanelTesting() { return s_test.load(); }
 // (27/12, Agustin: "si estas usando la camara libre estas enfocando a messi") LA CAMARA REAL DE LA REPETICION desde el control remoto: 0 Baja (cuerpo),
 // 1 Alta (rostro o pelota, con zoom), 2 Jugada, 3 Caminando; objetivo 0 = pelota, 1..22 jugadores. La de antes vuelve al terminar la prueba
@@ -66,6 +70,9 @@ static void TestEnd(const char* why) {
     PasadasOff("");    // (31/12) las pasadas del motor apagadas con /api/pasadas
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
+    EstudioTiempoFin();   // (31/12) corta el movimiento de la repeticion y, si quedo corrida, arma la vuelta (estudio.cpp)
+    if (s_bypTest.exchange(false) && g_cfg.bypass) { g_cfg.bypass = false; Log("control remoto: la prueba dejo la imagen original prendida, vuelve el mod"); }   // (31/12) si el programa se corto en medio
+    if (s_pausa.exchange(false)) { FreeCamPhotoPause(false); FreeCamTestHold(false); }
 }
 static std::mutex s_datMx; static std::string s_datTxt; static std::atomic<int> s_datReq{0};   // el texto se arma en el hilo de render
 
@@ -302,6 +309,7 @@ static void Handle(SOCKET s) {
     if (!OriginOk(origin)) { Send(s, 403, "text/plain", "origen no permitido", origin); return; }
     const bool post = method == "POST";
     const char* J = "application/json";
+    s_anyT = Now();
     if (post || path == "/api/datos" || path == "/api/pasadas") s_testT = Now();   // la prueba sigue viva mientras lleguen pedidos suyos
     if (path == "/api/datos") {
         s_datReq = 1; for (int i = 0; i < 300 && s_datReq.load(); i++) Sleep(10);
@@ -325,6 +333,19 @@ static void Handle(SOCKET s) {
         if (t.empty()) { Send(s, 503, "text/plain", "el juego no dibuja o el exe es otro", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    if (path == "/api/pantalla") { Send(s, 200, J, EstudioPantalla(), origin); return; }   // (24/12) estudio.cpp
+    if (path == "/api/tiempo") {   // (31/12) estudio.cpp: la repeticion en pausa a un punto exacto, ida y vuelta (probar avanzar / retroceder)
+        if (post) {
+            if (!s_test.load() || !s_pausa.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1 y /api/pausa?on=1\"}", origin); return; }
+            if (EstudioOnline()) { Send(s, 200, J, "{\"ok\":0,\"error\":\"en los modos online no se toca nada\"}", origin); return; }
+            if (!FreeCamPadState().paused) { Send(s, 200, J, "{\"ok\":0,\"error\":\"la repeticion no esta en pausa (la soltaron con un boton?)\"}", origin); return; }
+            const std::string e = EstudioTiempoIr(QueryArg(query, "mover"), QueryArg(query, "ir"));
+            if (!e.empty()) { Send(s, 200, J, "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return; }
+        }
+        s_testT = Now();   // mientras el Estudio mira como va el movimiento, la prueba sigue viva
+        Send(s, 200, J, EstudioTiempo(), origin); return;
+    }
+    if (path == "/api/mando" && !post) { Send(s, 200, "text/plain; charset=utf-8", EstudioAnotado(), origin); return; }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/archivo" || path == "/api/archivo_existe") {   // (23/12 vcc50i) imagen de los simbolos del menu leida por el propio juego (menu nuevo)
         const std::string ruta = UrlDecode(QueryArg(query, "ruta"));
@@ -402,6 +423,23 @@ static void Handle(SOCKET s) {
             else { const std::string p = QueryArg(query, "partes"); PruebaMovRequest(p.empty() ? 7 : atoi(p.c_str()), QueryArg(query, "jugador"), QueryArg(query, "solo") == "1"); }
             Send(s, 200, J, "{\"ok\":1}", origin); return;
         }
+        if (path == "/api/mando") {
+            const std::string g = QueryArg(query, "grabar"), b = QueryArg(query, "b"), c = QueryArg(query, "campo"), q = QueryArg(query, "seq");
+            if (!c.empty()) { EstudioCampo(atoi(c.c_str())); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            if (!g.empty()) { EstudioGrabar(g == "1"); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            if (b.empty() || b == "0") { EstudioSoltarMando(); Send(s, 200, J, "{\"ok\":1}", origin); return; }
+            const std::string e = EstudioApretar(atoi(b.c_str()), (int)QueryF(query, "ms", 90), q.empty() ? -1 : atoll(q.c_str()));
+            Send(s, 200, J, e.empty() ? "{\"ok\":1}" : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+        }
+        if (path == "/api/pausa") {   // solo dentro de una prueba: al terminar (o a los 30 s sin pedidos) el juego sigue solo
+            const bool on = QueryArg(query, "on") == "1" && s_test.load();
+            if (on && EstudioOnline()) { Send(s, 200, J, "{\"pausa\":0,\"error\":\"en los modos online no se toca nada\"}", origin); return; }
+            if (!on) EstudioTiempoParar();
+            // solo si cambia: no toca una pausa que haya puesto Agustin en el modo foto. Al prender, primero la prueba toma el visor (si no, la camara
+            // libre apagada borra la pausa: freecam.cpp PhotoReset) y rastro.cpp la mantiene al tomar la linea (PanelPausaPedida)
+            if (s_pausa.exchange(on) != on) { if (on) { FreeCamTestHold(true); FreeCamPhotoPause(true); } else { FreeCamPhotoPause(false); FreeCamTestHold(false); } }
+            Send(s, 200, J, on ? "{\"pausa\":1}" : "{\"pausa\":0}", origin); return;
+        }
         if (path == "/api/set") { Send(s, 200, J, ApiSet(body, query), origin); return; }
         if (path == "/api/save") { bool ok = SaveConfigValues(); Log("panel: valores guardados (%s)", ok ? "ok" : "fallo"); Send(s, 200, J, ok ? "{\"ok\":1}" : "{\"ok\":0}", origin); return; }
         if (path == "/api/reload") { s_wantReload = true; Send(s, 200, J, "{\"ok\":1}", origin); return; }
@@ -415,7 +453,9 @@ static void Handle(SOCKET s) {
             const std::string off = QueryArg(query, "off"); std::lock_guard<std::mutex> lk(g_cfgMutex);
             if (!off.empty() && !s_test.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1\"}", origin); return; }
             Send(s, 200, J, PasadasOff(off) ? "{\"ok\":1}" : "{\"ok\":0,\"error\":\"esa pasada no se puede apagar\"}", origin); return; }
-        if (path == "/api/bypass") { { std::lock_guard<std::mutex> lk(g_cfgMutex); g_cfg.bypass = atoi(QueryArg(query, "on").c_str()) != 0; } Send(s, 200, J, g_cfg.bypass ? "{\"bypass\":1}" : "{\"bypass\":0}", origin); return; }
+        if (path == "/api/bypass") { { std::lock_guard<std::mutex> lk(g_cfgMutex); const bool on = atoi(QueryArg(query, "on").c_str()) != 0;
+                if (on && !g_cfg.bypass && s_test.load()) s_bypTest = true; else if (!on) s_bypTest = false;   // (31/12) prendido dentro de una prueba: TestEnd lo apaga si quedo puesto
+                g_cfg.bypass = on; } Send(s, 200, J, g_cfg.bypass ? "{\"bypass\":1}" : "{\"bypass\":0}", origin); return; }
         if (path == "/api/shot") {
             std::string n = QueryArg(query, "name");
             if (n.empty()) { SYSTEMTIME st; GetLocalTime(&st); char b[32]; snprintf(b, 32, "%02d%02d%02d_%03d", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds); n = b; }
@@ -462,6 +502,7 @@ void PanelStart(int port) {
 
 // hilo de render (hk_Present): lo que no se puede hacer desde el hilo del servidor
 void PanelPresent(ID3D11Texture2D* frame) {
+    EstudioPresent();
     if (s_wantReload.exchange(false)) { LoadConfig(); ReloadShaders(); Log("panel: config + shaders recargados"); }
     if (s_wantShaders.exchange(false)) { ReloadShaders(); Log("panel: shaders recargados"); }
     if (s_test.load() && Now() - s_testT.load() > 30.0) TestEnd("30 s sin pedidos");
