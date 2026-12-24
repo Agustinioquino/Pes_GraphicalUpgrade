@@ -29,7 +29,7 @@ static const struct { const char* n; int dirs; float lx, ly; } kMovKey[] = { { "
 constexpr int kMovKeyN = (int)(sizeof kMovKey / sizeof kMovKey[0]);
 
 struct MovF { float yaw = 0, turn = 0, sun = 0; char type = 0; int sp = 0, cp = 0, k = 0; };   // yaw alrededor de lo que mira, turn en el lugar; type R quieta, M en movimiento, 0 nada
-struct MovRes { bool done = false, skip = false; std::string why; float noise = 0, err[3] = { -1, -1, -1 }, loop = -1; int lat[3] = {}; int frames = 0, rays = 0, raysMiss = 0, hsMin = 99; unsigned loss = 0, bd = 0, bt = 0, fd = 0, ft = 0; double dt = 0, dtMax = 0; float turnAsk = 0, turnGot = 0, jump = 0; int jumps = 0; std::string sunTxt, topic; };
+struct MovRes { bool done = false, skip = false; std::string why, aim; float noise = 0, err[3] = { -1, -1, -1 }, loop = -1; int lat[3] = {}; int frames = 0, rays = 0, raysMiss = 0, hsMin = 99; unsigned loss = 0, bd = 0, bt = 0, fd = 0, ft = 0; double dt = 0, dtMax = 0; float turnAsk = 0, turnGot = 0, jump = 0; int jumps = 0; std::string sunTxt, topic; };
 struct MovState {
     bool on = false; int part = 0, i = 0, f = 0, tries = 0; std::wstring dir; std::vector<PcTouch> t; double t0 = 0, last = 0;
     float save344[4] = {}, save346 = 0; bool fcWas = false; float base[5] = {}, tgt[3] = {}, dist = 4, scale = 1; int cam = -1, view = 0; bool camOk = false;
@@ -38,7 +38,7 @@ struct MovState {
     std::vector<MovSeg> seg; std::vector<MovRes> res; std::vector<MovWho> who; int left = 0;
     std::vector<MovF> plan; std::vector<float> ref[2], ref2, prev; float errC[3][2] = {}; int latC[3][2] = {};
     RtStatus rt; unsigned dc0[kDcN] = {}, rd0[4] = {}; float eye0[3] = {}, move = 0, turn = 0; int grabbed = 100; std::vector<float> recent;
-    std::string askWho; bool askOnly = false; int askWait = 0;   // jugador pedido desde el panel: parte del nombre o id de la cara
+    std::string askWho; bool askOnly = false; int askWait = 0; int hold = 0; bool wide = false; int faceOwn = -1; float angV = 0, angW = 0; double pauseT = 0;   // jugador pedido desde el panel: parte del nombre o id de la cara
     std::string csv, rare, keyTxt; int nRare = 0, nRarePh = 0, rareF = -1000; bool keyMoved = false; long long logOff = 0;
 };
 static MovState s_mv;
@@ -172,6 +172,18 @@ static std::string MovFaceOf(const FaceItem* L, int n, const float* c) {
     for (int i = 0; i < n; i++) if (hypotf(H[b].p[0] - L[i].c[0], H[b].p[2] - L[i].c[2]) < bd - 0.01f) return "";
     return H[b].id;
 }
+// (24/12, Agustin: "veo que todavia tiene problemas para seguir caras") LA CABEZA GUARDADA PUEDE SER VIEJA: el juego no anima a los que no se ven, y el
+// jugador siguio corriendo hasta la pausa; la camara iba a donde habia estado. El visor de la repeticion si sabe donde esta cada uno ahora (1..22).
+// HeadVisorTick (exprbones.cpp) anota que numero del visor es cada personaje; MovAim da la cara solo si es de ahora, y si no el lugar
+static float s_aimOff = -1.0f;   // a cuanto del jugador estaba la cabeza guardada (m), para el registro
+static int MovAim(int who) {   // 1 la cara de ahora, 0 solo el lugar del jugador, -1 nada
+    MovWho& w = s_mv.who[who]; if (const int ix = HeadVisor(w.f.node); ix > 0) w.idx = ix;
+    float c[3], fw[3], up[3], tp[3]; double age = 1e9; const bool has = ExprHeadNow(w.f.node, c, fw, up, &age) && FinitePt(c) && Len3(fw) > 0.5f, at = w.idx > 0 && ReplayCamPos(w.idx, tp) && FinitePt(tp);
+    s_aimOff = has && at ? hypotf(c[0] - tp[0], c[2] - tp[2]) : -1.0f; s_sub.lock = w.f.node; const bool now = has && (age < 0.3 || Now() - age >= s_mv.pauseT) && c[1] > 0.3f && c[1] < 2.4f;
+    if (now && (!at || hypotf(c[0] - tp[0], c[2] - tp[2]) < 1.0f)) { memcpy(s_sub.c, c, 12); memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); s_sub.face = true; return 1; }
+    if (!at) return -1;
+    s_sub.c[0] = tp[0]; s_sub.c[1] = 1.62f; s_sub.c[2] = tp[2]; if (has) { memcpy(s_sub.fw, fw, 12); memcpy(s_sub.up, up, 12); } else { s_sub.fw[0] = 1; s_sub.fw[1] = s_sub.fw[2] = 0; s_sub.up[0] = s_sub.up[2] = 0; s_sub.up[1] = 1; }
+    s_sub.face = true; return 0; }
 static void MovBuild() {
     s_mv.who.clear(); s_mv.seg.clear(); FaceItem L[64], A[64]; const int na = ExprFaceList(A, 64, true); int n = ExprFaceList(L, 64); float ref[3] = { 0, 0, 0 }; if (s_sub.face) memcpy(ref, s_sub.c, 12); else if (s_sub.ball) memcpy(ref, s_sub.b, 12);
     if (!s_mv.askWho.empty()) for (int k = 0; k < na && n < 64; k++) if (FaceItemIs(A[k], s_mv.askWho) || MovFaceOf(A, na, A[k].c) == s_mv.askWho) {   // el pedido vale aunque este agachado, en el piso o sin verse hace rato
@@ -223,10 +235,12 @@ static void MovStepText(int i) {
     else if (g.kind == kMvTopic) o += r.topic;
     else o += MovTourLine(g, r) + MovFmt("SALTOS DE IMAGEN: %d (el mayor %.4f)\r\n", r.jumps, r.jump);
     if (g.who >= 0 && g.who < (int)s_mv.who.size()) { const MovWho& w = s_mv.who[g.who]; o += MovFmt("\r\nJUGADOR: %u %s | cara %s | %s\r\n", w.f.id, w.f.name, w.face.empty() ? "?" : w.face.c_str(), w.tex.empty() ? "sin datos de texturas" : w.tex.c_str()); }
+    if (!r.aim.empty()) o += "PUNTERIA: " + r.aim + "\r\n";
     o += MovFmt("\r\nRAYOS: corrieron en %d de %d cuadros, jugadores perdidos %u, %.2f ms\r\n", r.rays, r.frames, r.loss, s_mv.rt.ms) + RtShadowProbeText() + "\r\n\r\nSOMBRA POR PERSONAJE\r\n" + HeadShadowProbeText()
        + "\r\n\r\nSSS\r\n  cara en textura: " + SkinTexProbeText() + "\r\n  distancias: " + FaceDistProbeText() + "\r\n  cuerpo en textura: " + BodyTexProbeText() + "\r\n";
     if (su.ok) o += MovFmt("\r\nSOL: altura %.1f, rumbo %.0f, cielo a %.1f / %.0f (diferencia %.1f), color (%.2f, %.2f, %.2f) x %.2f, exposicion %.3f\r\n", su.alt, su.az, su.skyAlt, su.skyAz, su.dev, su.col[0], su.col[1], su.col[2], su.col[3], su.ex[0]);
     o += "\r\nFILAS\r\n"; for (int k : { 101, 309, 332, 450, 615, 626, 722, 800, 808, 857, 858, 859 }) if (k < kParamCount) o += RowText(k);
+    if (g.kind == kMvFace && !g_dbgInvReq.load()) o += "\r\n" + DbgInvText() + "\r\n";
     wchar_t fn[24]; swprintf(fn, 24, L"paso_%02d.txt", i + 1); WriteFile(s_mv.dir + fn, o);
 }
 static void MovSkip(const std::string& why) { MovRes& r = s_mv.res[s_mv.i]; r.skip = true; r.why = why; Undo(s_mv.t); s_mv.left -= MovSegFrames(s_mv.seg[s_mv.i]); s_mv.i++; s_mv.f = 0; }
@@ -235,9 +249,10 @@ static void MovSegEnd() {
     if (g.kind == kMvCmp) for (int s = 0; s < 3; s++) { float e = 0; int n = 0; for (int c = 0; c < 2; c++) if (s_mv.errC[s][c] < 8.0f) { e += s_mv.errC[s][c]; n++; } if (n) { r.err[s] = e / n; r.lat[s] = s_mv.latC[s][1]; } }
     if (r.frames) r.dt /= r.frames; r.done = true;
     if (g.kind == kMvFace && g.who >= 0) { MovWho& w = s_mv.who[g.who]; FaceItem L[64]; const int n = ExprFaceList(L, 64, true); const std::string id = MovFaceOf(L, n, w.f.c); if (!id.empty()) { w.face = id; w.tex = CarasTexInfo(id); } }
+    if (g.kind == kMvFace && !s_mv.wide && r.frames > 30 && r.fd * 2 < (unsigned)r.frames) MovRare(nullptr, MovFmt("la cara casi no paso por el shader de piel del mod: %u dibujos en %d cuadros (quien la dibuja: inventario de paso_%02d.txt)", r.fd, r.frames, s_mv.i + 1));
     if (r.turnAsk > 20.0f && r.turnGot < 0.4f * r.turnAsk) MovRare(nullptr, MovFmt("la camara giro %.0f grados y se le pidieron %.0f: las medidas de este paso no valen", r.turnGot, r.turnAsk));
     MovStepText(s_mv.i); AppendFile(s_mv.dir + L"sonda.csv", s_mv.csv); s_mv.csv.clear();
-    Undo(s_mv.t); g_shaderOff = 0; MovMblur(false); if (g.run) FreeCamPhotoPause(true);
+    Undo(s_mv.t); g_shaderOff = 0; MovMblur(false); if (g.run) { FreeCamPhotoPause(true); s_mv.pauseT = Now() + 0.1; }
     s_mv.left -= MovSegFrames(g); s_mv.i++; s_mv.f = 0;
 }
 // contadores de este cuadro, un renglon de sonda.csv y lo raro
@@ -286,19 +301,42 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             if (s_mv.f < 30) return;
             if (!FreeCamActive() || !FreeCamGetPose(hp, &hy, &hpt)) { if (s_mv.f > 500) { MovFinish(true); s_p.status = "Prueba en movimiento: la camara libre no arranco (hace falta un partido o una repeticion en pantalla)"; } return; }
             memcpy(s_sub.hp, hp, 12); s_sub.hyaw = hy; s_sub.hpitch = hpt; s_sub.home = true; }
-        if (s_mv.f % 15 == 0 && !s_sub.face) { SubjectRefresh(); s_mv.tries++; }
+        HeadVisorTick(); if (s_mv.f % 15 == 0 && !s_sub.face) { SubjectRefresh(); s_mv.tries++; }
         if (!s_sub.face && s_mv.tries < 20) return;
         FreeCamPhotoPause(true); if (s_mv.f < 90) return;   // el visor tarda unos cuadros en frenar
         if (!s_mv.askWho.empty() && s_mv.askWait < 5 * 50) {   // el pedido todavia no publico su cabeza: la repeticion avanza de a poco (hasta 5 veces) y se vuelve a frenar
             FaceItem A[64]; const int na = ExprFaceList(A, 64, true); bool in = false; for (int k = 0; k < na && !in; k++) in = FaceItemIs(A[k], s_mv.askWho) || MovFaceOf(A, na, A[k].c) == s_mv.askWho;
             if (!in || s_mv.askWait % 50) { FreeCamPhotoPause(s_mv.askWait++ % 50 >= 30); return; } }
-        SubjectRefresh(); MovBuild(); s_mv.part = 3; s_mv.i = 0; s_mv.f = 0; s_mv.cam = -1; return;
+        SubjectRefresh(); MovBuild(); s_mv.pauseT = Now() - 0.3; s_mv.part = 3; s_mv.i = 0; s_mv.f = 0; s_mv.cam = -1; return;
     }
     if (s_mv.i >= (int)s_mv.seg.size()) { MovFinish(false); return; }
+    HeadVisorTick();
+    // (24/12, Agustin: "pense que ibas a usar las funciones propias del juego para el target o una mezcla") el primer plano es la camara ALTA del juego: ella
+    // sigue la cara, enfoca y pone sus efectos; el mod solo le pide el jugador y la gira para quedar de frente. La del mod queda si el juego no la da
+    // y tambien los temas de cara (piel, SSS, boca); la libre queda para las vistas lejanas, los detalles y las de arriba
+    auto closeUp = [](const MovSeg& q) { return q.kind == kMvFace || (q.kind == kMvTopic && q.cam == kCCara && q.who >= 0); };
+    if (s_mv.f == 0 && s_mv.hold == 0 && closeUp(s_mv.seg[s_mv.i])) { MovSeg& q = s_mv.seg[s_mv.i]; q.rep = -1;
+        if (s_mv.replay && s_mv.faceOwn != s_mv.i && q.who >= 0 && q.who < (int)s_mv.who.size()) { MovWho& w = s_mv.who[q.who]; if (const int ix = HeadVisor(w.f.node); ix > 0) w.idx = ix; float tp[3]; if (w.idx > 0 && ReplayCamPos(w.idx, tp)) q.rep = 1; } }
     const MovSeg& g = s_mv.seg[s_mv.i]; MovRes& r = s_mv.res[s_mv.i]; const bool real = g.rep >= 0;
+    int aimWho = g.who >= 0 && g.who < (int)s_mv.who.size() ? g.who : g.kind == kMvCmp && !s_mv.who.empty() ? 0 : -1;
+    if (s_mv.f == 0 && aimWho >= 0 && !real) {   // la cara de AHORA; si no hay, la camara va al lugar del jugador y espera a que el juego lo anime
+        if (s_mv.hold == 0) { s_sub.lock = s_mv.who[aimWho].f.node; SubjectRefresh(); }   // la pelota de ahora
+        int a = MovAim(aimWho); const std::string nm0 = s_mv.who[aimWho].f.name; bool other = false; const bool needFace = g.kind != kMvFace && g.kind != kMvTop && (g.cam == kCCara || g.cam == kCOjos || g.cam == kCPelo);
+        if (needFace && a != 1 && (a < 0 || s_mv.hold >= 90)) for (int k = 0; k < (int)s_mv.who.size() && !other; k++) if (k != aimWho && MovAim(k) == 1) { other = true; a = 1; aimWho = k; }   // sin su cara, los temas de cara se miden en otro que si se ve
+        const std::string nm = s_mv.who[aimWho].f.name;
+        if (a < 0) { s_mv.hold = 0; MovSkip(nm + ": no se sabe donde esta ahora (el juego no lo anima y el visor no lo tiene)"); return; }
+        if (a == 0 && s_mv.hold < 90) { g_cfg.live[346][0] = 0.0f; g_cfg.live[344][0] = 1.0f; g_cfg.live[344][2] = 1.0f; const float d = CloseDist(0.9f); FreeCamTestLens(s_lens, kTestNear);
+            float f[3]; Flat(s_sub.fw, f); const float p[3] = { s_sub.c[0] + f[0] * d, 1.7f, s_sub.c[2] + f[2] * d }; LookAt(p, s_sub.c); s_mv.hold++; s_p.status = "Prueba en movimiento: buscando la cara de " + nm + " (Esc corta)"; return; }
+        r.aim = other ? "SE MIDIO EN " + nm + " (no se vio la cara de " + nm0 + ")" : a == 1 ? s_mv.hold ? MovFmt("cara encontrada despues de esperar %d cuadros", s_mv.hold) : std::string("cara al dia") : std::string("SIN LA CARA: se apunto al lugar del jugador"); if (s_aimOff >= 0.0f && !other) r.aim += MovFmt(" (la cabeza guardada estaba a %.1f m de el)", s_aimOff); s_mv.wide = a == 0;
+        s_mv.hold = 0; Log("prueba en movimiento: paso %d, %s (visor %d): %s, en (%.2f, %.2f, %.2f)", s_mv.i + 1, nm.c_str(), s_mv.who[aimWho].idx, r.aim.c_str(), s_sub.c[0], s_sub.c[1], s_sub.c[2]);
+        if (a == 0 && needFace) { MovSkip(nm + ": no se vio su cara (el juego no la animo en 90 cuadros)"); return; }
+    }
+    if (s_mv.f == 20 && g.kind == kMvFace) g_dbgInvReq.store(1);   // que modelos y shaders dibujan este primer plano: queda en paso_NN.txt
+    if (s_mv.f == 12 && aimWho >= 0 && !real && (g.kind == kMvFace || g.kind == kMvTop) && MovAim(aimWho) == 1) {   // ya en cuadro: se corrige antes de tomar la referencia
+        float t[3]; memcpy(t, s_sub.c, 12); if (g.kind == kMvTop) t[1] = std::max(0.45f, t[1] * 0.56f); const float e[3] = { t[0] - s_mv.tgt[0], t[1] - s_mv.tgt[1], t[2] - s_mv.tgt[2] };
+        if (Len3(e) > 0.02f) { r.aim += MovFmt(", corregida %.0f cm", Len3(e) * 100.0f); memcpy(s_mv.tgt, t, 12); s_mv.ang0 = atan2f(s_sub.fw[0], s_sub.fw[2]); } }
     if (s_mv.f == 0) {
-        if (g.who >= 0 && g.who < (int)s_mv.who.size()) s_sub.lock = s_mv.who[g.who].f.node;
-        SubjectRefresh(); if (g.who >= 0 && !s_sub.face) { MovSkip("el jugador ya no esta"); return; }
+        if (aimWho < 0 || real) { if (g.who >= 0 && g.who < (int)s_mv.who.size()) s_sub.lock = s_mv.who[g.who].f.node; SubjectRefresh(); } if (g.who >= 0 && !s_sub.face) { MovSkip("el jugador ya no esta"); return; }
         for (auto& e : g.set) SetVal(s_mv.t, e.i, e.c, e.v);
         SetVal(s_mv.t, 615, 0, (float)g.view); g_shaderOff = g.off; if (g.kind == kMvCmp) MovMblur(true); if (g.run) FreeCamPhotoPause(false);
         for (auto& e : s_mv.errC) for (float& v : e) v = 9.0f; for (auto& v : s_mv.ref) v.clear(); s_mv.prev.clear(); s_mv.recent.clear(); s_mv.last = 0; s_mv.angOk = false;
@@ -310,7 +348,7 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
             g_cfg.live[346][0] = 0.0f; g_cfg.live[344][0] = 1.0f; g_cfg.live[344][2] = 1.0f; const char* why = "";
             if (g.kind == kMvCmp || g.kind == kMvTopic) { if (g.cam != s_mv.cam || g.kind == kMvTopic) { s_mv.camOk = CamApply(g.cam, &why); s_mv.cam = g.kind == kMvTopic ? -1 : g.cam; memcpy(s_mv.base, s_camSet, 20); memcpy(s_mv.tgt, s_camTgt, 12); } if (!s_mv.camOk) { MovSkip(*why ? why : "sin esa camara"); return; } }
             else { s_mv.cam = -1; float ball[3]; if (g.who < 0) { if (!ReplayCamPos(0, ball) && !PitchBallPosFresh(ball, 1.0)) { MovSkip("sin la pelota"); return; } }
-                const float half = g.kind == kMvFace ? 0.21f : g.who < 0 ? 0.6f : 1.35f; const float d = CloseDist(half); FreeCamTestLens(s_lens, kTestNear); s_mv.dist = d;
+                const float half = g.kind == kMvFace ? s_mv.wide ? 0.6f : 0.21f : g.who < 0 ? 0.6f : 1.35f; const float d = CloseDist(half); FreeCamTestLens(s_lens, kTestNear); s_mv.dist = d;
                 if (g.who < 0) memcpy(s_mv.tgt, ball, 12); else { memcpy(s_mv.tgt, s_sub.c, 12); if (g.kind == kMvTop) s_mv.tgt[1] = std::max(0.45f, s_sub.c[1] * 0.56f); }
                 s_mv.ang0 = atan2f(s_sub.fw[0], s_sub.fw[2]); }
             float d[3]; if (g.kind == kMvCmp || g.kind == kMvTopic) { for (int k = 0; k < 3; k++) d[k] = s_mv.tgt[k] - s_mv.base[k]; s_mv.dist = std::clamp(Len3(d), 0.5f, 80.0f); }
@@ -321,8 +359,14 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     }
     if (s_mv.f % 10 == 0) { int done = std::min(s_mv.f, MovSegFrames(g)); const double ms = r.frames > 5 ? r.dt / r.frames : 60.0; s_p.status = MovFmt("Prueba en movimiento %d/%d: %s | faltan %d s (Esc corta)", s_mv.i + 1, (int)s_mv.seg.size(), g.name.c_str(), (int)(std::max(0, s_mv.left - done) * ms * 0.001)); }
     if (real && !s_mv.angOk && g.rep != 2) {   // el juego arma la camara nueva en 1 o 2 cuadros
-        int m = -1, t = -1; const bool there = ReplayCamGet(&m, &t) && m == g.rep; float z = 0; if (s_mv.f >= 6 && there && CamReplayAngle(&s_mv.ang0, &z, false)) s_mv.angOk = true;
+        int m = -1, t = -1; const bool there = ReplayCamGet(&m, &t) && m == g.rep; float z = 0; if (s_mv.f >= 6 && there && CamReplayAngle(&s_mv.ang0, &z, false)) { s_mv.angOk = true; s_mv.angV = s_mv.ang0; float tp[3]; s_mv.angW = g.who >= 0 && ReplayCamPos(s_mv.who[g.who].idx, tp) ? atan2f(g_eyePos[0] - tp[0], g_eyePos[2] - tp[2]) : 9.0f; }
+        else if (s_mv.f > 40 && closeUp(g)) { s_mv.faceOwn = s_mv.i; s_mv.f = 0; Undo(s_mv.t); return; }   // con la del mod
         else if (s_mv.f > 40) { MovSkip("la camara real no aparecio"); return; } }
+    if (real && closeUp(g) && s_mv.f == 14) {   // ya en cuadro y animado: de frente. El angulo de la Alta crece igual que el rumbo en el mundo (medido con 2 jugadores el 23/12)
+        const int a = s_mv.angOk && s_mv.angW < 8.0f ? MovAim(aimWho) : -1; s_mv.wide = false;
+        if (a == 1) { float e = atan2f(s_sub.fw[0], s_sub.fw[2]) - s_mv.angW; e = atan2f(sinf(e), cosf(e)); s_mv.ang0 = s_mv.angV + e; r.aim = MovFmt("camara Alta del juego siguiendo su cara, girada %.0f grados para quedar de frente", e * 57.29578f); }
+        else r.aim = "camara Alta del juego siguiendo su cara, desde donde la puso el juego (sin dato de hacia donde mira)";
+        Log("prueba en movimiento: paso %d, %s (visor %d): %s", s_mv.i + 1, s_mv.who[g.who].f.name, s_mv.who[g.who].idx, r.aim.c_str()); }
     // una pose alrededor de lo que se mira (grados) y un giro en el lugar
     auto pose = [&](float yaw, float turn) {
         const float a = yaw * 0.0174533f;

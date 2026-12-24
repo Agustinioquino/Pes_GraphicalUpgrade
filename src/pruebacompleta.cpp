@@ -189,6 +189,7 @@ static bool CamApply(int i, const char** why) {
         if (!s_sub.face) { *why = "no hay ninguna cara a la vista"; return false; }
         const float d = CloseDist(0.24f);
         for (int k = 0; k < 3; k++) { p[k] = s_sub.c[k] + s_sub.fw[k] * d + s_sub.up[k] * 0.02f; t[k] = s_sub.c[k]; }
+        p[1] = std::clamp(p[1], t[1] - 0.18f * d, t[1] + 0.35f * d);   // (24/12) con la cabeza gacha la camara quedaba muy abajo y el brazo tapaba la cara
         Place(p, t); return true; }
     case kCFrente: case kCCostado: case kCEspalda: {
         if (!s_sub.face) { *why = "no hay ningun jugador a la vista"; return false; }
