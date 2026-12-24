@@ -1,5 +1,5 @@
 """Instala la penumbra real (fila 894): d3d11.dll / .map, siete shaders y tres ini.
-Uso: python instalar_penumbra_20261224.py <repo> <git.exe> <commit> <carpeta con d3d11.dll y .map> <carpeta del juego> [--probar]
+Uso: python instalar_penumbra_20261224.py <repo> <git.exe> <commit> <carpeta con d3d11.dll, .map y cache\\ de precompilar.py> <carpeta del juego> [--probar]
 No sigue si el juego esta abierto o si algo vivo no es lo del paquete anterior (22fa33aa, DLL 8A242598). Comprueba todo, guarda copia de seguridad y
 recien ahi escribe. En los ini solo se SUMAN valores. Para volver atras: copiar el respaldo encima."""
 import os
@@ -83,10 +83,25 @@ with tempfile.TemporaryDirectory() as t:
         suma = {k for k, v in dif.items() if v[0] is None}
         if set(dif) - suma or suma != (NUEVOS if n == "PES21FX.ini" else set()):
             mal.append(n + ": cambian valores de mas o faltan nuevos")
+# lo que dejo precompilar.py en <carpeta>\cache: con eso el primer arranque no espera a compilar. Solo se suman archivos, con nombre nuevo
+cache = os.path.join(build, "cache")
+csos = [n for n in (os.listdir(cache) if os.path.isdir(cache) else []) if n.endswith(".cso")]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import precompilar  # noqa: E402
+with tempfile.TemporaryDirectory() as t:
+    V = os.path.join(G, "PES21FX", "shaders")
+    for n in os.listdir(V):
+        if n.endswith((".txt", ".hlsl", ".hlsli")):
+            open(os.path.join(t, n), "wb").write(leer(os.path.join(V, n)))
+    for f in SH:
+        open(os.path.join(t, os.path.basename(f)), "wb").write(nuevo[f])
+    for f in SH:
+        if f.endswith("_replace.txt") and precompilar.nombre(t, os.path.basename(f)) not in csos:
+            mal.append("falta precompilar " + f)
 if mal:
     sys.exit("ALTO, no se toco nada:\n  " + "\n  ".join(mal))
 if probar:
-    sys.exit("PRUEBA BIEN: se escribirian %d archivos" % len(nuevo))
+    sys.exit("PRUEBA BIEN: se escribirian %d archivos y se suman %d shaders ya compilados a la cache" % (len(nuevo), len(csos)))
 if os.path.exists(BK):
     sys.exit("ALTO: ya existe " + BK)
 for f, b in viejo.items():
@@ -95,6 +110,10 @@ for f, b in viejo.items():
     open(d, "wb").write(b)
     if leer(d) != b:
         sys.exit("ALTO: la copia de seguridad de %s no quedo igual; no se toco el juego" % f)
+for n in csos:
+    d = os.path.join(G, "PES21FX", "shaders", "cache", n)
+    if not os.path.exists(d):
+        open(d, "wb").write(leer(os.path.join(cache, n)))
 for f, b in nuevo.items():
     open(os.path.join(G, f), "wb").write(b)
 for f, b in nuevo.items():
