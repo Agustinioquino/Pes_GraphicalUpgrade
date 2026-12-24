@@ -18,7 +18,7 @@ from control import datos, esperar, filas, foto, mandar, pedir  # noqa: E402
 LUZ = [("como esta", ""), ("original", "bypass"), ("curva propia apagada", "w620=0"), ("exposicion -0.3 mas", "z620=-0.86"), ("sin exposicion de la cara", "x651=1"),
        ("codo de luces mas blando", "w651=2"), ("sin color de TV", "z633=1"), ("sin color del estadio", "y633=0"), ("blanco neutro 6500", "y620=6500"), ("sin gradacion", "w1=0"),
        ("sol como el original", "w4=1"), ("sin contraste de dia", "x109=0"), ("sol 1 y sin contraste", "w4=1,x109=0"), ("sin luz calibrada", "x126=0"), ("sin exposicion estable", "x129=0"),
-       ("sin vibrancia", "x133=0"), ("sin SSS", "w95=0"), ("sin piel v5", "x616=0"), ("sin rayos de ambiente", "x808=0"), ("sin color, sol 1, neutro", "z633=1,y633=0,w4=1,x109=0"), ("como esta otra vez", "")]
+       ("sin vibrancia", "x133=0"), ("sin SSS", "w95=0"), ("sin piel v5", "x616=0"), ("sin rayos de ambiente", "x808=0"), ("sin oclusion horneada (sombra vieja del pelo)", "y645=-0.01"), ("sin color, sol 1, neutro", "z633=1,y633=0,w4=1,x109=0"), ("como esta otra vez", "")]
 RAYOS = [("con rayos", ""), ("con rayos, otra vez", ""), ("sin sombra RTX", "x800=0"), ("sin luz RTX", "x808=0"), ("sin nada de rayos", "x800=0,x808=0")]
 TOMAS = [("cara", 0.15, 0.0), ("cuerpo", 0.95, -0.75), ("pies", 0.35, -1.55)]
 

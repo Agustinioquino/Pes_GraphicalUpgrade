@@ -1351,7 +1351,7 @@ void main(
   if (pesMicroDbg.x >= 0) o0.xyz = pesMicroDbg;
   o2.y = r0.z;
   o2.z = (enhance || pesV5) ? 0.98039 : 1;   // marca de piel para los shaders de luz (250/255)
-  o2.w = g_psMaterial.m_materials[0].x;
+  o2.w = g_psMaterial.m_materials[6].x == 895.0 ? g_psMaterial.m_materials[7].x : g_psMaterial.m_materials[0].x;   // (24/12) cara convertida: el valor de su material (carapiel.cpp)
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);
   // (13/12 tc7k1c, Agustin: "hace el sss en textura") SSS EN LA TEXTURA (GPU Gems 3 cap. 14): la luz del sol de esta piel se guardo en su UV
