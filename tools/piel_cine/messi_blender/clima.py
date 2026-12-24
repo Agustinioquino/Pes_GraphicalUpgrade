@@ -11,6 +11,13 @@ def _kd(P):
     return k
 
 
+def _lado(M, K, luz):
+    """donde cae cada punto del agua respecto del sol, en el plano de la piel: x = -1 del lado del sol, 1 del lado opuesto; con esto escena.py dibuja la luz que la gota junta"""
+    s = np.asarray(luz, float) - K * (K @ np.asarray(luz, float))[..., None]
+    s /= np.maximum(np.linalg.norm(s, axis=-1, keepdims=True), 1e-6)
+    return np.stack([-(M * s).sum(-1), (M * np.cross(K, s)).sum(-1)], -1)
+
+
 def _peso(P, N, ojos, tipo):
     """donde puede haber gotas: nada sobre el ojo, la boca ni el cuero cabelludo; el sudor junta en frente, sienes, nariz, bigote y cuello"""
     x, y, z = P.T
@@ -20,7 +27,7 @@ def _peso(P, N, ojos, tipo):
     w *= ~((np.abs(x) < 0.034) & (np.abs(y - 1.632) < 0.011))
     w *= (y > 1.50) & (z > -0.01 + (1.70 - y) * 0.1)
     w *= ~((y < 1.66) & (np.abs(x) < 0.03) & (z < 0.135) & (y > 1.60))            # adentro de la boca
-    w *= ~((np.abs(np.abs(x) - 0.007) < 0.006) & (np.abs(y - 1.661) < 0.006) & (N[:, 1] < -0.4))      # fosas nasales
+    w *= ~((np.abs(x) < 0.017) & (np.abs(y - 1.662) < 0.009) & (N[:, 1] < -0.1))      # fosas nasales
     if tipo == "sudor":
         w *= 0.25 + 1.6 * (y > 1.725) + 1.2 * ((np.abs(x) > 0.045) & (y > 1.69)) + 1.0 * ((np.abs(x) < 0.02) & (y > 1.66) & (y < 1.70)) + 1.3 * ((np.abs(x) < 0.025) & (np.abs(y - 1.650) < 0.008)) + 0.6 * (y < 1.57)
     else:
@@ -28,7 +35,7 @@ def _peso(P, N, ojos, tipo):
     return w
 
 
-def gotas(V, F, N, ojos, tipo, cuantas, r0, r1, semilla=3):
+def gotas(V, F, N, ojos, tipo, cuantas, r0, r1, luz, semilla=3):
     g = np.random.default_rng(semilla)
     c = V[F].mean(1)
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
@@ -74,16 +81,17 @@ def gotas(V, F, N, ojos, tipo, cuantas, r0, r1, semilla=3):
             f += [[p, p + B, q_ + B], [p, q_ + B, q_]]
     f = np.array(f)
     G = (f[None] + np.arange(len(P))[:, None, None] * A * B).reshape(-1, 3)
-    M = M.reshape(-1, 3)
-    return X.reshape(-1, 3).astype(np.float32), G.astype(np.int32), (M / np.linalg.norm(M, axis=1, keepdims=True)).astype(np.float32)
+    M /= np.linalg.norm(M, axis=2, keepdims=True)
+    U = _lado(M, np.repeat(n[:, None], M.shape[1], 1), luz)
+    return X.reshape(-1, 3).astype(np.float32), G.astype(np.int32), M.reshape(-1, 3).astype(np.float32), U.reshape(-1, 2)
 
 
-def hilos(V, N, ojos, tipo, cuantos, ancho, semilla=5):
+def hilos(V, N, ojos, tipo, cuantos, ancho, luz, semilla=5):
     """gotas que corren: siguen la piel hacia abajo, con la cabeza gorda y la cola fina"""
     g = np.random.default_rng(semilla)
     kd = _kd(V)
     w = _peso(V, N, ojos, tipo) * (V[:, 1] > 1.60)
-    X, G, M, base = [], [], [], 0
+    X, G, M, U, base = [], [], [], [], 0
     for i in g.choice(len(V), cuantos, p=w / w.sum()):
         p, cam, nor = V[i].astype(float), [], []
         for paso in range(int(g.integers(14, 60))):
@@ -115,12 +123,14 @@ def hilos(V, N, ojos, tipo, cuantos, ancho, semilla=5):
         a = np.linspace(-0.12, np.pi + 0.12, 11)
         X.append((C[:, None] + an[:, None, None] * (np.cos(a)[None, :, None] * S[:, None] + 0.55 * np.sin(a)[None, :, None] * K[:, None])).reshape(-1, 3))
         m = np.cos(a)[None, :, None] * S[:, None] + np.sin(a)[None, :, None] / 0.55 * K[:, None]
-        M.append((m / np.linalg.norm(m, axis=2, keepdims=True)).reshape(-1, 3))
+        m /= np.linalg.norm(m, axis=2, keepdims=True)
+        M.append(m.reshape(-1, 3))
+        U.append(_lado(m, np.repeat(K[:, None], m.shape[1], 1), luz).reshape(-1, 2) * [1, 0.4])
         r, c = np.meshgrid(np.arange(len(C) - 1), np.arange(10), indexing="ij")
         q = (r * 11 + c).ravel() + base
         G += [np.stack([q, q + 1, q + 12], -1), np.stack([q, q + 12, q + 11], -1)]
         base += len(C) * 11
-    return np.concatenate(X).astype(np.float32), np.concatenate(G).astype(np.int32), np.concatenate(M).astype(np.float32)
+    return np.concatenate(X).astype(np.float32), np.concatenate(G).astype(np.int32), np.concatenate(M).astype(np.float32), np.concatenate(U)
 
 
 def mojar(X, mechones, fuerza, semilla=7):

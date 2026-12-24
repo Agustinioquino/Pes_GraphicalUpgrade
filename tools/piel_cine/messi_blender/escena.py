@@ -331,7 +331,7 @@ def piel():
     ma = nodo(t, "ShaderNodeTexNoise")
     poner(ma, Scale=38.0, Detail=5.0, Roughness=0.62)
     L(tc.outputs["Object"], ma.inputs["Vector"])
-    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", {"sudor": 0.75, "lluvia": 1.0}.get(CLIMA, 0.15)))
+    su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", {"sudor": 0.9, "lluvia": 1.0}.get(CLIMA, 0.15)))
     L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
     poner(p, Coat_Roughness=0.24, Coat_IOR=1.36)
     L(bu.outputs[0], p.inputs["Coat Normal"])
@@ -703,11 +703,29 @@ if A.get("pelo", "1") == "1":
 if CLIMA:
     pv, pf, pn = Z["piel_V"], Z["piel_F"], Z["piel_N"]
     sud = CLIMA == "sudor"
-    gm, gt, go = vidrio("gota", 1.333, 0.0)
-    v_, f_, n_ = cl.gotas(pv, pf, pn, OJOS, CLIMA, *((4200, 0.00022, 0.00110) if sud else (3200, 0.00035, 0.0020)))
-    malla("gotas", v_, f_, np.zeros((len(v_), 2)), n_, gm)
-    v_, f_, n_ = cl.hilos(pv, pn, OJOS, CLIMA, *((16, 0.0006) if sud else (46, 0.0010)))
-    malla("hilos", v_, f_, np.zeros((len(v_), 2)), n_, gm)
+    gm, gt, go = vidrio("gota", 1.333, f("gota_rug", 0.10))      # con 0 el reflejo del sol en una gota de 1 mm mide micras: el limpiador lo borraba y no se veia ninguna
+    # una gota de verdad es una lente: del lado del sol queda oscura y del otro junta la luz en una medialuna. Cycles no calcula eso sobre piel con SSS: se dibuja en la sombra de la gota
+    luz = direccion(*TOMAS[CLIMA]["sol"]) if sud else np.array([0.0, 1.0, 0.3])
+    uv_ = separar(gt, nodo(gt, "ShaderNodeUVMap").outputs[0])
+    q_ = cuenta(gt, "ADD", cuenta(gt, "POWER", cuenta(gt, "ABSOLUTE", cuenta(gt, "SUBTRACT", uv_[0], 0.28)), 2.0), cuenta(gt, "POWER", cuenta(gt, "ABSOLUTE", uv_[1]), 2.0))
+    k_ = cuenta(gt, "MULTIPLY_ADD", cuenta(gt, "EXPONENT", cuenta(gt, "MULTIPLY", q_, -7.0)), 2.0 if sud else 0.7, 0.48 if sud else 0.70)
+    cg = nodo(gt, "ShaderNodeCombineColor")
+    for c_ in range(3):
+        gt.links.new(k_, cg.inputs[c_])
+    gt.links.new(cg.outputs[0], next(x for x in gt.nodes if x.type == "BSDF_TRANSPARENT").inputs[0])
+    b_ = next(x for x in gt.nodes if x.type == "BSDF_PRINCIPLED")          # el brillo del sol en una gota chica no llega a un pixel: se refuerza
+    b_.inputs["Specular IOR Level"].default_value = 1.0
+    bri, su_ = nodo(gt, "ShaderNodeBsdfGlossy"), nodo(gt, "ShaderNodeAddShader")
+    bri.inputs["Color"].default_value = (0.10, 0.10, 0.10, 1)
+    bri.inputs["Roughness"].default_value = 0.14
+    de_ = b_.outputs[0].links[0].to_socket
+    gt.links.new(b_.outputs[0], su_.inputs[0])
+    gt.links.new(bri.outputs[0], su_.inputs[1])
+    gt.links.new(su_.outputs[0], de_)
+    v_, f_, n_, u_ = cl.gotas(pv, pf, pn, OJOS, CLIMA, *((2600, 0.00045, 0.00170) if sud else (2600, 0.00050, 0.0024)), luz)
+    malla("gotas", v_, f_, u_, n_, gm)
+    v_, f_, n_, u_ = cl.hilos(pv, pn, OJOS, CLIMA, *((26, 0.0010) if sud else (46, 0.0010)), luz)
+    malla("hilos", v_, f_, u_, n_, gm)
     if not sud:
         x_, r_ = cl.lluvia(np.array([0.015, 1.665, 0.06]), direccion(24, -1), 1500)
         cu = bpy.data.hair_curves.new("lluvia")
