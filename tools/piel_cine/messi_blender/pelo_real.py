@@ -72,6 +72,8 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
         x = max(x, 0.92 * np.exp(-(((ax_ - 0.0365) / 0.0068) ** 2)) * float(np.clip((1.650 - p[1]) / 0.008, 0, 1)) * float(np.clip((p[1] - 1.596) / 0.008, 0, 1)) * (p[2] > 0.115))      # puente del bigote a la barba
         if ax_ > 0.040 and p[1] < 1.655:                          # mandibula y mejilla baja: mas cerrada, el borde de arriba queda igual
             x = x ** 0.65
+        if ax_ > 0.036 and p[1] > 1.632:                          # en sus fotos de 2023 a 2025 la mejilla de adelante esta limpia: la barba baja de la patilla a la comisura y arriba se deshace en pelitos
+            x *= 1 - 0.80 * float(np.clip((p[1] - (1.6385 + (ax_ - 0.036) * 0.95)) / 0.010, 0, 1)) * float(np.clip((0.068 - ax_) / 0.008, 0, 1))
         w[j] = x * borde_cuello(p)[0]
     vs = np.zeros(len(V))
     cu = np.zeros(len(V))
@@ -99,11 +101,14 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     y, ax = P[:, 1], np.abs(P[:, 0])
     s_ = lambda q: np.clip(q, 0, 1) ** 2 * (3 - 2 * np.clip(q, 0, 1))  # noqa: E731
     L = 0.0052 + 0.0026 * s_((1.665 - y) / 0.045)                                                       # mejilla corta, mandibula mas larga
-    L = L + 0.0078 * s_((1.622 - y) / 0.020) * s_((0.046 - ax) / 0.022) * s_((P[:, 2] - 0.105) / 0.03)       # menton
+    L = L + 0.0092 * s_((1.620 - y) / 0.022) * s_((0.042 - ax) / 0.026) * s_((P[:, 2] - 0.105) / 0.03)       # menton
     L = np.where(bigote, 0.0112, L) * np.where(pat, 0.95, 1.0)
     L = L * np.exp(g.normal(0, 0.24, len(P))) * np.where(g.random(len(P)) < 0.22, 0.5, 1.0) * largo      # uno de cada cinco esta creciendo
     L = L * (0.45 + 0.55 * borde_cuello(P, 0.013))                                                       # recortada cerca de la linea del cuello
-    L = np.clip(L, 0.0016, 0.0240)
+    # bigote recortado como lo lleva el: la punta llega al borde del labio y no lo tapa. Sin esto, al sonreir caia sobre los dientes y escondia el labio de arriba
+    borde_ = 1.6340 + 0.0078 * np.sqrt(np.clip(1 - (ax / 0.0275) ** 2, 0, 1))
+    L = np.where(bigote & (ax < 0.029), np.minimum(L, (y - borde_).clip(0, None) * 1.20 + 0.0012), L)
+    L = np.clip(L, 0.0012, 0.0240)
     K = 9
     u = np.linspace(0, 1, K)
     sale = np.radians(np.where(g.random(len(P)) < 0.10, g.normal(58, 9, len(P)), g.normal(40, 11, len(P))).clip(12, 75))[:, None]      # grados que se levanta de la piel en la raiz; hacia la punta se acuesta
@@ -127,9 +132,13 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     men = s_((0.034 - ax) / 0.016) * s_((1.612 - y) / 0.012)
     q = np.where(bigote, 0.60, np.where(mosca, 0.52, np.where(pat, 0.52, 0.34)))
     q = q + (0.80 - q) * np.maximum(men, 0.85 * s_((1.600 - y) / 0.012) * (P[:, 2] < 0.150))
+    # foto de cerca (Inter Miami): casi negra en los costados del menton y en las puntas del bigote, cobriza en el medio del menton y en la mandibula
+    ani = np.exp(-(((ax - 0.0265) / 0.0095) ** 2) - ((y - 1.6040) / 0.0170) ** 2) + 0.7 * np.exp(-(((ax - 0.0290) / 0.0060) ** 2) - ((y - 1.6370) / 0.0080) ** 2)
+    med = np.exp(-((ax / 0.0125) ** 2) - ((y - 1.6010) / 0.0110) ** 2)
+    q = (q + (0.97 - q) * ani.clip(0, 1)) * (1 - 0.45 * med)
     z = g.random(len(P))
     osc, cana = z < q, z > 0.985
-    mel = np.where(osc, g.normal(0.74, 0.07, len(P)), g.normal(0.47, 0.09, len(P)))
+    mel = np.where(osc, g.normal(0.74, 0.07, len(P)) + 0.11 * ani.clip(0, 1), g.normal(0.45, 0.10, len(P)))
     roj = np.where(osc, 0.36, 0.54) - 0.10 * men
     mel, roj = np.where(cana, 0.08, mel), np.where(cana, 0.3, roj)
     return X.astype(np.float32), r.astype(np.float32), mel.clip(0.05, 0.9).astype(np.float32), roj.astype(np.float32), sombra
@@ -186,7 +195,8 @@ def cejas(V, F, N, X0, semilla=61):
             al = np.radians(gr[:, None] + (fin_ - gr)[:, None] * u[None])
             d = np.stack([s * np.cos(al), np.sin(al), 0 * al], -1)
             d = _n(d - n[:, None] * (d * n[:, None]).sum(-1, keepdims=True))
-            su = np.radians(g.normal(sale, 5, cuantos).clip(6, 40))[:, None] * (1 - 1.05 * u[None])
+            sale_ = g.normal(sale + 6, 6, cuantos) + 16 * (g.random(cuantos) < 0.16)          # uno de cada seis se separa de la piel: esos son los que se encienden con el sol de costado
+            su = np.radians(sale_.clip(8, 52))[:, None] * (1 - 1.05 * u[None])
             T = np.cos(su)[..., None] * d + np.sin(su)[..., None] * n[:, None]
             X = P[:, None] + np.concatenate([np.zeros((cuantos, 1, 3)), np.cumsum((T[:, 1:] + T[:, :-1]) / 2, axis=1)], 1) * (L / (K - 1))[:, None, None]
             X_.append(X)

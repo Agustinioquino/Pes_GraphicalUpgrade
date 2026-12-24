@@ -25,9 +25,13 @@ R_OJO = 0.0122
 TOMAS = {
     "retrato": dict(mira=(0.02, 1.660, 0.06), giro=26, alto=-1, ancho=0.66, sol=(-36, 34), expo=1.0),
     "cerca": dict(mira=(0.0, 1.712, 0.12), giro=14, alto=0, ancho=0.50, sol=(-34, 33), expo=1.0),
+    "iris": dict(mira=(0.030, 1.7020, 0.15), giro=8, alto=0, ancho=0.030, sol=(-28, 25), expo=1.0, luz="orlando_stadium"),
     "ojos": dict(mira=(0.004, 1.702, 0.15), giro=8, alto=0, ancho=0.155, sol=(-28, 25), expo=1.0, luz="orlando_stadium"),
     "perfil": dict(mira=(0.0, 1.680, 0.06), giro=70, alto=-1, ancho=0.62, sol=(196, 28), expo=2.4),
     "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.0, sss=1.6, look="AgX - High Contrast", luz="stadium_01", cielo=0.30, fondo=0.66, fondo_luz=0.45),
+    # misma pose y luz que dos capturas de eFootball que paso Agustin (24/12 19:45), para medir lado a lado
+    "ef_frente": dict(mira=(0.0, 1.668, 0.07), giro=0, alto=0, ancho=0.60, sol=(-52, 34), expo=1.1, luz="orlando_stadium"),
+    "ef_perfil": dict(mira=(0.0, 1.672, 0.04), giro=-72, alto=0, ancho=0.66, sol=(-128, 34), expo=1.3, luz="orlando_stadium"),
     "frente": dict(mira=(0.0, 1.680, 0.08), giro=2, alto=0, ancho=0.60, sol=(-38, 36), expo=1.0),
     # la misma camara con cuatro luces de dia de un partido real (fuerza = cuanto queda del sol; gris = cielo cubierto)
     "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.2, luz="orlando_stadium"),
@@ -47,7 +51,10 @@ TOMAS = {
     "nariz_abajo": dict(mira=(0.002, 1.668, 0.168), giro=24, alto=-38, ancho=0.085, sol=(-30, 30), expo=1.3, luz="orlando_stadium"),
     # luz de estudio y encuadre de los escaneos de jugadores que paso Agustin (24/12 18:30), para comparar lado a lado: fondo gris 0.023, principal grande de frente, dos contraluces
     "estudio": dict(mira=(0.010, 1.668, 0.055), giro=-34, alto=-7, ancho=0.335, sol=(0, 45), fuerza=0.0, expo=0.55, wb=6500, forma=1.09, look="AgX - Medium High Contrast", sat=0.80, estudio=((14, 36, 1.5, 0.70, 26.0), (-128, 26, 1.5, 0.35, 4.5), (140, 22, 1.5, 0.35, 3.0), (-62, 8, 2.2, 1.6, 9.0))),
-    "flequillo": dict(mira=(0.0, 1.752, 0.11), giro=18, alto=-1, ancho=0.20, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
+    # luz que atraviesa pelo y cejas (Agustin 24/12 19:26): sol bajo de atras para el pelo, y casi de costado para las cejas
+    "luz_pelo": dict(foco=(0.050, 1.775, 0.095), mira=(0.022, 1.765, 0.055), giro=30, alto=-1, ancho=0.24, sol=(168, 24), expo=1.7, luz="orlando_stadium", fondo=0.60, fondo_luz=0.40),
+    "luz_ceja": dict(mira=(0.030, 1.712, 0.145), giro=26, alto=-1, ancho=0.085, sol=(98, 24), expo=1.4, luz="orlando_stadium"),
+    "flequillo": dict(foco=(0.012, 1.772, 0.125), mira=(0.0, 1.752, 0.11), giro=18, alto=-1, ancho=0.20, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
     "barba": dict(mira=(0.012, 1.625, 0.13), giro=22, alto=-1, ancho=0.24, sol=(-30, 60), expo=1.1, luz="orlando_stadium"),
     "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0, luz="orlando_stadium"),
 }
@@ -63,7 +70,7 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
     CENO = A.get("cara") == "ceno"
-    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 3.0) if A.get("boca") else 0.55)))      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
+    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 3.0) if A.get("boca") else 0.30)))      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
     CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.36)))
     if ENOJO:                                 # mira a la camara, cuello tenso
@@ -376,7 +383,10 @@ def piel():
         mm = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
         mm.inputs[0].default_value = f("pecas", 1.0)
         L(ult, mm.inputs[6])
-        L(imagen(t, "pecas.png").outputs[0], mm.inputs[7])
+        ga_ = nodo(t, "ShaderNodeGamma")          # al lado de eFootball (24/12 19:45) las pecas casi no se veian
+        ga_.inputs[1].default_value = f("pecas_fuerza", 1.7)
+        L(imagen(t, "pecas.png").outputs[0], ga_.inputs[0])
+        L(ga_.outputs[0], mm.inputs[7])
         ult = mm.outputs[2]
     if V4:                      # medido en las fotos: G/B 1.1 a 1.5 y R/G 1.8 a 2.2; la nuestra daba rosada (poco verde contra el azul)
         mm = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
@@ -402,7 +412,7 @@ def piel():
             m2.inputs[7].default_value = co_
             ult = m2.outputs[2]
         # textura debajo de las hebras: sombra de la raiz y pelitos pintados. Barba: puntos y rayitas hacia abajo; ceja: rayitas en el sentido del pelo
-        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.50))):
+        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.22))):
             v_ = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")
             L(_atributo(t, uv_n).outputs["Vector"] if uv_n else tm.outputs["Object"], v_.inputs[0])
             v_.inputs[1].default_value = esc_
@@ -535,8 +545,8 @@ def piel():
 
 
 # ------------------------------------------------------------------ ojos: esclera, iris hundido y cornea que refracta
-def torno(n, r, z, c, giro, m, uv, seg=192):
-    """gira un perfil (r, z) alrededor del eje del ojo"""
+def torno(n, r, z, c, giro, m, uv, seg=192, alto=None, espejo=1):
+    """gira un perfil (r, z) alrededor del eje del ojo; alto(x, y) = relieve en metros que se suma en z; espejo=-1 da vuelta la textura de izquierda a derecha"""
     a = np.linspace(0, 2 * np.pi, seg, endpoint=False)
     P = np.stack([r[:, None] * np.cos(a), r[:, None] * np.sin(a), np.repeat(z[:, None], seg, 1)], -1).reshape(-1, 3)
     i, j = np.meshgrid(np.arange(len(r) - 1), np.arange(seg), indexing="ij")
@@ -545,7 +555,14 @@ def torno(n, r, z, c, giro, m, uv, seg=192):
     dr, dz = np.gradient(r), np.gradient(z)
     e = np.stack([-dz[:, None] * np.cos(a), -dz[:, None] * np.sin(a), np.repeat(dr[:, None], seg, 1)], -1).reshape(-1, 3)
     e /= np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-12)
-    U = np.stack([0.5 + uv[:, None] * np.cos(a), 0.5 + uv[:, None] * np.sin(a)], -1).reshape(-1, 2)
+    if alto is not None:
+        P[:, 2] += alto(P[:, 0] * espejo, P[:, 1])
+        Q = P.reshape(len(r), seg, 3)
+        nn = np.cross(np.gradient(Q, axis=0), np.roll(Q, -1, 1) - np.roll(Q, 1, 1)).reshape(-1, 3)
+        nn *= np.sign((nn * e).sum(1, keepdims=True))
+        l = np.linalg.norm(nn, axis=1, keepdims=True)
+        e = np.where(l > 1e-15, nn / np.maximum(l, 1e-15), e)
+    U = np.stack([0.5 + espejo * uv[:, None] * np.cos(a), 0.5 + uv[:, None] * np.sin(a)], -1).reshape(-1, 2)
     y, x = math.radians(giro[0]), math.radians(giro[1])
     Ry = np.array([[math.cos(y), 0, math.sin(y)], [0, 1, 0], [-math.sin(y), 0, math.cos(y)]])
     Rx = np.array([[1, 0, 0], [0, math.cos(x), -math.sin(x)], [0, math.sin(x), math.cos(x)]])
@@ -567,10 +584,26 @@ def ojos():
     esc = cuenta(t, "MULTIPLY_ADD", d, 28.0, -6.44, tope=True)      # 0 = iris, 1 = blanco del ojo
     mz = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
     mz.inputs[0].default_value = 1.0
-    L(im.outputs[0], mz.inputs[6])
+    IRIS = A.get("iris", "1") == "1"          # iris.py: color y relieve propios; iris=0 vuelve a la textura del juego
+    if IRIS:
+        aqui = os.path.dirname(os.path.abspath(__file__))
+        k_ = 0.5 / 1.04 / 0.235                      # el iris ocupa 0.235 en la textura del juego y casi toda la imagen propia
+        es = nodo(t, "ShaderNodeMapping")
+        es.inputs["Scale"].default_value = (k_, k_, 1)
+        es.inputs["Location"].default_value = (0.5 - 0.5 * k_, 0.5 - 0.5 * k_, 0)
+        L(uv.outputs[0], es.inputs["Vector"])
+        i2 = imagen(t, os.path.join(aqui, "iris_color.png"), True, vec=es.outputs[0])
+        i2.extension = "EXTEND"
+        mi = nodo(t, "ShaderNodeMix", data_type="RGBA")
+        L(cuenta(t, "MULTIPLY_ADD", d, 45.0, -9.9, tope=True), mi.inputs[0])
+        L(i2.outputs[0], mi.inputs[6])
+        L(im.outputs[0], mi.inputs[7])
+        L(mi.outputs[2], mz.inputs[6])
+    else:
+        L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = (2.8, 2.75, 2.5, 1)
-    cr.color_ramp.elements[1].color = (1.04, 1.13, 1.27, 1)
+    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.80) * q_ for q_ in (0.94, 1.0, 1.22)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
+    cr.color_ramp.elements[1].color = (1.15, 1.34, 1.60, 1) if IRIS else (1.04, 1.13, 1.27, 1)          # el blanco del juego es amarillento
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
     # blanco del ojo: mas rosado hacia las esquinas y venas finas que se pierden antes de llegar al iris
@@ -594,14 +627,19 @@ def ojos():
     L(mz.outputs[2], rs.inputs[6])
     rs.inputs[7].default_value = (0.92, 0.50, 0.46, 1)
     an_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")       # anillo oscuro donde termina el iris: sin el, el ojo parecia de vidrio
-    L(cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", 1.0, cuenta(t, "DIVIDE", cuenta(t, "ABSOLUTE", cuenta(t, "SUBTRACT", d, 0.226)), 0.030), tope=True), f("limbo", 0.70)), an_.inputs[0])
+    L(cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", 1.0, cuenta(t, "DIVIDE", cuenta(t, "ABSOLUTE", cuenta(t, "SUBTRACT", d, 0.226)), 0.030), tope=True), f("limbo", 0.55 if IRIS else 0.70)), an_.inputs[0])
     L(rs.outputs[2], an_.inputs[6])
     an_.inputs[7].default_value = (0.20, 0.17, 0.16, 1)
     L(an_.outputs[2], p.inputs["Base Color"])
     poner(p, Subsurface_Scale=0.0012, IOR=1.38, Roughness=0.42, Coat_Roughness=0.05, Coat_IOR=1.376)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.55, 0.40)
     L(cuenta(t, "MULTIPLY", esc, 0.7), p.inputs["Subsurface Weight"])
-    L(esc, p.inputs["Coat Weight"])
+    if IRIS:                                  # bajo la cornea hay agua: el iris casi no brilla. Con el brillo comun la pupila salia gris y el borde del iris mostraba una linea blanca
+        co_ = cuenta(t, "MULTIPLY_ADD", d, 50.0, -12.1, tope=True)
+        L(co_, p.inputs["Coat Weight"])
+        L(cuenta(t, "MULTIPLY_ADD", co_, 0.45, 0.05), p.inputs["Specular IOR Level"])
+    else:
+        L(esc, p.inputs["Coat Weight"])
     no = nodo(t, "ShaderNodeTexNoise")
     poner(no, Scale=900.0, Detail=2.0)
     tc = nodo(t, "ShaderNodeTexCoord")
@@ -614,17 +652,31 @@ def ojos():
     c, tt, oo = vidrio("cornea", 1.376, 0.025)
     ri, R = 0.0059, R_OJO
     zl = math.sqrt(R * R - ri * ri)
+    if IRIS:
+        rl = bpy.data.images.load(os.path.join(aqui, "iris_alto.png"))
+        rl.colorspace_settings.name = "Non-Color"
+        w = rl.size[0]
+        REL = np.empty(w * w * 4, np.float32)
+        rl.pixels.foreach_get(REL)
+        REL = (REL.reshape(w, w, 4)[..., 0] - 0.5) * 0.5e-3 * f("iris_alto", 1.0)            # +-0.25 mm
+
+        def alto(x, y):
+            a, b = [((0.5 + 0.5 * q_ / (1.04 * ri)) * w - 0.5).clip(0, w - 1.001) for q_ in (x, y)]
+            i, j = b.astype(int), a.astype(int)
+            u_, v_ = b - i, a - j
+            h = (REL[i, j] * (1 - v_) + REL[i, j + 1] * v_) * (1 - u_) + (REL[i + 1, j] * (1 - v_) + REL[i + 1, j + 1] * v_) * u_
+            return np.where(np.hypot(x, y) < ri, h, 0.0)
     for k, e in enumerate(OJOS):
         q = e + np.array([0, 0, -0.0004])
         g = (f("mira_x", 8.0), f("mira_y", -3.0))
-        r = np.linspace(0, ri, 60)
+        r = np.linspace(0, ri, 170 if IRIS else 60)
         b = ((r - 0.0043) / (ri - 0.0043)).clip(0, 1)              # el iris sube hasta la esclera en 1.5 mm: con un escalon el borde salia recortado como una lente
         z = zl - (0.00105 + 0.0002 * np.cos(r / ri * np.pi)) * (1 - b * b * (3 - 2 * b))
         an = np.linspace(math.asin(ri / R), math.radians(130), 120)
         rr = np.r_[r, R * np.sin(an)]
         zz = np.r_[z, R * np.cos(an)]
         u = np.r_[r / ri * 0.235, (0.235 * (an * R) / (math.asin(ri / R) * R)).clip(0, 0.7)]
-        torno("ojo%d" % k, rr, zz, q, g, m, u)
+        torno("ojo%d" % k, rr, zz, q, g, m, u, seg=900 if IRIS else 192, alto=alto if IRIS else None, espejo=-1 if k else 1)      # el otro ojo va espejado
         rc, Rc = 0.0060, 0.0084
         x = np.linspace(0, rc, 70)
         zc = math.sqrt(R * R - rc * rc) - 0.00003 + np.sqrt(Rc**2 - x**2) - math.sqrt(Rc**2 - rc**2)
@@ -644,7 +696,7 @@ def rincon():
     L(nodo(t, "ShaderNodeTexCoord").outputs["Object"], no.inputs["Vector"])
     mx = nodo(t, "ShaderNodeMix", data_type="RGBA")
     L(cuenta(t, "ADD", x, cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.6, -0.3), tope=True), mx.inputs[0])
-    mx.inputs[6].default_value = (0.66, 0.52, 0.47, 1)
+    mx.inputs[6].default_value = (0.50, 0.42, 0.37, 1)                                 # igual al blanco del ojo: mas claro se veia el corte
     mx.inputs[7].default_value = (0.62, 0.27, 0.23, 1)
     L(mx.outputs[2], p.inputs["Base Color"])
     poner(p, Roughness=0.40, Coat_Weight=1.0, Coat_Roughness=0.07, Coat_IOR=1.34)
@@ -661,6 +713,7 @@ def rincon():
         pl = z0 + 0.0004 * np.exp(-0.5 * ((a - 0.0193) / 0.0009) ** 2) - 0.25 * (a - 0.0195).clip(0, 9) - 14.0 * b**2
         q = 0.0002
         z = q * np.logaddexp(gl / q, pl / q)                                    # maximo suave: se apoya en el globo sin costura
+        z = z - 0.0004 * ((a - fin + 0.0011) / 0.0011).clip(0, 1) ** 2                # la punta se mete en el globo: sin esto quedaba una raya vertical
         P = np.stack([s * a, c[1] + b - 0.0006, z], -1)
         z = np.gradient(P, axis=0), np.gradient(P, axis=1)
         N = np.cross(z[0], z[1]) * s
@@ -739,13 +792,17 @@ def vidrio(n, ior, rug=0.0):
 # color por pelo segun su melanina, medido en las capturas de eFootball y fotos que paso Agustin (24/12 18:33): pelo R/G 1.2 a 1.35 y G/B 1.2 (castaño frio y oscuro), barba R/G 2.1 a 2.3 y
 # G/B 1.4 (rojiza), ceja R/G 1.7 a 2.3 y G/B 1.4, bastante mas clara que el pelo. Con la melanina de Blender el pelo daba 2.2 y 2.1: dorado a contraluz
 # Los numeros son absorcion de la fibra (rojo, verde, azul), no color: con el modo "color" de Blender el pelo salia rubio ceniza
-TINTES = {"pelo": ((0.10, (0.03, 0.035, 0.045)), (0.50, (0.38, 0.55, 0.73)), (0.72, (0.76, 1.03, 1.30)), (0.92, (1.60, 1.95, 2.30))),
-          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.12, 0.25, 0.43)), (0.72, (0.44, 0.78, 1.14)), (0.92, (1.10, 1.50, 1.90))),
-          "ceja": ((0.30, (0.14, 0.20, 0.28)), (0.60, (0.42, 0.57, 0.74)), (0.80, (0.92, 1.15, 1.38)), (0.95, (1.50, 1.80, 2.05)))}
+# 24/12 19:26, Agustin: "revisa como ls luz atraviesa las  cejas y el pelo". Medido en sus fotos al sol: pelo R/G 1.8 a 2.0 y G/B 1.2 a 1.6; el nuestro daba 1.38 y 1.16 (gris a contraluz).
+# La absorcion pasa a proporcion 1 : 1.55 : 2.2, entre la medida en eFootball y la de la eumelanina (1 : 1.66 : 3.3, d'Eon 2011)
+TINTES = {"pelo": ((0.10, (0.03, 0.035, 0.045)), (0.50, (0.29, 0.50, 0.72)), (0.72, (0.62, 0.99, 1.40)), (0.92, (1.40, 1.98, 2.60))),
+          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.10, 0.245, 0.44)), (0.72, (0.36, 0.76, 1.15)), (0.92, (1.05, 1.60, 2.10))),
+          "ceja": ((0.30, (0.09, 0.15, 0.22)), (0.60, (0.27, 0.43, 0.59)), (0.80, (0.62, 0.88, 1.12)), (0.95, (1.10, 1.45, 1.75)))}
 TINTES["nuca"], TINTES["barba2"] = TINTES["pelo"], TINTES["barba"]
 
 
-def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
+def pelo(n, melanina, rojo, rug=0.17, var=0.18, afina=0.7):
+    # rug = cuanto se abre el brillo a lo largo del pelo. Marschner 2003 (tabla 1) midio 5 a 10 grados en pelo real, y la mitad para la luz que lo atraviesa; en Cycles 0.17 = 8.4 grados,
+    # 0.20 = 10. Estaba en 0.24 (12.7) y la ceja en 0.36 (21): la luz se desparramaba y el pelo parecia fieltro
     X, R = Z[n + "_X"], Z[n + "_R"]
     m, t, o = material(n)
     h = nodo(t, "ShaderNodeBsdfHairPrincipled")
@@ -784,7 +841,7 @@ def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
     c.attributes["position"].data.foreach_set("vector", g2b(X).ravel())
     a = c.attributes.get("radius") or c.attributes.new("radius", "FLOAT", "POINT")
     u = np.linspace(0, 1, K)
-    for q, e, punta in ((M, "melanin", f("punta", 0.24 if V4 and n == "barba2" else 0.10)), (J, "redness", 0.0)):     # la punta, gastada por el sol, es mas clara
+    for q, e, punta in ((M, "melanin", f("punta", 0.24 if V4 and n in ("barba2", "pelo") else 0.10)), (J, "redness", 0.0)):     # la punta, gastada por el sol, es mas clara
         if q is not None:
             (c.attributes.get(e) or c.attributes.new(e, "FLOAT", "POINT")).data.foreach_set("value", (q[:, None] * (1 - punta * u[None] ** 2)).astype(np.float32).ravel())
     a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** (1.6 if n in ("pestana", "ceja", "barba", "barba2") else 3))).astype(np.float32).ravel())
@@ -1028,16 +1085,16 @@ if A.get("boca"):
         L(tc, no.inputs["Vector"])
         cr = nodo(t, "ShaderNodeValToRGB")
         e = cr.color_ramp.elements
-        e[0].position, e[0].color = 0.0, (0.62, 0.48, 0.33, 1)
-        e[1].position, e[1].color = 1.0, (0.58, 0.57, 0.56, 1)
-        for po_, co_ in ((0.30, (0.74, 0.62, 0.47, 1)), (0.72, (0.77, 0.67, 0.53, 1)), (0.90, (0.68, 0.64, 0.58, 1))):
+        e[0].position, e[0].color = 0.0, (0.62, 0.455, 0.335, 1)
+        e[1].position, e[1].color = 1.0, (0.58, 0.55, 0.555, 1)
+        for po_, co_ in ((0.30, (0.75, 0.60, 0.485, 1)), (0.72, (0.78, 0.65, 0.545, 1)), (0.90, (0.69, 0.62, 0.58, 1))):
             q = e.new(po_)
             q.color = co_
         L(cuenta(t, "ADD", uv[0], cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.16, -0.08)), cr.inputs[0])
         hs = nodo(t, "ShaderNodeHueSaturation")
         L(cr.outputs[0], hs.inputs["Color"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.17, 0.68), hs.inputs["Value"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.45, 1.32), hs.inputs["Saturation"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.12, 0.74), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.30, 1.05), hs.inputs["Saturation"])
         L(hs.outputs[0], p.inputs["Base Color"])
         p.inputs["Subsurface Radius"].default_value = (1.0, 0.80, 0.62)
         poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0011, IOR=1.62, Roughness=0.30, Coat_Weight=1.0, Coat_Roughness=0.05, Coat_IOR=1.34)
@@ -1138,8 +1195,8 @@ if A.get("pelo", "1") == "1":
         pelo(n, f("mel_pelo", 0.76 if mo else 0.70), f("rojo", 0.20), rug=0.15 if mo else 0.31, var=0.30)
     pelo("barba", f("mel_barba", 0.60), f("rojo_barba", 0.48), rug=0.36, var=0.45, afina=0.85)
     if V4:
-        pelo("barba2", 0.6, 0.5, rug=0.30, var=0.0, afina=0.55)
-    pelo("ceja", f("mel_ceja", 0.62), 0.26, rug=0.36, var=0.35, afina=0.9)
+        pelo("barba2", 0.6, 0.5, rug=0.21, var=0.0, afina=0.55)
+    pelo("ceja", f("mel_ceja", 0.62), 0.26, rug=0.20, var=0.35, afina=0.9)
     pelo("pestana", 0.92, 0.25, afina=0.95)
     pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)
 if CLIMA:
@@ -1185,7 +1242,7 @@ LUZ = json.load(open(os.path.join(D, "luz.json"))) if os.path.exists(os.path.joi
 c = sc.cycles
 c.use_adaptive_sampling = True
 c.adaptive_threshold = f("ruido", 0.01)
-c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces, c.transparent_max_bounces = 16, 6, 6, 16, 32
+c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces, c.transparent_max_bounces = 16, 6, 6, 16, 32          # con 16 rebotes de brillo el pelo da lo mismo que con 6 (probado a contraluz)
 c.sample_clamp_indirect = 8.0
 c.caustics_reflective = c.caustics_refractive = False
 c.blur_glossy = 0.5
@@ -1380,7 +1437,7 @@ for nom in A.get("tomas", "retrato").split(","):
         w_["fondo_luz"].inputs["Scale"].default_value = T.get("fondo_luz", 1.0)
     cam.data.dof.use_dof = True
     oj = OJOS[1] if T["giro"] > 0 else OJOS[0]
-    cam.data.dof.focus_distance = (Vector(g2b(oj + np.array([0, 0, 0.011]))) - P).dot((M - P).normalized())
+    cam.data.dof.focus_distance = (Vector(g2b(np.array(T.get("foco", oj + np.array([0, 0, 0.011]))))) - P).dot((M - P).normalized())      # foco = punto nitido; si no, el ojo mas cercano
     cam.data.dof.aperture_fstop = f("f", 4.0) * (1.0 if T["ancho"] > 0.3 else 2.2)
     cam.data.dof.aperture_blades = 9
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = AN, int(AN * T.get("forma", 9 / 16)) // 2 * 2, 100

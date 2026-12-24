@@ -276,7 +276,9 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     an = 0.0200 if enojo else 0.0255
     # el borde libre del labio se mueve mas que el borde de la piel: al sonreir los labios se afinan (al reves quedaban gruesos y rojos en las puntas)
     la = np.exp(-(((P[:, 1] - (1.6400 if enojo else 1.6366)) / 0.0085) ** 2)) * np.exp(-((P[:, 0] / an) ** 4)) * (1 - man) * (P[:, 2] > 0.130)
-    o += la[:, None] * np.array([0, 0.0050 if enojo else 0.0034, -0.0042]) * (0.92 + 0.40 * np.clip((np.abs(P[:, 0]) - 0.006) / 0.014, 0, 1))[:, None] * risa                              # sube el labio de arriba y se aplana contra los dientes
+    o += la[:, None] * np.array([0, 0.0050 if enojo else 0.0034, -0.0042 if enojo else 0.0]) * (0.92 + 0.40 * np.clip((np.abs(P[:, 0]) - 0.006) / 0.014, 0, 1))[:, None] * risa                              # sube el labio de arriba y se aplana contra los dientes
+    if not enojo:                      # hacia atras va todo el labio junto: si el borde de abajo entra mas que el de arriba, el labio queda mirando al piso y de frente no se ve
+        o[:, 2] -= 0.0017 * risa * np.exp(-(((P[:, 1] - 1.6410) / 0.0140) ** 2)) * np.exp(-((P[:, 0] / an) ** 4)) * (1 - man) * (P[:, 2] > 0.130)
     lb = np.exp(-(((P[:, 1] - (1.6280 if enojo else 1.6318)) / 0.0080) ** 2)) * np.exp(-((P[:, 0] / 0.0200) ** 2)) * man * (P[:, 2] > 0.135)
     o += lb[:, None] * np.array([0, -0.0046 if enojo else -0.0034, -0.0014]) * risa                              # el de abajo baja y muestra los dientes de abajo
     if enojo:                          # en los cuadros donde esta enojado de verdad (Weghorst 2022, clasico 2018, San Jose 2025) abre bien los ojos, muestra sobre todo los dientes de ABAJO y el labio de arriba casi no sube
@@ -309,4 +311,20 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     for _ in range(16 if enojo else 30):
         q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
         o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
+    if not enojo:                      # el labio de arriba no se mete en los dientes (en 2K quedaba detras y parecia que no habia labio): guarda al menos la mitad de la distancia que tenia
+        def fuera(q):                  # distancia al frente de los dientes de arriba, en metros
+            a, b, c = 0.0330, 0.0435, 0.1612 - 0.0420
+            r = np.hypot((q[:, 0] - 0.0008) / a, (q[:, 2] - c).clip(0.001, None) / b)
+            return (r - 1) * np.hypot(q[:, 0], q[:, 2] - c) / np.maximum(r, 0.2)
+
+        lab = (man < 0.5) & (P[:, 1] > 1.6300) & (P[:, 1] < 1.6520) & (np.abs(P[:, 0]) < 0.034) & (P[:, 2] > 0.125)
+        for _ in range(4):
+            falta = np.where(lab, (0.55 * fuera(P).clip(0.0012, 0.0070) - fuera(P + o)).clip(0, None), 0.0)
+            print("labio contra dientes: %d puntos, hasta %.1f mm" % ((falta > 0).sum(), falta.max() * 1e3))
+            if falta.max() < 1e-4:
+                break
+            for _ in range(5):
+                falta = np.maximum(falta, 0.5 * falta + 0.5 * (np.bincount(e[:, 0], falta[e[:, 1]], len(P)) + np.bincount(e[:, 1], falta[e[:, 0]], len(P))) / n[:, 0])
+            h = np.stack([P[:, 0] + o[:, 0], 0 * o[:, 0], (P[:, 2] + o[:, 2] - 0.1192)], 1)
+            o += falta[:, None] * h / np.linalg.norm(h, axis=1, keepdims=True)
     return o[inv].astype(np.float32)

@@ -48,7 +48,7 @@ def labios(V, F, U, N, color):
     piel[k] = (w @ C[r]) / w.sum(1, keepdims=True)
     med = np.median(C[r], axis=0)
     t = _s(s / np.maximum(H, 1e-4))[:, None]
-    tl = np.where(sup[:, None], np.array([0.90, 0.76, 0.84]), np.array([1.04, 0.86, 1.18]))     # respecto de la piel de al lado
+    tl = np.where(sup[:, None], np.array([0.92, 0.67, 0.75]), np.array([1.04, 0.86, 1.18]))     # respecto de la piel de al lado
     tl = tl * (1 - 0.10 * (1 - t)) * (0.94 + 0.06 * np.sin(x * 390 + 1.0)[:, None])
     pu = _s((np.abs(x) - 0.0150) / 0.0085)[:, None]                                         # en las puntas la parte humeda casi no se ve: menos roja
     hu = np.array([0.80, 0.36, 0.50]) * (1 - pu) + np.array([0.70, 0.54, 0.60]) * pu
