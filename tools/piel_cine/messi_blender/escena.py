@@ -36,6 +36,8 @@ TOMAS = {
     # estas dos van solas, con clima=sudor o clima=lluvia: el agua es malla y el pelo se moja
     "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.1),
     "lluvia": dict(mira=(0.015, 1.665, 0.06), giro=24, alto=-1, ancho=0.50, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0, wb=6700),
+    "oreja": dict(mira=(0.078, 1.690, 0.075), giro=58, alto=0, ancho=0.17, sol=(20, 46), expo=1.1),          # para revisar de cerca
+    "barba": dict(mira=(0.012, 1.625, 0.13), giro=22, alto=-1, ancho=0.24, sol=(-30, 60), expo=1.1),
     "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0),
 }
 
@@ -79,12 +81,22 @@ def ralear(n, queda, grueso=1.0, corto=0.0, semilla=21):
 
 
 ralear("ceja", f("ceja_queda", 0.90), 0.90, 0.35)
-ralear("barba", f("barba_queda", 0.92), 0.90, 0.45)
-ralear("pelo", 1.0, 1.0, 0.18)
+V4 = A.get("pelo_real", "1") == "1"            # version 4: barba y peinado nuevos (pelo_real.py)
+if V4:
+    import pelo_real as pr
+
+    Xb = Z["barba_X"]
+    ralear("barba", 0.22, 0.90, 0.60)          # de la barba vieja queda solo el pelito corto del fondo
+    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"] = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 78.0), f("barba_largo", 1.0))
+    print("barba nueva: %d pelos, largo medio %.1f mm" % (len(Z["barba2_X"]), 1000 * np.linalg.norm(np.diff(Z["barba2_X"], axis=1), axis=2).sum(1).mean()))
+    Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
+else:
+    ralear("barba", f("barba_queda", 0.92), 0.90, 0.45)
+    ralear("pelo", 1.0, 1.0, 0.18)
 if CLIMA == "lluvia":
-    for n, q, k in (("pelo", 2600, 0.85), ("nuca", 900, 0.6), ("barba", 3000, 0.55)):
+    for n, q, k in (("pelo", 2600, 0.85), ("nuca", 900, 0.6), ("barba2" if V4 else "barba", 3000, 0.55)):
         Z[n + "_X"] = cl.mojar(Z[n + "_X"], q, k)
-else:                                            # seco: mechones flojos; transpirado: un poco mas pegado
+elif not V4:                                     # seco: mechones flojos; transpirado: un poco mas pegado
     Z["pelo_X"] = cl.mojar(Z["pelo_X"], 7000, 0.55 if CLIMA else f("mechon", 0.38))
 
 
@@ -504,6 +516,12 @@ def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
     h.parametrization = "MELANIN"
     poner(h, Melanin=melanina, Roughness=rug, Radial_Roughness=0.32, IOR=1.55, Random_Color=var, Random_Roughness=0.4)
     h.inputs["Melanin Redness"].default_value = rojo
+    M, J = Z.get(n + "_M"), Z.get(n + "_J")
+    for q, e in ((M, "Melanin"), (J, "Melanin Redness")):       # un color por pelo: con uno solo la barba parecia pintada
+        if q is not None:
+            at = nodo(t, "ShaderNodeAttribute")
+            at.attribute_name = e.split()[-1].lower()
+            t.links.new(at.outputs["Fac"], h.inputs[e])
     i = nodo(t, "ShaderNodeHairInfo")
     t.links.new(i.outputs["Random"], h.inputs["Random"])
     t.links.new(h.outputs[0], o.inputs[0])
@@ -513,7 +531,10 @@ def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
     c.attributes["position"].data.foreach_set("vector", g2b(X).ravel())
     a = c.attributes.get("radius") or c.attributes.new("radius", "FLOAT", "POINT")
     u = np.linspace(0, 1, K)
-    a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** (1.6 if n in ("pestana", "ceja", "barba") else 3))).astype(np.float32).ravel())
+    for q, e, punta in ((M, "melanin", f("punta", 0.10)), (J, "redness", 0.0)):     # la punta, gastada por el sol, es mas clara
+        if q is not None:
+            (c.attributes.get(e) or c.attributes.new(e, "FLOAT", "POINT")).data.foreach_set("value", (q[:, None] * (1 - punta * u[None] ** 2)).astype(np.float32).ravel())
+    a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** (1.6 if n in ("pestana", "ceja", "barba", "barba2") else 3))).astype(np.float32).ravel())
     c.materials.append(m)
     ob = bpy.data.objects.new(n, c)
     sc.collection.objects.link(ob)
@@ -697,6 +718,8 @@ if A.get("pelo", "1") == "1":
     for n in ("pelo", "nuca"):
         pelo(n, f("mel_pelo", 0.76 if mo else 0.70), f("rojo", 0.20), rug=0.15 if mo else 0.31, var=0.30)
     pelo("barba", f("mel_barba", 0.60), f("rojo_barba", 0.48), rug=0.36, var=0.45, afina=0.85)
+    if V4:
+        pelo("barba2", 0.6, 0.5, rug=0.30, var=0.0, afina=0.55)
     pelo("ceja", f("mel_ceja", 0.62), 0.26, rug=0.36, var=0.35, afina=0.9)
     pelo("pestana", 0.92, 0.25, afina=0.95)
     pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)

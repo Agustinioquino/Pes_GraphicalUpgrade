@@ -30,7 +30,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 MAPAS = {"966b8f46d9e7.dds": ("D223EA48", "A9BEEE95"), "966b8f46d9e7_poros.dds": (None, "431F0CDE"), "966b8f46d9e7_poros2.dds": (None, "B8CE0283"),
          "966b8f46d9e7_sss.dds": (None, "646D06B5"), "966b8f46d9e7_zonas.dds": (None, "A071A1A6")}
 TEX = {"face_bsm_alp.ftex": ("580881D1", "C5BD2934"), "face_nrm.ftex": ("232CA757", "E2D90153"), "face_srm.ftex": ("3714FAE1", "E127E1AB")}
-CARA = ("D7E385CD", "8ABECF39")
+CARA = ("8D62ADBA", "8ABECF39")   # el vivo es el del movimiento (22/12); el nuevo salio de ese, no del D7E385CD que dice su crc.txt
 
 
 def crcb(b):
