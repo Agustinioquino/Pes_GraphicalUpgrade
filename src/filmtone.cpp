@@ -353,6 +353,9 @@ void FilmTonePresent() {
     float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, (float)soft };
     double now = GetTickCount64() / 1000.0;
     bool changed = memcmp(key, s_last, sizeof key) != 0;
+    // (24/12 tc7k1c) volver a ponerla ANTES de salir: al apagar la curva (w620 = 0) la tabla se saca, y al prenderla de nuevo con los mismos
+    // valores se salia aca sin ponerla: la curva quedaba apagada hasta mover otro valor (piel "quemada" en las fotos del 24/12)
+    if (s_srv) NamedSetSRV("pes_filmlut", s_srv);
     if (s_srv && (!changed || now - s_lastT < 0.5)) return;   // como mucho 2 veces por segundo, solo si algo cambio
     std::vector<uint16_t> px; Build(fp, tempK, tint, ev, sat, soft, px);
     if (!s_tex) {
