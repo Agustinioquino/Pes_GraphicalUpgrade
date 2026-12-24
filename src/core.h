@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 880;   // (23/12 vcc50i) 879 = BRAZO BAJO LA MANGA LARGA (cuerpo.cpp KitClsPresent + pes_skintone.hlsli PesArmSleeveHide: x 1 = el brazo del cuerpo propio no se dibuja en los jugadores de manga larga, camiseta interior o manga de arquero; y 1 = prueba, se lo saca a todos)
+constexpr int kParamCount = 881;   // (23/12 vcc50i) 880 = LIGAMENTOS Y TENDONES DE LA PIERNA (pes_limb_relief.hlsli PesLegH: x fuerza, 0 = apagado, 0.35 = como el visor; solo shader)
+// antes: constexpr int kParamCount = 880;   // (23/12 vcc50i) 879 = BRAZO BAJO LA MANGA LARGA (cuerpo.cpp KitClsPresent + pes_skintone.hlsli PesArmSleeveHide: x 1 = el brazo del cuerpo propio no se dibuja en los jugadores de manga larga, camiseta interior o manga de arquero; y 1 = prueba, se lo saca a todos)
 // antes: constexpr int kParamCount = 879;   // (23/12 vcc50i) 878 = ESFUERZO POR PIERNA COMO EL VISOR (musculo.cpp LegDin: x 1 = si, y 1 = solo jugadores en pantalla, z alto minimo en px, w tope de jugadores); 861..877 las usa el hilo de los parpados (PR 138)
 // antes: constexpr int kParamCount = 878;   // (23/12 mhop1p) 861..877 (DLL) = semilla de la mirada viva por jugador (skintone.cpp GazeSeedPresent); 650 y = claridad del iris contraria a la luz, z = mirada viva cortada como antes, w = 1 pupila corrida en el ojo derecho como antes
 // antes: constexpr int kParamCount = 861;   // (23/12) 860 = CARAS CONVERTIDAS, ARREGLO AUTOMATICO (caras_hd.cpp + caranormal.h: x 0 no / 1 solo el Dibu / 2 todas, y cuanto baja el grano del relieve 0..1.5, z 1 = completar mipmaps)
