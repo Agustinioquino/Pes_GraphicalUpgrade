@@ -291,6 +291,7 @@ struct GrassState {
     void Release() { ForEach([](IUnknown* p) { if (p) p->Release(); }); *this = GrassState(); }
 };
 static std::mutex s_stMx; static GrassState s_state;        // ultimo estado visto del dibujo de pasto del juego
+static std::atomic<int> s_startSt{0};   // (24/12) x889: estado propio para el partido: 0 = nada, 1 = armandose en otro hilo, 2 = listo, 3 = no se pudo / ya no hace falta
 static std::atomic<int> s_capPres{-1};                      // Present en el que se guardo (edad del estado para la sombra plana t5)
 static std::atomic<int> s_t5Same{0}, s_t5Diff{0};           // (26/10 d) la textura de sombra plana (t5) del dibujo vivo vs la guardada
 // copias propias de los cbuffers del juego (ventanas): cb0 del VS (3 float4), cb4 del VS (5 float4), cb0 del PS (5 float4)
@@ -400,6 +401,8 @@ static GpuTimer* TimerClaim(int frame) {
         return &t; } }
     return nullptr;
 }
+static std::atomic<float> s_farK{1.0f}, s_farMs{-1.0f}; static std::atomic<int> s_farN{0};   // (24/12) z889: parte de las capas de lejos que entra en el presupuesto, ms medidos en la camara de juego
+float GrassFarBudget(float* ms) { if (ms) *ms = s_farMs.load(); return s_farK.load(); }
 static void TimersRead(int f) {   // contexto inmediato
     for (auto& t : s_tm) { int tg = t.tag.load(); if (tg < 0 || tg > f - 3) continue;
         if (f - tg > 90) { t.tag = -1; s_tmLost++; continue; }   // lista diferida que nunca se ejecuto
@@ -417,6 +420,17 @@ static void TimersRead(int f) {   // contexto inmediato
           for (int k = 0; k < 2; k++) { s_tmXSum[k] += x[k]; if (x[k] > s_tmXMax[k]) s_tmXMax[k] = x[k]; } }
         { const float e = s_grassMsEma.load(); s_grassMsEma.store(e < 0.0f ? (float)tot : e + ((float)tot - e) * 0.2f); }
         s_tmN++;
+        // (24/12) z889 PRESUPUESTO del pasto en la camara de juego (ms de GPU): camara alta y casi nada en el nivel de cerca. Si se pasa, van menos
+        // capas de lejos; vuelve de a poco y solo con margen (si no, la cantidad iria y vendria). Cada medida la mueve como mucho 4 %
+        { auto dms = [&](int a, int b) { return v[b] >= v[a] ? (double)(v[b] - v[a]) * 1000.0 / (double)d.Frequency : 0.0; };
+          const float B = g_cfg.live[889][2];
+          if (B < 0.5f) s_farK.store(1.0f);
+          else if (s_camEye[1] > 6.0f && dms(5, 2) < 0.6) {
+              const float e = s_farMs.load(), m = e < 0.0f ? (float)tot : e + ((float)tot - e) * 0.15f; s_farMs.store(m);
+              float k = s_farK.load();
+              if (m > B * 1.05f) k *= (std::max)(0.96f, B / m); else if (m < B * 0.80f && k < 1.0f) k *= 1.01f;
+              s_farK.store(std::clamp(k, 0.35f, 1.0f)); s_farN++;
+          } }
     }
 }
 
@@ -951,7 +965,10 @@ static void GrassSaveStadium() {
     Log("pasto en el editor: texturas y cbuffers de la cancha de este partido guardados (%d, %d fallaron) en PES21FX\\textures\\pasto_editor: el editor los usa desde la proxima sesion", ok, fail);
 }
 
+static void StartStateDrop(); void GrassStartKick();
 void GrassPresent() {
+    GrassStartKick();
+    if (s_startSt.load(std::memory_order_relaxed) == 2) { bool real; { std::lock_guard<std::mutex> lk(s_stMx); real = s_state.valid; } if (real) StartStateDrop(); }
     GrassSaveStadium();
     float T[4]; Thresholds(T);
     // (27/10 o) densidad adaptativa (fila 333): la DLL mide el tiempo entre Presents y, si los FPS quedan por debajo del objetivo x333,
@@ -1054,6 +1071,7 @@ void GrassPresent() {
             double n = (std::max)(1, s_tmN);
             Log("pasto GPU (3 s): %d emisiones medidas | compute %.2f ms (max %.2f) | nivel 0 cerca %.2f (max %.2f) | nivel 1 medio %.2f (max %.2f) | nivel 2 lejos %.2f (max %.2f) | total %.2f ms por cuadro | descartadas: reloj %d, listas sin ejecutar %d",
                 s_tmN, s_tmSum[0] / n, s_tmMax[0], s_tmSum[1] / n, s_tmMax[1], s_tmSum[2] / n, s_tmMax[2], s_tmSum[3] / n, s_tmMax[3], (s_tmSum[0] + s_tmSum[1] + s_tmSum[2] + s_tmSum[3]) / n, s_tmDisjoint, s_tmLost);
+        { const int nf = s_farN.exchange(0); if (nf > 0) Log("pasto en la camara de juego (3 s): %d medidas, %.1f ms de un tope de %.1f (z889), capas de lejos al %.0f %%, ancho minimo %.1f px (y889), estado propio %d (x889)", nf, s_farMs.load(), g_cfg.live[889][2], s_farK.load() * 100.0f, g_cfg.live[889][1], s_startSt.load()); }
             Log("pasto GPU (3 s) detalle: prepasada de profundidad (todos sus niveles, dentro del nivel 0) %.2f ms (max %.2f) | hojas 3D en la pasada de color %.2f (max %.2f) | resto del nivel 0 (tarjetas cercanas pintadas) %.2f",
                 s_tmXSum[0] / n, s_tmXMax[0], s_tmXSum[1] / n, s_tmXMax[1], (std::max)(0.0, (s_tmSum[1] - s_tmXSum[0] - s_tmXSum[1]) / n));
             for (int k = 0; k < 2; k++) { s_tmXSum[k] = 0; s_tmXMax[k] = 0; }
@@ -1380,6 +1398,8 @@ static bool BuildEditorState() {
     if (g.vsSmp[0]) { g.psSmp = g.vsSmp[0]; g.psSmp->AddRef(); }
     D3D11_DEPTH_STENCIL_DESC dd = {}; dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
     dd.DepthFunc = g_depthClearZero.load() > g_depthClearOne.load() ? D3D11_COMPARISON_GREATER_EQUAL : D3D11_COMPARISON_LESS_EQUAL;   // profundidad invertida si el juego limpia a 0
+    { std::lock_guard<std::mutex> lkB(s_bsMx);   // (24/12) en un partido la base ya se dibujo: su misma comparacion (la que usa tambien el pasto del juego)
+      if (s_baseDssOk && s_baseDss && s_hyDev == g_dev.dev) { D3D11_DEPTH_STENCIL_DESC bd; s_baseDss->GetDesc(&bd); if (bd.DepthEnable && bd.DepthFunc != D3D11_COMPARISON_ALWAYS) dd.DepthFunc = bd.DepthFunc; } }
     g_dev.dev->CreateDepthStencilState(&dd, &g.dss);
     D3D11_RASTERIZER_DESC rd = {}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; g_dev.dev->CreateRasterizerState(&rd, &g.rs);
     const bool ok = g.vs && g.ps && g.il && g.vsCb0 && g.vsCb4 && g.psCb0 && g.vsSrv[0] && g.vsSmp[0] && g.vsSmp[1] && g.dss && g.rs;
@@ -1387,16 +1407,47 @@ static bool BuildEditorState() {
     if (!ok) { g.Release(); return false; }
     g.valid = true; s_edSt = g; return true;
 }
+// (24/12, Agustin: "el pasto en gameplay sigue sin verse") x889 PASTO DESDE EL SAQUE. La emision desde la base usa el estado capturado del pasto
+// del juego, y el juego solo dibuja su pasto en tomas de cerca: hasta la primera (medido 22:26: 30 s de juego, 0 hojas, "todavia sin
+// variante de malla") la camara de juego no tenia pasto 3D. Mientras no haya captura se usa el mismo estado propio del editor (los shaders del
+// mod y las texturas de la cancha del ultimo partido, en carpeta textures/pasto_editor). Lejos la hoja toma el color del suelo ya dibujado, asi que
+// la cancha de otro estadio no se nota; con la primera captura real se cambia solo y lo propio se suelta. Se arma en un hilo aparte (lee ~70 MB)
+static DWORD WINAPI StartStateThread(LPVOID) {
+    const double t0 = Now(); const bool ok = BuildEditorState();
+    s_startSt.store(ok ? 2 : 3);
+    Log("pasto desde el saque (x889): estado propio %s en %.0f ms", ok ? "listo" : "sin armar (se espera a la primera toma de cerca)", (Now() - t0) * 1000.0);
+    return 0;
+}
+void GrassStartKick() {
+    if (g_cfg.bypass || !g_dev.dev || g_cfg.live[889][0] < 0.5f || g_cfg.live[58][3] < 0.5f || s_startSt.load(std::memory_order_relaxed) != 0) return;
+    { std::lock_guard<std::mutex> lk(s_stMx); if (s_state.valid) return; }
+    const ShaderEntry* ve = FindShaderByHash(kGrassVS); const ShaderEntry* pe = FindShaderByHash(kGrassPS);
+    if (!ve || !ve->repl || !pe || !pe->repl) return;   // el catalogo todavia se esta preparando: se prueba en el proximo cuadro
+    { std::lock_guard<std::mutex> lk(s_bsMx); if (!s_baseDssOk) return; }   // la base de la cancha ya se dibujo (hay partido y se sabe su profundidad)
+    int z = 0; if (!s_startSt.compare_exchange_strong(z, 1)) return;
+    if (HANDLE h = CreateThread(nullptr, 0, StartStateThread, nullptr, 0, nullptr)) CloseHandle(h); else s_startSt.store(3);
+}
+static bool StartReady() { return s_startSt.load() == 2 && g_cfg.live[889][0] > 0.5f; }
+// ya hay captura real: el estado propio no hace falta mas en el partido (sus texturas ocupan VRAM). Los dibujos en curso tienen sus referencias
+static void StartStateDrop() {
+    int two = 2; if (!s_startSt.compare_exchange_strong(two, 3)) return;
+    std::lock_guard<std::mutex> lk(s_edMx); if (s_edSt.valid) { s_edSt.Release(); s_edSt = GrassState(); }
+    Log("pasto desde el saque (x889): ya hay pasto real del partido, se suelta el estado propio");
+}
 static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend = nullptr) {
     struct InEmit { bool sv; InEmit() : sv(t_inEmit) { t_inEmit = true; } ~InEmit() { t_inEmit = sv; } } inEmit_;
     const float* p58 = g_cfg.live[58]; const float* p59 = g_cfg.live[59];
     EnsureBuffers();
     if (!s_cb) { Why("sin buffers propios"); return false; }
     if (!EnsureGPU()) { Why("sin recursos de GPU para el pasto (ver Errores)"); return false; }
-    if (s_lodCount.load() == 0xffffffff && !t_editor) { Why("todavia sin variante de malla"); return false; }   // (08/11 d) el editor usa la malla propia
+    if (s_lodCount.load() == 0xffffffff && !t_editor && !StartReady()) { Why("todavia sin variante de malla"); return false; }   // (08/11 d) el editor usa la malla propia
     GrassState st;
     if (!bound) {
         bool have; { std::lock_guard<std::mutex> lk(s_stMx); have = s_state.valid; if (have) { st = s_state; st.AddRefAll(); } }
+        if (!have && !t_editor && StartReady()) {   // (24/12) x889: partido sin ninguna toma de cerca todavia
+            std::lock_guard<std::mutex> lk(s_edMx); if (s_edSt.valid) { st = s_edSt; st.AddRefAll(); have = true;
+                static std::atomic<int> nLog{0}; if (nLog.fetch_add(1) == 0) Log("pasto desde el saque (x889): primera emision con el estado propio, sin haber visto todavia el pasto del juego"); }
+        }
         if (!have && t_editor && BuildEditorState()) {   // (08/11 d) editor sin partido visto: estado propio
             std::lock_guard<std::mutex> lk(s_edMx); st = s_edSt; st.AddRefAll(); have = true;
             ID3D11RenderTargetView* r0 = nullptr; c->OMGetRenderTargets(1, &r0, nullptr);   // m_renderBuffer.xy = tamano del target del visor
@@ -1544,7 +1595,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             const float real = NatCutK() * (ty == 2 ? 1.45f : (ty == 0 ? 0.9f : 1.0f)), eq = std::clamp(GrassLive(432, 3), 0.0f, 1.0f);
             const float farT = tall + (real - tall) * eq;
             cull[18] = 0.058f * farT; cull[23] = real / farT;
-            cull[50] = g_cfg.live[887][0] >= 0.5f ? std::clamp(g_cfg.live[887][0], 0.5f, 30.0f) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
+            cull[50] = g_cfg.live[887][0] >= 0.5f ? std::clamp(g_cfg.live[887][0], 0.5f, 30.0f) * (t_editor ? 1.0f : s_farK.load()) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
             cull[51] = g_cfg.live[887][1] >= 0.5f ? std::clamp(g_cfg.live[887][1], 0.5f, 30.0f) : 0.0f;
         }
         // (24/12) gPad[8].z borde real de las hojas 3D (px/m): las tarjetas se cuentan bajas (relleno y403) solo donde el VS las baja (fila 648).
@@ -1569,6 +1620,8 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             cull[56] = 3.0f;
             cull[57] = std::clamp(0.058f * hB * 1.7f * (std::max)(std::clamp(g_cfg.live[885][2], 1.0f, 3.0f), std::clamp(g_cfg.live[439][1], 1.0f, 3.0f)), 0.10f, 0.80f);
         }
+        // (24/12) gPad[9].z (y889): ancho minimo de la hoja en la camara de juego (px), por debajo de 70 px/m; vuelve al de siempre a 140 (igual en el VS)
+        if (!t_editor && g_cfg.live[889][1] > 0.5f) cull[58] = std::clamp(g_cfg.live[889][1], 1.0f, 4.0f);
         cull[25] = (float)mIpc[0]; cull[26] = (float)mIpc[1]; cull[27] = (float)mIpc[2];
         cull[28] = wGame; cull[29] = wClose; cull[30] = pRamp0; cull[31] = pRamp1;   // gPad[2]: rampa del ancho del nivel 0 (como el VS)
         // (2/11 paso 10) gPad[3]: z333 tope de capas en las camaras de juego (x el de la Calidad; 0.6 natural), w333 alto minimo de la hoja en
@@ -1594,7 +1647,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         cull[47] = bladeOn ? std::clamp(g_cfg.live[441][3], 0.0f, 30.0f) : 0.0f;   // (02/12 e) w441: metros de hojas 3D sueltas mas alla del umbral w410 (gPad[6].w)
         // (26/10 d) reclamo del cuadro: la primera emision que la GPU ejecuta despues del Present se queda con el cuadro (Count[18] = 1);
         // las demas pasan por las celdas sin anotar nada y dibujan 0 instancias
-        GpuTimer* tm = ((p58[3] > 0.5f || s_adaptTm.load(std::memory_order_relaxed)) && TimersReady()) ? TimerClaim(s_frame.load()) : nullptr;   // (1/11) medidor de GPU (con el registro prendido; (13/11) o con la adaptativa)
+        GpuTimer* tm = ((p58[3] > 0.5f || g_cfg.live[889][2] > 0.5f || s_adaptTm.load(std::memory_order_relaxed)) && TimersReady()) ? TimerClaim(s_frame.load()) : nullptr;   // (1/11) medidor de GPU (con el registro prendido; (13/11) o con la adaptativa)
         if (tm) { c->Begin(tm->dis); c->End(tm->ts[0]); }
         cull[0] = 4.0f; c->UpdateSubresource(s_cullCb, 0, nullptr, cull, 0, 0); c->Dispatch(1, 1, 1);
         const int lvOff = g_grassLevelOff.load(std::memory_order_relaxed);   // (13/11) prueba automatica: costo de cada nivel

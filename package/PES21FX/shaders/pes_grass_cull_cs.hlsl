@@ -281,7 +281,8 @@ void main(uint3 id : SV_DispatchThreadID)
   // (26/10 e) nivel 0: el ancho que se cuenta sigue la misma rampa que el VS (ancho de juego -> ancho al ras entre gPad[2].z y .w px/m)
   // (02/11 paso 4) ancho continuo en los 3 niveles: gPad[2] se carga una vez fuera del bucle de niveles, vale tambien en 1/2
   float wM = (gPad[2].x > 0.0 && gPad[2].z > 1.0) ? lerp(gPad[2].x, gPad[2].y, smoothstep(gPad[2].z, max(gPad[2].w, gPad[2].z + 1.0), pc)) : gP3.x;
-  float wpx = max(wM * pc, gP3.y);
+  // (24/12) y889 (gPad[9].z): en la camara de juego la hoja mide como minimo eso de ancho (misma rampa que el VS): se lee, y hacen falta menos
+  float wpx = max(wM * pc, gPad[9].z > 0.5 ? lerp(gPad[9].z, gP3.y, smoothstep(70.0, 140.0, pc)) : gP3.y);
   float C = clamp(gP3.z * sqrt(pc / 35.0), 0.05, 2.0);
   float cards = C * (cell * pc) * (cell * pc) / wpx;
   float kH = 1.0, kD = 1.0;
