@@ -1,6 +1,7 @@
 """Piel aspera, cara por cara (24/12, Agustin: "haces la prueba de los jugadores con piel aspera tambien?"): las mismas fotos en cada jugador y el grano medido.
 
-  python caras_asperas.py <carpeta> <id> [<id> ...]
+  python caras_asperas.py <carpeta> <id> [<id> ...]        todas las opciones
+  python caras_asperas.py <carpeta> --sss <id> [<id> ...]  solo el SSS de las caras sin marca (y637 / z637)
 
 Repeticion en pausa, menu cerrado. No guarda nada. Sale: hoja_<id>.jpg, inventario_<id>.txt (que shaders dibujan esa cara) y grano.csv."""
 import csv
@@ -19,9 +20,16 @@ PRUEBAS = [("mod", ""), ("original", "bypass"), ("sin SSS de pantalla w95=0", "w
            ("vista materiales", "x615=9"), ("vista cuadricula", "x94=2"), ("mod otra vez", "")]
 
 
+SSS = [("SSS del mod y637=0", "y637=0"), ("como antes y637=1", "y637=1"), ("SSS del juego y637=2", "y637=2"), ("original", "bypass"), ("vista piel z637=1", "z637=1"),
+       ("vista piel, SSS del juego", "z637=1,y637=2"), ("SSS del mod otra vez", "y637=0")]
+
+
 def main():
+    global PRUEBAS
     from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
     sal, quien = sys.argv[1], sys.argv[2:]
+    if quien[0] == "--sss":
+        PRUEBAS, quien = SSS, quien[1:]
     os.makedirs(sal, exist_ok=True)
     if datos()["menu"] == "1":
         sys.exit("Cerra el menu del mod (Insert) antes de probar.")
