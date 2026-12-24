@@ -284,6 +284,50 @@ def ojos():
         torno("cornea%d" % k, x, zc, q, g, c, x)
 
 
+def agua():
+    """borde humedo del parpado: la tira del juego es ancha y con vidrio puro quedaba una linea blanca seguida"""
+    m, t, o = vidrio("agua", 1.336, 0.09)
+    a = o.inputs[0].links[0].from_socket
+    tr = nodo(t, "ShaderNodeBsdfTransparent")
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=1400.0, Detail=2.0)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    t.links.new(tc.outputs["Object"], no.inputs["Vector"])
+    mx = nodo(t, "ShaderNodeMixShader")
+    t.links.new(cuenta(t, "MULTIPLY_ADD", no.outputs[0], 2.0, -0.7 + f("agua", 0.0), tope=True), mx.inputs[0])
+    t.links.new(tr.outputs[0], mx.inputs[1])
+    t.links.new(a, mx.inputs[2])
+    t.links.new(mx.outputs[0], o.inputs[0])
+    return m
+
+
+def lagrimal():
+    """carne rosada y humeda en la esquina de adentro del ojo (caruncula), hundida en el borde del parpado para que no se vea el corte"""
+    m, t, o = material("lagrimal")
+    p = nodo(t, "ShaderNodeBsdfPrincipled")
+    p.subsurface_method = "RANDOM_WALK"
+    p.inputs["Base Color"].default_value = (0.60, 0.25, 0.21, 1)
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.25)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0015, Roughness=0.38, Coat_Weight=0.8, Coat_Roughness=0.10, Coat_IOR=1.34)
+    no = nodo(t, "ShaderNodeTexNoise")
+    poner(no, Scale=2200.0, Detail=2.0)
+    tc = nodo(t, "ShaderNodeTexCoord")
+    t.links.new(tc.outputs["Object"], no.inputs["Vector"])
+    bu = nodo(t, "ShaderNodeBump")
+    poner(bu, Strength=0.6, Distance=0.00012)
+    t.links.new(no.outputs[0], bu.inputs["Height"])
+    t.links.new(bu.outputs[0], p.inputs["Normal"])
+    t.links.new(p.outputs[0], o.inputs[0])
+    a, b = np.meshgrid(np.linspace(0, np.pi, 33), np.linspace(0, 2 * np.pi, 49), indexing="ij")
+    q = np.stack([np.cos(a), np.sin(a) * np.cos(b), np.sin(a) * np.sin(b)], -1).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(32), np.arange(48), indexing="ij")
+    k = np.stack([i * 49 + j, (i + 1) * 49 + j, (i + 1) * 49 + j + 1, i * 49 + j + 1], -1).reshape(-1, 4)
+    F = np.r_[k[:, [0, 1, 2]], k[:, [0, 2, 3]]]
+    r = np.array([0.0016, 0.0010, 0.0010])
+    for n, c in enumerate(((-0.0169, 1.7029, 0.1492), (0.0178, 1.7013, 0.1498))):        # esquinas medidas en la malla del parpado
+        malla("lagrimal%d" % n, q * r + np.array(c), F, np.stack([a, b], -1).reshape(-1, 2), q / r / np.linalg.norm(q / r, axis=1, keepdims=True), m)
+
+
 def vidrio(n, ior, rug=0.0):
     """refracta para la camara y deja pasar la luz del sol (sin caustica ruidosa)"""
     m, t, o = material(n)
@@ -462,8 +506,9 @@ t0 = time.time()
 sc.render.engine = "CYCLES"
 placa()
 malla("piel", Z["piel_V"], Z["piel_F"], Z["piel_U"], Z["piel_N"], piel())
-malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], vidrio("agua", 1.336, 0.02)[0])
+malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], agua())
 ojos()
+lagrimal()
 if A.get("pelo", "1") == "1":
     pelo("pelo", f("mel_pelo", 0.72), f("rojo", 0.28))
     pelo("nuca", f("mel_pelo", 0.72), f("rojo", 0.28))
