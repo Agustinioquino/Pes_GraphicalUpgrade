@@ -80,7 +80,7 @@ static std::atomic<int> s_headFrames{0};
 static std::mutex s_fvMx; static bool s_fvReq = false; static float s_fv[4] = {};
 void FreeCamFaceView(float yaw, float pitch, float half, float lift) { std::lock_guard<std::mutex> lk(s_fvMx); s_fv[0] = yaw; s_fv[1] = pitch; s_fv[2] = half; s_fv[3] = lift; s_fvReq = true; }
 // (23/12 tc7k1c) fijar a un jugador pedido por nombre (o parte), numero de jugador; el panel lo usa para no seguir al que quede en el centro
-static std::atomic<const void*> s_lockReq{ nullptr }; static int s_visor = -1;   // (24/12) numero (1..22) del jugador seguido en el visor de la repeticion
+static std::atomic<const void*> s_lockReq{ nullptr }; static int s_visor = -1, s_rplMode0 = -1, s_rplWant = -1;   // (24/12) numero (1..22) del jugador seguido en el visor de la repeticion
 bool FreeCamFaceWho(const std::string& who, std::string& name, unsigned& id) {
     FaceItem L[64]; const int n = ExprFaceList(L, 64, true); const FaceItem* hit = nullptr;
     for (int i = 0; i < n; i++) if (FaceItemIs(L[i], who) && (!hit || L[i].age < hit->age)) hit = &L[i];
@@ -284,6 +284,8 @@ static bool GameInFront() {
 static const char* const kLook[5] = { "libre", "fija al rostro", "gira alrededor de la cara", "gira alrededor del cuerpo", "gira alrededor de la pelota" };
 static float s_gameTgt[3] = {}; static bool s_gameTgtOk = false;   // lo que mira la camara del juego en este cuadro
 static float s_focInv = 0.0f; static double s_focHold = -1.0; static float s_focHeld = 0.0f;
+// (24/12) la camara de la repeticion que habia antes de pedirle al juego que centre la cara (Alta) o el cuerpo (Baja)
+static void RplModeBack() { if (s_rplMode0 < 0) return; int m = -1, t = -1; if (ReplayCamGet(&m, &t) && m == s_rplWant) ReplayCamSet(s_rplMode0, -1); s_rplMode0 = s_rplWant = -1; }
 static bool OnPitch(const float* p) { return p[0] == p[0] && p[1] == p[1] && p[2] == p[2] && fabsf(p[0]) < 60.0f && fabsf(p[2]) < 45.0f && p[1] > -0.5f && p[1] < 30.0f; }
 // la pelota: la del pasto 3D si es de este momento; si no, el punto que sigue la camara del juego (en el partido es la pelota, suavizada)
 static bool BallNow(float out[3]) {
@@ -322,6 +324,7 @@ static void TakeFromGame(const float* pos, const float* tgt) {
 // Devuelve false si la camara libre esta apagada (no toca nada).
 static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, const char* origen, const float* extra) {
     if (!FreeCamActive()) {
+        RplModeBack();
         s_focInv = 0.0f; s_focHold = -1.0;
         if (s_on) { s_on = false; s_follow = false; s_headSeen = false; s_lockNode = nullptr; g_cfg.live[345][3] = -1.0f; Log("camara libre: apagada"); }
         if ((s_phStep.load() >= 0 || s_phPause.load()) && !s_testHold.load()) { PhotoReset(); Log("modo foto: el reloj del juego vuelve a lo del menu"); }
@@ -537,6 +540,13 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
     // (24/12, Agustin: "quiero que la camara libre use ese mismo codigo de target") EN LA REPETICION SE SIGUE AL OBJETIVO DEL JUEGO: el jugador que tienen
     // elegido sus camaras (match::Replay +0x64d). Si el juego cambia de jugador, la libre tambien; si se cambia desde la libre, se le avisa al juego
     static int gtWas = -1; int gm = -1, gt = -1; const bool rpl = match && wantFollow && mode != 4 && ReplayCamGet(&gm, &gt); const void* cycled = nullptr;
+    // (24/12, Agustin: "usa parte del codigo que hace que la camara se centre en la cara de un jugador o en el cuerpo") EL CENTRADO LO HACE EL JUEGO: su camara
+    // Alta calcula cada cuadro el centro de la cara y la Baja el del cuerpo; siguen corriendo debajo de la libre. Se le pide la que toca y se usa SU objetivo
+    // (s_gameTgt); el mod solo decide desde donde se mira. Al salir vuelve la camara que habia
+    static int gOk = 0; bool gameAim = false;
+    if (rpl) { const int want = mode == 3 ? 0 : 1; if (s_rplWant != want) { if (s_rplMode0 < 0) s_rplMode0 = gm; s_rplWant = want; gOk = 0; if (gm != want) ReplayCamSet(want, -1); }
+        gOk = gm == want && gt > 0 && gt == s_visor ? std::min(gOk + 1, 1000) : 0; gameAim = gOk > 4 && s_gameTgtOk && OnPitch(s_gameTgt); }   // unos cuadros hasta que el juego arma la camara nueva
+    else { gOk = 0; RplModeBack(); }
     if (match) HeadVisorTick(); if (!rpl) { gtWas = -1; s_visor = -1; }
     if (rpl && gt != gtWas) { gtWas = gt; if (gt > 0 && gt != s_visor) { s_visor = gt; s_lockNode = HeadOfVisor(gt); s_headSeen = false; Log("camara libre: sigue al jugador %d, el que tiene elegido la camara del juego", gt); } }
     if (s_subjReq != 0) { if (wantFollow && ExprFaceCycle(s_pos, f, &s_lockNode, s_subjReq)) Log("camara libre: sigue otra cara (%s)", s_subjReq > 0 ? "siguiente" : "anterior"); if (rpl) cycled = s_lockNode; s_subjReq = 0; }
@@ -552,9 +562,11 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         haveHead = true; if (!(s_lockNode && ExprHeadNow(s_lockNode, hc, hf, hu, &age) && hypotf(hc[0] - tp[0], hc[2] - tp[2]) < (age < 0.3 ? 1.0f : 0.5f))) {
             hc[0] = tp[0]; hc[1] = s_headSeen && mode != 3 ? s_head[1] : 1.62f; hc[2] = tp[2]; hu[0] = 0; hu[1] = 1; hu[2] = 0;
             if (s_headSeen) memcpy(hf, s_hfw, 12); else { hf[0] = s_pos[0] - tp[0]; hf[1] = 0; hf[2] = s_pos[2] - tp[2]; const float l = Len3(hf); if (l > 1e-3f) for (float& v : hf) v /= l; else hf[2] = 1; } }
+        gameAim = gameAim && hypotf(s_gameTgt[0] - tp[0], s_gameTgt[2] - tp[2]) < 1.5f; if (gameAim) memcpy(hc, s_gameTgt, 12);   // el centro que calculo el juego
+        static int said = 0; if (gameAim && gOk == 5 && said++ < 20) Log("camara libre: el centrado lo da el juego (%s): (%.2f, %.2f, %.2f)", mode == 3 ? "Baja, cuerpo" : "Alta, cara", hc[0], hc[1], hc[2]);
         age = 0.0; }
-    else haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge, match && !s_lockNode) && age < maxAge;
-    if (haveHead && mode == 3) hc[1] = std::max(0.45f, hc[1] * 0.56f);   // el medio del cuerpo, como la Baja (0.9 m de alto)
+    else { gameAim = false; haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge, match && !s_lockNode) && age < maxAge; }
+    if (haveHead && mode == 3 && !gameAim) hc[1] = std::max(0.45f, hc[1] * 0.56f);   // el medio del cuerpo, como la Baja (0.9 m de alto)
     if (haveHead && s_headSeen && s_follow && mode != s_followMode) s_headSeen = false;   // otra cosa que mirar: la camara se queda donde esta y apunta, no la arrastra
     if (haveHead) {
         const float tau = std::clamp(g_cfg.live[346][1], 0.0f, 2.0f);   // suavizado (s)

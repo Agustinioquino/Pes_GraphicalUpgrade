@@ -313,7 +313,9 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     HeadVisorTick();
     // (24/12, Agustin: "pense que ibas a usar las funciones propias del juego para el target o una mezcla") el primer plano es la camara ALTA del juego: ella
     // sigue la cara, enfoca y pone sus efectos; el mod solo le pide el jugador y la gira para quedar de frente. La del mod queda si el juego no la da
-    if (s_mv.f == 0 && s_mv.hold == 0 && s_mv.seg[s_mv.i].kind == kMvFace) { MovSeg& q = s_mv.seg[s_mv.i]; q.rep = -1;
+    // y tambien los temas de cara (piel, SSS, boca); la libre queda para las vistas lejanas, los detalles y las de arriba
+    auto closeUp = [](const MovSeg& q) { return q.kind == kMvFace || (q.kind == kMvTopic && q.cam == kCCara && q.who >= 0); };
+    if (s_mv.f == 0 && s_mv.hold == 0 && closeUp(s_mv.seg[s_mv.i])) { MovSeg& q = s_mv.seg[s_mv.i]; q.rep = -1;
         if (s_mv.replay && s_mv.faceOwn != s_mv.i && q.who >= 0 && q.who < (int)s_mv.who.size()) { MovWho& w = s_mv.who[q.who]; if (const int ix = HeadVisor(w.f.node); ix > 0) w.idx = ix; float tp[3]; if (w.idx > 0 && ReplayCamPos(w.idx, tp)) q.rep = 1; } }
     const MovSeg& g = s_mv.seg[s_mv.i]; MovRes& r = s_mv.res[s_mv.i]; const bool real = g.rep >= 0;
     int aimWho = g.who >= 0 && g.who < (int)s_mv.who.size() ? g.who : g.kind == kMvCmp && !s_mv.who.empty() ? 0 : -1;
@@ -358,9 +360,9 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
     if (s_mv.f % 10 == 0) { int done = std::min(s_mv.f, MovSegFrames(g)); const double ms = r.frames > 5 ? r.dt / r.frames : 60.0; s_p.status = MovFmt("Prueba en movimiento %d/%d: %s | faltan %d s (Esc corta)", s_mv.i + 1, (int)s_mv.seg.size(), g.name.c_str(), (int)(std::max(0, s_mv.left - done) * ms * 0.001)); }
     if (real && !s_mv.angOk && g.rep != 2) {   // el juego arma la camara nueva en 1 o 2 cuadros
         int m = -1, t = -1; const bool there = ReplayCamGet(&m, &t) && m == g.rep; float z = 0; if (s_mv.f >= 6 && there && CamReplayAngle(&s_mv.ang0, &z, false)) { s_mv.angOk = true; s_mv.angV = s_mv.ang0; float tp[3]; s_mv.angW = g.who >= 0 && ReplayCamPos(s_mv.who[g.who].idx, tp) ? atan2f(g_eyePos[0] - tp[0], g_eyePos[2] - tp[2]) : 9.0f; }
-        else if (s_mv.f > 40 && g.kind == kMvFace) { s_mv.faceOwn = s_mv.i; s_mv.f = 0; Undo(s_mv.t); return; }   // con la del mod
+        else if (s_mv.f > 40 && closeUp(g)) { s_mv.faceOwn = s_mv.i; s_mv.f = 0; Undo(s_mv.t); return; }   // con la del mod
         else if (s_mv.f > 40) { MovSkip("la camara real no aparecio"); return; } }
-    if (real && g.kind == kMvFace && s_mv.f == 14) {   // ya en cuadro y animado: de frente. El angulo de la Alta crece igual que el rumbo en el mundo (medido con 2 jugadores el 23/12)
+    if (real && closeUp(g) && s_mv.f == 14) {   // ya en cuadro y animado: de frente. El angulo de la Alta crece igual que el rumbo en el mundo (medido con 2 jugadores el 23/12)
         const int a = s_mv.angOk && s_mv.angW < 8.0f ? MovAim(aimWho) : -1; s_mv.wide = false;
         if (a == 1) { float e = atan2f(s_sub.fw[0], s_sub.fw[2]) - s_mv.angW; e = atan2f(sinf(e), cosf(e)); s_mv.ang0 = s_mv.angV + e; r.aim = MovFmt("camara Alta del juego siguiendo su cara, girada %.0f grados para quedar de frente", e * 57.29578f); }
         else r.aim = "camara Alta del juego siguiendo su cara, desde donde la puso el juego (sin dato de hacia donde mira)";
