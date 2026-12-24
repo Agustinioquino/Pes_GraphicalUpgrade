@@ -846,12 +846,12 @@ template<int V> static void STDMETHODCALLTYPE hk_Dispatch(ID3D11DeviceContext* c
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRT(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);
     o_OMSetRT[V](c, n, v, d); MotorDepthDiagRT(n, v, d);
-    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = cs_.gameShadow ? 0 : EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; }
+    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; }
 }
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRTU(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d, UINT us, UINT un, ID3D11UnorderedAccessView* const* u, const UINT* ic) { PerfDrawScope pds_(c, false);
     if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);   // solo UAVs: los targets no cambian
     o_OMSetRTU[V](c, n, v, d, us, un, u, ic); if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) MotorDepthDiagRT(n, v, d);
-    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = cs_.gameShadow ? 0 : EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; } }
+    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; } }
 }
 template<int V> static void STDMETHODCALLTYPE hk_ClearState(ID3D11DeviceContext* c) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 5, 0);
@@ -2199,11 +2199,11 @@ static bool EstSkip(const ShaderEntry* e, bool vs) {
 }
 template<int V, class F> static void EstadioTry(ID3D11DeviceContext* c, int kind, UINT perInst, UINT inst, F draw) {
     CtxState& cs = Ctx(c); if (!cs.vs || perInst < 3) return;
-    if (kind == 2 || EstSkip(cs.ps, false)) { EstadioNoteSkip(2); return; }
-    if (EstSkip(cs.vs, true)) { EstadioNoteSkip(1); return; }
+    if (kind == 2 || EstSkip(cs.ps, false)) { EstadioNoteSkip(2, cs.vs->hash); return; }
+    if (EstSkip(cs.vs, true)) { EstadioNoteSkip(1, cs.vs->hash); return; }
     D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo); ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
-    const bool busy = hs || g0 || topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { EstadioNoteSkip(3); return; }
-    const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { EstadioNoteSkip(0); return; }
+    const bool busy = hs || g0 || topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { EstadioNoteSkip(3, cs.vs->hash); return; }
+    const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { EstadioNoteSkip(0, cs.vs->hash); return; }
     const UINT ni = inst ? inst : 1, nv = (perInst / 3) * 3; EstTake t; if (!EstadioWant(c, nv * ni, lay, cs.vs->hash, cs.ps ? cs.ps->hash : 0, t)) return;
     c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &t.off); draw(nv, ni);
     ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); c->GSSetShader(nullptr, nullptr, 0);
@@ -2687,7 +2687,7 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     GrassStScope gst; GrassGameStates(c, gst);   // (26/10 g) solo el pasto del juego del G-buffer (lo marca GrassOnDraw)
     FX_DRAW(a, 1, 1, (ds.lod.count ? LodDrawSub<V>(c, ds) : o_DrawIdx[V](c, a, b, d)))
     GrassGameStatesRestore(c, gst);
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
     // (25/10) pasto v3: al terminar la base de la cancha (PS 5e92 / c956, existe en todas las camaras) se emite el pasto del mod
     { CtxState& cb_ = Ctx(c); if (cb_.ps && (cb_.ps->hash == 0x5e92f2343848915aULL || cb_.ps->hash == 0xc9564b9b155f0a49ULL)) GrassOnBaseDraw(c); }
     // (08/11 c) x393: pasto del mod en el editor, despues de la cara (estado ya devuelto). (08/11 j, Agustin: "el pasto parpadea")
@@ -2695,13 +2695,13 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     // de cuadro o en otra pasada) el pasto no se emitia ese cuadro y parpadeaba; el primero de los dos por cuadro emite.
     { CtxState& ce_ = Ctx(c); if (!ds.faceId.empty() || (ce_.vs && ce_.vs->hash == 0x1c02a92ab4ae3362ULL)) GrassEditorAfterFace(c); } }
 template<int V> static void STDMETHODCALLTYPE hk_Draw(ID3D11DeviceContext* c, UINT a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 0, 1, o_Draw[V](c, a, b))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
 // (25/10) dibujo indirecto (pasto v3): pasa por BeforeDraw como cualquier dibujo (reglas, t120); vertices e instancias desconocidos
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInstInd(ID3D11DeviceContext* c, ID3D11Buffer* a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(0, 3, 0, o_DrawIdxInstInd[V](c, a, b)) }
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, INT e, UINT f) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 3, b, o_DrawIdxInst[V](c, a, b, d, e, f))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
 template<int V> static void STDMETHODCALLTYPE hk_DrawInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, UINT e) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 2, b, o_DrawInst[V](c, a, b, d, e))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
 
 // ---------------------------------------------------------------- instalacion sobre vtables
 static std::set<void*> s_hookedFns;

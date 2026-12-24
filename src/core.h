@@ -915,7 +915,7 @@ struct RtStatus { bool on = false, tried = false, ready = false; std::string fai
 void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11ShaderResourceView* RtShadowMaskSRV();
 // (24/12 tc7k1c) el estadio en los rayos (rtestadio.cpp, filas 890 a 893)
 struct EstTake { ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* so = nullptr; UINT off = 0; };
-bool EstadioOn(); int EstadioBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* d); void EstadioNoteSkip(int why); bool EstadioVsSkinned(const void* code, size_t n); bool EstadioPsDiscards(const void* code, size_t n);
+bool EstadioOn(); int EstadioBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* d); void EstadioNoteSkip(int why, uint64_t vs); bool EstadioVsSkinned(const void* code, size_t n); bool EstadioPsDiscards(const void* code, size_t n);
 bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t); void EstadioNoteSun(); void EstadioPresent(); std::string EstadioText(); void EstadioBindPS(ID3D11DeviceContext* c); ID3D11ShaderResourceView* EstadioSRV(int k);
 float RtSunSize(); bool RtShadowSunWorld(float out[3]);   // rtshadow.cpp: hacia el sol en el mundo segun las cascadas del juego
 bool StadiumShadowRedraw();            // exepatch.cpp: el motor vuelve a dibujar la sombra del estadio

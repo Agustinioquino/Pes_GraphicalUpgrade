@@ -3,7 +3,10 @@
 // estadio". Hasta hoy la escena de rayos tenia solo jugadores: la sombra del techo y de las tribunas era la del juego y la luz de ambiente no sabia
 // que hay un estadio alrededor.
 // DE DONDE SALE LA GEOMETRIA: al cargar el partido el motor dibuja el estadio ENTERO una vez desde el sol (FUN_1416c0410 "PrecomputeShadow", caja de
-// 270 x 50 x 230 m, mapa cuadrado de 4096). Ese dibujo se repite con un GS que devuelve cada triangulo al mundo (el mismo "primer triangulo de cada
+// 270 x 50 x 230 m). OJO (partido del 24/12 01:17, "esperando la pasada" para siempre): lo opaco NO va a un mapa propio, va al MISMO mapa de las cascadas
+// de los jugadores (ancho x 3 anchos; FUN_1418028b0 lo toma prestado) y de ahi se copia a los momentos; propio solo tiene el de lo que lleva agujeros.
+// Por eso se pide la pasada con el partido ya andando y se mira ese mapa SOLO esos cuadros; de lo grabado se queda la matriz que abarca un estadio (las
+// cascadas son mucho mas chicas) y un solo cuadro de los 4 que el motor repite. Ese dibujo se repite con un GS que devuelve cada triangulo al mundo (el mismo "primer triangulo de cada
 // dibujo" de los jugadores, pes_rt_p0 / p1_gs) y cada dibujo escribe en SU lugar del buffer: no importa en que hilo ni en que orden se grabo.
 // QUE SE HACE: 1) se lee en la CPU (una vez, en un hilo aparte), se tiran los planos de la cancha, lo repetido y lo raro, y se ordena por lugar;
 // 2) escena de rayos fija en el D3D12, en una cola de COMPUTO propia: no frena al juego; 3) de a poco (ms por cuadro con tope) se calculan dos cosas
@@ -35,24 +38,24 @@ bool RtShadowShared11(const D3D11_TEXTURE2D_DESC& d, ID3D11Texture2D** out11, ID
 ID3D11GeometryShader* RtShadowAllGS(int layout);
 
 static const int kRow = 890, kRowL = 891, kRowS = 892, kRowI = 893;
-static const UINT kStr = 16, kMaxV = 6000000;            // 2 millones de triangulos: 96 MB, solo mientras se lee
-static const UINT kPvN = 64;                              // matrices distintas de la pasada
+static const UINT kStr = 16, kMaxV = 9000000;            // 3 millones de triangulos: 144 MB, solo mientras se lee
+static const UINT kPvN = 16384;                             // una matriz por dibujo leido (1 MB)
 static const UINT kChunk = 131072;                       // triangulos por pedazo de escena
 static const float kX0 = -62.0f, kZ0 = -44.0f, kSX = 124.0f, kSZ = 88.0f;   // zona de la cancha (igual que pes_estadio.hlsli)
 static const UINT kMapW = 4096, kMapH = 2912, kVolX = 64, kVolZ = 48, kVolY = 6, kVolRays = 512;
 static const float kSunTan = 0.0047f;
 
-struct Cap { UINT off, n, pv; uint64_t vs, ps; };
+struct Cap { UINT off, n, pv; uint64_t vs, ps; int f; };
 struct Geo { std::vector<float> p; std::vector<uint32_t> nrm; float lo[3], hi[3]; UINT tris = 0; };   // 9 floats por triangulo
 struct Cons { float reg[4], sun[4]; UINT n[4], m[4]; };
 
 static std::mutex s_mx;                                   // captura (contextos diferidos)
 static ID3D11Buffer* s_so = nullptr; static ID3D11Buffer* s_pv = nullptr; static ID3D11Buffer* s_st = nullptr;
 static std::vector<Cap> s_cap; static UINT s_head = 0, s_pvN = 0; static int s_f0 = -1, s_fLast = -1;
-static struct { ID3D11DeviceContext* c; ID3D11Buffer* b; UINT o; int f; } s_pvKey[kPvN];
 static std::unordered_map<uint64_t, std::pair<UINT, UINT>> s_byVs;   // VS -> dibujos, vertices (para el log)
-static UINT s_full = 0, s_skLay = 0, s_skBone = 0, s_skMask = 0, s_skTopo = 0;
-static std::atomic<void*> s_badRes{nullptr}, s_lastRes{nullptr}; static double s_tBad = 0;   // un mapa cuadrado que no era el del estadio (solo se compara la direccion)
+static UINT s_full = 0, s_skLay = 0, s_skBone = 0, s_skMask = 0, s_skTopo = 0, s_skCas = 0; static std::unordered_map<uint64_t, UINT> s_skVs;   // VS que no entraron
+static std::atomic<int> s_winF{-1000}; static const int kWin = 12;   // cuadro en que se pidio la pasada, y cuantos cuadros se mira el mapa
+static int s_sid = -2; static double s_tIn = 0;   // estadio de esta geometria / desde cuando se ve la cancha
 static bool s_recOn = false; static std::atomic<bool> s_newCap{false};   // se esta grabando (con s_mx) / avisa al Present que empezo otra pasada
 static std::atomic<bool> s_have{false};   // hay geometria de este estadio
 static std::atomic<bool> s_arm{false}; static std::atomic<int> s_sunF{-100000}; static std::atomic<int> s_seenRT{0};
@@ -79,17 +82,16 @@ static void Go(int st) { s_state.store(st); s_tState = Now(); }
 static void Off(const char* w, HRESULT hr) { s_why = w; Log("estadio: APAGADO para esta sesion: %s (0x%08x). Queda la sombra del juego", w, (unsigned)hr); s_wSol = s_wLuz = 0; s_pub = false; s_arm = false; Go(kOff); }
 
 // ---------------------------------------------------------------- captura
-// OMSetRenderTargets: 0 = no es, 1 = el mapa del estadio, 2 = su mascara (R8, lo que tiene agujeros)
+// OMSetRenderTargets: 1 = el mapa de las cascadas (ancho x 3 anchos, sin color) en los cuadros en que se pidio la pasada del estadio
+static bool Win() { return PresentNo() - s_winF.load(std::memory_order_relaxed) <= kWin; }
 int EstadioBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* d) {
-    if (!d || !s_arm.load(std::memory_order_relaxed)) return 0;
+    if (!d || !s_arm.load(std::memory_order_relaxed) || !Win()) return 0;
+    if (rt) for (UINT i = 0; i < n && i < 8; i++) if (rt[i]) return 0;
     ID3D11Resource* r = nullptr; d->GetResource(&r); if (!r) return 0; int k = 0; D3D11_RESOURCE_DIMENSION dim; r->GetType(&dim);
-    if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC t; ((ID3D11Texture2D*)r)->GetDesc(&t);
-        if (t.Width == t.Height && t.Width >= 2048 && t.SampleDesc.Count == 1 && (void*)r != s_badRes.load(std::memory_order_relaxed)) { k = 1; s_lastRes.store(r, std::memory_order_relaxed); int f0 = 0;
-            if (rt && n && rt[0]) { D3D11_RENDER_TARGET_VIEW_DESC v; rt[0]->GetDesc(&v); f0 = (int)v.Format; if (v.Format == DXGI_FORMAT_R8_UNORM) k = 2; }
-            if (s_seenRT.fetch_add(1) < 8) Log("estadio: mapa cuadrado %ux%u (formato %d, color %d) puesto como destino%s", t.Width, t.Height, (int)t.Format, f0, k == 2 ? " (mascara: no se captura)" : ""); } }
+    if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC t; ((ID3D11Texture2D*)r)->GetDesc(&t); if (t.Height == t.Width * 3 && t.Width >= 512 && t.SampleDesc.Count == 1) { k = 1; if (s_seenRT.fetch_add(1) == 0) Log("estadio: el mapa de sombras del juego es de %ux%u (formato %d)", t.Width, t.Height, (int)t.Format); } }
     r->Release(); return k;
 }
-void EstadioNoteSkip(int why) { std::lock_guard<std::mutex> lk(s_mx); if (why == 0) s_skLay++; else if (why == 1) s_skBone++; else if (why == 2) s_skMask++; else s_skTopo++; }
+void EstadioNoteSkip(int why, uint64_t vs) { if (!Win()) return; std::lock_guard<std::mutex> lk(s_mx); if (why == 0) s_skLay++; else if (why == 1) s_skBone++; else if (why == 2) s_skMask++; else s_skTopo++; if (why != 1 && s_skVs.size() < 64) s_skVs[vs]++; }
 // el bytecode: tiene huesos en la entrada (VS) / descarta pixeles (PS con agujeros)?
 static bool Chunk(const uint8_t* b, size_t n, uint32_t tag, uint32_t tag2, size_t& at, uint32_t& len) {
     auto u = [&](size_t o) { uint32_t v = 0; if (o + 4 <= n) memcpy(&v, b + o, 4); return v; }; if (!b || n < 36 || u(0) != 0x43425844u) return false;
@@ -106,23 +108,22 @@ bool EstadioPsDiscards(const void* code, size_t n) {
 }
 // un dibujo de la pasada del estadio: donde escribe. Deja puesto b10 del GS con la matriz de la pasada
 bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t) {
-    if (!s_arm.load() || !g_dev.dev || !verts) return false;
+    if (!s_arm.load() || !g_dev.dev || !verts || !Win()) return false;
+    { D3D11_VIEWPORT vp{}; UINT nv = 1; c->RSGetViewports(&nv, &vp); if (nv && vp.TopLeftY > 1.0f) { std::lock_guard<std::mutex> lk(s_mx); s_skCas++; return false; } }   // segunda y tercera cascada
     ID3D11GeometryShader* gs = RtShadowAllGS(layout); if (!gs) return false;
     ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; ID3D11DeviceContext1* c1 = nullptr;
     if (FAILED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1))) c1 = nullptr;
     if (c1) c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); else c->VSGetConstantBuffers(2, 1, &b);
     D3D11_BUFFER_DESC bd{}; if (b) b->GetDesc(&bd); const UINT o = first * 16; bool ok = b && o + 64 <= bd.ByteWidth; UINT copy = kPvN;
     if (ok) { std::lock_guard<std::mutex> lk(s_mx); const int f = PresentNo(); const int st = s_state.load();
-        if (!s_recOn) {   // pasada nueva: la de la carga de un partido o una pedida. En pleno partido el motor la rehace cuando gira el sol: el estadio es el mismo, no se lee otra vez
-            if (st == kCopy || st == kWork || f - s_copyF < 3 || (s_have.load() && !s_ask && f - s_sunF.load() < 60)) ok = false;
-            else { s_cap.clear(); s_byVs.clear(); s_head = s_pvN = 0; s_full = s_skLay = s_skBone = s_skMask = s_skTopo = 0; s_f0 = f; s_tCap = Now(); s_ask = false; s_recOn = true; s_newCap = true; } }
-        if (ok && f - s_f0 > 3) ok = false;   // solo una pasada
+        if (!s_recOn) {   // solo la pedida: cuando gira el sol el motor la rehace por su cuenta, pero el estadio es el mismo y no se lee otra vez
+            if (st == kCopy || st == kWork || f - s_copyF < 3 || !s_ask) ok = false;
+            else { s_cap.clear(); s_byVs.clear(); s_head = s_pvN = 0; s_full = 0; s_f0 = f; s_tCap = Now(); s_ask = false; s_recOn = true; s_newCap = true; } }
         if (ok && !s_so) { D3D11_BUFFER_DESC d{}; d.ByteWidth = kMaxV * kStr; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_VERTEX_BUFFER; g_dev.dev->CreateBuffer(&d, nullptr, &s_so);
             d.ByteWidth = kPvN * 64; d.BindFlags = D3D11_BIND_VERTEX_BUFFER; if (!s_pv) g_dev.dev->CreateBuffer(&d, nullptr, &s_pv); if (!s_so || !s_pv) { Rel(s_so); ok = false; s_full++; } }
         if (ok && s_head + verts > kMaxV) { s_full++; ok = false; }
-        if (ok) { UINT pv = kPvN; for (UINT i = 0; i < s_pvN; i++) if (s_pvKey[i].c == c && s_pvKey[i].b == b && s_pvKey[i].o == o && s_pvKey[i].f == f) { pv = i; break; }
-            if (pv == kPvN && s_pvN < kPvN) { pv = s_pvN++; s_pvKey[pv] = { c, b, o, f }; copy = pv; }
-            s_cap.push_back({ s_head, verts, pv, vs, ps }); auto& q = s_byVs[vs]; q.first++; q.second += verts; t.gs = gs; t.so = s_so; t.off = s_head * kStr; s_head += verts; s_fLast = f; } }
+        if (ok) { const UINT pv = s_pvN < kPvN ? s_pvN++ : kPvN; copy = pv;   // una copia por dibujo: el juego reescribe el mismo buffer entre el estadio y las cascadas
+            s_cap.push_back({ s_head, verts, pv, vs, ps, f }); auto& q = s_byVs[vs]; q.first++; q.second += verts; t.gs = gs; t.so = s_so; t.off = s_head * kStr; s_head += verts; s_fLast = f; } }
     if (ok) { if (c1 && num >= 16) c1->GSSetConstantBuffers1(10, 1, &b, &first, &num); else c->GSSetConstantBuffers(10, 1, &b);
         if (copy < kPvN) { D3D11_BOX x{ o, 0, 0, o + 64, 1, 1 }; c->CopySubresourceRegion(s_pv, 0, copy * 64, 0, 0, b, 0, &x); } }
     if (b) b->Release(); if (c1) c1->Release(); return ok;
@@ -140,7 +141,11 @@ static void Work(const float* V, const float* PV, std::vector<Cap> cap, std::wst
         const bool ok = wx < 1e-5f && fabsf(m[15] - 1.0f) < 1e-3f && lx > 1e-6f && ly > 1e-6f && lz > 1e-8f && 1.0f / lx > 60.0f && 1.0f / ly > 20.0f; good[i] = ok;
         if (ok) { half = 1.0f / lx; const float s = m[9] >= 0 ? 1.0f : -1.0f; for (int k = 0; k < 3; k++) sun[k] = s * m[8 + k] / lz; } return ok; };
     UINT badPv = 0, empty = 0, flat = 0, thin = 0, dup = 0, total = 0; std::unordered_set<uint64_t> seen; std::vector<std::pair<uint32_t, uint32_t>> ord; std::vector<const float*> tri;
-    for (auto& d : cap) { total += d.n / 3; if (!check(d.pv)) { badPv++; continue; } const float* v = V + (size_t)d.off * 4;
+    // un solo cuadro: el que mas triangulos trae con la matriz del estadio (el motor repite la pasada 4 veces corrida medio punto)
+    std::unordered_map<int, UINT> perF; for (auto& d : cap) if (check(d.pv)) perF[d.f] += d.n; int bestF = -1; UINT bestN = 0; for (auto& q : perF) if (q.second > bestN || (q.second == bestN && q.first < bestF)) { bestN = q.second; bestF = q.first; }
+    { std::string v; std::unordered_map<uint64_t, std::pair<UINT, UINT>> by; for (auto& d : cap) if (d.f == bestF && check(d.pv)) { auto& q = by[d.vs]; q.first++; q.second += d.n / 3; } for (auto& q : by) { char x[80]; snprintf(x, sizeof x, " %016llx %u dibujos %u triangulos;", (unsigned long long)q.first, q.second.first, q.second.second); if (v.size() < 700) v += x; }
+      Log("estadio: %u cuadros con la matriz del estadio, se usa uno con %u triangulos |%s", (UINT)perF.size(), bestN / 3, v.c_str()); }
+    for (auto& d : cap) { total += d.n / 3; if (!check(d.pv)) { badPv++; continue; } if (d.f != bestF) continue; const float* v = V + (size_t)d.off * 4;
         if (d.n < 3 || v[3] < 0.5f) { empty++; continue; }
         uint64_t h = d.n * 0x9E3779B97F4A7C15ull; for (UINT i = 0; i < (std::min)(d.n, 24u) * 4; i++) { uint32_t q; memcpy(&q, v + i, 4); h = (h ^ q) * 0x100000001b3ull; h ^= h >> 31; } if (!seen.insert(h).second) { dup++; continue; }
         for (UINT i = 0; i + 2 < d.n; i += 3, v += 12) { if (v[3] < 0.5f || v[7] < 0.5f || v[11] < 0.5f) continue; bool ok = true; for (int k = 0; k < 11 && ok; k++) if ((k & 3) != 3) ok = fabsf(v[k]) < 600.0f; if (!ok) continue;
@@ -245,23 +250,26 @@ void EstadioPresent() {
     float* S = g_cfg.live[kRowS]; float* I = g_cfg.live[kRowI]; static float redoL = 0; static double tLog = 0;
     if (g_cfg.live[kRow][0] <= 0.5f || s_state.load() == kOff) { s_arm = false; S[3] = 0; I[0] = 0; I[3] = (float)s_state.load(); return; }
     if (!Init()) { S[3] = 0; I[0] = 0; return; }
-    if (!s_arm.load()) { s_arm = true; Log("estadio: esperando la pasada con que el juego dibuja la sombra del estadio"); }
+    if (!s_arm.load()) { s_arm = true; Log("estadio: listo para pedirle al juego la pasada con que dibuja la sombra del estadio"); }
     if (s_newCap.exchange(false)) Go(kRec);
-    if (s_badRes.load() && Now() - s_tBad > 120.0) s_badRes = nullptr;
     const int now = PresentNo(); const double t = Now(); int st = s_state.load(); const float dt = 1.0f / 40.0f; const bool inMatch = now - s_sunF.load() < 30;
-    ID3D11DeviceContext* c = g_dev.imm;
+    ID3D11DeviceContext* c = g_dev.imm; if (!inMatch) s_tIn = t;
+    // otro estadio (lo informa Sider), o un rato largo sin ver la cancha y no se sabe cual es: lo calculado ya no vale
+    { const int sid = g_cfg.match.known ? g_cfg.match.stadium : -1; static int s_gapF = 0; const bool back = inMatch && s_gapF > 900 && sid < 0; s_gapF = inMatch ? 0 : s_gapF + 1;
+      if ((st == kDone || st == kIdle) && Quiet() && (sid != s_sid || back)) { if (s_have.load()) { Log("estadio: es otro (%d, antes %d): se lee de nuevo", sid, s_sid); FreeScene(); } s_have = false; s_pub = false; s_wSol = s_wLuz = 0; s_geo.reset(); s_noCapN = 0; s_sid = sid; Go(kIdle); st = kIdle; } }
     if (st == kRec) {   // termino la pasada: unos cuadros despues ya la ejecuto la placa
-        std::lock_guard<std::mutex> lk(s_mx); s_wSol = s_wLuz = 0; s_pub = false;
-        if (now - s_fLast > 8) { s_recOn = false; { Rel(s_st); D3D11_BUFFER_DESC d{}; d.ByteWidth = s_head * kStr + kPvN * 64; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; g_dev.dev->CreateBuffer(&d, nullptr, &s_st); }
+        std::lock_guard<std::mutex> lk(s_mx);
+        if (!Win() && now - s_fLast > 4) { s_recOn = false; { Rel(s_st); D3D11_BUFFER_DESC d{}; d.ByteWidth = s_head * kStr + kPvN * 64; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; g_dev.dev->CreateBuffer(&d, nullptr, &s_st); }
             if (!s_st || !s_so) { Log("estadio: sin memoria para leer %u MB", (s_head * kStr) >> 20); Rel(s_so); Go(kIdle); }
             else { D3D11_BOX b{ 0, 0, 0, s_head * kStr, 1, 1 }; c->CopySubresourceRegion(s_st, 0, 0, 0, 0, s_so, 0, &b); c->CopySubresourceRegion(s_st, 0, s_head * kStr, 0, 0, s_pv, 0, nullptr); s_copyF = now; Go(kCopy);
                 std::string v; for (auto& q : s_byVs) { char x[80]; snprintf(x, sizeof x, " %016llx: %u dibujos %u triangulos;", (unsigned long long)q.first, q.second.first, q.second.second / 3); if (v.size() < 900) v += x; }
-                Log("estadio: pasada leida en %d cuadros: %u dibujos, %u triangulos, %u matrices; no entraron: sin lugar %u, VS que sale de otra forma %u, con huesos %u, con agujeros %u, otra cosa %u |%s", s_fLast - s_f0 + 1, (UINT)s_cap.size(), s_head / 3, s_pvN, s_full, s_skLay, s_skBone, s_skMask, s_skTopo, v.c_str()); } }
+                std::string w; for (auto& q : s_skVs) { char x[48]; snprintf(x, sizeof x, " %016llx x%u;", (unsigned long long)q.first, q.second); if (w.size() < 500) w += x; }
+                Log("estadio: %d cuadros leidos (jugadores y estadio juntos): %u dibujos, %u triangulos, %u matrices; no entraron: sin lugar %u, VS que sale de otra forma %u, con huesos %u, con agujeros %u, otra cosa %u, otras cascadas %u |%s | afuera:%s", s_fLast - s_f0 + 1, (UINT)s_cap.size(), s_head / 3, s_pvN, s_full, s_skLay, s_skBone, s_skMask, s_skTopo, s_skCas, v.c_str(), w.c_str()); } }
     } else if (st == kCopy) { D3D11_MAPPED_SUBRESOURCE m{};
         if (SUCCEEDED(c->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) && m.pData) { s_workR = 0; Go(kWork); const float* v = (const float*)m.pData; std::thread(Work, v, v + (size_t)s_head * 4, s_cap, g_cfg.baseDir.empty() ? std::wstring() : g_cfg.baseDir + L"estadio_captura.bin").detach(); }
     } else if (st == kWork && s_workR.load() && Quiet()) { c->Unmap(s_st, 0); Rel(s_st);
         Log("estadio: %s (%.1f s desde la pasada)", s_workTxt.c_str(), t - s_tCap);
-        { std::lock_guard<std::mutex> lk(s_mx); Rel(s_so); if (!s_workGeo) { s_badRes = s_lastRes.load(); s_tBad = t; s_ask = true; } }
+        { std::lock_guard<std::mutex> lk(s_mx); Rel(s_so); }
         s_have = s_workGeo != nullptr; if (s_workGeo) { s_geo = s_workGeo; s_workGeo.reset(); s_noCapN = 0; if (!RtShadowSunWorld(s_sun) || Ang(s_sun, s_capSun) > 3.0f) memcpy(s_sun, s_capSun, 12); s_size = RtSunSize(); s_msTot = 0; FreeScene(); Go(kBuild); } else Go(kIdle);
     } else if (st >= kBuild && st <= kLuz && Quiet()) {
         const float ms = s_fv ? LastMs() : 0; if (ms > 0) { s_msLast = ms; s_msTot += ms; } const float want = g_cfg.live[kRowL][2] > 0.0f ? (std::clamp)(g_cfg.live[kRowL][2], 0.2f, 8.0f) : 1.5f;
@@ -275,7 +283,7 @@ void EstadioPresent() {
             memcpy(s_sun, sn, 12); s_size = RtSunSize(); s_tCap = t; s_msTot = 0; s_step = 0; s_batch = 32; if (s_tlas) Go(kSol); else Go(kBuild); } }
     // el boton "calcular de nuevo" y el partido que no paso por la pasada (la DLL llego tarde): se le pide al motor que la dibuje otra vez
     const float rd = g_cfg.live[kRowL][3]; const bool btn = rd > 0.5f && redoL <= 0.5f; redoL = rd; st = s_state.load();
-    if ((btn && (st == kDone || st == kIdle)) || (st == kIdle && inMatch && t - s_tState > 6.0 && s_noCapN < 2)) { if (!btn) s_noCapN++; s_tState = t; s_ask = true; s_badRes = nullptr; const bool ok = StadiumShadowRedraw(); Log("estadio: se le pide al motor que dibuje la sombra del estadio otra vez%s", ok ? "" : ": NO se pudo (exe distinto o sin partido)"); }
+    if ((btn && (st == kDone || st == kIdle)) || (st == kIdle && !s_have.load() && inMatch && t - s_tIn > 2.0 && t - s_tState > (s_noCapN ? 8.0 : 0.0) && s_noCapN < 3)) { if (!btn) s_noCapN++; s_tState = t; { std::lock_guard<std::mutex> lk(s_mx); s_ask = true; s_skLay = s_skBone = s_skMask = s_skTopo = s_skCas = 0; s_skVs.clear(); } s_winF = now; const bool ok = StadiumShadowRedraw(); Log("estadio: se le pide al motor que dibuje la sombra del estadio otra vez%s", ok ? "" : ": NO se pudo (exe distinto o sin partido)"); }
     // publicado: entra de a poco. Con otro sol (mas de 2 grados) o fuera del partido no vale
     float cur[3]; const bool same = !RtShadowSunWorld(cur) || Ang(cur, s_pubSun) < 2.0f, val = s_pub && inMatch && same; s_wSol = (std::clamp)(s_wSol + (val ? dt : -dt * 4), 0.0f, 1.0f); s_wLuz = s_wSol; if (!s_pub) s_wSol = s_wLuz = 0;
     for (int k = 0; k < 3; k++) S[k] = s_pubSun[k]; S[3] = s_wSol; I[0] = s_wLuz; I[1] = s_geo ? s_geo->tris / 1000.0f : 0.0f; I[2] = (float)s_msTot; I[3] = (float)s_state.load();
