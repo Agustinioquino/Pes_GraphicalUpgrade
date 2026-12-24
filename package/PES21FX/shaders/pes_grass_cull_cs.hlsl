@@ -56,6 +56,23 @@ bool PESCellOut(float x, float z, float halfC) {
 // (24/12) ENTRADA GRADUAL DE LAS HOJAS 3D: con el tope lleno las hojas aparecian enteras de una franja a la otra (un borde recto). Ahora van de 0 a
 // todas en gPad[9].x franjas; esta es la franja donde empiezan, la que reparte justo el tope (la suma crece al bajar 'e': biseccion).
 // -100 = entran todas
+// (24/12 u0pb22) que parte de la celda se ve (25 cuadros de su suelo contra la pantalla, con el alto de las hojas): el tope de hojas 3D se
+// reparte entre las que se ven. Antes contaba celdas enteras y cerca de la mitad del tope se iba en hojas de afuera (que ahora el VS corta)
+float PESCellVis(float x, float z, float halfC) {
+  float hy = gPad[9].y * 0.75, m = halfC / 5.0 + 0.6 * hy;
+  float4 X = cb2[4].x * cb2[8] + cb2[4].y * cb2[9] + cb2[4].z * cb2[10] + cb2[4].w * cb2[11];
+  float4 Y = cb2[5].x * cb2[8] + cb2[5].y * cb2[9] + cb2[5].z * cb2[10] + cb2[5].w * cb2[11];
+  float4 W = cb2[7].x * cb2[8] + cb2[7].y * cb2[9] + cb2[7].z * cb2[10] + cb2[7].w * cb2[11];
+  float4 a = W + X, b = W - X, c = W + Y, d = W - Y; float3 e = float3(m, 0.5 * hy, m);
+  float4 r = float4(dot(abs(a.xyz), e), dot(abs(b.xyz), e), dot(abs(c.xyz), e), dot(abs(d.xyz), e)); float n = 0.0;
+  [loop] for (uint i = 0u; i < 25u; i++) {
+    float4 P = float4(x + ((float)(i % 5u) - 2.0) * 0.4 * halfC, 0.5 * hy, z + ((float)(i / 5u) - 2.0) * 0.4 * halfC, 1.0);
+    n += all(float4(dot(a, P), dot(b, P), dot(c, P), dot(d, P)) + r >= 0.0) ? 1.0 : 0.0;
+  }
+  return n / 25.0;
+}
+// tope de hojas 3D que se VEN: 0.62 del de antes. En los primeros planos entran mas a la imagen y las de afuera casi no cuestan
+float PESTot() { return gPad[5].z * (gPad[9].y > 0.01 && gPad[4].x < 0.5 ? 0.62 : 1.0); }
 float PESBladeStart(float tot, float W) {
   float m[32]; float sum = 0.0;
   [loop] for (uint i = 0u; i < 32u; i++) { m[i] = (float)Count.Load(128 + i * 4) / 16.0; sum += m[i]; }
@@ -109,7 +126,7 @@ void main(uint3 id : SV_DispatchThreadID)
       // aca queda un tope duro de 2x el total (corte de camara de lejos a muy cerca) para no colgar la placa
       uint cap = (uint)(gP1.y + 0.5);
       uint tot = (uint)(gPad[5].z + 0.5);
-      uint n = active ? min(min(Count.Load(80), cap), (2u * tot + 511u) / 512u) : 0u;
+      uint n = active ? min(min(Count.Load(80), cap), ((gPad[9].y > 0.01 ? 8u : 2u) * tot + 511u) / 512u) : 0u;
       uint ipcB = (uint)(gPad[5].w + 0.5); if (ipcB == 0u) ipcB = 36u;
       Args.Store(360, 512u * ipcB);
       Args.Store(364, n);
@@ -122,7 +139,7 @@ void main(uint3 id : SV_DispatchThreadID)
       // (12/11) ranura 19: HOJAS ANGOSTAS (escalon de primerisimo plano), trozos de 512 como la 18, con su malla (gPad[6].z indices por hoja)
       uint cap = (uint)(gP1.y + 0.5);
       uint tot = (uint)(gPad[5].z + 0.5);
-      uint n = active ? min(min(Count.Load(96), cap), (2u * tot + 511u) / 512u) : 0u;
+      uint n = active ? min(min(Count.Load(96), cap), ((gPad[9].y > 0.01 ? 8u : 2u) * tot + 511u) / 512u) : 0u;
       uint ipcN = (uint)(gPad[6].z + 0.5); if (ipcN == 0u) ipcN = 48u;
       Args.Store(380, 512u * ipcN);
       Args.Store(384, n);
@@ -138,7 +155,7 @@ void main(uint3 id : SV_DispatchThreadID)
       // Aca, con el histograma completo, sale la franja donde se acaba el tope: borde = franja + 1 - parte que le toco (en franjas de
       // 1/4 de octava de px/m, misma cuenta que binB). La DLL lo lee de Claim [30] / [31] y lo pone en x648 / y648 para el VS.
       // Sin pedido (camara lejos o sin hojas 3D) = 100: nada cubierto (el VS no baja tarjetas). Todo entra = -100: todo cubierto.
-      float totE = gPad[5].z, cumE = 0.0, edgeE = -100.0, sumE = 0.0;
+      float totE = PESTot(), cumE = 0.0, edgeE = -100.0, sumE = 0.0;
       [loop] for (uint qe = 0u; qe < 32u; qe++) sumE += (float)Count.Load(128 + qe * 4) / 16.0;
       if (sumE < 0.5) edgeE = 100.0;
       else if (gPad[9].x > 0.01) { float eS = PESBladeStart(totE, gPad[9].x); if (eS > -50.0) edgeE = eS + 0.5 * gPad[9].x - 0.5; }   // (24/12) el VS baja las tarjetas (rampa de franja y media) en el medio de la entrada
@@ -194,6 +211,8 @@ void main(uint3 id : SV_DispatchThreadID)
     if (gPad[9].y > 0.01 && gPad[4].x < 0.5 && PESCellOut(xB, zB, cellB * 0.5)) return;
     // (11/11 n, Agustin: "dejarme subir la distancia" + "partes donde los manojos 3D no llegan a tapar") las celdas pegadas a la camara
     // (>= 3x el umbral) llevan todas las hojas; hacia el umbral bajan hasta 35 %: al alejar las hojas 3D no se ralean las de adelante
+    float visB = 1.0;   // (24/12 u0pb22) parte de la celda que se ve
+    if (gPad[9].y > 0.01 && gPad[4].x < 0.5) { visB = PESCellVis(xB, zB, cellB * 0.5); if (visB <= 0.0) return; }
     float NvB = kB * max(gPad[5].y, 1.0);
     if (gPad[4].x < 0.5) NvB *= lerp(0.35, 1.0, smoothstep(thr, thr * 3.0, pB));
     // (03/12, Agustin: "el pasto se hunde", "las sombras de los jugadores perdieron calidad, antialiasing y resolucion todo quedo peor"; log
@@ -218,13 +237,13 @@ void main(uint3 id : SV_DispatchThreadID)
       Count.InterlockedAdd(92, (uint)(NvB * wA * uB * 16.0 + 0.5), dS);
       Count.InterlockedAdd(100, (uint)(NvB * (1.0 - wA) * uB * 16.0 + 0.5), dS);
       Count.InterlockedAdd(104, (uint)(NvR * uB * 16.0 + 0.5), dS);
-      Count.InterlockedAdd(128 + binB * 4, (uint)((NvB + NvR) * uB * 16.0 + 0.5), dS);
+      Count.InterlockedAdd(128 + binB * 4, (uint)((NvB + NvR) * uB * visB * 16.0 + 0.5), dS);
       return;
     }
     // escala al tope total por turnos, la misma para todas las celdas de cada turno (sin demora)
     // (09/12) reparto por distancia: lo pedido por las franjas mas cercanas que la de esta celda va primero; esta celda lleva todo lo suyo si
     // queda tope, una parte si su franja es la del borde, o nada (solo tarjetas) si el tope ya se lleno mas cerca
-    float totB = gPad[5].z;
+    float totB = PESTot();
     float nearer = 0.0;
     [loop] for (uint qb = binB + 1u; qb < 32u; qb++) nearer += (float)Count.Load(128 + qb * 4) / 16.0;
     float mineB = (float)Count.Load(128 + binB * 4) / 16.0;
