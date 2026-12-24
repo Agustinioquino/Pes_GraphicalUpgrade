@@ -2094,6 +2094,34 @@ void main(
       }
     }
   }
+  float4 pesVEst = float4(0.0, 0.0, 0.0, -1.0);   // vistas z890: xy sol del estadio (rayos, juego), z cielo que se ve, w 1 = hay datos
+  float3 pesVEstR = 0.0;
+  { // === PES21 (24/12 tc7k1c) 890 LA LUZ DEL ESTADIO CON RAYOS (rtestadio.cpp + pes_estadio.hlsli) ===
+    // Agustin: "quiero un cambio notorio y mejor en el lumen ... iluminacion global, mejores sombras en el estadio". El ambiente del juego es el
+    // mismo en toda la cancha. Aca cada punto recibe el cielo que las tribunas y el techo le dejan ver (contra el centro de la cancha, que queda
+    // igual) y el sol que devuelven las partes iluminadas del estadio. Al sol casi nada: el contraste del dia queda como esta. Nunca en la boca.
+    float4 U9 = IniParams.Load(int2(890,0)), L9 = IniParams.Load(int2(891,0));
+    [branch] if (cmpOn && !mouthM && (tyC == 0 || tyC == 3) && U9.x > 0.5 && IniParams.Load(int2(893,0)).x > 0.001 && zsk > 0.05 && zsk < 400.0) {
+      float4 bx9, by9, bz9; PESViewBasis(bx9, by9, bz9);
+      float3 pW9 = PESViewToWorld(Pgeo, bx9, by9, bz9);
+      float3 nV9 = PESDecN(uvC); nV9.z = -nV9.z;
+      float3 nW9 = tyC == 3 ? float3(0.0, 1.0, 0.0) : PESViewDirToWorld(nV9, bx9, by9, bz9);
+      nW9 = dot(nW9, nW9) > 1e-8 ? normalize(nW9) : float3(0.0, 1.0, 0.0);
+      float4 e9; float c9;
+      [branch] if (PESEstLuz(pW9, nW9, e9, c9)) {
+        float3 Ld9 = pLc_dir.xyz; float nl9 = 0.0; bool sol9 = dot(Ld9, Ld9) > 1e-6;
+        if (sol9) { Ld9 = normalize(Ld9); float3 n9 = nV9; if (tyC == 3) { n9 = normalize(PesMvAx(1)); if (dot(n9, Ld9) < 0.0) n9 = -n9; } nl9 = saturate(dot(n9, Ld9)); }
+        float sh9 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh9 *= sh9;
+        float am9 = 1.0 / (1.0 + 3.0 * sh9 * nl9);   // que parte de la luz de este punto es ambiente
+        float kS9 = L9.x > 0.0 ? min(L9.x, 3.0) : (L9.x < 0.0 ? 0.0 : 1.0), kB9 = L9.y > 0.0 ? min(L9.y, 4.0) : (L9.y < 0.0 ? 0.0 : 1.0);
+        float v9 = clamp(1.0 + (pow(max(e9.a, 0.02), kS9) - 1.0) * am9, 0.35, 1.6);
+        float3 r9b = sol9 ? max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * max(e9.rgb, 0.0) * kB9 : 0.0;
+        r2.xyz = r2.xyz * v9 + r9b;
+        pesVEst.zw = float2(c9, 1.0); pesVEstR = e9.rgb;
+      }
+      [branch] if (U9.z > 0.5 && U9.z < 2.5) { float j9; pesVEst.x = PESSWRoofVis2(Pgeo, j9); pesVEst.y = j9; pesVEst.w = 1.0; }
+    }
+  }
   { // === PES21 piel en la sombra (02/11, 259) ===
     // Agustin (02/11): con parche 0 o 1 la piel en sombra salia casi negra, gris y plana (cuello bajo el menton). Dos cosas reales
     // que faltaban, solo en la piel:
@@ -3392,6 +3420,9 @@ void main(
       else o0.xyz = pesAlbG;
     } }
   // (14/12) w12 = -3 ya no dibuja los bits de m_shadowMapResolutions: los numeros los escribe la DLL en texto (debugvista.cpp)
+  { float z890 = IniParams.Load(int2(890,0)).z;   // (24/12 tc7k1c) vistas del estadio con rayos: 1 sol que deja pasar, 2 donde no coincide con el juego, 3 cielo que se ve, 4 sol que devuelve
+    [branch] if (z890 > 0.5 && z890 < 4.5) o0.xyz = pesVEst.w < 0.0 ? float3(0.30, 0.10, 0.38) : (z890 < 1.5 ? pesVEst.xxx : (z890 < 2.5 ? (pesVEst.x > pesVEst.y ? float3(1.0, 0.8, 0.1) : float3(0.1, 0.4, 1.0)) * abs(pesVEst.x - pesVEst.y) + 0.03
+      : (z890 < 3.5 ? pesVEst.zzz : saturate(pesVEstR * 8.0)))); }   // 2: AMARILLO = los rayos dan sol donde el juego da sombra, AZUL al reves. VIOLETA = sin datos
   PESVistaMotor(o0, v0.xy, 0.01);   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429); va ultima para ganarle a las otras vistas de prueba
   return;
 }

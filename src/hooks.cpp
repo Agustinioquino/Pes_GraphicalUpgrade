@@ -785,7 +785,7 @@ static void UploadParams() {
 }
 
 // ---------------------------------------------------------------- estado por contexto
-struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; int kitSeen = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
+struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int est = 0; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; int kitSeen = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
    // shadowDSV: (27/10 c) el DSV puesto es el shadow map del sol del juego (sombra de la cabeza)   // clothCS: el CS puesto es el simulador del mod de ropa (diagnostico en Dispatch)   // lastHairCB: b11 de la ultima cara dibujada en este contexto (la boca la hereda)
 static std::unordered_map<ID3D11DeviceContext*, CtxState> s_ctx;
 static std::shared_mutex s_ctxMutex;
@@ -846,12 +846,12 @@ template<int V> static void STDMETHODCALLTYPE hk_Dispatch(ID3D11DeviceContext* c
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRT(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);
     o_OMSetRT[V](c, n, v, d); MotorDepthDiagRT(n, v, d);
-    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.hsCas = -1; cs_.kitB2 = nullptr; }
+    { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = cs_.gameShadow ? 0 : EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; }
 }
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRTU(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d, UINT us, UINT un, ID3D11UnorderedAccessView* const* u, const UINT* ic) { PerfDrawScope pds_(c, false);
     if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) GrassBaseFlush(c, 1, 0, v ? n : 0, v, d);   // solo UAVs: los targets no cambian
     o_OMSetRTU[V](c, n, v, d, us, un, u, ic); if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) MotorDepthDiagRT(n, v, d);
-    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.hsCas = -1; cs_.kitB2 = nullptr; } }
+    if (n != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) { { CtxState& cs_ = Ctx(c); cs_.shadowDSV = HeadShadowBind(n, v, d); cs_.gameShadow = HeadShadowIsGameRes(d); cs_.est = cs_.gameShadow ? 0 : EstadioBind(n, v, d); cs_.hsCas = -1; cs_.kitB2 = nullptr; } }
 }
 template<int V> static void STDMETHODCALLTYPE hk_ClearState(ID3D11DeviceContext* c) { PerfDrawScope pds_(c, false);
     GrassBaseFlush(c, 5, 0);
@@ -1770,6 +1770,8 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && (ps->hash == 0xa748f426e9b978ccULL || ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xd51409f5f8d54cbdULL || ps->hash == 0xde643fcb8d6a6beaULL || ps->hash == 0xe9c13241d7bc9625ULL)) { ID3D11ShaderResourceView* hs = HairStrandSRV(); Remember(c, d, true, true, 61); c->PSSetShaderResources(61, 1, &hs); ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
     // (15/12 q6o44g) la composicion (619b) lee el mismo buffer en t62 para la oclusion horneada sobre la luz de ambiente de la piel (PesThkOccAmb)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL) { ID3D11ShaderResourceView* tk = SkinThkSRV(); Remember(c, d, true, true, 62); c->PSSetShaderResources(62, 1, &tk); }
+    // (24/12 tc7k1c) el estadio en los rayos (rtestadio.cpp): t66 / t67 en la composicion y en las dos pasadas del sol que usan la sombra del estadio
+    if (ps && ps->repl && !g_cfg.bypass && EstadioOn()) { if (ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xe9c13241d7bc9625ULL) { EstadioNoteSun(); EstadioBindPS(c); } else if (ps->hash == 0x619b86cb5691cdceULL) EstadioBindPS(c); }
     // (22/12 tc7k1c) luz de ambiente con rayos (rtshadow.cpp, fila 808) en t65, y la sombra del estadio para el rebote (b10, t38, t39)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL && !g_cfg.bypass) if (ID3D11ShaderResourceView* av = RtShadowAmbForComp(c)) {
         Remember(c, d, true, true, 65); c->PSSetShaderResources(65, 1, &av);
@@ -1892,7 +1894,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && (ps->hash == 0x5e92f2343848915aULL || ps->hash == 0xc9564b9b155f0a49ULL)) { ID3D11Buffer* swCb = nullptr; ID3D11ShaderResourceView* swV[3] = {};
         if (GrassSunWorldForBase(c, &swCb, swV)) { Remember(c, d, true, false, 10); c->PSSetConstantBuffers(10, 1, &swCb);
             for (int i_ = 0; i_ < 3; i_++) { Remember(c, d, true, true, 37 + i_); c->PSSetShaderResources(37 + i_, 1, &swV[i_]); }
-            swCb->Release(); for (auto* x_ : swV) if (x_) x_->Release(); } }
+            EstadioBindPS(c); swCb->Release(); for (auto* x_ : swV) if (x_) x_->Release(); } }
     // (04/11 boca) d0e9 / 7dbbc: mascara del interior de la boca en t43 (donde hay boca, la contraluz de antes)
     if (ps && ps->repl && (ps->hash == 0xd0e9d81c09b3da66ULL || ps->hash == 0x7dbbc922c9ae74c5ULL || ps->hash == 0x619b86cb5691cdceULL
         /* (10/11) focos: la sombra fina sobre la cara no entra en la boca */ || ps->hash == 0x142c18270479a113ULL || ps->hash == 0x68d58aa84c0256f5ULL || ps->hash == 0x9ce9d8463800b399ULL || ps->hash == 0xc33576f12dd818bfULL || ps->hash == 0xd5037e255559ea13ULL
@@ -2186,6 +2188,25 @@ template<int V, class F> static void RtShadowTry(ID3D11DeviceContext* c, bool in
     { ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); }
     c->GSSetShader(nullptr, nullptr, 0); if (oldDS) { c->DSSetShader(oldDS, nullptr, 0); oldDS->Release(); }
     if (topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) c->IASetPrimitiveTopology(topo);
+}
+// (24/12 tc7k1c) EL ESTADIO EN LOS RAYOS (rtestadio.cpp): el dibujo con que el juego hace, una vez por carga, la sombra del estadio. Cada uno escribe sus
+// triangulos en el mundo en un lugar propio. No entran los que tienen huesos (gente) ni los que tienen agujeros (redes, rejas: siguen en la mascara del juego)
+static bool EstSkip(const ShaderEntry* e, bool vs) {
+    static std::mutex mx; static std::unordered_map<uint64_t, bool> known; if (!e) return false;
+    { std::lock_guard<std::mutex> lk(mx); auto it = known.find(e->hash); if (it != known.end()) return it->second; }
+    const bool k = e->code && !e->code->empty() && (vs ? EstadioVsSkinned(e->code->data(), e->code->size()) : EstadioPsDiscards(e->code->data(), e->code->size()));
+    std::lock_guard<std::mutex> lk(mx); known[e->hash] = k; return k;
+}
+template<int V, class F> static void EstadioTry(ID3D11DeviceContext* c, int kind, UINT perInst, UINT inst, F draw) {
+    CtxState& cs = Ctx(c); if (!cs.vs || perInst < 3) return;
+    if (kind == 2 || EstSkip(cs.ps, false)) { EstadioNoteSkip(2); return; }
+    if (EstSkip(cs.vs, true)) { EstadioNoteSkip(1); return; }
+    D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo); ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
+    const bool busy = hs || g0 || topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { EstadioNoteSkip(3); return; }
+    const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { EstadioNoteSkip(0); return; }
+    const UINT ni = inst ? inst : 1, nv = (perInst / 3) * 3; EstTake t; if (!EstadioWant(c, nv * ni, lay, cs.vs->hash, cs.ps ? cs.ps->hash : 0, t)) return;
+    c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &t.off); draw(nv, ni);
+    ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); c->GSSetShader(nullptr, nullptr, 0);
 }
 template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind, F draw, UINT rtA = 0, UINT rtInst = 1, UINT rtStart = 0) {
     if (g_cfg.live[309][0] < 0.5f) return;   // (31/10) x309 = 0: la DLL tampoco repite dibujos (antes solo el shader dejaba de leer el atlas)
@@ -2666,7 +2687,7 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     GrassStScope gst; GrassGameStates(c, gst);   // (26/10 g) solo el pasto del juego del G-buffer (lo marca GrassOnDraw)
     FX_DRAW(a, 1, 1, (ds.lod.count ? LodDrawSub<V>(c, ds) : o_DrawIdx[V](c, a, b, d)))
     GrassGameStatesRestore(c, gst);
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, 1, b, d, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_DrawIdx[V](c, n, b, d); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 1, [&] { o_DrawIdx[V](c, a, b, d); }, a, 1, b); }   // (27/10 c) sombra de la cabeza
     // (25/10) pasto v3: al terminar la base de la cancha (PS 5e92 / c956, existe en todas las camaras) se emite el pasto del mod
     { CtxState& cb_ = Ctx(c); if (cb_.ps && (cb_.ps->hash == 0x5e92f2343848915aULL || cb_.ps->hash == 0xc9564b9b155f0a49ULL)) GrassOnBaseDraw(c); }
     // (08/11 c) x393: pasto del mod en el editor, despues de la cara (estado ya devuelto). (08/11 j, Agustin: "el pasto parpadea")
@@ -2674,13 +2695,13 @@ template<int V> static void STDMETHODCALLTYPE hk_DrawIdx(ID3D11DeviceContext* c,
     // de cuadro o en otra pasada) el pasto no se emitia ese cuadro y parpadeaba; el primero de los dos por cuadro emite.
     { CtxState& ce_ = Ctx(c); if (!ds.faceId.empty() || (ce_.vs && ce_.vs->hash == 0x1c02a92ab4ae3362ULL)) GrassEditorAfterFace(c); } }
 template<int V> static void STDMETHODCALLTYPE hk_Draw(ID3D11DeviceContext* c, UINT a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 0, 1, o_Draw[V](c, a, b))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, 1, b, 0, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, 1, [&](UINT n, UINT) { o_Draw[V](c, n, b); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 0, [&] { o_Draw[V](c, a, b); }, a, 1); } }
 // (25/10) dibujo indirecto (pasto v3): pasa por BeforeDraw como cualquier dibujo (reglas, t120); vertices e instancias desconocidos
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInstInd(ID3D11DeviceContext* c, ID3D11Buffer* a, UINT b) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(0, 3, 0, o_DrawIdxInstInd[V](c, a, b)) }
 template<int V> static void STDMETHODCALLTYPE hk_DrawIdxInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, INT e, UINT f) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 3, b, o_DrawIdxInst[V](c, a, b, d, e, f))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, true, a, b, d, e, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawIdxInst[V](c, n, m, d, e, f); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 3, [&] { o_DrawIdxInst[V](c, a, b, d, e, f); }, a, b); } }
 template<int V> static void STDMETHODCALLTYPE hk_DrawInst(ID3D11DeviceContext* c, UINT a, UINT b, UINT d, UINT e) { PerfDrawScope pds_(c); GRASS_FLUSH(c) FX_DRAW(a, 2, b, o_DrawInst[V](c, a, b, d, e))
-    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
+    { CtxState& ch_ = Ctx(c); if (ch_.gameShadow) { ShadowCasterProbe(c); if (!ch_.shadowDSV) HeadShadowCascadeProbe(c, nullptr, -1); if (!ds.skip) RtShadowTry<V>(c, false, a, b, d, 0, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); } else if (ch_.est) EstadioTry<V>(c, ch_.est, a, b, [&](UINT n, UINT m) { o_DrawInst[V](c, n, m, d, e); }); if (ch_.shadowDSV && !ds.skip) HeadShadowReplay<V>(c, ch_.shadowDSV, 2, [&] { o_DrawInst[V](c, a, b, d, e); }, a, b); } }
 
 // ---------------------------------------------------------------- instalacion sobre vtables
 static std::set<void*> s_hookedFns;
@@ -3151,6 +3172,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
     SkinTexPresent();      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
+    EstadioPresent();      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
     RtShadowPresent();     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
     HeadShadowKitPresent();   // (24/12 vcc50i) ropa con fisica en la sombra: orden comprobado y fila 883
     HeadShadowPresent();   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120

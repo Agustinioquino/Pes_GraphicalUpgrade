@@ -171,6 +171,7 @@ static UINT s_lastTris = 0; static unsigned s_totLoss = 0;
 static bool SunOn() { return g_cfg.live[kRowUser][0] > 0.5f && !s_failed.load(std::memory_order_relaxed); }
 static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !s_failed.load(std::memory_order_relaxed) && s_ambFail.empty(); }
 static bool On() { return SunOn() || AmbOn(); }
+static int s_sunLogF = -100000;
 static void AmbFail(const char* what, HRESULT hr) { if (s_ambFail.empty()) { s_ambFail = what; Log("rayos: luz de ambiente APAGADA para esta sesion: %s (0x%08x). La sombra del sol sigue", what, (unsigned)hr); } }
 static void Fail(const char* what, HRESULT hr) {
     if (!s_failed.exchange(true)) { s_failTxt = what; Log("rayos: APAGADO para esta sesion: %s (0x%08x)", what, (unsigned)hr); }
@@ -840,7 +841,7 @@ static bool ReadPositions() {   // true = hay lectura nueva de donde estan los d
             RtCasSamp& s = s_samp[k]; s.v.clear(); s.frame = q.frame; fresh = true;
             for (auto& p : q.p) { if (p.cas != k) continue; const float* v = f + (size_t)p.slot * 12; memcpy(s.pv, pv + (size_t)p.pv * 32, sizeof s.pv);
                 if (v[3] > 0.5f && fabsf(v[0]) < 1000.0f && fabsf(v[1]) < 200.0f && fabsf(v[2]) < 1000.0f) s.v.push_back({ { v[0], v[1], v[2] }, p.key, p.verts }); } }
-        if (!q.p.empty()) { const float* V = pv + (size_t)q.p[0].pv * 32 + 24; for (int k = 0; k < 3; k++) s_sunLog[k] = V[1] > 0.0f ? V[k] : -V[k]; }
+        if (!q.p.empty()) { const float* V = pv + (size_t)q.p[0].pv * 32 + 24; for (int k = 0; k < 3; k++) s_sunLog[k] = V[1] > 0.0f ? V[k] : -V[k]; s_sunLogF = PresentNo(); }
         if (q.people) { UINT cnt = 0; memcpy(&cnt, f + kStR / 4, 4); s_count = cnt; const UINT t = cnt > 3 ? (cnt - 3) / 3 : 0; s_lastTris = t; s_cntMin = (std::min)(s_cntMin, t); s_cntMax = (std::max)(s_cntMax, t); if (!t) { s_empty++; s_totEmpty++; }
             if (q.exp > 30000 && cnt > 3000) { const float r = (float)cnt / (float)q.exp; if (r > 1.15f || r < 0.85f) s_lodK = (std::clamp)(s_lodK * powf(r, 0.1f), 0.3f, 3.0f); }   // la cuenta se corrige sola, de a poco
             if (q.want > 3000) { const int m = q.mov ? 1 : 0; s_gotK = (float)cnt / (float)q.want; s_mvN[m]++; if (s_gotK < 0.75f) { s_mvLoss[m]++; s_totLoss++; s_mvRun++; s_mvRunMax = (std::max)(s_mvRunMax, s_mvRun); } else s_mvRun = 0; }
@@ -994,8 +995,8 @@ void RtShadowPresent() {
     float* I = g_cfg.live[kRowInfo];
     { std::lock_guard<std::mutex> lk(s_mx); s_gpu = RtRec{}; s_gsLast = s_gsSince; s_gsSince = 0; s_probeSince = 0; } s_traced = false;
     float* J = g_cfg.live[kRowAmbInfo];
+    if ((On() || EstadioOn()) && !s_triedInit) { s_triedInit = true; InitD3D12(); }   // (24/12) el estadio usa el mismo puente aunque la sombra y la luz de los jugadores esten apagadas
     if (!On()) { for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; s_sel = false; s_bound = 0; s_dirty = true; return; }
-    if (!s_triedInit) { s_triedInit = true; InitD3D12(); }
     if (!s_ready) { I[0] = J[0] = 0.0f; return; }
     s_presents++; s_totFrames++;
     const bool fresh = ReadPositions(); ChoosePeople(fresh); ResetCapture();
@@ -1043,5 +1044,10 @@ std::string RtShadowProbeText() {
     return o;
 }
 ID3D11ShaderResourceView* RtShadowMaskSRV() { return s_ready ? s_maskSRV : nullptr; }
+// (24/12 tc7k1c) lo que usa el estadio (rtestadio.cpp)
+ID3D12Device5* RtShadowDevice12() { return s_ready ? s_d12 : nullptr; }
+bool RtShadowShared11(const D3D11_TEXTURE2D_DESC& d, ID3D11Texture2D** o11, ID3D12Resource** o12, const char* what, bool* sim) { return Shared11(d, o11, o12, what, sim); }
+ID3D11GeometryShader* RtShadowAllGS(int layout) { return s_ready && layout >= 0 && layout < 2 ? s_gs[1][layout] : nullptr; }
+bool RtShadowSunWorld(float o[3]) { const float l = s_sunLog[0] * s_sunLog[0] + s_sunLog[1] * s_sunLog[1] + s_sunLog[2] * s_sunLog[2]; if (l < 0.5f || PresentNo() - s_sunLogF > 600 || FreeSun()) return false; for (int k = 0; k < 3; k++) o[k] = s_sunLog[k] / sqrtf(l); return true; }
 
 } // namespace fx

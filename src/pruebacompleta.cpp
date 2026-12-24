@@ -753,7 +753,7 @@ static std::string DeepText(const PcStep& sp, const std::string& photo, float u)
         Now() - su.t, su.w[0], su.w[1], su.w[2], su.alt, su.az, su.skyAlt, su.skyAz, su.dev, su.cam, fabsf(remainderf(su.az - su.cam, 360.0f)),
         su.alt > 1.0f ? 1.8f / tanf(su.alt * 0.0174533f) : 99.0f, su.col[0], su.col[1], su.col[2], su.col[3], su.ex[0], su.ex[1], su.ex[2], su.ex[3], su.mask); o += b; }
     o += RowText(101);
-    o += "\r\nSOMBRAS: QUE PROYECTA Y CON QUE RESOLUCION\r\n" + HeadShadowProbeText() + "\r\n" + RtShadowProbeText() + "\r\n\r\nREVISION DE SISTEMAS (ultimos 2 s)\r\n" + RevisionText() + "\r\n";
+    o += "\r\nSOMBRAS: QUE PROYECTA Y CON QUE RESOLUCION\r\n" + HeadShadowProbeText() + "\r\n" + RtShadowProbeText() + "\r\n" + EstadioText() + "\r\n\r\nREVISION DE SISTEMAS (ultimos 2 s)\r\n" + RevisionText() + "\r\n";
     { static const int r[] = { 559, 309, 132, 526, 568, 387, 800, 88 }; for (int i : r) if (i < kParamCount) o += RowText(i); }
     o += "\r\nSSS: QUIEN LO RECIBE Y COMO\r\n  cara, SSS en textura: " + SkinTexProbeText() + "\r\n  caras, distancia: " + FaceDistProbeText() + "\r\n  cuerpo, SSS en textura: " + BodyTexProbeText() + "\r\n";
     { static const int r[] = { 95, 626, 722, 625, 642, 46, 554, 652, 638, 639, 721, 641, 426 }; for (int i : r) if (i < kParamCount) o += RowText(i); }

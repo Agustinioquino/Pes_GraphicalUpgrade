@@ -1324,6 +1324,7 @@ static void SwBindSave(ID3D11DeviceContext* c, GrassStScope& s) {
     if (!GrassSunWorldGet(&cb, v)) return;
     c->PSGetConstantBuffers(10, 1, &s.b10); c->PSGetShaderResources(37, 3, s.t37);
     c->PSSetConstantBuffers(10, 1, &cb); c->PSSetShaderResources(37, 3, v);
+    EstadioBindPS(c);   // (24/12 tc7k1c) t66 / t67: la sombra del estadio con rayos (PESSWRoofVis)
     cb->Release(); for (auto* x : v) if (x) x->Release();
     s.swSet = true; s_swBindN++;
 }

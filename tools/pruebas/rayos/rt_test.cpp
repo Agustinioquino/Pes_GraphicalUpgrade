@@ -25,6 +25,7 @@ static double s_clock = 0;   // reloj de mentira a 30 cuadros por segundo: lo qu
 double Now() { return s_clock; }
 double Real() { static LARGE_INTEGER f, z; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&z); } QueryPerformanceCounter(&t); return (double)(t.QuadPart - z.QuadPart) / (double)f.QuadPart; }
 void Log(const char* fmt, ...) { char b[4096]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); printf("%s\n", b); fflush(stdout); if (s_logF) { fprintf(s_logF, "%s\n", b); fflush(s_logF); } }
+bool EstadioOn() { return false; }   // (24/12) el estadio tiene su prueba aparte (tools/pruebas/estadio)
 static std::wstring s_shDir;
 ID3DBlob* CompileNamedShader(const wchar_t* file, const char* profile) {
     ID3DBlob* b = nullptr; ID3DBlob* e = nullptr; HRESULT hr = D3DCompileFromFile((s_shDir + L"\\" + file).c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e);
