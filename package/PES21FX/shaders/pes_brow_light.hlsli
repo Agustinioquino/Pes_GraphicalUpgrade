@@ -59,7 +59,8 @@ float3 PesBrowLightDir(float3 c0, float3 c1, float3 c2, float3 dom, float vz)
   // (repeticiones, presentaciones, camaras del editor) y la piel se ilumina con esa luz del cuadro; las hebras usaban el sol ESTABLE
   // del cielo (312) o la dominante del G-buffer, que no siguen ese giro: brillo, sombra de contacto y contraluz del lado equivocado.
   // Ahora primero la luz REAL del cuadro (fila 111: LightCB de la pasada de luz llevada al mundo por la DLL, la misma que usa el pasto)
-  float4 R = IniParams.Load(int2(111, 0));
+  // (24/12) la 111 paso a ser el sol real del mundo; la ceja sigue con la cuenta que se vuelve a la vista con esta misma matriz (888)
+  float4 R = IniParams.Load(int2(888, 0));
   bool real = dot(R.xyz, R.xyz) > 0.5;
   bool sky = !real && !noSun && S.w > 0.5 && S.y > 0.0;
   float3 Lw = real ? R.xyz : (sky ? S.xyz : -dom);                           // luz real del cuadro, sol del cielo o la dominante dada vuelta

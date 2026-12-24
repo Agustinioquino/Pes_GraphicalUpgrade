@@ -2872,7 +2872,7 @@ static void DrawEditorLightIcons() {
 // elevacion y hacia donde caen las sombras en la imagen (opuesto al sol, en el plano del piso).
 static void DrawSunCompass() {
     std::vector<float> S; if (!NamedCBRead("SceneCB", S) || S.size() < 48) return;
-    const float* w = g_cfg.live[111]; const float* M = &S[32];   // filas = ejes de la camara en el mundo
+    const float* w = g_cfg.live[888]; const float* M = &S[32];   // (24/12) la 888 vuelve a la vista con estas filas (es la inversa exacta de como se arma)
     float lx = w[0] * M[0] + w[1] * M[1] + w[2] * M[2], ly = w[0] * M[4] + w[1] * M[5] + w[2] * M[6], lz = w[0] * M[8] + w[1] * M[9] + w[2] * M[10];
     float n = std::sqrt(lx * lx + ly * ly + lz * lz); if (n < 1e-5f) return; lx /= n; ly /= n; lz /= n;
     const float el = std::asin(std::clamp(ly, -1.0f, 1.0f)) * 57.2958f, az = std::atan2(lx, lz) * 57.2958f;   // +z = delante de la camara
