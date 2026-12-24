@@ -1818,7 +1818,17 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
             if (ID3D11ShaderResourceView* ac = ArmAnatTexture(1)) { Remember(c, d, true, true, 30); c->PSSetShaderResources(30, 1, &ac); }
             if (ID3D11ShaderResourceView* ag = ArmAnatTexture(2)) { Remember(c, d, true, true, 36); c->PSSetShaderResources(36, 1, &ag); }   // (02/11 b) grupos
         }
-        if (arm && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* ev = MuscleEffortSRV()) { Remember(c, d, false, true, 123); c->VSSetShaderResources(123, 1, &ev); }   // (02/11) venas por esfuerzo
+        // (02/11) venas por esfuerzo: la tabla de esfuerzo (musculo.cpp) en t123 del VS de la piel, en los dibujos del brazo
+        // (24/12 vcc50i, Agustin: "no veo que los musculos tengan movimiento inercia, o se agranden"; "hay que acomodar las sombras en
+        // la pierna nueva") la PIERNA nunca la recibia (kLimbs la marca arm = false): PesLimbEffort, PesLegActDll, PesLegSpring y los
+        // 16 musculos (PesLeg16Row) daban "sin tabla" y w879 no cambiaba nada. Ahora va tambien en la pierna, en SU SOMBRA (c6ef: la
+        // misma forma que la pasada principal, si no la pierna queda dentro o fuera de su propia sombra) y en los calentadores (VS
+        // 1c9bde0e, datos tipo 6). Sin tabla o con y880 = 0 se enlaza VACIO (nada viejo): es el comportamiento de antes.
+        if (hv && !hand && (vs->hash == 0x1c02a92ab4ae3362ULL || vs->hash == 0xc6ef0c7519ec95a5ULL || vs->hash == 0x1c9bde0e3060b6e0ULL)) {
+            const bool legOn = kParamCount > 880 && g_cfg.live[880][1] > 0.5f;
+            ID3D11ShaderResourceView* ev = (arm || legOn) ? MuscleEffortSRV() : nullptr;
+            Remember(c, d, false, true, 123); c->VSSetShaderResources(123, 1, &ev);
+        }
         // (26/10, v12.7) venas: textura en t29 del PS de la piel para los brazos y las manos (no en la sombra)
         if ((hand || arm) && vs->hash == 0x1c02a92ab4ae3362ULL) if (ID3D11ShaderResourceView* vt = VeinTexture()) { Remember(c, d, true, true, 29); c->PSSetShaderResources(29, 1, &vt); }
         // (19/12 vcc50i, Agustin: "tension con venas normales") venas de la pierna nueva: su textura en t29 del PS (solo dibujos de pierna)
@@ -1940,6 +1950,16 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         g_shirtSeen.store(true, std::memory_order_relaxed);
         if (sk >= 8) ShirtPSNoteNew(ps->hash, t_drawVerts);
         TorsoShirtNote(c, (sk & 3) | ((t_drawVerts == 7284 || t_drawVerts == 6006 || t_drawVerts == 7512 || t_drawVerts == 5550) ? 4 : 0) | (int)((t_drawVerts & 0x7fffffu) << 8));   // (16/11) + indices del dibujo en los bits altos (registro)   // (01/11) +4 = camiseta ajustada (indices de [shirt_tight] detect de cloth.ini)   // (31/10 b) camiseta por jugador
+    }
+    // (23/12 vcc50i) la manga larga del arquero (y la camiseta interior larga) es la pieza de fabrica inner / inner_cap / inner_glove
+    // (9990 / 9714 / 8640 indices), que se dibuja con otro PS y no pasa por ShirtPSKind: Agustin, con el Dibu, "se ven los brazos
+    // nada mas". Aca solo se MARCA (+16: no crea entrada en la lista) al personaje que ya esta en la lista por su camiseta: su
+    // brazo no se dibuja (fila 879). Con la interior oculta (x323) no cuenta.
+    if (!d.skip && (t_drawVerts == 9990 || t_drawVerts == 9714 || t_drawVerts == 8640) && kParamCount > 879 && g_cfg.live[879][0] > 0.5f && g_cfg.live[323][0] < 0.5f) {
+        // sin exigir VS ni PS: los datos salen de b2 / b5; una pasada de sombra da otro origen y no coincide con ninguna entrada
+        static std::atomic<int> n{0};
+        if (n.fetch_add(1) < 20) Log("manga interior (fila 879): %u indices, vs %016llx ps %016llx", t_drawVerts, (unsigned long long)(vs ? vs->hash : 0), (unsigned long long)(ps ? ps->hash : 0));
+        TorsoShirtNote(c, 16 | (int)((t_drawVerts & 0x7fffffu) << 8));
     }
     // (17/11 07:08) grilla del piso del Motor en t49 de la composicion: el shader la mezcla donde el z buffer esta vacio (motorgrid.cpp)
     if (ps && (ps->hash == 0x619b86cb5691cdceULL || ps->hash == 0xf807e74d5b900a15ULL) && ps->repl)

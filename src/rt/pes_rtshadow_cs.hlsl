@@ -41,7 +41,8 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     else N = NormalAt(p, P, toEye, lo, hi);
   }
   const float NL = dot(N, L);
-  const float bias = on ? 0.002 : max(0.006, 0.0015 * dist);
+  // (24/12) las mallas livianas de los jugadores de lejos (pes_rt_gs) tienen triangulos mas grandes: el margen crece con la distancia
+  const float bias = on ? 0.002 + 0.0003 * min(dist, 40.0) : max(0.006, 0.0015 * dist);
   RayDesc ray; ray.Origin = O + N * bias + L * (0.5 * bias); ray.Direction = L; ray.TMax = g_maxDist;
   // lo que no esta en la malla (pelo, pelota, un borde): el rayo arranca a 2 cm de altura; mas abajo que eso manda el mapa del juego
   // una cara de espaldas al sol no se mira de cerca (el rayo cruza su propio cuerpo): ahi la luz directa ya es 0 y manda el mapa del juego
@@ -55,7 +56,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
       hit = true; t = q.CommittedRayT();
       // choque cercano. Sobre la malla cuenta desde 1 a 3 cm (los pliegues de la tela no); en una cara casi de costado al sol recien desde 5 a 12 cm
       // y de a poco: ahi las caras planas del modelo se tapan solas y se verian los triangulos. Fuera de la malla cuenta segun la altura sobre la superficie
-      const float near = ground ? 1.0 : back ? 0.0 : on ? smoothstep(0.01, 0.03, t) * lerp(smoothstep(0.05, 0.12, t) * smoothstep(0.02, 0.08, NL), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + bias);
+      const float near = ground ? 1.0 : back ? 0.0 : on ? smoothstep(0.01, 0.03, t / (1.0 + 0.05 * min(dist, 40.0))) * lerp(smoothstep(0.05, 0.12, t) * smoothstep(0.02, 0.08, NL), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + bias);
       w = lerp(near, 1.0, smoothstep(0.35, 0.7, t));
     }
   }

@@ -12,7 +12,9 @@
 RaytracingAccelerationStructure g_scene : register(t0);
 Texture2D<float4> g_alb : register(t4);
 RWTexture2D<float4> g_out : register(u2);
-static const float kAmb2 = 0.10;   // (23/12) segundo rebote: la luz de ambiente (relativa al sol) que tiene una parte a la sombra y devuelve con su color. Sin rayos de mas
+// (23/12) segundo rebote: la luz de ambiente (relativa al sol) que tiene una parte a la sombra y devuelve con su color. Sin rayos de mas
+// (24/12) segun hacia donde mira lo que devuelve: arriba recibe cielo (0.15), abajo el pasto al sol. El promedio sigue en 0.10
+static const float kSky2 = 0.15;
 static const float kTurf = 0.15;   // cuanta luz del sol devuelve el pasto (casi gris: el tinte verde lo pone la composicion)
 static const uint kBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
@@ -50,7 +52,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   float3 O = P, N; float tmin; bool on = false;
   { RayDesc r; r.Origin = gs_eye; r.Direction = V; r.TMin = max(dist - 0.10, 0.0); r.TMax = dist + 0.05;
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q; q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, r); q.Proceed();
-    if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { on = true; N = TriNormal(q.CommittedPrimitiveIndex(), -V); O = gs_eye + V * q.CommittedRayT() + N * 0.002; tmin = 0.002; } }
+    if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { on = true; N = TriNormal(q.CommittedPrimitiveIndex(), -V); O = gs_eye + V * q.CommittedRayT() + N * (0.002 + 0.0004 * min(dist, 40.0)); tmin = 0.002; } }
   const bool ground = !on && P.y < 0.06;
   const float bias = max(0.006, 0.0015 * dist);
   if (ground) { N = float3(0, 1, 0); O.y = max(O.y, 0.0) + 0.005; tmin = 0.0; }        // el pasto: plano, desde el piso
@@ -84,7 +86,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     const float3 hn = TriNormal(q.CommittedPrimitiveIndex(), -r.Direction); const float nl = dot(hn, L);
     if (L.y < 0.03) continue;
     const float3 H = O + r.Direction * t;
-    float E = kAmb2;
+    float E = lerp(0.6 * kTurf * L.y, kSky2, 0.5 + 0.5 * hn.y);
     if (nl > 0.02) {
     RayDesc rs; rs.Origin = H + hn * 0.004; rs.Direction = L; rs.TMin = 0.004; rs.TMax = g_maxDist;
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> qs; qs.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, rs); qs.Proceed();

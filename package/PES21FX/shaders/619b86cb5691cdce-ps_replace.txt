@@ -3343,7 +3343,7 @@ void main(
     if (dbgV > 1.5 && dbgV < 2.5) o0.xyz = 0.05 + 0.95 * (1.0 - exp(-max(giDbg, 0.0) * 10.0));
     // w12 = 11 SOLO LA LUZ VOLUMETRICA (335). Estaba en w12 = 4 y pisaba la vista de sombras de contacto (por eso se veia una silueta oscura)
     // w12 = 15 (22/12 tc7k1c) LUZ DE AMBIENTE CON RAYOS: gris = lo que NO tapan los cuerpos, color = el sol que rebota en ellos (x 3). VIOLETA = no corrio
-    if (dbgV > 14.5 && dbgV < 15.5) o0.xyz = pesVRt.w < -0.5 ? float3(0.30, 0.10, 0.38) : saturate(0.55 * pow(saturate(1.0 - pesVRt.w), 1.5) + 3.0 * pesVRt.xyz);
+    if (dbgV > 14.5 && dbgV < 15.5) o0.xyz = pesVRt.w < -0.5 ? float3(0.30, 0.10, 0.38) : saturate(lerp(float3(0.55, 0.55, 0.55), float3(0.03, 0.10, 0.60), saturate((pesVRt.w - 0.02) * 2.0)) + 3.0 * pesVRt.xyz);   // (24/12) lo tapado en azul: antes todo era gris y el medidor no podia separar tapado de libre
     if (dbgV > 10.5 && dbgV < 11.5) o0.xyz = 1.0 - exp(-max(vlDbg, 0.0) * 4.0);
     float dbg = dbgV;
     // w12 = 3 (Ctrl+Alt+F11): brujula del sol arriba al centro. Linea = hacia donde esta el sol en pantalla;

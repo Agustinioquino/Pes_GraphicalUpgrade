@@ -40,7 +40,7 @@ ID3D11ShaderResourceView* HandDataFor(uint64_t vsHash, UINT indexCount, UINT sta
 // cuanto es biceps, antebrazo, deltoides, isquios, pantorrilla, cuadriceps y venas). El VS mide la pose como musculo.cpp
 // (codo y rodilla doblados, brazo levantado) y le pasa al PS de la piel cuanto marcar el relieve muscular y las venas; los
 // brazos y las manos reciben ademas la textura de venas (textures\pes_veins_arm.dds) en t29 del PS. x305 = 0 apaga todo.
-struct LimbEntry { UINT idx; const char* file; bool arm; };
+struct LimbEntry { UINT idx; const char* file; bool arm; bool cloth = false; };   // (24/12) cloth = prenda sobre la pierna (calentador): VS 1c9bde0e y su sombra
 static const LimbEntry kLimbs[] = {
     { 37458, "file:textures\\pes_limb_arm.dds", true },            { 37461, "file:textures\\pes_limb_arm_cap.dds", true },
     { 34272, "file:textures\\pes_limb_arm_glove.dds", true },      { 34278, "file:textures\\pes_limb_arm_glove_cap.dds", true },
@@ -58,6 +58,16 @@ static const LimbEntry kLimbs[] = {
     { 65292, "file:textures\\pes_limb_thigh2_middle.dds", false }, { 65295, "file:textures\\pes_limb_thigh2_long.dds", false },
     { 56841, "file:textures\\pes_limb_thigh2_short_classic.dds", false }, { 40710, "file:textures\\pes_limb_thigh2_middle_classic.dds", false },
     { 25350, "file:textures\\pes_limb_thigh2_long_classic.dds", false },
+    // (24/12 vcc50i, Agustin: "hay que acomodar ... los calentadores con las piernas nuevas") CALENTADORES (tights_*, spats de
+    // common_package ajustados a la pierna nueva): quedan a 2-3 mm de la piel y la piel se mueve con los 16 musculos (hasta 5 mm de
+    // empuje y 15 mm de rebote): asomaba. Llevan sus propios datos por vertice (tools/fox/piernas/datos_calentadores.py: tipo 6, el
+    // mismo empuje por musculo que la piel de abajo) y el VS de medias / calentadores (1c9bde0e) y el de sombras los mueven igual
+    // que a la piel (pes_limbs.hlsli PesLegClothMove). El shader comprueba ademas la posicion de reposo: otra malla con la misma
+    // cantidad de indices no se mueve.
+    { 5568, "file:textures\\pes_limb_tights_short.dds", false, true },   { 8424, "file:textures\\pes_limb_tights_middle.dds", false, true },
+    { 12708, "file:textures\\pes_limb_tights_long.dds", false, true },   { 4092, "file:textures\\pes_limb_tights_short_classic.dds", false, true },
+    { 6372, "file:textures\\pes_limb_tights_middle_classic.dds", false, true }, { 9612, "file:textures\\pes_limb_tights_long_classic.dds", false, true },
+    { 5916, "file:textures\\pes_limb_spats.dds", false, true },          { 4608, "file:textures\\pes_limb_spats_classic.dds", false, true },
 };
 static std::atomic<int> s_limbLogs{0};
 
@@ -66,10 +76,12 @@ ID3D11ShaderResourceView* LimbDataFor(uint64_t vsHash, UINT indexCount, UINT sta
     // (16/12 vcc50i) tambien el VS de las sombras (c6ef0c75), solo en las piernas: la pierna se mueve con la tension (PesLegMorphT,
     // PesLegBulge) y la sombra tiene que tener la misma forma; si no, la pierna queda unos mm dentro de su propia sombra (corte en
     // la pantorrilla). La sombra por personaje (headshadow, x559) repite el dibujo con este mismo enlace.
-    const bool shadowVS = vsHash == 0xc6ef0c7519ec95a5ULL;
-    if ((vsHash != 0x1c02a92ab4ae3362ULL && !shadowVS) || g_cfg.live[305][0] < 0.5f) return nullptr;
+    const bool shadowVS = vsHash == 0xc6ef0c7519ec95a5ULL, clothVS = vsHash == 0x1c9bde0e3060b6e0ULL;   // (24/12) 1c9bde0e = medias / calentadores
+    if ((vsHash != 0x1c02a92ab4ae3362ULL && !shadowVS && !clothVS) || g_cfg.live[305][0] < 0.5f) return nullptr;
     for (const LimbEntry& e : kLimbs) {
         if (e.idx != indexCount) continue;
+        if (e.cloth ? !(clothVS || shadowVS) : clothVS) continue;   // la prenda solo en su VS y en la sombra; la piel nunca en el VS de la prenda
+        if (e.cloth && !(kParamCount > 880 && g_cfg.live[880][1] > 0.5f)) return nullptr;   // y880 = 0: como antes (la prenda no se mueve)
         if (shadowVS && e.arm) return nullptr;
         ID3D11ShaderResourceView* v = FileTextureAny(e.file);
         if (isArm) *isArm = e.arm;
