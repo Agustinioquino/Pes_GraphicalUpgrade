@@ -1358,6 +1358,12 @@ bool ExprHeadOfNode(const void* node, float c[3], double maxAge) {
         memcpy(c, s_hp[i].c, 12); return true; }
     return false;
 }
+// (24/12 tc7k1c) la cabeza de ESE personaje, con su antiguedad; nunca la de otro. false si no publico nunca
+bool ExprHeadNow(const void* node, float c[3], float fw[3], float up[3], double* age) {
+    if (!node) return false; std::lock_guard<std::mutex> lk(s_hpMx);
+    for (int i = 0; i < kHpN; i++) if (s_hp[i].node == node) { memcpy(c, s_hp[i].c, 12); memcpy(fw, s_hp[i].fw, 12); memcpy(up, s_hp[i].up, 12); *age = Now() - s_hp[i].t; s_hpKeep = node; return true; }
+    return false;
+}
 bool ExprFacePlayer(const float* pt, const void** lock, float c[3], float fw[3], float up[3], double maxAge) {
     std::lock_guard<std::mutex> lk(s_hpMx);
     const double now = Now();
