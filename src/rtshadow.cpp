@@ -71,7 +71,7 @@ static const int kPeopleMax = 32, kOutMax = 16;      // personas en la lista del
 // (24/12) MALLAS LIVIANAS (fila 881). En el partido del 23/12 entraban 2 o 3 personas de 22 (unos 60 mil triangulos cada una, tope 300 mil). Ahora cada
 // persona lleva un tamano de triangulo en metros (T) que crece con la distancia: el GS junta los triangulos mas chicos que eso (pes_rt_gs.hlsli) y entran todas.
 // Medido sin el juego (cuerpo de 192 mil): T 12 mm = 90 mil, 20 mm = 29 mil, 30 mm = 14 mil, 45 mm = 7 mil; huecos en la sombra 0.01 / 0.07 / 0.6 / 2.3 %
-static const float kLodMin = 0.003f, kLodMax = 0.045f, kLodTris = 11.6f, kLodPx = 45.0f;   // T minimo y maximo (m), triangulos de una persona = 11.6 / T^2, alto minimo en pixeles
+static const float kLodMin = 0.003f, kLodMax = 0.045f, kLodOut = 0.060f, kLodTris = 11.6f, kLodPx = 45.0f;   // T minimo y maximo (m), triangulos de una persona = 11.6 / T^2, alto minimo en pixeles
 static const UINT kLodGs = 1600000;                  // triangulos que mira el GS por cuadro como mucho (prueba del 23/12 a la noche: 910 mil de mitad, 1.8 millones uno de cada diez cuadros; los 23 que se ven piden 1.5 millones)
 static const UINT kPvSlots = 64;                     // matrices de cascada copiadas (una por lista y cascada; anillo)
 static const float kPxOff = 70.0f, kPxOn = 100.0f; // alto en pixeles del jugador mas cercano: debajo del primero no hay rayos, arriba del segundo enteros
@@ -88,7 +88,7 @@ struct RtRec { std::vector<RtProbe> p; int calls[3] = {}, caps = 0, sample = -1;
     void Add(const RtRec& r) { p.insert(p.end(), r.p.begin(), r.p.end()); for (int i = 0; i < 3; i++) calls[i] += r.calls[i]; caps += r.caps; scene |= r.scene; if (r.pvOk) { pvOk = true; pv = r.pv; } } };
 struct RtSamp { float p[3]; uint64_t key; UINT verts; };                                    // donde esta un dibujo
 struct RtCasSamp { std::vector<RtSamp> v; int frame = -100000; float pv[16] = {}; };         // la ultima lectura completa de cada cascada
-struct RtPerson { float p[3] = {}, v[3] = {}, d = 0; UINT verts[3] = {}, n[3] = {}; int cas = 0, f = 0; unsigned mask = 0, h1 = 0, h2 = 0; bool in = false; float T = 0; };   // h1 / h2 = cascadas de los dos cuadros anteriores
+struct RtPerson { float p[3] = {}, v[3] = {}, d = 0; UINT verts[3] = {}, n[3] = {}; int cas = 0, f = 0; unsigned mask = 0, h1 = 0, h2 = 0; bool in = false; float T = 0; int vf = -100000; };   // vf = ultimo cuadro en que se vio (o su sombra); h1 / h2 = cascadas de los dos cuadros anteriores
 //   // v en metros por cuadro; mask = cascadas de las que se toma
 
 // ---- estado D3D12 (lo usa solo el hilo de dibujo del juego: la pasada del sol en el inmediato o el Present)
@@ -164,7 +164,7 @@ static int s_why[kWhyN] = {}; static int s_presents = 0; static unsigned s_totFr
 static int s_mode = 0;
 static std::atomic<int> s_sunSeen{-100000};             // ultimo cuadro con pasada del sol: sin sol no se captura nada
 static float s_eye[3] = {}, s_eyeL[3] = {}, s_fwd[4] = {}, s_pxScale = 0; static bool s_eyeOk = false;   // camara de hace 1 a 3 cuadros (solo para elegir)
-static float s_k = 0, s_view = 0, s_nearPx = 0; static float s_sunLog[3] = {};
+static float s_k = 0, s_view = 0, s_nearPx = 0, s_mainPV[16] = {}; static int s_seenN = 0; static float s_sunLog[3] = {};
 static double s_msAcc = 0; static int s_msN = 0; static float s_msAvg = 0; static int s_runs = 0, s_runsLog = 0; static double s_logT = 0;
 static UINT s_lastTris = 0; static unsigned s_totLoss = 0;
 
@@ -848,7 +848,7 @@ static bool ReadPositions() {   // true = hay lectura nueva de donde estan los d
         // ojo de la camara: el punto con x = y = w = 0 en el recorte (filas 0, 1 y 3 de m_projectionView)
         { const float* P = f + kStScene / 4; const float r[3] = { -P[3], -P[7], -P[15] }; float x[3];
           if (Solve3(P, P + 4, P + 12, r, x) && fabsf(x[0]) < 5000.0f && fabsf(x[1]) < 5000.0f && fabsf(x[2]) < 5000.0f) {
-              for (int k = 0; k < 3; k++) s_eye[k] = x[k]; for (int k = 0; k < 4; k++) s_fwd[k] = P[12 + k]; s_eyeOk = true;
+              for (int k = 0; k < 3; k++) s_eye[k] = x[k]; for (int k = 0; k < 4; k++) s_fwd[k] = P[12 + k]; memcpy(s_mainPV, P, sizeof s_mainPV); s_eyeOk = true;
               s_pxScale = sqrtf(P[4] * P[4] + P[5] * P[5] + P[6] * P[6]) * 0.5f * q.h; } }
         g_dev.imm->Unmap(s_probeSt[i], 0); q.frame = -1; q.p.clear();
     }
@@ -858,6 +858,17 @@ static float EyeDist(const float* p) {
     const float x = p[0] - s_eye[0], y = p[1] - s_eye[1], z = p[2] - s_eye[2]; float d = sqrtf(x * x + y * y + z * z);
     if (s_fwd[0] * p[0] + s_fwd[1] * p[1] + s_fwd[2] * p[2] + s_fwd[3] < -1.0f) d *= 3.0f;   // detras de la camara
     return d;
+}
+// (24/12, videos de Agustin 22:36: puntitos negros y bordes sucios en la ropa con el zoom de la repeticion) SE VE EN PANTALLA la persona, su sombra en el
+// piso o la luz de ambiente que tapa: caja de 1.2 m alrededor y la misma caja corrida hasta donde cae su sombra (16 puntos). Afuera solo si todos quedan del
+// mismo lado de un borde de la pantalla (con 15 % de margen: la camara leida es de hace 1 a 3 cuadros)
+static bool SeenOnScreen(const float* p) {
+    const float* M = s_mainPV; const float sy = (std::max)(s_sunLog[1], 0.05f), len = (std::min)(2.0f / sy, 14.0f); unsigned out = 31u;
+    for (int i = 0; i < 16 && out; i++) { float q[3] = { p[0] + (i & 1 ? 1.2f : -1.2f), p[1] + (i & 2 ? 1.3f : -1.3f), p[2] + (i & 4 ? 1.2f : -1.2f) };
+        if (i & 8) for (int k = 0; k < 3; k++) q[k] -= s_sunLog[k] * len;
+        const float x = M[0] * q[0] + M[1] * q[1] + M[2] * q[2] + M[3], y = M[4] * q[0] + M[5] * q[1] + M[6] * q[2] + M[7], w = M[12] * q[0] + M[13] * q[1] + M[14] * q[2] + M[15], m = 1.15f * w;
+        out &= (x > m ? 1u : 0u) | (x < -m ? 2u : 0u) | (y > m ? 4u : 0u) | (y < -m ? 8u : 0u) | (w < 0.0f ? 16u : 0u); }
+    return !out;
 }
 // lectura nueva -> personas: los dibujos a menos de 0.9 m van juntos. Se siguen de una lectura a la otra por cercania (de ahi la velocidad)
 static void FindPeople() {
@@ -874,7 +885,7 @@ static void FindPeople() {
         // cascada: la que mas mallas suyas tiene; a igualdad queda la que ya tenia, si no la mas fina
         int best = 0; for (int c = 1; c < 3; c++) if (p.n[c] > p.n[best]) best = c; if (o && p.n[o->cas] == p.n[best]) best = o->cas;
         p.cas = best;
-        if (o) { p.in = o->in; p.T = o->T; p.h1 = o->h1; p.h2 = o->h2; const int dt = F - o->f; if (dt > 0) for (int i = 0; i < 3; i += 2) p.v[i] = (std::clamp)((p.p[i] - o->p[i]) / dt, -0.6f, 0.6f); else for (int i = 0; i < 3; i++) p.v[i] = o->v[i]; }
+        if (o) { p.in = o->in; p.T = o->T; p.vf = o->vf; p.h1 = o->h1; p.h2 = o->h2; const int dt = F - o->f; if (dt > 0) for (int i = 0; i < 3; i += 2) p.v[i] = (std::clamp)((p.p[i] - o->p[i]) / dt, -0.6f, 0.6f); else for (int i = 0; i < 3; i++) p.v[i] = o->v[i]; }
         // cerca del borde de su cascada puede dejar de dibujarse ahi: se toma de todas (los repetidos no cambian la sombra)
         const float* M = s_samp[best].pv; const float x = M[0] * p.p[0] + M[1] * p.p[1] + M[2] * p.p[2] + M[3], y = M[4] * p.p[0] + M[5] * p.p[1] + M[6] * p.p[2] + M[7];
         p.mask = (std::max)(fabsf(x), fabsf(y)) > 0.8f ? 7u : 1u << best; }
@@ -901,8 +912,12 @@ static void ChoosePeople(bool fresh) {
     for (auto& p : s_ppls) { const float t = (float)(std::min)(now - p.f, 15); const float q[3] = { p.p[0] + p.v[0] * t, p.p[1], p.p[2] + p.v[2] * t }; p.d = EyeDist(q); need += p.verts[p.cas]; ord.push_back(&p); }
     s_needVerts = need; s_all = need <= cap - cap / 20 && (int)ord.size() <= kPeopleMax;
     const bool lod = g_cfg.live[kRowLod][0] < 0.5f && !s_all; s_lod = lod;   // x881 = 1: como antes (mallas enteras, las que entren)
+    // los que se ven primero (se les sigue la cuenta 20 cuadros despues de salir). w881 = 1: sin mirar quien se ve, para comparar
+    const bool useSeen = lod && g_cfg.live[kRowLod][3] < 0.5f; s_seenN = 0;
+    for (auto* p : ord) { if (SeenOnScreen(p->p)) p->vf = now; if (now - p->vf < 20) s_seenN++; }
+    auto seen = [&](const RtPerson* p) { return !useSeen || now - p->vf < 20; };
     s_nearPx = 0; if (!ord.empty()) { float d = 1e9f; for (auto* p : ord) d = (std::min)(d, p->d); s_nearPx = 1.8f * s_pxScale / (std::max)(d, 0.3f); }
-    std::stable_sort(ord.begin(), ord.end(), [](const RtPerson* a, const RtPerson* b) { return a->d * (a->in ? 0.85f : 1.0f) < b->d * (b->in ? 0.85f : 1.0f); });
+    std::stable_sort(ord.begin(), ord.end(), [&](const RtPerson* a, const RtPerson* b) { const bool va = seen(a), vb = seen(b); return va != vb ? va : a->d * (a->in ? 0.85f : 1.0f) < b->d * (b->in ? 0.85f : 1.0f); });
     // (22/12, partido 20:29) la salida de vertices se llenaba: el GS deja pasar tambien a los que estan pegados a los elegidos, y lo que se cae es lo ultimo que se
     // dibuja (pedazos de jugadores). Si se lleno se elige menos gente y entera; vuelve de a poco cuando sobra lugar, y de una en un corte de camara
     if (cutc) { s_capK = 1.0f; s_fullF = now; }
@@ -918,12 +933,13 @@ static void ChoosePeople(bool fresh) {
             if (!sel.empty() && (px < kLodPx * (p->in ? 0.85f : 1.0f) || raw + n > (float)gsV * (p->in ? 1.1f : 1.0f) || (int)sel.size() >= kPeopleMax)) continue;
             raw += n; sel.push_back(p); }
         auto lodT = [](float q, float d) { const float t = q * (std::max)(d, 0.5f); return t < kLodMin ? 0.0f : (std::min)(t, kLodMax); };
-        auto sum = [&](float q) { float a = 0; for (auto* p : sel) { const float n = (float)p->verts[p->cas], t = lodT(q, p->d); a += t > 0.0f ? (std::min)(n, 3.0f * kLodTris / (t * t) * s_lodK) : n; } return a; };
+        auto sum = [&](float q) { float a = 0; for (auto* p : sel) { const float n = (float)p->verts[p->cas], t = seen(p) ? lodT(q, p->d) : kLodOut; a += t > 0.0f ? (std::min)(n, 3.0f * kLodTris / (t * t) * s_lodK) : n; } return a; };
         const float det = g_cfg.live[kRowLod][1]; float lo = 0.0f, hi = 0.09f; const float room = capE * 0.85f;
         for (int i = 0; i < 14; i++) { const float q = 0.5f * (lo + hi); if (sum(q) > room) lo = q; else hi = q; }
         if (det > 0.0f) hi /= (std::clamp)(det, 0.25f, 1.0f);   // y881 < 1: mas livianas
         for (auto* p : ord) p->in = false;
-        for (auto* p : sel) { p->in = true; const float t = lodT(hi, p->d);
+        for (auto* p : sel) { p->in = true; const float t = seen(p) ? lodT(hi, p->d) : kLodOut;
+            if (t == kLodOut) { p->T = kLodOut; continue; }   // nadie lo ve: lo justo para no perderlo en un corte de camara
             // en escalones y con margen: si el tamano cambiara de a poco, los triangulos entrarian y saldrian todo el tiempo (nada que vibre)
             if (t <= 0.0f) { if (p->T > 0.0f && (cutc || p->T > kLodMin * 1.5f)) p->T = 0.0f; }
             else { const float st = (std::min)(kLodMax, kLodMin * powf(2.0f, 0.5f * ceilf(2.0f * log2f(t / kLodMin) - 0.001f)));
@@ -932,7 +948,7 @@ static void ChoosePeople(bool fresh) {
     UINT tot = 0; bool full = false; s_lodNear = s_lodFar = 0; s_selN = 0; s_people = 0; s_farSel = 0; s_heavy = 0; s_heavyN = 0;
     for (auto* p : ord) { const UINT n = est(*p, p->cas); const bool in = lod ? p->in : s_all || (!full && s_people < kPeopleMax && (tot + n <= capE || !tot && n <= kPickVerts)); if (!lod && !in && n <= capE / 2) full = true;   // la primera persona que no entra cierra la lista (algo enorme no). La mas cercana entra siempre
         if (n > s_heavy) { s_heavy = n; s_heavyN = p->n[p->cas]; }
-        p->in = in; if (in) { tot += n; s_people++; s_selN += p->n[p->cas]; if (s_people == 1) s_lodNear = p->T; s_lodFar = p->T; s_farSel = (std::max)(s_farSel, p->d); } }
+        p->in = in; if (in) { tot += n; s_people++; s_selN += p->n[p->cas]; if (s_people == 1) s_lodNear = p->T; if (seen(p)) s_lodFar = p->T; s_farSel = (std::max)(s_farSel, p->d); } }
     for (;; lv--) { UINT n = 0, g = 0; for (auto& p : s_ppls) if (p.in) for (int c = 0; c < 3; c++) if (maskOf(p) & (1u << c)) { n += est(p, c); g += p.verts[c]; } s_expect = n; if ((n <= capR && (!lod || g <= 2 * gsV)) || !lv) break; }
     s_wantV = tot;
     // cuanto se nota: alto en pixeles de la persona mas cercana. En un corte de camara vale el valor nuevo de una; si no, de a poco
@@ -998,7 +1014,7 @@ void RtShadowPresent() {
             s_why[kFar], s_why[kNoScene], s_why[kNoTris], s_why[kNoScreen], s_why[kLate], s_why[kSameList], s_overflow.exchange(0),
             s_skip[0].exchange(0), s_skip[1].exchange(0), s_skip[2].exchange(0), s_skip[3].exchange(0), s_sunLog[0], s_sunLog[1], s_sunLog[2]);
         Log("rayos: jugadores que faltaron: camara en movimiento %d de %d cuadros, quieta %d de %d; seguidos como mucho %d%s", s_mvLoss[1], s_mvN[1], s_mvLoss[0], s_mvN[0], s_mvRunMax, g_cfg.live[857][1] < 0.5f ? "" : " (refuerzo al girar APAGADO, y857 = 1)");
-        if (s_lod) Log("rayos: mallas livianas: triangulo minimo %.1f mm en el jugador mas cercano, %.1f mm en el mas lejano; lugar calculado %u, entraron %u (correccion x%.2f)", s_lodNear * 1000.0f, s_lodFar * 1000.0f, s_expect / 3, s_lastTris, s_lodK);
+        if (s_lod) Log("rayos: mallas livianas: triangulo minimo %.1f mm en el jugador mas cercano, %.1f mm en el mas lejano de los %d que se ven; lugar calculado %u, entraron %u (correccion x%.2f)", s_lodNear * 1000.0f, s_lodFar * 1000.0f, s_seenN, s_expect / 3, s_lastTris, s_lodK);
         for (int i = 0; i < 2; i++) s_mvN[i] = s_mvLoss[i] = 0; s_mvRunMax = 0;
         s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_full = 0; s_samples = 0; for (int& n : s_casN) n = 0;
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
