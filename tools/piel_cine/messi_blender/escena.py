@@ -148,8 +148,9 @@ def piel():
     poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
     L(col.outputs[0], hs.inputs["Color"])
     L(hs.outputs[0], p.inputs["Base Color"])
-    # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68
-    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 0.9), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
+    # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 2.2 = ~8 mm en rojo:
+    # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 2.2), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.373, 0.185)
     pa, pb = separar(t, imagen(t, "peso_a.png").outputs[0]), separar(t, imagen(t, "peso_b.png").outputs[0])
     # poros: seis mosaicos de 20 mm con la altura real en metros

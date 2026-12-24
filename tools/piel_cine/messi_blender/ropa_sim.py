@@ -1,5 +1,5 @@
 # RENDER META DE MESSI (24/12 tc7k1c): la remera del juego (pocos poligonos) cae como tela de verdad sobre el cuerpo y queda con pliegues.
-# blender -b --factory-startup -P ropa_sim.py -- datos=C:\ruta\datos [cuadros=70] [sobra=0.05] [calidad=8]
+# blender -b --factory-startup -P ropa_sim.py -- datos=C:\ruta\datos [cuadros=70] [sobra=0.025] [sosten=0.06] [hombro=0.45] [calidad=8]
 import os
 import sys
 import time
@@ -71,12 +71,12 @@ if ((co - ce) * no)[:, :2].sum() < 0:
     me.flip_normals()
 # el cuerpo que la sostiene: la misma forma, metida para adentro y suavizada
 cu = me.copy()
-hu = float(A.get("hueco", 0.007))
+hu = float(A.get("hueco", 0.005))
 cu.vertices.foreach_set("co", (co - no * hu).astype(np.float32).ravel())
 cp = bpy.data.objects.new("cuerpo", cu)
 sc.collection.objects.link(cp)
 s = cp.modifiers.new("s", "SMOOTH")
-s.factor, s.iterations = 0.5, 12
+s.factor, s.iterations = 0.5, int(A.get("suavizar", 4))      # con 12 el cuerpo se achicaba y la remera se encogia
 c = cp.modifiers.new("c", "COLLISION")
 cp.collision.thickness_outer = 0.002
 cp.collision.cloth_friction = 12
@@ -86,6 +86,9 @@ p = np.empty(len(me.vertices), np.float32)
 me.attributes["pieza"].data.foreach_get("value", p)
 g = ob.vertex_groups.new(name="fijo")
 w = np.clip((p - 1.2) / 0.6, 0, 1)
+# sosten suave hacia su lugar: firme arriba de los hombros, flojo en el pecho y el ruedo. Sin esto los hombros y las mangas se fruncian
+alto = np.clip((co[:, 2] - 1.28) / 0.16, 0, 1)
+w = np.maximum(w, float(A.get("sosten", 0.06)) + float(A.get("hombro", 0.45)) * alto**2)
 for i in np.flatnonzero(w > 0.02):
     g.add([int(i)], float(w[i]), "REPLACE")
 m = ob.modifiers.new("tela", "CLOTH")
@@ -100,8 +103,8 @@ q.tension_damping = q.compression_damping = 5
 q.bending_damping = 0.5
 q.vertex_group_mass = "fijo"
 q.pin_stiffness = 1
-q.shrink_min = -float(A.get("sobra", 0.05))       # tela de mas: de ahi salen los pliegues
-q.shrink_max = -float(A.get("sobra", 0.05))
+q.shrink_min = -float(A.get("sobra", 0.025))       # tela de mas: de ahi salen los pliegues
+q.shrink_max = -float(A.get("sobra", 0.025))
 k = m.collision_settings
 k.collision_quality = 4
 k.distance_min = 0.0025
