@@ -61,11 +61,11 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
 
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
-    gc.PARPADO = f("parpado", 0.55)
+    gc.PARPADO = f("parpado", 0.34 if A.get("boca") == "enojo" else 0.55)      # enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
-    CE = f("ceno", 1.10 if ENOJO else 0.28)
+    CE = f("ceno", 1.25 if ENOJO else 0.36)
     if ENOJO:                                 # mira a la camara, cuello tenso
-        for k_, x_ in (("mira_x", "13"), ("mira_y", "-1"), ("cuello", "0.9"), ("parpado", "0.60"), ("abre", "0"), ("risa", "0")):
+        for k_, x_ in (("mira_x", "13"), ("mira_y", "-1"), ("cuello", "0.9"), ("abre", "0"), ("risa", "0")):
             A.setdefault(k_, x_)
     v1 = v1 + gc.campo(v1, f("cuello", 0.55), f("gesto", 1.0), CE)
     Z["piel_N"] = gc.normales(v0, Z["piel_F"], v1, Z["piel_N"])
@@ -368,14 +368,14 @@ def piel():
         poner(vo_, Scale=1250.0, Randomness=1.0)
         L(tm.outputs["Object"], vo_.inputs["Vector"])
         poro_n = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", vo_.outputs["Distance"], -4.2, 1.15, tope=True), _atributo(t, "nariz").outputs["Fac"])
-        for fa_, co_ in ((cuenta(t, "MULTIPLY", _atributo(t, "nariz").outputs["Fac"], 0.55), (1.0, 0.86, 0.84, 1)), (cuenta(t, "MULTIPLY", poro_n, 0.30), (0.62, 0.45, 0.40, 1))):
+        for fa_, co_ in ((_atributo(t, "oreja").outputs["Fac"], (1.0, 0.77, 0.74, 1)), (cuenta(t, "MULTIPLY", _atributo(t, "nariz").outputs["Fac"], 0.55), (1.0, 0.86, 0.84, 1)), (cuenta(t, "MULTIPLY", poro_n, 0.30), (0.62, 0.45, 0.40, 1))):
             m2 = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
             L(fa_, m2.inputs[0])
             L(ult, m2.inputs[6])
             m2.inputs[7].default_value = co_
             ult = m2.outputs[2]
         # textura debajo de las hebras: sombra de la raiz y pelitos pintados. Barba: puntos y rayitas hacia abajo; ceja: rayitas en el sentido del pelo
-        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.30, 0.22, 0.18, 1), f("sombra_ceja", 0.46))):
+        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.72)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.30, 0.22, 0.18, 1), f("sombra_ceja", 0.36))):
             v_ = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")
             L(_atributo(t, uv_n).outputs["Vector"] if uv_n else tm.outputs["Object"], v_.inputs[0])
             v_.inputs[1].default_value = esc_
@@ -427,7 +427,9 @@ def piel():
     # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
     poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 1.0), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
     p.name = "piel_luz"           # el ancho cambia por toma: 1 = medido en piel real; 1.6 solo a contraluz (en las demas daba cera: Agustin 24/12)
-    p.inputs["Subsurface Radius"].default_value = (1.0, 0.373, 0.185)
+    # version 6: medido con una placa mitad al sol y mitad tapada. Con (1.0, 0.373, 0.185) la luz caia en la sombra a 0.98 / 0.47 / 0.26 mm (rojo / verde / azul); con las 149 caras reales
+    # de Weyrich 2006 (MERL TR2006-071, sigma_tr 0.551 / 0.979 / 1.550 por mm) el mismo ajuste da 1.04 / 0.70 / 0.46: el rojo estaba bien y faltaban verde y azul, por eso el borde de sombra salia naranja
+    p.inputs["Subsurface Radius"].default_value = (1.05, 0.565, 0.330) if f("weyrich", 1.0) else (1.0, 0.373, 0.185)
     pa, pb = separar(t, imagen(t, "peso_a.png").outputs[0]), separar(t, imagen(t, "peso_b.png").outputs[0])
     # poros: seis mosaicos de 20 mm con la altura real en metros
     tc = nodo(t, "ShaderNodeTexCoord")
@@ -708,7 +710,7 @@ def vidrio(n, ior, rug=0.0):
 # G/B 1.4 (rojiza), ceja R/G 1.7 a 2.3 y G/B 1.4, bastante mas clara que el pelo. Con la melanina de Blender el pelo daba 2.2 y 2.1: dorado a contraluz
 # Los numeros son absorcion de la fibra (rojo, verde, azul), no color: con el modo "color" de Blender el pelo salia rubio ceniza
 TINTES = {"pelo": ((0.10, (0.03, 0.035, 0.045)), (0.50, (0.38, 0.55, 0.73)), (0.72, (0.76, 1.03, 1.30)), (0.92, (1.60, 1.95, 2.30))),
-          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.16, 0.31, 0.50)), (0.72, (0.44, 0.76, 1.08)), (0.92, (1.10, 1.50, 1.90))),
+          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.12, 0.25, 0.43)), (0.72, (0.44, 0.78, 1.14)), (0.92, (1.10, 1.50, 1.90))),
           "ceja": ((0.30, (0.09, 0.16, 0.26)), (0.60, (0.26, 0.41, 0.60)), (0.80, (0.60, 0.86, 1.15)), (0.95, (1.20, 1.50, 1.80)))}
 TINTES["nuca"], TINTES["barba2"] = TINTES["pelo"], TINTES["barba"]
 
@@ -752,7 +754,7 @@ def pelo(n, melanina, rojo, rug=0.24, var=0.18, afina=0.7):
     c.attributes["position"].data.foreach_set("vector", g2b(X).ravel())
     a = c.attributes.get("radius") or c.attributes.new("radius", "FLOAT", "POINT")
     u = np.linspace(0, 1, K)
-    for q, e, punta in ((M, "melanin", f("punta", 0.10)), (J, "redness", 0.0)):     # la punta, gastada por el sol, es mas clara
+    for q, e, punta in ((M, "melanin", f("punta", 0.24 if V4 and n == "barba2" else 0.10)), (J, "redness", 0.0)):     # la punta, gastada por el sol, es mas clara
         if q is not None:
             (c.attributes.get(e) or c.attributes.new(e, "FLOAT", "POINT")).data.foreach_set("value", (q[:, None] * (1 - punta * u[None] ** 2)).astype(np.float32).ravel())
     a.data.foreach_set("value", (R[:, None] * (1 - afina * u[None] ** (1.6 if n in ("pestana", "ceja", "barba", "barba2") else 3))).astype(np.float32).ravel())
@@ -1089,6 +1091,9 @@ if V4:
         ra_ = 0.4 * ra_ + 0.6 * (np.bincount(e_[:, 0], ra_[e_[:, 1]], len(ra_)) + np.bincount(e_[:, 1], ra_[e_[:, 0]], len(ra_))) / n_
     ob.data.attributes.new("raices", "FLOAT", "POINT").data.foreach_set("value", ra_.astype(np.float32))
     ob.data.attributes.new("nariz", "FLOAT", "POINT").data.foreach_set("value", POROS_NARIZ)
+    q_ = Z["piel_V"]          # oreja: en sus fotos es 1.35 veces mas roja que la mejilla (poca grasa y mucha sangre)
+    ob.data.attributes.new("oreja", "FLOAT", "POINT").data.foreach_set("value", (np.clip((np.abs(q_[:, 0]) - 0.068) / 0.010, 0, 1) * np.clip((q_[:, 1] - 1.640) / 0.010, 0, 1)
+        * np.clip((1.750 - q_[:, 1]) / 0.010, 0, 1) * np.clip((0.092 - q_[:, 2]) / 0.012, 0, 1)).astype(np.float32))
     ob.data.attributes.new("sombra_barba", "FLOAT", "POINT").data.foreach_set("value", SOMBRA.clip(0, 1))
     ob.data.attributes.new("sombra_ceja", "FLOAT", "POINT").data.foreach_set("value", SOMBRA_CEJA.clip(0, 1))
     ob.data.attributes.new("uv_ceja", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", UV_CEJA.ravel())

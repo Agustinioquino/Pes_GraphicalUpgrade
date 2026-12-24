@@ -97,15 +97,18 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     L = np.clip(L, 0.0016, 0.0215)
     K = 9
     u = np.linspace(0, 1, K)
-    sale = np.radians(g.normal(40, 11, len(P)).clip(12, 68))[:, None]      # grados que se levanta de la piel en la raiz; hacia la punta se acuesta
+    sale = np.radians(np.where(g.random(len(P)) < 0.10, g.normal(58, 9, len(P)), g.normal(40, 11, len(P))).clip(12, 75))[:, None]      # grados que se levanta de la piel en la raiz; hacia la punta se acuesta
     a = sale * (1 - 0.72 * u[None] ** 0.8)
     giro = g.normal(0, 0.75, (len(P), 1)) * u[None]               # cada pelo dobla para su lado
     t = np.cos(a)[..., None] * (np.cos(giro)[..., None] * d[:, None] + np.sin(giro)[..., None] * lat[:, None]) + np.sin(a)[..., None] * n[:, None]
     t += np.array([0, -0.20, 0]) * u[None, :, None]
     t = _n(t)
     X = P[:, None] + np.concatenate([np.zeros((len(P), 1, 3)), np.cumsum((t[:, 1:] + t[:, :-1]) / 2, axis=1)], 1) * (L / (K - 1))[:, None, None]
-    f1, f2 = g.uniform(3, 8, (len(P), 1)), g.uniform(0, 6.28, (len(P), 1))
-    X += (np.sin(f1 * u[None] + f2)[..., None] - np.sin(f2)[..., None]) * lat[:, None] * (np.clip(L * 0.075, 0.0003, 0.0011)[:, None] * g.random((len(P), 1)) * u[None])[..., None]
+    # de cerca su barba es alambre fino con onda, no pelo lacio: cada hebra ondula de costado y hacia afuera
+    f1, f2 = g.uniform(4, 11, (len(P), 1)), g.uniform(0, 6.28, (len(P), 1))
+    am = (np.clip(L * 0.12, 0.0003, 0.0016)[:, None] * g.random((len(P), 1)) * u[None])[..., None]
+    X += (np.sin(f1 * u[None] + f2)[..., None] - np.sin(f2)[..., None]) * lat[:, None] * am
+    X += (np.cos(f1 * u[None] * 0.8 + f2)[..., None] - np.cos(f2)[..., None]).clip(0, None) * n[:, None] * am * 0.6
     X = cl.mojar(X.astype(np.float32), len(P) // 6, 0.45, semilla + 1)      # de a 3 a 8 se juntan en la punta
     X = cl.mojar(X, len(P) // 45, 0.22, semilla + 2)                         # y esos, en mechones mas grandes
     r = np.clip(np.exp(g.normal(np.log(5.6e-5), 0.22, len(P))), 3.2e-5, 8.5e-5) * np.where(pat, 0.85, 1.0)
@@ -114,7 +117,7 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
     q = np.where(baja & (P[:, 2] < 0.150), 0.72, np.where(bigote | mosca, 0.66, np.where(pat, 0.60, 0.46)))
     z = g.random(len(P))
     osc, cana = z < q, z > 0.985
-    mel = np.where(osc, g.normal(0.74, 0.06, len(P)), g.normal(0.50, 0.08, len(P)))
+    mel = np.where(osc, g.normal(0.74, 0.07, len(P)), g.normal(0.47, 0.09, len(P)))
     roj = np.where(osc, 0.34, 0.50)
     mel, roj = np.where(cana, 0.08, mel), np.where(cana, 0.3, roj)
     return X.astype(np.float32), r.astype(np.float32), mel.clip(0.05, 0.9).astype(np.float32), roj.astype(np.float32), sombra
@@ -138,7 +141,9 @@ def cejas(V, F, N, X0, semilla=61):
         def medio(a, co=co):
             y = np.polyval(co, np.clip(a, 0.012, fin))
             pe = np.polyval(np.polyder(co), fin)
-            return y + np.where(a > fin, (a - fin) * min(pe, -0.42), 0)
+            y = y + np.where(a > fin, (a - fin) * min(pe, -0.42), 0)
+            y = y - 0.0016 * np.exp(-(((a - 0.034) / 0.012) ** 2)) - 0.0008                       # en sus fotos es mas recta y va mas cerca del ojo que en el modelo
+            return y
 
         def ancho(t):                                             # media altura de la ceja
             return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0030, 0.0044, 0.0048, 0.0040, 0.0022, 0.0009))
@@ -158,7 +163,7 @@ def cejas(V, F, N, X0, semilla=61):
         c = V[F].mean(1)
         w = lugar(c)[2] * (np.abs(c[:, 0] * s - 0.033) < 0.030)
         w *= np.clip(1 + 0.45 * _ruido(c, g, (500, 900, 1500)), 0.35, 1.6)
-        for cuantos, l0, ra, me, sale in ((760, 0.0042, 2.5e-5, 0.54, 15), (560, 0.0068, 3.3e-5, 0.63, 19), (280, 0.0092, 3.9e-5, 0.70, 22)):
+        for cuantos, l0, ra, me, sale in ((620, 0.0042, 2.5e-5, 0.50, 15), (470, 0.0070, 3.2e-5, 0.60, 20), (230, 0.0096, 3.9e-5, 0.68, 25)):
             P, n, _ = sembrar(V, F, N, w, cuantos, g)
             t, e, _ = lugar(P)
             gr = np.interp(t, (0, 0.12, 0.30, 0.55, 0.80, 1.0), (74, 58, 24, 8, -10, -24)) - e.clip(-1.2, 1.2) * np.interp(t, (0, 0.25, 0.6), (4, 20, 17)) + g.normal(0, 9, cuantos)

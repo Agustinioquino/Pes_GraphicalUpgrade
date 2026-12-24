@@ -281,25 +281,30 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
         x, y = np.abs(P[:, 0]), P[:, 1]
         fr = _s((P[:, 2] - 0.118) / 0.022)
         cuad = np.exp(-((x / 0.0265) ** 6))                                                # boca cuadrada: sube y baja parejo hasta cerca de las comisuras
-        o[:, 1] += enojo * 0.0082 * np.exp(-(((y - 1.6385) / 0.0085) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
-        o[:, 2] += enojo * 0.0010 * np.exp(-(((y - 1.6440) / 0.0060) ** 2)) * cuad * (1 - man) * fr
-        o[:, 1] -= enojo * 0.0095 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
+        o[:, 1] += enojo * 0.0098 * np.exp(-(((y - 1.6350) / 0.0066) ** 2)) * cuad * (1 - man) * fr * (0.92 + 0.10 * np.exp(-(((x - 0.013) / 0.007) ** 2)))
+        o[:, 2] += enojo * -0.0012 * np.exp(-(((y - 1.6370) / 0.0050) ** 2)) * cuad * (1 - man) * fr
+        o[:, 1] -= enojo * 0.0102 * np.exp(-(((y - 1.6305) / 0.0072) ** 2)) * cuad * man * fr
         o[:, 2] -= enojo * 0.0012 * np.exp(-(((y - 1.6270) / 0.0095) ** 2)) * cuad * man * fr
         for s, k in ((1, 1.05), (-1, 0.95)):                                                 # un lado tira mas que el otro
             d = lambda c, r: np.exp(-((np.linalg.norm(P - np.array([s * c[0], c[1], c[2]]), axis=1) / r) ** 2)) * k * enojo  # noqa: E731
             o += d((0.0262, 1.6318, 0.1500), 0.0150)[:, None] * np.array([s * 0.0085, -0.0006, -0.0052])
             o += d((0.0160, 1.6680, 0.1720), 0.0085)[:, None] * np.array([s * 0.0012, 0.0012, -0.0004])       # ala de la nariz
             o += d((0.0330, 1.6680, 0.1480), 0.0150)[:, None] * np.array([s * 0.0014, 0.0030, 0.0032])       # mejilla que se junta debajo del ojo
+            o += d((0.0148, 1.6650, 0.1650), 0.0060)[:, None] * np.array([s * 0.0014, 0.0004, 0.0004])       # se abre la fosa (AU38)
             o += d((0.0600, 1.6260, 0.0760), 0.0170)[:, None] * np.array([s * 0.0030, 0.0, 0.0006])          # masetero
             a, b = np.array([s * 0.0185, 1.6700, 0.1660]), np.array([s * 0.0360, 1.6270, 0.1440])
             t = (((P - a) @ (b - a)) / ((b - a) @ (b - a))).clip(0, 1)
             ds = np.linalg.norm(P - (a + t[:, None] * (b - a)), axis=1)
             o[:, 2] -= 0.0030 * np.exp(-((ds / 0.0030) ** 2)) * np.sin(np.pi * (0.18 + 0.72 * t)) * k * enojo
+    if enojo:                                                                              # menton que sube y se arruga (AU17), labio tenso y mas fino (AU23)
+        me = np.exp(-(((x / 0.0180) ** 2) ** 1.4)) * np.exp(-(((y - 1.6020) / 0.0110) ** 2)) * _s((P[:, 2] - 0.125) / 0.02)
+        o += enojo * me[:, None] * np.array([0, 0.0030, 0.0016])
+        o[:, 2] -= enojo * 0.0014 * np.exp(-(((y - 1.6150) / 0.0032) ** 2)) * np.exp(-((x / 0.0170) ** 4)) * fr          # surco entre el labio y el menton
     fino = np.exp(-((boca / 0.010) ** 2)) * (P[:, 2] > 0.135)
     o[:, 0] += 0.05 * P[:, 0] * fino * risa
     e = E[zona[E].all(1)]                                                                  # se empareja entre vecinos: sin esto quedaban pellizcos en las comisuras. No cruza de un labio al otro
     n = np.maximum(np.bincount(e.ravel(), minlength=len(P)), 1)[:, None]
-    for _ in range(25 if enojo else 45):
+    for _ in range(16 if enojo else 45):
         q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
         o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
     return o[inv].astype(np.float32)
