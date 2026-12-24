@@ -1,0 +1,22 @@
+# Segunda parte (24/12 04:09): con w885 = 1 no hay pasto aplastado pero queda la franja oscura (1268 a 1825 px/m) y rayitas horizontales abajo.
+# Ya probado sin efecto: x313, y513, w52, z413, x513, z334, z328, y886, x886, x808, w887, z887. y106 = 0 explica ~40 % de la franja.
+# Repeticion EN PAUSA con la pelota de cerca, menu del mod cerrado, sin mover la camara.
+cuadros | 30
+siempre | | w885=1
+base | |
+quien_dibuja_1 | | w107=9
+quien_dibuja_0 | | w885=0, w107=9
+normal_por_hoja_0 | | w106=0
+contraluz_0 | | y57=0
+translucidez_cerca_0 | | z886=0
+sin_sombra_entre_hojas | | y106=0, y10=0, z413=0, x513=0, z328=0, z334=0
+sin_oclusion_motor | | z48=0
+brillo_natural_170 | | x433=1.7
+sol_que_pinta_0 | | x414=0
+solo_rayos | | z800=1
+sombra_16_muestras | | y20=1
+sesgo_alto | | x53=4, z53=5
+sin_pies_v3 | | x536=0, x538=0
+estadio_no | | y890=-1
+penumbra_antes | | w894=1
+base2 | |
