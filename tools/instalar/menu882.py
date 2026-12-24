@@ -1,4 +1,4 @@
-# Agrega la fila 882 (valores, solo al ini en castellano) y sus tres renglones de menu (sombra de la ropa con fisica).
+# Agrega las filas 882 y 884 (valores, solo al ini en castellano) y sus renglones de menu (sombra de la ropa con fisica; camisetas por personaje).
 # Uso: python menu882.py <ini vivo> <ini del repo del mismo idioma>. Conserva latin-1, fines de linea y todos los valores; no repite.
 import sys
 dst, src = sys.argv[1], sys.argv[2]
@@ -22,4 +22,7 @@ else:   # los menus en ingles y portugues no traian la tarjeta entera
     k = una(L, b"[MenuDynSun]"); a = una(S, b"[MenuCharShadow]"); L[k:k] = S[a:i + 4]
 if any(l.startswith(b"x882 =") for l in S) and not any(l.startswith(b"x882 =") for l in L):
     i = una(S, b"x882 ="); k = una(L, b"w559 ="); L[k + 1:k + 1] = S[i - 3:i + 4]
+k = una(L, b"choice = y879 "); L[k + 1:k + 1] = [S[una(S, b"choice = x884 ")]]   # brazo: comparar con la lista por lugar
+if any(l.startswith(b"x884 =") for l in S) and not any(l.startswith(b"x884 =") for l in L):
+    i = una(S, b"x884 ="); k = una(L, b"w879 ="); L[k + 1:k + 1] = S[i - 1:i + 1]
 open(dst, 'wb').write(nl.join(L)); print("listo", dst)

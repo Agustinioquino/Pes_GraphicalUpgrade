@@ -1048,7 +1048,7 @@ template<int V> static void STDMETHODCALLTYPE hk_ExecCL(ID3D11DeviceContext* c, 
     BodyOnExecute(c, l); BodyTexOnExecute(c, l);
     GrassOnExecuteCL(c, l);   // (26/10 d) pasto: demora grabacion -> ejecucion, listas anidadas
     GpuShaderProfExec(c, Ctx(c).sp);   // (13/11) perfil por shader: lo que sigue es la lista diferida
-    if (c == g_dev.imm) HeadShadowOrdExec(l);   // (24/12 vcc50i) ropa en el atlas: orden real de las listas
+    if (c == g_dev.imm) { BodyShirtRefresh(); HeadShadowOrdExec(l); }   // (24/12 vcc50i) ropa en el atlas: orden real de las listas
     RtShadowBeforeExec(c, l);   // (22/12 tc7k1c) rayos: si la lista trae la pasada del sol se traza aca, en el mismo cuadro
     const uint64_t pe0 = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0;   // (13/11) rendimiento: CPU del driver al ejecutar la lista
     o_ExecCL[V](c, l, r);

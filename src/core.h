@@ -27,7 +27,7 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 889;   // (24/12 vcc50i) 882 = ROPA CON FISICA EN LA SOMBRA (headshadow.cpp HeadShadowKit*, hooks.cpp KitAtlas, pes_headshadow.hlsli: x prende, y margen mm, z corrimiento de la quieta cm, w vista), 883 (DLL) = su estado. (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
+constexpr int kParamCount = 889;   // (24/12 vcc50i) 882 = ROPA CON FISICA EN LA SOMBRA (headshadow.cpp HeadShadowKit*, hooks.cpp KitAtlas, pes_headshadow.hlsli: x prende, y margen mm, z corrimiento de la quieta cm, w vista), 883 (DLL) = su estado. 884 = camisetas por personaje (cuerpo.cpp ShAssign): x 1 = como antes, por lugar. (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
 // antes: constexpr int kParamCount = 888;   // (23/12 noche) PASTO DE CERCA Y EN GAMEPLAY (hilo del pasto de cerca): 885 = x 1 contar las tarjetas con el alto real, y alto minimo en pantalla px, z cuanto puede crecer, w pasto del mod hasta la camara (0 no / 1 si el juego no dibuja el suyo / 2 siempre); 886 = x relieve de lejos, y luz dentro de la mata, z translucidez de cerca; 887 = x capas lejos, y capas a media distancia, z tarjetas bajo las hojas 3D
 // antes: constexpr int kParamCount = 882;   // (24/12 tc7k1c) 881 = MALLAS LIVIANAS EN LOS RAYOS (rtshadow.cpp + pes_rt_gs.hlsli: x 1 = como antes (mallas enteras, entran 2 o 3 jugadores), y detalle 0 = 1, 0.25..1, z miles de triangulos que mira la placa por cuadro 0 = 1600); 880 la usa vcc50i (piernas), 885..888 u0pb22 / q6o44g
 // antes: constexpr int kParamCount = 881;   // (23/12 vcc50i) 880 = LIGAMENTOS Y TENDONES DE LA PIERNA (pes_limb_relief.hlsli PesLegH: x fuerza, 0 = apagado, 0.35 = como el visor; solo shader)
@@ -635,6 +635,7 @@ void TorsoShirtNote(ID3D11DeviceContext* c, int kind);   // (31/10 b) dibujo de 
 void BodyPresent();                                // registro de mallas nuevas, lote del cuadro (personajes + piel), log
 void BodyClothSRVs(ID3D11ShaderResourceView* out[3]);   // tablas, vertices, listas (null si no esta listo)
 void BodyOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l);    // (25/10 e) FinishCommandList: los dibujos del contexto pasan a la lista
+void BodyShirtRefresh();   // (24/12 vcc50i) lista de camisetas con el lugar de cada personaje en este cuadro
 void BodyOnExecute(ID3D11DeviceContext* c, ID3D11CommandList* l);   // (25/10 e) ExecuteCommandList: cuentan para el lote del cuadro
 extern std::atomic<bool> g_bodyDiagArmed;                            // (25/10 e) diagnostico: copiar las instancias del simulador de la ropa
 void BodyNoteClothDispatch(ID3D11DeviceContext* c, UINT groups);    // en el Dispatch del simulador (contexto con su CS puesto)
