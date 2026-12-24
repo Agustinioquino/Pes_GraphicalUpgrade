@@ -29,12 +29,12 @@ TOMAS = {
     "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.0, sss=1.6, look="AgX - High Contrast"),
     "frente": dict(mira=(0.0, 1.680, 0.08), giro=2, alto=0, ancho=0.60, sol=(-38, 36), expo=1.0),
     # la misma camara con cuatro luces de dia de un partido real (fuerza = cuanto queda del sol; gris = cielo cubierto)
-    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.1),
+    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.2),
     "tarde": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-52, 28), expo=1.25, color=(1.0, 0.86, 0.68), wb=5700),
     "sombra": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 45), expo=2.8, fuerza=0.0, wb=7300),
     "nublado": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 50), expo=2.5, fuerza=0.0, gris=1.0, wb=6700),
     # estas dos van solas, con clima=sudor o clima=lluvia: el agua es malla y el pelo se moja
-    "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.0),
+    "sudor": dict(mira=(0.004, 1.682, 0.10), giro=16, alto=-1, ancho=0.33, sol=(-42, 48), expo=1.1),
     "lluvia": dict(mira=(0.015, 1.665, 0.06), giro=24, alto=-1, ancho=0.50, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0, wb=6700),
     "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0),
 }
@@ -78,8 +78,8 @@ def ralear(n, queda, grueso=1.0, corto=0.0, semilla=21):
     Z[n + "_X"], Z[n + "_R"] = X.astype(np.float32), r.astype(np.float32)
 
 
-ralear("ceja", f("ceja_queda", 0.80), 0.85, 0.35)
-ralear("barba", f("barba_queda", 0.72), 0.90, 0.45)
+ralear("ceja", f("ceja_queda", 0.90), 0.90, 0.35)
+ralear("barba", f("barba_queda", 0.92), 0.90, 0.45)
 ralear("pelo", 1.0, 1.0, 0.18)
 if CLIMA == "lluvia":
     for n, q, k in (("pelo", 2600, 0.85), ("nuca", 900, 0.6), ("barba", 3000, 0.55)):
@@ -249,7 +249,7 @@ def piel():
     col = imagen(t, nue + "_color.png", True)
     esquinas(col.image, True)
     hs = nodo(t, "ShaderNodeHueSaturation")
-    poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25 if nue == "cara" else 1.0))
+    poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.04), Value=f("piel_val", 1.25 if nue == "cara" else 1.0))
     L(col.outputs[0], hs.inputs["Color"])
     at = nodo(t, "ShaderNodeAttribute")
     at.attribute_name = "borde"
@@ -831,8 +831,8 @@ for nom in A.get("tomas", "retrato").split(","):
     except AttributeError:
         pass
     sc.view_settings.exposure = T["expo"] + f("expo", 0.0)
-    try:                          # revelado: contraste de camara normal (High Contrast hundia ojos, barba y pelo) y balance de blancos de cada luz
-        sc.view_settings.look = T.get("look", A.get("look", "AgX - Medium High Contrast"))
+    try:                          # revelado: con sol, High Contrast es lo mas parecido a las fotos reales (24/12); a la sombra y nublado, un punto menos. Balance de blancos de cada luz
+        sc.view_settings.look = T.get("look", A.get("look", "AgX - Medium High Contrast" if T.get("fuerza", 1.0) == 0 else "AgX - High Contrast"))
         sc.view_settings.use_white_balance = True
         sc.view_settings.white_balance_temperature = T.get("wb", 6300)
         sc.view_settings.white_balance_tint = 10
