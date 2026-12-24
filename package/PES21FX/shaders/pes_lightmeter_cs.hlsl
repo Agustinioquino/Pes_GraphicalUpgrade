@@ -23,6 +23,7 @@ RWByteAddressBuffer uOut : register(u0);
 cbuffer cPSSystem : register(b1) { float4 m_param; float4 m_renderInfo; float4 m_renderBuffer; float4 m_dominantLightDir; float4 m_timeParam; };
 Texture1D<float4> IniParams : register(t120);
 #include "pes_common.hlsli"
+#include "pes_luzeje.hlsli"
 
 groupshared uint gs[36];   // 30..34: (21/10) cancha para el rebote del pasto (cuenta, albedo r g b, sol recibido); 35: (12/12) N.L de la piel al sol x1024
 
@@ -88,7 +89,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
               float2 uvm = (float2(p) + 0.5) / float2(gSize);
               float2 sCm = uvm * float2(2, -2) + float2(-1, 1);
               float3 Pvm = float3((sCm - m_cameraCenterOffset.xy) * m_projectionParam.xy * z, z);
-              float3 pWm = m_eyepos.xyz + float3(dot(Pvm, float3(m_view._m00, m_view._m01, m_view._m02)), dot(Pvm, float3(m_view._m10, m_view._m11, m_view._m12)), dot(Pvm, float3(m_view._m20, m_view._m21, m_view._m22)));
+              float3 pWm = m_eyepos.xyz + float3(dot(Pvm, PesLuzEje(m_view, 0)), dot(Pvm, PesLuzEje(m_view, 1)), dot(Pvm, PesLuzEje(m_view, 2)));
               float cRaw = PESCloudShadow(pWm, normalize(SWm.xyz), CPm);
               if (side == 0 && cRaw < 0.85) side = -1;   // el pasto "al sol" bajo una nube no cuenta para la calibracion
               cT = lerp(1.0, cRaw, saturate(CPm.shK));

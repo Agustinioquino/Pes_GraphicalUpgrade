@@ -1,3 +1,4 @@
+#include "pes_luzeje.hlsli"
 // PES21 (28/11 yo8viw) 546 EL PASTO CON LOS FOCOS DE NOCHE. Agustin 22:41: "sigo mejorando la luz, haz que el pasto acompane".
 // De dia el pasto tiene su luz propia (contraluz del sol, cielo 314 / 436, cera 151), pero de noche cada torre lo iluminaba como a
 // una pared: sin luz que cruce las hojas ni brillo de la carpeta. Aca, por cada torre (lo llama PesFocoNight, una vez por foco):
@@ -34,7 +35,7 @@ void PesGrassFoco(float3 P, int mat, inout float3 dif, inout float3 spe)
 #endif
   if (lit <= 0.001) return;
   float3 Vc = -P / lP;                                                   // hacia la camara
-  float3 up = normalize(float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12));
+  float3 up = normalize(PesLuzEje(g_psScene.m_view, 1));
   if (dot(up, Vc) < 0.0) up = -up;                                       // la carpeta mira a la camara (de arriba)
   float3 C = max(g_psLight.m_lightSourceColor.xyz, 0.0) * g_psScene.m_exposure.z;
   float hL = saturate(dot(up, l));                                       // altura del foco sobre este punto
