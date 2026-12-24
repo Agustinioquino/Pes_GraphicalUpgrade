@@ -425,6 +425,17 @@ float3 PesLeg16Jig(uint vid, float3 ap, int rb, float4 S) {
     float ol = length(o);
     return ol > 0.015 ? o * (0.015 / ol) : o;
 }
+// (24/12 vcc50i) MUSLO BAJO EL SHORT. Video de Agustin (repeticion a 8-15 cuadros por segundo): la piel del muslo atraviesa el short con fisica a
+// parches. La tela choca con la pierna de reposo (cloth-mod sigue los vertices del modelo, no lo que empuja este shader) y va un paso atras: la
+// mitad del short esta a menos de 23 mm de la piel y un decimo a menos de 10 (cloth.log). Bajo el short no se ve la forma del musculo: ahi no hay
+// empuje, ni contacto, ni rebote, y la piel se mete z880 mm. Entra de a poco desde 1 cm arriba del ruedo (w880, altura de reposo en m) hasta 9 cm:
+// lo que asoma por el ruedo queda igual. Vale tambien para la sombra y las calzas (las mismas funciones). z880 = 0: como antes
+float PesLegUnderShort(float3 rest) {
+    float4 K = IniParams.Load(int2(880, 0));
+    if (K.z <= 0.0) return 0.0;
+    float hem = K.w > 0.3 ? K.w : 0.61;
+    return smoothstep(hem + 0.01, hem + 0.09, rest.y);
+}
 float PesLegBulge(uint vid, float3 rest) {
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     float kc = clamp(M3.x, 0.0, 2.0);
@@ -493,6 +504,8 @@ float PesLegBulge(uint vid, float3 rest) {
         float w16 = 0.0; int rb = PesLeg16Row(left, w16);
         if (rb >= 0) bOld = lerp(bOld, PesLeg16Push(vid, float3(abs(rest.x), rest.y, rest.z), rb, flex) * kc * fE * (IniParams.Load(int2(879, 0)).w > 1.5 ? 3.0 : 1.0), w16);
     }
+    float us = typ >= 4 ? PesLegUnderShort(rest) : 0.0;
+    if (us > 0.0) return (1.0 - us) * (bOld + cont) - us * min(IniParams.Load(int2(880, 0)).z, 25.0) * 0.001;   // el ruedo queda lejos de la media
     return (1.0 - PesLegUnderSock(rest)) * (bOld + cont);   // (21/12) nada debajo de la media   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
 }
 // (20/12 vcc50i, Agustin: "le falta cierta inercia a los grupos musculares", "el rebote no entiende de movimiento: la pierna movida a la
@@ -595,7 +608,7 @@ float3 PesLegInertia(uint vid, float3 rest, float3 dpos) {
     else w16 = 0.0;
     float3 spr = 0.0;
     if (w16 < 0.999) spr = PesLegSpring(left, float3(abs(rest.x), rest.y, rest.z), Wv, S) * fE;   // (20/12 b) como el visor: sin hueco en la rodilla (ahi no hay vientres)
-    return ((drag * kc + spr) * (1.0 - w16) + s16) * gk * (1.0 - PesLegUnderSock(rest));   // (21/12) nada debajo de la media   // el rebote no se achica con la contraccion (en el visor tampoco)
+    return ((drag * kc + spr) * (1.0 - w16) + s16) * gk * (1.0 - PesLegUnderSock(rest)) * (1.0 - PesLegUnderShort(rest));   // (21/12) nada debajo de la media   // el rebote no se achica con la contraccion (en el visor tampoco)
 }
 // (15/12 vcc50i, Agustin: B atletica de base, "uno mas marcado para momentos de tension", el escaneo real "para jugadores que no
 // tienen las piernas tan marcadas") PIERNA NUEVA (thigh_* rehechos, tipo 4 / 5 en la cabecera de t126): sus datos de variantes en

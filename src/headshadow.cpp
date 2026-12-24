@@ -623,7 +623,8 @@ ID3D11DepthStencilView* HeadShadowDSV() { return s_dsv; }
 ID3D11Buffer* HeadShadowCB(int i) { return (i >= 0 && i < kHsSlots) ? s_cb[i] : nullptr; }
 // (22/12 tc7k1c) b2 para los VS que proyectan con m_projection x m_viewWorld (cuerpo, ropa, botines): pes_hsworld_cs.hlsl. Se arma en la placa,
 // dentro de la misma lista, una vez por cascada (Build); false = no se pudo (queda como antes). w806 = 1 vuelve a lo de antes
-static ID3D11Buffer* s_cbW[kHsSlots] = {}; static ID3D11Buffer* s_cbU[kHsSlots] = {}; static ID3D11UnorderedAccessView* s_cbUAV[kHsSlots] = {};
+static ID3D11Buffer* s_cbW[kHsSlots] = {}; static ID3D11Buffer* s_cbS[kHsSlots] = {}; static ID3D11Buffer* s_cbU[kHsSlots] = {};   // s_cbS: (24/12 vcc50i) lo mismo con la vista de la ESCENA (ropa con fisica, abajo)
+ static ID3D11UnorderedAccessView* s_cbUAV[kHsSlots] = {};
 static ID3D11ComputeShader* s_worldCS = nullptr; static bool s_worldTried = false; static std::atomic<bool> s_worldOk{false}; static std::mutex s_worldMx;
 bool HeadShadowTwoStepVS(uint64_t h) { return h == 0x4ee98934df1d2b2cULL || h == 0xc6ef0c7519ec95a5ULL || h == 0xfc4ae056ff89f736ULL || h == 0xad793f5286a2e699ULL; }
 static bool EnsureWorld() {
@@ -636,14 +637,14 @@ static bool EnsureWorld() {
     D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 512; bd.Usage = D3D11_USAGE_DEFAULT;
     D3D11_UNORDERED_ACCESS_VIEW_DESC ud{}; ud.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; ud.Buffer.NumElements = 32;
     for (int i = 0; i < kHsSlots && ok; i++) {
-        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; ok = SUCCEEDED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cbW[i]));
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; ok = SUCCEEDED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cbW[i])) && SUCCEEDED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cbS[i]));
         bd.BindFlags = D3D11_BIND_UNORDERED_ACCESS; ok = ok && SUCCEEDED(g_dev.dev->CreateBuffer(&bd, nullptr, &s_cbU[i])) && SUCCEEDED(g_dev.dev->CreateUnorderedAccessView(s_cbU[i], &ud, &s_cbUAV[i]));
     }
     Log("sombra por personaje: cuerpo y ropa ubicados con la vista de la luz de su cascada: %s", ok ? "listo (w806 = 1 = como antes)" : "NO se pudo, queda como antes");
     s_worldOk.store(ok, std::memory_order_release); return ok;
 }
 ID3D11Buffer* HeadShadowCBWorld(int i) { return (i >= 0 && i < kHsSlots) ? s_cbW[i] : nullptr; }
-bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas) {   // con el b2 de la cascada puesto en el VS
+static bool BuildWorldInto(ID3D11DeviceContext* c, int cas, ID3D11Buffer** dst) {   // con el b2 de la cascada (o de la escena: cas -1, todas las cajas) puesto en el VS
     if (g_cfg.live[806][3] > 0.5f || !EnsureWorld()) return false;
     ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; ID3D11DeviceContext1* c1 = nullptr;
     if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); else c->VSGetConstantBuffers(2, 1, &b);
@@ -656,15 +657,112 @@ bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas) {   // con el b2 de l
     c->CSSetShader(s_worldCS, nullptr, 0);
     if (first && c1) c1->CSSetConstantBuffers1(0, 1, &b, &first, &num); else c->CSSetConstantBuffers(0, 1, &b);
     for (int i = 0; i < kHsSlots; i++) {
-        if (s_slotCas[i].load(std::memory_order_relaxed) != cas || !s_cb[i]) continue;
+        const int sc = s_slotCas[i].load(std::memory_order_relaxed);
+        if ((cas < 0 ? sc < 0 : sc != cas) || !s_cb[i]) continue;
         c->CSSetConstantBuffers(1, 1, &s_cb[i]); c->CSSetUnorderedAccessViews(0, 1, &s_cbUAV[i], &keep); c->Dispatch(1, 1, 1);
-        c->CSSetUnorderedAccessViews(0, 1, &nu, &keep); c->CopyResource(s_cbW[i], s_cbU[i]);
+        c->CSSetUnorderedAccessViews(0, 1, &nu, &keep); c->CopyResource(dst[i], s_cbU[i]);
     }
     c->CSSetShader(oCS, nullptr, 0); if (oCS) oCS->Release();
     for (UINT k = 0; k < 2; k++) { if (c1 && oB[k] && (oF[k] || (oN[k] && oN[k] < 4096))) c1->CSSetConstantBuffers1(k, 1, &oB[k], &oF[k], &oN[k]); else c->CSSetConstantBuffers(k, 1, &oB[k]); if (oB[k]) oB[k]->Release(); }
     c->CSSetUnorderedAccessViews(0, 1, &oU, &keep); if (oU) oU->Release();
     b->Release(); if (c1) c1->Release();
     return true;
+}
+bool HeadShadowBuildWorld(ID3D11DeviceContext* c, int cas) { return BuildWorldInto(c, cas, s_cbW); }
+
+// ---------------------------------------------------------------- ropa con fisica en el atlas
+// (24/12 vcc50i, Agustin: "las sombras bajo la remera que no estan", "que no den glitches a la remera") El mod de ropa (cloth-mod) cambia los
+// vertices de la prenda solo en la pasada de color; en la de sombras queda la tela QUIETA. Por eso el atlas tenia 2 cm de margen para la ropa y el
+// ruedo no daba sombra sobre el short. Ahora:
+//   1) la prenda que se ve se repite en el atlas desde el G-buffer (hooks.cpp KitAtlas), donde el buffer simulado ya esta puesto. Sale en la pose
+//      de reposo y la mueven los huesos, igual que la del juego: sirve el mismo VS, con un b2 armado con la vista de la escena (s_cbS)
+//   2) la prenda quieta de la pasada de sombras NO se saca (un jugador fuera de cuadro no pasa por el G-buffer y su sombra en el pasto quedaria con un
+//      agujero): se corre z882 cm hacia atras del sol, detras de la que se ve
+//   3) con eso el margen de la ropa baja a y882 mm (pes_headshadow.hlsli)
+// Seguro: el margen baja solo si se comprobo, al ejecutar las listas, que el atlas se limpia ANTES de repetir la ropa, y si la prenda quieta se
+// reconoce en la pasada de sombras (mismo buffer de indices). Si no, queda como antes y lo dice el registro.
+//   882 (ini): x 1 = prendido, y margen en mm (0 = 8), z cuanto se corre la quieta en cm (0 = 4), w 1 = vista de prueba: en damero, lo que se suma
+//   883 (DLL): x 0..1 margen nuevo activo, y prendas repetidas en el cuadro, z prendas quietas corridas, w 1 = orden comprobado
+static const int kKitRow = 882, kKitInfo = 883, kKitIbs = 128;
+static std::atomic<uint64_t> s_kitIb[kKitIbs]; static std::atomic<int> s_kitIbF[kKitIbs];
+static std::atomic<int> s_kitDraws{0}, s_kitSim{0}, s_kitStill{0};
+static std::atomic<int> s_kitCand{0}; static std::atomic<bool> s_kitWide{false};   // costo: con mas de 160 dibujos por cuadro (camara abierta, jugadores chicos) no se repite nada
+static std::atomic<bool> s_kitOrdOk{false}, s_kitQuit{false};
+static std::mutex s_ordMx; static std::map<ID3D11CommandList*, int> s_ordList;
+static bool s_ordCleared = false; static int s_ordGood = 0, s_ordBad = 0, s_ordScore = 0, s_ordTried = 0, s_kitMatch = 0;
+static bool KitOn() { return kParamCount > kKitInfo && !g_cfg.bypass && g_cfg.live[kKitRow][0] > 0.5f && g_cfg.live[309][0] > 0.5f && g_cfg.live[806][3] < 0.5f; }
+bool HeadShadowKitWant() { return KitOn() && !s_kitQuit.load(std::memory_order_relaxed) && s_count > 0 && s_dsv && s_clearFrame >= PresentNo() - 1; }   // -1: el juego graba parte del cuadro que sigue antes del Present
+bool HeadShadowKitRoom(int boxes) { s_kitCand.fetch_add(boxes, std::memory_order_relaxed); return !s_kitWide.load(std::memory_order_relaxed); }
+void HeadShadowKitNote(bool sim, int boxes) { s_kitDraws.fetch_add(boxes, std::memory_order_relaxed); if (sim) s_kitSim.fetch_add(1, std::memory_order_relaxed); }
+static std::atomic<int> s_kitOrd[4];   // 0 / 1 torso sin / con remera ya dibujada en su lista, 2 / 3 remera sin / con torso ya dibujado
+void HeadShadowKitOrder(int what) { s_kitOrd[what & 3].fetch_add(1, std::memory_order_relaxed); }
+bool HeadShadowBuildScene(ID3D11DeviceContext* c) { return BuildWorldInto(c, -1, s_cbS); }
+ID3D11Buffer* HeadShadowCBScene(int i) { return (i >= 0 && i < kHsSlots) ? s_cbS[i] : nullptr; }
+// modelos (buffer de indices: el mod de ropa no lo cambia) con alguna prenda repetida desde el G-buffer en los ultimos cuadros
+static uint64_t KitIbKey(ID3D11DeviceContext* c) {
+    ID3D11Buffer* ib = nullptr; DXGI_FORMAT f; UINT o = 0; c->IAGetIndexBuffer(&ib, &f, &o); if (!ib) return 0;
+    const uint64_t k = ((uint64_t)(uintptr_t)ib ^ ((uint64_t)o << 40)) * 0x9E3779B97F4A7C15ull; ib->Release(); return k ? k : 1;
+}
+static bool KitIbFind(uint64_t k, int now, bool add) {
+    int old = 0; const int h = (int)(k >> 57);   // 0..127
+    for (int j = 0; j < 8; j++) {
+        const int i = (h + j) % kKitIbs;
+        if (s_kitIb[i].load(std::memory_order_relaxed) == k) { if (add) s_kitIbF[i].store(now, std::memory_order_relaxed); return now - s_kitIbF[i].load(std::memory_order_relaxed) <= 6; }
+        if (s_kitIbF[i].load(std::memory_order_relaxed) < s_kitIbF[(h + old) % kKitIbs].load(std::memory_order_relaxed)) old = j;
+    }
+    if (add) { const int i = (h + old) % kKitIbs; s_kitIb[i].store(k, std::memory_order_relaxed); s_kitIbF[i].store(now, std::memory_order_relaxed); }
+    return false;
+}
+bool HeadShadowKitKnown(ID3D11DeviceContext* c) { const uint64_t k = KitIbKey(c); return k && KitIbFind(k, PresentNo(), false); }
+void HeadShadowKitAdd(ID3D11DeviceContext* c) { if (const uint64_t k = KitIbKey(c)) KitIbFind(k, PresentNo(), true); }
+bool HeadShadowKitStill(ID3D11DeviceContext* c) {   // en la pasada de sombras: esta prenda se repite tambien desde el G-buffer?
+    if (!KitOn() || !s_kitOrdOk.load(std::memory_order_relaxed) || !HeadShadowKitKnown(c)) return false;
+    s_kitStill.fetch_add(1, std::memory_order_relaxed); return true;
+}
+void HeadShadowKitPush(D3D11_VIEWPORT& vp) {   // corre la profundidad hacia atras del sol. 0.73 = donde cae el jugador en la caja (1.5 m de frente en 5.5)
+    const float cm = g_cfg.live[kKitRow][2] > 0.0f ? (std::min)(g_cfg.live[kKitRow][2], 15.0f) : 4.0f, range = kHsFront + s_back;
+    const float d = (std::min)(cm * 0.01f / range / (std::max)(s_back / range, 0.3f), 0.2f);
+    if (s_reversed) vp.MaxDepth = 1.0f - d; else vp.MinDepth = d;
+}
+// orden real en la placa: 1 = la lista limpia el atlas, 2 = repite ropa, 4 = limpia despues de repetir. Se mira al ejecutarla
+void HeadShadowOrdRun(int bits) {   // solo contexto inmediato
+    if (bits & 2) { if (!(bits & 4) && ((bits & 1) || s_ordCleared)) s_ordGood++; else s_ordBad++; }
+    if (bits & 1) s_ordCleared = true;
+}
+void HeadShadowOrdFinish(ID3D11CommandList* l, int bits) {
+    if (!l || !bits) return;
+    std::lock_guard<std::mutex> lk(s_ordMx); if (s_ordList.size() > 256) s_ordList.clear();   // listas que nunca se ejecutaron
+    s_ordList[l] = bits;
+}
+void HeadShadowOrdExec(ID3D11CommandList* l) {
+    int bits = 0;
+    { std::lock_guard<std::mutex> lk(s_ordMx); if (s_ordList.empty()) return; auto it = s_ordList.find(l); if (it == s_ordList.end()) return; bits = it->second; s_ordList.erase(it); }
+    HeadShadowOrdRun(bits);
+}
+void HeadShadowKitPresent() {
+    if (kParamCount <= kKitInfo) return;
+    static double s_t = 0, s_log = 0; static float s_k = 0; static int s_nD = 0, s_nS = 0, s_nQ = 0, s_nF = 0, s_nBad = 0;
+    const double t = Now(); const float dt = (float)std::clamp(t - s_t, 0.0, 0.1); s_t = t;
+    const int dr = s_kitDraws.exchange(0), sm = s_kitSim.exchange(0), st = s_kitStill.exchange(0), cand = s_kitCand.exchange(0);
+    if (cand > 160) s_kitWide = true; else if (cand > 0 && cand < 110) s_kitWide = false;
+    if (s_ordGood + s_ordBad > 0) {   // cuadro con ropa repetida y ejecutada
+        s_ordTried++; if (s_ordBad) { s_nBad++; s_ordScore = (std::max)(s_ordScore - 1, 0); } else s_ordScore = (std::min)(s_ordScore + 1, 60);
+        if (s_ordScore >= 12) s_kitOrdOk = true; else if (s_ordScore == 0) s_kitOrdOk = false;
+        if (s_ordTried > 1200 && !s_kitOrdOk && !s_kitQuit) { s_kitQuit = true; Log("ropa con fisica en la sombra: el atlas se limpia DESPUES de repetir la ropa (%d cuadros mal de %d): no se usa, queda el margen de 2 cm", s_nBad, s_nF); }
+    }
+    s_ordGood = s_ordBad = 0; s_ordCleared = false;
+    if (dr > 0) s_kitMatch = std::clamp(s_kitMatch + (st > 0 ? 1 : -1), 0, 30);
+    const bool on = KitOn() && s_kitOrdOk && !s_kitQuit && s_kitMatch >= 6 && !s_kitWide;
+    s_k = on ? (std::min)(s_k + dt / 0.3f, 1.0f) : 0.0f;   // entra de a poco; se va de golpe (sin la ropa repetida el margen chico mancha)
+    float* I = g_cfg.live[kKitInfo]; I[0] = s_k; I[1] = (float)dr; I[2] = (float)st; I[3] = s_kitOrdOk ? 1.0f : 0.0f;
+    s_nD += dr; s_nS += sm; s_nQ += st; if (dr) s_nF++;
+    if (t - s_log > 10.0) { s_log = t;
+        { int o[4]; for (int k = 0; k < 4; k++) o[k] = s_kitOrd[k].exchange(0);
+          if (o[0] + o[1] > 0) Log("orden de dibujo remera / torso (10 s, por lista): torso antes que toda remera %d, torso despues de alguna %d; remera antes que todo torso %d, remera despues de alguno %d", o[0], o[1], o[2], o[3]); }
+        if (KitOn() && (s_nF || s_count > 0))
+        Log("ropa con fisica en la sombra (x882): %s; en 10 s %d cuadros, %d dibujos en el atlas, %d prendas con la tela simulada, %d prendas quietas corridas, %d cuadros con el orden al reves; margen %.1f mm",
+            on ? "ACTIVA" : s_kitWide ? "en espera (camara abierta)" : s_kitQuit ? "no se puede" : !s_kitOrdOk ? "comprobando el orden" : "no se reconoce la prenda quieta", s_nF, s_nD, s_nS, s_nQ, s_nBad, 20.0f + ((g_cfg.live[kKitRow][1] > 0.0f ? std::clamp(g_cfg.live[kKitRow][1], 1.0f, 20.0f) : 8.0f) - 20.0f) * s_k);
+        s_nD = s_nS = s_nQ = s_nF = s_nBad = 0; }
 }
 void HeadShadowViewport(int i, D3D11_VIEWPORT& vp) { vp.TopLeftX = (float)((i % 2) * kHsSlotPx); vp.TopLeftY = (float)((i / 2) * kHsSlotPx); vp.Width = vp.Height = (float)kHsSlotPx; vp.MinDepth = 0; vp.MaxDepth = 1; }
 
@@ -693,17 +791,18 @@ ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt
     return dsv;
 }
 // el juego limpia su shadow map: se limpia el atlas con el mismo valor (y se aprende si la profundidad es invertida)
-void HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth) {
-    if (!IsGameShadowRes(v) || !s_dsv) return;
+bool HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth) {   // true = limpio el atlas en este contexto
+    if (!IsGameShadowRes(v) || !s_dsv) return false;
     bool rev = depth < 0.5f;
     if (rev != s_reversed) { s_reversed = rev; Log("sombra cabeza: el juego limpia el shadow map a %.0f (profundidad %s)", depth, rev ? "invertida" : "normal"); }
     int f = PresentNo();
-    if (s_clearFrame == f) return;
+    if (s_clearFrame == f) return false;
     s_clearFrame = f;
     s_cascadeDSV.store(nullptr);
     c->ClearDepthStencilView(s_dsv, D3D11_CLEAR_DEPTH, depth, 0);
     if (s_domRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_domRTV, z4); }   // (13/12) mapa de opacidad de las cejas
     if (s_hdRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_hdRTV, z4); }   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo
+    return true;
 }
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind) { return HeadShadowCascadeProbe(c, dsv, kind) == 0; }   // (03/12) queda por compatibilidad
 void HeadShadowRelease() {
