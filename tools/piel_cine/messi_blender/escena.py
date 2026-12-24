@@ -28,6 +28,11 @@ TOMAS = {
     "perfil": dict(mira=(0.0, 1.680, 0.06), giro=70, alto=-1, ancho=0.62, sol=(196, 28), expo=2.4),
     "contraluz": dict(mira=(0.02, 1.665, 0.06), giro=38, alto=-1, ancho=0.62, sol=(160, 32), expo=2.4),
     "frente": dict(mira=(0.0, 1.680, 0.08), giro=2, alto=0, ancho=0.60, sol=(-38, 36), expo=1.0),
+    # la misma camara con cuatro luces de dia de un partido real (fuerza = cuanto queda del sol; gris = cielo cubierto)
+    "mediodia": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-30, 66), expo=1.0),
+    "tarde": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-52, 13), expo=1.3, color=(1.0, 0.80, 0.56)),
+    "sombra": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 45), expo=3.0, fuerza=0.0),
+    "nublado": dict(mira=(0.02, 1.660, 0.06), giro=22, alto=-1, ancho=0.62, sol=(-36, 50), expo=2.6, fuerza=0.0, gris=1.0),
     "busto": dict(mira=(0.0, 1.590, 0.04), giro=20, alto=-2, ancho=0.92, sol=(-36, 36), expo=1.0),
 }
 
@@ -212,6 +217,14 @@ def piel():
         x = imagen(t, "poro_%s.png" % n, caja=0.25, vec=es.outputs[0])
         y = cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", x.outputs[0], 0.5), cuenta(t, "MULTIPLY", w, a * k))
         h = y if h is None else cuenta(t, "ADD", h, y)
+    gm = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")      # grietas de los labios: verticales, cada ~0.7 mm
+    gm.inputs[1].default_value = (1500.0, 260.0, 260.0)
+    L(tc.outputs["Object"], gm.inputs[0])
+    gr = nodo(t, "ShaderNodeTexNoise")
+    poner(gr, Scale=1.0, Detail=3.0, Roughness=0.55)
+    L(gm.outputs[0], gr.inputs["Vector"])
+    gz = cuenta(t, "POWER", cuenta(t, "ABSOLUTE", cuenta(t, "MULTIPLY_ADD", gr.outputs[0], 2.0, -1.0)), 0.5)
+    h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", gz, cuenta(t, "MULTIPLY", pb[1], f("grietas", 0.00011))))
     ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
     poner(ru, Scale=5200.0, Detail=3.0)
     L(tc.outputs["Object"], ru.inputs["Vector"])
@@ -529,7 +542,20 @@ def cielo():
     k.altitude = 20
     k.air_density, k.dust_density, k.ozone_density = 1.0, 1.4, 1.0
     b = next(n for n in t.nodes if n.type == "BACKGROUND")
-    t.links.new(k.outputs[0], b.inputs[0])
+    g = t.nodes.new("ShaderNodeMix")            # cielo cubierto: blanco parejo, un poco mas claro arriba
+    g.name = "gris"
+    g.data_type = "RGBA"
+    g.inputs[0].default_value = 0.0
+    tc = t.nodes.new("ShaderNodeTexCoord")
+    s3 = t.nodes.new("ShaderNodeSeparateXYZ")
+    t.links.new(tc.outputs["Generated"], s3.inputs[0])
+    cr = t.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (0.36, 0.38, 0.41, 1)
+    cr.color_ramp.elements[1].color = (1.0, 1.02, 1.06, 1)
+    t.links.new(s3.outputs[2], cr.inputs[0])
+    t.links.new(k.outputs[0], g.inputs[6])
+    t.links.new(cr.outputs[0], g.inputs[7])
+    t.links.new(g.outputs[2], b.inputs[0])
     s = bpy.data.lights.new("sol", "SUN")
     s.angle = math.radians(0.53)
     s.color = (1.0, 0.945, 0.87)
@@ -571,8 +597,8 @@ malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"],
 ojos()
 lagrimal()
 if A.get("pelo", "1") == "1":
-    pelo("pelo", f("mel_pelo", 0.82), f("rojo", 0.14))
-    pelo("nuca", f("mel_pelo", 0.82), f("rojo", 0.14))
+    pelo("pelo", f("mel_pelo", 0.76), f("rojo", 0.18))
+    pelo("nuca", f("mel_pelo", 0.76), f("rojo", 0.18))
     pelo("barba", f("mel_barba", 0.80), f("rojo_barba", 0.20), rug=0.32, var=0.35)
     pelo("ceja", 0.90, 0.10, rug=0.35, var=0.25)
     pelo("pestana", 0.95, 0.30, afina=0.85)
@@ -644,6 +670,9 @@ for nom in A.get("tomas", "retrato").split(","):
     sol.rotation_quaternion = d.to_track_quat("Z", "Y")
     sky.sun_elevation = math.radians(as_)
     sky.sun_rotation = math.atan2(d.x, d.y)
+    sol.data.energy = math.pi * T.get("fuerza", 1.0)
+    sol.data.color = T.get("color", (1.0, 0.945, 0.87))
+    sc.world.node_tree.nodes["gris"].inputs[0].default_value = T.get("gris", 0.0)
     fondo.inputs[1].default_value = 1.0
     e = medir_cielo()
     fondo.inputs[1].default_value = f("cielo", 0.28) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
