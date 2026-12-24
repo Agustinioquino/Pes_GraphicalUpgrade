@@ -189,7 +189,9 @@ def piel():
     L = t.links.new
     p = nodo(t, "ShaderNodeBsdfPrincipled")
     p.subsurface_method = "RANDOM_WALK_SKIN"
-    col = imagen(t, "cara_color.png", True)
+    nue = "cara2" if A.get("mapas", "nuevos") == "nuevos" and os.path.exists(os.path.join(D, "cara2_color.png")) else "cara"
+    print("mapas de la cara:", nue)
+    col = imagen(t, nue + "_color.png", True)
     esquinas(col.image, True)
     hs = nodo(t, "ShaderNodeHueSaturation")
     poner(hs, Hue=0.5 + f("tono", 0.0) / 360, Saturation=f("sat", 1.0), Value=f("piel_val", 1.25))
@@ -198,7 +200,19 @@ def piel():
     at.attribute_name = "borde"
     ro_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
     L(at.outputs["Fac"], ro_.inputs[0])
-    L(hs.outputs[0], ro_.inputs[6])
+    # manchas de sangre y de pigmento, de 2 a 15 mm: con el color parejo del mapa la cara parecia de plastico
+    tm = nodo(t, "ShaderNodeTexCoord")
+    ult = hs.outputs[0]
+    for es_, de, tinte, fu in ((95.0, 5.0, (0.96, 0.80, 0.80, 1), 0.55), (260.0, 4.0, (0.93, 0.88, 0.78, 1), 0.45)):
+        nz = nodo(t, "ShaderNodeTexNoise")
+        poner(nz, Scale=es_, Detail=de, Roughness=0.6)
+        L(tm.outputs["Object"], nz.inputs["Vector"])
+        mm = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+        L(cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", nz.outputs[0], 3.0, -1.1, tope=True), fu * f("manchas", 1.0)), mm.inputs[0])
+        L(ult, mm.inputs[6])
+        mm.inputs[7].default_value = tinte
+        ult = mm.outputs[2]
+    L(ult, ro_.inputs[6])
     ro_.inputs[7].default_value = (0.72, 0.42, 0.38, 1)
     L(ro_.outputs[2], p.inputs["Base Color"])
     # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 1.6 = ~6 mm en rojo (con 2.2 la oreja a contraluz queda naranja):
@@ -231,8 +245,8 @@ def piel():
     h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ru.outputs[0], 0.5), 8e-6))
     nm = nodo(t, "ShaderNodeNormalMap")
     nm.uv_map = "UVMap"
-    nm.inputs["Strength"].default_value = f("relieve", 0.45)
-    rel = imagen(t, "cara_normal.png")
+    nm.inputs["Strength"].default_value = f("relieve", 0.45 if nue == "cara" else 0.8)
+    rel = imagen(t, nue + "_normal.png")
     esquinas(rel.image, False)
     L(rel.outputs[0], nm.inputs["Color"])
     bu = nodo(t, "ShaderNodeBump")
@@ -242,7 +256,7 @@ def piel():
     L(nm.outputs[0], bu.inputs["Normal"])
     L(bu.outputs[0], p.inputs["Normal"])
     # brillo: rugosidad de su mapa; encima, una capa fina de grasa y transpiracion a manchas
-    ro = imagen(t, "cara_rugosidad.png")
+    ro = imagen(t, nue + "_rugosidad.png")
     zo = nodo(t, "ShaderNodeTexNoise")           # zonas secas y zonas con grasa, de 1 a 3 cm: con una sola rugosidad parecia plastico mojado
     poner(zo, Scale=70.0, Detail=4.0, Roughness=0.6)
     L(tc.outputs["Object"], zo.inputs["Vector"])
