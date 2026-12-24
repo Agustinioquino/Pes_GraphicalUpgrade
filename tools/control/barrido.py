@@ -32,7 +32,7 @@ SUBE_NO = re.compile(r"densidad|factor|distancia|rayos por|muestras|pasos", re.I
 def opciones(solo):
     menu, live = json.loads(pedir("/api/menu").decode("utf-8", "replace")), json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
     out, ya = [], set()
-    quiero = {"Menu" + n: t for t, l in TEMAS.items() if not solo or t in solo.split(",") for n in l.split()}
+    quiero = {n: t for t, l in TEMAS.items() if not solo or t in solo.split(",") for n in l.split()}
 
     def suma(tema, sec, texto, i, c, v):
         if i < 0 or (i, c) in ya or NO.search(texto):
@@ -42,8 +42,14 @@ def opciones(solo):
             if abs(x - viejo) > 1e-4:
                 out.append({"tema": tema, "sec": sec, "texto": texto, "i": i, "c": c, "viejo": viejo, "nuevo": x})
         ya.add((i, c))
-    for g in menu["groups"]:
-        t = quiero.get(g["id"])
+    clave = {re.sub("^Menu", "", g["id"]): g for g in menu["groups"]}   # el panel da el id sin "Menu"; se aceptan los dos
+    faltan = [n for n in quiero if n not in clave]
+    if faltan:
+        print("grupos que este menu no tiene:", " ".join(faltan))
+    if quiero and len(faltan) == len(quiero):
+        sys.exit("Ningun grupo coincide: /api/menu cambio los nombres.")
+    for n, g in clave.items():
+        t = quiero.get(n)
         if not t:
             continue
         i, c = g["t"]
