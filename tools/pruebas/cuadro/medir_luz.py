@@ -42,6 +42,16 @@ def medir(img):
     sol, som = c[o[int(.60 * k):int(.95 * k)]].mean(0), c[o[int(.05 * k):max(int(.30 * k), int(.05 * k) + 1)]].mean(0)
     m = dict(rg=sol[0] / sol[1], gb=sol[1] / sol[2], ss=float(sol @ LW) / max(float(som @ LW), 1e-6), rg_sombra=som[0] / som[1], gb_sombra=som[1] / som[2],
              piel_pct=100.0 * piel.mean(), ref=ref, blanco=None)
+    # pasto: si la piel a la sombra se aclara y el pasto de al lado no, el jugador queda "pegado" encima. Solo vale si en el cuadro hay pasto
+    # al sol Y a la sombra (dos grupos separados); si no, queda en None.
+    pa = (g > r * 1.15) & (g > b * 1.4) & (g > 0.004)
+    m["pasto"] = None
+    if pa.sum() > 0.03 * pa.size:
+        lp = np.sort(np.log(ls[pa]))
+        hi, lo = lp[int(.90 * len(lp))], lp[int(.10 * len(lp))]
+        medio = ((lp > lo + 0.35 * (hi - lo)) & (lp < lo + 0.65 * (hi - lo))).mean()
+        if hi - lo > np.log(2.0) and medio < 0.15:
+            m["pasto"] = float(np.exp(lp[lp > (hi + lo) / 2].mean() - lp[lp <= (hi + lo) / 2].mean()))
     mx, mn = ns.max(-1), ns.min(-1)
     bl = (mx > 0.25) & ((mx - mn) / np.maximum(mx, 1e-5) < 0.14)
     if bl.sum() > 0.004 * bl.size:
@@ -76,6 +86,8 @@ def main():
         ref0 = ref0 or m["ref"]
         bl = "%.2f %.2f %.2f" % m["blanco"] if m["blanco"] else "sin blanco en cuadro"
         print("%-34s %6.2f %6.2f %7.1f %9.2f %9.2f  %s" % (f[-34:], m["rg"], m["gb"], m["ss"], m["rg_sombra"], m["gb_sombra"], bl))
+        if m["pasto"]:
+            print("%-34s pasto al sol / pasto a la sombra %.1f (si la piel queda muy por debajo de esto, el jugador a la sombra se despega del piso)" % ("", m["pasto"]))
         tiras.append(a_srgb(np.nan_to_num(im).clip(0, None), ref0))
     if salida and tiras:
         from PIL import Image
