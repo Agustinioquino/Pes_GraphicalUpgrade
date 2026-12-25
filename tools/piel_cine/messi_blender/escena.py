@@ -1124,9 +1124,18 @@ if A.get("boca"):
 
     ABRE = f("abre", 0.0 if ENOJO else 2.7)
     v0 = gc.boca_sana(dict(np.load(os.path.join(D, "messi.npz")))["piel_V"], Z["piel_F"])
-    PARCHE = None
+    PARCHE = ICT = None
     if ENOJO:
         dv = di.sonrisa(v0, Z["piel_F"], ABRE, f("risa", 1.75), ENOJO)
+    elif A.get("boca") != "v10":               # version 11: la sonrisa, los labios y los dientes salen de caras escaneadas (ICT-FaceKit) ajustadas a la de Messi: sonrisa_ict.py
+        import sonrisa_ict as si
+
+        ICT = si.Ict(D)
+        PESOS_ICT = {k_: x_ * f("risa_ict", 1.0) for k_, x_ in si.SONRISA.items()}
+        dg_ = ICT.mezcla(PESOS_ICT)
+        dv = ICT.alisar(v0, Z["piel_F"], ICT.mover(v0, dg_)) * (1 - gc.parpados(v0))[:, None]      # los parpados los mueve gesto_cuello, girando sobre el ojo
+        PARCHE = si.armar(v0, Z["piel_F"], Z["piel_U"], Z["piel_N"], ICT, dg_, dv=dv)
+        dv = dv.astype(np.float32)
     else:                                      # version 10: la boca del juego se recorta y se modela una nueva (boca_nueva.py)
         import boca_nueva as bn
 
@@ -1257,17 +1266,49 @@ if A.get("boca"):
         L(p.outputs[0], o.inputs[0])
         return m
 
-    es_, en_ = esmalte(), mucosa("encia", (0.58, 0.29, 0.26), (0.66, 0.39, 0.35), 0.0, 1500.0, 0.00012, 0.13)
-    for la_, args in ((1, (0.1612, 30.2, 42, 1.6335, 2.4)), (-1, (0.1583, 25.5, 42, 1.6312, -2.2))) if ENOJO else ((1, (0.1625, 30.2, 42, 1.6320, 2.4)), (-1, (0.1595, 26.5, 42, 1.6335, 2.6))):
+    def esmalte_ict():
+        """diente de la version 11 (Agustin 25/12: "los dientes parecen pedazos de marmol"). Sin manchas ni vetas: marfil parejo que deja pasar la luz, mas amarillo en el cuello,
+        mas gris y traslucido en el borde, y saliva encima. El relieve lo pone la forma escaneada, no un ruido"""
+        m, t, o = material("esmalte_ict")
+        L = t.links.new
+        p = nodo(t, "ShaderNodeBsdfPrincipled")
+        p.subsurface_method = "RANDOM_WALK"
+        uv = separar(t, nodo(t, "ShaderNodeUVMap").outputs[0])
+        cr = nodo(t, "ShaderNodeValToRGB")
+        e = cr.color_ramp.elements
+        e[0].position, e[0].color = 0.0, (0.60, 0.44, 0.26, 1)                                # medido en su foto: marfil que tira a amarillo, no blanco
+        e[1].position, e[1].color = 1.0, (0.64, 0.62, 0.55, 1)
+        for po_, co_ in ((0.22, (0.72, 0.60, 0.40, 1)), (0.55, (0.76, 0.66, 0.47, 1)), (0.84, (0.74, 0.66, 0.50, 1))):
+            q = e.new(po_)
+            q.color = co_
+        L(uv[0], cr.inputs[0])
+        hs = nodo(t, "ShaderNodeHueSaturation")
+        L(cr.outputs[0], hs.inputs["Color"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.20, 0.69), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.30, 1.16), hs.inputs["Saturation"])
+        L(hs.outputs[0], p.inputs["Base Color"])
+        p.inputs["Subsurface Radius"].default_value = (1.0, 0.86, 0.70)
+        poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0016, IOR=1.62, Roughness=0.20, Coat_Weight=1.0, Coat_Roughness=0.06, Coat_IOR=1.34)
+        L(p.outputs[0], o.inputs[0])
+        return m
+
+    es_ = esmalte_ict() if ICT else esmalte()
+    en_ = mucosa("encia", (0.44, 0.17, 0.16), (0.52, 0.24, 0.22), 0.7, 1500.0, 0.00012, 0.13) if ICT else mucosa("encia", (0.58, 0.29, 0.26), (0.66, 0.39, 0.35), 0.0, 1500.0, 0.00012, 0.13)
+    if ICT:
+        for n_, p_, f_, u_ in ICT.piezas(PESOS_ICT):
+            p_ = p_.astype(np.float32)
+            malla("encia_ict" if n_ == "encia" else "diente_" + n_, p_, f_, u_, di.normales(p_.astype(np.float64), f_), en_ if n_ == "encia" else es_)
+    for la_, args in () if ICT else ((1, (0.1612, 30.2, 42, 1.6335, 2.4)), (-1, (0.1583, 25.5, 42, 1.6312, -2.2))) if ENOJO else ((1, (0.1625, 30.2, 42, 1.6320, 2.4)), (-1, (0.1595, 26.5, 42, 1.6335, 2.6))):
         ds_, ge_ = di.dentadura(la_, *args)
         mu_ = (lambda x: di.girar(x, ABRE).astype(np.float32)) if la_ < 0 else (lambda x: x)
         for i_, (p_, f_, u_) in enumerate(ds_):
             malla("diente%d_%d" % (la_, i_), mu_(p_), f_, u_, di.normales(mu_(p_).astype(np.float64), f_), es_)
         malla("encia%d" % la_, mu_(ge_[0]), ge_[1], ge_[2], di.normales(mu_(ge_[0]).astype(np.float64), ge_[1]), en_)
-    p_, f_, u_ = di.bulto((0.0008, 1.6215 if ENOJO else 1.6240, 0.1290), (0.0225, 0.0085 if ENOJO else 0.0100, 0.0270))
-    p_[:, 1] -= 0.0022 * np.exp(-((p_[:, 0] / 0.0035) ** 2)) * (p_[:, 1] > 1.6215)      # surco del medio de la lengua
-    p_ = di.girar(p_, ABRE).astype(np.float32)
-    malla("lengua", p_, f_, u_, di.normales(p_.astype(np.float64), f_), mucosa("lengua", (0.55, 0.23, 0.21), (0.66, 0.36, 0.33), 1.0, 1100.0, 0.00045, 0.16))
+    if not ICT:                               # la del ICT viene con las encias
+        p_, f_, u_ = di.bulto((0.0008, 1.6215 if ENOJO else 1.6240, 0.1290), (0.0225, 0.0085 if ENOJO else 0.0100, 0.0270))
+        p_[:, 1] -= 0.0022 * np.exp(-((p_[:, 0] / 0.0035) ** 2)) * (p_[:, 1] > 1.6215)      # surco del medio de la lengua
+        p_ = di.girar(p_, ABRE).astype(np.float32)
+        malla("lengua", p_, f_, u_, di.normales(p_.astype(np.float64), f_), mucosa("lengua", (0.55, 0.23, 0.21), (0.66, 0.36, 0.33), 1.0, 1100.0, 0.00045, 0.16))
     if ENOJO:                                 # la boca nueva ya trae su forro
         p_, f_, u_ = di.saco(Z["piel_V"], CARA_ENTERA)
         malla("fondo_boca", p_, f_, u_, di.normales(p_.astype(np.float64), f_), mucosa("paladar", (0.42, 0.13, 0.12), (0.52, 0.21, 0.19), 0.0, 700.0, 0.0002, 0.20))

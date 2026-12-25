@@ -6,7 +6,7 @@ import numpy as np
 import dientes as di
 
 # color respecto de la piel de al lado, medido en su foto de frente con la camiseta rosa: el de arriba es casi piel (0.94, 0.78, 0.91), el de abajo un rosa palido (1.06, 0.93, 1.49)
-ARRIBA, ABAJO, MOJADO = np.array([0.96, 0.80, 0.90]), np.array([1.00, 0.83, 1.08]), np.array([0.70, 0.36, 0.50])
+ARRIBA, ABAJO, MOJADO = np.array([0.96, 0.80, 0.90]), np.array([0.93, 0.78, 1.05]), np.array([0.70, 0.36, 0.50])      # el de abajo, medido en su foto de frente: 0.87 / 0.80 / 1.10 de la piel de al lado
 XW = 0.0262                                                                                  # media boca, cerrada
 
 
@@ -73,7 +73,7 @@ def tono(base, k, sup, t, x):
     """color del labio de la boca nueva. k = 0 en el borde con la piel, 1 en el filo, mas de 1 adentro. Devuelve color, labio (0 a 1) y humedo (0 a 1)"""
     u = sup[:, None]
     seco = np.where(u, ARRIBA, ABAJO) * (0.96 + 0.05 * np.sin(x * 390 + 1.0)[:, None])
-    ini, largo = np.where(sup, 0.78, 0.30 + 0.35 * np.abs(t) ** 3), np.where(sup, 0.35, 0.42)
+    ini, largo = np.where(sup, 0.88, 0.30 + 0.35 * np.abs(t) ** 3), np.where(sup, 0.35, 0.42)                  # arriba la parte mojada empieza casi en el filo: con 0.78 quedaba una raya de brillo a todo lo largo
     h = _s((k - ini) / largo)
     b = _s((k + 0.10) / 0.62)[:, None]
     c = base * (1 + (seco - 1) * b)

@@ -61,6 +61,19 @@ def ceno(P, k=1.0):
     return o.astype(np.float32)
 
 
+def parpados(P):
+    """1 sobre los parpados (pegado al globo del ojo) y 0 lejos: la zona que ceno() mueve girando sobre el ojo. La sonrisa escaneada (sonrisa_ict.py) no se aplica ahi: mueve los
+    parpados en linea recta y podian atravesar el ojo"""
+    P = np.asarray(P, np.float64)
+    o = np.zeros(P.shape[:-1])
+    for e in OJOS:
+        q = P - np.array(e)
+        r = np.linalg.norm(q[..., 1:], axis=-1)
+        R = np.sqrt(np.maximum(R_OJO**2 - np.clip(np.abs(q[..., 0]), 0, 0.0115) ** 2, 1e-8))
+        o = np.maximum(o, np.exp(-np.clip(np.abs(r - R) - 0.0012, 0, None) / 0.0042) * np.exp(-((q[..., 0] / 0.0150) ** 4)) * (q[..., 2] > -0.002))
+    return o
+
+
 def campo(P, cuello=1.0, gesto=1.0, sol=0.0):
     if sol:
         a = campo(P, cuello, gesto)
