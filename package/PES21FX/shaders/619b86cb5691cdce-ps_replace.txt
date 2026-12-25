@@ -2132,6 +2132,33 @@ void main(
       [branch] if (U9.z > 0.5 && U9.z < 2.5) { float j9; pesVEst.x = PESSWRoofVis2(Pgeo, j9); pesVEst.y = j9; pesVEst.w = 1.0; }
     }
   }
+  float pesVTri = -1.0;   // vista x902 = 2: cuanto actua la tribuna a la sombra (-1 = no es estadio ni publico)
+  { // === PES21 (25/12 tc7k1c) 902 TRIBUNA A LA SOMBRA (sin probar en el juego: fila vacia = apagada) ===
+    // Agustin 25/12, eligiendo sobre una vista previa simulada de tres fondos: "me gusta la tres" (la tribuna de atras a la sombra del techo, mas
+    // oscura y azulada: despega al jugador). De dia, lo que esta bajo el techo ve poco cielo: recibe menos luz de ambiente que la cancha abierta, y
+    // esa luz es la del cielo (azul), no la pareja del juego. Solo estadio y publico (tipo 2), solo fuera de la cancha (carteles, arcos y bancos
+    // quedan igual) y solo donde el juego marca sombra del sol. Nada de esto toca a los jugadores, la pelota ni el pasto.
+    // x 1 = prendida (2 = prendida + vista de prueba), y cuanta luz queda a la sombra (0 = 0.56), z cuanto se va al color del cielo (0 = 0.6, negativo = nada)
+    float4 P902 = IniParams.Load(int2(902,0));
+    [branch] if (cmpOn && tyC == 2 && P902.x > 0.5 && zsk > 0.05 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float3 sc2 = max(pLc_color.xyz, 0.0); float3 Ld2 = normalize(pLc_dir.xyz);
+      float3 up2 = normalize(PesMvAx(1)); if (dot(Ld2, up2) < 0.0) up2 = -up2;
+      float day2 = smoothstep(0.0, 0.25, saturate(dot(Ld2, up2))) * saturate((sc2.r / max(sc2.b, 1e-4) - 0.85) * 4.0);   // de noche (torres frias) nada
+      pesVTri = 0.0;
+      [branch] if (day2 > 0.01) {
+        float4 bx2, by2, bz2; PESViewBasis(bx2, by2, bz2);
+        float3 pW2 = PESViewToWorld(Pgeo, bx2, by2, bz2);
+        float fuera2 = 1.0 - PESEstBorde(pW2.xz, 6.0);   // 0 en la cancha y sus bordes, 1 desde las tribunas
+        float sh2 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh2 *= sh2;   // el juego usa la visibilidad al cuadrado
+        float k2 = (1.0 - sh2) * fuera2 * day2;
+        float3 t2 = float3(0.80, 0.97, 1.28);   // luz de cielo despejado contra el sol, luminancia 1
+        if (PESSkySHOn()) { float3 e2 = PESSkySH(up2, up2, Ld2); float l2 = dot(e2, float3(0.2126, 0.7152, 0.0722)); if (l2 > 1e-4) t2 = clamp(e2 / l2, 0.6, 1.6); }
+        float kd2 = P902.y > 0.0 ? clamp(P902.y, 0.2, 1.0) : 0.56, kz2 = P902.z > 0.0 ? min(P902.z, 1.0) : (P902.z < 0.0 ? 0.0 : 0.6);
+        r2.xyz *= lerp(1.0, kd2 * lerp(1.0, t2, kz2), k2);
+        pesVTri = k2;
+      }
+    }
+  }
   { // === PES21 piel en la sombra (02/11, 259) ===
     // Agustin (02/11): con parche 0 o 1 la piel en sombra salia casi negra, gris y plana (cuello bajo el menton). Dos cosas reales
     // que faltaban, solo en la piel:
@@ -3474,6 +3501,8 @@ void main(
   { float z890 = IniParams.Load(int2(890,0)).z;   // (24/12 tc7k1c) vistas del estadio con rayos: 1 sol que deja pasar, 2 donde no coincide con el juego, 3 cielo que se ve, 4 sol que devuelve
     [branch] if (z890 > 0.5 && z890 < 4.5) o0.xyz = pesVEst.w < 0.0 ? float3(0.30, 0.10, 0.38) : (z890 < 1.5 ? pesVEst.xxx : (z890 < 2.5 ? (pesVEst.x > pesVEst.y ? float3(1.0, 0.8, 0.1) : float3(0.1, 0.4, 1.0)) * abs(pesVEst.x - pesVEst.y) + 0.03
       : (z890 < 3.5 ? pesVEst.zzz : saturate(pesVEstR * 8.0)))); }   // 2: AMARILLO = los rayos dan sol donde el juego da sombra, AZUL al reves. VIOLETA = sin datos
+  // (25/12 tc7k1c) vista x902 = 2: CELESTE = donde actua la tribuna a la sombra (mas fuerte = mas), gris = estadio o publico sin cambio; lo demas queda como esta
+  [branch] if (IniParams.Load(int2(902,0)).x > 1.5 && pesVTri >= 0.0) o0.xyz = lerp(dot(o0.xyz, float3(0.2126, 0.7152, 0.0722)).xxx * 0.6, float3(0.15, 0.55, 1.0), pesVTri);
   // (25/12 tc7k1c) vista x901 = 2: lo que suma la luz de la sombra fisica, x4, con su color (gris oscuro = no hace falta sumar, VIOLETA = no corrio ahi)
   [branch] if (IniParams.Load(int2(901,0)).x > 1.5) o0.xyz = pesVSom.w < 0.0 ? float3(0.30, 0.10, 0.38) : saturate(pesVSom.rgb / max(dot(pesVSom.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-4) * pesVSom.w * 4.0) + 0.02;
   PESVistaMotor(o0, v0.xy, 0.01);   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429); va ultima para ganarle a las otras vistas de prueba
