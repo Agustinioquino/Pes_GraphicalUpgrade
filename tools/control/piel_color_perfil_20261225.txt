@@ -2,7 +2,9 @@
 # sol, menu cerrado. Correr por jugador: control.py fotos piel_color_perfil_20261225.txt <carpeta> --jugador Messi (despues Petkov y Dibu).
 # Regla de Epic (Subsurface Profile): la luz bajo la piel se REPARTE, no cambia de color ni de brillo; el color va una sola vez, en la textura.
 # Aca se apaga de a uno todo lo que no cumple eso. Medir frente y mejilla al sol en luz lineal contra lo real:
-#   rojo / verde 1.43 a 1.49 (escaneos), verde / azul 1.0 a 1.3 al sol (el juego daba 1.35 a 1.74), sol / sombra 2 a 8 veces.
+#   (corregido 25/12 con estudios medidos: Xiao 2017, 960 personas) rojo / verde 1.54 a 1.89, verde / azul 1.31 a 1.50 al sol,
+#   piel / blanco de la camiseta 0.46 / 0.27 / 0.20, sol / sombra 3 a 8 veces con la sombra mas AZUL que el sol.
+#   Lo mide solo tools/control/piel_veredicto.py <carpeta> --base juego_mod (da ACERCA / ALEJA por foto y hojas con zoom).
 # No guarda nada: cada valor vuelve solo.
 cuadros | 60
 siempre | cara 20 0 0.16 0 |
