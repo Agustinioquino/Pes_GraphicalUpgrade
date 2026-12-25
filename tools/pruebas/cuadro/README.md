@@ -35,6 +35,15 @@ juego y sin la PC de Agustin. No reemplaza la prueba final en el juego: la acort
 Probado el 25/12: los shaders reales del mod (619b, 5ce3, GTAO) cargan y corren; el de composicion 619b tarda 16 s la primera vez y 0.3 s despues.
 Un shader nuevo se compila con fxc en GitHub (`build.yml`) o en la PC de Agustin; el compilador de Wine solo sirve para shaders chicos.
 
+## La sesion completa
+
+1. En la PC, con un partido de dia en repeticion pausada: `python tools/control/cuadros_grabar.py B:\\VisualPes21\\cuadros --jugador Messi`
+   (6 tomas: cara de frente, dos perfiles, nuca, cuerpo y camara de juego; cada una con foto comun al lado).
+2. `python tools/pruebas/cuadro/empaquetar.py achicar B:\\VisualPes21\\cuadros` y pasar las partes a `/mnt/project-files/cuadros/`.
+3. En la nube: `empaquetar.py armar`, `nube.sh redibujar ...` sin cambiar nada (tiene que dar ~0) y despues con `--ini "x901=1"` o `--ps`.
+4. `python tools/pruebas/cuadro/medir_luz.py base_redibujo0.npy opcion_redibujo0.npy --salida hoja.png`: sol contra sombra, color de la
+   sombra y piel contra el blanco de la camiseta, en luz lineal de verdad, y la hoja para mirar con zoom.
+
 ## Reglas
 
 - Los `.pesdraw` traen texturas del juego: **no van al repositorio** (es publico). Viven en la PC de Agustin y en `/mnt/project-files/cuadros/`.
