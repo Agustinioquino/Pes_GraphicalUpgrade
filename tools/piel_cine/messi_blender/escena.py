@@ -60,6 +60,13 @@ TOMAS = {
     "boca": dict(mira=(0.0, 1.638, 0.155), giro=0, alto=0, ancho=0.095, sol=(-24, 40), expo=1.0, luz="orlando_stadium"),          # de frente, para revisar la forma de la sonrisa
     # luz de estudio y encuadre de los escaneos de jugadores que paso Agustin (24/12 18:30), para comparar lado a lado: fondo gris 0.023, principal grande de frente, dos contraluces
     "estudio": dict(mira=(0.010, 1.668, 0.055), giro=-34, alto=-7, ancho=0.335, sol=(0, 45), fuerza=0.0, expo=0.55, wb=6500, forma=1.09, look="AgX - Medium High Contrast", sat=0.80, estudio=((14, 36, 1.5, 0.70, 26.0), (-128, 26, 1.5, 0.35, 4.5), (140, 22, 1.5, 0.35, 3.0), (-62, 8, 2.2, 1.6, 9.0))),
+    # prueba 4 (Agustin 25/12: "por que estas comparando con fotos con expresion, no podes captar la expresion neutra"): cara seria de frente y de perfil con luz blanda de estudio,
+    # el mismo encuadre que su referencia de expresion normal, para medir ojos, cejas, boca y barba sin gesto
+    "neutra": dict(dist=1.5, mira=(0.0, 1.668, 0.10), giro=0, alto=0, ancho=0.30, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.13, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 20, 1.5, 1.4, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
+    "neutra_ojos": dict(dist=1.5, mira=(0.0, 1.703, 0.14), giro=0, alto=0, ancho=0.150, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=0.5625, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 20, 1.5, 1.4, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
+    "neutra_perfil": dict(dist=1.5, mira=(0.0, 1.668, 0.02), giro=90, alto=0, ancho=0.36, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.13, look="AgX - Medium High Contrast", sat=0.85, estudio=((82, 20, 1.5, 1.4, 30.0), (160, 6, 2.0, 1.6, 9.0), (10, 6, 2.0, 1.6, 9.0))),          # su lado izquierdo, como la referencia
+    "neutra_atras": dict(dist=1.5, mira=(0.0, 1.690, 0.0), giro=180, alto=0, ancho=0.34, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.33, look="AgX - Medium High Contrast", sat=0.85, estudio=((172, 20, 1.5, 1.4, 30.0), (110, 6, 2.0, 1.6, 9.0), (-110, 6, 2.0, 1.6, 9.0))),
+    "neutra_3q": dict(dist=1.5, mira=(0.0, 1.676, 0.06), giro=-32, alto=0, ancho=0.36, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=0.5625, look="AgX - Medium High Contrast", sat=0.85, estudio=((-48, 20, 1.5, 1.4, 30.0), (30, 6, 2.0, 1.6, 9.0), (-115, 6, 2.0, 1.6, 9.0))),          # su lado derecho, como su referencia de tres cuartos
     # mismo angulo que las fotos de sus ultimos partidos: tres cuartos desde su izquierda y desde su derecha
     "miami": dict(mira=(0.0, 1.706, 0.050), giro=48, alto=-6, ancho=0.50, sol=(-6, 46), expo=1.1, luz="orlando_stadium"),
     "miami_der": dict(mira=(0.0, 1.706, 0.050), giro=-44, alto=-1, ancho=0.50, sol=(-70, 46), expo=1.1, luz="orlando_stadium"),
@@ -82,25 +89,34 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
     CENO = A.get("cara") == "ceno"
-    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 0.5) if A.get("boca") else 0.30)))
+    gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 0.5) if A.get("boca") else 0.0)))          # prueba 4: la cara seria ya no entrecierra los ojos (era 0.30 en todas las tomas)
     gc.CEJA = f("ceja_risa", -6.0) if A.get("boca") and A.get("boca") != "enojo" else 1.0
     gc.ARRIBA = f("parpado_arriba", 1.0) if A.get("boca") and A.get("boca") != "enojo" else 1.0      # 1 = como venia. Los puntos de MediaPipe pedian abrirlo 1 mm, pero en la prueba 2 el ojo quedaba redondo y abierto: en su foto el parpado de arriba tapa el borde del iris
     gc.ABAJO = f("parpado_abajo", 12.5) if A.get("boca") and A.get("boca") != "enojo" else 1.0      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
-    CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.36)))
+    CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.0)))          # prueba 4: sin ceno de sol en la cara seria (era 0.36: cejas 1 a 2 mm mas abajo y ojos chicos en TODAS las tomas)
     if ENOJO:                                 # mira a la camara, cuello tenso
         for k_, x_ in (("mira_x", "13"), ("mira_y", "-1"), ("cuello", "1.25"), ("abre", "0"), ("risa", "0")):
             A.setdefault(k_, x_)
     if CENO:
         for k_, x_ in (("mira_x", "10"), ("mira_y", "-1"), ("cuello", "0.8")):
             A.setdefault(k_, x_)
+    gc.CEJA_SUBE, gc.ENTRECEJO = (f("ceja_sube_d", 0.0022), f("ceja_sube_i", 0.0026)), f("entrecejo", 0.0)
+    gc.OJO_ABRE, gc.OJO_ANCHO = (f("ojo_abre_arriba", 0.015), f("ojo_abre_abajo", 0.030)), f("ojo_ancho", 0.06)
+    SERIA = 0.0 if A.get("boca") else 1.0          # la boca de la sonrisa se arma aparte (parche escaneado, medido en su foto): la forma de la boca cerrada no se le suma
+    gc.NARIZ = f("nariz_forma", 1.0)
+    gc.COMISURA_SUBE, gc.BOCA_ANGOSTA, gc.LABIO = SERIA * f("comisura_sube", 0.0008), SERIA * f("boca_angosta", 0.0045), SERIA * f("labio_forma", 1.0)
+    FORMA = (lambda P: gc.forma(P) * f("forma", 1.0)) if f("forma", 1.0) else (lambda P: 0.0)          # prueba 4: forma de la cara seria (cejas, entrecejo, comisuras, labios); forma=0 = la malla de antes
+    v1 = v1 + FORMA(v1)
     V_NEUTRA = v1 + gc.campo(v1, f("cuello", 0.55), 0.0, 0.0)          # cara sin gesto, para la vista de tension
     v1 = v1 + gc.campo(v1, f("cuello", 0.55), f("gesto", 1.0), CE)
     GESTO = v1 - V_NEUTRA
     Z["piel_N"] = gc.normales(v0, Z["piel_F"], v1, Z["piel_N"])
     Z["piel_V"] = v1
-    for n in ("barba", "nuca", "ceja", "pestana", "pelusa"):         # cada pelo entero se mueve con su raiz
+    for n in ("pelo", "barba", "nuca", "ceja", "pestana", "pelusa"):         # cada pelo entero se mueve con su raiz. prueba 4: tambien el pelo: las raices de la nuca quedaban donde estaba el cuello antes de la pose y la nuca terminaba en una linea recta
+        Z[n + "_X"] = Z[n + "_X"] + np.asarray(FORMA(Z[n + "_X"][:, 0]), np.float32)[..., None, :] if f("forma", 1.0) else Z[n + "_X"]
         Z[n + "_X"] = Z[n + "_X"] + gc.campo(Z[n + "_X"][:, 0], f("cuello", 0.55), f("gesto", 1.0), CE)[:, None]
+    Z["lagrima_V"] = Z["lagrima_V"] + FORMA(Z["lagrima_V"])
     Z["lagrima_V"] = Z["lagrima_V"] + gc.campo(Z["lagrima_V"], f("cuello", 0.55), f("gesto", 1.0), CE)
 
 
@@ -162,14 +178,14 @@ if V4:
 
     Xb = Z["barba_X"]
     ralear("barba", 0.22, 0.90, 0.60)          # de la barba vieja queda solo el pelito corto del fondo
-    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"], SOMBRA = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 160.0), f("barba_largo", 1.0))
+    Z["barba2_X"], Z["barba2_R"], Z["barba2_M"], Z["barba2_J"], SOMBRA = pr.barba(Z["piel_V"], Z["piel_F"], Z["piel_N"], Xb, f("barba_cm2", 160.0), f("barba_largo", 0.90))
     Z["ceja_X"], Z["ceja_R"], Z["ceja_M"], SOMBRA_CEJA, UV_CEJA = pr.cejas(Z["piel_V"], Z["piel_F"], Z["piel_N"], Z["ceja_X"])
     print("barba nueva: %d pelos, largo medio %.1f mm" % (len(Z["barba2_X"]), 1000 * np.linalg.norm(np.diff(Z["barba2_X"], axis=1), axis=2).sum(1).mean()))
     PEINADO = A.get("peinado", "2026")         # 2026 = ultimos partidos con Inter Miami (noviembre); 2025 = corto a los costados, como hasta la version 8
     if PEINADO != "2026":
         Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
     if PEINADO == "2026":
-        Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.melena(Z["pelo_X"], Z["piel_V"], Z["piel_N"], Z["piel_F"], estilo=A.get("estilo", "cortina"))
+        Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.melena(Z["pelo_X"], Z["piel_V"], Z["piel_N"], Z["piel_F"], estilo=A.get("estilo", "corto"))
         print("pelo 2026: %d pelos, largo medio %.0f mm" % (len(Z["pelo_X"]), 1000 * np.linalg.norm(np.diff(Z["pelo_X"], axis=1), axis=2).sum(1).mean()))
     elif A.get("copete", "1") == "1":
         Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.copete(Z["pelo_X"], Z["pelo_R"], Z["pelo_M"], Z["piel_V"], Z["piel_N"])
@@ -482,7 +498,8 @@ def piel():
         m2.inputs[7].default_value = (0.62, 0.44, 0.35, 1)
         ult = m2.outputs[2]
     # zonas de color de cualquier cara (Jimenez 2010): sangre en nariz, pomulos y parpados; amarilla en la frente
-    for at_n, co_, fu_ in (("zona_roja", (1.0, 0.80, 0.78, 1), f("zona_roja", 0.60)), ("zona_amarilla", (1.0, 1.0, 0.86, 1), f("zona_amarilla", 0.60))):
+    for at_n, co_, fu_ in (("zona_roja", (1.0, 0.80, 0.78, 1), f("zona_roja", 0.60)), ("zona_amarilla", (1.0, 0.88, 0.80, 1), f("zona_amarilla", 0.90)),          # prueba 4: su frente es mas roja y calida que la nuestra (R/G 1.74 contra 1.49): la zona de la frente deja de ser amarilla
+                           ("ojera", (1.02, 1.34, 1.50, 1), f("ojera", 0.6))):          # prueba 4: en su referencia la piel bajo el ojo es mas clara y gris violacea (R/G 1.42 contra 1.75 de la mejilla); la teniamos roja y oscura
         m2 = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
         L(cuenta(t, "MULTIPLY", _atributo(t, at_n).outputs["Fac"], fu_), m2.inputs[0])
         L(ult, m2.inputs[6])
@@ -528,7 +545,12 @@ def piel():
         m3.inputs[7].default_value = (0.90, 0.74, 0.74, 1)
         ult = m3.outputs[2]
     br_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")      # tostado de cancha: en sus fotos al sol la piel da R/G 1.8 a 2.2 y la nuestra quedaba palida. Va despues de los labios: antes dejaba un aro claro alrededor de la boca
-    br_.inputs[0].default_value = 1.0
+    L(cuenta(t, "MULTIPLY_ADD", _atributo(t, "lab_labio").outputs["Fac"], -0.65, 1.0), br_.inputs[0])      # prueba 4: el labio casi no se tuesta (en su referencia es rosado claro; el nuestro daba 0.6 de su luz y mas rojo)
+    lc_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
+    L(cuenta(t, "MULTIPLY", _atributo(t, "lab_labio").outputs["Fac"], f("labio_claro", 1.0)), lc_.inputs[0])
+    L(ult, lc_.inputs[6])
+    lc_.inputs[7].default_value = (1.10, 1.30, 1.26, 1)
+    ult = lc_.outputs[2]
     L(ult, br_.inputs[6])
     br_.name = "piel_tostado"                                  # el color se pone por toma, mas abajo: la mezcla no pasa de 1, asi que mas tostado = el color a esa potencia
     br_.inputs[7].default_value = (0.94, 0.73, 0.63, 1)
@@ -691,7 +713,7 @@ def ojos():
     else:
         L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.60) * q_ for q_ in (0.94, 1.0, 1.22)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
+    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.48) * q_ for q_ in (0.94, 1.0, 1.22)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
     cr.color_ramp.elements[1].color = (0.98, 1.12, 1.32, 1) if IRIS else (1.04, 1.13, 1.27, 1)          # el blanco del juego es amarillento
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
@@ -748,7 +770,7 @@ def ojos():
     L(bu.outputs[0], p.inputs["Coat Normal"])
     L(p.outputs[0], o.inputs[0])
     c, tt, oo = vidrio("cornea", 1.376, 0.025)
-    ri, R = 0.0059, R_OJO
+    ri, R = 0.0063, R_OJO          # prueba 4: en sus referencias el iris ocupa 12 % mas de la abertura; con 5.9 mm quedaba blanco de mas y mirada de susto
     zl = math.sqrt(R * R - ri * ri)
     if IRIS:
         rl = bpy.data.images.load(os.path.join(aqui, "iris_alto.png"))
@@ -766,7 +788,7 @@ def ojos():
             return np.where(np.hypot(x, y) < ri, h, 0.0)
     for k, e in enumerate(OJOS):
         q = e + np.array([0, 0, f("ojo_z", 0.0006)])              # prueba 3 (Agustin: "los ojos muy detras adentro de el hueco"): 1 mm mas adelante, el parpado apoya en el globo
-        g = (f("mira_x", 8.0), f("mira_y", -3.0))
+        g = (f("mira_x", 0.0 if A.get("tomas", "").startswith("neutra") else 8.0), f("mira_y", 0.0 if A.get("tomas", "").startswith("neutra") else -3.0))          # las tomas neutras miran a la camara, como su referencia
         r = np.linspace(0, ri, 170 if IRIS else 60)
         b = ((r - 0.0043) / (ri - 0.0043)).clip(0, 1)              # el iris sube hasta la esclera en 1.5 mm: con un escalon el borde salia recortado como una lente
         z = zl - (0.00105 + 0.0002 * np.cos(r / ri * np.pi)) * (1 - b * b * (3 - 2 * b))
@@ -775,7 +797,7 @@ def ojos():
         zz = np.r_[z, R * np.cos(an)]
         u = np.r_[r / ri * 0.235, (0.235 * (an * R) / (math.asin(ri / R) * R)).clip(0, 0.7)]
         oj_ = torno("ojo%d" % k, rr, zz, q, g, m, u, seg=900 if IRIS else 192, alto=alto if IRIS else None, espejo=-1 if k else 1)      # el otro ojo va espejado
-        rc, Rc = 0.0060, 0.0084
+        rc, Rc = 0.0064, 0.0084
         x = np.linspace(0, rc, 70)
         zc = math.sqrt(R * R - rc * rc) - 0.00003 + np.sqrt(Rc**2 - x**2) - math.sqrt(Rc**2 - rc**2)
         cn_ = torno("cornea%d" % k, x, zc, q, g, c, x)
@@ -850,15 +872,15 @@ def lagrimal():
     m, t, o = material("lagrimal")
     p = nodo(t, "ShaderNodeBsdfPrincipled")
     p.subsurface_method = "RANDOM_WALK"
-    p.inputs["Base Color"].default_value = (0.70, 0.34, 0.29, 1)
+    p.inputs["Base Color"].default_value = (0.55, 0.22, 0.19, 1)
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.25)
-    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0015, Roughness=0.38, Coat_Weight=0.8, Coat_Roughness=0.10, Coat_IOR=1.34)
+    poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0015, Roughness=0.52, Coat_Weight=0.08, Coat_Roughness=0.35, Coat_IOR=1.34)          # prueba 4: con capa (0.8, y despues 0.4) reflejaba el foco de frente entero y salia una bolita blanca: comprobado con lagrimal=0
     no = nodo(t, "ShaderNodeTexNoise")
     poner(no, Scale=2200.0, Detail=2.0)
     tc = nodo(t, "ShaderNodeTexCoord")
     t.links.new(tc.outputs["Object"], no.inputs["Vector"])
     bu = nodo(t, "ShaderNodeBump")
-    poner(bu, Strength=0.6, Distance=0.00012)
+    poner(bu, Strength=0.9, Distance=0.00016)
     t.links.new(no.outputs[0], bu.inputs["Height"])
     t.links.new(bu.outputs[0], p.inputs["Normal"])
     t.links.new(p.outputs[0], o.inputs[0])
@@ -867,9 +889,10 @@ def lagrimal():
     i, j = np.meshgrid(np.arange(32), np.arange(48), indexing="ij")
     k = np.stack([i * 49 + j, (i + 1) * 49 + j, (i + 1) * 49 + j + 1, i * 49 + j + 1], -1).reshape(-1, 4)
     F = np.r_[k[:, [0, 1, 2]], k[:, [0, 2, 3]]]
-    r = np.array([0.0023, 0.0015, 0.0013])          # prueba 3 (Agustin: "lagrimales"): con 1.4 mm la esquina quedaba como una raya negra; la caruncula real mide 4 a 5 mm
+    r = np.array([0.0022, 0.0015, 0.0013])          # prueba 3 (Agustin: "lagrimales"): con 1.4 mm la esquina quedaba como una raya negra; la caruncula real mide 4 a 5 mm
     for n, c in enumerate(((-0.0168, 1.7029, 0.1489), (0.0177, 1.7013, 0.1495))):        # esquinas medidas en la malla del parpado
-        malla("lagrimal%d" % n, q * r + np.array(c), F, np.stack([a, b], -1).reshape(-1, 2), q / r / np.linalg.norm(q / r, axis=1, keepdims=True), m)
+        c = np.array(c) + (np.asarray(FORMA(np.array([c])))[0] if "FORMA" in globals() and f("forma", 1.0) else 0.0) + np.array([0.0, 0.0, -0.0008])          # sigue a la esquina del parpado y va un poco mas metida
+        malla("lagrimal%d" % n, q * r + c, F, np.stack([a, b], -1).reshape(-1, 2), q / r / np.linalg.norm(q / r, axis=1, keepdims=True), m)
 
 
 def vidrio(n, ior, rug=0.0):
@@ -1412,7 +1435,7 @@ if V4:
     b_ = lambda c, r, x=ax_: np.exp(-(((np.stack([x, q_[:, 1], q_[:, 2]], 1) - np.array(c)) / np.array(r)) ** 2).sum(1))  # noqa: E731
     gr_ = np.max([b_((0.0, 1.742, 0.150), (0.036, 0.020, 0.04)), b_((0.0, 1.688, 0.175), (0.0085, 0.026, 0.05)), b_((0.0, 1.668, 0.185), (0.016, 0.010, 0.03)),
                   0.70 * b_((0.0, 1.600, 0.155), (0.018, 0.012, 0.03)), 0.62 * b_((0.041, 1.686, 0.138), (0.013, 0.009, 0.03)), 0.55 * b_((0.030, 1.712, 0.150), (0.016, 0.006, 0.03))], 0)
-    rj_ = np.max([b_((0.0, 1.668, 0.185), (0.020, 0.012, 0.03)), 0.85 * b_((0.040, 1.668, 0.140), (0.017, 0.016, 0.03)), 0.55 * b_((0.031, 1.698, 0.150), (0.017, 0.006, 0.02)), 0.4 * b_((0.0, 1.605, 0.155), (0.020, 0.012, 0.03))], 0)
+    rj_ = np.max([b_((0.0, 1.668, 0.185), (0.020, 0.012, 0.03)), 0.85 * b_((0.040, 1.668, 0.140), (0.017, 0.016, 0.03)), 0.4 * b_((0.0, 1.605, 0.155), (0.020, 0.012, 0.03))], 0)
     lib_ = np.ones(len(q_))
     if globals().get("PARCHE"):
         lib_[-len(PARCHE["fila"]):] = (PARCHE["fila"] < PARCHE["filas"] - 3) * 1.0
@@ -1421,7 +1444,8 @@ if V4:
     vie_ = np.ones(len(q_))
     if globals().get("PARCHE"):
         vie_[-len(PARCHE["fila"]):] = np.clip(1 - PARCHE["fila"] / 6.0, 0, 1)
-    for n_, v_ in (("cara_vieja", vie_), ("grasa", gr_), ("zona_roja", rj_), ("zona_amarilla", b_((0.0, 1.750, 0.150), (0.055, 0.026, 0.06))), ("piel_libre", lib_)):
+    for n_, v_ in (("cara_vieja", vie_), ("grasa", gr_), ("zona_roja", rj_), ("zona_amarilla", b_((0.0, 1.750, 0.150), (0.055, 0.026, 0.06))), ("piel_libre", lib_),
+                   ("ojera", np.maximum(b_((0.0300, 1.6945, 0.150), (0.0185, 0.0080, 0.02)), 0.6 * b_((0.0190, 1.7000, 0.150), (0.0060, 0.0080, 0.02))))):
         ob.data.attributes.new(n_, "FLOAT", "POINT").data.foreach_set("value", v_.astype(np.float32))
     q_ = Z["piel_V"]          # oreja: en sus fotos es 1.35 veces mas roja que la mejilla (poca grasa y mucha sangre)
     ob.data.attributes.new("oreja", "FLOAT", "POINT").data.foreach_set("value", (np.clip((np.abs(q_[:, 0]) - 0.068) / 0.010, 0, 1) * np.clip((q_[:, 1] - 1.640) / 0.010, 0, 1)
@@ -1430,17 +1454,19 @@ if V4:
     ob.data.attributes.new("sombra_ceja", "FLOAT", "POINT").data.foreach_set("value", SOMBRA_CEJA.clip(0, 1))
     ob.data.attributes.new("uv_ceja", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", UV_CEJA.ravel())
 borde_parpado(ob)
-malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], agua())
+if A.get("lagrima", "1") == "1":          # lagrima=0 y lagrimal=0: para revisar que pieza da un brillo raro en la esquina del ojo
+    malla("lagrima", Z["lagrima_V"], Z["lagrima_F"], Z["lagrima_U"], Z["lagrima_N"], agua())
 ojos()
-lagrimal()
+if A.get("lagrimal", "1") == "1":
+    lagrimal()
 if A.get("pelo", "1") == "1":
     mo = CLIMA == "lluvia"
     for n in ("pelo", "nuca"):
-        pelo(n, f("mel_pelo", 0.76 if mo else 0.70), f("rojo", 0.20), rug=0.15 if mo else 0.20, var=0.30)
-    pelo("barba", f("mel_barba", 0.60), f("rojo_barba", 0.48), rug=0.36, var=0.45, afina=0.85)
+        pelo(n, f("mel_pelo", 0.80 if mo else 0.76), f("rojo", 0.14), rug=0.15 if mo else 0.20, var=0.30)
+    pelo("barba", f("mel_barba", 0.70), f("rojo_barba", 0.36), rug=0.36, var=0.45, afina=0.85)
     if V4:
         pelo("barba2", 0.6, 0.5, rug=0.21, var=0.0, afina=0.55)
-    pelo("ceja", f("mel_ceja", 0.50), 0.26, rug=0.20, var=0.35, afina=0.9)
+    pelo("ceja", f("mel_ceja", 0.50), f("rojo_ceja", 0.05), rug=0.20, var=0.35, afina=0.9)
     pelo("pestana", 0.92, 0.25, afina=0.95)
     pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)
 if CLIMA:
