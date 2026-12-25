@@ -49,3 +49,17 @@ juego_base | |
 juego_base_2 | | 
 juego_ssgi | | x153=1
 juego_sin_estadio | | x890=0
+# antialiasing (camara quieta): contorno de la cara y el pelo, y camara del juego (lineas, pasto, publico)
+aa_perfil_base | cara 60 0 0.13 0.03 | 
+aa_perfil_base_2 | cara 60 0 0.13 0.03 | 
+aa_perfil_taa_del_juego | cara 60 0 0.13 0.03 | w332=0
+aa_perfil_sin_bordes | cara 60 0 0.13 0.03 | y331=0
+aa_perfil_bordes_max | cara 60 0 0.13 0.03 | y331=1
+aa_perfil_piso_0 | cara 60 0 0.13 0.03 | x332=0
+aa_perfil_piso_0_15 | cara 60 0 0.13 0.03 | x332=0.15
+aa_perfil_sin_nitidez | cara 60 0 0.13 0.03 | w39=0
+aa_perfil_vista | cara 60 0 0.13 0.03 | w641=3
+aa_juego_taa_del_juego | | w332=0
+aa_juego_sin_bordes | | y331=0
+aa_juego_bordes_max | | y331=1
+aa_juego_sin_nitidez | | w39=0
