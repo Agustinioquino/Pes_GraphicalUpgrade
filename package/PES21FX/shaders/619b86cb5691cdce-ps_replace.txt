@@ -2197,6 +2197,7 @@ void main(
       }
     }
   }
+  float4 pesVSom = float4(0.0, 0.0, 0.0, -1.0);   // vista x901 = 2: rgb luz de ambiente fisica (relativa al sol), a lo que se sumo (-1 = no corrio)
   { // === PES21 (25/12 tc7k1c) 901 LUZ DE LA SOMBRA CON LA CUENTA FISICA (sin probar en el juego: fila vacia = apagada) ===
     // Agustin 25/12: "no veo mucha diferencia con este rebote ... le falta informacion util para calcular". Medido en sus fotos: la piel a la
     // sombra sale 10 a 12 veces mas oscura que al sol; en un dia despejado real son 3 a 8 (111 000 lux al sol, 20 000 a la sombra del cielo).
@@ -2204,7 +2205,7 @@ void main(
     // ambiente del juego, y todos tiran la magnitud que ya calcula el modelo de atmosfera de la DLL (525: PESSkySH = cielo + pasto al sol +
     // tribunas, RELATIVO al sol). Aca esa magnitud se usa entera, como PISO: si a este punto le llega menos luz de ambiente que la fisica se
     // completa hasta ahi, con el color del cielo y del pasto; nunca se baja nada y a pleno sol no cambia. Nunca en el interior de la boca (regla).
-    // x 1 = prendida, y fuerza (0 = 1), z tope de lo que puede sumar en partes del sol (0 = 0.35), w tintes rojizos de la piel tapada (PesSomN)
+    // x 1 = prendida (2 = prendida + vista de prueba: lo que suma), y fuerza (0 = 1), z tope de lo que puede sumar en partes del sol (0 = 0.35), w tintes rojizos de la piel tapada (PesSomN)
     float4 P901 = IniParams.Load(int2(901,0));
     [branch] if (cmpOn && tyC == 0 && !mouthM && P901.x > 0.5 && PESSkySHOn() && zsk > 0.05 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       float3 sc1 = max(pLc_color.xyz, 0.0); float3 Ld1 = normalize(pLc_dir.xyz);
@@ -2226,6 +2227,7 @@ void main(
         float have1 = dot(max(r2.xyz - sun1 * (nl1 * sh1), 0.0), LW1), need1 = dot(P1, LW1);   // lo que ya hay sin el sol directo, y lo que deberia haber
         float add1 = min(max(need1 - have1, 0.0), sunL1 * (P901.z > 0.0 ? min(P901.z, 1.0) : 0.35)) * (1.0 - sh1 * saturate(nl1 * 3.0)) * day1;
         r2.xyz += P1 * (add1 / max(need1, 1e-5));
+        pesVSom = float4(P1 / sunL1, add1 / sunL1);
       }
     }
   }
@@ -3472,6 +3474,8 @@ void main(
   { float z890 = IniParams.Load(int2(890,0)).z;   // (24/12 tc7k1c) vistas del estadio con rayos: 1 sol que deja pasar, 2 donde no coincide con el juego, 3 cielo que se ve, 4 sol que devuelve
     [branch] if (z890 > 0.5 && z890 < 4.5) o0.xyz = pesVEst.w < 0.0 ? float3(0.30, 0.10, 0.38) : (z890 < 1.5 ? pesVEst.xxx : (z890 < 2.5 ? (pesVEst.x > pesVEst.y ? float3(1.0, 0.8, 0.1) : float3(0.1, 0.4, 1.0)) * abs(pesVEst.x - pesVEst.y) + 0.03
       : (z890 < 3.5 ? pesVEst.zzz : saturate(pesVEstR * 8.0)))); }   // 2: AMARILLO = los rayos dan sol donde el juego da sombra, AZUL al reves. VIOLETA = sin datos
+  // (25/12 tc7k1c) vista x901 = 2: lo que suma la luz de la sombra fisica, x4, con su color (gris oscuro = no hace falta sumar, VIOLETA = no corrio ahi)
+  [branch] if (IniParams.Load(int2(901,0)).x > 1.5) o0.xyz = pesVSom.w < 0.0 ? float3(0.30, 0.10, 0.38) : saturate(pesVSom.rgb / max(dot(pesVSom.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-4) * pesVSom.w * 4.0) + 0.02;
   PESVistaMotor(o0, v0.xy, 0.01);   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429); va ultima para ganarle a las otras vistas de prueba
   return;
 }
