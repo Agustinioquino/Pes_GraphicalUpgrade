@@ -40,17 +40,25 @@ def linea(pts, hondo, ancho, corta=0.0, labio=0.35, sem=0):
 
 if sys.argv[-1] == "sonrisa":            # musculos: cigomatico y orbicular. Mirado en sus fotos riendo (Miami 2023 a 2025): patas de gallo largas, pliegues que bajan por el pomulo y bolsa debajo del ojo
     for L, q in ((-1, 1.08), (1, 0.95)):
-        # leidas en su foto de frente con la camiseta rosa (24/12 21:17): nacen debajo y al costado del ojo y bajan en arco, casi paralelas, rodeando el pomulo
-        for k, (p_, h) in enumerate((([(0.0435, 1.7085), (0.0500, 1.7120), (0.0575, 1.7140)], 0.20), ([(0.0445, 1.7050), (0.0520, 1.7058), (0.0600, 1.7042)], 0.40),
-                                     ([(0.0440, 1.7015), (0.0515, 1.6995), (0.0595, 1.6935)], 0.46), ([(0.0375, 1.6985), (0.0465, 1.6955), (0.0550, 1.6890), (0.0605, 1.6800)], 0.62),
-                                     ([(0.0330, 1.6957), (0.0425, 1.6920), (0.0515, 1.6842), (0.0572, 1.6735)], 0.40), ([(0.0290, 1.6925), (0.0385, 1.6885), (0.0475, 1.6800), (0.0525, 1.6690)], 0.22))):
-            linea([(L * u_, v_) for u_, v_ in p_], h * 1e-3 * q * g.uniform(0.7, 1.1), 0.0009 + 0.00010 * k, 0.55, 0.22, sem=300 + k + 9 * L)
-        linea([(L * 0.0160, 1.6965), (L * 0.024, 1.6915), (L * 0.034, 1.6900), (L * 0.044, 1.6930)], 0.46e-3 * q, 0.0010, 0.15, 0.22, sem=320 + L)                     # debajo del parpado
-        linea([(L * 0.0200, 1.6905), (L * 0.030, 1.6845), (L * 0.041, 1.6835), (L * 0.052, 1.6870)], 0.26e-3 * q, 0.0014, 0.4, 0.22, sem=322 + L)
-        linea([(L * 0.0420, 1.6870), (L * 0.0510, 1.6815), (L * 0.0570, 1.6740), (L * 0.0600, 1.6650)], 0.24e-3 * q, 0.0015, 0.5, 0.22, sem=324 + L)                    # baja por el pomulo
-        linea([(L * 0.0500, 1.6880), (L * 0.0585, 1.6820), (L * 0.0640, 1.6740)], 0.16e-3 * q, 0.0013, 0.5, 0.2, sem=326 + L)
-        linea([(L * 0.0175, 1.6695), (L * 0.0265, 1.6600), (L * 0.0335, 1.6470), (L * 0.0365, 1.6340)], 0.45e-3 * q, 0.0022, 0.05, 0.25, sem=328 + L)                    # de la nariz a la boca
-    for k, (yy, h) in enumerate(((1.7335, 0.10), (1.7405, 0.14), (1.7480, 0.12))):
+        # prueba 3 (Agustin 25/12 03:25: "las arrugas estan mal planteadas y se ven pobres"). Eran 6 surcos anchos y casi paralelos que bajaban por el pomulo. En su foto de cerca son
+        # muchas lineas finas (medio milimetro) que salen en abanico de la esquina de afuera del ojo, cada una con otro largo, y recien debajo se suman dos o tres arcos largos
+        ra = np.random.default_rng(700 + L)
+        for k, an in enumerate((38, 26, 14, 3, -8, -19, -30, -42, -54, -66)):
+            a0 = np.radians(an + ra.normal(0, 2.5))
+            la = ra.uniform(0.009, 0.019) * (1.0 if -45 < an < 30 else 0.75)
+            r0 = ra.uniform(0.0015, 0.0045)
+            cu = np.radians(ra.uniform(4, 13)) * (1 if an < 5 else -1)                      # las de arriba curvan hacia arriba y las de abajo hacia abajo
+            pts = [(L * (0.0425 + (r0 + la * w_) * np.cos(a0 - cu * w_ * 2)), 1.7030 + (r0 + la * w_) * np.sin(a0 - cu * w_ * 2)) for w_ in (0, 0.33, 0.66, 1.0)]
+            linea(pts, ra.uniform(0.22, 0.50) * 1e-3 * q, ra.uniform(0.00042, 0.00062), 0.35, 0.12, sem=300 + k + 19 * L)
+        for k, (p_, h) in enumerate((([(0.0375, 1.6985), (0.0465, 1.6955), (0.0550, 1.6890), (0.0605, 1.6800)], 0.50), ([(0.0330, 1.6957), (0.0425, 1.6920), (0.0515, 1.6842), (0.0572, 1.6735)], 0.34),
+                                     ([(0.0290, 1.6925), (0.0385, 1.6885), (0.0475, 1.6800), (0.0525, 1.6690)], 0.20))):
+            linea([(L * u_, v_) for u_, v_ in p_], h * 1e-3 * q * g.uniform(0.7, 1.1), 0.00065 + 0.00008 * k, 0.45, 0.14, sem=340 + k + 9 * L)
+        for k, (dy, h) in enumerate(((0.0, 0.30), (-0.0022, 0.22), (-0.0043, 0.15))):                                                                                 # rayitas debajo del parpado de abajo
+            linea([(L * 0.0170, 1.6968 + dy), (L * 0.0245, 1.6925 + dy), (L * 0.0340, 1.6912 + dy), (L * 0.0430, 1.6940 + dy)], h * 1e-3 * q, 0.00050, 0.35, 0.12, sem=350 + k + L)
+        linea([(L * 0.0200, 1.6905), (L * 0.030, 1.6845), (L * 0.041, 1.6835), (L * 0.052, 1.6870)], 0.20e-3 * q, 0.0012, 0.4, 0.18, sem=322 + L)                      # bolsa blanda
+        linea([(L * 0.0175, 1.6695), (L * 0.0265, 1.6600), (L * 0.0335, 1.6470), (L * 0.0365, 1.6340)], 0.60e-3 * q, 0.0015, 0.05, 0.20, sem=328 + L)                    # de la nariz a la boca: mas hondo y angosto
+        linea([(L * 0.0385, 1.6480), (L * 0.0420, 1.6400), (L * 0.0425, 1.6310)], 0.30e-3 * q, 0.0009, 0.2, 0.15, sem=330 + L)                                          # segundo pliegue, al costado de la comisura
+    for k, (yy, h) in enumerate(((1.7335, 0.07), (1.7405, 0.10), (1.7480, 0.08))):
         linea([(-0.040, yy - 0.004), (-0.020, yy + 0.0002), (0.0, yy - 0.002), (0.020, yy + 0.0002), (0.040, yy - 0.004)], h * 1e-3, 0.0009, 0.6, sem=340 + k)
     Image.fromarray((np.clip(H / 4e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_sonrisa.png"))
     sys.exit()

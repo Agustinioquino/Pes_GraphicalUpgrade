@@ -15,14 +15,22 @@ import dientes as di
 # Landmarker) lee 478 puntos de la cara en su foto y en nuestro render sacado con la MISMA camara (toma risa_foto), y los pesos son los que llevan cada punto a donde cae en la foto
 # (minimos cuadrados con tope 0 a 1, boca atada izquierda = derecha). Quedo a 0.7 mm de media. A mano: la mandibula (el menton leido la abria de mas y dejaba un hueco negro entre los
 # dientes), los cachetes parejos entre los dos lados y las cejas 1 mm mas abajo (contra el parpado, no contra la frente)
-SONRISA = {"mouthSmile_L": 0.726, "mouthSmile_R": 0.720, "mouthUpperUp_L": 0.30, "mouthUpperUp_R": 0.32, "mouthShrugUpper": 0.673, "mouthLowerDown": 0.90, "jawOpen": 0.135,
-           "mouthStretch_L": 0.118, "mouthStretch_R": 0.093, "mouthDimple_L": 0.528, "mouthDimple_R": 0.540, "mouthFunnel": 0.012, "mouthRollUpper": 0.06,
-           "cheekSquint_L": 0.65, "cheekSquint_R": 0.60, "cheekRaiser": 0.20, "eyeSquint": 0.17, "noseSneer": 0.09,
-           "browInnerUp_L": 0.28, "browInnerUp_R": 0.28, "browOuterUp_L": 0.40, "browOuterUp_R": 0.39}
-DIENTES_Y = -0.0007                                                                         # la dentadura del ICT quedaba algo alta contra su foto (borde de los de arriba a 10 mm de la linea de las comisuras)
+# Prueba 2 (Agustin 25/12): "la mueca de la sonrisa es muy falsa como si estuviera fingiendo sonreir". La receta sacada solo de los puntos daba labio de arriba enrollado
+# (mouthShrugUpper 0.67) y labio de abajo tirado hacia abajo (mouthLowerDown 0.90): una mueca. La red lee en su foto mouthSmile 0.93, mouthUpperUp 0.54, mouthLowerDown 0.24,
+# jawOpen 0.17 y eyeSquint 0.67, y en ese render mouthUpperUp 0.25. Sonrisa de verdad (Duchenne): tira el cigomatico, el labio de arriba sube fino y estirado, y el musculo de
+# alrededor del ojo sube la mejilla y achina el ojo. Un lado sube un poco mas que el otro, como en la foto
+SONRISA = {"mouthSmile_L": 0.90, "mouthSmile_R": 0.84, "mouthUpperUp_L": 0.60, "mouthUpperUp_R": 0.55, "mouthShrugUpper": 0.12, "mouthRollUpper": 0.08, "mouthLowerDown_L": 0.78, "mouthLowerDown_R": 0.74, "jawOpen": 0.14,
+           "mouthStretch_L": 0.14, "mouthStretch_R": 0.10, "mouthDimple_L": 0.30, "mouthDimple_R": 0.26,
+           "cheekSquint_L": 0.88, "cheekSquint_R": 0.80, "cheekRaiser": 0.32, "eyeSquint_L": 0.40, "eyeSquint_R": 0.36, "noseSneer_L": 0.20, "noseSneer_R": 0.16,
+           "browInnerUp_L": 0.20, "browInnerUp_R": 0.20, "browOuterUp_L": 0.26, "browOuterUp_R": 0.24}
+DIENTES_Y = 0.0005                                                                          # la dentadura del ICT quedaba algo alta contra su foto (borde de los de arriba a 10 mm de la linea de las comisuras)
+ABAJO_SUBE = 0.0022                                                                         # prueba 3: en su foto los dientes de abajo asoman 3.5 mm por debajo del borde de los de arriba; los del ICT quedaban tapados por el labio de abajo
 ENCIA_SUBE = 0.0014                                                                         # en su foto el labio tapa la encia entera: no asoma ningun triangulo rosado entre los dientes de arriba
 # alto de la corona (lo que asoma de la encia), en mm, del tercer molar al incisivo central: arriba y abajo
 CORONA = [6.5, 7.0, 7.5, 8.0, 8.5, 10.0, 9.3, 10.6], [7.0, 7.0, 7.5, 8.0, 8.5, 10.5, 9.2, 8.8]
+# cuanto queda del largo y del ancho de cada corona (del tercer molar al incisivo central; arriba y abajo)
+DIENTE_LARGO = [1.0, 1.0, 1.0, 0.90, 0.88, 0.90, 0.84, 0.85], [1.0, 1.0, 1.0, 0.92, 0.90, 0.88, 0.86, 0.86]
+DIENTE_ANCHO = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.95], [1.0, 1.0, 1.0, 1.0, 0.96, 0.92, 0.88, 0.86]
 TONO = [0.40, 0.42, 0.46, 0.52, 0.56, 0.30, 0.66, 0.74]                                     # claro (1) u oscuro y amarillo (0): el colmillo es el mas amarillo, el central el mas claro
 
 
@@ -125,16 +133,45 @@ class Ict:
                 E = self.Z[n + "_E"]
                 fija = np.linalg.norm(E[self.mueve.index("jawOpen")], axis=1) < 1e-4          # la de arriba no se mueve con la mandibula
                 V[:, 1] += ENCIA_SUBE * fija * np.clip((V[:, 2] - 0.118) / 0.012, 0, 1)        # solo adelante, donde se ve
-                yield n, V, self.Z[n + "_F"], np.zeros((len(V), 2), np.float32)
+                # la lengua viene en la misma malla, baja y en sombra: no se veia ("la lengua no esta presente"). Se marca (va en el UV, para darle su color), se levanta y se
+                # adelanta hasta apoyar detras de los dientes de abajo, que es donde descansa al sonreir
+                R0 = self.Z[n + "_V"].astype(np.float64)
+                s_ = lambda q: np.clip(q, 0, 1) ** 2 * (3 - 2 * np.clip(q, 0, 1))  # noqa: E731
+                le = (~fija) * s_((R0[:, 1] - 1.6265) / 0.0060) * s_((0.0235 - np.abs(R0[:, 0])) / 0.0050) * s_((R0[:, 2] - 0.084) / 0.010) * s_((0.1525 - R0[:, 2]) / 0.0050)
+                V[:, 1] += ABAJO_SUBE * (~fija) * (1 - le)                                      # la encia de abajo sube con sus dientes; la lengua no
+                V[:, 1] += (0.0008 * (0.55 + 0.45 * np.cos(R0[:, 0] / 0.0235 * 1.3)) - 0.0016) * le   # lomo redondo; queda por debajo del borde de los dientes de abajo (mas alta los tapaba y llenaba la boca de rosa)
+                V[:, 2] += 0.0012 * le * s_((R0[:, 2] - 0.118) / 0.030)
+                V[:, 1] -= 0.0009 * le * np.exp(-((R0[:, 0] / 0.0030) ** 2))                    # surco del medio
+                yield n, V, self.Z[n + "_F"], np.stack([le, np.zeros(len(V))], 1).astype(np.float32)
                 continue
             i = int(n[1:])
             arriba, j = i < 16, (i % 16 if i % 16 < 8 else 15 - i % 16)
+            if not arriba:
+                V[:, 1] += ABAJO_SUBE
             c = V.mean(0)
             eje = np.linalg.svd(V - c, full_matrices=False)[2][0]
             eje = eje * (-1 if (eje[1] > 0) == arriba else 1)                                # hacia la punta: los de arriba miran para abajo
             h = (V - c) @ eje
-            u = np.clip(1 - (h.max() - h) / (CORONA[0 if arriba else 1][j] * 1e-3 * 0.96), 0, 1)
-            yield n, V, self.Z[n + "_F"], np.stack([u, np.full(len(V), TONO[j] + 0.06 * np.sin(i * 2.4))], 1).astype(np.float32)
+            largo = CORONA[0 if arriba else 1][j] * 1e-3 * 0.96
+            u = np.clip(1 - (h.max() - h) / largo, 0, 1)
+            # Prueba 2 (Agustin 25/12): "los dientes son menos largos", "los dientes de abajo parecen mas pequeños que la paleta de arriba", "se ven todos muy perfectos",
+            # "con el mismo largo". Cada pieza con lo suyo y sin espejo: corona mas corta (las de al lado de las paletas, mas), los de abajo mas angostos y juntos, y un poco de
+            # giro, de adelanto y de altura distinto en cada uno. Son decimas de milimetro: lo que tiene cualquier boca que no paso por ortodoncia
+            g = np.random.default_rng(4100 + i)
+            k = (DIENTE_LARGO[0][j] if arriba else DIENTE_LARGO[1][j]) + g.normal(0, 0.022)
+            cuello = h.max() - largo
+            V = V + eje * (np.where(h > cuello, (h - cuello) * (k - 1), 0.0))[:, None]
+            c = V.mean(0)
+            r = (V - c) - ((V - c) @ eje)[:, None] * eje                                       # lo que se aparta del eje del diente
+            an = DIENTE_ANCHO[0 if arriba else 1][j]
+            ga = np.radians(g.normal(0, 3.2) if j >= 4 else 0.0)                                # giro sobre su eje
+            V = V + r * (an - 1) + (np.cross(eje, r) * np.sin(ga) + r * (np.cos(ga) - 1)) * an
+            af = np.array([c[0], 0.0, c[2] - 0.105])                                            # hacia afuera del arco
+            af /= np.linalg.norm(af)
+            V = V + af * (g.normal(0, 0.00022) if j >= 4 else 0.0) + np.array([0, g.normal(0, 0.00016) if j >= 4 else 0.0, 0])
+            if not arriba and j >= 4:                                                           # los de abajo, mas angostos: se arriman al medio para no dejar huecos
+                V[:, 0] -= c[0] * (1 - 0.90)
+            yield n, V, self.Z[n + "_F"], np.stack([u, np.full(len(V), np.clip(TONO[j] + g.normal(0, 0.07), 0.05, 0.95))], 1).astype(np.float32)
 
 
 def _banda(B, R):

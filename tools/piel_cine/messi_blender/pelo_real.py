@@ -157,7 +157,7 @@ def cejas(V, F, N, X0, semilla=61):
     r0 = X0[:, 0].astype(np.float64)
     X_, R_, M_ = [], [], []
     sombra, uv = np.zeros(len(V), np.float32), np.zeros((len(V), 3), np.float32)
-    A0, A1 = 0.0095, 0.0560
+    A0, A1 = 0.0125, 0.0560          # prueba 3 (Agustin: "las cejas y el entrecejo se amplian mas en la vista real"): en su foto hay 26 mm entre las cabezas de las cejas, teniamos 22
     for s in (-1, 1):
         q = r0[r0[:, 0] * s > 0.008]
         co = np.polyfit(q[:, 0] * s, q[:, 1], 3, w=np.ones(len(q)))
@@ -167,18 +167,18 @@ def cejas(V, F, N, X0, semilla=61):
             y = np.polyval(co, np.clip(a, 0.012, fin))
             pe = np.polyval(np.polyder(co), fin)
             y = y + np.where(a > fin, (a - fin) * min(pe, -0.42), 0)
-            y = y - 0.0016 * np.exp(-(((a - 0.034) / 0.012) ** 2)) - 0.0008                       # en sus fotos es mas recta y va mas cerca del ojo que en el modelo
+            y = y - 0.0016 * np.exp(-(((a - 0.034) / 0.012) ** 2)) - 0.0002                       # en sus fotos es mas recta y va mas cerca del ojo que en el modelo
             return y
 
         def ancho(t):                                             # media altura de la ceja
-            return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0040, 0.0058, 0.0062, 0.0053, 0.0031, 0.0012))
+            return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0034, 0.0045, 0.0045, 0.0038, 0.0024, 0.0010))      # prueba 2 (25/12): salian como una banda gruesa de 12 mm; en su foto de cerca miden 8 a 9 en la cabeza y se afinan
 
         def lugar(P, s=s):
             a = P[:, 0] * s
             t = (a - A0) / (A1 - A0)
             e = (P[:, 1] - medio(a)) / ancho(t.clip(0, 1))
             ok = (P[:, 2] > 0.10) & (np.abs(P[:, 1] - medio(a)) < 0.02)
-            de = np.exp(-np.abs(e) ** 3.2 * 0.9) * np.clip((t + 0.05) / 0.16, 0, 1) * np.clip((1.05 - t) / 0.25, 0, 1) * ok
+            de = np.exp(-np.abs(e) ** 3.2 * 0.9) * np.clip((t + 0.05) / 0.16, 0, 1) * np.clip((1.05 - t) / 0.25, 0, 1) * ok * (e > -0.95)      # nada por debajo del borde: "hay cejas que salen del parpado superior"
             return t, e, de
 
         t, e, de = lugar(V)
@@ -188,7 +188,7 @@ def cejas(V, F, N, X0, semilla=61):
         c = V[F].mean(1)
         w = lugar(c)[2] * (np.abs(c[:, 0] * s - 0.033) < 0.030)
         w *= np.clip(1 + 0.45 * _ruido(c, g, (500, 900, 1500)), 0.35, 1.6)
-        for cuantos, l0, ra, me, sale in ((800, 0.0046, 2.7e-5, 0.57, 15), (620, 0.0076, 3.4e-5, 0.66, 20), (300, 0.0100, 4.1e-5, 0.74, 25)):
+        for cuantos, l0, ra, me, sale in ((300, 0.0044, 2.8e-5, 0.70, 14), (330, 0.0072, 3.6e-5, 0.78, 18), (150, 0.0094, 4.2e-5, 0.84, 22)):          # prueba 3 ("muy tupidas, y con un color que hace que no se distingan"): menos de la mitad de pelos (una ceja real tiene 300 a 500) y mas oscuros, para que se lea pelo por pelo sobre la piel
             P, n, _ = sembrar(V, F, N, w, cuantos, g)
             t, e, _ = lugar(P)
             gr = np.interp(t, (0, 0.12, 0.30, 0.55, 0.80, 1.0), (74, 58, 24, 8, -10, -24)) - e.clip(-1.2, 1.2) * np.interp(t, (0, 0.25, 0.6), (4, 20, 17)) + g.normal(0, 9, cuantos)
@@ -386,10 +386,13 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
     c0 = p[gi]
     n0 = np.array([piel(q)[1] for q in c0])
     ar, fr, si, de, nu = zonas(c0, n0)
-    raya = np.where(c0[:, 0] > (0.010 if CO else 0.030) + g.normal(0, 0.004, G), 1.0, -1.0)
+    # prueba 3 (25/12, 12 fotos de Agustin del partido despedida de Tevez: frente, perfil derecho, coronilla desde arriba, nuca y contraluz). La raya floja va de SU lado derecho:
+    # todo lo de arriba sale hacia atras y un poco hacia su izquierda, con 2 a 3 cm de alto sobre la frente; el costado derecho va derecho hacia atras; algunos mechones de adelante
+    # se sueltan y caen sobre la frente; los costados tapan la mitad de arriba de la oreja y la nuca llega al cuello. La raya al medio con dos alas de la prueba 2 no existe en las fotos
+    raya = np.where(c0[:, 0] > (-0.027 if CO else 0.030) + g.normal(0, 0.004, G), 1.0, -1.0)
     if CO:
-        L = (0.046 + 0.008 * de) * (1 - ar) + ar * (0.078 + 0.014 * fr)
-        L = L * (1 - nu) + nu * np.interp(c0[:, 1], (1.640, 1.690), (0.028, 0.050))
+        L = (0.050 + 0.010 * de) * (1 - ar) + ar * (0.068 + 0.012 * fr)
+        L = L * (1 - nu) + nu * np.interp(c0[:, 1], (1.640, 1.690), (0.045, 0.070))
         L = L * (1 - 0.22 * si * s_((1.752 - c0[:, 1]) / 0.030))
     else:
         L = (0.030 + 0.008 * de) * (1 - ar) + ar * (0.056 + 0.006 * fr)
@@ -405,18 +408,27 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
     cM = c0[gm_.choice(G, NM, replace=False)]
     kM = _kd(cM)
     mech = np.array([kM.find(q)[1] for q in c0])
-    az = (gm_.normal(0, 0.18 if CO else 0.30, NM)[mech] * (0.50 + 0.50 * ar) + g.normal(0, 0.05, G)) * suelto
-    le = (gm_.normal(0, 0.06 if CO else 0.12, NM)[mech] * (0.40 + 0.60 * ar) + g.normal(0, 0.03 if CO else 0.05, G)) * suelto      # con 0.17 algunos mechones quedaban parados como puas
+    az = (gm_.normal(0, 0.27 if CO else 0.30, NM)[mech] * (0.50 + 0.50 * ar) + g.normal(0, 0.05, G)) * suelto
+    le = (gm_.normal(0, 0.10 if CO else 0.12, NM)[mech] * (0.40 + 0.60 * ar) + g.normal(0, 0.03 if CO else 0.05, G)) * suelto      # con 0.17 algunos mechones quedaban parados como puas
     on_ = gm_.uniform(0, 6.28, NM)[mech] + g.normal(0, 0.35, G)
     L *= np.exp(gm_.normal(0, 0.08 if CO else 0.10, NM))[mech]
+    # mechones de adelante que se sueltan y caen sobre la frente (en todas sus fotos de diciembre hay tres o cuatro, mas con el pelo humedo)
+    frM, nM_ = zonas(cM, np.array([piel(q)[1] for q in cM]))[1], gm_.random(NM)
+    caeM = CO & (frM > 0.70) & (cM[:, 0] > -0.036) & (cM[:, 0] < 0.022) & (nM_ < 0.62)
+    cae = caeM[mech] & (fr > 0.55)
+    print("melena: guias", G, "mechones que caen en la frente", int(caeM.sum()), "guias", int(cae.sum()))
+    L = np.where(cae, gm_.uniform(0.044, 0.064, NM)[mech] * np.exp(g.normal(0, 0.05, G)), L)
+    cae_x = gm_.normal(0.10, 0.22, NM)[mech]
     capa = g.random(G)                                                                       # 0 = pegado a la cabeza, 1 = la capa de afuera
     Q = np.zeros((G, K, 3))
     for i in range(G):
         c = c0[i].copy()
         a_, f_, t_, d_, w_ = ar[i], fr[i], si[i], de[i], nu[i]
         if CO:                # desde la raya, de costado y un poco hacia atras; los costados, hacia abajo y atras
-            arriba = np.array([0.95 * raya[i] + az[i], -0.12, -0.42 + az[i] * 0.4])
-            lado = np.array([0.0, -0.80 - 0.10 * d_, -0.58 + 0.30 * d_ + az[i] * 0.4])
+            # prueba 2: con el pelo saliendo de costado quedaban una raya al medio y dos alas rectas ("corte de los 2000"). En sus fotos va hacia atras y solo un poco al costado:
+            # el lado grande (su derecha) cruza la cabeza en diagonal, el lado chico se va derecho hacia atras
+            arriba = np.array([0.36 + az[i], -0.05, -0.84 + az[i] * 0.4]) if raya[i] > 0 else np.array([-0.26 + az[i], -0.12, -0.90 + az[i] * 0.4])
+            lado = np.array([0.0, -0.80 - 0.12 * d_, -0.58 + 0.30 * d_ + az[i] * 0.4])                # los costados caen: tapan la mitad de arriba de la oreja y recien ahi van hacia atras
         else:
             arriba = np.array([0.74 * raya[i] * (1 - 0.15 * f_) + az[i], 0.0, -0.80 + az[i] * 0.4])
             lado = np.array([0.0, -0.30 - 0.55 * d_ - 0.25 * (1 - t_) * (1 - d_), -0.95 + 0.62 * d_ + az[i] * 0.4])
@@ -425,14 +437,18 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
         base = _n(base * (1 - pa[i]) + np.array([0.0, -1.0, -0.30]) * pa[i])
         alza = (0.78 + 0.34 * f_) * a_ + (0.38 + 0.10 * d_) * (1 - a_) + le[i]                # arriba sale parado (45 a 65 grados) y recien despues se acuesta: en las fotos el copete levanta 2.5 a 3 cm
         if CO:                # sale casi acostado; adelante levanta 1.5 a 2 cm antes de caer (el lomo de cada cortina)
-            alza = (0.30 + 0.38 * f_) * a_ + 0.16 * (1 - a_) + le[i]
+            alza = (0.50 + 0.42 * f_) * a_ + 0.18 * (1 - a_) + le[i]
+            if cae[i]:
+                base, alza = _n(np.array([cae_x[i], -0.50, 0.85])), 0.62 + le[i]
         alza = alza * (1 - 0.45 * pa[i])
         for k in range(K):
             v = u[k]
             a, n = piel(c)
             h = (c - a) @ n
             if CO:
-                piso = 0.0003 + (0.0015 + 0.0024 * (1 - a_) + (0.0060 + 0.0085 * f_) * a_) * vol * capa[i] * np.sin(np.pi * min(v * 0.9 + 0.02, 0.62))
+                piso = 0.0003 + (0.0015 + 0.0105 * (1 - a_) * (1 - w_) + (0.0085 + 0.0125 * f_) * a_) * vol * capa[i] * np.sin(np.pi * min(v * 0.9 + 0.02, 0.62))
+                if cae[i]:
+                    piso = 0.0004 + 0.0045 * capa[i] * np.sin(np.pi * min(v * 1.2, 1.0))
             else:
                 piso = 0.0003 + (0.0020 + 0.0055 * (1 - a_) + (0.0125 + 0.0100 * f_) * a_) * vol * capa[i] * np.sin(np.pi * min(v * 0.9 + 0.02, 0.62))
             if k and h < piso:
@@ -441,10 +457,10 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
             t = base.copy()
             cos_ = abs(c[0]) > 0.060 and a_ > 0.5                                            # lo de arriba que llega al costado dobla para atras y abajo
             if CO:
-                if abs(c[0]) > 0.050 and a_ > 0.5:                                           # al llegar al costado cae derecho, apenas hacia atras
-                    t = _n(t * 0.30 + np.array([0, -0.90, -0.34]))
-                if f_ > 0.2 and v < 0.32:                                                    # adelante primero sube y va hacia atras, y recien despues se abre al costado
-                    t = _n(t + np.array([0.0, 0.50, -0.70]) * f_ * (1 - v / 0.32))
+                if abs(c[0]) > 0.056 and a_ > 0.5:                                           # al llegar al costado cae hacia atras y abajo, por encima de la oreja
+                    t = _n(t * 0.40 + np.array([0, -0.62, -0.66]))
+                if f_ > 0.2 and v < 0.36 and not cae[i]:                                     # adelante primero sube y va hacia atras: el nacimiento queda a la vista
+                    t = _n(t + np.array([0.0, 0.50, -0.55]) * f_ * (1 - v / 0.36))
             else:
                 if cos_:
                     t = _n(t * 0.45 + np.array([0, -0.55, -0.70]))
@@ -454,7 +470,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
             sube = alza * (1 - (1.42 + 0.02 * a_ - 0.10 * a_ * f_) * v ** 0.85) + 0.42 * w_ * max(v - 0.55, 0)
             if CO:
                 sube += 0.60 * max(v - 0.80, 0) / 0.20 * (1 - w_)                            # la punta se abre hacia afuera
-            d = t * np.cos(sube) + n * np.sin(sube) + np.array([0, (-0.34 * v - 0.26 * a_ * v * v) if CO else (-0.16 * v - 0.22 * a_ * v * v), 0])      # el peso: la punta de los de arriba cae
+            d = t * np.cos(sube) + n * np.sin(sube) + np.array([0, ((-0.95 * v) if cae[i] else (-0.30 * v - 0.24 * a_ * v * v)) if CO else (-0.16 * v - 0.22 * a_ * v * v), 0])      # el peso: la punta de los de arriba cae
             d = d + np.cross(n, t) * 0.13 * np.sin(on_[i] + 4.2 * v)                          # onda floja, igual para todo el mechon
             c = c + _n(d) * L[i] / (K - 1)
     kg = _kd(c0)
@@ -462,7 +478,8 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
     j = np.array([[x[1] for x in q] for q in v])
     w = 1 / (np.array([[x[2] for x in q] for q in v]) + 0.0014) ** 2
     w = w * np.where(raya[j] * raya[j[:, :1]] * ar[j[:, :1]] < -0.5, 0.02, 1.0)              # no mezcla los dos lados de la raya
-    w = w * np.where(mech[j] != mech[j[:, :1]], 0.22, 1.0)                                    # ni dos mechones grandes: el borde entre ellos queda marcado
+    w = w * np.where(mech[j] != mech[j[:, :1]], 0.07 if CO else 0.22, 1.0)                    # ni dos mechones grandes: el borde entre ellos queda marcado (Agustin 25/12: "suelen ser mas mechones")
+    w = w * np.where(cae[j] != cae[j[:, :1]], 0.0, 1.0)                                       # un pelo que va hacia atras no copia al mechon que cae en la frente
     w[:, 0] *= 1.8
     w /= w.sum(1, keepdims=True)
     of = ((Q - Q[:, :1])[j] * w[..., None, None]).sum(1)
@@ -491,20 +508,20 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0, estilo="cortina"):
     on = g.normal(0, 1, (len(p), 3))
     f1, f2 = g.uniform(1.5, 4.0, len(p)), g.uniform(0, 6.28, len(p))
     on = (np.sin(f1[:, None] * u[None] * 2 + f2[:, None]) - np.sin(f2)[:, None])[..., None] * on[:, None] * 0.00042
-    su = g.random(len(p)) < (0.008 if CO else 0.026) * (0.35 + ar)                                               # sueltos: los que se prenden a contraluz arriba de la cabeza
-    esc = np.where(su, esc * g.uniform(1.0, 1.35, len(p)), esc)
+    su = g.random(len(p)) < (0.022 if CO else 0.026) * (0.35 + ar)                                               # sueltos: los que se prenden a contraluz arriba de la cabeza
+    esc = np.where(su, esc * (g.uniform(0.45, 0.95, len(p)) if CO else g.uniform(1.0, 1.35, len(p))), esc)        # en cortina, cortos: el halo fino del contorno, no pelos largos al aire
     Y = p[:, None] + of * esc[:, None, None] + on
-    Y = Y + (n * (g.normal(0, 0.0006, len(p)) + su * np.abs(g.normal(0.010, 0.006, len(p))))[:, None])[:, None] * u[None, :, None] ** 1.3
+    Y = Y + (n * (g.normal(0, 0.0006, len(p)) + su * np.abs(g.normal(0.006 if CO else 0.010, 0.004 if CO else 0.006, len(p))))[:, None])[:, None] * u[None, :, None] ** 1.3
     Y = cl.mojar(Y.astype(np.float32), len(p) // 9, 0.50, semilla + 1)
     ce = np.stack([np.bincount(jm, Y[:, k_, e_], len(cm)) for e_ in range(3) for k_ in range(K)], 1).reshape(len(cm), 3, K).transpose(0, 2, 1) / np.maximum(np.bincount(jm, minlength=len(cm)), 1)[:, None, None]
-    ju = u[None, :, None] ** 1.5 * np.where(su, 0.0, g.uniform(0.42, 0.78, len(p)))[:, None, None]          # la punta de cada mechon se junta
+    ju = u[None, :, None] ** 1.5 * np.where(su, 0.0, g.uniform(0.58, 0.93, len(p)) if CO else g.uniform(0.42, 0.78, len(p)))[:, None, None]          # la punta de cada mechon se junta
     Y = (Y + (ce[jm] + (Y - Y.mean(1, keepdims=True)) * 0.25 + (Y.mean(1, keepdims=True) - ce[jm].mean(1, keepdims=True)) * 0.30 - Y) * ju).astype(np.float32)
     R = np.clip(np.exp(g.normal(np.log(3.6e-5), 0.16, len(p))), 2.2e-5, 5.0e-5) * (0.60 + 0.40 * borde)     # 72 micras de ancho; adelante, mas finos
     M = 0.72 + g.uniform(-0.06, 0.06, len(cm))[jm] + g.normal(0, 0.05, len(p))
     M = np.where(g.random(len(p)) < 0.012 * (1.4 - ar), 0.15, M)                             # alguna cana en los costados
     ro = 0.5 + 0.5 * np.clip(_ruido(p, g, (170, 330, 620)), -1, 1)
-    ent = np.exp(-(((np.abs(p[:, 0]) - 0.043) / 0.012) ** 2))
-    fuera = alto < (0.0055 * ro + 0.0125 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))
+    ent = np.exp(-(((np.abs(p[:, 0]) - 0.045) / (0.014 if CO else 0.012)) ** 2))
+    fuera = alto < (0.0055 * ro + (0.0170 if CO else 0.0125) * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))          # entradas: Agustin 25/12 "no se respetan las entradas"; en sus fotos suben 2 cm a cada lado
     fuera |= ad & (g.random(len(p)) > np.interp(alto, (0.0, 0.003, 0.009), (0.35, 0.70, 1.0)))      # la frente se va poblando en un centimetro: de golpe parecia una vincha
     # pelitos nuevos delante de la linea del pelo
     fb = np.flatnonzero(ad & (alto + 0.0085 * ola < 0.0035) & (np.abs(p[:, 0]) < 0.062))
