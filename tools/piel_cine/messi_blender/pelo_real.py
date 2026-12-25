@@ -68,7 +68,7 @@ def barba(V, F, N, X0, por_cm2=135.0, largo=1.0, semilla=31):
         ax_ = abs(p[0])
         labio_ = 1.6336 + 0.0062 * np.sqrt(max(1 - (ax_ / 0.0275) ** 2, 0))                      # borde de arriba del labio
         if ax_ < 0.036 and labio_ < p[1] < 1.660:                 # bigote cerrado tambien en el medio: el modelo lo traia ralo debajo de la nariz
-            x = max(x, 1.45 * min((p[1] - labio_) / 0.0012, 1) * float(np.clip((1.6600 - ax_ * 0.18 - p[1]) / 0.0050, 0, 1)))
+            x = max(x, 1.05 * min((p[1] - labio_) / 0.0012, 1) * float(np.clip((1.6600 - ax_ * 0.18 - p[1]) / 0.0050, 0, 1)))
         x = max(x, 0.62 * np.exp(-(((ax_ - 0.0355) / 0.0060) ** 2)) * float(np.clip((1.650 - p[1]) / 0.008, 0, 1)) * float(np.clip((p[1] - 1.596) / 0.008, 0, 1)) * (p[2] > 0.115))      # puente del bigote a la barba
         if ax_ > 0.036 and p[1] > 1.632:                          # en sus fotos de 2023 a 2025 la mejilla de adelante esta limpia: la barba baja de la patilla a la comisura y arriba se deshace en pelitos
             x *= 1 - 0.94 * float(np.clip((p[1] - (1.6340 + (ax_ - 0.040) * 1.35)) / 0.011, 0, 1)) * float(np.clip((0.071 - ax_) / 0.006, 0, 1))
@@ -157,28 +157,29 @@ def cejas(V, F, N, X0, semilla=61):
     r0 = X0[:, 0].astype(np.float64)
     X_, R_, M_ = [], [], []
     sombra, uv = np.zeros(len(V), np.float32), np.zeros((len(V), 3), np.float32)
-    A0, A1 = 0.0115, 0.0560          # prueba 3 (Agustin: "las cejas y el entrecejo se amplian mas en la vista real"): en su foto hay 26 mm entre las cabezas de las cejas, teniamos 22
+    A0, A1 = 0.0080, 0.0560          # prueba 4, medido en pixeles sobre su neutra a la misma escala: entre las cabezas hay 15 mm (teniamos 31 a la vista) y la ceja mide 9 mm de alto en la cabeza
+    # antes:         # prueba 3 (Agustin: "las cejas y el entrecejo se amplian mas en la vista real"): en su foto hay 26 mm entre las cabezas de las cejas, teniamos 22
     for s in (-1, 1):
         q = r0[r0[:, 0] * s > 0.008]
         co = np.polyfit(q[:, 0] * s, q[:, 1], 3, w=np.ones(len(q)))
         fin = 0.0495
 
         def medio(a, co=co):
-            y = np.polyval(co, np.clip(a, 0.012, fin))
+            y = np.polyval(co, np.clip(a, 0.0125, fin)) - 0.0010 * np.clip((0.0125 - a) / 0.0045, 0, 1)          # la cabeza nueva baja apenas, como en su referencia
             pe = np.polyval(np.polyder(co), fin)
             y = y + np.where(a > fin, (a - fin) * min(pe, -0.42), 0)
             y = y - 0.0008 - 0.0007 * np.exp(-(((a - 0.034) / 0.012) ** 2))                       # mas recta que en el modelo; prueba 4: ya no se acerca al ojo (bajaba 1.8 mm y en su referencia seria va 4 mm mas arriba)
             return y
 
         def ancho(t):                                             # media altura de la ceja
-            return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0034, 0.0044, 0.0043, 0.0036, 0.0023, 0.0010))      # prueba 2 (25/12): salian como una banda gruesa de 12 mm; en su foto de cerca miden 8 a 9 en la cabeza y se afinan
+            return np.interp(t, (0, 0.10, 0.30, 0.60, 0.85, 1.0), (0.0042, 0.0050, 0.0047, 0.0039, 0.0026, 0.0012))      # prueba 2 (25/12): salian como una banda gruesa de 12 mm; en su foto de cerca miden 8 a 9 en la cabeza y se afinan
 
         def lugar(P, s=s):
             a = P[:, 0] * s
             t = (a - A0) / (A1 - A0)
             e = (P[:, 1] - medio(a)) / ancho(t.clip(0, 1))
             ok = (P[:, 2] > 0.10) & (np.abs(P[:, 1] - medio(a)) < 0.02)
-            de = np.exp(-np.abs(e) ** 3.2 * 0.9) * np.clip((t + 0.05) / 0.16, 0, 1) * np.clip((1.05 - t) / 0.25, 0, 1) * ok * (e > -0.95)      # nada por debajo del borde: "hay cejas que salen del parpado superior"
+            de = np.exp(-np.abs(e) ** 3.2 * 0.9) * np.clip((t + 0.04) / 0.11, 0, 1) * np.clip((1.05 - t) / 0.25, 0, 1) * ok * (e > -0.95)      # nada por debajo del borde: "hay cejas que salen del parpado superior"
             return t, e, de
 
         t, e, de = lugar(V)
@@ -188,7 +189,7 @@ def cejas(V, F, N, X0, semilla=61):
         c = V[F].mean(1)
         w = lugar(c)[2] * (np.abs(c[:, 0] * s - 0.033) < 0.030)
         w *= np.clip(1 + 0.45 * _ruido(c, g, (500, 900, 1500)), 0.35, 1.6)
-        for cuantos, l0, ra, me, sale in ((170, 0.0044, 2.8e-5, 0.78, 14), (190, 0.0070, 3.4e-5, 0.82, 18), (85, 0.0092, 3.9e-5, 0.86, 22)):          # prueba 3 ("muy tupidas, y con un color que hace que no se distingan"): menos de la mitad de pelos (una ceja real tiene 300 a 500) y mas oscuros, para que se lea pelo por pelo sobre la piel
+        for cuantos, l0, ra, me, sale in ((300, 0.0046, 3.2e-5, 0.84, 14), (320, 0.0072, 3.8e-5, 0.88, 18), (130, 0.0094, 4.3e-5, 0.90, 22)):          # prueba 3 ("muy tupidas, y con un color que hace que no se distingan"): menos de la mitad de pelos (una ceja real tiene 300 a 500) y mas oscuros, para que se lea pelo por pelo sobre la piel
             P, n, _ = sembrar(V, F, N, w, cuantos, g)
             t, e, _ = lugar(P)
             gr = np.interp(t, (0, 0.12, 0.30, 0.55, 0.80, 1.0), (74, 58, 24, 8, -10, -24)) - e.clip(-1.2, 1.2) * np.interp(t, (0, 0.25, 0.6), (4, 20, 17)) + g.normal(0, 9, cuantos)

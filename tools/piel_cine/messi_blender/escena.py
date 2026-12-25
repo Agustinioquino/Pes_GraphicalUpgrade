@@ -62,11 +62,14 @@ TOMAS = {
     "estudio": dict(mira=(0.010, 1.668, 0.055), giro=-34, alto=-7, ancho=0.335, sol=(0, 45), fuerza=0.0, expo=0.55, wb=6500, forma=1.09, look="AgX - Medium High Contrast", sat=0.80, estudio=((14, 36, 1.5, 0.70, 26.0), (-128, 26, 1.5, 0.35, 4.5), (140, 22, 1.5, 0.35, 3.0), (-62, 8, 2.2, 1.6, 9.0))),
     # prueba 4 (Agustin 25/12: "por que estas comparando con fotos con expresion, no podes captar la expresion neutra"): cara seria de frente y de perfil con luz blanda de estudio,
     # el mismo encuadre que su referencia de expresion normal, para medir ojos, cejas, boca y barba sin gesto
-    "neutra": dict(dist=1.5, mira=(0.0, 1.668, 0.10), giro=0, alto=0, ancho=0.30, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.13, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 20, 1.5, 1.4, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
-    "neutra_ojos": dict(dist=1.5, mira=(0.0, 1.703, 0.14), giro=0, alto=0, ancho=0.150, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=0.5625, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 20, 1.5, 1.4, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
-    "neutra_perfil": dict(dist=1.5, mira=(0.0, 1.668, 0.02), giro=90, alto=0, ancho=0.36, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.13, look="AgX - Medium High Contrast", sat=0.85, estudio=((82, 20, 1.5, 1.4, 30.0), (160, 6, 2.0, 1.6, 9.0), (10, 6, 2.0, 1.6, 9.0))),          # su lado izquierdo, como la referencia
-    "neutra_atras": dict(dist=1.5, mira=(0.0, 1.690, 0.0), giro=180, alto=0, ancho=0.34, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.33, look="AgX - Medium High Contrast", sat=0.85, estudio=((172, 20, 1.5, 1.4, 30.0), (110, 6, 2.0, 1.6, 9.0), (-110, 6, 2.0, 1.6, 9.0))),
-    "neutra_3q": dict(dist=1.5, mira=(0.0, 1.676, 0.06), giro=-32, alto=0, ancho=0.36, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=0.5625, look="AgX - Medium High Contrast", sat=0.85, estudio=((-48, 20, 1.5, 1.4, 30.0), (30, 6, 2.0, 1.6, 9.0), (-115, 6, 2.0, 1.6, 9.0))),          # su lado derecho, como su referencia de tres cuartos
+    "neutra": dict(dist=1.5, mira=(0.0, 1.668, 0.10), giro=0, alto=0, ancho=0.30, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.13, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 27, 1.5, 0.85, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
+    # prueba de forma (Agustin 25/12 06:05: "no me gusta para nada"): la MISMA camara que su neutra de frente, resuelta con medir_foto.py camara (error medio 0.5 mm en 47 puntos firmes),
+    # para poner la cara en gris (arcilla=1 pelo=0) encima de su imagen y juzgar solo la forma. El cuadro es el de su imagen: 1340 x 1512
+    "forma_frente": dict(dist=1.5, mira=(-0.0001, 1.6841, 0.1636), giro=0.71, alto=0.41, rol=1.30, ancho=0.2745, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1512 / 1340, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 27, 1.5, 0.85, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
+    "neutra_ojos": dict(dist=1.5, mira=(0.0, 1.703, 0.14), giro=0, alto=0, ancho=0.150, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=0.5625, look="AgX - Medium High Contrast", sat=0.85, estudio=((8, 27, 1.5, 0.85, 30.0), (-72, 6, 2.0, 1.6, 9.0), (72, 6, 2.0, 1.6, 9.0))),
+    "neutra_perfil": dict(dist=1.5, mira=(0.0, 1.668, 0.02), giro=90, alto=0, ancho=0.36, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.13, look="AgX - Medium High Contrast", sat=0.85, estudio=((82, 27, 1.5, 0.85, 30.0), (160, 6, 2.0, 1.6, 9.0), (10, 6, 2.0, 1.6, 9.0))),          # su lado izquierdo, como la referencia
+    "neutra_atras": dict(dist=1.5, mira=(0.0, 1.690, 0.0), giro=180, alto=0, ancho=0.34, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=1.33, look="AgX - Medium High Contrast", sat=0.85, estudio=((172, 27, 1.5, 0.85, 30.0), (110, 6, 2.0, 1.6, 9.0), (-110, 6, 2.0, 1.6, 9.0))),
+    "neutra_3q": dict(dist=1.5, mira=(0.0, 1.676, 0.06), giro=-32, alto=0, ancho=0.36, sol=(0, 45), fuerza=0.0, expo=0.85, tostado=1.3, wb=6500, forma=0.5625, look="AgX - Medium High Contrast", sat=0.85, estudio=((-48, 27, 1.5, 0.85, 30.0), (30, 6, 2.0, 1.6, 9.0), (-115, 6, 2.0, 1.6, 9.0))),          # su lado derecho, como su referencia de tres cuartos
     # mismo angulo que las fotos de sus ultimos partidos: tres cuartos desde su izquierda y desde su derecha
     "miami": dict(mira=(0.0, 1.706, 0.050), giro=48, alto=-6, ancho=0.50, sol=(-6, 46), expo=1.1, luz="orlando_stadium"),
     "miami_der": dict(mira=(0.0, 1.706, 0.050), giro=-44, alto=-1, ancho=0.50, sol=(-70, 46), expo=1.1, luz="orlando_stadium"),
@@ -89,12 +92,16 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     v0 = Z["piel_V"]
     v1 = gc.boca_sana(v0, Z["piel_F"])
     CENO = A.get("cara") == "ceno"
+    # prueba 4 (Agustin 25/12, sus imagenes "anger" de frente y perfil): cara=enojo = enojo contenido con la boca CERRADA. Medido contra su neutra en distancias entre pupilas:
+    # la ceja baja 3 mm en la cabeza y en el medio y 1.7 en la cola, la abertura del ojo no cambia (mirada fija), la boca se angosta 2 mm y las comisuras bajan medio milimetro.
+    # boca=enojo (dientes apretados) queda como estaba: el dijo que esa no es propia de Messi
+    ENOJO2 = A.get("cara") == "enojo"
     gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 0.5) if A.get("boca") else 0.0)))          # prueba 4: la cara seria ya no entrecierra los ojos (era 0.30 en todas las tomas)
     gc.CEJA = f("ceja_risa", -6.0) if A.get("boca") and A.get("boca") != "enojo" else 1.0
     gc.ARRIBA = f("parpado_arriba", 1.0) if A.get("boca") and A.get("boca") != "enojo" else 1.0      # 1 = como venia. Los puntos de MediaPipe pedian abrirlo 1 mm, pero en la prueba 2 el ojo quedaba redondo y abierto: en su foto el parpado de arriba tapa el borde del iris
     gc.ABAJO = f("parpado_abajo", 12.5) if A.get("boca") and A.get("boca") != "enojo" else 1.0      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
-    CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.0)))          # prueba 4: sin ceno de sol en la cara seria (era 0.36: cejas 1 a 2 mm mas abajo y ojos chicos en TODAS las tomas)
+    CE = f("ceno", 1.05 if ENOJO else 1.15 if ENOJO2 else (1.20 if CENO else (0.16 if A.get("boca") else 0.0)))          # prueba 4: sin ceno de sol en la cara seria (era 0.36: cejas 1 a 2 mm mas abajo y ojos chicos en TODAS las tomas)
     if ENOJO:                                 # mira a la camara, cuello tenso
         for k_, x_ in (("mira_x", "13"), ("mira_y", "-1"), ("cuello", "1.25"), ("abre", "0"), ("risa", "0")):
             A.setdefault(k_, x_)
@@ -105,7 +112,13 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     gc.OJO_ABRE, gc.OJO_ANCHO = (f("ojo_abre_arriba", 0.015), f("ojo_abre_abajo", 0.030)), f("ojo_ancho", 0.06)
     SERIA = 0.0 if A.get("boca") else 1.0          # la boca de la sonrisa se arma aparte (parche escaneado, medido en su foto): la forma de la boca cerrada no se le suma
     gc.NARIZ = f("nariz_forma", 1.0)
-    gc.COMISURA_SUBE, gc.BOCA_ANGOSTA, gc.LABIO = SERIA * f("comisura_sube", 0.0008), SERIA * f("boca_angosta", 0.0045), SERIA * f("labio_forma", 1.0)
+    gc.CEJA_MEDIO = 1.5 if ENOJO2 else 1.0
+    # esquina de adentro del ojo mas cerca de la nariz (gesto_cuello.LAGRIMAL): medida en gris contra su neutra, pero la primera prueba (25/12) dejo la caruncula como un bloque rosado
+    # con borde duro. Queda APAGADA (esquina_ojo=0) hasta revisarla de cerca; esquina_ojo=1 la prende entera
+    ESQ = f("esquina_ojo", 0.0)
+    gc.LAGRIMAL, gc.LAGRIMAL_ABRE = (0.0028 * ESQ, 0.0014 * ESQ), (0.045 * ESQ, 0.125 * ESQ)
+    gc.BOCA_SUBE = SERIA * f("boca_sube", 0.0012)
+    gc.COMISURA_SUBE, gc.BOCA_ANGOSTA, gc.LABIO = SERIA * f("comisura_sube", 0.0006 if ENOJO2 else 0.0014), SERIA * f("boca_angosta", 0.0035 if ENOJO2 else 0.0025), SERIA * f("labio_forma", 1.0)
     FORMA = (lambda P: gc.forma(P) * f("forma", 1.0)) if f("forma", 1.0) else (lambda P: 0.0)          # prueba 4: forma de la cara seria (cejas, entrecejo, comisuras, labios); forma=0 = la malla de antes
     v1 = v1 + FORMA(v1)
     V_NEUTRA = v1 + gc.campo(v1, f("cuello", 0.55), 0.0, 0.0)          # cara sin gesto, para la vista de tension
@@ -468,7 +481,7 @@ def piel():
             m2.inputs[7].default_value = co_
             ult = m2.outputs[2]
         # textura debajo de las hebras: sombra de la raiz y pelitos pintados. Barba: puntos y rayitas hacia abajo; ceja: rayitas en el sentido del pelo
-        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.38)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.07))):
+        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.34, 0.33, 0.33, 1), f("sombra_barba", 0.46)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.30, 0.34, 0.36, 1), f("sombra_ceja", 0.42))):
             v_ = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")
             L(_atributo(t, uv_n).outputs["Vector"] if uv_n else tm.outputs["Object"], v_.inputs[0])
             v_.inputs[1].default_value = esc_
@@ -498,8 +511,8 @@ def piel():
         m2.inputs[7].default_value = (0.62, 0.44, 0.35, 1)
         ult = m2.outputs[2]
     # zonas de color de cualquier cara (Jimenez 2010): sangre en nariz, pomulos y parpados; amarilla en la frente
-    for at_n, co_, fu_ in (("zona_roja", (1.0, 0.80, 0.78, 1), f("zona_roja", 0.60)), ("zona_amarilla", (1.0, 0.88, 0.80, 1), f("zona_amarilla", 0.90)),          # prueba 4: su frente es mas roja y calida que la nuestra (R/G 1.74 contra 1.49): la zona de la frente deja de ser amarilla
-                           ("ojera", (1.02, 1.34, 1.50, 1), f("ojera", 0.6))):          # prueba 4: en su referencia la piel bajo el ojo es mas clara y gris violacea (R/G 1.42 contra 1.75 de la mejilla); la teniamos roja y oscura
+    for at_n, co_, fu_ in (("zona_roja", (1.0, 0.80, 0.78, 1), f("zona_roja", 0.60)), ("zona_amarilla", (1.08, 0.84, 0.68, 1), f("zona_amarilla", 0.90)),          # prueba 4: su frente es mas roja y calida que la nuestra (R/G 1.74 contra 1.49): la zona de la frente deja de ser amarilla
+                           ("ojera", (1.02, 1.34, 1.50, 1), f("ojera", 0.95))):          # prueba 4: en su referencia la piel bajo el ojo es mas clara y gris violacea (R/G 1.42 contra 1.75 de la mejilla); la teniamos roja y oscura
         m2 = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
         L(cuenta(t, "MULTIPLY", _atributo(t, at_n).outputs["Fac"], fu_), m2.inputs[0])
         L(ult, m2.inputs[6])
@@ -549,7 +562,7 @@ def piel():
     lc_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
     L(cuenta(t, "MULTIPLY", _atributo(t, "lab_labio").outputs["Fac"], f("labio_claro", 1.0)), lc_.inputs[0])
     L(ult, lc_.inputs[6])
-    lc_.inputs[7].default_value = (1.10, 1.30, 1.26, 1)
+    lc_.inputs[7].default_value = (1.34, 1.50, 1.40, 1)
     ult = lc_.outputs[2]
     L(ult, br_.inputs[6])
     br_.name = "piel_tostado"                                  # el color se pone por toma, mas abajo: la mezcla no pasa de 1, asi que mas tostado = el color a esa potencia
@@ -561,6 +574,13 @@ def piel():
     # recorrido medio de la luz en piel clara (Jensen 2001, piel 1): rojo 3.67 mm, verde 1.37, azul 0.68. Por 1.6 = ~6 mm en rojo (con 2.2 la oreja a contraluz queda naranja):
     # con 1 casi no se distinguia de no tener SSS (medido en la prueba 2: 1.4 % de los pixeles cambia mas de 2 %)
     poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.00367 * f("sss", 1.0), Subsurface_IOR=1.4, Subsurface_Anisotropy=0.8, IOR=1.4)
+    # prueba 4: la piel entre los pelos de la ceja y de la barba queda en sombra y solo le llega la luz roja que viaja por dentro: la ceja media R/G 2.8 contra 1.9 de su referencia aun
+    # con pelo oscuro y neutro. Donde nace pelo la piel esta llena de raices que frenan esa luz: ahi el recorrido baja a un quinto
+    se_ = nodo(t, "ShaderNodeValue")
+    se_.name = "sss_escala"
+    se_.outputs[0].default_value = 0.00367 * f("sss", 1.0)
+    L(cuenta(t, "MULTIPLY", se_.outputs[0], cuenta(t, "MULTIPLY_ADD", cuenta(t, "MAXIMUM", _atributo(t, "sombra_ceja").outputs["Fac"], cuenta(t, "MULTIPLY", _atributo(t, "sombra_barba").outputs["Fac"], 0.75)),
+                                                   -f("sss_bajo_pelo", 0.80), 1.0, tope=True)), p.inputs["Subsurface Scale"])
     p.name = "piel_luz"           # el ancho cambia por toma: 1 = medido en piel real; 1.6 solo a contraluz (en las demas daba cera: Agustin 24/12)
     # version 6: medido con una placa mitad al sol y mitad tapada. Con (1.0, 0.373, 0.185) la luz caia en la sombra a 0.98 / 0.47 / 0.26 mm (rojo / verde / azul); con las 149 caras reales
     # de Weyrich 2006 (MERL TR2006-071, sigma_tr 0.551 / 0.979 / 1.550 por mm) el mismo ajuste da 1.04 / 0.70 / 0.46: el rojo estaba bien y faltaban verde y azul, por eso el borde de sombra salia naranja
@@ -597,7 +617,7 @@ def piel():
     if os.path.exists(ba_):      # lineas de la cara y del cuello puestas mirando las fotos reales: arrugas.py (0.5 = nada, 1 = 1 mm)
         ar = imagen(t, ba_)
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 2e-3 * f("arrugas", 1.0)))
-    if A.get("boca") == "enojo" or A.get("cara") == "ceno":
+    if A.get("boca") == "enojo" or A.get("cara") in ("ceno", "enojo"):
         ar = imagen(t, os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_enojo.png"))
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_enojo", 0.75 if A.get("boca") == "enojo" else 0.55)))
     elif A.get("boca"):
@@ -713,8 +733,8 @@ def ojos():
     else:
         L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.48) * q_ for q_ in (0.94, 1.0, 1.22)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
-    cr.color_ramp.elements[1].color = (0.98, 1.12, 1.32, 1) if IRIS else (1.04, 1.13, 1.27, 1)          # el blanco del juego es amarillento
+    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.42) * q_ for q_ in (0.80, 1.0, 1.36)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
+    cr.color_ramp.elements[1].color = tuple(f("blanco_ojo", 0.80) * q_ for q_ in (0.98, 1.10, 1.26)) + (1,) if IRIS else (1.04, 1.13, 1.27, 1)          # el blanco del juego es amarillento
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
     # blanco del ojo: mas rosado hacia las esquinas y venas finas que se pierden antes de llegar al iris
@@ -788,7 +808,7 @@ def ojos():
             return np.where(np.hypot(x, y) < ri, h, 0.0)
     for k, e in enumerate(OJOS):
         q = e + np.array([0, 0, f("ojo_z", 0.0006)])              # prueba 3 (Agustin: "los ojos muy detras adentro de el hueco"): 1 mm mas adelante, el parpado apoya en el globo
-        g = (f("mira_x", 0.0 if A.get("tomas", "").startswith("neutra") else 8.0), f("mira_y", 0.0 if A.get("tomas", "").startswith("neutra") else -3.0))          # las tomas neutras miran a la camara, como su referencia
+        g = (f("mira_x", 0.0 if A.get("tomas", "").startswith(("neutra", "forma")) else 8.0), f("mira_y", 0.0 if A.get("tomas", "").startswith(("neutra", "forma")) else -3.0))          # las tomas neutras miran a la camara, como su referencia
         r = np.linspace(0, ri, 170 if IRIS else 60)
         b = ((r - 0.0043) / (ri - 0.0043)).clip(0, 1)              # el iris sube hasta la esclera en 1.5 mm: con un escalon el borde salia recortado como una lente
         z = zl - (0.00105 + 0.0002 * np.cos(r / ri * np.pi)) * (1 - b * b * (3 - 2 * b))
@@ -889,9 +909,9 @@ def lagrimal():
     i, j = np.meshgrid(np.arange(32), np.arange(48), indexing="ij")
     k = np.stack([i * 49 + j, (i + 1) * 49 + j, (i + 1) * 49 + j + 1, i * 49 + j + 1], -1).reshape(-1, 4)
     F = np.r_[k[:, [0, 1, 2]], k[:, [0, 2, 3]]]
-    r = np.array([0.0022, 0.0015, 0.0013])          # prueba 3 (Agustin: "lagrimales"): con 1.4 mm la esquina quedaba como una raya negra; la caruncula real mide 4 a 5 mm
+    r = np.array([0.0022, 0.0015, 0.0013]) * (1 + 0.14 * f("esquina_ojo", 0.0))          # prueba 3 (Agustin: "lagrimales"): con 1.4 mm la esquina quedaba como una raya negra; la caruncula real mide 4 a 5 mm
     for n, c in enumerate(((-0.0168, 1.7029, 0.1489), (0.0177, 1.7013, 0.1495))):        # esquinas medidas en la malla del parpado
-        c = np.array(c) + (np.asarray(FORMA(np.array([c])))[0] if "FORMA" in globals() and f("forma", 1.0) else 0.0) + np.array([0.0, 0.0, -0.0008])          # sigue a la esquina del parpado y va un poco mas metida
+        c = np.array(c) + (np.asarray(FORMA(np.array([c])))[0] if "FORMA" in globals() and f("forma", 1.0) else 0.0) + np.array([0.0018 * f("esquina_ojo", 0.0) * (1 if c[0] > 0 else -1), 0.0003 * f("esquina_ojo", 0.0), -0.0008])          # sigue a la esquina del parpado (ahora 2.8 mm mas cerca de la nariz), queda 2 mm hacia el ojo y un poco metida
         malla("lagrimal%d" % n, q * r + c, F, np.stack([a, b], -1).reshape(-1, 2), q / r / np.linalg.norm(q / r, axis=1, keepdims=True), m)
 
 
@@ -919,8 +939,8 @@ def vidrio(n, ior, rug=0.0):
 # 24/12 19:26, Agustin: "revisa como ls luz atraviesa las  cejas y el pelo". Medido en sus fotos al sol: pelo R/G 1.8 a 2.0 y G/B 1.2 a 1.6; el nuestro daba 1.38 y 1.16 (gris a contraluz).
 # La absorcion pasa a proporcion 1 : 1.55 : 2.2, entre la medida en eFootball y la de la eumelanina (1 : 1.66 : 3.3, d'Eon 2011)
 TINTES = {"pelo": ((0.10, (0.04, 0.06, 0.09)), (0.50, (0.38, 0.65, 0.98)), (0.72, (0.77, 1.27, 1.88)), (0.92, (1.60, 2.35, 3.15))),
-          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.10, 0.27, 0.50)), (0.72, (0.40, 0.90, 1.40)), (0.92, (1.15, 1.85, 2.50))),
-          "ceja": ((0.30, (0.13, 0.20, 0.28)), (0.60, (0.46, 0.64, 0.82)), (0.80, (0.98, 1.26, 1.52)), (0.95, (1.60, 1.95, 2.25)))}
+          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.17, 0.29, 0.44)), (0.72, (0.66, 1.00, 1.36)), (0.92, (1.50, 2.08, 2.60))),
+          "ceja": ((0.30, (0.13, 0.20, 0.28)), (0.60, (0.60, 0.80, 1.00)), (0.80, (1.70, 2.05, 2.35)), (0.95, (2.60, 3.00, 3.30)))}
 TINTES["nuca"], TINTES["barba2"] = TINTES["pelo"], TINTES["barba"]
 
 
@@ -1669,7 +1689,7 @@ for nom in A.get("tomas", "retrato").split(","):
     sol.data.energy = math.pi * T.get("fuerza", 1.0)
     sol.data.color = T.get("color", (1.0, 0.945, 0.87))
     sc.world.node_tree.nodes["gris"].inputs[0].default_value = T.get("gris", 0.0)
-    bpy.data.materials["piel"].node_tree.nodes["piel_luz"].inputs["Subsurface Scale"].default_value = 0.00367 * f("sss", T.get("sss", 1.0))
+    bpy.data.materials["piel"].node_tree.nodes["sss_escala"].outputs[0].default_value = 0.00367 * f("sss", T.get("sss", 1.0))
     bpy.data.materials["piel"].node_tree.nodes["piel_sat"].inputs["Saturation"].default_value = f("sat", 0.96) * T.get("sat", 1.0)
     bpy.data.materials["piel"].node_tree.nodes["piel_tostado"].inputs[7].default_value = tuple(np.array([0.94, 0.73, 0.63]) ** f("tostado", T.get("tostado", 1.0))) + (1,)
     q = LUZ.get(T.get("luz", ""))

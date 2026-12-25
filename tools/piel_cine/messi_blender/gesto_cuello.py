@@ -48,7 +48,7 @@ def ceno(P, k=1.0):
         ce = np.exp(-0.5 * (((y - 1.7185) / 0.0085) ** 2)) * ade * lib
         ad = np.exp(-0.5 * ((s * x - 0.013) / 0.0100) ** 2)                    # cabeza de la ceja: es lo que mas baja
         me = np.exp(-0.5 * ((s * x - 0.031) / 0.0130) ** 2)
-        o[..., 1] -= ((0.0034 * ad + 0.0021 * me) if CEJA > 0 else (0.0014 * ad + 0.0030 * me)) * ce * fu * k * CEJA        # al sonreir sube el arco, no la cabeza: si sube la cabeza queda cara de pena
+        o[..., 1] -= ((0.0034 * ad + 0.0021 * CEJA_MEDIO * me) if CEJA > 0 else (0.0014 * ad + 0.0030 * me)) * ce * fu * k * CEJA        # al sonreir sube el arco, no la cabeza: si sube la cabeza queda cara de pena
         o[..., 0] -= s * 0.0016 * ad * ce * fu * k * max(CEJA, 0)
         o[..., 2] += max(CEJA, 0) * 0.0013 * (ad + 0.6 * me) * np.exp(-0.5 * (((y - 1.7145) / 0.0055) ** 2)) * ade * lib * k
         su = np.exp(-0.5 * ((s * x - 0.0064) / 0.0013) ** 2) * np.exp(-0.5 * (((y - 1.7215) / 0.0075) ** 2)) * ade      # los dos surcos parados del entrecejo
@@ -66,8 +66,15 @@ CEJA_SUBE = (0.0022, 0.0026)      # cuanto sube la ceja en la cara seria (su der
 ENTRECEJO = 0.0                   # cuanto se corre hacia afuera la cabeza de cada ceja (en su primer plano de ojos y cejas hay 23 mm entre cabezas: no hace falta)
 OJO_ABRE = (0.015, 0.030)         # radianes que gira el parpado de arriba (abre 1 mm) y el de abajo (0.6 mm): en su primer plano el ojo mide 29 x 7 mm y el del juego 25 x 5.4
 OJO_ANCHO = 0.06                  # y cuanto se estira a lo ancho alrededor del centro del ojo (1.2 mm por esquina)
-COMISURA_SUBE = 0.0008            # las comisuras, que en la malla del juego caen por debajo del centro de la boca
-BOCA_ANGOSTA = 0.0045             # cuanto entra cada comisura hacia el medio: la boca del juego mide 59 mm cerrada y en su referencia seria 48
+COMISURA_SUBE = 0.0014            # las comisuras, que en la malla del juego caen por debajo del centro de la boca
+BOCA_ANGOSTA = 0.0025             # cuanto entra cada comisura hacia el medio: la boca del juego mide 59 mm cerrada y en su referencia seria 48
+# prueba de forma (25/12): la cara en gris encima de su neutra de frente, con la misma camara y una reja de 1 mm. Los parpados calzan a medio milimetro del lado de afuera, pero del
+# lado de la nariz la abertura termina 5 mm antes: mide 20 mm y en su imagen 25 (en la suya asoma la caruncula rosada de 10.5 a 14.5 mm de la pupila; en la malla los parpados se
+# cierran a 9.5 y la esquina esta a 11.7). MediaPipe daba el ancho por bueno: no ve la esquina de adentro
+LAGRIMAL = (0.0028, 0.0014)       # la esquina de adentro se corre hacia la nariz y baja (m)
+LAGRIMAL_ABRE = (0.045, 0.125)    # cuanto se separan ahi el parpado de arriba y el de abajo (radianes sobre el globo)
+BOCA_SUBE = 0.0012                # la raya de los labios estaba 1.2 mm mas abajo que en su imagen
+CEJA_MEDIO = 1.0                  # cuanto baja el cuerpo de la ceja con el ceno (1 = como venia; enojo cerrado 1.5: en su referencia baja casi tanto como la cabeza)
 NARIZ = 1.0                       # 1 = nariz de perfil como en su referencia: la punta sale 3 mm mas y cae apenas, lomo con una loma floja
 LABIO = 1.0                       # 1 = labio de arriba mas fino y de abajo mas lleno, como en su referencia
 
@@ -106,9 +113,23 @@ def forma(P):
         o[..., 1] += co * q[..., 1] + se * q[..., 2] - q[..., 1]
         o[..., 2] += co * q[..., 2] - se * q[..., 1] - q[..., 2]
         o[..., 0] += OJO_ANCHO * q[..., 0] * cerca * np.exp(-((q[..., 0] / 0.0210) ** 4)) * np.exp(-0.5 * (q[..., 1] / 0.0085) ** 2)
+        s_ = 1.0 if e[0] > 0 else -1.0
+        u = -s_ * q[..., 0]                                                                # metros hacia la nariz desde el centro del ojo
+        na = np.exp(-0.5 * ((u - 0.0102) / 0.0034) ** 2) * cerca                            # tercio de adentro de los parpados: se separan y dejan ver el blanco y la caruncula
+        gi = np.where(al > 0.02, LAGRIMAL_ABRE[0], np.where(al < -0.10, -LAGRIMAL_ABRE[1], np.interp(al, (-0.10, 0.02), (-LAGRIMAL_ABRE[1], LAGRIMAL_ABRE[0])))) * na
+        co, se = np.cos(gi), np.sin(gi)
+        o[..., 1] += co * q[..., 1] + se * q[..., 2] - q[..., 1]
+        o[..., 2] += co * q[..., 2] - se * q[..., 1] - q[..., 2]
+        du = u - 0.0117
+        w = np.exp(-((du / np.where(du < 0, 0.0050, 0.0055)) ** 2)) * np.exp(-0.5 * (q[..., 1] / 0.0065) ** 2) * np.clip((q[..., 2] + 0.002) / 0.004, 0, 1)
+        zs = lambda a_: np.sqrt(np.maximum(R_OJO**2 - np.clip(a_, 0, 0.0118) ** 2, 1e-8))  # noqa: E731
+        o[..., 0] -= s_ * LAGRIMAL[0] * w
+        o[..., 1] -= LAGRIMAL[1] * w
+        o[..., 2] += (zs(u + LAGRIMAL[0] * w) - zs(u)) * cerca * (u > 0)                    # la piel que se corre sigue pegada al globo
     boca = np.exp(-0.5 * ((y - 1.6315) / 0.0115) ** 2) * np.clip((z - 0.110) / 0.02, 0, 1)
     o[..., 0] -= np.sign(x) * BOCA_ANGOSTA * np.exp(-0.5 * ((ax - 0.0285) / 0.0115) ** 2) * np.clip(ax / 0.008, 0, 1) * boca      # comisuras hacia el medio: los labios se juntan y quedan mas llenos
     o[..., 2] -= 0.22 * BOCA_ANGOSTA * np.exp(-0.5 * ((ax - 0.0270) / 0.0070) ** 2) * boca                                     # y un poco hacia adentro: el rincon queda metido, no como un tajo
+    o[..., 1] += BOCA_SUBE * np.exp(-0.5 * ((y - 1.6315) / 0.0090) ** 2) * np.exp(-((ax / 0.0380) ** 4)) * np.clip((z - 0.110) / 0.02, 0, 1)
     for s in (-1, 1):                                                                      # comisuras: suben apenas, sin sonrisa
         o[..., 1] += COMISURA_SUBE * _bulto(P, (s * 0.0275, 1.6315, 0.147), (0.0075, 0.0060, 0.02))
     medio = np.exp(-0.5 * (x / 0.0170) ** 2) * np.clip((z - 0.135) / 0.012, 0, 1)
