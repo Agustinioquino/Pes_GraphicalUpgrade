@@ -10,11 +10,15 @@ import boca_nueva as bn
 import dientes as di
 
 # sonrisa de su foto de frente con la camiseta rosa (Inter Miami): pesos de cada gesto, 0 a 1. Sin lado = los dos lados; con _L (su izquierda) o _R, uno solo: ninguna sonrisa es pareja
-# Los de la boca salen de medir esa foto (57.8 mm entre los ojos): boca de 60.8 mm, comisuras 63.3 mm bajo los ojos, filo del labio de arriba a esa misma altura y 4 mm de labio a la vista,
-# labio de abajo 17.9 mm mas abajo, punta de los dientes de abajo a 13.3 mm, borde de los de arriba a 10 mm. La cuenta que los busca esta en ict_pesos.py
-SONRISA = {"mouthSmile_L": 0.880, "mouthSmile_R": 0.874, "mouthUpperUp_L": 0.230, "mouthUpperUp_R": 0.252, "mouthLowerDown": 1.0, "jawOpen": 0.170, "mouthStretch_L": 0.094, "mouthStretch_R": 0.069,
-           "mouthDimple_L": 0.314, "mouthDimple_R": 0.326, "mouthFunnel": 0.244, "mouthRollLower": 0.097, "mouthRollUpper": 0.308, "mouthPress": 0.025,
-           "cheekSquint_L": 0.62, "cheekSquint_R": 0.56, "eyeSquint": 0.30, "noseSneer": 0.10}
+# 25/12, Agustin: "la foto real esta un poco desde arriba y la cara mirando paraa abajo", "la forma de los ojhos, las cejas, y las arrugas, de la nariz tambien". Los pesos de antes
+# salian de medir la foto a mano como si fuera de frente (ict_pesos.py) y por eso la boca, las cejas y los ojos caian mal. Ahora salen de medir_foto.py: una red (MediaPipe Face
+# Landmarker) lee 478 puntos de la cara en su foto y en nuestro render sacado con la MISMA camara (toma risa_foto), y los pesos son los que llevan cada punto a donde cae en la foto
+# (minimos cuadrados con tope 0 a 1, boca atada izquierda = derecha). Quedo a 0.7 mm de media. A mano: la mandibula (el menton leido la abria de mas y dejaba un hueco negro entre los
+# dientes), los cachetes parejos entre los dos lados y las cejas 1 mm mas abajo (contra el parpado, no contra la frente)
+SONRISA = {"mouthSmile_L": 0.726, "mouthSmile_R": 0.720, "mouthUpperUp_L": 0.30, "mouthUpperUp_R": 0.32, "mouthShrugUpper": 0.673, "mouthLowerDown": 0.90, "jawOpen": 0.135,
+           "mouthStretch_L": 0.118, "mouthStretch_R": 0.093, "mouthDimple_L": 0.528, "mouthDimple_R": 0.540, "mouthFunnel": 0.012, "mouthRollUpper": 0.06,
+           "cheekSquint_L": 0.65, "cheekSquint_R": 0.60, "cheekRaiser": 0.20, "eyeSquint": 0.17, "noseSneer": 0.09,
+           "browInnerUp_L": 0.28, "browInnerUp_R": 0.28, "browOuterUp_L": 0.40, "browOuterUp_R": 0.39}
 DIENTES_Y = -0.0007                                                                         # la dentadura del ICT quedaba algo alta contra su foto (borde de los de arriba a 10 mm de la linea de las comisuras)
 ENCIA_SUBE = 0.0014                                                                         # en su foto el labio tapa la encia entera: no asoma ningun triangulo rosado entre los dientes de arriba
 # alto de la corona (lo que asoma de la encia), en mm, del tercer molar al incisivo central: arriba y abajo

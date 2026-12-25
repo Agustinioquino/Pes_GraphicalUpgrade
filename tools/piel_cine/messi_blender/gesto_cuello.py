@@ -21,6 +21,7 @@ def _musculo(ang, y, r, ancho, corre=0.0):
 
 PARPADO = 1.0           # cuanto se cierran los parpados cuando frunce el ceno
 ABAJO = 1.0             # y cuanto mas sube el de abajo (al sonreir lo empuja el pomulo)
+ARRIBA = 1.0            # cuanto baja el de arriba; negativo lo abre
 CEJA = 1.0              # cuanto baja la ceja; negativo la sube. En su foto sonriendo la ceja esta a 15 mm del ojo: al sonreir no frunce
 OJOS, R_OJO = ((-0.0288, 1.7037, 0.1408), (0.0290, 1.7032, 0.1398)), 0.0122
 
@@ -39,7 +40,7 @@ def ceno(P, k=1.0):
         R = np.sqrt(np.maximum(R_OJO**2 - np.clip(np.abs(q[..., 0]), 0, 0.0115) ** 2, 1e-8))
         pega = np.exp(-np.clip(np.abs(r - R) - 0.0012, 0, None) / 0.0042) * np.exp(-((q[..., 0] / 0.0150) ** 4)) * (q[..., 2] > -0.002)
         al = np.arctan2(q[..., 1], np.maximum(q[..., 2], 1e-5))                 # altura sobre el globo del ojo, en radianes
-        gi = np.where(al > 0.10, -0.150, np.where(al < -0.18, 0.105 * ABAJO, np.interp(al, (-0.18, 0.10), (0.105 * ABAJO, -0.150)))) * pega * fu * k * PARPADO
+        gi = np.where(al > 0.10, -0.150 * ARRIBA, np.where(al < -0.18, 0.105 * ABAJO, np.interp(al, (-0.18, 0.10), (0.105 * ABAJO, -0.150 * ARRIBA)))) * pega * fu * k * PARPADO
         co, se = np.cos(gi), np.sin(gi)
         o[..., 1] += co * q[..., 1] + se * q[..., 2] - q[..., 1]
         o[..., 2] += co * q[..., 2] - se * q[..., 1] - q[..., 2]

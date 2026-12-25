@@ -50,6 +50,10 @@ TOMAS = {
     "nariz": dict(mira=(0.004, 1.676, 0.165), giro=20, alto=-2, ancho=0.105, sol=(-30, 50), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
     "nariz_abajo": dict(mira=(0.002, 1.668, 0.168), giro=24, alto=-38, ancho=0.085, sol=(-30, 30), expo=1.3, luz="orlando_stadium"),
     "risa_frente": dict(mira=(0.0, 1.668, 0.10), giro=-4, alto=0, ancho=0.235, sol=(-58, 34), blando=35, expo=1.35, luz="orlando_stadium"),          # el mismo encuadre que su foto con la camiseta rosa
+    # la misma camara que su foto de la camiseta rosa (Agustin 25/12: "la foto real esta un poco desde arriba y la cara mirando para abajo"). Sale de medir_foto.py: los 478 puntos que
+    # MediaPipe Face Landmarker lee en la foto, contra los mismos puntos leidos en un render nuestro y pasados a la malla; la camara es la que mejor lleva unos a otros (error 0.8 mm).
+    # La distancia casi no se distingue entre 0.7 y 3 m: queda en 1.5. Cuadro vertical de 335 x 597 como la foto
+    "risa_foto": dict(mira=(0.0019, 1.6421, 0.1700), giro=8.33, alto=6.43, rol=1.87, dist=1.5, f=16.0, ancho=0.1123, forma=597 / 335, sol=(-18, 30), blando=24, expo=-0.10, sat=1.1, tostado=1.45, rebote=3.2, luz="orlando_stadium"),
     "boca": dict(mira=(0.0, 1.638, 0.155), giro=0, alto=0, ancho=0.095, sol=(-24, 40), expo=1.0, luz="orlando_stadium"),          # de frente, para revisar la forma de la sonrisa
     # luz de estudio y encuadre de los escaneos de jugadores que paso Agustin (24/12 18:30), para comparar lado a lado: fondo gris 0.023, principal grande de frente, dos contraluces
     "estudio": dict(mira=(0.010, 1.668, 0.055), giro=-34, alto=-7, ancho=0.335, sol=(0, 45), fuerza=0.0, expo=0.55, wb=6500, forma=1.09, look="AgX - Medium High Contrast", sat=0.80, estudio=((14, 36, 1.5, 0.70, 26.0), (-128, 26, 1.5, 0.35, 4.5), (140, 22, 1.5, 0.35, 3.0), (-62, 8, 2.2, 1.6, 9.0))),
@@ -77,6 +81,7 @@ if f("gesto", 1.0) > 0 or f("cuello", 0.55) > 0:          # comisura izquierda s
     CENO = A.get("cara") == "ceno"
     gc.PARPADO = f("parpado", -0.10 if A.get("boca") == "enojo" else (0.12 if CENO else (f("ojos_risa", 0.5) if A.get("boca") else 0.30)))
     gc.CEJA = f("ceja_risa", -6.0) if A.get("boca") and A.get("boca") != "enojo" else 1.0
+    gc.ARRIBA = f("parpado_arriba", -3.5) if A.get("boca") and A.get("boca") != "enojo" else 1.0      # en su foto sonriendo el parpado de arriba esta 1 mm mas abierto que en la cara del juego (medido con MediaPipe)
     gc.ABAJO = f("parpado_abajo", 9.0) if A.get("boca") and A.get("boca") != "enojo" else 1.0      # al sonreir los ojos se achican desde abajo; enojado: ceja abajo pero ojo abierto que clava la mirada (AU4 + AU5 + AU7 de Ekman)
     ENOJO = f("fuerza_enojo", 0.75) if A.get("boca") == "enojo" else 0.0
     CE = f("ceno", 1.05 if ENOJO else (1.20 if CENO else (0.16 if A.get("boca") else 0.36)))
@@ -147,7 +152,7 @@ def ralear(n, queda, grueso=1.0, corto=0.0, semilla=21):
     Z[n + "_X"], Z[n + "_R"] = X.astype(np.float32), r.astype(np.float32)
 
 
-ralear("ceja", f("ceja_queda", 0.90), 0.90, 0.35)
+ralear("ceja", f("ceja_queda", 0.60), 0.90, 0.35)
 V4 = A.get("pelo_real", "1") == "1"            # version 4: barba y peinado nuevos (pelo_real.py)
 if V4:
     import pelo_real as pr
@@ -161,7 +166,7 @@ if V4:
     if PEINADO != "2026":
         Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.peinar(Z["pelo_X"], Z["pelo_R"], Z["piel_V"], Z["piel_N"])
     if PEINADO == "2026":
-        Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.melena(Z["pelo_X"], Z["piel_V"], Z["piel_N"], Z["piel_F"])
+        Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.melena(Z["pelo_X"], Z["piel_V"], Z["piel_N"], Z["piel_F"], estilo=A.get("estilo", "cortina"))
         print("pelo 2026: %d pelos, largo medio %.0f mm" % (len(Z["pelo_X"]), 1000 * np.linalg.norm(np.diff(Z["pelo_X"], axis=1), axis=2).sum(1).mean()))
     elif A.get("copete", "1") == "1":
         Z["pelo_X"], Z["pelo_R"], Z["pelo_M"] = pr.copete(Z["pelo_X"], Z["pelo_R"], Z["pelo_M"], Z["piel_V"], Z["piel_N"])
@@ -430,7 +435,7 @@ def piel():
             m2.inputs[7].default_value = co_
             ult = m2.outputs[2]
         # textura debajo de las hebras: sombra de la raiz y pelitos pintados. Barba: puntos y rayitas hacia abajo; ceja: rayitas en el sentido del pelo
-        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.52)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.22))):
+        for at_n, uv_n, esc_, co_, fu_ in (("sombra_barba", None, (3400.0, 3400.0, 900.0), (0.40, 0.29, 0.24, 1), f("sombra_barba", 0.38)), ("sombra_ceja", "uv_ceja", (0.30, 4.6, 1.0), (0.27, 0.215, 0.185, 1), f("sombra_ceja", 0.12))):
             v_ = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")
             L(_atributo(t, uv_n).outputs["Vector"] if uv_n else tm.outputs["Object"], v_.inputs[0])
             v_.inputs[1].default_value = esc_
@@ -506,8 +511,9 @@ def piel():
         m3.inputs[7].default_value = (0.90, 0.74, 0.74, 1)
         ult = m3.outputs[2]
     br_ = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")      # tostado de cancha: en sus fotos al sol la piel da R/G 1.8 a 2.2 y la nuestra quedaba palida. Va despues de los labios: antes dejaba un aro claro alrededor de la boca
-    br_.inputs[0].default_value = f("tostado", 1.0)
+    br_.inputs[0].default_value = 1.0
     L(ult, br_.inputs[6])
+    br_.name = "piel_tostado"                                  # el color se pone por toma, mas abajo: la mezcla no pasa de 1, asi que mas tostado = el color a esa potencia
     br_.inputs[7].default_value = (0.94, 0.73, 0.63, 1)
     ult = br_.outputs[2]
     L(ult, ro_.inputs[6])
@@ -544,7 +550,7 @@ def piel():
     if V4:
         h = cuenta(t, "SUBTRACT", h, cuenta(t, "MULTIPLY", poro_n, 0.000045))
     if LABIOS:
-        h = cuenta(t, "SUBTRACT", h, cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", surco, seco), f("surcos", 0.00009)))
+        h = cuenta(t, "SUBTRACT", h, cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", surco, seco), f("surcos", 0.00015)))
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", n2_.outputs[0], seco), 0.00007))
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", at_("lab_reborde").outputs["Fac"], 0.00016))
     ba_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_base.png")
@@ -557,7 +563,7 @@ def piel():
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_enojo", 0.75 if A.get("boca") == "enojo" else 0.55)))
     elif A.get("boca"):
         ar = imagen(t, os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_sonrisa.png"))
-        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_risa", 0.62)))
+        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_risa", 0.85)))
     h = cuenta(t, "SUBTRACT", h, cuenta(t, "ADD", cuenta(t, "MULTIPLY", punto[0], 8.0e-5 * f("poro_hondo", 1.0)), cuenta(t, "MULTIPLY", punto[1], 5.5e-5 * f("poro_hondo", 1.0))))
     ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
     poner(ru, Scale=5200.0, Detail=3.0)
@@ -668,7 +674,7 @@ def ojos():
     else:
         L(im.outputs[0], mz.inputs[6])
     cr = nodo(t, "ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.80) * q_ for q_ in (0.94, 1.0, 1.22)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
+    cr.color_ramp.elements[0].color = tuple(f("iris_luz", 0.60) * q_ for q_ in (0.94, 1.0, 1.22)) + (1,) if IRIS else (2.8, 2.75, 2.5, 1)
     cr.color_ramp.elements[1].color = (1.15, 1.34, 1.60, 1) if IRIS else (1.04, 1.13, 1.27, 1)          # el blanco del juego es amarillento
     L(esc, cr.inputs[0])
     L(cr.outputs[0], mz.inputs[7])
@@ -1276,19 +1282,19 @@ if A.get("boca"):
         uv = separar(t, nodo(t, "ShaderNodeUVMap").outputs[0])
         cr = nodo(t, "ShaderNodeValToRGB")
         e = cr.color_ramp.elements
-        e[0].position, e[0].color = 0.0, (0.60, 0.44, 0.26, 1)                                # medido en su foto: marfil que tira a amarillo, no blanco
-        e[1].position, e[1].color = 1.0, (0.64, 0.62, 0.55, 1)
-        for po_, co_ in ((0.22, (0.72, 0.60, 0.40, 1)), (0.55, (0.76, 0.66, 0.47, 1)), (0.84, (0.74, 0.66, 0.50, 1))):
+        e[0].position, e[0].color = 0.0, (0.72, 0.42, 0.17, 1)                                # medido en su foto: marfil que tira a amarillo, no blanco
+        e[1].position, e[1].color = 1.0, (0.58, 0.56, 0.52, 1)                               # el ultimo milimetro del borde no tiene dentina detras: gris azulado, deja pasar la luz
+        for po_, co_ in ((0.22, (0.88, 0.58, 0.28, 1)), (0.55, (0.92, 0.64, 0.33, 1)), (0.84, (0.90, 0.65, 0.37, 1)), (0.93, (0.80, 0.64, 0.44, 1))):
             q = e.new(po_)
             q.color = co_
         L(uv[0], cr.inputs[0])
         hs = nodo(t, "ShaderNodeHueSaturation")
         L(cr.outputs[0], hs.inputs["Color"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.20, 0.69), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.14, 1.06), hs.inputs["Value"])
         L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.30, 1.16), hs.inputs["Saturation"])
         L(hs.outputs[0], p.inputs["Base Color"])
         p.inputs["Subsurface Radius"].default_value = (1.0, 0.86, 0.70)
-        poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0016, IOR=1.62, Roughness=0.20, Coat_Weight=1.0, Coat_Roughness=0.06, Coat_IOR=1.34)
+        poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0016, IOR=1.62, Roughness=0.20, Coat_Weight=0.7, Coat_Roughness=0.10, Coat_IOR=1.34)
         L(p.outputs[0], o.inputs[0])
         return m
 
@@ -1375,7 +1381,7 @@ if A.get("pelo", "1") == "1":
     pelo("barba", f("mel_barba", 0.60), f("rojo_barba", 0.48), rug=0.36, var=0.45, afina=0.85)
     if V4:
         pelo("barba2", 0.6, 0.5, rug=0.21, var=0.0, afina=0.55)
-    pelo("ceja", f("mel_ceja", 0.62), 0.26, rug=0.20, var=0.35, afina=0.9)
+    pelo("ceja", f("mel_ceja", 0.50), 0.26, rug=0.20, var=0.35, afina=0.9)
     pelo("pestana", 0.92, 0.25, afina=0.95)
     pelo("pelusa", 0.10, 0.40, rug=0.35, afina=0.6)
 if CLIMA:
@@ -1580,6 +1586,7 @@ for nom in A.get("tomas", "retrato").split(","):
     sc.world.node_tree.nodes["gris"].inputs[0].default_value = T.get("gris", 0.0)
     bpy.data.materials["piel"].node_tree.nodes["piel_luz"].inputs["Subsurface Scale"].default_value = 0.00367 * f("sss", T.get("sss", 1.0))
     bpy.data.materials["piel"].node_tree.nodes["piel_sat"].inputs["Saturation"].default_value = f("sat", 0.96) * T.get("sat", 1.0)
+    bpy.data.materials["piel"].node_tree.nodes["piel_tostado"].inputs[7].default_value = tuple(np.array([0.94, 0.73, 0.63]) ** f("tostado", T.get("tostado", 1.0))) + (1,)
     q = LUZ.get(T.get("luz", ""))
     w_ = sc.world.node_tree.nodes
     w_["real"].inputs[0].default_value = 1.0 if q else 0.0
@@ -1602,13 +1609,13 @@ for nom in A.get("tomas", "retrato").split(","):
         e = medir_cielo()
         fondo.inputs[1].default_value = f("cielo", 0.42) * math.sin(math.radians(as_)) / float(e @ np.array([0.2126, 0.7152, 0.0722]))
         print("cielo sin ajustar", e, "-> fuerza", fondo.inputs[1].default_value)
-    dist = f("dist", 7.0)
+    dist = f("dist", T.get("dist", 7.0))
     if f("cerca", 0) > 0:                 # recorte de prueba: misma luz y mismo angulo, cuadro mas chico
         T = dict(T, ancho=f("cerca", 0), mira=(f("cx", T["mira"][0]), f("cy", T["mira"][1]), T["mira"][2]))
     mi = np.array(T["mira"])
     po = mi + direccion(T["giro"], T["alto"]) * dist
     P, M = Vector(g2b(po)), Vector(g2b(mi))
-    cam.matrix_world = Matrix.Translation(P) @ (M - P).to_track_quat("-Z", "Y").to_matrix().to_4x4()
+    cam.matrix_world = Matrix.Translation(P) @ (M - P).to_track_quat("-Z", "Y").to_matrix().to_4x4() @ Matrix.Rotation(math.radians(f("rol", T.get("rol", 0.0))), 4, "Z")
     cam.data.lens = 36.0 * dist / T["ancho"]
     if q:
         ax = (M - P).normalized()
@@ -1619,7 +1626,7 @@ for nom in A.get("tomas", "retrato").split(","):
     cam.data.dof.use_dof = True
     oj = OJOS[1] if T["giro"] > 0 else OJOS[0]
     cam.data.dof.focus_distance = (Vector(g2b(np.array(T.get("foco", oj + np.array([0, 0, 0.011]))))) - P).dot((M - P).normalized())      # foco = punto nitido; si no, el ojo mas cercano
-    cam.data.dof.aperture_fstop = f("f", 4.0) * (1.0 if T["ancho"] > 0.3 else 2.2)
+    cam.data.dof.aperture_fstop = f("f", T.get("f", 4.0)) * (1.0 if T["ancho"] > 0.3 else 2.2)
     cam.data.dof.aperture_blades = 9
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = AN, int(AN * T.get("forma", 9 / 16)) // 2 * 2, 100
     cam.data.sensor_fit = "HORIZONTAL"
@@ -1662,6 +1669,20 @@ for nom in A.get("tomas", "retrato").split(","):
     t1 = time.time()
     bpy.ops.render.render(write_still=True)
     print("TOMA %s %dx%d %d muestras: %.1f s -> %s" % (nom, AN, sc.render.resolution_y, MU, time.time() - t1, sc.render.filepath))
+    if A.get("mapa") == "1":              # donde cae cada pixel sobre la cara, en metros del juego: sirve para pasar a la malla los puntos que una IA lee en la imagen (medir_foto.py)
+        dg_m = bpy.context.evaluated_depsgraph_get()
+        H_ = sc.render.resolution_y
+        tr_, _, bl_, tl_ = [cam.matrix_world @ v_ for v_ in cam.data.view_frame(scene=sc)]
+        o_m = cam.matrix_world.translation
+        mapa = np.full((H_, AN, 3), np.nan, np.float32)
+        for j_ in range(H_):
+            fila_ = tl_ + (bl_ - tl_) * ((j_ + 0.5) / H_)
+            for i_ in range(AN):
+                ok_, loc_, *_ = sc.ray_cast(dg_m, o_m, (fila_ + (tr_ - tl_) * ((i_ + 0.5) / AN) - o_m).normalized())
+                if ok_:
+                    mapa[j_, i_] = (loc_.x, loc_.z, -loc_.y)
+        np.save(sc.render.filepath[:-4] + "_mapa.npy", mapa)
+        print("mapa de posiciones: %d de %d pixeles sobre la cara" % (np.isfinite(mapa[..., 0]).sum(), H_ * AN))
     for q in A.get("vistas", "").split(","):          # la misma cuenta revelada de otra forma: transformacion:look:exposicion
         if q:
             tr, lo, ex = q.split(":")

@@ -1,3 +1,4 @@
+# OJO (25/12): estos pesos ya no se usan. Salian de medidas tomadas a mano como si la foto fuera de frente; los de hoy salen de medir_foto.py (ver sonrisa_ict.py)
 # busca los pesos de los gestos del ICT que dan las medidas de la sonrisa de su foto (camiseta rosa)
 import numpy as np, json
 from scipy.optimize import lsq_linear
