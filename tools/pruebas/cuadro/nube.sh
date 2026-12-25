@@ -18,6 +18,6 @@ case "$1" in
     echo "== 2: con una opcion cambiada (tiene que dar diferencia)"; W redibujar.exe prueba.pesdraw --ini "x5=0.5" --salida ida_cambio || true
     echo "== 3: escena dificil, mismo shader (tiene que dar diferencia 0)"; W redibujar.exe prueba2.pesdraw --salida ida2 || true ;;
   redibujar) shift; cd "$OUT" && W "$OUT/redibujar.exe" "$@" ;;
-  cso) R="$(git -C "$AQUI" rev-parse --abbrev-ref HEAD)"; git -C "$AQUI" fetch -q --depth 1 origin "build-$R"; mkdir -p "$2"; git -C "$AQUI" archive FETCH_HEAD shadercso | tar -x -C "$2"; ls "$2/shadercso" | wc -l ;;
+  cso) R="$(git -C "$AQUI" rev-parse --abbrev-ref HEAD)"; git -C "$AQUI" fetch -q --depth 1 origin "build-$R"; mkdir -p "$2"; git -C "$(git -C "$AQUI" rev-parse --show-toplevel)" archive FETCH_HEAD shadercso | tar -x -C "$2"; ls "$2/shadercso" | wc -l ;;
   *) sed -n 2,6p "$0" ;;
 esac
