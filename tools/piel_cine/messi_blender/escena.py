@@ -446,7 +446,7 @@ def piel():
     # version 10 (Agustin 24/12 20:47: "no tiene roughness tampoco", "ni un mejor normal map"). En su foto de cerca la piel esta llena de puntos oscuros: poros con pelito naciente y pecas de
     # 0.3 a 0.5 mm cada 2 a 3 mm, y entre ellos poros finos cada 0.8 mm. Son esferas al azar que la piel corta, asi cada una sale de otro tamanio
     punto = []
-    for es_, ra_p, fu_p in ((690.0, 0.170, f("puntos", 0.80)), (1880.0, 0.190, f("poros_finos", 0.45))):
+    for es_, ra_p, fu_p in ((690.0, 0.170, f("puntos", 0.42)), (1880.0, 0.190, f("poros_finos", 0.34))):
         vo_ = nodo(t, "ShaderNodeTexVoronoi")
         poner(vo_, Scale=es_, Randomness=1.0)
         L(tm.outputs["Object"], vo_.inputs["Vector"])
@@ -457,7 +457,7 @@ def piel():
         m2 = nodo(t, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY")
         L(cuenta(t, "MULTIPLY", q_, cuenta(t, "MULTIPLY_ADD", az_, 0.8 * fu_p, 0.45 * fu_p), tope=True), m2.inputs[0])
         L(ult, m2.inputs[6])
-        m2.inputs[7].default_value = (0.50, 0.33, 0.26, 1)
+        m2.inputs[7].default_value = (0.62, 0.44, 0.35, 1)
         ult = m2.outputs[2]
     # zonas de color de cualquier cara (Jimenez 2010): sangre en nariz, pomulos y parpados; amarilla en la frente
     for at_n, co_, fu_ in (("zona_roja", (1.0, 0.80, 0.78, 1), f("zona_roja", 0.60)), ("zona_amarilla", (1.0, 1.0, 0.86, 1), f("zona_amarilla", 0.60))):
@@ -543,7 +543,7 @@ def piel():
     if V4:
         h = cuenta(t, "SUBTRACT", h, cuenta(t, "MULTIPLY", poro_n, 0.000045))
     if LABIOS:
-        h = cuenta(t, "SUBTRACT", h, cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", surco, seco), f("surcos", 0.00016)))
+        h = cuenta(t, "SUBTRACT", h, cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", surco, seco), f("surcos", 0.00009)))
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", n2_.outputs[0], seco), 0.00007))
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", at_("lab_reborde").outputs["Fac"], 0.00016))
     ba_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_base.png")
@@ -556,7 +556,7 @@ def piel():
         h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_enojo", 0.75 if A.get("boca") == "enojo" else 0.55)))
     elif A.get("boca"):
         ar = imagen(t, os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_sonrisa.png"))
-        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_risa", 0.95)))
+        h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ar.outputs[0], 0.5), 4e-3 * f("fuerza_risa", 0.62)))
     h = cuenta(t, "SUBTRACT", h, cuenta(t, "ADD", cuenta(t, "MULTIPLY", punto[0], 8.0e-5 * f("poro_hondo", 1.0)), cuenta(t, "MULTIPLY", punto[1], 5.5e-5 * f("poro_hondo", 1.0))))
     ru = nodo(t, "ShaderNodeTexNoise")          # granito finisimo entre los poros: rompe el brillo como en la piel real
     poner(ru, Scale=5200.0, Detail=3.0)
@@ -602,7 +602,7 @@ def piel():
     su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", {"sudor": 0.9, "lluvia": 1.0}.get(CLIMA, 0.0)))
     if not CLIMA:               # en seco: el segundo brillo de la piel, el fino de la grasa, solo donde la hay (dos lobulos, como en Weyrich 2006 y en las caras de cine)
         su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", grasa, cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 1.6, -0.35, tope=True)), f("grasa", 0.42))
-    L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", at_("lab_humedo").outputs["Fac"], 0.75) if LABIOS else cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
+    L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", at_("lab_humedo").outputs["Fac"], cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 0.9, -0.22, tope=True)) if LABIOS else cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
     poner(p, Coat_Roughness=0.24 if CLIMA else 0.29, Coat_IOR=1.36)
     L(bu.outputs[0], p.inputs["Coat Normal"])
     L(p.outputs[0], o.inputs[0])
@@ -860,7 +860,7 @@ def vidrio(n, ior, rug=0.0):
 # 24/12 19:26, Agustin: "revisa como ls luz atraviesa las  cejas y el pelo". Medido en sus fotos al sol: pelo R/G 1.8 a 2.0 y G/B 1.2 a 1.6; el nuestro daba 1.38 y 1.16 (gris a contraluz).
 # La absorcion pasa a proporcion 1 : 1.55 : 2.2, entre la medida en eFootball y la de la eumelanina (1 : 1.66 : 3.3, d'Eon 2011)
 TINTES = {"pelo": ((0.10, (0.04, 0.06, 0.09)), (0.50, (0.38, 0.65, 0.98)), (0.72, (0.77, 1.27, 1.88)), (0.92, (1.60, 2.35, 3.15))),
-          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.16, 0.32, 0.51)), (0.72, (0.60, 1.02, 1.38)), (0.92, (1.45, 1.98, 2.42))),
+          "barba": ((0.08, (0.03, 0.04, 0.06)), (0.45, (0.10, 0.27, 0.50)), (0.72, (0.40, 0.90, 1.40)), (0.92, (1.15, 1.85, 2.50))),
           "ceja": ((0.30, (0.13, 0.20, 0.28)), (0.60, (0.46, 0.64, 0.82)), (0.80, (0.98, 1.26, 1.52)), (0.95, (1.60, 1.95, 2.25)))}
 TINTES["nuca"], TINTES["barba2"] = TINTES["pelo"], TINTES["barba"]
 
@@ -1203,15 +1203,15 @@ if A.get("boca"):
         L(tc, no.inputs["Vector"])
         cr = nodo(t, "ShaderNodeValToRGB")
         e = cr.color_ramp.elements
-        e[0].position, e[0].color = 0.0, (0.72, 0.56, 0.40, 1)
-        e[1].position, e[1].color = 1.0, (0.74, 0.69, 0.62, 1)
-        for po_, co_ in ((0.30, (0.90, 0.76, 0.58, 1)), (0.72, (0.94, 0.83, 0.67, 1)), (0.90, (0.84, 0.77, 0.67, 1))):
+        e[0].position, e[0].color = 0.0, (0.74, 0.55, 0.42, 1)
+        e[1].position, e[1].color = 1.0, (0.56, 0.545, 0.52, 1)
+        for po_, co_ in ((0.28, (0.88, 0.73, 0.56, 1)), (0.62, (0.92, 0.80, 0.64, 1)), (0.86, (0.82, 0.74, 0.63, 1))):
             q = e.new(po_)
             q.color = co_
         L(cuenta(t, "ADD", uv[0], cuenta(t, "MULTIPLY_ADD", no.outputs[0], 0.16, -0.08)), cr.inputs[0])
         hs = nodo(t, "ShaderNodeHueSaturation")
         L(cr.outputs[0], hs.inputs["Color"])
-        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.12, 0.78), hs.inputs["Value"])
+        L(cuenta(t, "MULTIPLY_ADD", uv[1], 0.16, 0.72), hs.inputs["Value"])
         L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.25, 1.12), hs.inputs["Saturation"])
         L(hs.outputs[0], p.inputs["Base Color"])
         p.inputs["Subsurface Radius"].default_value = (1.0, 0.80, 0.62)
@@ -1257,7 +1257,7 @@ if A.get("boca"):
         return m
 
     es_, en_ = esmalte(), mucosa("encia", (0.58, 0.29, 0.26), (0.66, 0.39, 0.35), 0.0, 1500.0, 0.00012, 0.13)
-    for la_, args in ((1, (0.1612, 30.2, 42, 1.6335, 2.4)), (-1, (0.1583, 25.5, 42, 1.6312, -2.2))) if ENOJO else ((1, (0.1625, 30.2, 42, 1.6320, 2.4)), (-1, (0.1595, 26.5, 42, 1.6335, -2.2))):
+    for la_, args in ((1, (0.1612, 30.2, 42, 1.6335, 2.4)), (-1, (0.1583, 25.5, 42, 1.6312, -2.2))) if ENOJO else ((1, (0.1625, 30.2, 42, 1.6320, 2.4)), (-1, (0.1595, 26.5, 42, 1.6335, 2.6))):
         ds_, ge_ = di.dentadura(la_, *args)
         mu_ = (lambda x: di.girar(x, ABRE).astype(np.float32)) if la_ < 0 else (lambda x: x)
         for i_, (p_, f_, u_) in enumerate(ds_):
@@ -1297,7 +1297,7 @@ if V4:
     for _ in range(14):                       # se pierde de a poco: con el corte directo se veian escalones en la sien
         ra_ = 0.4 * ra_ + 0.6 * (np.bincount(e_[:, 0], ra_[e_[:, 1]], len(ra_)) + np.bincount(e_[:, 1], ra_[e_[:, 0]], len(ra_))) / n_
     y_ = Z["piel_V"]          # en el nacimiento de la frente el cuero se ve claro entre los pelos: pintado oscuro parecia una vincha
-    ra_ = ra_ * np.where(y_[:, 2] > 0.108, np.interp(y_[:, 1], (1.777, 1.793), (0.15, 1.0)), 1.0)
+    ra_ = ra_ * np.where(y_[:, 2] > 0.108, np.interp(y_[:, 1], (1.776, 1.788), (0.40, 1.0)), 1.0)
     ob.data.attributes.new("raices", "FLOAT", "POINT").data.foreach_set("value", ra_.astype(np.float32))
     ob.data.attributes.new("nariz", "FLOAT", "POINT").data.foreach_set("value", POROS_NARIZ)
     q_ = Z["piel_V"].astype(np.float64)

@@ -61,8 +61,9 @@ def corona(d, g, nh=90, na=128):
     hh = h.clip(0, 1)[:, None]
     dist = 1.0 + 0.0 * a
     ancho = W / 2 * (({"i": 0.86, "c": 0.84}.get(tipo, 0.82)) + {"i": 0.14, "c": 0.16}.get(tipo, 0.18) * _s(hh / 0.50))      # contacto largo, desde media corona: asi no queda triangulo entre dientes
-    redondo = {"i": 0.20, "c": 0.30, "p": 0.28, "m": 0.10}[tipo]
-    ancho = ancho * (1 - redondo * ((hh - 0.78) / 0.22).clip(0, 1) ** 2.6)
+    redondo = {"i": 0.30, "c": 0.46, "p": 0.42, "m": 0.16}[tipo]
+    ro_ = 1 - np.sqrt(1 - ((hh - 0.80) / 0.20).clip(0, 1) ** 2 * 0.985)                         # cuarto de elipse: con una potencia la esquina salia cortada en diagonal, como un bloque
+    ancho = ancho * (1 - redondo * ro_)
     ca, sa = np.cos(a)[None], np.sin(a)[None]
     ex = 2 / (2.6 if tipo in "im" else 2.3)                                                # cara mas curva de lado a lado: con 3.1 las paletas eran una tabla
     m = ancho * np.sign(ca) * np.abs(ca) ** ex * dist
@@ -71,7 +72,7 @@ def corona(d, g, nh=90, na=128):
     fuera = D * {"i": 0.36, "c": 0.42, "p": 0.40, "m": 0.40}[tipo] * (0.80 + 0.20 * np.exp(-(((hh - 0.28) / 0.30) ** 2)) - (0.30 if tipo in "ic" else 0.16) * hh**2.2)
     if tipo in "ic":
         dentro = D * 0.62 * (1 - 0.94 * _s((hh - 0.10) / 0.92) ** 0.75)                  # cingulo gordo atras y borde de 1 mm
-        fuera = np.where(hh > 0.86, fuera * (1 - 0.62 * ((hh - 0.86) / 0.14).clip(0, 1) ** 2.5), fuera)
+        fuera = fuera * (1 - 0.55 * ro_)
         eje = -D * 0.02 * hh
     else:
         dentro = D * 0.56 * (1 - 0.25 * hh**2)
@@ -80,7 +81,7 @@ def corona(d, g, nh=90, na=128):
     f = np.where(sa > 0, fuera, dentro) * np.sign(sa) * np.abs(sa) ** ex + eje
     u = m / (W / 2)
     gor = np.where(sa > 0, 1.0, 0.0)
-    f = f - gor * (0.13 if tipo in "ic" else 0.10) * (np.exp(-(((u + 0.30) / 0.11) ** 2)) + np.exp(-(((u - 0.30) / 0.11) ** 2))) * _s((hh - 0.25) / 0.5) * _s((1.02 - hh) / 0.1)      # dos surcos suaves de los lobulos
+    f = f - gor * (0.075 if tipo in "ic" else 0.07) * (np.exp(-(((u + 0.30) / 0.11) ** 2)) + np.exp(-(((u - 0.30) / 0.11) ** 2))) * _s((hh - 0.25) / 0.5) * _s((1.02 - hh) / 0.1)      # dos surcos suaves de los lobulos
     # borde: recto con ondas en los incisivos, en punta en caninos y premolares, dos puntas en las muelas
     x = u * (1.0 if cus == 1 else 2.0)
     pico = np.abs(x) if cus == 1 else np.abs(np.abs(x) - 1.0)

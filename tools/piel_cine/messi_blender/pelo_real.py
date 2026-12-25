@@ -400,7 +400,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
         base = _n(arriba * a_ + lado * (1 - a_))
         base = _n(base * (1 - w_) + np.array([-np.sign(c0[i, 0]) * 0.10, -1.0, -0.10]) * w_)
         base = _n(base * (1 - pa[i]) + np.array([0.0, -1.0, -0.30]) * pa[i])
-        alza = (0.74 + 0.10 * f_) * a_ + (0.36 + 0.10 * d_) * (1 - a_) + le[i]
+        alza = (0.68 + 0.02 * f_) * a_ + (0.36 + 0.10 * d_) * (1 - a_) + le[i]
         alza = alza * (1 - 0.45 * pa[i])
         for k in range(K):
             v = u[k]
@@ -415,9 +415,9 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
             if cos_:
                 t = _n(t * 0.45 + np.array([0, -0.55, -0.70]))
             if f_ > 0.2 and v < 0.30:                                                        # adelante primero sube y enseguida se va para atras: empujarlo hacia la frente hacia un casco
-                t = _n(t + np.array([-0.18, 0.55, 0.0]) * f_ * (1 - v / 0.30))
+                t = _n(t + np.array([-0.20, 0.38, 0.0]) * f_ * (1 - v / 0.30))
             t = _n(t - n * (t @ n))
-            sube = alza * (1 - (1.42 + 0.10 * a_) * v ** 0.85) + 0.42 * w_ * max(v - 0.55, 0)
+            sube = alza * (1 - (1.42 + 0.30 * a_) * v ** 0.85) + 0.42 * w_ * max(v - 0.55, 0)
             d = t * np.cos(sube) + n * np.sin(sube) + np.array([0, -0.16 * v, 0])
             d = d + np.cross(n, t) * 0.13 * np.sin(on_[i] + 4.2 * v)                          # onda floja, igual para todo el mechon
             c = c + _n(d) * L[i] / (K - 1)
@@ -439,8 +439,10 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     for q, y in zip(b[ad], p[ad, 1]):
         ymin[q] = min(ymin.get(q, 9), y)
     alto = np.array([y - ymin[q] if f_ else 9.0 for q, y, f_ in zip(b, p[:, 1], ad)])
+    ola = 0.5 + 0.5 * np.clip(1.3 * _ruido(p * [1, 0.3, 0.3], np.random.default_rng(semilla + 3), (150, 260, 480)), -1, 1)
+    alto = np.where(ad, alto - 0.0085 * ola - 0.0050 * (np.abs(p[:, 0]) / 0.045).clip(0, 1) ** 3, alto)          # nacimiento con entradas y salidas de casi un centimetro: el del juego es una linea recta
     borde = np.clip(alto / 0.006, 0, 1)
-    esc *= 0.40 + 0.60 * borde
+    esc *= 0.74 + 0.26 * borde                                                              # con 0.40 quedaba un cepillo corto y parado adelante
     cm = p[g.choice(len(p), 950, replace=False)]                                            # mechones de 6 a 10 mm, cada uno con su largo, su giro y su altura
     kc = _kd(cm)
     jm = np.array([kc.find(q)[1] for q in p])
@@ -466,7 +468,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     ro = 0.5 + 0.5 * np.clip(_ruido(p, g, (170, 330, 620)), -1, 1)
     ent = np.exp(-(((np.abs(p[:, 0]) - 0.043) / 0.012) ** 2))
     fuera = alto < (0.0055 * ro + 0.0085 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))
-    fuera |= ad & (g.random(len(p)) > np.interp(alto, (0.0, 0.004, 0.012), (0.22, 0.55, 1.0)))      # la frente se va poblando en un centimetro: de golpe parecia una vincha
+    fuera |= ad & (g.random(len(p)) > np.interp(alto, (0.0, 0.003, 0.009), (0.35, 0.70, 1.0)))      # la frente se va poblando en un centimetro: de golpe parecia una vincha
     # pelitos nuevos delante de la linea del pelo
     fb = np.flatnonzero(ad & (borde < 0.55))
     nb = 2300
@@ -478,7 +480,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     d = np.stack([g.normal(-0.35, 0.45, nb), g.normal(0.85, 0.35, nb), 0 * i - 0.1], 1)
     d = _n(d - n * (d * n).sum(1, keepdims=True))
     lb = g.lognormal(np.log(0.0105), 0.40, nb).clip(0.003, 0.024)
-    al = np.radians(g.normal(38, 14, nb).clip(8, 75))[:, None] * (1 - 0.8 * u[None])
+    al = np.radians(g.normal(26, 10, nb).clip(8, 50))[:, None] * (1 - 0.8 * u[None])
     T = np.cos(al)[..., None] * d[:, None] + np.sin(al)[..., None] * n[:, None]
     B = P[:, None] + np.concatenate([np.zeros((nb, 1, 3)), np.cumsum((T[:, 1:] + T[:, :-1]) / 2, axis=1)], 1) * (lb / (K - 1))[:, None, None]
     return (np.concatenate([Y[~fuera], B]).astype(np.float32), np.concatenate([R[~fuera], g.normal(2.2e-5, 0.4e-5, nb).clip(1.4e-5, 3.2e-5)]).astype(np.float32),
