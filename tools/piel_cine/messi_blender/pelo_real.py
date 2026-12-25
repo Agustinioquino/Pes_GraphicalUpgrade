@@ -348,7 +348,7 @@ def raices_patilla(p, V, F, g, por_cm2=190.0):
     return P[g.random(len(P)) < ra * np.clip(1 - hay / (por_cm2 * 0.283), 0, 1)]
 
 
-def melena(X, V, N, F=None, semilla=91, vol=1.0):
+def melena(X, V, N, F=None, semilla=91, vol=1.0, suelto=1.0):
     """el pelo de sus ultimos partidos (Agustin 24/12 20:17: "crear el pelo de los ulitmos partidos de messi con el inter miami"). Leido en fotos del 21 y 27 de noviembre de 2026
     contra Columbus y del 6 de octubre contra Benin: ya no lleva los costados rapados. Arriba 5 a 6 cm, sale para arriba en la frente y se va para atras y hacia su derecha, con raya
     floja del lado izquierdo; los costados van para atras y pasan por detras del borde de la oreja; la nuca es larga y la punta sale un poco hacia afuera. Mechones sueltos, nada de casco.
@@ -389,7 +389,16 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     pa = s_((1.7240 - c0[:, 1]) / 0.022) * s_((c0[:, 2] - 0.070) / 0.012)                     # patilla: corta y para abajo
     L = L * (1 - pa) + pa * np.interp(c0[:, 1], (1.660, 1.690, 1.715), (0.0060, 0.0085, 0.0140))
     L *= np.exp(g.normal(0, 0.08, G))
-    az, le, on_ = g.normal(0, 0.11, G), g.normal(0, 0.09, G), g.uniform(0, 6.28, G)
+    # version 11 (Agustin 25/12: "el pelo es horrible"). Contra las fotos de noviembre faltaba volumen arriba y se veia un casco liso: cada guia tenia su propio desvio y al promediar
+    # tres guias vecinos se anulaban. Ahora los guias de un mismo mechon grande (2 a 3 cm) comparten giro, altura, largo y onda: los mechones se cruzan y dejan huecos con sombra
+    gm_ = np.random.default_rng(semilla + 11)
+    cM = c0[gm_.choice(G, 170, replace=False)]
+    kM = _kd(cM)
+    mech = np.array([kM.find(q)[1] for q in c0])
+    az = (gm_.normal(0, 0.30, 170)[mech] * (0.50 + 0.50 * ar) + g.normal(0, 0.06, G)) * suelto
+    le = (gm_.normal(0, 0.12, 170)[mech] * (0.40 + 0.60 * ar) + g.normal(0, 0.05, G)) * suelto      # con 0.17 algunos mechones quedaban parados como puas
+    on_ = gm_.uniform(0, 6.28, 170)[mech] + g.normal(0, 0.35, G)
+    L *= np.exp(gm_.normal(0, 0.10, 170))[mech]
     capa = g.random(G)                                                                       # 0 = pegado a la cabeza, 1 = la capa de afuera
     Q = np.zeros((G, K, 3))
     for i in range(G):
@@ -400,13 +409,13 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
         base = _n(arriba * a_ + lado * (1 - a_))
         base = _n(base * (1 - w_) + np.array([-np.sign(c0[i, 0]) * 0.10, -1.0, -0.10]) * w_)
         base = _n(base * (1 - pa[i]) + np.array([0.0, -1.0, -0.30]) * pa[i])
-        alza = (0.54 + 0.06 * f_) * a_ + (0.36 + 0.10 * d_) * (1 - a_) + le[i]
+        alza = (0.78 + 0.34 * f_) * a_ + (0.38 + 0.10 * d_) * (1 - a_) + le[i]                # arriba sale parado (45 a 65 grados) y recien despues se acuesta: en las fotos el copete levanta 2.5 a 3 cm
         alza = alza * (1 - 0.45 * pa[i])
         for k in range(K):
             v = u[k]
             a, n = piel(c)
             h = (c - a) @ n
-            piso = 0.0003 + (0.0020 + 0.0050 * (1 - a_) + 0.0088 * a_) * vol * capa[i] * np.sin(np.pi * min(v * 0.9 + 0.02, 0.62))
+            piso = 0.0003 + (0.0020 + 0.0055 * (1 - a_) + (0.0125 + 0.0100 * f_) * a_) * vol * capa[i] * np.sin(np.pi * min(v * 0.9 + 0.02, 0.62))
             if k and h < piso:
                 c = c + n * (piso - h)
             Q[i, k] = c
@@ -417,8 +426,8 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
             if f_ > 0.2 and v < 0.30:                                                        # adelante primero sube y enseguida se va para atras: empujarlo hacia la frente hacia un casco
                 t = _n(t + np.array([-0.20, 0.38, 0.0]) * f_ * (1 - v / 0.30))
             t = _n(t - n * (t @ n))
-            sube = alza * (1 - (1.42 + 0.30 * a_) * v ** 0.85) + 0.42 * w_ * max(v - 0.55, 0)
-            d = t * np.cos(sube) + n * np.sin(sube) + np.array([0, -0.16 * v, 0])
+            sube = alza * (1 - (1.42 + 0.02 * a_ - 0.10 * a_ * f_) * v ** 0.85) + 0.42 * w_ * max(v - 0.55, 0)
+            d = t * np.cos(sube) + n * np.sin(sube) + np.array([0, -0.16 * v - 0.22 * a_ * v * v, 0])      # el peso: la punta de los de arriba cae
             d = d + np.cross(n, t) * 0.13 * np.sin(on_[i] + 4.2 * v)                          # onda floja, igual para todo el mechon
             c = c + _n(d) * L[i] / (K - 1)
     kg = _kd(c0)
@@ -426,6 +435,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     j = np.array([[x[1] for x in q] for q in v])
     w = 1 / (np.array([[x[2] for x in q] for q in v]) + 0.0014) ** 2
     w = w * np.where(raya[j] * raya[j[:, :1]] * ar[j[:, :1]] < -0.5, 0.02, 1.0)              # no mezcla los dos lados de la raya
+    w = w * np.where(mech[j] != mech[j[:, :1]], 0.22, 1.0)                                    # ni dos mechones grandes: el borde entre ellos queda marcado
     w[:, 0] *= 1.8
     w /= w.sum(1, keepdims=True)
     of = ((Q - Q[:, :1])[j] * w[..., None, None]).sum(1)
@@ -440,7 +450,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
         ymin[q] = min(ymin.get(q, 9), y)
     alto = np.array([y - ymin[q] if f_ else 9.0 for q, y, f_ in zip(b, p[:, 1], ad)])
     ola = 0.5 + 0.5 * np.clip(1.3 * _ruido(p * [1, 0.3, 0.3], np.random.default_rng(semilla + 3), (150, 260, 480)), -1, 1)
-    alto = np.where(ad, alto - 0.0085 * ola - 0.0050 * (np.abs(p[:, 0]) / 0.045).clip(0, 1) ** 3, alto)          # nacimiento con entradas y salidas de casi un centimetro: el del juego es una linea recta
+    alto = np.where(ad, alto - 0.0085 * ola - 0.0095 * (np.abs(p[:, 0]) / 0.045).clip(0, 1) ** 3, alto)          # nacimiento con entradas y salidas de casi un centimetro: el del juego es una linea recta
     borde = np.clip(alto / 0.006, 0, 1)
     esc *= 0.74 + 0.26 * borde                                                              # con 0.40 quedaba un cepillo corto y parado adelante
     cm = p[g.choice(len(p), 950, replace=False)]                                            # mechones de 6 a 10 mm, cada uno con su largo, su giro y su altura
@@ -460,14 +470,14 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     Y = Y + (n * (g.normal(0, 0.0006, len(p)) + su * np.abs(g.normal(0.010, 0.006, len(p))))[:, None])[:, None] * u[None, :, None] ** 1.3
     Y = cl.mojar(Y.astype(np.float32), len(p) // 9, 0.50, semilla + 1)
     ce = np.stack([np.bincount(jm, Y[:, k_, e_], len(cm)) for e_ in range(3) for k_ in range(K)], 1).reshape(len(cm), 3, K).transpose(0, 2, 1) / np.maximum(np.bincount(jm, minlength=len(cm)), 1)[:, None, None]
-    ju = u[None, :, None] ** 1.5 * np.where(su, 0.0, g.uniform(0.30, 0.62, len(p)))[:, None, None]          # la punta de cada mechon se junta
+    ju = u[None, :, None] ** 1.5 * np.where(su, 0.0, g.uniform(0.42, 0.78, len(p)))[:, None, None]          # la punta de cada mechon se junta
     Y = (Y + (ce[jm] + (Y - Y.mean(1, keepdims=True)) * 0.25 + (Y.mean(1, keepdims=True) - ce[jm].mean(1, keepdims=True)) * 0.30 - Y) * ju).astype(np.float32)
     R = np.clip(np.exp(g.normal(np.log(3.6e-5), 0.16, len(p))), 2.2e-5, 5.0e-5) * (0.60 + 0.40 * borde)     # 72 micras de ancho; adelante, mas finos
     M = 0.72 + g.uniform(-0.06, 0.06, len(cm))[jm] + g.normal(0, 0.05, len(p))
     M = np.where(g.random(len(p)) < 0.012 * (1.4 - ar), 0.15, M)                             # alguna cana en los costados
     ro = 0.5 + 0.5 * np.clip(_ruido(p, g, (170, 330, 620)), -1, 1)
     ent = np.exp(-(((np.abs(p[:, 0]) - 0.043) / 0.012) ** 2))
-    fuera = alto < (0.0055 * ro + 0.0085 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))
+    fuera = alto < (0.0055 * ro + 0.0125 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))
     fuera |= ad & (g.random(len(p)) > np.interp(alto, (0.0, 0.003, 0.009), (0.35, 0.70, 1.0)))      # la frente se va poblando en un centimetro: de golpe parecia una vincha
     # pelitos nuevos delante de la linea del pelo
     fb = np.flatnonzero(ad & (alto + 0.0085 * ola < 0.0035) & (np.abs(p[:, 0]) < 0.062))
