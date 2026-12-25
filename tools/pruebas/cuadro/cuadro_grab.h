@@ -58,10 +58,12 @@ struct ResHdr {
 };
 
 inline bool IsBC(UINT f) { return (f >= 70 && f <= 84) || (f >= 94 && f <= 99); }
+// bytes por pixel aproximados (para el tope de memoria): comprimidas 1, 8 bits 1, 16 bits 2, 32 bits 4, 64 bits 8, 128 bits 16
+inline size_t BytesPx(UINT f) { if (IsBC(f)) return 1; if (f >= 1 && f <= 4) return 16; if (f >= 9 && f <= 14) return 8; if ((f >= 48 && f <= 52) || (f >= 53 && f <= 59)) return 2; if (f >= 60 && f <= 65) return 1; if (f >= 5 && f <= 8) return 12; return 4; }
 
 struct Copia { ID3D11Resource* src = nullptr; ID3D11Resource* stg = nullptr; ResHdr h{}; };   // src solo como clave (no se usa despues del dibujo)
 struct Trozo { uint32_t tag, a, b; std::vector<uint8_t> data; int copia = -1; ResHdr h{}; };
-struct Pend { ID3D11Device* dev = nullptr; std::vector<Copia> copias; std::vector<Trozo> trozos; std::vector<ID3D11Resource*> rt; ID3D11Resource* ds = nullptr; std::vector<ResHdr> rtH; ResHdr dsH{}; size_t bytesGPU = 0; };
+struct Pend { ID3D11Device* dev = nullptr; std::vector<Copia> copias; std::vector<Trozo> trozos; std::vector<ID3D11Resource*> rt; ID3D11Resource* ds = nullptr; std::vector<ResHdr> rtH; ResHdr dsH{}; size_t bytesGPU = 0; size_t tope = (size_t)1536 << 20; int fuera = 0; };   // tope: memoria maxima de las copias de UN dibujo (lo que no entra queda afuera y se cuenta en "fuera")
 
 namespace det {
 template <class T> inline void Put(std::vector<uint8_t>& v, const T& x) { const uint8_t* p = (const uint8_t*)&x; v.insert(v.end(), p, p + sizeof(T)); }
@@ -77,7 +79,9 @@ inline int Copiar(Pend* p, ID3D11DeviceContext* c, ID3D11Resource* r, bool fresc
         k.h.width = d.Width; k.h.height = d.Height; k.h.depth = 1; k.h.mips = d.MipLevels; k.h.array = d.ArraySize; k.h.format = d.Format; k.h.samples = d.SampleDesc.Count; k.h.misc = d.MiscFlags; k.h.nSub = d.MipLevels * d.ArraySize;
         if (d.SampleDesc.Count > 1) return -1;   // con multimuestreo no se puede leer: queda afuera (el PES no lo usa)
         d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
-        ID3D11Texture2D* t = nullptr; hr = p->dev->CreateTexture2D(&d, nullptr, &t); k.stg = t; p->bytesGPU += (size_t)d.Width * d.Height * d.ArraySize * 8;
+        const size_t est = (size_t)d.Width * d.Height * d.ArraySize * BytesPx(d.Format) * (d.MipLevels > 1 ? 4 : 3) / 3;
+        if (p->bytesGPU + est > p->tope) { p->fuera++; return -1; }
+        ID3D11Texture2D* t = nullptr; hr = p->dev->CreateTexture2D(&d, nullptr, &t); k.stg = t; p->bytesGPU += est;
     } else if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE3D) {
         D3D11_TEXTURE3D_DESC d; ((ID3D11Texture3D*)r)->GetDesc(&d);
         k.h.width = d.Width; k.h.height = d.Height; k.h.depth = d.Depth; k.h.mips = d.MipLevels; k.h.array = 1; k.h.format = d.Format; k.h.samples = 1; k.h.misc = d.MiscFlags; k.h.nSub = d.MipLevels;
@@ -176,8 +180,8 @@ inline Pend* Pre(ID3D11Device* dev, ID3D11DeviceContext* c, const DrawArgs& da, 
         dsv->Release(); }
     // texto
     { Trozo t; t.tag = kTagInfo; char b[768];
-      int n = snprintf(b, sizeof b, "formato=1\nkind=%d\ncount=%u\nstart=%u\nbase=%d\ninst=%u\nstartInst=%u\ntopologia=%u\nvs=%016llx\nhs=%016llx\nds=%016llx\ngs=%016llx\nps=%016llx\n%s\n",
-                       da.kind, da.count, da.start, da.base, da.inst, da.startInst, (unsigned)topo, (unsigned long long)hashes[0], (unsigned long long)hashes[1], (unsigned long long)hashes[2], (unsigned long long)hashes[3], (unsigned long long)hashes[4], lk.nota.c_str());
+      int n = snprintf(b, sizeof b, "formato=1\nkind=%d\ncount=%u\nstart=%u\nbase=%d\ninst=%u\nstartInst=%u\ntopologia=%u\nvs=%016llx\nhs=%016llx\nds=%016llx\ngs=%016llx\nps=%016llx\nfuera_por_memoria=%d\nmemoria_mb=%u\n%s\n",
+                       da.kind, da.count, da.start, da.base, da.inst, da.startInst, (unsigned)topo, (unsigned long long)hashes[0], (unsigned long long)hashes[1], (unsigned long long)hashes[2], (unsigned long long)hashes[3], (unsigned long long)hashes[4], p->fuera, (unsigned)(p->bytesGPU >> 20), lk.nota.c_str());
       PutN(t.data, b, (size_t)(n < (int)sizeof b ? n : (int)sizeof b - 1)); p->trozos.insert(p->trozos.begin(), std::move(t)); }
     return p;
 }

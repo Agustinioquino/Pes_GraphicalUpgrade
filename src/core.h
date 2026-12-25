@@ -648,6 +648,10 @@ void BodySimSeen();                                // el simulador del mod de ro
 void BodyReloadShaders();
 struct InputElemInfo { std::string sem; UINT idx, fmt, slot, off; };
 bool InputLayoutInfo(ID3D11InputLayout* il, std::vector<InputElemInfo>& out);
+// (25/12 tc7k1c) grabador de dibujos para el entorno de pruebas (cuadro.cpp): todos los elementos del layout, tambien los de instancia
+struct InputElemInfoFull { std::string sem; UINT idx, fmt, slot, off, cls, step; }; bool InputLayoutInfoFull(ID3D11InputLayout* il, std::vector<InputElemInfoFull>& out);
+extern std::atomic<int> g_cuadroWant; void CuadroArgs(UINT start, INT base, UINT startInst); void* CuadroPre(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntry* ps, int kind, UINT verts, UINT inst); void CuadroPost(ID3D11DeviceContext* c, void* p); void CuadroPresent();
+bool CuadroPedir(uint64_t ps, uint64_t vs, UINT minCount, int saltar, const std::string& nombre, const std::string& nota); std::string CuadroEstado();
 // (04/11 c) barba que sigue los huesos de la cara (regla "beard = <slot>" en el VS del pelo 2f1af485): cbuffer de la malla + paleta de las pieles (t116) + enlace por vertice (t117)
 bool BeardForDraw(ID3D11DeviceContext* c, UINT count, UINT start, INT base, ID3D11Buffer** cb, ID3D11ShaderResourceView** pool, ID3D11ShaderResourceView** bind);
 ID3D11Buffer* ExprBufferForDraw(ID3D11DeviceContext* c, UINT count, UINT start, INT base, const float** headCentroid = nullptr, int* headIdx = nullptr, ID3D11ShaderResourceView** shapeSrv = nullptr, ID3D11ShaderResourceView** shapeWr = nullptr, ID3D11ShaderResourceView** tessSeam = nullptr, bool body = false, ID3D11Buffer** wrCb = nullptr, bool skinPs = false);   // (08/11) wrCb: cbuffer b12 del PS con los pesos de arrugas del juego suavizados (solo si skinPs: PS 5ce3 / ce188)   // (04/11 g) body: piel del cuerpo (VS 1c02a92a), solo pesos de borde   // (04/11 b) tessSeam: pesos de borde de la malla (t119 del VS) solo si es piel de la cara teselable (facetess.cpp)

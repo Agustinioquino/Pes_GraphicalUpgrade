@@ -13,7 +13,10 @@ case "$1" in
     which wine Xvfb x86_64-w64-mingw32-g++ >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq --no-install-recommends wine64 wine libwine xvfb libgl1-mesa-dri libglx-mesa0 g++-mingw-w64-x86-64; }
     for t in redibujar prueba_ida_vuelta; do x86_64-w64-mingw32-g++ -O1 -std=c++17 -static -o "$OUT/$t.exe" "$AQUI/$t.cpp" -ld3d11 -ld3dcompiler_47; done
     [ -d "$OUT/wine" ] || W wineboot -i >/dev/null 2>&1 || true
-    cd "$OUT" && W prueba_ida_vuelta.exe && W redibujar.exe prueba.pesdraw --salida ida && W redibujar.exe prueba.pesdraw --ini "x5=0.5" --salida ida_cambio || true ;;
+    cd "$OUT" && W prueba_ida_vuelta.exe
+    echo "== 1: mismo shader (tiene que dar diferencia 0)"; W redibujar.exe prueba.pesdraw --salida ida || true
+    echo "== 2: con una opcion cambiada (tiene que dar diferencia)"; W redibujar.exe prueba.pesdraw --ini "x5=0.5" --salida ida_cambio || true
+    echo "== 3: escena dificil, mismo shader (tiene que dar diferencia 0)"; W redibujar.exe prueba2.pesdraw --salida ida2 || true ;;
   redibujar) shift; cd "$OUT" && W "$OUT/redibujar.exe" "$@" ;;
   cso) R="$(git -C "$AQUI" rev-parse --abbrev-ref HEAD)"; git -C "$AQUI" fetch -q --depth 1 origin "build-$R"; mkdir -p "$2"; git -C "$AQUI" archive FETCH_HEAD shadercso | tar -x -C "$2"; ls "$2/shadercso" | wc -l ;;
   *) sed -n 2,6p "$0" ;;
