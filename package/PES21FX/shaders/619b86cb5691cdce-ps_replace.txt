@@ -117,6 +117,9 @@ cbuffer PESLightCopyC : register(b13)
 // atmosfera que el cielo fisico (150) + la cancha que rebota abajo + las tribunas que tapan el horizonte. Marco atado al sol: y arriba,
 // x hacia el sol por el piso, z al costado. Devuelve el color RELATIVO al sol (multiplicar por el color del sol del juego).
 // Lo que mira al sol recibe mas cielo (el cielo alrededor del sol brilla mas), de espaldas menos, abajo el verde de la cancha.
+// (25/12 tc7k1c) 901 w: con la luz de la sombra fisica prendida, los pisos y tintes rojizos de la piel tapada pasan a gris del mismo brillo
+// (la sombra real es mas azul que el sol; el rojo va solo en el borde de la sombra). 0 = si, 1 = quedan como estaban
+float3 PesSomN(float3 c) { float4 p = IniParams.Load(int2(901,0)); return (p.x > 0.5 && p.w < 0.5) ? dot(c, float3(0.2126, 0.7152, 0.0722)).xxx : c; }
 bool PESSkySHOn() { return IniParams.Load(int2(525,0)).x > 0.5 && IniParams.Load(int2(533,0)).w > 0.5; }
 float3 PESSkySH(float3 n, float3 up, float3 Ld) {
   float3 h = Ld - up * dot(Ld, up);
@@ -2082,9 +2085,9 @@ void main(
         // z: el sol que rebota en el jugador y tine el pasto de al lado (abajo, kR). En las tres 0 = 1, negativo = nada
         float4 P853 = IniParams.Load(int2(853,0)); float3 k853 = P853.xyz > 0.0 ? min(P853.xyz, float3(2.0, 2.0, 3.0)) : (P853.xyz < 0.0 ? float3(0.0, 0.0, 0.0) : float3(1.0, 1.0, 1.0));
         bool hairR = tyC == 0 && !skinC && (abs(gmC.z - 0.98823529) < 0.0015 || abs(gmC.z - 0.98431373) < 0.0015);
-        if (skinC) vR = pow(max(vR, 1e-3), lerp(float3(1.0, 1.0, 1.0), float3(0.72, 1.0, 1.08), k853.x));
+        if (skinC) vR = pow(max(vR, 1e-3), lerp(float3(1.0, 1.0, 1.0), PesSomN(float3(0.72, 1.0, 1.08)), k853.x));
         else if (hairR) { float3 cH = sqrt(saturate(r7.xyz)); cH /= max(max(cH.x, max(cH.y, cH.z)), 1e-3); vR = max(pow(max(vR, 1e-3), 1.0 - 0.3 * k853.y * cH), 0.2 + 0.1 * k853.y); }
-        if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), float3(0.50, 0.42, 0.40), ambR));      // la piel siempre deja pasar algo de luz por los costados
+        if (skinC) vR = max(vR, lerp(float3(1.0, 1.0, 1.0), PesSomN(float3(0.50, 0.42, 0.40)), ambR));      // la piel siempre deja pasar algo de luz por los costados
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vR = max(vR, 0.55);       // el blanco del ojo se tiene que ver
         if (tyC == 3) { vR = min(vR / max(pesVPie * pesVCap, 0.05), 1.0); aoRaw *= vR.x; occRGB *= vR; }   // el pasto: por encima de la oclusion entre las hojas
         else pesRtV = max(vR, 0.2);   // se une al final (PESRtOcc)
@@ -2098,6 +2101,7 @@ void main(
       }
     }
   }
+  float pesEstRel = -1.0;   // (25/12) 901: cielo que se ve contra el centro de la cancha (890), -1 = sin dato
   float4 pesVEst = float4(0.0, 0.0, 0.0, -1.0);   // vistas z890: xy sol del estadio (rayos, juego), z cielo que se ve, w 1 = hay datos
   float3 pesVEstR = 0.0;
   { // === PES21 (24/12 tc7k1c) 890 LA LUZ DEL ESTADIO CON RAYOS (rtestadio.cpp + pes_estadio.hlsli) ===
@@ -2123,7 +2127,7 @@ void main(
         if (tyC == 0 && (abs(gmC.z - 0.98823529) < 0.0015 || abs(gmC.z - 0.98431373) < 0.0015 || abs(gmC.z - 0.99608) < 0.0015)) v9 = max(v9, 0.8);
         float3 r9b = sol9 ? max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * max(e9.rgb, 0.0) * kB9 : 0.0;
         r2.xyz = r2.xyz * v9 + r9b;
-        pesVEst.zw = float2(c9, 1.0); pesVEstR = e9.rgb;
+        pesVEst.zw = float2(c9, 1.0); pesVEstR = e9.rgb; pesEstRel = e9.a;
       }
       [branch] if (U9.z > 0.5 && U9.z < 2.5) { float j9; pesVEst.x = PESSWRoofVis2(Pgeo, j9); pesVEst.y = j9; pesVEst.w = 1.0; }
     }
@@ -2149,7 +2153,7 @@ void main(
         float3 sunA = sc * g_psScene.m_exposure.zzz;
         float lumA = dot(sunA, float3(0.3, 0.5, 0.2));
         float mel = saturate(PESMelanin(saturate(r7.xyz)));
-        float3 sssT = lerp(float3(1.10, 0.95, 0.86), float3(1.06, 0.97, 0.92), mel);   // la luz que sale de adentro, rojiza
+        float3 sssT = PesSomN(lerp(float3(1.10, 0.95, 0.86), float3(1.06, 0.97, 0.92), mel));   // la luz que sale de adentro, rojiza
         float shA = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
         float fadeA = dayA * saturate((60.0 - zsk) / 20.0) * PESAmbGain() * pesSkAmbK;   // (12/12) + ganancia propia de la piel (623)
         // a) hemisferio
@@ -2163,7 +2167,7 @@ void main(
         skyA = lerp(float3(1, 1, 1), skyA, 0.5);                                  // la piel no se pone celeste: la mitad del color del cielo
         float3 gndA = float3(0.62, 1.0, 0.42) * 0.16 * sunUpA;                     // cesped al sol (albedo ~0.16, verdoso suave)
         gndA = lerp(gndA, dot(gndA, float3(0.3, 0.5, 0.2)).xxx, 0.85);              // (02/11 b) casi neutro: verde bajo los ojos en la captura de Agustin
-        float3 aoA = lerp(1.0, saturate(aoRaw).xxx, float3(0.45, 0.6, 0.7));             // el rojo rellena un poco las cuencas (dispersion)
+        float3 aoA = lerp(1.0, saturate(aoRaw).xxx, PesSomN(float3(0.45, 0.6, 0.7)));             // el rojo rellena un poco las cuencas (dispersion)
         float inShA = lerp(0.35, 1.0, 1.0 - shA);                                   // al sol el motor ya trae algo de ambiente
         float3 E = lumA * (skyA * fUp * fUp * 0.05 + gndA * fDn * kG) * kA * inShA * aoA;
         r2.xyz += E * sssT * fadeA * pesPrbKeep;   // (15/12) 655: con la sonda el hemisferio lo pone el reparto de abajo
@@ -2193,12 +2197,44 @@ void main(
       }
     }
   }
+  { // === PES21 (25/12 tc7k1c) 901 LUZ DE LA SOMBRA CON LA CUENTA FISICA (sin probar en el juego: fila vacia = apagada) ===
+    // Agustin 25/12: "no veo mucha diferencia con este rebote ... le falta informacion util para calcular". Medido en sus fotos: la piel a la
+    // sombra sale 10 a 12 veces mas oscura que al sol; en un dia despejado real son 3 a 8 (111 000 lux al sol, 20 000 a la sombra del cielo).
+    // Causa leida aca: la luz de cielo (47) usa una fuerza fija (0.048 del sol), la sonda (655) y el estadio (890) solo REPARTEN la luz de
+    // ambiente del juego, y todos tiran la magnitud que ya calcula el modelo de atmosfera de la DLL (525: PESSkySH = cielo + pasto al sol +
+    // tribunas, RELATIVO al sol). Aca esa magnitud se usa entera, como PISO: si a este punto le llega menos luz de ambiente que la fisica se
+    // completa hasta ahi, con el color del cielo y del pasto; nunca se baja nada y a pleno sol no cambia. Nunca en el interior de la boca (regla).
+    // x 1 = prendida, y fuerza (0 = 1), z tope de lo que puede sumar en partes del sol (0 = 0.35), w tintes rojizos de la piel tapada (PesSomN)
+    float4 P901 = IniParams.Load(int2(901,0));
+    [branch] if (cmpOn && tyC == 0 && !mouthM && P901.x > 0.5 && PESSkySHOn() && zsk > 0.05 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      float3 sc1 = max(pLc_color.xyz, 0.0); float3 Ld1 = normalize(pLc_dir.xyz);
+      float3 up1 = normalize(PesMvAx(1)); if (dot(Ld1, up1) < 0.0) up1 = -up1;
+      float day1 = smoothstep(0.0, 0.25, saturate(dot(Ld1, up1))) * saturate((sc1.r / max(sc1.b, 1e-4) - 0.85) * 4.0);   // de noche (torres frias) nada
+      [branch] if (day1 > 0.01) {
+        float3 n1 = PESDecN(uvC); n1.z = -n1.z; if (geoOk) n1 = Nsk;
+        n1 = dot(n1, n1) > 1e-6 ? normalize(n1) : up1;
+        float3 e1 = PESSkySH(n1, up1, Ld1);   // luz de ambiente fisica para esta normal, relativa al sol
+        if (skinC && geoOk) { e1.r = PESSkySH(normalize(NskR + pesDB), up1, Ld1).r; e1.g = PESSkySH(normalize(NskR + Nsk + 2.0 * pesDB), up1, Ld1).g; }   // el rojo con la normal suavizada, como el cielo (47)
+        float3 sun1 = sc1 * g_psScene.m_exposure.z;
+        float kV1 = pesEstRel >= 0.0 ? clamp(pesEstRel, 0.2, 1.3) : pesSVk;   // bajo el techo o la tribuna se ve menos cielo (890, o 534 sin datos)
+        float ao1 = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.7);
+        float3 P1 = sun1 * e1 * (kV1 * ao1 * (skinC ? PesThkOccAmb(uvC) : 1.0) * (P901.y > 0.0 ? min(P901.y, 3.0) : 1.0));
+        float sh1 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh1 *= sh1;   // el juego usa la visibilidad al cuadrado
+        float nl1 = saturate(dot(n1, Ld1));
+        const float3 LW1 = float3(0.2126, 0.7152, 0.0722);
+        float sunL1 = max(dot(sun1, LW1), 1e-5);
+        float have1 = dot(max(r2.xyz - sun1 * (nl1 * sh1), 0.0), LW1), need1 = dot(P1, LW1);   // lo que ya hay sin el sol directo, y lo que deberia haber
+        float add1 = min(max(need1 - have1, 0.0), sunL1 * (P901.z > 0.0 ? min(P901.z, 1.0) : 0.35)) * (1.0 - sh1 * saturate(nl1 * 3.0)) * day1;
+        r2.xyz += P1 * (add1 / max(need1, 1e-5));
+      }
+    }
+  }
   if (skinC) {
     // (24/11 ru34vc q) DESHECHO el 'z11 = 1' de la v3 (ru34vc m): Agustin 06:34, capturas con y sin SSS: la sombra del pliegue de la
     // nariz se corria como un manchon sobre el bigote y el labio. La oclusion difundida entera arrastraba lo oscuro de la fosa nasal y
     // del pliegue ~1 cm sobre la piel al sol. Vuelve su z11 tal cual; el alcance ahora sale del color de la piel (abajo).
     // la luz ambiente del estadio es gris/verdosa: en la piel se calienta un poco
-    r2.xyz *= lerp(float3(1,1,1), float3(1.07, 0.985, 0.93), saturate(P11.y));
+    r2.xyz *= lerp(float3(1,1,1), PesSomN(float3(1.07, 0.985, 0.93)), saturate(P11.y));
     // oclusion de la piel con tinte rojizo (la luz rebota dentro del tejido en los pliegues)
     occRGB = lerp(r0.xxx, pow(max(r0.x, 1e-4), float3(0.72, 1.0, 1.08)), saturate(P11.z));
     // (10/11) SSS real, parte 2: la OCLUSION tambien se difunde bajo la piel. Agustin: "todas las luces deberian afectar al sss".
@@ -2525,7 +2561,7 @@ void main(
     float4 P544a = IniParams.Load(int2(544,0)); bool v3Skin = skinC && (all(P544a == 0.0) || P544a.x > 0.5);
     float3 aoD = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x) * (v3Skin ? 1.0 : 1.0 - faceK));
     aoD = min(aoD, 1.0);
-    if (v3Skin) aoD = max(aoD, float3(0.42, 0.32, 0.30));   // (28/11 s) piel v4: piso de la oclusion (ver arriba)
+    if (v3Skin) aoD = max(aoD, PesSomN(float3(0.42, 0.32, 0.30)));   // (28/11 s) piel v4: piso de la oclusion (ver arriba)
     float aoS = aoK;
     if (geoOk) {
       float ndvS = saturate(dot(Nsk, -Vsk));
@@ -2622,7 +2658,7 @@ void main(
               float jitM = IniParams.Load(int2(454,0)).x > 0.5 ? frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715)))) : 0.5;
               float softM = MS.z > 0.001 ? clamp(MS.z, 0.25, 3.0) : 1.0;   // z88 suavidad de la penumbra (0 = 1)
               float visM = PESMicroShadowDir(uvC, Pgeo, Nsk, NsM, LdS, rM, jitM, softM);
-              float3 floorM = skinC ? float3(0.45, 0.30, 0.27) : float3(0.30, 0.30, 0.30);   // (14/12) piso mas bajo (era 0.62/0.44/0.40 y 0.35): no se notaba
+              float3 floorM = skinC ? PesSomN(float3(0.45, 0.30, 0.27)) : float3(0.30, 0.30, 0.30);   // (14/12) piso mas bajo (era 0.62/0.44/0.40 y 0.35): no se notaba
               // REACTIVO al sudor / lluvia: la pelicula de agua llena el poro y alisa la piel (la rugosidad del G-buffer baja de ~0.42
               // seca a ~0.2 mojada): con la piel mojada la sombra del poro se acorta hasta un 60 %; arrugas y pliegues grandes quedan
               float wetM = skinC ? saturate((0.38 - saturate(gmC.x)) / 0.18) : 0.0;
@@ -2654,7 +2690,7 @@ void main(
         float ambN = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shN * nlN);                  // parte de la luz difusa que es de ambiente
         float3 vN = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x));                    // multirebote con el color de la superficie, sin piso
         { float eN = PAN.y > 0.01 ? min(PAN.y, 2.5) : 1.3; vN = pow(clamp(vN, 0.03, 1.0), tyC <= 1 ? eN : 0.5 * eN + 0.5); }   // estadio y publico: la mitad de la hondura extra
-        if (skinC) vN = max(vN, float3(0.28, 0.19, 0.17));   // (03/12 b, fotos 17:54: cara a contraluz muy oscura) era 0.20 / 0.13 / 0.12
+        if (skinC) vN = max(vN, PesSomN(float3(0.28, 0.19, 0.17)));   // (03/12 b, fotos 17:54: cara a contraluz muy oscura) era 0.20 / 0.13 / 0.12
         if (tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) vN = max(vN, 0.45);   // (03/12 b) el ojo no se hunde con la cuenca: el blanco se tiene que ver
         //                                               // la piel siempre deja pasar algo de luz por los costados
         // (08/12 vn3y3i, Agustin: fotos 04:27-04:35 ARG "camiseta lisa sin pliegues") 524 PLIEGUES DE LA ROPA A LA SOMBRA. Los pliegues de la
