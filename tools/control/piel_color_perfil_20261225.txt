@@ -1,0 +1,28 @@
+# (25/12) PIEL: que termino le cambia el COLOR o el BRILLO a la piel, uno por foto. Partido DE DIA CON SOL, repeticion en PAUSA con la cara al
+# sol, menu cerrado. Correr por jugador: control.py fotos piel_color_perfil_20261225.txt <carpeta> --jugador Messi (despues Petkov y Dibu).
+# Regla de Epic (Subsurface Profile): la luz bajo la piel se REPARTE, no cambia de color ni de brillo; el color va una sola vez, en la textura.
+# Aca se apaga de a uno todo lo que no cumple eso. Medir frente y mejilla al sol en luz lineal contra lo real:
+#   rojo / verde 1.43 a 1.49 (escaneos), verde / azul 1.0 a 1.3 al sol (el juego daba 1.35 a 1.74), sol / sombra 2 a 8 veces.
+# No guarda nada: cada valor vuelve solo.
+cuadros | 60
+siempre | cara 20 0 0.16 0 |
+juego_mod | |
+juego_original | | bypass=1
+# la curva y el color de la imagen entera (lo que mas pesaba el 24/12)
+color_como_antes | | x896=1
+# sangre sumada sobre una textura que ya trae la rojez pintada (cuatro terminos que se pisan en mejillas, nariz y orejas)
+sin_hemoglobina_654 | | x654=-1
+sin_mapa_de_sangre | | z62=0
+sin_rubor_esfuerzo | | x12=0
+sin_las_tres_sangres | | x654=-1, z62=0, x12=0
+# retoques de tono
+sin_tono_real_140 | | x140=0
+sin_cavidades_68 | | y68=0
+# la difusion: si cumple la regla, apagarla NO debe cambiar el color medio, solo el borde de la sombra
+sin_sss | | w95=0
+perfil_v41 | | x805=1, y805=1
+# brillo ("aceite")
+sin_capa_de_sebo | | x522=0
+brillo_la_mitad | | z3=0.5
+# todo junto: asi queda la piel con una sola fuente de color
+solo_textura_y_difusion | | x654=-1, z62=0, x12=0, x140=0, y68=0, x522=0
