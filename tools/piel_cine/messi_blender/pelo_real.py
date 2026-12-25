@@ -383,7 +383,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     n0 = np.array([piel(q)[1] for q in c0])
     ar, fr, si, de, nu = zonas(c0, n0)
     raya = np.where(c0[:, 0] > 0.030 + g.normal(0, 0.004, G), 1.0, -1.0)
-    L = (0.030 + 0.008 * de) * (1 - ar) + ar * (0.050 + 0.008 * fr)
+    L = (0.030 + 0.008 * de) * (1 - ar) + ar * (0.056 + 0.006 * fr)
     L = L * (1 - nu) + nu * np.interp(c0[:, 1], (1.640, 1.690), (0.013, 0.025))
     L = L * (1 - 0.42 * si * s_((1.752 - c0[:, 1]) / 0.030))                                 # adelante de la oreja, corto
     pa = s_((1.7240 - c0[:, 1]) / 0.022) * s_((c0[:, 2] - 0.070) / 0.012)                     # patilla: corta y para abajo
@@ -400,7 +400,7 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
         base = _n(arriba * a_ + lado * (1 - a_))
         base = _n(base * (1 - w_) + np.array([-np.sign(c0[i, 0]) * 0.10, -1.0, -0.10]) * w_)
         base = _n(base * (1 - pa[i]) + np.array([0.0, -1.0, -0.30]) * pa[i])
-        alza = (0.68 + 0.02 * f_) * a_ + (0.36 + 0.10 * d_) * (1 - a_) + le[i]
+        alza = (0.54 + 0.06 * f_) * a_ + (0.36 + 0.10 * d_) * (1 - a_) + le[i]
         alza = alza * (1 - 0.45 * pa[i])
         for k in range(K):
             v = u[k]
@@ -470,16 +470,17 @@ def melena(X, V, N, F=None, semilla=91, vol=1.0):
     fuera = alto < (0.0055 * ro + 0.0085 * ent * (0.4 + 0.6 * ro)) * g.uniform(0.6, 1.2, len(p))
     fuera |= ad & (g.random(len(p)) > np.interp(alto, (0.0, 0.003, 0.009), (0.35, 0.70, 1.0)))      # la frente se va poblando en un centimetro: de golpe parecia una vincha
     # pelitos nuevos delante de la linea del pelo
-    fb = np.flatnonzero(ad & (borde < 0.55))
-    nb = 2300
+    fb = np.flatnonzero(ad & (alto + 0.0085 * ola < 0.0035) & (np.abs(p[:, 0]) < 0.062))
+    nb = 5200
+    sb = 0.0150 * g.random(nb) ** 0.8 - 0.0015                                               # cuanto mas arriba nace, mas largo: une los pelitos de la frente con el pelo largo
     i = g.choice(fb, nb)
-    P = p[i] + np.stack([g.normal(0, 0.0022, nb), g.normal(0.0012, 0.0036, nb), 0 * i], 1)
+    P = p[i] + np.stack([g.normal(0, 0.0022, nb), sb * 0.80, -0.55 * sb], 1)
     pn = [piel(q) for q in P]
     a, n = np.array([q[0] for q in pn]), np.array([q[1] for q in pn])
     P = P - n * (((P - a) * n).sum(1) - 0.0001)[:, None]
     d = np.stack([g.normal(-0.35, 0.45, nb), g.normal(0.85, 0.35, nb), 0 * i - 0.1], 1)
     d = _n(d - n * (d * n).sum(1, keepdims=True))
-    lb = g.lognormal(np.log(0.0105), 0.40, nb).clip(0.003, 0.024)
+    lb = (g.lognormal(np.log(0.0080), 0.38, nb) + 1.25 * sb.clip(0, 1)).clip(0.003, 0.034)
     al = np.radians(g.normal(26, 10, nb).clip(8, 50))[:, None] * (1 - 0.8 * u[None])
     T = np.cos(al)[..., None] * d[:, None] + np.sin(al)[..., None] * n[:, None]
     B = P[:, None] + np.concatenate([np.zeros((nb, 1, 3)), np.cumsum((T[:, 1:] + T[:, :-1]) / 2, axis=1)], 1) * (lb / (K - 1))[:, None, None]

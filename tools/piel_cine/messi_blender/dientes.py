@@ -53,7 +53,7 @@ def _tira(a, b, cerrada):
     return np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]
 
 
-def corona(d, g, nh=90, na=128):
+def corona(d, g, nh=90, na=128, lob=1.0):
     """una corona: v = 0 cuello (sigue 2 mm bajo la encia), 1 = borde. Devuelve (a lo largo, alto desde el borde hacia la encia, hacia afuera) en mm"""
     tipo, W, H, D, punta, cus, _, _ = d
     h = np.r_[np.linspace(-0.25, 0.86, nh - 34), 0.86 + 0.14 * np.sin(np.linspace(0, np.pi / 2, 35))[1:]]
@@ -81,7 +81,7 @@ def corona(d, g, nh=90, na=128):
     f = np.where(sa > 0, fuera, dentro) * np.sign(sa) * np.abs(sa) ** ex + eje
     u = m / (W / 2)
     gor = np.where(sa > 0, 1.0, 0.0)
-    f = f - gor * (0.075 if tipo in "ic" else 0.07) * (np.exp(-(((u + 0.30) / 0.11) ** 2)) + np.exp(-(((u - 0.30) / 0.11) ** 2))) * _s((hh - 0.25) / 0.5) * _s((1.02 - hh) / 0.1)      # dos surcos suaves de los lobulos
+    f = f - lob * gor * (0.075 if tipo in "ic" else 0.07) * (np.exp(-(((u + 0.30) / 0.11) ** 2)) + np.exp(-(((u - 0.30) / 0.11) ** 2))) * _s((hh - 0.25) / 0.5) * _s((1.02 - hh) / 0.1)      # dos surcos suaves de los lobulos
     # borde: recto con ondas en los incisivos, en punta en caninos y premolares, dos puntas en las muelas
     x = u * (1.0 if cus == 1 else 2.0)
     pico = np.abs(x) if cus == 1 else np.abs(np.abs(x) - 1.0)
@@ -90,8 +90,10 @@ def corona(d, g, nh=90, na=128):
     else:
         e = punta * pico**1.15
     y = H * (1 - h[:, None]) + e * hh**3
+    if tipo in "pm" and lob == 1.0:                                                     # la cuspide de adentro es mas corta: si no, de frente asoma un pedazo de diente suelto detras de la fila
+        y = y + 2.4 * np.clip(-sa, 0, 1) * hh**2
     r = lambda: g.normal(0, 1)  # noqa: E731
-    f = f + 0.05 * (np.sin(y * 0.9 + r()) * r() + np.sin(m * 1.3 + r()) * r()) * gor     # ningun esmalte es liso
+    f = f + 0.05 * (np.sin(y * 0.9 + r()) * r() + lob * np.sin(m * 1.3 + r()) * r()) * gor     # ningun esmalte es liso
     P = np.stack([m, y * np.ones_like(m), f], -1)
     return P, np.broadcast_to(h[:, None], m.shape), u
 
@@ -107,7 +109,7 @@ def dentadura(lado, z0, ancho, fondo, y0, curva, semilla=3):
         for i, d in enumerate(D):
             c = s + d[1] / 2
             s += d[1] - 0.06                                                              # se tocan
-            P, h, u = corona(d, g)
+            P, h, u = corona(d, g, lob=1.0 if lado > 0 else 0.0)                          # abajo lisos: los dos surcos se leian como rayas
             P = P.reshape(-1, 3).copy()
             if q < 0:
                 P[:, 0] *= -1
@@ -117,7 +119,7 @@ def dentadura(lado, z0, ancho, fondo, y0, curva, semilla=3):
             P[:, 2] -= np.tan(inc) * P[:, 1]
             p, t, n = A.en(np.array(q * c))
             corre = d[7] + g.normal(0, 0.12) - d[3] * {"i": 0.36, "c": 0.42, "p": 0.40, "m": 0.40}[d[0]]
-            alto = y0 * 1000 + lado * curva * (c / 40.0) ** 2 + lado * (0.45 if (d[0] == "i" and i == 1 and lado > 0) else 0.0) + g.normal(0, 0.10)
+            alto = y0 * 1000 + lado * curva * (c / 40.0) ** 2 + lado * (0.28 if (d[0] == "i" and i == 1 and lado > 0) else 0.0) + g.normal(0, 0.05)
             X = np.stack([p[0] + P[:, 0] * t[0] + (P[:, 2] + corre) * n[0], alto + lado * P[:, 1], p[1] + P[:, 0] * t[1] + (P[:, 2] + corre) * n[1]], 1) / 1000
             F = _tira(h.shape[0], h.shape[1], True)
             N = normales(X, F)

@@ -593,7 +593,7 @@ def piel():
         ml = nodo(t, "ShaderNodeMix")
         L(at_("lab_labio").outputs["Fac"], ml.inputs[0])
         L(rf_, ml.inputs[2])
-        L(cuenta(t, "MULTIPLY_ADD", at_("lab_humedo").outputs["Fac"], -0.16, 0.46), ml.inputs[3])
+        L(cuenta(t, "MULTIPLY_ADD", at_("lab_humedo").outputs["Fac"], -0.06, 0.56), ml.inputs[3])
         rf_ = ml.outputs[0]
     L(rf_, p.inputs["Roughness"])
     ma = nodo(t, "ShaderNodeTexNoise")
@@ -602,7 +602,7 @@ def piel():
     su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 2.6, -0.95, tope=True), f("sudor", {"sudor": 0.9, "lluvia": 1.0}.get(CLIMA, 0.0)))
     if not CLIMA:               # en seco: el segundo brillo de la piel, el fino de la grasa, solo donde la hay (dos lobulos, como en Weyrich 2006 y en las caras de cine)
         su = cuenta(t, "MULTIPLY", cuenta(t, "MULTIPLY", grasa, cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 1.6, -0.35, tope=True)), f("grasa", 0.42))
-    L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", at_("lab_humedo").outputs["Fac"], cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 0.9, -0.22, tope=True)) if LABIOS else cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
+    L(cuenta(t, "ADD", su, cuenta(t, "MULTIPLY", at_("lab_humedo").outputs["Fac"], cuenta(t, "MULTIPLY_ADD", ma.outputs[0], 0.9, -0.36, tope=True)) if LABIOS else cuenta(t, "MULTIPLY", pb[1], 0.18)), p.inputs["Coat Weight"])
     poner(p, Coat_Roughness=0.24 if CLIMA else 0.29, Coat_IOR=1.36)
     L(bu.outputs[0], p.inputs["Coat Normal"])
     L(p.outputs[0], o.inputs[0])
@@ -1215,7 +1215,7 @@ if A.get("boca"):
         L(cuenta(t, "MULTIPLY_ADD", uv[1], -0.25, 1.12), hs.inputs["Saturation"])
         L(hs.outputs[0], p.inputs["Base Color"])
         p.inputs["Subsurface Radius"].default_value = (1.0, 0.80, 0.62)
-        poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0011, IOR=1.62, Roughness=0.30, Coat_Weight=1.0, Coat_Roughness=0.05, Coat_IOR=1.34)
+        poner(p, Subsurface_Weight=1.0, Subsurface_Scale=0.0011, IOR=1.62, Roughness=0.32, Coat_Weight=1.0, Coat_Roughness=0.11, Coat_IOR=1.34)
         wa = nodo(t, "ShaderNodeTexWave")
         wa.bands_direction = "Z"
         poner(wa, Scale=900.0, Distortion=3.0, Detail=2.0)
