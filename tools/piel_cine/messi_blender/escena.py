@@ -44,7 +44,7 @@ TOMAS = {
     "oreja": dict(mira=(0.078, 1.690, 0.075), giro=58, alto=0, ancho=0.17, sol=(20, 46), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
     # van solas, con boca=1: la cara se mueve
     "sonrisa": dict(mira=(0.015, 1.672, 0.07), giro=20, alto=-1, ancho=0.46, sol=(-24, 30), expo=1.1, luz="orlando_stadium"),
-    "dientes": dict(mira=(0.004, 1.632, 0.155), giro=12, alto=-3, ancho=0.125, sol=(-20, 22), expo=1.05, luz="orlando_stadium"),
+    "dientes": dict(mira=(0.004, 1.632, 0.155), giro=12, alto=-3, ancho=0.125, sol=(-20, 22), blando=14, expo=1.05, luz="orlando_stadium"),
     "enojo": dict(mira=(0.008, 1.664, 0.09), giro=16, alto=1, ancho=0.40, sol=(-26, 30), expo=1.1, luz="orlando_stadium"),          # con boca=enojo
     "ceno": dict(mira=(0.010, 1.672, 0.09), giro=14, alto=0, ancho=0.40, sol=(-28, 34), expo=1.1, luz="orlando_stadium"),          # con cara=ceno
     "nariz": dict(mira=(0.004, 1.676, 0.165), giro=20, alto=-2, ancho=0.105, sol=(-30, 50), expo=1.1, luz="orlando_stadium"),          # para revisar de cerca
@@ -530,6 +530,7 @@ def piel():
     k = f("poros", 1.3) * 2e-3
     for n, w, a in (("pores_round", pa[0], 0.039), ("pores_large", pa[1], 0.075), ("forehead", pa[2], 0.030), ("crepe", pb[0], 0.012), ("lips", pb[1], 0.090), ("neck", pb[2], 0.022)):
         x = imagen(t, "poro_%s.png" % n, caja=0.25, vec=es.outputs[0])
+        w = cuenta(t, "MULTIPLY", w, _atributo(t, "cara_vieja").outputs["Fac"]) if n == "lips" else w          # la boca nueva trae sus propios surcos
         y = cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", x.outputs[0], 0.5), cuenta(t, "MULTIPLY", w, a * k))
         h = y if h is None else cuenta(t, "ADD", h, y)
     gm = nodo(t, "ShaderNodeVectorMath", operation="MULTIPLY")      # grietas de los labios: verticales, cada ~0.7 mm
@@ -564,7 +565,7 @@ def piel():
     h = cuenta(t, "ADD", h, cuenta(t, "MULTIPLY", cuenta(t, "SUBTRACT", ru.outputs[0], 0.5), 8e-6))
     nm = nodo(t, "ShaderNodeNormalMap")
     nm.uv_map = "UVMap"
-    nm.inputs["Strength"].default_value = f("relieve", 0.45 if nue == "cara" else 0.8)
+    L(cuenta(t, "MULTIPLY", _atributo(t, "cara_vieja").outputs["Fac"], f("relieve", 0.45 if nue == "cara" else 0.8)), nm.inputs["Strength"])      # al lado de la boca nueva el mapa queda estirado: rayas blancas junto al labio
     rel = imagen(t, nue + "_normal.png")
     esquinas(rel.image, False)
     L(rel.outputs[0], nm.inputs["Color"])
@@ -1225,7 +1226,7 @@ if A.get("boca"):
         L(tc, n2.inputs["Vector"])
         bu = nodo(t, "ShaderNodeBump")
         poner(bu, Strength=1.0, Distance=1.0)
-        L(cuenta(t, "ADD", cuenta(t, "MULTIPLY", wa.outputs[1], 5e-6), cuenta(t, "MULTIPLY", n2.outputs[0], 5e-5)), bu.inputs["Height"])
+        L(cuenta(t, "ADD", cuenta(t, "MULTIPLY", wa.outputs[1], 1.5e-6), cuenta(t, "MULTIPLY", n2.outputs[0], 5e-5)), bu.inputs["Height"])
         L(bu.outputs[0], p.inputs["Normal"])
         L(bu.outputs[0], p.inputs["Coat Normal"])
         L(p.outputs[0], o.inputs[0])
@@ -1311,7 +1312,10 @@ if V4:
         lib_[-len(PARCHE["fila"]):] = (PARCHE["fila"] < PARCHE["filas"] - 3) * 1.0
     else:
         lib_ = 1 - np.clip(1.6 - np.hypot(q_[:, 0] / 0.030, (q_[:, 1] - 1.6330) / 0.0105) * 1.1, 0, 1)
-    for n_, v_ in (("grasa", gr_), ("zona_roja", rj_), ("zona_amarilla", b_((0.0, 1.750, 0.150), (0.055, 0.026, 0.06))), ("piel_libre", lib_)):
+    vie_ = np.ones(len(q_))
+    if globals().get("PARCHE"):
+        vie_[-len(PARCHE["fila"]):] = np.clip(1 - PARCHE["fila"] / 6.0, 0, 1)
+    for n_, v_ in (("cara_vieja", vie_), ("grasa", gr_), ("zona_roja", rj_), ("zona_amarilla", b_((0.0, 1.750, 0.150), (0.055, 0.026, 0.06))), ("piel_libre", lib_)):
         ob.data.attributes.new(n_, "FLOAT", "POINT").data.foreach_set("value", v_.astype(np.float32))
     q_ = Z["piel_V"]          # oreja: en sus fotos es 1.35 veces mas roja que la mejilla (poca grasa y mucha sangre)
     ob.data.attributes.new("oreja", "FLOAT", "POINT").data.foreach_set("value", (np.clip((np.abs(q_[:, 0]) - 0.068) / 0.010, 0, 1) * np.clip((q_[:, 1] - 1.640) / 0.010, 0, 1)
@@ -1592,7 +1596,7 @@ for nom in A.get("tomas", "retrato").split(","):
             o_.visible_camera = False
             sc.collection.objects.link(o_)
             FOCOS.append(o_)
-    sol.data.angle = math.radians(T.get("blando", 0.53))
+    sol.data.angle = math.radians(f("blando", T.get("blando", 0.53)))
     c.samples = MU
     c.use_denoising = A.get("limpiar", "1") == "1"
     c.denoiser = "OPENIMAGEDENOISE"
