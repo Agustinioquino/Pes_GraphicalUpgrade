@@ -5,6 +5,8 @@ import numpy as np
 
 import dientes as di
 
+# color respecto de la piel de al lado, medido en su foto de frente con la camiseta rosa: el de arriba es casi piel (0.94, 0.78, 0.91), el de abajo un rosa palido (1.06, 0.93, 1.49)
+ARRIBA, ABAJO, MOJADO = np.array([0.96, 0.80, 0.90]), np.array([1.00, 0.83, 1.08]), np.array([0.70, 0.36, 0.50])
 XW = 0.0262                                                                                  # media boca, cerrada
 
 
@@ -34,7 +36,7 @@ def labios(V, F, U, N, color):
     H = np.where(sup, arriba, abajo)
     lejos = np.where(np.abs(x) < XW, s - H, np.hypot(np.abs(x) - XW, y - ys))                # metros desde el borde del labio, negativo adentro
     lejos = np.where((s < 0) & (np.abs(x) < XW), -0.004, lejos)
-    labio = 1 - _s((lejos + 0.0004) / 0.0011)
+    labio = 1 - _s((lejos + 0.0020) / 0.0032)                                                # se funde en 3 mm: Agustin 24/12 20:45, "no me convencen los labios tan marcados"
     humedo = np.maximum(1 - _s((s - 0.0002) / 0.0022), (s < 0) * 1.0) * labio
     # piel limpia alrededor: se completa con la de 7 a 12 mm del borde
     C = color(U[uno])
@@ -48,14 +50,14 @@ def labios(V, F, U, N, color):
     piel[k] = (w @ C[r]) / w.sum(1, keepdims=True)
     med = np.median(C[r], axis=0)
     t = _s(s / np.maximum(H, 1e-4))[:, None]
-    tl = np.where(sup[:, None], np.array([0.92, 0.67, 0.75]), np.array([1.04, 0.86, 1.18]))     # respecto de la piel de al lado
+    tl = np.where(sup[:, None], ARRIBA, ABAJO)     # respecto de la piel de al lado
     tl = tl * (1 - 0.10 * (1 - t)) * (0.94 + 0.06 * np.sin(x * 390 + 1.0)[:, None])
     pu = _s((np.abs(x) - 0.0150) / 0.0085)[:, None]                                         # en las puntas la parte humeda casi no se ve: menos roja
-    hu = np.array([0.80, 0.36, 0.50]) * (1 - pu) + np.array([0.70, 0.54, 0.60]) * pu
+    hu = np.array([0.80, 0.50, 0.58]) * (1 - pu) + np.array([0.76, 0.60, 0.64]) * pu
     lab = 0.5 * (piel + med) * (tl * (1 - humedo[:, None]) + hu * humedo[:, None])
     lab = np.where(s[:, None] < -0.0025, np.array([0.24, 0.088, 0.080]), lab)
     reb = np.exp(-(((lejos - 0.0002) / 0.0007) ** 2)) * (np.abs(x) < XW) * (s > 0)              # reborde claro que marca el limite
-    piel = piel * (1 + 0.07 * reb[:, None])
+    piel = piel * (1 + 0.015 * reb[:, None])
     q = labio[:, None]
     nuevo = piel * (1 - q) + lab * q
     tapa = np.where(zona, 1 - _s((lejos - 0.0035) / 0.0045), 0.0)
@@ -64,4 +66,48 @@ def labios(V, F, U, N, color):
     # hacia las comisuras las lineas se abren en abanico
     lin[:, 0] *= 1 - 0.018 * (s * 1000).clip(0, 9) * np.abs(x) / XW
     f = lambda a: (a * zona if a.ndim == 1 else a * zona[:, None])[inv].astype(np.float32)  # noqa: E731
-    return dict(lab_color=f(nuevo), lab_tapa=f(tapa), lab_labio=f(labio), lab_humedo=f(humedo), lab_reborde=f(reb), lab_uv=f(lin))
+    return dict(lab_color=f(nuevo), lab_tapa=f(tapa), lab_labio=f(labio), lab_humedo=f(humedo), lab_reborde=f(reb * 0.35), lab_uv=f(lin), piel_limpia=f(piel))
+
+
+def tono(base, k, sup, t, x):
+    """color del labio de la boca nueva. k = 0 en el borde con la piel, 1 en el filo, mas de 1 adentro. Devuelve color, labio (0 a 1) y humedo (0 a 1)"""
+    u = sup[:, None]
+    seco = np.where(u, ARRIBA, ABAJO) * (0.96 + 0.05 * np.sin(x * 390 + 1.0)[:, None])
+    ini, largo = np.where(sup, 0.78, 0.30 + 0.35 * np.abs(t) ** 3), np.where(sup, 0.35, 0.42)
+    h = _s((k - ini) / largo)
+    b = _s((k + 0.10) / 0.62)[:, None]
+    c = base * (1 + (seco - 1) * b)
+    c = c * (1 - h[:, None]) + base * MOJADO * h[:, None]
+    d = _s((k - 1.15) / 0.8)[:, None]
+    c = c * (1 - d) + np.array([0.23, 0.075, 0.068]) * d
+    d = _s((k - 2.2) / 1.6)[:, None]
+    return c * (1 - d) + np.array([0.13, 0.040, 0.036]) * d, _s((k + 0.05) / 0.45), h
+
+
+def con_boca_nueva(b, color):
+    """lo mismo para la cara recortada mas la boca de boca_nueva.py: la piel sale de la misma cuenta, asi no se nota donde empieza el parche; del borde del labio para adentro manda la fila"""
+    n = len(b["v0"])
+    V = np.concatenate([b["v0"], b["V0"]]).astype(np.float32)
+    F = np.concatenate([b["F_vieja"], b["F"][: 2 * b["n"] * (b["filas"] - 1)] + n])
+    U = np.concatenate([b["U_vieja"], b["U"]])
+    N = np.concatenate([b["N_vieja"], b["N0"]])
+    d = labios(V, F, U, N, color)
+    q = b["fila"].astype(float)
+    t = np.cos(b["an"])[np.tile(np.arange(b["n"]), int(q.max()) + 1)]
+    f0, nl = b["filas"] - 1, b["nlab"]
+    k = (q - f0) / nl                                                                        # 0 = borde con la piel, 1 = filo del labio, mas = adentro
+    lab = k > 0
+    i = np.flatnonzero(lab)
+    j = n + (f0 * b["n"] + (np.arange(len(q)) % b["n"]))[i]                                  # el punto del borde de esa misma columna
+    sup = np.sin(b["an"])[np.arange(len(q)) % b["n"]] >= 0
+    alto = np.where(sup, 6.1, 8.0) * (1 - t**2).clip(0.02, 1) ** 0.7
+    base = d["piel_limpia"][n + f0 * b["n"] + (np.arange(len(q)) % b["n"])]
+    c, l, h = tono(base, k, sup, t, V[n:, 0])
+    d["lab_color"][n + i] = c[i]
+    d["lab_tapa"][n + i] = 1.0
+    d["lab_labio"][n + i] = l[i]
+    d["lab_humedo"][n + i] = h[i]
+    d["lab_reborde"][n + i] = 0.0
+    d["lab_uv"][n + i] = np.stack([(XW * t * 1000), (alto * (1 - k)).clip(-30, 9), np.where(sup, 9.0, 0.0)], 1)[i]
+    d.pop("piel_limpia")
+    return d

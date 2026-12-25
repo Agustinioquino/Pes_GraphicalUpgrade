@@ -20,6 +20,8 @@ def _musculo(ang, y, r, ancho, corre=0.0):
 
 
 PARPADO = 1.0           # cuanto se cierran los parpados cuando frunce el ceno
+ABAJO = 1.0             # y cuanto mas sube el de abajo (al sonreir lo empuja el pomulo)
+CEJA = 1.0              # cuanto baja la ceja; negativo la sube. En su foto sonriendo la ceja esta a 15 mm del ojo: al sonreir no frunce
 OJOS, R_OJO = ((-0.0288, 1.7037, 0.1408), (0.0290, 1.7032, 0.1398)), 0.0122
 
 
@@ -37,7 +39,7 @@ def ceno(P, k=1.0):
         R = np.sqrt(np.maximum(R_OJO**2 - np.clip(np.abs(q[..., 0]), 0, 0.0115) ** 2, 1e-8))
         pega = np.exp(-np.clip(np.abs(r - R) - 0.0012, 0, None) / 0.0042) * np.exp(-((q[..., 0] / 0.0150) ** 4)) * (q[..., 2] > -0.002)
         al = np.arctan2(q[..., 1], np.maximum(q[..., 2], 1e-5))                 # altura sobre el globo del ojo, en radianes
-        gi = np.where(al > 0.10, -0.150, np.where(al < -0.18, 0.105, np.interp(al, (-0.18, 0.10), (0.105, -0.150)))) * pega * fu * k * PARPADO
+        gi = np.where(al > 0.10, -0.150, np.where(al < -0.18, 0.105 * ABAJO, np.interp(al, (-0.18, 0.10), (0.105 * ABAJO, -0.150)))) * pega * fu * k * PARPADO
         co, se = np.cos(gi), np.sin(gi)
         o[..., 1] += co * q[..., 1] + se * q[..., 2] - q[..., 1]
         o[..., 2] += co * q[..., 2] - se * q[..., 1] - q[..., 2]
@@ -45,16 +47,16 @@ def ceno(P, k=1.0):
         ce = np.exp(-0.5 * (((y - 1.7185) / 0.0085) ** 2)) * ade * lib
         ad = np.exp(-0.5 * ((s * x - 0.013) / 0.0100) ** 2)                    # cabeza de la ceja: es lo que mas baja
         me = np.exp(-0.5 * ((s * x - 0.031) / 0.0130) ** 2)
-        o[..., 1] -= (0.0034 * ad + 0.0021 * me) * ce * fu * k
-        o[..., 0] -= s * 0.0016 * ad * ce * fu * k
-        o[..., 2] += 0.0013 * (ad + 0.6 * me) * np.exp(-0.5 * (((y - 1.7145) / 0.0055) ** 2)) * ade * lib * k
+        o[..., 1] -= ((0.0034 * ad + 0.0021 * me) if CEJA > 0 else (0.0014 * ad + 0.0030 * me)) * ce * fu * k * CEJA        # al sonreir sube el arco, no la cabeza: si sube la cabeza queda cara de pena
+        o[..., 0] -= s * 0.0016 * ad * ce * fu * k * max(CEJA, 0)
+        o[..., 2] += max(CEJA, 0) * 0.0013 * (ad + 0.6 * me) * np.exp(-0.5 * (((y - 1.7145) / 0.0055) ** 2)) * ade * lib * k
         su = np.exp(-0.5 * ((s * x - 0.0064) / 0.0013) ** 2) * np.exp(-0.5 * (((y - 1.7215) / 0.0075) ** 2)) * ade      # los dos surcos parados del entrecejo
-        o[..., 2] -= 0.0008 * su * k * (1.15 if s < 0 else 0.85)
+        o[..., 2] -= max(CEJA, 0) * 0.0008 * su * k * (1.15 if s < 0 else 0.85)
         me = np.exp(-0.5 * (((s * x - 0.036) / 0.0140) ** 2 + ((y - 1.6830) / 0.0080) ** 2)) * ade * lib                      # mejilla que sube y hace bolsa debajo del ojo
         o[..., 1] += 0.0017 * me * k
         o[..., 2] += 0.0012 * me * k
     pr = np.exp(-0.5 * ((x / 0.0075) ** 2 + ((y - 1.7075) / 0.0016) ** 2)) * ade     # raya atravesada en la raiz de la nariz (procero)
-    o[..., 2] -= 0.0008 * pr * k
+    o[..., 2] -= max(CEJA, 0.35) * 0.0008 * pr * k
     # la mandibula queda como en el juego: ensancharla 2.4 mm por lado cambiaba la cara (Agustin 24/12 19:57: "es como que se modifico la cara, cuando modificaste la mandibula")
     return o.astype(np.float32)
 

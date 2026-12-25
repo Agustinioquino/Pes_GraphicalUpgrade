@@ -61,10 +61,10 @@ def corona(d, g, nh=90, na=128):
     hh = h.clip(0, 1)[:, None]
     dist = 1.0 + 0.0 * a
     ancho = W / 2 * (({"i": 0.86, "c": 0.84}.get(tipo, 0.82)) + {"i": 0.14, "c": 0.16}.get(tipo, 0.18) * _s(hh / 0.50))      # contacto largo, desde media corona: asi no queda triangulo entre dientes
-    redondo = {"i": 0.13, "c": 0.24, "p": 0.24, "m": 0.10}[tipo]
-    ancho = ancho * (1 - redondo * ((hh - 0.84) / 0.16).clip(0, 1) ** 2.6)
+    redondo = {"i": 0.20, "c": 0.30, "p": 0.28, "m": 0.10}[tipo]
+    ancho = ancho * (1 - redondo * ((hh - 0.78) / 0.22).clip(0, 1) ** 2.6)
     ca, sa = np.cos(a)[None], np.sin(a)[None]
-    ex = 2 / (3.1 if tipo in "im" else 2.5)
+    ex = 2 / (2.6 if tipo in "im" else 2.3)                                                # cara mas curva de lado a lado: con 3.1 las paletas eran una tabla
     m = ancho * np.sign(ca) * np.abs(ca) ** ex * dist
     if tipo == "i":                                                                     # el angulo de afuera es mas redondo que el del medio
         m = m - 0.05 * W * (m > 0) * ((hh - 0.75) / 0.25).clip(0, 1) ** 2 * (m / (W / 2)) ** 2
@@ -85,7 +85,7 @@ def corona(d, g, nh=90, na=128):
     x = u * (1.0 if cus == 1 else 2.0)
     pico = np.abs(x) if cus == 1 else np.abs(np.abs(x) - 1.0)
     if tipo == "i":
-        e = punta * u**2 + 0.07 * np.sin(u * 7.0 + g.uniform(0, 6)) + 0.05 * u
+        e = (punta + 0.16) * np.abs(u) ** 3 + 0.05 * np.sin(u * 7.0 + g.uniform(0, 6)) + 0.05 * u
     else:
         e = punta * pico**1.15
     y = H * (1 - h[:, None]) + e * hh**3
@@ -142,6 +142,10 @@ def dentadura(lado, z0, ancho, fondo, y0, curva, semilla=3):
     raiz = 0.40 * np.cos(np.pi * u.clip(-1, 1) / 2)[:, None] * np.exp(-((v / 7.0) ** 2))
     papila = -0.75 * np.abs(u[:, None]) ** 3 * np.exp(-((v / 2.5) ** 2))
     gr = g.normal(0, 1, (900, len(v)))
+    if lado < 0:                                                                        # abajo se corta a los 4 mm: tapada por el labio, y mas abajo asomaba por el menton
+        v = v * 0.30
+        y = borde[:, None] + v[None]
+        papila = papila * 0.5
     f = gordo[None] + raiz + papila - tan * y - 0.05 + 0.02 * gr * 0 + 0.10 * (v[None] - 4).clip(0, 20) ** 0.9 * 0.3
     X = np.stack([p[:, 0, None] + f * n[:, 0, None], base[:, None] + lado * y, p[:, 1, None] + f * n[:, 1, None]], -1) / 1000
     F = _tira(900, len(v), False)
@@ -370,7 +374,7 @@ def a_medida(P, o, dA, dB, e, G, zona, fuerza):
     return o
 
 
-def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
+def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0, base=False):
     """cuanto se mueve cada punto de la piel: mandibula que gira, comisuras afuera y arriba, labio de arriba que sube y se estira, mejilla que empuja. enojo: labios que se
     corren y dejan los dientes a la vista (elevador del labio, risorio y depresor), nariz fruncida, surco hondo y mandibula apretada"""
     V = V.astype(np.float64)
@@ -394,15 +398,15 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     for s, k in ((1, 1.06), (-1, 0.94)):
         c = np.array([s * 0.0262, 1.6318, 0.1500])
         d = np.linalg.norm(P - c, axis=1)
-        w = np.exp(-((d / (0.0170 if enojo else 0.0195)) ** 2)) * k * risa
-        o += w[:, None] * (np.array([s * 0.0058, 0.0044, -0.0046]) if enojo else np.array([s * 0.0088, 0.0052, -0.0068]))      # en sus fotos la boca pasa de 52 a casi 70 mm
+        w = np.exp(-((d / (0.0170 if enojo else (0.0245 if base else 0.0195))) ** 2)) * k * risa
+        o += w[:, None] * (np.array([s * 0.0058, 0.0044, -0.0046]) if enojo else np.array([s * 0.0046, 0.0046, -0.0046] if base else [s * 0.0088, 0.0052, -0.0068]))      # en sus fotos la boca pasa de 52 a casi 70 mm
         m = np.array([s * 0.0400, 1.6640, 0.1400])                                        # mejilla
         w = np.exp(-((np.linalg.norm((P - m) * np.array([1, 1.1, 0.8]), axis=1) / 0.0170) ** 2)) * k * risa
-        o += w[:, None] * (np.array([s * 0.0022, 0.0040, 0.0030]) if enojo else np.array([s * 0.0024, 0.0046, 0.0040]))
+        o += w[:, None] * (np.array([s * 0.0022, 0.0040, 0.0030]) if enojo else np.array([s * 0.0022, 0.0040, 0.0026] if base else [s * 0.0024, 0.0046, 0.0040]))
         a, b = np.array([s * 0.0205, 1.6625, 0.1660]), np.array([s * 0.0345, 1.6330, 0.1480])      # surco de la nariz a la boca
         t = (((P - a) @ (b - a)) / ((b - a) @ (b - a))).clip(0, 1)
         ds = np.linalg.norm(P - (a + t[:, None] * (b - a)), axis=1)
-        o[:, 2] -= 0.0020 * np.exp(-((ds / 0.0030) ** 2)) * np.sin(np.pi * (0.12 + 0.8 * t)) * k * risa
+        o[:, 2] -= (0.0009 if base else 0.0020) * np.exp(-((ds / (0.0048 if base else 0.0030)) ** 2)) * np.sin(np.pi * (0.12 + 0.8 * t)) * k * risa
     an = 0.0200 if enojo else 0.0255
     # el borde libre del labio se mueve mas que el borde de la piel: al sonreir los labios se afinan (al reves quedaban gruesos y rojos en las puntas)
     la = np.exp(-(((P[:, 1] - (1.6400 if enojo else 1.6366)) / 0.0085) ** 2)) * np.exp(-((P[:, 0] / an) ** 4)) * (1 - man) * (P[:, 2] > 0.130)
@@ -441,6 +445,8 @@ def sonrisa(V, F, abre=3.2, risa=1.45, enojo=0.0):
     for _ in range(16 if enojo else 30):
         q = np.stack([np.bincount(e[:, 0], o[e[:, 1], k], len(P)) + np.bincount(e[:, 1], o[e[:, 0], k], len(P)) for k in range(3)], 1) / n
         o = np.where(zona[:, None], 0.5 * o + 0.5 * q, o)
+    if base:                                                                               # version 10: solo la piel de alrededor; la boca la modela boca_nueva.py
+        return P, o, inv, zona, e
     if not enojo:
         o = a_medida(P, o, dA, dB, e, G, zona, risa / 1.75)
     if not enojo:                      # el labio de arriba no se mete en los dientes (en 2K quedaba detras y parecia que no habia labio): guarda al menos la mitad de la distancia que tenia

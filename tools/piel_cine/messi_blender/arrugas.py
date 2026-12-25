@@ -31,7 +31,7 @@ def linea(pts, hondo, ancho, corta=0.0, labio=0.35, sem=0):
     c = np.stack([np.interp(t, np.arange(len(p)), p[:, k]) for k in (0, 1)], -1)
     c = nd.gaussian_filter1d(c, 28, axis=0, mode="nearest")
     u = np.linspace(0, 1, 400)
-    c[:, 1] += 0.00035 * nd.gaussian_filter1d(r.normal(size=400), 14) * 5
+    c[:, 1] += (0.00016 if sys.argv[-1] == "sonrisa" else 0.00035) * nd.gaussian_filter1d(r.normal(size=400), 14) * 5
     fu = np.clip(u / 0.22, 0, 1) * np.clip((1 - u) / 0.22, 0, 1) * (1 - corta * np.clip(nd.gaussian_filter1d(r.normal(size=400), 16) * 6, 0, 1))
     m = vale & (P[..., 2] > 0.0) & (np.abs(P[..., 0] - c[:, 0].mean()) < np.ptp(c[:, 0]) / 2 + 0.02) & (np.abs(P[..., 1] - c[:, 1].mean()) < np.ptp(c[:, 1]) / 2 + 0.02)
     d, i = cKDTree(c).query(P[m][:, :2])
@@ -40,14 +40,16 @@ def linea(pts, hondo, ancho, corta=0.0, labio=0.35, sem=0):
 
 if sys.argv[-1] == "sonrisa":            # musculos: cigomatico y orbicular. Mirado en sus fotos riendo (Miami 2023 a 2025): patas de gallo largas, pliegues que bajan por el pomulo y bolsa debajo del ojo
     for L, q in ((-1, 1.08), (1, 0.95)):
-        for k, (g_, h, z) in enumerate(((34, 0.26, 0.017), (17, 0.40, 0.022), (1, 0.50, 0.025), (-15, 0.52, 0.026), (-31, 0.46, 0.025), (-47, 0.34, 0.021))):
-            t_ = np.radians(g_ + 4 * L)
-            linea([(L * 0.0460, 1.7005 + 0.0042 * np.sin(t_)), (L * (0.0460 + 0.5 * z * np.cos(t_)), 1.7005 + 0.55 * z * np.sin(t_)), (L * (0.0460 + z * np.cos(t_)), 1.6990 + 1.10 * z * np.sin(t_))], h * 1e-3 * q, 0.0010, 0.25, 0.6, sem=300 + k + 9 * L)
-        linea([(L * 0.0160, 1.6965), (L * 0.024, 1.6915), (L * 0.034, 1.6900), (L * 0.044, 1.6930)], 0.46e-3 * q, 0.0010, 0.15, 0.6, sem=320 + L)                     # debajo del parpado
-        linea([(L * 0.0200, 1.6905), (L * 0.030, 1.6845), (L * 0.041, 1.6835), (L * 0.052, 1.6870)], 0.40e-3 * q, 0.0012, 0.2, 0.6, sem=322 + L)
-        linea([(L * 0.0420, 1.6870), (L * 0.0510, 1.6815), (L * 0.0570, 1.6740), (L * 0.0600, 1.6650)], 0.44e-3 * q, 0.0013, 0.2, 0.6, sem=324 + L)                    # baja por el pomulo
-        linea([(L * 0.0500, 1.6880), (L * 0.0585, 1.6820), (L * 0.0640, 1.6740)], 0.30e-3 * q, 0.0012, 0.3, 0.5, sem=326 + L)
-        linea([(L * 0.0175, 1.6695), (L * 0.0265, 1.6600), (L * 0.0335, 1.6470), (L * 0.0365, 1.6340)], 0.80e-3 * q, 0.0018, 0.05, 0.6, sem=328 + L)                    # de la nariz a la boca
+        # leidas en su foto de frente con la camiseta rosa (24/12 21:17): nacen debajo y al costado del ojo y bajan en arco, casi paralelas, rodeando el pomulo
+        for k, (p_, h) in enumerate((([(0.0435, 1.7085), (0.0500, 1.7120), (0.0575, 1.7140)], 0.26), ([(0.0445, 1.7050), (0.0520, 1.7058), (0.0600, 1.7042)], 0.40),
+                                     ([(0.0440, 1.7015), (0.0515, 1.6995), (0.0595, 1.6935)], 0.54), ([(0.0375, 1.6985), (0.0465, 1.6955), (0.0550, 1.6890), (0.0605, 1.6800)], 0.62),
+                                     ([(0.0330, 1.6957), (0.0425, 1.6920), (0.0515, 1.6842), (0.0572, 1.6735)], 0.64), ([(0.0290, 1.6925), (0.0385, 1.6885), (0.0475, 1.6800), (0.0525, 1.6690)], 0.46))):
+            linea([(L * u_, v_) for u_, v_ in p_], h * 1e-3 * q, 0.0008 + 0.00006 * k, 0.18, 0.22, sem=300 + k + 9 * L)
+        linea([(L * 0.0160, 1.6965), (L * 0.024, 1.6915), (L * 0.034, 1.6900), (L * 0.044, 1.6930)], 0.46e-3 * q, 0.0010, 0.15, 0.22, sem=320 + L)                     # debajo del parpado
+        linea([(L * 0.0200, 1.6905), (L * 0.030, 1.6845), (L * 0.041, 1.6835), (L * 0.052, 1.6870)], 0.40e-3 * q, 0.0012, 0.2, 0.22, sem=322 + L)
+        linea([(L * 0.0420, 1.6870), (L * 0.0510, 1.6815), (L * 0.0570, 1.6740), (L * 0.0600, 1.6650)], 0.44e-3 * q, 0.0013, 0.2, 0.22, sem=324 + L)                    # baja por el pomulo
+        linea([(L * 0.0500, 1.6880), (L * 0.0585, 1.6820), (L * 0.0640, 1.6740)], 0.30e-3 * q, 0.0012, 0.3, 0.2, sem=326 + L)
+        linea([(L * 0.0175, 1.6695), (L * 0.0265, 1.6600), (L * 0.0335, 1.6470), (L * 0.0365, 1.6340)], 0.45e-3 * q, 0.0022, 0.05, 0.25, sem=328 + L)                    # de la nariz a la boca
     for k, (yy, h) in enumerate(((1.7335, 0.10), (1.7405, 0.14), (1.7480, 0.12))):
         linea([(-0.040, yy - 0.004), (-0.020, yy + 0.0002), (0.0, yy - 0.002), (0.020, yy + 0.0002), (0.040, yy - 0.004)], h * 1e-3, 0.0009, 0.6, sem=340 + k)
     Image.fromarray((np.clip(H / 4e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_sonrisa.png"))
@@ -91,9 +93,9 @@ for L in (-1, 1):
     linea([(L * 0.0185, 1.6915), (L * 0.027, 1.6850), (L * 0.037, 1.6835)], 0.14e-3, 0.0011, 0.3, sem=55 + L)
     linea([(L * 0.0175, 1.6690), (L * 0.0255, 1.6580), (L * 0.0305, 1.6450), (L * 0.0320, 1.6340)], 0.50e-3, 0.0024, 0.1, 0.5, sem=60 + L)   # de la nariz a la boca
     linea([(L * 0.0185, 1.6680), (L * 0.0262, 1.6575), (L * 0.0308, 1.6450)], 0.18e-3, 0.0007, 0.5, sem=65 + L)
-for k, (yy, h) in enumerate(((1.5720, 0.22), (1.5530, 0.30), (1.5310, 0.26), (1.5130, 0.18))):          # cuello
-    linea([(-0.050, yy + 0.010), (-0.026, yy + 0.002), (0.0, yy - 0.002), (0.026, yy + 0.002), (0.050, yy + 0.010)], h * 1e-3, 0.0010, 0.7, sem=70 + k)
-Image.fromarray((np.clip(H / 2e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(D, "arrugas.png"))
+for k, (yy, h) in enumerate(((1.5720, 0.10), (1.5530, 0.13), (1.5310, 0.11), (1.5130, 0.07))):          # cuello
+    linea([(-0.050, yy + 0.010), (-0.026, yy + 0.002), (0.0, yy - 0.002), (0.026, yy + 0.002), (0.050, yy + 0.010)], h * 1e-3, 0.0013, 0.7, 0.0, sem=70 + k)          # sin borde levantado: al sol se veian como rayas blancas
+Image.fromarray((np.clip(H / 2e-3 + 0.5, 0, 1) * 65535).astype(np.uint16)).save(os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrugas_base.png"))
 
 # pecas y manchas de sol: de 0.4 a 2 mm, mas en pomulos, nariz, frente y cuello; flojas y de forma irregular
 C = np.ones((T, T, 3), np.float32)
