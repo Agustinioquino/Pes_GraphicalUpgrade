@@ -68,7 +68,7 @@ static std::shared_ptr<Geo> s_geo; static std::atomic<int> s_workR{0}; static st
 // dibujos de la pasada, los 520 del estadio (VS 4ee98934) tienen un PS con discard y se tiraban todos por eso, aunque casi todos son opacos
 // (techo, tribunas, paredes); quedaban solo los 130 de las cascadas. Ahora entran, se guarda la textura t0 de su PS y antes de leer los
 // triangulos un compute mide en 256 puntos (mip de ~32 px) que parte de la textura pasa el recorte (alfa >= 0.5). Se tiran solo los de
-// cobertura < z890 (0 = 0.6): redes, rejas, publico en tarjetas. y890 = 1: como antes (sin dibujos con agujeros).
+// cobertura < w903 (0 = 0.6): redes, rejas, publico en tarjetas. w903 = -1: como antes (sin dibujos con agujeros).
 static const UINT kTexMax = 2048;
 static std::vector<ID3D11ShaderResourceView*> s_tex; static std::unordered_map<ID3D11ShaderResourceView*, int> s_texIx;   // con s_mx
 static std::vector<float> s_cov; static UINT s_holesIn = 0, s_holesNoTex = 0;
@@ -153,7 +153,7 @@ bool EstadioPsDiscards(const void* code, size_t n) {
     for (uint32_t i = 2; i < nt;) { const uint32_t k = t(i), op = k & 0x7ffu; if (op == 13u) return true; uint32_t len = op == 53u ? (i + 1 < nt ? t(i + 1) : 0) : (k >> 24) & 127u; if (!len) break; i += len; } return false;
 }
 // un dibujo de la pasada del estadio: donde escribe. Deja puesto b10 del GS con la matriz de la pasada
-bool EstadioHolesOld() { return g_cfg.live[kRow][1] > 0.5f; }   // y890 = 1: los dibujos con agujeros no entran (como hasta el 26/12)
+bool EstadioHolesOld() { return g_cfg.live[903][3] < -0.001f; }   // w903 negativo (y890 y z890 ya eran la mezcla y la vista de prueba de la tarjeta): los dibujos con agujeros no entran (como hasta el 26/12)
 bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t, bool holes, ID3D11ShaderResourceView* alpha) {
     if (!s_arm.load() || !g_dev.dev || !verts || !Win()) return false;
     { D3D11_VIEWPORT vp{}; UINT nv = 1; c->RSGetViewports(&nv, &vp); if (nv && vp.TopLeftY > 1.0f) s_skCas++; }   // solo se cuenta: que matriz es la del estadio se decide en Work
@@ -330,7 +330,7 @@ void EstadioPresent() {
         std::vector<float> cov; bool covOk = s_covN == 0;
         if (!covOk) { D3D11_MAPPED_SUBRESOURCE q{}; if (SUCCEEDED(c->Map(s_covSt, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &q)) && q.pData) { cov.assign((const float*)q.pData, (const float*)q.pData + s_covN); c->Unmap(s_covSt, 0); covOk = true; } }
         if (covOk && SUCCEEDED(c->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) && m.pData) { s_workR = 0; Go(kWork); const float* v = (const float*)m.pData; TexFree();
-            const float thr = g_cfg.live[kRow][2] > 0.0f ? (std::min)(g_cfg.live[kRow][2], 1.0f) : 0.6f;
+            const float thr = g_cfg.live[903][3] > 0.0f ? (std::min)(g_cfg.live[903][3], 1.0f) : 0.6f;
             std::thread(Work, v, v + (size_t)s_head * 4, s_cap, g_cfg.baseDir.empty() ? std::wstring() : g_cfg.baseDir + L"estadio_captura.bin", std::move(cov), thr).detach(); }
     } else if (st == kWork && s_workR.load() && Quiet()) { c->Unmap(s_st, 0); Rel(s_st);
         Log("estadio: %s (%.1f s desde la pasada)", s_workTxt.c_str(), t - s_tCap);

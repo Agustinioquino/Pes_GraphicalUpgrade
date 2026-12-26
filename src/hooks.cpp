@@ -2212,7 +2212,7 @@ static bool EstSkip(const ShaderEntry* e, bool vs) {
 }
 template<int V, class F> static void EstadioTry(ID3D11DeviceContext* c, int kind, UINT perInst, UINT inst, F draw) {
     CtxState& cs = Ctx(c); if (!cs.vs || perInst < 3) return;
-    // (26/12 PC) los dibujos con agujeros entran con la textura t0 de su PS: rtestadio.cpp mide su cobertura y tira solo redes / rejas (y890 = 1: como antes)
+    // (26/12 PC) los dibujos con agujeros entran con la textura t0 de su PS: rtestadio.cpp mide su cobertura y tira solo redes / rejas (w903 = -1: como antes)
     const bool holes = kind != 2 && EstSkip(cs.ps, false);
     if (kind == 2 || (holes && EstadioHolesOld())) { EstadioNoteSkip(2, cs.vs->hash); return; }
     if (EstSkip(cs.vs, true)) { EstadioNoteSkip(1, cs.vs->hash); return; }
