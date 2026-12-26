@@ -3,7 +3,7 @@
 Sin guardar el ini, sin mover la cámara, sin cámara libre, sin cerrar el juego. Si la toma cambió o el juego se cerró: parar y avisar.
 
 ## A. Shaders (rama claude/project-thread-tc7k1c)
-- `619b86cb5691cdce-ps_replace.txt`: CRC32 B2CB1E82, 277195 bytes
+- `619b86cb5691cdce-ps_replace.txt`: CRC32 E9ADB375, 284111 bytes
 - `5e92f2343848915a-ps_replace.txt`: CRC32 C88025CD, 31451 bytes
 
 Nadie los compiló todavía: pasarlos por fxc con los includes del repo antes de copiar. Con error no se copian; anotar la línea exacta.
