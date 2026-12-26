@@ -47,7 +47,8 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
       float z = m_projectionParam.z / (d - m_projectionParam.w);
       // (26/12 tc7k1c) COLOR DE LAS TRIBUNAS (906 z, 907): 1 de cada 4 muestras de estadio y publico que estan fuera de la cancha y a mas de 2 m del piso
       // (sin carteles, bancos ni arcos), hasta 250 m. Es el color propio (albedo), no la luz: no depende de la sombra ni de la exposicion
-      if (IniParams.Load(int2(906, 0)).z > 0.0 && z > 0.3 && z < 250.0 && ((tid.x | tid.y) & 1) == 0 && ((uint)(tNormal.Load(int3(p, 0)).z * 1023 + 0.5) & 15) == 2) {
+      if (IniParams.Load(int2(906, 0)).z > 0.0 && z > 0.3 && z < 250.0 && ((tid.x | tid.y) & 1) == 0
+          && ((uint)(tNormal.Load(int3(p, 0)).z * 1023 + 0.5) & 15) <= 2 && tMat.Load(int3(p, 0)).z > 0.998) {   // estadio y publico = tipos 0 y 1 sin marca de material (el 2 son calcomanias del pasto)
         float2 sCt = (float2(p) + 0.5) / float2(gSize) * float2(2, -2) + float2(-1, 1);
         float3 Pvt = float3((sCt - m_cameraCenterOffset.xy) * m_projectionParam.xy * z, z);
         float3 pWt = m_eyepos.xyz + float3(dot(Pvt, PesLuzEje(m_view, 0)), dot(Pvt, PesLuzEje(m_view, 1)), dot(Pvt, PesLuzEje(m_view, 2)));
