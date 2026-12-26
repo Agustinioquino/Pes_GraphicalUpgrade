@@ -6,7 +6,8 @@ SIEMPRE con el juego cerrado y con el OK escrito de Agustin. Si algo vivo no es 
 
 Shaders y menus en / pt: se reemplazan solo si el archivo vivo es ALGUNA version que estuvo en la rama (los CRC salen de git, LF y CRLF). Si no lo es, se para.
 OJO 26/12: al ini de Agustin le faltan los renglones de menu desde dac0e514: usar dac0e514 como commit instalado (los CRC salen de toda la historia, no de ese commit).
-Ini: se suman filas y renglones nuevos del menu; ningun valor de Agustin cambia. estadios_sol.txt: solo si no esta (el suyo no se pisa).
+Ini: se suman filas y renglones nuevos del menu; ningun valor de Agustin cambia. estadios_sol.txt: solo si no esta (el suyo no se pisa);
+con --estadios <archivo> entra esa tabla si la viva es una de la rama. Los modulos de package/sider van a la carpeta modules de su Sider, solo si ya estan ahi.
 """
 import glob
 import os
@@ -23,6 +24,9 @@ def main():
     probar = "--probar" in a
     a = [x for x in a if x != "--probar"]
     viva = None
+    tabla = None   # --estadios <archivo>: tabla de estadios armada aparte (no esta en la rama)
+    if "--estadios" in a:
+        i = a.index("--estadios"); tabla = T.leer(a[i + 1]); del a[i:i + 2]
     if "--viva" in a:
         i = a.index("--viva"); viva = a[i + 1].upper(); del a[i:i + 2]
     if len(a) == 3 and a[0] == "--volver":
@@ -66,7 +70,7 @@ def main():
         if f == "d3d11.dll" and v not in (viva, T.crc(b)):
             mal.append("la DLL viva es %s y se esperaba %s" % (v, viva))
         cambios[p] = b
-    ini = os.path.join(P, "PES21FX.ini")
+    ini, sol = os.path.join(P, "PES21FX.ini"), os.path.join(P, "estadios_sol.txt")
     for ruta in g("-c", "core.quotepath=off", "diff", "--name-only", V, C, "--", "package").decode("utf8").splitlines():
         r = os.path.relpath(ruta, "package"); p = os.path.join(G, r)
         if r.replace("\\", "/") == "PES21FX/PES21FX.ini":
@@ -86,7 +90,7 @@ def main():
         if not os.path.exists(p):
             cambios[p] = b
         elif os.path.basename(p) == "estadios_sol.txt":
-            print("  queda el suyo:", r)
+            print("  queda la tabla nueva:" if tabla else "  queda el suyo:", r)
         elif not re.search(r"\.(txt|hlsl|hlsli|ini|lua)$", p):
             mal.append("%s: tipo de archivo que este instalador no lleva" % r)
         elif re.search(r"_menu_(en|pt)\.ini$", p) and T.crc(T.leer(p)) not in versiones(ruta):
@@ -95,6 +99,15 @@ def main():
             mal.append("%s vivo es %s: no es ninguna version de la rama" % (r, T.crc(T.leer(p))))
         elif T.leer(p) != b:
             cambios[p] = b
+    if tabla:
+        buenos = re.findall(rb"(?m)^[^;#\r\n][^\r\n]*?=\s*-?[\d.]+\s*;\s*-?[\d.]+\s*;\s*-?[\d.]+\s*;\s*-?[\d.]+", tabla)
+        print("tabla de estadios: %d renglones" % len(buenos))
+        if len(buenos) < 1:
+            mal.append("la tabla de estadios no tiene ningun renglon valido")
+        elif os.path.exists(sol) and T.leer(sol) != tabla and T.crc(T.leer(sol)) not in versiones("package/PES21FX/estadios_sol.txt"):
+            mal.append("estadios_sol.txt vivo tiene cambios suyos: no se pisa")
+        else:
+            cambios[sol] = tabla
     for n in sorted(f for f in os.listdir(cache) if f.endswith(".cso")):
         p = os.path.join(P, "shaders", "cache", n)
         if not os.path.exists(p):

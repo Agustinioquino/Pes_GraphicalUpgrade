@@ -15,15 +15,10 @@ Límites:
 2. `tools/control/KIT_BLANCO_20261226.md`. Medir también, en una cara al sol y a la sombra (R/G y brillo): w94 0 y 1, x616 y la sombra de la cabeza, de a uno. Es para saber qué agrisa y qué enrojece la piel.
 3. **Nada de pasto.** Agustin, 08:31: "lo del pasto para el hilo del pasto". Al terminar 1 y 2, soltar el panel y avisar, para que siga ese hilo.
    No correr ya la parte del ini de `INSTALAR_20261226.md`: sus valores y el preset ya están puestos. Los renglones nuevos del menú entran con el punto 0.
-4. Tabla de estadios para el sol real (sin abrir el juego), con lo juntado en `B:\VisualPes21\estadios`. La clave es la **carpeta** del stadium-server, no el número: el id
-   es solo la ranura y lo comparten decenas de estadios. Desde el commit que trae esta línea, `PES21FX_match.lua` escribe `stadium_path` y la DLL busca por esa carpeta
-   (`Classic\Estadio Monumental = lat ; lon ; rumbo ; GMT ; nombre`; mayúsculas da igual; UTF-8). Si hay carpeta y no está en la tabla queda el sol del juego: no cae al id.
-   El número queda solo para los estadios propios del juego. Dejarla en la PC y avisar; no copiarla al juego. La DLL de f6894cd2 todavía lee solo por número.
-   - `rumbo` = hacia dónde mira la cámara de TV (0 norte, 90 este). Sale del eje largo de la cancha en OpenStreetMap: eje + 90 o eje - 90. Si no se sabe de qué lado está
-     la cámara, elegir la que mira más al este (la platea principal suele estar al oeste, con el sol de tarde a la espalda) y anotarlo en el nombre con "(lado supuesto)".
-   - `GMT` = hora legal en verano. Coordenada que no se pudo comprobar: no poner el renglón.
+4. `tools/control/INSTALAR_SOL_20261226.md`: solo si él escribe "instalá el sol". Va antes que 1 y 2 si el juego está cerrado.
 
 ## Hecho
+- 26/12 17:50: tabla de sol real, 551 estadios por carpeta, en `B:\VisualPes21\estadios\estadios_sol_carpetas.txt`. Sin copiar al juego.
 - 26/12 08:57: camino B, f6894cd2, DLL D55DA1B4, ini 7F2497CE (copia `backup_f6894cd2`). Sin ver en el juego.
 - 26/12 08:40: franjas con el sol apagadas, 5fb59586, misma DLL 0FC8D8F9, ini 321CCC70 (copia `backup_5fb59586`).
 - 26/12 08:36: 9 valores de pantalla en su ini y preset `pasto_anterior.ini` (su pasto de las 05:49).
