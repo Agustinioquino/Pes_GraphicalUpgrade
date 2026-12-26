@@ -9,10 +9,9 @@ Límites:
 - Lo que ya está hecho se saltea.
 
 ## Ahora
-0. **Primero, con el juego cerrado:** `tools/control/INSTALAR_FRANJAS_20261226.md`. El camino A ya está puesto (copia `backup_5fb59586`). A las 08:40 Agustin escribió
-   "instalá todo": falta el **camino B**, con el commit f6894cd2 que dice ese archivo (no la punta).
-1. Con el juego abierto y la repetición en pausa: anotar en el registro si el estadio entró en los rayos (líneas "estadio:", con triángulos y dibujos que quedaron afuera). `y890` y `z890` tienen que estar en 0:
-   `y890` es la mezcla de la sombra del estadio y `z890` la vista de prueba, y en la DLL 0FC8D8F9 también frenan ese arreglo. Si no están en 0, avisar y no cambiarlos.
+1. Empieza cuando él escribe "listo" (partido nuevo de día). Con el juego abierto y la repetición en pausa: anotar en el registro si el estadio entró en los rayos (líneas "estadio:", con triángulos y dibujos que quedaron afuera). `y890` y `z890` tienen que estar en 0:
+   `y890` es la mezcla de la sombra del estadio y `z890` la vista de prueba, y en la DLL 0FC8D8F9 también frenaban ese arreglo (en la D55DA1B4 ya no). Si no están en 0, avisar y no cambiarlos.
+   Guardar también las líneas "entrada:" y la segunda de "cadena de intercambio del juego" (Alt+Tab v2).
 2. `tools/control/KIT_BLANCO_20261226.md`. Medir también, en una cara al sol y a la sombra (R/G y brillo): w94 0 y 1, x616 y la sombra de la cabeza, de a uno. Es para saber qué agrisa y qué enrojece la piel.
 3. **Nada de pasto.** Agustin, 08:31: "lo del pasto para el hilo del pasto". Al terminar 1 y 2, soltar el panel y avisar, para que siga ese hilo.
    No correr ya la parte del ini de `INSTALAR_20261226.md`: sus valores y el preset ya están puestos. Los renglones nuevos del menú entran con el punto 0.
@@ -25,6 +24,7 @@ Límites:
    - `GMT` = hora legal en verano. Coordenada que no se pudo comprobar: no poner el renglón.
 
 ## Hecho
+- 26/12 08:57: camino B, f6894cd2, DLL D55DA1B4, ini 7F2497CE (copia `backup_f6894cd2`). Sin ver en el juego.
 - 26/12 08:40: franjas con el sol apagadas, 5fb59586, misma DLL 0FC8D8F9, ini 321CCC70 (copia `backup_5fb59586`).
 - 26/12 08:36: 9 valores de pantalla en su ini y preset `pasto_anterior.ini` (su pasto de las 05:49).
 - 26/12 08:27: DLL y 10 shaders de 254ca44b (copia `backup_20261226_rama254ca44b`).
