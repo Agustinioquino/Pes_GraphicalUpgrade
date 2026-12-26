@@ -85,10 +85,14 @@ void main(
   float4 BT = IniParams.Load(int2(430, 0));   // (11/11 4wp0pj) botines sucios: x cantidad, y relieve, z pasto pegado
   bool pesBoot = pesOn && BT.x > 0.001 && abs(pBall.x - 2.0) < 0.01;
   float pesWet = pesOn ? PESEqWet() * saturate(EQ.z) : 0.0;
+  // (26/12 tc7k1c) w537 DETALLE DE CERCA (Agustin: "cargar el detalle de los botines, mejorarlos en cambio de shadder, al igual que la
+  // pelota"): 0 = como antes. Texturas un nivel mas nitidas, relieve propio mas marcado y, solo en los botines, tejido fino de cerca
+  float pesDet = pesOn ? clamp(IniParams.Load(int2(537, 0)).w, 0.0, 2.0) : 0.0;
+  float pesBias = -0.75 * min(pesDet, 1.0);
   // --- fundido con tramado (aparicion / LOD) ---
   r0.xy = (v0.xy - 0.5) * 0.125;
   float4 tm = g_tex_mesh.Sample(g_samplerPoint_Wrap_s, r0.xy);
-  r2 = g_tex_diffuse.Sample(g_sampler_diffuse_s, v2.xy);
+  r2 = g_tex_diffuse.SampleBias(g_sampler_diffuse_s, v2.xy, pesBias);
   float2 cut = float2(r2.w - tm.w * m_param.w, v1.w - tm.x * m_param.w);
   if (cut.x < 0.0 || cut.y < 0.0) discard;
   // --- mancha de barro del juego (cb4[1].x = cuanto) ---
@@ -165,8 +169,9 @@ void main(
   }
   // --- normal ---
   float3 n0 = normalize(v3), n1 = normalize(v4), n2 = normalize(v5);
-  float4 tn = g_tex_normal.Sample(g_sampler_normal_s, v2.xy);
+  float4 tn = g_tex_normal.SampleBias(g_sampler_normal_s, v2.xy, pesBias);
   float2 nm = float2(tn.w * tn.x, tn.y) * 2.0 - 1.0;
+  nm *= 1.0 + 0.35 * pesDet;   // w537: relieve de la textura mas marcado
   float nz = max(1.0 - nm.x * nm.x - nm.y * nm.y, 0.0) + 0.0001;
   nz = nz * rsqrt(nz);
   float3 N = normalize(n0 * nm.x + n1 * nm.y + n2 * nz);
@@ -211,6 +216,23 @@ void main(
       pesGrainH = lerp(1.0, pesGrainH, fadeG);
     } else pesGrainH = 1.0;
   }
+  // (26/12) w537: tejido sintetico de los botines, hoyuelos en panal fijos al uv. Aparece cuando una celda ocupa mas de 3 pixeles y se
+  // funde al alejarse (no titila); la tierra lo tapa. No toca la pelota (tiene su grano, x537)
+  float pesKnit = 0.0;
+  if (pesDet > 0.001 && abs(pBall.x - 1.0) >= 0.01) {
+    float FqB = 240.0, cellB = 1.0 / max(FqB * max(fwUV.x, fwUV.y), 1e-6);
+    float fadeB = saturate((cellB - 3.0) / 4.0) * (1.0 - bootCov);
+    if (fadeB > 0.001) {
+      const float2 hx = float2(1.0, 1.7320508);
+      float2 qb = v2.xy * FqB;
+      float2 ha = qb - hx * floor(qb / hx) - hx * 0.5, hq = qb + hx * 0.5, hb = hq - hx * floor(hq / hx) - hx * 0.5;
+      float2 hc = dot(ha, ha) < dot(hb, hb) ? ha : hb;      // al centro de la celda mas cercana (0 .. 0.58)
+      float hr = saturate(length(hc) * 2.0);
+      N = normalize(N - (n0 * hc.x + n1 * hc.y) * (1.0 - hr * hr) * 0.7 * pesDet * fadeB);
+      pesKnit = (1.0 - hr) * fadeB * min(pesDet, 1.0);       // fondo del hoyuelo
+      o0.xyz *= 1.0 - 0.12 * pesKnit;
+    }
+  }
   if (bootCov > 0.001 && bootRel > 0.001) {
     // (11/11 4wp0pj) relieve de los grumos y las hojitas: gradiente del alto en uv (de las derivadas de pantalla) -> inclina la normal
     float2 gB = clamp(bootG * (48.0 / 2048.0), -3.0, 3.0);
@@ -232,7 +254,7 @@ void main(
   }
   // --- material ---
   float metal = g_tex_metalnessmap.Sample(g_sampler_metalnessmap_s, v2.xy).x;
-  float2 srm = g_tex_srm.Sample(g_sampler_srm_s, v2.xy).xy;
+  float2 srm = g_tex_srm.SampleBias(g_sampler_srm_s, v2.xy, pesBias).xy;
   o2.z = r0.w * metal;
   o2.y = r0.w * srm.x;
   float rough = max(srm.y, 0.004);
@@ -255,6 +277,7 @@ void main(
   }   // (2/11) el polvo y la tierra apagan el brillo
   if (pesOn && BG7.x > 0.001 && abs(pBall.x - 1.0) < 0.01 && BG7.z > 0.001)   // (23/11) 537: los surcos del grano un poco mas mates
     rough = saturate(rough + (1.0 - pesGrainH) * 0.12 * saturate(BG7.z));
+  rough = saturate(rough + 0.10 * pesKnit);   // w537: el fondo del tejido mas mate
   o2.x = rough;
   o2.w = pesOn ? 1.0 : 0.0;   // (12/11 yo8viw) marca de pelota / botines para la composicion (619b86: luz y reflejo del cielo, z440); el tipo 1 no usa RT2.w
   if (pesOn && abs(pBall.x - 1.0) >= 0.01) o2.w = 0.7;   // (12/11 20:30) x443 / y443: 1 = la pelota (reconocida por la DLL), 0.7 = botines (619b86)
