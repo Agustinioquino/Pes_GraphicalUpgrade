@@ -138,7 +138,8 @@ static void ReadMatch(MatchInfo& m) {
         std::string l = PTrim(raw);
         size_t eq = l.find('='); if (l.empty() || l[0] == '[' || l[0] == ';' || eq == std::string::npos) continue;
         std::string k = PLower(PTrim(l.substr(0, eq))); int v = atoi(PTrim(l.substr(eq + 1)).c_str());
-        if (k == "stadium") m.stadium = v; else if (k == "timeofday") m.timeofday = v;
+        if (k == "stadium") m.stadium = v; else if (k == "stadium_path") { m.stadiumPath = PLower(PTrim(l.substr(eq + 1))); std::replace(m.stadiumPath.begin(), m.stadiumPath.end(), '/', '\\'); }
+        else if (k == "timeofday") m.timeofday = v;
         else if (k == "weather") m.weather = v; else if (k == "season") m.season = v; else if (k == "tournament") m.tournament = v;
         else if (k == "home") m.homeTeam = v; else if (k == "away") m.awayTeam = v;
         else if (k == "home_crest") m.homeCrest = v; else if (k == "away_crest") m.awayCrest = v;

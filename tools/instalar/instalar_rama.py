@@ -8,6 +8,7 @@ Shaders y menus en / pt: se reemplazan solo si el archivo vivo es ALGUNA version
 OJO 26/12: al ini de Agustin le faltan los renglones de menu desde dac0e514: usar dac0e514 como commit instalado (los CRC salen de toda la historia, no de ese commit).
 Ini: se suman filas y renglones nuevos del menu; ningun valor de Agustin cambia. estadios_sol.txt: solo si no esta (el suyo no se pisa).
 """
+import glob
 import os
 import re
 import subprocess
@@ -70,6 +71,13 @@ def main():
         r = os.path.relpath(ruta, "package"); p = os.path.join(G, r)
         if r.replace("\\", "/") == "PES21FX/PES21FX.ini":
             continue
+        if r.replace("\\", "/").startswith("sider/"):   # los modulos viven en la carpeta de Sider (la que tiene sider.ini), no en G\sider
+            d = [os.path.dirname(x) for x in glob.glob(os.path.join(glob.escape(G), "*", "sider.ini"))]
+            p = os.path.join(d[0], "modules", os.path.basename(r)) if len(d) == 1 else ""
+            if not p.endswith(".lua") or not os.path.exists(p):
+                print("  no se toca (ese modulo no esta en su Sider):", r)   # activar uno nuevo pide tocar sider.ini: aparte y con su OK
+                continue
+            r = os.path.relpath(p, G)
         try:
             b = g("show", C + ":" + ruta)
         except subprocess.CalledProcessError:
@@ -79,7 +87,7 @@ def main():
             cambios[p] = b
         elif os.path.basename(p) == "estadios_sol.txt":
             print("  queda el suyo:", r)
-        elif not re.search(r"\.(txt|hlsl|hlsli|ini)$", p):
+        elif not re.search(r"\.(txt|hlsl|hlsli|ini|lua)$", p):
             mal.append("%s: tipo de archivo que este instalador no lleva" % r)
         elif re.search(r"_menu_(en|pt)\.ini$", p) and T.crc(T.leer(p)) not in versiones(ruta):
             print("  queda como esta (no es una version de la rama):", r)   # solo textos en otro idioma: no vale frenar por eso

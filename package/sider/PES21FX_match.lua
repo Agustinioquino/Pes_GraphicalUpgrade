@@ -119,6 +119,15 @@ local function kit_lines(ctx, side, pre)
     return table.concat(out, "\r\n") .. "\r\n"
 end
 
+-- (26/12) carpeta del stadium-server ("Classic\\Estadio Monumental"). El id del juego es solo la ranura donde Sider la monta: el mismo numero son
+-- decenas de estadios distintos. Se usa solo si es de ESTA ranura (si no, quedo de un partido anterior). Vacia = estadio propio del juego.
+local function stadium_path(ctx, stadium)
+    local ss = ctx.stadium_server
+    if type(ss) ~= "table" or ss.path == nil then return "" end
+    if ss.id ~= nil and tonumber(ss.id) ~= stadium then return "" end
+    return clean(ss.path)
+end
+
 local function num(v, def)
     local n = tonumber(v)
     if n == nil then return def end
@@ -146,7 +155,7 @@ local function write_match(ctx, o)
         "home_crest = %d\r\naway_crest = %d\r\nhome_color1 = %s\r\nhome_color2 = %s\r\naway_color1 = %s\r\naway_color2 = %s\r\n",
         stadium, tod, weather, season, tid, home, away,
         crest[home] or -1, crest[away] or -1, h1, h2, a1, a2)
-        .. kit_lines(ctx, 0, "home") .. kit_lines(ctx, 1, "away")
+        .. string.format("stadium_path = %s\r\n", stadium_path(ctx, stadium)) .. kit_lines(ctx, 0, "home") .. kit_lines(ctx, 1, "away")
     if text == last then return end
     -- Sider solo deja escribir dentro de su propia carpeta: se escribe ahi (PES21FX_match.ini) y el mod la busca
     -- (busca la carpeta que tenga sider.ini al lado del juego). Las otras rutas quedan por si alguna version lo permite.

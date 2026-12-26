@@ -193,6 +193,9 @@ struct Rule { uint64_t hash = 0; uint64_t vsCond = 0; std::vector<RuleAction> ac
 struct PresetValue { int idx, comp; float value; };
 struct PresetFile { std::string file, name, author; int stadium = -1, timeofday = -1; std::vector<PresetValue> values; };
 struct MatchInfo { bool known = false; int stadium = -1, timeofday = -1, weather = -1, season = -1, tournament = -1;
+    // (26/12 tc7k1c) carpeta del stadium-server de Sider, en minusculas ("classic\estadio monumental"). Vacia = estadio propio del juego. Con
+    // stadium-server el id es solo la ranura: decenas de estadios distintos salen con el mismo numero
+    std::string stadiumPath;
     // (28/11 oct0yg) clima de Sider: 0 despejado, 1 lluvia, 2 NIEVE. Antes todo miraba weather == 1 y con nieve el mod hacia como si
     // estuviera despejado (viento, sudor, ropa mojada, suelo, sol del pasto). Precip() = cae algo del cielo; Snow() = nieve
     bool Precip() const { return known && (weather == 1 || weather == 2); }
