@@ -531,6 +531,7 @@ void SolRelojPresent();   // (02/11) registro de hora del dia / sol / sunLux del
 void GrassDistPresent();  // (26/10) busca el recorte de distancia del pasto 3D del juego ya descifrado (grassdist.cpp)
 // (23/10) camara del motor (camhook.cpp): cortes de camara del juego (CameraSystem 0x14198d3b0) y reinicios del TAA del juego
 int PresentNo();
+void KeyBlockFocusLost();   // (26/12) keyblock.cpp: suelta el puntero al perder el foco con la ventana sin bordes
 void BorderlessStart();   // (15/11) borderless.cpp
 void BorderlessEnsure(HWND w, bool windowed, unsigned bw, unsigned bh);
 void StartHangWatch();   // (08/11 c) vigia de congelamientos (main.cpp)

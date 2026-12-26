@@ -153,30 +153,96 @@ template<int W> static HRESULT STDMETHODCALLTYPE hk_GDD(IDirectInputDevice8W* d,
     return hr;
 }
 
-// (22/12, Agustin: "el modo ventana a pantalla completa no me deja cambiar de ventana con alt tab") el juego pide el teclado de
-// DirectInput EXCLUSIVO + de adelante (FUN_141b623e0 -> SetCooperativeLevel con el valor de FUN_141b618f0: +0x1c = 6 =
-// DISCL_EXCLUSIVE | DISCL_FOREGROUND). Con el teclado exclusivo Windows no atiende Alt+Tab mientras el juego tiene el foco. Con la
-// ventana sin bordes (ventana_sin_bordes = 1) se le cambia el pedido a NO exclusivo + de adelante: el juego lee las mismas teclas
-// mientras esta adelante y Alt+Tab / la tecla Windows vuelven a andar. El mouse y los mandos quedan como los pide el juego.
+// (22/12, Agustin: "el modo ventana a pantalla completa no me deja cambiar de ventana con alt tab") el juego pide teclado Y mouse de
+// DirectInput EXCLUSIVOS + de adelante (FUN_141b623e0 -> SetCooperativeLevel con los valores de FUN_141b618f0: +0x1c teclado = 6,
+// +0x20 mouse = 6 = DISCL_EXCLUSIVE | DISCL_FOREGROUND). Teclado exclusivo: Windows no atiende Alt+Tab ni la tecla Windows. Mouse
+// exclusivo: el puntero queda atrapado en la ventana del juego (no se puede pasar al otro monitor ni hacer clic en otra ventana).
+// (26/12, Agustin: con dos monitores sigue sin poder poner otra ventana encima del juego ni volver al escritorio; en el log del 26/12
+// la linea del teclado nunca aparecio) v2: con ventana_sin_bordes = 1 teclado y mouse pasan a NO exclusivo + de adelante, y se anota
+// en el log CADA pedido (tipo, banderas, quien llama) para ver que pasa de verdad. Los mandos quedan como los pide el juego.
 typedef HRESULT(STDMETHODCALLTYPE* PFN_SCL)(IDirectInputDevice8W*, HWND, DWORD);
 static PFN_SCL o_SCL[2] = {};
+static std::atomic<int> s_sclLog{0};
 template<int W> static HRESULT STDMETHODCALLTYPE hk_SCL(IDirectInputDevice8W* d, HWND h, DWORD fl) {
-    if (g_cfg.borderless && (fl & DISCL_EXCLUSIVE) && !FromSelf(_ReturnAddress()) && IsKeyboard(d)) {
-        const DWORD nf = (fl & ~(DWORD)(DISCL_EXCLUSIVE | DISCL_NOWINKEY)) | DISCL_NONEXCLUSIVE;
-        const HRESULT hr = o_SCL[W](d, h, nf);
-        static std::atomic<int> s_n{0};
-        if (s_n.fetch_add(1) < 4) Log("teclado: el juego pidio el teclado exclusivo (%lX); con la ventana sin bordes queda no exclusivo (%lX) para que ande Alt+Tab: %s",
-                                      fl, nf, SUCCEEDED(hr) ? "ok" : "fallo, se deja el pedido del juego");
-        if (SUCCEEDED(hr)) return hr;
-    }
-    return o_SCL[W](d, h, fl);
+    const int t = d ? DevType(d) : 0;
+    const bool kb = t == DI8DEVTYPE_KEYBOARD, ms = t == DI8DEVTYPE_MOUSE;
+    DWORD nf = fl;
+    if (g_cfg.borderless && (kb || ms) && (fl & DISCL_EXCLUSIVE) && !FromSelf(_ReturnAddress()))
+        nf = (fl & ~(DWORD)(DISCL_EXCLUSIVE | DISCL_NOWINKEY)) | DISCL_NONEXCLUSIVE;
+    HRESULT hr = o_SCL[W](d, h, nf);
+    const bool fallback = FAILED(hr) && nf != fl;
+    if (fallback) hr = o_SCL[W](d, h, fl);
+    if (s_sclLog.fetch_add(1) < 24)
+        Log("entrada: SetCooperativeLevel %s (tipo %d) pedido %lX -> %lX%s, ventana %p, llama %s: %s", kb ? "TECLADO" : ms ? "MOUSE" : "otro", t, fl,
+            fallback ? fl : nf, nf != fl ? (fallback ? " (no exclusivo fallo, queda el del juego)" : " (no exclusivo por la ventana sin bordes)") : "",
+            (void*)h, ModOff(_ReturnAddress()).c_str(), SUCCEEDED(hr) ? "ok" : "error");
+    return hr;
 }
+
+// (26/12) otras formas de atrapar teclado / mouse que no pasan por SetCooperativeLevel: se anotan y, con la ventana sin bordes, se
+// sueltan las que bloquean Alt+Tab o atrapan el puntero.
+//  - RegisterRawInputDevices: RIDEV_NOHOTKEYS (sin Alt+Tab / Windows) y RIDEV_CAPTUREMOUSE (puntero atrapado) se sacan.
+//  - SetWindowsHookEx teclado de bajo nivel (13): se envuelve el procedimiento para que Alt+Tab, Alt+Esc, Ctrl+Esc y la tecla
+//    Windows sigan de largo a Windows sin pasar por el gancho de otro modulo.
+//  - ClipCursor: si la ventana del juego no esta adelante no se encierra el puntero (al perder el foco ademas se suelta, overlay.cpp).
+typedef BOOL(WINAPI* PFN_RRID)(PCRAWINPUTDEVICE, UINT, UINT);
+static PFN_RRID o_RRID = nullptr; static std::atomic<int> s_rridLog{0};
+static BOOL WINAPI hk_RRID(PCRAWINPUTDEVICE dv, UINT n, UINT cb) {
+    if (!dv || !n || n > 16 || cb != sizeof(RAWINPUTDEVICE) || FromSelf(_ReturnAddress())) return o_RRID(dv, n, cb);
+    RAWINPUTDEVICE c[16]; memcpy(c, dv, n * sizeof(RAWINPUTDEVICE));
+    for (UINT i = 0; i < n; i++) {
+        const DWORD f0 = c[i].dwFlags;
+        if (g_cfg.borderless && !(f0 & RIDEV_REMOVE)) c[i].dwFlags &= ~(DWORD)(RIDEV_NOHOTKEYS | RIDEV_CAPTUREMOUSE);
+        if (s_rridLog.fetch_add(1) < 16) Log("entrada: RegisterRawInputDevices pagina %X uso %X banderas %lX -> %lX, llama %s", c[i].usUsagePage, c[i].usUsage, f0, c[i].dwFlags, ModOff(_ReturnAddress()).c_str());
+    }
+    return o_RRID(c, n, cb);
+}
+static std::atomic<HOOKPROC> s_llProc[4]; static std::atomic<int> s_llN{0};
+static LRESULT LLKbFilter(int i, int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION && g_cfg.borderless) {
+        const KBDLLHOOKSTRUCT* k = (const KBDLLHOOKSTRUCT*)l;
+        const bool alt = (k->flags & LLKHF_ALTDOWN) != 0, ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool sys = k->vkCode == VK_LWIN || k->vkCode == VK_RWIN || (alt && (k->vkCode == VK_TAB || k->vkCode == VK_ESCAPE)) || (ctrl && k->vkCode == VK_ESCAPE)
+                      || ((k->vkCode == VK_MENU || k->vkCode == VK_LMENU || k->vkCode == VK_RMENU) && (GetAsyncKeyState(VK_TAB) & 0x8000));
+        if (sys) return CallNextHookEx(nullptr, code, w, l);
+    }
+    HOOKPROC p = s_llProc[i].load();
+    return p ? p(code, w, l) : CallNextHookEx(nullptr, code, w, l);
+}
+template<int I> static LRESULT CALLBACK LLKbThunk(int code, WPARAM w, LPARAM l) { return LLKbFilter(I, code, w, l); }
+static const HOOKPROC kLLThunk[4] = { &LLKbThunk<0>, &LLKbThunk<1>, &LLKbThunk<2>, &LLKbThunk<3> };
+typedef HHOOK(WINAPI* PFN_SWHE)(int, HOOKPROC, HINSTANCE, DWORD);
+static PFN_SWHE o_SWHEW = nullptr, o_SWHEA = nullptr;
+static HHOOK SwheCommon(PFN_SWHE orig, int id, HOOKPROC fn, HINSTANCE mod, DWORD th, void* ra, const char* aw) {
+    if (FromSelf(ra) || (id != WH_KEYBOARD_LL && id != WH_MOUSE_LL && id != WH_KEYBOARD)) return orig(id, fn, mod, th);
+    HOOKPROC use = fn;
+    if (id == WH_KEYBOARD_LL && fn && g_cfg.borderless) { const int i = s_llN.fetch_add(1); if (i < 4) { s_llProc[i].store(fn); use = kLLThunk[i]; } }
+    const HHOOK hh = orig(id, use, mod, th);
+    Log("entrada: SetWindowsHookEx%s tipo %d (%s) hilo %lu, llama %s%s: %s", aw, id, id == WH_KEYBOARD_LL ? "teclado bajo nivel" : id == WH_MOUSE_LL ? "mouse bajo nivel" : "teclado",
+        th, ModOff(ra).c_str(), use != fn ? " - envuelto: Alt+Tab y la tecla Windows pasan de largo" : "", hh ? "ok" : "error");
+    return hh;
+}
+static HHOOK WINAPI hk_SWHEW(int id, HOOKPROC fn, HINSTANCE mod, DWORD th) { return SwheCommon(o_SWHEW, id, fn, mod, th, _ReturnAddress(), "W"); }
+static HHOOK WINAPI hk_SWHEA(int id, HOOKPROC fn, HINSTANCE mod, DWORD th) { return SwheCommon(o_SWHEA, id, fn, mod, th, _ReturnAddress(), "A"); }
+typedef BOOL(WINAPI* PFN_CLIP)(const RECT*);
+static PFN_CLIP o_CLIP = nullptr; static std::atomic<int> s_clipLog{0};
+static BOOL WINAPI hk_CLIP(const RECT* r) {
+    if (r && g_cfg.borderless && !FromSelf(_ReturnAddress())) {
+        const HWND fg = GetForegroundWindow(); DWORD pid = 0; if (fg) GetWindowThreadProcessId(fg, &pid);
+        const bool front = pid == GetCurrentProcessId();
+        if (s_clipLog.fetch_add(1) < 8) Log("entrada: ClipCursor %ld,%ld-%ld,%ld llama %s%s", r->left, r->top, r->right, r->bottom, ModOff(_ReturnAddress()).c_str(), front ? "" : " - el juego no esta adelante: no se encierra el puntero");
+        if (!front) return o_CLIP(nullptr);
+    }
+    return o_CLIP(r);
+}
+void KeyBlockFocusLost() { if (g_cfg.borderless && o_CLIP) o_CLIP(nullptr); else if (g_cfg.borderless) ClipCursor(nullptr); }   // overlay.cpp WM_ACTIVATEAPP
 
 static void HookFn(void* target, void* detour, void** orig, const char* name) {
     if (!target) return;
     const MH_STATUS s = MH_CreateHook(target, detour, orig);
-    if (s == MH_OK) MH_EnableHook(target);
+    if (s == MH_OK) { const MH_STATUS e = MH_EnableHook(target); if (e != MH_OK) Log("teclado: no se pudo prender el gancho %s (%d)", name, (int)e); }
     else if (s != MH_ERROR_ALREADY_CREATED) Log("teclado: no se pudo enganchar %s (%d)", name, (int)s);
+    else Log("teclado: %s ya estaba enganchada (se usa el gancho anterior)", name);
 }
 
 static void HookDirectInput() {
@@ -265,6 +331,10 @@ void KeyBlockInstall() {
         HookFn((void*)GetProcAddress(u, "GetAsyncKeyState"), (void*)&hk_GetAsyncKeyState, (void**)&o_GetAsyncKeyState, "GetAsyncKeyState");
         HookFn((void*)GetProcAddress(u, "GetKeyState"), (void*)&hk_GetKeyState, (void**)&o_GetKeyState, "GetKeyState");
         HookFn((void*)GetProcAddress(u, "GetKeyboardState"), (void*)&hk_GetKeyboardState, (void**)&o_GetKeyboardState, "GetKeyboardState");
+        HookFn((void*)GetProcAddress(u, "RegisterRawInputDevices"), (void*)&hk_RRID, (void**)&o_RRID, "RegisterRawInputDevices");   // (26/12) Alt+Tab
+        HookFn((void*)GetProcAddress(u, "SetWindowsHookExW"), (void*)&hk_SWHEW, (void**)&o_SWHEW, "SetWindowsHookExW");
+        HookFn((void*)GetProcAddress(u, "SetWindowsHookExA"), (void*)&hk_SWHEA, (void**)&o_SWHEA, "SetWindowsHookExA");
+        HookFn((void*)GetProcAddress(u, "ClipCursor"), (void*)&hk_CLIP, (void**)&o_CLIP, "ClipCursor");
     }
     HookDirectInput();
     HookXInput();
