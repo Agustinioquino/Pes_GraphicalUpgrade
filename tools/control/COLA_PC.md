@@ -31,6 +31,8 @@ DLL nueva (kParamCount 908) + `619b86cb5691cdce-ps_replace.txt` + `pes_lightmete
 - Sudor: línea "sudor 2 (60 s)", ahora dice en cuántos jugadores leyó la resistencia y si reconoció la posición.
 - Un preset guardado antes por número (`stadium_62.ini`) sigue valiendo y el registro avisa; los nuevos se guardan con la carpeta del estadio.
 
+- Tabla del sol con 603 estadios: usar la de ESTA rama (`package/PES21FX/estadios_sol.txt`), no `estadios_sol_603_listo.txt`: en esa, `Classic\El Monumental` quedó con GMT -7 (es -3, el sol salía 4 horas corrido) y faltaba el crédito a OpenStreetMap. Copiarla también necesita su OK.
+
 ## Hecho
 - 26/12 18:15: sol real por estadio, 3ae6db7b, DLL 0E9176CB, ini 3EDF9AC5 y después x903 = 1 (copias `backup_3ae6db7b` y `backup_sol_20261226`).
 - 26/12 17:50: tabla de sol real, 551 estadios por carpeta, en `B:\VisualPes21\estadios\estadios_sol_carpetas.txt`. Sin copiar al juego.
