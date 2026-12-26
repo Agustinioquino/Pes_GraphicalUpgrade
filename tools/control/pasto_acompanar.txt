@@ -12,12 +12,13 @@ de_donde_rojo | | w107=11
 base2 | |
 serie | luz
 base | |
-# el 26/12 estaba en 0.65; el paquete trae 1.6 (la misma ganancia para base, tarjetas y hojas 3D)
+# una ganancia para base, tarjetas y hojas 3D: 0.65 = prueba del 26/12 (quedo en el ini), 1.35 = la que tenia Agustin, 1.6 = paquete
 brillo_natural_1 | | x433=1
+brillo_natural_135 | | x433=1.35
 brillo_natural_16 | | x433=1.6
 saturacion_paquete | | z29=0.92
-luz_unica_0 | | w444=0
 luz_unica_1 | | w444=1, w81=0, w413=0
+luz_unica_1_sin_ruido | | w444=1, w81=0, w413=0, y10=0
 ruido_por_celda_0 | | y10=0
 sin_sombra_entre_hojas | | y106=0, y10=0, z413=0, x513=0, z328=0, z334=0
 luz_en_la_mata_1 | | y886=1
