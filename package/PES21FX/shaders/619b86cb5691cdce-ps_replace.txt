@@ -2704,9 +2704,15 @@ void main(
       E6[ch6] = e6[ch6];
     }
     float3 avg6 = PESProbeSkyAvg(pesPrb) + gC6 * 0.5 * pesPrbG.x;
-    mP655 = E6 / max(dot(avg6, float3(0.2126, 0.7152, 0.0722)), 1e-4);
-    mP655 = lerp(dot(mP655, float3(0.2126, 0.7152, 0.0722)).xxx, mP655, skinC ? 0.5 : 0.75);   // la piel no se pone celeste: la mitad del color
-    mP655 = clamp(mP655, 0.15, 2.5);
+    // (26/12 tc7k1c) MEDIDO en el partido de Agustin: el reparto le sacaba 14 % de luz al kit y 30 % a la piel a la sombra, y los pintaba de verde. Se dividia por
+    // el promedio de TODAS las direcciones (con el cielo de arriba adentro), pero lo que ve la camara mira casi todo al costado: perdia siempre. Ahora 1 = lo que
+    // recibe una cara vertical (promedio de los cuatro costados: del armonico solo quedan el termino parejo y el de y al cuadrado); arriba gana y abajo pierde igual
+    float4 pE6 = IniParams.Load(int2(657 + 8 * pesPrb + 4, 0)); float pF6 = IniParams.Load(int2(657 + 8 * pesPrb + 5, 0)).x;
+    float3 avH6 = max(PESProbeSkyAvg(pesPrb) - float3(pE6.z, pE6.w, pF6) * 0.315392, 0.0) + gC6 * 0.5 * pesPrbG.x;
+    float lA6 = dot(avg6, float3(0.2126, 0.7152, 0.0722)), lH6 = dot(avH6, float3(0.2126, 0.7152, 0.0722));
+    mP655 = E6 / max(clamp(lH6, 0.5 * lA6, lA6), 1e-4);
+    mP655 = lerp(dot(mP655, float3(0.2126, 0.7152, 0.0722)).xxx, mP655, skinC ? 0.15 : 0.3);   // (26/12) antes 0.5 y 0.75: la sombra salia verde (kit R/G 1.08 -> 0.88, piel 2.03 -> 1.58)
+    mP655 = clamp(mP655, 0.15, 2.0);
     pesVPrb = mP655;
   }
   // con w48 apagada (sin la oclusion nueva) el reparto va directo sobre la luz difusa: solo la parte de ambiente

@@ -184,7 +184,8 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   // sale con el detalle de la pantalla y se suma (la mas oscura de las dos) a la del shadow map. Se apaga a w538 metros de la camara.
   float4 C8 = IniParams.Load(int2(538,0));
   bool longT = matType == 3 && C8.x > 0.5;
-  float farZ = longT ? clamp(C8.w > 1.0 ? C8.w : 120.0, 20.0, 250.0) : 80.0;
+  // (26/12 tc7k1c) estadio, publico y carteles (tipo 2): solo de cerca. De lejos el rayo saltaba de una butaca o una persona a otra y dejaba puntitos sueltos
+  float farZ = longT ? clamp(C8.w > 1.0 ? C8.w : 120.0, 20.0, 250.0) : (matType == 2 ? 15.0 : 80.0);
   if (zA < 0.1 || zA > farZ) return 1.0;
   bool cloth = (matType == 0) && (abs(skinTag - 0.9607843) < 0.002);
   float len = cloth ? min(lenM, 0.10) : lenM;
