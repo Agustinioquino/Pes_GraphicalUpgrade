@@ -303,4 +303,5 @@ def main():
     print("listo. ini:", crc(leer(ini)))
 
 
-main()
+if __name__ == "__main__":
+    main()
