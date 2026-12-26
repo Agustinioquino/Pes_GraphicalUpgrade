@@ -219,9 +219,24 @@ void main(
   // (26/12) w537: tejido sintetico de los botines, hoyuelos en panal fijos al uv. Aparece cuando una celda ocupa mas de 3 pixeles y se
   // funde al alejarse (no titila); la tierra lo tapa. No toca la pelota (tiene su grano, x537)
   float pesKnit = 0.0;
+  // (26/12, Agustin: "asi como el caucho y las sombras en el balon") w537 SUELA: lo que mira al pasto es goma: mate, sin tejido, con grano fino de
+  // molde. PELOTA: la mitad de abajo ve pasto y no cielo: menos luz y verdosa, de a poco desde el costado (fila 435 = "arriba" en la vista)
+  float pesSole = 0.0;
+  if (pesDet > 0.001) {
+    float4 U435 = IniParams.Load(int2(435, 0)); float uL = length(U435.xyz);
+    float dnG = uL > 0.5 ? -dot(n2, U435.xyz / uL) : 0.0;                   // 1 = mira al suelo
+    if (abs(pBall.x - 1.0) < 0.01) {
+      o0.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.62, 0.71, 0.54), 0.65 * min(pesDet, 1.5) * smoothstep(0.0, 0.95, dnG));
+    } else if (abs(pBall.x - 2.0) < 0.01) {
+      pesSole = smoothstep(0.30, 0.65, dnG) * (1.0 - bootCov) * min(pesDet, 1.0);
+      float cellS = 1.0 / max(600.0 * max(fwUV.x, fwUV.y), 1e-6), fadeS = saturate((cellS - 2.0) / 3.0) * pesSole;
+      if (fadeS > 0.001) { float2 gS = PesH2(floor(v2.xy * 600.0)) - 0.5; N = normalize(N + (n0 * gS.x + n1 * gS.y) * 0.16 * fadeS); }
+      o0.xyz *= 1.0 - 0.10 * pesSole;
+    }
+  }
   if (pesDet > 0.001 && abs(pBall.x - 1.0) >= 0.01) {
     float FqB = 240.0, cellB = 1.0 / max(FqB * max(fwUV.x, fwUV.y), 1e-6);
-    float fadeB = saturate((cellB - 3.0) / 4.0) * (1.0 - bootCov);
+    float fadeB = saturate((cellB - 3.0) / 4.0) * (1.0 - bootCov) * (1.0 - pesSole);
     if (fadeB > 0.001) {
       const float2 hx = float2(1.0, 1.7320508);
       float2 qb = v2.xy * FqB;
@@ -278,6 +293,7 @@ void main(
   if (pesOn && BG7.x > 0.001 && abs(pBall.x - 1.0) < 0.01 && BG7.z > 0.001)   // (23/11) 537: los surcos del grano un poco mas mates
     rough = saturate(rough + (1.0 - pesGrainH) * 0.12 * saturate(BG7.z));
   rough = saturate(rough + 0.10 * pesKnit);   // w537: el fondo del tejido mas mate
+  rough = lerp(rough, max(rough, 0.48), pesSole * (1.0 - o2.z));   // w537: goma de la suela (los tapones de metal quedan)
   o2.x = rough;
   o2.w = pesOn ? 1.0 : 0.0;   // (12/11 yo8viw) marca de pelota / botines para la composicion (619b86: luz y reflejo del cielo, z440); el tipo 1 no usa RT2.w
   if (pesOn && abs(pBall.x - 1.0) >= 0.01) o2.w = 0.7;   // (12/11 20:30) x443 / y443: 1 = la pelota (reconocida por la DLL), 0.7 = botines (619b86)

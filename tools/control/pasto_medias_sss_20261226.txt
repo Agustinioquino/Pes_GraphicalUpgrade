@@ -1,0 +1,12 @@
+# 26/12: valores en vivo (fila componente valor; 0..3 = x y z w). Nada se guarda. Un paso por vez, foto entre pasos.
+# A rebote verde del pasto sobre los jugadores (con la sonda 655 quedaba apagado: pesPrbKeep)
+655 2 1
+42 0 0.8
+# B luz que cruza las hojas 3D cercanas (498b30)
+81 3 1
+# C medias (55297925)
+81 1 1
+# D botines, suela y sombra de la pelota (aadffecf)
+537 3 1
+# E SSS con ancho minimo en pantalla (pes_sss_real)
+81 2 2
