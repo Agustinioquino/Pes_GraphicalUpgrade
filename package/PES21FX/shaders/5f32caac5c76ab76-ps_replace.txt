@@ -732,6 +732,9 @@ void main(
         float satC = (mx - mn) / max(mx, 1e-3);
         float skin = saturate(1.0 - abs(c.r - c.b * 1.6 - 0.12) * 4.0) * step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.1, 0.35, satC) * (1.0 - smoothstep(0.55, 0.75, satC));
         float k = saturate(VB.x) * (1.0 - satC) * (1.0 - 0.8 * skin) * smoothstep(0.03, 0.12, l3);
+        // (26/12 tc7k1c, Agustin: "la ropa sigue siendo de otro color siento yo") lo blanco y lo gris no tienen color que avivar: aca se agrandaba el tinte de la luz
+        // en la camiseta blanca, la pelota y los carteles (hasta 1.35 veces). Entra recien en lo que tiene color propio
+        k *= smoothstep(0.10, 0.30, satC);
         c = saturate(lerp(l3.xxx, c, 1.0 + k * 0.9));
         // verde del pasto un poco mas vivo (y133): solo tonos verdes de saturacion media/baja
         float gK = saturate(VB.y) * saturate((c.g - max(c.r, c.b)) * 6.0) * (1.0 - satC * 0.6);

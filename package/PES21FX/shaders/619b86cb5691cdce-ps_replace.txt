@@ -107,6 +107,7 @@ cbuffer PESLightCopyC : register(b13)
 #include "pes_microsh.hlsli"   // PES21 (13/11): micro sombras v4, sombra de relieve con direccion
 #include "pes_vista_motor.hlsli"   // PES21 (11/11, Motor en tiempo real): vistas del motor (fila 429)
 #include "pes_dbgview.hlsli"   // (14/12 tc7k1c) vistas de diagnostico v3
+#include "pes_contacto_amb.hlsli"   // (26/12 tc7k1c) contacto a la sombra (x526 = 2.25)
 #include "pes_rtamb.hlsli"   // (22/12 tc7k1c) luz de ambiente con rayos (fila 808, t65)
 #include "pes_sunroof.hlsli"   // (22/12 tc7k1c) sombra del estadio (b10, t38, t39) para el rebote de luz con rayos
 #include "pes_skinthk.hlsli"   // (15/12 q6o44g) oclusion horneada de la cara sobre la luz de ambiente (t62, lo pone hooks.cpp)
@@ -2650,6 +2651,17 @@ void main(
       float kC = kN * (skinC ? 0.0 : 0.45);
       r2.xyz = max(lerp(r2.xyz, lDn * gN, kC) * (1.0 - 0.30 * kN), 0.0);
       r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kC) * (1.0 - 0.20 * kN), 0.0);
+    } }
+  { // === PES21 (26/12 tc7k1c) CONTACTO v5 A LA SOMBRA (pes_contacto_amb.hlsli). Solo sobre la luz de ambiente: donde pega el sol manda la otra mitad (pasadas del sol)
+    float4 K52 = IniParams.Load(int2(52,0)); float x526 = IniParams.Load(int2(526,0)).x;
+    [branch] if (cmpOn && !mouthM && tyC == 0 && geoOk && K52.w > 0.5 && K52.x > 0.0 && x526 > 2.1 && x526 < 2.5 && zsk > 0.1 && zsk < 60.0
+                 && abs(gmC.z - 0.98823529) > 0.0015 && abs(gmC.z - 0.98431373) > 0.0015 && abs(gmC.z - 0.99608) > 0.0015) {
+      float vis5 = PESContactAmb(uvC, Pgeo, geoFlat ? Ngeo : Nsk, 0.07, skinC);
+      float nl5 = dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6 ? saturate(dot(Nsk, normalize(pLc_dir.xyz))) : 0.0, sh5 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      float am5 = 1.0 / (1.0 + 3.0 * sh5 * sh5 * nl5);   // que parte de la luz de este punto es ambiente
+      // multirebote (Jimenez 2016): en la tela blanca la luz rebota dentro del pliegue y no queda gris; en la piel toma su color
+      float3 al5 = saturate(r7.xyz); float3 mb5 = max(vis5.xxx, ((vis5 * (2.0404 * al5 - 0.3324) + (-4.7951 * al5 + 0.6417)) * vis5 + (2.7552 * al5 + 0.6903)) * vis5);
+      r2.xyz *= lerp(float3(1.0, 1.0, 1.0), saturate(mb5), saturate(K52.x * (skinC ? 0.8 : 1.0)) * am5 * saturate((60.0 - zsk) / 15.0));
     } }
   float4 AOP = IniParams.Load(int2(48,0));
   // PES21 rasgos de la cara (20/10, x124): comparando con el juego original, la cara del mod salia mas clara y "sin rasgos":

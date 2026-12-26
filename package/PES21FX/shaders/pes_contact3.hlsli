@@ -162,12 +162,74 @@ float3 PESContactDbgColor0(float3 base, float cs)
 // oclusion y el SSS de la piel. Ahora la composicion las muestra tal cual (buffer de luz / PES_DBG_K, como w12 = 4); los colores de
 // arriba estaban pensados x 6 para pasar por el albedo: se escalan a la escala de las vistas v3 (PES_DBG_K)
 float3 PESContactDbgColor(float3 base, float cs) { return PESContactDbgColor0(base, cs) * (16.0 / 6.0); }   // 16 = PES_DBG_K (pes_dbgview.hlsli; no todos los que incluyen este archivo lo incluyen)
+// (26/12 tc7k1c, Agustin: "las sombras de contacto deben ser rehechas para funcionar de otra forma y mejor") CONTACTO v5, x526 = 2.25, SOLO PERSONAJES.
+// La v2, la v3 y la v4 siguen un rayo y preguntan si quedo DETRAS de lo que se ve: necesitan arrancar separadas de la superficie, y ahi se perdia justo el
+// contacto. La v5 mira ANGULOS (Therrien, Levesque y Gilet 2023, "Screen Space Indirect Lighting with Visibility Bitmask"): cada cosa vecina tapa un arco,
+// desde su borde de adelante hasta el de atras (segun su grueso real), y hay sombra si el sol cae dentro de ese arco. Toma el contacto desde el primer
+// pixel, el borde se ablanda solo y lo que pasa por delante lejos no deja silueta. Con los rayos (800) prendidos, piel y tela solo cuentan hasta 6 cm (los
+// rayos descartan lo que esta a menos de 1 a 3 cm); el pelo, la pelota y los botines, que no estan en los rayos, cuentan enteros. Sin ruido.
+// La otra mitad, el contacto A LA SOMBRA, vive en la composicion (pes_contacto_amb.hlsli)
+bool PESContactV5() { float x = IniParams.Load(int2(526,0)).x; return x > 2.1 && x < 2.5; }
+float PESContactShadow5(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, float skinTag, float4 CS, float4 C3)
+{
+  float4 pp = g_psScene.m_projectionParam; float2 cco = g_psScene.m_cameraCenterOffset.xy;
+  float dC = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvC, 0).x;
+  float zC = pp.z / (dC - pp.w), zA = abs(zC); const float farZ = 80.0;
+  bool clothR = abs(skinTag - 0.9607843) < 0.002, skinR = abs(skinTag - 0.98039) < 0.003;
+  g_cs4Rcv = skinR ? 1.0 : (clothR ? 2.0 : 3.0);
+  if (zA < 0.1 || zA > farZ) { g_cs4State = 3.0; return 1.0; }
+  float3 Pv = float3((sC - cco) * pp.xy * zC, zC), V = -normalize(Pv);
+  float cosL = dot(Lc, V);
+  if (abs(cosL) > 0.995) return 1.0;                            // el sol justo detras de la camara o de frente: nada que ver en pantalla
+  float zoomK = PESContactZoom(), soft = saturate(CS.z), thkK = C3.w > 0 ? C3.w : 1.0;
+  float lenM = min(clamp(CS.y > 0 ? CS.y : 0.35, 0.05, 1.5), skinR ? 0.30 : 0.35);
+  bool rays = IniParams.Load(int2(800,0)).x > 0.5 && IniParams.Load(int2(801,0)).x > 0.5;
+  float4 C9 = IniParams.Load(int2(539,0)); if (all(C9 == 0.0)) C9 = float4(0.4, 3.0, 0.0, 1.0);
+  float faceLen = clamp(C9.y > 0.2 ? C9.y : 3.0, 0.5, 15.0) * 0.01, faceK = saturate(C9.x >= 0.0 ? C9.x : 0.4);
+  float3 P1 = Pv + Lc * lenM; float zSgn = zC < 0.0 ? -1.0 : 1.0;
+  if (P1.z * zSgn < 0.05) P1 = Pv + Lc * lenM * saturate((zA - 0.05) / max(zA - P1.z * zSgn, 1e-5));
+  float2 u1 = Am * (P1.xy / (P1.z * pp.xy) + cco) + Bm;
+  float pxLen = length((u1 - uvC) / max(pxUV, 1e-7)); g_cs4Px = pxLen;
+  if (pxLen < 1.5) { g_cs4State = 2.0; return 1.0; }
+  g_cs4State = 1.0;
+  float tMax = min(1.0, clamp(max(C3.z, 128.0), 16.0, 256.0) / pxLen), occ = 0.0;
+  const float err = 0.0010 + 0.0004 * zA * zoomK;               // lo que puede errar la profundidad, en metros
+  float2 AmS = abs(Am) > 1e-9 ? Am : 1e-9;
+  [loop] for (int i = 0; i < 18; i++) {
+    float t = max(pow((i + 0.5) / 18.0, 1.6) * tMax, (i + 1.0) / pxLen);   // al menos un pixel nuevo por paso: pegado al punto no se saltea nada
+    if (t > tMax) break;
+    float2 uv = lerp(uvC, u1, t);
+    if (any(uv < 0.0) || any(uv > 1.0)) break;
+    float zS = pp.z / (g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).x - pp.w);
+    float3 D = float3(((uv - Bm) / AmS - cco) * pp.xy * zS, zS) - Pv; float dl = length(D);
+    if (dl < 2.0 * err || dl > 1.5 * lenM) continue;
+    float w = lerp(0.02, 0.09, soft) + err / dl;                 // ancho del borde (en coseno del angulo)
+    float inA = smoothstep(0.5 * w, 2.0 * w, dot(D, V) / dl - cosL);
+    if (inA <= 0.001) continue;
+    uint mtS = (uint)(g_NormalTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z * 1023 + 0.5) & 15;
+    if (mtS == 3) continue;
+    float tagS = g_SpecularTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z;
+    bool skinO = mtS == 0 && abs(tagS - 0.98039) < 0.003, hairO = mtS == 0 && abs(tagS - 0.98823529) < 0.0015, clothO = mtS == 0 && abs(tagS - 0.9607843) < 0.002;
+    float thick = (skinO ? (skinR ? 0.045 : 0.07) : hairO ? 0.05 : clothO ? 0.04 : 0.16) * thkK;
+    float3 Dk = D - V * thick;                                   // el borde de atras de lo que tapa
+    float outA = smoothstep(-w, w, cosL - dot(normalize(Dk), V));
+    float maxD = lenM, wK = 1.0;
+    if (skinR && (skinO || hairO) && C9.w > 0.5) { maxD = faceLen; wK = faceK; }
+    if (rays && (skinO || clothO)) maxD = min(maxD, 0.06);
+    float oN = inA * outA * wK * saturate((maxD - dl) / (0.4 * maxD));
+    if (oN > occ) { occ = oN; g_cs4Occ = skinO ? 1.0 : (hairO ? 2.0 : (clothO ? 3.0 : 4.0)); g_cs4Dist = dl; }
+    if (occ > 0.98) break;
+  }
+  float2 eM = saturate(min(uvC, 1.0 - uvC) * 10.0);
+  return 1.0 - saturate(occ * saturate((farZ - zA) / (0.25 * farZ)) * max(CS.x, 0.0) * eM.x * eM.y);
+}
 float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, int matType, float skinTag, float jit)
 {
   float4 CS = IniParams.Load(int2(52,0)), C3 = IniParams.Load(int2(526,0));
   float csK = max(CS.x, 0.0);
   if (csK <= 0.0) return 1.0;
   g_cs4Rcv = 4.0; g_cs4State = 1.0;
+  if (PESContactV5() && matType == 0) return PESContactShadow5(sC, uvC, Am, Bm, pxUV, Lc, skinTag, CS, C3);   // (26/12) v5
   if (C3.x > 1.5 && matType == 0) return PESContactShadow4(sC, uvC, Am, Bm, pxUV, Lc, skinTag, jit, CS, C3);   // (06/12) v4 en los personajes
   float lenM = clamp(CS.y > 0 ? CS.y : 0.35, 0.05, 1.5);
   float soft = saturate(CS.z);
