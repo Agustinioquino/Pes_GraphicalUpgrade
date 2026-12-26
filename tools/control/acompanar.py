@@ -3,11 +3,12 @@
   python acompanar.py <lista.txt> <carpeta> [--minutos 9] [--serie nombre]
 
 La lista es la de control.py ("nombre | | x1=2, ...") mas lineas "serie | nombre": las series se turnan, una por camara quieta.
-Dentro de una serie, "bypass=1" es la imagen original del juego.
+Dentro de una serie, "bypass=1" es la imagen original del juego y "espera=60" suma cuadros antes de la foto.
 Con la camara en movimiento saca una foto cada 0.7 s sin cambiar nada (carpeta mov). Pitido agudo: camara quieta, no mover.
 Dos graves: listo, mover. Si la camara se mueve antes, la serie se corta y todo vuelve a su valor. Menu del mod cerrado."""
 import json
 import os
+import re
 import sys
 import time
 
@@ -61,7 +62,8 @@ def leer(ruta):
         elif not series:
             sys.exit("Falta una linea 'serie' antes de " + p[0])
         else:
-            series[-1][1].append((p[0], filas(p[2]), "bypass=1" in p[2]))
+            m = re.search(r"espera=(\d+)", p[2])            # cuadros de mas antes de la foto (el sol libre rehace sombras)
+            series[-1][1].append((p[0], filas(p[2]), "bypass=1" in p[2], int(m.group(1)) if m else 0))
     return cuadros, siempre, series
 
 
@@ -76,7 +78,7 @@ def correr(nombre, pruebas, siempre, cuadros, carpeta, marca, fin):
     """Una serie con la camara quieta. Devuelve False si la camara se movio."""
     os.makedirs(carpeta, exist_ok=True)
     pose, antes = camara(), vivos()
-    for i, (prueba, fs, original) in enumerate(pruebas):
+    for i, (prueba, fs, original, extra) in enumerate(pruebas):
         if time.time() > fin:
             return True
         fs = [(0, 375, 1.0)] + siempre + fs                  # x375: medidor de la placa
@@ -85,7 +87,8 @@ def correr(nombre, pruebas, siempre, cuadros, carpeta, marca, fin):
             mandar("/api/set", "\n".join("%d %d %g" % (f, c, v) for c, f, v in fs))
             if original:
                 mandar("/api/bypass", on=1)
-            esperar(cuadros)
+            for _ in range(0, cuadros + extra, 30):          # de a tramos: esperar() corta a los 25 s
+                esperar(min(30, cuadros + extra))
             a = datos()
             esperar(8)
             b, jpg = datos(), foto("%s_%02d_%s" % (marca, i, prueba))
