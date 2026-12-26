@@ -418,7 +418,8 @@ void main(
   out float4 o5 : TEXCOORD4,
   out float4 o6 : TEXCOORD5,
   out float4 o7 : TEXCOORD6,   // (04/11) zw = raiz de la hoja en pantalla (NDC), para el color del suelo de x291 / y330
-  out float4 o8 : TEXCOORD7)   // PES21 pasto v3: x seco (0..1), y pelado, z valor al azar por hoja (27/10 h), w = 1 + banda del atlas (0 = sin v3)
+  out float4 o8 : TEXCOORD7,   // PES21 pasto v3: x seco (0..1), y pelado, z valor al azar por hoja (27/10 h), w = 1 + banda del atlas (0 = sin v3)
+  out float2 o9 : TEXCOORD8)   // (26/12 u0pb22) z57: franja contra la vecina (PESMowSun: x luz, y tono propio); el PS la aplica con la sombra
 {
   float4 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11;
   // === PES21 pasto extendido: parcela emitida por el mod (cb5[8].y = 1234.5): x vertices por tarjeta de la malla propia
@@ -506,7 +507,7 @@ void main(
     if (lim > 0 && cb5[8].x > 0.5) {
       int card = (int)(vid / (uint)(cb5[8].x + 0.5)) + chkB;
       if (card >= lim) {
-        o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+        o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
         return;
       }
       pesCard = card;
@@ -578,7 +579,7 @@ void main(
         int tyO = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
         float hO = 0.058 * PES_NAT_CUT * (tyO == 2 ? 1.45 : 1.0) * 1.7 * max(clamp(IniParams.Load(int2(439, 0)).y, 1.0, 3.0), 1.8) * (IniParams.Load(int2(432, 0)).w > 0.99 ? 1.0 : 2.0) + 0.02;
         [branch] if (PESOutScreen(ins.xy + float2(csR * root.x + snR * root.y, -snR * root.x + csR * root.y), hO, hO)) {
-          o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+          o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
           return;
         }
       }
@@ -935,7 +936,7 @@ void main(
       if (PESOutScreen(pesCardRoot, hO, hO + 0.06 + 6.0 / max(pesPx, 8.0))) pesKill = true;
     }
     [branch] if (pesKill) {
-      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
       return;
     }
   }
@@ -970,7 +971,7 @@ void main(
     }
     v0.y *= ko;
     if (ko < 0.01) {   // (25/10 c) salida temprana: antes la parcela corria todo el VS (17 muestras) y se anulaba al final
-      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
       return;
     }
   }
@@ -1723,6 +1724,7 @@ void main(
     if (Q5.x > 0.5) { r2.xyz = PESMowGrain(pesPm, r2.xyz, Q5.x, Q5.y, 0.55 * clamp(Q5.z, 0.2, 3.0)); pesGrain = r2.xyz; }
     r2.xyz = PESTrampleGrain(r2.xyz, pesRoot, pesLiveW); pesGrain = r2.xyz;   // (12/11 20:30) w443 franjas que se borran donde se juega (como la base)
   }
+  o9 = IniParams.Load(int2(57, 0)).z > 0.001 ? PESMowSun(pesGrain, normalize(cb2[20].xyz - r6.xyz), PESSunSky()) : float2(0.0, 0.0);
   r5.xyz = r2.xyz * float3(0, 0, 1);
   r5.xyz = r2.zxy * float3(0, 1, 0) - r5.xyz;
   r11.xyz = r2.zxy * r5.xyz;
