@@ -76,6 +76,7 @@ static std::atomic<uint64_t> s_strandKeys[kStrandN]; static std::atomic<int> s_s
 static int s_count = 0;                    // cabezas con caja este cuadro
 static bool s_body = false;                // (04/11 piel) caja de las piernas del mas cercano este cuadro
 static bool s_reversed = false;            // el juego limpia su shadow map a 0 (profundidad invertida)
+static std::atomic<bool> s_kitRev{false};  // (26/12) el juego dibuja la ropa ANTES que el shadow map: el atlas se limpia al ejecutar la primera lista del cuadro que lo usa
 static int s_clearFrame = -1;              // cuadro en el que se limpio el atlas
 static ID3D11Resource* s_shadowRes = nullptr;   // recurso del shadow map del juego (comparacion, sin referencia propia)
 static int s_shadowResFrame = -1;
@@ -725,7 +726,26 @@ void HeadShadowKitPush(D3D11_VIEWPORT& vp) {   // corre la profundidad hacia atr
     if (s_reversed) vp.MaxDepth = 1.0f - d; else vp.MinDepth = d;
 }
 // orden real en la placa: 1 = la lista limpia el atlas, 2 = repite ropa, 4 = limpia despues de repetir. Se mira al ejecutarla
+// (26/12 tc7k1c, Agustin: "podes revisar la sombra propia de la cabeza para que sirva para el cuerpo y las partes de la remera lo de abajo") en su
+// partido el G-buffer (la ropa) se ejecuta ANTES que el shadow map del sol, que es quien limpiaba el atlas: la ropa repetida se borraba, a los 1200
+// cuadros esto se apagaba ("no se puede") y quedaba el margen de 2 cm, sin sombra del ruedo ni de la manga. Con ese orden (s_kitRev) la limpieza ya no
+// va grabada en la lista del shadow map: se hace en el inmediato, justo antes de la primera lista del cuadro que use el atlas. Vuelta = lo que va
+// desde despues de un shadow map hasta el siguiente. bits: 8 = la lista traia la limpieza del juego (salteada)
+static bool s_revAfter = true; static int s_revClears = 0; static bool s_revS = false, s_revK = false;
+static void AtlasClearNow() {
+    ID3D11DeviceContext* c = g_dev.imm; if (!c || !s_dsv) return;
+    const float z4[4] = { 0, 0, 0, 0 }; c->ClearDepthStencilView(s_dsv, D3D11_CLEAR_DEPTH, s_reversed ? 0.0f : 1.0f, 0);
+    if (s_domRTV) c->ClearRenderTargetView(s_domRTV, z4);
+    if (s_hdRTV) c->ClearRenderTargetView(s_hdRTV, z4);
+}
 void HeadShadowOrdRun(int bits) {   // solo contexto inmediato
+    if (s_kitRev.load(std::memory_order_relaxed)) {
+        if (!(bits & (2 | 8))) return;
+        if (s_revAfter) { AtlasClearNow(); s_revAfter = false; s_revClears++; }
+        if (bits & 2) s_revK = true;
+        if (bits & 8) { s_revAfter = true; s_revS = true; }
+        return;
+    }
     if (bits & 2) { if (!(bits & 4) && ((bits & 1) || s_ordCleared)) s_ordGood++; else s_ordBad++; }
     if (bits & 1) s_ordCleared = true;
 }
@@ -745,10 +765,16 @@ void HeadShadowKitPresent() {
     const double t = Now(); const float dt = (float)std::clamp(t - s_t, 0.0, 0.1); s_t = t;
     const int dr = s_kitDraws.exchange(0), sm = s_kitSim.exchange(0), st = s_kitStill.exchange(0), cand = s_kitCand.exchange(0);
     if (cand > 160) s_kitWide = true; else if (cand > 0 && cand < 110) s_kitWide = false;
+    if (s_kitRev) {   // con el orden dado vuelta: una sola limpieza por cuadro = la ropa y el shadow map caen en la misma vuelta
+        if (s_revK && s_revS) { if (s_revClears <= 1) s_ordGood = 1; else s_ordBad = 1; }
+        if (s_revK && !s_revS) s_revAfter = true;   // cuadro sin shadow map: que la ropa no se acumule
+        s_revClears = 0; s_revK = s_revS = false;
+    }
     if (s_ordGood + s_ordBad > 0) {   // cuadro con ropa repetida y ejecutada
         s_ordTried++; if (s_ordBad) { s_nBad++; s_ordScore = (std::max)(s_ordScore - 1, 0); } else s_ordScore = (std::min)(s_ordScore + 1, 60);
         if (s_ordScore >= 12) s_kitOrdOk = true; else if (s_ordScore == 0) s_kitOrdOk = false;
-        if (s_ordTried > 1200 && !s_kitOrdOk && !s_kitQuit) { s_kitQuit = true; Log("ropa con fisica en la sombra: el atlas se limpia DESPUES de repetir la ropa (%d cuadros mal de %d): no se usa, queda el margen de 2 cm", s_nBad, s_nF); }
+        if (!s_kitRev && !s_kitQuit && s_ordTried >= 40 && s_ordScore == 0) { s_kitRev = true; s_revAfter = true; s_ordTried = 0; s_nBad = 0; Log("ropa con fisica en la sombra: el juego dibuja la ropa antes que el shadow map: el atlas se limpia antes de la primera lista del cuadro"); }
+        if (s_ordTried > 1200 && !s_kitOrdOk && !s_kitQuit) { s_kitRev = false; s_kitQuit = true; Log("ropa con fisica en la sombra: el atlas se limpia DESPUES de repetir la ropa (%d cuadros mal de %d): no se usa, queda el margen de 2 cm", s_nBad, s_nF); }
     }
     s_ordGood = s_ordBad = 0; s_ordCleared = false;
     if (dr > 0) s_kitMatch = std::clamp(s_kitMatch + (st > 0 ? 1 : -1), 0, 30);
@@ -791,18 +817,19 @@ ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt
     return dsv;
 }
 // el juego limpia su shadow map: se limpia el atlas con el mismo valor (y se aprende si la profundidad es invertida)
-bool HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth) {   // true = limpio el atlas en este contexto
-    if (!IsGameShadowRes(v) || !s_dsv) return false;
+int HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth) {   // 1 = limpio el atlas en este contexto, 2 = lo limpia HeadShadowOrdRun, 0 = nada
+    if (!IsGameShadowRes(v) || !s_dsv) return 0;
     bool rev = depth < 0.5f;
     if (rev != s_reversed) { s_reversed = rev; Log("sombra cabeza: el juego limpia el shadow map a %.0f (profundidad %s)", depth, rev ? "invertida" : "normal"); }
     int f = PresentNo();
-    if (s_clearFrame == f) return false;
+    if (s_clearFrame == f) return 0;
     s_clearFrame = f;
     s_cascadeDSV.store(nullptr);
+    if (s_kitRev.load(std::memory_order_relaxed)) return 2;
     c->ClearDepthStencilView(s_dsv, D3D11_CLEAR_DEPTH, depth, 0);
     if (s_domRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_domRTV, z4); }   // (13/12) mapa de opacidad de las cejas
     if (s_hdRTV) { const float z4[4] = { 0, 0, 0, 0 }; c->ClearRenderTargetView(s_hdRTV, z4); }   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo
-    return true;
+    return 1;
 }
 bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, int kind) { return HeadShadowCascadeProbe(c, dsv, kind) == 0; }   // (03/12) queda por compatibilidad
 void HeadShadowRelease() {

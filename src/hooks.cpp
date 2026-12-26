@@ -1074,7 +1074,7 @@ template<int V> static HRESULT STDMETHODCALLTYPE hk_FinishCL(ID3D11DeviceContext
 // cejas (18/10): para dibujar las hebras hace falta saber si el juego usa profundidad invertida (limpia a 0) o normal (limpia a 1)
 std::atomic<int> g_depthClearZero{0}, g_depthClearOne{0};
 template<int V> static void STDMETHODCALLTYPE hk_ClearDSV(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, UINT f, FLOAT d, UINT8 st) { PerfDrawScope pds_(c, false);
-    if (f & D3D11_CLEAR_DEPTH) { if (d < 0.5f) g_depthClearZero++; else g_depthClearOne++; if (HeadShadowOnClear(c, v, d)) { if (c == g_dev.imm) HeadShadowOrdRun(1); else { CtxState& co_ = Ctx(c); co_.hsOrd |= (co_.hsOrd & 2) ? 5 : 1; } } }   // (27/10 c) el atlas de la cabeza se limpia con el shadow map del juego
+    if (f & D3D11_CLEAR_DEPTH) { if (d < 0.5f) g_depthClearZero++; else g_depthClearOne++; if (const int hc_ = HeadShadowOnClear(c, v, d)) { if (c == g_dev.imm) HeadShadowOrdRun(hc_ == 2 ? 8 : 1); else { CtxState& co_ = Ctx(c); co_.hsOrd |= hc_ == 2 ? 8 : (co_.hsOrd & 2) ? 5 : 1; } } }   // (27/10 c) el atlas de la cabeza se limpia con el shadow map del juego
     GrassBaseFlush(c, 2, 0);   // (26/10 g) antes de borrar la profundidad de la pasada
     if (f & D3D11_CLEAR_DEPTH) MotorDepthDiagClear(v, d);
     o_ClearDSV[V](c, v, f, d, st);

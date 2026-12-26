@@ -165,6 +165,7 @@ static int s_why[kWhyN] = {}; static int s_presents = 0; static unsigned s_totFr
 static int s_mode = 0;
 static std::atomic<int> s_sunSeen{-100000};             // ultimo cuadro con pasada del sol: sin sol no se captura nada
 static float s_eye[3] = {}, s_eyeL[3] = {}, s_fwd[4] = {}, s_pxScale = 0; static bool s_eyeOk = false;   // camara de hace 1 a 3 cuadros (solo para elegir)
+static float s_dtF = 0.0f;   // (26/12) segundos del ultimo cuadro
 static float s_k = 0, s_view = 0, s_nearPx = 0, s_mainPV[16] = {}; static int s_seenN = 0; static float s_sunLog[3] = {};
 static double s_msAcc = 0; static int s_msN = 0; static float s_msAvg = 0; static int s_runs = 0, s_runsLog = 0; static double s_logT = 0;
 static UINT s_lastTris = 0; static unsigned s_totLoss = 0;
@@ -955,7 +956,11 @@ static void ChoosePeople(bool fresh) {
     s_wantV = tot;
     // cuanto se nota: alto en pixeles de la persona mas cercana. En un corte de camara vale el valor nuevo de una; si no, de a poco
     const float u = (std::clamp)((s_nearPx - kPxOff) / (kPxOn - kPxOff), 0.0f, 1.0f), kT = u * u * (3.0f - 2.0f * u), vT = s_all ? 120.0f : (std::max)(lod ? s_farSel * 1.15f + 1.0f : s_farSel, 2.0f);
-    if (cutc || s_view <= 0.0f) { s_k = kT; s_view = vT; } else { s_k += (kT - s_k) * 0.15f; s_view += (vT - s_view) * (vT < s_view ? 0.3f : 0.1f); if (kT <= 0.0f && s_k < 0.02f) s_k = 0.0f; }
+    { static double tk = 0; const double tn = Now(); s_dtF = (float)(std::clamp)(tn - tk, 0.0, 0.25); tk = tn; }
+    if (cutc || s_view <= 0.0f) { s_k = kT; s_view = vT; } else {
+        // (26/12 tc7k1c) por TIEMPO y no por cuadro: a 8 cuadros por segundo el 0.15 por cuadro tardaba mas de 1 s y despues de un zoom quedaba la sombra blanda del juego
+        auto a = [&](float tau) { return 1.0f - expf(-s_dtF / tau); };
+        s_k += (kT - s_k) * a(0.10f); s_view += (vT - s_view) * (vT < s_view ? a(0.05f) : a(0.12f)); if (kT <= 0.0f && s_k < 0.02f) s_k = 0.0f; }
     // personas de cada cascada para el GS (se escribe entre un cuadro y otro: vale para todo lo que se ejecute despues)
     struct { float n[4]; float p[kPeopleMax][4]; float q[kOutMax][4]; float l[kPeopleMax]; } cb[3] = {};
     for (auto& p : s_ppls) { if (!p.in) continue; const float t = (float)(std::min)(now - p.f, 15), v = sqrtf(p.v[0] * p.v[0] + p.v[2] * p.v[2]), R = 1.5f + (std::min)(v * 2.0f, 0.5f);
@@ -973,7 +978,7 @@ static void ChoosePeople(bool fresh) {
     for (auto& p : s_ppls) { p.h2 = p.h1; p.h1 = !p.in ? 0u : lv == 2 ? p.mask | all3 : lv == 1 ? p.mask : 1u << p.cas; }
     std::lock_guard<std::mutex> lk(s_mx);
     s_geo.swap(geo); s_sel = s_k > 0.0f && s_people > 0;
-    if (cutc || now - s_sampAsk >= (s_k <= 0.0f ? 10 : mov ? 2 : 5)) s_want = true;
+    if (cutc || now - s_sampAsk >= (std::min)(s_k <= 0.0f ? 10 : mov ? 2 : 5, s_dtF > 0.0f ? (std::max)(1, (int)(0.09f / s_dtF)) : 10)) s_want = true;   // (26/12) y nunca mas de ~0.09 s: con pocos cuadros por segundo la lista de jugadores quedaba vieja
 }
 // deja la salida de vertices vacia y en el principio para el cuadro que viene (el inmediato, entre el Present y la primera lista)
 static void ResetCapture() {
