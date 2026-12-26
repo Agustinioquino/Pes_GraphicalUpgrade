@@ -1,0 +1,65 @@
+# (25/12) SSS POR ZONA (Agustin: "hace una prueba de cada uno y del efecto del sss en las orejas nariz y mejilla") + REBOTE (SSGI) + ESTADIO.
+# Partido DE DIA, repeticion en PAUSA, menu cerrado. control.py fotos sss_zonas_20261225.txt <carpeta> --jugador Messi
+# base_2 = la misma foto otra vez: lo que cambie entre base y base_2 es ruido, no la opcion. No guarda nada.
+cuadros | 45
+# oreja_a
+oreja_a_base | cara 90 0 0.09 0 | 
+oreja_a_base_2 | cara 90 0 0.09 0 | 
+oreja_a_sin_sss | cara 90 0 0.09 0 | w95=0
+oreja_a_sss_2_5 | cara 90 0 0.09 0 | x95=2.5
+oreja_a_sss_4 | cara 90 0 0.09 0 | x95=4
+oreja_a_sin_contraluz | cara 90 0 0.09 0 | z64=0
+oreja_a_contraluz_2 | cara 90 0 0.09 0 | z64=2
+oreja_a_original | cara 90 0 0.09 0 | bypass=1
+# oreja_b
+oreja_b_base | cara 270 0 0.09 0 | 
+oreja_b_base_2 | cara 270 0 0.09 0 | 
+oreja_b_sin_sss | cara 270 0 0.09 0 | w95=0
+oreja_b_sss_2_5 | cara 270 0 0.09 0 | x95=2.5
+oreja_b_sss_4 | cara 270 0 0.09 0 | x95=4
+oreja_b_sin_contraluz | cara 270 0 0.09 0 | z64=0
+oreja_b_contraluz_2 | cara 270 0 0.09 0 | z64=2
+oreja_b_original | cara 270 0 0.09 0 | bypass=1
+# nariz
+nariz_base | cara 30 0 0.07 -0.01 | 
+nariz_base_2 | cara 30 0 0.07 -0.01 | 
+nariz_sin_sss | cara 30 0 0.07 -0.01 | w95=0
+nariz_sss_2_5 | cara 30 0 0.07 -0.01 | x95=2.5
+nariz_sss_4 | cara 30 0 0.07 -0.01 | x95=4
+nariz_sin_contraluz | cara 30 0 0.07 -0.01 | z64=0
+nariz_contraluz_2 | cara 30 0 0.07 -0.01 | z64=2
+nariz_original | cara 30 0 0.07 -0.01 | bypass=1
+# mejilla
+mejilla_base | cara 50 0 0.09 -0.02 | 
+mejilla_base_2 | cara 50 0 0.09 -0.02 | 
+mejilla_sin_sss | cara 50 0 0.09 -0.02 | w95=0
+mejilla_sss_2_5 | cara 50 0 0.09 -0.02 | x95=2.5
+mejilla_sss_4 | cara 50 0 0.09 -0.02 | x95=4
+mejilla_sin_contraluz | cara 50 0 0.09 -0.02 | z64=0
+mejilla_contraluz_2 | cara 50 0 0.09 -0.02 | z64=2
+mejilla_original | cara 50 0 0.09 -0.02 | bypass=1
+# rebote de luz (SSGI) y estadio en los rayos: cuerpo y camara del juego. El SSGI junta varios cuadros
+cuadros | 60
+cuerpo_base | cara 30 5 1.0 -0.7 | 
+cuerpo_base_2 | cara 30 5 1.0 -0.7 | 
+cuerpo_ssgi | cara 30 5 1.0 -0.7 | x153=1
+cuerpo_sin_estadio | cara 30 5 1.0 -0.7 | x890=0
+cuerpo_ao_w48_apagada | cara 30 5 1.0 -0.7 | w48=0
+juego_base | | 
+juego_base_2 | | 
+juego_ssgi | | x153=1
+juego_sin_estadio | | x890=0
+# antialiasing (camara quieta): contorno de la cara y el pelo, y camara del juego (lineas, pasto, publico)
+aa_perfil_base | cara 60 0 0.13 0.03 | 
+aa_perfil_base_2 | cara 60 0 0.13 0.03 | 
+aa_perfil_taa_del_juego | cara 60 0 0.13 0.03 | w332=0
+aa_perfil_sin_bordes | cara 60 0 0.13 0.03 | y331=0
+aa_perfil_bordes_max | cara 60 0 0.13 0.03 | y331=1
+aa_perfil_piso_0 | cara 60 0 0.13 0.03 | x332=0
+aa_perfil_piso_0_15 | cara 60 0 0.13 0.03 | x332=0.15
+aa_perfil_sin_nitidez | cara 60 0 0.13 0.03 | w39=0
+aa_perfil_vista | cara 60 0 0.13 0.03 | w641=3
+aa_juego_taa_del_juego | | w332=0
+aa_juego_sin_bordes | | y331=0
+aa_juego_bordes_max | | y331=1
+aa_juego_sin_nitidez | | w39=0

@@ -1,0 +1,9 @@
+# (26/12) "retocar la imagen": cesped, sombras, botines y pelota al maximo. Cada paso suma al anterior (se cargan en vivo, sin guardar).
+# paso 1 sombras
+x21=150, y87=0.1, x87=1, z87=1, x894=1, x810=1, x538=1, x536=1, z536=1, x52=1, y52=0.6, x559=1, y559=1, w806=0, x881=0, y881=1, z881=3000, w808=8, w810=1.5
+# paso 2 botines y pelota
+x143=1, y143=0.6, w535=1, x535=1.3, y535=0.06, z535=1, x537=1, y537=420, z537=0.6, w537=1, x430=1.2, y430=1.2, z440=1, x557=1, w436=1, w439=1, x443=1, y443=1, x507=1
+# paso 3 cesped, primero Maxima
+x333=0, x61=3, x58=1.3, y410=1, z333=1, w885=2, x885=1, z410=1, w410=800, w441=14, z408=1.5, z432=1.5, z887=0.6, y403=1, y412=1.4, y513=1.4, z496=1, x513=1.2
+# paso 4 cesped, tope (solo si el paso 3 queda por debajo de 250 ms por cuadro y 7.7 GB de memoria de video)
+x61=4, x58=1.6, w410=500, w441=20, z408=2, z432=2, z887=0.8

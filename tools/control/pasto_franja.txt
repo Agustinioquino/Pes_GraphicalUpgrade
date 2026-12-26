@@ -1,0 +1,18 @@
+# Franja mas oscura detras de las hojas 3D y parche en la sombra (fotos 24/12 01:21). Repeticion EN PAUSA, camara cerca del pasto con el corte
+# de las hojas 3D a la vista y algo de sombra de un jugador; menu del mod cerrado; sin mover la camara. Una sola fila cambia por foto.
+# Se compara la franja detras del corte y el fondo contra "base" (base2 al final = cuanto cambia solo por el paso del tiempo).
+cuadros | 30
+base | | x313=0.6
+sombra_entre_hojas_0 | | x313=0
+contacto_hojas_0 | | y513=0
+hojas_3d_no | | z410=0
+raiz_por_tipo_0 | | z413=0
+hondura_0 | | x513=0
+sombra_por_hoja_0 | | z334=0
+entre_matas_0 | | z328=0
+luz_en_la_mata_1 | | y886=1
+relieve_0 | | x886=0
+oclusion_atlas_0 | | y106=0
+parche_x808_0 | | x808=0
+manojos_0 | | w886=0
+base2 | | x313=0.6

@@ -75,6 +75,7 @@ Texture2D<float4> PESFlatMap : register(t19);   // (27/10 n) pasto aplastado (pe
 Texture2D<float4> PESSunVisPrev : register(t48);   // (12/11 23:45) w447: copia de la DLL de RT2 de la pasada del sol del cuadro anterior (.w = visibilidad del sol; sin enlazar = 0 x 0)
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
+#define PES_SUNWORLD 1   // (09/12 wn91iz) w447 v2: sombra del sol en el mundo (b10, t37..t39)
 #include "pes_grass.hlsli"   // PES21 pasto v3 (19/10): patrones de corte, desgaste y zonas (compartido con las hojas)
 
 
@@ -89,6 +90,52 @@ float PESStripeST(float3 g, float3 r4) {
 float bh21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float bnoise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
   return lerp(lerp(bh21(i), bh21(i + float2(1,0)), f.x), lerp(bh21(i + float2(0,1)), bh21(i + 1), f.x), f.y); }
+// === PES21 (26/12 tc7k1c, Agustin: "en el cesped tambien cosas que ahora no estamos considerando") z444 LO QUE HAY ENTRE LAS HOJAS. Una cancha
+// profesional crece en arena y se corta casi todos los dias: abajo se ven granos de arena, pedacitos de hoja cortada que quedan tirados, vainas
+// secas y (cancha hibrida) fibras plasticas donde el pasto esta gastado. Todo fijo en el mundo (sin ruido por pixel ni reloj); cada pieza
+// nunca mide menos de un pixel: si es mas fina se apaga en proporcion (sin titileo) y todo se va solo de lejos
+float PESLitterSeg(float2 p, float cell, float dens, float2 lenR, float wid, float pxM, float seed, out float rnd) {
+  float best = 0.0; rnd = 0.0;
+  float2 q = p / cell - 0.5, c0 = floor(q);
+  [unroll] for (int i = 0; i < 4; i++) {
+    float2 c = c0 + float2(i & 1, i >> 1);
+    float h0 = PESGh21(c * 0.713 + seed);
+    if (h0 > dens) continue;
+    float h1 = PESGh21(c * 0.391 + seed + 7.1), h2 = PESGh21(c * 0.577 + seed + 3.7), h3 = PESGh21(c * 0.849 + seed + 11.3);
+    float2 d = p - (c + 0.5 + (float2(h1, h2) - 0.5) * 0.24) * cell;
+    float a = h3 * 6.2832; float2 ax = float2(cos(a), sin(a));
+    float hl = 0.5 * lerp(lenR.x, lenR.y, h2), hw = 0.5 * max(wid, 1.0 / pxM);
+    float2 l = float2(dot(d, ax), dot(d, float2(-ax.y, ax.x)));
+    l.y += (h1 - 0.5) * 0.35 * (l.x * l.x - hl * hl * 0.33) / hl;                       // apenas curvada
+    float aa = 0.6 / pxM;
+    float cov = saturate((hl - abs(l.x)) / aa + 0.5) * saturate((hw - abs(l.y)) / aa + 0.5) * min(wid * pxM, 1.0);
+    if (cov > best) { best = cov; rnd = h1; }
+  }
+  return best;
+}
+void PESLitter(inout float3 c, inout float spec, inout float rough, float2 w, float pxM, float2 wear, float k) {
+  float kFarL = smoothstep(180.0, 600.0, pxM);                                             // 600 px por metro = 1.7 mm por pixel
+  if (kFarL * k < 0.001) return;
+  k = saturate(0.6 * k) * kFarL;
+  float patchL = PESGnoise(w * 1.7 + 4.2) * 0.6 + PESGnoise(w * 7.3 + 1.1) * 0.4;       // se junta en manchones, no parejo
+  float l0 = max(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.02);
+  // arena: granos de 1 a 3 mm, mas donde el pasto esta gastado; mas clara que la tierra y sin color fuerte
+  float gr = PESGnoise(w * 420.0) * 0.6 + PESGnoise(w * 910.0 + 5.7) * 0.4;
+  gr = lerp(0.5, gr, saturate(pxM / 900.0));
+  float sand = saturate((patchL - 0.42) * 2.0 + 1.2 * wear.x + 1.5 * wear.y) * smoothstep(0.42, 0.72, gr);
+  c = lerp(c, float3(1.30, 1.12, 0.82) * l0 * (0.85 + 0.5 * gr), 0.55 * sand * k);
+  rough = lerp(rough, 0.95, 0.5 * sand * k);
+  float r;
+  // vainas y hojas secas, acostadas y opacas
+  float dry = PESLitterSeg(w, 0.026, 0.30 + 0.35 * patchL, float2(0.008, 0.019), 0.0016, pxM, 2.3, r);
+  c = lerp(c, l0 * lerp(float3(1.35, 1.08, 0.62), float3(0.95, 0.72, 0.42), r), 0.75 * dry * k); spec *= 1.0 - 0.5 * dry * k;
+  // recortes de la maquina: verdes palidos los frescos, pajizos los de ayer
+  float cut = PESLitterSeg(w + 0.37, 0.030, 0.12 + 0.55 * saturate((patchL - 0.35) * 2.0), float2(0.008, 0.021), 0.0022, pxM, 9.1, r);
+  c = lerp(c, l0 * lerp(float3(1.18, 1.45, 0.62), float3(1.55, 1.38, 0.70), r), 0.8 * cut * k);
+  // fibra plastica de la cancha hibrida: solo asoma donde el pasto esta gastado; verde parejo y con brillo
+  float fib = PESLitterSeg(w + 0.11, 0.020, 0.85 * saturate(wear.x * 1.5 + wear.y), float2(0.005, 0.011), 0.0010, pxM, 5.9, r);
+  c = lerp(c, l0 * float3(0.75, 1.35, 0.55), 0.7 * fib * k); spec = lerp(spec, max(spec, 0.35), fib * k); rough = lerp(rough, 0.45, fib * k);
+}
 void main(
   float4 v0 : SV_Position0,
   float4 v1 : TEXCOORD0,
@@ -176,14 +223,21 @@ void main(
   r0.x = exp2(r0.x);
   r1.y = exp2(r1.y);
   r1.zw = g_psMaterial.m_materials[2].xy * v1.xy;
-  r3.xyzw = g_tex_base.Sample(g_sampler_base_s, r1.zw).xyzw;
+  // (03/12, Agustin: "mejora la definicion de lejos") sesgo de mip negativo SOLO en el relieve / detalle del cesped que se repite (base,
+  // normal del juego y pes_turf_n), solo lejos (< 150 px/m; pleno < 50): de lejos esos mosaicos caian 1-2 mips de golpe y la cancha se veia
+  // lavada, como una nube. Con el anisotropico x16 ya forzado y el TAA del juego, -0.75 mip vuelve el grano sin titileo. De cerca igual
+  float pesMipB;
+  { float pesDm = max(length(g_psScene.m_eyepos.xyz - v9.xyz), 0.05), hhM = IniParams.Load(int2(63,0)).z;
+    float pxmM = abs(g_psScene.m_projection._m11) * (hhM > 1.0 ? hhM : 540.0) / pesDm;
+    pesMipB = -0.75 * smoothstep(150.0, 50.0, pxmM); }
+  r3.xyzw = g_tex_base.SampleBias(g_sampler_base_s, r1.zw, pesMipB).xyzw;
   float hK = pow(saturate(r3.w), 0.4545);
-  r4.xyz = g_tex_normal.Sample(g_sampler_normal_s, r1.zw).xyw;
+  r4.xyz = g_tex_normal.SampleBias(g_sampler_normal_s, r1.zw, pesMipB).xyw;
   { // PES21 pasto v3 (20/10): relieve propio del cesped (textures\pes_turf_n.dds en t17): matas vistas desde arriba, en vez del
     // mosaico de 512 px del juego. x110 fuerza (0 = el del juego), y110 repeticiones extra del mosaico
     float4 Q10 = IniParams.Load(int2(110,0));
     if (Q10.x > 0.001) {
-      float4 tn = PESTurfN.Sample(g_sampler_normal_s, r1.zw * max(Q10.y, 0.25));
+      float4 tn = PESTurfN.SampleBias(g_sampler_normal_s, r1.zw * max(Q10.y, 0.25), pesMipB);
       float3 nn = float3(tn.xy * 2.0 - 1.0, 1.0);
       float3 ng = float3(r4.xy * 2.0 - 1.0, 1.0);
       // r4.xyw del juego: x*z y y van a 2*v-1 mas abajo; se mezcla en ese mismo espacio
@@ -213,6 +267,26 @@ void main(
   r8.yz = saturate(r3.yz * g_psMaterial.m_materials[5].yz + g_psMaterial.m_materials[6].xy);
   r3.xyz = r8.xyz + -r7.xyz;
   r8.xyz = g_tex_mask.Sample(g_sampler_mask_s, v1.xy).xyz;
+  // (04/12, Agustin: "las lineas de la cancha no se perciben desde lejos, medio y lejos, deberian funcionar similar") de lejos la cal
+  // (12 cm) mide 1-3 px y el mip de la mascara la promedia con el pasto: la cobertura bajaba a 0.3-0.6 y la linea quedaba gris verdosa y
+  // cortada. Lejos (< 150 px/m, pleno < 50, la misma rampa que pesMipB) la linea toma la cobertura de los 4 vecinos a 0.6 px (no se
+  // corta) y se compensa lo que el mip le saco (x1.8 tope 1): blanca como de cerca. De cerca sin cambio
+  { float kFL = saturate(-pesMipB / 0.75);
+    if (kFL > 0.001) { float2 dLx = ddx(v1.xy), dLy = ddy(v1.xy), oL1 = 0.6 * (dLx + dLy), oL2 = 0.6 * (dLx - dLy);
+      float cLD = max(max(g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy + oL1, dLx, dLy).x, g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy - oL1, dLx, dLy).x),
+                      max(g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy + oL2, dLx, dLy).x, g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy - oL2, dLx, dLy).x));
+      r8.x = lerp(r8.x, saturate(max(r8.x, 0.85 * cLD) * 1.8), kFL); } }
+  // (04/12 b, Agustin: "las lineas de cal de cerca tambien solo se ven desde cierto angulo", "eso no deberia ser asi") con la camara baja la
+  // linea que cruza la vista (horizontal en pantalla) se aplasta en 1-3 px a lo largo de la profundidad y el mip de la mascara (que elige el
+  // nivel por el eje LARGO de la huella del pixel) la promediaba con el pasto: gris verdosa o cortada; la misma linea vista a lo largo (o de
+  // arriba) quedaba blanca. Ahora, cuando la huella es alargada (> 1.8:1, plena desde 3.5:1, a cualquier distancia), la cobertura se lee con
+  // el nivel del eje CORTO en 4 puntos a lo largo del eje largo y se toma el mayor: como un filtro anisotropico, la linea queda blanca desde
+  // cualquier angulo. Huella pareja (camara alta) sin cambio
+  { float2 aX = ddx(v1.xy), aY = ddy(v1.xy); float lX = dot(aX, aX), lY = dot(aY, aY);
+    float rA = sqrt(max(lX, lY) / max(min(lX, lY), 1e-16)), kA = smoothstep(1.8, 3.5, rA);
+    if (kA > 0.001) { float2 dMj = lX > lY ? aX : aY, gMn = (lX > lY ? aY : aX) * 1.2; float cA = 0.0;
+      [unroll] for (int qA = 0; qA < 4; qA++) cA = max(cA, g_tex_mask.SampleGrad(g_sampler_mask_s, v1.xy + dMj * (((float)qA + 0.5) * 0.25 - 0.5), gMn, gMn).x);
+      r8.x = lerp(r8.x, max(r8.x, cA), kA); } }
   r2.xy = max(r8.xy, r2.wy);
   r2.x *= PESLineWearK(v9.xz, pesLiveB);   // (12/11 20:30) z443 lineas gastadas: los tapones raspan la cal donde se juega mucho
   float pesLine = saturate(r2.x);   // (26/10) cobertura de las lineas pintadas (mascara + alfa de la difusa): el cesped lejano no las pisa
@@ -224,6 +298,12 @@ void main(
   r1.xyw = -r1.xyw * r2.yyy + float3(0.800000012,0.800000012,0.800000012);
   r1.xyw = saturate(r2.xxx * r1.xyw + r3.xyz);
   o0.xyz = r1.xyw;
+  float2 pesMow = float2(0.0, 0.0);   // (26/12 u0pb22) z57: franjas con el sol, igual que en las hojas (498b30 + 18afff); la cal no
+  if (IniParams.Load(int2(57,0)).z > 0.001) {
+    pesMow = PESMowSun(pesGrain, normalize(g_psScene.m_eyepos.xyz - v9.xyz), PESSunSky());
+    float pesMwV = PESSunVisWorld(v9.xyz);
+    o0.xyz = saturate(o0.xyz * lerp(PESMowTone(pesMow, pesMwV < 0.0 ? 1.0 : smoothstep(0.05, 0.95, pesMwV)), float3(1.0, 1.0, 1.0), pesLine));
+  }
   r3.xyzw = g_radiosityNormalTexture.Sample(g_samplerLinear_Clamp_s, v2.xy).xyzw;
   o0.w = r3.w;
   r3.xyz = r3.xyz * float3(2,2,2) + float3(-1,-1,-1);
@@ -425,9 +505,15 @@ void main(
         if (P329.w > 0.001 || P448f.x > 0.001) pesFl = PESFlatMap.Sample(g_samplerLinear_Clamp_s, v1.xy).xyz;
         if (P329.w > 0.001) { float2 f2 = pesFl.xy;
           float Bp = (P448f.z > 0.0) ? saturate((pesFl.z - 0.012) / 0.988) : 0.0; f2.x = max(f2.x, 0.55 * Bp);   // (13/11 tanda 2) z448: la pisada lenta (B) tambien
-          float tr = saturate(max(f2.y, 0.5 * f2.x) * 1.5) * clamp(P329.w, 0.0, 2.0);
+          float tr = saturate(max(0.35 * f2.y, 0.5 * f2.x) * 1.5) * clamp(P329.w, 0.0, 2.0);   // (28/11, Agustin: "de lejos alrededor de la pelota el pasto desaparece") el rastro de la pelota aclara el suelo un tercio de antes: dejaba una mancha palida
           o0.xyz = saturate(o0.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.08, 0.94), tr)); o2.y = saturate(o2.y + 0.08 * tr); } }
       { float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESGroundLook(cg, sp, rg, PESGround()); o0.xyz = cg; o2.y = sp; o2.x = rg; }   // suelo humedo / seco
+      { float2 wA = PESWaterAt(v9.xz); if (wA.x + wA.y > 0.001) { float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESWaterLook(cg, sp, rg, wA); o0.xyz = cg; o2.y = sp; o2.x = rg; } }   // (28/11 yo8viw) 547 charcos / 548 riego
+      { float k444 = clamp(IniParams.Load(int2(444,0)).z, 0.0, 2.0);   // (26/12) z444: arena, recortes, vainas secas y fibra entre las hojas; la cal no
+        [branch] if (k444 > 0.001 && natW) { float hh4 = IniParams.Load(int2(63,0)).z;
+          float px4 = abs(g_psScene.m_projection._m11) * (hh4 > 1.0 ? hh4 : 540.0) / max(length(g_psScene.m_eyepos.xyz - v9.xyz), 0.05);
+          float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESLitter(cg, sp, rg, wxz, px4, pesWearB, k444 * (1.0 - saturate(pesLine)));
+          o0.xyz = saturate(cg); o2.y = saturate(sp); o2.x = saturate(rg); } }
       if (Q7.w > 1.5 && Q7.w < 2.5) o0.xyz = float3(wr.x, wr.y, 0.0);   // depuracion: desgaste
     }
   }
@@ -439,7 +525,7 @@ void main(
     float3 cc = o0.xyz; float spc = o2.y, rgc = o2.x;
     // (12/11 23:45) w447: en la sombra del estadio o de los jugadores (RT2.w del cuadro anterior, PESSunVisGate) la copa sin lo que es solo del sol
     float pesSvC = 1.0;
-    if (IniParams.Load(int2(433,0)).y > 0.001 && PESNatOn()) pesSvC = PESSunVisGate(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, pxc);
+    if (IniParams.Load(int2(433,0)).y > 0.001 && PESNatOn()) pesSvC = PESSunVisGateW(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, pxc, v9.xyz);
     float3 cc0 = cc; float spc0 = spc, rgc0 = rgc;   // (13/11 tanda 2) z496: la base sin la copa debajo de las hojas 3D
     PESNatCanopy(cc, spc, rgc, pesEc / pesDc, pxc, pesSvC);
     // (13/11 tanda 2) z496 PROFUNDIDAD DE CERCA: donde la DLL dibuja hojas 3D (misma regla que grass.cpp: bladeNat + z410, desde w410 px/m) las
@@ -468,5 +554,8 @@ void main(
       if (kFar > 0.001) { float3 cg = o0.xyz; float sp = o2.y; PESFarTurf(cg, sp, pesV, v9.xz, pxm, kFar * saturate(Q61.y) * (1.0 - pesLine), Q61.z, Q61.w); o0.xyz = cg; o2.y = sp; }
     }
   }
+  { int d107 = (int)(IniParams.Load(int2(107,0)).w + 0.5);   // (23/12 noche) vistas del pasto 9 / 10 / 12: marron = suelo sin ninguna hoja encima
+    if (d107 == 9 || d107 == 10 || d107 == 12) o0.xyz = float3(0.16, 0.09, 0.05);
+    if (d107 == 13) o0.xyz = 0.35 + float3(0.35, 0.0, 0.0) * pesMow.x + float3(0.0, 0.0, 0.25) * pesMow.y; }   // (26/12) z57: rojo = franja que el sol aclara, azul = tono propio
   return;
 }

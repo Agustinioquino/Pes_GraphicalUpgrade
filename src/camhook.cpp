@@ -67,10 +67,35 @@ static bool SigAt(uintptr_t a, const unsigned char* sig, size_t n) { return Read
 
 static bool UseCuts() { return g_cfg.live[161][0] > 0.5f; }
 
+// (26/12 tc7k1c, Agustin: "al hacer zoom o mover la camara, algunas cosas se descargan, o se mueven") en las repeticiones el motor pasa de una
+// toma a otra SIN avisar corte (registro: 0 cortes en 42 mil cuadros), y el SSGI, el GTAO y el TAA mezclaban la toma anterior. Salto = la
+// camara no esta donde la llevaba su propia velocidad: mas de 3 m (y mas del doble de lo que venia andando), o la mirada gira mas de 20 grados
+// (y mas del doble de lo que venia girando), o el campo de vision cambia mas de 1.6 veces de un cuadro a otro. y161 = 1: solo los del motor
+static std::atomic<int> s_jumps{0}, s_jumpAA{0};
+static bool CamJump(const float pos[3], const float tgt[3], float fov, int f) {   // solo el hilo de la camara
+    static float p0[3], d0[3], v0[3], fv0 = 0, turn0 = 0; static int f0 = -1000000;
+    float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; const float L = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(L > 1e-4f) || !std::isfinite(L)) return false;
+    for (float& x : d) x /= L;
+    if (f == f0) return false;
+    bool jump = false; float v[3] = {}, turn = 0;
+    if (f - f0 <= 2) {
+        float e2 = 0, s2 = 0; for (int i = 0; i < 3; i++) { v[i] = (pos[i] - p0[i]) / (float)(f - f0); const float e = v[i] - v0[i]; e2 += e * e; s2 += v0[i] * v0[i]; }
+        turn = acosf((std::clamp)(d[0] * d0[0] + d[1] * d0[1] + d[2] * d0[2], -1.0f, 1.0f)) * 57.29578f / (float)(f - f0);
+        const float err = sqrtf(e2), sp = sqrtf(s2), r = fov > 1e-4f && fv0 > 1e-4f ? (std::max)(fov / fv0, fv0 / fov) : 1.0f;
+        jump = (err > 3.0f && err > 2.0f * sp) || (turn > 20.0f && turn > 2.0f * turn0) || r > 1.6f;
+    }
+    for (int i = 0; i < 3; i++) { p0[i] = pos[i]; d0[i] = d[i]; v0[i] = jump ? 0.0f : v[i]; }
+    fv0 = fov; turn0 = jump ? 0.0f : turn; f0 = f;
+    return jump;
+}
+
 static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
     const unsigned char* b = (const unsigned char*)param;
     if (b) {
-        FreeCamApply((unsigned char*)param);   // (31/10) camara libre: pisa posicion / objetivo / arriba / campo de vision si esta prendida
+        FreeCamApply((unsigned char*)param);
+        SuperShotCam((unsigned char*)param);   // (15/12 wa64mk) foto en 2K: giro de una fraccion de pixel por cuadro (supershot.cpp)
+        // (31/10) camara libre: pisa posicion / objetivo / arriba / campo de vision si esta prendida
         int f = PresentNo();
         bool cont = b[0x48] != 0, rs = (reset & 0xff) != 0;
         s_applies++;
@@ -78,7 +103,10 @@ static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
         float pos[3], tgt[3], up[3], nf[2]; int id;
         memcpy(pos, b, 12); memcpy(tgt, b + 0x0c, 12); memcpy(up, b + 0x18, 12); memcpy(nf, b + 0x24, 8); memcpy(&id, b + 0x88, 4);
         { std::lock_guard<std::mutex> lk(s_camMx); memcpy(s_pos, pos, 12); memcpy(s_tgt, tgt, 12); memcpy(s_up, up, 12); memcpy(s_nf, nf, 8); s_camId = id; s_camFrame = f; }
-        if (!cont || rs) {
+        float fov = 0; memcpy(&fov, b + 0x30, 4);
+        const bool jump = CamJump(pos, tgt, fov, f) && g_cfg.live[161][1] < 0.5f;
+        if (jump) { s_jumps++; if (UseCuts()) s_jumpAA = 1; }
+        if (!cont || rs || jump) {
             int last = s_cutFrame.exchange(f);
             int st = (f - last <= 1) ? s_streak.load() + (f != last ? 1 : 0) : 1;
             s_streak = st; if (st > s_maxStreak.load()) s_maxStreak = st;
@@ -87,7 +115,7 @@ static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
             s_cuts++; if (usable) s_usable++;
             unsigned w = s_ringW.load();
             CutRec& r = s_ring[w % 32];
-            r.frame = f; memcpy(r.pos, pos, 12); memcpy(r.tgt, tgt, 12); r.id = id; r.cont = cont; r.reset = rs; r.usable = usable;
+            r.frame = f; memcpy(r.pos, pos, 12); memcpy(r.tgt, tgt, 12); r.id = id; r.cont = cont; r.reset = rs || jump; r.usable = usable;
             s_ringW = w + 1;
             if (s_dumpLeft.load() > 0 && !s_dumpReady.load()) { memcpy(s_dump, b, sizeof s_dump); s_dumpLeft--; s_dumpReady = true; }
         }
@@ -106,20 +134,77 @@ static bool ReadView(void* view, unsigned* fl, int* w, int* h) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
-static std::atomic<int> s_aaW{0}, s_aaH{0};
+// (16/11, Agustin 06:44: rastros al mover con el mouse la camara del visor en Apariencia) mientras la camara a mano se mueve
+// (menumouse.cpp) se prende el bit 0x80 de la camara de la vista: el TAA del juego dibuja "Cancel Temporal Pass" y no mezcla
+// cuadros viejos. Quieta, vuelve el TAA normal
+static bool CancelView(void* view) {
+    __try {
+        if (!view) return false;
+        void* cam = *(void* volatile*)((char*)view + 0x4a0);
+        if (!cam) return false;
+        *(volatile unsigned*)((char*)cam + 0xf0) |= 0x80u;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// (13/12 hpl6ke) prueba tema_post 13/12: el TAA del juego corre (1.00 por cuadro) pero el PS que el mod reemplaza (1a7534929602c747) no se
+// vio dibujar en 30 min de partido ("sin dibujo del TAA"): todas las opciones del TAA salian "nada". Mientras corre el TAA del juego
+// (este gancho, en su hilo) hooks.cpp anota que PS dibuja; el resumen de 30 s dice cuales y cuantas veces
+static thread_local bool t_inEngineAA = false;
+bool InEngineAA() { return t_inEngineAA; }
+static std::atomic<unsigned long long> s_aaPsHash[6]; static std::atomic<int> s_aaPsN[6];
+void NoteEngineAAPs(unsigned long long h) {
+    for (int i = 0; i < 6; i++) {
+        unsigned long long cur = s_aaPsHash[i].load(std::memory_order_relaxed);
+        if (cur == h) { s_aaPsN[i].fetch_add(1, std::memory_order_relaxed); return; }
+        if (cur == 0) { unsigned long long z = 0; if (s_aaPsHash[i].compare_exchange_strong(z, h) || z == h) { s_aaPsN[i].fetch_add(1, std::memory_order_relaxed); return; } }
+    }
+}
+static std::string EngineAAPsSummary() {
+    std::string o; char b[64];
+    for (int i = 0; i < 6; i++) { unsigned long long h = s_aaPsHash[i].exchange(0); int n = s_aaPsN[i].exchange(0); if (!h) continue;
+        snprintf(b, sizeof b, "%s%016llx x%d%s", o.empty() ? "" : ", ", h, n, h == 0x1a7534929602c747ull ? " (el del mod)" : ""); o += b; }
+    return o.empty() ? std::string("ninguno") : o;
+}
+static std::atomic<int> s_aaW{0}, s_aaH{0}; static std::atomic<int> g_vcAaCancel{0}, g_vcAaFail{0};
+// (24/12 tc7k1c, Agustin: "dlaa puede ser?") el DLAA pide cuanto corre el juego la imagen en cada cuadro. Leido del exe: FUN_1416ab500
+// (GrPluginAntiAliasingPreprocess) usa Halton 2 y 3 con 8 pasos, (h - 0.5) x vista+0x6a0, y FUN_141689170 lo guarda en vista +0x58c /
+// +0x590. Solo se lee y se anota: los ultimos 8 cuadros y la fuerza, en el resumen de 30 s
+static std::mutex s_jitMx; static float s_jit[8][2] = {}; static float s_jitK = 0.0f; static unsigned s_jitN = 0;
+static bool ReadJitter(void* view, float j[2], float* k) {
+    __try {
+        if (!view) return false;
+        j[0] = *(volatile float*)((char*)view + 0x58c); j[1] = *(volatile float*)((char*)view + 0x590); *k = *(volatile float*)((char*)view + 0x6a0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static void NoteJitter(void* view) {
+    float j[2], k; if (!ReadJitter(view, j, &k)) return;
+    std::lock_guard<std::mutex> lk(s_jitMx); s_jit[s_jitN % 8][0] = j[0]; s_jit[s_jitN % 8][1] = j[1]; s_jitK = k; s_jitN++;
+}
+static std::string JitterSummary() {
+    std::lock_guard<std::mutex> lk(s_jitMx); if (s_jitN < 8) return "sin datos";
+    std::string o; char t[48];
+    for (unsigned i = 0; i < 8; i++) { const float* v = s_jit[(s_jitN + i) % 8]; snprintf(t, sizeof t, " (%.3f, %.3f)", v[0], v[1]); o += t; }
+    snprintf(t, sizeof t, " | fuerza %.3f", s_jitK); return o + t;
+}
 static uintptr_t __fastcall hk_AA(void* self, void* a2, void* a3, void* view) {
     unsigned fl = 0; int w = 0, h = 0;
     s_aaCalls++;
     if (!s_aaTid.load()) s_aaTid = GetCurrentThreadId();
+    if (s_jumpAA.exchange(0)) CancelView(view);   // (26/12) salto sin aviso del motor: el TAA del juego tampoco mezcla la toma anterior
+    if (MenuViewCamMoving()) { if (CancelView(view)) { g_vcAaCancel.fetch_add(1); static std::atomic<int> n{0}; if (n.fetch_add(1) < 3) Log("camara del motor: camara del visor movida con el mouse: el TAA del juego descarta la historia mientras se mueve"); } else g_vcAaFail.fetch_add(1); }
     if (ReadView(view, &fl, &w, &h)) {
-        s_aaW = w; s_aaH = h;
+        s_aaW = w; s_aaH = h; NoteJitter(view);
         if (fl & 0x80) {
             int f = PresentNo();
             s_aaResetFrame = f; s_aaResets++;
             unsigned k = s_aaRingW.fetch_add(1); s_aaRing[k % 16] = f;
         }
     }
-    return o_aa(self, a2, a3, view);
+    t_inEngineAA = true;
+    const uintptr_t r = o_aa(self, a2, a3, view);
+    t_inEngineAA = false;
+    return r;
 }
 
 static void Install() {
@@ -223,6 +308,10 @@ void CamHookPresent() {
         (s_applies.load() - s_ap0) / (float)fr, (s_aaCalls.load() - s_aac0) / (float)fr, s_aaW.load(), s_aaH.load(), s_camTid.load(), s_aaTid.load(),
         g_cutUse[0].load(), g_cutUse[1].load(), g_cutUse[2].load(), UseCuts() ? "" : " (x161 = 0: no se usan)",
         pos[0], pos[1], pos[2], tgt[0], tgt[1], tgt[2], have ? "" : " (sin datos)");
+    Log("camara del motor: %d saltos de toma sin aviso del motor desde que abrio el juego (y161 = 1 los ignora)", s_jumps.load());
+    Log("camara del motor (30 s): PS que dibujo el TAA del juego: %s", EngineAAPsSummary().c_str());
+    Log("camara del motor (30 s): corrimiento del TAA en los ultimos 8 cuadros:%s", JitterSummary().c_str());
+    { const int nc = g_vcAaCancel.exchange(0), nf = g_vcAaFail.exchange(0); if (nc || nf || MenuViewCamLive()) Log("camara del motor (30 s): camara a mano del visor: TAA cancelado %d veces mientras se movia (%d sin camara de vista)", nc, nf); }
     s_t = t; s_c0 = s_cuts.load(); s_a0 = s_aaResets.load(); s_ap0 = s_applies.load(); s_aac0 = s_aaCalls.load(); s_f0 = now; s_maxStreak = 0;
 }
 

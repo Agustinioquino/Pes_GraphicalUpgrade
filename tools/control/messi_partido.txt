@@ -1,0 +1,13 @@
+# Messi en un partido: abrir la repeticion con Messi en pantalla, ponerla en PAUSA y cerrar el menu del mod.
+# La luz, la hora, el clima y el estadio son los del partido. La primera foto es la camara del juego, sin tocar nada.
+cuadros | 45
+camara_del_juego | |
+frente | cara 0 0 0.16 0 |
+perfil | cara 90 0 0.16 0 |
+otro_perfil | cara -90 0 0.16 0 |
+nuca | cara 180 0 0.16 0 |
+tres_cuartos | cara 40 5 0.16 0 |
+pelo_cerca | cara 30 25 0.09 0.08 |
+piel_cerca | cara 25 0 0.07 0 |
+sin_pelo_propio | cara 30 25 0.09 0.08 | x802=0
+sin_sss | cara 25 0 0.07 0 | x95=0

@@ -1,0 +1,10 @@
+; Sol real por estadio (PES21 FX, fila 903). Una linea por estadio:
+;   carpeta = latitud ; longitud ; rumbo ; GMT ; nombre      (estadios del stadium-server de Sider)
+;   id = latitud ; longitud ; rumbo ; GMT ; nombre           (estadios propios del juego)
+; carpeta  = la que muestra PES21FX_match.ini en stadium_path, por ejemplo  Classic\Estadio Monumental  (mayusculas o minusculas da igual)
+; id       = numero del estadio en el juego. No sirve para los del stadium-server: ahi el numero es solo el lugar que ocupa y lo comparten muchos
+; latitud  = grados, sur negativo.  longitud = grados, oeste negativo
+; rumbo    = hacia donde mira la camara de TV: 0 norte, 90 este, 180 sur, 270 oeste. -1 = no se sabe (queda la orientacion que trae el estadio)
+; GMT      = hora legal del lugar en verano (Chile -3, Espana 2, Inglaterra 1, India 5.5)
+; Se vuelve a leer sola al guardarla, con el juego abierto. Estadio que no esta: queda el sol del juego.
+62 = -33.5065 ; -70.6058 ; -1 ; -3 ; Monumental David Arellano (Santiago de Chile)
