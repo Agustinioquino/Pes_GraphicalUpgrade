@@ -17,6 +17,10 @@ Límites:
    No correr ya la parte del ini de `INSTALAR_20261226.md`: sus valores y el preset ya están puestos. Los renglones nuevos del menú entran con el punto 0.
 4. `tools/control/INSTALAR_SOL_20261226.md`: solo si él escribe "instalá el sol". Va antes que 1 y 2 si el juego está cerrado.
 
+## Rayos livianos (x905): no instalar la DLL `dll_e7fa0ed_rayos_livianos`
+Esa rama lee `g_cfg.live[905]` con `kParamCount` en 904: lee fuera de la tabla y el ini ignora x905. Corregido en la rama principal (`kParamCount` 906). Compilar de nuevo desde ahí cuando toque.
+Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 906.
+
 ## Hecho
 - 26/12 17:50: tabla de sol real, 551 estadios por carpeta, en `B:\VisualPes21\estadios\estadios_sol_carpetas.txt`. Sin copiar al juego.
 - 26/12 08:57: camino B, f6894cd2, DLL D55DA1B4, ini 7F2497CE (copia `backup_f6894cd2`). Sin ver en el juego.
