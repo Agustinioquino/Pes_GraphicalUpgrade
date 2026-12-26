@@ -1933,7 +1933,24 @@ void main(
     float2 mdx = pesExtOrg + float2(rc.x * pesBMid.x + rc.y * pesBMid.z, -rc.y * pesBMid.x + rc.x * pesBMid.z);
     float sg = dot(float3(nmx.x, pesBNm.y, nmx.y), cb2[20].xyz - float3(mdx.x, pesBMid.y, mdx.y)) >= 0.0 ? 1.0 : -1.0;
     float kR = IniParams.Load(int2(413, 0)).y; kR = kR > 0.001 ? saturate(kR) : 0.65;
-    r0.xzw = normalize(lerp(r0.xzw, Nb * sg, kR));
+    // (26/12 tc7k1c, Agustin: "verifica el paso de la luz en el pasto mas cercano") w81 LUZ QUE CRUZA CADA HOJA (0 = como antes, 1 = natural).
+    // La cara que se ve de una hoja con el sol DETRAS quedaba sin sol: la normal mira a la camara y N.L daba casi 0, y la contraluz de la
+    // composicion (y57, z414) solo mira el angulo entre la camara y el sol, no el de la hoja. Una hoja de pasto deja pasar casi tanta luz como
+    // la que refleja: aca esa cara recibe el 75 % de lo que recibiria de frente (la sombra del sol sigue mandando) y sale mas verde amarilla
+    float3 pesNf = Nb * sg;
+    float pes81 = clamp(IniParams.Load(int2(81, 0)).w, 0.0, 2.0);
+    if (pes81 > 0.001 && IniParams.Load(int2(114, 0)).w > 0.5) {
+      float3 Sw81 = normalize(PESSunWorld());
+      float c81 = dot(pesNf, Sw81);                                        // < 0: el sol pega del otro lado de la hoja
+      if (c81 < 0.0) {
+        pesNf = normalize(lerp(pesNf, normalize(pesNf - Sw81 * (1.75 * c81)), saturate(pes81)));
+        float t81 = saturate((0.995 - o1.y) / 0.985);                      // 0 raiz, 1 punta
+        float g81 = saturate(-1.6 * c81) * smoothstep(0.10, 0.75, t81) * pes81 * (1.0 - pesPaint);
+        o3.xyz = saturate(o3.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.22, 0.66), saturate(0.6 * g81)));
+        o1.w = saturate(o1.w * (1.0 + 0.6 * g81));
+      }
+    }
+    r0.xzw = normalize(lerp(r0.xzw, pesNf, kR));
   }
   o4.x = dot(r0.xzw, cb2[8].xyz);
   o4.y = dot(r0.xzw, cb2[9].xyz);

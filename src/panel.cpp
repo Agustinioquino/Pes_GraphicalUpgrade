@@ -25,6 +25,8 @@
 //   POST /api/cara?yaw=&pitch=&half=&lift=   camara que sigue la cara: angulo en grados (0 = de frente), media altura visible y subir en metros; jugador=<nombre o numero> lo fija a ese
 //   POST /api/movimiento?partes=&jugador=&solo=1   (23/12) corre la prueba en movimiento: partes 1 recorrido + 2 por tema + 4 comparar; jugador = parte del nombre o
 //                                      id de la cara (va primero; con solo=1, solo ese); on=0 la corta.  GET /api/movimiento = como va
+//   POST /api/cuadro?ps=<hash>&vs=&min=&saltar=&nombre=   (25/12) graba UN dibujo de ese pixel shader (min = indices minimos, saltar = cuantos pasar antes) en
+//                                      PES21FX\capturas\cuadros\<nombre>.pesdraw para tools\pruebas\cuadro\redibujar.exe;  GET /api/cuadro = como va
 //   GET  /api/datos                    contadores acumulados (pelo, SSS, GTAO...), ms de la placa por efecto, VRAM, errores de compilacion
 //   GET  /api/archivo?ruta=cpk_dat/common/render/symbol/...   (23/12) una imagen de los simbolos del menu (escudo, miniface) leida por el
 //                                      lector del propio juego (archivojuego.cpp); /api/archivo_existe?ruta= solo pregunta si esta
@@ -298,6 +300,13 @@ static void Handle(SOCKET s) {
         s_datReq = 1; for (int i = 0; i < 300 && s_datReq.load(); i++) Sleep(10);
         if (s_datReq.exchange(0)) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
         std::string t; { std::lock_guard<std::mutex> lk(s_datMx); t = s_datTxt; } Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
+    }
+    if (path == "/api/cuadro") {   // (25/12 tc7k1c) graba un dibujo del juego para el entorno de pruebas (cuadro.cpp)
+        if (post) { const uint64_t ps = strtoull(QueryArg(query, "ps").c_str(), nullptr, 16), vs = strtoull(QueryArg(query, "vs").c_str(), nullptr, 16);
+            if (!ps) { Send(s, 400, "text/plain", "falta ps=<hash>", origin); return; }
+            if (!CuadroPedir(ps, vs, (UINT)QueryF(query, "min", 0), (int)QueryF(query, "saltar", 0), QueryArg(query, "nombre"), "nota=" + QueryArg(query, "nota"))) { Send(s, 409, "text/plain", "ya hay un pedido en curso", origin); return; }
+            for (int i = 0; i < 600 && g_cuadroWant.load(); i++) Sleep(10); }
+        Send(s, 200, "text/plain; charset=windows-1252", CuadroEstado(), origin); return;
     }
     if (path == "/api/inventario") {   // (24/12 tc7k1c) que modelos y que shaders dibujan ESTE cuadro (solo lectura): para saber quien dibuja una cara sin correr la prueba completa
         g_dbgInvReq.store(1); Sleep(900);

@@ -127,6 +127,12 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   } else
   wS *= lerp(1.0, lerp(0.9, 1.25, thinK), saturate(IniParams.Load(int2(100,0)).y));
   wS = max(wS, 0.05);
+  // (26/12 tc7k1c, Agustin: "el sss es lo que no me gusta", "tienen que ser mejoradas con cambios de shadder, asi como el sss de la piel") z81 PISO
+  // EN PIXELES. En camara de juego un pixel tapa 2 a 4 mm de piel y la capa mas ancha del perfil mide 2.7 mm: difundia menos de un pixel y no se
+  // veia (25/12: apagado, normal y maximo daban la misma foto). z81 = desvio minimo de esa capa en pixeles (0 = como antes, 2 = natural), con
+  // tope de 4 veces el ancho real. De cerca, donde el perfil real ya mide mas que el piso, no cambia nada
+  { float p81 = clamp(IniParams.Load(int2(81, 0)).z, 0.0, 4.0);
+    if (p81 > 0.001) wS = clamp(p81 / max(2.72213 * mmToPx, 1e-5), wS, 4.0 * wS); }
   // de muy cerca (camara libre con zoom) la lectura mas lejana (2.23 desvios de la capa de 2.7 mm) no pasa de 110 px: mas cerca que
   // eso se encoge todo junto, con la misma forma (cada lectura lejos de la anterior es lo caro)
   float capS = min(1.0, 110.0 / max(6.0684 * wS * mmToPx, 1e-4));

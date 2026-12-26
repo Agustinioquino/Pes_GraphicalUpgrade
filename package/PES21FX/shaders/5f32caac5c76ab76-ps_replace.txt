@@ -94,6 +94,35 @@ float3 PESSkyLView() {
   return L;
 }
 
+// ===== CAMARA AUTOMATICA (26/12 tc7k1c), w129 (0 = apagada, 1 = entera, 2 = entera + cuadritos con lo que mide). Agustin: "el color el lot , la exposicion y
+// demas deberia ser capaz de adaptarse a distintas situaciones ... tipos de estadio , geografia ... de donde viene la luz etc".
+// Es un medidor de luz INCIDENTE, como el que usa un camara: en vez de mirar que tan clara salio la imagen (cambia si entra mas pasto, cielo o publico) mide la
+// luz que LLEGA: la del sol de este estadio y hora (b13, con la exposicion que puso el motor), la altura del sol (fila 111), cuanto llena la sombra (125.y, medido)
+// y que parte de la cancha a la vista esta al sol (158.w). Con eso:
+//  - EXPOSICION: un blanco de 0.90 de cara al sol cae siempre en 1.0 antes de la curva. ITU-R BT.2408: el pasto queda entre 0.15 y 0.32 de ese blanco y la piel
+//    entre 0.2 y 0.54. Si la cancha a la vista esta casi toda a la sombra, abre (hasta ~1 EV). Con sol bajo compensa el 85 %: el atardecer sigue algo mas oscuro.
+//  - BLANCO: saca el 65 % del tinte de la luz (sol + cielo); queda un resto tibio al atardecer. La LUT del estadio va despues, encima.
+// Al cortar de toma no hay bombeo: la cuenta es de cada cuadro y el sol no depende del encuadre. z620 queda como compensacion a mano. De noche (sin sol) no actua.
+struct PESCam { float g; float3 wb; float k; float eKey; float3 ill; };
+PESCam PESCamAuto(float expoBase) {
+  PESCam c; c.g = 1.0; c.wb = 1.0; c.k = 0.0; c.eKey = 0.0; c.ill = 1.0;
+  const float on = IniParams.Load(int2(129,0)).w; if (on < 0.01) return c;
+  const float3 LW = float3(0.2126, 0.7152, 0.0722); const float3 L = max(pL_color.xyz, 0.0); const float lumL = dot(L, LW);
+  c.k = saturate(on) * smoothstep(300.0, 900.0, lumL); if (c.k < 0.001 || pS_exposure.z <= 0.0) { c.k = 0.0; return c; }
+  const float S = lumL * pS_exposure.z, sinA = clamp(IniParams.Load(int2(111,0)).y, 0.05, 1.0);
+  const float rat = IniParams.Load(int2(125,0)).y, lit = IniParams.Load(int2(158,0)).w;
+  const float A = S * clamp(sinA / (clamp(rat > 1.0 ? rat : 4.0, 1.8, 12.0) - 1.0), 0.05, 0.5);
+  c.eKey = S * 0.75 * (lit > 0.001 ? lerp(0.35, 1.0, smoothstep(0.08, 0.45, lit)) : 1.0) + A;
+  const float low = pow(clamp(lumL / 3500.0, 0.2, 1.0), 0.15);                  // sol bajo: no se compensa todo
+  const float want = low * exp2(IniParams.Load(int2(648,0)).z) / max(0.90 * c.eKey * expoBase, 1e-5);
+  c.g = exp2(clamp(log2(want), -3.0, 3.0) * c.k);
+  const float4 SK = IniParams.Load(int2(150,0)); const float3 sun = L / lumL;
+  float3 sky = SK.y > 0.01 ? sun * SK.xyz : float3(0.75, 1.0, 1.5); sky /= max(dot(sky, LW), 1e-3);
+  c.ill = (sun * (c.eKey - A) + sky * A) / max(c.eKey, 1e-5); c.ill /= max(dot(c.ill, LW), 1e-3);
+  c.wb = clamp(pow(max(c.ill, 0.05), -0.65 * c.k), 0.7, 1.5); c.wb /= max(dot(c.wb, LW), 1e-3);
+  return c;
+}
+
 // ===== COLOR NUEVO (24/12 tc7k1c), fila 896: x 1 = como antes, y = tono conservado (lo usa filmtone.cpp), z = caracter del estadio (0 = 1, negativo = nada),
 // w = cuanto queda del tono calido / frio de la fila 6 (0 = 0.4, negativo = nada). Con la curva del motor (fila 620) solamente.
 // la LUT del estadio entera (codificar, leer, decodificar): lo mismo que hace el juego abajo, para un color cualquiera de la escena
@@ -229,7 +258,8 @@ void main(
   }
   r0.xyz = (r2.xyz + r1.xyz * bloomInt) * exposure;
   float ecK = IniParams.Load(int2(128,0)).x; ecK = ecK > 0.05 ? ecK : 1.0; r0.xyz *= ecK;   // PES21 (20/10) exposicion estable entre camaras (la calcula la DLL con el medidor de luz)
-  float expoK = exposure * ecK;   // (21/10) factor de exposicion total del tonemap (para el cielo fisico)
+  const PESCam cam = PESCamAuto(exposure * ecK); r0.xyz *= cam.g;   // (26/12) camara automatica (w129)
+  float expoK = exposure * ecK * cam.g;   // (21/10) factor de exposicion total del tonemap (para el cielo fisico)
   // === PES21 v2: look moderno (x6 luces altas suaves, y6 tono partido, z6 claridad, w6 viñeta) ===
   float4 P6 = IniParams.Load(int2(6,0));
   float3 colS_g = max(pL_color.xyz, 0.0); colS_g = colS_g / max(dot(colS_g, float3(0.2126, 0.7152, 0.0722)), 1e-3);   // (20/10) color del sol normalizado (perspectiva aerea)
@@ -542,7 +572,7 @@ void main(
               rc += inImage.SampleLevel(g_samplerLinear_Clamp_s, hitUV - float2(px.x, 0), 0).xyz * 0.16;
               rc += inImage.SampleLevel(g_samplerLinear_Clamp_s, hitUV + float2(0, px.y), 0).xyz * 0.16;
               rc += inImage.SampleLevel(g_samplerLinear_Clamp_s, hitUV - float2(0, px.y), 0).xyz * 0.16;
-              rc *= exposure;
+              rc *= exposure * cam.g;
               // desvanecer en los bordes de la pantalla y con la distancia recorrida (el reflejo se funde con el pasto)
               float edge = smoothstep(0.0, 0.08, hitUV.x) * smoothstep(0.0, 0.08, 1.0 - hitUV.x) * smoothstep(0.0, 0.08, hitUV.y) * smoothstep(0.0, 0.08, 1.0 - hitUV.y);
               float k = saturate(F * 1.6) * wetR * edge * (1.0 - smoothstep(60.0, 140.0, travel));
@@ -583,6 +613,7 @@ void main(
     }
   }
   o0.w = r2.w;
+  r0.xyz *= cam.wb;   // (26/12) camara automatica: balance de blancos a la luz del estadio
   float3 pesHdrIn = r0.xyz;   // PES21 curva de tono (20/10): escena lineal (con cielo, sol y nubes) antes de la LUT del estadio
   r1.x = dot(float3(0.627403975,0.329281986,0.0433136001), r0.xyz);
   r1.y = dot(float3(0.0690969974,0.919539988,0.0113612004), r0.xyz);
@@ -732,6 +763,9 @@ void main(
         float satC = (mx - mn) / max(mx, 1e-3);
         float skin = saturate(1.0 - abs(c.r - c.b * 1.6 - 0.12) * 4.0) * step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.1, 0.35, satC) * (1.0 - smoothstep(0.55, 0.75, satC));
         float k = saturate(VB.x) * (1.0 - satC) * (1.0 - 0.8 * skin) * smoothstep(0.03, 0.12, l3);
+        // (26/12 tc7k1c, Agustin: "la ropa sigue siendo de otro color siento yo") lo blanco y lo gris no tienen color que avivar: aca se agrandaba el tinte de la luz
+        // en la camiseta blanca, la pelota y los carteles (hasta 1.35 veces). Entra recien en lo que tiene color propio
+        k *= smoothstep(0.10, 0.30, satC);
         c = saturate(lerp(l3.xxx, c, 1.0 + k * 0.9));
         // verde del pasto un poco mas vivo (y133): solo tonos verdes de saturacion media/baja
         float gK = saturate(VB.y) * saturate((c.g - max(c.r, c.b)) * 6.0) * (1.0 - satC * 0.6);
@@ -764,6 +798,10 @@ void main(
   r1.xyz = float3(0.25,0.25,0.25) * r0.xyz;
   r0.w = cmp(g_psObject.m_localParam[1].x == 0.000000);
   o0.xyz = r0.www ? r1.xyz : r0.xyz;
+  // (26/12) w129 = 2: cuadritos arriba a la izquierda con lo que midio la camara automatica: (log2(valor) + 12) / 24, en gris: luz que llega, ganancia; despues el tinte de la luz
+  if (IniParams.Load(int2(129,0)).w > 1.5 && v1.y > 60 && v1.y < 100 && v1.x > 20 && v1.x < 140) {
+    if (v1.x < 60) o0.xyz = saturate((log2(max(cam.eKey, 1e-6)) + 12.0) / 24.0); else if (v1.x < 100) o0.xyz = saturate((log2(max(cam.g, 1e-6)) + 12.0) / 24.0); else o0.xyz = saturate(cam.ill * 0.5);
+  }
   // ---- diagnostico: reloj del partido (w9 = 1): barra magenta = segundos, celeste = minutos ----
   {
     float4 P9 = IniParams.Load(int2(9,0));

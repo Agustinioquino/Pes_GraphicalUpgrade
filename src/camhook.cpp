@@ -67,6 +67,29 @@ static bool SigAt(uintptr_t a, const unsigned char* sig, size_t n) { return Read
 
 static bool UseCuts() { return g_cfg.live[161][0] > 0.5f; }
 
+// (26/12 tc7k1c, Agustin: "al hacer zoom o mover la camara, algunas cosas se descargan, o se mueven") en las repeticiones el motor pasa de una
+// toma a otra SIN avisar corte (registro: 0 cortes en 42 mil cuadros), y el SSGI, el GTAO y el TAA mezclaban la toma anterior. Salto = la
+// camara no esta donde la llevaba su propia velocidad: mas de 3 m (y mas del doble de lo que venia andando), o la mirada gira mas de 20 grados
+// (y mas del doble de lo que venia girando), o el campo de vision cambia mas de 1.6 veces de un cuadro a otro. y161 = 1: solo los del motor
+static std::atomic<int> s_jumps{0}, s_jumpAA{0};
+static bool CamJump(const float pos[3], const float tgt[3], float fov, int f) {   // solo el hilo de la camara
+    static float p0[3], d0[3], v0[3], fv0 = 0, turn0 = 0; static int f0 = -1000000;
+    float d[3] = { tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2] }; const float L = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(L > 1e-4f) || !std::isfinite(L)) return false;
+    for (float& x : d) x /= L;
+    if (f == f0) return false;
+    bool jump = false; float v[3] = {}, turn = 0;
+    if (f - f0 <= 2) {
+        float e2 = 0, s2 = 0; for (int i = 0; i < 3; i++) { v[i] = (pos[i] - p0[i]) / (float)(f - f0); const float e = v[i] - v0[i]; e2 += e * e; s2 += v0[i] * v0[i]; }
+        turn = acosf((std::clamp)(d[0] * d0[0] + d[1] * d0[1] + d[2] * d0[2], -1.0f, 1.0f)) * 57.29578f / (float)(f - f0);
+        const float err = sqrtf(e2), sp = sqrtf(s2), r = fov > 1e-4f && fv0 > 1e-4f ? (std::max)(fov / fv0, fv0 / fov) : 1.0f;
+        jump = (err > 3.0f && err > 2.0f * sp) || (turn > 20.0f && turn > 2.0f * turn0) || r > 1.6f;
+    }
+    for (int i = 0; i < 3; i++) { p0[i] = pos[i]; d0[i] = d[i]; v0[i] = jump ? 0.0f : v[i]; }
+    fv0 = fov; turn0 = jump ? 0.0f : turn; f0 = f;
+    return jump;
+}
+
 static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
     const unsigned char* b = (const unsigned char*)param;
     if (b) {
@@ -80,7 +103,10 @@ static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
         float pos[3], tgt[3], up[3], nf[2]; int id;
         memcpy(pos, b, 12); memcpy(tgt, b + 0x0c, 12); memcpy(up, b + 0x18, 12); memcpy(nf, b + 0x24, 8); memcpy(&id, b + 0x88, 4);
         { std::lock_guard<std::mutex> lk(s_camMx); memcpy(s_pos, pos, 12); memcpy(s_tgt, tgt, 12); memcpy(s_up, up, 12); memcpy(s_nf, nf, 8); s_camId = id; s_camFrame = f; }
-        if (!cont || rs) {
+        float fov = 0; memcpy(&fov, b + 0x30, 4);
+        const bool jump = CamJump(pos, tgt, fov, f) && g_cfg.live[161][1] < 0.5f;
+        if (jump) { s_jumps++; if (UseCuts()) s_jumpAA = 1; }
+        if (!cont || rs || jump) {
             int last = s_cutFrame.exchange(f);
             int st = (f - last <= 1) ? s_streak.load() + (f != last ? 1 : 0) : 1;
             s_streak = st; if (st > s_maxStreak.load()) s_maxStreak = st;
@@ -89,7 +115,7 @@ static uintptr_t __fastcall hk_Cam(void* param, uintptr_t reset) {
             s_cuts++; if (usable) s_usable++;
             unsigned w = s_ringW.load();
             CutRec& r = s_ring[w % 32];
-            r.frame = f; memcpy(r.pos, pos, 12); memcpy(r.tgt, tgt, 12); r.id = id; r.cont = cont; r.reset = rs; r.usable = usable;
+            r.frame = f; memcpy(r.pos, pos, 12); memcpy(r.tgt, tgt, 12); r.id = id; r.cont = cont; r.reset = rs || jump; r.usable = usable;
             s_ringW = w + 1;
             if (s_dumpLeft.load() > 0 && !s_dumpReady.load()) { memcpy(s_dump, b, sizeof s_dump); s_dumpLeft--; s_dumpReady = true; }
         }
@@ -165,6 +191,7 @@ static uintptr_t __fastcall hk_AA(void* self, void* a2, void* a3, void* view) {
     unsigned fl = 0; int w = 0, h = 0;
     s_aaCalls++;
     if (!s_aaTid.load()) s_aaTid = GetCurrentThreadId();
+    if (s_jumpAA.exchange(0)) CancelView(view);   // (26/12) salto sin aviso del motor: el TAA del juego tampoco mezcla la toma anterior
     if (MenuViewCamMoving()) { if (CancelView(view)) { g_vcAaCancel.fetch_add(1); static std::atomic<int> n{0}; if (n.fetch_add(1) < 3) Log("camara del motor: camara del visor movida con el mouse: el TAA del juego descarta la historia mientras se mueve"); } else g_vcAaFail.fetch_add(1); }
     if (ReadView(view, &fl, &w, &h)) {
         s_aaW = w; s_aaH = h; NoteJitter(view);
@@ -281,6 +308,7 @@ void CamHookPresent() {
         (s_applies.load() - s_ap0) / (float)fr, (s_aaCalls.load() - s_aac0) / (float)fr, s_aaW.load(), s_aaH.load(), s_camTid.load(), s_aaTid.load(),
         g_cutUse[0].load(), g_cutUse[1].load(), g_cutUse[2].load(), UseCuts() ? "" : " (x161 = 0: no se usan)",
         pos[0], pos[1], pos[2], tgt[0], tgt[1], tgt[2], have ? "" : " (sin datos)");
+    Log("camara del motor: %d saltos de toma sin aviso del motor desde que abrio el juego (y161 = 1 los ignora)", s_jumps.load());
     Log("camara del motor (30 s): PS que dibujo el TAA del juego: %s", EngineAAPsSummary().c_str());
     Log("camara del motor (30 s): corrimiento del TAA en los ultimos 8 cuadros:%s", JitterSummary().c_str());
     { const int nc = g_vcAaCancel.exchange(0), nf = g_vcAaFail.exchange(0); if (nc || nf || MenuViewCamLive()) Log("camara del motor (30 s): camara a mano del visor: TAA cancelado %d veces mientras se movia (%d sin camara de vista)", nc, nf); }

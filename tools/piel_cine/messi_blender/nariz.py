@@ -59,7 +59,7 @@ def relieve(V, F, N, fuerza=1.0):
     for s in (-1, 1):                                                                            # fosas mas hondas: desde abajo se veia el fondo enseguida
         c = np.array([s * 0.0110 + 0.0004, 1.6665, 0.1715])
         w = np.exp(-0.5 * (((P - c) / np.array([0.0030, 0.0036, 0.0055])) ** 2).sum(1)) * np.clip(-n[:, 1] / 0.4, 0, 1) * (1 - fuera)
-        P = P + w[:, None] * np.array([-s * 0.0004, 0.0042, -0.0012]) * fuerza
+        P = P + w[:, None] * np.array([-s * 0.0005, 0.0068, -0.0018]) * fuerza          # prueba 3: 7 mm (eran 4): "deberian ser agujeros de verdad"
     P = orj._alisar(P, e, caja * 0.5, 8)
     n = normal(P) * signo
     t = np.clip(caja[k] * 1.4, 0, 1)[:, None]
