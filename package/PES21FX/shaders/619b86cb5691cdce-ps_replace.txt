@@ -2202,6 +2202,16 @@ void main(
         }
       }
     }
+    // (26/12 tc7k1c) 857 z EL INTERIOR DE LA BOCA APOYADO EN LOS RAYOS (0 = como antes). Agustin 26/12: "en el interior de la boca apoyando la
+    // oclusion". Solo LUZ: ni el modelo ni las texturas. Los labios, los dientes y las mejillas de la malla real tapan el ambiente, tambien lo que la
+    // oclusion de pantalla (387) no ve porque queda fuera del cuadro. La mucosa es roja: a la sombra pierde menos rojo. Lo que ya bajo la hondura
+    // (pesMouthDeep) se descuenta, y nunca menos de 0.25. Sin rebote de sol: adentro no se suma luz
+    float zM = IniParams.Load(int2(857,0)).z;
+    [branch] if (cmpOn && mouthM && P8.x > 0.5 && I8.x > 0.001 && zM > 0.001 && zsk > 0.05 && zsk < 12.0) {
+      float4 rM = PESRtAmbAt(inDepth, g_psScene.m_projectionParam, (uint2)v0.xy); pesVRt = rM;
+      float3 vM = pow(max(1.0 - 0.9 * saturate(rM.w) * min(zM, 1.5), 0.02), float3(0.80, 1.00, 1.05));
+      pesRtV = lerp(1.0, clamp(vM / max(pesMouthDeep, 0.30), 0.25, 1.0), saturate((12.0 - zsk) / 4.0));
+    }
   }
   float pesEstRel = -1.0;   // (25/12) 901: cielo que se ve contra el centro de la cancha (890), -1 = sin dato
   float4 pesVEst = float4(0.0, 0.0, 0.0, -1.0);   // vistas z890: xy sol del estadio (rayos, juego), z cielo que se ve, w 1 = hay datos
