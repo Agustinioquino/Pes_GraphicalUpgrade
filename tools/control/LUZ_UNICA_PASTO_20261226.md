@@ -36,3 +36,13 @@ Dejar la mejor de C2 a C4 y seguir con la luz del pasto.
 - Pasto a la sombra: no tiene que cambiar.
 - ms por cuadro.
 Recortes en `B:\VisualPes21\imagen_maxima\fotos\recortes\luz_pasto`. Dejar puesta la mejor de L1 a L3. Decir con franqueza lo que no se note.
+
+
+## Si la imagen se rompe (pasto plano y amarillo, sin hojas 3D, pelota blanca, cuadro cerca de 40 ms)
+Pasó dos veces el 26/12. No cambiar nada en ese momento. En orden:
+1. Anotar la hora y copiar las últimas 400 líneas de `G\PES21FX\PES21FX.log`. Buscar "pasto", "sin", "recarga", "error", "medidor", "bypass".
+2. GET /api/datos y las filas vivas 104, 407, 410, 412, 63, 889 y 434, comparadas con los valores de antes.
+3. Foto y vista 615 x 9 (materiales).
+4. Esperar 60 s sin tocar nada y repetir 2 y 3.
+5. Revisar en el registro las dos roturas anteriores (tanda de sombras S2b a S4 y los efectos extra del pasto) por la hora de las fotos.
+Ninguna foto rota se usa para comparar: repetir ese par.
