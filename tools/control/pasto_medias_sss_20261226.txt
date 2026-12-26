@@ -10,3 +10,6 @@
 537 3 1
 # E SSS con ancho minimo en pantalla (pes_sss_real)
 81 2 2
+# G rebote por material y con el color de cada cosa (pes_ssgi_ps)
+153 0 1
+315 3 1

@@ -49,7 +49,7 @@ float3 DecN(float2 uv) {
 // prueba de visibilidad (2 puntos a lo largo del rayo: lo que tapa un jugador no le llega al de atras), sin cielo, y la cancha
 // (normal arriba, altura < 0.3 m) queda fuera si esta prendido "Rebote de luz del pasto" (w42), que ya la pone con el verde
 // medido del estadio y la sombra del sol del mundo (asi no se cuenta dos veces).
-//   315: x v2 on | y alcance lejano (x R, 0 = sin anillo lejano; 4) | z fuerza del anillo lejano (1) | w -
+//   315: x v2 on | y alcance lejano (x R, 0 = sin anillo lejano; 4) | z fuerza del anillo lejano (1) | w rebote por material (26/12)
 float2 UVofV(float3 P) {
   float2 sC = P.xy / (max(P.z, 1e-3) * c[21].xy) + c[28].xy;
   return float2(sC.x * 0.5 + 0.5, 0.5 - sC.y * 0.5);
@@ -84,7 +84,12 @@ float4 SampleV2(float2 uv, float2 uvS, float3 Pc, float3 Nc, float areaPx, bool 
   if (skipTurf) {
     float3 nW = ToWorldDir(Ns);
     float hW = c[20].y + ToWorldDir(Ps).y;
-    if (nW.y > 0.85 && hW < 0.3) return 0.0;                        // la cancha: la pone w42
+    if (nW.y > 0.85 && hW < 0.3) {                                  // la cancha: la pone w42
+      if (IniParams.Load(int2(315, 0)).w < 0.001) return 0.0;
+      float3 aL = inAlb.SampleLevel(sPoint, uvS, 0).xyz;            // (26/12) w315: menos la cal, que rebota blanco y w42 no la conoce
+      float mxL = max(aL.r, max(aL.g, aL.b)), mnL = min(aL.r, min(aL.g, aL.b));
+      if (mxL < 0.30 || mnL < 0.60 * mxL) return 0.0;
+    }
   }
   // visibilidad: dos puntos del segmento, proyectados; si la escena esta claramente delante, el rebote esta tapado
   [unroll] for (int k = 1; k <= 2; k++) {
@@ -100,6 +105,21 @@ float4 SampleV2(float2 uv, float2 uvS, float3 Pc, float3 Nc, float areaPx, bool 
   float area = areaPx * mpp * mpp / cosV;
   float ff = cosC * cosS * area / (3.14159265 * max(dist2, 0.04));
   float3 albS = inAlb.SampleLevel(sPoint, uvS, 0).xyz;
+  // (26/12 tc7k1c, Agustin: "no todas las superficies tienen el mismo rebote, ni todas las superficies rechazan o retienen la luz igual") w315
+  // REBOTE POR MATERIAL (0 = como antes, 1 = natural). Cuanto devuelve la tela, la piel o la cal ya sale de su color. Faltaba lo que no es
+  // color: el metal no difunde (devuelve su tono como reflejo, mas cuanto mas pulido), el cuero, la goma y la pelota suman un reflejo blanco
+  // que depende de lo liso, y el cesped retiene parte de la luz entre las hojas y suma el brillo blanco de la cera
+  float kMt = saturate(IniParams.Load(int2(315, 0)).w);
+  if (kMt > 0.001) {
+    uint tyS = (uint)(inNrm.SampleLevel(sPoint, uvS, 0).z * 1023.0 + 0.5) & 15u;
+    float3 rS = albS;
+    if (tyS == 1u) {
+      float4 gmS = inMat.SampleLevel(sPoint, uvS, 0);
+      float mtS = saturate(gmS.z), glS = 1.0 - saturate(gmS.x);
+      rS = albS * (1.0 - mtS) + lerp(float3(0.04, 0.04, 0.04), albS, mtS) * (0.3 + 0.7 * glS);
+    } else if (tyS == 3u) rS = albS * 0.80 + 0.02;
+    albS = lerp(albS, rS, kMt);
+  }
   float3 Ls = albS * inDif.SampleLevel(sPoint, uvS, 0).xyz;
   // (23/11 ru34vc i) 541 LOS CARTELES LED REBOTAN: un LED emite (la composicion le suma su luz propia, 141), pero esa luz no estaba en la
   // luz difusa que lee el rebote: el cartel no teñia a los jugadores ni al pasto de al lado. Aca se suma con la misma cuenta que la
