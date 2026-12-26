@@ -81,6 +81,8 @@ def main():
             print("  queda el suyo:", r)
         elif not re.search(r"\.(txt|hlsl|hlsli|ini)$", p):
             mal.append("%s: tipo de archivo que este instalador no lleva" % r)
+        elif re.search(r"_menu_(en|pt)\.ini$", p) and T.crc(T.leer(p)) not in versiones(ruta):
+            print("  queda como esta (no es una version de la rama):", r)   # solo textos en otro idioma: no vale frenar por eso
         elif T.crc(T.leer(p)) not in versiones(ruta):
             mal.append("%s vivo es %s: no es ninguna version de la rama" % (r, T.crc(T.leer(p))))
         elif T.leer(p) != b:
