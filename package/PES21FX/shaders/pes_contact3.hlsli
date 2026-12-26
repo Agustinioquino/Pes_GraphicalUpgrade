@@ -30,6 +30,13 @@ static float g_cs4Px = 0.0;    // largo del rayo en pantalla (px)   // (24/11 ru
 //  - pasos mas juntos cerca del punto (t^1.5) y al menos 20 pasos y 128 px
 //  - la penumbra crece con la distancia real al oclusor (en metros, no en fraccion del rayo)
 //  - en la piel, el borde de la sombra toma el tono rojizo de la luz que pasa por debajo de la piel (PESContactTint3, lo aplica quien llama)
+// (26/12 tc7k1c, Agustin: "revisa la sombra de contacto antes") z539 MARGENES SEGUN EL ZOOM. El arranque del rayo y lo que se le pide al que
+// tapa crecian con los METROS a la camara, sin mirar el lente: a 30 m el rayo de la piel arrancaba a 4 cm y mide 3 cm (nunca tapaba nada), y
+// el pie tenia que estar 6.5 cm delante del pasto. Las repeticiones usan mucho zoom (el pixel mide 2 a 4 mm igual que de cerca): el margen
+// sigue ahora lo que mide el pixel. Lente ancho (0.30 o mas): sin cambio. z539 = 0 como antes, 1 = segun el zoom
+float PESContactZoom() {
+  return lerp(1.0, clamp(abs(g_psScene.m_projectionParam.y) / 0.30, 0.15, 1.0), saturate(IniParams.Load(int2(539,0)).z));
+}
 float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, float skinTag, float jit, float4 CS, float4 C3)
 {
   float csK = max(CS.x, 0.0);
@@ -54,7 +61,8 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   float faceK = saturate(C9.x >= 0.0 ? C9.x : 0.4);
   float len = skinR ? min(lenM, 0.30) : min(lenM, 0.35);
   float3 Pv = float3((sC - cco) * pp.xy * zC, zC);
-  float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA);
+  float zoomK = PESContactZoom();   // (26/12) z539
+  float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA * zoomK);
   float3 P1 = P0 + Lc * len;
   float z0s = P0.z * zSgn, z1s = P1.z * zSgn;
   if (z1s < 0.05) { float k = (z0s - 0.05) / max(z0s - z1s, 1e-5); P1 = P0 + (P1 - P0) * saturate(k); }
@@ -76,10 +84,10 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     float zS = pp.z / (g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).x - pp.w);
     float zSa = abs(zS);
     float dz = (zR - zS) * zSgn;
-    float bias = 0.002 + 0.0006 * zSa;
+    float bias = 0.002 + 0.0006 * zSa * zoomK;
     // (08/12, Agustin: "en el rostro marcar mas las sombras, agregar definicion y detalle") en la piel basta con que el oclusor este 6 mm
     // mas cerca de la camara (antes 2 cm: la aleta de la nariz, el labio, el parpado y las arrugas hondas no llegaban a tapar)
-    if (dz <= bias || (zC - zS) * zSgn <= (skinR ? 0.006 + 0.0010 * zA : 0.02 + 0.0015 * zA)) continue;
+    if (dz <= bias || (zC - zS) * zSgn <= (skinR ? 0.006 + 0.0010 * zA * zoomK : lerp(0.008, 0.02, zoomK) + 0.0015 * zA * zoomK)) continue;
     // material del oclusor
     uint mtS = (uint)(g_NormalTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z * 1023 + 0.5) & 15;
     float tagS = g_SpecularTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z;
@@ -207,7 +215,8 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   float3 upC = normalize(PesLuzEje(g_psScene.m_view, 1));
   if (dot(upC, Lc) < 0.0) upC = -upC;                                   // como el resto: la luz siempre arriba
   float3 Pv = float3((sC - cco) * pp.xy * zC, zC);
-  float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA);
+  float zoomK = PESContactZoom();   // (26/12) z539
+  float3 P0 = Pv + Lc * (0.004 + 0.0012 * zA * zoomK);
   float3 P1 = P0 + Lc * len;
   // que el final del rayo no pase detras de la camara
   float z0s = P0.z * zSgn, z1s = P1.z * zSgn;
@@ -227,9 +236,9 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
     float zS = pp.z / (g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).x - pp.w);
     float zSa = abs(zS);
     float dz = (zR - zS) * zSgn;                   // > 0: el rayo paso por detras de lo que ve la camara
-    float bias = 0.002 + 0.0006 * zSa;
+    float bias = 0.002 + 0.0006 * zSa * zoomK;
     float thick = thBase + 0.004 * zSa;
-    if (dz > bias && dz < thick && (zC - zS) * zSgn > 0.02 + 0.0015 * zA) {
+    if (dz > bias && dz < thick && (zC - zS) * zSgn > lerp(0.008, 0.02, zoomK) + 0.0015 * zA * zoomK) {
       [branch] if (turfSkip) {                     // (como la v2) en la cancha las hojas no tapan la cancha
         uint mtS = (uint)(g_NormalTexture.SampleLevel(g_samplerPoint_Wrap_s, uv, 0).z * 1023 + 0.5) & 15;
         if (mtS == 3) {

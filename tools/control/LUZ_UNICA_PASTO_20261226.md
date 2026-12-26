@@ -3,7 +3,24 @@
 Pedido: que todo el pasto reaccione igual según el sol real y un poco la cámara; luz que cruza la hoja, sombras y brillo de algunas hebras.
 En vivo, misma repetición, sin guardar el ini, sin cámara libre, sin cerrar el juego.
 
-## Cargar
+## 0. Primero, la sombra de contacto (pedido de Agustin: "guarde algo en el ini, revisa la sombra de contacto antes")
+Agustin guardó el ini: anotar su CRC nuevo, copiarlo a un respaldo y partir de esos valores. No escribirlo.
+La que llega a la luz es la fila 52, en el pase del sol. La 387 w no llega: se deja como la tenga él.
+- `pes_contact3.hlsli`: CRC32 30FC4F25, 18997 bytes. Lo incluyen los 7 shaders del sol: pasar los 7 por fxc antes de copiar. Respaldar el vivo y sumarlo a `volver_atras.py`.
+- Anotar los valores vivos de 52, 526 y 539 y el lente (|proyección y|) y la distancia de la toma.
+
+Fotos en la misma toma, con recortes del pie contra el pasto, medias, borde del short, manos y pelota:
+1. C0: como está
+2. C1: 52 w 0 (sin contacto)
+3. C2: 52 w 1, 526 x 2, 539 z 0
+4. C3: 52 w 1, 526 x 2, 539 z 1
+5. C4: C3 con 539 x 0.7, 539 y 6
+6. Vistas 526 x 3 (cuánto oscurece) y 526 x 6 (magenta: el rayo mide menos de un pixel), con 539 z en 0 y en 1. Después volver 526 x a 2.
+
+Medir cuántos píxeles de jugador y de pasto cambian más de 2 % entre C1 y cada una. Buscar rayas sueltas, puntos y sombra despegada del pie.
+Dejar la mejor de C2 a C4 y seguir con la luz del pasto.
+
+## Cargar la luz del pasto
 - `619b86cb5691cdce-ps_replace.txt`: CRC32 E9ADB375, 284111 bytes. fxc primero; respaldar el vivo y sumarlo a `volver_atras.py`. Tarda unos 4,5 min.
 - Si ya está cargado (mismo CRC), no copiarlo de nuevo.
 
