@@ -1,0 +1,36 @@
+# Pasto con Agustin moviendo la camara (26/12). Correr con acompanar.py; las tres series se turnan, una por camara quieta.
+cuadros | 15
+serie | que_falla
+base | |
+quien_dibuja | | w107=9
+juego_original | | bypass=1
+sin_lo_de_hoy | | w444=0, z444=0, w81=0, z434=0, w434=0
+valores_del_paquete | | x433=1.6, z29=0.92, w414=1, y412=1, x412=0.45, w444=0, w81=0, z434=0, w434=0
+sin_pasto_completo | | w885=0
+alto_en_pantalla | | w107=10
+de_donde_rojo | | w107=11
+base2 | |
+serie | luz
+base | |
+# el 26/12 estaba en 0.65; el paquete trae 1.6 (la misma ganancia para base, tarjetas y hojas 3D)
+brillo_natural_1 | | x433=1
+brillo_natural_16 | | x433=1.6
+saturacion_paquete | | z29=0.92
+luz_unica_0 | | w444=0
+luz_unica_1 | | w444=1, w81=0, w413=0
+ruido_por_celda_0 | | y10=0
+sin_sombra_entre_hojas | | y106=0, y10=0, z413=0, x513=0, z328=0, z334=0
+luz_en_la_mata_1 | | y886=1
+sol_que_pinta_0 | | x414=0
+luz_en_la_mata_vista | | w107=12
+base2 | |
+serie | lejos_y_antialiasing
+base | |
+quien_dibuja | | w107=9
+manojos_0 | | w886=0
+relieve_0 | | x886=0
+sin_ancho_minimo | | y889=0, x325=0
+brillo_estable_2 | | x436=2
+sin_sombra_entre_hojas | | y106=0, y10=0, z413=0, x513=0, z328=0, z334=0
+contacto_0 | | w52=0
+base2 | |
