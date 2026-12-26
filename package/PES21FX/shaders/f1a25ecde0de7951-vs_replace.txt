@@ -80,6 +80,8 @@ cbuffer VSBones : register(b6)
 #define cmp -
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
+#include "pes_hairphys.hlsli"   // (28/11) fisica del pelo con resorte (t113)
+#include "pes_hairsim_vs.hlsli"   // (22/12) movimiento del pelo en vivo (t114, fila 806 z)
 
 
 void main(
@@ -95,6 +97,8 @@ void main(
   // (peso por mechon en el color del vertice: raiz quieta, puntas libres) y le inyecta viento propio.
   // x23/y23 direccion del viento en X/Z (igual que la ropa), z23/w23 tiempo actual/anterior (desde [Present]),
   // x24 fuerza, y24 = 1 en partido (0 en menus), z24 rafagas, w24 on/off, x25 velocidad del balanceo
+  // (15/12 q6o44g, Agustin 19:59 "problema con el pelo": hebras colgando lejos de la cabeza, barba y cejas caidas) las hebras del modelo (color de vertice B = numero de hebra 1..60) usan R para la luz (raiz a punta, pes_hairtan), no para el balanceo: el VS del juego hacia caer la punta hasta 7 cm (gravedad r7) y le sumaba viento y fisica. Para ellas el peso de movimiento vale 0, como en la v7 (R = 0)
+  float pesSwW = (v1.z > 0.002 && v1.z < 0.25) ? 0.0 : v1.x;
   float4 pesM6 = g_vsMaterial.m_materials[6];
   float4 pesM7 = g_vsMaterial.m_materials[7];
   { float4 HW = IniParams.Load(int2(23,0)); float4 HV = IniParams.Load(int2(24,0)); float4 HS = IniParams.Load(int2(25,0));
@@ -122,6 +126,9 @@ void main(
   uint4 bitmask, uiDest;
   float4 fDest;
 
+  // (22/12 q6o44g) movimiento del pelo en vivo: el corrimiento de este nodo se suma en reposo, antes de los huesos (pes_hairsim_vs.hlsli)
+  float4 pesP = v0, pesQ = v0; float3 pesN = 0.0, pesT = 0.0;
+  PesHairSimMove(PesHairSimId(v2, v3, v1), pesP.xyz, pesQ.xyz, pesN, pesT);
   r0.x = cmp(g_vsObject.m_useWeightCount.x != 0.000000);
   if (r0.x != 0) {
     r0.xyzw = (int4)v2.xyzw * int4(3,3,3,3);
@@ -137,13 +144,15 @@ void main(
     r1.xyzw = g_vsBone.m_boneMatrices[v2.w]._m00_m10_m20_m30 * v3.wwww + r1.xyzw;
     r2.xyzw = g_vsBone.m_boneMatrices[v2.w]._m01_m11_m21_m31 * v3.wwww + r2.xyzw;
     r0.xyzw = g_vsBone.m_boneMatrices[v2.w]._m02_m12_m22_m32 * v3.wwww + r3.xyzw;
-    r1.x = dot(v0.xyzw, r1.xyzw);
-    r1.y = dot(v0.xyzw, r2.xyzw);
-    r1.z = dot(v0.xyzw, r0.xyzw);
+    r1.x = dot(pesP.xyzw, r1.xyzw);
+    r1.y = dot(pesP.xyzw, r2.xyzw);
+    r1.z = dot(pesP.xyzw, r0.xyzw);
   } else {
-    r1.xyz = v0.xyz;
+    r1.xyz = pesP.xyz;
   }
-  r0.x = saturate(v1.x);
+  // (28/11) fisica del pelo: el MISMO corrimiento que el G-buffer (antes esta pasada dibujaba el pelo sin la reaccion)
+  { float3 hp = r1.xyz; PesHairPhysApplyCur(v0.xyz, pesSwW, hp); r1.xyz = hp; }
+  r0.x = saturate(pesSwW);
   r1.w = v0.w;
   r2.x = dot(r1.xyzw, g_vsObject.m_world._m00_m10_m20_m30);
   r2.y = dot(r1.xyzw, g_vsObject.m_world._m01_m11_m21_m31);

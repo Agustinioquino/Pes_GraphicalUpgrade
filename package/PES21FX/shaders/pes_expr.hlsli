@@ -368,6 +368,9 @@ float2 PesGazeTarget(float n, float seed)
   float back = step(0.67, frac(h.x * 7.1 + h.y * 3.3));
   return lerp(g, g * 0.2, back);
 }
+// (23/12, Agustin: "aunque este apagado puede ser por eso?") la mirada viva es de la tarjeta Expresiones mas marcadas (x340): apagada la
+// tarjeta, el ojo queda como el del juego. Antes seguia moviendolo
+float PesGazeAmp() { return IniParams.Load(int2(340, 0)).x > 0.5 ? IniParams.Load(int2(347, 0)).w : 0.0; }
 float2 PesGaze(float t, float seed, float amp)
 {
   // (03/11, Agustin: "un slider para poder mover los ojos en circulos") 354.x vueltas por segundo (0 = apagado), 354.y radio en
@@ -393,14 +396,27 @@ float2 PesGaze(float t, float seed, float amp)
               sin(tt * 0.51 + seed * 2.0) * 0.0015 + sin(tt * 1.13 + seed * 0.7) * 0.0008);
   return g * amp;
 }
-// semilla por jugador: la misma cuenta que el parpadeo (tabla de tonos de piel por la posicion del hueso 0 en el mundo)
+// semilla por jugador, la misma para la mirada y el parpadeo. (23/12) filas 861 / 862..877 de la DLL: posicion (x, z) y semilla fija del
+// jugador. Antes era el lugar en la tabla de tonos, que cambia cuando los jugadores se mueven: el ojo saltaba
+float PesSeedAt(float3 wp)
+{
+  float4 H = IniParams.Load(int2(861, 0));
+  float seed = 0.37, bd = H.z * H.z;
+  int n = H.y > 0.5 ? min((int)(H.x + 0.5), 16) : 0;
+  [loop] for (int i = 0; i < n; i++) {
+    float4 R = IniParams.Load(int2(862 + i, 0));
+    float2 d = wp.xz - R.xy;
+    float d2 = dot(d, d);
+    if (d2 < bd) { bd = d2; seed = R.z; }
+  }
+  return seed;
+}
 float PesExprSeed()
 {
   bool sk = g_vsObject.m_useWeightCount.x != 0;
   float3 b0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
   float3 b0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
-  int se = PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
-  return se >= 0 ? (float)se * 0.6180339 : 0.37;
+  return PesSeedAt(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
 }
 // giro de la mirada aplicado a un punto respecto del centro del ojo: g.x gira alrededor del eje y (mirar a los lados; +x = a la
 // izquierda del jugador = a su derecha en pantalla), g.y alrededor del eje x (+ = arriba)
@@ -414,7 +430,7 @@ float3 PesGazeRot(float3 q, float2 g)
 // el de la DLL si lo tiene (g_pesExprEye), si no (+-0.0295, 1.6968, 0.138) como el parpadeo.
 float3 PesGazeEye(float3 rest, float3 center, float t, float seed)
 {
-  float amp = IniParams.Load(int2(347, 0)).w;
+  float amp = PesGazeAmp();
   if (amp <= 0.0 && IniParams.Load(int2(354, 0)).x <= 0.0) return rest;
   float2 g = PesGaze(t, seed, amp);
   return center + PesGazeRot(rest - center, g);
@@ -501,8 +517,7 @@ void PesBlinkApply(float4 p, float3 rest, uint4 I, float4 W, float3 n,
   bool sk = g_vsObject.m_useWeightCount.x != 0;
   float3 b0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
   float3 b0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
-  int se = PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
-  float seed = se >= 0 ? (float)se * 0.6180339 : 0.37;
+  float seed = PesSeedAt(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, b0, b0b, sk));
   float t = IniParams.Load(int2(157, 0)).x;
   float b = amt > 0.0 ? PesBlinkCurve(t, seed) * saturate(amt) : 0.0;
   float bp = amtP > 0.0 ? PesBlinkCurve(t - 1.0 / 60.0, seed) * saturate(amtP) : 0.0;   // cuadro anterior (vectores de movimiento)
@@ -514,7 +529,7 @@ void PesBlinkApply(float4 p, float3 rest, uint4 I, float4 W, float3 n,
   // con la correccion de la mirada del juego. Vuelven a seguir la mirada DEL MOD aca, en el VS: es lo ultimo antes de dibujar y el
   // juego no lo pisa (la mirada del juego ya viene en los huesos de los parpados). La paleta por malla ya coincide en todas las
   // mallas de la cara (registro "parpados por malla", fd86e36). Solo el de arriba; el de abajo sigue quieto (ranuras azules)
-  float gz = IniParams.Load(int2(347, 0)).w;
+  float gz = PesGazeAmp();
   float gy = 0.0, gyp = 0.0;
   if (gz > 0.0 || IniParams.Load(int2(354, 0)).x > 0.0) { gy = PesGaze(t, seed, gz).y; gyp = PesGaze(t - 1.0 / 60.0, seed, gz).y; }
   if (b <= 0.0 && bp <= 0.0 && abs(gy) < 0.0005 && abs(gyp) < 0.0005 && !ges) return;

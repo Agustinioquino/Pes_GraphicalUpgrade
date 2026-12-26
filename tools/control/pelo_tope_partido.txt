@@ -1,0 +1,9 @@
+# Pelo de Messi en el partido con el tope nuevo (w805) contra "Prendida". Repeticion en PAUSA, menu del mod cerrado.
+cuadros | 45
+siempre | cara 25 0 0.08 0 |
+prendida | | x802=1
+fisica_tope125 | | x802=2
+fisica_tope100 | | x802=2 w805=1
+fisica_tope150 | | x802=2 w805=1.5
+fisica_sin_tope | | x802=2 w805=-1
+prendida_2 | | x802=1

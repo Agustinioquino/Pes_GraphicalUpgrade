@@ -36,6 +36,7 @@
 
 Texture1D<float4> IniParams : register(t120);
 #include "pes_face_tess_player.hlsli"   // (04/11 m) multiplicadores por jugador (b10)
+#include "pes_neck_ring.hlsli"   // (14/12 azl302) ultimo anillo del cuello: la union soldada con el torso
 #if PES_TESS_BODY
 #include "pes_limb_relief.hlsli"   // (08/11) relieve de manos, brazos y piernas (w376): alturas en 3D sobre el reposo
 // (08/11 n, Agustin: "agrega opciones de teselacion para las manos ... por partes tambien ... en especial en los dedos") opciones POR
@@ -207,9 +208,10 @@ PesTessConst PesTessPatch(InputPatch<PesTessVS, 3> p)
   float4 gO0 = PesBodyPartOpt(gP.x), gO1 = PesBodyPartOpt(gP.y), gO2 = PesBodyPartOpt(gP.z);
   if (!bGeo && bOpt.x < 0.5) ok = false;   // (08/11 n) esta parte apagada (417 / 419 / 420 .x = 0)
 #endif
-  // (04/11 f) los tres puntos por debajo del collar del torso (reposo y < 1.53): nada que dividir (el DS apaga todo ahi)
+  // (04/11 f) los tres puntos por debajo del collar del torso: nada que dividir (el DS apaga todo ahi). (14/12 azl302) la union es el
+  // ULTIMO anillo del cuello de la cara (antes reposo y < 1.53): el cuello que antes tapaba el torso ahora se ve y se tesela
 #if !PES_TESS_BODY
-  if (max(p[0].pR.y, max(p[1].pR.y, p[2].pR.y)) < 1.53) ok = false;
+  if (max(PesNeckRingH(p[0].pR.xyz), max(PesNeckRingH(p[1].pR.xyz), PesNeckRingH(p[2].pR.xyz))) < 0.002) ok = false;
 #endif
   if (ok) {
     float2 s0 = p[0].o0.xy / p[0].o0.w * 0.5 * g_pesTessVp.xy;
@@ -228,9 +230,24 @@ PesTessConst PesTessPatch(InputPatch<PesTessVS, 3> p)
 #endif
     float3 mul3 = lerp(float3(1.0, 1.0, 1.0), float3(em, em, em), float3(max(ek.y, ek.z), max(ek.z, ek.x), max(ek.x, ek.y)));
     // arista k = la opuesta al vertice k (convencion de D3D: e[0] entre los puntos 1 y 2)
-    f[0] = clamp(length(s1 - s2) / px * mul3.x, 1.0, min(16.0, fmax * mul3.x));
-    f[1] = clamp(length(s2 - s0) / px * mul3.y, 1.0, min(16.0, fmax * mul3.y));
-    f[2] = clamp(length(s0 - s1) / px * mul3.z, 1.0, min(16.0, fmax * mul3.z));
+    // (14/11 0kygek, Agustin: "las deformaciones de musculo al estar muy cerca a veces se rompen o vibran, asi como las expresiones")
+    // largo de cada arista en pixeles desde la VISTA (pV, metros, sin el temblor de subpixel del antialiasing temporal que trae o0) y la
+    // escala de la proyeccion (P11 de b2): el factor ya no cambia un poco en cada cuadro con la camara quieta, asi los puntos nuevos del
+    // fractional_odd no se deslizan ida y vuelta sobre el relieve (eso hacia vibrar musculo, arrugas y relieve de cerca). Por arista con
+    // sus dos extremos (el mismo valor en los dos triangulos: sin grietas). De perfil la arista cuenta entera (algo mas de detalle en la
+    // silueta, antes se achicaba). Sin b2 (P11 = 0): como antes, desde o0
+    float3 lpx;
+    { const float p11v = abs(hsCb2[5].y);
+      if (p11v > 0.1) {
+        const float kpx = 0.5 * p11v * g_pesTessVp.y;
+        const float3 dv = float3(length(p[0].pV.xyz), length(p[1].pV.xyz), length(p[2].pV.xyz));
+        lpx = float3(length(p[1].pV.xyz - p[2].pV.xyz) / max(0.5 * (dv.y + dv.z), 0.05),
+                     length(p[2].pV.xyz - p[0].pV.xyz) / max(0.5 * (dv.z + dv.x), 0.05),
+                     length(p[0].pV.xyz - p[1].pV.xyz) / max(0.5 * (dv.x + dv.y), 0.05)) * kpx;
+      } else lpx = float3(length(s1 - s2), length(s2 - s0), length(s0 - s1)); }
+    f[0] = clamp(lpx.x / px * mul3.x, 1.0, min(16.0, fmax * mul3.x));
+    f[1] = clamp(lpx.y / px * mul3.y, 1.0, min(16.0, fmax * mul3.y));
+    f[2] = clamp(lpx.z / px * mul3.z, 1.0, min(16.0, fmax * mul3.z));
 #if PES_TESS_BODY
     // (08/11, Agustin: "teselacion a los brazos y manos, piernas") con el relieve del cuerpo (w376) prendido, de cerca (< 1.2..2.2 m)
     // cada arista de mano / brazo / pierna se parte hasta tener ~1.8 mm en el mundo: el detalle (tendones de 1.3 mm, surcos de 3-5 mm)
@@ -251,7 +268,7 @@ PesTessConst PesTessPatch(InputPatch<PesTessVS, 3> p)
           nk = float3(max(gk.y, gk.z), max(gk.z, gk.x), max(gk.x, gk.y));
         }
         float3 lw = float3(length(p[1].pV.xyz - p[2].pV.xyz), length(p[2].pV.xyz - p[0].pV.xyz), length(p[0].pV.xyz - p[1].pV.xyz));
-        float3 ls = float3(length(s1 - s2), length(s2 - s0), length(s0 - s1));
+        float3 ls = lpx;   // (14/11 0kygek) el largo en pantalla sin el temblor del antialiasing (ver arriba)
         float3 fr = clamp(min(lw / 0.0018, ls / 1.5), 1.0, fmax);
         f[0] = max(f[0], lerp(1.0, fr.x, nk.x));
         f[1] = max(f[1], lerp(1.0, fr.y, nk.y));
@@ -555,11 +572,14 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
   // base del menton en 1.58) el corrimiento, el relieve y la inclinacion de la normal se apagan en rampa; el torso no se tesela.
 #if !PES_TESS_BODY
   { float nh = clamp(IniParams.Load(int2(360, 0)).z, 0.0, 15.0) * 0.01;
-    seam *= smoothstep(1.53, 1.53 + max(nh, 0.01), PES_LERP3(pR).y); }
+    seam *= smoothstep(0.0, max(nh, 0.01), PesNeckRingH(PES_LERP3(pR).xyz)); }   // (14/12 azl302) desde el ultimo anillo del cuello (antes y 1.53)
 #else
   // (04/11 g) cuerpo: hombros, cuello y escote (reposo y > 1.40..1.47) quedan como el juego: ahi el torso se mete bajo la camiseta
   // y bajo el cuello de la cara (z352 / x351), un redondeo hacia afuera los haria asomar
   seam *= 1.0 - smoothstep(1.40, 1.47, PES_LERP3(pR).y);
+  // (14/12 azl302) el torso esta soldado al ultimo anillo del cuello de la cara, que baja en V hasta 1.385: el borde queda quieto
+  // (recto, igual que el lado de la cara) y el redondeo entra en 6 cm
+  seam *= smoothstep(0.005, 0.06, PesNeckRingDist(PES_LERP3(pR).xyz));
 #endif
   float dist = length(pl) * k.zs;   // (08/11 i) distancia corregida por el zoom (HS)
   float fade = 1.0 - smoothstep(U.x - max(U.y, 0.01), U.x, dist);
@@ -601,7 +621,7 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
       else if (q > 527.5 && q < 599.5) {   // tension por grupo en o1.y = 2 + (cuadriceps + 8 isquios + 64 gemelo) / 1024
         float na = round((p[0].o1.y - 2.0) * 1024.0);
         float3 act = (p[0].o1.y > 1.99 && p[0].o1.y < 2.6) ? float3(fmod(na, 8.0), fmod(floor(na / 8.0), 8.0), floor(na / 64.0)) / 7.0 : float3(0.3, 0.3, 0.3);
-        hh = PesLegH(pm, fmod(q - 528.0, 8.0) / 7.0, saturate(act), crz);
+        hh = PesLegH(pm, (fmod(q - 528.0, 8.0) + saturate(((c0z - 7.0) * 1200.0 - q) / 0.45)) / 7.0, saturate(act), crz);   // (20/12 b) rodilla sin escalones (arrugas v2)
         hb = 0.0006 * PesLegFade(pm);
       }
       float dGr = IniParams.Load(int2(172, 0)).x; dGr = dGr > 0.01 ? clamp(dGr, 0.0, 3.0) : 1.0;
@@ -615,6 +635,14 @@ PesTessVS main(PesTessConst k, float3 b : SV_DomainLocation, const OutputPatch<P
       d += Nr * (hm * min(seam, seamR) * fade);
       { float dn = dot(d, Nr); if (dn < 0.0) d -= Nr * dn; }   // el redondeo tampoco mete nada hacia adentro
     }
+  }
+#endif
+#if PES_TESS_BODY
+  {   // (21/12 tc7k1c, Agustin: "la pierna atravesando las medias") debajo de la media (el VS manda x = definicion - 3 x debajo,
+      // pes_limbs.hlsli PesLegUnderSock) la pierna no se redondea ni sube con el relieve: la media no se tesela y quedaba adentro
+    float c0z = p[0].o1.z;
+    if (c0z > 6.5 && c0z < 7.5) { float q = round((c0z - 7.0) * 1200.0);
+      if (q > 527.5 && q < 599.5) { float uS = saturate(-dot(b, float3(p[0].o1.x, p[1].o1.x, p[2].o1.x)) / 3.0); d *= 1.0 - smoothstep(0.0, 0.5, uS); } }
   }
 #endif
   // (04/11 c) relieve desde la quinta textura (fila 359): por la normal interpolada, mm

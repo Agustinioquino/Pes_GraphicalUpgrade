@@ -70,6 +70,7 @@ Texture2D<float4> g_WorldShadowMask : register(t13);
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float> pesMouthMask : register(t43);   // (04/11 boca) mascara del interior de la boca (mouthmask.cpp): 1 = boca
 Texture2D<float4> StereoParams : register(t125);
+#include "pes_luzeje.hlsli"
 #include "pes_common.hlsli"   // curva del dia, atmosfera
 
 // === PES21 SOL (25/10): el mismo color del sol que las variantes reemplazadas ===
@@ -78,7 +79,7 @@ float3 PESSunColor() {
   float4 S = IniParams.Load(int2(4,0));      // z4 = realismo del sol (0 = original), w4 = intensidad
   bool sunReal = S.z > 0;
   float3 L = normalize(g_psLight.m_lightDir0.xyz);
-  float elev = saturate(abs(dot(L, float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12))));
+  float elev = saturate(abs(dot(L, PesLuzEje(g_psScene.m_view, 1))));
   float low = 1 - smoothstep(0.10, 0.60, elev);
   float3 tint = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), low);
   const float3 LW = float3(0.2126, 0.7152, 0.0722);
@@ -304,9 +305,9 @@ void main(
     // afuera (jugadores lejanos, sin atlas): grosor estimado por la forma (curvatura + mapa de SSS)
     float skIn = 0.0; float skThk = PESSkinThickAtlas(skPv, g_samplerPoint_Clamp_s, skIn);
     float4 skP64 = IniParams.Load(int2(64, 0));
-    if (skP64.x > 0.5 && skP64.z > 0.0) {
-      skTrD = max(skTrD, PesSkTransThick(PesSkThickCurv(r4.y, skCurvT), skN, skL, skNL, r4.y) * lerp(0.25, 1.0, saturate(r6.x)));
-      if (skIn > 0.0) skTrD = lerp(skTrD, max(PesSkTransThick(skThk, skN, skL, skNL, r4.y), skTrD * 0.5), skIn);
+    if ((skP64.x > 0.5 || PesSkinV5()) && skP64.z > 0.0) {   // (04/12 08uxdh) piel v5: el grosor medido no depende de "Sol de calidad"
+      if (skP64.x > 0.5) skTrD = max(skTrD, PesSkTransThick(PesSkThickCurv(r4.y, skCurvT), skN, skL, skNL, r4.y) * lerp(0.25, 1.0, saturate(r6.x)));
+      if (skIn > 0.0) { float3 skTm = PesSkTransThickM(skThk, skN, skL, skNL, r4.y); skTrD = lerp(skTrD, PesSkinV5() ? skTm : max(skTm, skTrD * 0.5), skIn); }   // (04/12 08uxdh) piel v5: donde hay grosor medido manda solo el
     }
     o0.xyz += skTrD * r1.xyw;
     r0.xyz = PesSkSpec(r0.xyz, skN, skV, skL, skRough, skSpecI, r1.xyw, saturate(r2.w)) * skFS;

@@ -57,6 +57,7 @@ Texture2D<float4> g_MaterialTexture : register(t10);
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float> pesMouthMask : register(t43);   // (04/11 boca) mascara del interior de la boca (mouthmask.cpp): 1 = boca
 Texture2D<float4> StereoParams : register(t125);
+#include "pes_luzeje.hlsli"
 #include "pes_common.hlsli"   // curva del dia, atmosfera
 
 // === PES21 SOL (25/10): el mismo color del sol que las variantes reemplazadas ===
@@ -65,7 +66,7 @@ float3 PESSunColor() {
   float4 S = IniParams.Load(int2(4,0));      // z4 = realismo del sol (0 = original), w4 = intensidad
   bool sunReal = S.z > 0;
   float3 L = normalize(g_psLight.m_lightDir0.xyz);
-  float elev = saturate(abs(dot(L, float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12))));
+  float elev = saturate(abs(dot(L, PesLuzEje(g_psScene.m_view, 1))));
   float low = 1 - smoothstep(0.10, 0.60, elev);
   float3 tint = lerp(float3(1.0, 0.962, 0.905), float3(1.0, 0.80, 0.60), low);
   const float3 LW = float3(0.2126, 0.7152, 0.0722);
