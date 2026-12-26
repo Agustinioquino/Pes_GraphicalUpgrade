@@ -1225,6 +1225,7 @@ void main(
   // === PES21 (26/12 tc7k1c) w444 LUZ UNICA DEL PASTO (PESTurfMean, arriba). Reemplaza x444, 647, 57, 414 / 415, 134, la cera de 513 y el halo
   // z445. Las sombras (juego, 445 matas, 513 contacto) y la luz de cielo en la sombra (314, 296, 447, 549) siguen. 0 = como antes
   bool pesGU = false;
+  float pesSkyIn = 1.0;   // (26/12) luz de cielo dentro de la mata: la punta ve todo el cielo, la raiz casi nada (314 y 436 la usan mas abajo)
   { float kU = saturate(IniParams.Load(int2(444,0)).w);
     [branch] if (cmpOn && kU > 0.001 && tyC == 3 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       const float3 LWu = float3(0.2126, 0.7152, 0.0722);
@@ -1257,6 +1258,9 @@ void main(
         float dU = 1.0 - saturate((g_psScene.m_eyepos.y + dot(PU, upU)) / mmU);        // 0 punta, 1 raiz
         float kB = 0.55 / max(LzU, 0.25);
         float inU = lerp(1.0, min(exp(-kB * (dU - 0.35)), 1.5), nearU);
+        // (26/12, Agustin: "cierta recalculacion de la luz para las zonas con sombras") a la sombra solo queda la luz del cielo, que entra desde
+        // arriba: el mismo Beer-Lambert con el coeficiente de la luz difusa (~0.8). De lejos vale 1: la hondura de la sombra no cambia
+        pesSkyIn = lerp(1.0, clamp(exp(-0.8 * (dU - 0.35)), 0.55, 1.35), nearU * kU * dayU * grU);
         float ftU = lerp(mU.y, cosU < 0.0 ? 1.0 : 0.0, 0.7 * bladeU);                  // cuanto de esta luz cruzo la hoja
         float3 tcU = float3(0.98, 1.04, 0.62); tcU /= dot(tcU, LWu);                    // color de la luz que cruza: pierde azul, sin irse a lima
         float3 sunU = scU * g_psScene.m_exposure.zzz * pesShMn;
@@ -1264,7 +1268,7 @@ void main(
         float lR = max(dot(r2.xyz, LWu), 1e-5), lS = dot(sunU, LWu);
         float oldU = min(lS * saturate(cosU), 0.92 * lR);
         float ambU = min(lR - oldU, 0.33 * max(lS * LzU, 1e-5) + (1.0 - pesShMn) * lR);
-        float3 newU = r2.xyz * (ambU / lR) + sunU * (LzU * meanU * lerp(1.0, detU, bladeU) * inU) * lerp(float3(1.0, 1.0, 1.0), tcU, 0.55 * ftU);
+        float3 newU = r2.xyz * (ambU / lR * pesSkyIn) + sunU * (LzU * meanU * lerp(1.0, detU, bladeU) * inU) * lerp(float3(1.0, 1.0, 1.0), tcU, 0.55 * ftU);
         r2.xyz = lerp(r2.xyz, newU, kU * dayU * grU);
         // brillo de la cera: de cerca solo las hebras cuya cara refleja el sol a la camara; de lejos la misma energia repartida
         float nhU = saturate(dot(nU, normalize(LU + cU))), fU = 1.0 - saturate(dot(cU, normalize(LU + cU)));
@@ -1481,7 +1485,7 @@ void main(
         float shT = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
         // (27/10) capturas de 69df3d5: la sombra de cerca quedaba casi negra y mas oscura que la del medio (26 contra 51 de verde
         // en sRGB): el AO de pantalla sobre las hojas 3D densas de cerca la apagaba. El AO pesa poco aca y la luz sube (0.14 -> 0.2)
-        float aoT = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.25);
+        float aoT = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.25) * pesSkyIn;
         float kT = max(TS.x, 0.0) * 0.2 * lerp(saturate(TS.y), 1.0, 1.0 - shT);
         r2.xyz += lumT * skyT * kT * dayT * aoT * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
         sky314 = lumT * skyT * 0.2 * max(TS.x, 0.0) * dayT * aoT * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
@@ -1510,7 +1514,7 @@ void main(
           else { float3 hor = max(g_psScene.m_fogColor.xyz, 0.0); float lh = dot(hor, float3(0.3, 0.5, 0.2));
                  if (lh > 1e-4) { skyG = hor / lh * float3(0.85, 0.95, 1.15); skyG /= max(dot(skyG, float3(0.3, 0.5, 0.2)), 1e-4); } } }
         float upF = saturate(0.5 + 0.5 * dot(Nsk, upG));
-        float aoG = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.5);
+        float aoG = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.5) * pesSkyIn;
         if (PESSkySHOn()) { skyG = PESSkySHRel(Nsk, upG, LdG, sunG / max(lumG, 1e-4)); upF = 1.0; }   // (23/11 ru34vc) x525: color y caida de los armonicos
         sky436 = lumG * skyG * 0.045 * kSkG * upF * upF * dayG * aoG * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
         r2.xyz += sky436;
@@ -2201,6 +2205,16 @@ void main(
           r2.xyz = max(r2.xyz - sR * max(-rA.xyz, 0.0), r2.xyz * ((tyC == 0 && abs(gmC.z - 0.99608) < 0.0015) ? 0.8 : (skinC ? 0.7 : 0.55)));
         }
       }
+    }
+    // (26/12 tc7k1c) 857 z EL INTERIOR DE LA BOCA APOYADO EN LOS RAYOS (0 = como antes). Agustin 26/12: "en el interior de la boca apoyando la
+    // oclusion". Solo LUZ: ni el modelo ni las texturas. Los labios, los dientes y las mejillas de la malla real tapan el ambiente, tambien lo que la
+    // oclusion de pantalla (387) no ve porque queda fuera del cuadro. La mucosa es roja: a la sombra pierde menos rojo. Lo que ya bajo la hondura
+    // (pesMouthDeep) se descuenta, y nunca menos de 0.25. Sin rebote de sol: adentro no se suma luz
+    float zM = IniParams.Load(int2(857,0)).z;
+    [branch] if (cmpOn && mouthM && P8.x > 0.5 && I8.x > 0.001 && zM > 0.001 && zsk > 0.05 && zsk < 12.0) {
+      float4 rM = PESRtAmbAt(inDepth, g_psScene.m_projectionParam, (uint2)v0.xy); pesVRt = rM;
+      float3 vM = pow(max(1.0 - 0.9 * saturate(rM.w) * min(zM, 1.5), 0.02), float3(0.80, 1.00, 1.05));
+      pesRtV = lerp(1.0, clamp(vM / max(pesMouthDeep, 0.30), 0.25, 1.0), saturate((12.0 - zsk) / 4.0));
     }
   }
   float pesEstRel = -1.0;   // (25/12) 901: cielo que se ve contra el centro de la cancha (890), -1 = sin dato

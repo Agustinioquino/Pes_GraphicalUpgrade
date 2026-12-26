@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 903;   // (25/12 tc7k1c) 902 = TRIBUNA A LA SOMBRA (solo shader 619b: x 1 = prendida / 2 = + vista de prueba (fila vacia = apagada), y luz que queda a la sombra 0 = 0.56, z cuanto va al color del cielo 0 = 0.6)
+constexpr int kParamCount = 904;   // (26/12 tc7k1c) 903 = SOL REAL POR ESTADIO (solestadio.cpp + estadios_sol.txt): x 1 = prendido, y 1 = fecha del partido, z grados que se suman al rumbo, w estadio en los rayos: cobertura minima de los dibujos con agujeros (0 = 0.6, -1 = no entran); 904 reservada para el pasto (u0pb22)
+// antes: constexpr int kParamCount = 903;   // (25/12 tc7k1c) 902 = TRIBUNA A LA SOMBRA (solo shader 619b: x 1 = prendida / 2 = + vista de prueba (fila vacia = apagada), y luz que queda a la sombra 0 = 0.56, z cuanto va al color del cielo 0 = 0.6)
 // antes: constexpr int kParamCount = 902;   // (25/12 tc7k1c) 901 = LUZ DE LA SOMBRA CON LA CUENTA FISICA (solo shader 619b: x 1 = prendida (fila vacia = apagada), y fuerza 0 = 1, z tope en partes del sol 0 = 0.35, w tintes rojizos de la piel tapada: 0 = a gris, 1 = quedan)
 // antes: constexpr int kParamCount = 901;   // (24/12 q6o44g) 900 = MENOS HEBRAS DE LEJOS (hairown.cpp, ya no depende de 802): x 1 = siempre todas, y mm por pixel hasta donde van todas (0 = 0.45). (24/12 q6o44g) 899 = LUZ DE AMBIENTE DEL PELO con hebras (fda6 + t61): x fuerza (0 = como antes), y alivio de la oclusion de pantalla, z tope (0 = 6), w luz que atraviesa las hebras (pes_hair41 en las 5 pasadas del sol, 0 = la de siempre). (24/12 q6o44g) 898 = HEBRAS NITIDAS en la pasada final (0f5c2b99, solo donde hay pelo: t61): x fuerza a traves de la hebra (0 = como antes), y promedio a lo largo, z 1 = vista. (24/12 q6o44g) 897 = MAPAS DE PIEL PROPIOS DE UNA CARA, los cuatro nuevos (skinown.cpp SkinOwnZonas, mapas_piel\\<id>_sss / _zonas / _poros / _poros2.dds en t22 / t25 / t28 / t42): x 1 = los comunes, como antes. (24/12 tc7k1c) 896 = COLOR NUEVO (filmtone.cpp + colornuevo.h + 5f32caac): x 1 = como antes, y tono conservado (0 = 0.6), z caracter del estadio (0 = 1, < 0 nada), w tono calido / frio que queda (0 = 0.4, < 0 nada). (24/12 tc7k1c) 895 = CARAS CONVERTIDAS CON EL SHADER DE PIEL (carapiel.cpp): x 1 = no (como antes). (24/12 tc7k1c) 894 = PENUMBRA REAL en las tres sombras del jugador y en la del estadio: x tamano del sol (0 = 1 = el real), w 1 = como antes. (24/12 tc7k1c) 890 a 893 = EL ESTADIO EN LOS RAYOS (rtestadio.cpp, pes_estadio.hlsli). (24/12 u0pb22) 889 = PASTO EN LA CAMARA DE JUEGO (grass.cpp, 498b30, pes_grass_cull_cs): x pasto desde el saque, y ancho minimo px. Antes: kParamCount = 889
 // (24/12 vcc50i) 882 = ROPA CON FISICA EN LA SOMBRA (headshadow.cpp HeadShadowKit*, hooks.cpp KitAtlas, pes_headshadow.hlsli: x prende, y margen mm, z corrimiento de la quieta cm, w vista), 883 (DLL) = su estado. 884 = camisetas por personaje (cuerpo.cpp ShAssign): x 1 = como antes, por lugar. (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
@@ -534,6 +535,7 @@ void SolRelojPresent();   // (02/11) registro de hora del dia / sol / sunLux del
 void GrassDistPresent();  // (26/10) busca el recorte de distancia del pasto 3D del juego ya descifrado (grassdist.cpp)
 // (23/10) camara del motor (camhook.cpp): cortes de camara del juego (CameraSystem 0x14198d3b0) y reinicios del TAA del juego
 int PresentNo();
+void KeyBlockFocusLost();   // (26/12) keyblock.cpp: suelta el puntero al perder el foco con la ventana sin bordes
 void BorderlessStart();   // (15/11) borderless.cpp
 void BorderlessEnsure(HWND w, bool windowed, unsigned bw, unsigned bh);
 void StartHangWatch();   // (08/11 c) vigia de congelamientos (main.cpp)
@@ -570,6 +572,8 @@ extern WindHeight g_windHeight;
 float WindHeightK(const WindHeight& hp, float h);   // viento a la altura h (m) / viento a la altura del viento (hp.ref, de fabrica 1.8 m)
 void WindFrame(float (*p)[4], double tReal);   // (13/11 sk9ema) viento unico: filas 494 / 495 (wind.cpp), despues de la fila 157
 void SolLibreFrame(float (*p)[4], double t);
+void SolEstadioFrame(float (*p)[4], double t);   // (26/12 tc7k1c) sol real por estadio (solestadio.cpp, fila 903), antes de SolLibreFrame
+void SolEstadioGeo(float lonLat[2], int& gmt, unsigned short fecha[3]);
 bool SolLibreRealSun(float& azDeg, float& elDeg);   // (14/11) sol del partido para el menu (con g_cfgMutex tomado)   // UpdateTimeParams
 void ShirtPoseFrame(float (*p)[4], double t);   // (15/12 vsm0dc) pliegues de la remera segun la pose (musculo.cpp): filas 724..756; UpdateTimeParams
 void SudorFrame(float (*p)[4], double t);      // (13/11) sudor 2 por jugador (sudor.cpp): filas 460..492; UpdateTimeParams
@@ -929,7 +933,7 @@ void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11Shad
 // (24/12 tc7k1c) el estadio en los rayos (rtestadio.cpp, filas 890 a 893)
 struct EstTake { ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* so = nullptr; UINT off = 0; };
 bool EstadioOn(); int EstadioBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* d); void EstadioNoteSkip(int why, uint64_t vs); bool EstadioVsSkinned(const void* code, size_t n); bool EstadioPsDiscards(const void* code, size_t n);
-bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t); void EstadioNoteSun(); void EstadioPresent(); std::string EstadioText(); void EstadioBindPS(ID3D11DeviceContext* c); ID3D11ShaderResourceView* EstadioSRV(int k);
+bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t, bool holes, ID3D11ShaderResourceView* alpha); bool EstadioHolesOld(); void EstadioNoteSun(); void EstadioPresent(); std::string EstadioText(); void EstadioBindPS(ID3D11DeviceContext* c); ID3D11ShaderResourceView* EstadioSRV(int k);
 float RtSunSize(); bool RtShadowSunWorld(float out[3]);   // rtshadow.cpp: hacia el sol en el mundo segun las cascadas del juego
 bool StadiumShadowRedraw();            // exepatch.cpp: el motor vuelve a dibujar la sombra del estadio
 ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c); ID3D11ShaderResourceView* RtShadowAmbSRV(); bool RtShadowAmbOn();

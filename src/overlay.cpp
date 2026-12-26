@@ -231,6 +231,7 @@ HWND OverlayHwnd() { return s_hwnd; }   // (11/11) menumouse.cpp
 void OverlayResize() { if (s_rtv) { s_rtv->Release(); s_rtv = nullptr; } }
 
 static LRESULT CALLBACK MenuProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_ACTIVATEAPP && !w) KeyBlockFocusLost();   // (26/12) ventana sin bordes: al perder el foco se suelta el puntero (keyblock.cpp)
     // (1/11) rueda del mouse para el zoom de la camara libre (mensaje normal o raw input, por si el juego pide NOLEGACY)
     // (11/11) sin camara libre la rueda va a los menus nativos del juego (menumouse.cpp: arriba / abajo)
     if (!g_menuOpen && m == WM_CHAR && MotorUiChar((unsigned)w)) return 0;      // (17/11 07:27) buscador de clips del Motor

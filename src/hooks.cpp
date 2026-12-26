@@ -2212,12 +2212,16 @@ static bool EstSkip(const ShaderEntry* e, bool vs) {
 }
 template<int V, class F> static void EstadioTry(ID3D11DeviceContext* c, int kind, UINT perInst, UINT inst, F draw) {
     CtxState& cs = Ctx(c); if (!cs.vs || perInst < 3) return;
-    if (kind == 2 || EstSkip(cs.ps, false)) { EstadioNoteSkip(2, cs.vs->hash); return; }
+    // (26/12 PC) los dibujos con agujeros entran con la textura t0 de su PS: rtestadio.cpp mide su cobertura y tira solo redes / rejas (w903 = -1: como antes)
+    const bool holes = kind != 2 && EstSkip(cs.ps, false);
+    if (kind == 2 || (holes && EstadioHolesOld())) { EstadioNoteSkip(2, cs.vs->hash); return; }
     if (EstSkip(cs.vs, true)) { EstadioNoteSkip(1, cs.vs->hash); return; }
     D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED; c->IAGetPrimitiveTopology(&topo); ID3D11HullShader* hs = nullptr; c->HSGetShader(&hs, nullptr, nullptr); ID3D11GeometryShader* g0 = nullptr; c->GSGetShader(&g0, nullptr, nullptr);
     const bool busy = hs || g0 || topo != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; if (hs) hs->Release(); if (g0) g0->Release(); if (busy) { EstadioNoteSkip(3, cs.vs->hash); return; }
     const int lay = RtShadowLayoutOf(cs.vs); if (lay < 0) { EstadioNoteSkip(0, cs.vs->hash); return; }
-    const UINT ni = inst ? inst : 1, nv = (perInst / 3) * 3; EstTake t; if (!EstadioWant(c, nv * ni, lay, cs.vs->hash, cs.ps ? cs.ps->hash : 0, t)) return;
+    const UINT ni = inst ? inst : 1, nv = (perInst / 3) * 3; EstTake t;
+    ID3D11ShaderResourceView* alpha = nullptr; if (holes) c->PSGetShaderResources(0, 1, &alpha);
+    const bool want = EstadioWant(c, nv * ni, lay, cs.vs->hash, cs.ps ? cs.ps->hash : 0, t, holes, alpha); if (alpha) alpha->Release(); if (!want) return;
     c->GSSetShader(t.gs, nullptr, 0); c->SOSetTargets(1, &t.so, &t.off); draw(nv, ni);
     ID3D11Buffer* nb = nullptr; UINT z = 0; c->SOSetTargets(1, &nb, &z); c->GSSetShader(nullptr, nullptr, 0);
 }
@@ -2853,6 +2857,11 @@ static void OnSwapChain(IUnknown* devUnk, IDXGISwapChain* sc) {
     if (g_cfg.optPresent) HookSwapChain(sc);
     DXGI_SWAP_CHAIN_DESC sd{}; sc->GetDesc(&sd);
     Log("cadena de intercambio del juego: %ux%u", sd.BufferDesc.Width, sd.BufferDesc.Height);
+    // (26/12, Agustin: "no se si le da todo el ancho de banda de mi pc al juego") como presenta la imagen: con DISCARD / SEQUENTIAL (0 / 1,
+    // modelo viejo) en ventana cada cuadro pasa por el compositor de Windows; con FLIP (3 / 4) puede ir directo a la pantalla como en Pantalla completa
+    Log("cadena de intercambio del juego: efecto %d (%s), %u buffers, formato %d, banderas %X, %s, refresco %u/%u", (int)sd.SwapEffect,
+        sd.SwapEffect >= 3 ? "FLIP: puede ir directo a la pantalla" : "modelo viejo: pasa por el compositor de Windows en ventana", sd.BufferCount, (int)sd.BufferDesc.Format,
+        sd.Flags, sd.Windowed ? "en ventana" : "pantalla completa exclusiva", sd.BufferDesc.RefreshRate.Numerator, sd.BufferDesc.RefreshRate.Denominator);
     BorderlessEnsure(sd.OutputWindow, sd.Windowed != FALSE, sd.BufferDesc.Width, sd.BufferDesc.Height);   // (15/11) borderless.cpp
 }
 static HRESULT STDMETHODCALLTYPE hk_CreateSC(IDXGIFactory* f, IUnknown* dev, DXGI_SWAP_CHAIN_DESC* d, IDXGISwapChain** sc) {

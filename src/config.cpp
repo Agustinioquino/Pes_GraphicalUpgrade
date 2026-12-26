@@ -1484,6 +1484,7 @@ void UpdateTimeParams() {
       int ground = 0; if (g_cfg.match.Precip()) ground = 1;   // (28/11) con nieve la cancha tambien esta humeda
       p[114][0] = (float)ground; p[114][2] = g_cfg.match.known ? (float)g_cfg.match.season : -1.0f; }
     WindFrame(p, t);       // (13/11 sk9ema) viento unico: filas 494 / 495 (usa el reloj del juego de la fila 157)
+    SolEstadioFrame(p, t);   // (26/12 tc7k1c) sol real por estadio (fila 903)
     SolLibreFrame(p, t);   // (12/11 hefeaf) sol libre: filas 452 / 453 y la direccion para el motor
     UpdatePhysSky(p);   // (21/10) cielo fisico: color de la luz del cielo para la sombra y la luz de cielo (150)
     UpdatePlayerSkySH(p);   // (15/12 tc7k1c) 655: luz de ambiente por jugador (filas 656..720)
