@@ -103,10 +103,11 @@ static void AtmoStep(char* a) {
     if (!s->active || memcmp(dt, s->wrote, 12) != 0) { memcpy(s->real, dt, 12); if (!s->active || fabsf(d[0] + s_atW[0]) + fabsf(d[1] + s_atW[1]) + fabsf(d[2] + s_atW[2]) > 1e-4f) memcpy(s->dir, d, 16); }   // el juego (o Daylight) puso su hora
     if (!s_atWant) { if (s->active) { AtWrite(a, s->real, s->dir, 0x20001u); s->active = false; s->skySec = -100000; } return; }
     if (s->real[1] < 1 || s->real[1] > 12 || s->real[3] > 23 || !std::isfinite(geo[0]) || !std::isfinite(geo[1]) || fabsf(geo[1]) > 90.0f || fabsf(geo[0]) > 360.0f) return;
+    unsigned short fe[3] = { s->real[0], s->real[1], s->real[2] }; SolEstadioGeo(geo, gmt, fe);   // (26/12) con el sol por estadio (903): su lugar y su fecha
     float decl = 0, noon = 12, best = 1e9f; int bm = 0; const float hr = s->real[3] + s->real[4] / 60.0f + s->real[5] / 3600.0f, l = sqrtf(s->dir[0] * s->dir[0] + s->dir[1] * s->dir[1] + s->dir[2] * s->dir[2]);
     if (l < 0.5f) return;
-    for (int m = 0; m < 4; m++) { SolAstro(s->real[0], s->real[1], s->real[2], geo[0], gmt, m, decl, noon); const float e = fabsf(asinf(std::clamp(SolAlt(geo[1], decl, noon, hr), -1.0f, 1.0f)) - asinf(std::clamp(-s->dir[1] / l, -1.0f, 1.0f))) * 57.29578f; if (e < best - 0.01f) { best = e; bm = m; } }
-    SolAstro(s->real[0], s->real[1], s->real[2], geo[0], gmt, bm, decl, noon); s_atModel = bm; s_atErr = best;
+    for (int m = 0; m < 4; m++) { SolAstro(fe[0], fe[1], fe[2], geo[0], gmt, m, decl, noon); const float e = fabsf(asinf(std::clamp(SolAlt(geo[1], decl, noon, hr), -1.0f, 1.0f)) - asinf(std::clamp(-s->dir[1] / l, -1.0f, 1.0f))) * 57.29578f; if (e < best - 0.01f) { best = e; bm = m; } }
+    SolAstro(fe[0], fe[1], fe[2], geo[0], gmt, bm, decl, noon); s_atModel = bm; s_atErr = best;
     float rel = fmodf(hr - noon + 36.0f, 24.0f) - 12.0f; const bool rise = s_atRiseForce ? s_atRise : rel < 0.0f;   // manana o tarde: la del partido; en el recorrido del dia, la del recorrido
     const int sec = std::clamp((int)(SolHourFor(geo[1], decl, noon, s_atW[1], rise) * 3600.0f), 0, 86399);
     unsigned short w[6]; memcpy(w, s->real, 12); w[3] = (unsigned short)(sec / 3600); w[4] = (unsigned short)(sec / 60 % 60); w[5] = (unsigned short)(sec % 60);
