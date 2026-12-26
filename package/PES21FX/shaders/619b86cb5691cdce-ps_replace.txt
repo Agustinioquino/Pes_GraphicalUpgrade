@@ -505,6 +505,24 @@ float PESGrassContact(float3 P0, float3 L, float len, float jit) {
   }
   return 1.0 - occ;
 }
+// PES21 (26/12 tc7k1c) w434 SOMBRA DE LAS HOJAS SOBRE LO QUE NO ES PASTO: desde el punto se camina hacia el sol en la pantalla y solo cuenta
+// si lo que tapa es una hoja (tipo 3) a menos de ~3 cm. Una hoja mide 2 a 3 mm: 10 pasos y borde suave. 1 = al sol, 0 = tapada
+float PESBladeShade(float3 P0, float3 L, float len, float jit) {
+  float occ = 0.0;
+  [loop] for (int i = 0; i < 10; i++) {
+    float t = len * (i + 0.3 + 0.7 * jit) / 10.0;
+    float3 Q = P0 + L * t;
+    if (Q.z < 0.06) break;
+    float2 sQ = Q.xy / (g_psScene.m_projectionParam.xy * Q.z) + g_psScene.m_cameraCenterOffset.xy;
+    float2 uvQ = (sQ + float2(1, -1)) * float2(0.5, -0.5);
+    if (any(uvQ < 0.0) || any(uvQ > 1.0)) break;
+    float dz = Q.z - PESLinZ(uvQ);
+    if (dz <= 0.002 || dz >= 0.035) continue;
+    if (((uint)(inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uvQ, 0).z * 1023 + 0.5) & 15) != 3) continue;
+    occ = max(occ, saturate((dz - 0.002) / 0.004) * saturate((0.035 - dz) / 0.015) * (1.0 - 0.4 * t / len));
+  }
+  return 1.0 - occ;
+}
 void main(
   float4 v0 : SV_Position0,
   float2 v1 : TEXCOORD0,
@@ -674,6 +692,7 @@ void main(
   // despegado del pasto ("peter-panning"). Aca se traza, en el propio buffer de profundidad, un rayo corto hacia el sol
   // (w387 cm): si en ese tramo hay algo delante, el pixel entra en sombra. Se MULTIPLICA a la sombra del juego (1 = al sol),
   // asi que solo puede agregar sombra, nunca quitarla, y solo de cerca (menos de 15 m), que es donde se ve
+  float pesCtHit = 0.0;   // (26/12 tc7k1c) z434: lo que tapa el rayo de contacto; r3.w solo llega al tinte del pasto y al barniz, no a la luz del jugador
   { float4 CSn = IniParams.Load(int2(387, 0));
     float3 LdC = pLc_dir.xyz;
     if (cmpOn && CSn.w > 0.001 && dot(LdC, LdC) > 1e-6 && r3.w > 0.01) {
@@ -701,7 +720,8 @@ void main(
             float thickC = 0.06 + 0.5 * lenC;                  // mas alla de eso es otra superficie, no lo que tapa
             if (dQ > biasC && dQ < thickC) hitC = max(hitC, 1.0 - tC * 0.35);   // lo mas pegado tapa mas
           }
-          r3.w *= 1.0 - hitC * saturate((15.0 - zcC) / 5.0);
+          pesCtHit = hitC * saturate((15.0 - zcC) / 5.0);
+          r3.w *= 1.0 - pesCtHit;
         }
       }
     } }
@@ -2381,6 +2401,41 @@ void main(
       }
     }
   }
+  // === PES21 (26/12 tc7k1c, Agustin: "no hacen nada las sombras y micro sombras por eso te pedi apagarlas") fila 434: LAS SOMBRAS CHICAS LLEGAN
+  // A LA LUZ. z434 (0 = como antes): 1) la sombra de contacto (w387) solo tocaba r3.w, que despues del pase de luz nada mas pesa en el tinte
+  // del pasto y el barniz: aca saca la parte de SOL de la luz difusa y del brillo. Con la fila 52 prendida no se repite (ya la resta el pase
+  // del sol); 2) la capsula del jugador en la piel se perdia al rearmar occRGB desde r0.x: vuelve; 3) en la micro sombra (88) la parte de sol
+  // se comparaba sin la exposicion (ver sunD mas abajo). w434 (0 = no): hojas del cesped sobre medias, botines, pelota y piernas
+  { float4 P434 = IniParams.Load(int2(434,0));
+    float kF434 = clamp(P434.z, 0.0, 2.0), kB434 = clamp(P434.w, 0.0, 2.0);
+    if (cmpOn && skinC) occRGB *= lerp(1.0, pesVCap, saturate(kF434));
+    [branch] if (cmpOn && !mouthM && geoOk && tyC <= 1 && kF434 + kB434 > 0.001 && zsk > 0.1 && zsk < 40.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+      const float3 LW434 = float3(0.2126, 0.7152, 0.0722);
+      float3 Ld434 = normalize(pLc_dir.xyz);
+      float nl434 = saturate(dot(Nsk, Ld434));
+      float sD434 = dot(max(pLc_color.xyz, 0.0), LW434) * g_psScene.m_exposure.z * nl434 * pesShMn;
+      float sF434 = saturate(sD434 / max(dot(r2.xyz, LW434), 1e-4));                 // parte de la luz de este pixel que es sol directo
+      if (sF434 > 0.01) {
+        if (kF434 > 0.001 && IniParams.Load(int2(52,0)).w < 0.5) {
+          float o434 = saturate(pesCtHit * kF434) * sF434;
+          r2.xyz *= 1.0 - 0.85 * o434; r1.xyz *= 1.0 - 0.85 * o434;
+        }
+        if (kB434 > 0.001) {
+          float3 up434 = normalize(PesMvAx(1)); if (dot(Ld434, up434) < 0.0) up434 = -up434;
+          float h434 = g_psScene.m_eyepos.y + dot(Pgeo, up434);                       // altura sobre la cancha (m)
+          float mm434 = IniParams.Load(int2(296,0)).w; mm434 = mm434 > 1.0 ? clamp(mm434, 15.0, 80.0) : 28.0;
+          float top434 = mm434 * 0.0015 + 0.01;                                       // las hojas mas altas de la mata
+          if (h434 > -0.05 && h434 < top434) {
+            float len434 = clamp((top434 - h434) / max(dot(Ld434, up434), 0.15), 0.01, 0.16);
+            float vis434 = PESBladeShade(Pgeo + Nsk * 0.002, Ld434, len434, 0.5);      // paso fijo: sin grano ni hormigueo
+            float o434b = saturate((1.0 - vis434) * sF434 * kB434 * saturate((40.0 - zsk) / 10.0));
+            r2.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.22, 0.34, 0.16), o434b);    // lo que pasa por la hoja es verde (transmitancia de clorofila)
+            r1.xyz *= 1.0 - 0.9 * o434b;
+          }
+        }
+      }
+    }
+  }
   // === PES21 (14/11, Agustin: "la translucidez y el sombreado como podria mejorar?" / "dale esas opciones ... dales un valor real en el ini")
   // fila 513, sombreado del pasto natural (solo el cesped, tipo 3, de dia con sol; la luz difusa r2 y el brillo r1 antes de la composicion):
   //  y513 SOMBRAS DE CONTACTO ENTRE HOJAS (PESGrassContact): solo la parte de la luz que es del sol, hasta 12 m de la camara; piso 0.45
@@ -2659,7 +2714,7 @@ void main(
         float3 LdS = normalize(pLc_dir.xyz);
         float ndlM = dot(Nsk, LdS);
         float sunSh = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
-        float3 sunD = max(pLc_color.xyz, 0.0) * saturate(ndlM) * sunSh;
+        float3 sunD = max(pLc_color.xyz, 0.0) * saturate(ndlM) * sunSh * lerp(1.0, g_psScene.m_exposure.z, saturate(IniParams.Load(int2(434,0)).z));   // (26/12) z434: misma escala que r2 (con la exposicion), como los demas bloques
         float sunF = saturate(dot(sunD, float3(0.2126, 0.7152, 0.0722)) / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4)) * saturate(ndlM * 6.0) * sunSh;
         if (sunF > 0.01) {
           float pxmM = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);   // pixeles por metro

@@ -90,6 +90,52 @@ float PESStripeST(float3 g, float3 r4) {
 float bh21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float bnoise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
   return lerp(lerp(bh21(i), bh21(i + float2(1,0)), f.x), lerp(bh21(i + float2(0,1)), bh21(i + 1), f.x), f.y); }
+// === PES21 (26/12 tc7k1c, Agustin: "en el cesped tambien cosas que ahora no estamos considerando") z444 LO QUE HAY ENTRE LAS HOJAS. Una cancha
+// profesional crece en arena y se corta casi todos los dias: abajo se ven granos de arena, pedacitos de hoja cortada que quedan tirados, vainas
+// secas y (cancha hibrida) fibras plasticas donde el pasto esta gastado. Todo fijo en el mundo (sin ruido por pixel ni reloj); cada pieza
+// nunca mide menos de un pixel: si es mas fina se apaga en proporcion (sin titileo) y todo se va solo de lejos
+float PESLitterSeg(float2 p, float cell, float dens, float2 lenR, float wid, float pxM, float seed, out float rnd) {
+  float best = 0.0; rnd = 0.0;
+  float2 q = p / cell - 0.5, c0 = floor(q);
+  [unroll] for (int i = 0; i < 4; i++) {
+    float2 c = c0 + float2(i & 1, i >> 1);
+    float h0 = PESGh21(c * 0.713 + seed);
+    if (h0 > dens) continue;
+    float h1 = PESGh21(c * 0.391 + seed + 7.1), h2 = PESGh21(c * 0.577 + seed + 3.7), h3 = PESGh21(c * 0.849 + seed + 11.3);
+    float2 d = p - (c + 0.5 + (float2(h1, h2) - 0.5) * 0.24) * cell;
+    float a = h3 * 6.2832; float2 ax = float2(cos(a), sin(a));
+    float hl = 0.5 * lerp(lenR.x, lenR.y, h2), hw = 0.5 * max(wid, 1.0 / pxM);
+    float2 l = float2(dot(d, ax), dot(d, float2(-ax.y, ax.x)));
+    l.y += (h1 - 0.5) * 0.35 * (l.x * l.x - hl * hl * 0.33) / hl;                       // apenas curvada
+    float aa = 0.6 / pxM;
+    float cov = saturate((hl - abs(l.x)) / aa + 0.5) * saturate((hw - abs(l.y)) / aa + 0.5) * min(wid * pxM, 1.0);
+    if (cov > best) { best = cov; rnd = h1; }
+  }
+  return best;
+}
+void PESLitter(inout float3 c, inout float spec, inout float rough, float2 w, float pxM, float2 wear, float k) {
+  float kFarL = smoothstep(180.0, 600.0, pxM);                                             // 600 px por metro = 1.7 mm por pixel
+  if (kFarL * k < 0.001) return;
+  k = saturate(0.6 * k) * kFarL;
+  float patchL = PESGnoise(w * 1.7 + 4.2) * 0.6 + PESGnoise(w * 7.3 + 1.1) * 0.4;       // se junta en manchones, no parejo
+  float l0 = max(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.02);
+  // arena: granos de 1 a 3 mm, mas donde el pasto esta gastado; mas clara que la tierra y sin color fuerte
+  float gr = PESGnoise(w * 420.0) * 0.6 + PESGnoise(w * 910.0 + 5.7) * 0.4;
+  gr = lerp(0.5, gr, saturate(pxM / 900.0));
+  float sand = saturate((patchL - 0.42) * 2.0 + 1.2 * wear.x + 1.5 * wear.y) * smoothstep(0.42, 0.72, gr);
+  c = lerp(c, float3(1.30, 1.12, 0.82) * l0 * (0.85 + 0.5 * gr), 0.55 * sand * k);
+  rough = lerp(rough, 0.95, 0.5 * sand * k);
+  float r;
+  // vainas y hojas secas, acostadas y opacas
+  float dry = PESLitterSeg(w, 0.026, 0.30 + 0.35 * patchL, float2(0.008, 0.019), 0.0016, pxM, 2.3, r);
+  c = lerp(c, l0 * lerp(float3(1.35, 1.08, 0.62), float3(0.95, 0.72, 0.42), r), 0.75 * dry * k); spec *= 1.0 - 0.5 * dry * k;
+  // recortes de la maquina: verdes palidos los frescos, pajizos los de ayer
+  float cut = PESLitterSeg(w + 0.37, 0.030, 0.12 + 0.55 * saturate((patchL - 0.35) * 2.0), float2(0.008, 0.021), 0.0022, pxM, 9.1, r);
+  c = lerp(c, l0 * lerp(float3(1.18, 1.45, 0.62), float3(1.55, 1.38, 0.70), r), 0.8 * cut * k);
+  // fibra plastica de la cancha hibrida: solo asoma donde el pasto esta gastado; verde parejo y con brillo
+  float fib = PESLitterSeg(w + 0.11, 0.020, 0.85 * saturate(wear.x * 1.5 + wear.y), float2(0.005, 0.011), 0.0010, pxM, 5.9, r);
+  c = lerp(c, l0 * float3(0.75, 1.35, 0.55), 0.7 * fib * k); spec = lerp(spec, max(spec, 0.35), fib * k); rough = lerp(rough, 0.45, fib * k);
+}
 void main(
   float4 v0 : SV_Position0,
   float4 v1 : TEXCOORD0,
@@ -457,6 +503,11 @@ void main(
           o0.xyz = saturate(o0.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.08, 0.94), tr)); o2.y = saturate(o2.y + 0.08 * tr); } }
       { float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESGroundLook(cg, sp, rg, PESGround()); o0.xyz = cg; o2.y = sp; o2.x = rg; }   // suelo humedo / seco
       { float2 wA = PESWaterAt(v9.xz); if (wA.x + wA.y > 0.001) { float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESWaterLook(cg, sp, rg, wA); o0.xyz = cg; o2.y = sp; o2.x = rg; } }   // (28/11 yo8viw) 547 charcos / 548 riego
+      { float k444 = clamp(IniParams.Load(int2(444,0)).z, 0.0, 2.0);   // (26/12) z444: arena, recortes, vainas secas y fibra entre las hojas; la cal no
+        [branch] if (k444 > 0.001 && natW) { float hh4 = IniParams.Load(int2(63,0)).z;
+          float px4 = abs(g_psScene.m_projection._m11) * (hh4 > 1.0 ? hh4 : 540.0) / max(length(g_psScene.m_eyepos.xyz - v9.xyz), 0.05);
+          float3 cg = o0.xyz; float sp = o2.y, rg = o2.x; PESLitter(cg, sp, rg, wxz, px4, pesWearB, k444 * (1.0 - saturate(pesLine)));
+          o0.xyz = saturate(cg); o2.y = saturate(sp); o2.x = saturate(rg); } }
       if (Q7.w > 1.5 && Q7.w < 2.5) o0.xyz = float3(wr.x, wr.y, 0.0);   // depuracion: desgaste
     }
   }
