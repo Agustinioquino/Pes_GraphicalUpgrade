@@ -1,4 +1,4 @@
-; 26/12: sombras chicas que llegan a la luz (z434), hojas sobre botines / medias / pelota (w434), lo que hay entre las hojas (z444)
+; 26/12: sombras chicas que llegan a la luz (z434), hojas sobre botines / medias / pelota (w434); z444 queda en 0, Agustin no lo quiere
 ; en vivo, sin guardar. Cada linea es una foto: nombre | valores
 10_todo_en_0          | z434 0, w434 0, z444 0
 ; cada sombra sola, con y sin arreglo (los interruptores que Agustin apago vuelven a como estaban al terminar)
@@ -11,5 +11,3 @@ S3a_micro_vieja       | y88 1, x88 1, z434 0
 S3b_micro_arreglada   | y88 1, x88 1, z434 1
 S4_hojas_sobre_cosas  | w434 1
 S5_hojas_sobre_cosas_2| w434 2
-S6_entre_hojas        | z444 1
-S7_entre_hojas_2      | z444 2

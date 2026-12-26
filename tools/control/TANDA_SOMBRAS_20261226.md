@@ -21,9 +21,8 @@ Recortes al 200 % (piernas, medias, botín contra el pasto, pelota) y porcentaje
 - S2a / S2b: en la piel
 - S3a / S3b: decir también si oscurece o aclara
 - S4 y S5: solo en lo que está metido en el pasto, sin rayas sueltas más arriba
-- S6 y S7: arena y recortes entre las hojas, sin titileo
 
-Al final: z434 1, w434 1, z444 1, y los interruptores de Agustin como estaban.
+Al final: z434 1, w434 1, z444 0 (Agustin no quiere arena ni recortes), y los interruptores de Agustin como estaban.
 
 ## D. Límites
 250 ms por cuadro, 7,7 GB de memoria de video, 80 grados. Anotar ms antes y después.
