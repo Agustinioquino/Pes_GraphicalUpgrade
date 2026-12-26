@@ -5,6 +5,7 @@ SIEMPRE con el juego cerrado y con el OK escrito de Agustin. Si algo vivo no es 
   python instalar_rama.py --volver <carpeta del juego> <carpeta de la copia>
 
 Shaders y menus en / pt: se reemplazan solo si el archivo vivo es ALGUNA version que estuvo en la rama (los CRC salen de git, LF y CRLF). Si no lo es, se para.
+OJO 26/12: al ini de Agustin le faltan los renglones de menu desde dac0e514: usar dac0e514 como commit instalado (los CRC salen de toda la historia, no de ese commit).
 Ini: se suman filas y renglones nuevos del menu; ningun valor de Agustin cambia. estadios_sol.txt: solo si no esta (el suyo no se pisa).
 """
 import os
