@@ -21,6 +21,8 @@
 #include <cmath>
 #include <algorithm>
 #include <map>
+#include <string>
+#include <cstring>
 #include <cstdio>
 
 namespace fx {
@@ -53,7 +55,7 @@ double Noise1(double x, unsigned seed) {
 // cerrado y techado): cuanto tapan las tribunas; fuerza = viento tipico de la ciudad en m/s a 10 m (4 = promedio; 0 = no cambia).
 // Estadio que no esta en la tabla: reparo 0.5, fuerza sin cambio. Se lee una vez.
 struct StadiumWind { float shelter = 0.5f, typical = 0.0f; };
-std::map<int, StadiumWind> s_stadiums; bool s_stadLoaded = false;
+std::map<int, StadiumWind> s_stadiums; std::map<std::string, StadiumWind> s_stadPath; bool s_stadLoaded = false;
 void LoadStadiums() {
     s_stadLoaded = true;
     FILE* f = _wfopen((g_cfg.baseDir + L"viento_estadios.txt").c_str(), L"r");
@@ -62,10 +64,14 @@ void LoadStadiums() {
     while (fgets(line, sizeof(line), f)) {
         int id = -1; float sh = 0.5f, ty = 0.0f;
         if (line[0] == ';' || line[0] == '#') continue;
+        // (26/12 tc7k1c) por carpeta del stadium-server: "Carpeta del estadio = reparo ; viento" (minusculas o mayusculas). Por numero solo sin stadium-server
+        if (const char* eq = strchr(line, '=')) { std::string k(line, eq - line); while (!k.empty() && (unsigned char)k.back() <= ' ') k.pop_back(); size_t a = 0; while (a < k.size() && (unsigned char)k[a] <= ' ') a++; k = k.substr(a);
+            if (k.find_first_not_of("0123456789") != std::string::npos) { for (char& c : k) { if (c >= 'A' && c <= 'Z') c += 32; if (c == '/') c = '\\'; }
+                if (sscanf(eq + 1, " %f ; %f", &sh, &ty) >= 1) { StadiumWind w; w.shelter = std::clamp(sh, 0.0f, 1.0f); w.typical = std::clamp(ty, 0.0f, 15.0f); s_stadPath[k] = w; } continue; } }
         if (sscanf(line, " %d = %f ; %f", &id, &sh, &ty) >= 2 && id >= 0) { StadiumWind w; w.shelter = std::clamp(sh, 0.0f, 1.0f); w.typical = std::clamp(ty, 0.0f, 15.0f); s_stadiums[id] = w; }
     }
     fclose(f);
-    Log("viento unico: %d estadios en viento_estadios.txt", (int)s_stadiums.size());
+    Log("viento unico: %d estadios en viento_estadios.txt", (int)(s_stadiums.size() + s_stadPath.size()));
 }
 // hora real del partido (reloj del sol del motor): calma al amanecer, pico a media tarde, afloja de noche. 7 h 0.54, 12 h 1.03,
 // 16 h 1.29, 19 h 0.99, 22 h 0.65
@@ -125,7 +131,9 @@ void WindFrame(float (*p)[4], double tReal) {
     p[509][2] = std::clamp(P(508, 3, 1.0f), 0.0f, 2.0f);
     p[509][3] = 1.0f;
     if (!s_stadLoaded) LoadStadiums();
-    StadiumWind sw; { auto it = c.match.known ? s_stadiums.find(c.match.stadium) : s_stadiums.end(); if (it != s_stadiums.end()) sw = it->second; }
+    // (26/12) con la carpeta del stadium-server el numero no dice que estadio es: vale la carpeta, y si no esta en la lista, reparo medio
+    StadiumWind sw; if (c.match.known && !c.match.stadiumPath.empty()) { auto it = s_stadPath.find(c.match.stadiumPath); if (it != s_stadPath.end()) sw = it->second; }
+    else if (c.match.known) { auto it = s_stadiums.find(c.match.stadium); if (it != s_stadiums.end()) sw = it->second; }
     const bool shManual = c.live[503][0] > 0.5f;
     if (shManual) sw.shelter = std::clamp(P(503, 1, 0.5f), 0.0f, 1.0f);
     const int preset = std::clamp((int)lroundf(c.live[501][0]), 0, 4);

@@ -1526,7 +1526,7 @@ static void DrawPresetsTab() {
     } else if (m.stadium < 0) {
         ImGui::TextDisabled("%s", TRS("Todavia no empezo un partido (sin estadio)."));
     } else {
-        ImGui::Text(TRS("Estadio actual: id %d"), m.stadium);
+        ImGui::Text(TRS("Estadio actual: id %d"), m.stadium); if (!m.stadiumPath.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(%s)", m.stadiumPath.c_str()); }
         ImGui::SameLine(); ImGui::TextDisabled("  %s  |  %s", TRS(m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?"), TRS(m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?"));
     }
     if (!g_cfg.presetActive.file.empty()) {

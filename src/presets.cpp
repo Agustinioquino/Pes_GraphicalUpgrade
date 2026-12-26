@@ -118,15 +118,25 @@ void ClearPreset() {
     g_cfg.presetManual = true;   // hasta el proximo cambio de estadio no se vuelve a aplicar solo
 }
 
+// (26/12 tc7k1c) con el stadium-server de Sider el numero (62) es solo la ranura y lo comparten decenas de estadios: el preset de uno se aplicaba en
+// todos. Si se sabe la carpeta, el archivo lleva la carpeta (stadium_<carpeta>.ini); los guardados antes por numero siguen valiendo si no hay otro
+static std::string PresetKey(const MatchInfo& m) {
+    if (m.stadiumPath.empty()) return std::to_string(m.stadium);
+    std::string k; for (unsigned char c : m.stadiumPath) { const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; if (ok) k += (char)c; else if (!k.empty() && k.back() != '_') k += '_'; }
+    while (!k.empty() && k.back() == '_') k.pop_back();
+    if (k.empty() || k.find_first_not_of("0123456789") == std::string::npos) k = "c_" + k;   // una carpeta que es solo un numero no es el numero del juego
+    return k.substr(0, 90);
+}
+static std::string PresetFileName(const std::string& key, int tod) { return "stadium_" + key + (tod >= 0 ? (tod == 1 ? "_night" : "_day") : "") + ".ini"; }
 // nombre del archivo que corresponde al partido actual (el mas especifico que exista)
-static std::string PresetNameFor(int stadium, int tod) {
-    char buf[64];
-    if (tod >= 0) {
-        snprintf(buf, sizeof(buf), "stadium_%d_%s.ini", stadium, tod == 1 ? "night" : "day");
-        if (GetFileAttributesW((PresetDir() + W(buf)).c_str()) != INVALID_FILE_ATTRIBUTES) return buf;
+static std::string PresetNameFor(const MatchInfo& m) {
+    const std::string keys[2] = { PresetKey(m), std::to_string(m.stadium) };
+    for (int i = 0; i < (keys[0] == keys[1] ? 1 : 2); i++) for (int t : { m.timeofday, -1 }) {
+        const std::string f = PresetFileName(keys[i], t);
+        if (GetFileAttributesW((PresetDir() + W(f)).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        if (i == 1) Log("preset %s: es del numero %d, que con el stadium-server lo comparten varios estadios; al guardarlo de nuevo queda solo para este (%s)", f.c_str(), m.stadium, m.stadiumPath.c_str());
+        return f;
     }
-    snprintf(buf, sizeof(buf), "stadium_%d.ini", stadium);
-    if (GetFileAttributesW((PresetDir() + W(buf)).c_str()) != INVALID_FILE_ATTRIBUTES) return buf;
     return "";
 }
 
@@ -179,7 +189,7 @@ void PollMatch() {
     first = false; lastWrite = w;
     MatchInfo m; ReadMatch(m);
     std::lock_guard<std::mutex> lk(g_cfgMutex);
-    bool changed = m.stadium != g_cfg.match.stadium || m.timeofday != g_cfg.match.timeofday;
+    bool changed = m.stadium != g_cfg.match.stadium || m.stadiumPath != g_cfg.match.stadiumPath || m.timeofday != g_cfg.match.timeofday;
     if (m.homeTeam != g_cfg.match.homeTeam || m.awayTeam != g_cfg.match.awayTeam || m.homeCrest != g_cfg.match.homeCrest || m.awayCrest != g_cfg.match.awayCrest)
         Log("escudos: local %d (%s, camiseta %.2f %.2f %.2f), visitante %d (%s, camiseta %.2f %.2f %.2f)",
             m.homeTeam, m.homeCrest == 1 ? "bordado" : m.homeCrest == 0 ? "impreso" : "sin dato", m.homeC1[0], m.homeC1[1], m.homeC1[2],
@@ -189,7 +199,7 @@ void PollMatch() {
     MatchWind(m, w);   // (02/11) viento de este partido (hora, clima, estacion y azar) -> cloth.ini
     if (changed) g_cfg.presetManual = false;
     if (g_cfg.presetManual) return;
-    std::string f = m.stadium >= 0 ? PresetNameFor(m.stadium, m.timeofday) : "";
+    std::string f = m.stadium >= 0 ? PresetNameFor(m) : "";
     if (f.empty()) { if (!g_cfg.presetKeys.empty()) { RestoreUser(); Log("estadio %d sin preset: valores del usuario", m.stadium); } return; }
     if (f == g_cfg.presetActive.file) return;
     PresetFile p;
@@ -201,10 +211,8 @@ bool SavePresetForMatch(const std::string& name, const std::string& author, bool
     std::lock_guard<std::mutex> lk(g_cfgMutex);
     if (g_cfg.match.stadium < 0) return false;
     CreateDirectoryW(PresetDir().c_str(), nullptr);
-    char buf[64];
     int tod = onlyThisTime ? g_cfg.match.timeofday : -1;
-    if (tod >= 0) snprintf(buf, sizeof(buf), "stadium_%d_%s.ini", g_cfg.match.stadium, tod == 1 ? "night" : "day");
-    else snprintf(buf, sizeof(buf), "stadium_%d.ini", g_cfg.match.stadium);
+    const std::string buf = PresetFileName(PresetKey(g_cfg.match), tod);
     outFile = buf;
     std::ofstream f(PresetDir() + W(buf), std::ios::binary | std::ios::trunc);
     if (!f) return false;
@@ -234,7 +242,7 @@ bool SavePresetForMatch(const std::string& name, const std::string& author, bool
     }
     // el preset queda activo tal cual (sus claves son las que se restauran al cambiar de estadio)
     g_cfg.presetKeys = p.values; g_cfg.presetActive = p; g_cfg.presetManual = false;
-    Log("preset guardado: %s (%d valores)", buf, (int)p.values.size());
+    Log("preset guardado: %s (%d valores)", buf.c_str(), (int)p.values.size());
     return true;
 }
 

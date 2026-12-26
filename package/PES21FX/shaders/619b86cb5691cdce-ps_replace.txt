@@ -120,7 +120,7 @@ cbuffer PESLightCopyC : register(b13)
 // Lo que mira al sol recibe mas cielo (el cielo alrededor del sol brilla mas), de espaldas menos, abajo el verde de la cancha.
 // (25/12 tc7k1c) 901 w: con la luz de la sombra fisica prendida, los pisos y tintes rojizos de la piel tapada pasan a gris del mismo brillo
 // (la sombra real es mas azul que el sol; el rojo va solo en el borde de la sombra). 0 = si, 1 = quedan como estaban
-float3 PesSomN(float3 c) { float4 p = IniParams.Load(int2(901,0)); return (p.x > 0.5 && p.w < 0.5) ? dot(c, float3(0.2126, 0.7152, 0.0722)).xxx : c; }
+float3 PesSomN(float3 c) { float4 p = IniParams.Load(int2(901,0)); return lerp(c, dot(c, float3(0.2126, 0.7152, 0.0722)).xxx, (p.x > 0.5 && p.w < 0.5) ? 1.0 : saturate(IniParams.Load(int2(906,0)).x)); }   // (26/12) 906 x: cuanto se sacan los tintes rojizos de la piel tapada (0 = como antes)
 bool PESSkySHOn() { return IniParams.Load(int2(525,0)).x > 0.5 && IniParams.Load(int2(533,0)).w > 0.5; }
 float3 PESSkySH(float3 n, float3 up, float3 Ld) {
   float3 h = Ld - up * dot(Ld, up);
@@ -2233,6 +2233,12 @@ void main(
       nW9 = dot(nW9, nW9) > 1e-8 ? normalize(nW9) : float3(0.0, 1.0, 0.0);
       float4 e9; float c9;
       [branch] if (PESEstLuz(pW9, nW9, e9, c9)) {
+        // (26/12 tc7k1c) 906 z: el sol que devuelven las tribunas sale con el color medido de ESTE estadio y su gente (907, lightmeter.cpp) y no con el
+        // gris fijo de pes_est_luz_cs (kStand). Tope: entre la mitad y el doble de luz
+        { float kE9 = saturate(IniParams.Load(int2(906,0)).z); float4 T9 = IniParams.Load(int2(907,0));
+          if (kE9 > 0.0 && T9.w > 0.0) { const float3 lw9 = float3(0.2126, 0.7152, 0.0722), g9 = float3(0.24, 0.22, 0.20);
+            float lT9 = max(dot(T9.xyz, lw9), 1e-3); float3 t9 = lerp(lT9.xxx, T9.xyz, 0.85); t9 *= clamp(lT9, 0.11, 0.44) / lT9;
+            e9.rgb *= lerp(1.0, t9 / g9, kE9 * saturate(T9.w)); } }
         float3 Ld9 = pLc_dir.xyz; float nl9 = 0.0; bool sol9 = dot(Ld9, Ld9) > 1e-6;
         if (sol9) { Ld9 = normalize(Ld9); float3 n9 = nV9; if (tyC == 3) { n9 = normalize(PesMvAx(1)); if (dot(n9, Ld9) < 0.0) n9 = -n9; } nl9 = saturate(dot(n9, Ld9)); }
         float sh9 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh9 *= sh9;

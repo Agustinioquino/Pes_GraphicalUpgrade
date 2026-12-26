@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 906;   // (26/12 tc7k1c) 905 = MALLA DE LOS RAYOS ACTUALIZADA (rtshadow.cpp: x 1 = refit cuando entran los mismos triangulos, rearmada cada 8 cuadros); 904 pasto (u0pb22)
+constexpr int kParamCount = 908;   // (26/12 tc7k1c) 907 = color medido de las tribunas (lo escribe lightmeter.cpp, no va al ini: rgb, w cuanto vale); 906 = z las tribunas devuelven sol con ese color (0 = gris como antes); SOMBRA SIN ROJO DE MAS: x saca los tintes rojizos de la piel tapada (619b PesSomN, 0 = como antes), y tono conservado en lo oscuro (filmtone.cpp, 0 = como antes)
+// antes: constexpr int kParamCount = 906;   // (26/12 tc7k1c) 905 = MALLA DE LOS RAYOS ACTUALIZADA (rtshadow.cpp: x 1 = refit cuando entran los mismos triangulos, rearmada cada 8 cuadros); 904 pasto (u0pb22)
 // antes: constexpr int kParamCount = 904;   // (26/12 tc7k1c) 903 = SOL REAL POR ESTADIO (solestadio.cpp + estadios_sol.txt): x 1 = prendido, y 1 = fecha del partido, z grados que se suman al rumbo, w estadio en los rayos: cobertura minima de los dibujos con agujeros (0 = 0.6, -1 = no entran); 904 reservada para el pasto (u0pb22)
 // antes: constexpr int kParamCount = 903;   // (25/12 tc7k1c) 902 = TRIBUNA A LA SOMBRA (solo shader 619b: x 1 = prendida / 2 = + vista de prueba (fila vacia = apagada), y luz que queda a la sombra 0 = 0.56, z cuanto va al color del cielo 0 = 0.6)
 // antes: constexpr int kParamCount = 902;   // (25/12 tc7k1c) 901 = LUZ DE LA SOMBRA CON LA CUENTA FISICA (solo shader 619b: x 1 = prendida (fila vacia = apagada), y fuerza 0 = 1, z tope en partes del sol 0 = 0.35, w tintes rojizos de la piel tapada: 0 = a gris, 1 = quedan)
