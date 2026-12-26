@@ -60,7 +60,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float s = N.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (s + N.z), b = N.x * N.y * a;
   const float3 T = float3(1.0 + s * N.x * N.x * a, s * b, -s * N.x), B = float3(b, s + N.y * N.y * a, -N.y);
   const uint n = clamp(g_amb.z, 1u, 8u); const uint j = kBayer[(id.y & 3) * 4 + (id.x & 3)];
-  const float len = g_ambF.x; float occ = 0.0, loss = 0.0; float3 bl = 0.0;
+  const float len = g_ambF.x; float occ = 0.0, loss = 0.0; float3 bl = 0.0, blA = 0.0;
   const bool turf = !ground && L.y >= 0.03 && g_ambF.w > 0.0;
   [loop] for (uint i = 0; i < n; i++) {
     const float u = (float(j + 16 * i) + 0.5) / float(16 * n), st = sqrt(u), ct = sqrt(1.0 - u);
@@ -86,14 +86,17 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     const float3 hn = TriNormal(q.CommittedPrimitiveIndex(), -r.Direction); const float nl = dot(hn, L);
     if (L.y < 0.03) continue;
     const float3 H = O + r.Direction * t;
-    float E = lerp(0.6 * kTurf * L.y, kSky2, 0.5 + 0.5 * hn.y);
+    const float Ea = lerp(0.6 * kTurf * L.y, kSky2, 0.5 + 0.5 * hn.y); float E = 0.0;
     if (nl > 0.02) {
     RayDesc rs; rs.Origin = H + hn * 0.004; rs.Direction = L; rs.TMin = 0.004; rs.TMax = g_maxDist;
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> qs; qs.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, rs); qs.Proceed();
     if (qs.CommittedStatus() != COMMITTED_TRIANGLE_HIT) E += nl;
     }
-    bl += w * E * AlbedoAt(H, hn, lo, hi);
+    const float3 al = AlbedoAt(H, hn, lo, hi); bl += w * E * al; blA += w * Ea * al;
   }
+  // (26/12 tc7k1c, Agustin: "en el interior de la boca apoyando la oclusion y sombras de dedos") en un hueco cerrado lo que hay alrededor tampoco ve el
+  // cielo: su luz de ambiente baja con lo tapado que esta el punto. Antes la boca, el puno y la axila recibian la misma que una parte abierta
+  bl += blA * (g_pad.y < 0.5 ? 1.0 - 0.8 * smoothstep(0.35, 1.0, occ / float(n)) : 1.0);
   bl -= loss * L.y * kTurf * g_ambF.w;
   g_out[id.xy] = float4(bl, occ) * (fade / float(n));
 }
