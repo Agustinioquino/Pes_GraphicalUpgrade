@@ -7,7 +7,7 @@
 ; rumbo    = hacia donde mira la camara de TV: 0 norte, 90 este, 180 sur, 270 oeste. -1 = no se sabe (queda la orientacion que trae el estadio)
 ; GMT      = hora legal del lugar en verano (Chile -3, Espana 2, Inglaterra 1, India 5.5)
 ; Se vuelve a leer sola al guardarla, con el juego abierto. Estadio que no esta: queda el sol del juego.
-; Tabla armada el 26/12 desde Wikidata (coordenadas) y OpenStreetMap (eje de la cancha): 551 estadios del stadium-server. "lado supuesto" = camara mirando al lado mas al este.
+; Tabla armada el 26/12 desde Wikidata (coordenadas) y OpenStreetMap (eje de la cancha): 551 estadios del stadium-server. "lado supuesto" = camara mirando al lado mas al este. Ejes: (c) OpenStreetMap contributors, ODbL (openstreetmap.org/copyright). Coordenadas: Wikidata, CC0.
 Argentina\15 de Abril = -31.63185 ; -60.71587 ; 11 ; -3 ; 15 de Abril (lado supuesto)
 Argentina\20 de Octubre = -34.89065 ; -58.56326 ; 137 ; -3 ; 20 de Octubre (lado supuesto)
 Argentina\23 de Agosto = -24.19861 ; -65.29083 ; 65 ; -3 ; 23 de Agosto (lado supuesto)

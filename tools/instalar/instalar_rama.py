@@ -7,7 +7,7 @@ SIEMPRE con el juego cerrado y con el OK escrito de Agustin. Si algo vivo no es 
 Shaders y menus en / pt: se reemplazan solo si el archivo vivo es ALGUNA version que estuvo en la rama (los CRC salen de git, LF y CRLF). Si no lo es, se para.
 OJO 26/12: al ini de Agustin le faltan los renglones de menu desde dac0e514: usar dac0e514 como commit instalado (los CRC salen de toda la historia, no de ese commit).
 Ini: se suman filas y renglones nuevos del menu; ningun valor de Agustin cambia. estadios_sol.txt: solo si no esta (el suyo no se pisa);
-con --estadios <archivo> entra esa tabla si la viva es una de la rama. Los modulos de package/sider van a la carpeta modules de su Sider, solo si ya estan ahi.
+con --estadios <archivo> entra esa tabla si la viva es una de la rama. Los modulos de package/sider van a <carpeta>\modules del juego, solo si ya estan ahi.
 """
 import glob
 import os
@@ -76,11 +76,14 @@ def main():
         if r.replace("\\", "/") == "PES21FX/PES21FX.ini":
             continue
         if r.replace("\\", "/").startswith("sider/"):   # los modulos viven en la carpeta de Sider (la que tiene sider.ini), no en G\sider
-            d = [os.path.dirname(x) for x in glob.glob(os.path.join(glob.escape(G), "*", "sider.ini"))]
-            p = os.path.join(d[0], "modules", os.path.basename(r)) if len(d) == 1 else ""
-            if not p.endswith(".lua") or not os.path.exists(p):
+            d = [x for x in glob.glob(os.path.join(glob.escape(G), "*", "modules", os.path.basename(r))) if r.endswith(".lua")]
+            if not d:
                 print("  no se toca (ese modulo no esta en su Sider):", r)   # activar uno nuevo pide tocar sider.ini: aparte y con su OK
                 continue
+            if len(d) > 1:
+                mal.append("%s esta en mas de una carpeta: %s" % (r, d))
+                continue
+            p = d[0]
             r = os.path.relpath(p, G)
         try:
             b = g("show", C + ":" + ruta)

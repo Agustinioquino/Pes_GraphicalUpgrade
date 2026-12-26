@@ -1,3 +1,5 @@
+**YA INSTALADO el 26/12 a las 18:15** (3ae6db7b, prendido). No repetir.
+
 # Sol real por estadio: clave por carpeta y tabla de 551 estadios
 
 **Solo si Agustin escribe en el hilo "instalá el sol".** Con el juego cerrado; no abrirlo. G = `D:\SteamLibrary\steamapps\common\eFootball PES 2021`.

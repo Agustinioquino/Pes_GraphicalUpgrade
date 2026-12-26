@@ -15,13 +15,17 @@ Límites:
 2. `tools/control/KIT_BLANCO_20261226.md`. Medir también, en una cara al sol y a la sombra (R/G y brillo): w94 0 y 1, x616 y la sombra de la cabeza, de a uno. Es para saber qué agrisa y qué enrojece la piel.
 3. **Nada de pasto.** Agustin, 08:31: "lo del pasto para el hilo del pasto". Al terminar 1 y 2, soltar el panel y avisar, para que siga ese hilo.
    No correr ya la parte del ini de `INSTALAR_20261226.md`: sus valores y el preset ya están puestos. Los renglones nuevos del menú entran con el punto 0.
-4. `tools/control/INSTALAR_SOL_20261226.md`: solo si él escribe "instalá el sol". Va antes que 1 y 2 si el juego está cerrado.
+4. Sol real (ya instalado, x903 = 1), en la misma partida nueva: líneas "sol por estadio:" del registro (cuántos estadios, carpeta, altura, rumbo y lo que traía el juego), `stadium_path` en
+   `PES21FX_match.ini`, y una foto con x903 en 0 y otra en 1, misma toma, sin guardar. Dejar al final el valor que tenía.
+   Correr KIT_BLANCO y la piel con el sol que él tenga puesto, sin cambiarlo en el medio.
 
 ## Rayos livianos (x905): no instalar la DLL `dll_e7fa0ed_rayos_livianos`
 Esa rama lee `g_cfg.live[905]` con `kParamCount` en 904: lee fuera de la tabla y el ini ignora x905. Corregido en la rama principal (`kParamCount` 906). Compilar de nuevo desde ahí cuando toque.
+La DLL viva 0E9176CB (3ae6db7b) también viene con 904: ahí x905 no se puede prender ni desde el ini ni desde Insert, y la lectura de más cae en un dato que da siempre apagado. Sin apuro.
 Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 906.
 
 ## Hecho
+- 26/12 18:15: sol real por estadio, 3ae6db7b, DLL 0E9176CB, ini 3EDF9AC5 y después x903 = 1 (copias `backup_3ae6db7b` y `backup_sol_20261226`).
 - 26/12 17:50: tabla de sol real, 551 estadios por carpeta, en `B:\VisualPes21\estadios\estadios_sol_carpetas.txt`. Sin copiar al juego.
 - 26/12 08:57: camino B, f6894cd2, DLL D55DA1B4, ini 7F2497CE (copia `backup_f6894cd2`). Sin ver en el juego.
 - 26/12 08:40: franjas con el sol apagadas, 5fb59586, misma DLL 0FC8D8F9, ini 321CCC70 (copia `backup_5fb59586`).
