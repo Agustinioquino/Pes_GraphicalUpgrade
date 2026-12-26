@@ -3,7 +3,7 @@
 #ifndef PES_RT_SUN
 #define PES_RT_SUN
 RaytracingAccelerationStructure g_scene : register(t0);
-struct RtSur { float3 N, O; float dist, NL, bias; bool on, ground, back; };
+struct RtSur { float3 N, O; float dist, NL, bias, fino; bool on, ground, back; };
 // de donde salen los rayos de este pixel
 RtSur RtSurface(int2 p, float3 P, int2 lo, int2 hi) {
   RtSur s; float3 toEye = gs_eye - P; s.dist = length(toEye); const float3 L = gs_sun.xyz; const float dist = s.dist;
@@ -13,10 +13,13 @@ RtSur RtSurface(int2 p, float3 P, int2 lo, int2 hi) {
   // se ve y la de la pasada de sombras difieren 1 a 2 cm. Prueba de Agustin 22/12 20:48: saliendo de lo que se ve habia que tirar todo lo cercano, y
   // con el sol rasante se perdia la sombra del hombro sobre el pecho y de la mano sobre el short
   float3 N = float3(0, 1, 0), O = P; bool on = false;
+  // (26/12 tc7k1c, Agustin: "sombras de dedos") desde que distancia cuenta lo que tapa: el lado del triangulo de donde sale el rayo. La tela tiene
+  // triangulos de 2 cm o mas y queda como estaba (1 a 3 cm); los dedos, las orejas y los labios son mucho mas finos y perdian su sombra pegada
+  s.fino = 0.02;
   if (!ground) {
     const float3 V = -toEye / max(dist, 1e-6); RayDesc r; r.Origin = gs_eye; r.Direction = V; r.TMin = max(dist - 0.10, 0.0); r.TMax = dist + 0.05;
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> qs; qs.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, r); qs.Proceed();
-    if (qs.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { on = true; N = TriNormal(qs.CommittedPrimitiveIndex(), -V); O = gs_eye + V * qs.CommittedRayT(); }
+    if (qs.CommittedStatus() == COMMITTED_TRIANGLE_HIT) { on = true; N = TriNormal(qs.CommittedPrimitiveIndex(), -V); O = gs_eye + V * qs.CommittedRayT(); if (g_pad.y < 0.5) s.fino = clamp(TriEdge(qs.CommittedPrimitiveIndex()), 0.005, 0.02); }
     else N = NormalAt(p, P, toEye, lo, hi);
   }
   const float NL = dot(N, L);
@@ -41,7 +44,7 @@ float RtBlock(RtSur s, float3 D, out float t) {
       hit = true; t = q.CommittedRayT();
       // choque cercano. Sobre la malla cuenta desde 1 a 3 cm (los pliegues de la tela no); en una cara casi de costado al sol recien desde 5 a 12 cm
       // y de a poco: ahi las caras planas del modelo se tapan solas y se verian los triangulos. Fuera de la malla cuenta segun la altura sobre la superficie
-      const float near = ground ? 1.0 : back ? 0.0 : on ? smoothstep(0.01, 0.03, t / (1.0 + 0.05 * min(dist, 40.0))) * lerp(smoothstep(0.05, 0.12, t) * smoothstep(0.02, 0.08, NL), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + s.bias);
+      const float near = ground ? 1.0 : back ? 0.0 : on ? smoothstep(0.5 * s.fino, 1.5 * s.fino, t / (1.0 + 0.05 * min(dist, 40.0))) * lerp(smoothstep(0.05, 0.12, t) * smoothstep(0.02, 0.08, NL), 1.0, smoothstep(0.05, 0.2, NL)) : smoothstep(0.02, 0.045, t * NL + s.bias);
       w = lerp(near, 1.0, smoothstep(0.35, 0.7, t));
     }
   }

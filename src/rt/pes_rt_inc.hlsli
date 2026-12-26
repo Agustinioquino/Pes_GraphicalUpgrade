@@ -11,7 +11,7 @@ cbuffer RtConst : register(b0) {
   float  g_maxDist;   // largo maximo del rayo en metros
   float  g_maxView;   // hasta que distancia de la camara valen los rayos (la ultima persona elegida); se apagan de a poco desde el 90 %
   float  g_k;         // fuerza de la entrada / salida segun el tamano de los jugadores en pantalla
-  float2 g_pad;
+  float2 g_pad;       // x = borde como antes (w894), y = 1: sin el detalle de cerca (w857, para comparar)
   uint4  g_amb;       // luz de ambiente: ancho y alto de su textura (media resolucion), rayos por pixel, 1 = hay albedo
   float4 g_ambF;      // x largo de los rayos de ambiente en metros, y cuanto pesa este cuadro contra el anterior (1 = sin anterior), z cual de las dos camaras guardadas es la de este, w cuanto se descuenta el pasto que un cuerpo deja a la sombra (0 = nada)
 };
@@ -73,6 +73,11 @@ float3 NormalAt(int2 p, float3 P, float3 toEye, int2 lo, int2 hi) {
   float3 N = cross(ax, ay); const float nl = length(N);
   N = nl > 1e-12 ? N / nl : normalize(toEye);
   return dot(N, toEye) < 0.0 ? -N : N;
+}
+float TriEdge(uint prim) {   // (26/12) el lado mas largo: que tan fina es la malla en ese punto
+  const uint o = 512 + prim * 48;
+  const float3 a = asfloat(g_geo.Load3(o)), b = asfloat(g_geo.Load3(o + 16)), c = asfloat(g_geo.Load3(o + 32)), x = b - a, y = c - b, z = a - c;
+  return sqrt(max(dot(x, x), max(dot(y, y), dot(z, z))));
 }
 float3 TriNormal(uint prim, float3 toward) {   // normal de la cara, del lado de "toward"
   const uint o = 512 + prim * 48;
