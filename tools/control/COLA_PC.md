@@ -13,4 +13,10 @@ Límites:
 2. Con el juego cerrado: `tools/control/REPARTO_RAYOS_20261226.md`, parte de la PC.
 3. Con el juego abierto y la repetición en pausa: `tools/control/KIT_BLANCO_20261226.md`.
 
+4. Tabla de estadios para el sol real (sin abrir el juego): completar `package/PES21FX/estadios_sol.txt` con los estadios que él tiene instalados, a partir de lo juntado en
+   `B:\VisualPes21\estadios`. Formato y ejemplo, en la cabecera del archivo. Dejarlo en `/mnt/project-files/estadios_sol/` o en su PC y avisar; no copiarlo al juego.
+   - `rumbo` = hacia dónde mira la cámara de TV (0 norte, 90 este). Sale del eje largo de la cancha en OpenStreetMap: eje + 90 o eje - 90. Si no se sabe de qué lado está
+     la cámara, elegir la que mira más al este (la platea principal suele estar al oeste, con el sol de tarde a la espalda) y anotarlo en el nombre con "(lado supuesto)".
+   - `GMT` = hora legal en verano. Coordenada que no se pudo comprobar: no poner el renglón.
+
 ## Hecho
