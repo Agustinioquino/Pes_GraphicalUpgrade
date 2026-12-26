@@ -22,7 +22,14 @@ Límites:
 ## Rayos livianos (x905): no instalar la DLL `dll_e7fa0ed_rayos_livianos`
 Esa rama lee `g_cfg.live[905]` con `kParamCount` en 904: lee fuera de la tabla y el ini ignora x905. Corregido en la rama principal (`kParamCount` 906). Compilar de nuevo desde ahí cuando toque.
 La DLL viva 0E9176CB (3ae6db7b) también viene con 904: ahí x905 no se puede prender ni desde el ini ni desde Insert, y la lectura de más cae en un dato que da siempre apagado. Sin apuro.
-Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 906.
+Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 908 (906 y 907 usadas el 26/12 a la noche).
+
+## Listo en la rama, SIN INSTALAR (falta su OK escrito): tanda "sombra sin rojo" del 26/12 a la noche
+DLL nueva (kParamCount 908) + `619b86cb5691cdce-ps_replace.txt` + `pes_lightmeter_cs.hlsl` + `viento_estadios.txt` + menús. Entra apagada (906 en 0) y se prueba en vivo:
+- `y906` 0 / 1: tono conservado en la sombra (toda la imagen). `x906` 0 / 1: sin los tintes rojizos de la piel tapada. Medir R/G de la piel a la sombra; meta 1.54 a 1.89.
+- `z906` 0 / 1: tribunas con su color (necesita 890 y los rayos). En el registro: "medidor de luz: color de las tribunas".
+- Sudor: línea "sudor 2 (60 s)", ahora dice en cuántos jugadores leyó la resistencia y si reconoció la posición.
+- Un preset guardado antes por número (`stadium_62.ini`) sigue valiendo y el registro avisa; los nuevos se guardan con la carpeta del estadio.
 
 ## Hecho
 - 26/12 18:15: sol real por estadio, 3ae6db7b, DLL 0E9176CB, ini 3EDF9AC5 y después x903 = 1 (copias `backup_3ae6db7b` y `backup_sol_20261226`).
