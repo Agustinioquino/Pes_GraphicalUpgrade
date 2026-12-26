@@ -2853,6 +2853,11 @@ static void OnSwapChain(IUnknown* devUnk, IDXGISwapChain* sc) {
     if (g_cfg.optPresent) HookSwapChain(sc);
     DXGI_SWAP_CHAIN_DESC sd{}; sc->GetDesc(&sd);
     Log("cadena de intercambio del juego: %ux%u", sd.BufferDesc.Width, sd.BufferDesc.Height);
+    // (26/12, Agustin: "no se si le da todo el ancho de banda de mi pc al juego") como presenta la imagen: con DISCARD / SEQUENTIAL (0 / 1,
+    // modelo viejo) en ventana cada cuadro pasa por el compositor de Windows; con FLIP (3 / 4) puede ir directo a la pantalla como en Pantalla completa
+    Log("cadena de intercambio del juego: efecto %d (%s), %u buffers, formato %d, banderas %X, %s, refresco %u/%u", (int)sd.SwapEffect,
+        sd.SwapEffect >= 3 ? "FLIP: puede ir directo a la pantalla" : "modelo viejo: pasa por el compositor de Windows en ventana", sd.BufferCount, (int)sd.BufferDesc.Format,
+        sd.Flags, sd.Windowed ? "en ventana" : "pantalla completa exclusiva", sd.BufferDesc.RefreshRate.Numerator, sd.BufferDesc.RefreshRate.Denominator);
     BorderlessEnsure(sd.OutputWindow, sd.Windowed != FALSE, sd.BufferDesc.Width, sd.BufferDesc.Height);   // (15/11) borderless.cpp
 }
 static HRESULT STDMETHODCALLTYPE hk_CreateSC(IDXGIFactory* f, IUnknown* dev, DXGI_SWAP_CHAIN_DESC* d, IDXGISwapChain** sc) {
