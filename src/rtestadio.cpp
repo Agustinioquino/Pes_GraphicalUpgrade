@@ -45,7 +45,7 @@ static const float kX0 = -62.0f, kZ0 = -44.0f, kSX = 124.0f, kSZ = 88.0f;   // z
 static const UINT kMapW = 4096, kMapH = 2912, kVolX = 64, kVolZ = 48, kVolY = 6, kVolRays = 512;
 static const float kSunTan = 0.0047f;
 
-struct Cap { UINT off, n, pv; uint64_t vs, ps; int f; };
+struct Cap { UINT off, n, pv; uint64_t vs, ps; int f; int tex; };   // tex: textura de alfa del PS con agujeros (indice en s_tex), -1 = opaco
 struct Geo { std::vector<float> p; std::vector<uint32_t> nrm; float lo[3], hi[3]; UINT tris = 0; };   // 9 floats por triangulo
 struct Cons { float reg[4], sun[4]; UINT n[4], m[4]; };
 
@@ -64,6 +64,52 @@ static std::atomic<int> s_state{kIdle}; static std::string s_why; static bool s_
 static const char* kStN[] = { "esperando la pasada del estadio", "grabando", "leyendo", "ordenando", "armando la escena", "calculando el sol", "calculando la luz", "listo", "apagado" };
 static int s_copyF = -100, s_noCapN = 0; static double s_tCap = 0, s_tState = 0; static bool s_ask = false, s_dry = false; std::string StadiumPassText();   // exepatch.cpp
 static std::shared_ptr<Geo> s_geo; static std::atomic<int> s_workR{0}; static std::shared_ptr<Geo> s_workGeo; static std::string s_workTxt; static float s_capSun[3] = {};
+// (26/12 PC, REPARTO_RAYOS punto 1) LOS DIBUJOS CON AGUJEROS. El partido de Agustin (26/12 05:42) dio "no sirve: matriz rara en 130": de los 650
+// dibujos de la pasada, los 520 del estadio (VS 4ee98934) tienen un PS con discard y se tiraban todos por eso, aunque casi todos son opacos
+// (techo, tribunas, paredes); quedaban solo los 130 de las cascadas. Ahora entran, se guarda la textura t0 de su PS y antes de leer los
+// triangulos un compute mide en 256 puntos (mip de ~32 px) que parte de la textura pasa el recorte (alfa >= 0.5). Se tiran solo los de
+// cobertura < z890 (0 = 0.6): redes, rejas, publico en tarjetas. y890 = 1: como antes (sin dibujos con agujeros).
+static const UINT kTexMax = 2048;
+static std::vector<ID3D11ShaderResourceView*> s_tex; static std::unordered_map<ID3D11ShaderResourceView*, int> s_texIx;   // con s_mx
+static std::vector<float> s_cov; static UINT s_holesIn = 0, s_holesNoTex = 0;
+static ID3D11ComputeShader* s_covCS = nullptr; static ID3D11Buffer* s_covBuf = nullptr; static ID3D11UnorderedAccessView* s_covUAV = nullptr; static ID3D11Buffer* s_covSt = nullptr;
+static ID3D11Buffer* s_covCB = nullptr; static ID3D11SamplerState* s_covSmp = nullptr; static bool s_covTried = false; static UINT s_covN = 0;
+static const char* kCovCS =
+    "Texture2D<float4> T : register(t0); SamplerState S : register(s0); RWBuffer<float> O : register(u0);\n"
+    "cbuffer C : register(b0) { uint idx; float lod; uint2 pad; };\n"
+    "groupshared float g[256];\n"
+    "[numthreads(16, 16, 1)] void main(uint3 t : SV_GroupThreadID, uint gi : SV_GroupIndex) {\n"
+    "  g[gi] = T.SampleLevel(S, (t.xy + 0.5) / 16.0, lod).a >= 0.5 ? 1.0 : 0.0; GroupMemoryBarrierWithGroupSync();\n"
+    "  [unroll] for (uint s = 128; s > 0; s >>= 1) { if (gi < s) g[gi] += g[gi + s]; GroupMemoryBarrierWithGroupSync(); }\n"
+    "  if (gi == 0) O[idx] = g[0] / 256.0; }\n";
+static void TexFree() { for (auto* v : s_tex) if (v) v->Release(); s_tex.clear(); s_texIx.clear(); }
+// en el contexto inmediato, al cerrar la grabacion: una pasada por textura. Deja el estado del CS como estaba
+static bool CovRun(ID3D11DeviceContext* c) {
+    s_covN = 0; if (s_tex.empty()) return true;
+    if (!s_covTried) { s_covTried = true;
+        if (ID3DBlob* b = CompileSourceShader("pes_est_cov_cs", kCovCS, "cs_5_0")) { g_dev.dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s_covCS); b->Release(); }
+        D3D11_BUFFER_DESC d{}; d.ByteWidth = kTexMax * 4; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_UNORDERED_ACCESS; g_dev.dev->CreateBuffer(&d, nullptr, &s_covBuf);
+        if (s_covBuf) { D3D11_UNORDERED_ACCESS_VIEW_DESC u{}; u.Format = DXGI_FORMAT_R32_FLOAT; u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = kTexMax; g_dev.dev->CreateUnorderedAccessView(s_covBuf, &u, &s_covUAV); }
+        d.BindFlags = 0; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; g_dev.dev->CreateBuffer(&d, nullptr, &s_covSt);
+        D3D11_BUFFER_DESC cb{}; cb.ByteWidth = 16; cb.Usage = D3D11_USAGE_DEFAULT; cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER; g_dev.dev->CreateBuffer(&cb, nullptr, &s_covCB);
+        D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; sd.MaxLOD = D3D11_FLOAT32_MAX; g_dev.dev->CreateSamplerState(&sd, &s_covSmp);
+        if (!s_covCS || !s_covUAV || !s_covSt || !s_covCB || !s_covSmp) Log("estadio: no se pudo armar la medida del alfa: los dibujos con agujeros entran todos"); }
+    if (!s_covCS || !s_covUAV || !s_covSt || !s_covCB || !s_covSmp) return false;
+    ID3D11ComputeShader* oCS = nullptr; ID3D11ClassInstance* oCI[256]; UINT oNCI = 256; c->CSGetShader(&oCS, oCI, &oNCI);
+    ID3D11ShaderResourceView* oT = nullptr; c->CSGetShaderResources(0, 1, &oT); ID3D11UnorderedAccessView* oU = nullptr; c->CSGetUnorderedAccessViews(0, 1, &oU);
+    ID3D11Buffer* oB = nullptr; c->CSGetConstantBuffers(0, 1, &oB); ID3D11SamplerState* oS = nullptr; c->CSGetSamplers(0, 1, &oS);
+    c->CSSetShader(s_covCS, nullptr, 0); c->CSSetSamplers(0, 1, &s_covSmp); c->CSSetConstantBuffers(0, 1, &s_covCB); UINT keep = (UINT)-1; c->CSSetUnorderedAccessViews(0, 1, &s_covUAV, &keep);
+    const UINT n = (std::min)((UINT)s_tex.size(), kTexMax);
+    for (UINT i = 0; i < n; i++) { ID3D11ShaderResourceView* v = s_tex[i]; float lod = 0;
+        { ID3D11Resource* r = nullptr; v->GetResource(&r); D3D11_RESOURCE_DIMENSION dim; if (r) { r->GetType(&dim); if (dim == D3D11_RESOURCE_DIMENSION_TEXTURE2D) { D3D11_TEXTURE2D_DESC t; ((ID3D11Texture2D*)r)->GetDesc(&t); lod = (std::max)(0.0f, log2f((float)(std::max)(t.Width, t.Height)) - 5.0f); } r->Release(); } }
+        UINT k[4]; k[0] = i; memcpy(&k[1], &lod, 4); k[2] = k[3] = 0; c->UpdateSubresource(s_covCB, 0, nullptr, k, 0, 0);
+        c->CSSetShaderResources(0, 1, &v); c->Dispatch(1, 1, 1); }
+    ID3D11ShaderResourceView* nt = nullptr; c->CSSetShaderResources(0, 1, &nt);
+    c->CopyResource(s_covSt, s_covBuf); s_covN = n;
+    c->CSSetShader(oCS, oNCI ? oCI : nullptr, oNCI); c->CSSetShaderResources(0, 1, &oT); c->CSSetUnorderedAccessViews(0, 1, &oU, &keep); c->CSSetConstantBuffers(0, 1, &oB); c->CSSetSamplers(0, 1, &oS);
+    if (oCS) oCS->Release(); for (UINT i = 0; i < oNCI; i++) if (oCI[i]) oCI[i]->Release(); if (oT) oT->Release(); if (oU) oU->Release(); if (oB) oB->Release(); if (oS) oS->Release();
+    return true;
+}
 static float s_sun[3] = {}, s_pubSun[3] = {}; static float s_wSol = 0, s_wLuz = 0; static bool s_pub = false; static float s_size = 1.0f;   // s_size: tamano del sol (x894) con que se calcula
 
 // ---- D3D12
@@ -107,7 +153,8 @@ bool EstadioPsDiscards(const void* code, size_t n) {
     for (uint32_t i = 2; i < nt;) { const uint32_t k = t(i), op = k & 0x7ffu; if (op == 13u) return true; uint32_t len = op == 53u ? (i + 1 < nt ? t(i + 1) : 0) : (k >> 24) & 127u; if (!len) break; i += len; } return false;
 }
 // un dibujo de la pasada del estadio: donde escribe. Deja puesto b10 del GS con la matriz de la pasada
-bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t) {
+bool EstadioHolesOld() { return g_cfg.live[kRow][1] > 0.5f; }   // y890 = 1: los dibujos con agujeros no entran (como hasta el 26/12)
+bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t, bool holes, ID3D11ShaderResourceView* alpha) {
     if (!s_arm.load() || !g_dev.dev || !verts || !Win()) return false;
     { D3D11_VIEWPORT vp{}; UINT nv = 1; c->RSGetViewports(&nv, &vp); if (nv && vp.TopLeftY > 1.0f) s_skCas++; }   // solo se cuenta: que matriz es la del estadio se decide en Work
     ID3D11GeometryShader* gs = RtShadowAllGS(layout); if (!gs) { s_skGs++; return false; }
@@ -118,12 +165,16 @@ bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, ui
     if (ok) { std::lock_guard<std::mutex> lk(s_mx); const int f = PresentNo(); const int st = s_state.load();
         if (!s_recOn) {   // solo la pedida: cuando gira el sol el motor la rehace por su cuenta, pero el estadio es el mismo y no se lee otra vez
             if (st == kCopy || st == kWork || f - s_copyF < 3 || !s_ask) ok = false;
-            else { s_cap.clear(); s_byVs.clear(); s_head = s_pvN = 0; s_full = 0; s_f0 = f; s_tCap = Now(); s_ask = false; s_recOn = true; s_newCap = true; } }
+            else { s_cap.clear(); s_byVs.clear(); TexFree(); s_holesIn = s_holesNoTex = 0; s_head = s_pvN = 0; s_full = 0; s_f0 = f; s_tCap = Now(); s_ask = false; s_recOn = true; s_newCap = true; } }
         if (ok && !s_so) { D3D11_BUFFER_DESC d{}; d.ByteWidth = kMaxV * kStr; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_VERTEX_BUFFER; g_dev.dev->CreateBuffer(&d, nullptr, &s_so);
             d.ByteWidth = kPvN * 64; d.BindFlags = D3D11_BIND_VERTEX_BUFFER; if (!s_pv) g_dev.dev->CreateBuffer(&d, nullptr, &s_pv); if (!s_so || !s_pv) { Rel(s_so); ok = false; s_full++; } }
         if (ok && s_head + verts > kMaxV) { s_full++; ok = false; }
         if (ok) { const UINT pv = s_pvN < kPvN ? s_pvN++ : kPvN; copy = pv;   // una copia por dibujo: el juego reescribe el mismo buffer entre el estadio y las cascadas
-            s_cap.push_back({ s_head, verts, pv, vs, ps, f }); auto& q = s_byVs[vs]; q.first++; q.second += verts; t.gs = gs; t.so = s_so; t.off = s_head * kStr; s_head += verts; s_fLast = f; } }
+            int tex = -1;
+            if (holes) { s_holesIn++;
+                if (!alpha) s_holesNoTex++;
+                else { auto it = s_texIx.find(alpha); if (it != s_texIx.end()) tex = it->second; else if (s_tex.size() < kTexMax) { tex = (int)s_tex.size(); alpha->AddRef(); s_tex.push_back(alpha); s_texIx[alpha] = tex; } } }
+            s_cap.push_back({ s_head, verts, pv, vs, ps, f, tex }); auto& q = s_byVs[vs]; q.first++; q.second += verts; t.gs = gs; t.so = s_so; t.off = s_head * kStr; s_head += verts; s_fLast = f; } }
     if (ok) { if (c1 && num >= 16) c1->GSSetConstantBuffers1(10, 1, &b, &first, &num); else c->GSSetConstantBuffers(10, 1, &b);
         if (copy < kPvN) { D3D11_BOX x{ o, 0, 0, o + 64, 1, 1 }; c->CopySubresourceRegion(s_pv, 0, copy * 64, 0, 0, b, 0, &x); } }
     else if (!b || o + 64 > bd.ByteWidth) s_skCb++;
@@ -133,7 +184,11 @@ void EstadioNoteSun() { s_sunF.store(PresentNo(), std::memory_order_relaxed); } 
 
 // ---------------------------------------------------------------- hilo aparte: de los vertices a la geometria
 static uint32_t Spread(uint32_t v) { v &= 1023; v = (v | v << 16) & 0x030000FF; v = (v | v << 8) & 0x0300F00F; v = (v | v << 4) & 0x030C30C3; return (v | v << 2) & 0x09249249; }
-static void Work(const float* V, const float* PV, std::vector<Cap> cap, std::wstring dump) {
+static void Work(const float* V, const float* PV, std::vector<Cap> cap, std::wstring dump, std::vector<float> cov, float thr) {
+    // (26/12) los dibujos con agujeros de poca cobertura (redes, rejas, publico en tarjetas) se quedan en la mascara del juego
+    UINT holesOut = 0, holesKeep = 0, hist[5] = {};
+    for (auto& d : cap) if (d.tex >= 0) { const float k = d.tex < (int)cov.size() ? cov[d.tex] : 1.0f; hist[(std::min)(4, (int)(k * 5.0f))]++; if (k < thr) { d.n = 0; holesOut++; } else holesKeep++; }
+    if (holesOut + holesKeep) Log("estadio: dibujos con agujeros: %u quedan, %u afuera (cobertura < %.2f); cobertura 0-20 %% %u, 20-40 %u, 40-60 %u, 60-80 %u, 80-100 %u", holesKeep, holesOut, thr, hist[0], hist[1], hist[2], hist[3], hist[4]);
     char tx[700]; auto G = std::make_shared<Geo>(); s_workTxt.clear(); s_workGeo.reset(); float sun[3] = {};
     // la matriz: tiene que ser una camara paralela (fila w = 0 0 0 w) que abarca un estadio. De su eje de profundidad sale el sol de la pasada
     std::vector<int> good(kPvN + 1, -1); float half = 0;
@@ -266,11 +321,17 @@ void EstadioPresent() {
         if (!Win() && now - s_fLast > 4) { s_recOn = false; { Rel(s_st); D3D11_BUFFER_DESC d{}; d.ByteWidth = s_head * kStr + kPvN * 64; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; g_dev.dev->CreateBuffer(&d, nullptr, &s_st); }
             if (!s_st || !s_so) { Log("estadio: sin memoria para leer %u MB", (s_head * kStr) >> 20); Rel(s_so); Go(kIdle); }
             else { D3D11_BOX b{ 0, 0, 0, s_head * kStr, 1, 1 }; c->CopySubresourceRegion(s_st, 0, 0, 0, 0, s_so, 0, &b); c->CopySubresourceRegion(s_st, 0, s_head * kStr, 0, 0, s_pv, 0, nullptr); s_copyF = now; Go(kCopy);
+                CovRun(c);   // (26/12) cobertura del alfa de cada textura de los dibujos con agujeros
+                Log("estadio: dibujos con agujeros que entraron %u (sin textura %u, texturas distintas %u, medidas %u)", s_holesIn, s_holesNoTex, (UINT)s_tex.size(), s_covN);
                 std::string v; for (auto& q : s_byVs) { char x[80]; snprintf(x, sizeof x, " %016llx: %u dibujos %u triangulos;", (unsigned long long)q.first, q.second.first, q.second.second / 3); if (v.size() < 900) v += x; }
                 std::string w; for (auto& q : s_skVs) { char x[48]; snprintf(x, sizeof x, " %016llx x%u;", (unsigned long long)q.first, q.second); if (w.size() < 500) w += x; }
                 Log("estadio: %d cuadros leidos (jugadores y estadio juntos): %u dibujos, %u triangulos, %u matrices; no entraron: sin lugar %u, VS que sale de otra forma %u, con huesos %u, con agujeros %u, otra cosa %u, en otra parte del mapa %u |%s | afuera:%s", s_fLast - s_f0 + 1, (UINT)s_cap.size(), s_head / 3, s_pvN, s_full, s_skLay, s_skBone, s_skMask, s_skTopo, s_skCas.load(), v.c_str(), w.c_str()); } }
     } else if (st == kCopy) { D3D11_MAPPED_SUBRESOURCE m{};
-        if (SUCCEEDED(c->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) && m.pData) { s_workR = 0; Go(kWork); const float* v = (const float*)m.pData; std::thread(Work, v, v + (size_t)s_head * 4, s_cap, g_cfg.baseDir.empty() ? std::wstring() : g_cfg.baseDir + L"estadio_captura.bin").detach(); }
+        std::vector<float> cov; bool covOk = s_covN == 0;
+        if (!covOk) { D3D11_MAPPED_SUBRESOURCE q{}; if (SUCCEEDED(c->Map(s_covSt, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &q)) && q.pData) { cov.assign((const float*)q.pData, (const float*)q.pData + s_covN); c->Unmap(s_covSt, 0); covOk = true; } }
+        if (covOk && SUCCEEDED(c->Map(s_st, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m)) && m.pData) { s_workR = 0; Go(kWork); const float* v = (const float*)m.pData; TexFree();
+            const float thr = g_cfg.live[kRow][2] > 0.0f ? (std::min)(g_cfg.live[kRow][2], 1.0f) : 0.6f;
+            std::thread(Work, v, v + (size_t)s_head * 4, s_cap, g_cfg.baseDir.empty() ? std::wstring() : g_cfg.baseDir + L"estadio_captura.bin", std::move(cov), thr).detach(); }
     } else if (st == kWork && s_workR.load() && Quiet()) { c->Unmap(s_st, 0); Rel(s_st);
         Log("estadio: %s (%.1f s desde la pasada)", s_workTxt.c_str(), t - s_tCap);
         { std::lock_guard<std::mutex> lk(s_mx); Rel(s_so); }
