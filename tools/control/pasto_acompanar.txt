@@ -35,3 +35,15 @@ brillo_estable_2 | | x436=2
 sin_sombra_entre_hojas | | y106=0, y10=0, z413=0, x513=0, z328=0, z334=0
 contacto_0 | | w52=0
 base2 | |
+# lo que pidio Agustin el 26/12: franjas con color propio y marcas que no se ven desde ciertos angulos y alturas
+serie | franjas_y_cal
+base | |
+franjas_sol_1 | | z57=1
+franjas_sol_2 | | z57=2
+franjas_sol_1_sin_camara | | z57=1, x57=0
+franjas_vista | | z57=1, w107=13
+cal_vista | | w107=8
+cal_sin_desgaste | | z443=0
+cal_sin_linea_de_base | | z299=0
+cal_color_del_suelo | | y330=1
+base2 | |

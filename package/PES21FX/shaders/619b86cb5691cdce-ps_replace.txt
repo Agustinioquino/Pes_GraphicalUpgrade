@@ -3639,7 +3639,7 @@ void main(
   // 11 = DE DONDE SALE EL ROJO (rojo / verde > 0.95): ROJO = el color propio de la hoja o del suelo; MAGENTA = la luz; AMARILLO = la bruma o la
   // luz volumetrica, que van despues del limite y512; verde oscuro = pasto sin rojo
   { int v107 = (int)(IniParams.Load(int2(107,0)).w + 0.5);
-    if (v107 >= 1 && v107 <= 12) {
+    if (v107 >= 1 && v107 <= 13) {
       float g107 = 0.02 + 0.10 * saturate(dot(max(o0.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)));
       if (tyC != 3) o0.xyz = g107.xxx;
       else if (v107 == 11) {
