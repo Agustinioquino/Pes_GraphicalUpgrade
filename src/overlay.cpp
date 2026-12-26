@@ -3090,6 +3090,15 @@ void OverlayPresent(IDXGISwapChain* sc) {
         if (d && !s_curKeyWas && !(g_menuOpen && ImGui::GetIO().WantTextInput)) CursorToggle();
         s_curKeyWas = d;
     }
+    {   // (26/12 tc7k1c, Agustin: "coloca un boton para pasar rapido a vista original, que no interfiera con nada de otros hilos, y que los shaders vuelvan
+        // a cargar rapido"): lo mismo que el boton Original del menu, sin abrirlo. Los shaders del mod quedan compilados en memoria: volver es un cuadro
+        static bool s_origWas = false; const int vk = g_cfg.origKey;
+        const bool d = vk && vk != g_cfg.menuKey && vk != g_cfg.menuMouseKey && vk != g_cfg.cursorKey && (GetAsyncKeyState(vk) & 0x8000) != 0 && GetForegroundWindow() == s_hwnd;
+        if (d && !s_origWas && !(g_menuOpen && ImGui::GetIO().WantTextInput) && !MenuTestActive() && !CardTestActive()) {   // una prueba automatica guarda y devuelve este valor: no pisarla
+            bool on; { std::lock_guard<std::mutex> lk(g_cfgMutex); on = g_cfg.bypass = !g_cfg.bypass; }
+            s_toastMsg = TRS(on ? "Vista original (sin el mod)" : "Con el mod"); s_curToastT = Now(); Log("vista original: %s (tecla)", on ? "si" : "no"); }
+        s_origWas = d;
+    }
     {   // (14/11 j, Agustin: "al mantener presionado el boton select o share, se habilite directamente la camara libre en el modo
         // repeticion") SHARE / SELECT mantenido 0.6 s: x344 = 3 (camara libre solo en la repeticion: si ya esta en la repeticion vuela
         // enseguida); otra vez mantenido: vuelve a lo que habia. Apretarlo corto sigue mostrando / escondiendo el HUD
