@@ -116,6 +116,9 @@ static ID3D12Resource* s_geo12 = nullptr;
 static ID3D12Resource* s_geoTex12 = nullptr; static ID3D11Texture2D* s_geoTex11 = nullptr; static ID3D11UnorderedAccessView* s_geoUAV = nullptr;
 static ID3D11ComputeShader* s_packCS = nullptr; static ID3D11Buffer* s_packCB = nullptr; static ID3D11ShaderResourceView* s_soSRV = nullptr;
 static ID3D12Resource* s_blas = nullptr; static ID3D12Resource* s_blasScratch = nullptr;
+// (26/12 PC) x905 = 1: la malla de los rayos se actualiza (refit) en vez de rearmarse cuando entran los mismos triangulos de las mismas mallas;
+// se rearma entera cada kRefitMax cuadros, al cambiar la cantidad o las mallas, y siempre que x905 = 0 (como antes)
+static UINT s_blasTris = 0; static int s_blasSel = -1, s_blasAge = 0; static bool s_blasUpd = false; static unsigned s_refits = 0, s_builds = 0; static const int kRefitMax = 8;
 static ID3D12Resource* s_tlas = nullptr; static ID3D12Resource* s_tlasScratch = nullptr;
 static ID3D12Resource* s_inst = nullptr;
 static ID3D12QueryHeap* s_qheap = nullptr; static ID3D12Resource* s_qread = nullptr; static UINT64 s_tsFreq = 0;
@@ -315,8 +318,9 @@ static bool InitD3D12() {
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT; gd.Triangles.VertexCount = kMaxVerts; gd.Triangles.VertexBuffer.StrideInBytes = kStride;
     gd.Triangles.VertexBuffer.StartAddress = s_geo12->GetGPUVirtualAddress() + kSceneBytes;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS bi{}; bi.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
-    bi.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD; bi.NumDescs = 1; bi.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bi.pGeometryDescs = &gd;
-    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO pb{}; s_d12->GetRaytracingAccelerationStructurePrebuildInfo(&bi, &pb);
+    bi.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD | D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE; bi.NumDescs = 1; bi.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bi.pGeometryDescs = &gd;
+    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO pb{}; s_d12->GetRaytracingAccelerationStructurePrebuildInfo(&bi, &pb);   // (26/12) con ALLOW_UPDATE: el tamano sirve para las dos formas
+    pb.ScratchDataSizeInBytes = (std::max)(pb.ScratchDataSizeInBytes, pb.UpdateScratchDataSizeInBytes); s_blasUpd = false; s_blasTris = 0;
     s_blas = MakeBuffer(pb.ResultDataMaxSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     s_blasScratch = MakeBuffer(pb.ScratchDataSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     const UINT64 blasMB = (pb.ResultDataMaxSizeInBytes + pb.ScratchDataSizeInBytes) >> 20;
@@ -487,7 +491,12 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT; gd.Triangles.VertexCount = tris * 3; gd.Triangles.VertexBuffer.StrideInBytes = kStride;
     gd.Triangles.VertexBuffer.StartAddress = s_geo12->GetGPUVirtualAddress() + kSceneBytes;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC bb{}; bb.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+    const bool refitOn = g_cfg.live[905][0] > 0.5f;
+    const bool refit = refitOn && s_blasUpd && s_blasTris == tris && s_blasSel == s_selN && s_blasAge < kRefitMax;
     bb.Inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD; bb.Inputs.NumDescs = 1; bb.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bb.Inputs.pGeometryDescs = &gd;
+    if (refitOn) bb.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
+    if (refit) { bb.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE; bb.SourceAccelerationStructureData = s_blas->GetGPUVirtualAddress(); s_blasAge++; s_refits++; }
+    else { s_blasAge = 0; s_builds++; s_blasTris = tris; s_blasSel = s_selN; s_blasUpd = refitOn; }
     bb.DestAccelerationStructureData = s_blas->GetGPUVirtualAddress(); bb.ScratchAccelerationStructureData = s_blasScratch->GetGPUVirtualAddress();
     L->BuildRaytracingAccelerationStructure(&bb, 0, nullptr);
     D3D12_RESOURCE_BARRIER ub{}; ub.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; ub.UAV.pResource = s_blas; L->ResourceBarrier(1, &ub);
@@ -1024,6 +1033,8 @@ void RtShadowPresent() {
         if (s_lod) Log("rayos: mallas livianas: triangulo minimo %.1f mm en el jugador mas cercano, %.1f mm en el mas lejano de los %d que se ven; lugar calculado %u, entraron %u (correccion x%.2f)", s_lodNear * 1000.0f, s_lodFar * 1000.0f, s_seenN, s_expect / 3, s_lastTris, s_lodK);
         for (int i = 0; i < 2; i++) s_mvN[i] = s_mvLoss[i] = 0; s_mvRunMax = 0;
         s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_full = 0; s_samples = 0; for (int& n : s_casN) n = 0;
+        if (s_refits || g_cfg.live[905][0] > 0.5f) { Log("rayos: malla actualizada %u veces, armada entera %u (x905 = %.0f, rearmado cada %d como mucho)", s_refits, s_builds, g_cfg.live[905][0], kRefitMax); }
+        s_refits = 0; s_builds = 0;
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
         for (int i = 0; i < 4; i++) s_totWhy[i] += (unsigned)s_why[i]; for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }
