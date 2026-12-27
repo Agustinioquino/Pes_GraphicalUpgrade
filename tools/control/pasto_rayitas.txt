@@ -1,6 +1,7 @@
 # Hojas anchas con rayitas horizontales pegadas a la camara (26/12). Agustin: con "Pasto completo hasta la camara" apagado no salen, pero vuelve el pasto aplastado.
 # Camara bien cerca de la pelota. quien_dibuja dice si son tarjetas (relleno) u hojas 3D medianas (y438).
 cuadros | 10
+siempre | | w129=0
 serie | rayitas
 base | |
 quien_dibuja | | w107=9
