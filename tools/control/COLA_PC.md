@@ -11,6 +11,7 @@ Límites:
 ## Ahora
 0. (26/12 21:26, pedido de Agustin: "activando todo del ini que quedo en 0 o apagado de lo nuevo") Con la repetición en pausa  (panel LIBRE desde las 21:27, el hilo del pasto lo soltó y espera):
    `python control.py fotos prender_nuevo_20261226.txt <carpeta> --jugador Messi` (si Messi no está, sin `--jugador`). Primero anotar todos los valores en vivo y al final compararlos.
+   Antes de empezar, volver a 0 en vivo `w444` (deja el pasto a la mitad de luz, medido 21:06), `z57`, `w434`, `z434` y `z857`: la lista los prueba o los prueba el hilo del pasto.
    Después dejar puesto en vivo, sin guardar, el conjunto de `juego_todo`, así lo mira él. No prender lo descartado: 901, x613, x802, z806, z444, z412, 568, 387, 88. Lo del pasto (z57, w444, w434) lo prueba su hilo.
    `x902` no hace nada hasta instalar la tanda, y 905 a 907 no existen en la DLL de hoy. Copiar `hoja.jpg` y los `.txt` a donde él los vea y medir kit, piel y césped contra `antes`: el kit no puede perder más de 3 % de brillo.
 1. Empieza cuando él escribe "listo" (partido nuevo de día). Con el juego abierto y la repetición en pausa: anotar en el registro si el estadio entró en los rayos (líneas "estadio:", con triángulos y dibujos que quedaron afuera). `y890` y `z890` tienen que estar en 0:
@@ -36,6 +37,7 @@ DLL nueva (kParamCount 908) + `619b86cb5691cdce-ps_replace.txt` + `pes_lightmete
 - Un preset guardado antes por número (`stadium_62.ini`) sigue valiendo y el registro avisa; los nuevos se guardan con la carpeta del estadio.
 
 - 26/12 21:00: se suma lo que estaba apagado. `x902` (tribuna a la sombra), el color de tribunas y el límite de la sombra de contacto en el público buscaban el tipo 2 (calcomanías del pasto): ahora tipos 0 y 1 sin marca de material. Cinco presets `nuevo_*.ini` (todo junto, sombras, kit, piel, tribunas), no se aplican solos.
+- Pasto (u0pb22, eae2e2ef, ya junto): fila 904, todo en 0 (`x904` matas sin cuadrícula, `w904` igualar matas y hojas 3D, `y904` lupa, `z904` vista en media pantalla). `498b30`, `18afff` y `pes_grass.hlsli` van juntos. Se ve recién al reiniciar el juego; lo prueba el hilo del pasto.
 - Tecla de la vista original: Agustin no tiene Pausa (20:56). En su ini ya quedó `tecla_original = VK_END` (Fin), vale desde que reabra el juego; F9 descartada. Con el juego cerrado, confirmar que el renglón siga así (guardar desde el menú puede devolverlo a Pausa) y buscar `0x23` en los `.lua` activos de `Dream Patch Sider\modules`. Si alguno la usa sola, avisar.
 - En `COLA` 1 a 4 seguir igual. El hilo del pasto usa el panel desde las 20:57: esperar a que lo suelte.
 - Tabla del sol con 603 estadios: usar la de ESTA rama (`package/PES21FX/estadios_sol.txt`), no `estadios_sol_603_listo.txt`: en esa, `Classic\El Monumental` quedó con GMT -7 (es -3, el sol salía 4 horas corrido) y faltaba el crédito a OpenStreetMap. Copiarla también necesita su OK.
