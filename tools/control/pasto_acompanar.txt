@@ -47,3 +47,17 @@ cal_sin_desgaste | | z443=0
 cal_sin_linea_de_base | | z299=0
 cal_color_del_suelo | | y330=1
 base2 | |
+# el sol gira con la camara quieta (sol libre con sombras que lo siguen): 0 = donde esta el del partido, 180 = del lado opuesto.
+# Altura fija de 45 grados en las cuatro, para comparar solo el giro. La espera deja rehacer las sombras.
+serie | sol_gira
+base | |
+sol_0 | | x101=1, x450=1, y450=1, y101=0, z101=45, espera=45
+sol_0_franjas | | x101=1, x450=1, y450=1, y101=0, z101=45, z57=1, espera=45
+sol_90 | | x101=1, x450=1, y450=1, y101=90, z101=45, espera=45
+sol_90_franjas | | x101=1, x450=1, y450=1, y101=90, z101=45, z57=1, espera=45
+sol_180 | | x101=1, x450=1, y450=1, y101=180, z101=45, espera=45
+sol_180_franjas | | x101=1, x450=1, y450=1, y101=180, z101=45, z57=1, espera=45
+sol_180_franjas_luz_unica | | x101=1, x450=1, y450=1, y101=180, z101=45, z57=1, w444=1, w81=0, w413=0, espera=45
+sol_270 | | x101=1, x450=1, y450=1, y101=270, z101=45, espera=45
+sol_270_franjas | | x101=1, x450=1, y450=1, y101=270, z101=45, z57=1, espera=45
+base2 | | espera=45

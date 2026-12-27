@@ -122,6 +122,7 @@ void main(
   float pesDayK = IniParams.Load(int2(114,0)).w > 0.5 ? 1.0 : 0.0;   // (02/11 paso 5) dia soleado (114.w); de noche la elevacion del sol no sirve (la fila 111 es la luz de las torres)
   if (pesV3 && v4.w > 0.0 && P291.x > 0.5) { float c0 = max(P291.y, 1.0), c1 = max(P291.z, c0 + 1.0); pesCf = smoothstep(c0, c1, v4.w); }
   float4 Q5 = IniParams.Load(int2(105,0)), Q6 = IniParams.Load(int2(106,0)), Q7 = IniParams.Load(int2(107,0));
+  if (IniParams.Load(int2(904,0)).z > 0.5 && v0.x < 0.5 * g_psSystem.m_renderBuffer.x) Q7.w = 0.0;   // (26/12 u0pb22, Agustin: "una vista superpuesta de debug en alguna esquina") z904 = 1: la vista w107 solo en la mitad derecha, el resto normal
   // (27/10 h) pasto tanda 7 (la foto): x295 hojas pintadas por la linea (lo decide el VS por hoja: v5.w negativo), y295 contraste y definicion
   // por hoja (0 = como la tanda 6, 1 = natural, 2 = exagerado), z295 puntas al sol (mas claras y amarillo verdosas), v8.z = valor al azar por hoja
   float4 P295 = IniParams.Load(int2(295,0));
@@ -951,6 +952,16 @@ void main(
     float expo = lerp(1.0, lerp(0.82, 1.16, face), kS * nearF * sunny * (0.5 + 0.5 * saturate(S.y)) * (1.0 - 0.7 * pesPaintF));
     o0.xyz = saturate(o0.xyz * expo);
   }
+  // (26/12 u0pb22, Agustin: "el sol apagado de cerca" y el corte oscuro detras de la pelota) w904 IGUALAR LAS MATAS A LAS HOJAS 3D. Medido en sus fotos
+  // (mismas filas, sin sombra): la tarjeta del atlas queda en 0.15 y la hoja 3D en 0.30 de luz, y se ve un escalon donde terminan las hojas 3D.
+  // La tarjeta se aclara de a poco (unas 5 veces de distancia) hasta el borde real de las hojas 3D (fila 648) y vuelve a lo suyo mas cerca, donde es el
+  // relleno oscuro entre ellas. El color entra dos veces en la luz: 1.25 aca son ~1.5 en pantalla. Hojas 3D, pasto del juego y cal no cambian
+  { float pesEqT = clamp(IniParams.Load(int2(904,0)).w, 0.0, 2.0); float4 P648q = IniParams.Load(int2(648,0));
+    if (pesEqT > 0.001 && pesV3 && !pesBladeM && v4.w > 0.0 && P648q.y > 1.0) {
+      float bQ = (log2(max(v4.w, 1.0) / P648q.y) + 4.0) * 4.0;
+      float kQ = smoothstep(P648q.x - 9.0, P648q.x - 0.5, bQ) * (1.0 - smoothstep(P648q.x + 3.0, P648q.x + 6.0, bQ)) * (1.0 - pesPaintF);
+      o0.xyz = saturate(o0.xyz * (1.0 + 0.25 * pesEqT * kQ));
+    } }
   if (pesV3) {   // depuracion w107: 1 = uv del atlas (rojo u, verde v), 2 = desgaste (rojo seco, verde oclusion de la mata), 3 = normal; (12/11 23:45) 5 = w447 (blanco = al sol, negro = sombra)
     int dbg = (int)(Q7.w + 0.5);
     if (dbg == 1) o0.xyz = float3(v1.x, v1.y, 0.0);
