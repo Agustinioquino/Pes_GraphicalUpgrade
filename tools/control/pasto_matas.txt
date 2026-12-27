@@ -1,0 +1,10 @@
+# Franjas finas paralelas cada 12 cm (26/12): los bordes oscuros de las matas quedan en fila sobre su cuadricula (w408 = lado).
+# Si con mata_24 las franjas quedan al doble de ancho y con matas_0 desaparecen, es eso. Correr con acompanar.py.
+cuadros | 10
+serie | matas
+base | |
+matas_0 | | x328=0
+mata_24 | | w408=24
+mata_7 | | w408=7
+sin_oclusion_entre_matas | | z328=0
+base2 | |

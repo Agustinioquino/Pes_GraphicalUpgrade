@@ -134,7 +134,7 @@ def main():
             nombre, pruebas = series[tomas % len(series)]
             print("%s camara quieta: serie %s" % (time.strftime("%H:%M:%S"), nombre), flush=True)
             pitar(1600)
-            if correr(nombre, pruebas, siempre, cuadros, os.path.join(salida, "%s_%02d_%s" % (sesion, tomas + 1, nombre)), "%s_t%02d" % (sesion, tomas + 1), fin):
+            if correr(nombre, pruebas, siempre, cuadros, os.path.join(salida, "%s_%02d_%s_%04d" % (sesion, tomas + 1, nombre, n)), "%s_t%04d" % (sesion, n), fin):
                 tomas, hecha = tomas + 1, (cam, jpg)
                 pitar(500, 400)
             previa = None
