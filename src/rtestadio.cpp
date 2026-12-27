@@ -209,6 +209,14 @@ static void Work(const float* V, const float* PV, std::vector<Cap> cap, std::wst
             const float ax = v[4] - v[0], ay = v[5] - v[1], az = v[6] - v[2], bx = v[8] - v[0], by = v[9] - v[1], bz = v[10] - v[2], nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
             if (nx * nx + ny * ny + nz * nz < 1e-12f) { thin++; continue; } tri.push_back(v); } }
     UINT n = (UINT)tri.size();
+    if (badPv) {   // (26/12 PC) que matriz trae lo que no sirve: para saber si es la pasada del estadio con otro formato o las cascadas del juego
+        int shown = 0; std::unordered_set<UINT> said;
+        for (auto& d : cap) { if (shown >= 3 || d.pv >= kPvN || good[d.pv] != 0 || !said.insert(d.pv).second) continue; const float* m = PV + d.pv * 16;
+            const float lx = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]), ly = sqrtf(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+            Log("estadio: matriz que no sirve (vs %016llx, cuadro %d): fila0 %.4g %.4g %.4g %.4g | fila1 %.4g %.4g %.4g %.4g | fila2 %.4g %.4g %.4g %.4g | fila3 %.4g %.4g %.4g %.4g | media caja %.1f x %.1f m (pide > 60 x 20)%s",
+                (unsigned long long)d.vs, d.f, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], lx > 0 ? 1.0f / lx : 0.0f, ly > 0 ? 1.0f / ly : 0.0f,
+                fabsf(m[3]) + fabsf(m[7]) + fabsf(m[11]) < 1e-5f && fabsf(m[12]) + fabsf(m[13]) + fabsf(m[14]) > 1e-5f ? " (parece traspuesta)" : "");
+            shown++; } }
     if (n < 500) snprintf(tx, sizeof tx, "no sirve: %u dibujos, %u triangulos, quedan %u (matriz rara en %u, vacios %u, planos del piso %u)", (UINT)cap.size(), total, n, badPv, empty, flat);
     else {
         for (int k = 0; k < 3; k++) { G->lo[k] = 1e9f; G->hi[k] = -1e9f; } for (auto* v : tri) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) { G->lo[k] = (std::min)(G->lo[k], v[j * 4 + k]); G->hi[k] = (std::max)(G->hi[k], v[j * 4 + k]); }

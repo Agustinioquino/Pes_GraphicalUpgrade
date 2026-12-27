@@ -84,10 +84,14 @@ void Calibrate(const GameP* gp, int ng, const float (*cp)[2], int nc, double t) 
     Xf best; float bestE = 1e30f; int bestM = 0;
     for (int sw = 0; sw < 2; sw++) for (int sg = 0; sg < 4; sg++) for (float k : ks) {
         Xf x; x.swap = sw != 0; x.sx = (sg & 1) ? -1.0f : 1.0f; x.sz = (sg & 2) ? -1.0f : 1.0f; x.k = k;
-        float e = 0.0f; int m = 0;
-        for (int i = 0; i < ng; i++) { float wx, wz; XfApply(x, gp[i], wx, wz); float bd = 1e30f;
-            for (int j = 0; j < nc; j++) { const float dx = wx - cp[j][0], dz = wz - cp[j][1]; bd = (std::min)(bd, dx * dx + dz * dz); }
-            if (bd < 1.0f) m++; e += (std::min)(bd, 9.0f); }
+        // (26/12 PC) cada personaje cuenta una sola vez: con escala 0.001 los 22 caian en el centro y el arbitro solo "acertaba" los 22
+        // (registro 26/12 20:54: "22 de 22, escala 0.001" y despues estamina de 1 jugador). Tambien se exige que queden repartidos (> 5 m)
+        float e = 0.0f; int m = 0; bool used[kCharSlots] = {}; float mnx = 1e30f, mxx = -1e30f, mnz = 1e30f, mxz = -1e30f;
+        for (int i = 0; i < ng; i++) { float wx, wz; XfApply(x, gp[i], wx, wz); float bd = 1e30f; int bj = -1;
+            mnx = (std::min)(mnx, wx); mxx = (std::max)(mxx, wx); mnz = (std::min)(mnz, wz); mxz = (std::max)(mxz, wz);
+            for (int j = 0; j < nc; j++) { if (used[j]) continue; const float dx = wx - cp[j][0], dz = wz - cp[j][1], d = dx * dx + dz * dz; if (d < bd) { bd = d; bj = j; } }
+            if (bd < 1.0f && bj >= 0) { m++; used[bj] = true; } e += (std::min)(bd, 9.0f); }
+        if ((mxx - mnx) + (mxz - mnz) < 5.0f) continue;
         if (m > bestM || (m == bestM && e < bestE)) { bestM = m; bestE = e; best = x; }
     }
     const bool ok = bestM >= (std::max)(6, (std::min)(ng, nc) * 2 / 3);

@@ -118,7 +118,9 @@ static ID3D11ComputeShader* s_packCS = nullptr; static ID3D11Buffer* s_packCB = 
 static ID3D12Resource* s_blas = nullptr; static ID3D12Resource* s_blasScratch = nullptr;
 // (26/12 PC) x905 = 1: la malla de los rayos se actualiza (refit) en vez de rearmarse cuando entran los mismos triangulos de las mismas mallas;
 // se rearma entera cada kRefitMax cuadros, al cambiar la cantidad o las mallas, y siempre que x905 = 0 (como antes)
-static UINT s_blasTris = 0; static int s_blasSel = -1, s_blasAge = 0; static bool s_blasUpd = false; static unsigned s_refits = 0, s_builds = 0; static const int kRefitMax = 8;
+static UINT s_blasTris = 0; static int s_blasSel = -1, s_blasAge = 0; static bool s_blasUpd = false; static unsigned s_refits = 0, s_builds = 0;
+static int RefitMax() { const float y = g_cfg.live[905][1]; return y >= 1.0f ? (int)(std::min)(y, 60.0f) : 8; }   // y905: cada cuantos cuadros se rearma entera (0 = 8)
+static float s_frzKey[22] = {}; static bool s_frzOk = false; static double s_frzT = -1e9; static unsigned s_frzSkip = 0;   // z905: no retrazar con el juego quieto
 static ID3D12Resource* s_tlas = nullptr; static ID3D12Resource* s_tlasScratch = nullptr;
 static ID3D12Resource* s_inst = nullptr;
 static ID3D12QueryHeap* s_qheap = nullptr; static ID3D12Resource* s_qread = nullptr; static UINT64 s_tsFreq = 0;
@@ -492,7 +494,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     gd.Triangles.VertexBuffer.StartAddress = s_geo12->GetGPUVirtualAddress() + kSceneBytes;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC bb{}; bb.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
     const bool refitOn = g_cfg.live[905][0] > 0.5f;
-    const bool refit = refitOn && s_blasUpd && s_blasTris == tris && s_blasSel == s_selN && s_blasAge < kRefitMax;
+    const bool refit = refitOn && s_blasUpd && s_blasTris == tris && s_blasSel == s_selN && s_blasAge < RefitMax();
     bb.Inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD; bb.Inputs.NumDescs = 1; bb.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bb.Inputs.pGeometryDescs = &gd;
     if (refitOn) bb.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
     if (refit) { bb.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE; bb.SourceAccelerationStructureData = s_blas->GetGPUVirtualAddress(); s_blasAge++; s_refits++; }
@@ -686,6 +688,17 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
     if (!s_bound || !s_gpu.caps || !s_gpu.pvOk) { s_why[kNoTris]++; MaskWhite(); AmbClear(); return; }
     const UINT pk[4] = { s_bound, s_gpu.pv, kMaxVerts, 0 };
     const bool sun = SunOn(), amb = AmbOn() && s_psoA && s_psoAF && s_psoAF2 && s_ambUAV && s_ambCam12;
+    // (26/12 PC) z905 = 1: juego quieto (repeticion en pausa, modo Editar quieto) = mismo reloj del partido, misma camara, mismo sol y los
+    // mismos triangulos que el ultimo trazado: vale la mascara de ese trazado y no se vuelve a trazar (se retraza igual cada 2 s)
+    { const float clk = g_cfg.live[157][3] >= 0.5f ? g_cfg.live[157][0] : -1.0f;
+      float key[16 + 3 + 3]; memcpy(key, s_mainPV, 64); memcpy(key + 16, s_sunLog, 12); key[19] = clk; key[20] = 0.0f; key[21] = (float)((sun ? 1 : 0) | (amb ? 2 : 0));
+      // los triangulos varian unos pocos de un cuadro a otro aun en pausa (registro 26/12 20:56: 82329 a 82342): se tolera 1 %
+      static UINT s_frzB = 0; const bool nearB = s_frzB && (UINT)abs((int)s_bound - (int)s_frzB) * 100u <= s_frzB;
+      const bool same = s_frzOk && clk >= 0.0f && nearB && !memcmp(key, s_frzKey, sizeof key) && Now() - s_frzT < 2.0;
+      if (!same) s_frzB = s_bound;
+      memcpy(s_frzKey, key, sizeof key);
+      if (g_cfg.live[905][2] > 0.5f && same) { s_frzSkip++; return; }   // la mascara y la luz de ambiente quedan como las dejo el ultimo trazado
+    }
     const int zn = GpuZoneBegin(c, kGzRtPrep);   // (22/12) el perfil de Agustin daba 18 ms en este tramo: se mide aparte lo que se dibuja y lo que se espera al DX12
     // 1) profundidad -> R32F compartida (estado del juego guardado y devuelto)
     { ID3D11RenderTargetView* oRT[8] = {}; ID3D11DepthStencilView* oDS = nullptr; c->OMGetRenderTargets(8, oRT, &oDS);
@@ -736,6 +749,7 @@ static void TraceNow(ID3D11ShaderResourceView* depth, const D3D11_VIEWPORT& vp, 
     GpuZoneEnd(c, zn); const int zt = GpuZoneBegin(c, kGzRtTrace);
     const bool ok = RunTrace(s_bound, vp, sun, amb);
     GpuZoneEnd(c, zt);
+    s_frzOk = ok; if (ok) s_frzT = Now();
     if (sun) s_maskWhite = false; if (!ok || !sun) MaskWhite();
     if (amb) s_ambZero = false; if (!ok || !amb) AmbClear();
 }
@@ -1033,8 +1047,8 @@ void RtShadowPresent() {
         if (s_lod) Log("rayos: mallas livianas: triangulo minimo %.1f mm en el jugador mas cercano, %.1f mm en el mas lejano de los %d que se ven; lugar calculado %u, entraron %u (correccion x%.2f)", s_lodNear * 1000.0f, s_lodFar * 1000.0f, s_seenN, s_expect / 3, s_lastTris, s_lodK);
         for (int i = 0; i < 2; i++) s_mvN[i] = s_mvLoss[i] = 0; s_mvRunMax = 0;
         s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_full = 0; s_samples = 0; for (int& n : s_casN) n = 0;
-        if (s_refits || g_cfg.live[905][0] > 0.5f) { Log("rayos: malla actualizada %u veces, armada entera %u (x905 = %.0f, rearmado cada %d como mucho)", s_refits, s_builds, g_cfg.live[905][0], kRefitMax); }
-        s_refits = 0; s_builds = 0;
+        if (s_refits || s_frzSkip || g_cfg.live[905][0] > 0.5f || g_cfg.live[905][2] > 0.5f) { Log("rayos: malla actualizada %u veces, armada entera %u (x905 = %.0f, rearmado cada %d como mucho) | sin retrazar con el juego quieto %u cuadros (z905 = %.0f)", s_refits, s_builds, g_cfg.live[905][0], RefitMax(), s_frzSkip, g_cfg.live[905][2]); }
+        s_refits = 0; s_builds = 0; s_frzSkip = 0;
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
         for (int i = 0; i < 4; i++) s_totWhy[i] += (unsigned)s_why[i]; for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }
