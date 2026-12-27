@@ -9,12 +9,9 @@ Límites:
 - Lo que ya está hecho se saltea.
 
 ## Ahora
-0. (26/12 21:26, pedido de Agustin: "activando todo del ini que quedo en 0 o apagado de lo nuevo") Con la repetición en pausa  (panel LIBRE desde las 21:27, el hilo del pasto lo soltó y espera):
-   `python control.py fotos prender_nuevo_20261226.txt <carpeta> --jugador Messi` (si Messi no está, sin `--jugador`). Primero anotar todos los valores en vivo y al final compararlos.
-   Antes de empezar, volver a 0 en vivo `w444` (deja el pasto a la mitad de luz, medido 21:06), `z57`, `w434`, `z434` y `z857`: la lista los prueba o los prueba el hilo del pasto.
-   Comparar `pies_sin_contacto` con `pies_con_contacto` (y mano): si el contacto no suma o mancha, dejar w52 en 0.
-   Después dejar puesto en vivo, sin guardar, el conjunto de `juego_todo`, así lo mira él. No prender lo descartado: 901, x613, x802, z806, z444, z412, 568, 387, 88. Lo del pasto (z57, w444, w434) lo prueba su hilo.
-   `x902` no hace nada hasta instalar la tanda, y 905 a 907 no existen en la DLL de hoy. Copiar `hoja.jpg` y los `.txt` a donde él los vea y medir kit, piel y césped contra `antes`: el kit no puede perder más de 3 % de brillo.
+0. HECHO 26/12 (17 fotos en `B:\VisualPes21\imagen_maxima\prender_nuevo_2612`). Quedan apagados w899 (pelo blanco; freno nuevo en la rama, se prueba recién con la tanda instalada), w52, z434, z57, w444 y w434.
+   Falta ver la sombra de contacto de cerca: `python control.py fotos cerca_contacto_20261226.txt <carpeta> --jugador Messi`, con el `control.py` de esta rama (toma nueva `cuerpo`). No se guarda nada y w52 vuelve a 0.
+   Si una toma sale mal encuadrada, copiar las líneas "camara libre:" del registro de ese momento (posición, distancia, objetivo del juego y campo de visión): la causa de las tomas de cara que miraban a la tribuna sigue sin confirmar.
 1. Empieza cuando él escribe "listo" (partido nuevo de día). Con el juego abierto y la repetición en pausa: anotar en el registro si el estadio entró en los rayos (líneas "estadio:", con triángulos y dibujos que quedaron afuera). `y890` y `z890` tienen que estar en 0:
    `y890` es la mezcla de la sombra del estadio y `z890` la vista de prueba, y en la DLL 0FC8D8F9 también frenaban ese arreglo (en la D55DA1B4 ya no). Si no están en 0, avisar y no cambiarlos.
    Guardar también las líneas "entrada:" y la segunda de "cadena de intercambio del juego" (Alt+Tab v2).

@@ -382,6 +382,11 @@ void PesHairLight(PesHairS h, float3 N, float3 V, float3 L, float3 lightC, float
     float vis41 = (c41 >= 0.0 || od >= 0.0) ? lerp(shadowAll, shadowEng, saturate(odK)) : shadowAll;   // la sombra del propio pelo ya la pone n41
     float ks41 = lerp(PesHairBrillo41(round(h.jit * 60.0), h.cls), 1.0, 0.5 * farK) * gR;
     float3 s41 = PesHairSol41(T, V, L, PesHairSigma41(max(h.pig * h.pig, 0.0015).xxx, h.cls), h.jit, (h.cls == 2 ? 0.46 : 0.42) + 0.16 * farK, ks41, vis41, n41);
+    // (26/12 noche tc7k1c) FRENO: en su partido (w899 = 1, Messi de dia) pelo, cejas y barba salieron blancos. La cuenta sola da hasta 10 veces el brillo del
+    // pelo de siempre (medido en CPU: hebra castana 0.13, a contraluz 0.32, contra 0.03 de color). Se queda con su color y su reparto hebra por hebra, pero
+    // ninguna hebra puede quedar mas de 1.8 veces mas clara (ni menos de 0.6) que con la luz de siempre. z899 no se toca
+    { const float3 LW4 = float3(0.2126, 0.7152, 0.0722); float lN = max(dot(lightC * s41, LW4), 1e-7), lA = max(dot(dif, LW4) * max(h.pig * h.pig, 0.0015) + dot(spc, LW4), 1e-7);
+      s41 *= clamp(lN / lA, 0.6, 1.8) * lA / lN; }
     dif *= 1.0 - k41; spc = lerp(spc, lightC * s41, k41);
   }
   // (14/12, pedido del hilo padre para las pruebas por tema) VISTAS DE DIAGNOSTICO, fila 641.y: 1 = direccion de cada hebra en color

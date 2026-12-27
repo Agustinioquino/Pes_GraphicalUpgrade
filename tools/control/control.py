@@ -11,6 +11,7 @@ Todo lo que cambia vuelve a su valor al terminar (y a los 30 s si este programa 
 
 lista.txt, una prueba por linea (lo que falte queda como esta):
   nombre | cara giro altura media_altura_m subir_m | y297=3, x381=0
+  'cuerpo 45 12 0.35 -0.7' = igual pero apuntando al medio del cuerpo (0.9 m) y con el giro medido en la cancha: para pies y manos.
   'cara 0 0 0.16 0' = de frente; giro y altura en grados; media altura = metros visibles del centro al borde.
   'bypass=1' = la imagen original del juego. 'fotos lista.txt carpeta --jugador <nombre o id>' fija la cara de ese jugador.
   La linea 'siempre | ... | ...' se aplica a todas. 'cuadros | 40' = cuadros de espera antes de cada foto.
@@ -68,7 +69,7 @@ def poner(fs):
 
 def leer_lista(ruta):
     siempre, cuadros, pruebas = ("", ""), 40, []
-    for l in open(ruta, encoding="utf-8"):
+    for l in open(ruta, encoding="utf-8-sig"):
         l = l.strip()
         if not l or l[0] in "#;":
             continue
@@ -132,11 +133,11 @@ def fotos(lista, salida, jugador=""):
         for i, (nombre, cam, fs, orig) in enumerate(pruebas):
             mandar("/api/prueba", on=1)
             fs = [(0, 375, 1.0)] + fs                        # medidor de la placa
-            if cam.startswith("cara"):
+            if cam.startswith(("cara", "cuerpo")):
                 v = [float(x) for x in cam.split()[1:]] + [0, 0, 0.16, 0][len(cam.split()) - 1:]
-                fs += [(0, 344, 1.0), (0, 346, 1.0)]         # camara libre pegada a la cara
+                fs += [(0, 344, 1.0), (0, 346, 3.0 if cam.startswith("cuerpo") else 1.0)]   # camara libre pegada a la cara o al medio del cuerpo
             poner(fs)
-            if cam.startswith("cara"):                       # despues de prenderla: al empezar a seguir la cara el angulo arranca de frente
+            if cam.startswith(("cara", "cuerpo")):           # despues de prenderla: al empezar a seguir la cara el angulo arranca de frente
                 esperar(6)
                 q = {"jugador": jugador} if jugador else {}
                 e = json.loads(mandar("/api/cara", yaw=v[0], pitch=v[1], half=v[2], lift=v[3], **q))
