@@ -32,7 +32,7 @@ DLL nueva (kParamCount 908) + `619b86cb5691cdce-ps_replace.txt` + `pes_lightmete
 - Un preset guardado antes por número (`stadium_62.ini`) sigue valiendo y el registro avisa; los nuevos se guardan con la carpeta del estadio.
 
 - 26/12 21:00: se suma lo que estaba apagado. `x902` (tribuna a la sombra), el color de tribunas y el límite de la sombra de contacto en el público buscaban el tipo 2 (calcomanías del pasto): ahora tipos 0 y 1 sin marca de material. Cinco presets `nuevo_*.ini` (todo junto, sombras, kit, piel, tribunas), no se aplican solos.
-- Tecla de la vista original: Agustin no tiene Pausa (20:56). El instalador no cambia valores suyos: después de instalar y con el juego cerrado, dejar `tecla_original = VK_F9` en su ini (solo ese renglón).
+- Tecla de la vista original: Agustin no tiene Pausa (20:56). El instalador no cambia valores suyos: después de instalar y con el juego cerrado, dejar `tecla_original = VK_F9` en su ini (solo ese renglón). ANTES buscar `0x78`, `VK_F9` y `F9` en los `.lua` de `Dream Patch Sider\modules` que estén activos en su `sider.ini`, y confirmar que `PES21Menu.lua` (sacado el 23/12) no siga ahí. Si alguno la usa sola, no ponerla y avisar.
 - En `COLA` 1 a 4 seguir igual. El hilo del pasto usa el panel desde las 20:57: esperar a que lo suelte.
 - Tabla del sol con 603 estadios: usar la de ESTA rama (`package/PES21FX/estadios_sol.txt`), no `estadios_sol_603_listo.txt`: en esa, `Classic\El Monumental` quedó con GMT -7 (es -3, el sol salía 4 horas corrido) y faltaba el crédito a OpenStreetMap. Copiarla también necesita su OK.
 

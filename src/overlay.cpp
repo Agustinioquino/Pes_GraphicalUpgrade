@@ -3095,7 +3095,8 @@ void OverlayPresent(IDXGISwapChain* sc) {
         // a cargar rapido"): lo mismo que el boton Original del menu, sin abrirlo. Los shaders del mod quedan compilados en memoria: volver es un cuadro
         static bool s_origWas = false; const int vk = g_cfg.origKey;
         const bool d = vk && vk != g_cfg.menuKey && vk != g_cfg.menuMouseKey && vk != g_cfg.cursorKey && (GetAsyncKeyState(vk) & 0x8000) != 0 && GetForegroundWindow() == s_hwnd;
-        if (d && !s_origWas && !(g_menuOpen && ImGui::GetIO().WantTextInput) && !MenuTestActive() && !CardTestActive()) {   // una prueba automatica guarda y devuelve este valor: no pisarla
+        const bool dSola = d && !((GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_SHIFT)) & 0x8000);   // sola: F9 con Ctrl / Alt / Shift ya es de otros atajos
+        if (dSola && !s_origWas && !(g_menuOpen && ImGui::GetIO().WantTextInput) && !MenuTestActive() && !CardTestActive()) {   // una prueba automatica guarda y devuelve este valor: no pisarla
             bool on; { std::lock_guard<std::mutex> lk(g_cfgMutex); on = g_cfg.bypass = !g_cfg.bypass; }
             s_toastMsg = TRS(on ? "Vista original (sin el mod)" : "Con el mod"); s_curToastT = Now(); Log("vista original: %s (tecla)", on ? "si" : "no"); }
         s_origWas = d;
