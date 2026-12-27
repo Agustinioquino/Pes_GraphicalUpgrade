@@ -29,7 +29,8 @@ typedef void (__fastcall* FnSky)(char*);
 static FnSky o_sky = nullptr; static bool s_tried = false;
 
 struct EstSol { float lat = 0, lon = 0, rumbo = -1, gmt = 0; std::string nombre; };
-static std::map<int, EstSol> s_tab; static FILETIME s_ft{}; static double s_nextLook = 0.0;
+static std::map<std::string, EstSol> s_tab;   // clave: carpeta del stadium-server en minusculas, o "#62" = numero del juego
+static FILETIME s_ft{}; static double s_nextLook = 0.0;
 
 struct Pedido { bool on = false, fecha = false, norteAbs = false; float lon = 0, lat = 0, norte = 0; int gmt = 0; unsigned short mes = 0, dia = 0; };
 static bool Igual(const Pedido& a, const Pedido& b) {
@@ -92,22 +93,31 @@ static int Atmosferas(bool rehacer) {   // cuantas hay vivas; rehacer = que el m
     return n;
 }
 
+static std::string Clave(std::string s) {   // igual que MatchInfo::stadiumPath: minusculas (solo ASCII), barra invertida, sin espacios en las puntas
+    for (char& c : s) { if (c >= 'A' && c <= 'Z') c += 32; else if (c == '/') c = '\\'; }
+    const size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
 static void Cargar() {   // se vuelve a leer sola cuando el archivo cambia: se puede acomodar con el juego abierto
     const std::wstring f = g_cfg.baseDir + L"estadios_sol.txt"; WIN32_FILE_ATTRIBUTE_DATA d{};
     if (!GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &d)) { if (s_ft.dwLowDateTime || s_ft.dwHighDateTime) { s_tab.clear(); s_ft = {}; Log("sol por estadio: ya no esta estadios_sol.txt"); } return; }
     if (CompareFileTime(&d.ftLastWriteTime, &s_ft) == 0) return;
     FILE* h = _wfopen(f.c_str(), L"r"); if (!h) return;
-    s_ft = d.ftLastWriteTime; s_tab.clear(); char l[320]; int mal = 0;
-    while (fgets(l, sizeof l, h)) {
+    s_ft = d.ftLastWriteTime; s_tab.clear(); char lb[600]; int mal = 0, nId = 0;
+    while (fgets(lb, sizeof lb, h)) {
+        const char* l = strncmp(lb, "\xEF\xBB\xBF", 3) == 0 ? lb + 3 : lb;   // marca de UTF-8 del Bloc de notas
         if (l[0] == ';' || l[0] == '#') continue;
-        int id = -1, c = 0; EstSol e;
-        if (sscanf(l, " %d = %f ; %f ; %f ; %f%n", &id, &e.lat, &e.lon, &e.rumbo, &e.gmt, &c) < 5) { for (const char* q = l; *q; q++) if (*q > ' ') { mal++; break; } continue; }
-        if (id < 0 || fabsf(e.lat) > 75.0f || fabsf(e.lon) > 180.0f || fabsf(e.gmt) > 14.0f || e.rumbo > 360.0f) { mal++; continue; }
-        const char* q = l + c; while (*q == ' ' || *q == ';' || *q == '\t') q++; e.nombre = q; while (!e.nombre.empty() && (unsigned char)e.nombre.back() <= ' ') e.nombre.pop_back();
-        s_tab[id] = e;
+        int c = 0; EstSol e; const char* ig = strchr(l, '=');
+        while (ig && sscanf(ig + 1, " %f ; %f ; %f ; %f%n", &e.lat, &e.lon, &e.rumbo, &e.gmt, &c) < 4) ig = strchr(ig + 1, '=');   // el nombre de la carpeta puede traer un =
+        std::string k = ig ? Clave(std::string(l, ig)) : std::string();
+        if (k.empty()) { for (const char* q = l; *q; q++) if (*q > ' ') { mal++; break; } continue; }
+        if (fabsf(e.lat) > 75.0f || fabsf(e.lon) > 180.0f || fabsf(e.gmt) > 14.0f || e.rumbo > 360.0f) { mal++; continue; }
+        const char* q = ig + 1 + c; while (*q == ' ' || *q == ';' || *q == '\t') q++; e.nombre = q; while (!e.nombre.empty() && (unsigned char)e.nombre.back() <= ' ') e.nombre.pop_back();
+        if (k.find_first_not_of("0123456789") == std::string::npos) { k = "#" + std::to_string(atoi(k.c_str())); nId++; }
+        s_tab[k] = e;
     }
     fclose(h);
-    Log("sol por estadio: %d estadios en estadios_sol.txt%s", (int)s_tab.size(), mal ? " (hay renglones que no se entienden y se saltean)" : "");
+    Log("sol por estadio: %d estadios en estadios_sol.txt (%d por carpeta del stadium-server, %d por numero)%s", (int)s_tab.size(), (int)s_tab.size() - nId, nId, mal ? " (hay renglones que no se entienden y se saltean)" : "");
 }
 
 // altura del sol (grados) para comprobar antes de pedirlo y para el registro: formula corta de NOAA
@@ -120,16 +130,18 @@ static float Altura(int mes, int dia, float hora, float gmt, float lat, float lo
 
 // UpdateTimeParams (con g_cfgMutex tomado), cada cuadro y antes de SolLibreFrame
 void SolEstadioFrame(float (*p)[4], double t) {
-    static bool enPartido = false; static Pedido antes; static int logN = -1, sinSol = -2; static double nextAtm = 0.0; static int atm = 0;
+    static bool enPartido = false; static Pedido antes; static int logN = -1; static std::string sinSol; static double nextAtm = 0.0; static int atm = 0;
     const bool quiere = p[903][0] > 0.5f;
     if (!quiere && !antes.on) return;
     if (quiere) Instalar();
     if (!o_sky) return;
     if (t >= s_nextLook) { s_nextLook = t + 2.0; Cargar(); }
     if (t >= nextAtm) { nextAtm = t + 0.25; atm = Atmosferas(false); }
-    if (atm == 0) { enPartido = false; sinSol = -2; } else if (BancaLabInMatch()) enPartido = true;   // en pausa sigue; al salir del estadio se corta (el Editar tiene su sol)
+    if (atm == 0) { enPartido = false; sinSol.clear(); } else if (BancaLabInMatch()) enPartido = true;   // en pausa sigue; al salir del estadio se corta (el Editar tiene su sol)
     const MatchInfo& m = g_cfg.match; Pedido q;
-    const auto it = m.known ? s_tab.find(m.stadium) : s_tab.end();
+    // con carpeta del stadium-server NO se cae al numero: ese numero es la ranura y pondria el sol de otra ciudad
+    const std::string cual = !m.stadiumPath.empty() ? m.stadiumPath : "#" + std::to_string(m.stadium);
+    const auto it = m.known ? s_tab.find(cual) : s_tab.end();
     // de noche no: con los datos reales un partido de "noche" a las 20 en enero quedaria con el sol afuera
     if (quiere && enPartido && it != s_tab.end() && m.timeofday != 1) {
         const EstSol& e = it->second; q.on = true; q.lat = e.lat;
@@ -139,21 +151,21 @@ void SolEstadioFrame(float (*p)[4], double t) {
         // un partido de dia nunca queda sin sol: si a esa hora el lugar real lo tiene a menos de 6 grados, se deja el del juego. Se decide una vez, al
         // empezar: con el reloj corriendo, cambiar de sol en medio del partido seria un salto
         const bool sigue = antes.on && antes.lat == q.lat && antes.lon == q.lon;
-        if (!sigue && sinSol != m.stadium && g_solClock.valid && q.fecha) { const float alt = Altura(q.mes, q.dia, g_solClock.hour, (float)q.gmt, q.lat, q.lon);
-            if (alt < 6.0f) { sinSol = m.stadium; Log("sol por estadio: %s (id %d) a las %.1f tendria el sol a %.0f grados: se deja el del juego", e.nombre.c_str(), m.stadium, g_solClock.hour, alt); } }
-        if (sinSol == m.stadium) q = Pedido();
+        if (!sigue && sinSol != cual && g_solClock.valid && q.fecha) { const float alt = Altura(q.mes, q.dia, g_solClock.hour, (float)q.gmt, q.lat, q.lon);
+            if (alt < 6.0f) { sinSol = cual; Log("sol por estadio: %s (%s) a las %.1f tendria el sol a %.0f grados: se deja el del juego", e.nombre.c_str(), cual.c_str(), g_solClock.hour, alt); } }
+        if (sinSol == cual) q = Pedido();
     }
     if (!Igual(q, antes)) {
         antes = q; { std::lock_guard<std::mutex> lk(s_mx); s_ped = q; logN = s_hecho.n; }
         Atmosferas(true);
-        if (!q.on) Log("sol por estadio: apagado, vuelve el sol del juego%s", m.known && it == s_tab.end() ? " (este estadio no esta en la tabla)" : "");
+        if (!q.on) Log("sol por estadio: apagado, vuelve el sol del juego%s%s", m.known && it == s_tab.end() ? ": no esta en la tabla " : "", m.known && it == s_tab.end() ? cual.c_str() : "");
     }
     if (q.on && logN >= 0) {
         Hecho h; { std::lock_guard<std::mutex> lk(s_mx); h = s_hecho; }
         if (h.n > logN) { logN = -1; const float hr = h.dt[3] + h.dt[4] / 60.0f, l = sqrtf(h.dir[0] * h.dir[0] + h.dir[1] * h.dir[1] + h.dir[2] * h.dir[2]);
             const float alt = l > 0.1f ? asinf(std::clamp(-h.dir[1] / l, -1.0f, 1.0f)) * 57.29578f : 0.0f, az = fmodf(atan2f(-h.dir[2], -h.dir[0]) * 57.29578f + 90.0f + h.norte + 720.0f, 360.0f);
-            Log("sol por estadio: %s (id %d), %02d/%02d %02d:%02d GMT %+d, lat %.2f lon %.2f, norte %.0f%s | sol a %.1f grados de altura, rumbo %.0f (cuenta propia: altura %.1f) | el juego traia lat %.2f lon %.2f norte %.0f GMT %+d",
-                it != s_tab.end() ? it->second.nombre.c_str() : "?", m.stadium, h.dt[2], h.dt[1], h.dt[3], h.dt[4], h.gmt, h.lat, h.lon, h.norte, q.norteAbs ? "" : " (el del juego)", alt, az,
+            Log("sol por estadio: %s (%s), %02d/%02d %02d:%02d GMT %+d, lat %.2f lon %.2f, norte %.0f%s | sol a %.1f grados de altura, rumbo %.0f (cuenta propia: altura %.1f) | el juego traia lat %.2f lon %.2f norte %.0f GMT %+d",
+                it != s_tab.end() ? it->second.nombre.c_str() : "?", cual.c_str(), h.dt[2], h.dt[1], h.dt[3], h.dt[4], h.gmt, h.lat, h.lon, h.norte, q.norteAbs ? "" : " (el del juego)", alt, az,
                 Altura(h.dt[1], h.dt[2], hr, (float)h.gmt, h.lat, h.lon), h.latJ, h.lonJ, h.norteJ, h.gmtJ); }
     }
 }

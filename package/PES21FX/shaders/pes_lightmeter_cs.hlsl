@@ -25,7 +25,7 @@ Texture1D<float4> IniParams : register(t120);
 #include "pes_common.hlsli"
 #include "pes_luzeje.hlsli"
 
-groupshared uint gs[36];   // 30..34: (21/10) cancha para el rebote del pasto (cuenta, albedo r g b, sol recibido); 35: (12/12) N.L de la piel al sol x1024
+groupshared uint gs[40];   // 30..34: (21/10) cancha para el rebote del pasto (cuenta, albedo r g b, sol recibido); 35: (12/12) N.L de la piel al sol x1024; 36..39: (26/12) tribunas (cuenta, albedo r g b x1024)
 
 float3 DecN(float4 nb) {
   uint3 q = (uint3)(float3(1023, 1023, 3) * nb.xyw);
@@ -38,13 +38,26 @@ float3 DecN(float4 nb) {
 [numthreads(16, 16, 1)]
 void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
 {
-  if (gi < 36) gs[gi] = 0;
+  if (gi < 40) gs[gi] = 0;
   GroupMemoryBarrierWithGroupSync();
   uint2 p = tid.xy * gStride + (gStride >> 1);
   if (p.x < gSize.x && p.y < gSize.y) {
     float d = tDepth.Load(int3(p, 0)).x;
     if (d > 1e-6) {
       float z = m_projectionParam.z / (d - m_projectionParam.w);
+      // (26/12 tc7k1c) COLOR DE LAS TRIBUNAS (906 z, 907): 1 de cada 4 muestras de estadio y publico que estan fuera de la cancha y a mas de 2 m del piso
+      // (sin carteles, bancos ni arcos), hasta 250 m. Es el color propio (albedo), no la luz: no depende de la sombra ni de la exposicion
+      if (IniParams.Load(int2(906, 0)).z > 0.0 && z > 0.3 && z < 250.0 && ((tid.x | tid.y) & 1) == 0
+          && ((uint)(tNormal.Load(int3(p, 0)).z * 1023 + 0.5) & 15) <= 2 && tMat.Load(int3(p, 0)).z > 0.998) {   // estadio y publico = tipos 0 y 1 sin marca de material (el 2 son calcomanias del pasto)
+        float2 sCt = (float2(p) + 0.5) / float2(gSize) * float2(2, -2) + float2(-1, 1);
+        float3 Pvt = float3((sCt - m_cameraCenterOffset.xy) * m_projectionParam.xy * z, z);
+        float3 pWt = m_eyepos.xyz + float3(dot(Pvt, PesLuzEje(m_view, 0)), dot(Pvt, PesLuzEje(m_view, 1)), dot(Pvt, PesLuzEje(m_view, 2)));
+        if (pWt.y > 2.0 && (abs(pWt.x) > 57.0 || abs(pWt.z) > 39.0)) {
+          float3 at = saturate(tAlbedo.Load(int3(p, 0)).xyz);
+          InterlockedAdd(gs[36], 1);
+          InterlockedAdd(gs[37], (uint)(at.r * 1024.0)); InterlockedAdd(gs[38], (uint)(at.g * 1024.0)); InterlockedAdd(gs[39], (uint)(at.b * 1024.0));
+        }
+      }
       if (z > 0.3 && z < 150.0) {
         bool nearM = z < 45.0;                         // calibracion: cerca, sin niebla que aplane la medida
         float4 nb = tNormal.Load(int3(p, 0));
@@ -121,5 +134,5 @@ void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
     }
   }
   GroupMemoryBarrierWithGroupSync();
-  if (gi < 36 && gs[gi] != 0) uOut.InterlockedAdd(gi * 4, gs[gi]);
+  if (gi < 40 && gs[gi] != 0) uOut.InterlockedAdd(gi * 4, gs[gi]);
 }

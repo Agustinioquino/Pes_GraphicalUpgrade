@@ -24,6 +24,10 @@ inline void FitGamut(double* c, double knee) {
     if (mn < 0.0 && Y > 0.0) { const double k = Y / (Y - mn); for (int i = 0; i < 3; i++) c[i] = Y + (c[i] - Y) * k; }
     for (int i = 0; i < 3; i++) c[i] = (std::min)((std::max)(c[i], 0.0), 1.0);
 }
+// (26/12 tc7k1c) fila 906 y: cuanto se conserva el tono en lo OSCURO. El pie de la curva por canal es una potencia: agranda la diferencia entre
+// canales cuanto mas oscuro. Con piel media real (R/G 1.71) y y896 = 0.6 salia 1.89 al sol y 2.03 a la sombra (1/6 de luz); la real no
+// cambia (tools/pruebas/color/sombra_test.cpp). oscuro = 1: a la sombra manda la luminancia (1.85, lo que ponen el balance y la saturacion)
+inline double SoftSombra(double soft, double toneY, double oscuro) { return soft + ((std::max)(soft, 1.0) - soft) * oscuro * (1.0 - Smooth(0.03, 0.16, toneY)); }
 // lin = escena lineal BT.709 (ya con balance, exposicion y saturacion); perCh = la curva por canal de siempre; toneY = la curva aplicada a un gris de
 // esa luminancia; soft = cuanto se conserva el color (0 = por canal, 1 = solo luminancia). Todo lineal de pantalla 0..1
 inline void Merge(const double* lin, const double* perCh, double toneY, double soft, double* out) {

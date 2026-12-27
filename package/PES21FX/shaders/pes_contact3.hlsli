@@ -37,6 +37,9 @@ static float g_cs4Px = 0.0;    // largo del rayo en pantalla (px)   // (24/11 ru
 float PESContactZoom() {
   return lerp(1.0, clamp(abs(g_psScene.m_projectionParam.y) / 0.30, 0.15, 1.0), saturate(IniParams.Load(int2(539,0)).z));
 }
+// (26/12) estadio, publico y carteles no traen marca de material (1.0; la piel, la ropa y el pelo si): solo de cerca. De lejos el rayo saltaba de una butaca o una
+// persona a otra y dejaba puntitos sueltos. Con zoom el limite se aleja igual que se achica el pixel. Solo tipo 0: los botines y la pelota (tipo 1) y el pasto (3) no tienen marca y no se limitan. (Antes preguntaba por el tipo 2, que son las calcomanias del pasto)
+float PESContactLejos(float skinTag) { return skinTag > 0.998 ? min(15.0 / PESContactZoom(), 80.0) : 80.0; }
 float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV, float3 Lc, float skinTag, float jit, float4 CS, float4 C3)
 {
   float csK = max(CS.x, 0.0);
@@ -49,7 +52,7 @@ float PESContactShadow4(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   float dC = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvC, 0).x;
   float zC = pp.z / (dC - pp.w);
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
-  const float farZ = 80.0;
+  const float farZ = PESContactLejos(skinTag);
   bool clothR = abs(skinTag - 0.9607843) < 0.002;
   bool skinR  = abs(skinTag - 0.98039) < 0.003;
   g_cs4Rcv = skinR ? 1.0 : (clothR ? 2.0 : 3.0);
@@ -174,7 +177,7 @@ float PESContactShadow5(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
 {
   float4 pp = g_psScene.m_projectionParam; float2 cco = g_psScene.m_cameraCenterOffset.xy;
   float dC = g_DepthTexture.SampleLevel(g_samplerPoint_Wrap_s, uvC, 0).x;
-  float zC = pp.z / (dC - pp.w), zA = abs(zC); const float farZ = 80.0;
+  float zC = pp.z / (dC - pp.w), zA = abs(zC); const float farZ = PESContactLejos(skinTag);
   bool clothR = abs(skinTag - 0.9607843) < 0.002, skinR = abs(skinTag - 0.98039) < 0.003;
   g_cs4Rcv = skinR ? 1.0 : (clothR ? 2.0 : 3.0);
   if (zA < 0.1 || zA > farZ) { g_cs4State = 3.0; return 1.0; }
@@ -246,8 +249,7 @@ float PESContactShadow3(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   // sale con el detalle de la pantalla y se suma (la mas oscura de las dos) a la del shadow map. Se apaga a w538 metros de la camara.
   float4 C8 = IniParams.Load(int2(538,0));
   bool longT = matType == 3 && C8.x > 0.5;
-  // (26/12 tc7k1c) estadio, publico y carteles (tipo 2): solo de cerca. De lejos el rayo saltaba de una butaca o una persona a otra y dejaba puntitos sueltos
-  float farZ = longT ? clamp(C8.w > 1.0 ? C8.w : 120.0, 20.0, 250.0) : (matType == 2 ? 15.0 : 80.0);
+  float farZ = longT ? clamp(C8.w > 1.0 ? C8.w : 120.0, 20.0, 250.0) : (matType == 0 ? PESContactLejos(skinTag) : 80.0);
   if (zA < 0.1 || zA > farZ) return 1.0;
   bool cloth = (matType == 0) && (abs(skinTag - 0.9607843) < 0.002);
   float len = cloth ? min(lenM, 0.10) : lenM;

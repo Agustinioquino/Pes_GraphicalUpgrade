@@ -120,7 +120,7 @@ cbuffer PESLightCopyC : register(b13)
 // Lo que mira al sol recibe mas cielo (el cielo alrededor del sol brilla mas), de espaldas menos, abajo el verde de la cancha.
 // (25/12 tc7k1c) 901 w: con la luz de la sombra fisica prendida, los pisos y tintes rojizos de la piel tapada pasan a gris del mismo brillo
 // (la sombra real es mas azul que el sol; el rojo va solo en el borde de la sombra). 0 = si, 1 = quedan como estaban
-float3 PesSomN(float3 c) { float4 p = IniParams.Load(int2(901,0)); return (p.x > 0.5 && p.w < 0.5) ? dot(c, float3(0.2126, 0.7152, 0.0722)).xxx : c; }
+float3 PesSomN(float3 c) { float4 p = IniParams.Load(int2(901,0)); return lerp(c, dot(c, float3(0.2126, 0.7152, 0.0722)).xxx, (p.x > 0.5 && p.w < 0.5) ? 1.0 : saturate(IniParams.Load(int2(906,0)).x)); }   // (26/12) 906 x: cuanto se sacan los tintes rojizos de la piel tapada (0 = como antes)
 bool PESSkySHOn() { return IniParams.Load(int2(525,0)).x > 0.5 && IniParams.Load(int2(533,0)).w > 0.5; }
 float3 PESSkySH(float3 n, float3 up, float3 Ld) {
   float3 h = Ld - up * dot(Ld, up);
@@ -2233,6 +2233,12 @@ void main(
       nW9 = dot(nW9, nW9) > 1e-8 ? normalize(nW9) : float3(0.0, 1.0, 0.0);
       float4 e9; float c9;
       [branch] if (PESEstLuz(pW9, nW9, e9, c9)) {
+        // (26/12 tc7k1c) 906 z: el sol que devuelven las tribunas sale con el color medido de ESTE estadio y su gente (907, lightmeter.cpp) y no con el
+        // gris fijo de pes_est_luz_cs (kStand). Tope: entre la mitad y el doble de luz
+        { float kE9 = saturate(IniParams.Load(int2(906,0)).z); float4 T9 = IniParams.Load(int2(907,0));
+          if (kE9 > 0.0 && T9.w > 0.0) { const float3 lw9 = float3(0.2126, 0.7152, 0.0722), g9 = float3(0.24, 0.22, 0.20);
+            float lT9 = max(dot(T9.xyz, lw9), 1e-3); float3 t9 = lerp(lT9.xxx, T9.xyz, 0.85); t9 *= clamp(lT9, 0.11, 0.44) / lT9;
+            e9.rgb *= lerp(1.0, t9 / g9, kE9 * saturate(T9.w)); } }
         float3 Ld9 = pLc_dir.xyz; float nl9 = 0.0; bool sol9 = dot(Ld9, Ld9) > 1e-6;
         if (sol9) { Ld9 = normalize(Ld9); float3 n9 = nV9; if (tyC == 3) { n9 = normalize(PesMvAx(1)); if (dot(n9, Ld9) < 0.0) n9 = -n9; } nl9 = saturate(dot(n9, Ld9)); }
         float sh9 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh9 *= sh9;
@@ -2253,13 +2259,16 @@ void main(
   { // === PES21 (25/12 tc7k1c) 902 TRIBUNA A LA SOMBRA (sin probar en el juego: fila vacia = apagada) ===
     // Agustin 25/12, eligiendo sobre una vista previa simulada de tres fondos: "me gusta la tres" (la tribuna de atras a la sombra del techo, mas
     // oscura y azulada: despega al jugador). De dia, lo que esta bajo el techo ve poco cielo: recibe menos luz de ambiente que la cancha abierta, y
-    // esa luz es la del cielo (azul), no la pareja del juego. Solo estadio y publico (tipo 2), solo fuera de la cancha (carteles, arcos y bancos
+    // esa luz es la del cielo (azul), no la pareja del juego. Solo estadio y publico (tipos 0 y 1 sin marca), solo fuera de la cancha (carteles, arcos y bancos
     // quedan igual) y solo donde el juego marca sombra del sol. Nada de esto toca a los jugadores, la pelota ni el pasto.
     // x 1 = prendida (2 = prendida + vista de prueba), y cuanta luz queda a la sombra (0 = 0.56), z cuanto se va al color del cielo (0 = 0.6, negativo = nada)
+    // (26/12 noche) ARREGLO: buscaba el tipo 2 y ese es el de las calcomanias del pasto (3 shaders del juego): no actuaba en ningun lado (la vista del 25/12 no
+    // pinto nada). El publico y el estadio son tipo 0 y 1 con la marca de material en 1.0 (sin marca); piel, pelo, ojos y ropa de personajes traen la suya
+    bool pesTriTy = tyC <= 2 && !mouthM && !skinC && gmC.z > 0.998;
     float4 P902 = IniParams.Load(int2(902,0));
     // (26/12 tc7k1c) la DLL de hoy no conoce la fila 902: z31 hace lo mismo en vivo (0 = nada, 0.2 a 1 = luz que queda a la sombra, 2 = vista de prueba)
     { float z31 = IniParams.Load(int2(31,0)).z; if (P902.x < 0.5 && z31 > 0.01) P902 = float4(z31 > 1.5 ? 2.0 : 1.0, z31 > 1.5 ? 0.0 : z31, 0.0, 0.0); pesTriV = P902.x; }
-    [branch] if (cmpOn && tyC == 2 && P902.x > 0.5 && zsk > 0.05 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
+    [branch] if (cmpOn && pesTriTy && P902.x > 0.5 && zsk > 0.05 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       float3 sc2 = max(pLc_color.xyz, 0.0); float3 Ld2 = normalize(pLc_dir.xyz);
       float3 up2 = normalize(PesMvAx(1)); if (dot(Ld2, up2) < 0.0) up2 = -up2;
       float day2 = smoothstep(0.0, 0.25, saturate(dot(Ld2, up2))) * saturate((sc2.r / max(sc2.b, 1e-4) - 0.85) * 4.0);   // de noche (torres frias) nada
@@ -2270,6 +2279,8 @@ void main(
         float fuera2 = 1.0 - PESEstBorde(pW2.xz, 6.0);   // 0 en la cancha y sus bordes, 1 desde las tribunas
         float sh2 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh2 *= sh2;   // el juego usa la visibilidad al cuadrado
         float k2 = (1.0 - sh2) * fuera2 * day2;
+        // carteles LED y pantallas gigantes: su luz propia viene en la misma textura que la luz recibida. A la sombra nada recibe mas de ~un tercio del sol: lo que pasa de ahi es luz propia y no se toca
+        { float lz2 = dot(max(r2.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)) / max(dot(sc2, float3(0.2126, 0.7152, 0.0722)) * g_psScene.m_exposure.z, 1e-4); k2 *= 1.0 - smoothstep(0.35, 0.60, lz2); }
         float3 t2 = float3(0.80, 0.97, 1.28);   // luz de cielo despejado contra el sol, luminancia 1
         if (PESSkySHOn()) { float3 e2 = PESSkySH(up2, up2, Ld2); float l2 = dot(e2, float3(0.2126, 0.7152, 0.0722)); if (l2 > 1e-4) t2 = clamp(e2 / l2, 0.6, 1.6); }
         float kd2 = P902.y > 0.0 ? clamp(P902.y, 0.2, 1.0) : 0.56, kz2 = P902.z > 0.0 ? min(P902.z, 1.0) : (P902.z < 0.0 ? 0.0 : 0.6);
@@ -2668,7 +2679,7 @@ void main(
     } }
   { // === PES21 (26/12 tc7k1c) CONTACTO v5 A LA SOMBRA (pes_contacto_amb.hlsli). Solo sobre la luz de ambiente: donde pega el sol manda la otra mitad (pasadas del sol)
     float4 K52 = IniParams.Load(int2(52,0)); float x526 = IniParams.Load(int2(526,0)).x;
-    [branch] if (cmpOn && !mouthM && tyC == 0 && geoOk && K52.w > 0.5 && K52.x > 0.0 && x526 > 2.1 && x526 < 2.5 && zsk > 0.1 && zsk < 60.0
+    [branch] if (cmpOn && !mouthM && tyC == 0 && geoOk && K52.w > 0.5 && K52.x > 0.0 && x526 > 2.1 && x526 < 2.5 && zsk > 0.1 && zsk < (gmC.z > 0.998 ? min(15.0 / clamp(abs(g_psScene.m_projectionParam.y) / 0.30, 0.15, 1.0), 60.0) : 60.0)   /* publico y estadio (sin marca de material): solo de cerca */
                  && abs(gmC.z - 0.98823529) > 0.0015 && abs(gmC.z - 0.98431373) > 0.0015 && abs(gmC.z - 0.99608) > 0.0015) {
       float vis5 = PESContactAmb(uvC, Pgeo, geoFlat ? Ngeo : Nsk, 0.07, skinC);
       float nl5 = dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6 ? saturate(dot(Nsk, normalize(pLc_dir.xyz))) : 0.0, sh5 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);

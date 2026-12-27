@@ -257,9 +257,9 @@ static uint16_t ToHalf(float f) {
 
 static const int kN = 33;
 static ID3D11Texture3D* s_tex = nullptr; static ID3D11ShaderResourceView* s_srv = nullptr;
-static float s_last[10] = { -1 }; static double s_lastT = -100; static bool s_logged = false; static int s_builds = 0;
+static float s_last[11] = { -1 }; static double s_lastT = -100; static bool s_logged = false; static int s_builds = 0;
 
-static void Build(const FilmP& fp, double tempK, double tint, double ev, double sat, double soft, std::vector<uint16_t>& px) {   // soft > 0 = COLOR NUEVO (fila 896, colornuevo.h)
+static void Build(const FilmP& fp, double tempK, double tint, double ev, double sat, double soft, double oscuro, std::vector<uint16_t>& px) {   // soft > 0 = COLOR NUEVO (fila 896, colornuevo.h)
     const M3 s2ap1 = Mul(kXYZ2AP1, Mul(kD65toD60, kSRGB2XYZ));
     const M3 ap12s = Inv(s2ap1);
     const M3 ap12ap0 = Mul(kXYZ2AP0, Inv(kXYZ2AP1)), ap02ap1 = Inv(ap12ap0);
@@ -280,7 +280,7 @@ static void Build(const FilmP& fp, double tempK, double tint, double ev, double 
         if (soft > 0.0) {   // (24/12 tc7k1c) la misma curva sobre la luminancia: el tono de la piel no se corre a amarillo y el rojo no se aplana
             const double q = std::fmin(std::fmax((std::log2((std::max)(colornuevo::Lum(lin), 1e-9)) - g0) / gd, 0.0), 510.999); const int qi = (int)q; double n[3];
             for (double& c : o) c = std::fmin(std::fmax(c, 0.0), 1.0);
-            colornuevo::Merge(lin, o, gris[qi] + (gris[qi + 1] - gris[qi]) * (q - qi), soft, n); for (int c = 0; c < 3; c++) o[c] = n[c];
+            const double ty = gris[qi] + (gris[qi + 1] - gris[qi]) * (q - qi); colornuevo::Merge(lin, o, ty, colornuevo::SoftSombra(soft, ty, oscuro), n); for (int c = 0; c < 3; c++) o[c] = n[c];
         }
         size_t i = (((size_t)b * kN + g) * kN + r) * 4;
         for (int c = 0; c < 3; c++) px[i + c] = ToHalf((float)std::pow(std::fmin(std::fmax(o[c], 0.0), 1.0), 1.0 / 2.2));
@@ -350,14 +350,15 @@ void FilmTonePresent() {
       if (F[0] < 0.5f && kn > 0.0) fp.shoulder = std::fmin(fp.shoulder + (0.95 - fp.shoulder) * 0.45 * kn * kw, 0.95); }
     // (24/12 tc7k1c) fila 896 COLOR NUEVO: x 1 = la curva por canal de antes, y cuanto se conserva el tono (0 = 0.6)
     const float* CN = g_cfg.live[896]; const double soft = CN[0] > 0.5f ? 0.0 : (CN[1] > 0.0f ? std::fmin((double)CN[1], 1.0) : 0.6);
-    float key[10] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, (float)soft };
+    const double oscuro = std::fmin(std::fmax((double)g_cfg.live[906][1], 0.0), 1.0);   // (26/12) 906 y: tono conservado tambien en la sombra (0 = como antes)
+    float key[11] = { (float)fp.slope, (float)fp.toe, (float)fp.shoulder, (float)fp.black, (float)fp.white, (float)tempK, (float)tint, (float)ev, (float)sat, (float)soft, (float)oscuro };
     double now = GetTickCount64() / 1000.0;
     bool changed = memcmp(key, s_last, sizeof key) != 0;
     // (24/12 tc7k1c) volver a ponerla ANTES de salir: al apagar la curva (w620 = 0) la tabla se saca, y al prenderla de nuevo con los mismos
     // valores se salia aca sin ponerla: la curva quedaba apagada hasta mover otro valor (piel "quemada" en las fotos del 24/12)
     if (s_srv) NamedSetSRV("pes_filmlut", s_srv);
     if (s_srv && (!changed || now - s_lastT < 0.5)) return;   // como mucho 2 veces por segundo, solo si algo cambio
-    std::vector<uint16_t> px; Build(fp, tempK, tint, ev, sat, soft, px);
+    std::vector<uint16_t> px; Build(fp, tempK, tint, ev, sat, soft, oscuro, px);
     if (!s_tex) {
         D3D11_TEXTURE3D_DESC td{}; td.Width = td.Height = td.Depth = kN; td.MipLevels = 1; td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -369,8 +370,8 @@ void FilmTonePresent() {
     memcpy(s_last, key, sizeof key); s_lastT = now; s_builds++;
     if (!s_logged || s_builds % 50 == 0 || s_builds <= 6) {
         s_logged = true;
-        Log("tonemap del motor (fila 620): tabla 33^3 #%d  pendiente %.3f pie %.3f hombro %.3f negros %.3f blancos %.3f  blanco %.0f K tinte %.3f  EV %+.2f  color %.2f  tono conservado %.2f  clima %d | %s (modo %.0f, velocidad de la exposicion %.3f, llamadas %d)",
-            s_builds, fp.slope, fp.toe, fp.shoulder, fp.black, fp.white, tempK, tint, ev, sat, soft, wth,
+        Log("tonemap del motor (fila 620): tabla 33^3 #%d  pendiente %.3f pie %.3f hombro %.3f negros %.3f blancos %.3f  blanco %.0f K tinte %.3f  EV %+.2f  color %.2f  tono conservado %.2f (sombra %.2f)  clima %d | %s (modo %.0f, velocidad de la exposicion %.3f, llamadas %d)",
+            s_builds, fp.slope, fp.toe, fp.shoulder, fp.black, fp.white, tempK, tint, ev, sat, soft, oscuro, wth,
             eok ? "valores del estadio leidos del motor" : (s_hookOk ? "todavia sin valores del motor: defaults del exe" : "sin gancho: defaults del exe"), e.mode, e.adapt, s_engCalls.load());
     }
 }
