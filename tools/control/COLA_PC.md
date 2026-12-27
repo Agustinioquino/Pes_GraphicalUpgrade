@@ -9,9 +9,10 @@ Límites:
 - Lo que ya está hecho se saltea.
 
 ## Ahora
-0. HECHO 26/12 (17 fotos en `B:\VisualPes21\imagen_maxima\prender_nuevo_2612`). Quedan apagados w899 (pelo blanco; freno nuevo en la rama, se prueba recién con la tanda instalada), w52, z434, z57, w444 y w434.
-   Falta ver la sombra de contacto de cerca: `python control.py fotos cerca_contacto_20261226.txt <carpeta> --jugador Messi`, con el `control.py` de esta rama (toma nueva `cuerpo`). No se guarda nada y w52 vuelve a 0.
-   Si una toma sale mal encuadrada, copiar las líneas "camara libre:" del registro de ese momento (posición, distancia, objetivo del juego y campo de visión): la causa de las tomas de cara que miraban a la tribuna sigue sin confirmar.
+0. INSTALADO el 27/12: commit 4754fcaa, DLL viva `5B7DF3A7`, copia `PES21FX\backup_4754fcaa`. Las filas 904 a 907 ya existen. Cuando él escribe "listo" (repetición en pausa, partido de día), con el `control.py` de esta rama:
+   a. `fotos cerca_contacto_20261226.txt <carpeta> --jugador Messi`: sombra de contacto de cerca.
+   b. `fotos tanda_noche_ver_20261227.txt <carpeta> --jugador Messi`: sombra sin rojo, tribunas con su color y pelo con el freno. Medir R/G de la piel al sol y a la sombra (meta 1.54 a 1.89).
+   No se guarda nada. Si una toma sale mal encuadrada, copiar las líneas "camara libre:" del registro de ese momento. Al terminar 0 y 1, soltar el panel para el hilo del pasto.
 1. Empieza cuando él escribe "listo" (partido nuevo de día). Con el juego abierto y la repetición en pausa: anotar en el registro si el estadio entró en los rayos (líneas "estadio:", con triángulos y dibujos que quedaron afuera). `y890` y `z890` tienen que estar en 0:
    `y890` es la mezcla de la sombra del estadio y `z890` la vista de prueba, y en la DLL 0FC8D8F9 también frenaban ese arreglo (en la D55DA1B4 ya no). Si no están en 0, avisar y no cambiarlos.
    Guardar también las líneas "entrada:" y la segunda de "cadena de intercambio del juego" (Alt+Tab v2).
@@ -27,7 +28,7 @@ Esa rama lee `g_cfg.live[905]` con `kParamCount` en 904: lee fuera de la tabla y
 La DLL viva 0E9176CB (3ae6db7b) también viene con 904: ahí x905 no se puede prender ni desde el ini ni desde Insert, y la lectura de más cae en un dato que da siempre apagado. Sin apuro.
 Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 908 (906 y 907 usadas el 26/12 a la noche).
 
-## Listo en la rama, SIN INSTALAR (falta su OK escrito): tanda "sombra sin rojo" del 26/12 a la noche
+## INSTALADA el 27/12 (4754fcaa): tanda "sombra sin rojo" del 26/12 a la noche
 DLL nueva (kParamCount 908) + `619b86cb5691cdce-ps_replace.txt` + `pes_lightmeter_cs.hlsl` + `viento_estadios.txt` + menús. Entra apagada (906 en 0) y se prueba en vivo:
 - `y906` 0 / 1: tono conservado en la sombra (toda la imagen). `x906` 0 / 1: sin los tintes rojizos de la piel tapada. Medir R/G de la piel a la sombra; meta 1.54 a 1.89.
 - `z906` 0 / 1: tribunas con su color (necesita 890 y los rayos). En el registro: "medidor de luz: color de las tribunas".
