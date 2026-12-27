@@ -562,7 +562,11 @@ static bool Update(float* pos, float* tgt, float* up, float* fov, int proj, cons
         haveHead = true; if (!(s_lockNode && ExprHeadNow(s_lockNode, hc, hf, hu, &age) && hypotf(hc[0] - tp[0], hc[2] - tp[2]) < (age < 0.3 ? 1.0f : 0.5f))) {
             hc[0] = tp[0]; hc[1] = s_headSeen && mode != 3 ? s_head[1] : 1.62f; hc[2] = tp[2]; hu[0] = 0; hu[1] = 1; hu[2] = 0;
             if (s_headSeen) memcpy(hf, s_hfw, 12); else { hf[0] = s_pos[0] - tp[0]; hf[1] = 0; hf[2] = s_pos[2] - tp[2]; const float l = Len3(hf); if (l > 1e-3f) for (float& v : hf) v /= l; else hf[2] = 1; } }
-        gameAim = gameAim && hypotf(s_gameTgt[0] - tp[0], s_gameTgt[2] - tp[2]) < 1.5f; if (gameAim) memcpy(hc, s_gameTgt, 12);   // el centro que calculo el juego
+        gameAim = gameAim && hypotf(s_gameTgt[0] - tp[0], s_gameTgt[2] - tp[2]) < 1.5f;
+        // (27/12, Agustin: "alta es camara enfocada en rostro o pelota con zoom") para la cara, lo que mira el juego tiene que estar a la altura de la cabeza:
+        // si es la pelota junto a los pies, o el cuerpo porque en pausa la camara todavia no cambio, se usa la cabeza del esqueleto
+        if (gameAim && mode != 3 && (hc[1] - s_gameTgt[1] > 0.35f || s_gameTgt[1] - hc[1] > 0.6f)) { gameAim = false; static int no = 0; if (no++ < 20) Log("camara libre: la Alta mira a %.2f m de alto y la cara esta a %.2f: se usa la cara", s_gameTgt[1], hc[1]); }
+        if (gameAim) memcpy(hc, s_gameTgt, 12);   // el centro que calculo el juego
         static int said = 0; if (gameAim && gOk == 5 && said++ < 20) Log("camara libre: el centrado lo da el juego (%s): (%.2f, %.2f, %.2f)", mode == 3 ? "Baja, cuerpo" : "Alta, cara", hc[0], hc[1], hc[2]);
         age = 0.0; }
     else { gameAim = false; haveHead = wantFollow && ExprFaceFrameAge(s_pos, f, &s_lockNode, hc, hf, hu, &age, maxAge, match && !s_lockNode) && age < maxAge; }

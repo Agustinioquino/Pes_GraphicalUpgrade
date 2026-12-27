@@ -23,7 +23,7 @@ struct MovItem { char kind = 'V'; std::string n; std::vector<MovSet> set; int se
 bool g_movTour = true, g_movTopic = true, g_movCmp = true;   // que partes corre (casillas del menu, no se guardan)
 struct MovSeg { int kind = kMvCmp, cam = kCFrente, view = 0; std::string name, what = "nada"; std::vector<MovSet> set; uint64_t off = 0; std::string key; int who = -1, rep = -1, sun = 0, nf = 90; bool run = false; std::vector<MovItem> it; };   // who -1 = la pelota; rep = camara real; sun 1 gira, 2 baja y sube; run = la jugada anda
 struct MovWho { FaceItem f; int idx = -1; std::string face, tex; };
-static const char* const kMovRep[4] = { "Baja", "Alta", "Jugada", "Caminando" };
+static const char* const kMovRep[4] = { "Baja (cuerpo)", "Alta (rostro o pelota, con zoom)", "Jugada", "Caminando" };
 static const char* const kMovSp[3] = { "girando alrededor, como el stick a fondo (1.4 grados por cuadro)", "girando alrededor, rapido (4)", "girando en el lugar (1.4)" };
 static const struct { const char* n; int dirs; float lx, ly; } kMovKey[] = { { "sin teclas (cuanto se mueve sola)", 0, 0, 0 }, { "flecha izquierda", 4, 0, 0 }, { "flecha derecha", 8, 0, 0 }, { "flecha arriba", 1, 0, 0 } };
 constexpr int kMovKeyN = (int)(sizeof kMovKey / sizeof kMovKey[0]);
@@ -204,10 +204,10 @@ static void MovBuild() {
     for (int i = 0; i < (int)s_mv.who.size(); i++) { const FaceItem& f = s_mv.who[i].f; const std::string nm = f.name[0] ? f.name : MovFmt("jugador %u", f.id); const int su = i % 3;
         if (s_mv.replay) add(kMvReal, i, i & 1, su, 90, false, nm + ": camara " + kMovRep[i & 1] + " real, vuelta entera" + kSun[su], kSun[su]);
         add(kMvFace, i, -1, 0, 60, false, nm + ": cara de cerca", "nada"); add(kMvTop, i, -1, (i + 1) % 3, 72, false, nm + ": cuerpo desde arriba" + kSun[(i + 1) % 3], kSun[(i + 1) % 3]); }
-    if (s_mv.replay) add(kMvReal, -1, 0, 0, 90, false, "la pelota: camara Baja real, vuelta entera", "nada");
+    if (s_mv.replay) add(kMvReal, -1, 0, 0, 90, false, "la pelota: camara Baja (cuerpo) real, vuelta entera", "nada");
     { float b[3]; if (ReplayCamPos(0, b) || PitchBallPosFresh(b, 1.0)) add(kMvTop, -1, -1, 1, 72, false, "la pelota: desde arriba, el sol da la vuelta", "el sol da la vuelta"); }
     if (s_mv.replay && !s_mv.who.empty()) { add(kMvReal, 0, 3, 0, 60, false, "camara Caminando real, mira a los costados", "nada");
-        add(kMvReal, 0, 0, 0, 90, true, "la jugada anda: camara Baja real siguiendo al jugador", "reloj de la repeticion"); add(kMvReal, -1, 2, 0, 90, true, "la jugada anda: camara Jugada real", "reloj de la repeticion"); }
+        add(kMvReal, 0, 0, 0, 90, true, "la jugada anda: camara Baja (cuerpo) real siguiendo al jugador", "reloj de la repeticion"); add(kMvReal, -1, 2, 0, 90, true, "la jugada anda: camara Jugada real", "reloj de la repeticion"); }
     }
     if (g_movTopic && !s_mv.who.empty()) MovTopics();
     if (g_movCmp) {
@@ -219,7 +219,7 @@ static void MovBuild() {
     cmp("ssscuerpo", kCFrente, 0, "cuerpo: sin SSS de brazos y piernas", "SSS en textura del cuerpo apagado", { { 722, 0, 1 } }, -1);
     cmp("cara", kCCara, 0, "cara: todo como esta", "nada", {}, -1);
     cmp("ssscara", kCCara, 0, "cara: sin SSS en textura", "SSS en textura de la cara apagado (queda el de pantalla)", { { 626, 0, 1 } }, -1);
-    if (s_mv.replay && !s_mv.who.empty() && s_mv.who[0].idx > 0) { cmp("real", kCJuego, 0, "camara Baja real: todo como esta", "nada", {}, 0); cmp("realsombra", kCJuego, 10, "camara Baja real: sombra como esta", "nada (vista de la sombra)", {}, 0); }
+    if (s_mv.replay && !s_mv.who.empty() && s_mv.who[0].idx > 0) { cmp("real", kCJuego, 0, "camara Baja (cuerpo) real: todo como esta", "nada", {}, 0); cmp("realsombra", kCJuego, 10, "camara Baja (cuerpo) real: sombra como esta", "nada (vista de la sombra)", {}, 0); }
     }
     s_mv.res.assign(s_mv.seg.size(), MovRes()); s_mv.left = 0; for (auto& g : s_mv.seg) s_mv.left += MovSegFrames(g);
     Log("prueba en movimiento: %d jugadores, %d pasos, %d cuadros; camara real de la repeticion %s", (int)s_mv.who.size(), (int)s_mv.seg.size(), s_mv.left, s_mv.replay ? "si" : "NO (solo se puede dentro de una repeticion)");
@@ -364,8 +364,8 @@ static void MovPresent(IDXGISwapChain* sc, ID3D11Texture2D* frame) {
         else if (s_mv.f > 40) { MovSkip("la camara real no aparecio"); return; } }
     if (real && closeUp(g) && s_mv.f == 14) {   // ya en cuadro y animado: de frente. El angulo de la Alta crece igual que el rumbo en el mundo (medido con 2 jugadores el 23/12)
         const int a = s_mv.angOk && s_mv.angW < 8.0f ? MovAim(aimWho) : -1; s_mv.wide = false;
-        if (a == 1) { float e = atan2f(s_sub.fw[0], s_sub.fw[2]) - s_mv.angW; e = atan2f(sinf(e), cosf(e)); s_mv.ang0 = s_mv.angV + e; r.aim = MovFmt("camara Alta del juego siguiendo su cara, girada %.0f grados para quedar de frente", e * 57.29578f); }
-        else r.aim = "camara Alta del juego siguiendo su cara, desde donde la puso el juego (sin dato de hacia donde mira)";
+        if (a == 1) { float e = atan2f(s_sub.fw[0], s_sub.fw[2]) - s_mv.angW; e = atan2f(sinf(e), cosf(e)); s_mv.ang0 = s_mv.angV + e; r.aim = MovFmt("camara Alta (rostro) del juego siguiendo su cara, girada %.0f grados para quedar de frente", e * 57.29578f); }
+        else r.aim = "camara Alta (rostro) del juego siguiendo su cara, desde donde la puso el juego (sin dato de hacia donde mira)";
         Log("prueba en movimiento: paso %d, %s (visor %d): %s", s_mv.i + 1, s_mv.who[g.who].f.name, s_mv.who[g.who].idx, r.aim.c_str()); }
     // una pose alrededor de lo que se mira (grados) y un giro en el lugar
     auto pose = [&](float yaw, float turn) {
