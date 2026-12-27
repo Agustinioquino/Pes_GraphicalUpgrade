@@ -485,6 +485,7 @@ void main(
     float4 Q4 = IniParams.Load(int2(104,0));
     if (Q4.x > 0.5) {
       float4 Q6 = IniParams.Load(int2(106,0)), Q7 = IniParams.Load(int2(107,0));
+      if (IniParams.Load(int2(904,0)).z > 0.5 && v0.x < 0.5 * g_psSystem.m_renderBuffer.x) Q7.w = 0.0;   // z904 = 1: la vista w107 solo en la mitad derecha, el resto normal
       float2 wxz = v9.xz;
       float2 wr = pesWearB;
       // (11/11 g, Agustin: "la zona desgastada se ve muy desgastada y de un color raro") natural: menos seco y mucho menos tierra pelada
@@ -554,7 +555,7 @@ void main(
       if (kFar > 0.001) { float3 cg = o0.xyz; float sp = o2.y; PESFarTurf(cg, sp, pesV, v9.xz, pxm, kFar * saturate(Q61.y) * (1.0 - pesLine), Q61.z, Q61.w); o0.xyz = cg; o2.y = sp; }
     }
   }
-  { int d107 = (int)(IniParams.Load(int2(107,0)).w + 0.5);   // (23/12 noche) vistas del pasto 9 / 10 / 12: marron = suelo sin ninguna hoja encima
+  { int d107 = (IniParams.Load(int2(904,0)).z > 0.5 && v0.x < 0.5 * g_psSystem.m_renderBuffer.x) ? 0 : (int)(IniParams.Load(int2(107,0)).w + 0.5);   // (23/12 noche) vistas del pasto 9 / 10 / 12: marron = suelo sin ninguna hoja encima
     if (d107 == 9 || d107 == 10 || d107 == 12) o0.xyz = float3(0.16, 0.09, 0.05);
     if (d107 == 13) o0.xyz = 0.35 + float3(0.35, 0.0, 0.0) * pesMow.x + float3(0.0, 0.0, 0.25) * pesMow.y; }   // (26/12) z57: rojo = franja que el sol aclara, azul = tono propio
   return;

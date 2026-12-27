@@ -122,6 +122,7 @@ void main(
   float pesDayK = IniParams.Load(int2(114,0)).w > 0.5 ? 1.0 : 0.0;   // (02/11 paso 5) dia soleado (114.w); de noche la elevacion del sol no sirve (la fila 111 es la luz de las torres)
   if (pesV3 && v4.w > 0.0 && P291.x > 0.5) { float c0 = max(P291.y, 1.0), c1 = max(P291.z, c0 + 1.0); pesCf = smoothstep(c0, c1, v4.w); }
   float4 Q5 = IniParams.Load(int2(105,0)), Q6 = IniParams.Load(int2(106,0)), Q7 = IniParams.Load(int2(107,0));
+  if (IniParams.Load(int2(904,0)).z > 0.5 && v0.x < 0.5 * g_psSystem.m_renderBuffer.x) Q7.w = 0.0;   // (26/12 u0pb22, Agustin: "una vista superpuesta de debug en alguna esquina") z904 = 1: la vista w107 solo en la mitad derecha, el resto normal
   // (27/10 h) pasto tanda 7 (la foto): x295 hojas pintadas por la linea (lo decide el VS por hoja: v5.w negativo), y295 contraste y definicion
   // por hoja (0 = como la tanda 6, 1 = natural, 2 = exagerado), z295 puntas al sol (mas claras y amarillo verdosas), v8.z = valor al azar por hoja
   float4 P295 = IniParams.Load(int2(295,0));

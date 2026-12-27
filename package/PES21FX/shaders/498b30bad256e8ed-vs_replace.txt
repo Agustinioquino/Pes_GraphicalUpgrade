@@ -1048,6 +1048,12 @@ void main(
       // w408: tamano de la mata en cm (0 = 12 cm, como antes)
       float cl0 = IniParams.Load(int2(408, 0)).w > 0.5 ? clamp(IniParams.Load(int2(408, 0)).w, 4.0, 30.0) * 0.01 : 0.12;
       float cl = cl0, hOff = 0.0;
+      // (26/12 u0pb22, Agustin: "quizas no es una opcion y es por la forma de crear las matas") x904 matas sin cuadricula. Con floor(raiz / lado) los
+      // bordes de las matas (mas oscuros y bajos) caian todos sobre las mismas rectas de la cancha: mirando a lo largo de ellas se sumaban en franjas
+      // finas cada w408 cm (medido en su juego: 11.9 de 12) y al girar la camara desaparecian. Ahora cada hoja es de la mata con el centro MAS CERCANO
+      // (4 vecinas, centros corridos al azar casi un lado) y la red va girada 32 grados respecto de la cancha. 0 = como antes
+      bool pesVor = IniParams.Load(int2(904, 0)).x > 0.5;
+      if (pesVor) pesRootK = float2(0.8437 * pesRootK.x - 0.5368 * pesRootK.y, 0.5368 * pesRootK.x + 0.8437 * pesRootK.y);
       if (kSz > 0.001) {
         float rg = PESGh21(floor(pesRootK / (6.0 * cl0)) * 0.211 + 0.17);   // zona de 6 matas (multiplo de 1/2, 1 y 2 matas: no se cortan en el medio)
         float kS = saturate(kSz);
@@ -1057,8 +1063,18 @@ void main(
       float2 cid = floor(pesRootK / cl);
       float2 jit = float2(PESGh21(cid * 0.173 + 0.29), PESGh21(cid * 0.311 + 0.71)) - 0.5;
       float2 ctr = (cid + 0.5 + jit * 0.5) * cl;
+      if (pesVor) {
+        float2 pV = pesRootK / cl, bV = floor(pV - 0.5); float dBest = 1e9;
+        [unroll] for (int kC = 0; kC < 4; kC++) {
+          float2 cV = bV + float2(kC & 1, kC >> 1);
+          float2 oV = cV + 0.5 + 0.9 * (float2(PESGh21(cV * 0.173 + 0.29), PESGh21(cV * 0.311 + 0.71)) - 0.5);
+          float dV = dot(pV - oV, pV - oV);
+          if (dV < dBest) { dBest = dV; cid = cV; ctr = oV * cl; }
+        }
+      }
       float hc = PESGh21(cid * 0.137 + 0.43);                       // alto de la mata
       float2 dv = pesRootK - ctr; float dl = length(dv);
+      if (pesVor) dv = float2(0.8437 * dv.x + 0.5368 * dv.y, -0.5368 * dv.x + 0.8437 * dv.y);   // de vuelta a la cancha: hacia donde se abre la hoja
       float edge = saturate(dl / (0.7 * cl));                       // 0 centro de la mata, 1 borde
       float spr = 0.56 * (1.0 + 0.6 * saturate(kSz * 0.5)) * (1.0 - 0.7 * kEvM);       // (08/11 y) z407: mas diferencia de alto entre matas; (11/11 j) w108 menos
       float hf = lerp(1.0, (1.0 - 0.5 * spr + hOff * (1.0 - 0.7 * kEvM) + spr * hc) * (1.0 - 0.30 * (1.0 - 0.5 * kEvM) * edge), saturate(kM));

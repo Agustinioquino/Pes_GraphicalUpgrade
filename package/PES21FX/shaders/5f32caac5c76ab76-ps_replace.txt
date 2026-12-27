@@ -148,6 +148,13 @@ void main(
   float4 r0,r1,r2,r3,r4;
   uint4 bitmask, uiDest;
   float4 fDest;
+  // (26/12 u0pb22, Agustin: "una vista superpuesta de debug en alguna esquina") LUPA: y904 = aumento (0 = apagada, 4 = natural). Recuadro abajo a la izquierda (34 % del ancho) con el centro de la
+  // pantalla ampliado y mas claro. Se corre el pixel ANTES de todo: el recuadro pasa por el mismo color que el resto y no cuesta de mas
+  float pesLup = IniParams.Load(int2(904,0)).y, pesLupIn = 0.0;
+  if (pesLup > 1.0) {
+    float2 rbL = g_psSystem.m_renderBuffer.xy, hL = rbL * 0.17, cL = float2(hL.x + 0.02 * rbL.x, rbL.y - hL.y - 0.02 * rbL.x), dL = abs(v1.xy - cL);
+    if (all(dL < hL)) { pesLupIn = any(dL > hL - 2.0) ? 2.0 : 1.0; v1.xy = rbL * 0.5 + (v1.xy - cL) / min(pesLup, 12.0); }
+  }
 
   float4 P1 = IniParams.Load(int2(1,0));
   float4 P2 = IniParams.Load(int2(2,0));
@@ -798,6 +805,7 @@ void main(
   r1.xyz = float3(0.25,0.25,0.25) * r0.xyz;
   r0.w = cmp(g_psObject.m_localParam[1].x == 0.000000);
   o0.xyz = r0.www ? r1.xyz : r0.xyz;
+  if (pesLupIn > 1.5) o0.xyz = 0.9; else if (pesLupIn > 0.5) o0.xyz = pow(saturate(o0.xyz), 0.7);   // y904 lupa: borde claro y mas brillo
   // (26/12) w129 = 2: cuadritos arriba a la izquierda con lo que midio la camara automatica: (log2(valor) + 12) / 24, en gris: luz que llega, ganancia; despues el tinte de la luz
   if (IniParams.Load(int2(129,0)).w > 1.5 && v1.y > 60 && v1.y < 100 && v1.x > 20 && v1.x < 140) {
     if (v1.x < 60) o0.xyz = saturate((log2(max(cam.eKey, 1e-6)) + 12.0) / 24.0); else if (v1.x < 100) o0.xyz = saturate((log2(max(cam.g, 1e-6)) + 12.0) / 24.0); else o0.xyz = saturate(cam.ill * 0.5);
