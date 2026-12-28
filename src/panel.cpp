@@ -35,6 +35,7 @@
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
 #include <ws2tcpip.h>
 #include "core.h"
+#include <cmath>
 #include <string>
 #include <vector>
 #include <thread>
@@ -55,7 +56,11 @@ static int s_port = 0;
 // prueba del control remoto: valor de antes de cada fila tocada (con g_cfgMutex)
 static std::atomic<bool> s_test{false}; static std::atomic<double> s_testT{0.0}; static std::map<int, float> s_testOld;
 bool PanelTesting() { return s_test.load(); }
+// (27/12, Agustin: "si estas usando la camara libre estas enfocando a messi") LA CAMARA REAL DE LA REPETICION desde el control remoto: 0 Baja (cuerpo),
+// 1 Alta (rostro o pelota, con zoom), 2 Jugada, 3 Caminando; objetivo 0 = pelota, 1..22 jugadores. La de antes vuelve al terminar la prueba
+static std::atomic<int> s_repOld{-1};   // modo * 100 + objetivo que tenia el
 static void TestEnd(const char* why) {
+    if (const int o = s_repOld.exchange(-1); o >= 0) { int m = -1, t = -1; if (ReplayCamGet(&m, &t) && m * 100 + t != o) ReplayCamSet(o / 100, o % 100); }
     std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) return;
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
@@ -328,6 +333,29 @@ static void Handle(SOCKET s) {
         std::string txt; long long total = 0; long long from = _atoi64(QueryArg(query, "from").c_str());
         if (!ReadFileAll(g_cfg.baseDir + L"PES21FX.log", txt, from, &total)) { Send(s, 404, "text/plain", "sin log", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", txt, origin, "X-Log-Size: " + std::to_string(total) + "\r\n"); return;
+    }
+    if (path == "/api/repcam") {
+        ReplayCamWantPos(); int m = -1, t = -1; bool ok = ReplayCamGet(&m, &t); if (!ok) { Send(s, 200, J, "{\"ok\":0,\"error\":\"no hay repeticion abierta\"}", origin); return; }
+        for (int k = 0; k < 100; k++) { float p[3]; if (ReplayCamPos(t, p)) break; Sleep(10); }   // las posiciones llegan en el cuadro que sigue
+        FaceItem L[64]; const int n = ExprFaceList(L, 64, true);
+        if (post) {
+            const std::string mo = QueryArg(query, "modo"), ob = QueryArg(query, "objetivo"), who = QueryArg(query, "jugador"); int mode = mo.empty() ? -1 : atoi(mo.c_str()), tgt = ob.empty() ? -1 : atoi(ob.c_str());
+            if (mode > 3 || tgt > 22) { Send(s, 200, J, "{\"ok\":0,\"error\":\"modo 0 a 3, objetivo 0 a 22\"}", origin); return; }
+            if (!who.empty()) { float bd = 0.8f; for (int i = 0; i < n; i++) if (FaceItemIs(L[i], who)) for (int k = 1; k < 23; k++) { float p[3]; if (!ReplayCamPos(k, p)) continue; const float e = hypotf(p[0] - L[i].c[0], p[2] - L[i].c[2]); if (e < bd) { bd = e; tgt = k; } }
+                if (tgt < 1) { Send(s, 200, J, "{\"ok\":0,\"error\":\"no encuentro a ese jugador en la repeticion\"}", origin); return; } }
+            if (mode >= 0 || tgt >= 0) { if (s_test.load() && s_repOld.load() < 0) s_repOld = m * 100 + t; g_cfg.live[344][0] = 0.0f; g_cfg.live[346][0] = 0.0f; ReplayCamSet(mode, tgt); }
+            float a = 0, z = 0; const std::string gi = QueryArg(query, "giro"), su = QueryArg(query, "sumar"), zo = QueryArg(query, "zoom");
+            if ((!gi.empty() || !su.empty() || !zo.empty()) && CamReplayAngle(&a, &z, false)) {
+                if (!gi.empty()) a = QueryF(query, "giro", 0) * 0.0174533f; if (!su.empty()) a += QueryF(query, "sumar", 0) * 0.0174533f;
+                if (!zo.empty()) z = m == 0 ? std::clamp(QueryF(query, "zoom", 4), 3.0f, 7.5f) : std::clamp(QueryF(query, "zoom", 130), 40.0f, 600.0f); CamReplayAngle(&a, &z, true); }
+            Send(s, 200, J, "{\"ok\":1,\"objetivo\":" + std::to_string(tgt >= 0 ? tgt : t) + "}", origin); return;
+        }
+        // a quien mira y cuanto falta girar para verlo de frente (el angulo de la camara crece igual que el rumbo en el mundo, medido el 23/12)
+        float a = 0, z = 0, p[3]; const bool ang = CamReplayAngle(&a, &z, false); std::string who; float fr = 0; bool frOk = false;
+        if (t > 0 && ReplayCamPos(t, p)) { const FaceItem* b = nullptr; float bd = 0.8f; for (int i = 0; i < n; i++) { const float e = hypotf(p[0] - L[i].c[0], p[2] - L[i].c[2]); if (e < bd) { bd = e; b = &L[i]; } }
+            float c[3], fw[3], up[3]; double age = 1e9; if (b) { who = b->name; if (ExprHeadNow(b->node, c, fw, up, &age)) { fr = atan2f(fw[0], fw[2]) - atan2f(g_eyePos[0] - p[0], g_eyePos[2] - p[2]); fr = atan2f(sinf(fr), cosf(fr)); frOk = true; } } }
+        Send(s, 200, J, "{\"ok\":1,\"modo\":" + std::to_string(m) + ",\"objetivo\":" + std::to_string(t) + ",\"jugador\":" + JStr(who) + ",\"angulo_ok\":" + (ang ? "1" : "0") + ",\"giro\":" + JNum(a * 57.29578f) + ",\"zoom\":" + JNum(z) +
+            ",\"frente_ok\":" + (frOk ? "1" : "0") + ",\"frente\":" + JNum(fr * 57.29578f) + "}", origin); return;
     }
     if (path == "/api/cam") {
         if (post) {

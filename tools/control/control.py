@@ -11,6 +11,8 @@ Todo lo que cambia vuelve a su valor al terminar (y a los 30 s si este programa 
 
 lista.txt, una prueba por linea (lo que falte queda como esta):
   nombre | cara giro altura media_altura_m subir_m | y297=3, x381=0
+  'baja giro distancia' y 'alta giro lente' = la CAMARA REAL de la repeticion (Baja = cuerpo, 3 a 7.5 m; Alta = rostro, 40 a 600 mm) con el jugador que
+  tiene elegido Agustin, o el de --jugador. giro 0 = de frente. Al terminar vuelve a la suya. Es la forma preferida; 'cara' y 'cuerpo' usan la libre.
   'cuerpo 45 12 0.35 -0.7' = igual pero apuntando al medio del cuerpo (0.9 m) y con el giro medido en la cancha: para pies y manos.
   'cara 0 0 0.16 0' = de frente; giro y altura en grados; media altura = metros visibles del centro al borde.
   'bypass=1' = la imagen original del juego. 'fotos lista.txt carpeta --jugador <nombre o id>' fija la cara de ese jugador.
@@ -123,12 +125,43 @@ def medir(jpg):
     return im, ["", "color medio por zona (8 x 8, R G B):"] + ["  " + "  ".join("%3d %3d %3d" % ch.getpixel((x, y)) for x in range(8)) for y in range(8)]
 
 
+def repcam(**q):
+    r = json.loads(mandar("/api/repcam", **q) if q else pedir("/api/repcam").decode("utf-8", "replace"))
+    if not r.get("ok"):
+        raise RuntimeError("camara de la repeticion: " + r.get("error", "?"))
+    return r
+
+
+def camara_real(cam, jugador):
+    """Pone la Baja o la Alta real sobre el jugador y la deja de frente + giro. Devuelve a quien quedo mirando."""
+    p = cam.split()
+    modo = {"baja": 0, "alta": 1}[p[0]]
+    giro = float(p[1]) if len(p) > 1 else 0.0
+    zoom = float(p[2]) if len(p) > 2 else (4.0 if modo == 0 else 130.0)
+    q = {"jugador": jugador} if jugador else {}
+    r = repcam()
+    if not jugador and r["objetivo"] == 0:
+        raise RuntimeError("la camara esta en la pelota: elegir un jugador o pasar --jugador")
+    pedido = repcam(modo=modo, **q)["objetivo"]
+    esperar(8)                                           # el juego arma la camara nueva en 1 o 2 cuadros
+    r = repcam()
+    if r["modo"] != modo or r["objetivo"] != pedido or not r["angulo_ok"]:
+        raise RuntimeError("la camara no quedo como se pidio: %s" % r)
+    repcam(sumar=(r["frente"] if r["frente_ok"] else 0.0) + giro, zoom=zoom)
+    esperar(4)
+    f = repcam()
+    if f["objetivo"] != pedido:
+        raise RuntimeError("la camara cambio de jugador: %s" % f)
+    return "%s, %s, giro %.0f, zoom %.1f, %s" % (p[0], f["jugador"] or "jugador %d" % pedido, f["giro"], f["zoom"], "de frente" if r["frente_ok"] else "SIN dato de hacia donde mira")
+
+
 def fotos(lista, salida, jugador=""):
     cuadros, pruebas = leer_lista(lista)
     os.makedirs(salida, exist_ok=True)
     if datos()["menu"] == "1":
         sys.exit("Cerra el menu del mod (Insert) antes de probar.")
-    marca, chicas = time.strftime("%H%M%S"), []
+    marca, chicas, quien = time.strftime("%H%M%S"), [], ""
+    suya = repcam() if any(p[1].startswith(("baja", "alta")) for p in pruebas) else None
     try:
         for i, (nombre, cam, fs, orig) in enumerate(pruebas):
             mandar("/api/prueba", on=1)
@@ -143,6 +176,8 @@ def fotos(lista, salida, jugador=""):
                 e = json.loads(mandar("/api/cara", yaw=v[0], pitch=v[1], half=v[2], lift=v[3], **q))
                 if not e.get("ok"):
                     sys.exit(e.get("error"))
+            if cam.startswith(("baja", "alta")):
+                quien = camara_real(cam, jugador)
             if orig:
                 mandar("/api/bypass", on=1)
             esperar(cuadros)
@@ -156,7 +191,7 @@ def fotos(lista, salida, jugador=""):
             im, med = medir(jpg)
             ruta = os.path.join(salida, "%02d_%s" % (i + 1, nombre))
             open(ruta + ".jpg", "wb").write(jpg)
-            txt = ["prueba: " + nombre, "camara: " + (cam or "la del juego"), "filas: " + ", ".join("%s%d=%g" % ("xyzw"[c], n, x) for c, n, x in fs), ""]
+            txt = ["prueba: " + nombre, "camara: " + (cam or "la del juego") + (" (%s)" % quien if quien else ""), "filas: " + ", ".join("%s%d=%g" % ("xyzw"[c], n, x) for c, n, x in fs), ""]
             open(ruta + ".txt", "w", encoding="utf-8").write("\n".join(txt + resumen(a, b) + med))
             if im:
                 chicas.append((nombre, im.resize((480, 480 * im.height // im.width))))
@@ -164,6 +199,11 @@ def fotos(lista, salida, jugador=""):
     finally:
         mandar("/api/bypass", on=0)
         mandar("/api/prueba", on=0)
+        if suya:                                         # la camara, el jugador, el giro y la distancia que tenia el
+            repcam(modo=suya["modo"], objetivo=suya["objetivo"])
+            esperar(8)
+            if suya["angulo_ok"]:
+                repcam(giro=suya["giro"], zoom=suya["zoom"])
     if chicas:
         from PIL import Image, ImageDraw
         w, h, col = 480, chicas[0][1].height + 18, 4

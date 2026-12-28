@@ -759,7 +759,7 @@ bool ExprFaceAny(); float ExprFaceOnAxis(const float* camPos, const float* camFw
 struct FaceItem { const void* node; float c[3]; char name[40]; unsigned id; float age; }; int ExprFaceList(FaceItem* out, int max, bool loose = false); std::string ExprFaceListText(); bool FaceItemIs(const FaceItem& f, const std::string& who); bool FreeCamFaceWho(const std::string& who, std::string& name, unsigned& id);   // (23/12) jugadores de pie en la cancha, para el recorrido de la prueba
 bool PitchBallPosFresh(float out[3], double maxGameAge);
 void FreeCamTestHold(bool on); bool FreeCamTestHolding(); bool CamReplayAngle(float* rad, float* zoom, bool write);
-bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]);   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
+bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]); void ReplayCamWantPos();   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
 std::string CarasTexInfo(const std::string& id);   // (23/12) prueba con la camara real de la repeticion (freecam.cpp, camnombre.cpp)
 bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
 bool ExprHeadNow(const void* node, float c[3], float fw[3], float up[3], double* age);   // (24/12) la cabeza de ESE personaje, con su antiguedad
