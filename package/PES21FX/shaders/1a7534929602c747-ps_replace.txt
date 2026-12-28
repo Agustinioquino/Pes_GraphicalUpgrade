@@ -421,7 +421,7 @@ void main(
         const float3 rgQ = pesNMax - pesNMin + 0.02 * pesNMax + 1e-4, fQ = max(max(pesNMin - r9.xyz, r9.xyz - pesNMax), 0.0) / rgQ;
         const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
         const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - saturate(6.0 * pesM));
-        r0.x = lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ * (1.0 - pesTipK));
+        r0.x = lerp(max(r0.x, 0.02 * kQ), 0.02, kQ * stQ * inQ * (1.0 - pesTipK));
       } }
     pesDbgA = r0.x;
     if (pesOn) {
@@ -490,6 +490,8 @@ void main(
   r2.xyz = ((-(r0.yzwy) + r7.xyzx)).xyz;
   r2.xyz = (((abs(r2.xyzx) < float4(asfloat(0x3a83126fU), asfloat(0x3a83126fU), asfloat(0x3a83126fU), 0.0)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
   r1.xyz = (((r2.xyzx != 0) ? r1.xyzx : r0.yzwy)).xyz;
+  // (27/12) w331: sin el empujon de 0.001 por cuadro, que hace titilar cada pixel (medido en e44826863f298e9d, ver ahi). La historia es de 16 bits por canal
+  if (pesOn) r1.xyz = lerp(r1.xyz, r0.yzw, saturate(IniParams.Load(int2(331,0)).w));
   r0.y = ((r3.wwww + -(r6.wwww))).y;
   r0.x = ((r0.xxxx * r0.yyyy + r6.wwww)).x;
   r0.y = ((-(r0.xxxx) + r3.wwww)).y;
