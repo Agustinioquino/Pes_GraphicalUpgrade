@@ -289,7 +289,7 @@ void main(
         const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
         const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - smoothstep(0.10, 0.45, pesMov));
         // PRUEBA (27/12): w331 = 2 fuerza el peso 0.02 sin condiciones. Solo para medir
-        r0.x = IniParams.Load(int2(331, 0)).w > 1.5 ? 0.02 : lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ);
+        r0.x = IniParams.Load(int2(331, 0)).w > 1.5 ? 0.02 : lerp(r0.x, lerp(max(r0.x, 0.02), 0.02, stQ * inQ), kQ);   // piso 0.02: sin el empujon de abajo, con peso 0 la historia no llegaria nunca a lo nuevo
       } }
     pesAlfa = r0.x;
     r0.xyw = ((r0.xxxx * r1.xyxw + r5.xyxw)).xyw;
