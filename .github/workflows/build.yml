@@ -174,4 +174,10 @@ jobs:
           git checkout -q -b $dest
           git add -A
           git commit -q -m "build $env:GITHUB_SHA"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" $dest
+          # dos compilaciones que terminan juntas chocan al publicar ("cannot lock ref"): se reintenta
+          for ($i = 1; $i -le 5; $i++) {
+            git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" $dest
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds (5 * $i)
+          }
+          exit $LASTEXITCODE
