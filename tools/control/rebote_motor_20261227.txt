@@ -1,8 +1,13 @@
-# (27/12) fila 908: fuerza del rebote del estadio que calcula el propio juego. Con la camara que este puesta. Mirar primero en el registro
-# "rebote del motor (30 s)": si dice que la escena no lo usa, el estadio no trae los datos y la prueba no sirve.
+# (27/12) fila 908: el rebote del estadio que calcula el propio juego, y los rayos (890 / 891) de apoyo. Con la camara que este puesta, quieta.
+# Mirar primero en el registro "rebote del motor (30 s)": si dice que la escena no lo usa, el estadio no trae los datos y la prueba no sirve.
+# recalcula_*: comparar tambien los ms por cuadro contra "antes".
 cuadros | 60
-antes | | x908=0
-sin_rebote | | x908=-1
-doble | | x908=2
-cuatro | | x908=4
-antes_otra_vez | | x908=0
+antes | camara |
+sin_rebote | camara | x908=-1
+doble | camara | x908=2
+cuatro | camara | x908=4
+recalcula_siempre | camara | y908=1
+recalcula_cada_10 | camara | y908=10
+rayos_apoyan | camara | z908=1
+rayos_sin_rebote | camara | y891=-1
+antes_otra_vez | camara |

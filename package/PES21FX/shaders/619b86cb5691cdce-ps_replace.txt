@@ -2231,14 +2231,14 @@ void main(
       float3 nV9 = PESDecN(uvC); nV9.z = -nV9.z;
       float3 nW9 = tyC == 3 ? float3(0.0, 1.0, 0.0) : PESViewDirToWorld(nV9, bx9, by9, bz9);
       nW9 = dot(nW9, nW9) > 1e-8 ? normalize(nW9) : float3(0.0, 1.0, 0.0);
-      float4 e9; float c9;
-      [branch] if (PESEstLuz(pW9, nW9, e9, c9)) {
+      float4 e9; float c9; float3 z9;
+      [branch] if (PESEstLuz(pW9, nW9, e9, c9, z9)) {
         // (26/12 tc7k1c) 906 z: el sol que devuelven las tribunas sale con el color medido de ESTE estadio y su gente (907, lightmeter.cpp) y no con el
         // gris fijo de pes_est_luz_cs (kStand). Tope: entre la mitad y el doble de luz
         { float kE9 = saturate(IniParams.Load(int2(906,0)).z); float4 T9 = IniParams.Load(int2(907,0));
           if (kE9 > 0.0 && T9.w > 0.0) { const float3 lw9 = float3(0.2126, 0.7152, 0.0722), g9 = float3(0.24, 0.22, 0.20);
             float lT9 = max(dot(T9.xyz, lw9), 1e-3); float3 t9 = lerp(lT9.xxx, T9.xyz, 0.85); t9 *= clamp(lT9, 0.11, 0.44) / lT9;
-            e9.rgb *= lerp(1.0, t9 / g9, kE9 * saturate(T9.w)); } }
+            const float3 q9 = lerp(1.0, t9 / g9, kE9 * saturate(T9.w)); e9.rgb *= q9; z9 *= q9; } }
         float3 Ld9 = pLc_dir.xyz; float nl9 = 0.0; bool sol9 = dot(Ld9, Ld9) > 1e-6;
         if (sol9) { Ld9 = normalize(Ld9); float3 n9 = nV9; if (tyC == 3) { n9 = normalize(PesMvAx(1)); if (dot(n9, Ld9) < 0.0) n9 = -n9; } nl9 = saturate(dot(n9, Ld9)); }
         float sh9 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh9 *= sh9;
@@ -2248,7 +2248,12 @@ void main(
         // el pelo ya trae su oclusion horneada (a los costados sale casi negro) y el blanco del ojo se tiene que ver: ahi oscurece poco
         if (tyC == 0 && (abs(gmC.z - 0.98823529) < 0.0015 || abs(gmC.z - 0.98431373) < 0.0015 || abs(gmC.z - 0.99608) < 0.0015)) v9 = max(v9, 0.8);
         float3 r9b = sol9 ? max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * max(e9.rgb, 0.0) * kB9 : 0.0;
-        r2.xyz = r2.xyz * v9 + r9b;
+        // (27/12 tc7k1c) 908 z LOS RAYOS APOYAN AL REBOTE DEL JUEGO: el motor (Enlighten) ya sumo el sol que devuelven las tribunas y r9b lo sumaba otra
+        // vez entero. Con z = 1 queda solo la diferencia contra el centro de la cancha: mas junto a una tribuna al sol, menos junto a una a la
+        // sombra. Solo si el motor lo esta dibujando (908 w, la DLL). Nunca baja de la mitad de la luz que habia
+        const float4 B9 = IniParams.Load(int2(908,0));
+        if (sol9 && B9.z > 0.0 && B9.w > 0.5) r9b -= saturate(B9.z) * max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.z * max(z9, 0.0) * kB9;
+        r2.xyz = max(r2.xyz * v9 + r9b, 0.5 * r2.xyz * min(v9, 1.0));
         pesVEst.zw = float2(c9, 1.0); pesVEstR = e9.rgb; pesEstRel = e9.a;
       }
       [branch] if (U9.z > 0.5 && U9.z < 2.5) { float j9; pesVEst.x = PESSWRoofVis2(Pgeo, j9); pesVEst.y = j9; pesVEst.w = 1.0; }

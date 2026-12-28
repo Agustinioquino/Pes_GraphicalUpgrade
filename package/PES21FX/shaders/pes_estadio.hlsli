@@ -40,14 +40,15 @@ float4 PESEstCubo(uint2 dim, float2 xz, float y, float3 n) {
 }
 // luz de alrededor en Pw con normal Nw: rgb = sol que devuelven las tribunas (relativo al sol), a = cielo que se ve contra el del centro de la cancha
 // (1 = igual que en el centro). Devuelve false sin datos. crudo = el cielo sin comparar
-bool PESEstLuz(float3 Pw, float3 Nw, out float4 o, out float crudo) {
-  o = float4(0, 0, 0, 1); crudo = 1.0;
+// centro = lo que devuelven las tribunas en el centro de la cancha con la misma normal (908 z)
+bool PESEstLuz(float3 Pw, float3 Nw, out float4 o, out float crudo, out float3 centro) {
+  o = float4(0, 0, 0, 1); crudo = 1.0; centro = 0.0;
   const float on = IniParams.Load(int2(893, 0)).x;
   if (IniParams.Load(int2(890, 0)).x < 0.5 || on <= 0.001) return false;
   uint2 d = 0; PESEstLuzT.GetDimensions(d.x, d.y); d.y /= 36;
   const float k = PESEstBorde(Pw.xz, 3.0) * saturate(on) * saturate((20.0 - Pw.y) / 5.0);
   if (d.x < 8 || d.y < 8 || k <= 0.0) return false;
   const float y = clamp(Pw.y, 0.1, 15.9); const float4 v = PESEstCubo(d, Pw.xz, y, Nw), c = PESEstCubo(d, float2(0.0, 0.0), y, Nw);
-  o = float4(v.rgb * k, lerp(1.0, (v.a + 0.08) / (c.a + 0.08), k)); crudo = v.a; return true;   // + 0.08: mirando al piso casi no hay cielo en ningun lado
+  o = float4(v.rgb * k, lerp(1.0, (v.a + 0.08) / (c.a + 0.08), k)); crudo = v.a; centro = c.rgb * k; return true;   // + 0.08: mirando al piso casi no hay cielo en ningun lado
 }
 #endif
