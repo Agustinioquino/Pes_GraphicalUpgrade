@@ -195,7 +195,7 @@ float PESContactShadow5(float2 sC, float2 uvC, float2 Am, float2 Bm, float2 pxUV
   float pxLen = length((u1 - uvC) / max(pxUV, 1e-7)); g_cs4Px = pxLen;
   if (pxLen < 1.5) { g_cs4State = 2.0; return 1.0; }
   g_cs4State = 1.0;
-  float tMax = min(1.0, clamp(max(C3.z, 128.0), 16.0, 256.0) / pxLen), occ = 0.0;
+  float tMax = min(1.0, 320.0 / pxLen), occ = 0.0;           // (27/12) eran 128 px: en un primer plano, 3 o 4 cm
   const float err = 0.0010 + 0.0004 * zA * zoomK;               // lo que puede errar la profundidad, en metros
   float2 AmS = abs(Am) > 1e-9 ? Am : 1e-9;
   [loop] for (int i = 0; i < 18; i++) {
