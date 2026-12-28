@@ -162,7 +162,7 @@ void NoteEngineAAPs(unsigned long long h) {
 static std::string EngineAAPsSummary() {
     std::string o; char b[64];
     for (int i = 0; i < 6; i++) { unsigned long long h = s_aaPsHash[i].exchange(0); int n = s_aaPsN[i].exchange(0); if (!h) continue;
-        snprintf(b, sizeof b, "%s%016llx x%d%s", o.empty() ? "" : ", ", h, n, h == 0x1a7534929602c747ull ? " (el del mod)" : ""); o += b; }
+        snprintf(b, sizeof b, "%s%016llx x%d%s", o.empty() ? "" : ", ", h, n, (h == 0x1a7534929602c747ull || h == 0xe44826863f298e9dull) ? " (el del mod)" : ""); o += b; }
     return o.empty() ? std::string("ninguno") : o;
 }
 static std::atomic<int> s_aaW{0}, s_aaH{0}; static std::atomic<int> g_vcAaCancel{0}, g_vcAaFail{0};
