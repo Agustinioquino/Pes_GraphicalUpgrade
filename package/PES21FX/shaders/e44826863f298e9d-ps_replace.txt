@@ -288,7 +288,7 @@ void main(
         const float3 fQ = max(max(pesNMin - hQ, hQ - pesNMax), 0.0) / rgQ;
         const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
         const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - smoothstep(0.10, 0.45, pesMov));
-        // PRUEBA (27/12): w331 = 2 y 3 fuerzan el peso 0.02 sin condiciones (3 ademas ignora cb5[10].y, abajo). Solo para medir
+        // PRUEBA (27/12): w331 = 2 fuerza el peso 0.02 sin condiciones. Solo para medir
         r0.x = IniParams.Load(int2(331, 0)).w > 1.5 ? 0.02 : lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ);
       } }
     pesAlfa = r0.x;
@@ -299,9 +299,7 @@ void main(
     r0.xyw = (r7.xyxz).xyw;
   }
   r1.xyz = ((-(r0.xywx) + r2.xzwx)).xyz;
-  const float3 pesFin = r0.xyw;
   r0.xyw = ((cb5[10].yyyy * r1.xyxz + r0.xyxw)).xyw;
-  if (IniParams.Load(int2(331, 0)).w > 2.5) r0.xyw = pesFin;   // PRUEBA w331 = 3
   r1.xyz = ((-(r2.xzwx) + r7.xyzx)).xyz;
   r2.xyz = (((float4(0.000000, 0.000000, 0.000000, 0.000000) < r1.xyzx) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
   r1.xyz = (((r1.xyzx < float4(0.000000, 0.000000, 0.000000, 0.000000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
@@ -311,6 +309,11 @@ void main(
   r2.xyz = ((-(r0.xywx) + r7.xyzx)).xyz;
   r2.xyz = (((abs(r2.xyzx) < float4(0.001000, 0.001000, 0.001000, 0.000000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
   r1.xyz = (((r2.xyzx != 0) ? r1.xyzx : r0.xywx)).xyz;
+  // PES21 w331, LA CAUSA del titileo (medido en el juego, 27/12): cuando la historia ya casi no cambia, el juego la empuja 0.001 hacia el cuadro actual en
+  // CADA cuadro. Como el cuadro actual va y viene con el corrimiento, cada pixel sube y baja 0.001 para siempre: en lo oscuro (0.018) es un nivel
+  // entero de los 255, y la nitidez de despues lo lleva a 3 o mas. Ese empujon sirve para un formato de poca precision; la historia es de 16 bits
+  // por canal y no lo necesita: queda la mezcla tal cual
+  r1.xyz = lerp(r1.xyz, r0.xyw, saturate(IniParams.Load(int2(331, 0)).w));
   r0.x = (((r5.zzzz < float4(0.200000, 0.200000, 0.200000, 0.200000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).x;
   r1.w = (((r0.xxxx != 0) ? r6.xxxx : r0.zzzz)).w;
   // PRUEBA (27/12) w641 = 1: los numeros con que trabaja esta pasada, en bits blancos y negros (8 x 8 px cada uno, 32 por renglon) desde el 60 % del

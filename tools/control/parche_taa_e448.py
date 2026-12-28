@@ -3,7 +3,7 @@
 
 El mod reemplazaba 1a7534929602c747, que casi nunca se dibuja (registro: "PS que dibujo el TAA del juego"). Este programa toma la traduccion
 mecanica (tools/asm2hlsl.py sobre el ensamblador del catalogo), que es identica al juego, y le agrega SOLO:
-  w331  imagen quieta sin parpadeo (0 = identico al juego)
+  w331  sin parpadeo: saca el empujon de 0.001 por cuadro y deja promediar largo lo quieto (0 = identico al juego)
   w641  vistas 2 (movimiento) y 3 (cuanto pesa el cuadro actual), que antes salian vacias
 No trae x332, y332, y331, 440, 454 ni 497: en su ini tienen valores que nunca se vieron, y prenderlos de golpe cambiaria la imagen.
 
@@ -37,7 +37,7 @@ ALFA = '''    // PES21 w331 IMAGEN QUIETA SIN PARPADEO: con el pixel quieto, el 
         const float3 fQ = max(max(pesNMin - hQ, hQ - pesNMax), 0.0) / rgQ;
         const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
         const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - smoothstep(0.10, 0.45, pesMov));
-        // PRUEBA (27/12): w331 = 2 y 3 fuerzan el peso 0.02 sin condiciones (3 ademas ignora cb5[10].y, abajo). Solo para medir
+        // PRUEBA (27/12): w331 = 2 fuerza el peso 0.02 sin condiciones. Solo para medir
         r0.x = IniParams.Load(int2(331, 0)).w > 1.5 ? 0.02 : lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ);
       } }
     pesAlfa = r0.x;
@@ -59,7 +59,11 @@ NUM = '''  // PRUEBA (27/12) w641 = 1: los numeros con que trabaja esta pasada, 
       r1.xyz = ((asuint(n[bQ.y]) >> (31 - bQ.x)) & 1) ? 1.0 : 0.0;
     } }
 '''
-BLEND = '''  if (IniParams.Load(int2(331, 0)).w > 2.5) r0.xyw = pesFin;   // PRUEBA w331 = 3
+PASO = '''  // PES21 w331, LA CAUSA del titileo (medido en el juego, 27/12): cuando la historia ya casi no cambia, el juego la empuja 0.001 hacia el cuadro actual en
+  // CADA cuadro. Como el cuadro actual va y viene con el corrimiento, cada pixel sube y baja 0.001 para siempre: en lo oscuro (0.018) es un nivel
+  // entero de los 255, y la nitidez de despues lo lleva a 3 o mas. Ese empujon sirve para un formato de poca precision; la historia es de 16 bits
+  // por canal y no lo necesita: queda la mezcla tal cual
+  r1.xyz = lerp(r1.xyz, r0.xyw, saturate(IniParams.Load(int2(331, 0)).w));
 '''
 VISTA = '''  // PES21 w641: lo que ESTA pasada uso (2 = movimiento del pixel en px por cuadro, 3 = peso del cuadro actual). Mismos colores que 1a7534
   { const int vAA = (int)(IniParams.Load(int2(641, 0)).w + 0.5);
@@ -78,7 +82,7 @@ PUNTOS = [
     ('movimiento', r'r5\.z = \(sqrt\(r5\.zzzz\)\)\.z;',                                   None,  'd'),
     ('vecinos',   r'r14\.xyz = \(+t0\.Sample\(s11, \(r1\.zwzz\)\.xy\).*;',                VEC + MOV, 'd'),
     ('alfa',      r'r0\.x = \(saturate\(\(r0\.yyyy \* r0\.xxxx \+ r0\.wwww\)\)\)\.x;',    ALFA,  'd'),
-    ('previo',    r'r0\.xyw = \(+cb5\[10\]\.yyyy \* r1\.xyxz \+ r0\.xyxw\)+\.xyw;', '  const float3 pesFin = r0.xyw;\n', 'a'),
+    ('empujon',   r'r1\.xyz = \(+\(r2\.xyzx != 0\) \? r1\.xyzx : r0\.xywx\)+\.xyz;', PASO, 'd'),
     ('salida',    r'r0\.xyzw = \(min\(-\(r1\.xyzw\), .*;',                                NUM + VISTA, 'a'),
 ]
 
@@ -92,8 +96,7 @@ def main():
         if len(c) != 1: sys.exit('punto "%s": aparece %d veces (tiene que ser 1): %s' % (nom, len(c), c))
         pos.append((c[0], nom, txt, donde))
     if [p[0] for p in pos] != sorted(p[0] for p in pos): sys.exit('los puntos no estan en orden: %s' % [(p[1], p[0]) for p in pos])
-    ip = [p[0] for p in pos if p[1] == 'previo'][0]; pos.append((ip, 'mezcla', BLEND, 'd')); pos.sort(key=lambda p: (p[0], p[3]))
-    for i, nom, txt, donde in sorted(pos, reverse=True, key=lambda p: (p[0], p[3])):
+    for i, nom, txt, donde in sorted(pos, reverse=True, key=lambda p: p[0]):
         if nom == 'main' and tieneIni: continue
         if txt: ls[i + (donde == 'd'):i + (donde == 'd')] = txt.rstrip('\n').split('\n')
     open(sys.argv[2], 'w', encoding='latin-1', newline='\n').write(CAB + '\n'.join(ls))
