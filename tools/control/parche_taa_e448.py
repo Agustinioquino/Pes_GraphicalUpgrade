@@ -37,9 +37,29 @@ ALFA = '''    // PES21 w331 IMAGEN QUIETA SIN PARPADEO: con el pixel quieto, el 
         const float3 fQ = max(max(pesNMin - hQ, hQ - pesNMax), 0.0) / rgQ;
         const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
         const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - smoothstep(0.10, 0.45, pesMov));
-        r0.x = lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ);
+        // PRUEBA (27/12): w331 = 2 y 3 fuerzan el peso 0.02 sin condiciones (3 ademas ignora cb5[10].y, abajo). Solo para medir
+        r0.x = IniParams.Load(int2(331, 0)).w > 1.5 ? 0.02 : lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ);
       } }
     pesAlfa = r0.x;
+'''
+NUM = '''  // PRUEBA (27/12) w641 = 1: los numeros con que trabaja esta pasada, en bits blancos y negros (8 x 8 px cada uno, 32 por renglon) desde el 60 % del
+  // ancho y el 30 % del alto. Los lee tools/control/leer_taa_numeros.py de una foto
+  if ((int)(IniParams.Load(int2(641, 0)).w + 0.5) == 1) {
+    const int2 bQ = int2(floor((v0.xy - floor(float2(0.60, 0.30) * cb0[2].xy)) / 8.0));
+    if (all(bQ >= 0) && bQ.x < 32 && bQ.y < 38) {
+      const float2 uC = 0.5 * cb5[11].xx;
+      float n[38]; uint kN;
+      n[0] = 1.0; n[37] = -2.5;
+      [unroll] for (kN = 0; kN < 16; kN++) n[1 + kN] = cb5[9 + kN / 4][kN % 4];
+      [unroll] for (kN = 0; kN < 4; kN++) n[17 + kN] = cb0[2][kN];
+      const float4 vC = t2.SampleLevel(s9, uC, 0), wC = t4.SampleLevel(s11, uC, 0), hC = t1.SampleLevel(s11, uC, 0), cC = t0.SampleLevel(s9, uC, 0);
+      n[21] = vC.x; n[22] = vC.y; n[23] = wC.x; n[24] = wC.y; n[25] = t5.SampleLevel(s11, uC, 0).x; n[26] = t7.SampleLevel(s11, uC, 0).x;
+      n[27] = hC.x; n[28] = hC.y; n[29] = hC.z; n[30] = cC.x; n[31] = cC.y; n[32] = cC.z; n[33] = t3.SampleLevel(s9, uC, 0).x;
+      n[34] = IniParams.Load(int2(331, 0)).w; n[35] = IniParams.Load(int2(332, 0)).w; n[36] = cb5[8].x;
+      r1.xyz = ((asuint(n[bQ.y]) >> (31 - bQ.x)) & 1) ? 1.0 : 0.0;
+    } }
+'''
+BLEND = '''  if (IniParams.Load(int2(331, 0)).w > 2.5) r0.xyw = pesFin;   // PRUEBA w331 = 3
 '''
 VISTA = '''  // PES21 w641: lo que ESTA pasada uso (2 = movimiento del pixel en px por cuadro, 3 = peso del cuadro actual). Mismos colores que 1a7534
   { const int vAA = (int)(IniParams.Load(int2(641, 0)).w + 0.5);
@@ -58,7 +78,8 @@ PUNTOS = [
     ('movimiento', r'r5\.z = \(sqrt\(r5\.zzzz\)\)\.z;',                                   None,  'd'),
     ('vecinos',   r'r14\.xyz = \(+t0\.Sample\(s11, \(r1\.zwzz\)\.xy\).*;',                VEC + MOV, 'd'),
     ('alfa',      r'r0\.x = \(saturate\(\(r0\.yyyy \* r0\.xxxx \+ r0\.wwww\)\)\)\.x;',    ALFA,  'd'),
-    ('salida',    r'r0\.xyzw = \(min\(-\(r1\.xyzw\), .*;',                                VISTA, 'a'),
+    ('previo',    r'r0\.xyw = \(+cb5\[10\]\.yyyy \* r1\.xyxz \+ r0\.xyxw\)+\.xyw;', '  const float3 pesFin = r0.xyw;\n', 'a'),
+    ('salida',    r'r0\.xyzw = \(min\(-\(r1\.xyzw\), .*;',                                NUM + VISTA, 'a'),
 ]
 
 def main():
@@ -71,7 +92,8 @@ def main():
         if len(c) != 1: sys.exit('punto "%s": aparece %d veces (tiene que ser 1): %s' % (nom, len(c), c))
         pos.append((c[0], nom, txt, donde))
     if [p[0] for p in pos] != sorted(p[0] for p in pos): sys.exit('los puntos no estan en orden: %s' % [(p[1], p[0]) for p in pos])
-    for i, nom, txt, donde in sorted(pos, reverse=True, key=lambda p: p[0]):
+    ip = [p[0] for p in pos if p[1] == 'previo'][0]; pos.append((ip, 'mezcla', BLEND, 'd')); pos.sort(key=lambda p: (p[0], p[3]))
+    for i, nom, txt, donde in sorted(pos, reverse=True, key=lambda p: (p[0], p[3])):
         if nom == 'main' and tieneIni: continue
         if txt: ls[i + (donde == 'd'):i + (donde == 'd')] = txt.rstrip('\n').split('\n')
     open(sys.argv[2], 'w', encoding='latin-1', newline='\n').write(CAB + '\n'.join(ls))
