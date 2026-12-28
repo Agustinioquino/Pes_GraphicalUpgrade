@@ -44,6 +44,7 @@ static const UINT kChunk = 131072;                       // triangulos por pedaz
 static const float kX0 = -62.0f, kZ0 = -44.0f, kSX = 124.0f, kSZ = 88.0f;   // zona de la cancha (igual que pes_estadio.hlsli)
 static const UINT kMapW = 4096, kMapH = 2912, kVolX = 64, kVolZ = 48, kVolY = 6, kVolRays = 512;
 static const float kSunTan = 0.0047f;
+static bool s_reb2 = false;   // (27/12) 909 x: segundo rebote entre tribunas y techo con que se calcula
 
 struct Cap { UINT off, n, pv; uint64_t vs, ps; int f; int tex; };   // tex: textura de alfa del PS con agujeros (indice en s_tex), -1 = opaco
 struct Geo { std::vector<float> p; std::vector<uint32_t> nrm; float lo[3], hi[3]; UINT tris = 0; };   // 9 floats por triangulo
@@ -294,7 +295,7 @@ static bool BuildStep() {
 // una tanda de la cuenta; el tamano se ajusta solo para gastar los ms pedidos
 static bool BakeStep(bool luz) {
     const int back = 1 - s_front; const UINT total = luz ? kVolX * kVolZ * kVolY : kMapH; UINT n = (std::min)(s_batch, total - s_step); if (!Begin()) return false; Table(back);
-    Cons k{}; k.reg[0] = kX0; k.reg[1] = kZ0; k.reg[2] = kSX; k.reg[3] = kSZ; memcpy(k.sun, s_sun, 12); k.sun[3] = kSunTan * s_size; k.n[0] = luz ? kVolX : kMapW; k.n[1] = luz ? kVolZ : kMapH; k.n[2] = s_step; k.n[3] = n; k.m[0] = kVolRays; k.m[3] = s_geo->tris;
+    Cons k{}; k.reg[0] = kX0; k.reg[1] = kZ0; k.reg[2] = kSX; k.reg[3] = kSZ; memcpy(k.sun, s_sun, 12); k.sun[3] = kSunTan * s_size; k.n[0] = luz ? kVolX : kMapW; k.n[1] = luz ? kVolZ : kMapH; k.n[2] = s_step; k.n[3] = n; k.m[0] = kVolRays; k.m[1] = s_reb2 ? 1u : 0u; k.m[3] = s_geo->tris;
     ID3D12Resource* t = s_t12[back][luz]; const D3D12_RESOURCE_STATES ua = D3D12_RESOURCE_STATE_UNORDERED_ACCESS, co = D3D12_RESOURCE_STATE_COMMON; if (s_bar[back][luz]) Trans(t, co, ua);
     s_l->SetPipelineState(luz ? s_psL : s_psS); s_l->SetComputeRoot32BitConstants(0, sizeof k / 4, &k, 0); s_l->SetComputeRootShaderResourceView(1, s_tlas->GetGPUVirtualAddress()); s_l->SetComputeRootShaderResourceView(2, s_nrD->GetGPUVirtualAddress());
     if (luz) s_l->Dispatch((n + 31) / 32, 1, 1); else s_l->Dispatch(kMapW / 8, (n + 7) / 8, 1);
@@ -335,7 +336,7 @@ void EstadioPresent() {
     } else if (st == kWork && s_workR.load() && Quiet()) { c->Unmap(s_st, 0); Rel(s_st);
         Log("estadio: %s (%.1f s desde la pasada)", s_workTxt.c_str(), t - s_tCap);
         { std::lock_guard<std::mutex> lk(s_mx); Rel(s_so); }
-        s_have = s_workGeo != nullptr; if (s_workGeo) { s_geo = s_workGeo; s_workGeo.reset(); s_noCapN = 0; if (!RtShadowSunWorld(s_sun) || Ang(s_sun, s_capSun) > 3.0f) memcpy(s_sun, s_capSun, 12); s_size = RtSunSize(); s_msTot = 0; FreeScene(); Go(kBuild); } else Go(kIdle);
+        s_have = s_workGeo != nullptr; if (s_workGeo) { s_geo = s_workGeo; s_workGeo.reset(); s_noCapN = 0; if (!RtShadowSunWorld(s_sun) || Ang(s_sun, s_capSun) > 3.0f) memcpy(s_sun, s_capSun, 12); s_size = RtSunSize(); s_reb2 = g_cfg.live[909][0] > 0.5f; s_msTot = 0; FreeScene(); Go(kBuild); } else Go(kIdle);
     } else if (st >= kBuild && st <= kLuz && Quiet()) {
         const float ms = s_fv ? LastMs() : 0; if (ms > 0) { s_msLast = ms; s_msTot += ms; } const float want = g_cfg.live[kRowL][2] > 0.0f ? (std::clamp)(g_cfg.live[kRowL][2], 0.2f, 8.0f) : 1.5f;
         if (st != kBuild && s_step && ms > 0.01f) s_batch = (UINT)(std::clamp)((float)s_lastBatch * (std::clamp)(want / ms, 0.25f, 2.0f), st == kSol ? 8.0f : 32.0f, st == kSol ? 1024.0f : 8192.0f) & ~(st == kSol ? 7u : 31u);
@@ -344,13 +345,18 @@ void EstadioPresent() {
         else if (s_step < kVolX * kVolZ * kVolY) BakeStep(true);
         else { s_front = 1 - s_front; memcpy(s_pubSun, s_sun, 12); s_pub = true; Go(kDone); Log("estadio: LISTO en %.1f s: %u triangulos, %.0f ms de placa repartidos, escena %llu MB (se suelta), sol %.3f %.3f %.3f", t - s_tCap, s_geo->tris, s_msTot, (unsigned long long)s_vramMB, s_sun[0], s_sun[1], s_sun[2]); }
     } else if (st == kDone) { if (s_tlas && Quiet() && t - s_tState > 20.0) FreeScene();
-        float sn[3]; const bool okS = RtShadowSunWorld(sn) && sn[1] > 0.03f; if (!okS) memcpy(sn, s_pubSun, 12); if (inMatch && t - s_tState > 3.0 && (Ang(sn, s_pubSun) > 0.35f || fabsf(RtSunSize() / s_size - 1.0f) > 0.02f)) {   // el sol se movio: se calcula otra vez, mientras se ve el de antes
+        float sn[3]; const bool okS = RtShadowSunWorld(sn) && sn[1] > 0.03f; if (!okS) memcpy(sn, s_pubSun, 12); if (inMatch && t - s_tState > 3.0 && (Ang(sn, s_pubSun) > 0.35f || fabsf(RtSunSize() / s_size - 1.0f) > 0.02f || (g_cfg.live[909][0] > 0.5f) != s_reb2)) { s_reb2 = g_cfg.live[909][0] > 0.5f;   // el sol se movio: se calcula otra vez, mientras se ve el de antes
             memcpy(s_sun, sn, 12); s_size = RtSunSize(); s_tCap = t; s_msTot = 0; s_step = 0; s_batch = 32; if (s_tlas) Go(kSol); else Go(kBuild); } }
     // el boton "calcular de nuevo" y el partido que no paso por la pasada (la DLL llego tarde): se le pide al motor que la dibuje otra vez
     const float rd = g_cfg.live[kRowL][3]; const bool btn = rd > 0.5f && redoL <= 0.5f; redoL = rd; st = s_state.load();
     if ((btn && (st == kDone || st == kIdle)) || (st == kIdle && !s_have.load() && inMatch && t - s_tIn > 2.0 && t - s_tState > (s_noCapN ? 8.0 : 0.0) && s_noCapN < 3)) { if (!btn) s_noCapN++; s_tState = t; { std::lock_guard<std::mutex> lk(s_mx); s_ask = true; s_skLay = s_skBone = s_skMask = s_skTopo = 0; s_skCas = s_skGs = s_skCb = 0; s_skVs.clear(); } StadiumPassText(); s_seenRT = 0; s_dry = true; s_winF = now; const bool ok = StadiumShadowRedraw(); Log("estadio: se le pide al motor que dibuje la sombra del estadio otra vez%s", ok ? "" : ": NO se pudo (exe distinto o sin partido)"); }
     // publicado: entra de a poco. Con otro sol (mas de 2 grados) o fuera del partido no vale
-    float cur[3]; const bool same = !RtShadowSunWorld(cur) || Ang(cur, s_pubSun) < 2.0f, val = s_pub && inMatch && same; s_wSol = (std::clamp)(s_wSol + (val ? dt : -dt * 4), 0.0f, 1.0f); s_wLuz = s_wSol; if (!s_pub) s_wSol = s_wLuz = 0;
+    float cur[3]; const bool same = !RtShadowSunWorld(cur) || Ang(cur, s_pubSun) < 2.0f, val = s_pub && inMatch && same; s_wSol = (std::clamp)(s_wSol + (val ? dt : -dt * 4), 0.0f, 1.0f); 
+    // (27/12 tc7k1c) 909 y: con el sol libre girando, el cielo que tapan las tribunas NO depende del sol: sigue valiendo mientras se calcula de nuevo. Lo que
+    // devuelven las tribunas al sol se va suave entre 4 y 25 grados (909 z, lo lee pes_estadio.hlsli); en ese rato cubre el rebote del juego (908)
+    { float* K = g_cfg.live[909]; if (K[1] > 0.5f) { s_wLuz = (std::clamp)(s_wLuz + (s_pub && inMatch ? dt : -dt * 4), 0.0f, 1.0f); const float g = RtShadowSunWorld(cur) ? Ang(cur, s_pubSun) : 0.0f, q = (std::clamp)((25.0f - g) / 21.0f, 0.0f, 1.0f);
+        K[2] = q * q * (3.0f - 2.0f * q); } else { s_wLuz = s_wSol; K[2] = 1.0f; } }
+    if (!s_pub) s_wSol = s_wLuz = 0;
     for (int k = 0; k < 3; k++) S[k] = s_pubSun[k]; S[3] = s_wSol; I[0] = s_wLuz; I[1] = s_geo ? s_geo->tris / 1000.0f : 0.0f; I[2] = (float)s_msTot; I[3] = (float)s_state.load();
     if (t - tLog > 30.0) { tLog = t; if (inMatch) Log("%s", EstadioText().c_str()); }
 }

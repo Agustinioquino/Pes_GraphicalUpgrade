@@ -49,6 +49,8 @@ bool PESEstLuz(float3 Pw, float3 Nw, out float4 o, out float crudo, out float3 c
   const float k = PESEstBorde(Pw.xz, 3.0) * saturate(on) * saturate((20.0 - Pw.y) / 5.0);
   if (d.x < 8 || d.y < 8 || k <= 0.0) return false;
   const float y = clamp(Pw.y, 0.1, 15.9); const float4 v = PESEstCubo(d, Pw.xz, y, Nw), c = PESEstCubo(d, float2(0.0, 0.0), y, Nw);
-  o = float4(v.rgb * k, lerp(1.0, (v.a + 0.08) / (c.a + 0.08), k)); crudo = v.a; centro = c.rgb * k; return true;   // + 0.08: mirando al piso casi no hay cielo en ningun lado
+  o = float4(v.rgb * k, lerp(1.0, (v.a + 0.08) / (c.a + 0.08), k)); crudo = v.a; centro = c.rgb * k;
+  { const float4 G = IniParams.Load(int2(909, 0)); if (G.y > 0.5) { o.rgb *= saturate(G.z); centro *= saturate(G.z); } }   // 909: el sol se movio y todavia se esta calculando
+  return true;   // + 0.08: mirando al piso casi no hay cielo en ningun lado
 }
 #endif

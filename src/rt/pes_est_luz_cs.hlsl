@@ -26,6 +26,19 @@ void main(uint3 id : SV_DispatchThreadID) {
       const float3 H = P + d * q.CommittedRayT(); const float nl = dot(hn, L);
       float E = lerp(0.6 * kTurf * L.y, kSky, 0.5 + 0.5 * hn.y);
       if (nl > 0.02 && !Blocked(H + hn * 0.02, L, 0.01)) E += nl;
+      // (27/12 tc7k1c, 909 x) SEGUNDO REBOTE: lo que la tribuna recibe de otra tribuna o del techo. Un rayo mas por golpe, repartido como llega la luz
+      // (coseno) con una sucesion fija: sin azar, no vibra. Con 512 golpes por punto alcanza. Solo suma si pega en una parte con sol o con cielo
+      if (g_m.y > 0u) {
+        const float u1 = frac((float(k) + 0.5) * 0.7548777), u2 = frac((float(k) + 0.5) * 0.5698403), r1 = sqrt(u1); float s1, c1; sincos(u2 * 6.2831853, s1, c1);
+        float3 tt, bb; Basis(hn, tt, bb); const float3 d2 = normalize(tt * (r1 * c1) + bb * (r1 * s1) + hn * sqrt(max(1.0 - u1, 1e-4)));
+        RayDesc r2; r2.Origin = H + hn * 0.02; r2.Direction = d2; r2.TMin = 0.01; r2.TMax = kFar;
+        EST_RAY q2; q2.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, r2); q2.Proceed();
+        if (q2.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+          float3 h2 = TriN(q2.CommittedInstanceID() + q2.CommittedPrimitiveIndex()); if (dot(h2, d2) > 0.0) h2 = -h2;
+          const float3 H2 = r2.Origin + d2 * q2.CommittedRayT(); const float n2 = dot(h2, L);
+          if (n2 > 0.02 && !Blocked(H2 + h2 * 0.02, L, 0.01)) E += n2 * dot(kStand, float3(0.2126, 0.7152, 0.0722));
+        }
+      }
       v = float4(kStand * E, 0.0);
     } else if (d.y >= 0.0) v.w = 1.0;
     const float w[6] = { max(d.x, 0.0), max(-d.x, 0.0), max(d.y, 0.0), max(-d.y, 0.0), max(d.z, 0.0), max(-d.z, 0.0) };

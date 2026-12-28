@@ -411,6 +411,18 @@ void main(
     if (pesOn) { float kMv = clamp(IniParams.Load(int2(440,0)).w, 0.0, 1.0);
       if (kMv > 0.001) { pesMovK = kMv * smoothstep(0.08, 1.2, pesVelPx);
         r0.x = max(r0.x, pesMovK * lerp(0.12, 0.30, saturate(pesCon * 2.0 - 0.1)) * pesPanK); } }   // (12/11) y454 tambien baja este piso
+    // (27/12 tc7k1c) w331 IMAGEN QUIETA SIN PARPADEO. Medido en el juego de Agustin (repeticion en pausa): titilaba el 10 a 12 % de la cara y el 35 a
+    // 38 % de la camiseta, y sin la nitidez de despues casi nada. La nitidez no lo inventa, lo agranda: la caja de vecindad cambia con el jitter de
+    // cada cuadro y corrige una y otra vez una historia que ya estaba bien. Con el pixel quieto y la historia DENTRO del rango de sus vecinos (lo que
+    // puede dar el jitter) se deja promediar largo (alfa 0.02). Si algo cambio de verdad (una sombra que llega, un corte) la historia queda fuera de
+    // ese rango y manda lo de siempre. Con movimiento propio o del bloque (t4) no actua. 0 = como antes
+    { const float kQ = saturate(IniParams.Load(int2(331,0)).w);
+      if (pesOn && kQ > 0.0) {
+        const float3 rgQ = pesNMax - pesNMin + 0.02 * pesNMax + 1e-4, fQ = max(max(pesNMin - r9.xyz, r9.xyz - pesNMax), 0.0) / rgQ;
+        const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
+        const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - saturate(6.0 * pesM));
+        r0.x = lerp(r0.x, min(r0.x, 0.02), kQ * stQ * inQ * (1.0 - pesTipK));
+      } }
     pesDbgA = r0.x;
     if (pesOn) {
       // PES21 (04/11) mezcla pesada por luminancia (anti-titileo, tipo Lottes/Karis): un pixel claro del cuadro actual (punta de hoja
