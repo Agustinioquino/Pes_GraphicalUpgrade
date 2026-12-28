@@ -8,9 +8,10 @@ Límites:
 - Una sola prueba a la vez en el panel. Si otro hilo está probando, esperar.
 - Lo que ya está hecho se saltea.
 
-## Tanda lista, SIN INSTALAR (cierre del 27/12)
-Necesita su OK escrito sobre esta instalación y el juego cerrado. Compilar en su PC la punta de `claude/project-thread-tc7k1c`. Trae: rebote del motor (908), segundo rebote con rayos (909), personas pegadas a la cámara (910, margen 0.25 m), `w331` sin parpadeo, regla de velocidad de `e44826863f298e9d` en `PES21FX_rules.ini`, `/api/shader`, nombres de cámara.
-Al ini solo renglones nuevos; lo suyo no se toca. Después: `rebote_motor_20261227.txt`; mover la cámara cerca de un jugador y leer "personas pegadas a la camara (30 s)"; `w331` 0 / 1 en la Alta; `pasada_shaders.py` en la Alta y con `--mover`.
+## Instalado el 28/12 a las 04:xx (OK "instalá y guardá el parpadeo")
+Commit `dfb674b0`, DLL `AB6FFCCB`, .map `C07F2A27`, ini `D1CA15D5` (w331 = 1), copia `PES21FX\backup_dfb674b0`. `PES21FX_rules.ini` vivo es el SUYO más la regla e448 (`25545F40`): tiene dos renglones del iris (`srv = 23` y `24`, pes_iris_polar_luz) que no están en la rama. Al instalar usar `--dejar PES21FX/PES21FX_rules.ini` hasta que se suban.
+`compilar.ps1` deja el repo con `--depth 1`: antes de `instalar_rama.py` hacer `git fetch --unshallow`.
+Cuando escriba "listo" (repetición en la Alta, en pausa, partido de día): `w331` 0 / 1 / 0 / 1; `rebote_motor_20261227.txt`; que él mueva la cámara cerca de un jugador y leer "personas pegadas a la camara (30 s)" y "camara en movimiento"; repetir 69758ab9, 66917213, 619b86cb y 68d58aa8; `pasada_shaders.py` en la Alta y con `--mover`.
 
 ## Ahora
 0. INSTALADO el 27/12: commit 4754fcaa, DLL viva `5B7DF3A7`, copia `PES21FX\backup_4754fcaa`. Las filas 904 a 907 ya existen. Cuando él escribe "listo" (repetición en pausa, partido de día), con el `control.py` de esta rama:
