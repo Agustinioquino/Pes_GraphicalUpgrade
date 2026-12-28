@@ -85,7 +85,14 @@ def leer_lista(ruta):
     return cuadros, pruebas
 
 
+_nfoto = 0
+
+
 def foto(nombre):
+    # nombre unico siempre (27/12): si se repetia, el panel devolvia la foto VIEJA antes de escribir la nueva y arruino varias medidas
+    global _nfoto
+    _nfoto += 1
+    nombre = "%s_%s_%d" % (nombre, time.strftime("%H%M%S"), _nfoto)
     mandar("/api/shot", name=nombre)
     for _ in range(100):
         time.sleep(0.08)

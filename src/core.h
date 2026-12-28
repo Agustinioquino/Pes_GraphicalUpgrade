@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 910;   // (27/12 tc7k1c) 909 = REBOTE CON RAYOS (rtestadio.cpp: x segundo rebote, y no cortarse con el sol en movimiento, z la DLL); 908 = REBOTE DEL ESTADIO DEL MOTOR (rebotemotor.cpp: x fuerza, 0 = la del juego, negativo = sin rebote)
+constexpr int kParamCount = 911;   // (27/12 tc7k1c) 910 = PERSONAS PEGADAS A LA CAMARA (personacerca.cpp: x metros de margen para volver a verse, 0 = como el juego)
+// antes: constexpr int kParamCount = 910;   // (27/12 tc7k1c) 909 = REBOTE CON RAYOS (rtestadio.cpp: x segundo rebote, y no cortarse con el sol en movimiento, z la DLL); 908 = REBOTE DEL ESTADIO DEL MOTOR (rebotemotor.cpp: x fuerza, 0 = la del juego, negativo = sin rebote)
 // antes: constexpr int kParamCount = 908;   // (26/12 tc7k1c) 907 = color medido de las tribunas (lo escribe lightmeter.cpp, no va al ini: rgb, w cuanto vale); 906 = z las tribunas devuelven sol con ese color (0 = gris como antes); SOMBRA SIN ROJO DE MAS: x saca los tintes rojizos de la piel tapada (619b PesSomN, 0 = como antes), y tono conservado en lo oscuro (filmtone.cpp, 0 = como antes)
 // antes: constexpr int kParamCount = 906;   // (26/12 tc7k1c) 905 = MALLA DE LOS RAYOS ACTUALIZADA (rtshadow.cpp: x 1 = refit cuando entran los mismos triangulos, rearmada cada 8 cuadros); 904 pasto (u0pb22)
 // antes: constexpr int kParamCount = 904;   // (26/12 tc7k1c) 903 = SOL REAL POR ESTADIO (solestadio.cpp + estadios_sol.txt): x 1 = prendido, y 1 = fecha del partido, z grados que se suman al rumbo, w estadio en los rayos: cobertura minima de los dibujos con agujeros (0 = 0.6, -1 = no entran); 904 reservada para el pasto (u0pb22)
@@ -597,6 +598,7 @@ void SolEditorExposicion(bool on, float comp, float minEV, float maxEV, float in
 bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1 + exposicion del estadio -14..-7; off: luz 0 y
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
 bool InEngineAA(); void NoteEngineAAPs(unsigned long long h);   // (13/12 hpl6ke) camhook.cpp: dentro del TAA del juego / anota su PS
+void PersonaCercaPresent();                     // (27/12 tc7k1c) personacerca.cpp: quien queda pegado a la camara no entra y sale (fila 910)
 void ReboteMotorPresent();                      // (27/12 tc7k1c) rebotemotor.cpp: fuerza del rebote del estadio que calcula el motor (fila 908)
 void DofPresent();                              // (13/12 hpl6ke) dof.cpp: lee la lente de PluginDepthOfField::vf8 y publica la fila 630 (bokeh con la lente del juego)
 void FilmTonePresent();                           // (10/12 wn91iz) filmtone.cpp: lee el tonemap del motor (PluginTonemap::vf8) y arma la tabla 33^3 "pes_filmlut" (fila 620)
