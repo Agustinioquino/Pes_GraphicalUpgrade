@@ -62,6 +62,7 @@ static std::atomic<int> s_repOld{-1};   // modo * 100 + objetivo que tenia el
 static void TestEnd(const char* why) {
     if (const int o = s_repOld.exchange(-1); o >= 0) { int m = -1, t = -1; if (ReplayCamGet(&m, &t) && m * 100 + t != o) ReplayCamSet(o / 100, o % 100); }
     std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) return;
+    g_shaderOff = 0;   // (27/12) el shader apagado con /api/shader
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
 }
@@ -399,6 +400,11 @@ static void Handle(SOCKET s) {
         if (path == "/api/save") { bool ok = SaveConfigValues(); Log("panel: valores guardados (%s)", ok ? "ok" : "fallo"); Send(s, 200, J, ok ? "{\"ok\":1}" : "{\"ok\":0}", origin); return; }
         if (path == "/api/reload") { s_wantReload = true; Send(s, 200, J, "{\"ok\":1}", origin); return; }
         if (path == "/api/shaders") { s_wantShaders = true; Send(s, 200, J, "{\"ok\":1}", origin); return; }
+        // (27/12 tc7k1c, Agustin: "hace una pasada por cada shadder") apaga UN shader del mod (el juego dibuja con el suyo) sin tocar archivos: POST /api/shader?off=<hash>, off=0 lo devuelve. Solo dentro de una prueba: al terminar, o a los 30 s sin pedidos, vuelve solo
+        if (path == "/api/shader") {
+            const uint64_t h = strtoull(QueryArg(query, "off").c_str(), nullptr, 16); std::lock_guard<std::mutex> lk(g_cfgMutex);
+            if (h && !s_test.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1\"}", origin); return; }
+            g_shaderOff = h; Send(s, 200, J, "{\"ok\":1}", origin); return; }
         if (path == "/api/bypass") { { std::lock_guard<std::mutex> lk(g_cfgMutex); g_cfg.bypass = atoi(QueryArg(query, "on").c_str()) != 0; } Send(s, 200, J, g_cfg.bypass ? "{\"bypass\":1}" : "{\"bypass\":0}", origin); return; }
         if (path == "/api/shot") {
             std::string n = QueryArg(query, "name");
