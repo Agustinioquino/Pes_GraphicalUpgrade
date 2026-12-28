@@ -103,6 +103,11 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   bool kitDbg = kind == 1 && K2.w > 0.5;                           // vista de prueba: damero donde la sombra es nueva (con 2 cm no estaba)
   float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? kitB : 0.0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
+  // (28/12 tc7k1c, Agustin: "los parpadeso son de la sombra propia de cabeza") el disco de lecturas giraba distinto en cada pixel Y en cada cuadro
+  // (contador 155 y): la penumbra de la nariz, el menton y el cuello cambiaba de un cuadro al otro y la nitidez lo agrandaba. y894: 0 = como antes,
+  // 1 = el mismo disco siempre (sin ruido en el tiempo ni por pixel), 2 = lo mismo con 32 lecturas (penumbra mas lisa, cuesta mas)
+  const bool hsQuiet = PS894.y > 0.5, hsFine = PS894.y > 1.5;
+  if (hsQuiet) rot = 0.0;
   float2 cs = float2(cos(rot), sin(rot));
   float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
   // (08/12 vn3y3i, prueba automatica de Agustin 07:00 ARG: en "sombra del sol que llega" la cara de Messi sale toda blanca: nariz, cejas y
@@ -173,6 +178,17 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         float zR = zM + clamp(dot(gR, o), -0.12, 0.12);
         lit += (s * range - front + biasM > zR) ? 1.0 : 0.0;
         if (kitDbg) lit2 += (s * range - front + biasM + 0.020 - kitB > zR) ? 1.0 : 0.0;
+      }
+      if (hsFine) {                                               // segundo disco: el mismo girado 97 grados y a 0.75 del radio
+        [unroll] for (int k2 = 0; k2 < 16; k2++) {
+          float2 o = kPesHsPD[k2]; o = float2(o.x * -0.1219 - o.y * 0.9925, o.x * 0.9925 + o.y * -0.1219) * (0.75 * rM);
+          float s = PESHeadShadow.SampleLevel(smp, clamp(uv + float2(o.x, -o.y) * uvPerM, lo, hi), 0);
+          if (rev) s = 1.0 - s;
+          float zR = zM + clamp(dot(gR, o), -0.12, 0.12);
+          lit += (s * range - front + biasM > zR) ? 1.0 : 0.0;
+          if (kitDbg) lit2 += (s * range - front + biasM + 0.020 - kitB > zR) ? 1.0 : 0.0;
+        }
+        lit *= 0.5; lit2 *= 0.5;
       }
       lit /= 16.0;
       // (29/11 ru34vc u) solo piel y pelo: la sombra de la propia cabeza deja pasar luz (se difunde bajo la piel, el pelo es ralo)
