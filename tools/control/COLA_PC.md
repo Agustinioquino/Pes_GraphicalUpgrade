@@ -8,6 +8,10 @@ Límites:
 - Una sola prueba a la vez en el panel. Si otro hilo está probando, esperar.
 - Lo que ya está hecho se saltea.
 
+## Tanda lista, SIN INSTALAR (cierre del 27/12)
+Necesita su OK escrito sobre esta instalación y el juego cerrado. Compilar en su PC la punta de `claude/project-thread-tc7k1c`. Trae: rebote del motor (908), segundo rebote con rayos (909), personas pegadas a la cámara (910, margen 0.25 m), `w331` sin parpadeo, regla de velocidad de `e44826863f298e9d` en `PES21FX_rules.ini`, `/api/shader`, nombres de cámara.
+Al ini solo renglones nuevos; lo suyo no se toca. Después: `rebote_motor_20261227.txt`; mover la cámara cerca de un jugador y leer "personas pegadas a la camara (30 s)"; `w331` 0 / 1 en la Alta; `pasada_shaders.py` en la Alta y con `--mover`.
+
 ## Ahora
 0. INSTALADO el 27/12: commit 4754fcaa, DLL viva `5B7DF3A7`, copia `PES21FX\backup_4754fcaa`. Las filas 904 a 907 ya existen. Cuando él escribe "listo" (repetición en pausa, partido de día), con el `control.py` de esta rama:
    (27/12 21:00, Agustin: "si estas usando la camara libre estas enfocando a messi") NO usar la cámara libre ni `--jugador`: apunta mal. Solo `python control.py fotos camara_suya_20261227.txt <carpeta>`, con la cámara de la repetición que él tenga puesta. Baja = cuerpo, Alta = rostro o pelota con zoom.
@@ -26,7 +30,7 @@ Límites:
 ## Rayos livianos (x905): no instalar la DLL `dll_e7fa0ed_rayos_livianos`
 Esa rama lee `g_cfg.live[905]` con `kParamCount` en 904: lee fuera de la tabla y el ini ignora x905. Corregido en la rama principal (`kParamCount` 906). Compilar de nuevo desde ahí cuando toque.
 La DLL viva 0E9176CB (3ae6db7b) también viene con 904: ahí x905 no se puede prender ni desde el ini ni desde Insert, y la lectura de más cae en un dato que da siempre apagado. Sin apuro.
-Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 908 (906 y 907 usadas el 26/12 a la noche).
+Fila nueva = subir `kParamCount` en `src/core.h`. Próxima libre: 911.
 
 ## INSTALADA el 27/12 (4754fcaa): tanda "sombra sin rojo" del 26/12 a la noche
 DLL nueva (kParamCount 908) + `619b86cb5691cdce-ps_replace.txt` + `pes_lightmeter_cs.hlsl` + `viento_estadios.txt` + menús. Entra apagada (906 en 0) y se prueba en vivo:
