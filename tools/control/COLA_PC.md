@@ -10,8 +10,8 @@ Límites:
 
 ## Ahora
 0. INSTALADO el 27/12: commit 4754fcaa, DLL viva `5B7DF3A7`, copia `PES21FX\backup_4754fcaa`. Las filas 904 a 907 ya existen. Cuando él escribe "listo" (repetición en pausa, partido de día), con el `control.py` de esta rama:
-   a. `fotos cerca_contacto_20261226.txt <carpeta> --jugador Messi`: sombra de contacto de cerca.
-   b. `fotos tanda_noche_ver_20261227.txt <carpeta> --jugador Messi`: sombra sin rojo, tribunas con su color y pelo con el freno. Medir R/G de la piel al sol y a la sombra (meta 1.54 a 1.89).
+   (27/12 21:00, Agustin: "si estas usando la camara libre estas enfocando a messi") NO usar la cámara libre ni `--jugador`: apunta mal. Solo `python control.py fotos camara_suya_20261227.txt <carpeta>`, con la cámara de la repetición que él tenga puesta. Baja = cuerpo, Alta = rostro o pelota con zoom.
+   Medir R/G de la piel al sol y a la sombra (meta 1.54 a 1.89). `antes` y `antes_otra_vez` tienen que dar iguales; si no, la imagen se movió y no vale.
    No se guarda nada. Si una toma sale mal encuadrada, copiar las líneas "camara libre:" del registro de ese momento. Al terminar 0 y 1, soltar el panel para el hilo del pasto.
 1. Empieza cuando él escribe "listo" (partido nuevo de día). Con el juego abierto y la repetición en pausa: anotar en el registro si el estadio entró en los rayos (líneas "estadio:", con triángulos y dibujos que quedaron afuera). `y890` y `z890` tienen que estar en 0:
    `y890` es la mezcla de la sombra del estadio y `z890` la vista de prueba, y en la DLL 0FC8D8F9 también frenaban ese arreglo (en la D55DA1B4 ya no). Si no están en 0, avisar y no cambiarlos.

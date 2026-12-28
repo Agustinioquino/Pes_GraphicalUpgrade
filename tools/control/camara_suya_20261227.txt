@@ -1,0 +1,8 @@
+# Con la camara que Agustin tiene puesta (Baja = cuerpo, Mac Allister). Sin camara libre: nada se mueve.
+cuadros | 60
+antes | camara |
+contacto | camara | w52=1, x52=1, x526=2.25, z539=1
+sin_rojo | camara | x906=1, y906=1
+tribunas | camara | z906=1
+pelo_freno | camara | w899=1
+antes_otra_vez | camara |
