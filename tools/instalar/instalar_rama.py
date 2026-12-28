@@ -24,6 +24,9 @@ def main():
     probar = "--probar" in a
     a = [x for x in a if x != "--probar"]
     viva = None
+    dejar = set()   # --dejar <ruta desde G>: ese archivo vivo tiene cambios suyos; no se toca ni frena (lo nuevo se pasa a mano, con copia)
+    while "--dejar" in a:
+        i = a.index("--dejar"); dejar.add(a[i + 1].replace("\\", "/").lower()); del a[i:i + 2]
     tabla = None   # --estadios <archivo>: tabla de estadios armada aparte (no esta en la rama)
     if "--estadios" in a:
         i = a.index("--estadios"); tabla = T.leer(a[i + 1]); del a[i:i + 2]
@@ -74,6 +77,9 @@ def main():
     for ruta in g("-c", "core.quotepath=off", "diff", "--name-only", V, C, "--", "package").decode("utf8").splitlines():
         r = os.path.relpath(ruta, "package"); p = os.path.join(G, r)
         if r.replace("\\", "/") == "PES21FX/PES21FX.ini":
+            continue
+        if r.replace("\\", "/").lower() in dejar:
+            print("  queda el suyo, pedido con --dejar:", r)
             continue
         if r.replace("\\", "/").startswith("sider/"):   # los modulos viven en la carpeta de Sider (la que tiene sider.ini), no en G\sider
             d = [x for x in glob.glob(os.path.join(glob.escape(G), "*", "modules", os.path.basename(r))) if r.endswith(".lua")]
