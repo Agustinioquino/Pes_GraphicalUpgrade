@@ -264,10 +264,9 @@ void main(
   // (30/12 tc7k1c, Agustin: "el collar y el shirt tienen distintas texturas de tela, y materiales") el CUELLO de la camiseta sale por este shader,
   // el de las medias y el short: le tocaba la trama de las medias (y81), unas 3 veces mas gruesa y marcada que la de la camiseta. Se lo reconoce
   // por la altura (mas de 1.05 m sobre el origen del jugador, la manda el VS 1c9bde0e) y recibe la trama de la camiseta, sin el refuerzo de las
-  // medias. MEDIDO 30/12: el juego ya le da al cuello su acanalado (costillas de 7.7 px) y la trama del mod se le cruzaba en diagonal: en el cuello
-  // la trama del mod se apaga. PRUEBA: y910 cuanto queda de la trama del mod en el cuello (0 = nada), z910 = 1 como antes (pasan a la fila 911)
+  // medias. PRUEBA: y910 escala de la trama en el cuello (0 = 3), z910 = 1 como antes (pasan a la fila 911 con la DLL nueva)
   const float4 pesCu = IniParams.Load(int2(910,0)); const bool pesCuello = v3.w > 1.05 && pesCu.z < 0.5;
-  float2 kuv = g_psMaterial.m_materials[1].xx * v2.xy * max(KN.x, 0.1) * kScaleT[kI]; const float pesCuK = pesCuello ? saturate(pesCu.y) : 1.0;
+  float2 kuv = g_psMaterial.m_materials[1].xx * v2.xy * max(KN.x, 0.1) * kScaleT[kI] * (pesCuello ? (pesCu.y > 0.0 ? pesCu.y : 3.0) : 1.0);
   float2 kdx = ddx(kuv), kdy = ddy(kuv);
   // (26/12 tc7k1c, Agustin: "los botines y medias ... mejoradas con cambios de shadder") y81 MEDIAS (0 = como antes, 1 = natural): el punto de la
   // tela tambien con x45 apagado, el fondo entre puntos mas hondo y (abajo) la pelusa del algodon en el contorno
@@ -278,13 +277,13 @@ void main(
     kn.xy = lerp(0.5, kn.xy, kReliefT[kI]);
     float fpK = max(length(kdx), length(kdy)) * 512.0;          // texeles del tejido por pixel
     float kf = saturate(2.0 - fpK / 48.0);                       // muy lejos se apaga del todo
-    float2 kxy = (kn.xy * 2.0 - 1.0) * saturate(KN.y) * kf * (1.0 - 0.7 * pesPrint) * pesCuK;   // el estampado deja ver un poco la trama
+    float2 kxy = (kn.xy * 2.0 - 1.0) * saturate(KN.y) * kf * (1.0 - 0.7 * pesPrint);   // el estampado deja ver un poco la trama
     r0.xyz = normalize(float3(r0.xy + kxy, max(r0.z, 0.001)));
     // (26/12 tc7k1c, Agustin: "este kit es mas blanco y sale como gris negro") MEDIDO en su partido: z45 = 0.6 le sacaba 22 % de luz a todo el kit. El hueco
     // entre puntos oscurecia tambien el PROMEDIO (de lejos solo queda el promedio), y este color se guarda en gamma: cada resta cuenta al cuadrado. Ahora se
     // divide por el promedio de la trama (el mip de 1 texel): marca los puntos de cerca y no cambia el color del kit
     float knM = pesKnit.SampleLevel(g_sampler_pattern_array_s, float3(0.5, 0.5, kType), 9.0).w;
-    pesKitCav *= lerp(1.0, (0.8 + 0.2 * kn.w) / (0.8 + 0.2 * knM), saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint) * pesCuK);
+    pesKitCav *= lerp(1.0, (0.8 + 0.2 * kn.w) / (0.8 + 0.2 * knM), saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint));
     pesKitCav *= lerp(1.0, (0.65 + 0.35 * kn.w) / (0.65 + 0.35 * knM), saturate(pes81) * kf * (1.0 - 0.8 * pesPrint));   // y81
   }
   // === PES21 arrugas dinamicas (18/10): pliegues que aparecen donde la tela se COMPRIME, en vivo ===
