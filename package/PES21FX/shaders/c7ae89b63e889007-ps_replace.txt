@@ -329,9 +329,9 @@ void main(
   float2 kdx = ddx(kuv), kdy = ddy(kuv);
   // (30/12 tc7k1c, Agustin: "el collar y el shirt tienen distintas texturas de tela") MEDIDO en su partido: el cuello va en este mismo material y ya trae su
   // acanalado (costillas de 7.6 px, radiales en la UV2); la trama de aca se le cruzaba a 18 grados y lo tapaba. Todos los cuellos (148 modelos) usan el mismo
-  // disco de la UV2, centro (0.270, 0.267) radio 0.074: ahi la trama se apaga. x911 = 1 como antes, y911 cuanto queda de la trama en el cuello (0 = nada)
+  // disco de la UV2, centro (0.270, 0.267) radio 0.074: ahi la trama se apaga. x911 = 0 como antes (1 = prueba: el 30/12 apago la trama en TODA la camiseta, sin entender), y911 cuanto queda de la trama en el cuello (0 = nada)
   const float4 pesCu = IniParams.Load(int2(911,0));
-  const float pesCuK = pesCu.x > 0.5 ? 1.0 : lerp(saturate(pesCu.y), 1.0, smoothstep(0.066, 0.078, length(v2.zw - float2(0.270, 0.267))));
+  const float pesCuK = pesCu.x < 0.5 ? 1.0 : lerp(saturate(pesCu.y), 1.0, smoothstep(0.066, 0.078, length(v2.zw - float2(0.270, 0.267))));
   if (KN.w > 0.5 && pesFine) {
     float4 kn = pesKnit.SampleGrad(g_sampler_pattern_array_s, float3(kuv, kType), kdx, kdy);
     kn.xy = lerp(0.5, kn.xy, kReliefT[kI]);
