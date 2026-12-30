@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 911;   // (27/12 tc7k1c) 910 = PERSONAS PEGADAS A LA CAMARA (personacerca.cpp: x metros de margen para volver a verse, 0 = como el juego)
+constexpr int kParamCount = 912;   // (30/12 tc7k1c) 911 = CUELLO DE LA CAMISETA sin la trama del mod (7e64 / c7ae / a41e: x 1 = como antes, y cuanto queda)
+// antes: constexpr int kParamCount = 911;   // (27/12 tc7k1c) 910 = PERSONAS PEGADAS A LA CAMARA (personacerca.cpp: x metros de margen para volver a verse, 0 = como el juego)
 // antes: constexpr int kParamCount = 910;   // (27/12 tc7k1c) 909 = REBOTE CON RAYOS (rtestadio.cpp: x segundo rebote, y no cortarse con el sol en movimiento, z la DLL); 908 = REBOTE DEL ESTADIO DEL MOTOR (rebotemotor.cpp: x fuerza, 0 = la del juego, negativo = sin rebote)
 // antes: constexpr int kParamCount = 908;   // (26/12 tc7k1c) 907 = color medido de las tribunas (lo escribe lightmeter.cpp, no va al ini: rgb, w cuanto vale); 906 = z las tribunas devuelven sol con ese color (0 = gris como antes); SOMBRA SIN ROJO DE MAS: x saca los tintes rojizos de la piel tapada (619b PesSomN, 0 = como antes), y tono conservado en lo oscuro (filmtone.cpp, 0 = como antes)
 // antes: constexpr int kParamCount = 906;   // (26/12 tc7k1c) 905 = MALLA DE LOS RAYOS ACTUALIZADA (rtshadow.cpp: x 1 = refit cuando entran los mismos triangulos, rearmada cada 8 cuadros); 904 pasto (u0pb22)

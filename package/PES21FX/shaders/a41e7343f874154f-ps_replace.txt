@@ -307,18 +307,23 @@ void main(
   int kI = (int)kType;
   float2 kuv = g_psMaterial.m_materials[1].xy * v2.zw * max(KN.x, 0.1) * kScaleT[kI];
   float2 kdx = ddx(kuv), kdy = ddy(kuv);
+  // (30/12 tc7k1c, Agustin: "el collar y el shirt tienen distintas texturas de tela") MEDIDO en su partido: el cuello va en este mismo material y ya trae su
+  // acanalado (costillas de 7.6 px, radiales en la UV2); la trama de aca se le cruzaba a 18 grados y lo tapaba. Todos los cuellos (148 modelos) usan el mismo
+  // disco de la UV2, centro (0.270, 0.267) radio 0.074: ahi la trama se apaga. x911 = 1 como antes, y911 cuanto queda de la trama en el cuello (0 = nada)
+  const float4 pesCu = IniParams.Load(int2(911,0));
+  const float pesCuK = pesCu.x > 0.5 ? 1.0 : lerp(saturate(pesCu.y), 1.0, smoothstep(0.066, 0.078, length(v2.zw - float2(0.270, 0.267))));
   if (KN.w > 0.5 && pesFine) {
     float4 kn = pesKnit.SampleGrad(g_sampler_pattern_array_s, float3(kuv, kType), kdx, kdy);
     kn.xy = lerp(0.5, kn.xy, kReliefT[kI]);
     float fpK = max(length(kdx), length(kdy)) * 512.0;          // texeles del tejido por pixel
     float kf = saturate(2.0 - fpK / 48.0);                       // muy lejos se apaga del todo
-    float2 kxy = (kn.xy * 2.0 - 1.0) * saturate(KN.y) * kf * (1.0 - 0.7 * pesPrint);   // el estampado deja ver un poco la trama
+    float2 kxy = (kn.xy * 2.0 - 1.0) * saturate(KN.y) * kf * (1.0 - 0.7 * pesPrint) * pesCuK;   // el estampado deja ver un poco la trama
     r0.xyz = normalize(float3(r0.xy + kxy, max(r0.z, 0.001)));
     // (26/12 tc7k1c, Agustin: "este kit es mas blanco y sale como gris negro") MEDIDO en su partido: z45 = 0.6 le sacaba 22 % de luz a todo el kit. El hueco
     // entre puntos oscurecia tambien el PROMEDIO (de lejos solo queda el promedio), y este color se guarda en gamma: cada resta cuenta al cuadrado. Ahora se
     // divide por el promedio de la trama (el mip de 1 texel): marca los puntos de cerca y no cambia el color del kit
     float knM = pesKnit.SampleLevel(g_sampler_pattern_array_s, float3(0.5, 0.5, kType), 9.0).w;
-    pesKitCav *= lerp(1.0, (0.8 + 0.2 * kn.w) / (0.8 + 0.2 * knM), saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint));
+    pesKitCav *= lerp(1.0, (0.8 + 0.2 * kn.w) / (0.8 + 0.2 * knM), saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint) * pesCuK);
   }
   PesShirtPoseFolds(v2.zw, v0, v3.xyz, g_psMaterial.m_materials[1].z, pesPrint, g_sampler_normal_s, r0.xyz);   // (15/12 vsm0dc) pliegues segun la pose
   // === PES21 arrugas dinamicas (18/10): pliegues que aparecen donde la tela se COMPRIME, en vivo ===
