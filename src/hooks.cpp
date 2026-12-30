@@ -2239,7 +2239,7 @@ template<int V, class F> static void HeadShadowReplay(ID3D11DeviceContext* c, ID
     ID3D11Buffer* oldB2 = nullptr; c->VSGetConstantBuffers(2, 1, &oldB2);
     // (22/12 tc7k1c) cuerpo, ropa y botines: su VS pasa por la vista de la luz; b2 del atlas armado en la placa, una vez por cascada y lista
     CtxState& cs = Ctx(c); bool world = false;
-    if (cs.vs && HeadShadowTwoStepVS(cs.vs->hash)) { if (cs.hsCas != cas || cs.hsB2 != oldB2) { cs.hsCas = cas; cs.hsB2 = oldB2; cs.hsWorld = HeadShadowBuildWorld(c, cas); } world = cs.hsWorld; }
+    if (cs.vs && HeadShadowTwoStepVS(cs.vs->hash)) { if (cs.hsCas != cas || cs.hsB2 != oldB2 || g_cfg.live[806][3] > 1.5f) { cs.hsCas = cas; cs.hsB2 = oldB2; cs.hsWorld = HeadShadowBuildWorld(c, cas); }   /* (30/12) w806 = 2: se arma en CADA dibujo (prueba: manchones que cambian de cuadro a cuadro sobre la cara) */ world = cs.hsWorld; }
     D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetViewports(&nvp, vps);
     D3D11_RECT scs[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nsc = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; c->RSGetScissorRects(&nsc, scs);
     ID3D11RasterizerState* oldRS = nullptr; c->RSGetState(&oldRS);

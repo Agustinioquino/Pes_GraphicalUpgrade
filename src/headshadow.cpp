@@ -646,7 +646,7 @@ static bool EnsureWorld() {
 }
 ID3D11Buffer* HeadShadowCBWorld(int i) { return (i >= 0 && i < kHsSlots) ? s_cbW[i] : nullptr; }
 static bool BuildWorldInto(ID3D11DeviceContext* c, int cas, ID3D11Buffer** dst) {   // con el b2 de la cascada (o de la escena: cas -1, todas las cajas) puesto en el VS
-    if (g_cfg.live[806][3] > 0.5f || !EnsureWorld()) return false;
+    { const float w = g_cfg.live[806][3]; if ((w > 0.5f && w < 1.5f) || !EnsureWorld()) return false; }   // 1 = como antes; 2 = en su lugar, armado en cada dibujo
     ID3D11Buffer* b = nullptr; UINT first = 0, num = 0; ID3D11DeviceContext1* c1 = nullptr;
     if (SUCCEEDED(c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1)) && c1) c1->VSGetConstantBuffers1(2, 1, &b, &first, &num); else c->VSGetConstantBuffers(2, 1, &b);
     if (!b) { if (c1) c1->Release(); return false; }
@@ -691,7 +691,7 @@ static std::atomic<int> s_kitCand{0}; static std::atomic<bool> s_kitWide{false};
 static std::atomic<bool> s_kitOrdOk{false}, s_kitQuit{false};
 static std::mutex s_ordMx; static std::map<ID3D11CommandList*, int> s_ordList;
 static bool s_ordCleared = false; static int s_ordGood = 0, s_ordBad = 0, s_ordScore = 0, s_ordTried = 0, s_kitMatch = 0;
-static bool KitOn() { return kParamCount > kKitInfo && !g_cfg.bypass && g_cfg.live[kKitRow][0] > 0.5f && g_cfg.live[309][0] > 0.5f && g_cfg.live[806][3] < 0.5f; }
+static bool KitOn() { return kParamCount > kKitInfo && !g_cfg.bypass && g_cfg.live[kKitRow][0] > 0.5f && g_cfg.live[309][0] > 0.5f && !(g_cfg.live[806][3] > 0.5f && g_cfg.live[806][3] < 1.5f); }
 bool HeadShadowKitWant() { return KitOn() && !s_kitQuit.load(std::memory_order_relaxed) && s_count > 0 && s_dsv && s_clearFrame >= PresentNo() - 1; }   // -1: el juego graba parte del cuadro que sigue antes del Present
 bool HeadShadowKitRoom(int boxes) { s_kitCand.fetch_add(boxes, std::memory_order_relaxed); return !s_kitWide.load(std::memory_order_relaxed); }
 void HeadShadowKitNote(bool sim, int boxes) { s_kitDraws.fetch_add(boxes, std::memory_order_relaxed); if (sim) s_kitSim.fetch_add(1, std::memory_order_relaxed); }
