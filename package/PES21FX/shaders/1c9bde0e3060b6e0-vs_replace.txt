@@ -151,8 +151,6 @@ void main(
       r4.xyz += li;
     }
   }
-  // (30/12 tc7k1c) altura de este vertice sobre el origen del jugador, para el PS: el cuello de la camiseta sale por este mismo shader
-  float pesAlto = g_vsObject.m_useWeightCount.x != 0.0 ? dot(float4(r4.xyz, 1.0), g_vsObject.m_world._m01_m11_m21_m31) - g_vsObject.m_world._m31 : 0.0;
   // === PES21 inercia de tejido (medias y calentadores) ===
   { float4 P82 = IniParams.Load(int2(82,0));
     if (P82.x > 0.5 && g_vsObject.m_useWeightCount.x != 0.0 && !legCloth) {
@@ -214,7 +212,6 @@ void main(
   r4.xyz = r4.xyz * r0.www;
   r4.xyz = v3.www * r4.xyz;
   o3.xyz = -r0.xyz;
-  o3.w = pesAlto;
   o4.xyz = r2.xyz;
   o5.xyz = r4.xyz;
   o6.xyz = r1.xyz;

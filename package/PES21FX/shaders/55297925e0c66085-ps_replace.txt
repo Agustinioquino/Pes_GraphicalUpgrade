@@ -261,16 +261,11 @@ void main(
   float kScaleT[8] = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };   // 18/10 b: el tamano va en las texturas (misma densidad que el jersey)
   float kReliefT[8] = { 1.0, 1.1, 1.3, 0.45, 1.2, 1.0, 1.1, 0.9 };
   int kI = (int)kType;
-  // (30/12 tc7k1c, Agustin: "el collar y el shirt tienen distintas texturas de tela, y materiales") el CUELLO de la camiseta sale por este shader,
-  // el de las medias y el short: le tocaba la trama de las medias (y81), unas 3 veces mas gruesa y marcada que la de la camiseta. Se lo reconoce
-  // por la altura (mas de 1.05 m sobre el origen del jugador, la manda el VS 1c9bde0e) y recibe la trama de la camiseta, sin el refuerzo de las
-  // medias. PRUEBA: y910 escala de la trama en el cuello (0 = 3), z910 = 1 como antes (pasan a la fila 911 con la DLL nueva)
-  const float4 pesCu = IniParams.Load(int2(910,0)); const bool pesCuello = v3.w > 1.05 && pesCu.z < 0.5;
-  float2 kuv = g_psMaterial.m_materials[1].xx * v2.xy * max(KN.x, 0.1) * kScaleT[kI] * (pesCuello ? (pesCu.y > 0.0 ? pesCu.y : 3.0) : 1.0);
+  float2 kuv = g_psMaterial.m_materials[1].xx * v2.xy * max(KN.x, 0.1) * kScaleT[kI];
   float2 kdx = ddx(kuv), kdy = ddy(kuv);
   // (26/12 tc7k1c, Agustin: "los botines y medias ... mejoradas con cambios de shadder") y81 MEDIAS (0 = como antes, 1 = natural): el punto de la
   // tela tambien con x45 apagado, el fondo entre puntos mas hondo y (abajo) la pelusa del algodon en el contorno
-  float pes81 = pesFine && !pesCuello ? clamp(IniParams.Load(int2(81,0)).y, 0.0, 2.0) : 0.0;
+  float pes81 = pesFine ? clamp(IniParams.Load(int2(81,0)).y, 0.0, 2.0) : 0.0;
   if (pes81 > 0.001) KN = float4(KN.x, max(KN.y, 0.45 * pes81), max(KN.z, 0.6), 1.0);
   if (KN.w > 0.5 && pesFine) {
     float4 kn = pesKnit.SampleGrad(g_sampler_pattern_array_s, float3(kuv, kType), kdx, kdy);
