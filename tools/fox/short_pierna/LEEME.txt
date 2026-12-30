@@ -1,0 +1,7 @@
+Short contra el muslo (30/12, vcc50i). Comprueba tools/patch_cloth_sim_muslo_velocidad.py sin abrir el juego.
+Usa el short de Konami (pants_out_sub), el muslo nuevo (thigh_short) y clips .gani del juego; rutas de /home/user/w.
+  medir.py CLIP...   el reposo del short (huesos del exe) contra el muslo: casi no se mete (0 a 0.9 % de los puntos, 7 mm como mucho).
+                     O sea: cuando la pierna atraviesa el short, es la tela simulada la que se metio.
+  final.py CLIP      mete la tela a mano (20 a 60 mm) y compara la correccion de hoy con la nueva, a 30 y 60 cuadros por segundo.
+  diag.py CLIP       separa la causa: velocidad del cuadro anterior, con y sin ella, y sin atraso.
+Limite: es una copia en numpy de pesBodyQuery / pesBodyLift; no reemplaza verlo en el juego.
