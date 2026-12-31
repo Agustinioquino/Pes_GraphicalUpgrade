@@ -1,0 +1,111 @@
+"""Cuanto cuesta el pasto en la vista que Agustin tenga puesta, en pausa o jugando. El mueve la camara; esto solo cambia opciones del pasto
+de a una, mide la placa y lee del registro los ms del pasto. No guarda nada: los valores vuelven al terminar (o a los 30 s si se corta).
+
+  python pasto_vistas.py <carpeta> <vista> [--jugando] [--vueltas N] [--seg S]
+
+En pausa: 9 opciones, un minuto y algo, una foto de cada una. --jugando: 4 opciones en dos vueltas (ida y vuelta), sin fotos, porque la
+escena cambia sola; vale el promedio y se mira si las dos vueltas coinciden. Un pitido agudo al empezar, dos graves al terminar.
+Con parcelas = 0 el pasto del mod no se esta dibujando y la medida no sirve."""
+import csv
+import json
+import os
+import re
+import statistics as st
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from control import BASE, datos, filas, foto, mandar, pedir  # noqa: E402
+import urllib.request  # noqa: E402
+
+FAB = "x61=1, x887=1.5, w887=0, z887=0.35, z408=1, w410=1200, w325=1"
+MED = "x61=2, x887=2.5, w887=4, z887=0.5, z408=1.4, w410=800, w325=1"
+PAUSA = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("una_pasada_lejos", "w325=1"), ("capas_lejos", "x887=1.5"), ("hojas3d_menos", "z408=1"),
+         ("hojas3d_mas_cerca", "w410=1200"), ("calidad_alta", "x61=1"), ("intermedio", MED), ("fabrica", FAB), ("tus_valores_2", "")]
+JUEGO = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB)]
+R_GPU = re.compile(r"pasto GPU \(3 s\): (\d+) emisiones.*?total ([\d.]+) ms")
+R_PAR = re.compile(r"pasto v3: llamadas.*?\| parcelas (\d+)")
+
+
+def pitar(*t):
+    try:
+        import winsound
+        for f in t:
+            winsound.Beep(f, 180)
+    except (ImportError, RuntimeError):
+        pass
+
+
+def registro(desde):
+    with urllib.request.urlopen(BASE + "/api/log?from=%d" % desde, timeout=8) as r:
+        return r.read().decode("cp1252", "replace"), int(r.headers.get("X-Log-Size", desde))
+
+
+def bloque(seg):
+    """Deja asentar 1.5 s y mide 'seg' segundos: ms por cuadro, ms de placa, ms del pasto y parcelas."""
+    time.sleep(1.5)
+    a = datos()
+    _, desde = registro(1 << 60)
+    t0 = time.time()
+    while time.time() - t0 < seg:
+        time.sleep(1.0)
+        datos()                                             # cada pedido mantiene viva la prueba
+    b = datos()
+    txt, _ = registro(desde)
+    n, g = max(1, int(b["cuadro"]) - int(a["cuadro"])), max(1, int(b["gpu_cuadros"]) - int(a["gpu_cuadros"]))
+    # el registro resume los 3 s anteriores: el primer resumen puede traer cuadros de la opcion de antes, se descarta si hay otro
+    pasto = [float(m.group(2)) for m in R_GPU.finditer(txt) if int(m.group(1)) > 0]
+    pasto = pasto[1:] or pasto
+    par = [int(m) for m in R_PAR.findall(txt)]
+    return {"cuadro_ms": 1000 * (float(b["hora"]) - float(a["hora"])) / n, "placa_ms": (float(b["gpu_total_ms"]) - float(a["gpu_total_ms"])) / g,
+            "pasto_ms": st.mean(pasto) if pasto else float("nan"), "parcelas": max(par) if par else -1, "vram_mb": float(b["vram_mb"]), "escena": b["escena"]}
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) < 2:
+        sys.exit(__doc__)
+    jug = "--jugando" in a
+    val = lambda k, d: float(a[a.index(k) + 1]) if k in a else d
+    seg, vueltas = val("--seg", 6.5), int(val("--vueltas", 2 if jug else 1))
+    sal = os.path.join(a[0], time.strftime("%H%M%S_") + re.sub(r"[^A-Za-z0-9_-]", "_", a[1]))
+    ops = [(n, filas(f)) for n, f in (JUEGO if jug else PAUSA)]
+    if datos()["menu"] == "1":
+        sys.exit("Cerra el menu del mod (Insert) antes de medir.")
+    os.makedirs(sal)
+    vivo = json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
+    tocadas = sorted({(c, f) for _, fs in ops for c, f, _ in fs})
+    suyas = {(c, f): float(vivo[f][c] or 0) for c, f in tocadas}
+    fijas = [(0, 375, 1.0)] + ([] if jug else [(3, 129, 0.0)])   # medidor de la placa; en pausa la camara automatica quieta
+    antes = {(c, f): float(vivo[f][c] or 0) for c, f, _ in fijas}
+    res = []
+    pitar(1600)
+    try:
+        for v in range(vueltas):
+            for n, fs in (ops if v % 2 == 0 else ops[::-1]):
+                mandar("/api/prueba", on=1)
+                pon = dict(suyas)
+                pon.update({(c, f): x for c, f, x in fs})
+                mandar("/api/set", "\n".join("%d %d %g" % (f, c, x) for (c, f), x in list(pon.items()) + [((c, f), x) for c, f, x in fijas]))
+                m = bloque(seg)
+                res.append((n, v + 1, m))
+                if not jug:
+                    with open(os.path.join(sal, "%02d_%s.jpg" % (len(res) - 1, n)), "wb") as h:
+                        h.write(foto("%s_%s" % (a[1], n)))
+                print("  %-18s vuelta %d  cuadro %6.1f ms  placa %6.1f  pasto %6.1f  parcelas %d  %s" % (n, v + 1, m["cuadro_ms"], m["placa_ms"], m["pasto_ms"], m["parcelas"], m["escena"]), flush=True)
+    finally:
+        mandar("/api/prueba", on=0)
+        pitar(500, 400)
+    ahora = json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
+    mal = ["%s%d" % ("xyzw"[c], f) for (c, f), x in list(suyas.items()) + list(antes.items()) if abs(float(ahora[f][c] or 0) - x) > 1e-4]
+    print("valores: " + ("SIN DEVOLVER " + " ".join(mal) if mal else "todos volvieron"))
+    with open(os.path.join(sal, "tabla.csv"), "w", newline="", encoding="utf-8") as h:
+        w = csv.writer(h)
+        w.writerow(["opcion", "vuelta"] + list(res[0][2]))
+        for n, v, m in res:
+            w.writerow([n, v] + [("%.2f" % x if isinstance(x, float) else x) for x in m.values()])
+    print("guardado en " + sal)
+
+
+if __name__ == "__main__":
+    main()
