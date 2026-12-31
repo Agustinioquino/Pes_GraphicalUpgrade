@@ -56,7 +56,8 @@ void SombraMotorPresent() {
     if (want.blur != cur.blur || want.n != cur.n) {
         if (SmWrite(adm, &want, true)) { put = want; wrote = want.blur != base.blur || want.n != base.n; ++redo; }
     } else if (!g_cfg.bypass && std::isfinite(z) && z >= 0.5f && cur.on) {
-        const unsigned long long c = (unsigned long long)(std::min)(z + 0.5f, 600.0f);
+        // el motor toma la cantidad de pasadas en cada una (FUN_1416c0410 copia +0x9c) y arranca de cero al rehacer: nunca antes de terminar el promedio
+        const unsigned long long c = (std::max)((unsigned long long)(std::min)(z + 0.5f, 600.0f), 2ull * want.n + 4ull);
         if (frame % c == 0 && SmWrite(adm, nullptr, true)) ++redo;
     }
     static double logT = 0.0; const double t = Now(); if (t - logT < 30.0) return; logT = t;

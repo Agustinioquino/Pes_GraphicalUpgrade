@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
+constexpr int kParamCount = 915;   // (31/12 tc7k1c) 914 = TRAMOS DE LA SOMBRA DEL SOL DEL MOTOR (exepatch.cpp: x primer tramo, y alcance, z sesgo, w la DLL)
+// antes: constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
 // antes: constexpr int kParamCount = 913;   // (31/12 tc7k1c) 912 = SOMBRA PROPIA CON RAYOS (pes_headshadow.hlsli: x 1 = el atlas por personaje no se aplica donde hubo trazado)
 // antes: constexpr int kParamCount = 912;   // (30/12 tc7k1c) 911 = CUELLO DE LA CAMISETA sin la trama del mod (7e64 / c7ae / a41e: x 1 = prueba, 0 = como antes, y cuanto queda)
 // antes: constexpr int kParamCount = 911;   // (27/12 tc7k1c) 910 = PERSONAS PEGADAS A LA CAMARA (personacerca.cpp: x metros de margen para volver a verse, 0 = como el juego)
