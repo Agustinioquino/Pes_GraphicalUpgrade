@@ -1,0 +1,8 @@
+# Sombra de contacto de cerca (pedido de Agustin 26/12 21:30). "cuerpo" orbita en la cancha, no depende de como incline la cabeza.
+# Las tomas "cara ... -1.55" de prender_nuevo quedaban bajo el pasto: la altura se corta en -1.2 m y va con la inclinacion de la cabeza.
+pies_antes | cuerpo 0 12 0.35 -0.70 | w52=0
+pies_contacto | cuerpo 0 12 0.35 -0.70 | w52=1, x52=1, x526=2.25, z539=1
+pies_lado_antes | cuerpo 90 12 0.35 -0.70 | w52=0
+pies_lado_contacto | cuerpo 90 12 0.35 -0.70 | w52=1, x52=1, x526=2.25, z539=1
+tronco_antes | cuerpo 0 5 0.45 0.15 | w52=0
+tronco_contacto | cuerpo 0 5 0.45 0.15 | w52=1, x52=1, x526=2.25, z539=1

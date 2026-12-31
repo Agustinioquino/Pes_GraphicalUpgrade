@@ -1,0 +1,33 @@
+# (25/12) PIEL, LOS 9 PUNTOS que marque en las fotos del 24/12 (/mnt/project-files/piel/piel_marcada_20261225.jpg). Agustin: "los 9 grupos en una
+# vista previa cambiado; cambia tu forma de generar vistas previas por una mejor". La forma mejor: fotos DEL JUEGO con la opcion cambiada, misma
+# camara, y hojas con zoom (no retoques sobre una foto). No instala nada: son opciones que ya estan en el menu. Nada se guarda.
+# Partido DE DIA CON SOL, repeticion en PAUSA, menu cerrado. Una pasada por jugador:
+#   control.py fotos piel_nueve_puntos_20261225.txt <carpeta> --jugador Messi      (despues --jugador Petkov)
+#   piel_veredicto.py <carpeta> --base juego_mod      (arma el zoom de cada foto contra la base: los 3 lugares donde mas cambia)
+cuadros | 60
+siempre | cara 20 0 0.16 0 |
+juego_mod | |
+juego_original | | bypass=1
+# 1 poros como grano de lija en la frente
+p1_sin_micro_poros | | w94=0
+p1_micro_poros_la_mitad | | x94=0.35
+p1_relieve_fino_fuera_de_la_luz_x2 | | x622=2, y622=3
+# 2 arrugas como rayas pintadas
+p2_arrugas_sin_oscurecer | | y13=0
+p2_arrugas_relieve_la_mitad | | z365=0.7
+p2_sin_micro_sombras | | y88=0
+# 3 manchas rosadas y violetas al borde de la sombra
+p3_sin_las_tres_sangres | | x654=-1, z62=0, x12=0
+p3_sin_cavidades | | y68=0
+# 4 relieve de la barba como bultos
+p4_sin_pelos_sobre_la_barba | | w611=0
+p4_pelos_la_mitad | | x611=0.5
+# 5 oreja lisa, 6 triangulo de sombra bajo el lobulo (malla: aca solo se ve quien lo dibuja)
+p5_sin_teselacion | | x357=0
+p6_sin_sombra_por_personaje | | x559=0
+# 7 linea rojiza bajo la mandibula (borde de la sombra)
+p7_sin_sss | | w95=0
+p7_sss_angosto | | x95=1
+# 8 y 9 (piel lisa y barba como mancha de Petkov) no tienen opcion: es la textura de esa cara. La base de Petkov sirve para medir cuanto detalle falta.
+# todo junto, lo que yo probaria primero
+todo_junto | | x94=0.35, x622=2, y622=3, y13=0, z365=0.7, x654=-1, z62=0, x12=0, x611=0.5, x95=1

@@ -68,6 +68,8 @@ jobs:
           $exeM = (Resolve-Path aparte/menu/PES21Menu.exe).Path
           $env:PES21MENU_PRUEBA_MIRAR = '1'   # sigue aunque el sello no sea el del juego: prueba el bucle de lectura (tiene que durar los 3 s y no decir que el juego se cerro)
           $mi = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ping -n 6 127.0.0.1 >nul & `"$exeM`" --mirar 3" -PassThru
+          # --mirartodo: el juego falso arma un bloque de edicion y cambia un dato conocido cada 0,7 s
+          $mt = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ping -n 6 127.0.0.1 >nul & `"$exeM`" --mirartodo 14" -PassThru
           $env:PES21MENU_PRUEBA_MIRAR = $null
           & aparte/juego/PES2021.exe - 2>&1 | Tee-Object -FilePath prueba-aparte.txt
           $fin = $m.WaitForExit(10000)
@@ -76,6 +78,9 @@ jobs:
           $finM = $mi.WaitForExit(15000); if (-not $finM) { Stop-Process -Id $mi.Id -Force }
           "--- mirar_editar.txt (termino solo: $finM) ---" | Add-Content prueba-aparte.txt
           if (Test-Path aparte/menu/mirar_editar.txt) { Get-Content aparte/menu/mirar_editar.txt -Encoding UTF8 | Add-Content prueba-aparte.txt } else { "NO se escribio mirar_editar.txt" | Add-Content prueba-aparte.txt }
+          $finT = $mt.WaitForExit(15000); if (-not $finT) { Stop-Process -Id $mt.Id -Force }
+          "--- mirar_todo.txt (termino solo: $finT) ---" | Add-Content prueba-aparte.txt
+          if (Test-Path aparte/menu/mirar_todo.txt) { Get-Content aparte/menu/mirar_todo.txt -Encoding UTF8 | Add-Content prueba-aparte.txt } else { "NO se escribio mirar_todo.txt" | Add-Content prueba-aparte.txt }
           "--- PES21Menu.log ---" | Add-Content prueba-aparte.txt
           if (Test-Path aparte/menu/PES21Menu.log) { Get-Content aparte/menu/PES21Menu.log | Add-Content prueba-aparte.txt }
           Get-Content prueba-aparte.txt

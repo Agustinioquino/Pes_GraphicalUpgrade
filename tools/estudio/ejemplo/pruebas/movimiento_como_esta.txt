@@ -1,0 +1,16 @@
+; Como se porta HOY el mod en movimiento, sin cambiar nada. Va con una escena en pausa (pausa = si).
+; Con la repeticion frenada mueve UNA cosa por vez, saca fotos y mide:
+;   parpadeo  con todo quieto, cuanto cambia la imagen de un cuadro a otro
+;   giro      gira la camara unos grados y vuelve: si la imagen tarda en acomodarse o no vuelve igual
+;   zoom      acerca la camara y vuelve
+;   tiempo    avanza la repeticion unos cuadros y vuelve EXACTO al mismo momento (negativo = para atras)
+;   corte     salta la camara 120 grados y vuelve: lo que se ve en el primer cuadro despues del corte
+; "todo" = las cinco. Las fotos de cada paso quedan en la carpeta mov de los resultados.
+cuadros | 40
+movimiento | todo | giro=8, zoom=1.3, tiempo=15
+como_esta | |
+; Para probar un cambio en movimiento se agrega como en cualquier lista, y el Estudio dice si EMPEORA contra "como esta":
+;sombra_propia_nueva | | w806=2
+; La imagen original del juego y un shader del mod apagado (solo si el juego va a mas de fps_minimo cuadros por segundo):
+;juego_sin_mod | | bypass=1
+;sin_pasto_3d  | | sin_shader=18afff0f79d9aaa5

@@ -99,8 +99,12 @@ float3 PESBokehFar(float2 uv, float2 pos, float4 c0, float maxPx, float boost, f
   if (R0 < (pesOldSeam ? 0.6 : 0.3)) return c0.xyz;
   const float pesInK = pesOldSeam ? 1.0 : smoothstep(0.3, 1.5, R0), pesHalf = pesOldSeam ? 0.5 : 0.5 * saturate(R0 / 1.5);
   float2 px = g_psSystem.m_renderBuffer.zw;
-  int n = (int)clamp(ceil(R0 * R0 * 0.5), 12.0, 128.0);
-  float rot = 6.2831853 * frac(52.9829189 * frac(dot(pos, float2(0.06711056, 0.00583715))));   // ruido de gradiente intercalado
+  // (26/12 tc7k1c, captura de Agustin: el publico desenfocado con puntitos y rayitas, como papel picado) la espiral giraba distinto en cada pixel con
+  // solo 12 muestras: cada pixel promediaba otros puntos y quedaba grano. Ahora la misma espiral en todos (es un filtro fijo: no puede dar grano ni
+  // titilar) y una muestra por px2 de radio, que con la lectura de 2x2 cubre el disco entero. w889 = 1: como antes (para comparar)
+  const bool pesOldGr = pesOldSeam;
+  int n = pesOldGr ? (int)clamp(ceil(R0 * R0 * 0.5), 12.0, 128.0) : (int)clamp(ceil(R0 * R0), 24.0, 160.0);
+  float rot = pesOldGr ? 6.2831853 * frac(52.9829189 * frac(dot(pos, float2(0.06711056, 0.00583715)))) : 0.0;   // antes: ruido de gradiente intercalado
   float3 col0 = min(c0.xyz, 64.0);
   float w0 = 1.0 / (1.0 + 0.25 * dot(col0, float3(0.2126, 0.7152, 0.0722)));
   float3 acc = col0 * w0; float wsum = w0;
@@ -147,7 +151,7 @@ void main(
   r1.w = r2.x * r1.w;
   r2.x = log2(r1.w);
   float4 DFc = IniParams.Load(int2(41,0));
-  if (DFc.w > 0.5) {
+  if (DFc.w > 0.5 || IniParams.Load(int2(137,0)).x > 0.5) {   // (26/12) la capa de adelante sin bloques tambien con el Bokeh real
     r2.yzw = PESBicubic(inImageFar, r0.zw, g_psObject.m_localParam[2].xy).xyz;
     r0.xyzw = PESBicubic(inImageNear, r0.xy, g_psObject.m_localParam[2].zw);
   } else {
@@ -165,7 +169,8 @@ void main(
     float4 LN = IniParams.Load(int2(632,0));
     uint dW = 0, dH = 0; PesDofDepth.GetDimensions(dW, dH);
     if (BK.w < 0.5 && LN.w > 0.5 && LN.x > 0.0 && dW > 0 && abs(pS_projParam.y) > 1e-5 && abs(pS_projParam.z) > 1e-7) {
-      const float rInf = LN.x / (4.0 * abs(pS_projParam.y)) * hPx;   // radio en px de lo infinitamente lejano
+      const float kL = IniParams.Load(int2(41,0)).z;   // (26/12) z41 cuanto abre la lente contra la del juego (0 = 1 = la misma)
+      const float rInf = LN.x / (4.0 * abs(pS_projParam.y)) * hPx * (kL > 0.0 ? clamp(kL, 0.25, 4.0) : 1.0);   // radio en px de lo infinitamente lejano
       const float d = PesDofDepth.SampleLevel(g_samplerPoint_Clamp_s, uvF, 0).x;
       const float z = d > 1e-7 ? abs(pS_projParam.z / (d - pS_projParam.w)) : 1e5;   // cielo = infinito
       const float rz = z > LN.y ? rInf * (z - LN.y) / z : 0.0;   // solo detras del enfoque (lo de adelante lo hace la capa cercana del juego)

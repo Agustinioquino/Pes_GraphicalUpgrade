@@ -1,4 +1,4 @@
-ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (24/12/2026)
+ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (31/12/2026)
 =====================================================================================
 
 QUE ES
@@ -17,11 +17,14 @@ TRES PIEZAS
 3. El programa (esta carpeta): escenas\, caminos\, pruebas\ son textos que se pueden abrir y cambiar.
 
 QUE CAMBIA EN LA PC AL INSTALARLO (nada de esto esta instalado todavia)
-- d3d11.dll: la viva (tc7k1c 299c248e) + la parte del Estudio. Nada mas.
-- Dream Patch Sider\modules\Estudio.lua y un renglon lua.module = "Estudio.lua" PRIMERO en la lista
-  de sider.ini (con el juego cerrado).
-- Una carpeta B:\VisualPes21\estudio con el programa. Se arma ahi con compilar.bat (usa el
-  compilador que ya trae Windows; no instala nada).
+- d3d11.dll: la del mod + la parte del Estudio (src/estudio.cpp y unas lineas en panel, keyblock y
+  rastro). Sin filas nuevas, sin shaders. La instala el hilo de siempre, con el juego cerrado.
+- Lo demas lo hace UN paso, con el juego y Sider cerrados:
+      powershell -ExecutionPolicy Bypass -File instalar.ps1 -Sider "X:\...\Dream Patch Sider"
+  Arma Estudio.exe y EstudioCmd.exe en esta carpeta (compilador que ya trae Windows), copia
+  sider\Estudio.lua a modules, pone lua.module = "Estudio.lua" PRIMERO en sider.ini (deja una copia
+  del anterior al lado), copia los ejemplos que falten y muestra que quedo puesto y que falta.
+  Con -Probar dice lo que haria sin tocar nada. Con -Deshacer saca lo de Sider.
 No se copia ni se cambia ningun archivo del juego. Los modos online no se tocan: ahi el Estudio no
 aprieta, no anota y no carga nada.
 
@@ -30,10 +33,44 @@ COMO SE USA (ventana)
 - "Probar esta lista aca": corre pruebas\LISTA.txt donde este el juego y abre la pagina con el
   antes / despues (mantener apretada la foto de la derecha muestra el antes en el mismo lugar).
 - "Ensenarle un camino nuevo": boton 1, ir con el mando hasta la escena, boton 2. Queda guardado.
+- "Revisar que esta puesto y que falta": lo mismo que EstudioCmd revisar.
 - PARAR corta lo que este haciendo y devuelve los valores.
 
+PRUEBAS EN MOVIMIENTO (31/12)
+Una lista puede llevar el renglon   movimiento | todo | giro=8, zoom=1.3, tiempo=15
+(o solo algunas: parpadeo giro zoom tiempo corte). Hace falta una escena con pausa = si.
+Con la repeticion frenada, para "como esta" y para cada prueba mueve UNA cosa por vez y mide:
+  parpadeo  con todo quieto, cuanto cambia la imagen de un cuadro a otro
+  giro      gira la camara y vuelve: cuanto tarda la imagen en acomodarse y si vuelve igual
+  zoom      acerca la camara y vuelve
+  tiempo    avanza (o retrocede) la repeticion unos cuadros y vuelve EXACTO al mismo momento
+  corte     salta la camara 120 grados y vuelve: el primer cuadro despues del corte
+Cada prueba se compara con "como esta": si alguna medida sale bastante peor dice EMPEORA y guarda
+las fotos de ese paso en la carpeta mov. Si "como esta" ya queda distinto al volver, lo avisa
+(algo de la imagen depende de lo que paso antes).
+El tiempo lo mueve la DLL con el mismo control de la repeticion del juego (/api/tiempo): solo en
+pausa, dentro de una prueba, hasta 120 cuadros por pedido, y al final vuelve al momento de partida.
+
+CAMARAS DE UNA LISTA
+  cara giro altura medio_alto subir [jugador]     camara libre pegada a la cara
+  cuerpo giro altura medio_alto subir [jugador]   igual, al medio del cuerpo (pies, manos)
+  libre x y z giro altura                         camara libre en un punto de la cancha
+  baja giro distancia [jugador]                   la camara Baja REAL de la repeticion (3 a 7.5 m)
+  alta giro lente [jugador]                       la camara Alta REAL de la repeticion (40 a 600 mm)
+  (nada)                                          la que tenga el juego
+Al terminar, la camara de la repeticion vuelve a la que estaba (modo, jugador, giro y distancia).
+OJO: en pausa la camara real (baja / alta) no mueve la imagen al girar o acercar; para esas dos
+medidas usar cara o cuerpo. El Estudio lo nota solo y descarta la medida.
+
+IMAGEN ORIGINAL Y SHADERS APAGADOS
+En los valores de una prueba:  bypass=1  (la imagen del juego sin el mod)  y
+sin_shader=NUMERO de 16 letras  (apaga ese shader del mod y vuelve el del juego).
+Cuidado de la placa (regla del 30/12): si el juego va a menos de fps_minimo cuadros por segundo
+(estudio.ini, 15 si no se pone) esas pruebas se SALTEAN; nunca se alterna con la placa al tope, se
+cambia una cosa por vez y se espera medio segundo antes y despues.
+
 COMO SE USA (ordenes, asi lo usa Claude)
-  EstudioCmd estado | escena NOMBRE | probar LISTA [ESCENA] | foto | pantalla
+  EstudioCmd estado | revisar | escena NOMBRE | probar LISTA [ESCENA] | foto | pantalla
   EstudioCmd cargar estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
   EstudioCmd cargar "archivo=edit_idle_loop.gani > B:\pruebas\mia.gani"
   EstudioCmd anotado | soltar | apretar A ABAJO A | grabar | guardar NOMBRE | ir CAMINO
@@ -58,6 +95,9 @@ LO QUE TODAVIA NO SE SABE (se ve en la primera sesion con el juego, la maneja Cl
 5. Mientras hay un pedido con estadio o condiciones, los modulos de Sider que siguen no reciben ese
    aviso (por eso el pedido vence solo). El mod igual anota bien el partido (probado con su modulo).
 6. Los caminos de menus hay que grabarlos una vez (el programa los graba mirando el mando).
+7. El control del tiempo sale de leer el exe (la funcion que mueve la repeticion suma la velocidad
+   que le da el control). Falta verlo en el juego: si no llega al momento pedido en 8 segundos lo
+   suelta y el Estudio lo dice y sigue sin esa medida.
 
 PROBADO SIN EL JUEGO
 prueba\prueba.py (programa entero contra un juego de mentira) y prueba\prueba_lua.py (el modulo de

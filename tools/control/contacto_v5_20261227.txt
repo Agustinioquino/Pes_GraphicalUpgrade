@@ -1,0 +1,6 @@
+# Contacto v5 corregido (160 / 320 px, botines y pelota). Camara de Agustin, quieta.
+cuadros | 60
+antes | camara |
+contacto | camara | w52=1, x52=1, x526=2.25, z539=1
+quien_tapa | camara | w52=1, x52=1, x526=4
+antes_otra_vez | camara |

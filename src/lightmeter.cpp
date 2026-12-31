@@ -33,9 +33,11 @@ static const int kRing = 3;
 static ID3D11Buffer* s_stage[kRing] = {}; static std::atomic<int> s_stageFrame[kRing]; static std::atomic<int> s_ringW{0};
 static std::atomic<int> s_frame{0}; static std::atomic<int> s_lastRun{-100};
 static std::mutex s_srvMx; static std::map<ID3D11Resource*, ID3D11ShaderResourceView*> s_colorSRV;
-struct MeterRes { float n[6] = {}, lum[6] = {}, r[6] = {}, g[6] = {}, b[6] = {}; float tn = 0, ta[3] = {}, tl = 0, skNdl = 0; bool valid = false; };   // (21/10) cancha: muestras, albedo, fraccion al sol
+struct MeterRes { float n[6] = {}, lum[6] = {}, r[6] = {}, g[6] = {}, b[6] = {}; float tn = 0, ta[3] = {}, tl = 0, skNdl = 0, en = 0, ea[3] = {}; bool valid = false; };   // (21/10) cancha: muestras, albedo, fraccion al sol
 // (21/10) rebote del pasto: albedo promedio del pasto al sol y fraccion del pasto visible al sol, suavizados -> 158
 static float s_turf[3] = {}, s_turfLit = 0.0f; static bool s_turfOk = false, s_turfSnap = true; static int s_turfMatch = -1; static double s_turfT = 0, s_turfSince = 0;
+// (26/12 tc7k1c) color propio de las tribunas y la gente (fila 906 z), promedio de todo lo visto en el partido -> 907
+static float s_stand[3] = {}; static double s_standN = 0; static int s_standMatch = -1; static bool s_standLog = false;
 static MeterRes s_res;                       // ultima lectura (promedios)
 static UINT s_mW = 0, s_mH = 0; static double s_resT = -100.0;   // (13/12 tc7k1c) tamano medido y hora de la ultima lectura (exposicion estable, filmtone.cpp)
 static float s_gain = 1.0f, s_target = 0.0f, s_ratio[3] = {}, s_tintSh = 0.0f, s_tintLit = 0.0f;
@@ -216,7 +218,7 @@ static float SkinTargetRatio(float elevDeg, float turfAlb) {
 void LightMeterPresent() {
     float* p125 = g_cfg.live[125];
     s_frame++;
-    if (!MeterOn()) { g_meterHook = false; s_gain += (1.0f - s_gain) * 0.05f; p125[0] = s_gain; g_cfg.live[128][0] = 1.0f; for (int c = 0; c < 4; c++) g_cfg.live[158][c] = 0.0f;
+    if (!MeterOn()) { g_meterHook = false; s_gain += (1.0f - s_gain) * 0.05f; p125[0] = s_gain; g_cfg.live[128][0] = 1.0f; for (int c = 0; c < 4; c++) g_cfg.live[158][c] = g_cfg.live[907][c] = 0.0f;
         s_skGain += (1.0f - s_skGain) * 0.05f; g_cfg.live[623][0] = s_skGain; return; }
     if (!g_dev.imm) return;
     // lectura: el staging mas viejo ya listo
@@ -230,6 +232,13 @@ void LightMeterPresent() {
             r.tn = (float)u[30];
             if (r.tn > 0) { for (int c = 0; c < 3; c++) r.ta[c] = u[31 + c] / 1024.0f / r.tn; r.tl = u[34] / 1024.0f / r.tn; }
             if (r.n[2] > 0) r.skNdl = u[35] / 1024.0f / r.n[2];   // (12/12) N.L medio de la piel al sol
+            r.en = (float)u[36]; if (r.en > 0) for (int c = 0; c < 3; c++) r.ea[c] = u[37 + c] / 1024.0f / r.en;
+            if (g_matchGen.load() != s_standMatch) { s_standMatch = g_matchGen.load(); s_standN = 0; s_standLog = false; }
+            if (r.en > 400) {   // promedio acumulado: cada medida pesa menos, asi el rebote no cambia cuando la camara muestra otra tribuna
+                s_standN = (std::min)(s_standN + 1.0, 600.0); const float a = (float)(1.0 / s_standN);
+                for (int c = 0; c < 3; c++) s_stand[c] += (r.ea[c] - s_stand[c]) * a;
+                if (s_standN >= 60.0 && !s_standLog) { s_standLog = true; Log("medidor de luz: color de las tribunas %.3f %.3f %.3f (60 medidas, %.0f puntos en la ultima)", s_stand[0], s_stand[1], s_stand[2], r.en); }
+            }
             r.valid = true; s_res = r; s_resT = Now();
             { // (21/10) rebote del pasto: promedio de miles de puntos de la cancha (hasta 150 m), suavizado en el tiempo.
               // (23/10) el verde del pasto no cambia en el partido: los primeros 10 s se ajusta rapido (~2 s) y despues casi
@@ -323,6 +332,8 @@ void LightMeterPresent() {
     p125[0] = 1.0f + (s_gain - 1.0f) * k;
     p125[1] = s_ratio[0]; p125[2] = s_target; p125[3] = s_tintSh;
     { float* p623 = g_cfg.live[623]; p623[0] = 1.0f + (s_skGain - 1.0f) * k; p623[1] = s_skRatio; p623[2] = s_skTarget; p623[3] = s_skNdl; }   // (12/12) piel
+    { float* t907 = g_cfg.live[907]; const bool ok = g_cfg.live[906][2] > 0.0f && s_standN > 0 && s_standMatch == g_matchGen.load();   // entra de a poco en las primeras 60 medidas
+      for (int c = 0; c < 3; c++) t907[c] = ok ? s_stand[c] : 0.0f; t907[3] = ok ? (float)(std::min)(s_standN / 60.0, 1.0) : 0.0f; }
     { float* t158 = g_cfg.live[158];
       if (s_turfOk) { t158[0] = s_turf[0]; t158[1] = s_turf[1]; t158[2] = s_turf[2]; t158[3] = s_turfLit; } else for (int c = 0; c < 4; c++) t158[c] = 0.0f; }
     // exposicion estable entre camaras (129: x on, y fuerza, z segundos de memoria): el motor cambia la exposicion en cada

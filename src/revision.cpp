@@ -25,6 +25,15 @@
 
 namespace fx {
 
+// la usa tambien tiron.cpp: fuera del namespace sin nombre
+bool VramNow(double& useMB, double& budMB) {
+    static IDXGIAdapter3* a3 = nullptr; static bool tried = false;
+    if (!tried && g_dev.dev) { tried = true; IDXGIDevice* dd = nullptr; IDXGIAdapter* ad = nullptr;
+        if (SUCCEEDED(g_dev.dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dd)) && dd) { if (SUCCEEDED(dd->GetAdapter(&ad)) && ad) { ad->QueryInterface(__uuidof(IDXGIAdapter3), (void**)&a3); ad->Release(); } dd->Release(); } }
+    DXGI_QUERY_VIDEO_MEMORY_INFO q = {}; if (!a3 || FAILED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &q)) || !q.Budget) return false;
+    useMB = q.CurrentUsage / 1048576.0; budMB = q.Budget / 1048576.0; return true;
+}
+
 namespace {
 // ---------------------------------------------------------------- 1) revision
 struct Snap { unsigned c[kDcN] = {}; RtStatus rt; unsigned hair = 0, hairSim = 0; unsigned long long geoD = 0, geoP = 0; unsigned simOut = 0; int simSt = 0; float simH = 0; int grass = 0; double t = 0; int frames = 0; };
@@ -34,14 +43,6 @@ std::map<std::string, int> s_badRun; std::set<std::string> s_badNow; int s_logLi
 std::atomic<int> s_nBad{0};
 
 std::string F(const char* fmt, ...) { char b[640]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap); return b; }
-
-bool VramNow(double& useMB, double& budMB) {
-    static IDXGIAdapter3* a3 = nullptr; static bool tried = false;
-    if (!tried && g_dev.dev) { tried = true; IDXGIDevice* dd = nullptr; IDXGIAdapter* ad = nullptr;
-        if (SUCCEEDED(g_dev.dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dd)) && dd) { if (SUCCEEDED(dd->GetAdapter(&ad)) && ad) { ad->QueryInterface(__uuidof(IDXGIAdapter3), (void**)&a3); ad->Release(); } dd->Release(); } }
-    DXGI_QUERY_VIDEO_MEMORY_INFO q = {}; if (!a3 || FAILED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &q)) || !q.Budget) return false;
-    useMB = q.CurrentUsage / 1048576.0; budMB = q.Budget / 1048576.0; return true;
-}
 
 struct Raw { std::string key; int level; std::string text; };   // level 2 = prendido y no corre (hay que confirmarlo en 3 ventanas)
 

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -12,7 +13,9 @@ using System.Threading;
 static class Obra   // lo que se esta haciendo: para contarlo y para poder pararlo
 {
     public static Action<string> Decir = Console.WriteLine; public static volatile bool Parar;
-    public static void Seguir() { if (Parar) throw new Aviso("Parado."); }
+    static volatile int limpiando;   // mientras se devuelve lo tocado, PARAR no corta: primero se termina de devolver
+    public static void Seguir() { if (Parar && limpiando == 0) throw new Aviso("Parado."); }
+    public static void Limpiar(Action a) { limpiando++; try { a(); } finally { limpiando--; } }   // un solo hilo trabaja por vez
     public static void Dormir(int ms) { for (int t = 0; t < ms; t += 50) { Seguir(); Thread.Sleep(Math.Min(50, ms - t)); } }
 }
 
@@ -133,11 +136,14 @@ class Juego
             catch (IOException) { if (i >= 40) throw new Aviso("No pude escribir " + ruta + " (otro programa lo tiene abierto)."); Thread.Sleep(50); }   // Sider lo esta leyendo justo ahora: se reintenta
         }
     }
-    bool Online() { return P.Vive() && P.Pantalla().Online; }
+    // En un modo online, o si el mod no puede saber en que modo esta el juego (otro exe), no se carga nada
+    bool Online() { if (!P.Vive()) return false; var p = P.Pantalla(); return p.Online || p.Modo < 0; }
+    // para las listas de pruebas: con una DLL sin la parte del Estudio no se puede saber, y se sigue como siempre lo hizo el control remoto
+    public void NoOnline() { if (P.Hay("/api/pantalla") && P.Pantalla().Online) throw new Aviso("El juego esta en un modo online: no toco nada."); }
     readonly object candado = new object();   // el pedido lo escriben el trabajo en curso y el reloj de la ventana: de a uno
     public void Cargar(Pedido p)
     {
-        string r = RutaPedido; if (Online()) throw new Aviso("El juego esta en un modo online: no se carga nada.");
+        string r = RutaPedido; if (Online()) throw new Aviso("El juego esta en un modo online (o el mod no puede saber en que modo esta): no se carga nada.");
         lock (candado)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(r)); logDesde = Largo(RegistroSider);
@@ -162,7 +168,7 @@ class Juego
             online = Online();
             if (!online) { l[0] = "vence = " + (Hora() + 90); Escribir(r, string.Join("\r\n", l) + "\r\n"); }
         }
-        if (online) { Soltar(); Obra.Decir("El juego entro a un modo online: solte el pedido."); }
+        if (online) { Soltar(); Obra.Decir("El juego entro a un modo online (o ya no se sabe el modo): solte el pedido."); }
     }
     static long Largo(string f) { return File.Exists(f) ? new FileInfo(f).Length : 0; }
     public List<string> Anotado()   // lo que anoto Estudio.lua en sider.log desde el ultimo pedido
@@ -188,6 +194,57 @@ class Juego
             Obra.Decir((si ? "El juego cargo tu archivo: " : "OJO, el juego NO pidio este archivo en esta escena: ") + adentro);
         }
         if (p.Datos.Varios("carpeta").Any()) Obra.Decir("Archivos entregados desde tus carpetas y pedidos: " + dados.Count);
+    }
+
+    // ---------------------------------------------------------------- que esta puesto y que falta, pieza por pieza
+    // cuidado de la placa: por debajo de esto no se alterna la imagen original ni se apaga un shader. Mal escrito = 15; nunca menos de 5
+    public double FpsMinimo()
+    {
+        double v; if (!double.TryParse(Cfg.Uno("fps_minimo", "15").Replace(',', '.'), NumberStyles.Float, Mod.Inv, out v) || double.IsNaN(v) || double.IsInfinity(v)) v = 15;
+        return Math.Max(5, v);
+    }
+    public bool PruebaAbierta() { try { return P.Vive() && Mod.Num(P.Datos(), "prueba") != 0; } catch (WebException) { return false; } }
+    public List<string> Revisar()
+    {
+        var o = new List<string>(); Action<bool, string, string> p = (ok, si, no) => o.Add(ok ? "bien   " + si : "FALTA  " + no);
+        p(File.Exists(Path.Combine(Dir, "estudio.ini")), "estudio.ini", "estudio.ini al lado del programa (copiar el de ejemplo)");
+        bool hayS = sider != "" && Directory.Exists(sider);
+        p(hayS, "carpeta de Sider: " + sider, sider == "" ? "en estudio.ini, la carpeta de Sider (sider = ...): sin eso no se le puede pedir al juego que cargue cosas" : "la carpeta de Sider de estudio.ini no existe: " + sider);
+        if (hayS)
+        {
+            p(File.Exists(Path.Combine(Path.Combine(sider, "modules"), "Estudio.lua")), "modules\\Estudio.lua", "copiar Estudio.lua a la carpeta modules de Sider");
+            string ini = Path.Combine(sider, "sider.ini");
+            if (File.Exists(ini))
+            {
+                var mods = File.ReadAllLines(ini, Encoding.GetEncoding(1252)).Select(x => x.Trim()).Where(x => x.StartsWith("lua.module", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(x.IndexOf('=') + 1).Trim().Trim('"')).ToList();
+                int i = mods.FindIndex(x => x.Equals("Estudio.lua", StringComparison.OrdinalIgnoreCase));
+                p(i == 0, "sider.ini: Estudio.lua es el primer modulo", i < 0 ? "en sider.ini, el renglon lua.module = \"Estudio.lua\" (primero de la lista, con el juego cerrado)" : "en sider.ini Estudio.lua esta, pero no es el PRIMER lua.module: tiene que ir antes que los demas");
+            }
+            else p(false, "", "no encuentro sider.ini en " + sider);
+        }
+        foreach (var a in Cfg.Varios("abrir")) p(File.Exists(a), "para abrir el juego: " + a, "estudio.ini, abrir: no existe " + a);
+        if (!Cfg.Varios("abrir").Any()) o.Add("aviso  estudio.ini no dice como abrir el juego (abrir = ...): el Estudio espera a que este abierto");
+        o.Add("       escenas: " + Lista("escenas").Length + ", caminos: " + Lista("caminos").Length + ", listas de pruebas: " + Lista("pruebas").Length);
+        if (!P.Vive()) { o.Add(Corre() ? "aviso  el juego esta abierto pero el mod no contesta (todavia carga, o el panel esta apagado)" : "aviso  el juego esta cerrado: lo que sigue se revisa con el juego abierto"); return o; }
+        bool est = P.Hay("/api/pantalla");
+        p(est, "el mod trae la parte del Estudio (pantalla, mando, pausa)", "la DLL nueva del mod: la instalada no trae la parte del Estudio. Las fotos y las listas andan igual; llevar el juego solo y la pausa, no");
+        if (est)
+        {
+            var q = P.Pantalla();
+            p(q.Gancho, "nombre de la pantalla: " + q, "el mod no pudo engancharse al juego para leer la pantalla (otro exe, o motor = 0 en el ini)");
+            p(P.Hay("/api/tiempo"), "control del tiempo de la repeticion (avanzar y retroceder exacto)", "la DLL instalada no trae el control del tiempo: las pruebas de avanzar / retroceder se saltean");
+            if (q.Online) o.Add("aviso  el juego esta en un modo online: el Estudio no toca nada");
+        }
+        p(P.Hay("/api/repcam"), "camara real de la repeticion (baja / alta)", "la DLL instalada no trae la camara real de la repeticion");
+        Dictionary<string, string> d;
+        try { d = P.Datos(); } catch (WebException) { o.Add("aviso  el juego no esta dibujando (minimizado o cargando): lo que sigue no se pudo mirar"); return o; }
+        int t = Temperatura();
+        o.Add("       escena: " + Mod.Txt(d, "escena") + ", placa " + Mod.Txt(d, "vram_mb") + " de " + Mod.Txt(d, "vram_tope_mb") + " MB" + (t > 0 ? ", " + t + " grados" : "") + ", shaders fallidos " + Mod.Txt(d, "shaders_fallidos"));
+        var d2 = P.Datos(); Thread.Sleep(700); var d3 = P.Datos(); double f = (Mod.Num(d3, "cuadro") - Mod.Num(d2, "cuadro")) / Math.Max(1e-3, Mod.Num(d3, "hora") - Mod.Num(d2, "hora"));
+        double min = FpsMinimo();
+        o.Add((f >= min ? "bien   " : "aviso  ") + f.ToString("0", Mod.Inv) + " cuadros por segundo" + (f >= min ? "" : ": la placa esta al tope en esta toma. Las pruebas con bypass o sin_shader se saltean (menos de " + min.ToString("0", Mod.Inv) + ")"));
+        if (Mod.Num(P.Json("/api/ping"), "bypass") != 0) o.Add("aviso  el mod esta mostrando la imagen original (bypass)");
+        return o;
     }
 
     // ---------------------------------------------------------------- abrir y cuidar

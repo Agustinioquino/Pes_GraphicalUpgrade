@@ -97,6 +97,11 @@ static ID3D11Buffer* ConstCB(float x, float y = 1.0f) {
 // pixel de la cabeza mas cercana (0.45 o menos: todos; de ahi para lejos, la parte justa hasta 1 de cada 8) no se dibujan las tandas que
 // sobran en ninguna pasada, y pes_hairpx.hlsli ensancha las que quedan (b12.y = parte de los pelos): la tanda del limite entra o sale de a
 // poco, sin salto. En un corte de camara van todos hasta tener la medida nueva. x802 = 3: siempre todos (para comparar).
+// (24/12 q6o44g, Agustin: "la distancia de renderizado deberiamos optimizar") Esto estaba atado a la pasada propia: con x802 = 0 (lo que se usa) iban TODAS
+// las hebras a cualquier distancia, en la imagen y en cada sombra. Ahora es aparte, fila 900: x 0 = menos hebras de lejos, 1 = siempre todas; y = milimetros
+// por pixel hasta donde van todas (0 = 0.45)
+static std::atomic<bool> s_lodOk{false};
+bool HairLodOn() { return g_cfg.live[900][0] < 0.5f || HairOwnOn(); }
 static constexpr int kLodN = 57;                                     // parte = (8 + i) / 64
 static ID3D11Buffer* s_lodCB[2][kLodN] = {};                         // [marca de la pasada propia][parte]
 static std::atomic<int> s_lodI{kLodN - 1}; static int s_lodHold = 0, s_lodCut = 0; static std::atomic<int> s_lodCutSeen{0};
@@ -110,24 +115,31 @@ int HairLodTanda(UINT cnt) { const UINT t = cnt / 3; if (cnt % 3 || t < 256) ret
 static bool LodOut(int t, float f) { return t == 1 ? f <= 0.125f : t == 2 ? f <= 0.25f : t == 3 ? f <= 0.5f : t == 4 ? f < 0.5f : false; }
 // dibujo del pelo en el G-buffer: true = esta tanda no va en este cuadro
 bool HairLodSkip(ID3D11DeviceContext* c, UINT cnt, UINT start) {
-    const int t = HairLodTanda(cnt); if (t < 0 || !HairOwnOn() || !s_psOk.load() || !HairStrandIsModel(c, cnt)) return false;
+    const int t = HairLodTanda(cnt); if (t < 0 || !HairLodOn() || !s_lodOk.load() || !HairStrandIsModel(c, cnt)) return false;
     HeadStrandNote(c, cnt, start);
     if (!LodOut(t, (8 + LodIdx()) / 64.0f)) return false;
     s_lodSkip.fetch_add(1, std::memory_order_relaxed); return true;
 }
 // sombras del juego y su repeticion: ahi la cinta no se ensancha, asi que va el doble de pelos que en la imagen
 bool HairLodSkipShadow(ID3D11DeviceContext* c, UINT cnt, UINT start) {
-    const int t = HairLodTanda(cnt); if (t < 1 || !HairOwnOn() || !s_psOk.load()) return false;
+    const int t = HairLodTanda(cnt); if (t < 1 || !HairLodOn() || !s_lodOk.load()) return false;
     const float f = (std::min)(1.0f, (8 + LodIdx()) / 32.0f); if (!LodOut(t, f)) return false;
     return HeadStrandKnown(c, cnt, start);
 }
 ID3D11Buffer* HairOwnFlagCB(bool own) { ID3D11Buffer* b = s_lodCB[own ? 1 : 0][LodIdx()]; return b ? b : (own ? s_flagCB : s_zeroCB); }
 static void LodPresent() {
+    if (!s_lodOk.load() && g_dev.dev && HairLodOn()) {               // las dos marcas en cero y una por parte: 1 KB en total
+        if (!s_flagCB) s_flagCB = ConstCB(1.0f);
+        if (!s_zeroCB) s_zeroCB = ConstCB(0.0f, 0.0f);
+        bool ok = s_flagCB && s_zeroCB; for (int k = 0; k < 2; k++) for (int i = 0; i < kLodN; i++) { if (!s_lodCB[k][i]) s_lodCB[k][i] = ConstCB((float)k, (8 + i) / 64.0f); ok = ok && s_lodCB[k][i]; }
+        s_lodOk.store(ok); static bool lg = false; if (!lg) { lg = true; Log("pelo con hebras: menos hebras de lejos (900) %s", ok ? "listo" : "FALLO (van todas)"); }
+    }
     if (CamCutSince(s_lodCut)) s_lodHold = 8;
     s_lodCutSeen.store(s_lodCut);
     const float mm = HeadStrandMmPx();                               // -1 = no se sabe
     int want = kLodN - 1;
-    if (mm > 0.0f && s_lodHold <= 0 && g_cfg.live[802][0] < 2.5f) want = std::clamp((int)std::ceil(64.0f * 0.45f / mm) - 8, 0, kLodN - 1);
+    const float all = g_cfg.live[900][1] > 0.0f ? std::clamp(g_cfg.live[900][1], 0.1f, 5.0f) : 0.45f;
+    if (mm > 0.0f && s_lodHold <= 0 && g_cfg.live[802][0] < 2.5f && g_cfg.live[900][0] < 0.5f) want = std::clamp((int)std::ceil(64.0f * all / mm) - 8, 0, kLodN - 1);
     if (s_lodHold > 0) s_lodHold--;
     const int cur = s_lodI.load(); static int s_tick = 0; s_tick++;
     s_lodI.store(want >= cur ? want : ((s_tick & 1) ? cur - 1 : cur));   // sube en seguida, baja de a poco (medio segundo o mas)
@@ -396,6 +408,7 @@ void HairOwnPresent() {
     R[0] = (HairOwnOn() && Now() - s_lastDraw.load() < 0.5) ? 1.0f : 0.0f; R[1] = Now() < s_blockUntil.load() ? 1.0f : 0.0f; LodPresent(); R[2] = (8 + s_lodI.load()) / 64.0f; R[3] = HeadStrandMmPx();   // z = parte de los pelos que se dibuja, w = mm por pixel
     double t = Now();
     if (t - s_logT > 30.0) { s_logT = t;
+        if (const int sk = s_lodSkip.exchange(0)) Log("pelo con hebras (900) (30 s): %d mallas de hebras sin dibujar por distancia; ahora va 1 de cada %.1f pelos (%.2f mm por pixel)", sk, 64.0f / (8 + s_lodI.load()), HeadStrandMmPx());
         int a = s_capt.exchange(0), v = s_skipView.exchange(0), f = s_full.exchange(0), l = s_late.exchange(0), d = s_drawn.exchange(0), lo = s_lost.exchange(0);
         int hw = s_hwZ.exchange(0), sw = s_swZ.exchange(0), ed = s_editor.exchange(0), bl = s_blocked.exchange(0);
         if (HairOwnOn() || a || d) Log("pelo, pasada propia (802) (30 s): %d dibujos guardados y marcados, %d repetidos, %d listas perdidas, %d de otra vista, %d sin lugar, %d tarde, %d suspendidos | composiciones con prueba de profundidad del hardware %d / a mano %d (editor %d) | composicion %ux%u | costo: medidor de GPU, zona \"pelo, pasada propia\"",

@@ -1,0 +1,19 @@
+# (24/12) Costo del pelo nuevo de Messi, filas 897 a 900. Partido DE DIA CON SOL, repeticion en PAUSA con Messi en pantalla, menu del mod cerrado.
+# Se mira "placa" y "cuadros por segundo" de cada .txt. La base se repite al principio, al medio y al final: si entre ellas cambia mas de 0.3 ms,
+# lo que cambie menos que eso no cuenta. Cada foto se compara con la base de SU encuadre.
+cuadros | 60
+siempre | | x802=0, z638=1
+juego_base | |
+juego_todas_las_hebras | | x900=1
+juego_base_2 | |
+lejos_base | cara 30 5 1.5 -0.6 |
+lejos_todas_las_hebras | cara 30 5 1.5 -0.6 | x900=1
+lejos_base_2 | cara 30 5 1.5 -0.6 |
+cerca_base | cara 30 10 0.14 0.03 |
+cerca_todas_las_hebras | cara 30 10 0.14 0.03 | x900=1
+cerca_sin_nitidez | cara 30 10 0.14 0.03 | x898=0
+cerca_sin_luz_sombra | cara 30 10 0.14 0.03 | x899=0, y899=0
+cerca_atraviesa_1 | cara 30 10 0.14 0.03 | w899=1
+cerca_mapas_comunes | cara 30 10 0.14 0.03 | x897=1
+cerca_base_2 | cara 30 10 0.14 0.03 |
+cerca_original_del_juego | cara 30 10 0.14 0.03 | bypass=1

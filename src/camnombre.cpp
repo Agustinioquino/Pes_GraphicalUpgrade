@@ -22,10 +22,11 @@ namespace fx {
 
 namespace {
 struct CamName { uintptr_t vt; const char* name; const char* slug; bool replay; };
+// (27/12, Agustin) Baja = cuerpo; Alta = rostro o PELOTA, con zoom
 // nombres en castellano + el nombre interno de Konami entre parentesis (para buscarlo despues en el exe)
 const CamName kCams[] = {
-    { 0x142BDFB40ull, "Baja (CameraLow)",              "baja",       true  },
-    { 0x142BDFB88ull, "Alta (CameraUp)",               "alta",       true  },
+    { 0x142BDFB40ull, "Baja: cuerpo (CameraLow)",      "baja-cuerpo", true  },
+    { 0x142BDFB88ull, "Alta: rostro o pelota, con zoom (CameraUp)", "alta-rostro", true  },
     { 0x142BDFBD0ull, "Caminando (CameraWalk)",        "caminando",  true  },
     { 0x142BDFC18ull, "Jugada (CameraPlay)",           "jugada",     true  },
     { 0x142BDFC60ull, "Remate (CameraShoot)",          "remate",     true  },

@@ -30,6 +30,13 @@ class J:
     fotos = {}
     partido = dict(known=0, stadium=-1, timeofday=-1, weather=-1, season=-1)
     sider = ""
+    # ---- lo del 31/12: cuadros por segundo, tiempo de la repeticion, camara real, imagen original y shader apagado
+    fps, cuadro0, cuadro_t = 60.0, 0.0, time.time()
+    pos, pos_max, meta, llego, t_llega, sin_tiempo = 300.0, 600.0, 300.0, 0, 0.0, 0
+    t_cambio = 0.0          # cuando se movio por ultima vez la camara o el tiempo (para la "estela" de la fila 622)
+    sucio = False           # la fila 623 deja algo distinto despues de mover el tiempo (no vuelve igual)
+    rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); rep_vieja = None
+    bypass, shader_off, alternados, byp_prueba = 0, "", 0, False
 
 
 J.live[620][3] = 1.0
@@ -47,6 +54,10 @@ def ir(nodo, carga=0.0):
         J.nodo, J.paso, J.sigue = nodo, 6, None
         if nodo == "Match/MatchSetup":
             cargar_partido(); J.sigue = (time.time() + 1.2, "Match/MatchIdle")
+
+
+def cuadro_ahora():
+    return int(J.cuadro0 + (time.time() - J.cuadro_t) * J.fps)
 
 
 def tic():
@@ -116,15 +127,27 @@ def foto():
     """La 'imagen del juego': depende de los valores puestos, con un poco de ruido."""
     J.fotos_n += 1
     r = random.Random(J.fotos_n)
+    import math
     cara = 90 + 70 * J.live[100][0] + (25 if J.cara and abs(J.cara.get("yaw", 0)) > 30 else 0) + (40 if J.pegado else 0)
+    cara += (-30 if J.shader_off else 0) + (20 if J.sucio and J.live[623][0] > 0.5 else 0)
     fondo = 60 + (0 if J.curva else 50) + (30 * abs((time.time() * 0.2) % 2 - 1) if J.deriva and not J.pausa else 0)   # con "deriva" la escena cambia sola (nubes, reloj)
+    fondo += (30 if J.bypass else 0) + (6 * (1 if J.fotos_n % 2 else -1) if J.live[624][0] > 0.5 else 0)                   # fila 624: parpadea de foto a foto
+    # el giro de la camara libre corre el fondo; la camara real de la repeticion en pausa NO mueve la imagen (asi es en el juego)
+    giro = J.cara.get("yaw", 0) if J.cara is not None and J.live[344][0] else float(J.camara.get("yaw", 0)) if J.camara and J.live[344][0] else 0.0
+    corr = int(giro * 2)
+    libre = bool(J.live[344][0])
+    cerca = 0.16 / max(0.02, J.cara.get("half", 0.16)) if libre and J.cara is not None else 0.6 if not libre and J.rep["modo"] == 0 else 1.0   # la camara Baja real: el jugador se ve mas chico
     im = Image.new("RGB", (640, 360))
     d = ImageDraw.Draw(im)
-    for x in range(0, 640, 8): k = fondo * (0.6 + 0.8 * x / 640); d.rectangle([x, 0, x + 8, 360], fill=(int(k * 0.6), int(k), int(k * 0.5)))
-    if J.cara is not None:
-        c = int(max(0, min(255, cara)))
-        d.ellipse([270, 110, 370, 250], fill=(c, int(c * 0.8), int(c * 0.7)))
-        d.ellipse([295, 160, 310, 172], fill=(20, 20, 20)); d.ellipse([330, 160, 345, 172], fill=(20, 20, 20))
+    for x in range(0, 640, 8):
+        xx = (x + corr) % 640; k = fondo * (0.6 + 0.8 * xx / 640) * (0.8 if (xx // 32) % 2 else 1.0); d.rectangle([x, 0, x + 8, 360], fill=(int(k * 0.6), int(k), int(k * 0.5)))
+    bx = 320 + 100 * math.sin(J.pos / 10.0); d.ellipse([bx - 16, 264, bx + 16, 296], fill=(230, 230, 230))   # la pelota: depende del momento de la repeticion
+    if J.cara is not None or not J.live[344][0]:
+        c = int(max(0, min(255, cara))); rx, ry = 50 * cerca, 70 * cerca
+        d.ellipse([320 - rx, 180 - ry, 320 + rx, 180 + ry], fill=(c, int(c * 0.8), int(c * 0.7)))
+        d.ellipse([320 - 25 * cerca, 160, 320 - 10 * cerca, 172], fill=(20, 20, 20)); d.ellipse([320 + 10 * cerca, 160, 320 + 25 * cerca, 172], fill=(20, 20, 20))
+    if J.live[622][0] > 0.5 and -0.05 < time.time() - J.t_cambio < 0.35:               # fila 622: "estela" un rato despues de mover la camara o el tiempo
+        d.rectangle([250, 60, 390, 120], fill=(200, 200, 200))
     for _ in range(300):
         x, y = r.randrange(640), r.randrange(360); p = im.getpixel((x, y)); im.putpixel((x, y), tuple(max(0, min(255, v + r.choice((-3, 3)))) for v in p))
     b = io.BytesIO(); im.save(b, "JPEG", quality=92); return b.getvalue()
@@ -155,16 +178,20 @@ class H(BaseHTTPRequestHandler):
         cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode() if post else ""
         with L:
             tic()
-            cuadro = int((time.time() - J.t0) * 60)
+            cuadro = cuadro_ahora()
+            if J.t_llega and time.time() >= J.t_llega: J.t_llega = 0.0
             if p == "/falso":
                 for k, v in q.items():
                     if k == "nodo": ir(v); J.botones_nodo = []
-                    elif k == "reiniciar": J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False
+                    elif k == "fps": J.cuadro0, J.cuadro_t, J.fps = float(cuadro), time.time(), float(v)
+                    elif k == "libre": J.live[344][0] = INICIAL[344][0] = float(v)   # Agustin tenia su camara libre prendida antes de la prueba
+                    elif k == "reiniciar": J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False; J.sucio = False; J.pos = J.meta = 300.0; J.bypass, J.shader_off, J.alternados, J.camara = 0, "", 0, None; J.rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); J.rep_vieja = None
                     else: setattr(J, k, type(getattr(J, k))(float(v)) if not isinstance(getattr(J, k), str) else v)
                 return self.dar(dict(nodo=J.nodo, ciegas=J.ciegas, apretados=J.apretados, guardados=J.guardados, prueba=J.prueba, pausa=J.pausa, curva=J.curva, fotos=J.fotos_n, soltados=J.soltados, libre_en_fotos=J.libre_en_fotos,
+                                     pos=J.pos, bypass=J.bypass, shader_off=J.shader_off, alternados=J.alternados, rep=J.rep,
                                      iguales=all(abs(a - b) < 1e-6 for fa, fb in zip(J.live, INICIAL) for a, b in zip(fa, fb))))
             if p == "/api/ping":
-                return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=0, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
+                return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=J.bypass, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
             if p == "/api/pantalla":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
                 esc = "repeticion" if J.nodo == "Match/MatchReplay" else "partido" if J.nodo.startswith("Match/") else "menu_o_editar"
@@ -177,6 +204,34 @@ class H(BaseHTTPRequestHandler):
                 return self.dar("cuadro=%d\nhora=%.3f\nescena=%s\nmenu=%d\nprueba=%d\nvram_mb=%d\nvram_tope_mb=7000\nvram_pico_mb=3100\nshaders_activos=200\nshaders_fallidos=0\ncamara_libre=%d\nsigue_cara=%d\ngpu_total_ms=%.3f\ngpu_cuadros=%d\n" % (
                     cuadro, time.time() - J.t0, esc, J.menu, 1 if J.prueba else 0, J.vram, 1 if J.live[344][0] else 0, 1 if J.cara is not None and J.live[346][0] else 0, cuadro * ms if J.live[375][0] else 0, cuadro if J.live[375][0] else 0), "text/plain; charset=windows-1252")
             if p == "/api/params": return self.dar(dict(n=FILAS, live=J.live, base=J.live))
+            en_rep = J.nodo == "Match/MatchReplay"
+            if p == "/api/tiempo":
+                if J.sin_tiempo or J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
+                if post:
+                    if not (J.prueba and J.pausa): return self.dar(dict(ok=0, error="primero /api/prueba?on=1 y /api/pausa?on=1"), code=409)
+                    if not en_rep: return self.dar(dict(ok=0, error="no hay una repeticion abierta (o todavia no se movio)"))
+                    if "mover" in q or "ir" in q:
+                        meta = J.pos + float(q["mover"]) if "mover" in q else float(q["ir"])
+                        if abs(meta - J.pos) > 120: return self.dar(dict(ok=0, error="muy lejos: hasta 120 cuadros por pedido"))
+                        J.meta = meta; J.llego = 1 if 0 <= meta <= J.pos_max else 2; J.pos = min(J.pos_max, max(0.0, meta)) + (0.004 if J.llego == 1 else 0.0)
+                        J.t_llega = time.time() + 0.15; J.t_cambio = J.t_llega
+                        if J.live[623][0] > 0.5: J.sucio = True
+                return self.dar(dict(ok=1 if en_rep else 0, pos=round(J.pos, 4), yendo=1 if J.t_llega else 0, llego=J.llego, meta=J.meta))
+            if p == "/api/repcam":
+                if not en_rep: return self.dar(dict(ok=0, error="no hay repeticion abierta"))
+                if post:
+                    if q.get("jugador") == "nadie": return self.dar(dict(ok=0, error="no encuentro a ese jugador en la repeticion"))
+                    if "modo" in q or "objetivo" in q or "jugador" in q:
+                        if J.prueba and J.rep_vieja is None: J.rep_vieja = (J.rep["modo"], J.rep["objetivo"])
+                        J.live[344][0] = 0.0; J.live[346][0] = 0.0
+                        if "modo" in q: J.rep["modo"] = int(q["modo"])
+                        if "objetivo" in q: J.rep["objetivo"] = int(q["objetivo"])
+                        if "jugador" in q: J.rep["objetivo"] = 7
+                    if "giro" in q: J.rep["giro"] = float(q["giro"])
+                    if "sumar" in q: J.rep["giro"] += float(q["sumar"])
+                    if "zoom" in q: J.rep["zoom"] = min(7.5, max(3.0, float(q["zoom"]))) if J.rep["modo"] == 0 else min(600.0, max(40.0, float(q["zoom"])))
+                    return self.dar(dict(ok=1, objetivo=J.rep["objetivo"]))
+                return self.dar(dict(ok=1, jugador="Messi" if J.rep["objetivo"] else "", angulo_ok=1, frente_ok=1, frente=10.0, **J.rep))
             if p == "/api/mando" and not post: return self.dar("".join("%d\t%d\t%d\t%s\n" % x for x in J.anotado), "text/plain; charset=utf-8")
             if p.startswith("/capturas/"):
                 n = p[10:]
@@ -194,15 +249,29 @@ class H(BaseHTTPRequestHandler):
                     if not J.prueba: J.prueba, J.viejos = True, {}
                 else:
                     for (i, c), v in J.viejos.items(): J.live[i][c] = v
-                    J.prueba, J.viejos, J.pausa, J.cara = False, {}, False, None
+                    J.prueba, J.viejos, J.pausa, J.cara, J.shader_off = False, {}, False, None, ""
+                    if J.byp_prueba: J.bypass, J.byp_prueba = 0, False
+                    if J.rep_vieja: J.rep["modo"], J.rep["objetivo"] = J.rep_vieja; J.rep_vieja = None
                 return self.dar(dict(prueba=1 if J.prueba else 0))
             if p == "/api/pausa":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
+                if q.get("on") == "1" and (J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60): return self.dar(dict(pausa=0, error="en los modos online no se toca nada"))
                 J.pausa = q.get("on") == "1" and J.prueba; return self.dar(dict(pausa=1 if J.pausa else 0))
             if p == "/api/cara":
                 if q.get("jugador") == "nadie": return self.dar(dict(ok=0, error="ese jugador no esta en la cancha"))
-                J.cara = {k: float(v) for k, v in q.items() if k != "jugador"}; return self.dar(dict(ok=1, id=7511))
-            if p == "/api/cam": J.camara = q; return self.dar(dict(ok=1))
+                J.cara = {k: float(v) for k, v in q.items() if k != "jugador"}; J.t_cambio = time.time(); return self.dar(dict(ok=1, id=7511))
+            if p == "/api/cam": J.camara = q; J.t_cambio = time.time(); return self.dar(dict(ok=1))
+            if p == "/api/bypass":
+                on = 1 if q.get("on") == "1" else 0
+                if on != J.bypass: J.alternados += 1
+                if on and J.prueba: J.byp_prueba = True
+                elif not on: J.byp_prueba = False
+                J.bypass = on; return self.dar(dict(bypass=on))
+            if p == "/api/shader":
+                h = q.get("off", "0").strip("0") and q.get("off", "")
+                if h and not J.prueba: return self.dar(dict(ok=0, error="primero /api/prueba?on=1"), code=409)
+                if (h or "") != J.shader_off: J.alternados += 1
+                J.shader_off = h or ""; return self.dar(dict(ok=1))
             if p == "/api/shot":
                 J.fotos[q["name"] + ".jpg"] = foto(); J.libre_en_fotos[q["name"]] = J.live[344][0]; return self.dar(dict(ok=1, file=q["name"] + ".jpg"))
             if p == "/api/mando":

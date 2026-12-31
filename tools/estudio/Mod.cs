@@ -10,6 +10,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 class Aviso : Exception { public Aviso(string m) : base(m) { } }   // algo que hay que contarle a la persona, sin mas vueltas
+class AvisoTiempo : Aviso { public AvisoTiempo(string m) : base(m) { } }   // no se pudo mover el tiempo de la repeticion (lo demas de la prueba puede seguir)
 
 class Pantalla
 {
@@ -23,7 +24,7 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
 {
     public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     readonly string url;
-    public Mod(int puerto) { url = "http://127.0.0.1:" + puerto; }
+    public Mod(int puerto) { url = "http://127.0.0.1:" + puerto; ServicePointManager.UseNagleAlgorithm = false; }   // sin Nagle: los pedidos con cuerpo no esperan 200 ms
 
     public byte[] Pedir(string ruta, string cuerpo = null, int tope = 8000)
     {
@@ -86,7 +87,7 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
     public void Esperar(int n)
     {
         double fin = Num(Datos(), "cuadro") + n; var tope = DateTime.UtcNow.AddSeconds(25);
-        while (Num(Datos(), "cuadro") < fin) { if (DateTime.UtcNow > tope) throw new Aviso("El juego casi no avanza (ventana minimizada?)."); Thread.Sleep(40); }
+        while (Num(Datos(), "cuadro") < fin) { Obra.Seguir(); if (DateTime.UtcNow > tope) throw new Aviso("El juego casi no avanza (ventana minimizada?)."); Thread.Sleep(40); }
     }
 
     static int s_foto; string carpetaMod;
@@ -109,6 +110,54 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
             return j;
         }
         throw new Aviso("La foto no llego (" + nombre + ").");
+    }
+
+    // un pedido que el mod instalado puede no traer todavia: 404 = falta la DLL nueva, y se dice asi
+    public Dictionary<string, object> Nuevo(string ruta, string pedido, string que)
+    {
+        try { return Json(ruta + (pedido == null ? "" : "?" + pedido), pedido == null ? null : ""); }
+        catch (WebException e)
+        {
+            var r = e.Response as HttpWebResponse;
+            bool t = ruta == "/api/tiempo";
+            if (r != null && r.StatusCode == HttpStatusCode.NotFound) { string m = "El mod instalado en el juego no trae " + que + " (falta la DLL nueva)."; if (t) throw new AvisoTiempo(m); throw new Aviso(m); }
+            if (r != null && (int)r.StatusCode == 409) { string m = "El mod no dejo usar " + que + " ahora (solo dentro de una prueba, y el tiempo ademas con la pausa puesta)."; if (t) throw new AvisoTiempo(m); throw new Aviso(m); }
+            throw;
+        }
+    }
+    public bool Hay(string ruta)   // el mod instalado contesta esa ruta?
+    {
+        try { Pedir(ruta, null, 3000); return true; }
+        catch (WebException e) { var r = e.Response as HttpWebResponse; if (r == null) throw; return r.StatusCode != HttpStatusCode.NotFound; }
+    }
+    // la camara REAL de la repeticion (Baja / Alta, a quien mira, giro, zoom). Sin pedido la lee
+    public Dictionary<string, object> Repcam(string pedido = null)
+    {
+        var r = Nuevo("/api/repcam", pedido, "la camara real de la repeticion");
+        if (Num(r, "ok") == 0) throw new Aviso("Camara de la repeticion: " + (r.ContainsKey("error") ? Convert.ToString(r["error"]) : "no contesto") + ".");
+        return r;
+    }
+    // el tiempo de la repeticion, en cuadros grabados. Solo se mueve en pausa y dentro de una prueba (estudio.cpp)
+    public double TiempoPos()
+    {
+        var d = Nuevo("/api/tiempo", null, "el control del tiempo de la repeticion"); if (Num(d, "ok") == 0) throw new AvisoTiempo("No hay una repeticion abierta (o todavia no se movio desde que abrio el juego): el tiempo no se puede mover.");
+        return Num(d, "pos");
+    }
+    public double TiempoA(string pedido)   // "mover=15" o "ir=1234.5": espera a que llegue y devuelve donde quedo
+    {
+        var d = Nuevo("/api/tiempo", pedido, "el control del tiempo de la repeticion");
+        if (Num(d, "ok") == 0) throw new AvisoTiempo("Tiempo de la repeticion: " + (d.ContainsKey("error") ? Convert.ToString(d["error"]) : "no hay una repeticion abierta") + ".");
+        var tope = DateTime.UtcNow.AddSeconds(28);   // el mod lo suelta solo a los 20 segundos
+        for (;;)
+        {
+            Thread.Sleep(60); Obra.Seguir(); d = Nuevo("/api/tiempo", null, "el control del tiempo de la repeticion");
+            if (Num(d, "yendo") == 0)
+            {
+                if ((int)Num(d, "llego") != 1) throw new AvisoTiempo("La repeticion no llego al momento pedido (para ese lado se termina la grabacion, o la pausa se solto).");
+                return Num(d, "pos");
+            }
+            if (DateTime.UtcNow > tope) throw new AvisoTiempo("La repeticion no termina de moverse.");
+        }
     }
 
     public void Poner(IEnumerable<Fila> fs)

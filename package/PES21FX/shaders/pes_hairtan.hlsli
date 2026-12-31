@@ -41,6 +41,7 @@ Texture2D<float4> g_tex_diffuse : register(t0);
 Texture2D<float4> g_tex_diffuse2 : register(t5);
 #endif
 Texture1D<float4> IniParams : register(t120);
+#include "pes_hair41.hlsli"
 // (15/12 q6o44g) b13 lo pone hairtan.cpp: x = 1 este dibujo es de un MODELO CON HEBRAS reales (hoy solo Messi); sin buffer = 0
 cbuffer cPesHtFlag : register(b13) { float4 g_pesHtFlag; }
 
@@ -168,6 +169,12 @@ float4 main(
     float tip = saturate(v1.x); tip *= tip;
     pig = saturate(pig * (1.0 + 0.45 * tip) + 0.06 * tip);
   }
+  // (24/12 q6o44g) z en 16 bits: arriba el pigmento de siempre (lo que ya leen los demas, cambia menos de 0.4 %), abajo la clase del pelo (0..4) y
+  // cuanto cielo le llega (0..50), para la luz de ambiente del pelo (fda6, fila 899)
+  uint pes16 = (uint)(saturate(pig) * 255.0 + 0.5) << 8;
+  if (g_pesHtFlag.x > 0.5 && v1.z > 0.5 / 255.0 && v1.z < 0.25) { int clA; float ciA; PesHairClase(v1.y, clA, ciA); pes16 |= (uint)clA * 51u + (uint)(ciA * 50.0 + 0.5); }
+  else pes16 |= 255u;                                                            // sin dato (tarjetas del juego)
+  pig = (float)pes16 / 65535.0;
   // w: 1..127 = numero de hebra de un pelo de tarjetas, 129..255 = lo mismo en un modelo con hebras reales (0 = sin pelo)
   return float4(PesHtOct(T), pig, (1.0 + 126.0 * jit + (g_pesHtFlag.x > 0.5 ? 128.0 : 0.0)) / 255.0);
 }

@@ -16,8 +16,10 @@ static class Programa
     const string Ayuda = @"Estudio: usa el PES real para probar luz, render y archivos.
 
   estado                         como esta el juego ahora (pantalla, escena, placa)
+  revisar                        que esta instalado y que falta, pieza por pieza (programa, Sider, mod, juego)
   escena NOMBRE                  abre el juego si hace falta, le pide lo de escenas\NOMBRE.txt y lo lleva solo hasta ahi
   probar LISTA [ESCENA]          corre pruebas\LISTA.txt: fotos, medidas y antes / despues en resultados\
+                                 con un renglon ""movimiento | todo"" tambien prueba cada cambio girando y acercando la camara y moviendo el tiempo
   foto [ARCHIVO.jpg]             una foto del juego como esta
   cargar clave=valor ...         pedirle al juego: estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
                                  ""archivo=nombre_o_ruta_en_el_juego > C:\mi_archivo""   (vale para lo proximo que el juego cargue)
@@ -54,6 +56,7 @@ static class Programa
         switch (que)
         {
             case "estado": Console.WriteLine(Estado(j)); break;
+            case "revisar": { var r = j.Revisar(); foreach (var l in r) Console.WriteLine(l); return r.Any(l => l.StartsWith("FALTA", StringComparison.Ordinal)) ? 1 : 0; }
             case "abrir": j.Abrir(); Console.WriteLine(Estado(j)); break;
             case "pantalla": { var p = j.P.Pantalla(); Console.WriteLine(p + (p.Campos == "" ? "" : "\r\nTextos del nodo: " + p.Campos)); break; }
             case "campo": falta(1); j.P.Pedir("/api/mando?campo=" + int.Parse(uno), ""); Thread.Sleep(300); Console.WriteLine(j.P.Pantalla()); break;
@@ -92,7 +95,7 @@ static class Programa
 class Ventana : Form
 {
     readonly Juego j; readonly ListBox escenas = new ListBox(), pruebas = new ListBox(); readonly TextBox registro = new TextBox(), camino = new TextBox(); readonly PictureBox foto = new PictureBox(); readonly Label estado = new Label();
-    readonly List<Button> botones = new List<Button>(); readonly Button parar; readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer(); Thread obra; volatile bool mirando;
+    readonly List<Button> botones = new List<Button>(); readonly Button parar; readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer(); Thread obra; volatile bool mirando; bool cerrando; int sinMirar;
 
     public Ventana(Juego juego, bool probar)
     {
@@ -110,6 +113,7 @@ class Ventana : Form
         boton("Probar esta lista aca", () => { string es = null; Invoke((Action)(() => es = escenas.SelectedItem as string)); string d = new Corrida(j).Correr(Elegido(pruebas, "una lista"), es == null ? null : new Ini(j.En("escenas", es))); Mostrar(File.ReadAllBytes(Path.Combine(d, "hoja_1.jpg"))); Process.Start(Path.Combine(d, "index.html")); });
         boton("Foto del juego ahora", () => Mostrar(j.P.Foto("foto")));
         boton("Abrir la carpeta de resultados", () => { string d = Path.Combine(j.Dir, "resultados"); Directory.CreateDirectory(d); Process.Start(d); });
+        boton("Revisar que esta puesto y que falta", () => { foreach (var l in j.Revisar()) Obra.Decir(l); });
         y += 6; titulo("Ensenarle un camino nuevo"); camino.SetBounds(8, y, 230, 24); camino.Text = "nombre_del_camino"; izq.Controls.Add(camino); y += 28;
         boton("1. Empezar a anotar mis botones", () => { j.Grabar(true); Obra.Decir("Anotando. Anda con tu mando hasta la escena y toca el boton 2."); });
         boton("2. Guardar: esta pantalla es la escena", () => Obra.Decir("Camino guardado: " + j.GuardarCamino(camino.Text.Trim())));
@@ -121,7 +125,21 @@ class Ventana : Form
         Obra.Decir = t => { try { BeginInvoke((Action)(() => registro.AppendText(DateTime.Now.ToString("HH:mm:ss  ") + t + "\r\n"))); } catch (InvalidOperationException) { } };
         Load += (s, e) => { Listar(); if (probar) { var t = new System.Windows.Forms.Timer { Interval = 1500 }; t.Tick += (s2, e2) => Close(); t.Start(); } };
         reloj.Interval = 2000; reloj.Tick += (s, e) => Mirar(); reloj.Start();
-        FormClosing += (s, e) => { Obra.Parar = true; reloj.Stop(); if (obra != null && obra.IsAlive) obra.Join(4000); try { j.Soltar(); } catch (Exception) { } };
+        // Cerrar con algo en marcha: primero se para y se devuelve TODO lo tocado (valores, camara, imagen original, pausa, tiempo); recien ahi cierra
+        FormClosing += (s, e) =>
+        {
+            if (obra != null && obra.IsAlive)
+            {
+                e.Cancel = true; Obra.Parar = true;
+                if (!cerrando)
+                {
+                    cerrando = true; Obra.Decir("Cerrando: devuelvo todo como estaba y cierro...");
+                    var t = new System.Windows.Forms.Timer { Interval = 200 }; t.Tick += (s2, e2) => { if (!obra.IsAlive) { t.Stop(); Close(); } }; t.Start();
+                }
+                return;
+            }
+            reloj.Stop(); try { j.Soltar(); } catch (Exception) { }
+        };
     }
     void Listar() { escenas.Items.Clear(); escenas.Items.AddRange(j.Lista("escenas")); pruebas.Items.Clear(); pruebas.Items.AddRange(j.Lista("pruebas")); }
     string Elegido(ListBox l, string que) { string s = null; Invoke((Action)(() => s = l.SelectedItem as string)); if (s == null) throw new Aviso("Elegi " + que + " de la lista."); return s; }
@@ -133,7 +151,15 @@ class Ventana : Form
         if (mirando) return; mirando = true;
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            string t; try { t = Programa.Estado(j); if (obra != null && obra.IsAlive) j.Latido(); } catch (Exception e) { t = "No pude leer el estado: " + e.Message; }
+            // Leer el estado le pide los datos al mod, y eso mantiene viva una prueba abierta. Si hay una prueba abierta y este programa no esta trabajando
+            // (quedo de una corrida cortada, o es de otro programa), se deja de mirar 40 segundos: asi el mod la cierra y devuelve todo solo a los 30
+            bool trabajando = obra != null && obra.IsAlive; string t;
+            try
+            {
+                if (!trabajando && sinMirar > 0) { sinMirar--; t = "El mod tiene una prueba abierta que no es de este programa en este momento: espero a que la cierre solo (30 segundos)."; }
+                else { t = Programa.Estado(j); if (trabajando) j.Latido(); else if (j.PruebaAbierta()) sinMirar = 20; }
+            }
+            catch (Exception e) { t = "No pude leer el estado: " + e.Message; }
             try { BeginInvoke((Action)(() => estado.Text = t)); } catch (InvalidOperationException) { }
             mirando = false;
         });

@@ -461,7 +461,7 @@ const char* SpName(uint64_t h) {
     case 0x18afff0f79d9aaa5ULL: return "pasto hojas PS (18afff)"; case 0x498b30bad256e8edULL: return "pasto VS (498b30)";
     case 0x24943e559ce781b9ULL: return "desenfoque de movimiento (24943e)"; case 0x5ce3ed8702271bc1ULL: return "piel (5ce3ed)";
     case 0x5e92f2343848915aULL: return "base de la cancha (5e92f2)"; case 0xc9564b9b155f0a49ULL: return "base de la cancha 2 (c9564b)";
-    case 0x1a7534929602c747ULL: return "TAA (1a7534)"; case 0x0f5c2b9995c3a601ULL: return "nitidez CAS (0f5c2b)";
+    case 0x1a7534929602c747ULL: return "TAA (1a7534)"; case 0xe44826863f298e9dULL: return "TAA (e44826)"; case 0x8c9ddcaec87001e2ULL: return "TAA previo (8c9ddc)"; case 0x0f5c2b9995c3a601ULL: return "nitidez CAS (0f5c2b)";
     case 0x1c02a92ab4ae3362ULL: return "piel del cuerpo VS (1c02a9)";
     default: return ""; }
 }

@@ -81,7 +81,7 @@ static const float kAmbLen = 3.0f;                   // largo de los rayos de am
 static const float kSunConeTan = 0.0047f;            // radio angular del sol 0.27 grados
 float RtSunSize() { const float v = g_cfg.live[894][0]; return v > 0.0f && g_cfg.live[894][3] <= 0.5f ? (std::clamp)(v, 0.25f, 6.0f) : 1.0f; }   // (24/12) x894: tamano del sol para la penumbra, 1 = el real
 
-struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; };
+struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; float ext[4]; };
 struct RtProbe { UINT slot, pv, verts; int cas; uint64_t key; };
 // lo que grabo un contexto (o una lista terminada, o lo que ya ejecuto el inmediato en este cuadro)
 struct RtRec { std::vector<RtProbe> p; int calls[3] = {}, caps = 0, sample = -1; bool scene = false, sun = false, pvOk = false; int pvCas = -1; const void* pvB = nullptr; UINT pvOff = 0, pv = 0; ID3D11ShaderResourceView* depth = nullptr; D3D11_VIEWPORT vp{}; UINT w = 0, h = 0;
@@ -116,6 +116,9 @@ static ID3D12Resource* s_geo12 = nullptr;
 static ID3D12Resource* s_geoTex12 = nullptr; static ID3D11Texture2D* s_geoTex11 = nullptr; static ID3D11UnorderedAccessView* s_geoUAV = nullptr;
 static ID3D11ComputeShader* s_packCS = nullptr; static ID3D11Buffer* s_packCB = nullptr; static ID3D11ShaderResourceView* s_soSRV = nullptr;
 static ID3D12Resource* s_blas = nullptr; static ID3D12Resource* s_blasScratch = nullptr;
+// (26/12 PC) x905 = 1: la malla de los rayos se actualiza (refit) en vez de rearmarse cuando entran los mismos triangulos de las mismas mallas;
+// se rearma entera cada kRefitMax cuadros, al cambiar la cantidad o las mallas, y siempre que x905 = 0 (como antes)
+static UINT s_blasTris = 0; static int s_blasSel = -1, s_blasAge = 0; static bool s_blasUpd = false; static unsigned s_refits = 0, s_builds = 0; static const int kRefitMax = 8;
 static ID3D12Resource* s_tlas = nullptr; static ID3D12Resource* s_tlasScratch = nullptr;
 static ID3D12Resource* s_inst = nullptr;
 static ID3D12QueryHeap* s_qheap = nullptr; static ID3D12Resource* s_qread = nullptr; static UINT64 s_tsFreq = 0;
@@ -165,6 +168,7 @@ static int s_why[kWhyN] = {}; static int s_presents = 0; static unsigned s_totFr
 static int s_mode = 0;
 static std::atomic<int> s_sunSeen{-100000};             // ultimo cuadro con pasada del sol: sin sol no se captura nada
 static float s_eye[3] = {}, s_eyeL[3] = {}, s_fwd[4] = {}, s_pxScale = 0; static bool s_eyeOk = false;   // camara de hace 1 a 3 cuadros (solo para elegir)
+static float s_dtF = 0.0f;   // (26/12) segundos del ultimo cuadro
 static float s_k = 0, s_view = 0, s_nearPx = 0, s_mainPV[16] = {}; static int s_seenN = 0; static float s_sunLog[3] = {};
 static double s_msAcc = 0; static int s_msN = 0; static float s_msAvg = 0; static int s_runs = 0, s_runsLog = 0; static double s_logT = 0;
 static UINT s_lastTris = 0; static unsigned s_totLoss = 0;
@@ -314,8 +318,9 @@ static bool InitD3D12() {
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT; gd.Triangles.VertexCount = kMaxVerts; gd.Triangles.VertexBuffer.StrideInBytes = kStride;
     gd.Triangles.VertexBuffer.StartAddress = s_geo12->GetGPUVirtualAddress() + kSceneBytes;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS bi{}; bi.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
-    bi.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD; bi.NumDescs = 1; bi.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bi.pGeometryDescs = &gd;
-    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO pb{}; s_d12->GetRaytracingAccelerationStructurePrebuildInfo(&bi, &pb);
+    bi.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD | D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE; bi.NumDescs = 1; bi.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bi.pGeometryDescs = &gd;
+    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO pb{}; s_d12->GetRaytracingAccelerationStructurePrebuildInfo(&bi, &pb);   // (26/12) con ALLOW_UPDATE: el tamano sirve para las dos formas
+    pb.ScratchDataSizeInBytes = (std::max)(pb.ScratchDataSizeInBytes, pb.UpdateScratchDataSizeInBytes); s_blasUpd = false; s_blasTris = 0;
     s_blas = MakeBuffer(pb.ResultDataMaxSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     s_blasScratch = MakeBuffer(pb.ScratchDataSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     const UINT64 blasMB = (pb.ResultDataMaxSizeInBytes + pb.ScratchDataSizeInBytes) >> 20;
@@ -486,7 +491,12 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT; gd.Triangles.VertexCount = tris * 3; gd.Triangles.VertexBuffer.StrideInBytes = kStride;
     gd.Triangles.VertexBuffer.StartAddress = s_geo12->GetGPUVirtualAddress() + kSceneBytes;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC bb{}; bb.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+    const bool refitOn = g_cfg.live[905][0] > 0.5f;
+    const bool refit = refitOn && s_blasUpd && s_blasTris == tris && s_blasSel == s_selN && s_blasAge < kRefitMax;
     bb.Inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD; bb.Inputs.NumDescs = 1; bb.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bb.Inputs.pGeometryDescs = &gd;
+    if (refitOn) bb.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
+    if (refit) { bb.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE; bb.SourceAccelerationStructureData = s_blas->GetGPUVirtualAddress(); s_blasAge++; s_refits++; }
+    else { s_blasAge = 0; s_builds++; s_blasTris = tris; s_blasSel = s_selN; s_blasUpd = refitOn; }
     bb.DestAccelerationStructureData = s_blas->GetGPUVirtualAddress(); bb.ScratchAccelerationStructureData = s_blasScratch->GetGPUVirtualAddress();
     L->BuildRaytracingAccelerationStructure(&bb, 0, nullptr);
     D3D12_RESOURCE_BARRIER ub{}; ub.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; ub.UAV.pResource = s_blas; L->ResourceBarrier(1, &ub);
@@ -499,7 +509,8 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     L->SetComputeRootSignature(s_rootSig);
     L->SetDescriptorHeaps(1, &s_heap);
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
-    k.coneTan = kSunConeTan * RtSunSize(); k.pad[0] = g_cfg.live[894][3] > 0.5f ? 1.0f : 0.0f; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
+    k.coneTan = kSunConeTan * RtSunSize(); k.pad[0] = g_cfg.live[894][3] > 0.5f ? 1.0f : 0.0f; k.pad[1] = g_cfg.live[857][3] > 0.5f ? 1.0f : 0.0f; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
+    k.ext[0] = g_cfg.live[912][0] > 0.5f ? 1.0f : 0.0f;   // (31/12) la mascara dice ademas, pixel por pixel, si ese jugador ESTA en la escena de rayos (y = 0.5 + 0.5 x cobertura)
     const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 6u;   // (24/12) 4 -> 6: con 4 costaba 0.33 a 0.45 ms en la prueba del 23/12
     k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
     { const float gl = g_cfg.live[810][1]; k.ambF[3] = gl > 0.0f ? (std::min)(gl, 2.0f) : gl < 0.0f ? 0.0f : 1.0f; }   // (23/12) la sombra propia en el rebote del pasto
@@ -955,7 +966,11 @@ static void ChoosePeople(bool fresh) {
     s_wantV = tot;
     // cuanto se nota: alto en pixeles de la persona mas cercana. En un corte de camara vale el valor nuevo de una; si no, de a poco
     const float u = (std::clamp)((s_nearPx - kPxOff) / (kPxOn - kPxOff), 0.0f, 1.0f), kT = u * u * (3.0f - 2.0f * u), vT = s_all ? 120.0f : (std::max)(lod ? s_farSel * 1.15f + 1.0f : s_farSel, 2.0f);
-    if (cutc || s_view <= 0.0f) { s_k = kT; s_view = vT; } else { s_k += (kT - s_k) * 0.15f; s_view += (vT - s_view) * (vT < s_view ? 0.3f : 0.1f); if (kT <= 0.0f && s_k < 0.02f) s_k = 0.0f; }
+    { static double tk = 0; const double tn = Now(); s_dtF = (float)(std::clamp)(tn - tk, 0.0, 0.25); tk = tn; }
+    if (cutc || s_view <= 0.0f) { s_k = kT; s_view = vT; } else {
+        // (26/12 tc7k1c) por TIEMPO y no por cuadro: a 8 cuadros por segundo el 0.15 por cuadro tardaba mas de 1 s y despues de un zoom quedaba la sombra blanda del juego
+        auto a = [&](float tau) { return 1.0f - expf(-s_dtF / tau); };
+        s_k += (kT - s_k) * a(0.10f); s_view += (vT - s_view) * (vT < s_view ? a(0.05f) : a(0.12f)); if (kT <= 0.0f && s_k < 0.02f) s_k = 0.0f; }
     // personas de cada cascada para el GS (se escribe entre un cuadro y otro: vale para todo lo que se ejecute despues)
     struct { float n[4]; float p[kPeopleMax][4]; float q[kOutMax][4]; float l[kPeopleMax]; } cb[3] = {};
     for (auto& p : s_ppls) { if (!p.in) continue; const float t = (float)(std::min)(now - p.f, 15), v = sqrtf(p.v[0] * p.v[0] + p.v[2] * p.v[2]), R = 1.5f + (std::min)(v * 2.0f, 0.5f);
@@ -973,7 +988,7 @@ static void ChoosePeople(bool fresh) {
     for (auto& p : s_ppls) { p.h2 = p.h1; p.h1 = !p.in ? 0u : lv == 2 ? p.mask | all3 : lv == 1 ? p.mask : 1u << p.cas; }
     std::lock_guard<std::mutex> lk(s_mx);
     s_geo.swap(geo); s_sel = s_k > 0.0f && s_people > 0;
-    if (cutc || now - s_sampAsk >= (s_k <= 0.0f ? 10 : mov ? 2 : 5)) s_want = true;
+    if (cutc || now - s_sampAsk >= (std::min)(s_k <= 0.0f ? 10 : mov ? 2 : 5, s_dtF > 0.0f ? (std::max)(1, (int)(0.09f / s_dtF)) : 10)) s_want = true;   // (26/12) y nunca mas de ~0.09 s: con pocos cuadros por segundo la lista de jugadores quedaba vieja
 }
 // deja la salida de vertices vacia y en el principio para el cuadro que viene (el inmediato, entre el Present y la primera lista)
 static void ResetCapture() {
@@ -1019,6 +1034,8 @@ void RtShadowPresent() {
         if (s_lod) Log("rayos: mallas livianas: triangulo minimo %.1f mm en el jugador mas cercano, %.1f mm en el mas lejano de los %d que se ven; lugar calculado %u, entraron %u (correccion x%.2f)", s_lodNear * 1000.0f, s_lodFar * 1000.0f, s_seenN, s_expect / 3, s_lastTris, s_lodK);
         for (int i = 0; i < 2; i++) s_mvN[i] = s_mvLoss[i] = 0; s_mvRunMax = 0;
         s_cntMin = ~0u; s_cntMax = 0; s_empty = 0; s_full = 0; s_samples = 0; for (int& n : s_casN) n = 0;
+        if (s_refits || g_cfg.live[905][0] > 0.5f) { Log("rayos: malla actualizada %u veces, armada entera %u (x905 = %.0f, rearmado cada %d como mucho)", s_refits, s_builds, g_cfg.live[905][0], kRefitMax); }
+        s_refits = 0; s_builds = 0;
         if (s_msAvg > 2.5f) Log("rayos: AVISO: el trazado pasa de 2.5 ms por cuadro (%.2f): bajar w800 (miles de triangulos, 0 = 300) o apagar x800", s_msAvg);
         for (int i = 0; i < 4; i++) s_totWhy[i] += (unsigned)s_why[i]; for (int& w : s_why) w = 0; s_presents = 0; s_runsLog = s_runs; s_msAcc = 0; s_msN = 0; s_logT = t;
     }

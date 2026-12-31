@@ -1,12 +1,13 @@
 # Estudio (24/12 xzklxl): el programa que usa el PES real como motor de render (tools/estudio).
 # "programa": Windows real, compilado con el csc que trae Windows (igual que en la PC de Agustin) y probado entero contra un juego falso.
 # "sider": el modulo de Sider en LuaJIT con solo los globales del Sider de Agustin, junto con el PES21FX_match.lua de verdad.
-# "dll": la d3d11.dll EXACTA que se instalaria = DLL viva (tc7k1c 299c248e) + la parte del Estudio (commit ESTUDIO_DLL), sin nada mas.
+# "dll": la d3d11.dll EXACTA que se instalaria = punta de tc7k1c (4db90485, 31/12) + la parte del Estudio (commit ESTUDIO_DLL), sin nada mas.
+# "programa" corre tambien la prueba del instalador de un paso (tools/estudio/instalar.ps1) con un Sider de mentira, en PowerShell 5.1.
 name: estudio
 on:
   push:
     branches: ['claude/project-thread-xzklxl']
-    paths: ['tools/estudio/**', 'src/estudio.cpp', 'src/keyblock.cpp', 'src/panel.cpp', 'package/sider/PES21FX_match.lua', '.github/workflows/estudio.yml']
+    paths: ['tools/estudio/**', 'src/estudio.cpp', 'src/keyblock.cpp', 'src/panel.cpp', 'src/rastro.cpp', 'src/core.h', 'package/sider/PES21FX_match.lua', '.github/workflows/estudio.yml']
   workflow_dispatch:
 concurrency:
   group: estudio-${{ github.ref }}
@@ -14,7 +15,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  ESTUDIO_DLL: fd89d7e35a84750dc4522249aa2bbaaeddcbf89a
+  ESTUDIO_DLL: 9a04b776c6ded8081173492166423fbd6f7d47f0
 jobs:
   programa:
     runs-on: windows-latest
@@ -31,6 +32,11 @@ jobs:
           call tools\estudio\compilar.bat "%CD%\salida"
       - name: Prueba entera contra el juego falso
         run: python tools/estudio/prueba/prueba.py salida
+      - name: Prueba del instalador de un paso (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          & tools\estudio\prueba\prueba_instalar.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: estudio-programa

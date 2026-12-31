@@ -273,6 +273,32 @@ void PESCrushLook(inout float3 col, inout float spec, float crush, float pxm, fl
 float3 PESSunWorld() { float4 L = IniParams.Load(int2(111, 0)); return dot(L.xyz, L.xyz) > 0.5 ? L.xyz : float3(0.0, 1.0, 0.0); }
 // (04/11) sol del cielo en mundo (fila 312 de la DLL, no gira con la camara en repeticiones); si no hay, el de la luz (111)
 float3 PESSunSky() { float4 S = IniParams.Load(int2(312, 0)); return (S.w > 0.5 && S.y > 0.0) ? normalize(S.xyz) : PESSunWorld(); }
+// (26/12 u0pb22, Agustin: "darle el color de el patron del suelo mas notorio y mas adaptado al entorno luz", "los colores entre patrones suele
+// ser distinto", "no viendose desde ciertos angulos y alturas") z57 FRANJAS CON EL SOL (0 = como antes, 1 = natural). La tabla del juego solo
+// mira la camara. Cada franja es pasto peinado para un lado: sus hojas muestran la cara ancha N (perpendicular a la hoja, para el lado de
+// donde viene). Si el sol y la camara estan del mismo lado de esa cara se ve luz reflejada; si estan en lados opuestos, la que cruza la hoja
+// (55 %). Se compara con la franja vecina (peinada al reves), asi el promedio de las dos no cambia: con el sol atras o de frente el patron se
+// da vuelta, como en la cancha. Aparte cada franja tiene su tono propio, que no depende de la camara ni de la altura.
+// g = grano (mundo), V = hacia el ojo, S = hacia el sol. Devuelve x = luz de esta franja contra la vecina (-1..1), y = tono propio (-1..1)
+float PESMowFace(float3 N, float3 V, float3 S) {
+  float a = dot(N, S), b = dot(N, V);
+  return abs(a * b) * (a * b > 0.0 ? 1.0 : 0.55);
+}
+float2 PESMowSun(float3 g, float3 V, float3 S) {
+  float s = length(g.xz);
+  if (s < 0.02) return float2(0.0, 0.0);
+  float2 d = g.xz / s; float c = sqrt(saturate(1.0 - s * s));
+  float f1 = PESMowFace(float3(-d.x * c, s, -d.y * c), V, S), f2 = PESMowFace(float3(d.x * c, s, d.y * c), V, S);
+  return float2((f1 - f2) / (f1 + f2 + 0.5), dot(d, float2(0.8, 0.6))) * saturate(s / 0.15);   // 0.5 = las hojas que no siguen el peinado
+}
+// m = PESMowSun, sunV = 1 al sol, 0 en la sombra (ahi queda solo el tono propio). Multiplica el albedo
+float3 PESMowTone(float2 m, float sunV) {
+  float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0);
+  if (k < 0.001) return float3(1.0, 1.0, 1.0);
+  float c = m.x * sunV * (IniParams.Load(int2(114, 0)).w > 0.5 ? saturate(IniParams.Load(int2(414, 0)).w * 1.2) : 0.0);
+  float l = c + 0.20 * m.y * (1.0 - saturate(abs(c) / 0.20));   // cuando el sol no separa las franjas las separa su tono
+  return clamp(1.0 + 0.35 * k * l, 0.55, 1.6) * (1.0 + k * clamp(0.8 * m.y + 0.4 * c, -1.0, 1.0) * float3(0.07, 0.0, -0.11));   // cada franja con su tono (una mas amarilla, la vecina mas azulada) desde cualquier angulo
+}
 // (12/11, Agustin, captura 21.20.40: "el pasto super cercano se ve mucho mas brillante que el demas, puedes hacer que el pasto de lejos
 // mantenga ese brillo y color") las hojas 3D salian ~1.6-1.9 veces mas claras que las tarjetas y el suelo por un error de cuenta (su
 // oclusion iba como 0.84..1 y el atlas la guarda como la mitad: el PS la duplica). Arreglado eso, x433 = BRILLO DEL NATURAL: una sola

@@ -94,6 +94,8 @@ int Wrap(int a, int n) { a %= n; return a < 0 ? a + n : a; }
 // 2 Jugada, 3 Caminando; al cambiarlo el juego arma la camara nueva), +0x64d = a quien mira (0 la pelota, 1..22 los jugadores) y +0x64e + i = si ese
 // existe. La posicion de cada uno la da la linea (+0x120 + i * 8, vf 1). Se escribe en el hilo del juego, solo con la vtable de match::Replay
 static std::atomic<int> s_camMode{-1}, s_camTgt{-1}, s_camModeNow{-1}, s_camTgtNow{-1}; static std::atomic<unsigned long long> s_camMs{0};
+static std::atomic<unsigned long long> s_posMs{0};   // hasta cuando hacen falta las posiciones (panel, /api/repcam)
+void ReplayCamWantPos() { s_posMs.store(GetTickCount64() + 3000); }
 static SRWLOCK s_tpLk = SRWLOCK_INIT; static float s_tp[23][3]; static bool s_tpOk[23] = {};
 static void ReplayCamTick(void* line) {
     __try {
@@ -102,7 +104,7 @@ static void ReplayCamTick(void* line) {
         if (m >= 0 && m <= 3) R[0x64c] = (unsigned char)m;
         if (t == 0 || (t > 0 && t < 23 && R[0x64e + t])) R[0x64d] = (unsigned char)t;
         s_camModeNow.store(R[0x64c]); s_camTgtNow.store(R[0x64d]); s_camMs.store(GetTickCount64());
-        if (!FreeCamActive() && !FreeCamTestHolding()) return;   // las posiciones solo si alguien las usa
+        if (!FreeCamActive() && !FreeCamTestHolding() && GetTickCount64() > s_posMs.load()) return;   // las posiciones solo si alguien las usa
         float p[23][3]; bool ok[23] = {};
         for (int i = 0; i < 23; i++) { void** o = *(void***)((unsigned char*)line + 0x120 + i * 8); if (!o || (i && !R[0x64e + i])) continue;
             const float* w = ((const float* (*)(void*))(*(void***)o)[1])(o); if (!w || !(fabsf(w[0]) < 200.0f) || !(fabsf(w[2]) < 100.0f) || !(fabsf(w[1]) < 60.0f)) continue; memcpy(p[i], w, 12); ok[i] = true; }

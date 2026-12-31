@@ -1,0 +1,15 @@
+# Quien deja roja la piel a la sombra (medido 27/12: sol 1.71, sombra 2.12 con x906 / y906 = 1). Una causa por foto, camara quieta. R/G de la misma mejilla a la sombra.
+cuadros | 40
+siempre | camara | x906=1, y906=1
+base | camara |
+sin_saturacion_sombra | camara | z109=0
+sin_color_superficie | camara | x48=0
+sin_oclusion_rojiza | camara | z11=0
+sin_rebote_cuerpos | camara | z808=-1
+sin_rebote_pantalla | camara | w153=0
+sin_varios_saltos | camara | x553=0
+sin_ancho_sss | camara | z81=0, x805=0
+sin_sangre | camara | x654=-1, x16=0
+sin_camara_auto | camara | w129=0
+todo_junto | camara | z109=0, x48=0, z11=0, z808=-1, x553=0, x654=-1
+base_otra_vez | camara |

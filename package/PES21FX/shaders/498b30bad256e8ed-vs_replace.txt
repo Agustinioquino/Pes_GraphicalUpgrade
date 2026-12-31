@@ -418,7 +418,8 @@ void main(
   out float4 o5 : TEXCOORD4,
   out float4 o6 : TEXCOORD5,
   out float4 o7 : TEXCOORD6,   // (04/11) zw = raiz de la hoja en pantalla (NDC), para el color del suelo de x291 / y330
-  out float4 o8 : TEXCOORD7)   // PES21 pasto v3: x seco (0..1), y pelado, z valor al azar por hoja (27/10 h), w = 1 + banda del atlas (0 = sin v3)
+  out float4 o8 : TEXCOORD7,   // PES21 pasto v3: x seco (0..1), y pelado, z valor al azar por hoja (27/10 h), w = 1 + banda del atlas (0 = sin v3)
+  out float2 o9 : TEXCOORD8)   // (26/12 u0pb22) z57: franja contra la vecina (PESMowSun: x luz, y tono propio); el PS la aplica con la sombra
 {
   float4 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11;
   // === PES21 pasto extendido: parcela emitida por el mod (cb5[8].y = 1234.5): x vertices por tarjeta de la malla propia
@@ -506,7 +507,7 @@ void main(
     if (lim > 0 && cb5[8].x > 0.5) {
       int card = (int)(vid / (uint)(cb5[8].x + 0.5)) + chkB;
       if (card >= lim) {
-        o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+        o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
         return;
       }
       pesCard = card;
@@ -578,7 +579,7 @@ void main(
         int tyO = (int)(IniParams.Load(int2(104, 0)).y + 0.5);
         float hO = 0.058 * PES_NAT_CUT * (tyO == 2 ? 1.45 : 1.0) * 1.7 * max(clamp(IniParams.Load(int2(439, 0)).y, 1.0, 3.0), 1.8) * (IniParams.Load(int2(432, 0)).w > 0.99 ? 1.0 : 2.0) + 0.02;
         [branch] if (PESOutScreen(ins.xy + float2(csR * root.x + snR * root.y, -snR * root.x + csR * root.y), hO, hO)) {
-          o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+          o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
           return;
         }
       }
@@ -935,7 +936,7 @@ void main(
       if (PESOutScreen(pesCardRoot, hO, hO + 0.06 + 6.0 / max(pesPx, 8.0))) pesKill = true;
     }
     [branch] if (pesKill) {
-      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
       return;
     }
   }
@@ -970,7 +971,7 @@ void main(
     }
     v0.y *= ko;
     if (ko < 0.01) {   // (25/10 c) salida temprana: antes la parcela corria todo el VS (17 muestras) y se anulaba al final
-      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0;
+      o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0;
       return;
     }
   }
@@ -1047,6 +1048,12 @@ void main(
       // w408: tamano de la mata en cm (0 = 12 cm, como antes)
       float cl0 = IniParams.Load(int2(408, 0)).w > 0.5 ? clamp(IniParams.Load(int2(408, 0)).w, 4.0, 30.0) * 0.01 : 0.12;
       float cl = cl0, hOff = 0.0;
+      // (26/12 u0pb22, Agustin: "quizas no es una opcion y es por la forma de crear las matas") x904 matas sin cuadricula. Con floor(raiz / lado) los
+      // bordes de las matas (mas oscuros y bajos) caian todos sobre las mismas rectas de la cancha: mirando a lo largo de ellas se sumaban en franjas
+      // finas cada w408 cm (medido en su juego: 11.9 de 12) y al girar la camara desaparecian. Ahora cada hoja es de la mata con el centro MAS CERCANO
+      // (4 vecinas, centros corridos al azar casi un lado) y la red va girada 32 grados respecto de la cancha. 0 = como antes
+      bool pesVor = IniParams.Load(int2(904, 0)).x > 0.5;
+      if (pesVor) pesRootK = float2(0.8437 * pesRootK.x - 0.5368 * pesRootK.y, 0.5368 * pesRootK.x + 0.8437 * pesRootK.y);
       if (kSz > 0.001) {
         float rg = PESGh21(floor(pesRootK / (6.0 * cl0)) * 0.211 + 0.17);   // zona de 6 matas (multiplo de 1/2, 1 y 2 matas: no se cortan en el medio)
         float kS = saturate(kSz);
@@ -1056,8 +1063,18 @@ void main(
       float2 cid = floor(pesRootK / cl);
       float2 jit = float2(PESGh21(cid * 0.173 + 0.29), PESGh21(cid * 0.311 + 0.71)) - 0.5;
       float2 ctr = (cid + 0.5 + jit * 0.5) * cl;
+      if (pesVor) {
+        float2 pV = pesRootK / cl, bV = floor(pV - 0.5); float dBest = 1e9;
+        [unroll] for (int kC = 0; kC < 4; kC++) {
+          float2 cV = bV + float2(kC & 1, kC >> 1);
+          float2 oV = cV + 0.5 + 0.9 * (float2(PESGh21(cV * 0.173 + 0.29), PESGh21(cV * 0.311 + 0.71)) - 0.5);
+          float dV = dot(pV - oV, pV - oV);
+          if (dV < dBest) { dBest = dV; cid = cV; ctr = oV * cl; }
+        }
+      }
       float hc = PESGh21(cid * 0.137 + 0.43);                       // alto de la mata
       float2 dv = pesRootK - ctr; float dl = length(dv);
+      if (pesVor) dv = float2(0.8437 * dv.x + 0.5368 * dv.y, -0.5368 * dv.x + 0.8437 * dv.y);   // de vuelta a la cancha: hacia donde se abre la hoja
       float edge = saturate(dl / (0.7 * cl));                       // 0 centro de la mata, 1 borde
       float spr = 0.56 * (1.0 + 0.6 * saturate(kSz * 0.5)) * (1.0 - 0.7 * kEvM);       // (08/11 y) z407: mas diferencia de alto entre matas; (11/11 j) w108 menos
       float hf = lerp(1.0, (1.0 - 0.5 * spr + hOff * (1.0 - 0.7 * kEvM) + spr * hc) * (1.0 - 0.30 * (1.0 - 0.5 * kEvM) * edge), saturate(kM));
@@ -1723,6 +1740,7 @@ void main(
     if (Q5.x > 0.5) { r2.xyz = PESMowGrain(pesPm, r2.xyz, Q5.x, Q5.y, 0.55 * clamp(Q5.z, 0.2, 3.0)); pesGrain = r2.xyz; }
     r2.xyz = PESTrampleGrain(r2.xyz, pesRoot, pesLiveW); pesGrain = r2.xyz;   // (12/11 20:30) w443 franjas que se borran donde se juega (como la base)
   }
+  o9 = IniParams.Load(int2(57, 0)).z > 0.001 ? PESMowSun(pesGrain, normalize(cb2[20].xyz - r6.xyz), PESSunSky()) : float2(0.0, 0.0);
   r5.xyz = r2.xyz * float3(0, 0, 1);
   r5.xyz = r2.zxy * float3(0, 1, 0) - r5.xyz;
   r11.xyz = r2.zxy * r5.xyz;
@@ -1933,7 +1951,24 @@ void main(
     float2 mdx = pesExtOrg + float2(rc.x * pesBMid.x + rc.y * pesBMid.z, -rc.y * pesBMid.x + rc.x * pesBMid.z);
     float sg = dot(float3(nmx.x, pesBNm.y, nmx.y), cb2[20].xyz - float3(mdx.x, pesBMid.y, mdx.y)) >= 0.0 ? 1.0 : -1.0;
     float kR = IniParams.Load(int2(413, 0)).y; kR = kR > 0.001 ? saturate(kR) : 0.65;
-    r0.xzw = normalize(lerp(r0.xzw, Nb * sg, kR));
+    // (26/12 tc7k1c, Agustin: "verifica el paso de la luz en el pasto mas cercano") w81 LUZ QUE CRUZA CADA HOJA (0 = como antes, 1 = natural).
+    // La cara que se ve de una hoja con el sol DETRAS quedaba sin sol: la normal mira a la camara y N.L daba casi 0, y la contraluz de la
+    // composicion (y57, z414) solo mira el angulo entre la camara y el sol, no el de la hoja. Una hoja de pasto deja pasar casi tanta luz como
+    // la que refleja: aca esa cara recibe el 75 % de lo que recibiria de frente (la sombra del sol sigue mandando) y sale mas verde amarilla
+    float3 pesNf = Nb * sg;
+    float pes81 = clamp(IniParams.Load(int2(81, 0)).w, 0.0, 2.0);
+    if (pes81 > 0.001 && IniParams.Load(int2(114, 0)).w > 0.5) {
+      float3 Sw81 = normalize(PESSunWorld());
+      float c81 = dot(pesNf, Sw81);                                        // < 0: el sol pega del otro lado de la hoja
+      if (c81 < 0.0) {
+        pesNf = normalize(lerp(pesNf, normalize(pesNf - Sw81 * (1.75 * c81)), saturate(pes81)));
+        float t81 = saturate((0.995 - o1.y) / 0.985);                      // 0 raiz, 1 punta
+        float g81 = saturate(-1.6 * c81) * smoothstep(0.10, 0.75, t81) * pes81 * (1.0 - pesPaint);
+        o3.xyz = saturate(o3.xyz * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.22, 0.66), saturate(0.6 * g81)));
+        o1.w = saturate(o1.w * (1.0 + 0.6 * g81));
+      }
+    }
+    r0.xzw = normalize(lerp(r0.xzw, pesNf, kR));
   }
   o4.x = dot(r0.xzw, cb2[8].xyz);
   o4.y = dot(r0.xzw, cb2[9].xyz);

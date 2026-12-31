@@ -27,7 +27,19 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 895;   // (24/12 tc7k1c) 894 = PENUMBRA REAL en las tres sombras del jugador y en la del estadio: x tamano del sol (0 = 1 = el real), w 1 = como antes. (24/12 tc7k1c) 890 a 893 = EL ESTADIO EN LOS RAYOS (rtestadio.cpp, pes_estadio.hlsli). (24/12 u0pb22) 889 = PASTO EN LA CAMARA DE JUEGO (grass.cpp, 498b30, pes_grass_cull_cs): x pasto desde el saque, y ancho minimo px. Antes: kParamCount = 889
+constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
+// antes: constexpr int kParamCount = 915;   // (31/12 tc7k1c) 914 = TRAMOS DE LA SOMBRA DEL SOL DEL MOTOR (exepatch.cpp: x primer tramo, y alcance, z sesgo, w la DLL)
+// antes: constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
+// antes: constexpr int kParamCount = 913;   // (31/12 tc7k1c) 912 = SOMBRA PROPIA CON RAYOS (pes_headshadow.hlsli: x 1 = el atlas por personaje no se aplica donde hubo trazado)
+// antes: constexpr int kParamCount = 912;   // (30/12 tc7k1c) 911 = CUELLO DE LA CAMISETA sin la trama del mod (7e64 / c7ae / a41e: x 1 = prueba, 0 = como antes, y cuanto queda)
+// antes: constexpr int kParamCount = 911;   // (27/12 tc7k1c) 910 = PERSONAS PEGADAS A LA CAMARA (personacerca.cpp: x metros de margen para volver a verse, 0 = como el juego)
+// antes: constexpr int kParamCount = 910;   // (27/12 tc7k1c) 909 = REBOTE CON RAYOS (rtestadio.cpp: x segundo rebote, y no cortarse con el sol en movimiento, z la DLL); 908 = REBOTE DEL ESTADIO DEL MOTOR (rebotemotor.cpp: x fuerza, 0 = la del juego, negativo = sin rebote)
+// antes: constexpr int kParamCount = 908;   // (26/12 tc7k1c) 907 = color medido de las tribunas (lo escribe lightmeter.cpp, no va al ini: rgb, w cuanto vale); 906 = z las tribunas devuelven sol con ese color (0 = gris como antes); SOMBRA SIN ROJO DE MAS: x saca los tintes rojizos de la piel tapada (619b PesSomN, 0 = como antes), y tono conservado en lo oscuro (filmtone.cpp, 0 = como antes)
+// antes: constexpr int kParamCount = 906;   // (26/12 tc7k1c) 905 = MALLA DE LOS RAYOS ACTUALIZADA (rtshadow.cpp: x 1 = refit cuando entran los mismos triangulos, rearmada cada 8 cuadros); 904 pasto (u0pb22)
+// antes: constexpr int kParamCount = 904;   // (26/12 tc7k1c) 903 = SOL REAL POR ESTADIO (solestadio.cpp + estadios_sol.txt): x 1 = prendido, y 1 = fecha del partido, z grados que se suman al rumbo, w estadio en los rayos: cobertura minima de los dibujos con agujeros (0 = 0.6, -1 = no entran); 904 reservada para el pasto (u0pb22)
+// antes: constexpr int kParamCount = 903;   // (25/12 tc7k1c) 902 = TRIBUNA A LA SOMBRA (solo shader 619b: x 1 = prendida / 2 = + vista de prueba (fila vacia = apagada), y luz que queda a la sombra 0 = 0.56, z cuanto va al color del cielo 0 = 0.6)
+// antes: constexpr int kParamCount = 902;   // (25/12 tc7k1c) 901 = LUZ DE LA SOMBRA CON LA CUENTA FISICA (solo shader 619b: x 1 = prendida (fila vacia = apagada), y fuerza 0 = 1, z tope en partes del sol 0 = 0.35, w tintes rojizos de la piel tapada: 0 = a gris, 1 = quedan)
+// antes: constexpr int kParamCount = 901;   // (24/12 q6o44g) 900 = MENOS HEBRAS DE LEJOS (hairown.cpp, ya no depende de 802): x 1 = siempre todas, y mm por pixel hasta donde van todas (0 = 0.45). (24/12 q6o44g) 899 = LUZ DE AMBIENTE DEL PELO con hebras (fda6 + t61): x fuerza (0 = como antes), y alivio de la oclusion de pantalla, z tope (0 = 6), w luz que atraviesa las hebras (pes_hair41 en las 5 pasadas del sol, 0 = la de siempre). (24/12 q6o44g) 898 = HEBRAS NITIDAS en la pasada final (0f5c2b99, solo donde hay pelo: t61): x fuerza a traves de la hebra (0 = como antes), y promedio a lo largo, z 1 = vista. (24/12 q6o44g) 897 = MAPAS DE PIEL PROPIOS DE UNA CARA, los cuatro nuevos (skinown.cpp SkinOwnZonas, mapas_piel\\<id>_sss / _zonas / _poros / _poros2.dds en t22 / t25 / t28 / t42): x 1 = los comunes, como antes. (24/12 tc7k1c) 896 = COLOR NUEVO (filmtone.cpp + colornuevo.h + 5f32caac): x 1 = como antes, y tono conservado (0 = 0.6), z caracter del estadio (0 = 1, < 0 nada), w tono calido / frio que queda (0 = 0.4, < 0 nada). (24/12 tc7k1c) 895 = CARAS CONVERTIDAS CON EL SHADER DE PIEL (carapiel.cpp): x 1 = no (como antes). (24/12 tc7k1c) 894 = PENUMBRA REAL en las tres sombras del jugador y en la del estadio: x tamano del sol (0 = 1 = el real), w 1 = como antes. (24/12 tc7k1c) 890 a 893 = EL ESTADIO EN LOS RAYOS (rtestadio.cpp, pes_estadio.hlsli). (24/12 u0pb22) 889 = PASTO EN LA CAMARA DE JUEGO (grass.cpp, 498b30, pes_grass_cull_cs): x pasto desde el saque, y ancho minimo px. Antes: kParamCount = 889
 // (24/12 vcc50i) 882 = ROPA CON FISICA EN LA SOMBRA (headshadow.cpp HeadShadowKit*, hooks.cpp KitAtlas, pes_headshadow.hlsli: x prende, y margen mm, z corrimiento de la quieta cm, w vista), 883 (DLL) = su estado. 884 = camisetas por personaje (cuerpo.cpp ShAssign): x 1 = como antes, por lugar. (24/12 q6o44g) 888 (DLL) = sol del cuadro con la cuenta vieja (M^T), solo para las cejas y la brujula; 628.y = 1 = la 111 y la 435 como antes. 880..884 vcc50i, 885..887 u0pb22 (pasto)
 // antes: constexpr int kParamCount = 888;   // (23/12 noche) PASTO DE CERCA Y EN GAMEPLAY (hilo del pasto de cerca): 885 = x 1 contar las tarjetas con el alto real, y alto minimo en pantalla px, z cuanto puede crecer, w pasto del mod hasta la camara (0 no / 1 si el juego no dibuja el suyo / 2 siempre); 886 = x relieve de lejos, y luz dentro de la mata, z translucidez de cerca; 887 = x capas lejos, y capas a media distancia, z tarjetas bajo las hojas 3D
 // antes: constexpr int kParamCount = 882;   // (24/12 tc7k1c) 881 = MALLAS LIVIANAS EN LOS RAYOS (rtshadow.cpp + pes_rt_gs.hlsli: x 1 = como antes (mallas enteras, entran 2 o 3 jugadores), y detalle 0 = 1, 0.25..1, z miles de triangulos que mira la placa por cuadro 0 = 1600); 880 la usa vcc50i (piernas), 885..888 u0pb22 / q6o44g
@@ -190,6 +202,9 @@ struct Rule { uint64_t hash = 0; uint64_t vsCond = 0; std::vector<RuleAction> ac
 struct PresetValue { int idx, comp; float value; };
 struct PresetFile { std::string file, name, author; int stadium = -1, timeofday = -1; std::vector<PresetValue> values; };
 struct MatchInfo { bool known = false; int stadium = -1, timeofday = -1, weather = -1, season = -1, tournament = -1;
+    // (26/12 tc7k1c) carpeta del stadium-server de Sider, en minusculas ("classic\estadio monumental"). Vacia = estadio propio del juego. Con
+    // stadium-server el id es solo la ranura: decenas de estadios distintos salen con el mismo numero
+    std::string stadiumPath;
     // (28/11 oct0yg) clima de Sider: 0 despejado, 1 lluvia, 2 NIEVE. Antes todo miraba weather == 1 y con nieve el mod hacia como si
     // estuviera despejado (viento, sudor, ropa mojada, suelo, sol del pasto). Precip() = cae algo del cielo; Snow() = nieve
     bool Precip() const { return known && (weather == 1 || weather == 2); }
@@ -259,6 +274,7 @@ struct Config {
     float camVert = 1.0f;                      // (15/11) [PES21FX] camara_vertical: subir / bajar (Q / E, L2 / R2) va a la velocidad de vuelo x esto (0.1 .. 5)
     int replaySlow = 1;                        // (14/11 g) [PES21FX] repeticion_lenta: la repeticion normal va a la velocidad lenta del visor (SlowMoServer)
     int cursorKey = VK_F1;                     // (14/11 c) tecla que prende / apaga el cursor ([PES21FX] tecla_cursor = F1, 0 = ninguna)
+    int origKey = VK_END;                      // (26/12 tc7k1c) tecla que muestra el juego SIN el mod y vuelve ([PES21FX] tecla_original, 0 = ninguna)
     int menuMouseKey = 0;                      // (11/11 v2) tecla que saca / pone el mouse en los menus (0 = ninguna, de fabrica: Agustin 22:23 no la necesita) ([PES21FX] tecla_mouse_menus = F8...)
     int keyHud = 4;                            // (11/11) cuadrito con la ultima tecla apretada: 0 apagado, 1..4 esquina ([PES21FX] ultima_tecla)
     int motorHelpBar = 0; int motorBg = 1, motorCam = 1, motorGizmo = 1, motorKeys = 1, motorOwnMenu = 1, motorGameUi = 0, motorGrid = 1, motorGridSize = 0, motorStartPlayer = 0, motorSound = 1, motorSoundVol = 55, motorFont = 1; std::string motorLoadTimes; float motorScale = 1.4f; float motorPanelLW = 250.0f, motorPanelRW = 320.0f; int motorPanelLOn = 1, motorPanelROn = 1; int motorDock[2] = { 0, 1 }, motorStackTop = 0, motorRes = 100; float motorSplit = 0.5f, motorFloat[2][4] = { { 80, 140, 250, 560 }, { 900, 140, 320, 620 } }; int motorGridAlpha = 100, motorGridMajor = 5, motorGridAxes = 1; float motorGridCell = 1.0f; float motorNear = 0.05f, motorFar = 1000.0f; int motorUndoSteps = 40, motorAutoSave = 0, motorAutoSaveMin = 5; float motorText = 1.0f, motorCamSpeed = 0.0f, motorCamSens = 0.0f; float motorPanelX = 0, motorPanelY = 0; int motorPage = 1; int motorScene = 1, motorJug = 1;   // (16/11) motorvista.cpp: jugador en la escena principal ([PES21FX] motor_escena)                         // (11/11) motorpage.cpp: el estudio del Motor con filas nativas del juego ([PES21FX] motor_pagina)
@@ -402,6 +418,9 @@ void GrassOnExecuteCL(ID3D11DeviceContext* c, ID3D11CommandList* l);   // (26/10
 // (25/10) shaders de un dibujo tal como los ve la DLL: entradas (para BeforeDraw) + objetos puestos (hooks.cpp)
 struct ShaderBind { const ShaderEntry* vs = nullptr; ID3D11VertexShader* vsObj = nullptr; const ShaderEntry* ps = nullptr; ID3D11PixelShader* psObj = nullptr; };
 ShaderBind BindShadersRaw(ID3D11DeviceContext* c, const ShaderBind& b);
+// (24/12) caras convertidas con el shader de piel (carapiel.cpp): lo que habia puesto, para devolverlo despues del dibujo
+struct CaraPielScope { bool on = false; ShaderBind old; ID3D11InputLayout* il = nullptr; ID3D11ShaderResourceView* srv[5] = {}; ID3D11SamplerState* smp[3] = {}; ID3D11Buffer* mat = nullptr; UINT matIni = 0, matN = 0; };
+void CaraPielBegin(ID3D11DeviceContext* c, const ShaderEntry* ps, const ShaderEntry* vs, UINT n, UINT ini, INT base, CaraPielScope& s); void CaraPielEnd(ID3D11DeviceContext* c, CaraPielScope& s); void CaraPielPresent();
 extern thread_local bool t_sparseGrass;
 extern int g_grassPatchesLastFrame;
 struct GrassDbg { int calls = 0, emits = 0, patches = 0, sparse = 0, sparseLast = 0, lost = 0; int ring[3] = {0, 0, 0}; UINT lod = 0, rtW = 0, cb2off = 0; bool cam = false; float ex = 0, ez = 0; const char* why = nullptr; };
@@ -528,6 +547,7 @@ void SolRelojPresent();   // (02/11) registro de hora del dia / sol / sunLux del
 void GrassDistPresent();  // (26/10) busca el recorte de distancia del pasto 3D del juego ya descifrado (grassdist.cpp)
 // (23/10) camara del motor (camhook.cpp): cortes de camara del juego (CameraSystem 0x14198d3b0) y reinicios del TAA del juego
 int PresentNo();
+void KeyBlockFocusLost();   // (26/12) keyblock.cpp: suelta el puntero al perder el foco con la ventana sin bordes
 void BorderlessStart();   // (15/11) borderless.cpp
 void BorderlessEnsure(HWND w, bool windowed, unsigned bw, unsigned bh);
 void StartHangWatch();   // (08/11 c) vigia de congelamientos (main.cpp)
@@ -564,6 +584,8 @@ extern WindHeight g_windHeight;
 float WindHeightK(const WindHeight& hp, float h);   // viento a la altura h (m) / viento a la altura del viento (hp.ref, de fabrica 1.8 m)
 void WindFrame(float (*p)[4], double tReal);   // (13/11 sk9ema) viento unico: filas 494 / 495 (wind.cpp), despues de la fila 157
 void SolLibreFrame(float (*p)[4], double t);
+void SolEstadioFrame(float (*p)[4], double t);   // (26/12 tc7k1c) sol real por estadio (solestadio.cpp, fila 903), antes de SolLibreFrame
+void SolEstadioGeo(float lonLat[2], int& gmt, unsigned short fecha[3]);
 bool SolLibreRealSun(float& azDeg, float& elDeg);   // (14/11) sol del partido para el menu (con g_cfgMutex tomado)   // UpdateTimeParams
 void ShirtPoseFrame(float (*p)[4], double t);   // (15/12 vsm0dc) pliegues de la remera segun la pose (musculo.cpp): filas 724..756; UpdateTimeParams
 void SudorFrame(float (*p)[4], double t);      // (13/11) sudor 2 por jugador (sudor.cpp): filas 460..492; UpdateTimeParams
@@ -581,6 +603,10 @@ void SolEditorExposicion(bool on, float comp, float minEV, float maxEV, float in
 bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1 + exposicion del estadio -14..-7; off: luz 0 y
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
 bool InEngineAA(); void NoteEngineAAPs(unsigned long long h);   // (13/12 hpl6ke) camhook.cpp: dentro del TAA del juego / anota su PS
+void PersonaCercaPresent();                     // (27/12 tc7k1c) personacerca.cpp: quien queda pegado a la camara no entra y sale (fila 910)
+void PasadasPresent(); std::string PasadasPedir(int cuadros); bool PasadasOff(const std::string& names);   // (31/12 tc7k1c) pasadas.cpp: lista, costo y apagado de prueba de las pasadas del motor
+void SombraMotorPresent();                      // (31/12 tc7k1c) sombramotor.cpp: sombra horneada del estadio del motor (fila 913)
+void ReboteMotorPresent();                      // (27/12 tc7k1c) rebotemotor.cpp: fuerza del rebote del estadio que calcula el motor (fila 908)
 void DofPresent();                              // (13/12 hpl6ke) dof.cpp: lee la lente de PluginDepthOfField::vf8 y publica la fila 630 (bokeh con la lente del juego)
 void FilmTonePresent();                           // (10/12 wn91iz) filmtone.cpp: lee el tonemap del motor (PluginTonemap::vf8) y arma la tabla 33^3 "pes_filmlut" (fila 620)
 void CamHookPresent();                            // ganchos (primer Present), 160 = cuadros desde el corte / cortes / TAA / ok
@@ -645,6 +671,10 @@ void BodySimSeen();                                // el simulador del mod de ro
 void BodyReloadShaders();
 struct InputElemInfo { std::string sem; UINT idx, fmt, slot, off; };
 bool InputLayoutInfo(ID3D11InputLayout* il, std::vector<InputElemInfo>& out);
+// (25/12 tc7k1c) grabador de dibujos para el entorno de pruebas (cuadro.cpp): todos los elementos del layout, tambien los de instancia
+struct InputElemInfoFull { std::string sem; UINT idx, fmt, slot, off, cls, step; }; bool InputLayoutInfoFull(ID3D11InputLayout* il, std::vector<InputElemInfoFull>& out);
+extern std::atomic<int> g_cuadroWant; void CuadroArgs(UINT start, INT base, UINT startInst); void* CuadroPre(ID3D11DeviceContext* c, const ShaderEntry* vs, const ShaderEntry* ps, int kind, UINT verts, UINT inst); void CuadroPost(ID3D11DeviceContext* c, void* p); void CuadroPresent();
+bool CuadroPedir(uint64_t ps, uint64_t vs, UINT minCount, int saltar, const std::string& nombre, const std::string& nota); std::string CuadroEstado();
 // (04/11 c) barba que sigue los huesos de la cara (regla "beard = <slot>" en el VS del pelo 2f1af485): cbuffer de la malla + paleta de las pieles (t116) + enlace por vertice (t117)
 bool BeardForDraw(ID3D11DeviceContext* c, UINT count, UINT start, INT base, ID3D11Buffer** cb, ID3D11ShaderResourceView** pool, ID3D11ShaderResourceView** bind);
 ID3D11Buffer* ExprBufferForDraw(ID3D11DeviceContext* c, UINT count, UINT start, INT base, const float** headCentroid = nullptr, int* headIdx = nullptr, ID3D11ShaderResourceView** shapeSrv = nullptr, ID3D11ShaderResourceView** shapeWr = nullptr, ID3D11ShaderResourceView** tessSeam = nullptr, bool body = false, ID3D11Buffer** wrCb = nullptr, bool skinPs = false);   // (08/11) wrCb: cbuffer b12 del PS con los pesos de arrugas del juego suavizados (solo si skinPs: PS 5ce3 / ce188)   // (04/11 g) body: piel del cuerpo (VS 1c02a92a), solo pesos de borde   // (04/11 b) tessSeam: pesos de borde de la malla (t119 del VS) solo si es piel de la cara teselable (facetess.cpp)
@@ -740,7 +770,7 @@ bool ExprFaceAny(); float ExprFaceOnAxis(const float* camPos, const float* camFw
 struct FaceItem { const void* node; float c[3]; char name[40]; unsigned id; float age; }; int ExprFaceList(FaceItem* out, int max, bool loose = false); std::string ExprFaceListText(); bool FaceItemIs(const FaceItem& f, const std::string& who); bool FreeCamFaceWho(const std::string& who, std::string& name, unsigned& id);   // (23/12) jugadores de pie en la cancha, para el recorrido de la prueba
 bool PitchBallPosFresh(float out[3], double maxGameAge);
 void FreeCamTestHold(bool on); bool FreeCamTestHolding(); bool CamReplayAngle(float* rad, float* zoom, bool write);
-bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]);   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
+bool ReplayCamSet(int mode, int target); bool ReplayCamGet(int* mode, int* target); bool ReplayCamPos(int i, float out[3]); void ReplayCamWantPos();   // (23/12) camara real de la repeticion: cual y a quien mira (repeticion.cpp)
 std::string CarasTexInfo(const std::string& id);   // (23/12) prueba con la camara real de la repeticion (freecam.cpp, camnombre.cpp)
 bool ExprFaceFrame(const float* camPos, const float* camFwd, const void** lock, float c[3], float fw[3], float up[3], double* age);   // (02/11) cara en el mundo desde el esqueleto (exprbones.cpp)
 bool ExprHeadNow(const void* node, float c[3], float fw[3], float up[3], double* age);   // (24/12) la cabeza de ESE personaje, con su antiguedad
@@ -797,6 +827,8 @@ void AutoCapturePresent(ID3D11Texture2D* frame);   // hooks.cpp
 // (08/11) panel en vivo (panel.cpp): HTTP solo en 127.0.0.1 para la pagina tools\visor; camara libre y camara del juego para el panel
 void VivoStart(); void VivoPresent(); void VivoOverlayDraw(); bool VivoWantsDraw(); float VivoFilaParaGuardar(int f, int c, float viva); void VivoAnotarFila(int f, int c, float antes, float puesto); bool VivoHttp(const std::string& metodo, const std::string& ruta, const std::string& query, const std::string& cuerpo, int& codigo, std::string& out);   // (22/12 xzklxl) codigo en vivo: modulos C++ de PES21FX\vivo (vivo_win.cpp)
 void PanelStart(int port); void PanelPresent(ID3D11Texture2D* frame); bool PanelTesting();   // (22/12 q6o44g) control remoto: hay valores de prueba puestos (no se guarda el ini)
+// (23/12 vcc50i) archivojuego.cpp: leer una imagen de los simbolos del menu con el lector del propio juego (para el menu nuevo). 0 = bien, 1 = no existe, 2 = ruta no permitida, 3 = juego no listo, 4 = fallo
+int GameFileExists(const std::string& ruta); int GameFileRead(const std::string& ruta, std::vector<unsigned char>& out); void GameFileStats(unsigned& ped, unsigned& ok, unsigned& noEsta, unsigned& fallo);
 void FreeCamFaceView(float yaw, float pitch, float half, float lift); const char* GpuZoneName(int k); void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs);
 extern std::atomic<unsigned> g_hairOwnTotal, g_hairSimTotal;   // dibujos de la pasada propia del pelo y cuadros de la simulacion, desde el arranque
 // (22/12 noche, Agustin: "haz que la depuracion sirva para arreglar lo demas y verificar el funcionamiento, pegado a la cabeza") estado del pelo para /api/datos
@@ -847,7 +879,7 @@ bool HairStrandOn(); ID3D11RenderTargetView* HairStrandBegin(ID3D11RenderTargetV
 ID3D11ShaderResourceView* HairStrandSRV(); void HairStrandPresent(); void HairStrandReloadShaders(); ID3D11Buffer* HairStrandModelCB(ID3D11DeviceContext* c, UINT idxCount);   // (15/12 q6o44g) marca el pelo de un modelo con hebras reales (b13 del replay)
 extern std::atomic<const char*> g_initStep; extern std::atomic<unsigned long long> g_initStepT;   // (14/12 tc7k1c) paso de enganche en curso (hooks.cpp), lo mira el vigia
 bool SkinBakeOn(); void SkinBakeAddPiece(int id, const float* ps, UINT nv, const uint32_t* tri, size_t nIdx, UINT vmin, const float* uv0, const float* uv1, const float* nrm); void SkinBakeForget(int id); ID3D11ShaderResourceView* SkinBakeForDraw(int meshId, const void* tex, const void* ib, bool uv1); void SkinBakePresent(); int ExprLastMeshId();   // (14/12 tc7k1c) skinbake.cpp: grosor y curvatura horneados por cara en el juego
-bool SkinOwnOn(); ID3D11ShaderResourceView* SkinOwnGet(const std::string& id); void SkinOwnReload();   // (14/12 q6o44g) mapas de piel propios de una cara (fila 645)
+bool SkinOwnOn(); ID3D11ShaderResourceView* SkinOwnGet(const std::string& id); void SkinOwnReload(); bool SkinOwnZonas(const std::string& id, ID3D11ShaderResourceView* out[4]);   // (14/12 q6o44g) mapas de piel propios de una cara (fila 645)
 bool SkinThkOn(); ID3D11RenderTargetView* SkinThkBegin(ID3D11RenderTargetView* rt0, int kind, ID3D11PixelShader** ps, ID3D11DepthStencilState** dss, ID3D11ShaderResourceView** map); ID3D11ShaderResourceView* SkinThkSRV(); void SkinThkPresent(); void SkinThkReload();   // (14/12 tc7k1c) skinthk.cpp
 bool HairGeoOn(); bool HairGeoBegin(ID3D11DeviceContext* c); void HairGeoEnd(ID3D11DeviceContext* c); void HairGeoDrawn(ID3D11DeviceContext* c);   // (14/12 q6o44g) hebras reales desde las tarjetas (fila 640)
 // (07/11) medidor de VRAM y de costo en la GPU (gpumeter.cpp)
@@ -861,6 +893,7 @@ void GpuShaderProfFinish(ID3D11DeviceContext* c, SpCtx& x); void GpuShaderProfKi
 // (13/11) rendimiento del cuadro y del equipo (perfrec.cpp): reparto del cuadro, CPU / hilos, placa en %, VRAM, RAM, disco, tirones
 extern std::atomic<bool> g_perfOn; extern thread_local uint64_t t_perfCall; extern thread_local int t_perfDepth;
 void PerfDrawDone(uint64_t t0, uint64_t c0, bool imm, bool draw); void PerfExecTicks(uint64_t ticks); void PerfFinishList();
+struct TironTramo { const char* n; double t0; explicit TironTramo(const char* nombre); ~TironTramo(); }; void TironPresent(uint64_t entra, uint64_t antes, uint64_t despues);   // (24/12 q6o44g) que paso en cada tiron (tiron.cpp)
 void PerfPresent(IDXGISwapChain* sc, UINT sync, uint64_t tEntry, uint64_t tBefore, uint64_t tAfter);
 struct PerfWin { int64_t f0 = 0, f1 = 0; double t0 = 0, t1 = 0; };
 struct PerfTop { DWORD tid = 0; float pct = 0; char name[112] = {}; };
@@ -917,7 +950,7 @@ void RtShadowGetStatus(RtStatus& s); std::string RtShadowProbeText(); ID3D11Shad
 // (24/12 tc7k1c) el estadio en los rayos (rtestadio.cpp, filas 890 a 893)
 struct EstTake { ID3D11GeometryShader* gs = nullptr; ID3D11Buffer* so = nullptr; UINT off = 0; };
 bool EstadioOn(); int EstadioBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* d); void EstadioNoteSkip(int why, uint64_t vs); bool EstadioVsSkinned(const void* code, size_t n); bool EstadioPsDiscards(const void* code, size_t n);
-bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t); void EstadioNoteSun(); void EstadioPresent(); std::string EstadioText(); void EstadioBindPS(ID3D11DeviceContext* c); ID3D11ShaderResourceView* EstadioSRV(int k);
+bool EstadioWant(ID3D11DeviceContext* c, UINT verts, int layout, uint64_t vs, uint64_t ps, EstTake& t, bool holes, ID3D11ShaderResourceView* alpha); bool EstadioHolesOld(); void EstadioNoteSun(); void EstadioPresent(); std::string EstadioText(); void EstadioBindPS(ID3D11DeviceContext* c); ID3D11ShaderResourceView* EstadioSRV(int k);
 float RtSunSize(); bool RtShadowSunWorld(float out[3]);   // rtshadow.cpp: hacia el sol en el mundo segun las cascadas del juego
 bool StadiumShadowRedraw();            // exepatch.cpp: el motor vuelve a dibujar la sombra del estadio
 ID3D11ShaderResourceView* RtShadowAmbForComp(ID3D11DeviceContext* c); ID3D11ShaderResourceView* RtShadowAmbSRV(); bool RtShadowAmbOn();
@@ -931,12 +964,12 @@ void CardTestStart(const std::string& id, int idx = -1, int comp = 0);   // idx 
 void ConfigTouch(int idx, int comp);   // config.cpp: un valor cambiado a mano que no tiene fila en el ini (se agrega al guardar)
 void HeadShadowPresent(); int HeadShadowSlots(); bool HeadShadowBodyOn(); ID3D11ShaderResourceView* HeadShadowSRV(); ID3D11DepthStencilView* HeadShadowDSV();
 ID3D11Buffer* HeadShadowCB(int i); void HeadShadowViewport(int i, D3D11_VIEWPORT& vp); bool HeadShadowIsGameShadow(ID3D11DepthStencilView* v); bool HeadShadowIsGameRes(ID3D11DepthStencilView* v);
-bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); bool HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
+bool HeadShadowIsNearCascade(ID3D11DeviceContext* c, ID3D11DepthStencilView* gameDSV, int kind); ID3D11DepthStencilView* HeadShadowBind(UINT n, ID3D11RenderTargetView* const* rt, ID3D11DepthStencilView* dsv); int HeadShadowOnClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* v, float depth);
 bool HeadDomActive(); ID3D11RenderTargetView* HeadDomRTV(); ID3D11BlendState* HeadDomBlend(); ID3D11ShaderResourceView* HeadDomSRV(); ID3D11ShaderResourceView* HeadShadowDepthSRV(); void HeadDomNoteDraw(); int HeadDomTakeDraws();   // (13/12) mapa de opacidad de las cejas
 ID3D11GeometryShader* BrowDomGS(uint64_t vsHash); ID3D11PixelShader* BrowDomPS();   // (13/12) facegen.cpp
 bool HeadHairDomActive(); ID3D11RenderTargetView* HeadHairDomRTV(); ID3D11BlendState* HeadHairDomBlend(); ID3D11Buffer* HeadHairDomCB(int i); ID3D11ShaderResourceView* HeadHairDomSRV(); void HeadHairDomNoteDraw(); int HeadHairDomTakeDraws();   // (15/12 q6o44g) mapa de opacidad de 4 capas del pelo (headshadow.cpp)
 bool HairStrandIsModel(ID3D11DeviceContext* c, UINT idxCount); bool HairStrandOwnsMesh(ID3D11DeviceContext* c, UINT idxCount); ID3D11PixelShader* HairDomPS();   // (15/12 q6o44g) hairtan.cpp
-bool HairOwnOn(); bool HairOwnArm(ID3D11DeviceContext* c, UINT cnt, UINT start, INT base, bool shell); ID3D11Buffer* HairOwnFlagCB(bool own); int HairOwnBegin(ID3D11DeviceContext* c, bool editor); bool HairOwnBind(ID3D11DeviceContext* c, int i, UINT& cnt, UINT& start, INT& base); void HairOwnEnd(ID3D11DeviceContext* c, int drawn); void HairOwnPresent();   // (20/12 q6o44g) pasada propia del pelo con hebras (hairown.cpp, fila 802)
+bool HairOwnOn(); bool HairLodOn(); bool HairOwnArm(ID3D11DeviceContext* c, UINT cnt, UINT start, INT base, bool shell); ID3D11Buffer* HairOwnFlagCB(bool own); int HairOwnBegin(ID3D11DeviceContext* c, bool editor); bool HairOwnBind(ID3D11DeviceContext* c, int i, UINT& cnt, UINT& start, INT& base); void HairOwnEnd(ID3D11DeviceContext* c, int drawn); void HairOwnPresent();   // (20/12 q6o44g) pasada propia del pelo con hebras (hairown.cpp, fila 802)
 void HeadShadowRelease(); extern std::atomic<int> g_headShadowReplays; ID3D11RasterizerState* HeadShadowNoCullRS(ID3D11RasterizerState* orig);
 ID3D11Resource* NamedSRVResource(const std::string& name);   // hooks.cpp: recurso detras de un SRV guardado por regla (sin referencia)
 ID3D11ShaderResourceView* SSSSBeforeComposition(ID3D11DeviceContext* c); ID3D11ShaderResourceView* SSSSSpecSRV(); void SSSSReloadShaders(); double SSSSEditorLightAge(); ID3D11ShaderResourceView* SSSSRefSRV(); ID3D11Buffer* VistaBind(ID3D11DeviceContext* c, const D3D11_VIEWPORT* vp, UINT W, UINT H); void VistaUnbind(ID3D11DeviceContext* c, ID3D11Buffer* old); void SSSSRenderSize(unsigned& w, unsigned& h); extern std::atomic<int> g_ssssDraws;   // ssss.cpp
@@ -953,7 +986,7 @@ bool PruebaWantsHead(); void PruebaPresent(IDXGISwapChain* sc, ID3D11Texture2D* 
 void PruebaStopRequest();   // (08/12) cortar la prueba desde el menu (se corta en el proximo Present, sin g_cfgMutex)
 void PruebaSetGameCam(bool on); bool PruebaGameCam(); void PruebaSetCamBtn(int b); int PruebaCamBtn(); const void* PruebaSubjectNode();   // (08/12) prueba por tema / Debug con la camara normal del juego
 extern bool g_movTour, g_movTopic, g_movCmp;   // (23/12) partes de la prueba en movimiento
-void EstudioPresent(); std::string EstudioPantalla(); std::string EstudioApretar(int botones, int ms, long long seq); void EstudioSoltarMando(); void EstudioCampo(int c); void EstudioGrabar(bool on); std::string EstudioAnotado();   // (24/12) estudio.cpp: llevar el juego a una escena desde un programa aparte
+void EstudioPresent(); std::string EstudioPantalla(); std::string EstudioApretar(int botones, int ms, long long seq); void EstudioSoltarMando(); void EstudioCampo(int c); void EstudioGrabar(bool on); std::string EstudioAnotado(); bool EstudioOnline(); bool PanelPausaPedida(); double PanelUltimoPedido(); bool EstudioRplRate(float* rate); bool EstudioVueltaPend(); bool EstudioRplVuelta(bool playing, float nat, float* rate); void EstudioTiempoParar(); void EstudioTiempoFin(); std::string EstudioTiempoIr(const std::string& mover, const std::string& ir); std::string EstudioTiempo();   // (24/12) estudio.cpp: llevar el juego a una escena desde un programa aparte
 void PruebaMovRequest(int parts, const std::string& who, bool only); std::string PruebaMovState();   // (23/12) arrancarla desde el panel, sin tocar el menu (cualquier hilo)
 int PruebaDebugCount(); const char* PruebaDebugName(int i); const char* PruebaDebugHelp(int i); void PruebaDebugStart(int i);   // (08/12 xkjcco) seccion Debug: cejas, sol, luz volumetrica, kit
 std::string BrowProbeText(int* onOut, int* candOut, int* drawsOut, bool* measuredOut);   // facegen.cpp (08/12 xkjcco): estado de la eleccion de cejas con hebras del ultimo cuadro

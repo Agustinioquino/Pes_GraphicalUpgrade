@@ -60,6 +60,7 @@ static float g_pesHsDbg = 0.0;
 // (12/12 tc7k1c) cuanto sol recibe el lado iluminado del personaje de este pixel: 1 salvo que lo que tapa el sol en el mapa del juego
 // este lejos (techo, tribuna): ahi el otro lado de la oreja tampoco recibe sol. Lo usa pes_skintsm (la luz que cruza la piel)
 static float g_pesTsmSun = 1.0;
+static float g_pesRtCov = 0.0;   // (31/12) fila 912: cuanto cubren los rayos a este pixel (PESRtCover)
 float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, float faceW, float3 dPx, float3 dPy, out float inBox) {
   inBox = 0.0; g_pesHsDbg = 0.0;
   float4 U = IniParams.Load(int2(309, 0));
@@ -103,6 +104,11 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
   bool kitDbg = kind == 1 && K2.w > 0.5;                           // vista de prueba: damero donde la sombra es nueva (con 2 cm no estaba)
   float biasM = max(U.w, 0.0) * 0.00176 * slope + (kind == 1 ? kitB : 0.0);
   float rot = 6.2831853 * frac(52.9829189 * frac(dot(Pv.xy * 731.0 + Pv.z * 113.0, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155, 0)).y * 0.618034);
+  // (28/12 tc7k1c, Agustin: "los parpadeso son de la sombra propia de cabeza") el disco de lecturas giraba distinto en cada pixel Y en cada cuadro
+  // (contador 155 y): la penumbra de la nariz, el menton y el cuello cambiaba de un cuadro al otro y la nitidez lo agrandaba. y894: 0 = como antes,
+  // 1 = el mismo disco siempre (sin ruido en el tiempo ni por pixel), 2 = lo mismo con 32 lecturas (penumbra mas lisa, cuesta mas)
+  const bool hsQuiet = PS894.y > 0.5, hsFine = PS894.y > 1.5;
+  if (hsQuiet) rot = 0.0;
   float2 cs = float2(cos(rot), sin(rot));
   float searchM = kind == 0 ? lerp(0.05, 0.03, faceW) : 0.05;                         // radio de busqueda del oclusor = radio maximo del filtro
   // (08/12 vn3y3i, prueba automatica de Agustin 07:00 ARG: en "sombra del sol que llega" la cara de Messi sale toda blanca: nariz, cejas y
@@ -174,6 +180,17 @@ float PESCharShadowCore(float3 Pv, float nDotL, SamplerState smp, int kind, floa
         lit += (s * range - front + biasM > zR) ? 1.0 : 0.0;
         if (kitDbg) lit2 += (s * range - front + biasM + 0.020 - kitB > zR) ? 1.0 : 0.0;
       }
+      if (hsFine) {                                               // segundo disco: el mismo girado 97 grados y a 0.75 del radio
+        [unroll] for (int k2 = 0; k2 < 16; k2++) {
+          float2 o = kPesHsPD[k2]; o = float2(o.x * -0.1219 - o.y * 0.9925, o.x * 0.9925 + o.y * -0.1219) * (0.75 * rM);
+          float s = PESHeadShadow.SampleLevel(smp, clamp(uv + float2(o.x, -o.y) * uvPerM, lo, hi), 0);
+          if (rev) s = 1.0 - s;
+          float zR = zM + clamp(dot(gR, o), -0.12, 0.12);
+          lit += (s * range - front + biasM > zR) ? 1.0 : 0.0;
+          if (kitDbg) lit2 += (s * range - front + biasM + 0.020 - kitB > zR) ? 1.0 : 0.0;
+        }
+        lit *= 0.5; lit2 *= 0.5;
+      }
       lit /= 16.0;
       // (29/11 ru34vc u) solo piel y pelo: la sombra de la propia cabeza deja pasar luz (se difunde bajo la piel, el pelo es ralo)
       if (kind == 0) lit = lerp(lit, 1.0, faceW * max(0.45 * nearF, 0.25 * farF));
@@ -232,6 +249,13 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   bool hsDbg = IniParams.Load(int2(614, 0)).x > 0.5;
   float hsBand = hsDbg ? (frac(Pv.z * 2.0) < 0.5 ? 0.80 : 1.0) : 1.0;
   if (U.x < 0.5 || IniParams.Load(int2(310, 0)).x < 0.5) return xMap * hsBand;
+  // (31/12 tc7k1c, Agustin: "seguir implementando opciones del direct x 12 ... mejorar las sombras") SOMBRA PROPIA CON RAYOS: el 30/12 se midio que
+  // el parpadeo de la cara viene de este atlas (cuerpo y ropa mal ubicados, cambian cada cuadro) y que los rayos del puente DX12 (fila 800) ya dan la
+  // sombra de un personaje sobre si mismo sin depender de el. x912 = 1: donde los rayos CUBREN a este pixel (g_pesRtCov, lo pone la pasada del sol con
+  // PESRtCover antes de llamar aca) el atlas no se aplica. Pixel por pixel: el jugador que no entro en la escena de rayos, el cuadro sin trazado, el corte
+  // de camara y el jugador lejano se quedan con el atlas, nunca sin sombra. El pelo no esta en los rayos: su sombra fina la sigue dando pes_hairdom
+  const float rtc = g_pesRtCov;
+  if (rtc > 0.995) return xMap * hsBand;
   float4 V2 = IniParams.Load(int2(559, 0)); bool v2e = all(V2 == 0.0);
   float4 G = IniParams.Load(int2(560, 0));
   bool fine = (v2e || V2.x > 0.5) && G.w > 1.5;                    // reglas de tela / piso: solo con las cajas de cuerpo entero
@@ -259,7 +283,7 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   // barba quedaban MAS CLAROS que apagada: dentro de la caja se descartaba entera la sombra de contacto de la piel y el pelo (keepK) y el
   // atlas, aunque no viera ese detalle fino (nariz sobre la mejilla, mechon sobre la frente), la reemplazaba por luz. Ahora la de contacto se
   // descarta solo donde el atlas YA da sombra (para no oscurecer dos veces); donde el atlas ve sol, el detalle de contacto se queda
-  keepK = kind == 0 ? fW * k * (1.0 - saturate(v)) : 0.0;
-  return sqrt(saturate(lerp(m2 * v, lerp(v, min(v, m2), farK), k)));
+  keepK = kind == 0 ? fW * k * (1.0 - saturate(v)) * (1.0 - rtc) : 0.0;
+  return lerp(sqrt(saturate(lerp(m2 * v, lerp(v, min(v, m2), farK), k))), xMap, rtc);
 }
 #endif

@@ -23,6 +23,9 @@
 #include <map>
 #include <fstream>
 #include <iterator>
+#include <atomic>
+#include <memory>
+#include <thread>
 
 namespace fx {
 
@@ -77,17 +80,26 @@ static HairCB MakeHairCB(const HairType& t, bool userMap, const std::string& id 
     return cb;
 }
 // identidad estable de una cara: hash FNV-1a de un mip chico (<= 64 px) de su mapa de normales (copia a staging, contexto inmediato)
-std::string HashFaceTexture(ID3D11DeviceContext* c, ID3D11Resource* res) {   // (04/11) tambien caras_hd.cpp (pelo)
-    D3D11_RESOURCE_DIMENSION dim; res->GetType(&dim); if (dim != D3D11_RESOURCE_DIMENSION_TEXTURE2D) return "";
+// (24/12 q6o44g) en dos partes: HuellaPedir copia el mip chico y HuellaLeer lo lee. Leerlo en el mismo cuadro obliga al juego a esperar que la placa
+// termine TODO lo que tiene en cola (parte del tiron al aparecer una cara); con esperar = false devuelve false hasta que la copia este lista.
+struct HuellaCopia { ID3D11Texture2D* st = nullptr; D3D11_TEXTURE2D_DESC d{}; UINT w = 0, h = 0; };
+static bool HuellaPedir(ID3D11DeviceContext* c, ID3D11Resource* res, HuellaCopia& q) {
+    D3D11_RESOURCE_DIMENSION dim; res->GetType(&dim); if (dim != D3D11_RESOURCE_DIMENSION_TEXTURE2D) return false;
     ID3D11Texture2D* tex = (ID3D11Texture2D*)res; D3D11_TEXTURE2D_DESC d; tex->GetDesc(&d);
     UINT mip = 0; UINT w = d.Width, h = d.Height;
     while ((w > 64 || h > 64) && mip + 1 < d.MipLevels) { mip++; w = (w + 1) / 2; h = (h + 1) / 2; }
     D3D11_TEXTURE2D_DESC sd = d; sd.Width = w; sd.Height = h; sd.MipLevels = 1; sd.ArraySize = 1; sd.Usage = D3D11_USAGE_STAGING;
     sd.BindFlags = 0; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; sd.MiscFlags = 0; sd.SampleDesc.Count = 1; sd.SampleDesc.Quality = 0;
-    ID3D11Texture2D* st = nullptr; if (FAILED(g_dev.dev->CreateTexture2D(&sd, nullptr, &st))) return "";
-    c->CopySubresourceRegion(st, 0, 0, 0, 0, res, D3D11CalcSubresource(mip, 0, d.MipLevels), nullptr);
-    D3D11_MAPPED_SUBRESOURCE m{}; std::string out;
-    if (SUCCEEDED(c->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+    if (FAILED(g_dev.dev->CreateTexture2D(&sd, nullptr, &q.st))) return false;
+    c->CopySubresourceRegion(q.st, 0, 0, 0, 0, res, D3D11CalcSubresource(mip, 0, d.MipLevels), nullptr);
+    q.d = d; q.w = w; q.h = h; return true;
+}
+static bool HuellaLeer(ID3D11DeviceContext* c, HuellaCopia& q, bool esperar, std::string& out) {
+    ID3D11Texture2D* st = q.st; const D3D11_TEXTURE2D_DESC& d = q.d; const UINT w = q.w, h = q.h;
+    D3D11_MAPPED_SUBRESOURCE m{}; out.clear();
+    const HRESULT hr = c->Map(st, 0, D3D11_MAP_READ, esperar ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
+    if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return false;
+    if (SUCCEEDED(hr)) {
         bool bc = (d.Format >= DXGI_FORMAT_BC1_TYPELESS && d.Format <= DXGI_FORMAT_BC5_SNORM) || (d.Format >= DXGI_FORMAT_BC6H_TYPELESS && d.Format <= DXGI_FORMAT_BC7_UNORM_SRGB);
         bool bc8 = d.Format <= DXGI_FORMAT_BC1_UNORM_SRGB || (d.Format >= DXGI_FORMAT_BC4_TYPELESS && d.Format <= DXGI_FORMAT_BC4_SNORM);
         UINT rows = bc ? (h + 3) / 4 : h;
@@ -98,8 +110,11 @@ std::string HashFaceTexture(ID3D11DeviceContext* c, ID3D11Resource* res) {   // 
         c->Unmap(st, 0);
         char buf[32]; snprintf(buf, sizeof(buf), "%012llx", (unsigned long long)(hsh & 0xffffffffffffull)); out = buf;
     }
-    st->Release();
-    return out;
+    st->Release(); q.st = nullptr;
+    return true;
+}
+std::string HashFaceTexture(ID3D11DeviceContext* c, ID3D11Resource* res) {   // (04/11) tambien caras_hd.cpp (pelo)
+    HuellaCopia q; std::string out; if (!HuellaPedir(c, res, q)) return ""; HuellaLeer(c, q, true, out); return out;
 }
 static std::wstring Widen(const std::string& a) { return std::wstring(a.begin(), a.end()); }
 static void EnsureCom() { static thread_local bool done = false; if (!done) { done = true; CoInitializeEx(nullptr, COINIT_MULTITHREADED); } }   // WIC (png): COM por hilo
@@ -119,7 +134,9 @@ static const UINT kSeedBytes = 64;
 static std::atomic<int> s_stLook{0}, s_stHit{0}, s_stNoIn{0}, s_stPend{0}, s_stFull{0}, s_stDraw{0};
 static double s_stNext = 0;
 std::atomic<int> g_stFaceDraws{0}, g_stFaceRule{0}, g_stFaceT23{0}, g_stFaceT26{0}, g_stFaceCtxDef{0};   // 18/10 c: dibujos con el PS de cara, con regla, con t23/t26 enlazados al final, en contexto diferido
-struct FaceReq { ID3D11Resource* key; ID3D11ShaderResourceView* in[4]; UINT w, h; };
+// (24/12 q6o44g) lectura de los mapas guardados de una cara en un hilo aparte: st 0 leyendo, 1 lista, 2 no sirvio (se generan)
+struct CargaCara { std::atomic<int> st{0}; ID3D11ShaderResourceView* v[4] = {}; double ms = 0; };
+struct FaceReq { ID3D11Resource* key; ID3D11ShaderResourceView* in[4]; UINT w, h; HuellaCopia hc; int fase = 0; std::string id; std::shared_ptr<CargaCara> job; double t0 = 0; int cuadros = 0; };
 
 static std::unordered_map<ID3D11Resource*, FaceEntry> s_cache;
 static std::vector<FaceReq> s_reqs;
@@ -453,23 +470,64 @@ static bool FaceCacheCheckFile(const std::wstring& p, UINT w, UINT h) {   // cab
     uint32_t hd[32] = {}; size_t n = fread(hd, 4, 32, f); fseek(f, 0, SEEK_END); long sz = ftell(f); fclose(f);
     return n == 32 && hd[0] == 0x20534444u && hd[3] == h && hd[4] == w && sz >= (long)(128 + (size_t)w * h * 4);
 }
-static bool FaceCacheLoad(ID3D11DeviceContext* c, const std::string& id, UINT w, UINT h, FaceEntry& e) {
+// (24/12 q6o44g, Agustin: "hay como un tiron cuando cargo la cara de Messi de cerca") Los 4 mapas de una cara de 2048 son 52 MB sin comprimir y se
+// leian, subian y achicaban (mips) de una en el hilo del juego. Ahora un hilo de prioridad baja los lee, calcula los mips en el procesador (promedio de
+// 2 x 2, lo mismo que GenerateMips) y crea las texturas ya completas; el juego solo las toma cuando estan. Mientras tanto la cara sigue "pendiente", como
+// siempre lo estuvo en sus primeros cuadros.
+static bool CacheRutas(const std::string& id, UINT w, UINT h, std::wstring p[4], UINT ws[4], UINT hs[4]) {
     if (id.empty() || g_cfg.live[416][2] < 0.5f || FaceCacheVersion().empty()) return false;
-    const wchar_t ks[4] = { L'a', L'b', L'c', L'd' }; const UINT ws[4] = { w, w, w, std::max(w / 2, 64u) }, hs[4] = { h, h, h, std::max(h / 2, 64u) };
-    ID3D11ShaderResourceView* v[4] = {};
-    bool ok = true;
-    for (int i = 0; i < 4 && ok; i++) {
-        std::wstring p = FaceCachePath(id, ks[i]);
-        if (!FaceCacheCheckFile(p, ws[i], hs[i])) p = FaceCacheOldPath(id, ks[i]);   // (12/11) lo guardado antes en PES21FX\\hebras
-        if (!FaceCacheCheckFile(p, ws[i], hs[i])) { ok = false; break; }
-        ID3D11Resource* r = nullptr;
-        if (FAILED(DirectX::CreateDDSTextureFromFile(g_dev.dev, c, p.c_str(), &r, &v[i])) || !v[i]) { ok = false; if (r) r->Release(); break; }
-        D3D11_TEXTURE2D_DESC d{}; ((ID3D11Texture2D*)r)->GetDesc(&d); r->Release();
-        if (d.Width != ws[i] || d.Height != hs[i] || d.MipLevels < 2) ok = false;   // sin mips no sirve (las hebras leen mips 3..5)
+    const wchar_t ks[4] = { L'a', L'b', L'c', L'd' };
+    for (int i = 0; i < 4; i++) {
+        ws[i] = i < 3 ? w : std::max(w / 2, 64u); hs[i] = i < 3 ? h : std::max(h / 2, 64u);
+        p[i] = FaceCachePath(id, ks[i]);
+        if (!FaceCacheCheckFile(p[i], ws[i], hs[i])) p[i] = FaceCacheOldPath(id, ks[i]);   // (12/11) lo guardado antes en PES21FX\\hebras
+        if (!FaceCacheCheckFile(p[i], ws[i], hs[i])) return false;
     }
-    if (!ok) { for (auto* x : v) if (x) x->Release(); return false; }
-    e.a = v[0]; e.b = v[1]; e.c = v[2]; e.d = v[3];
     return true;
+}
+static ID3D11ShaderResourceView* CacheLeer(const std::wstring& p, UINT w, UINT h) {
+    FILE* f = _wfopen(p.c_str(), L"rb"); if (!f) return nullptr;
+    uint32_t hd[37] = {}; size_t n = fread(hd, 4, 32, f); size_t off = 128;
+    const bool dx10 = n == 32 && hd[21] == 0x30315844u;
+    if (dx10) { n += fread(hd + 32, 4, 5, f); off = 148; }
+    // RGBA de 8 bits, que es lo que escribe FaceCacheSave: por mascaras o con cabecera DX10 (28 = R8G8B8A8_UNORM)
+    if (!(dx10 ? n == 37 && hd[32] == 28 : n == 32 && hd[22] == 32 && hd[23] == 0xffu && hd[24] == 0xff00u && hd[25] == 0xff0000u)) { fclose(f); return nullptr; }
+    size_t tot = 0; UINT niv = 0; for (UINT a = w, b = h;; a = std::max(a / 2, 1u), b = std::max(b / 2, 1u)) { tot += (size_t)a * b * 4; niv++; if (a == 1 && b == 1) break; }
+    std::vector<uint8_t> buf(tot); fseek(f, (long)off, SEEK_SET); const bool ok = fread(buf.data(), 1, (size_t)w * h * 4, f) == (size_t)w * h * 4; fclose(f);
+    if (!ok) return nullptr;
+    std::vector<D3D11_SUBRESOURCE_DATA> sd(niv); uint8_t* src = buf.data(); UINT sw = w, sh = h;
+    for (UINT k = 0; k < niv; k++) {
+        sd[k] = { src, sw * 4, 0 }; if (k + 1 == niv) break;
+        uint8_t* dst = src + (size_t)sw * sh * 4; const UINT dw = std::max(sw / 2, 1u), dh = std::max(sh / 2, 1u); const UINT dx = sw > 1 ? 4 : 0, dy = sh > 1 ? sw * 4 : 0;
+        for (UINT y = 0; y < dh; y++) { const uint8_t* q = src + (size_t)(sh > 1 ? y * 2 : 0) * sw * 4; uint8_t* o = dst + (size_t)y * dw * 4;
+            for (UINT x = 0; x < dw; x++, o += 4, q += sw > 1 ? 8 : 4) for (int c = 0; c < 4; c++) o[c] = (uint8_t)((q[c] + q[c + dx] + q[c + dy] + q[c + dx + dy] + 2) >> 2); }
+        src = dst; sw = dw; sh = dh;
+    }
+    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = niv; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    ID3D11Texture2D* t = nullptr; ID3D11ShaderResourceView* v = nullptr;
+    if (SUCCEEDED(g_dev.dev->CreateTexture2D(&d, sd.data(), &t))) { if (FAILED(g_dev.dev->CreateShaderResourceView(t, nullptr, &v))) v = nullptr; t->Release(); }
+    return v;
+}
+static std::shared_ptr<CargaCara> CacheEnHilo(const std::string& id, UINT w, UINT h) {   // nullptr = no hay mapas guardados que sirvan
+    struct Pedido { std::wstring p[4]; UINT ws[4], hs[4]; }; auto pd = std::make_shared<Pedido>();
+    if (!CacheRutas(id, w, h, pd->p, pd->ws, pd->hs)) return nullptr;
+    auto j = std::make_shared<CargaCara>();
+    std::thread([pd, j] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        const double t0 = Now(); bool ok = true;
+        for (int i = 0; i < 4 && ok; i++) ok = (j->v[i] = CacheLeer(pd->p[i], pd->ws[i], pd->hs[i])) != nullptr;
+        if (!ok) for (auto*& v : j->v) if (v) { v->Release(); v = nullptr; }
+        j->ms = (Now() - t0) * 1000.0; j->st.store(ok ? 1 : 2);
+    }).detach();
+    return j;
+}
+static std::vector<FaceReq> s_espera;   // caras con la huella o los mapas en camino (solo el hilo de Present)
+// adelanta una cara en espera; true = ya se puede armar (con r.job listo o para generarla)
+static bool FaceReqAvanzar(ID3D11DeviceContext* c, FaceReq& r) {
+    r.cuadros++;
+    if (r.fase == 0) { r.t0 = Now(); ID3D11Resource* res = nullptr; r.in[1]->GetResource(&res); const bool ok = res && HuellaPedir(c, res, r.hc); if (res) res->Release(); if (!ok) return true; r.fase = 1; return false; }
+    if (r.fase == 1) { if (!HuellaLeer(c, r.hc, r.cuadros > 30, r.id)) return false; SkinOwnGet(r.id); /* que sus mapas propios vayan entrando a la vez */ r.job = CacheEnHilo(r.id, r.w, r.h); if (!r.job) return true; r.fase = 2; return false; }
+    return r.job->st.load() != 0;
 }
 static std::vector<std::string> s_saveQ;   // (12/11) caras generadas que faltan guardar en PES21FX\hebras
 static void FaceCacheSave(ID3D11DeviceContext* c, const FaceEntry& e) {
@@ -573,11 +631,13 @@ void FaceGenPresent() {
     std::vector<FaceReq> todo;
     {
         std::lock_guard<std::mutex> lk(s_mx);
-        if (s_reqs.empty()) return;
-        int n = (int)s_reqs.size() < 2 ? (int)s_reqs.size() : 2;
-        todo.assign(s_reqs.begin(), s_reqs.begin() + n);
+        const int n = (std::min)((int)s_reqs.size(), (std::max)(0, 4 - (int)s_espera.size()));
+        s_espera.insert(s_espera.end(), s_reqs.begin(), s_reqs.begin() + n);
         s_reqs.erase(s_reqs.begin(), s_reqs.begin() + n);
     }
+    // (24/12 q6o44g) una sola cara armada por cuadro (antes 2)
+    for (size_t i = 0; i < s_espera.size();) { if (todo.empty() && FaceReqAvanzar(g_dev.imm, s_espera[i])) { todo.push_back(s_espera[i]); s_espera.erase(s_espera.begin() + i); } else i++; }
+    if (todo.empty()) return;
     ID3D11DeviceContext* c = g_dev.imm;
     bool ok = EnsureShaders();
     EnsureBrowShaders();
@@ -599,8 +659,9 @@ void FaceGenPresent() {
         FaceEntry e;
         if (ok) {
             ID3D11Texture2D *ta = nullptr, *tb = nullptr, *tc = nullptr, *td = nullptr; ID3D11RenderTargetView *ra = nullptr, *rb = nullptr, *rc = nullptr, *rd = nullptr;
-            std::string preId; { ID3D11Resource* res = nullptr; r.in[1]->GetResource(&res); if (res) { preId = HashFaceTexture(c, res); res->Release(); } }
-            const bool loaded = FaceCacheLoad(c, preId, r.w, r.h, e);   // (08/11 y) mapas ya guardados de esta cara
+            const std::string preId = r.id;
+            const bool loaded = r.job && r.job->st.load() == 1;   // (08/11 y) mapas ya guardados de esta cara; (24/12) leidos en otro hilo
+            if (loaded) { e.a = r.job->v[0]; e.b = r.job->v[1]; e.c = r.job->v[2]; e.d = r.job->v[3]; for (auto*& v : r.job->v) v = nullptr; }
             if (loaded || (MakeTarget(r.w, r.h, &ta, &ra, &e.a) && MakeTarget(r.w, r.h, &tb, &rb, &e.b) && MakeTarget(r.w, r.h, &tc, &rc, &e.c))) {
                 // buffer de semillas de cejas (lo escribe el shader de cara en cada dibujo, lo lee el dibujo de hebras)
                 D3D11_BUFFER_DESC bd{}; bd.ByteWidth = kSeedCount * kSeedBytes; bd.Usage = D3D11_USAGE_DEFAULT;
@@ -643,7 +704,7 @@ void FaceGenPresent() {
                 e.w = r.w; e.h = r.h;
                 // 18/10 pelo: identidad de la cara, tipo de pelo (PES21FX_hair.ini) y mapa de pelo propio (PES21FX\hair\<id>.dds)
                 e.id = preId;
-                if (loaded) Log("hebras: cara %s: mapas cargados de la cache (sin generar)", e.id.c_str());
+                if (loaded) Log("hebras: cara %s: mapas cargados de la cache (sin generar) en segundo plano: %.0f ms de lectura, %d cuadros", e.id.c_str(), r.job->ms, r.cuadros);
                 else if (!e.id.empty()) s_saveQ.push_back(e.id);   // (12/11) se guarda despues, de a una cara cada medio segundo (antes 2 por cuadro al entrar al partido = tirones)
                 if (!e.id.empty()) CarasHdNewFace(c, e.id, r.in);   // (04/11) caras en alta: volcar originales / buscar las reescaladas
                 if (!e.id.empty()) {
@@ -660,7 +721,7 @@ void FaceGenPresent() {
                 Log("pelo: cara %s (%ux%u) -> tipo '%s'%s", e.id.empty() ? "?" : e.id.c_str(), r.w, r.h, e.type.c_str(), e.userMap ? ", mapa propio hair\\<id>.png" : "");
             } else { ReleaseEntry(e); e.failed = true; }
             if (ra) ra->Release(); if (rb) rb->Release(); if (rc) rc->Release(); if (rd) rd->Release(); if (ta) ta->Release(); if (tb) tb->Release(); if (tc) tc->Release(); if (td) td->Release();
-        } else e.failed = true;
+        } else { e.failed = true; if (r.job) for (auto*& v : r.job->v) if (v) { v->Release(); v = nullptr; } }
         e.pending = false;
         e.lastUse = s_graveFrame.load();
         { std::lock_guard<std::mutex> lk(s_mx);

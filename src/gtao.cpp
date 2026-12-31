@@ -20,7 +20,7 @@ std::atomic<int> g_gtaoDraws{0};
 // desenfoque que la leen (pes_gtao_fast_*): cada muestra lee 4 bytes ya divididos en vez de la profundidad D32S8 + la division, y la
 // marca de pasto de 1 byte en vez del G-buffer de normales. Mismo resultado. Si algo no compila, queda el camino de siempre
 static ID3D11PixelShader* s_lzps = nullptr; static ID3D11PixelShader* s_fastps = nullptr; static ID3D11PixelShader* s_fastbh = nullptr; static ID3D11PixelShader* s_fastbv = nullptr;
-static ID3D11Texture2D* s_lzTex[2] = {}; static ID3D11RenderTargetView* s_lzRTV[2] = {}; static ID3D11ShaderResourceView* s_lzSRV[2] = {};
+static ID3D11Texture2D* s_lzTex[3] = {}; static ID3D11RenderTargetView* s_lzRTV[3] = {}; static ID3D11ShaderResourceView* s_lzSRV[3] = {};   // (31/12) [2] = normal geometrica
 static UINT s_lzw = 0, s_lzh = 0; static bool s_lzLogged = false;
 // (23/11 ru34vc) 534 VISIBILIDAD DEL CIELO DE LEJOS: pes_skyvis_ps a media resolucion (RGBA8: normal doblada + visibilidad) y su
 // desenfoque H/V; la composicion (619b) y la luz global (fda6) la leen en t50. Techos, gradas, banco de suplentes, tunel.
@@ -91,17 +91,17 @@ static bool EnsureTargets(UINT w, UINT h) {
 
 static bool EnsureLZTargets(UINT w, UINT h) {
     if (s_lzTex[0] && s_lzw == w && s_lzh == h) return true;
-    for (int i = 0; i < 2; i++) { if (s_lzSRV[i]) s_lzSRV[i]->Release(); if (s_lzRTV[i]) s_lzRTV[i]->Release(); if (s_lzTex[i]) s_lzTex[i]->Release(); s_lzSRV[i] = nullptr; s_lzRTV[i] = nullptr; s_lzTex[i] = nullptr; }
+    for (int i = 0; i < 3; i++) { if (s_lzSRV[i]) s_lzSRV[i]->Release(); if (s_lzRTV[i]) s_lzRTV[i]->Release(); if (s_lzTex[i]) s_lzTex[i]->Release(); s_lzSRV[i] = nullptr; s_lzRTV[i] = nullptr; s_lzTex[i] = nullptr; }
     s_lzw = s_lzh = 0;
     D3D11_TEXTURE2D_DESC td{}; td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    const DXGI_FORMAT f[2] = { DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R8_UNORM };
-    for (int i = 0; i < 2; i++) {
+    const DXGI_FORMAT f[3] = { DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R16G16_SNORM };
+    for (int i = 0; i < 3; i++) {
         td.Format = f[i];
         if (FAILED(g_dev.dev->CreateTexture2D(&td, nullptr, &s_lzTex[i]))) return false;
         if (FAILED(g_dev.dev->CreateRenderTargetView(s_lzTex[i], nullptr, &s_lzRTV[i]))) return false;
         if (FAILED(g_dev.dev->CreateShaderResourceView(s_lzTex[i], nullptr, &s_lzSRV[i]))) return false;
     }
-    s_lzw = w; s_lzh = h; Log("gtao: profundidad lineal %ux%u R32F + marca de pasto R8", w, h);
+    s_lzw = w; s_lzh = h; Log("gtao: profundidad lineal %ux%u R32F + marca de pasto R8 + normal geometrica RG16", w, h);
     return true;
 }
 
@@ -198,17 +198,17 @@ ID3D11ShaderResourceView* GTAOBeforeComposition(ID3D11DeviceContext* c, int fram
     if (!s_lzLogged) { s_lzLogged = true; Log("gtao: %s", fast ? "camino rapido en uso (profundidad lineal R32F precalculada)" : "camino de siempre"); }
     ID3D11ShaderResourceView* blurZ = depth;
     if (fast) {
-        c->OMSetRenderTargets(2, s_lzRTV, nullptr);
+        c->OMSetRenderTargets(3, s_lzRTV, nullptr);
         c->PSSetShaderResources(0, 2, sv0); c->PSSetShader(s_lzps, nullptr, 0); c->Draw(3, 0);
-        ID3D11RenderTargetView* nr[2] = {}; c->OMSetRenderTargets(2, nr, nullptr);
+        ID3D11RenderTargetView* nr[3] = {}; c->OMSetRenderTargets(3, nr, nullptr);
         blurZ = s_lzSRV[0];
     }
     // 1) GTAO -> tex0
     c->OMSetRenderTargets(1, &s_rtv[0], nullptr);
-    if (fast) { ID3D11ShaderResourceView* sv4[4] = { depth, nrm, s_lzSRV[0], s_lzSRV[1] }; c->PSSetShaderResources(0, 4, sv4); }
+    if (fast) { ID3D11ShaderResourceView* sv4[5] = { depth, nrm, s_lzSRV[0], s_lzSRV[1], s_lzSRV[2] }; c->PSSetShaderResources(0, 5, sv4); }
     else c->PSSetShaderResources(0, 2, sv0);
     c->PSSetShader(fast ? s_fastps : s_ps, nullptr, 0); c->Draw(3, 0);
-    { ID3D11ShaderResourceView* n4[4] = {}; c->PSSetShaderResources(0, 4, n4); }
+    { ID3D11ShaderResourceView* n4[5] = {}; c->PSSetShaderResources(0, 5, n4); }
     // 2) desenfoque H: tex0 -> tex1
     c->OMSetRenderTargets(1, &s_rtv[1], nullptr);
     ID3D11ShaderResourceView* sv1[2] = { s_srv[0], blurZ }; c->PSSetShaderResources(0, 2, sv1);

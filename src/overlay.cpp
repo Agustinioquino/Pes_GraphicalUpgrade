@@ -231,6 +231,7 @@ HWND OverlayHwnd() { return s_hwnd; }   // (11/11) menumouse.cpp
 void OverlayResize() { if (s_rtv) { s_rtv->Release(); s_rtv = nullptr; } }
 
 static LRESULT CALLBACK MenuProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_ACTIVATEAPP && !w) KeyBlockFocusLost();   // (26/12) ventana sin bordes: al perder el foco se suelta el puntero (keyblock.cpp)
     // (1/11) rueda del mouse para el zoom de la camara libre (mensaje normal o raw input, por si el juego pide NOLEGACY)
     // (11/11) sin camara libre la rueda va a los menus nativos del juego (menumouse.cpp: arriba / abajo)
     if (!g_menuOpen && m == WM_CHAR && MotorUiChar((unsigned)w)) return 0;      // (17/11 07:27) buscador de clips del Motor
@@ -1525,7 +1526,7 @@ static void DrawPresetsTab() {
     } else if (m.stadium < 0) {
         ImGui::TextDisabled("%s", TRS("Todavia no empezo un partido (sin estadio)."));
     } else {
-        ImGui::Text(TRS("Estadio actual: id %d"), m.stadium);
+        ImGui::Text(TRS("Estadio actual: id %d"), m.stadium); if (!m.stadiumPath.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(%s)", m.stadiumPath.c_str()); }
         ImGui::SameLine(); ImGui::TextDisabled("  %s  |  %s", TRS(m.timeofday == 1 ? "noche" : m.timeofday == 0 ? "dia" : "hora ?"), TRS(m.weather == 1 ? "lluvia" : m.weather == 2 ? "nieve" : m.weather == 0 ? "despejado" : "clima ?"));
     }
     if (!g_cfg.presetActive.file.empty()) {
@@ -3089,6 +3090,16 @@ void OverlayPresent(IDXGISwapChain* sc) {
         const bool d = vk && vk != g_cfg.menuKey && vk != g_cfg.menuMouseKey && (GetAsyncKeyState(vk) & 0x8000) != 0 && GetForegroundWindow() == s_hwnd;
         if (d && !s_curKeyWas && !(g_menuOpen && ImGui::GetIO().WantTextInput)) CursorToggle();
         s_curKeyWas = d;
+    }
+    {   // (26/12 tc7k1c, Agustin: "coloca un boton para pasar rapido a vista original, que no interfiera con nada de otros hilos, y que los shaders vuelvan
+        // a cargar rapido"): lo mismo que el boton Original del menu, sin abrirlo. Los shaders del mod quedan compilados en memoria: volver es un cuadro
+        static bool s_origWas = false; const int vk = g_cfg.origKey;
+        const bool d = vk && vk != g_cfg.menuKey && vk != g_cfg.menuMouseKey && vk != g_cfg.cursorKey && (GetAsyncKeyState(vk) & 0x8000) != 0 && GetForegroundWindow() == s_hwnd;
+        const bool dSola = d && !((GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_SHIFT)) & 0x8000);   // sola: F9 con Ctrl / Alt / Shift ya es de otros atajos
+        if (dSola && !s_origWas && !(g_menuOpen && ImGui::GetIO().WantTextInput) && !MenuTestActive() && !CardTestActive()) {   // una prueba automatica guarda y devuelve este valor: no pisarla
+            bool on; { std::lock_guard<std::mutex> lk(g_cfgMutex); on = g_cfg.bypass = !g_cfg.bypass; }
+            s_toastMsg = TRS(on ? "Vista original (sin el mod)" : "Con el mod"); s_curToastT = Now(); Log("vista original: %s (tecla)", on ? "si" : "no"); }
+        s_origWas = d;
     }
     {   // (14/11 j, Agustin: "al mantener presionado el boton select o share, se habilite directamente la camara libre en el modo
         // repeticion") SHARE / SELECT mantenido 0.6 s: x344 = 3 (camara libre solo en la repeticion: si ya esta en la repeticion vuela

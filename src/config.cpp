@@ -172,6 +172,7 @@ static bool LoadConfigLocked() {
             else if (kl == "camara_vertical") c.camVert = std::clamp((float)atof(v.c_str()), 0.1f, 5.0f);   // (15/11)
             else if (kl == "repeticion_lenta") c.replaySlow = atoi(v.c_str()) != 0 ? 1 : 0;   // (14/11 g)
             else if (kl == "tecla_cursor") c.cursorKey = (v == "0" || v.empty()) ? 0 : VkFromName(v);   // (14/11 c) F1 de fabrica
+            else if (kl == "tecla_original") c.origKey = (v == "0" || v.empty()) ? 0 : VkFromName(v);   // (26/12 tc7k1c)
             else if (kl == "tecla_mouse_menus") c.menuMouseKey = (v == "0" || v.empty()) ? 0 : VkFromName(v);
             else if (kl == "ultima_tecla") c.keyHud = std::clamp(atoi(v.c_str()), 0, 4);   // (11/11) cuadrito con la ultima tecla apretada
             else if (kl == "motor_pagina") c.motorPage = atoi(v.c_str()) != 0 ? 1 : 0;   // (11/11) filas nativas del Motor en el estudio
@@ -1486,6 +1487,7 @@ void UpdateTimeParams() {
       int ground = 0; if (g_cfg.match.Precip()) ground = 1;   // (28/11) con nieve la cancha tambien esta humeda
       p[114][0] = (float)ground; p[114][2] = g_cfg.match.known ? (float)g_cfg.match.season : -1.0f; }
     WindFrame(p, t);       // (13/11 sk9ema) viento unico: filas 494 / 495 (usa el reloj del juego de la fila 157)
+    SolEstadioFrame(p, t);   // (26/12 tc7k1c) sol real por estadio (fila 903)
     SolLibreFrame(p, t);   // (12/11 hefeaf) sol libre: filas 452 / 453 y la direccion para el motor
     UpdatePhysSky(p);   // (21/10) cielo fisico: color de la luz del cielo para la sombra y la luz de cielo (150)
     UpdatePlayerSkySH(p);   // (15/12 tc7k1c) 655: luz de ambiente por jugador (filas 656..720)

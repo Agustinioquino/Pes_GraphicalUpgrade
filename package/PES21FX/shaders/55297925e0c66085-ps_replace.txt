@@ -263,6 +263,10 @@ void main(
   int kI = (int)kType;
   float2 kuv = g_psMaterial.m_materials[1].xx * v2.xy * max(KN.x, 0.1) * kScaleT[kI];
   float2 kdx = ddx(kuv), kdy = ddy(kuv);
+  // (26/12 tc7k1c, Agustin: "los botines y medias ... mejoradas con cambios de shadder") y81 MEDIAS (0 = como antes, 1 = natural): el punto de la
+  // tela tambien con x45 apagado, el fondo entre puntos mas hondo y (abajo) la pelusa del algodon en el contorno
+  float pes81 = pesFine ? clamp(IniParams.Load(int2(81,0)).y, 0.0, 2.0) : 0.0;
+  if (pes81 > 0.001) KN = float4(KN.x, max(KN.y, 0.45 * pes81), max(KN.z, 0.6), 1.0);
   if (KN.w > 0.5 && pesFine) {
     float4 kn = pesKnit.SampleGrad(g_sampler_pattern_array_s, float3(kuv, kType), kdx, kdy);
     kn.xy = lerp(0.5, kn.xy, kReliefT[kI]);
@@ -270,7 +274,12 @@ void main(
     float kf = saturate(2.0 - fpK / 48.0);                       // muy lejos se apaga del todo
     float2 kxy = (kn.xy * 2.0 - 1.0) * saturate(KN.y) * kf * (1.0 - 0.7 * pesPrint);   // el estampado deja ver un poco la trama
     r0.xyz = normalize(float3(r0.xy + kxy, max(r0.z, 0.001)));
-    pesKitCav *= lerp(1.0, 0.8 + 0.2 * kn.w, saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint));
+    // (26/12 tc7k1c, Agustin: "este kit es mas blanco y sale como gris negro") MEDIDO en su partido: z45 = 0.6 le sacaba 22 % de luz a todo el kit. El hueco
+    // entre puntos oscurecia tambien el PROMEDIO (de lejos solo queda el promedio), y este color se guarda en gamma: cada resta cuenta al cuadrado. Ahora se
+    // divide por el promedio de la trama (el mip de 1 texel): marca los puntos de cerca y no cambia el color del kit
+    float knM = pesKnit.SampleLevel(g_sampler_pattern_array_s, float3(0.5, 0.5, kType), 9.0).w;
+    pesKitCav *= lerp(1.0, (0.8 + 0.2 * kn.w) / (0.8 + 0.2 * knM), saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint));
+    pesKitCav *= lerp(1.0, (0.65 + 0.35 * kn.w) / (0.65 + 0.35 * knM), saturate(pes81) * kf * (1.0 - 0.8 * pesPrint));   // y81
   }
   // === PES21 arrugas dinamicas (18/10): pliegues que aparecen donde la tela se COMPRIME, en vivo ===
   // La tela simulada llega ya deformada: midiendo cuantos metros de tela hay por unidad de textura en cada direccion
@@ -291,7 +300,11 @@ void main(
       // metrica G = A^-T (B B^T) A^-1 : metros^2 por UV^2 (ver arriba)
       float det = dxu2.x * dyu2.y - dxu2.y * dyu2.x;
       float fpW = max(length(dxu2), length(dyu2)) * 2048.0;        // texeles por pixel (distancia)
-      float farW = saturate((12.0 - fpW) / 6.0);                   // lejos no se calcula
+      // (26/12 tc7k1c, Agustin: "los detalles de kit en vista mediana", "arrugas de los kits", "al hacer zoom ... algunas cosas se descargan") z22 ARRUGAS A
+      // DISTANCIA MEDIA: los pliegues se borraban entre 6 y 12 texeles por pixel (de golpe al hacer zoom). z22 estira ese tramo (1 = el doble, hasta 24,
+      // donde el pliegue de 3 cm todavia tapa 2 px) y suma una capa de pliegues de ~10 cm que no se pierde en los mips. 0 = como antes
+      float z22 = clamp(IniParams.Load(int2(22,0)).z, 0.0, 1.5);
+      float farW = saturate((12.0 * (1.0 + z22) - fpW) / (6.0 * (1.0 + z22)));                   // lejos no se calcula
       if (abs(det) > 1e-12 && farW > 0.0 && dot(dxp, dxp) > 1e-12) {
         float2x2 Ai = float2x2(dyu2.y, -dxu2.y, -dyu2.x, dxu2.x) / det;      // inversa de A = [dxu; dyu]
         float bxx = dot(dxp, dxp), bxy = dot(dxp, dyp), byy = dot(dyp, dyp);
@@ -331,6 +344,7 @@ void main(
           float2 fxy = fo.xy * 2.0 - 1.0;
           // volver la perturbacion del espacio del tile al espacio UV
           float2 pxy = fxy.x * ax + fxy.y * cdir;
+          pxy *= 1.0 + 0.6 * z22 * smoothstep(4.0, 14.0, fpW);     // lo que el mip promedia de lejos
           r0.xyz = normalize(float3(r0.xy + pxy * amt * 0.9, max(r0.z, 0.001)));
           pesKitCav *= lerp(1.0, 0.85 + 0.15 * fo.w, amt * 0.6);   // 18/10 b: oclusion de pliegue suave (antes 25 % de oscurecido)
         }
@@ -353,6 +367,8 @@ void main(
   r0.w = dot(r0.xyz, r0.xyz);
   r0.w = rsqrt(r0.w);
   r0.xyz = r0.xyz * r0.www;
+  // y81: pelusa del algodon: en el contorno (la tela vista de costado) los pelitos juntan luz y el borde sale mas claro y blando
+  float pesFuzz = pow(1.0 - saturate(abs(r0.z)), 3.0) * saturate(pes81) * (1.0 - pesPrint);
   r0.w = abs(r0.x) + abs(r0.y);
   r0.w = r0.w + abs(r0.z);
   r0.xy = r0.xy / r0.ww;
@@ -396,6 +412,7 @@ void main(
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);
   o0.xyz = o0.xyz * pesKitCav;   // PES21 kits: oclusion de pliegues
+  o0.xyz = lerp(o0.xyz, saturate(o0.xyz * 1.25 + 0.03), 0.5 * pesFuzz);   // y81
   { float4 D80 = IniParams.Load(int2(80,0)); if (D80.x > 0.5) o0.xyz = float3(pesSvDbg, pesSvDbg * 0.25, 0.08); }   // diagnostico: compresion medida por la fisica
   o2.z = 0.9607843;   // PES21: marca de kit para la iluminacion de tela (los shaders de luz no usan o2.z en este material)
   return;
