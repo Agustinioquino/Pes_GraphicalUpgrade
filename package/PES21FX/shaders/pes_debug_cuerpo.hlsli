@@ -65,6 +65,25 @@ float3 PesDbgUvDensity(float2 uv, float2 dUx, float2 dUy, float3 dPx, float3 dPy
   float3 col = PesDbgGrid(uv, heat);
   return lerp(col, float3(1.0, 1.0, 1.0), 0.75 * saturate((an - 1.3) / 0.7));
 }
+// (31/12 vcc50i) VISTA DE DEBUG DE LOS MUSCULOS DE LA PIERNA (w884 = modo; el VS manda un numero 0..1 en v1.x: pes_limbs.hlsli PesLegDbg).
+// pierna = este pixel es de la pierna nueva; a = el numero (negativo = piel bajo la media). El resto del cuerpo queda en gris oscuro.
+float3 PesDbgCalor(float t) {
+  t = saturate(t);
+  return t < 0.5 ? lerp(float3(0.04, 0.07, 0.30), float3(0.95, 0.85, 0.10), t * 2.0) : lerp(float3(0.95, 0.85, 0.10), float3(1.00, 0.10, 0.05), t * 2.0 - 1.0);
+}
+float3 PesDbgMusculo(int m, bool pierna, float a, float3 col) {
+  float l = dot(col, float3(0.30, 0.59, 0.11));
+  if (!pierna) return float3(l, l, l) * 0.35;
+  if (a < -0.05) return float3(0.10, 0.10, 0.10);
+  if (m == 2) {   // un color por musculo (tono = numero de musculo por la razon aurea: vecinos bien distintos)
+    if (a < 0.01) return float3(0.20, 0.20, 0.20);
+    float hue = frac(floor(saturate(a) * 16.0) * 0.618034);
+    return saturate(abs(frac(hue + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0) * 0.85 + 0.10;
+  }
+  if (m == 3) { float t = (a - 0.5) * 2.0; return t >= 0.0 ? lerp(float3(0.55, 0.55, 0.55), float3(1.00, 0.12, 0.05), saturate(t)) : lerp(float3(0.55, 0.55, 0.55), float3(0.05, 0.20, 1.00), saturate(-t * 2.0)); }
+  if (m == 7) return a <= 0.001 ? float3(0.90, 0.08, 0.05) : lerp(float3(0.08, 0.25, 0.08), float3(0.10, 0.95, 0.20), saturate((a - 0.15) / 0.85));
+  return PesDbgCalor(a);
+}
 // (20/12 b) z519 = 6 / 7 / 1 en los PS del kit (medias, short, camiseta): cuadricula de la UV1 (6 con color por u / v, 1 como la piel) o de la UV2 (7)
 float3 PesDbgKit(float4 D, float3 col, float4 uv) {
   int m = (int)(D.z + 0.5);

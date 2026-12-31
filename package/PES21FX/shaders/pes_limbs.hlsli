@@ -648,6 +648,37 @@ float PesLegMorphT(uint vid, float3 rest, float tvPlayer) {
     return lerp(tvPlayer, 1.0, ten);
 }
 
+// (31/12 vcc50i, Agustin: "necesitamos una vista de debug de los musculos de la pierna y todas sus funciones") VISTA DE DEBUG DE LA PIERNA NUEVA.
+// w884 = que mirar (0 = nada), w758 = musculo elegido (1..16, orden de musculo.cpp kM16). Devuelve UN numero 0..1 por vertice, que viaja al PS en el
+// lugar de la "definicion" (o1.x; aa7d lo pinta con PesDbgMusculo de pes_debug_cuerpo.hlsli). La forma de la pierna NO cambia con la vista prendida:
+// empuje, rebote e inercia se calculan igual; solo el relieve fino de la textura (menos de 1 mm) usa ese numero mientras se mira.
+//   1 = musculo elegido: donde esta (cuanto empuja este vertice a tension 1) por su tension de ahora
+//   2 = mapa de los 16: cual es el musculo que mas empuja en cada vertice (un color por musculo)
+//   3 = empuje total de los 16 + capa profunda + rodilla (0.5 = nada, 0.25 = hundido 6 mm, 1 = salido 12 mm)
+//   4 = rebote de la carne (0 a 15 mm)        5 = carne blanda (lo que puede rebotar)
+//   6 = zona bajo el short (ahi no hay empuje ni rebote)     7 = datos de ESTE jugador (0 = sin los 16 musculos, usa el shader viejo; si no, su peso)
+float PesLegDbg(uint vid, float3 rest, bool left, float4 S, float flex, int mode, int sel) {
+    float3 ap = float3(abs(rest.x), rest.y, rest.z);
+    uint w = 0, h = 0; g_handData.GetDimensions(w, h);
+    float w16 = 0.0; int rb = -1;
+    if (h == 7) rb = PesLeg16Row(left, w16);
+    if (mode == 7) return rb >= 0 ? 0.15 + 0.85 * saturate(w16) : 0.0;
+    if (mode == 6) return PesLegUnderShort(rest);
+    if (h != 7) return 0.0;
+    float3 jm = g_handData.Load(int3(vid, 6, 0)).xyz;
+    if (mode == 5) return saturate(max(jm.x, max(jm.y, jm.z)));
+    if (rb < 0) return 0.0;
+    if (mode == 3) return saturate(0.5 + PesLeg16Push(vid, ap, rb, flex) / 0.024);
+    if (mode == 4) return saturate(length(PesLeg16Jig(vid, ap, rb, S)) / 0.015);
+    float best = 0.0, lsel = 0.0; int bk = 0;
+    [unroll] for (int r = 0; r < 4; r++) {
+        float4 E = g_handData.Load(int3(vid, 2 + r, 0));
+        [unroll] for (int c = 0; c < 4; c++) { int k = 4 * r + c; float l = abs(E[c]); if (l > best) { best = l; bk = k; } if (k == sel) lsel = l; }
+    }
+    if (mode == 2) return best > 0.0002 ? (bk + 0.5) / 16.0 : 0.0;
+    float4 Mu = g_effort[rb + (sel >> 2)];
+    return saturate(lsel / 0.006) * (0.30 + 0.70 * saturate(Mu[sel & 3]));
+}
 // (02/11) actCode: lo que hace el brazo para los grupos musculares del PS (doblez del codo, brazo arriba, esfuerzo; 0..7 cada uno),
 // empaquetado en un entero 0..511 (igual en todos los vertices de ese brazo: el interpolado no lo cambia)
 bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float veinB, out float actCode) {
@@ -700,6 +731,9 @@ bool PesLimbOut(bool handDone, uint vid, float3 rest, out float defB, out float 
         actCode = 528.0 + fc7 + 8.0 * round(effL * 7.0) + 0.45 * (f7 - fc7);
         veinB = 2.0 + (round(act.x * 7.0) + 8.0 * round(act.y * 7.0) + 64.0 * round(act.z * 7.0)) / 1024.0;
         if (typ >= 4) defB -= 3.0 * PesLegUnderSock(rest);   // (21/12) debajo de la media: x negativa (el PS la deja en 0; el DS no empuja hacia afuera)
+        { float dbgW = IniParams.Load(int2(884, 0)).w;   // (31/12 vcc50i) vista de debug de los musculos de la pierna (PesLegDbg)
+          [branch] if (dbgW > 0.5 && typ >= 4) { float us = PesLegUnderSock(rest);
+            defB = PesLegDbg(vid, rest, left, S, flex, (int)round(dbgW), clamp((int)round(IniParams.Load(int2(758, 0)).w) - 1, 0, 15)) * (1.0 - us) - 3.0 * us; } }
         return true;
     }
     defB *= max(L5.y, 0.0); veinB *= max(L5.z, 0.0);
