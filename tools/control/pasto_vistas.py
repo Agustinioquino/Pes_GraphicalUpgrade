@@ -3,7 +3,7 @@ de a una, mide la placa y lee del registro los ms del pasto. No guarda nada: los
 
   python pasto_vistas.py <carpeta> <vista> [--jugando] [--vueltas N] [--seg S]
 
-En pausa: 9 opciones, un minuto y algo, una foto de cada una. --jugando: 4 opciones en dos vueltas (ida y vuelta), sin fotos, porque la
+En pausa: 9 opciones (las importantes primero), un minuto y algo, una foto de cada una. --jugando: 4 opciones en dos vueltas (ida y vuelta), sin fotos, porque la
 escena cambia sola; vale el promedio y se mira si las dos vueltas coinciden. Un pitido agudo al empezar, dos graves al terminar.
 Con parcelas = 0 el pasto del mod no se esta dibujando y la medida no sirve."""
 import csv
@@ -15,16 +15,41 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from control import BASE, datos, filas, foto, mandar, pedir  # noqa: E402
+from control import BASE, datos as datos_1, filas, foto, mandar, pedir  # noqa: E402
+import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 
 FAB = "x61=1, x887=1.5, w887=0, z887=0.35, z408=1, w410=1200, w325=1"
 MED = "x61=2, x887=2.5, w887=4, z887=0.5, z408=1.4, w410=800, w325=1"
-PAUSA = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("una_pasada_lejos", "w325=1"), ("capas_lejos", "x887=1.5"), ("hojas3d_menos", "z408=1"),
-         ("hojas3d_mas_cerca", "w410=1200"), ("calidad_alta", "x61=1"), ("intermedio", MED), ("fabrica", FAB), ("tus_valores_2", "")]
+PAUSA = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB), ("tus_valores_2", ""), ("hojas3d_mas_cerca", "w410=1200"),
+         ("hojas3d_menos", "z408=1"), ("calidad_alta", "x61=1"), ("capas_lejos", "x887=1.5"), ("tus_valores_3", "")]
 JUEGO = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB)]
 R_GPU = re.compile(r"pasto GPU \(3 s\): (\d+) emisiones.*?total ([\d.]+) ms")
 R_PAR = re.compile(r"pasto v3: llamadas.*?\| parcelas (\d+)")
+
+
+def datos(tope=20):
+    """El panel contesta 500 mientras el juego no dibuja (Agustin cambio de ventana, o una pausa larga): se espera."""
+    fin = time.time() + tope
+    while True:
+        try:
+            return datos_1()
+        except urllib.error.HTTPError as e:
+            if e.code != 500 or time.time() > fin:
+                raise
+            time.sleep(0.4)
+
+
+def esperar_juego(jug, tope=90):
+    """Espera a que Agustin vuelva al juego: dibujando seguido 4 s, con el menu cerrado y en la escena pedida."""
+    fin, bien, a = time.time() + tope, 0, datos(tope)
+    while bien < 4:
+        if time.time() > fin:
+            sys.exit("El juego no quedo listo (escena %s, menu %s): no se midio nada." % (a["escena"], a["menu"]))
+        time.sleep(1.0)
+        b = datos(tope)
+        ok = int(b["cuadro"]) - int(a["cuadro"]) >= 3 and b["menu"] == "0" and b["escena"] == ("partido" if jug else "repeticion")
+        bien, a = (bien + 1 if ok else 0), b
 
 
 def pitar(*t):
@@ -70,8 +95,7 @@ def main():
     seg, vueltas = val("--seg", 6.5), int(val("--vueltas", 2 if jug else 1))
     sal = os.path.join(a[0], time.strftime("%H%M%S_") + re.sub(r"[^A-Za-z0-9_-]", "_", a[1]))
     ops = [(n, filas(f)) for n, f in (JUEGO if jug else PAUSA)]
-    if datos()["menu"] == "1":
-        sys.exit("Cerra el menu del mod (Insert) antes de medir.")
+    esperar_juego(jug)
     os.makedirs(sal)
     vivo = json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
     tocadas = sorted({(c, f) for _, fs in ops for c, f, _ in fs})
@@ -93,9 +117,16 @@ def main():
                     with open(os.path.join(sal, "%02d_%s.jpg" % (len(res) - 1, n)), "wb") as h:
                         h.write(foto("%s_%s" % (a[1], n)))
                 print("  %-18s vuelta %d  cuadro %6.1f ms  placa %6.1f  pasto %6.1f  parcelas %d  %s" % (n, v + 1, m["cuadro_ms"], m["placa_ms"], m["pasto_ms"], m["parcelas"], m["escena"]), flush=True)
+                if m["escena"] != ("partido" if jug else "repeticion"):
+                    print("  cambio la escena: se corta aca", flush=True)
+                    raise KeyboardInterrupt
+    except (KeyboardInterrupt, OSError, RuntimeError) as e:
+        print("  cortada: %r (la tabla queda con lo medido)" % e, flush=True)
     finally:
         mandar("/api/prueba", on=0)
         pitar(500, 400)
+    if not res:
+        sys.exit("No se midio nada.")
     ahora = json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
     mal = ["%s%d" % ("xyzw"[c], f) for (c, f), x in list(suyas.items()) + list(antes.items()) if abs(float(ahora[f][c] or 0) - x) > 1e-4]
     print("valores: " + ("SIN DEVOLVER " + " ".join(mal) if mal else "todos volvieron"))
