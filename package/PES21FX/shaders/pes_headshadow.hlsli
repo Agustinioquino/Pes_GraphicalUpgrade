@@ -248,6 +248,12 @@ float PESCharShadowEarly(float xMap, float3 Pv, float nDotL, SamplerState smp, i
   bool hsDbg = IniParams.Load(int2(614, 0)).x > 0.5;
   float hsBand = hsDbg ? (frac(Pv.z * 2.0) < 0.5 ? 0.80 : 1.0) : 1.0;
   if (U.x < 0.5 || IniParams.Load(int2(310, 0)).x < 0.5) return xMap * hsBand;
+  // (31/12 tc7k1c, Agustin: "seguir implementando opciones del direct x 12 ... mejorar las sombras") SOMBRA PROPIA CON RAYOS: el 30/12 se midio que
+  // el parpadeo de la cara viene de este atlas (cuerpo y ropa mal ubicados, cambian cada cuadro) y que los rayos del puente DX12 (fila 800) ya dan la
+  // sombra de un personaje sobre si mismo sin depender de el. x912 = 1: donde hubo trazado este cuadro (801 x y w) el atlas no se aplica y la sombra
+  // propia queda a cargo de los rayos (PESRtShadowApply, que va justo despues). La pasada del atlas sigue corriendo: de ahi salen los triangulos de los rayos
+  { const float4 hsRt = IniParams.Load(int2(801, 0));
+    if (IniParams.Load(int2(912, 0)).x > 0.5 && IniParams.Load(int2(800, 0)).x > 0.5 && hsRt.x > 0.5 && hsRt.w > 0.0) return xMap * hsBand; }
   float4 V2 = IniParams.Load(int2(559, 0)); bool v2e = all(V2 == 0.0);
   float4 G = IniParams.Load(int2(560, 0));
   bool fine = (v2e || V2.x > 0.5) && G.w > 1.5;                    // reglas de tela / piso: solo con las cajas de cuerpo entero
