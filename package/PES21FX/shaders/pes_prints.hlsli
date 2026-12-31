@@ -161,6 +161,10 @@ float4 PesPrAtlasOther(Texture2D<float4> T, float2 uv, float2 dx, float2 dy, out
 // (color, atlas, normal, brillo) como si el estampado estuviera levantado; la malla de la camiseta no cambia (sin teselado).
 static float4 pesKitPart = float4(1, 1, 1, 1.5);
 static float2 pesUvDx = 0, pesUvDy = 0;   // derivadas de la UV SIN desplazar (las del desplazado saltan en el borde del estampado)
+// (31/12 vcc50i) FILA 762, tela del kit sacada de su dibujo: x = fuerza del relieve de la tela, y = fuerza del material de la tela (brillo y rugosidad por zona).
+// En las dos: 1 = como sale del archivo, 0 = apagado, hasta 3. w = 1 marca que la fila esta puesta: con la fila entera en 0 (ini sin la fila) vale 1, 1,
+// asi las costuras de los kits que ya tenian _detalle no desaparecen.
+float2 PesKitTela() { float4 R = IniParams.Load(int2(762, 0)); return any(R != 0) ? clamp(R.xy, 0.0, 3.0) : float2(1.0, 1.0); }
 void PesKitPartLoad() { float4 R = IniParams.Load(int2(644, 0)); if (any(R != 0)) pesKitPart = float4(max(R.xyz, 0), max(R.w, 0)); }
 float PesKitHdH(float2 uv, float2 dxu, float2 dyu, bool hE, bool hD, bool hA)
 {
@@ -209,7 +213,9 @@ void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, floa
   if (pesHdKitN) {
     float4 e = PesHdHas(pesKitEscudo)  ? pesKitEscudo.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu)  : float4(0.5, 0.5, 0, 0);
     float4 d = PesHdHas(pesKitDetalle) ? pesKitDetalle.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu) : float4(0.5, 0.5, 0, 0);
-    tilt += (e.xy * 2.0 - 1.0) * pesKitPart.x + (d.xy * 2.0 - 1.0) * pesKitPart.y;   // (14/12) fuerza por parte (fila 644)
+    // (31/12 vcc50i, Agustin: "pq el brand esta en el relieve y no aparte?") el mapa de detalles trae dos cosas: la marca / sponsor (con cobertura o altura:
+    // A o B > 0) y, desde hoy, el relieve de la TELA sacado del dibujo del kit (tools/kits_hd_tela.py: A = B = 0). Cada una con su fuerza: y644 la marca, x762 la tela
+    tilt += (e.xy * 2.0 - 1.0) * pesKitPart.x + (d.xy * 2.0 - 1.0) * lerp(PesKitTela().x, pesKitPart.y, saturate(max(d.w, d.z) * 8.0));   // (14/12) fuerza por parte (fila 644)
     cover = max(e.w * saturate(pesKitPart.x), d.w * saturate(pesKitPart.y));
   }
   if (pesHdAtlN) {
@@ -256,6 +262,7 @@ void PesKitHdNormals(float2 uv, float2 dxu, float2 dyu, float su, float sv, floa
 void PesKitHdMaterial(float2 uv, float2 dxu, float2 dyu, inout float rough, inout float spec)
 {
   if (PesHdHas(pesKitMat)) { float4 m = pesKitMat.SampleGrad(g_sampler_diffuse_s, uv, dxu, dyu); m.w *= pesKitNear;
+    if (m.z < 0.1) m.xy = 0.5 + (m.xy - 0.5) * PesKitTela().y;   // (31/12) tipo tela: surcos mas opacos, hilo y franjas lisas con mas brillo (y762)
     rough = lerp(rough, saturate(rough * m.x * 2.0), m.w); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w); }
   if (PesHdHas(pesDorsalMat)) { float aw; float4 m = PesPrAtlasOther(pesDorsalMat, uv, dxu, dyu, aw); aw *= pesKitNear;
     rough = lerp(rough, saturate(rough * m.x * 2.0), m.w * aw); spec = lerp(spec, saturate(spec * m.y * 2.0), m.w * aw); }
