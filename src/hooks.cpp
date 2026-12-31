@@ -3160,6 +3160,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     RedesPresent();     // (13/11 sk9ema) redes de los arcos con el viento unico (ganchos en el primer Present)
     BanderinPresent();  // (14/11 sk9ema) banderin del corner: simula la tela y sube pes_flag (despues de UpdateTimeParams: filas 494 / 157 de este cuadro)
     PersonaCercaPresent();   // (27/12 tc7k1c) personas pegadas a la camara (fila 910)
+    SombraMotorPresent();   // (31/12 tc7k1c) sombra del estadio del motor (fila 913)
     ReboteMotorPresent();   // (27/12 tc7k1c) rebote del estadio del motor (fila 908)
     DofPresent();        // (13/12 hpl6ke) lente del desenfoque de profundidad del motor (fila 630) para el bokeh
     FilmTonePresent();   // (10/12 wn91iz) tabla de color con la curva filmica del motor (fila 620)
