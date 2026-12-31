@@ -14,12 +14,13 @@
 // tira, no hay salto de luz en la costura.
 // FILA 911: x = 0 como antes (trama del mod tambien en la tira) / 1 = tira con acanalado; y = cuanto queda de la trama fina en la tira
 // (0 = nada); z = fuerza del relieve del acanalado sacado del dibujo del kit (0 = solo el del juego); w = 1 vista de prueba (tira en
-// naranja, resto con la trama en verde).
+// naranja, resto con la trama en verde). El surco tambien cambia el material (mas opaco, menos brillo): PesCuMaterial.
 #ifndef PES_CUELLO_HLSLI
 #define PES_CUELLO_HLSLI
 float PesCuBanda(float2 uv1) { return smoothstep(0.9080, 0.9110, uv1.y); }
 float PesCuTrama(float4 C, float banda) { return C.x < 0.5 ? 1.0 : lerp(1.0, saturate(C.y), banda); }
 float PesCuLum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+static float pesCuSurco = 0.0;   // 0..1: este pixel esta en un surco del acanalado (lo deja PesCuCanal para el material)
 // uv = UV1 del kit, dxu / dyu = sus derivadas (calculadas fuera de ramas), su = signo de la tangente respecto de +u
 void PesCuCanal(Texture2D<float4> g, SamplerState s, float2 uv, float2 dxu, float2 dyu, float su, float4 C, float banda, inout float3 n)
 {
@@ -32,12 +33,16 @@ void PesCuCanal(Texture2D<float4> g, SamplerState s, float2 uv, float2 dxu, floa
     [branch] if (fade > 0.0) {
       float lm = PesCuLum(g.SampleGrad(s, uv - float2(tx, 0), dxu, dyu).rgb);
       float lp = PesCuLum(g.SampleGrad(s, uv + float2(tx, 0), dxu, dyu).rgb);
+      float l0 = PesCuLum(g.SampleGrad(s, uv, dxu, dyu).rgb);
+      pesCuSurco = saturate((0.5 * (lm + lp) - l0) / (l0 + 0.30) * 4.0) * saturate(amt) * fade;   // mas oscuro que sus vecinos = fondo del surco
       // contraste semi relativo (que el azul oscuro no quede sin relieve ni el blanco de mas): la rayita oscura es el surco
       float d = clamp((lm - lp) / (lm + lp + 0.30) * amt * fade, -0.45, 0.45);
       n = normalize(float3(n.x + d * su, n.y, max(n.z, 0.001)));
     }
   }
 }
+// material de la tira: el fondo del surco es mas opaco y brilla menos que el lomo del punto (rough / spec = lo que el juego escribe en RT2)
+void PesCuMaterial(inout float rough, inout float spec) { rough = saturate(rough * (1.0 + 0.25 * pesCuSurco)); spec *= 1.0 - 0.30 * pesCuSurco; }
 float3 PesCuDbg(float4 C, float banda, float3 col)
 {
   if (C.w < 0.5) return col;

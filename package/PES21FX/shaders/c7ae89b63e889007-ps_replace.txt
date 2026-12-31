@@ -483,7 +483,7 @@ void main(
   { float4 D80 = IniParams.Load(int2(80,0)); if (D80.x > 0.5) o0.xyz = float3(pesSvDbg, pesSvDbg * 0.25, 0.08); }   // diagnostico: compresion medida por la fisica
   o0.xyz = PesDbgKit(IniParams.Load(int2(519,0)), o0.xyz, v2);   // (20/12 b, Agustin: "revisando el uv de la pierna y de la media") vista Debug de la UV del kit
   o0.xyz = PesCuDbg(pesCu, pesCuB, o0.xyz);   // (31/12) w911 = 1: tira del cuello en naranja, tela con trama en verde
-  { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
+  { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); PesCuMaterial(rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
   o2.z = 0.9607843;   // PES21: marca de kit para la iluminacion de tela (los shaders de luz no usan o2.z en este material)
   return;
 }

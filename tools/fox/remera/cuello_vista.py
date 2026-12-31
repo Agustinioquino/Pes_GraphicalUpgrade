@@ -1,11 +1,11 @@
-# (31/12 vcc50i) vista previa del cuello: necesita geo.npz (collar_038 + shirt_out), bsm.npy / det_new.npy (kit en 4K y detalle nuevo) y knit.npy en la carpeta de arriba
+# (31/12 vcc50i) vista previa del cuello: necesita geo.npz (collar_038 + shirt_out), bsm.npy / det_new.npy / mat_new.npy (kit en 4K, detalle y material nuevos) y knit.npy en la carpeta de arriba
 """Vista previa del cuello + remera con los modelos del juego (collar_038 + shirt_out) y el kit de Argentina.
 antes = trama fina del mod por UV2 en todo ; despues = tira por UV1 con acanalado del dibujo + relieve de la tela (detalle)"""
 import sys, numpy as np
 from PIL import Image, ImageDraw
 W_, H_ = 1500, 1050
 g = np.load('../geo.npz')
-bsm = np.load('../bsm.npy'); det = np.load('../det_new.npy'); knit = np.load('../knit.npy')
+bsm = np.load('../bsm.npy'); det = np.load('../det_new.npy'); knit = np.load('../knit.npy'); matn = np.load('../mat_new.npy')
 def rot(yaw, pitch):
     cy, sy, cp, sp = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch)
     Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]); Rx = np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]])
@@ -69,7 +69,16 @@ def shade(pid, o, modo, kslice=2, rep=(80.0, 160.0), y911=0.0, z911=2.0, y644=1.
     n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-9
     Ls = np.array([-0.55, 0.50, 0.67]); Ls /= np.linalg.norm(Ls)
     dif = np.clip(n @ Ls, 0, 1); amb = 0.30 + 0.12 * n[..., 1]
-    lin = alb ** 2.2 * (dif * 1.15 + amb)[..., None] * (cav ** 2)[..., None]
+    rf = np.ones_like(band); sf = np.ones_like(band)
+    if modo == 'despues':
+        m = bil(matn, u1) / 255.0; wm = m[..., 3]
+        rf = 1 + (m[..., 0] * 2 - 1) * wm; sf = 1 + (m[..., 1] * 2 - 1) * wm
+        l0 = lum(alb); surco = np.clip((0.5 * (lm + lp) - l0) / (l0 + 0.30) * 4.0, 0, 1) * band * min(z911, 1.0)
+        rf = rf * (1 + 0.25 * surco); sf = sf * (1 - 0.30 * surco)
+    r = np.clip(0.60 * rf, 0.2, 1.0); shin = 2.0 / r ** 4 - 2.0
+    Hh = Ls + np.array([0, 0, 1.0]); Hh /= np.linalg.norm(Hh)
+    spec = 0.035 * sf * (shin + 2) / 8.0 * np.clip(n @ Hh, 0, 1) ** shin * dif
+    lin = (alb ** 2.2 * (dif * 1.15 + amb)[..., None] + spec[..., None] * 1.15) * (cav ** 2)[..., None]
     col = np.clip(lin, 0, 1) ** (1 / 2.2)
     if dbg: col = (np.array([0.10, 0.75, 0.25]) * (1 - band[..., None]) + np.array([1.0, 0.45, 0.05]) * band[..., None]) * (0.35 + 0.65 * np.clip(lum(col) * 1.5, 0, 1))[..., None]
     col[pid == 0] = np.array([0.16, 0.17, 0.19])
