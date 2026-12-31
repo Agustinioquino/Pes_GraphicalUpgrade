@@ -436,7 +436,7 @@ float PesLegUnderShort(float3 rest) {
     float hem = K.w > 0.3 ? K.w : 0.61;
     return smoothstep(hem + 0.01, hem + 0.09, rest.y);
 }
-float PesLegBulge(uint vid, float3 rest) {
+float PesLegBulge(uint vid, float3 rest, bool chk = true) {   // (31/12) chk = false: vecino de PesLegTilt (su reposo llega aproximado)
     float4 L5 = IniParams.Load(int2(305, 0)), M3 = IniParams.Load(int2(263, 0));
     float kc = clamp(M3.x, 0.0, 2.0);
     if (L5.x < 0.5 || kc <= 0.0) return 0.0;
@@ -445,7 +445,7 @@ float PesLegBulge(uint vid, float3 rest) {
     float4 H0 = g_handData.Load(int3(0, 0, 0));
     int typ = (int)round(H0.x);
     if (typ < 2 || typ > 5) return 0.0;   // 2 / 3 = pierna (1 = brazo: PesArmBulge); 4 / 5 = pierna nueva (15/12 vcc50i)
-    if (typ >= 4 && !PesLimbRestOk(vid, rest)) return 0.0;   // (24/12) prenda sobre la pierna: solo si es de verdad esa malla
+    if (typ >= 4 && chk && !PesLimbRestOk(vid, rest)) return 0.0;   // (24/12) prenda sobre la pierna: solo si es de verdad esa malla
     bool left = rest.x > 0.0;
     float4 S = g_handData.Load(int3(left ? 1 : 2, 0, 0));
     float3 Xu = g_handData.Load(int3(left ? 3 : 5, 0, 0)).xyz, Xl = g_handData.Load(int3(left ? 4 : 6, 0, 0)).xyz;
@@ -507,6 +507,46 @@ float PesLegBulge(uint vid, float3 rest) {
     float us = typ >= 4 ? PesLegUnderShort(rest) : 0.0;
     if (us > 0.0) return (1.0 - us) * (bOld + cont) - us * min(IniParams.Load(int2(880, 0)).z, 25.0) * 0.001;   // el ruedo queda lejos de la media
     return (1.0 - PesLegUnderSock(rest)) * (bOld + cont);   // (21/12) nada debajo de la media   // (23:4x) 0.5 -> 1.6: "que se agranden ciertos grupos musculares dependiendo del esfuerzo" (hasta ~11 mm con la forma C)
+}
+// (31/12 vcc50i, Agustin: "a las venas en tension le falta algo ademas de venas") LA LUZ SIGUE AL MUSCULO. PesLegBulge mueve el vertice por
+// su normal pero la normal quedaba la de la pierna relajada: el bulto cambiaba la silueta y no la luz. MEDIDO en thigh_short con los 16
+// musculos a tope (tools/fox/piernas/datos_luz_musculo.py): la normal deberia girar 2.2 grados de mediana y 6 a 11 en los bordes de los
+// vientres; giraba 0. Aca se saca la PENDIENTE del empuje sobre la piel con dos vecinos por vertice (fila 0 de t126 desde la columna 16:
+// x vecino A, y vecino B, z / w = distancia con signo sobre e1 / e2; 0 = sin vecino) y la normal de reposo se inclina normal - pendiente,
+// ANTES del skinning. Con eso queda a 0.9 / 2.4 grados de la normal de verdad (mediana / 10 % peor). Vale para todo lo que empuja (16
+// musculos, capa profunda, rodilla, contacto). Sin los datos nuevos (marca en la columna 11) o con x765 = 0 no hace nada.
+// Fila 765: x = cuanto (0 apagado, 1 = la pendiente real, hasta 3 para verlo), y = tope de la pendiente (0 = 0.6, unos 30 grados).
+static const float3 PLT_A = float3(0.26261287, 0.87537631, 0.17507524);   // normalizar(0.3, 1, 0.2): igual que datos_luz_musculo.py
+bool PesLegTiltData(uint vid, out float4 D) {
+    D = 0.0;
+    uint w = 0, h = 0; g_handData.GetDimensions(w, h);
+    if (h != 7 || vid + 16 >= w) return false;
+    int typ = (int)round(g_handData.Load(int3(0, 0, 0)).x);
+    if (typ < 4 || typ > 5) return false;
+    float4 M = g_handData.Load(int3(11, 0, 0));
+    if (abs(M.x - 16.0) > 0.5 || M.y < 0.5) return false;
+    D = g_handData.Load(int3(vid + 16, 0, 0));
+    return true;
+}
+// pendiente del empuje (sin unidad: m de empuje por m sobre la piel) en la base e1 / e2
+float2 PesLegTiltG(uint vid, float3 rest, float4 D, float3 e1, float3 e2) {
+    float b0 = PesLegBulge(vid, rest);
+    float2 g = 0.0;
+    if (abs(D.z) > 1e-4) g.x = (PesLegBulge((uint)round(D.x), rest + D.z * e1, false) - b0) / D.z;
+    if (abs(D.w) > 1e-4) g.y = (PesLegBulge((uint)round(D.y), rest + D.w * e2, false) - b0) / D.w;
+    return g;
+}
+void PesLegTilt(uint vid, float3 rest, float3 n0, inout float3 mN) {
+    float4 K = IniParams.Load(int2(765, 0));
+    [branch] if (K.x <= 0.0 || IniParams.Load(int2(305, 0)).x < 0.5) return;
+    float4 D;
+    [branch] if (!PesLegTiltData(vid, D) || !PesLimbRestOk(vid, rest)) return;
+    float3 n = normalize(n0), e1 = normalize(cross(n, PLT_A)), e2 = cross(n, e1);
+    float2 g = PesLegTiltG(vid, rest, D, e1, e2) * min(K.x, 3.0);
+    float gl = length(g), top = K.y > 0.0 ? K.y : 0.6;
+    if (gl > top) g *= top / gl;
+    float l = max(length(mN), 1e-6);
+    mN = normalize(mN / l - g.x * e1 - g.y * e2) * l;
 }
 // (20/12 vcc50i, Agustin: "le falta cierta inercia a los grupos musculares", "el rebote no entiende de movimiento: la pierna movida a la
 // derecha no rebota para abajo sino para el costado", "lleva todo al juego") INERCIA DE LA PIERNA, como PesArmInertia: la carne
@@ -657,6 +697,7 @@ float PesLegMorphT(uint vid, float3 rest, float tvPlayer) {
 //   3 = empuje total de los 16 + capa profunda + rodilla (0.5 = nada, 0.25 = hundido 6 mm, 1 = salido 12 mm)
 //   4 = rebote de la carne (0 a 15 mm)        5 = carne blanda (lo que puede rebotar)
 //   6 = zona bajo el short (ahi no hay empuje ni rebote)     7 = datos de ESTE jugador (0 = sin los 16 musculos, usa el shader viejo; si no, su peso)
+//   8 = (31/12) luz del musculo: cuanto se inclina la normal por el empuje (PesLegTilt; 0 a 14 grados). Negro = sin los datos nuevos
 float PesLegDbg(uint vid, float3 rest, bool left, float4 S, float flex, int mode, int sel) {
     float3 ap = float3(abs(rest.x), rest.y, rest.z);
     uint w = 0, h = 0; g_handData.GetDimensions(w, h);
@@ -664,6 +705,12 @@ float PesLegDbg(uint vid, float3 rest, bool left, float4 S, float flex, int mode
     if (h == 7) rb = PesLeg16Row(left, w16);
     if (mode == 7) return rb >= 0 ? 0.15 + 0.85 * saturate(w16) : 0.0;
     if (mode == 6) return PesLegUnderShort(rest);
+    if (mode == 8) {   // la base sale de la posicion (hacia afuera del hueso): para el tamano de la pendiente alcanza
+        float4 D; if (!PesLegTiltData(vid, D)) return 0.0;
+        float3 ex = ap.y < 0.543 ? lerp(float3(0.194, 0.107, 0.041), float3(0.141, 0.543, 0.088), saturate((ap.y - 0.107) / 0.436)) : lerp(float3(0.141, 0.543, 0.088), float3(0.09, 0.96, 0.053), saturate((ap.y - 0.543) / 0.417));
+        float3 nn = normalize(float3((ap.x - ex.x) * (left ? 1.0 : -1.0), 0.0, ap.z - ex.z) + float3(0.0, 1e-4, 0.0)), e1 = normalize(cross(nn, PLT_A)), e2 = cross(nn, e1);
+        return saturate(length(PesLegTiltG(vid, rest, D, e1, e2)) / 0.25);
+    }
     if (h != 7) return 0.0;
     float3 jm = g_handData.Load(int3(vid, 6, 0)).xyz;
     if (mode == 5) return saturate(max(jm.x, max(jm.y, jm.z)));
