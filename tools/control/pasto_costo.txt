@@ -1,0 +1,24 @@
+# Costo del pasto (31/12): de donde salen los ms con los valores de Agustin. acompanar.py; mirar "placa: ms por cuadro" en cada .txt y
+# "pasto GPU (3 s)" del registro (las parcelas tienen que ser mayores que 0). Nada se guarda: los valores vuelven solos.
+# "paquete" = valores de fabrica del mod. Los de Agustin: x61 4, x887 5.6, w887 6.2, z887 0.8, z408 2.21, w410 500, w325 2.
+cuadros | 12
+siempre | | w129=0
+serie | costo
+base | |
+sin_pasto_mod | | w58=0
+una_pasada_lejos | | w325=1
+capas_lejos | | x887=1.5
+capas_cerca | | w887=3
+relleno | | z887=0.35
+hojas3d_mitad | | z408=1
+hojas3d_cerca | | w410=1200
+calidad_alta | | x61=1
+paquete | | x61=1, x887=1.5, w887=0, z887=0.35, z408=1, w410=1200, w325=1
+intermedio | | x61=2, x887=2.5, w887=4, z887=0.5, z408=1.4, w410=800, w325=1
+base2 | |
+# solo con la DLL que trae la fila 913
+serie | tapadas
+base | |
+hojas_tapadas | | x913=1
+base2 | |
+hojas_tapadas2 | | x913=1
