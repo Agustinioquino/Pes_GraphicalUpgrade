@@ -40,7 +40,9 @@ def vecinos(P, N):
     for j, e in enumerate((e1, e2)):
         u = (t * e[:, None, :]).sum(2); al = np.abs(u) / ln
         for (a, b) in ((DMIN, DMAX), (0.002, 0.025)):      # primero a la distancia buena; si no hay (malla rala o borde), mas amplio
-            sc = np.where(ok & (ln >= a) & (ln <= b) & (al > 0.94), al - 0.02 * np.abs(ln - D0) / 0.001, -9.0)
+            # siempre hacia el lado POSITIVO del eje si hay (el negativo solo en un borde): con vecinos a un lado u otro segun el vertice
+            # el error de la diferencia cambiaba de signo de un vertice al siguiente y la luz salia con granitos
+            sc = np.where(ok & (ln >= a) & (ln <= b) & (al > 0.94), al - 0.02 * np.abs(ln - D0) / 0.001 - np.where(u < 0, 2.0, 0.0), -9.0)
             k = sc.argmax(1); hay = (sc[np.arange(nv), k] > -8.0) & (out_l[:, j] == 0.0)
             out_i[hay, j] = ii[np.arange(nv), k][hay]; out_l[hay, j] = u[np.arange(nv), k][hay]; cal[hay, j] = al[np.arange(nv), k][hay]
     return out_i, out_l, cal
