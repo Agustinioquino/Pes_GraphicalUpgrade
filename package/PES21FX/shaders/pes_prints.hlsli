@@ -162,8 +162,9 @@ float4 PesPrAtlasOther(Texture2D<float4> T, float2 uv, float2 dx, float2 dy, out
 static float4 pesKitPart = float4(1, 1, 1, 1.5);
 static float2 pesUvDx = 0, pesUvDy = 0;   // derivadas de la UV SIN desplazar (las del desplazado saltan en el borde del estampado)
 // (31/12 vcc50i) FILA 762, tela del kit sacada de su dibujo: x = fuerza del relieve de la tela, y = fuerza del material de la tela (brillo y rugosidad por zona).
-// En las dos: 1 = como sale del archivo, 0 = apagado (tambien si el ini no trae la fila), hasta 3.
-float2 PesKitTela() { return clamp(IniParams.Load(int2(762, 0)).xy, 0.0, 3.0); }
+// En las dos: 1 = como sale del archivo, 0 = apagado, hasta 3. w = 1 marca que la fila esta puesta: con la fila entera en 0 (ini sin la fila) vale 1, 1,
+// asi las costuras de los kits que ya tenian _detalle no desaparecen.
+float2 PesKitTela() { float4 R = IniParams.Load(int2(762, 0)); return any(R != 0) ? clamp(R.xy, 0.0, 3.0) : float2(1.0, 1.0); }
 void PesKitPartLoad() { float4 R = IniParams.Load(int2(644, 0)); if (any(R != 0)) pesKitPart = float4(max(R.xyz, 0), max(R.w, 0)); }
 float PesKitHdH(float2 uv, float2 dxu, float2 dyu, bool hE, bool hD, bool hA)
 {
