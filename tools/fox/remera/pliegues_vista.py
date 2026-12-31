@@ -34,10 +34,10 @@ def shade(pid, o, T, tope, capa2, x69=0.5, z69=0.95):
 if __name__ == '__main__':
     Tv, Tn = tile(sys.argv[1]), tile(sys.argv[2])
     sP = cv.g['sP']; c = sP.mean(0)
-    pid, o = cv.raster(cv.rot(np.radians(-38), np.radians(4)), c + np.array([0.02, -0.03, 0]), 2600.0)
+    pid, o = cv.raster(cv.rot(np.radians(-34), np.radians(4)), c + np.array([0.0, 0.0, 0]), 1650.0)
     pid = np.where(pid == 2, 1, pid)
     a = shade(pid, o, Tv, 0.0, 1.0); b = shade(pid, o, Tn, 0.30, 0.5)
-    x0, x1 = 330, 1170
+    x0, x1 = 300, 1200
     S = Image.new('RGB', ((x1 - x0) * 2 + 10, cv.H_ + 60), (18, 18, 20)); S.paste(Image.fromarray(a[:, x0:x1]), (0, 60)); S.paste(Image.fromarray(b[:, x0:x1]), (x1 - x0 + 10, 60))
     d = ImageDraw.Draw(S); F = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 26)
     d.text((16, 14), 'ANTES: arrugas de hoy (rayas cortas y filosas)', font=F, fill=(255, 255, 255)); d.text((x1 - x0 + 26, 14), 'DESPUÉS: pliegues largos y blandos, con tope', font=F, fill=(255, 255, 255))

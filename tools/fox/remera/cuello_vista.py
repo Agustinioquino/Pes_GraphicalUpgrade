@@ -1,10 +1,10 @@
 # (31/12 vcc50i) vista previa del cuello: necesita geo.npz (collar_038 + shirt_out), bsm.npy / det_new.npy / mat_new.npy (kit en 4K, detalle y material nuevos) y knit.npy en la carpeta de arriba
 """Vista previa del cuello + remera con los modelos del juego (collar_038 + shirt_out) y el kit de Argentina.
 antes = trama fina del mod por UV2 en todo ; despues = tira por UV1 con acanalado del dibujo + relieve de la tela (detalle)"""
-import sys, numpy as np
+import sys, os, numpy as np
 from PIL import Image, ImageDraw
 W_, H_ = 1500, 1050
-g = np.load('../geo.npz')
+g = np.load(os.environ.get('PES_GEO', '../geo.npz'))   # PES_GEO = remera entera (2 mallas de shirt_out + mangas), ver pliegues_vista.py
 bsm = np.load('../bsm.npy'); det = np.load('../det_new.npy'); knit = np.load('../knit.npy'); matn = np.load('../mat_new.npy')
 def rot(yaw, pitch):
     cy, sy, cp, sp = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch)
