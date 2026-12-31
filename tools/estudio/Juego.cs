@@ -234,6 +234,7 @@ class Juego
             p(q.Gancho, "nombre de la pantalla: " + q, "el mod no pudo engancharse al juego para leer la pantalla (otro exe, o motor = 0 en el ini)");
             p(P.Hay("/api/tiempo"), "control del tiempo de la repeticion (avanzar y retroceder exacto)", "la DLL instalada no trae el control del tiempo: las pruebas de avanzar / retroceder se saltean");
             if (q.Online) o.Add("aviso  el juego esta en un modo online: el Estudio no toca nada");
+            else if (q.Modo < 0) o.Add("aviso  el mod no puede leer en que modo esta el juego: no puede saber si es un modo online. No se carga nada por Sider; no usar las listas en modos online");
         }
         p(P.Hay("/api/repcam"), "camara real de la repeticion (baja / alta)", "la DLL instalada no trae la camara real de la repeticion");
         Dictionary<string, string> d;

@@ -151,7 +151,8 @@ class Camara
     double n(int i, double def) { return p.Length > i ? double.Parse(p[i], Mod.Inv) : def; }
     static string N(double v) { return v.ToString("0.####", Mod.Inv); }
 
-    public void Poner(Dictionary<int, float> antes)
+    // tocada: se llama apenas se le pide al juego otra camara real (desde ahi hay que devolverla)
+    public void Poner(Dictionary<int, float> antes, Action tocada = null)
     {
         Zona = null;
         if (Tipo == "") { P.Poner(new[] { new Fila { N = 344, C = 0, V = antes[344 * 4] }, new Fila { N = 346, C = 0, V = antes[346 * 4] } }); P.Esperar(6); return; }   // si otra camara de esta lista prendio la libre, vuelve a como estaba
@@ -167,6 +168,7 @@ class Camara
         P.Poner(new[] { new Fila { N = 344, C = 0, V = 0 }, new Fila { N = 346, C = 0, V = 0 } }); P.Esperar(4);
         int modo = Tipo == "baja" ? 0 : 1; var r = P.Repcam();
         if (quien == "" && (int)Mod.Num(r, "objetivo") == 0) throw new Aviso("La camara de la repeticion esta en la pelota: elegi un jugador en el juego o pone su nombre al final de la camara (" + Texto + ").");
+        if (tocada != null) tocada();
         int pedido = (int)Mod.Num(P.Repcam("modo=" + modo + (quien == "" ? "" : "&jugador=" + Uri.EscapeDataString(quien))), "objetivo");
         P.Esperar(8); r = P.Repcam();   // el juego arma la camara nueva en 1 o 2 cuadros
         if ((int)Mod.Num(r, "modo") != modo || (int)Mod.Num(r, "objetivo") != pedido || Mod.Num(r, "angulo_ok") == 0) throw new Aviso("La camara de la repeticion no quedo como se pidio (" + Texto + ").");
@@ -293,6 +295,7 @@ class Corrida
             catch (AvisoTiempo e)   // solo lo del tiempo: una parada, la placa llena o el juego que no contesta siguen de largo y cortan la corrida
             {
                 if (tiempoRoto) throw new Aviso("No pude volver al mismo momento de la repeticion (" + e.Message + "): paro aca, las fotos que siguen ya no se podrian comparar.");
+                if (e.Message.Contains("no esta en pausa")) throw new Aviso("La repeticion dejo de estar en pausa en medio de la prueba (un boton del mando?): paro aca, lo que sigue ya no se podria comparar.");
                 tiempoAnda = false; m.V[5] = m.V[6] = double.NaN;
                 avisos.Add("Tiempo: " + e.Message + " En esta corrida no se prueba avanzar / retroceder" + (!e.Message.Contains("no llego") ? "." : L.MovTiempo > 0 ? " (si la repeticion esta al final, probar tiempo=-15)." : " (si la repeticion esta al principio, probar tiempo=15)."));
             }
@@ -371,10 +374,9 @@ class Corrida
                 if (cam.Tipo == "") devolverReal(avisos, false);   // "la que tenga el juego": si una camara anterior de esta lista cambio la de la repeticion, vuelve la de el
                 if (cam.Real)
                 {
-                    realTocada = true;
                     if (pausa) avisos.Add("Camara " + g + " (" + cam.Tipo + ") con la escena en pausa: en pausa el juego no reacomoda la camara real de la repeticion, asi que el giro y la distancia pedidos pueden no verse en la foto. Para un encuadre exacto usar cara o cuerpo, o una escena sin pausa.");
                 }
-                cam.Poner(antes); double[] zona = L.Zona ?? cam.Zona; P.Esperar(L.Cuadros);
+                cam.Poner(antes, () => realTocada = true); double[] zona = L.Zona ?? cam.Zona; P.Esperar(L.Cuadros);
                 var fijo = P.Valores();   // asi queda todo "como esta" con esta camara: a esto vuelve cada prueba
                 string fa, fb, fc; var da = P.Datos(); P.Esperar(20); var db = P.Datos(); double msBase = ms(da, db), fpsBase = fps(da, db);
                 using (var b1 = foto(string.Format("{0:00}_como_esta_camara{1}", num, g), dir, out fa))
@@ -456,7 +458,15 @@ class Corrida
                 Action<Action> intento = a => { try { a(); } catch (Exception e) { if (!(e is Aviso || e is WebException || e is IOException)) throw; } };
                 if (bypassMio) intento(() => P.Pedir("/api/bypass?on=0", ""));
                 // el tiempo de la repeticion, antes de soltar la pausa (solo se mueve en pausa)
-                if (!double.IsNaN(tiempo0)) intento(() => { if (Math.Abs(P.TiempoPos() - tiempo0) > 0.02) P.TiempoA("ir=" + N(tiempo0, "0.####")); });
+                if (!double.IsNaN(tiempo0))
+                {
+                    try { if (Math.Abs(P.TiempoPos() - tiempo0) > 0.02) P.TiempoA("ir=" + N(tiempo0, "0.####")); }
+                    catch (Exception e)
+                    {
+                        if (!(e is Aviso || e is WebException || e is IOException)) throw;
+                        avisos.Add("OJO: la repeticion no volvio al momento de partida (" + e.Message + "). Si queda en pausa, el mod la devuelve solo al cerrar la prueba.");
+                    }
+                }
                 // la curva de color (w620): si esta corrida la toco, al devolverla hay que mover otro valor de su fila para que vuelva a prender (DLL del 24/12)
                 intento(() =>
                 {

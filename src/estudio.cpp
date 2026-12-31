@@ -161,6 +161,7 @@ std::string EstudioPantalla() {
 void EstudioCampo(int c) { Pedido(); if (c >= 0 && c < kCampos) s_campo = c; }
 
 void EstudioGrabar(bool on) {
+    if (on) Pedido();   // anotar botones necesita el nombre de la pantalla: pide el gancho si es lo primero que se le pide al mod
     std::lock_guard<std::mutex> lk(s_mx);
     if (on) { s_pasos.clear(); s_recT = Now(); } else if (s_recOpen) s_pasos.back().t1 = Now();
     s_recOpen = false; s_recB = 0; s_rec = on;

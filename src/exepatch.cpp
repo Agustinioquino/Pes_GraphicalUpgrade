@@ -515,7 +515,7 @@ std::string StadiumPassText() {
 // (ficha luz+0x38, +0x84 = -(alcance + extra - desvanecido), FUN_14171f5b0) se rehace igual que el juego, si no la sombra se cortaria de golpe
 struct CasField { float base, put; bool have; };
 struct CasLuz { unsigned char* L; CasField f[3]; unsigned uso; };   // por luz: el juego elige la luz por escena y puede alternar
-static CasLuz s_cfT[4] = {}; static unsigned s_cfUso = 0; static std::atomic<float> s_cfLog[4] = {};
+static CasLuz s_cfT[4] = {}; static unsigned s_cfUso = 0; static std::atomic<float> s_cfLog[4] = {}, s_cfBase[3] = {};   // s_cfBase = lo del estadio de la ultima luz (solo registro)
 static void CascadeFields(unsigned char* L) {
     static const int kOff[3] = { 0x6c, 0x68, 0x60 };
     float cur[3], extra, fade; for (int i = 0; i < 3; ++i) memcpy(&cur[i], L + kOff[i], 4); memcpy(&extra, L + 0x70, 4); memcpy(&fade, L + 0x74, 4);
@@ -534,6 +534,7 @@ static void CascadeFields(unsigned char* L) {
     for (int i = 0; i < 3; ++i) s_cf[i].put = want[i];
     if (ch) { unsigned char* d = *(unsigned char**)(L + 0x38); if ((uintptr_t)d >= 0x10000ull && !((uintptr_t)d & 7)) { const float f = -(std::max)(want[1] + extra - fade, 0.0f); memcpy(d + 0x84, &f, 4); } }
     s_cfLog[0].store(want[0], std::memory_order_relaxed); s_cfLog[1].store(want[1], std::memory_order_relaxed); s_cfLog[2].store(want[2], std::memory_order_relaxed); s_cfLog[3].store(extra, std::memory_order_relaxed);
+    for (int i = 0; i < 3; ++i) s_cfBase[i].store(s_cf[i].base, std::memory_order_relaxed);
 }
 static void CascadeFieldsSafe(unsigned char* p) {
     __try { unsigned char* L = *(unsigned char**)(p + 0x60); if ((uintptr_t)L >= 0x10000ull && !((uintptr_t)L & 7)) CascadeFields(L); } __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -578,7 +579,7 @@ static void ShadowRangePresent() {
     const float mn = s_seMin.load(), mx = s_seMax.load(), us = s_seMaxUsed.load();
     g_cfg.live[914][3] = s_cfLog[1].load();
     { static float l0 = -1, l1 = -1, l2 = -99; const float q0 = s_cfLog[0].load(), q1 = s_cfLog[1].load(), q2 = s_cfLog[2].load();
-      if (q0 != l0 || q1 != l1 || q2 != l2) { l0 = q0; l1 = q1; l2 = q2; Log("sombra del sol del motor (914): primer tramo %.1f m, alcance %.1f m + %.1f, sesgo %.4f (del estadio: %.1f, %.1f, %.4f)", q0, q1, s_cfLog[3].load(), q2, s_cf[0].base, s_cf[1].base, s_cf[2].base); } }
+      if (q0 != l0 || q1 != l1 || q2 != l2) { l0 = q0; l1 = q1; l2 = q2; Log("sombra del sol del motor (914): primer tramo %.1f m, alcance %.1f m + %.1f, sesgo %.4f (del estadio: %.1f, %.1f, %.4f)", q0, q1, s_cfLog[3].load(), q2, s_cfBase[0].load(), s_cfBase[1].load(), s_cfBase[2].load()); } }
     if (r) Log("cascadas (804) (10 s): %d pasadas, %d con franja de jugadores (ultima: de %.1f a %.1f m de la camara = %.1f m de largo%s), %d con esfera, %d recortadas por la fila 804 (hasta %.1f m)",
                c, r, mn, mx, mx - mn, (mx - mn) > 40.0f ? ", LARGA: poco detalle de cerca" : "", sp, cut, us);
     else   Log("cascadas (804) (10 s): %d pasadas, ninguna con franja de jugadores (cascadas enteras del juego), %d con esfera", c, sp);

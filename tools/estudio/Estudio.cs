@@ -128,6 +128,7 @@ class Ventana : Form
         // Cerrar con algo en marcha: primero se para y se devuelve TODO lo tocado (valores, camara, imagen original, pausa, tiempo); recien ahi cierra
         FormClosing += (s, e) =>
         {
+            if (obra != null && obra.IsAlive && e.CloseReason == CloseReason.WindowsShutDown) { Obra.Parar = true; return; }   // Windows se apaga: no se lo frena (el mod devuelve todo solo a los 30 s)
             if (obra != null && obra.IsAlive)
             {
                 e.Cancel = true; Obra.Parar = true;

@@ -59,8 +59,9 @@ CAMARAS DE UNA LISTA
   alta giro lente [jugador]                       la camara Alta REAL de la repeticion (40 a 600 mm)
   (nada)                                          la que tenga el juego
 Al terminar, la camara de la repeticion vuelve a la que estaba (modo, jugador, giro y distancia).
-OJO: en pausa la camara real (baja / alta) no mueve la imagen al girar o acercar; para esas dos
-medidas usar cara o cuerpo. El Estudio lo nota solo y descarta la medida.
+OJO: en pausa el juego no reacomoda la camara real (baja / alta). Con esas dos, en movimiento solo
+se prueban parpadeo y tiempo (giro, zoom y corte van con cara o cuerpo), y el encuadre pedido puede
+no verse en la foto: el Estudio lo avisa.
 
 IMAGEN ORIGINAL Y SHADERS APAGADOS
 En los valores de una prueba:  bypass=1  (la imagen del juego sin el mod)  y
@@ -80,8 +81,12 @@ CUIDADOS QUE YA TIENE
   sigue siendo la que dice el camino. Si aparece otra cosa, para, saca una foto y avisa.
 - Nunca le saca la ventana a quien esta escribiendo: solo pone el juego adelante si nadie toco
   teclado ni mouse en 15 segundos.
-- Cada prueba devuelve lo que toco; si el programa se corta, el mod lo devuelve solo a los 30 s.
-  Nunca guarda el ini. Al final compara que todo quedo como estaba y lo dice.
+- Cada prueba devuelve lo que toco; si el programa se corta, el mod lo devuelve solo a los 30 s
+  (valores, shader apagado, imagen original, pausa, camara de la repeticion y, si la repeticion
+  queda en pausa, tambien el momento). Nunca guarda el ini. Al final compara que todo quedo como
+  estaba y lo dice. PARAR y cerrar la ventana primero devuelven todo y recien despues cortan.
+- Jugando sin el Estudio, su parte de la DLL no hace nada: el gancho que lee la pantalla se pone
+  recien cuando el Estudio lo pide y descansa a los 30 segundos sin pedidos.
 - Entre prueba y prueba mira la memoria de la placa y su temperatura (espera desde 83 grados).
 - Si el exe del juego no es el 1.07.02 la parte de la DLL no se engancha y lo anota en PES21FX.log.
 

@@ -74,7 +74,9 @@ function GuardarIni([string]$t) {
     [System.IO.File]::WriteAllBytes($tmp, $latin.GetBytes($t))
     $vuelta = $latin.GetString([System.IO.File]::ReadAllBytes($tmp))
     if ($vuelta -ne $t) { Remove-Item -LiteralPath $tmp -Force; Fallar "no pude escribir sider.ini igual a lo pensado. No se toco." }
-    [System.IO.File]::Replace($tmp, $siderIni, $null)          # en un solo paso: nunca hay un momento sin sider.ini
+    # en un solo paso: nunca hay un momento sin sider.ini. OJO: con $null PowerShell manda "" y File.Replace falla; va [NullString]::Value
+    try { [System.IO.File]::Replace($tmp, $siderIni, [NullString]::Value) }
+    catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; Fallar ("no pude cambiar sider.ini (" + $_.Exception.Message + "). Quedo como estaba.") }
     Decir ("sider.ini cambiado. Copia del anterior: " + $copia)
 }
 
