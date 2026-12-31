@@ -1,0 +1,135 @@
+// PES 2021 - vertex shader de SOMBRAS / profundidad de las mallas animadas por huesos (jugadores, arbitros, publico; PS 918e2dec)
+// PES21 FX (25/10): igual al del juego (escrito a mano desde el volcado del catalogo) mas el skinning de las manos de TorsoBody
+// (pes_hands.hlsli): asi la sombra de la mano coincide con la mano deformada de la pasada principal (1c02a92a).
+// (26/10) y las variantes robusto / atletico del torso y los brazos (pes_variants.hlsli, t127): la misma forma en la sombra.
+
+cbuffer cVSScene : register(b2)
+{
+  struct
+  {
+    float4x4 m_projectionView;
+    float4x4 m_projection;
+    float4x4 m_view;
+    float4x4 m_shadowProjection;
+    float4x4 m_shadowProjection2;
+    float4 m_eyepos;
+    float4 m_projectionParam;
+    float4 m_viewportSize;
+    float4 m_exposure;
+    float4 m_fogParam[3];
+    float4 m_fogColor;
+    float4 m_cameraCenterOffset;
+    float4 m_shadowMapResolutions;
+  } g_vsScene : packoffset(c0);
+}
+
+cbuffer cVSObject : register(b5)
+{
+  struct
+  {
+    float4x4 m_viewWorld;
+    float4x4 m_world;
+    float4 m_useWeightCount;
+    float4 m_localParam[9];
+  } g_vsObject : packoffset(c0);
+}
+
+cbuffer VSBones : register(b6)
+{
+  struct
+  {
+    float4x3 m_boneMatrices[32];
+  } g_vsBone : packoffset(c0);
+
+  struct
+  {
+    float4x3 m_boneMatrices[32];
+  } g_vsPrevBone : packoffset(c96);
+}
+
+Texture1D<float4> IniParams : register(t120);
+#define PES_SHADOW_VS   // (16/11) pasada de sombra: el torso con camiseta proyecta achicado en el menu (pes_skintone PesTorsoRegrow)
+#include "pes_skintone.hlsli"
+#define PES_VARIANT_VS
+#include "pes_variants.hlsli"
+#include "pes_hands.hlsli"
+#include "pes_limbs.hlsli"   // (16/12 vcc50i) piernas nuevas: la misma tension que la pasada principal (1c02)
+
+void main(
+  float4 v0 : POSITION0,
+  float4 v1 : NORMAL0,
+  float4 v2 : COLOR0,
+  float4 v3 : TANGENT0,
+  uint4 v4 : BLENDINDICES0,
+  float4 v5 : BLENDWEIGHT0,
+  uint vid : SV_VertexID,
+  out float4 o0 : SV_Position0)
+{
+  // (26/10) variante del jugador (mismo calculo que el VS de la piel): solo cambia algo si t127 tiene los datos de esta malla
+  bool skW = g_vsObject.m_useWeightCount.x != 0;
+  float3 sb0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);
+  float3 sb0b = float3(g_vsPrevBone.m_boneMatrices[0]._m30, g_vsPrevBone.m_boneMatrices[0]._m31, g_vsPrevBone.m_boneMatrices[0]._m32);
+  float3 mP = v0.xyz, mN = v1.xyz, mT = v3.xyz;
+  uint vdW = 0, vdH = 0; g_varData.GetDimensions(vdW, vdH);
+  // (16/12 vcc50i) pierna nueva: A / B / C con la tension, igual que 1c02 (antes la sombra quedaba en la pierna de reposo y la que se
+  // ve se metia unos mm dentro de su propia sombra: corte en diagonal en la pantorrilla). Fuera de las piernas PesLegMorphT devuelve
+  // el valor del jugador (lo de siempre).
+  if (vdW > 0) PesVariantMorph(vid, PesLegMorphT(vid, v0.xyz, PesVariantT(PesSkinNearest(PesSkinPoint(g_vsObject.m_world, g_vsObject.m_viewWorld, g_vsScene.m_view, sb0, sb0b, skW)))), mP, mN, mT);
+  if (skW) { float lb = PesLegBulge(vid, v0.xyz); if (lb != 0.0) mP += lb * normalize(mN); }   // (16/12) el vientre del musculo tambien en la sombra
+  PesTorsoInset(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (27/10) igual que el VS de la piel (sombra)
+  PesTorsoRegrow(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (01/11) sin camiseta: torso de tamano original (fila 349)
+  PesTorsoTight(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (01/11) camiseta ajustada: el torso se mete x351 mm (fila 351)
+  PesNeckSink(mP, mN, v0.xyz, PesCharOrigin(g_vsObject.m_viewWorld, g_vsScene.m_view));   // (02/11) cuello completo de la cara: el torso se hunde debajo (z352)
+  float4 v0m = float4(mP, v0.w);
+  float4 p = v0m;
+  if (g_vsObject.m_useWeightCount.x != 0) {
+    float3 hP, hN, hT, hPP; float hDbg;
+    if (PesHandSkin(vid, mP, mN, mT, v4, v5, hP, hN, hT, hPP, hDbg)) {
+      p.xyz = hP;
+    } else {
+      float4 r1 = g_vsBone.m_boneMatrices[v4.y]._m00_m10_m20_m30 * v5.y;
+      float4 r2 = g_vsBone.m_boneMatrices[v4.y]._m01_m11_m21_m31 * v5.y;
+      float4 r3 = g_vsBone.m_boneMatrices[v4.y]._m02_m12_m22_m32 * v5.y;
+      r1 += g_vsBone.m_boneMatrices[v4.x]._m00_m10_m20_m30 * v5.x;
+      r2 += g_vsBone.m_boneMatrices[v4.x]._m01_m11_m21_m31 * v5.x;
+      r3 += g_vsBone.m_boneMatrices[v4.x]._m02_m12_m22_m32 * v5.x;
+      r1 += g_vsBone.m_boneMatrices[v4.z]._m00_m10_m20_m30 * v5.z;
+      r2 += g_vsBone.m_boneMatrices[v4.z]._m01_m11_m21_m31 * v5.z;
+      r3 += g_vsBone.m_boneMatrices[v4.z]._m02_m12_m22_m32 * v5.z;
+      r1 += g_vsBone.m_boneMatrices[v4.w]._m00_m10_m20_m30 * v5.w;
+      r2 += g_vsBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.w;
+      r3 += g_vsBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.w;
+      p.x = dot(v0m, r1); p.y = dot(v0m, r2); p.z = dot(v0m, r3);
+      // (24/12 vcc50i, Agustin: "hay que acomodar las sombras en la pierna nueva") la pasada principal (1c02) corre ademas la carne de
+      // la pierna (PesLegInertia: rebote de los 16 musculos, hasta 15 mm) y la sombra no: la pierna que se ve quedaba dentro o fuera
+      // de su propia sombra. Misma funcion y mismos datos del cuadro (t123 / t126 los enlaza hooks.cpp tambien en este VS); la
+      // posicion del cuadro anterior solo se calcula en los dibujos de pierna (y de calentador).
+      if (PesLegDataDraw(vid)) {
+        float4 q1 = g_vsPrevBone.m_boneMatrices[v4.y]._m00_m10_m20_m30 * v5.y;
+        float4 q2 = g_vsPrevBone.m_boneMatrices[v4.y]._m01_m11_m21_m31 * v5.y;
+        float4 q3 = g_vsPrevBone.m_boneMatrices[v4.y]._m02_m12_m22_m32 * v5.y;
+        q1 += g_vsPrevBone.m_boneMatrices[v4.x]._m00_m10_m20_m30 * v5.x;
+        q2 += g_vsPrevBone.m_boneMatrices[v4.x]._m01_m11_m21_m31 * v5.x;
+        q3 += g_vsPrevBone.m_boneMatrices[v4.x]._m02_m12_m22_m32 * v5.x;
+        q1 += g_vsPrevBone.m_boneMatrices[v4.z]._m00_m10_m20_m30 * v5.z;
+        q2 += g_vsPrevBone.m_boneMatrices[v4.z]._m01_m11_m21_m31 * v5.z;
+        q3 += g_vsPrevBone.m_boneMatrices[v4.z]._m02_m12_m22_m32 * v5.z;
+        q1 += g_vsPrevBone.m_boneMatrices[v4.w]._m00_m10_m20_m30 * v5.w;
+        q2 += g_vsPrevBone.m_boneMatrices[v4.w]._m01_m11_m21_m31 * v5.w;
+        q3 += g_vsPrevBone.m_boneMatrices[v4.w]._m02_m12_m22_m32 * v5.w;
+        float3 pp = float3(dot(v0m, q1), dot(v0m, q2), dot(v0m, q3));
+        p.xyz += PesLegInertia(vid, v0.xyz, p.xyz - pp);
+      }
+    }
+  }
+  p.w = v0.w;
+  float4 r0;
+  r0.x = dot(p, g_vsObject.m_viewWorld._m00_m10_m20_m30);
+  r0.y = dot(p, g_vsObject.m_viewWorld._m01_m11_m21_m31);
+  r0.z = dot(p, g_vsObject.m_viewWorld._m02_m12_m22_m32);
+  r0.w = dot(p, g_vsObject.m_viewWorld._m03_m13_m23_m33);
+  o0.x = dot(r0, g_vsScene.m_projection._m00_m10_m20_m30);
+  o0.y = dot(r0, g_vsScene.m_projection._m01_m11_m21_m31);
+  o0.z = dot(r0, g_vsScene.m_projection._m02_m12_m22_m32);
+  o0.w = dot(r0, g_vsScene.m_projection._m03_m13_m23_m33);
+}
