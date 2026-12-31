@@ -415,7 +415,10 @@ void main(
           [branch] if (z22 > 0.001) {
             float2 f2 = pesFolds.SampleGrad(g_sampler_pattern_array_s, fuv * 0.3 + 0.37, fdx * 0.3, fdy * 0.3).xy * 2.0 - 1.0;
             pxy += (f2.x * ax + f2.y * cdir) * 0.9 * z22; }
-          r0.xyz = normalize(float3(r0.xy + pxy * amt * 0.9, max(r0.z, 0.001)));
+          float2 pesPd = pxy * amt * 0.9;
+          { float pesTope = IniParams.Load(int2(762, 0)).z;   // (31/12 vcc50i) z762 = tope blando de la inclinacion de la arruga (0 = sin tope, como antes): con luz rasante las crestas daban rayas negras ("manchas")
+            if (pesTope > 0.001) pesPd *= pesTope * rsqrt(pesTope * pesTope + dot(pesPd, pesPd)); }
+          r0.xyz = normalize(float3(r0.xy + pesPd, max(r0.z, 0.001)));
           pesKitCav *= lerp(1.0, 0.85 + 0.15 * fo.w, amt * 0.6);   // 18/10 b: oclusion de pliegue suave (antes 25 % de oscurecido)
         }
       }
