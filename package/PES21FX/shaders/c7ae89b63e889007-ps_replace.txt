@@ -55,6 +55,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_shirtpose.hlsli"   // (15/12 vsm0dc) pliegues segun la pose de cada jugador (t47, filas 723..756)
 #include "pes_debug_cuerpo.hlsli"   // (20/12 b) vistas de UV (z519 = 1 / 6 / 7): cuadricula de la UV1 / UV2 en medias, short y camiseta
 #include "pes_cuello.hlsli"   // (31/12 vcc50i) tira del cuello por UV1: acanalado propio, sin la trama cruzada (fila 911)
+#include "pes_tela_mojada.hlsli"   // (31/12) camiseta transpirada / mojada rehecha (fila 763)
 
 
 void main(
@@ -199,12 +200,15 @@ void main(
       float4 swP = PesSwPlayer(v0, v3.xyz);
       float4 swUp = IniParams.Load(int2(435, 0));
       float upK = swUp.w > 0.5 ? dot(normalize(v6.xyz), swUp.xyz) : 0.3;
-      float swZ; float wetK = PesSwShirt(swP, v2.xy, upK, swZ);
+      float4 pesTm = IniParams.Load(int2(763, 0));
+      float swZ; float wetK;
+      if (pesTm.x > 0.5) wetK = PesTmMojado(swP, v2.xy, upK, pesTm, swZ); else wetK = PesSwShirt(swP, v2.xy, upK, swZ);
       float swDbg = IniParams.Load(int2(459, 0)).z;
       if (swDbg > 1.5) o0.xyz = lerp(o0.xyz, float3(1, 0, 0), swZ * 0.8);
       else if (swDbg > 0.5) o0.xyz = lerp(o0.xyz, float3(swP.y, 0.5 * swP.w, swP.x), 0.85);
       else {   // tela mojada: mas oscura y con el color mas intenso (no gris)
         float swL = dot(o0.xyz, float3(0.3, 0.59, 0.11));
+        if (pesTm.x > 0.5) o0.xyz = PesTmColor(o0.xyz, wetK, pesTm); else
         o0.xyz = max(0.0, lerp(swL.xxx, o0.xyz, 1.0 + 0.18 * wetK)) * (1.0 - 0.36 * wetK);
       }
     } else
@@ -267,6 +271,7 @@ void main(
   r0.xyz = r1.yyy * r0.xyz;
   r2.w = g_psMaterial.m_materials[5].w;
   r1.y = dot(r2.zw, r5.xz);
+  r1.y = max(r1.y, pesTmPega * max(r5.x, r5.z));   // (31/12) tela pegada: los pliegues mojados del juego donde ESTE jugador esta transpirado
   r0.xyz = r1.yyy * r6.xyz + r0.xyz;
   r1.y = dot(r0.xyz, r0.xyz);
   r1.y = rsqrt(r1.y);
@@ -486,7 +491,7 @@ void main(
   { float4 D80 = IniParams.Load(int2(80,0)); if (D80.x > 0.5) o0.xyz = float3(pesSvDbg, pesSvDbg * 0.25, 0.08); }   // diagnostico: compresion medida por la fisica
   o0.xyz = PesDbgKit(IniParams.Load(int2(519,0)), o0.xyz, v2);   // (20/12 b, Agustin: "revisando el uv de la pierna y de la media") vista Debug de la UV del kit
   o0.xyz = PesCuDbg(pesCu, pesCuB, o0.xyz);   // (31/12) w911 = 1: tira del cuello en naranja, tela con trama en verde
-  { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); PesCuMaterial(rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
+  { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); PesCuMaterial(rr, sp); PesTmMaterial(rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
   o2.z = 0.9607843;   // PES21: marca de kit para la iluminacion de tela (los shaders de luz no usan o2.z en este material)
   return;
 }
