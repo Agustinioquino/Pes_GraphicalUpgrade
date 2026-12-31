@@ -13,6 +13,13 @@ Texture2D<float2> PESRtShadow : register(t64);
 #define PES_RT_DBG
 static float2 g_pesRtDbg = float2(1.0, -1.0);   // (22/12 tc7k1c) vista 14 "rayos contra el mapa": x sombra del mapa del juego, y la de los rayos (-1 = no hubo)
 #endif
+// (31/12) fila 912: cuanto cubren los rayos a este pixel de jugador (0 = no se trazo, no entro en la escena o esta lejos: ahi sigue el atlas)
+float PESRtCover(float2 uv) {
+  if (IniParams.Load(int2(912, 0)).x < 0.5 || IniParams.Load(int2(800, 0)).x < 0.5 || IniParams.Load(int2(801, 0)).x < 0.5) return 0.0;
+  uint w, h; PESRtShadow.GetDimensions(w, h); if (w < 16 || h < 16) return 0.0;
+  const float y = PESRtShadow.Load(int3(min((int2)(uv * float2(w, h)), int2(w, h) - 1), 0)).y, f = IniParams.Load(int2(800, 0)).y;
+  return saturate((y - 0.51) / 0.49) * (f > 0.0 ? saturate(f) : 1.0);
+}
 float PESRtShadowApply(float xMap, float2 uv) {
   float4 U = IniParams.Load(int2(800, 0)); g_pesRtDbg = float2(xMap, -1.0);
   if (U.x < 0.5 || IniParams.Load(int2(801, 0)).x < 0.5) return xMap;
@@ -23,6 +30,7 @@ float PESRtShadowApply(float xMap, float2 uv) {
   if (U.z > 0.5) return v;                                         // vista de prueba: solo los rayos
   float k = U.y > 0.0 ? saturate(U.y) : 1.0;
   const float R = IniParams.Load(int2(810, 0)).x, rep = R > 0.0 ? saturate(R) : (R < 0.0 ? 0.0 : 1.0), vk = lerp(1.0, v, k);
-  return lerp(min(xMap, vk), vk, m.y * rep * k);
+  const float my = IniParams.Load(int2(912, 0)).x < 0.5 ? m.y : m.y > 0.5 ? 0.0 : m.y / 0.49;   // (31/12) con la fila 912 la mitad de arriba es la cobertura de los jugadores
+  return lerp(min(xMap, vk), vk, my * rep * k);
 }
 #endif

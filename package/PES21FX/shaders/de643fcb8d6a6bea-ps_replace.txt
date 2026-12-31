@@ -502,6 +502,7 @@ void main(
     float hsZs0 = hsZ0 < 0.0 ? -1.0 : 1.0;
     hsP0 *= float3((g_psScene.m_projectionParam.x < 0.0 ? -1.0 : 1.0) * hsZs0, (g_psScene.m_projectionParam.y < 0.0 ? -1.0 : 1.0) * hsZs0, hsZs0);
     int hsKind = (matType == 0) ? ((abs(skinTag - 0.98039) < 0.003 || abs(skinTag - 0.98823529) < 0.0015) ? 0 : 1) : 2;
+    g_pesRtCov = PESRtCover(hsU0);   // (31/12) fila 912
     r0.x = PESCharShadowEarly(r0.x, hsP0, pesNlEarly, g_samplerLinear_Clamp_s, hsKind, g_pesBlkM, ddx(hsP0), ddy(hsP0), pesHsKeep);
     r0.x = PESRtShadowApply(r0.x, hsU0); }   // (19/12 kwjiz1) sombra con trazado de rayos (fila 800)
   // === PES21 sombra de nubes (18/10): la misma capa de nubes del cielo tapa el sol en la cancha (z85 = fuerza) ===

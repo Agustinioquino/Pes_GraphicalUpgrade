@@ -197,7 +197,8 @@ void PollMatch() {
     g_cfg.match = m;
     if (!m.known) return;
     MatchWind(m, w);   // (02/11) viento de este partido (hora, clima, estacion y azar) -> cloth.ini
-    if (changed) g_cfg.presetManual = false;
+    // (31/12) los de calidad (calidad_*.ini) los elige el usuario para su PC, no para un estadio: cambiar de estadio u hora no los saca
+    if (changed && !(g_cfg.presetManual && g_cfg.presetActive.file.rfind("calidad_", 0) == 0)) g_cfg.presetManual = false;
     if (g_cfg.presetManual) return;
     std::string f = m.stadium >= 0 ? PresetNameFor(m) : "";
     if (f.empty()) { if (!g_cfg.presetKeys.empty()) { RestoreUser(); Log("estadio %d sin preset: valores del usuario", m.stadium); } return; }

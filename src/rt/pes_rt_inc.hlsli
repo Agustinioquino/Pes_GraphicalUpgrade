@@ -14,6 +14,7 @@ cbuffer RtConst : register(b0) {
   float2 g_pad;       // x = borde como antes (w894), y = 1: sin el detalle de cerca (w857, para comparar)
   uint4  g_amb;       // luz de ambiente: ancho y alto de su textura (media resolucion), rayos por pixel, 1 = hay albedo
   float4 g_ambF;      // x largo de los rayos de ambiente en metros, y cuanto pesa este cuadro contra el anterior (1 = sin anterior), z cual de las dos camaras guardadas es la de este, w cuanto se descuenta el pasto que un cuerpo deja a la sombra (0 = nada)
+  float4 g_ext;       // (31/12) x = 1: la mascara lleva tambien la cobertura de cada pixel de jugador (fila 912)
 };
 ByteAddressBuffer g_geo : register(t1);
 Texture2D<float> g_depth : register(t2);

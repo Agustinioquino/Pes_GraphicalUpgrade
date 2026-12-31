@@ -507,18 +507,22 @@ std::string StadiumPassText() {
 }
 // (31/12 tc7k1c, Agustin: "opciones de mezclar las sombras originales del motor y recalcularlas en tiempo real o con mejor calidad") TRAMOS DE LA SOMBRA DEL
 // SOL (fila 914). Leido de 0x1416c2ad0: la luz elegida (PS+0x60) trae +0x60 sesgo, +0x68 alcance, +0x6c primer tramo, +0x70 extra, +0x74 desvanecido. Los
-// cortes salen de ahi en cada cuadro: base = cerca + primer; corte i = base x (alcance / base)^(i / 3); el ultimo termina en alcance + extra. El mapa tiene
-// siempre los mismos texeles: menos metros = mas detalle, sin costo. Con franja de jugadores (bit 2) el juego recalcula el primer tramo y manda la fila 804.
+// cortes salen de ahi en cada cuadro: base = cerca + primer; corte i = base x (alcance / base)^(i / 3), pero el bucle DIBUJA SOLO
+// 3 tramos (0x1416c2ad0, local_1378 < 3; el atlas es N x 3N): con 35 / 240 la sombra llega a ~126 m, no a 240. Achicar el primero REPARTE distinto: con 12 / 240 los
+// tramos quedan en 12 / 33 / 88 (mejor hasta 12, peor de 33 a 66, y de 88 a 126 se pierde). Ademas sube el detalle de los modelos en la sombra (cuesta placa). Con franja de jugadores (bit 2) el juego recalcula el primer tramo y manda la fila 804.
 //   914.x = primer tramo en metros (0 = el del estadio), y = alcance en metros (0 = el del estadio), z = multiplica el sesgo (0 = 1), w la escribe la DLL (alcance en uso)
 // Se guarda lo del estadio y se repone al volver a 0. Un valor distinto del que puse = el juego cargo otro: pasa a ser la base. El desvanecido que lee el shader
 // (ficha luz+0x38, +0x84 = -(alcance + extra - desvanecido), FUN_14171f5b0) se rehace igual que el juego, si no la sombra se cortaria de golpe
 struct CasField { float base, put; bool have; };
-static CasField s_cf[3] = {}; static unsigned char* s_cfLuz = nullptr; static std::atomic<float> s_cfLog[4] = {};
+struct CasLuz { unsigned char* L; CasField f[3]; unsigned uso; };   // por luz: el juego elige la luz por escena y puede alternar
+static CasLuz s_cfT[4] = {}; static unsigned s_cfUso = 0; static std::atomic<float> s_cfLog[4] = {};
 static void CascadeFields(unsigned char* L) {
     static const int kOff[3] = { 0x6c, 0x68, 0x60 };
-    if (L != s_cfLuz) { s_cfLuz = L; for (auto& f : s_cf) f = CasField{}; }
     float cur[3], extra, fade; for (int i = 0; i < 3; ++i) memcpy(&cur[i], L + kOff[i], 4); memcpy(&extra, L + 0x70, 4); memcpy(&fade, L + 0x74, 4);
     if (!std::isfinite(cur[0]) || !std::isfinite(cur[1]) || !std::isfinite(cur[2]) || !std::isfinite(extra) || !std::isfinite(fade) || cur[0] < 0.0f || cur[1] < 1.0f || cur[1] > 5000.0f || fabsf(cur[2]) > 1.0f) return;
+    int e = -1, old = 0; for (int i = 0; i < 4; ++i) { if (s_cfT[i].L == L) e = i; if (s_cfT[i].uso < s_cfT[old].uso) old = i; }
+    if (e < 0) { e = old; s_cfT[e] = CasLuz{}; s_cfT[e].L = L; }
+    s_cfT[e].uso = ++s_cfUso; CasField* s_cf = s_cfT[e].f;
     for (int i = 0; i < 3; ++i) if (!s_cf[i].have || cur[i] != s_cf[i].put) { s_cf[i].base = cur[i]; s_cf[i].put = cur[i]; s_cf[i].have = true; }
     const float x = g_cfg.live[914][0], y = g_cfg.live[914][1], z = g_cfg.live[914][2]; const bool on = !g_cfg.bypass;
     float want[3] = { s_cf[0].base, s_cf[1].base, s_cf[2].base };
@@ -532,7 +536,7 @@ static void CascadeFields(unsigned char* L) {
     s_cfLog[0].store(want[0], std::memory_order_relaxed); s_cfLog[1].store(want[1], std::memory_order_relaxed); s_cfLog[2].store(want[2], std::memory_order_relaxed); s_cfLog[3].store(extra, std::memory_order_relaxed);
 }
 static void CascadeFieldsSafe(unsigned char* p) {
-    __try { unsigned char* L = *(unsigned char**)(p + 0x60); if ((uintptr_t)L >= 0x10000ull && !((uintptr_t)L & 7)) CascadeFields(L); } __except (EXCEPTION_EXECUTE_HANDLER) { s_cfLuz = nullptr; }
+    __try { unsigned char* L = *(unsigned char**)(p + 0x60); if ((uintptr_t)L >= 0x10000ull && !((uintptr_t)L & 7)) CascadeFields(L); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 static void hk_ShadowExec(void* ps, void* a, void* b) {
     unsigned char* p = (unsigned char*)ps;

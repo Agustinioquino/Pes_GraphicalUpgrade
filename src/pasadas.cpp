@@ -25,6 +25,11 @@ const char* const kOffOk[] = { "AMBIENTOBSCURANCE_SSAO", "DEPTH_OF_FIELD", "MOTI
 const int kOffN = int(sizeof kOffOk / sizeof kOffOk[0]);
 
 struct PlugInfo { unsigned char* p; char name[48]; int prio, phase, view, on; unsigned char* first; };
+bool ExeOk() {
+    static const bool ok = [] { HMODULE m = GetModuleHandleW(nullptr); auto dos = (const IMAGE_DOS_HEADER*)m; auto nt = (const IMAGE_NT_HEADERS64*)((const char*)m + dos->e_lfanew);
+        return (uintptr_t)m == 0x140000000ull && nt->FileHeader.TimeDateStamp == kStampPs; }();
+    return ok;
+}
 bool Copy48(const char* s, char* d) {   // dentro de __try
     if ((uintptr_t)s < 0x10000ull) return false;
     int i = 0; for (; i < 47 && s[i]; i++) { if ((unsigned char)s[i] < 0x20 || (unsigned char)s[i] > 0x7e) return false; d[i] = s[i]; }
@@ -34,7 +39,7 @@ bool PlugName(unsigned char* p, char* d) {
     __try { char** o = *(char***)(p + 0x38); return (uintptr_t)o >= 0x10000ull && Copy48(*o, d); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 int PlugList(PlugInfo* L, int cap) {
-    int n = 0;
+    int n = 0; if (!ExeOk()) return 0;
     __try {
         unsigned char* m = *(unsigned char**)kMgr; if ((uintptr_t)m < 0x10000ull) return 0;
         const int c = *(int*)(m + 0x10); unsigned char** t = *(unsigned char***)(m + 0x18);
@@ -53,7 +58,7 @@ bool PlugByte(unsigned char* p, int put, unsigned char* old) {
 // ---- medida: marca de tiempo antes y despues de cada pasada, en el mismo contexto en que dibuja el motor
 const int kFr = 4, kRec = 512;
 struct Rec { char name[48]; int parent; void* view; bool gpu; double cpu; };
-struct Slot { ID3D11Query* dis = nullptr; ID3D11Query* a[kRec] = {}; ID3D11Query* b[kRec] = {}; Rec r[kRec] = {}; std::atomic<int> n{0}; int age = 0; bool busy = false; };
+struct Slot { ID3D11Query* dis = nullptr; ID3D11Query* a[kRec] = {}; ID3D11Query* b[kRec] = {}; Rec r[kRec] = {}; std::atomic<int> n{0}; int age = 0; bool busy = false; unsigned ped = 0; };
 struct Acc { double gT = 0, gO = 0, cT = 0, cO = 0; int calls = 0, noGpu = 0; std::vector<void*> views; };
 Slot* s_sl = nullptr; std::atomic<int> s_cur{-1}; std::atomic<int> s_over{0};
 std::atomic<int> s_want{0}; std::atomic<bool> s_list{false}; std::atomic<int> s_ready{0};
@@ -61,6 +66,7 @@ bool s_fin = true; int s_left = 0, s_done = 0, s_lost = 0, s_state = 0; double s
 std::map<std::string, Acc>* s_acc = new std::map<std::string, Acc>;
 std::mutex s_txMx; std::string* s_txt = new std::string;
 thread_local int t_parent = -1;
+std::atomic<unsigned> s_ped{0}; unsigned s_enCurso = 0; ID3D11Device* s_devQ = nullptr;   // numero de pedido (uno vencido no contesta al siguiente); el dispositivo de las consultas
 using RunFn = void (*)(unsigned char*, void*, void*);
 RunFn o_run = nullptr;
 
@@ -69,7 +75,7 @@ unsigned char* EngineCtx() {
         unsigned char* w = *(unsigned char**)(dg + 0x198); if ((uintptr_t)w < 0x10000ull) return nullptr;
         unsigned char* c = *(unsigned char**)(w + 0x10); return (uintptr_t)c < 0x10000ull ? nullptr : c; } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
-bool VtOfImm(unsigned char* c, uintptr_t* fn) {   // la tabla de funciones de c: su GetType tiene que vivir en el mismo modulo que la del inmediato
+bool VtOfImm(unsigned char* c, uintptr_t* fn) {   // la tabla de funciones de c: su Flush (111) tiene que vivir en el mismo modulo que la del inmediato
     __try { *fn = (*(uintptr_t**)c)[111]; return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 ID3D11DeviceContext* CtxOk() {
@@ -101,8 +107,8 @@ void hk_run(unsigned char* p, void* fr, void* vw) {
 }
 bool Ready() {
     if (s_state) return s_state == 1;
-    s_state = -1; HMODULE mod = GetModuleHandleW(nullptr); auto dos = (const IMAGE_DOS_HEADER*)mod; auto nt = (const IMAGE_NT_HEADERS64*)((const char*)mod + dos->e_lfanew);
-    if (!g_cfg.motorPatch || (uintptr_t)mod != 0x140000000ull || nt->FileHeader.TimeDateStamp != kStampPs) { Log("pasadas del motor: exe distinto o parches en memoria apagados: sin medida"); return false; }
+    s_state = -1; s_devQ = g_dev.dev;
+    if (!g_cfg.motorPatch || !ExeOk()) { Log("pasadas del motor: exe distinto o parches en memoria apagados: sin medida"); return false; }
     s_sl = new Slot[kFr]; D3D11_QUERY_DESC q = {};
     for (int f = 0; f < kFr; f++) { q.Query = D3D11_QUERY_TIMESTAMP_DISJOINT; if (FAILED(g_dev.dev->CreateQuery(&q, &s_sl[f].dis))) return false;
         q.Query = D3D11_QUERY_TIMESTAMP; for (int i = 0; i < kRec; i++) if (FAILED(g_dev.dev->CreateQuery(&q, &s_sl[f].a[i])) || FAILED(g_dev.dev->CreateQuery(&q, &s_sl[f].b[i]))) return false; }
@@ -118,6 +124,7 @@ bool ReadSlot(Slot& S) {
         if (!ok) { if (!late) return false; continue; }
         if (!d.Disjoint && d.Frequency && B[i] >= A[i]) g[i] = double(B[i] - A[i]) * 1000.0 / double(d.Frequency); }
     if (d.Disjoint || !d.Frequency) { s_lost++; return true; }
+    if (S.ped != s_enCurso) return true;   // es de un pedido anterior
     double top = 0;
     for (int i = 0; i < n; i++) { const int p = S.r[i].parent; if (p >= 0 && p < n) { ck[p] += S.r[i].cpu; if (g[i] > 0) gk[p] += g[i]; } else if (g[i] > 0) top += g[i]; }
     for (int i = 0; i < n; i++) { Acc& a = (*s_acc)[S.r[i].name]; a.calls++; a.cT += S.r[i].cpu; a.cO += (std::max)(0.0, S.r[i].cpu - ck[i]);
@@ -126,7 +133,8 @@ bool ReadSlot(Slot& S) {
     s_gpuFrame += top; s_done++; return true;
 }
 
-// ---- apagado de prueba
+// ---- apagado de prueba. OJO: si el juego APAGA una de estas mientras esta apagada por la prueba no se nota (el byte ya es 0) y al devolverla queda prendida
+// hasta su proxima orden (cambio de camara). Si la PRENDE se ve en el cuadro siguiente y se vuelve a apagar
 std::atomic<unsigned> s_off{0}; unsigned s_offNow = 0; int s_engine[kOffN] = {};
 void OffPresent() {
     const unsigned want = s_off.load(); if (!want && !s_offNow) return;
@@ -144,7 +152,7 @@ std::string Text(bool medida) {
     std::stable_sort(v.begin(), v.end(), [](const PlugInfo& a, const PlugInfo& b) { return a.phase != b.phase ? a.phase < b.phase : a.prio < b.prio; });
     auto parent = [&](const PlugInfo& q) -> std::string { char d[48]; return PlugName(q.p + 0x18, d) ? std::string(d) : std::string(); };   // +0x50 = +0x38 + 0x18
     char b[320]; std::string t;
-    if (medida) { const int f = (std::max)(1, s_done); snprintf(b, sizeof b, "# cuadros medidos %d, perdidos %d, sin lugar %d; placa en las pasadas del motor %.2f ms por cuadro; cuadro completo %.2f ms (procesador)\n", s_done, s_lost, s_over.load(), s_gpuFrame / f, s_cpuFrames ? s_cpuFrame / s_cpuFrames : 0.0); t += b; }
+    if (medida) { const int f = (std::max)(1, s_done); snprintf(b, sizeof b, "# cuadros medidos %d, perdidos %d, sin lugar %d; placa en las pasadas del motor %.2f ms por cuadro; cuadro completo %.2f ms (de Present a Present, con esperas)\n", s_done, s_lost, s_over.load(), s_gpuFrame / f, s_cpuFrames ? s_cpuFrame / s_cpuFrames : 0.0); t += b; }
     t += medida ? "pasada\tpadre\tprioridad\tfase\tprendida\tplaca_propio_ms\tplaca_total_ms\tcpu_propio_ms\tcpu_total_ms\tveces_por_cuadro\tvistas\tsin_marca\n" : "pasada\tpadre\tprioridad\tfase\tprendida\n";
     for (auto& q : v) { snprintf(b, sizeof b, "%s\t%s\t%d\t%d\t%d", q.name, parent(q).c_str(), q.prio, q.phase, q.on); t += b;
         if (medida) { const int f = (std::max)(1, s_done); auto it = s_acc->find(q.name); Acc z; const Acc& a = it == s_acc->end() ? z : it->second;
@@ -158,7 +166,8 @@ void PasadasPresent() {   // hilo de Present, contexto inmediato
     if (!g_dev.imm || !g_dev.dev) return;
     OffPresent();
     if (s_list.exchange(false)) { const std::string t = Text(false); { std::lock_guard<std::mutex> lk(s_txMx); *s_txt = t; } s_ready = 1; }
-    if (const int w = s_want.exchange(0); w > 0) { if (Ready()) { s_left = w; s_done = s_lost = 0; s_over = 0; s_gpuFrame = s_cpuFrame = 0; s_cpuFrames = 0; s_acc->clear(); }
+    if (s_state == 1 && s_devQ != g_dev.dev) { s_state = -1; s_cur.store(-1); Log("pasadas del motor: cambio el dispositivo de video: sin medida hasta reiniciar"); }
+    if (const int w = s_want.exchange(0); w > 0) { s_enCurso = s_ped.load(); if (Ready()) { s_left = w; s_done = s_lost = 0; s_over = 0; s_gpuFrame = s_cpuFrame = 0; s_cpuFrames = 0; s_acc->clear(); }
         else { std::lock_guard<std::mutex> lk(s_txMx); s_txt->clear(); s_ready = 1; } }
     if (s_state != 1) return;
     const int cur = s_cur.load(); static double last = 0; const double now = Qpc();
@@ -166,16 +175,16 @@ void PasadasPresent() {   // hilo de Present, contexto inmediato
     last = now; bool any = false;
     for (int f = 0; f < kFr; f++) if (s_sl[f].busy) { if (ReadSlot(s_sl[f])) s_sl[f].busy = false; else any = true; }
     if (s_left > 0) {
-        for (int f = 0; f < kFr; f++) if (!s_sl[f].busy) { Slot& S = s_sl[f]; S.busy = true; S.age = 0; S.n = 0; g_dev.imm->Begin(S.dis); s_cur.store(f, std::memory_order_release); s_left--; any = true; break; }
+        for (int f = 0; f < kFr; f++) if (!s_sl[f].busy) { Slot& S = s_sl[f]; S.busy = true; S.ped = s_enCurso; S.age = 0; S.n = 0; g_dev.imm->Begin(S.dis); s_cur.store(f, std::memory_order_release); s_left--; any = true; break; }
         if (!any) s_left = 0;
         s_fin = false;
-    } else if (!any && !s_fin) { s_fin = true; const std::string t = Text(true); { std::lock_guard<std::mutex> lk(s_txMx); *s_txt = t; } s_ready = 1; }
+    } else if (!any && !s_fin) { s_fin = true; if (s_enCurso != s_ped.load()) return; const std::string t = Text(true); { std::lock_guard<std::mutex> lk(s_txMx); *s_txt = t; } s_ready = 1; }
 }
 std::string PasadasPedir(int cuadros) {   // hilo del panel: 0 = solo la lista
     static std::mutex one; std::lock_guard<std::mutex> lk1(one);
-    s_ready = 0; if (cuadros > 0) s_want = (std::min)(cuadros, 200); else s_list = true;
-    for (int i = 0; i < 6000 && !s_ready.load(); i++) Sleep(10);
-    if (!s_ready.load()) return ""; std::lock_guard<std::mutex> lk(s_txMx); return *s_txt;
+    ++s_ped; s_ready = 0; if (cuadros > 0) s_want = (std::min)(cuadros, 200); else s_list = true;
+    for (int i = 0; i < 2500 && !s_ready.load(); i++) Sleep(10);   // 25 s: menos que los 30 s que dura una prueba sin pedidos
+    if (!s_ready.load()) { ++s_ped; s_want = 0; s_list = false; return ""; } std::lock_guard<std::mutex> lk(s_txMx); return *s_txt;
 }
 bool PasadasOff(const std::string& names) {   // separadas por coma; vacio = devolver todas
     unsigned m = 0; size_t i = 0;

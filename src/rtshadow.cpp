@@ -81,7 +81,7 @@ static const float kAmbLen = 3.0f;                   // largo de los rayos de am
 static const float kSunConeTan = 0.0047f;            // radio angular del sol 0.27 grados
 float RtSunSize() { const float v = g_cfg.live[894][0]; return v > 0.0f && g_cfg.live[894][3] <= 0.5f ? (std::clamp)(v, 0.25f, 6.0f) : 1.0f; }   // (24/12) x894: tamano del sol para la penumbra, 1 = el real
 
-struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; };
+struct RtConst { UINT dim[2]; float vpXY[2]; float vpWH[2]; float coneTan, maxDist, maxView, k, pad[2]; UINT amb[4]; float ambF[4]; float ext[4]; };
 struct RtProbe { UINT slot, pv, verts; int cas; uint64_t key; };
 // lo que grabo un contexto (o una lista terminada, o lo que ya ejecuto el inmediato en este cuadro)
 struct RtRec { std::vector<RtProbe> p; int calls[3] = {}, caps = 0, sample = -1; bool scene = false, sun = false, pvOk = false; int pvCas = -1; const void* pvB = nullptr; UINT pvOff = 0, pv = 0; ID3D11ShaderResourceView* depth = nullptr; D3D11_VIEWPORT vp{}; UINT w = 0, h = 0;
@@ -510,6 +510,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     L->SetDescriptorHeaps(1, &s_heap);
     RtConst k{}; k.dim[0] = s_w; k.dim[1] = s_h; k.vpXY[0] = vp.TopLeftX; k.vpXY[1] = vp.TopLeftY; k.vpWH[0] = vp.Width; k.vpWH[1] = vp.Height;
     k.coneTan = kSunConeTan * RtSunSize(); k.pad[0] = g_cfg.live[894][3] > 0.5f ? 1.0f : 0.0f; k.pad[1] = g_cfg.live[857][3] > 0.5f ? 1.0f : 0.0f; k.maxDist = 40.0f; k.maxView = s_view; k.k = s_k;
+    k.ext[0] = g_cfg.live[912][0] > 0.5f ? 1.0f : 0.0f;   // (31/12) la mascara dice ademas, pixel por pixel, si ese jugador ESTA en la escena de rayos (y = 0.5 + 0.5 x cobertura)
     const float nr = g_cfg.live[kRowAmb][3]; k.amb[0] = s_w2; k.amb[1] = s_h2; k.amb[2] = nr > 0.5f ? (UINT)(std::clamp)(nr + 0.5f, 1.0f, 8.0f) : 6u;   // (24/12) 4 -> 6: con 4 costaba 0.33 a 0.45 ms en la prueba del 23/12
     k.amb[3] = s_albUsed ? 1u : 0u; k.ambF[0] = kAmbLen;
     { const float gl = g_cfg.live[810][1]; k.ambF[3] = gl > 0.0f ? (std::min)(gl, 2.0f) : gl < 0.0f ? 0.0f : 1.0f; }   // (23/12) la sombra propia en el rebote del pasto

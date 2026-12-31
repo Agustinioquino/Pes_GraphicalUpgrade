@@ -302,7 +302,7 @@ static void Handle(SOCKET s) {
     if (!OriginOk(origin)) { Send(s, 403, "text/plain", "origen no permitido", origin); return; }
     const bool post = method == "POST";
     const char* J = "application/json";
-    if (post || path == "/api/datos") s_testT = Now();   // la prueba sigue viva mientras lleguen pedidos suyos
+    if (post || path == "/api/datos" || path == "/api/pasadas") s_testT = Now();   // la prueba sigue viva mientras lleguen pedidos suyos
     if (path == "/api/datos") {
         s_datReq = 1; for (int i = 0; i < 300 && s_datReq.load(); i++) Sleep(10);
         if (s_datReq.exchange(0)) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
@@ -321,7 +321,7 @@ static void Handle(SOCKET s) {
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
     if (!post && path == "/api/pasadas") {   // (31/12 tc7k1c) pasadas del motor: lista, o medida con ?medir=<cuadros>
-        const std::string t = PasadasPedir((int)QueryF(query, "medir", 0));
+        const std::string t = PasadasPedir((int)QueryF(query, "medir", 0)); s_testT = Now();
         if (t.empty()) { Send(s, 503, "text/plain", "el juego no dibuja o el exe es otro", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
