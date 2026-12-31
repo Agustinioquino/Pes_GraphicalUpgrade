@@ -333,6 +333,12 @@ static void Handle(SOCKET s) {
         if (t.empty()) { Send(s, 503, "text/plain", "el juego no dibuja o el exe es otro", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    if (!post && path == "/api/perfil") {   // (31/12 tc7k1c) ms de la placa por shader (los 40 mas caros), con x375 prendida; tarda 120 cuadros
+        if (g_cfg.live[375][0] < 0.5f) { Send(s, 409, "text/plain", "prende x375 (el medidor) dentro de una prueba", origin); return; }
+        const int r0 = GpuShaderProfRuns(); GpuShaderProfKick(); for (int i = 0; i < 400 && GpuShaderProfRuns() == r0; i++) { Sleep(100); s_testT = Now(); }
+        if (GpuShaderProfRuns() == r0) { Send(s, 503, "text/plain", "el juego no dibuja o el medidor esta apagado en el ini", origin); return; }
+        Send(s, 200, "text/plain; charset=windows-1252", GpuShaderProfReport(), origin); return;
+    }
     if (path == "/api/pantalla") { Send(s, 200, J, EstudioPantalla(), origin); return; }   // (24/12) estudio.cpp
     if (path == "/api/tiempo") {   // (31/12) estudio.cpp: la repeticion en pausa a un punto exacto, ida y vuelta (probar avanzar / retroceder)
         if (post) {
