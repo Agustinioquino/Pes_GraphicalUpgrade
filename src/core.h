@@ -604,6 +604,7 @@ bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
 bool InEngineAA(); void NoteEngineAAPs(unsigned long long h);   // (13/12 hpl6ke) camhook.cpp: dentro del TAA del juego / anota su PS
 void PersonaCercaPresent();                     // (27/12 tc7k1c) personacerca.cpp: quien queda pegado a la camara no entra y sale (fila 910)
+void PasadasPresent(); std::string PasadasPedir(int cuadros); bool PasadasOff(const std::string& names);   // (31/12 tc7k1c) pasadas.cpp: lista, costo y apagado de prueba de las pasadas del motor
 void SombraMotorPresent();                      // (31/12 tc7k1c) sombramotor.cpp: sombra horneada del estadio del motor (fila 913)
 void ReboteMotorPresent();                      // (27/12 tc7k1c) rebotemotor.cpp: fuerza del rebote del estadio que calcula el motor (fila 908)
 void DofPresent();                              // (13/12 hpl6ke) dof.cpp: lee la lente de PluginDepthOfField::vf8 y publica la fila 630 (bokeh con la lente del juego)

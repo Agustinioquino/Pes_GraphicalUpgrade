@@ -63,6 +63,7 @@ static void TestEnd(const char* why) {
     if (const int o = s_repOld.exchange(-1); o >= 0) { int m = -1, t = -1; if (ReplayCamGet(&m, &t) && m * 100 + t != o) ReplayCamSet(o / 100, o % 100); }
     std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) return;
     g_shaderOff = 0;   // (27/12) el shader apagado con /api/shader
+    PasadasOff("");    // (31/12) las pasadas del motor apagadas con /api/pasadas
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
 }
@@ -319,6 +320,11 @@ static void Handle(SOCKET s) {
         const std::string t = DbgInvText(); if (g_dbgInvReq.load() || t.empty()) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    if (!post && path == "/api/pasadas") {   // (31/12 tc7k1c) pasadas del motor: lista, o medida con ?medir=<cuadros>
+        const std::string t = PasadasPedir((int)QueryF(query, "medir", 0));
+        if (t.empty()) { Send(s, 503, "text/plain", "el juego no dibuja o el exe es otro", origin); return; }
+        Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
+    }
     if (path == "/api/ping") { Send(s, 200, J, ApiPing(), origin); return; }
     if (path == "/api/archivo" || path == "/api/archivo_existe") {   // (23/12 vcc50i) imagen de los simbolos del menu leida por el propio juego (menu nuevo)
         const std::string ruta = UrlDecode(QueryArg(query, "ruta"));
@@ -405,6 +411,10 @@ static void Handle(SOCKET s) {
             const uint64_t h = strtoull(QueryArg(query, "off").c_str(), nullptr, 16); std::lock_guard<std::mutex> lk(g_cfgMutex);
             if (h && !s_test.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1\"}", origin); return; }
             g_shaderOff = h; Send(s, 200, J, "{\"ok\":1}", origin); return; }
+        if (path == "/api/pasadas") {
+            const std::string off = QueryArg(query, "off"); std::lock_guard<std::mutex> lk(g_cfgMutex);
+            if (!off.empty() && !s_test.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1\"}", origin); return; }
+            Send(s, 200, J, PasadasOff(off) ? "{\"ok\":1}" : "{\"ok\":0,\"error\":\"esa pasada no se puede apagar\"}", origin); return; }
         if (path == "/api/bypass") { { std::lock_guard<std::mutex> lk(g_cfgMutex); g_cfg.bypass = atoi(QueryArg(query, "on").c_str()) != 0; } Send(s, 200, J, g_cfg.bypass ? "{\"bypass\":1}" : "{\"bypass\":0}", origin); return; }
         if (path == "/api/shot") {
             std::string n = QueryArg(query, "name");
