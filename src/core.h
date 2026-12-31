@@ -27,7 +27,9 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 914;   // (31/12 u0pb22) 913 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
+constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
+// antes: constexpr int kParamCount = 915;   // (31/12 tc7k1c) 914 = TRAMOS DE LA SOMBRA DEL SOL DEL MOTOR (exepatch.cpp: x primer tramo, y alcance, z sesgo, w la DLL)
+// antes: constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
 // antes: constexpr int kParamCount = 913;   // (31/12 tc7k1c) 912 = SOMBRA PROPIA CON RAYOS (pes_headshadow.hlsli: x 1 = el atlas por personaje no se aplica donde hubo trazado)
 // antes: constexpr int kParamCount = 912;   // (30/12 tc7k1c) 911 = CUELLO DE LA CAMISETA sin la trama del mod (7e64 / c7ae / a41e: x 1 = prueba, 0 = como antes, y cuanto queda)
 // antes: constexpr int kParamCount = 911;   // (27/12 tc7k1c) 910 = PERSONAS PEGADAS A LA CAMARA (personacerca.cpp: x metros de margen para volver a verse, 0 = como el juego)
@@ -602,6 +604,7 @@ bool SolEditorAtmo(bool on);          // on: sunLux 150000 / moonLux 1 / cielo 1
                                       // exposicion fija del archivo (-7.1, luz de estudio). false = no hay TimeOfDaySettings del editor
 bool InEngineAA(); void NoteEngineAAPs(unsigned long long h);   // (13/12 hpl6ke) camhook.cpp: dentro del TAA del juego / anota su PS
 void PersonaCercaPresent();                     // (27/12 tc7k1c) personacerca.cpp: quien queda pegado a la camara no entra y sale (fila 910)
+void SombraMotorPresent();                      // (31/12 tc7k1c) sombramotor.cpp: sombra horneada del estadio del motor (fila 913)
 void ReboteMotorPresent();                      // (27/12 tc7k1c) rebotemotor.cpp: fuerza del rebote del estadio que calcula el motor (fila 908)
 void DofPresent();                              // (13/12 hpl6ke) dof.cpp: lee la lente de PluginDepthOfField::vf8 y publica la fila 630 (bokeh con la lente del juego)
 void FilmTonePresent();                           // (10/12 wn91iz) filmtone.cpp: lee el tonemap del motor (PluginTonemap::vf8) y arma la tabla 33^3 "pes_filmlut" (fila 620)

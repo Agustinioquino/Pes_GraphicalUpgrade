@@ -16,9 +16,9 @@ calidad_alta | | x61=1
 paquete | | x61=1, x887=1.5, w887=0, z887=0.35, z408=1, w410=1200, w325=1
 intermedio | | x61=2, x887=2.5, w887=4, z887=0.5, z408=1.4, w410=800, w325=1
 base2 | |
-# solo con la DLL que trae la fila 913
+# solo con la DLL que trae la fila 915
 serie | tapadas
 base | |
-hojas_tapadas | | x913=1
+hojas_tapadas | | x915=1
 base2 | |
-hojas_tapadas2 | | x913=1
+hojas_tapadas2 | | x915=1
