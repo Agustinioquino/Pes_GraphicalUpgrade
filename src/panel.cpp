@@ -31,6 +31,7 @@
 //   GET  /api/archivo?ruta=cpk_dat/common/render/symbol/...   (23/12) una imagen de los simbolos del menu (escudo, miniface) leida por el
 //                                      lector del propio juego (archivojuego.cpp); /api/archivo_existe?ruta= solo pregunta si esta
 //   GET  /api/pantalla, POST/GET /api/mando, POST /api/pausa, GET/POST /api/tiempo   (24/12, 31/12) llevar el juego solo a una escena y mover la repeticion en pausa: ver estudio.cpp (lo maneja tools/estudio)
+//   GET/POST /api/escena, GET/POST /api/telon   (01/01) partido directo sin menus y pantalla de carga del Estudio: ver estudio_escena.cpp
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -343,6 +344,16 @@ static void Handle(SOCKET s) {
         Send(s, 200, "text/plain; charset=windows-1252", GpuShaderProfReport(), origin); return;
     }
     if (path == "/api/pantalla") { Send(s, 200, J, EstudioPantalla(), origin); return; }   // (24/12) estudio.cpp
+    if (path == "/api/escena") {   // (01/01) estudio_escena.cpp: partido directo sin menus (lo arma el Estudio; los archivos de flujo los sirve Sider)
+        if (!post) { Send(s, 200, J, QueryArg(query, "equipos") == "1" ? EstudioEscenaEquipos() : EstudioEscenaEstado(), origin); return; }
+        if (QueryArg(query, "soltar") == "1") { EstudioEscenaSoltar(); Send(s, 200, J, EstudioEscenaEstado(), origin); return; }
+        const std::string e = EstudioEscenaArmar((unsigned)QueryF(query, "local", 0), (unsigned)QueryF(query, "visita", 0), (int)QueryF(query, "mando", 0), (int)QueryF(query, "lado", 0), (int)QueryF(query, "importancia", -1), QueryF(query, "seg", 180));
+        Send(s, 200, J, e.empty() ? EstudioEscenaEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+    }
+    if (path == "/api/telon") {   // (01/01) estudio_escena.cpp: la pantalla de carga del Estudio encima del juego (se va sola)
+        if (post) EstudioTelon(QueryArg(query, "on") == "1", QueryArg(query, "texto"), QueryF(query, "seg", 45));
+        Send(s, 200, J, EstudioTelonEstado(), origin); return;
+    }
     if (path == "/api/tiempo") {   // (31/12) estudio.cpp: la repeticion en pausa a un punto exacto, ida y vuelta (probar avanzar / retroceder)
         if (post) {
             if (!s_test.load() || !s_pausa.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1 y /api/pausa?on=1\"}", origin); return; }
