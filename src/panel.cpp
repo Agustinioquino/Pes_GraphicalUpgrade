@@ -350,6 +350,18 @@ static void Handle(SOCKET s) {
         const std::string e = EstudioEscenaArmar(eq("local"), eq("visita"), en("mando", 0), en("lado", 0), en("importancia", -1), QueryF(query, "seg", 180));
         Send(s, 200, J, e.empty() ? EstudioEscenaEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
     }
+    if (path == "/api/etapas") {   // (01/01) estudio_etapas.cpp: frenar la carga en una etapa, de a una, y partes del estadio
+        std::string e;
+        if (post) {
+            const float seg = QueryF(query, "seg", 120), et = QueryF(query, "frenar", 0), sb = QueryF(query, "sub", -1); const std::string parte = QueryArg(query, "parte");
+            if (QueryArg(query, "soltar") == "1") EstudioEtapasSoltar();
+            else if (QueryArg(query, "seguir") == "1") e = EstudioEtapasSeguir();
+            else if (!parte.empty()) e = EstudioEtapasParte(parte, QueryArg(query, "ver") != "0", QueryF(query, "seg", 300));
+            else if (QueryArg(query, "paso") == "1") e = EstudioEtapasFrenar(0, -1, true, seg);
+            else e = EstudioEtapasFrenar(et >= 1.0f && et <= 100.0f ? (int)et : 0, sb >= 0.0f && sb <= 255.0f ? (int)sb : -1, false, seg);
+        }
+        Send(s, 200, J, e.empty() ? EstudioEtapasEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+    }
     if (path == "/api/juego" && !post) { Send(s, 200, J, EstudioJuegoEstado(), origin); return; }   // (01/01) estudio_juego.cpp: etapas de carga, listas y ms de placa por etapa (solo lectura)
     if (path == "/api/telon") {   // (01/01) estudio_escena.cpp: la pantalla de carga del Estudio encima del juego (se va sola)
         if (post) EstudioTelon(QueryArg(query, "on") == "1", QueryArg(query, "texto"), QueryF(query, "seg", 45));
