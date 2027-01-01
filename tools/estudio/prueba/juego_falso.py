@@ -55,9 +55,11 @@ class J:
     soltar_edad, sin_armar = 99.0, 0   # ver /api/escena?soltar=1; veces que el juego tomo el flujo cambiado del amistoso sin el mod armado
     # ---- lo del 01/01 (c): la DLL que lee bien la pantalla, saltos por codigo y partido sin crear la pantalla previa
     vieja = 0               # la DLL de la tanda 1: sin paso_crudo, sin saltos, sin directo
+    pegajoso = 0            # 1: como la DLL de la tanda 1, sigue diciendo "partido" en los menus despues del primero
     no_dibuja = 0           # cuantas veces contesta "el juego no esta dibujando" antes de aceptar el partido
     dir, dir_paso, dir_t, dir_falla = "no", 0, 0.0, 0   # dir_falla: 0 anda, 1 no disponible, 2 cae a la pantalla previa, 3 vuelve al menu, 4 queda esperando
     gestor = 0              # lo crea la pantalla previa (o el mod en el directo); sin el MatchMenuEnd no manda a ningun lado
+    gancho_falla = 0        # 1: el mod no puede poner los equipos (el juego sigue de largo hacia MatchMenuEnd)
     salto_no, saltados = 0, 0   # salto_no = 1: el mod no puede; saltados = cuantos hizo
     suelta_solo = 0         # el mod acepta el pedido y enseguida lo da por fallido (para probar que el programa no sigue)
 
@@ -109,6 +111,7 @@ def gancho_escena():
     if J.esc_estado != "armado": return
     if time.time() > J.esc_hasta: J.esc_estado, J.esc_motivo = "vencido", "el pedido vencio antes de que el juego llegara"; return
     if J.esc_ped["local"] == J.esc_ped["visita"]: J.cerrado = 1; return   # el mismo de los dos lados: la pantalla previa se cierra (el mod de verdad lo rechaza al armar)
+    if J.gancho_falla: J.esc_estado, J.esc_motivo, J.dir = "fallo", "la base de equipos no esta cargada", "fallo" if J.esc_ped["directo"] else "no"; return
     if J.equipos is not None: J.esc_estado, J.esc_motivo = "fallo", "los ajustes del partido ya tenian equipos elegidos: no se piso nada"; return
     eq = [J.esc_ped["local"], J.esc_ped["visita"]]; cambiado = 0
     for l in (0, 1):
@@ -137,9 +140,9 @@ def ir(nodo, carga=0.0):
         if nodo == "MatchMenuSub/MatchMenuEnd":   # el gancho de MatchMenuEnd::vf27: con gestor no hace nada; sin el, prepara el partido, o se va por una de las dos salidas
             J.paso = 3
             if J.gestor: J.sigue = (time.time() + 0.1, "Exhibition/ExhibiMatchInit")
-            elif J.dir != "espera": J.dir = "fallo"; J.sigue = (time.time() + 2.5, flujo(nodo, "kickoff_LobbyMatchMenu", "CERRADO"))
+            elif J.dir != "espera": J.dir = "fallo"; J.sigue = (time.time() + 5, flujo(nodo, "kickoff_LobbyMatchMenu", "CERRADO"))
             elif J.dir_falla == 2: J.dir, J.dir_paso = "previa", 7; J.sigue = (time.time() + 0.1, flujo(nodo, "kickoff_MatchTrainingMatchMenu", "CERRADO"))
-            elif J.dir_falla == 3: J.dir, J.dir_paso, J.esc_estado, J.esc_motivo = "fallo", 21, "fallo", "ese equipo no tiene uniformes cargados (el juego se cerraria)"; J.sigue = (time.time() + 2.5, flujo(nodo, "kickoff_LobbyMatchMenu", "CERRADO"))
+            elif J.dir_falla == 3: J.dir, J.dir_paso, J.esc_estado, J.esc_motivo = "fallo", 21, "fallo", "ese equipo no tiene uniformes cargados (el juego se cerraria)"; J.sigue = (time.time() + 5, flujo(nodo, "kickoff_LobbyMatchMenu", "CERRADO"))
             elif J.dir_falla == 4: pass
             else: J.dir, J.gestor = "preparado", 1; J.sigue = (time.time() + 0.3, "Exhibition/ExhibiMatchInit")
         if nodo == "Exhibition/ExhibiMatchInit" and J.dir == "preparado": J.dir = "hecho"
@@ -157,6 +160,7 @@ def saltar(que):
     if not donde: return "salto = titulo, menu, saque o salir"
     if J.salto_no: return "el menu no tomo el pedido (un cartel o un submenu encima?)"
     if J.nodo != donde or J.paso != 6: return "no esta puesta esa pantalla"
+    if que == "salir" and J.modo != 8: return "este partido no es un amistoso: no se abandona"
     if que == "menu" and J.esc_estado != "armado": return "primero hay que armar el partido"
     if que == "saque" and J.esc_estado != "puesto": return "este partido no lo puso el Estudio"
     J.saltados += 1
@@ -328,7 +332,7 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=J.bypass, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
             if p == "/api/pantalla":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" or J.pegajoso else "menu_o_editar"
                 campos = ["?", "Flow", "", J.nodo.split("/")[0], J.nodo]
                 return self.dar(dict({} if J.vieja else dict(paso_crudo=0 if J.paso == 6 else J.paso, pila=0), nodo=campos[J.campo], campo=J.campo, campos=campos, quieta_hace=round(time.time() - J.t_paso, 2), paso=J.paso, listo=1 if J.paso == 6 else 0, seq=J.seq, hace=round(time.time() - J.t_nodo, 2), modo=J.modo, online=1 if J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60 else 0,
                                      rastro=J.rastro, escena=esc, adelante=J.adelante, mando_leido=J.apretados, gancho=1, grabando=1 if J.grabando else 0, anotados=len(J.anotado)))
@@ -342,7 +346,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/escena":
                 online = J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60
                 if J.esc_estado == "armado" and time.time() > J.esc_hasta: J.esc_estado, J.esc_motivo = "vencido", "el pedido vencio antes de que el juego llegara"
-                if not post and q.get("equipos") == "1": return self.dar(dict(ok=1, equipos=[[x, 9] for x in J.base]))
+                if not post and q.get("equipos") == "1": return self.dar(dict(ok=1, equipos=[[x, 63 if x == 103 else 9] for x in J.base]))
                 if post and "salto" in q and not J.vieja:
                     e = saltar(q["salto"]); return self.dar(dict(ok=0, error=e) if e else dict(ok=1))
                 if post and q.get("soltar") == "1":
@@ -351,7 +355,7 @@ class H(BaseHTTPRequestHandler):
                     J.soltar_edad = -1.0 if "script\\flow" in tp.lower() and "vence = 0" not in tp else time.time() - os.path.getmtime(pf) if os.path.exists(pf) else 99.0
                     if J.esc_estado == "armado": J.esc_estado, J.esc_motivo = "nada", ""
                 elif post:
-                    e = "en los modos online no se toca nada" if online else "ya hay un partido cargado: salir al menu principal primero" if J.nodo.startswith("Match/") else "faltan los equipos (local y visita, por numero)" if int(q.get("local", 0)) < 1 or int(q.get("visita", 0)) < 1 else ""
+                    e = "en los modos online no se toca nada" if online else "ya hay un partido cargado: salir al menu principal primero" if J.nodo.startswith("Match/") or J.pegajoso else "faltan los equipos (local y visita, por numero)" if int(q.get("local", 0)) < 1 or int(q.get("visita", 0)) < 1 else ""
                     if not e and J.no_dibuja > 0: J.no_dibuja -= 1; e = "el juego no esta dibujando o no se pudo poner el gancho"
                     if not e and q.get("directo") == "1" and J.dir_falla == 1: e = "directo: no disponible (ver PES21FX.log)"
                     if not e and not J.vieja and J.dir in ("espera", "preparado", "fallo"): e = "el juego todavia esta entrando o saliendo del partido anterior: proba en unos segundos"

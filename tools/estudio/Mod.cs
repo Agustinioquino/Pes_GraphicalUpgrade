@@ -49,6 +49,12 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
 
     public bool Vive() { try { Pedir("/api/ping", null, 1500); return true; } catch (WebException) { return false; } catch (IOException) { return false; } }
 
+    // la DLL de la tanda 1 sigue diciendo "partido" en los menus despues del primer partido (nadie borraba el ultimo tick): la pantalla manda
+    public static string Lugar(Dictionary<string, object> d)
+    {
+        string n = Convert.ToString(d["nodo"]), e = Convert.ToString(d["escena"]);
+        return e == "partido" && (n.StartsWith("TopMenu/", StringComparison.Ordinal) || n.StartsWith("Intro/", StringComparison.Ordinal) || n.StartsWith("Exhibition/ExhibiFlow", StringComparison.Ordinal)) ? "menu_o_editar" : e;
+    }
     public Pantalla Pantalla()
     {
         Dictionary<string, object> d;
@@ -64,7 +70,7 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
         var rastro = new List<KeyValuePair<uint, string>>(); object ra;
         if (d.TryGetValue("rastro", out ra) && ra is System.Collections.IEnumerable) foreach (var x in ((System.Collections.IEnumerable)ra).Cast<object>())
         { var par = (x as System.Collections.IEnumerable) == null || x is string ? null : ((System.Collections.IEnumerable)x).Cast<object>().ToArray(); if (par != null && par.Length == 2) rastro.Add(new KeyValuePair<uint, string>((uint)Num(par[0]), Convert.ToString(par[1]))); }
-        return new Pantalla { Nodo = Convert.ToString(d["nodo"]), Escena = Convert.ToString(d["escena"]), Paso = (int)Num(d, "paso"), Modo = (int)Num(d, "modo"), Seq = (uint)Num(d, "seq"), Hace = Num(d, "hace"),
+        return new Pantalla { Nodo = Convert.ToString(d["nodo"]), Escena = Lugar(d), Paso = (int)Num(d, "paso"), Modo = (int)Num(d, "modo"), Seq = (uint)Num(d, "seq"), Hace = Num(d, "hace"),
             QuietaHace = d.ContainsKey("quieta_hace") ? Num(d, "quieta_hace") : Num(d, "hace"), Campos = campos, Online = Num(d, "online") != 0, Gancho = Num(d, "gancho") != 0, Listo = Num(d, "listo") != 0, Adelante = Num(d, "adelante") != 0, Anotados = (int)Num(d, "anotados"), Nueva = d.ContainsKey("paso_crudo"), Rastro = rastro };
     }
 

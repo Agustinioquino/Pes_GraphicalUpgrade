@@ -461,8 +461,20 @@ def main():
             falso(nodo="Intro/MenuTitle", reiniciar=1, **extra); time.sleep(1.0); c, o = cmd("escena", "p1"); f = falso(dir_falla=0); originales(1)
             ver(c == 0 and dice in o and f["equipos"] == [101, 102] and f["apretados"] == 0 and f["saltados"] == 2 and not f["cerrado"] and f["sin_armar"] == 0 and any("ExhibiMatchMenu" in x[1] for x in f["rastro"]) and "saque inicial: pasado por el mod" in o,
                 "partido directo cuando %s: sigue por la pantalla previa" % que, o + str(f))
-        falso(nodo="Intro/MenuTitle", reiniciar=1, dir_falla=3); time.sleep(1.0); c, o = cmd("escena", "p1"); time.sleep(3.5); f = falso(dir_falla=0)
+        falso(nodo="Intro/MenuTitle", reiniciar=1, dir_falla=3); time.sleep(1.0); c, o = cmd("escena", "p1"); time.sleep(5.5); f = falso(dir_falla=0)
         ver(c == 1 and "no tiene uniformes" in o and "vuelve solo al menu principal" in o and f["nodo"] == "TopMenu/TopMenuNew" and not f["cerrado"] and f["sin_armar"] == 0 and f["telon"] == 0, "partido que no se puede jugar: lo dice y el juego queda en el menu principal", o + str(f))
+        falso(nodo="Intro/MenuTitle", reiniciar=1, gancho_falla=1, tema=3.0); time.sleep(1.0); c, o = cmd("escena", "p1"); time.sleep(6.0); f = falso(gancho_falla=0, tema=0.4)
+        ver(c == 1 and "la base de equipos no esta cargada" in o and "vuelve solo al menu principal" in o and not f["cerrado"] and f["sin_armar"] == 0 and f["nodo"] == "TopMenu/TopMenuNew" and not any(x[1].startswith("Match/") for x in f["rastro"]),
+            "si el mod no puede poner los equipos, el cambio de flujo recien se saca cuando la salida de vuelta al menu ya esta tomada", o + str(f))
+        # "salir" nunca abandona otra cosa que un amistoso, ni aprieta en una pantalla que no es la del partido corriendo
+        falso(nodo="Match/MatchIdle", reiniciar=1, modo=3); c, o = cmd("salir"); falso(modo=8, nodo="Match/MatchHalfTime"); c2, o2 = cmd("salir"); f = falso()
+        ver(c == 1 and "no es un amistoso" in o and c2 == 1 and "No aprieto nada" in o2 and f["apretados"] == 0 and f["saltados"] == 0, "\"salir\" en otro modo o en otra pantalla del partido: no toca nada", o + o2 + str(f))
+        # despues de un partido, la DLL anterior sigue diciendo "partido" en el menu
+        falso(nodo="TopMenu/TopMenuNew", reiniciar=1, pegajoso=1, vieja=1); c, o = cmd("salir"); c2, o2 = cmd("escena", "p1"); f = falso(pegajoso=0, vieja=0)
+        ver(c == 1 and "No hay un partido abierto" in o and c2 == 1 and "falla de la DLL instalada" in o2 and f["apretados"] == 0, "DLL anterior despues de un partido: no le cree que hay uno en el menu, y dice que hay que reabrir el juego", o + o2 + str(f))
+        # lluvia con el estadio del local: 101 juega en el 9; 103 en el 63, que no tiene luz de lluvia
+        open(os.path.join(d, "escenas", "p6.txt"), "w").write("partido = 103 101\nclima = lluvia\n"); falso(nodo="Intro/MenuTitle", reiniciar=1); c, o = cmd("escena", "p6"); f = falso()
+        ver(c == 1 and "(63) no tiene luz de lluvia" in o and f["saltados"] == 0 and f["esc_estado"] == "nada", "lluvia con un local cuyo estadio no tiene luz de lluvia: lo rechaza", o + str(f))
         # estadios.txt: un numero que el juego tiene en su lista pero sin modelo cargaria el partido sin estadio
         open(os.path.join(d, "estadios.txt"), "w").write("; con modelo\n002 005 061\n"); falso(nodo="Intro/MenuTitle", reiniciar=1); c, o = cmd("escena", "p1"); f = falso(); os.remove(os.path.join(d, "estadios.txt"))
         ver(c == 1 and "El estadio 9 no tiene modelo" in o and "2 5 61" in o and f["armados"] >= 1 and f["esc_estado"] == "nada" and f["saltados"] == 0, "estadio sin modelo en esta instalacion: no lo carga y dice cuales hay", o + str(f))
