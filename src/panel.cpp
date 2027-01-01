@@ -347,7 +347,9 @@ static void Handle(SOCKET s) {
     if (path == "/api/escena") {   // (01/01) estudio_escena.cpp: partido directo sin menus (lo arma el Estudio; los archivos de flujo los sirve Sider)
         if (!post) { Send(s, 200, J, QueryArg(query, "equipos") == "1" ? EstudioEscenaEquipos() : EstudioEscenaEstado(), origin); return; }
         if (QueryArg(query, "soltar") == "1") { EstudioEscenaSoltar(); Send(s, 200, J, EstudioEscenaEstado(), origin); return; }
-        const std::string e = EstudioEscenaArmar((unsigned)QueryF(query, "local", 0), (unsigned)QueryF(query, "visita", 0), (int)QueryF(query, "mando", 0), (int)QueryF(query, "lado", 0), (int)QueryF(query, "importancia", -1), QueryF(query, "seg", 180));
+        const auto eq = [&](const char* k) { const float v = QueryF(query, k, 0); return v >= 1.0f && v <= 262143.0f ? (unsigned)v : 0u; };   // 0 = falta o fuera de rango: Armar lo rechaza
+        const auto en = [&](const char* k, float d) { const float v = QueryF(query, k, d); return v >= -1.0f && v <= 1000.0f ? (int)v : -1; };
+        const std::string e = EstudioEscenaArmar(eq("local"), eq("visita"), en("mando", 0), en("lado", 0), en("importancia", -1), QueryF(query, "seg", 180));
         Send(s, 200, J, e.empty() ? EstudioEscenaEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
     }
     if (path == "/api/telon") {   // (01/01) estudio_escena.cpp: la pantalla de carga del Estudio encima del juego (se va sola)
