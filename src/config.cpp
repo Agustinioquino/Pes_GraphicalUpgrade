@@ -827,6 +827,13 @@ void KeyActionUnlocked(KeyBind& k, int action) {
     k.active = !k.active; ApplyAssign(k, k.active, -1);
 }
 
+// (01/01 tc7k1c) Agustin: "yo no aprete nada tampoco": un Ctrl+Alt+F11 suelto (de otro programa o al cambiar de ventana) prendio sola la vista de
+// sombras en el titulo del juego. Un atajo que PRENDE una vista de diagnostico (la lista de kDebugParams) pide mantenerlo medio segundo; apagarla no
+static bool PrendeVista(const KeyBind& k) {
+    if (k.active || k.type == KeyBind::Hold || !k.run.empty()) return false;
+    for (auto& a : k.assigns) { const DebugParam* d = FindDebugParam(a.idx, a.comp); if (d) for (float v : a.values) if (DebugIsOn(*d, v)) return true; }
+    return false;
+}
 void PollKeys(bool focused) {
     bool reload = false;   // (2/11) F10: recargar PES21FX.ini + shaders fuera del mutex (LoadConfig lo toma)
   {
@@ -839,6 +846,11 @@ void PollKeys(bool focused) {
                     (k.ctrl < 0 || k.ctrl == (int)ctrl) && (k.alt < 0 || k.alt == (int)alt) && (k.shift < 0 || k.shift == (int)shift);
         bool press = down && !k.wasDown, release = !down && k.wasDown;
         k.wasDown = down;
+        if (press && PrendeVista(k)) { press = false; k.downT = Now(); }
+        else if (k.downT >= 0.0) {
+            if (!down) { k.downT = -1.0; Log("tecla: %s muy corta, no prende la vista de diagnostico (mantener medio segundo)", k.name.c_str()); }
+            else if (Now() - k.downT >= 0.5) { k.downT = -1.0; press = true; }
+        }
         if (press) {
             Log("tecla: %s", k.name.c_str());   // (1/11) para ver en el log que la combinacion disparo
             if (!k.run.empty()) {
