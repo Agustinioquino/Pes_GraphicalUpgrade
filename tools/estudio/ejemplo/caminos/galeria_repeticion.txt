@@ -1,0 +1,21 @@
+; SIN CALIBRAR: escrito leyendo el programa y los archivos de flujo del juego, todavia no visto en el juego (01/01).
+; Va con la escena repeticion_guardada (que cambia el flujo para que despues del titulo venga la galeria de repeticiones).
+; El ultimo dato de un renglon, hasta=repeticion, quiere decir: apretar, esperar, y repetir hasta que la repeticion este abierta
+; (como mucho "veces"). Sirve para listas y carteles que no cambian el nombre de la pantalla.
+Intro/MenuTitle | A
+
+; cargas del arranque: el juego las pasa solo, no se aprieta nada (se esperan hasta 5 minutos cada una)
+Intro/ProcSystemDataLoad | ESPERAR
+Intro/SystemSetting/ProcLangInGame | ESPERAR
+Intro/ProcInstall | ESPERAR
+Intro/DataPackApply/ProcStart | ESPERAR
+Intro/DataPackApply/ProcEditDataLoad | ESPERAR
+Intro/DataPackApply/ProcVersionCheck | ESPERAR
+Intro/DataPackApply/ProcEnd | ESPERAR
+Intro/IntroLoginFlow | ESPERAR
+Intro/IntroEnd | ESPERAR
+TopMenu/TopMenu | ESPERAR
+
+; la galeria: el primer A elige la primera repeticion de la lista, el segundo confirma (si hay cartel)
+Match/MatchDirectReplay | A | 6000 | hasta=repeticion veces=4
+Match/MatchDirectReplay | FIN

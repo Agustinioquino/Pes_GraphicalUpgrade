@@ -12,6 +12,9 @@ Un camino es un texto, un paso por renglon y en orden:
     Match/MatchSetup | ESPERAR          pantalla lenta (carga): se la espera hasta 5 minutos sin apretar nada
     Match/MatchPause | ABAJO ABAJO A
     Match/MatchReplay | FIN             la escena: al llegar aca termina
+    Match/MatchDirectReplay | A | 6000 | hasta=repeticion veces=4
+                                        lista o cartel que no cambia de nombre: aprieta, espera hasta 6 segundos y repite
+                                        (como mucho 4 veces) hasta que la repeticion este abierta. Si no se abre, para y avisa.
 
 Botones: A B X Y START BACK ARRIBA ABAJO IZQ DER LB RB L3 R3. Mantenido: A:800. Juntos: LB+RB.
 El Estudio aprieta SOLO cuando el juego esta quieto en la pantalla que dice el renglon. Si aparece otra cosa, para,

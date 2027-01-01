@@ -285,6 +285,49 @@ def main():
         ver(c == 0 and "todavia no trae" in o and c2 == 0 and "una" in o2 and c3 == 1 and "todavia no trae" in o3, "con la DLL de hoy: fotos y pruebas si, llevar el juego solo no (y lo dice)", o + o2 + o3)
         falso(sin_estudio=0)
 
+        # ---- (01/01) carga directa: cambio de flujo + galeria de repeticiones
+        fl = os.path.join(d, "flujo"); os.makedirs(os.path.join(fl, "originales", "TopMenu")); os.makedirs(os.path.join(fl, "originales", "Match"))
+        ORIG = '{\n\t"events":{\n\t\t"proceed":{\n\t\t\t"to":"TopMenu/TopMenuNew",\n\t\t\t"go":"forward"\n\t\t},\n\t\t"return":{\n\t\t\t"to":"TopMenu/TopMenuNew",\n\t\t\t"go":"backward"\n\t\t},\n\t\t"00_proceed_fade":{\n\t\t\t"to":"TopMenu/TopMenuNew",\n\t\t\t"go":"forward"\n\t\t}\n\t},\n\t"data":{\n\t\t"type":"process",\n\t\t"mark":"home"\n\t}\n}\n'
+        open(os.path.join(fl, "originales", "TopMenu", "TopMenu.json"), "w", newline="").write(ORIG)
+        open(os.path.join(fl, "nodos.txt"), "w").write("TopMenu/TopMenu\nTopMenu/TopMenuNew\nMatch/MatchDirectReplay\nIntro/MenuTitle\nOnline/Lobby/Algo\n")
+        CAM = "Intro/MenuTitle | A\nMatch/MatchDirectReplay | A | 2500 | hasta=repeticion veces=3\nMatch/MatchDirectReplay | FIN\n"
+        open(os.path.join(d, "caminos", "galeria.txt"), "w").write(CAM)
+        ESC = "titulo = Repeticion guardada\nflujo = TopMenu/TopMenu.proceed+00_proceed_fade+return > Match/MatchDirectReplay\ncamino = galeria\n"
+        open(os.path.join(d, "escenas", "guardada.txt"), "w").write(ESC)
+        ped = os.path.join(sider, "estudio", "pedido.txt")
+        falso(nodo="Intro/MenuTitle", reiniciar=1, desvios=0); time.sleep(1.0)
+        c, o = cmd("revisar")
+        ver("bien   carga directa: lista de pantallas y 1 archivos de flujo originales" in o, "revisar: dice si esta lo de la carga directa", o)
+        c, o = cmd("escena", "guardada"); f = falso(); arm = [x for x in os.listdir(os.path.join(fl, "armado")) if x.endswith(".json")]
+        hecho = open(os.path.join(fl, "armado", arm[0]), newline="").read() if arm else ""
+        ver(c == 0 and f["nodo"] == "Match/MatchDirectReplay" and f["gal"] == 3 and f["desvios"] == 1 and "repeticion abierta (2 veces)" in o and "Llego" in o and f["ciegas"] == 0,
+            "carga directa: del titulo a la repeticion guardada sin pasar por los menus", o + str(f))
+        ver(len(arm) == 1 and hecho == ORIG.replace('"to":"TopMenu/TopMenuNew"', '"to":"Match/MatchDirectReplay"') and hecho.count("Match/MatchDirectReplay") == 3,
+            "el archivo de flujo cambiado es el original con otro destino y nada mas", hecho)
+        ver("cambio de flujo sacado" in o and open(ped).read().strip() == "vence = 0" and "El juego cargo tu archivo: common\\script\\flow\\topmenu\\topmenu.json" in o,
+            "al llegar saca el cambio de flujo y dice que el juego lo tomo", o + open(ped).read())
+        cmd("apretar", "B"); time.sleep(0.5); f = falso()
+        ver(f["nodo"] == "TopMenu/TopMenuNew" and f["desvios"] == 1, "al salir de la repeticion el juego vuelve al menu de siempre (no entra otra vez solo)", str(f))
+        c, o = cmd("escena", "guardada")   # desde el menu principal el camino no sabe seguir: tiene que parar y sacar el cambio igual
+        ver(c == 1 and "cambio de flujo sacado" in o and open(ped).read().strip() == "vence = 0", "si el camino se corta, el cambio de flujo se saca igual", o + open(ped).read())
+        falso(nodo="Intro/MenuTitle", reiniciar=1, galeria_vacia=1); time.sleep(1.0)
+        c, o = cmd("escena", "guardada"); f = falso(galeria_vacia=0)
+        ver(c == 1 and "3 veces y no aparecio la repeticion" in o and open(ped).read().strip() == "vence = 0" and f["apretados"] == 4, "galeria sin repeticiones: aprieta lo justo, para y lo dice", o + str(f))
+        falso(nodo="Intro/MenuTitle", reiniciar=1); time.sleep(1.0); malos = []
+        for que, como in (("flujo = TopMenu/TopMenu.proceed > Match/NoExiste", "no esta en la lista de pantallas"), ("flujo = TopMenu/TopMenu.no_hay > Match/MatchDirectReplay", "no tiene el evento"),
+                          ("flujo = TopMenu/TopMenu.proceed > Online/Lobby/Algo", "online"), ("flujo = Intro/MenuTitle.proceed > TopMenu/TopMenu", "titulo no se saltea"),
+                          ("flujo = Match/MatchIdle.03_match_replay > TopMenu/TopMenu", "Falta el original"), ("flujo = TopMenu/TopMenu > Match/MatchDirectReplay", "se pide asi")):
+            open(os.path.join(d, "escenas", "mala.txt"), "w").write("%s\ncamino = galeria\n" % que)
+            c, o = cmd("escena", "mala"); malos.append((c, como in o, o))
+        f = falso()
+        ver(all(c == 1 and si for c, si, _ in malos) and f["nodo"] == "Intro/MenuTitle" and f["apretados"] == 0 and open(ped).read().strip() == "vence = 0",
+            "cambios de flujo mal pedidos (destino que no existe, evento que no existe, online, titulo, sin original, mal escrito): los rechaza sin tocar nada", "\n".join(str(x) for x in malos) + open(ped).read())
+        open(os.path.join(d, "escenas", "sin_camino.txt"), "w").write("flujo = TopMenu/TopMenu.proceed > Match/MatchDirectReplay\n")
+        c, o = cmd("escena", "sin_camino")
+        ver(c == 1 and "necesita su camino" in o, "una escena con cambio de flujo y sin camino no se acepta", o)
+        falso(nodo="Match/MatchReplay", reiniciar=1, seq=0); c, o = cmd("estado"); falso(nodo="Intro/MenuTitle", reiniciar=1)
+        ver(c == 0 and "el juego no informa la pantalla aca" in o and "cargando" not in o, "dentro de la repeticion, si el juego no informa la pantalla, lo dice (y no dice cargando)", o)
+
         # ---- la ventana abre y cierra
         v = ([] if WIN else ["xvfb-run", "-a", "mono"]) + [os.path.join(d, "Estudio.exe"), "ventana", "--probar"]
         r = subprocess.run(v, capture_output=True, text=True, timeout=90, cwd=d)

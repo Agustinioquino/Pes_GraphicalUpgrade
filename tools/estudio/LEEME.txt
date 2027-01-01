@@ -1,4 +1,4 @@
-ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (31/12/2026)
+ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (01/01/2027)
 =====================================================================================
 
 QUE ES
@@ -35,6 +35,26 @@ COMO SE USA (ventana)
 - "Ensenarle un camino nuevo": boton 1, ir con el mando hasta la escena, boton 2. Queda guardado.
 - "Revisar que esta puesto y que falta": lo mismo que EstudioCmd revisar.
 - PARAR corta lo que este haciendo y devuelve los valores.
+
+CARGA DIRECTA SIN MENUS (01/01, escrito y probado contra el juego falso; SIN VER en el juego)
+Escena de ejemplo: escenas\repeticion_guardada.txt con el camino caminos\galeria_repeticion.txt.
+Del titulo del juego va derecho a una repeticion GUARDADA: no se eligen equipos ni se juega nada.
+Como: cada pantalla del juego tiene un texto (archivo de flujo) que dice a que pantalla se va
+despues. El renglon de la escena
+      flujo = TopMenu/TopMenu.proceed+00_proceed_fade+return > Match/MatchDirectReplay
+hace que el Estudio arme una copia de ese texto con otro destino (la galeria de repeticiones en
+lugar del menu principal) y se la entregue al juego por Sider. Apenas el juego llego, el cambio se
+saca solo: al salir de la repeticion el juego vuelve al menu principal de siempre.
+Cuidados que ya trae:
+- la copia sale del original del juego (flujo\originales) cambiando SOLO el destino;
+- el destino tiene que existir (flujo\nodos.txt): una pantalla que no existe deja el juego quieto;
+- no acepta pantallas online ni saltear la pantalla de titulo (ahi el juego carga lo guardado);
+- si el camino se corta o se aprieta PARAR, el cambio se saca igual; y vence solo a los 90 segundos.
+Hace falta una vez: guardar una repeticion desde el visor de repeticiones del juego. Se abre la
+primera de la lista. Estadio, hora, clima y jugadores son los de esa repeticion (no se pueden pedir).
+La carpeta flujo\ (lista de pantallas y originales) va en el paquete, no en el repositorio.
+Ademas: dentro de una repeticion el juego no informa el nombre de la pantalla; antes decia
+"(sin nombre) (cargando)" y ahora dice "(el juego no informa la pantalla aca)".
 
 PRUEBAS EN MOVIMIENTO (31/12)
 Una lista puede llevar el renglon   movimiento | todo | giro=8, zoom=1.3, tiempo=15

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 static class Obra   // lo que se esta haciendo: para contarlo y para poder pararlo
@@ -31,7 +32,7 @@ class Ini   // "clave = valor"; ; y # comentan; una clave puede repetirse
 
 class Pedido   // que tiene que cargar el juego. Lo lee Estudio.lua; vence solo, asi nunca queda nada puesto si el Estudio se cierra
 {
-    public static readonly string[] Claves = { "estadio", "hora", "clima", "estacion", "archivo", "carpeta", "anotar" };
+    public static readonly string[] Claves = { "estadio", "hora", "clima", "estacion", "archivo", "carpeta", "anotar", "flujo" };
     static readonly Dictionary<string, string[]> Valores = new Dictionary<string, string[]> {
         { "hora", new[] { "dia", "noche" } }, { "clima", new[] { "sol", "lluvia", "nieve" } }, { "estacion", new[] { "verano", "invierno" } } };
     public readonly Ini Datos = new Ini();
@@ -61,19 +62,79 @@ class Pedido   // que tiene que cargar el juego. Lo lee Estudio.lua; vence solo,
             v = adentro + " > " + afuera;
         }
         else if (k == "carpeta") v = Disco(v, true);
+        else if (k == "flujo") v = Flujo.Revisar(v);
         else v = v.ToLowerInvariant();
         if (v.IndexOf('\n') >= 0 || v.IndexOf('\r') >= 0) throw new Aviso("Valor de mas de un renglon.");
         Datos.Agregar(k, v);
     }
     public static Pedido De(Ini i) { var p = new Pedido(); foreach (var kv in i.Todo) if (Array.IndexOf(Claves, kv.Key) >= 0) p.Agregar(kv.Key, kv.Value); return p; }
-    public string Texto(long vence, long serie)
+    // "flujo" no va al pedido: el programa arma el archivo de flujo cambiado y lo pide como un "archivo" mas (extra)
+    public string Texto(long vence, long serie, IEnumerable<string> extra = null)
     {
-        return "vence = " + vence + "\r\nserie = " + serie + "\r\n" + string.Concat(Datos.Todo.Select(x => x.Key + " = " + x.Value + "\r\n"));
+        return "vence = " + vence + "\r\nserie = " + serie + "\r\n" + string.Concat(Datos.Todo.Where(x => x.Key != "flujo").Select(x => x.Key + " = " + x.Value + "\r\n")) + string.Concat((extra ?? new string[0]).Select(x => x + "\r\n"));
     }
+    public bool SoloFlujo { get { return Datos.Todo.All(x => x.Key == "flujo"); } }
     public override string ToString() { return Vacio ? "nada" : string.Join(", ", Datos.Todo.Select(x => x.Key + " " + x.Value)); }
 }
 
-class Paso { public string Nodo; public bool Opcional, Fin; public List<KeyValuePair<string, int>> Botones = new List<KeyValuePair<string, int>>(); }
+// CAMBIO DE FLUJO: cada pantalla del juego es un texto (common\script\flow\Nodo.json) que dice a que pantalla se va con cada evento.
+// "flujo = TopMenu/TopMenu.proceed+return > Match/MatchDirectReplay" arma una copia de ese texto con otro destino y se la entrega al juego
+// por Sider SOLO mientras dura el pedido. Una pantalla de destino que no existe deja el juego quieto para siempre: por eso el destino
+// tiene que estar en flujo\nodos.txt y la copia sale del original (flujo\originales\Nodo.json) cambiando unicamente el destino.
+static class Flujo
+{
+    static readonly Regex forma = new Regex(@"^([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)\.([A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)*)\s*>\s*([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)$");
+    public static string Revisar(string v)
+    {
+        var m = forma.Match(v); if (!m.Success) throw new Aviso("Un cambio de flujo se pide asi: flujo = Pantalla.evento+otro_evento > Pantalla de destino    (no entiendo: " + v + ")");
+        string nodo = m.Groups[1].Value, dest = m.Groups[3].Value;
+        if (EsOnline(nodo) || EsOnline(dest)) throw new Aviso("No se cambia el flujo de las pantallas online: " + v);
+        if (nodo == dest) throw new Aviso("Una pantalla no puede mandarse a si misma: " + v);
+        if (nodo == "Intro/MenuTitle" || nodo == "Intro/MenuPreTitle" || nodo == "PreStartup" || nodo == "ProcRoot")
+            throw new Aviso("La pantalla de titulo no se saltea: sin ella el juego no carga los datos guardados y despues puede guardar encima de la configuracion.");
+        return nodo + "." + m.Groups[2].Value + " > " + dest;
+    }
+    static bool EsOnline(string n) { return n.StartsWith("Online/", StringComparison.OrdinalIgnoreCase) || n.IndexOf("myclub", StringComparison.OrdinalIgnoreCase) >= 0; }
+    public static string Nodo(string v) { return v.Substring(0, v.IndexOf('.')); }
+    public static string Destino(string v) { return v.Substring(v.IndexOf('>') + 1).Trim(); }
+    static string[] Eventos(string v) { int a = v.IndexOf('.'), b = v.IndexOf('>'); return v.Substring(a + 1, b - a - 1).Trim().Split('+'); }
+
+    // arma los archivos cambiados (uno por pantalla) y devuelve los renglones "archivo = ..." para el pedido
+    public static List<string> Armar(string dir, IEnumerable<string> cambios, long serie)
+    {
+        var o = new List<string>(); string raiz = Path.Combine(dir, "flujo"), lista = Path.Combine(raiz, "nodos.txt"), salida = Path.Combine(raiz, "armado");
+        cambios = cambios.ToList(); if (!cambios.Any()) return o;   // sin cambio de flujo no se toca ni se pide nada de esto
+        if (!File.Exists(lista)) throw new Aviso("Falta " + lista + " (la lista de pantallas del juego): sin ella no cambio el flujo.");
+        var nodos = new HashSet<string>(File.ReadAllLines(lista).Select(x => x.Trim()).Where(x => x != ""), StringComparer.Ordinal);
+        var lat = Encoding.GetEncoding(28591);   // byte por byte: lo que no se cambia queda identico
+        Directory.CreateDirectory(salida);
+        foreach (var f in Directory.GetFiles(salida, "*.json")) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalHours > 24) File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        foreach (var g in cambios.GroupBy(Nodo))
+        {
+            string orig = Path.Combine(Path.Combine(raiz, "originales"), g.Key.Replace('/', Path.DirectorySeparatorChar) + ".json");
+            if (!File.Exists(orig)) throw new Aviso("Falta el original de la pantalla " + g.Key + " (" + orig + "): sin el no la cambio.");
+            string t = File.ReadAllText(orig, lat);
+            foreach (var c in g)
+            {
+                string dest = Destino(c); if (!nodos.Contains(dest)) throw new Aviso("La pantalla de destino \"" + dest + "\" no esta en la lista de pantallas del juego: el juego quedaria quieto para siempre. No cambio nada.");
+                foreach (var ev in Eventos(c))
+                {
+                    var re = new Regex("(\"" + Regex.Escape(ev) + "\"\\s*:\\s*\\{[^{}]*?\"to\"\\s*:\\s*\")([^\"]*)(\")");
+                    if (re.Matches(t).Count != 1) throw new Aviso("La pantalla " + g.Key + " no tiene el evento \"" + ev + "\" (o lo tiene mas de una vez). No cambio nada.");
+                    t = re.Replace(t, x => x.Groups[1].Value + dest + x.Groups[3].Value);
+                }
+            }
+            string afuera = Path.GetFullPath(Path.Combine(salida, serie + "_" + g.Key.Replace('/', '_') + ".json"));
+            if (afuera.Any(ch => ch > 126 || ch < 32)) throw new Aviso("La carpeta del Estudio no puede tener acentos ni letras raras (Sider no la abre): " + afuera);
+            File.WriteAllText(afuera, t, lat);
+            o.Add("archivo = common\\script\\flow\\" + g.Key.Replace('/', '\\').ToLowerInvariant() + ".json > " + afuera);
+        }
+        if (o.Count > 0) o.Add("anotar = script\\flow\\");   // que quede en sider.log que pantallas pidio el juego
+        return o;
+    }
+}
+
+class Paso { public string Nodo, Hasta = ""; public bool Opcional, Fin; public int HastaVeces = 4; public List<KeyValuePair<string, int>> Botones = new List<KeyValuePair<string, int>>(); }
 class Camino   // la lista ORDENADA de pantallas por las que pasa el juego y que se aprieta en cada una
 {
     public readonly List<Paso> Pasos = new List<Paso>(); public readonly HashSet<string> Lentas = new HashSet<string>();
@@ -89,12 +150,29 @@ class Camino   // la lista ORDENADA de pantallas por las que pasa el juego y que
             bool opc = p[0][0] == '?'; string nodo = opc ? p[0].Substring(1).Trim() : p[0], que = p[1].ToUpperInvariant(); int ms = 350;
             if (p.Length > 2 && p[2] != "" && (!int.TryParse(p[2], out ms) || ms < 0 || ms > 60000)) throw new Aviso(donde + "la espera va en milisegundos (0 a 60000)");
             if (que == "ESPERAR") { Lentas.Add(nodo); continue; }
+            // cuarta columna: "hasta=repeticion" = una pantalla con pasos que el juego no informa (una lista de archivos, un cartel): se aprieta
+            // y se mira si ya aparecio la repeticion; si no, se aprieta otra vez (hasta "veces=N", 4 si no se dice)
+            string hasta = ""; int veces = 4;
+            if (p.Length > 3) foreach (var x in p[3].ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (x == "hasta=repeticion") hasta = "repeticion";
+                else if (x.StartsWith("veces=", StringComparison.Ordinal) && int.TryParse(x.Substring(6), out veces) && veces >= 1 && veces <= 12) { }
+                else throw new Aviso(donde + "en la cuarta columna va \"hasta=repeticion\" y, si hace falta, \"veces=N\" (1 a 12)");
+            }
+            if (p.Length > 4) throw new Aviso(donde + "sobran columnas");
+            if (hasta != "" && (p.Length < 3 || p[2] == "")) ms = 6000;
             var u = Pasos.Count > 0 ? Pasos[Pasos.Count - 1] : null;
-            if (u == null || u.Nodo != nodo || u.Opcional != opc || que == "FIN") Pasos.Add(u = new Paso { Nodo = nodo, Opcional = opc });
-            if (que == "FIN") { u.Fin = true; continue; }
+            if (u == null || u.Nodo != nodo || u.Opcional != opc || que == "FIN" || hasta != "" || u.Hasta != "") Pasos.Add(u = new Paso { Nodo = nodo, Opcional = opc, Hasta = hasta, HastaVeces = veces });
+            if (que == "FIN") { if (hasta != "") throw new Aviso(donde + "FIN no lleva \"hasta\""); u.Fin = true; continue; }
             foreach (var b in p[1].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) { Juego.Boton(b); u.Botones.Add(new KeyValuePair<string, int>(b, ms)); }
         }
         if (Pasos.Count == 0 || !Pasos[Pasos.Count - 1].Fin) throw new Aviso(arch + ": tiene que terminar con \"pantalla | FIN\"");
+    }
+    // la misma pantalla en dos lugares del camino (no cuenta el FIN pegado a un paso "hasta" de la misma pantalla: es el mismo lugar)
+    public bool Repetida(string nodo)
+    {
+        int n = 0; for (int i = 0; i < Pasos.Count; i++) if (Pasos[i].Nodo == nodo && !(Pasos[i].Fin && i > 0 && Pasos[i - 1].Nodo == nodo && Pasos[i - 1].Hasta != "")) n++;
+        return n > 1;
     }
     // el paso que toca en esta pantalla, sabiendo cual fue el ultimo hecho (-1 = recien empieza); -1 = ninguno
     public int Toca(string nodo, int hecho)
@@ -147,14 +225,34 @@ class Juego
         lock (candado)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(r)); logDesde = Largo(RegistroSider);
-            Escribir(r, p.Texto(Hora() + 90, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds)); latidoT = DateTime.UtcNow;   // serie en milisegundos: dos pedidos nunca comparten numero
+            long serie = Serie(); var extra = Flujo.Armar(Dir, p.Datos.Varios("flujo"), serie);   // si el cambio de flujo no se puede armar, salta aca y no se escribe nada
+            Escribir(r, p.Texto(Hora() + 90, serie, extra)); latidoT = DateTime.UtcNow;
+            conFlujo = extra.Count > 0 ? p : null; flujoDestinos = new HashSet<string>(p.Datos.Varios("flujo").Select(Flujo.Destino));
+            anotadoAntes = new List<string>(); flujoJuego = extra.Where(x => x.StartsWith("archivo", StringComparison.Ordinal)).Select(x => { int a = x.IndexOf('=') + 1; return x.Substring(a, x.IndexOf('>') - a).Trim(); }).ToList();
         }
         Thread.Sleep(1200);   // Estudio.lua lo relee una vez por segundo
         Obra.Decir("Pedido al juego: " + p);
     }
+    static long Serie() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }   // en milisegundos: dos pedidos nunca comparten numero
+    // El cambio de flujo se saca apenas el juego paso por ahi (o si el camino se corta): si quedara puesto, al salir de la escena el juego
+    // volveria a entrar solo. Lo demas del pedido sigue, con otro numero de serie para que Sider no recuerde el archivo cambiado.
+    Pedido conFlujo; HashSet<string> flujoDestinos = new HashSet<string>();
+    List<string> anotadoAntes = new List<string>(), flujoJuego = new List<string>();   // lo que Sider anoto antes de sacar el cambio de flujo (el pedido nuevo lo taparia)
+    public bool FlujoPuesto { get { return conFlujo != null; } }
+    public void SoltarFlujo()
+    {
+        lock (candado)
+        {
+            if (conFlujo == null) return; var p = conFlujo; conFlujo = null;
+            if (sider == "" || !File.Exists(RutaPedido)) return;
+            try { anotadoAntes = Anotado(); } catch (IOException) { }
+            Escribir(RutaPedido, p.SoloFlujo ? "vence = 0\r\n" : p.Texto(Hora() + 90, Serie())); latidoT = DateTime.UtcNow;
+        }
+        Obra.Decir("  cambio de flujo sacado: los menus del juego vuelven a ser los de siempre");
+    }
     public void Soltar()   // saca el pedido y "desenchufa" el mando fingido
     {
-        lock (candado) { if (sider != "" && File.Exists(RutaPedido)) Escribir(RutaPedido, "vence = 0\r\n"); }
+        lock (candado) { conFlujo = null; if (sider != "" && File.Exists(RutaPedido)) Escribir(RutaPedido, "vence = 0\r\n"); }
         try { if (P.Vive()) P.Pedir("/api/mando?b=0", ""); } catch (WebException) { }
     }
     // El pedido vale 90 segundos. Mientras el Estudio trabaja lo renueva; en un modo online lo suelta
@@ -184,9 +282,16 @@ class Juego
     }
     void ContarCargado(Pedido p)
     {
-        var a = Anotado(); if (!a.Any(l => l.StartsWith("pedido nuevo", StringComparison.Ordinal) || l.StartsWith("entrega", StringComparison.Ordinal) || l.StartsWith("estadio", StringComparison.Ordinal)))
+        var a = anotadoAntes.Concat(Anotado()).ToList(); if (!a.Any(l => l.StartsWith("pedido nuevo", StringComparison.Ordinal) || l.StartsWith("entrega", StringComparison.Ordinal) || l.StartsWith("estadio", StringComparison.Ordinal)))
         { Obra.Decir("OJO: en sider.log no aparece Estudio.lua. Sin ese modulo el juego no carga lo pedido."); return; }
         var dados = a.Where(l => l.StartsWith("entrega ", StringComparison.Ordinal)).Select(l => { int i = l.IndexOf(" <- ", StringComparison.Ordinal); return i < 0 ? l.Substring(8) : l.Substring(8, i - 8); }).ToList();
+        foreach (var adentro in flujoJuego)
+        {
+            if (dados.Contains(adentro)) { Obra.Decir("El juego cargo tu archivo: " + adentro); continue; }
+            // si el juego lo pidio con otra forma de nombre, queda anotado ("pide ...") y se dice cual es, para corregirlo sin adivinar
+            string cola = adentro.Substring(adentro.IndexOf('\\') + 1), otro = a.Where(l => l.StartsWith("pide ", StringComparison.Ordinal) && l.EndsWith(cola, StringComparison.Ordinal)).Select(l => l.Substring(5)).FirstOrDefault(x => x != adentro);
+            Obra.Decir("OJO, el juego NO recibio el archivo de flujo " + adentro + ": el cambio de flujo no actuo. " + (otro != null ? "El juego lo pide con este nombre: " + otro : "El juego no lo pidio en este rato (lo tenia leido de antes, o no paso por esa pantalla)."));
+        }
         foreach (var v in p.Datos.Varios("archivo"))
         {
             string adentro = v.Substring(0, v.IndexOf('>')).Trim();
@@ -224,6 +329,10 @@ class Juego
         }
         foreach (var a in Cfg.Varios("abrir")) p(File.Exists(a), "para abrir el juego: " + a, "estudio.ini, abrir: no existe " + a);
         if (!Cfg.Varios("abrir").Any()) o.Add("aviso  estudio.ini no dice como abrir el juego (abrir = ...): el Estudio espera a que este abierto");
+        {
+            string fl = Path.Combine(Dir, "flujo"); bool lista = File.Exists(Path.Combine(fl, "nodos.txt")); int orig = Directory.Exists(Path.Combine(fl, "originales")) ? Directory.GetFiles(Path.Combine(fl, "originales"), "*.json", SearchOption.AllDirectories).Length : 0;
+            o.Add(lista && orig > 0 ? "bien   carga directa: lista de pantallas y " + orig + " archivos de flujo originales" : "aviso  carga directa: no esta la carpeta flujo (nodos.txt y originales, van en el paquete). Las escenas con \"flujo =\" no andan; lo demas si");
+        }
         o.Add("       escenas: " + Lista("escenas").Length + ", caminos: " + Lista("caminos").Length + ", listas de pruebas: " + Lista("pruebas").Length);
         if (!P.Vive()) { o.Add(Corre() ? "aviso  el juego esta abierto pero el mod no contesta (todavia carga, o el panel esta apagado)" : "aviso  el juego esta cerrado: lo que sigue se revisa con el juego abierto"); return o; }
         bool est = P.Hay("/api/pantalla");
@@ -337,11 +446,32 @@ class Juego
             if (p.Online) throw new Aviso("El juego esta en un modo online: no toco nada.");
             if (DateTime.UtcNow > tope) Trabado(p, "pasaron 10 minutos");
             if (p.Nodo != antes) { Obra.Decir("  pantalla: " + (p.Nodo == "" ? "(ninguna todavia)" : p.Nodo)); antes = p.Nodo; }
+            if (flujoDestinos.Contains(p.Nodo)) SoltarFlujo();   // el juego ya tomo el desvio
             if (!p.Firme) continue;
-            if (hecho < 0 && c.Pasos.Count(x => x.Nodo == p.Nodo) > 1) Trabado(p, "esta pantalla aparece mas de una vez en el camino y no se desde cual seguir (lleva el juego al principio del camino)");
+            if (hecho < 0 && c.Repetida(p.Nodo)) Trabado(p, "esta pantalla aparece mas de una vez en el camino y no se desde cual seguir (lleva el juego al principio del camino)");
             int k = c.Toca(p.Nodo, hecho);
             if (k < 0) { if (Math.Min(p.Hace, p.QuietaHace) > (c.Lentas.Contains(p.Nodo) ? 300 : esperaPantalla)) Trabado(p, "el camino no dice que hacer en esta pantalla"); continue; }
             var paso = c.Pasos[k]; if (paso.Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
+            if (paso.Hasta != "")
+            {
+                // dentro de esta pantalla el juego muestra cosas que no informa (lista de archivos, carteles): apretar y mirar si ya esta la escena
+                // (la espera del renglon es cuanto se espera la escena despues de cada boton antes de apretar otra vez)
+                int veces = 0; bool otra = false;
+                while (!otra && p.Escena != paso.Hasta)
+                {
+                    if (veces >= paso.HastaVeces) Trabado(p, "aprete " + string.Join(" ", paso.Botones.Select(x => x.Key)) + " " + veces + " veces y no aparecio la " + paso.Hasta);
+                    foreach (var b in paso.Botones)
+                    {
+                        if (!Apretar(b.Key, p.Seq)) { otra = true; break; }
+                        for (var fin = DateTime.UtcNow.AddMilliseconds(Math.Max(b.Value, 300)); DateTime.UtcNow < fin && !otra && p.Escena != paso.Hasta; )
+                        { Obra.Dormir(100); var q = mirar(); if (q.Seq != p.Seq) otra = true; else p = q; }
+                        if (otra || p.Escena == paso.Hasta) break;
+                    }
+                    veces++;
+                }
+                if (p.Escena == paso.Hasta) { Obra.Decir("  " + paso.Hasta + " abierta" + (veces == 0 ? " (ya estaba)" : " (" + veces + (veces == 1 ? " vez)" : " veces)"))); hecho = k; }
+                continue;   // si la pantalla cambio, la vuelta siguiente decide
+            }
             bool cambio = false; string apretado = string.Join(" ", paso.Botones.Select(x => x.Key));
             for (int vez = 0; !cambio && vez < (paso.Botones.Count == 1 ? 4 : 1); vez++)   // un solo boton se puede repetir; una lista no, porque ya quedo corrida
             {
@@ -394,9 +524,14 @@ class Juego
         var raras = e.Todo.Select(x => x.Key).Where(k => Array.IndexOf(Pedido.Claves, k) < 0 && Array.IndexOf(new[] { "titulo", "camino", "pausa", "camara" }, k) < 0).Distinct().ToList();
         if (raras.Count > 0) throw new Aviso("En la escena " + nombre + " no se que es: " + string.Join(", ", raras) + ". Se puede poner: titulo, camino, pausa, camara, " + string.Join(", ", Pedido.Claves));
         var p = Pedido.De(e); Obra.Decir("Escena: " + e.Uno("titulo", nombre));
+        if (p.Datos.Varios("flujo").Any() && e.Uno("camino") == "") throw new Aviso("Una escena con cambio de flujo necesita su camino (camino = ...): sin el no se cuando sacar el cambio.");
         if (!p.Vacio) Cargar(p);
-        Abrir();
-        if (e.Uno("camino") != "") Ir(e.Uno("camino"));
+        try
+        {
+            Abrir();
+            if (e.Uno("camino") != "") Ir(e.Uno("camino"));
+        }
+        finally { Obra.Limpiar(SoltarFlujo); }
         if (!p.Vacio) ContarCargado(p);
         if (p.PideEscena && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
         return e;
