@@ -64,22 +64,31 @@ Ademas: dentro de una repeticion el juego no informa el nombre de la pantalla; a
 
 TOMAS FIJAS (01/01, escrito y probado contra el juego falso; SIN VER en el juego)
 Una toma fija es una foto de referencia de un momento EXACTO de la repeticion con una camara dada.
-      EstudioCmd toma guardar NOMBRE [camara]      (con una repeticion abierta; camara como en las listas, o nada)
+      EstudioCmd toma guardar NOMBRE [camara]      (con una repeticion abierta)
       EstudioCmd toma comparar NOMBRE | todas
 Comparar vuelve a ese momento y a esa camara, saca la foto y dice IGUAL, CAMBIO EN UNA ZONA o CAMBIO,
 con cuanto y donde. En tomas\index.html queda la referencia, la foto de hoy y un mapa con rojo donde
-cambio. Sirve despues de instalar una DLL, un shader, una textura o un modelo: si algo que no tenia
-que cambiar cambio, salta solo. Al terminar, el momento, la camara y la pausa vuelven a como estaban.
+cambio. Es para el antes / despues de algo que se cambia CON EL JUEGO ABIERTO (un valor, un shader,
+una textura, un modelo): si algo que no tenia que cambiar cambio, salta solo. Al terminar, el
+momento, la camara y la pausa vuelven a como estaban.
+- LIMITE DE HOY: una toma vale mientras no se cierre el juego ni esa repeticion. El "momento" que da
+  el mod es una cuenta corrida desde que se abrio el juego, no un lugar fijo de la grabacion. Si el
+  juego se reinicio, el Estudio no compara y lo dice. Para que valga entre un dia y otro (por ejemplo
+  despues de instalar una DLL) falta que la DLL informe el lugar fijo: va en la proxima tanda de DLL.
+- Camara: cara, cuerpo o libre (como en las listas), o nada = la que tenga el juego. Con "nada" se
+  anota que camara tenia el juego y, si al comparar es otra, no compara. Las camaras baja / alta no
+  se aceptan (en pausa el juego no las reacomoda). Con la camara libre prendida a mano tampoco.
 - "Cuanto se nota" no es la resta de los numeros: pasa el color a como lo ve el ojo, lo suaviza y le
   da mas peso a los bordes que aparecen o desaparecen. Es una version simplificada de la idea de FLIP
   (NVIDIA), no es FLIP.
-- El piso es 3 veces lo que la imagen cambia sola entre dos fotos sin tocar nada (medido al guardar y
-  al comparar). Por debajo de eso dice IGUAL.
-- Si cambio la resolucion del juego o la escena (otro estadio, otra hora), lo dice.
-- EstudioCmd toma comparar devuelve 0 si todo esta igual y 2 si algo cambio.
+- El piso es 3 veces lo que la imagen cambia sola entre dos fotos sin tocar nada. Se mira por zonas
+  chicas, cada una contra su propio ruido: algo que parpadea en un rincon no tapa un cambio en otro.
+  Las zonas que parpadean mucho no se miran (y se dice cuantas son).
+- Guardar encima de una toma deja la anterior como base_anterior.jpg.
+- EstudioCmd toma comparar devuelve 0 si todo esta igual y 3 si alguna toma no quedo igual.
 En la ventana: "Guardar esta vista como toma fija" (el nombre va en el cuadro de abajo) y "Comparar con
 las tomas fijas". La casilla "Imagen en vivo" trae una foto del juego cada 2 segundos mientras el
-Estudio no esta trabajando (la saca el mod: no le roba el foco al juego).
+Estudio no esta trabajando (la saca el mod: no le roba el foco al juego; se apaga sola al trabajar).
 
 PRUEBAS EN MOVIMIENTO (31/12)
 Una lista puede llevar el renglon   movimiento | todo | giro=8, zoom=1.3, tiempo=15

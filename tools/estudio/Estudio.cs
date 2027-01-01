@@ -71,7 +71,7 @@ static class Programa
                 // toma guardar NOMBRE [camara ...]   |   toma comparar NOMBRE o todas
                 falta(2); string orden = uno.ToLowerInvariant();
                 if (orden == "guardar") new Corrida(j).Tomas(new List<string> { a[2] }, true, string.Join(" ", a.Skip(3)));
-                else if (orden == "comparar") return new Corrida(j).Tomas(a[2].ToLowerInvariant() == "todas" ? Corrida.ListaTomas(j.Dir).ToList() : new List<string> { a[2] }, false, null) == 0 ? 0 : 2;
+                else if (orden == "comparar") return new Corrida(j).Tomas(a[2].ToLowerInvariant() == "todas" ? Corrida.ListaTomas(j.Dir).ToList() : new List<string> { a[2] }, false, null) == 0 ? 0 : 3;   // 3 = alguna toma no quedo igual (1 y 2 son errores)
                 else throw new Aviso("Va: toma guardar NOMBRE [camara]   o   toma comparar NOMBRE   o   toma comparar todas");
                 break;
             }
@@ -182,7 +182,11 @@ class Ventana : Form
                 {
                     t = Programa.Estado(j); if (trabajando) j.Latido(); else if (j.PruebaAbierta()) sinMirar = 20;
                     // imagen en vivo: solo cuando este programa no esta trabajando y no hay una prueba de otro abierta (la foto la saca el mod: no roba el foco)
-                    else if (enVivo && j.P.Vive()) Mostrar(j.P.Foto("vivo"));
+                    else if (enVivo && j.P.Vive())
+                    {
+                        // su propio cuidado: una foto que no llega no tapa el estado, y no se pide si justo arranco un trabajo (el mod saca una foto por vez)
+                        try { if (!(obra != null && obra.IsAlive)) Mostrar(j.P.Foto("vivo")); } catch (Aviso) { } catch (WebException) { } catch (IOException) { }
+                    }
                 }
             }
             catch (Exception e) { t = "No pude leer el estado: " + e.Message; }
@@ -194,7 +198,7 @@ class Ventana : Form
     void Hacer(Action f)
     {
         if (obra != null && obra.IsAlive) return;
-        foreach (var b in botones) b.Enabled = false; parar.Enabled = true; Obra.Parar = false;
+        foreach (var b in botones) b.Enabled = false; parar.Enabled = true; Obra.Parar = false; vivo.Checked = false;   // la imagen en vivo se apaga al trabajar: asi no pisa la foto del resultado
         obra = new Thread(() =>
         {
             try { f(); }

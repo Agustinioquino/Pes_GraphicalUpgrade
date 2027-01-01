@@ -39,6 +39,7 @@ class J:
     bypass, shader_off, alternados, byp_prueba = 0, "", 0, False
     # ---- lo del 01/01: galeria de repeticiones y cambio de flujo (el juego lee el json de la pantalla al llegar a ella)
     gal, gal_t, galeria_vacia, desvios = 0, 0.0, 0, 0   # gal: 0 lista, 1 cartel, 2 cargando, 3 repeticion abierta
+    titila = 0   # un cuadrado que cambia de color de una foto a la otra (un cartel que parpadea aun en pausa)
     mancha = 0   # un cambio chico en un rincon de la imagen (para las tomas fijas)
     gal_carga, gal_cambia = 1.5, 0       # cuanto tarda en cargar la repeticion elegida; si al abrirse el juego le cambia el nombre a la pantalla
     ped_t, ped_txt, ped_serie = 0.0, "", ""   # Estudio.lua relee el pedido UNA vez por segundo, y anota cuando cambia la serie
@@ -193,6 +194,7 @@ def foto():
     if J.live[622][0] > 0.5 and -0.05 < time.time() - J.t_cambio < 0.35:               # fila 622: "estela" un rato despues de mover la camara o el tiempo
         d.rectangle([250, 60, 390, 120], fill=(200, 200, 200))
     if J.mancha: d.rectangle([40, 40, 56, 56], fill=(150, 110, 60))
+    if J.titila: d.rectangle([540, 260, 600, 320], fill=(240, 240, 40) if J.fotos_n % 2 else (30, 30, 200))
     for _ in range(300):
         x, y = r.randrange(640), r.randrange(360); p = im.getpixel((x, y)); im.putpixel((x, y), tuple(max(0, min(255, v + r.choice((-3, 3)))) for v in p))
     b = io.BytesIO(); im.save(b, "JPEG", quality=92); return b.getvalue()
@@ -230,6 +232,7 @@ class H(BaseHTTPRequestHandler):
                     if k == "nodo": ir(v); J.botones_nodo = []
                     elif k == "fps": J.cuadro0, J.cuadro_t, J.fps = float(cuadro), time.time(), float(v)
                     elif k == "libre": J.live[344][0] = INICIAL[344][0] = float(v)   # Agustin tenia su camara libre prendida antes de la prueba
+                    elif k == "rep_objetivo": J.rep["objetivo"] = int(v)
                     elif k == "reiniciar": J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False; J.sucio = False; J.pos = J.meta = 300.0; J.bypass, J.shader_off, J.alternados, J.camara = 0, "", 0, None; J.rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); J.rep_vieja = None
                     else: setattr(J, k, type(getattr(J, k))(float(v)) if not isinstance(getattr(J, k), str) else v)
                 return self.dar(dict(nodo=J.nodo, ciegas=J.ciegas, apretados=J.apretados, guardados=J.guardados, prueba=J.prueba, pausa=J.pausa, curva=J.curva, fotos=J.fotos_n, soltados=J.soltados, libre_en_fotos=J.libre_en_fotos,
