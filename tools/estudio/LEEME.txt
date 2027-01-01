@@ -62,26 +62,38 @@ La carpeta flujo\ (lista de pantallas y originales) va en el paquete, no en el r
 Ademas: dentro de una repeticion el juego no informa el nombre de la pantalla; antes decia
 "(sin nombre) (cargando)" y ahora dice "(el juego no informa la pantalla aca)".
 
-PARTIDO DIRECTO, PANTALLA DE CARGA Y MENU EN VIVO (01/01, probado contra el juego falso; SIN VER en el juego)
+PARTIDO DIRECTO, PANTALLA DE CARGA Y MENU EN VIVO (01/01; visto en el juego con la DLL anterior, pasando por la pantalla previa)
 Pedido de Agustin: "no quiero tener que hacer nada yo", "deberia haber una pantalla de carga cuando se
 hacen cambios", "llenalo de funciones para vos y para mi que yo pueda ver el menu en tiempo real".
 Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" dice si esta).
 
-1. PARTIDO A ELECCION SIN MENUS. Con el juego en el TITULO (recien abierto):
-      EstudioCmd partido 108 52 estadio=9 hora=dia clima=sol estacion=verano juega=nadie
-   o una escena con el renglon   partido = 108 52 juega=nadie   (escenas\partido_directo.txt).
-   Los equipos van por numero: "EstudioCmd equipos" lista los que tiene cargados el juego (numero /
-   estadio propio). juega = nadie (la maquina de los dos lados), local o visita.
-   Como: Sider entrega dos pantallas cambiadas (el menu principal va derecho al amistoso, y el
-   amistoso saltea el reparto de mandos y la eleccion de equipos) y el mod escribe los equipos, el
-   modo y los mandos justo antes de que el juego los lea, con las mismas funciones del juego.
-   Despues el juego sigue solo; el Estudio aprieta UN boton ("Saque inicial") con el mando fingido.
+1. PARTIDO A ELECCION SIN MENUS. Con el juego en el TITULO o en el MENU PRINCIPAL:
+      EstudioCmd partido 108 52 hora=dia clima=sol estacion=verano
+   o una escena con el renglon   partido = 108 52   (escenas\partido_directo.txt).
+   Los equipos van por numero: "EstudioCmd equipos" lista los que tiene cargados el juego (numero / estadio propio).
+   juega = local (vos con el local: lo que va si no se dice nada), visita, o nadie (la maquina de los dos lados;
+   con la DLL nueva la pausa y las camaras andan igual). minutos = 1 a 60.
+   Estadio: sin decir nada va el del equipo local (lo elige el juego, o Stadium Server si tiene uno para ese equipo).
+   Con numero, solo uno con modelo: si esta el archivo estadios.txt (los de esta instalacion), los demas se rechazan
+   (el 9 cargaba el partido todo blanco: es un lugar vacio que llena Stadium Server).
+   Como: Sider entrega unas pantallas cambiadas (el menu principal va derecho al amistoso, el amistoso saltea el
+   reparto de mandos, la eleccion de equipos y la pantalla previa) y el mod escribe todo lo que esas pantallas habrian
+   dejado elegido: equipos, modo, mandos, camisetas, estadio, hora, clima, estacion, minutos y plan de juego, con las
+   mismas funciones del juego. El titulo, el menu principal y (si hiciera falta) "Saque inicial" los pasa el mod por
+   codigo: sin mando fingido y sin que el juego tenga que estar adelante. Apenas el partido esta cargado, termina.
+   Salir del partido al menu principal:  EstudioCmd salir   (o el boton "Salir del partido" de la ventana).
+   Si no avanza lo dice enseguida: 25 segundos sin nombre de pantalla, 30 en una pantalla que no conoce, 4 minutos
+   cargando el partido. Si el juego recien abierto todavia no esta listo, reintenta solo hasta dos minutos y medio.
+   Con la DLL anterior (la primera del partido directo) sigue andando como antes, pasando por la pantalla previa.
    Cuidados que ya trae:
    - el cambio de pantallas NUNCA queda puesto sin el mod listo para poner los equipos: primero se
      arma el mod, despues se le pide a Sider, y si el mod deja de esperar el cambio se saca antes de
      apretar nada (llegar a la pantalla previa sin equipos cierra el juego);
    - un equipo que no existe no cierra el juego: el mod usa el primero de la base y el Estudio avisa;
    - el mismo equipo de los dos lados se rechaza (la pantalla previa necesita dos camisetas distintas);
+   - si algo no se puede preparar sin la pantalla previa, sigue por ella; si el partido no se puede jugar (un equipo sin
+     uniformes), el juego vuelve solo al menu principal y lo dice;
+   - la ultima configuracion de TU amistoso (estadio, hora, minutos...) queda como estaba;
    - "Saque inicial" solo se aprieta si los equipos los puso el mod: nunca sobre un partido armado a mano;
    - con un partido ya cargado, en un modo online o con otra version del juego: no toca nada;
    - lluvia en los estadios 50, 63, 69, 70, 82 y 84 (sin luz de lluvia): la escena se rechaza;
@@ -187,7 +199,7 @@ COMO SE USA (ordenes, asi lo usa Claude)
   EstudioCmd cargar estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
   EstudioCmd cargar "archivo=edit_idle_loop.gani > B:\pruebas\mia.gani"
   EstudioCmd anotado | soltar | apretar A ABAJO A | grabar | guardar NOMBRE | ir CAMINO
-  EstudioCmd partido LOCAL VISITA [estadio= hora= clima= estacion= juega=] | equipos | menu [TEXTO]
+  EstudioCmd partido LOCAL VISITA [estadio= hora= clima= estacion= juega= minutos=] | salir | equipos | menu [TEXTO]
   EstudioCmd telon TEXTO | telon no | toma guardar NOMBRE | toma comparar NOMBRE
 
 CUIDADOS QUE YA TIENE

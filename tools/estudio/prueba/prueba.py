@@ -422,21 +422,58 @@ def main():
         os.makedirs(os.path.join(fl, "originales", "Exhibition"), exist_ok=True)
         open(os.path.join(fl, "originales", "Exhibition", "ExhibiFlowInit.json"), "w", newline="").write('{\n\t"events":{\n\t\t"proceed":{\n\t\t\t"to":"Exhibition/ExhibiSideSetting",\n\t\t\t"go":"forward"\n\t\t}\n\t},\n\t"data":{\n\t\t"type":"process"\n\t}\n}\n')
         open(os.path.join(fl, "nodos.txt"), "a").write("Exhibition/ExhibiFlowInit\nExhibition/ExhibiChangeCompeDesignKind\nExhibition/ExhibiSideSetting\n")
-        CAMP = ("Intro/MenuTitle | A\nTopMenu/TopMenu | ESPERAR\nExhibition/ExhibiChangeCompeDesignKind | ESPERAR\nExhibition/ExhibiMatchMenu | A | 3000 | hasta=partido veces=1 espera=10\n"
-                "MatchMenuSub/MatchMenuEnd | ESPERAR\nExhibition/ExhibiMatchInit | ESPERAR\nMatch/MatchSetup | ESPERAR\nMatch/MatchIdle | ESPERAR\nExhibition/ExhibiMatchMenu | FIN\n")
+        os.makedirs(os.path.join(fl, "originales", "MatchMenuSub"), exist_ok=True)
+        open(os.path.join(fl, "nodos.txt"), "a").write("MatchMenuSub/MatchMenuEnd\nExhibition/ExhibiMatchMenu\nExhibition/ExhibiFlowEnd\n")
+        ori = [os.path.join(fl, "originales", *x) for x in (("Exhibition", "ExhibiChangeCompeDesignKind.json"), ("MatchMenuSub", "MatchMenuEnd.json"))]
+        def originales(si):
+            for f, ev in zip(ori, (dict(proceed="Exhibition/ExhibiMatchMenu"), {"01_kickoff_MatchTrainingMatchMenu": "Match/MatchTrainingSetting", "02_kickoff_ExhibiMatchMenu": "Exhibition/ExhibiMatchInit", "03_kickoff_LobbyMatchMenu": "Match/MatchSetup"})):
+                if si: open(f, "w").write(json.dumps(dict(events={k: dict(to=v, go="forward") for k, v in ev.items()}, data=dict(type="process")), indent=1, separators=(",", ":")))
+                elif os.path.exists(f): os.remove(f)
+        originales(1); CAMP = open(os.path.join(AQUI, "..", "ejemplo", "caminos", "partido_directo.txt"), encoding="utf-8").read()   # el camino que se entrega, no uno de mentira
         open(os.path.join(d, "caminos", "partido_directo.txt"), "w").write(CAMP)
         open(os.path.join(d, "escenas", "p1.txt"), "w").write("titulo = Partido directo\npartido = 101 102\nestadio = 9\nhora = dia\n")
         falso(nodo="Intro/MenuTitle", reiniciar=1, desvios=0, telones=0, fotos_telon=0, armados=0); time.sleep(1.0)
         c, o = cmd("revisar")
         ver("bien   partido directo sin menus y pantalla de carga" in o, "revisar: dice si la DLL trae el partido directo", o)
         c, o = cmd("escena", "p1"); f = falso(); t = open(ped).read()
-        ver(c == 0 and f["equipos"] == [101, 102] and not f["cerrado"] and f["nodo"].startswith("Match/") and f["apretados"] == 2 and f["ciegas"] == 0 and "estadio 9, dia" in o,
-            "partido directo: del titulo al partido con los equipos pedidos, dos botones y ninguno a ciegas", o + str(f))
-        ver("el mod puso el partido: local 101, visita 102" in o and "partido cargado (1 boton)" in o and o.index("el mod puso el partido") < o.index("partido cargado") and "cambio de flujo sacado" in o
+        ver(c == 0 and f["equipos"] == [101, 102] and not f["cerrado"] and f["nodo"].startswith("Match/") and f["apretados"] == 0 and f["saltados"] == 1 and "estadio 9, dia" in o and not any("ExhibiMatchMenu" in x[1] for x in f["rastro"])
+            and [f["esc_ped"][k] for k in ("directo", "estadio", "hora", "clima", "estacion", "lado", "mando")] == [1, 9, 0, -1, -1, 1, -1],
+            "partido directo: del titulo al partido con los equipos pedidos, sin un solo boton y sin que el juego abra la pantalla previa", o + str(f))
+        ver("el mod puso el partido: local 101, visita 102" in o and "entra directo al partido, sin la pantalla previa (estadio 9)" in o and o.index("el mod puso el partido") < o.index("partido cargado") and "cambio de flujo sacado" in o
             and o.index("cambio de flujo sacado") < o.index("partido cargado") and "script\\flow" not in t and "estadio = 9" in t
             and "El juego cargo tu archivo: common\\script\\flow\\topmenu\\topmenu.json" in o and "El juego cargo tu archivo: common\\script\\flow\\exhibition\\exhibiflowinit.json" in o,
             "partido directo: cuenta lo que hizo, saca el cambio de flujo antes de que cargue el partido y lo demas del pedido sigue", o + t)
         ver(f["telones"] >= 1 and f["telon"] == 0 and f["esc_estado"] == "puesto", "pantalla de carga: se pone mientras llega y se saca al terminar", str(f))
+        ver(c == 0 and "el juego no esta listo" not in o and "Llego" in o, "partido directo: dice que el partido esta cargado", o)
+        # desde el menu principal, con el juego que al principio no acepta el pedido, y sin pedir estadio (va el del local)
+        open(os.path.join(d, "escenas", "p5.txt"), "w").write("partido = 101 103 minutos=3\nestadio = local\nclima = lluvia\n")
+        falso(nodo="TopMenu/TopMenuNew", reiniciar=1, no_dibuja=2); time.sleep(1.0); c, o = cmd("escena", "p5"); f = falso()
+        ver(c == 0 and f["equipos"] == [101, 103] and f["apretados"] == 0 and f["saltados"] == 1 and "espero y vuelvo a probar" in o and "menu principal: pasado por el mod" in o and [f["esc_ped"][k] for k in ("estadio", "clima", "minutos")] == [0, 1, 3] and "estadio =" not in open(ped).read(),
+            "partido directo desde el menu principal: si el juego no esta listo reintenta, y sin estadio va el del local", o + str(f))
+        c, o = cmd("escena", "p5"); ver(c == 1 and "Ya hay un partido cargado" in o and "salir" in o, "con un partido abierto dice como salir", o)
+        time.sleep(1.5); c, o = cmd("salir"); f = falso()
+        ver(c == 0 and f["nodo"] == "TopMenu/TopMenuNew" and "en el menu principal" in o and f["apretados"] >= 1 and f["saltados"] == 2, "orden \"salir\": pausa el partido y vuelve al menu principal", o + str(f))
+        c, o = cmd("salir"); ver(c == 1 and "No hay un partido abierto" in o, "\"salir\" sin partido: lo dice y no aprieta", o)
+        c, o = cmd("escena", "p5"); f = falso(); ver(c == 0 and f["equipos"] == [101, 103], "despues de salir se puede cargar otro partido", o + str(f))
+        # lo que puede fallar sin la pantalla previa: cada caso sigue por el camino de siempre, o vuelve al menu y lo dice
+        for que, extra, dice, previa in (("la DLL no puede", dict(dir_falla=1), "pasa por la pantalla previa", 1), ("algo no se pudo preparar", dict(dir_falla=2), "sigue por ella", 1), ("faltan los originales", dict(dir_falla=0), "faltan dos originales", 1)):
+            if "originales" in que: originales(0)
+            falso(nodo="Intro/MenuTitle", reiniciar=1, **extra); time.sleep(1.0); c, o = cmd("escena", "p1"); f = falso(dir_falla=0); originales(1)
+            ver(c == 0 and dice in o and f["equipos"] == [101, 102] and f["apretados"] == 0 and f["saltados"] == 2 and not f["cerrado"] and f["sin_armar"] == 0 and any("ExhibiMatchMenu" in x[1] for x in f["rastro"]) and "saque inicial: pasado por el mod" in o,
+                "partido directo cuando %s: sigue por la pantalla previa" % que, o + str(f))
+        falso(nodo="Intro/MenuTitle", reiniciar=1, dir_falla=3); time.sleep(1.0); c, o = cmd("escena", "p1"); time.sleep(3.5); f = falso(dir_falla=0)
+        ver(c == 1 and "no tiene uniformes" in o and "vuelve solo al menu principal" in o and f["nodo"] == "TopMenu/TopMenuNew" and not f["cerrado"] and f["sin_armar"] == 0 and f["telon"] == 0, "partido que no se puede jugar: lo dice y el juego queda en el menu principal", o + str(f))
+        # estadios.txt: un numero que el juego tiene en su lista pero sin modelo cargaria el partido sin estadio
+        open(os.path.join(d, "estadios.txt"), "w").write("; con modelo\n002 005 061\n"); falso(nodo="Intro/MenuTitle", reiniciar=1); c, o = cmd("escena", "p1"); f = falso(); os.remove(os.path.join(d, "estadios.txt"))
+        ver(c == 1 and "El estadio 9 no tiene modelo" in o and "2 5 61" in o and f["armados"] >= 1 and f["esc_estado"] == "nada" and f["saltados"] == 0, "estadio sin modelo en esta instalacion: no lo carga y dice cuales hay", o + str(f))
+        # la DLL de la tanda 1 (la que esta puesta hoy): todo como antes, con el mando
+        falso(nodo="Intro/MenuTitle", reiniciar=1, vieja=1); time.sleep(1.0); c, o = cmd("escena", "p1"); f = falso()
+        ver(c == 0 and f["equipos"] == [101, 102] and f["apretados"] == 2 and f["ciegas"] == 0 and f["saltados"] == 0 and f["esc_ped"]["mando"] == 0 and "falta la DLL nueva" in o, "con la DLL anterior sigue andando como antes", o + str(f))
+        falso(nodo="TopMenu/TopMenuNew", reiniciar=1); time.sleep(1.0); c, o = cmd("escena", "p1"); f = falso(vieja=0)
+        ver(c == 1 and "no sabe salir sola del menu principal" in o and f["apretados"] == 0 and "script\\flow" not in open(ped).read(), "con la DLL anterior y el juego en el menu principal: lo dice y no aprieta nada", o + str(f))
+        # el mod no puede pasar el titulo por codigo: se aprieta el boton de siempre
+        falso(nodo="Intro/MenuTitle", reiniciar=1, salto_no=1); time.sleep(1.0); c, o = cmd("escena", "p1"); f = falso(salto_no=0)
+        ver(c == 0 and f["apretados"] == 1 and "no pudo pasar esta pantalla" in o and f["equipos"] == [101, 102], "si el salto del titulo no sale, aprieta el boton", o + str(f))
         ver(f["sin_armar"] == 0, "el juego nunca tomo las pantallas cambiadas sin el mod esperando", str(f))
         open(os.path.join(d, "escenas", "p2.txt"), "w").write("partido = 555 102 juega=visita\n")
         falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.01); time.sleep(1.0)   # la pantalla donde actua el mod dura un instante: solo se ve en el rastro
@@ -456,7 +493,7 @@ def main():
         # camino que no sabe que hacer en la pantalla previa: para, saca la pantalla de carga antes de la foto, y el juego queda sano
         open(os.path.join(d, "caminos", "corto.txt"), "w").write("Intro/MenuTitle | A\nTopMenu/TopMenu | ESPERAR\nMatch/MatchIdle | FIN\n")
         open(os.path.join(d, "escenas", "p3.txt"), "w").write("partido = 101 103\ncamino = corto\n")
-        falso(nodo="Intro/MenuTitle", reiniciar=1, fotos_telon=0); time.sleep(1.0); c, o = cmd("escena", "p3", tope=200); f = falso()
+        falso(nodo="Intro/MenuTitle", reiniciar=1, fotos_telon=0, dir_falla=2); time.sleep(1.0); c, o = cmd("escena", "p3", tope=200); f = falso(dir_falla=0)
         ver(c == 1 and "Exhibition/ExhibiMatchMenu" in o and "no dice que hacer" in o and f["fotos_telon"] == 0 and f["telon"] == 0 and f["equipos"] == [101, 103] and not f["cerrado"] and "script\\flow" not in open(ped).read(),
             "partido directo trabado en la pantalla previa: para, la foto sale sin la pantalla de carga, flujo sacado y equipos puestos", o + str(f))
         # cortado ANTES de que el juego pase por las pantallas cambiadas (el camino no sabe que hacer en el titulo): el mod sigue armado hasta que Sider
