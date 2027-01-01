@@ -3,7 +3,7 @@ de a una, mide la placa y lee del registro los ms del pasto. No guarda nada: los
 
   python pasto_vistas.py <carpeta> <vista> [--jugando] [--vueltas N] [--seg S]
 
-En pausa: 9 opciones (las importantes primero), un minuto y algo, una foto de cada una. --jugando: 4 opciones en dos vueltas (ida y vuelta), sin fotos, porque la
+En pausa: 8 opciones (las importantes primero), un minuto y algo, una foto de cada una. --jugando: 6 opciones en dos vueltas (ida y vuelta), sin fotos, porque la
 escena cambia sola; vale el promedio y se mira si las dos vueltas coinciden. Un pitido agudo al empezar, dos graves al terminar.
 Con parcelas = 0 el pasto del mod no se esta dibujando y la medida no sirve."""
 import csv
@@ -21,9 +21,11 @@ import urllib.request  # noqa: E402
 
 FAB = "x61=1, x887=1.5, w887=0, z887=0.35, z408=1, w410=1200, w325=1"
 MED = "x61=2, x887=2.5, w887=4, z887=0.5, z408=1.4, w410=800, w325=1"
-PAUSA = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB), ("tus_valores_2", ""), ("hojas3d_mas_cerca", "w410=1200"),
-         ("hojas3d_menos", "z408=1"), ("calidad_alta", "x61=1"), ("capas_lejos", "x887=1.5"), ("tus_valores_3", "")]
-JUEGO = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB)]
+# con w58=0 el pasto del juego sigue saliendo con la malla densa del mod (DensePick, x123 o x139): SIMPLE la apaga y deja las tarjetas del juego
+SIMPLE = "w58=0, x123=0, x139=0"
+PAUSA = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB), ("tus_valores_2", ""), ("sin_pasto_simple", SIMPLE),
+         ("hojas_tapadas", "x915=1"), ("tus_valores_3", "")]
+JUEGO = [("tus_valores", ""), ("sin_pasto_mod", "w58=0"), ("intermedio", MED), ("fabrica", FAB), ("sin_pasto_simple", SIMPLE), ("hojas_tapadas", "x915=1")]
 R_GPU = re.compile(r"pasto GPU \(3 s\): (\d+) emisiones.*?total ([\d.]+) ms")
 R_PAR = re.compile(r"pasto v3: llamadas.*?\| parcelas (\d+)")
 
