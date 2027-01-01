@@ -3503,7 +3503,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
         if (g_cfg.clothDirty && Now() - g_cfg.clothChangeT > 0.4) SaveCloth();
     }
     MotorCoverFlush();   // (15/11 n) la tapa del Motor arriba de todo lo demas (motorgizmo.cpp)
-    if (telon) EstudioTelonDraw();   // (01/01 xzklxl) el telon del Estudio tapa todo, tambien el menu del mod
+    if (telon && !menuShown) EstudioTelonDraw();   // (01/01 xzklxl) el telon del Estudio tapa el juego; con el menu del mod abierto no se dibuja (el menu es de Agustin)
     ImGui::Render();
     if (glassBB) { GlassBlur(glassBB); glassBB->Release(); }
     ID3D11RenderTargetView* oldRT[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
