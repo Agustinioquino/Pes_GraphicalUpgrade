@@ -15,7 +15,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  ESTUDIO_DLL: d7e01bc7b4ba95d802237d040d40fb962b21d623
+  ESTUDIO_DLL: 8eef6746ddc012eb80f0ffbe302628262042ea44
 jobs:
   programa:
     runs-on: windows-latest
