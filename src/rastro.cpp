@@ -37,13 +37,17 @@ namespace fx {
 // lenta; da la vuelta al llegar al largo del anillo (+0x23a), asi que se lleva la cuenta corrida. Vale la linea que se movio ultima
 static std::atomic<double> s_curPos{0.0}; static std::atomic<unsigned long long> s_curMs{0};
 bool ReplayCursor(double* pos) { *pos = s_curPos.load(std::memory_order_relaxed); const unsigned long long t = s_curMs.load(std::memory_order_relaxed); return t != 0 && GetTickCount64() - t < 300; }
+// (01/01 xzklxl) el lugar FIJO dentro de la grabacion: el cursor tal cual (+0x14) y el largo del anillo (+0x23a) de la misma linea. La cuenta corrida
+// de arriba arranca en 0 cada vez que se abre el juego; esto no, y el Estudio lo usa para volver al mismo cuadro otro dia (tomas fijas). Solo se lee
+static std::atomic<float> s_curRaw{0.0f}; static std::atomic<int> s_curLen{0};
+bool ReplayCursorRaw(double* crudo, int* largo) { *crudo = s_curRaw.load(std::memory_order_relaxed); *largo = s_curLen.load(std::memory_order_relaxed); const unsigned long long t = s_curMs.load(std::memory_order_relaxed); return t != 0 && GetTickCount64() - t < 300 && *largo >= 2; }
 static void ReplayCursorNote(const void* line) {      // hilo del juego (hk_rpl)
     struct L4 { const void* o; float p; }; static L4 s_l[4] = {}; static int s_nx = 0; static const void* s_sel = nullptr;
     __try {
         const float p = *(const float*)((const char*)line + 0x14); const int n = *(const unsigned short*)((const char*)line + 0x23a); if (!(p > -1e6f && p < 1e6f) || n < 2) return;
         L4* q = nullptr; for (L4& e : s_l) if (e.o == line) q = &e; if (!q) { q = &s_l[s_nx]; s_nx = (s_nx + 1) & 3; q->o = line; q->p = p; }
         double d = (double)p - q->p; if (d > n * 0.5) d -= n; else if (d < -n * 0.5) d += n; q->p = p; if (fabs(d) > 1e-4) s_sel = line;
-        if (line == s_sel) { s_curPos.store(s_curPos.load(std::memory_order_relaxed) + d, std::memory_order_relaxed); s_curMs.store(GetTickCount64(), std::memory_order_relaxed); }
+        if (line == s_sel) { s_curPos.store(s_curPos.load(std::memory_order_relaxed) + d, std::memory_order_relaxed); s_curRaw.store(p, std::memory_order_relaxed); s_curLen.store(n, std::memory_order_relaxed); s_curMs.store(GetTickCount64(), std::memory_order_relaxed); }
     } __except (EXCEPTION_EXECUTE_HANDLER) {} }
 
 std::atomic<int> g_simTick{-1};   // (12/11) tick del partido para el desgaste real (pitchwear.cpp), lo escribe hk_rel al final de cada tick
