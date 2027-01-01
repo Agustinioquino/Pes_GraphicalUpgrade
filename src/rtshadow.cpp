@@ -173,8 +173,8 @@ static float s_k = 0, s_view = 0, s_nearPx = 0, s_mainPV[16] = {}; static int s_
 static double s_msAcc = 0; static int s_msN = 0; static float s_msAvg = 0; static int s_runs = 0, s_runsLog = 0; static double s_logT = 0;
 static UINT s_lastTris = 0; static unsigned s_totLoss = 0;
 
-static bool SunOn() { return g_cfg.live[kRowUser][0] > 0.5f && !s_failed.load(std::memory_order_relaxed); }
-static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !s_failed.load(std::memory_order_relaxed) && s_ambFail.empty(); }
+static bool SunOn() { return g_cfg.live[kRowUser][0] > 0.5f && !g_cfg.bypass && !s_failed.load(std::memory_order_relaxed); }
+static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !g_cfg.bypass && !s_failed.load(std::memory_order_relaxed) && s_ambFail.empty(); }
 static bool On() { return SunOn() || AmbOn(); }
 static int s_sunLogF = -100000;
 static void AmbFail(const char* what, HRESULT hr) { if (s_ambFail.empty()) { s_ambFail = what; Log("rayos: luz de ambiente APAGADA para esta sesion: %s (0x%08x). La sombra del sol sigue", what, (unsigned)hr); } }
