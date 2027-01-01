@@ -1,11 +1,11 @@
 // (01/01 tc7k1c) Compara dos versiones compiladas (.cso) de los VS de la piel (1c02a92a) y de la sombra (c6ef0c75) vertice por vertice, con las
 // mallas reales (reposo de pes_var_*.dds, datos de pes_limb_*.dds), huesos y tension sinteticos y las filas del PES21FX.ini, y toma el tiempo.
-// Compilar: x86_64-w64-mingw32-g++ -O1 -std=c++17 -static -Wno-narrowing -DNEED_BASE=65537 ... -ld3d11
+// Compilar: x86_64-w64-mingw32-g++ -O1 -std=c++17 -static -ld3d11
 //   comparar_vs.exe <carpeta cso A> <carpeta cso B> <textures> <PES21FX.ini> [--tiempo] [--lod 0..1] [--malla 0..4]
 // Diferencia esperada con el personaje entero en pantalla: 0 (redondeo). Sale con 1 si alguna pasa de 2 micrones en la piel o 2e-6 en la normal.
+#define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
-#include <d3dcompiler.h>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -15,6 +15,12 @@
 #include <fstream>
 #include <random>
 #include <algorithm>
+#ifndef NEED_BASE
+#define NEED_BASE (32 * 64 * 32 + 1)   // pes_skintone.hlsli PES_SHIRT_BASE
+#endif
+#ifdef _MSC_VER
+#pragma comment(lib, "d3d11.lib")
+#endif
 typedef std::vector<char> Bytes;
 static Bytes Leer(const std::string& p) { std::ifstream f(p, std::ios::binary); return Bytes((std::istreambuf_iterator<char>(f)), {}); }
 static ID3D11Device* dev; static ID3D11DeviceContext* ctx;
