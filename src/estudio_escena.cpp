@@ -3,7 +3,7 @@
 // "deberia haber una pantalla de carga cuando se hacen cambios". Lo maneja tools/estudio (escena con "partido = LOCAL VISITA").
 //
 //   POST /api/escena?local=ID&visita=ID[&mando=N][&lado=0|1|2][&importancia=0..4][&seg=S]
-//                                   ARMA el pedido: vale S segundos (180; tope 600). No toca nada todavia
+//                                   ARMA el pedido: vale S segundos (180; de 120 a 600: siempre mas que los 90 s que dura el pedido a Sider). No toca nada todavia
 //   POST /api/escena?soltar=1       lo desarma
 //   GET  /api/escena                como va: "nada", "armado", "puesto", "fallo" o "vencido", con el motivo
 //   GET  /api/escena?equipos=1      los equipos de la base cargada: [[id, estadio del equipo], ...]
@@ -128,12 +128,13 @@ static const char* Motivo(int e) {
 static void Aplicar() {   // hilo del juego, desde el gancho
     Pedido p; { std::lock_guard<std::mutex> lk(s_mx); if (s_est != kArmado) { s_armed = false; return; } p = s_p; }
     Hecho h; int e = 0; const int m = EstudioModo();
-    if (Now() > p.hasta) e = -1; else if (EstudioOnline() || m < 0) e = -2; else if (g_simTick.load() >= 0) e = -3; else e = Bloque1(&p, &h);
+    // (el vencimiento lo mira el hilo de render, que saca el gancho: si el gancho llego a correr con el pedido armado se aplica igual, porque seguir
+    //  de largo sin equipos es lo unico que seguro termina mal)
+    if (EstudioOnline() || m < 0) e = -2; else if (g_simTick.load() >= 0) e = -3; else e = Bloque1(&p, &h);
     h.err = e;
     { std::lock_guard<std::mutex> lk(s_mx);
       s_h = h; s_armed = false;
       if (e == 0) { s_est = kPuesto; s_motivo = h.cambiado ? "un equipo pedido no existe en la base: se uso otro" : ""; s_impPend = p.imp; }
-      else if (e == -1) { s_est = kVencido; s_motivo = "el pedido vencio antes de que el juego llegara"; }
       else { s_est = kFallo; s_motivo = e == -2 ? "modo online o desconocido: no se toca nada" : e == -3 ? "ya hay un partido cargado" : Motivo(e); } }
     Log("estudio: escena directa %s (paso %d): local %u visita %u, modo antes %d%s", e == 0 ? "puesta" : "NO puesta", e, h.local, h.visita, h.modoAntes, h.cambiado ? ", equipo cambiado" : "");
 }
@@ -189,7 +190,7 @@ std::string EstudioEscenaArmar(unsigned local, unsigned visita, int mando, int l
     if (lado < 0 || lado > 2 || mando < 0 || mando > 7) return "mando 0..7 y lado 0 (nadie), 1 (local) o 2 (visita)";
     if (s_hkBad.load()) return "no se pudo poner el gancho de la escena (ver PES21FX.log)";
     { std::lock_guard<std::mutex> lk(s_mx);
-      s_p = Pedido{ local, visita, mando, lado, imp < 0 || imp > 4 ? -1 : imp, Now() + std::clamp(seg, 10.0, 600.0) }; s_h = Hecho(); s_est = kArmado; s_motivo.clear(); s_impPend = -1; s_armed = true; }
+      s_p = Pedido{ local, visita, mando, lado, imp < 0 || imp > 4 ? -1 : imp, Now() + std::clamp(seg, 120.0, 600.0) }; s_h = Hecho(); s_est = kArmado; s_motivo.clear(); s_impPend = -1; s_armed = true; }
     for (int i = 0; i < 50 && !s_hkOn.load() && !s_hkBad.load(); i++) Sleep(10);
     if (!s_hkOn.load()) { std::lock_guard<std::mutex> lk(s_mx); s_armed = false; s_est = kFallo; s_motivo = "el juego no esta dibujando o no se pudo poner el gancho"; return s_motivo; }
     return "";
