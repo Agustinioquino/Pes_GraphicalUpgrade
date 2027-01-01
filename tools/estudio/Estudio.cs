@@ -132,7 +132,7 @@ static class Programa
         try { var p = j.P.Pantalla(); s = "Pantalla: " + p + (p.Online ? "  MODO ONLINE (el Estudio no toca nada)" : "") + (p.Gancho ? "" : "  (el mod no pudo engancharse al juego: sin nombre de pantalla)") + (p.Adelante ? "" : "  (el juego no esta adelante)"); }
         catch (Aviso e) { s = e.Message + " Las fotos y las pruebas andan igual; llevar el juego solo, no."; }
         int t = j.Temperatura();
-        return s + "\r\nEscena: " + Mod.Txt(d, "escena") + ". Partido: " + j.Partido() + ".\r\nPlaca: " + Mod.Txt(d, "vram_mb") + " de " + Mod.Txt(d, "vram_tope_mb") + " MB" + (t > 0 ? ", " + t + " grados" : "") + ". Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + "." +
+        return s + "\r\nEscena: " + Mod.Txt(d, "escena") + ". Partido: " + j.Partido() + ".\r\nPlaca: " + Mod.Placa(d) + (t > 0 ? ", " + t + " grados" : "") + ". Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + "." +
             (Mod.Num(d, "menu") != 0 ? "\r\nEl menu del mod esta abierto." : "") + (d.ContainsKey("error_shader") && d["error_shader"] != "" ? "\r\nERROR DE SHADER: " + d["error_shader"] : "");
     }
 }

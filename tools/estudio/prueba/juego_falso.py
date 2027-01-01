@@ -51,6 +51,7 @@ class J:
     cerrado = 0             # el juego se cerro: llego a la pantalla previa al partido sin equipos
     sin_escena, tema = 0, 0.4   # DLL vieja sin /api/escena ni /api/telon; cuanto tarda ExhibiChangeCompeDesignKind (carga el tema del menu)
     telon, telon_hasta, telon_txt, telones, fotos_telon = 0, 0.0, "", 0, 0
+    idle_carga = 0.0        # cuanto sigue cargando ya con Match/MatchIdle puesto (en el juego de verdad el partido no corre apenas aparece ese nombre)
     carga_partido = 1.2     # cuanto tarda Match/MatchSetup
     soltar_edad, sin_armar = 99.0, 0   # ver /api/escena?soltar=1; veces que el juego tomo el flujo cambiado del amistoso sin el mod armado
     # ---- lo del 01/01 (c): la DLL que lee bien la pantalla, saltos por codigo y partido sin crear la pantalla previa
@@ -332,7 +333,7 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=J.bypass, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
             if p == "/api/pantalla":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") or J.pegajoso else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") and not (J.nodo == "Match/MatchIdle" and time.time() - J.t_nodo < J.idle_carga) or J.pegajoso else "menu_o_editar"
                 campos = ["?", "Flow", "", J.nodo.split("/")[0], J.nodo]
                 return self.dar(dict({} if J.vieja else dict(paso_crudo=0 if J.paso == 6 else J.paso, pila=0), nodo=campos[J.campo], campo=J.campo, campos=campos, quieta_hace=round(time.time() - J.t_paso, 2), paso=J.paso, listo=1 if J.paso == 6 else 0, seq=J.seq, hace=round(time.time() - J.t_nodo, 2), modo=J.modo, online=1 if J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60 else 0,
                                      rastro=J.rastro, escena=esc, adelante=J.adelante, mando_leido=J.apretados, gancho=1, grabando=1 if J.grabando else 0, anotados=len(J.anotado)))
@@ -366,7 +367,7 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict({} if J.vieja else dict(salto="nada", directo=J.dir, directo_paso=J.dir_paso, estadio=(J.esc_ped["estadio"] or 65533) if J.dir == "hecho" else -1), ok=1, estado=J.esc_estado, pedido=J.esc_ped or {}, puesto=J.esc_puesto or dict(local=0, visita=0, cambiado=0, modo_antes=-1, paso=0),
                                      quedan=round(max(0.0, J.esc_hasta - time.time()), 1) if J.esc_estado == "armado" else 0, gancho=1 if J.esc_estado == "armado" else 0, motivo=J.esc_motivo))
             if p == "/api/datos":
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") and not (J.nodo == "Match/MatchIdle" and time.time() - J.t_nodo < J.idle_carga) else "menu_o_editar"
                 ms = 6.0 + 4.0 * J.live[100][0]
                 return self.dar("cuadro=%d\nhora=%.3f\nescena=%s\nmenu=%d\nprueba=%d\nvram_mb=%d\nvram_tope_mb=7000\nvram_pico_mb=3100\nshaders_activos=200\nshaders_fallidos=0\ncamara_libre=%d\nsigue_cara=%d\ngpu_total_ms=%.3f\ngpu_cuadros=%d\n" % (
                     cuadro, time.time() - J.t0, esc, J.menu, 1 if J.prueba else 0, J.vram, 1 if J.live[344][0] else 0, 1 if J.cara is not None and J.live[346][0] else 0, cuadro * ms if J.live[375][0] else 0, cuadro if J.live[375][0] else 0), "text/plain; charset=windows-1252")
