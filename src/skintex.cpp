@@ -536,6 +536,8 @@ void SkinTexPresent() { FaceTexPresent(); BodyTexPresent(); }
 
 // (20/12) prueba Debug "SSS y piel" y log: estado del SSS del cuerpo en la ventana en curso (1800 cuadros). "perdidos" deberia ser casi 0 salvo
 // cortes de camara y jugadores que salen de la pantalla: si es alto con la camara quieta, el lugar del cuadro anterior no coincide
+// (01/01 tc7k1c) distancia (m, sin corregir) del cuerpo dibujado mas cercano, medida en la placa unos cuadros atras; menos de 0 = sin medir
+float BodyTexMinDist() { return BtOn() && BtReady() && s_btDgRead > 0 ? s_btMinD : -1.0f; }
 std::string BodyTexProbeText() {
     char b[640];
     snprintf(b, sizeof b, "%d cuerpos con SSS ahora, el mas cercano a %.1f m | %d cuadros leidos, %d con un cuerpo a menos de 20 m, %.1f mallas con SSS por cuadro, lugares nuevos %d, perdidos %d (a %.3f m del lugar guardado con el hueso anterior, %.3f con el de ahora) | %.1f mallas anotadas por cuadro, sin copiar %d, ventana corta %d, cuadros con mas de %d %d, dibujos en el atlas %d",

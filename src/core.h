@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
+constexpr int kParamCount = 917;   // (01/01 tc7k1c) 916 = MUSCULO SEGUN EL TAMANO EN PANTALLA (musculo.cpp EffLod, pes_limbs.hlsli; w en pes_face_tess.hlsli)
+// antes: constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
 // antes: constexpr int kParamCount = 915;   // (31/12 tc7k1c) 914 = TRAMOS DE LA SOMBRA DEL SOL DEL MOTOR (exepatch.cpp: x primer tramo, y alcance, z sesgo, w la DLL)
 // antes: constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
 // antes: constexpr int kParamCount = 913;   // (31/12 tc7k1c) 912 = SOMBRA PROPIA CON RAYOS (pes_headshadow.hlsli: x 1 = el atlas por personaje no se aplica donde hubo trazado)
@@ -923,7 +924,7 @@ int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, 
 int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut, ID3D11ShaderResourceView** listOut); void BodyTexBones(ID3D11DeviceContext* c, bool ps); bool BodyTexBegin(ID3D11DeviceContext* c, int part); void BodyTexOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void BodyTexOnExecute(ID3D11DeviceContext* c, ID3D11CommandList* l); ID3D11Buffer* BodyTexNoneCB(); int BodyTexPartOf(UINT indexCount); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
 bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge = 20);
 void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);
-std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
+float BodyTexMinDist(); float CharNearestZoomed(); std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
 struct FaceHud { char id[48]; float d; float p[3]; }; int FaceDistHud(FaceHud* out, int max); int SkinTexHudSlot(const char* id, float* weight); float HeadShadowCamTurn(); int HeadShadowSlotOfNode(const void* node, int* cas);
 void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB); bool PruebaProbeDeep(); const char* PruebaStepLabel(); void PruebaAfterOverlay(IDXGISwapChain* sc);   // (20/12) vista Debug real
 // (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos
