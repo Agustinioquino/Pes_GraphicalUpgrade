@@ -80,7 +80,8 @@ void main(
   float4 v6 : TEXCOORD5,
   float4 v7 : TEXCOORD6,   // (04/11) zw = raiz de la hoja en pantalla (NDC)
   float4 v8 : TEXCOORD7,
-  float2 v9 : TEXCOORD8,   // (26/12 u0pb22) z57: franja contra la vecina (PESMowSun del VS)
+  float3 v9 : TEXCOORD8,   // (01/01) z: s de la cancha pintada (PESFarS, fila 917)
+    // (26/12 u0pb22) z57: franja contra la vecina (PESMowSun del VS)
   out float4 o0 : SV_Target0,
   out float4 o1 : SV_Target1,
   out float4 o2 : SV_Target2,
@@ -121,6 +122,8 @@ void main(
   float pesCf = 1.0;
   float pesDayK = IniParams.Load(int2(114,0)).w > 0.5 ? 1.0 : 0.0;   // (02/11 paso 5) dia soleado (114.w); de noche la elevacion del sol no sirve (la fila 111 es la luz de las torres)
   if (pesV3 && v4.w > 0.0 && P291.x > 0.5) { float c0 = max(P291.y, 1.0), c1 = max(P291.z, c0 + 1.0); pesCf = smoothstep(c0, c1, v4.w); }
+  float pesSk = 1.0 - smoothstep(0.55, 1.0, v9.z);   // (01/01) fila 917: llega a la cancha pintada con el color, la normal y el brillo de la base
+  pesCf *= pesSk;
   float4 Q5 = IniParams.Load(int2(105,0)), Q6 = IniParams.Load(int2(106,0)), Q7 = IniParams.Load(int2(107,0));
   if (IniParams.Load(int2(904,0)).z > 0.5 && v0.x < 0.5 * g_psSystem.m_renderBuffer.x) Q7.w = 0.0;   // (26/12 u0pb22, Agustin: "una vista superpuesta de debug en alguna esquina") z904 = 1: la vista w107 solo en la mitad derecha, el resto normal
   // (27/10 h) pasto tanda 7 (la foto): x295 hojas pintadas por la linea (lo decide el VS por hoja: v5.w negativo), y295 contraste y definicion
@@ -164,8 +167,9 @@ void main(
   // (12/11, Agustin: "los efectos de translucidez y de mojado en algunas puntas se mantienen hasta cierta distancia") la luz que atraviesa la
   // punta y el brillo de las puntas mojadas llegan mas lejos que el resto del detalle por hoja: con y433, desde la mitad del limite del
   // color propio (z291) en vez de 2.2 veces ese limite; mas lejos sigue el promedio de la copa en el suelo (PESNatCanopy)
+  pesCfN *= pesSk;
   float pesCfT = pesCfN;
-  if (pesV3 && v4.w > 0.0 && pesNat) { float c1 = max(P291.x > 0.5 ? P291.z : 100.0, 20.0); pesCfT = lerp(pesCfN, smoothstep(c1 * 0.5, c1 * 1.2, v4.w), saturate(IniParams.Load(int2(433,0)).y)); }
+  if (pesV3 && v4.w > 0.0 && pesNat) { float c1 = max(P291.x > 0.5 ? P291.z : 100.0, 20.0); pesCfT = lerp(pesCfN, smoothstep(c1 * 0.5, c1 * 1.2, v4.w), saturate(IniParams.Load(int2(433,0)).y)) * pesSk; }
   float relH = saturate((0.995 - v1.y) / 0.985);   // 0 raiz -> 1 punta (v1.y = 1 en la raiz)
   // (11/11 n, Agustin: "que las lineas de la cancha y el pasto se mezclen de una manera mas organica, con algunas partes en los bordes
   // mezclandose con pasto normal y cal") natural: en el borde de la linea la hoja a medio pintar ya no sale verde grisacea pareja; la cal
@@ -304,7 +308,7 @@ void main(
   if (r0.w != 0) discard;
   if (pesV3 && !pesFar && pesDayK > 0.5) pesSunV = PESSunVisGateW(PESSunVisPrev, v0.xy, o3.xy, g_psSystem.m_renderBuffer.xy, abs(v4.w), v2.xyz);   // (12/11 23:45) w447
   // (26/12 u0pb22) z57 FRANJAS CON EL SOL: sobre el color de la hoja, igual que la base (5e92 / c956); la hoja pintada de cal no
-  if (IniParams.Load(int2(57,0)).z > 0.001) v3.xyz = saturate(v3.xyz * lerp(PESMowTone(v9, pesSunV), float3(1.0, 1.0, 1.0), pesPaintF));
+  { float pesMowKs = PESMowK(v9.z); if (pesMowKs > 0.001) v3.xyz = saturate(v3.xyz * lerp(PESMowTone(v9.xy, pesSunV, pesMowKs), float3(1.0, 1.0, 1.0), pesPaintF)); }
   float pesLight = r0.x;                     // claridad (0.5 neutro) del atlas propio
   if (pesNat && pesMir) pesN.x = 1.0 - pesN.x;   // (11/11 d) tarjeta espejada: la normal a lo ancho cambia de lado
   if (pesNat && !pesFar) {   // (11/11) y412 detalle: nervio, venas, fibras y manchas de la hoja (claridad y relieve de la normal)
@@ -737,6 +741,7 @@ void main(
       o2.x = sqrt(sqrt(saturate(a2 + kern)));
     }
   }
+  if (pesV3 && v9.z > 0.15) PESDryFar(o2.y, o2.x, v9.z);   // (01/01) fila 917: en seco, mate de lejos igual que la base
   float pesTr = v1.w;
   if (pesNat && !pesFar) pesTr = lerp(v1.w, saturate(v1.w * lerp(1.0, 1.55 - 1.1 * pesN.w, natTr)), pesCf);   // (11/11) w409: lamina fina translucida, nervio y venas opacos
   else if (pesV3 && !pesFar) pesTr = lerp(v1.w, saturate(v1.w * (1.35 - 0.8 * pesN.w)), pesCf);   // puntas finas mas translucidas (A = grosor); lejos sin variar
@@ -925,7 +930,7 @@ void main(
     if (rlF < 0.0) rlF *= lerp(1.0, 0.35, kMn);
     rlF -= 0.06 * kMn;
     o0.xyz = saturate(o0.xyz * max(1.0 + pesRelK * rlF, lerp(0.35, 0.70, kMn)));
-    float kMg = pesRelK * clamp(IniParams.Load(int2(886,0)).w, 0.0, 2.0);
+    float kMg = pesRelK * clamp(IniParams.Load(int2(886,0)).w, 0.0, 2.0) * (1.0 - smoothstep(0.6, 1.0, v9.z));   // (01/01) fila 917: ahi el manojo ya viene pintado en la base
     o0.xyz = saturate(o0.xyz * max(1.0 + kMg * (pesMano * (pesMano > 0.0 ? 0.45 : 0.27) - (pesMano != 0.0 ? 0.015 : 0.0)), 0.5));
   }
   // (27/10 m) tanda 10, z328: oclusion entre matas. v8.y la manda el VS por hoja (0.5..1): las matas bajas, los bordes de cada mata y las hojas
