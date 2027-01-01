@@ -502,9 +502,9 @@ def main():
         for _ in range(60):
             time.sleep(0.5); c2, o2 = cmd("frenar")
             if "CARGA FRENADA" in o2: pasos.append(re.search(r"etapa (\d+)", o2).group(1)); cmd("seguir")
-            if not h.is_alive(): break
+            elif not h.is_alive(): break
         h.join(60)
-        ver(c == 0 and "se frena en cada etapa" in o and pasos == ["4", "8", "11", "14"] and res["r"][0] == 0, "de a una: se frena en cada etapa y sigue con la orden", o + str(pasos) + str(res))
+        ver(c == 0 and "se frena en cada etapa" in o and pasos == ["4", "8", "11", "14"] and res["r"][0] == 0 and "carga frenada donde se pidio" in res["r"][1] and falso()["nodo"] in ("Match/MatchSetup", "Match/MatchIdle"), "de a una: se frena en cada etapa y sigue con la orden", o + str(pasos) + str(res))
         c, o = cmd("frenar", "cocina"); c2, o2 = cmd("frenar"); c3, o3 = cmd("seguir"); open(os.path.join(d, "escenas", "malf.txt"), "w").write("frenar = estadio\nestadio = 9\n"); c4, o4 = cmd("escena", "malf")
         ver(c == 1 and "No se frenar en" in o and c2 == 0 and "estadio_solo" in o2 and c3 == 1 and "no esta frenada" in o3 and c4 == 1 and "va en una escena con" in o4, "frenar mal pedido: lo dice y no toca nada", o + o2 + o3 + o4)
         falso(modo=30); c, o = cmd("frenar", "estadio"); c2, o2 = cmd("estadio", "cancha", "no"); f = falso(modo=8); ver(c == 1 and c2 == 1 and "online" in o and "online" in o2 and f["apagadas"] == [], "en un modo online no frena la carga ni toca el estadio", o + o2)
