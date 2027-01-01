@@ -297,6 +297,14 @@ class Juego
             { Escribir(r, "vence = 0\r\n"); huerfano = true; }
             else
             online = Online();
+            var pdv = partido;
+            if (!online && !huerfano && conFlujo != null && pdv != null && !partidoPuesto)
+            {   // (01/01) el flujo cambiado del partido directo solo se renueva si el mod sigue esperando para poner los equipos (y se rearma si le queda poco).
+                // Si el mod no contesta no se renueva (vence solo antes que el mod); si dejo de esperar, el cambio se saca ya
+                string est;
+                try { EstadoPartido(pdv, out est); } catch (WebException) { return; } catch (IOException) { return; }
+                if (est != "armado" && est != "puesto") { SoltarFlujo(); return; }
+            }
             if (!online && !huerfano) { l[0] = "vence = " + (Hora() + 90); Escribir(r, string.Join("\r\n", l) + "\r\n"); }
         }
         if (huerfano) { Obra.Decir("OJO: habia un cambio de flujo puesto que no era de esta corrida (un Estudio que se cerro mal, u otro Estudio abierto). Lo saque."); return; }
@@ -528,6 +536,8 @@ class Juego
                         for (int i = 0; i < 100 && !otra && !paseo && !esta(p) && !(p.Quieta && p.QuietaHace >= 0.8); i++) { Obra.Dormir(100); ver(mirar()); }
                         if (otra || paseo || esta(p)) break;
                         if (!p.Quieta) Trabado(p, "la pantalla no termina de ponerse");
+                        // (01/01) el boton que arranca el partido solo se aprieta si los equipos los puso el mod: nunca sobre una pantalla previa que abrio otro
+                        if (paso.Hasta == "partido" && partido != null && !partidoPuesto) { VigilarPartido(); if (!partidoPuesto) Trabado(p, "el juego esta en la pantalla previa a un partido que no armo el Estudio (no aprieto nada)"); }
                         if (!Apretar(b.Key, p.Seq)) { var q = mirar(); if (esta(q)) p = q; else if (c.Lentas.Contains(q.Nodo)) { p = q; paseo = true; } else otra = true; break; }
                         apretadas++;
                         for (var fin = DateTime.UtcNow.AddMilliseconds(Math.Max(b.Value, 300)); DateTime.UtcNow < fin && !otra && !paseo && !esta(p); ) { Obra.Dormir(100); ver(mirar()); }
@@ -604,7 +614,12 @@ class Juego
     string telonTexto; DateTime telonT;
     public bool Telon(string texto)
     {
-        try { if (!P.Hay("/api/telon")) return false; P.Pedir("/api/telon?on=1&seg=40&texto=" + Uri.EscapeDataString(texto), ""); telonTexto = texto; telonT = DateTime.UtcNow; return true; }
+        try
+        {
+            if (!P.Hay("/api/telon")) return false;
+            if (Mod.Num(P.Json("/api/telon?on=1&seg=40&texto=" + Uri.EscapeDataString(texto), ""), "on") == 0) return false;   // el mod no la pone en los modos online
+            telonTexto = texto; telonT = DateTime.UtcNow; return true;
+        }
         catch (WebException) { return false; }
     }
     public void TelonFuera()
@@ -622,6 +637,7 @@ class Juego
             var d = new DatosPartido(); var p = v.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
             const string forma = "Un partido se pide asi: partido = LOCAL VISITA [juega=local|visita|nadie] [importancia=0..4]   (los equipos van por numero; \"EstudioCmd equipos\" los lista)";
             if (p.Length < 2 || !int.TryParse(p[0], out d.Local) || !int.TryParse(p[1], out d.Visita) || d.Local < 1 || d.Visita < 1 || d.Local > 262143 || d.Visita > 262143) throw new Aviso(forma);
+            if (d.Local == d.Visita) throw new Aviso("Los dos equipos tienen que ser distintos (el mismo de los dos lados puede cerrar la pantalla previa al partido).");
             foreach (var x in p.Skip(2).Select(x => x.ToLowerInvariant()))
             {
                 if (x == "juega=local") d.Lado = 1; else if (x == "juega=visita") d.Lado = 2; else if (x == "juega=nadie") d.Lado = 0;
@@ -633,28 +649,45 @@ class Juego
         public string Pedido(int seg) { return "/api/escena?local=" + Local + "&visita=" + Visita + "&mando=0&lado=" + Lado + "&importancia=" + Importancia + "&seg=" + seg; }
     }
     public static readonly string[] FlujoPartido = { "TopMenu/TopMenu.proceed+00_proceed_fade+return > Exhibition/ExhibiFlowInit", "Exhibition/ExhibiFlowInit.proceed > Exhibition/ExhibiChangeCompeDesignKind" };
-    DatosPartido partido; bool partidoPuesto;
+    volatile DatosPartido partido; volatile bool partidoPuesto;
     void ArmarPartido(DatosPartido d)
     {
         var r = P.Json(d.Pedido(240), ""); if (Mod.Num(r, "ok") == 0) throw new Aviso("El mod no acepto el partido: " + Convert.ToString(r["error"]));
         partido = d; partidoPuesto = false; Obra.Decir("  el mod espera al juego para ponerle los equipos " + d.Local + " y " + d.Visita + (d.Lado == 0 ? " (juega la maquina de los dos lados)" : d.Lado == 1 ? " (vos con el local)" : " (vos con la visita)"));
     }
+    // Como va el pedido en el mod. Si sigue esperando y le queda poco, se rearma ACA: el pedido al mod tiene que valer siempre mas que el
+    // pedido a Sider (90 s), asi nunca queda el flujo cambiado sin el mod listo. Un rearme que el mod no acepta cuenta como "fallo".
+    Dictionary<string, object> EstadoPartido(DatosPartido d, out string est)
+    {
+        var r = P.Json("/api/escena"); est = Convert.ToString(r["estado"]);
+        if (est == "armado" && Mod.Num(r, "quedan") < 150)
+        {
+            var r2 = P.Json(d.Pedido(240), "");
+            if (Mod.Num(r2, "ok") == 0) est = "fallo"; else { r = r2; est = Convert.ToString(r2["estado"]); }
+        }
+        return r;
+    }
     void VigilarPartido()
     {
-        var r = P.Json("/api/escena"); string est = Convert.ToString(r["estado"]), motivo = Convert.ToString(r["motivo"]);
+        string est; var r = EstadoPartido(partido, out est); string motivo = r.ContainsKey("motivo") ? Convert.ToString(r["motivo"]) : "";
         if (est == "puesto")
         {
             var h = (Dictionary<string, object>)r["puesto"]; partidoPuesto = true;
             Obra.Decir("  el mod puso el partido: local " + (int)Mod.Num(h, "local") + ", visita " + (int)Mod.Num(h, "visita") + (motivo == "" ? "" : "   OJO: " + motivo));
             SoltarFlujo();   // el juego ya paso las dos pantallas cambiadas
         }
-        else if (est == "armado") { if (Mod.Num(r, "quedan") < 150) P.Json(partido.Pedido(240), ""); }   // vale mas que el pedido a Sider (90 s): nunca queda el flujo cambiado sin el mod esperando
-        else { partido = null; throw new Aviso("El mod solto el partido antes de ponerlo (" + est + (motivo == "" ? "" : ": " + motivo) + ")."); }
+        else if (est == "armado") { }
+        else { SoltarFlujo(); throw new Aviso("El mod solto el partido antes de ponerlo (" + est + (motivo == "" ? "" : ": " + motivo) + ")."); }
     }
-    void DesarmarPartido()
+    // sacado = el cambio de flujo ya no esta en el pedido a Sider. El mod se desarma DESPUES y con espera: Sider tarda hasta un segundo en ver
+    // que el cambio se saco, y en ese rato el juego todavia puede entrar por las pantallas cambiadas (sin el mod esperando llegaria sin equipos).
+    // Si el cambio no se pudo sacar, el mod NO se desarma: queda esperando y se suelta solo (dura mas que el pedido a Sider).
+    void DesarmarPartido(bool sacado)
     {
         if (partido == null) return; bool puesto = partidoPuesto; partido = null; partidoPuesto = false;
-        try { if (!puesto && P.Vive()) P.Pedir("/api/escena?soltar=1", ""); } catch (WebException) { }
+        if (puesto) return;
+        if (!sacado) { Obra.Decir("OJO: no pude sacar el cambio de flujo. El mod queda esperando y se suelta solo: asi el juego no puede llegar sin equipos."); return; }
+        try { if (!P.Vive()) return; Thread.Sleep(2500); P.Pedir("/api/escena?soltar=1", ""); } catch (WebException) { } catch (IOException) { }
     }
     public string Equipos()
     {
@@ -703,8 +736,11 @@ class Juego
                 if (telon) Telon("Cargando la escena");
             }
             if (camino != "") Ir(camino);
+            // un partido que no puso el mod (ya habia una pantalla previa abierta a mano, por ejemplo) no se da por bueno
+            if (pd != null && partido != null && !partidoPuesto) VigilarPartido();
+            if (pd != null && !partidoPuesto) throw new Aviso("El juego llego a un partido, pero no es el que pidio el Estudio: el mod no llego a poner los equipos.");
         }
-        finally { Obra.Limpiar(() => { try { SoltarFlujo(); } finally { DesarmarPartido(); TelonFuera(); } }); }
+        finally { Obra.Limpiar(() => { bool sacado = false; try { SoltarFlujo(); sacado = true; } finally { try { DesarmarPartido(sacado); } finally { TelonFuera(); } } }); }
         if (!p.Vacio) ContarCargado(p);
         if (p.PideEscena && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
         return e;

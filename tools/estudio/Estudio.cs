@@ -92,7 +92,7 @@ static class Programa
                 }
                 Console.WriteLine(n == 0 ? "Ninguna tarjeta del menu dice \"" + t + "\"." : n + " tarjetas."); break;
             }
-            case "telon": falta(1); if (uno.ToLowerInvariant() == "no") { j.TelonFuera(); Console.WriteLine("Pantalla de carga sacada."); } else Console.WriteLine(j.Telon(string.Join(" ", a.Skip(1))) ? "Pantalla de carga puesta (se va sola a los 40 segundos)." : "La DLL instalada no trae la pantalla de carga."); break;
+            case "telon": falta(1); if (uno.ToLowerInvariant() == "no") { j.TelonFuera(); Console.WriteLine("Pantalla de carga sacada."); } else Console.WriteLine(j.Telon(string.Join(" ", a.Skip(1))) ? "Pantalla de carga puesta (se va sola a los 40 segundos)." : "No se puso: la DLL instalada no trae la pantalla de carga, o el juego esta en un modo online."); break;
             case "probar": { falta(1); Ini e = a.Length > 2 ? j.Escena(a[2]) : null; new Corrida(j).Correr(uno, e); break; }
             case "tomas": { var t = Corrida.ListaTomas(j.Dir); Console.WriteLine(t.Length == 0 ? "No hay tomas fijas guardadas." : string.Join("\r\n", t)); break; }
             case "toma":
@@ -256,7 +256,7 @@ class Ventana : Form
     readonly ComboBox pdHora = new ComboBox(), pdClima = new ComboBox(), pdEstacion = new ComboBox(), pdJuega = new ComboBox(); readonly CheckBox original = new CheckBox(), pausa = new CheckBox(); readonly Label sesionTxt = new Label();
     readonly ToolTip ayuda = new ToolTip(); readonly System.Windows.Forms.Timer envio = new System.Windows.Forms.Timer { Interval = 120 }; Button guardarVivo, devolverVivo;
     List<Tarjeta> menu = new List<Tarjeta>(); Dictionary<int, float> vivos = new Dictionary<int, float>(), antesVivo; readonly Dictionary<int, float> pendientes = new Dictionary<int, float>();
-    readonly object candadoVivo = new object(); volatile bool sesion, originalMio, pausaMia, menuLeido; bool armando;
+    readonly object candadoVivo = new object(); volatile bool sesion, originalMio, pausaMia, menuLeido; volatile int tandaVivo; bool armando;
     const string ComoVenga = "(como venga)";
 
     void ArmarVivo()
@@ -301,8 +301,9 @@ class Ventana : Form
         perillas.Controls.Add(new Label { Text = "Con el juego abierto aparecen aca las tarjetas del menu del mod. Elegi una y move sus perillas: el juego cambia al instante.", Left = 6, Top = 6, Width = W - 30, Height = 60 });
         envio.Tick += (s, e) =>
         {
-            List<Fila> fs; lock (pendientes) { if (pendientes.Count == 0) return; fs = pendientes.Select(x => new Fila { N = x.Key / 4, C = x.Key % 4, V = x.Value }).ToList(); pendientes.Clear(); }
-            EnVivo(() => { AbrirSesion(); j.P.Poner(fs); }, true);
+            List<Fila> fs; int tanda; lock (pendientes) { if (pendientes.Count == 0) return; fs = pendientes.Select(x => new Fila { N = x.Key / 4, C = x.Key % 4, V = x.Value }).ToList(); pendientes.Clear(); tanda = tandaVivo; }
+            // si mientras este envio esperaba su turno se devolvio todo o arranco un trabajo, ya no se manda (volveria a abrir lo que se acaba de cerrar)
+            EnVivo(() => { if (tanda != tandaVivo || (obra != null && obra.IsAlive)) { RefrescarVivo(true); return; } AbrirSesion(); j.P.Poner(fs); }, true);
         };
         envio.Start();
     }
@@ -332,10 +333,12 @@ class Ventana : Form
     // (hilo de EnVivo) abre la prueba del mod una sola vez; desde ahi el mod anota cada valor tocado y lo devuelve al cerrar
     void AbrirSesion()
     {
-        if (sesion) return;
+        // Con la sesion ya abierta la prueba se pide IGUAL (si sigue abierta no cambia nada): si el mod la cerro solo (el juego se reinicio, paso el
+        // tiempo) un valor mandado sin prueba quedaria puesto para siempre. Asi nunca sale un cambio fuera de una prueba
+        if (sesion) { j.P.Pedir("/api/prueba?on=1", ""); return; }
         j.NoOnline(); if (j.PruebaAbierta()) throw new Aviso("El mod tiene una prueba abierta de otro programa: los cambios en vivo esperan a que termine.");
         antesVivo = j.P.Valores(); j.P.Pedir("/api/prueba?on=1", ""); sesion = true;
-        Obra.Decir("Cambios en vivo abiertos: lo que toques se ve en el juego al instante y NO se guarda. Vuelve todo con \"Devolver todo\", al cerrar la ventana o al correr una lista."); RefrescarVivo();
+        Obra.Decir("Cambios en vivo abiertos: lo que toques se ve en el juego al instante y NO se guarda. Vuelve todo con \"Devolver todo\", al cerrar la ventana o al correr una lista."); RefrescarVivo(false);
     }
     // (con candadoVivo tomado) devuelve todo: imagen original, pausa y valores. porque = null: sin contar nada (la ventana se cierra)
     void CerrarSesion(string porque)
@@ -346,7 +349,7 @@ class Ventana : Form
         if (pausaMia) intento(() => j.P.Pedir("/api/pausa?on=0", ""));
         bool cerrada = false;
         for (int i = 0; i < 3 && !cerrada; i++) { try { j.P.Pedir("/api/prueba?on=0", ""); cerrada = true; } catch (WebException) { Thread.Sleep(300); } catch (IOException) { Thread.Sleep(300); } }
-        sesion = originalMio = pausaMia = false; lock (pendientes) pendientes.Clear();
+        sesion = originalMio = pausaMia = false; lock (pendientes) { pendientes.Clear(); tandaVivo++; }
         if (porque != null) { Obra.Decir(cerrada ? porque : "El juego no contesto al cerrar los cambios en vivo: el mod los devuelve solo en 30 segundos."); RefrescarVivo(); }
     }
     // la imagen original se alterna de a una cosa por vez y nunca con la placa al tope (regla de la placa del 30/12): antes se miden los cuadros por segundo
@@ -382,7 +385,7 @@ class Ventana : Form
         try { BeginInvoke((Action)Listar); } catch (InvalidOperationException) { }
     }
     // (cualquier hilo) los controles vuelven a mostrar lo que de verdad esta puesto
-    void RefrescarVivo()
+    void RefrescarVivo(bool conPerillas = true)
     {
         try
         {
@@ -390,7 +393,7 @@ class Ventana : Form
             {
                 armando = true; original.Checked = originalMio; pausa.Checked = pausaMia; armando = false;
                 sesionTxt.Text = sesion ? "CAMBIOS EN VIVO ABIERTOS (no se guardan)" : "Sin cambios en vivo."; sesionTxt.ForeColor = sesion ? Color.Firebrick : SystemColors.ControlText;
-                LeerYMostrar();
+                if (conPerillas) LeerYMostrar();
             }));
         }
         catch (InvalidOperationException) { }

@@ -421,11 +421,12 @@ def main():
             and o.index("cambio de flujo sacado") < o.index("partido cargado") and "script\\flow" not in t and "estadio = 9" in t
             and "El juego cargo tu archivo: common\\script\\flow\\topmenu\\topmenu.json" in o and "El juego cargo tu archivo: common\\script\\flow\\exhibition\\exhibiflowinit.json" in o,
             "partido directo: cuenta lo que hizo, saca el cambio de flujo antes de que cargue el partido y lo demas del pedido sigue", o + t)
-        ver(f["telones"] >= 1 and f["telon"] == 0 and f["fotos_telon"] == 0 and f["esc_estado"] == "puesto", "pantalla de carga: se pone mientras llega y se saca al terminar", str(f))
+        ver(f["telones"] >= 1 and f["telon"] == 0 and f["esc_estado"] == "puesto", "pantalla de carga: se pone mientras llega y se saca al terminar", str(f))
+        ver(f["sin_armar"] == 0, "el juego nunca tomo las pantallas cambiadas sin el mod esperando", str(f))
         open(os.path.join(d, "escenas", "p2.txt"), "w").write("partido = 555 102 juega=visita\n")
         falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.01); time.sleep(1.0)   # la pantalla donde actua el mod dura un instante: solo se ve en el rastro
         c, o = cmd("escena", "p2"); f = falso(tema=0.4)
-        ver(c == 0 and f["equipos"] == [101, 102] and not f["cerrado"] and "OJO: un equipo pedido no existe" in o and "vos con la visita" in o and "cambio de flujo sacado" in o and open(ped).read().strip() == "vence = 0",
+        ver(c == 0 and f["equipos"] == [101, 102] and not f["cerrado"] and "OJO: un equipo pedido no existe" in o and f["esc_ped"]["lado"] == 2 and f["sin_armar"] == 0 and "cambio de flujo sacado" in o and open(ped).read().strip() == "vence = 0",
             "partido con un equipo que no existe: el mod usa otro, lo dice, y el juego no se cierra", o + str(f))
         t0 = open(ped).read(); a0 = falso()
         for que, nodo, extra, dice in (("DLL sin el partido directo", "Intro/MenuTitle", dict(sin_escena=1), "no trae el partido directo"), ("con un partido ya cargado", "Match/MatchIdle", {}, "Ya hay un partido cargado"),
@@ -435,7 +436,7 @@ def main():
                 "partido directo %s: lo dice y no cambia el flujo ni aprieta nada" % que, o + str(f))
         # el mod suelta el pedido (vencio, fallo): el programa saca el cambio de flujo ANTES de apretar nada, asi el juego nunca llega sin equipos
         falso(nodo="Intro/MenuTitle", reiniciar=1, suelta_solo=1); a0 = falso(); c, o = cmd("escena", "p1"); f = falso(suelta_solo=0)
-        ver(c == 1 and "El mod solto el partido" in o and f["apretados"] == a0["apretados"] and "script\\flow" not in open(ped).read() and f["telon"] == 0 and not f["cerrado"] and f["nodo"] == "Intro/MenuTitle",
+        ver(c == 1 and "El mod solto el partido" in o and f["sin_armar"] == 0 and f["apretados"] == a0["apretados"] and "script\\flow" not in open(ped).read() and f["telon"] == 0 and not f["cerrado"] and f["nodo"] == "Intro/MenuTitle",
             "si el mod deja de esperar, el programa saca el cambio de flujo y no aprieta nada (el juego nunca llega sin equipos)", o + str(f))
         # camino que no sabe que hacer en la pantalla previa: para, saca la pantalla de carga antes de la foto, y el juego queda sano
         open(os.path.join(d, "caminos", "corto.txt"), "w").write("Intro/MenuTitle | A\nTopMenu/TopMenu | ESPERAR\nMatch/MatchIdle | FIN\n")
@@ -443,8 +444,19 @@ def main():
         falso(nodo="Intro/MenuTitle", reiniciar=1, fotos_telon=0); time.sleep(1.0); c, o = cmd("escena", "p3", tope=200); f = falso()
         ver(c == 1 and "Exhibition/ExhibiMatchMenu" in o and "no dice que hacer" in o and f["fotos_telon"] == 0 and f["telon"] == 0 and f["equipos"] == [101, 103] and not f["cerrado"] and "script\\flow" not in open(ped).read(),
             "partido directo trabado en la pantalla previa: para, la foto sale sin la pantalla de carga, flujo sacado y equipos puestos", o + str(f))
+        # cortado ANTES de que el juego pase por las pantallas cambiadas (el camino no sabe que hacer en el titulo): el mod sigue armado hasta que Sider
+        # ya vio que el cambio se saco (tarda hasta un segundo); desarmarlo antes deja un rato el flujo cambiado sin nadie que ponga los equipos
+        open(os.path.join(d, "caminos", "nada.txt"), "w").write("Match/MatchIdle | FIN\n")
+        open(os.path.join(d, "escenas", "p4.txt"), "w").write("partido = 101 103\ncamino = nada\n")
+        falso(nodo="Intro/MenuTitle", reiniciar=1, soltar_edad=99); time.sleep(1.0); c, o = cmd("escena", "p4", tope=200); f = falso()
+        ver(c == 1 and 2.0 <= f["soltar_edad"] < 30 and f["esc_estado"] == "nada" and f["sin_armar"] == 0 and "script\\flow" not in open(ped).read(),
+            "partido cortado antes de llegar: primero se saca el cambio de flujo y el mod se desarma recien 2 segundos despues", o + str(f))
+        # la pantalla previa a un partido que abrio otro (no la armo el Estudio): no se aprieta el saque
+        falso(reiniciar=1); falso(a_mano=1, nodo="Exhibition/ExhibiMatchMenu"); time.sleep(1.0); a0 = falso(); c, o = cmd("escena", "p1", tope=200); f = falso()
+        ver(c == 1 and "no armo el Estudio" in o and f["apretados"] == a0["apretados"] and f["nodo"] == "Exhibition/ExhibiMatchMenu" and f["equipos"] == [7, 8] and "script\\flow" not in open(ped).read(),
+            "pantalla previa de un partido armado a mano: el Estudio no aprieta el saque ni lo da por suyo", o + str(f))
         malos = []
-        for que, como in (("partido = 101", "Un partido se pide asi"), ("partido = 101 102 juega=todos", "no entiendo"), ("partido = 101 102\nflujo = TopMenu/TopMenu.proceed > Match/MatchDirectReplay", "no lleva"),
+        for que, como in (("partido = 101", "Un partido se pide asi"), ("partido = 101 101", "tienen que ser distintos"), ("partido = 101 102 juega=todos", "no entiendo"), ("partido = 101 102\nflujo = TopMenu/TopMenu.proceed > Match/MatchDirectReplay", "no lleva"),
                           ("partido = 101 102\nestadio = 50\nclima = lluvia", "luz de lluvia"), ("partido = 101 102\ntelon = quizas", "si o no")):
             open(os.path.join(d, "escenas", "mala.txt"), "w").write(que + "\n"); falso(nodo="Intro/MenuTitle", reiniciar=1); a0 = falso(); c, o = cmd("escena", "mala"); f = falso()
             if not (c == 1 and como in o and f["apretados"] == a0["apretados"] and f["armados"] == a0["armados"]): malos.append(que + " -> " + o)

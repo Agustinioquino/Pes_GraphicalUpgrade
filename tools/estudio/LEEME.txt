@@ -81,6 +81,8 @@ Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" d
      arma el mod, despues se le pide a Sider, y si el mod deja de esperar el cambio se saca antes de
      apretar nada (llegar a la pantalla previa sin equipos cierra el juego);
    - un equipo que no existe no cierra el juego: el mod usa el primero de la base y el Estudio avisa;
+   - el mismo equipo de los dos lados se rechaza (la pantalla previa necesita dos camisetas distintas);
+   - "Saque inicial" solo se aprieta si los equipos los puso el mod: nunca sobre un partido armado a mano;
    - con un partido ya cargado, en un modo online o con otra version del juego: no toca nada;
    - lluvia en los estadios 50, 63, 69, 70, 82 y 84 (sin luz de lluvia): la escena se rechaza;
    - apenas el juego paso por las pantallas cambiadas, el cambio se saca: los menus vuelven a ser
@@ -88,7 +90,8 @@ Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" d
    importancia=0..4 (3 = final) es un EXPERIMENTO: se escribe, todavia no se sabe que cambia.
 2. PANTALLA DE CARGA. Mientras el Estudio lleva el juego a una escena con pantallas cambiadas, el mod
    tapa la imagen con un cartel "ESTUDIO" con lo que esta haciendo. No frena teclado ni mando, se va
-   sola a los 40 segundos si nadie la renueva y a los 15 si el programa se muere. En la escena:
+   sola a los 40 segundos si nadie la renueva (antes, a los 15, si ningun programa le habla al mod). En los
+   modos online no se pone, y con el menu Insert abierto no se dibuja. En la escena:
    telon = no  para ver que hace el juego por debajo. A mano: EstudioCmd telon TEXTO / telon no.
    Las fotos de "pantalla trabada" se sacan siempre sin el cartel.
 3. MENU EN VIVO (columna derecha de la ventana).

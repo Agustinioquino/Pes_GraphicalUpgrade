@@ -52,6 +52,7 @@ class J:
     sin_escena, tema = 0, 0.4   # DLL vieja sin /api/escena ni /api/telon; cuanto tarda ExhibiChangeCompeDesignKind (carga el tema del menu)
     telon, telon_hasta, telon_txt, telones, fotos_telon = 0, 0.0, "", 0, 0
     carga_partido = 1.2     # cuanto tarda Match/MatchSetup
+    soltar_edad, sin_armar = 99.0, 0   # ver /api/escena?soltar=1; veces que el juego tomo el flujo cambiado del amistoso sin el mod armado
     suelta_solo = 0         # el mod acepta el pedido y enseguida lo da por fallido (para probar que el programa no sigue)
 
 
@@ -76,6 +77,7 @@ def flujo(nodo, evento, defecto):
         if k == "archivo" and v.lower().startswith("common\\script\\flow\\" + nodo.replace("/", "\\").lower() + ".json"):
             j = json.loads(open(v.split(">", 1)[1].strip(), encoding="latin-1").read())
             J.desvios += 1
+            if nodo == "Exhibition/ExhibiFlowInit" and J.esc_estado != "armado": J.sin_armar += 1   # LO QUE NUNCA PUEDE PASAR: pantallas cambiadas sin el mod esperando
             log.write("[Estudio.lua] ESTUDIO entrega common\\script\\flow\\%s.json <- %s\n" % (nodo.replace("/", "\\").lower(), v.split(">", 1)[1].strip()))
             return j["events"][evento]["to"]
     return defecto
@@ -99,6 +101,7 @@ def gancho_escena():
     """Lo que hace el gancho de estudio_escena.cpp justo antes de que ExhibiChangeCompeDesignKind lea los equipos."""
     if J.esc_estado != "armado": return
     if time.time() > J.esc_hasta: J.esc_estado, J.esc_motivo = "vencido", "el pedido vencio antes de que el juego llegara"; return
+    if J.esc_ped["local"] == J.esc_ped["visita"]: J.cerrado = 1; return   # el mismo de los dos lados: la pantalla previa se cierra (el mod de verdad lo rechaza al armar)
     if J.equipos is not None: J.esc_estado, J.esc_motivo = "fallo", "los ajustes del partido ya tenian equipos elegidos: no se piso nada"; return
     eq = [J.esc_ped["local"], J.esc_ped["visita"]]; cambiado = 0
     for l in (0, 1):
@@ -282,9 +285,10 @@ class H(BaseHTTPRequestHandler):
                     elif k == "fps": J.cuadro0, J.cuadro_t, J.fps = float(cuadro), time.time(), float(v)
                     elif k == "libre": J.live[344][0] = INICIAL[344][0] = float(v)   # Agustin tenia su camara libre prendida antes de la prueba
                     elif k == "rep_objetivo": J.rep["objetivo"] = int(v)
+                    elif k == "a_mano": J.equipos = (7, 8)   # alguien eligio equipos a mano y esta en la pantalla previa
                     elif k == "reiniciar": del SETS[:]; J.esc_estado, J.esc_motivo, J.esc_ped, J.esc_puesto, J.equipos, J.cerrado, J.telon, J.rastro = "nada", "", None, None, None, 0, 0, []; J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False; J.sucio = False; J.pos = J.meta = 300.0; J.bypass, J.shader_off, J.alternados, J.camara = 0, "", 0, None; J.rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); J.rep_vieja = None
                     else: setattr(J, k, type(getattr(J, k))(float(v)) if not isinstance(getattr(J, k), str) else v)
-                return self.dar(dict(sets=SETS, esc_ped=J.esc_ped, telon_txt=J.telon_txt, cerrado=J.cerrado, esc_estado=J.esc_estado, equipos=J.equipos, telon=1 if J.telon and time.time() < J.telon_hasta else 0, telones=J.telones, fotos_telon=J.fotos_telon, armados=J.armados,
+                return self.dar(dict(sets=SETS, soltar_edad=J.soltar_edad, sin_armar=J.sin_armar, esc_ped=J.esc_ped, telon_txt=J.telon_txt, cerrado=J.cerrado, esc_estado=J.esc_estado, equipos=J.equipos, telon=1 if J.telon and time.time() < J.telon_hasta else 0, telones=J.telones, fotos_telon=J.fotos_telon, armados=J.armados,
                                      nodo=J.nodo, ciegas=J.ciegas, apretados=J.apretados, guardados=J.guardados, prueba=J.prueba, pausa=J.pausa, curva=J.curva, fotos=J.fotos_n, soltados=J.soltados, libre_en_fotos=J.libre_en_fotos,
                                      pos=J.pos, bypass=J.bypass, shader_off=J.shader_off, alternados=J.alternados, rep=J.rep, gal=J.gal, desvios=J.desvios,
                                      iguales=all(abs(a - b) < 1e-6 for fa, fb in zip(J.live, INICIAL) for a, b in zip(fa, fb))))
@@ -299,7 +303,7 @@ class H(BaseHTTPRequestHandler):
             if p in ("/api/escena", "/api/telon") and (J.sin_escena or J.sin_estudio): return self.dar('{"error":"no existe"}', code=404)
             if p == "/api/telon":
                 if post:
-                    J.telon = 1 if q.get("on") == "1" else 0
+                    J.telon = 1 if q.get("on") == "1" and not (J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60) else 0
                     if J.telon: J.telon_hasta, J.telon_txt = time.time() + min(120.0, float(q.get("seg", 45))), q.get("texto", ""); J.telones += 1
                 on = 1 if J.telon and time.time() < J.telon_hasta else 0
                 return self.dar(dict(ok=1, on=on, quedan=round(max(0.0, J.telon_hasta - time.time()), 1) if on else 0, texto=J.telon_txt))
@@ -308,6 +312,9 @@ class H(BaseHTTPRequestHandler):
                 if J.esc_estado == "armado" and time.time() > J.esc_hasta: J.esc_estado, J.esc_motivo = "vencido", "el pedido vencio antes de que el juego llegara"
                 if not post and q.get("equipos") == "1": return self.dar(dict(ok=1, equipos=[[x, 9] for x in J.base]))
                 if post and q.get("soltar") == "1":
+                    # cuanto hace que el programa saco el cambio de flujo del pedido a Sider (-1 = todavia esta): el mod no se puede desarmar antes de que Sider lo vea
+                    pf = os.path.join(J.sider, "estudio", "pedido.txt"); tp = open(pf, encoding="utf-8").read() if os.path.exists(pf) else ""
+                    J.soltar_edad = -1.0 if "script\\flow" in tp.lower() and "vence = 0" not in tp else time.time() - os.path.getmtime(pf) if os.path.exists(pf) else 99.0
                     if J.esc_estado == "armado": J.esc_estado, J.esc_motivo = "nada", ""
                 elif post:
                     e = "en los modos online no se toca nada" if online else "ya hay un partido cargado: salir al menu principal primero" if J.nodo.startswith("Match/") else "faltan los equipos (local y visita, por numero)" if int(q.get("local", 0)) < 1 or int(q.get("visita", 0)) < 1 else ""
