@@ -52,7 +52,8 @@ class Pedido   // que tiene que cargar el juego. Lo lee Estudio.lua; vence solo,
         if (Array.IndexOf(Claves, k) < 0) throw new Aviso("No se que es \"" + k + "\". Se puede pedir: " + string.Join(", ", Claves));
         string[] ok; int n;
         if (Valores.TryGetValue(k, out ok) && Array.IndexOf(ok, v.ToLowerInvariant()) < 0) throw new Aviso(k + " tiene que ser: " + string.Join(" o ", ok));
-        if (k == "estadio" && (!int.TryParse(v, out n) || n < 1 || n > 999)) throw new Aviso("El estadio va por numero (1 a 999).");
+        if (k == "estadio" && v.ToLowerInvariant() == "local") return;   // (01/01) el del equipo local: lo elige el juego (o Stadium Server), no se fuerza nada
+        if (k == "estadio" && (!int.TryParse(v, out n) || n < 1 || n > 999)) throw new Aviso("El estadio va por numero (1 a 999), o \"local\" = el del equipo local.");
         if (k == "archivo")
         {
             int i = v.IndexOf('>'); if (i < 1) throw new Aviso("Un archivo se pide asi: archivo = nombre o ruta en el juego > archivo del disco");
@@ -183,7 +184,7 @@ class Camino   // la lista ORDENADA de pantallas por las que pasa el juego y que
             var u = Pasos.Count > 0 ? Pasos[Pasos.Count - 1] : null;
             if (u == null || u.Nodo != nodo || u.Opcional != opc || que == "FIN" || hasta != "" || u.Hasta != "") Pasos.Add(u = new Paso { Nodo = nodo, Opcional = opc, Hasta = hasta, HastaVeces = veces, HastaEspera = espera });
             if (que == "FIN") { if (hasta != "") throw new Aviso(donde + "FIN no lleva \"hasta\""); u.Fin = true; continue; }
-            foreach (var b in p[1].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) { Juego.Boton(b); u.Botones.Add(new KeyValuePair<string, int>(b, ms)); }
+            foreach (var b in p[1].ToUpperInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) { if (b != "SALTAR") Juego.Boton(b); u.Botones.Add(new KeyValuePair<string, int>(b, ms)); }
         }
         if (Pasos.Count == 0 || !Pasos[Pasos.Count - 1].Fin) throw new Aviso(arch + ": tiene que terminar con \"pantalla | FIN\"");
     }
@@ -242,6 +243,7 @@ class Juego
     {
         // un cambio de flujo solo se pone dentro de una escena con camino: ahi se sabe cuando sacarlo
         if (!conCamino && p.Datos.Varios("flujo").Any()) throw new Aviso("El cambio de flujo solo se puede pedir dentro de una escena con su camino (escenas\\NOMBRE.txt), no suelto: quedaria puesto sin nadie que lo saque.");
+        RevisarEstadio(p);
         string r = RutaPedido; if (Online()) throw new Aviso("El juego esta en un modo online (o el mod no puede saber en que modo esta): no se carga nada.");
         lock (candado)
         {
@@ -257,6 +259,14 @@ class Juego
         }
         Thread.Sleep(1200);   // Estudio.lua lo relee una vez por segundo
         Obra.Decir("Pedido al juego: " + p);
+    }
+    // (01/01) Agustin: "cargo pero sin estadio". Un numero que el juego tiene en su lista pero sin modelo (el 9 en su instalacion: es un lugar que llena
+    // Stadium Server) carga el partido todo blanco. estadios.txt = los que tienen modelo en los cpk de ESTA instalacion; sin ese archivo no se revisa
+    void RevisarEstadio(Pedido p)
+    {
+        int n; string f = Path.Combine(Dir, "estadios.txt"); if (!int.TryParse(p.Datos.Uno("estadio"), out n) || !File.Exists(f)) return;
+        var hay = new List<int>(); foreach (var l in File.ReadAllLines(f)) { string s = l.Trim(); int c = s.IndexOf(';'); if (c >= 0) s = s.Substring(0, c); foreach (var x in s.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries)) { int v; if (int.TryParse(x, out v)) hay.Add(v); } }
+        if (hay.Count > 0 && !hay.Contains(n)) throw new Aviso("El estadio " + n + " no tiene modelo en tu juego: el partido cargaria sin estadio. Sin \"estadio\" (o con estadio=local) va el del equipo local. Con modelo hay: " + string.Join(" ", hay.OrderBy(x => x)));
     }
     static long Serie() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }   // en milisegundos: dos pedidos nunca comparten numero
     // El cambio de flujo se saca apenas el juego paso por ahi (o si el camino se corta): si quedara puesto, al salir de la escena el juego
@@ -303,6 +313,7 @@ class Juego
                 // Si el mod no contesta no se renueva (vence solo antes que el mod); si dejo de esperar, el cambio se saca ya
                 string est;
                 try { EstadoPartido(pdv, out est); } catch (WebException) { return; } catch (IOException) { return; }
+                if (est == "fallo" && pdv.Directo) return;   // lo saca VigilarPartido, cuando el juego ya entro a MatchMenuEnd
                 if (est != "armado" && est != "puesto") { SoltarFlujo(); return; }
             }
             if (!online && !huerfano) { l[0] = "vence = " + (Hora() + 90); Escribir(r, string.Join("\r\n", l) + "\r\n"); }
@@ -380,6 +391,11 @@ class Juego
             p(q.Gancho, "nombre de la pantalla: " + q, "el mod no pudo engancharse al juego para leer la pantalla (otro exe, o motor = 0 en el ini)");
             p(P.Hay("/api/tiempo"), "control del tiempo de la repeticion (avanzar y retroceder exacto)", "la DLL instalada no trae el control del tiempo: las pruebas de avanzar / retroceder se saltean");
             o.Add(P.Hay("/api/escena") && P.Hay("/api/telon") ? "bien   partido directo sin menus y pantalla de carga" : "aviso  la DLL instalada no trae el partido directo ni la pantalla de carga (van en la DLL siguiente): las escenas con \"partido =\" no andan; lo demas si");
+            if (P.Hay("/api/escena"))
+            {
+                o.Add(!Saltos() ? "aviso  la DLL instalada es la primera del partido directo: pasa por la pantalla previa y usa el mando fingido. La siguiente entra directo" : OriginalesDirecto() ? "bien   partido sin la pantalla previa, titulo y menu principal pasados por el mod, orden \"salir\"" : "aviso  faltan ExhibiChangeCompeDesignKind.json y MatchMenuEnd.json en flujo\\originales: el partido directo pasa por la pantalla previa");
+                o.Add(File.Exists(Path.Combine(Dir, "estadios.txt")) ? "bien   lista de estadios con modelo (estadios.txt)" : "aviso  falta estadios.txt: un numero de estadio sin modelo no se puede avisar antes de cargar");
+            }
             if (q.Online) o.Add("aviso  el juego esta en un modo online: el Estudio no toca nada");
             else if (q.Modo < 0) o.Add("aviso  el mod no puede leer en que modo esta el juego: no puede saber si es un modo online. No se carga nada por Sider; no usar las listas en modos online");
         }
@@ -526,19 +542,31 @@ class Juego
     // En cada pantalla ya puesta hace el paso que toca. Antes de CADA boton comprueba que el juego sigue en esa pantalla: nunca aprieta a ciegas.
     public void Ir(string nombre)
     {
-        var c = new Camino(En("caminos", nombre)); int hecho = -1; string antes = null; var tope = DateTime.UtcNow.AddMinutes(10);
+        var c = new Camino(En("caminos", nombre)); int hecho = -1; string antes = null; var tope = DateTime.UtcNow.AddMinutes(10); uint seqTope = 0;
         Func<Pantalla> mirar = () => { Latido(); var x = P.Pantalla(); Vigilar(x); return x; };   // el pedido se renueva tambien mientras se espera una carga larga
         for (;;)
         {
             Obra.Dormir(100); var p = mirar();
             if (!p.Gancho) throw new Aviso("El mod no puede leer en que pantalla esta el juego (mira PES21FX.log, renglones \"estudio:\").");
             if (p.Online) throw new Aviso("El juego esta en un modo online: no toco nada.");
-            if (DateTime.UtcNow > tope) Trabado(p, "pasaron 10 minutos");
+            if (p.Seq != seqTope) { seqTope = p.Seq; tope = DateTime.UtcNow.AddMinutes(10); }
+            if (DateTime.UtcNow > tope) Trabado(p, "pasaron 10 minutos sin que el juego saliera de esta pantalla");
+            if (partido != null)
+            {   // (01/01) partido directo: la llegada es el partido cargado, sin importar por que pantallas paso. Y si algo no avanza se corta enseguida
+                if (partidoPuesto && Frenada()) { if (partido.Directo && !directoListo) VigilarDirecto(); Obra.Decir("  carga frenada donde se pidio"); return; }
+                if (p.Escena == "partido") { if (!partidoPuesto) VigilarPartido(); if (partidoPuesto && partido.Directo && !directoListo) VigilarDirecto(); Obra.Decir("  partido cargado"); Obra.Decir("Llego: " + (p.Nodo == "" ? "partido" : p.Nodo)); return; }
+                if (partidoPuesto)
+                {
+                    if (partido.Directo && !directoListo && (DateTime.UtcNow - puestoT).TotalSeconds > 45) Trabado(p, "el juego no termina de preparar el partido (si en un minuto no sigue solo, hay que cerrarlo)");
+                    if ((DateTime.UtcNow - puestoT).TotalSeconds > 240) Trabado(p, "el partido no termino de cargar en 4 minutos");
+                }
+                else if (p.Seq > 0 && p.Nodo == "" && p.Hace > 25) Trabado(p, p.Nueva ? "el juego no dice en que pantalla esta" : "la DLL instalada no sabe leer bien las pantallas (falta la nueva)");
+            }
             if (p.Nodo != antes) { Obra.Decir("  pantalla: " + (p.Nodo == "" ? "(ninguna todavia)" : p.Nodo)); antes = p.Nodo; }
             if (!p.Firme) continue;
             if (hecho < 0 && c.Repetida(p.Nodo)) Trabado(p, "esta pantalla aparece mas de una vez en el camino y no se desde cual seguir (lleva el juego al principio del camino)");
             int k = c.Toca(p.Nodo, hecho);
-            if (k < 0) { if (Math.Min(p.Hace, p.QuietaHace) > (c.Lentas.Contains(p.Nodo) ? 300 : esperaPantalla)) Trabado(p, "el camino no dice que hacer en esta pantalla"); continue; }
+            if (k < 0) { if (Math.Min(p.Hace, p.QuietaHace) > (c.Lentas.Contains(p.Nodo) || partido != null && p.Nodo != "Intro/MenuTitle" && p.Nodo.StartsWith("Intro/", StringComparison.Ordinal) ? 300 : partido != null ? Math.Min(30, esperaPantalla) : esperaPantalla)) Trabado(p, "el camino no dice que hacer en esta pantalla"); continue; }
             var paso = c.Pasos[k]; if (paso.Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
             if (paso.Hasta != "")
             {
@@ -569,7 +597,7 @@ class Juego
                         if (!p.Quieta) Trabado(p, "la pantalla no termina de ponerse");
                         // (01/01) el boton que arranca el partido solo se aprieta si los equipos los puso el mod: nunca sobre una pantalla previa que abrio otro
                         if (paso.Hasta == "partido" && partido != null && !partidoPuesto) { VigilarPartido(); if (!partidoPuesto) Trabado(p, "el juego esta en la pantalla previa a un partido que no armo el Estudio (no aprieto nada)"); }
-                        if (!Apretar(b.Key, p.Seq)) { var q = mirar(); if (esta(q)) p = q; else if (c.Lentas.Contains(q.Nodo)) { p = q; paseo = true; } else otra = true; break; }
+                        if (!Avanzar(p, b.Key)) { var q = mirar(); if (esta(q)) p = q; else if (c.Lentas.Contains(q.Nodo)) { p = q; paseo = true; } else otra = true; break; }
                         apretadas++;
                         for (var fin = DateTime.UtcNow.AddMilliseconds(Math.Max(b.Value, 300)); DateTime.UtcNow < fin && !otra && !paseo && !esta(p); ) { Obra.Dormir(100); ver(mirar()); }
                         if (otra || paseo || esta(p)) break;
@@ -591,7 +619,7 @@ class Juego
                 {
                     // entre boton y boton la pantalla puede estar moviendose (un cursor, una lista): se espera a que vuelva a estar puesta
                     for (int i = 0; i < 80 && !cambio; i++) { var q = mirar(); if (q.Seq != p.Seq) cambio = true; else if (q.Quieta) break; else Obra.Dormir(100); }
-                    if (cambio || !Apretar(b.Key, p.Seq)) { cambio = true; break; }
+                    if (cambio || !Avanzar(p, b.Key)) { cambio = true; break; }
                     Obra.Dormir(b.Value);
                 }
                 for (int i = 0; i < 120 && !cambio; i++) { var q = mirar(); cambio = q.Seq != p.Seq || !q.Quieta; if (!cambio) Obra.Dormir(100); }
@@ -602,6 +630,51 @@ class Juego
             for (;;) { var q = mirar(); if (q.Seq != p.Seq || q.Firme) break; if (DateTime.UtcNow > tope) Trabado(p, "no termina de cambiar"); Obra.Dormir(100); }
             hecho = k;
         }
+    }
+    // SALTOS POR CODIGO (01/01). Agustin: "el estudio deberia ser capaz de saltarse la vista pulse una tecla", "y si no obligar al juego". El mod hace lo
+    // mismo que hace el juego al apretar, sin mando fingido y sin que su ventana tenga que estar adelante. Con una DLL que no los trae, o si el salto no se
+    // puede, se aprieta el boton como siempre ("SALTAR" en un camino = solo por codigo: en el menu principal un boton entraria a cualquier lado)
+    bool? saltos; bool Saltos() { if (saltos == null) saltos = P.Hay("/api/escena") && P.Json("/api/escena").ContainsKey("directo"); return saltos.Value; }
+    bool Avanzar(Pantalla p, string boton)
+    {
+        string que = p.Nodo == "Intro/MenuTitle" && boton == "A" ? "titulo" : p.Nodo == "TopMenu/TopMenuNew" && boton == "SALTAR" ? "menu" : p.Nodo == "Exhibition/ExhibiMatchMenu" && boton == "A" && partido != null ? "saque" : null, e = "";
+        if (que != null && Saltos())
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var r = P.Json("/api/escena?salto=" + que, ""); if (Mod.Num(r, "ok") != 0) { Obra.Decir("  " + (que == "titulo" ? "titulo" : que == "menu" ? "menu principal" : "saque inicial") + ": pasado por el mod, sin mando"); return true; }
+                e = Convert.ToString(r["error"]); if (P.Pantalla().Seq != p.Seq) return false; Obra.Dormir(700);
+            }
+            if (boton != "SALTAR") Obra.Decir("  (el mod no pudo pasar esta pantalla: " + e + "; aprieto " + boton + ")");
+        }
+        if (boton == "SALTAR") Trabado(p, e != "" ? e : "la DLL instalada no sabe salir sola del menu principal (falta la nueva). Con el juego en el titulo si funciona");
+        return Apretar(boton, p.Seq);
+    }
+    // Agustin: una forma de salir del partido al menu desde el programa. START (con el mando fingido) pone la pausa y el mod hace "salir" + "si"
+    public void Salir()
+    {
+        NoOnline(); saltos = null; var p = P.Pantalla(); if (p.Escena != "partido") throw new Aviso(p.Escena == "repeticion" ? "Hay una repeticion abierta: cerrala primero." : "No hay un partido abierto.");
+        // solo amistosos (modo 8): el mismo boton en la Liga Master o en una copa abandonaria un partido que cuenta
+        if (p.Modo != 8) throw new Aviso("Este partido no es un amistoso: no lo toco (salir lo daria por abandonado).");
+        if (!Saltos()) throw new Aviso("La DLL instalada todavia no sabe salir del partido (falta la nueva).");
+        for (int i = 0; p.Nodo != "Match/MatchPause"; i++)
+        {
+            if (p.Nodo != "Match/MatchIdle") throw new Aviso("El partido esta en otra pantalla (" + p + "): volve al juego y pedilo de nuevo. No aprieto nada.");
+            for (int k = 0; k < 50 && !p.Quieta; k++) { Obra.Dormir(100); p = P.Pantalla(); }
+            if (p.Nodo != "Match/MatchIdle" || !p.Quieta) continue;
+            if (i >= 5) throw new Aviso("Aprete START 5 veces y la pausa no aparecio (pantalla: " + p + "). Una cinematica puede no dejar pausar: proba en unos segundos.");
+            Apretar("START", p.Seq); for (var fin = DateTime.UtcNow.AddSeconds(4); DateTime.UtcNow < fin && (p = P.Pantalla()).Nodo != "Match/MatchPause"; ) Obra.Dormir(150);
+            if (p.Escena != "partido") throw new Aviso("El partido se cerro mientras lo pausaba.");
+        }
+        string e = "";
+        for (int i = 0; ; i++)
+        {
+            Obra.Dormir(600); var r = P.Json("/api/escena?salto=salir", ""); if (Mod.Num(r, "ok") != 0) break; e = Convert.ToString(r["error"]);
+            if (i >= 6) throw new Aviso("El mod no pudo salir del partido: " + e);
+        }
+        Obra.Decir("Saliendo del partido");
+        for (var fin = DateTime.UtcNow.AddSeconds(90); DateTime.UtcNow < fin; Obra.Dormir(300)) { p = P.Pantalla(); if (p.Nodo == "TopMenu/TopMenuNew" && p.Quieta) { Obra.Decir("Listo: el juego esta en el menu principal."); return; } }
+        throw new Aviso("Sali del partido pero el menu principal no aparecio en 90 segundos (pantalla: " + p + ").");
     }
     void Trabado(Pantalla p, string motivo)
     {
@@ -638,6 +711,7 @@ class Juego
         if (conFlujo != null && (flujoDestinos.Contains(x.Nodo) || x.Rastro.Any(r => r.Key > seqCarga && flujoDestinos.Contains(r.Value)))) SoltarFlujo();
         if ((DateTime.UtcNow - vigT).TotalMilliseconds < 500) return; vigT = DateTime.UtcNow;
         if (partido != null && !partidoPuesto) VigilarPartido();
+        else if (partido != null && partido.Directo && !directoListo) VigilarDirecto();
         if (hayJuego) MirarCarga();
         if (telonTexto != null && (DateTime.UtcNow - telonT).TotalSeconds > 8) Telon(telonTexto);   // el telon vence solo: se renueva mientras se trabaja
     }
@@ -835,29 +909,47 @@ class Juego
     // PARTIDO DIRECTO: el mod escribe modo, mandos y equipos cuando el juego llega (src/estudio_escena.cpp); Sider entrega dos pantallas cambiadas
     public class DatosPartido
     {
-        public int Local, Visita, Lado, Importancia = -1;
+        public int Local, Visita, Lado = 1, Importancia = -1, Minutos, Estadio, Hora = -1, Clima = -1, Estacion = -1; public bool Nueva, Directo;   // Nueva: la DLL elige el mando; Directo: sin crear la pantalla previa
         public static DatosPartido Leer(string v)
         {
             var d = new DatosPartido(); var p = v.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            const string forma = "Un partido se pide asi: partido = LOCAL VISITA [juega=local|visita|nadie] [importancia=0..4]   (los equipos van por numero; \"EstudioCmd equipos\" los lista)";
+            const string forma = "Un partido se pide asi: partido = LOCAL VISITA [juega=local|visita|nadie] [minutos=1..60] [importancia=0..4]   (los equipos van por numero; \"EstudioCmd equipos\" los lista)";
             if (p.Length < 2 || !int.TryParse(p[0], out d.Local) || !int.TryParse(p[1], out d.Visita) || d.Local < 1 || d.Visita < 1 || d.Local > 262143 || d.Visita > 262143) throw new Aviso(forma);
             if (d.Local == d.Visita) throw new Aviso("Los dos equipos tienen que ser distintos (el mismo de los dos lados puede cerrar la pantalla previa al partido).");
             foreach (var x in p.Skip(2).Select(x => x.ToLowerInvariant()))
             {
                 if (x == "juega=local") d.Lado = 1; else if (x == "juega=visita") d.Lado = 2; else if (x == "juega=nadie") d.Lado = 0;
+                else if (x.StartsWith("minutos=", StringComparison.Ordinal) && int.TryParse(x.Substring(8), out d.Minutos) && d.Minutos >= 1 && d.Minutos <= 60) { }
                 else if (x.StartsWith("importancia=", StringComparison.Ordinal) && int.TryParse(x.Substring(12), out d.Importancia) && d.Importancia >= 0 && d.Importancia <= 4) { }
                 else throw new Aviso(forma + "  (no entiendo: " + x + ")");
             }
             return d;
         }
-        public string Pedido(int seg) { return "/api/escena?local=" + Local + "&visita=" + Visita + "&mando=0&lado=" + Lado + "&importancia=" + Importancia + "&seg=" + seg; }
+        public string Pedido(int seg) { return "/api/escena?local=" + Local + "&visita=" + Visita + "&mando=" + (Nueva ? -1 : 0) + "&lado=" + Lado + "&importancia=" + Importancia + "&seg=" + seg
+            + (Directo ? "&directo=1&estadio=" + Estadio + "&hora=" + Hora + "&clima=" + Clima + "&estacion=" + Estacion + "&minutos=" + Minutos : ""); }
     }
     public static readonly string[] FlujoPartido = { "TopMenu/TopMenu.proceed+00_proceed_fade+return > Exhibition/ExhibiFlowInit", "Exhibition/ExhibiFlowInit.proceed > Exhibition/ExhibiChangeCompeDesignKind" };
-    volatile DatosPartido partido; volatile bool partidoPuesto;
+    // (01/01) SIN LA PANTALLA PREVIA. Agustin: "el estudio deberia cargar directo en siertos parametros". El juego pasa de largo a MatchMenuEnd, que no dibuja
+    // nada, y el mod deja ahi todo lo que la pantalla previa habria puesto. Los otros dos eventos no se usan en un amistoso: son las salidas del mod si algo
+    // no se puede preparar (seguir por la pantalla previa, o volver al menu principal)
+    public static readonly string[] FlujoDirecto = { "Exhibition/ExhibiChangeCompeDesignKind.proceed > MatchMenuSub/MatchMenuEnd",
+        "MatchMenuSub/MatchMenuEnd.01_kickoff_MatchTrainingMatchMenu > Exhibition/ExhibiMatchMenu", "MatchMenuSub/MatchMenuEnd.03_kickoff_LobbyMatchMenu > Exhibition/ExhibiFlowEnd" };
+    bool OriginalesDirecto() { string o = Path.Combine(Path.Combine(Dir, "flujo"), "originales"); return File.Exists(Path.Combine(Path.Combine(o, "Exhibition"), "ExhibiChangeCompeDesignKind.json")) && File.Exists(Path.Combine(Path.Combine(o, "MatchMenuSub"), "MatchMenuEnd.json")); }
+    volatile DatosPartido partido; volatile bool partidoPuesto, directoListo; DateTime puestoT;
     void ArmarPartido(DatosPartido d)
     {
-        var r = P.Json(d.Pedido(240), ""); if (Mod.Num(r, "ok") == 0) throw new Aviso("El mod no acepto el partido: " + Convert.ToString(r["error"]));
-        partido = d; partidoPuesto = false; Obra.Decir("  el mod espera al juego para ponerle los equipos " + d.Local + " y " + d.Visita + (d.Lado == 0 ? " (juega la maquina de los dos lados)" : d.Lado == 1 ? " (vos con el local)" : " (vos con la visita)"));
+        d.Nueva = Saltos(); d.Directo = d.Nueva && OriginalesDirecto(); bool dijo = false;
+        for (var fin = DateTime.UtcNow.AddSeconds(150); ; )
+        {
+            var r = P.Json(d.Pedido(240), ""); if (Mod.Num(r, "ok") != 0) break; string e = Convert.ToString(r["error"]);
+            if (d.Directo && e.StartsWith("directo:", StringComparison.Ordinal)) { d.Directo = false; continue; }   // la DLL no puede saltear la pantalla previa: por el camino de siempre
+            // recien abierto el juego puede no estar dibujando todavia (Intro/MenuPreTitle): se reintenta, no se corta
+            if (DateTime.UtcNow > fin || !(e.Contains("no esta dibujando") || e.Contains("todavia esta entrando"))) throw new Aviso("El mod no acepto el partido: " + e + (e.Contains("ya hay un partido") && P.Pantalla().Escena != "partido" ? "\r\nEs una falla de la DLL instalada: despues de un partido no deja cargar otro hasta cerrar y abrir el juego. La siguiente ya no la tiene." : ""));
+            if (!dijo) { Obra.Decir("  el juego todavia no esta listo para recibir el partido: espero y vuelvo a probar"); dijo = true; } Obra.Dormir(1500);
+        }
+        if (d.Minutos > 0 && !d.Directo) Obra.Decir("  OJO: \"minutos\" solo anda sin la pantalla previa: queda lo que tenga elegido el juego");
+        if (!d.Directo) Obra.Decir("  (este partido pasa por la pantalla previa del juego: " + (!d.Nueva ? "falta la DLL nueva" : !OriginalesDirecto() ? "faltan dos originales en la carpeta flujo" : "el mod no pudo ponerse en MatchMenuEnd") + ")");
+        partido = d; partidoPuesto = directoListo = false; Obra.Decir("  el mod espera al juego para ponerle los equipos " + d.Local + " y " + d.Visita + (d.Lado == 0 ? " (OJO: juega la maquina de los dos lados; para jugar vos, juega=local)" : d.Lado == 1 ? " (vos con el local)" : " (vos con la visita)"));
     }
     // Como va el pedido en el mod. Si sigue esperando y le queda poco, se rearma ACA: el pedido al mod tiene que valer siempre mas que el
     // pedido a Sider (90 s), asi nunca queda el flujo cambiado sin el mod listo. Un rearme que el mod no acepta cuenta como "fallo".
@@ -876,12 +968,37 @@ class Juego
         string est; var r = EstadoPartido(partido, out est); string motivo = r.ContainsKey("motivo") ? Convert.ToString(r["motivo"]) : "";
         if (est == "puesto")
         {
-            var h = (Dictionary<string, object>)r["puesto"]; partidoPuesto = true;
+            var h = (Dictionary<string, object>)r["puesto"]; partidoPuesto = true; puestoT = DateTime.UtcNow;
             Obra.Decir("  el mod puso el partido: local " + (int)Mod.Num(h, "local") + ", visita " + (int)Mod.Num(h, "visita") + (motivo == "" ? "" : "   OJO: " + motivo));
-            SoltarFlujo();   // el juego ya paso las dos pantallas cambiadas
+            if (!partido.Directo) SoltarFlujo();   // el juego ya paso las dos pantallas cambiadas (en el directo falta una: VigilarDirecto)
         }
         else if (est == "armado") { }
-        else { SoltarFlujo(); throw new Aviso("El mod solto el partido antes de ponerlo (" + est + (motivo == "" ? "" : ": " + motivo) + ")."); }
+        else
+        {
+            if (est == "fallo") EsperarDesvio();
+            SoltarFlujo(); throw new Aviso("El mod solto el partido antes de ponerlo (" + est + (motivo == "" ? "" : ": " + motivo) + ")." + (r.ContainsKey("directo") && Convert.ToString(r["directo"]) == "fallo" ? " El juego vuelve solo al menu principal." : ""));
+        }
+    }
+    // Si el mod no pudo poner el partido, su salida (volver al menu) esta en el json de MatchMenuEnd, que el juego lee al ENTRAR a esa pantalla: con el juego ya
+    // en camino hacia ahi no se puede sacar el cambio antes (con el json de fabrica esa salida carga un partido sin equipos). El mod espera 5 s ahi
+    void EsperarDesvio()
+    {
+        if (conFlujo == null || partido == null || !partido.Directo) return;
+        for (var fin = DateTime.UtcNow.AddSeconds(15); DateTime.UtcNow < fin; Thread.Sleep(150))
+        {
+            var r = P.Pantalla().Rastro.Where(x => x.Key > seqCarga).ToList(); int va = r.FindLastIndex(x => x.Value == "Exhibition/ExhibiFlowInit" || x.Value == "TopMenu/TopMenu");
+            if (va < 0 || r.Skip(va).Any(x => x.Value == "MatchMenuSub/MatchMenuEnd" || x.Value == "TopMenu/TopMenuNew" || x.Value == "Exhibition/ExhibiMatchMenu")) return;
+        }
+    }
+    void VigilarDirecto()
+    {
+        var r = P.Json("/api/escena"); string dr = Convert.ToString(r["directo"]), m = Convert.ToString(r["motivo"]); int paso = (int)Mod.Num(r, "directo_paso"), es = (int)Mod.Num(r, "estadio");
+        if (dr == "espera" || dr == "preparado") return;
+        directoListo = true; SoltarFlujo();
+        if (dr == "hecho") Obra.Decir("  entra directo al partido, sin la pantalla previa" + (es > 0 && es < 1000 ? " (estadio " + es + ")" : ""));
+        else if (dr == "previa") Obra.Decir("  no se pudo preparar sin la pantalla previa (paso " + paso + "): sigue por ella");
+        else if (dr == "no" && Convert.ToString(r["estado"]) == "puesto") Obra.Decir("  el juego paso por su pantalla previa");
+        else throw new Aviso("El mod no pudo armar el partido" + (m == "" ? "" : ": " + m) + ". El juego vuelve solo al menu principal.");
     }
     // sacado = el cambio de flujo ya no esta en el pedido a Sider. El mod se desarma DESPUES y con espera: Sider tarda hasta un segundo en ver
     // que el cambio se saco, y en ese rato el juego todavia puede entrar por las pantallas cambiadas (sin el mod esperando llegaria sin equipos).
@@ -903,6 +1020,14 @@ class Juego
 
     // ---------------------------------------------------------------- una escena completa
     static readonly string[] ClavesEscena = { "titulo", "camino", "pausa", "camara", "partido", "telon", "frenar" };
+    static readonly int[] SinLluvia = { 50, 63, 69, 70, 82, 84 };
+    void RevisarLluvia(Pedido p, DatosPartido pd)   // con lluvia y el estadio del local: que ese estadio tenga luz de lluvia
+    {
+        if (p.Datos.Uno("clima") != "lluvia" || p.Datos.Uno("estadio") != "") return;
+        var r = P.Json("/api/escena?equipos=1"); if (Mod.Num(r, "ok") == 0) return;
+        foreach (var x in ((System.Collections.IEnumerable)r["equipos"]).Cast<object>().Select(x => ((System.Collections.IEnumerable)x).Cast<object>().Select(y => (int)Mod.Num(y)).ToArray()))
+            if (x.Length > 1 && x[0] == pd.Local && Array.IndexOf(SinLluvia, x[1]) >= 0) throw new Aviso("El estadio del equipo " + pd.Local + " (" + x[1] + ") no tiene luz de lluvia: el juego puede quedarse cargando. Pedi otro clima, o otro estadio por numero.");
+    }
     public Ini Escena(string nombre) { return Escena(new Ini(En("escenas", nombre)), nombre); }
     public Ini Escena(Ini e, string nombre)
     {
@@ -914,28 +1039,30 @@ class Juego
         if (pd != null)
         {
             if (p.Datos.Varios("flujo").Any()) throw new Aviso("Una escena con \"partido = ...\" no lleva \"flujo = ...\": el Estudio pone solo los dos cambios que hacen falta.");
-            foreach (var f in FlujoPartido) p.Agregar("flujo", f);
+            RevisarEstadio(p); Func<string, string[], int> cual = (k, o) => Array.IndexOf(o, p.Datos.Uno(k));   // -1 = no se pidio
+            int.TryParse(p.Datos.Uno("estadio"), out pd.Estadio); pd.Hora = cual("hora", new[] { "dia", "noche" }); pd.Clima = cual("clima", new[] { "sol", "lluvia", "nieve" }); pd.Estacion = cual("estacion", new[] { "verano", "invierno" });
             if (camino == "") camino = "partido_directo";
             // sin luz de lluvia armada: el juego puede quedarse cargando (aviso del hilo de decompilacion, 31/12)
-            int est; if (p.Datos.Uno("clima") == "lluvia" && int.TryParse(p.Datos.Uno("estadio"), out est) && Array.IndexOf(new[] { 50, 63, 69, 70, 82, 84 }, est) >= 0) throw new Aviso("El estadio " + est + " no tiene luz de lluvia: el juego puede quedarse cargando. Pedi otro clima u otro estadio.");
+            int est; if (p.Datos.Uno("clima") == "lluvia" && int.TryParse(p.Datos.Uno("estadio"), out est) && Array.IndexOf(SinLluvia, est) >= 0) throw new Aviso("El estadio " + est + " no tiene luz de lluvia: el juego puede quedarse cargando. Pedi otro clima u otro estadio.");
         }
         if (p.Datos.Varios("flujo").Any() && camino == "") throw new Aviso("Una escena con cambio de flujo necesita su camino (camino = ...): sin el no se cuando sacar el cambio.");
         string frenar = e.Uno("frenar").Trim().ToLowerInvariant(); if (frenar != "" && pd == null) throw new Aviso("\"frenar = ...\" va en una escena con \"partido = ...\": es la carga de ese partido la que se frena.");
         if (frenar != "" && Frenos.All(x => x[0] != frenar)) throw new Aviso("frenar tiene que ser: " + string.Join(", ", Frenos.Select(x => x[0]))); bool quedoFrenada = false; frenarPedido = false;
-        bool telon = tl == "" ? p.Datos.Varios("flujo").Any() : tl == "si";   // por defecto, siempre que el juego pasa por pantallas que no hace falta ver
+        bool telon = tl == "" ? pd != null || p.Datos.Varios("flujo").Any() : tl == "si";   // por defecto, siempre que el juego pasa por pantallas que no hace falta ver
         try
         {
             if (pd != null)
             {
                 // el juego tiene que estar abierto ANTES de cambiarle el flujo: primero el mod queda esperando y recien despues se cambian las pantallas
                 // (con las pantallas cambiadas y sin el mod esperando, la pantalla previa al partido se abriria sin equipos y el juego se cierra)
-                Abrir();
+                saltos = null; Abrir();
                 if (!P.Hay("/api/escena")) throw new Aviso("La DLL instalada todavia no trae el partido directo (falta la DLL nueva).");
-                var q = P.Pantalla(); if (q.Escena != "menu_o_editar") throw new Aviso("Ya hay " + (q.Escena == "repeticion" ? "una repeticion abierta" : "un partido cargado") + ": sali al titulo del juego y pedi la escena de nuevo.");
+                var q = P.Pantalla(); if (q.Escena != "menu_o_editar") throw new Aviso("Ya hay " + (q.Escena == "repeticion" ? "una repeticion abierta" : "un partido cargado") + ": primero sali al menu principal (orden \"salir\") y pedi la escena de nuevo.");
+                RevisarLluvia(p, pd);
                 EmpezarCarga(); telonBase = "Cargando el partido"; if (telon) Telon(telonBase);
                 if (frenar != "") { Obra.Decir("  " + Frenar(frenar, 600)); frenarPedido = true; }
                 else { var fe = P.Etapas(); string est = fe == null ? "" : Convert.ToString(fe["estado"]); if (est == "esperando" || est == "paso") { frenarPedido = true; Obra.Decir("  (hay un freno de carga pedido: la escena termina cuando la carga quede frenada)"); } }
-                ArmarPartido(pd); Cargar(p, true);
+                ArmarPartido(pd); foreach (var f in pd.Directo ? FlujoPartido.Concat(FlujoDirecto) : FlujoPartido) p.Agregar("flujo", f); Cargar(p, true);
             }
             else
             {
@@ -955,7 +1082,7 @@ class Juego
             }
             else if (hayJuego) { EsperarCarga(); Obra.Dormir(300); var h = MirarCarga(); string r = h == null ? "" : ResumenCarga(h); if (r != "") Obra.Decir(r); }
         }
-        finally { Obra.Limpiar(() => { bool sacado = false; if (frenarPedido && !quedoFrenada) { try { SoltarCarga(); } catch (Aviso) { } catch (WebException) { } catch (IOException) { } } frenarPedido = false; try { SoltarFlujo(); sacado = true; } finally { try { DesarmarPartido(sacado); } finally { TelonFuera(); } } }); }
+        finally { Obra.Limpiar(() => { bool sacado = false; if (frenarPedido && !quedoFrenada) { try { SoltarCarga(); } catch (Aviso) { } catch (WebException) { } catch (IOException) { } } frenarPedido = false; try { try { EsperarDesvio(); } catch (WebException) { } catch (IOException) { } SoltarFlujo(); sacado = true; } finally { try { DesarmarPartido(sacado); } finally { TelonFuera(); } } }); }
         if (!p.Vacio) ContarCargado(p);
         if (p.PideEscena && !quedoFrenada && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
         return e;

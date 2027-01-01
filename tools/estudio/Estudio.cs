@@ -19,7 +19,9 @@ static class Programa
   revisar                        que esta instalado y que falta, pieza por pieza (programa, Sider, mod, juego)
   escena NOMBRE                  abre el juego si hace falta, le pide lo de escenas\NOMBRE.txt y lo lleva solo hasta ahi
   partido LOCAL VISITA [clave=valor ...]   un partido a eleccion sin pasar por los menus (equipos por numero). Se le puede sumar
-                                 estadio=9 hora=dia clima=sol estacion=verano juega=local|visita|nadie
+                                 estadio=61 hora=dia clima=sol estacion=verano juega=local|visita|nadie minutos=5
+                                 (sin estadio = el del equipo local; sin juega = vos con el local)
+  salir                          sale del partido abierto al menu principal
   equipos                        los numeros de los equipos que tiene cargados el juego
   juego [seguir]                 que esta haciendo el juego: etapa de carga, listas de carga, estadio, ms de placa por etapa del render y la
                                  ultima carga paso a paso. Con ""seguir"" lo va contando hasta Ctrl+C
@@ -83,11 +85,12 @@ static class Programa
                 foreach (var x in a.Skip(3))
                 {
                     int i = x.IndexOf('='); if (i < 1) throw new Aviso("Va clave=valor: " + x); string k = x.Substring(0, i).ToLowerInvariant();
-                    if (k == "juega" || k == "importancia") pd += " " + x.ToLowerInvariant(); else e.Agregar(k, x.Substring(i + 1));
+                    if (k == "juega" || k == "importancia" || k == "minutos") pd += " " + x.ToLowerInvariant(); else e.Agregar(k, x.Substring(i + 1));
                 }
                 e.Agregar("partido", pd); e.Agregar("titulo", "Partido " + uno + " contra " + a[2]);
                 j.Escena(e, "partido"); Console.WriteLine(Estado(j)); break;
             }
+            case "salir": j.Salir(); break;
             case "equipos": Console.WriteLine(j.Equipos()); break;
             case "frenar":
             {
@@ -413,11 +416,12 @@ class Ventana : Form
         Func<string, int, int, Button> chico = (t, x, w) => { var b = new Button { Text = t, Left = x, Top = y, Width = w, Height = 28 }; der.Controls.Add(b); return b; };
         titulo("Partido directo (sin pasar por los menus)");
         campo("Local", 8, 108, pdLocal); campo("Visita", 116, 108, pdVisita); campo("Estadio", 224, 106, pdEstadio); y += 28;
-        lista(pdHora, new[] { ComoVenga, "dia", "noche" }); lista(pdClima, new[] { ComoVenga, "sol", "lluvia", "nieve" }); lista(pdEstacion, new[] { ComoVenga, "verano", "invierno" }); lista(pdJuega, new[] { "nadie", "local", "visita" });
+        lista(pdHora, new[] { ComoVenga, "dia", "noche" }); lista(pdClima, new[] { ComoVenga, "sol", "lluvia", "nieve" }); lista(pdEstacion, new[] { ComoVenga, "verano", "invierno" }); lista(pdJuega, new[] { "local", "visita", "nadie" });
         campo("Hora", 8, 162, pdHora); campo("Clima", 170, 160, pdClima); y += 28; campo("Epoca", 8, 162, pdEstacion); campo("Juega", 170, 160, pdJuega); y += 28;
-        var arrancar = chico("Arrancar partido", 8, 118); var listar = chico("Equipos", 130, 70); etapasBtn = chico("Etapas y estadio", 204, 126); y += 34;
+        var arrancar = chico("Arrancar partido", 8, 104); var irse = chico("Salir", 116, 50); var listar = chico("Equipos", 170, 60); etapasBtn = chico("Etapas y estadio", 234, 96); y += 34;
         ayuda.SetToolTip(etapasBtn, "Frenar la carga por etapas, ver el estadio solo, y prender o apagar sus partes");
-        etapasBtn.Click += (s, e) => { var v = new VentanaEtapas(j); ultimaEtapas = v; v.Show(this); }; botones.Add(arrancar); botones.Add(listar);
+        etapasBtn.Click += (s, e) => { var v = new VentanaEtapas(j); ultimaEtapas = v; v.Show(this); }; botones.Add(arrancar); botones.Add(irse); botones.Add(listar);
+        irse.Click += (s, e) => Hacer(() => j.Salir()); ayuda.SetToolTip(irse, "Pausa el partido y vuelve al menu principal"); ayuda.SetToolTip(pdEstadio, "Vacio = el del equipo local");
         arrancar.Click += (s, e) =>
         {   // lo elegido se lee aca (hilo de la ventana); se revisa y se trabaja en el hilo del trabajo, que es el que sabe contar los errores
             string l = pdLocal.Text.Trim(), v = pdVisita.Text.Trim(), es = pdEstadio.Text.Trim(), h = (string)pdHora.SelectedItem, c = (string)pdClima.SelectedItem, ep = (string)pdEstacion.SelectedItem, jg = (string)pdJuega.SelectedItem;

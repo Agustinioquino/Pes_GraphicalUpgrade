@@ -15,7 +15,7 @@ class AvisoTiempo : Aviso { public AvisoTiempo(string m) : base(m) { } }   // no
 class Pantalla
 {
     public List<KeyValuePair<uint, string>> Rastro = new List<KeyValuePair<uint, string>>();
-    public string Nodo = "", Escena = "", Campos = ""; public int Paso, Modo, Anotados; public uint Seq; public double Hace, QuietaHace; public bool Online, Gancho, Listo, Adelante;
+    public string Nodo = "", Escena = "", Campos = ""; public int Paso, Modo, Anotados; public uint Seq; public double Hace, QuietaHace; public bool Online, Gancho, Listo, Adelante, Nueva;   // Nueva: la DLL lee bien el nombre y el paso (01/01)
     public bool Quieta { get { return Paso == 6; } }   // el juego termino de poner esta pantalla
     public bool Firme { get { return Quieta && Hace >= 0.8 && QuietaHace >= 0.8; } }   // y lleva un rato asi, con el mismo nombre: recien ahi se aprieta
     public bool SinLeer { get { return Gancho && Seq == 0; } }   // el gancho esta puesto pero el juego todavia no informo ninguna pantalla (pasa dentro del partido y de la repeticion)
@@ -49,6 +49,12 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
 
     public bool Vive() { try { Pedir("/api/ping", null, 1500); return true; } catch (WebException) { return false; } catch (IOException) { return false; } }
 
+    // la DLL de la tanda 1 sigue diciendo "partido" en los menus despues del primer partido (nadie borraba el ultimo tick): la pantalla manda
+    public static string Lugar(Dictionary<string, object> d)
+    {
+        string n = Convert.ToString(d["nodo"]), e = Convert.ToString(d["escena"]);
+        return e == "partido" && (n.StartsWith("TopMenu/", StringComparison.Ordinal) || n.StartsWith("Intro/", StringComparison.Ordinal) || n.StartsWith("Exhibition/ExhibiFlow", StringComparison.Ordinal)) ? "menu_o_editar" : e;
+    }
     public Pantalla Pantalla()
     {
         Dictionary<string, object> d;
@@ -64,8 +70,8 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
         var rastro = new List<KeyValuePair<uint, string>>(); object ra;
         if (d.TryGetValue("rastro", out ra) && ra is System.Collections.IEnumerable) foreach (var x in ((System.Collections.IEnumerable)ra).Cast<object>())
         { var par = (x as System.Collections.IEnumerable) == null || x is string ? null : ((System.Collections.IEnumerable)x).Cast<object>().ToArray(); if (par != null && par.Length == 2) rastro.Add(new KeyValuePair<uint, string>((uint)Num(par[0]), Convert.ToString(par[1]))); }
-        return new Pantalla { Nodo = Convert.ToString(d["nodo"]), Escena = Convert.ToString(d["escena"]), Paso = (int)Num(d, "paso"), Modo = (int)Num(d, "modo"), Seq = (uint)Num(d, "seq"), Hace = Num(d, "hace"),
-            QuietaHace = d.ContainsKey("quieta_hace") ? Num(d, "quieta_hace") : Num(d, "hace"), Campos = campos, Online = Num(d, "online") != 0, Gancho = Num(d, "gancho") != 0, Listo = Num(d, "listo") != 0, Adelante = Num(d, "adelante") != 0, Anotados = (int)Num(d, "anotados"), Rastro = rastro };
+        return new Pantalla { Nodo = Convert.ToString(d["nodo"]), Escena = Lugar(d), Paso = (int)Num(d, "paso"), Modo = (int)Num(d, "modo"), Seq = (uint)Num(d, "seq"), Hace = Num(d, "hace"),
+            QuietaHace = d.ContainsKey("quieta_hace") ? Num(d, "quieta_hace") : Num(d, "hace"), Campos = campos, Online = Num(d, "online") != 0, Gancho = Num(d, "gancho") != 0, Listo = Num(d, "listo") != 0, Adelante = Num(d, "adelante") != 0, Anotados = (int)Num(d, "anotados"), Nueva = d.ContainsKey("paso_crudo"), Rastro = rastro };
     }
 
     // los numeros del cuadro (clave=valor). "error_shader" puede venir varias veces: se juntan

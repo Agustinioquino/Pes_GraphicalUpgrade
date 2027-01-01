@@ -1,13 +1,14 @@
-; PARTIDO DIRECTO: del titulo del juego a un partido amistoso a eleccion, sin elegir nada a mano y sin ver los menus.
-; Necesita la DLL del mod con el partido directo ("EstudioCmd revisar" lo dice) y el juego en el TITULO (recien abierto).
+; PARTIDO DIRECTO: del titulo del juego (o del menu principal) a un partido amistoso a eleccion, sin elegir nada a mano y sin ver los menus.
+; Necesita la DLL del mod con el partido directo ("EstudioCmd revisar" lo dice).
 titulo = Partido directo de dia
 
 ; los equipos van por numero ("EstudioCmd equipos" lista los que tiene cargados el juego). Si uno no existe, el mod usa otro y avisa.
-; Despues se puede poner: juega=nadie (la maquina de los dos lados, lo normal para probar), juega=local o juega=visita
-partido = 108 52 juega=nadie
+; juega = local (vos con el local, lo normal), visita, o nadie (la maquina de los dos lados; la pausa y las camaras andan igual con la DLL nueva)
+; minutos = 1 a 60 (cuanto dura el partido; sin eso, lo que el juego tenga elegido)
+partido = 108 52 juega=local
 
-; estadio, hora, clima y estacion los pone Sider, igual que en las demas escenas
-estadio = 9
+; sin "estadio" va el del equipo local (lo elige el juego, o Stadium Server si tiene uno para ese equipo). Para forzar otro: estadio = NUMERO,
+; solo uno con modelo en esta instalacion (la lista esta en estadios.txt)
 hora = dia
 clima = sol
 estacion = verano
