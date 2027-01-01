@@ -71,7 +71,7 @@ struct Foto {   // lo leido en un cuadro
     float gpuTotal = -1.0f; std::vector<Gpu> gpu;
 };
 static std::mutex s_mx; static Foto s_f; static std::vector<std::pair<int, std::string>> s_hist; static double s_t0 = 0.0;
-static TLista s_tl[kNListas]; static bool s_cargando = false; static double s_mov = -1e9, s_ult = -1e9; static unsigned s_cuadro = 0;
+static TLista s_tl[kNListas]; static bool s_cargando = false; static double s_mov = -1e9; static std::atomic<bool> s_hueco{true}; static unsigned s_cuadro = 0;
 static std::atomic<double> s_ask{-1e9}; static int s_serie = 0;   // s_serie: numero de la carga a la que pertenece la historia (s_mx)
 
 // hilo de render: una lectura por cuadro, solo mientras alguien pregunta
@@ -126,7 +126,7 @@ static void Anotar(double t, const std::string& s) { if (s_hist.size() >= 240) s
 void EstudioJuegoPresent() {
     const double t = Now(); if (t - s_ask.load(std::memory_order_relaxed) > 5.0) return;
     if (!EstudioExeOk()) return;
-    const bool hueco = t - s_ult > 5.0; s_ult = t;   // nadie miraba: la foto guardada es vieja, no se compara contra ella (s_ult y s_cuadro: solo este hilo)
+    const bool hueco = s_hueco.exchange(false);   // nadie miraba: la foto guardada es vieja, no se compara contra ella (un tiron largo del dibujo NO cuenta)
     const bool conListas = hueco || (s_cuadro++ & 3) == 0;   // las listas, un cuadro de cada cuatro: son miles de nodos
     Foto f; LeerTodo(&f, conListas);
     std::lock_guard<std::mutex> lk(s_mx); char b[160];
@@ -159,7 +159,8 @@ void EstudioJuegoPresent() {
 std::string EstudioJuegoEstado() {
     const double antes = s_ask.exchange(Now());
     if (!EstudioExeOk()) return "{\"ok\":0,\"error\":\"este exe no es el 1.07.02 que se leyo\"}";
-    if (Now() - antes > 5.0) Sleep(60);   // venia sin mirar: deja pasar un cuadro para no contestar con una foto vieja
+    if (!Seguir()) return "{\"ok\":0,\"error\":\"fallaron varias lecturas de la memoria del juego: se dejo de leer hasta reabrirlo\"}";
+    if (Now() - antes > 5.0) { s_hueco = true; Sleep(60); }   // venia sin mirar: deja pasar un cuadro para no contestar con una foto vieja
     Foto f; std::vector<std::pair<int, std::string>> h; TLista tl[kNListas]; int serie = 0;   // se copia con el candado y se escribe sin el: el cuadro no espera
     { std::lock_guard<std::mutex> lk(s_mx); f = s_f; h = s_hist; for (int i = 0; i < kNListas; i++) tl[i] = s_tl[i]; serie = s_serie; }
     char b[400]; std::string o;

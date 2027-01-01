@@ -12,13 +12,16 @@
 // COMO (leido en el exe 1.07.02, decompilado/hallazgos/20270101_estudio_etapas_carga_estadio.cpp.md):
 // - FUN_141fde040(L, ctx) es UN paso de la maquina de carga del partido: se llama una vez por cuadro (solo desde FUN_141fc70d0), lee la etapa en
 //   u8 L+0x28 y el sub-paso en u8 L+0x29 y corre esa etapa. Frenar = no llamarla mientras la etapa sea la pedida: para el juego es una etapa
-//   que todavia no termino, que es como el mismo espera cada carga. Lo demas del cuadro (pantalla de carga, listas, dibujo) sigue corriendo.
+//   que todavia no termino, que es como el mismo espera cada carga. Lo demas del cuadro (pantalla de carga, listas, dibujo) sigue corriendo;
+//   la cinematica de ENTRADA no, porque avanza desde la etapa 14: por eso no se frena en 14.5 o mas (quedaria congelada) y el estadio solo se
+//   consigue con E = 100: la entrada corre, con el estadio a la vista, y los jugadores no se crean.
 //   Fuera de linea no hay corte por tiempo (FUN_141fdda30 solo cuenta en los tipos de modo 0xd..0x1d).
 // - Los jugadores los crea match::Match::vf1 (paso int +8: 6..0x1b): el gancho que ya tiene la banca (banca.cpp, que en ese mismo lugar ya frena
 //   la carga para sentar a los suplentes) pregunta aca antes de seguir.
 // - Partes: las funciones del juego que mandan "objeto, visible" a la cola de dibujo (las mismas de Stadium_Mostrar, FUN_141eb5e40). Se llaman en el
-//   hilo del juego, desde el reloj que ya usa la banca (hk_ModeUpd), solo con el estadio a la vista, y se repiten una vez por segundo porque el
-//   juego vuelve a mostrar todo al cerrar algunos menus.
+//   hilo del juego, desde el reloj que ya usa la banca (hk_ModeUpd), solo con el estadio a la vista, y se repiten diez veces por segundo porque
+//   el juego las vuelve a mostrar en los cortes de camara. Al devolverlas se mandan a la vista: si el corte de ese momento tenia escondida alguna
+//   (personal, banderines, carteles), se ve hasta el corte siguiente.
 // GUARDIAS: el gancho de FUN_141fde040 solo esta puesto mientras hay un pedido; nunca en modos online; con tope de tiempo (120 s frenado si no se
 // pide otra cosa, 600 como mucho) despues del cual la carga sigue sola; las partes apagadas vuelven solas al vencer, y se olvidan si cambia el estadio.
 #include "core.h"
@@ -32,6 +35,7 @@
 namespace fx {
 
 bool EstudioExeOk(); int EstudioModo();   // estudio.cpp
+bool BancaCargaOk();                      // banca.cpp: los ganchos de la carga (reloj del partido y match::Match::vf1) estan puestos
 
 static const uintptr_t kPasoCarga = 0x141fde040ull, kListener = 0x1436fe6a0ull, kEstadio = 0x143802d78ull;
 // mov [rsp+8],rbx; mov [rsp+10h],rbp; mov [rsp+18h],rsi; push rdi; push r12; push r13; push r14; push r15; sub rsp,20h; mov rdi,rdx; mov rbx,rcx
@@ -57,7 +61,7 @@ enum { kNada = 0, kEsperando, kFrenado, kVencido, kPasoAPaso };
 static const char* const kEstado[] = { "nada", "esperando", "frenado", "vencido", "paso" };
 static const int kJugadores = 100;
 static std::mutex s_mx;   // todo lo de abajo; los atomicos son el camino rapido
-static int s_est = kNada, s_etapa = 0, s_sub = -1, s_libre = -1, s_dondeE = -1, s_dondeS = -1; static bool s_pasoAPaso = false, s_enPausa = false;
+static int s_est = kNada, s_etapa = 0, s_sub = -1, s_libre = -1, s_dondeE = -1, s_dondeS = -1; static bool s_pasoAPaso = false, s_enPausa = false, s_visto = false;   // s_visto: desde el pedido ya se vio una carga en marcha
 static double s_hasta = 0.0, s_seg = 120.0; static std::string s_motivo;
 static std::atomic<bool> s_pide{false}, s_hkMade{false}, s_hkOn{false}, s_hkBad{false};
 static bool s_oculta[16] = {}; static char* s_estadio = nullptr; static double s_partesHasta = 0.0, s_repite = 0.0; static unsigned s_mostrar = 0;   // s_mostrar: bits por volver a mostrar
@@ -74,11 +78,12 @@ static bool Frenar(int e, int sb) {
     if (EstudioOnline() || EstudioModo() < 0) { std::lock_guard<std::mutex> lk(s_mx); Soltar(kNada, "modo online o desconocido: no se frena nada"); return false; }
     std::lock_guard<std::mutex> lk(s_mx); const double t = Now();
     if (!s_pide.load(std::memory_order_relaxed)) return false;
+    if (e >= 1 && e <= 15) s_visto = true;
     bool freno;
     if (e == kJugadores) freno = !s_pasoAPaso && s_etapa == kJugadores;
-    else if (e < 1 || e > 15) {   // jugando o sin carga
-        if (e == 16 && !s_pasoAPaso && s_etapa) Soltar(kNada, "la carga termino sin pasar por esa etapa");
-        else if (e == 16 && s_pasoAPaso) Soltar(kNada, "la carga termino");
+    else if (e < 1 || e > 15) {   // jugando, saliendo (0x11 o mas) o sin carga. Un pedido hecho durante un partido espera a la carga que venga
+        if (s_enPausa && e != 16) Soltar(kNada, "el juego salio de la carga frenada");
+        else if (e == 16 && s_visto) Soltar(kNada, s_pasoAPaso ? "la carga termino" : "la carga termino sin pasar por esa etapa");
         return false;
     }
     else if (s_pasoAPaso) { freno = e != s_libre; if (!freno) s_enPausa = false; }
@@ -107,24 +112,28 @@ static bool Ver(const Parte& x, char* S, bool ver) {   // hilo del juego
     if (!Leer(S + x.off, &o, 8) || !o || !Leer((const void*)x.fn, b, sizeof b) || memcmp(b, kParteSig, sizeof b) != 0) return false;
     __try { ((PFN_Ver)x.fn)(o, ver ? 1 : 0); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// que hay que mandar en este cuadro (bits de kParte). null = nada
+static char* Partes(double t, unsigned* si, unsigned* no) {
+    std::lock_guard<std::mutex> lk(s_mx);
+    char* S = nullptr; unsigned char vis = 0;
+    if (!Leer((const void*)kEstadio, &S, 8) || S != s_estadio || !S) { for (bool& o : s_oculta) o = false; s_mostrar = 0; s_estadio = nullptr; s_hayPartes = false; return nullptr; }   // otro estadio: nace con todo a la vista
+    if (EstudioOnline() || t > s_partesHasta) for (int i = 0; i < kNPartes; i++) if (s_oculta[i]) { s_oculta[i] = false; s_mostrar |= 1u << i; }
+    if (!Leer(S + 0x2a8, &vis, 1) || !vis) return nullptr;   // el juego lo tiene escondido: se espera
+    const bool toca = t >= s_repite; if (toca) s_repite = t + 0.1;   // el juego las vuelve a mostrar en los cortes de camara
+    bool queda = false; *si = s_mostrar; s_mostrar = 0;
+    for (int i = 0; i < kNPartes; i++) if (s_oculta[i]) { queda = true; if (toca) *no |= 1u << i; }
+    if (!queda) s_hayPartes = false;
+    return S;
+}
 // banca.cpp (hk_ModeUpd, hilo del juego, una vez por cuadro en la carga, el partido, las cinematicas y las repeticiones)
 void EstudioEtapasTick() {
     const double t = Now(); s_reloj.store(t, std::memory_order_relaxed);
     if (!s_hayPartes.load(std::memory_order_relaxed)) return;
-    std::lock_guard<std::mutex> lk(s_mx);
-    char* S = nullptr; unsigned char vis = 0;
-    if (!Leer((const void*)kEstadio, &S, 8) || S != s_estadio || !S) { for (bool& o : s_oculta) o = false; s_mostrar = 0; s_estadio = nullptr; s_hayPartes = false; return; }   // otro estadio: nace con todo a la vista
-    if (EstudioOnline() || t > s_partesHasta) for (int i = 0; i < kNPartes; i++) if (s_oculta[i]) { s_oculta[i] = false; s_mostrar |= 1u << i; }
-    if (!Leer(S + 0x2a8, &vis, 1) || !vis) return;   // el juego lo tiene escondido: se espera
-    const bool toca = t >= s_repite; if (toca) s_repite = t + 1.0;
-    bool queda = false;
-    for (int i = 0; i < kNPartes; i++) {
-        if (s_mostrar & (1u << i)) { Ver(kParte[i], S, true); s_mostrar &= ~(1u << i); }
-        else if (s_oculta[i]) { queda = true; if (toca) Ver(kParte[i], S, false); }
-    }
-    if (!queda) s_hayPartes = false;
+    // se decide con el candado y se llama al juego SIN el: esas funciones piden lugar en la cola de dibujo, y si esperaran al hilo de render
+    // mientras el espera el candado, se colgarian los dos
+    unsigned si = 0, no = 0; char* S = Partes(t, &si, &no);
+    for (int i = 0; S && i < kNPartes; i++) { if (si & (1u << i)) Ver(kParte[i], S, true); if (no & (1u << i)) Ver(kParte[i], S, false); }
 }
-
 // hilo de render: el gancho se crea una vez y se PONE / SACA segun haya pedido (como el de la escena directa)
 void EstudioEtapasPresent() {
     const bool want = s_pide.load(std::memory_order_relaxed);
@@ -154,11 +163,13 @@ static std::string Puede() {
 std::string EstudioEtapasFrenar(int etapa, int sub, bool pasoAPaso, double seg) {
     std::string e = Puede(); if (!e.empty()) return e;
     if (!pasoAPaso && !(etapa >= 4 && etapa <= 15) && etapa != kJugadores) return "la etapa va de 4 a 15 (100 = antes de los jugadores)";
+    if (!pasoAPaso && etapa == 14 && sub >= 5) return "ahi la cinematica de entrada queda congelada: para el estadio solo, frenar antes de los jugadores (100)";
+    if (etapa == kJugadores && !BancaCargaOk()) return "el gancho de la banca no esta puesto: no se puede frenar antes de los jugadores";
     if (s_hkBad.load()) return "no se pudo poner el gancho de las etapas (ver PES21FX.log)";
     { std::lock_guard<std::mutex> lk(s_mx);
-      s_seg = std::clamp(seg, 5.0, 600.0); s_pasoAPaso = pasoAPaso; s_etapa = pasoAPaso ? 0 : etapa; s_sub = sub; s_libre = -1; s_enPausa = false;
+      s_seg = std::clamp(seg, 5.0, 600.0); s_pasoAPaso = pasoAPaso; s_etapa = pasoAPaso ? 0 : etapa; s_sub = sub; s_libre = -1; s_enPausa = false; s_visto = false;
       s_hasta = Now() + 600.0; s_est = pasoAPaso ? kPasoAPaso : kEsperando; s_motivo.clear(); s_pide = true; }
-    for (int i = 0; i < 50 && !s_hkOn.load() && !s_hkBad.load(); i++) Sleep(10);
+    for (int i = 0; i < 300 && !s_hkOn.load() && !s_hkBad.load(); i++) Sleep(10);
     if (!s_hkOn.load()) { std::lock_guard<std::mutex> lk(s_mx); Soltar(kNada, "el juego no esta dibujando o no se pudo poner el gancho"); return s_motivo; }
     return "";
 }

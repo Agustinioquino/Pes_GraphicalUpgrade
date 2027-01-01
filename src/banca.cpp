@@ -2094,6 +2094,8 @@ void Install() {
 }
 } // namespace
 
+bool BancaCargaOk() { return s_okLoad; }   // (01/01) estudio_etapas.cpp: sin estos ganchos no se puede frenar antes de los jugadores
+
 // (21/11 3icxbh) para el laboratorio de animaciones (motorlab.cpp): asientos del banco de un lado (mundo: x, y, z, giro en grados, como
 // fd+8..0x14), los mismos que usan los suplentes reales (BuildSpots con la altura y el adelante / atras de la fila 517)
 int BancaLabSpots(int side, int want, float (*out)[4], int max, char* why, size_t wn) {
