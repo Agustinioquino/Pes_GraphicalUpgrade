@@ -149,7 +149,7 @@ static class Flujo
     }
 }
 
-class Paso { public string Nodo, Hasta = ""; public bool Opcional, Fin; public int HastaVeces = 4; public List<KeyValuePair<string, int>> Botones = new List<KeyValuePair<string, int>>(); }
+class Paso { public string Nodo, Hasta = ""; public bool Opcional, Fin; public int HastaVeces = 4, HastaEspera; public List<KeyValuePair<string, int>> Botones = new List<KeyValuePair<string, int>>(); }
 class Camino   // la lista ORDENADA de pantallas por las que pasa el juego y que se aprieta en cada una
 {
     public readonly List<Paso> Pasos = new List<Paso>(); public readonly HashSet<string> Lentas = new HashSet<string>();
@@ -167,18 +167,21 @@ class Camino   // la lista ORDENADA de pantallas por las que pasa el juego y que
             if (que == "ESPERAR") { if (p.Length > 2) throw new Aviso(donde + "ESPERAR no lleva nada mas"); Lentas.Add(nodo); continue; }
             // cuarta columna: "hasta=repeticion" = una pantalla con pasos que el juego no informa (una lista de archivos, un cartel): se aprieta
             // y se mira si ya aparecio la repeticion; si no, se aprieta otra vez (hasta "veces=N", 4 si no se dice)
-            string hasta = ""; int veces = 4;
+            // (01/01) "hasta=partido" = lo mismo esperando un partido cargado; "espera=S" = cuantos segundos se espera la escena despues del
+            // ultimo boton (si no se dice, espera_escena de estudio.ini). Las pantallas puestas como ESPERAR pueden pasar mientras tanto
+            string hasta = ""; int veces = 4, espera = 0;
             if (p.Length > 3) foreach (var x in p[3].ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (x == "hasta=repeticion") hasta = "repeticion";
+                if (x == "hasta=repeticion" || x == "hasta=partido") hasta = x.Substring(6);
                 else if (x.StartsWith("veces=", StringComparison.Ordinal) && int.TryParse(x.Substring(6), out veces) && veces >= 1 && veces <= 12) { }
-                else throw new Aviso(donde + "en la cuarta columna va \"hasta=repeticion\" y, si hace falta, \"veces=N\" (1 a 12)");
+                else if (x.StartsWith("espera=", StringComparison.Ordinal) && int.TryParse(x.Substring(7), out espera) && espera >= 5 && espera <= 600) { }
+                else throw new Aviso(donde + "en la cuarta columna va \"hasta=repeticion\" o \"hasta=partido\" y, si hace falta, \"veces=N\" (1 a 12) y \"espera=S\" (5 a 600 segundos)");
             }
             if (p.Length > 4) throw new Aviso(donde + "sobran columnas");
-            if (p.Length > 3 && hasta == "") throw new Aviso(donde + "\"veces\" solo va junto con \"hasta=repeticion\"");
+            if (p.Length > 3 && hasta == "") throw new Aviso(donde + "\"veces\" y \"espera\" solo van junto con \"hasta=repeticion\" o \"hasta=partido\"");
             if (hasta != "" && (p.Length < 3 || p[2] == "")) ms = 6000;
             var u = Pasos.Count > 0 ? Pasos[Pasos.Count - 1] : null;
-            if (u == null || u.Nodo != nodo || u.Opcional != opc || que == "FIN" || hasta != "" || u.Hasta != "") Pasos.Add(u = new Paso { Nodo = nodo, Opcional = opc, Hasta = hasta, HastaVeces = veces });
+            if (u == null || u.Nodo != nodo || u.Opcional != opc || que == "FIN" || hasta != "" || u.Hasta != "") Pasos.Add(u = new Paso { Nodo = nodo, Opcional = opc, Hasta = hasta, HastaVeces = veces, HastaEspera = espera });
             if (que == "FIN") { if (hasta != "") throw new Aviso(donde + "FIN no lleva \"hasta\""); u.Fin = true; continue; }
             foreach (var b in p[1].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) { Juego.Boton(b); u.Botones.Add(new KeyValuePair<string, int>(b, ms)); }
         }
@@ -246,6 +249,10 @@ class Juego
             long serie = Serie(); var extra = Flujo.Armar(Dir, p.Datos.Varios("flujo"), serie);   // si el cambio de flujo no se puede armar, salta aca y no se escribe nada
             Escribir(r, p.Texto(Hora() + 90, serie, extra)); latidoT = DateTime.UtcNow;
             conFlujo = extra.Count > 0 ? p : null; flujoDestinos = new HashSet<string>(p.Datos.Varios("flujo").Select(Flujo.Destino));
+            // con varios cambios en cadena el cambio se saca recien en el ULTIMO destino (uno que no es a su vez una pantalla cambiada): si se
+            // sacara en uno del medio, esa pantalla leeria su archivo de fabrica y el juego iria a un menu
+            var fuentes = new HashSet<string>(p.Datos.Varios("flujo").Select(Flujo.Nodo)); flujoDestinos.ExceptWith(fuentes);
+            seqCarga = -1; try { if (P.Vive() && P.Hay("/api/pantalla")) seqCarga = P.Pantalla().Seq; } catch (WebException) { } catch (Aviso) { }
             anotadoAntes = new List<string>(); flujoJuego = extra.Where(x => x.StartsWith("archivo", StringComparison.Ordinal)).Select(x => { int a = x.IndexOf('=') + 1; return x.Substring(a, x.IndexOf('>') - a).Trim(); }).ToList();
         }
         Thread.Sleep(1200);   // Estudio.lua lo relee una vez por segundo
@@ -255,7 +262,7 @@ class Juego
     // El cambio de flujo se saca apenas el juego paso por ahi (o si el camino se corta): si quedara puesto, al salir de la escena el juego
     // volveria a entrar solo. Lo demas del pedido sigue, con otro numero de serie para que Sider no recuerde el archivo cambiado.
     int esperaEscena = 60;
-    Pedido conFlujo; HashSet<string> flujoDestinos = new HashSet<string>();
+    Pedido conFlujo; HashSet<string> flujoDestinos = new HashSet<string>(); long seqCarga = -1;   // seqCarga: la pantalla que habia al pedir (-1 = el juego estaba cerrado)
     List<string> anotadoAntes = new List<string>(), flujoJuego = new List<string>();   // lo que Sider anoto antes de sacar el cambio de flujo (el pedido nuevo lo taparia)
     public bool FlujoPuesto { get { return conFlujo != null; } }
     public void SoltarFlujo()
@@ -354,7 +361,7 @@ class Juego
             }
             else p(false, "", "no encuentro sider.ini en " + sider);
         }
-        foreach (var a in Cfg.Varios("abrir")) p(File.Exists(a), "para abrir el juego: " + a, "estudio.ini, abrir: no existe " + a);
+        foreach (var a in Cfg.Varios("abrir")) p(EsSteam(a) || File.Exists(a), "para abrir el juego: " + a, a.Contains("://") ? "estudio.ini, abrir: solo se aceptan direcciones steam://rungameid/NUMERO, no " + a : "estudio.ini, abrir: no existe " + a);
         if (!Cfg.Varios("abrir").Any()) o.Add("aviso  estudio.ini no dice como abrir el juego (abrir = ...): el Estudio espera a que este abierto");
         {
             string fl = Path.Combine(Dir, "flujo"); bool lista = File.Exists(Path.Combine(fl, "nodos.txt")); int orig = Directory.Exists(Path.Combine(fl, "originales")) ? Directory.GetFiles(Path.Combine(fl, "originales"), "*.json", SearchOption.AllDirectories).Length : 0;
@@ -369,6 +376,7 @@ class Juego
             var q = P.Pantalla();
             p(q.Gancho, "nombre de la pantalla: " + q, "el mod no pudo engancharse al juego para leer la pantalla (otro exe, o motor = 0 en el ini)");
             p(P.Hay("/api/tiempo"), "control del tiempo de la repeticion (avanzar y retroceder exacto)", "la DLL instalada no trae el control del tiempo: las pruebas de avanzar / retroceder se saltean");
+            o.Add(P.Hay("/api/escena") && P.Hay("/api/telon") ? "bien   partido directo sin menus y pantalla de carga" : "aviso  la DLL instalada no trae el partido directo ni la pantalla de carga (van en la DLL siguiente): las escenas con \"partido =\" no andan; lo demas si");
             if (q.Online) o.Add("aviso  el juego esta en un modo online: el Estudio no toca nada");
             else if (q.Modo < 0) o.Add("aviso  el mod no puede leer en que modo esta el juego: no puede saber si es un modo online. No se carga nada por Sider; no usar las listas en modos online");
         }
@@ -386,6 +394,7 @@ class Juego
 
     // ---------------------------------------------------------------- abrir y cuidar
     bool Corre() { return Process.GetProcessesByName(proceso).Length > 0; }
+    static bool EsSteam(string a) { return Regex.IsMatch(a, @"^steam://rungameid/[0-9]{1,10}$"); }
     // una marca de "esta vez que se abrio el juego" (la hora en que arranco su proceso); "" si no se puede saber
     public string Sesion()
     {
@@ -401,8 +410,15 @@ class Juego
             var q = Cfg.Varios("abrir").ToList(); if (q.Count == 0) throw new Aviso("El juego esta cerrado y estudio.ini no dice como abrirlo (abrir = ...).");
             foreach (var a in q)
             {
+                // (01/01) "abrir = steam://rungameid/1259970" abre el juego por Steam. Un programa que ya esta abierto (Sider) no se abre dos veces
+                if (EsSteam(a)) { Obra.Decir("Abriendo el juego por Steam"); Process.Start(new ProcessStartInfo(a) { UseShellExecute = true }); Obra.Dormir(2500); continue; }
                 if (!File.Exists(a)) throw new Aviso("No encuentro " + a + " (estudio.ini, abrir)");
-                Obra.Decir("Abriendo " + Path.GetFileName(a)); Process.Start(new ProcessStartInfo(a) { WorkingDirectory = Path.GetDirectoryName(a), UseShellExecute = true }); Obra.Dormir(2500);
+                string nom = Path.GetFileNameWithoutExtension(a);
+                if (Process.GetProcessesByName(nom).Length > 0) { Obra.Decir(Path.GetFileName(a) + " ya esta abierto"); continue; }
+                Obra.Decir("Abriendo " + Path.GetFileName(a)); Process.Start(new ProcessStartInfo(a) { WorkingDirectory = Path.GetDirectoryName(a), UseShellExecute = true });
+                // Sider tiene que estar andando ANTES de que nazca el juego: se espera a que su proceso exista (hasta 20 s) y un poco mas
+                for (int i = 0; i < 40 && Process.GetProcessesByName(nom).Length == 0; i++) Obra.Dormir(500);
+                Obra.Dormir(2500);
             }
         }
         var tope = DateTime.UtcNow.AddMinutes(4); bool visto = false;
@@ -472,7 +488,7 @@ class Juego
     public void Ir(string nombre)
     {
         var c = new Camino(En("caminos", nombre)); int hecho = -1; string antes = null; var tope = DateTime.UtcNow.AddMinutes(10);
-        Func<Pantalla> mirar = () => { Latido(); return P.Pantalla(); };   // el pedido se renueva tambien mientras se espera una carga larga
+        Func<Pantalla> mirar = () => { Latido(); var x = P.Pantalla(); Vigilar(x); return x; };   // el pedido se renueva tambien mientras se espera una carga larga
         for (;;)
         {
             Obra.Dormir(100); var p = mirar();
@@ -480,7 +496,6 @@ class Juego
             if (p.Online) throw new Aviso("El juego esta en un modo online: no toco nada.");
             if (DateTime.UtcNow > tope) Trabado(p, "pasaron 10 minutos");
             if (p.Nodo != antes) { Obra.Decir("  pantalla: " + (p.Nodo == "" ? "(ninguna todavia)" : p.Nodo)); antes = p.Nodo; }
-            if (flujoDestinos.Contains(p.Nodo)) SoltarFlujo();   // el juego ya tomo el desvio
             if (!p.Firme) continue;
             if (hecho < 0 && c.Repetida(p.Nodo)) Trabado(p, "esta pantalla aparece mas de una vez en el camino y no se desde cual seguir (lleva el juego al principio del camino)");
             int k = c.Toca(p.Nodo, hecho);
@@ -492,31 +507,37 @@ class Juego
                 // (la espera del renglon es cuanto se espera la escena despues de cada boton antes de apretar otra vez)
                 // Nunca se aprieta si la pantalla cambio de nombre, si no esta puesta, o si la escena ya aparecio. Despues del ultimo boton
                 // permitido NO se aprieta mas: solo se espera (espera_escena, 60 s) por si la repeticion tarda en cargar.
-                int veces = 0; bool otra = false; Func<Pantalla, bool> esta = x => x.Escena == paso.Hasta;
+                // (01/01) Si la pantalla pasa a una de las puestas como ESPERAR (el juego esta cargando el partido) no se aprieta nada mas: se espera.
+                int veces = 0, apretadas = 0; bool otra = false, paseo = false; Func<Pantalla, bool> esta = x => x.Escena == paso.Hasta;
+                Action<Pantalla> ver = q =>
+                {
+                    if (q.Seq == p.Seq || esta(q)) { p = q; return; }
+                    if (c.Lentas.Contains(q.Nodo)) { p = q; paseo = true; } else otra = true;
+                };
                 while (!otra && !esta(p))
                 {
-                    if (veces >= paso.HastaVeces)
+                    if (veces >= paso.HastaVeces || paseo)
                     {
-                        for (var fin = DateTime.UtcNow.AddSeconds(esperaEscena); DateTime.UtcNow < fin && !esta(p); ) { Obra.Dormir(200); p = mirar(); }
-                        if (!esta(p)) Trabado(p, "aprete " + string.Join(" ", paso.Botones.Select(x => x.Key)) + " " + veces + " veces y no aparecio la " + paso.Hasta);
+                        for (var fin = DateTime.UtcNow.AddSeconds(paso.HastaEspera > 0 ? paso.HastaEspera : esperaEscena); DateTime.UtcNow < fin && !esta(p); ) { Obra.Dormir(200); p = mirar(); }
+                        if (!esta(p)) Trabado(p, "aprete " + string.Join(" ", paso.Botones.Select(x => x.Key)) + " " + apretadas + (apretadas == 1 ? " vez" : " veces") + " y no aparecio " + (paso.Hasta == "partido" ? "el partido" : "la " + paso.Hasta));
                         break;
                     }
                     foreach (var b in paso.Botones)
                     {
                         // antes de CADA boton: la misma pantalla, puesta y quieta hace un rato, y la escena todavia sin aparecer
-                        for (int i = 0; i < 100 && !otra && !esta(p) && !(p.Quieta && p.QuietaHace >= 0.8); i++) { Obra.Dormir(100); var q = mirar(); if (q.Seq != p.Seq && !esta(q)) otra = true; else p = q; }
-                        if (otra || esta(p)) break;
+                        for (int i = 0; i < 100 && !otra && !paseo && !esta(p) && !(p.Quieta && p.QuietaHace >= 0.8); i++) { Obra.Dormir(100); ver(mirar()); }
+                        if (otra || paseo || esta(p)) break;
                         if (!p.Quieta) Trabado(p, "la pantalla no termina de ponerse");
-                        if (!Apretar(b.Key, p.Seq)) { var q = mirar(); if (esta(q)) p = q; else otra = true; break; }
-                        for (var fin = DateTime.UtcNow.AddMilliseconds(Math.Max(b.Value, 300)); DateTime.UtcNow < fin && !otra && !esta(p); )
-                        { Obra.Dormir(100); var q = mirar(); if (q.Seq != p.Seq && !esta(q)) otra = true; else p = q; }
-                        if (otra || esta(p)) break;
+                        if (!Apretar(b.Key, p.Seq)) { var q = mirar(); if (esta(q)) p = q; else if (c.Lentas.Contains(q.Nodo)) { p = q; paseo = true; } else otra = true; break; }
+                        apretadas++;
+                        for (var fin = DateTime.UtcNow.AddMilliseconds(Math.Max(b.Value, 300)); DateTime.UtcNow < fin && !otra && !paseo && !esta(p); ) { Obra.Dormir(100); ver(mirar()); }
+                        if (otra || paseo || esta(p)) break;
                     }
                     veces++;
                 }
                 if (esta(p))
                 {
-                    Obra.Decir("  " + paso.Hasta + " abierta" + (veces == 0 ? " (ya estaba)" : " (" + veces + (veces == 1 ? " vez)" : " veces)"))); hecho = k;
+                    Obra.Decir("  " + (paso.Hasta == "partido" ? "partido cargado" : paso.Hasta + " abierta") + (apretadas == 0 ? " (ya estaba)" : " (" + apretadas + (apretadas == 1 ? " boton)" : " botones)"))); hecho = k;
                     // si lo que sigue es el final, ya esta: aunque al abrirse la escena el juego le haya cambiado el nombre a la pantalla
                     if (k + 1 < c.Pasos.Count && c.Pasos[k + 1].Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
                 }
@@ -543,6 +564,7 @@ class Juego
     }
     void Trabado(Pantalla p, string motivo)
     {
+        if (telonTexto != null) { TelonFuera(); Thread.Sleep(600); }   // la foto de como quedo tiene que mostrar el juego, no la pantalla de carga
         string f = Path.Combine(Dir, "trabado.jpg"); try { File.WriteAllBytes(f, P.Foto("trabado")); } catch (Exception) { f = "(no pude sacarla)"; }
         throw new Aviso("Pare en la pantalla \"" + p.Nodo + "\": " + motivo + ". Foto de como quedo: " + f);
     }
@@ -567,21 +589,122 @@ class Juego
         new Camino(f); return f;   // se relee: si no se entiende, que salte ahora
     }
 
-    // ---------------------------------------------------------------- una escena completa
-    public Ini Escena(string nombre)
+    // ---------------------------------------------------------------- mientras se llega: sacar el cambio de flujo a tiempo, telon, partido directo
+    DateTime vigT;
+    void Vigilar(Pantalla x)
     {
-        var e = new Ini(En("escenas", nombre));
-        var raras = e.Todo.Select(x => x.Key).Where(k => Array.IndexOf(Pedido.Claves, k) < 0 && Array.IndexOf(new[] { "titulo", "camino", "pausa", "camara" }, k) < 0).Distinct().ToList();
-        if (raras.Count > 0) throw new Aviso("En la escena " + nombre + " no se que es: " + string.Join(", ", raras) + ". Se puede poner: titulo, camino, pausa, camara, " + string.Join(", ", Pedido.Claves));
+        // el cambio de flujo se saca apenas el juego paso por el ultimo desvio, aunque esa pantalla haya durado un cuadro (el rastro del mod la trae)
+        if (conFlujo != null && (flujoDestinos.Contains(x.Nodo) || x.Rastro.Any(r => r.Key > seqCarga && flujoDestinos.Contains(r.Value)))) SoltarFlujo();
+        if ((DateTime.UtcNow - vigT).TotalMilliseconds < 500) return; vigT = DateTime.UtcNow;
+        if (partido != null && !partidoPuesto) VigilarPartido();
+        if (telonTexto != null && (DateTime.UtcNow - telonT).TotalSeconds > 8) Telon(telonTexto);   // el telon vence solo: se renueva mientras se trabaja
+    }
+
+    // TELON: la pantalla de carga del Estudio encima del juego (la dibuja el mod). Vence sola; aca se renueva y se saca al terminar
+    string telonTexto; DateTime telonT;
+    public bool Telon(string texto)
+    {
+        try { if (!P.Hay("/api/telon")) return false; P.Pedir("/api/telon?on=1&seg=40&texto=" + Uri.EscapeDataString(texto), ""); telonTexto = texto; telonT = DateTime.UtcNow; return true; }
+        catch (WebException) { return false; }
+    }
+    public void TelonFuera()
+    {
+        bool habia = telonTexto != null; telonTexto = null;
+        try { if (P.Vive() && (habia || P.Hay("/api/telon"))) P.Pedir("/api/telon?on=0", ""); } catch (WebException) { }
+    }
+
+    // PARTIDO DIRECTO: el mod escribe modo, mandos y equipos cuando el juego llega (src/estudio_escena.cpp); Sider entrega dos pantallas cambiadas
+    public class DatosPartido
+    {
+        public int Local, Visita, Lado, Importancia = -1;
+        public static DatosPartido Leer(string v)
+        {
+            var d = new DatosPartido(); var p = v.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            const string forma = "Un partido se pide asi: partido = LOCAL VISITA [juega=local|visita|nadie] [importancia=0..4]   (los equipos van por numero; \"EstudioCmd equipos\" los lista)";
+            if (p.Length < 2 || !int.TryParse(p[0], out d.Local) || !int.TryParse(p[1], out d.Visita) || d.Local < 1 || d.Visita < 1 || d.Local > 262143 || d.Visita > 262143) throw new Aviso(forma);
+            foreach (var x in p.Skip(2).Select(x => x.ToLowerInvariant()))
+            {
+                if (x == "juega=local") d.Lado = 1; else if (x == "juega=visita") d.Lado = 2; else if (x == "juega=nadie") d.Lado = 0;
+                else if (x.StartsWith("importancia=", StringComparison.Ordinal) && int.TryParse(x.Substring(12), out d.Importancia) && d.Importancia >= 0 && d.Importancia <= 4) { }
+                else throw new Aviso(forma + "  (no entiendo: " + x + ")");
+            }
+            return d;
+        }
+        public string Pedido(int seg) { return "/api/escena?local=" + Local + "&visita=" + Visita + "&mando=0&lado=" + Lado + "&importancia=" + Importancia + "&seg=" + seg; }
+    }
+    public static readonly string[] FlujoPartido = { "TopMenu/TopMenu.proceed+00_proceed_fade+return > Exhibition/ExhibiFlowInit", "Exhibition/ExhibiFlowInit.proceed > Exhibition/ExhibiChangeCompeDesignKind" };
+    DatosPartido partido; bool partidoPuesto;
+    void ArmarPartido(DatosPartido d)
+    {
+        var r = P.Json(d.Pedido(240), ""); if (Mod.Num(r, "ok") == 0) throw new Aviso("El mod no acepto el partido: " + Convert.ToString(r["error"]));
+        partido = d; partidoPuesto = false; Obra.Decir("  el mod espera al juego para ponerle los equipos " + d.Local + " y " + d.Visita + (d.Lado == 0 ? " (juega la maquina de los dos lados)" : d.Lado == 1 ? " (vos con el local)" : " (vos con la visita)"));
+    }
+    void VigilarPartido()
+    {
+        var r = P.Json("/api/escena"); string est = Convert.ToString(r["estado"]), motivo = Convert.ToString(r["motivo"]);
+        if (est == "puesto")
+        {
+            var h = (Dictionary<string, object>)r["puesto"]; partidoPuesto = true;
+            Obra.Decir("  el mod puso el partido: local " + (int)Mod.Num(h, "local") + ", visita " + (int)Mod.Num(h, "visita") + (motivo == "" ? "" : "   OJO: " + motivo));
+            SoltarFlujo();   // el juego ya paso las dos pantallas cambiadas
+        }
+        else if (est == "armado") { if (Mod.Num(r, "quedan") < 150) P.Json(partido.Pedido(240), ""); }   // vale mas que el pedido a Sider (90 s): nunca queda el flujo cambiado sin el mod esperando
+        else { partido = null; throw new Aviso("El mod solto el partido antes de ponerlo (" + est + (motivo == "" ? "" : ": " + motivo) + ")."); }
+    }
+    void DesarmarPartido()
+    {
+        if (partido == null) return; bool puesto = partidoPuesto; partido = null; partidoPuesto = false;
+        try { if (!puesto && P.Vive()) P.Pedir("/api/escena?soltar=1", ""); } catch (WebException) { }
+    }
+    public string Equipos()
+    {
+        if (!P.Hay("/api/escena")) throw new Aviso("La DLL instalada todavia no trae el partido directo (falta la DLL nueva).");
+        var r = P.Json("/api/escena?equipos=1"); if (Mod.Num(r, "ok") == 0) throw new Aviso("El juego todavia no cargo los equipos (" + Convert.ToString(r["error"]) + "). Proba desde el titulo o el menu principal.");
+        var l = ((System.Collections.IEnumerable)r["equipos"]).Cast<object>().Select(x => ((System.Collections.IEnumerable)x).Cast<object>().Select(y => (int)Mod.Num(y)).ToArray()).ToList();
+        return l.Count + " equipos (numero / estadio propio):\r\n" + string.Join("  ", l.Select(x => x[0] + "/" + x[1]));
+    }
+
+    // ---------------------------------------------------------------- una escena completa
+    static readonly string[] ClavesEscena = { "titulo", "camino", "pausa", "camara", "partido", "telon" };
+    public Ini Escena(string nombre) { return Escena(new Ini(En("escenas", nombre)), nombre); }
+    public Ini Escena(Ini e, string nombre)
+    {
+        var raras = e.Todo.Select(x => x.Key).Where(k => Array.IndexOf(Pedido.Claves, k) < 0 && Array.IndexOf(ClavesEscena, k) < 0).Distinct().ToList();
+        if (raras.Count > 0) throw new Aviso("En la escena " + nombre + " no se que es: " + string.Join(", ", raras) + ". Se puede poner: " + string.Join(", ", ClavesEscena) + ", " + string.Join(", ", Pedido.Claves));
         var p = Pedido.De(e); Obra.Decir("Escena: " + e.Uno("titulo", nombre));
-        if (p.Datos.Varios("flujo").Any() && e.Uno("camino") == "") throw new Aviso("Una escena con cambio de flujo necesita su camino (camino = ...): sin el no se cuando sacar el cambio.");
+        string camino = e.Uno("camino"), tl = e.Uno("telon").ToLowerInvariant(); if (tl != "" && tl != "si" && tl != "no") throw new Aviso("telon tiene que ser: si o no");
+        var pd = e.Uno("partido") == "" ? null : DatosPartido.Leer(e.Uno("partido"));
+        if (pd != null)
+        {
+            if (p.Datos.Varios("flujo").Any()) throw new Aviso("Una escena con \"partido = ...\" no lleva \"flujo = ...\": el Estudio pone solo los dos cambios que hacen falta.");
+            foreach (var f in FlujoPartido) p.Agregar("flujo", f);
+            if (camino == "") camino = "partido_directo";
+            // sin luz de lluvia armada: el juego puede quedarse cargando (aviso del hilo de decompilacion, 31/12)
+            int est; if (p.Datos.Uno("clima") == "lluvia" && int.TryParse(p.Datos.Uno("estadio"), out est) && Array.IndexOf(new[] { 50, 63, 69, 70, 82, 84 }, est) >= 0) throw new Aviso("El estadio " + est + " no tiene luz de lluvia: el juego puede quedarse cargando. Pedi otro clima u otro estadio.");
+        }
+        if (p.Datos.Varios("flujo").Any() && camino == "") throw new Aviso("Una escena con cambio de flujo necesita su camino (camino = ...): sin el no se cuando sacar el cambio.");
+        bool telon = tl == "" ? p.Datos.Varios("flujo").Any() : tl == "si";   // por defecto, siempre que el juego pasa por pantallas que no hace falta ver
         try
         {
-            if (!p.Vacio) Cargar(p, true);
-            Abrir();
-            if (e.Uno("camino") != "") Ir(e.Uno("camino"));
+            if (pd != null)
+            {
+                // el juego tiene que estar abierto ANTES de cambiarle el flujo: primero el mod queda esperando y recien despues se cambian las pantallas
+                // (con las pantallas cambiadas y sin el mod esperando, la pantalla previa al partido se abriria sin equipos y el juego se cierra)
+                Abrir();
+                if (!P.Hay("/api/escena")) throw new Aviso("La DLL instalada todavia no trae el partido directo (falta la DLL nueva).");
+                var q = P.Pantalla(); if (q.Escena != "menu_o_editar") throw new Aviso("Ya hay " + (q.Escena == "repeticion" ? "una repeticion abierta" : "un partido cargado") + ": sali al titulo del juego y pedi la escena de nuevo.");
+                if (telon) Telon("Cargando el partido");
+                ArmarPartido(pd); Cargar(p, true);
+            }
+            else
+            {
+                if (!p.Vacio) Cargar(p, true);
+                Abrir();
+                if (telon) Telon("Cargando la escena");
+            }
+            if (camino != "") Ir(camino);
         }
-        finally { Obra.Limpiar(SoltarFlujo); }
+        finally { Obra.Limpiar(() => { try { SoltarFlujo(); } finally { DesarmarPartido(); TelonFuera(); } }); }
         if (!p.Vacio) ContarCargado(p);
         if (p.PideEscena && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
         return e;

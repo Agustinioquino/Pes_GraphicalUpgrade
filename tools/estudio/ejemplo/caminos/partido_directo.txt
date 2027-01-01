@@ -1,0 +1,28 @@
+; SIN CALIBRAR: escrito leyendo el programa y el codigo del juego, todavia no visto en el juego (01/01).
+; Va con las escenas que tienen "partido = LOCAL VISITA" (no hace falta nombrarlo en la escena: es el camino por defecto).
+; Del titulo a un partido amistoso SIN pasar por los menus: Sider entrega dos pantallas cambiadas y el mod pone los equipos.
+; La unica pantalla del juego que queda es la previa al partido ("Saque inicial"), tapada por la pantalla de carga del Estudio.
+Intro/MenuTitle | A
+
+; cargas del arranque y pantallas de paso: el juego las pasa solo, no se aprieta nada
+Intro/ProcSystemDataLoad | ESPERAR
+Intro/SystemSetting/ProcLangInGame | ESPERAR
+Intro/ProcInstall | ESPERAR
+Intro/DataPackApply/ProcStart | ESPERAR
+Intro/DataPackApply/ProcEditDataLoad | ESPERAR
+Intro/DataPackApply/ProcVersionCheck | ESPERAR
+Intro/DataPackApply/ProcEnd | ESPERAR
+Intro/IntroLoginFlow | ESPERAR
+Intro/IntroEnd | ESPERAR
+TopMenu/TopMenu | ESPERAR
+Exhibition/ExhibiFlowInit | ESPERAR
+Exhibition/ExhibiChangeCompeDesignKind | ESPERAR
+
+; la pantalla previa al partido: un solo A sobre "Saque inicial" (es el renglon en el que abre). Despues NO aprieta mas:
+; espera el partido hasta 240 segundos mientras el juego pasa por las pantallas de carga de abajo.
+Exhibition/ExhibiMatchMenu | A | 8000 | hasta=partido veces=1 espera=240
+MatchMenuSub/MatchMenuEnd | ESPERAR
+Exhibition/ExhibiMatchInit | ESPERAR
+Match/MatchSetup | ESPERAR
+Match/MatchIdle | ESPERAR
+Exhibition/ExhibiMatchMenu | FIN
