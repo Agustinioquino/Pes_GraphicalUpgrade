@@ -14,10 +14,12 @@ class AvisoTiempo : Aviso { public AvisoTiempo(string m) : base(m) { } }   // no
 
 class Pantalla
 {
-    public string Nodo = "", Escena = "", Campos = ""; public int Paso, Modo, Anotados; public uint Seq; public double Hace, QuietaHace; public bool Online, Gancho, Listo, Adelante;
+    public List<KeyValuePair<uint, string>> Rastro = new List<KeyValuePair<uint, string>>();
+    public string Nodo = "", Escena = "", Campos = ""; public int Paso, Modo, Anotados; public uint Seq; public double Hace, QuietaHace; public bool Online, Gancho, Listo, Adelante, Nueva;   // Nueva: la DLL lee bien el nombre y el paso (01/01)
     public bool Quieta { get { return Paso == 6; } }   // el juego termino de poner esta pantalla
     public bool Firme { get { return Quieta && Hace >= 0.8 && QuietaHace >= 0.8; } }   // y lleva un rato asi, con el mismo nombre: recien ahi se aprieta
-    public override string ToString() { return (Nodo == "" ? "(sin nombre)" : Nodo) + (Quieta ? "" : " (cargando)") + ", " + Escena; }
+    public bool SinLeer { get { return Gancho && Seq == 0; } }   // el gancho esta puesto pero el juego todavia no informo ninguna pantalla (pasa dentro del partido y de la repeticion)
+    public override string ToString() { return (SinLeer ? "(el juego no informa la pantalla aca)" : (Nodo == "" ? "(sin nombre)" : Nodo) + (Quieta ? "" : " (cargando)")) + ", " + Escena; }
 }
 
 class Mod   // el panel del mod: http://127.0.0.1:21021
@@ -47,6 +49,13 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
 
     public bool Vive() { try { Pedir("/api/ping", null, 1500); return true; } catch (WebException) { return false; } catch (IOException) { return false; } }
 
+    // la DLL de la tanda 1 sigue diciendo "partido" en los menus despues del primer partido (nadie borraba el ultimo tick): la pantalla manda
+    public static string Placa(Dictionary<string, string> d) { return Num(d, "vram_tope_mb") > 0 ? Txt(d, "vram_mb") + " de " + Txt(d, "vram_tope_mb") + " MB" : "memoria sin medir (el medidor del mod, fila 375, esta apagado)"; }
+    public static string Lugar(Dictionary<string, object> d)
+    {
+        string n = Convert.ToString(d["nodo"]), e = Convert.ToString(d["escena"]);
+        return e == "partido" && (n.StartsWith("TopMenu/", StringComparison.Ordinal) || n.StartsWith("Intro/", StringComparison.Ordinal) || n.StartsWith("Exhibition/ExhibiFlow", StringComparison.Ordinal)) ? "menu_o_editar" : e;
+    }
     public Pantalla Pantalla()
     {
         Dictionary<string, object> d;
@@ -58,8 +67,12 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
             throw;
         }
         object c; string campos = d.TryGetValue("campos", out c) && c is System.Collections.IEnumerable ? string.Join(" | ", ((System.Collections.IEnumerable)c).Cast<object>().Select(x => Convert.ToString(x))) : "";
-        return new Pantalla { Nodo = Convert.ToString(d["nodo"]), Escena = Convert.ToString(d["escena"]), Paso = (int)Num(d, "paso"), Modo = (int)Num(d, "modo"), Seq = (uint)Num(d, "seq"), Hace = Num(d, "hace"),
-            QuietaHace = d.ContainsKey("quieta_hace") ? Num(d, "quieta_hace") : Num(d, "hace"), Campos = campos, Online = Num(d, "online") != 0, Gancho = Num(d, "gancho") != 0, Listo = Num(d, "listo") != 0, Adelante = Num(d, "adelante") != 0, Anotados = (int)Num(d, "anotados") };
+        // (01/01) las ultimas pantallas por las que paso el juego, [seq, nombre]: las pantallas de paso duran un cuadro y mirando de a ratos no se ven
+        var rastro = new List<KeyValuePair<uint, string>>(); object ra;
+        if (d.TryGetValue("rastro", out ra) && ra is System.Collections.IEnumerable) foreach (var x in ((System.Collections.IEnumerable)ra).Cast<object>())
+        { var par = (x as System.Collections.IEnumerable) == null || x is string ? null : ((System.Collections.IEnumerable)x).Cast<object>().ToArray(); if (par != null && par.Length == 2) rastro.Add(new KeyValuePair<uint, string>((uint)Num(par[0]), Convert.ToString(par[1]))); }
+        return new Pantalla { Nodo = Convert.ToString(d["nodo"]), Escena = Lugar(d), Paso = (int)Num(d, "paso"), Modo = (int)Num(d, "modo"), Seq = (uint)Num(d, "seq"), Hace = Num(d, "hace"),
+            QuietaHace = d.ContainsKey("quieta_hace") ? Num(d, "quieta_hace") : Num(d, "hace"), Campos = campos, Online = Num(d, "online") != 0, Gancho = Num(d, "gancho") != 0, Listo = Num(d, "listo") != 0, Adelante = Num(d, "adelante") != 0, Anotados = (int)Num(d, "anotados"), Nueva = d.ContainsKey("paso_crudo"), Rastro = rastro };
     }
 
     // los numeros del cuadro (clave=valor). "error_shader" puede venir varias veces: se juntan
@@ -166,12 +179,72 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
         if (b.Length == 0) return;
         var r = Json("/api/set", b.ToString()); if (Num(r, "bad") != 0) throw new Aviso("El mod no acepto " + (int)Num(r, "bad") + " de los valores pedidos (fila que no existe?).");
     }
+    // Un texto del mod (inventario, pasadas, costo por shader). Los errores que el mod cuenta en el cuerpo (409, 500, 503) salen como aviso
+    public string TextoMod(string ruta, string que, int tope = 8000)
+    {
+        Func<byte[], string> leer = b => { try { return Encoding.GetEncoding(1252).GetString(b); } catch (Exception) { return Encoding.GetEncoding(28591).GetString(b); } };
+        try { return leer(Pedir(ruta, null, tope)); }
+        catch (WebException e)
+        {
+            var r = e.Response as HttpWebResponse; if (r == null) throw;
+            if (r.StatusCode == HttpStatusCode.NotFound) throw new Aviso("El mod instalado en el juego no trae " + que + " (falta una DLL mas nueva).");
+            string cuerpo = ""; try { using (var s = new StreamReader(r.GetResponseStream(), Encoding.GetEncoding(28591))) cuerpo = s.ReadToEnd().Trim(); } catch (Exception) { }
+            throw new Aviso("El mod no pudo dar " + que + (cuerpo == "" ? "" : ": " + cuerpo) + ".");
+        }
+    }
+    public string CarpetaMod() { if (carpetaMod == null) carpetaMod = Convert.ToString(Json("/api/ping")["dir"]); return carpetaMod; }
+    // que esta haciendo el juego (src/estudio_juego.cpp, solo lectura). null = la DLL instalada todavia no lo trae
+    public Dictionary<string, object> JuegoAhora()
+    {
+        try { return Json("/api/juego"); }
+        catch (WebException e) { var r = e.Response as HttpWebResponse; if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; throw; }
+    }
+    // frenar la carga por etapas y partes del estadio (src/estudio_etapas.cpp). null = la DLL instalada no lo trae
+    public Dictionary<string, object> Etapas(string pedido = null)
+    {
+        try { var d = Json("/api/etapas" + (pedido == null ? "" : "?" + pedido), pedido == null ? null : ""); if (pedido != null && Num(d, "ok") == 0) throw new Aviso("El mod no lo hizo: " + Convert.ToString(d["error"]) + "."); return d; }
+        catch (WebException e) { var r = e.Response as HttpWebResponse; if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; throw; }
+    }
+    // El menu del mod tal cual lo muestra Insert: tarjetas con su interruptor y sus perillas (fila, componente, rango u opciones).
+    // Las perillas que no son filas (valores de tela, "ext") no se traen: esas solo se mueven desde el menu Insert.
+    public List<Tarjeta> Menu()
+    {
+        var o = new List<Tarjeta>();
+        foreach (Dictionary<string, object> g in (System.Collections.IList)Json("/api/menu")["groups"])
+        {
+            var t = (System.Collections.IList)g["t"];
+            var k = new Tarjeta { Titulo = Convert.ToString(g["title"]), Seccion = Convert.ToString(g["section"]), Ayuda = Convert.ToString(g["desc"]), N = (int)Num(t[0]), C = (int)Num(t[1]) };
+            if (k.C < 0 || k.C > 3) k.N = -1;
+            foreach (Dictionary<string, object> x in (System.Collections.IList)g["sliders"])
+            {
+                var q = new Perilla { N = (int)Num(x["i"]), C = (int)Num(x["c"]), Etiqueta = Convert.ToString(x["label"]), Lo = Num(x["lo"]), Hi = Num(x["hi"]), Ayuda = Convert.ToString(x["help"]) };
+                if (x.ContainsKey("ext") || q.N < 0 || q.C < 0 || q.C > 3) continue;
+                if (x.ContainsKey("options"))
+                {
+                    q.Opciones = ((System.Collections.IList)x["options"]).Cast<object>().Select(Convert.ToString).ToArray(); q.Valores = ((System.Collections.IList)x["optVals"]).Cast<object>().Select(y => (float)Num(y)).ToArray();
+                    if (q.Opciones.Length == 0 || q.Opciones.Length != q.Valores.Length) q.Opciones = null;
+                }
+                if (q.Opciones == null && !(q.Hi > q.Lo)) continue;   // sin rango no hay perilla que mover
+                k.Perillas.Add(q);
+            }
+            o.Add(k);
+        }
+        return o;
+    }
     public Dictionary<int, float> Valores()   // lo que esta puesto ahora: fila * 4 + componente
     {
         var o = new Dictionary<int, float>(); var v = (System.Collections.IList)Json("/api/params")["live"];
         for (int i = 0; i < v.Count; i++) { var f = (System.Collections.IList)v[i]; for (int c = 0; c < 4; c++) o[i * 4 + c] = (float)Num(f[c]); }
         return o;
     }
+}
+
+class Perilla { public int N, C; public string Etiqueta, Ayuda; public double Lo, Hi; public string[] Opciones; public float[] Valores; }
+class Tarjeta   // una tarjeta del menu del mod: su interruptor (N < 0 = no tiene) y sus perillas
+{
+    public string Titulo, Seccion, Ayuda; public int N, C; public readonly List<Perilla> Perillas = new List<Perilla>();
+    public override string ToString() { return (Seccion == "" ? "" : Seccion + " > ") + Titulo; }
+    public bool Dice(string t) { return t == "" || ToString().IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0 || Perillas.Any(x => x.Etiqueta.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0); }
 }
 
 struct Fila   // un valor del mod: "x640=0.5"

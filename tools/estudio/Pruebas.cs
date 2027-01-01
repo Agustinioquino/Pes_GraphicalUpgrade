@@ -124,6 +124,103 @@ class Foto : IDisposable   // una foto del juego, con sus numeros
     }
 }
 
+// ---------------------------------------------------------------- DIFERENCIA VISIBLE
+// Cuanto se nota un cambio entre dos fotos, pensado como lo ve un ojo y no numero por numero: el color se pasa a Lab, se suaviza (el ojo
+// resuelve menos el color que el brillo), se mide la distancia de color y se le da mas peso donde aparecen o desaparecen bordes.
+// Es una version SIMPLIFICADA de la idea de FLIP (NVIDIA): no es FLIP. Da un mapa de 0 (igual) a 1 (muy distinto) por pixel.
+static class Vista
+{
+    static readonly float[] lin = Enumerable.Range(0, 256).Select(i => { double c = i / 255.0; return (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4)); }).ToArray();
+    static readonly float[] raiz = Enumerable.Range(0, 4097).Select(i => { double t = i / 4096.0; return (float)(t > 0.008856 ? Math.Pow(t, 1.0 / 3) : 7.787 * t + 16.0 / 116); }).ToArray();
+    static float F(float t) { return raiz[t <= 0 ? 0 : t >= 1 ? 4096 : (int)(t * 4096 + 0.5f)]; }
+    static float[][] Lab(Foto f)
+    {
+        int n = f.W * f.H; var L = new float[n]; var A = new float[n]; var B = new float[n];
+        for (int y = 0; y < f.H; y++)
+        {
+            int i = y * f.Paso, o = y * f.W;
+            for (int x = 0; x < f.W; x++, i += 3, o++)
+            {
+                float b = lin[f.Px[i]], g = lin[f.Px[i + 1]], r = lin[f.Px[i + 2]];
+                float fx = F((0.4124f * r + 0.3576f * g + 0.1805f * b) / 0.9505f), fy = F(0.2126f * r + 0.7152f * g + 0.0722f * b), fz = F((0.0193f * r + 0.1192f * g + 0.9505f * b) / 1.089f);
+                L[o] = 116 * fy - 16; A[o] = 500 * (fx - fy); B[o] = 200 * (fy - fz);
+            }
+        }
+        return new[] { L, A, B };
+    }
+    static void Suavizar(float[] a, int w, int h, double sigma)
+    {
+        int r = (int)Math.Ceiling(sigma * 2.5); var k = new float[2 * r + 1]; float s = 0;
+        for (int i = -r; i <= r; i++) s += k[i + r] = (float)Math.Exp(-i * i / (2 * sigma * sigma));
+        for (int i = 0; i < k.Length; i++) k[i] /= s;
+        var t = new float[a.Length];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { float v = 0; for (int i = -r; i <= r; i++) { int xx = x + i; if (xx < 0) xx = 0; else if (xx >= w) xx = w - 1; v += a[y * w + xx] * k[i + r]; } t[y * w + x] = v; }
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { float v = 0; for (int i = -r; i <= r; i++) { int yy = y + i; if (yy < 0) yy = 0; else if (yy >= h) yy = h - 1; v += t[yy * w + x] * k[i + r]; } a[y * w + x] = v; }
+    }
+    static float[] Bordes(float[] L, int w, int h)
+    {
+        var e = new float[w * h];
+        for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++)
+        {
+            int i = y * w + x; float gx = L[i + 1] - L[i - 1] + 0.5f * (L[i + 1 - w] - L[i - 1 - w] + L[i + 1 + w] - L[i - 1 + w]), gy = L[i + w] - L[i - w] + 0.5f * (L[i + w - 1] - L[i - w - 1] + L[i + w + 1] - L[i - w + 1]);
+            e[i] = (float)Math.Sqrt(gx * gx + gy * gy);
+        }
+        return e;
+    }
+    public static float[] Mapa(Foto a, Foto b)
+    {
+        if (a.W != b.W || a.H != b.H) throw new Aviso("Las fotos no tienen el mismo tamano (" + a.W + "x" + a.H + " y " + b.W + "x" + b.H + ").");
+        int w = a.W, h = a.H; var la = Lab(a); var lb = Lab(b);
+        foreach (var q in new[] { la, lb }) { Suavizar(q[0], w, h, 1.0); Suavizar(q[1], w, h, 2.5); Suavizar(q[2], w, h, 2.5); }
+        var ea = Bordes(la[0], w, h); var eb = Bordes(lb[0], w, h); var m = new float[w * h];
+        for (int i = 0; i < m.Length; i++)
+        {
+            float dl = Math.Abs(la[0][i] - lb[0][i]), da = la[1][i] - lb[1][i], db = la[2][i] - lb[2][i];
+            float c = Math.Min(1f, (dl + (float)Math.Sqrt(da * da + db * db)) / 40f), f = Math.Min(1f, Math.Abs(ea[i] - eb[i]) / 30f);
+            m[i] = c <= 0 ? 0 : (float)Math.Pow(c, 1 - 0.5 * f);
+        }
+        return m;
+    }
+    public const int B = 32;   // lado del cuadradito con que se mira la imagen por zonas (se pisan de a medio cuadradito)
+    // promedio del mapa (0 a 100) en cada cuadradito; nx, ny = cuantos hay a lo ancho y a lo alto (0 si la imagen es mas chica que uno)
+    public static float[] Bloques(float[] m, int w, int h, out int nx, out int ny)
+    {
+        nx = w >= B ? (w - B) / (B / 2) + 1 : 0; ny = h >= B ? (h - B) / (B / 2) + 1 : 0; var o = new float[nx * ny];
+        for (int by = 0; by < ny; by++) for (int bx = 0; bx < nx; bx++)
+        {
+            double t = 0; int x = bx * (B / 2), y = by * (B / 2);
+            for (int yy = y; yy < y + B; yy++) { int i = yy * w + x; for (int k = 0; k < B; k++) t += m[i + k]; }
+            o[by * nx + bx] = (float)(100 * t / (B * B));
+        }
+        return o;
+    }
+    // media (0 a 100) y parte de la imagen donde se nota (%)
+    public static double[] Resumen(float[] m)
+    {
+        double s = 0; long notan = 0; for (int i = 0; i < m.Length; i++) { s += m[i]; if (m[i] > 0.1f) notan++; }
+        return new[] { 100 * s / Math.Max(1, m.Length), 100.0 * notan / Math.Max(1, m.Length) };
+    }
+    // la foto de referencia en gris y oscura, con rojo donde cambio
+    public static byte[] Calor(Foto a, float[] m)
+    {
+        using (var b = new Bitmap(a.W, a.H, PixelFormat.Format24bppRgb))
+        {
+            var d = b.LockBits(new Rectangle(0, 0, a.W, a.H), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb); var px = new byte[d.Stride * a.H];
+            for (int y = 0; y < a.H; y++)
+            {
+                int i = y * a.Paso, o = y * d.Stride;
+                for (int x = 0; x < a.W; x++, i += 3, o += 3)
+                {
+                    int g = (int)(0.4 * (0.114 * a.Px[i] + 0.587 * a.Px[i + 1] + 0.299 * a.Px[i + 2])); float v = Math.Min(1f, m[y * a.W + x] * 3);
+                    px[o] = (byte)(g * (1 - v)); px[o + 1] = (byte)(g * (1 - v) + 90 * v * v); px[o + 2] = (byte)(g + (255 - g) * v);
+                }
+            }
+            Marshal.Copy(px, 0, d.Scan0, px.Length); b.UnlockBits(d);
+            using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Jpeg); return ms.ToArray(); }
+        }
+    }
+}
+
 // La camara de un grupo de pruebas: ponerla, moverla un poco (pruebas en movimiento) y saber que zona de la imagen medir.
 //   cara giro altura media_alto_m subir_m [jugador]     camara libre pegada a la cara (0 = de frente)
 //   cuerpo giro altura media_alto_m subir_m [jugador]   igual, apuntando al medio del cuerpo: para pies y manos
@@ -489,6 +586,153 @@ class Corrida
         foreach (var a in avisos) Obra.Decir(a);
         Obra.Decir("Resultados: " + dir); return dir;
     }
+    // ---------------------------------------------------------------- TOMAS FIJAS
+    // Una toma fija = un momento exacto de la repeticion + una camara + la foto de referencia (tomas\NOMBRE\base.jpg y toma.txt).
+    // Comparar = volver a ese momento y a esa camara, sacar la foto y decir si la imagen cambio y donde. Sirve para el antes / despues de
+    // un cambio hecho con el juego abierto (un valor, un shader, una textura, un modelo). Al terminar, el momento, la camara y la pausa vuelven.
+    // LIMITE DE HOY: el "momento" que informa el mod es una cuenta corrida desde que se abrio el juego, no un lugar fijo de la grabacion.
+    // Por eso una toma vale mientras no se cierre el juego ni esa repeticion; despues hay que guardarla de nuevo (el programa lo avisa).
+    static readonly string[] reservados = { "todas", "con", "prn", "aux", "nul", "nombre_del_camino" };
+    static string Nom(string n)
+    {
+        if (n == null || n == "" || n.Length > 60 || n.Any(c => !(char.IsLetterOrDigit(c) && c < 128 || c == '_' || c == '-'))) throw new Aviso("El nombre de una toma lleva solo letras, numeros, _ y - : " + n);
+        if (reservados.Contains(n.ToLowerInvariant()) || n.StartsWith("com", StringComparison.OrdinalIgnoreCase) && n.Length == 4 || n.StartsWith("lpt", StringComparison.OrdinalIgnoreCase) && n.Length == 4) throw new Aviso("Ese nombre no sirve para una toma: escribi otro (" + n + ").");
+        return n;
+    }
+    public static string[] ListaTomas(string dirEstudio)
+    {
+        string d = Path.Combine(dirEstudio, "tomas"); if (!Directory.Exists(d)) return new string[0];
+        return Directory.GetDirectories(d).Where(x => File.Exists(Path.Combine(x, "toma.txt")) && File.Exists(Path.Combine(x, "base.jpg"))).Select(Path.GetFileName).Where(x => x.All(c => char.IsLetterOrDigit(c) && c < 128 || c == '_' || c == '-')).OrderBy(x => x).ToArray();
+    }
+    double irA(double pos)
+    {
+        double p = P.TiempoPos();
+        for (int i = 0; i < 80 && Math.Abs(pos - p) > 100; i++) { Obra.Seguir(); p = P.TiempoA("mover=" + (pos > p ? "100" : "-100")); }   // el mod mueve hasta 120 cuadros por pedido
+        if (Math.Abs(pos - p) > 100) throw new AvisoTiempo("Ese momento de la repeticion queda demasiado lejos (" + N(pos, "0") + ", y esta en " + N(p, "0") + ").");
+        return Math.Abs(pos - p) > 0.02 ? P.TiempoA("ir=" + N(pos, "0.####")) : p;
+    }
+    // la camara de la repeticion que tiene puesta el juego, en un renglon (para saber despues si es la misma); "" si no se puede leer
+    string camaraJuego()
+    {
+        try { var r = P.Repcam(); return Mod.Num(r, "ok") == 0 && r.ContainsKey("ok") ? "" : (int)Mod.Num(r, "modo") + " " + (int)Mod.Num(r, "objetivo") + " " + N(Mod.Num(r, "giro"), "0.#") + " " + N(Mod.Num(r, "zoom"), "0.#"); }
+        catch (Aviso) { return ""; }
+    }
+    // devuelve cuantas tomas NO quedaron iguales (0 = todas iguales)
+    public int Tomas(List<string> nombres, bool guardar, string camTexto)
+    {
+        string raiz = Path.Combine(j.Dir, "tomas"); foreach (var n in nombres) Nom(n);
+        if (nombres.Count == 0) throw new Aviso("No hay ninguna toma fija guardada (EstudioCmd toma guardar NOMBRE).");
+        var fichas = new Dictionary<string, Ini>(); var camaras = new Dictionary<string, Camara>(); var momentos = new Dictionary<string, double>();
+        foreach (var n in nombres)   // todo se lee y se revisa antes de tocar nada
+        {
+            string f = Path.Combine(Path.Combine(raiz, n), "toma.txt");
+            if (guardar) camaras[n] = new Camara(P, camTexto ?? "");
+            else
+            {
+                if (!File.Exists(f) || !File.Exists(Path.Combine(Path.Combine(raiz, n), "base.jpg"))) throw new Aviso("No hay una toma guardada con el nombre " + n + ": sin referencia no hay con que comparar.");
+                fichas[n] = new Ini(f); camaras[n] = new Camara(P, fichas[n].Uno("camara")); double mo;
+                if (!double.TryParse(fichas[n].Uno("momento"), NumberStyles.Float, Mod.Inv, out mo)) throw new Aviso("La toma " + n + " tiene la ficha rota (toma.txt): guardala de nuevo.");
+                momentos[n] = mo;
+            }
+            // en pausa el juego no reacomoda la camara real de la repeticion: el encuadre no seria el pedido
+            if (camaras[n].Real) throw new Aviso("Para una toma fija la camara va como cara, cuerpo o libre (o nada = la que tenga el juego): las camaras baja / alta no se reacomodan con la repeticion en pausa.");
+        }
+        j.NoOnline(); var d0 = P.Datos(); j.Cuidar(d0);
+        if (Mod.Num(P.Json("/api/ping"), "bypass") != 0) throw new Aviso("El mod esta mostrando la imagen original del juego (bypass): apagalo y volve a pedirlo.");
+        try { tiempo0 = P.TiempoPos(); } catch (AvisoTiempo) { throw new Aviso("Una toma fija necesita una repeticion abierta: es lo unico que vuelve exacto al mismo momento."); }
+        var antes = P.Valores(); var avisos = new List<string>(); int distintas = 0; string partido = j.Partido(), sesion = j.Sesion(); bool bien = false;
+        if (camaras.Values.Any(c => c.Tipo == "") && antes.ContainsKey(344 * 4) && antes[344 * 4] > 0.5f)
+            throw new Aviso("La camara libre esta prendida y su lugar no se puede guardar. Apagala, o pedi la toma con una camara escrita (cara, cuerpo o libre x y z giro altura).");
+        try
+        {
+            P.Pedir("/api/prueba?on=1", "");
+            var rp = P.Nuevo("/api/pausa", "on=1", "la pausa de la repeticion");
+            if (Mod.Num(rp, "pausa") == 0) throw new Aviso("El mod no puso la pausa" + (rp.ContainsKey("error") ? " (" + rp["error"] + ")" : "") + ".");
+            P.Esperar(90);
+            foreach (var n in nombres)
+            {
+                j.Cuidar(P.Datos()); string dir = Path.Combine(raiz, n), hist = Path.Combine(dir, "historial.txt"), hoy = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); var cam = camaras[n]; Ini ficha = guardar ? null : fichas[n];
+                Action<string, string> anotar = (ver, linea) => { File.AppendAllText(hist, hoy + " | " + ver + " | " + linea + "\r\n"); Obra.Decir("Toma " + n + ": " + ver + ". " + linea + "."); };
+                if (!guardar && ficha.Uno("sesion") != "" && sesion != "" && ficha.Uno("sesion") != sesion)
+                { distintas++; anotar("NO SE PUEDE COMPARAR", "el juego se cerro y se abrio de nuevo desde que se guardo: el momento de la repeticion ya no es el mismo. Guardala de nuevo (con la DLL de hoy una toma vale mientras el juego siga abierto)"); continue; }
+                double pos = guardar ? tiempo0 : momentos[n], llego;
+                try { llego = irA(pos); }
+                catch (AvisoTiempo e) { if (guardar) throw; distintas++; anotar("NO SE PUEDE COMPARAR", "no pude llevar la repeticion al momento de la toma (" + e.Message + ")"); continue; }
+                cam.Poner(antes); P.Esperar(40);
+                string camJuego = cam.Tipo == "" ? camaraJuego() : "";
+                byte[] ja = P.Foto("toma_" + n); P.Esperar(20); byte[] jb = P.Foto("toma_" + n + "_repetida");
+                using (var a = new Foto(ja)) using (var b = new Foto(jb))
+                {
+                    int nx, ny; var todo = a.Caja(null); var mr = Vista.Mapa(a, b); var rv = Vista.Resumen(mr); var rb = Vista.Bloques(mr, a.W, a.H, out nx, out ny);
+                    if (guardar)
+                    {
+                        if (a.Luz(todo)[1] < 2) throw new Aviso("La foto esta casi lisa (pantalla negra o de carga?): no la guardo como referencia.");
+                        Directory.CreateDirectory(dir); bool habia = File.Exists(Path.Combine(dir, "base.jpg"));
+                        if (habia) foreach (var v in new[] { "base.jpg", "toma.txt" }) { string q = Path.Combine(dir, v), w = Path.Combine(dir, Path.GetFileNameWithoutExtension(v) + "_anterior" + Path.GetExtension(v)); if (File.Exists(q)) File.Copy(q, w, true); }
+                        foreach (var v in new[] { "ultima.jpg", "dif.jpg" }) { string q = Path.Combine(dir, v); if (File.Exists(q)) File.Delete(q); }
+                        File.WriteAllBytes(Path.Combine(dir, "base.jpg"), ja);
+                        File.WriteAllText(Path.Combine(dir, "toma.txt"), "; toma fija del Estudio. No cambiar a mano: se guarda de nuevo con  EstudioCmd toma guardar " + n + "\r\ncamara = " + cam.Texto + "\r\ncamara_juego = " + camJuego + "\r\nmomento = " + N(llego, "0.####") +
+                            "\r\nruido = " + N(a.Dif(b, todo), "0.###") + "\r\nruido_visible = " + N(rv[0], "0.###") + "\r\ntamano = " + a.W + "x" + a.H + "\r\npartido = " + partido + "\r\nsesion = " + sesion + "\r\nfecha = " + hoy + "\r\n", new UTF8Encoding(false));
+                        File.AppendAllText(hist, hoy + " | GUARDADA | momento " + N(llego, "0.#") + " | " + partido + "\r\n");
+                        Obra.Decir("Toma " + n + " guardada: momento " + N(llego, "0.#") + ", camara " + (cam.Texto == "" ? "la del juego" : cam.Texto) + ", " + a.W + "x" + a.H + ". Sin tocar nada la imagen cambia " + N(rv[0]) + "." + (habia ? " Ya habia una con ese nombre: quedo como base_anterior.jpg." : ""));
+                        continue;
+                    }
+                    using (var r = new Foto(File.ReadAllBytes(Path.Combine(dir, "base.jpg"))))
+                    {
+                        File.WriteAllBytes(Path.Combine(dir, "ultima.jpg"), ja);
+                        if (r.W != a.W || r.H != a.H) { distintas++; anotar("NO SE PUEDE COMPARAR", "la toma se guardo a " + r.W + "x" + r.H + " y el juego esta a " + a.W + "x" + a.H + ": guardala de nuevo"); continue; }
+                        if (cam.Tipo == "" && ficha.Uno("camara_juego") != "" && camJuego != ficha.Uno("camara_juego"))
+                        { distintas++; anotar("NO SE PUEDE COMPARAR", "la camara del juego no es la de la toma (modo, jugador, giro, zoom: al guardar " + ficha.Uno("camara_juego") + "; ahora " + (camJuego == "" ? "no se pudo leer" : camJuego) + ")"); continue; }
+                        var m = Vista.Mapa(r, a); var v = Vista.Resumen(m); var vb = Vista.Bloques(m, a.W, a.H, out nx, out ny); File.WriteAllBytes(Path.Combine(dir, "dif.jpg"), Vista.Calor(r, m));
+                        // Piso = 3 veces lo que la imagen cambia sola (entre las dos fotos de hoy y lo medido al guardar). Por zonas, cada cuadradito se
+                        // compara con SU propio ruido: asi algo que parpadea en un rincon no tapa un cambio en otro lado. Los que parpadean mucho no se miran.
+                        double pm = 3 * Math.Max(rv[0], double.Parse(ficha.Uno("ruido_visible", "0"), Mod.Inv)) + 0.15; int parpadean = 0, cambiados = 0, peor = -1; double exceso = 0;
+                        for (int i = 0; i < vb.Length; i++)
+                        {
+                            if (rb[i] > 10) { parpadean++; continue; }
+                            double e = vb[i] - (3 * rb[i] + 1.5); if (e <= 0) continue; cambiados++; if (e > exceso) { exceso = e; peor = i; }
+                        }
+                        bool global = v[0] > pm; string ver, linea = "cambio medio " + N(v[0]) + " (piso " + N(pm) + "), se nota en el " + N(v[1], "0.0") + " % de la imagen";
+                        if (vb.Length > 0 && parpadean * 4 > vb.Length) { ver = "NO SE PUEDE DECIR"; linea += ". Mas de un cuarto de la imagen cambia sola de una foto a la otra (algo se mueve con la repeticion en pausa)"; distintas++; }
+                        else
+                        {
+                            // "en una zona" = pocos cuadraditos cambiaron (un objeto, una textura); si no, cambio la imagen entera (luz, color)
+                            ver = !global && cambiados == 0 ? "IGUAL" : cambiados > 0 && cambiados * 20 < vb.Length ? "CAMBIO EN UNA ZONA" : "CAMBIO"; if (ver != "IGUAL") distintas++;
+                            if (peor >= 0) linea += ", lo mas fuerte a " + N(100.0 * (peor % nx * (Vista.B / 2) + Vista.B / 2) / a.W, "0") + " % del ancho y " + N(100.0 * (peor / nx * (Vista.B / 2) + Vista.B / 2) / a.H, "0") + " % del alto (" + N(vb[peor]) + ")";
+                            else if (global) linea += ", parejo en toda la imagen";
+                            if (parpadean > 0) linea += ". " + parpadean + " zonas chicas parpadean solas y no se miraron";
+                            if (ver != "IGUAL" && v[1] > 50) linea += ". Si cerraste y volviste a abrir la repeticion desde que la guardaste, el momento ya no es el mismo: guardala de nuevo";
+                        }
+                        if (ficha.Uno("partido") != "" && ficha.Uno("partido") != partido) linea += ". OJO: la escena no es la misma (al guardar: " + ficha.Uno("partido") + "; ahora: " + partido + ")";
+                        if (Math.Abs(llego - pos) > 0.05) linea += ". OJO: el momento quedo en " + N(llego, "0.##") + " y la toma es de " + N(pos, "0.##");
+                        anotar(ver, linea);
+                    }
+                }
+            }
+            bien = true;
+        }
+        finally
+        {
+            Obra.Limpiar(() =>
+            {
+                Action<Action> intento = a => { try { a(); } catch (Exception e) { if (!(e is Aviso || e is WebException || e is IOException)) throw; } };
+                try { if (Math.Abs(P.TiempoPos() - tiempo0) > 0.02) irA(tiempo0); }
+                catch (Exception e) { if (!(e is Aviso || e is WebException || e is IOException)) throw; avisos.Add("OJO: la repeticion no volvio al momento de partida (" + e.Message + ")."); }
+                intento(() => P.Pedir("/api/pausa?on=0", ""));
+                bool cerrada = false;
+                for (int i = 0; i < 3 && !cerrada; i++) { try { P.Pedir("/api/prueba?on=0", ""); cerrada = true; } catch (WebException) { Thread.Sleep(500); } catch (IOException) { Thread.Sleep(500); } }
+                if (!cerrada) avisos.Add("OJO: no pude avisarle al mod que termine (el juego no contesta). El mod devuelve todo solo a los 30 segundos sin pedidos.");
+            });
+            if (!bien) foreach (var a in avisos) Obra.Decir(a);   // si se corto, que igual se lea lo que no volvio
+        }
+        P.Esperar(3); var ahora = P.Valores();
+        var mal = new[] { 344 * 4, 346 * 4 }.Where(k => antes.ContainsKey(k) && Math.Abs(ahora[k] - antes[k]) > 1e-6).Select(k => "x" + k / 4).ToList();
+        if (mal.Count > 0) avisos.Add("OJO, la camara libre NO volvio a como estaba: " + string.Join(", ", mal));
+        foreach (var a in avisos) Obra.Decir(a);
+        Hojas.Tomas(raiz);
+        if (!guardar) Obra.Decir(distintas == 0 ? (nombres.Count == 1 ? "La toma esta IGUAL que la referencia." : "Las " + nombres.Count + " tomas estan IGUAL que la referencia.") : distintas + " de " + nombres.Count + " tomas NO quedaron iguales. Para verlas: " + Path.Combine(raiz, "index.html"));
+        return distintas;
+    }
 }
 
 static class Hojas   // lo que queda para mirar: resultados.txt, hoja_N.jpg (antes | despues) e index.html
@@ -498,6 +742,20 @@ static class Hojas   // lo que queda para mirar: resultados.txt, hoja_N.jpg (ant
     {
         return string.Format("{0}: {1}. Cambio en la zona {2} (se nota desde {3}), en toda la imagen {4}. Brillo de la zona {5} -> {6}. Quemado {7} %.{8}", r.Nombre, r.Veredicto, N(r.Zona), N(r.Umbral), N(r.Todo), N(r.LuzBase, "0"), N(r.Luz, "0"), N(r.Quemado, "0.0"),
             r.Ms > 0 ? string.Format(" Placa {0} -> {1} ms por cuadro ({2}{3}).", N(r.MsBase), N(r.Ms), r.Ms >= r.MsBase ? "+" : "", N(r.Ms - r.MsBase)) : "") + string.Format(" {0} cuadros por segundo.", N(r.Fps, "0")) + (r.MovTexto == "" ? "" : " " + r.MovTexto);
+    }
+    // tomas\index.html: cada toma con su referencia, la ultima foto, donde cambio y su historial
+    public static void Tomas(string raiz)
+    {
+        if (!Directory.Exists(raiz)) return; var h = new StringBuilder();
+        h.Append("<!doctype html><meta charset=\"utf-8\"><title>Tomas fijas</title><style>body{font-family:Segoe UI,Arial,sans-serif;background:#181818;color:#ddd;margin:16px}img{width:32%;border:1px solid #444}pre{color:#aaa;white-space:pre-wrap}h2{margin:18px 0 4px}small{color:#888}</style><h1>Tomas fijas del Estudio</h1><p><small>Izquierda: referencia guardada. Medio: la ultima foto. Derecha: en rojo, donde cambio.</small></p>");
+        foreach (var d in Directory.GetDirectories(raiz).OrderBy(x => x))
+        {
+            if (!File.Exists(Path.Combine(d, "base.jpg"))) continue; string n = Path.GetFileName(d), hist = Path.Combine(d, "historial.txt");
+            h.Append("<h2>" + WebUtility.HtmlEncode(n) + "</h2>");
+            foreach (var f in new[] { "base.jpg", "ultima.jpg", "dif.jpg" }) if (File.Exists(Path.Combine(d, f))) h.Append("<img src=\"" + n + "/" + f + "?" + File.GetLastWriteTimeUtc(Path.Combine(d, f)).Ticks + "\"> ");
+            if (File.Exists(hist)) { var l = File.ReadAllLines(hist); h.Append("<pre>" + WebUtility.HtmlEncode(string.Join("\n", l.Skip(Math.Max(0, l.Length - 8)))) + "</pre>"); }
+        }
+        File.WriteAllText(Path.Combine(raiz, "index.html"), h.ToString(), new UTF8Encoding(false));
     }
     public static void Escribir(string dir, string titulo, List<Resultado> res, List<string> avisos, string escena)
     {

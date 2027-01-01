@@ -1,4 +1,4 @@
-ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (31/12/2026)
+ESTUDIO: el PES de verdad como motor de render y banco de pruebas          (01/01/2027)
 =====================================================================================
 
 QUE ES
@@ -35,6 +35,154 @@ COMO SE USA (ventana)
 - "Ensenarle un camino nuevo": boton 1, ir con el mando hasta la escena, boton 2. Queda guardado.
 - "Revisar que esta puesto y que falta": lo mismo que EstudioCmd revisar.
 - PARAR corta lo que este haciendo y devuelve los valores.
+
+CARGA DIRECTA SIN MENUS (01/01, escrito y probado contra el juego falso; SIN VER en el juego)
+Escena de ejemplo: escenas\repeticion_guardada.txt con el camino caminos\galeria_repeticion.txt.
+Del titulo del juego va derecho a una repeticion GUARDADA: no se eligen equipos ni se juega nada.
+Como: cada pantalla del juego tiene un texto (archivo de flujo) que dice a que pantalla se va
+despues. El renglon de la escena
+      flujo = TopMenu/TopMenu.proceed+00_proceed_fade+return > Match/MatchDirectReplay
+hace que el Estudio arme una copia de ese texto con otro destino (la galeria de repeticiones en
+lugar del menu principal) y se la entregue al juego por Sider. Apenas el juego llego, el cambio se
+saca solo: al salir de la repeticion el juego vuelve al menu principal de siempre.
+Cuidados que ya trae:
+- la copia sale del original del juego (flujo\originales) cambiando SOLO el destino;
+- el destino tiene que existir (flujo\nodos.txt): una pantalla que no existe deja el juego quieto;
+- no acepta pantallas online ni saltear la pantalla de titulo (ahi el juego carga lo guardado);
+- todo el arranque (titulo y cargas de lo guardado) queda como es: esas pantallas no se pueden desviar;
+- si el camino se corta o se aprieta PARAR, el cambio se saca igual; y vence solo a los 90 segundos;
+- si un Estudio se cerro mal y dejo un cambio puesto, el proximo Estudio lo saca en vez de renovarlo;
+- un archivo de flujo no se puede pedir con "archivo" ni con "carpeta", ni suelto con "cargar": solo en
+  una escena con su camino, que es donde se sabe cuando sacarlo;
+- en la lista de la galeria aprieta como mucho las veces que diga el camino y nunca mientras la
+  repeticion carga: despues del ultimo boton solo espera (espera_escena en estudio.ini, 60 segundos).
+Hace falta una vez: guardar una repeticion desde el visor de repeticiones del juego. Se abre la
+primera de la lista. Estadio, hora, clima y jugadores son los de esa repeticion (no se pueden pedir).
+La carpeta flujo\ (lista de pantallas y originales) va en el paquete, no en el repositorio.
+Ademas: dentro de una repeticion el juego no informa el nombre de la pantalla; antes decia
+"(sin nombre) (cargando)" y ahora dice "(el juego no informa la pantalla aca)".
+
+PARTIDO DIRECTO, PANTALLA DE CARGA Y MENU EN VIVO (01/01; visto en el juego con la DLL anterior, pasando por la pantalla previa)
+Pedido de Agustin: "no quiero tener que hacer nada yo", "deberia haber una pantalla de carga cuando se
+hacen cambios", "llenalo de funciones para vos y para mi que yo pueda ver el menu en tiempo real".
+Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" dice si esta).
+
+1. PARTIDO A ELECCION SIN MENUS. Con el juego en el TITULO o en el MENU PRINCIPAL:
+      EstudioCmd partido 108 52 hora=dia clima=sol estacion=verano
+   o una escena con el renglon   partido = 108 52   (escenas\partido_directo.txt).
+   Los equipos van por numero: "EstudioCmd equipos" lista los que tiene cargados el juego (numero / estadio propio).
+   juega = local (vos con el local: lo que va si no se dice nada), visita, o nadie (la maquina de los dos lados;
+   con la DLL nueva la pausa y las camaras andan igual). minutos = 1 a 60.
+   Estadio: sin decir nada va el del equipo local (lo elige el juego, o Stadium Server si tiene uno para ese equipo).
+   Con numero, solo uno con modelo: si esta el archivo estadios.txt (los de esta instalacion), los demas se rechazan
+   (el 9 cargaba el partido todo blanco: es un lugar vacio que llena Stadium Server).
+   Como: Sider entrega unas pantallas cambiadas (el menu principal va derecho al amistoso, el amistoso saltea el
+   reparto de mandos, la eleccion de equipos y la pantalla previa) y el mod escribe todo lo que esas pantallas habrian
+   dejado elegido: equipos, modo, mandos, camisetas, estadio, hora, clima, estacion, minutos y plan de juego, con las
+   mismas funciones del juego. El titulo, el menu principal y (si hiciera falta) "Saque inicial" los pasa el mod por
+   codigo: sin mando fingido y sin que el juego tenga que estar adelante. Apenas el partido esta cargado, termina.
+   Salir del partido al menu principal:  EstudioCmd salir   (o el boton "Salir del partido" de la ventana).
+   Si no avanza lo dice enseguida: 25 segundos sin nombre de pantalla, 30 en una pantalla que no conoce, 4 minutos
+   cargando el partido. Si el juego recien abierto todavia no esta listo, reintenta solo hasta dos minutos y medio.
+   Con la DLL anterior (la primera del partido directo) sigue andando como antes, pasando por la pantalla previa.
+   Cuidados que ya trae:
+   - el cambio de pantallas NUNCA queda puesto sin el mod listo para poner los equipos: primero se
+     arma el mod, despues se le pide a Sider, y si el mod deja de esperar el cambio se saca antes de
+     apretar nada (llegar a la pantalla previa sin equipos cierra el juego);
+   - un equipo que no existe no cierra el juego: el mod usa el primero de la base y el Estudio avisa;
+   - el mismo equipo de los dos lados se rechaza (la pantalla previa necesita dos camisetas distintas);
+   - si algo no se puede preparar sin la pantalla previa, sigue por ella; si el partido no se puede jugar (un equipo sin
+     uniformes), el juego vuelve solo al menu principal y lo dice;
+   - la ultima configuracion de TU amistoso (estadio, hora, minutos...) queda como estaba;
+   - "Saque inicial" solo se aprieta si los equipos los puso el mod: nunca sobre un partido armado a mano;
+   - con un partido ya cargado, en un modo online o con otra version del juego: no toca nada;
+   - lluvia en los estadios 50, 63, 69, 70, 82 y 84 (sin luz de lluvia): la escena se rechaza;
+   - apenas el juego paso por las pantallas cambiadas, el cambio se saca: los menus vuelven a ser
+     los de siempre.
+   importancia=0..4 (3 = final) es un EXPERIMENTO: se escribe, todavia no se sabe que cambia.
+2. PANTALLA DE CARGA. Mientras el Estudio lleva el juego a una escena con pantallas cambiadas, el mod
+   tapa la imagen con un cartel "ESTUDIO" con lo que esta haciendo. No frena teclado ni mando, se va
+   sola a los 40 segundos si nadie la renueva (antes, a los 15, si ningun programa le habla al mod). En los
+   modos online no se pone, y con el menu Insert abierto no se dibuja. En la escena:
+   telon = no  para ver que hace el juego por debajo. A mano: EstudioCmd telon TEXTO / telon no.
+   Las fotos de "pantalla trabada" se sacan siempre sin el cartel.
+3. MENU EN VIVO (columna derecha de la ventana).
+   - Partido directo: numeros de los equipos, estadio, hora, clima, epoca, quien juega, y un boton.
+   - Render en vivo: imagen original del juego (mod apagado) y pausa de la repeticion.
+   - Menu del mod en vivo: TODAS las tarjetas del menu Insert, con buscador. Al elegir una aparecen su
+     interruptor y sus perillas (con la fila al lado); moverlas cambia el juego al instante. Con la
+     casilla "Imagen en vivo" la foto del juego se renueva sola cada 2 segundos.
+   Lo que se toca ahi NO se guarda: va dentro de una prueba del mod y vuelve solo con "Devolver todo",
+   al cerrar la ventana, al correr una lista o una toma, o a los 30 segundos si el programa se muere.
+   "Guardar como lista" deja pruebas\vivo_FECHA.txt con lo cambiado (todo junto y cada
+   valor solo) para sacar el antes / despues con "Probar esta lista aca". Para que un valor quede
+   para siempre se sigue guardando desde el menu Insert del juego.
+   La imagen original no se alterna si el juego va a menos de fps_minimo (cuidado de la placa).
+   Por ordenes (asi lo usa Claude):  EstudioCmd menu [TEXTO]  lista tarjetas, filas, valor y rango.
+4. ABRIR SIDER Y EL JUEGO SOLO. En estudio.ini, un renglon "abrir =" por programa, en orden: primero
+   sider.exe, despues el juego (tambien vale  abrir = steam://rungameid/1259970 ). Un programa que ya
+   esta abierto no se abre dos veces.
+   CON DREAM PATCH (asi lo quiere Agustin, 01/01: "el juego tiene que abrirse con el switcher para que
+   cargue actualizado con dream patch"): un solo renglon  abrir = ...\DreamPatch Switcher.exe  y otro
+   abrir_boton = Iniciar . El Switcher corre como administrador y Windows no deja que otro programa le
+   apriete botones: el Estudio lo abre, avisa "TE TOCA A VOS: aprieta Iniciar" y sigue solo apenas el
+   juego aparece. Es un toque por cada vez que se abre el juego. Si el Switcher repone su propio
+   sider.ini ("Aplicar base") se pierde Estudio.lua: "abrir" y "revisar" lo avisan.
+SIN SABER hasta verlo en el juego: si el juego informa el nombre de las pantallas de paso, que numero
+de mando es el fingido (juega=local / visita), si "Saque inicial" es el renglon en el que abre la
+pantalla previa, y si estadio / hora / clima de Sider actuan por este camino.
+
+QUE HACE EL JUEGO, ETAPAS DE LA CARGA, ESTADIO Y VISTAS PROPIAS (01/01, probado contra el juego falso; SIN VER en el juego)
+Pedido de Agustin: "cargar vistas que solo los desarrolladores de konami podrian ver para saber que estan
+haciendo, separar las etapas de cargas de estadios", "si no creamos esas vistas", "recargar en vivo",
+"compatibilidad con teclado y mouse". Necesita la d3d11.dll con src/estudio_juego.cpp y estudio_etapas.cpp
+(las vistas dibujo, pasadas, costo y registro, y recargar, andan con la DLL instalada).
+
+1. QUE ESTA HACIENDO EL JUEGO:   EstudioCmd juego [seguir]
+   La etapa de la carga del partido con su tiempo, las 22 listas de carga (cuantos de cuantos y cuanto
+   tardo cada una), el estadio y los ms de placa de cada etapa del render, medidos por el motor mismo.
+   Solo lee. Mientras lleva el juego a una escena lo va contando, y espera a que la carga termine de verdad.
+2. FRENAR LA CARGA:   EstudioCmd frenar ETAPA [segundos] / de_a_una / no ;  seguir
+   "EstudioCmd frenar" lista las etapas. estadio_solo = el estadio a la vista y ningun jugador creado.
+   En una escena:  frenar = estadio_solo  (escenas\estadio_solo.txt). Para el juego es una etapa que tarda.
+   Tope: 10 minutos frenada, despues sigue sola. Nunca en modos online.
+3. PARTES DEL ESTADIO:   EstudioCmd estadio  /  estadio cancha no  /  estadio todas si
+   Apaga o prende cancha, tribunas, publico, arcos, redes, carteles... del estadio a la vista, con las mismas
+   funciones con que el juego lo muestra. Vuelven solas a los 5 minutos (1 hora desde la ventana) y al cerrarla.
+4. VENTANA "Etapas y estadio": F6 de a una, F7 sigue, F8 suelta; las partes con clic o barra espaciadora.
+5. VISTAS PROPIAS:   EstudioCmd ver dibujo | pasadas | costo | registro | juego [TEXTO]
+   En la ventana, cada una en su propia ventana: F5 actualiza, Ctrl+F filtra, Esc cierra.
+6. RECARGAR EN VIVO:   EstudioCmd recargar shaders | todo
+   El mod vuelve a compilar sus shaders con el juego abierto. No lo hace si el juego va a menos de
+   fps_minimo (cuidado de la placa), ni en modos online.
+
+TOMAS FIJAS (01/01, escrito y probado contra el juego falso; SIN VER en el juego)
+Una toma fija es una foto de referencia de un momento EXACTO de la repeticion con una camara dada.
+      EstudioCmd toma guardar NOMBRE [camara]      (con una repeticion abierta)
+      EstudioCmd toma comparar NOMBRE | todas
+Comparar vuelve a ese momento y a esa camara, saca la foto y dice IGUAL, CAMBIO EN UNA ZONA o CAMBIO,
+con cuanto y donde. En tomas\index.html queda la referencia, la foto de hoy y un mapa con rojo donde
+cambio. Es para el antes / despues de algo que se cambia CON EL JUEGO ABIERTO (un valor, un shader,
+una textura, un modelo): si algo que no tenia que cambiar cambio, salta solo. Al terminar, el
+momento, la camara y la pausa vuelven a como estaban.
+- LIMITE DE HOY: una toma vale mientras no se cierre el juego ni esa repeticion. El "momento" que da
+  el mod es una cuenta corrida desde que se abrio el juego, no un lugar fijo de la grabacion. Si el
+  juego se reinicio, el Estudio no compara y lo dice. Para que valga entre un dia y otro (por ejemplo
+  despues de instalar una DLL) falta que la DLL informe el lugar fijo: va en la proxima tanda de DLL.
+- Camara: cara, cuerpo o libre (como en las listas), o nada = la que tenga el juego. Con "nada" se
+  anota que camara tenia el juego y, si al comparar es otra, no compara. Las camaras baja / alta no
+  se aceptan (en pausa el juego no las reacomoda). Con la camara libre prendida a mano tampoco.
+- "Cuanto se nota" no es la resta de los numeros: pasa el color a como lo ve el ojo, lo suaviza y le
+  da mas peso a los bordes que aparecen o desaparecen. Es una version simplificada de la idea de FLIP
+  (NVIDIA), no es FLIP.
+- El piso es 3 veces lo que la imagen cambia sola entre dos fotos sin tocar nada. Se mira por zonas
+  chicas, cada una contra su propio ruido: algo que parpadea en un rincon no tapa un cambio en otro.
+  Las zonas que parpadean mucho no se miran (y se dice cuantas son).
+- Guardar encima de una toma deja la anterior como base_anterior.jpg.
+- EstudioCmd toma comparar devuelve 0 si todo esta igual y 3 si alguna toma no quedo igual.
+En la ventana: "Guardar esta vista como toma fija" (el nombre va en el cuadro de abajo) y "Comparar con
+las tomas fijas". La casilla "Imagen en vivo" trae una foto del juego cada 2 segundos mientras el
+Estudio no esta trabajando (la saca el mod: no le roba el foco al juego; se apaga sola al trabajar).
 
 PRUEBAS EN MOVIMIENTO (31/12)
 Una lista puede llevar el renglon   movimiento | todo | giro=8, zoom=1.3, tiempo=15
@@ -75,6 +223,8 @@ COMO SE USA (ordenes, asi lo usa Claude)
   EstudioCmd cargar estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
   EstudioCmd cargar "archivo=edit_idle_loop.gani > B:\pruebas\mia.gani"
   EstudioCmd anotado | soltar | apretar A ABAJO A | grabar | guardar NOMBRE | ir CAMINO
+  EstudioCmd partido LOCAL VISITA [estadio= hora= clima= estacion= juega= minutos=] | salir | equipos | menu [TEXTO]
+  EstudioCmd telon TEXTO | telon no | toma guardar NOMBRE | toma comparar NOMBRE
 
 CUIDADOS QUE YA TIENE
 - Nunca aprieta a ciegas: antes de cada boton comprueba (dentro del propio juego) que la pantalla

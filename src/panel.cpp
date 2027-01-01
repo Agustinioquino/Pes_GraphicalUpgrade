@@ -31,6 +31,7 @@
 //   GET  /api/archivo?ruta=cpk_dat/common/render/symbol/...   (23/12) una imagen de los simbolos del menu (escudo, miniface) leida por el
 //                                      lector del propio juego (archivojuego.cpp); /api/archivo_existe?ruta= solo pregunta si esta
 //   GET  /api/pantalla, POST/GET /api/mando, POST /api/pausa, GET/POST /api/tiempo   (24/12, 31/12) llevar el juego solo a una escena y mover la repeticion en pausa: ver estudio.cpp (lo maneja tools/estudio)
+//   GET  /api/juego                    (01/01) que esta haciendo el juego: etapa de carga, listas de carga, estadio, ms de placa por etapa (estudio_juego.cpp, solo lectura)
 //   GET/POST /api/escena, GET/POST /api/telon   (01/01) partido directo sin menus y pantalla de carga del Estudio: ver estudio_escena.cpp
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
@@ -231,14 +232,15 @@ static std::string ApiSet(const std::string& body, const std::string& query) {
     std::string src = body;
     if (src.empty() && !query.empty()) src = QueryArg(query, "i") + " " + QueryArg(query, "c") + " " + QueryArg(query, "v");
     int n = 0, bad = 0;
-    std::lock_guard<std::mutex> lk(g_cfgMutex);
+    struct Movida { int i, c; float antes, v; }; std::vector<Movida> mov;   // (22/12 xzklxl) para la lista de cambios del codigo en vivo
+    std::unique_lock<std::mutex> lk(g_cfgMutex);
     size_t p = 0;
     while (p < src.size()) {
         size_t e = src.find('\n', p); if (e == std::string::npos) e = src.size();
         std::string line = src.substr(p, e - p); p = e + 1;
         int i = -1, c = -1; float v = 0;
         if (sscanf(line.c_str(), "%d %d %f", &i, &c, &v) == 3) {
-            if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && v == v) { if (s_test.load()) s_testOld.emplace(i * 4 + c, g_cfg.live[i][c]); g_cfg.live[i][c] = v; n++; } else bad++;
+            if (i >= 0 && i < kParamCount && c >= 0 && c < 4 && v == v) { if (s_test.load()) s_testOld.emplace(i * 4 + c, g_cfg.live[i][c]); else mov.push_back({ i, c, g_cfg.live[i][c], v }); g_cfg.live[i][c] = v; n++; } else bad++;
         } else {
             // "ext seccion.clave valor": cloth-mod\cloth.ini (el mod de ropa lo relee solo)
             char key[128] = {}; float fv = 0;
@@ -246,6 +248,7 @@ static std::string ApiSet(const std::string& body, const std::string& query) {
             else if (!line.empty() && line != "\r") bad++;
         }
     }
+    lk.unlock(); for (auto& m : mov) VivoAnotarFila(m.i, m.c, m.antes, m.v);   // con el candado de la configuracion suelto
     return "{\"ok\":" + std::to_string(n) + ",\"bad\":" + std::to_string(bad) + "}";
 }
 static std::string ApiShots() {
@@ -317,6 +320,7 @@ static void Handle(SOCKET s) {
         if (s_datReq.exchange(0)) { Send(s, 500, "text/plain", "el juego no dibuja", origin); return; }
         std::string t; { std::lock_guard<std::mutex> lk(s_datMx); t = s_datTxt; } Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    { int vc = 200; std::string vo; if (VivoHttp(method, path, query, body, vc, vo)) { Send(s, vc, J, vo, origin); return; } }   // (22/12 xzklxl) codigo en vivo
     if (path == "/api/cuadro") {   // (25/12 tc7k1c) graba un dibujo del juego para el entorno de pruebas (cuadro.cpp)
         if (post) { const uint64_t ps = strtoull(QueryArg(query, "ps").c_str(), nullptr, 16), vs = strtoull(QueryArg(query, "vs").c_str(), nullptr, 16);
             if (!ps) { Send(s, 400, "text/plain", "falta ps=<hash>", origin); return; }
@@ -352,6 +356,19 @@ static void Handle(SOCKET s) {
         const std::string e = EstudioEscenaArmar(eq("local"), eq("visita"), en("mando", -1), en("lado", 0), en("importancia", -1), QueryF(query, "seg", 180), dir);
         Send(s, 200, J, e.empty() ? EstudioEscenaEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
     }
+    if (path == "/api/etapas") {   // (01/01) estudio_etapas.cpp: frenar la carga en una etapa, de a una, y partes del estadio
+        std::string e;
+        if (post) {
+            const float seg = QueryF(query, "seg", 120), et = QueryF(query, "frenar", 0), sb = QueryF(query, "sub", -1); const std::string parte = QueryArg(query, "parte");
+            if (QueryArg(query, "soltar") == "1") EstudioEtapasSoltar();
+            else if (QueryArg(query, "seguir") == "1") e = EstudioEtapasSeguir();
+            else if (!parte.empty()) e = EstudioEtapasParte(parte, QueryArg(query, "ver") != "0", QueryF(query, "seg", 300));
+            else if (QueryArg(query, "paso") == "1") e = EstudioEtapasFrenar(0, -1, true, seg);
+            else e = EstudioEtapasFrenar(et >= 1.0f && et <= 100.0f ? (int)et : 0, sb >= 0.0f && sb <= 255.0f ? (int)sb : -1, false, seg);
+        }
+        Send(s, 200, J, e.empty() ? EstudioEtapasEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+    }
+    if (path == "/api/juego" && !post) { Send(s, 200, J, EstudioJuegoEstado(), origin); return; }   // (01/01) estudio_juego.cpp: etapas de carga, listas y ms de placa por etapa (solo lectura)
     if (path == "/api/telon") {   // (01/01) estudio_escena.cpp: la pantalla de carga del Estudio encima del juego (se va sola)
         if (post) EstudioTelon(QueryArg(query, "on") == "1", QueryArg(query, "texto"), QueryF(query, "seg", 45));
         Send(s, 200, J, EstudioTelonEstado(), origin); return;
