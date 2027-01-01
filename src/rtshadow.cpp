@@ -178,7 +178,9 @@ static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !s_failed.load(std
 static bool On() { return SunOn() || AmbOn(); }
 static int s_sunLogF = -100000;
 static void AmbFail(const char* what, HRESULT hr) { if (s_ambFail.empty()) { s_ambFail = what; Log("rayos: luz de ambiente APAGADA para esta sesion: %s (0x%08x). La sombra del sol sigue", what, (unsigned)hr); } }
+static double s_lostT = -1.0; static int s_revive = 0;   // (01/01 tc7k1c) cuando se cayo el dispositivo D3D12 (< 0 = no se cayo) y cuantas veces se volvio a armar
 static void Fail(const char* what, HRESULT hr) {
+    if (s_lostT < 0.0 && s_d12 && s_d12->GetDeviceRemovedReason() != S_OK) s_lostT = Now();
     if (!s_failed.exchange(true)) { s_failTxt = what; Log("rayos: APAGADO para esta sesion: %s (0x%08x)", what, (unsigned)hr); }
     s_ready = false;
 }
@@ -247,6 +249,7 @@ static bool InitD3D12() {
     hr = pCreate(ad, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device5), (void**)&s_d12);
     ad->Release();
     if (FAILED(hr) || !s_d12) { Fail("D3D12CreateDevice", hr); return false; }
+    if (s_d12->GetDeviceRemovedReason() != S_OK) { Fail("el D3D12 nuevo vino caido", s_d12->GetDeviceRemovedReason()); return false; }   // (01/01) hay un solo dispositivo por placa: si alguien retiene el viejo, vuelve el mismo
     { const LUID l12 = s_d12->GetAdapterLuid();   // (21/12) misma placa los dos? (si no, nada compartido abre)
       Log("rayos: placa del juego \"%ls\" (LUID %08x:%08x), placa del D3D12 LUID %08x:%08x%s", adesc.Description, (unsigned)adesc.AdapterLuid.HighPart, (unsigned)adesc.AdapterLuid.LowPart,
           (unsigned)l12.HighPart, (unsigned)l12.LowPart, (l12.HighPart == adesc.AdapterLuid.HighPart && l12.LowPart == adesc.AdapterLuid.LowPart) ? "" : "  <<< DISTINTAS"); }
@@ -1007,7 +1010,40 @@ static void ResetCapture() {
     c->VSSetShader(oVS, nullptr, 0); c->PSSetShader(oPS, nullptr, 0); c->GSSetShader(oGS, nullptr, 0); c->HSSetShader(oHS, nullptr, 0); c->DSSetShader(oDS, nullptr, 0); c->IASetInputLayout(oIL); c->IASetPrimitiveTopology(oT);
     if (oVS) oVS->Release(); if (oPS) oPS->Release(); if (oGS) oGS->Release(); if (oHS) oHS->Release(); if (oDS) oDS->Release(); if (oIL) oIL->Release();
 }
+// (01/01 tc7k1c) EL D3D12 SE CAYO (01/01 19:38, Agustin: "las sombras cargaron a medias"): al cargar el primer partido la placa reinicio su cola y los rayos y
+// la sombra del estadio quedaban apagados hasta cerrar el juego. El D3D11 del juego sigue vivo: se suelta TODO lo del D3D12 y se arma de nuevo.
+// Con cuidado: Windows cierra todo si la placa se reinicia 5 veces en 60 s, asi que se espera 90 s (y 5 minutos la segunda vez), dos veces como
+// mucho por sesion, y solo si entra en la memoria de la placa. Con s_failed puesto ningun otro hilo usa nada de esto (On() da falso).
+bool EstadioReset12(); bool VramNow(double& useMB, double& budMB);   // rtestadio.cpp / revision.cpp
+static void DropAll() {
+    std::lock_guard<std::mutex> l1(s_scrMx); std::lock_guard<std::mutex> l2(s_mx);
+    SafeRel(s_depthRTV); SafeRel(s_depth11); SafeRel(s_depth12); SafeRel(s_maskSRV); SafeRel(s_maskUAV); SafeRel(s_mask11); SafeRel(s_mask12); SafeRel(s_raw12);
+    SafeRel(s_ambRaw12); SafeRel(s_ambTmp12); for (int i = 0; i < 2; i++) { SafeRel(s_ambH12[i]); SafeRel(s_ambZ12[i]); } SafeRel(s_ambCam12);
+    SafeRel(s_ambSRV); SafeRel(s_ambUAV); SafeRel(s_amb11); SafeRel(s_amb12); SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12); SafeRel(s_albPS);
+    SafeRel(s_geoUAV); SafeRel(s_geoTex11); SafeRel(s_geoTex12); SafeRel(s_geo12); SafeRel(s_packCS); SafeRel(s_packCB); SafeRel(s_soSRV);
+    SafeRel(s_blas); SafeRel(s_blasScratch); SafeRel(s_tlas); SafeRel(s_tlasScratch); SafeRel(s_inst); SafeRel(s_qheap); SafeRel(s_qread);
+    SafeRel(s_so); SafeRel(s_zero); for (auto*& p : s_ppl) SafeRel(p); for (auto& g : s_gs) for (auto*& p : g) SafeRel(p);
+    SafeRel(s_rstVS); SafeRel(s_rstGS); SafeRel(s_cntUAV); SafeRel(s_cnt); SafeRel(s_probe); for (auto*& p : s_probeSt) SafeRel(p);
+    SafeRel(s_sceneSRV); SafeRel(s_scene); SafeRel(s_pvSRV); SafeRel(s_pv); SafeRel(s_fsVS); SafeRel(s_depthPS); SafeRel(s_neutral); SafeRel(s_rs); SafeRel(s_dss); SafeRel(s_bs);
+    SafeRel(s_pso); SafeRel(s_psoF); SafeRel(s_psoA); SafeRel(s_psoAF); SafeRel(s_psoAF2); SafeRel(s_rootSig); SafeRel(s_heap);
+    SafeRel(s_list); for (auto*& p : s_alloc) SafeRel(p); SafeRel(s_fence11); SafeRel(s_fence12); SafeRel(s_q); SafeRel(s_d12);
+    for (auto& v : s_allocFv) v = 0; for (bool& v : s_ambTimed) v = false; s_allocIx = 0; s_fv = 0; s_w = s_h = s_w2 = s_h2 = 0; s_ambLast = -100;
+    s_blasUpd = false; s_blasTris = 0; s_blasSel = -1; s_blasAge = 0; s_maskWhite = s_ambZero = false; s_ambFail.clear();
+    for (auto& q : s_pr) { q.frame = -1; q.p.clear(); } s_prIx = 0; s_sel = false; s_bound = 0; s_dirty = true;
+}
+static void Revive() {
+    if (s_lostT < 0.0 || !s_failed.load() || (g_cfg.live[kRowUser][0] <= 0.5f && g_cfg.live[kRowAmb][0] <= 0.5f) || s_revive >= 2 || Now() - s_lostT < (s_revive ? 300.0 : 90.0)) return;
+    static double next = 0; const double t = Now(); if (t < next) return; next = t + 5.0;
+    if (!g_dev.dev || g_dev.dev->GetDeviceRemovedReason() != S_OK) return;
+    double use = 0, bud = 0; const bool mem = VramNow(use, bud);
+    if (mem && bud - use < 400.0) { static bool said = false; if (!said) { said = true; Log("rayos: se volveran a armar cuando haya lugar en la placa (%.0f de %.0f MB)", use, bud); } return; }
+    if (!EstadioReset12()) return;   // esta leyendo la geometria: en un rato
+    DropAll(); s_revive++; s_lostT = -1.0; s_failTxt.clear(); s_failed = false;
+    Log("rayos: el D3D12 se habia caido: se arma de nuevo (vez %d de 2), placa %.0f de %.0f MB", s_revive, use, bud);
+    InitD3D12();
+}
 void RtShadowPresent() {
+    Revive();
     float* I = g_cfg.live[kRowInfo];
     { std::lock_guard<std::mutex> lk(s_mx); s_gpu = RtRec{}; s_gsLast = s_gsSince; s_gsSince = 0; s_probeSince = 0; } s_traced = false;
     float* J = g_cfg.live[kRowAmbInfo];
