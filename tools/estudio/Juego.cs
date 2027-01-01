@@ -360,14 +360,9 @@ class Juego
         if (hayS)
         {
             p(File.Exists(Path.Combine(Path.Combine(sider, "modules"), "Estudio.lua")), "modules\\Estudio.lua", "copiar Estudio.lua a la carpeta modules de Sider");
-            string ini = Path.Combine(sider, "sider.ini");
-            if (File.Exists(ini))
-            {
-                var mods = File.ReadAllLines(ini, Encoding.GetEncoding(1252)).Select(x => x.Trim()).Where(x => x.StartsWith("lua.module", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(x.IndexOf('=') + 1).Trim().Trim('"')).ToList();
-                int i = mods.FindIndex(x => x.Equals("Estudio.lua", StringComparison.OrdinalIgnoreCase));
-                p(i == 0, "sider.ini: Estudio.lua es el primer modulo", i < 0 ? "en sider.ini, el renglon lua.module = \"Estudio.lua\" (primero de la lista, con el juego cerrado)" : "en sider.ini Estudio.lua esta, pero no es el PRIMER lua.module: tiene que ir antes que los demas");
-            }
-            else p(false, "", "no encuentro sider.ini en " + sider);
+            int cuantos, i = LugarModulo(out cuantos);
+            if (i > -2) p(i == 0, "sider.ini: Estudio.lua es el primer modulo", i < 0 ? SinModulo(cuantos) : "en sider.ini Estudio.lua esta, pero no es el PRIMER lua.module: tiene que ir antes que los demas");
+            else p(false, "", "no encuentro sider.ini en " + sider + " (o no se puede leer)");
         }
         foreach (var a in Cfg.Varios("abrir")) p(EsSteam(a) || File.Exists(a), "para abrir el juego: " + a, a.Contains("://") ? "estudio.ini, abrir: solo se aceptan direcciones steam://rungameid/NUMERO, no " + a : "estudio.ini, abrir: no existe " + a);
         if (!Cfg.Varios("abrir").Any()) o.Add("aviso  estudio.ini no dice como abrir el juego (abrir = ...): el Estudio espera a que este abierto");
@@ -407,12 +402,31 @@ class Juego
     public string Sesion()
     {
         string f = Cfg.Uno("sesion_fija"); if (f != "") return f;   // solo para las pruebas automaticas
-        try { var p = Process.GetProcessesByName(proceso); return p.Length == 0 ? "" : p.Min(x => x.StartTime).ToUniversalTime().ToString("yyyyMMddHHmmss"); }
-        catch (Exception) { return ""; }
+        Process[] p = new Process[0];
+        try { p = Process.GetProcessesByName(proceso); return p.Length == 0 ? "" : p.Min(x => x.StartTime).ToUniversalTime().ToString("yyyyMMddHHmmss"); }
+        // abierto desde un programa de administrador (Dream Patch Switcher), Windows no deja leer la hora de arranque: queda el numero de proceso
+        catch (Exception) { return p.Length == 0 ? "" : "proceso" + p.Min(x => x.Id); }
     }
     public bool Abierto { get { return P.Vive() || Corre(); } }
+    // que dice sider.ini de Estudio.lua: -2 no se pudo leer, -1 no esta, 0 es el primero, 1 o mas = su lugar
+    int LugarModulo(out int cuantos)
+    {
+        cuantos = 0; string ini = sider == "" ? "" : Path.Combine(sider, "sider.ini"); if (ini == "" || !File.Exists(ini)) return -2;
+        try
+        {
+            var mods = File.ReadAllLines(ini, Encoding.GetEncoding(1252)).Select(x => x.Trim()).Where(x => x.StartsWith("lua.module", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(x.IndexOf('=') + 1).Trim().Trim('"')).ToList();
+            cuantos = mods.Count; return mods.FindIndex(x => x.Equals("Estudio.lua", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (IOException) { return -2; } catch (UnauthorizedAccessException) { return -2; }
+    }
+    string SinModulo(int cuantos)
+    {
+        bool esta = File.Exists(Path.Combine(Path.Combine(sider, "modules"), "Estudio.lua"));
+        return "Estudio.lua NO esta en sider.ini (hoy trae " + cuantos + " modulos)" + (esta ? ", pero el archivo si esta en modules: alguien repuso sider.ini (Dream Patch Switcher lo hace con \"Aplicar base\")" : "") + ". Sin ese renglon el juego no carga lo que pide el Estudio. Con el juego cerrado va lua.module = \"Estudio.lua\", primero de la lista";
+    }
     public void Abrir()
     {
+        bool cerrado = !P.Vive(); string boton = Cfg.Uno("abrir_boton").Trim(), lanzador = "";
         if (!Abierto)
         {
             var q = Cfg.Varios("abrir").ToList(); if (q.Count == 0) throw new Aviso("El juego esta cerrado y estudio.ini no dice como abrirlo (abrir = ...).");
@@ -421,20 +435,37 @@ class Juego
                 // (01/01) "abrir = steam://rungameid/1259970" abre el juego por Steam. Un programa que ya esta abierto (Sider) no se abre dos veces
                 if (EsSteam(a)) { Obra.Decir("Abriendo el juego por Steam"); Process.Start(new ProcessStartInfo(a) { UseShellExecute = true }); Obra.Dormir(2500); continue; }
                 if (!File.Exists(a)) throw new Aviso("No encuentro " + a + " (estudio.ini, abrir)");
-                string nom = Path.GetFileNameWithoutExtension(a);
+                string nom = lanzador = Path.GetFileNameWithoutExtension(a);
                 if (Process.GetProcessesByName(nom).Length > 0) { Obra.Decir(Path.GetFileName(a) + " ya esta abierto"); continue; }
-                Obra.Decir("Abriendo " + Path.GetFileName(a)); Process.Start(new ProcessStartInfo(a) { WorkingDirectory = Path.GetDirectoryName(a), UseShellExecute = true });
+                Obra.Decir("Abriendo " + Path.GetFileName(a));
+                try { Process.Start(new ProcessStartInfo(a) { WorkingDirectory = Path.GetDirectoryName(a), UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception e) { throw new Aviso("Windows no abrio " + Path.GetFileName(a) + " (" + e.Message + ")."); }
                 // Sider tiene que estar andando ANTES de que nazca el juego: se espera a que su proceso exista (hasta 20 s) y un poco mas
                 for (int i = 0; i < 40 && Process.GetProcessesByName(nom).Length == 0; i++) Obra.Dormir(500);
                 Obra.Dormir(2500);
             }
         }
-        var tope = DateTime.UtcNow.AddMinutes(4); bool visto = false;
+        // (01/01) Dream Patch Switcher no abre el juego solo: muestra una ventana con "Iniciar" y corre como administrador. Ese boton lo toca la persona:
+        // se le avisa y se espera con paciencia (espera_boton, 15 minutos). Los 4 minutos del mod cuentan recien desde que el juego aparece
+        bool falta = boton != "" && lanzador != "" && !Corre() && !P.Vive(); double paciencia = 900;
+        if (falta) { double v; if (double.TryParse(Cfg.Uno("espera_boton", "900"), NumberStyles.Float, Mod.Inv, out v) && v >= 1) paciencia = v; Obra.Decir("TE TOCA A VOS: aprieta \"" + boton + "\" en la ventana de " + lanzador + ". Apenas el juego aparezca sigo solo."); }
+        var tope = DateTime.UtcNow.AddSeconds(falta ? paciencia : 240); bool visto = false;
         while (!P.Vive())
         {
-            bool hay = Corre(); if (visto && !hay) throw new Aviso("El juego se cerro mientras abria."); visto |= hay;
-            if (DateTime.UtcNow > tope) throw new Aviso("Pasaron 4 minutos y el mod no contesta (el juego abrio? el panel del mod esta prendido?)."); Latido(); Obra.Dormir(1000);
+            bool hay = Corre(); if (visto && !hay) throw new Aviso("El juego se cerro mientras abria.");
+            if (hay && !visto) { visto = true; tope = DateTime.UtcNow.AddMinutes(4); if (falta) Obra.Decir("El juego aparecio: espero a que cargue."); }
+            if (DateTime.UtcNow > tope) throw new Aviso(falta && !visto ? "Nadie apreto \"" + boton + "\" en " + lanzador + " y el juego no se abrio. Cuando puedas, pedi la escena de nuevo." : "Pasaron 4 minutos y el mod no contesta (el juego abrio? el panel del mod esta prendido?)."); Latido(); Obra.Dormir(1000);
         }
+        if (!cerrado) return;
+        // recien abierto, el mod contesta antes de que el juego dibuje su primer cuadro
+        for (var fin = DateTime.UtcNow.AddSeconds(90); ; Obra.Dormir(1000))
+        {
+            try { P.Datos(); break; } catch (Aviso) { } catch (WebException) { }
+            if (!P.Vive() && !Corre()) throw new Aviso("El juego se cerro mientras abria.");
+            if (DateTime.UtcNow > fin) { Obra.Decir("OJO: el juego abrio pero todavia no dibuja (esta minimizado?)."); break; }
+            Latido();
+        }
+        int n; if (LugarModulo(out n) == -1) Obra.Decir("OJO: " + SinModulo(n) + ".");
     }
     DateTime tempT; int temp;
     public int Temperatura()   // de la placa, en grados; 0 = no se sabe
