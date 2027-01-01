@@ -46,7 +46,7 @@
 namespace fx {
 
 void KeyInjectReads(unsigned out[4]); void KeyInjectRescan(); void KeyInjectConnect(bool on);   // keyblock.cpp
-void EstudioEscenaNodo(const char* nodo); void EstudioEscenaPresent();                           // estudio_escena.cpp
+void EstudioEscenaNodo(const char* nodo); void EstudioEscenaPresent(); void EstudioJuegoPresent();   // estudio_escena.cpp, estudio_juego.cpp
 
 static const unsigned kStamp = 0x62787C6A;
 static const uintptr_t kFlow = 0x141fb4050ull, kGameRoot = 0x143713268ull, kListener = 0x143806e10ull;
@@ -281,6 +281,7 @@ void EstudioPresent() {   // hilo de render, una vez por cuadro
     if (!s_tried.load(std::memory_order_relaxed) && s_want.load(std::memory_order_relaxed)) Install();
     if (s_scan.exchange(false)) KeyInjectRescan();
     EstudioEscenaPresent();   // (01/01) pone / saca el gancho del partido directo
+    EstudioJuegoPresent();    // (01/01) "que esta haciendo el juego": lee etapas de carga y tiempos de placa mientras el Estudio pregunta
     if (s_conn.load(std::memory_order_relaxed) && Now() - PanelUltimoPedido() > 120.0) { s_conn = false; KeyInjectConnect(false); Log("estudio: 2 minutos sin pedidos al panel, suelto el mando fingido"); }
     s_esc = MotorPageActive() ? 0 : (ReplayNow() || ReplayViewerCalled()) ? 1 : g_simTick.load() >= 0 ? 2 : 3;
 }
