@@ -10,6 +10,7 @@
 //   GET  /api/mando                 lo anotado: una linea por boton "espera_ms <tab> dura_ms <tab> bits <tab> pantalla"
 //   POST /api/pausa?on=1|0          pausa la repeticion / el partido desde la camara libre (la misma pausa del modo foto)
 //   GET  /api/tiempo                (31/12) donde esta la repeticion: "pos" en cuadros grabados (cuenta corrida), "yendo", "llego" (1 si, 2 no pudo)
+//                                   (01/01) + "crudo" y "largo": el cursor del visor tal cual y el largo del anillo = lugar fijo de la grabacion
 //   POST /api/tiempo?mover=N | ir=P  lleva la repeticion EN PAUSA a pos + N cuadros, o al punto P, y la deja quieta ahi. Solo dentro de /api/prueba
 //                                   con /api/pausa puesta. Sirve para probar avanzar / retroceder y volver EXACTO al mismo punto
 //
@@ -259,10 +260,11 @@ std::string EstudioTiempoIr(const std::string& mover, const std::string& ir) {
     s_tGoal = meta; s_tT0 = Now(); s_tUlt = pos; s_tQuieto = 0; s_tPasos = 0; s_tFin = 0; s_tVuelta = false; s_tVueltaAny = false; s_tOn = true; s_tAny = true; return "";
 }
 std::string EstudioTiempo() {
-    double pos = 0.0; const bool ok = ReplayCursor(&pos); char b[160];
+    double pos = 0.0, crudo = 0.0; int largo = 0; const bool ok = ReplayCursor(&pos); const bool okc = ReplayCursorRaw(&crudo, &largo); char b[240];
     std::lock_guard<std::mutex> lk(s_tMx);
     if (s_tOn && !s_tVuelta && Now() - s_tT0 > kTiempoTope) TiempoFin(2);   // si la pausa se solto, el hilo del juego ya no pasa por aca: el tope se mira tambien desde el panel
-    snprintf(b, sizeof b, "{\"ok\":%d,\"pos\":%.4f,\"yendo\":%d,\"llego\":%d,\"meta\":%.4f}", ok ? 1 : 0, pos, s_tOn && !s_tVuelta ? 1 : 0, s_tFin, s_tGoal);
+    // crudo / largo (01/01): el lugar fijo dentro de la grabacion (cursor del visor y largo del anillo); largo 0 = no se pudo leer
+    snprintf(b, sizeof b, "{\"ok\":%d,\"pos\":%.4f,\"yendo\":%d,\"llego\":%d,\"meta\":%.4f,\"crudo\":%.4f,\"largo\":%d}", ok ? 1 : 0, pos, s_tOn && !s_tVuelta ? 1 : 0, s_tFin, s_tGoal, okc ? crudo : 0.0, okc ? largo : 0);
     return b;
 }
 

@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
+constexpr int kParamCount = 917;   // (01/01 tc7k1c) 916 = MUSCULO SEGUN EL TAMANO EN PANTALLA (musculo.cpp EffLod, pes_limbs.hlsli; w en pes_face_tess.hlsli)
+// antes: constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
 // antes: constexpr int kParamCount = 915;   // (31/12 tc7k1c) 914 = TRAMOS DE LA SOMBRA DEL SOL DEL MOTOR (exepatch.cpp: x primer tramo, y alcance, z sesgo, w la DLL)
 // antes: constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
 // antes: constexpr int kParamCount = 913;   // (31/12 tc7k1c) 912 = SOMBRA PROPIA CON RAYOS (pes_headshadow.hlsli: x 1 = el atlas por personaje no se aplica donde hubo trazado)
@@ -717,7 +718,7 @@ struct ExprCharPose {
     float headT[3] = {}, headQ[4] = {}, headRestT[3] = {}, headRestQ[4] = {};   // sk_head actual y de reposo (espacio del modelo)
     struct Bone { bool has = false, moved = false, hasZ = false; float bq[4] = {}, bt[3] = {}, nq[4] = {}, nt[3] = {}, rq[4] = {}, rt[3] = {}, zq[4] = {}, zt[3] = {}; } b[kExprBones];   // base (juego) / nuevo (mod) / reposo / (08/11 g) cara neutra de este jugador llevada a la cabeza de ahora (hasZ)
 };
-int ExprBonesPoses(ExprCharPose* out, int max); extern std::atomic<int> g_hairStrandFrame; void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, double clk); void HairSimReload(); float MuscleClkRate(); bool ReplayCursor(double* pos);   // (22/12 q6o44g) movimiento del pelo en vivo (hairsim.cpp, fila 806 z)
+int ExprBonesPoses(ExprCharPose* out, int max); extern std::atomic<int> g_hairStrandFrame; void HairSimFrame(ID3D11DeviceContext* imm, const ExprCharPose* ps, int np, double clk); void HairSimReload(); float MuscleClkRate(); bool ReplayCursor(double* pos); bool ReplayCursorRaw(double* crudo, int* largo);   // (22/12 q6o44g) movimiento del pelo en vivo (hairsim.cpp, fila 806 z)
 const char* ExprBoneName(int d);   // (14/12 tc7k1c) exprbones.cpp
 // (14/12 tc7k1c) debugvista.cpp: cartel con texto de las vistas de depuracion (leyenda, numeros del cuadro, % de pantalla de cada color) y tabla de los huesos de la cara
 bool DebugVistaWanted(); void DebugVistaDraw(bool menuOpen); void DebugVistaPresent(ID3D11Texture2D* frame); std::string DebugVistaText(); std::string DebugVistaExprHeader(); std::string DebugVistaExprRow();
@@ -889,6 +890,7 @@ int GpuZoneBegin(ID3D11DeviceContext* c, int zone); void GpuZoneEnd(ID3D11Device
 // (13/11) perfil por shader (gpumeter.cpp); (13/11 v3) con cadena de marcas por contexto (listas diferidas incluidas)
 struct SpCtx { int slot = -1, last = -1, gen = -1; uint64_t key = 0; };
 void GpuShaderProfDraw(ID3D11DeviceContext* c, const ShaderEntry* ps, const ShaderEntry* vs, SpCtx& x); void GpuShaderProfExec(ID3D11DeviceContext* c, SpCtx& x);
+void GpuShaderProfBack(ID3D11DeviceContext* c, const ShaderEntry* ps, const ShaderEntry* vs, SpCtx& x); void GpuShaderProfCS(ID3D11DeviceContext* c, const ShaderEntry* cs, SpCtx& x);
 void GpuShaderProfFinish(ID3D11DeviceContext* c, SpCtx& x); void GpuShaderProfKick(); void GpuShaderProfHold(bool on); int GpuShaderProfRuns(); std::string GpuShaderProfReport();
 // (13/11) rendimiento del cuadro y del equipo (perfrec.cpp): reparto del cuadro, CPU / hilos, placa en %, VRAM, RAM, disco, tirones
 extern std::atomic<bool> g_perfOn; extern thread_local uint64_t t_perfCall; extern thread_local int t_perfDepth;
@@ -923,7 +925,7 @@ int HeadShadowCascadeProbe(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, 
 int SkinTexPick(const std::string& id, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut); int BodyTexPick(ID3D11DeviceContext* c, UINT indexCount, ID3D11Buffer** cbOut, ID3D11ShaderResourceView** bOut, ID3D11ShaderResourceView** eOut, ID3D11ShaderResourceView** listOut); void BodyTexBones(ID3D11DeviceContext* c, bool ps); bool BodyTexBegin(ID3D11DeviceContext* c, int part); void BodyTexOnFinish(ID3D11DeviceContext* c, ID3D11CommandList* l); void BodyTexOnExecute(ID3D11DeviceContext* c, ID3D11CommandList* l); ID3D11Buffer* BodyTexNoneCB(); int BodyTexPartOf(UINT indexCount); bool SkinTexBegin(ID3D11DeviceContext* c, int slot, bool vsB); void SkinTexEnd(ID3D11DeviceContext* c); void SkinTexPresent(); void SkinTexReload();
 bool FaceSelInfo(const std::string& id, float* d, float p[3], int maxAge = 20);
 void FaceSelNote(ID3D11DeviceContext* c, const std::string& id);
-std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
+float BodyTexMinDist(); float CharNearestZoomed(); std::string BodyTexProbeText(); std::string SkinTexProbeText(); std::string FaceDistProbeText(); std::string HeadShadowProbeText();
 struct FaceHud { char id[48]; float d; float p[3]; }; int FaceDistHud(FaceHud* out, int max); int SkinTexHudSlot(const char* id, float* weight); float HeadShadowCamTurn(); int HeadShadowSlotOfNode(const void* node, int* cas);
 void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB); bool PruebaProbeDeep(); const char* PruebaStepLabel(); void PruebaAfterOverlay(IDXGISwapChain* sc);   // (20/12) vista Debug real
 // (20/12, Agustin: "que se recalcula por segundo") contadores que solo suman (nunca se reinician): la prueba Debug los resta entre dos momentos

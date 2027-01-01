@@ -1,7 +1,7 @@
 # Estudio (24/12 xzklxl): el programa que usa el PES real como motor de render (tools/estudio).
 # "programa": Windows real, compilado con el csc que trae Windows (igual que en la PC de Agustin) y probado entero contra un juego falso.
 # "sider": el modulo de Sider en LuaJIT con solo los globales del Sider de Agustin, junto con el PES21FX_match.lua de verdad.
-# "dll": la d3d11.dll EXACTA que se instalaria = punta de tc7k1c (a0401b5c, 31/12) + la parte del Estudio (commit ESTUDIO_DLL), sin nada mas.
+# "dll": la d3d11.dll EXACTA que se instalaria = punta de tc7k1c (5f151be4, 01/01, que ya trae el Estudio) + el cursor crudo de la repeticion (commit ESTUDIO_DLL), sin nada mas.
 # "programa" corre tambien la prueba del instalador de un paso (tools/estudio/instalar.ps1) con un Sider de mentira, en PowerShell 5.1.
 name: estudio
 on:
@@ -15,7 +15,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  ESTUDIO_DLL: cb6ed213d831cca9caf613123ff0ad2e90ed0b60
+  ESTUDIO_DLL: 88ad82fa522740d9b05420c224458b1906331f64
 jobs:
   programa:
     runs-on: windows-latest

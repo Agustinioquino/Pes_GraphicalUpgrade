@@ -252,6 +252,19 @@ bool CharSceneViewport(float out[4]) {
     out[0] = (float)s_cvX.load(); out[1] = (float)s_cvY.load(); out[2] = (float)s_cvW.load(); out[3] = (float)s_cvH.load(); return true;
 }
 
+// (01/01 tc7k1c, rendimiento) con TODOS los cuerpos mas lejos que la distancia maxima (z364) el HS no divide ningun triangulo y el DS no corre
+// nada, pero la placa pagaba igual las dos etapas en cada jugador. Ahi se dibuja la malla derecho: misma imagen. Se decide en Present con los
+// personajes y la camara (CharNearestZoomed) y, si el SSS del cuerpo mide, con la distancia real de lo dibujado. Apagar espera 0.5 s; prender no.
+static std::atomic<bool> s_bodyFar{false}; static std::atomic<int> s_farSkip{0};
+static void BodyFarPresent() {
+    static double since = -1.0; const float lim = g_cfg.live[364][2];
+    const float d = kParamCount > 916 && g_cfg.live[916][0] > 0.5f ? CharNearestZoomed() : -1.0f, g = BodyTexMinDist();
+    const bool far_ = d >= 0.0f && d > lim + 0.5f && (g < 0.0f || g > lim + 1.0f);   // g sin corregir por el zoom (el zoom acerca): d ya lo corrige
+    const double t = Now();
+    if (!far_) { since = -1.0; s_bodyFar.store(false, std::memory_order_relaxed); return; }
+    if (since < 0.0) since = t;
+    if (t - since > 0.5) s_bodyFar.store(true, std::memory_order_relaxed);
+}
 bool FaceTessBegin(ID3D11DeviceContext* c, uint64_t vsHash, ID3D11ShaderResourceView* seam, ID3D11ShaderResourceView* params, FaceTessScope& s, const std::string& faceId, ID3D11Buffer* wrCb, ID3D11Buffer* wrPl) {
     if (!seam || !params || !g_dev.dev) return false;
     const int v = vsHash == kVsHead ? 0 : vsHash == kVsFace ? 1 : vsHash == kVsBody ? 2 : -1;
@@ -266,6 +279,7 @@ bool FaceTessBegin(ID3D11DeviceContext* c, uint64_t vsHash, ID3D11ShaderResource
     bool pOff = false; ID3D11Buffer* pcb = v < 2 ? TessFaceBuffer(faceId, pOff) : nullptr;
     if (pOff) { s_pOff.fetch_add(1, std::memory_order_relaxed); return false; }
     if (g_cfg.live[v == 2 ? 364 : 357][0] < 0.5f) { if (v < 2) s_off.fetch_add(1, std::memory_order_relaxed); return false; }   // (04/11 g) cuerpo: fila 364
+    if (v == 2 && s_bodyFar.load(std::memory_order_relaxed)) { s_farSkip.fetch_add(1, std::memory_order_relaxed); return false; }
     const int w = g_cfg.live[358][3] > 0.5f ? 1 : 0;
     ID3D11HullShader* hs; ID3D11DomainShader* ds;
     { std::lock_guard<std::mutex> lk(s_mx); Ensure(); hs = s_hs[v][w]; ds = s_ds[v]; }
@@ -350,6 +364,7 @@ void FaceTessEnd(ID3D11DeviceContext* c, FaceTessScope& s) {
 
 void FaceTessPresent() {
     TessPlayerPresent();   // (04/11 m)
+    BodyFarPresent();
     s_ttFrame.fetch_add(1, std::memory_order_relaxed);
     if (s_ttState.load() == 1 && g_dev.imm) TessTimersRead();
     static int frames = 0;
@@ -368,6 +383,7 @@ void FaceTessPresent() {
     }
     { const int pb = s_pBound.exchange(0), po = s_pOff.exchange(0); size_t ns; { std::lock_guard<std::mutex> lk(s_pmx); ns = s_pSaved.size(); }
       if (pb || po || ns) Log("teselacion por jugador: %d caras guardadas; en 60 s %d dibujos con valores propios, %d sin teselar (apagada para ese jugador)", (int)ns, pb, po); }
+    if (const int fs = s_farSkip.exchange(0)) Log("teselacion del cuerpo: %d dibujos sin teselar en 60 s, todos los cuerpos mas lejos que %.1f m (misma imagen)", fs, g_cfg.live[364][2]);
     const int d = s_draws.exchange(0), st = s_skipTopo.exchange(0), ns = s_noShader.exchange(0), rl = s_relief.exchange(0), db = s_drawsBody.exchange(0);
     { const int hg = s_height.exchange(0); if (hg) Log("desplazamiento HD de la cara: %d dibujos con la altura (caras_hd hgt) en el DS en 60 s (fuerza %.2f, detalle %.1f, tope %.1f mm, en la luz %.2f)", hg, g_cfg.live[423][0], g_cfg.live[423][1], g_cfg.live[423][2], g_cfg.live[423][3]); }
     { const int wr = s_wrinkle.exchange(0); if (wr) Log("volumen de las arrugas: %d dibujos con pesos y mascaras en el DS en 60 s (surco %.2f mm, cresta %.2f mm)", wr, g_cfg.live[366][2], g_cfg.live[366][3]); }

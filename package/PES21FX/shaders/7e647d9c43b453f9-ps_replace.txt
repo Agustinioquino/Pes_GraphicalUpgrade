@@ -54,6 +54,8 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_sweat2.hlsli"   // (13/11) SUDOR 2 (x457): camiseta transpirada por jugador + lluvia
 #include "pes_shirtpose.hlsli"   // (15/12 vsm0dc) pliegues segun la pose de cada jugador (t47, filas 723..756)
 #include "pes_debug_cuerpo.hlsli"   // (20/12 b) vistas de UV (z519 = 1 / 6 / 7): cuadricula de la UV1 / UV2 en medias, short y camiseta
+#include "pes_cuello.hlsli"   // (31/12 vcc50i) tira del cuello por UV1: acanalado propio, sin la trama cruzada (fila 911)
+#include "pes_tela_mojada.hlsli"   // (31/12) camiseta transpirada / mojada rehecha (fila 763)
 
 
 void main(
@@ -198,12 +200,15 @@ void main(
       float4 swP = PesSwPlayer(v0, v3.xyz);
       float4 swUp = IniParams.Load(int2(435, 0));
       float upK = swUp.w > 0.5 ? dot(normalize(v6.xyz), swUp.xyz) : 0.3;
-      float swZ; float wetK = PesSwShirt(swP, v2.xy, upK, swZ);
+      float4 pesTm = IniParams.Load(int2(763, 0));
+      float swZ; float wetK;
+      if (pesTm.x > 0.5) wetK = PesTmMojado(swP, v2.xy, upK, pesTm, swZ); else wetK = PesSwShirt(swP, v2.xy, upK, swZ);
       float swDbg = IniParams.Load(int2(459, 0)).z;
       if (swDbg > 1.5) o0.xyz = lerp(o0.xyz, float3(1, 0, 0), swZ * 0.8);
       else if (swDbg > 0.5) o0.xyz = lerp(o0.xyz, float3(swP.y, 0.5 * swP.w, swP.x), 0.85);
       else {   // tela mojada: mas oscura y con el color mas intenso (no gris)
         float swL = dot(o0.xyz, float3(0.3, 0.59, 0.11));
+        if (pesTm.x > 0.5) o0.xyz = PesTmColor(o0.xyz, wetK, pesTm); else
         o0.xyz = max(0.0, lerp(swL.xxx, o0.xyz, 1.0 + 0.18 * wetK)) * (1.0 - 0.36 * wetK);
       }
     } else
@@ -259,6 +264,7 @@ void main(
   r6.xyzw = g_tex_normal_array.SampleBias(g_sampler_normal_s, r6.xyz, pesBN).xyzw;
   r2.w = g_psMaterial.m_materials[5].w;
   r1.w = dot(r2.zw, r6.xz);
+  r1.w = max(r1.w, pesTmPega * max(r6.x, r6.z));   // (31/12) tela pegada: los pliegues mojados del juego donde ESTE jugador esta transpirado
   r2.xy = r6.wy * float2(2,2) + float2(-1,-1);
   r2.w = -r2.x * r2.x + 1;
   r2.w = -r2.y * r2.y + r2.w;
@@ -303,6 +309,7 @@ void main(
   // x22 fuerza del relieve (1 = original), y22 oscurecido en pliegues (0 = nada), w22 on/off [Ctrl+Alt+Shift+F3]
   float pesKitCav = 1;
   float pesSvDbg = 0.0;   // PES21 v3
+  float3 pesWrDbg = 0.0;   // (31/12 vcc50i) x80 = 2: de donde sale cada arruga (rojo por triangulo, verde curvatura, azul fisica)
   { float4 KS = IniParams.Load(int2(22,0));
     if (KS.w > 0.5 && pesFine) {
       float nz = saturate(r0.z);
@@ -339,11 +346,11 @@ void main(
   int kI = (int)kType;
   float2 kuv = g_psMaterial.m_materials[1].xy * v2.zw * max(KN.x, 0.1) * kScaleT[kI];
   float2 kdx = ddx(kuv), kdy = ddy(kuv);
-  // (30/12 tc7k1c, Agustin: "el collar y el shirt tienen distintas texturas de tela") MEDIDO en su partido: el cuello va en este mismo material y ya trae su
-  // acanalado (costillas de 7.6 px, radiales en la UV2); la trama de aca se le cruzaba a 18 grados y lo tapaba. Todos los cuellos (148 modelos) usan el mismo
-  // disco de la UV2, centro (0.270, 0.267) radio 0.074: ahi la trama se apaga. x911 = 0 como antes (1 = prueba: el 30/12 apago la trama en TODA la camiseta, sin entender), y911 cuanto queda de la trama en el cuello (0 = nada)
+  // (31/12 vcc50i) el cuello va en este mismo material. Su TIRA acanalada se elige por la UV1 (pes_cuello.hlsli; el disco de la UV2 del 30/12
+  // tambien agarraba el canesu y parte de la remera). x911 = 0 como antes, 1 = tira sin la trama cruzada; y911 cuanto queda de la trama en la tira
   const float4 pesCu = IniParams.Load(int2(911,0));
-  const float pesCuK = pesCu.x < 0.5 ? 1.0 : lerp(saturate(pesCu.y), 1.0, smoothstep(0.066, 0.078, length(v2.zw - float2(0.270, 0.267))));
+  const float pesCuB = PesCuBanda(v2.xy);
+  const float pesCuK = PesCuTrama(pesCu, pesCuB);
   if (KN.w > 0.5 && pesFine) {
     float4 kn = pesKnit.SampleGrad(g_sampler_pattern_array_s, float3(kuv, kType), kdx, kdy);
     kn.xy = lerp(0.5, kn.xy, kReliefT[kI]);
@@ -357,6 +364,7 @@ void main(
     float knM = pesKnit.SampleLevel(g_sampler_pattern_array_s, float3(0.5, 0.5, kType), 9.0).w;
     pesKitCav *= lerp(1.0, (0.8 + 0.2 * kn.w) / (0.8 + 0.2 * knM), saturate(KN.z) * kf * (1.0 - 0.8 * pesPrint) * pesCuK);
   }
+  if (pesFine) PesCuCanal(g_tex_diffuse, g_sampler_diffuse_s, v2.xy, dxu, dyu, pesSu, pesCu, pesCuB, r0.xyz);   // (31/12) acanalado de la tira desde el dibujo del kit (z911)
   PesShirtPoseFolds(v2.zw, v0, v3.xyz, g_psMaterial.m_materials[1].z, pesPrint, g_sampler_normal_s, r0.xyz);   // (15/12 vsm0dc) pliegues segun la pose
   // === PES21 arrugas dinamicas (18/10): pliegues que aparecen donde la tela se COMPRIME, en vivo ===
   // La tela simulada llega ya deformada: midiendo cuantos metros de tela hay por unidad de textura en cada direccion
@@ -399,14 +407,21 @@ void main(
         float sens = max(WR.y, 0.01);
         float amtC = smoothstep(1.0 + sens * 0.8, 1.0 + sens * 4.0, aniso);
         amtC = amtC * amtC * 0.6;
+        // (31/12 vcc50i, errores 2 y 3 de la remera: "sombra en triangulo de la manga", "papel arrugado de lejos") ARRUGAS FALSAS. MEDIDO en los
+        // modelos en reposo: la medida por triangulo toma por compresion el estiramiento de la UV (mangas: 20 % de los triangulos ya la disparan,
+        // con saltos entre vecinos) y la de curvatura toma por pliegue la curva natural del cuerpo (manga: 0.30 de 0.40 siempre).
+        // x764 = cuanto se quita de la medida por triangulo (0 = como antes, 1 = toda); y764 = curvatura que se descuenta (0 = como antes, 1 = la del cuerpo)
+        float2 pesAf = IniParams.Load(int2(764, 0)).xy;
+        amtC *= 1.0 - saturate(pesAf.x);
         // pliegue ya formado: la normal gira mucho en pocos texeles
-        float curvW = saturate((dxn.x + dxn.y) / max(fpW * 0.002, 1e-4) * 0.08);
+        float curvW = saturate((dxn.x + dxn.y) / max(fpW * 0.002, 1e-4) * 0.08 - max(pesAf.y, 0.0));
         // base continua: pliegues suaves siempre presentes (sin saltos entre triangulos) + parte dinamica encima
         float amtBase = 0.18;
         // v3: donde hay medicion fisica manda ella (suave); la medicion por triangulo (amtC) queda como respaldo atenuado
         float amtP = smoothstep(0.0, 1.0, svPhys) * 0.55;   // 18/10 b: tope mas bajo (0.9 oscurecia zonas enteras)
         amtC = lerp(amtC, amtC * 0.25, saturate(svPhys * 4.0));
         float amt = saturate(amtBase + amtP + amtC + curvW * 0.4) * saturate(WR.x) * farW * (1.0 - 0.6 * pesPrint);
+        pesWrDbg = float3(amtC, curvW * 0.4, amtP) * (farW * 1.6);
         if (amt > 0.002) {
           // orientacion: con poca compresion las crestas siguen la trama (vertical del kit); con mucha, la compresion.
           // Asi la orientacion tampoco salta entre triangulos vecinos
@@ -425,7 +440,10 @@ void main(
           [branch] if (z22 > 0.001) {
             float2 f2 = pesFolds.SampleGrad(g_sampler_pattern_array_s, fuv * 0.3 + 0.37, fdx * 0.3, fdy * 0.3).xy * 2.0 - 1.0;
             pxy += (f2.x * ax + f2.y * cdir) * 0.9 * z22; }
-          r0.xyz = normalize(float3(r0.xy + pxy * amt * 0.9, max(r0.z, 0.001)));
+          float2 pesPd = pxy * amt * 0.9;
+          { float pesTope = IniParams.Load(int2(762, 0)).z;   // (31/12 vcc50i) z762 = tope blando de la inclinacion de la arruga (0 = sin tope, como antes): con luz rasante las crestas daban rayas negras ("manchas")
+            if (pesTope > 0.001) pesPd *= pesTope * rsqrt(pesTope * pesTope + dot(pesPd, pesPd)); }
+          r0.xyz = normalize(float3(r0.xy + pesPd, max(r0.z, 0.001)));
           pesKitCav *= lerp(1.0, 0.85 + 0.15 * fo.w, amt * 0.6);   // 18/10 b: oclusion de pliegue suave (antes 25 % de oscurecido)
         }
       }
@@ -490,9 +508,10 @@ void main(
   o3.zw = float2(0,0);
   o4.xyzw = float4(0,0,0,1);
   o0.xyz = o0.xyz * pesKitCav;   // PES21 kits: oclusion de pliegues
-  { float4 D80 = IniParams.Load(int2(80,0)); if (D80.x > 0.5) o0.xyz = float3(pesSvDbg, pesSvDbg * 0.25, 0.08); }   // diagnostico: compresion medida por la fisica
+  { float4 D80 = IniParams.Load(int2(80,0)); if (D80.x > 1.5) o0.xyz = pesWrDbg + 0.03; else if (D80.x > 0.5) o0.xyz = float3(pesSvDbg, pesSvDbg * 0.25, 0.08); }   // diagnostico: compresion medida por la fisica
   o0.xyz = PesDbgKit(IniParams.Load(int2(519,0)), o0.xyz, v2);   // (20/12 b, Agustin: "revisando el uv de la pierna y de la media") vista Debug de la UV del kit
-  { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
+  o0.xyz = PesCuDbg(pesCu, pesCuB, o0.xyz);   // (31/12) w911 = 1: tira del cuello en naranja, tela con trama en verde
+  { float rr = o2.x, sp = o2.y; PesKitHdMaterial(v2.xy, dxu, dyu, rr, sp); PesCuMaterial(rr, sp); PesTmMaterial(rr, sp); o2.x = rr; o2.y = v9.x ? sp : 0; }   // (13/12) material propio (kits_hd)
   o2.z = 0.9607843;   // PES21: marca de kit para la iluminacion de tela (los shaders de luz no usan o2.z en este material)
   return;
 }

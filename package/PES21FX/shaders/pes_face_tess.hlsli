@@ -269,7 +269,8 @@ PesTessConst PesTessPatch(InputPatch<PesTessVS, 3> p)
         }
         float3 lw = float3(length(p[1].pV.xyz - p[2].pV.xyz), length(p[2].pV.xyz - p[0].pV.xyz), length(p[0].pV.xyz - p[1].pV.xyz));
         float3 ls = lpx;   // (14/11 0kygek) el largo en pantalla sin el temblor del antialiasing (ver arriba)
-        float3 fr = clamp(min(lw / 0.0018, ls / 1.5), 1.0, fmax);
+        float mpx = IniParams.Load(int2(916, 0)).w;   // (01/01) w916: pixeles por arista (0 = 1.5)
+        float3 fr = clamp(min(lw / 0.0018, ls / (mpx > 0.0 ? clamp(mpx, 1.0, 8.0) : 1.5)), 1.0, fmax);
         f[0] = max(f[0], lerp(1.0, fr.x, nk.x));
         f[1] = max(f[1], lerp(1.0, fr.y, nk.y));
         f[2] = max(f[2], lerp(1.0, fr.z, nk.z));
