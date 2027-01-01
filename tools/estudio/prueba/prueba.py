@@ -1,6 +1,6 @@
 """Prueba del Estudio contra el juego falso (prueba/juego_falso.py).   python prueba.py CARPETA_CON_LOS_EXE
 En Windows corre los .exe tal cual; en Linux, con mono (y la ventana con xvfb-run)."""
-import re, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import re, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WIN = os.name == "nt"
@@ -423,12 +423,19 @@ def main():
             "partido directo: cuenta lo que hizo, saca el cambio de flujo antes de que cargue el partido y lo demas del pedido sigue", o + t)
         ver(f["telones"] >= 1 and f["telon"] == 0 and f["esc_estado"] == "puesto", "pantalla de carga: se pone mientras llega y se saca al terminar", str(f))
         ver(f["sin_armar"] == 0, "el juego nunca tomo las pantallas cambiadas sin el mod esperando", str(f))
+        ver("carga 0.3 s: etapa 11.0  ESTADIO" in o and "estadio 9 creado" in o and "jugador local" not in o and "Etapas de la carga (" in o and "pantalla de carga 0.3 s, ESTADIO 0.5 s" in o and o.index("etapa 11.0") < o.index("partido cargado")
+            and f["telon_txt"].startswith("Cargando el partido: "), "la carga se cuenta por etapas con su tiempo, y la pantalla de carga dice en cual va", o + str(f))
+        c, o = cmd("juego"); c2, o2 = cmd("estado")
+        ver(c == 0 and "Carga: partido en juego" in o and "Estadio: 9, dia, sol, a la vista" in o and "jugadores 22 de 22, estadio 40 de 40" in o and "Lo que mas tardo en cargar: estadio 2.4 s, jugadores 0.3 s" in o and "luces" not in o and "5.25 ms de placa por cuadro  (GEOMETRY 2.10, LIGHTING 1.50)" in o
+            and "      sombra" in o and "Ultima carga, paso a paso" in o and "Juego: partido en juego. 5.25 ms de placa" in o2, "orden \"juego\": etapa, estadio, listas de carga, ms de placa por etapa y la ultima carga", o + o2)
         open(os.path.join(d, "escenas", "p2.txt"), "w").write("partido = 555 102 juega=visita\n")
         falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.01); time.sleep(1.0)   # la pantalla donde actua el mod dura un instante: solo se ve en el rastro
         c, o = cmd("escena", "p2"); f = falso(tema=0.4)
         ver(c == 0 and f["equipos"] == [101, 102] and not f["cerrado"] and "OJO: un equipo pedido no existe" in o and f["esc_ped"]["lado"] == 2 and f["sin_armar"] == 0 and "cambio de flujo sacado" in o and open(ped).read().strip() == "vence = 0",
             "partido con un equipo que no existe: el mod usa otro, lo dice, y el juego no se cierra", o + str(f))
         t0 = open(ped).read(); a0 = falso()
+        falso(sin_escena=1); c, o = cmd("juego"); c2, o2 = cmd("estado"); falso(sin_escena=0)
+        ver(c == 1 and "falta la DLL nueva" in o and c2 == 0 and "Juego:" not in o2, "con una DLL que no informa que hace el juego: lo dice, y el estado sale igual", o + o2)
         for que, nodo, extra, dice in (("DLL sin el partido directo", "Intro/MenuTitle", dict(sin_escena=1), "no trae el partido directo"), ("con un partido ya cargado", "Match/MatchIdle", {}, "Ya hay un partido cargado"),
                                        ("en un modo online", "Intro/MenuTitle", dict(modo=30), "online")):
             falso(nodo=nodo, reiniciar=1, **extra); a0 = falso(); c, o = cmd("escena", "p1"); f = falso(sin_escena=0, modo=8)
@@ -483,12 +490,40 @@ def main():
         ver(c == 0 and "2 tarjetas" in o and "Jugadores > Piel nueva   [interruptor w700 = 0]" in o and "x701" in o and "(de 0 a 4)" in o and "0 Baja, 1 Media, 2 Alta" in o and "Tela" not in o
             and "1 tarjetas" in o2 and "z703" in o2 and "Piel" not in o2 and "1 tarjetas" in o3 and "Piel nueva" in o3,
             "orden \"menu\": las tarjetas del mod con sus filas, valores y rangos (y busca por texto)", o + o2 + o3)
+        # frenar la carga por etapas, estadio solo y partes del estadio
+        falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.4, carga_partido=1.0)
+        open(os.path.join(d, "escenas", "solo.txt"), "w").write("partido = 101 102 juega=nadie\nfrenar = estadio_solo\nestadio = 9\n")
+        c, o = cmd("escena", "solo"); f = falso(); c2, o2 = cmd("estadio", "cancha", "no"); f2 = falso(); c3, o3 = cmd("estadio"); c4, o4 = cmd("estadio", "todas", "si"); f4 = falso(); c5, o5 = cmd("seguir"); time.sleep(1.6); f5 = falso()
+        ver(c == 0 and "carga frenada donde se pidio" in o and "CARGA FRENADA en la etapa 14.5: el estadio a la vista, sin jugadores" in o and f["nodo"] == "Match/MatchSetup" and f["telon"] == 0 and "script\\flow" not in open(os.path.join(sider, "estudio", "pedido.txt")).read()
+            and c5 == 0 and "La carga sigue sola" in o5 and f5["nodo"] == "Match/MatchIdle", "escena \"estadio solo\": la carga queda frenada con el estadio a la vista, sin la pantalla de carga, y sigue cuando se pide", o + o5 + str(f) + str(f5))
+        ver(c2 == 0 and f2["apagadas"] == ["cancha"] and c3 == 0 and "cancha          APAGADA" in o3 and "red1            no cargada" in o3 and c4 == 0 and f4["apagadas"] == [], "partes del estadio: apaga una, las lista y vuelve todo", o2 + o3 + o4)
+        falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.4, carga_partido=1.0); c, o = cmd("frenar", "de_a_una"); open(os.path.join(d, "escenas", "normal.txt"), "w").write("partido = 101 102 juega=nadie\ntelon = no\n")
+        h = threading.Thread(target=lambda: res.update(r=cmd("escena", "normal"))); res = {}; h.start(); pasos = []
+        for _ in range(60):
+            time.sleep(0.5); c2, o2 = cmd("frenar")
+            if "CARGA FRENADA" in o2: pasos.append(re.search(r"etapa (\d+)", o2).group(1)); cmd("seguir")
+            if not h.is_alive(): break
+        h.join(60)
+        ver(c == 0 and "se frena en cada etapa" in o and pasos == ["4", "8", "11", "14"] and res["r"][0] == 0, "de a una: se frena en cada etapa y sigue con la orden", o + str(pasos) + str(res))
+        c, o = cmd("frenar", "cocina"); c2, o2 = cmd("frenar"); c3, o3 = cmd("seguir"); open(os.path.join(d, "escenas", "malf.txt"), "w").write("frenar = estadio\nestadio = 9\n"); c4, o4 = cmd("escena", "malf")
+        ver(c == 1 and "No se frenar en" in o and c2 == 0 and "estadio_solo" in o2 and c3 == 1 and "no esta frenada" in o3 and c4 == 1 and "va en una escena con" in o4, "frenar mal pedido: lo dice y no toca nada", o + o2 + o3 + o4)
+        falso(modo=30); c, o = cmd("frenar", "estadio"); c2, o2 = cmd("estadio", "cancha", "no"); f = falso(modo=8); ver(c == 1 and c2 == 1 and "online" in o and "online" in o2 and f["apagadas"] == [], "en un modo online no frena la carga ni toca el estadio", o + o2)
+        # vistas propias y recarga en vivo, por ordenes
+        c, o = cmd("ver"); c1, o1 = cmd("ver", "dibujo"); c2, o2 = cmd("ver", "dibujo", "stadium"); c3, o3 = cmd("ver", "pasadas"); c4, o4 = cmd("ver", "costo"); f = falso(); c5, o5 = cmd("ver", "nada")
+        ver(c == 0 and "dibujo" in o and "costo" in o and c1 == 0 and "face_high.fmdl" in o1 and "ball.fmdl" in o1 and c2 == 0 and "stadium_st009" in o2 and "face_high" not in o2 and c3 == 0 and "LIGHTING" in o3 and c5 == 1 and "No conozco la vista" in o5,
+            "orden \"ver\": que se dibuja ahora y las pasadas del motor, con filtro por texto", o + o1 + o2 + o3 + o5)
+        ver(c4 == 0 and "1c02aa55 piel 1.20 ms" in o4 and not f["prueba"] and f["iguales"], "ver costo: prende el medidor dentro de una prueba, lee el costo por shader y deja todo como estaba", o4 + str(f))
+        c, o = cmd("recargar", "shaders"); f = falso(); falso(fps=4); c2, o2 = cmd("recargar", "shaders"); f2 = falso(fps=60); c3, o3 = cmd("recargar", "todo"); f3 = falso()
+        ver(c == 0 and "Shaders recargados" in o and f["recargas"] == 1 and c2 == 1 and "cuadros por segundo" in o2 and f2["recargas"] == 1 and c3 == 0 and f3["recargas_todo"] == 1,
+            "recargar en vivo: shaders o todo, y nunca con el juego lento (regla de la placa)", o + o2 + o3)
         a0 = falso()
         v = ([] if WIN else ["xvfb-run", "-a", "mono"]) + [os.path.join(d, "Estudio.exe"), "ventana", "--probar", "vivo"]
         r = subprocess.run(v, capture_output=True, text=True, timeout=120, cwd=d); f = falso()
         lv = [x for x in os.listdir(os.path.join(d, "pruebas")) if x.startswith("vivo_")]; tv = open(os.path.join(d, "pruebas", lv[0])).read() if lv else ""
         ver(r.returncode == 0 and [701, 0, 4.0] in f["sets"] and [700, 3, 1.0] in f["sets"] and [702, 1, 2.0] in f["sets"], "menu en vivo en la ventana: mover una perilla, un interruptor y una opcion llega al juego", r.stdout + r.stderr + str(f["sets"]))
         ver(f["alternados"] == a0["alternados"] + 2 and f["bypass"] == 0 and not f["prueba"] and f["iguales"], "menu en vivo: al cerrar la ventana vuelve todo (valores, imagen original, prueba cerrada)", str(f))
+        ver(f["inventarios"] == a0["inventarios"] + 1 and "VISTA: MODELOS de este cuadro: 3 | face_high.fmdl" in r.stdout, "vistas en ventana aparte: abre, lee lo que se dibuja y cierra", r.stdout + r.stderr)
+        ver("ETAPAS: " in r.stdout and "cancha APAGADA, publico" in r.stdout and ["cancha", "0"] in f["partes_ped"] and f["partes_ped"][-1] == ["todas", "1"] and f["apagadas"] == [], "ventana de etapas: apaga una parte del estadio y al cerrarla vuelve completo", r.stdout + r.stderr)
         ver(len(lv) == 1 and "todo_junto | | w700=1,x701=4,y702=2" in tv and "solo_x701 | | x701=4" in tv and "w700=0,x701=0,y702=0" in tv, "menu en vivo: lo cambiado se guarda como lista de pruebas, con lo que habia antes anotado", tv)
         if lv:
             falso(nodo="Match/MatchIdle", reiniciar=1); c, o = cmd("probar", lv[0][:-4])

@@ -102,7 +102,7 @@ Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" d
      casilla "Imagen en vivo" la foto del juego se renueva sola cada 2 segundos.
    Lo que se toca ahi NO se guarda: va dentro de una prueba del mod y vuelve solo con "Devolver todo",
    al cerrar la ventana, al correr una lista o una toma, o a los 30 segundos si el programa se muere.
-   "Guardar lo cambiado como lista" deja pruebas\vivo_FECHA.txt con lo cambiado (todo junto y cada
+   "Guardar como lista" deja pruebas\vivo_FECHA.txt con lo cambiado (todo junto y cada
    valor solo) para sacar el antes / despues con "Probar esta lista aca". Para que un valor quede
    para siempre se sigue guardando desde el menu Insert del juego.
    La imagen original no se alterna si el juego va a menos de fps_minimo (cuidado de la placa).
@@ -113,6 +113,30 @@ Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" d
 SIN SABER hasta verlo en el juego: si el juego informa el nombre de las pantallas de paso, que numero
 de mando es el fingido (juega=local / visita), si "Saque inicial" es el renglon en el que abre la
 pantalla previa, y si estadio / hora / clima de Sider actuan por este camino.
+
+QUE HACE EL JUEGO, ETAPAS DE LA CARGA, ESTADIO Y VISTAS PROPIAS (01/01, probado contra el juego falso; SIN VER en el juego)
+Pedido de Agustin: "cargar vistas que solo los desarrolladores de konami podrian ver para saber que estan
+haciendo, separar las etapas de cargas de estadios", "si no creamos esas vistas", "recargar en vivo",
+"compatibilidad con teclado y mouse". Necesita la d3d11.dll con src/estudio_juego.cpp y estudio_etapas.cpp
+(las vistas dibujo, pasadas, costo y registro, y recargar, andan con la DLL instalada).
+
+1. QUE ESTA HACIENDO EL JUEGO:   EstudioCmd juego [seguir]
+   La etapa de la carga del partido con su tiempo, las 22 listas de carga (cuantos de cuantos y cuanto
+   tardo cada una), el estadio y los ms de placa de cada etapa del render, medidos por el motor mismo.
+   Solo lee. Mientras lleva el juego a una escena lo va contando, y espera a que la carga termine de verdad.
+2. FRENAR LA CARGA:   EstudioCmd frenar ETAPA [segundos] / de_a_una / no ;  seguir
+   "EstudioCmd frenar" lista las etapas. estadio_solo = el estadio a la vista y ningun jugador creado.
+   En una escena:  frenar = estadio_solo  (escenas\estadio_solo.txt). Para el juego es una etapa que tarda.
+   Tope: 10 minutos frenada, despues sigue sola. Nunca en modos online.
+3. PARTES DEL ESTADIO:   EstudioCmd estadio  /  estadio cancha no  /  estadio todas si
+   Apaga o prende cancha, tribunas, publico, arcos, redes, carteles... del estadio a la vista, con las mismas
+   funciones con que el juego lo muestra. Vuelven solas a los 5 minutos (1 hora desde la ventana) y al cerrarla.
+4. VENTANA "Etapas y estadio": F6 de a una, F7 sigue, F8 suelta; las partes con clic o barra espaciadora.
+5. VISTAS PROPIAS:   EstudioCmd ver dibujo | pasadas | costo | registro | juego [TEXTO]
+   En la ventana, cada una en su propia ventana: F5 actualiza, Ctrl+F filtra, Esc cierra.
+6. RECARGAR EN VIVO:   EstudioCmd recargar shaders | todo
+   El mod vuelve a compilar sus shaders con el juego abierto. No lo hace si el juego va a menos de
+   fps_minimo (cuidado de la placa), ni en modos online.
 
 TOMAS FIJAS (01/01, escrito y probado contra el juego falso; SIN VER en el juego)
 Una toma fija es una foto de referencia de un momento EXACTO de la repeticion con una camara dada.

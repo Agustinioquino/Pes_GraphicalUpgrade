@@ -516,7 +516,7 @@ class Juego
                 // Nunca se aprieta si la pantalla cambio de nombre, si no esta puesta, o si la escena ya aparecio. Despues del ultimo boton
                 // permitido NO se aprieta mas: solo se espera (espera_escena, 60 s) por si la repeticion tarda en cargar.
                 // (01/01) Si la pantalla pasa a una de las puestas como ESPERAR (el juego esta cargando el partido) no se aprieta nada mas: se espera.
-                int veces = 0, apretadas = 0; bool otra = false, paseo = false; Func<Pantalla, bool> esta = x => x.Escena == paso.Hasta;
+                int veces = 0, apretadas = 0; bool otra = false, paseo = false; Func<Pantalla, bool> esta = x => x.Escena == paso.Hasta || Frenada();
                 Action<Pantalla> ver = q =>
                 {
                     if (q.Seq == p.Seq || esta(q)) { p = q; return; }
@@ -547,7 +547,7 @@ class Juego
                 }
                 if (esta(p))
                 {
-                    Obra.Decir("  " + (paso.Hasta == "partido" ? "partido cargado" : paso.Hasta + " abierta") + (apretadas == 0 ? " (ya estaba)" : " (" + apretadas + (apretadas == 1 ? " boton)" : " botones)"))); hecho = k;
+                    Obra.Decir("  " + (Frenada() ? "carga frenada donde se pidio" : paso.Hasta == "partido" ? "partido cargado" : paso.Hasta + " abierta") + (apretadas == 0 ? " (ya estaba)" : " (" + apretadas + (apretadas == 1 ? " boton)" : " botones)"))); hecho = k;
                     // si lo que sigue es el final, ya esta: aunque al abrirse la escena el juego le haya cambiado el nombre a la pantalla
                     if (k + 1 < c.Pasos.Count && c.Pasos[k + 1].Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
                 }
@@ -607,7 +607,180 @@ class Juego
         if (conFlujo != null && (flujoDestinos.Contains(x.Nodo) || x.Rastro.Any(r => r.Key > seqCarga && flujoDestinos.Contains(r.Value)))) SoltarFlujo();
         if ((DateTime.UtcNow - vigT).TotalMilliseconds < 500) return; vigT = DateTime.UtcNow;
         if (partido != null && !partidoPuesto) VigilarPartido();
+        if (hayJuego) MirarCarga();
         if (telonTexto != null && (DateTime.UtcNow - telonT).TotalSeconds > 8) Telon(telonTexto);   // el telon vence solo: se renueva mientras se trabaja
+    }
+
+    // QUE ESTA HACIENDO EL JUEGO (01/01): la etapa de carga, las listas de carga, el estadio y los ms de placa por etapa del render, que el
+    // juego sigue midiendo por dentro aunque Konami saco las pantallas que lo mostraban. Lo lee el mod (solo lectura); aca se cuenta
+    static readonly string[] Horas = { "dia", "noche" }, Climas = { "sol", "lluvia", "nieve" };
+    public static string CargaTxt(Dictionary<string, object> d)
+    {
+        var c = (Dictionary<string, object>)d["carga"]; int e = (int)Mod.Num(c, "etapa"), s = (int)Mod.Num(c, "sub"), p = (int)Mod.Num(c, "paso");
+        if (Mod.Num(c, "hay") == 0 || e < 0) return "el juego todavia no armo su cargador de partidos";
+        string otra = Mod.Num(c, "entrenamiento") > 0 ? "  (entrenamiento, paso " + (int)Mod.Num(c, "entrenamiento") + ")" : Mod.Num(c, "galeria") > 0 ? "  (galeria de repeticiones, paso " + (int)Mod.Num(c, "galeria") + ")" : Mod.Num(c, "tutorial") > 0 ? "  (tutorial, paso " + (int)Mod.Num(c, "tutorial") + ")" : "";
+        if (e == 0) return "sin carga en marcha" + otra; if (e == 16) return "partido en juego" + otra;
+        string n = Convert.ToString(c["nombre"]), pn = Convert.ToString(c["paso_nombre"]);
+        return "CARGANDO, etapa " + e + "." + s + (n == "" ? "" : " " + n) + (p >= 0 && p != 0x1d && pn != "" ? "  /  escena del partido: " + pn : "") + otra;
+    }
+    public static string PlacaTxt(Dictionary<string, object> d, bool todo)
+    {
+        var g = (Dictionary<string, object>)d["gpu"]; double t = Mod.Num(g, "total"); var et = ((System.Collections.IList)g["etapas"]).Cast<System.Collections.IList>().ToList();
+        if (t < 0 && et.Count == 0) return "";
+        Func<double, string> ms = x => x.ToString("0.00", Mod.Inv);
+        if (!todo) return (t >= 0 ? ms(t) + " ms de placa por cuadro" : "") + (et.Count == 0 ? "" : "  (" + string.Join(", ", et.Where(x => (int)Mod.Num(x[1]) <= 1 && Mod.Num(x[2]) >= 0.05 && Convert.ToString(x[0]) != "TOTAL").Take(6).Select(x => Convert.ToString(x[0]) + " " + ms(Mod.Num(x[2])))) + ")");
+        return string.Join("\r\n", et.Select(x => "    " + new string(' ', 2 * Math.Min(6, (int)Mod.Num(x[1]))) + Convert.ToString(x[0]).PadRight(24) + (Mod.Num(x[2]) < 0 ? "?" : ms(Mod.Num(x[2])) + " ms")));
+    }
+    public string Informe()
+    {
+        var d = P.JuegoAhora(); if (d == null) throw new Aviso("La DLL instalada todavia no informa que esta haciendo el juego (falta la DLL nueva).");
+        if (Mod.Num(d, "ok") == 0) throw new Aviso("El mod no puede leerlo: " + Convert.ToString(d["error"]));
+        var o = new StringBuilder("Carga: " + CargaTxt(d) + "\r\n"); var e = (Dictionary<string, object>)d["estadio"];
+        o.Append(Mod.Num(e, "hay") == 0 ? "Estadio: ninguno cargado\r\n" : "Estadio: " + (int)Mod.Num(e, "id") + ", " + Horas[Math.Max(0, Math.Min(1, (int)Mod.Num(e, "hora")))] + ", " + Climas[Math.Max(0, Math.Min(2, (int)Mod.Num(e, "clima")))] + (Mod.Num(e, "visible") != 0 ? ", a la vista" : ", creado pero oculto") + "\r\n");
+        if (Mod.Num(d, "escena_menu") >= 0) o.Append("Escena de menu (reproductor de cinematicas): paso " + (int)Mod.Num(d, "escena_menu") + "\r\n");
+        var ls = ((System.Collections.IList)d["listas"]).Cast<System.Collections.IList>().Where(x => Mod.Num(x[1]) > 0).ToList();
+        o.Append("Listas de carga: " + (ls.Count == 0 ? "vacias" : string.Join(", ", ls.Select(x => Convert.ToString(x[0]) + " " + (int)Mod.Num(x[2]) + " de " + (int)Mod.Num(x[1])))) + "\r\n");
+        // cuanto tardo cada lista en la ultima carga: desde el primer pedido hasta quedar completa. Primero las que mas tardaron
+        var lt = ls.Where(x => x.Count >= 5 && Mod.Num(x[3]) >= 0 && Mod.Num(x[4]) >= Mod.Num(x[3])).OrderByDescending(x => Mod.Num(x[4]) - Mod.Num(x[3])).ToList();
+        if (lt.Count > 0) o.Append("Lo que mas tardo en cargar: " + string.Join(", ", lt.Take(8).Select(x => Convert.ToString(x[0]) + " " + ((Mod.Num(x[4]) - Mod.Num(x[3])) / 1000).ToString("0.0", Mod.Inv) + " s")) + "\r\n");
+        string pl = PlacaTxt(d, false); if (pl != "") o.Append("Placa: " + pl + "\r\n" + PlacaTxt(d, true) + "\r\n");
+        var h = (System.Collections.IList)d["historia"];
+        if (h.Count > 0) { o.Append("Ultima carga, paso a paso:\r\n"); foreach (System.Collections.IList x in h) o.Append("  " + (Mod.Num(x[0]) / 1000).ToString("0.00", Mod.Inv).PadLeft(6) + " s  " + x[1] + "\r\n"); o.Append(ResumenCarga(h) + "\r\n"); }
+        return o.ToString().TrimEnd();
+    }
+    // cuanto duro cada etapa de la ultima carga (de la historia que lleva el mod)
+    public static string ResumenCarga(System.Collections.IList h)
+    {
+        var et = new List<KeyValuePair<string, double>>(); string ult = null; double fin = 0;
+        foreach (System.Collections.IList x in h)
+        {
+            string t = Convert.ToString(x[1]); fin = Mod.Num(x[0]) / 1000; if (!t.StartsWith("etapa ", StringComparison.Ordinal)) continue;
+            int p = t.IndexOf('.'), q = t.IndexOf("  ", StringComparison.Ordinal); string num = p > 6 ? t.Substring(6, p - 6) : "?", nom = (q > 0 ? t.Substring(q + 2).Trim() : ""); if (nom == "") nom = "etapa " + num;
+            if (num != ult) { et.Add(new KeyValuePair<string, double>(nom, fin)); ult = num; }
+        }
+        if (et.Count < 2) return "";
+        var dur = new List<string>(); for (int i = 0; i + 1 < et.Count; i++) { double s = et[i + 1].Value - et[i].Value; if (s >= 0.05) dur.Add(et[i].Key + " " + s.ToString("0.0", Mod.Inv) + " s"); }
+        return "  Etapas de la carga (" + (et[et.Count - 1].Value - et[0].Value).ToString("0.0", Mod.Inv) + " s en total): " + string.Join(", ", dur);
+    }
+    // mientras se lleva el juego a una escena: cuenta cada etapa cuando pasa y la pone en la pantalla de carga
+    bool hayJuego; int histVisto, serieVista = -1; string telonBase;
+    void EmpezarCarga()
+    {
+        hayJuego = false; histVisto = 0; serieVista = -1;
+        try { var d = P.Vive() ? P.JuegoAhora() : null; if (d == null || Mod.Num(d, "ok") == 0) return; hayJuego = true; serieVista = (int)Mod.Num(d, "serie"); histVisto = ((System.Collections.IList)d["historia"]).Count; }
+        catch (WebException) { } catch (IOException) { }
+    }
+    // El mod ya dice "partido" cuando la escena existe, pero el juego puede seguir cargando (estadio, hinchada, entrada). Con la pantalla de
+    // carga puesta se espera a que termine de verdad, asi la foto no sale a medio cargar
+    void EsperarCarga()
+    {
+        for (var t = DateTime.UtcNow; (DateTime.UtcNow - t).TotalSeconds < 120; Obra.Dormir(300))
+        {
+            Dictionary<string, object> d; try { d = P.JuegoAhora(); } catch (WebException) { return; } catch (IOException) { return; }
+            if (d == null || Mod.Num(d, "ok") == 0) return; double e = Mod.Num((Dictionary<string, object>)d["carga"], "etapa"); if (e < 1 || e > 15) return; MirarCarga();
+        }
+        Obra.Decir("  aviso: el juego sigue cargando despues de 2 minutos; sigo igual (la orden \"juego\" dice en que etapa quedo).");
+    }
+    System.Collections.IList MirarCarga()
+    {
+        Dictionary<string, object> d; try { d = P.JuegoAhora(); } catch (WebException) { return null; } catch (IOException) { return null; }
+        if (d == null || Mod.Num(d, "ok") == 0) { hayJuego = false; return null; }
+        var h = (System.Collections.IList)d["historia"]; int serie = (int)Mod.Num(d, "serie"); if (serie != serieVista || h.Count < histVisto) { serieVista = serie; histVisto = 0; }
+        for (; histVisto < h.Count; histVisto++)
+        {
+            var x = (System.Collections.IList)h[histVisto]; string t = Convert.ToString(x[1]); bool etapa = t.StartsWith("etapa ", StringComparison.Ordinal);
+            if (t.StartsWith("escena del partido", StringComparison.Ordinal)) continue;   // los 22 jugadores, de a uno: quedan en la orden "juego"
+            Obra.Decir("  carga " + (Mod.Num(x[0]) / 1000).ToString("0.0", Mod.Inv) + " s: " + t);
+            int i = t.IndexOf("  ", StringComparison.Ordinal);
+            if (etapa && telonTexto != null && telonBase != null && i > 0 && t.Length > i + 2) Telon(telonBase + ": " + t.Substring(i + 2).Trim().ToLowerInvariant());
+        }
+        return h;
+    }
+
+    // FRENAR LA CARGA POR ETAPAS (01/01). Agustin: "separar las etapas de cargas de estadios etc". {nombre, etapa, sub-paso, que se ve}
+    public static readonly string[][] Frenos = {
+        new[] { "equipos", "8", "-1", "antes de las camisetas y la escena del partido" }, new[] { "hinchada", "12", "-1", "antes de las animaciones de la hinchada" },
+        new[] { "estadio", "11", "-1", "antes de cargar el estadio" }, new[] { "sonido", "13", "-1", "con el estadio ya cargado, antes del sonido" },
+        new[] { "entrada", "14", "-1", "antes de la entrada a la cancha (ningun jugador creado)" }, new[] { "estadio_solo", "14", "5", "el estadio a la vista, sin jugadores" },
+        new[] { "jugadores", "100", "-1", "corre la entrada, pero sin crear a los 22 jugadores" }, new[] { "final", "15", "-1", "todo cargado, antes de empezar a jugar" } };
+    Dictionary<string, object> PedirEtapas(string q) { NoOnline(); var d = P.Etapas(q); if (d == null) throw new Aviso("La DLL instalada todavia no frena la carga por etapas ni toca las partes del estadio (falta la DLL nueva)."); return d; }
+    public string Frenar(string donde, int seg)
+    {
+        donde = donde.Trim().ToLowerInvariant(); if (donde == "no") { PedirEtapas("soltar=1"); return "Listo: la carga sigue sola."; }
+        if (donde == "de_a_una" || donde == "todas") { PedirEtapas("paso=1&seg=" + seg); return "La proxima carga se frena en cada etapa. Con \"seguir\" pasa a la que sigue."; }
+        var f = Frenos.FirstOrDefault(x => x[0] == donde); int n = 0;
+        if (f == null && !(int.TryParse(donde, out n) && n >= 4 && n <= 15)) throw new Aviso("No se frenar en \"" + donde + "\". Hay: " + string.Join(", ", Frenos.Select(x => x[0])) + ", de_a_una, no.");
+        PedirEtapas("frenar=" + (f == null ? n.ToString() : f[1]) + (f == null || f[2] == "-1" ? "" : "&sub=" + f[2]) + "&seg=" + seg);
+        return "La proxima carga se frena " + (f == null ? "en la etapa " + n : "en \"" + donde + "\": " + f[3]) + ".";
+    }
+    public string SeguirCarga() { var d = PedirEtapas("seguir=1"); return Mod.Num(d, "de_a_una") > 0 ? "Sigue hasta la etapa que viene." : "La carga sigue sola."; }
+    public string SoltarCarga() { var d = P.Etapas(); if (d == null || Convert.ToString(d["estado"]) == "nada" || Convert.ToString(d["estado"]) == "vencido") return ""; P.Etapas("soltar=1"); return "La carga que estaba frenada sigue sola."; }
+    public static string EtapasTxt(Dictionary<string, object> d)
+    {
+        string est = Convert.ToString(d["estado"]), m = Convert.ToString(d["motivo"]); int don = (int)Mod.Num(d, "donde");
+        if (Mod.Num(d, "frenada") > 0)
+        {
+            var f = Frenos.Where(x => x[1] == don.ToString() && (x[2] == "-1" || (int)Mod.Num(d, "donde_sub") >= int.Parse(x[2]))).LastOrDefault();
+            return "CARGA FRENADA en la etapa " + (don == 100 ? "jugadores" : don + "." + (int)Mod.Num(d, "donde_sub")) + (f == null ? "" : ": " + f[3]) + ". Sigue sola en " + (int)Mod.Num(d, "quedan") + " s";
+        }
+        if (est == "esperando") return "Esperando una carga que pase por la etapa pedida"; if (est == "paso") return "De a una: esperando la etapa que viene";
+        return m != "" ? m : "La carga no esta frenada";
+    }
+    // las partes del estadio: lista, o apagar / prender una
+    public string Estadio(string parte, bool ver, int seg = 300)
+    {
+        var d = parte == null ? P.Etapas() : PedirEtapas("parte=" + Uri.EscapeDataString(parte.ToLowerInvariant()) + "&ver=" + (ver ? 1 : 0) + "&seg=" + seg); if (d == null) throw new Aviso("La DLL instalada todavia no toca las partes del estadio (falta la DLL nueva).");
+        if (parte != null) return parte == "todas" ? "Estadio completo." : parte + (ver ? " a la vista." : " apagada (vuelve sola en " + seg + " s, o con \"estadio todas si\").");
+        return string.Join("\r\n", Partes(d).Select(x => x.Key.PadRight(16) + (x.Hay ? x.Ver ? "a la vista  " : "APAGADA     " : "no cargada  ") + x.Que));
+    }
+    public class ParteEstadio { public string Key, Que; public bool Hay, Ver; }
+    public static List<ParteEstadio> Partes(Dictionary<string, object> d) { return ((System.Collections.IList)d["partes"]).Cast<System.Collections.IList>().Select(x => new ParteEstadio { Key = Convert.ToString(x[0]), Que = Convert.ToString(x[1]), Hay = Mod.Num(x[2]) > 0, Ver = Mod.Num(x[3]) > 0 }).ToList(); }
+    bool frenarPedido;   // esta escena pidio quedar frenada: llegar es que la carga este frenada, no que empiece el partido
+    bool Frenada() { if (!frenarPedido) return false; try { var d = P.Etapas(); return d != null && Mod.Num(d, "frenada") > 0; } catch (WebException) { return false; } catch (IOException) { return false; } }
+
+    // VISTAS PROPIAS (01/01). Agustin: "si no creamos esas vistas, vista de modelos, vistas de archivos, vistas de shadders, materiales etc".
+    // Lo que el mod ya sabe contar del cuadro que el juego esta dibujando, puesto en ventanas que se leen, se filtran y se actualizan solas.
+    public static readonly string[][] Vistas = {
+        new[] { "dibujo", "Que se dibuja ahora: modelos y shaders de este cuadro" }, new[] { "pasadas", "Pasadas del motor (las etapas del render, en orden)" },
+        new[] { "costo", "Costo por shader: ms de placa de los 40 mas caros (tarda unos segundos)" }, new[] { "registro", "Registro del mod (lo ultimo de PES21FX.log)" },
+        new[] { "juego", "Que esta haciendo el juego: carga, estadio, listas y placa por etapa" } };
+    // pruebaAbierta = quien llama ya tiene una prueba abierta en el mod (los cambios en vivo de la ventana): el medidor se prende dentro de esa
+    public string Vista(string cual, bool pruebaAbierta = false)
+    {
+        switch (cual)
+        {
+            case "dibujo": return P.TextoMod("/api/inventario", "la lista de lo que se dibuja");
+            case "pasadas": return P.TextoMod("/api/pasadas", "las pasadas del motor");
+            case "juego": return Informe();
+            case "registro":
+            {
+                string f = Path.Combine(P.CarpetaMod(), "PES21FX.log"); if (!File.Exists(f)) throw new Aviso("No encuentro el registro del mod: " + f);
+                using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    long desde = Math.Max(0, s.Length - 24000); s.Seek(desde, SeekOrigin.Begin); var b = new byte[s.Length - desde]; int n = s.Read(b, 0, b.Length);
+                    string t = Encoding.GetEncoding(28591).GetString(b, 0, n); int i = desde > 0 ? t.IndexOf('\n') + 1 : 0; return t.Substring(i);
+                }
+            }
+            case "costo":
+            {
+                // el medidor (x375) solo se prende dentro de una prueba: al terminar vuelve solo a como estaba
+                NoOnline(); if (!pruebaAbierta && PruebaAbierta()) throw new Aviso("El mod tiene una prueba abierta de otro programa: espero a que termine.");
+                P.Pedir("/api/prueba?on=1", "");
+                try { P.Poner(new[] { new Fila { N = 375, C = 0, V = 1 } }); return P.TextoMod("/api/perfil", "el costo por shader", 70000); }
+                finally { if (!pruebaAbierta) { try { P.Pedir("/api/prueba?on=0", ""); } catch (WebException) { } catch (IOException) { } } }
+            }
+            default: throw new Aviso("No conozco la vista \"" + cual + "\". Hay: " + string.Join(", ", Vistas.Select(x => x[0])));
+        }
+    }
+    // RECARGAR EN VIVO: el mod vuelve a leer y compilar sus shaders (o tambien su configuracion) con el juego abierto.
+    // Regla de la placa (30/12): nunca con el juego a menos de fps_minimo, y una cosa por vez
+    public string Recargar(bool todo)
+    {
+        NoOnline(); var d0 = P.Datos(); Thread.Sleep(700); var d1 = P.Datos(); double f = (Mod.Num(d1, "cuadro") - Mod.Num(d0, "cuadro")) / Math.Max(1e-3, Mod.Num(d1, "hora") - Mod.Num(d0, "hora")), min = FpsMinimo();
+        if (f < min) throw new Aviso("El juego va a " + f.ToString("0", Mod.Inv) + " cuadros por segundo (menos de " + min.ToString("0", Mod.Inv) + "): con la placa al tope no se recargan los shaders.");
+        if (todo && PruebaAbierta()) throw new Aviso("Hay una prueba abierta en el mod (cambios en vivo o una lista): recargar la configuracion ahora pisaria lo que la prueba tiene que devolver. Cerrala primero.");
+        P.Pedir(todo ? "/api/reload" : "/api/shaders", ""); Thread.Sleep(1500); var d = P.Datos();
+        return (todo ? "Configuracion y shaders" : "Shaders") + " recargados. Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + (d.ContainsKey("error_shader") && d["error_shader"] != "" ? "\r\nERROR DE SHADER: " + d["error_shader"] : "");
     }
 
     // TELON: la pantalla de carga del Estudio encima del juego (la dibuja el mod). Vence sola; aca se renueva y se saca al terminar
@@ -698,7 +871,7 @@ class Juego
     }
 
     // ---------------------------------------------------------------- una escena completa
-    static readonly string[] ClavesEscena = { "titulo", "camino", "pausa", "camara", "partido", "telon" };
+    static readonly string[] ClavesEscena = { "titulo", "camino", "pausa", "camara", "partido", "telon", "frenar" };
     public Ini Escena(string nombre) { return Escena(new Ini(En("escenas", nombre)), nombre); }
     public Ini Escena(Ini e, string nombre)
     {
@@ -716,6 +889,8 @@ class Juego
             int est; if (p.Datos.Uno("clima") == "lluvia" && int.TryParse(p.Datos.Uno("estadio"), out est) && Array.IndexOf(new[] { 50, 63, 69, 70, 82, 84 }, est) >= 0) throw new Aviso("El estadio " + est + " no tiene luz de lluvia: el juego puede quedarse cargando. Pedi otro clima u otro estadio.");
         }
         if (p.Datos.Varios("flujo").Any() && camino == "") throw new Aviso("Una escena con cambio de flujo necesita su camino (camino = ...): sin el no se cuando sacar el cambio.");
+        string frenar = e.Uno("frenar").Trim().ToLowerInvariant(); if (frenar != "" && pd == null) throw new Aviso("\"frenar = ...\" va en una escena con \"partido = ...\": es la carga de ese partido la que se frena.");
+        if (frenar != "" && Frenos.All(x => x[0] != frenar)) throw new Aviso("frenar tiene que ser: " + string.Join(", ", Frenos.Select(x => x[0]))); bool quedoFrenada = false; frenarPedido = false;
         bool telon = tl == "" ? p.Datos.Varios("flujo").Any() : tl == "si";   // por defecto, siempre que el juego pasa por pantallas que no hace falta ver
         try
         {
@@ -726,23 +901,32 @@ class Juego
                 Abrir();
                 if (!P.Hay("/api/escena")) throw new Aviso("La DLL instalada todavia no trae el partido directo (falta la DLL nueva).");
                 var q = P.Pantalla(); if (q.Escena != "menu_o_editar") throw new Aviso("Ya hay " + (q.Escena == "repeticion" ? "una repeticion abierta" : "un partido cargado") + ": sali al titulo del juego y pedi la escena de nuevo.");
-                if (telon) Telon("Cargando el partido");
+                EmpezarCarga(); telonBase = "Cargando el partido"; if (telon) Telon(telonBase);
+                if (frenar != "") { Obra.Decir("  " + Frenar(frenar, 600)); frenarPedido = true; }
+                else { var fe = P.Etapas(); string est = fe == null ? "" : Convert.ToString(fe["estado"]); if (est == "esperando" || est == "paso") { frenarPedido = true; Obra.Decir("  (hay un freno de carga pedido: la escena termina cuando la carga quede frenada)"); } }
                 ArmarPartido(pd); Cargar(p, true);
             }
             else
             {
                 if (!p.Vacio) Cargar(p, true);
                 Abrir();
-                if (telon) Telon("Cargando la escena");
+                EmpezarCarga(); telonBase = "Cargando la escena"; if (telon) Telon(telonBase);
             }
             if (camino != "") Ir(camino);
             // un partido que no puso el mod (ya habia una pantalla previa abierta a mano, por ejemplo) no se da por bueno
             if (pd != null && partido != null && !partidoPuesto) VigilarPartido();
             if (pd != null && !partidoPuesto) throw new Aviso("El juego llego a un partido, pero no es el que pidio el Estudio: el mod no llego a poner los equipos.");
+            if (frenarPedido)
+            {
+                var fd = P.Etapas(); quedoFrenada = fd != null && Mod.Num(fd, "frenada") > 0;
+                if (!quedoFrenada) throw new Aviso("El partido cargo sin frenarse donde se pidio" + (fd != null && Convert.ToString(fd["motivo"]) != "" ? " (" + Convert.ToString(fd["motivo"]) + ")" : "") + ".");
+                Obra.Decir("  " + EtapasTxt(fd) + " (o con \"seguir\")."); if (hayJuego) MirarCarga();
+            }
+            else if (hayJuego) { EsperarCarga(); Obra.Dormir(300); var h = MirarCarga(); string r = h == null ? "" : ResumenCarga(h); if (r != "") Obra.Decir(r); }
         }
-        finally { Obra.Limpiar(() => { bool sacado = false; try { SoltarFlujo(); sacado = true; } finally { try { DesarmarPartido(sacado); } finally { TelonFuera(); } } }); }
+        finally { Obra.Limpiar(() => { bool sacado = false; if (frenarPedido && !quedoFrenada) { try { SoltarCarga(); } catch (Aviso) { } catch (WebException) { } catch (IOException) { } } frenarPedido = false; try { SoltarFlujo(); sacado = true; } finally { try { DesarmarPartido(sacado); } finally { TelonFuera(); } } }); }
         if (!p.Vacio) ContarCargado(p);
-        if (p.PideEscena && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
+        if (p.PideEscena && !quedoFrenada && !Coincide(p)) throw new Aviso("El mod NO ve la escena pedida: para el es " + Partido() + ". Si ya habia un partido abierto, sali al menu principal y pedila de nuevo.");
         return e;
     }
     Dictionary<string, object> Match() { return (Dictionary<string, object>)P.Json("/api/ping")["match"]; }
