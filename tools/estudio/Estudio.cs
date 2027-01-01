@@ -21,6 +21,9 @@ static class Programa
   probar LISTA [ESCENA]          corre pruebas\LISTA.txt: fotos, medidas y antes / despues en resultados\
                                  con un renglon ""movimiento | todo"" tambien prueba cada cambio girando y acercando la camara y moviendo el tiempo
   foto [ARCHIVO.jpg]             una foto del juego como esta
+  toma guardar NOMBRE [camara]   toma fija: guarda la foto de referencia de este momento de la repeticion (tomas\NOMBRE)
+  toma comparar NOMBRE | todas   vuelve a ese momento y esa camara, saca la foto y dice si la imagen cambio y donde (tomas\index.html)
+  tomas                          las tomas fijas guardadas
   cargar clave=valor ...         pedirle al juego: estadio=9 hora=dia clima=sol estacion=verano carpeta=C:\x anotar=texto
                                  ""archivo=nombre_o_ruta_en_el_juego > C:\mi_archivo""   (vale para lo proximo que el juego cargue)
   soltar                         sacar el pedido y desenchufar el mando fingido
@@ -62,6 +65,16 @@ static class Programa
             case "campo": falta(1); j.P.Pedir("/api/mando?campo=" + int.Parse(uno), ""); Thread.Sleep(300); Console.WriteLine(j.P.Pantalla()); break;
             case "escena": falta(1); j.Escena(uno); Console.WriteLine(Estado(j)); break;
             case "probar": { falta(1); Ini e = a.Length > 2 ? j.Escena(a[2]) : null; new Corrida(j).Correr(uno, e); break; }
+            case "tomas": { var t = Corrida.ListaTomas(j.Dir); Console.WriteLine(t.Length == 0 ? "No hay tomas fijas guardadas." : string.Join("\r\n", t)); break; }
+            case "toma":
+            {
+                // toma guardar NOMBRE [camara ...]   |   toma comparar NOMBRE o todas
+                falta(2); string orden = uno.ToLowerInvariant();
+                if (orden == "guardar") new Corrida(j).Tomas(new List<string> { a[2] }, true, string.Join(" ", a.Skip(3)));
+                else if (orden == "comparar") return new Corrida(j).Tomas(a[2].ToLowerInvariant() == "todas" ? Corrida.ListaTomas(j.Dir).ToList() : new List<string> { a[2] }, false, null) == 0 ? 0 : 3;   // 3 = alguna toma no quedo igual (1 y 2 son errores)
+                else throw new Aviso("Va: toma guardar NOMBRE [camara]   o   toma comparar NOMBRE   o   toma comparar todas");
+                break;
+            }
             case "foto": { var b = j.P.Foto("foto"); string f = Path.GetFullPath(uno ?? Path.Combine(j.Dir, "foto.jpg")); File.WriteAllBytes(f, b); Console.WriteLine(f); break; }
             case "cargar":
             {
@@ -94,7 +107,7 @@ static class Programa
 
 class Ventana : Form
 {
-    readonly Juego j; readonly ListBox escenas = new ListBox(), pruebas = new ListBox(); readonly TextBox registro = new TextBox(), camino = new TextBox(); readonly PictureBox foto = new PictureBox(); readonly Label estado = new Label();
+    readonly Juego j; readonly ListBox escenas = new ListBox(), pruebas = new ListBox(); readonly TextBox registro = new TextBox(), camino = new TextBox(); readonly PictureBox foto = new PictureBox(); readonly CheckBox vivo = new CheckBox(); volatile bool enVivo; readonly Label estado = new Label();
     readonly List<Button> botones = new List<Button>(); readonly Button parar; readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer(); Thread obra; volatile bool mirando; bool cerrando; int sinMirar;
 
     public Ventana(Juego juego, bool probar)
@@ -112,11 +125,15 @@ class Ventana : Form
         // la escena elegida en la lista de arriba da la camara y la pausa (no se vuelve a cargar: se prueba donde este el juego)
         boton("Probar esta lista aca", () => { string es = null; Invoke((Action)(() => es = escenas.SelectedItem as string)); string d = new Corrida(j).Correr(Elegido(pruebas, "una lista"), es == null ? null : new Ini(j.En("escenas", es))); Mostrar(File.ReadAllBytes(Path.Combine(d, "hoja_1.jpg"))); Process.Start(Path.Combine(d, "index.html")); });
         boton("Foto del juego ahora", () => Mostrar(j.P.Foto("foto")));
+        // tomas fijas: el nombre se escribe en el cuadro de abajo (el mismo del camino)
+        boton("Guardar esta vista como toma fija", () => new Corrida(j).Tomas(new List<string> { Texto(camino) }, true, CamaraElegida()));
+        boton("Comparar con las tomas fijas", () => { new Corrida(j).Tomas(Corrida.ListaTomas(j.Dir).ToList(), false, null); Process.Start(Path.Combine(Path.Combine(j.Dir, "tomas"), "index.html")); });
         boton("Abrir la carpeta de resultados", () => { string d = Path.Combine(j.Dir, "resultados"); Directory.CreateDirectory(d); Process.Start(d); });
         boton("Revisar que esta puesto y que falta", () => { foreach (var l in j.Revisar()) Obra.Decir(l); });
-        y += 6; titulo("Ensenarle un camino nuevo"); camino.SetBounds(8, y, 230, 24); camino.Text = "nombre_del_camino"; izq.Controls.Add(camino); y += 28;
+        y += 6; titulo("Nombre (camino nuevo o toma fija)"); camino.SetBounds(8, y, 230, 24); camino.Text = "nombre_del_camino"; izq.Controls.Add(camino); y += 28;
         boton("1. Empezar a anotar mis botones", () => { j.Grabar(true); Obra.Decir("Anotando. Anda con tu mando hasta la escena y toca el boton 2."); });
         boton("2. Guardar: esta pantalla es la escena", () => Obra.Decir("Camino guardado: " + j.GuardarCamino(camino.Text.Trim())));
+        vivo.SetBounds(8, y, 230, 22); vivo.Text = "Imagen en vivo (una foto cada 2 segundos)"; vivo.CheckedChanged += (s, e) => enVivo = vivo.Checked; izq.Controls.Add(vivo); y += 26; izq.AutoScroll = true;
         y += 6; parar = new Button { Text = "PARAR", Left = 8, Top = y, Width = 230, Height = 32, Enabled = false, BackColor = Color.MistyRose }; parar.Click += (s, e) => { Obra.Parar = true; }; izq.Controls.Add(parar);
         estado.Dock = DockStyle.Top; estado.Height = 62; estado.Padding = new Padding(8, 6, 8, 0); estado.Text = "Mirando el juego...";
         registro.Dock = DockStyle.Bottom; registro.Height = 170; registro.Multiline = true; registro.ReadOnly = true; registro.ScrollBars = ScrollBars.Vertical; registro.BackColor = Color.White;
@@ -142,6 +159,9 @@ class Ventana : Form
             reloj.Stop(); try { j.Soltar(); } catch (Exception) { }
         };
     }
+    string Texto(TextBox t) { string s = null; Invoke((Action)(() => s = t.Text.Trim())); return s; }
+    // la camara de la escena elegida en la lista (si hay una elegida y tiene camara); si no, la que tenga el juego
+    string CamaraElegida() { string es = null; Invoke((Action)(() => es = escenas.SelectedItem as string)); return es == null ? "" : new Ini(j.En("escenas", es)).Uno("camara"); }
     void Listar() { escenas.Items.Clear(); escenas.Items.AddRange(j.Lista("escenas")); pruebas.Items.Clear(); pruebas.Items.AddRange(j.Lista("pruebas")); }
     string Elegido(ListBox l, string que) { string s = null; Invoke((Action)(() => s = l.SelectedItem as string)); if (s == null) throw new Aviso("Elegi " + que + " de la lista."); return s; }
     void Mostrar(byte[] jpg) { var b = new Bitmap(new MemoryStream(jpg)); BeginInvoke((Action)(() => { var v = foto.Image; foto.Image = b; if (v != null) v.Dispose(); })); }
@@ -158,7 +178,16 @@ class Ventana : Form
             try
             {
                 if (!trabajando && sinMirar > 0) { sinMirar--; t = "El mod tiene una prueba abierta que no es de este programa en este momento: espero a que la cierre solo (30 segundos)."; }
-                else { t = Programa.Estado(j); if (trabajando) j.Latido(); else if (j.PruebaAbierta()) sinMirar = 20; }
+                else
+                {
+                    t = Programa.Estado(j); if (trabajando) j.Latido(); else if (j.PruebaAbierta()) sinMirar = 20;
+                    // imagen en vivo: solo cuando este programa no esta trabajando y no hay una prueba de otro abierta (la foto la saca el mod: no roba el foco)
+                    else if (enVivo && j.P.Vive())
+                    {
+                        // su propio cuidado: una foto que no llega no tapa el estado, y no se pide si justo arranco un trabajo (el mod saca una foto por vez)
+                        try { if (!(obra != null && obra.IsAlive)) Mostrar(j.P.Foto("vivo")); } catch (Aviso) { } catch (WebException) { } catch (IOException) { }
+                    }
+                }
             }
             catch (Exception e) { t = "No pude leer el estado: " + e.Message; }
             try { BeginInvoke((Action)(() => estado.Text = t)); } catch (InvalidOperationException) { }
@@ -169,7 +198,7 @@ class Ventana : Form
     void Hacer(Action f)
     {
         if (obra != null && obra.IsAlive) return;
-        foreach (var b in botones) b.Enabled = false; parar.Enabled = true; Obra.Parar = false;
+        foreach (var b in botones) b.Enabled = false; parar.Enabled = true; Obra.Parar = false; vivo.Checked = false;   // la imagen en vivo se apaga al trabajar: asi no pisa la foto del resultado
         obra = new Thread(() =>
         {
             try { f(); }

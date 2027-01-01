@@ -386,6 +386,13 @@ class Juego
 
     // ---------------------------------------------------------------- abrir y cuidar
     bool Corre() { return Process.GetProcessesByName(proceso).Length > 0; }
+    // una marca de "esta vez que se abrio el juego" (la hora en que arranco su proceso); "" si no se puede saber
+    public string Sesion()
+    {
+        string f = Cfg.Uno("sesion_fija"); if (f != "") return f;   // solo para las pruebas automaticas
+        try { var p = Process.GetProcessesByName(proceso); return p.Length == 0 ? "" : p.Min(x => x.StartTime).ToUniversalTime().ToString("yyyyMMddHHmmss"); }
+        catch (Exception) { return ""; }
+    }
     public bool Abierto { get { return P.Vive() || Corre(); } }
     public void Abrir()
     {
