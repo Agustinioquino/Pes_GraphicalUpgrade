@@ -785,7 +785,7 @@ static void UploadParams() {
 }
 
 // ---------------------------------------------------------------- estado por contexto
-struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int est = 0; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; int kitSeen = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
+struct CtxState { const ShaderEntry* ps = nullptr; const ShaderEntry* vs = nullptr; const ShaderEntry* cs = nullptr; ID3D11Device* dev = nullptr; bool devKnown = false; ID3D11Buffer* lastHairCB = nullptr; uint64_t lastFace = 0; bool clothCS = false; ID3D11DepthStencilView* shadowDSV = nullptr; bool gameShadow = false; int est = 0; int hsCas = -1; const void* hsB2 = nullptr; bool hsWorld = false; const void* kitB2 = nullptr; UINT kitB2o = 0; int hsOrd = 0; int kitSeen = 0; SpCtx sp; };   // hs*: (22/12) cascada y b2 con que se armo el b2 del atlas en esta grabacion
    // shadowDSV: (27/10 c) el DSV puesto es el shadow map del sol del juego (sombra de la cabeza)   // clothCS: el CS puesto es el simulador del mod de ropa (diagnostico en Dispatch)   // lastHairCB: b11 de la ultima cara dibujada en este contexto (la boca la hereda)
 static std::unordered_map<ID3D11DeviceContext*, CtxState> s_ctx;
 static std::shared_mutex s_ctxMutex;
@@ -841,6 +841,7 @@ using PFN_Dispatch = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, 
 static PFN_Dispatch o_Dispatch[2];
 template<int V> static void STDMETHODCALLTYPE hk_Dispatch(ID3D11DeviceContext* c, UINT x, UINT y, UINT z) { PerfDrawScope pds_(c, false);
     if (g_bodyDiagArmed.load(std::memory_order_relaxed) && Ctx(c).clothCS) BodyNoteClothDispatch(c, x);
+    { CtxState& cd_ = Ctx(c); GpuShaderProfCS(c, cd_.cs, cd_.sp); }   // (31/12) perfil por shader: computo
     o_Dispatch[V](c, x, y, z);
 }
 template<int V> static void STDMETHODCALLTYPE hk_OMSetRT(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d) { PerfDrawScope pds_(c, false);
@@ -1244,7 +1245,7 @@ ShaderBind BindShadersRaw(ID3D11DeviceContext* c, const ShaderBind& b) {
 template<int V> static void STDMETHODCALLTYPE hk_SetCS(ID3D11DeviceContext* c, ID3D11ComputeShader* s, ID3D11ClassInstance* const* ci, UINT n) { PerfDrawScope pds_(c, false);
     const ShaderEntry* e = FindShader(s);
     CatalogCS(e);
-    Ctx(c).clothCS = e && e->clothSim;
+    Ctx(c).clothCS = e && e->clothSim; Ctx(c).cs = e;
     if (e && e->repl && !g_cfg.bypass) {
         o_SetCS[V](c, (ID3D11ComputeShader*)e->repl, ci, n);
         if (e->dev == g_dev.dev && g_dev.paramSRV) { ID3D11ShaderResourceView* v = g_dev.paramSRV; c->CSSetShaderResources(120, 1, &v); }
@@ -2075,6 +2076,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
             else if (!d.restorePS) if (ID3D11PixelShader* hp = Lash3DHidePS()) { c->PSGetShader(&d.restorePS, nullptr, nullptr); c->PSSetShader(hp, nullptr, 0); } }
     }
     RingFaceBind(c, d.ring);   // (24/10 e) medicion del color de la cara: u7 (despues de las cejas en u5 / u6)
+    GpuShaderProfBack(c, ps, vs, s.sp);   // (31/12 tc7k1c) perfil por shader: lo que sigue ya es el dibujo real, no los efectos del mod de arriba
     return d.n > 0;
 }
 #define FX_DRAW(verts, kind, inst, call) if (g_catalogHook) { CtxState& cs_ = Ctx(c); CatalogDraw(c, cs_.vs, cs_.ps, verts, kind, inst); } t_drawVerts = (UINT)(verts); t_drawKind = (kind); DrawScope ds; bool r = BeforeDraw(c, ds); \

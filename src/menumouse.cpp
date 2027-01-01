@@ -1105,7 +1105,10 @@ static void FeedOwnPointer(void* win) {
     if (s_nLog < 10) { s_nLog++; Log("mouse en menus: puntero propio %u de la pagina (vtable %p) -> %.0f %.0f (limites %.0f %.0f %.0f x %.0f)", idx, *(void**)win, mx, my, b[0], b[1], b[2], b[3]); }
 }
 
+bool EstudioEscenaVentana(void* win);   // estudio_escena.cpp
+bool MenuMouseListo() { return s_ok; }
 static void hk_Hover(void* win) {
+    if (EstudioEscenaVentana(win)) return;   // (01/01 xzklxl) el Estudio saco al juego de esta pantalla (menu principal -> partido armado, pausa -> menu): la ventana ya se va
     FeedOwnPointer(win);
     o_hover(win);
     MotorPageSeen(win);     // motorpage.cpp: para saber si el estudio del Motor esta abierto (icono de la ultima tecla)

@@ -32,13 +32,8 @@ def medir(n=45):
     return 1000 * (float(b["hora"]) - float(a["hora"])) / k, (float(b["gpu_total_ms"]) - float(a["gpu_total_ms"])) / g, zonas
 
 
-def main():
-    a = sys.argv[1:]
-    sal = a[0]
-    jug = a[a.index("--cara") + 1] if "--cara" in a else ""
-    os.makedirs(sal, exist_ok=True)
-    if datos()["menu"] == "1":
-        sys.exit("Cerra el menu del mod (Insert) antes de medir.")
+def opciones():
+    """Las opciones del menu Insert que estan prendidas: [(va al final, titulo, fila, componente)]."""
     menu = json.loads(pedir("/api/menu").decode("utf-8", "replace"))["groups"]
     live = json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
     ops, ya = [], set()
@@ -49,6 +44,17 @@ def main():
         ya.add((i, c))
         ops.append((bool(ULTIMO.search(g["title"])), g["title"], i, c))
     ops.sort(key=lambda o: o[0])
+    return ops
+
+
+def main():
+    a = sys.argv[1:]
+    sal = a[0]
+    jug = a[a.index("--cara") + 1] if "--cara" in a else ""
+    os.makedirs(sal, exist_ok=True)
+    if datos()["menu"] == "1":
+        sys.exit("Cerra el menu del mod (Insert) antes de medir.")
+    ops = opciones()
     if "--presets" in a:
         ops, d = [], a[a.index("--presets") + 1]
         for f in sorted(x for x in os.listdir(d) if x.startswith("calidad_") and x.endswith(".ini")):

@@ -31,6 +31,7 @@
 //   GET  /api/archivo?ruta=cpk_dat/common/render/symbol/...   (23/12) una imagen de los simbolos del menu (escudo, miniface) leida por el
 //                                      lector del propio juego (archivojuego.cpp); /api/archivo_existe?ruta= solo pregunta si esta
 //   GET  /api/pantalla, POST/GET /api/mando, POST /api/pausa, GET/POST /api/tiempo   (24/12, 31/12) llevar el juego solo a una escena y mover la repeticion en pausa: ver estudio.cpp (lo maneja tools/estudio)
+//   GET/POST /api/escena, GET/POST /api/telon   (01/01) partido directo sin menus y pantalla de carga del Estudio: ver estudio_escena.cpp
 //   GET  /api/shots                    lista de capturas del panel;  GET /capturas/<archivo> la imagen
 //   GET  /<archivo>                    archivos estaticos de PES21FX\panel\ (index.html por defecto)
 #include <winsock2.h>   // antes de core.h (windows.h): si no, winsock.h choca con winsock2.h
@@ -333,7 +334,28 @@ static void Handle(SOCKET s) {
         if (t.empty()) { Send(s, 503, "text/plain", "el juego no dibuja o el exe es otro", origin); return; }
         Send(s, 200, "text/plain; charset=windows-1252", t, origin); return;
     }
+    if (!post && path == "/api/perfil") {   // (31/12 tc7k1c) ms de la placa por shader (los 40 mas caros), con x375 prendida; tarda 120 cuadros
+        if (g_cfg.live[375][0] < 0.5f) { Send(s, 409, "text/plain", "prende x375 (el medidor) dentro de una prueba", origin); return; }
+        const int r0 = GpuShaderProfRuns(); GpuShaderProfKick(); for (int i = 0; i < 400 && GpuShaderProfRuns() == r0; i++) { Sleep(100); s_testT = Now(); }
+        if (GpuShaderProfRuns() == r0) { Send(s, 503, "text/plain", "el juego no dibuja o el medidor esta apagado en el ini", origin); return; }
+        Send(s, 200, "text/plain; charset=windows-1252", GpuShaderProfReport(), origin); return;
+    }
     if (path == "/api/pantalla") { Send(s, 200, J, EstudioPantalla(), origin); return; }   // (24/12) estudio.cpp
+    if (path == "/api/escena") {   // (01/01) estudio_escena.cpp: partido directo sin menus (lo arma el Estudio; los archivos de flujo los sirve Sider)
+        if (!post) { Send(s, 200, J, QueryArg(query, "equipos") == "1" ? EstudioEscenaEquipos() : EstudioEscenaEstado(), origin); return; }
+        if (QueryArg(query, "soltar") == "1") { EstudioEscenaSoltar(); Send(s, 200, J, EstudioEscenaEstado(), origin); return; }
+        const std::string salto = QueryArg(query, "salto");   // (01/01 v2) titulo, menu (del menu principal hacia el partido armado), saque, salir (de la pausa al menu)
+        if (!salto.empty()) { const std::string e = EstudioEscenaSaltar(salto); Send(s, 200, J, e.empty() ? EstudioEscenaEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return; }
+        const auto eq = [&](const char* k) { const float v = QueryF(query, k, 0); return v >= 1.0f && v <= 262143.0f ? (unsigned)v : 0u; };   // 0 = falta o fuera de rango: Armar lo rechaza
+        const auto en = [&](const char* k, float d) { const float v = QueryF(query, k, d); return v >= -1.0f && v <= 1000.0f ? (int)v : -1; };
+        const int dir[6] = { en("directo", 0) == 1 ? 1 : 0, en("estadio", 0), en("hora", -1), en("clima", -1), en("estacion", -1), en("minutos", 0) };   // (01/01 v3) sin crear la pantalla previa
+        const std::string e = EstudioEscenaArmar(eq("local"), eq("visita"), en("mando", -1), en("lado", 0), en("importancia", -1), QueryF(query, "seg", 180), dir);
+        Send(s, 200, J, e.empty() ? EstudioEscenaEstado() : "{\"ok\":0,\"error\":" + JStr(e) + "}", origin); return;
+    }
+    if (path == "/api/telon") {   // (01/01) estudio_escena.cpp: la pantalla de carga del Estudio encima del juego (se va sola)
+        if (post) EstudioTelon(QueryArg(query, "on") == "1", QueryArg(query, "texto"), QueryF(query, "seg", 45));
+        Send(s, 200, J, EstudioTelonEstado(), origin); return;
+    }
     if (path == "/api/tiempo") {   // (31/12) estudio.cpp: la repeticion en pausa a un punto exacto, ida y vuelta (probar avanzar / retroceder)
         if (post) {
             if (!s_test.load() || !s_pausa.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1 y /api/pausa?on=1\"}", origin); return; }
