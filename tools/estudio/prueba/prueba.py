@@ -451,8 +451,12 @@ def main():
         ver(c == 0 and f["equipos"] == [101, 103] and f["apretados"] == 0 and f["saltados"] == 1 and "espero y vuelvo a probar" in o and "menu principal: pasado por el mod" in o and [f["esc_ped"][k] for k in ("estadio", "clima", "minutos")] == [0, 1, 3] and "estadio =" not in open(ped).read(),
             "partido directo desde el menu principal: si el juego no esta listo reintenta, y sin estadio va el del local", o + str(f))
         c, o = cmd("escena", "p5"); ver(c == 1 and "Ya hay un partido cargado" in o and "salir" in o, "con un partido abierto dice como salir", o)
-        time.sleep(1.5); c, o = cmd("salir"); f = falso()
-        ver(c == 0 and f["nodo"] == "TopMenu/TopMenuNew" and "en el menu principal" in o and f["apretados"] >= 1 and f["saltados"] == 2, "orden \"salir\": pausa el partido y vuelve al menu principal", o + str(f))
+        time.sleep(1.5); falso(pausa_no=1); c, o = cmd("salir"); f = falso()
+        ver(c == 0 and f["nodo"] == "TopMenu/TopMenuNew" and "en el menu principal" in o and f["apretados"] == 0 and f["saltados"] == 3, "orden \"salir\": pausa el partido por codigo (aunque la primera vez no la tome) y vuelve al menu principal, sin mando", o + str(f))
+        falso(nodo="Match/MatchIdle", reiniciar=1, modo=8); time.sleep(1.0); c, o = cmd("apretar", "START"); f = falso()
+        ver(c == 0 and f["nodo"] == "Match/MatchPause" and f["apretados"] == 0, "START dentro del partido: la pausa va por codigo, sin mando", o + str(f))
+        falso(nodo="Match/MatchIdle", reiniciar=1, modo=8, sin_pausa=1); time.sleep(1.0); c, o = cmd("salir"); f = falso(sin_pausa=0)
+        ver(c == 0 and f["nodo"] == "TopMenu/TopMenuNew" and f["apretados"] >= 1 and f["saltados"] == 1, "\"salir\" con la DLL anterior (sin pausa por codigo): START con el mando fingido", o + str(f))
         c, o = cmd("salir"); ver(c == 1 and "No hay un partido abierto" in o, "\"salir\" sin partido: lo dice y no aprieta", o)
         c, o = cmd("escena", "p5"); f = falso(); ver(c == 0 and f["equipos"] == [101, 103], "despues de salir se puede cargar otro partido", o + str(f))
         # lo que puede fallar sin la pantalla previa: cada caso sigue por el camino de siempre, o vuelve al menu y lo dice

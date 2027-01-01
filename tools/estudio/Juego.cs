@@ -524,6 +524,8 @@ class Juego
     public bool Apretar(string boton, long seq = -1)
     {
         var b = Boton(boton); bool dijo = false; int conVentana = 0;
+        // (01/01, visto en el juego) dentro del partido el juego no lee el mando fingido: la pausa va por codigo (DLL final) y lo demas se avisa
+        if (b.Key == 1 << 4 && PausaPorCodigo()) { var x = P.Pantalla(); if (x.Escena == "partido" && x.Nodo == "Match/MatchIdle") { if (seq >= 0 && x.Seq != seq) return false; string m = Pausar(); if (m != "") throw new Aviso("No pude poner la pausa: " + m + "."); return true; } }
         for (var tope = DateTime.UtcNow.AddSeconds(esperaVentana); ; )
         {
             Latido();
@@ -531,7 +533,7 @@ class Juego
             string e = Convert.ToString(r["error"]); if (e.StartsWith("la pantalla cambio", StringComparison.Ordinal)) return false;
             if (!e.StartsWith("el juego no miro", StringComparison.Ordinal)) throw new Aviso("No aprete " + boton + ": " + e);
             // el juego no esta leyendo el mando: suele ser porque hay otra ventana adelante
-            if (TraerAdelante()) { if (++conVentana > 3) throw new Aviso("El juego no lee el mando ni con su ventana adelante."); Obra.Dormir(700); continue; }
+            if (TraerAdelante()) { if (++conVentana > 3) throw new Aviso("El juego no lee el mando fingido aca, ni con su ventana adelante" + (P.Pantalla().Escena == "partido" ? " (dentro del partido no lo mira: la pausa y salir van por el mod, los demas botones no se pueden)." : ".")); Obra.Dormir(700); continue; }
             if (DateTime.UtcNow > tope) throw new Aviso("El juego no lee el mando: su ventana tiene que estar adelante y no pude ponerla.");
             if (!dijo) { Obra.Decir("El juego no lee el mando con otra ventana adelante. Espero a que sueltes teclado y mouse 15 segundos para ponerlo adelante."); dijo = true; }
             Obra.Dormir(3000);
@@ -653,20 +655,25 @@ class Juego
         if (boton == "SALTAR") Trabado(p, e != "" ? e : "la DLL instalada no sabe salir sola del menu principal (falta la nueva). Con el juego en el titulo si funciona");
         return Apretar(boton, p.Seq);
     }
-    // Agustin: una forma de salir del partido al menu desde el programa. START (con el mando fingido) pone la pausa y el mod hace "salir" + "si"
+    // pide la pausa por codigo (la DLL contesta bien recien con el menu de pausa a la vista). "" = puesta
+    bool PausaPorCodigo() { return Saltos() && P.Json("/api/escena").ContainsKey("pausa"); }
+    string Pausar() { var r = P.Json("/api/escena?salto=pausa", ""); return Mod.Num(r, "ok") != 0 ? "" : Convert.ToString(r["error"]); }
+    // Agustin: una forma de salir del partido al menu desde el programa. El mod pone la pausa por codigo (con una DLL anterior, START con el mando fingido) y hace "salir" + "si"
     public void Salir()
     {
         NoOnline(); saltos = null; var p = P.Pantalla(); if (p.Escena != "partido") throw new Aviso(p.Escena == "repeticion" ? "Hay una repeticion abierta: cerrala primero." : "No hay un partido abierto.");
         // solo amistosos (modo 8): el mismo boton en la Liga Master o en una copa abandonaria un partido que cuenta
         if (p.Modo != 8) throw new Aviso("Este partido no es un amistoso: no lo toco (salir lo daria por abandonado).");
         if (!Saltos()) throw new Aviso("La DLL instalada todavia no sabe salir del partido (falta la nueva).");
+        bool codigo = PausaPorCodigo(); string porque = "";
         for (int i = 0; p.Nodo != "Match/MatchPause"; i++)
         {
             if (p.Nodo != "Match/MatchIdle") throw new Aviso("El partido esta en otra pantalla (" + p + "): volve al juego y pedilo de nuevo. No aprieto nada.");
             for (int k = 0; k < 50 && !p.Quieta; k++) { Obra.Dormir(100); p = P.Pantalla(); }
             if (p.Nodo != "Match/MatchIdle" || !p.Quieta) continue;
-            if (i >= 5) throw new Aviso("Aprete START 5 veces y la pausa no aparecio (pantalla: " + p + "). Una cinematica puede no dejar pausar: proba en unos segundos.");
-            Apretar("START", p.Seq); for (var fin = DateTime.UtcNow.AddSeconds(4); DateTime.UtcNow < fin && (p = P.Pantalla()).Nodo != "Match/MatchPause"; ) Obra.Dormir(150);
+            if (i >= 5) throw new Aviso("Pedi la pausa 5 veces y no aparecio (pantalla: " + p + (porque == "" ? "" : "; " + porque) + "). Una cinematica puede no dejar pausar: proba en unos segundos.");
+            if (codigo) { porque = Pausar(); if (porque != "") Obra.Dormir(1000); } else Apretar("START", p.Seq);
+            for (var fin = DateTime.UtcNow.AddSeconds(4); DateTime.UtcNow < fin && (p = P.Pantalla()).Nodo != "Match/MatchPause"; ) Obra.Dormir(150);
             if (p.Escena != "partido") throw new Aviso("El partido se cerro mientras lo pausaba.");
         }
         string e = "";

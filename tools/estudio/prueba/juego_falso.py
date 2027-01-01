@@ -58,6 +58,7 @@ class J:
     carga_t, carga_fin, carga_n = 0.0, 0.0, 0   # la ultima carga de partido, para /api/juego
     soltar_edad, sin_armar = 99.0, 0   # ver /api/escena?soltar=1; veces que el juego tomo el flujo cambiado del amistoso sin el mod armado
     # ---- lo del 01/01 (c): la DLL que lee bien la pantalla, saltos por codigo y partido sin crear la pantalla previa
+    sin_pausa, pausa_no = 0, 0   # la DLL 4d742a96: sin pausa por codigo; cuantas veces el partido no la toma (un gol, una cinematica)
     vieja = 0               # la DLL de la tanda 1: sin paso_crudo, sin saltos, sin directo
     pegajoso = 0            # 1: como la DLL de la tanda 1, sigue diciendo "partido" en los menus despues del primero
     no_dibuja = 0           # cuantas veces contesta "el juego no esta dibujando" antes de aceptar el partido
@@ -162,15 +163,16 @@ def ir(nodo, carga=0.0):
 
 def saltar(que):
     """POST /api/escena?salto=...: lo que hace el juego al apretar, sin mando (estudio_escena.cpp EstudioEscenaSaltar)."""
-    donde = dict(titulo="Intro/MenuTitle", menu="TopMenu/TopMenuNew", saque="Exhibition/ExhibiMatchMenu", salir="Match/MatchPause").get(que)
+    donde = dict(titulo="Intro/MenuTitle", menu="TopMenu/TopMenuNew", saque="Exhibition/ExhibiMatchMenu", salir="Match/MatchPause", pausa=None if J.sin_pausa else "Match/MatchIdle").get(que)
     if not donde: return "salto = titulo, menu, saque o salir"
     if J.salto_no: return "el menu no tomo el pedido (un cartel o un submenu encima?)"
     if J.nodo != donde or J.paso != 6: return "no esta puesta esa pantalla"
-    if que == "salir" and J.modo != 8: return "este partido no es un amistoso: no se abandona"
+    if que == "pausa" and J.pausa_no > 0: J.pausa_no -= 1; return "el partido no tomo la pausa (una repeticion, una cinematica o el juego quieto)"
+    if que in ("salir", "pausa") and J.modo != 8: return "este partido no es un amistoso: no se abandona"
     if que == "menu" and J.esc_estado != "armado": return "primero hay que armar el partido"
     if que == "saque" and J.esc_estado != "puesto": return "este partido no lo puso el Estudio"
     J.saltados += 1
-    ir(dict(titulo="TopMenu/TopMenu", menu="TopMenu/TopMenu", saque="MatchMenuSub/MatchMenuEnd", salir="TopMenu/TopMenu")[que], 0.6 if que in ("titulo", "salir") else 0)
+    ir(dict(titulo="TopMenu/TopMenu", menu="TopMenu/TopMenu", saque="MatchMenuSub/MatchMenuEnd", salir="TopMenu/TopMenu", pausa="Match/MatchPause")[que], 0.6 if que in ("titulo", "salir") else 0)
     return ""
 
 
@@ -374,7 +376,7 @@ class H(BaseHTTPRequestHandler):
                     J.esc_ped = dict(directo=int(q.get("directo", 0)), estadio=int(q.get("estadio", 0)), hora=int(q.get("hora", -1)), clima=int(q.get("clima", -1)), estacion=int(q.get("estacion", -1)), minutos=int(q.get("minutos", 0)), local=int(q["local"]), visita=int(q["visita"]), mando=int(q.get("mando", 0)), lado=int(q.get("lado", 0)), importancia=int(q.get("importancia", -1)))
                     J.esc_hasta = time.time() + max(10.0, min(600.0, float(q.get("seg", 180)))); J.esc_estado, J.esc_motivo, J.esc_puesto = "armado", "", None; J.armados += 1
                     if J.suelta_solo: self.dar(dict(ok=1, estado="armado", pedido=J.esc_ped, quedan=100, gancho=1, motivo="")); J.esc_estado, J.esc_motivo = "fallo", "el juego no esta dibujando o no se pudo poner el gancho"; return
-                return self.dar(dict({} if J.vieja else dict(salto="nada", directo=J.dir, directo_paso=J.dir_paso, estadio=(J.esc_ped["estadio"] or 65533) if J.dir == "hecho" else -1), ok=1, estado=J.esc_estado, pedido=J.esc_ped or {}, puesto=J.esc_puesto or dict(local=0, visita=0, cambiado=0, modo_antes=-1, paso=0),
+                return self.dar(dict({} if J.vieja else dict({} if J.sin_pausa else dict(pausa=1), salto="nada", directo=J.dir, directo_paso=J.dir_paso, estadio=(J.esc_ped["estadio"] or 65533) if J.dir == "hecho" else -1), ok=1, estado=J.esc_estado, pedido=J.esc_ped or {}, puesto=J.esc_puesto or dict(local=0, visita=0, cambiado=0, modo_antes=-1, paso=0),
                                      quedan=round(max(0.0, J.esc_hasta - time.time()), 1) if J.esc_estado == "armado" else 0, gancho=1 if J.esc_estado == "armado" else 0, motivo=J.esc_motivo))
             if p == "/api/datos":
                 esc = "menu_o_editar" if J.freno and J.freno["frenada"] else "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") and not (J.nodo == "Match/MatchIdle" and time.time() - J.t_nodo < J.idle_carga) else "menu_o_editar"
