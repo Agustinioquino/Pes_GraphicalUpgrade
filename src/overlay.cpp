@@ -1518,6 +1518,10 @@ static void DrawPresetsTab() {
     // se llama con g_cfgMutex tomado por DrawMenu; las operaciones de archivo que toman el mutex se difieren
     static int pending = 0; static std::string pendingFile;   // 1 aplicar, 2 borrar, 3 quitar, 4 guardar
     const MatchInfo& m = g_cfg.match;
+    CalidadDraw();   // (01/01) calidad.cpp: Automatica / Baja / Media / Alta / Maxima / tus valores
+    if (s_fontBold) ImGui::PushFont(s_fontBold);
+    ImGui::TextUnformatted(TRS("Presets por estadio"));
+    if (s_fontBold) ImGui::PopFont();
     ImGui::TextWrapped("%s", TRS("Un preset guarda todos los interruptores y sliders del menu para un estadio. Cuando Sider avisa en que estadio se juega, el mod lo aplica solo; al cambiar a un estadio sin preset vuelve a tus valores."));
     ImGui::Spacing();
     if (!m.known) {
@@ -1534,7 +1538,7 @@ static void DrawPresetsTab() {
         if (!g_cfg.presetActive.author.empty()) { ImGui::SameLine(); ImGui::TextDisabled(TRS(" por %s"), g_cfg.presetActive.author.c_str()); }
         ImGui::SameLine();
         if (ImGui::SmallButton(TRS("Quitar (volver a mis valores)"))) pending = 3;
-        ImGui::TextDisabled("%s", TRS("Ojo: con un preset activo, el boton Guardar de arriba escribe estos valores como tuyos."));
+        ImGui::TextDisabled("%s", TRS("El boton Guardar de arriba no mezcla los valores del preset con los tuyos."));
     } else {
         ImGui::TextDisabled("%s", TRS("Preset activo: ninguno (tus valores)."));
     }
@@ -1559,6 +1563,7 @@ static void DrawPresetsTab() {
     if (s_presets.empty()) ImGui::TextDisabled("%s", TRS("(ninguno)"));
     int id = 0;
     for (auto& p : s_presets) {
+        if (p.file.rfind("calidad_", 0) == 0) continue;   // estan arriba
         ImGui::PushID(id++);
         bool active = p.file == g_cfg.presetActive.file;
         if (active) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 0.55f, 1));
@@ -2602,7 +2607,7 @@ static void DrawMenu() {
             NavItem("sec:" + s.key, s.ico, s.shown, "", s.changed);   // (08/11) mas simple: sin el conteo (esta en el titulo de la pagina)
         }
         NavHeader(TRS("SISTEMA"));
-        NavItem("presets", kIcoSliders, TRS("Presets por estadio"), g_cfg.presetActive.file.empty() ? "" : "ON", false);
+        NavItem("presets", kIcoSliders, TRS("Calidad y presets"), g_cfg.presetActive.file.empty() ? "" : "ON", false);
         NavItem("sider", kIcoPlug, TRS("Sider"), SdPendingCount() ? std::to_string(SdPendingCount()) : "", SdPendingCount() > 0);   // (14/11) modulos de Sider en tarjetas
         NavItem("tools", kIcoTools, TRS("Herramientas"), g_catalogActive || g_recordOn ? "REC" : "", false);
         NavItem("settings", kIcoGear, TRS("Ajustes"), "", false);

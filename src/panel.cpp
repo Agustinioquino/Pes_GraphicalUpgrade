@@ -71,6 +71,7 @@ static void TestEnd(const char* why) {
     PasadasOff("");    // (31/12) las pasadas del motor apagadas con /api/pasadas
     for (auto& kv : s_testOld) g_cfg.live[kv.first / 4][kv.first % 4] = kv.second;
     Log("control remoto: fin de la prueba (%s), %d valores devueltos", why, (int)s_testOld.size()); s_testOld.clear(); s_test = false;
+    CalidadFinPrueba();   // (01/01) la calidad elegida para medir vuelve a la del usuario
     EstudioTiempoFin();   // (31/12) corta el movimiento de la repeticion y, si quedo corrida, arma la vuelta (estudio.cpp)
     if (s_bypTest.exchange(false) && g_cfg.bypass) { g_cfg.bypass = false; Log("control remoto: la prueba dejo la imagen original prendida, vuelve el mod"); }   // (31/12) si el programa se corto en medio
     if (s_pausa.exchange(false)) { FreeCamPhotoPause(false); FreeCamTestHold(false); }
@@ -378,6 +379,7 @@ static void Handle(SOCKET s) {
         return;
     }
     if (path == "/api/params") { Send(s, 200, J, ApiParams(), origin); return; }
+    if (!post && path == "/api/calidad") { Send(s, 200, J, CalidadJson(), origin); return; }   // (01/01) calidad.cpp
     if (path == "/api/menu") { Send(s, 200, J, ApiMenu(), origin); return; }
     if (path == "/api/log") {
         std::string txt; long long total = 0; long long from = _atoi64(QueryArg(query, "from").c_str());
@@ -475,6 +477,9 @@ static void Handle(SOCKET s) {
             const std::string off = QueryArg(query, "off"); std::lock_guard<std::mutex> lk(g_cfgMutex);
             if (!off.empty() && !s_test.load()) { Send(s, 409, J, "{\"ok\":0,\"error\":\"primero /api/prueba?on=1\"}", origin); return; }
             Send(s, 200, J, PasadasOff(off) ? "{\"ok\":1}" : "{\"ok\":0,\"error\":\"esa pasada no se puede apagar\"}", origin); return; }
+        if (path == "/api/calidad") {   // (01/01 tc7k1c) ?modo=auto | personal | calidad_3_alta.ini ; dentro de una prueba no se guarda
+            const bool ok = CalidadElegir(QueryArg(query, "modo"), !s_test.load());
+            Send(s, ok ? 200 : 404, J, ok ? CalidadJson() : "{\"ok\":0,\"error\":\"no existe ese preset\"}", origin); return; }
         if (path == "/api/bypass") { { std::lock_guard<std::mutex> lk(g_cfgMutex); const bool on = atoi(QueryArg(query, "on").c_str()) != 0;
                 if (on && !g_cfg.bypass && s_test.load()) s_bypTest = true; else if (!on) s_bypTest = false;   // (31/12) prendido dentro de una prueba: TestEnd lo apaga si quedo puesto
                 g_cfg.bypass = on; } Send(s, 200, J, g_cfg.bypass ? "{\"bypass\":1}" : "{\"bypass\":0}", origin); return; }

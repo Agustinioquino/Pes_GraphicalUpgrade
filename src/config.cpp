@@ -739,6 +739,7 @@ bool SaveConfigValues() {
         // (20/10) una clave que no estaba cuando se leyo el ini (se agrego con el juego abierto, sin "Recargar config")
         // conserva el valor del archivo: antes se guardaba el valor vivo (0) y se perdian opciones nuevas
         if (!g_cfg.info[idx][comp].defined) continue;
+        if (PresetCubre(idx, comp)) continue;   // (01/01) lo puso un preset: el ini conserva el valor del usuario (calidad.cpp)
         // (31/10) nunca guardar fuera del rango del slider de la tarjeta (x318 se guardaba en -1.17 / 2.61 con rango 0..1)
         for (auto& g : g_cfg.groups) for (auto& sl : g.sliders) {
             if (!sl.ext.empty() || sl.idx != idx || sl.comp != comp || !sl.optVals.empty()) continue;
@@ -760,7 +761,7 @@ bool SaveConfigValues() {
     std::sort(inFile.begin(), inFile.end());
     std::vector<std::string> add; int nAdd = 0;
     auto addCell = [&](int idx, int comp, const std::string& what) {
-        if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3 || idx == 344 || FindDebugParam(idx, comp)) return;
+        if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3 || idx == 344 || FindDebugParam(idx, comp) || PresetCubre(idx, comp)) return;
         if (std::binary_search(inFile.begin(), inFile.end(), std::make_pair(idx, comp))) return;
         const float v = g_cfg.live[idx][comp]; if (!std::isfinite(v) || fabsf(v - g_cfg.base[idx][comp]) < 1e-6f) return;
         char b[96]; if (idx) snprintf(b, sizeof b, "%c%d = %g", "xyzw"[comp], idx, v); else snprintf(b, sizeof b, "%c = %g", "xyzw"[comp], v);
@@ -776,6 +777,7 @@ bool SaveConfigValues() {
     if (!f) return false;
     for (auto& l : lines) f << l << "\r\n";
     for (auto& kb : g_cfg.keys) kb.active = false, kb.cycleIdx = -1;
+    CalidadAlGuardarUnlocked();   // (01/01) lo que toco encima de un preset de calidad queda en calidad.ini
     Log("valores guardados en PES21FX.ini");
     return true;
 }
@@ -1571,7 +1573,7 @@ void UpdateClothFit(double t) {
     Log("ropa: ajuste al fisico %s (delgado +%.0f mm, ancho -%.0f mm, rango %.2f); mejoras de tela %s", v[0] > 0.5f ? "on" : "off", v[1], v[2], v[3], v[4] > 0.5f ? "activas" : "APAGADAS (version base)");
 }
 
-bool LoadConfig() { bool r = LoadConfigLocked(); LoadHairConfig(); InspectReload(); return r; }
+bool LoadConfig() { bool r = LoadConfigLocked(); if (r) CapasTrasLeer(); LoadHairConfig(); InspectReload(); return r; }
 
 // ---------------------------------------------------------------- PES21FX_hair.ini (pelo en hebras)
 // [tipos]  nombre = largo_cm, rizo, rigidez, peso, grosor_mm, densidad, brillo, flequillo [, raizR,G,B, puntaR,G,B]

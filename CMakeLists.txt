@@ -46,6 +46,7 @@ add_library(PES21FX SHARED
   src/siderui.cpp
   src/lang.cpp
   src/presets.cpp
+  src/calidad.cpp
   src/catalog.cpp
   src/grass.cpp
   src/statecache.cpp

@@ -203,7 +203,10 @@ struct Rule { uint64_t hash = 0; uint64_t vsCond = 0; std::vector<RuleAction> ac
 
 // presets por estadio (presets\stadium_<id>.ini; el estadio lo informa Sider via match.ini)
 struct PresetValue { int idx, comp; float value; };
-struct PresetFile { std::string file, name, author; int stadium = -1, timeofday = -1; std::vector<PresetValue> values; };
+// (01/01 tc7k1c) un preset puede cambiar cualquier opcion del mod: [Constants] siempre, [Jugando] solo con el partido en vivo, [Repeticion] solo en la
+// repeticion, [Tarjetas] prender / apagar = Menu... (tarjetas enteras del menu) y [Opciones] aniso / mip_bias / sombra_resolucion / sombra_cascadas
+struct PresetFile { std::string file, name, author; int stadium = -1, timeofday = -1; std::vector<PresetValue> values, jugar, repeticion;
+    std::vector<std::pair<std::string, bool>> tarjetas; float opc[4] = { -999.0f, -999.0f, -999.0f, -999.0f }; bool soloPausa = false; };
 struct MatchInfo { bool known = false; int stadium = -1, timeofday = -1, weather = -1, season = -1, tournament = -1;
     // (26/12 tc7k1c) carpeta del stadium-server de Sider, en minusculas ("classic\estadio monumental"). Vacia = estadio propio del juego. Con
     // stadium-server el id es solo la ranura: decenas de estadios distintos salen con el mismo numero
@@ -240,7 +243,6 @@ struct Config {
     bool clothDirty = false; double clothChangeT = 0; std::string clothStatus;
     MatchInfo match;                           // partido actual (match.ini)
     PresetFile presetActive;                   // preset aplicado (file vacio = ninguno)
-    std::vector<PresetValue> presetKeys;       // claves que toco el preset (se restauran a base al salir)
     bool presetManual = false;                 // el usuario aplico/quito un preset a mano: no pisar hasta el proximo partido
     std::map<uint64_t, Rule> rules;
     std::map<std::pair<uint64_t, uint64_t>, Rule> pairRules;   // (20/10) [rule <ps> vs <vs>]: acciones solo cuando ese PS se dibuja con ese VS
@@ -351,6 +353,10 @@ void MatchWind(const MatchInfo& m, unsigned long long seed);   // (02/11) viento
 void PollMatch();                               // cada ~1 s: match.ini -> preset del estadio
 bool SavePresetForMatch(const std::string& name, const std::string& author, bool onlyThisTime, std::string& outFile);
 bool DeletePresetFile(const std::string& file);
+// (01/01 tc7k1c) calidad.cpp: capas ini -> calidad -> estadio -> cambios de Agustin encima, y deteccion de la PC. "Unlocked" = con g_cfgMutex tomado
+void CapasPonerUnlocked(); void CapasTrasLeer(); bool PresetCubre(int idx, int comp); void CalidadAlGuardarUnlocked(); void CalidadTick();
+bool CalidadElegir(const std::string& modo, bool guardar); void CalidadFinPrueba(); std::string CalidadJson(); void CalidadDraw();
+std::wstring PresetRuta(const std::string& file);
 
 // ---------------------------------------------------------------- d3d
 bool InstallHooks();
