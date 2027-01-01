@@ -58,6 +58,7 @@ def main():
         c, o = cmd("estado")
         ver(c == 0 and "Intro/MenuTitle" in o and "3000 de 7000" in o, "estado: pantalla y placa", o)
 
+        falso(sin_pausa=1)   # de aca a "(01/01 b)" se prueba el mando fingido: START dentro del partido tambien va por el mando y queda anotado
         # ---- ensenarle el camino apretando botones, y despues que lo haga solo
         cmd("grabar")
         pasos = ["A", "A", "DER", "A", "A", "A", "A"]
@@ -419,6 +420,7 @@ def main():
         ver(c == 0 and o.split() == ["t1", "t2"], "lista de tomas fijas", o)
 
         # ---- (01/01 b) partido directo: el mod pone los equipos, Sider dos pantallas cambiadas, y la pantalla de carga encima
+        falso(sin_pausa=0)
         os.makedirs(os.path.join(fl, "originales", "Exhibition"), exist_ok=True)
         open(os.path.join(fl, "originales", "Exhibition", "ExhibiFlowInit.json"), "w", newline="").write('{\n\t"events":{\n\t\t"proceed":{\n\t\t\t"to":"Exhibition/ExhibiSideSetting",\n\t\t\t"go":"forward"\n\t\t}\n\t},\n\t"data":{\n\t\t"type":"process"\n\t}\n}\n')
         open(os.path.join(fl, "nodos.txt"), "a").write("Exhibition/ExhibiFlowInit\nExhibition/ExhibiChangeCompeDesignKind\nExhibition/ExhibiSideSetting\n")
