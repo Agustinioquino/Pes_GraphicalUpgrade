@@ -13,6 +13,8 @@
 //                                   (01/01) + "crudo" y "largo": el cursor del visor tal cual y el largo del anillo = lugar fijo de la grabacion
 //   POST /api/tiempo?mover=N | ir=P  lleva la repeticion EN PAUSA a pos + N cuadros, o al punto P, y la deja quieta ahi. Solo dentro de /api/prueba
 //                                   con /api/pausa puesta. Sirve para probar avanzar / retroceder y volver EXACTO al mismo punto
+//   (01/01) /api/pantalla trae "rastro": las ultimas 24 pantallas por las que paso el flujo, [seq, nombre], para no perder las que duran un cuadro.
+//   El partido directo y el telon (/api/escena, /api/telon) estan en estudio_escena.cpp
 //
 // EL NOMBRE DE LA PANTALLA (leido en el exe 1.07.02): el motor del flujo da un paso por cuadro en FUN_141fb4050(flujo, salida). flujo+0x08 = paso
 // (0 a 7; 6 = la pantalla ya esta puesta), flujo+0x78 bit 0 = acepta eventos (INFERIDO, solo se informa), flujo+0xa0 = copia del nodo actual
@@ -44,6 +46,7 @@
 namespace fx {
 
 void KeyInjectReads(unsigned out[4]); void KeyInjectRescan(); void KeyInjectConnect(bool on);   // keyblock.cpp
+void EstudioEscenaNodo(const char* nodo); void EstudioEscenaPresent();                           // estudio_escena.cpp
 
 static const unsigned kStamp = 0x62787C6A;
 static const uintptr_t kFlow = 0x141fb4050ull, kGameRoot = 0x143713268ull, kListener = 0x143806e10ull;
@@ -61,6 +64,7 @@ static const int kCampos = 5; static const int kCampo[kCampos] = { 0xa8, 0xc8, 0
 static std::atomic<int> s_campo{4};                        // cual es el nombre de la pantalla
 static std::mutex s_mx;                                    // nodo, grabacion
 static std::string s_node, s_txt[kCampos]; static int s_step = -1, s_ready = 0; static unsigned s_seq = 0; static double s_nodeT = 0.0, s_stepT = 0.0;
+static const size_t kRastro = 24; static std::vector<std::pair<unsigned, std::string>> s_rastro;   // (01/01) ultimas pantallas: [seq, nombre]
 
 struct Paso { double t0, t1; unsigned b; std::string nodo; };
 static std::atomic<bool> s_rec{false}; static double s_recT = 0.0; static std::vector<Paso> s_pasos; static unsigned s_recB = 0; static bool s_recOpen = false;
@@ -101,13 +105,16 @@ static void NotaFlujo(const char* f) {
     if (!Leer((const void*)kListener, &l, 8) || !l || l + 0x28 != f) return;   // solo el flujo de los menus
     if (!Leer(f + 8, &st, 4) || !Leer(f + 0x78, &bits, 4)) return;
     for (int i = 0; i < kCampos; i++) { ok[i] = Texto(f + kCampo[i], b[i], sizeof b[i], &n[i]); if (!ok[i]) { b[i][0] = '?'; n[i] = 1; } }   // "?" = no es un nombre
-    const int c = s_campo.load(); const double t = Now();
-    std::lock_guard<std::mutex> lk(s_mx);
-    for (int i = 0; i < kCampos; i++) if (s_txt[i].size() != n[i] || memcmp(s_txt[i].data(), b[i], n[i]) != 0) s_txt[i].assign(b[i], n[i]);
-    s_ready = bits & 1;
-    if (st != s_step) { s_step = st; s_stepT = t; }
-    if (s_node != s_txt[c]) { s_node = s_txt[c]; s_seq++; s_nodeT = t; }
-    s_notas.fetch_add(1, std::memory_order_relaxed);
+    const int c = s_campo.load(); const double t = Now(); bool cambio = false;
+    { std::lock_guard<std::mutex> lk(s_mx);
+      for (int i = 0; i < kCampos; i++) if (s_txt[i].size() != n[i] || memcmp(s_txt[i].data(), b[i], n[i]) != 0) s_txt[i].assign(b[i], n[i]);
+      s_ready = bits & 1;
+      if (st != s_step) { s_step = st; s_stepT = t; }
+      if (s_node != s_txt[c]) { s_node = s_txt[c]; s_seq++; s_nodeT = t; cambio = true;
+          if (s_rastro.size() >= kRastro) s_rastro.erase(s_rastro.begin());
+          s_rastro.emplace_back(s_seq, s_node); }
+      s_notas.fetch_add(1, std::memory_order_relaxed); }
+    if (cambio && ok[c]) { b[c][n[c]] = 0; EstudioEscenaNodo(b[c]); }   // (01/01) fuera del candado: estudio_escena.cpp (hilo del juego)
 }
 static void* hk_Flow(void* flow, void* out) {
     void* r = o_flow(flow, out);
@@ -132,6 +139,7 @@ static void Pedido() {
     if (!s_tried.load()) { s_want = true; for (int i = 0; i < 40 && !s_tried.load(); i++) Sleep(10); }
     if (s_ok.load() && Now() - antes >= 30.0) for (int i = 0; i < 40 && s_notas.load() == n0; i++) Sleep(10);
 }
+bool EstudioExeOk() { return ExeOk(); } int EstudioModo() { return Modo(); }   // (01/01) estudio_escena.cpp
 bool EstudioOnline() { return Online(Modo()); }   // panel.cpp: en los modos online tampoco se pausa ni se mueve el tiempo
 
 // los botones que ve el juego, desde el gancho de XInput (keyblock.cpp). El analogico izquierdo cuenta como cruceta: en los menus es lo mismo
@@ -150,14 +158,15 @@ void EstudioMando(unsigned botones, int lx, int ly) {
 
 std::string EstudioPantalla() {
     Pedido(); const int m = Modo(); DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid); unsigned rd[4]; KeyInjectReads(rd);
-    std::string n, cs; int st, rdy; unsigned sq; double t, ts; bool rec; size_t np; const double ya = Now();
+    std::string n, cs, ra; int st, rdy; unsigned sq; double t, ts; bool rec; size_t np; const double ya = Now();
     { std::lock_guard<std::mutex> lk(s_mx); n = s_node; st = s_step; rdy = s_ready; sq = s_seq; t = s_nodeT; ts = s_stepT; rec = s_rec.load(); np = s_pasos.size();
-      for (int i = 0; i < kCampos; i++) { cs += i ? ",\"" : "\""; cs += s_txt[i]; cs += "\""; } }
+      for (int i = 0; i < kCampos; i++) { cs += i ? ",\"" : "\""; cs += s_txt[i]; cs += "\""; }
+      for (const auto& r : s_rastro) { ra += ra.empty() ? "[" : ",["; ra += std::to_string(r.first); ra += ",\""; ra += r.second; ra += "\"]"; } }
     // hace = segundos desde que cambio el nombre; quieta_hace = segundos desde que cambio el paso (con paso 6: cuanto lleva puesta la pantalla)
     char b[460]; snprintf(b, sizeof b, "\",\"paso\":%d,\"listo\":%d,\"seq\":%u,\"hace\":%.2f,\"quieta_hace\":%.2f,\"modo\":%d,\"online\":%d,\"escena\":\"%s\",\"adelante\":%d,\"mando_leido\":%u,\"gancho\":%d,\"grabando\":%d,\"anotados\":%d,\"campo\":%d,\"campos\":[",
         st, rdy, sq, sq ? ya - t : 0.0, sq ? ya - ts : 0.0, m, Online(m) ? 1 : 0, kEscena[s_esc.load() & 3],
         pid == GetCurrentProcessId() ? 1 : 0, rd[3], s_ok.load() ? 1 : 0, rec ? 1 : 0, (int)np, s_campo.load());
-    return "{\"nodo\":\"" + n + b + cs + "]}";
+    return "{\"nodo\":\"" + n + b + cs + "],\"rastro\":[" + ra + "]}";
 }
 void EstudioCampo(int c) { Pedido(); if (c >= 0 && c < kCampos) s_campo = c; }
 
@@ -271,6 +280,7 @@ std::string EstudioTiempo() {
 void EstudioPresent() {   // hilo de render, una vez por cuadro
     if (!s_tried.load(std::memory_order_relaxed) && s_want.load(std::memory_order_relaxed)) Install();
     if (s_scan.exchange(false)) KeyInjectRescan();
+    EstudioEscenaPresent();   // (01/01) pone / saca el gancho del partido directo
     if (s_conn.load(std::memory_order_relaxed) && Now() - PanelUltimoPedido() > 120.0) { s_conn = false; KeyInjectConnect(false); Log("estudio: 2 minutos sin pedidos al panel, suelto el mando fingido"); }
     s_esc = MotorPageActive() ? 0 : (ReplayNow() || ReplayViewerCalled()) ? 1 : g_simTick.load() >= 0 ? 2 : 3;
 }

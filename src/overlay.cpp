@@ -3155,7 +3155,8 @@ void OverlayPresent(IDXGISwapChain* sc) {
     }
     const bool revHud = RevisionHudWanted();   // (22/12 tc7k1c) avisos de la revision, zonas de "Hace algo?" y texturas de trabajo (revision.cpp)
     const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
-    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+    const bool telon = EstudioTelonWanted();    // (01/01 xzklxl) pantalla de carga del Estudio (estudio_escena.cpp): se dibuja tambien con el menu cerrado
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !telon && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
@@ -3502,6 +3503,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
         if (g_cfg.clothDirty && Now() - g_cfg.clothChangeT > 0.4) SaveCloth();
     }
     MotorCoverFlush();   // (15/11 n) la tapa del Motor arriba de todo lo demas (motorgizmo.cpp)
+    if (telon && !menuShown) EstudioTelonDraw();   // (01/01 xzklxl) el telon del Estudio tapa el juego; con el menu del mod abierto no se dibuja (el menu es de Agustin)
     ImGui::Render();
     if (glassBB) { GlassBlur(glassBB); glassBB->Release(); }
     ID3D11RenderTargetView* oldRT[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
