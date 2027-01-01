@@ -159,6 +159,7 @@ struct KeyBind {
     std::string run;                       // comando especial (p.ej. reiniciar el reloj del sudor)
     bool active = false, wasDown = false;
     int cycleIdx = -1;
+    double downT = -1.0;                  // (01/01 tc7k1c) atajo de una vista de diagnostico: desde cuando se mantiene (< 0 = no espera)
     std::vector<float> saved;
 };
 
