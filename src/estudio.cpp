@@ -178,6 +178,7 @@ std::string EstudioPantalla() {
 }
 // (01/01) estudio_escena.cpp, hilo del panel: esa pantalla esta puesta y quieta AHORA
 bool EstudioEnPantalla(const char* nodo) { Pedido(); std::lock_guard<std::mutex> lk(s_mx); return s_step == 6 && s_node == nodo; }
+bool EstudioMenuPuesto() { return EstudioEnPantalla("TopMenu/TopMenuNew") || EstudioEnPantalla("Intro/MenuTitle"); }
 void EstudioCampo(int c) { Pedido(); if (c >= 0 && c < kCampos) s_campo = c; }
 
 void EstudioGrabar(bool on) {
@@ -294,6 +295,9 @@ void EstudioPresent() {   // hilo de render, una vez por cuadro
     EstudioEtapasPresent();   // (01/01) pone / saca el gancho que frena la carga por etapas
     EstudioJuegoPresent();    // (01/01) "que esta haciendo el juego": lee etapas de carga y tiempos de placa mientras el Estudio pregunta
     if (s_conn.load(std::memory_order_relaxed) && Now() - PanelUltimoPedido() > 120.0) { s_conn = false; KeyInjectConnect(false); Log("estudio: 2 minutos sin pedidos al panel, suelto el mando fingido"); }
+    // (01/01) g_simTick lo escribe el ultimo tick del partido y nadie lo borraba: despues del primer partido "hay un partido cargado" quedaba para siempre
+    // (no dejaba cargar otro). El registro del partido (0x143702208) lo pone en 0 su destructor (FUN_140a48e30): sin registro no hay partido
+    { void* reg = nullptr; if (g_simTick.load(std::memory_order_relaxed) >= 0 && Leer((const void*)0x143702208ull, &reg, 8) && !reg) g_simTick = -1; }
     s_esc = MotorPageActive() ? 0 : (ReplayNow() || ReplayViewerCalled()) ? 1 : g_simTick.load() >= 0 ? 2 : 3;
 }
 
