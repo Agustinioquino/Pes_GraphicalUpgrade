@@ -4,7 +4,7 @@
 // Leido en el exe 1.07.02 (decompilado/hallazgos/20270101_estudio_etapas_carga_estadio.cpp.md y 20270101_estudio_vistas_desarrollo.cpp.md).
 //
 //   GET /api/juego     {"ok":1,"carga":{...},"estadio":{...},"listas":[[nombre,total,cargados],...],"escena_menu":N,
-//                       "gpu":{"total":ms,"etapas":[[nombre,nivel,ms],...]},"historia":[[ms,"texto"],...]}
+//                       "gpu":{"total":ms,"etapas":[[nombre,nivel,ms],...]},"serie":N,"historia":[[ms,"texto"],...]}
 //
 // - carga: la etapa de la carga del partido (game_mode::MatchListener *(0x1436fe6a0): u8 +0x28 etapa, u8 +0x29 sub-paso; las otras tres
 //   maquinas: entrenamiento int +0x11c, tutorial +0x120, galeria +0x128) y el paso de la escena (match::Match *(L+0x130): int +8).
@@ -62,7 +62,7 @@ struct Foto {   // lo leido en un cuadro
     float gpuTotal = -1.0f; std::vector<Gpu> gpu;
 };
 static std::mutex s_mx; static Foto s_f; static std::vector<std::pair<int, std::string>> s_hist; static double s_t0 = 0.0;
-static std::atomic<double> s_ask{-1e9};
+static std::atomic<double> s_ask{-1e9}; static int s_serie = 0;   // s_serie: numero de la carga a la que pertenece la historia (s_mx)
 
 // hilo de render: una lectura por cuadro, solo mientras alguien pregunta
 static void LeerTodo(Foto* f) {
@@ -115,7 +115,7 @@ void EstudioJuegoPresent() {
     Foto f; LeerTodo(&f);
     std::lock_guard<std::mutex> lk(s_mx); const Foto& a = s_f; char b[160];
     const bool cargando = f.etapa >= 1 && f.etapa <= 15, antes = a.etapa >= 1 && a.etapa <= 15;
-    if (cargando && !antes) { s_hist.clear(); s_t0 = t; }   // empieza una carga: linea de tiempo nueva
+    if (cargando && !antes) { s_hist.clear(); s_t0 = t; s_serie++; }   // empieza una carga: linea de tiempo nueva
     if (cargando || antes) {
         if (f.etapa != a.etapa || f.sub != a.sub) { snprintf(b, sizeof b, "etapa %d.%d  %s", f.etapa, f.sub, Etapa(f.etapa)); Anotar(t, b); }
         if (f.paso != a.paso && f.paso >= 0) Anotar(t, "escena del partido: " + PasoPartido(f.paso));
@@ -140,7 +140,7 @@ std::string EstudioJuegoEstado() {
     for (int i = 0; i < kNListas; i++) { snprintf(b, sizeof b, "%s[\"%s\",%d,%d]", i ? "," : "", kLista[i], f.lst ? f.total[i] : -1, f.lst ? f.listos[i] : 0); o += b; }
     snprintf(b, sizeof b, "],\"gpu\":{\"total\":%.3f,\"etapas\":[", f.gpuTotal == f.gpuTotal && f.gpuTotal >= 0.0f && f.gpuTotal < 10000.0f ? f.gpuTotal : -1.0f); o += b;
     for (size_t i = 0; i < f.gpu.size(); i++) { snprintf(b, sizeof b, "%s[\"%s\",%u,%.3f]", i ? "," : "", f.gpu[i].nombre, f.gpu[i].nivel, f.gpu[i].ms); o += b; }
-    o += "]},\"historia\":[";
+    o += "]},\"serie\":" + std::to_string(s_serie) + ",\"historia\":[";
     for (size_t i = 0; i < s_hist.size(); i++) { o += i ? ",[" : "["; o += std::to_string(s_hist[i].first); o += ",\""; o += s_hist[i].second; o += "\"]"; }
     return o + "]}";
 }
