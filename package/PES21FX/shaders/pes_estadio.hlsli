@@ -35,7 +35,9 @@ float4 PESEstCubo(uint2 dim, float2 xz, float y, float3 n) {
   const float2 tc = clamp((xz - kEstReg.xy) / kEstReg.zw * float2(dim) - 0.5, 0.0, float2(dim) - 1.0), fl = floor(tc), f = tc - fl; const int2 a = int2(fl), b = min(a + 1, int2(dim) - 1);
   const float3 w = n * n; const int3 ax = int3(n.x < 0.0 ? 1 : 0, n.y < 0.0 ? 3 : 2, n.z < 0.0 ? 5 : 4); float4 r = 0.0;
   [unroll] for (int k = 0; k < 3; k++) { [unroll] for (int j = 0; j < 2; j++) { const int s = (ax[k] * 6 + l + j) * (int)dim.y;
-      r += w[k] * (j ? fy : 1.0 - fy) * lerp(lerp(PESEstLuzT.Load(int3(a.x, a.y + s, 0)), PESEstLuzT.Load(int3(b.x, a.y + s, 0)), f.x), lerp(PESEstLuzT.Load(int3(a.x, b.y + s, 0)), PESEstLuzT.Load(int3(b.x, b.y + s, 0)), f.x), f.y); } }
+      const float q = w[k] * (j ? fy : 1.0 - fy);
+      [branch] if (q > 0.0)   // (01/01 costo) sin leer lo que pesa 0 (la cancha mira recto para arriba y esta a la altura 0: 4 lecturas en vez de 24)
+      r += q * lerp(lerp(PESEstLuzT.Load(int3(a.x, a.y + s, 0)), PESEstLuzT.Load(int3(b.x, a.y + s, 0)), f.x), lerp(PESEstLuzT.Load(int3(a.x, b.y + s, 0)), PESEstLuzT.Load(int3(b.x, b.y + s, 0)), f.x), f.y); } }
   return r;
 }
 // luz de alrededor en Pw con normal Nw: rgb = sol que devuelven las tribunas (relativo al sol), a = cielo que se ve contra el del centro de la cancha

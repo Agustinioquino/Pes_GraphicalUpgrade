@@ -77,8 +77,9 @@ Texture1D<float4> IniParams : register(t120);
 // (13/12 tc7k1c e) fila 628: en esta pasada (composicion) m_view es camara -> mundo por filas de memoria, o sea en HLSL los ejes del mundo
 // vistos desde la camara (vista -> mundo, "arriba" del mundo en la vista) son las COLUMNAS. Medido en el log "cielo:" del 13/12: con esta
 // cuenta la luz del cuadro da el sol del cielo con 0.0 grados; con las filas (lo de antes, x628 = 1) 3 a 22 grados segun la camara.
+static float pesVw628 = 0.0;   // (01/01 costo) fila 628, leida una sola vez al empezar main (antes ~14 lecturas por pixel)
 float3 PesMvAx(int i) {
-  bool viejo = IniParams.Load(int2(628, 0)).x > 0.5;
+  bool viejo = pesVw628 > 0.5;
   float3 r = i == 0 ? float3(g_psScene.m_view._m00, g_psScene.m_view._m01, g_psScene.m_view._m02) : (i == 1 ? float3(g_psScene.m_view._m10, g_psScene.m_view._m11, g_psScene.m_view._m12) : float3(g_psScene.m_view._m20, g_psScene.m_view._m21, g_psScene.m_view._m22));
   float3 c = i == 0 ? float3(g_psScene.m_view._m00, g_psScene.m_view._m10, g_psScene.m_view._m20) : (i == 1 ? float3(g_psScene.m_view._m01, g_psScene.m_view._m11, g_psScene.m_view._m21) : float3(g_psScene.m_view._m02, g_psScene.m_view._m12, g_psScene.m_view._m22));
   return viejo ? r : c;
@@ -86,14 +87,14 @@ float3 PesMvAx(int i) {
 Texture2D<float4> StereoParams : register(t125);
 
 
-float3 PESDecN(float2 uv) {
-  float4 nb = inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uv, 0);
+float3 PESDecNb(float4 nb) {
   uint3 q = (uint3)(float3(1023,1023,3) * nb.xyw);
   float2 e = float2((q.x << 1) | (q.z >> 1), (q.y << 1) | (q.z & 1)) * 0.00097703957 - 1;
   float3 n = float3(e.xy, 1 - abs(e.x) - abs(e.y));
   if (n.z < 0) n.xy = (1 - abs(e.yx)) * (e.xy >= 0 ? 1 : -1);
   return normalize(n);
 }
+float3 PESDecN(float2 uv) { return PESDecNb(inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uv, 0)); }
 float PESLinZ(float2 uv) {
   return g_psScene.m_projectionParam.z / (inDepth.SampleLevel(g_samplerPoint_Clamp_s, uv, 0).x - g_psScene.m_projectionParam.w);
 }
@@ -122,19 +123,27 @@ cbuffer PESLightCopyC : register(b13)
 // (la sombra real es mas azul que el sol; el rojo va solo en el borde de la sombra). 0 = si, 1 = quedan como estaban
 float3 PesSomN(float3 c) { float4 p = IniParams.Load(int2(901,0)); return lerp(c, dot(c, float3(0.2126, 0.7152, 0.0722)).xxx, (p.x > 0.5 && p.w < 0.5) ? 1.0 : saturate(IniParams.Load(int2(906,0)).x)); }   // (26/12) 906 x: cuanto se sacan los tintes rojizos de la piel tapada (0 = como antes)
 bool PESSkySHOn() { return IniParams.Load(int2(525,0)).x > 0.5 && IniParams.Load(int2(533,0)).w > 0.5; }
-float3 PESSkySH(float3 n, float3 up, float3 Ld) {
-  float3 h = Ld - up * dot(Ld, up);
+// (01/01 costo) misma cuenta, separada en base + filas + suma: las filas 527..533 se leen una sola vez para todas las normales (antes 14
+// lecturas por normal). x, y, z van por canal: el rojo, el verde y el azul pueden mirar con su propia normal en una sola suma
+void PESSkySHBase(float3 up, float3 Ld, out float3 h, out float3 sd) {
+  h = Ld - up * dot(Ld, up);
   h = dot(h, h) > 1e-8 ? normalize(h) : normalize(cross(up, abs(up.x) < 0.9 ? float3(1, 0, 0) : float3(0, 0, 1)));
-  float3 sd = cross(up, h);
-  float x = dot(n, h), y = dot(n, up), z = dot(n, sd);
-  float4 a = IniParams.Load(int2(527,0)), b = IniParams.Load(int2(528,0)), c = IniParams.Load(int2(529,0)), d = IniParams.Load(int2(530,0));
-  float4 e = IniParams.Load(int2(531,0)), f = IniParams.Load(int2(532,0)), g = IniParams.Load(int2(533,0));
+  sd = cross(up, h);
+}
+float3 PESSkySHSum(float3 x, float3 y, float3 z, float4 a, float4 b, float4 c, float4 d, float4 e, float4 f, float4 g) {
   float3 E = a.xyz * 0.282095
            + float3(a.w, b.x, b.y) * (0.488603 * y) + float3(b.z, b.w, c.x) * (0.488603 * z) + float3(c.y, c.z, c.w) * (0.488603 * x)
            + d.xyz * (1.092548 * x * y) + float3(d.w, e.x, e.y) * (1.092548 * y * z) + float3(e.z, e.w, f.x) * (0.315392 * (3.0 * y * y - 1.0))
            + float3(f.y, f.z, f.w) * (1.092548 * x * z) + g.xyz * (0.546274 * (x * x - z * z));
   return max(E, 0.0);
 }
+float3 PESSkySH3(float3 nR, float3 nG, float3 nB, float3 up, float3 Ld) {
+  float3 h, sd; PESSkySHBase(up, Ld, h, sd);
+  float4 a = IniParams.Load(int2(527,0)), b = IniParams.Load(int2(528,0)), c = IniParams.Load(int2(529,0)), d = IniParams.Load(int2(530,0));
+  float4 e = IniParams.Load(int2(531,0)), f = IniParams.Load(int2(532,0)), g = IniParams.Load(int2(533,0));
+  return PESSkySHSum(float3(dot(nR, h), dot(nG, h), dot(nB, h)), float3(dot(nR, up), dot(nG, up), dot(nB, up)), float3(dot(nR, sd), dot(nG, sd), dot(nB, sd)), a, b, c, d, e, f, g);
+}
+float3 PESSkySH(float3 n, float3 up, float3 Ld) { return PESSkySH3(n, n, n, up, Ld); }
 // el color de la luz de cielo para la normal n, con brillo 1 en lo que mira para arriba (asi cada efecto conserva su fuerza de siempre)
 // === PES21 (03/12 sg9jj5) CAPSULAS DE LUZ DE AMBIENTE (paso 2; filas 567 / 568 / 570..609, headshadow.cpp CapsulesPresent) ===
 // Agustin: "metodos de renderizado de motor moderno como unreal", "una oclusion ambiental de ray tracing", "sombras sobre el piso, sobre
@@ -184,7 +193,11 @@ float PESCapsOcc(float3 pW, float3 nW, float selfK) {
   float occ = 0.0;
   [loop] for (int i = 0; i < 20; i++) {
     if (i >= n) break;
-    float4 A = IniParams.Load(int2(813 + 2 * i, 0)); float3 B = IniParams.Load(int2(814 + 2 * i, 0)).xyz;
+    float4 A = IniParams.Load(int2(813 + 2 * i, 0));
+    // (01/01 costo) la capsula mide menos de 2.9 m (headshadow.cpp CapsulesPresent): con el pie a mas de 5.5 m el medio queda siempre a mas
+    // de los 4 m de abajo. Se descarta sin leer la otra punta
+    float3 qA = A.xyz - pW; if (dot(qA, qA) > 30.25) continue;
+    float3 B = IniParams.Load(int2(814 + 2 * i, 0)).xyz;
     float3 m = 0.5 * (A.xyz + B) - pW;
     if (dot(m, m) < 16.0) occ += PESCapsOne(pW, nW, A.xyz, B, max(A.w, 0.05), selfK);
   }
@@ -230,6 +243,37 @@ float3 PESProbeSky(int i, float3 n) {   // n en el MUNDO (y arriba); irradiancia
   return max(E, 0.0);
 }
 float3 PESProbeSkyAvg(int i) { return max(IniParams.Load(int2(657 + 8 * i, 0)).xyz * 0.282095, 0.0); }
+// (01/01 costo) LAS 3 CASCADAS DEL SOL DE UNA VEZ. El paso de un punto de la vista a las cascadas es lineal: para puntos P0 + t D se
+// calculan P0 y D una sola vez (PESCascP punto, PESCascD direccion) y cada muestra es una suma. X, Y, Z = la misma coordenada en las
+// cascadas 0, 1, 2. PESCascLit: la primera cascada que contiene al punto, una lectura; misma prueba de siempre (1 = al sol)
+struct PESCasc { float3 X, Y, Z; };
+PESCasc PESCascD(float3 d) {
+  float3 h = PESShadowAlign(d, g_psScene.m_view, IniParams.Load(int2(337,0)).w);   // (31/10) w337
+  float3 s = float3(dot(h, g_psScene.m_shadowProjection._m00_m10_m20), dot(h, g_psScene.m_shadowProjection._m01_m11_m21), dot(h, g_psScene.m_shadowProjection._m02_m12_m22));
+  float3 e = float3(1.0, g_psScene.m_shadowProjection2._m03, g_psScene.m_shadowProjection2._m13);
+  PESCasc c; c.X = s.x * e; c.Y = s.y * e; c.Z = s.z * e; return c;
+}
+PESCasc PESCascP(float3 Q) {
+  float4 h = float4(PESShadowAlign(float3(Q.x, Q.y, Q.z + g_psScene.m_shadowProjection2._m33), g_psScene.m_view, IniParams.Load(int2(337,0)).w), 1.0);   // (31/10) w337
+  float3 s = float3(dot(h, g_psScene.m_shadowProjection._m00_m10_m20_m30), dot(h, g_psScene.m_shadowProjection._m01_m11_m21_m31), dot(h, g_psScene.m_shadowProjection._m02_m12_m22_m32));
+  float3 e = float3(1.0, g_psScene.m_shadowProjection2._m03, g_psScene.m_shadowProjection2._m13);
+  PESCasc c;
+  c.X = s.x * e + float3(0.0, g_psScene.m_shadowProjection2._m00, g_psScene.m_shadowProjection2._m10);
+  c.Y = s.y * e + float3(0.0, g_psScene.m_shadowProjection2._m01, g_psScene.m_shadowProjection2._m11);
+  c.Z = s.z * e + float3(0.0, g_psScene.m_shadowProjection2._m02, g_psScene.m_shadowProjection2._m12);
+  return c;
+}
+float PESCascLit(float3 X, float3 Y, float3 Z, float bnd, float2 smR) {
+  float3 zr = g_psScene.m_shadowProjection2._m30 * (1.0 + Z);
+  float3 ok = step(abs(X), float3(bnd, bnd, bnd)) * step(abs(Y), float3(bnd, bnd, bnd)) * step(float3(0.0, 0.0, 0.0), zr);
+  float3 sp = ok.x > 0.5 ? float3(X.x, Y.x, zr.x) : (ok.y > 0.5 ? float3(X.y, Y.y, zr.y) : float3(X.z, Y.z, zr.z));
+  float cI = ok.x > 0.5 ? 0.0 : (ok.y > 0.5 ? 1.0 : 2.0), lit = 1.0;      // fuera de las 3 cascadas: al sol
+  [branch] if (ok.x + ok.y + ok.z > 0.5) {
+    float2 uvM = float2(sp.x * 0.5 + 0.5, (cI + 0.5 - sp.y * 0.5) / 3.0);
+    lit = PESShadowMap.Load(int3(min(uvM * smR, smR - 1.0), 0)).x > sp.z ? 0.0 : 1.0;   // como los shaders de luz: guardado > referencia = tapado
+  }
+  return lit;
+}
 // pasto al sol alrededor del pie del punto Pv (vista): x = parte al sol (0..1), yzw = hacia donde esta el pasto al sol (vista, horizontal,
 // largo hasta 1). 12 puntos fijos en 3 anillos de 0.45 / 1.1 / 2.2 m, cada uno con su prueba en la cascada del sol que lo contiene
 float4 PESProbeGround(float3 Pv, float3 upV) {
@@ -242,28 +286,15 @@ float4 PESProbeGround(float3 Pv, float3 upV) {
   t1 = normalize(t1); float3 t2 = cross(upV, t1);
   float hK = clamp(hP, 0.15, 2.5), bnd = 1.0 - 8.0 / resS;
   float swt = 0.0, slt = 0.0; float3 dl = 0.0;
+  PESCasc c0 = PESCascP(Fb + upV * 0.12), c1 = PESCascD(t1), c2 = PESCascD(t2);   // (01/01 costo) los 12 puntos salen de una suma
   [unroll] for (int rI = 0; rI < 3; rI++) {
     float rr = rI == 0 ? 0.45 : (rI == 1 ? 1.1 : 2.2);
     float wr = rr * hK / pow(hK * hK + rr * rr, 1.5);
     [unroll] for (int aI = 0; aI < 4; aI++) {
       float ang = aI * 1.5707963 + rI * 0.7853982;
       float3 dH = t1 * cos(ang) + t2 * sin(ang);
-      float3 Q = Fb + dH * rr + upV * 0.12;
-      float4 hq = float4(PESShadowAlign(float3(Q.x, Q.y, Q.z + g_psScene.m_shadowProjection2._m33), g_psScene.m_view, IniParams.Load(int2(337,0)).w), 1.0);
-      float3 s0 = float3(dot(hq, g_psScene.m_shadowProjection._m00_m10_m20_m30), dot(hq, g_psScene.m_shadowProjection._m01_m11_m21_m31), dot(hq, g_psScene.m_shadowProjection._m02_m12_m22_m32));
-      float litQ = 1.0; bool done = false;
-      [unroll] for (int cI = 0; cI < 3; cI++) {
-        float scl = cI == 0 ? 1.0 : (cI == 1 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
-        float3 ofs = cI == 0 ? float3(0, 0, 0) : (cI == 1 ? g_psScene.m_shadowProjection2._m00_m01_m02 : g_psScene.m_shadowProjection2._m10_m11_m12);
-        float3 sp = s0 * scl + ofs;
-        float zr = g_psScene.m_shadowProjection2._m30 * (1.0 + sp.z);
-        if (!done && abs(sp.x) <= bnd && abs(sp.y) <= bnd && zr >= 0.0) {
-          float2 uvM = float2(sp.x * 0.5 + 0.5, (cI + 0.5 - sp.y * 0.5) / 3.0);
-          float dS = PESShadowMap.Load(int3(min(uvM * float2(smW, smH), float2(smW, smH) - 1.0), 0)).x;
-          litQ = dS > zr ? 0.0 : 1.0;
-          done = true;
-        }
-      }
+      float k1 = cos(ang) * rr, k2 = sin(ang) * rr;
+      float litQ = PESCascLit(c0.X + c1.X * k1 + c2.X * k2, c0.Y + c1.Y * k1 + c2.Y * k2, c0.Z + c1.Z * k1 + c2.Z * k2, bnd, float2(smW, smH));
       slt += litQ * wr; swt += wr; dl += dH * (litQ * wr);
     }
   }
@@ -289,36 +320,31 @@ float4 PESSkyVisAt(float2 uv, float zc) {
   float3 bn = acc.xyz * 2.0 - 1.0;
   return float4(dot(bn, bn) > 0.04 ? normalize(bn) : float3(0, 0, 0), saturate(acc.w));
 }
-float3 PESSkySHRel(float3 n, float3 up, float3 Ld, float3 sunN) {
-  float lu = max(dot(PESSkySH(up, up, Ld), float3(0.3, 0.5, 0.2)), 1e-4);
-  return sunN * PESSkySH(n, up, Ld) / lu;
+float3 PESSkySHRel3(float3 nR, float3 nG, float3 nB, float3 up, float3 Ld, float3 sunN) {   // (01/01 costo) base y filas una sola vez para las dos sumas
+  float3 h, sd; PESSkySHBase(up, Ld, h, sd);
+  float4 a = IniParams.Load(int2(527,0)), b = IniParams.Load(int2(528,0)), c = IniParams.Load(int2(529,0)), d = IniParams.Load(int2(530,0));
+  float4 e = IniParams.Load(int2(531,0)), f = IniParams.Load(int2(532,0)), g = IniParams.Load(int2(533,0));
+  float lu = max(dot(PESSkySHSum(dot(up, h).xxx, dot(up, up).xxx, dot(up, sd).xxx, a, b, c, d, e, f, g), float3(0.3, 0.5, 0.2)), 1e-4);
+  return sunN * PESSkySHSum(float3(dot(nR, h), dot(nG, h), dot(nB, h)), float3(dot(nR, up), dot(nG, up), dot(nB, up)), float3(dot(nR, sd), dot(nG, sd), dot(nB, sd)), a, b, c, d, e, f, g) / lu;
 }
+float3 PESSkySHRel(float3 n, float3 up, float3 Ld, float3 sunN) { return PESSkySHRel3(n, n, n, up, Ld, sunN); }
 float PES445H(float2 c) { float2 q = frac(c * float2(0.1031, 0.1030)); q += dot(q, q.yx + 33.33); return frac((q.x + q.y) * q.x); }
-float PES445N(float2 p) {
-  float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
-  return lerp(lerp(PES445H(i), PES445H(i + float2(1, 0)), f.x), lerp(PES445H(i + float2(0, 1)), PES445H(i + float2(1, 1)), f.x), f.y);
+// (01/01 costo) el azar de las 4 esquinas de una celda, con la parte de x y la de y compartidas (mismo valor que PES445H en cada esquina)
+float4 PES445Q(float2 i) {
+  float2 a = frac(i * float2(0.1031, 0.1030)), b = frac((i + 1.0) * float2(0.1031, 0.1030));
+  float2 q0 = a, q1 = float2(b.x, a.y), q2 = float2(a.x, b.y), q3 = b;
+  q0 += dot(q0, q0.yx + 33.33); q1 += dot(q1, q1.yx + 33.33); q2 += dot(q2, q2.yx + 33.33); q3 += dot(q3, q3.yx + 33.33);
+  return frac(float4((q0.x + q0.y) * q0.x, (q1.x + q1.y) * q1.x, (q2.x + q2.y) * q2.x, (q3.x + q3.y) * q3.x));
 }
+float PES445M(float4 h, float2 f) { f = f * f * (3.0 - 2.0 * f); return lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y); }
+float PES445N(float2 p) { return PES445M(PES445Q(floor(p)), frac(p)); }
 float PES445Lit(float3 Q) {
   float resS = g_psScene.m_shadowMapResolutions.x;
   float smW = 0, smH = 0; PESShadowMap.GetDimensions(smW, smH);
   float lit = 1.0;                                                        // fuera de las 3 cascadas: al sol
   if (resS > 1.0 && smW > 1.0 && smH > 2.5 * smW) {
-    float bnd = 1.0 - 8.0 / max(resS, 16.0);
-    float4 hq = float4(PESShadowAlign(float3(Q.x, Q.y, Q.z + g_psScene.m_shadowProjection2._m33), g_psScene.m_view, IniParams.Load(int2(337,0)).w), 1.0);
-    float3 s0 = float3(dot(hq, g_psScene.m_shadowProjection._m00_m10_m20_m30), dot(hq, g_psScene.m_shadowProjection._m01_m11_m21_m31), dot(hq, g_psScene.m_shadowProjection._m02_m12_m22_m32));
-    bool done = false;
-    [unroll] for (int cI = 0; cI < 3; cI++) {
-      float scl = cI == 0 ? 1.0 : (cI == 1 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
-      float3 ofs = cI == 0 ? float3(0, 0, 0) : (cI == 1 ? g_psScene.m_shadowProjection2._m00_m01_m02 : g_psScene.m_shadowProjection2._m10_m11_m12);
-      float3 sp = s0 * scl + ofs;
-      float zr = g_psScene.m_shadowProjection2._m30 * (1.0 + sp.z);
-      if (!done && abs(sp.x) <= bnd && abs(sp.y) <= bnd && zr >= 0.0) {
-        float2 uvM = float2(sp.x * 0.5 + 0.5, (cI + 0.5 - sp.y * 0.5) / 3.0);
-        float dS = PESShadowMap.Load(int3(min(uvM * float2(smW, smH), float2(smW, smH) - 1.0), 0)).x;
-        lit = dS > zr ? 0.0 : 1.0;
-        done = true;
-      }
-    }
+    PESCasc c = PESCascP(Q);   // (01/01 costo)
+    lit = PESCascLit(c.X, c.Y, c.Z, 1.0 - 8.0 / max(resS, 16.0), float2(smW, smH));
   }
   return lit;
 }
@@ -557,6 +583,7 @@ void main(
   float4 r0,r1,r2,r3,r4,r5,r6,r7;
   uint4 bitmask, uiDest;
   float4 fDest;
+  pesVw628 = IniParams.Load(int2(628, 0)).x;
   float4 P11 = IniParams.Load(int2(11,0));   // x11 niebla, y11 calidez ambiente piel, z11 AO color piel, w11 on
   bool cmpOn = P11.w > 0.5;
   float pesMouthDeep = 1.0;   // (19/12) hondura de la boca: multiplica TODA la luz del interior (ver bloque de la oclusion de la boca)
@@ -622,7 +649,9 @@ void main(
     mouthM = mmZ > 0.0 && abs(mmZ - mmD) <= 1e-6 + 2e-4 * abs(mmD); } }
   float2 uvC = g_psSystem.m_renderBuffer.zw * v0.xy;
   float4 gmC = inGBufferMaterial.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
-  float gnZ = inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).z;
+  float4 pesGnC = inGBufferNormal.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
+  float gnZ = pesGnC.z;
+  const float3 pesNuv = PESDecNb(pesGnC); const float pesZuv = PESLinZ(uvC);   // (01/01 costo) normal y distancia de este pixel, una sola vez (se rehacian en cada bloque)
   int tyC = (int)((uint)(gnZ * 1023 + 0.5) & 15);
   float trC = (float)(((uint)(gnZ * 1023 + 0.5) >> 4) & 63) / 63.0;   // PES21 pasto v3: translucidez por pixel del G-buffer (hojas: grosor)
   // (13/11 tanda 2) x496: trC sale subida de cerca (18afff) y x0.45 de lejos: el mismo sol encendia el doble de cerca. En el brillo del sol que
@@ -639,7 +668,7 @@ void main(
     float3 aP = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
     float sP = dot(aP, 1.0); float3 cP = aP / max(sP, 1e-4);
     if (sP > 0.25 && cP.r > cP.g && cP.g > cP.b && cP.r > 0.36 && cP.r < 0.56 && cP.b > 0.10 && cP.b < 0.30) {
-      float zP = PESLinZ(uvC);
+      float zP = pesZuv;
       if (zP > 0.1 && zP < 40.0) {
         float mmPx = max(2000.0 * abs(g_psScene.m_projectionParam.x) * zP * g_psSystem.m_renderBuffer.z, 1e-4);   // mm por pixel
         bool hit = false;
@@ -722,10 +751,10 @@ void main(
   { float4 CSn = IniParams.Load(int2(387, 0));
     float3 LdC = pLc_dir.xyz;
     if (cmpOn && CSn.w > 0.001 && dot(LdC, LdC) > 1e-6 && r3.w > 0.01) {
-      float zcC = PESLinZ(uvC);
+      float zcC = pesZuv;
       if (zcC > 0.05 && zcC < 15.0) {
         LdC = normalize(LdC);
-        float3 NcC = PESDecN(uvC); NcC.z = -NcC.z;
+        float3 NcC = pesNuv; NcC.z = -NcC.z;
         float ndC = dot(NcC, LdC);
         if (ndC > 0.02) {                                     // lo que mira lejos del sol ya esta en sombra por N.L
           float2 sCc = uvC * float2(2, -2) + float2(-1, 1);
@@ -760,10 +789,10 @@ void main(
   { float4 CSm = IniParams.Load(int2(387, 0));
     float3 LwM = pLc_dir.xyz;
     if (cmpOn && mouthM && CSm.w > 0.001 && dot(LwM, LwM) > 1e-6 && r3.w > 0.01) {
-      float zcM = PESLinZ(uvC);
+      float zcM = pesZuv;
       if (zcM > 0.05 && zcM < 15.0) {
         float3 LdM = normalize(LwM);
-        float3 NcM = PESDecN(uvC); NcM.z = -NcM.z;
+        float3 NcM = pesNuv; NcM.z = -NcM.z;
         float ndM = dot(NcM, LdM);
         float2 sCm = uvC * float2(2, -2) + float2(-1, 1);
         float3 PvM = float3((sCm - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zcM, zcM);
@@ -908,8 +937,8 @@ void main(
     float4 P3s = IniParams.Load(int2(3,0));
     // 19/10: si la SSS separable (DLL, w95) esta activa, la irradiancia ya llega difundida: no se repite aca
     if (P3s.z > 0.5 && IniParams.Load(int2(95,0)).w < 0.5) {
-      float zc0 = PESLinZ(uvC);
-      float3 nC0 = PESDecN(uvC);
+      float zc0 = pesZuv;
+      float3 nC0 = pesNuv;
       float wScale = (P3s.x > 0 ? P3s.x : 1.6) / 1.6;
       // pixeles por metro a esta profundidad
       float pxm = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zc0 * g_psSystem.m_renderBuffer.z, 1e-5);
@@ -942,9 +971,9 @@ void main(
   // NskR mas abajo), calculada ANTES del SSGI y del rebote del pasto: esas dos luces tambien entran y viajan bajo la piel (antes
   // solo la luz de cielo y el rebote de 744 usaban la normal por canal; el SSGI y el rebote del pasto quedaban con el detalle duro)
   float3 pesNskR0 = 0; bool pesNskOk = false;
-  { float zs0 = PESLinZ(uvC);
+  { float zs0 = pesZuv;
     if (skinC && zs0 > 0.1 && zs0 < 60.0 && IniParams.Load(int2(259,0)).x >= 0.0) {
-      float3 n0 = PESDecN(uvC); n0.z = -n0.z;
+      float3 n0 = pesNuv; n0.z = -n0.z;
       float pxmN = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zs0 * g_psSystem.m_renderBuffer.z, 1e-5);
       float rN = clamp(0.006 * pxmN, 1.0, 16.0);
       float3 nA = n0; float nWt = 1.0;
@@ -974,7 +1003,7 @@ void main(
     float4 P9g = IniParams.Load(int2(9,0));
     float4 P10g = IniParams.Load(int2(10,0));
     float giK = P9g.w < 0 ? 0.0 : (P9g.w > 0 ? P9g.w : 1.0);
-    float zg = PESLinZ(uvC);
+    float zg = pesZuv;
     float4 SGt = IniParams.Load(int2(155,0));   // (21/10) x = 1: la DLL ya calculo el SSGI acumulado en el tiempo (t26)
     // (27/10) el acumulado tiene su fuerza propia (w153; 0 = la de w9): con el estimador fisico (x315) 1 = el rebote real
     { float wAcc = IniParams.Load(int2(153,0)).w; if (SGt.x > 0.5 && wAcc > 0.0) giK = wAcc; }
@@ -988,7 +1017,7 @@ void main(
       if (zg < zMaxG) {
       float Wg, Hg; PESSsgi.GetDimensions(Wg, Hg);
       float2 txg = 1.0 / float2(Wg, Hg);
-      float3 Ncg = PESDecN(uvC);
+      float3 Ncg = pesNuv;
       float nPow = (Q336.z >= 0.0 ? Q336.z : 1.0) * 8.0;
       int kR = (int)clamp(Q336.y, 0.0, 2.0);
       float2 tcg = uvC * float2(Wg, Hg) - 0.5; float2 fg = frac(tcg); float2 b0g = (floor(tcg) + 0.5) * txg;
@@ -997,17 +1026,21 @@ void main(
       // profundidad -> el rebote se difunde bajo la piel (rojo mucho, verde a medias, azul casi nada), sin cruzar bordes reales
       float3 NcgR = float3(pesNskR0.xy, -pesNskR0.z); float3 accR = 0; float wR = 0;
       float sig = 0.6 + 0.7 * kR;
+      // (01/01 costo) cercania x normal x profundidad en una sola exponencial por texel (la suma de los exponentes, en base 2), y la segunda suma
+      // solo corre en la piel. Mismos pesos que antes
+      float kS2 = kR == 0 ? 0.0 : 1.44269504 / (2.0 * sig * sig), kD2 = 1.44269504 / (0.03 * zg + 0.02), kD2R = 1.44269504 / (0.045 * zg + 0.03);
       [loop] for (int gy = -kR; gy <= kR + 1; gy++) [loop] for (int gx = -kR; gx <= kR + 1; gx++) {
         float2 uvT = b0g + float2(gx, gy) * txg;
         float4 sg = PESSsgi.SampleLevel(g_samplerPoint_Clamp_s, uvT, 0);
         float dzg = abs(sg.w - zg);
         float2 dd = float2(gx, gy) - fg;
-        float ws = kR == 0 ? (gx ? fg.x : 1.0 - fg.x) * (gy ? fg.y : 1.0 - fg.y) : exp(-dot(dd, dd) / (2.0 * sig * sig));
+        float ws = kR == 0 ? (gx ? fg.x : 1.0 - fg.x) * (gy ? fg.y : 1.0 - fg.y) : 1.0;
+        float lws = -dot(dd, dd) * kS2;
         float3 nT = PESDecN(uvT);
-        float wn = nPow > 0.0 ? pow(saturate(dot(nT, Ncg)), nPow) : 1.0;
-        float wb = ws * wn * exp(-dzg / (0.03 * zg + 0.02));
+        float cn = saturate(dot(nT, Ncg));
+        float wb = ws * exp2(lws - dzg * kD2 + nPow * (cn > 0.0 ? log2(cn) : -1e9));   // cn = 0: peso 0 (con nPow = 0 no cuenta la normal: 1)
         accU += sg.rgb * wb; wU += wb;
-        if (pesNskOk) { float wbR = ws * pow(saturate(dot(nT, NcgR)), 1.0 + nPow * 0.3) * exp(-dzg / (0.045 * zg + 0.03)); accR += sg.rgb * wbR; wR += wbR; }
+        [branch] if (pesNskOk) { float cr = saturate(dot(nT, NcgR)); float wbR = ws * exp2(lws - dzg * kD2R + (1.0 + nPow * 0.3) * (cr > 0.0 ? log2(cr) : -1e9)); accR += sg.rgb * wbR; wR += wbR; }
         if (dzg < bestU) { bestU = dzg; nearU = sg.rgb; }
       }
       float3 ind = (wU > 1e-4 ? accU / wU : nearU) * giK * saturate((zMaxG - zg) / (zMaxG / 3.0));
@@ -1022,7 +1055,7 @@ void main(
     if (cmpOn && giK > 0 && zg > 0.1 && zg < 90.0) {
       float2 sC = uvC * float2(2, -2) + float2(-1, 1);
       float3 Pc = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zg, zg);
-      float3 Nc = PESDecN(uvC); Nc.z = -Nc.z;
+      float3 Nc = pesNuv; Nc.z = -Nc.z;
       float Rg = P10g.w > 0 ? P10g.w : 1.6;
       float pxm = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zg * g_psSystem.m_renderBuffer.z, 1e-5);
       float rPx = min(Rg * pxm, 220.0);
@@ -1058,9 +1091,9 @@ void main(
   // sonda, el cielo (47), el rebote del pasto (42) y el ambiente de la piel (259 a) no se suman aparte en el jugador (z655 = 1 los deja)
   float pesRtL = 0.0;   // (23/12) 810 z: cuanto reparte la luz del cielo y del pasto la luz de ambiente con rayos (808), con 613 apagada
   int pesPrb = -1; float pesPrbKeep = 1.0; float4 pesPrbG = float4(1, 0, 0, 0); float3 pesPrbUpV = float3(0, 1, 0);
-  { float4 P655 = IniParams.Load(int2(655,0));
+  [branch] if (tyC == 0) { float4 P655 = IniParams.Load(int2(655,0));
     [branch] if (cmpOn && P655.w < 0.5 && tyC == 0 && !mouthM && IniParams.Load(int2(656,0)).w > 0.5 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
-      float zP = PESLinZ(uvC);
+      float zP = pesZuv;
       if (zP > 0.1 && zP < 80.0) {
         float3 PvP = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zP, zP);
         float4 bxP, byP, bzP; PESViewBasis(bxP, byP, bzP);
@@ -1090,9 +1123,9 @@ void main(
   // === PES21 rebote de luz del pasto (16/10) ===
   // El sol ilumina la cancha y la cancha devuelve luz verdosa hacia arriba: la cara de abajo de piernas, short, mentón
   // y brazos recibe esa luz (en TV se ve). x42 fuerza, y42 cuanto toman el verde (0 = luz neutra), w42 on/off [Alt+Shift+9]
-  {
+  [branch] if (tyC != 3) {   // (01/01 costo)
     float4 BG = IniParams.Load(int2(42,0));
-    float zb = PESLinZ(uvC);
+    float zb = pesZuv;
     float3 Ld = pLc_dir.xyz;
     // (25/10 c) nunca sobre el cesped (tyC == 3: base y hojas del pasto): el rebote es del suelo hacia los jugadores; sobre las
     // hojas salia como puntitos sueltos (12 lecturas del shadow map por pixel en toda la cancha, caras de cada hoja)
@@ -1100,7 +1133,7 @@ void main(
       Ld = normalize(Ld);
       float3 upV = normalize(PesMvAx(1));
       if (dot(Ld, upV) < 0) upV = -upV;                          // el sol (o las torres) siempre estan arriba
-      float3 Nb = PESDecN(uvC); Nb.z = -Nb.z;
+      float3 Nb = pesNuv; Nb.z = -Nb.z;
       float fGround = saturate(0.5 - 0.5 * dot(Nb, upV));         // abajo = 1, costado = 0.5, arriba = 0
       float3 fGround3 = fGround.xxx;   // (04/11 piel) el rebote del pasto tambien se difunde bajo la piel: rojo con la normal suavizada
       if (pesNskOk) { float3 nGb = normalize(pesNskR0 + Nb); fGround3 = saturate(0.5 - 0.5 * float3(dot(pesNskR0, upV), dot(nGb, upV), dot(Nb, upV))); }
@@ -1125,34 +1158,22 @@ void main(
         float3 Pcb = float3((sCb - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zb, zb);
         float hP = g_psScene.m_eyepos.y + dot(Pcb, upV);                    // altura del pixel sobre la cancha (m)
         lowK = saturate((0.50 - hP) / 0.38) * step(-0.3, hP);              // 1 hasta 12 cm, 0 desde 50 cm (la pelota mide 22 cm)
-        if (resS > 1.0 && smW > 1.0 && smH > 2.5 * smW && hP > -0.3 && hP < 6.0) {
+        // (01/01 costo) con la sonda del jugador (pesPrbKeep = 0) el rebote se multiplica por 0: los 12 puntos solo hacen falta cerca del suelo (w407)
+        [branch] if (resS > 1.0 && smW > 1.0 && smH > 2.5 * smW && hP > -0.3 && hP < 6.0 && (pesPrbKeep != 0.0 || lowK * clamp(IniParams.Load(int2(407,0)).w, 0.0, 2.0) > 0.001)) {
           float3 Fb = Pcb - hP * upV;                                        // pie del pixel sobre la cancha
           float3 t1 = cross(upV, float3(0, 0, 1)); if (dot(t1, t1) < 1e-3) t1 = cross(upV, float3(1, 0, 0));
           t1 = normalize(t1); float3 t2 = cross(upV, t1);
           float hK = clamp(hP, 0.15, 2.5);
           float bnd = 1.0 - 8.0 / resS;
           float swt = 0.0, slt = 0.0;
+          PESCasc c0 = PESCascP(Fb + upV * 0.12), c1 = PESCascD(t1), c2 = PESCascD(t2);   // (01/01 costo) los 12 puntos salen de una suma
           [unroll] for (int rI = 0; rI < 3; rI++) {
             float rr = rI == 0 ? 0.45 : (rI == 1 ? 1.1 : 2.2);
             float wr = rr * hK / pow(hK * hK + rr * rr, 1.5);                 // anillo de un disco horizontal visto desde arriba
             [unroll] for (int aI = 0; aI < 4; aI++) {
               float ang = aI * 1.5707963 + rI * 0.7853982;                    // patron fijo: no gira por pixel ni por cuadro
-              float3 Q = Fb + (t1 * cos(ang) + t2 * sin(ang)) * rr + upV * 0.12;
-              float4 hq = float4(PESShadowAlign(float3(Q.x, Q.y, Q.z + g_psScene.m_shadowProjection2._m33), g_psScene.m_view, IniParams.Load(int2(337,0)).w), 1.0);   // (31/10) w337
-              float3 s0 = float3(dot(hq, g_psScene.m_shadowProjection._m00_m10_m20_m30), dot(hq, g_psScene.m_shadowProjection._m01_m11_m21_m31), dot(hq, g_psScene.m_shadowProjection._m02_m12_m22_m32));
-              float litQ = 1.0; bool done = false;                              // fuera de las 3 cascadas: al sol
-              [unroll] for (int cI = 0; cI < 3; cI++) {
-                float scl = cI == 0 ? 1.0 : (cI == 1 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
-                float3 ofs = cI == 0 ? float3(0, 0, 0) : (cI == 1 ? g_psScene.m_shadowProjection2._m00_m01_m02 : g_psScene.m_shadowProjection2._m10_m11_m12);
-                float3 sp = s0 * scl + ofs;
-                float zr = g_psScene.m_shadowProjection2._m30 * (1.0 + sp.z);
-                if (!done && abs(sp.x) <= bnd && abs(sp.y) <= bnd && zr >= 0.0) {
-                  float2 uvM = float2(sp.x * 0.5 + 0.5, (cI + 0.5 - sp.y * 0.5) / 3.0);
-                  float dS = PESShadowMap.Load(int3(min(uvM * float2(smW, smH), float2(smW, smH) - 1.0), 0)).x;
-                  litQ = dS > zr ? 0.0 : 1.0;                                    // como los shaders de luz: guardado > referencia = tapado
-                  done = true;
-                }
-              }
+              float k1 = cos(ang) * rr, k2 = sin(ang) * rr;
+              float litQ = PESCascLit(c0.X + c1.X * k1 + c2.X * k2, c0.Y + c1.Y * k1 + c2.Y * k2, c0.Z + c1.Z * k1 + c2.Z * k2, bnd, float2(smW, smH));
               slt += litQ * wr; swt += wr;
             }
           }
@@ -1185,7 +1206,7 @@ void main(
           // chico al lado. Cerca del suelo esa luz viene sobre todo del pasto al sol: se tine con su verde (mismo brillo, otro color). Solo
           // donde no da el sol directo (la cara al sol queda igual), mas abajo y mirando hacia el suelo mas; w407 2 = el doble
           float3 Ls7 = normalize(pLc_dir.xyz);
-          float shP7 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+          float shP7 = saturate(pesS4.x);
           float dir7 = saturate(dot(Nb, Ls7) * 3.0) * shP7;                    // 1 = le da el sol de lleno
           float3 tgN = tg / max(dot(tg, float3(0.2126, 0.7152, 0.0722)), 1e-4);
           tgN = lerp(float3(1.0, 1.0, 1.0), tgN, 0.75);
@@ -1203,8 +1224,8 @@ void main(
   // que queda DENTRO del pasto natural (la parte de abajo de la pelota hundida en el nido, la suela y el taco de los botines) recibe solo la
   // luz que pasa entre las hojas: menos luz (sol, ambiente y brillo) y verdosa (la que atraviesa las hojas), mas cuanto mas abajo, con un
   // borde suave a la altura del corte (w296 en mm + el nido). Arriba del pasto no cambia. Nunca sobre el cesped (tipo 3)
-  { float kBp = clamp(IniParams.Load(int2(436,0)).w, 0.0, 2.0);
-    float zbp = PESLinZ(uvC);
+  [branch] if (tyC != 3) { float kBp = clamp(IniParams.Load(int2(436,0)).w, 0.0, 2.0);
+    float zbp = pesZuv;
     if (cmpOn && kBp > 0.001 && tyC != 3 && zbp > 0.1 && zbp < 60.0 && IniParams.Load(int2(104,0)).x > 0.5 && IniParams.Load(int2(407,0)).x < 0.5) {
       float3 upP = normalize(PesMvAx(1));
       { float3 LdP = pLc_dir.xyz; if (dot(LdP, LdP) > 1e-6 && dot(LdP, upP) < 0) upP = -upP; }
@@ -1226,19 +1247,19 @@ void main(
   // z445. Las sombras (juego, 445 matas, 513 contacto) y la luz de cielo en la sombra (314, 296, 447, 549) siguen. 0 = como antes
   bool pesGU = false;
   float pesSkyIn = 1.0;   // (26/12) luz de cielo dentro de la mata: la punta ve todo el cielo, la raiz casi nada (314 y 436 la usan mas abajo)
-  { float kU = saturate(IniParams.Load(int2(444,0)).w);
+  [branch] if (tyC == 3) { float kU = saturate(IniParams.Load(int2(444,0)).w);
     [branch] if (cmpOn && kU > 0.001 && tyC == 3 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       const float3 LWu = float3(0.2126, 0.7152, 0.0722);
       float3 scU = max(pLc_color.xyz, 0.0), LU = normalize(pLc_dir.xyz);
       float3 upU = normalize(PesMvAx(1)); if (dot(LU, upU) < 0.0) upU = -upU;
       float LzU = saturate(dot(LU, upU));
       float dayU = saturate((scU.r / max(scU.b, 1e-4) - 0.85) * 4.0) * smoothstep(0.02, 0.12, LzU);
-      float zU = PESLinZ(uvC);
+      float zU = pesZuv;
       if (dayU > 0.01 && zU > 0.05 && zU < 400.0) {
         pesGU = true;
         float3 PU = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zU, zU);
         float3 cU = -normalize(PU);                                                    // hacia la camara
-        float3 nU = PESDecN(uvC); nU.z = -nU.z;
+        float3 nU = pesNuv; nU.z = -nU.z;
         float3 aU = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
         float mxU = max(aU.r, max(aU.g, aU.b)), mnU = min(aU.r, min(aU.g, aU.b));
         float grU = smoothstep(0.18, 0.40, (mxU - mnU) / max(mxU, 1e-4));              // hoja (verde o seca); la cal es casi gris: no
@@ -1280,13 +1301,13 @@ void main(
   // con el sol detras de la camara cada hoja tapa su propia sombra y la cancha se ve mas clara y pareja, con un halo mas claro alrededor
   // del punto justo opuesto al sol (donde caeria la sombra de la camara); mirando hacia el sol se ven los lados en sombra y queda apenas mas
   // oscura (la contraluz y57 sigue igual). Solo el cesped (tipo 3) al sol, de dia. 0 = como antes
-  { float kHs = clamp(IniParams.Load(int2(444,0)).x, 0.0, 2.0);
+  [branch] if (tyC == 3) { float kHs = clamp(IniParams.Load(int2(444,0)).x, 0.0, 2.0);
     if (!pesGU && cmpOn && kHs > 0.001 && tyC == 3 && IniParams.Load(int2(114,0)).w > 0.5 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
-      float zH = PESLinZ(uvC);
+      float zH = pesZuv;
       if (zH > 0.1 && zH < 400.0) {
         float3 PH = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zH, zH);
         float cA = -dot(normalize(pLc_dir.xyz), normalize(PH));            // 1 = sol a la espalda, -1 = de frente (como dot(Ld, Vsk))
-        float shH = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float shH = saturate(pesS4.x);
         // (15/12 tc7k1c, Agustin con fotos de entrenamiento de tarde: "el pasto le falta el brillo ... con la luz a favor") con el sol
         // bajo el efecto de oposicion de una cancha es mucho mas fuerte y ancho (cada hoja tapa su sombra en un largo mayor: medido en
         // pasto, el punto opuesto al sol sale 1.5-2 veces mas claro que de costado con el sol a 15-25 grados). lowH: 0 con el sol
@@ -1306,10 +1327,10 @@ void main(
   // sale mas dorado (la luz que cruza la punta fina), el fondo recibe menos. Mas fuerte con el sol bajo. Solo cesped (tipo 3) con color
   // (no las lineas ni la pintura), al sol, de dia, hasta 80 m. No toca la sombra ni la luz
   // de ambiente. x647 = 1 apaga | y fuerza (0 = 1) | z dorado de la punta (0 = 1).
-  { float4 P647 = IniParams.Load(int2(647,0));
+  [branch] if (tyC == 3) { float4 P647 = IniParams.Load(int2(647,0));
     if (!pesGU && cmpOn && P647.x < 0.5 && tyC == 3 && IniParams.Load(int2(114,0)).w > 0.5 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
-      float zT = PESLinZ(uvC);
-      float shT = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      float zT = pesZuv;
+      float shT = saturate(pesS4.x);
       [branch] if (zT > 0.1 && zT < 120.0 && shT > 0.02) {
         const float3 LWT = float3(0.2126, 0.7152, 0.0722);
         float3 a0 = inAlbedo.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).xyz;
@@ -1347,7 +1368,7 @@ void main(
   // === PES21 luz de cielo (17/10): ambiente hemisferico. Lo que mira hacia arriba recibe un poco de azul del cielo,
   // lo que mira al costado la mitad; cambia con la altura del sol (mas azul de dia, violaceo al atardecer, nada de noche).
   // x47 fuerza, y47 cuanto azul (0 = gris), w47 on/off [Alt+Shift+C]
-  float3 Nsk = 0; float3 Vsk = 0; float zsk = PESLinZ(uvC); bool geoOk = false;
+  float3 Nsk = 0; float3 Vsk = 0; float zsk = pesZuv; bool geoOk = false;
   // (03/12 sg9jj5) DISTANCIA EQUIVALENTE. Las repeticiones y cinematicas usan teleobjetivo: un primer plano se filma desde 12-40 m
   // (captura de Agustin 12:23: arquero a 11.98 m, lente de 3 grados) y todo lo que se apagaba "a mas de 8 / 25 / 40 m" (oclusion
   // direccional 556, micro-sombras, pelusa y linea de agua del ojo 554) no se veia justo en los primeros planos. zskE = la distancia a
@@ -1378,7 +1399,7 @@ void main(
     float3 Ld = pLc_dir.xyz;
     if (cmpOn && zsk > 0.1 && zsk < 400.0 && dot(Ld, Ld) > 1e-6) {
       geoOk = true;
-      Nsk = PESDecN(uvC); Nsk.z = -Nsk.z;
+      Nsk = pesNuv; Nsk.z = -Nsk.z;
       NskR = Nsk;
       // (02/12 sg9jj5) 556 OCLUSION DIRECCIONAL (PESLocalBent): piel, ojos, manos y ropa de cerca; la boca por dentro no (regla)
       { float4 P556 = IniParams.Load(int2(556,0)); bool on556 = all(P556 == 0.0) || P556.w > 0.5;
@@ -1408,7 +1429,7 @@ void main(
       if (tyC == 3) { float3 upD = normalize(PesMvAx(1));
         float3 LdD = normalize(pLc_dir.xyz); if (dot(LdD, upD) < 0) upD = -upD;
         pesDownK = saturate(IniParams.Load(int2(512,0)).z) * smoothstep(0.55, 0.95, saturate(dot(Vsk, -upD))); }
-      if (SKY.w > 0.5 && (tyC != 1 || pesBallSkyK > 0.001) && tyC != 3) {
+      [branch] if (SKY.w > 0.5 && (tyC != 1 || pesBallSkyK > 0.001) && tyC != 3 && pesPrbKeep != 0.0) {   // (01/01 costo) con la sonda (pesPrbKeep = 0) se multiplica por 0
         Ld = normalize(Ld);
         float3 upV = normalize(PesMvAx(1));
         if (dot(Ld, upV) < 0) upV = -upV;
@@ -1448,9 +1469,9 @@ void main(
           float3 NskB = Nsk;   // (23/11 ru34vc) 534: fuera de la piel, el cielo se mira por la normal doblada (el pedazo de cielo que se ve)
           if (!skinC && dot(pesSV.xyz, pesSV.xyz) > 0.5) NskB = normalize(lerp(Nsk, pesSV.xyz, 0.7 * saturate(IniParams.Load(int2(534,0)).z)));
           if (pesLBok) NskB = normalize(NskB + pesDB);   // (02/12) 556: el cielo por la normal doblada de cerca (ceja, nariz, dedos)
-          float3 eS = PESSkySHRel(NskB, upV, Ld, snk);
-          if (skinC) { float3 nG = normalize(NskR + Nsk + 2.0 * pesDB);
-            eS = float3(PESSkySHRel(normalize(NskR + pesDB), upV, Ld, snk).r, PESSkySHRel(nG, upV, Ld, snk).g, eS.b); }
+          float3 nkR = NskB, nkG = NskB;   // (01/01 costo) los tres canales en una sola suma (antes tres veces los armonicos enteros)
+          if (skinC) { nkG = normalize(NskR + Nsk + 2.0 * pesDB); nkR = normalize(NskR + pesDB); }
+          float3 eS = PESSkySHRel3(nkR, nkG, NskB, upV, Ld, snk);
           float eL = dot(eS, float3(0.3, 0.5, 0.2));
           tint = 1.0; fSkW = lerp(eL.xxx, eS, saturate(SKY.y > 0 ? SKY.y : 1.0));
         }
@@ -1463,8 +1484,10 @@ void main(
   // entero sobre el suelo: celeste del cielo fisico (150) o de la niebla, ocluida con el AO. x314 fuerza (1 = sombra a ~1/3 del sol
   // con el sol a ~30 grados, como una foto), y314 cuanto llega tambien a lo que esta al sol (el motor ya trae algo de ambiente ahi),
   // w314 on/off. Solo de dia con sol.
+  // (01/01 costo) de aca a x445 todo es del cesped (tipo 3): en el resto de la imagen se saltean enteros, sin leer sus filas
+  float3 pesSkG = 0; bool pesSkGok = false;   // (01/01 costo) el color del cielo para esta normal (armonicos): lo usan 314 y 436, es la misma cuenta
   float3 sky314 = 0;   // (12/11) la luz de cielo de 314 sin la sombra (y445 la pasa de un lado al otro del borde)
-  {
+  [branch] if (geoOk && tyC == 3) {
     float4 TS = IniParams.Load(int2(314,0));
     if (geoOk && TS.w > 0.5 && TS.x > 0.0 && tyC == 3 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       float3 sc = max(pLc_color.xyz, 0.0);
@@ -1481,8 +1504,8 @@ void main(
           if (SKt.y > 0.01) { float3 t = (sunT / max(lumT, 1e-4)) * SKt.xyz; skyT = t / max(dot(t, float3(0.3, 0.5, 0.2)), 1e-4); }
           else { float3 hor = max(g_psScene.m_fogColor.xyz, 0.0); float lh = dot(hor, float3(0.3, 0.5, 0.2));
                  if (lh > 1e-4) skyT = normalize(hor / lh * float3(0.75, 0.9, 1.25)) * 1.7; } }
-        if (PESSkySHOn()) skyT = PESSkySHRel(Nsk, upT, LdT, sunT / max(lumT, 1e-4));   // (23/11 ru34vc) x525: el color del cielo para esta normal
-        float shT = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        if (PESSkySHOn()) { skyT = PESSkySHRel(Nsk, upT, LdT, sunT / max(lumT, 1e-4)); pesSkG = skyT; pesSkGok = true; }   // (23/11 ru34vc) x525: el color del cielo para esta normal
+        float shT = saturate(pesS4.x);
         // (27/10) capturas de 69df3d5: la sombra de cerca quedaba casi negra y mas oscura que la del medio (26 contra 51 de verde
         // en sRGB): el AO de pantalla sobre las hojas 3D densas de cerca la apagaba. El AO pesa poco aca y la luz sube (0.14 -> 0.2)
         float aoT = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.25) * pesSkyIn;
@@ -1497,7 +1520,7 @@ void main(
   // tambien en lo que esta al sol, mas en lo que mira hacia arriba (las puntas ven todo el cielo; la raiz y los costados menos). Celeste con
   // cielo azul, calido al atardecer, gris nublado; de noche nada (las torres son otra luz). El brillo del cielo en la cera va mas abajo (151)
   float3 sky436 = 0;   // (12/11 23:50) la luz de cielo de y436 (x447 la suma al color de la luz al sol)
-  { float kSkG = clamp(IniParams.Load(int2(436,0)).y, 0.0, 2.0);
+  [branch] if (geoOk && tyC == 3) { float kSkG = clamp(IniParams.Load(int2(436,0)).y, 0.0, 2.0);
     if (geoOk && kSkG > 0.001 && tyC == 3 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       float3 scG = max(pLc_color.xyz, 0.0);
       float warmG = saturate((scG.r / max(scG.b, 1e-4) - 0.85) * 4.0);
@@ -1515,7 +1538,8 @@ void main(
                  if (lh > 1e-4) { skyG = hor / lh * float3(0.85, 0.95, 1.15); skyG /= max(dot(skyG, float3(0.3, 0.5, 0.2)), 1e-4); } } }
         float upF = saturate(0.5 + 0.5 * dot(Nsk, upG));
         float aoG = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.5) * pesSkyIn;
-        if (PESSkySHOn()) { skyG = PESSkySHRel(Nsk, upG, LdG, sunG / max(lumG, 1e-4)); upF = 1.0; }   // (23/11 ru34vc) x525: color y caida de los armonicos
+        [branch] if (pesSkGok) { skyG = pesSkG; upF = 1.0; }
+        else if (PESSkySHOn()) { skyG = PESSkySHRel(Nsk, upG, LdG, sunG / max(lumG, 1e-4)); upF = 1.0; }   // (23/11 ru34vc) x525: color y caida de los armonicos
         sky436 = lumG * skyG * 0.045 * kSkG * upF * upF * dayG * aoG * saturate((400.0 - zsk) / 120.0) * PESAmbGain() * pesSkAmbK;
         r2.xyz += sky436;
       }
@@ -1528,10 +1552,12 @@ void main(
     if (cmpOn && SF9c.z > 0.001 && zsk > 0.1 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       float3 scS = max(pLc_color.xyz, 0.0);
       float kSunS = saturate((scS.r / max(scS.b, 1e-4) - 0.85) * 4.0);
-      float shS = 1.0 - saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      float shS = 1.0 - saturate(pesS4.x);
       float lS = dot(r2.xyz, float3(0.2126, 0.7152, 0.0722));
       r2.xyz = max(lerp(lS.xxx, r2.xyz, 1.0 + saturate(SF9c.z) * shS * kSunS), 0.0);
     } }
+  float pesHueK = 0;   // x447 de dia en este pixel, sin la sombra
+  [branch] if (geoOk && tyC == 3) {   // (01/01 costo) solo cesped, hasta el final de x445
   // === PES21 pasto a contraluz (18/10): con el sol de frente a la camara las hojas dejan pasar la luz y se encienden
   // amarillo-verdosas (como en TV al atardecer). Pasto 3D y base de la cancha (tipo 3). y57 fuerza, w57 on/off
   {
@@ -1566,7 +1592,7 @@ void main(
       float3 sc = max(pLc_color.xyz, 0.0);
       float day = saturate((sc.r / max(sc.b, 1e-4) - 0.85) * 4.0);
       if (day > 0.01) {
-        float shS = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float shS = saturate(pesS4.x);
         float inSh = (1.0 - shS) * day;
         float3 cool = lerp(float3(1.0, 1.0, 1.0), float3(0.90, 0.97, 1.10), saturate(GS.y));
         float deep = GS.z > 0.0 ? clamp(GS.z, 0.5, 1.0) : 0.85;
@@ -1583,7 +1609,6 @@ void main(
   // prueba que 314; de noche con torres no) y solo lo que esta a la sombra: al sol no cambia nada. Sigue lo dinamico: hora y color del sol
   // (x121, archivo de luz del clima), cielo 150, la sombra (estadio, jugadores, nubes) y N.L. y445 / x445 usan pesHueK (mas abajo).
   // x447 0..1: 0 = como antes, 0.8 = natural
-  float pesHueK = 0;   // x447 de dia en este pixel, sin la sombra
   {
     float kH7 = saturate(IniParams.Load(int2(447,0)).x);
     if (geoOk && kH7 > 0.001 && tyC == 3 && zsk < 400.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
@@ -1765,7 +1790,7 @@ void main(
         float3 lightC = sc * g_psScene.m_exposure.zzz;
         float graz = 1.0 - saturate(dot(Nsk, -Vsk));
         // (25/10 c) con la sombra del juego: antes las torres virtuales rellenaban las sombras de los jugadores sobre el cesped
-        float shF = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float shF = saturate(pesS4.x);
         lightC *= 0.25 + 0.75 * shF;
         float specAcc = 0.0, diffAcc = 0.0;
         [unroll] for (int ti = 0; ti < 4; ti++) {
@@ -1833,9 +1858,8 @@ void main(
         float2 w5 = g_psScene.m_eyepos.xz + float2(dot(Pgeo, vX5), dot(Pgeo, vZ5));
         float2 L5 = float2(dot(Ld5, vX5), dot(Ld5, vZ5)); L5 = dot(L5, L5) > 1e-8 ? normalize(L5) : float2(1.0, 0.0);
         float a84 = radians(IniParams.Load(int2(84,0)).z); float2 wd5 = float2(cos(a84), sin(a84));
-        float2 wsw = wd5 * (0.004 * wind5 * sin(tw5 * 2.1 + PES445N(w5 * 2.0) * 6.2832));   // las matas se mecen con las rafagas
         float pxM5 = abs(2.0 * g_psScene.m_projectionParam.y * zsk * g_psSystem.m_renderBuffer.w);   // metros que mide un pixel ahi
-        float shC5 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float shC5 = saturate(pesS4.x);
         float ss5 = smoothstep(0.0, 0.08, sinE) * day5;                      // con el sol pegado al horizonte se apaga suave
         float shEff5 = shC5;                                                  // luz de sol en la punta despues de y445 (borde de la sombra)
         // --- y445 borde de las sombras con hojas (primero: x445 y z445 usan la luz de sol que queda en la punta)
@@ -1891,11 +1915,12 @@ void main(
         }
         // --- x445 sombras de las matas
         float kT = clamp(P445.x, 0.0, 2.0) * ss5;
-        if (kT > 0.001 && shEff5 > 0.01 && hC5 > -0.05 && hC5 < 0.3) {
+        [branch] if (kT > 0.001 && shEff5 > 0.01 && hC5 > -0.05 && hC5 < 0.3 && pxM5 > 0.0006) {   // (01/01 costo) hasta 0.6 mm por pixel nearK = 0: nada que hacer
           // (12/11, segunda lectura) matas y manojos con bordes marcados (un relieve suave casi no se hace sombra) y cada uno con su
           // marcha hacia el sol; lo que no entra en pantalla usa el promedio MEDIDO de esa misma marcha (simulado: 200k puntos, error
           // < 0.03), asi de cerca y de lejos se oscurece lo mismo
           float dT = smoothstep(0.02, 0.008, pxM5), dC = smoothstep(0.07, 0.03, pxM5);   // el detalle que entra en pantalla sin titilar
+          float2 wsw = wd5 * (0.004 * wind5 * sin(tw5 * 2.1 + PES445N(w5 * 2.0) * 6.2832));   // las matas se mecen con las rafagas
           float2 p0 = w5 + wsw;
           float thr5 = 1.0 / (0.12 * hCut + 1e-4);
           float xC5 = aC * hCut * cotE / 0.12, xT5 = aT * hCut * cotE / 0.035;
@@ -1905,18 +1930,28 @@ void main(
           float oC = 0.0, oT = 0.0;
           float DmC = min(aC * hCut * cotE, 0.5), DmT = min(aT * hCut * cotE, 0.5);
           if (dC > 0.001 && DmC > 0.002) {
-            float h0 = aC * hCut * smoothstep(0.30, 0.80, PES445N(p0 / 0.12));
-            [unroll] for (int i5 = 1; i5 <= 6; i5++) {
+            // (01/01 costo) los 6 pasos caen casi siempre en la misma celda: el azar de las esquinas se guarda y se rehace solo al cambiar de
+            // celda. Y se corta cuando ya no puede sumar: ni la mata mas alta (aC hCut) pasa el rayo, o la sombra ya es entera
+            float2 iA = floor(p0 / 0.12); float4 hA = PES445Q(iA);
+            float h0 = aC * hCut * smoothstep(0.30, 0.80, PES445M(hA, frac(p0 / 0.12)));
+            [loop] for (int i5 = 1; i5 <= 6; i5++) {
               float d5 = DmC * (float)i5 / 6.0;
-              float hi = aC * hCut * smoothstep(0.30, 0.80, PES445N((p0 + L5 * d5) / 0.12));
+              if (aC * hCut - h0 - d5 * tanE <= 0.0 || oC >= 1.0) break;
+              float2 pA = (p0 + L5 * d5) / 0.12, iB = floor(pA);
+              [branch] if (iB.x != iA.x || iB.y != iA.y) { iA = iB; hA = PES445Q(iB); }
+              float hi = aC * hCut * smoothstep(0.30, 0.80, PES445M(hA, frac(pA)));
               oC = max(oC, saturate((hi - h0 - d5 * tanE) * thr5));
             }
           }
           if (dT > 0.001 && DmT > 0.002) {
-            float h0 = aT * hCut * smoothstep(0.50, 0.85, PES445N(p0 / 0.035 + 17.3));
-            [unroll] for (int i6 = 1; i6 <= 6; i6++) {
+            float2 iA = floor(p0 / 0.035 + 17.3); float4 hA = PES445Q(iA);   // (01/01 costo) igual que arriba
+            float h0 = aT * hCut * smoothstep(0.50, 0.85, PES445M(hA, frac(p0 / 0.035 + 17.3)));
+            [loop] for (int i6 = 1; i6 <= 6; i6++) {
               float d6 = DmT * (float)i6 / 6.0;
-              float hi = aT * hCut * smoothstep(0.50, 0.85, PES445N((p0 + L5 * d6) / 0.035 + 17.3));
+              if (aT * hCut - h0 - d6 * tanE <= 0.0 || oT >= 1.0) break;
+              float2 pA = (p0 + L5 * d6) / 0.035 + 17.3, iB = floor(pA);
+              [branch] if (iB.x != iA.x || iB.y != iA.y) { iA = iB; hA = PES445Q(iB); }
+              float hi = aT * hCut * smoothstep(0.50, 0.85, PES445M(hA, frac(pA)));
               oT = max(oT, saturate((hi - h0 - d6 * tanE) * thr5));
             }
           }
@@ -1953,9 +1988,10 @@ void main(
       }
     }
   }
+  }   // (01/01 costo) fin de lo que es solo cesped
   // === PES21 luz de borde (17/10): con el sol detras del jugador, el contorno (hombros, pelo, brazos) se enciende.
   // Solo piel y kits, nunca el estadio. x46 fuerza, y46 ancho del borde (2 fino .. 5 muy fino), w46 on/off [Alt+Shift+R]
-  {
+  [branch] if (geoOk && tyC == 0) {   // (01/01 costo)
     float4 RIM = IniParams.Load(int2(46,0));
     bool kitC = cmpOn && (tyC == 0) && (abs(gmC.z - 0.9607843) < 0.002);
     if (geoOk && RIM.w > 0.5 && (skinC || kitC) && zsk < 80.0) {
@@ -1969,7 +2005,7 @@ void main(
       float back = saturate(dot(Ld, Vsk));                             // sol detras del jugador (visto desde la camara)
       float side = saturate(dot(Nrim, Ld) * 0.5 + 0.5);                // el borde que mira al sol
       float F = pow(1.0 - ndv, clamp(RIM.y, 1.5, 6.0));
-      float shR = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      float shR = saturate(pesS4.x);
       // (15/12 tc7k1c, Agustin: "la luz del borde ... no funciona") de espaldas al sol el borde esta en la sombra de su propio cuerpo:
       // con el sol detras eso es justo donde va el filo. Se toma al sol si la cancha esta al sol (158.w; sin dato = 1)
       { float scR = IniParams.Load(int2(158, 0)).w > 0.0 ? saturate(IniParams.Load(int2(158, 0)).w * 1.6) : 1.0;
@@ -1992,7 +2028,7 @@ void main(
   // Se agregan torres virtuales giradas alrededor del eje vertical respecto de la dominante: brillos multiples en piel
   // y kits y bordes iluminados desde varios lados (sin sombras). Solo con luz fria (noche). x55 brillo, y55 difuso
   // envolvente, z55 torres extra (selector 0..2 = 1..3), w55 on/off
-  {
+  [branch] if (geoOk && tyC != 3) {   // (01/01 costo)
     float4 TW = IniParams.Load(int2(55,0));
     float3 Ld0 = pLc_dir.xyz;
     if (geoOk && TW.w > 0.5 && zsk < 90.0 && tyC != 1 && tyC != 3 && dot(Ld0, Ld0) > 1e-6) {
@@ -2109,7 +2145,7 @@ void main(
   }
   float aoRaw = saturate(r0.x);
   float3 occRGB = r0.xxx;
-  { // PES21 pasto v3 (20/10): el SSAO del motor entre las hojas apaga el pasto cercano (se ve gris y sin sol); x108 lo alivia solo en el cesped
+  [branch] if (tyC == 3) { // PES21 pasto v3 (20/10): el SSAO del motor entre las hojas apaga el pasto cercano (se ve gris y sin sol); x108 lo alivia solo en el cesped
     float4 GA = IniParams.Load(int2(108,0));
     if (tyC == 3 && GA.x > 0.001 && IniParams.Load(int2(104,0)).x > 0.5) {
       // (13/11 tanda 2) z496 PROFUNDIDAD DE CERCA: x108 saca el SSAO del motor entre todas las hojas y el pasto 3D de cerca quedaba sin hondura.
@@ -2127,11 +2163,11 @@ void main(
       aoRaw = lerp(1.0, aoRaw, k); occRGB = lerp(float3(1,1,1), occRGB, k); }
   }
   float pesVPie = 1.0;   // (22/12 tc7k1c) lo que ya bajo esa sombra: los rayos (808) no la cuentan dos veces
-  { // (23/11 ru34vc d) 536 SOMBRA DE LOS PIES EN EL PASTO: despues del alivio de x108, lo que tapan solo los jugadores, la pelota y lo que
+  [branch] if (tyC == 3) { // (23/11 ru34vc d) 536 SOMBRA DE LOS PIES EN EL PASTO: despues del alivio de x108, lo que tapan solo los jugadores, la pelota y lo que
     // no es pasto (pes_skyvis_ps, .a del pasto en t50). Oscurece toda la luz ahi (debajo del botin tampoco entra el sol). z536 fuerza
     float4 PF = IniParams.Load(int2(536,0));
     [branch] if (cmpOn && tyC == 3 && PF.x > 0.5 && PF.z > 0.001) {
-      float vF = PESSkyVisAt(uvC, PESLinZ(uvC)).w;
+      float vF = PESSkyVisAt(uvC, pesZuv).w;
       vF = lerp(1.0, vF, saturate(PF.z)); pesVPie = vF;
       aoRaw *= vF; occRGB *= vF;
     }
@@ -2142,14 +2178,14 @@ void main(
     [branch] if (cmpOn && onK && IniParams.Load(int2(567,0)).x > 0.5 && zsk > 0.1 && zsk < 150.0) {
       float4 kx, ky, kz; PESViewBasis(kx, ky, kz);
       float3 pWk = PESViewToWorld(Pgeo, kx, ky, kz);
-      float3 nVk = PESDecN(uvC); nVk.z = -nVk.z;
+      float3 nVk = pesNuv; nVk.z = -nVk.z;
       float3 nWk = PESViewDirToWorld(nVk, kx, ky, kz);
       nWk = (tyC == 3 || dot(nWk, nWk) < 1e-6) ? float3(0, 1, 0) : normalize(nWk);   // la cancha: plana hacia arriba (las hojas no sirven a esta escala)
       float occK = PESCapsOcc(pWk, nWk, tyC == 0 ? 1.0 : 0.0);
       if (occK > 0.0005) {
         float3 LdK = pLc_dir.xyz; float nlK = 0.0;
         if (dot(LdK, LdK) > 1e-6) { float3 LWk = PESViewDirToWorld(normalize(LdK), kx, ky, kz); nlK = saturate(dot(nWk, normalize(LWk + 1e-6))); }
-        float sunK = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float sunK = saturate(pesS4.x);
         float ambK = (pesAmbN && tyC != 3) ? 1.0 : 1.0 / (1.0 + (PK.z > 0.01 ? PK.z : 4.0) * sunK * nlK);   // (03/12) con 613 el reparto sol / ambiente lo hace la oclusion nueva (abajo)
         float vK = saturate(1.0 - min(occK, 0.7) * ((all(PK == 0.0) || PK.y <= 0.0) ? 1.0 : min(PK.y, 2.0)) * ambK);
         aoRaw *= vK; occRGB *= vK; pesVCap = vK;
@@ -2170,10 +2206,10 @@ void main(
       float4 rA = PESRtAmbAt(inDepth, g_psScene.m_projectionParam, (uint2)v0.xy); pesVRt = rA;
       [branch] if (max(max(abs(rA.x), abs(rA.y)), max(abs(rA.z), rA.w)) > 0.0005) {
         float3 LdR = pLc_dir.xyz; bool solR = dot(LdR, LdR) > 1e-6; float nlR = 0.0;
-        if (solR) { LdR = normalize(LdR); float3 nR = PESDecN(uvC); nR.z = -nR.z;
+        if (solR) { LdR = normalize(LdR); float3 nR = pesNuv; nR.z = -nR.z;
           if (tyC == 3) { nR = normalize(PesMvAx(1)); if (dot(nR, LdR) < 0.0) nR = -nR; }   // la cancha: plana hacia arriba
           nlR = saturate(dot(nR, LdR)); }
-        float shR8 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shR8 *= shR8;   // el juego usa la visibilidad al cuadrado
+        float shR8 = saturate(pesS4.x); shR8 *= shR8;   // el juego usa la visibilidad al cuadrado
         bool repR = pesAmbN && tyC != 3 && IniParams.Load(int2(48,0)).w > 0.5;   // con la oclusion nueva (48 + 613) el reparto sol / ambiente lo hace ella
         float ambR = repR ? 1.0 : 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shR8 * nlR);
         // (23/12) 810 w CONTACTO: el pasto casi tapado por el botin (mas de la mitad del cielo) queda oscuro aunque de al lado le de el sol: entre las hojas no
@@ -2228,7 +2264,7 @@ void main(
     [branch] if (cmpOn && !mouthM && (tyC == 0 || tyC == 3) && U9.x > 0.5 && IniParams.Load(int2(893,0)).x > 0.001 && zsk > 0.05 && zsk < 400.0) {
       float4 bx9, by9, bz9; PESViewBasis(bx9, by9, bz9);
       float3 pW9 = PESViewToWorld(Pgeo, bx9, by9, bz9);
-      float3 nV9 = PESDecN(uvC); nV9.z = -nV9.z;
+      float3 nV9 = pesNuv; nV9.z = -nV9.z;
       float3 nW9 = tyC == 3 ? float3(0.0, 1.0, 0.0) : PESViewDirToWorld(nV9, bx9, by9, bz9);
       nW9 = dot(nW9, nW9) > 1e-8 ? normalize(nW9) : float3(0.0, 1.0, 0.0);
       float4 e9; float c9; float3 z9;
@@ -2241,7 +2277,7 @@ void main(
             const float3 q9 = lerp(1.0, t9 / g9, kE9 * saturate(T9.w)); e9.rgb *= q9; z9 *= q9; } }
         float3 Ld9 = pLc_dir.xyz; float nl9 = 0.0; bool sol9 = dot(Ld9, Ld9) > 1e-6;
         if (sol9) { Ld9 = normalize(Ld9); float3 n9 = nV9; if (tyC == 3) { n9 = normalize(PesMvAx(1)); if (dot(n9, Ld9) < 0.0) n9 = -n9; } nl9 = saturate(dot(n9, Ld9)); }
-        float sh9 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh9 *= sh9;
+        float sh9 = saturate(pesS4.x); sh9 *= sh9;
         float am9 = 1.0 / (1.0 + 3.0 * sh9 * nl9);   // que parte de la luz de este punto es ambiente
         float kS9 = L9.x > 0.0 ? min(L9.x, 3.0) : (L9.x < 0.0 ? 0.0 : 1.0), kB9 = L9.y > 0.0 ? min(L9.y, 4.0) : (L9.y < 0.0 ? 0.0 : 1.0);
         float v9 = clamp(1.0 + (pow(max(e9.a, 0.02), kS9) - 1.0) * am9, 0.35, 1.6);
@@ -2261,7 +2297,7 @@ void main(
   }
   float pesTriV = 0.0;
   float pesVTri = -1.0;   // vista x902 = 2: cuanto actua la tribuna a la sombra (-1 = no es estadio ni publico)
-  { // === PES21 (25/12 tc7k1c) 902 TRIBUNA A LA SOMBRA (sin probar en el juego: fila vacia = apagada) ===
+  [branch] if (tyC <= 2) { // === PES21 (25/12 tc7k1c) 902 TRIBUNA A LA SOMBRA (sin probar en el juego: fila vacia = apagada) ===
     // Agustin 25/12, eligiendo sobre una vista previa simulada de tres fondos: "me gusta la tres" (la tribuna de atras a la sombra del techo, mas
     // oscura y azulada: despega al jugador). De dia, lo que esta bajo el techo ve poco cielo: recibe menos luz de ambiente que la cancha abierta, y
     // esa luz es la del cielo (azul), no la pareja del juego. Solo estadio y publico (tipos 0 y 1 sin marca), solo fuera de la cancha (carteles, arcos y bancos
@@ -2282,7 +2318,7 @@ void main(
         float4 bx2, by2, bz2; PESViewBasis(bx2, by2, bz2);
         float3 pW2 = PESViewToWorld(Pgeo, bx2, by2, bz2);
         float fuera2 = 1.0 - PESEstBorde(pW2.xz, 6.0);   // 0 en la cancha y sus bordes, 1 desde las tribunas
-        float sh2 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh2 *= sh2;   // el juego usa la visibilidad al cuadrado
+        float sh2 = saturate(pesS4.x); sh2 *= sh2;   // el juego usa la visibilidad al cuadrado
         float k2 = (1.0 - sh2) * fuera2 * day2;
         // carteles LED y pantallas gigantes: su luz propia viene en la misma textura que la luz recibida. A la sombra nada recibe mas de ~un tercio del sol: lo que pasa de ahi es luz propia y no se toca
         { float lz2 = dot(max(r2.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)) / max(dot(sc2, float3(0.2126, 0.7152, 0.0722)) * g_psScene.m_exposure.z, 1e-4); k2 *= 1.0 - smoothstep(0.35, 0.60, lz2); }
@@ -2294,7 +2330,7 @@ void main(
       }
     }
   }
-  { // === PES21 piel en la sombra (02/11, 259) ===
+  [branch] if (skinC && geoOk) { // === PES21 piel en la sombra (02/11, 259) ===
     // Agustin (02/11): con parche 0 o 1 la piel en sombra salia casi negra, gris y plana (cuello bajo el menton). Dos cosas reales
     // que faltaban, solo en la piel:
     //  a) luz de ambiente del hemisferio: arriba el cielo, abajo el rebote del cesped al sol (el cuello y la mandibula miran al
@@ -2316,7 +2352,7 @@ void main(
         float lumA = dot(sunA, float3(0.3, 0.5, 0.2));
         float mel = saturate(PESMelanin(saturate(r7.xyz)));
         float3 sssT = PesSomN(lerp(float3(1.10, 0.95, 0.86), float3(1.06, 0.97, 0.92), mel));   // la luz que sale de adentro, rojiza
-        float shA = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float shA = saturate(pesS4.x);
         float fadeA = dayA * saturate((60.0 - zsk) / 20.0) * PESAmbGain() * pesSkAmbK;   // (12/12) + ganancia propia de la piel (623)
         // a) hemisferio
         float kA = (SA.x > 0.0 ? SA.x : 1.0);
@@ -2360,7 +2396,7 @@ void main(
     }
   }
   float4 pesVSom = float4(0.0, 0.0, 0.0, -1.0);   // vista x901 = 2: rgb luz de ambiente fisica (relativa al sol), a lo que se sumo (-1 = no corrio)
-  { // === PES21 (25/12 tc7k1c) 901 LUZ DE LA SOMBRA CON LA CUENTA FISICA (sin probar en el juego: fila vacia = apagada) ===
+  [branch] if (tyC == 0) { // === PES21 (25/12 tc7k1c) 901 LUZ DE LA SOMBRA CON LA CUENTA FISICA (sin probar en el juego: fila vacia = apagada) ===
     // Agustin 25/12: "no veo mucha diferencia con este rebote ... le falta informacion util para calcular". Medido en sus fotos: la piel a la
     // sombra sale 10 a 12 veces mas oscura que al sol; en un dia despejado real son 3 a 8 (111 000 lux al sol, 20 000 a la sombra del cielo).
     // Causa leida aca: la luz de cielo (47) usa una fuerza fija (0.048 del sol), la sonda (655) y el estadio (890) solo REPARTEN la luz de
@@ -2374,15 +2410,17 @@ void main(
       float3 up1 = normalize(PesMvAx(1)); if (dot(Ld1, up1) < 0.0) up1 = -up1;
       float day1 = smoothstep(0.0, 0.25, saturate(dot(Ld1, up1))) * saturate((sc1.r / max(sc1.b, 1e-4) - 0.85) * 4.0);   // de noche (torres frias) nada
       [branch] if (day1 > 0.01) {
-        float3 n1 = PESDecN(uvC); n1.z = -n1.z; if (geoOk) n1 = Nsk;
+        float3 n1 = pesNuv; n1.z = -n1.z; if (geoOk) n1 = Nsk;
         n1 = dot(n1, n1) > 1e-6 ? normalize(n1) : up1;
-        float3 e1 = PESSkySH(n1, up1, Ld1);   // luz de ambiente fisica para esta normal, relativa al sol
-        if (skinC && geoOk) { e1.r = PESSkySH(normalize(NskR + pesDB), up1, Ld1).r; e1.g = PESSkySH(normalize(NskR + Nsk + 2.0 * pesDB), up1, Ld1).g; }   // el rojo con la normal suavizada, como el cielo (47)
+        float3 n1R = n1, n1G = n1;   // (01/01 costo) los tres canales en una sola suma
+        if (skinC && geoOk) { n1R = normalize(NskR + pesDB); n1G = normalize(NskR + Nsk + 2.0 * pesDB); }
+        float3 e1 = PESSkySH3(n1R, n1G, n1, up1, Ld1);   // luz de ambiente fisica para esta normal, relativa al sol
+        // el rojo con la normal suavizada, como el cielo (47)
         float3 sun1 = sc1 * g_psScene.m_exposure.z;
         float kV1 = pesEstRel >= 0.0 ? clamp(pesEstRel, 0.2, 1.3) : pesSVk;   // bajo el techo o la tribuna se ve menos cielo (890, o 534 sin datos)
         float ao1 = lerp(1.0, saturate(inOcclusion.SampleLevel(g_samplerLinear_Clamp_s, uvC, 0).x), 0.7);
         float3 P1 = sun1 * e1 * (kV1 * ao1 * (skinC ? PesThkOccAmb(uvC) : 1.0) * (P901.y > 0.0 ? min(P901.y, 3.0) : 1.0));
-        float sh1 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); sh1 *= sh1;   // el juego usa la visibilidad al cuadrado
+        float sh1 = saturate(pesS4.x); sh1 *= sh1;   // el juego usa la visibilidad al cuadrado
         float nl1 = saturate(dot(n1, Ld1));
         const float3 LW1 = float3(0.2126, 0.7152, 0.0722);
         float sunL1 = max(dot(sun1, LW1), 1e-5);
@@ -2407,7 +2445,7 @@ void main(
     // oclusion se aplicaba despues de la dispersion, con el borde gris y duro y un tinte fijo. Aca se difunde con el mismo perfil
     // de Burley que la luz directa (x95 = ancho), con la distancia real en mm entre los puntos y solo entre piel. z11 = cuanto
     if (IniParams.Load(int2(95,0)).w > 0.5 && P11.z > 0.0 && !mouthM) {
-      float zo = PESLinZ(uvC), zoA = abs(zo);
+      float zo = pesZuv, zoA = abs(zo);
       float mmPx = 2000.0 * abs(g_psScene.m_projectionParam.x) * zoA * g_psSystem.m_renderBuffer.z;   // mm por pixel
       // (24/11 ru34vc q) alcance como la pasada de SSS real (Christensen-Burley desde el albedo: piel oscura difunde menos) y sin la cola
       // larga (hasta 3.9 en vez de 5.5 veces): el oscuro de un pliegue no cruza al labio
@@ -2441,7 +2479,7 @@ void main(
       }
     }
   }
-  { // PES21 ojos (20/10): blanco del ojo neutro. La esclerotica es casi blanca y copia el color de la luz difusa del estadio
+  [branch] if (tyC == 0) { // PES21 ojos (20/10): blanco del ojo neutro. La esclerotica es casi blanca y copia el color de la luz difusa del estadio
     // (verdosa por el rebote del cesped): en los primeros planos salia amarillo-verdosa. El shader del ojo marca el pixel con
     // 0.99608 en el canal de material y aca se le quita el color a la luz difusa (x122, 0 = como el juego)
     float4 PE = IniParams.Load(int2(122,0));
@@ -2452,7 +2490,7 @@ void main(
   {
     float4 P5c = IniParams.Load(int2(5,0));
     float cavK = 0.0;   // PES21 estable: relieve en pantalla apagado (causaba aspecto desfasado)
-    float zc = PESLinZ(uvC);
+    float zc = pesZuv;
     if (cmpOn && cavK > 0 && tyC == 0 && !skinC && zc > 0.1 && zc < 15.0) {
       float2 px = g_psSystem.m_renderBuffer.zw * 2.0;
       float2 oX = float2(px.x, 0), oY = float2(0, px.y);
@@ -2480,12 +2518,12 @@ void main(
     float4 P11r = IniParams.Load(int2(11,0));
     float4 gmR = inGBufferMaterial.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0);
     float roughR = saturate(gmR.x);
-    float zr = PESLinZ(uvC);
+    float zr = pesZuv;
     float glossR = saturate(1.0 - roughR * 1.6);
     if (false && cmpOn && glossR > 0.05 && zr > 0.1 && zr < 70.0) {   // PES21 estable: SSR apagado
       float2 sC = uvC * float2(2, -2) + float2(-1, 1);
       float3 Pc = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zr, zr);
-      float3 Nc = PESDecN(uvC); Nc.z = -Nc.z;
+      float3 Nc = pesNuv; Nc.z = -Nc.z;
       float3 Vd = normalize(Pc);
       float3 Rd = reflect(Vd, Nc);
       float NdV = saturate(dot(Nc, -Vd));
@@ -2521,7 +2559,7 @@ void main(
   // del pasto y el barniz: aca saca la parte de SOL de la luz difusa y del brillo. Con la fila 52 prendida no se repite (ya la resta el pase
   // del sol); 2) la capsula del jugador en la piel se perdia al rearmar occRGB desde r0.x: vuelve; 3) en la micro sombra (88) la parte de sol
   // se comparaba sin la exposicion (ver sunD mas abajo). w434 (0 = no): hojas del cesped sobre medias, botines, pelota y piernas
-  { float4 P434 = IniParams.Load(int2(434,0));
+  [branch] if (tyC <= 1) { float4 P434 = IniParams.Load(int2(434,0));
     float kF434 = clamp(P434.z, 0.0, 2.0), kB434 = clamp(P434.w, 0.0, 2.0);
     if (cmpOn && skinC) occRGB *= lerp(1.0, pesVCap, saturate(kF434));
     [branch] if (cmpOn && !mouthM && geoOk && tyC <= 1 && kF434 + kB434 > 0.001 && zsk > 0.1 && zsk < 40.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
@@ -2558,7 +2596,7 @@ void main(
   //  z513 CIELO VERDE AZULADO EN LA SOMBRA: lo que esta a la sombra recibe luz del cielo, apenas mas fria que al sol; mismo brillo
   //  w513 CERA DE LA HOJA SEGUN EL ANGULO: brillo ancho y suave de la cuticula hacia el sol en angulo rasante (el rocio y las chispas siguen)
   //  z512 MENOS PAJA MIRANDO PARA ABAJO: desde arriba se ven las caras de las hojas, verdes; la punta seca y dorada pesa menos
-  {
+  [branch] if (geoOk && tyC == 3) {   // (01/01 costo)
     float4 P513 = IniParams.Load(int2(513,0));
     if (geoOk && tyC == 3 && zsk < 300.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
       float3 sc3 = max(pLc_color.xyz, 0.0);
@@ -2682,12 +2720,12 @@ void main(
       r2.xyz = max(lerp(r2.xyz, lDn * gN, kC) * (1.0 - 0.30 * kN), 0.0);
       r1.xyz = max(lerp(r1.xyz, lSn * gN, 0.6 * kC) * (1.0 - 0.20 * kN), 0.0);
     } }
-  { // === PES21 (26/12 tc7k1c) CONTACTO v5 A LA SOMBRA (pes_contacto_amb.hlsli). Solo sobre la luz de ambiente: donde pega el sol manda la otra mitad (pasadas del sol)
+  [branch] if (tyC <= 1) { // === PES21 (26/12 tc7k1c) CONTACTO v5 A LA SOMBRA (pes_contacto_amb.hlsli). Solo sobre la luz de ambiente: donde pega el sol manda la otra mitad (pasadas del sol)
     float4 K52 = IniParams.Load(int2(52,0)); float x526 = IniParams.Load(int2(526,0)).x;
     [branch] if (cmpOn && !mouthM && tyC <= 1 && geoOk && K52.w > 0.5 && K52.x > 0.0 && x526 > 2.1 && x526 < 2.5 && zsk > 0.1 && zsk < (gmC.z > 0.998 ? min(15.0 / clamp(abs(g_psScene.m_projectionParam.y) / 0.30, 0.15, 1.0), 60.0) : 60.0)   /* publico y estadio (sin marca de material): solo de cerca */
                  && abs(gmC.z - 0.98823529) > 0.0015 && abs(gmC.z - 0.98431373) > 0.0015 && abs(gmC.z - 0.99608) > 0.0015) {
       float vis5 = PESContactAmb(uvC, Pgeo, geoFlat ? Ngeo : Nsk, 0.07, skinC);
-      float nl5 = dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6 ? saturate(dot(Nsk, normalize(pLc_dir.xyz))) : 0.0, sh5 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      float nl5 = dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6 ? saturate(dot(Nsk, normalize(pLc_dir.xyz))) : 0.0, sh5 = saturate(pesS4.x);
       float am5 = 1.0 / (1.0 + 3.0 * sh5 * sh5 * nl5);   // que parte de la luz de este punto es ambiente
       // multirebote (Jimenez 2016): en la tela blanca la luz rebota dentro del pliegue y no queda gris; en la piel toma su color
       float3 al5 = saturate(r7.xyz); float3 mb5 = max(vis5.xxx, ((vis5 * (2.0404 * al5 - 0.3324) + (-4.7951 * al5 + 0.6417)) * vis5 + (2.7552 * al5 + 0.6903)) * vis5);
@@ -2707,7 +2745,7 @@ void main(
   if (faceK > 0.0) { aoRaw = pow(aoRaw, 1.0 + 0.8 * faceK); occRGB = pow(max(occRGB, 1e-4), 1.0 + 0.8 * faceK); }
   // (24/12 q6o44g) fila 899.y: el pelo con hebras ya trae en el modelo cuanto cielo le llega a cada una. La oclusion de pantalla ve los huecos entre las
   // hebras como pozos y lo volvia a oscurecer. Lo que tapan otros cuerpos y la tribuna (pesRtV, 890, 534) queda entero
-  { float4 P899 = IniParams.Load(int2(899, 0));
+  [branch] if (tyC == 0) { float4 P899 = IniParams.Load(int2(899, 0));
     [branch] if (cmpOn && P899.x > 0.0 && P899.y > 0.0 && tyC == 0 && !skinC && !mouthM && abs(gmC.z - 0.98823529) < 0.0015) {
       uint hbW = 0, hbH = 0; PesHebra.GetDimensions(hbW, hbH);
       if (hbW > 0 && PesHebra.Load(int3(min((uint2)v0.xy, uint2(hbW - 1, hbH - 1)), 0)).w > 128.5 / 255.0) { float k899 = saturate(P899.y); aoRaw = lerp(aoRaw, 1.0, k899); occRGB = lerp(occRGB, 1.0, k899); }
@@ -2724,12 +2762,12 @@ void main(
     float4 P655 = IniParams.Load(int2(655,0));
     kP655 = P655.x > 0.0 ? min(P655.x, 2.0) : 1.0;
     if (!pesAmbN) kP655 = min(kP655 * pesRtL, 2.0);
-    float3 nN = PESDecN(uvC); nN.z = -nN.z;
+    float3 nN = pesNuv; nN.z = -nN.z;
     if (geoOk) nN = normalize(Nsk + pesDB);
     if (dot(nN, nN) > 1e-6) nN = normalize(nN); else nN = pesPrbUpV;
     float3 LdP = pLc_dir.xyz; float nlP = 0.0;
     if (dot(LdP, LdP) > 1e-6) nlP = saturate(dot(nN, normalize(LdP)));
-    float shP = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shP *= shP;   // el juego usa la visibilidad al cuadrado
+    float shP = saturate(pesS4.x); shP *= shP;   // el juego usa la visibilidad al cuadrado
     ambP655 = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shP * nlP);
     float4 bxM, byM, bzM; PESViewBasis(bxM, byM, bzM);
     float4 TB6 = IniParams.Load(int2(158,0));
@@ -2767,7 +2805,7 @@ void main(
     // (02/11) pasto a la sombra del estadio: el reflejo del cielo en las gotas y puntas (rocio x334 / x329 bajan la rugosidad en el
     // G-buffer) no se atenuaba y quedaban puntos blancos dentro de la sombra (captura de Agustin 10:25 PC). Bajo el techo o la tribuna
     // se ve mucho menos cielo: el reflejo baja al 40 % donde no da el sol
-    if (pesAoOn && tyC == 3) specC *= lerp(0.4, 1.0, saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x));
+    if (pesAoOn && tyC == 3) specC *= lerp(0.4, 1.0, saturate(pesS4.x));
     float aoK = lerp(1.0, aoRaw, saturate(AOP.z));
     float3 alb = saturate(r7.xyz);
     float3 ma = 2.0404 * alb - 0.3324, mb = -4.7951 * alb + 0.6417, mc = 2.7552 * alb + 0.6903;
@@ -2799,12 +2837,12 @@ void main(
       if (tyC != 0 && MS.y > 0.5 && MS.x > 0.0 && geoOk && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
         float ndlM = dot(Nsk, normalize(pLc_dir.xyz));
         float aper = 2.0 * aoRaw * aoRaw;
-        if (true) {
+        [branch] if (ndlM > 0.0) {   // (01/01 costo) de espaldas al sol litSide = 0 y el resultado es 1: sin las 16 lecturas
           // (01/11) relieve v2: la normal de detalle contra el PROMEDIO de las normales del G-buffer en un anillo de ~1.2 cm del
           // mundo (no contra la normal de la profundidad). La de la profundidad salia a facetas (cuadrados de 2x2 y triangulos de
           // mallas con pocos poligonos, como la mano) y cada faceta se leia como un pliegue hondo. El promedio de un anillo
           // simetrico quita poros, trama y pliegues finos y deja la curvatura suave; sigue sin depender de la camara.
-          float3 Nc0 = PESDecN(uvC);
+          float3 Nc0 = pesNuv;
           float pxmM = 1.0 / max(2.0 * abs(g_psScene.m_projectionParam.x) * zsk * g_psSystem.m_renderBuffer.z, 1e-5);
           float rM = clamp(0.012 * pxmM, 1.5, 16.0);
           float3 nAcc = 0; float nW = 0;
@@ -2845,7 +2883,7 @@ void main(
       if (MS.y > 0.5 && MS.x > 0.0 && geoOk && tyC == 0 && !mouthM && zskD < 25.0 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {   // (13/11) nada en la boca (regla)
         float3 LdS = normalize(pLc_dir.xyz);
         float ndlM = dot(Nsk, LdS);
-        float sunSh = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+        float sunSh = saturate(pesS4.x);
         float3 sunD = max(pLc_color.xyz, 0.0) * saturate(ndlM) * sunSh * lerp(1.0, g_psScene.m_exposure.z, saturate(IniParams.Load(int2(434,0)).z));   // (26/12) z434: misma escala que r2 (con la exposicion), como los demas bloques
         float sunF = saturate(dot(sunD, float3(0.2126, 0.7152, 0.0722)) / max(dot(r2.xyz, float3(0.2126, 0.7152, 0.0722)), 1e-4)) * saturate(ndlM * 6.0) * sunSh;
         if (sunF > 0.01) {
@@ -2855,7 +2893,7 @@ void main(
           float farK = saturate((3.0 * pesDetM * rBase - rM) / (1.5 * pesDetM * rBase) + 1.0) * saturate((25.0 - zskD) / 5.0);   // (08/12) 570: hasta 3 x 570 largos
           if (farK > 0.01) {
             // forma lisa: promedio de las normales en un anillo del largo del camino, solo vecinos sobre el plano del pixel
-            float3 Nc0 = PESDecN(uvC);
+            float3 Nc0 = pesNuv;
             float3 NvC = float3(Nc0.xy, -Nc0.z);
             float rPx = clamp(rM * pxmM, 2.0, 24.0);
             float tolM = 0.35 * rM + 0.001;
@@ -2889,7 +2927,7 @@ void main(
     { // (03/12 sg9jj5) 613 OCLUSION AMBIENTAL NUEVA (ver arriba): la oclusion sobre la parte de ambiente y con direccion
       [branch] if (pesAoOn && pesAmbN && tyC != 3 && zsk > 0.1 && zsk < 400.0) {
         // todo en espacio de vista, con las mismas cuentas del bloque 259 (arriba del mundo = fila 1 de m_view, del lado del sol)
-        float3 nN = PESDecN(uvC); nN.z = -nN.z;
+        float3 nN = pesNuv; nN.z = -nN.z;
         if (geoOk) nN = normalize(Nsk + pesDB);                                                          // 556: normal doblada de cerca
         float nlN = 0.0, upN613 = 0.0, hN523 = 0.0; float3 LdN = pLc_dir.xyz;
         if (dot(LdN, LdN) > 1e-6 && dot(nN, nN) > 1e-6) {
@@ -2902,7 +2940,7 @@ void main(
           float3 hS523 = LdN - upN3 * dot(LdN, upN3);
           if (dot(hS523, hS523) > 1e-4) hN523 = -dot(nN, normalize(hS523)) * smoothstep(0.0, 0.2, dot(LdN, upN3));
         }
-        float shN = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x); shN *= shN;        // el juego usa la visibilidad al cuadrado
+        float shN = saturate(pesS4.x); shN *= shN;        // el juego usa la visibilidad al cuadrado
         float ambN = 1.0 / (1.0 + (PAN.w > 0.01 ? min(PAN.w, 12.0) : 3.0) * shN * nlN);                  // parte de la luz difusa que es de ambiente
         float3 vN = lerp(occRGB, occRGB * multi / max(aoRaw, 1e-3), saturate(AOP.x));                    // multirebote con el color de la superficie, sin piso
         { float eN = PAN.y > 0.01 ? min(PAN.y, 2.5) : 1.3; vN = pow(clamp(vN, 0.03, 1.0), tyC <= 1 ? eN : 0.5 * eN + 0.5); }   // estadio y publico: la mitad de la hondura extra
@@ -2970,7 +3008,7 @@ void main(
     pesVAoD = occRGB * f655; pesVRaw = aoRaw; pesVDif = r2.xyz * occRGB * f655; pesVSpc = r1.xyz - r7.xyz * r2.xyz * f655;   // (15/12 c) 615: las vistas 1 / 11 / 12 tambien sin w48 (antes negras)
     r0.xyw = r1.xyz * occRGB;
   }
-  { // === PES21 reflejos del cielo (21/10, 151) ===
+  [branch] if (geoOk && tyC != 3) { // === PES21 reflejos del cielo (21/10, 151) ===
     // Brillo ambiental: cada superficie refleja el cielo fisico (panorama que arma la DLL con el mismo modelo que el cielo,
     // capa nitida para lo liso y desenfocada para lo aspero) o, hacia abajo, el pasto iluminado. Antes no habia reflejo de
     // entorno salvo los "matcap" fijos de algunos materiales: botines, pelota, piel transpirada y carteles no veian el cielo.
@@ -3053,7 +3091,7 @@ void main(
       }
     }
   }
-  { // (23/11 ru34vc) 535 LACA DE LA PELOTA, el sol: brillo chico y nitido del sol sobre la capa (GGX con la rugosidad de la laca, y535),
+  [branch] if (tyC == 1) { // (23/11 ru34vc) 535 LACA DE LA PELOTA, el sol: brillo chico y nitido del sol sobre la capa (GGX con la rugosidad de la laca, y535),
     // ademas del brillo ancho del panel que ya pone el juego. Solo en la pelota (la marca la DLL: RT2.w = 1), solo donde le da el sol.
     float4 BC = IniParams.Load(int2(535,0));
     if (cmpOn && geoOk && BC.w > 0.5 && BC.x > 0.001 && tyC == 1 && gmC.w > 0.85 && dot(pLc_dir.xyz, pLc_dir.xyz) > 1e-6) {
@@ -3068,7 +3106,7 @@ void main(
       r0.xyw += sunB * min(specB, 60.0) * nlB * pesShMn * saturate(BC.x);
     }
   }
-  { // === (29/11 cara, ideas de GTA 6) 554 PELUSA DE LA PIEL A CONTRALUZ + LINEA DE AGUA DEL OJO. Agustin: "centremonos en la cara".
+  [branch] if (tyC == 0) { // === (29/11 cara, ideas de GTA 6) 554 PELUSA DE LA PIEL A CONTRALUZ + LINEA DE AGUA DEL OJO. Agustin: "centremonos en la cara".
     // 1) La piel tiene pelusa (vello fino) que dispersa la luz rasante: con el sol de costado o detras, el borde de la cara (mejilla,
     //    menton, frente, orejas) se ilumina suave y blanquecino. El brillo de tela ("sheen" Charlie, x26) estaba solo en la ropa.
     //    Aca: lobulo Charlie (Estevez-Kulla 2017) + visibilidad de Neubelt-Pettineo, con una envoltura chica (la pelusa sobresale del
@@ -3213,7 +3251,7 @@ void main(
       }
     }
   }
-  { // === PES21 (12/11) y436 b) BRILLO DEL CIELO EN EL CESPED: 151 salta el pasto (tipo 3). La cera de las hojas refleja el cielo en angulo
+  [branch] if (geoOk && tyC == 3) { // === PES21 (12/11) y436 b) BRILLO DEL CIELO EN EL CESPED: 151 salta el pasto (tipo 3). La cera de las hojas refleja el cielo en angulo
     // rasante: la cancha de lejos se ve un poco plateada / celeste con cielo azul, calida al atardecer. Panorama fisico desenfocado (150 /
     // pes_skyenv), Fresnel de la cera (F0 0.035) con la rugosidad del G-buffer; a la sombra del estadio menos (se ve menos cielo)
     float4 SKg2 = IniParams.Load(int2(150,0)); float kSk2 = clamp(IniParams.Load(int2(436,0)).y, 0.0, 2.0);
@@ -3232,12 +3270,12 @@ void main(
       float aG = min(rrG.x * rrG.x, exp2(-9.28 * NdVg)) * rrG.x + rrG.y;
       float2 ABg = float2(-1.04, 1.04) * aG + rrG.zw;
       float specG = (0.035 * ABg.x + ABg.y) * saturate(gmC.y * 10.0);
-      float shG2 = lerp(0.4, 1.0, saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x));
+      float shG2 = lerp(0.4, 1.0, saturate(pesS4.x));
       float sunLg = max(dot(max(pLc_color.xyz, 0.0), float3(0.2126, 0.7152, 0.0722)), 0.0) * g_psScene.m_exposure.z;
       r0.xyw += envG * sunLg * specG * shG2 * saturate(aoRaw) * 0.5 * kSk2;
     }
   }
-  { // (02/12 sg9jj5) z557 CANCHA MOJADA QUE REFLEJA: con lluvia (suelo mojado de la DLL, fila 114) la pelicula de agua sobre el pasto
+  [branch] if (geoOk && tyC == 3) { // (02/12 sg9jj5) z557 CANCHA MOJADA QUE REFLEJA: con lluvia (suelo mojado de la DLL, fila 114) la pelicula de agua sobre el pasto
     // refleja los jugadores, la pelota, los carteles y las tribunas iluminadas, mas en angulo rasante (Fresnel del agua, F0 0.02),
     // como en TV. Normal = la del piso con un poco de la hoja (el agua no es un espejo: queda borroso y cortado por las hojas).
     float4 SR = PESSsrRow();
@@ -3381,7 +3419,7 @@ void main(
     if (cmpOn && VL.x > 0.0 && dot(Ld, Ld) > 1e-6) {
       Ld = normalize(Ld);
       float maxD = VL.y > 1.0 ? VL.y : 150.0;
-      float zP = min(PESLinZ(uvC), maxD * 8.0);
+      float zP = min(pesZuv, maxD * 8.0);
       float2 sCv = uvC * float2(2, -2) + float2(-1, 1);
       float3 Pv = float3((sCv - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zP, zP);
       float dP = length(Pv);
@@ -3405,41 +3443,45 @@ void main(
         float bnd = 1.0 - 8.0 / max(resS, 16.0);
         float jit = frac(52.9829189 * frac(dot(v0.xy, float2(0.06711056, 0.00583715))) + IniParams.Load(int2(155,0)).y * 0.6180339);
         const int VN = 20;
-        float accS = 0.0, accK = 0.0, od = 0.0, tPrev = 0.0;
+        float accS = 0.0, accK = 0.0, Tr = 1.0;
+        // (01/01 costo) los 20 pasos son la mayor parte de este shader. Misma cuenta con lo que no cambia de un paso a otro afuera: el rayo entra
+        // a las 3 cascadas como P0 + t D, el punto del piso bajo cada paso (PESAirGroundVis) como P0 + t D + h L, y la transmitancia se lleva
+        // multiplicando. Del piso se lee primero su visibilidad del sol (t14): al sol el resultado es 1 y no hacen falta las otras dos lecturas
         float vsK = PESAirK();
+        float luV = dot(Ld, upV), hV = dot(Vd, upV), iHs = 1.0 / Hs;
+        bool gOn = vsK > 0.001 && luV > 0.03;
+        float2 smR = float2(smW, smH);
+        PESCasc cP = PESCascP(float3(0.0, 0.0, 0.0)), cV = PESCascD(Vd), cL = PESCascD(-Ld / max(luV, 1e-4)), cU = PESCascD(upV * 0.15);
+        cU.X += cP.X; cU.Y += cP.Y; cU.Z += cP.Z;
+        float2 kG = 0.5 * float2(1.0, -1.0) / g_psScene.m_projectionParam.xy, oG = g_psScene.m_cameraCenterOffset.xy * float2(0.5, -0.5) + 0.5;
         [loop] for (int vi = 0; vi < VN; vi++) {
-          float u1 = (vi + 1.0) / VN, uj = (vi + jit) / VN;
-          float t1 = dE * u1 * u1, t = dE * uj * uj;
-          float dtI = t1 - tPrev; tPrev = t1;
-          float3 Q = Vd * t;
-          float hQ = g_psScene.m_eyepos.y + dot(Q, upV);
-          float dens = exp(-max(hQ, 0.0) / Hs);
+          float uj = (vi + jit) / VN;
+          float t = dE * uj * uj, dtI = dE * (2.0 * vi + 1.0) / (VN * VN);   // largo del tramo: dE ((vi + 1)^2 - vi^2) / VN^2
+          float hQ = max(g_psScene.m_eyepos.y + t * hV, 0.0);
+          float dens = exp(-hQ * iHs);
           float lit = 1.0;                                                  // fuera de las 3 cascadas: al sol
-          if (smOk) {
-            float4 hq = float4(PESShadowAlign(float3(Q.x, Q.y, Q.z + g_psScene.m_shadowProjection2._m33), g_psScene.m_view, IniParams.Load(int2(337,0)).w), 1.0);   // (31/10) w337
-            float3 s0 = float3(dot(hq, g_psScene.m_shadowProjection._m00_m10_m20_m30), dot(hq, g_psScene.m_shadowProjection._m01_m11_m21_m31), dot(hq, g_psScene.m_shadowProjection._m02_m12_m22_m32));
-            bool done = false;
-            [unroll] for (int cI = 0; cI < 3; cI++) {
-              float scl = cI == 0 ? 1.0 : (cI == 1 ? g_psScene.m_shadowProjection2._m03 : g_psScene.m_shadowProjection2._m13);
-              float3 ofs = cI == 0 ? float3(0, 0, 0) : (cI == 1 ? g_psScene.m_shadowProjection2._m00_m01_m02 : g_psScene.m_shadowProjection2._m10_m11_m12);
-              float3 sp = s0 * scl + ofs;
-              float zr = g_psScene.m_shadowProjection2._m30 * (1.0 + sp.z);
-              if (!done && abs(sp.x) <= bnd && abs(sp.y) <= bnd && zr >= 0.0) {
-                float2 uvM = float2(sp.x * 0.5 + 0.5, (cI + 0.5 - sp.y * 0.5) / 3.0);
-                float dS = PESShadowMap.Load(int3(min(uvM * float2(smW, smH), float2(smW, smH) - 1.0), 0)).x;
-                lit = dS > zr ? 0.0 : 1.0;
-                done = true;
+          [branch] if (smOk) lit = PESCascLit(cP.X + cV.X * t, cP.Y + cV.Y * t, cP.Z + cV.Z * t, bnd, smR);
+          [branch] if (gOn && lit > 0.5) {   // = PESAirGroundVis(Vd * t, vsK)
+            float3 G = Vd * t - Ld * (hQ / luV);                             // el punto de la cancha bajo este paso, siguiendo el sol
+            float2 uvG2 = G.xy / G.z * kG + oG;
+            [branch] if (G.z > 0.3 && uvG2.x > 0.002 && uvG2.y > 0.002 && uvG2.x < 0.998 && uvG2.y < 0.998) {
+              float4 vG4 = inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvG2, 0);
+              float vG = smoothstep(0.1, 0.9, saturate(PESShOne(vG4) ? smoothstep(0.1, 0.6, vG4.x) : vG4.w));   // (08/12 yo8viw) t14 de un canal: ver PESShOne
+              [branch] if (vG < 1.0) {
+                // el piso se ve ahi (no hay un jugador delante) y no es sombra de un jugador
+                float litG = abs(PESLinZ(uvG2) - G.z) >= 0.03 * G.z + 0.35 ? 0.0 : 1.0;
+                [branch] if (litG > 0.5 && smOk) litG = PESCascLit(cU.X + cV.X * t + cL.X * hQ, cU.Y + cV.Y * t + cL.Y * hQ, cU.Z + cV.Z * t + cL.Z * hQ, bnd, smR);
+                if (litG > 0.5) lit = lerp(1.0, vG, vsK);
               }
             }
           }
-          [branch] if (vsK > 0.001 && lit > 0.5) lit = min(lit, PESAirGroundVis(Q, vsK));
-          float seg = sigT * dens * dtI;                                    // espesor optico del tramo
-          float w = dens * dtI * exp(-sigT * od) * (seg > 1e-5 ? (1.0 - exp(-seg)) / seg : 1.0);
-          accS += lit * w; accK += w; od += dens * dtI;
+          float seg = sigT * dens * dtI, Es = exp(-seg);                    // espesor optico del tramo
+          float w = dens * dtI * Tr * (seg > 1e-5 ? (1.0 - Es) / seg : 1.0);
+          accS += lit * w; accK += w; Tr *= Es;
         }
         float3 sunV = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz;
         vlDbg = sunV * sigS * (ph * 0.25 * accS + skyL * accK);
-        r0.xyz = r0.xyz * exp(-sigT * od) + vlDbg;
+        r0.xyz = r0.xyz * Tr + vlDbg;
       }
     }
   }
@@ -3468,7 +3510,7 @@ void main(
       float densM = kM * dayM * (1.0 - rainM) * saturate((pollen + dust) * (1.0 + 0.4 * dewM) * 0.6);
       float3 upM = normalize(PesMvAx(1));
       if (dot(LdM, upM) < 0) upM = -upM;
-      float zM = PESLinZ(uvC); if (!(zM > 0.0) || !(zM < 1e5)) zM = 1e5;
+      float zM = pesZuv; if (!(zM > 0.0) || !(zM < 1e5)) zM = 1e5;
       float3 PvM = float3(((uvC * float2(2, -2) + float2(-1, 1)) - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zM, zM);
       float dSurf = length(PvM);
       float3 VdM = PvM / max(dSurf, 1e-4);
@@ -3489,16 +3531,22 @@ void main(
           float hL = 0.12 * (1.0 + (float)kL) + 0.06 * (float)(kL * kL);   // 0.12, 0.30, 0.60, 1.02, 1.56, 2.22 m
           float tL = (hL - g_psScene.m_eyepos.y) / vyM;
           float gF = smoothstep(0.03, 0.08, abs(vyM));                        // rayo casi horizontal: la capa se apaga (no se corta)
-          if (gF > 0.001 && tL > 0.08 && tL < min(dSurf, 30.0)) {
+          [branch] if (gF > 0.001 && tL > 0.08 && tL < min(dSurf, 30.0)) {
             float3 Hv = VdM * tL;
             float2 hw = g_psScene.m_eyepos.xz + float2(dot(Hv, vXM), dot(Hv, vZM));
             float2 drift = wdM * (spM * (0.7 + 0.12 * (float)kL) * twM);
-            float2 g0 = floor((hw - drift) / 0.35);
-            [unroll] for (int cy = -1; cy <= 1; cy++) {
-              [unroll] for (int cx = -1; cx <= 1; cx++) {
-                float2 ci = g0 + float2(cx, cy);
+            float2 pM = (hw - drift) / 0.35, g0 = floor(pM);
+            // (01/01 costo) una mota se ve a menos de 2.5 re del rayo: en el plano de la capa, a menos de 2.5 re / |vyM|. Cada una vive entre 0.064 y 0.936
+            // de su celda (remolino incluido), asi que de las 3x3 celdas solo se miran las que pueden llegar a este pixel (las otras daban 0)
+            float rM5 = min(2.5 * max(max(0.003, 0.9 * pxK * (tL + 0.5)), 0.007) / abs(vyM) / 0.35, 1.0) + 0.002;
+            float2 cLo = max(g0 - 1.0, ceil(pM - rM5 - 0.936)), cHi = min(g0 + 1.0, floor(pM + rM5 - 0.064));
+            [loop] for (int cy = 0; cy < 3; cy++) {
+              if (cLo.y + cy > cHi.y) break;
+              [loop] for (int cx = 0; cx < 3; cx++) {
+                float2 ci = cLo + float2(cx, cy);
+                if (ci.x > cHi.x) break;
                 float2 ch = ci + float2(17.0, 31.0) * (float)(kL + 1);
-                if (PES445H(ch) < pCell) {
+                [branch] if (PES445H(ch) < pCell) {
                   float r1m = PES445H(ch + 5.3), r2m = PES445H(ch + 9.1), r3m = PES445H(ch + 2.7);
                   float2 mp = (ci + 0.15 + 0.7 * float2(r1m, r2m)) * 0.35 + drift;
                   mp += 0.03 * float2(sin(twM * (0.7 + r3m) + r1m * 6.2832), cos(twM * (0.9 + r2m) + r3m * 6.2832));   // remolino
@@ -3537,7 +3585,7 @@ void main(
   // (N.V suave), sin sol, sombras, GI, niebla ni brillos. y89 nivel; z89 = 1 agrega un brillo de estudio chico.
   { float4 P89 = IniParams.Load(int2(89,0));
     if (P89.x > 0.5) {
-      float3 n89 = PESDecN(uvC); n89.z = -n89.z;
+      float3 n89 = pesNuv; n89.z = -n89.z;
       float nv = abs(dot(normalize(n89), float3(0, 0, 1)));                 // hacia la camara (sin depender del signo de z)
       float3 alb89 = saturate(r7.xyz);
       float lv = P89.y > 0.0 ? P89.y : 1.0;
@@ -3568,7 +3616,7 @@ void main(
         else c615 = float3(0.70, 0.20, 0.80);
         c615 *= 0.35 + 0.65 * saturate(pesVRaw);   // con algo de forma para que se lea
       }
-      else if (v615 == 10) c615 = saturate(inShadow.SampleLevel(g_samplerPoint_Clamp_s, uvC, 0).x);
+      else if (v615 == 10) c615 = saturate(pesS4.x);
       else if (v615 == 11) c615 = pesVDif;
       // (14/12 tc7k1c, Agustin: "algunas sombras se ven desplazadas") 13 = SOMBRA DEL JUEGO CONTRA LA DEL MAPA DE SOMBRAS: gris = coinciden,
       // ROJO = la mascara del juego (t14) dice sombra y el mapa de sombras del sol dice luz (techo / tribuna, que no estan en el mapa, o sombra
