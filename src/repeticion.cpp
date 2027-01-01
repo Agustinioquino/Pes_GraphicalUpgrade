@@ -97,9 +97,11 @@ static std::atomic<int> s_camMode{-1}, s_camTgt{-1}, s_camModeNow{-1}, s_camTgtN
 static std::atomic<unsigned long long> s_posMs{0};   // hasta cuando hacen falta las posiciones (panel, /api/repcam)
 void ReplayCamWantPos() { s_posMs.store(GetTickCount64() + 3000); }
 static SRWLOCK s_tpLk = SRWLOCK_INIT; static float s_tp[23][3]; static bool s_tpOk[23] = {};
+static std::atomic<unsigned> s_visorTicks{0}; unsigned ReplayViewerTicks() { return s_visorTicks.load(std::memory_order_relaxed); }   // (01/01 u0pb22) sube en cada cuadro del visor, tambien en pausa
 static void ReplayCamTick(void* line) {
     __try {
         unsigned char* R = (unsigned char*)line - 0x50; if (*(const uintptr_t*)R != kReplayVt) return;
+        s_visorTicks.fetch_add(1, std::memory_order_relaxed);
         const int m = s_camMode.exchange(-1), t = s_camTgt.exchange(-1);
         if (m >= 0 && m <= 3) R[0x64c] = (unsigned char)m;
         if (t == 0 || (t > 0 && t < 23 && R[0x64e + t])) R[0x64d] = (unsigned char)t;

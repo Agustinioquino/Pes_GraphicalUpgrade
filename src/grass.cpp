@@ -206,6 +206,25 @@ static void BuildDense(float curv) {
     s_denseBuilt = true; s_denseCurv = curv;
     Log("pasto v4: mallas de manojos curvos listas (%u tarjetas x %u/%u indices, curvatura %.2f)", kMaxCards, s_dense[0].idxPerCard, s_dense[1].idxPerCard, curv);
 }
+// (01/01 u0pb22, Agustin: "el juego va tan trabado quelas animaciones parece que ni cargan xd") FILA 917 PASTO PARA JUGAR. x917 = 1: con el partido
+// en vivo el pasto usa los valores de esta tabla; en repeticiones y cinematicas, los de Agustin. g_cfg.live y el ini NO se tocan. 2 = siempre (para
+// medir). 0 = como antes. El cambio lo decide que camara puso el juego (partido o repeticion), NUNCA su angulo, altura o zoom
+struct JugarVal { int r, c; float v; };
+static const JugarVal kJugar[] = {
+    { 325, 3, 1.0f },    // prepasada solo en el nivel cercano
+    {  61, 0, 1.0f },    // calidad
+    {  58, 0, 1.0f },    // densidad
+    { 885, 0, 1.0f },    // contar con el alto real (sin esto 887 no actua)
+    { 887, 0, 1.5f },    // capas lejos
+    { 887, 1, 2.0f },    // capas a media distancia
+    { 333, 2, 0.35f },   // tope de capas en camara de juego
+    { 889, 1, 2.0f },    // ancho minimo de la hoja (px); al VS le llega por cb5[14].z
+    { 889, 2, 0.0f },    // sin el ajuste por ms (ya recorta 887)
+};
+static std::atomic<bool> s_jugar{false};
+// 'jg' se lee UNA vez por emision: el cambio nunca cae en la mitad de un dibujo
+static bool JugarOn() { return s_jugar.load(std::memory_order_relaxed); }
+static float GV(bool jg, int r, int c) { if (jg) for (const JugarVal& j : kJugar) if (j.r == r && j.c == c) return j.v; return g_cfg.live[r][c]; }
 // (11/11 m) alto del pasto NATURAL (w296 en mm, 0 = 28) sobre los 60 mm que suponian las cuentas de tarjetas; 1 = artificial o sin v3
 static float NatCutK() {
     if (g_cfg.live[104][0] < 0.5f || g_cfg.live[407][0] > 0.5f) return 1.0f;
@@ -247,8 +266,8 @@ static bool DensePick(UINT count, LodIA* out) {
     int lvl; if (count >= 20000) lvl = 0; else if (count >= 8000 && P[3] < 0.5f) lvl = 1; else return false;
     UINT gameCards = count / 6; float dens = P[1] > 0.05f ? std::clamp(P[1], 0.25f, 2.0f) : 1.0f;
     {   // (25/10 c) con el pasto del mod prendido, el lado del juego sigue a Calidad (x61) y Densidad (x58) como el del mod (empalme parejo en 240 px/m)
-        if (g_cfg.live[58][3] > 0.5f) { static const float cMulQ[5] = { 0.6f, 1.0f, 1.4f, 1.8f, 2.4f }; int q = std::clamp((int)(g_cfg.live[61][0] + 0.5f), 0, 4);
-            float d58 = g_cfg.live[58][0] > 0.05f ? std::clamp(g_cfg.live[58][0], 0.3f, 2.0f) : 1.0f; dens = std::clamp(dens * cMulQ[q] * d58, 0.25f, 2.0f); }
+        if (g_cfg.live[58][3] > 0.5f) { static const float cMulQ[5] = { 0.6f, 1.0f, 1.4f, 1.8f, 2.4f }; const bool jg = JugarOn(); int q = std::clamp((int)(GV(jg, 61, 0) + 0.5f), 0, 4);
+            float d58 = GV(jg, 58, 0) > 0.05f ? std::clamp(GV(jg, 58, 0), 0.3f, 2.0f) : 1.0f; dens = std::clamp(dens * cMulQ[q] * d58, 0.25f, 2.0f); }
     }
     {   // (11/11 m, Agustin: "al ser mas corto se pierde la cantidad de hojas, asi como se ve la textura del pasto del piso") el natural de
         // 28 mm (w296) deja las tarjetas del juego a la mitad del alto de antes: mas tarjetas (hasta x1.6) y x1.15 con el relleno de y403
@@ -365,6 +384,32 @@ static ID3D11Buffer* s_sceneCb = nullptr;
 static std::atomic<int> s_skipNoPs{0};   // dibujos del pasto del juego sin el PS de hojas (prepasada de profundidad / sombras): no se emite ahi
 static std::atomic<int> s_offPass{0}; static UINT s_offW = 0, s_offH = 0, s_offRtv = 0;   // (26/10 d) dibujos del pasto del juego en pasadas de otro tamano (sombras): tamano del DSV
 static float s_camM11 = 0, s_camEye[3] = { 0, 0, 0 }; static UINT s_cb2Off = 0, s_cb2N = 0, s_cb2Bytes = 0;
+// en cada Present. Partido en vivo = camara del partido con el reloj del partido andando. Con el reloj quieto (pausa, pelota parada) sigue lo que
+// habia mientras la camara este donde estaba; si salta a otro lado (cinematica), valores de Agustin. Repeticion: camara o visor de repeticiones
+static void JugarTick() {
+    const int m = (int)(g_cfg.live[917][0] + 0.5f); static bool on = false;
+    if (m != 1) { on = false; s_jugar.store(m == 2); return; }
+    static int tick = -1, quiet = 999, back = 0; static unsigned vis = 0; static bool haveEye = false; static float eye[3] = {};
+    const int tk = g_simTick.load(std::memory_order_relaxed); const unsigned v = ReplayViewerTicks(); const int cam = CamPluginTipo();
+    const bool viewer = v != vis; vis = v;
+    const bool moved = tk >= 0 && tk != tick; tick = tk; quiet = moved ? 0 : (std::min)(quiet + 1, 999);
+    if (tk < 0) haveEye = false;   // fuera del partido
+    const bool was = on; const char* why = "";
+    if (viewer || cam == 3) { on = false; back = 30; why = "repeticion"; }
+    else if (FreeCamActive()) { on = false; why = "camara libre"; }
+    else if (cam == 2) { on = true; why = "pelota parada"; }
+    else {
+        const float dx = s_camEye[0] - eye[0], dy = s_camEye[1] - eye[1], dz = s_camEye[2] - eye[2];
+        const bool same = haveEye && dx * dx + dy * dy + dz * dz < 36.0f;
+        if (cam == 1 && (quiet < 4 || back > 0)) { on = true; why = back > 0 ? "vuelve de la repeticion" : "partido"; }   // la posicion leida de la GPU llega 2-3 cuadros tarde
+        else if (quiet >= 4 && !same) { on = false; why = "otra camara con el partido detenido"; }
+        else if (cam == 1 && same) { on = true; why = "partido detenido, misma camara"; }
+        if (back > 0) back--;
+        if (cam == 1 && moved && back == 0) { memcpy(eye, s_camEye, sizeof eye); haveEye = true; }
+    }
+    s_jugar.store(on);
+    if (on != was) { static int n = 0; if (n++ < 200) Log("pasto para jugar (917): %s (%s; camara %d, tick %d)", on ? "valores livianos" : "valores propios", why, cam, tk); }
+}
 // (26/10 d) x63 latcheado: 1 = el mod no esta dibujando (el VS deja el pasto del juego). Antes se calculaba por cuadro con etiquetas
 // de grabacion y oscilaba (cuadros sueltos con el pasto denso del juego sin cortar + DensePick); ahora sale de lo ejecutado en la GPU
 // con histeresis: 6 cuadros leidos sin emision -> 1, 4 cuadros con emision -> 0
@@ -423,7 +468,7 @@ static void TimersRead(int f) {   // contexto inmediato
         // (24/12) z889 PRESUPUESTO del pasto en la camara de juego (ms de GPU): camara alta y casi nada en el nivel de cerca. Si se pasa, van menos
         // capas de lejos; vuelve de a poco y solo con margen (si no, la cantidad iria y vendria). Cada medida la mueve como mucho 4 %
         { auto dms = [&](int a, int b) { return v[b] >= v[a] ? (double)(v[b] - v[a]) * 1000.0 / (double)d.Frequency : 0.0; };
-          const float B = g_cfg.live[889][2];
+          const float B = GV(JugarOn(), 889, 2);
           if (B < 0.5f) s_farK.store(1.0f);
           else if (s_camEye[1] > 6.0f && dms(5, 2) < 0.6) {
               const float e = s_farMs.load(), m = e < 0.0f ? (float)tot : e + ((float)tot - e) * 0.15f; s_farMs.store(m);
@@ -967,6 +1012,7 @@ static void GrassSaveStadium() {
 
 static void StartStateDrop(); void GrassStartKick();
 void GrassPresent() {
+    JugarTick();   // (01/01) fila 917
     GrassStartKick();
     if (s_startSt.load(std::memory_order_relaxed) == 2) { bool real; { std::lock_guard<std::mutex> lk(s_stMx); real = s_state.valid; } if (real) StartStateDrop(); }
     GrassSaveStadium();
@@ -1437,7 +1483,7 @@ static void StartStateDrop() {
 }
 static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend = nullptr) {
     struct InEmit { bool sv; InEmit() : sv(t_inEmit) { t_inEmit = true; } ~InEmit() { t_inEmit = sv; } } inEmit_;
-    const float* p58 = g_cfg.live[58]; const float* p59 = g_cfg.live[59];
+    const float* p58 = g_cfg.live[58]; const float* p59 = g_cfg.live[59]; const bool jg = !t_editor && JugarOn();   // (01/01) fila 917; el editor siempre con los valores propios
     EnsureBuffers();
     if (!s_cb) { Why("sin buffers propios"); return false; }
     if (!EnsureGPU()) { Why("sin recursos de GPU para el pasto (ver Errores)"); return false; }
@@ -1467,7 +1513,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
     float T[4]; Thresholds(T);
     float tall = p59[0] > 0.05f ? p59[0] : 1.3f;
     float wide = p59[1] >= 0.0f ? p59[1] : 1.0f;
-    int q = (int)(g_cfg.live[61][0] + 0.5f); q = (std::max)(0, (std::min)(q, 4));
+    int q = (int)(GV(jg, 61, 0) + 0.5f); q = (std::max)(0, (std::min)(q, 4));
     // (27/10 q) Calidad 4 = Ultra (pedido de Agustin: "cargar todas las parcelas como antes y el pasto al maximo"): cobertura 2.4x, hoja
     // minima de 1 px, todas las capas de muy cerca, hojas 3D hasta el fondo de la cancha (sin el limite del cesped lejano) y sin densidad adaptativa
     const bool ultra = q == 4;
@@ -1477,7 +1523,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
     // (9248 >> b tarjetas) y un tope exacto por parcela que el VS aplica por SV_VertexID. Calidad (x61): cuanto cubre y el
     // ancho minimo de la hoja en pixeles (hojas de menos de ~1.4 px titilan). Densidad (x58) multiplica C.
     static const float cMul[5] = { 0.6f, 1.0f, 1.4f, 1.8f, 2.4f }, minPxQ[5] = { 1.8f, 1.5f, 1.3f, 1.2f, 1.4f };   // (1/11) Ultra 1.0 -> 1.4: las hojas de 1 px titilaban de lejos (Agustin)
-    float dens = g_cfg.live[58][0] > 0.05f ? std::clamp(g_cfg.live[58][0], 0.3f, 2.0f) : 1.0f;
+    float dens = GV(jg, 58, 0) > 0.05f ? std::clamp(GV(jg, 58, 0), 0.3f, 2.0f) : 1.0f;
     dens *= s_adapt.load();   // (27/10 o) densidad adaptativa por FPS (fila 333, GrassPresent); (08/11 y) tambien en Ultra
     // (27/10 9c) x325: ancho minimo en px a mano (0 = el de la calidad). Con la camara quieta el TAA del juego promedia las hojas de
     // ~1.2 px con el suelo y el pasto se vuelve liso; moviendo, la historia se descarta y vuelven nitidas: hojas de 2 px no se pierden
@@ -1521,7 +1567,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
     const float dNear = (g_cfg.live[328][3] >= 1.0f) ? std::clamp(g_cfg.live[328][3], 2.0f, 10.0f) : (ultra ? 10.0f : 6.0f);   // (27/10 q) Ultra: todas las capas; (2/11 paso 10) w328 a mano manda tambien en Ultra
     // (11/11 l, Agustin: "le faltan hojas de cerca") la adaptativa ya no ralea el nivel 0 (hojas de cerca) ni las hojas 3D: recorta los
     // niveles 1 y 2 (media distancia y lejos, donde se nota menos). densN = la densidad sin la adaptativa
-    const float densN = g_cfg.live[58][0] > 0.05f ? std::clamp(g_cfg.live[58][0], 0.3f, 2.0f) : 1.0f;
+    const float densN = GV(jg, 58, 0) > 0.05f ? std::clamp(GV(jg, 58, 0), 0.3f, 2.0f) : 1.0f;
     const float wEff0 = wGame, tallNear = 1.0f, Dfloor = dNear * cMul[q] * densN;
     // (11/11) hojas 3D de primerisimo plano: solo pasto natural (x407 0) con el atlas nuevo (z412 0) y el pasto v3 (x104)
     const bool bladeNat = g_cfg.live[104][0] > 0.5f && g_cfg.live[407][0] < 0.5f && GrassLive(412, 2) < 0.5f;
@@ -1591,13 +1637,13 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // y104: 46 mm con lo suyo), pero aca se seguia contando con x59 (137 mm): el compute ponia un tercio de las tarjetas a media distancia
         // (3 capas en vez de 9) y el pasto quedaba ralo y bajo justo detras de la zona tupida de cerca. 0 = como antes
         const bool natN = g_cfg.live[104][0] > 0.5f && g_cfg.live[407][0] < 0.5f;
-        if (natN && g_cfg.live[885][0] > 0.5f) {
+        if (natN && GV(jg, 885, 0) > 0.5f) {
             const int ty = (int)(g_cfg.live[104][1] + 0.5f);
             const float real = NatCutK() * (ty == 2 ? 1.45f : (ty == 0 ? 0.9f : 1.0f)), eq = std::clamp(GrassLive(432, 3), 0.0f, 1.0f);
             const float farT = tall + (real - tall) * eq;
             cull[18] = 0.058f * farT; cull[23] = real / farT;
-            cull[50] = g_cfg.live[887][0] >= 0.5f ? std::clamp(g_cfg.live[887][0], 0.5f, 30.0f) * (t_editor ? 1.0f : s_farK.load()) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
-            cull[51] = g_cfg.live[887][1] >= 0.5f ? std::clamp(g_cfg.live[887][1], 0.5f, 30.0f) : 0.0f;
+            cull[50] = GV(jg, 887, 0) >= 0.5f ? std::clamp(GV(jg, 887, 0), 0.5f, 30.0f) * (t_editor || GV(jg, 889, 2) < 0.5f ? 1.0f : s_farK.load()) : 0.0f;   // capas lejos / a media distancia (el tope solo vale contando con el alto real)
+            cull[51] = GV(jg, 887, 1) >= 0.5f ? std::clamp(GV(jg, 887, 1), 0.5f, 30.0f) : 0.0f;
         }
         // (24/12) gPad[8].z borde real de las hojas 3D (px/m): las tarjetas se cuentan bajas (relleno y403) solo donde el VS las baja (fila 648).
         // gPad[8].w (w887) capas de cerca (0 = sin tope: el pasto de cerca queda igual de tupido)
@@ -1622,12 +1668,12 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             cull[57] = std::clamp(0.058f * hB * 1.7f * (std::max)(std::clamp(g_cfg.live[885][2], 1.0f, 3.0f), std::clamp(g_cfg.live[439][1], 1.0f, 3.0f)), 0.10f, 0.80f);
         }
         // (24/12) gPad[9].z (y889): ancho minimo de la hoja en la camara de juego (px), por debajo de 70 px/m; vuelve al de siempre a 140 (igual en el VS)
-        if (!t_editor && g_cfg.live[889][1] > 0.5f) cull[58] = std::clamp(g_cfg.live[889][1], 1.0f, 4.0f);
+        if (!t_editor && GV(jg, 889, 1) > 0.5f) cull[58] = std::clamp(GV(jg, 889, 1), 1.0f, 4.0f);
         cull[25] = (float)mIpc[0]; cull[26] = (float)mIpc[1]; cull[27] = (float)mIpc[2];
         cull[28] = wGame; cull[29] = wClose; cull[30] = pRamp0; cull[31] = pRamp1;   // gPad[2]: rampa del ancho del nivel 0 (como el VS)
         // (2/11 paso 10) gPad[3]: z333 tope de capas en las camaras de juego (x el de la Calidad; 0.6 natural), w333 alto minimo de la hoja en
         // pantalla (px; por debajo no se dibuja, rampa hasta 2.5x). El CS trae los mismos defectos si llegan ceros (DLL vieja)
-        cull[32] = g_cfg.live[333][2] > 0.05f ? std::clamp(g_cfg.live[333][2], 0.3f, 1.0f) : 0.6f;
+        cull[32] = GV(jg, 333, 2) > 0.05f ? std::clamp(GV(jg, 333, 2), 0.3f, 1.0f) : 0.6f;
         cull[33] = g_cfg.live[333][3] > 0.05f ? std::clamp(g_cfg.live[333][3], 0.5f, 6.0f) : 1.2f;
         cull[34] = cull[33] * 2.5f;
         // (08/11) gPad[3].w: z58 alcance del pasto del mod en metros (Agustin: el pasto de cerca del mod sin el de toda la cancha, que
@@ -1720,7 +1766,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
         // (mismo recorte por alfa), despues el PS completo con LESS_EQUAL: cada pixel se sombrea una vez (la hoja de adelante) en vez de
         // hasta 6-10 capas. Con la camara pegada el nivel 0 costaba 11-23 ms. Solo si el estado de profundidad escribe profundidad.
         int preLevels = 0;
-        { int w = (int)(g_cfg.live[325][3] + 0.5f); if (s_depthPS && w > 0) preLevels = w >= 2 ? 3 : 1; }
+        { int w = (int)(GV(jg, 325, 3) + 0.5f); if (s_depthPS && w > 0) preLevels = w >= 2 ? 3 : 1; }
         ID3D11DepthStencilState* preCur = nullptr; UINT preRef = 0; ID3D11DepthStencilState* preDss2 = nullptr;
         if (preLevels) {
             c->OMGetDepthStencilState(&preCur, &preRef);
@@ -1778,6 +1824,7 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             cbq[51] = (stRoute ? 1.0f : 0.0f) + (farBl ? 2.0f : 0.0f);
             cbq[52] = L[i].cell;   // (26/10 g) lado de la celda: el raleo por desgaste mira un punto al azar de la celda, no su esquina
             cbq[55] = t_editor ? 1.0f : 0.0f;   // (11/11 m) cb5[13].w = 1 editor: el VS no achica las tarjetas como relleno (ahi las hojas 3D van alrededor del jugador)
+            cbq[58] = jg ? GV(jg, 889, 1) : 0.0f;   // (01/01) cb5[14].z: y889 de la fila 917 (0 = el VS lee la fila 889)
             cbq[57] = (float)ballAgeI;   // (13/11 tanda 2) cb5[14].y: edad de la pelota (b4) en Presents (0 = de este cuadro)
             c->UpdateSubresource(s_cb, 0, nullptr, cbq, 0, 0);
             c->VSSetConstantBuffers(5, 1, &s_cb);
