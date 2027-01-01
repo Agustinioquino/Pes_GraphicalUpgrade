@@ -701,8 +701,8 @@ class Juego
     public static readonly string[][] Frenos = {
         new[] { "equipos", "8", "-1", "antes de las camisetas y la escena del partido" }, new[] { "hinchada", "12", "-1", "antes de las animaciones de la hinchada" },
         new[] { "estadio", "11", "-1", "antes de cargar el estadio" }, new[] { "sonido", "13", "-1", "con el estadio ya cargado, antes del sonido" },
-        new[] { "entrada", "14", "-1", "antes de la entrada a la cancha (ningun jugador creado)" }, new[] { "estadio_solo", "14", "5", "el estadio a la vista, sin jugadores" },
-        new[] { "jugadores", "100", "-1", "corre la entrada, pero sin crear a los 22 jugadores" }, new[] { "final", "15", "-1", "todo cargado, antes de empezar a jugar" } };
+        new[] { "entrada", "14", "-1", "antes de la entrada a la cancha (ningun jugador creado)" }, new[] { "estadio_solo", "100", "-1", "el estadio a la vista con la cinematica de entrada, sin crear a los 22 jugadores" },
+        new[] { "final", "15", "-1", "todo cargado, antes de empezar a jugar" } };
     Dictionary<string, object> PedirEtapas(string q) { NoOnline(); var d = P.Etapas(q); if (d == null) throw new Aviso("La DLL instalada todavia no frena la carga por etapas ni toca las partes del estadio (falta la DLL nueva)."); return d; }
     public string Frenar(string donde, int seg)
     {
@@ -721,7 +721,7 @@ class Juego
         if (Mod.Num(d, "frenada") > 0)
         {
             var f = Frenos.Where(x => x[1] == don.ToString() && (x[2] == "-1" || (int)Mod.Num(d, "donde_sub") >= int.Parse(x[2]))).LastOrDefault();
-            return "CARGA FRENADA en la etapa " + (don == 100 ? "jugadores" : don + "." + (int)Mod.Num(d, "donde_sub")) + (f == null ? "" : ": " + f[3]) + ". Sigue sola en " + (int)Mod.Num(d, "quedan") + " s";
+            return "CARGA FRENADA en la etapa " + (don == 100 ? "de los jugadores" : don + "." + (int)Mod.Num(d, "donde_sub")) + (f == null ? "" : ": " + f[3]) + ". Sigue sola en " + (int)Mod.Num(d, "quedan") + " s";
         }
         if (est == "esperando") return "Esperando una carga que pase por la etapa pedida"; if (est == "paso") return "De a una: esperando la etapa que viene";
         return m != "" ? m : "La carga no esta frenada";

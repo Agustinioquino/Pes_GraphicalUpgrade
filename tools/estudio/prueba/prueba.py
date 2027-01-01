@@ -494,7 +494,7 @@ def main():
         falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.4, carga_partido=1.0)
         open(os.path.join(d, "escenas", "solo.txt"), "w").write("partido = 101 102 juega=nadie\nfrenar = estadio_solo\nestadio = 9\n")
         c, o = cmd("escena", "solo"); f = falso(); c2, o2 = cmd("estadio", "cancha", "no"); f2 = falso(); c3, o3 = cmd("estadio"); c4, o4 = cmd("estadio", "todas", "si"); f4 = falso(); c5, o5 = cmd("seguir"); time.sleep(1.6); f5 = falso()
-        ver(c == 0 and "carga frenada donde se pidio" in o and "CARGA FRENADA en la etapa 14.5: el estadio a la vista, sin jugadores" in o and f["nodo"] == "Match/MatchSetup" and f["telon"] == 0 and "script\\flow" not in open(os.path.join(sider, "estudio", "pedido.txt")).read()
+        ver(c == 0 and "carga frenada donde se pidio" in o and "CARGA FRENADA en la etapa de los jugadores: el estadio a la vista con la cinematica" in o and f["nodo"] == "Match/MatchSetup" and f["telon"] == 0 and "script\\flow" not in open(os.path.join(sider, "estudio", "pedido.txt")).read()
             and c5 == 0 and "La carga sigue sola" in o5 and f5["nodo"] == "Match/MatchIdle", "escena \"estadio solo\": la carga queda frenada con el estadio a la vista, sin la pantalla de carga, y sigue cuando se pide", o + o5 + str(f) + str(f5))
         ver(c2 == 0 and f2["apagadas"] == ["cancha"] and c3 == 0 and "cancha          APAGADA" in o3 and "red1            no cargada" in o3 and c4 == 0 and f4["apagadas"] == [], "partes del estadio: apaga una, las lista y vuelve todo", o2 + o3 + o4)
         falso(nodo="Intro/MenuTitle", reiniciar=1, tema=0.4, carga_partido=1.0); c, o = cmd("frenar", "de_a_una"); open(os.path.join(d, "escenas", "normal.txt"), "w").write("partido = 101 102 juega=nadie\ntelon = no\n")
