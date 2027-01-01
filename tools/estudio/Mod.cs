@@ -17,7 +17,8 @@ class Pantalla
     public string Nodo = "", Escena = "", Campos = ""; public int Paso, Modo, Anotados; public uint Seq; public double Hace, QuietaHace; public bool Online, Gancho, Listo, Adelante;
     public bool Quieta { get { return Paso == 6; } }   // el juego termino de poner esta pantalla
     public bool Firme { get { return Quieta && Hace >= 0.8 && QuietaHace >= 0.8; } }   // y lleva un rato asi, con el mismo nombre: recien ahi se aprieta
-    public override string ToString() { return (Nodo == "" ? "(sin nombre)" : Nodo) + (Quieta ? "" : " (cargando)") + ", " + Escena; }
+    public bool SinLeer { get { return Gancho && Seq == 0; } }   // el gancho esta puesto pero el juego todavia no informo ninguna pantalla (pasa dentro del partido y de la repeticion)
+    public override string ToString() { return (SinLeer ? "(el juego no informa la pantalla aca)" : (Nodo == "" ? "(sin nombre)" : Nodo) + (Quieta ? "" : " (cargando)")) + ", " + Escena; }
 }
 
 class Mod   // el panel del mod: http://127.0.0.1:21021

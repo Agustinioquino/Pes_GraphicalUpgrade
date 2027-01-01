@@ -37,6 +37,10 @@ class J:
     sucio = False           # la fila 623 deja algo distinto despues de mover el tiempo (no vuelve igual)
     rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); rep_vieja = None
     bypass, shader_off, alternados, byp_prueba = 0, "", 0, False
+    # ---- lo del 01/01: galeria de repeticiones y cambio de flujo (el juego lee el json de la pantalla al llegar a ella)
+    gal, gal_t, galeria_vacia, desvios = 0, 0.0, 0, 0   # gal: 0 lista, 1 cartel, 2 cargando, 3 repeticion abierta
+    gal_carga, gal_cambia = 1.5, 0       # cuanto tarda en cargar la repeticion elegida; si al abrirse el juego le cambia el nombre a la pantalla
+    ped_t, ped_txt, ped_serie = 0.0, "", ""   # Estudio.lua relee el pedido UNA vez por segundo, y anota cuando cambia la serie
 
 
 J.live[620][3] = 1.0
@@ -45,8 +49,37 @@ J.live[100][0] = 0.2
 INICIAL = [f[:] for f in J.live]
 
 
+def flujo(nodo, evento, defecto):
+    """A donde manda el juego este evento: el json de fabrica, o el que entrega Estudio.lua mientras dura el pedido."""
+    ped = os.path.join(J.sider, "estudio", "pedido.txt")
+    if J.sin_lua: return defecto
+    if time.time() - J.ped_t >= 1.0:   # como el Lua de verdad: no ve un pedido nuevo (ni que lo sacaron) hasta un segundo despues
+        J.ped_t = time.time(); J.ped_txt = open(ped, encoding="utf-8").read() if os.path.exists(ped) else ""
+    d = [[x.strip() for x in l.split("=", 1)] for l in J.ped_txt.splitlines() if "=" in l]
+    if int(dict(d).get("vence", 0)) < time.time(): return defecto
+    log = open(os.path.join(J.sider, "sider.log"), "a", encoding="utf-8")
+    if dict(d).get("serie") != J.ped_serie:
+        J.ped_serie = dict(d).get("serie"); log.write("[Estudio.lua] ESTUDIO pedido nuevo, serie %s\n" % J.ped_serie)
+    for k, v in d:
+        if k == "archivo" and v.lower().startswith("common\\script\\flow\\" + nodo.replace("/", "\\").lower() + ".json"):
+            j = json.loads(open(v.split(">", 1)[1].strip(), encoding="latin-1").read())
+            J.desvios += 1
+            log.write("[Estudio.lua] ESTUDIO entrega common\\script\\flow\\%s.json <- %s\n" % (nodo.replace("/", "\\").lower(), v.split(">", 1)[1].strip()))
+            return j["events"][evento]["to"]
+    return defecto
+
+
+def en_rep():
+    if J.nodo == "Match/MatchDirectReplay" and J.gal == 2 and time.time() >= J.gal_t:
+        J.gal = 3
+        if J.gal_cambia: J.seq += 1; J.nodo = "Match/GaleriaViendo"; J.t_nodo = J.t_paso = J.gal_t   # el juego le cambia el nombre a la pantalla al abrir la repeticion
+    return J.nodo in ("Match/MatchReplay", "Match/GaleriaViendo") or (J.nodo == "Match/MatchDirectReplay" and J.gal == 3)
+
+
 def ir(nodo, carga=0.0):
     """Cambia de pantalla; con carga, primero un rato sin pantalla quieta."""
+    if nodo == "TopMenu/TopMenu" and not carga: nodo = flujo(nodo, "proceed", "TopMenu/TopMenuNew")   # pantalla de paso: sigue sola a donde diga su json
+    if nodo == "Match/MatchDirectReplay": J.gal = 0
     J.seq += 1; J.t_nodo = J.t_paso = time.time(); J.cuenta = 0; J.lado = 0; J.anim = None
     if carga > 0:
         J.nodo, J.paso, J.sigue = nodo + "Load", 2, (time.time() + carga, nodo)
@@ -61,6 +94,7 @@ def cuadro_ahora():
 
 
 def tic():
+    en_rep()
     if J.anim and time.time() >= J.anim: J.paso, J.t_paso, J.anim = 6, J.anim, None
     while J.sigue and time.time() >= J.sigue[0]:
         cuando = J.sigue[0]; ir(J.sigue[1]); J.t_nodo = J.t_paso = cuando   # la pantalla cambio a su hora, no cuando alguien pregunto
@@ -98,7 +132,16 @@ def apretar(b):
         J.ciegas += 1; return   # la pantalla esta cambiando o animando: un boton aca es "a ciegas" (y el juego no lo toma)
     n, bt = J.nodo, BOT.get(b, "?")
     J.cuenta += 1
-    if n == "Intro/MenuTitle" and bt == "A": ir("TopMenu/TopMenuNew", 0.6)
+    if n == "Intro/MenuTitle" and bt == "A": ir("TopMenu/TopMenu", 0.6)
+    elif n == "Match/GaleriaViendo":
+        if bt == "B": ir("TopMenu/TopMenu")
+        else: J.ciegas += 1
+    elif n == "Match/MatchDirectReplay":
+        en_rep()
+        if bt == "A" and J.gal == 0 and not J.galeria_vacia: J.gal = 1          # eligio la repeticion de la lista: aparece un cartel (la pantalla no cambia de nombre)
+        elif bt == "A" and J.gal == 1: J.gal, J.gal_t = 2, time.time() + J.gal_carga   # confirmo: carga
+        elif bt == "B" and J.gal in (0, 3): ir("TopMenu/TopMenu")               # salir de la galeria: vuelve al menu principal (o a donde diga su json)
+        elif J.gal >= 2: J.ciegas += 1   # un boton mientras carga la repeticion, o ya dentro de ella (que no sea salir): a ciegas
     elif n == "TopMenu/TopMenuNew" and bt == "A": ir("Common/Aviso" if J.aviso else "Exhibition/ExhibiSideSetting")
     elif n == "Common/Aviso" and bt == "A": ir("Exhibition/ExhibiSideSetting")
     elif n == "Exhibition/ExhibiSideSetting":
@@ -188,37 +231,37 @@ class H(BaseHTTPRequestHandler):
                     elif k == "reiniciar": J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False; J.sucio = False; J.pos = J.meta = 300.0; J.bypass, J.shader_off, J.alternados, J.camara = 0, "", 0, None; J.rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); J.rep_vieja = None
                     else: setattr(J, k, type(getattr(J, k))(float(v)) if not isinstance(getattr(J, k), str) else v)
                 return self.dar(dict(nodo=J.nodo, ciegas=J.ciegas, apretados=J.apretados, guardados=J.guardados, prueba=J.prueba, pausa=J.pausa, curva=J.curva, fotos=J.fotos_n, soltados=J.soltados, libre_en_fotos=J.libre_en_fotos,
-                                     pos=J.pos, bypass=J.bypass, shader_off=J.shader_off, alternados=J.alternados, rep=J.rep,
+                                     pos=J.pos, bypass=J.bypass, shader_off=J.shader_off, alternados=J.alternados, rep=J.rep, gal=J.gal, desvios=J.desvios,
                                      iguales=all(abs(a - b) < 1e-6 for fa, fb in zip(J.live, INICIAL) for a, b in zip(fa, fb))))
             if p == "/api/ping":
                 return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=J.bypass, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
             if p == "/api/pantalla":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
-                esc = "repeticion" if J.nodo == "Match/MatchReplay" else "partido" if J.nodo.startswith("Match/") else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
                 campos = ["?", "Flow", "", J.nodo.split("/")[0], J.nodo]
                 return self.dar(dict(nodo=campos[J.campo], campo=J.campo, campos=campos, quieta_hace=round(time.time() - J.t_paso, 2), paso=J.paso, listo=1 if J.paso == 6 else 0, seq=J.seq, hace=round(time.time() - J.t_nodo, 2), modo=J.modo, online=1 if J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60 else 0,
                                      escena=esc, adelante=J.adelante, mando_leido=J.apretados, gancho=1, grabando=1 if J.grabando else 0, anotados=len(J.anotado)))
             if p == "/api/datos":
-                esc = "repeticion" if J.nodo == "Match/MatchReplay" else "partido" if J.nodo.startswith("Match/") else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
                 ms = 6.0 + 4.0 * J.live[100][0]
                 return self.dar("cuadro=%d\nhora=%.3f\nescena=%s\nmenu=%d\nprueba=%d\nvram_mb=%d\nvram_tope_mb=7000\nvram_pico_mb=3100\nshaders_activos=200\nshaders_fallidos=0\ncamara_libre=%d\nsigue_cara=%d\ngpu_total_ms=%.3f\ngpu_cuadros=%d\n" % (
                     cuadro, time.time() - J.t0, esc, J.menu, 1 if J.prueba else 0, J.vram, 1 if J.live[344][0] else 0, 1 if J.cara is not None and J.live[346][0] else 0, cuadro * ms if J.live[375][0] else 0, cuadro if J.live[375][0] else 0), "text/plain; charset=windows-1252")
             if p == "/api/params": return self.dar(dict(n=FILAS, live=J.live, base=J.live))
-            en_rep = J.nodo == "Match/MatchReplay"
+            rep_ab = en_rep()
             if p == "/api/tiempo":
                 if J.sin_tiempo or J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
                 if post:
                     if not (J.prueba and J.pausa): return self.dar(dict(ok=0, error="primero /api/prueba?on=1 y /api/pausa?on=1"), code=409)
-                    if not en_rep: return self.dar(dict(ok=0, error="no hay una repeticion abierta (o todavia no se movio)"))
+                    if not rep_ab: return self.dar(dict(ok=0, error="no hay una repeticion abierta (o todavia no se movio)"))
                     if "mover" in q or "ir" in q:
                         meta = J.pos + float(q["mover"]) if "mover" in q else float(q["ir"])
                         if abs(meta - J.pos) > 120: return self.dar(dict(ok=0, error="muy lejos: hasta 120 cuadros por pedido"))
                         J.meta = meta; J.llego = 1 if 0 <= meta <= J.pos_max else 2; J.pos = min(J.pos_max, max(0.0, meta)) + (0.004 if J.llego == 1 else 0.0)
                         J.t_llega = time.time() + 0.15; J.t_cambio = J.t_llega
                         if J.live[623][0] > 0.5: J.sucio = True
-                return self.dar(dict(ok=1 if en_rep else 0, pos=round(J.pos, 4), yendo=1 if J.t_llega else 0, llego=J.llego, meta=J.meta))
+                return self.dar(dict(ok=1 if rep_ab else 0, pos=round(J.pos, 4), yendo=1 if J.t_llega else 0, llego=J.llego, meta=J.meta))
             if p == "/api/repcam":
-                if not en_rep: return self.dar(dict(ok=0, error="no hay repeticion abierta"))
+                if not rep_ab: return self.dar(dict(ok=0, error="no hay repeticion abierta"))
                 if post:
                     if q.get("jugador") == "nadie": return self.dar(dict(ok=0, error="no encuentro a ese jugador en la repeticion"))
                     if "modo" in q or "objetivo" in q or "jugador" in q:

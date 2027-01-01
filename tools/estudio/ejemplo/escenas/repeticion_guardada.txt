@@ -1,0 +1,15 @@
+; CARGA DIRECTA: del titulo del juego a una repeticion GUARDADA, sin pasar por los menus de equipos ni jugar un partido.
+; Hace falta, una sola vez: guardar una repeticion desde el visor de repeticiones del juego (queda en la galeria).
+; La primera de la lista de la galeria es la que se abre. La escena (estadio, hora, clima, jugadores) es la de esa repeticion.
+titulo = Repeticion guardada (carga directa)
+
+; cambio de flujo: al salir del titulo, el juego va derecho a la galeria de repeticiones en vez de al menu principal.
+; Se escribe: flujo = Pantalla.evento+evento > Pantalla nueva. El Estudio arma el archivo a partir del original del juego
+; (carpeta flujo\originales), cambia SOLO el destino, y lo saca apenas el juego llego: los menus vuelven a ser los de siempre.
+flujo = TopMenu/TopMenu.proceed+00_proceed_fade+return > Match/MatchDirectReplay
+
+camino = galeria_repeticion
+
+; con una repeticion guardada el estadio, la hora y el clima NO se pueden pedir: vienen grabados en ella
+pausa = si
+camara = cara 0 0 0.16 0
