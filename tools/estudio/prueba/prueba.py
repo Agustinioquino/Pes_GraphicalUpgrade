@@ -80,7 +80,7 @@ def main():
         c, o = cmd("ir", "amistoso")
         ver(c == 0 and falso()["nodo"] == "Match/MatchReplay", "si el juego ya esta mas adelante, se engancha desde ahi", o)
         c, o = cmd("ir", "amistoso")
-        ver(c == 0 and "Llego" in o and falso()["apretados"] == f["apretados"] - 1, "si ya esta en la escena no aprieta nada", o + str(falso()))
+        ver(c == 0 and "Llego" in o and falso()["apretados"] == f["apretados"] + f["saltados"] - 1, "si ya esta en la escena no aprieta nada", o + str(falso()))
 
         # ---- un cartel que a veces aparece, y una pantalla que nadie espera
         falso(nodo="Intro/MenuTitle", reiniciar=1, aviso=1)
@@ -316,7 +316,7 @@ def main():
         falso(gal_carga=4.0)   # la repeticion tarda en cargar MAS que la espera del renglon (2,5 s): no tiene que apretar otra vez mientras carga
         c, o = cmd("escena", "guardada"); f = falso(gal_carga=1.5); arm = [x for x in os.listdir(os.path.join(fl, "armado")) if x.endswith(".json")]
         hecho = open(os.path.join(fl, "armado", arm[0]), newline="").read() if arm else ""
-        ver(c == 0 and f["nodo"] == "Match/MatchDirectReplay" and f["gal"] == 3 and f["desvios"] == 1 and "repeticion abierta (2 botones)" in o and "Llego" in o and f["ciegas"] == 0 and f["apretados"] == 3,
+        ver(c == 0 and f["nodo"] == "Match/MatchDirectReplay" and f["gal"] == 3 and f["desvios"] == 1 and "repeticion abierta (2 botones)" in o and "Llego" in o and f["ciegas"] == 0 and f["apretados"] + f["saltados"] == 3,
             "carga directa: del titulo a la repeticion guardada sin pasar por los menus", o + str(f))
         ver(len(arm) == 1 and hecho == ORIG.replace('"to":"TopMenu/TopMenuNew"', '"to":"Match/MatchDirectReplay"') and hecho.count("Match/MatchDirectReplay") == 3,
             "el archivo de flujo cambiado es el original con otro destino y nada mas", hecho)
@@ -328,11 +328,11 @@ def main():
         ver(c == 1 and "cambio de flujo sacado" in o and open(ped).read().strip() == "vence = 0", "si el camino se corta, el cambio de flujo se saca igual", o + open(ped).read())
         falso(nodo="Intro/MenuTitle", reiniciar=1, galeria_vacia=1); time.sleep(1.0)
         c, o = cmd("escena", "guardada"); f = falso(galeria_vacia=0)
-        ver(c == 1 and "2 veces y no aparecio la repeticion" in o and open(ped).read().strip() == "vence = 0" and f["apretados"] == 3, "galeria sin repeticiones: aprieta lo justo, para y lo dice", o + str(f))
+        ver(c == 1 and "2 veces y no aparecio la repeticion" in o and open(ped).read().strip() == "vence = 0" and f["apretados"] + f["saltados"] == 3, "galeria sin repeticiones: aprieta lo justo, para y lo dice", o + str(f))
         # la repeticion abierta le cambia el nombre a la pantalla: igual tiene que darse cuenta de que llego
         falso(nodo="Intro/MenuTitle", reiniciar=1, gal_cambia=1); time.sleep(1.0)
         c, o = cmd("escena", "guardada"); f = falso(gal_cambia=0)
-        ver(c == 0 and "Llego: Match/GaleriaViendo" in o and f["ciegas"] == 0 and f["apretados"] == 3, "si al abrirse la repeticion cambia el nombre de la pantalla, igual llega (y no aprieta de mas)", o + str(f))
+        ver(c == 0 and "Llego: Match/GaleriaViendo" in o and f["ciegas"] == 0 and f["apretados"] + f["saltados"] == 3, "si al abrirse la repeticion cambia el nombre de la pantalla, igual llega (y no aprieta de mas)", o + str(f))
         # pedido mezclado: cambio de flujo + un archivo comun. Al sacar el flujo, lo demas sigue con otro numero de serie
         open(os.path.join(d, "escenas", "mezcla.txt"), "w").write(ESC + "archivo = edit_idle_loop.gani > %s\n" % os.path.join(d, "algo.gani"))
         open(os.path.join(d, "algo.gani"), "w").write("x")
