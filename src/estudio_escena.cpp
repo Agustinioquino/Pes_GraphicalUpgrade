@@ -69,7 +69,9 @@
 // codigo. match::CommandListener::vf6 (0x140429d80) corre una vez por paso del partido, recorre los 24 puestos (registro de 0xb4 por puesto, comando de
 // pausa en +0x50) y, si un puesto en uso trae ese comando, manda 0x1050004 y 0x1050012 (FUN_141e5be80); game_mode::MatchListener::vf2 y
 // process::ProcessMatchMain::vf2 hacen el resto ("match_pause"). El gancho pone ese comando en un puesto en uso, corre el original UNA vez y lo devuelve:
-// las condiciones (repeticion, pausa ya puesta) las sigue mirando el juego. El gancho esta puesto solo mientras hay un pedido.
+// Los permisos los mira quien ESCRIBE la orden (match::pad::ThinkUnitPause::vf17, 0x1408bbe80), no vf6: por eso se comprueban aca los mismos tres
+// (se puede pausar ahora MatchInfo+0x2370, Match/MatchIdle activo +0x177c, pausa ya pedida CursorInfo+0x1080). Sin eso, un pedido justo en un gol o en
+// el final frenaria el partido sin abrir el menu. El gancho esta puesto solo mientras hay un pedido.
 //
 // GUARDIAS:
 // - El gancho solo esta PUESTO mientras hay un pedido armado (se saca al aplicar, al vencer o al soltar): jugando sin el Estudio no hay nada.
@@ -355,6 +357,8 @@ static char* PuestoPausa(char* L) {   // el registro de ordenes del puesto que v
         if (((char (*)(void*))(*(void***)rep)[1])(rep) || ((char (*)(void*))(*(void***)red)[0x88 / 8])(red)) return nullptr;   // las dos condiciones del original
         char* ord = ((char* (*)(void*))0x14042b010ull)(L + 0x330); char* pue = ((char* (*)(void*))0x14042af30ull)(L + 0x240);   // las mismas dos lecturas con las que empieza el original
         if (!ord || !pue) return nullptr;
+        char* reg = *(char**)0x143702208ull; char* mi = reg ? *(char**)(reg + 0x270) : nullptr; char* ci = reg ? *(char**)(reg + 0x180) : nullptr;
+        if (!mi || !ci || !mi[0x2370] || !mi[0x177c] || ci[0x1080]) return nullptr;   // lo que mira el juego al apretar START
         for (int v = 0; v < 2; v++) for (int i = 0; i < 24; i++) {   // primero los puestos con un mando de verdad
             char* x = pue + i * 0x74; const bool mando = ((char (*)(void*))0x140a56630ull)(x) != 0;
             if (v == 0 ? mando : ((char (*)(void*))0x140a561d0ull)(x) != 0 || x[6] != 0) return ord + i * 0xb4;
@@ -375,9 +379,11 @@ static std::string Pausar() {   // hilo del panel
     if (!EstudioEnPantalla("Match/MatchIdle")) return "el juego no esta en medio de un partido";
     if (s_ordBad.load()) return "no se pudo poner el gancho de la pausa (ver PES21FX.log)";
     s_pausa = 1;
-    for (int i = 0; i < 400 && s_pausa.load() == 1 && !s_ordBad.load(); i++) Sleep(10);   // a 143 ms por cuadro son unos 28 pasos del partido
+    for (int i = 0; i < 300 && s_pausa.load() == 1 && !s_ordBad.load(); i++) Sleep(10);   // a 143 ms por cuadro son unos 20 pasos del partido
     int q = 1; if (s_pausa.compare_exchange_strong(q, 0)) return "el partido no tomo la pausa (una repeticion, una cinematica o el juego quieto)";
-    s_pausa = 0; return "";
+    s_pausa = 0;
+    for (int i = 0; i < 250; i++) { if (EstudioEnPantalla("Match/MatchPause")) return ""; Sleep(10); }   // pedida no es puesta: se contesta bien solo con el menu a la vista
+    return "la pausa se pidio pero el menu no aparecio";
 }
 
 // menumouse.cpp, hilo del juego, en cada cuadro de cada ventana activa. Sin pedido es una sola lectura. true = la ventana ya se va: no tocarla mas
