@@ -38,7 +38,9 @@ class J:
     rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); rep_vieja = None
     bypass, shader_off, alternados, byp_prueba = 0, "", 0, False
     # ---- lo del 01/01: galeria de repeticiones y cambio de flujo (el juego lee el json de la pantalla al llegar a ella)
-    gal, gal_t, galeria_vacia, desvios, galeria_sin_escena = 0, 0.0, 0, 0, 0   # gal: 0 lista, 1 cartel, 2 cargando, 3 repeticion abierta
+    gal, gal_t, galeria_vacia, desvios = 0, 0.0, 0, 0   # gal: 0 lista, 1 cartel, 2 cargando, 3 repeticion abierta
+    gal_carga, gal_cambia = 1.5, 0       # cuanto tarda en cargar la repeticion elegida; si al abrirse el juego le cambia el nombre a la pantalla
+    ped_t, ped_txt, ped_serie = 0.0, "", ""   # Estudio.lua relee el pedido UNA vez por segundo, y anota cuando cambia la serie
 
 
 J.live[620][3] = 1.0
@@ -50,21 +52,28 @@ INICIAL = [f[:] for f in J.live]
 def flujo(nodo, evento, defecto):
     """A donde manda el juego este evento: el json de fabrica, o el que entrega Estudio.lua mientras dura el pedido."""
     ped = os.path.join(J.sider, "estudio", "pedido.txt")
-    if J.sin_lua or not os.path.exists(ped): return defecto
-    d = [[x.strip() for x in l.split("=", 1)] for l in open(ped, encoding="utf-8").read().splitlines() if "=" in l]
+    if J.sin_lua: return defecto
+    if time.time() - J.ped_t >= 1.0:   # como el Lua de verdad: no ve un pedido nuevo (ni que lo sacaron) hasta un segundo despues
+        J.ped_t = time.time(); J.ped_txt = open(ped, encoding="utf-8").read() if os.path.exists(ped) else ""
+    d = [[x.strip() for x in l.split("=", 1)] for l in J.ped_txt.splitlines() if "=" in l]
     if int(dict(d).get("vence", 0)) < time.time(): return defecto
+    log = open(os.path.join(J.sider, "sider.log"), "a", encoding="utf-8")
+    if dict(d).get("serie") != J.ped_serie:
+        J.ped_serie = dict(d).get("serie"); log.write("[Estudio.lua] ESTUDIO pedido nuevo, serie %s\n" % J.ped_serie)
     for k, v in d:
         if k == "archivo" and v.lower().startswith("common\\script\\flow\\" + nodo.replace("/", "\\").lower() + ".json"):
             j = json.loads(open(v.split(">", 1)[1].strip(), encoding="latin-1").read())
             J.desvios += 1
-            open(os.path.join(J.sider, "sider.log"), "a", encoding="utf-8").write("[Estudio.lua] ESTUDIO entrega common\\script\\flow\\%s.json <- %s\n" % (nodo.replace("/", "\\").lower(), v.split(">", 1)[1].strip()))
+            log.write("[Estudio.lua] ESTUDIO entrega common\\script\\flow\\%s.json <- %s\n" % (nodo.replace("/", "\\").lower(), v.split(">", 1)[1].strip()))
             return j["events"][evento]["to"]
     return defecto
 
 
 def en_rep():
-    if J.nodo == "Match/MatchDirectReplay" and J.gal == 2 and time.time() >= J.gal_t: J.gal = 3
-    return J.nodo == "Match/MatchReplay" or (J.nodo == "Match/MatchDirectReplay" and J.gal == 3 and not J.galeria_sin_escena)
+    if J.nodo == "Match/MatchDirectReplay" and J.gal == 2 and time.time() >= J.gal_t:
+        J.gal = 3
+        if J.gal_cambia: J.seq += 1; J.nodo = "Match/GaleriaViendo"; J.t_nodo = J.t_paso = J.gal_t   # el juego le cambia el nombre a la pantalla al abrir la repeticion
+    return J.nodo in ("Match/MatchReplay", "Match/GaleriaViendo") or (J.nodo == "Match/MatchDirectReplay" and J.gal == 3)
 
 
 def ir(nodo, carga=0.0):
@@ -85,6 +94,7 @@ def cuadro_ahora():
 
 
 def tic():
+    en_rep()
     if J.anim and time.time() >= J.anim: J.paso, J.t_paso, J.anim = 6, J.anim, None
     while J.sigue and time.time() >= J.sigue[0]:
         cuando = J.sigue[0]; ir(J.sigue[1]); J.t_nodo = J.t_paso = cuando   # la pantalla cambio a su hora, no cuando alguien pregunto
@@ -123,12 +133,15 @@ def apretar(b):
     n, bt = J.nodo, BOT.get(b, "?")
     J.cuenta += 1
     if n == "Intro/MenuTitle" and bt == "A": ir("TopMenu/TopMenu", 0.6)
+    elif n == "Match/GaleriaViendo":
+        if bt == "B": ir("TopMenu/TopMenu")
+        else: J.ciegas += 1
     elif n == "Match/MatchDirectReplay":
         en_rep()
         if bt == "A" and J.gal == 0 and not J.galeria_vacia: J.gal = 1          # eligio la repeticion de la lista: aparece un cartel (la pantalla no cambia de nombre)
-        elif bt == "A" and J.gal == 1: J.gal, J.gal_t = 2, time.time() + 1.5   # confirmo: carga
+        elif bt == "A" and J.gal == 1: J.gal, J.gal_t = 2, time.time() + J.gal_carga   # confirmo: carga
         elif bt == "B" and J.gal in (0, 3): ir("TopMenu/TopMenu")               # salir de la galeria: vuelve al menu principal (o a donde diga su json)
-        elif J.gal == 2: J.ciegas += 1
+        elif J.gal >= 2: J.ciegas += 1   # un boton mientras carga la repeticion, o ya dentro de ella (que no sea salir): a ciegas
     elif n == "TopMenu/TopMenuNew" and bt == "A": ir("Common/Aviso" if J.aviso else "Exhibition/ExhibiSideSetting")
     elif n == "Common/Aviso" and bt == "A": ir("Exhibition/ExhibiSideSetting")
     elif n == "Exhibition/ExhibiSideSetting":

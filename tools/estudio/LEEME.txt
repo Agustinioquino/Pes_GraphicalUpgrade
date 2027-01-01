@@ -49,7 +49,13 @@ Cuidados que ya trae:
 - la copia sale del original del juego (flujo\originales) cambiando SOLO el destino;
 - el destino tiene que existir (flujo\nodos.txt): una pantalla que no existe deja el juego quieto;
 - no acepta pantallas online ni saltear la pantalla de titulo (ahi el juego carga lo guardado);
-- si el camino se corta o se aprieta PARAR, el cambio se saca igual; y vence solo a los 90 segundos.
+- todo el arranque (titulo y cargas de lo guardado) queda como es: esas pantallas no se pueden desviar;
+- si el camino se corta o se aprieta PARAR, el cambio se saca igual; y vence solo a los 90 segundos;
+- si un Estudio se cerro mal y dejo un cambio puesto, el proximo Estudio lo saca en vez de renovarlo;
+- un archivo de flujo no se puede pedir con "archivo" ni con "carpeta", ni suelto con "cargar": solo en
+  una escena con su camino, que es donde se sabe cuando sacarlo;
+- en la lista de la galeria aprieta como mucho las veces que diga el camino y nunca mientras la
+  repeticion carga: despues del ultimo boton solo espera (espera_escena en estudio.ini, 60 segundos).
 Hace falta una vez: guardar una repeticion desde el visor de repeticiones del juego. Se abre la
 primera de la lista. Estadio, hora, clima y jugadores son los de esa repeticion (no se pueden pedir).
 La carpeta flujo\ (lista de pantallas y originales) va en el paquete, no en el repositorio.

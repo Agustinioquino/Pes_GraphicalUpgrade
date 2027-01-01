@@ -16,6 +16,7 @@ Intro/IntroLoginFlow | ESPERAR
 Intro/IntroEnd | ESPERAR
 TopMenu/TopMenu | ESPERAR
 
-; la galeria: el primer A elige la primera repeticion de la lista, el segundo confirma (si hay cartel)
-Match/MatchDirectReplay | A | 6000 | hasta=repeticion veces=4
+; la galeria: el primer A elige la primera repeticion de la lista, el segundo confirma (si hay cartel).
+; veces=2 = nunca mas de dos A. Despues del ultimo NO aprieta mas: espera la repeticion hasta espera_escena (estudio.ini, 60 s).
+Match/MatchDirectReplay | A | 6000 | hasta=repeticion veces=2
 Match/MatchDirectReplay | FIN
