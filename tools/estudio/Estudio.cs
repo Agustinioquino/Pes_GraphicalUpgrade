@@ -172,7 +172,7 @@ static class Programa
         catch (Aviso e) { s = e.Message + " Las fotos y las pruebas andan igual; llevar el juego solo, no."; }
         int t = j.Temperatura(); string haciendo = "";
         try { var q = j.P.JuegoAhora(); if (q != null && Mod.Num(q, "ok") != 0) { string pl = Juego.PlacaTxt(q, false); haciendo = "\r\nJuego: " + Juego.CargaTxt(q) + (pl == "" ? "" : ". " + pl); } } catch (WebException) { } catch (IOException) { }
-        return s + haciendo + "\r\nEscena: " + Mod.Txt(d, "escena") + ". Partido: " + j.Partido() + ".\r\nPlaca: " + Mod.Txt(d, "vram_mb") + " de " + Mod.Txt(d, "vram_tope_mb") + " MB" + (t > 0 ? ", " + t + " grados" : "") + ". Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + "." +
+        return s + haciendo + "\r\nEscena: " + Mod.Txt(d, "escena") + ". Partido: " + j.Partido() + ".\r\nPlaca: " + Mod.Placa(d) + (t > 0 ? ", " + t + " grados" : "") + ". Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + "." +
             (Mod.Num(d, "menu") != 0 ? "\r\nEl menu del mod esta abierto." : "") + (d.ContainsKey("error_shader") && d["error_shader"] != "" ? "\r\nERROR DE SHADER: " + d["error_shader"] : "");
     }
 }

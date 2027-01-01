@@ -432,10 +432,10 @@ def main():
         originales(1); CAMP = open(os.path.join(AQUI, "..", "ejemplo", "caminos", "partido_directo.txt"), encoding="utf-8").read()   # el camino que se entrega, no uno de mentira
         open(os.path.join(d, "caminos", "partido_directo.txt"), "w").write(CAMP)
         open(os.path.join(d, "escenas", "p1.txt"), "w").write("titulo = Partido directo\npartido = 101 102\nestadio = 9\nhora = dia\n")
-        falso(nodo="Intro/MenuTitle", reiniciar=1, desvios=0, telones=0, fotos_telon=0, armados=0); time.sleep(1.0)
+        falso(nodo="Intro/MenuTitle", reiniciar=1, desvios=0, telones=0, fotos_telon=0, armados=0, idle_carga=3); time.sleep(1.0)   # como en el juego: 3 s con MatchIdle puesto y el partido sin correr
         c, o = cmd("revisar")
         ver("bien   partido directo sin menus y pantalla de carga" in o, "revisar: dice si la DLL trae el partido directo", o)
-        c, o = cmd("escena", "p1"); f = falso(); t = open(ped).read()
+        c, o = cmd("escena", "p1"); f = falso(idle_carga=0); t = open(ped).read()
         ver(c == 0 and f["equipos"] == [101, 102] and not f["cerrado"] and f["nodo"].startswith("Match/") and f["apretados"] == 0 and f["saltados"] == 1 and "estadio 9, dia" in o and not any("ExhibiMatchMenu" in x[1] for x in f["rastro"])
             and [f["esc_ped"][k] for k in ("directo", "estadio", "hora", "clima", "estacion", "lado", "mando")] == [1, 9, 0, -1, -1, 1, -1],
             "partido directo: del titulo al partido con los equipos pedidos, sin un solo boton y sin que el juego abra la pantalla previa", o + str(f))
@@ -444,7 +444,7 @@ def main():
             and "El juego cargo tu archivo: common\\script\\flow\\topmenu\\topmenu.json" in o and "El juego cargo tu archivo: common\\script\\flow\\exhibition\\exhibiflowinit.json" in o,
             "partido directo: cuenta lo que hizo, saca el cambio de flujo antes de que cargue el partido y lo demas del pedido sigue", o + t)
         ver(f["telones"] >= 1 and f["telon"] == 0 and f["esc_estado"] == "puesto", "pantalla de carga: se pone mientras llega y se saca al terminar", str(f))
-        ver(c == 0 and "el juego no esta listo" not in o and "Llego" in o, "partido directo: dice que el partido esta cargado", o)
+        ver(c == 0 and "el juego no esta listo" not in o and "Llego" in o and "el juego esta cargando el partido" in o and "Escena: partido" in o and "partido cargado" in o, "partido directo: dice que el partido esta cargado", o)
         # desde el menu principal, con el juego que al principio no acepta el pedido, y sin pedir estadio (va el del local)
         open(os.path.join(d, "escenas", "p5.txt"), "w").write("partido = 101 103 minutos=3\nestadio = local\nclima = lluvia\n")
         falso(nodo="TopMenu/TopMenuNew", reiniciar=1, no_dibuja=2); time.sleep(1.0); c, o = cmd("escena", "p5"); f = falso()

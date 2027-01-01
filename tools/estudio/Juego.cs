@@ -403,7 +403,7 @@ class Juego
         Dictionary<string, string> d;
         try { d = P.Datos(); } catch (WebException) { o.Add("aviso  el juego no esta dibujando (minimizado o cargando): lo que sigue no se pudo mirar"); return o; }
         int t = Temperatura();
-        o.Add("       escena: " + Mod.Txt(d, "escena") + ", placa " + Mod.Txt(d, "vram_mb") + " de " + Mod.Txt(d, "vram_tope_mb") + " MB" + (t > 0 ? ", " + t + " grados" : "") + ", shaders fallidos " + Mod.Txt(d, "shaders_fallidos"));
+        o.Add("       escena: " + Mod.Txt(d, "escena") + ", placa " + Mod.Placa(d) + (t > 0 ? ", " + t + " grados" : "") + ", shaders fallidos " + Mod.Txt(d, "shaders_fallidos"));
         var d2 = P.Datos(); Thread.Sleep(700); var d3 = P.Datos(); double f = (Mod.Num(d3, "cuadro") - Mod.Num(d2, "cuadro")) / Math.Max(1e-3, Mod.Num(d3, "hora") - Mod.Num(d2, "hora"));
         double min = FpsMinimo();
         o.Add((f >= min ? "bien   " : "aviso  ") + f.ToString("0", Mod.Inv) + " cuadros por segundo" + (f >= min ? "" : ": la placa esta al tope en esta toma. Las pruebas con bypass o sin_shader se saltean (menos de " + min.ToString("0", Mod.Inv) + ")"));
@@ -542,7 +542,7 @@ class Juego
     // En cada pantalla ya puesta hace el paso que toca. Antes de CADA boton comprueba que el juego sigue en esa pantalla: nunca aprieta a ciegas.
     public void Ir(string nombre)
     {
-        var c = new Camino(En("caminos", nombre)); int hecho = -1; string antes = null; var tope = DateTime.UtcNow.AddMinutes(10); uint seqTope = 0;
+        var c = new Camino(En("caminos", nombre)); int hecho = -1; string antes = null; var tope = DateTime.UtcNow.AddMinutes(10); uint seqTope = 0; bool esperando = false;
         Func<Pantalla> mirar = () => { Latido(); var x = P.Pantalla(); Vigilar(x); return x; };   // el pedido se renueva tambien mientras se espera una carga larga
         for (;;)
         {
@@ -558,7 +558,7 @@ class Juego
                 if (partidoPuesto)
                 {
                     if (partido.Directo && !directoListo && (DateTime.UtcNow - puestoT).TotalSeconds > 45) Trabado(p, "el juego no termina de preparar el partido (si en un minuto no sigue solo, hay que cerrarlo)");
-                    if ((DateTime.UtcNow - puestoT).TotalSeconds > 240) Trabado(p, "el partido no termino de cargar en 4 minutos");
+                    if ((DateTime.UtcNow - puestoT).TotalSeconds > 240) Trabado(p, p.Nodo == "Match/MatchIdle" ? "el juego dice que esta en el partido, pero en 4 minutos el mod no lo vio correr (una pausa, o la carga quedo quieta)" : "el partido no termino de cargar en 4 minutos");
                 }
                 else if (p.Seq > 0 && p.Nodo == "" && p.Hace > 25) Trabado(p, p.Nueva ? "el juego no dice en que pantalla esta" : "la DLL instalada no sabe leer bien las pantallas (falta la nueva)");
             }
@@ -567,7 +567,10 @@ class Juego
             if (hecho < 0 && c.Repetida(p.Nodo)) Trabado(p, "esta pantalla aparece mas de una vez en el camino y no se desde cual seguir (lleva el juego al principio del camino)");
             int k = c.Toca(p.Nodo, hecho);
             if (k < 0) { if (Math.Min(p.Hace, p.QuietaHace) > (c.Lentas.Contains(p.Nodo) || partido != null && p.Nodo != "Intro/MenuTitle" && p.Nodo.StartsWith("Intro/", StringComparison.Ordinal) ? 300 : partido != null ? Math.Min(30, esperaPantalla) : esperaPantalla)) Trabado(p, "el camino no dice que hacer en esta pantalla"); continue; }
-            var paso = c.Pasos[k]; if (paso.Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
+            var paso = c.Pasos[k];
+            // (01/01, visto en el juego) Match/MatchIdle aparece con el partido TODAVIA cargando: el partido directo termina arriba, cuando corre de verdad
+            if (paso.Fin && partido != null && partidoPuesto) { if (!esperando) { esperando = true; Obra.Decir("  el juego esta cargando el partido"); } continue; }
+            if (paso.Fin) { Obra.Decir("Llego: " + p.Nodo); return; }
             if (paso.Hasta != "")
             {
                 // dentro de esta pantalla el juego muestra cosas que no informa (lista de archivos, carteles): apretar y mirar si ya esta la escena

@@ -50,6 +50,7 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
     public bool Vive() { try { Pedir("/api/ping", null, 1500); return true; } catch (WebException) { return false; } catch (IOException) { return false; } }
 
     // la DLL de la tanda 1 sigue diciendo "partido" en los menus despues del primer partido (nadie borraba el ultimo tick): la pantalla manda
+    public static string Placa(Dictionary<string, string> d) { return Num(d, "vram_tope_mb") > 0 ? Txt(d, "vram_mb") + " de " + Txt(d, "vram_tope_mb") + " MB" : "memoria sin medir (el medidor del mod, fila 375, esta apagado)"; }
     public static string Lugar(Dictionary<string, object> d)
     {
         string n = Convert.ToString(d["nodo"]), e = Convert.ToString(d["escena"]);
