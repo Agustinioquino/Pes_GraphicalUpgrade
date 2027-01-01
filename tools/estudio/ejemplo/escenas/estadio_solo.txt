@@ -1,0 +1,14 @@
+; ESTADIO SOLO: carga un partido y lo frena antes de crear a los 22 jugadores, con el estadio a la vista y la entrada corriendo.
+; Sirve para mirar la cancha, las tribunas, el cielo y la luz sin nadie encima. Necesita la DLL del mod con las etapas de carga.
+titulo = Estadio solo, de dia, sin jugadores
+partido = 108 52 juega=nadie
+
+; donde se frena: equipos, hinchada, estadio, sonido, entrada, estadio_solo o final ("EstudioCmd frenar" dice que es cada una).
+; Queda frenado 10 minutos como mucho; "EstudioCmd seguir" (o F7 en la ventana "Etapas y estadio") lo deja seguir hasta el partido
+frenar = estadio_solo
+
+estadio = 9
+hora = dia
+clima = sol
+estacion = verano
+telon = si

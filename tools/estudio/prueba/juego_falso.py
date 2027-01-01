@@ -52,6 +52,9 @@ class J:
     sin_escena, tema = 0, 0.4   # DLL vieja sin /api/escena ni /api/telon; cuanto tarda ExhibiChangeCompeDesignKind (carga el tema del menu)
     telon, telon_hasta, telon_txt, telones, fotos_telon = 0, 0.0, "", 0, 0
     carga_partido = 1.2     # cuanto tarda Match/MatchSetup
+    freno, freno_est, freno_motivo, frenos, apagadas, partes_ped = None, "nada", "", 0, [], []   # /api/etapas
+    inventarios, recargas, recargas_todo = 0, 0, 0
+    carga_t, carga_fin, carga_n = 0.0, 0.0, 0   # la ultima carga de partido, para /api/juego
     soltar_edad, sin_armar = 99.0, 0   # ver /api/escena?soltar=1; veces que el juego tomo el flujo cambiado del amistoso sin el mod armado
     suelta_solo = 0         # el mod acepta el pedido y enseguida lo da por fallido (para probar que el programa no sigue)
 
@@ -127,6 +130,8 @@ def ir(nodo, carga=0.0):
         if nodo == "Exhibition/ExhibiMatchMenu" and J.equipos is None: J.cerrado = 1; J.nodo = "CERRADO"   # vector vacio de camisetas: el juego de verdad se cierra
         if nodo == "MatchMenuSub/MatchMenuEnd": J.paso = 3; J.sigue = (time.time() + 0.1, "Exhibition/ExhibiMatchInit")
         if nodo == "Exhibition/ExhibiMatchInit": J.paso = 3; J.sigue = (time.time() + 0.1, "Match/MatchSetup")
+        if nodo == "Match/MatchSetup": J.carga_t, J.carga_fin, J.carga_n = time.time(), 0.0, J.carga_n + 1
+        if nodo == "Match/MatchIdle" and J.carga_t and not J.carga_fin: J.carga_fin = time.time()
         if nodo == "Match/MatchSetup":
             cargar_partido(); J.sigue = (time.time() + J.carga_partido, "Match/MatchIdle")
     anotar_rastro(J.nodo)
@@ -139,6 +144,11 @@ def cuadro_ahora():
 def tic():
     en_rep()
     if J.anim and time.time() >= J.anim: J.paso, J.t_paso, J.anim = 6, J.anim, None
+    if J.freno and J.nodo == "Match/MatchSetup":   # la carga frenada (estudio_etapas.cpp): no avanza hasta que la sueltan o vence
+        if J.freno["frenada"] and time.time() > J.freno["hasta"]: J.freno, J.freno_est, J.freno_motivo = None, "vencido", "paso el tope de tiempo y la carga siguio sola"
+        else:
+            if not J.freno["frenada"]: J.freno["frenada"] = 1; J.freno["hasta"] = time.time() + J.freno["seg"]
+            J.freno_est = "frenado"; J.sigue = (time.time() + J.carga_partido, J.sigue[1] if J.sigue else "Match/MatchIdle")
     while J.sigue and time.time() >= J.sigue[0]:
         cuando = J.sigue[0]; antes = time.time(); ir(J.sigue[1]); J.t_nodo = J.t_paso = cuando   # la pantalla cambio a su hora, no cuando alguien pregunto
         if J.sigue: J.sigue = (cuando + (J.sigue[0] - antes), J.sigue[1])
@@ -286,9 +296,9 @@ class H(BaseHTTPRequestHandler):
                     elif k == "libre": J.live[344][0] = INICIAL[344][0] = float(v)   # Agustin tenia su camara libre prendida antes de la prueba
                     elif k == "rep_objetivo": J.rep["objetivo"] = int(v)
                     elif k == "a_mano": J.equipos = (7, 8)   # alguien eligio equipos a mano y esta en la pantalla previa
-                    elif k == "reiniciar": del SETS[:]; J.esc_estado, J.esc_motivo, J.esc_ped, J.esc_puesto, J.equipos, J.cerrado, J.telon, J.rastro = "nada", "", None, None, None, 0, 0, []; J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False; J.sucio = False; J.pos = J.meta = 300.0; J.bypass, J.shader_off, J.alternados, J.camara = 0, "", 0, None; J.rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); J.rep_vieja = None
+                    elif k == "reiniciar": del SETS[:]; J.freno, J.freno_est, J.freno_motivo, J.apagadas = None, "nada", "", []; J.esc_estado, J.esc_motivo, J.esc_ped, J.esc_puesto, J.equipos, J.cerrado, J.telon, J.rastro = "nada", "", None, None, None, 0, 0, []; J.live[:] = [f[:] for f in INICIAL]; J.curva, J.cara, J.prueba, J.pausa, J.viejos = True, None, False, False, {}; J.ciegas = J.apretados = 0; J.partido["known"] = 0; J.pegado = False; J.sucio = False; J.pos = J.meta = 300.0; J.bypass, J.shader_off, J.alternados, J.camara = 0, "", 0, None; J.rep = dict(modo=1, objetivo=10, giro=20.0, zoom=130.0); J.rep_vieja = None
                     else: setattr(J, k, type(getattr(J, k))(float(v)) if not isinstance(getattr(J, k), str) else v)
-                return self.dar(dict(sets=SETS, soltar_edad=J.soltar_edad, sin_armar=J.sin_armar, esc_ped=J.esc_ped, telon_txt=J.telon_txt, cerrado=J.cerrado, esc_estado=J.esc_estado, equipos=J.equipos, telon=1 if J.telon and time.time() < J.telon_hasta else 0, telones=J.telones, fotos_telon=J.fotos_telon, armados=J.armados,
+                return self.dar(dict(sets=SETS, freno=J.freno, frenos=J.frenos, apagadas=J.apagadas, partes_ped=J.partes_ped, inventarios=J.inventarios, recargas=J.recargas, recargas_todo=J.recargas_todo, soltar_edad=J.soltar_edad, sin_armar=J.sin_armar, esc_ped=J.esc_ped, telon_txt=J.telon_txt, cerrado=J.cerrado, esc_estado=J.esc_estado, equipos=J.equipos, telon=1 if J.telon and time.time() < J.telon_hasta else 0, telones=J.telones, fotos_telon=J.fotos_telon, armados=J.armados,
                                      nodo=J.nodo, ciegas=J.ciegas, apretados=J.apretados, guardados=J.guardados, prueba=J.prueba, pausa=J.pausa, curva=J.curva, fotos=J.fotos_n, soltados=J.soltados, libre_en_fotos=J.libre_en_fotos,
                                      pos=J.pos, bypass=J.bypass, shader_off=J.shader_off, alternados=J.alternados, rep=J.rep, gal=J.gal, desvios=J.desvios,
                                      iguales=all(abs(a - b) < 1e-6 for fa, fb in zip(J.live, INICIAL) for a, b in zip(fa, fb))))
@@ -296,7 +306,7 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=J.bypass, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
             if p == "/api/pantalla":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
+                esc = "menu_o_editar" if J.freno and J.freno["frenada"] else "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
                 campos = ["?", "Flow", "", J.nodo.split("/")[0], J.nodo]
                 return self.dar(dict(nodo=campos[J.campo], campo=J.campo, campos=campos, quieta_hace=round(time.time() - J.t_paso, 2), paso=J.paso, listo=1 if J.paso == 6 else 0, seq=J.seq, hace=round(time.time() - J.t_nodo, 2), modo=J.modo, online=1 if J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60 else 0,
                                      rastro=J.rastro, escena=esc, adelante=J.adelante, mando_leido=J.apretados, gancho=1, grabando=1 if J.grabando else 0, anotados=len(J.anotado)))
@@ -325,11 +335,52 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict(ok=1, estado=J.esc_estado, pedido=J.esc_ped or {}, puesto=J.esc_puesto or dict(local=0, visita=0, cambiado=0, modo_antes=-1, paso=0),
                                      quedan=round(max(0.0, J.esc_hasta - time.time()), 1) if J.esc_estado == "armado" else 0, gancho=1 if J.esc_estado == "armado" else 0, motivo=J.esc_motivo))
             if p == "/api/datos":
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
+                esc = "menu_o_editar" if J.freno and J.freno["frenada"] else "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
                 ms = 6.0 + 4.0 * J.live[100][0]
                 return self.dar("cuadro=%d\nhora=%.3f\nescena=%s\nmenu=%d\nprueba=%d\nvram_mb=%d\nvram_tope_mb=7000\nvram_pico_mb=3100\nshaders_activos=200\nshaders_fallidos=0\ncamara_libre=%d\nsigue_cara=%d\ngpu_total_ms=%.3f\ngpu_cuadros=%d\n" % (
                     cuadro, time.time() - J.t0, esc, J.menu, 1 if J.prueba else 0, J.vram, 1 if J.live[344][0] else 0, 1 if J.cara is not None and J.live[346][0] else 0, cuadro * ms if J.live[375][0] else 0, cuadro if J.live[375][0] else 0), "text/plain; charset=windows-1252")
+            if p == "/api/etapas":
+                if J.sin_escena: return self.dar('{"error":"no existe"}', code=404)
+                cargado = J.nodo.startswith("Match/"); DE_A_UNA = [4, 8, 11, 14]
+                if post:
+                    mal = lambda t: self.dar(dict(ok=0, error=t))
+                    if J.modo == 2 or 24 <= J.modo <= 50 or 54 <= J.modo <= 60: return mal("en los modos online no se toca nada")
+                    if q.get("soltar") == "1": J.freno, J.freno_est, J.freno_motivo = None, "nada", ""
+                    elif q.get("seguir") == "1":
+                        if not J.freno or not J.freno["frenada"]: return mal("la carga no esta frenada")
+                        k = J.freno["i"] + 1
+                        if J.freno["paso"] and k < len(DE_A_UNA): J.freno.update(i=k, donde=DE_A_UNA[k])
+                        else: J.freno, J.freno_est = None, "nada"
+                    elif q.get("parte"):
+                        if not cargado: return mal("no hay un partido, una cinematica ni una repeticion en marcha")
+                        J.partes_ped.append((q["parte"], q.get("ver")))
+                        if q["parte"] == "todas": J.apagadas = []
+                        elif q["parte"] not in ("cancha", "publico"): return mal("no conozco esa parte del estadio")
+                        else: J.apagadas = [x for x in J.apagadas if x != q["parte"]] + ([q["parte"]] if q.get("ver") == "0" else [])
+                    else:
+                        paso = q.get("paso") == "1"; J.frenos += 1; J.freno_est = "paso" if paso else "esperando"; J.freno_motivo = ""
+                        J.freno = dict(paso=paso, i=0, donde=DE_A_UNA[0] if paso else int(q.get("frenar", 0)), sub=int(q.get("sub", 0)), seg=float(q.get("seg", 120)), hasta=time.time() + 600, frenada=0)
+                fr = J.freno or dict(frenada=0, donde=-1, sub=-1, paso=False, hasta=0)
+                return self.dar(dict(ok=1, estado=J.freno_est, frenada=fr["frenada"], donde=fr["donde"] if fr["frenada"] else -1, donde_sub=fr["sub"] if fr["frenada"] else -1, pedida=0, pedida_sub=-1, de_a_una=1 if fr["paso"] else 0, etapa=0, sub=0,
+                                     quedan=round(max(0.0, fr["hasta"] - time.time()), 1), gancho=1 if J.freno else 0, motivo=J.freno_motivo,
+                                     partes=[["cancha", "el pasto y las lineas", 1 if cargado else 0, 0 if "cancha" in J.apagadas else 1], ["publico", "la hinchada", 1 if cargado else 0, 0 if "publico" in J.apagadas else 1], ["red1", "red de un arco", 0, 1]]))
+            if p == "/api/juego":
+                if J.sin_escena: return self.dar('{"error":"no existe"}', code=404)
+                cargando = J.nodo == "Match/MatchSetup"; jug = J.nodo.startswith("Match/") and not cargando
+                hist = [] if not J.carga_t else [[0, "etapa 3.0  pantalla de carga"], [250, "escena del partido: jugador local 1 de 11"], [300, "etapa 11.0  ESTADIO"], [700, "estadio 9 creado (oculto)"], [800, "etapa 14.0  entrada a la cancha"]] + ([[int((J.carga_fin - J.carga_t) * 1000), "etapa 16.0  jugando"]] if jug and J.carga_fin else [])
+                return self.dar(dict(ok=1, carga=dict(hay=1, etapa=11 if cargando else 16 if jug else 0, sub=0, nombre="ESTADIO" if cargando else "jugando" if jug else "sin carga", entrenamiento=0, tutorial=0, galeria=0, paso=8 if cargando else 0x1d if jug else -1, paso_nombre="jugador local 3 de 11" if cargando else ""),
+                                     estadio=dict(hay=1 if cargando or jug else 0, id=9, hora=0, clima=0, visible=1 if jug else 0), escena_menu=-1,
+                                     listas=[["jugadores", 22, 22 if jug else 5, 100, 400 if jug else -1], ["estadio", 40, 40, 300, 2700], ["luces", 0, 0, -1, -1]], gpu=dict(total=5.25, etapas=[["TOTAL", 0, 5.25], ["GEOMETRY", 1, 2.1], ["LIGHTING", 1, 1.5], ["sombra", 2, 0.4]]), serie=J.carga_n, historia=hist))
             if p == "/api/menu": return self.dar(MENU)
+            if p == "/api/inventario": J.inventarios += 1; return self.dar("MODELOS de este cuadro: 3\nface_high.fmdl    ps 1c02aa55  vs 77\nstadium_st009.fmdl ps c6ef0001  vs 12\nball.fmdl          ps 0badf00d  vs 3\n", tipo="text/plain")
+            if p == "/api/pasadas" and not post: return self.dar("PASADAS: 3\n 0 GEOMETRY\n 1 LIGHTING\n 2 FILTER\n", tipo="text/plain")
+            if p == "/api/perfil":
+                if J.live[375][0] < 0.5 or not J.prueba: return self.dar("prende x375 (el medidor) dentro de una prueba", tipo="text/plain", code=409)
+                return self.dar("COSTO POR SHADER\n1c02aa55 piel 1.20 ms\nc6ef0001 pasto 0.80 ms\n", tipo="text/plain")
+            if p in ("/api/shaders", "/api/reload") and post:
+                if p == "/api/reload": J.recargas_todo += 1
+                else: J.recargas += 1
+                return self.dar(dict(ok=1))
             if p == "/api/params": return self.dar(dict(n=FILAS, live=J.live, base=J.live))
             rep_ab = en_rep()
             if p == "/api/tiempo":

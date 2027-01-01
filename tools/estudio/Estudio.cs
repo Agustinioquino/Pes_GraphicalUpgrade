@@ -21,6 +21,14 @@ static class Programa
   partido LOCAL VISITA [clave=valor ...]   un partido a eleccion sin pasar por los menus (equipos por numero). Se le puede sumar
                                  estadio=9 hora=dia clima=sol estacion=verano juega=local|visita|nadie
   equipos                        los numeros de los equipos que tiene cargados el juego
+  juego [seguir]                 que esta haciendo el juego: etapa de carga, listas de carga, estadio, ms de placa por etapa del render y la
+                                 ultima carga paso a paso. Con ""seguir"" lo va contando hasta Ctrl+C
+  frenar ETAPA | de_a_una | no [SEGUNDOS]   frena la proxima carga de partido en una etapa (""frenar"" solo las lista), o en cada una. Maximo 600 s
+  seguir                         suelta la carga frenada (con de_a_una: pasa a la etapa que sigue)
+  estadio [PARTE si|no]          las partes del estadio cargado: lista, o apaga / prende una (cancha, publico, tribunas...; ""todas si"" devuelve todo)
+  ver VISTA [TEXTO]              vistas propias: dibujo (modelos y shaders de este cuadro), pasadas (etapas del render), costo (ms de placa por
+                                 shader), registro (lo ultimo del registro del mod), juego. Con TEXTO, solo los renglones que lo digan
+  recargar shaders | todo        el mod vuelve a leer y compilar sus shaders (o tambien su configuracion) con el juego abierto
   menu [TEXTO]                   el menu del mod en vivo: tarjetas, interruptores y perillas con su fila, su valor de ahora y su rango
   telon TEXTO | telon no         pone o saca la pantalla de carga del Estudio encima del juego (se va sola a los 40 segundos)
   probar LISTA [ESCENA]          corre pruebas\LISTA.txt: fotos, medidas y antes / despues en resultados\
@@ -81,6 +89,37 @@ static class Programa
                 j.Escena(e, "partido"); Console.WriteLine(Estado(j)); break;
             }
             case "equipos": Console.WriteLine(j.Equipos()); break;
+            case "frenar":
+            {
+                if (uno == null) { foreach (var f in Juego.Frenos) Console.WriteLine(f[0].PadRight(14) + f[3]); var d = j.P.Etapas(); if (d != null) Console.WriteLine(Juego.EtapasTxt(d)); break; }
+                int seg = 120; if (a.Length > 2 && !(int.TryParse(a[2], out seg) && seg >= 5 && seg <= 600)) throw new Aviso("Los segundos van de 5 a 600."); Console.WriteLine(j.Frenar(uno, seg)); break;
+            }
+            case "seguir": Console.WriteLine(j.SeguirCarga()); break;
+            case "estadio":
+            {
+                if (uno == null) { Console.WriteLine(j.Estadio(null, true)); break; }
+                string q = a.Length > 2 ? a[2].ToLowerInvariant() : ""; if (q != "si" && q != "no") throw new Aviso("Va: estadio PARTE si   o   estadio PARTE no"); Console.WriteLine(j.Estadio(uno, q == "si")); break;
+            }
+            case "ver":
+            {
+                if (uno == null) { foreach (var v in Juego.Vistas) Console.WriteLine(v[0].PadRight(10) + v[1]); break; }
+                string t = j.Vista(uno.ToLowerInvariant()), f = string.Join(" ", a.Skip(2));
+                Console.WriteLine(f == "" ? t : string.Join("\r\n", t.Replace("\r\n", "\n").Split('\n').Where(x => x.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0))); break;
+            }
+            case "recargar": falta(1); if (uno.ToLowerInvariant() != "shaders" && uno.ToLowerInvariant() != "todo") throw new Aviso("Va: recargar shaders   o   recargar todo"); Console.WriteLine(j.Recargar(uno.ToLowerInvariant() == "todo")); break;
+            case "juego":
+            {
+                Console.WriteLine(j.Informe()); if (uno == null || uno.ToLowerInvariant() != "seguir") break;
+                string antes = ""; int vistos = -1, serie = -1;
+                for (;;)
+                {   // cuenta solo lo que cambia: la etapa, y cada renglon nuevo de la historia de la carga
+                    Obra.Dormir(400); var d = j.P.JuegoAhora(); if (d == null || Mod.Num(d, "ok") == 0) break;
+                    var h = (System.Collections.IList)d["historia"]; int s = (int)Mod.Num(d, "serie"); if (vistos < 0) { vistos = h.Count; serie = s; } if (s != serie || h.Count < vistos) { serie = s; vistos = 0; }
+                    for (; vistos < h.Count; vistos++) { var x = (System.Collections.IList)h[vistos]; Console.WriteLine("  " + (Mod.Num(x[0]) / 1000).ToString("0.00", Mod.Inv).PadLeft(6) + " s  " + x[1]); }
+                    string c = Juego.CargaTxt(d); if (c != antes) { Console.WriteLine(DateTime.Now.ToString("HH:mm:ss  ") + c); antes = c; }
+                }
+                break;
+            }
             case "menu":
             {
                 var v = j.P.Valores(); string t = string.Join(" ", a.Skip(1)); int n = 0; Func<int, int, string> val = (f, c) => v.ContainsKey(f * 4 + c) ? v[f * 4 + c].ToString("0.####", Mod.Inv) : "?";
@@ -111,7 +150,7 @@ static class Programa
                 foreach (var x in a.Skip(1)) { int i = x.IndexOf('='); if (i < 1) throw new Aviso("Va clave=valor: " + x); p.Agregar(x.Substring(0, i), x.Substring(i + 1)); }
                 j.Cargar(p); break;
             }
-            case "soltar": j.Soltar(); Console.WriteLine("Pedido y mando soltados."); break;
+            case "soltar": { j.Soltar(); string c = ""; try { c = j.SoltarCarga(); } catch (WebException) { } Console.WriteLine("Pedido y mando soltados." + (c == "" ? "" : " " + c)); break; }
             case "anotado": foreach (var l in j.Anotado()) Console.WriteLine(l); break;
             case "apretar": falta(1); foreach (var b in a.Skip(1)) { j.Apretar(b); Thread.Sleep(700); Console.WriteLine(b + " -> " + j.P.Pantalla()); } break;
             case "ir": falta(1); j.Ir(uno); break;
@@ -128,9 +167,114 @@ static class Programa
         var d = j.P.Datos(); string s;
         try { var p = j.P.Pantalla(); s = "Pantalla: " + p + (p.Online ? "  MODO ONLINE (el Estudio no toca nada)" : "") + (p.Gancho ? "" : "  (el mod no pudo engancharse al juego: sin nombre de pantalla)") + (p.Adelante ? "" : "  (el juego no esta adelante)"); }
         catch (Aviso e) { s = e.Message + " Las fotos y las pruebas andan igual; llevar el juego solo, no."; }
-        int t = j.Temperatura();
-        return s + "\r\nEscena: " + Mod.Txt(d, "escena") + ". Partido: " + j.Partido() + ".\r\nPlaca: " + Mod.Txt(d, "vram_mb") + " de " + Mod.Txt(d, "vram_tope_mb") + " MB" + (t > 0 ? ", " + t + " grados" : "") + ". Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + "." +
+        int t = j.Temperatura(); string haciendo = "";
+        try { var q = j.P.JuegoAhora(); if (q != null && Mod.Num(q, "ok") != 0) { string pl = Juego.PlacaTxt(q, false); haciendo = "\r\nJuego: " + Juego.CargaTxt(q) + (pl == "" ? "" : ". " + pl); } } catch (WebException) { } catch (IOException) { }
+        return s + haciendo + "\r\nEscena: " + Mod.Txt(d, "escena") + ". Partido: " + j.Partido() + ".\r\nPlaca: " + Mod.Txt(d, "vram_mb") + " de " + Mod.Txt(d, "vram_tope_mb") + " MB" + (t > 0 ? ", " + t + " grados" : "") + ". Shaders fallidos: " + Mod.Txt(d, "shaders_fallidos") + "." +
             (Mod.Num(d, "menu") != 0 ? "\r\nEl menu del mod esta abierto." : "") + (d.ContainsKey("error_shader") && d["error_shader"] != "" ? "\r\nERROR DE SHADER: " + d["error_shader"] : "");
+    }
+}
+
+// Una vista de texto en su propia ventana: se actualiza (F5, o sola), se filtra por texto (Ctrl+F) y se cierra con Esc. Lee en otro hilo
+class VistaTexto : Form
+{
+    readonly TextBox txt = new TextBox(), filtro = new TextBox(); readonly CheckBox sola = new CheckBox(); readonly Func<string> leer; string todo = "Leyendo..."; bool leyendo; readonly string titulo;
+    readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer { Interval = 2500 };
+    public string Contenido { get { return txt.Text; } }
+    public VistaTexto(string titulo, Func<string> leer, bool puedeSola)
+    {
+        this.leer = leer; this.titulo = titulo; Text = "Estudio - " + titulo; ClientSize = new Size(1000, 640); Font = new Font("Segoe UI", 9.5f); KeyPreview = true; StartPosition = FormStartPosition.CenterParent;
+        var arriba = new Panel { Dock = DockStyle.Top, Height = 34 };
+        var act = new Button { Text = "Actualizar (F5)", Left = 6, Top = 4, Width = 130, Height = 26 }; act.Click += (s, e) => Leer(); arriba.Controls.Add(act);
+        arriba.Controls.Add(new Label { Text = "Solo los renglones que digan:", Left = 146, Top = 9, Width = 182 }); filtro.SetBounds(330, 5, 240, 24); arriba.Controls.Add(filtro);
+        sola.Text = "Actualizar sola"; sola.SetBounds(584, 6, 150, 22); sola.Visible = puedeSola; arriba.Controls.Add(sola);
+        txt.Dock = DockStyle.Fill; txt.Multiline = true; txt.ReadOnly = true; txt.ScrollBars = ScrollBars.Both; txt.WordWrap = false; txt.Font = new Font("Consolas", 9.5f); txt.BackColor = Color.White; txt.MaxLength = 0;
+        Controls.Add(txt); Controls.Add(arriba);
+        filtro.TextChanged += (s, e) => Mostrar(); reloj.Tick += (s, e) => { if (sola.Checked) Leer(); }; reloj.Start();
+        KeyDown += (s, e) => { if (e.KeyCode == Keys.F5) { Leer(); e.Handled = true; } else if (e.KeyCode == Keys.Escape) Close(); else if (e.Control && e.KeyCode == Keys.F) { filtro.Focus(); filtro.SelectAll(); e.Handled = true; } };
+        Shown += (s, e) => { Mostrar(); Leer(); }; FormClosed += (s, e) => reloj.Stop();
+    }
+    void Leer()
+    {
+        if (leyendo) return; leyendo = true; Text = "Estudio - " + titulo + "  (leyendo...)";
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string t;
+            try { t = leer(); } catch (Aviso e) { t = e.Message; } catch (WebException e) { t = "El juego no contesta (" + e.Message + ")."; } catch (Exception e) { t = "No se pudo leer: " + e.Message; }
+            try { BeginInvoke((Action)(() => { todo = t; Mostrar(); leyendo = false; Text = "Estudio - " + titulo + "  (" + DateTime.Now.ToString("HH:mm:ss") + ")"; })); } catch (InvalidOperationException) { leyendo = false; }
+        });
+    }
+    void Mostrar()
+    {
+        string f = filtro.Text.Trim(); var l = todo.Replace("\r\n", "\n").Split('\n');
+        txt.Text = string.Join("\r\n", f == "" ? l : l.Where(x => x.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0).ToArray());
+    }
+}
+
+// Las etapas de la carga del partido y las partes del estadio, con teclado y mouse: F6 de a una, F7 sigue, F8 suelta; las partes, con un clic o con
+// la barra espaciadora. Todo pedido al juego va por un solo hilo, en orden. Al cerrar la ventana vuelve el estadio completo
+class VentanaEtapas : Form
+{
+    readonly Juego j; readonly Label estado = new Label(); readonly ComboBox donde = new ComboBox(); readonly CheckedListBox partes = new CheckedListBox(); readonly TextBox historia = new TextBox();
+    readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer { Interval = 700 }; readonly object uno = new object(); bool leyendo, armando, apague; List<Juego.ParteEstadio> ahora = new List<Juego.ParteEstadio>();
+    public string Resumen { get { return estado.Text + " | " + string.Join(", ", ahora.Where(x => x.Hay).Select(x => x.Key + (x.Ver ? "" : " APAGADA"))); } }
+    public VentanaEtapas(Juego j)
+    {
+        this.j = j; Text = "Estudio - etapas de la carga y partes del estadio"; ClientSize = new Size(760, 560); Font = new Font("Segoe UI", 9.5f); KeyPreview = true; StartPosition = FormStartPosition.CenterParent;
+        estado.SetBounds(10, 10, 740, 40); estado.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold); estado.Text = "Leyendo..."; Controls.Add(estado);
+        Func<string, int, int, int, Action, Button> boton = (t, x, y, w, f) => { var b = new Button { Text = t, Left = x, Top = y, Width = w, Height = 30 }; b.Click += (s, e) => f(); Controls.Add(b); return b; };
+        Controls.Add(new Label { Text = "Frenar la proxima carga en:", Left = 10, Top = 61, Width = 180 }); donde.SetBounds(192, 57, 400, 26); donde.DropDownStyle = ComboBoxStyle.DropDownList;
+        foreach (var f in Juego.Frenos) donde.Items.Add(f[0] + "  (" + f[3] + ")"); donde.SelectedIndex = Array.FindIndex(Juego.Frenos, f => f[0] == "estadio_solo"); Controls.Add(donde);
+        Action deAUna = () => Hacer(() => j.Frenar("de_a_una", 600)), seguir = () => Hacer(() => j.SeguirCarga()), soltar = () => Hacer(() => j.Frenar("no", 600));
+        boton("Frenar ahi", 598, 55, 150, () => { string n = Juego.Frenos[donde.SelectedIndex][0]; Hacer(() => j.Frenar(n, 600)); });
+        boton("De a una etapa (F6)", 10, 92, 180, deAUna); boton("Seguir (F7)", 196, 92, 130, seguir); boton("Soltar la carga (F8)", 332, 92, 170, soltar);
+        Controls.Add(new Label { Text = "Partes del estadio (clic o barra espaciadora):", Left = 10, Top = 134, Width = 330 });
+        partes.SetBounds(10, 158, 340, 350); partes.CheckOnClick = true; partes.IntegralHeight = false; Controls.Add(partes);
+        boton("Estadio completo", 10, 516, 160, () => Hacer(() => j.Estadio("todas", true)));
+        Controls.Add(new Label { Text = "La ultima carga, paso a paso:", Left = 362, Top = 134, Width = 300 });
+        historia.SetBounds(362, 158, 388, 388); historia.Multiline = true; historia.ReadOnly = true; historia.ScrollBars = ScrollBars.Both; historia.WordWrap = false; historia.BackColor = Color.White; historia.Font = new Font("Consolas", 9f); Controls.Add(historia);
+        partes.ItemCheck += (s, e) => { if (armando || e.Index >= ahora.Count) return; var p = ahora[e.Index]; bool ver = e.NewValue == CheckState.Checked; if (!p.Hay) { e.NewValue = e.CurrentValue; return; } if (!ver) apague = true; Hacer(() => j.Estadio(p.Key, ver, 3600)); };
+        KeyDown += (s, e) => { if (e.KeyCode == Keys.F6) deAUna(); else if (e.KeyCode == Keys.F7) seguir(); else if (e.KeyCode == Keys.F8) soltar(); else if (e.KeyCode == Keys.Escape) Close(); else return; e.Handled = true; };
+        reloj.Tick += (s, e) => Leer(); Shown += (s, e) => { Leer(); reloj.Start(); };
+        FormClosed += (s, e) => { reloj.Stop(); if (apague) ThreadPool.QueueUserWorkItem(_ => { lock (uno) { try { j.Estadio("todas", true); } catch (Exception) { } } }); };   // si el juego no contesta, el mod las devuelve solo al vencer
+    }
+    public void ApagarPrimera() { int i = ahora.FindIndex(x => x.Hay); if (i >= 0) partes.SetItemChecked(i, false); }
+    void Hacer(Func<string> f)
+    {
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string t; lock (uno) { try { t = f(); } catch (Aviso e) { t = e.Message; } catch (WebException) { t = "El juego no contesta."; } catch (Exception e) { t = "No se pudo: " + e.Message; } }
+            try { BeginInvoke((Action)(() => { Obra.Decir(t); estado.Text = t; Leer(); })); } catch (InvalidOperationException) { }
+        });
+    }
+    void Leer()
+    {
+        if (leyendo) return; leyendo = true;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string t = null, h = ""; List<Juego.ParteEstadio> l = null;
+            lock (uno) try
+                {
+                    var d = j.P.Etapas(); if (d == null) t = "La DLL instalada todavia no trae esto (falta la DLL nueva)."; else { t = Juego.EtapasTxt(d); l = Juego.Partes(d); }
+                    var q = j.P.JuegoAhora(); if (q != null && Mod.Num(q, "ok") > 0) { t += "\r\n" + Juego.CargaTxt(q); h = string.Join("\r\n", ((System.Collections.IList)q["historia"]).Cast<System.Collections.IList>().Select(x => (Mod.Num(x[0]) / 1000).ToString("0.00", Mod.Inv).PadLeft(6) + " s  " + x[1])); }
+                }
+                catch (WebException) { t = "El juego no contesta."; } catch (Exception e) { t = "No se pudo leer: " + e.Message; }
+            try { BeginInvoke((Action)(() => { leyendo = false; estado.Text = t; if (historia.Text != h) { historia.Text = h; historia.SelectionStart = h.Length; historia.ScrollToCaret(); } Partes(l); })); } catch (InvalidOperationException) { leyendo = false; }
+        });
+    }
+    void Partes(List<Juego.ParteEstadio> l)
+    {
+        if (l == null) return; armando = true;
+        try
+        {
+            if (partes.Items.Count != l.Count) { partes.Items.Clear(); foreach (var p in l) partes.Items.Add(""); }
+            for (int i = 0; i < l.Count; i++)
+            {
+                string t = l[i].Key + "  (" + l[i].Que + ")" + (l[i].Hay ? "" : "  no cargada"); if ((string)partes.Items[i] != t) partes.Items[i] = t;
+                bool v = l[i].Hay && l[i].Ver; if (partes.GetItemChecked(i) != v) partes.SetItemChecked(i, v);
+            }
+            ahora = l;
+        }
+        finally { armando = false; }
     }
 }
 
@@ -159,12 +303,13 @@ class Ventana : Form
         cierran.Add(boton("Comparar con las tomas fijas", () => { new Corrida(j).Tomas(Corrida.ListaTomas(j.Dir).ToList(), false, null); Process.Start(Path.Combine(Path.Combine(j.Dir, "tomas"), "index.html")); }));
         boton("Abrir la carpeta de resultados", () => { string d = Path.Combine(j.Dir, "resultados"); Directory.CreateDirectory(d); Process.Start(d); });
         boton("Revisar que esta puesto y que falta", () => { foreach (var l in j.Revisar()) Obra.Decir(l); });
+        boton("Que esta haciendo el juego", () => Obra.Decir(j.Informe().Replace("\r\n", "\r\n          ")));
         y += 6; titulo("Nombre (camino nuevo o toma fija)"); camino.SetBounds(8, y, 230, 24); camino.Text = "nombre_del_camino"; izq.Controls.Add(camino); y += 28;
         boton("1. Empezar a anotar mis botones", () => { j.Grabar(true); Obra.Decir("Anotando. Anda con tu mando hasta la escena y toca el boton 2."); });
         boton("2. Guardar: esta pantalla es la escena", () => Obra.Decir("Camino guardado: " + j.GuardarCamino(camino.Text.Trim())));
         vivo.SetBounds(8, y, 230, 22); vivo.Text = "Imagen en vivo (una foto cada 2 segundos)"; vivo.CheckedChanged += (s, e) => enVivo = vivo.Checked; izq.Controls.Add(vivo); y += 26; izq.AutoScroll = true;
         y += 6; parar = new Button { Text = "PARAR", Left = 8, Top = y, Width = 230, Height = 32, Enabled = false, BackColor = Color.MistyRose }; parar.Click += (s, e) => { Obra.Parar = true; }; izq.Controls.Add(parar);
-        estado.Dock = DockStyle.Top; estado.Height = 62; estado.Padding = new Padding(8, 6, 8, 0); estado.Text = "Mirando el juego...";
+        estado.Dock = DockStyle.Top; estado.Height = 80; estado.Padding = new Padding(8, 6, 8, 0); estado.Text = "Mirando el juego...";
         registro.Dock = DockStyle.Bottom; registro.Height = 170; registro.Multiline = true; registro.ReadOnly = true; registro.ScrollBars = ScrollBars.Vertical; registro.BackColor = Color.White;
         foto.Dock = DockStyle.Fill; foto.SizeMode = PictureBoxSizeMode.Zoom; foto.BackColor = Color.FromArgb(20, 20, 20);
         ArmarVivo();
@@ -254,7 +399,7 @@ class Ventana : Form
     readonly Panel der = new Panel { Dock = DockStyle.Right, Width = 340 }, perillas = new Panel { AutoScroll = true, BorderStyle = BorderStyle.FixedSingle };
     readonly ListBox tarjetas = new ListBox(); readonly TextBox buscar = new TextBox(), pdLocal = new TextBox(), pdVisita = new TextBox(), pdEstadio = new TextBox();
     readonly ComboBox pdHora = new ComboBox(), pdClima = new ComboBox(), pdEstacion = new ComboBox(), pdJuega = new ComboBox(); readonly CheckBox original = new CheckBox(), pausa = new CheckBox(); readonly Label sesionTxt = new Label();
-    readonly ToolTip ayuda = new ToolTip(); readonly System.Windows.Forms.Timer envio = new System.Windows.Forms.Timer { Interval = 120 }; Button guardarVivo, devolverVivo;
+    readonly ToolTip ayuda = new ToolTip(); readonly System.Windows.Forms.Timer envio = new System.Windows.Forms.Timer { Interval = 120 }; Button guardarVivo, devolverVivo, vistaUno, etapasBtn; VistaTexto ultimaVista; VentanaEtapas ultimaEtapas;
     List<Tarjeta> menu = new List<Tarjeta>(); Dictionary<int, float> vivos = new Dictionary<int, float>(), antesVivo; readonly Dictionary<int, float> pendientes = new Dictionary<int, float>();
     readonly object candadoVivo = new object(); volatile bool sesion, originalMio, pausaMia, menuLeido; volatile int tandaVivo; bool armando;
     const string ComoVenga = "(como venga)";
@@ -270,7 +415,9 @@ class Ventana : Form
         campo("Local", 8, 108, pdLocal); campo("Visita", 116, 108, pdVisita); campo("Estadio", 224, 106, pdEstadio); y += 28;
         lista(pdHora, new[] { ComoVenga, "dia", "noche" }); lista(pdClima, new[] { ComoVenga, "sol", "lluvia", "nieve" }); lista(pdEstacion, new[] { ComoVenga, "verano", "invierno" }); lista(pdJuega, new[] { "nadie", "local", "visita" });
         campo("Hora", 8, 162, pdHora); campo("Clima", 170, 160, pdClima); y += 28; campo("Epoca", 8, 162, pdEstacion); campo("Juega", 170, 160, pdJuega); y += 28;
-        var arrancar = chico("Arrancar este partido", 8, 190); var listar = chico("Ver los equipos", 202, 128); y += 34; botones.Add(arrancar); botones.Add(listar);
+        var arrancar = chico("Arrancar partido", 8, 118); var listar = chico("Equipos", 130, 70); etapasBtn = chico("Etapas y estadio", 204, 126); y += 34;
+        ayuda.SetToolTip(etapasBtn, "Frenar la carga por etapas, ver el estadio solo, y prender o apagar sus partes");
+        etapasBtn.Click += (s, e) => { var v = new VentanaEtapas(j); ultimaEtapas = v; v.Show(this); }; botones.Add(arrancar); botones.Add(listar);
         arrancar.Click += (s, e) =>
         {   // lo elegido se lee aca (hilo de la ventana); se revisa y se trabaja en el hilo del trabajo, que es el que sabe contar los errores
             string l = pdLocal.Text.Trim(), v = pdVisita.Text.Trim(), es = pdEstadio.Text.Trim(), h = (string)pdHora.SelectedItem, c = (string)pdClima.SelectedItem, ep = (string)pdEstacion.SelectedItem, jg = (string)pdJuega.SelectedItem;
@@ -288,14 +435,24 @@ class Ventana : Form
         pausa.SetBounds(8, y, W, 22); pausa.Text = "Pausa (dentro de una repeticion)"; der.Controls.Add(pausa); y += 24;
         original.CheckedChanged += (s, e) => { if (armando) return; bool on = original.Checked; EnVivo(() => Original(on), true); };
         pausa.CheckedChanged += (s, e) => { if (armando) return; bool on = pausa.Checked; EnVivo(() => Pausa(on), true); };
-        devolverVivo = chico("Devolver todo", 8, 120); guardarVivo = chico("Guardar lo cambiado como lista", 132, 198); y += 32;
+        devolverVivo = chico("Devolver todo", 8, 120); guardarVivo = chico("Guardar como lista", 132, 198); y += 32;
         devolverVivo.Click += (s, e) => EnVivo(() => CerrarSesion("Cambios en vivo cerrados: todo volvio a como estaba."), true);
         guardarVivo.Click += (s, e) => EnVivo(GuardarVivo, false);
         sesionTxt.SetBounds(8, y, W, 18); sesionTxt.Text = "Sin cambios en vivo."; der.Controls.Add(sesionTxt); y += 24;
+        titulo("Vistas (ventanas aparte: F5 actualiza, Ctrl+F filtra)");
+        for (int i = 0; i < Juego.Vistas.Length; i++)
+        {
+            string cual = Juego.Vistas[i][0], que = Juego.Vistas[i][1]; var b = chico(char.ToUpper(cual[0]) + cual.Substring(1), 8 + i * 65, 62); b.Height = 26; ayuda.SetToolTip(b, que); if (i == 0) vistaUno = b;
+            // el costo por shader prende el medidor dentro de una prueba: de a uno con los cambios en vivo, y nunca con un trabajo en marcha
+            b.Click += (s, e) => { var v = new VistaTexto(que, () => { if (cual != "costo") return j.Vista(cual); if (obra != null && obra.IsAlive) throw new Aviso("Hay un trabajo en marcha: el costo por shader se mide despues."); lock (candadoVivo) return j.Vista(cual, sesion); }, cual != "costo"); ultimaVista = v; v.Show(this); };
+        }
+        y += 30;
+        var rs = chico("Recargar shaders", 8, 158); var rt = chico("Recargar todo", 170, 160); y += 34; botones.Add(rs); botones.Add(rt);
+        rs.Click += (s, e) => Hacer(() => Obra.Decir(j.Recargar(false))); rt.Click += (s, e) => Hacer(() => Obra.Decir(j.Recargar(true)), true);
         titulo("Menu del mod en vivo");
         der.Controls.Add(new Label { Text = "Buscar", Left = 8, Top = y + 4, Width = 52, Height = 18 }); buscar.SetBounds(60, y, 176, 24); der.Controls.Add(buscar); var releer = chico("Releer", 242, 88); releer.Height = 24; y += 28;
         buscar.TextChanged += (s, e) => ListarTarjetas(); releer.Click += (s, e) => { menuLeido = false; Obra.Decir("Releo el menu del mod en la proxima mirada (2 segundos)."); };
-        tarjetas.SetBounds(8, y, W, 148); tarjetas.Anchor = AnchorStyles.Top | AnchorStyles.Left; der.Controls.Add(tarjetas); y += 152;
+        tarjetas.SetBounds(8, y, W, 116); tarjetas.Anchor = AnchorStyles.Top | AnchorStyles.Left; der.Controls.Add(tarjetas); y += 120;
         tarjetas.SelectedIndexChanged += (s, e) => LeerYMostrar();
         perillas.SetBounds(8, y, W, Math.Max(120, ClientSize.Height - y - 10)); perillas.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left; der.Controls.Add(perillas);
         perillas.Controls.Add(new Label { Text = "Con el juego abierto aparecen aca las tarjetas del menu del mod. Elegi una y move sus perillas: el juego cambia al instante.", Left = 6, Top = 6, Width = W - 30, Height = 60 });
@@ -447,6 +604,8 @@ class Ventana : Form
         ui(() => { if (tarjetas.Items.Count > 0) tarjetas.SelectedIndex = 0; }); esperar(900);
         ui(() => { foreach (var tb in perillas.Controls.OfType<TrackBar>().Take(1)) tb.Value = tb.Maximum; foreach (var c in perillas.Controls.OfType<CheckBox>().Take(1)) c.Checked = !c.Checked; foreach (var cb in perillas.Controls.OfType<ComboBox>().Take(1)) cb.SelectedIndex = cb.Items.Count - 1; });
         esperar(900); ui(() => original.Checked = true); esperar(1800); ui(() => guardarVivo.PerformClick()); esperar(900);
+        ui(() => vistaUno.PerformClick()); esperar(1500); ui(() => { if (ultimaVista != null) { Console.WriteLine("VISTA: " + ultimaVista.Contenido.Replace("\r\n", " | ")); ultimaVista.Close(); } });
+        ui(() => etapasBtn.PerformClick()); esperar(1500); ui(() => ultimaEtapas.ApagarPrimera()); esperar(1200); ui(() => Console.WriteLine("ETAPAS: " + ultimaEtapas.Resumen)); ui(() => ultimaEtapas.Close()); esperar(600);
         ui(() => { buscar.Text = "zzzz no hay"; }); esperar(200); ui(Close);
     }
     // cada boton trabaja en otro hilo, de a uno por vez, y siempre termina contando que paso

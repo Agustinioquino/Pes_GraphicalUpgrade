@@ -172,6 +172,32 @@ class Mod   // el panel del mod: http://127.0.0.1:21021
         if (b.Length == 0) return;
         var r = Json("/api/set", b.ToString()); if (Num(r, "bad") != 0) throw new Aviso("El mod no acepto " + (int)Num(r, "bad") + " de los valores pedidos (fila que no existe?).");
     }
+    // Un texto del mod (inventario, pasadas, costo por shader). Los errores que el mod cuenta en el cuerpo (409, 500, 503) salen como aviso
+    public string TextoMod(string ruta, string que, int tope = 8000)
+    {
+        Func<byte[], string> leer = b => { try { return Encoding.GetEncoding(1252).GetString(b); } catch (Exception) { return Encoding.GetEncoding(28591).GetString(b); } };
+        try { return leer(Pedir(ruta, null, tope)); }
+        catch (WebException e)
+        {
+            var r = e.Response as HttpWebResponse; if (r == null) throw;
+            if (r.StatusCode == HttpStatusCode.NotFound) throw new Aviso("El mod instalado en el juego no trae " + que + " (falta una DLL mas nueva).");
+            string cuerpo = ""; try { using (var s = new StreamReader(r.GetResponseStream(), Encoding.GetEncoding(28591))) cuerpo = s.ReadToEnd().Trim(); } catch (Exception) { }
+            throw new Aviso("El mod no pudo dar " + que + (cuerpo == "" ? "" : ": " + cuerpo) + ".");
+        }
+    }
+    public string CarpetaMod() { if (carpetaMod == null) carpetaMod = Convert.ToString(Json("/api/ping")["dir"]); return carpetaMod; }
+    // que esta haciendo el juego (src/estudio_juego.cpp, solo lectura). null = la DLL instalada todavia no lo trae
+    public Dictionary<string, object> JuegoAhora()
+    {
+        try { return Json("/api/juego"); }
+        catch (WebException e) { var r = e.Response as HttpWebResponse; if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; throw; }
+    }
+    // frenar la carga por etapas y partes del estadio (src/estudio_etapas.cpp). null = la DLL instalada no lo trae
+    public Dictionary<string, object> Etapas(string pedido = null)
+    {
+        try { var d = Json("/api/etapas" + (pedido == null ? "" : "?" + pedido), pedido == null ? null : ""); if (pedido != null && Num(d, "ok") == 0) throw new Aviso("El mod no lo hizo: " + Convert.ToString(d["error"]) + "."); return d; }
+        catch (WebException e) { var r = e.Response as HttpWebResponse; if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; throw; }
+    }
     // El menu del mod tal cual lo muestra Insert: tarjetas con su interruptor y sus perillas (fila, componente, rango u opciones).
     // Las perillas que no son filas (valores de tela, "ext") no se traen: esas solo se mueven desde el menu Insert.
     public List<Tarjeta> Menu()
