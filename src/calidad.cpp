@@ -6,8 +6,8 @@
 //
 // CAPAS (de abajo hacia arriba; gana la de mas arriba):
 //   1) PES21FX.ini           los valores del usuario. NADIE de aca los escribe.
-//   2) presets\calidad_*.ini la calidad: Automatica, una fija, o ninguna ("Mis valores").
-//   3) preset del estadio    (presets.cpp), como siempre.
+//   2) preset del estadio    (presets.cpp), como siempre. Guarda todo el menu, por eso va debajo de la calidad.
+//   3) presets\calidad_*.ini la calidad: Automatica, una fija, o ninguna ("Mis valores").
 //   4) los cambios que el usuario hace con el menu ENCIMA de una calidad. Guardar los deja en PES21FX\calidad.ini, no en el ini.
 // "live" se arma siempre desde cero con las capas: sacar o cambiar un preset no deja restos.
 // Un preset tiene [Constants], [Jugando], [Repeticion], [Tarjetas] prender / apagar y [Opciones] (ver ReadPreset en presets.cpp).
@@ -32,7 +32,8 @@ const char* const kNivel[5] = { "", "calidad_1_jugar.ini", "calidad_2_media.ini"
 const char* const kOpc[4] = { "aniso", "mip_bias", "sombra_resolucion", "sombra_cascadas" };
 
 // estado (con g_cfgMutex)
-std::string s_modo = "auto";                   // "auto", "personal" o el archivo de un preset
+std::string s_modo = "auto", s_modoArch = "auto";   // "auto", "personal" o el archivo de un preset; s_modoArch = el guardado (una prueba no lo cambia)
+std::map<std::string, float> s_ropaMia, s_ropaPuesta;   // cloth.ini: lo que tenia el usuario en las claves que toca el preset, y lo que pusimos
 int s_nivel = 0; std::string s_firma; bool s_hecho = false; float s_ms[5] = {};
 std::map<int, float> s_mios;                   // capa 4: clave = fila * 4 + componente
 std::map<int, float> s_puesto;                 // lo que las capas pusieron en live
@@ -55,7 +56,7 @@ bool Prohibida(int k) { const int f = k / 4; return f == 344 || f == 345 || f ==
 bool Probando() { return PanelTesting() || MenuTestActive() || MenuHangActive() || CardTestActive(); }
 
 void LeerEstado() {
-    s_modo = "auto"; s_nivel = 0; s_firma.clear(); s_hecho = false; s_mios.clear(); for (float& m : s_ms) m = 0;
+    s_modo = "auto"; s_nivel = 0; s_firma.clear(); s_hecho = false; s_mios.clear(); s_ropaMia.clear(); for (float& m : s_ms) m = 0;
     std::ifstream f(Archivo(), std::ios::binary); std::string l, sec;
     while (f && std::getline(f, l)) {
         l = Recorte(l); if (l.empty() || l[0] == ';') continue;
@@ -66,16 +67,19 @@ void LeerEstado() {
             if (k == "modo") s_modo = v; else if (k == "nivel") s_nivel = std::clamp(atoi(v.c_str()), 0, 4); else if (k == "pc") s_firma = v;
             else if (k == "medido") s_hecho = atoi(v.c_str()) != 0; else if (k.size() == 3 && k.rfind("ms", 0) == 0 && k[2] >= '1' && k[2] <= '4') s_ms[k[2] - '0'] = (float)atof(v.c_str());
         } else if (sec == "[Constants]") { const int c = ClaveDe(k); if (c >= 0 && !Prohibida(c)) s_mios[c] = (float)atof(v.c_str()); }
+        else if (sec == "[Ropa]") s_ropaMia[k] = (float)atof(v.c_str());
     }
+    s_modoArch = s_modo;
 }
 bool EscribirEstado() {
     const std::wstring tmp = Archivo() + L".tmp";
     { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) return false;
       f << "; PES21 FX - calidad elegida y lo que se midio en esta PC (lo escribe el menu Insert, pestana Calidad y presets). Borrar este archivo = volver a detectar\r\n[Calidad]\r\n";
-      f << "; auto, personal (los valores de PES21FX.ini) o el nombre de un archivo de PES21FX\\presets\r\nmodo = " << s_modo << "\r\nnivel = " << s_nivel << "\r\nmedido = " << (s_hecho ? 1 : 0) << "\r\npc = " << s_firma << "\r\n";
+      f << "; auto, personal (los valores de PES21FX.ini) o el nombre de un archivo de PES21FX\\presets\r\nmodo = " << s_modoArch << "\r\nnivel = " << s_nivel << "\r\nmedido = " << (s_hecho ? 1 : 0) << "\r\npc = " << s_firma << "\r\n";
       for (int i = 1; i <= 4; i++) if (s_ms[i] > 0) { char b[32]; snprintf(b, sizeof b, "ms%d = %.1f\r\n", i, s_ms[i]); f << b; }
       f << "\r\n; tus cambios encima de cualquier calidad\r\n[Constants]\r\n";
       for (auto& m : s_mios) { char b[48]; snprintf(b, sizeof b, "%s = %g\r\n", Clave(m.first).c_str(), m.second); f << b; }
+      if (!s_ropaMia.empty()) { f << "\r\n; lo que tenia cloth.ini antes del preset (vuelve solo al sacarlo)\r\n[Ropa]\r\n"; for (auto& m : s_ropaMia) { char b[96]; snprintf(b, sizeof b, "%s = %g\r\n", m.first.c_str(), m.second); f << b; } }
       if (!f) return false; }
     return MoveFileExW(tmp.c_str(), Archivo().c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
@@ -106,6 +110,18 @@ void Recoger() {
     if (s_calFile.empty()) return;
     for (auto& a : s_puesto) { const float v = g_cfg.live[a.first / 4][a.first % 4]; if (fabsf(v - a.second) > 1e-6f && std::isfinite(v)) { s_mios[a.first] = v; a.second = v; } }
 }
+// cloth.ini: el preset pone sus claves y al sacarlo vuelve lo que habia. Lo que el usuario mueva en la pagina Ropa queda suyo
+void Ropa(const std::map<std::string, float>& w) {
+    if (!g_cfg.clothFound) return;
+    bool toca = false, mia = false; auto pon = [&](const std::string& k, float v) { float& x = g_cfg.clothVals[k]; if (fabsf(x - v) > 1e-5f) { x = v; toca = true; } };
+    for (auto& p : s_ropaPuesta) { auto it = g_cfg.clothVals.find(p.first); if (it != g_cfg.clothVals.end() && fabsf(it->second - p.second) > 1e-5f && s_ropaMia.count(p.first)) { s_ropaMia[p.first] = it->second; p.second = it->second; mia = true; } }
+    for (auto it = s_ropaMia.begin(); it != s_ropaMia.end();) if (!w.count(it->first)) { pon(it->first, it->second); s_ropaPuesta.erase(it->first); it = s_ropaMia.erase(it); mia = true; } else ++it;
+    for (auto& a : w) { auto it = g_cfg.clothVals.find(a.first); if (it == g_cfg.clothVals.end()) continue;   // solo claves que ya estan en el archivo
+        if (!s_ropaMia.count(a.first)) { s_ropaMia[a.first] = it->second; mia = true; }
+        pon(a.first, a.second); s_ropaPuesta[a.first] = a.second; }
+    if (toca) { g_cfg.clothDirty = true; g_cfg.clothChangeT = Now(); }
+    if (mia) EscribirEstado();
+}
 void Poner(bool recoger) {
     if (recoger) Recoger();
     Cargar(ArchivoActivo());
@@ -113,12 +129,13 @@ void Poner(bool recoger) {
     if (s_cal.soloPausa && (!s_pausa || s_corte)) {   // "Maximo sin LOD": fuera de la repeticion en pausa manda el nivel de siempre
         cal = &sus; if (s_nivel > 0) ReadPreset(PresetRuta(kNivel[s_nivel]), sus); }
     std::map<int, float> w;
-    Sumar(w, *cal); Sumar(w, g_cfg.presetActive);
+    Sumar(w, g_cfg.presetActive); Sumar(w, *cal);   // el del estadio guarda TODO el menu: la calidad va encima o no haria nada
     if (!s_calFile.empty() && !(cal == &s_cal && s_cal.soloPausa)) for (auto& m : s_mios) w[m.first] = m.second;   // sin LOD se compara el preset puro
     for (auto& a : s_puesto) if (!w.count(a.first)) g_cfg.live[a.first / 4][a.first % 4] = g_cfg.base[a.first / 4][a.first % 4];
     for (auto& a : w) g_cfg.live[a.first / 4][a.first % 4] = a.second;
     s_puesto.swap(w);
-    float o[4]; for (int i = 0; i < 4; i++) { o[i] = s_opcIni[i]; if (cal->opc[i] > -900.0f) o[i] = cal->opc[i]; if (g_cfg.presetActive.opc[i] > -900.0f) o[i] = g_cfg.presetActive.opc[i]; }
+    { std::map<std::string, float> r = g_cfg.presetActive.ropa; for (auto& a : cal->ropa) r[a.first] = a.second; Ropa(r); }
+    float o[4]; for (int i = 0; i < 4; i++) { o[i] = s_opcIni[i]; if (g_cfg.presetActive.opc[i] > -900.0f) o[i] = g_cfg.presetActive.opc[i]; if (cal->opc[i] > -900.0f) o[i] = cal->opc[i]; }
     g_cfg.aniso = std::clamp((int)o[0], 1, 16); g_cfg.mipBias = std::clamp(o[1], -2.0f, 2.0f); g_cfg.motorShadowRes = std::clamp((int)o[2], 0, 8192); g_cfg.motorCascadeScale = std::clamp(o[3], 0.0f, 4.0f);
 }
 
@@ -165,7 +182,7 @@ void Medir(double dt) {
     std::nth_element(s_med.ms.begin(), s_med.ms.begin() + s_med.ms.size() / 2, s_med.ms.end());
     const float med = s_med.ms[s_med.ms.size() / 2]; const int n = s_nivel; s_ms[n] = med; const bool bien = med <= kObjetivoMs * 1.1;
     Log("calidad: nivel %d medido jugando: %.1f ms (%.0f FPS) en %d cuadros", n, med, 1000.0 / med, (int)s_med.ms.size());
-    if (s_med.subiendo) { if (bien) Terminar("el nivel de arriba tambien llega a 60"); else { s_ms[n - 1] = s_ms[n - 1]; Nivel(n - 1, 3.0); Terminar("el de arriba no llega a 60"); } return; }
+    if (s_med.subiendo) { if (bien) Terminar("el nivel de arriba tambien llega a 60"); else { Nivel(n - 1, 3.0); Terminar("el de arriba no llega a 60"); } return; }
     if (s_med.bajo && s_ms[n + 1] > 0 && med > s_ms[n + 1] * 0.92f) { Nivel(n + 1, 3.0); Terminar("bajar no ayudaba: frena otra cosa (procesador o limite de cuadros)"); return; }
     if (!bien) { if (n > 1) { s_med.bajo = true; Nivel(n - 1, 3.0); } else Terminar("es el mas liviano y no llega a 60"); return; }
     const int tope = s_vramMB >= 11000.0f ? 4 : 3;
@@ -222,7 +239,7 @@ void CalidadAlGuardarUnlocked() { Recoger(); if (!EscribirEstado()) Log("calidad
 static bool ElegirUnlocked(const std::string& modo, bool guardar) {
     if (modo != "auto" && modo != "personal") {
         if (modo.rfind("calidad_", 0) != 0 || modo.find_first_of("\\/:") != std::string::npos || GetFileAttributesW(PresetRuta(modo).c_str()) == INVALID_FILE_ATTRIBUTES) return false; }
-    Recoger(); s_modo = modo; s_corte = false; s_calFile = "?"; Poner(false);
+    Recoger(); s_modo = modo; if (guardar) s_modoArch = modo; s_corte = false; s_calFile = "?"; Poner(false);
     Log("calidad: modo %s%s (%d valores puestos)", modo.c_str(), guardar ? "" : " (prueba, no se guarda)", (int)s_puesto.size());
     if (guardar) EscribirEstado();
     return true;
@@ -241,10 +258,11 @@ void CalidadTick() {
     {   static UINT w = 0, h = 0, vw = 0, vh = 0; static int q = 0;   // la resolucion tiene que quedarse quieta 2 segundos
         if (g_bbW != vw || g_bbH != vh) { vw = g_bbW; vh = g_bbH; q = 0; } else q++;
         if (g_dev.dev && vw > 640 && q == 120 && (vw != w || vh != h)) { w = vw; h = vh; Detectar(w, h); } }
-    // escena: 0 menus, 1 partido en vivo, 2 repeticion. Con el reloj del partido detenido fuera de la repeticion (pausa, pelota parada, cinematica) sigue la que habia
+    // escena: 0 menus, 1 partido en vivo, 2 repeticion o cinematica. Con el reloj detenido y la camara del partido (pausa, pelota parada) sigue la que habia
     static int tick = -1; const int tk = g_simTick.load(std::memory_order_relaxed), cam = CamPluginTipo(); const bool mueve = tk >= 0 && tk != tick; tick = tk;
     const bool rep = ReplayNow() || ReplayViewerCalled() || cam == 3; int esc = s_esc;
-    if (rep) esc = 2; else if (tk < 0) esc = 0; else if (mueve && (cam == 1 || cam == 2)) esc = 1;
+    static int otra = 0; otra = tk >= 0 && !mueve && cam == 0 ? otra + 1 : 0;
+    if (rep) esc = 2; else if (tk < 0) esc = 0; else if (mueve && (cam == 1 || cam == 2)) esc = 1; else if (otra >= 3) esc = 2;   // cinematica: planos de cerca con el reloj parado
     static double pos = 0; static int quieto = 0; double p = 0; if (rep && ReplayCursor(&p)) { quieto = fabs(p - pos) < 0.001 ? quieto + 1 : 0; pos = p; } else quieto = 0;
     const bool pausa = quieto > 8;
     {   std::lock_guard<std::mutex> lk(g_cfgMutex);

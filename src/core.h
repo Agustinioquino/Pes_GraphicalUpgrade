@@ -205,8 +205,9 @@ struct Rule { uint64_t hash = 0; uint64_t vsCond = 0; std::vector<RuleAction> ac
 struct PresetValue { int idx, comp; float value; };
 // (01/01 tc7k1c) un preset puede cambiar cualquier opcion del mod: [Constants] siempre, [Jugando] solo con el partido en vivo, [Repeticion] solo en la
 // repeticion, [Tarjetas] prender / apagar = Menu... (tarjetas enteras del menu) y [Opciones] aniso / mip_bias / sombra_resolucion / sombra_cascadas
+// y [Ropa] lod.max_simulated / lod.sim_distance / sim.substep_hz (cloth-mod\cloth.ini; al sacar el preset vuelve lo que habia)
 struct PresetFile { std::string file, name, author; int stadium = -1, timeofday = -1; std::vector<PresetValue> values, jugar, repeticion;
-    std::vector<std::pair<std::string, bool>> tarjetas; float opc[4] = { -999.0f, -999.0f, -999.0f, -999.0f }; bool soloPausa = false; };
+    std::vector<std::pair<std::string, bool>> tarjetas; std::map<std::string, float> ropa; float opc[4] = { -999.0f, -999.0f, -999.0f, -999.0f }; bool soloPausa = false; };
 struct MatchInfo { bool known = false; int stadium = -1, timeofday = -1, weather = -1, season = -1, tournament = -1;
     // (26/12 tc7k1c) carpeta del stadium-server de Sider, en minusculas ("classic\estadio monumental"). Vacia = estadio propio del juego. Con
     // stadium-server el id es solo la ranura: decenas de estadios distintos salen con el mismo numero
@@ -353,7 +354,7 @@ void MatchWind(const MatchInfo& m, unsigned long long seed);   // (02/11) viento
 void PollMatch();                               // cada ~1 s: match.ini -> preset del estadio
 bool SavePresetForMatch(const std::string& name, const std::string& author, bool onlyThisTime, std::string& outFile);
 bool DeletePresetFile(const std::string& file);
-// (01/01 tc7k1c) calidad.cpp: capas ini -> calidad -> estadio -> cambios de Agustin encima, y deteccion de la PC. "Unlocked" = con g_cfgMutex tomado
+// (01/01 tc7k1c) calidad.cpp: capas ini -> estadio -> calidad -> cambios del usuario encima, y deteccion de la PC. "Unlocked" = con g_cfgMutex tomado
 void CapasPonerUnlocked(); void CapasTrasLeer(); bool PresetCubre(int idx, int comp); void CalidadAlGuardarUnlocked(); void CalidadTick();
 bool CalidadElegir(const std::string& modo, bool guardar); void CalidadFinPrueba(); std::string CalidadJson(); void CalidadDraw();
 std::wstring PresetRuta(const std::string& file);

@@ -87,6 +87,8 @@ bool ReadPreset(const std::wstring& path, PresetFile& out) {
             for (size_t i = 0; i <= v.size();) { size_t e = v.find(',', i); if (e == std::string::npos) e = v.size();
                 std::string id = PLower(PTrim(v.substr(i, e - i))); if (id.rfind("menu", 0) == 0) id = id.substr(4);
                 if (!id.empty()) out.tarjetas.push_back({ id, k == "prender" }); i = e + 1; }
+        } else if (sec == "ropa") {
+            if (k == "lod.max_simulated" || k == "lod.sim_distance" || k == "sim.substep_hz") out.ropa[k] = (float)atof(v.c_str());
         } else if (sec == "opciones") {
             static const char* kO[4] = { "aniso", "mip_bias", "sombra_resolucion", "sombra_cascadas" };
             for (int i = 0; i < 4; i++) if (k == kO[i]) out.opc[i] = (float)atof(v.c_str());
