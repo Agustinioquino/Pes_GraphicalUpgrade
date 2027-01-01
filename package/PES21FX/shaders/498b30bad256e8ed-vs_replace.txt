@@ -419,7 +419,8 @@ void main(
   out float4 o6 : TEXCOORD5,
   out float4 o7 : TEXCOORD6,   // (04/11) zw = raiz de la hoja en pantalla (NDC), para el color del suelo de x291 / y330
   out float4 o8 : TEXCOORD7,   // PES21 pasto v3: x seco (0..1), y pelado, z valor al azar por hoja (27/10 h), w = 1 + banda del atlas (0 = sin v3)
-  out float2 o9 : TEXCOORD8)   // (26/12 u0pb22) z57: franja contra la vecina (PESMowSun: x luz, y tono propio); el PS la aplica con la sombra
+  out float3 o9 : TEXCOORD8)   // (01/01) z: PESFarS (fila 917)
+    // (26/12 u0pb22) z57: franja contra la vecina (PESMowSun: x luz, y tono propio); el PS la aplica con la sombra
 {
   float4 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11;
   // === PES21 pasto extendido: parcela emitida por el mod (cb5[8].y = 1234.5): x vertices por tarjeta de la malla propia
@@ -437,7 +438,7 @@ void main(
   float2 pesBRoot = float2(0.0, 0.0);   // (11/11 f) raiz de la hoja 3D en la celda (para las matas, como pesCardRoot)
   float pesDefK = 0.0, pesFlatK = 0.0, pesDefT = 0.0, pesFlip = 0.0;   // (12/11) hoja 3D aplastada: 0..1 doblandose, 0..1 acostada, alto en la hoja (0 raiz .. 1 punta)
   float pesBIrr = 0.0;                  // (11/11 m) 1 = hoja 3D despareja de abajo (acostada / doblada / rota): algo mas oscura (oclusion)
-  float3 pesExtW = 0; float2 pesExtRoot = 0; float pesExtScale = 1; float2 pesExtOrg = 0; float pesPx = 0.0;
+  float3 pesExtW = 0; float2 pesExtRoot = 0; float pesExtScale = 1; float2 pesExtOrg = 0; float pesPx = 0.0, pesFarS = 0.0;
   float2 pesCardRoot = 0;   // (11/11 f) raiz de la tarjeta del mod (igual en todos sus vertices)
   // (26/10 d) indice de la tarjeta (hoja) y giro de la celda: fase del viento y banda del atlas POR HOJA (antes por vertice: 70-80% de las
   // hojas se retorcian en vez de mecerse); alto efectivo de la hoja (x59 lejos, alto cercano cb5[10].y cerca); fundido por ventana
@@ -1145,7 +1146,7 @@ void main(
       float4 P403f = IniParams.Load(int2(403, 0)), P410f = IniParams.Load(int2(410, 0));
       float kF = saturate(P403f.y);
       if (kF > 0.001 && P410f.z > 0.5 && IniParams.Load(int2(412, 0)).z < 0.5 && !(pesIsExt && cb5[13].w > 0.5)) {   // cb5[13].w = 1: editor (ahi las hojas 3D van alrededor del jugador)
-        float thrF = P410f.w >= 100.0 ? clamp(P410f.w, 100.0, 6000.0) : 1200.0;   // (11/11 n) desde 100 px/m, como la DLL
+        float thrF = P410f.w >= 100.0 ? clamp(P410f.w, 100.0, 6000.0) : 1200.0; { float4 P9 = IniParams.Load(int2(917, 0)); if (P9.z > 1.0) thrF = P9.z; }   // (11/11 n) desde 100 px/m, como la DLL
         float pF = pesPx;
         if (!pesIsExt) {   // pasto del juego: px/m en su raiz, como el CS (mitad del alto de pantalla en z63)
           float4 Pr = float4(pesRoot.x, 0.0, pesRoot.y, 1.0);
@@ -1174,6 +1175,13 @@ void main(
     pesCutS = pesNatV ? (pesBlade ? PES_NAT_CUT : pesHz) : 1.0;   // (11/11 k)
     if (pesNatV && !pesBlade) pesWmul *= pow(min(pesHz, 1.0), -0.4);   // (11/11 l) tarjetas del natural mas bajas: algo mas anchas (cubren el suelo)
     pesLean += pesClumpLean;     // (27/10 m) tanda 10: la hoja se abre hacia afuera de la mata y cada una con su curva
+    // (01/01 u0pb22) fila 917: cerca del limite la hoja SE HUNDE (70 a 100 %), cada una un poco antes o despues (azar fijo en la cancha), sin borde
+    if (pesIsExt && cb5[13].w < 0.5) {
+      pesFarS = PESFarS(pesPx, length(float3(pesCardRoot.x, 0.0, pesCardRoot.y) - cb2[20].xyz));
+      float kSk = smoothstep(0.7, 1.0, pesFarS * (1.0 + 0.12 * frac(pesHv * 5.71 + 0.19)));
+      [branch] if (kSk > 0.97) { o0 = float4(0.0, 0.0, -2.0, 1.0); o1 = 0; o2 = 0; o3 = 0; o4 = 0; o5 = 0; o6 = 0; o7 = 0; o8 = 0; o9 = 0; return; }
+      pesH *= 1.0 - kSk;
+    }
     v0.y *= pesH;
     pesExtW.y = v0.y;   // las parcelas extra toman la misma altura
     // (26/10 f) z292: el desgaste ralea las hojas del mod: se apagan tarjetas enteras al azar segun lo pelado y el desgaste en vivo en el
@@ -1740,7 +1748,7 @@ void main(
     if (Q5.x > 0.5) { r2.xyz = PESMowGrain(pesPm, r2.xyz, Q5.x, Q5.y, 0.55 * clamp(Q5.z, 0.2, 3.0)); pesGrain = r2.xyz; }
     r2.xyz = PESTrampleGrain(r2.xyz, pesRoot, pesLiveW); pesGrain = r2.xyz;   // (12/11 20:30) w443 franjas que se borran donde se juega (como la base)
   }
-  o9 = IniParams.Load(int2(57, 0)).z > 0.001 ? PESMowSun(pesGrain, normalize(cb2[20].xyz - r6.xyz), PESSunSky()) : float2(0.0, 0.0);
+  o9 = float3(PESMowK(pesFarS) > 0.001 ? PESMowSun(pesGrain, normalize(cb2[20].xyz - r6.xyz), PESSunSky()) : float2(0.0, 0.0), pesFarS);
   r5.xyz = r2.xyz * float3(0, 0, 1);
   r5.xyz = r2.zxy * float3(0, 1, 0) - r5.xyz;
   r11.xyz = r2.zxy * r5.xyz;

@@ -15,7 +15,7 @@ cbuffer PESGrassCull : register(b0) {
   float4 gP2;       // x celdas a lo ancho | y margen del fundido (fraccion) | z semi largo de la grilla (m) | w semi ancho (m)
   float4 gP3;       // x ancho de la hoja (m) | y ancho minimo (px) | z C base | w indices por tarjeta
   float4 gP4;       // x tarjetas de la malla | y subniveles | z alto de la hoja (m) | w tope de capas de hojas por pixel
-  float4 gPad[10];   // [0]: x piso de capas por pixel de suelo (nivel 0) | y, z rampa en px/m | w alto cerca / alto
+  float4 gPad[11];   // [0]: x piso de capas por pixel de suelo (nivel 0) | y, z rampa en px/m | w alto cerca / alto
                     // [1]: x margen del fundido en pHi | y, z, w indices por tarjeta de los niveles 0 / 1 / 2
                     // [2]: (nivel 0) x ancho de la hoja en camaras de juego (m) | y ancho con la camara al ras (m) | z, w rampa en px/m
                     // [4]: x 1 = editor | (11/11 m) y relleno del atlas bajo las hojas 3D (y403; la DLL lo manda solo con las hojas 3D prendidas)
@@ -27,7 +27,9 @@ cbuffer PESGrassCull : register(b0) {
                     // [8]: x px/m desde donde el nivel 0 dibuja lo que le tocaba al pasto del juego (0 = no) | y parte de las tarjetas ahi (z887, 1 = todas)
                     //      (24/12) z borde real de las hojas 3D (px/m; 0 = sin dato, 1 = entran todas) | w capas de cerca (w887, 0 = sin este tope)
                     // [9]: (24/12) x ancho de la entrada gradual de las hojas 3D (franjas de 1/4 de octava de px/m; 0 = corte en una franja, como antes)
-                    //      | y descarte ajustado: alto maximo de una hoja (m; 0 = solo el margen de antes)
+                    //      | y descarte ajustado: alto maximo de una hoja (m; 0 = solo el margen de antes) | (01/01) w limite en px/m: por debajo no hay hojas (0 = no)
+                    // [10]: (01/01, fila 917) x 1 = todo al maximo sin niveles: las hojas 3D van en 16 + 16 dibujos de 1024 trozos | y parte de las tarjetas
+                    //      que queda debajo de las hojas 3D (0 = todas) | z alcance de las hojas 3D en metros (0 = no)
 }
 RWStructuredBuffer<float4> Inst : register(u0);
 RWByteAddressBuffer Count : register(u1);   // 18 contadores (uint), uno por ranura; [18] = 1 si esta emision se quedo con el cuadro; [20] trozos de hojas 3D (11/11 n), [21] celdas, [22] hojas pedidas;
@@ -167,6 +169,15 @@ void main(uint3 id : SV_DispatchThreadID)
         }
       }
       if (active) { Claim.Store(120, asuint(edgeE)); Claim.Store(124, asuint(gPad[5].x > 1.0 ? gPad[5].x : 1200.0)); }
+    } else if (gPad[10].x > 0.5 && s < 3 * nb + 35) {   // (01/01) los mismos trozos de las ranuras 18 / 19 en dibujos chicos
+      uint j = s - (3 * nb + 3), part = (j % 16u) * 1024u, o2 = (s - 1u) * 20;
+      uint nT = active ? min(Count.Load(j < 16u ? 80 : 96), (uint)(gP1.y + 0.5)) : 0u;
+      uint ipcP = (uint)((j < 16u ? gPad[5].w : gPad[6].z) + 0.5); if (ipcP == 0u) ipcP = j < 16u ? 36u : 48u;
+      Args.Store(o2, 512u * ipcP);
+      Args.Store(o2 + 4, nT > part ? min(nT - part, 1024u) : 0u);
+      Args.Store(o2 + 8, 0u);
+      Args.Store(o2 + 12, 0u);
+      Args.Store(o2 + 16, 0u);
     }
     return;
   }
@@ -205,6 +216,7 @@ void main(uint3 id : SV_DispatchThreadID)
       float rExtB = min(pB / thr, 1.0);
       kExtB = 0.35 * rExtB * sqrt(rExtB) * (1.0 - smoothstep(dEndB * 0.8, dEndB, wB));
     }
+    if (gPad[10].z > 0.5) { float kZ = 1.0 - smoothstep(gPad[10].z * 0.7, gPad[10].z, length(float3(xB, 0.0, zB) - cb2[20].xyz) - radB); kB *= kZ; kExtB *= kZ; }   // (01/01) fila 917
     if (kB < 0.01 && kExtB < 0.002) return;
     float pxB = (abs(cb2[4].x) + abs(cb2[4].z)) * radB, pyB = (abs(cb2[5].y) + abs(cb2[5].z)) * radB;
     if (ccB.x < -wB - pxB || ccB.x > wB + pxB || ccB.y < -wB - pyB || ccB.y > wB + pyB) return;
@@ -305,6 +317,7 @@ void main(uint3 id : SV_DispatchThreadID)
   float C = clamp(gP3.z * sqrt(pc / 35.0), 0.05, 2.0);
   float cards = C * (cell * pc) * (cell * pc) / wpx;
   float kH = 1.0, kD = 1.0;
+  if (gPad[9].w > 1.0 && gPad[4].x < 0.5) { float sP = gPad[9].w / max(p, 0.01); if (sP >= 1.0) return; kD = 1.0 - 0.5 * smoothstep(0.7, 1.0, sP); }   // (01/01) fila 917: hasta donde la hoja mide ~1.5 px
   // con la camara baja la celda no se ve de frente: ocupa una banda de (celda * p) x (celda * p * sen(elevacion) + alto de la hoja);
   // tope de capas de hojas por pixel sobre esa banda (si no, en las repeticiones cercanas el solapamiento llegaba a 14-46x)
   {
@@ -315,7 +328,7 @@ void main(uint3 id : SV_DispatchThreadID)
     float Dm = gPad[3].w;
     // (08/11 i) gPad[4].x = 1 (editor): el alcance se mide desde el jugador (origen), no desde la camara
     float dR = gPad[4].x > 0.5 ? length(float2(x, z)) : dist;
-    if (Dm > 1.0) { if (dR > Dm + rad) return; kD = 1.0 - smoothstep(Dm * 0.7, Dm, dR); }
+    if (Dm > 1.0) { if (dR > Dm + rad) return; kD *= 1.0 - smoothstep(Dm * 0.7, Dm, dR); }
     float sinE = clamp(abs(eye.y) / dist, 0.03, 1.0);
     // (26/10 d) alto de la hoja cerca de la camara (el VS funde de x59 al alto cercano entre 110 y 250 px/m, igual que aca)
     float hP0 = gPad[2].z > 1.0 ? gPad[2].z : 110.0, hP1 = gPad[2].w > hP0 ? gPad[2].w : 250.0;   // (26/10 e) misma rampa que el VS
@@ -354,6 +367,10 @@ void main(uint3 id : SV_DispatchThreadID)
     // (23/12 noche) lo que le tocaba al pasto del juego y ahora dibuja el mod: debajo de las hojas 3D, con menos tarjetas (z887)
     if (lvl == 0 && gPad[8].x > 1.0) cards *= lerp(1.0, saturate(gPad[8].y), smoothstep(gPad[8].x * 0.88, gPad[8].x * 1.12, pc));
   }
+  // (01/01, Agustin: "y usar lods") debajo de las hojas 3D las tarjetas iban ENTERAS (las dos cosas a la vez): queda una parte de relleno, solo
+  // donde las hojas 3D ya estan completas
+  if (lvl == 0 && gPad[10].y > 0.01 && gPad[5].x > 1.0 && gPad[8].z > 0.5)
+    cards *= lerp(1.0, saturate(gPad[10].y), smoothstep(gPad[5].x * 1.5, gPad[5].x * 3.0, pc) * smoothstep(-0.25, 1.25, 4.0 * log2(pc / gPad[8].z)));
   cards = clamp(cards * kf * kH * kD, 0.0, (float)cardsMax);
   if (cards < 0.5) return;
   // (26/10 d) fundido por ventana en el VS (las ultimas 20% de las tarjetas bajan de altura de forma escalonada): la cuenta

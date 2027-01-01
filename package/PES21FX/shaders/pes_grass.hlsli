@@ -291,9 +291,23 @@ float2 PESMowSun(float3 g, float3 V, float3 S) {
   float f1 = PESMowFace(float3(-d.x * c, s, -d.y * c), V, S), f2 = PESMowFace(float3(d.x * c, s, d.y * c), V, S);
   return float2((f1 - f2) / (f1 + f2 + 0.5), dot(d, float2(0.8, 0.6))) * saturate(s / 0.15);   // 0.5 = las hojas que no siguen el peinado
 }
-// m = PESMowSun, sunV = 1 al sol, 0 en la sombra (ahi queda solo el tono propio). Multiplica el albedo
-float3 PESMowTone(float2 m, float sunV) {
-  float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0);
+// (01/01 u0pb22, Agustin: "no me gusta el efecto de pasto mojado o como se ve el pasto 3d ... en sombra y como se ve el corte") CANCHA PINTADA
+// (fila 917). La DLL publica en w917 el limite en px/m y en y917 el limite en metros (0 = sin ese limite; 0 / 0 = como antes). s = 0 cerca, 1 =
+// ahi ya no hay hojas y la base dibuja todo. La MISMA s para hojas (o9.z del VS) y base: franjas, brillo seco y mezcla de color entran juntos
+float PESFarS(float pxm, float dist) {
+  float4 P = IniParams.Load(int2(917, 0));
+  return max(P.w > 1.0 ? P.w / max(pxm, 0.01) : 0.0, P.y > 0.5 ? dist / P.y : 0.0);
+}
+// fuerza de las franjas del corte: la de z57; si esta en 0, entra sola hacia la cancha pintada
+float PESMowK(float s) { float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0); return k > 0.001 ? k : 0.6 * smoothstep(0.35, 1.0, s); }
+// cesped seco de lejos: mate. Con lluvia o suelo mojado no toca nada
+void PESDryFar(inout float spec, inout float rough, float s) {
+  float a = IniParams.Load(int2(114, 0)).x, k = smoothstep(0.15, 0.6, s) * (1.0 - saturate(PESGround().x)) * (abs(a - 1.0) < 0.5 ? 0.0 : 1.0);
+  if (k < 0.001) return;
+  spec = lerp(spec, min(spec, 0.10), k); rough = lerp(rough, max(rough, 0.70), k);
+}
+// m = PESMowSun, sunV = 1 al sol, 0 en la sombra (ahi queda solo el tono propio), k = PESMowK. Multiplica el albedo
+float3 PESMowTone(float2 m, float sunV, float k) {
   if (k < 0.001) return float3(1.0, 1.0, 1.0);
   float c = m.x * sunV * (IniParams.Load(int2(114, 0)).w > 0.5 ? saturate(IniParams.Load(int2(414, 0)).w * 1.2) : 0.0);
   float l = c + 0.20 * m.y * (1.0 - saturate(abs(c) / 0.20));   // cuando el sol no separa las franjas las separa su tono
@@ -458,6 +472,20 @@ void PESNatCanopy(inout float3 c, inout float spec, inout float rough, float3 V,
   float dewK = (1.0 + 0.8 * g.x) * (1.0 - 0.85 * g.y) * (abs(P114.z - 1.0) < 0.5 ? 1.4 : 1.0);
   float dew = 0.12 * dewK * clamp(IniParams.Load(int2(329, 0)).x, 0.0, 2.0) * kY;
   spec = saturate(spec + 0.45 * dew); rough = lerp(rough, 0.12, saturate(dew));
+}
+// manojos pintados: la misma cuenta que los de las hojas (498b30, w886), de ~9 px, fijos a la cancha (sin ruido por pixel ni por cuadro)
+float PESPaintClump(float2 w, float pxm) {
+  float4 P = IniParams.Load(int2(886, 0)); float a = clamp(P.x, 0.0, 1.5) * clamp(P.w, 0.0, 2.0) * smoothstep(12.0, 28.0, pxm);
+  if (a < 0.001) return 1.0;
+  float lM = log2(clamp(4.5 / max(pxm, 4.0), 0.03, 1.2) / 0.03), l0 = floor(lM), fM = smoothstep(0.0, 1.0, lM - l0), mT = 0.0;
+  float2 sM = PESSunSky().xz; sM /= max(length(sM), 1e-3);
+  [unroll] for (int i = 0; i < 2; i++) {
+    float2 q = w / (0.03 * exp2(l0 + (float)i)) + 17.3 * (l0 + (float)i);
+    float hA = PESGnoise(q), hB = PESGnoise(q + sM * 0.8);
+    mT += (i == 0 ? 1.0 - fM : fM) * (0.7 * (hA - 0.5) + 1.3 * (hA - hB));
+  }
+  mT = clamp(mT * 1.3, -1.0, 1.0);
+  return max(1.0 + a * (mT * (mT > 0.0 ? 0.45 : 0.27) - 0.015), 0.5);
 }
 // (25/10) cesped lejano en la base de la cancha: donde una hoja ya no mide en pantalla (mas alla del nivel medio del pasto
 // 3D), la base toma el aspecto del cesped visto de lejos en vez de una textura plana: matas claras / oscuras de 8 y 22 cm
