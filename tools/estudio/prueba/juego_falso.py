@@ -39,6 +39,7 @@ class J:
     bypass, shader_off, alternados, byp_prueba = 0, "", 0, False
     # ---- lo del 01/01: galeria de repeticiones y cambio de flujo (el juego lee el json de la pantalla al llegar a ella)
     gal, gal_t, galeria_vacia, desvios = 0, 0.0, 0, 0   # gal: 0 lista, 1 cartel, 2 cargando, 3 repeticion abierta
+    mancha = 0   # un cambio chico en un rincon de la imagen (para las tomas fijas)
     gal_carga, gal_cambia = 1.5, 0       # cuanto tarda en cargar la repeticion elegida; si al abrirse el juego le cambia el nombre a la pantalla
     ped_t, ped_txt, ped_serie = 0.0, "", ""   # Estudio.lua relee el pedido UNA vez por segundo, y anota cuando cambia la serie
 
@@ -191,6 +192,7 @@ def foto():
         d.ellipse([320 - 25 * cerca, 160, 320 - 10 * cerca, 172], fill=(20, 20, 20)); d.ellipse([320 + 10 * cerca, 160, 320 + 25 * cerca, 172], fill=(20, 20, 20))
     if J.live[622][0] > 0.5 and -0.05 < time.time() - J.t_cambio < 0.35:               # fila 622: "estela" un rato despues de mover la camara o el tiempo
         d.rectangle([250, 60, 390, 120], fill=(200, 200, 200))
+    if J.mancha: d.rectangle([40, 40, 56, 56], fill=(150, 110, 60))
     for _ in range(300):
         x, y = r.randrange(640), r.randrange(360); p = im.getpixel((x, y)); im.putpixel((x, y), tuple(max(0, min(255, v + r.choice((-3, 3)))) for v in p))
     b = io.BytesIO(); im.save(b, "JPEG", quality=92); return b.getvalue()

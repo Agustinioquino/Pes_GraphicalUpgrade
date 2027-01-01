@@ -356,6 +356,32 @@ def main():
         falso(nodo="Match/MatchReplay", reiniciar=1, seq=0); c, o = cmd("estado"); falso(nodo="Intro/MenuTitle", reiniciar=1)
         ver(c == 0 and "el juego no informa la pantalla aca" in o and "cargando" not in o, "dentro de la repeticion, si el juego no informa la pantalla, lo dice (y no dice cargando)", o)
 
+        # ---- (01/01) tomas fijas: la misma vista, el mismo momento, y decir si la imagen cambio
+        td = os.path.join(d, "tomas", "t1")
+        falso(nodo="Match/MatchReplay", reiniciar=1, mancha=0); time.sleep(0.5)
+        c, o = cmd("toma", "guardar", "t1", "cara", "0", "0", "0.16", "0"); f = falso()
+        ficha = open(os.path.join(td, "toma.txt")).read() if os.path.exists(os.path.join(td, "toma.txt")) else ""
+        ver(c == 0 and os.path.exists(os.path.join(td, "base.jpg")) and "momento = 300" in ficha and "camara = cara 0 0 0.16 0" in ficha and f["iguales"] and not f["prueba"] and not f["pausa"] and abs(f["pos"] - 300) < 0.05,
+            "toma fija: guarda la foto, el momento y la camara, y deja todo como estaba", o + ficha + str(f))
+        c, o = cmd("toma", "comparar", "t1")
+        ver(c == 0 and "Toma t1: IGUAL" in o and "IGUAL que la referencia" in o, "toma fija sin cambios: IGUAL", o)
+        falso(pos=340.0)
+        c, o = cmd("toma", "comparar", "t1"); f = falso()
+        ver(c == 0 and "Toma t1: IGUAL" in o and abs(f["pos"] - 340) < 0.05 and f["iguales"] and not f["prueba"] and not f["pausa"], "toma fija: vuelve al momento guardado para comparar y despues deja la repeticion donde estaba", o + str(f))
+        falso(mancha=1)
+        c, o = cmd("toma", "comparar", "t1")
+        ver(c == 2 and "Toma t1: CAMBIO EN UNA ZONA" in o and os.path.getsize(os.path.join(td, "dif.jpg")) > 1000 and os.path.exists(os.path.join(d, "tomas", "index.html")), "toma fija: un cambio chico en un rincon lo encuentra y dice donde", o)
+        falso(mancha=0, curva=0)
+        c, o = cmd("toma", "comparar", "todas")
+        ver(c == 2 and "Toma t1: CAMBIO." in o and "1 de 1 tomas CAMBIARON" in o, "toma fija: un cambio de toda la imagen lo marca como CAMBIO", o)
+        c, o = cmd("toma", "comparar", "no_hay")
+        ver(c == 1 and "no hay con que comparar" in o, "comparar una toma que no existe: lo dice (no inventa un IGUAL)", o)
+        falso(nodo="TopMenu/TopMenuNew", reiniciar=1); time.sleep(0.5)
+        c, o = cmd("toma", "comparar", "t1"); f = falso()
+        ver(c == 1 and "necesita una repeticion abierta" in o and f["iguales"] and not f["prueba"], "toma fija sin repeticion abierta: lo dice y no toca nada", o + str(f))
+        c, o = cmd("tomas")
+        ver(c == 0 and o.strip() == "t1", "lista de tomas fijas", o)
+
         # ---- la ventana abre y cierra
         v = ([] if WIN else ["xvfb-run", "-a", "mono"]) + [os.path.join(d, "Estudio.exe"), "ventana", "--probar"]
         r = subprocess.run(v, capture_output=True, text=True, timeout=90, cwd=d)
