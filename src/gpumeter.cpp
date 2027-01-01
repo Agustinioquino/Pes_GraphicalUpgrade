@@ -390,7 +390,13 @@ static double MB(uint64_t b) { return double(b) / (1024.0 * 1024.0); }
 static std::string s_summary;
 std::string GpuMeterSummary() { return s_summary; }
 static std::atomic<long long> s_memUse{0}, s_memBud{0}, s_memPeak{0};   // (20/12) VRAM del proceso para la prueba Debug (bytes)
-void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB) { useMB = s_memUse.load() / 1048576.0; budgetMB = s_memBud.load() / 1048576.0; peakMB = s_memPeak.load() / 1048576.0; }
+// (01/01) con el medidor (x375) apagado nadie la leia y /api/datos decia "0 de 0 MB": se pregunta en el momento. Hilo de render (Adapter3 usa g_dev.dev)
+void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB) {
+    DXGI_QUERY_VIDEO_MEMORY_INFO l = {};
+    if (!s_want.load()) if (IDXGIAdapter3* a3 = Adapter3()) if (SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &l))) {
+        s_memUse.store((long long)l.CurrentUsage); s_memBud.store((long long)l.Budget); if ((long long)l.CurrentUsage > s_memPeak.load()) s_memPeak.store((long long)l.CurrentUsage); }
+    useMB = s_memUse.load() / 1048576.0; budgetMB = s_memBud.load() / 1048576.0; peakMB = s_memPeak.load() / 1048576.0;
+}
 void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs) { frameMs = s_fTot; frames = s_fTotN; for (int z = 0; z < kGpuZoneN; z++) zoneMs[z] = s_zTot[z]; }
 
 // (13/11, pasto: "la densidad adaptativa no funciona"; su log: cuadro en la GPU 46-75 ms y el pasto 2-15 ms, "bajar el pasto no sube los FPS")
