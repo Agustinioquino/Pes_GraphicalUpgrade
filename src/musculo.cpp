@@ -824,12 +824,12 @@ static ID3D11Buffer* s_effBuf = nullptr; static ID3D11Device* s_effDev = nullptr
 static float s_effData[kEffRows][4] = {}; static bool s_effSent = false; static double s_effLog = 0; static float s_jigMax = 0.0f;
 ID3D11ShaderResourceView* MuscleEffortSRV() { return s_effSRV.load(std::memory_order_acquire); }
 static bool PdCamRead(float M[16]); static bool PdScreen(const float* M, const float* pos, float& px);   // (mas abajo)
-// (01/01 tc7k1c) fila 916: x 1 = prendido, y px de alto (a 1080) donde el musculo ya no se calcula (0 = 150), z px donde va entero (0 = 300),
-// w (pes_face_tess.hlsli) pixeles minimos de cada arista del relieve del cuerpo (0 = 1.5, como siempre). El bulto es de ~5 mm (maximo 11):
-// en un jugador de 150 px son 0.4 px. Entre y z se va de a poco; sin camara leida todos enteros.
+// (01/01 tc7k1c) fila 916: x 1 = prendido, y px de alto (a 1080) donde el musculo ya no se calcula (0 = 120), z px donde va entero (0 = 240),
+// w (pes_face_tess.hlsli) pixeles minimos de cada arista del relieve del cuerpo (0 = 1.5, como siempre). Empuje (hasta 5 mm) y forma
+// con tension (hasta 6.7 mm, 99 % de la pierna menos de 4): en un jugador de 120 px (15 mm por pixel) siempre menos de 1 px. Entre y z se va de a poco; sin camara leida todos enteros.
 static bool EffLodOn(float* M) { return kParamCount > 916 && g_cfg.live[916][0] > 0.5f && PdCamRead(M); }
 static float EffLod(const float* M, const float* pos) {
-    const float a = g_cfg.live[916][1] > 0.5f ? g_cfg.live[916][1] : 150.0f, b = (std::max)(g_cfg.live[916][2] > 0.5f ? g_cfg.live[916][2] : 300.0f, a + 1.0f);
+    const float a = g_cfg.live[916][1] > 0.5f ? g_cfg.live[916][1] : 120.0f, b = (std::max)(g_cfg.live[916][2] > 0.5f ? g_cfg.live[916][2] : 240.0f, a + 1.0f);
     // alto que tendria de pie y de frente a esa distancia (no la altura proyectada: desde arriba es corta aunque este cerca)
     const float p11 = sqrtf(M[4] * M[4] + M[5] * M[5] + M[6] * M[6]), w0 = M[12] * pos[0] + M[13] * pos[1] + M[14] * pos[2] + M[15], w1 = w0 + 1.85f * M[13];
     const float w = (std::min)(w0, w1), px = w > 0.05f ? 1.85f * p11 * 540.0f / w : ((std::max)(w0, w1) > -1.0f ? 4000.0f : 0.0f);

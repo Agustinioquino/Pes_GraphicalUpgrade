@@ -1,8 +1,8 @@
-// (01/01 tc7k1c) Compara dos versiones compiladas (.cso) de los VS de la piel (1c02a92a) y de la sombra (c6ef0c75) vertice por vertice, con las
+// (01/01 tc7k1c) Compara dos versiones compiladas (.cso) de los VS de la piel (1c02a92a) y de la sombra (c6ef0c75), y de las medias (1c9bde0e), vertice por vertice, con las
 // mallas reales (reposo de pes_var_*.dds, datos de pes_limb_*.dds), huesos y tension sinteticos y las filas del PES21FX.ini, y toma el tiempo.
 // Compilar: x86_64-w64-mingw32-g++ -O1 -std=c++17 -static -ld3d11
 //   comparar_vs.exe <carpeta cso A> <carpeta cso B> <textures> <PES21FX.ini> [--tiempo] [--lod 0..1] [--malla 0..4]
-// Diferencia esperada con el personaje entero en pantalla: 0 (redondeo). Sale con 1 si alguna pasa de 2 micrones en la piel o 2e-6 en la normal.
+// Diferencia esperada con el personaje entero en pantalla: 0 (redondeo). Sale con 1 si alguna pasa de 10 micrones o 2e-5 en la normal.
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
@@ -40,11 +40,13 @@ static void LeerIni(const std::string& p) { std::ifstream f(p); std::string l; b
 static void Fila(int r, float x, float y, float z, float w) { float* p = &g_ini[4 * r]; p[0] = x; p[1] = y; p[2] = z; p[3] = w; }
 struct V { float p[4], n[4], c[4], t[4]; UINT bi[4]; float bw[4], uv[4][4]; };
 struct Vs { ID3D11VertexShader* vs; ID3D11GeometryShader* so; ID3D11InputLayout* il; UINT st; };
-static Vs Cargar(const std::string& p, bool piel) {
+static Vs Cargar(const std::string& p, int tipo) {   // 0 piel, 1 sombra, 2 medias
     Bytes b = Leer(p); Vs r{}; if (b.empty()) { printf("falta %s\n", p.c_str()); exit(2); }
     dev->CreateVertexShader(b.data(), b.size(), nullptr, &r.vs);
     D3D11_SO_DECLARATION_ENTRY a[] = { {0,"SV_Position",0,0,4,0},{0,"COLOR",0,0,4,0},{0,"TEXCOORD",0,0,2,0},{0,"TEXCOORD",9,0,2,0},{0,"TEXCOORD",4,0,4,0},{0,"TEXCOORD",5,0,4,0},{0,"TEXCOORD",6,0,4,0},{0,"TEXCOORD",7,0,4,0},{0,"TEXCOORD",8,0,4,0},{0,"TEXCOORD",10,0,4,0},{0,"TEXCOORD",12,0,4,0} };
-    r.st = piel ? 160 : 16; HRESULT hr = dev->CreateGeometryShaderWithStreamOutput(b.data(), b.size(), a, piel ? 11 : 1, &r.st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &r.so);
+    D3D11_SO_DECLARATION_ENTRY a2[] = { {0,"SV_Position",0,0,4,0},{0,"COLOR",0,0,4,0},{0,"TEXCOORD",0,0,4,0},{0,"TEXCOORD",4,0,4,0},{0,"TEXCOORD",5,0,4,0},{0,"TEXCOORD",6,0,4,0},{0,"TEXCOORD",7,0,4,0},{0,"TEXCOORD",8,0,4,0} };
+    const bool piel = tipo != 1;
+    r.st = tipo == 0 ? 160 : tipo == 2 ? 128 : 16; HRESULT hr = dev->CreateGeometryShaderWithStreamOutput(b.data(), b.size(), tipo == 2 ? a2 : a, tipo == 0 ? 11 : tipo == 2 ? 8 : 1, &r.st, 1, D3D11_SO_NO_RASTERIZED_STREAM, nullptr, &r.so);
     if (FAILED(hr)) { printf("SO %08lx %s\n", hr, p.c_str()); exit(2); }
 #define E(s,i,f,o) { s, i, f, 0, (UINT)offsetof(V, o), D3D11_INPUT_PER_VERTEX_DATA, 0 }
     D3D11_INPUT_ELEMENT_DESC e[] = { E("POSITION",0,DXGI_FORMAT_R32G32B32A32_FLOAT,p), E("NORMAL",0,DXGI_FORMAT_R32G32B32A32_FLOAT,n), E("COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,c), E("TANGENT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,t), E("BLENDINDICES",0,DXGI_FORMAT_R32G32B32A32_UINT,bi), E("BLENDWEIGHT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,bw), E("TEXCOORD",0,DXGI_FORMAT_R32G32B32A32_FLOAT,uv[0]), E("TEXCOORD",1,DXGI_FORMAT_R32G32B32A32_FLOAT,uv[1]), E("TEXCOORD",2,DXGI_FORMAT_R32G32B32A32_FLOAT,uv[2]), E("TEXCOORD",3,DXGI_FORMAT_R32G32B32A32_FLOAT,uv[3]) };
@@ -58,15 +60,15 @@ int main(int na, char** av) {
     if (FAILED(hr)) { printf("sin dispositivo %08lx\n", hr); return 2; }
     LeerIni(av[4]); const std::string T = std::string(av[3]) + "/";
     Fila(320, 1, g_ini[4*320+1] , 1, g_ini[4*320+3]); Fila(264, 0.3f, 0, 1, 0); g_ini[4*305] = 1;
-    Vs A[2] = { Cargar(std::string(av[1]) + "/1c02a92ab4ae3362-vs_replace.cso", true), Cargar(std::string(av[1]) + "/c6ef0c7519ec95a5-vs_replace.cso", false) };
-    Vs B[2] = { Cargar(std::string(av[2]) + "/1c02a92ab4ae3362-vs_replace.cso", true), Cargar(std::string(av[2]) + "/c6ef0c7519ec95a5-vs_replace.cso", false) };
+    Vs A[3] = { Cargar(std::string(av[1]) + "/1c02a92ab4ae3362-vs_replace.cso", 0), Cargar(std::string(av[1]) + "/c6ef0c7519ec95a5-vs_replace.cso", 1), Cargar(std::string(av[1]) + "/1c9bde0e3060b6e0-vs_replace.cso", 2) };
+    Vs B[3] = { Cargar(std::string(av[2]) + "/1c02a92ab4ae3362-vs_replace.cso", 0), Cargar(std::string(av[2]) + "/c6ef0c7519ec95a5-vs_replace.cso", 1), Cargar(std::string(av[2]) + "/1c9bde0e3060b6e0-vs_replace.cso", 2) };
     Dds ini; ini.w = 2048; ini.h = 1; 
     const char* M[][2] = { { "pes_var_thigh2_short", "pes_limb_thigh2_short" }, { "pes_var_thigh2_middle", "pes_limb_thigh2_middle" }, { "pes_var_thigh2_long", "pes_limb_thigh2_long" }, { "pes_var_arm", "pes_limb_arm" }, { "pes_var_torso_1", nullptr } };
     int malos = 0; 
     for (auto& m : M) { if (++nm != sola && sola >= 0) continue;
         Dds var = LeerDds(T + m[0] + ".dds"), limb; if (m[1]) limb = LeerDds(T + m[1] + ".dds");
         ID3D11ShaderResourceView* tv = Tex(var), * tl = m[1] ? Tex(limb) : nullptr; const int nv = var.w;
-        double dp = 0, dn = 0, do_ = 0, ds = 0, dpA = 0; long fuera = 0, tot = 0, mal = 0; double ta[2] = {}, tb[2] = {};
+        double dp = 0, dn = 0, do_ = 0, ds = 0, dm = 0, dpA = 0; long fuera = 0, tot = 0, mal = 0; double ta[2] = {}, tb[2] = {};
         for (int seed = 0; seed < (tiempo ? 1 : 12); seed++) {
             std::mt19937 g(seed * 7 + 1); auto U = [&](float a, float b) { return a + (b - a) * (g() / 4294967296.0f); };
             std::vector<V> vb(nv);
@@ -96,10 +98,10 @@ int main(int na, char** av) {
             float sc[4 * 30] = {}, ob[4 * 18] = {}; 
             // matrices fila x matriz guardadas por columnas (como el juego)
             auto Col = [](const float* M, float* o) { for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) o[4 * c + r] = M[4 * r + c]; };
-            for (int caja = 0; caja < 3; caja++) {   // 0 camara, 1 caja de sombra propia sobre el, 2 caja sobre otro jugador a 2.6 m
+            for (int caja = 0; caja < 3; caja++) {   // 0 camara, 1 caja de sombra propia sobre el, 2 caja sobre otro jugador a 6 m
                 float W[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 }, Vw[16], P[16] = {}; const float a = 0.7f, c = cosf(a), s = sinf(a);
                 float Vr[16] = { c, s * 0.5f, s * 0.866f, 0, 0, 0.866f, -0.5f, 0, -s, c * 0.5f, c * 0.866f, 0, 0, 0, 0, 1 }; memcpy(Vw, Vr, 64);
-                float ce[3] = { b0[0] * 0 + px + (caja == 2 ? 2.6f : 0), 1.0f, pz }; for (int k = 0; k < 3; k++) Vw[12 + k] = -(ce[0] * Vr[k] + ce[1] * Vr[4 + k] + ce[2] * Vr[8 + k]) + (k == 2 ? 12.0f : 0);
+                float ce[3] = { b0[0] * 0 + px + (caja == 2 ? 6.0f : 0), 1.0f, pz }; for (int k = 0; k < 3; k++) Vw[12 + k] = -(ce[0] * Vr[k] + ce[1] * Vr[4 + k] + ce[2] * Vr[8 + k]) + (k == 2 ? 12.0f : 0);
                 if (caja) { P[0] = P[5] = 1 / 1.2f; P[10] = 1 / 40.0f; P[15] = 1; } else { P[0] = 4; P[5] = 7.1f; P[10] = 1.0f; P[11] = 1; P[14] = -0.1f; }
                 float I[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 }, PV[16]; Mul(Vw, P, PV); Col(PV, sc); Col(P, sc + 16); Col(Vw, sc + 32); Col(I, sc + 48); Col(I, sc + 64); Col(Vw, ob); Col(W, ob + 16); ob[32] = 1; ob[35] = 1;
                 ini.d = g_ini; ID3D11ShaderResourceView* ti = Tex(ini, true); 
@@ -109,7 +111,7 @@ int main(int na, char** av) {
                 ctx->VSSetConstantBuffers(2, 1, &c2); ctx->VSSetConstantBuffers(5, 1, &c5); ctx->VSSetConstantBuffers(6, 1, &c6);
                 ctx->VSSetShaderResources(120, 1, &ti); ctx->VSSetShaderResources(123, 1, &te); ctx->VSSetShaderResources(124, 1, &tn); ctx->VSSetShaderResources(126, 1, &tl); ctx->VSSetShaderResources(127, 1, &tv);
                 UINT st = sizeof(V), of = 0; ctx->IASetVertexBuffers(0, 1, &bv, &st, &of); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
-                for (int q = caja ? 1 : 0; q < 2; q++) {   // camara: piel y sombra; cajas: sombra
+                for (int q = caja ? 1 : 0; q < (caja ? 2 : 3); q++) {   // camara: piel, sombra y medias; cajas: sombra
                     std::vector<float> R[2];
                     for (int ab = 0; ab < 2; ab++) { Vs& X = ab ? B[q] : A[q]; D3D11_BUFFER_DESC sd{ nv * X.st, D3D11_USAGE_DEFAULT, D3D11_BIND_STREAM_OUTPUT, 0, 0, 0 }, rd{ nv * X.st, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0, 0 }; ID3D11Buffer* so, * rb; dev->CreateBuffer(&sd, nullptr, &so); dev->CreateBuffer(&rd, nullptr, &rb);
                         ctx->IASetInputLayout(X.il); ctx->VSSetShader(X.vs, nullptr, 0); ctx->GSSetShader(X.so, nullptr, 0); ctx->SOSetTargets(1, &so, &of); 
@@ -118,17 +120,18 @@ int main(int na, char** av) {
                         for (int vu = 0; vu < (tiempo ? 7 : 1); vu++) { ctx->Begin(qj); ctx->End(q0); for (int i = 0; i < rep; i++) { ctx->SOSetTargets(1, &so, &of); ctx->Draw(nv, 0); } ctx->End(q1); ctx->End(qj);
                             D3D11_QUERY_DATA_TIMESTAMP_DISJOINT j{}; UINT64 t0 = 0, t1 = 0; while (ctx->GetData(qj, &j, sizeof j, 0) == S_FALSE) Sleep(0); while (ctx->GetData(q0, &t0, 8, 0) == S_FALSE) Sleep(0); while (ctx->GetData(q1, &t1, 8, 0) == S_FALSE) Sleep(0);
                             if (!j.Disjoint && j.Frequency) mej = (std::min)(mej, (t1 - t0) * 1000.0 / j.Frequency / rep); }
-                        if (tiempo) printf("  %-22s %s %s %s: %.4f ms por dibujo (%d vertices)\n", m[0], q ? "sombra" : "piel  ", caja == 0 ? "camara" : caja == 1 ? "caja propia" : "caja ajena ", ab ? "NUEVO" : "antes", mej, nv);
+                        if (tiempo) printf("  %-22s %s %s %s: %.4f ms por dibujo (%d vertices)\n", m[0], q == 1 ? "sombra" : q ? "medias" : "piel  ", caja == 0 ? "camara" : caja == 1 ? "caja propia" : "caja ajena ", ab ? "NUEVO" : "antes", mej, nv);
                         ID3D11Buffer* nu = nullptr; ctx->SOSetTargets(1, &nu, &of); ctx->CopyResource(rb, so); D3D11_MAPPED_SUBRESOURCE mm{}; ctx->Map(rb, 0, D3D11_MAP_READ, 0, &mm); R[ab].assign((float*)mm.pData, (float*)mm.pData + nv * X.st / 4); ctx->Unmap(rb, 0); so->Release(); rb->Release(); qj->Release(); q0->Release(); q1->Release(); }
                     const int f = A[q].st / 4;
                     for (int i = 0; i < nv; i++) { const float* x = &R[0][i * f], * y = &R[1][i * f]; tot++;
                         if (q == 0) { for (int k = 0; k < 3; k++) { dp = (std::max)(dp, (double)fabsf(x[36 + k] - y[36 + k])); dn = (std::max)(dn, (double)fabsf(x[24 + k] - y[24 + k])); dpA = (std::max)(dpA, (double)fabsf(x[36 + k])); } for (int k = 4; k < 32; k++) if (k < 24 || k == 27) do_ = (std::max)(do_, (double)fabsf(x[k] - y[k])); for (int k = 0; k < f; k++) if (!(fabsf(y[k]) < 1e7f)) mal++; }
+                        else if (q == 2) { for (int k = 0; k < f; k++) { dm = (std::max)(dm, (double)fabsf(x[k] - y[k])); if (!(fabsf(y[k]) < 1e7f)) mal++; } }
                         else { const float* p = x; const bool lejos = caja && (fabsf(p[0]) > 1 + 1.0f / 1.2f || fabsf(p[1]) > 1 + 1.0f / 1.2f); double e = 0; for (int k = 0; k < 4; k++) e = (std::max)(e, (double)fabsf(x[k] - y[k])); const double u = caja ? 1.2 : 1.0 / 7.1;
                             if (e > 3e-6) { const bool mismo = lejos && ((p[0] > 1.8f && y[0] > 1.8f) || (p[0] < -1.8f && y[0] < -1.8f) || (p[1] > 1.8f && y[1] > 1.8f) || (p[1] < -1.8f && y[1] < -1.8f)); if (mismo) fuera++; else ds = (std::max)(ds, e * u); } if (!(e < 1e7)) mal++; } } }
                 ti->Release(); te->Release(); be->Release(); tn->Release(); bn->Release(); c2->Release(); c5->Release(); c6->Release(); bv->Release(); }
         }
-        printf("%-22s piel: posicion %.3f um, normal %.2e, resto %.2e | sombra: %.3f um, recortados fuera de la caja %ld de %ld, sin numero %ld\n", m[0], dp * 1e6, dn, do_, ds * 1e6, fuera, tot, mal);
-        if (lod < 0 && (dp > 1e-5 || dn > 2e-5 || ds > 1e-5 || mal)) malos++;
+        printf("%-22s piel: posicion %.3f um, normal %.2e, resto %.2e | medias: %.2e | sombra: %.3f um, recortados fuera de la caja %ld de %ld, sin numero %ld\n", m[0], dp * 1e6, dn, do_, dm, ds * 1e6, fuera, tot, mal);
+        if (dp > 1e-5 || dn > 2e-5 || ds > 1e-5 || dm > 1e-4 || mal) malos++;
     }
-    printf(malos ? "DISTINTO en %d mallas\n" : "IGUAL\n", malos); return malos ? 1 : 0;
+    printf(malos ? "DISTINTO en %d mallas%s\n" : "IGUAL\n", malos, lod >= 0 ? " (con --lod es lo esperado)" : ""); return malos ? 1 : 0;
 }
