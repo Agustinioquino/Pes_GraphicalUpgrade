@@ -27,7 +27,8 @@ void ScanRefsInto(uintptr_t base, uintptr_t end, const char* dllName);   // quie
 extern void* g_overlayOldProc;
 
 // ---------------------------------------------------------------- parametros (lo que en 3DMigoto era IniParams)
-constexpr int kParamCount = 917;   // (01/01 tc7k1c) 916 = MUSCULO SEGUN EL TAMANO EN PANTALLA (musculo.cpp EffLod, pes_limbs.hlsli; w en pes_face_tess.hlsli)
+constexpr int kParamCount = 918;   // (01/01 u0pb22) 917 = PASTO PARA JUGAR (grass.cpp JugarTick / kJugar: x 1 = valores livianos solo en el partido en vivo, 2 = siempre, para medir)
+// antes: constexpr int kParamCount = 917;   // (01/01 tc7k1c) 916 = MUSCULO SEGUN EL TAMANO EN PANTALLA (musculo.cpp EffLod, pes_limbs.hlsli; w en pes_face_tess.hlsli)
 // antes: constexpr int kParamCount = 916;   // (31/12 u0pb22) 915 = COSTO DEL PASTO (grass.cpp: x 1 = hojas tapadas descartadas antes del shader, variantes _ez)
 // antes: constexpr int kParamCount = 915;   // (31/12 tc7k1c) 914 = TRAMOS DE LA SOMBRA DEL SOL DEL MOTOR (exepatch.cpp: x primer tramo, y alcance, z sesgo, w la DLL)
 // antes: constexpr int kParamCount = 914;   // (31/12 tc7k1c) 913 = SOMBRA DEL ESTADIO DEL MOTOR (sombramotor.cpp: x pasadas, y desenfoque, z rehacer cada N cuadros, w la DLL)
@@ -624,6 +625,7 @@ bool FreeCamWantsHead();   // (1/11) camara libre prendida con "seguir la cara":
 bool FreeCamActive();
 bool RepeticionWantsHook(); void RepeticionRplHook(void* line); bool RepeticionPresent(IDXGISwapChain* sc); void RepeticionDraw(bool cursorShown);
 bool RepeticionLineOk(const void* line);   // (14/11 n) linea del visor de repeticiones de verdad   // (14/11 9vcq5h) repeticion.cpp
+int CamPluginTipo(); unsigned ReplayViewerTicks();   // (01/01 u0pb22) camnombre.cpp: 1 camara del partido, 2 de pelota parada, 3 repeticion, 0 otra o ninguna; repeticion.cpp: cuadros del visor de repeticiones
 bool ReplayViewerCalled();   // (14/11 l) el visor de repeticiones se esta usando (aunque este en pausa)
 bool ReplayNow();                                 // (14/11) pitchwear.cpp: repeticion en curso (detector v2, y448)
 bool FreeCamBlocksKeys();                         // x344 = 1: el juego no ve el teclado mientras la camara libre esta prendida
