@@ -47,7 +47,7 @@ def main():
     ver(c == 1 and "ya esta abierto" in o and 'aprieta "Iniciar"' in o and "Nadie apreto" in o, "abrir con el Switcher: pide el toque y, si nadie lo da, lo dice", o)
     open(os.path.join(d, "estudio.ini"), "w").write(ini0 + "abrir = %s\nabrir_boton = Iniciar\nespera_boton = 60\n" % yo)
     open(os.path.join(sider, "sider.ini"), "w").write('lua.module = "Otro.lua"\n')
-    res = []; h = threading.Thread(target=lambda: res.append(cmd("abrir"))); h.start(); time.sleep(4)
+    res = []; h = threading.Thread(target=lambda: res.append(cmd("abrir"))); h.start(); time.sleep(12)   # en Windows cada pregunta a un puerto cerrado tarda 2 s: el aviso tiene que salir antes de que el juego aparezca
     juego = subprocess.Popen([sys.executable, os.path.join(AQUI, "juego_falso.py"), str(puerto), sider], stdout=subprocess.PIPE)
     juego.stdout.readline(); h.join(); c, o = res[0]
     ver(c == 0 and "TE TOCA A VOS" in o and "Intro/MenuTitle" in o, "abrir con el Switcher: apenas el juego aparece sigue solo", o)

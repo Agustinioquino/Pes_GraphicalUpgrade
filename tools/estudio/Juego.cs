@@ -427,7 +427,7 @@ class Juego
     public void Abrir()
     {
         bool cerrado = !P.Vive(); string boton = Cfg.Uno("abrir_boton").Trim(), lanzador = "";
-        if (!Abierto)
+        if (cerrado && !Corre())
         {
             var q = Cfg.Varios("abrir").ToList(); if (q.Count == 0) throw new Aviso("El juego esta cerrado y estudio.ini no dice como abrirlo (abrir = ...).");
             foreach (var a in q)
@@ -447,7 +447,7 @@ class Juego
         }
         // (01/01) Dream Patch Switcher no abre el juego solo: muestra una ventana con "Iniciar" y corre como administrador. Ese boton lo toca la persona:
         // se le avisa y se espera con paciencia (espera_boton, 15 minutos). Los 4 minutos del mod cuentan recien desde que el juego aparece
-        bool falta = boton != "" && lanzador != "" && !Corre() && !P.Vive(); double paciencia = 900;
+        bool falta = boton != "" && lanzador != "" && !Corre(); double paciencia = 900;
         if (falta) { double v; if (double.TryParse(Cfg.Uno("espera_boton", "900"), NumberStyles.Float, Mod.Inv, out v) && v >= 1) paciencia = v; Obra.Decir("TE TOCA A VOS: aprieta \"" + boton + "\" en la ventana de " + lanzador + ". Apenas el juego aparezca sigo solo."); }
         var tope = DateTime.UtcNow.AddSeconds(falta ? paciencia : 240); bool visto = false;
         while (!P.Vive())
