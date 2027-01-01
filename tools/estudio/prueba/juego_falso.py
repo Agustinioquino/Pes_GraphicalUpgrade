@@ -144,7 +144,7 @@ def ir(nodo, carga=0.0):
             elif J.dir_falla == 2: J.dir, J.dir_paso = "previa", 7; J.sigue = (time.time() + 0.1, flujo(nodo, "kickoff_MatchTrainingMatchMenu", "CERRADO"))
             elif J.dir_falla == 3: J.dir, J.dir_paso, J.esc_estado, J.esc_motivo = "fallo", 21, "fallo", "ese equipo no tiene uniformes cargados (el juego se cerraria)"; J.sigue = (time.time() + 5, flujo(nodo, "kickoff_LobbyMatchMenu", "CERRADO"))
             elif J.dir_falla == 4: pass
-            else: J.dir, J.gestor = "preparado", 1; J.sigue = (time.time() + 0.3, "Exhibition/ExhibiMatchInit")
+            else: J.dir, J.gestor = "preparado", 1; J.sigue = (time.time() + 0.3, flujo(nodo, "kickoff_ExhibiMatchMenu", "Exhibition/ExhibiMatchInit"))
         if nodo == "Exhibition/ExhibiMatchInit" and J.dir == "preparado": J.dir = "hecho"
         if nodo in ("TopMenu/TopMenuNew", "Intro/MenuTitle"): J.dir = "no"
         if nodo == "CERRADO": J.cerrado = 1
@@ -332,7 +332,7 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict(mod="PES21FX", params=FILAS, frame=cuadro, menu=J.menu, bypass=J.bypass, freecam=0, bb=[640, 360], match=J.partido, preset="", dir="C:\\falso\\"))
             if p == "/api/pantalla":
                 if J.sin_estudio: return self.dar('{"error":"no existe"}', code=404)
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" or J.pegajoso else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") or J.pegajoso else "menu_o_editar"
                 campos = ["?", "Flow", "", J.nodo.split("/")[0], J.nodo]
                 return self.dar(dict({} if J.vieja else dict(paso_crudo=0 if J.paso == 6 else J.paso, pila=0), nodo=campos[J.campo], campo=J.campo, campos=campos, quieta_hace=round(time.time() - J.t_paso, 2), paso=J.paso, listo=1 if J.paso == 6 else 0, seq=J.seq, hace=round(time.time() - J.t_nodo, 2), modo=J.modo, online=1 if J.modo in (2,) or 24 <= J.modo <= 50 or 54 <= J.modo <= 60 else 0,
                                      rastro=J.rastro, escena=esc, adelante=J.adelante, mando_leido=J.apretados, gancho=1, grabando=1 if J.grabando else 0, anotados=len(J.anotado)))
@@ -366,7 +366,7 @@ class H(BaseHTTPRequestHandler):
                 return self.dar(dict({} if J.vieja else dict(salto="nada", directo=J.dir, directo_paso=J.dir_paso, estadio=(J.esc_ped["estadio"] or 65533) if J.dir == "hecho" else -1), ok=1, estado=J.esc_estado, pedido=J.esc_ped or {}, puesto=J.esc_puesto or dict(local=0, visita=0, cambiado=0, modo_antes=-1, paso=0),
                                      quedan=round(max(0.0, J.esc_hasta - time.time()), 1) if J.esc_estado == "armado" else 0, gancho=1 if J.esc_estado == "armado" else 0, motivo=J.esc_motivo))
             if p == "/api/datos":
-                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo != "Match/MatchDirectReplay" else "menu_o_editar"
+                esc = "repeticion" if en_rep() else "partido" if J.nodo.startswith("Match/") and J.nodo not in ("Match/MatchDirectReplay", "Match/MatchSetup", "Match/MatchSetupLoad") else "menu_o_editar"
                 ms = 6.0 + 4.0 * J.live[100][0]
                 return self.dar("cuadro=%d\nhora=%.3f\nescena=%s\nmenu=%d\nprueba=%d\nvram_mb=%d\nvram_tope_mb=7000\nvram_pico_mb=3100\nshaders_activos=200\nshaders_fallidos=0\ncamara_libre=%d\nsigue_cara=%d\ngpu_total_ms=%.3f\ngpu_cuadros=%d\n" % (
                     cuadro, time.time() - J.t0, esc, J.menu, 1 if J.prueba else 0, J.vram, 1 if J.live[344][0] else 0, 1 if J.cara is not None and J.live[346][0] else 0, cuadro * ms if J.live[375][0] else 0, cuadro if J.live[375][0] else 0), "text/plain; charset=windows-1252")
