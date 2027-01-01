@@ -3156,7 +3156,11 @@ void OverlayPresent(IDXGISwapChain* sc) {
     const bool revHud = RevisionHudWanted();   // (22/12 tc7k1c) avisos de la revision, zonas de "Hace algo?" y texturas de trabajo (revision.cpp)
     const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
     const bool telon = EstudioTelonWanted();    // (01/01 xzklxl) pantalla de carga del Estudio (estudio_escena.cpp): se dibuja tambien con el menu cerrado
+<<<<<<< HEAD
     if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !telon && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers() && !VivoWantsDraw()) {
+=======
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !telon && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+>>>>>>> 407ff62babfe5b19a8d3c3f4bac3ddfe2b3b499d
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
