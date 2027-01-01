@@ -5,7 +5,7 @@
 //   POST /api/mando?b=&ms=&seq=     aprieta botones del mando 'b' (bits de XInput) durante ms: lo ve SOLO el juego, no el resto de Windows.
 //                                   Con seq (el "seq" de /api/pantalla) no aprieta si la pantalla ya cambio: nunca a ciegas
 //   POST /api/mando?b=0             suelta el mando fingido (ningun boton queda apretado nunca: esto solo lo "desenchufa")
-//   POST /api/mando?campo=0..4      cual de los 5 textos del nodo es el nombre de la pantalla (4 por defecto; "campos" en /api/pantalla los muestra)
+//   POST /api/mando?campo=0..5      cual de los 6 textos del flujo es el nombre de la pantalla (5 por defecto; "campos" en /api/pantalla los muestra)
 //   POST /api/mando?grabar=1|0      empieza / termina de anotar los botones (los del mando de Agustin y los de /api/mando), con su pantalla
 //   GET  /api/mando                 lo anotado: una linea por boton "espera_ms <tab> dura_ms <tab> bits <tab> pantalla"
 //   POST /api/pausa?on=1|0          pausa la repeticion / el partido desde la camara libre (la misma pausa del modo foto)
@@ -16,11 +16,15 @@
 //   (01/01) /api/pantalla trae "rastro": las ultimas 24 pantallas por las que paso el flujo, [seq, nombre], para no perder las que duran un cuadro.
 //   El partido directo y el telon (/api/escena, /api/telon) estan en estudio_escena.cpp
 //
-// EL NOMBRE DE LA PANTALLA (leido en el exe 1.07.02): el motor del flujo da un paso por cuadro en FUN_141fb4050(flujo, salida). flujo+0x08 = paso
-// (0 a 7; 6 = la pantalla ya esta puesta), flujo+0x78 bit 0 = acepta eventos (INFERIDO, solo se informa), flujo+0xa0 = copia del nodo actual
-// (FUN_141fb1530: un numero, 3 textos, un numero y 2 textos) y el nombre se toma de nodo+0x90 = flujo+0x130 (std::string de MSVC: 16 letras
-// adentro o un puntero, largo en +0x10, lugar en +0x18). Cual de los 5 textos es el nombre esta SIN CONFIRMAR en el juego: por eso se informan
-// los 5 y se puede elegir otro sin compilar de nuevo. El gancho llama al juego y DESPUES solo lee, en el mismo hilo del juego: nunca ve un
+// EL NOMBRE DE LA PANTALLA (leido en el exe 1.07.02; CORREGIDO 01/01 con la primera corrida en el juego): el motor del flujo da un paso por cuadro
+// en FUN_141fb4050(flujo, salida) -> FUN_141fb2740, maquina en flujo+0x08:
+//   0  si la pila (+0x80 principio, +0x88 fin, fichas de 0xb0) tiene algo: toma la ficha, la copia en +0xa0 y abre su json   1 fundido   2 lee el json   3 espera
+//   4  guarda el NOMBRE en +0x38 (std::string) y los eventos del json en +0x18, y crea la pantalla   5 espera   6 la pantalla ya corre
+//   7  la pantalla aviso que termino de aparecer (mensaje 0x1030004, bit 2 de +0x78): vacia la pila y la copia de +0xa0, y vuelve a 0
+// O sea: pantalla PUESTA Y QUIETA = paso 0 con la pila vacia, y su nombre es +0x38. La v1 leia +0x130 (la copia que se vacia) y esperaba el paso 6:
+// en el menu principal quieto daba nombre vacio y paso 0. Las pantallas sin ventana (cargas, Match/MatchIdle) se quedan en 6: no avisan nunca.
+// "paso" se informa ya traducido: 6 = puesta y quieta; "paso_crudo" y "pila" son lo leido. El paso 6 crudo cuenta como quieto recien a los 3 s.
+// Los 5 textos de la ficha (+0xa0) se siguen informando. El gancho llama al juego y DESPUES solo lee, en el mismo hilo del juego: nunca ve un
 // nombre a medio cambiar. El flujo es uno solo: flow::FlowListener se guarda en DAT_143806e10 al crearse (FUN_141fa92c0) y su flujo esta en
 // +0x28 (FUN_141fa9450 es la unica que llama, con listener+0x28); cualquier otro objeto se ignora.
 // OJO: FUN_141fb4050 devuelve en rax el puntero 'salida' (termina en mov rax,rbx): el gancho tiene que devolverlo tal cual.
@@ -60,10 +64,10 @@ static std::atomic<unsigned> s_notas{0};      // veces que el gancho leyo el flu
 static std::atomic<bool> s_conn{false};       // el mando fingido esta "enchufado"
 double PanelUltimoPedido();                   // panel.cpp
 
-static const int kCampos = 5; static const int kCampo[kCampos] = { 0xa8, 0xc8, 0xe8, 0x110, 0x130 };   // los 5 textos del nodo actual (flujo+0xa0 + 8, 0x28, 0x48, 0x70, 0x90)
-static std::atomic<int> s_campo{4};                        // cual es el nombre de la pantalla
+static const int kCampos = 6; static const int kCampo[kCampos] = { 0xa8, 0xc8, 0xe8, 0x110, 0x130, 0x38 };   // los 5 textos de la ficha (flujo+0xa0 + 8, 0x28, 0x48, 0x70, 0x90) y el nombre guardado
+static std::atomic<int> s_campo{5};                        // cual es el nombre de la pantalla
 static std::mutex s_mx;                                    // nodo, grabacion
-static std::string s_node, s_txt[kCampos]; static int s_step = -1, s_ready = 0; static unsigned s_seq = 0; static double s_nodeT = 0.0, s_stepT = 0.0;
+static std::string s_node, s_txt[kCampos]; static int s_step = -1, s_ready = 0, s_crudo = -1, s_pila = 0; static double s_crudoT = 0.0; static unsigned s_seq = 0; static double s_nodeT = 0.0, s_stepT = 0.0;
 static const size_t kRastro = 24; static std::vector<std::pair<unsigned, std::string>> s_rastro;   // (01/01) ultimas pantallas: [seq, nombre]
 
 struct Paso { double t0, t1; unsigned b; std::string nodo; };
@@ -101,15 +105,19 @@ static bool Texto(const char* s, char* b, size_t nb, size_t* n) {
     *n = (size_t)len; return true;
 }
 static void NotaFlujo(const char* f) {
-    const char* l = nullptr; int st = 0, bits = 0; char b[kCampos][96]; size_t n[kCampos]; bool ok[kCampos];
+    const char* l = nullptr; const char* pi[2] = {}; int st = 0, bits = 0; char b[kCampos][96]; size_t n[kCampos]; bool ok[kCampos];
     if (!Leer((const void*)kListener, &l, 8) || !l || l + 0x28 != f) return;   // solo el flujo de los menus
-    if (!Leer(f + 8, &st, 4) || !Leer(f + 0x78, &bits, 4)) return;
+    if (!Leer(f + 8, &st, 4) || !Leer(f + 0x78, &bits, 4) || !Leer(f + 0x80, pi, sizeof pi)) return;
     for (int i = 0; i < kCampos; i++) { ok[i] = Texto(f + kCampo[i], b[i], sizeof b[i], &n[i]); if (!ok[i]) { b[i][0] = '?'; n[i] = 1; } }   // "?" = no es un nombre
     const int c = s_campo.load(); const double t = Now(); bool cambio = false;
     { std::lock_guard<std::mutex> lk(s_mx);
       for (int i = 0; i < kCampos; i++) if (s_txt[i].size() != n[i] || memcmp(s_txt[i].data(), b[i], n[i]) != 0) s_txt[i].assign(b[i], n[i]);
       s_ready = bits & 1;
-      if (st != s_step) { s_step = st; s_stepT = t; }
+      const int pila = pi[1] > pi[0] ? (int)((pi[1] - pi[0]) / 0xb0) : 0;
+      if (st != s_crudo) { s_crudo = st; s_crudoT = t; } s_pila = pila;
+      // traduccion (ver arriba): 6 = puesta y quieta. Con paso 0 y algo en la pila ya se esta yendo; sin nombre todavia no hay pantalla
+      const int ve = st == 0 ? (pila != 0 ? 1 : n[c] != 0 && ok[c] ? 6 : 0) : st == 6 ? (t - s_crudoT >= 3.0 ? 6 : 5) : st;
+      if (ve != s_step) { s_step = ve; s_stepT = t; }
       if (s_node != s_txt[c]) { s_node = s_txt[c]; s_seq++; s_nodeT = t; cambio = true;
           if (s_rastro.size() >= kRastro) s_rastro.erase(s_rastro.begin());
           s_rastro.emplace_back(s_seq, s_node); }
@@ -158,16 +166,19 @@ void EstudioMando(unsigned botones, int lx, int ly) {
 
 std::string EstudioPantalla() {
     Pedido(); const int m = Modo(); DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid); unsigned rd[4]; KeyInjectReads(rd);
-    std::string n, cs, ra; int st, rdy; unsigned sq; double t, ts; bool rec; size_t np; const double ya = Now();
-    { std::lock_guard<std::mutex> lk(s_mx); n = s_node; st = s_step; rdy = s_ready; sq = s_seq; t = s_nodeT; ts = s_stepT; rec = s_rec.load(); np = s_pasos.size();
+    std::string n, cs, ra; int st, rdy, cru, pil; unsigned sq; double t, ts; bool rec; size_t np; const double ya = Now();
+    { std::lock_guard<std::mutex> lk(s_mx); n = s_node; st = s_step; cru = s_crudo; pil = s_pila; rdy = s_ready; sq = s_seq; t = s_nodeT; ts = s_stepT; rec = s_rec.load(); np = s_pasos.size();
       for (int i = 0; i < kCampos; i++) { cs += i ? ",\"" : "\""; cs += s_txt[i]; cs += "\""; }
       for (const auto& r : s_rastro) { ra += ra.empty() ? "[" : ",["; ra += std::to_string(r.first); ra += ",\""; ra += r.second; ra += "\"]"; } }
     // hace = segundos desde que cambio el nombre; quieta_hace = segundos desde que cambio el paso (con paso 6: cuanto lleva puesta la pantalla)
-    char b[460]; snprintf(b, sizeof b, "\",\"paso\":%d,\"listo\":%d,\"seq\":%u,\"hace\":%.2f,\"quieta_hace\":%.2f,\"modo\":%d,\"online\":%d,\"escena\":\"%s\",\"adelante\":%d,\"mando_leido\":%u,\"gancho\":%d,\"grabando\":%d,\"anotados\":%d,\"campo\":%d,\"campos\":[",
-        st, rdy, sq, sq ? ya - t : 0.0, sq ? ya - ts : 0.0, m, Online(m) ? 1 : 0, kEscena[s_esc.load() & 3],
+    char b[520]; snprintf(b, sizeof b, "\",\"paso\":%d,\"paso_crudo\":%d,\"pila\":%d,\"listo\":%d,\"seq\":%u,\"hace\":%.2f,\"quieta_hace\":%.2f,\"modo\":%d,\"online\":%d,\"escena\":\"%s\",\"adelante\":%d,\"mando_leido\":%u,\"gancho\":%d,\"grabando\":%d,\"anotados\":%d,\"campo\":%d,\"campos\":[",
+        st, cru, pil, rdy, sq, sq ? ya - t : 0.0, sq ? ya - ts : 0.0, m, Online(m) ? 1 : 0, kEscena[s_esc.load() & 3],
         pid == GetCurrentProcessId() ? 1 : 0, rd[3], s_ok.load() ? 1 : 0, rec ? 1 : 0, (int)np, s_campo.load());
     return "{\"nodo\":\"" + n + b + cs + "],\"rastro\":[" + ra + "]}";
 }
+// (01/01) estudio_escena.cpp, hilo del panel: esa pantalla esta puesta y quieta AHORA
+bool EstudioEnPantalla(const char* nodo) { Pedido(); std::lock_guard<std::mutex> lk(s_mx); return s_step == 6 && s_node == nodo; }
+bool EstudioMenuPuesto() { return EstudioEnPantalla("TopMenu/TopMenuNew") || EstudioEnPantalla("Intro/MenuTitle"); }
 void EstudioCampo(int c) { Pedido(); if (c >= 0 && c < kCampos) s_campo = c; }
 
 void EstudioGrabar(bool on) {
@@ -282,6 +293,9 @@ void EstudioPresent() {   // hilo de render, una vez por cuadro
     if (s_scan.exchange(false)) KeyInjectRescan();
     EstudioEscenaPresent();   // (01/01) pone / saca el gancho del partido directo
     if (s_conn.load(std::memory_order_relaxed) && Now() - PanelUltimoPedido() > 120.0) { s_conn = false; KeyInjectConnect(false); Log("estudio: 2 minutos sin pedidos al panel, suelto el mando fingido"); }
+    // (01/01) g_simTick lo escribe el ultimo tick del partido y nadie lo borraba: despues del primer partido "hay un partido cargado" quedaba para siempre
+    // (no dejaba cargar otro). El registro del partido (0x143702208) lo pone en 0 su destructor (FUN_140a48e30): sin registro no hay partido
+    { void* reg = nullptr; if (g_simTick.load(std::memory_order_relaxed) >= 0 && Leer((const void*)0x143702208ull, &reg, 8) && !reg) g_simTick = -1; }
     s_esc = MotorPageActive() ? 0 : (ReplayNow() || ReplayViewerCalled()) ? 1 : g_simTick.load() >= 0 ? 2 : 3;
 }
 
