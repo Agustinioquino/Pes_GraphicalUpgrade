@@ -830,7 +830,10 @@ static bool PdCamRead(float M[16]); static bool PdScreen(const float* M, const f
 static bool EffLodOn(float* M) { return kParamCount > 916 && g_cfg.live[916][0] > 0.5f && PdCamRead(M); }
 static float EffLod(const float* M, const float* pos) {
     const float a = g_cfg.live[916][1] > 0.5f ? g_cfg.live[916][1] : 150.0f, b = (std::max)(g_cfg.live[916][2] > 0.5f ? g_cfg.live[916][2] : 300.0f, a + 1.0f);
-    float px = 0.0f; PdScreen(M, pos, px); const float t = std::clamp((px - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t);
+    // alto que tendria de pie y de frente a esa distancia (no la altura proyectada: desde arriba es corta aunque este cerca)
+    const float p11 = sqrtf(M[4] * M[4] + M[5] * M[5] + M[6] * M[6]), w0 = M[12] * pos[0] + M[13] * pos[1] + M[14] * pos[2] + M[15], w1 = w0 + 1.85f * M[13];
+    const float w = (std::min)(w0, w1), px = w > 0.05f ? 1.85f * p11 * 540.0f / w : ((std::max)(w0, w1) > -1.0f ? 4000.0f : 0.0f);
+    const float t = std::clamp((px - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t);
 }
 // el cuerpo mas cercano de los que se ven, en metros corregidos por el zoom igual que el HS (pes_face_tess: 6 / P11 con P11 > 6), ya con 1.3 m
 // de margen por lo que sobresale del eje pies - cabeza. Menos de 0 = no se sabe (sin camara o sin personajes)
