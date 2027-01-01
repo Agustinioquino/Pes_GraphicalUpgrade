@@ -10,6 +10,7 @@
 //   POST /api/escena?salto=menu     (con un pedido armado y el menu principal puesto) sale del menu principal hacia TopMenu/TopMenu: ver EL SALTO
 //   POST /api/escena?salto=saque    (con los equipos ya puestos por el mod y la pantalla previa quieta) da el saque, como elegir "Saque inicial"
 //   POST /api/escena?salto=salir    (con el menu de pausa de un partido puesto) sale del partido al menu principal, como "Salir" + "Si"
+//   POST /api/escena?salto=pausa    (jugando un amistoso, pantalla Match/MatchIdle) pide la pausa como si un jugador apretara START: ver LA PAUSA
 //   GET  /api/escena                como va: "nada", "armado", "puesto", "fallo" o "vencido", con el motivo
 //   GET  /api/escena?equipos=1      los equipos de la base cargada: [[id, estadio del equipo], ...]
 //   POST /api/telon?on=1&texto=..&seg=S   tapa la imagen del juego con la pantalla de carga (S segundos, 45; tope 120). on=0 la saca
@@ -63,6 +64,12 @@
 //   kickoff_MatchTrainingMatchMenu -> Exhibition/ExhibiMatchMenu (sigue por la pantalla previa y el salto "saque")
 //   kickoff_LobbyMatchMenu -> Exhibition/ExhibiFlowEnd (vuelve al menu principal: no hay equipos, o uno no tiene camisetas y el juego se cerraria)
 // La "ultima configuracion" del amistoso de Agustin (save50+0x130a4..0x1316b) se respalda y se devuelve: un partido del Estudio no se la cambia.
+//
+// LA PAUSA (01/01 v4, tanda final). Con el mando fingido no siempre salia ("El juego no lee el mando ni con su ventana adelante"): hay que pedirla por
+// codigo. match::CommandListener::vf6 (0x140429d80) corre una vez por paso del partido, recorre los 24 puestos (registro de 0xb4 por puesto, comando de
+// pausa en +0x50) y, si un puesto en uso trae ese comando, manda 0x1050004 y 0x1050012 (FUN_141e5be80); game_mode::MatchListener::vf2 y
+// process::ProcessMatchMain::vf2 hacen el resto ("match_pause"). El gancho pone ese comando en un puesto en uso, corre el original UNA vez y lo devuelve:
+// las condiciones (repeticion, pausa ya puesta) las sigue mirando el juego. El gancho esta puesto solo mientras hay un pedido.
 //
 // GUARDIAS:
 // - El gancho solo esta PUESTO mientras hay un pedido armado (se saca al aplicar, al vencer o al soltar): jugando sin el Estudio no hay nada.
@@ -333,6 +340,46 @@ static const char* const kSalto[4] = { "nada", "pedido", "hecho", "no" };
 static std::atomic<int> s_salto{kSinSalto}, s_saltoEst{0};   // lo consume el hilo del juego; s_saltoEst: indice de kSalto
 static bool Igual(uintptr_t a, const unsigned char* sig, size_t n) { unsigned char b[32]; return n <= sizeof b && Leer((const void*)a, b, n) && memcmp(b, sig, n) == 0; }
 
+// ---------------------------------------------------------------- LA PAUSA
+static const uintptr_t kOrden = 0x140429d80ull;   // match::CommandListener::vf6
+static const unsigned char kOrdenSig[25] = { 0x4c,0x8b,0xdc,0x49,0x89,0x5b,0x18,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x81,0xec,0x70,0x01,0x00,0x00 };
+static const Firma kOrdenUsa[] = {
+    { 0x14042b010ull, { 0x40,0x57,0x48,0x83,0xec,0x20,0x80,0x79 } }, { 0x14042af30ull, { 0x40,0x57,0x48,0x83,0xec,0x20,0x80,0x79 } },
+    { 0x140a56630ull, { 0x8b,0x41,0x18,0x85,0xc0,0x79,0x03,0x32 } }, { 0x140a561d0ull, { 0x83,0x79,0x20,0x15,0x76,0x2d,0x80,0x79 } } };
+typedef void (*PFN_Orden)(char* L, void* ctx); static PFN_Orden o_orden = nullptr;
+static std::atomic<int> s_pausa{0};   // 0 nada, 1 pedida, 2 hecha
+static std::atomic<bool> s_ordMade{false}, s_ordOn{false}, s_ordBad{false};
+static char* PuestoPausa(char* L) {   // el registro de ordenes del puesto que va a pedir la pausa. null = en este paso no se puede
+    __try {
+        void* rep = *(void**)0x1434b0d50ull; void* red = *(void**)0x1434b0d40ull; if (!rep || !red) return nullptr;
+        if (((char (*)(void*))(*(void***)rep)[1])(rep) || ((char (*)(void*))(*(void***)red)[0x88 / 8])(red)) return nullptr;   // las dos condiciones del original
+        char* ord = ((char* (*)(void*))0x14042b010ull)(L + 0x330); char* pue = ((char* (*)(void*))0x14042af30ull)(L + 0x240);   // las mismas dos lecturas con las que empieza el original
+        if (!ord || !pue) return nullptr;
+        for (int v = 0; v < 2; v++) for (int i = 0; i < 24; i++) {   // primero los puestos con un mando de verdad
+            char* x = pue + i * 0x74; const bool mando = ((char (*)(void*))0x140a56630ull)(x) != 0;
+            if (v == 0 ? mando : ((char (*)(void*))0x140a561d0ull)(x) != 0 || x[6] != 0) return ord + i * 0xb4;
+        }
+        return nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+static void hk_Orden(char* L, void* ctx) {
+    if (s_pausa.load(std::memory_order_relaxed) != 1 || !L || EstudioOnline() || EstudioModo() != 8) { o_orden(L, ctx); return; }
+    char* r = PuestoPausa(L); int q = 1;
+    if (!r || !s_pausa.compare_exchange_strong(q, 2)) { o_orden(L, ctx); return; }
+    const char antes = r[0x50]; r[0x50] = 1; o_orden(L, ctx); r[0x50] = antes;
+    Log("estudio: pausa pedida por codigo");
+}
+static std::string Pausar() {   // hilo del panel
+    if (EstudioModo() != 8) return "este partido no es un amistoso: no se pausa";
+    if (g_simTick.load() < 0) return "no hay un partido corriendo";
+    if (!EstudioEnPantalla("Match/MatchIdle")) return "el juego no esta en medio de un partido";
+    if (s_ordBad.load()) return "no se pudo poner el gancho de la pausa (ver PES21FX.log)";
+    s_pausa = 1;
+    for (int i = 0; i < 400 && s_pausa.load() == 1 && !s_ordBad.load(); i++) Sleep(10);   // a 143 ms por cuadro son unos 28 pasos del partido
+    int q = 1; if (s_pausa.compare_exchange_strong(q, 0)) return "el partido no tomo la pausa (una repeticion, una cinematica o el juego quieto)";
+    s_pausa = 0; return "";
+}
+
 // menumouse.cpp, hilo del juego, en cada cuadro de cada ventana activa. Sin pedido es una sola lectura. true = la ventana ya se va: no tocarla mas
 bool EstudioEscenaVentana(void* win) {
     const int que = s_salto.load(std::memory_order_relaxed);
@@ -362,11 +409,13 @@ bool EstudioEscenaVentana(void* win) {
 }
 // hilo del panel: pide el salto y espera (hasta 1.5 s) a que la ventana lo tome. "" = hecho
 std::string EstudioEscenaSaltar(const std::string& que) {
+    const bool pausa = que == "pausa";
     const int k = que == "menu" ? kAlPartido : que == "saque" ? kAlSaque : que == "titulo" ? kTitulo : que == "salir" ? kAlMenu : kSinSalto;
-    if (k == kSinSalto) return "salto = titulo, menu, saque o salir";
+    if (k == kSinSalto && !pausa) return "salto = titulo, menu, saque, pausa o salir";
     if (!EstudioExeOk()) return "este exe no es el 1.07.02 que se leyo";
     if (EstudioModo() < 0) return "no se sabe en que modo esta el juego";
     if (EstudioOnline()) return "en los modos online no se toca nada";
+    if (pausa) return Pausar();
     if (k == kAlMenu && EstudioModo() != 8) return "este partido no es un amistoso: no se abandona";
     if (!MenuMouseListo()) return "los ganchos de los menus no estan puestos (ver PES21FX.log, \"mouse en menus\")";
     if (k == kAlPartido ? !Igual(kMenuSale, kMenuSaleSig, sizeof kMenuSaleSig) : k == kAlSaque ? !Igual(kPreviaFila, kPreviaFilaSig, sizeof kPreviaFilaSig) || !Igual(kPreviaSaque, kPreviaSaqueSig, sizeof kPreviaSaqueSig)
@@ -413,6 +462,15 @@ void EstudioEscenaPresent() {
         const MH_STATUS r = want ? MH_EnableHook((void*)kCompe) : MH_DisableHook((void*)kCompe);
         if (r == MH_OK) { s_hkOn = want; Log("estudio: gancho de la escena directa %s", want ? "puesto" : "sacado"); } else if (want) { s_hkBad = true; }
     }
+    const bool ord = s_pausa.load(std::memory_order_relaxed) == 1;   // el de la pausa: solo mientras hay un pedido
+    if (ord && !s_ordMade.load() && !s_ordBad.load()) {
+        bool bien = g_cfg.motorPatch && EstudioExeOk() && Igual(kOrden, kOrdenSig, sizeof kOrdenSig); for (const Firma& f : kOrdenUsa) bien = bien && Igual(f.a, f.b, sizeof f.b);
+        if (bien && MH_CreateHook((void*)kOrden, (void*)&hk_Orden, (void**)&o_orden) == MH_OK) s_ordMade = true; else { s_ordBad = true; Log("estudio: pausa por codigo: no disponible (sin gancho)"); }
+    }
+    if (s_ordMade.load() && ord != s_ordOn.load()) {
+        const MH_STATUS r = ord ? MH_EnableHook((void*)kOrden) : MH_DisableHook((void*)kOrden);
+        if (r == MH_OK) s_ordOn = ord; else if (ord) s_ordBad = true;
+    }
     // el gancho de MatchMenuEnd se pone con el primer partido directo y QUEDA: con un gestor puesto no hace nada, y sin gestor evita que el juego quede quieto
     if (want && s_dirPide.load() && !s_finOn.load() && !s_finBad.load()) {
         if (!g_cfg.motorPatch || !EstudioExeOk() || !FirmasBien() || MH_CreateHook((void*)kFin, (void*)&hk_Fin, (void**)&o_fin) != MH_OK || MH_EnableHook((void*)kFin) != MH_OK) { s_finBad = true; Log("estudio: partido sin pantalla previa: no disponible (sin gancho)"); }
@@ -424,7 +482,7 @@ void EstudioEscenaPresent() {
 static std::string Esc(const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += (unsigned char)c < 0x20 ? ' ' : c; } return o; }
 std::string EstudioEscenaEstado() {
     std::lock_guard<std::mutex> lk(s_mx); char b[720];
-    snprintf(b, sizeof b, "{\"ok\":1,\"estado\":\"%s\",\"pedido\":{\"local\":%u,\"visita\":%u,\"mando\":%d,\"lado\":%d,\"importancia\":%d},\"puesto\":{\"local\":%u,\"visita\":%u,\"cambiado\":%d,\"modo_antes\":%d,\"paso\":%d,\"mando\":%d,\"lado\":%d,\"conectados\":%u},\"salto\":\"%s\",\"quedan\":%.1f,\"gancho\":%d,\"directo\":\"%s\",\"directo_paso\":%d,\"estadio\":%d,\"motivo\":\"",
+    snprintf(b, sizeof b, "{\"ok\":1,\"pausa\":1,\"estado\":\"%s\",\"pedido\":{\"local\":%u,\"visita\":%u,\"mando\":%d,\"lado\":%d,\"importancia\":%d},\"puesto\":{\"local\":%u,\"visita\":%u,\"cambiado\":%d,\"modo_antes\":%d,\"paso\":%d,\"mando\":%d,\"lado\":%d,\"conectados\":%u},\"salto\":\"%s\",\"quedan\":%.1f,\"gancho\":%d,\"directo\":\"%s\",\"directo_paso\":%d,\"estadio\":%d,\"motivo\":\"",
         kEstado[s_est], s_p.local, s_p.visita, s_p.mando, s_p.lado, s_p.imp, s_h.local, s_h.visita, s_h.cambiado, s_h.modoAntes, s_h.err, s_h.mando, s_h.lado, s_h.conectados, kSalto[s_saltoEst.load()],
         s_est == kArmado ? std::max(0.0, s_p.hasta - Now()) : 0.0, s_hkOn.load() ? 1 : 0, kDirecto[s_dir.load()], s_dirPaso.load(), s_estadioFin.load());
     return std::string(b) + Esc(s_motivo) + "\"}";

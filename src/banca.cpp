@@ -66,6 +66,7 @@ namespace fx {
 // muestran) y su reloj (los jugadores del Motor corren con el del partido y se sueltan al terminar)
 std::atomic<int> g_labHideSide{0};
 void MotorLabGameTick(); void MotorLabMatchEnd();
+void EstudioEtapasTick(); bool EstudioEtapasJugadores(void* partido);   // (01/01) estudio_etapas.cpp
 
 namespace {
 const unsigned kStamp = 0x62787C6A;
@@ -1979,6 +1980,7 @@ void __fastcall hk_ModeUpd(void* self, void* p2, void* p3) {
         SubsTick(nullptr);
     }
     MotorLabGameTick();                                  // (21/11) jugadores del laboratorio de animaciones (motorlab.cpp)
+    EstudioEtapasTick();                                 // (01/01) partes del estadio prendidas / apagadas por el Estudio (estudio_etapas.cpp)
     o_modeUpd(self, p2, p3);
 }
 
@@ -2009,6 +2011,7 @@ bool HoldWanted(double now, char* why, size_t n) {
     }
 }
 void __fastcall hk_MatchVf1(void* self, void* p2) {
+    if (EstudioEtapasJugadores(self)) return;            // (01/01) el Estudio pidio frenar la carga antes de crear a los jugadores
     if (s_okSubs && s_okLoad && self) {
         int st = -1; Rd((uintptr_t)self + 8, st);
         s_matchState.store(st, std::memory_order_relaxed);
@@ -2090,6 +2093,8 @@ void Install() {
         !s_okHide ? "NO (firma de 0x1419055f0 distinta)" : s_okVisHook ? (s_okApply ? "listo (SetVisible y al aplicar)" : "solo por SetVisible") : "solo en cinematicas (gancho de SetVisible fallo)", Live(0, 0.0f));
 }
 } // namespace
+
+bool BancaCargaOk() { return s_okLoad; }   // (01/01) estudio_etapas.cpp: sin estos ganchos no se puede frenar antes de los jugadores
 
 // (21/11 3icxbh) para el laboratorio de animaciones (motorlab.cpp): asientos del banco de un lado (mundo: x, y, z, giro en grados, como
 // fd+8..0x14), los mismos que usan los suplentes reales (BuildSpots con la altura y el adelante / atras de la fila 517)
