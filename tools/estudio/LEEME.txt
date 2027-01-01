@@ -110,6 +110,12 @@ Necesita la d3d11.dll del mod con src/estudio_escena.cpp ("EstudioCmd revisar" d
 4. ABRIR SIDER Y EL JUEGO SOLO. En estudio.ini, un renglon "abrir =" por programa, en orden: primero
    sider.exe, despues el juego (tambien vale  abrir = steam://rungameid/1259970 ). Un programa que ya
    esta abierto no se abre dos veces.
+   CON DREAM PATCH (asi lo quiere Agustin, 01/01: "el juego tiene que abrirse con el switcher para que
+   cargue actualizado con dream patch"): un solo renglon  abrir = ...\DreamPatch Switcher.exe  y otro
+   abrir_boton = Iniciar . El Switcher corre como administrador y Windows no deja que otro programa le
+   apriete botones: el Estudio lo abre, avisa "TE TOCA A VOS: aprieta Iniciar" y sigue solo apenas el
+   juego aparece. Es un toque por cada vez que se abre el juego. Si el Switcher repone su propio
+   sider.ini ("Aplicar base") se pierde Estudio.lua: "abrir" y "revisar" lo avisan.
 SIN SABER hasta verlo en el juego: si el juego informa el nombre de las pantallas de paso, que numero
 de mando es el fingido (juega=local / visita), si "Saque inicial" es el renglon en el que abre la
 pantalla previa, y si estadio / hora / clima de Sider actuan por este camino.

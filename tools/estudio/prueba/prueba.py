@@ -1,6 +1,6 @@
 """Prueba del Estudio contra el juego falso (prueba/juego_falso.py).   python prueba.py CARPETA_CON_LOS_EXE
 En Windows corre los .exe tal cual; en Linux, con mono (y la ventana con xvfb-run)."""
-import re, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import re, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WIN = os.name == "nt"
@@ -37,8 +37,23 @@ def main():
     c, o = cmd("probar", "nada")
     ver(c == 1 and "No encuentro" in o, "una lista que no existe: lo dice y no hace nada", o)
 
+    # ---- abrir con un programa que pide un toque de la persona (Dream Patch Switcher). Hace de ese programa uno ya abierto: este mismo Python
+    ini0 = open(os.path.join(d, "estudio.ini")).read()
+    yo = shutil.copy(os.path.realpath(sys.executable), os.path.join(d, "lanzador_falso" + (".exe" if WIN else ""))) if not WIN else sys.executable
+    lanza = None if WIN else subprocess.Popen([yo, "-c", "import time; time.sleep(600)"], env=dict(os.environ, PYTHONHOME=sys.base_prefix))
+    time.sleep(0.5)
+    open(os.path.join(d, "estudio.ini"), "w").write(ini0 + "abrir = %s\nabrir_boton = Iniciar\nespera_boton = 3\n" % yo)
+    c, o = cmd("abrir")
+    ver(c == 1 and "ya esta abierto" in o and 'aprieta "Iniciar"' in o and "Nadie apreto" in o, "abrir con el Switcher: pide el toque y, si nadie lo da, lo dice", o)
+    open(os.path.join(d, "estudio.ini"), "w").write(ini0 + "abrir = %s\nabrir_boton = Iniciar\nespera_boton = 60\n" % yo)
+    open(os.path.join(sider, "sider.ini"), "w").write('lua.module = "Otro.lua"\n')
+    res = []; h = threading.Thread(target=lambda: res.append(cmd("abrir"))); h.start(); time.sleep(4)
     juego = subprocess.Popen([sys.executable, os.path.join(AQUI, "juego_falso.py"), str(puerto), sider], stdout=subprocess.PIPE)
-    juego.stdout.readline()
+    juego.stdout.readline(); h.join(); c, o = res[0]
+    ver(c == 0 and "TE TOCA A VOS" in o and "Intro/MenuTitle" in o, "abrir con el Switcher: apenas el juego aparece sigue solo", o)
+    ver("NO esta en sider.ini (hoy trae 1 modulos)" in o, "al abrir avisa si sider.ini perdio Estudio.lua", o)
+    if lanza: lanza.kill(); lanza.wait(); os.remove(yo)
+    os.remove(os.path.join(sider, "sider.ini")); open(os.path.join(d, "estudio.ini"), "w").write(ini0)
     try:
         c, o = cmd("estado")
         ver(c == 0 and "Intro/MenuTitle" in o and "3000 de 7000" in o, "estado: pantalla y placa", o)
