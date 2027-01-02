@@ -1905,7 +1905,7 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
         if (ID3D11ShaderResourceView* hm = HeadHairDomSRV()) { Remember(c, d, true, true, 63); c->PSSetShaderResources(63, 1, &hm); } } }   // (15/12 q6o44g) + mapa de opacidad de 4 capas del pelo (t63)
     // (12/11 23:45) w447 sombra real en las puntas: el RT2 de las pasadas del sol (el log comprueba que es el t14 de la composicion que se copia)
     // y, en la base de la cancha (5e92 / c956), la copia de esa sombra del cuadro anterior en t48 (la copa del suelo en la sombra, PESSunVisGate)
-    if (ps && SunPassIndex(ps->hash) >= 0) GrassSunVisNoteSunPass(c);
+    if (ps) { const int sp = SunPassIndex(ps->hash); if (sp >= 0) GrassSunVisNoteSunPass(c, sp == 1 || sp == 4 || sp == 8); }   // (02/01) solo b8a2, e9c1 y 7dbb traen la sombra del estadio en t4: en las otras es otra textura
     if (ps && ps->repl && (ps->hash == 0x5e92f2343848915aULL || ps->hash == 0xc9564b9b155f0a49ULL)) if (ID3D11ShaderResourceView* sv = GrassSunVisSRV(c)) { Remember(c, d, true, true, 48); c->PSSetShaderResources(48, 1, &sv); sv->Release(); }
     // (09/12 wn91iz) w447 v2: la misma base lee la sombra del sol EN EL MUNDO (b10 = camara y matrices del sol del ultimo cuadro, t37 cascadas,
     // t38 sombra precalculada del estadio, t39 su mascara); sin eso queda la copia de pantalla de t48 (como antes)

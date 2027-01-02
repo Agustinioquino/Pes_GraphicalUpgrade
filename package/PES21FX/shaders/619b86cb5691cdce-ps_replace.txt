@@ -382,11 +382,12 @@ PESAirRoof PESAirRoofRay(float3 D) {
 float PESAirRoofVis(PESAirRoof R, float t) {
   float4 r7 = R.a + R.b * t;
   if (abs(r7.w) < 1e-6) return 1.0;
-  float3 q = r7.xyz / r7.w; float2 uv = saturate(float2(0.5 * q.x + 0.5, -0.5 * q.y + 0.5));
+  float3 q = r7.xyz / r7.w; if (any(abs(q.xy) > 1.0)) return 1.0;   // afuera de esa sombra (muy arriba del techo, fuera del estadio): al sol; sin esto el borde se estiraba en rayas
+  float2 uv = float2(0.5 * q.x + 0.5, -0.5 * q.y + 0.5);
   float2 m = PESSWRoof.SampleLevel(g_samplerLinear_Clamp_s, uv, 0).xy;
   float pz = g_pesSW[43].w, d = exp2(28.8539009 * (1.0 - (g_pesSW[43].z + q.z))), v = 1.0;
   if (m.x < d) { float var = max(m.y - m.x * m.x, 0.0), dd = d - m.x; v = saturate((var / max(dd * dd + var, 1e-12) - 0.001 - pz) / max(1.0 - pz, 1e-4)); }
-  [branch] if (R.mk > 0.5) v *= PESSWMask.SampleLevel(g_samplerLinear_Clamp_s, uv, 0).x;
+  [branch] if (R.mk > 0.5 && v > 0.0) v *= PESSWMask.SampleLevel(g_samplerLinear_Clamp_s, uv, 0).x;
   return v;
 }
 bool PESShOne(float4 s4) { return s4.y == 0.0 && s4.z == 0.0 && s4.w >= 0.999; }
@@ -3466,9 +3467,9 @@ void main(
         float3 Lh = Ld; float4 S312 = IniParams.Load(int2(312,0)), E114 = IniParams.Load(int2(114,0));
         [branch] if (S312.w > 0.5 && S312.y > 0.0 && E114.w > 0.5) { float3 q3 = S312.x * PesMvAx(0) + S312.y * PesMvAx(1) + S312.z * PesMvAx(2); if (dot(q3, q3) > 0.25) Lh = normalize(q3); }
         // (02/01, Agustin: "suma bruma cuando no hay niebla en el estadio ... bajarle mucho en un partido como el de ahora") z555 = cuanta bruma
-        // queda con sol y cielo despejado; con lluvia o nieve (114.x = 1), de noche o con el sol muy bajo (luz floja) va entera
+        // queda con sol y cielo despejado (tambien en invierno y con sol bajo: la misma escala que la camara automatica, 300 a 900); con lluvia o nieve (114.x = 1) o de noche va entera
         float4 V55b = IniParams.Load(int2(555,0)); float3 cS5 = max(pLc_color.xyz, 0.0); float lS5 = dot(cS5, float3(0.2126, 0.7152, 0.0722));
-        float clS5 = (E114.x > 0.5 && E114.x < 1.5) ? 0.0 : smoothstep(600.0, 1500.0, lS5) * smoothstep(1.0, 1.06, cS5.r / max(cS5.b, 1e-3));
+        float clS5 = (E114.x > 0.5 && E114.x < 1.5) ? 0.0 : smoothstep(300.0, 900.0, lS5) * smoothstep(1.0, 1.06, cS5.r / max(cS5.b, 1e-3));
         float kS5 = lerp(1.0, all(V55b == 0.0) ? 0.2 : saturate(V55b.z), clS5);
         float cosT = dot(Vd, Lh);
         float g = clamp(VL.z, 0.0, 0.95);
@@ -3487,7 +3488,7 @@ void main(
         // los 4 (80 pasos). Antes era azar por pixel y por cuadro: en pausa quedaba una trama de puntos en la bruma a contraluz
         uint2 pxV = uint2(v0.xy) & 1;
         float jit = pxV.y == 0 ? (pxV.x == 0 ? 0.125 : 0.625) : (pxV.x == 0 ? 0.875 : 0.375);
-        const int VN = 20;
+        const int VN = kS5 < 0.5 ? 12 : 20;   // con poca bruma alcanzan 12 pasos (48 entre los 4 pixeles)
         float accS = 0.0, accK = 0.0, Tr = 1.0;
         // (01/01 costo) lo que no cambia de un paso a otro va afuera: el rayo entra a las 3 cascadas y a la sombra del estadio como P0 + t D
         float vsK = PESAirK();
@@ -3511,14 +3512,15 @@ void main(
       }
     }
   }
-  { // promedio de los 4 pixeles (derivadas finas, fuera de todo if); en un borde de profundidad cada pixel queda con lo suyo
-    float2 sgV = 1.0 - 2.0 * float2(uint2(v0.xy) & 1), qa = vlQ;
-    float eV = max(abs(ddx_fine(vlE)), abs(ddy_fine(vlE)));
-    qa += 0.5 * sgV.x * ddx_fine(qa); qa += 0.5 * sgV.y * ddy_fine(qa);
+  { // promedio de los 4 pixeles del cuadrado (derivadas finas, fuera de todo if): se arman los otros 3 y solo entran los que estan a una distancia parecida
+    float2 sgV = 1.0 - 2.0 * float2(uint2(v0.xy) & 1);
+    float3 q0 = float3(vlQ, vlE), qx = q0 + sgV.x * ddx_fine(q0), qy = q0 + sgV.y * ddy_fine(q0), qd = qx + sgV.y * ddy_fine(qx);
+    float3 wQ = step(abs(float3(qx.z, qy.z, qd.z) - vlE), 0.1 * vlE);
     if (vlE > 0.0) {
-      float2 acc = (eV < 0.1 * vlE ? qa : vlQ) * vlE;
-      vlDbg = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz * (vlPh * acc.x + vlSky * acc.y);
-      r0.xyz = r0.xyz * saturate(1.0 - vlT * acc.y) + vlDbg;               // 1 - sigma_t x lo juntado = la transmitancia de los 20 tramos, exacta
+      float2 acc = (q0.xy + wQ.x * qx.xy + wQ.y * qy.xy + wQ.z * qd.xy) / (1.0 + wQ.x + wQ.y + wQ.z) * vlE;
+      // la luz del cielo tambien llega menos bajo el techo (se ve cerca de un tercio del cielo): si no, quedaba un velo sobre las tribunas oscuras
+      vlDbg = max(pLc_color.xyz, 0.0) * g_psScene.m_exposure.zzz * (vlPh * acc.x + vlSky * lerp(acc.x, acc.y, 0.35));
+      r0.xyz = r0.xyz * saturate(1.0 - vlT * acc.y) + vlDbg;               // 1 - sigma_t x lo juntado = la transmitancia de los tramos, exacta
     }
   }
   // === PES21 (12/11 20:50, Agustin con 4 fotos) w445 POLEN Y MOTAS A CONTRALUZ (foto 3): motitas en el aire a ras del pasto (6 capas fijas

@@ -414,7 +414,7 @@ void GrassGameStatesRestore(ID3D11DeviceContext* c, GrassStScope& s);
 // despues del dibujo de 619b86cb; las hojas (18afff) y la base de la cancha (5e92 / c956) del cuadro siguiente la leen en t48
 void GrassSunVisAfterComposition(ID3D11DeviceContext* c);
 ID3D11ShaderResourceView* GrassSunVisSRV(ID3D11DeviceContext* c);   // para la base de la cancha (con referencia; null = como antes)
-void GrassSunVisNoteSunPass(ID3D11DeviceContext* c);                // BeforeDraw de las pasadas del sol: anota su RT2 y su mezcla (13/11: si no sirven no se copia)
+void GrassSunVisNoteSunPass(ID3D11DeviceContext* c, bool roof);                // BeforeDraw de las pasadas del sol: anota su RT2 y su mezcla (13/11: si no sirven no se copia)
 // (09/12 wn91iz) w447 v2: sombra del sol en el MUNDO para la base de la cancha (b10 + t37..t39, con referencias; false = como antes)
 bool GrassSunWorldGet(ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]);
 bool GrassSunWorldForBase(ID3D11DeviceContext* c, ID3D11Buffer** cb, ID3D11ShaderResourceView* srv[3]);

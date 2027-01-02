@@ -222,7 +222,7 @@ static const JugarVal kJugar[] = {
     // todo al maximo
     { 3, 61, 0, 4.0f }, { 3, 58, 0, 2.0f }, { 3, 885, 0, 0.0f }, { 3, 889, 2, 0.0f },
 };
-static const UINT kCartaCap = 12000;   // (02/01) tope de trozos de 16 matas (192 mil matas); la cancha entera pide menos
+static const UINT kCartaCap = 16384;   // (02/01) tope de trozos de 16 matas (262 mil matas); simulado: hasta 7100 a 1080p, 9081 a 1440p y 12498 a 4K
 static ID3D11VertexShader* s_cartaVS = nullptr; static ID3D11PixelShader* s_cartaPS = nullptr; static ID3D11Buffer* s_cartaIb = nullptr; static ID3D11ShaderResourceView* s_cartaSRV = nullptr; static const int kCartaNx = 56, kCartaNz = 37, kCartaMax = 480;   // celdas de 2 m
  static std::atomic<bool> s_cartaOk{false}; static std::atomic<int> s_cartaUse{0};
 static std::atomic<int> s_jugar{0}; static std::atomic<float> s_maxTope{500000.0f};
@@ -736,7 +736,7 @@ static void HyDropLocked() {
     if (s_r0Srv) s_r0Srv->Release(); if (s_r0Tex) s_r0Tex->Release(); s_r0Srv = nullptr; s_r0Tex = nullptr; s_r0Failed = false;
     if (s_r1Srv) s_r1Srv->Release(); if (s_r1Tex) s_r1Tex->Release(); s_r1Srv = nullptr; s_r1Tex = nullptr; s_r1Failed = false;
     if (s_r4Srv) s_r4Srv->Release(); if (s_r4Tex) s_r4Tex->Release(); s_r4Srv = nullptr; s_r4Tex = nullptr; s_r4Failed = false;
-    s_r0Desc = s_r4Desc = D3D11_TEXTURE2D_DESC();   // (13/11) sin esto SnapshotRT veia la misma descripcion y no volvia a crear las copias en el dispositivo nuevo
+    s_r0Desc = s_r1Desc = s_r4Desc = D3D11_TEXTURE2D_DESC();   // (13/11) sin esto SnapshotRT veia la misma descripcion y no volvia a crear las copias en el dispositivo nuevo
     if (s_svSrv) s_svSrv->Release(); if (s_svTex) s_svTex->Release(); s_svSrv = nullptr; s_svTex = nullptr; s_svFailed = false;   // (12/11 23:45) w447
     s_svDesc = D3D11_TEXTURE2D_DESC(); s_svFmt = DXGI_FORMAT_UNKNOWN; s_svMip = 0; s_svFrame = -100;   // la proxima composicion la vuelve a crear
     if (s_swCb) s_swCb->Release(); s_swCb = nullptr; for (auto*& v : s_swSrv) { if (v) v->Release(); v = nullptr; } s_swSunF = s_swCompF = s_swLastOkF = -100;   // (09/12 wn91iz) w447 v2
@@ -992,7 +992,7 @@ void GrassFrameBoundary(UINT flags) {
                   // reclamo 0 unos cuadros) y con 120 cuadros saltaba una falsa alarma con los pares bien (sesion 1ced45b 08:38:17)
                   if (e <= 0 && exec > 0) zeroExec++; else zeroExec = 0;
                   int tot = 0; if (e >= 1) for (int k = 1; k <= 3 * kBins; k++) tot += (int)q[k];
-                  if (tot > 12000) bigCnt++; else if (e >= 1) bigCnt = 0;
+                  if (tot > 16384) bigCnt++; else if (e >= 1) bigCnt = 0;
                   if ((zeroExec >= 600 || bigCnt >= 300) && Now() >= nextLog) { nextLog = Now() + 30.0;
                       Log("pasto v3: RECLAMO INCONSISTENTE: %s (reclamo %d, parcelas leidas %d, emisiones grabadas %d; contadores %p/%p reclamo %p/%p, pares %s)",
                           zeroExec >= 600 ? "emisiones ejecutadas pero reclamo en 0 durante 10 s" : "mas parcelas que celdas durante 5 s: contadores sin reiniciar", e, tot, exec, (void*)s_count, (void*)s_countUAV, (void*)s_claim, (void*)s_claimUAV,
@@ -1251,12 +1251,12 @@ static bool SunVisFmtOk(DXGI_FORMAT f, bool& coarse) {
     }
 }
 // BeforeDraw de las 9 pasadas del sol: su RT2 (se compara con el t14 de la composicion; 13/11: si es otro no se copia) y su mezcla (vistas chicas no)
-void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
+void GrassSunVisNoteSunPass(ID3D11DeviceContext* c, bool roof) {   // roof: esta variante lee la sombra del estadio en t4
     const bool puntas = GrassLive(447, 3) >= 0.001f;
     if (g_cfg.bypass || (!puntas && !RtShadowAmbOn() && !GrassAirRoofOn())) return;   // (22/12 tc7k1c) el rebote de luz con rayos tambien usa lo que copia SwNoteSun
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
-    SwNoteSun(c);   // (09/12 wn91iz) w447 v2: matrices y texturas de la sombra del sol para el pasto del cuadro siguiente
+    if (roof) SwNoteSun(c);   // (09/12 wn91iz) w447 v2: matrices y texturas de la sombra del sol para el pasto del cuadro siguiente
     if (!puntas) return;
     ID3D11RenderTargetView* rt[3] = {}; c->OMGetRenderTargets(3, rt, nullptr);
     const bool has2 = rt[2] != nullptr;

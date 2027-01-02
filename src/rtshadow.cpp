@@ -178,7 +178,8 @@ static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !g_cfg.bypass && !
 static bool On() { return SunOn() || AmbOn(); }
 static int s_sunLogF = -100000;
 static void AmbFail(const char* what, HRESULT hr) { if (s_ambFail.empty()) { s_ambFail = what; Log("rayos: luz de ambiente APAGADA para esta sesion: %s (0x%08x). La sombra del sol sigue", what, (unsigned)hr); } }
-static int s_runF = -100000, s_backF = -100000, s_warm = 0;   // (02/01) ultimo cuadro trazado, cuadro en que volvieron, y cuantos faltan para trazar de nuevo
+bool VramNow(double& useMB, double& budMB);   // revision.cpp
+static int s_runF = -100000, s_backF = -100000, s_warm = 0, s_offF = -100000;   // (02/01) ultimo cuadro trazado, cuadro en que volvieron, cuantos faltan para trazar de nuevo, y ultimo cuadro con los rayos apagados (vista original, menu)
 static double s_lostT = -1.0; static int s_revive = 0;   // (01/01 tc7k1c) cuando se cayo el dispositivo D3D12 (< 0 = no se cayo) y cuantas veces se volvio a armar
 // (02/01 tc7k1c) CAJA NEGRA. Tres caidas del D3D12 el 02/01 (nvlddmkm 13, "MMU Fault" en un shader), las tres a menos de 1 s de volver de la vista original,
 // con la memoria de la placa al 94 %. Si vuelve a pasar, el propio D3D12 dice que orden se estaba haciendo y que memoria se quiso leer
@@ -351,6 +352,10 @@ static bool InitD3D12() {
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS bi{}; bi.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
     bi.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD | D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE; bi.NumDescs = 1; bi.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY; bi.pGeometryDescs = &gd;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO pb{}; s_d12->GetRaytracingAccelerationStructurePrebuildInfo(&bi, &pb);   // (26/12) con ALLOW_UPDATE: el tamano sirve para las dos formas
+    // (02/01) el tamano solo vale para las mismas opciones con que se arma: con x905 = 0 se arma SIN actualizacion y podia pedir mas lugar que el reservado (escribir afuera = falla de la placa)
+    { D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO p2{}; const auto fl = bi.Flags; bi.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD; s_d12->GetRaytracingAccelerationStructurePrebuildInfo(&bi, &p2); bi.Flags = fl;
+      Log("rayos: malla %llu / %llu bytes con actualizacion, %llu / %llu sin", (unsigned long long)pb.ResultDataMaxSizeInBytes, (unsigned long long)pb.ScratchDataSizeInBytes, (unsigned long long)p2.ResultDataMaxSizeInBytes, (unsigned long long)p2.ScratchDataSizeInBytes);
+      pb.ResultDataMaxSizeInBytes = (std::max)(pb.ResultDataMaxSizeInBytes, p2.ResultDataMaxSizeInBytes); pb.ScratchDataSizeInBytes = (std::max)(pb.ScratchDataSizeInBytes, p2.ScratchDataSizeInBytes); }
     pb.ScratchDataSizeInBytes = (std::max)(pb.ScratchDataSizeInBytes, pb.UpdateScratchDataSizeInBytes); s_blasUpd = false; s_blasTris = 0;
     s_blas = MakeBuffer(pb.ResultDataMaxSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     s_blasScratch = MakeBuffer(pb.ScratchDataSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -498,7 +503,8 @@ static bool BackResident() {
     ID3D12Pageable* a[24]; UINT n = 0; auto add = [&](ID3D12Pageable* p) { if (p && n < 24) a[n++] = p; };
     add(s_geo12); add(s_geoTex12); add(s_blas); add(s_blasScratch); add(s_tlas); add(s_tlasScratch); add(s_inst); add(s_qread); add(s_heap); add(s_depth12); add(s_mask12); add(s_raw12);
     add(s_ambRaw12); add(s_ambTmp12); add(s_ambCam12); add(s_amb12); add(s_alb12); for (int i = 0; i < 2; i++) { add(s_ambH12[i]); add(s_ambZ12[i]); }
-    if (FAILED(s_d12->MakeResident(n, a))) return false;
+    const HRESULT hr = s_d12->MakeResident(n, a);
+    if (FAILED(hr)) { static int said = 0; if (said++ < 3) Log("rayos: MakeResident 0x%08x", (unsigned)hr); return hr != E_OUTOFMEMORY; }   // solo sin lugar se espera; otro error no frena los rayos
     s_d12->Evict(n, a); return true;
 }
 static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
@@ -509,7 +515,8 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
         if (PresentNo() - s_noRoomF < 60) return false;
         if (!BackResident()) { if (s_d12->GetDeviceRemovedReason() != S_OK) { Fail("el dispositivo D3D12 se cayo", s_d12->GetDeviceRemovedReason()); return false; }
             static bool said = false; if (!said) { said = true; Log("rayos: no hay lugar en la placa para volver a trazar, se prueba cada 60 cuadros"); } s_noRoomF = PresentNo(); return false; }
-        s_backF = PresentNo(); s_warm = 4; if (gap < 100000) Log("rayos: vuelven despues de %d cuadros parados", gap); }
+        s_backF = PresentNo(); s_warm = s_offF > s_runF ? 4 : 0; s_blasUpd = false;   // en un corte de camara (nadie cerca un rato) entran en el primer cuadro, sin salto de sombra
+        if (gap < 100000 && s_warm) { double u = 0, b = 0; VramNow(u, b); Log("rayos: vuelven despues de %d cuadros parados, placa %.0f de %.0f MB", gap, u, b); } }
     const bool warm = s_warm > 0; if (warm) { s_warm--; sun = amb = false; }   // los primeros cuadros solo arman la escena: nada se traza contra una escena a medio volver
     // lista libre (la del cuadro de hace tres)
     const int ix = s_allocIx; s_allocIx = (ix + 1) % (int)kAllocs;
@@ -839,7 +846,7 @@ ID3D11ShaderResourceView* RtShadowBeforeSun(ID3D11DeviceContext* c) {
     UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE; D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; c->RSGetViewports(&nv, vps);
     D3D11_VIEWPORT vp{}; if (nv) vp = vps[0]; if (!nv || vp.Width < 16.0f) { vp.TopLeftX = vp.TopLeftY = 0; vp.Width = (float)td.Width; vp.Height = (float)td.Height; }
     s_sunSeen.store(PresentNo(), std::memory_order_relaxed);
-    { std::lock_guard<std::mutex> lk(s_scrMx); if (!EnsureScreen(td.Width, td.Height)) { t2->Release(); return nullptr; } }
+    { std::lock_guard<std::mutex> lk(s_scrMx); if (!EnsureScreen(td.Width, td.Height)) { t2->Release(); return s_failed.load() ? nullptr : s_neutral; } }
     ID3D11ShaderResourceView* depth = DepthForTrace(c, t2); t2->Release();
     if (c == g_dev.imm) { s_mode = 1; TraceNow(depth, vp, td.Width, td.Height); depth->Release(); return s_maskSRV ? s_maskSRV : s_neutral; }
     s_mode = 2;
@@ -1069,7 +1076,7 @@ static void ResetCapture() {
 // la sombra del estadio quedaban apagados hasta cerrar el juego. El D3D11 del juego sigue vivo: se suelta TODO lo del D3D12 y se arma de nuevo.
 // Con cuidado: Windows cierra todo si la placa se reinicia 5 veces en 60 s, asi que se espera 90 s (y 5 minutos la segunda vez), dos veces como
 // mucho por sesion, y solo si entra en la memoria de la placa. Con s_failed puesto ningun otro hilo usa nada de esto (On() da falso).
-bool EstadioReset12(); bool VramNow(double& useMB, double& budMB);   // rtestadio.cpp / revision.cpp
+bool EstadioReset12();   // rtestadio.cpp
 static void DropAll() {
     std::lock_guard<std::mutex> l1(s_scrMx); std::lock_guard<std::mutex> l2(s_mx);
     SafeRel(s_depthRTV); SafeRel(s_depth11); SafeRel(s_depth12); SafeRel(s_maskSRV); SafeRel(s_maskUAV); SafeRel(s_mask11); SafeRel(s_mask12); SafeRel(s_raw12);
@@ -1103,7 +1110,7 @@ void RtShadowPresent() {
     { std::lock_guard<std::mutex> lk(s_mx); s_gpu = RtRec{}; s_gsLast = s_gsSince; s_gsSince = 0; s_probeSince = 0; } s_traced = false;
     float* J = g_cfg.live[kRowAmbInfo];
     if ((On() || EstadioOn()) && !s_triedInit) { s_triedInit = true; InitD3D12(); }   // (24/12) el estadio usa el mismo puente aunque la sombra y la luz de los jugadores esten apagadas
-    if (!On()) { for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; s_sel = false; s_bound = 0; s_dirty = true; return; }
+    if (!On()) { s_offF = PresentNo(); for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; s_sel = false; s_bound = 0; s_dirty = true; return; }
     if (!s_ready) { I[0] = J[0] = 0.0f; return; }
     s_presents++; s_totFrames++;
     const bool fresh = ReadPositions(); ChoosePeople(fresh); ResetCapture();
@@ -1157,6 +1164,6 @@ ID3D11ShaderResourceView* RtShadowMaskSRV() { return s_ready ? s_maskSRV : nullp
 ID3D12Device5* RtShadowDevice12() { return s_ready ? s_d12 : nullptr; }
 bool RtShadowShared11(const D3D11_TEXTURE2D_DESC& d, ID3D11Texture2D** o11, ID3D12Resource** o12, const char* what, bool* sim) { return Shared11(d, o11, o12, what, sim); }
 ID3D11GeometryShader* RtShadowAllGS(int layout) { return s_ready && layout >= 0 && layout < 2 ? s_gs[1][layout] : nullptr; }
-bool RtShadowSunWorld(float o[3]) { const float l = s_sunLog[0] * s_sunLog[0] + s_sunLog[1] * s_sunLog[1] + s_sunLog[2] * s_sunLog[2]; if (l < 0.5f || PresentNo() - s_sunLogF > 600 || FreeSun()) return false; for (int k = 0; k < 3; k++) o[k] = s_sunLog[k] / sqrtf(l); return true; }
+bool RtShadowSunWorld(float o[3]) { const float l = s_sunLog[0] * s_sunLog[0] + s_sunLog[1] * s_sunLog[1] + s_sunLog[2] * s_sunLog[2]; if (!(l >= 0.5f) || !(l < 2.0f) || PresentNo() - s_sunLogF > 600 || FreeSun()) return false; for (int k = 0; k < 3; k++) o[k] = s_sunLog[k] / sqrtf(l); return true; }
 
 } // namespace fx

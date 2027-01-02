@@ -243,7 +243,7 @@ static bool Init() {
     HRESULT hr; D3D12_COMMAND_QUEUE_DESC qd{}; qd.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
     if (FAILED(hr = s_d->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&s_q)) || FAILED(hr = s_d->CreateCommandAllocator(qd.Type, __uuidof(ID3D12CommandAllocator), (void**)&s_al)) ||
         FAILED(hr = s_d->CreateCommandList(0, qd.Type, s_al, nullptr, __uuidof(ID3D12GraphicsCommandList4), (void**)&s_l)) || FAILED(hr = s_d->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&s_fe))) { Off("cola de computo", hr); return false; }
-    s_l->Close(); s_q->GetTimestampFrequency(&s_freq);
+    s_l->Close(); s_l->SetName(L"estadio"); s_q->GetTimestampFrequency(&s_freq);
     typedef HRESULT (WINAPI *PfnSer)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**, ID3DBlob**); HMODULE m = GetModuleHandleW(L"d3d12.dll"); PfnSer ser = m ? (PfnSer)GetProcAddress(m, "D3D12SerializeRootSignature") : nullptr; if (!ser) { Off("d3d12.dll", E_FAIL); return false; }
     // b0 constantes, t0 escena, t1 normales, tabla u0 (sol) u1 (luz)
     D3D12_DESCRIPTOR_RANGE rg{}; rg.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg.NumDescriptors = 2; D3D12_ROOT_PARAMETER rp[4] = {}; rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; rp[0].Constants.Num32BitValues = sizeof(Cons) / 4;

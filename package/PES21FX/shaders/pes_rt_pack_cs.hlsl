@@ -21,6 +21,6 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 s = -g_pv[g_sunPv * 8u + 6u].xyz; const float l = length(s);
     s = l > 1e-4 ? s / l : float3(0, 0, 0); o = float4(s.y < 0.0 ? -s : s, 1.0);
   } else if (i >= 32u) { const float4 c = g_so[i - 32u]; o = c.w > 0.5 && all(abs(c.xyz) < 1e4) && all((asuint(c.xyz) & 0x7f800000u) != 0x7f800000u) ?   /* (02/01) un vertice roto no llega a la escena de rayos */
-    float4(c.xyz, 1.0) : float4(g_so[3].xyz, 0.0); }
+    float4(c.xyz, 1.0) : float4(all(abs(g_so[3].xyz) < 1e4) ? g_so[3].xyz : float3(0, 0, 0), 0.0); }
   g_out[uint2(i & 4095u, i >> 12)] = o;
 }
