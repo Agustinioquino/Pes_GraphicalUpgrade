@@ -1,6 +1,7 @@
 # PES21 FX (02/01/2027 vcc50i) - arma el paquete del recorte por tramos desde los archivos VIVOS (copias de solo lectura):
 #   common_package.fpk con las 6 piernas ordenadas, cuerpo_u_1..6.fmdl ordenados, una tabla por malla, prendas.txt y crc.txt.
 # No cambia vertices ni cantidades de indices: la imagen es la misma con o sin la parte de la DLL (ver tramos.py).
+# Tablas version 2: bandas que terminan en una fila entera de la malla (borde parejo), con minimo y maximo por banda.
 # Uso: python3 armar_paquete.py <common_package.fpk vivo> <carpeta de cuerpo_u vivos> <salida>
 import sys, os, zlib, tempfile
 sys.path[:0] = [__file__.rsplit('/', 1)[0], __file__.rsplit('/', 2)[0]]
