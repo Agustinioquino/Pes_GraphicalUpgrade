@@ -40,7 +40,7 @@ std::map<int, float> s_puesto;                 // lo que las capas pusieron en l
 std::map<int, float> s_capas;                  // lo mismo sin la capa 4: "volver a lo guardado" de una fila vuelve a esto
 std::map<int, float> s_previo;                 // cambios sin guardar del usuario que quedaron tapados por un preset: vuelven al sacarlo
 bool s_conCal = false, s_leyendo = false;      // la ultima vez habia una calidad puesta / LoadConfig a medio hacer
-struct Copia { bool hay = false, conCal = false; std::vector<float> live; std::map<int, float> puesto, capas, mios, previo; } s_copia;   // como estaba todo al empezar una prueba
+struct Copia { bool hay = false, conCal = false; std::vector<float> live; std::map<int, float> puesto, capas, mios, previo; std::map<std::string, float> ropa, ropaMia, ropaPuesta; } s_copia;   // como estaba todo al empezar una prueba
 struct Medida { double esperar = 8.0, seg = 0; std::vector<float> ms; bool subiendo = false, bajo = false; } s_med;
 PresetFile s_cal; std::string s_calFile;       // preset de calidad leido
 float s_opcIni[4] = {};                        // [Opciones]: lo que trae el ini
@@ -285,16 +285,17 @@ void CalidadFinPrueba() {   // con g_cfgMutex tomado (TestEnd, ya apagada la pru
     if (s_copia.hay) {
         std::map<int, float> t = s_puesto; for (auto& a : s_copia.puesto) t[a.first] = 0;
         for (auto& a : t) Pon(a.first, s_copia.live[a.first]);
-        s_puesto = s_copia.puesto; s_capas = s_copia.capas; s_mios = s_copia.mios; s_previo = s_copia.previo; s_conCal = s_copia.conCal; s_copia = Copia();
+        s_puesto = s_copia.puesto; s_capas = s_copia.capas; s_mios = s_copia.mios; s_previo = s_copia.previo; s_conCal = s_copia.conCal;
+        if (g_cfg.clothVals != s_copia.ropa) { g_cfg.clothVals = s_copia.ropa; g_cfg.clothDirty = true; g_cfg.clothChangeT = Now(); }   // lo que la prueba haya movido de la ropa no es del usuario
+        s_ropaMia = s_copia.ropaMia; s_ropaPuesta = s_copia.ropaPuesta; s_copia = Copia(); EscribirEstado();
     }
-    for (auto& p : s_ropaPuesta) g_cfg.clothVals[p.first] = p.second;   // lo que la prueba haya movido de la ropa no es del usuario
     s_calFile = "?"; Poner(false); if (antes != s_modo) Log("calidad: fin de la prueba, vuelve el modo %s", s_modo.c_str());
 }
 void CalidadInicioPrueba() {   // con g_cfgMutex tomado, ANTES de marcar la prueba
     if (!s_leido) return;
     Recoger(); if (RecogerRopa()) EscribirEstado();
     s_copia.live.resize(kParamCount * 4); for (int k = 0; k < kParamCount * 4; k++) s_copia.live[k] = Vivo(k);
-    s_copia.puesto = s_puesto; s_copia.capas = s_capas; s_copia.mios = s_mios; s_copia.previo = s_previo; s_copia.conCal = s_conCal; s_copia.hay = true;
+    s_copia.puesto = s_puesto; s_copia.capas = s_capas; s_copia.mios = s_mios; s_copia.previo = s_previo; s_copia.conCal = s_conCal; s_copia.ropa = g_cfg.clothVals; s_copia.ropaMia = s_ropaMia; s_copia.ropaPuesta = s_ropaPuesta; s_copia.hay = true;
 }
 
 // hilo de render, cada cuadro (PollMatch), sin g_cfgMutex
