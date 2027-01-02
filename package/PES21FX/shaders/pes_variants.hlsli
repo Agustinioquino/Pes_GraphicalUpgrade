@@ -36,16 +36,16 @@ float PesVariantTCode(float code) {
 // (27/10 d) cerca del anillo del cuello la variante se apaga: el atletico subia el trapecio y el pecho alto contra la base del cuello
 // de la cara (que no se mueve) y el cuello quedaba hundido. Borde del torso por angulo = el mismo de pes_collar.hlsli (TorsoBody_cuello
 // 1.14); 1 lejos, 0 en el anillo, fundido en 6 cm hacia abajo y hacia afuera.
+// (14/12 azl302) union nueva: el ULTIMO anillo del cuello de la cara (pes_neck_ring.hlsli), donde el torso esta soldado; 0 en el
+// anillo, entero a 6 cm por abajo / por afuera (antes el collar de TorsoBody, hasta 12 cm mas arriba en el escote)
+#include "pes_neck_ring.hlsli"
 float PesVarNeckKeep(float3 rest) {
-  float3 q = float3(abs(rest.x), rest.y, rest.z);
-  if (q.y < 1.36) return 1.0;
-  float2 w = float2(q.x, q.z - 0.045); float r = max(length(w), 1e-4);
-  float c1 = w.y / r, c2 = 2.0 * c1 * c1 - 1.0, c3 = (4.0 * c1 * c1 - 3.0) * c1, c4 = 2.0 * c2 * c2 - 1.0;
-  float yb = 1.53392 - 0.02134 * c1 - 0.0075 * c2 + 0.00721 * c3 - 0.0029 * c4;
-  float dy = max(yb - q.y, 0.0), dr = max(r - 0.075, 0.0);   // abajo del borde y afuera del cuello (radio ~7.5 cm)
-  return smoothstep(0.0, 0.06, sqrt(dy * dy + dr * dr));
+  if (rest.y < 1.30) return 1.0;
+  return smoothstep(0.0, 0.06, PesNeckRingDist(rest));
 }
 Texture2D<float4> g_varData : register(t127);
+// (06/12 r6b39o) la DLL dio datos para esta malla (torso / brazos / manos conocidos por cantidad de indices)
+bool PesVariantKnown() { uint w = 0, h = 0; g_varData.GetDimensions(w, h); return w > 0; }
 // mezcla la variante tv sobre la posicion / normal / tangente de reposo del vertice vid (solo si t127 tiene los datos de esta
 // malla y la posicion de reposo coincide con alguna version: si no, no toca nada).
 // (26/10 b) datos de 10 filas por version: 0 reposo, 1..3 robusto, 4..6 atletico, 7..9 BASE (el relieve del normal map de
@@ -86,6 +86,22 @@ bool PesVariantMorph(uint vid, float tv, inout float3 p, inout float3 n, inout f
   tg = lerp(t0, t1, a); tg = tg - n * dot(tg, n);
   float tl = dot(tg, tg); tg = tl > 1e-10 ? tg * rsqrt(tl) : tg;
   return true;
+}
+// (06/12 r6b39o) modelo unico (cuerpo_u de CuerpoPropio): sus mallas del torso tienen la MISMA cantidad de indices que las de
+// TorsoBody (26634 / 27201 / 34683) y la DLL les enlaza estos datos, pero el orden de los vertices es otro (mismo indice: mediana
+// 176 mm, 0 % a menos de 1 mm), asi que PesVariantMorph no les pone la base esculpida. true = hay datos para este dibujo, la base
+// esculpida (x289) esta prendida y el reposo de este vertice no coincide con ninguna version: el VS lo avisa al PS en o6.w
+// (pes_skintone.hlsli: PesSkinVarMiss) para que no le saque al normal map el relieve que la malla no recibio
+bool PesVariantRestMiss(uint vid, float3 p) {
+  uint w = 0, h = 0; g_varData.GetDimensions(w, h);
+  if (w == 0) return false;
+  uint R = (h % 10u == 0u) ? 10u : 7u;
+  if (R != 10u || h < R || IniParams.Load(int2(289, 0)).x <= 0.5) return false;
+  if (vid >= w) return true;
+  uint nv = min(h / R, 8u);
+  float bd = 1e9;
+  [loop] for (uint k = 0; k < nv; k++) { float3 b = g_varData.Load(int3(vid, R * k, 0)).xyz - p; bd = min(bd, dot(b, b)); }
+  return bd > 1e-6;
 }
 #endif
 

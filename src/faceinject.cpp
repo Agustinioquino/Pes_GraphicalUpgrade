@@ -132,9 +132,12 @@ void FaceInjectPresent() {
     char tids[96] = {}; int nt = 0; size_t o = 0;
     for (auto& s : s_tid) { unsigned v = s.exchange(0); if (v) { nt++; o += snprintf(tids + o, sizeof tids - o, "%s%u", o ? "," : "", v); if (o >= sizeof tids) break; } }
     if (!fc && !bd && !ot) { Log("inyeccion caras: %.0f s sin rigs (menu o carga)", sec); return; }
-    extern std::atomic<unsigned> g_exprReapplied, g_exprReapplyBusy, g_exprReapplyStale, g_exprReapplyFar;
+    extern std::atomic<unsigned> g_exprReapplied, g_exprReapplyBusy, g_exprReapplyStale, g_exprReapplyFar, g_exprTrem[4];
     const unsigned rap = g_exprReapplied.exchange(0), rbz = g_exprReapplyBusy.exchange(0), rst = g_exprReapplyStale.exchange(0), rfr = g_exprReapplyFar.exchange(0);
     Log("inyeccion caras: reaplicado %u huesos (ocupado %u; cara cambiada / cargando %u; hueso en otra pose %u) [expr_inyeccion %d]", rap, rbz, rst, rfr, g_cfg.optExprInject);
+    const unsigned tp = g_exprTrem[0].exchange(0), tpv = g_exprTrem[1].exchange(0), tc = g_exprTrem[2].exchange(0), tcv = g_exprTrem[3].exchange(0);
+    if (tp || tc) Log("temblor de la cara: parpados %u de %u cuadros (%.2f %%), comisuras %u de %u (%.2f %%) [parpados siguen al ojo %d, expresiones %d]",
+        tpv, tp, tp ? 100.0 * tpv / tp : 0.0, tcv, tc, tc ? 100.0 * tcv / tc : 0.0, g_cfg.live[650][0] < 0.5f ? 1 : 0, g_cfg.live[340][0] > 0.5f ? 1 : 0);
     Log("inyeccion caras: %.0f s, %d cuadros: caras %u (%d distintas, en %u cuadros = %.0f %%, %.1f por cara y cuadro; padre conocido %u), "
         "cuerpos %u (de personaje %u), otros rigs %u, ilegibles %u; hilos de la cara %d [%s]",
         sec, frames, fc, nf, ff, frames > 0 ? 100.0 * ff / frames : 0.0, (nf && ff) ? (double)fc / ((double)nf * ff) : 0.0, fk, bd, bk, ot, bad, nt, tids);

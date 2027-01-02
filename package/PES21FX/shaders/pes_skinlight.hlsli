@@ -37,13 +37,13 @@ float3 PesSkDiffuse(float rawNdotL, float trans, float transFloor, float zView, 
   bool uni = IniParams.Load(int2(95,0)).w > 0.5;
   float4 P3 = IniParams.Load(int2(3,0));
   float wd = uni ? 1.5 : (P3.x > 0 ? P3.x : 1.0);
-  float3 w = saturate(trans) * wd * float3(1.0, 0.6, 0.45);
+  float3 w = PesSkScatT(trans) * wd * float3(1.0, 0.6, 0.45);   // (09/12 wn91iz) fila 618: piso de piel (el cuerpo difunde como la cara)
   { float4 Q62 = IniParams.Load(int2(62,0)); if (Q62.x > 0.5 && Q62.w > 0.0) w *= lerp(1.0, 0.45 + 1.4 * curv, saturate(Q62.w)); }
   w = min(w * 0.12, float3(0.22, 0.11, 0.07));
   if (uni) {
     float mpp = max(abs(zView) * abs(g_psScene.m_projectionParam.x) * 2.0 / max(g_psScene.m_viewportSize.x, 1.0), 1e-6);
     float rPx = 0.006 * max(IniParams.Load(int2(95,0)).x, 0.3) / mpp;
-    w *= 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0);
+    w *= PesSkinV5() ? 1.0 - PesV5NearK(mpp) : 1.0 - 0.85 * saturate((rPx - 1.0) / 5.0);   // (03/12 08uxdh) piel v5: la misma medida que la pasada de Burley
   }
   float3 d = saturate(PesSkSoftTerm(rawNdotL, w));
   return max(d, min(transFloor, 0.03).xxx);
@@ -60,22 +60,36 @@ float3 PesSkTrans(float3 n, float3 V, float3 L, float trans) {
     float back = saturate(dot(-n, L));
     float3 sigT = float3(1.0, 3.6, 6.5) * (P34.y > 0 ? P34.y : 1.0);
     float3 Tr = exp(-(1.15 - thin) * sigT) * thin;
-    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, saturate(P76.y));
+    float thinGate = lerp(smoothstep(0.45, 0.85, thin), 1.0, PesSkinV5() ? 0.0 : saturate(P76.y));   // (04/12 08uxdh) piel v5: la piel gruesa no deja pasar luz (sin el naranja de y76)
     return PESTransColor(Tr * fwd * (0.6 + 0.4 * back) * thinGate * P5.x * 1.6 * sssV2, P34.z);
   }
   float3 tO = thin * smoothstep(0.45, 0.85, thin) * pow(saturate(dot(V, -Lt)), 3.0) * float3(1.0, 0.24, 0.10) * P5.x;
   return PESTransColor(tO, P34.z);
 }
 
+// (04/12 08uxdh) la misma con el grosor MEDIDO en el atlas: con la piel v5 el grosor manda (PesV5TransDens / Thick / BackLo en pes_skin5.hlsli)
+float3 PesSkTransThickM(float thickM, float3 n, float3 L, float rawNdotL, float trans) {
+  float4 P64 = IniParams.Load(int2(64, 0));
+  float thin = saturate(trans * 1.6);
+  float dens = PesV5TransDens(P64.w > 0 ? P64.w : 30.0, thin);
+  float3 Tt = PESTransColor(PESSkinTransmittance(PesV5TransThick(thickM, dot(L, -n)) * dens), IniParams.Load(int2(34, 0)).z);
+  float backL = smoothstep(PesV5BackLo((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0), 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, PesV5ThinT(thin, thickM))) * PesV5TransZone(PesV5ThinT(thin, thickM));   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
+  return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
+}
 // (04/11 b) contraluz por GROSOR (la de las 5 grandes del sol): densidad del mapa de SSS, perfil de Jimenez, color z34, y solo la
 // piel de espaldas a la luz. Con el grosor del atlas (7dbbc) o el estimado por la forma (PesSkThickCurv, sin atlas)
 float3 PesSkTransThick(float thickM, float3 n, float3 L, float rawNdotL, float trans) {
+  // (06/12 08uxdh, Agustin: "que se apliquen a los rostros de manera correcta y dependiendo los tipos de escenas") con la piel v5 los
+  // focos de noche (9ce9 / d503 / d0e9) y el grosor estimado por la forma usaban todavia la densidad vieja (w64 x (1.25 - fino) = 7.5 por
+  // metro en lo fino: 2 cm de carne dejaban pasar el 70 % del rojo), la que el 04/12 se saco del sol por las manchas naranjas. Ahora
+  // de noche vale lo mismo que de dia: el grosor manda, sin contraluz en parpados y labios
+  if (PesSkinV5()) return PesSkTransThickM(thickM, n, L, rawNdotL, trans);
   float4 P64 = IniParams.Load(int2(64, 0));
   float thin = saturate(trans * 1.6);
   float dens = (P64.w > 0 ? P64.w : 30.0) * (1.25 - thin);
   float3 Tt = PESTransColor(PESSkinTransmittance(thickM * dens), IniParams.Load(int2(34, 0)).z);
-  float backL = smoothstep(0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp(0.35, 1.0, smoothstep(0.25, 0.75, thin));
-  return Tt * backL * P64.z * 0.8;
+  float backL = smoothstep((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? -0.30 : 0.0, 0.35, dot(L, -n)) * (1.0 - saturate(rawNdotL * 3.0)) * lerp((all(IniParams.Load(int2(544,0)) == 0.0) || IniParams.Load(int2(544,0)).x > 0.5) ? 0.0 : 0.35, 1.0, smoothstep(0.25, 0.75, PesV5ThinT(thin, thickM))) * PesV5TransZone(PesV5ThinT(thin, thickM));   // (06/12) v5: sin contraluz en lo poco fino (parpados, labios)
+  return Tt * backL * PesV3Trans(P64.z) * 0.8;   // (24/11 ru34vc p) 544 v3: contraluz real
 }
 
 // (04/11 entrecejo) curvatura CONVEXA para el grosor de la contraluz: Agustin vio una linea dura del entrecejo por la nariz, en el
@@ -107,10 +121,13 @@ float3 PesSkSpec(float3 specGame, float3 n, float3 V, float3 L, float roughG, fl
     float3 sunN = PESSunColor(); float sl = max(dot(sunN, float3(0.3, 0.59, 0.11)), 1e-4); sunN /= sl;
     float lumS = dot(r1, float3(0.3, 0.59, 0.11));
     r1 = lerp(r1, lumS * sunN, saturate(Q103.x));
-    r1 *= lerp(1.0, lerp(0.55, 1.7, rim), saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
+    r1 *= lerp(1.0, lerp(0.55, 1.7, rim), PesSkinV5() ? 0.0 : saturate(Q103.y)) * (Q103.z > 0 ? Q103.z : 1.0);
   }
   float3 H = normalize(L + V);
   float nl = saturate(dot(n, L));
+  // (04/12 08uxdh) piel v5: doble lobulo sobre el brillo del juego, igual que en las pasadas del sol (sin el lobulo fino sumado). Si la pasada no
+  // trae brillo del juego (specGame 0) queda el lobulo fino de antes, si no la piel se quedaria sin brillo
+  if (PesSkinV5() && any(specGame > 0.0)) { float aG = max(roughG, 0.02); return r1 * PesV5DualRatio(saturate(dot(n, H)), nl, saturate(dot(n, V)), aG * aG) + PesV5Coat(n, V, H, nl, aG * aG) * lightC * shadow; }   // (08/12) + capa de sebo
   float rS = PESSkinSharpRough(roughG, P5.w); float a2 = rS * rS; float a4 = a2 * a2;
   float nh = saturate(dot(n, H));
   float dd = nh * nh * (a4 - 1) + 1;
@@ -232,12 +249,12 @@ float3 PesSkDecN(float2 uv) {
 float PesSkMicroShadow(float4 AB, float4 clipP, float2 pos, float zC, float3 L, float nl, float3 lightC) {
   float4 MS = IniParams.Load(int2(88,0));
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
-  if (MS.y < 0.5 || MS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zA > 6.0 || dot(lightC, 0.3333.xxx) * nl < 0.01) return 1.0;
+  if (MS.y < 0.5 || MS.x <= 0.0 || nl < 0.03 || zA < 0.1 || PesDetDist(zA, g_psScene.m_projectionParam.y) > 6.0 || dot(lightC, 0.3333.xxx) * nl < 0.01) return 1.0;   // (08/12) 570
   if (PesSkMouthPx(pos)) return 1.0;
   float pxm = g_psScene.m_viewportSize.x / max(2.0 * abs(g_psScene.m_projectionParam.x) * zA, 1e-5);   // pixeles por metro
   float rBase = 0.006 * (MS.w > 0.001 ? clamp(MS.w, 0.25, 4.0) : 1.0);
   float R = max(rBase, 5.0 / pxm);
-  float farK = saturate((3.0 * rBase - R) / (1.5 * rBase) + 1.0);
+  float farK = saturate((3.0 * PesDetMul() * rBase - R) / (1.5 * PesDetMul() * rBase) + 1.0);   // (08/12) 570: hasta 3 x 570 largos
   if (farK < 0.01) return 1.0;
   float2 sC = clipP.xy / clipP.w;
   float3 P0 = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
@@ -290,7 +307,8 @@ float PesSkFaceShadow0(float4 AB, float4 clipP, float2 pos, float zC, float3 L, 
   float4 CS = IniParams.Load(int2(52,0));
   float zSgn = zC < 0.0 ? -1.0 : 1.0, zA = abs(zC);
   // solo donde hay luz que quitar (con 26 a 48 focos por cuadro en el editor, los que casi no aportan no trazan)
-  if (CS.w < 0.5 || CS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zA > 8.0 || dot(lightC, 0.3333.xxx) * nl < 0.004) return 1.0;   // (10/11 b) 76 focos en el editor: solo trazan los que se ven
+  float zDf = PesDetDist(zA, g_psScene.m_projectionParam.y);   // (08/12) 570: distancia del detalle
+  if (CS.w < 0.5 || CS.x <= 0.0 || nl < 0.03 || zA < 0.1 || zDf > 8.0 || dot(lightC, 0.3333.xxx) * nl < 0.004) return 1.0;   // (10/11 b) 76 focos en el editor: solo trazan los que se ven
   if (PesSkMouthPx(pos)) return 1.0;
   float2 sC = clipP.xy / clipP.w;
   float3 Pv = float3((sC - g_psScene.m_cameraCenterOffset.xy) * g_psScene.m_projectionParam.xy * zC, zC);
@@ -321,7 +339,7 @@ float PesSkFaceShadow0(float4 AB, float4 clipP, float2 pos, float zC, float3 L, 
     }
   }
   // junto al terminador la sombra la da la propia forma (y la difunde la SSSS): el trazado entra de a poco, sin escalones
-  occ *= smoothstep(0.03, 0.22, nl) * saturate((8.0 - zA) / 3.0);
+  occ *= smoothstep(0.03, 0.22, nl) * saturate((8.0 - zDf) / 3.0);
   return 1.0 - saturate(occ * CS.x);
 }
 #endif

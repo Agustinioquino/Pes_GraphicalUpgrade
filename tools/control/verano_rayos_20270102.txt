@@ -1,0 +1,11 @@
+# 02/01/2027, punta 0a4904c7. Despues de verano_luz. Toma Baja de un jugador al sol con otros cerca, en pausa. Mirar temperatura (menos de 83 C) y VRAM antes.
+# NO usar bypass en esta lista. Entre renglones leer PES21FX.log: "cuenta imposible", "MakeResident", "se cayo", "atrasada", "malla ... sin", "vuelven".
+# El paso apagado -> prendido es lo que cortaba el juego: se prueba dos veces y, si aguanta, recien ahi se usa el preset Capturas con rayos.
+cuadros | 90
+rayos_sus_valores | |
+sol_apagado | | x800=0, x808=0
+rayos_vuelven | |
+sol_apagado_2 | | x800=0, x808=0
+rayos_vuelven_2 | |
+rayos_300_mil | | w800=300
+base2 | |

@@ -1,0 +1,31 @@
+# (25/12) Partido DE DIA CON SOL: confirmar de una pasada lo instalado el 23 y 24/12 que Agustin todavia no vio.
+# Repeticion en PAUSA con un jugador al sol, menu cerrado. Cada arreglo va al lado de "como antes" (su opcion del menu), asi se ve si cambia.
+# Correr: control.py fotos dia_confirmar_20261225.txt <carpeta>. Despues, por jugador: pelo_luz_901.txt --jugador Messi y caras_895.txt --jugador Dibu / Paz.
+# No guarda nada: cada valor vuelve solo al terminar.
+cuadros | 60
+juego_mod | |
+juego_original | | bypass=1
+# sol del mod: antes giraba con la camara (y628 = 1 es la cuenta vieja). Con el arreglo las dos vistas deben dar la misma direccion de luz
+sol_frente | cara 0 0 0.20 0 |
+sol_frente_como_antes | cara 0 0 0.20 0 | y628=1
+sol_giro180 | cara 180 0 0.20 0 |
+sol_giro180_como_antes | cara 180 0 0.20 0 | y628=1
+# sombras al mover la camara y rayos al girar: seis giros seguidos, la sombra del cuerpo no debe correrse ni perder jugadores
+giro_000 | cara 0 5 1.0 -0.7 |
+giro_060 | cara 60 5 1.0 -0.7 |
+giro_120 | cara 120 5 1.0 -0.7 |
+giro_180 | cara 180 5 1.0 -0.7 |
+giro_240 | cara 240 5 1.0 -0.7 |
+giro_300 | cara 300 5 1.0 -0.7 |
+# penumbra real: borde de la sombra en la cara y en el cuerpo
+sombra_borde | cara 25 0 0.07 0 |
+sombra_borde_como_antes | cara 25 0 0.07 0 | w894=1
+cuerpo_borde | cara 30 5 1.0 -0.7 |
+cuerpo_borde_como_antes | cara 30 5 1.0 -0.7 | w894=1
+# estadio dentro de los rayos
+estadio | |
+estadio_donde_cambia | | z890=2
+estadio_apagado | | x890=0
+# pasto: aplastado a media distancia (x885 = 0 es la cuenta vieja)
+pasto | |
+pasto_como_antes | | x885=0

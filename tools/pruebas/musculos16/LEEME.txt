@@ -1,0 +1,11 @@
+Prueba sin juego del shader de los 16 musculos de la pierna (paquete B, 23/12 vcc50i).
+
+  python3 -I tools/pruebas/musculos16/prueba.py package/PES21FX/textures/pes_limb_thigh2_short.dds <visor>/modelo_datos.json <modelo>/out_B/thigh_short.fmdl
+
+Compara la cuenta de pes_limbs.hlsli (PesLeg16Push / PesLeg16Jig), pasada a Python a mano desde el HLSL, contra la del VS del visor
+(index.html, uSG), pasada a Python desde el GLSL, con los datos de cada uno (7 filas del juego / SG del visor). Parte por parte: los
+16 musculos, cada uno con su vientre corrido, los 11 profundos, la carne amontonada, las 16 masas del rebote y la rodilla.
+Resultado del 23/12: TODO BIEN (tamano del corrimiento igual a menos de 0.003 mm en cada parte).
+Lo que NO prueba: el HLSL de verdad (eso lo compila el CI con fxc) ni nada dentro del juego (tabla t123, pesos, huesos, sombras).
+Diferencia conocida: el visor empuja la capa profunda, la carne amontonada y la rodilla desde el eje del hueso; el juego sobre la
+normal. En la canilla y el tobillo, donde la normal no mira desde el hueso, se aparta hasta ~2.6 mm con todo al maximo.

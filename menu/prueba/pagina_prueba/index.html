@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Prueba de pantalla</title>
+<!-- Pagina de prueba tecnica (no es el menu): comprueba que el fondo es transparente encima del juego, que las zonas
+     a medio transparentar se mezclan bien y que los datos llegan desde el programa. Tres franjas faciles de medir en una captura. -->
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 600 22px/1.35 "Segoe UI", sans-serif; color: #fff; }
+  #opaco { position: fixed; left: 0; top: 0; width: 200px; height: 200px; background: rgb(255, 0, 255); }
+  #medio { position: fixed; left: 200px; top: 0; width: 200px; height: 200px; background: rgba(0, 255, 0, .5); }
+  /* de x = 400 a x = 600, arriba: nada. Ahi tiene que verse el juego tal cual. */
+  #panel { position: fixed; left: 60px; top: 260px; width: 760px; padding: 22px 26px; background: rgba(8, 16, 28, .78); border-radius: 14px; }
+  #panel h1 { margin: 0 0 8px; font-size: 30px; }
+  #lista { margin: 10px 0 0; padding: 0; list-style: none; columns: 2; font-weight: 400; font-size: 19px; }
+  #tecla { margin-top: 12px; color: #ffd34d; }
+</style>
+<div id="opaco"></div><div id="medio"></div>
+<div id="panel"><h1>Datos de la base del juego</h1><div id="res">Esperando al programa…</div><ul id="lista"></ul><div id="tecla">Tocá una tecla o mové el mouse acá arriba.</div></div>
+<script>
+  const pend = new Map(); let n = 0;
+  const pide = (orden) => new Promise((ok) => { const id = ++n; pend.set(id, ok); window.chrome.webview.postMessage(id + ' ' + orden); });
+  const res = document.getElementById('res'), lista = document.getElementById('lista'), tecla = document.getElementById('tecla');
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener('message', (e) => { const m = e.data, f = m && pend.get(m.id); if (f) { pend.delete(m.id); f(m.r); } });
+    pide('resumen').then((r) => { res.textContent = r && r.ok ? `${r.jugadores} jugadores, ${r.equipos} equipos, ${r.ligas} ligas, ${r.paises} países` : 'No llegó la base: ' + JSON.stringify(r); document.title = 'resumen ' + JSON.stringify(r); return pide('arbol'); })
+      .then((a) => { if (!a || !a.paises) return; for (const p of a.paises) { const li = document.createElement('li'); li.textContent = `${p.n}: ${p.ligas.length} ligas, ${p.ligas.reduce((s, l) => s + l.eq.length, 0)} equipos`; lista.appendChild(li); } return pide('jugador 7511'); })
+      .then((j) => { if (j && j.n) { const li = document.createElement('li'); li.textContent = `Jugador 7511: ${j.n}, media ${j.m}`; lista.appendChild(li); } });
+  } else res.textContent = 'Abierta fuera del programa: no hay puente.';
+  addEventListener('keydown', (e) => { tecla.textContent = 'Tecla recibida: ' + e.key; if (e.key === 'Escape') window.chrome.webview.postMessage((++n) + ' cerrar'); });
+  addEventListener('mousemove', (e) => { tecla.textContent = `Mouse en ${e.clientX}, ${e.clientY}`; });
+</script>
+</html>

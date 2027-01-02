@@ -1,0 +1,11 @@
+"""(22/12 q6o44g) Los poros uno por uno de la vista previa (poros_zonas.py) dentro del relieve de la cara: face_nrm.ftex de 2048 (Agustin 08/11: "que lo maximo sean texturas en 2k").
+  poros_juego41.py face_nrm_v35.png poros_pendiente.npy pes_face_zones.dds face_nrm_original.ftex salida.ftex
+R = x, G = y, A = 1 (como el del juego) y B, que el juego no lee (vale 0) = 16 + hueco del poro (5ce3 lo usa con la fila 805 z). El mip de 64 px y los de abajo
+son los del original: la DLL reconoce la cara por esa huella. Misma cuenta que piel_detalle.py (POROK 1.6)."""
+import sys,os,numpy as np,cv2; AQ=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,AQ+'/../../ojos'); import ftexio; from PIL import Image
+n0=np.asarray(Image.open(sys.argv[1]).convert('RGBA')); g=cv2.resize(np.load(sys.argv[2]),n0.shape[1::-1],interpolation=cv2.INTER_AREA); zn=np.asarray(Image.open(sys.argv[3]).convert('RGBA'))[...,3].astype(np.float32)/255; ori,_=ftexio.load(sys.argv[4]); N=g.shape[0]; up=lambda a:cv2.resize(a.astype(np.float32),(N,N),interpolation=cv2.INTER_CUBIC)
+nx,ny=[up(n0[...,k])/127.5-1 for k in(0,1)]; kp=1.6/0.9*(0.5+0.5*np.clip(up(zn),0,1)); gu,gv=[(g[...,k].astype(np.float32)/255*3.2-1.6-0.00627)*kp for k in(0,1)]; hue=g[...,2]/255.0*np.clip(kp,0,1)
+nz=np.sqrt(np.clip(1-nx*nx-ny*ny,0.02,1)); x,y=nx-gu,ny+gv; l=np.sqrt(x*x+y*y+nz*nz); im=np.empty((N,N,4),np.uint8); q=lambda a:np.round(np.clip(a,0,1)*255).astype(np.uint8)
+im[...,0]=q(0.5+0.5*x/l); im[...,1]=q(0.5+0.5*y/l); im[...,2]=16+np.round(np.clip(hue,0,1)*239).astype(np.uint8); im[...,3]=255; print('pendiente del poro p99 %.2f, hueco p99 %.2f, media de la normal x %.4f y %.4f (antes %.4f %.4f)'%(np.percentile(np.hypot(gu,gv)[::4,::4],99),np.percentile(hue[::4,::4],99),(x/l).mean(),(y/l).mean(),nx.mean(),ny.mean()))
+ftexio.save(ori,im,sys.argv[5],fmt=11,mipcount=len(ori.mips),gama=1.0,id_de=ori); f,b=ftexio.load(sys.argv[5]); print(f.w,f.h,len(f.mips),'huella',ftexio.huella(f),ftexio.huella(ori),'error medio',np.abs(b.astype(int)-im).reshape(-1,4).mean(0).round(2),os.path.getsize(sys.argv[5])); assert ftexio.huella(f)==ftexio.huella(ori)
+c=np.s_[750:950,925:1125]; cv2.imwrite(sys.argv[5][:-5]+'_ver.png',np.hstack([*[cv2.resize(i[c][...,2::-1],None,fx=3,fy=3,interpolation=cv2.INTER_CUBIC) for i in(n0,b)]]))

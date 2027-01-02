@@ -85,10 +85,14 @@ void main(
   float4 BT = IniParams.Load(int2(430, 0));   // (11/11 4wp0pj) botines sucios: x cantidad, y relieve, z pasto pegado
   bool pesBoot = pesOn && BT.x > 0.001 && abs(pBall.x - 2.0) < 0.01;
   float pesWet = pesOn ? PESEqWet() * saturate(EQ.z) : 0.0;
+  // (26/12 tc7k1c) w537 DETALLE DE CERCA (Agustin: "cargar el detalle de los botines, mejorarlos en cambio de shadder, al igual que la
+  // pelota"): 0 = como antes. Texturas un nivel mas nitidas, relieve propio mas marcado y, solo en los botines, tejido fino de cerca
+  float pesDet = pesOn ? clamp(IniParams.Load(int2(537, 0)).w, 0.0, 2.0) : 0.0;
+  float pesBias = -0.75 * min(pesDet, 1.0);
   // --- fundido con tramado (aparicion / LOD) ---
   r0.xy = (v0.xy - 0.5) * 0.125;
   float4 tm = g_tex_mesh.Sample(g_samplerPoint_Wrap_s, r0.xy);
-  r2 = g_tex_diffuse.Sample(g_sampler_diffuse_s, v2.xy);
+  r2 = g_tex_diffuse.SampleBias(g_sampler_diffuse_s, v2.xy, pesBias);
   float2 cut = float2(r2.w - tm.w * m_param.w, v1.w - tm.x * m_param.w);
   if (cut.x < 0.0 || cut.y < 0.0) discard;
   // --- mancha de barro del juego (cb4[1].x = cuanto) ---
@@ -165,8 +169,9 @@ void main(
   }
   // --- normal ---
   float3 n0 = normalize(v3), n1 = normalize(v4), n2 = normalize(v5);
-  float4 tn = g_tex_normal.Sample(g_sampler_normal_s, v2.xy);
+  float4 tn = g_tex_normal.SampleBias(g_sampler_normal_s, v2.xy, pesBias);
   float2 nm = float2(tn.w * tn.x, tn.y) * 2.0 - 1.0;
+  nm *= 1.0 + 0.35 * pesDet;   // w537: relieve de la textura mas marcado
   float nz = max(1.0 - nm.x * nm.x - nm.y * nm.y, 0.0) + 0.0001;
   nz = nz * rsqrt(nz);
   float3 N = normalize(n0 * nm.x + n1 * nm.y + n2 * nz);
@@ -179,6 +184,69 @@ void main(
     float2 grain = float2(frac(sin(dot(floor(v2.xy * 900.0), float2(12.9898, 78.233))) * 43758.5453), frac(sin(dot(floor(v2.xy * 900.0) + 7.0, float2(39.3468, 11.135))) * 24634.6345)) - 0.5;
     float2 gH = float2(hX - hC, hY - hC) * 6.0 + grain * (0.25 + 0.55 * saturate(pBall.z));
     N = normalize(N + (n0 * gH.x + n1 * gH.y) * pesStainH * 1.2);
+  }
+  // (23/11 ru34vc e) 537 GRANO DEL CUERO DE LA PELOTA (Agustin: "un shader de cuero... mas detalle de cerca"). Las pelotas de partido
+  // tienen la superficie de poliuretano repujada: celdas chicas redondeadas (tipo piel de naranja / micro hexagonos). Se arma con celdas
+  // al azar (Voronoi, 3x3 vecinos) en el uv de la pelota: cada celda es una cupula baja con un surco entre celdas. Solo aparece cuando una
+  // celda ocupa mas de ~3 pixeles (de cerca); de lejos se funde y no titila. y537 celdas por unidad de uv, x537 relieve, z537 mate en surcos
+  float4 BG7 = IniParams.Load(int2(537, 0));
+  float2 fwUV = fwidth(v2.xy);                                   // fuera de las ramas
+  float pesGrainH = 0.0;
+  if (pesOn && BG7.x > 0.001 && abs(pBall.x - 1.0) < 0.01) {
+    float Fq = clamp(BG7.y > 1.0 ? BG7.y : 320.0, 40.0, 2000.0);
+    float cellPx = 1.0 / max(Fq * max(fwUV.x, fwUV.y), 1e-6);   // pixeles por celda
+    float fadeG = saturate((cellPx - 3.0) / 4.0);
+    if (fadeG > 0.001) {
+      float2 q = v2.xy * Fq, iq = floor(q), fq = frac(q);
+      float d1 = 8.0, d2 = 8.0; float2 dv1 = 0;
+      [unroll] for (int j = -1; j <= 1; j++) [unroll] for (int i = -1; i <= 1; i++) {
+        float2 c = float2(i, j);
+        float2 h = frac(sin(float2(dot(iq + c, float2(127.1, 311.7)), dot(iq + c, float2(269.5, 183.3)))) * 43758.5453);
+        float2 dv = c + 0.15 + 0.7 * h - fq;
+        float dd = dot(dv, dv);
+        if (dd < d1) { d2 = d1; d1 = dd; dv1 = dv; } else if (dd < d2) d2 = dd;
+      }
+      d1 = sqrt(d1); d2 = sqrt(d2);
+      // cupula: alta en el centro de la celda, baja en el surco (donde d1 ~ d2)
+      float edge = saturate((d2 - d1) * 2.2);
+      pesGrainH = edge;
+      float2 gU = (d1 > 1e-4 ? dv1 / d1 : 0) * (1.0 - edge) * 1.0;   // pendiente hacia el centro de la celda
+      float kG = saturate(BG7.x) * 0.35 * fadeG * (1.0 - 0.7 * pesDust);
+      N = normalize(N + (n0 * gU.x + n1 * gU.y) * kG);
+      pesGrainH = lerp(1.0, pesGrainH, fadeG);
+    } else pesGrainH = 1.0;
+  }
+  // (26/12) w537: tejido sintetico de los botines, hoyuelos en panal fijos al uv. Aparece cuando una celda ocupa mas de 3 pixeles y se
+  // funde al alejarse (no titila); la tierra lo tapa. No toca la pelota (tiene su grano, x537)
+  float pesKnit = 0.0;
+  // (26/12, Agustin: "asi como el caucho y las sombras en el balon") w537 SUELA: lo que mira al pasto es goma: mate, sin tejido, con grano fino de
+  // molde. PELOTA: la mitad de abajo ve pasto y no cielo: menos luz y verdosa, de a poco desde el costado (fila 435 = "arriba" en la vista)
+  float pesSole = 0.0;
+  if (pesDet > 0.001) {
+    float4 U435 = IniParams.Load(int2(435, 0)); float uL = length(U435.xyz);
+    float dnG = uL > 0.5 ? -dot(n2, U435.xyz / uL) : 0.0;                   // 1 = mira al suelo
+    if (abs(pBall.x - 1.0) < 0.01) {
+      o0.xyz *= lerp(float3(1.0, 1.0, 1.0), float3(0.62, 0.71, 0.54), 0.65 * min(pesDet, 1.5) * smoothstep(0.0, 0.95, dnG));
+    } else if (abs(pBall.x - 2.0) < 0.01) {
+      pesSole = smoothstep(0.30, 0.65, dnG) * (1.0 - bootCov) * min(pesDet, 1.0);
+      float cellS = 1.0 / max(600.0 * max(fwUV.x, fwUV.y), 1e-6), fadeS = saturate((cellS - 2.0) / 3.0) * pesSole;
+      if (fadeS > 0.001) { float2 gS = PesH2(floor(v2.xy * 600.0)) - 0.5; N = normalize(N + (n0 * gS.x + n1 * gS.y) * 0.16 * fadeS); }
+      o0.xyz *= 1.0 - 0.10 * pesSole;
+    }
+  }
+  if (pesDet > 0.001 && abs(pBall.x - 1.0) >= 0.01) {
+    float FqB = 240.0, cellB = 1.0 / max(FqB * max(fwUV.x, fwUV.y), 1e-6);
+    float fadeB = saturate((cellB - 3.0) / 4.0) * (1.0 - bootCov) * (1.0 - pesSole);
+    if (fadeB > 0.001) {
+      const float2 hx = float2(1.0, 1.7320508);
+      float2 qb = v2.xy * FqB;
+      float2 ha = qb - hx * floor(qb / hx) - hx * 0.5, hq = qb + hx * 0.5, hb = hq - hx * floor(hq / hx) - hx * 0.5;
+      float2 hc = dot(ha, ha) < dot(hb, hb) ? ha : hb;      // al centro de la celda mas cercana (0 .. 0.58)
+      float hr = saturate(length(hc) * 2.0);
+      N = normalize(N - (n0 * hc.x + n1 * hc.y) * (1.0 - hr * hr) * 0.7 * pesDet * fadeB);
+      pesKnit = (1.0 - hr) * fadeB * min(pesDet, 1.0);       // fondo del hoyuelo
+      o0.xyz *= 1.0 - 0.12 * pesKnit;
+    }
   }
   if (bootCov > 0.001 && bootRel > 0.001) {
     // (11/11 4wp0pj) relieve de los grumos y las hojitas: gradiente del alto en uv (de las derivadas de pantalla) -> inclina la normal
@@ -201,7 +269,7 @@ void main(
   }
   // --- material ---
   float metal = g_tex_metalnessmap.Sample(g_sampler_metalnessmap_s, v2.xy).x;
-  float2 srm = g_tex_srm.Sample(g_sampler_srm_s, v2.xy).xy;
+  float2 srm = g_tex_srm.SampleBias(g_sampler_srm_s, v2.xy, pesBias).xy;
   o2.z = r0.w * metal;
   o2.y = r0.w * srm.x;
   float rough = max(srm.y, 0.004);
@@ -222,6 +290,10 @@ void main(
   if (bootCov > 0.001) {   // (11/11 4wp0pj) tierra seca: mate; barro mojado: algo de brillo; tapa el metal de los tapones
     rough = lerp(rough, lerp(0.9, 0.4, bootWet), bootCov); o2.y *= 1.0 - (0.65 - 0.35 * bootWet) * bootCov; o2.z *= 1.0 - bootCov;
   }   // (2/11) el polvo y la tierra apagan el brillo
+  if (pesOn && BG7.x > 0.001 && abs(pBall.x - 1.0) < 0.01 && BG7.z > 0.001)   // (23/11) 537: los surcos del grano un poco mas mates
+    rough = saturate(rough + (1.0 - pesGrainH) * 0.12 * saturate(BG7.z));
+  rough = saturate(rough + 0.10 * pesKnit);   // w537: el fondo del tejido mas mate
+  rough = lerp(rough, max(rough, 0.48), pesSole * (1.0 - o2.z));   // w537: goma de la suela (los tapones de metal quedan)
   o2.x = rough;
   o2.w = pesOn ? 1.0 : 0.0;   // (12/11 yo8viw) marca de pelota / botines para la composicion (619b86: luz y reflejo del cielo, z440); el tipo 1 no usa RT2.w
   if (pesOn && abs(pBall.x - 1.0) >= 0.01) o2.w = 0.7;   // (12/11 20:30) x443 / y443: 1 = la pelota (reconocida por la DLL), 0.7 = botines (619b86)

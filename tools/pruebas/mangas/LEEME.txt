@@ -1,0 +1,15 @@
+Brazo bajo la camiseta de manga larga (fila 879) - prueba sin juego
+
+Que prueba: las dos cuentas nuevas, con los modelos de verdad (no van al repo).
+  1) cuerpo.cpp KitClsPresent: cada malla del kit queda como manga larga (3), manga sobre camiseta interior larga (4),
+     camiseta (1) u otra prenda (2). Se arma el buffer de posiciones como en el juego (todas las mallas del fmdl seguidas).
+  2) pes_skintone.hlsli PesArmSleeveHide: que parte de la piel deja de dibujarse. El brazo de cuerpo_u (37752 indices) casi
+     entero, el torso nada, y del pedacito de piel de la muneca que trae la manga solo lo que la manga ya tapa.
+
+Uso:
+  python3 prueba.py "<...>/uniform/nocloth/#Win" "<...>/cuerpo/#Win/cuerpo_u_1.fmdl"
+  (carpetas de Dream Patch Sider\livecpk\TorsoBody\Asset\model\character). Termina en TODO BIEN o FALLAS: n.
+
+Lo que NO prueba: el juego. Falta ver en un partido que la lista de camisetas marca "MANGA LARGA" a quien corresponde
+(PES21FX.log, linea "torso bajo la camiseta") y la foto con x879 en 0 y en 1. La camiseta interior del juego original
+(inner.fmdl de common_package, otro modelo) solo se reconoce si va en el mismo fmdl que la manga o si hooks.cpp la avisa.

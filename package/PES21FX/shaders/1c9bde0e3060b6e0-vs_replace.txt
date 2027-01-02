@@ -60,6 +60,12 @@ cbuffer VSBones : register(b6)
 Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 #include "pes_cloth.hlsli"
+// (24/12 vcc50i) calentadores sobre la pierna nueva: los mismos datos y funciones que la piel (pes_limbs.hlsli PesLegBulge / PesLegInertia)
+#include "pes_skintone.hlsli"
+#define PES_VARIANT_VS
+#include "pes_variants.hlsli"
+#include "pes_hands.hlsli"
+#include "pes_limbs.hlsli"
 
 
 void main(
@@ -73,6 +79,7 @@ void main(
   float4 v7 : TEXCOORD1,
   float4 v8 : TEXCOORD2,
   float2 v9 : TEXCOORD3,
+  uint vid : SV_VertexID,
   out float4 o0 : SV_Position0,
   out float4 o1 : COLOR0,
   out float4 o2 : TEXCOORD0,
@@ -130,9 +137,23 @@ void main(
     r4.xyz = v0.xyz;
     r2.xyz = v0.xyz;
   }
+  // === (24/12 vcc50i, Agustin: "hay que acomodar ... los calentadores con las piernas nuevas") el calentador sigue al musculo ===
+  // La piel de abajo se abulta con los 16 musculos y su carne rebota (1c02: PesLegBulge + PesLegInertia); el calentador va a 2-3 mm y
+  // quedaba quieto: la piel asomaba. Con sus datos en t126 (los enlaza la DLL solo en los dibujos de calentador; y880 = 0 lo apaga) se
+  // mueve con las mismas funciones, en el mismo orden que 1c02. En esos dibujos no va la inercia de tejido de abajo (la piel no la tiene).
+  bool legCloth = false;
+  if (g_vsObject.m_useWeightCount.x != 0.0) {
+    legCloth = PesLegClothDraw(vid, v0.xyz);
+    if (legCloth) {
+      float lb = PesLegBulge(vid, v0.xyz);
+      float3 li = PesLegInertia(vid, v0.xyz, r4.xyz - r2.xyz);
+      if (lb != 0.0) { float3 ln = normalize(r1.xyz); r4.xyz += lb * ln; r2.xyz += lb * ln; }
+      r4.xyz += li;
+    }
+  }
   // === PES21 inercia de tejido (medias y calentadores) ===
   { float4 P82 = IniParams.Load(int2(82,0));
-    if (P82.x > 0.5 && g_vsObject.m_useWeightCount.x != 0.0) {
+    if (P82.x > 0.5 && g_vsObject.m_useWeightCount.x != 0.0 && !legCloth) {
       // altura sobre el origen del jugador, en mundo (sin suponer el eje "arriba" del modelo)
       float4 pm = float4(r4.xyz, 1.0);
       float hW = dot(pm, g_vsObject.m_world._m01_m11_m21_m31) - g_vsObject.m_world._m31;

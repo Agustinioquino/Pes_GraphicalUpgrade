@@ -40,21 +40,49 @@ ID3D11ShaderResourceView* HandDataFor(uint64_t vsHash, UINT indexCount, UINT sta
 // cuanto es biceps, antebrazo, deltoides, isquios, pantorrilla, cuadriceps y venas). El VS mide la pose como musculo.cpp
 // (codo y rodilla doblados, brazo levantado) y le pasa al PS de la piel cuanto marcar el relieve muscular y las venas; los
 // brazos y las manos reciben ademas la textura de venas (textures\pes_veins_arm.dds) en t29 del PS. x305 = 0 apaga todo.
-struct LimbEntry { UINT idx; const char* file; bool arm; };
+struct LimbEntry { UINT idx; const char* file; bool arm; bool cloth = false; };   // (24/12) cloth = prenda sobre la pierna (calentador): VS 1c9bde0e y su sombra
 static const LimbEntry kLimbs[] = {
     { 37458, "file:textures\\pes_limb_arm.dds", true },            { 37461, "file:textures\\pes_limb_arm_cap.dds", true },
     { 34272, "file:textures\\pes_limb_arm_glove.dds", true },      { 34278, "file:textures\\pes_limb_arm_glove_cap.dds", true },
     { 50340, "file:textures\\pes_limb_thigh_short.dds", false },   { 33102, "file:textures\\pes_limb_thigh_middle.dds", false },
     { 21690, "file:textures\\pes_limb_thigh_long.dds", false },    { 51876, "file:textures\\pes_limb_thigh_short_classic.dds", false },
     { 24525, "file:textures\\pes_limb_thigh_middle_classic.dds", false }, { 15996, "file:textures\\pes_limb_thigh_long_classic.dds", false },
+    // (06/12) brazo nuevo del modelo unico (cuerpo_u_1..6, malla 4: brazo de Konami subdividido y esculpido, 6524 vertices)
+    { 37752, "file:textures\\pes_limb_arm_u.dds", true },
+    // (15/12 vcc50i) piernas NUEVAS (thigh_* rehechos desde un escaneo, UV propia; tools/fox/piernas): cabecera tipo 4 / 5 (pes_limbs.hlsli
+    // PesLegMorphT). El muslo corto lleva 1 triangulo degenerado (65280 = la boca) y las classic 2 / 3 para no chocar con nada.
+    { 65283, "file:textures\\pes_limb_thigh2_short.dds", false },  { 47616, "file:textures\\pes_limb_thigh2_middle.dds", false },
+    { 34560, "file:textures\\pes_limb_thigh2_long.dds", false },   { 65289, "file:textures\\pes_limb_thigh2_short_classic.dds", false },
+    { 49158, "file:textures\\pes_limb_thigh2_middle_classic.dds", false }, { 33030, "file:textures\\pes_limb_thigh2_long_classic.dds", false },
+    // (19/12 vcc50i) pierna ENTERA hasta el botin en los tres largos (la media va puesta encima): conteos nuevos. El corto sigue en 65283.
+    { 65292, "file:textures\\pes_limb_thigh2_middle.dds", false }, { 65295, "file:textures\\pes_limb_thigh2_long.dds", false },
+    { 56841, "file:textures\\pes_limb_thigh2_short_classic.dds", false }, { 40710, "file:textures\\pes_limb_thigh2_middle_classic.dds", false },
+    { 25350, "file:textures\\pes_limb_thigh2_long_classic.dds", false },
+    // (24/12 vcc50i, Agustin: "hay que acomodar ... los calentadores con las piernas nuevas") CALENTADORES (tights_*, spats de
+    // common_package ajustados a la pierna nueva): quedan a 2-3 mm de la piel y la piel se mueve con los 16 musculos (hasta 5 mm de
+    // empuje y 15 mm de rebote): asomaba. Llevan sus propios datos por vertice (tools/fox/piernas/datos_calentadores.py: tipo 6, el
+    // mismo empuje por musculo que la piel de abajo) y el VS de medias / calentadores (1c9bde0e) y el de sombras los mueven igual
+    // que a la piel (pes_limbs.hlsli PesLegClothMove). El shader comprueba ademas la posicion de reposo: otra malla con la misma
+    // cantidad de indices no se mueve.
+    { 5568, "file:textures\\pes_limb_tights_short.dds", false, true },   { 8424, "file:textures\\pes_limb_tights_middle.dds", false, true },
+    { 12708, "file:textures\\pes_limb_tights_long.dds", false, true },   { 4092, "file:textures\\pes_limb_tights_short_classic.dds", false, true },
+    { 6372, "file:textures\\pes_limb_tights_middle_classic.dds", false, true }, { 9612, "file:textures\\pes_limb_tights_long_classic.dds", false, true },
+    { 5916, "file:textures\\pes_limb_spats.dds", false, true },          { 4608, "file:textures\\pes_limb_spats_classic.dds", false, true },
 };
 static std::atomic<int> s_limbLogs{0};
 
 ID3D11ShaderResourceView* LimbDataFor(uint64_t vsHash, UINT indexCount, UINT start, INT base, bool* isArm) {
     if (isArm) *isArm = false;
-    if (vsHash != 0x1c02a92ab4ae3362ULL || g_cfg.live[305][0] < 0.5f) return nullptr;
+    // (16/12 vcc50i) tambien el VS de las sombras (c6ef0c75), solo en las piernas: la pierna se mueve con la tension (PesLegMorphT,
+    // PesLegBulge) y la sombra tiene que tener la misma forma; si no, la pierna queda unos mm dentro de su propia sombra (corte en
+    // la pantorrilla). La sombra por personaje (headshadow, x559) repite el dibujo con este mismo enlace.
+    const bool shadowVS = vsHash == 0xc6ef0c7519ec95a5ULL, clothVS = vsHash == 0x1c9bde0e3060b6e0ULL;   // (24/12) 1c9bde0e = medias / calentadores
+    if ((vsHash != 0x1c02a92ab4ae3362ULL && !shadowVS && !clothVS) || g_cfg.live[305][0] < 0.5f) return nullptr;
     for (const LimbEntry& e : kLimbs) {
         if (e.idx != indexCount) continue;
+        if (e.cloth ? !(clothVS || shadowVS) : clothVS) continue;   // la prenda solo en su VS y en la sombra; la piel nunca en el VS de la prenda
+        if (e.cloth && !(kParamCount > 880 && g_cfg.live[880][1] > 0.5f)) return nullptr;   // y880 = 0: como antes (la prenda no se mueve)
+        if (shadowVS && e.arm) return nullptr;
         ID3D11ShaderResourceView* v = FileTextureAny(e.file);
         if (isArm) *isArm = e.arm;
         if (s_limbLogs.load(std::memory_order_relaxed) < 16) {
@@ -71,6 +99,16 @@ ID3D11ShaderResourceView* VeinTexture() {
     static std::atomic<bool> s_noted{false};
     ID3D11ShaderResourceView* v = FileTextureAny("file:textures\\pes_veins_arm.dds");
     if (!s_noted.exchange(true)) Log("musculos con textura: textura de venas %s", v ? "cargada (t29 del PS)" : "NO CARGADA (falta textures\\pes_veins_arm.dds)");
+    return v;
+}
+
+// (19/12 vcc50i) venas de la PIERNA nueva en relieve (tools/fox/piernas/venas_pierna.py, UV de thigh nuevo): para t29 del PS de la
+// piel en los dibujos de pierna (mismo formato que la de brazos: R G pendiente, B mascara). Sin el archivo no se enlaza nada.
+ID3D11ShaderResourceView* VeinTextureLeg() {
+    if (g_cfg.live[305][0] < 0.5f) return nullptr;
+    static std::atomic<bool> s_noted{false};
+    ID3D11ShaderResourceView* v = FileTextureAny("file:textures\\pes_veins_thigh.dds");
+    if (!s_noted.exchange(true)) Log("musculos con textura: venas de la pierna %s", v ? "cargadas (t29 del PS)" : "sin archivo (textures\\pes_veins_thigh.dds)");
     return v;
 }
 
@@ -98,6 +136,22 @@ static const VarEntry kVars[] = {
     { 34272, "file:textures\\pes_var_arm_glove.dds", false }, { 34278, "file:textures\\pes_var_arm_glove_cap.dds", false },
     { 36366, "file:textures\\pes_var_arm_dirt.dds", false },  { 34275, "file:textures\\pes_var_arm_glove_dirt.dds", false },
     { 32898, "file:textures\\pes_var_arm_glove_cap_dirt.dds", false },
+    { 37752, "file:textures\\pes_var_arm_u.dds", false },   // (06/12) brazo nuevo del modelo unico (cuerpo_u, malla 4)
+};
+// (15/12 vcc50i) piernas nuevas: A (escaneo real) en el lugar del robusto, C (tension) en el del atletico; la piel y su capa de
+// suciedad. Tabla aparte: las funciones de abajo que buscan en kVars ponen texturas del brazo a todo lo que no es torso. Van siempre
+// que los musculos con textura (x305) esten prendidos: la tension las usa aunque nadie tenga variante.
+static const VarEntry kLegVars[] = {
+    { 65283, "file:textures\\pes_var_thigh2_short.dds", false },  { 47616, "file:textures\\pes_var_thigh2_middle.dds", false },
+    { 34560, "file:textures\\pes_var_thigh2_long.dds", false },   { 50214, "file:textures\\pes_var_thigh2_short_dirt.dds", false },
+    { 32550, "file:textures\\pes_var_thigh2_middle_dirt.dds", false }, { 19494, "file:textures\\pes_var_thigh2_long_dirt.dds", false },
+    { 65289, "file:textures\\pes_var_thigh2_short_classic.dds", false }, { 49158, "file:textures\\pes_var_thigh2_middle_classic.dds", false },
+    { 33030, "file:textures\\pes_var_thigh2_long_classic.dds", false },
+    // (19/12 vcc50i) pierna entera: la piel y la suciedad son la misma malla en los tres largos (mismos datos por vertice).
+    { 65292, "file:textures\\pes_var_thigh2_middle.dds", false }, { 65295, "file:textures\\pes_var_thigh2_long.dds", false },
+    { 54594, "file:textures\\pes_var_thigh2_short_dirt.dds", false },
+    { 56841, "file:textures\\pes_var_thigh2_short_classic.dds", false }, { 40710, "file:textures\\pes_var_thigh2_middle_classic.dds", false },
+    { 25350, "file:textures\\pes_var_thigh2_long_classic.dds", false },
 };
 static std::atomic<int> s_varLogs{0};
 static bool VariantsInUse() {
@@ -110,11 +164,12 @@ static bool VariantsInUse() {
 ID3D11ShaderResourceView* VariantDataFor(uint64_t vsHash, UINT indexCount, bool* torso) {
     if (torso) *torso = false;
     if (vsHash != 0x1c02a92ab4ae3362ULL && vsHash != 0xc6ef0c7519ec95a5ULL) return nullptr;
-    const VarEntry* e = nullptr;
+    const VarEntry* e = nullptr; bool leg = false;
     for (const VarEntry& k : kVars) if (k.idx == indexCount) { e = &k; break; }
+    if (!e) for (const VarEntry& k : kLegVars) if (k.idx == indexCount) { e = &k; leg = true; break; }
     if (!e) return nullptr;
     const bool baseOn = g_cfg.live[289][0] > 0.5f;   // (26/10 b) base esculpida: los datos van siempre (no solo con variantes)
-    if (!baseOn && !VariantsInUse()) return nullptr;
+    if (!baseOn && !VariantsInUse() && !(leg && g_cfg.live[305][0] > 0.5f)) return nullptr;
     ID3D11ShaderResourceView* v = FileTextureAny(e->file);
     if (torso) *torso = e->torso;
     if (s_varLogs.load(std::memory_order_relaxed) < 16) {

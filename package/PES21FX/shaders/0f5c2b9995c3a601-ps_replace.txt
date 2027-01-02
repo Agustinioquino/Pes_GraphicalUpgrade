@@ -67,6 +67,44 @@ float3 PESCas(float2 uv, float2 px, float sharp)
 }
 // === FIN post v2 ===
 
+// === (24/12 q6o44g, Agustin: "a veces como que el pelo se borronea, se ve feo, no se llega a ver como hebras") fila 898, HEBRAS NITIDAS ===
+// El antialiasing temporal promedia los cuadros con el corrimiento de medio pixel, y una hebra de 0.1 mm mide menos que un pixel: queda un manchon
+// parejo. Subir la nitidez general trae serrucho en toda la imagen. Aca se hace solo donde hay pelo (buffer de hebras de la DLL, t61, hairtan.cpp) y
+// sabiendo hacia donde corre cada hebra: a TRAVES se realza la diferencia entre una hebra y la de al lado, y a LO LARGO se promedia, que saca el
+// punteado y el titileo en vez de sumarlos. Va al final, sobre la imagen terminada: no entra en la historia del TAA, asi que no deja rastro ni depende
+// de que la camara este quieta, en pausa o en camara lenta. x fuerza a traves (0 = como antes), y promedio a lo largo, z 1 = vista de donde actua
+// (el color es la direccion de la hebra).
+Texture2D<float4> PesHebra : register(t61);
+float3 PesHebrasNitidas(float2 uv, float2 px, float3 base, float4 P)
+{
+  uint w, h; PesHebra.GetDimensions(w, h);
+  if (w < 16u) return base;                                  // sin buffer (DLL vieja o apagado)
+  float sc = pesTaa[11].x; float2 uvH = sc > 0.0 ? min(uv * sc, pesTaa[11].zw) : uv;   // el buffer esta en el espacio del cuadro del TAA, como la velocidad
+  int2 q = int2(uvH * float2(w, h)); float n = 0.0; float3 J = 0.0;
+  [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) {
+    float4 H = PesHebra.Load(int3(clamp(q + int2(x, y), int2(0, 0), int2(w - 1, h - 1)), 0));
+    if (H.w > 0.5 / 255.0) {
+      float2 e = H.xy * 2.0 - 1.0; float3 T = float3(e, 1.0 - abs(e.x) - abs(e.y));
+      if (T.z < 0.0) T.xy = (1.0 - abs(T.yx)) * float2(T.x >= 0.0 ? 1.0 : -1.0, T.y >= 0.0 ? 1.0 : -1.0);
+      T = normalize(T); float2 d = float2(T.x, -T.y);        // la y de la pantalla va para abajo
+      float g = (x == 0 && y == 0) ? 2.0 : 1.0; n += g; J += g * float3(d.x * d.x, d.x * d.y, d.y * d.y);   // |d| chico = la hebra viene hacia la camara: pesa menos
+    } }
+  float k = smoothstep(0.25, 0.65, n * 0.1);
+  if (k <= 0.0) return base;
+  float df = sqrt((J.x - J.z) * (J.x - J.z) + 4.0 * J.y * J.y), acuerdo = saturate(df / max(n, 1.0));   // 1 = las hebras vecinas van para el mismo lado
+  float an = 0.5 * atan2(2.0 * J.y, J.x - J.z + 1e-6); float2 a = float2(cos(an), sin(an)), b = float2(-a.y, a.x);
+  if (P.z > 0.5) return lerp(base * 0.25, float3(0.5 + 0.5 * cos(2.0 * an), 0.5 + 0.5 * sin(2.0 * an), 0.25 + 0.75 * acuerdo), k);
+#define PES_HT(o) inColorTexture.SampleLevel(g_samplerLinear_Clamp_s, uv + (o) * px, 0).xyz
+  float3 c = PESTap(uv), b1 = PES_HT(b), b2 = PES_HT(-b), a1 = PES_HT(a * 1.2), a2 = PES_HT(-a * 1.2), a3 = PES_HT(a * 2.4), a4 = PES_HT(-a * 2.4);
+  float3 m1 = PES_HT(b + a * 1.2), m2 = PES_HT(b - a * 1.2), m3 = PES_HT(-b + a * 1.2), m4 = PES_HT(-b - a * 1.2);
+  float yl = saturate(P.y) * acuerdo;
+  float3 cL = lerp(c, 0.32 * c + 0.23 * (a1 + a2) + 0.11 * (a3 + a4), yl);        // la hebra, promediada a lo largo
+  float3 lado = 0.5 * (lerp(b1, 0.5 * b1 + 0.25 * (m1 + m2), yl) + lerp(b2, 0.5 * b2 + 0.25 * (m3 + m4), yl));   // sus dos vecinas
+  float3 mn = min(c, min(b1, b2)), mx = max(c, max(b1, b2)); float3 r = (mx - mn) * 0.35;
+  float3 res = clamp(cL + (cL - lado) * 1.6 * saturate(P.x) * (0.35 + 0.65 * acuerdo), mn - r, mx + r);
+  return saturate(base + k * (res - c));                     // se suma a la nitidez general que ya tenia
+}
+
 void main(
   float4 v0 : SV_Position0,
   out float4 o0 : SV_Target0)
@@ -194,6 +232,7 @@ void main(
         still *= 1.0 - saturate(P454.w) * smoothstep(0.5, 1.2, mvC);
       }
       float3 base = PESCas(uvP, g_psSystem.m_renderBuffer.zw, saturate(PP.x + clamp(Q330.x, 0.0, 1.0) * still));
+      { float4 P898 = IniParams.Load(int2(898,0)); if (P898.x > 0.0 || P898.y > 0.0 || P898.z > 0.5) base = PesHebrasNitidas(uvP, g_psSystem.m_renderBuffer.zw, base, P898); }
       float lumB = dot(base, float3(0.2126, 0.7152, 0.0722));
       float gw = exp2(log2(max(1.0 - lumB, 1e-4)) * g_psObject.m_localParam[5].y);
       o0.xyz = base + base * pesNoise * gw * g_psObject.m_localParam[5].x * max(PP.y, 0.0);

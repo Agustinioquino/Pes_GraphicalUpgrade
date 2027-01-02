@@ -1,0 +1,21 @@
+# Messi en el Editar: luces de prueba y angulos. Abrir Editar > Messi > Apariencia y cerrar el menu del mod.
+cuadros | 45
+siempre | cara 0 0 0.16 0 | x297=1, z297=0
+sin_luz_de_prueba | | x297=0
+dia | | y297=1
+tarde | | y297=2
+noche | | y297=3
+nublado | | y297=5
+lluvia | | y297=6
+mediodia | | y297=7
+contraluz | | y297=8
+dos_torres | | y297=9
+sol_cercano | | y297=10
+una_luz | | y297=12
+perfil_dia | cara 90 0 0.16 0 | y297=1
+nuca_dia | cara 180 0 0.16 0 | y297=1
+tres_cuartos_tarde | cara 40 5 0.16 0 | y297=2
+pelo_cerca | cara 30 25 0.09 0.08 | y297=1
+piel_cerca | cara 25 0 0.07 0 | y297=1
+sin_pelo_propio | | y297=1, x802=0
+sin_sss | | y297=1, x95=0

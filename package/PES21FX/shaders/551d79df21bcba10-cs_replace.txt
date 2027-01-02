@@ -86,7 +86,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 vThreadGroupID : SV_Group
   r2.zw = float2(0,0);
   r1.yzw = lightBufferOriginal.Load(r2.xyw).xyz;
   // PES21 (25/10) SSS unificada (w95): sin la difusion nativa, la luz original tal cual (como con cFade = 0)
-  if (IniParams.Load(int2(95,0)).w > 0.5) { resultBuffer[vThreadID.yx] = float4(r1.yzw, 1); return; }
+  if (IniParams.Load(int2(95,0)).w > 0.5 && !(IniParams.Load(int2(637,0)).y > 1.5 && ((uint)(normalBuffer.Load(int3(vThreadID.yx,0)).z * 1023.0 + 0.5)) == 0)) { resultBuffer[vThreadID.yx] = float4(r1.yzw, 1); return; }   // (24/12) y637 = 2: ver 87c07ee8
   x2[0].x = 0;
   x2[1].x = 0.166700006;
   x2[2].x = 0.333299994;

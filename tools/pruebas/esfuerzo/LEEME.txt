@@ -1,0 +1,18 @@
+ESFUERZO POR PIERNA: la DLL (src/piernadin.h) contra el visor (tools/fox/piernas/visor_web/index.html)
+
+Que prueba: que las cuentas en tiempo real de la DLL (solo ve el pasado, 60 pasos por segundo, sin hueso del pie ni de la pelvis)
+den lo mismo que dinamica() del visor (ve la animacion entera, 240 pasos por segundo) en los mismos clips.
+
+  node ref.js <index.html> <carpeta con anim.json, anim2.., musculos.json> <salida> [clips]
+        corre dinamica() del visor: <salida>/ref.json y <salida>/clips.txt (huesos sk_thigh / sk_leg por cuadro)
+  g++ -O2 -std=c++17 -o prueba prueba.cpp ; ./prueba <salida>/clips.txt <salida>/dll.csv [pasos por segundo]
+        reproduce los clips como el juego y escribe lo que calcula piernadin.h
+  python3 comparar.py <salida>/ref.json <salida>/dll.csv [clip en detalle]
+        por clip y pierna: activacion (coincidencia y error), esfuerzo, reposo, apoyo, momentos y carne
+
+Los datos de animacion (anim*.json, musculos.json) salen de visor_web/armar_datos.py y animar.py; no van en el repo.
+
+Medido el 23/12 (55 clips, 110 piernas): esfuerzo medio igual (diferencia 0.04), promedio de cada musculo igual (dentro de 0.03),
+rebote del mismo tamano. La tension llega unos 60 ms despues que en el visor (el visor la adelanta 25 ms mirando el futuro) y con
+ese corrimiento coincide 0.74 en promedio (0.8 a 0.9 caminando, trotando y corriendo; menos en caidas y barridas, donde el
+visor usa el pie y la pelvis que la DLL no mide).

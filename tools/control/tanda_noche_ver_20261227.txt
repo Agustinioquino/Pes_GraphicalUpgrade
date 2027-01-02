@@ -1,0 +1,8 @@
+# Lo que entro apagado con la tanda instalada el 27/12 (DLL 5B7DF3A7), sin el pasto: eso lo prueba su hilo. Repeticion en pausa, de dia, menu cerrado.
+cuadros | 60
+juego_antes | camara |
+juego_sin_rojo | camara | x906=1, y906=1
+juego_tribunas | camara | z906=1
+cara_antes | cara 0 5 0.17 0 |
+cara_sin_rojo | cara 0 5 0.17 0 | x906=1, y906=1
+cara_pelo_freno | cara 0 5 0.17 0 | w899=1

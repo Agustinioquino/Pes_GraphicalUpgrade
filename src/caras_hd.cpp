@@ -13,6 +13,7 @@
 //    del pelo, solo en los slots que tienen la MISMA textura del juego que se volco (alfa igual en las tres pasadas).
 // Interruptor: PES21FX\caras_hd\caras_hd.ini (se relee cada 2 s): activo, volcar, caras_4k, caras_cerca.
 #include "core.h"
+#include "caranormal.h"
 #include <d3d11_1.h>
 #include <DDSTextureLoader.h>
 #include <ScreenGrab.h>
@@ -24,6 +25,7 @@
 #include <thread>
 #include <condition_variable>
 #include <string>
+#include <memory>
 #include <set>
 #include <cstdio>
 #include <algorithm>
@@ -45,6 +47,8 @@ struct HdFace {
     DXGI_FORMAT orig[4] = {};                 // formato de la vista original (para avisar si el archivo no coincide en sRGB)
     UINT origW = 0;
     int lastFrame = -100000, last4kFrame = -100000;
+    // (23/12) arreglo automatico (fila 860): textura del juego retenida si tiene el defecto (g*), y la arreglada (ta)
+    ID3D11ShaderResourceView* game[4] = {}; HdTex ta[4]; int autoKey = -1; bool autoBusy = false;
 };
 
 static std::mutex s_mx;
@@ -65,6 +69,8 @@ static std::atomic<bool> s_on{true}, s_dump{true}, s_pelo{false};   // (04/11 c)
 static std::atomic<int> s_max4k{4}, s_near{4};
 static double s_iniNext = 0;
 
+static std::unordered_map<std::string, std::string> s_texTxt;
+std::string CarasTexInfo(const std::string& id) { std::lock_guard<std::mutex> lk(s_mx); auto it = s_texTxt.find(id); return it == s_texTxt.end() ? std::string() : it->second; }
 static std::wstring Dir() { return g_cfg.baseDir + L"caras_hd\\"; }
 static std::wstring W(const std::string& a) { return std::wstring(a.begin(), a.end()); }
 static bool Exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
@@ -96,6 +102,28 @@ static void ReadIni() {
     { bool p = GetPrivateProfileIntW(L"caras_hd", L"pelo", 0, ini.c_str()) != 0;
       if (p != s_pelo.load()) { s_pelo = p; Log("caras hd: pelo y barba %s (caras_hd.ini pelo = %d)", p ? "PRENDIDO" : "apagado", p ? 1 : 0); } }
 }
+
+// ---------------------------------------------------------------- (23/12 tc7k1c) arreglo automatico de caras convertidas
+// Agustin: "si es eso, como podemos automatizar este proceso?" y "no todos los facemakers hacen las caras iguales": se decide textura por textura.
+// Fila 860: x 0 = no, 1 = solo la cara de prueba (Dibu Martinez), 2 = todas; y cuanto baja el grano del relieve (0 = solo los escalones, 1 = como
+// una cara de Konami, hasta 1.5); z 1 = completar los mipmaps que falten. Una sana queda como esta. Lo calculado se guarda en caras_hd\auto con la
+// huella de la textura original y del ajuste: si el archivo del juego cambia, se calcula otra vez. Una cara a la vez, en un hilo de baja prioridad.
+static const char* const kAutoTest = "e6c9cd44f141";
+static int AutoMode() { return std::clamp((int)(g_cfg.live[860][0] + 0.5f), 0, 2); }
+static bool AutoFor(const std::string& id, int mode) { return mode == 2 || (mode == 1 && id == kAutoTest); }
+static int AutoKey() { return std::clamp((int)(g_cfg.live[860][1] * 20.0f + 0.5f), 0, 30) * 2 + (g_cfg.live[860][2] > 0.5f ? 1 : 0); }
+static bool AutoFmt(DXGI_FORMAT f, bool* bc3) { *bc3 = f == DXGI_FORMAT_BC3_UNORM || f == DXGI_FORMAT_BC3_UNORM_SRGB; return *bc3 || f == DXGI_FORMAT_BC1_UNORM || f == DXGI_FORMAT_BC1_UNORM_SRGB; }
+static bool Pow2(UINT v) { return v && !(v & (v - 1)); }
+struct AutoTex { std::vector<uint8_t> top; UINT w = 0, h = 0, mips = 0; DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; };
+struct AutoJob { std::string id; int key = 0; AutoTex t[4]; };
+struct AutoCopy { std::string id; int key = 0, frame = 0; ID3D11Texture2D* st[4] = {}; DXGI_FORMAT fmt[4] = {}; UINT mips[4] = {}; };   // copia de la placa en camino (una a la vez)
+static std::unique_ptr<AutoCopy> s_autoCopy;            // hilo de dibujo, con s_mx
+static std::deque<AutoJob> s_autoJobs; static std::condition_variable s_autoCv; static bool s_autoThread = false;   // con s_mx
+struct AutoReady { std::string id; int key = 0; std::vector<uint8_t> data[4]; };
+static std::deque<AutoReady> s_autoReady;               // con s_mx
+static uint32_t AutoTag(const AutoTex& t, int key) {
+    uint64_t h = 1469598103934665603ULL; const uint8_t* p = t.top.data(); size_t n = t.top.size() / 8; for (size_t i = 0; i < n; i++) { uint64_t v; memcpy(&v, p + i * 8, 8); h = (h ^ v) * 1099511628211ULL; h ^= h >> 29; }
+    h = (h ^ (uint64_t)(key * 64 + caranormal::kVersion)) * 1099511628211ULL; return (uint32_t)(h ^ (h >> 32)); }
 
 // ---------------------------------------------------------------- carga en un hilo aparte
 struct LoadJob { std::string id; bool big; };
@@ -170,6 +198,74 @@ static void CreateReady() {
     for (int i = 0; i < kTexN; i++) { if (dst[i].srv) s_grave.push_back({ s_frame, dst[i].srv }); dst[i] = t[i]; }
     Log("caras hd: cara %s a %s: %d texturas cargadas (bsm %u, nrm %u, srm %u, trm %u, altura %u px)", r.id.c_str(), r.big ? "4096" : "2048", n, t[0].size, t[1].size, t[2].size, t[3].size, t[4].size);
 }
+static void AutoWorker() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    for (;;) {
+        AutoJob j; { std::unique_lock<std::mutex> lk(s_mx); s_autoCv.wait(lk, [] { return !s_autoJobs.empty(); }); j = std::move(s_autoJobs.front()); s_autoJobs.pop_front(); }
+        AutoReady r; r.id = j.id; r.key = j.key; const double t0 = Now(); std::string txt; const std::wstring dir = Dir() + L"auto\\";
+        for (int i = 0; i < 4; i++) {
+            AutoTex& t = j.t[i]; bool bc3; if (t.top.empty() || !AutoFmt(t.fmt, &bc3)) continue;
+            const bool wantMips = (j.key & 1) && t.mips == 1; const uint32_t tag = AutoTag(t, i == 1 ? j.key | 1 : 1); const std::wstring p = dir + W(j.id) + L"_" + W(kTexName[i]) + L".dds";
+            if ((i == 1 || wantMips) && ReadFileAll(p, r.data[i]) && caranormal::DdsTag(r.data[i], tag)) { txt += std::string(" ") + kTexName[i] + " (guardada)"; continue; }
+            r.data[i].clear(); char b[160];
+            try {
+                caranormal::Img im;
+                if (i == 1 && caranormal::Decode(t.top.data(), t.w, t.h, bc3, im)) {
+                    caranormal::Info s; caranormal::Fix(im, (float)(j.key / 2) / 20.0f, &s); r.data[i] = caranormal::MakeDds(caranormal::EncodeBC5(std::move(im)), t.w, t.h, DXGI_FORMAT_BC5_UNORM, tag);
+                    snprintf(b, sizeof b, " nrm (escalones; grano %.1f / %.1f -> %.1f / %.1f)", s.before[0], s.before[1], s.after[0], s.after[1]); txt += b;
+                } else if (wantMips) { r.data[i] = caranormal::MakeDds(bcmips::Build(std::move(t.top), t.w, t.h, bc3), t.w, t.h, t.fmt, tag); txt += std::string(" ") + kTexName[i] + " (mipmaps)"; }
+            } catch (const std::bad_alloc&) { r.data[i].clear(); Log("caras auto: %s_%s sin memoria, queda la del juego", j.id.c_str(), kTexName[i]); }
+            if (r.data[i].empty()) continue;
+            CreateDirectoryW(dir.c_str(), nullptr); const std::wstring tmp = p + L".tmp"; bool ok = false;   // primero a otro nombre: un corte no deja un archivo a medias
+            if (FILE* f = _wfopen(tmp.c_str(), L"wb")) { ok = fwrite(r.data[i].data(), 1, r.data[i].size(), f) == r.data[i].size(); ok = fclose(f) == 0 && ok; }
+            if (!ok || !MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
+        }
+        Log("caras auto: cara %s:%s, %.0f ms", j.id.c_str(), txt.empty() ? " sana, no se toca" : txt.c_str(), (Now() - t0) * 1000.0);
+        std::lock_guard<std::mutex> lk(s_mx); s_autoReady.push_back(std::move(r));
+    }
+}
+static void AutoBury(HdFace& f, bool game) {   // con s_mx tomado
+    for (auto& x : f.ta) if (x.srv) { s_grave.push_back({ s_frame, x.srv }); x = HdTex(); }
+    if (game) for (auto*& v : f.game) if (v) { s_grave.push_back({ s_frame, v }); v = nullptr; }
+    f.autoKey = -1;
+}
+// con s_mx tomado: anota las texturas del juego que pueden tener el defecto (todavia sin leerlas)
+static void AutoNote(HdFace& f, ID3D11ShaderResourceView* const in[4]) {
+    AutoBury(f, true);
+    for (int i = 0; i < 4; i++) { if (!in[i]) continue; ID3D11Resource* r = nullptr; in[i]->GetResource(&r); if (!r) continue; ID3D11Texture2D* x = nullptr;
+        if (SUCCEEDED(r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&x)) && x) { D3D11_TEXTURE2D_DESC d; x->GetDesc(&d); bool bc3;
+            if (AutoFmt(f.orig[i], &bc3) && d.ArraySize == 1 && d.SampleDesc.Count == 1 && Pow2(d.Width) && Pow2(d.Height) && d.Width == d.Height && d.Width >= 128 && d.Width <= 4096 && (i == 1 || d.MipLevels == 1)) { f.game[i] = in[i]; in[i]->AddRef(); }
+            x->Release(); }
+        r->Release(); }
+}
+// en el Present, con s_mx tomado: una cara a la vez, copia de la placa -> hilo -> textura nueva
+static void AutoPresent() {
+    if (!g_dev.dev || !g_dev.imm) return;
+    if (!s_autoReady.empty()) {
+        AutoReady r = std::move(s_autoReady.front()); s_autoReady.pop_front(); auto it = s_faces.find(r.id);
+        if (it != s_faces.end()) { HdFace& f = it->second; const bool had = f.game[0] || f.game[1] || f.game[2] || f.game[3]; AutoBury(f, false); f.autoBusy = false;
+            if (had) { f.autoKey = r.key; for (int i = 0; i < 4; i++) if (!r.data[i].empty() && f.game[i]) { const std::string n = r.id + "_" + kTexName[i] + " (auto)"; f.ta[i].srv = LoadOne(r.data[i], n.c_str(), &f.ta[i].size); } } }
+        return; }
+    if (s_autoCopy) {
+        AutoCopy& a = *s_autoCopy; if (s_frame - a.frame < 3) return; AutoJob j; j.id = a.id; j.key = a.key;
+        for (int i = 0; i < 4; i++) { if (!a.st[i]) continue; D3D11_MAPPED_SUBRESOURCE m; const HRESULT hr = g_dev.imm->Map(a.st[i], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING && s_frame - a.frame < 600) return;   // todavia no llego: lo ya leido se vuelve a leer
+            AutoTex& t = j.t[i]; D3D11_TEXTURE2D_DESC d; a.st[i]->GetDesc(&d); t.w = d.Width; t.h = d.Height; t.mips = a.mips[i]; t.fmt = a.fmt[i]; if (FAILED(hr)) continue;
+            bool bc3; AutoFmt(t.fmt, &bc3); const size_t row = (size_t)(d.Width / 4) * (bc3 ? 16 : 8); t.top.resize(row * (d.Height / 4)); for (UINT y = 0; y < d.Height / 4; y++) memcpy(&t.top[y * row], (const uint8_t*)m.pData + (size_t)y * m.RowPitch, row);
+            g_dev.imm->Unmap(a.st[i], 0); }
+        for (auto* x : a.st) if (x) x->Release(); s_autoCopy.reset();
+        if (!s_autoThread) { s_autoThread = true; std::thread(AutoWorker).detach(); }
+        s_autoJobs.push_back(std::move(j)); s_autoCv.notify_one(); return; }
+    const int mode = AutoMode(); if (!mode) return;
+    const int key = AutoKey(); static int lastKey = -1; static double keyT = 0; if (key != lastKey) { lastKey = key; keyT = Now(); } if (Now() - keyT < 0.4) return;   // moviendo el control: esperar a que quede quieto
+    for (auto& kv : s_faces) { HdFace& f = kv.second; if (f.autoBusy || f.autoKey == key || s_frame - f.lastFrame > 2 || !AutoFor(kv.first, mode) || !(f.game[0] || f.game[1] || f.game[2] || f.game[3])) continue;
+        auto a = std::make_unique<AutoCopy>(); a->id = kv.first; a->key = key; a->frame = s_frame; bool any = false;
+        for (int i = 0; i < 4; i++) { if (!f.game[i]) continue; ID3D11Resource* r = nullptr; f.game[i]->GetResource(&r); if (!r) continue; D3D11_TEXTURE2D_DESC d; ((ID3D11Texture2D*)r)->GetDesc(&d); a->mips[i] = d.MipLevels; a->fmt[i] = f.orig[i];
+            d.MipLevels = 1; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+            if (SUCCEEDED(g_dev.dev->CreateTexture2D(&d, nullptr, &a->st[i]))) { g_dev.imm->CopySubresourceRegion(a->st[i], 0, 0, 0, 0, r, 0, nullptr); any = true; } r->Release(); }
+        if (any) { f.autoBusy = true; s_autoCopy = std::move(a); } else f.autoKey = key;
+        return; }
+}
 static void Queue(const std::string& id, bool big) {   // con s_mx tomado
     if (!s_threadOn) { s_threadOn = true; std::thread(Worker).detach(); }
     s_jobs.push_back({ id, big });
@@ -206,13 +302,18 @@ void CarasHdNewFace(ID3D11DeviceContext* c, const std::string& id, ID3D11ShaderR
             } }
         HdFace& f = s_faces[id];
         for (int i = 0; i < 4; i++) f.orig[i] = fmt[i];
-        f.origW = w0;
+        f.origW = w0; if (id[0] != 'p') AutoNote(f, in);
         Scan(id, f);
         doDump = s_dump && s_dumped.insert(id).second;
         bool any2k = f.Any2k();
         if (s_on && any2k && !f.tried2k && !f.loading) {   // (08/11 h) activo = 0: no se carga nada (se cargaba la trm_2k de Messi antes del cierre 08:19)
          f.tried2k = true; f.loading = true; Queue(id, false); }
     }
+    {   // (23/12) tamano, mipmaps y formato de las 4 texturas de cada cara, para la prueba (una textura sin mipmaps se ve aspera y titila de lejos)
+        std::string t; for (int i = 0; i < 4; i++) { ID3D11Resource* r = nullptr; if (in[i]) in[i]->GetResource(&r); if (!r) continue; ID3D11Texture2D* x = nullptr;
+            if (SUCCEEDED(r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&x)) && x) { D3D11_TEXTURE2D_DESC d; x->GetDesc(&d); char b[96]; snprintf(b, sizeof b, "%s%s %ux%u mips %u fmt %d%s", t.empty() ? "" : ", ", kTexName[i], d.Width, d.Height, d.MipLevels, (int)d.Format, d.MipLevels == 1 && d.Width > 64 ? " (SIN MIPMAPS)" : ""); t += b; x->Release(); }
+            r->Release(); }
+        std::lock_guard<std::mutex> lk(s_mx); s_texTxt[id] = t; }
     if (!doDump) return;
     std::wstring od = Dir(); CreateDirectoryW(od.c_str(), nullptr); od += L"originales\\"; CreateDirectoryW(od.c_str(), nullptr);
     int wrote = 0, fail = 0;
@@ -239,7 +340,8 @@ void CarasHdNewFace(ID3D11DeviceContext* c, const std::string& id, ID3D11ShaderR
 // out[i] = textura grande para t<i> o null (dejar la del juego). Las vistas viven al menos 240 cuadros despues de soltarlas.
 bool CarasHdGet(const std::string& id, ID3D11ShaderResourceView* out[4]) {
     for (int i = 0; i < 4; i++) out[i] = nullptr;
-    if (!s_on || id.empty()) return false;
+    const int am = AutoMode(); const bool aut = am && AutoFor(id, am);   // (23/12) arreglo automatico
+    if ((!s_on && !am) || id.empty()) return false;
     std::lock_guard<std::mutex> lk(s_mx);
     // (08/11) la misma cara se dibuja varias veces seguidas por cuadro (pasadas, LOD): solo la primera vez por hilo y cuadro
     // entra al conjunto (antes una insercion de string en un std::set por cada dibujo de piel, con el candado tomado)
@@ -250,7 +352,9 @@ bool CarasHdGet(const std::string& id, ID3D11ShaderResourceView* out[4]) {
     bool any = false, big = false;
     for (int i = 0; i < 4; i++) {
         ID3D11ShaderResourceView* v = (f.want4k && f.t4k[i].srv) ? f.t4k[i].srv : f.t2k[i].srv;
+        if (!s_on) v = nullptr;
         if (v && v == f.t4k[i].srv) big = true;
+        if (!v && aut) v = f.ta[i].srv;   // un archivo puesto a mano en la carpeta manda sobre el automatico
         if (v) { out[i] = v; any = true; }
     }
     if (any) { s_stBind++; if (big) s_stBind4k++; } else s_stMiss++;
@@ -325,6 +429,7 @@ void CarasHdClearKeys() {
     s_hairKeys.clear();
     for (auto& r : s_hairReqs) for (auto* v : r.in) if (v) v->Release();
     s_hairReqs.clear();
+    for (auto& kv : s_faces) AutoBury(kv.second, true);   // (23/12) no retener texturas del partido anterior; cada cara se vuelve a anotar
 }
 
 // ---------------------------------------------------------------- Present: que caras piden 4096, cola de carga, liberar
@@ -336,6 +441,7 @@ void CarasHdPresent() {
     static double scanNext = 0;
     std::lock_guard<std::mutex> lk(s_mx);
     s_frame++;
+    AutoPresent();
     CreateReady();   // (08/11 g) las texturas se crean aca, en el hilo de dibujo
     // cada 10 s: caras sin archivos reescalados -> volver a mirar la carpeta (tools/caras_hd.py corrido con el juego abierto)
     if (t > scanNext) { scanNext = t + 10.0;
@@ -366,6 +472,7 @@ void CarasHdPresent() {
             for (auto& x : f.t2k) if (x.srv) { s_grave.push_back({ s_frame, x.srv }); x = HdTex(); }
             f.tried2k = false;
         }
+        if (s_frame - f.lastFrame > 7200) for (auto& x : f.ta) if (x.srv) { AutoBury(f, false); break; }   // (23/12) se vuelve a armar (del archivo) si vuelve
         if (s_on && !f.tried2k && !f.loading && s_frame - f.lastFrame <= 2 && f.Any2k()) { f.tried2k = true; f.loading = true; Queue(kv.first, false); }
     }
     // liberar lo soltado hace mas de 240 cuadros

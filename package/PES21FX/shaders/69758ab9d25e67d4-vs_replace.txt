@@ -106,7 +106,7 @@ void main(
   float4 v0g = v0, v0p = v0;      // posicion de reposo girada: este cuadro / cuadro anterior (vectores de movimiento)
   float3 nrm = v1.xyz, tng = v2.xyz;
   {
-    float gAmp = IniParams.Load(int2(347, 0)).w;
+    float gAmp = PesGazeAmp();   // 347.w, 0 con la tarjeta apagada
     if (gAmp > 0.0 && g_pesExprMesh.w == 2u) {
       float4 E = v3.x == 0u ? g_pesExprEye[0] : g_pesExprEye[1];   // centro (xyz) y radio del ojo de este vertice
       if (E.w > 0.0) {
@@ -118,7 +118,10 @@ void main(
         float3 fwd1 = mul(float3(0.0, 0.0, 1.0), (float3x3)g_vsBone.m_boneMatrices[eb]);
         float3 fwd0 = mul(float3(0.0, 0.0, 1.0), (float3x3)g_vsPrevBone.m_boneMatrices[eb]);
         float rate = length(fwd1 - fwd0);
-        gAmp *= 1.0 - smoothstep(0.0026, 0.0105, rate);
+        // (23/12, Agustin: la parte negra del ojo se va a otro lado) 'rate' cuenta tambien el giro de la CABEZA: al correr o girar la
+        // cabeza la mirada se apagaba y volvia de un cuadro al otro (salto de hasta ~4 grados) y el parpado, que no tenia ese corte,
+        // quedaba en otro lado. Ahora la mirada es continua (chica, sumada a la del juego), igual que en la DLL. z650 = 1: como antes
+        if (IniParams.Load(int2(650, 0)).z > 0.5) gAmp *= 1.0 - smoothstep(0.0026, 0.0105, rate);
         float2 g = PesGaze(t, seed, gAmp), gp = PesGaze(t - 1.0 / 60.0, seed, gAmp);
         v0g.xyz = E.xyz + PesGazeRot(v0.xyz - E.xyz, g);
         v0p.xyz = E.xyz + PesGazeRot(v0.xyz - E.xyz, gp);
@@ -127,6 +130,26 @@ void main(
       }
     }
   }
+
+  // ---- (15/12 68b8mw, Agustin: "que los ojos llenen por completo los huecos, y no parezca que estan hacia atras, ni que son mas
+  // pequenos que el hueco; que esto no afecte a las sombras"; "pasa en todas las caras") AJUSTE DEL GLOBO AL HUECO, fila 649 (x tamano
+  // 0 = 1.06, y adelante en mm 0 = 0.5, z arriba en mm 0 = 0, w = 1 apaga). El globo del juego (12.2 mm de radio) queda ~1 mm por
+  // detras del borde de los parpados en lo mas cercano (face_high: borde de la abertura a 13.1 mm del centro como minimo) y se ve el
+  // hueco oscuro entre el ojo y el parpado. Se agranda alrededor de su centro y se adelanta, en el reposo (antes del skinning: el
+  // hueso del ojo lo lleva igual, con la mirada). SOLO con proyeccion en perspectiva (la camara): en la sombra del sol (proyeccion
+  // ortogonal, m_projection._m33 = 1) el globo queda como el del juego, asi las sombras no cambian.
+  {
+    float4 PF = IniParams.Load(int2(649, 0));
+    if (PF.w < 0.5 && g_vsScene.m_projection._m33 < 0.5) {
+      float4 E = v3.x == 0u ? g_pesExprEye[0] : g_pesExprEye[1];
+      float3 c = (g_pesExprMesh.w == 2u && E.w > 0.0) ? E.xyz : float3(v3.x == 0u ? 0.0280 : -0.0280, 1.6968, 0.1383);
+      float sc = PF.x < 0.001 ? 1.06 : clamp(PF.x, 0.80, 1.30);
+      float3 mv = float3(0.0, clamp(PF.z, -3.0, 3.0), PF.y == 0.0 ? 0.5 : clamp(PF.y, -3.0, 3.0)) * 0.001;
+      v0g.xyz = c + (v0g.xyz - c) * sc + mv;
+      v0p.xyz = c + (v0p.xyz - c) * sc + mv;
+    }
+  }
+  float3 upM = float3(0.0, 1.0, 0.0);   // (15/12) "arriba" de la cabeza (hueso del ojo) para la oclusion de los parpados del PS
 
   r0.x = cmp(g_vsObject.m_useWeightCount.x != 0.000000);
   if (r0.x != 0) {
@@ -142,6 +165,7 @@ void main(
     r1.xyzw = g_vsBone.m_boneMatrices[v3.w]._m00_m10_m20_m30 * v4.wwww + r1.xyzw;
     r2.xyzw = g_vsBone.m_boneMatrices[v3.w]._m01_m11_m21_m31 * v4.wwww + r2.xyzw;
     r3.xyzw = g_vsBone.m_boneMatrices[v3.w]._m02_m12_m22_m32 * v4.wwww + r3.xyzw;
+    upM = float3(r1.y, r2.y, r3.y);
     r4.x = dot(v0g.xyzw, r1.xyzw);
     r4.y = dot(v0g.xyzw, r2.xyzw);
     r4.z = dot(v0g.xyzw, r3.xyzw);
@@ -269,8 +293,12 @@ void main(
   // el original no escribe estos componentes
   o3.w = 0;
   o4.w = 0;
-  o5.w = 0;
-  o6.w = 0;
-  o7.w = 0;
+  // (15/12) o5.w / o6.w / o7.w = arriba de la cabeza en VISTA (el PS fccd955f mide con eso la distancia a los parpados; antes usaba
+  // el arriba del mundo y con la cabeza inclinada la sombra quedaba corrida)
+  { float3 upV = float3(dot(upM, g_vsObject.m_viewWorld._m00_m10_m20), dot(upM, g_vsObject.m_viewWorld._m01_m11_m21), dot(upM, g_vsObject.m_viewWorld._m02_m12_m22));
+    upV *= rsqrt(max(dot(upV, upV), 1e-8));
+    o5.w = upV.x;
+    o6.w = upV.y;
+    o7.w = upV.z; }
   return;
 }

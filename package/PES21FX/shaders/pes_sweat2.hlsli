@@ -6,6 +6,7 @@
 //          cansancio ni de las zonas.
 // Filas: 457 x on, y cantidad, z gotas, w velocidad | 458 x secado, y lluvia en la piel, z gotas de lluvia, w camiseta |
 //        459 x sudor de prueba, y lluvia de prueba, z diagnostico (1 sudor / calor, 2 zonas) | 460 cabecera, 461.. = (x, z, sudor, calor)
+//        646 x = 1 apaga los caminos y zonas mojadas (15/12), y cantidad (0 = 1)
 // Antes de incluir: IniParams y g_psSystem declarados. PES_SW_HAS_SCENE = el shader ya declara cPSScene (b2).
 #ifndef PES_SWEAT2_HLSLI
 #define PES_SWEAT2_HLSLI
@@ -111,6 +112,55 @@ float4 PesSwDrops(float2 uv, float cells, float amount, float size, float t, flo
   return float4(grad * k, wet * k * born, k);
 }
 
+// (15/12 q6o44g, Agustin: "como si hubiera tenido gotas cayendo hace rato", "mojado en ciertas partes") CAMINOS MOJADOS: cada gota que
+// resbalo deja un camino largo que sigue mojado un buen rato. Columnas de ~11 mm en la UV (hacia abajo = +v, igual que las gotas que
+// resbalan); en cada una un camino que serpentea, de 1.8 a 3.4 mm de ancho, en tramos de 5 a 7 cm que se prenden con amount (0..1),
+// arrancan finos y se cortan de a poco. Devuelve x = mojado 0..1, y = lado dentro del camino (-1..1, para el borde).
+float2 PesSwPaths(float2 uv, float scaleUv, float amount, float fpUv) {
+  float cols = 27.0 * scaleUv;
+  float gx = uv.x * cols, c = floor(gx);
+  float wet = 0.0, edge = 0.0;
+  [unroll] for (int i = -1; i <= 1; i++) {      // el camino puede meterse en la columna de al lado
+    float ci = c + i;
+    float r0 = psw_h(float2(ci, 3.7)), r1 = psw_h(float2(ci, 11.3));
+    float vs = uv.y * (4.2 + 2.0 * r1) * scaleUv + r0 * 7.0;
+    float seg = floor(vs), fv = frac(vs);
+    float on = psw_h(float2(ci * 1.37 + 0.5, seg));
+    float born = saturate((amount - on) / max(amount, 1e-3) * 3.0);
+    float ctr = ci + 0.5 + (psw_n(float2(ci * 5.1, uv.y * 38.0 * scaleUv)) - 0.5) * 0.9 + (psw_n(float2(ci * 9.7, uv.y * 140.0 * scaleUv)) - 0.5) * 0.18;
+    float w = (0.085 + 0.07 * r1) * (0.55 + 0.45 * smoothstep(0.0, 0.35, fv));
+    float len = smoothstep(0.0, 0.10, fv) * (1.0 - smoothstep(0.80, 1.0, fv));
+    float dx = (gx - ctr) / w;
+    float a = saturate(1.0 - dx * dx) * len * born * step(on, amount);
+    if (a > wet) { wet = a; edge = dx; }
+  }
+  float k = saturate((0.24 / max(fpUv * cols, 1e-5) - 0.6) / 1.2);      // de lejos (menos de ~1 pixel de ancho) se apaga
+  return float2(smoothstep(0.0, 0.35, wet) * k, wet > 0.001 ? edge * k : 0.0);
+}
+
+#ifdef PES_SWEAT_MAP
+// (22/12 q6o44g) CAMINOS DEL SUDOR DE LA VISTA PREVIA (pes_sweat_paths.dds, tools/pelo/hebras_modelo/sudor_juego41.py): los de arriba bajan derecho
+// en la UV; estos siguen la gravedad sobre la malla de la cara y tienen vida: la gota baja a 2.2 mm por segundo, deja el camino mojado y al
+// llegar abajo se seca en 4 a 9 s. R perfil, G lugar (mm / 128), B sudor con el que aparece, A largo (mm / 128). x = mojado, y = gota, zw = relieve.
+float4 PesSwPathMap(float2 uv, float amount, float fpUv, float t) {
+  uint w = 0, h = 0; PES_SWEAT_MAP.GetDimensions(w, h);
+  if (w < 16) return 0.0;
+  float lod = max(log2(max(fpUv * (float)w, 1e-4)), 0.0), px = exp2(lod) / (float)w;
+  float4 s = PES_SWEAT_MAP.SampleLevel(PES_SWEAT_SMP, uv, lod);
+  if (s.r < 0.004) return 0.0;
+  float b = round(s.b * 31.0) / 31.0, L = max(round(s.a * 31.0) / 31.0 * 128.0, 4.0), al = s.g * 128.0;
+  float on = saturate((amount - b) / 0.06);
+  if (on <= 0.0) return 0.0;
+  float dry = 4.0 + 5.0 * psw_h(float2(b * 31.0, L)), cyc = L / 2.2 + dry, u = frac(t / cyc + psw_h(float2(L, b * 57.0))) * cyc;
+  float pos = min(u * 2.2, L), left = saturate(1.0 - (u - L / 2.2) / dry);                 // left < 1: ya llego, se esta secando
+  float wet = al < pos ? saturate(al / 12.0 + 0.3) * (0.70 + 0.30 * al / max(pos, 1.0)) * left : 0.0;
+  float d = (al - pos) / 1.2, q = saturate(1.0 - d * d - (1.0 - s.r) * 0.65) * step(u, L / 2.2);  // la gota, al frente del camino
+  float2 g = float2(PES_SWEAT_MAP.SampleLevel(PES_SWEAT_SMP, uv + float2(px, 0), lod).r, PES_SWEAT_MAP.SampleLevel(PES_SWEAT_SMP, uv + float2(0, px), lod).r) - s.r;
+  float k = saturate(1.6 - 0.4 * lod);                                                      // de lejos queda solo lo mojado
+  return float4(smoothstep(0.0, 0.35, s.r) * wet * on, sqrt(q) * on * k, g * k * on * (0.12 * wet + 0.9 * q));
+}
+#endif
+
 struct PesSwOut {
   float film;      // pelicula humeda 0..1 (baja la rugosidad, sube apenas el brillo)
   float drop;      // gota 0..1 (casi espejo)
@@ -147,6 +197,28 @@ PesSwOut PesSwSkin(float4 P, float2 uv, float zone, float upK, float fpUv, float
     drop = max(max(a.z, b.z * 0.9), c.z);
     // lo que no se resolvio (lejos): su humedad media va a la pelicula, pareja
     film = saturate(film + dAmt * (0.10 * (1.0 - a.w) + 0.06 * (1.0 - b.w)));
+  }
+  // (15/12 q6o44g) caminos mojados de gotas que ya cayeron y zonas mojadas en manchas de ~1.5 cm: ahi la pelicula se cierra del todo
+  // (mucho mas lisa y brillosa que la piel de al lado). Solo con bastante sudor. Fila 646: x = 1 apaga, y cantidad (0 = 1).
+  float4 W = IniParams.Load(int2(646, 0));
+  if (W.x < 0.5 && drops && dropK > 0.0) {
+    float wk = W.y > 0.0 ? min(W.y, 2.0) : 1.0;
+    float pAmt = saturate((loc - 0.50) / 0.50) * 0.55 * wk * dropK;
+    bool mapa = false;
+#ifdef PES_SWEAT_MAP
+    mapa = IniParams.Load(int2(806, 0)).y > 0.5;                // y806 = 1: los caminos de la vista previa
+    if (mapa && P.x > 0.2) {
+      float4 pm = PesSwPathMap(uv, saturate(P.x * amt) * wk, fpUv, tSec) * float4(dropK, dropK, dropK, dropK);
+      film = max(film, pm.x); drop = max(drop, max(pm.x * 0.55, pm.y)); grad += pm.zw;
+    }
+#endif
+    if (!mapa && pAmt > 0.001) {
+      float2 pw = PesSwPaths(uv, scaleUv, pAmt, fpUv);
+      film = max(film, pw.x); drop = max(drop, pw.x * 0.55);
+      grad.x -= pw.y * pw.x * 0.05;                           // borde apenas levantado
+    }
+    float blot = smoothstep(0.60, 0.74, psw_n(uv * 19.0 * scaleUv + 3.1) * 0.75 + psw_n(uv * 47.0 * scaleUv) * 0.25) * saturate((loc - 0.40) / 0.40) * saturate(wk) * dropK;
+    film = max(film, blot); drop = max(drop, blot * 0.30);
   }
   // --- lluvia ---
   float rainK = P.z * saturate(B.y);

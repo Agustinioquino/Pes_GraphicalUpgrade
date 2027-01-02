@@ -87,6 +87,8 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // (07/11) tw.z = cobertura + 2 x tono de la hebra (0..7, igual en toda la hebra)
   float sK = floor(i.tw.z * 0.5), covZ = i.tw.z - 2.0 * sK;
   float sL = floor(sK / 8.0), sJ = (sK - 8.0 * sL) / 7.0, layQ = sL / 3.0;   // (08/11) tono 0..7 + capa 0..3 (pestanas: capa 0)
+  bool isLash = sL > 3.5;   // (14/12) capa 4 = pestana v4 (pes_lashhair_gs); las cejas nunca pasan de la capa 3
+  if (isLash) { sL = 0.0; layQ = 0.0; }
   // (08/11 v, Agustin: "su definicion con el antialiasing") SIN tramado por pixel: el GS ya descarta hebras enteras (LOD estable)
   // y las que llegan son opacas. tw.z (covZ) es ahora la RESOLUCION de la hebra (1 = 1.5 px o mas de ancho real, 0 = mucho mas fina)
   float res = saturate(covZ);
@@ -111,7 +113,10 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
     float3 cs = saturate(col);
     // (04/11 o, Agustin: "no me gusta como pasa la luz ni el color poco natural") mucho mas suave: el realce anterior (^0.8, sat x1.15)
     // sumado al de browmap dejaba las cejas naranjas y como iluminadas desde adentro
-    float3 ms = pow(cs + 1e-4, 0.85);   // (05/11) mas claras con luz de frente, sin subir la saturacion (no vuelve el naranja)
+    // (13/12 hilo cejas naranjas, prueba automatica 13/12 19:26 Messi al sol: hebras naranja quemado y planas) el aclarado ^0.85 sumado
+    // al piso de brillo de browmap dejaba la hebra 2-3 veces mas clara que la ceja pintada: al sol pleno se quemaba. Las cejas (b11)
+    // van con el color del mapa tal cual; las pestanas (sin b11) como antes
+    float3 ms = pesHairMisc.x > 0.5 ? cs : pow(cs + 1e-4, 0.85);   // (05/11) mas claras con luz de frente, sin subir la saturacion (no vuelve el naranja)
     float ml = dot(ms, float3(0.2126, 0.7152, 0.0722));
     col = max(ml + (ms - ml) * 1.0, 0.0);
   }
@@ -127,11 +132,25 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
       col = lerp(col, cb, kb);
     }
   }
+  // (14/12 07:45, Agustin: "al ser 3d permitir que la luz lo atraviese como pelo real") PESTANAS (sin b11): un pelo real deja
+  // pasar la luz (TT de Marschner): con la luz DETRAS del pelo (la camara mira hacia la luz) la pestana se ve mas clara y calida
+  // (castano rojizo, no negra) y la punta fina mas que la raiz. Solo pestanas (marca capa 4 del GS). Fila 635 z = cuanto (0 = 1; negativo = apagado como antes)
+  if (P75.z < 0.5 && isLash && IniParams.Load(int2(635, 0)).z >= 0.0) {
+    float kT = IniParams.Load(int2(635, 0)).z; kT = kT < 0.001 ? 1.0 : min(kT, 2.0);
+    float3 Lt = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
+    if (dot(Lt, Lt) > 0.25) {
+      float back = smoothstep(0.0, 0.85, dot(-Lt, normalize(i.viewV)));   // 1 = la luz de frente a la camara, del otro lado del pelo
+      float thin = lerp(0.35, 1.0, t * t);                                // la punta fina deja pasar mas que la raiz
+      float3 cT = saturate(pow(saturate(col) + 1e-4, 0.55) * float3(1.30, 1.02, 0.80));   // color del pelo atravesado: claro y calido
+      col = lerp(col, cT, saturate(0.6 * kT * back * thin));
+    }
+  }
   // (08/11, Agustin: "no tiene el volumen exacto") sombra ENTRE CAPAS segun la luz real: la luz cruza las capas de arriba para llegar a
   // las de abajo; cuanto mas rasante el sol sobre la piel, mas pelo atraviesa (Beer-Lambert). Las de arriba y las puntas levantadas
   // quedan a la luz, las de abajo y las raices mas oscuras: la ceja se lee como un volumen de pelos y no como una calcomania.
   // Solo cejas (b11 enlazado); las pestanas y los diagnosticos quedan igual. El atlas da la sombra grande (frente, nariz, otras capas)
-  if (P75.z < 0.5 && pesHairMisc.x > 0.5) {
+  // (13/12 hilo cejas) con el mapa de opacidad (x630 = 0, la DLL nueva) la luz que cruza las capas la mide la pasada del sol: esto se apaga
+  if (P75.z < 0.5 && pesHairMisc.x > 0.5 && IniParams.Load(int2(630, 0)).x > 0.5) {
     float3 Lb = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
     if (dot(Lb, Lb) > 0.25) {
       float nlS = dot(normalize(i.nrmV), Lb);
@@ -153,9 +172,30 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   // solo la luz difusa: normal de la piel (sin doblar hacia el brillo), poco especular y sin la marca de pelo (no se suma dos veces)
   bool fwd = IniParams.Load(int2(382, 0)).w > 0.001 && IniParams.Load(int2(406, 0)).w > 0.5 && pesHairMisc.x > 0.5;   // (08/11 y) w406 (DLL) = la pasada propia dibujo de verdad
   if (!fwd) n = PesBrowAniso(n, i.tanV, normalize(i.viewV), t, (sJ - 0.5) * 0.16, res);
+  // (13/12 hilo cejas naranjas) TOPE DE LUZ DE LA PIEL DE ABAJO: la normal de tubo + la de Kajiya-Kay (que mira al medio camino
+  // luz-camara) daban a cada hebra N.L ~ 1 y N.H ~ 1 aunque la piel de abajo recibiera el sol de costado: la difusa del sol, la luz
+  // envolvente y el segundo brillo (TRT x51 de las pasadas del sol, pow(N.H, 24)) caian enteros en todas las hebras = ceja plana,
+  // quemada y naranja (en la vista "luz difusa" las hebras salian blancas saturadas y la piel no). Una ceja esta pegada a la piel:
+  // 1) la normal final no se aparta mas de ~22 grados de la de la piel (no depende de la direccion de la luz)
+  // 2) con la luz valida, la hebra no recibe mas sol que la piel de abajo + 0.12 (N.L) -> la banda de brillo sigue, el plano quemado no
+  // Solo cejas (b11); pestanas y diagnosticos como antes
+  if (pesHairMisc.x > 0.5 && P75.z < 0.5) {
+    float3 nS = normalize(i.nrmV);
+    float cA = dot(n, nS);
+    if (cA < 0.927) {                                                  // cos 22
+      float3 tg = n - nS * cA; float tl = length(tg);
+      n = tl > 1e-4 ? normalize(nS * 0.927 + (tg / tl) * 0.375) : nS;
+    }
+    float3 Lc = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
+    if (dot(Lc, Lc) > 0.25) {
+      float nlS = dot(nS, Lc), nlH = dot(n, Lc), top = max(nlS, 0.0) + 0.12;
+      if (nlH > top && nlH - nlS > 1e-3) n = normalize(lerp(n, nS, saturate((nlH - top) / (nlH - nlS))));
+    }
+  }
   // (04/11) la luz pasa por el pelo: translucidez alta (la punta mas que la raiz) + marca de PELO 252/255 (o2.z, abajo) para
   // que las pasadas del sol le apliquen el contraluz del pelo (fila 339), como el pelo de la cabeza
   float trans = fwd ? 0.1 : lerp(0.18, 0.4, t);   // (04/11 o) menos luz atravesando: la ceja ya no brilla como pelo fino de la cabeza a contraluz   // (04/11 e) un poco mas de luz atravesando el pelo (la raiz tambien es fina)
+  if (isLash && IniParams.Load(int2(635, 0)).z >= 0.0) trans = lerp(0.25, 0.6, t);   // (14/12) pestanas: la luz cruza el pelo fino (punta mas)
   float3 r1 = n; float r1w = trans;
   float4 r0;
   r0.x = r1w * 63 + 0.5;
@@ -179,10 +219,29 @@ void main(VSOut i, out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out f
   float rc = rough * 0.0361702144 + 0.0904255286;
   rc = rc * rough + 0.180851057; rc = rc * rough + 0.271276593; rc = rc * rough + 0.271276593;
   o2.x = rc * rough + 0.150000006;
-  o2.y = 0.32 * lerp(0.65, 1.35, frac(sJ * 5.3)) * lerp(0.75, 1.0, t) * (pesHairMisc.x > 0.5 ? saturate(pesHairB.z) / 0.6 : 1.0);   // (07/11) brillo distinto por hebra (unas brillan mas), la raiz tapada brilla menos   // brillo del tipo de pelo (0.6 = natural)
+  // (14/12 tc7k1c, prueba de Agustin 17:23: cejas BLANCAS / gris azulado) 0.32 era brillo de pelo largo: en la ceja reflejaba el cielo
+  // entero (vista de brillo: la ceja en sombra salia blanca). 0.12 = brillo fino de pelo corto pegado a la piel
+  o2.y = 0.12 * lerp(0.65, 1.35, frac(sJ * 5.3)) * lerp(0.75, 1.0, t) * (pesHairMisc.x > 0.5 ? saturate(pesHairB.z) / 0.6 : 1.0);   // (07/11) brillo distinto por hebra (unas brillan mas), la raiz tapada brilla menos   // brillo del tipo de pelo (0.6 = natural)
   o2.y *= clamp(IniParams.Load(int2(406, 0)).x, 0.0, 3.0);   // (08/11 x) x406 brillo primario
   if (fwd) o2.y *= 0.7;   // (08/11 w) la luz de la escena tiene que seguir viendose en las cejas (antes x0.25 = sin brillo)
-  o2.z = IniParams.Load(int2(339,0)).w > 0.5 ? 0.98823529 : 1.0;   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
+  // (09/12 esonaq, video de Agustin 09/12 04:16 seg 15: arquero de frente con el sol DETRAS de la cabeza -> cejas naranjas brillantes)
+  // la marca de pelo hace que las pasadas del sol le den a la hebra el CONTRALUZ del pelo (fila 339: la luz que pasa entre las hebras).
+  // Una ceja / pestana esta pegada a la piel: con el sol detras de la cabeza la luz tendria que cruzar el craneo y no llega. Si el sol
+  // esta del lado de atras de la piel de abajo (normal de la piel . sol < -0.2) la hebra va sin marca de pelo (luz normal, sin contraluz)
+  bool hairMk = IniParams.Load(int2(339,0)).w > 0.5;
+  bool browBk = false;
+  if (hairMk && P75.z < 0.5) {
+    float3 Lk = PesBrowLightDir(g_psScene.m_view._m00_m10_m20, g_psScene.m_view._m01_m11_m21, g_psScene.m_view._m02_m12_m22, g_psSystem.m_dominantLightDir.xyz, -i.viewV.z);
+    if (dot(Lk, Lk) > 0.25 && dot(normalize(i.nrmV), Lk) < -0.2) browBk = true;
+  }
+  // (13/12 tc7k1c, Agustin: "las cejas con hebras no siguen la camara como puede hacer el sss") con el sol detras la hebra quedaba sin
+  // marca (1.0): ni contraluz ni nada que cambie con la camara, mientras la piel de abajo ahora si cambia (pes_skintsm). Marca propia
+  // 251/255 = CEJA A CONTRALUZ: las pasadas del sol le dan solo la luz que cruza el pelo MEDIDA en el atlas de la cabeza (sin el
+  // contraluz direccional ni el del shadow map, que eran las motas naranjas del 09/12) con el lobulo hacia la camara. Craneo detras = nada
+  // (14/12 tc7k1c) de frente al sol la ceja ya NO lleva la marca de pelo (252): las pasadas del sol le sumaban la luz envolvente y el
+  // segundo brillo del pelo largo (TRT x51) encima del N.L, y la ceja al sol salia blanca / naranja quemado (pruebas 13/12 y 14/12).
+  // Ahora se ilumina como la piel de abajo; con el sol detras sigue la marca 251 (luz que cruza la ceja medida en el atlas)
+  o2.z = browBk ? 0.98431373 : 1.0;   // (08/11 w) marca de pelo siempre: el sol le da la luz envolvente   // (04/11) pelo a contraluz; sin eso como antes (ni piel ni kit)
   o2.w = g_psMaterial.m_materials[0].x;
   o3.xy = g_psSystem.m_renderBuffer.xy * i.motion;
   o3.zw = 0;

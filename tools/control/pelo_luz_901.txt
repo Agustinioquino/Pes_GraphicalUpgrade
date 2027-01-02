@@ -1,0 +1,27 @@
+# (24/12) Luz del pelo de Messi dentro de la luz del juego (filas 638, 898, 899). Partido DE DIA CON SOL, repeticion en PAUSA, menu cerrado.
+# El sol es el del partido: el giro donde queda de frente, de costado y a contraluz cambia en cada repeticion, por eso van los cuatro lados.
+# Mirar: costados y barba (antes casi negros), arriba (antes dorado), borde a contraluz, y que la piel de al lado NO cambie.
+cuadros | 60
+siempre | | x802=0, z638=1, w899=0
+frente_antes | cara 0 5 0.15 0.02 | x898=0, x899=0, y899=0
+frente_nuevo | cara 0 5 0.15 0.02 |
+frente_atraviesa_05 | cara 0 5 0.15 0.02 | w899=0.5
+frente_atraviesa_1 | cara 0 5 0.15 0.02 | w899=1
+derecha_antes | cara 90 5 0.15 0.02 | x898=0, x899=0, y899=0
+derecha_nuevo | cara 90 5 0.15 0.02 |
+derecha_atraviesa_05 | cara 90 5 0.15 0.02 | w899=0.5
+derecha_atraviesa_1 | cara 90 5 0.15 0.02 | w899=1
+izquierda_antes | cara -90 5 0.15 0.02 | x898=0, x899=0, y899=0
+izquierda_nuevo | cara -90 5 0.15 0.02 |
+izquierda_atraviesa_05 | cara -90 5 0.15 0.02 | w899=0.5
+izquierda_atraviesa_1 | cara -90 5 0.15 0.02 | w899=1
+nuca_antes | cara 180 5 0.15 0.02 | x898=0, x899=0, y899=0
+nuca_nuevo | cara 180 5 0.15 0.02 |
+nuca_atraviesa_05 | cara 180 5 0.15 0.02 | w899=0.5
+nuca_atraviesa_1 | cara 180 5 0.15 0.02 | w899=1
+arriba_z638_1 | cara 30 35 0.12 0.08 | z638=1
+arriba_z638_3 | cara 30 35 0.12 0.08 | z638=3
+arriba_sin_nitidez | cara 30 35 0.12 0.08 | x898=0
+barba_antes | cara 25 -5 0.07 -0.04 | x898=0, x899=0, y899=0
+barba_nuevo | cara 25 -5 0.07 -0.04 |
+barba_mapas_comunes | cara 25 -5 0.07 -0.04 | x897=1

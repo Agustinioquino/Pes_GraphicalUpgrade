@@ -100,8 +100,15 @@ float Climate(const float (*p)[4]) {
     const MatchInfo& m = g_cfg.match; float c = 1.0f;
     if (m.known) {
         if (m.season == 0) c *= 1.15f; else if (m.season == 1) c *= 0.85f;          // verano / invierno
-        if (m.timeofday == 0) c *= 1.08f; else if (m.timeofday == 1) c *= 0.92f;    // dia / noche
+        // (28/11 oct0yg, Agustin: "centrados en el clima despejado verano") calor segun la HORA real del partido (reloj del sol del
+        // motor), no solo dia / noche: fresco al amanecer, pico a las 15 h, baja de noche. 8 h 0.93, 12 h 1.06, 15 h 1.12, 19 h 1.03,
+        // 22 h 0.93. Verano estira la curva (x1.5: 15 h 1.18), invierno la achica (x0.6). Sin reloj, el dia / noche de antes
+        if (g_solClock.valid) {
+            const float d = (g_solClock.hour - 15.0f) / 4.5f, sea = m.season == 0 ? 1.5f : m.season == 1 ? 0.6f : 1.0f;
+            c *= 1.0f + (0.90f + 0.22f * expf(-d * d) - 1.0f) * sea;
+        } else if (m.timeofday == 0) c *= 1.08f; else if (m.timeofday == 1) c *= 0.92f;    // dia / noche
         if (m.weather == 1) c *= 0.88f;                                             // lluvia: mas fresco
+        else if (m.weather == 2) c *= 0.75f;                                        // (28/11) nieve: frio, se suda menos
     }
     const float k = p[459][3] > 0.0f ? std::clamp(p[459][3], 0.0f, 2.0f) : 1.0f;
     return 1.0f + (c - 1.0f) * k;
@@ -136,7 +143,7 @@ void SudorFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cf
     const bool rain = p[114][0] > 0.5f && p[114][0] < 1.5f;
     const float clima = Climate(p), speed = p[457][3] > 0.0f ? std::clamp(p[457][3], 0.1f, 4.0f) : 1.0f, dry = p[458][0] > 0.0f ? std::clamp(p[458][0], 0.1f, 4.0f) : 1.0f;
     const float tauFill = 210.0f / speed, tauEvap = 470.0f / dry * (rain ? 2.5f : 1.0f);
-    if (dt > 0.0f) s_rain = std::clamp(s_rain + (rain ? dt / 70.0f : -dt / 300.0f), 0.0f, 1.0f);
+    if (dt > 0.0f) s_rain = std::clamp(s_rain + (rain ? dt / (g_cfg.match.Snow() ? 140.0f : 70.0f) : -dt / 300.0f), 0.0f, 1.0f);   // (28/11) la nieve moja la piel a la mitad de ritmo
     // camara (para ordenar): m_view de la copia de SceneCB; sin ella queda el orden de la tabla
     float cam[3] = { 0, 0, 0 }; bool camOk = false;
     { std::vector<float> S; if (NamedCBRead("SceneCB", S, nullptr) && S.size() >= 48) { const float* M = &S[32]; const float T[3] = { M[3], M[7], M[11] };
@@ -149,6 +156,7 @@ void SudorFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cf
       if (ng > 0 && t - calT > 5.0) { calT = t; float cp[kCharSlots][2]; int nc = 0; float tmp[3];
           for (int i = 0; i < kCharSlots; i++) if (s_alive[i] && s_info[i].node && CharNodeWorldPos(s_info[i].node, tmp)) { cp[nc][0] = tmp[0]; cp[nc][1] = tmp[2]; nc++; }
           Calibrate(gp, ng, cp, nc, t); } }
+    int leidas = 0; for (int k = 0; k < ng; k++) if (gp[k].st >= 0.0f) leidas++;   // para saber en el registro cual de los dos pasos falla
     int nSt = 0; float stSum = 0.0f;
     struct Out { float x, z, s, h, d2; }; Out out[kCharSlots]; int n = 0; float sum = 0.0f, mx = 0.0f;
     for (int i = 0; i < kCharSlots; i++) {
@@ -174,7 +182,9 @@ void SudorFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cf
         // estamina del juego de ESTE jugador (el del juego a menos de 1 m): el cansancio acumulado es el trabajo de todo el partido, asi
         // que marca un piso de sudor (con 60 % de estamina ya esta bien transpirado) y suma calor; se recupera en el entretiempo como en el juego
         float fat = -1.0f;
-        if (s_xf.ok && ng > 0) { float bd = 1.0f;
+        // solo con tiempo nuevo del partido: en una repeticion los personajes estan en otro lugar y el jugador del juego que cae a menos de 1 m
+        // puede ser otro (le pasaba su cansancio). Ahi queda el ultimo de cada uno
+        if (s_xf.ok && ng > 0 && dt > 0.0f) { float bd = 1.0f;
             for (int k = 0; k < ng; k++) { if (gp[k].st < 0.0f) continue; float wx, wz; XfApply(s_xf, gp[k], wx, wz); const float dx = wx - pos[0], dz = wz - pos[2], d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; fat = 1.0f - gp[k].st; } } }
         if (fat >= 0.0f) { s->fat += ((fat) - s->fat) * (s->fatOk ? 0.05f : 1.0f); s->fatOk = true; nSt++; stSum += 1.0f - s->fat; }
         float swOut = s->sweat, heatOut = s->heat;
@@ -195,6 +205,6 @@ void SudorFrame(float (*p)[4], double t) {   // desde UpdateTimeParams, con g_cf
     float* H = p[kRowHead]; H[0] = (float)m; H[1] = 1.0f; H[2] = s_rain; H[3] = n > 0 ? sum / (float)n : 0.0f;
     p[493][1] = (float)nSt; p[493][2] = nSt > 0 ? stSum / (float)nSt : 0.0f; p[493][3] = s_xf.ok ? 1.0f : 0.0f;
     if (t > s_log) { s_log = t + 60.0;
-        Log("sudor 2 (60 s): %d personajes (%d en la tabla), sudor medio %.2f, maximo %.2f, lluvia %.2f, clima x%.2f, reloj del juego %s, estamina de %d jugadores (media %.0f %%, del juego %d)", n, m, H[3], mx, s_rain, clima, p[157][3] >= 0.5f ? "si" : "no (reloj real)", nSt, 100.0f * p[493][2], ng); }
+        Log("sudor 2 (60 s): %d personajes (%d en la tabla), sudor medio %.2f, maximo %.2f, lluvia %.2f, clima x%.2f, reloj del juego %s, estamina de %d jugadores (media %.0f %%, del juego %d: resistencia leida en %d, posicion %s)", n, m, H[3], mx, s_rain, clima, p[157][3] >= 0.5f ? "si" : "no (reloj real)", nSt, 100.0f * p[493][2], ng, leidas, s_xf.ok ? "reconocida" : "no reconocida"); }
 }
 } // namespace fx

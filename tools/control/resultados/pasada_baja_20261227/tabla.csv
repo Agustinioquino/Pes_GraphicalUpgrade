@@ -1,0 +1,84 @@
+n,shader,titulo,cambio,pct,ms,titila,pose,nota,cambioA,msA
+1,006400dc,PES 2021 - bloom: reduccion [hash 006400dc6cf8b9f3] - bloom ,0.92,0.39,1.17,0.42,B (repetido),,1.55,0.16
+2,02f1d510,PES 2021 - pelo (G-buffer) [hash 02f1d51037669342] - hebras ,1.11,0.52,2.24,0.62,B (repetido),,1.7,1.0
+3,059d4a9a,PES 2021 - SSAO del motor [hash 059d4a9a2f03a349] con intens,1.19,0.68,0.89,0.64,B (repetido),,1.55,0.53
+4,08df5f9a,3Dmigoto declarations,1.23,0.66,0.48,0.47,B (repetido),,1.75,0.53
+5,0b3f9684,PES 2021 - partes de la cara con alfa (pestanas/cejas) [hash,0.66,0.1,0.15,0.6,B (repetido),,1.5,0.19
+6,0f5c2b99,PES 2021 - pasada final (nitidez + grano) [hash 0f5c2b9995c3,2.33,2.35,-0.33,0.66,B (repetido),,4.44,0.31
+7,142c1827,PES 2021 - Luz diferida PUNTUAL con brillo GGX (sin cono ni ,0.92,0.17,0.17,-0.26,B (repetido),,1.69,0.44
+8,156c285f,,0.94,0.22,-0.02,0.09,B (repetido),,1.71,0.63
+9,18821daf,3Dmigoto declarations,0.67,0.77,-0.01,-0.78,B (repetido),,1.5,-0.16
+10,18afff0f,PES 2021 - Pasto 3D: pixel shader de las hojas  [hash 18afff,0.7,0.17,0.19,0.04,B (repetido),,17.76,40.94
+11,199d37ee,PES 2021 - Tela con luz propia: banderas de corner y del est,0.79,0.19,-0.22,-0.37,B (repetido),,3.44,0.06
+12,1c02a92a,"PES 2021 - vertex shader de la piel del cuerpo (brazos, pier",0.83,0.24,2.16,-0.07,B (repetido),,3.92,2.69
+13,1c15ae6d,3Dmigoto declarations,0.6,0.25,1.53,-0.17,B (repetido),,1.83,-0.5
+14,1c9bde0e,PES21 FX (18/10): vertex shader de medias / calentadores / c,0.68,0.2,1.76,0.06,B (repetido),,2.02,-0.03
+15,1f623dba,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,0.73,0.2,1.27,-0.38,B (repetido),,2.07,0.47
+16,1fc2d922,PES 2021 - partes de la cara con alfa (variante) [hash 1fc2d,0.77,0.24,1.56,-0.05,B (repetido),,2.05,0.19
+17,230d92c9,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,0.54,0.07,0.12,-0.01,B (repetido),,1.57,-0.03
+18,244144d8,PES 2021 - vertex shader del PUBLICO (instancias: instanceBu,0.62,0.1,0.45,0.01,B (repetido),,1.68,-0.5
+19,24943e55,PES 2021 - desenfoque de movimiento: composicion final [hash,0.7,0.17,0.23,-0.03,B (repetido),,1.67,-0.34
+20,2f1af485,PES 2021 - pelo (G-buffer) [hash 2f1af4854fb6f6ff] - viento ,0.73,0.13,0.45,-0.01,B (repetido),,1.74,0.37
+21,32a42a1b,3Dmigoto declarations,0.6,0.1,0.11,0.03,B (repetido),,1.5,-0.12
+22,37b31aa5,PES 2021 - vertex shader del PUBLICO (instancias: instanceBu,11.58,36.1,-0.24,-0.81,B (repetido),LA IMAGEN NO VOLVIO IGUAL (2.7): repetir,3.98,-1.06
+23,3d8a52c2,PES 2021 - vertex shader del PUBLICO (instancias: instanceBu,1.26,0.29,0.1,0.01,B (repetido),,2.96,-0.34
+24,455eb97b,PES 2021 - vertex shader de la cara (malla animada por hueso,1.45,0.57,0.21,-0.06,B (repetido),,2.83,-0.88
+25,4900d7a9,3Dmigoto declarations,0.96,0.13,0.45,0.67,B (repetido),,50.15,4.2
+26,4bf282a1,3Dmigoto declarations,1.24,0.81,0.0,-0.03,B (repetido),,50.15,3.84
+27,551d79df,3Dmigoto declarations,1.27,0.29,0.51,0.68,B (repetido),,50.14,4.25
+28,55297925,PES 2021 - G-buffer de los kits (short) [hash 55297925e0c660,1.31,0.31,0.2,0.69,B (repetido),,50.15,4.27
+29,5ce3ed87,PES 2021 - Piel de cara (G-buffer) - version mejorada,9.27,52.29,2.5,-0.1,B,shaders fallidos: 1 LA IMAGEN NO VOLVIO IGUAL (3.3): repetir,,
+30,5e92f234,,2.11,0.91,-1.91,0.62,B,,,
+31,5f32caac,PES 2021 - Tonemap / gradacion final (bloom + LUT 3D del est,7.61,41.47,0.28,0.58,B,,,
+32,609858e0,PES 2021 - SSAO del motor [hash 609858e0a8f36606] con intens,2.62,4.14,-0.25,0.61,B,,,
+33,619b86cb,"PES 2021 - Composicion diferida (albedo x luz + especular, o",7.03,35.04,27.37,19.74,B,,,
+34,66917213,PES 2021 - vertex shader de las PESTANAS reales de la cara (,4.01,13.99,0.31,19.75,B,,,
+35,68d58aa8,"PES 2021 - Luz diferida de FOCO / PUNTO (sin sombra, solo di",3.98,13.8,0.22,19.4,B,,,
+36,69758ab9,PES 2021 - vertex shader del GLOBO DEL OJO (eye.fmdl comun: ,3.95,13.56,-0.75,19.77,B,,,
+37,6e56b1a3,PES 2021 - bloom: escalado [hash 6e56b1a39d18747d] - bloom v,0.8,0.05,-0.69,-0.52,B,,,
+38,7dbbc922,"PES 2021 - Luz diferida (direccional, sombra por mascara de ",1.03,0.23,-0.34,-0.53,B,,,
+39,7e647d9c,PES 2021 - G-buffer de los kits (camiseta) [hash 7e647d9c43b,1.53,2.26,-1.25,0.0,B,,,
+40,81b5930d,PES 2021 - pelo (sombra/profundidad) [hash 81b5930d83c70b46],1.51,1.96,-0.06,-0.02,B,,,
+41,82f14de8,PES 2021 - vertex shader del PUBLICO (instancias: instanceBu,0.76,0.41,-1.54,-0.06,B,,,
+42,85e1d2af,PES 2021 - Carteles del estadio / objetos PBR genericos (G-b,0.99,0.47,0.34,0.33,B,,,
+43,87c07ee8,3Dmigoto declarations,1.06,0.56,-0.15,-0.25,B,,,
+44,8b0ba18c,PES 2021 - vertex shader del PUBLICO (instancias: instanceBu,1.1,0.44,-0.36,0.1,B,,,
+45,8d8f4e5f,,0.68,0.19,0.06,-0.14,B,,,
+46,91d1b2f1,,0.84,0.27,0.09,0.15,B,,,
+47,975ff7eb,PES 2021 - Anillos de carteles LED alrededor de la cancha (c,0.91,0.26,0.3,0.16,B,,,
+48,993cea4b,PES 2021 - DOF: radio de desenfoque (CoC) [hash 993cea4b5280,0.96,0.3,0.12,0.18,B,,,
+49,9adf9d46,PES 2021 - cielo del estadio (domo) [hash 9adf9d4673d24359] ,0.6,0.21,0.09,0.33,B,,,
+50,9ce9d846,PES 2021 - Luz diferida de FOCO / PUNTO con brillo GGX y SOM,0.8,0.41,0.12,0.47,B,,,
+51,a41e7343,PES 2021 - G-buffer de los kits (camiseta) [hash a41e7343f87,1.01,0.91,0.09,0.79,B,,,
+52,a5d65a62,PES 2021 - SSAO del motor [hash a5d65a628a4a7c37] con intens,1.01,0.79,0.27,0.03,B,,,
+53,a748f426,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,0.57,0.1,0.42,-0.01,B,,,
+54,a74dca05,PES 2021 - vertex shader de la OCLUSION DEL OJO (tira alrede,0.71,0.27,0.36,-0.2,B,,,
+55,aa7d1833,"PES 2021 - piel del cuerpo (brazos, piernas, cuello) [hash a",0.78,0.19,2.3,0.01,B,,,
+56,aadffecf,PES 2021 - Botines y pelota (material PBR con manchas de bar,0.86,0.23,0.45,-0.07,B,,,
+57,ad793f52,PES 2021 - tela animada por textura (VAT): vertex shader de ,0.61,0.24,0.42,0.18,B,,,
+58,b3556344,PES 2021 - Capa de la pelota (estampado / laminado brillante,0.71,0.3,0.27,0.24,B,,,
+59,b8a29991,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,0.8,0.34,0.42,0.27,B,,,
+60,b9d609bc,PES 2021 - DOF: composicion final [hash b9d609bc416e6858] - ,15.76,58.56,-0.24,0.27,B,LA IMAGEN NO VOLVIO IGUAL (3.3): repetir,,
+61,c33576f1,PES 2021 - Luz diferida de FOCO / PUNTO con brillo GGX (sin ,1.43,0.42,0.12,-0.63,B,,,
+62,c6ef0c75,PES 2021 - vertex shader de SOMBRAS / profundidad de las mal,1.63,0.7,2.58,-0.38,B,,,
+63,c75f6047,"PES 2021 - pelo (G-buffer, variante) [hash c75f6047d5817df9]",1.72,0.89,-0.85,0.1,B,,,
+64,c7ae89b6,PES 2021 - G-buffer de los kits (camiseta) [hash c7ae89b63e8,2.04,2.35,2.09,-0.34,B,,,
+65,c7d0518d,PES 2021 - SSAO del motor [hash c7d0518d02193ba9] con intens,2.07,2.95,0.05,0.02,B,,,
+66,c9564b9b,,1.89,1.87,-1.17,-0.87,B,,,
+67,ca62006b,"PES 2021 - tela animada por textura (VAT, tecnica fox3DDF_GG",1.91,1.71,0.34,-0.39,B,,,
+68,ce188ae1,"PES 2021 - Piel de cara con ANIMACION FACIAL (G-buffer, prim",1.94,1.71,0.81,0.06,B,,,
+69,d0e9d81c,"PES 2021 - Luz diferida (direccional, SIN sombra proyectada)",0.78,0.1,0.06,-0.01,B,,,
+70,d5037e25,PES 2021 - Luz diferida de FOCO con SOMBRA (12 muestras PCF ,0.98,0.15,0.06,-0.03,B,,,
+71,d51409f5,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,1.07,0.17,0.31,-0.83,B,,,
+72,d51b9619,3Dmigoto declarations,1.13,0.25,0.19,-0.08,B,,,
+73,db8b4ecb,"PES 2021 - pelo (G-buffer, variante) [hash db8b4ecb36e819e7]",0.62,0.09,-0.03,-0.03,B,,,
+74,de643fcb,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,0.81,0.12,-0.16,-0.01,B,,,
+75,e9c13241,PES 2021 - Luz diferida (direccional) con piel mejorada  [ha,4.99,22.27,9.03,-0.01,B,LA IMAGEN NO VOLVIO IGUAL (3.1): repetir,,
+76,ec39a17a,PES 2021 - vertex shader del PUBLICO (instancias: instanceBu,4.82,12.83,-0.09,-0.06,B,,,
+77,f1a25ecd,PES 2021 - pelo (sombra/profundidad) [hash f1a25ecde0de7951],1.19,0.25,-0.06,-0.31,B,,,
+78,f476aab7,,1.37,0.49,-0.03,-0.38,B,,,
+79,f506e8e5,3Dmigoto declarations,1.46,0.64,-0.12,0.36,B,,,
+80,f807e74d,"PES 2021 - Composicion diferida (albedo x luz + especular, o",1.49,0.64,-0.0,0.45,B,,,
+81,fccd955f,,0.9,0.37,-0.03,0.51,B,,,
+82,fcdf181b,3Dmigoto declarations,1.02,0.16,0.0,-0.02,B,,,
+83,fda6da09,PES 2021 - LUZ GLOBAL del estadio (iluminacion indirecta pre,16.99,79.55,0.06,0.82,B,LA IMAGEN NO VOLVIO IGUAL (3.5): repetir,,

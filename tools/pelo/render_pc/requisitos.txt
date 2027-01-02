@@ -1,0 +1,8 @@
+numpy
+scipy
+opencv-python
+pillow
+numba
+trimesh
+imageio-ffmpeg
+embreex

@@ -1,3 +1,4 @@
+#include <map>
 // PES21 FX (07/11) - MEDIDOR DE MEMORIA DE VIDEO Y DE COSTO EN LA GPU (pedido de Agustin: "enfocarme en la optimizacion y el poco
 // uso de la memoria"; primero medir, despues recortar). Solo mide: no cambia nada de lo que se dibuja.
 //
@@ -303,7 +304,7 @@ static std::string ModKey(const LiveRes& r, bool& viaLoader) {
 // ---------------------------------------------------------------- consultas de tiempo en la GPU
 static const char* const kZoneName[kGpuZoneN] = { "SSSS piel", "GTAO", "SSGI", "medidor de luz", "ropa contra el cuerpo (Present)",
     "desgaste de la cancha (Present)", "pasto (Present)", "caras (Present)", "caras HD (Present)", "aro del Fisico", "copia del cuadro",
-    "menu Insert", "vidrio de menus (Present)" };
+    "menu Insert", "vidrio de menus (Present)", "pelo, pasada propia", "pelo, movimiento", "rayos, preparar", "rayos, trazar y esperar" };
 struct ZoneQ { ID3D11Query* dis = nullptr; ID3D11Query* a = nullptr; ID3D11Query* b = nullptr; std::atomic<int> tag{-1}; int zone = 0; };
 static const int kZoneQ = 96;
 static ZoneQ s_zq[kZoneQ]; static std::atomic<int> s_zqState{0}; static std::mutex s_zqMx;
@@ -388,6 +389,14 @@ static IDXGIAdapter3* Adapter3() {
 static double MB(uint64_t b) { return double(b) / (1024.0 * 1024.0); }
 static std::string s_summary;
 std::string GpuMeterSummary() { return s_summary; }
+static std::atomic<long long> s_memUse{0}, s_memBud{0}, s_memPeak{0};   // (20/12) VRAM del proceso para la prueba Debug (bytes)
+// (01/01) con el medidor (x375) apagado nadie la leia y /api/datos decia "0 de 0 MB": se pregunta en el momento. Hilo de render (Adapter3 usa g_dev.dev)
+void GpuMeterMem(double& useMB, double& budgetMB, double& peakMB) {
+    DXGI_QUERY_VIDEO_MEMORY_INFO l = {};
+    if (!s_want.load()) if (IDXGIAdapter3* a3 = Adapter3()) if (SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &l))) {
+        s_memUse.store((long long)l.CurrentUsage); s_memBud.store((long long)l.Budget); if ((long long)l.CurrentUsage > s_memPeak.load()) s_memPeak.store((long long)l.CurrentUsage); }
+    useMB = s_memUse.load() / 1048576.0; budgetMB = s_memBud.load() / 1048576.0; peakMB = s_memPeak.load() / 1048576.0;
+}
 void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs) { frameMs = s_fTot; frames = s_fTotN; for (int z = 0; z < kGpuZoneN; z++) zoneMs[z] = s_zTot[z]; }
 
 // (13/11, pasto: "la densidad adaptativa no funciona"; su log: cuadro en la GPU 46-75 ms y el pasto 2-15 ms, "bajar el pasto no sube los FPS")
@@ -401,16 +410,19 @@ void GpuMeterTotals(double& frameMs, int& frames, double* zoneMs) { frameMs = s_
 // entre dibujo y dibujo (se ve con el uso del motor 3D de perfrec.cpp). Solo mide.
 namespace {
 const int kSpMax = 6144, kSpFr = 5, kSpRun = 120;
-struct SpRec { uint64_t key; int prev; int draws; bool repl, def; };
+struct SpRec { uint64_t key; int kind; int prev; int draws; bool repl, def; };
 struct SpFrame { ID3D11Query* dis = nullptr; ID3D11Query* ts[kSpMax] = {}; SpRec st[kSpMax] = {}; std::atomic<int> n{0}; int frame = -1, gen = 0; bool open = false, read = true; };
 SpFrame* s_sp = nullptr; int s_spState = 0, s_spLeft = 0, s_spDone = 0, s_spLostSt = 0; std::atomic<int> s_spOver{0}; std::atomic<int> s_spCur{-1};
 double s_spNext = 0.0, s_spTot = 0.0, s_spListTot = 0.0, s_spDefTot = 0.0; bool s_spKick = false, s_spHold = false; int s_spRuns = 0;
 std::atomic<bool> s_spOn{false};
 SpCtx s_immSp;   // cadena del contexto inmediato (draws, Present y ExecuteCommandList)
+// (31/12 tc7k1c) kind: 0 PS, 1 VS sin PS, 2 CS, 3 marca interna. Antes el VS se marcaba con el bit 63 del hash y todo PS con ese bit en 1 (e9c13241, aa7d1833...) salia como "VS 69c13241"
 struct SpAcc { double ms = 0.0, draws = 0.0, defMs = 0.0; bool repl = false; };
-std::unordered_map<uint64_t, SpAcc>* s_spAcc = new std::unordered_map<uint64_t, SpAcc>;
+typedef std::pair<uint64_t, int> SpKey;
+std::map<SpKey, SpAcc>* s_spAcc = new std::map<SpKey, SpAcc>;
 std::string* s_spLong = new std::string;
-const uint64_t kSpPresent = 1, kSpExec = 2, kSpEnd = 3, kSpVsBit = 1ull << 63;
+const uint64_t kSpPresent = 1, kSpExec = 2, kSpEnd = 3;
+uint64_t SpMix(uint64_t h, int kind) { return h ^ (uint64_t(kind) * 0x9E3779B97F4A7C15ull); }
 bool SpReady() {
     if (s_spState) return s_spState == 1;
     s_spState = 2; if (!g_dev.dev) return false;
@@ -420,15 +432,15 @@ bool SpReady() {
         qd.Query = D3D11_QUERY_TIMESTAMP; for (int i = 0; i < kSpMax; i++) if (FAILED(g_dev.dev->CreateQuery(&qd, &s_sp[f].ts[i]))) return false; }
     s_spState = 1; return true;
 }
-void SpStampC(ID3D11DeviceContext* c, SpCtx& x, uint64_t key, bool repl) {
+void SpStampC(ID3D11DeviceContext* c, SpCtx& x, uint64_t hash, int kind, bool repl) {
     const int cur = s_spCur.load(std::memory_order_acquire); if (cur < 0) return;
-    SpFrame& F = s_sp[cur];
+    SpFrame& F = s_sp[cur]; const uint64_t key = SpMix(hash, kind);
     const bool same = x.slot == cur && x.gen == F.gen;
     if (same && x.last >= 0 && x.key == key) return;
     const int i = F.n.fetch_add(1, std::memory_order_relaxed);
     if (i >= kSpMax) { s_spOver.fetch_add(1, std::memory_order_relaxed); return; }
     c->End(F.ts[i]);
-    F.st[i].key = key; F.st[i].prev = same ? x.last : -1; F.st[i].draws = 0; F.st[i].repl = repl; F.st[i].def = c != g_dev.imm;
+    F.st[i].key = hash; F.st[i].kind = kind; F.st[i].prev = same ? x.last : -1; F.st[i].draws = 0; F.st[i].repl = repl; F.st[i].def = c != g_dev.imm;
     x.slot = cur; x.gen = F.gen; x.last = i; x.key = key;
 }
 bool SpRead(SpFrame& F) {   // true = leido (o descartado)
@@ -446,20 +458,20 @@ bool SpRead(SpFrame& F) {   // true = leido (o descartado)
         const int p = F.st[i].prev; if (p < 0 || p >= i || !ok[p] || T[i] < T[p]) continue;
         const double ms = double(T[i] - T[p]) * f; if (ms > 500.0) continue;
         const SpRec& r = F.st[p];
-        if (r.key == kSpExec) { s_spListTot += ms; continue; }
-        if (r.key == kSpEnd) continue;
-        SpAcc& a = (*s_spAcc)[r.key]; a.ms += ms; a.draws += r.draws; if (r.repl) a.repl = true;
+        if (r.kind == 3 && r.key == kSpExec) { s_spListTot += ms; continue; }
+        if (r.kind == 3 && r.key == kSpEnd) continue;
+        SpAcc& a = (*s_spAcc)[SpKey(r.key, r.kind)]; a.ms += ms; a.draws += r.draws; if (r.repl) a.repl = true;
         if (r.def) { a.defMs += ms; s_spDefTot += ms; } else s_spTot += ms; }
     s_spDone++;
     return true;
 }
 const char* SpName(uint64_t h) {
-    switch (h & ~kSpVsBit) {
+    switch (h) {
     case 0x619b86cb5691cdceULL: return "composicion / luz (619b86)"; case 0xf807e74d5b900a15ULL: return "composicion 2 (f807e7)";
     case 0x18afff0f79d9aaa5ULL: return "pasto hojas PS (18afff)"; case 0x498b30bad256e8edULL: return "pasto VS (498b30)";
     case 0x24943e559ce781b9ULL: return "desenfoque de movimiento (24943e)"; case 0x5ce3ed8702271bc1ULL: return "piel (5ce3ed)";
     case 0x5e92f2343848915aULL: return "base de la cancha (5e92f2)"; case 0xc9564b9b155f0a49ULL: return "base de la cancha 2 (c9564b)";
-    case 0x1a7534929602c747ULL: return "TAA (1a7534)"; case 0x0f5c2b9995c3a601ULL: return "nitidez CAS (0f5c2b)";
+    case 0x1a7534929602c747ULL: return "TAA (1a7534)"; case 0xe44826863f298e9dULL: return "TAA (e44826)"; case 0x8c9ddcaec87001e2ULL: return "TAA previo (8c9ddc)"; case 0x0f5c2b9995c3a601ULL: return "nitidez CAS (0f5c2b)";
     case 0x1c02a92ab4ae3362ULL: return "piel del cuerpo VS (1c02a9)";
     default: return ""; }
 }
@@ -467,15 +479,28 @@ const char* SpName(uint64_t h) {
 void GpuShaderProfDraw(ID3D11DeviceContext* c, const ShaderEntry* ps, const ShaderEntry* vs, SpCtx& ctx) {
     if (!s_spOn.load(std::memory_order_relaxed)) return;
     SpCtx& x = c == g_dev.imm ? s_immSp : ctx;
-    const ShaderEntry* e = ps ? ps : vs; const uint64_t key = ps ? ps->hash : (vs ? (vs->hash | kSpVsBit) : 0);
-    SpStampC(c, x, key, e && e->repl);
+    const ShaderEntry* e = ps ? ps : vs; const uint64_t key = ps ? ps->hash : (vs ? vs->hash : 0);
+    SpStampC(c, x, key, ps ? 0 : 1, e && e->repl);
     const int cur = s_spCur.load(std::memory_order_relaxed);
     if (cur >= 0 && x.slot == cur && x.last >= 0 && x.last < kSpMax && x.gen == s_sp[cur].gen) s_sp[cur].st[x.last].draws++;
 }
-void GpuShaderProfExec(ID3D11DeviceContext* c, SpCtx& ctx) { if (s_spOn.load(std::memory_order_relaxed)) SpStampC(c, c == g_dev.imm ? s_immSp : ctx, kSpExec, false); }
+// (31/12 tc7k1c) los efectos del mod que corren DENTRO de BeforeDraw (GTAO, SSSS, SSGI) dibujan con sus propios shaders y dejaban la cadena en el
+// ultimo de ellos: la composicion 619b86cb salia sin tiempo y sus ms iban a un hash desconocido. Se vuelve a marcar justo antes del dibujo real
+void GpuShaderProfBack(ID3D11DeviceContext* c, const ShaderEntry* ps, const ShaderEntry* vs, SpCtx& ctx) {
+    if (!s_spOn.load(std::memory_order_relaxed)) return;
+    const ShaderEntry* e = ps ? ps : vs; SpStampC(c, c == g_dev.imm ? s_immSp : ctx, ps ? ps->hash : (vs ? vs->hash : 0), ps ? 0 : 1, e && e->repl);
+}
+// despachos de computo: antes no llevaban marca y su tiempo caia en el ultimo dibujo
+void GpuShaderProfCS(ID3D11DeviceContext* c, const ShaderEntry* cs, SpCtx& ctx) {
+    if (!s_spOn.load(std::memory_order_relaxed)) return;
+    SpCtx& x = c == g_dev.imm ? s_immSp : ctx; SpStampC(c, x, cs ? cs->hash : 0, 2, cs && cs->repl);
+    const int cur = s_spCur.load(std::memory_order_relaxed);
+    if (cur >= 0 && x.slot == cur && x.last >= 0 && x.last < kSpMax && x.gen == s_sp[cur].gen) s_sp[cur].st[x.last].draws++;
+}
+void GpuShaderProfExec(ID3D11DeviceContext* c, SpCtx& ctx) { if (s_spOn.load(std::memory_order_relaxed)) SpStampC(c, c == g_dev.imm ? s_immSp : ctx, kSpExec, 3, false); }
 void GpuShaderProfFinish(ID3D11DeviceContext* c, SpCtx& ctx) {
     if (c == g_dev.imm) return;
-    if (s_spOn.load(std::memory_order_relaxed)) SpStampC(c, ctx, kSpEnd, false);
+    if (s_spOn.load(std::memory_order_relaxed)) SpStampC(c, ctx, kSpEnd, 3, false);
     ctx.last = -1; ctx.key = 0;   // la lista termina: la cadena de este contexto vuelve a empezar
 }
 void GpuShaderProfKick() { s_spKick = true; }
@@ -485,7 +510,7 @@ std::string GpuShaderProfReport() { return *s_spLong; }
 static void GpuShaderProfPresent(double t) {
     const int cur0 = s_spCur.load();
     if (cur0 >= 0) {   // cerrar el cuadro que termina
-        SpFrame& F = s_sp[cur0]; SpStampC(g_dev.imm, s_immSp, kSpEnd, false);
+        SpFrame& F = s_sp[cur0]; SpStampC(g_dev.imm, s_immSp, kSpEnd, 3, false);
         g_dev.imm->End(F.dis); F.open = false; F.read = false; s_spCur.store(-1); }
     bool pend = false;
     if (s_sp) for (int f = 0; f < kSpFr; f++) { SpFrame& F = s_sp[f]; if (F.read || F.open || F.frame < 0) continue;
@@ -495,7 +520,7 @@ static void GpuShaderProfPresent(double t) {
         s_spOn.store(false);
         if (pend) return;   // el informe espera a los ultimos cuadros
         if (s_spDone > 0) {   // informe
-            std::vector<std::pair<double, uint64_t>> v; for (auto& kv : *s_spAcc) v.push_back({ kv.second.ms, kv.first }); std::sort(v.rbegin(), v.rend());
+            std::vector<std::pair<double, SpKey>> v; for (auto& kv : *s_spAcc) v.push_back({ kv.second.ms, kv.first }); std::sort(v.rbegin(), v.rend());
             const double D = s_spDone, all = (s_spTot + s_spDefTot) / D;
             char buf[4096]; int n = snprintf(buf, sizeof buf, "perfil GPU (%d cuadros): inmediato %.2f ms + listas diferidas %.2f ms (con detalle %.2f) por cuadro |",
                 s_spDone, s_spTot / D, s_spListTot / D, s_spDefTot / D);
@@ -503,13 +528,13 @@ static void GpuShaderProfPresent(double t) {
             snprintf(lb, sizeof lb, "PERFIL DE LA PLACA POR SHADER (%d cuadros): contexto inmediato %.2f ms + listas diferidas %.2f ms por cuadro (%.2f ms con detalle por shader);"
                 " marcas perdidas %d, de mas %d\r\n  (ms = tiempo de la placa entre que se pone ese shader y el siguiente; si la placa no va llena incluye sus esperas)\r\n",
                 s_spDone, s_spTot / D, s_spListTot / D, s_spDefTot / D, s_spLostSt, s_spOver.load()); lg += lb;
-            for (size_t i = 0; i < v.size() && i < 40; i++) { const uint64_t k = v[i].second; const SpAcc& a = (*s_spAcc)[k];
+            for (size_t i = 0; i < v.size() && i < 40; i++) { const uint64_t k = v[i].second.first; const int kd = v[i].second.second; const SpAcc& a = (*s_spAcc)[v[i].second]; const char* kn = kd == 1 ? "VS " : kd == 2 ? "CS " : "";
                 const double ms = a.ms / D, pc = all > 0 ? 100.0 * ms / all : 0.0;
-                if (k == kSpPresent) { if (i < 18 && n < (int)sizeof buf - 120) n += snprintf(buf + n, sizeof buf - n, " Present y tareas del mod %.2f |", ms);
+                if (kd == 3) { if (i < 18 && n < (int)sizeof buf - 120) n += snprintf(buf + n, sizeof buf - n, " Present y tareas del mod %.2f |", ms);
                     snprintf(lb, sizeof lb, "  %2d. %-40s %6.2f ms %5.1f %%\r\n", (int)i + 1, "Present, tareas del mod y comienzo del cuadro", ms, pc); lg += lb; continue; }
-                if (i < 18 && n < (int)sizeof buf - 120) n += snprintf(buf + n, sizeof buf - n, " %s%016llx%s %s %.2f ms x%.0f |", (k & kSpVsBit) ? "VS " : "",
-                    (unsigned long long)(k & ~kSpVsBit), a.repl ? " (mod)" : "", SpName(k), ms, a.draws / D);
-                char nm[64]; snprintf(nm, sizeof nm, "%s %016llx%s", (k & kSpVsBit) ? "VS" : "PS", (unsigned long long)(k & ~kSpVsBit), a.repl ? " (mod)" : "");
+                if (i < 18 && n < (int)sizeof buf - 120) n += snprintf(buf + n, sizeof buf - n, " %s%016llx%s %s %.2f ms x%.0f |", kn,
+                    (unsigned long long)k, a.repl ? " (mod)" : "", SpName(k), ms, a.draws / D);
+                char nm[64]; snprintf(nm, sizeof nm, "%s %016llx%s", kd == 1 ? "VS" : kd == 2 ? "CS" : "PS", (unsigned long long)k, a.repl ? " (mod)" : "");
                 snprintf(lb, sizeof lb, "  %2d. %-26s %-32s %6.2f ms %5.1f %%  %5.0f dibujos%s\r\n", (int)i + 1, nm, SpName(k), ms, pc, a.draws / D,
                     a.defMs > 0.005 * D ? (" (en listas " + std::to_string(int(100.0 * a.defMs / (std::max)(a.ms, 1e-9))) + " %)").c_str() : "");
                 lg += lb; }
@@ -526,7 +551,7 @@ static void GpuShaderProfPresent(double t) {
     if (slot < 0) { s_spOn.store(false); return; }
     SpFrame& F = s_sp[slot]; F.n.store(0); F.gen++; F.frame = s_frame; F.open = true; F.read = false;
     g_dev.imm->Begin(F.dis); s_spCur.store(slot, std::memory_order_release); s_spLeft--; s_spOn.store(true);
-    SpStampC(g_dev.imm, s_immSp, kSpPresent, false);
+    SpStampC(g_dev.imm, s_immSp, kSpPresent, 3, false);
 }
 
 void GpuMeterPresent() {
@@ -547,7 +572,8 @@ void GpuMeterPresent() {
     IDXGIAdapter3* a3 = Adapter3();
     DXGI_QUERY_VIDEO_MEMORY_INFO loc = {}, nonloc = {};
     if (a3) { a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &loc); a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonloc);
-              if (loc.CurrentUsage > peakLocal) peakLocal = loc.CurrentUsage; }
+              if (loc.CurrentUsage > peakLocal) peakLocal = loc.CurrentUsage;
+              s_memUse.store((long long)loc.CurrentUsage); s_memBud.store((long long)loc.Budget); s_memPeak.store((long long)peakLocal); }
     if (next == 0 || t > next + 30.0) { next = t + 10.0; frames0 = s_frame; for (int z = 0; z < kGpuZoneN; z++) { s_zSum[z] = 0; s_zMax[z] = 0; } s_fSum = s_fMax = 0; s_fN = 0; s_cpuSum = s_cpuMax = 0; s_cpuN = 0; return; }
     if (t < next) return;
     next = t + 10.0;

@@ -58,6 +58,9 @@ float PesTriVarZ(Texture2D<float4> t, SamplerState smp, float3 q, float3 qx, flo
 //    (y sobre las cejas, mezclada con tG), tC parpados / ojeras / patas de gallo, tL labios, tN cuello. Con la distancia el mip
 //    promedia el relieve (no lo agranda) y lo que ya no se ve pasa a rugosidad (Toksvig), como en UE5 / HDRP.
 //  - zA: x tamano (0 mejilla .. 1 nariz), y arruguitas, z labios, w cuello; zB: x frente, y sobre las cejas
+// (22/12 q6o44g) la cara trae SUS poros, uno por uno, en su propio relieve (tools/pelo/hebras_modelo/poros_juego41.py): los mosaicos
+// quedan para las lineas finas, con los pesos de la vista previa v41 (piel_detalle.py ZPORO con POROTEX). 0 = como siempre
+static float g_pesPorosPropios = 0.0;
 PesPores PesTriPores5(Texture2D<float4> tR, Texture2D<float4> tG, Texture2D<float4> tF, Texture2D<float4> tC, Texture2D<float4> tL,
                       Texture2D<float4> tN, SamplerState smp, float3 pM, float3 dPx, float3 dPy, float2 dUx, float2 dUy,
                       float4 zA, float2 zB, bool hasR) {
@@ -93,6 +96,10 @@ PesPores PesTriPores5(Texture2D<float4> tR, Texture2D<float4> tG, Texture2D<floa
   float3 dNm = acc.xyz - nM * dot(acc.xyz, nM);
   o.dT = float2(dot(dNm, tM), dot(dNm, bM));
   o.a = acc.w;
+  if (g_pesPorosPropios > 0.0) {
+    float zg = (wR * 1.01 + wG * 0.36 + wF * 0.71 + wC + wL * 0.8 + wN * 0.88) * (1.0 - 0.45 * saturate(zB.y));
+    o.dT *= lerp(1.0, zg, g_pesPorosPropios); o.a *= lerp(1.0, 0.35, g_pesPorosPropios);
+  }
   o.var = var;
   o.dbg = float2(wR + wG + wF, wC + wN);
   return o;

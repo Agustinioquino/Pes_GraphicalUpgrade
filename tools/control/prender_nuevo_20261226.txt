@@ -1,0 +1,22 @@
+# 26/12 21:26 Agustin: "podes hacer la prueba activando todo del ini que quedo en 0 o apagado de lo nuevo". Repeticion en PAUSA, menu cerrado, camara del juego.
+# Cada linea parte de sus valores y vuelve sola. Nada se guarda.
+cuadros | 60
+siempre | cara 0 5 0.17 0 |
+juego_antes | camara |
+juego_sombras | camara | x52=1, w52=1, z434=1
+juego_kit | camara | y81=1, z45=0.6, w45=1
+juego_piel | camara | z81=2, x805=1, x806=1, y806=1
+juego_sol_falso | camara | w890=1
+juego_todo | camara | x52=1, w52=1, z434=1, y81=1, z45=0.6, w45=1, z81=2, x805=1, x806=1, y806=1, w890=1, w899=1, z857=1
+cara_antes | cara 0 5 0.17 0 |
+cara_piel | cara 0 5 0.17 0 | z81=2, x805=1, x806=1, y806=1
+cara_pelo | cara 0 5 0.17 0 | w899=1
+cara_boca | cara 0 5 0.17 0 | z857=1
+cara_todo | cara 0 5 0.17 0 | x52=1, w52=1, z434=1, y81=1, z45=0.6, w45=1, z81=2, x805=1, x806=1, y806=1, w890=1, w899=1, z857=1
+cuerpo_antes | cara 0 0 0.95 -0.65 |
+cuerpo_todo | cara 0 0 0.95 -0.65 | x52=1, w52=1, z434=1, y81=1, z45=0.6, w45=1, z81=2, x805=1, x806=1, y806=1, w890=1, w899=1, z857=1
+# 21:30 "haber desactiva la sombra de contacto o verifica que funcione bien": el interruptor w52 estaba en 0. Pie de cerca, misma toma
+pies_sin_contacto | cara 20 5 0.30 -1.55 | w52=0
+pies_con_contacto | cara 20 5 0.30 -1.55 | w52=1, x52=1, x526=2.25, z539=1
+mano_sin_contacto | cara 0 0 0.45 -0.75 | w52=0
+mano_con_contacto | cara 0 0 0.45 -0.75 | w52=1, x52=1, x526=2.25, z539=1
