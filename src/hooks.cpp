@@ -1790,7 +1790,9 @@ static inline bool BeforeDraw(ID3D11DeviceContext* c, DrawScope& d) {
     if (ps && ps->repl && !g_cfg.bypass && EstadioOn()) { if (ps->hash == 0xb8a29991599380d3ULL || ps->hash == 0xe9c13241d7bc9625ULL) { EstadioNoteSun(); EstadioBindPS(c); } else if (ps->hash == 0x619b86cb5691cdceULL) EstadioBindPS(c); }
     // (22/12 tc7k1c) luz de ambiente con rayos (rtshadow.cpp, fila 808) en t65, y la sombra del estadio para el rebote (b10, t38, t39)
     if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL && !g_cfg.bypass) if (ID3D11ShaderResourceView* av = RtShadowAmbForComp(c)) {
-        Remember(c, d, true, true, 65); c->PSSetShaderResources(65, 1, &av);
+        Remember(c, d, true, true, 65); c->PSSetShaderResources(65, 1, &av); }
+    // (02/01) esa sombra del estadio tambien la usa la luz en el aire (335): va aunque los rayos esten apagados
+    if (ps && ps->repl && ps->hash == 0x619b86cb5691cdceULL && !g_cfg.bypass && (RtShadowAmbOn() || GrassAirRoofOn())) {
         ID3D11Buffer* rcb = nullptr; ID3D11ShaderResourceView* rv[2] = {}; GrassSunPassGet(&rcb, rv);   // sin datos van vacios: el shader lo ve y no suma rebote
         Remember(c, d, true, false, 10); c->PSSetConstantBuffers(10, 1, &rcb);
         for (int i_ = 0; i_ < 2; i_++) { Remember(c, d, true, true, 38 + i_); c->PSSetShaderResources(38 + i_, 1, &rv[i_]); }

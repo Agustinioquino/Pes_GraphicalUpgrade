@@ -1253,7 +1253,7 @@ static bool SunVisFmtOk(DXGI_FORMAT f, bool& coarse) {
 // BeforeDraw de las 9 pasadas del sol: su RT2 (se compara con el t14 de la composicion; 13/11: si es otro no se copia) y su mezcla (vistas chicas no)
 void GrassSunVisNoteSunPass(ID3D11DeviceContext* c) {
     const bool puntas = GrassLive(447, 3) >= 0.001f;
-    if (g_cfg.bypass || (!puntas && !RtShadowAmbOn())) return;   // (22/12 tc7k1c) el rebote de luz con rayos tambien usa lo que copia SwNoteSun
+    if (g_cfg.bypass || (!puntas && !RtShadowAmbOn() && !GrassAirRoofOn())) return;   // (22/12 tc7k1c) el rebote de luz con rayos tambien usa lo que copia SwNoteSun
     if (g_bbW) { D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]; UINT nv = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         c->RSGetViewports(&nv, vp); if (nv && (UINT)vp[0].Width * 4 < g_bbW * 3) return; }
     SwNoteSun(c);   // (09/12 wn91iz) w447 v2: matrices y texturas de la sombra del sol para el pasto del cuadro siguiente
@@ -1397,8 +1397,14 @@ static bool SwCopyCbLocked(ID3D11DeviceContext* c, UINT slot, UINT dstReg, UINT 
 }
 // BeforeDraw de la pasada del sol de pantalla completa (la primera del cuadro): b2 (30 registros: hasta m_shadowMapResolutions), b5 (14:
 // hasta m_localParam[4]) y t3 / t4 / t5
+// (02/01) la luz en el aire de 619b (335, fuerza x555) lee la sombra del estadio en el mundo
+bool GrassAirRoofOn() {
+    if (GrassLive(335, 0) <= 0.0f) return false;
+    const float x = GrassLive(555, 0), y = GrassLive(555, 1), z = GrassLive(555, 2), w = GrassLive(555, 3);
+    return (x == 0.0f && y == 0.0f && z == 0.0f && w == 0.0f) || (w > 0.5f && x > 0.0f);   // = PESAirK de 619b
+}
 static void SwNoteSun(ID3D11DeviceContext* c) {
-    if (!SwOn() && (t_editor || g_cfg.bypass || !g_dev.dev || !RtShadowAmbOn())) return;   // (22/12 tc7k1c) tambien la usa el rebote de luz con rayos
+    if (!SwOn() && (t_editor || g_cfg.bypass || !g_dev.dev || (!RtShadowAmbOn() && !GrassAirRoofOn()))) return;   // (22/12 tc7k1c) tambien la usa el rebote de luz con rayos
     const int f = PresentNo();
     { std::lock_guard<std::mutex> lk(s_bsMx); if (s_swSunF == f) return; }
     ID3D11ShaderResourceView* v[3] = {}; c->PSGetShaderResources(3, 3, v);
