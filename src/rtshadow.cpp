@@ -403,7 +403,8 @@ static bool InitD3D12() {
     { D3D11_BUFFER_DESC pb1{}; pb1.ByteWidth = kProbeN * 3 * kStride; pb1.Usage = D3D11_USAGE_DEFAULT; pb1.BindFlags = D3D11_BIND_STREAM_OUTPUT;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&pb1, nullptr, &s_probe))) { Fail("buffer de posiciones", hr); return false; }
       pb1.ByteWidth = kStBytes; pb1.Usage = D3D11_USAGE_STAGING; pb1.BindFlags = 0; pb1.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-      for (auto*& b : s_probeSt) if (FAILED(hr = g_dev.dev->CreateBuffer(&pb1, nullptr, &b))) { Fail("lectura de posiciones", hr); return false; }
+      const std::vector<unsigned char> z0(kStBytes, 0); D3D11_SUBRESOURCE_DATA zi{}; zi.pSysMem = z0.data();   // (02/01) en cero: la primera lectura traia lo que habia en esa memoria
+      for (auto*& b : s_probeSt) if (FAILED(hr = g_dev.dev->CreateBuffer(&pb1, &zi, &b))) { Fail("lectura de posiciones", hr); return false; }
       D3D11_BUFFER_DESC sb{}; sb.ByteWidth = kSceneBytes; sb.Usage = D3D11_USAGE_DEFAULT; sb.BindFlags = D3D11_BIND_SHADER_RESOURCE;
       D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; sv.Buffer.NumElements = kSceneBytes / 16;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&sb, nullptr, &s_scene)) || FAILED(hr = g_dev.dev->CreateShaderResourceView(s_scene, &sv, &s_sceneSRV))) { Fail("copia de la camara", hr); return false; }
@@ -919,6 +920,8 @@ static bool ReadPositions() {   // true = hay lectura nueva de donde estan los d
             for (auto& p : q.p) { if (p.cas != k) continue; const float* v = f + (size_t)p.slot * 12; memcpy(s.pv, pv + (size_t)p.pv * 32, sizeof s.pv);
                 if (v[3] > 0.5f && fabsf(v[0]) < 1000.0f && fabsf(v[1]) < 200.0f && fabsf(v[2]) < 1000.0f) s.v.push_back({ { v[0], v[1], v[2] }, p.key, p.verts }); } }
         if (!q.p.empty()) { const float* V = pv + (size_t)q.p[0].pv * 32 + 24; for (int k = 0; k < 3; k++) s_sunLog[k] = V[1] > 0.0f ? V[k] : -V[k]; s_sunLogF = PresentNo(); }
+        // (02/01) una cuenta que no entra en el buffer no es una cuenta (05:38:59: 178 millones de triangulos, 8 s antes de la primera falla): pedia el lugar entero y armaba la malla mas grande posible
+        if (q.people) { UINT cnt = 0; memcpy(&cnt, f + kStR / 4, 4); if (cnt > kMaxVerts) { static int said = 0; if (said++ < 5) Log("rayos: cuenta imposible 0x%08x, no se usa", cnt); q.people = false; } }
         if (q.people) { UINT cnt = 0; memcpy(&cnt, f + kStR / 4, 4); s_count = cnt; const UINT t = cnt > 3 ? (cnt - 3) / 3 : 0; s_lastTris = t; s_cntMin = (std::min)(s_cntMin, t); s_cntMax = (std::max)(s_cntMax, t); if (!t) { s_empty++; s_totEmpty++; }
             if (q.exp > 30000 && cnt > 3000) { const float r = (float)cnt / (float)q.exp; if (r > 1.15f || r < 0.85f) s_lodK = (std::clamp)(s_lodK * powf(r, 0.1f), 0.3f, 3.0f); }   // la cuenta se corrige sola, de a poco
             if (q.want > 3000) { const int m = q.mov ? 1 : 0; s_gotK = (float)cnt / (float)q.want; s_mvN[m]++; if (s_gotK < 0.75f) { s_mvLoss[m]++; s_totLoss++; s_mvRun++; s_mvRunMax = (std::max)(s_mvRunMax, s_mvRun); } else s_mvRun = 0; }
