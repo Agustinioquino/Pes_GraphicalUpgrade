@@ -77,33 +77,42 @@ bool ReadPreset(const std::wstring& path, PresetFile& out) {
         if (sec == "preset") {
             if (k == "name") out.name = v; else if (k == "author") out.author = v;
             else if (k == "stadium") out.stadium = atoi(v.c_str());
+            else if (k == "solo_en_pausa") out.soloPausa = atoi(v.c_str()) != 0;
             else if (k == "timeofday") out.timeofday = (v == "night" || v == "noche" || v == "1") ? 1 : (v == "day" || v == "dia" || v == "0") ? 0 : -1;
-        } else if (sec == "constants") {
+        } else if (sec == "constants" || sec == "jugando" || sec == "repeticion") {
             int idx, comp; if (!PParamName(k, idx, comp)) continue;
-            out.values.push_back({idx, comp, (float)atof(v.c_str())});
+            (sec == "constants" ? out.values : sec == "jugando" ? out.jugar : out.repeticion).push_back({idx, comp, (float)atof(v.c_str())});
+        } else if (sec == "tarjetas" && (k == "prender" || k == "apagar")) {   // MenuRayos, MenuGTAO
+            size_t p = v.find(';'); if (p != std::string::npos) v.resize(p);
+            for (size_t i = 0; i <= v.size();) { size_t e = v.find(',', i); if (e == std::string::npos) e = v.size();
+                std::string id = PLower(PTrim(v.substr(i, e - i))); if (id.rfind("menu", 0) == 0) id = id.substr(4);
+                if (!id.empty()) out.tarjetas.push_back({ id, k == "prender" }); i = e + 1; }
+        } else if (sec == "ropa") {
+            if (k == "lod.max_simulated" || k == "lod.sim_distance" || k == "sim.substep_hz") out.ropa[k] = (float)atof(v.c_str());
+        } else if (sec == "opciones") {
+            static const char* kO[4] = { "aniso", "mip_bias", "sombra_resolucion", "sombra_cascadas" };
+            for (int i = 0; i < 4; i++) if (k == kO[i]) out.opc[i] = (float)atof(v.c_str());
         }
     }
     return true;
 }
 
-// vuelve a los valores del usuario en las claves que toco el preset activo
+std::wstring PresetRuta(const std::string& file) { return PresetDir() + W(file); }
+
+// saca el preset del estadio (quedan la calidad elegida y los valores del usuario: calidad.cpp arma las capas)
 static void RestoreUser() {
-    for (auto& v : g_cfg.presetKeys) g_cfg.live[v.idx][v.comp] = g_cfg.base[v.idx][v.comp];
-    g_cfg.presetKeys.clear();
     g_cfg.presetActive = PresetFile();
+    CapasPonerUnlocked();
 }
 
 static void ApplyPresetUnlocked(const PresetFile& p) {
-    RestoreUser();
-    for (auto& v : p.values) {
-        g_cfg.live[v.idx][v.comp] = v.value;
-        g_cfg.presetKeys.push_back(v);
-    }
     g_cfg.presetActive = p;
+    CapasPonerUnlocked();
     Log("preset aplicado: %s (%s, %d valores)", p.file.c_str(), p.name.c_str(), (int)p.values.size());
 }
 
 bool ApplyPresetFile(const std::string& file) {
+    if (file.rfind("calidad_", 0) == 0) return CalidadElegir(file, true);   // (01/01) la calidad es otra capa: convive con el preset del estadio
     PresetFile p;
     if (!ReadPreset(PresetDir() + W(file), p)) return false;
     std::lock_guard<std::mutex> lk(g_cfgMutex);
@@ -178,6 +187,7 @@ void ScanPresets(std::vector<PresetFile>& out) {
 
 // cada ~1 s: si cambio match.ini (nuevo partido) se busca el preset del estadio
 void PollMatch() {
+    CalidadTick();   // (01/01) escena (jugando / repeticion), deteccion de la PC y medida del primer partido
     static double next = 0; static ULONGLONG lastWrite = 0; static bool first = true;
     double t = Now(); if (t < next) return; next = t + 1.0;
     WIN32_FILE_ATTRIBUTE_DATA fa;
@@ -197,10 +207,10 @@ void PollMatch() {
     g_cfg.match = m;
     if (!m.known) return;
     MatchWind(m, w);   // (02/11) viento de este partido (hora, clima, estacion y azar) -> cloth.ini
-    if (changed) g_cfg.presetManual = false;
+    if (changed) g_cfg.presetManual = false;   // los de calidad son otra capa (calidad.cpp): cambiar de estadio no los saca
     if (g_cfg.presetManual) return;
     std::string f = m.stadium >= 0 ? PresetNameFor(m) : "";
-    if (f.empty()) { if (!g_cfg.presetKeys.empty()) { RestoreUser(); Log("estadio %d sin preset: valores del usuario", m.stadium); } return; }
+    if (f.empty()) { if (!g_cfg.presetActive.file.empty()) { RestoreUser(); Log("estadio %d sin preset: valores del usuario", m.stadium); } return; }
     if (f == g_cfg.presetActive.file) return;
     PresetFile p;
     if (ReadPreset(PresetDir() + W(f), p)) ApplyPresetUnlocked(p);
@@ -241,7 +251,7 @@ bool SavePresetForMatch(const std::string& name, const std::string& author, bool
         for (auto& s : g.sliders) if (s.ext.empty()) emit(s.idx, s.comp, s.label);
     }
     // el preset queda activo tal cual (sus claves son las que se restauran al cambiar de estadio)
-    g_cfg.presetKeys = p.values; g_cfg.presetActive = p; g_cfg.presetManual = false;
+    g_cfg.presetActive = p; g_cfg.presetManual = false; CapasPonerUnlocked();
     Log("preset guardado: %s (%d valores)", buf.c_str(), (int)p.values.size());
     return true;
 }

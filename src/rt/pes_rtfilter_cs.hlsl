@@ -22,9 +22,10 @@ float Grad(float a, float c, float b) {   // a = antes, b = despues; el lado con
   if (b <= 0.0) return c - a;
   return abs(b - c) < abs(c - a) ? b - c : c - a;
 }
+bool Piso(float w) { return w < 0.0 || w > 5.0; }          // (31/12) entre 0 y 1 = cobertura de un jugador (fila 912), no es piso
 float Low(float w) { return 1.0 - smoothstep(1.30, 1.50, w - 10.0); }   // 0 = lo que tapa esta a la altura de la cabeza
 float Replace(int2 p, float4 c, int2 lo, int2 hi) {
-  if (c.w == 0.0) return 0.0;
+  if (!Piso(c.w)) return 0.0;
   if (c.w > 5.0) return Low(c.w) * (1.0 - c.x);
   if (gs_px * c.z * 0.16 < 1.0) return 0.0;                  // 16 cm son menos de un pixel
   const float3 P = WorldAt(p, g_depth[p]); float r = 0.0, head = 0.0;
@@ -47,22 +48,25 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float4 c = g_raw[p];
   if (c.z <= 0.0) { g_mask[p] = float2(1.0, 0.0); return; }
   const int2 lo = int2(g_vpXY), hi = min(int2(g_vpXY + g_vpWH), int2(g_dim)) - 1;
-  const float rep = Replace(p, c, lo, hi);
+  float rep = Replace(p, c, lo, hi); float covS = Piso(c.w) ? 0.0 : 2.0 * c.w, covN = 2.0;
   const float2 g = float2(Grad(g_raw[max(p - int2(1, 0), lo)].z, c.z, g_raw[min(p + int2(1, 0), hi)].z),
                           Grad(g_raw[max(p - int2(0, 1), lo)].z, c.z, g_raw[min(p + int2(0, 1), hi)].z));
   const float tol = 0.012 * c.z;
   float R = c.y, mn = c.x, mx = c.x;
   // hasta donde puede llegar una penumbra aca: la de algo a 4 m; en el pasto se estira con el sol bajo
-  const bool old = g_pad.x > 0.5; const float big = old ? 0.0 : g_coneTan * gs_px * c.z * 4.0, st = old || c.w == 0.0 ? 1.0 : 1.0 / clamp(gs_sun.y, 0.35, 1.0);
+  const bool old = g_pad.x > 0.5; const float big = old ? 0.0 : g_coneTan * gs_px * c.z * 4.0, st = old || !Piso(c.w) ? 1.0 : 1.0 / clamp(gs_sun.y, 0.35, 1.0);
   const int nk = big * st > 26.0 ? 48 : big * st > 15.0 ? 40 : big * st > 8.0 ? 32 : 24;
   [loop] for (int k = 0; k < nk; k++) {
     const float rr = kRing[k >> 3]; const int2 o = int2(round(kDir[k & 7] * rr)), q = p + o;
     if (any(q < lo) || any(q > hi)) continue;
     const float4 s = g_raw[q];
     if (s.z <= 0.0 || abs(s.z - (c.z + dot(g, float2(o)))) > tol) continue;
+    if (k < 16 && !Piso(s.w)) { covS += s.w; covN += 1.0; }           // cobertura promediada con los vecinos de la misma superficie: sin serrucho en el contorno
     if (max(s.y, c.y) * st + 1.5 < rr) continue;                  // esa penumbra (la suya o la mia) no llega hasta ahi
     mn = min(mn, s.x); mx = max(mx, s.x); R = max(R, s.y);
   }
+  // fila 912: hasta 0.5 es el reemplazo en el pasto; de 0.5 a 1, cuanto cubren los rayos a este jugador (pes_rtshadow.hlsli lo separa)
+  if (g_ext.x > 0.5) rep = Piso(c.w) ? rep * 0.49 : 0.51 + 0.49 * saturate(covS / covN);
   if (mx - mn < 0.004) { g_mask[p] = float2(c.x, rep); return; }
   float ray = -1.0; const float kr = old ? 0.0 : smoothstep(0.8, 1.6, R);
   [branch] if (kr > 0.0) {

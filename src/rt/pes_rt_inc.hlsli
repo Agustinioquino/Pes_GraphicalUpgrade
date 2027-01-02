@@ -14,6 +14,7 @@ cbuffer RtConst : register(b0) {
   float2 g_pad;       // x = borde como antes (w894), y = 1: sin el detalle de cerca (w857, para comparar)
   uint4  g_amb;       // luz de ambiente: ancho y alto de su textura (media resolucion), rayos por pixel, 1 = hay albedo
   float4 g_ambF;      // x largo de los rayos de ambiente en metros, y cuanto pesa este cuadro contra el anterior (1 = sin anterior), z cual de las dos camaras guardadas es la de este, w cuanto se descuenta el pasto que un cuerpo deja a la sombra (0 = nada)
+  float4 g_ext;       // (31/12) x = 1: la mascara lleva tambien la cobertura de cada pixel de jugador (fila 912)
 };
 ByteAddressBuffer g_geo : register(t1);
 Texture2D<float> g_depth : register(t2);
@@ -46,6 +47,8 @@ float3 WorldAt(int2 p, float d) {
   float4 h = float4(dot(gs_inv[0], c), dot(gs_inv[1], c), dot(gs_inv[2], c), dot(gs_inv[3], c));
   return h.xyz / h.w;
 }
+// (02/01 tc7k1c) un rayo con NaN o infinito no esta definido en DXR (puede colgar la placa): se mira antes de trazar. Por bits, el compilador no lo saca
+bool RtOk(float3 a) { return all((asuint(a) & 0x7f800000u) != 0x7f800000u); }
 bool IsSky(float d) { return d <= 0.0 || d >= 1.0; }
 
 // camara y sol del cuadro: una vez por grupo (el hilo 0), despues GroupMemoryBarrierWithGroupSync

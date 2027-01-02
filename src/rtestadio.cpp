@@ -243,7 +243,7 @@ static bool Init() {
     HRESULT hr; D3D12_COMMAND_QUEUE_DESC qd{}; qd.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
     if (FAILED(hr = s_d->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&s_q)) || FAILED(hr = s_d->CreateCommandAllocator(qd.Type, __uuidof(ID3D12CommandAllocator), (void**)&s_al)) ||
         FAILED(hr = s_d->CreateCommandList(0, qd.Type, s_al, nullptr, __uuidof(ID3D12GraphicsCommandList4), (void**)&s_l)) || FAILED(hr = s_d->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&s_fe))) { Off("cola de computo", hr); return false; }
-    s_l->Close(); s_q->GetTimestampFrequency(&s_freq);
+    s_l->Close(); s_l->SetName(L"estadio"); s_q->GetTimestampFrequency(&s_freq);
     typedef HRESULT (WINAPI *PfnSer)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**, ID3DBlob**); HMODULE m = GetModuleHandleW(L"d3d12.dll"); PfnSer ser = m ? (PfnSer)GetProcAddress(m, "D3D12SerializeRootSignature") : nullptr; if (!ser) { Off("d3d12.dll", E_FAIL); return false; }
     // b0 constantes, t0 escena, t1 normales, tabla u0 (sol) u1 (luz)
     D3D12_DESCRIPTOR_RANGE rg{}; rg.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg.NumDescriptors = 2; D3D12_ROOT_PARAMETER rp[4] = {}; rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; rp[0].Constants.Num32BitValues = sizeof(Cons) / 4;
@@ -303,6 +303,15 @@ static bool BakeStep(bool luz) {
 }
 static float Ang(const float* a, const float* b) { return acosf((std::clamp)(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1.0f, 1.0f)) * 57.29578f; }
 
+// (01/01 tc7k1c) el D3D12 se cayo: suelta todo lo suyo para que rtshadow.cpp arme otro dispositivo. false = hay una lectura en curso, probar despues
+bool EstadioReset12() {
+    const int st = s_state.load(); if ((st == kRec && g_cfg.live[kRow][0] > 0.5f) || st == kCopy || st == kWork) return false;
+    if (s_pub) { s_pub = false; return false; }   // otro hilo puede estar poniendo las tablas: primero dejan de darse y se sueltan en la vuelta que viene (5 s)
+    FreeScene(); for (int j = 0; j < 2; j++) for (int k = 0; k < 2; k++) { Rel(s_srv[j][k]); Rel(s_t12[j][k]); Rel(s_t11[j][k]); s_bar[j][k] = false; }
+    Rel(s_l); Rel(s_al); Rel(s_qh); Rel(s_qr); Rel(s_hp); Rel(s_psS); Rel(s_psL); Rel(s_rs); Rel(s_fe); Rel(s_q); s_d = nullptr;   // el dispositivo es de rtshadow.cpp
+    s_fv = 0; s_step = 0; s_batch = 0; s_lastBatch = 0; s_front = 0; s_msLast = 0; s_msTot = 0; s_init = false; s_pub = false; s_wSol = s_wLuz = 0;
+    s_have = false; s_geo.reset(); s_noCapN = 0; s_sid = -2; s_arm = false; s_why.clear(); Go(kIdle); return true;
+}
 void EstadioPresent() {
     float* S = g_cfg.live[kRowS]; float* I = g_cfg.live[kRowI]; static float redoL = 0; static double tLog = 0;
     if (g_cfg.live[kRow][0] <= 0.5f || s_state.load() == kOff) { s_arm = false; S[3] = 0; I[0] = 0; I[3] = (float)s_state.load(); return; }
@@ -312,7 +321,8 @@ void EstadioPresent() {
     const int now = PresentNo(); const double t = Now(); int st = s_state.load(); const float dt = 1.0f / 40.0f; const bool inMatch = now - s_sunF.load() < 30;
     ID3D11DeviceContext* c = g_dev.imm; if (!inMatch) s_tIn = t;
     // otro estadio (lo informa Sider), o un rato largo sin ver la cancha y no se sabe cual es: lo calculado ya no vale
-    { const int sid = g_cfg.match.known ? g_cfg.match.stadium : -1; static int s_gapF = 0; const bool back = inMatch && s_gapF > 900 && sid < 0; s_gapF = inMatch ? 0 : s_gapF + 1;
+    // (02/01) con stadium-server varios estadios comparten el numero: cuenta tambien la carpeta
+    { int sid = g_cfg.match.known ? g_cfg.match.stadium : -1; if (sid >= 0 && !g_cfg.match.stadiumPath.empty()) sid = (int)((((unsigned)std::hash<std::string>{}(g_cfg.match.stadiumPath) << 8) ^ (unsigned)sid) & 0x7fffffffu); static int s_gapF = 0; const bool back = inMatch && s_gapF > 900 && sid < 0; s_gapF = inMatch ? 0 : s_gapF + 1;
       if ((st == kDone || st == kIdle) && Quiet() && (sid != s_sid || back)) { if (s_have.load()) { Log("estadio: es otro (%d, antes %d): se lee de nuevo", sid, s_sid); FreeScene(); } s_have = false; s_pub = false; s_wSol = s_wLuz = 0; s_geo.reset(); s_noCapN = 0; s_sid = sid; Go(kIdle); st = kIdle; } }
     // se cerro la ventana y no se leyo nada: por que (el partido del 24/12 04:00 no dejo ningun dato)
     if (s_dry && !Win()) { s_dry = false; std::lock_guard<std::mutex> lk(s_mx); if (!s_recOn && st == kIdle) { std::string w; for (auto& q : s_skVs) { char x[48]; snprintf(x, sizeof x, " %016llx x%u;", (unsigned long long)q.first, q.second); if (w.size() < 900) w += x; }

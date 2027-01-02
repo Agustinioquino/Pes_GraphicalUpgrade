@@ -165,30 +165,26 @@ float3 PesCharOrigin(float4x4 VW, float4x4 V) {
   return float3(dot(d, float3(V._m00, V._m01, V._m02)), dot(d, float3(V._m10, V._m11, V._m12)), dot(d, float3(V._m20, V._m21, V._m22)));
 }
 // 1 = lleva camiseta (o no hay lista: vale la fila 320.z), 0 = este personaje no
-float PesCharHasShirt(float3 org) {
-  if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 1.0;
+// (01/01 tc7k1c, rendimiento) la lista se recorre UNA vez por vertice: antes PesTorsoInset, PesTorsoRegrow y PesTorsoTight la recorrian 4 veces, en
+// todos los vertices de todas las mallas de la sombra. Mismo resultado: la primera entrada a menos de 60 cm (la lista llega 2-3 cuadros tarde: un pique)
+static bool s_chShirtOk = false; static float s_chShirtHas = 1.0, s_chShirtTyp = -1.0;
+void PesCharShirtFind(float3 org) {
+  if (s_chShirtOk) return;
+  s_chShirtOk = true; s_chShirtHas = 1.0; s_chShirtTyp = -1.0;
+  if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return;
   int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
-  if (n <= 0) return 1.0;
+  if (n <= 0) return;
+  s_chShirtHas = 0.0;
   [loop] for (int i = 0; i < n; i++) {
     int b = PES_SHIRT_BASE + 4 + 4 * i;
     float3 p = float3(g_torsoNeed.Load(b), g_torsoNeed.Load(b + 1), g_torsoNeed.Load(b + 2));
     float2 dd = org.xz - p.xz;
-    if (dot(dd, dd) < 0.36 && abs(org.y - p.y) < 1.0) return 1.0;   // 60 cm: la lista llega 2-3 cuadros tarde (un pique)
+    if (dot(dd, dd) < 0.36 && abs(org.y - p.y) < 1.0) { s_chShirtHas = 1.0; s_chShirtTyp = g_torsoNeed.Load(b + 3); break; }
   }
-  return 0.0;
 }
+float PesCharHasShirt(float3 org) { PesCharShirtFind(org); return s_chShirtHas; }
 // (01/11) tipo de camiseta del personaje: -1 = no esta en la lista (o no hay lista), 0..2 = PS de la camiseta, +4 = ajustada
-float PesCharShirtType(float3 org) {
-  if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return -1.0;
-  int n = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
-  [loop] for (int i = 0; i < n; i++) {
-    int b = PES_SHIRT_BASE + 4 + 4 * i;
-    float3 p = float3(g_torsoNeed.Load(b), g_torsoNeed.Load(b + 1), g_torsoNeed.Load(b + 2));
-    float2 dd = org.xz - p.xz;
-    if (dot(dd, dd) < 0.36 && abs(org.y - p.y) < 1.0) return g_torsoNeed.Load(b + 3);
-  }
-  return -1.0;
-}
+float PesCharShirtType(float3 org) { PesCharShirtFind(org); return s_chShirtTyp; }
 // (06/12 r6b39o) Agustin: "que el torso en el pecho no se renderice al tener la remera, para evitar que se traspase"; despues
 // "la union del cuello tampoco se dibuja con la remera puesta", "sin el torso dibujado con la camisa no se ve el hueco" y "no
 // todo, la parte de abajo si, y los hombros". Con camiseta no se dibujan: el pecho y la espalda (lo que mira adelante o atras) y
@@ -240,6 +236,7 @@ float PesTorsoHideBody(float3 rest, float3 n, bool known, float3 org) {
   if (!known) return 0.0;
   float4 H = IniParams.Load(int2(595, 0));
   if (H.x < 0.5) return 0.0;
+  if (rest.y <= min(H.w > 0.5 ? H.w : 1.10, 1.30 - (H.y > 0.0 ? H.y : 4.0) * 0.01)) return 0.0;   // (01/01) debajo de la cintura y de la union del cuello da 0 siempre
   if (IniParams.Load(int2(320, 0)).z < 0.5) return 0.0;   // la DLL: no hay camisetas en escena
   if (g_torsoNeed.Load(PES_SHIRT_BASE + 1) < 0.5) return 0.0;
   int cnt = min((int)(g_torsoNeed.Load(PES_SHIRT_BASE) + 0.5), 64);
@@ -291,6 +288,7 @@ float PesArmRestore(float3 rest) {
 void PesTorsoTight(inout float3 mP, float3 mN, float3 rest, float3 org) {
   float4 K = IniParams.Load(int2(351, 0));
   if (K.w < 0.5 || K.x <= 0.0) return;
+  if (rest.y <= 0.80) return;   // (01/01) las dos mascaras valen 0 ahi abajo: sin buscar al personaje
   if (PesCharShirtType(org) < 3.5) return;
   float4 T = IniParams.Load(int2(320, 0));   // (07/11) con y320 = 4 la ajustada se mete solo en pecho y espalda (sin tocar uniones)
   float mm = min(K.x, 15.0) * (T.y > 3.5 ? PesTorsoChestBack(rest, mN) : PesTorsoInsetSmooth(rest)) * (1.0 - PesArmRestore(rest));
@@ -300,6 +298,7 @@ void PesTorsoTight(inout float3 mP, float3 mN, float3 rest, float3 org) {
 void PesTorsoInset(inout float3 mP, float3 mN, float3 rest, float3 org) {
   float4 T = IniParams.Load(int2(320, 0));
   if (T.w < 0.5 || T.z < 0.5) return;
+  if (rest.y <= 0.80) return;   // (01/01) todas las mascaras (y la grilla medida) valen 0 ahi abajo: sin buscar al personaje
   if (PesCharHasShirt(org) < 0.5) return;
   float mm;
   // (31/10 b) piso: x320 con el fundido de siempre (lo que Agustin confirmo que tapa), tambien en modo preciso: el mapa solo
@@ -350,6 +349,7 @@ float PesTorsoShrinkMM(float3 rest, float3 n) {
 void PesTorsoRegrow(inout float3 mP, float3 mN, float3 rest, float3 org) {
   float4 R = IniParams.Load(int2(349, 0));
   if (R.w < 0.5) return;
+  if (rest.y < 1.18 || rest.y > 1.75) return;   // (01/01) PesTorsoShrinkMM y la mascara de pecho valen 0 afuera: sin buscar al personaje
   // con camiseta (o sin lista): solo el brazo debajo de la manga (y351 / z351); sin camiseta: todo x349
   // (15/11, Agustin: "evita que se deforme el torso y los brazos") z327: tambien CON camiseta el torso vuelve a su tamano original
   // (la tela simulada se aparta de la piel real al dibujarse, x256 = 2). La camiseta ajustada no se simula: ahi queda el achicado.

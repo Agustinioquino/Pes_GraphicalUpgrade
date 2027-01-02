@@ -65,6 +65,18 @@ void main(
   uint vid : SV_VertexID,
   out float4 o0 : SV_Position0)
 {
+  // (01/01 tc7k1c, rendimiento) cada caja de sombra propia repite TODOS los dibujos de su cascada (unos 750 por cuadro): casi todos son de
+  // otros jugadores y caen afuera. Con el hueso principal solo (sin musculo, mano ni torso) se sabe donde cae el vertice a menos de unos
+  // centimetros: si en una proyeccion sin perspectiva queda mas de 1.5 m afuera de los costados, el triangulo (aristas de centimetros) no
+  // toca la caja y no se calcula el resto. Misma imagen.
+  [branch] if (g_vsObject.m_useWeightCount.x != 0 && v5.x > 0.001) {
+    float4 c0 = float4(v0.xyz, 1.0);
+    float4 cw = float4(dot(c0, g_vsBone.m_boneMatrices[v4.x]._m00_m10_m20_m30), dot(c0, g_vsBone.m_boneMatrices[v4.x]._m01_m11_m21_m31), dot(c0, g_vsBone.m_boneMatrices[v4.x]._m02_m12_m22_m32), 1.0);
+    float4 cv = float4(dot(cw, g_vsObject.m_viewWorld._m00_m10_m20_m30), dot(cw, g_vsObject.m_viewWorld._m01_m11_m21_m31), dot(cw, g_vsObject.m_viewWorld._m02_m12_m22_m32), dot(cw, g_vsObject.m_viewWorld._m03_m13_m23_m33));
+    float4 cc = float4(dot(cv, g_vsScene.m_projection._m00_m10_m20_m30), dot(cv, g_vsScene.m_projection._m01_m11_m21_m31), dot(cv, g_vsScene.m_projection._m02_m12_m22_m32), dot(cv, g_vsScene.m_projection._m03_m13_m23_m33));
+    float2 mg = 1.0 + 1.5 * float2(length(g_vsScene.m_projection._m00_m10_m20), length(g_vsScene.m_projection._m01_m11_m21));
+    if (abs(cc.w - 1.0) < 1e-3 && dot(g_vsScene.m_projection._m03_m13_m23, g_vsScene.m_projection._m03_m13_m23) < 1e-8 && any(abs(cc.xy) > mg)) { o0 = cc; return; }
+  }
   // (26/10) variante del jugador (mismo calculo que el VS de la piel): solo cambia algo si t127 tiene los datos de esta malla
   bool skW = g_vsObject.m_useWeightCount.x != 0;
   float3 sb0 = float3(g_vsBone.m_boneMatrices[0]._m30, g_vsBone.m_boneMatrices[0]._m31, g_vsBone.m_boneMatrices[0]._m32);

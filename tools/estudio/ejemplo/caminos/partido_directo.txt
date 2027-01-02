@@ -1,0 +1,33 @@
+; Va con las escenas que tienen "partido = LOCAL VISITA" (no hace falta nombrarlo en la escena: es el camino por defecto).
+; Del titulo, o del menu principal, a un partido amistoso SIN pasar por los menus: Sider entrega unas pantallas cambiadas y el mod pone los equipos y
+; todo lo demas. Con la DLL del 01/01 a la noche la pantalla previa al partido tampoco se crea. Visto en el juego (con la DLL anterior): las pantallas
+; de abajo son las que pasaron de verdad. El camino termina solo apenas el partido esta cargado, sin importar en que pantalla.
+Intro/MenuTitle | A
+
+; cargas del arranque y pantallas de paso: el juego las pasa solo, no se aprieta nada
+Intro/MenuPreTitle | ESPERAR
+Intro/ProcSystemDataLoad | ESPERAR
+Intro/SystemSetting/ProcLangInGame | ESPERAR
+Intro/ProcInstall | ESPERAR
+Intro/DataPackApply/ProcStart | ESPERAR
+Intro/DataPackApply/ProcEditDataLoad | ESPERAR
+Intro/DataPackApply/ProcVersionCheck | ESPERAR
+Intro/DataPackApply/ProcEnd | ESPERAR
+Intro/IntroLoginFlow | ESPERAR
+Intro/IntroEnd | ESPERAR
+
+; si el juego ya estaba en el menu principal: el mod sale de ahi solo (SALTAR = por codigo, nunca con un boton)
+? TopMenu/TopMenuNew | SALTAR
+
+TopMenu/TopMenu | ESPERAR
+Exhibition/ExhibiFlowInit | ESPERAR
+Exhibition/ExhibiChangeCompeDesignKind | ESPERAR
+MatchMenuSub/MatchMenuEnd | ESPERAR
+
+; solo si no se pudo ir directo (DLL vieja, o algo que no se pudo preparar): la pantalla previa, un solo "Saque inicial"
+? Exhibition/ExhibiMatchMenu | A | 8000 | hasta=partido veces=1 espera=240
+MatchMenuSub/MatchMenuSubPlayerSelect | ESPERAR
+Exhibition/ExhibiMatchInit | ESPERAR
+Exhibition/ExhibiFlowEnd | ESPERAR
+Match/MatchSetup | ESPERAR
+Match/MatchIdle | FIN

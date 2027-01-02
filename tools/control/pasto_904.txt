@@ -1,0 +1,27 @@
+# Arreglos del pasto instalados el 27/12 (fila 904). Correr con acompanar.py. Series: 904 = camara de ayer detras de la pelota (se ven franjas finas y corte oscuro);
+# cerca = pegado a la pelota; cal_y_sol = una linea de cal a la vista.
+cuadros | 10
+siempre | | w129=0, w890=0
+serie | 904
+base | |
+sin_cuadricula | | x904=1
+igualar_1 | | w904=1
+igualar_16 | | w904=1.6
+los_dos | | x904=1, w904=1
+quien_dibuja_media_pantalla | | x904=1, w904=1, z904=1, w107=9
+franjas_sol_y_los_dos | | x904=1, w904=1, z57=1
+base2 | |
+serie | cerca
+base | |
+los_dos | | x904=1, w904=1
+angostas_antes | | x904=1, w904=1, x432=2
+angostas_antes_sin_medianas | | x904=1, w904=1, x432=2, y438=0
+lupa | | x904=1, w904=1, y904=4
+base2 | |
+serie | cal_y_sol
+base | |
+franjas_sol | | z57=1
+pintura | | w107=8
+relieve_cal_0 | | z443=0
+raiz_verde_0 | | z299=0
+base2 | |

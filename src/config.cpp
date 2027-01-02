@@ -739,6 +739,7 @@ bool SaveConfigValues() {
         // (20/10) una clave que no estaba cuando se leyo el ini (se agrego con el juego abierto, sin "Recargar config")
         // conserva el valor del archivo: antes se guardaba el valor vivo (0) y se perdian opciones nuevas
         if (!g_cfg.info[idx][comp].defined) continue;
+        if (PresetCubre(idx, comp)) continue;   // (01/01) lo puso un preset: el ini conserva el valor del usuario (calidad.cpp)
         // (31/10) nunca guardar fuera del rango del slider de la tarjeta (x318 se guardaba en -1.17 / 2.61 con rango 0..1)
         for (auto& g : g_cfg.groups) for (auto& sl : g.sliders) {
             if (!sl.ext.empty() || sl.idx != idx || sl.comp != comp || !sl.optVals.empty()) continue;
@@ -760,7 +761,7 @@ bool SaveConfigValues() {
     std::sort(inFile.begin(), inFile.end());
     std::vector<std::string> add; int nAdd = 0;
     auto addCell = [&](int idx, int comp, const std::string& what) {
-        if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3 || idx == 344 || FindDebugParam(idx, comp)) return;
+        if (idx < 0 || idx >= kParamCount || comp < 0 || comp > 3 || idx == 344 || FindDebugParam(idx, comp) || PresetCubre(idx, comp)) return;
         if (std::binary_search(inFile.begin(), inFile.end(), std::make_pair(idx, comp))) return;
         const float v = g_cfg.live[idx][comp]; if (!std::isfinite(v) || fabsf(v - g_cfg.base[idx][comp]) < 1e-6f) return;
         char b[96]; if (idx) snprintf(b, sizeof b, "%c%d = %g", "xyzw"[comp], idx, v); else snprintf(b, sizeof b, "%c = %g", "xyzw"[comp], v);
@@ -776,6 +777,7 @@ bool SaveConfigValues() {
     if (!f) return false;
     for (auto& l : lines) f << l << "\r\n";
     for (auto& kb : g_cfg.keys) kb.active = false, kb.cycleIdx = -1;
+    CalidadAlGuardarUnlocked();   // (01/01) lo que toco encima de un preset de calidad queda en calidad.ini
     Log("valores guardados en PES21FX.ini");
     return true;
 }
@@ -816,6 +818,12 @@ static void ApplyAssign(KeyBind& k, bool on, int cycle) {
     if (!on) k.saved.clear();
 }
 
+float* TeclaGuarda(int idx, int comp) {   // (01/01) con g_cfgMutex: los presets cambian ese valor y no lo que la tecla puso
+    for (auto& k : g_cfg.keys) if (!k.saved.empty() && k.type != KeyBind::Cycle && (k.active || k.type == KeyBind::Hold))
+        for (size_t i = 0; i < k.assigns.size() && i < k.saved.size(); i++) if (k.assigns[i].idx == idx && k.assigns[i].comp == comp) return &k.saved[i];
+    return nullptr;
+}
+
 static double s_matchStart = -1e9, s_lastTurf = -1e9;
 
 // desde el menu (con g_cfgMutex ya tomado): 0 = alternar, 1 = siguiente valor del ciclo
@@ -824,6 +832,13 @@ void KeyActionUnlocked(KeyBind& k, int action) {
     k.active = !k.active; ApplyAssign(k, k.active, -1);
 }
 
+// (01/01 tc7k1c) Agustin: "yo no aprete nada tampoco": un Ctrl+Alt+F11 suelto (de otro programa o al cambiar de ventana) prendio sola la vista de
+// sombras en el titulo del juego. Un atajo que PRENDE una vista de diagnostico (la lista de kDebugParams) pide mantenerlo medio segundo; apagarla no
+static bool PrendeVista(const KeyBind& k) {
+    if (k.active || k.type == KeyBind::Hold || !k.run.empty()) return false;
+    for (auto& a : k.assigns) { const DebugParam* d = FindDebugParam(a.idx, a.comp); if (d) for (float v : a.values) if (DebugIsOn(*d, v)) return true; }
+    return false;
+}
 void PollKeys(bool focused) {
     bool reload = false;   // (2/11) F10: recargar PES21FX.ini + shaders fuera del mutex (LoadConfig lo toma)
   {
@@ -836,6 +851,11 @@ void PollKeys(bool focused) {
                     (k.ctrl < 0 || k.ctrl == (int)ctrl) && (k.alt < 0 || k.alt == (int)alt) && (k.shift < 0 || k.shift == (int)shift);
         bool press = down && !k.wasDown, release = !down && k.wasDown;
         k.wasDown = down;
+        if (press && PrendeVista(k)) { press = false; k.downT = Now(); }
+        else if (k.downT >= 0.0) {
+            if (!down) { k.downT = -1.0; Log("tecla: %s muy corta, no prende la vista de diagnostico (mantener medio segundo)", k.name.c_str()); }
+            else if (Now() - k.downT >= 0.5) { k.downT = -1.0; press = true; }
+        }
         if (press) {
             Log("tecla: %s", k.name.c_str());   // (1/11) para ver en el log que la combinacion disparo
             if (!k.run.empty()) {
@@ -1559,7 +1579,7 @@ void UpdateClothFit(double t) {
     Log("ropa: ajuste al fisico %s (delgado +%.0f mm, ancho -%.0f mm, rango %.2f); mejoras de tela %s", v[0] > 0.5f ? "on" : "off", v[1], v[2], v[3], v[4] > 0.5f ? "activas" : "APAGADAS (version base)");
 }
 
-bool LoadConfig() { bool r = LoadConfigLocked(); LoadHairConfig(); InspectReload(); return r; }
+bool LoadConfig() { CapasLeyendo(true); bool r = LoadConfigLocked(); if (r) CapasTrasLeer(); else CapasLeyendo(false); LoadHairConfig(); InspectReload(); return r; }
 
 // ---------------------------------------------------------------- PES21FX_hair.ini (pelo en hebras)
 // [tipos]  nombre = largo_cm, rizo, rigidez, peso, grosor_mm, densidad, brillo, flequillo [, raizR,G,B, puntaR,G,B]

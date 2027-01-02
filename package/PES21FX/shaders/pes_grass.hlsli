@@ -291,9 +291,23 @@ float2 PESMowSun(float3 g, float3 V, float3 S) {
   float f1 = PESMowFace(float3(-d.x * c, s, -d.y * c), V, S), f2 = PESMowFace(float3(d.x * c, s, d.y * c), V, S);
   return float2((f1 - f2) / (f1 + f2 + 0.5), dot(d, float2(0.8, 0.6))) * saturate(s / 0.15);   // 0.5 = las hojas que no siguen el peinado
 }
-// m = PESMowSun, sunV = 1 al sol, 0 en la sombra (ahi queda solo el tono propio). Multiplica el albedo
-float3 PESMowTone(float2 m, float sunV) {
-  float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0);
+// (01/01 u0pb22, Agustin: "no me gusta el efecto de pasto mojado o como se ve el pasto 3d ... en sombra y como se ve el corte") CANCHA PINTADA
+// (fila 917). La DLL publica en w917 el limite en px/m y en y917 el limite en metros (0 = sin ese limite; 0 / 0 = como antes). s = 0 cerca, 1 =
+// ahi ya no hay hojas y la base dibuja todo. La MISMA s para hojas (o9.z del VS) y base: franjas, brillo seco y mezcla de color entran juntos
+float PESFarS(float pxm, float dist) {
+  float4 P = IniParams.Load(int2(917, 0));
+  return max(P.w > 1.0 ? P.w / max(pxm, 0.01) : 0.0, P.y > 0.5 ? dist / P.y : 0.0);
+}
+// fuerza de las franjas del corte: la de z57, igual con cualquier x917
+float PESMowK(float s) { return clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0); }
+// cesped seco de lejos: mate. Con lluvia o suelo mojado no toca nada
+void PESDryFar(inout float spec, inout float rough, float s) {
+  float a = IniParams.Load(int2(114, 0)).x, k = smoothstep(0.15, 0.6, s) * (1.0 - saturate(PESGround().x)) * (abs(a - 1.0) < 0.5 ? 0.0 : 1.0);
+  if (k < 0.001) return;
+  spec = lerp(spec, min(spec, 0.10), k); rough = lerp(rough, max(rough, 0.70), k);
+}
+// m = PESMowSun, sunV = 1 al sol, 0 en la sombra (ahi queda solo el tono propio), k = PESMowK. Multiplica el albedo
+float3 PESMowTone(float2 m, float sunV, float k) {
   if (k < 0.001) return float3(1.0, 1.0, 1.0);
   float c = m.x * sunV * (IniParams.Load(int2(114, 0)).w > 0.5 ? saturate(IniParams.Load(int2(414, 0)).w * 1.2) : 0.0);
   float l = c + 0.20 * m.y * (1.0 - saturate(abs(c) / 0.20));   // cuando el sol no separa las franjas las separa su tono

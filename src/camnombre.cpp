@@ -96,6 +96,14 @@ void Update() {
 }  // namespace
 
 bool CamReplayAngle(float* rad, float* zoom, bool write) { return PluginAngle(rad, zoom, write); }   // prueba en movimiento con la camara real
+// (01/01 u0pb22) grass.cpp (fila 917): que clase de camara tiene puesta el juego AHORA (sin esperar las 2 lecturas del cartel): 1 = la del partido
+// (InplayCamera / VerticalCamera), 2 = saque, tiro libre, corner, saque de arco o penal, 3 = repeticion, 0 = otra (pelota afuera, cinematica) o ninguna
+int CamPluginTipo() {
+    const uintptr_t vt = ActivePluginVt(); const CamName* c = Find(vt); if (!c) return 0;
+    if (c->replay) return 3;
+    if (vt == 0x142612D08ull || vt == 0x142612FF0ull) return 1;
+    return vt == 0x142612AE8ull || vt == 0x1426132E8ull ? 0 : 2;
+}
 // hooks.cpp (fotos automaticas): nombre corto de la camara de la repeticion para el nombre del archivo, o nullptr
 const char* CamNombreCorto() { return s_show && s_slug[0] ? s_slug : nullptr; }
 

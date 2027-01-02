@@ -516,12 +516,12 @@ static bool GroupActive(const MenuGroup& g) { return g.tIdx < 0 || g_cfg.live[g.
 static int SlSpan(const MenuSlider& sl) { return (sl.ext.empty() && sl.fmt == "color" && sl.comp <= 1) ? 3 : 1; }
 static bool SlChanged(const MenuSlider& sl) {
     if (!sl.ext.empty()) return false;
-    for (int k = 0; k < SlSpan(sl); k++) if (fabsf(g_cfg.live[sl.idx][sl.comp + k] - g_cfg.base[sl.idx][sl.comp + k]) > 1e-4f) return true;
+    for (int k = 0; k < SlSpan(sl); k++) if (fabsf(g_cfg.live[sl.idx][sl.comp + k] - CalidadValorGuardado(sl.idx, sl.comp + k)) > 1e-4f) return true;
     return false;
 }
-static void SlRevert(const MenuSlider& sl) { if (sl.ext.empty()) for (int k = 0; k < SlSpan(sl); k++) g_cfg.live[sl.idx][sl.comp + k] = g_cfg.base[sl.idx][sl.comp + k]; }
+static void SlRevert(const MenuSlider& sl) { if (sl.ext.empty()) for (int k = 0; k < SlSpan(sl); k++) g_cfg.live[sl.idx][sl.comp + k] = CalidadValorGuardado(sl.idx, sl.comp + k); }
 static bool GroupChanged(const MenuGroup& g) {
-    if (g.tIdx >= 0 && fabsf(g_cfg.live[g.tIdx][g.tComp] - g_cfg.base[g.tIdx][g.tComp]) > 1e-4f) return true;
+    if (g.tIdx >= 0 && fabsf(g_cfg.live[g.tIdx][g.tComp] - CalidadValorGuardado(g.tIdx, g.tComp)) > 1e-4f) return true;
     for (auto& sl : g.sliders) if (SlChanged(sl)) return true;
     return false;
 }
@@ -648,7 +648,7 @@ static void UndoClear() { s_undo.clear(); s_redo.clear(); s_gesture.clear(); s_g
 // "Descartar cambios": todos los interruptores y sliders del menu vuelven a lo guardado en PES21FX.ini (se puede deshacer)
 static void RevertAll() {
     for (auto& g : g_cfg.groups) {
-        if (g.tIdx >= 0) g_cfg.live[g.tIdx][g.tComp] = g_cfg.base[g.tIdx][g.tComp];
+        if (g.tIdx >= 0) g_cfg.live[g.tIdx][g.tComp] = CalidadValorGuardado(g.tIdx, g.tComp);
         for (auto& sl : g.sliders) SlRevert(sl);
     }
 }
@@ -1163,7 +1163,7 @@ static void DrawGroup(MenuGroup& g, int gid) {
       ImGui::SameLine();
       if (!changed) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
       ImGui::BeginDisabled(!changed);
-      if (ImGui::SmallButton(s_iconsOk ? (Ico(kIcoRevert) + "##rst").c_str() : "<<")) { for (auto& sl : g.sliders) SlRevert(sl); if (hasT) g_cfg.live[g.tIdx][g.tComp] = g_cfg.base[g.tIdx][g.tComp]; }
+      if (ImGui::SmallButton(s_iconsOk ? (Ico(kIcoRevert) + "##rst").c_str() : "<<")) { for (auto& sl : g.sliders) SlRevert(sl); if (hasT) g_cfg.live[g.tIdx][g.tComp] = CalidadValorGuardado(g.tIdx, g.tComp); }
       ImGui::EndDisabled();
       if (!changed) ImGui::PopStyleColor();
       ImGui::PopStyleColor();
@@ -1259,7 +1259,7 @@ static void DrawGroup(MenuGroup& g, int gid) {
             if (isExt && !g_cfg.clothVals.count(sl.ext)) g_cfg.clothVals[sl.ext] = sl.def;
             float& val = isExt ? g_cfg.clothVals[sl.ext] : g_cfg.live[sl.idx][sl.comp];
             float before = val;
-            const float savedV = isExt ? (g_cfg.clothLoaded.count(sl.ext) ? g_cfg.clothLoaded[sl.ext] : sl.def) : g_cfg.base[sl.idx][sl.comp];
+            const float savedV = isExt ? (g_cfg.clothLoaded.count(sl.ext) ? g_cfg.clothLoaded[sl.ext] : sl.def) : CalidadValorGuardado(sl.idx, sl.comp);
             const bool slChanged = isExt ? fabsf(savedV - val) > 1e-4f : SlChanged(sl);
             const std::string help = sl.help.empty() ? std::string() : Utf8(LS(sl.help, sl.helpEn));
             auto helpTip = [&]() {
@@ -1518,6 +1518,10 @@ static void DrawPresetsTab() {
     // se llama con g_cfgMutex tomado por DrawMenu; las operaciones de archivo que toman el mutex se difieren
     static int pending = 0; static std::string pendingFile;   // 1 aplicar, 2 borrar, 3 quitar, 4 guardar
     const MatchInfo& m = g_cfg.match;
+    if (CalidadDraw()) UndoSnapshot();   // (01/01) calidad.cpp: Automatica / Baja / Media / Alta / Maxima / tus valores
+    if (s_fontBold) ImGui::PushFont(s_fontBold);
+    ImGui::TextUnformatted(TRS("Presets por estadio"));
+    if (s_fontBold) ImGui::PopFont();
     ImGui::TextWrapped("%s", TRS("Un preset guarda todos los interruptores y sliders del menu para un estadio. Cuando Sider avisa en que estadio se juega, el mod lo aplica solo; al cambiar a un estadio sin preset vuelve a tus valores."));
     ImGui::Spacing();
     if (!m.known) {
@@ -1534,7 +1538,7 @@ static void DrawPresetsTab() {
         if (!g_cfg.presetActive.author.empty()) { ImGui::SameLine(); ImGui::TextDisabled(TRS(" por %s"), g_cfg.presetActive.author.c_str()); }
         ImGui::SameLine();
         if (ImGui::SmallButton(TRS("Quitar (volver a mis valores)"))) pending = 3;
-        ImGui::TextDisabled("%s", TRS("Ojo: con un preset activo, el boton Guardar de arriba escribe estos valores como tuyos."));
+        ImGui::TextDisabled("%s", TRS("El boton Guardar de arriba no mezcla los valores del preset con los tuyos."));
     } else {
         ImGui::TextDisabled("%s", TRS("Preset activo: ninguno (tus valores)."));
     }
@@ -1559,6 +1563,7 @@ static void DrawPresetsTab() {
     if (s_presets.empty()) ImGui::TextDisabled("%s", TRS("(ninguno)"));
     int id = 0;
     for (auto& p : s_presets) {
+        if (p.file.rfind("calidad_", 0) == 0) continue;   // estan arriba
         ImGui::PushID(id++);
         bool active = p.file == g_cfg.presetActive.file;
         if (active) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 0.55f, 1));
@@ -2602,7 +2607,7 @@ static void DrawMenu() {
             NavItem("sec:" + s.key, s.ico, s.shown, "", s.changed);   // (08/11) mas simple: sin el conteo (esta en el titulo de la pagina)
         }
         NavHeader(TRS("SISTEMA"));
-        NavItem("presets", kIcoSliders, TRS("Presets por estadio"), g_cfg.presetActive.file.empty() ? "" : "ON", false);
+        NavItem("presets", kIcoSliders, TRS("Calidad y presets"), g_cfg.presetActive.file.empty() ? "" : "ON", false);
         NavItem("sider", kIcoPlug, TRS("Sider"), SdPendingCount() ? std::to_string(SdPendingCount()) : "", SdPendingCount() > 0);   // (14/11) modulos de Sider en tarjetas
         NavItem("tools", kIcoTools, TRS("Herramientas"), g_catalogActive || g_recordOn ? "REC" : "", false);
         NavItem("settings", kIcoGear, TRS("Ajustes"), "", false);
@@ -3155,7 +3160,8 @@ void OverlayPresent(IDXGISwapChain* sc) {
     }
     const bool revHud = RevisionHudWanted();   // (22/12 tc7k1c) avisos de la revision, zonas de "Hace algo?" y texturas de trabajo (revision.cpp)
     const bool dbgVista = DebugVistaWanted();   // (14/12 tc7k1c) cartel con texto de las vistas de depuracion (debugvista.cpp)
-    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
+    const bool telon = EstudioTelonWanted();    // (01/01 xzklxl) pantalla de carga del Estudio (estudio_escena.cpp): se dibuja tambien con el menu cerrado
+    if (!menuShown && !g_inspectOn && !hint && !camHud && !lightIcons && !sunCompass && !skelView && !dbgVista && !telon && !revHud && !mmCur && !keyHud && !gizmo && !curToast && mouseHintA <= 0.0f && !repe && !MotorLabShowing() && !MotorLabOwnsPlayers()) {
         g_blockGamePad = false;   // (14/11) sin menu ni camara libre no se dibuja nada (ni se lee el mando): el juego vuelve a ver el mando
         return;
     }
@@ -3502,6 +3508,7 @@ void OverlayPresent(IDXGISwapChain* sc) {
         if (g_cfg.clothDirty && Now() - g_cfg.clothChangeT > 0.4) SaveCloth();
     }
     MotorCoverFlush();   // (15/11 n) la tapa del Motor arriba de todo lo demas (motorgizmo.cpp)
+    if (telon && !menuShown) EstudioTelonDraw();   // (01/01 xzklxl) el telon del Estudio tapa el juego; con el menu del mod abierto no se dibuja (el menu es de Agustin)
     ImGui::Render();
     if (glassBB) { GlassBlur(glassBB); glassBB->Release(); }
     ID3D11RenderTargetView* oldRT[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};

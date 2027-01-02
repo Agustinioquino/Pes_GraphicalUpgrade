@@ -1,7 +1,10 @@
 """Cuanto cuesta cada cosa prendida del mod, en milisegundos por cuadro (24/12, para encontrar el tramo de 30 ms de la placa).
 Apaga de a una cada opcion del menu Insert que este prendida, mide y la vuelve a prender. No saca fotos ni guarda nada en el ini.
 
-  python costo.py <carpeta> [--cara <nombre o id>] [--jugar]
+  python costo.py <carpeta> [--cara <nombre o id>] [--jugar] [--sin-original] [--presets <carpeta de presets>]
+
+--sin-original: no pasa por la vista original (30/12: no alternar con la placa al tope). --presets: en vez de opcion por opcion mide
+cada calidad_*.ini de esa carpeta (con los valores de hoy en todo lo demas). Si "placa" es casi igual a "cuadro", limita la placa; si es mucho menor, el procesador.
 
 --jugar: no espera la repeticion en pausa. Hace falta: juego en primer plano, menu del mod cerrado, escena quieta (repeticion en pausa).
 Sale costo.csv (ordenado por lo que ahorra) y costo.txt. La base se repite cada 6 opciones: lo que cambie menos que el ruido de la base no cuenta."""
@@ -29,13 +32,8 @@ def medir(n=45):
     return 1000 * (float(b["hora"]) - float(a["hora"])) / k, (float(b["gpu_total_ms"]) - float(a["gpu_total_ms"])) / g, zonas
 
 
-def main():
-    a = sys.argv[1:]
-    sal = a[0]
-    jug = a[a.index("--cara") + 1] if "--cara" in a else ""
-    os.makedirs(sal, exist_ok=True)
-    if datos()["menu"] == "1":
-        sys.exit("Cerra el menu del mod (Insert) antes de medir.")
+def opciones():
+    """Las opciones del menu Insert que estan prendidas: [(va al final, titulo, fila, componente)]."""
     menu = json.loads(pedir("/api/menu").decode("utf-8", "replace"))["groups"]
     live = json.loads(pedir("/api/params").decode("utf-8", "replace"))["live"]
     ops, ya = [], set()
@@ -46,8 +44,25 @@ def main():
         ya.add((i, c))
         ops.append((bool(ULTIMO.search(g["title"])), g["title"], i, c))
     ops.sort(key=lambda o: o[0])
-    ops = [("rayos y Lumen juntos", [(0, 800, 0.0), (0, 808, 0.0)])] + [(t, [(c, i, 0.0)]) for _, t, i, c in ops]
-    print(len(ops), "opciones prendidas")
+    return ops
+
+
+def main():
+    a = sys.argv[1:]
+    sal = a[0]
+    jug = a[a.index("--cara") + 1] if "--cara" in a else ""
+    os.makedirs(sal, exist_ok=True)
+    if datos()["menu"] == "1":
+        sys.exit("Cerra el menu del mod (Insert) antes de medir.")
+    ops = opciones()
+    if "--presets" in a:
+        ops, d = [], a[a.index("--presets") + 1]
+        for f in sorted(x for x in os.listdir(d) if x.startswith("calidad_") and x.endswith(".ini")):
+            t = open(os.path.join(d, f), encoding="latin-1").read().split("[Constants]")[1]
+            ops.append((f[:-4], [("xyzw".index(c), int(i), float(v)) for c, i, v in re.findall(r"^([xyzw])(\d+)\s*=\s*([-\d.]+)", t, re.M)]))
+    else:
+        ops = [("rayos y Lumen juntos", [(0, 800, 0.0), (0, 808, 0.0)])] + [(t, [(c, i, 0.0)]) for _, t, i, c in ops]
+    print(len(ops), "mediciones")
 
     def una(fs, orig=False):
         mandar("/api/prueba", on=1)
@@ -66,7 +81,7 @@ def main():
     filas, base = [], []
     try:
         base.append(una([]))
-        o = una([], True)
+        o = una([], True) if "--sin-original" not in a else (float("nan"), float("nan"), {})
         for n, (t, fs) in enumerate(ops):
             if n % 6 == 0 and n:
                 mandar("/api/prueba", on=0)

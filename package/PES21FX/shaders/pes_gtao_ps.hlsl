@@ -24,6 +24,7 @@ SamplerState sLinear : register(s1);
 // en vez del G-buffer de normales. Mismos numeros: la division es la misma instruccion y el R32F guarda el float tal cual
 Texture2D<float> inLZ   : register(t2);
 Texture2D<float> inTurf : register(t3);
+Texture2D<float2> inNg  : register(t4);   // (31/12 tc7k1c) normal geometrica en octaedro, ya calculada (0, 0 = sin vecinos validos)
 float LinZ(float2 uv) { return inLZ.SampleLevel(sPoint, uv, 0); }
 bool TurfAt(float2 uv) { return inTurf.SampleLevel(sPoint, uv, 0) > 0.5; }
 #else
@@ -47,6 +48,14 @@ float3 DecN(float2 uv) {
 // normal geometrica reconstruida de la profundidad en uv (z = LinZ(uv)): de cada lado el vecino mas parecido en profundidad.
 // ok = false si no hay vecinos validos (borde)
 float3 NgAt(float2 uv, float z0, float3 V, out bool ok) {
+#ifdef GTAO_LZ
+  float2 eN = inNg.SampleLevel(sPoint, uv, 0);
+  ok = any(eN != 0.0);
+  if (!ok) return float3(0, 0, -1);
+  float3 nN = float3(eN, 1 - abs(eN.x) - abs(eN.y));
+  if (nN.z < 0) nN.xy = (1 - abs(eN.yx)) * (eN.xy >= 0 ? 1 : -1);
+  nN = normalize(nN); return dot(nN, V) < 0 ? -nN : nN;
+#else
   float2 pxn = m_renderBuffer.zw;
   float3 Pc = PosV(uv, z0);
   float zL = LinZ(uv - float2(pxn.x, 0)), zR = LinZ(uv + float2(pxn.x, 0)), zU = LinZ(uv - float2(0, pxn.y)), zD = LinZ(uv + float2(0, pxn.y));
@@ -58,6 +67,7 @@ float3 NgAt(float2 uv, float z0, float3 V, out bool ok) {
   if (!ok) return float3(0, 0, -1);
   Ng = normalize(Ng); if (dot(Ng, V) < 0) Ng = -Ng;
   return Ng;
+#endif
 }
 
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {

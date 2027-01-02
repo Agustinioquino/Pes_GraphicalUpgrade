@@ -297,7 +297,7 @@ void main(
     // pintadas, se usaba una grilla de puntos de pantalla que cambiaba al mover la camara (el cielo "se movia" y quedaba
     // azul marino con nubes grises). Las nubes pintadas (lo que no es azul) no se tocan. 149: x on | y brillo | z cuanto
     float physW = 0.0;
-    if (physOn && skyRaw > 0.01 && IniParams.Load(int2(114,0)).w > 0.5 && dot(pL_dir.xyz, pL_dir.xyz) > 1e-6 && abs(pS_projParam.x) > 1e-6 && abs(pS_projParam.y) > 1e-6) {
+    if (physOn && PH.z > 0.001 && skyRaw > 0.01 && IniParams.Load(int2(114,0)).w > 0.5 && dot(pL_dir.xyz, pL_dir.xyz) > 1e-6 && abs(pS_projParam.x) > 1e-6 && abs(pS_projParam.y) > 1e-6) {
       const float3 LWp = float3(0.2126, 0.7152, 0.0722);
       float4 Q86p = IniParams.Load(int2(86,0));
       float3 vXp = float3(pS_mat[2]._m00, pS_mat[2]._m01, pS_mat[2]._m02);
@@ -328,7 +328,16 @@ void main(
         physW *= clr;
       }
     }
-    float topH = saturate(1.0 - uvS.y * 1.6);
+    // (02/01 tc7k1c) REGLA DE CAMARA Y DE ESTADIOS: el azul de arriba (y28) y la bruma del horizonte (w28) iban segun la altura en la PANTALLA y con
+    // un gris fijo: al inclinar la camara el mismo pedazo de cielo cambiaba de color. Ahora van con la altura real en el cielo y el tono es el de ESE cielo
+    float topH = saturate(1.0 - uvS.y * 1.6), horH = 1.0 - topH;
+    [branch] if (abs(pS_projParam.x) > 1e-6 && abs(pS_projParam.y) > 1e-6 && dot(pS_mat[2]._m01_m11_m21, pS_mat[2]._m01_m11_m21) > 0.25) {
+      float4 Q86h = IniParams.Load(int2(86,0));
+      float2 ndcH = float2(uvS.x * 2.0 - 1.0, (Q86h.y > 0.5 ? 1.0 : -1.0) * (uvS.y * 2.0 - 1.0));
+      float3 dvH = normalize(float3((ndcH - pS_centerOff.xy) * pS_projParam.xy, Q86h.z > 0.5 ? -1.0 : 1.0));
+      float eH = dot(dvH, pS_mat[2]._m01_m11_m21);   // seno de la altura sobre el horizonte (arriba del mundo en la vista = la columna, como PesMvAx(1) de 619b)
+      topH = smoothstep(0.10, 0.70, eH); horH = 1.0 - smoothstep(0.0, 0.25, eH);
+    }
     float3 skyIn = r0.xyz;
     float lumS = dot(skyIn, float3(0.2126, 0.7152, 0.0722));
     float brightS = SK.x > 0 ? SK.x : 0.8;
@@ -339,8 +348,8 @@ void main(
     float blueS = saturate((skyIn.b - skyIn.r) / max(lumS, 1e-3) * 3.0);
     float3 tintS = lerp(float3(1.0, 1.0, 1.0), float3(0.62, 0.78, 1.12), topH * saturate(SK.y) * blueS * (1.0 - physW));   // (21/10) el cielo fisico ya trae su azul
     cS *= tintS;
-    float3 hazeS = float3(0.80, 0.88, 0.98) * 0.6;
-    cS = lerp(cS, max(cS, hazeS), (1.0 - topH) * saturate(SK.w) * (1.0 - physW));
+    float3 hazeS = dot(cS, float3(0.2126, 0.7152, 0.0722)) * float3(0.93, 1.0, 1.12);   // mismo brillo, casi sin color
+    cS = lerp(cS, hazeS, horH * 0.6 * saturate(SK.w) * (1.0 - physW));
     r0.xyz = lerp(r0.xyz, cS, max(skyM, skyRaw * physW));
     // --- sol visible: x37 tamano, y37 intensidad, z37 = 1 invierte el eje vertical, w37 on/off [Alt+Shift+4] ---
     float4 SN = IniParams.Load(int2(37,0));

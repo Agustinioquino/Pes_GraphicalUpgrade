@@ -322,6 +322,7 @@ void HeadShadowPresent() {
     { static int s_domLogF = 0; const int pf = PresentNo();   // (13/12) mapa de opacidad de las cejas: dibujos cada ~10 s
       if (pf - s_domLogF >= 600) { const int hd = HeadHairDomTakeDraws(); if (hd > 0) Log("pelo con hebras: mapa de opacidad de 4 capas: %d dibujos en %d cuadros, x721 %.2f", hd, pf - s_domLogF, g_cfg.live[721][0]); }
       if (pf - s_domLogF >= 600) { const int dn = HeadDomTakeDraws(); if (dn > 0 || s_domRTV) Log("cejas: mapa de opacidad: %d dibujos en %d cuadros (%.1f por cuadro), x630 %.0f", dn, pf - s_domLogF, s_domLogF ? (float)dn / (float)(pf - s_domLogF) : 0.0f, g_cfg.live[630][0]); s_domLogF = pf; } }
+    if (g_cfg.bypass) return;   // (01/01 tc7k1c) "Ver original": los shaders del juego no leen estas cajas; repetir los dibujos solo gastaba placa
     if (U[0] < 0.5f || (g_cfg.live[101][0] > 0.5f && g_cfg.live[452][3] < 1.5f)) return;   // apagado, o "sol libre" solo en el shader (la luz no es la del LightCB); con w452 = 2 el motor ya tiene el sol libre
     if (!Ensure() || !g_dev.imm) return;
     std::vector<float> L, S; int lf = -1, sf = -1;

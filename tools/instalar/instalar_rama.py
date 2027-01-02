@@ -23,6 +23,8 @@ def main():
     a = sys.argv[1:]
     probar = "--probar" in a
     a = [x for x in a if x != "--probar"]
+    sin_ini = "--sin-ini" in a   # no toca PES21FX.ini ni para sumar renglones del menu
+    a = [x for x in a if x != "--sin-ini"]
     viva = None
     dejar = set()   # --dejar <ruta desde G>: ese archivo vivo tiene cambios suyos; no se toca ni frena (lo nuevo se pasa a mano, con copia)
     while "--dejar" in a:
@@ -55,7 +57,7 @@ def main():
         return subprocess.run([git, "-C", repo] + list(x), check=True, capture_output=True).stdout
 
     def versiones(ruta):   # CRC de todas las versiones que tuvo el archivo hasta el commit nuevo, con los dos fines de linea
-        r, hs = set(), g("log", "--format=%H", C, "--", ruta).decode().split()
+        r, hs = set(), [V] + g("log", "--format=%H", C, "--", ruta).decode().split()   # V aparte: un clon corto (shallow) no trae la historia y daba todo por desconocido
         q = subprocess.run([git, "-C", repo, "cat-file", "--batch"], input="".join("%s:%s\n" % (h, ruta) for h in hs).encode("utf8"), check=True, capture_output=True).stdout
         i = 0
         while i < len(q):   # "<objeto> blob <largo>\n<datos>\n", o "... missing\n" si ese commit lo borro
@@ -132,7 +134,7 @@ def main():
         m = T.NUM.match(v.L[i].strip())
         if m and n.valor(m.group(1).lower()) != v.valor(m.group(1).lower()):
             mal.append("cambiaria %s del ini" % m.group(1))
-    if nuevo != vivo:
+    if nuevo != vivo and not sin_ini:
         cambios[ini] = nuevo
     boca = [os.path.relpath(p, G) for p in cambios if re.search(r"mouth|oral|boca|63fab", p, re.I)]
     if boca:

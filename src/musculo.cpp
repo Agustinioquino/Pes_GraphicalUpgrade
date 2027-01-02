@@ -784,7 +784,11 @@ ID3D11ShaderResourceView* MuscleClothSRV() { return s_mzSRV.load(std::memory_ord
 // reposo, parte del peso que carga, 1 = vale), 13..28 carne de cada musculo: vaiven + golpe de la pisada en el espacio de REPOSO de
 // su hueso (m) y en w lo que va a lo largo del hueso. Lo lee el shader de los 16 musculos (paquete aparte); el de hoy no lo mira.
 static const int kEffOld = 1 + 29 * kCharSlots, kPdLeg = 29;
-static const int kEffRows = kEffOld + 1 + 2 * kPdLeg * kCharSlots;
+// (01/01 tc7k1c, rendimiento) y detras de eso [kLod0] = (1 = hay datos, 0, 0, 0) y una fila por personaje n: x = cuanto musculo le toca por su
+// alto en pantalla (fila 916, EffLod): el shader no calcula empuje, rebote ni luz del musculo donde no llega a un pixel
+static const int kLod0 = kEffOld + 1 + 2 * kPdLeg * kCharSlots;
+static const int kEffRows = kLod0 + 1 + kCharSlots;
+static_assert(kCharSlots == 64 && kLod0 == 1 + 29 * 64 + 1 + 58 * 64, "pes_limbs.hlsli PL_LOD0");
 struct PdSlot {
     pdin::St st; pdin::Out out; pdin::Post post[2]; float carne[2][pdin::NM][4];
     float w, px;                 // peso con que entra / sale (0..1) y alto en pantalla (px a 1080)
@@ -819,6 +823,39 @@ static std::atomic<ID3D11ShaderResourceView*> s_effSRV{nullptr};
 static ID3D11Buffer* s_effBuf = nullptr; static ID3D11Device* s_effDev = nullptr;
 static float s_effData[kEffRows][4] = {}; static bool s_effSent = false; static double s_effLog = 0; static float s_jigMax = 0.0f;
 ID3D11ShaderResourceView* MuscleEffortSRV() { return s_effSRV.load(std::memory_order_acquire); }
+static bool PdCamRead(float M[16]); static bool PdScreen(const float* M, const float* pos, float& px);   // (mas abajo)
+// (01/01 tc7k1c) fila 916: x 1 = prendido, y px de alto (a 1080) donde el musculo ya no se calcula (0 = 120), z px donde va entero (0 = 240),
+// w (pes_face_tess.hlsli) pixeles minimos de cada arista del relieve del cuerpo (0 = 1.5, como siempre). Empuje (hasta 5 mm) y forma
+// con tension (hasta 6.7 mm, 99 % de la pierna menos de 4): en un jugador de 120 px (15 mm por pixel) siempre menos de 1 px. Entre y z se va de a poco; sin camara leida todos enteros.
+static bool EffLodOn(float* M) { return kParamCount > 916 && g_cfg.live[916][0] > 0.5f && PdCamRead(M); }
+static float EffLod(const float* M, const float* pos) {
+    const float a = g_cfg.live[916][1] > 0.5f ? g_cfg.live[916][1] : 120.0f, b = (std::max)(g_cfg.live[916][2] > 0.5f ? g_cfg.live[916][2] : 240.0f, a + 1.0f);
+    // alto que tendria de pie y de frente a esa distancia (no la altura proyectada: desde arriba es corta aunque este cerca)
+    const float p11 = sqrtf(M[4] * M[4] + M[5] * M[5] + M[6] * M[6]), w0 = M[12] * pos[0] + M[13] * pos[1] + M[14] * pos[2] + M[15], w1 = w0 + 1.85f * M[13];
+    const float w = (std::min)(w0, w1), px = w > 0.05f ? 1.85f * p11 * 540.0f / w : ((std::max)(w0, w1) > -1.0f ? 4000.0f : 0.0f);
+    const float t = std::clamp((px - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t);
+}
+// el cuerpo mas cercano de los que se ven, en metros corregidos por el zoom igual que el HS (pes_face_tess: 6 / P11 con P11 > 6), ya con 1.3 m
+// de margen por lo que sobresale del eje pies - cabeza. Menos de 0 = no se sabe (sin camara o sin personajes)
+float CharNearestZoomed() {
+    float M[16]; if (!s_dynOn || !PdCamRead(M)) return -1.0f;
+    // el ojo: las filas x, y, w de la matriz valen 0 ahi
+    const float* r[3] = { M, M + 4, M + 12 }; double a[3][4];
+    for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) a[i][j] = r[i][j]; a[i][3] = -r[i][3]; }
+    auto det = [&](int k) { double m[3][3]; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) m[i][j] = a[i][j == k ? 3 : j];
+        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]); };
+    const double D = det(3 + 1); if (!(fabs(D) > 1e-9)) return -1.0f;
+    const float eye[3] = { (float)(det(0) / D), (float)(det(1) / D), (float)(det(2) / D) };
+    const float p11 = sqrtf(M[4] * M[4] + M[5] * M[5] + M[6] * M[6]), zs = p11 > 6.0f ? 6.0f / p11 : 1.0f;
+    float best = 1e6f; int n = 0;
+    for (int i = 0; i < kCharSlots; i++) {
+        if (!s_slotAlive[i] || !s_dyn[i].posOk) continue;
+        n++; const float* p = s_dyn[i].pos; float px; if (!PdScreen(M, p, px)) continue;
+        const float y = std::clamp(eye[1], p[1], p[1] + 1.85f), dx = eye[0] - p[0], dy = eye[1] - y, dz = eye[2] - p[2];
+        best = (std::min)(best, (std::max)(sqrtf(dx * dx + dy * dy + dz * dz) - 1.3f, 0.0f) * zs);
+    }
+    return n ? best : -1.0f;
+}
 static void EffortPresent() {
     ID3D11Device* dev = g_dev.dev; ID3D11DeviceContext* imm = g_dev.imm;
     if (!dev || !imm) return;
@@ -837,6 +874,7 @@ static void EffortPresent() {
     if (!s_effBuf) return;
     static float d[kEffRows][4]; memset(d, 0, sizeof d);
     int n = 0; float mx = 0.0f, sum = 0.0f; bool pdAny = false;
+    float camM[16]; const bool lodOn = EffLodOn(camM); d[kLod0][0] = lodOn ? 1.0f : 0.0f;
     if (s_dynOn) {
         for (int i = 0; i < kCharSlots && n < kCharSlots; i++) {
             const DynState& ds = s_dyn[i];
@@ -865,6 +903,7 @@ static void EffortPresent() {
                     pdAny = true;
                 }
             }
+            d[kLod0 + 1 + n][0] = lodOn ? floorf(EffLod(camM, ds.pos) * 64.0f + 0.5f) / 64.0f : 1.0f;
             float* e = d[1 + n++]; e[0] = ds.pos[0]; e[1] = ds.pos[1]; e[2] = ds.pos[2]; e[3] = std::clamp(ds.ex, 0.0f, 1.0f);
             mx = (std::max)(mx, e[3]); sum += e[3];
         }
