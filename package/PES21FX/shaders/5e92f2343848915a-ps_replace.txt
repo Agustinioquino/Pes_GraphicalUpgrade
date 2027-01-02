@@ -554,7 +554,7 @@ void main(
       float T2 = 45.0, T3 = 8.0;   // (26/10 f) T3 = 8 como la DLL (Thresholds, 26/10 d); con 15 el fundido del cesped lejano no coincidia con el nivel lejano
       float kFar = 1.0 - smoothstep(T3 * 0.75, T2 * 1.25, pxm);
       if (P58f.z > 1.0 && P58f.z < 100.0) kFar = max(kFar, smoothstep(P58f.z * 0.7, P58f.z, pesD));   // (08/11) z58: alcance del pasto del mod (m); mas alla, cesped lejano
-      kFar = max(kFar, smoothstep(0.6, 1.0, pesFarS));   // (01/01) fila 917
+      if (abs(IniParams.Load(int2(917, 0)).y - 1.0) > 0.01) kFar = max(kFar, smoothstep(0.6, 1.0, pesFarS));   // (02/01) con las tarjetas de matas (y917 = 1) no: ese verde era 6-17 % mas claro y mas amarillo que la cancha de la repeticion   // (01/01) fila 917
       if (kFar > 0.001) { float3 cg = o0.xyz; float sp = o2.y; PESFarTurf(cg, sp, pesV, v9.xz, pxm, kFar * saturate(Q61.y) * (1.0 - pesLine), Q61.z, Q61.w); o0.xyz = cg; o2.y = sp; }
       float kPn = smoothstep(0.6, 1.0, pesFarS) * (1.0 - pesLine);
       if (kPn > 0.001) { float kRl = PESCardRest(pxm, pesD); float mP = kRl < 0.999 ? PESPaintClump(v9.xz, pxm) : 1.0;   // (02/01) donde se acaban las tarjetas de matas, relieve barato

@@ -689,6 +689,8 @@ static ID3D11Texture2D* s_r0Tex = nullptr; static ID3D11ShaderResourceView* s_r0
 static DXGI_FORMAT s_r0Fmt = DXGI_FORMAT_UNKNOWN; static UINT s_r0Mip = 0; static bool s_r0Failed = false;
 // (11/11 j) y290 = 0 ("Propia"): copia de RT4 de la base (luz difusa / horneada del estadio) que el PS de las hojas (18afff, t44) escribe en su RT4
 // con la del suelo en la raiz. Antes escribian 0: en la sombra el pasto corto quedaba gris oscuro (captura 15.21 de Agustin). Una por grabacion
+static ID3D11Texture2D* s_r1Tex = nullptr; static ID3D11ShaderResourceView* s_r1Srv = nullptr; static D3D11_TEXTURE2D_DESC s_r1Desc = {};   // (02/01) RT1 (normal + tipo de material: 3 = cancha), tarjetas de matas
+static DXGI_FORMAT s_r1Fmt = DXGI_FORMAT_UNKNOWN; static UINT s_r1Mip = 0; static bool s_r1Failed = false;
 static ID3D11Texture2D* s_r4Tex = nullptr; static ID3D11ShaderResourceView* s_r4Srv = nullptr; static D3D11_TEXTURE2D_DESC s_r4Desc = {};
 static DXGI_FORMAT s_r4Fmt = DXGI_FORMAT_UNKNOWN; static UINT s_r4Mip = 0; static bool s_r4Failed = false;
 static std::atomic<int> s_r4Copies{0}, s_r4Binds{0};
@@ -732,6 +734,7 @@ static void HyDropLocked() {
     if (s_ggCb) s_ggCb->Release(); s_ggCb = nullptr;
     for (auto*& b : s_ggCbK) { if (b) b->Release(); b = nullptr; }
     if (s_r0Srv) s_r0Srv->Release(); if (s_r0Tex) s_r0Tex->Release(); s_r0Srv = nullptr; s_r0Tex = nullptr; s_r0Failed = false;
+    if (s_r1Srv) s_r1Srv->Release(); if (s_r1Tex) s_r1Tex->Release(); s_r1Srv = nullptr; s_r1Tex = nullptr; s_r1Failed = false;
     if (s_r4Srv) s_r4Srv->Release(); if (s_r4Tex) s_r4Tex->Release(); s_r4Srv = nullptr; s_r4Tex = nullptr; s_r4Failed = false;
     s_r0Desc = s_r4Desc = D3D11_TEXTURE2D_DESC();   // (13/11) sin esto SnapshotRT veia la misma descripcion y no volvia a crear las copias en el dispositivo nuevo
     if (s_svSrv) s_svSrv->Release(); if (s_svTex) s_svTex->Release(); s_svSrv = nullptr; s_svTex = nullptr; s_svFailed = false;   // (12/11 23:45) w447
@@ -792,10 +795,10 @@ static ID3D11BlendState* BladeBlend(ID3D11BlendState* src, int mode) {
 // (26/10 g) copia del RT0 puesto (el suelo ya dibujado) a una textura propia; devuelve su vista con referencia o null
 // (11/11 j) generalizada: idx 0 = RT0 (color del suelo, x291), 4 = RT4 (luz del estadio, y290 = 0); cada una con su textura
 static ID3D11ShaderResourceView* SnapshotRT(ID3D11DeviceContext* c, UINT idx) {
-    if (!g_dev.dev || (idx != 0 && idx != 4)) return nullptr;
-    ID3D11Texture2D*& s_r0Tex = idx == 4 ? s_r4Tex : fx::s_r0Tex; ID3D11ShaderResourceView*& s_r0Srv = idx == 4 ? s_r4Srv : fx::s_r0Srv;
-    D3D11_TEXTURE2D_DESC& s_r0Desc = idx == 4 ? s_r4Desc : fx::s_r0Desc; DXGI_FORMAT& s_r0Fmt = idx == 4 ? s_r4Fmt : fx::s_r0Fmt;
-    UINT& s_r0Mip = idx == 4 ? s_r4Mip : fx::s_r0Mip; bool& s_r0Failed = idx == 4 ? s_r4Failed : fx::s_r0Failed;
+    if (!g_dev.dev || (idx != 0 && idx != 1 && idx != 4)) return nullptr;
+    ID3D11Texture2D*& s_r0Tex = idx == 4 ? s_r4Tex : idx == 1 ? s_r1Tex : fx::s_r0Tex; ID3D11ShaderResourceView*& s_r0Srv = idx == 4 ? s_r4Srv : idx == 1 ? s_r1Srv : fx::s_r0Srv;
+    D3D11_TEXTURE2D_DESC& s_r0Desc = idx == 4 ? s_r4Desc : idx == 1 ? s_r1Desc : fx::s_r0Desc; DXGI_FORMAT& s_r0Fmt = idx == 4 ? s_r4Fmt : idx == 1 ? s_r1Fmt : fx::s_r0Fmt;
+    UINT& s_r0Mip = idx == 4 ? s_r4Mip : idx == 1 ? s_r1Mip : fx::s_r0Mip; bool& s_r0Failed = idx == 4 ? s_r4Failed : idx == 1 ? s_r1Failed : fx::s_r0Failed;
     ID3D11RenderTargetView* rtvs[8] = {}; c->OMGetRenderTargets(idx + 1, rtvs, nullptr);
     ID3D11RenderTargetView* rtv = rtvs[idx];
     for (UINT i = 0; i < idx; i++) if (rtvs[i]) rtvs[i]->Release();
@@ -1898,9 +1901,11 @@ static bool GrassEmit(ID3D11DeviceContext* c, bool bound, const BasePend* pend =
             ID3D11RasterizerState* rs0 = nullptr; c->RSGetState(&rs0); bool rsSet = false;   // las dos caras de la tarjeta, siempre
             if (rs0) { D3D11_RASTERIZER_DESC rd; rs0->GetDesc(&rd); if (rd.CullMode != D3D11_CULL_NONE) { rd.CullMode = D3D11_CULL_NONE; if (ID3D11RasterizerState* n = CachedRS(rd)) { c->RSSetState(n); rsSet = true; } } }
             else { D3D11_RASTERIZER_DESC rd = {}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; if (ID3D11RasterizerState* n = CachedRS(rd)) { c->RSSetState(n); rsSet = true; } }
+            ID3D11ShaderResourceView* mt = SnapshotRT(c, 1); ID3D11ShaderResourceView* o45 = nullptr; c->PSGetShaderResources(45, 1, &o45); c->PSSetShaderResources(45, 1, &mt);   // tipo de material: que es cancha y que es jugador o pelota
             ID3D11ShaderResourceView* o122 = nullptr; c->VSGetShaderResources(122, 1, &o122); c->VSSetShaderResources(122, 1, &s_cartaSRV);
             c->DrawIndexedInstancedIndirect(s_args, 0);
             c->VSSetShaderResources(122, 1, &o122); if (o122) o122->Release();
+            c->PSSetShaderResources(45, 1, &o45); if (o45) o45->Release(); if (mt) mt->Release();
             if (rsSet) c->RSSetState(rs0);
             if (rs0) rs0->Release();
             ShaderBind tmp = BindShadersRaw(c, sv); if (tmp.vsObj) tmp.vsObj->Release(); if (tmp.psObj) tmp.psObj->Release();

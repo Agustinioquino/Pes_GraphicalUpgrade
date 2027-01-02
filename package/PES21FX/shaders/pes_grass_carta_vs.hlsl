@@ -29,10 +29,10 @@ void main(uint vid : SV_VertexID, uint iid : SV_InstanceID,
   out nointerpolation float4 o2 : TEXCOORD1,    // x 1 = sobre la cal | y azar de la mata | z 1 = atlas de hojas sueltas, 0 = hojas agrupadas | w variante del atlas
   out float4 o3 : TEXCOORD2,                    // xy ahora, zw cuadro anterior (clip)
   out float4 o4 : TEXCOORD3,                    // x w de ahora | y w del cuadro anterior | z contraste raiz / punta | w aplastado
-  out nointerpolation float3 o5 : TEXCOORD4,    // normal (vista), siempre hacia la camara: las dos caras reciben luz
-  out float3 o6 : TEXCOORD5)                    // pie de cada hoja en el suelo (clip x, y, w): de ahi sale el color, asi la cal queda con el borde parejo
+  out nointerpolation float3 o5 : TEXCOORD4,    // normal (vista), la misma en las dos caras y casi vertical: ninguna queda negra
+  out float4 o6 : TEXCOORD5)                    // w = cuanto manda el suelo del pixel (cal lejos) | xyz pie de cada hoja en el suelo (clip x, y, w): de ahi sale el color, asi la cal queda con el borde parejo
 {
-  o0 = float4(0.0, 0.0, -1.0, 1.0); o1 = 0.0; o2 = 0.0; o3 = 0.0; o4 = float4(1.0, 1.0, 0.0, 0.0); o5 = float3(0.0, 1.0, 0.0); o6 = float3(0.0, 0.0, 1.0);
+  o0 = float4(0.0, 0.0, -1.0, 1.0); o1 = 0.0; o2 = 0.0; o3 = 0.0; o4 = float4(1.0, 1.0, 0.0, 0.0); o5 = float3(0.0, 1.0, 0.0); o6 = float4(0.0, 0.0, 1.0, 0.0);
   float4 I = PESGrassInst[iid + (uint)(cb5[0].x + 0.5)];
   uint clump = (vid >> 3) & 15u, card = (vid >> 2) & 1u, cor = vid & 3u;
   float rank = I.w * 16.0 + (float)clump;
@@ -81,11 +81,13 @@ void main(uint vid : SV_VertexID, uint iid : SV_InstanceID,
   float pw = p * lerp(0.75, 1.25, frac(r2 * 5.3));
   o2 = float4((float)(M.y >> 24), r1, pw > 330.0 ? 1.0 : 0.0, floor(frac(r0 * 41.3 + (float)card * 0.5) * 16.0));
   float4 F = float4(root.x + dir.x * sx * 0.5 * w, 0.0, root.y + dir.y * sx * 0.5 * w, 1.0), Fv = float4(dot(F, cb2[8]), dot(F, cb2[9]), dot(F, cb2[10]), dot(F, cb2[11]));
-  o6 = float3(dot(Fv, cb2[4]), dot(Fv, cb2[5]), dot(Fv, cb2[7]));
+  o6 = float4(dot(Fv, cb2[4]), dot(Fv, cb2[5]), dot(Fv, cb2[7]), 1.0 - smoothstep(2.0, 5.0, 0.12 * p * abs(eye.y) / dist));   // alto en pantalla de una linea de 12 cm
   float4 Pp = float4(P0, 1.0);
   o3 = float4(o0.xy, dot(Pp, cb2[16]), dot(Pp, cb2[17]));
   o4 = float4(o0.w, dot(Pp, cb2[19]), keep * lerp(1.0, 0.75, smoothstep(25.0, 60.0, dist)), crush);
-  float3 nc = float3(nrm.x, 0.0, nrm.y); nc *= dot(eye.xz - root, nc.xz) < 0.0 ? -1.0 : 1.0;
-  float3 N = normalize(float3(0.0, 1.0, 0.0) + nc * (0.38 * (1.0 - crush)) + float3(c2.x, 0.0, c2.y) * 0.30);
+  // la cara de arriba de cada tarjeta: una mira a un lado de la mata y la otra al opuesto (una mas al sol, la otra menos: volumen), fija en la cancha: al
+  // girar o mover la camara no salta. El promedio es la normal del suelo. Solo con la camara muy baja se corre hacia ella, de a poco (nunca de espaldas)
+  float3 N = normalize(float3(0.0, 1.0, 0.0) + float3(nrm.x, 0.0, nrm.y) * (lean > 0.0 ? -0.34 : 0.34) * (1.0 - crush) + float3(c2.x, 0.0, c2.y) * 0.30);
+  float3 Ve = (eye - float3(root.x, 0.0, root.y)) / dist; N = normalize(N + Ve * max(0.10 - dot(N, Ve), 0.0));
   o5 = float3(dot(N, cb2[8].xyz), dot(N, cb2[9].xyz), dot(N, cb2[10].xyz));
 }

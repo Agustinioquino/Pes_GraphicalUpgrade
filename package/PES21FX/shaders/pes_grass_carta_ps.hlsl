@@ -8,6 +8,7 @@ SamplerState g_samplerLinear_Wrap_s : register(s10);
 Texture2D<float4> PESNatAtlas : register(t11);
 Texture2D<float4> PESBaseRT0 : register(t10);
 Texture2D<float4> PESBaseRT4 : register(t44);
+Texture2D<float4> PESBaseRT1 : register(t45);   // copia de RT1: los 4 bits bajos de z son el tipo de material (3 = cancha; jugadores, pelota y arcos, otros)
 #include "pes_grass.hlsli"
 
 // hojas dibujadas: dos hileras corridas media columna; cada hoja con su alto, su curva y su claridad. x = tapado (0..1), y = claridad, z = alto en la hoja
@@ -25,11 +26,12 @@ float3 Blades(float4 v1) {
   }
   return best;
 }
+bool Turf(int2 p) { return ((uint)(PESBaseRT1.Load(int3(p, 0)).z * 1023.0 + 0.5) & 15u) == 3u; }
 bool Grass(float3 c, float line_) {
   float mx = max(c.x, max(c.y, c.z)), mn = min(c.x, min(c.y, c.z));
   return (c.y >= c.x * 0.97 && c.y > c.z * 1.15) || (line_ > 0.5 && mn > 0.70 * mx);
 }
-void main(float4 v0 : SV_Position0, float4 v1 : TEXCOORD0, nointerpolation float4 v2 : TEXCOORD1, float4 v3 : TEXCOORD2, float4 v4 : TEXCOORD3, nointerpolation float3 v5 : TEXCOORD4, float3 v6 : TEXCOORD5,
+void main(float4 v0 : SV_Position0, float4 v1 : TEXCOORD0, nointerpolation float4 v2 : TEXCOORD1, float4 v3 : TEXCOORD2, float4 v4 : TEXCOORD3, nointerpolation float3 v5 : TEXCOORD4, float4 v6 : TEXCOORD5,
   out float4 o0 : SV_Target0, out float4 o1 : SV_Target1, out float4 o2 : SV_Target2, out float4 o3 : SV_Target3, out float4 o4 : SV_Target4)
 {
   float2 uc = float2(saturate(v1.x / max(2.0 * v1.z, 1e-3) + 0.5), v1.y), gx = ddx(uc), gy = ddy(uc); float3 b = Blades(v1);
@@ -42,15 +44,24 @@ void main(float4 v0 : SV_Position0, float4 v1 : TEXCOORD0, nointerpolation float
   }
   if (b.x < 0.5) discard;
   float2 rn = v6.xy / max(v6.z, 0.01); bool rOk = v6.z > 0.01 && all(abs(rn) < 1.0); float2 ruv = rn * float2(0.5, -0.5) + 0.5;
-  // suelo: el de la raiz; si la raiz quedo tapada por un jugador o la pelota (ni pasto ni cal), el que hay detras de este pixel
+  // suelo: el del pie de la hoja si ahi se ve la cancha; si lo tapa un jugador o la pelota, el que hay detras de este pixel, y si tampoco, el mas
+  // cercano de 4 alrededor. Por tipo de material, no por color: una media verde o un botin blanco no cuentan como pasto ni como cal
+  // v6.w: donde una linea mide pocos px de alto (camara muy baja o lejos) manda el suelo de este pixel: la cal queda entera, no cortada por las matas
   float3 g = float3(0.085, 0.160, 0.035); uint bw = 0, bh = 0; PESBaseRT0.GetDimensions(bw, bh);
   if (bw > 0) { float2 rb = float2(bw, bh);
     float3 gP = PESBaseRT0.Load(int3(int2(clamp(v0.xy, 0.0, rb - 1.0)), 0)).xyz, gR = rOk ? PESBaseRT0.Load(int3(int2(clamp(ruv * rb, 0.0, rb - 1.0)), 0)).xyz : gP;
-    g = (!Grass(gR, v2.x) && Grass(gP, v2.x)) ? gP : gR; }
+    uint mw = 0, mh = 0; PESBaseRT1.GetDimensions(mw, mh);
+    if (mw == bw && mh == bh) {
+      int2 pP = int2(clamp(v0.xy, 0.0, rb - 1.0)), pR = rOk ? int2(clamp(ruv * rb, 0.0, rb - 1.0)) : pP; bool tP = Turf(pP), tR = Turf(pR);
+      if (tP && tR) g = lerp(gR, gP, v6.w); else if (tR) g = gR; else if (tP) g = gP;
+      else { const int2 O[4] = { int2(10, 2), int2(-10, 2), int2(24, 4), int2(-24, 4) }; bool hit = false;
+        [loop] for (int i = 0; i < 4 && !hit; i++) { int2 q = clamp(pR + O[i], int2(0, 0), int2(bw, bh) - 1); if (Turf(q)) { g = PESBaseRT0.Load(int3(q, 0)).xyz; hit = true; } }
+        if (!hit) discard; }
+    } else g = (!Grass(gR, v2.x) && Grass(gP, v2.x)) ? gP : gR; }
   // luz por altura: raiz a la sombra de la mata, punta clara y apenas mas amarilla. Promedio de lo que se ve ~1: la cancha no cambia de tono
-  float mx = max(g.x, max(g.y, g.z)), chalk = v2.x * step(0.70, min(g.x, min(g.y, g.z)) / max(mx, 1e-3));
+  float mx = max(g.x, max(g.y, g.z)), chalk = smoothstep(0.62, 0.78, min(g.x, min(g.y, g.z)) / max(mx, 1e-3)) * smoothstep(0.10, 0.25, mx);
   float y = v1.y, k = v4.z * (1.0 - 0.6 * chalk) * (1.0 - 0.5 * v4.w);
-  float3 tone = (0.82 + 0.56 * y) * b.y * lerp(0.92, 1.08, v2.y) * lerp(float3(1.0, 1.0, 1.0), float3(1.06, 1.02, 0.88), y * y * (1.0 - chalk));
+  float3 tone = (0.80 + 0.54 * y) * b.y * lerp(0.92, 1.08, v2.y) * lerp(float3(1.0, 1.0, 1.0), float3(1.06, 1.02, 0.88), y * y * (1.0 - chalk));
   o0 = float4(saturate(g * lerp(float3(1.0, 1.0, 1.0), tone, k)), 1.0);
   if ((int)(IniParams.Load(int2(107, 0)).w + 0.5) == 14) o0.xyz = float3(1.0 - y, y, 0.0);   // vista de prueba: raiz roja, punta verde (si alguna esta al reves se ve aca)
   // normal octaedrica de 11 bits + translucidez (empaquetado del juego, como 18afff)
@@ -66,5 +77,5 @@ void main(float4 v0 : SV_Position0, float4 v1 : TEXCOORD0, nointerpolation float
   uint lw = 0, lh = 0; PESBaseRT4.GetDimensions(lw, lh);
   if (lw > 0) { float2 rl = float2(lw, lh); const float3 L = float3(0.2126, 0.7152, 0.0722);
     float3 lP = PESBaseRT4.Load(int3(int2(clamp(v0.xy, 0.0, rl - 1.0)), 0)).xyz, lR = rOk ? PESBaseRT4.Load(int3(int2(clamp(ruv * rl, 0.0, rl - 1.0)), 0)).xyz : lP;
-    o4.xyz = max(dot(lR, L) >= 0.6 * dot(lP, L) ? lR : lP, 0.0) * lerp(1.0, 0.62 + 0.55 * y, k); }
+    o4.xyz = max(dot(lR, L) >= 0.6 * dot(lP, L) ? lR : lP, 0.0) * lerp(1.0, 0.68 + 0.55 * y, k); }
 }

@@ -306,7 +306,7 @@ float PESCardRest(float pxm, float dist) {
   float D0 = dist * pxm / P.w; return 1.0 - saturate((D0 - dist) / min(8.0, 0.3 * D0));
 }
 // fuerza de las franjas del corte: la de z57; si esta en 0, entra sola hacia la cancha pintada
-float PESMowK(float s) { float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0); return k > 0.001 ? k : 0.6 * smoothstep(0.35, 1.0, s); }
+float PESMowK(float s) { float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0); return (k > 0.001 || abs(IniParams.Load(int2(917, 0)).y - 1.0) < 0.01) ? k : 0.6 * smoothstep(0.35, 1.0, s); }   // (02/01) con las tarjetas de matas las franjas son las de la repeticion
 // cesped seco de lejos: mate. Con lluvia o suelo mojado no toca nada
 void PESDryFar(inout float spec, inout float rough, float s) {
   float a = IniParams.Load(int2(114, 0)).x, k = smoothstep(0.15, 0.6, s) * (1.0 - saturate(PESGround().x)) * (abs(a - 1.0) < 0.5 ? 0.0 : 1.0);
