@@ -10,6 +10,7 @@ Buffer<float4> g_sceneB2 : register(t1);
 Buffer<float4> g_pv : register(t2);   // 8 float4 por cascada: 0..3 m_projectionView (mundo -> recorte), 4..7 m_view (mundo -> luz)
 RWTexture2D<float4> g_out : register(u0);
 RWBuffer<uint> g_cnt : register(u1);  // cuantos vertices entraron (la DLL lo lee unos cuadros despues)
+bool Sano(float4 c) { return c.w > 0.5 && all(abs(c.xyz) < 1e4) && all((asuint(c.xyz) & 0x7f800000u) != 0x7f800000u); }
 [numthreads(256, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
   const uint i = id.x;
@@ -20,7 +21,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   else if (i == 30u) {   // la luz mira a lo largo de +z de su vista: el sol esta del otro lado (y siempre arriba)
     float3 s = -g_pv[g_sunPv * 8u + 6u].xyz; const float l = length(s);
     s = l > 1e-4 ? s / l : float3(0, 0, 0); o = float4(s.y < 0.0 ? -s : s, 1.0);
-  } else if (i >= 32u) { const float4 c = g_so[i - 32u]; o = c.w > 0.5 && all(abs(c.xyz) < 1e4) && all((asuint(c.xyz) & 0x7f800000u) != 0x7f800000u) ?   /* (02/01) un vertice roto no llega a la escena de rayos */
-    float4(c.xyz, 1.0) : float4(all(abs(g_so[3].xyz) < 1e4) ? g_so[3].xyz : float3(0, 0, 0), 0.0); }
+  } else if (i >= 32u) { const uint v = i - 32u, t = v / 3u * 3u;   /* (02/01) un vertice roto no llega a la escena de rayos, y se lleva a su triangulo entero: con uno solo quedaba una raya hasta otro jugador */
+    o = Sano(g_so[t]) && Sano(g_so[t + 1u]) && Sano(g_so[t + 2u]) ? float4(g_so[v].xyz, 1.0) : float4(all(abs(g_so[3].xyz) < 1e4) ? g_so[3].xyz : float3(0, 0, 0), 0.0); }
   g_out[uint2(i & 4095u, i >> 12)] = o;
 }

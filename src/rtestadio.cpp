@@ -321,7 +321,8 @@ void EstadioPresent() {
     const int now = PresentNo(); const double t = Now(); int st = s_state.load(); const float dt = 1.0f / 40.0f; const bool inMatch = now - s_sunF.load() < 30;
     ID3D11DeviceContext* c = g_dev.imm; if (!inMatch) s_tIn = t;
     // otro estadio (lo informa Sider), o un rato largo sin ver la cancha y no se sabe cual es: lo calculado ya no vale
-    { const int sid = g_cfg.match.known ? g_cfg.match.stadium : -1; static int s_gapF = 0; const bool back = inMatch && s_gapF > 900 && sid < 0; s_gapF = inMatch ? 0 : s_gapF + 1;
+    // (02/01) con stadium-server varios estadios comparten el numero: cuenta tambien la carpeta
+    { int sid = g_cfg.match.known ? g_cfg.match.stadium : -1; if (sid >= 0 && !g_cfg.match.stadiumPath.empty()) sid = (int)((((unsigned)std::hash<std::string>{}(g_cfg.match.stadiumPath) << 8) ^ (unsigned)sid) & 0x7fffffffu); static int s_gapF = 0; const bool back = inMatch && s_gapF > 900 && sid < 0; s_gapF = inMatch ? 0 : s_gapF + 1;
       if ((st == kDone || st == kIdle) && Quiet() && (sid != s_sid || back)) { if (s_have.load()) { Log("estadio: es otro (%d, antes %d): se lee de nuevo", sid, s_sid); FreeScene(); } s_have = false; s_pub = false; s_wSol = s_wLuz = 0; s_geo.reset(); s_noCapN = 0; s_sid = sid; Go(kIdle); st = kIdle; } }
     // se cerro la ventana y no se leyo nada: por que (el partido del 24/12 04:00 no dejo ningun dato)
     if (s_dry && !Win()) { s_dry = false; std::lock_guard<std::mutex> lk(s_mx); if (!s_recOn && st == kIdle) { std::string w; for (auto& q : s_skVs) { char x[48]; snprintf(x, sizeof x, " %016llx x%u;", (unsigned long long)q.first, q.second); if (w.size() < 900) w += x; }

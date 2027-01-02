@@ -344,7 +344,8 @@ static bool InitD3D12() {
           hr = s_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_SHARED, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)&s_geoTex12);
           ok = SUCCEEDED(hr) && Share(s_geoTex12, &s_geoTex11);
       }
-      if (!ok || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_geoTex11, nullptr, &s_geoUAV))) { Fail("textura de geometria compartida", hr); return false; } }
+      if (!ok || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_geoTex11, nullptr, &s_geoUAV))) { Fail("textura de geometria compartida", hr); return false; }
+      const float g0[4] = {}; g_dev.imm->ClearUnorderedAccessViewFloat(s_geoUAV, g0); }   // (02/01) nace en cero
     // escena de rayos: tamanos para el tope de triangulos
     D3D12_RAYTRACING_GEOMETRY_DESC gd{}; gd.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES; gd.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT; gd.Triangles.VertexCount = kMaxVerts; gd.Triangles.VertexBuffer.StrideInBytes = kStride;
@@ -390,7 +391,8 @@ static bool InitD3D12() {
       if (!s_packCS) { Fail("pes_rt_pack_cs no compilo", E_FAIL); return false; }
       // cuantos vertices entraron, ceros, personas y los GS
       D3D11_BUFFER_DESC cb1{}; cb1.ByteWidth = 16; cb1.Usage = D3D11_USAGE_DEFAULT; cb1.BindFlags = D3D11_BIND_UNORDERED_ACCESS; D3D11_UNORDERED_ACCESS_VIEW_DESC ud{}; ud.Format = DXGI_FORMAT_R32_UINT; ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; ud.Buffer.NumElements = 4;
-      if (FAILED(hr = g_dev.dev->CreateBuffer(&cb1, nullptr, &s_cnt)) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_cnt, &ud, &s_cntUAV))) { Fail("cuenta de vertices", hr); return false; }
+      const UINT c0[4] = {}; D3D11_SUBRESOURCE_DATA ci{}; ci.pSysMem = c0;   // (02/01) en cero: si un cuadro no llega a escribir la cuenta, no se lee basura
+      if (FAILED(hr = g_dev.dev->CreateBuffer(&cb1, &ci, &s_cnt)) || FAILED(hr = g_dev.dev->CreateUnorderedAccessView(s_cnt, &ud, &s_cntUAV))) { Fail("cuenta de vertices", hr); return false; }
       std::vector<uint8_t> z(kZeroBytes, 0); D3D11_SUBRESOURCE_DATA zd{}; zd.pSysMem = z.data(); D3D11_BUFFER_DESC zb{}; zb.ByteWidth = kZeroBytes; zb.Usage = D3D11_USAGE_IMMUTABLE; zb.BindFlags = D3D11_BIND_VERTEX_BUFFER;
       if (FAILED(hr = g_dev.dev->CreateBuffer(&zb, &zd, &s_zero))) { Fail("buffer de ceros", hr); return false; }
       pc.ByteWidth = 16 + (kPeopleMax + kOutMax) * 16 + kPeopleMax * 4; for (auto*& b : s_ppl) if (FAILED(hr = g_dev.dev->CreateBuffer(&pc, &zd, &b))) { Fail("cbuffer de las personas", hr); return false; }
@@ -505,7 +507,7 @@ static bool BackResident() {
     add(s_geo12); add(s_geoTex12); add(s_blas); add(s_blasScratch); add(s_tlas); add(s_tlasScratch); add(s_inst); add(s_qread); add(s_heap); add(s_depth12); add(s_mask12); add(s_raw12);
     add(s_ambRaw12); add(s_ambTmp12); add(s_ambCam12); add(s_amb12); add(s_alb12); for (int i = 0; i < 2; i++) { add(s_ambH12[i]); add(s_ambZ12[i]); }
     const HRESULT hr = s_d12->MakeResident(n, a);
-    if (FAILED(hr)) { static int said = 0; if (said++ < 3) Log("rayos: MakeResident 0x%08x", (unsigned)hr); return hr != E_OUTOFMEMORY; }   // solo sin lugar se espera; otro error no frena los rayos
+    if (FAILED(hr)) { static int said = 0; if (said++ < 3) Log("rayos: MakeResident 0x%08x", (unsigned)hr); return hr != E_OUTOFMEMORY && s_d12->GetDeviceRemovedReason() == S_OK; }   // solo sin lugar se espera; otro error no frena los rayos
     s_d12->Evict(n, a); return true;
 }
 static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
@@ -521,9 +523,11 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     const bool warm = s_warm > 0; if (warm) { s_warm--; sun = amb = false; }   // los primeros cuadros solo arman la escena: nada se traza contra una escena a medio volver
     // lista libre (la del cuadro de hace tres)
     const int ix = s_allocIx; s_allocIx = (ix + 1) % (int)kAllocs;
-    if (s_fence12->GetCompletedValue() < s_allocFv[ix]) {
+    static double s_tarde = -1.0;   // desde cuando va atrasada la placa. (02/01) vuelve a -1 tambien si la lista ya estaba lista al llegar: quedaba la hora vieja y el atraso siguiente apagaba los rayos hasta reabrir el juego
+    if (s_fence12->GetCompletedValue() >= s_allocFv[ix]) s_tarde = -1.0;
+    else {
         HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (ev) { s_fence12->SetEventOnCompletion(s_allocFv[ix], ev); static double s_tarde = -1.0;
+        if (ev) { s_fence12->SetEventOnCompletion(s_allocFv[ix], ev);
             DWORD wr = WaitForSingleObject(ev, s_tarde >= 0.0 ? 0 : 200); CloseHandle(ev);
             if (wr != WAIT_OBJECT_0) {   // (01/01) placa muy cargada: este cuadro va sin rayos y se reintenta con la misma lista (antes quedaban apagados hasta reabrir el juego)
                 s_allocIx = ix; const double t = Now(); if (s_tarde < 0.0) { s_tarde = t; Log("rayos: la placa va atrasada mas de 200 ms, estos cuadros van sin rayos"); }
@@ -1115,6 +1119,7 @@ void RtShadowPresent() {
     if ((On() || EstadioOn()) && !s_triedInit) { s_triedInit = true; InitD3D12(); }   // (24/12) el estadio usa el mismo puente aunque la sombra y la luz de los jugadores esten apagadas
     if (!On()) { s_offF = PresentNo(); for (int i = 0; i < 4; i++) I[i] = J[i] = 0.0f; s_sel = false; s_bound = 0; s_dirty = true; return; }
     if (!s_ready) { I[0] = J[0] = 0.0f; return; }
+    if (PresentNo() - s_sunSeen.load(std::memory_order_relaxed) > 30) s_offF = PresentNo();   // (02/01) menu o carga: al volver, unos cuadros solo arman la escena, igual que al venir de la vista original
     s_presents++; s_totFrames++;
     const bool fresh = ReadPositions(); ChoosePeople(fresh); ResetCapture();
     J[0] = AmbOn() && !FreeSun() ? s_k : 0.0f; J[1] = s_view; J[2] = s_msAmb; J[3] = s_albUsed ? 1.0f : 0.0f;

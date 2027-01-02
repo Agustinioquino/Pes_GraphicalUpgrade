@@ -88,6 +88,7 @@ static bool Frenar(int e, int sb) {
     }
     else if (s_pasoAPaso) { freno = e != s_libre; if (!freno) s_enPausa = false; }
     else freno = e == s_etapa && (s_sub < 0 || sb >= s_sub);
+    if (e == 14 && sb >= 5) freno = false;   // (02/01) la cinematica de entrada ya arranco: frenarla ahi la deja congelada
     if (!freno) return false;
     if (!s_enPausa || s_dondeE != e) {
         s_enPausa = true; s_dondeE = e; s_dondeS = sb; s_est = kFrenado; s_hasta = t + s_seg; s_motivo.clear();
@@ -149,6 +150,7 @@ void EstudioEtapasPresent() {
     }
     if (want) { std::lock_guard<std::mutex> lk(s_mx); const double t = Now();
         if (s_pide.load() && !s_enPausa && t > s_hasta) Soltar(kVencido, "el pedido vencio sin que empezara una carga que pasara por ahi");
+        else if (s_pide.load() && t - PanelUltimoPedido() > 130.0) Soltar(kNada, "2 minutos sin pedidos del Estudio: la carga sigue sola");   // (02/01) se cerro el Estudio: el pedido no queda armado para el proximo partido
         else if (s_pide.load() && s_enPausa && t > s_hasta + 5.0) Soltar(kVencido, "el juego salio de la carga frenada"); }   // nadie lo solto desde el hilo del juego: esa carga ya no existe
 }
 

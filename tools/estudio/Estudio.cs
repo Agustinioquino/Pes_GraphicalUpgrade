@@ -343,6 +343,7 @@ class Ventana : Form
             // los cambios en vivo vuelven a como estaban antes de cerrar (y si esto falla, el mod los devuelve solo a los 30 segundos)
             try { if (Monitor.TryEnter(candadoVivo, 4000)) { try { CerrarSesion(null); } finally { Monitor.Exit(candadoVivo); } } } catch (Exception) { }
             try { j.Soltar(); } catch (Exception) { }
+            try { j.SoltarCarga(); } catch (Exception) { }   // una carga frenada no queda esperando a nadie
         };
     }
     string Texto(TextBox t) { string s = null; Invoke((Action)(() => s = t.Text.Trim())); return s; }
