@@ -23,6 +23,13 @@ def frame_of(V, F, UV):
     weld = weld_index(V); N = vnormals(V, F, weld); T, tw = tangents(V, F, UV, N)
     TT = np.zeros_like(T); np.add.at(TT, weld, T); T2 = TT[weld]; T2 -= N * (T2 * N).sum(1, keepdims=True); T2 /= np.linalg.norm(T2, axis=1, keepdims=True) + 1e-12
     return N, T2
+def orientar(N, Nref):
+    """(02/01/2027 vcc50i) ERROR PROPIO: la pierna izquierda es el espejo de la derecha y sus triangulos quedan con el orden al reves, asi que
+    frame_of daba ahi el normal hacia ADENTRO. Los normales de A y C (filas 2 y 5 de pes_var_thigh2_*) salieron invertidos en toda la pierna
+    izquierda: PesVariantMorph mezcla n = lerp(base, variante, |fisico|), o sea que pasando la mitad del fisico o de la tension la luz de esa
+    pierna quedaba dada vuelta y el empuje del musculo (que va por el normal) iba hacia adentro. El normal se orienta con el del modelo."""
+    c = (N * Nref).sum(1); assert np.abs(c).min() > 0.5, ('normal de la variante casi perpendicular al del modelo', float(np.abs(c).min()))
+    return N * np.sign(c)[:, None]
 def shapes(length, classic):
     old = dict(exportar.CUT)
     if classic: exportar.CUT[length] = CUT_C[length]
@@ -42,6 +49,7 @@ def main(od='out_B'):
             err = np.abs(P0 - VB).max(); assert err < 1e-5, (suf, err)
             NB = M[0]['nrm'][:, :3].astype(np.float64); TB = M[0]['tan'][:, :3].astype(np.float64)
             NA, TA = frame_of(VA, F, UV); NC, TC = frame_of(VC, F, UV)
+            NA, NC = orientar(NA, NB), orientar(NC, NB)   # (02/01/2027) ver orientar: la izquierda salia al reves
             def var_rows(idx, Prest):
                 O = np.zeros((10, len(idx), 4), np.float32); O[0, :, :3] = Prest
                 O[1, :, :3] = VA[idx] - VB[idx]; O[2, :, :3] = NA[idx]; O[3, :, :3] = TA[idx]

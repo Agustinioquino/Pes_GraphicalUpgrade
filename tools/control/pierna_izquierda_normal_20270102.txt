@@ -1,0 +1,28 @@
+# (02/01/2027 vcc50i) LA PIERNA IZQUIERDA CON EL FISICO CAMBIADO. Sirve para ver el error ANTES del arreglo y que se fue DESPUES.
+# El error (medido en los archivos instalados, leido en pes_variants.hlsli): en pes_var_thigh2_*.dds los normales de las formas
+# "robusto" y "atletico" de la pierna IZQUIERDA estan dados vuelta. Con el fisico general en 1 (normal) no se nota; al ir a robusto
+# o atletico, o cuando la pierna se tensa, la luz de esa pierna se da vuelta y el musculo empuja hacia adentro.
+# z262 = fisico general (0.5 robusto, 1 normal, 1.5 atletico). Un jugador con fisico propio en "Musculatura por jugador" no lo sigue:
+# elegir uno sin valores propios. Camara Baja REAL a 3 m, jugador de frente: SU pierna izquierda queda a la DERECHA de la foto.
+# Como correrla: repeticion en pausa, jugador de pantalon corto elegido, menu del mod cerrado:
+#   python control.py fotos pierna_izquierda_normal_20270102.txt <carpeta> [--jugador <nombre o id>]
+# Todo vuelve solo a su valor al terminar; no guarda nada.
+cuadros | 40
+siempre | baja 0 3 |
+
+# 1. Referencia: fisico normal. Las dos piernas con la misma luz (antes y despues del arreglo).
+01_fisico_normal_frente | baja 0 3 | z262=1
+
+# 2. Atletico. ANTES del arreglo: la pierna de la derecha de la foto (su izquierda) con la luz al reves (oscura donde da el sol, clara
+#    en la sombra) y mas chata que la otra. DESPUES: las dos iguales. ERROR despues del arreglo: que sigan distintas.
+02_fisico_atletico_frente | baja 0 3 | z262=1.5
+03_fisico_atletico_atras | baja 180 3 | z262=1.5
+
+# 3. Mitad de camino. ANTES: la pierna izquierda con manchas o granitos de luz (el normal queda sin direccion). DESPUES: lisa.
+04_fisico_medio_frente | baja 0 3 | z262=1.25
+
+# 4. Robusto. Lo mismo que en 2.
+05_fisico_robusto_frente | baja 0 3 | z262=0.5
+
+# 5. Vista "luz del musculo" con atletico: ANTES, la pierna izquierda pintada distinto que la derecha. DESPUES, parejas.
+06_luz_del_musculo_atletico | baja 0 3 | z262=1.5, w884=8
