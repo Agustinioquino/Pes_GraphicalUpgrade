@@ -84,10 +84,14 @@ void main(uint vid : SV_VertexID, uint iid : SV_InstanceID,
   o6 = float4(dot(Fv, cb2[4]), dot(Fv, cb2[5]), dot(Fv, cb2[7]), 1.0 - smoothstep(2.0, 5.0, 0.12 * p * abs(eye.y) / dist));   // alto en pantalla de una linea de 12 cm
   float4 Pp = float4(P0, 1.0);
   o3 = float4(o0.xy, dot(Pp, cb2[16]), dot(Pp, cb2[17]));
-  o4 = float4(o0.w, dot(Pp, cb2[19]), keep * lerp(1.0, 0.75, smoothstep(25.0, 60.0, dist)), crush);
+  float calmK = smoothstep(40.0, 520.0, p);
+  o4 = float4(o0.w, dot(Pp, cb2[19]), keep * calmK, crush);
   // la cara de arriba de cada tarjeta: una mira a un lado de la mata y la otra al opuesto (una mas al sol, la otra menos: volumen), fija en la cancha: al
   // girar o mover la camara no salta. El promedio es la normal del suelo. Solo con la camara muy baja se corre hacia ella, de a poco (nunca de espaldas)
-  float3 N = normalize(float3(0.0, 1.0, 0.0) + float3(nrm.x, 0.0, nrm.y) * (lean > 0.0 ? -0.34 : 0.34) * (1.0 - crush) + float3(c2.x, 0.0, c2.y) * 0.30);
+  // (02/01, Agustin en el juego: "un pasto poligonal raro") calm: de lejos la mata tiene la luz y el color de la cancha (no dibuja un moteado que tape las
+  // franjas); su volumen entra de a poco al acercarse. Inclinacion chica: con 0.34 cada tarjeta se leia como una cara de papel arrugado
+  float calm = smoothstep(40.0, 520.0, p);
+  float3 N = normalize(float3(0.0, 1.0, 0.0) + float3(nrm.x, 0.0, nrm.y) * (lean > 0.0 ? -0.12 : 0.12) * (calm * (1.0 - crush)) + float3(c2.x, 0.0, c2.y) * (0.08 * calm));
   float3 Ve = (eye - float3(root.x, 0.0, root.y)) / dist; N = normalize(N + Ve * max(0.10 - dot(N, Ve), 0.0));
   o5 = float3(dot(N, cb2[8].xyz), dot(N, cb2[9].xyz), dot(N, cb2[10].xyz));
 }

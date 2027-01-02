@@ -61,7 +61,7 @@ void main(float4 v0 : SV_Position0, float4 v1 : TEXCOORD0, nointerpolation float
   // luz por altura: raiz a la sombra de la mata, punta clara y apenas mas amarilla. Promedio de lo que se ve ~1: la cancha no cambia de tono
   float mx = max(g.x, max(g.y, g.z)), chalk = smoothstep(0.62, 0.78, min(g.x, min(g.y, g.z)) / max(mx, 1e-3)) * smoothstep(0.10, 0.25, mx);
   float y = v1.y, k = v4.z * (1.0 - 0.6 * chalk) * (1.0 - 0.5 * v4.w);
-  float3 tone = (0.80 + 0.54 * y) * b.y * lerp(0.92, 1.08, v2.y) * lerp(float3(1.0, 1.0, 1.0), float3(1.06, 1.02, 0.88), y * y * (1.0 - chalk));
+  float3 tone = (0.93 + 0.18 * y) * lerp(1.0, b.y, 0.6) * lerp(0.98, 1.02, v2.y) * lerp(float3(1.0, 1.0, 1.0), float3(1.06, 1.02, 0.88), y * y * (1.0 - chalk));
   o0 = float4(saturate(g * lerp(float3(1.0, 1.0, 1.0), tone, k)), 1.0);
   if ((int)(IniParams.Load(int2(107, 0)).w + 0.5) == 14) o0.xyz = float3(1.0 - y, y, 0.0);   // vista de prueba: raiz roja, punta verde (si alguna esta al reves se ve aca)
   // normal octaedrica de 11 bits + translucidez (empaquetado del juego, como 18afff)
@@ -77,5 +77,5 @@ void main(float4 v0 : SV_Position0, float4 v1 : TEXCOORD0, nointerpolation float
   uint lw = 0, lh = 0; PESBaseRT4.GetDimensions(lw, lh);
   if (lw > 0) { float2 rl = float2(lw, lh); const float3 L = float3(0.2126, 0.7152, 0.0722);
     float3 lP = PESBaseRT4.Load(int3(int2(clamp(v0.xy, 0.0, rl - 1.0)), 0)).xyz, lR = rOk ? PESBaseRT4.Load(int3(int2(clamp(ruv * rl, 0.0, rl - 1.0)), 0)).xyz : lP;
-    o4.xyz = max(dot(lR, L) >= 0.6 * dot(lP, L) ? lR : lP, 0.0) * lerp(1.0, 0.68 + 0.55 * y, k); }
+    o4.xyz = max(dot(lR, L) >= 0.6 * dot(lP, L) ? lR : lP, 0.0) * lerp(1.0, 0.92 + 0.14 * y, k); }
 }

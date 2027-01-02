@@ -271,7 +271,7 @@ static ID3D11ShaderResourceView* CartaMatas() {
     ID3D11ShaderResourceView* s = nullptr; if (FAILED(g_dev.dev->CreateShaderResourceView(buf, &v, &s))) s = nullptr;
     buf->Release(); return s;
 }
-static float CartaPx() { return 25.0f; }
+static float CartaPx() { return 40.0f; }   // (02/01) antes 25: por debajo de ~40 px/m la mata ya no suma nada visible (pes_grass_carta_vs, calm) y solo costaba
 // (11/11 n, usuarios: "the grass blades has to get thinner"; Agustin: "y una mayor cantidad si pasa eso") w425 = ancho de las hojas del
 // natural de cerca (hojas 3D y el ancho de cerca de las tarjetas; 0 / sin la linea = 1). Mas finas = mas tarjetas de cerca y mas hojas 3D (x 1 / ancho)
 static float NatWidth() {
