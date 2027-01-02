@@ -1,0 +1,15 @@
+# 02/01/2027, punta 0a4904c7. Partido de VERANO, DIA, SIN LLUVIA, maquina contra maquina. Repeticion en pausa, MISMA toma bajo el cartel / techo de la
+# tribuna con cancha al sol a la vista. Rayos apagados en toda la lista (x800 = 0, x808 = 0). Medir bajo el cartel, marco, asientos y cielo (RGB medio).
+# 1) cuanto de las sombras lavadas es la camara automatica (w129) y cuanto la curva propia (w2, z620). 2) bruma y cielo nuevos.
+cuadros | 60
+siempre | | x800=0, x808=0
+base | |
+camara_auto_apagada | | w129=0
+curva_del_paquete | | w2=0, z620=-0.3
+las_dos | | w129=0, w2=0, z620=-0.3
+sin_bruma | | x335=0
+bruma_entera_como_antes | | z555=1
+cielo_modelo_como_antes | | z149=1
+base2 | |
+# la original al final y una sola vez (con los rayos apagados no hay riesgo)
+original | | bypass=1
