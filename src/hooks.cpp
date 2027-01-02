@@ -1050,7 +1050,9 @@ template<int V> static void STDMETHODCALLTYPE hk_ExecCL(ID3D11DeviceContext* c, 
     GrassOnExecuteCL(c, l);   // (26/10 d) pasto: demora grabacion -> ejecucion, listas anidadas
     GpuShaderProfExec(c, Ctx(c).sp);   // (13/11) perfil por shader: lo que sigue es la lista diferida
     if (c == g_dev.imm) { BodyShirtRefresh(); HeadShadowOrdExec(l); }   // (24/12 vcc50i) ropa en el atlas: orden real de las listas
+    const uint64_t rt0 = __rdtsc();
     RtShadowBeforeExec(c, l);   // (22/12 tc7k1c) rayos: si la lista trae la pasada del sol se traza aca, en el mismo cuadro
+    if (c == g_dev.imm) MarcaSuma("FUERA de Present: trazar rayos", __rdtsc() - rt0);
     const uint64_t pe0 = g_perfOn.load(std::memory_order_relaxed) ? __rdtsc() : 0;   // (13/11) rendimiento: CPU del driver al ejecutar la lista
     o_ExecCL[V](c, l, r);
     if (pe0) PerfExecTicks(__rdtsc() - pe0);
@@ -3092,7 +3094,7 @@ void AutoCapturePresent(ID3D11Texture2D* frame) {
     }
 }
 static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT flags) {
-    const uint64_t pfT0 = __rdtsc();   // (13/11) rendimiento: tiempo del mod en Present y espera dentro del Present original (perfrec.cpp)
+    const uint64_t pfT0 = __rdtsc(); MarcaInicio();   // (13/11) rendimiento: tiempo del mod en Present y espera dentro del Present original (perfrec.cpp)
     ++t_perfDepth;   // lo que el mod dibuja en Present (menu, pasto, copias) cuenta como "mod en Present", no como dibujos
     ID3D11Device* d = nullptr;
     if (SUCCEEDED(sc->GetDevice(__uuidof(ID3D11Device), (void**)&d)) && d) {
@@ -3148,12 +3150,16 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
             if (g_dev.imm) { g_dev.imm->UpdateSubresource(r.buf, 0, nullptr, zeros.data(), 0, 0); r.cleared = true; }
         }
     }
+    MarcaPresent("entrada (teclas, buffers de luz)");
     GpuMeterPresent();  // (07/11) medidor de VRAM y de ms de GPU: lectura de consultas, marca del cuadro, log cada 10 s
+    MarcaPresent("medidor de la placa");
     SunPassPresent();   // (25/10) variantes de la luz del sol: log de cambios
     LightTraceSummary();   // (27/10) quien llena el cbuffer de la luz
     UpdateTimeParams();
     SSGIPresent(s_presentNo.load());
+    MarcaPresent("tiempo y rebote");
     LightMeterPresent();
+    MarcaPresent("medidor de luz");
     RastroPresent();    // (08/11 i) rastro del motor: ganchos en el primer Present (rastro = 1)
     RastroEventosPresent();   // (08/11) eventos del partido para los gestos del publico (fila 394)
     { static ULONGLONG t = 0; ULONGLONG n = GetTickCount64(); if (n - t > 10000) { t = n; RastroFlush(false); } }
@@ -3165,6 +3171,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     PersonaCercaPresent();   // (27/12 tc7k1c) personas pegadas a la camara (fila 910)
     PasadasPresent();   // (31/12 tc7k1c) lista y costo de las pasadas del motor (/api/pasadas)
     SombraMotorPresent();   // (31/12 tc7k1c) sombra del estadio del motor (fila 913)
+    MarcaPresent("ganchos del motor y partido");
     ReboteMotorPresent();   // (27/12 tc7k1c) rebote del estadio del motor (fila 908)
     DofPresent();        // (13/12 hpl6ke) lente del desenfoque de profundidad del motor (fila 630) para el bokeh
     FilmTonePresent();   // (10/12 wn91iz) tabla de color con la curva filmica del motor (fila 620)
@@ -3174,6 +3181,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     TiempoPresent();    // (31/10) camara lenta: ganchos (visor del editor / reloj del partido, primer Present), 343.w, log
     SolLuzPresent();    // (09/11) sol real del motor en el editor (w378 / w392 -> zfx_SolEditor), z393
     CmdListGuardPresent();
+    MarcaPresent("camara, tiempo y listas");
     MouthDrawDiagPresent();   // (09/11) diagnostico del recuadro de la boca (un cuadro cada 10 s)
     StateCachePresent();   // (08/11) estados del mod por descripcion (statecache.cpp)
     RelWatchPresent();   // (08/11 g) quien suelta la ultima referencia de cada estado (cierre 11:19 en LUCDeferDeletion)   // (08/11) locks de las listas de comandos del juego con tope de espera (cuelgues del editor)
@@ -3183,15 +3191,20 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     SkinTonePresent();     // (24/10) tono de piel por jugador: guardado y vista previa en el menu Fisico
     EditorBgPresent();   // (08/11 qk2yxa) x424: cuadro nuevo, el fondo vuelve a ir antes de la escena
     { GpuZoneScope gz_(g_dev.imm, kGzGlass); GlassPresent(); }        // (24/10) vidrio de los menus: lectura de lo anotado por el PS y plan de copias del fondo
+    MarcaPresent("camara libre, tono, vidrio");
     MuscleHookPresent();   // (23/10) musculatura: ganchos a los huesos de musculo del motor (primer Present)
     { TironTramo tr_("expresiones"); ExprPresent(); }         // (31/10) expresiones faciales: mallas de cara nuevas (cabeza en la paleta)
+    MarcaPresent("expresiones");
     WrPlayerPresent();     // (10/11) arrugas por jugador
     CaraPielPresent();     // (24/12) caras convertidas con el shader de piel: resumen
     FaceTessPresent();     // (04/11 b) teselacion de la cara: resumen
+    MarcaPresent("arrugas y cara");
     { TironTramo tr_("cuerpo"); GpuZoneScope gz_(g_dev.imm, kGzBody); BodyPresent(); }         // (25/10) la ropa contra el cuerpo real: mallas de piel nuevas, cuadro nuevo
+    MarcaPresent("cuerpo");
     MouthMaskPresent();    // (04/11 boca) mascara del interior de la boca: limpiar para el cuadro siguiente
     { TironTramo tr_("grosor de piel"); SkinThkPresent(); SkinBakePresent(); }      // (14/12 tc7k1c) grosor horneado de la piel: limpiar para el cuadro siguiente
     { TironTramo tr_("pelo"); HairStrandPresent(); }   // (14/12 q6o44g) buffer de hebras del pelo: limpiar para el cuadro siguiente, fila 639
+    MarcaPresent("boca, grosor, pelo");
     ArmsPresent();         // (27/10) brazos de TorsoBody para las caras reales: huellas de los torsos del juego, claves del cuadro
     { static unsigned s_noShirt = 1000; s_noShirt = g_shirtSeen.exchange(false) ? 0 : (std::min)(s_noShirt + 1, 1000u);   // (27/10 c) fila 320.z: camisetas en los ultimos 30 Present
       // (27/10 d) en el menu Fisico el jugador se ve sin camiseta: aunque haya camisetas de otros modelos, el torso va entero
@@ -3201,25 +3214,37 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
       if (on != g_cfg.live[320][2]) Log("torso bajo la camiseta: %s", on > 0.5f ? "hay camisetas en escena (el torso se mete x320 mm)" : fis ? "menu Fisico (torso entero)" : "sin camisetas en escena (torso entero)");
       g_cfg.live[320][2] = on; }
     GrassFrameBoundary(flags);   // (26/10 d) pasto: limite del cuadro (reclamo en la GPU, x63) ANTES de subir t120
+    MarcaPresent("brazos, torso, borde del pasto");
     { TironTramo tr_("SSS en textura"); SkinTexPresent(); }      // (13/12 tc7k1c) SSS en la textura: difusion del cuadro, cuadros del siguiente y fila 626.z ANTES de subir t120
+    MarcaPresent("SSS en textura");
     { TironTramo tr_("estadio"); EstadioPresent(); }      // (24/12 tc7k1c) el estadio en los rayos: lectura, cuenta de a poco y filas 892 / 893 ANTES de subir t120
+    MarcaPresent("estadio");
     { TironTramo tr_("rayos"); RtShadowPresent(); }     // (19/12 kwjiz1) puente DX12: eleccion de los jugadores del cuadro siguiente, fila 801 ANTES de subir t120
+    MarcaPresent("rayos (eleccion)");
     HeadShadowKitPresent();   // (24/12 vcc50i) ropa con fisica en la sombra: orden comprobado y fila 883
     { TironTramo tr_("sombra de cabeza"); HeadShadowPresent(); }   // (27/10 c) sombra de la cabeza: cabezas elegidas, cajas y filas 310 / 316..319 ANTES de subir t120
+    MarcaPresent("sombra de cabeza");
     MotorLinkPresent();    // (11/11 3icxbh) Motor en tiempo real: pedido del modulo de Sider -> fila 429, ANTES de subir t120
     UploadParams();
+    MarcaPresent("subir valores");
     { TironTramo tr_("shaders"); WatchShaderFolder(); ReloadPump(); }
+    MarcaPresent("carpeta de shaders");
     PollMatch();
     CatalogPresent();
     LodPresent();
     ExeDumpPresent();
     ExePatchPresent();
     GrassDistPresent();
+    MarcaPresent("partido, catalogo, lod");
     { GpuZoneScope gz_(g_dev.imm, kGzPitchWear); PitchWearPresent(flags); }
+    MarcaPresent("desgaste de la cancha");
     PublicoPresent();   // (08/11) gestos del publico: sube el buffer que calcula el hilo de la CPU (fila 394)
     { TironTramo tr_("pasto"); GpuZoneScope gz_(g_dev.imm, kGzGrass); GrassPresent(); }
+    MarcaPresent("pasto");
     { TironTramo tr_("mapas de caras"); GpuZoneScope gz_(g_dev.imm, kGzFaceGen); FaceGenPresent(); }
+    MarcaPresent("mapas de caras");
     { TironTramo tr_("caras en alta"); GpuZoneScope gz_(g_dev.imm, kGzCarasHd); CarasHdPresent(); CaraMallaPresent(); }
+    MarcaPresent("caras en alta");
     KitsHdPresent();   // (13/12 359zia) kits en alta: huella, volcado, catalogo y carga   // (08/11 p) cara con mas poligonos
     InspectPresent();
     { GpuZoneScope gz_(g_dev.imm, kGzFrameCopy); FrameCopyPresent(sc); }   // antes del menu, para que el menu no se refleje en los ojos
@@ -3229,6 +3254,7 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     if (!SuperShotBusy()) AutoCapturePresent(s_frameTex);   // durante la foto en 2K no: la serie A/B cambia opciones
     CuadroPresent();   // (25/12 tc7k1c) grabador de dibujos: escribe el dibujo tomado dos cuadros antes
     PanelPresent(s_frameTex);   // (08/11) panel en vivo: recargas pedidas por HTTP y capturas (panel.cpp)
+    MarcaPresent("capturas y panel");
     FisicoCapturePresent(s_frameTex);   // (26/10 c) paginas del menu Fisico
     RevisionPresent(s_frameTex);   // (22/12 tc7k1c) revision de sistemas (2 s) y prueba de una tarjeta (revision.cpp)
     DebugVistaPresent(s_frameTex);   // (14/12 tc7k1c) vistas de depuracion con texto: lee el cuadro para el % de pantalla de cada color (debugvista.cpp)
@@ -3236,7 +3262,9 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain* sc, UINT sync, UINT 
     MenuTestPresent(sc, s_frameTex);   // (08/11) prueba automatica v2: mide, fotografia y escribe PES21FX/diagnostico/<fecha>/ (OJO: nunca terminar un comentario // con barra invertida: continua la linea y se come la siguiente)
     MotorExtraPresent(sc);   // (15/11 q) vista extra del Motor: guarda la imagen de la camara extra y deja en pantalla la principal
     DbgInvPresent();
+    MarcaPresent("vistas de prueba");
     { TironTramo tr_("menu"); GpuZoneScope gz_(g_dev.imm, kGzOverlay); OverlayPresent(sc); }
+    MarcaPresent("menu");
     PruebaAfterOverlay(sc);   // (20/12) la captura CON los datos en pantalla (vista Debug real)
     --t_perfDepth;
     const uint64_t pfT1 = __rdtsc();

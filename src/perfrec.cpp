@@ -428,6 +428,7 @@ static void LiveLog(double t) {
         "RAM %.0f MB, disco %.1f MB/s | %s",
         s.fps, s.frameMs, s.p99, s.maxMs, s.stutters, s.gameRtMs, s.modImmMs, s.hookImmMs, s.drvImmMs, s.execMs, s.modPresMs, s.waitMs, s.modDefMs + s.hookDefMs, s.drvDefMs, s.drawsImm, s.drawsDef,
         s.gpu3d, s.vramMB, s.procCpu, s.top[0].pct, s.top[0].name, s.wsMB, s.rdMBs, PerfVerdict(s, v, sizeof v));
+    Log("procesador por cuadro, parte por parte del mod en Present (ms): %s", MarcasTexto(s.frames).c_str());
 }
 
 // ---------------------------------------------------------------- "Grabar rendimiento jugando" (2 minutos)
