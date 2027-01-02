@@ -19,6 +19,11 @@
 #define PES_CUELLO_HLSLI
 float PesCuBanda(float2 uv1) { return smoothstep(0.9080, 0.9110, uv1.y); }
 float PesCuTrama(float4 C, float banda) { return C.x < 0.5 ? 1.0 : lerp(1.0, saturate(C.y), banda); }
+// (02/01/2027 vcc50i, Agustin: "la diferencia del collar y la shirt sigue estando") con y911 = 0 la tira quedaba lisa al lado de la remera
+// tejida, y con y911 = 1 la trama salia mas grande. MEDIDO en 10 cuellos de Konami: la UV2 de la tira ocupa 1.35 a 1.85 veces mas tela por
+// unidad que la remera (mediana 1.6). FILA 771: x = por cuanto se achica la trama en la tira (1.6 = el tamano de la remera; 0 = 1 = como antes).
+// El factor cambia de golpe en el borde de la tira (ahi esta la costura que pinta el kit); las derivadas se toman antes, asi no hay raya.
+float PesCuEscala(float4 C, float4 E, float banda) { return (C.x > 0.5 && E.x > 0.0 && banda > 0.5) ? clamp(E.x, 0.25, 4.0) : 1.0; }
 float PesCuLum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 static float pesCuSurco = 0.0;   // 0..1: este pixel esta en un surco del acanalado (lo deja PesCuCanal para el material)
 // uv = UV1 del kit, dxu / dyu = sus derivadas (calculadas fuera de ramas), su = signo de la tangente respecto de +u

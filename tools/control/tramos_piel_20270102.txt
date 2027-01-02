@@ -1,0 +1,31 @@
+# (02/01/2027 vcc50i) RECORTE DE PIEL POR TRAMOS ("dibujar solo la piel que la ropa deja ver"). PARA CUANDO LA DLL TENGA EL RECORTE
+# (filas 766 / 767; hoy esas filas no hacen nada). Paquete: instalar/20270102_tramos_piel, LEEME.txt.
+# Correr tres veces: manga corta y media corta, manga larga o arquero, y un jugador con calentadores. Repeticion en pausa, menu cerrado.
+cuadros | 40
+siempre | baja 0 4 |
+
+# 1. La imagen con el recorte (02) tiene que ser IGUAL a la de siempre (01). Lo mismo en la imagen original del juego (03 y 04).
+01_entero | | x766=0
+02_recorte | | x766=1
+03_original_entero | | x766=0, bypass=1
+04_original_recorte | | x766=1, bypass=1
+
+# 2. INVERSO: dibuja solo la piel que se recorta. Al jugador vestido no se le tiene que ver NADA de piel de brazos ni piernas fuera de
+#    la ropa. Lo que asome es piel que hoy atraviesa la ropa, o un margen que quedo corto.
+05_inverso_frente | baja 0 4 | x766=1, w766=1
+06_inverso_atras | baja 180 4 | x766=1, w766=1
+07_inverso_costado | baja 90 4 | x766=1, w766=1
+
+# 3. Margenes. 08 sin margen: el borde de la piel queda justo en el borde de la prenda (puede verse un hilo de hueco: es lo esperado
+#    y dice cuanto margen hace falta). 09 con margen grande: igual a 01.
+08_margen_cero | | x766=1, y766=0, z766=0, x767=0, y767=0
+09_margen_grande | | x766=1, y766=10, z766=10, x767=12, y767=8
+
+# 4. Sombras: de costado con el sol de lado, recorte apagado y prendido. La sombra del jugador en el pasto y sobre si mismo tiene que
+#    ser la misma. ERROR: sombra de un brazo o una pierna que falta, o luz que entra por la boca de la manga.
+10_sombra_entero | baja 90 5 | x766=0
+11_sombra_recorte | baja 90 5 | x766=1
+
+# 5. Hombros con manga larga (z767: 0 = no se dibujan, 1 = si) y abdomen (w767: cm sobre el ruedo de la remera; 30 = entero).
+12_hombros_manga_larga_si | | x766=1, z767=1
+13_abdomen_5cm | | x766=1, w767=5

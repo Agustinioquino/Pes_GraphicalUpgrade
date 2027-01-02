@@ -1,0 +1,66 @@
+# (02/01/2027 vcc50i) PRUEBA DEBUG DE LAS PIERNAS. Pedido de Agustin (31/12: "necesitamos una vista de debug de los musculos de la pierna y
+# todas sus funciones"; 02/01 09:05: "nos faltan las pruebas debug de las piernas para ver si todo funciona bien").
+# Una foto por funcion de la pierna nueva: datos por jugador, los 16 musculos, empuje, rebote, carne blanda, zona bajo el short, luz del
+# musculo, tendones, venas y el corte por tamano en pantalla (fila 916). Sobre cada renglon dice QUE TIENE QUE VERSE y que seria un error.
+# Como correrla: repeticion en pausa, jugador de pantalon corto elegido, menu del mod cerrado:
+#   python control.py fotos piernas_debug_20270102.txt <carpeta> [--jugador <nombre o id>]
+# Usa la camara Baja REAL de la repeticion a 3 m (frente, atras y costado). Todo vuelve solo a su valor al terminar; no guarda nada.
+# Con un jugador de calentadores o de media larga vale igual: las vistas pintan tambien la prenda que usa los mismos datos.
+cuadros | 40
+siempre | baja 0 3 |
+
+# 1. Referencia: la imagen de siempre, de frente y de atras, y la original del juego (sin el mod).
+01_normal_frente | baja 0 3 |
+02_normal_atras | baja 180 3 |
+03_original_del_juego | baja 0 3 | bypass=1
+
+# 2. Datos de ESTE jugador. Verde = tiene los 16 musculos. ERROR: rojo (usa el shader viejo) o negro (no llegan los datos a la pierna).
+04_datos_del_jugador | baja 0 3 | w884=7
+
+# 3. Mapa de los 16 musculos: un color por musculo. Las dos piernas tienen que verse en espejo y sin manchas sueltas.
+#    De frente: vastos, recto anterior, sartorio, tibial anterior, peroneos. De atras: biceps femoral, semitendinoso, gemelos, soleo.
+#    ERROR: una pierna distinta de la otra, un musculo corrido de lugar, zonas negras grandes fuera de la rodilla y el tobillo.
+05_mapa_16_frente | baja 0 3 | w884=2
+06_mapa_16_atras | baja 180 3 | w884=2
+
+# 4. Empuje total (gris = nada, rojo = sale hasta 12 mm, azul = se mete hasta 6 mm). Tiene que estar gris bajo el short y rojo en el
+#    vientre de los musculos que trabajan en esa pose. ERROR: puntitos rojos y azules mezclados (granitos), o todo gris (sin empuje).
+07_empuje_frente | baja 0 3 | w884=3
+08_empuje_atras | baja 180 3 | w884=3
+#    Lo mismo con cada grupo tensado al doble (fila 759): tiene que haber MAS rojo que en 07 y en los mismos lugares.
+09_empuje_tension_doble | baja 0 3 | w884=3, x759=2, y759=2, z759=2, w759=2
+
+# 5. La forma, sin vista debug. 10 = empuje x3 para verlo: la silueta crece pareja, sin picos ni escalones. 11 = los bultos viejos
+#    (sin los 16 musculos): sirve para comparar con 01. ERROR en 10: puntas, un corte en la rodilla o en el borde de la media.
+10_forma_empuje_x3 | baja 0 3 | w879=2
+11_forma_musculos_viejos | baja 0 3 | w879=0
+
+# 6. Rebote de la carne (0 a 15 mm) y carne blanda (donde puede rebotar). En pausa el rebote tiene que estar casi en cero (azul).
+#    Carne blanda: muslo atras y adentro y pantorrilla; nada en rodilla, canilla y tobillo. ERROR: rebote rojo con el jugador quieto.
+12_rebote_costado | baja 90 3 | w884=4
+13_carne_blanda_atras | baja 180 3 | w884=5
+
+# 7. Zona bajo el short: empieza 1 cm arriba del ruedo (w880 = 0.61 m) y llega entera a los 9 cm. ERROR: que baje del ruedo a la vista.
+#    15 = sin meter el muslo bajo el short (z880 = 0): si en 15 el muslo atraviesa el short y en 01 no, la funcion anda.
+14_bajo_el_short | baja 0 3 | w884=6
+15_short_sin_meter_el_muslo | baja 0 3 | z880=0
+
+# 8. La luz sigue al musculo (fila 765). 16 = cuanto inclina la luz el empuje (azul nada, rojo 14 grados). ERROR: negro = faltan los
+#    datos nuevos (pes_limb_thigh2 con vecinos). 17 apagada y 18 al triple, sin vista: en 18 NO tiene que haber granitos en la pantorrilla.
+16_luz_musculo_vista | baja 0 3 | w884=8
+17_luz_musculo_apagada | baja 0 3 | x765=0
+18_luz_musculo_x3 | baja 0 3 | x765=3
+
+# 9. Tendones y ligamentos en la luz (x880: 0 = apagado, 0.35 = normal). De atras se ven en la corva y el talon de Aquiles.
+19_tendones_apagados | baja 180 3 | x880=0
+20_tendones_fuertes | baja 180 3 | x880=1
+
+# 10. Venas en tension (x758: 0 = 1). 21 casi apagadas, 22 al doble. Solo tienen que aparecer donde el musculo esta tenso.
+21_venas_casi_nada | baja 0 3 | x758=0.01
+22_venas_doble | baja 0 3 | x758=2
+
+# 11. Corte por tamano en pantalla (fila 916, del hilo que instala). De lejos (7.5 m): con 916 prendida el empuje se va (gris) si el
+#     jugador ocupa pocos pixeles; con 916 apagada sigue. La foto normal de lejos (25) no tiene que cambiar a la vista entre una y otra.
+23_lejos_empuje_916_prendida | baja 0 7.5 | w884=3, x916=1
+24_lejos_empuje_916_apagada | baja 0 7.5 | w884=3, x916=0
+25_lejos_normal | baja 0 7.5 |

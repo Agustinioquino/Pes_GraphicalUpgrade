@@ -64,6 +64,7 @@ Texture2D<float4> StereoParams : register(t125);
 #include "pes_skintone.hlsli"
 #include "pes_collar.hlsli"   // (27/10 d) PesCollarSink
 #include "pes_expr.hlsli"     // (31/10) expresiones faciales
+#include "pes_collar_ao.hlsli"   // (02/01 vcc50i) la sombra del collar de Konami (collar_ao) queda sobre la piel teselada (fila 770)
 
 
 void main(
@@ -220,6 +221,7 @@ void main(
   o5.xyz = r4.xyz;
   o6.xyz = r2.xyz;
   o0.xyw = r3.xyw;
+  o0.z = PesCollarAoZ(float4(r3.xy, o0.z, r3.w), pV.xyz, o6.xyz, v0r, g_vsScene.m_projection);   // (02/01 vcc50i) solo la capa collar_ao
   o1.xyz = float3(1,1,1);
   o1.w = g_vsObject.m_useWeightCount.w;
   o7.xy = r3.xy;

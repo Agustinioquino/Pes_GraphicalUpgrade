@@ -1,0 +1,9 @@
+# (02/01 vcc50i) Cuello y mangas de cerca. Repeticion en pausa, primer plano de frente con el cuello y las dos mangas a la vista, menu cerrado, sin mover la camara.
+# sin_redondeo_cara: los pedazos oscuros del cuello tienen que irse (la segunda capa plana y la piel quedan a la misma altura).
+# sin_relieve_cuerpo: la piel que atraviesa la manga tiene que achicarse unos 3 mm. El rombo del hombro cambia solo con sin_sombra_propia.
+cuadros | 20
+como_esta | | x357=1
+sin_redondeo_cara | | x357=0
+sin_relieve_cuerpo | | w376=0
+sin_sombra_propia | | x309=0
+como_esta_otra_vez | | x357=1
