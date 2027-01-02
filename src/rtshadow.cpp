@@ -178,9 +178,33 @@ static bool AmbOn() { return g_cfg.live[kRowAmb][0] > 0.5f && !g_cfg.bypass && !
 static bool On() { return SunOn() || AmbOn(); }
 static int s_sunLogF = -100000;
 static void AmbFail(const char* what, HRESULT hr) { if (s_ambFail.empty()) { s_ambFail = what; Log("rayos: luz de ambiente APAGADA para esta sesion: %s (0x%08x). La sombra del sol sigue", what, (unsigned)hr); } }
+static int s_runF = -100000, s_backF = -100000, s_warm = 0;   // (02/01) ultimo cuadro trazado, cuadro en que volvieron, y cuantos faltan para trazar de nuevo
 static double s_lostT = -1.0; static int s_revive = 0;   // (01/01 tc7k1c) cuando se cayo el dispositivo D3D12 (< 0 = no se cayo) y cuantas veces se volvio a armar
+// (02/01 tc7k1c) CAJA NEGRA. Tres caidas del D3D12 el 02/01 (nvlddmkm 13, "MMU Fault" en un shader), las tres a menos de 1 s de volver de la vista original,
+// con la memoria de la placa al 94 %. Si vuelve a pasar, el propio D3D12 dice que orden se estaba haciendo y que memoria se quiso leer
+static void DredOn() {
+    typedef HRESULT (WINAPI *Pfn)(REFIID, void**); Pfn f = s_d12dll ? (Pfn)GetProcAddress(s_d12dll, "D3D12GetDebugInterface") : nullptr;
+    ID3D12DeviceRemovedExtendedDataSettings* q = nullptr; if (!f || FAILED(f(__uuidof(ID3D12DeviceRemovedExtendedDataSettings), (void**)&q)) || !q) return;
+    q->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON); q->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON); q->Release();
+}
+static void DredLog() {
+    ID3D12DeviceRemovedExtendedData* q = nullptr; if (!s_d12 || FAILED(s_d12->QueryInterface(__uuidof(ID3D12DeviceRemovedExtendedData), (void**)&q)) || !q) return;
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT b{}; D3D12_DRED_PAGE_FAULT_OUTPUT f{};
+    if (SUCCEEDED(q->GetAutoBreadcrumbsOutput(&b))) { int n = 0;
+        for (const D3D12_AUTO_BREADCRUMB_NODE* k = b.pHeadAutoBreadcrumbNode; k && n < 8; k = k->pNext) { const UINT done = k->pLastBreadcrumbValue ? *k->pLastBreadcrumbValue : 0u; if (!k->BreadcrumbCount || done >= k->BreadcrumbCount) continue;   // 6 = Dispatch, 8 = copia de la geometria, 15 = barrera, 31 = armar la malla
+            std::string t; for (UINT i = 0; i < k->BreadcrumbCount && i < 64; i++) { char x[16]; snprintf(x, sizeof x, i == done ? " [%d]" : " %d", (int)k->pCommandHistory[i]); t += x; }
+            Log("rayos: caja negra: lista sin terminar \"%ls\", hechas %u de %u ordenes:%s", k->pCommandListDebugNameW ? k->pCommandListDebugNameW : L"?", done, k->BreadcrumbCount, t.c_str()); n++; }
+        if (!n) Log("rayos: caja negra: todas las listas figuran terminadas"); }
+    if (SUCCEEDED(q->GetPageFaultAllocationOutput(&f))) { std::string t; int n = 0;
+        for (const D3D12_DRED_ALLOCATION_NODE* k = f.pHeadExistingAllocationNode; k && n < 12; k = k->pNext, n++) { char x[96]; snprintf(x, sizeof x, " %ls(%d)", k->ObjectNameW ? k->ObjectNameW : L"?", (int)k->AllocationType); t += x; }
+        t += " | soltadas hace poco:"; n = 0;
+        for (const D3D12_DRED_ALLOCATION_NODE* k = f.pHeadRecentFreedAllocationNode; k && n < 12; k = k->pNext, n++) { char x[96]; snprintf(x, sizeof x, " %ls(%d)", k->ObjectNameW ? k->ObjectNameW : L"?", (int)k->AllocationType); t += x; }
+        Log("rayos: caja negra: direccion que fallo 0x%llx; ahi estaba:%s", (unsigned long long)f.PageFaultVA, t.c_str()); }
+    Log("rayos: caja negra: %d cuadros desde que volvieron los rayos, %u triangulos", PresentNo() - s_backF, s_lastTris);
+    q->Release();
+}
 static void Fail(const char* what, HRESULT hr) {
-    if (s_lostT < 0.0 && s_d12 && s_d12->GetDeviceRemovedReason() != S_OK) s_lostT = Now();
+    if (s_lostT < 0.0 && s_d12 && s_d12->GetDeviceRemovedReason() != S_OK) { s_lostT = Now(); DredLog(); }
     if (!s_failed.exchange(true)) { s_failTxt = what; Log("rayos: APAGADO para esta sesion: %s (0x%08x)", what, (unsigned)hr); }
     s_ready = false;
 }
@@ -246,6 +270,7 @@ static bool InitD3D12() {
     PfnCreate pCreate = s_d12dll ? (PfnCreate)GetProcAddress(s_d12dll, "D3D12CreateDevice") : nullptr;
     PfnSerialize pSerialize = s_d12dll ? (PfnSerialize)GetProcAddress(s_d12dll, "D3D12SerializeRootSignature") : nullptr;
     if (!pCreate || !pSerialize) { ad->Release(); Fail("no hay d3d12.dll", E_FAIL); return false; }
+    DredOn();   // antes de crear el dispositivo
     hr = pCreate(ad, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device5), (void**)&s_d12);
     ad->Release();
     if (FAILED(hr) || !s_d12) { Fail("D3D12CreateDevice", hr); return false; }
@@ -275,10 +300,11 @@ static bool InitD3D12() {
     D3D12_DESCRIPTOR_RANGE rg[2] = {};
     rg[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; rg[0].NumDescriptors = 6; rg[0].BaseShaderRegister = 2; rg[0].OffsetInDescriptorsFromTableStart = 0;
     rg[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; rg[1].NumDescriptors = 6; rg[1].BaseShaderRegister = 0; rg[1].OffsetInDescriptorsFromTableStart = 6;
+    D3D12_DESCRIPTOR_RANGE rgG{}; rgG.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; rgG.NumDescriptors = 1; rgG.BaseShaderRegister = 1;   // (02/01) la geometria va por tabla (lugar 36): con limites, una lectura de mas da 0 y no una falla de la placa
     D3D12_ROOT_PARAMETER rp[5] = {};
     rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; rp[0].Constants.ShaderRegister = 0; rp[0].Constants.Num32BitValues = sizeof(RtConst) / 4;
     rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; rp[1].Descriptor.ShaderRegister = 0;
-    rp[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; rp[2].Descriptor.ShaderRegister = 1;
+    rp[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; rp[2].DescriptorTable.NumDescriptorRanges = 1; rp[2].DescriptorTable.pDescriptorRanges = &rgG;
     rp[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; rp[3].DescriptorTable.NumDescriptorRanges = 2; rp[3].DescriptorTable.pDescriptorRanges = rg;
     rp[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; rp[4].Descriptor.ShaderRegister = 6;
     for (auto& p : rp) p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -298,12 +324,14 @@ static bool InitD3D12() {
     if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoAF))) AmbFail("filtro de la luz de ambiente", hr);
     pd.CS.pShaderBytecode = g_rtAmbFilter2CS; pd.CS.BytecodeLength = sizeof(g_rtAmbFilter2CS);
     if (FAILED(hr = s_d12->CreateComputePipelineState(&pd, __uuidof(ID3D12PipelineState), (void**)&s_psoAF2))) AmbFail("segundo filtro de la luz de ambiente", hr);
-    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 36; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 37; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(hr = s_d12->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&s_heap))) { Fail("CreateDescriptorHeap", hr); return false; }
     s_descInc = s_d12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     // geometria compartida
     s_geo12 = MakeBuffer((UINT64)kGeoW * kGeoRows * 16, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_FLAG_NONE);
     if (!s_geo12) { Fail("buffer de geometria D3D12", E_OUTOFMEMORY); return false; }
+    { D3D12_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = DXGI_FORMAT_R32_TYPELESS; v.ViewDimension = D3D12_SRV_DIMENSION_BUFFER; v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; v.Buffer.NumElements = kGeoW * kGeoRows * 4; v.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+      D3D12_CPU_DESCRIPTOR_HANDLE h = s_heap->GetCPUDescriptorHandleForHeapStart(); h.ptr += (SIZE_T)36 * s_descInc; s_d12->CreateShaderResourceView(s_geo12, &v, h); }
     { D3D12_HEAP_PROPERTIES hp{}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
       D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = kGeoW; rd.Height = kGeoRows; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
       rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN; rd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
@@ -334,6 +362,8 @@ static bool InitD3D12() {
     s_tlasScratch = MakeBuffer(pt.ScratchDataSizeInBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     s_inst = MakeBuffer(sizeof(D3D12_RAYTRACING_INSTANCE_DESC), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE);
     if (!s_blas || !s_blasScratch || !s_tlas || !s_tlasScratch || !s_inst) { Fail("memoria de la escena de rayos", E_OUTOFMEMORY); return false; }
+    s_list->SetName(L"jugadores"); s_geo12->SetName(L"geometria"); s_blas->SetName(L"malla"); s_blasScratch->SetName(L"malla_trabajo"); s_tlas->SetName(L"escena"); s_tlasScratch->SetName(L"escena_trabajo"); s_inst->SetName(L"instancia");
+    s_geoTex12->SetName(L"geometria_compartida");
     { D3D12_RAYTRACING_INSTANCE_DESC id{}; id.Transform[0][0] = id.Transform[1][1] = id.Transform[2][2] = 1.0f; id.InstanceMask = 0xFF;
       id.Flags = D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE | D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE; id.AccelerationStructure = s_blas->GetGPUVirtualAddress();
       void* p = nullptr; D3D12_RANGE nr{ 0, 0 };
@@ -400,6 +430,7 @@ static bool EnsureScreen(UINT w, UINT h) {
     if (s_fence12 && s_fence12->GetCompletedValue() < s_fv) {
         HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (ev) { s_fence12->SetEventOnCompletion(s_fv, ev); WaitForSingleObject(ev, 500); CloseHandle(ev); }
+        if (s_fence12->GetCompletedValue() < s_fv) return false;   // (02/01) la placa todavia los usa: no se sueltan, se prueba en el cuadro que viene
     }
     SafeRel(s_depthRTV); SafeRel(s_depth11); SafeRel(s_depth12); SafeRel(s_maskSRV); SafeRel(s_maskUAV); SafeRel(s_mask11); SafeRel(s_mask12); SafeRel(s_raw12);
     SafeRel(s_ambRaw12); SafeRel(s_ambTmp12); for (int i = 0; i < 2; i++) { SafeRel(s_ambH12[i]); SafeRel(s_ambZ12[i]); } s_ambLast = -100; SafeRel(s_ambSRV); SafeRel(s_ambUAV); SafeRel(s_amb11); SafeRel(s_amb12); SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12);
@@ -452,6 +483,8 @@ static bool EnsureScreen(UINT w, UINT h) {
             else { SafeRel(s_albRTV); SafeRel(s_alb11); SafeRel(s_alb12); Log("rayos: sin copia del albedo: la luz que rebota lleva un color neutro"); }
         }
     }
+    { auto nm = [](ID3D12Resource* x, const wchar_t* n) { if (x) x->SetName(n); }; nm(s_depth12, L"profundidad"); nm(s_mask12, L"mascara"); nm(s_raw12, L"rayo_crudo"); nm(s_ambRaw12, L"ambiente_crudo"); nm(s_ambTmp12, L"ambiente_paso"); nm(s_ambCam12, L"camaras"); nm(s_amb12, L"ambiente"); nm(s_alb12, L"albedo");
+      for (int i = 0; i < 2; i++) { nm(s_ambH12[i], L"ambiente_antes"); nm(s_ambZ12[i], L"ambiente_antes_z"); } }
     s_w = w; s_h = h;
     Log("rayos: pantalla %ux%u (profundidad R32F + mascara RG8 compartidas + rayo crudo RGBA16F, %u MB; luz de ambiente %ux%u, %u MB)", w, h, (unsigned)(((UINT64)w * h * 14) >> 20), s_w2, s_h2, (unsigned)(((UINT64)s_w2 * s_h2 * 52) >> 20));
     return true;
@@ -459,9 +492,25 @@ static bool EnsureScreen(UINT w, UINT h) {
 
 // D3D11 (contexto inmediato): avisar al D3D12, trazar, y que el D3D11 espere el resultado
 static bool s_ambTimed[kAllocs] = {};
+// (02/01) los rayos estuvieron parados (vista original, menu, nadie cerca) y con la placa llena Windows pudo sacar su memoria. Antes de volver a usarla se pide
+// que este TODA de nuevo en la placa (MakeResident espera a que este); el Evict de despues solo devuelve la cuenta a como estaba. false = no hay lugar
+static bool BackResident() {
+    ID3D12Pageable* a[24]; UINT n = 0; auto add = [&](ID3D12Pageable* p) { if (p && n < 24) a[n++] = p; };
+    add(s_geo12); add(s_geoTex12); add(s_blas); add(s_blasScratch); add(s_tlas); add(s_tlasScratch); add(s_inst); add(s_qread); add(s_heap); add(s_depth12); add(s_mask12); add(s_raw12);
+    add(s_ambRaw12); add(s_ambTmp12); add(s_ambCam12); add(s_amb12); add(s_alb12); for (int i = 0; i < 2; i++) { add(s_ambH12[i]); add(s_ambZ12[i]); }
+    if (FAILED(s_d12->MakeResident(n, a))) return false;
+    s_d12->Evict(n, a); return true;
+}
 static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     UINT tris = (std::min)(verts, kMaxVerts) / 3;
     if (!tris || !s_w) return false;
+    const int gap = PresentNo() - s_runF; static int s_noRoomF = -100000;
+    if (gap > 10) {
+        if (PresentNo() - s_noRoomF < 60) return false;
+        if (!BackResident()) { if (s_d12->GetDeviceRemovedReason() != S_OK) { Fail("el dispositivo D3D12 se cayo", s_d12->GetDeviceRemovedReason()); return false; }
+            static bool said = false; if (!said) { said = true; Log("rayos: no hay lugar en la placa para volver a trazar, se prueba cada 60 cuadros"); } s_noRoomF = PresentNo(); return false; }
+        s_backF = PresentNo(); s_warm = 4; if (gap < 100000) Log("rayos: vuelven despues de %d cuadros parados", gap); }
+    const bool warm = s_warm > 0; if (warm) { s_warm--; sun = amb = false; }   // los primeros cuadros solo arman la escena: nada se traza contra una escena a medio volver
     // lista libre (la del cuadro de hace tres)
     const int ix = s_allocIx; s_allocIx = (ix + 1) % (int)kAllocs;
     if (s_fence12->GetCompletedValue() < s_allocFv[ix]) {
@@ -527,7 +576,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
         k.ambF[1] = cont ? (std::clamp)(1.0f - expf(-dt / 0.1f), 0.1f, 1.0f) : 1.0f; s_ambPar ^= 1; k.ambF[2] = (float)s_ambPar; s_ambT = t; s_ambLast = PresentNo(); s_ambVp = vp; }
     L->SetComputeRoot32BitConstants(0, sizeof(RtConst) / 4, &k, 0);
     L->SetComputeRootShaderResourceView(1, s_tlas->GetGPUVirtualAddress());
-    L->SetComputeRootShaderResourceView(2, s_geo12->GetGPUVirtualAddress());
+    { D3D12_GPU_DESCRIPTOR_HANDLE hg = s_heap->GetGPUDescriptorHandleForHeapStart(); hg.ptr += (UINT64)36 * s_descInc; L->SetComputeRootDescriptorTable(2, hg); }
     L->SetComputeRootDescriptorTable(3, s_heap->GetGPUDescriptorHandleForHeapStart());
     if (amb) L->SetComputeRootUnorderedAccessView(4, s_ambCam12->GetGPUVirtualAddress());
     auto trans = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) { D3D12_RESOURCE_BARRIER t{}; t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; t.Transition.pResource = r; t.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; t.Transition.StateBefore = from; t.Transition.StateAfter = to; L->ResourceBarrier(1, &t); };
@@ -572,6 +621,7 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     c4->Release();
     s_allocFv[ix] = vOut;
     if (s_d12->GetDeviceRemovedReason() != S_OK) { Fail("el dispositivo D3D12 se cayo", s_d12->GetDeviceRemovedReason()); return false; }
+    s_runF = PresentNo(); if (warm) return false;
     s_runs++; if (amb) s_ambRuns++;
     return true;
 }
@@ -1033,7 +1083,7 @@ static void DropAll() {
     SafeRel(s_pso); SafeRel(s_psoF); SafeRel(s_psoA); SafeRel(s_psoAF); SafeRel(s_psoAF2); SafeRel(s_rootSig); SafeRel(s_heap);
     SafeRel(s_list); for (auto*& p : s_alloc) SafeRel(p); SafeRel(s_fence11); SafeRel(s_fence12); SafeRel(s_q); SafeRel(s_d12);
     for (auto& v : s_allocFv) v = 0; for (bool& v : s_ambTimed) v = false; s_allocIx = 0; s_fv = 0; s_w = s_h = s_w2 = s_h2 = 0; s_ambLast = -100;
-    s_blasUpd = false; s_blasTris = 0; s_blasSel = -1; s_blasAge = 0; s_maskWhite = s_ambZero = false; s_ambFail.clear();
+    s_runF = -100000; s_warm = 0; s_blasUpd = false; s_blasTris = 0; s_blasSel = -1; s_blasAge = 0; s_maskWhite = s_ambZero = false; s_ambFail.clear();
     for (auto& q : s_pr) { q.frame = -1; q.p.clear(); } s_prIx = 0; s_sel = false; s_bound = 0; s_dirty = true;
 }
 static void Revive() {

@@ -44,6 +44,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float d = any(p < lo) || any(p > hi) ? 0.0 : g_depth[p];
   if (IsSky(d)) { g_out[id.xy] = 0.0; return; }
   const float3 P = WorldAt(p, d), toEye = gs_eye - P; const float dist = length(toEye);
+  if (!RtOk(P) || !RtOk(gs_eye) || !RtOk(gs_sun.xyz)) { g_out[id.xy] = 0.0; return; }
   const float fade = g_k * (1.0 - smoothstep(0.9 * g_maxView, 1.05 * g_maxView, dist));
   if (fade <= 0.003) { g_out[id.xy] = 0.0; return; }
   const float3 V = -toEye / max(dist, 1e-6), L = gs_sun.xyz;
@@ -57,6 +58,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
   const float bias = max(0.006, 0.0015 * min(dist, 40.0));   // (24/12) tope: con teleobjetivo salia de 13 cm
   if (ground) { N = float3(0, 1, 0); O.y = max(O.y, 0.0) + 0.005; tmin = 0.0; }        // el pasto: plano, desde el piso
   else if (!on) { N = NormalAt(p, P, toEye, lo, hi); O = P + N * bias; tmin = 0.0; }   // lo que no esta en la escena (pelota, arco, un jugador lejano)
+  if (!RtOk(O) || !RtOk(N)) { g_out[id.xy] = 0.0; return; }
   const float s = N.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (s + N.z), b = N.x * N.y * a;
   const float3 T = float3(1.0 + s * N.x * N.x * a, s * b, -s * N.x), B = float3(b, s + N.y * N.y * a, -N.y);
   const uint n = clamp(g_amb.z, 1u, 8u); const uint j = kBayer[(id.y & 3) * 4 + (id.x & 3)];
@@ -85,7 +87,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
     occ += w;
     const float3 hn = TriNormal(q.CommittedPrimitiveIndex(), -r.Direction); const float nl = dot(hn, L);
     if (L.y < 0.03) continue;
-    const float3 H = O + r.Direction * t;
+    const float3 H = O + r.Direction * t; if (!RtOk(hn)) continue;
     const float Ea = lerp(0.6 * kTurf * L.y, kSky2, 0.5 + 0.5 * hn.y); float E = 0.0;
     if (nl > 0.02) {
     RayDesc rs; rs.Origin = H + hn * 0.004; rs.Direction = L; rs.TMin = 0.004; rs.TMax = g_maxDist;

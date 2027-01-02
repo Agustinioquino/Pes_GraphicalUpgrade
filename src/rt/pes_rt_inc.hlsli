@@ -47,6 +47,8 @@ float3 WorldAt(int2 p, float d) {
   float4 h = float4(dot(gs_inv[0], c), dot(gs_inv[1], c), dot(gs_inv[2], c), dot(gs_inv[3], c));
   return h.xyz / h.w;
 }
+// (02/01 tc7k1c) un rayo con NaN o infinito no esta definido en DXR (puede colgar la placa): se mira antes de trazar. Por bits, el compilador no lo saca
+bool RtOk(float3 a) { return all((asuint(a) & 0x7f800000u) != 0x7f800000u); }
 bool IsSky(float d) { return d <= 0.0 || d >= 1.0; }
 
 // camara y sol del cuadro: una vez por grupo (el hilo 0), despues GroupMemoryBarrierWithGroupSync

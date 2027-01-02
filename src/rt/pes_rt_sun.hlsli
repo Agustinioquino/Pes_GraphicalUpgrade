@@ -37,6 +37,7 @@ float RtBlock(RtSur s, float3 D, out float t) {
   // lo que no esta en la malla (pelo, pelota, un borde): el rayo arranca a 2 cm de altura; mas abajo que eso manda el mapa del juego
   ray.TMin = back ? 0.35 : on ? 0.002 : ground ? 0.0 : 0.02 / max(NL, 0.1);
   float w = 0.0; bool hit = false; t = 0.0;
+  if (!RtOk(ray.Origin) || !RtOk(D)) { t = -1.0; return 0.0; }
   {
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
     q.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFF, ray); q.Proceed();
