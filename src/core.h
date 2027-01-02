@@ -356,7 +356,8 @@ bool SavePresetForMatch(const std::string& name, const std::string& author, bool
 bool DeletePresetFile(const std::string& file);
 // (01/01 tc7k1c) calidad.cpp: capas ini -> estadio -> calidad -> cambios del usuario encima, y deteccion de la PC. "Unlocked" = con g_cfgMutex tomado
 void CapasPonerUnlocked(); void CapasTrasLeer(); bool PresetCubre(int idx, int comp); void CalidadAlGuardarUnlocked(); void CalidadTick();
-bool CalidadElegir(const std::string& modo, bool guardar); void CalidadFinPrueba(); std::string CalidadJson(); void CalidadDraw();
+bool CalidadElegir(const std::string& modo, bool guardar); void CalidadInicioPrueba(); void CalidadFinPrueba(); std::string CalidadJson(); bool CalidadDraw(); void CapasLeyendo(bool si); float CalidadValorGuardado(int idx, int comp);
+float* TeclaGuarda(int idx, int comp);   // config.cpp: lo que una tecla de prender / apagar activa va a devolver en esa fila (nullptr = ninguna la tiene)
 std::wstring PresetRuta(const std::string& file);
 
 // ---------------------------------------------------------------- d3d

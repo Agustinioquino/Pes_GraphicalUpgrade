@@ -516,12 +516,12 @@ static bool GroupActive(const MenuGroup& g) { return g.tIdx < 0 || g_cfg.live[g.
 static int SlSpan(const MenuSlider& sl) { return (sl.ext.empty() && sl.fmt == "color" && sl.comp <= 1) ? 3 : 1; }
 static bool SlChanged(const MenuSlider& sl) {
     if (!sl.ext.empty()) return false;
-    for (int k = 0; k < SlSpan(sl); k++) if (fabsf(g_cfg.live[sl.idx][sl.comp + k] - g_cfg.base[sl.idx][sl.comp + k]) > 1e-4f) return true;
+    for (int k = 0; k < SlSpan(sl); k++) if (fabsf(g_cfg.live[sl.idx][sl.comp + k] - CalidadValorGuardado(sl.idx, sl.comp + k)) > 1e-4f) return true;
     return false;
 }
-static void SlRevert(const MenuSlider& sl) { if (sl.ext.empty()) for (int k = 0; k < SlSpan(sl); k++) g_cfg.live[sl.idx][sl.comp + k] = g_cfg.base[sl.idx][sl.comp + k]; }
+static void SlRevert(const MenuSlider& sl) { if (sl.ext.empty()) for (int k = 0; k < SlSpan(sl); k++) g_cfg.live[sl.idx][sl.comp + k] = CalidadValorGuardado(sl.idx, sl.comp + k); }
 static bool GroupChanged(const MenuGroup& g) {
-    if (g.tIdx >= 0 && fabsf(g_cfg.live[g.tIdx][g.tComp] - g_cfg.base[g.tIdx][g.tComp]) > 1e-4f) return true;
+    if (g.tIdx >= 0 && fabsf(g_cfg.live[g.tIdx][g.tComp] - CalidadValorGuardado(g.tIdx, g.tComp)) > 1e-4f) return true;
     for (auto& sl : g.sliders) if (SlChanged(sl)) return true;
     return false;
 }
@@ -648,7 +648,7 @@ static void UndoClear() { s_undo.clear(); s_redo.clear(); s_gesture.clear(); s_g
 // "Descartar cambios": todos los interruptores y sliders del menu vuelven a lo guardado en PES21FX.ini (se puede deshacer)
 static void RevertAll() {
     for (auto& g : g_cfg.groups) {
-        if (g.tIdx >= 0) g_cfg.live[g.tIdx][g.tComp] = g_cfg.base[g.tIdx][g.tComp];
+        if (g.tIdx >= 0) g_cfg.live[g.tIdx][g.tComp] = CalidadValorGuardado(g.tIdx, g.tComp);
         for (auto& sl : g.sliders) SlRevert(sl);
     }
 }
@@ -1163,7 +1163,7 @@ static void DrawGroup(MenuGroup& g, int gid) {
       ImGui::SameLine();
       if (!changed) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
       ImGui::BeginDisabled(!changed);
-      if (ImGui::SmallButton(s_iconsOk ? (Ico(kIcoRevert) + "##rst").c_str() : "<<")) { for (auto& sl : g.sliders) SlRevert(sl); if (hasT) g_cfg.live[g.tIdx][g.tComp] = g_cfg.base[g.tIdx][g.tComp]; }
+      if (ImGui::SmallButton(s_iconsOk ? (Ico(kIcoRevert) + "##rst").c_str() : "<<")) { for (auto& sl : g.sliders) SlRevert(sl); if (hasT) g_cfg.live[g.tIdx][g.tComp] = CalidadValorGuardado(g.tIdx, g.tComp); }
       ImGui::EndDisabled();
       if (!changed) ImGui::PopStyleColor();
       ImGui::PopStyleColor();
@@ -1259,7 +1259,7 @@ static void DrawGroup(MenuGroup& g, int gid) {
             if (isExt && !g_cfg.clothVals.count(sl.ext)) g_cfg.clothVals[sl.ext] = sl.def;
             float& val = isExt ? g_cfg.clothVals[sl.ext] : g_cfg.live[sl.idx][sl.comp];
             float before = val;
-            const float savedV = isExt ? (g_cfg.clothLoaded.count(sl.ext) ? g_cfg.clothLoaded[sl.ext] : sl.def) : g_cfg.base[sl.idx][sl.comp];
+            const float savedV = isExt ? (g_cfg.clothLoaded.count(sl.ext) ? g_cfg.clothLoaded[sl.ext] : sl.def) : CalidadValorGuardado(sl.idx, sl.comp);
             const bool slChanged = isExt ? fabsf(savedV - val) > 1e-4f : SlChanged(sl);
             const std::string help = sl.help.empty() ? std::string() : Utf8(LS(sl.help, sl.helpEn));
             auto helpTip = [&]() {
@@ -1518,7 +1518,7 @@ static void DrawPresetsTab() {
     // se llama con g_cfgMutex tomado por DrawMenu; las operaciones de archivo que toman el mutex se difieren
     static int pending = 0; static std::string pendingFile;   // 1 aplicar, 2 borrar, 3 quitar, 4 guardar
     const MatchInfo& m = g_cfg.match;
-    CalidadDraw();   // (01/01) calidad.cpp: Automatica / Baja / Media / Alta / Maxima / tus valores
+    if (CalidadDraw()) UndoSnapshot();   // (01/01) calidad.cpp: Automatica / Baja / Media / Alta / Maxima / tus valores
     if (s_fontBold) ImGui::PushFont(s_fontBold);
     ImGui::TextUnformatted(TRS("Presets por estadio"));
     if (s_fontBold) ImGui::PopFont();

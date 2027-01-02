@@ -818,6 +818,12 @@ static void ApplyAssign(KeyBind& k, bool on, int cycle) {
     if (!on) k.saved.clear();
 }
 
+float* TeclaGuarda(int idx, int comp) {   // (01/01) con g_cfgMutex: los presets cambian ese valor y no lo que la tecla puso
+    for (auto& k : g_cfg.keys) if (!k.saved.empty() && k.type != KeyBind::Cycle && (k.active || k.type == KeyBind::Hold))
+        for (size_t i = 0; i < k.assigns.size() && i < k.saved.size(); i++) if (k.assigns[i].idx == idx && k.assigns[i].comp == comp) return &k.saved[i];
+    return nullptr;
+}
+
 static double s_matchStart = -1e9, s_lastTurf = -1e9;
 
 // desde el menu (con g_cfgMutex ya tomado): 0 = alternar, 1 = siguiente valor del ciclo
@@ -1573,7 +1579,7 @@ void UpdateClothFit(double t) {
     Log("ropa: ajuste al fisico %s (delgado +%.0f mm, ancho -%.0f mm, rango %.2f); mejoras de tela %s", v[0] > 0.5f ? "on" : "off", v[1], v[2], v[3], v[4] > 0.5f ? "activas" : "APAGADAS (version base)");
 }
 
-bool LoadConfig() { bool r = LoadConfigLocked(); if (r) CapasTrasLeer(); LoadHairConfig(); InspectReload(); return r; }
+bool LoadConfig() { CapasLeyendo(true); bool r = LoadConfigLocked(); if (r) CapasTrasLeer(); else CapasLeyendo(false); LoadHairConfig(); InspectReload(); return r; }
 
 // ---------------------------------------------------------------- PES21FX_hair.ini (pelo en hebras)
 // [tipos]  nombre = largo_cm, rizo, rigidez, peso, grosor_mm, densidad, brillo, flequillo [, raizR,G,B, puntaR,G,B]

@@ -434,7 +434,7 @@ static void Handle(SOCKET s) {
     }
     if (post) {
         if (path == "/api/prueba") {
-            if (QueryArg(query, "on") == "1") { std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) { s_testOld.clear(); s_test = true; Log("control remoto: empieza una prueba (el ini no se guarda hasta que termine)"); } }
+            if (QueryArg(query, "on") == "1") { std::lock_guard<std::mutex> lk(g_cfgMutex); if (!s_test.load()) { s_testOld.clear(); CalidadInicioPrueba(); s_test = true; Log("control remoto: empieza una prueba (el ini no se guarda hasta que termine)"); } }
             else TestEnd("pedido");
             Send(s, 200, J, s_test.load() ? "{\"prueba\":1}" : "{\"prueba\":0}", origin); return;
         }

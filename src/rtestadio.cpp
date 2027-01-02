@@ -305,7 +305,8 @@ static float Ang(const float* a, const float* b) { return acosf((std::clamp)(a[0
 
 // (01/01 tc7k1c) el D3D12 se cayo: suelta todo lo suyo para que rtshadow.cpp arme otro dispositivo. false = hay una lectura en curso, probar despues
 bool EstadioReset12() {
-    const int st = s_state.load(); if (st == kRec || st == kCopy || st == kWork) return false;
+    const int st = s_state.load(); if ((st == kRec && g_cfg.live[kRow][0] > 0.5f) || st == kCopy || st == kWork) return false;
+    if (s_pub) { s_pub = false; return false; }   // otro hilo puede estar poniendo las tablas: primero dejan de darse y se sueltan en la vuelta que viene (5 s)
     FreeScene(); for (int j = 0; j < 2; j++) for (int k = 0; k < 2; k++) { Rel(s_srv[j][k]); Rel(s_t12[j][k]); Rel(s_t11[j][k]); s_bar[j][k] = false; }
     Rel(s_l); Rel(s_al); Rel(s_qh); Rel(s_qr); Rel(s_hp); Rel(s_psS); Rel(s_psL); Rel(s_rs); Rel(s_fe); Rel(s_q); s_d = nullptr;   // el dispositivo es de rtshadow.cpp
     s_fv = 0; s_step = 0; s_batch = 0; s_lastBatch = 0; s_front = 0; s_msLast = 0; s_msTot = 0; s_init = false; s_pub = false; s_wSol = s_wLuz = 0;

@@ -466,8 +466,13 @@ static bool RunTrace(UINT verts, const D3D11_VIEWPORT& vp, bool sun, bool amb) {
     const int ix = s_allocIx; s_allocIx = (ix + 1) % (int)kAllocs;
     if (s_fence12->GetCompletedValue() < s_allocFv[ix]) {
         HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (ev) { s_fence12->SetEventOnCompletion(s_allocFv[ix], ev); DWORD wr = WaitForSingleObject(ev, 200); CloseHandle(ev);
-            if (wr != WAIT_OBJECT_0) { Fail("el trazado anterior no termino en 200 ms", E_FAIL); return false; } }
+        if (ev) { s_fence12->SetEventOnCompletion(s_allocFv[ix], ev); static double s_tarde = -1.0;
+            DWORD wr = WaitForSingleObject(ev, s_tarde >= 0.0 ? 0 : 200); CloseHandle(ev);
+            if (wr != WAIT_OBJECT_0) {   // (01/01) placa muy cargada: este cuadro va sin rayos y se reintenta con la misma lista (antes quedaban apagados hasta reabrir el juego)
+                s_allocIx = ix; const double t = Now(); if (s_tarde < 0.0) { s_tarde = t; Log("rayos: la placa va atrasada mas de 200 ms, estos cuadros van sin rayos"); }
+                if (s_d12->GetDeviceRemovedReason() != S_OK) Fail("el dispositivo D3D12 se cayo", s_d12->GetDeviceRemovedReason()); else if (t - s_tarde > 5.0) Fail("el trazado anterior no termino en 5 s", E_FAIL);
+                return false; }
+            s_tarde = -1.0; }
     }
     // tiempo de GPU de la vez anterior con esta lista
     if (s_qread && s_qheap && s_allocFv[ix]) { UINT64* t = nullptr; D3D12_RANGE r{ ix * 3 * sizeof(UINT64), (ix * 3 + 3) * sizeof(UINT64) };
