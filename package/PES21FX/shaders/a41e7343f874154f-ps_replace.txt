@@ -319,6 +319,7 @@ void main(
   const float4 pesCu = IniParams.Load(int2(911,0));
   const float pesCuB = PesCuBanda(v2.xy);
   const float pesCuK = PesCuTrama(pesCu, pesCuB);
+  { const float ce = PesCuEscala(pesCu, IniParams.Load(int2(771,0)), pesCuB); kuv *= ce; kdx *= ce; kdy *= ce; }   // (02/01/2027 vcc50i) misma trama que la remera tambien en tamano (fila 771)
   if (KN.w > 0.5 && pesFine) {
     float4 kn = pesKnit.SampleGrad(g_sampler_pattern_array_s, float3(kuv, kType), kdx, kdy);
     kn.xy = lerp(0.5, kn.xy, kReliefT[kI]);

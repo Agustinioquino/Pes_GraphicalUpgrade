@@ -1,0 +1,13 @@
+# (02/01 vcc50i) Sombra del collar (fila 770) y trama de la tira (771 / y911). Repeticion en pausa, primer plano del cuello y el collar, menu cerrado, sin mover la camara.
+# sombra_antes contra sombra_nueva: tienen que irse los pedazos en triangulo y quedar una sombra pareja junto al collar.
+# sombra_vista_prueba: la capa entera por delante (muestra hasta donde llega; es normal que pise el borde del collar).
+# trama_lisa / trama_grande / trama_igual: como hoy, la trama sin corregir el tamano, y la corregida.
+cuadros | 20
+sombra_antes | | x770=0
+sombra_nueva | | x770=1, y770=1.2
+sombra_mas_alta | | x770=1, y770=2.5
+sombra_vista_prueba | | x770=1, z770=1
+trama_lisa | | y911=0
+trama_grande | | y911=1, x771=1
+trama_igual | | y911=1, x771=1.6
+como_queda | | x770=1, y770=1.2, z770=0, y911=1, x771=1.6
