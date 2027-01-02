@@ -73,6 +73,16 @@
 // (se puede pausar ahora MatchInfo+0x2370, Match/MatchIdle activo +0x177c, pausa ya pedida CursorInfo+0x1080). Sin eso, un pedido justo en un gol o en
 // el final frenaria el partido sin abrir el menu. El gancho esta puesto solo mientras hay un pedido.
 //
+// EL DESVIO POR CODIGO (02/01 v5). Agustin: "es como si solo hiciera los pasos que yo hago para ir a un partido normal y no que cargue directamente el partido
+// de manera rapida inyectando codigo". Hasta aca las pantallas se cambiaban por archivos que servia Sider, y desde el menu principal fallaba: el juego ya
+// tenia leido el TopMenu/TopMenu.json de fabrica y volvia al menu. Ahora lo hace el mod, sin archivos. Cada salida de una pantalla (mensaje 0x1030006 "evento",
+// y el 0x1030007) arma una ficha de 0xb0 con el destino que dice el json (FUN_141fb69d0: +0 tipo 1 = evento, +8 "to", +0x28 "go", +0x48 "clear", +0x68 "fadeStart",
+// +0x70 "fadeEnd", +0x90 otra copia de "to") y la suma a la pila del flujo con flow::FlowTransition::AddFlow (0x141fb1760). El gancho de AddFlow cambia las
+// dos copias del destino, y nada mas: el orden, los fundidos y la limpieza de la pila son los del juego, igual que con el json cambiado (que es lo que ya anduvo).
+// NO se usa el salto directo del juego (mensaje 0x1030008, ficha tipo 0): mientras queda en la pila, AddFlow rechaza los eventos ("HasDirectSetData") y la pila
+// solo se vacia cuando termina de abrirse una ventana (0x1030004); estas pantallas son procesos sin ventana y el partido quedaria sin su salida.
+// El gancho queda puesto desde el primer pedido; sin pedido es una lectura por cambio de pantalla. Con un programa viejo que todavia sirve los json da lo mismo.
+//
 // GUARDIAS:
 // - El gancho solo esta PUESTO mientras hay un pedido armado (se saca al aplicar, al vencer o al soltar): jugando sin el Estudio no hay nada.
 // - Si los ajustes YA traen equipos (Agustin entro al amistoso a mano) no se pisa nada: el pedido queda en "fallo".
@@ -289,8 +299,43 @@ static void DevolverUltima() {
     char* de = s_ultimaDe; s_ultimaDe = nullptr; if (!de) return;
     __try { char* G = *(char**)kGuardado; if (G && *(char**)(G + 0x50) == de) memcpy(de + 0x130a4, s_ultima, sizeof s_ultima); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
-static bool IrPor(void* win, const char* evento) {   // sin gestor el original no emite: hace su parte de la ventana y devuelve 1; el evento lo pone esto
-    const bool r = o_fin(win); ((void (*)(void*, unsigned char, const char*))0x140e40430ull)(win, 0, evento); return r;
+// ---- el desvio por codigo (ver arriba). Hilo del juego
+static const uintptr_t kSuma = 0x141fb1760ull, kFlujoDe = 0x143806e10ull;   // flow::FlowTransition::AddFlow; flow::FlowListener (el flujo esta en +0x28)
+static const unsigned char kSumaSig[24] = { 0x40,0x55,0x56,0x57,0x41,0x56,0x41,0x57,0x48,0x83,0xec,0x70,0x48,0xc7,0x44,0x24,0x38,0xfe,0xff,0xff,0xff,0x48,0x89,0x9c };
+typedef void (*PFN_Suma)(char* flujo, char* ficha); static PFN_Suma o_suma = nullptr;
+static std::atomic<bool> s_sumaOn{false}, s_sumaBad{false};
+enum { kIrNada = 0, kIrPrevia, kIrMenu }; static std::atomic<int> s_ir{kIrNada};   // por donde sale MatchMenuEnd cuando no hay partido para cargar
+static bool Nombre(const char* s, char (&b)[64]) {   // un std::string del juego
+    unsigned long long n = 0, c = 0; const char* p = s; b[0] = 0;
+    if (!Leer(s + 0x10, &n, 8) || !Leer(s + 0x18, &c, 8) || n >= sizeof b || c < n || (c > 15 && !Leer(s, &p, 8)) || !p || !Leer(p, b, (size_t)n)) { b[0] = 0; return false; }
+    b[n] = 0; return true;
+}
+static const char* Destino(const char* de) {   // null = el de fabrica
+    const int d = s_dir.load();
+    if (s_armed.load() && s_hkOn.load()) {   // solo con el pedido armado Y el gancho que pone los equipos: nunca se llega sin equipos
+        if (strcmp(de, "TopMenu/TopMenu") == 0) return "Exhibition/ExhibiFlowInit";
+        if (strcmp(de, "Exhibition/ExhibiFlowInit") == 0) return "Exhibition/ExhibiChangeCompeDesignKind";
+    }
+    if (strcmp(de, "Exhibition/ExhibiChangeCompeDesignKind") == 0 && (d == kDirEspera || d == kDirFallo)) return "MatchMenuSub/MatchMenuEnd";   // s_dir lo acaba de poner Aplicar
+    if (strcmp(de, "MatchMenuSub/MatchMenuEnd") == 0) { const int q = s_ir.exchange(kIrNada); return q == kIrPrevia ? "Exhibition/ExhibiMatchMenu" : q == kIrMenu ? "Exhibition/ExhibiFlowEnd" : nullptr; }
+    return nullptr;
+}
+static bool Cambiar(char* ficha, const char* a) {
+    __try { const size_t n = strlen(a); ((void* (*)(void*, const char*, size_t))0x1404023c0ull)(ficha + 8, a, n); ((void* (*)(void*, const char*, size_t))0x1404023c0ull)(ficha + 0x90, a, n); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static void hk_Suma(char* flujo, char* ficha) {
+    if (s_armed.load(std::memory_order_relaxed) || s_dir.load(std::memory_order_relaxed) != kDirNo || s_ir.load(std::memory_order_relaxed) != kIrNada) {
+        char* l = nullptr; int tipo = -1; char de[64], era[64];
+        if (Leer((const void*)kFlujoDe, &l, 8) && l && l + 0x28 == flujo && Leer(ficha, &tipo, 4) && tipo == 1 && Nombre(flujo + 0x38, de) && Nombre(ficha + 8, era) && !EstudioOnline()) {
+            const char* a = Destino(de);
+            if (a && strcmp(a, era) != 0) Log("estudio: desvio por codigo %s: de %s a %s (de fabrica %s)", Cambiar(ficha, a) ? "hecho" : "NO hecho", de, a, era[0] ? era : "nada");
+        }
+    }
+    o_suma(flujo, ficha);
+}
+static bool IrPor(void* win, const char* evento, int ir) {   // sin gestor el original no emite: hace su parte de la ventana y devuelve 1; el evento lo pone esto
+    s_ir = ir; const bool r = o_fin(win); ((void (*)(void*, unsigned char, const char*))0x140e40430ull)(win, 0, evento); return r;
 }
 static bool hk_Fin(void* win) {
     int d = s_dir.load(); void* g = nullptr;
@@ -307,14 +352,14 @@ static bool hk_Fin(void* win) {
         if (e == 0) s_dir = d = kDirListo;
         else {
             DevolverUltima();
-            if (e < 20) { s_dir = kDirPrevia; return IrPor(win, "kickoff_MatchTrainingMatchMenu"); }
+            if (e < 20) { s_dir = kDirPrevia; return IrPor(win, "kickoff_MatchTrainingMatchMenu", kIrPrevia); }
             s_dir = d = kDirFallo; std::lock_guard<std::mutex> lk(s_mx); s_est = kFallo;
             s_motivo = e == 20 ? "los ajustes quedaron sin equipos" : e == 21 || e == 22 ? "ese equipo no tiene uniformes cargados (el juego se cerraria)" : e == 23 ? "el juego no pudo elegir las camisetas" : "modo online o desconocido: no se toca nada";
         }
     }
     // no se puede jugar este partido: se espera a que el programa saque el cambio de flujo (si no, el menu volveria a entrar solo) y se vuelve al menu
     if (d == kDirFallo && s_dirT.load() <= 0.0) s_dirT = Now();
-    if (d == kDirFallo) { if (Now() - s_dirT.load() < 5.0) return false; s_dir = kDirNo; Log("estudio: partido directo cancelado, vuelta al menu principal"); return IrPor(win, "kickoff_LobbyMatchMenu"); }
+    if (d == kDirFallo) { if (Now() - s_dirT.load() < 5.0) return false; s_dir = kDirNo; Log("estudio: partido directo cancelado, vuelta al menu principal"); return IrPor(win, "kickoff_LobbyMatchMenu", kIrMenu); }
     const bool r = o_fin(win);   // false = el descargador de publicidad esta ocupado: se repite en el cuadro que viene
     if (r) {
         DevolverUltima(); int a = -1, b = -1; unsigned short u = 0xffff; char* G = nullptr; char* s50 = nullptr;
@@ -482,14 +527,19 @@ void EstudioEscenaPresent() {
         if (!g_cfg.motorPatch || !EstudioExeOk() || !FirmasBien() || MH_CreateHook((void*)kFin, (void*)&hk_Fin, (void**)&o_fin) != MH_OK || MH_EnableHook((void*)kFin) != MH_OK) { s_finBad = true; Log("estudio: partido sin pantalla previa: no disponible (sin gancho)"); }
         else { s_finOn = true; Log("estudio: partido sin pantalla previa: gancho puesto"); }
     }
+    if (want && !s_sumaOn.load() && !s_sumaBad.load()) {   // el desvio por codigo: queda puesto
+        const unsigned char asigna[8] = { 0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74 };   // std::string = (texto, largo)
+        if (!g_cfg.motorPatch || !EstudioExeOk() || !Igual(kSuma, kSumaSig, sizeof kSumaSig) || !Igual(0x1404023c0ull, asigna, sizeof asigna) || MH_CreateHook((void*)kSuma, (void*)&hk_Suma, (void**)&o_suma) != MH_OK || MH_EnableHook((void*)kSuma) != MH_OK) { s_sumaBad = true; Log("estudio: desvio por codigo: no disponible (sin gancho); hace falta el cambio de flujo por Sider"); }
+        else { s_sumaOn = true; Log("estudio: desvio por codigo: gancho puesto"); }
+    }
     if (want) { std::lock_guard<std::mutex> lk(s_mx); if (s_est == kArmado && Now() > s_p.hasta) { s_est = kVencido; s_motivo = "el pedido vencio antes de que el juego llegara"; s_armed = false; } }
 }
 
 static std::string Esc(const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += (unsigned char)c < 0x20 ? ' ' : c; } return o; }
 std::string EstudioEscenaEstado() {
     std::lock_guard<std::mutex> lk(s_mx); char b[720];
-    snprintf(b, sizeof b, "{\"ok\":1,\"pausa\":1,\"estado\":\"%s\",\"pedido\":{\"local\":%u,\"visita\":%u,\"mando\":%d,\"lado\":%d,\"importancia\":%d},\"puesto\":{\"local\":%u,\"visita\":%u,\"cambiado\":%d,\"modo_antes\":%d,\"paso\":%d,\"mando\":%d,\"lado\":%d,\"conectados\":%u},\"salto\":\"%s\",\"quedan\":%.1f,\"gancho\":%d,\"directo\":\"%s\",\"directo_paso\":%d,\"estadio\":%d,\"motivo\":\"",
-        kEstado[s_est], s_p.local, s_p.visita, s_p.mando, s_p.lado, s_p.imp, s_h.local, s_h.visita, s_h.cambiado, s_h.modoAntes, s_h.err, s_h.mando, s_h.lado, s_h.conectados, kSalto[s_saltoEst.load()],
+    snprintf(b, sizeof b, "{\"ok\":1,\"pausa\":1,\"desvio\":%d,\"estado\":\"%s\",\"pedido\":{\"local\":%u,\"visita\":%u,\"mando\":%d,\"lado\":%d,\"importancia\":%d},\"puesto\":{\"local\":%u,\"visita\":%u,\"cambiado\":%d,\"modo_antes\":%d,\"paso\":%d,\"mando\":%d,\"lado\":%d,\"conectados\":%u},\"salto\":\"%s\",\"quedan\":%.1f,\"gancho\":%d,\"directo\":\"%s\",\"directo_paso\":%d,\"estadio\":%d,\"motivo\":\"",
+        s_sumaOn.load() ? 1 : s_sumaBad.load() ? -1 : 0, kEstado[s_est], s_p.local, s_p.visita, s_p.mando, s_p.lado, s_p.imp, s_h.local, s_h.visita, s_h.cambiado, s_h.modoAntes, s_h.err, s_h.mando, s_h.lado, s_h.conectados, kSalto[s_saltoEst.load()],
         s_est == kArmado ? std::max(0.0, s_p.hasta - Now()) : 0.0, s_hkOn.load() ? 1 : 0, kDirecto[s_dir.load()], s_dirPaso.load(), s_estadioFin.load());
     return std::string(b) + Esc(s_motivo) + "\"}";
 }
@@ -514,8 +564,8 @@ std::string EstudioEscenaArmar(unsigned local, unsigned visita, int mando, int l
       const int d = s_dir.load(); const bool igual = s_p.local == local && s_p.visita == visita && s_p.lado == lado && (s_p.directo != 0) == (dir[0] != 0) && (!dir[0] || (s_p.estadio == dir[1] && s_p.hora == dir[2] && s_p.clima == dir[3] && s_p.estacion == dir[4] && s_p.minutos == dir[5]));
       if (s_est == kPuesto && igual && Now() - s_puestoT < 30.0 && (dir[0] ? d == kDirEspera || d == kDirListo || d == kDirHecho : true)) return "";
       if (d == kDirEspera || d == kDirListo || d == kDirFallo) return "el juego todavia esta entrando o saliendo del partido anterior: proba en unos segundos";
-      s_p = Pedido{ local, visita, mando, lado, imp < 0 || imp > 4 ? -1 : imp, Now() + std::clamp(seg, 120.0, 600.0), dir[0] ? 1 : 0, dir[1], dir[2], dir[3], dir[4], dir[5] }; s_dir = kDirNo; s_dirPaso = 0; s_estadioFin = -1; s_dirPide = dir[0] != 0; s_h = Hecho(); s_est = kArmado; s_motivo.clear(); s_impPend = -1; s_armed = true; }
-    for (int i = 0; i < 50 && ((!s_hkOn.load() && !s_hkBad.load()) || (dir[0] && !s_finOn.load() && !s_finBad.load())); i++) Sleep(10);
+      s_p = Pedido{ local, visita, mando, lado, imp < 0 || imp > 4 ? -1 : imp, Now() + std::clamp(seg, 120.0, 600.0), dir[0] ? 1 : 0, dir[1], dir[2], dir[3], dir[4], dir[5] }; s_dir = kDirNo; s_dirPaso = 0; s_estadioFin = -1; s_dirPide = dir[0] != 0; s_h = Hecho(); s_est = kArmado; s_motivo.clear(); s_impPend = -1; s_ir = kIrNada; s_armed = true; }
+    for (int i = 0; i < 50 && ((!s_hkOn.load() && !s_hkBad.load()) || (dir[0] && !s_finOn.load() && !s_finBad.load()) || (!s_sumaOn.load() && !s_sumaBad.load())); i++) Sleep(10);
     if (dir[0] && s_hkOn.load() && !s_finOn.load()) { std::lock_guard<std::mutex> lk(s_mx); s_armed = false; s_dirPide = false; s_est = kFallo; s_motivo = "directo: no disponible (ver PES21FX.log)"; return s_motivo; }
     if (!s_hkOn.load()) { std::lock_guard<std::mutex> lk(s_mx); s_armed = false; s_est = kFallo; s_motivo = "el juego no esta dibujando o no se pudo poner el gancho"; return s_motivo; }
     return "";

@@ -919,7 +919,7 @@ class Juego
     // PARTIDO DIRECTO: el mod escribe modo, mandos y equipos cuando el juego llega (src/estudio_escena.cpp); Sider entrega dos pantallas cambiadas
     public class DatosPartido
     {
-        public int Local, Visita, Lado = 1, Importancia = -1, Minutos, Estadio, Hora = -1, Clima = -1, Estacion = -1; public bool Nueva, Directo;   // Nueva: la DLL elige el mando; Directo: sin crear la pantalla previa
+        public int Local, Visita, Lado = 1, Importancia = -1, Minutos, Estadio, Hora = -1, Clima = -1, Estacion = -1; public bool Nueva, Directo, Codigo;   // Nueva: la DLL elige el mando; Directo: sin crear la pantalla previa; Codigo: la DLL cambia las pantallas sin archivos
         public static DatosPartido Leer(string v)
         {
             var d = new DatosPartido(); var p = v.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
@@ -944,11 +944,14 @@ class Juego
     // no se puede preparar (seguir por la pantalla previa, o volver al menu principal)
     public static readonly string[] FlujoDirecto = { "Exhibition/ExhibiChangeCompeDesignKind.proceed > MatchMenuSub/MatchMenuEnd",
         "MatchMenuSub/MatchMenuEnd.01_kickoff_MatchTrainingMatchMenu > Exhibition/ExhibiMatchMenu", "MatchMenuSub/MatchMenuEnd.03_kickoff_LobbyMatchMenu > Exhibition/ExhibiFlowEnd" };
+    // (02/01) la DLL nueva cambia las pantallas ella misma, sin archivos ("desvio" en /api/escena: 1 puesto, 0 se pone con el pedido, -1 no pudo). Desde el menu
+    // principal los archivos no alcanzaban: el juego ya tenia leido el TopMenu de fabrica y volvia al menu
+    int Desvio() { var r = P.Json("/api/escena"); return r.ContainsKey("desvio") ? (int)Mod.Num(r, "desvio") : -1; }
     bool OriginalesDirecto() { string o = Path.Combine(Path.Combine(Dir, "flujo"), "originales"); return File.Exists(Path.Combine(Path.Combine(o, "Exhibition"), "ExhibiChangeCompeDesignKind.json")) && File.Exists(Path.Combine(Path.Combine(o, "MatchMenuSub"), "MatchMenuEnd.json")); }
     volatile DatosPartido partido; volatile bool partidoPuesto, directoListo; DateTime puestoT;
     void ArmarPartido(DatosPartido d)
     {
-        d.Nueva = Saltos(); d.Directo = d.Nueva && OriginalesDirecto(); bool dijo = false;
+        d.Nueva = Saltos(); d.Codigo = false; d.Directo = d.Nueva && (Desvio() >= 0 || OriginalesDirecto()); bool dijo = false;
         for (var fin = DateTime.UtcNow.AddSeconds(150); ; )
         {
             var r = P.Json(d.Pedido(240), ""); if (Mod.Num(r, "ok") != 0) break; string e = Convert.ToString(r["error"]);
@@ -957,6 +960,9 @@ class Juego
             if (DateTime.UtcNow > fin || !(e.Contains("no esta dibujando") || e.Contains("todavia esta entrando"))) throw new Aviso("El mod no acepto el partido: " + e + (e.Contains("ya hay un partido") && P.Pantalla().Escena != "partido" ? "\r\nEs una falla de la DLL instalada: despues de un partido no deja cargar otro hasta cerrar y abrir el juego. La siguiente ya no la tiene." : ""));
             if (!dijo) { Obra.Decir("  el juego todavia no esta listo para recibir el partido: espero y vuelvo a probar"); dijo = true; } Obra.Dormir(1500);
         }
+        d.Codigo = Desvio() == 1;   // recien ahora: el gancho se pone con el pedido
+        if (d.Directo && !d.Codigo && !OriginalesDirecto()) { P.Pedir("/api/escena?soltar=1", ""); throw new Aviso("El mod no pudo poner el desvio por codigo (ver PES21FX.log) y faltan los originales en la carpeta flujo: no cargo nada."); }
+        if (d.Codigo) Obra.Decir("  el mod lleva al juego al partido por codigo, sin cambiar archivos");
         if (d.Minutos > 0 && !d.Directo) Obra.Decir("  OJO: \"minutos\" solo anda sin la pantalla previa: queda lo que tenga elegido el juego");
         if (!d.Directo) Obra.Decir("  (este partido pasa por la pantalla previa del juego: " + (!d.Nueva ? "falta la DLL nueva" : !OriginalesDirecto() ? "faltan dos originales en la carpeta flujo" : "el mod no pudo ponerse en MatchMenuEnd") + ")");
         partido = d; partidoPuesto = directoListo = false; Obra.Decir("  el mod espera al juego para ponerle los equipos " + d.Local + " y " + d.Visita + (d.Lado == 0 ? " (OJO: juega la maquina de los dos lados; para jugar vos, juega=local)" : d.Lado == 1 ? " (vos con el local)" : " (vos con la visita)"));
@@ -1072,7 +1078,7 @@ class Juego
                 EmpezarCarga(); telonBase = "Cargando el partido"; if (telon) Telon(telonBase);
                 if (frenar != "") { Obra.Decir("  " + Frenar(frenar, 600)); frenarPedido = true; }
                 else { var fe = P.Etapas(); string est = fe == null ? "" : Convert.ToString(fe["estado"]); if (est == "esperando" || est == "paso") { frenarPedido = true; Obra.Decir("  (hay un freno de carga pedido: la escena termina cuando la carga quede frenada)"); } }
-                ArmarPartido(pd); foreach (var f in pd.Directo ? FlujoPartido.Concat(FlujoDirecto) : FlujoPartido) p.Agregar("flujo", f); Cargar(p, true);
+                ArmarPartido(pd); if (!pd.Codigo) foreach (var f in pd.Directo ? FlujoPartido.Concat(FlujoDirecto) : FlujoPartido) p.Agregar("flujo", f); Cargar(p, true);
             }
             else
             {
