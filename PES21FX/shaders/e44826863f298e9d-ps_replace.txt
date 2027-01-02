@@ -1,0 +1,348 @@
+// PES 2021 - antialiasing temporal del juego, el que se dibuja en las repeticiones [hash e44826863f298e9d]
+// Traducido del ensamblador (tools/asm2hlsl.py) y armado con tools/control/parche_taa_e448.py: con w331 = 0 y w641 = 0 es identico al juego.
+// t0 cuadro actual, t1 historia, t2 velocidad, t3 profundidad, t4 velocidad por bloque, t5 mascara sin historia, t6 mitad anterior del damero,
+// t7 alfa anterior. o0 = color resuelto (historia nueva), o1 = alfa de la historia.
+// generado por tools/asm2hlsl.py (traduccion mecanica, identica al juego; registros con valores)
+cbuffer cb0 : register(b0) { float4 cb0[3]; }
+cbuffer cb2 : register(b2) { float4 cb2[22]; }
+cbuffer cb5 : register(b5) { float4 cb5[13]; }
+SamplerState s9 : register(s9);
+SamplerState s11 : register(s11);
+Texture2D<float4> t0 : register(t0);
+Texture2D<float4> t1 : register(t1);
+Texture2D<float4> t2 : register(t2);
+Texture2D<float4> t3 : register(t3);
+Texture2D<float4> t4 : register(t4);
+Texture2D<float4> t5 : register(t5);
+Texture2D<float4> t6 : register(t6);
+Texture2D<float4> t7 : register(t7);
+uint4 PESBfi(uint4 w, uint4 o, uint4 ins, uint4 b) { uint4 m = (w >= 32u) ? 0xffffffffu : (((1u << w) - 1u) << o); return ((ins << o) & m) | (b & ~m); }
+Texture1D<float4> IniParams : register(t120);
+
+void main(
+  float4 i_pos : SV_Position0,
+  out float4 o0 : SV_Target0,
+  out float4 o1 : SV_Target1)
+{
+  float4 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19;
+  float4 v0 = 0;
+  v0.xyzw = i_pos;
+  r0.xy = ((v0.xyxx * cb0[2].zwzz)).xy;
+  r0.xy = ((r0.xyxx * cb5[11].xxxx)).xy;
+  r0.xy = (min(r0.xyxx, cb5[11].zwzz)).xy;
+  r1.xy = ((r0.xyxx + cb5[9].zwzz)).xy;
+  r1.xy = (min(r1.xyxx, cb5[11].zwzz)).xy;
+  r1.zw = ((r0.xxxy + -(cb5[9].zzzw))).zw;
+  r2.z = ((t3.Sample(s9, (r1.zwzz).xy)).yzxw).z;
+  r3.z = ((t3.Sample(s9, (r1.xwxx).xy)).yzxw).z;
+  r0.z = ((t3.Sample(s9, (r0.xyxx).xy)).yzxw).z;
+  r4.z = ((t3.Sample(s9, (r1.zyzz).xy)).yzxw).z;
+  r5.z = ((t3.Sample(s9, (r1.xyxx).xy)).yzxw).z;
+  r0.w = (((r2.zzzz < r3.zzzz) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).w;
+  r3.xy = (r1.xwxx).xy;
+  r2.xy = (r1.zwzz).xy;
+  r2.xyz = (((r0.wwww != 0) ? r3.xyzx : r2.xyzx)).xyz;
+  r0.w = (((r2.zzzz < r0.zzzz) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).w;
+  r2.xyz = (((r0.wwww != 0) ? r0.xyzx : r2.xyzx)).xyz;
+  r0.z = (((r2.zzzz < r4.zzzz) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).z;
+  r4.xy = (r1.zyzz).xy;
+  r2.xyz = (((r0.zzzz != 0) ? r4.xyzx : r2.xyzx)).xyz;
+  r0.z = (((r2.zzzz < r5.zzzz) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).z;
+  r5.xy = (r1.xyxx).xy;
+  r1.xyz = (((r0.zzzz != 0) ? r5.xyzx : r2.xyzx)).xyz;
+  r0.z = ((r1.zzzz + -(cb2[21].wwww))).z;
+  r0.z = ((cb2[21].zzzz / r0.zzzz)).z;
+  r1.xy = ((t2.Sample(s9, (r1.xyxx).xy)).xyzw).xy;
+  r1.xy = ((r1.xyxx + -(cb5[10].zwzz))).xy;
+  const float pesVelPx = length(r1.xy);   // PES21: movimiento de este pixel en px por cuadro (sin el corrimiento del antialiasing)
+  float pesAlfa = 2.0;                    // vista w641 = 3: 2 = sin historia valida
+  r1.zw = ((r1.xxxy * cb5[9].zzzw)).zw;
+  r2.xy = (((float4(0.000000, 0.000000, 0.000000, 0.000000) != cb5[12].yxyy) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xy;
+  r0.w = (float4((~int4(r2.yyyy)))).w;
+  r2.x = (((r2.xxxx != 0) ? r0.wwww : r2.yyyy)).x;
+  r2.zw = ((r0.xxxy * cb5[9].xxxy)).zw;
+  r2.zw = ((r2.zzzw * float4(0.000000, 0.000000, 2.000000, 2.000000) + float4(0.000000, 0.000000, -0.500000, -0.499000))).zw;
+  r3.xy = (float4(int4(r2.zwzz))).xy;
+  r3.xy = (float4((float)((int)r3.x & 1), (float)((int)r3.y & 1), 0.0, 0.0)).xy;
+  r3.zw = (((int4(r3.xxxy) != int4(0, 0, 0, 0)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).zw;
+  r4.xy = (float4((float)((int)r2.x & (int)r3.z), (float)((int)r2.y & (int)r3.w), 0.0, 0.0)).xy;
+  r4.xy = (float4(((r4.x != 0) ? 1.0 : 0.0), ((r4.y != 0) ? 1.0 : 0.0), 0.0, 0.0)).xy;
+  r4.zw = (floor(r2.zzzw)).zw;
+  r4.x = ((r4.xxxx + r4.zzzz)).x;
+  r4.x = ((r4.xxxx * float4(0.500000, 0.500000, 0.500000, 0.500000) + float4(0.250000, 0.250000, 0.250000, 0.250000))).x;
+  r4.x = (floor(r4.xxxx)).x;
+  r4.x = ((r4.xxxx + float4(0.500000, 0.500000, 0.500000, 0.500000))).x;
+  r5.x = ((r4.xxxx * cb5[9].zzzz)).x;
+  r4.x = ((r4.yyyy + r4.wwww)).x;
+  r4.x = ((r4.xxxx * float4(0.500000, 0.500000, 0.500000, 0.500000) + float4(0.250000, 0.250000, 0.250000, 0.250000))).x;
+  r4.x = (floor(r4.xxxx)).x;
+  r4.x = ((r4.xxxx + float4(0.500000, 0.500000, 0.500000, 0.500000))).x;
+  r5.y = ((r4.xxxx * cb5[9].wwww)).y;
+  r6.xyzw = ((t0.Sample(s9, (r5.xyxx).xy)).wxyz).xyzw;
+  r7.xyz = ((t0.Sample(s11, (r0.xyxx).xy)).xyzw).xyz;
+  r4.xy = ((t4.Sample(s11, (r0.xyxx).xy)).xyzw).xy;
+  r5.zw = ((abs(r1.xxxy) * float4(0.000000, 0.000000, 3.000000, 3.000000))).zw;
+  r5.zw = (max(r4.xxxy, r5.zzzw)).zw;
+  r5.z = ((dot((r5.zwzz).xy, (r5.zwzz).xy)).xxxx).z;
+  r5.z = (sqrt(r5.zzzz)).z;
+  r8.xy = ((v0.xyxx * cb0[2].zwzz + -(r1.zwzz))).xy;
+  r8.zw = ((r8.xxxy * float4(0.000000, 0.000000, 2.000000, 2.000000) + float4(0.000000, 0.000000, -1.000000, -1.000000))).zw;
+  r5.w = (max(abs(r8.wwww), abs(r8.zzzz))).w;
+  r0.z = (saturate((r0.zzzz * float4(0.007874, 0.007874, 0.007874, 0.007874)))).z;
+  r5.w = (((r5.wwww < float4(1.000000, 1.000000, 1.000000, 1.000000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).w;
+  if ((r5.wwww).x != 0) {
+    r5.w = (float4((~int4(r2.xxxx)))).w;
+    r3.z = (float4(0.0, 0.0, (float)((int)r3.z & (int)r5.w), 0.0)).z;
+    r3.z = (float4(0.0, 0.0, ((r3.z != 0) ? 1.0 : 0.0), 0.0)).z;
+    r0.w = (float4(0.0, 0.0, 0.0, (float)((int)r0.w & (int)r3.w))).w;
+    r0.w = (float4(0.0, 0.0, 0.0, ((r0.w != 0) ? 1.0 : 0.0))).w;
+    r3.z = ((r3.zzzz + r4.zzzz)).z;
+    r3.z = ((r3.zzzz * float4(0.500000, 0.500000, 0.500000, 0.500000) + float4(0.250000, 0.250000, 0.250000, 0.250000))).z;
+    r3.z = (floor(r3.zzzz)).z;
+    r3.z = ((r3.zzzz + float4(0.500000, 0.500000, 0.500000, 0.500000))).z;
+    r9.x = ((r3.zzzz * cb5[9].zzzz)).x;
+    r0.w = ((r0.wwww + r4.wwww)).w;
+    r0.w = ((r0.wwww * float4(0.500000, 0.500000, 0.500000, 0.500000) + float4(0.250000, 0.250000, 0.250000, 0.250000))).w;
+    r0.w = (floor(r0.wwww)).w;
+    r0.w = ((r0.wwww + float4(0.500000, 0.500000, 0.500000, 0.500000))).w;
+    r9.y = ((r0.wwww * cb5[9].wwww)).y;
+    r1.zw = ((-(r1.zzzw) * cb5[11].xxxx + r9.xxxy)).zw;
+    r3.zw = ((r1.zzzw * cb5[11].yyyy)).zw;
+    r9.xyz = ((t6.Sample(s9, (r3.zwzz).xy)).xyzw).xyz;
+    r0.w = (float4(0.0, 0.0, 0.0, (float)((int)r2.x & 1))).w;
+    r0.w = (((int4(r3.xxxx) != int4(r0.wwww)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).w;
+    r2.x = (float4((float)((int)r2.y & 1), 0.0, 0.0, 0.0)).x;
+    r2.x = (((int4(r3.yyyy) != int4(r2.xxxx)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).x;
+    r3.xyzw = ((cb5[9].zzzz * float4(1.000000, -1.000000, -1.000000, 1.000000))).xyzw;
+    r3.xy = (((r0.wwww != 0) ? r3.xyxx : r3.zwzz)).xy;
+    r10.xyzw = ((cb5[9].wwww * float4(1.000000, -1.000000, -1.000000, 1.000000))).xyzw;
+    r10.xy = (((r2.xxxx != 0) ? r10.xyxx : r10.zwzz)).xy;
+    r3.z = (float4(0.0, 0.0, 0.0, 0.0)).z;
+    r3.xw = ((r3.xxxz + r5.xxxy)).xw;
+    r11.xyz = ((t0.Sample(s9, (r3.xwxx).xy)).xyzw).xyz;
+    r3.xy = ((r1.zwzz * cb5[11].yyyy + r3.yzyy)).xy;
+    r3.xyz = ((t6.Sample(s9, (r3.xyxx).xy)).xyzw).xyz;
+    r10.z = (float4(0.0, 0.0, 0.0, 0.0)).z;
+    r4.zw = ((r5.xxxy + r10.zzzx)).zw;
+    r12.xyz = ((t0.Sample(s9, (r4.zwzz).xy)).xyzw).xyz;
+    r1.zw = ((r1.zzzw * cb5[11].yyyy + r10.zzzy)).zw;
+    r10.xyz = ((t6.Sample(s9, (r1.zwzz).xy)).xyzw).xyz;
+    r1.zw = ((cb5[9].zzzw * float4(0.000000, 0.000000, 1.200000, 0.400000))).zw;
+    r4.zw = ((cb5[9].zzzw * float4(0.000000, 0.000000, 0.400000, -1.200000) + r5.xxxy)).zw;
+    r13.xyz = ((t0.Sample(s11, (r4.zwzz).xy)).xyzw).xyz;
+    r14.xyzw = ((-(cb5[9].zwzw) * float4(1.200000, 0.400000, 0.400000, -1.200000) + r5.xyxy)).xyzw;
+    r15.xyz = ((t0.Sample(s11, (r14.xyxx).xy)).xyzw).xyz;
+    r1.zw = ((r1.zzzw + r5.xxxy)).zw;
+    r1.zw = (min(r1.zzzw, cb5[11].zzzw)).zw;
+    r5.xyw = ((t0.Sample(s11, (r1.zwzz).xy)).xywz).xyw;
+    r1.zw = (min(r14.zzzw, cb5[11].zzzw)).zw;
+    r14.xyz = ((t0.Sample(s11, (r1.zwzz).xy)).xyzw).xyz;
+    const float3 pesNMin = min(r7.xyz, min(min(r13.xyz, r15.xyz), min(r5.xyw, r14.xyz)));   // PES21: rango de los vecinos en el cuadro actual
+    const float3 pesNMax = max(r7.xyz, max(max(r13.xyz, r15.xyz), max(r5.xyw, r14.xyz)));
+    const float pesMov = r5.z;   // PES21: el mayor entre el movimiento del bloque y 3 veces el propio
+    r16.xyz = ((r7.xyzx + r13.xyzx)).xyz;
+    r16.xyz = ((r15.xyzx + r16.xyzx)).xyz;
+    r16.xyz = ((r5.xywx + r16.xyzx)).xyz;
+    r16.xyz = ((r14.xyzx + r16.xyzx)).xyz;
+    r17.xyz = ((r13.xyzx * r13.xyzx)).xyz;
+    r17.xyz = ((r7.xyzx * r7.xyzx + r17.xyzx)).xyz;
+    r17.xyz = ((r15.xyzx * r15.xyzx + r17.xyzx)).xyz;
+    r17.xyz = ((r5.xywx * r5.xywx + r17.xyzx)).xyz;
+    r17.xyz = ((r14.xyzx * r14.xyzx + r17.xyzx)).xyz;
+    r16.xyz = ((r16.xyzx * float4(0.200000, 0.200000, 0.200000, 0.000000))).xyz;
+    r18.xyz = ((r16.xyzx * r16.xyzx)).xyz;
+    r17.xyz = ((r17.xyzx * float4(0.200000, 0.200000, 0.200000, 0.000000) + -(r18.xyzx))).xyz;
+    r17.xyz = (sqrt(abs(r17.xyzx))).xyz;
+    r0.x = ((t5.Sample(s11, (r0.xyxx).xy)).xyzw).x;
+    r0.y = (saturate((r5.zzzz + float4(-0.020000, -0.020000, -0.020000, -0.020000)))).y;
+    r1.z = (max(r0.xxxx, r0.yyyy)).z;
+    r4.zw = ((-(r1.zzzz) + float4(0.000000, 0.000000, 1.000000, 2.250000))).zw;
+    r1.w = ((r4.zzzz * float4(4.000000, 4.000000, 4.000000, 4.000000) + float4(1.250000, 1.250000, 1.250000, 1.250000))).w;
+    r18.xyz = ((-(r4.wwww) * r17.xyzx + r16.xyzx)).xyz;
+    r16.xyz = ((r1.wwww * r17.xyzx + r16.xyzx)).xyz;
+    r4.zw = ((cb0[2].xxxy * r8.xxxy + float4(0.000000, 0.000000, -0.500000, -0.500000))).zw;
+    r4.zw = (frac(r4.zzzw)).zw;
+    r17.xy = ((r4.zwzz * r4.zwzz + -(r4.zwzz))).xy;
+    r19.xyz = ((t1.SampleLevel(s11, (r8.xyxx).xy, (float4(0.000000, 0.000000, 0.000000, 0.000000)).x)).xyzw).xyz;
+    r6.x = ((t7.SampleLevel(s11, (r8.xyxx).xy, (float4(0.000000, 0.000000, 0.000000, 0.000000)).x)).xyzw).x;
+    r8.zw = ((r8.xxxy + -(cb0[2].zzzw))).zw;
+    r1.w = ((t7.SampleLevel(s9, (r8.zwzz).xy, (float4(0.000000, 0.000000, 0.000000, 0.000000)).x)).yzwx).w;
+    r8.xy = ((r8.xyxx + cb0[2].zwzz)).xy;
+    r2.y = ((t7.SampleLevel(s9, (r8.xyxx).xy, (float4(0.000000, 0.000000, 0.000000, 0.000000)).x)).yxzw).y;
+    r1.w = (min(r1.wwww, r2.yyyy)).w;
+    r1.w = (min(r6.xxxx, r1.wwww)).w;
+    r5.xyw = ((-(r15.xyxz) + r5.xyxw)).xyw;
+    r8.xyz = ((r4.zzzz * r5.xywx + r15.xyzx)).xyz;
+    r8.w = (float4(0.600000, 0.600000, 0.600000, 0.600000)).w;
+    r17.zw = ((r17.xxxy * float4(0.000000, 0.000000, 0.600000, 0.600000))).zw;
+    r5.xyw = ((r13.xyxz + -(r14.xyxz))).xyw;
+    r13.xyz = ((r4.wwww * r5.xywx + r14.xyzx)).xyz;
+    r13.w = (float4(0.600000, 0.600000, 0.600000, 0.600000)).w;
+    r13.xyzw = ((r17.wwwy * r13.xyzw)).xyzw;
+    r8.xyzw = ((r8.xyzw * r17.zzzx + r13.xyzw)).xyzw;
+    r2.y = ((r8.wwww + float4(1.000000, 1.000000, 1.000000, 1.000000))).y;
+    r5.xyw = ((r7.xyxz * r8.wwww)).xyw;
+    r13.xyz = ((r2.yyyy * r19.xyzx + -(r5.xywx))).xyz;
+    r13.w = (float4(1.000000, 1.000000, 1.000000, 1.000000)).w;
+    r8.xyzw = ((r8.xyzw + r13.xyzw)).xyzw;
+    r2.y = (rcp(r8.wwww)).y;
+    r5.xyw = ((r2.yyyy * r8.xyxz)).xyw;
+    r3.w = ((r5.zzzz * float4(0.125000, 0.125000, 0.125000, 0.125000))).w;
+    r3.w = (min(r3.wwww, float4(1.000000, 1.000000, 1.000000, 1.000000))).w;
+    r4.z = ((r0.zzzz + -(r1.wwww))).z;
+    r0.y = ((r0.yyyy * abs(r4.zzzz))).y;
+    r0.y = ((r0.yyyy * float4(66.666672, 66.666672, 66.666672, 66.666672))).y;
+    r0.y = (min(r0.yyyy, float4(1.000000, 1.000000, 1.000000, 1.000000))).y;
+    r0.y = ((r0.yyyy * float4(0.400000, 0.400000, 0.400000, 0.400000))).y;
+    r1.w = (saturate((-(r1.wwww) + float4(1.500000, 1.500000, 1.500000, 1.500000)))).w;
+    r4.z = ((r0.yyyy * r1.wwww)).z;
+    r1.xy = ((-(abs(r1.xyxx)) + r4.xyxx)).xy;
+    r1.xy = ((r1.xyxx + float4(-2.000000, -2.000000, 0.000000, 0.000000))).xy;
+    r4.x = ((-(r0.zzzz) + float4(1.000000, 1.000000, 1.000000, 1.000000))).x;
+    r1.xy = ((-(r4.xxxx) * float4(2.000000, 2.000000, 0.000000, 0.000000) + r1.xyxx)).xy;
+    r1.xy = (max(r1.xyxx, float4(0.000000, 0.000000, 0.000000, 0.000000))).xy;
+    r1.x = ((dot((r1.xyxx).xy, (r1.xyxx).xy)).xxxx).x;
+    r1.y = (((r0.zzzz == float4(1.000000, 1.000000, 1.000000, 1.000000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).y;
+    r1.x = (min(r1.xxxx, float4(1.000000, 1.000000, 1.000000, 1.000000))).x;
+    r1.x = ((r1.xxxx * float4(0.350000, 0.350000, 0.350000, 0.350000) + float4(0.500000, 0.500000, 0.500000, 0.500000))).x;
+    r1.x = (((r1.yyyy != 0) ? float4(0.650000, 0.650000, 0.650000, 0.650000) : r1.xxxx)).x;
+    r4.xyw = ((r18.xyxz + r16.xyxz)).xyw;
+    r13.xyz = ((r4.xywx * float4(0.500000, 0.500000, 0.500000, 0.000000))).xyz;
+    r14.xyz = ((-(r4.xywx) * float4(0.500000, 0.500000, 0.500000, 0.000000) + r16.xyzx)).xyz;
+    r15.xyz = ((r7.xyzx + -(r9.xyzx))).xyz;
+    r4.xyw = ((-(r4.xyxw) * float4(0.500000, 0.500000, 0.000000, 0.500000) + r9.xyxz)).xyw;
+    r15.xyz = (rcp(r15.xyzx)).xyz;
+    r16.xyz = ((-(r4.xywx) + r14.xyzx)).xyz;
+    r16.xyz = ((r15.xyzx * r16.xyzx)).xyz;
+    r4.xyw = ((-(r4.xyxw) + -(r14.xyxz))).xyw;
+    r4.xyw = ((r15.xyxz * r4.xyxw)).xyw;
+    r4.xyw = (min(r4.xyxw, r16.xyxz)).xyw;
+    r1.y = (max(r4.yyyy, r4.xxxx)).y;
+    r1.y = (saturate(max(r4.wwww, r1.yyyy))).y;
+    r1.x = ((-(r1.xxxx) * r1.yyyy + float4(1.000000, 1.000000, 1.000000, 1.000000))).x;
+    r1.x = ((-(r3.wwww) * float4(0.450000, 0.450000, 0.450000, 0.450000) + r1.xxxx)).x;
+    r0.y = ((-(r0.yyyy) * r1.wwww + r1.xxxx)).y;
+    r0.x = (saturate((-(r0.xxxx) * float4(0.500000, 0.500000, 0.500000, 0.500000) + r0.yyyy))).x;
+    r0.x = ((r0.xxxx * cb5[12].wwww)).x;
+    r0.y = ((r6.zzzz + -(r11.yyyy))).y;
+    r1.x = ((-(r3.yyyy) + r9.yyyy)).x;
+    r1.y = ((r9.yyyy + -(r10.yyyy))).y;
+    r1.w = ((r6.zzzz + -(r12.yyyy))).w;
+    r1.xyw = (max(abs(r1.xyxw), float4(0.001000, 0.001000, 0.000000, 0.001000))).xyw;
+    r4.x = ((r1.wwww * r1.yyyy)).x;
+    r0.y = (max(abs(r0.yyyy), float4(0.001000, 0.001000, 0.001000, 0.001000))).y;
+    r0.y = ((r1.xxxx * r0.yyyy)).y;
+    r1.x = ((r1.yyyy * r1.wwww + r0.yyyy)).x;
+    r1.x = (rcp(r1.xxxx)).x;
+    r11.xyz = ((r6.yzwy + r11.xyzx)).xyz;
+    r10.xyz = ((r9.xyzx + r10.xyzx)).xyz;
+    r10.xyz = ((r0.yyyy * r10.xyzx)).xyz;
+    r10.xyz = ((r11.xyzx * r4.xxxx + r10.xyzx)).xyz;
+    r1.x = ((r1.xxxx * float4(0.500000, 0.500000, 0.500000, 0.500000))).x;
+    r3.xyz = ((r3.xyzx + r9.xyzx)).xyz;
+    r11.xyz = ((r6.yzwy + r12.xyzx)).xyz;
+    r11.xyz = ((r0.yyyy * r11.xyzx)).xyz;
+    r3.xyz = ((r3.xyzx * r4.xxxx + r11.xyzx)).xyz;
+    r1.yw = (frac(r2.zzzw)).yw;
+    r2.zw = ((-(r1.yyyw) + float4(0.000000, 0.000000, 1.000000, 1.000000))).zw;
+    r0.y = (((r0.wwww != 0) ? r1.yyyy : r2.zzzz)).y;
+    r0.w = (((r2.xxxx != 0) ? r1.wwww : r2.wwww)).w;
+    r2.xzw = ((r1.xxxx * r3.xxyz + -(r6.yyzw))).xzw;
+    r2.xzw = ((r0.wwww * r2.xxzw + r6.yyzw)).xzw;
+    r1.y = ((-(r0.wwww) + float4(1.000000, 1.000000, 1.000000, 1.000000))).y;
+    r3.xyz = ((r1.xxxx * r10.xyzx + -(r9.xyzx))).xyz;
+    r3.xyz = ((r1.yyyy * r3.xyzx + r9.xyzx)).xyz;
+    r3.xyz = ((-(r2.xzwx) + r3.xyzx)).xyz;
+    r2.xzw = ((r0.yyyy * r3.xxyz + r2.xxzw)).xzw;
+    r1.x = ((-(cb5[10].yyyy) + float4(1.000000, 1.000000, 1.000000, 1.000000))).x;
+    r0.x = ((r0.xxxx * r1.xxxx)).x;
+    r2.xzw = ((-(r7.xxyz) + r2.xxzw)).xzw;
+    r2.xzw = ((r0.xxxx * r2.xxzw + r7.xxyz)).xzw;
+    r0.x = ((-(r0.wwww) + r1.yyyy)).x;
+    r0.x = ((r0.yyyy * r0.xxxx + r0.wwww)).x;
+    r1.xyw = ((-(r8.xyxz) * r2.yyyy + r2.xzxw)).xyw;
+    r3.xyz = ((r8.xyzx * r2.yyyy + -(r13.xyzx))).xyz;
+    r4.xyw = (rcp(r1.xyxw)).xyw;
+    r6.yzw = ((-(r3.xxyz) + r14.xxyz)).yzw;
+    r6.yzw = ((r4.xxyw * r6.yyzw)).yzw;
+    r3.xyz = ((-(r3.xyzx) + -(r14.xyzx))).xyz;
+    r3.xyz = ((r4.xywx * r3.xyzx)).xyz;
+    r3.xyz = (min(r3.xyzx, r6.yzwy)).xyz;
+    r0.y = (max(r3.yyyy, r3.xxxx)).y;
+    r0.y = (saturate(max(r3.zzzz, r0.yyyy))).y;
+    r0.y = (min(r0.yyyy, cb5[12].zzzz)).y;
+    r0.w = ((r0.xxxx * float4(-0.250000, -0.250000, -0.250000, -0.250000))).w;
+    r0.x = ((-(r0.xxxx) * float4(-0.250000, -0.250000, -0.250000, -0.250000) + float4(0.100000, 0.100000, 0.100000, 0.100000))).x;
+    r0.x = ((r1.zzzz * r0.xxxx + r0.wwww)).x;
+    r0.x = ((r0.xxxx + float4(0.900000, 0.900000, 0.900000, 0.900000))).x;
+    r0.w = ((r3.wwww * float4(0.450000, 0.450000, 0.450000, 0.450000) + r4.zzzz)).w;
+    r0.w = ((r0.wwww * float4(0.800000, 0.800000, 0.800000, 0.800000))).w;
+    r0.x = (saturate((r0.yyyy * r0.xxxx + r0.wwww))).x;
+    // PES21 w331 IMAGEN QUIETA SIN PARPADEO: con el pixel quieto, el peso del cuadro actual sale solo de cuanto se sale la historia de la caja de
+    // vecinos, y esa caja cambia en cada cuadro con el corrimiento: corrige una y otra vez una historia que ya estaba bien, y la nitidez lo
+    // agranda. Si la historia (r5.xyw) sigue DENTRO del rango de sus vecinos se la deja promediar largo (0.02). Si algo cambio de verdad (llega una
+    // sombra, un corte) queda fuera del rango y manda lo del juego. Con movimiento propio o del bloque no actua
+    { const float kQ = saturate(IniParams.Load(int2(331, 0)).w);
+      if (kQ > 0.0) {
+        const float3 hQ = r5.xyw, rgQ = pesNMax - pesNMin + 0.02 * pesNMax + 1e-4;
+        const float3 fQ = max(max(pesNMin - hQ, hQ - pesNMax), 0.0) / rgQ;
+        const float inQ = 1.0 - smoothstep(0.10, 0.35, max(fQ.x, max(fQ.y, fQ.z)));
+        const float stQ = (1.0 - smoothstep(0.03, 0.15, pesVelPx)) * (1.0 - smoothstep(0.10, 0.45, pesMov));
+        // PRUEBA (27/12): w331 = 2 fuerza el peso 0.02 sin condiciones. Solo para medir
+        r0.x = IniParams.Load(int2(331, 0)).w > 1.5 ? 0.02 : lerp(r0.x, lerp(max(r0.x, 0.02), 0.02, stQ * inQ), kQ);   // piso 0.02: sin el empujon de abajo, con peso 0 la historia no llegaria nunca a lo nuevo
+      } }
+    pesAlfa = r0.x;
+    r0.xyw = ((r0.xxxx * r1.xyxw + r5.xyxw)).xyw;
+    r7.xyz = (r19.xyzx).xyz;
+  } else {
+    r2.xzw = (r7.xxyz).xzw;
+    r0.xyw = (r7.xyxz).xyw;
+  }
+  r1.xyz = ((-(r0.xywx) + r2.xzwx)).xyz;
+  r0.xyw = ((cb5[10].yyyy * r1.xyxz + r0.xyxw)).xyw;
+  r1.xyz = ((-(r2.xzwx) + r7.xyzx)).xyz;
+  r2.xyz = (((float4(0.000000, 0.000000, 0.000000, 0.000000) < r1.xyzx) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
+  r1.xyz = (((r1.xyzx < float4(0.000000, 0.000000, 0.000000, 0.000000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
+  r1.xyz = (float4(((-int4(r2.xyzx)) + int4(r1.xyzx)))).xyz;
+  r1.xyz = (float4(int4(r1.xyzx))).xyz;
+  r1.xyz = ((-(r1.xyzx) * float4(0.001000, 0.001000, 0.001000, 0.000000) + r7.xyzx)).xyz;
+  r2.xyz = ((-(r0.xywx) + r7.xyzx)).xyz;
+  r2.xyz = (((abs(r2.xyzx) < float4(0.001000, 0.001000, 0.001000, 0.000000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).xyz;
+  r1.xyz = (((r2.xyzx != 0) ? r1.xyzx : r0.xywx)).xyz;
+  // PES21 w331, LA CAUSA del titileo (medido en el juego, 27/12): cuando la historia ya casi no cambia, el juego la empuja 0.001 hacia el cuadro actual en
+  // CADA cuadro. Como el cuadro actual va y viene con el corrimiento, cada pixel sube y baja 0.001 para siempre: en lo oscuro (0.018) es un nivel
+  // entero de los 255, y la nitidez de despues lo lleva a 3 o mas. Ese empujon sirve para un formato de poca precision; la historia es de 16 bits
+  // por canal y no lo necesita: queda la mezcla tal cual
+  r1.xyz = lerp(r1.xyz, r0.xyw, saturate(IniParams.Load(int2(331, 0)).w));
+  r0.x = (((r5.zzzz < float4(0.200000, 0.200000, 0.200000, 0.200000)) ? float4(-1.0, -1.0, -1.0, -1.0) : float4(0.0, 0.0, 0.0, 0.0))).x;
+  r1.w = (((r0.xxxx != 0) ? r6.xxxx : r0.zzzz)).w;
+  // PRUEBA (27/12) w641 = 1: los numeros con que trabaja esta pasada, en bits blancos y negros (8 x 8 px cada uno, 32 por renglon) desde el 60 % del
+  // ancho y el 30 % del alto. Los lee tools/control/leer_taa_numeros.py de una foto
+  if ((int)(IniParams.Load(int2(641, 0)).w + 0.5) == 1) {
+    const int2 bQ = int2(floor((v0.xy - floor(float2(0.60, 0.30) * cb0[2].xy)) / 8.0));
+    if (all(bQ >= 0) && bQ.x < 32 && bQ.y < 38) {
+      const float2 uC = 0.5 * cb5[11].xx;
+      float n[38]; uint kN;
+      n[0] = 1.0; n[37] = -2.5;
+      [unroll] for (kN = 0; kN < 16; kN++) n[1 + kN] = cb5[9 + kN / 4][kN % 4];
+      [unroll] for (kN = 0; kN < 4; kN++) n[17 + kN] = cb0[2][kN];
+      const float4 vC = t2.SampleLevel(s9, uC, 0), wC = t4.SampleLevel(s11, uC, 0), hC = t1.SampleLevel(s11, uC, 0), cC = t0.SampleLevel(s9, uC, 0);
+      n[21] = vC.x; n[22] = vC.y; n[23] = wC.x; n[24] = wC.y; n[25] = t5.SampleLevel(s11, uC, 0).x; n[26] = t7.SampleLevel(s11, uC, 0).x;
+      n[27] = hC.x; n[28] = hC.y; n[29] = hC.z; n[30] = cC.x; n[31] = cC.y; n[32] = cC.z; n[33] = t3.SampleLevel(s9, uC, 0).x;
+      n[34] = IniParams.Load(int2(331, 0)).w; n[35] = IniParams.Load(int2(332, 0)).w; n[36] = cb5[8].x;
+      r1.xyz = ((asuint(n[bQ.y]) >> (31 - bQ.x)) & 1) ? 1.0 : 0.0;
+    } }
+  // PES21 w641: lo que ESTA pasada uso (2 = movimiento del pixel en px por cuadro, 3 = peso del cuadro actual). Mismos colores que 1a7534
+  { const int vAA = (int)(IniParams.Load(int2(641, 0)).w + 0.5);
+    if (vAA == 2 || vAA == 3) {
+      float3 dA = (0.06 + 0.30 * saturate(dot(r1.xyz, float3(0.299, 0.587, 0.114)))).xxx;
+      if (vAA == 2) { if (pesVelPx >= 0.05) dA = pesVelPx < 0.5 ? float3(0.10, 0.20, 0.95) : (pesVelPx < 2.0 ? float3(0.15, 0.85, 0.20) : (pesVelPx < 8.0 ? float3(1.0, 0.92, 0.15) : float3(0.95, 0.12, 0.10))); }
+      else dA = pesAlfa > 1.5 ? float3(1.0, 1.0, 1.0) : (pesAlfa < 0.05 ? float3(0.10, 0.20, 0.95) : (pesAlfa < 0.12 ? float3(0.0, 0.90, 0.95)
+              : (pesAlfa < 0.25 ? float3(0.15, 0.85, 0.20) : (pesAlfa < 0.5 ? float3(1.0, 0.92, 0.15) : float3(0.95, 0.12, 0.10)))));
+      r1.xyz = dA;
+    } }
+  r0.xyzw = (min(-(r1.xyzw), float4(0.000000, 0.000000, 0.000000, 0.000000))).xyzw;
+  o0.xyzw = (-(r0.xyzw)).xyzw;
+  o1.xyzw = (-(r0.wwww)).xyzw;
+  return;
+}
