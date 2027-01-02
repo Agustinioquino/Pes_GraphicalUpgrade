@@ -298,6 +298,13 @@ float PESFarS(float pxm, float dist) {
   float4 P = IniParams.Load(int2(917, 0));
   return max(P.w > 1.0 ? P.w / max(pxm, 0.01) : 0.0, P.y > 0.5 ? dist / P.y : 0.0);
 }
+// (02/01) y917 = 1: la DLL dibuja tarjetas de matas (pes_grass_carta_*) hasta w917 px/m. 0 = hay tarjetas, 1 = ya no (las matas se hunden en los ultimos
+// 8 m, misma cuenta que PESCartaNear): ahi entra el relieve de la base (PESPaintRelief)
+float PESCardRest(float pxm, float dist) {
+  float4 P = IniParams.Load(int2(917, 0));
+  if (P.w < 1.0 || abs(P.y - 1.0) > 0.5) return 0.0;
+  float D0 = dist * pxm / P.w; return 1.0 - saturate((D0 - dist) / min(8.0, 0.3 * D0));
+}
 // fuerza de las franjas del corte: la de z57; si esta en 0, entra sola hacia la cancha pintada
 float PESMowK(float s) { float k = clamp(IniParams.Load(int2(57, 0)).z, 0.0, 2.0); return k > 0.001 ? k : 0.6 * smoothstep(0.35, 1.0, s); }
 // cesped seco de lejos: mate. Con lluvia o suelo mojado no toca nada
@@ -486,6 +493,24 @@ float PESPaintClump(float2 w, float pxm) {
   }
   mT = clamp(mT * 1.3, -1.0, 1.0);
   return max(1.0 + a * (mT * (mT > 0.0 ? 0.45 : 0.27) - 0.015), 0.5);
+}
+// (02/01 u0pb22, Agustin: "que no sea pasto plano si no algo similar al 3d") RELIEVE BARATO de la base mas alla de las tarjetas: 3 pasos de altura a lo
+// largo de la vista sobre matas de ~5 px (las de adelante tapan a las de atras) y la sombra de la mata vecina hacia el sol. Multiplica el albedo
+float PESRelN(float2 p, float l0, float fM) {
+  float s = 0.03 * exp2(l0); return lerp(PESGnoise(p / s + 17.3 * l0), PESGnoise(p / (2.0 * s) + 17.3 * (l0 + 1.0)), fM);
+}
+float PESPaintRelief(float2 w, float pxm, float3 V, float sunV) {
+  float a = smoothstep(5.0, 14.0, pxm); if (a < 0.001) return 1.0;
+  float lM = log2(clamp(4.5 / max(pxm, 4.0), 0.03, 1.2) / 0.03), l0 = floor(lM), fM = smoothstep(0.0, 1.0, lM - l0), cell = 0.03 * exp2(lM);
+  float2 d = V.xz / max(V.y, 0.25) * (0.45 * cell), sM = PESSunSky().xz; sM /= max(length(sM), 1e-3);
+  float zP = 1.0, nP = PESRelN(w + d, l0, fM), z = zP;
+  [unroll] for (int i = 1; i <= 3; i++) {   // del ojo al suelo; cruce interpolado para que no se vean los escalones
+    float zi = 1.0 - (float)i / 3.0, n = PESRelN(w + d * zi, l0, fM);
+    if (n >= zi) { float e0 = max(zP - nP, 0.0), e1 = n - zi; z = lerp(zP, zi, e0 / max(e0 + e1, 1e-4)); break; }
+    zP = zi; nP = n; z = zi;
+  }
+  float sh = saturate((PESRelN(w + d * z + sM * (0.8 * cell), l0, fM) - z) * 1.5) * lerp(0.4, 1.0, saturate(sunV));
+  return lerp(1.0, (0.70 + 0.62 * z) * (1.0 - 0.28 * sh), a);
 }
 // (25/10) cesped lejano en la base de la cancha: donde una hoja ya no mide en pantalla (mas alla del nivel medio del pasto
 // 3D), la base toma el aspecto del cesped visto de lejos en vez de una textura plana: matas claras / oscuras de 8 y 22 cm

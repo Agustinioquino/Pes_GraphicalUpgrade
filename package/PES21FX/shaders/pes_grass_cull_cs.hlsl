@@ -31,6 +31,7 @@ cbuffer PESGrassCull : register(b0) {
                     // [10]: (01/01, fila 917) x 1 = todo al maximo sin niveles: las hojas 3D van en 16 + 16 dibujos de 1024 trozos | y parte de las tarjetas
                     //      que queda debajo de las hojas 3D (0 = todas) | z alcance de las hojas 3D en metros (0 = no)
 }
+#include "pes_grass_carta.hlsli"
 RWStructuredBuffer<float4> Inst : register(u0);
 RWByteAddressBuffer Count : register(u1);   // 18 contadores (uint), uno por ranura; [18] = 1 si esta emision se quedo con el cuadro; [20] trozos de hojas 3D (11/11 n), [21] celdas, [22] hojas pedidas;
                                             // (12/11) [23] suma de hojas pedidas x 16 (pasada 5), [24] trozos de hojas angostas (ranura 19)
@@ -284,6 +285,17 @@ void main(uint3 id : SV_DispatchThreadID)
         Inst[(3u * nb + lB) * capB + idxB + jB] = float4(xB, zB, 1.0 + frB * 0.5, (float)((jB * 32768u + limB) * 4u + rotB));
       }
     }
+    return;
+  }
+  if (lvl == 7) {
+    // (02/01 u0pb22, Agustin: "un pasto con haircards o algo asi como hace el juego original cuando estas cerca") TARJETAS DE MATAS (fila 917 jugando):
+    // la celda de 2 m anota trozos de 16 matas en la ranura 0. La cantidad sale de la distancia en metros (PESCartaDens); el limite, del alto en pantalla
+    float cC = gP0.y, xC = -gP2.z + ((float)id.x + 0.5) * cC, zC = -gP2.w + ((float)id.y + 0.5) * cC;
+    float dC = max(length(float3(xC, 0.0, zC) - cb2[20].xyz) - 0.7072 * cC, 0.3);   // el borde mas cercano de la celda: el VS saca las que sobran
+    if (dC >= abs(cb2[5].y) * gP1.x / max(gPad[9].w, 1.0) || PESCellOut(xC, zC, 0.5 * cC)) return;
+    uint nC = min((uint)ceil(PESCartaDens(dC) * cC * cC / 16.0), PES_CARTA_MAX / 16u), i0;
+    Count.InterlockedAdd(0, nC, i0);
+    for (uint jC = 0u; jC < nC; jC++) { if (i0 + jC >= (uint)(gP1.y + 0.5)) break; Inst[i0 + jC] = float4(xC, zC, (float)(id.y * (uint)(gP1.w + 0.5) + id.x), (float)jC); }
     return;
   }
   float cell = gP0.y;
