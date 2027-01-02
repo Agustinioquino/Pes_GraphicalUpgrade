@@ -1,0 +1,21 @@
+# (02/01/2027 vcc50i) LOS 16 MUSCULOS DE LA PIERNA, UNO POR FOTO. Vista "Musculo elegido" (w884 = 1) con w758 = 1 a 16.
+# Cada foto pinta DONDE esta ese musculo y cuanta tension tiene en esa pose (azul poca, amarillo, rojo mucha).
+# ERROR: el musculo pintado en otro lugar que el de su nombre, distinto entre las dos piernas, o todo negro.
+# Como correrla: igual que piernas_debug_20270102.txt (repeticion en pausa, jugador elegido, menu cerrado).
+cuadros | 40
+01_vasto_interno | baja -30 3 | w884=1, w758=1
+02_vasto_externo | baja 45 3 | w884=1, w758=2
+03_recto_anterior | baja 0 3 | w884=1, w758=3
+04_sartorio | baja 0 3 | w884=1, w758=4
+05_biceps_femoral | baja 180 3 | w884=1, w758=5
+06_semitendinoso | baja 180 3 | w884=1, w758=6
+07_gemelo_interno | baja 180 3 | w884=1, w758=7
+08_gemelo_externo | baja 180 3 | w884=1, w758=8
+09_soleo | baja 180 3 | w884=1, w758=9
+10_tibial_anterior | baja 0 3 | w884=1, w758=10
+11_peroneos | baja 90 3 | w884=1, w758=11
+12_aductores | baja -30 3 | w884=1, w758=12
+13_gracil | baja -30 3 | w884=1, w758=13
+14_extensor_de_los_dedos | baja 0 3 | w884=1, w758=14
+15_flexores_de_los_dedos | baja 180 3 | w884=1, w758=15
+16_cintilla_iliotibial | baja 90 3 | w884=1, w758=16
